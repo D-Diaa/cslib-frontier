@@ -1478,3 +1478,28 @@ example :
   intro keep
   rw [TerminalFrame.resolveKept_eq_some_iff]
   decide
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- The first inverse returns ordinal 1 for descriptor 2. The next group queries that ordinal
+-- as a raw index and can reject it without moving the cursor.
+example (retainAlias : Bool) :
+    let query : KeptVisitInput := ⟨2, 1, 0⟩
+    let keep (j c : ℕ) := c == 0 || (if j == 0 then c == 2 else retainAlias && c == 1)
+    let oracle : Option TerminalFrame.OrdinalRequest → ℕ → Option ℕ × ℕ
+      | none, state => (none, state)
+      | some r, state => ((descriptorKeptOrdinalProc 0 0 0 1).script (r.replay query)).run
+        (fun i s => (i.elim false (keep (query.producingGroup - r.lag)), s)) state
+    ((TerminalFrame.ordinalProc 0 0 0 1).script (query, ⟨1, 2⟩)).run oracle 11 =
+      (if retainAlias then some 1 else none, 11) := by
+  intro query keep oracle
+  rw [TerminalFrame.run_ordinalProc 0 0 0 1 query ⟨1, 2⟩ oracle 11 keep rfl]
+  · cases retainAlias <;> decide
+  · intro lag _ c
+    let q := (⟨lag, c⟩ : TerminalFrame.OrdinalRequest).replay query
+    let test (i : Option ℕ) (s : ℕ) := (i.elim false (keep q.producingGroup), s)
+    change ((descriptorKeptOrdinalProc 0 0 0 1).script q).run test 11 = _
+    rw [run_descriptorKeptOrdinalProc 0 0 0 1 q test 11 (keep q.producingGroup) rfl]
+    · have hgroup : query.producingGroup - lag < groups query.budget :=
+        (Nat.sub_le _ _).trans_lt (by decide : query.producingGroup < groups query.budget)
+      simp [KeptVisitInput.validCandidate, hgroup, q, TerminalFrame.OrdinalRequest.replay]
+    · exact fun _ _ => rfl

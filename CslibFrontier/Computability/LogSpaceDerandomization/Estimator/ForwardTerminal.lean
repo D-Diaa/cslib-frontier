@@ -48,6 +48,8 @@ in its producing group. The comparison requests validity and individual catalyti
 ## Main results
 
 * `kind_inSpace` and `step_inSpace` certify dispatch and replay in linear register space.
+* `TerminalFrame.run_ordinalProc` recovers the retained ordinal from a terminal address.
+  `TerminalFrame.ordinalProc_saves` charges each pending inverse scan to its producing group.
 * `Context.frameAllowance_reconstruct_le` bounds exponent and suffix growth by the initial
   frame and clock. `Context.validEnvironment_step` preserves canonical field storage.
 * `descriptorVisit_runs` relates the restoring controller to the recursive visit oracle.
@@ -1943,6 +1945,334 @@ private theorem TerminalFrame.read_spec (p : EstimatorParams) (rounds N : ℕ)
         (κ.terminalRequest (K := 0)) (r := owner) rfl ht⟩
   · simp at ht
 
+namespace TerminalFrame
+
+open NormalizedMoments
+
+/-- A raw candidate query at a group relative to the final list. -/
+structure OrdinalRequest where
+  /-- Distance back from the final producing group. -/
+  lag : ℕ
+  /-- Raw index before retention in that group. -/
+  candidate : ℕ
+
+/-- Frame the binary lag before the binary candidate index. -/
+enc_structure encOrdinalRequest : OrdinalRequest where
+  lag : encNat, candidate : encNat
+
+/-- Replay the group and raw candidate for the single-group ordinal scan. -/
+def OrdinalRequest.replay (r : OrdinalRequest) (q : KeptVisitInput) : KeptVisitInput :=
+  ⟨q.budget, q.producingGroup - r.lag, r.candidate⟩
+
+/-- Frame the parameters of the final group before the producing descriptor address. -/
+abbrev encOrdinalInput := encPair encKeptVisitInput encTerminalFrame
+
+private abbrev encOrdinalRound := encRound encOrdinalInput (encOption encNat) encNat
+
+private def ordinalSeed (m walk K N : ℕ) (a : KeptVisitInput × TerminalFrame) : Option ℕ :=
+  if a.2.descriptor < descCount m walk N (a.2.slack a.1) then
+    some (CandidateRow.oldLen (compatibleCapacity K (groups a.1.budget))
+      (a.1.producingGroup - a.2.groupLag) + a.2.descriptor)
+  else none
+
+private theorem ordinalSeed_space (m walk K N : ℕ) :
+    ComputableInSpace (ordinalSeed m walk K N) encOrdinalInput (encOption encNat)
+      fun a => (encOrdinalInput a).length := by
+  let hq := fst encKeptVisitInput encTerminalFrame
+  let hf := snd encKeptVisitInput encTerminalFrame
+  let hclock := encKeptVisitInput_budget_budget hq
+  let hj := budget_natSub (encKeptVisitInput_producingGroup_budget hq)
+    (encTerminalFrame_groupLag_budget hf)
+  let hg := budget_groupCount (budget_unaryToNat hclock)
+  have hlen := hclock.length_le
+  simp only [encUnary_apply, List.length_replicate] at hlen
+  have hd : (fun a : KeptVisitInput × TerminalFrame => a.2.slack a.1) ≼
+      fun a => (encOrdinalInput a).length :=
+    (BigOLe.of_le fun a : KeptVisitInput × TerminalFrame =>
+      dyadicSlack_groups_le a.1.budget (a.1.producingGroup - a.2.groupLag)).trans
+        (hlen.add (.const 1 _))
+  have hs := budget_groupSlack (budget_unaryToNat hclock) hj
+  have hold := budget_descriptorOldLen K hg hj hd
+  have hi := encTerminalFrame_descriptor_budget hf
+  exact budget_iteProp (budget_natLt hi (budget_descCount m walk N hs hd))
+    (budget_optionSome (budget_natAdd hold hi)) (budget_const none)
+
+-- The previous list's accepted ordinal can serve as a raw index only if it fits that list.
+private def ordinalCarry (K : ℕ) (q : KeptVisitInput) (lag : ℕ) (r : Option ℕ) : Option ℕ :=
+  if lag = 0 ∨ r.getD 0 < CandidateRow.oldLen (compatibleCapacity K (groups q.budget))
+      (q.producingGroup - (lag - 1))
+    then r
+    else none
+
+private theorem ordinalCarry_space (K : ℕ) {α : Type} {e : α ↪ List Bool} {B : α → ℕ}
+    {q : α → KeptVisitInput} {lag : α → ℕ} {r : α → Option ℕ}
+    (hq : ComputableInSpace q e encKeptVisitInput B)
+    (hlag : ComputableInSpace lag e encNat B) (hr : ComputableInSpace r e (encOption encNat) B) :
+    ComputableInSpace (fun x => ordinalCarry K (q x) (lag x) (r x)) e (encOption encNat) B := by
+  have hclock := encKeptVisitInput_budget_budget hq
+  have hj := budget_natSub (encKeptVisitInput_producingGroup_budget hq) (budget_natPred hlag)
+  have hg := budget_groupCount (budget_unaryToNat hclock)
+  have hlen := hclock.length_le
+  simp only [encUnary_apply, List.length_replicate] at hlen
+  have hd : (fun x => dyadicSlack (groups (q x).budget) ((q x).producingGroup - (lag x - 1))) ≼ B :=
+    (BigOLe.of_le fun x => dyadicSlack_groups_le (q x).budget _).trans (hlen.add (.const 1 _))
+  have hbound := budget_descriptorOldLen K hg hj hd
+  exact budget_iteProp (budget_decideOr (budget_natEq hlag (budget_const 0))
+    (budget_natLt (budget_optionGetD 0 hr) hbound)) hr (budget_const none)
+
+private def ordinalRound (K : ℕ) :
+    Proc encOrdinalRound (encOption encOrdinalRequest) (encOption encNat) (encOption encNat) :=
+  let hr := snd encOrdinalInput (encPair (encOption encNat) encNat)
+  let p := Proc.ask
+    (fun (_, r, lag) => some (OrdinalRequest.mk lag (r.getD 0)))
+    (fun ((a, _, lag), r) => ordinalCarry K a.1 lag r)
+    (budget_optionSome (encOrdinalRequest_mk_budget hr.snd' (budget_optionGetD 0 hr.fst')))
+    (by
+      let h := fst encOrdinalRound (encOption encNat)
+      exact ordinalCarry_space K h.fst'.fst' h.snd'.snd' (snd _ _))
+  p.guard none (budget_optionIsSome hr.fst')
+
+private def OrdinalInv (m walk K N : ℕ) (a : KeptVisitInput × TerminalFrame)
+    (i : ℕ) (r : Option ℕ) : Prop :=
+  ∀ c, r = some c → 0 < i →
+    c < descriptorCandidateCount m walk K N (groups a.1.budget)
+      (a.1.producingGroup - (i - 1))
+
+private theorem ordinalSeed_inv (m walk K N : ℕ) (a : KeptVisitInput × TerminalFrame) :
+    OrdinalInv m walk K N a (a.2.groupLag + 1) (ordinalSeed m walk K N a) := by
+  intro c hc _
+  unfold ordinalSeed at hc
+  split at hc
+  · rcases Option.some.inj hc with rfl
+    simp only [Nat.add_sub_cancel, descriptorCandidateCount]
+    exact Nat.add_lt_add_left ‹_› _
+  · cases hc
+
+private theorem ordinalRound_inv (m walk K N : ℕ) (a : KeptVisitInput × TerminalFrame)
+    (i : ℕ) (r r' : Option ℕ) (h : (ordinalRound K).Res (a, r, i) r') :
+    OrdinalInv m walk K N a i r' := by
+  intro c hc hi
+  change (if r.isSome then ∃ b, r' = ordinalCarry K a.1 i b else r' = none) at h
+  split at h
+  · obtain ⟨b, hb⟩ := h
+    rw [hb, ordinalCarry] at hc
+    split at hc
+    · obtain rfl := hc
+      simp only [Option.getD_some] at *
+      rw [descriptorCandidateCount]
+      exact lt_of_lt_of_le ((‹_ ∨ _›).resolve_left hi.ne') (Nat.le_add_right _ _)
+    · cases hc
+  · rw [h] at hc
+    cases hc
+
+private def ordinalLoop (m walk K N : ℕ) :
+    Proc encOrdinalInput (encOption encOrdinalRequest) (encOption encNat) (encOption encNat) :=
+  (ordinalRound K).forDown none (ordinalSeed m walk K N) (fun a => a.2.groupLag + 1)
+    (ordinalSeed_space m walk K N)
+    (budget_natSucc (encTerminalFrame_groupLag_budget (snd encKeptVisitInput encTerminalFrame)))
+    (OrdinalInv m walk K N) (ordinalSeed_inv m walk K N)
+    (fun a r i r' _ _ h => ordinalRound_inv m walk K N a i r r' h)
+
+private def ordinalAddressValid (a : KeptVisitInput × TerminalFrame) : Bool :=
+  decide (a.2.groupLag ≤ a.1.producingGroup ∧ a.1.producingGroup < groups a.1.budget)
+
+private theorem ordinalAddressValid_space :
+    ComputableInSpace ordinalAddressValid encOrdinalInput encBool
+      fun a => (encOrdinalInput a).length :=
+  let hq := fst encKeptVisitInput encTerminalFrame
+  let hj := encKeptVisitInput_producingGroup_budget hq
+  let hf := snd encKeptVisitInput encTerminalFrame
+  budget_decideAnd (budget_natLe (encTerminalFrame_groupLag_budget hf) hj)
+    (budget_natLt hj (budget_groupCount (budget_unaryToNat (encKeptVisitInput_budget_budget hq))))
+
+/-- Recover a descriptor's retained ordinal by replaying the producing groups, oldest first.
+A missing ordinal propagates through the rest of the scan. -/
+def ordinalProc (m walk K N : ℕ) :
+    Proc encOrdinalInput (encOption encOrdinalRequest) (encOption encNat) (encOption encNat) :=
+  (ordinalLoop m walk K N).guard none ordinalAddressValid_space
+
+private def ordinalLookup (m walk K N : ℕ) (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
+    (r : OrdinalRequest) : Option ℕ :=
+  if r.candidate < descriptorCandidateCount m walk K N (groups q.budget)
+      (q.producingGroup - r.lag) then
+    Proc.trueOrdinal (keep (q.producingGroup - r.lag)) r.candidate
+  else none
+
+private def ordinalStep (m walk K N : ℕ) (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
+    (r : Option ℕ) (lag : ℕ) : Option ℕ :=
+  ordinalCarry K q lag (r.bind fun c => ordinalLookup m walk K N q keep ⟨lag, c⟩)
+
+private theorem ordinalStep_carry (m walk K N : ℕ) (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
+    (lag : ℕ) (r : Option ℕ) :
+    ordinalStep m walk K N q keep (ordinalCarry K q (lag + 1) r) lag =
+      ordinalCarry K q lag (r.bind fun c =>
+        if c < CandidateRow.oldLen (compatibleCapacity K (groups q.budget))
+            (q.producingGroup - lag)
+        then Proc.trueOrdinal (keep (q.producingGroup - lag)) c
+        else none) := by
+  cases r with
+  | none => simp [ordinalCarry, ordinalStep]
+  | some c =>
+    let bound := CandidateRow.oldLen (compatibleCapacity K (groups q.budget))
+      (q.producingGroup - lag)
+    by_cases hc : c < bound
+    · have hlt : c < descriptorCandidateCount m walk K N (groups q.budget)
+          (q.producingGroup - lag) := by
+        rw [descriptorCandidateCount]
+        exact hc.trans_le (Nat.le_add_right _ _)
+      have hcarry : ordinalCarry K q (lag + 1) (some c) = some c := by
+        rw [ordinalCarry, Option.getD_some, Nat.add_sub_cancel, ite_eq_left (Or.inr hc)]
+      simp only [ordinalStep, hcarry, Option.bind_some, ordinalLookup, ite_eq_left hlt]
+      change _ = ordinalCarry K q lag (if c < bound then _ else _)
+      rw [ite_eq_left hc]
+    · have hcarry : ordinalCarry K q (lag + 1) (some c) = none := by
+        simpa [ordinalCarry, bound] using hc
+      rw [hcarry]
+      change ordinalCarry K q lag none = ordinalCarry K q lag (if c < bound then _ else _)
+      rw [ite_eq_right hc]
+
+private theorem fold_ordinalStep (m walk K N : ℕ) (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
+    (d lag i : ℕ) (h : lag + d ≤ q.producingGroup) :
+    (List.range' lag (d + 1)).reverse.foldl (ordinalStep m walk K N q keep)
+      (ordinalSeed m walk K N (q, ⟨lag + d, i⟩)) =
+      ordinalCarry K q lag (keptOrdinal m walk K N q.budget keep
+        (q.producingGroup - lag) ⟨d, i⟩) := by
+  induction d generalizing lag with
+  | zero =>
+    simp only [Nat.add_zero, List.range'_succ, List.range'_zero, List.reverse_cons,
+      List.reverse_nil, List.nil_append, List.foldl_cons, List.foldl_nil, ordinalSeed,
+      keptOrdinal, slack, ordinalStep]
+    by_cases hd : i < descCount m walk N (dyadicSlack (groups q.budget) (q.producingGroup - lag))
+    · have hr : CandidateRow.oldLen (compatibleCapacity K (groups q.budget))
+          (q.producingGroup - lag) + i < descriptorCandidateCount m walk K N (groups q.budget)
+            (q.producingGroup - lag) := Nat.add_lt_add_left hd _
+      simp [hd, ordinalLookup, hr]
+    · simp [hd]
+  | succ d ih =>
+    rw [List.range'_succ, List.reverse_cons, List.foldl_append]
+    rw [show lag + (d + 1) = lag + 1 + d by omega,
+      show lag + 1 * 1 = lag + 1 by omega, ih (lag + 1) (by omega)]
+    simp only [List.foldl_cons, List.foldl_nil, ordinalStep_carry]
+    have hj : q.producingGroup - lag = q.producingGroup - (lag + 1) + 1 := by omega
+    rw [hj, keptOrdinal]
+
+/-- When single-group replies restore the cursor, the scan returns the same ordinal as
+the mathematical address inverse, with the original cursor. Invalid group addresses reject. -/
+theorem run_ordinalProc (m walk K N : ℕ) (q : KeptVisitInput) (f : TerminalFrame)
+    {S : Type} (oracle : Option OrdinalRequest → S → Option ℕ × S) (s : S)
+    (keep : ℕ → ℕ → Bool) (hn : (oracle none s).2 = s)
+    (hread : ∀ lag ≤ f.groupLag, ∀ c,
+      oracle (some ⟨lag, c⟩) s =
+        (if c < descriptorCandidateCount m walk K N (groups q.budget) (q.producingGroup - lag)
+          then Proc.trueOrdinal (keep (q.producingGroup - lag)) c else none, s)) :
+    ((ordinalProc m walk K N).script (q, f)).run oracle s =
+      (if f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget then
+        keptOrdinal m walk K N q.budget keep q.producingGroup f else none, s) := by
+  rw [ordinalProc, Proc.run_guard]
+  simp only [ordinalAddressValid, decide_eq_true_eq]
+  split
+  · have hel : f.groupLag ≤ q.producingGroup := ‹_ ∧ _›.1
+    rw [ordinalLoop, Proc.run_forDown (g := ordinalStep m walk K N q keep) hn (q, f)]
+    · rw [List.range_eq_range', ← Nat.zero_add f.groupLag]
+      have hfold := fold_ordinalStep m walk K N q keep f.groupLag 0 f.descriptor (by omega)
+      cases f
+      simp only [Nat.zero_add, Nat.sub_zero, ordinalCarry, true_or, ↓reduceIte] at hfold ⊢
+      rw [hfold]
+    · intro r i hi
+      change i < f.groupLag + 1 at hi
+      rw [ordinalRound, Proc.run_guard]
+      cases r with
+      | none => simp [ordinalStep, ordinalCarry]
+      | some c =>
+        simp only [Option.isSome_some, ↓reduceIte]
+        rw [Proc.run_ask, hread i (by omega)]
+        rfl
+  · rfl
+
+private theorem lag_le_groupSlack {q : KeptVisitInput} {lag : ℕ}
+    (h : lag ≤ q.producingGroup) (hq : q.producingGroup < groups q.budget) :
+    lag ≤ dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  have hexp : lag ≤ groups q.budget - (q.producingGroup - lag + 1) := by omega
+  exact Nat.lt_two_pow_self.le.trans (Nat.pow_le_pow_right (by decide) hexp)
+
+/-- Compute a local inverse-scan input from the inherited row and compact request. -/
+theorem ordinalReplay_space {α : Type} {e : α ↪ List Bool} {B : α → ℕ}
+    {q : α → KeptVisitInput} {r : α → OrdinalRequest}
+    (hq : ComputableInSpace q e encKeptVisitInput B)
+    (hr : ComputableInSpace r e encOrdinalRequest B) :
+    ComputableInSpace (fun x => (r x).replay (q x)) e encKeptVisitInput B :=
+  encKeptVisitInput_mk_budget (encKeptVisitInput_budget_budget hq)
+    (budget_natSub (encKeptVisitInput_producingGroup_budget hq) (encOrdinalRequest_lag_budget hr))
+    (encOrdinalRequest_candidate_budget hr)
+
+/-- A saved ordinal scan fits its current group's slack. Its nonempty request replays
+to a valid input for the restoring inverse index scan. -/
+theorem ordinalProc_saves (m walk K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {f : TerminalFrame} {z : (ordinalProc m walk K N).Z}
+      {r : Option OrdinalRequest}, (ordinalProc m walk K N).Saves (q, f) z r →
+      ∃ lag ≤ f.groupLag,
+        (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
+        ((ordinalProc m walk K N).enc z).length + (encOption encOrdinalRequest r).length + 1 ≤
+          C * dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  obtain ⟨C, hC⟩ := length_encNat_le_of_le_descriptorCandidateCount m walk K N
+  refine ⟨5 * C + 16, fun {q f z r} h => ?_⟩
+  change (if ordinalAddressValid (q, f)
+    then (ordinalLoop m walk K N).Saves (q, f) z r else False) at h
+  split at h
+  next hreplay =>
+    obtain ⟨hf, hg⟩ : f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget :=
+      of_decide_eq_true hreplay
+    obtain ⟨acc, lag, hlag, hinv, hs⟩ := Proc.saves_forDown_cases h
+    change lag < f.groupLag + 1 at hlag
+    let d := dyadicSlack (groups q.budget) (q.producingGroup - lag)
+    have hgroup : q.producingGroup - lag < groups q.budget :=
+      (Nat.sub_le _ _).trans_lt hg
+    have hl : (encNat lag).length ≤ d :=
+      (length_encNat_le_self _).trans
+        (lag_le_groupSlack (show lag ≤ q.producingGroup by omega) hg)
+    have hc (c : ℕ) (he : acc = some c) :
+        c < descriptorCandidateCount m walk K N (groups q.budget) (q.producingGroup - lag) := by
+      have hh := hinv c he (Nat.succ_pos lag)
+      simpa only [Nat.add_sub_cancel] using hh
+    have hacc : (encOption encNat acc).length ≤ C * d + 1 := by
+      cases ha : acc with
+      | none => simp
+      | some c => exact Nat.succ_le_succ (hC hgroup (hc c ha).le)
+    have guard : (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
+        (encOption encOrdinalRequest r).length ≤ C * d + 2 * d + 2 ∧
+        ((ordinalProc m walk K N).enc z).length ≤ 4 * (encOption encNat acc).length +
+          2 * (encNat lag).length + 5 := by
+      rcases hs with ⟨rfl, hlen⟩ | ⟨z', hz', hlen⟩
+      · change ((ordinalProc m walk K N).enc z).length = _ at hlen
+        exact ⟨.inl rfl, by simp, by omega⟩
+      · change (if acc.isSome then r = some ⟨lag, acc.getD 0⟩ else False) at hz'
+        cases ha : acc with
+        | none => simp [ha] at hz'
+        | some c =>
+          simp only [ha, Option.isSome_some, ↓reduceIte, Option.getD_some] at hz'
+          subst r
+          change ((ordinalProc m walk K N).enc z).length =
+            4 * (encOption encNat acc).length + 2 * (encNat lag).length + 0 + 5 at hlen
+          rw [ha] at hlen
+          refine ⟨.inr ⟨c, rfl, (KeptVisitInput.validCandidate_iff _ _ _ _ _).mpr
+            ⟨hgroup, hc c ha⟩⟩, ?_, by omega⟩
+          have hcl : (encNat c).length ≤ C * d := hC hgroup (hc c ha).le
+          rw [encOption_some, List.length_cons, encOrdinalRequest_apply,
+            encOrdinalRequestFields, length_encPair]
+          change 2 * (encNat lag).length + 1 + (encNat c).length + 1 ≤ _
+          omega
+    obtain ⟨hr, hrequest, hframe⟩ := guard
+    have hd : 0 < d := dyadicSlack_pos _ _
+    refine ⟨lag, by omega, hr, ?_⟩
+    change _ ≤ (5 * C + 16) * d
+    rw [Nat.add_mul, Nat.mul_assoc]
+    omega
+  next => contradiction
+
+end TerminalFrame
+
 /-- A candidate and its stack delimiter fit within its selected group's slack, including
 candidates that the inverse test later rejects. -/
 theorem TerminalFrame.candidate_charge (m walk N : ℕ) :
@@ -1954,10 +2284,7 @@ theorem TerminalFrame.candidate_charge (m walk N : ℕ) :
   obtain ⟨hl, hi⟩ := mem_candidates.mp hf
   let d := f.slack q
   have hd : 0 < d := dyadicSlack_pos _ _
-  have hLag : f.groupLag ≤ d := by
-    have hle : f.groupLag ≤ groups q.budget - (q.producingGroup - f.groupLag + 1) :=
-      by omega
-    exact Nat.lt_two_pow_self.le.trans (Nat.pow_le_pow_right (by decide) hle)
+  have hLag : f.groupLag ≤ d := TerminalFrame.lag_le_groupSlack hl hg
   have hDesc : (encNat f.descriptor).length ≤ a * d + a :=
     length_encNat_le_of_lt_two_pow (hi.trans_le (descCount_le m walk N d))
   have hLen := length_encNat_le_self f.groupLag
