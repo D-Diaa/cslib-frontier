@@ -55,6 +55,8 @@ in its producing group. The comparison requests validity and individual catalyti
   product source move given the lower row's reversible port calls.
 * `TerminalFrame.run_ordinalProc` recovers the retained ordinal from a terminal address.
   `TerminalFrame.ordinalProc_saves` charges each pending inverse scan to its producing group.
+  `SourceTour.run_retainedSourceProc` applies that scan to the outer descriptor of a recovered
+  source using restoring single-group retention tests.
 * `Context.frameAllowance_reconstruct_le` bounds exponent and suffix growth by the initial
   frame and clock. `Context.validEnvironment_step` preserves canonical field storage.
 * `descriptorVisit_runs` relates the restoring controller to the recursive visit oracle.
@@ -8391,6 +8393,142 @@ private theorem sourcePart_inSpace (K : ℕ) :
   cases k with
   | motion k => cases k <;> rfl
   | source => rfl
+
+/-- The producing descriptor of a completely recovered source. The enclosing records are
+innermost first, so an enclosing descriptor takes precedence over the exact leaf. -/
+def retainedAddress (k : Node K) : Option TerminalFrame :=
+  (sourcePart k).elim none fun (o, ts) =>
+    if ts.length = o.stack.length then some (o.stack.reverse.headD o.leaf) else none
+
+private theorem retainedAddress_inSpace (K : ℕ) :
+    ComputableInSpace retainedAddress (encNode K) (encOption encTerminalFrame)
+      fun k => (encNode K k).length := by
+  let et := encSourceTokens K
+  let eo := encOption encTerminalFrame
+  have ho := fst encExactOrigin et
+  have hstack := encExactOrigin_stack_budget ho
+  have ht := budget_length (snd encExactOrigin et)
+  have he := budget_natEq ht (budget_length hstack)
+  have hf := encExactOrigin_leaf_budget ho
+  let rev := budget_listReverse hstack
+  have ha := budget_ite (budget_isEmpty rev) hf (budget_headD ⟨0, 0⟩ rev)
+  let ep := encPair encExactOrigin et
+  have hpart : ComputableInSpace (fun x => if x.2.length = x.1.stack.length
+      then some (x.1.stack.reverse.headD x.1.leaf) else none) ep eo
+      (fun x => (ep x).length) := by
+    refine (budget_ite he (budget_optionSome ha) (budget_const none)).of_enc_eq ?_
+    rintro ⟨o, ts⟩
+    by_cases h : ts.length = o.stack.length
+    · simp only [h, decide_true, ↓reduceIte]
+      cases o.stack.reverse <;> rfl
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      rfl
+  refine (budget_comp_linear (optionElim none hpart) (sourcePart_inSpace K)).of_enc_eq ?_
+  intro k
+  unfold retainedAddress
+  cases sourcePart k <;> rfl
+
+section RetainedSource
+
+open TerminalFrame
+
+/-- Frame the final producing group before the source node whose ordinal is requested. -/
+abbrev encRetainedSourceInput (K : ℕ) := encPair encKeptVisitInput (encNode K)
+
+private theorem retainedNodeSpace (K : ℕ) :
+    ComputableInSpace (fun x => retainedAddress x.2) (encRetainedSourceInput K)
+      (encOption encTerminalFrame) (fun x => (encRetainedSourceInput K x).length) :=
+  budget_comp_linear (retainedAddress_inSpace K) (snd encKeptVisitInput (encNode K))
+
+private def retainedPair (x : KeptVisitInput × Node K) : KeptVisitInput × TerminalFrame :=
+  (x.1, (retainedAddress x.2).getD ⟨0, 0⟩)
+
+private theorem retainedPairSpace (K : ℕ) :
+    ComputableInSpace retainedPair (encRetainedSourceInput K) TerminalFrame.encOrdinalInput
+      (fun x => (encRetainedSourceInput K x).length) := by
+  let ep := encPair encKeptVisitInput (encNode K)
+  have hl := fst encKeptVisitInput (encNode K)
+  have hr : ComputableInSpace (fun x => (retainedAddress x.2).getD ⟨0, 0⟩) ep
+      encTerminalFrame (fun x => (ep x).length) :=
+    budget_optionGetD (⟨0, 0⟩ : TerminalFrame) (retainedNodeSpace K)
+  have hp := budget_prod hl hr
+  exact hp
+
+private theorem retainedGuardSpace (K : ℕ) :
+    ComputableInSpace (fun x => (retainedAddress x.2).isSome)
+      (encRetainedSourceInput K) encBool (fun x => (encRetainedSourceInput K x).length) :=
+  budget_optionIsSome (retainedNodeSpace K)
+
+/-- Classify a fully recovered source by the ordinal of its outermost descriptor in the
+final retained row. Incomplete source nodes reject without starting the ordinal scan. -/
+def retainedSourceProc (m walk K N : ℕ) :
+    Proc (encRetainedSourceInput K) (encOption encOrdinalRequest) (encOption encNat)
+      (encOption encNat) :=
+  Proc.guard ((TerminalFrame.ordinalProc m walk K N).comap
+    (encP' := encRetainedSourceInput K) retainedPair (retainedPairSpace K)) none
+    (retainedGuardSpace K)
+
+/-- A fully recovered source is classified by the very address that the forward kept-list
+lookup returns. Its index scan consults only the indicated group's retention tests and
+restores the cursor. -/
+theorem run_retainedSourceProc {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
+    (k : Node K) (s : S) (keep : ℕ → ℕ → Bool)
+    (read : OrdinalRequest → Option ℕ → S → Bool × S)
+    (hn : ∀ r, (read r none s).2 = s)
+    (hkeep : ∀ r i, i < descriptorCandidateCount m walk K N (groups q.budget)
+      (q.producingGroup - r.lag) →
+      read r (some i) s = (keep (q.producingGroup - r.lag) i, s)) :
+    ((retainedSourceProc m walk K N).script (q, k)).run
+        (fun r u => r.elim (none, u) fun r =>
+          ((descriptorKeptOrdinalProc m walk K N).script (r.replay q)).run (read r) u) s =
+      ((retainedAddress k).bind fun f =>
+        if f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget then
+          TerminalFrame.keptOrdinal m walk K N q.budget keep q.producingGroup f
+        else none, s) := by
+  rw [retainedSourceProc, Proc.run_guard]
+  change (if (retainedAddress k).isSome then _ else _) = _
+  cases hf : retainedAddress k with
+  | none => rfl
+  | some f =>
+    simp only [Option.isSome_some, ↓reduceIte, Proc.script_comap, Option.bind_some,
+      retainedPair, hf, Option.getD_some]
+    by_cases h : f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget
+    · have hrun := TerminalFrame.run_ordinalProc m walk K N q f
+          (fun r u => r.elim (none, u) fun r =>
+            ((descriptorKeptOrdinalProc m walk K N).script (r.replay q)).run (read r) u)
+          s keep rfl
+      refine hrun fun lag _ c => ?_
+      let r : OrdinalRequest := ⟨lag, c⟩
+      change ((descriptorKeptOrdinalProc m walk K N).script (r.replay q)).run (read r) s = _
+      rw [run_descriptorKeptOrdinalProc m walk K N (r.replay q) (read r) s
+        (keep (q.producingGroup - lag)) (hn r) (hkeep r)]
+      have hg : q.producingGroup - lag < groups q.budget :=
+        (Nat.sub_le ..).trans_lt h.2
+      simp only [KeptVisitInput.validCandidate_iff, OrdinalRequest.replay, r, hg, true_and]
+    · rw [TerminalFrame.ordinalProc, Proc.run_guard]
+      simp [TerminalFrame.ordinalAddressValid, h]
+
+/-- Every suspended source classification queries a valid raw candidate within its
+replayed producing group's slack, without saving the source node in the local frame. -/
+theorem retainedSourceProc_saves (m walk K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {k : Node K} {z : (retainedSourceProc m walk K N).Z}
+      {r : Option OrdinalRequest}, (retainedSourceProc m walk K N).Saves (q, k) z r →
+      ∃ f, retainedAddress k = some f ∧ ∃ lag ≤ f.groupLag,
+        (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
+        ((retainedSourceProc m walk K N).enc z).length + (encOption encOrdinalRequest r).length +
+          1 ≤ C * dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  obtain ⟨C, hC⟩ := TerminalFrame.ordinalProc_saves m walk K N
+  refine ⟨C, fun {q k z r} hs => ?_⟩
+  change (if (retainedAddress k).isSome then (TerminalFrame.ordinalProc m walk K N).Saves
+    (q, (retainedAddress k).getD ⟨0, 0⟩) z r else False) at hs
+  cases h : retainedAddress k with
+  | none => simp [h] at hs
+  | some f =>
+    simp only [h, Option.isSome_some, ↓reduceIte, Option.getD_some] at hs
+    exact ⟨f, rfl, hC hs⟩
+
+end RetainedSource
 
 /-- A product source query's replay address and proposed incoming port. -/
 structure PairedAddress (K : ℕ) where

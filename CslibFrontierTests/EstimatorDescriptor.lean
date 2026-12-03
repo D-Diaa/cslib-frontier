@@ -1704,3 +1704,30 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
     (by decide) (by decide) (fun _ => ⟨by decide, by simp [init, root]⟩)
     (fun _ => by simp [Context.ValidGroup, init, root]) (fun _ => by simp [init, root]) () 1 2
   exact ⟨_, h⟩
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- On the same recovered token path, the retained outer descriptor has ordinal zero and
+-- the competing descriptor has no ordinal. An incomplete path has no ordinal either.
+example :
+    let kept : ExactOrigin := ⟨[⟨0, 9⟩, ⟨1, 0⟩], ⟨0, 4⟩⟩
+    let competing : ExactOrigin := ⟨[⟨0, 9⟩, ⟨1, 1⟩], ⟨0, 4⟩⟩
+    let full : List (Option (Fin 3)) := [some 1, some 2]
+    let q : KeptVisitInput := ⟨7, 1, 0⟩
+    let proc := SourceTour.retainedSourceProc 3 2 3 2
+    let test (i : Option ℕ) (s : ℕ) := (i.elim false (· == 0), s)
+    let oracle (r : Option TerminalFrame.OrdinalRequest) (s : ℕ) :=
+      r.elim (none, s) fun r =>
+        ((descriptorKeptOrdinalProc 3 2 3 2).script (r.replay q)).run test s
+    (proc.script (q, SourceTour.atSource kept full)).run oracle 11 = (some 0, 11) ∧
+      (proc.script (q, SourceTour.atSource competing full)).run oracle 11 = (none, 11) ∧
+      (proc.script (q, SourceTour.atSource kept [some 1])).run oracle 11 = (none, 11) := by
+  intro kept competing full q proc test oracle
+  have runs (k : SourceTour.Node 3) : (proc.script (q, k)).run oracle 11 =
+      ((SourceTour.retainedAddress k).bind fun f =>
+        if f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget then
+          TerminalFrame.keptOrdinal 3 2 3 2 q.budget (fun _ i => i == 0) q.producingGroup f
+        else none, 11) :=
+    SourceTour.run_retainedSourceProc 3 2 3 2 q k 11 (fun _ i => i == 0)
+      (fun _ => test) (fun _ => rfl) (fun _ _ _ => rfl)
+  rw [runs, runs, runs]
+  decide
