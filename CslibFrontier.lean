@@ -9765,6 +9765,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.VNPFormula.Slice
 public import CslibFrontier.Foundations.GroupTheory.Perm.InvariantPredicate
 public import CslibFrontier.Crypto.Protocols.PIR.Symmetric.Preprocessing
 public import CslibFrontier.Logics.Propositional.Resolution.Pigeonhole
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
 public import CslibFrontier.Probability.KWiseIndependent.Trinomial
 public import CslibFrontier.Computability.BranchingProgram.Space
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.PrefixMoment
