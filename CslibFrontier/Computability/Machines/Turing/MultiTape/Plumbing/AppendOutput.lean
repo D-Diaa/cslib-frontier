@@ -7,11 +7,13 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Cursor
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendCursor
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputFromTape
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.OutputToTape
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.RunsBetween
 public import Cslib.Computability.Machines.Turing.MultiTape.Plumbing.ForwardWork
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
+import Mathlib.Tactic.FinCases
 
 /-!
 # Capturing an input-cursor computation's output on a work word
@@ -123,5 +125,45 @@ theorem TransformsWordsAt.appendOutput {tm : MultiTapeTM k Symbol State} {x e : 
   · simpa only [MultiTapeTM.appendOutput, outputToWord, wordsCfgAt, Cfg.prependOutput,
       Cfg.withState,
       List.append_nil] using hresult.2
+
+/-- Run a zero-work-tape computation on the word at `e 0`. Append its output to `e 2`,
+using a blank tape at `e 1` as the start marker. The selected heads start and finish at zero. -/
+noncomputable def appendWorkWord (tm : MultiTapeTM 0 Symbol State) (mark : Symbol)
+    (e : Fin 3 ↪ Fin k) :=
+  ((tm.inputFromWord mark).freezeInput.appendOutput).extendTapes e
+
+/-- Appending a computed word charges the source, the old destination, and the newly
+emitted word. The input cursor, other work tapes, and external output are preserved. -/
+theorem ComputesTidilyInTimeAndSpace.appendWorkWord {tm : MultiTapeTM 0 Symbol State}
+    {w y : List Symbol} {t s : ℕ} (h : tm.ComputesTidilyInTimeAndSpace w y t s)
+    (mark : Symbol) (e : Fin 3 ↪ Fin k) (x : List Symbol) (p : ℕ)
+    (ws : Fin k → List Symbol) (hsrc : ws (e 0) = w) (hblank : ws (e 1) = []) :
+    let v := ws (e 2)
+    TransformsWordsAt (appendWorkWord tm mark e) x p p ws
+      (Function.update ws (e 2) (v ++ y)) []
+      (t + 2 * v.length + y.length + 7)
+      (s + 2 * w.length + 3 * v.length + 2 * y.length + k + 19) := by
+  dsimp only
+  let v := ws (e 2)
+  have hword : TransformsWords (tm.inputFromWord mark)
+      (![w, []] : Fin 2 → List Symbol) ![w, []] y (t + 4) (s + 2 * (w.length + 2) + 8) := by
+    apply (h.inputFromWord mark).words
+    · intro _
+      exact ⟨trivial, by funext i; fin_cases i <;> simp⟩
+    · rintro _ _ _ ⟨hu, rfl⟩
+      exact ⟨hu.trans (by funext i; fin_cases i <;> simp), rfl⟩
+  have hk : 3 ≤ k := by simpa using Fintype.card_le_of_embedding e
+  refine (((hword.freezeInput x p).appendOutput v).extendTapes e ?_ ?_ ?_).mono
+    (by simp only [v, List.length_append]; omega)
+    (by simp only [v, List.length_append]; omega)
+  · intro j
+    fin_cases j
+    · exact hsrc
+    · exact hblank
+    · rfl
+  · intro j
+    fin_cases j <;> simp [v, e.injective.eq_iff, hsrc, hblank]
+  · intro j hj
+    exact Function.update_of_ne (fun hj' => hj ⟨2, hj'.symm⟩) _ _
 
 end Turing.MultiTapeTM
