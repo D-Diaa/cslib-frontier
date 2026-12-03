@@ -74,6 +74,22 @@ example :
   decide
 
 
+example :
+    let word := encodeReadWord (tagCells [none, some true, some false])
+    TransformsWordsAt splitReadFlag [] 1 1 ![[], [], word, []]
+      ![encList eSym reads, [true], word, []] [] (9 * word.length + 29) (6 * word.length + 40) := by
+  dsimp only
+  have hword : encodeReadWord (tagCells [none, some true, some false]) =
+      (encList eSym reads).concat true := by
+    rw [List.concat_eq_append]
+    exact encodeReadWord_tagCells _
+  rw [hword]
+  have h := splitReadFlag_run [] ((encList eSym reads).concat true) 1
+  have hp : ((encList eSym reads).concat true).dropLast = encList eSym reads := by simp
+  have hf : ((encList eSym reads).concat true).getLast?.getD false = true := by simp
+  rw [hp, hf] at h
+  exact h
+
 private def mixedRow : WorkTranscriptRow 2 :=
   ⟨![none, some 1], ![(some none, -1), (none, 0)]⟩
 
