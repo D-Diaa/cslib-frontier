@@ -162,7 +162,7 @@ theorem exists_mem_ZTIME_pow_of_mem_ZPP {A : Set α} (hA : A ∈ ZPP enc) :
       hw ▸ (hbodyAt none).congr fun _ _ _ => by simp [body, ProbOracleComp.sample_map]
     have hanswer : ∀ w ∈ ({ans} : Set (List Bool)),
         bodyM.ComputesTidily w (cB * (L a + 1) ^ dB) (pure []) := fun _ hw =>
-      hw ▸ (hbodyAt (some _)).congr fun _ _ _ => by simp [body, encBits_apply]
+      hw ▸ (hbodyAt (some _)).congr fun _ _ _ => by simp [body]
     have hsupport : ∀ w ∈ ({w₀} : Set (List Bool)),
         ∀ w' ∈ (ProbComp.eval ((fun v => encode (a, v)) <$> sv a)).support,
           w' ∈ ({w₀} : Set (List Bool)) ∨ w' ∈ ({ans} : Set (List Bool)) := by
@@ -226,7 +226,7 @@ theorem exists_mem_ZTIME_pow_of_mem_ZPP {A : Set α} (hA : A ∈ ZPP enc) :
         (fun r hr final hfinal => ?_) s
       have hspec : extM.ComputesTidily r.tapes.output (te a) (pure [MultiTapeTM.indicator A a]) :=
         hr.2.symm ▸ ((hextM (a, some _)).mono (Nat.mul_le_mul_left ce (Nat.pow_le_pow_left
-          (Nat.add_le_add_right (hlen a _).2 1) de))).congr fun _ _ _ => by simp [encBits_apply]
+          (Nat.add_le_add_right (hlen a _).2 1) de))).congr fun _ _ _ => by simp
       rw [eval_runClosedConfigFrom_of_computesTidily_pure hspec, PMF.mem_support_pure_iff] at hfinal
       exact hfinal ▸ ⟨rfl, rfl⟩
     -- the sums
