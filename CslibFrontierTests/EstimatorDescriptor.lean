@@ -1528,6 +1528,13 @@ example :
     let root : Context 3 := ⟨11, p.roof, some ⟨τ, env, ⟨3, 0, 0⟩⟩⟩
     let record : SourceRecord 3 := ⟨⟨0, D.toNat 2 2⟩, some 2⟩
     let o : ExactOrigin := ⟨[record.terminal], ⟨0, 0⟩⟩
+    let inner := SourceTour.atSource (K := 3) o []
+    let outer := SourceTour.atSource o [some 2]
+    let prepare := SourceTour.pairedRequest p 3 2 root
+    let inspect (u : SourceTour.PairedAddress 3 × SourceTour.PairedReplay 3) :=
+      (u.1.offset, u.1.forward, u.1.incoming.val, u.2.row.clock, u.2.row.port)
+    let D' := { D with left := 1 }
+    let o' : ExactOrigin := ⟨[⟨0, D'.toNat 2 2⟩], o.leaf⟩
     let left (r : RowCallData 3) (x : ℕ) :=
       if r.port = 0 ∧ x = 0 then some ((2 : Fin 3), 1) else none
     let right (r : RowCallData 3) (i : Fin 3) (y : ℕ) :=
@@ -1537,6 +1544,13 @@ example :
       recoverSourceStack p 3 2 root right [{ record with incoming := some 0 }] 1 = none ∧
       (SourceTour.replayPaired p 3 2 root o 0).map (fun u => (u.row.clock, u.row.port)) =
         some (1, 0) ∧ (SourceTour.replayPaired p 3 2 root o 1).isNone = true ∧
+      (prepare (.step outer)).map inspect = some (0, true, 2, 1, 0) ∧
+      (prepare (.pre inner (.entry (some 2)))).map inspect = some (0, false, 2, 1, 0) ∧
+      (prepare (.pre inner (.entry none))).isNone = true ∧
+      (prepare (.pre outer (.entry (some 2)))).isNone = true ∧
+      (SourceTour.replayPaired p 3 2 root o' 0).map (fun u => u.row.port) = some 1 ∧
+      (SourceTour.pairedRequest (K := 1) p 3 2 root
+        (.pre (SourceTour.atSource o' []) (.entry (some 0)))).isNone = true ∧
       record.terminal.pairedSourceCheck p 3 2 root 0 1 = true := by
   decide
 

@@ -110,6 +110,8 @@ in its producing group. The comparison requests validity and individual catalyti
   the indexed searches and capped count with supplied paired moves.
   The scored source tally reuses the same indexed traversal and counts only starts
   whose prescribed score rounds to its queried word.
+  `SourceTour.pairedRequest_runsTo` connects the decoded product address and lower row
+  to the matching-port controller.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -8231,7 +8233,7 @@ theorem pre_paired (M : PairedRowMotion m K) (o : ExactOrigin) (ts : List (Optio
 /-- A replayed product record supplies both directions of the matching-port controller.
 The Boolean result is the success bit of the source-tour query, and the cursor is the
 one returned by that query, including on rejection. -/
-theorem replayPaired_runsTo (M : PairedRowMotion m K) (o : ExactOrigin)
+private theorem replayPaired_runsTo (M : PairedRowMotion m K) (o : ExactOrigin)
     (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ)
     {u : PairedReplay m} {outgoing : Fin K}
     (hu : replayPaired p rounds N root o ts.length = some u)
@@ -8323,6 +8325,219 @@ private theorem sourcePart_inSpace (K : ℕ) :
   cases k with
   | motion k => cases k <;> rfl
   | source => rfl
+
+/-- A product source query's replay address and proposed incoming port. -/
+structure PairedAddress (K : ℕ) where
+  /-- The exact origin of the enclosing records. -/
+  origin : ExactOrigin
+  /-- The number of records already recovered before this entry. -/
+  offset : ℕ
+  /-- Whether the request goes toward the exact leaf. -/
+  forward : Bool
+  /-- The expected or proposed incoming port. -/
+  incoming : Fin K
+
+/-- Frame the origin, binary offset and direction bit before the finite port. -/
+enc_structure encPairedAddress : PairedAddress K where
+  origin : encExactOrigin, offset : encNat, forward : encBool, incoming : (encFinite (Fin K))
+
+/-- Decode only source transitions with a product port. -/
+def pairedAddress : Query K → Option (PairedAddress K)
+  | .step k => do
+    let (o, ts) ← sourcePart k
+    let i ← ts.headD none
+    some ⟨o, ts.tail.length, true, i⟩
+  | .pre k (.entry (some i)) => do
+    let (o, ts) ← sourcePart k
+    some ⟨o, ts.length, false, i⟩
+  | _ => none
+
+/-- Decode the replay address in space linear in the compact source query. -/
+theorem pairedAddress_inSpace (K : ℕ) :
+    ComputableInSpace pairedAddress (encQuery K) (encOption (encPairedAddress (K := K)))
+      fun q => (encQuery K q).length := by
+  let ef := encFinite (Fin K)
+  let eo := encPairedAddress (K := K)
+  let ea := encPair encExactOrigin (encPair encNat encBool)
+  let hf := encQuery_step_field0?_inSpace K
+  have hd := budget_optionIsSome hf
+  have hn := budget_optionGetD (.motion (.complete []))
+    (budget_ite hd hf (encQuery_pre_field0?_inSpace K))
+  have hs := budget_comp_linear (sourcePart_inSpace K) hn
+  have hp := budget_optionGetD (⟨[], ⟨0, 0⟩⟩, []) hs
+  have hcandidate := budget_optionGetD (.motion .source) (encQuery_pre_field1?_inSpace K)
+  have he := budget_optionGetD none
+    (budget_comp_linear (encCandidate_entry_field0?_inSpace K) hcandidate)
+  have hi := budget_ite hd (budget_headD none hp.snd') he
+  have hl := budget_length (budget_ite hd (budget_tail hp.snd') hp.snd')
+  let ho := fst ea ef
+  let data := (encPairedAddress_mk_budget ho.fst' ho.snd'.fst' ho.snd'.snd' (snd ea ef))
+  have hbuild : ComputableInSpace (fun x : _ × Fin K => some
+      (⟨x.1.1, x.1.2.1, x.1.2.2, x.2⟩ : PairedAddress K))
+      (encPair ea ef) (encOption eo) fun x => (encPair ea ef x).length :=
+    (budget_optionSome data).weaken ⟨4, fun _ => by omega⟩
+  refine (budget_ite (budget_optionIsSome hs)
+    (budget_comp_linear (optionElimSnd (budget_const none) hbuild)
+      (budget_prod (budget_prod hp.fst' (budget_prod hl hd)) hi))
+    (budget_const none)).of_enc_eq ?_
+  intro q
+  cases q with
+  | nop => rfl
+  | step k =>
+    cases k with
+    | source o ts => cases ts with
+      | nil => rfl
+      | cons i ts => cases i <;> rfl
+    | motion k => cases k <;> rfl
+  | pre k c =>
+    cases c with
+    | motion => cases k with
+      | motion k => cases k <;> rfl
+      | source => rfl
+    | entry i =>
+      cases i <;> cases k with
+      | motion k => cases k <;> rfl
+      | source => rfl
+
+/-- Decode a product address and reconstruct its lower row with the source tour replay.
+A missing record or an out-of-range outgoing port yields no lower call. -/
+noncomputable def pairedRequest (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (q : Query K) : Option (PairedAddress K × PairedReplay m) := do
+  let address ← pairedAddress q
+  let replay ← replayPaired p rounds N root address.origin address.offset
+  if replay.row.port < K then some (address, replay) else none
+
+/-- Decoding and reconstructing the lower row fits in the caller's register budget. -/
+theorem budget_pairedRequest {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : X → Context m}
+    {q : X → Query K} (hc : ComputableInSpace root e encContext B)
+    (hq : ComputableInSpace q e (encQuery K) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => pairedRequest p rounds N (root x) (q x)) e
+      (encOption (encPair encPairedAddress encPairedReplay)) B := by
+  by_cases hK : 0 < K
+  · let ea := encPairedAddress (K := K)
+    let er := encPairedReplay (m := m)
+    let out := encOption (encPair ea er)
+    let initial : PairedAddress K := ⟨⟨[], ⟨0, 0⟩⟩, 0, false, ⟨0, hK⟩⟩
+    have had := budget_comp_linear (pairedAddress_inSpace K) hq
+    have ha := budget_optionGetD initial had
+    have hr := budget_replayPaired p rounds N depth hc (encPairedAddress_origin_budget ha)
+      (encPairedAddress_offset_budget ha) hN hdepth henv hgroup hkind
+    let pair := budget_prod (fst ea er) (snd ea er)
+    have hfinish := budget_iteProp
+      (budget_natLt (encRowCallData_port_budget (encPairedReplay_row_budget pair.snd'))
+        (budget_const K)) (budget_optionSome pair) (budget_const (encB := out) none)
+    have hguard := optionElimSnd (budget_const (encB := out) none) hfinish
+    refine (budget_ite (budget_optionIsSome had)
+      (budget_comp_linear hguard (budget_prod ha hr)) (budget_const none)).of_enc_eq ?_
+    intro x
+    cases h : pairedAddress (q x) with
+    | none => simp [out, pairedRequest, h]
+    | some a =>
+      cases hr : replayPaired p rounds N (root x) a.origin a.offset with
+      | none => simp [out, pairedRequest, h, hr]
+      | some r => simp [out, ea, er, pairedRequest, h, hr]
+  · have hnone (a : PairedAddress K) : False := by have := a.incoming.isLt; omega
+    let out := encOption (encPair (encPairedAddress (K := K)) (encPairedReplay (m := m)))
+    refine (budget_const (encIn := e) (encB := out) (Bs := B) none).of_enc_eq ?_
+    intro x
+    unfold pairedRequest
+    cases pairedAddress (q x) with
+    | none => rfl
+    | some a => exact (hnone a).elim
+
+private theorem pairedRequest_spec {q : Query K}
+    {address : PairedAddress K} {u : PairedReplay m}
+    (h : pairedRequest p rounds N root q = some (address, u)) :
+    pairedAddress q = some address ∧
+      replayPaired p rounds N root address.origin address.offset = some u ∧ u.row.port < K := by
+  obtain ⟨a, ha, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+  by_cases hp : r.row.port < K
+  · simp only [hp, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨ha, hr, hp⟩
+  · simp [hp] at h
+
+/-- An accepted product query leaves clock for the producing group's slack and the
+enclosing records already replayed. -/
+theorem pairedRequest_clock {q : Query K} {address : PairedAddress K} {u : PairedReplay m}
+    (h : pairedRequest p rounds N root q = some (address, u)) :
+    ∃ r, u.parent.row = some r ∧
+      u.row.clock + (address.origin.stack.drop (address.offset + 1)).length +
+        u.record.slack r.query ≤ TerminalFrame.stackClock p rounds N root [] :=
+  replayPaired_clock p rounds N root (pairedRequest_spec p rounds N root h).2.1
+
+private theorem pairedAddress_query (o : ExactOrigin) (ts : List (Option (Fin K)))
+    (incoming : Fin K) (forward : Bool) :
+    pairedAddress (if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))) =
+      some ⟨o, ts.length, forward, incoming⟩ := by
+  cases forward
+  · change (sourcePart (atSource o ts)).bind _ = _
+    rw [sourcePart_atSource]
+    rfl
+  · rfl
+
+/-- A decoded product request invokes the same matching-port controller as its source-tour
+transition. Its reconstructed outgoing port supplies the forward start or backward check. -/
+theorem pairedRequest_runsTo (M : PairedRowMotion m K) (o : ExactOrigin)
+    (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ)
+    {address : PairedAddress K} {u : PairedReplay m}
+    (h : pairedRequest p rounds N root (if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))) = some (address, u)) :
+    ∃ outgoing, outgoingPort u.row = some outgoing ∧
+      let k := ProductVisit.matchingProc K false (!·)
+      let src := if address.forward then outgoing else address.incoming
+      let expected := if address.forward then address.incoming else outgoing
+      let q : Query K := if forward then .step (.source o (some incoming :: ts))
+        else .pre (atSource o ts) (.entry (some incoming))
+      k.raw.RunsTo expected (u.record.pairedSourceOracle p rounds N u.parent M address.forward src)
+        (k.start expected, none) x
+        (let r := oracle p rounds N root M.left M.back F a q x
+         (r.1.isSome, r.2)) := by
+  obtain ⟨ha, hr, hp⟩ := pairedRequest_spec p rounds N root h
+  rw [pairedAddress_query] at ha
+  cases ha
+  have hout : outgoingPort u.row = some (⟨u.row.port, hp⟩ : Fin K) := dite_eq_left hp
+  exact ⟨_, hout, replayPaired_runsTo p rounds N root F a M o ts incoming forward x hr hout⟩
+
+/-- If a source query names a product port but cannot reconstruct a valid lower call,
+the source oracle rejects it at the original cursor. -/
+theorem pairedRequest_reject (M : PairedRowMotion m K) (o : ExactOrigin)
+    (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ)
+    (h : pairedRequest p rounds N root (if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))) = none) :
+    oracle p rounds N root M.left M.back F a
+      (if forward then .step (.source o (some incoming :: ts))
+       else .pre (atSource o ts) (.entry (some incoming))) x = (none, x) := by
+  simp only [pairedRequest, pairedAddress_query, bind, Option.bind_some] at h
+  cases hf : focus p rounds N root o ts.length with
+  | none =>
+    cases forward
+    · simp [oracle, transition, graph, pre, sourcePart_atSource, recover, hf]
+    · simp [oracle, transition, graph, step, enter, hf]
+  | some registers =>
+    obtain ⟨f, parent⟩ := registers
+    obtain ⟨g, hg, hparent⟩ := Option.bind_eq_some_iff.mp hf
+    obtain ⟨c, hc, he⟩ := Option.bind_eq_some_iff.mp hparent
+    cases he
+    have target : f.pairedSourceTarget p rounds N parent M forward incoming x = none := by
+      cases hr : f.sourceFirstRead p rounds N parent with
+      | none => simp [TerminalFrame.pairedSourceTarget, hr]
+      | some r =>
+        have hp : ¬r.port < K := by
+          intro hport
+          simp [replayPaired, hf, hr, hport] at h
+        simp [TerminalFrame.pairedSourceTarget, hr, outgoingPort, hp]
+    cases forward
+    · simp [oracle, transition, pre_paired p rounds N root F a M o ts incoming x hg hc,
+        TerminalFrame.pairedSourceMotion, target]
+    · simp [oracle, transition, step_paired p rounds N root F a M o ts incoming x hg hc,
+        TerminalFrame.pairedSourceMotion, target]
 
 private theorem wrapSearch_inSpace (K : ℕ) :
     ComputableInSpace (@wrapSearch K) (Tour.encSub TerminalTour.encCandidate)
