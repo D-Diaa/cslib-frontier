@@ -93,6 +93,7 @@ in its producing group. The comparison requests validity and individual catalyti
 * `ExactOrigin.move_eq_some_iff` gives the paired exact edge after replaying its producing row.
   `TerminalTour.graph_sound` joins these edges with terminal completions while retaining
   the returned incoming port as part of the canonical inverse index.
+  `TerminalTour.view_inSpace` runs the controller with an indexed predecessor search.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -1500,6 +1501,11 @@ theorem TerminalFrame.mem_candidates {m walk N : ℕ} {q : KeptVisitInput} {f : 
   obtain ⟨lag, i⟩ := f
   simp [candidates, block, List.mem_flatMap, List.mem_map, count, slack, and_left_comm]
 
+private theorem TerminalFrame.candidates_nodup (m walk N : ℕ) (q : KeptVisitInput) :
+    (candidates m walk N q).Nodup :=
+  List.nodup_flatMap_map List.nodup_range (fun _ => List.nodup_range)
+    (fun _ _ _ _ he => ⟨congrArg groupLag he, congrArg descriptor he⟩)
+
 private def TerminalFrame.enterBlock (m walk N : ℕ) (q : KeptVisitInput)
     (forward : Bool) (lag : ℕ) : Tour.Sub TerminalFrame :=
   let n := count m walk N q lag
@@ -1536,7 +1542,7 @@ private theorem TerminalFrame.block_ne_nil (m walk N : ℕ) (q : KeptVisitInput)
     (lag : ℕ) (hN : 0 < N) : block m walk N q lag ≠ [] := by
   simpa [block, Nat.ne_of_gt] using (count_pos m walk N q lag hN).ne'
 
-private theorem TerminalFrame.go_append {u v : List TerminalFrame} (h : u ≠ []) :
+private theorem go_nonempty_prefix {ι : Type} {u v : List ι} (h : u ≠ []) :
     Tour.go (u ++ v) = Tour.go u := by
   cases u with
   | nil => exact (h rfl).elim
@@ -1551,14 +1557,14 @@ theorem TerminalFrame.firstCandidate_spec (m walk N : ℕ) (q : KeptVisitInput)
   · simp only [candidates, List.range_succ, List.flatMap_append, List.flatMap_cons,
       List.flatMap_nil, List.append_nil, List.reverse_append, firstCandidate,
       Bool.false_eq_true, ↓reduceIte]
-    rw [go_append (by simpa using block_ne_nil m walk N q q.producingGroup hN)]
+    rw [go_nonempty_prefix (by simpa using block_ne_nil m walk N q q.producingGroup hN)]
     exact go_enterBlock m walk N q false q.producingGroup
   · simp only [candidates, List.range_succ_eq_map, List.flatMap_cons, firstCandidate,
       ↓reduceIte]
-    rw [go_append (block_ne_nil m walk N q 0 hN)]
+    rw [go_nonempty_prefix (block_ne_nil m walk N q 0 hN)]
     exact go_enterBlock m walk N q true 0
 
-private theorem TerminalFrame.go_after_block {f : TerminalFrame} {u b v : List TerminalFrame}
+private theorem go_after_block {ι : Type} [DecidableEq ι] {f : ι} {u b v : List ι}
     (hu : f ∉ u) (hb : f ∈ b) :
     Tour.go (Tour.after f (u ++ b ++ v)) =
       match Tour.go (Tour.after f b) with
@@ -1596,7 +1602,7 @@ private theorem TerminalFrame.go_adjacent (m walk N : ℕ) (q : KeptVisitInput)
     rfl
   | succ n =>
     rw [ite_eq_left (by omega), List.range'_succ, List.flatMap_cons,
-      go_append (block_ne_nil m walk N q (lag + 1) hN)]
+      go_nonempty_prefix (block_ne_nil m walk N q (lag + 1) hN)]
     exact go_enterBlock m walk N q true (lag + 1)
 
 private theorem TerminalFrame.go_previous (m walk N : ℕ) (q : KeptVisitInput)
@@ -1608,7 +1614,7 @@ private theorem TerminalFrame.go_previous (m walk N : ℕ) (q : KeptVisitInput)
   | succ n =>
     simp only [Nat.succ_pos', ↓reduceIte, Nat.add_sub_cancel, List.range_succ, List.flatMap_append,
       List.flatMap_cons, List.flatMap_nil, List.append_nil, List.reverse_append]
-    rw [go_append (by simpa using block_ne_nil m walk N q n hN)]
+    rw [go_nonempty_prefix (by simpa using block_ne_nil m walk N q n hN)]
     exact go_enterBlock m walk N q false n
 
 /-- Each compact advance agrees with the remainder of the chosen traversal order. -/
@@ -1988,8 +1994,7 @@ theorem TerminalFrame.completionTour_sound (p : EstimatorParams) (rounds N : ℕ
     cases h : stackQuery p rounds N root frames with
     | none => exact List.nodup_nil
     | some q =>
-      exact List.nodup_flatMap_map List.nodup_range (fun _ => List.nodup_range)
-        (fun _ _ _ _ he => ⟨congrArg groupLag he, congrArg descriptor he⟩)
+      exact candidates_nodup m p.walk N q
 
 /-- The completion controller uses the compact enumerator after replay, including when
 a saved reply rejects and the controller must advance to another candidate. -/
@@ -4241,6 +4246,44 @@ theorem TerminalFrame.budget_unpopStack {α : Type} {enc : α ↪ List Bool} {B 
     cases h : (f x).unpop p rounds N c (v x) <;> simp [unpopStack, hc', h]
 
 
+private theorem TerminalFrame.budget_candidateRange {α : Type} {enc : α ↪ List Bool}
+    {B : α → ℕ} (m walk N : ℕ) {q : α → KeptVisitInput} {f : α → TerminalFrame}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hf : ComputableInSpace f enc encTerminalFrame B) :
+    ComputableInSpace (fun x => decide ((f x).groupLag ≤ (q x).producingGroup ∧
+      (f x).descriptor < count m walk N (q x) (f x).groupLag)) enc encBool B :=
+  let hlag := encTerminalFrame_groupLag_budget hf
+  budget_decideAnd (budget_natLe hlag (encKeptVisitInput_producingGroup_budget hq))
+    (budget_natLt (encTerminalFrame_descriptor_budget hf) (budget_count m walk N hq hlag))
+
+private theorem TerminalFrame.budget_searchAt {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    (m walk N : ℕ) {q : α → KeptVisitInput} {b : α → Bool} {after : α → Option TerminalFrame}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hb : ComputableInSpace b enc encBool B)
+    (ha : ComputableInSpace after enc (encOption encTerminalFrame) B) :
+    ComputableInSpace (fun x => searchAt m walk N (q x) (b x) (after x))
+      enc (Tour.encSub encTerminalFrame) B := by
+  let hi := budget_optionGetD ⟨0, 0⟩ ha
+  have hn := budget_iteProp (budget_candidateRange m walk N hq hi)
+    (budget_nextCandidate m walk N hq hb hi) (budget_const Tour.Sub.exit)
+  exact (budget_ite (budget_optionIsSome ha) hn
+    (budget_firstCandidate m walk N hq hb)).of_enc_eq fun x => by
+      cases after x <;> rfl
+
+private theorem TerminalFrame.budget_stackQuery {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : α → Context m}
+    {frames : α → List TerminalFrame}
+    (hc : ComputableInSpace root enc encContext B)
+    (hf : ComputableInSpace frames enc (encList encTerminalFrame) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => stackQuery p rounds N (root x) (frames x))
+      enc (encOption encKeptVisitInput) B := by
+  let hctx := replay_inSpace p rounds N depth hc hf hN hdepth henv hgroup hkind
+  exact (budget_query (budget_optionGetD ⟨0, 0, none⟩ hctx)).of_enc_eq fun x => by
+    cases h : replay p rounds N (root x) (frames x) <;> simp [stackQuery, Context.query, h]
+
 /-- Enter or advance the completion search without materializing the predecessor list. The
 workspace bound includes replay and checking a guessed candidate at the replayed group. -/
 theorem TerminalFrame.budget_searchStack {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
@@ -4255,27 +4298,11 @@ theorem TerminalFrame.budget_searchStack {α : Type} {enc : α ↪ List Bool} {B
     (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
     ComputableInSpace (fun x => searchStack p rounds N (root x) (frames x) (b x) (after x))
       enc (Tour.encSub encTerminalFrame) B := by
-  let hctx := replay_inSpace p rounds N depth hc hf hN hdepth henv hgroup hkind
-  let hquery := budget_query (budget_optionGetD ⟨0, 0, none⟩ hctx)
+  let hquery := budget_stackQuery p rounds N depth hc hf hN hdepth henv hgroup hkind
   let hq := budget_optionGetD ⟨0, 0, 0⟩ hquery
-  let hi := budget_optionGetD ⟨0, 0⟩ ha
-  let hlag := encTerminalFrame_groupLag_budget hi
-  let hvalid := budget_decideAnd (budget_natLe hlag (encKeptVisitInput_producingGroup_budget hq))
-    (budget_natLt (encTerminalFrame_descriptor_budget hi) (budget_count m p.walk N hq hlag))
-  let hexit := budget_const (encIn := enc) (encB := Tour.encSub encTerminalFrame)
-    (Bs := B) Tour.Sub.exit
-  refine (budget_ite (budget_optionIsSome hquery)
-    (budget_ite (budget_optionIsSome ha)
-      (budget_iteProp hvalid (budget_nextCandidate m p.walk N hq hb hi) hexit)
-      (budget_firstCandidate m p.walk N hq hb)) hexit).of_enc_eq ?_
-  intro x
-  cases h : replay p rounds N (root x) (frames x) with
-  | none => simp [searchStack, stackQuery, Context.query, h]
-  | some c =>
-    cases ht : c.query with
-    | none => simp [searchStack, stackQuery, h, ht]
-    | some q =>
-      cases after x <;> simp [searchStack, stackQuery, searchAt, h, ht]
+  exact (budget_ite (budget_optionIsSome hquery)
+    (budget_searchAt m p.walk N hq hb ha) (budget_const Tour.Sub.exit)).of_enc_eq fun x => by
+      cases h : stackQuery p rounds N (root x) (frames x) <;> simp [searchStack, h]
 
 /-- The completion queries run in the common register budget, leaving the cursor untouched
 on rejection. The state and answer encodings both keep the binary record stack compact. -/
@@ -4674,28 +4701,49 @@ enc_structure encQuery : Query where
 /-- A rejection, a binary start ordinal or count, or a returned node. -/
 abbrev Answer := Option (ℕ ⊕ Node)
 
-private def arrivals (ports : ℕ) (f : TerminalFrame) : List Candidate :=
-  (List.range ports).map (Candidate.arrival f)
+/-- The answer tag precedes a sum tag for a binary count or a returned node. -/
+abbrev encAnswer : Answer ↪ List Bool := encOption (encSum encNat encNode)
+
+/-- The optional request contains a framed node and a tagged optional predecessor. -/
+abbrev encRequest : Option Query ↪ List Bool := encOption encQuery
+
+/-- The framed phase, counters, node and candidate used by the terminal tour. -/
+abbrev encFrame := Tour.encFrame encNode encCandidate
+
+private def numbered (record : TerminalFrame) : ℕ → Candidate
+  | 0 => .completion record
+  | q + 1 => .arrival record q
+
+private theorem numbered_inj {f g : TerminalFrame} {a b : ℕ}
+    (h : numbered f a = numbered g b) : f = g ∧ a = b := by
+  cases a <;> cases b <;> simp_all [numbered]
+
+private def block (ports : ℕ) (f : TerminalFrame) : List Candidate :=
+  (List.range (ports + 1)).map (numbered f)
+
+private theorem block_eq (ports : ℕ) (f : TerminalFrame) :
+    block ports f = .completion f :: (List.range ports).map (Candidate.arrival f) := by
+  simp only [block, List.range_succ_eq_map, List.map_cons, List.map_map, numbered]
+  rfl
 
 private def candidates (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) :
     Node → List Candidate
   | .source _ => []
   | .arrived _ _ => [.source]
   | .complete frames =>
-    let records := TerminalFrame.stackCandidates p rounds N root frames
-    records.map Candidate.completion ++ records.flatMap (arrivals ports)
+    (TerminalFrame.stackCandidates p rounds N root frames).flatMap (block ports)
 
 private theorem candidates_completion_iff {p : EstimatorParams} {rounds N ports : ℕ}
     {root : Context m} {frames : List TerminalFrame} {f : TerminalFrame} :
     Candidate.completion f ∈ candidates p rounds N ports root (.complete frames) ↔
       f ∈ TerminalFrame.stackCandidates p rounds N root frames := by
-  simp [candidates, arrivals, List.mem_flatMap, List.mem_map]
+  simp [candidates, block_eq, List.mem_flatMap, List.mem_map]
 
 private theorem candidates_arrival_iff {p : EstimatorParams} {rounds N ports : ℕ}
     {root : Context m} {frames : List TerminalFrame} {f : TerminalFrame} {q : ℕ} :
     Candidate.arrival f q ∈ candidates p rounds N ports root (.complete frames) ↔
       f ∈ TerminalFrame.stackCandidates p rounds N root frames ∧ q < ports := by
-  simp [candidates, arrivals, List.mem_flatMap, List.mem_map]
+  simp [candidates, block_eq, List.mem_flatMap, List.mem_map]
 
 private theorem candidates_nodup (p : EstimatorParams) (rounds N ports : ℕ)
     (root : Context m) (node : Node) : (candidates p rounds N ports root node).Nodup := by
@@ -4703,14 +4751,319 @@ private theorem candidates_nodup (p : EstimatorParams) (rounds N ports : ℕ)
   | source => exact List.nodup_nil
   | arrived => simp [candidates]
   | complete frames =>
-    let records := TerminalFrame.stackCandidates p rounds N root frames
-    have hr : records.Nodup := (TerminalFrame.completionTour_sound p rounds N root).nodup frames
-    refine List.nodup_append.mpr ⟨hr.map (fun _ _ h => Candidate.completion.inj h), ?_, ?_⟩
-    · exact List.nodup_flatMap_map hr (fun _ => List.nodup_range)
-        (fun _ _ _ _ h => Candidate.arrival.inj h)
-    · simp only [List.mem_map, List.mem_flatMap, arrivals]
-      rintro _ ⟨f, _, rfl⟩ _ ⟨g, _, q, _, rfl⟩ he
-      cases he
+    exact List.nodup_flatMap_map
+      ((TerminalFrame.completionTour_sound p rounds N root).nodup frames)
+      (fun _ => List.nodup_range) (fun _ _ _ _ h => numbered_inj h)
+
+private def beginBlock (ports : ℕ) (forward : Bool) : Tour.Sub TerminalFrame → Tour.Sub Candidate
+  | .ask f => .ask (numbered f (if forward then 0 else ports))
+  | _ => .exit
+
+private def advanceBlock (ports : ℕ) (forward : Bool) (f : TerminalFrame) (j : ℕ)
+    (next : Tour.Sub TerminalFrame) : Tour.Sub Candidate :=
+  if forward then
+    if j < ports then .ask (numbered f (j + 1)) else beginBlock ports true next
+  else if 0 < j then .ask (numbered f (j - 1)) else beginBlock ports false next
+
+private def orderedBlock (ports : ℕ) (forward : Bool) (f : TerminalFrame) : List Candidate :=
+  if forward then block ports f else (block ports f).reverse
+
+private theorem go_blocks (ports : ℕ) (b : Bool) (records : List TerminalFrame) :
+    Tour.go (records.flatMap (orderedBlock ports b)) = beginBlock ports b (Tour.go records) := by
+  cases records with
+  | nil => rfl
+  | cons f tail =>
+    have h : orderedBlock ports b f ≠ [] := by
+      cases b <;> simp [orderedBlock, block_eq]
+    rw [List.flatMap_cons, go_nonempty_prefix h]
+    cases b
+    · change Tour.go ((List.range (ports + 1)).map (numbered f)).reverse = .ask (numbered f ports)
+      rw [Tour.go_reverse_map_range]
+      simp [Tour.atOrExit]
+    · change Tour.go ((List.range (ports + 1)).map (numbered f)) = .ask (numbered f 0)
+      rw [Tour.go_map_range]
+      simp [Tour.atOrExit]
+
+private theorem after_blocks (ports : ℕ) (b : Bool) (records : List TerminalFrame)
+    (hd : records.Nodup) {f : TerminalFrame} (hf : f ∈ records) {j : ℕ} (hj : j ≤ ports) :
+    Tour.go (Tour.after (numbered f j) (records.flatMap (orderedBlock ports b))) =
+      advanceBlock ports b f j (Tour.go (Tour.after f records)) := by
+  obtain ⟨prior, later, rfl⟩ := List.append_of_mem hf
+  have hprior : f ∉ prior := fun h => (List.nodup_append.mp hd).2.2 f h f (by simp) rfl
+  have hmem : numbered f j ∈ orderedBlock ports b f := by
+    have hmem' : numbered f j ∈ block ports f :=
+      List.mem_map.mpr ⟨j, List.mem_range.mpr (Nat.lt_succ_of_le hj), rfl⟩
+    cases b
+    · exact List.mem_reverse.mpr hmem'
+    · exact hmem'
+  have hnot : numbered f j ∉ prior.flatMap (orderedBlock ports b) := by
+    intro hn
+    obtain ⟨g, hg, hgj⟩ := List.mem_flatMap.mp hn
+    have hblock : numbered f j ∈ block ports g := by
+      cases b
+      · exact List.mem_reverse.mp hgj
+      · exact hgj
+    obtain ⟨i, _, hi⟩ := List.mem_map.mp hblock
+    exact hprior ((numbered_inj hi).1 ▸ hg)
+  have hstep := Tour.go_after_map_range (numbered f) (n := ports + 1) (i := j)
+    (fun _ _ _ _ he => (numbered_inj he).2) (Nat.lt_succ_of_le hj) b
+  rw [List.flatMap_append, List.flatMap_cons, ← List.append_assoc,
+    go_after_block hnot hmem, Tour.after_append hprior, go_blocks]
+  rw [show Tour.go (Tour.after (numbered f j) (orderedBlock ports b f)) = _ from hstep]
+  cases b
+  · by_cases h : 0 < j <;> simp [advanceBlock, h]
+  · have hlt : j + 1 < ports + 1 ↔ j < ports := Nat.succ_lt_succ_iff
+    by_cases h : j < ports <;> simp [advanceBlock, Tour.atOrExit, hlt, h]
+
+private def searchSlot (m walk N ports : ℕ) (q : KeptVisitInput) (b : Bool)
+    (f : TerminalFrame) (j : ℕ) : Tour.Sub Candidate :=
+  if (f.groupLag ≤ q.producingGroup ∧ f.descriptor < TerminalFrame.count m walk N q f.groupLag) ∧
+      j ≤ ports then
+    advanceBlock ports b f j (TerminalFrame.searchAt m walk N q b (some f))
+  else .exit
+
+private def searchAt (m walk N ports : ℕ) (q : KeptVisitInput) (b : Bool) :
+    Option Candidate → Tour.Sub Candidate
+  | none => beginBlock ports b (TerminalFrame.searchAt m walk N q b none)
+  | some .source => .exit
+  | some (.completion f) => searchSlot m walk N ports q b f 0
+  | some (.arrival f i) => searchSlot m walk N ports q b f (i + 1)
+
+/-- Enter or advance the predecessor search. The completion record is followed by
+its incoming-port candidates, then by the next record. -/
+def search (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m)
+    (b : Bool) (node : Node) (after : Option Candidate) : Tour.Sub Candidate :=
+  match node with
+  | .source _ => .exit
+  | .arrived _ _ => after.elim (.ask .source) (fun _ => .exit)
+  | .complete stack =>
+    (TerminalFrame.stackQuery p rounds N root stack).elim .exit fun q =>
+      searchAt m p.walk N ports q b after
+
+private theorem mem_orderedBlock {ports : ℕ} {b : Bool} {f : TerminalFrame} {i : Candidate} :
+    i ∈ orderedBlock ports b f ↔ i ∈ block ports f := by
+  cases b
+  · exact List.mem_reverse
+  · rfl
+
+private theorem mem_blocks_iff {ports : ℕ} {b : Bool} {records : List TerminalFrame}
+    {f : TerminalFrame} {j : ℕ} :
+    numbered f j ∈ records.flatMap (orderedBlock ports b) ↔ f ∈ records ∧ j ≤ ports := by
+  constructor
+  · intro h
+    obtain ⟨g, hg, hi⟩ := List.mem_flatMap.mp h
+    obtain ⟨k, hk, hidx⟩ := List.mem_map.mp (mem_orderedBlock.mp hi)
+    obtain ⟨rfl, rfl⟩ := numbered_inj hidx
+    exact ⟨hg, Nat.lt_succ_iff.mp (List.mem_range.mp hk)⟩
+  · rintro ⟨hf, hi⟩
+    exact List.mem_flatMap.mpr ⟨f, hf, mem_orderedBlock.mpr
+      (List.mem_map.mpr ⟨j, List.mem_range.mpr (Nat.lt_succ_of_le hi), rfl⟩)⟩
+
+private theorem searchSlot_spec (m walk N ports : ℕ) (q : KeptVisitInput) (b : Bool)
+    (f : TerminalFrame) (j : ℕ) (hN : 0 < N) :
+    let records := TerminalFrame.candidates m walk N q
+    let sorted := if b then records else records.reverse
+    searchSlot m walk N ports q b f j =
+      Tour.go (Tour.after (numbered f j) (sorted.flatMap (orderedBlock ports b))) := by
+  let records := TerminalFrame.candidates m walk N q
+  let sorted := if b then records else records.reverse
+  have hm : f ∈ sorted ↔ f ∈ records := by
+    cases b
+    · exact List.mem_reverse
+    · rfl
+  change _ = Tour.go (Tour.after (numbered f j) (sorted.flatMap (orderedBlock ports b)))
+  by_cases h : f ∈ records ∧ j ≤ ports
+  · have hd : sorted.Nodup := by
+      cases b
+      · simpa [sorted] using TerminalFrame.candidates_nodup m walk N q
+      · exact TerminalFrame.candidates_nodup m walk N q
+    have hg : (f.groupLag ≤ q.producingGroup ∧
+        f.descriptor < TerminalFrame.count m walk N q f.groupLag) ∧ j ≤ ports :=
+      ⟨TerminalFrame.mem_candidates.mp h.1, h.2⟩
+    rw [searchSlot, ite_eq_left hg, after_blocks ports b sorted hd (hm.mpr h.1) h.2]
+    have hn := TerminalFrame.searchAt_spec m walk N q b (some f) hN
+    exact congrArg (advanceBlock ports b f j) hn
+  · have hg : ¬ ((f.groupLag ≤ q.producingGroup ∧
+        f.descriptor < TerminalFrame.count m walk N q f.groupLag) ∧ j ≤ ports) :=
+      fun h' => h ⟨TerminalFrame.mem_candidates.mpr h'.1, h'.2⟩
+    have hnot : numbered f j ∉ sorted.flatMap (orderedBlock ports b) :=
+      fun h' => h ⟨hm.mp (mem_blocks_iff.mp h').1, (mem_blocks_iff.mp h').2⟩
+    rw [searchSlot, ite_eq_right hg, Tour.after_of_not_mem hnot]
+    rfl
+
+private theorem searchAt_spec (m walk N ports : ℕ) (q : KeptVisitInput)
+    (b : Bool) (previous : Option Candidate) (hN : 0 < N) :
+    let records := TerminalFrame.candidates m walk N q
+    let sorted := if b then records.flatMap (block ports) else
+      (records.flatMap (block ports)).reverse
+    searchAt m walk N ports q b previous =
+      Tour.go (previous.elim sorted (fun i => Tour.after i sorted)) := by
+  let records := TerminalFrame.candidates m walk N q
+  let sorted := if b then records else records.reverse
+  have hs : (if b then records.flatMap (block ports) else (records.flatMap (block ports)).reverse) =
+      sorted.flatMap (orderedBlock ports b) := by
+    cases b
+    · simp only [sorted, Bool.false_eq_true, ↓reduceIte, List.reverse_flatMap]
+      rfl
+    · rfl
+  change _ = Tour.go (previous.elim (if b then _ else _) (fun i => Tour.after i _))
+  rw [hs]
+  cases previous with
+  | none =>
+    have hfirst := TerminalFrame.searchAt_spec m walk N q b none hN
+    change beginBlock ports b _ = Tour.go (sorted.flatMap (orderedBlock ports b))
+    rw [go_blocks, hfirst]
+    rfl
+  | some i =>
+    cases i with
+    | source =>
+      have hnot : Candidate.source ∉ sorted.flatMap (orderedBlock ports b) := by
+        simp [List.mem_flatMap, mem_orderedBlock, block_eq, List.mem_map]
+      rw [Option.elim_some, Tour.after_of_not_mem hnot]
+      rfl
+    | completion f => exact searchSlot_spec m walk N ports q b f 0 hN
+    | arrival f j => exact searchSlot_spec m walk N ports q b f (j + 1) hN
+
+private theorem search_spec (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m)
+    (b : Bool) (node : Node) (after : Option Candidate) (hN : 0 < N) :
+    let l := candidates p rounds N ports root node
+    let sorted := if b then l else l.reverse
+    search p rounds N ports root b node after =
+      Tour.go (after.elim sorted (fun i => Tour.after i sorted)) := by
+  cases node with
+  | source => cases b <;> cases after <;> rfl
+  | arrived o q =>
+    cases b <;> cases after <;> simp [search, candidates, Tour.go, Tour.after]
+  | complete stack =>
+    simp only [search, candidates, TerminalFrame.stackCandidates]
+    cases h : TerminalFrame.stackQuery p rounds N root stack with
+    | none => cases b <;> cases after <;> rfl
+    | some q => exact searchAt_spec m p.walk N ports q b after hN
+
+section SearchSpace
+
+variable {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+
+private theorem budget_numbered {f : α → TerminalFrame} {j : α → ℕ}
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hj : ComputableInSpace j enc encNat B) :
+    ComputableInSpace (fun x => numbered (f x) (j x)) enc encCandidate B := by
+  let hs := encCandidate_arrival_inSpace hf (budget_natSub hj (budget_const 1))
+  refine (budget_ite (budget_natIsZero hj) (encCandidate_completion_inSpace hf)
+    (hs.weaken ((BigOLe.refl B).add (.refl B)))).of_enc_eq ?_
+  intro x
+  cases j x <;> rfl
+
+private theorem budget_beginBlock (ports : ℕ) {b : α → Bool} {r : α → Tour.Sub TerminalFrame}
+    (hb : ComputableInSpace b enc encBool B)
+    (hr : ComputableInSpace r enc (Tour.encSub encTerminalFrame) B) :
+    ComputableInSpace (fun x => beginBlock ports (b x) (r x))
+      enc (Tour.encSub encCandidate) B := by
+  let e := Tour.encSub encCandidate
+  let hstop := budget_const (encIn := encBool) (encB := e)
+    (Bs := fun b => (encBool b).length) Tour.Sub.exit
+  let earg := encPair encBool encTerminalFrame
+  let hgot := budget_const (encIn := earg) (encB := e) (Bs := fun x => (earg x).length)
+    Tour.Sub.exit
+  let hb' := fst encBool encTerminalFrame
+  let hf' := snd encBool encTerminalFrame
+  let hj := budget_ite hb' (budget_const (encB := encNat) 0) (budget_const ports)
+  let hask := Tour.budget_subCandidate (budget_const false) (budget_numbered hf' hj)
+  exact (budget_comp_linear (Tour.subCases_inSpace hstop hstop hstop hask hgot)
+    (budget_prod hb hr)).of_enc_eq fun x => by
+      cases r x <;> rfl
+
+private theorem budget_advanceBlock (ports : ℕ)
+    {b : α → Bool} {f : α → TerminalFrame} {j : α → ℕ} {r : α → Tour.Sub TerminalFrame}
+    (hb : ComputableInSpace b enc encBool B)
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hj : ComputableInSpace j enc encNat B)
+    (hr : ComputableInSpace r enc (Tour.encSub encTerminalFrame) B) :
+    ComputableInSpace (fun x => advanceBlock ports (b x) (f x) (j x) (r x))
+      enc (Tour.encSub encCandidate) B :=
+  budget_ite hb
+    (budget_iteProp (budget_natLt hj (budget_const ports))
+      (Tour.budget_subCandidate (budget_const false) (budget_numbered hf (budget_natSucc hj)))
+      (budget_beginBlock ports (budget_const true) hr))
+    (budget_iteProp (budget_natLt (budget_const 0) hj)
+      (Tour.budget_subCandidate (budget_const false)
+        (budget_numbered hf (budget_natSub hj (budget_const 1))))
+      (budget_beginBlock ports (budget_const false) hr))
+
+private theorem budget_searchSlot (m walk N ports : ℕ)
+    {q : α → KeptVisitInput} {b : α → Bool} {f : α → TerminalFrame} {j : α → ℕ}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hb : ComputableInSpace b enc encBool B)
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hj : ComputableInSpace j enc encNat B) :
+    ComputableInSpace (fun x => searchSlot m walk N ports (q x) (b x) (f x) (j x))
+      enc (Tour.encSub encCandidate) B :=
+  budget_iteProp
+    (budget_decideAnd (TerminalFrame.budget_candidateRange m walk N hq hf)
+      (budget_natLe hj (budget_const ports)))
+    (budget_advanceBlock ports hb hf hj (TerminalFrame.budget_searchAt m walk N hq hb
+      (budget_optionSome hf))) (budget_const Tour.Sub.exit)
+
+private theorem budget_searchAt (m walk N ports : ℕ)
+    {q : α → KeptVisitInput} {b : α → Bool} {i : α → Option Candidate}
+    (hq : ComputableInSpace q enc encKeptVisitInput B)
+    (hb : ComputableInSpace b enc encBool B)
+    (hi : ComputableInSpace i enc (encOption encCandidate) B) :
+    ComputableInSpace (fun x => searchAt m walk N ports (q x) (b x) (i x))
+      enc (Tour.encSub encCandidate) B := by
+  let hc := budget_optionGetD .source hi
+  let hisource := budget_comp_linear encCandidate_source_matches_inSpace hc
+  let hcompletion := budget_comp_linear encCandidate_completion_field0?_inSpace hc
+  let harrival := budget_comp_linear encCandidate_arrival_field0?_inSpace hc
+  let hport := budget_comp_linear encCandidate_arrival_field1?_inSpace hc
+  let hf := budget_optionGetD ⟨0, 0⟩
+    (budget_ite (budget_optionIsSome hcompletion) hcompletion harrival)
+  let hj := budget_ite (budget_optionIsSome hcompletion) (budget_const 0)
+    (budget_natSucc (budget_optionGetD 0 hport))
+  refine (budget_ite (budget_optionIsSome hi)
+    (budget_ite hisource (budget_const Tour.Sub.exit)
+      (budget_searchSlot m walk N ports hq hb hf hj))
+    (budget_beginBlock ports hb (TerminalFrame.budget_searchAt m walk N hq hb
+      (budget_const none)))).of_enc_eq ?_
+  intro x
+  cases i x with
+  | none => rfl
+  | some i => cases i <;> rfl
+
+/-- The combined search replays the current row and computes at most one candidate block
+position. Its workspace is linear in the common register budget. -/
+theorem budget_search (p : EstimatorParams) (rounds N ports depth : ℕ)
+    {root : α → Context m} {node : α → Node} {direction : α → Bool} {after : α → Option Candidate}
+    (hc : ComputableInSpace root enc encContext B) (hn : ComputableInSpace node enc encNode B)
+    (hb : ComputableInSpace direction enc encBool B)
+    (ha : ComputableInSpace after enc (encOption encCandidate) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => search p rounds N ports (root x) (direction x) (node x) (after x))
+      enc (Tour.encSub encCandidate) B := by
+  let hcomplete := budget_comp_linear encNode_complete_field0?_inSpace hn
+  let harrived := budget_comp_linear encNode_arrived_matches_inSpace hn
+  let hstack := budget_optionGetD [] hcomplete
+  let hquery :=
+    TerminalFrame.budget_stackQuery p rounds N depth hc hstack hN hdepth henv hgroup hkind
+  let hq := budget_optionGetD ⟨0, 0, 0⟩ hquery
+  let hexit := budget_const (encIn := enc) (encB := Tour.encSub encCandidate)
+    (Bs := B) Tour.Sub.exit
+  let hsource := budget_ite (budget_boolAnd harrived (budget_boolNot (budget_optionIsSome ha)))
+    (budget_const (.ask .source)) hexit
+  let hscan := budget_ite (budget_optionIsSome hquery) (budget_searchAt m p.walk N ports hq hb ha)
+    hexit
+  refine (budget_ite (budget_optionIsSome hcomplete) hscan hsource).of_enc_eq ?_
+  intro x
+  cases node x with
+  | source => rfl
+  | arrived => cases after x <;> rfl
+  | complete stack =>
+    cases h : TerminalFrame.stackQuery p rounds N (root x) stack <;>
+      simp [search, encNode_complete_field0?, h]
+
+end SearchSpace
 
 private def completeResult (move : Option (ℕ × List TerminalFrame)) : Option (ℕ × Node) :=
   move.map fun (x, stack) => (x, .complete stack)
@@ -4768,6 +5121,99 @@ noncomputable def graph (marked : ExactOrigin → Bool) :
   gotUp := fun _ => Tour.answerNode
   step := step F a p rounds N root
   pre := pre F a p rounds N root
+
+/-- The combined controller uses the indexed search in both directions. Its executable
+candidate operations agree with the list semantics, including on an absent index. -/
+theorem actWithSearch_eq (marked : ExactOrigin → Bool) (hN : 0 < N) (K : ℕ)
+    (f : Tour.Frame Node Candidate) (o : Option Answer) :
+    let t := (graph F a p rounds N root marked).toControl
+    t.actWithCandidates (fun b k => search p rounds N F.dIn root b k none)
+      (fun b k i => search p rounds N F.dIn root b k (some i)) K f o = t.act K f o := by
+  have hfirst := funext fun b => funext fun k => search_spec p rounds N F.dIn root b k none hN
+  have hnext := funext fun b => funext fun k => funext fun i =>
+    search_spec p rounds N F.dIn root b k (some i) hN
+  dsimp only
+  rw [Tour.Control.act, hfirst, hnext]
+  rfl
+
+private theorem budget_answerNode :
+    ComputableInSpace (Tour.answerNode (κ := Node)) (encOption encAnswer) (encOption encNode)
+      fun x => (encOption encAnswer x).length :=
+  (optionElim none (optionElim none
+    (sumElim (budget_const (encIn := encNat) none)
+      (budget_optionSome (budget_id (enc := encNode) (.refl _)))))).of_enc_eq fun x => by
+        rcases x with _ | (_ | (_ | _)) <;> rfl
+
+private theorem idx_inSpace (marked : ExactOrigin → Bool) :
+    ComputableInSpace (graph F a p rounds N root marked).idx encNode encCandidate
+      fun x => (encNode x).length := by
+  let harg := encNode_arrived_payload?_inSpace
+  let ef := encPair encExactOrigin encNat
+  let harrival := encCandidate_arrival_inSpace
+    (encExactOrigin_leaf_budget (fst encExactOrigin encNat)) (snd encExactOrigin encNat)
+  let harrival' := harrival.weaken ((BigOLe.refl (fun x => (ef x).length)).add (.refl _))
+  let hcompletion := encCandidate_completion_inSpace
+    (budget_headD ⟨0, 0⟩ (budget_id (enc := encList encTerminalFrame) (.refl _)))
+  refine (budget_ite (budget_optionIsSome harg)
+    (budget_comp_linear (optionElim Candidate.source harrival') harg)
+    (budget_comp_linear (optionElim Candidate.source hcompletion)
+      encNode_complete_field0?_inSpace)).of_enc_eq ?_
+  intro n
+  cases n <;> rfl
+
+/-- One step of the terminal controller runs in linear space in its stored parameter,
+frame and answer. Its marked-origin test is supplied by the row traversal. -/
+theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (depth : ℕ)
+    (initial : Par → Context m) (cap : Par → ℕ) (marked : ExactOrigin → Bool)
+    (hinit : ComputableInSpace initial encPar encContext fun x => (encPar x).length)
+    (hcap : ComputableInSpace cap encPar encNat fun x => (encPar x).length)
+    (hmark : ComputableInSpace marked encExactOrigin encBool fun x => (encExactOrigin x).length)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (initial a).ValidEnvironment) (hgroup : ∀ a, (initial a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (initial a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun (t, f, o) => (graph F a p rounds N (initial t) marked).act (cap t) f o)
+      (Tour.encViewInput encPar encFrame encAnswer)
+      (Tour.encViewOutput encFrame encRequest encAnswer)
+      fun x => (Tour.encViewInput encPar encFrame encAnswer x).length := by
+  let g := graph F a p rounds N (default : Context m) marked
+  let e1 := encPair encBool encNode
+  let e2 := encPair encBool (encPair encNode encCandidate)
+  let hfirst := budget_search p rounds N F.dIn depth
+    (budget_comp_linear hinit (fst encPar e1)) (snd encPar e1).snd' (snd encPar e1).fst'
+    (budget_const none) hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+  let hnextArgs := snd encPar e2
+  let hnext := budget_search p rounds N F.dIn depth
+    (budget_comp_linear hinit (fst encPar e2)) hnextArgs.snd'.fst' hnextArgs.fst'
+    (budget_optionSome hnextArgs.snd'.snd')
+    hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+  have hmarked : ComputableInSpace g.mark encNode encBool fun n => (encNode n).length :=
+    (budget_comp_linear (optionElim false hmark) encNode_source_field0?_inSpace).of_enc_eq
+      fun n => by cases n <;> rfl
+  have hfinal : ComputableInSpace g.final encNode encBool fun n => (encNode n).length :=
+    (budget_comp_linear (optionElim false
+      (budget_isEmpty (budget_id (enc := encList encTerminalFrame) (.refl _))))
+      encNode_complete_field0?_inSpace).of_enc_eq fun n => by
+        cases n with
+        | complete stack => cases stack <;> rfl
+        | _ => rfl
+  let hask := budget_optionSome (encQuery_mk_budget (fst encNode encCandidate)
+    (budget_optionSome (snd encNode encCandidate)))
+  let haskUp := budget_optionSome (encQuery_mk_budget (budget_id (.refl _)) (budget_const none))
+  let hgot := budget_comp_linear budget_answerNode
+    (snd encNode (encPair encCandidate (encOption encAnswer))).snd'
+  let hgotUp := budget_comp_linear budget_answerNode (snd encNode (encOption encAnswer))
+  have h := Tour.actWithCandidates_inSpace g.toControl cap
+    (fun t b k => search p rounds N F.dIn (initial t) b k none)
+    (fun t b k i => search p rounds N F.dIn (initial t) b k (some i)) (fun _ => g.idx)
+    hcap hfirst hnext hmarked hfinal (budget_id (enc := encAnswer) (.refl _))
+    (budget_comp_linear (idx_inSpace F a p rounds N (default : Context m) marked)
+      (snd encPar encNode)) hask hgot haskUp hgotUp
+  refine h.of_enc_eq ?_
+  rintro ⟨t, f, o⟩
+  dsimp only
+  rw [← actWithSearch_eq F a p rounds N (initial t) marked hN (cap t) f o]
+  rcases f with ⟨ph, ctr, tok, node, sub⟩
+  cases sub <;> rfl
 
 /-- An exact node addresses an enumerated descriptor at its replayed row. An arrival
 also holds a valid incoming port. A completion only needs its stack to replay. -/

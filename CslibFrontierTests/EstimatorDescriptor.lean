@@ -598,6 +598,29 @@ example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a 
   exact ⟨hfinish.2, hedge.2.2.1, hedge.2.2.2,
     TerminalTour.arrival_pre_of_port_ge F a copyActionParams 3 2 c (fun _ => true) o 1 F.dIn le_rfl⟩
 
+-- Every record is followed by its incoming ports. Crossing a producing-group boundary
+-- in either direction uses the corresponding group's descriptor count.
+open ForwardTerminal in
+example :
+    let c : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 1, 0⟩⟩⟩
+    let search (ports : ℕ) (b : Bool) (i : Option TerminalTour.Candidate) :=
+      TerminalTour.search copyActionParams 3 2 ports c b (.complete []) i
+    let first : TerminalFrame := ⟨0, 0⟩
+    let last : TerminalFrame := ⟨0, descCount 3 0 2 1 - 1⟩
+    let earlier : TerminalFrame := ⟨1, 0⟩
+    search 2 true none = .ask (.completion first) ∧
+      search 2 true (some (.completion first)) = .ask (.arrival first 0) ∧
+      search 2 true (some (.arrival first 0)) = .ask (.arrival first 1) ∧
+      search 2 true (some (.arrival last 1)) = .ask (.completion earlier) ∧
+      search 2 false (some (.completion earlier)) = .ask (.arrival last 1) ∧
+      search 2 false (some (.arrival first 0)) = .ask (.completion first) ∧
+      search 2 true (some (.arrival first 2)) = .exit ∧
+      search 2 false (some (.completion ⟨2, 0⟩)) = .exit ∧
+      search 0 true (some (.completion last)) = .ask (.completion earlier) ∧
+      search 0 false (some (.completion earlier)) = .ask (.completion last) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 -- A reconstructible copy child at clock zero must reject before any list visits.
 example :
     let D := { copyActionDescriptor with sign := false }
