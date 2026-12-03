@@ -152,7 +152,8 @@ theorem detectorTourRankDigit_value (B : HierarchyBase HP) (p : EstimatorParams)
     (hkind : v.kind = .detector i) (hcover : Q.CoversRowsAt M)
     {S κ ι φ β : Type} (motion : Tour S κ ι φ β)
     {LegalMotion : κ → Prop} {LegalCursor : S → Prop} (hs : motion.Sound LegalMotion LegalCursor)
-    (cursor : ZMod P ↪ S) (start : Fin N ↪ κ) (target : κ) (htarget : LegalMotion target)
+    (cursor : ZMod P ↪ S) (address : ZMod P → Fin N → Option κ)
+    (target : κ) (htarget : LegalMotion target)
     (hy : LegalCursor (cursor y)) {h : ℕ} (hb : motion.Below h (cursor y, target))
     (read : ZMod P → ℕ → Dig) (readPort : κ → S → ℕ → Dig)
     (eligible : S → κ → Prop)
@@ -167,9 +168,10 @@ theorem detectorTourRankDigit_value (B : HierarchyBase HP) (p : EstimatorParams)
     (∀ x, (2 : ℝ) ^ c * streamVal (fun t => (read x t).val) = score x) →
     (∀ s a, LegalMotion a ∧ LegalCursor s ∧ motion.mark a = true ∧
       motion.Reach (s, a) (cursor y, target) ∧ eligible s a ↔
-        ∃ x ∈ sources, ∃ i', s = cursor x ∧ a = start i' ∧ port x i') →
+        ∃ x ∈ sources, ∃ i', s = cursor x ∧ address x i' = some a ∧ port x i') →
     (∀ s a, ¬eligible s a → streamVal (fun j => (readPort a s j).val) = 0) →
-    (∀ x i', x ∈ sources → port x i' → readPort (start i') (cursor x) = shifted x) →
+    (∀ x i', x ∈ sources → port x i' →
+      ∃ a, address x i' = some a ∧ readPort a (cursor x) = shifted x) →
     (streamVal fun t => (scoreBucketRankDigit count HP.J t).val) =
       v.line E.row E.vec (v.weights E.vec) q σ y := by
   intro E score shifted sources port count hread hreach hzero hreadPort
@@ -183,7 +185,7 @@ theorem detectorTourRankDigit_value (B : HierarchyBase HP) (p : EstimatorParams)
       count t bucket = min HP.J #{x ∈ sources | scoreWord (shifted x) t = bucket} := by
     apply congrArg (min HP.J)
     apply ScoreTerminalTour.marks_sourceBucket_length motion t readPort hs htarget hy hb
-      sources port cursor start shifted eligible hreach ?_ hreadPort ?_ true
+      sources port cursor address shifted eligible hreach ?_ hreadPort ?_ true
     · intro s a hw
       by_contra hn
       exact hpos.ne' (hw.symm.trans (scoreWord_eq_zero (hzero s a hn) t))
