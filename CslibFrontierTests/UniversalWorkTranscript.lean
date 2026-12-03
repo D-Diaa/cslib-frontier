@@ -4,6 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Christian Reitwiessner
 -/
 
+module
+-- upstream: local-only (tests of candidate modules)
+
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
 
 /-! # Work-tape transcript checks
@@ -11,6 +14,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTrans
 A halt follows a write and a round trip of the work head. A forged observation and a suffix
 after that halt are rejected.
 -/
+
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.UniversalWorkTranscript
 
@@ -31,7 +36,7 @@ private def rows : List (WorkTranscriptRow 1) :=
     ⟨fun _ => some 7, fun _ => stay⟩]
 
 private def check : List (WorkTranscriptRow 1) → Option (List ℕ) :=
-  WorkTranscriptRow.check machine [] (fun _ => ⟨0, [], []⟩) (some 0) 1
+  WorkTranscriptRow.check machine [] (fun _ => Tape.blank) (some 0) 1
 
 example : check rows = some [1] := by decide
 

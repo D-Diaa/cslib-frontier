@@ -8,15 +8,16 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Encoding
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Correct
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Correct
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.DescriptionLookup
 
 /-!
 # Verifying work-tape observations
 
 A work-tape transcript records the symbols observed before each write-and-move action. A
 verifier checks one column in order, updating only that work tape. A separate control pass
-checks transition lookup, input-head movement, and the first halt. Together the passes determine
-at most one transcript, and every successful check agrees with the universal interpreter.
+checks transition lookup, input-head movement, and the first halt. A halting run of a described
+machine yields one transcript, and every successful check agrees with the universal interpreter.
 
 This module supplies the correctness invariant for a transcript simulator. It uses the work
 tapes and write-and-move actions of the universal interpreter.
@@ -112,6 +113,17 @@ private theorem eq_of_checks {d : Desc} {input : List ℕ}
       congr 1
       exact ih (fun i => (ht i).2) (fun i => (ht' i).2) hrest htail
 
+private theorem stepOut_of_lookup {d : Desc} {input : List ℕ}
+    {tapes : Fin k → Tape} {q pos : ℕ} {entry : Key × Act} {action : Fin k → TapeAct}
+    (lookup : d.table.find? (·.1 = ⟨q, inputSymbol input pos,
+      List.ofFn (fun i => (tapes i).read)⟩) = some entry)
+    (work : entry.2.workTapes = List.ofFn action) (emitted : List ℕ) :
+    stepOut d input (⟨some q, pos, List.ofFn tapes⟩, emitted) =
+      (⟨entry.2.state, moveInput pos (inputSymbol input pos) entry.2.inputTape,
+        List.ofFn (fun i => (tapes i).apply (action i))⟩, emitted ++ entry.2.output.toList) := by
+  simp only [stepOut, step, SCfg.key, List.map_ofFn, Function.comp_def, lookup, Act.apply,
+    work, applyTapes_ofFn]
+
 private theorem run_of_checks {d : Desc} {input : List ℕ}
     {rows : List (WorkTranscriptRow k)} {tapes : Fin k → Tape} {state : Option ℕ}
     {pos : ℕ} {out : List ℕ} (emitted : List ℕ)
@@ -132,16 +144,11 @@ private theorem run_of_checks {d : Desc} {input : List ℕ}
     simp only [checkTape, Bool.and_eq_true, decide_eq_true_eq] at ht
     obtain ⟨q, rfl, entry, he, ha, remaining, hrest, rfl⟩ := checkControl_cons hc
     have hr : row.read = fun i => (tapes i).read := funext fun i => (ht i).1
-    have hstep : step d input ⟨some q, pos, List.ofFn tapes⟩ =
-        (⟨entry.2.state, moveInput pos (inputSymbol input pos) entry.2.inputTape,
-          List.ofFn (fun i => (tapes i).apply (row.action i))⟩, entry.2.output) := by
-      have hkey : SCfg.key ⟨some q, pos, List.ofFn tapes⟩ input q =
-          ⟨q, inputSymbol input pos, List.ofFn row.read⟩ := by
-        simp only [SCfg.key, List.map_ofFn, hr, Function.comp_def]
-      simp only [step, hkey, he, Act.apply, ha, applyTapes_ofFn]
+    rw [hr] at he
+    have hstep := stepOut_of_lookup he ha emitted
     obtain ⟨final, hh, hf⟩ := ih (emitted ++ entry.2.output.toList) (fun i => (ht i).2) hrest
     refine ⟨final, hh, ?_⟩
-    simpa only [List.length_cons, Function.iterate_succ_apply, stepOut, hstep, List.append_assoc]
+    simpa only [List.length_cons, Function.iterate_succ_apply, hstep, List.append_assoc]
       using hf
 
 /-- Check a complete transcript using the control pass and independent work-tape passes. -/
@@ -172,6 +179,95 @@ theorem run_of_check_eq_some {d : Desc} {input : List ℕ} {tapes : Fin k → Ta
   · rename_i hrows
     simpa only [List.nil_append] using run_of_checks [] hrows h
   · contradiction
+
+/-- A live control state has a matching transition with exactly the expected work actions. -/
+private def HasWorkActions (k : ℕ) (d : Desc) (input : List ℕ) (c : SCfg) : Prop :=
+  ∀ q, c.state = some q → ∃ (e : Key × Act) (action : Fin k → TapeAct),
+    d.table.find? (·.1 = c.key input q) = some e ∧ e.2.workTapes = List.ofFn action
+
+private theorem exists_of_run {d : Desc} {input : List ℕ} {fuel : ℕ}
+    {tapes : Fin k → Tape} {state : Option ℕ} {pos : ℕ} {emitted : List ℕ}
+    (legal : ∀ i < fuel, HasWorkActions k d input
+      ((stepOut d input)^[i] (⟨state, pos, List.ofFn tapes⟩, emitted)).1)
+    (halt : ((stepOut d input)^[fuel] (⟨state, pos, List.ofFn tapes⟩, emitted)).1.state = none) :
+    ∃ (rows : List (WorkTranscriptRow k)) (out : List ℕ), rows.length ≤ fuel ∧
+      (∀ i, checkTape i (tapes i) rows = true) ∧ checkControl d input state pos rows = some out ∧
+      ((stepOut d input)^[fuel] (⟨state, pos, List.ofFn tapes⟩, emitted)).2 = emitted ++ out := by
+  induction fuel generalizing tapes state pos emitted with
+  | zero =>
+    simp only [Function.iterate_zero_apply] at halt ⊢
+    subst state
+    exact ⟨[], [], by simp [checkTape, checkControl]⟩
+  | succ fuel ih =>
+    cases state with
+    | none =>
+      have fixed : stepOut d input (⟨none, pos, List.ofFn tapes⟩, emitted) =
+          (⟨none, pos, List.ofFn tapes⟩, emitted) := by simp [stepOut, step]
+      rw [Function.iterate_fixed fixed]
+      exact ⟨[], [], by simp [checkTape, checkControl]⟩
+    | some q =>
+      have h := legal 0 (Nat.zero_lt_succ fuel)
+      obtain ⟨entry, action, he, ha⟩ := h q rfl
+      simp only [Function.iterate_zero_apply, SCfg.key, List.map_ofFn, Function.comp_def] at he
+      have hstep := stepOut_of_lookup he ha emitted
+      simp only [Function.iterate_succ_apply, hstep] at halt ⊢
+      have hlegal i (hi : i < fuel) := legal (i + 1) (Nat.succ_lt_succ hi)
+      simp only [Function.iterate_succ_apply, hstep] at hlegal
+      obtain ⟨rows, out, hlen, ht, hc, ho⟩ := ih hlegal halt
+      refine ⟨⟨fun i => (tapes i).read, action⟩ :: rows, entry.2.output.toList ++ out,
+        Nat.succ_le_succ hlen, ?_, ?_, ?_⟩
+      · intro i
+        simp [checkTape, ht i]
+      · simp [checkControl, he, ha, hc]
+      · simpa only [List.append_assoc] using ho
+
+/-- A clocked halting run of a native machine has a transcript. It has at most one row per
+available step, and the control pass emits the renamed native output. -/
+theorem exists_check_desc {Symbol State : Type} [Fintype State] [Fintype Symbol]
+    (eS : State ↪ ℕ) (eY : Symbol ↪ ℕ) (tm : MultiTapeTM k Symbol State)
+    (input : List Symbol) {fuel : ℕ} (halt : (tm.runFrom (tm.initCfg input) fuel).Halted) :
+    ∃ rows : List (WorkTranscriptRow k), rows.length ≤ fuel ∧
+      check (desc eS eY tm) (input.map eY) (fun _ => Tape.blank) (some (eS tm.q₀)) 1 rows =
+        some ((tm.runFrom (tm.initCfg input) fuel).output.map eY) := by
+  let d := desc eS eY tm
+  let x := input.map eY
+  let run i := (stepOut d x)^[i] (init d, [])
+  have hinit : init d = ⟨some (eS tm.q₀), 1, List.ofFn (fun _ : Fin k => Tape.blank)⟩ := by
+    simp [init, d, desc, Tape.blank, List.ofFn_const]
+  have hlegal i : HasWorkActions k d x (run i).1 := by
+    intro q hq
+    have ⟨hcfg, hshape⟩ := toCfg_iterate eS eY tm input i
+    have hs : ((tm.runFrom (tm.initCfg input) i).state.map eS) = some q := by
+      exact (congrArg Cfg.state hcfg).trans hq
+    obtain ⟨state, _, rfl⟩ := Option.map_eq_some_iff.mp hs
+    have hl := find?_desc eS eY tm state (tm.runFrom (tm.initCfg input) i).inputSymbol
+      (tm.runFrom (tm.initCfg input) i).workTapeSymbols
+    have hk := key_toCfg hshape (run i).2 (eS state)
+    rw [← hcfg, Cfg.inputSymbol_map] at hk
+    have hw : ((tm.runFrom (tm.initCfg input) i).map eS eY).workTapeSymbols =
+        Option.map eY ∘ (tm.runFrom (tm.initCfg input) i).workTapeSymbols :=
+      funext fun j => Cfg.workTapeSymbols_map _ _ _ j
+    rw [hw] at hk
+    change (run i).1.key x (eS state) = _ at hk
+    rw [← hk] at hl
+    let action := (tm.tr state (tm.runFrom (tm.initCfg input) i).inputSymbol
+      (tm.runFrom (tm.initCfg input) i).workTapeSymbols).map eS eY
+    exact ⟨_, action.workTapes, hl, rfl⟩
+  have hcfg := (toCfg_iterate eS eY tm input fuel).1
+  have hhalt : (run fuel).1.state = none := by
+    rw [← show ((tm.runFrom (tm.initCfg input) fuel).state.map eS) = (run fuel).1.state
+      from congrArg Cfg.state hcfg]
+    change (tm.runFrom (tm.initCfg input) fuel).state = none at halt
+    rw [halt]
+    rfl
+  have hout : (run fuel).2 = (tm.runFrom (tm.initCfg input) fuel).output.map eY :=
+    (congrArg Cfg.output hcfg).symm
+  have h := exists_of_run (d := d) (input := x) (fuel := fuel) (emitted := [])
+    (tapes := fun _ : Fin k => Tape.blank) (state := some (eS tm.q₀)) (pos := 1)
+  simp only [← hinit] at h
+  obtain ⟨rows, out, hlen, ht, hc, ho⟩ := h (fun i _ => hlegal i) hhalt
+  rw [List.nil_append, hout] at ho
+  exact ⟨rows, hlen, by simpa only [check, ite_eq_left ht, ho] using hc⟩
 
 end WorkTranscriptRow
 
