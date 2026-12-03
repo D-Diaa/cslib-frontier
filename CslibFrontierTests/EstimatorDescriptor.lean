@@ -526,7 +526,7 @@ example :
   intro c q callee k read
   refine ⟨rfl, ?_⟩
   have hp : callee.query = some ⟨3, 0, 2⟩ := rfl
-  simpa only [Bool.false_and] using
+  simpa only [retentionDecision, Bool.false_and] using
     (ForwardTerminal.retention_runs (l := 0) (N := 2) (b := 0) (ηBits := 0) hp (by decide)
       read true false (fun _ => Cslib.StreamArithmetic.zeroDig)
       (fun _ => Cslib.StreamArithmetic.zeroDig) rfl (by simp) (by simp) rfl)
