@@ -172,6 +172,16 @@ noncomputable def Request.terminalChild (q : Request K) (D : Desc m) (p : Estima
     (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) : Option (Desc.TerminalReadCall m) :=
   if q.canDelegate D.kind then D.terminalReadCall p τ rounds N M d P σ else none
 
+/-- The selected controller delegates to the descriptor's final child. -/
+theorem Kind.terminalRequest_child (κ : Kind) (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3)
+    (h : kindOf D.kind = some κ) :
+    (κ.terminalRequest (K := K)).terminalChild D p τ rounds N M d P σ =
+      D.terminalReadCall p τ rounds N M d P σ := by
+  unfold Request.terminalChild Request.canDelegate
+  rw [Kind.terminalRequest_delegates, h]
+  cases κ <;> rfl
+
 /-- A successful request guard leaves precisely the descriptor's final child lookup. -/
 theorem Request.terminalChild_eq_some (q : Request K) (D : Desc m) (p : EstimatorParams)
     (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : Desc.TerminalReadCall m}

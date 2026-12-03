@@ -2668,6 +2668,54 @@ theorem TerminalFrame.sourceEntry_eq_some_iff (p : EstimatorParams) (rounds N : 
     simp only [sourceEntry, sourceReturn, h, bind, Option.bind_some]
     exact Desc.sourceEntry_eq_some_iff _ _ _ rounds N _ _ _ _ left back inverse
 
+/-- A successful lookup of a selected recursive descriptor yields the source move, the
+lower port and the checked completion map of the same terminal frame. -/
+theorem TerminalFrame.recursiveVisit_factors (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) {parent : Context m} {r : Row m}
+    (hr : parent.row = some r) (hf : f ∈ candidates m p.walk N r.query)
+    (lookup : RowCallData m → ℕ → Option ℕ)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (hleft : ∀ row x, (left row x).map Prod.snd = lookup row x)
+    {x y : ℕ} (hx : x < parent.modulus) (hy : y < parent.modulus) :
+    let d := f.slack r.query
+    let D := Desc.ofNat m N d f.descriptor
+    D.kind ≠ .exact →
+    D.recursiveVisit {p with roof := parent.roof} r.task rounds N r.query.budget d parent.modulus
+      r.environment lookup x = some y →
+    ∃ (call : Desc.TerminalReadCall m) (token : Option (Fin K)) (source target : ℕ),
+      f.read p rounds N parent = some call ∧
+      call.row.clock + d ≤ r.query.budget ∧
+      f.sourceEntry p rounds N parent left x = some (token, source) ∧
+      lookup call.row source = some target ∧ f.pop p rounds N parent target = some y := by
+  intro d D hkind hvisit
+  let row := f.ownerRow r
+  let owner := { parent with row := some row }
+  have ho : f.owner p N parent = some owner := by
+    simp [TerminalFrame.owner, hr, mem_candidates.mp hf, owner, row]
+  obtain ⟨call, token, source, target, hcall, hentry, hlookup, hmap⟩ :=
+    D.recursiveVisit_terminal_factors {p with roof := parent.roof} r.task rounds N r.query.budget
+      d parent.modulus r.environment lookup left hleft hx hkind hvisit
+  have hs : DescriptorTerminal.kindOf D.kind ≠ none := by
+    change DescriptorTerminal.kindOf (Desc.ofNat m N d f.descriptor).kind ≠ none
+    rw [← DescriptorTerminal.kindAt_eq m N d, ne_eq, DescriptorTerminal.kindAt_eq_none_iff m N d]
+    exact hkind
+  obtain ⟨κ, hκ⟩ := Option.ne_none_iff_exists'.mp hs
+  have hread : f.read p rounds N parent = some call := by
+    have hκ' : DescriptorTerminal.kindAt m f.descriptor = some κ :=
+      (DescriptorTerminal.kindAt_eq m N d f.descriptor).trans hκ
+    simp only [TerminalFrame.read, ho, hκ', Context.terminalRead, owner]
+    change (κ.terminalRequest (K := 0)).terminalChild D {p with roof := parent.roof}
+      r.task rounds N r.query.budget d parent.modulus r.environment = some call
+    rw [DescriptorTerminal.Kind.terminalRequest_child κ D _ _ _ _ _ _ _ _ hκ]
+    exact hcall
+  have hmod := D.terminalReadCall_modulus _ _ _ _ _ _ _ _ hcall
+  have hclock := (read_spec p rounds N hr hread).2.2
+  refine ⟨call, token, source, target, hread, hclock, ?_, hlookup, ?_⟩
+  · unfold TerminalFrame.sourceEntry TerminalFrame.sourceOwner
+    rw [hread, ho]
+    exact hentry
+  · simp [TerminalFrame.pop, hread, hmap, hmod, hy]
+
 /-- An enclosing terminal record and the incoming index of its left move, when it has one. -/
 structure SourceRecord (K : ℕ) where
   /-- Numbered descriptor and producing group. -/
