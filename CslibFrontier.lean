@@ -8319,6 +8319,7 @@ public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.PrepareInput
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeChild
 public import CslibFrontier.Computability.Circuit.Boolean.Tableau.Correct
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Verdict
 public import CslibFrontier.Foundations.GroupTheory.SLTower.Grp
 public import CslibFrontier.Computability.Communication.Functions
 public import CslibFrontier.GameTheory.RationalCrypto.SecretSharing

@@ -8,7 +8,7 @@ module
 -- upstream: local-only (tests of candidate modules)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.ReplayColumns
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.Verdict
 import Mathlib.Tactic.FinCases
 
 /-! # Work-tape transcript checks
@@ -181,5 +181,62 @@ example :
     (by decide : 0 < 1) 2 rejectedColumn ready rfl rfl reads writes
   exact ⟨halt, fun h => (by decide : WorkTranscriptRow.checkTape 0 Tape.blank rejectedColumn ≠ true)
     (flag.mp h 0)⟩
+
+private def verdictTapes : WorkTranscriptRow.TranscriptVerdictTapes 13 where
+  completed := 12
+  replay := Fin.castAddEmb 4
+  compare := (Fin.castAddEmb 1 : Fin 3 ↪ Fin 4).trans (Fin.natAddEmb 9)
+  disjoint := by
+    intro i
+    rintro ⟨j, h⟩
+    exact Fin.castAdd_ne_natAdd j (i.castAdd 1) h
+
+private def verdictCfg (outputPrefix : List ℕ) : Cfg 13 Bool Unit [] :=
+  ⟨none, 1, ![fun _ => none, written (fun _ => none) 2 firstRow,
+    tapeOfList (MultiTapeTM.encUnary 1), tapeOfList (MultiTapeTM.encUnary 4), fun _ => none,
+    tapeOfList (MultiTapeTM.encUnary 8), tapeOfList (MultiTapeTM.encUnary 152),
+    tapeOfList (MultiTapeTM.encUnary 4), tapeOfList (MultiTapeTM.encUnary 2),
+    tapeOfList (Cslib.Encoding.encList MultiTapeTM.encUnary outputPrefix),
+    tapeOfList WorkTranscriptRow.acceptingOutputWord,
+    tapeOfList (MultiTapeTM.encUnary (WorkTranscriptRow.acceptingOutputWord.length + 1)),
+    tapeOfList [true]], ![0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], []⟩
+
+private noncomputable def verdictOutput (outputPrefix : List ℕ) : List Bool :=
+  let tm := WorkTranscriptRow.checkTranscript verdictTapes
+  (tm.runFrom ((verdictCfg outputPrefix).withState (some tm.q₀))
+    (WorkTranscriptRow.checkTranscriptClock 1 2 1)).output
+
+private theorem verdictOutput_true_iff (outputPrefix : List ℕ) :
+    verdictOutput outputPrefix = [true] ↔ outputPrefix = [eBit true] := by
+  have emptyLog :
+      WorkTranscriptRow.RowsAt 1 (fun _ => none) 2 ([] : List (WorkTranscriptRow 2)) :=
+    ⟨fun i => i.elim0, fun _ _ => rfl⟩
+  have ready : WorkTranscriptRow.TranscriptVerdictReady verdictTapes 1 2
+      [firstRow] outputPrefix (verdictCfg outputPrefix) := by
+    refine ⟨⟨emptyLog.writeRow firstRow, ?_, rfl, fun _ _ => rfl, WorkCell.WidthAt.unary 1,
+      WorkCell.WidthAt.unary 4, (Function.update_eq_self _ _).symm, rfl,
+      WorkCell.WidthAt.unary 8, WorkCell.WidthAt.unary 152, WorkCell.WidthAt.unary 4, rfl⟩,
+      rfl, rfl, ?_, ?_, rfl, rfl, rfl, rfl, WorkCell.WidthAt.unary _⟩
+    · intro z hz
+      change written (fun _ => none) 2 firstRow z = none
+      simp [written, MultiTapeTM.CopyBlock.writeBlock, show ¬ (2 : ℤ) ≤ z by omega]
+    · intro i row h
+      rw [List.mem_singleton.mp h]
+      fin_cases i <;> decide
+    · intro i row h v hv
+      obtain rfl := List.mem_singleton.mp h
+      fin_cases i <;> cases hv
+      decide
+  have accepted : ∀ i : Fin 2, WorkTranscriptRow.checkTape i Tape.blank [firstRow] = true := by
+    decide
+  have h := (WorkTranscriptRow.checkTranscript_run_completed verdictTapes (verdictCfg outputPrefix)
+    (by change some true ≠ none; decide)
+    (by decide : 0 < 1) 2 [firstRow] outputPrefix ready).2
+  exact h.trans ⟨And.right, fun h => ⟨accepted, h⟩⟩
+
+example : verdictOutput [eBit true] = [true] := (verdictOutput_true_iff _).2 rfl
+
+example : verdictOutput [eBit true, eBit false] ≠ [true] := fun h =>
+  (by decide : [eBit true, eBit false] ≠ [eBit true]) ((verdictOutput_true_iff _).1 h)
 
 end CslibFrontierTests.UniversalWorkTranscript
