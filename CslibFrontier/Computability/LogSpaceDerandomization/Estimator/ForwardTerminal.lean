@@ -8743,7 +8743,8 @@ private def transition (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K)
   | .step k, x => g.step (x, k)
   | .pre k i, y => g.pre (y, k) i
 
-private def transitionReply (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K))
+/-- Encode a candidate or step of the given source tour. A rejected move preserves the cursor. -/
+def transitionReply (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K))
     (q : Query K) (x : ℕ) : Answer K × ℕ :=
   (transition g q x).elim (none, x) fun (y, k) => (some (.inr k), y)
 
@@ -8892,6 +8893,30 @@ theorem retainedGraph_withOrdinal {α : Type} {enc : α ↪ List Bool}
     simp only [matchesChild, childOrdinalCheck_withOrdinal]
   unfold retainedGraph
   rw [graph_withOrdinal, hc]
+
+/-- Test the retained child selections along a history, and test exposure at its marked
+source. Internal nodes skip the exposure test. -/
+def exposedSourceGuard (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (x : ℕ × Node K) : Bool :=
+  matchesChild p rounds N root read x && (!mark x.2 || exposed x)
+
+/-- A capped source traversal counts precisely the exposed retained starts, in their original
+order. Unexposed sources have no edge into the guarded tree. -/
+theorem marks_exposedSourceGuard (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (forward : Bool) (h y : ℕ) :
+    let finish := (y, Node.motion (K := K) (.complete []))
+    let g := retainedGraph p rounds N root left back F a read
+    ((G).guardSteps (exposedSourceGuard p rounds N root read exposed)).marks forward h finish =
+      (g.marks forward h finish).filter exposed := by
+  intro finish g
+  have he : g.guardMarks exposed =
+      (G).guardSteps (exposedSourceGuard p rounds N root read exposed) := by
+    change ((G).guardSteps (matchesChild p rounds N root read)).guardSteps
+      (fun x => !mark x.2 || exposed x) = _
+    rw [Tour.guardSteps_guardSteps]
+    rfl
+  rw [← he]
+  exact Tour.marks_guardMarks g exposed forward h finish rfl
 
 /-- A replayed child passes the guard exactly at the source's forward-resolved address.
 The retention bits must be those for the live cursor in that replayed row. -/
@@ -12257,59 +12282,71 @@ private theorem frame_bound :
   omega
 
 include hgroup in
-/-- Starting at a marked source that reaches the target, the forward search returns its
+/-- Starting at a marked source in the guarded graph, the forward search returns its
 reverse position and moves to the target if the column fits the cap. Overflow restores
 the original cursor. -/
-theorem raw_forward {x : ℕ × Node K} (y : ℕ)
+theorem raw_guarded_forward (accept : ℕ × Node K → Bool) {x : ℕ × Node K} (y : ℕ)
     (hx : Legal p rounds N F.dIn (init t) x.2)
-    (hm : (searchFamily t).mark x.2 = true)
-    (hr : (searchFamily t).Reach x (y, sink))
+    (hm : ((searchFamily t).guardSteps accept).mark x.2 = true)
+    (hr : ((searchFamily t).guardSteps accept).Reach x (y, sink))
     (hs : start t = ⟨.out, cap t + 1, 0, x.2, .exit⟩) :
-    ∃ u v, (searchFamily t).marks true height (y, sink) = u ++ x :: v ∧
-      (proc).RunsTo t requestOracle ((proc).start t, none) x.1
+    ∃ u v, ((searchFamily t).guardSteps accept).marks true height (y, sink) = u ++ x :: v ∧
+      (proc).RunsTo t (transitionReply ((searchFamily t).guardSteps accept))
+        ((proc).start t, none) x.1
         (if (u ++ x :: v).length ≤ cap t then (some (.inl v.length), y) else (none, x.1)) := by
-  have hsound := graph_sound p rounds N (init t) (M t).left (M t).back F a
-    (M t).left_eq_some_iff
-  have hb := complete_below p rounds N (init t) (M t).left (M t).back F a y
-  have he : (searchFamily t).step (y, sink) = none := rfl
+  have hsound := Tour.Sound.guardSteps (searchFamily t)
+    (graph_sound p rounds N (init t) (M t).left (M t).back F a (M t).left_eq_some_iff) accept
+  have hb := Tour.Below.guardSteps (searchFamily t) accept
+    (complete_below p rounds N (init t) (M t).left (M t).back F a y)
+  have he : ((searchFamily t).guardSteps accept).step (y, sink) = none := by
+    change (if accept (y, sink) then none else none) = _
+    split <;> rfl
   have hmem := hsound.mem_marks_of_reach (b := true) hx trivial hm hr hb
   obtain ⟨u, v, hmarks⟩ := List.mem_iff_append.mp hmem
   obtain ⟨_, hframe⟩ := frame_bound p rounds N K init cap hgroup F a M t
   have hview := view_inSpace p rounds N F.dIn K depth init cap hinit hcap
     hN hdepth henv hgroup hkind
-  have hrun := Tour.Oracle.runsTo_up (tour := searchFamily)
+  have hrun := Tour.Oracle.runsTo_up (tour := fun u => (searchFamily u).guardSteps accept)
     (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
     (hstart := hstart) (hview := hview)
-    (graph_oracle p rounds N (init t) (M t).left (M t).back F a) hframe hsound
+    (transitionReply_oracle p rounds N (init t) (M t).left (M t).back F a
+      ((searchFamily t).guardSteps accept) rfl) hframe hsound
     (show Legal p rounds N F.dIn (init t) sink from ⟨init t, rfl⟩) trivial hb he hmarks none
   refine ⟨u, v, hmarks, ?_⟩
-  change (proc).RunsTo t requestOracle (start t, none) x.1 _
+  change (proc).RunsTo t (transitionReply ((searchFamily t).guardSteps accept))
+    (start t, none) x.1 _
   rw [hs, ← hmarks]
-  have hout (r : Answer K) : (searchFamily t).out r = r := rfl
-  simp only [show (searchFamily t).final sink = true from rfl, and_true, hout] at hrun
+  have hout (r : Answer K) : ((searchFamily t).guardSteps accept).out r = r := rfl
+  have hfinal : ((searchFamily t).guardSteps accept).final sink = true := rfl
+  simp only [hfinal, and_true, hout] at hrun
   exact hrun
 
 include hgroup in
-/-- The backward controller returns the source at the supplied reverse position. An
+/-- The guarded backward controller returns the source at the supplied reverse position. An
 out-of-range token or overflowing column rejects and preserves the target cursor. -/
-theorem raw_backward (y tok : ℕ) (htok : tok ≤ cap t)
+theorem raw_guarded_backward (accept : ℕ × Node K → Bool) (y tok : ℕ) (htok : tok ≤ cap t)
     (hs : start t = ⟨.chk true, cap t + 1, tok, sink, .enter⟩) :
-    let starts := (searchFamily t).marks true height (y, sink)
-    (proc).RunsTo t requestOracle ((proc).start t, none) y
+    let starts := ((searchFamily t).guardSteps accept).marks true height (y, sink)
+    (proc).RunsTo t (transitionReply ((searchFamily t).guardSteps accept))
+        ((proc).start t, none) y
       (if starts.length ≤ cap t then
         starts.reverse[tok]?.elim (none, y) (fun x => (some (.inr x.2), x.1))
       else (none, y)) := by
-  let starts := (searchFamily t).marks true height (y, sink)
-  have ho := graph_oracle p rounds N (init t) (M t).left (M t).back F a
-  have hsound := graph_sound p rounds N (init t) (M t).left (M t).back F a
-    (M t).left_eq_some_iff
-  have hb := complete_below p rounds N (init t) (M t).left (M t).back F a y
-  have hz : (searchFamily t).step (y, sink) = none := rfl
+  let starts := ((searchFamily t).guardSteps accept).marks true height (y, sink)
+  have ho := transitionReply_oracle p rounds N (init t) (M t).left (M t).back F a
+    ((searchFamily t).guardSteps accept) rfl
+  have hsound := Tour.Sound.guardSteps (searchFamily t)
+    (graph_sound p rounds N (init t) (M t).left (M t).back F a (M t).left_eq_some_iff) accept
+  have hb := Tour.Below.guardSteps (searchFamily t) accept
+    (complete_below p rounds N (init t) (M t).left (M t).back F a y)
+  have hz : ((searchFamily t).guardSteps accept).step (y, sink) = none := by
+    change (if accept (y, sink) then none else none) = _
+    split <;> rfl
   have hp : Legal p rounds N F.dIn (init t) sink := ⟨init t, rfl⟩
   obtain ⟨_, hframe⟩ := frame_bound p rounds N K init cap hgroup F a M t
   have hview := view_inSpace p rounds N F.dIn K depth init cap hinit hcap
     hN hdepth henv hgroup hkind
-  change (proc).RunsTo t requestOracle (start t, none) y
+  change (proc).RunsTo t (transitionReply ((searchFamily t).guardSteps accept)) (start t, none) y
     (if starts.length ≤ cap t then
       starts.reverse[tok]?.elim (none, y) (fun x => (some (.inr x.2), x.1))
     else (none, y))
@@ -12340,7 +12377,7 @@ theorem raw_backward (y tok : ℕ) (htok : tok ≤ cap t)
         omega
       rw [he]
       exact List.getElem?_eq_getElem hj
-    have hrun := Tour.Oracle.runsTo_down (tour := searchFamily)
+    have hrun := Tour.Oracle.runsTo_down (tour := fun u => (searchFamily u).guardSteps accept)
       (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
       (hstart := hstart) (hview := hview)
       ho hframe hsound hp trivial hb hz hL hk.1 none
@@ -12348,7 +12385,7 @@ theorem raw_backward (y tok : ℕ) (htok : tok ≤ cap t)
     rw [ite_eq_left hk.1, hpos]
     exact hrun
   · have hfail : cap t < starts.length ∨ starts.length ≤ tok := by omega
-    have hrun := Tour.Oracle.runsTo_down_none (tour := searchFamily)
+    have hrun := Tour.Oracle.runsTo_down_none (tour := fun u => (searchFamily u).guardSteps accept)
       (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
       (hstart := hstart) (hview := hview)
       ho hframe hsound hp trivial hb hz htok hfail none
@@ -12358,6 +12395,37 @@ theorem raw_backward (y tok : ℕ) (htok : tok ≤ cap t)
         exact hfail.resolve_left (by omega))
       rwa [hnone]
     · exact hrun
+
+include hgroup in
+/-- Starting at a marked source that reaches the target, the forward search returns its
+reverse position and moves to the target if the column fits the cap. Overflow restores
+the original cursor. -/
+theorem raw_forward {x : ℕ × Node K} (y : ℕ)
+    (hx : Legal p rounds N F.dIn (init t) x.2)
+    (hm : (searchFamily t).mark x.2 = true)
+    (hr : (searchFamily t).Reach x (y, sink))
+    (hs : start t = ⟨.out, cap t + 1, 0, x.2, .exit⟩) :
+    ∃ u v, (searchFamily t).marks true height (y, sink) = u ++ x :: v ∧
+      (proc).RunsTo t requestOracle ((proc).start t, none) x.1
+        (if (u ++ x :: v).length ≤ cap t then (some (.inl v.length), y) else (none, x.1)) := by
+  simpa only [Tour.guardSteps_true, oracle] using
+    (raw_guarded_forward p rounds N K depth init cap start hinit hcap hstart hN hdepth
+      henv hgroup hkind F a M t (fun _ => true) y hx hm
+      (by simpa only [Tour.guardSteps_true] using hr) hs)
+
+include hgroup in
+/-- The backward controller returns the source at the supplied reverse position. An
+out-of-range token or overflowing column rejects and preserves the target cursor. -/
+theorem raw_backward (y tok : ℕ) (htok : tok ≤ cap t)
+    (hs : start t = ⟨.chk true, cap t + 1, tok, sink, .enter⟩) :
+    let starts := (searchFamily t).marks true height (y, sink)
+    (proc).RunsTo t requestOracle ((proc).start t, none) y
+      (if starts.length ≤ cap t then
+        starts.reverse[tok]?.elim (none, y) (fun x => (some (.inr x.2), x.1))
+      else (none, y)) := by
+  simpa only [Tour.guardSteps_true, oracle] using
+    (raw_guarded_backward p rounds N K depth init cap start hinit hcap hstart hN hdepth
+      henv hgroup hkind F a M t (fun _ => true) y tok htok hs)
 
 /-- Count the marked sources up to the cap and restore the target cursor. -/
 theorem raw_tally (y : ℕ) (hs : start t = ⟨.tally, cap t + 1, 0, sink, .enter⟩) :

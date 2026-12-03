@@ -524,6 +524,58 @@ tests the recovered predecessor, so both directions keep the same edges. -/
   step x := if accept x then t.step x else none
   pre y i := (t.pre y i).filter accept
 
+/-- An unrestricted guard leaves the tour intact. -/
+@[simp] theorem guardSteps_true : t.guardSteps (fun _ => true) = t := by
+  cases t with
+  | mk control step pre =>
+    have hp : (fun y i => (pre y i).filter (fun _ => true)) = pre := by
+      funext y i
+      cases pre y i <;> rfl
+    simp [guardSteps, hp]
+
+/-- Consecutive guards check both predicates on the same predecessor. -/
+theorem guardSteps_guardSteps (accept keep : σ × κ → Bool) :
+    (t.guardSteps accept).guardSteps keep = t.guardSteps (fun x => accept x && keep x) := by
+  cases t
+  simp only [guardSteps, mk.injEq, true_and, Option.filter_filter]
+  exact ⟨funext (fun x => by cases accept x <;> cases keep x <;> rfl), trivial⟩
+
+/-- Apply an exposure test only at marked starts. The predecessor index and the other
+edges are shared with the underlying tour. -/
+@[expose] def guardMarks (exposed : σ × κ → Bool) : Tour σ κ ι φ β :=
+  t.guardSteps fun x => !t.mark x.2 || exposed x
+
+/-- At an enclosed root the guarded traversal visits the exposed starts in their original
+order. A rejected predecessor is itself a marked start, so removing its edge drops
+exactly that start. -/
+theorem marks_guardMarks (exposed : σ × κ → Bool) (b : Bool) (h : ℕ) (y : σ × κ)
+    (hy : (!t.mark y.2 || exposed y) = true) :
+    (t.guardMarks exposed).marks b h y = (t.marks b h y).filter exposed := by
+  induction h generalizing y with
+  | zero => rfl
+  | succ h ih =>
+    cases hm : t.mark y.2 with
+    | true =>
+      have he : exposed y = true := by simpa [hm] using hy
+      simp [guardMarks, guardSteps, marks, hm, he]
+    | false =>
+      simp only [marks, guardMarks, guardSteps, hm, Bool.false_eq_true, ↓reduceIte,
+        List.filter_flatMap]
+      congr 1
+      funext i
+      cases hp : t.pre y i with
+      | none => rfl
+      | some x =>
+        by_cases hx : (!t.mark x.2 || exposed x) = true
+        · change ((some x).filter (fun z => !t.mark z.2 || exposed z)).elim []
+            ((t.guardMarks exposed).marks b h) = _
+          rw [Option.filter_some_pos (p := fun z => !t.mark z.2 || exposed z) hx]
+          exact ih x hx
+        · have hm' : t.mark x.2 = true := by
+            cases ht : t.mark x.2 <;> simp_all
+          have he : exposed x = false := by simpa [hm'] using hx
+          cases h <;> simp [Option.filter, hm', he, marks]
+
 /-- A guard on the predecessor preserves the original control's inverse laws. -/
 theorem Sound.guardSteps {P : κ → Prop} {Q : σ → Prop} (ht : t.Sound P Q)
     (accept : σ × κ → Bool) : (t.guardSteps accept).Sound P Q where

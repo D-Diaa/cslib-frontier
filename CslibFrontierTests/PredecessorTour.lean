@@ -629,6 +629,15 @@ private theorem twoPortMove_valid : twoPortMove.Valid 2 (fun _ => True) where
 
 private def twoPortTour : Tour Bool Node Idx Fr Val := tour 2 1 (fun p => [p]) twoPortMove
 
+-- Both starts reach `true`. Testing only marked starts keeps the port from `false`,
+-- even though its final move reaches a cursor that fails the exposure test.
+example :
+    let guarded := twoPortTour.guardMarks (fun x => !x.1)
+    guarded.marks true 4 (true, .rdy []) = [(false, .start 0)] ∧
+      guarded.pre (true, .got 0 []) (.inl 0) = some (false, .rdy [0]) ∧
+      guarded.step (true, .start 1) = none := by
+  decide
+
 private theorem twoPortTour_reach (x : Bool) (p : ℕ) :
     twoPortTour.Reach (x, .start p) (moveAtPort p x, .rdy []) := by
   have hp : twoPortTour.Reach (x, .start p) (x, .rdy [p]) := .tail .refl rfl
