@@ -188,7 +188,8 @@ abbrev encCopyMove : Bool × ℕ ↪ List Bool := encPair encBool encNat
 
 variable {m P u v : ℕ} {j : Fin (m + 1)}
 
-private theorem copyComplete_eq_true :
+/-- Completing the copy succeeds at exactly the child with the given symbol. -/
+theorem copyComplete_eq_true :
     copyComplete m P j u = (true, v) ↔ childNat m P u j = some v := by
   unfold copyComplete
   cases childNat m P u j <;> simp

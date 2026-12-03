@@ -26,6 +26,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcAnswer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 
 /-!
 # Forward terminal calls of a retained row
@@ -84,6 +85,9 @@ in its producing group. The comparison requests validity and individual catalyti
   `ContributionStack.system_descriptorVisit_value` uses that replay to realize the
   restoring descriptor oracle on the shared stack. Both paired midpoint requests reconstruct
   the first child and start an independent endpoint scope.
+* `TerminalFrame.replay_inSpace` reconstructs a chain of terminal completions from its
+  compact records. `TerminalFrame.popStack_eq_some_iff` identifies the predecessor indexed
+  by the popped record.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -1449,6 +1453,200 @@ private theorem Context.ordinalBound_step (p : EstimatorParams) (rounds N width 
         exact (length_encNat_mono hp.le).trans hport
     · exact hc
 
+/-- A suspended terminal delegation stores the number of earlier groups passed before
+choosing its descriptor, and the number of that descriptor in the producing group. -/
+structure TerminalFrame where
+  /-- Distance from the caller's producing group to the descriptor's group. -/
+  groupLag : ℕ
+  /-- Number of the descriptor within the selected group. -/
+  descriptor : ℕ
+
+/-- Frame the binary group lag before the binary descriptor number. -/
+enc_structure encTerminalFrame : TerminalFrame where
+  groupLag : encNat, descriptor : encNat
+
+/-- The selected group's slack uses the caller's clock and its relative group address. -/
+def TerminalFrame.slack (f : TerminalFrame) (q : KeptVisitInput) : ℕ :=
+  dyadicSlack (groups q.budget) (q.producingGroup - f.groupLag)
+
+private def TerminalFrame.ownerRow (f : TerminalFrame) (r : Row m) : Row m :=
+  { r with query := ⟨r.query.budget, r.query.producingGroup - f.groupLag, f.descriptor⟩ }
+
+private def TerminalFrame.owner (p : EstimatorParams) (N : ℕ) (f : TerminalFrame)
+    (c : Context m) : Option (Context m) := do
+  let r ← c.row
+  if f.groupLag ≤ r.query.producingGroup ∧ f.descriptor < descCount m p.walk N (f.slack r.query)
+    then some { c with row := some (f.ownerRow r) }
+    else none
+
+/-- Replay the row and terminal map represented by the record without reading the cursor.
+An out-of-range record or an exact descriptor has no recursive terminal child. -/
+def TerminalFrame.read (p : EstimatorParams) (rounds N : ℕ) (f : TerminalFrame)
+    (c : Context m) : Option (Desc.TerminalReadCall m) := do
+  let owner ← f.owner p N c
+  let κ ← DescriptorTerminal.kindAt m f.descriptor
+  owner.terminalRead p rounds N (κ.terminalRequest (K := 0))
+
+/-- Pop one terminal record by applying its reconstructed endpoint map. -/
+def TerminalFrame.pop (p : EstimatorParams) (rounds N : ℕ) (f : TerminalFrame)
+    (c : Context m) (x : ℕ) : Option ℕ :=
+  (f.read p rounds N c).bind fun r => (r.endpoint.resolve x).filter (· < r.endpoint.modulus)
+
+/-- Test a guessed predecessor record and recover the cursor before that record was popped. -/
+def TerminalFrame.unpop (p : EstimatorParams) (rounds N : ℕ) (f : TerminalFrame)
+    (c : Context m) (y : ℕ) : Option ℕ :=
+  (f.read p rounds N c).bind fun r => r.endpoint.unresolve y
+
+/-- With the same compact record, a completion edge and its indexed predecessor agree. -/
+theorem TerminalFrame.pop_eq_some_iff_unpop (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (c : Context m) {x y : ℕ} :
+    f.pop p rounds N c x = some y ↔ f.unpop p rounds N c y = some x := by
+  unfold pop unpop
+  cases h : f.read p rounds N c with
+  | none => simp only [Option.bind_none, reduceCtorEq]
+  | some r =>
+    simp only [Option.bind_some, Option.filter_eq_some_iff, decide_eq_true_eq]
+    exact r.endpoint.resolve_eq_some_iff_unresolve
+
+private theorem TerminalFrame.read_spec (p : EstimatorParams) (rounds N : ℕ)
+    {f : TerminalFrame} {c : Context m} {r : Row m} {t : Desc.TerminalReadCall m}
+    (hr : c.row = some r) (ht : f.read p rounds N c = some t) :
+    f.groupLag ≤ r.query.producingGroup ∧
+      f.descriptor < descCount m p.walk N (f.slack r.query) ∧
+      t.row.clock + f.slack r.query ≤ r.query.budget := by
+  simp only [read, owner, hr, bind, Option.bind_some] at ht
+  split at ht
+  · rename_i h
+    cases hk : DescriptorTerminal.kindAt m f.descriptor with
+    | none => simp [hk] at ht
+    | some κ =>
+      simp only [hk, Option.bind_some] at ht
+      let owner := f.ownerRow r
+      exact ⟨h.1, h.2, Context.terminalRead_drop p rounds N { c with row := some owner }
+        (κ.terminalRequest (K := 0)) (r := owner) rfl ht⟩
+  · simp at ht
+
+/-- A present terminal record consumes at least its selected group's slack. Its encoding
+and a stack delimiter are charged to that slack, including when a predecessor guesses it. -/
+theorem TerminalFrame.read_charge (p : EstimatorParams) (rounds N : ℕ) :
+    ∃ C : ℕ, ∀ {f : TerminalFrame} {c : Context m} {r : Row m} {t : Desc.TerminalReadCall m},
+      c.row = some r → c.ValidGroup → f.read p rounds N c = some t →
+      t.row.clock + f.slack r.query ≤ r.query.budget ∧
+        (encTerminalFrame f).length + 1 ≤ C * f.slack r.query := by
+  let a := 80 * p.walk + 2 * N + kindCount m + 2
+  refine ⟨2 * a + 4, fun {f c r t} hr hgroup ht => ?_⟩
+  obtain ⟨hl, hi, hdrop⟩ := read_spec p rounds N hr ht
+  refine ⟨hdrop, ?_⟩
+  let d := f.slack r.query
+  have hd : 0 < d := dyadicSlack_pos _ _
+  have hg := hgroup r (Option.mem_def.mpr hr)
+  have hLag : f.groupLag ≤ d := by
+    have hle : f.groupLag ≤ groups r.query.budget - (r.query.producingGroup - f.groupLag + 1) :=
+      by omega
+    exact Nat.lt_two_pow_self.le.trans (Nat.pow_le_pow_right (by decide) hle)
+  have hDesc : (encNat f.descriptor).length ≤ a * d + a :=
+    length_encNat_le_of_lt_two_pow (hi.trans_le (descCount_le m p.walk N d))
+  have hLen := length_encNat_le_self f.groupLag
+  have ha : a ≤ a * d := Nat.le_mul_of_pos_right _ hd
+  simp only [encTerminalFrame_apply, encTerminalFrameFields, length_encPair,
+    Nat.add_mul, Nat.two_mul]
+  change (encNat f.groupLag).length + (encNat f.groupLag).length + 1 +
+    (encNat f.descriptor).length + 1 ≤ a * d + a * d + 4 * d
+  omega
+
+
+private def TerminalFrame.replayStep (p : EstimatorParams) (rounds N : ℕ) (f : TerminalFrame)
+    (parent : Option (Context m)) : Option (Context m) := do
+  let c ← parent
+  let call ← f.read p rounds N c
+  some { c with row := some (Row.ofCall call.row) }
+
+/-- Replay a chain of terminal records from the outermost to the innermost. The chain is
+stored with its first completion at the head. -/
+def TerminalFrame.replay (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (frames : List TerminalFrame) : Option (Context m) :=
+  frames.foldr (replayStep p rounds N) (some root)
+
+/-- Pop the innermost map, reconstructing its owner from the older records. -/
+def TerminalFrame.popStack (p : EstimatorParams) (rounds N : ℕ) (root : Context m) :
+    List TerminalFrame → ℕ → Option (ℕ × List TerminalFrame)
+  | [], _ => none
+  | f :: older, x => do
+    let parent ← replay p rounds N root older
+    let y ← f.pop p rounds N parent x
+    some (y, older)
+
+/-- Test a guessed head record and reconstruct the predecessor before its completion. -/
+def TerminalFrame.unpopStack (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (older : List TerminalFrame) (f : TerminalFrame) (y : ℕ) :
+    Option (ℕ × List TerminalFrame) := do
+  let parent ← replay p rounds N root older
+  let x ← f.unpop p rounds N parent y
+  some (x, f :: older)
+
+/-- The popped record is the canonical predecessor index. Testing another record cannot
+recover the same predecessor stack. -/
+theorem TerminalFrame.popStack_eq_some_iff (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} :
+    popStack p rounds N root frames x = some (y, older) ↔
+      ∃ f, frames = f :: older ∧
+        unpopStack p rounds N root older f y = some (x, frames) := by
+  cases frames with
+  | nil => simp [popStack]
+  | cons f tail =>
+    constructor
+    · intro h
+      obtain ⟨parent, hparent, hpop⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨z, hz, he⟩ := Option.bind_eq_some_iff.mp hpop
+      cases he
+      refine ⟨f, rfl, ?_⟩
+      simp only [unpopStack, hparent, bind, Option.bind_some,
+        (f.pop_eq_some_iff_unpop p rounds N parent).mp hz]
+    · rintro ⟨record, he, h⟩
+      cases he
+      obtain ⟨parent, hparent, hunpop⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨z, hz, he⟩ := Option.bind_eq_some_iff.mp hunpop
+      cases he
+      simp only [popStack, hparent, bind, Option.bind_some,
+        (f.pop_eq_some_iff_unpop p rounds N parent).mpr hz]
+
+/-- All records on a successfully replayed chain are charged to the total drop in table
+clock. The charge includes the framing of every entry in the encoded list. -/
+theorem TerminalFrame.replay_charge (p : EstimatorParams) (rounds N : ℕ) :
+    ∃ C : ℕ, ∀ {root target : Context m} {frames : List TerminalFrame},
+      root.ValidGroup → replay p rounds N root frames = some target →
+      target.ValidGroup ∧
+        (encList encTerminalFrame frames).length +
+          C * (target.query.getD ⟨0, 0, 0⟩).budget ≤ C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  obtain ⟨C, hC⟩ := read_charge (m := m) p rounds N
+  refine ⟨2 * C, fun {root target frames} hg h => ?_⟩
+  induction frames generalizing target with
+  | nil =>
+    cases h
+    simpa [encList_nil] using hg
+  | cons f older ih =>
+    change replayStep p rounds N f (replay p rounds N root older) = some target at h
+    obtain ⟨parent, hp, hread⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨call, hcall, he⟩ := Option.bind_eq_some_iff.mp hread
+    have he := Option.some.inj he
+    subst target
+    obtain ⟨hvalid, hspace⟩ := ih hp
+    cases hr : parent.row with
+    | none => simp [read, owner, hr] at hcall
+    | some row =>
+      obtain ⟨hdrop, hrecord⟩ := hC hr hvalid hcall
+      have h := Nat.mul_le_mul_left (2 * C) hdrop
+      rw [Nat.mul_add] at h
+      have hc := Nat.mul_le_mul_left 2 hrecord
+      rw [← Nat.mul_assoc 2 C, Nat.mul_add] at hc
+      simp only [Context.query, hr, Option.map_some, Option.getD_some] at hspace
+      refine ⟨?_, ?_⟩
+      · simp [Context.ValidGroup, Row.ofCall, groups]
+      · simp only [encList_cons, List.length_append, length_frame,
+          Context.query, Option.map_some, Option.getD_some, Row.ofCall]
+        omega
+
+
 section Space
 
 variable {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
@@ -1604,6 +1802,23 @@ private def emptyRowCall (m : ℕ) : RowCallData m :=
   let r := emptyRow m
   ⟨r.task, 0, r.environment, 0⟩
 
+private theorem budget_spawn {c : α → Context m} {call : α → Option (RowCallData m)}
+    (hc : ComputableInSpace c enc encContext B) (hr : ComputableInSpace call enc
+      (encOption encRowCallData) B)
+    (hbound : (fun x => ((call x).getD (emptyRowCall m)).clock) ≼ B) :
+    ComputableInSpace (fun x => {c x with row := (call x).map Row.ofCall}) enc encContext B := by
+  have ha := budget_optionGetD (emptyRowCall m) hr
+  have hclk := encRowCallData_clock_budget ha
+  have hu := budget_comp (of_inO ComputableInO.natToUnary) hclk hbound
+  have hg := budget_natSub (budget_groupCount hclk) (budget_const 1)
+  have hquery := encKeptVisitInput_mk_budget hu hg (encRowCallData_port_budget ha)
+  have hrow := encRow_mk_budget (encRowCallData_task_budget ha)
+    (encRowCallData_environment_budget ha) hquery
+  refine (encContext_mk_budget (encContext_modulus_budget hc) (encContext_roof_budget hc)
+    (budget_ite (budget_optionIsSome hr) (budget_optionSome hrow) (budget_const none))).of_enc_eq ?_
+  intro x
+  cases call x <;> simp [Row.ofCall]
+
 private theorem replayDescriptor_inSpace (p : EstimatorParams) (rounds N : ℕ) :
     ComputableInSpace (fun x : Context m × DescriptorTerminal.Request K =>
       x.1.replayDescriptor p rounds N x.2)
@@ -1613,8 +1828,6 @@ private theorem replayDescriptor_inSpace (p : EstimatorParams) (rounds N : ℕ) 
   have hc := fst (encContext (m := m)) eq
   have hq := snd (encContext (m := m)) eq
   have hr := budget_childRow p rounds N hc hq
-  have ha := budget_optionGetD (emptyRowCall m) hr
-  have hclk := encRowCallData_clock_budget ha
   have hbound : (fun x : Context m × DescriptorTerminal.Request K =>
       ((x.1.childRow p rounds N x.2).getD (emptyRowCall m)).clock) ≼
       fun s => (encPair encContext eq s).length := by
@@ -1631,13 +1844,7 @@ private theorem replayDescriptor_inSpace (p : EstimatorParams) (rounds N : ℕ) 
       | some r =>
         have hdrop := c.childRow_drop p rounds N q ht h
         simpa [ht, h] using (Nat.le_of_add_right_le hdrop)
-  have hu := budget_comp (of_inO ComputableInO.natToUnary) hclk hbound
-  have hg := budget_natSub (budget_groupCount hclk) (budget_const 1)
-  have hquery := encKeptVisitInput_mk_budget hu hg (encRowCallData_port_budget ha)
-  have hrow := encRow_mk_budget (encRowCallData_task_budget ha)
-    (encRowCallData_environment_budget ha) hquery
-  have hspawn := encContext_mk_budget (encContext_modulus_budget hc) (encContext_roof_budget hc)
-    (budget_ite (budget_optionIsSome hr) (budget_optionSome hrow) (budget_const none))
+  have hspawn := budget_spawn hc hr hbound
   refine (budget_ite (budget_finite entersChild hq) hspawn
     hc).of_enc_eq ?_
   rintro ⟨c, q⟩
@@ -1739,6 +1946,129 @@ theorem endpointCheck_inSpace (p : EstimatorParams) (rounds N : ℕ) :
   cases q with
   | row a => cases a <;> rfl
   | descriptor | kept | retention | candidate | compare | visit => rfl
+
+private theorem TerminalFrame.budget_owner (p : EstimatorParams) (N : ℕ)
+    {f : α → TerminalFrame} {c : α → Context m}
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hc : ComputableInSpace c enc encContext B) :
+    ComputableInSpace (fun x => (f x).owner p N (c x)) enc (encOption encContext) B := by
+  let hr := encContext_row_budget hc
+  let hrow := budget_optionGetD (emptyRow m) hr
+  let hq := encRow_query_budget hrow
+  let hclock := encKeptVisitInput_budget_budget hq
+  let hgroup := encKeptVisitInput_producingGroup_budget hq
+  let hlag := encTerminalFrame_groupLag_budget hf
+  let hindex := encTerminalFrame_descriptor_budget hf
+  let hj := budget_natSub hgroup hlag
+  let hd := budget_groupSlack (budget_unaryToNat hclock) hj
+  have hslack : (fun x => (f x).slack ((c x).row.getD (emptyRow m)).query) ≼ B := by
+    have hlen := hclock.length_le
+    simp only [encUnary_apply, List.length_replicate] at hlen
+    exact (BigOLe.of_le fun _ => dyadicSlack_groups_le _ _).trans (hlen.add (.const 1 _))
+  let hcount := budget_descCount m p.walk N hd hslack
+  let hvalid := budget_boolAnd (budget_optionIsSome hr)
+    (budget_boolAnd (budget_natLe hlag hgroup) (budget_natLt hindex hcount))
+  let hselected := encRow_mk_budget (encRow_task_budget hrow)
+    (encRow_environment_budget hrow) (encKeptVisitInput_mk_budget hclock hj hindex)
+  let hctx := encContext_mk_budget (encContext_modulus_budget hc)
+    (encContext_roof_budget hc) (budget_optionSome hselected)
+  refine (budget_ite hvalid (budget_optionSome hctx) (budget_const none)).of_enc_eq ?_
+  intro x
+  cases h : (c x).row <;> simp [TerminalFrame.owner, TerminalFrame.ownerRow, TerminalFrame.slack, h]
+  rfl
+
+/-- Terminal replay fits the budget for the caller's context and the encoded record,
+without a saved copy of the child task or environment. -/
+theorem TerminalFrame.budget_read (p : EstimatorParams) (rounds N : ℕ)
+    {f : α → TerminalFrame} {c : α → Context m}
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hc : ComputableInSpace c enc encContext B) :
+    ComputableInSpace (fun x => (f x).read p rounds N (c x)) enc
+      (encOption Desc.encTerminalReadCall) B := by
+  let ho := TerminalFrame.budget_owner p N hf hc
+  let hk := budget_comp_linear (DescriptorTerminal.kindAt_inSpace m)
+    (encTerminalFrame_descriptor_budget hf)
+  let hq := budget_finite (encC := encFinite (DescriptorTerminal.Request 0))
+    DescriptorTerminal.Kind.terminalRequest
+    (budget_optionGetD .single hk)
+  let hread := (budget_descriptorReads p rounds N (budget_optionGetD ⟨0, 0, none⟩ ho) hq).1
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome ho) (budget_optionIsSome hk))
+    hread (budget_const none)).of_enc_eq ?_
+  intro x
+  cases ho' : (f x).owner p N (c x) <;> cases hk' : DescriptorTerminal.kindAt m (f x).descriptor <;>
+    simp [TerminalFrame.read, ho', hk']
+
+/-- Both directions of terminal completion fit the common register budget. The inverse
+replays the guessed record and then tests the live target before changing the cursor. -/
+theorem TerminalFrame.budget_pop_unpop (p : EstimatorParams) (rounds N : ℕ)
+    {f : α → TerminalFrame} {c : α → Context m} {v : α → ℕ}
+    (hf : ComputableInSpace f enc encTerminalFrame B)
+    (hc : ComputableInSpace c enc encContext B) (hv : ComputableInSpace v enc encNat B) :
+    ComputableInSpace (fun x => (f x).pop p rounds N (c x) (v x)) enc (encOption encNat) B ∧
+      ComputableInSpace (fun x => (f x).unpop p rounds N (c x) (v x)) enc (encOption encNat) B := by
+  let hr := TerminalFrame.budget_read p rounds N hf hc
+  let empty : Desc.TerminalReadCall m :=
+    ⟨emptyRowCall m, ⟨0, (emptyRow m).task.frame, 0, [], (emptyRow m).environment, none⟩⟩
+  let hm := Desc.encTerminalReadCall_endpoint_budget (budget_optionGetD empty hr)
+  let hmod := encDescEndpointMap_modulus_budget hm
+  let hforward := DescEndpointMap.budget_resolve hm hv
+  refine ⟨?_, ?_⟩
+  · have hfilt := budget_boolAnd (budget_optionIsSome hr)
+      (budget_natLt (budget_optionGetD 0 hforward) hmod)
+    refine (budget_ite hfilt hforward (budget_const none)).of_enc_eq ?_
+    intro x
+    cases h : (f x).read p rounds N (c x) with
+    | none => simp [TerminalFrame.pop, h]
+    | some r =>
+      cases h' : r.endpoint.resolve (v x) <;> simp [TerminalFrame.pop, h, h', Option.filter_some]
+  · refine (budget_ite (budget_optionIsSome hr) (DescEndpointMap.budget_unresolve hm hv)
+      (budget_const none)).of_enc_eq ?_
+    intro x
+    cases h : (f x).read p rounds N (c x) <;> simp [TerminalFrame.unpop, h]
+
+
+private theorem TerminalFrame.replayStep_inSpace (p : EstimatorParams) (rounds N : ℕ) :
+    let e := encPair (encOption (encContext (m := m))) encTerminalFrame
+    ComputableInSpace (fun x => replayStep p rounds N x.2 x.1) e (encOption encContext)
+      (fun x => (e x).length) := by
+  let e := encPair (encOption (encContext (m := m))) encTerminalFrame
+  have hr := budget_id (enc := e) (.refl _)
+  let parent := budget_optionGetD ⟨0, 0, none⟩ hr.fst'
+  let read := budget_read p rounds N hr.snd' parent
+  let eRead := Desc.encTerminalReadCall (m := m)
+  have hmap := optionElim (encA := eRead) (encE := encOption encRowCallData) none
+    (budget_optionSome (Desc.encTerminalReadCall_row_budget (budget_id (enc := eRead) (.refl _))))
+  let hcall := (budget_comp_linear hmap read).of_enc_eq
+    (g := fun x => (x.2.read p rounds N (x.1.getD ⟨0, 0, none⟩)).map Desc.TerminalReadCall.row)
+    (fun x => by cases x.2.read p rounds N (x.1.getD ⟨0, 0, none⟩) <;> rfl)
+  have hbound : (fun x : Option (Context m) × TerminalFrame =>
+      (((x.2.read p rounds N (x.1.getD ⟨0, 0, none⟩)).map
+        Desc.TerminalReadCall.row).getD (emptyRowCall m)).clock) ≼
+      fun x => (e x).length := by
+    have hrow := budget_optionGetD (emptyRow m) (encContext_row_budget parent)
+    have hbudget := (encKeptVisitInput_budget_budget (encRow_query_budget hrow)).length_le
+    simp only [encUnary_apply, List.length_replicate] at hbudget
+    apply BigOLe.trans (.of_le ?_) hbudget
+    intro x
+    let ctx := x.1.getD ⟨0, 0, none⟩
+    change (((x.2.read p rounds N ctx).map Desc.TerminalReadCall.row).getD (emptyRowCall m)).clock
+      ≤ (ctx.row.getD (emptyRow m)).query.budget
+    cases hp : x.2.read p rounds N ctx with
+    | none => simp [emptyRowCall]
+    | some call =>
+      cases hc : ctx.row with
+      | none => simp [TerminalFrame.read, TerminalFrame.owner, hc] at hp
+      | some r =>
+        simpa only [hp, hc, Option.map_some, Option.getD_some] using
+          Nat.le_of_add_right_le (TerminalFrame.read_spec p rounds N hc hp).2.2
+  have hspawn := budget_spawn parent hcall hbound
+  refine (budget_ite (budget_boolAnd (budget_optionIsSome hr.fst') (budget_optionIsSome read))
+    (budget_optionSome hspawn) (budget_const none)).of_enc_eq ?_
+  rintro ⟨c, f⟩
+  cases c with
+  | none => rfl
+  | some ctx =>
+    cases h : f.read p rounds N ctx <;> simp [replayStep, h]
 
 end Space
 
@@ -3184,6 +3514,179 @@ theorem reconstruct_inSpace {α : Type} (m l K N b ηBits rounds : ℕ) (p : Est
         (hLen.const_mul (RowTaskData.frameRate m + 1))
     exact (((hAllow.const_mul 28).add (hLen.const_mul 292)).add (.const _ _)).add hWidth
       |>.add (.const _ _)
+
+private theorem ReplayBound.terminalFrame {root c target : Context m}
+    {rounds depth width N : ℕ} (h : ReplayBound root rounds depth width c)
+    (p : EstimatorParams) (f : TerminalFrame)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) (hport : (encNat N).length ≤ width)
+    (htags : Nat.card (DescriptorTerminal.Request 0) + 2 ≤ width)
+    (hf : (encTerminalFrame f).length ≤ width)
+    (hstep : f.replayStep p rounds N (some c) = some target) :
+    ReplayBound root rounds depth width target := by
+  simp only [TerminalFrame.replayStep, bind, Option.bind_some] at hstep
+  obtain ⟨call, hcall, he⟩ := Option.bind_eq_some_iff.mp hstep
+  have he := Option.some.inj he
+  subst target
+  cases hr : c.row with
+  | none => simp [TerminalFrame.read, TerminalFrame.owner, hr] at hcall
+  | some r =>
+    simp only [TerminalFrame.read, TerminalFrame.owner, hr, bind, Option.bind_some] at hcall
+    split at hcall
+    · cases hk : DescriptorTerminal.kindAt m f.descriptor with
+      | none => simp [hk] at hcall
+      | some κ =>
+        simp only [hk, Option.bind_some] at hcall
+        let r' := f.ownerRow r
+        let owner : Context m := { c with row := some r' }
+        let req : DescriptorTerminal.Request 0 := κ.terminalRequest
+        change owner.terminalRead p rounds N req = some call at hcall
+        have howner : ReplayBound root rounds depth width owner := by
+          refine ⟨h.modulus_eq, h.roof_eq, ?_, ⟨h.environment.1, ?_⟩, ?_, ?_, ?_⟩
+          · simpa only [Context.frameAllowance, hr, Option.map_some, Option.getD_some,
+              Row.frameAllowance, owner, r', TerminalFrame.ownerRow] using h.frame_le
+          · intro row hy
+            have he' : r' = row := Option.some.inj (Option.mem_def.mp hy)
+            subst row
+            exact h.environment.2 r (Option.mem_def.mpr hr)
+          · intro row hy
+            have he' : r' = row := Option.some.inj (Option.mem_def.mp hy)
+            subst row
+            exact (Nat.sub_le _ _).trans_lt (h.group r (Option.mem_def.mpr hr))
+          · intro row hy
+            have he' : r' = row := Option.some.inj (Option.mem_def.mp hy)
+            subst row
+            exact h.kind r (Option.mem_def.mpr hr)
+          · intro row hy
+            have he' : r' = row := Option.some.inj (Option.mem_def.mp hy)
+            subst row
+            have hlen := length_le_encPair_right encNat encNat (f.groupLag, f.descriptor)
+            exact hlen.trans hf
+        have hq : (encRequest 0 (.descriptor req)).length ≤ width := by
+          change (encFinite (DescriptorTerminal.Request 0) req).length + 2 ≤ width
+          exact (Nat.add_le_add_right (length_encFinite_lt req).le 2).trans htags
+        have hnext : owner.step p rounds N (.descriptor req) =
+            {c with row := some (Row.ofCall call.row)} := by
+          have hd : req.delegatesTerminal = true := κ.terminalRequest_delegates
+          simp only [Context.step, Request.onReplay, Context.replay, Context.replayDescriptor,
+            entersChild, Context.childRow, hd, Bool.true_or,
+            DescriptorTerminal.Request.productMotion_of_delegate hd, Option.isSome_none,
+            Bool.false_eq_true, ↓reduceIte, hcall, Option.map_some]
+          rfl
+        rw [← hnext]
+        exact howner.step p (.descriptor req) hN hdepth hport hq
+    · simp at hcall
+
+/-- Replay the chain in space linear in the encoded records and the caller's workspace.
+A single reconstructed context is kept while folding from the outermost frame. -/
+theorem TerminalFrame.replay_inSpace {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : α → Context m}
+    {frames : α → List TerminalFrame}
+    (hc : ComputableInSpace root enc encContext B)
+    (hf : ComputableInSpace frames enc (encList encTerminalFrame) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => replay p rounds N (root x) (frames x)) enc
+      (encOption encContext) B := by
+  let width (x : α) := (encContext (root x)).length + (encList encTerminalFrame (frames x)).length +
+    (encNat N).length + (Nat.card (DescriptorTerminal.Request 0) + 2)
+  let W (x : α) := replayWidth (root x) depth (width x) + 1
+  let Inv (x : α) (c : Option (Context m)) := ∀ y ∈ c, ReplayBound (root x) rounds depth (width x) y
+  refine budget_foldr_invariant (Inv := Inv) (B := W)
+    (TerminalFrame.replayStep_inSpace p rounds N) hf (budget_optionSome hc) ?_ ?_ ?_ ?_
+  · intro a c hmem
+    have he : root a = c := by simpa only [Option.mem_some_iff] using hmem
+    subst c
+    refine ⟨rfl, rfl, le_rfl, henv a, hgroup a, hkind a, ?_⟩
+    intro r hr
+    have he := Option.mem_def.mp hr
+    simp only [width, encContext_apply, encContextFields, he, encOption_some, List.length_cons,
+      encRow_apply, encRowFields, encKeptVisitInput_apply, encKeptVisitInputFields,
+      length_encPair]
+    omega
+  · intro a f parent hf' hparent next hnext
+    cases parent with
+    | none => simp [replayStep] at hnext
+    | some c =>
+      have h := hparent c (by simp)
+      have hlen := length_le_encList_of_mem encTerminalFrame hf'
+      exact h.terminalFrame p f hN hdepth (by dsimp only [width]; omega)
+        (by dsimp only [width]; omega) (by dsimp only [width]; omega) (Option.mem_def.mp hnext)
+  · intro a c h
+    cases c with
+    | none => simp [W]
+    | some y =>
+      have hlen := (h y (by simp)).length_le
+      simp only [encOption_some, List.length_cons, W]
+      omega
+  · have hallow := (BigOLe.of_le fun x => (root x).frameAllowance_le).trans
+      (hc.length_le.const_mul (RowTaskData.frameRate m + 1))
+    have hwidth : width ≼ B :=
+      ((hc.length_le.add hf.length_le).add (.const _ _)).add (.const _ _)
+    exact ((((hallow.const_mul 28).add (hc.length_le.const_mul 292)).add
+      (.const _ _)).add hwidth).add (.const _ _) |>.add (.const _ _)
+
+
+/-- Frame the binary cursor before the encoded stack of terminal records. -/
+abbrev encTerminalState : ℕ × List TerminalFrame ↪ List Bool :=
+  encPair encNat (encList encTerminalFrame)
+
+/-- Popping a terminal record reconstructs its owner in the common register budget. -/
+theorem TerminalFrame.budget_popStack {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : α → Context m}
+    {frames : α → List TerminalFrame} {v : α → ℕ}
+    (hc : ComputableInSpace root enc encContext B)
+    (hf : ComputableInSpace frames enc (encList encTerminalFrame) B)
+    (hv : ComputableInSpace v enc encNat B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => popStack p rounds N (root x) (frames x) (v x))
+      enc (encOption encTerminalState) B := by
+  let older := budget_tail hf
+  let first := budget_headD ⟨0, 0⟩ hf
+  let hparent := replay_inSpace p rounds N depth hc older hN hdepth henv hgroup hkind
+  let hctx := budget_optionGetD ⟨0, 0, none⟩ hparent
+  let hout := (budget_pop_unpop p rounds N first hctx hv).1
+  let hvalid := budget_boolAnd (budget_boolNot (budget_isEmpty hf))
+    (budget_boolAnd (budget_optionIsSome hparent) (budget_optionIsSome hout))
+  refine (budget_ite hvalid (budget_optionSome (budget_prod (budget_optionGetD 0 hout) older))
+    (budget_const none)).of_enc_eq ?_
+  intro x
+  cases frames x with
+  | nil => simp [popStack]
+  | cons f tail =>
+    cases hc' : replay p rounds N (root x) tail with
+    | none => simp [popStack, hc']
+    | some c =>
+      cases h' : f.pop p rounds N c (v x) <;> simp [popStack, hc', h']
+
+/-- Testing a guessed predecessor reconstructs its owner and prepends the checked record
+only after its inverse succeeds. -/
+theorem TerminalFrame.budget_unpopStack {α : Type} {enc : α ↪ List Bool} {B : α → ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) {root : α → Context m}
+    {older : α → List TerminalFrame} {f : α → TerminalFrame} {v : α → ℕ}
+    (hc : ComputableInSpace root enc encContext B)
+    (hold : ComputableInSpace older enc (encList encTerminalFrame) B)
+    (hf : ComputableInSpace f enc encTerminalFrame B) (hv : ComputableInSpace v enc encNat B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => unpopStack p rounds N (root x) (older x) (f x) (v x))
+      enc (encOption encTerminalState) B := by
+  let hparent := replay_inSpace p rounds N depth hc hold hN hdepth henv hgroup hkind
+  let hctx := budget_optionGetD ⟨0, 0, none⟩ hparent
+  let hout := (budget_pop_unpop p rounds N hf hctx hv).2
+  let hvalid := budget_boolAnd (budget_optionIsSome hparent) (budget_optionIsSome hout)
+  refine (budget_ite hvalid
+    (budget_optionSome (budget_prod (budget_optionGetD 0 hout) (budget_cons hf hold)))
+    (budget_const none)).of_enc_eq ?_
+  intro x
+  cases hc' : replay p rounds N (root x) (older x) with
+  | none => simp [unpopStack, hc']
+  | some c =>
+    cases h : (f x).unpop p rounds N c (v x) <;> simp [unpopStack, hc', h]
+
 
 private theorem waiting_inSpace (m l K N b ηBits : ℕ) :
     ComputableInSpace (fun x : Stack m l K N b ηBits => x.2.map Prod.fst)

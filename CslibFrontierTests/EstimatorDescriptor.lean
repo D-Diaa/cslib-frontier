@@ -526,6 +526,23 @@ example :
       i.resolveEndpoint c copyActionParams 3 2 2 = none := by
   decide
 
+-- The record addresses the preceding producing group. The inverse strips its target symbol,
+-- rejects another symbol, and rejects the same symbol in a partial block beyond the field.
+example :
+    let i := copyActionDescriptor.toNat 2 2
+    let c : ForwardTerminal.Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 1, 0⟩⟩⟩
+    let f : ForwardTerminal.TerminalFrame := ⟨1, i⟩
+    let pop := ForwardTerminal.TerminalFrame.popStack copyActionParams 3 2 c
+    let unpop := ForwardTerminal.TerminalFrame.unpopStack copyActionParams 3 2 c []
+    (((ForwardTerminal.TerminalFrame.replay copyActionParams 3 2 c [f]).bind
+        ForwardTerminal.Context.query).map KeptVisitInput.budget = some 1) ∧
+      (pop [f] 1).map (fun r => (r.1, r.2.length)) = some (7, 0) ∧
+      (unpop f 7).map (fun r => (r.1, r.2.map fun t => (t.groupLag, t.descriptor))) =
+        some (1, [(1, i)]) ∧
+      (unpop f 6).isNone ∧ (unpop f 11).isNone ∧ (unpop { f with groupLag := 2 } 7).isNone := by
+  decide
+
 -- A reconstructible copy child at clock zero must reject before any list visits.
 example :
     let D := { copyActionDescriptor with sign := false }

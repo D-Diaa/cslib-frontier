@@ -92,6 +92,17 @@ def Request.delegatesTerminal {K : ℕ} : Request K → Bool
   | .single .read | .copy .read | .product .right => true
   | _ => false
 
+/-- The terminal request of the recursive controller selected by this descriptor kind. -/
+def Kind.terminalRequest {K : ℕ} : Kind → Request K
+  | .single => .single .read
+  | .copy => .copy .read
+  | .product => .product .right
+
+/-- Each kind's terminal request delegates to the lower row. -/
+theorem Kind.terminalRequest_delegates {K : ℕ} (κ : Kind) :
+    (κ.terminalRequest (K := K)).delegatesTerminal = true := by
+  cases κ <;> rfl
+
 /-- Local guards and copy cursor operations that require no earlier table call. -/
 inductive LocalOp where
   /-- Check the source of a single-child descriptor. -/

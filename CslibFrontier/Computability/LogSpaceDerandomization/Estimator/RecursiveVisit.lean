@@ -107,6 +107,73 @@ theorem DescEndpointMap.budget_resolve {m : ℕ} {α : Type} {enc : α ↪ List 
     cases ht' : childNat m (d x).modulus (y x) j <;>
       simp [DescEndpointMap.resolve, Option.filter, hs, ht']
 
+/-- Recover the input to a terminal map by testing the completed vertex, then removing
+the prescribed copy symbol if present. A wrong symbol or an out-of-field vertex has no
+predecessor. -/
+def DescEndpointMap.unresolve {m : ℕ} (d : DescEndpointMap m) (y : ℕ) : Option ℕ :=
+  if y < d.modulus && d.frame.terminalFits d.modulus m d.exponent d.word d.environment y then
+    match d.copyTarget with
+    | none => some y
+    | some j =>
+      let v := copyEnter m j y
+      if v.1 then some v.2 else none
+  else none
+
+/-- A terminal completion with an in-range result has the indicated unique inverse. -/
+theorem DescEndpointMap.resolve_eq_some_iff_unresolve {m : ℕ} (d : DescEndpointMap m)
+    {x y : ℕ} : d.resolve x = some y ∧ y < d.modulus ↔ d.unresolve y = some x := by
+  by_cases hy : y < d.modulus
+  · have hmove (j : Fin (m + 1)) :
+        childNat m d.modulus x j = some y ↔ copyEnter m j y = (true, x) := by
+      rw [← copyComplete_eq_true, copyEnter_eq_true_iff_copyComplete hy]
+    cases ht : d.copyTarget with
+    | none =>
+      by_cases h : x = y
+      · subst y
+        simp [resolve, unresolve, hy, ht, Option.guard]
+      · simp [resolve, unresolve, hy, ht, Option.guard, h, Ne.symm h]
+    | some j =>
+      rw [resolve, unresolve, ht, Option.filter_eq_some_iff, hmove]
+      rcases hc : copyEnter m j y with ⟨b, z⟩
+      cases b <;> simp [hy, hc, and_comm]
+  · simp [unresolve, hy]
+
+/-- The inverse never returns a representative outside the map's field. -/
+theorem DescEndpointMap.unresolve_lt {m : ℕ} (d : DescEndpointMap m) {x y : ℕ}
+    (h : d.unresolve y = some x) : x < d.modulus := by
+  have hy := ((d.resolve_eq_some_iff_unresolve).mpr h).2
+  unfold unresolve at h
+  split at h
+  · cases ht : d.copyTarget with
+    | none =>
+      rw [ht, Option.some.injEq] at h
+      rwa [← h]
+    | some j =>
+      simp only [ht] at h
+      split at h
+      · rw [Option.some.injEq] at h
+        exact h ▸ (copyEnter_cursor_le (m := m) (j := j) (v := y)).trans_lt hy
+      · cases h
+  · cases h
+
+/-- Inverting a terminal map uses the same workspace as testing its completed vertex. -/
+theorem DescEndpointMap.budget_unresolve {m : ℕ} {α : Type} {enc : α ↪ List Bool} {S : α → ℕ}
+    {d : α → DescEndpointMap m} {y : α → ℕ}
+    (hd : ComputableInSpace d enc encDescEndpointMap S) (hy : ComputableInSpace y enc encNat S) :
+    ComputableInSpace (fun x => (d x).unresolve (y x)) enc (encOption encNat) S := by
+  let hc := encDescEndpointMap_copyTarget_budget hd
+  let hP := encDescEndpointMap_modulus_budget hd
+  have hcopy := budget_copyEnter m hy (budget_optionGetD 0 hc)
+  let htest := RowFrameData.budget_terminalFits m (encDescEndpointMap_frame_budget hd) hP
+    (encDescEndpointMap_exponent_budget hd) (encDescEndpointMap_word_budget hd)
+    (encDescEndpointMap_environment_budget hd) hy
+  refine (budget_ite (budget_boolAnd (budget_natLt hy hP) htest)
+    (budget_ite (budget_optionIsSome hc)
+      (budget_ite hcopy.fst' (budget_optionSome hcopy.snd') (budget_const none))
+      (budget_optionSome hy)) (budget_const none)).of_enc_eq ?_
+  intro x
+  cases hs : (d x).copyTarget <;> simp [DescEndpointMap.unresolve, hs]
+
 namespace DescEndpointMap
 
 variable {m : ℕ} {C : Type}
