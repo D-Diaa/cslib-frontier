@@ -82,7 +82,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `ContributionStack.system_exactVisit_value` applies the inherited action at the exact
   endpoint after the pending maps have run.
   `ContributionStack.system_descriptorVisit_value` uses that replay to realize the
-  restoring descriptor oracle on the shared stack.
+  restoring descriptor oracle on the shared stack. Both paired midpoint requests reconstruct
+  the first child and start an independent endpoint scope.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -1038,14 +1039,42 @@ def Context.endpointCheck (p : EstimatorParams) (rounds N : ℕ)
 private def Context.replayKept (c : Context m) (q : Option ℕ ⊕ (ℕ ⊕ ℕ)) : Context m :=
   {c with row := c.row.bind (·.kept q)}
 
+/-- Reconstruct the first child of a product descriptor for either paired midpoint request. -/
+def Context.firstRead (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) : Option (RowCallData m) := do
+  let r ← c.row
+  (Desc.ofNat m N r.slack r.query.ordinal).productLeftCall {p with roof := c.roof}
+    r.task rounds N r.query.budget r.slack c.modulus r.environment
+
+private def entersChild (q : DescriptorTerminal.Request K) : Bool :=
+  q.delegatesTerminal || q.productMotion.isSome
+
+private theorem entersChild_of_local {q : DescriptorTerminal.Request K}
+    {op : DescriptorTerminal.LocalOp} (h : q.localOp = some op) : entersChild q = false := by
+  simp [entersChild, q.delegatesTerminal_of_local h, q.productMotion_of_local h]
+
+private def Context.childRow (p : EstimatorParams) (rounds N : ℕ) (c : Context m)
+    (q : DescriptorTerminal.Request K) : Option (RowCallData m) :=
+  if q.productMotion.isSome then c.firstRead p rounds N
+  else (c.terminalRead p rounds N q).map Desc.TerminalReadCall.row
+
+private theorem Context.childRow_cases (p : EstimatorParams) (rounds N : ℕ) (c : Context m)
+    (q : DescriptorTerminal.Request K) {r : RowCallData m}
+    (h : c.childRow p rounds N q = some r) :
+    c.firstRead p rounds N = some r ∨
+      ∃ read, c.terminalRead p rounds N q = some read ∧ read.row = r := by
+  unfold childRow at h
+  split at h
+  · exact .inl h
+  · exact .inr (Option.map_eq_some_iff.mp h)
+
 private def Context.replayDescriptor (p : EstimatorParams) (rounds N : ℕ)
     (c : Context m) (q : DescriptorTerminal.Request K) : Context m :=
-  if q.delegatesTerminal then
-    {c with row := (c.terminalRead p rounds N q).map (Row.ofCall ∘ Desc.TerminalReadCall.row)}
+  if entersChild q then {c with row := (c.childRow p rounds N q).map Row.ofCall}
   else c
 
 private def Request.onReplay : Request K → Request K
-  | .row (.visit q) => .descriptor q
+  | .row (.visit q) => if q.delegatesTerminal then .descriptor q else .row (.visit q)
   | .candidate (some (.inl i)) => .kept (.inl (some i))
   | .visit route => .kept (.inr route)
   | q => q
@@ -1072,7 +1101,12 @@ private theorem Request.onReplay_length_le (q : Request K)
       encComparisonOrVisit, encVisitRoute, encKeptMotionRequest, encSum_inl, encSum_inr,
       List.length_cons]
     omega
-  | row a => cases a <;> cases hr
+  | row a =>
+    cases a with
+    | visit q =>
+      simp only [onReplay] at hr
+      split at hr <;> cases hr
+    | _ => cases hr
   | _ => exact le_rfl
 
 private def Context.replay (p : EstimatorParams) (rounds N : ℕ) (c : Context m) :
@@ -1081,8 +1115,8 @@ private def Context.replay (p : EstimatorParams) (rounds N : ℕ) (c : Context m
   | .descriptor q => c.replayDescriptor p rounds N q
   | _ => c
 
-/-- Replay a compact request. Preceding-list calls decrement the group. A final child
-request replaces the row by its lower-clock task, moved environment and last group. -/
+/-- Replay a compact request. Preceding-list calls decrement the group. A terminal or paired
+child request installs its lower-clock task, moved environment and last producing group. -/
 def Context.step (p : EstimatorParams) (rounds N : ℕ) (c : Context m) (q : Request K) : Context m :=
   c.replay p rounds N q.onReplay
 
@@ -1093,6 +1127,22 @@ theorem Context.terminalRead_drop (p : EstimatorParams) (rounds N : ℕ)
     a.row.clock + r.slack ≤ r.query.budget := by
   simp only [terminalRead, hr, bind, Option.bind_some] at ha
   exact q.terminalChild_budget_add_slack_le _ _ _ rounds N _ _ _ _ ha
+
+private theorem Context.firstRead_drop (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) {r : Row m} {a : RowCallData m}
+    (hr : c.row = some r) (ha : c.firstRead p rounds N = some a) :
+    a.clock + r.slack ≤ r.query.budget := by
+  simp only [firstRead, hr, bind, Option.bind_some] at ha
+  exact Desc.firstRowCall_budget_add_slack_le _ _ _ rounds N _ _ _ _
+    (Desc.productLeftCall_eq_some _ _ _ rounds N _ _ _ _ ha)
+
+private theorem Context.childRow_drop (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : DescriptorTerminal.Request K) {r : Row m} {a : RowCallData m}
+    (hr : c.row = some r) (ha : c.childRow p rounds N q = some a) :
+    a.clock + r.slack ≤ r.query.budget := by
+  rcases c.childRow_cases p rounds N q ha with h | ⟨read, h, rfl⟩
+  · exact c.firstRead_drop p rounds N hr h
+  · exact c.terminalRead_drop p rounds N q hr h
 
 private def Row.frameAllowance (r : Row m) : ℕ :=
   r.task.frameCost + RowTaskData.frameRate m * r.query.budget
@@ -1108,15 +1158,32 @@ private theorem Context.rowExponent_le_allowance {c : Context m} {r : Row m}
   refine (le_trans ?_ (Nat.le_add_right _ _))
   exact le_max_of_le_right (le_max_of_le_right (le_max_left ..))
 
-private theorem Context.terminalRead_allowances_le (p : EstimatorParams) (rounds N : ℕ)
-    (c : Context m) (q : DescriptorTerminal.Request K) {r : Row m} {a : Desc.TerminalReadCall m}
-    (hr : c.row = some r) (ha : c.terminalRead p rounds N q = some a) :
-    a.row.task.maxExponent + a.row.clock ≤ r.task.maxExponent + r.query.budget ∧
-      (Row.ofCall a.row).frameAllowance ≤ r.frameAllowance := by
+private theorem Context.childRow_allowances_le (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : DescriptorTerminal.Request K) {r : Row m} {a : RowCallData m}
+    (hr : c.row = some r) (ha : c.childRow p rounds N q = some a) :
+    a.task.maxExponent + a.clock ≤ r.task.maxExponent + r.query.budget ∧
+      (Row.ofCall a).frameAllowance ≤ r.frameAllowance := by
   have hoff : (Desc.ofNat m N r.slack r.query.ordinal).offset < 2 * r.slack :=
     Nat.mod_lt _ (Nat.mul_pos (by decide) (dyadicSlack_pos _ _))
-  simp only [terminalRead, hr, bind, Option.bind_some] at ha
-  exact q.terminalChild_growth_add_clock_le _ _ _ rounds N _ _ _ _ hoff ha
+  have hdrop := c.childRow_drop p rounds N q hr ha
+  rcases c.childRow_cases p rounds N q ha with h | ⟨read, h, rfl⟩
+  · simp only [firstRead, hr, bind, Option.bind_some] at h
+    obtain ⟨hexp, hframe⟩ := Desc.firstRowCall_growth_le _ _ _ rounds N _ _ _ _ hoff
+      (Desc.productLeftCall_eq_some _ _ _ rounds N _ _ _ _ h)
+    refine ⟨by omega, ?_⟩
+    have h := Nat.mul_le_mul_left (RowTaskData.frameRate m) hdrop
+    rw [Nat.mul_add] at h
+    simpa only [Row.frameAllowance, Row.ofCall] using
+      (show a.task.frameCost + RowTaskData.frameRate m * a.clock ≤
+        r.task.frameCost + RowTaskData.frameRate m * r.query.budget by omega)
+  · simp only [terminalRead, hr, bind, Option.bind_some] at h
+    exact q.terminalChild_growth_add_clock_le _ _ _ rounds N _ _ _ _ hoff h
+
+private theorem Context.childRow_of_none (p : EstimatorParams) (rounds N : ℕ)
+    (c : Context m) (q : DescriptorTerminal.Request K) (hr : c.row = none) :
+    c.childRow p rounds N q = none := by
+  by_cases h : q.productMotion.isSome <;>
+    simp [childRow, firstRead, terminalRead, hr, h]
 
 /-- Bound the reconstructed row's exponent and suffix registers together with the allowance
 for its remaining clock. A missing row has no frame to reconstruct. -/
@@ -1161,14 +1228,14 @@ private theorem Context.allowances_step_le (p : EstimatorParams) (rounds N : ℕ
   | descriptor q =>
     simp only [replay, replayDescriptor]
     split
-    · cases h : c.terminalRead p rounds N q with
+    · cases h : c.childRow p rounds N q with
       | none => exact ⟨Nat.zero_le _, Nat.zero_le _⟩
       | some a =>
         cases hr : c.row with
-        | none => simp [Context.terminalRead, hr] at h
+        | none => simp [c.childRow_of_none p rounds N q hr] at h
         | some r =>
           simpa only [exponentAllowance, frameAllowance, h, hr, Option.map_some, Option.getD_some,
-            Function.comp_apply, Row.ofCall] using c.terminalRead_allowances_le p rounds N q hr h
+            Row.ofCall] using c.childRow_allowances_le p rounds N q hr h
     · exact ⟨le_rfl, le_rfl⟩
 
 /-- Kept requests preserve the stored frame allowance. Descriptor delegation pays for
@@ -1239,12 +1306,16 @@ theorem Context.validEnvironment_step (p : EstimatorParams) (rounds N : ℕ)
       intro r hr
       obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp hr)
       cases ht : c.row with
-      | none => simp [Context.terminalRead, ht] at ha
+      | none => simp [c.childRow_of_none p rounds N q ht] at ha
       | some old =>
         obtain ⟨σ, hσ⟩ := hc.2 old (by simp [ht])
-        simp only [terminalRead, ht, bind, Option.bind_some, hσ] at ha
         let _ : Fact c.modulus.Prime := ⟨hc.1⟩
-        exact q.terminalChild_environment _ _ _ rounds N _ _ σ ha
+        rcases c.childRow_cases p rounds N q ha with h | ⟨read, h, rfl⟩
+        · simp only [firstRead, ht, bind, Option.bind_some, hσ] at h
+          exact Desc.firstRowCall_environment _ _ _ rounds N _ _ σ
+            (Desc.productLeftCall_eq_some _ _ _ rounds N _ _ _ _ h)
+        · simp only [terminalRead, ht, bind, Option.bind_some, hσ] at h
+          exact q.terminalChild_environment _ _ _ rounds N _ _ σ h
     · exact hc
 
 /-- When a row is present, its stored group belongs to the producing groups of its clock. -/
@@ -1322,12 +1393,16 @@ private theorem Context.kindBound_step (p : EstimatorParams) (rounds N bound : �
     · intro r hr
       obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp hr)
       cases ht : c.row with
-      | none => simp [terminalRead, ht] at ha
+      | none => simp [c.childRow_of_none p rounds N q ht] at ha
       | some old =>
-        simp only [terminalRead, ht, bind, Option.bind_some] at ha
-        have hchild := q.terminalChild_eq_some _ _ _ rounds N _ _ _ _ ha
-        exact Desc.terminalReadCall_depth_le _ _ _ rounds N _ _ _ bound _
-          hbase (hc old (by simp [ht])) hchild
+        have hold := hc old (by simp [ht])
+        rcases c.childRow_cases p rounds N q ha with h | ⟨read, h, rfl⟩
+        · simp only [firstRead, ht, bind, Option.bind_some] at h
+          exact Desc.firstRowCall_depth_le _ _ _ rounds N _ _ _ bound _ hbase hold
+            (Desc.productLeftCall_eq_some _ _ _ rounds N _ _ _ _ h)
+        · simp only [terminalRead, ht, bind, Option.bind_some] at h
+          exact Desc.terminalReadCall_depth_le _ _ _ rounds N _ _ _ bound _ hbase hold
+            (q.terminalChild_eq_some _ _ _ rounds N _ _ _ _ h)
     · exact hc
 
 private def Context.OrdinalBound (width : ℕ) (c : Context m) : Prop :=
@@ -1360,11 +1435,17 @@ private theorem Context.ordinalBound_step (p : EstimatorParams) (rounds N width 
     · intro r hr
       obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp hr)
       cases ht : c.row with
-      | none => simp [terminalRead, ht] at ha
+      | none => simp [c.childRow_of_none p rounds N q ht] at ha
       | some old =>
-        simp only [terminalRead, ht, bind, Option.bind_some] at ha
-        have hchild := q.terminalChild_eq_some _ _ _ rounds N _ _ _ _ ha
-        have hp := Desc.terminalReadCall_port_lt _ _ _ rounds N _ _ _ _ hN hchild
+        have hp : a.port < N := by
+          rcases c.childRow_cases p rounds N q ha with h | ⟨read, h, rfl⟩
+          · simp only [firstRead, ht, bind, Option.bind_some] at h
+            rw [Desc.firstRowCall_port _ _ _ rounds N _ _ _ _
+              (Desc.productLeftCall_eq_some _ _ _ rounds N _ _ _ _ h)]
+            exact Nat.mod_lt _ hN
+          · simp only [terminalRead, ht, bind, Option.bind_some] at h
+            exact Desc.terminalReadCall_port_lt _ _ _ rounds N _ _ _ _ hN
+              (q.terminalChild_eq_some _ _ _ rounds N _ _ _ _ h)
         exact (length_encNat_mono hp.le).trans hport
     · exact hc
 
@@ -1435,12 +1516,14 @@ theorem budget_query {c : α → Context m} (hc : ComputableInSpace c enc encCon
   intro x
   cases he : (c x).row <;> simp [Context.query, he]
 
-private theorem budget_terminalRead (p : EstimatorParams) (rounds N : ℕ)
+private theorem budget_descriptorReads (p : EstimatorParams) (rounds N : ℕ)
     {c : α → Context m} {q : α → DescriptorTerminal.Request K}
     (hc : ComputableInSpace c enc encContext B)
     (hq : ComputableInSpace q enc (encFinite (DescriptorTerminal.Request K)) B) :
     ComputableInSpace (fun a => (c a).terminalRead p rounds N (q a)) enc
-      (encOption Desc.encTerminalReadCall) B := by
+              (encOption Desc.encTerminalReadCall) B ∧
+      ComputableInSpace (fun a => (c a).firstRead p rounds N) enc
+        (encOption encRowCallData) B := by
   have hr := encContext_row_budget hc
   have hrow := budget_optionGetD (emptyRow m) hr
   have ht := encRow_query_budget hrow
@@ -1452,12 +1535,40 @@ private theorem budget_terminalRead (p : EstimatorParams) (rounds N : ℕ)
     simp only [encUnary_apply, List.length_replicate] at hlen
     exact (BigOLe.of_le fun _ => dyadicSlack_groups_le _ _).trans (hlen.add (.const 1 _))
   have hD := budget_descOfNat m (budget_const N) hd (encKeptVisitInput_ordinal_budget ht)
-  refine (budget_ite (budget_optionIsSome hr)
-    (DescriptorTerminal.budget_terminalChild p rounds N hq hD (encRow_task_budget hrow) hMb
-      hd hslack (encContext_modulus_budget hc) (encRow_environment_budget hrow)
-      (encContext_roof_budget hc)) (budget_const none)).of_enc_eq ?_
-  intro a
-  cases he : (c a).row <;> simp [Context.terminalRead, Row.slack, he]
+  have htask := encRow_task_budget hrow
+  have hmod := encContext_modulus_budget hc
+  have henv := encRow_environment_budget hrow
+  have hroof := encContext_roof_budget hc
+  refine ⟨?_, ?_⟩
+  · refine (budget_ite (budget_optionIsSome hr)
+      (DescriptorTerminal.budget_terminalChild p rounds N hq hD htask hMb hd hslack hmod henv hroof)
+      (budget_const none)).of_enc_eq ?_
+    intro a
+    cases he : (c a).row <;> simp [Context.terminalRead, Row.slack, he]
+  · have hprod := budget_finite (encC := encBool) (fun k => decide (k = .product))
+      (encDesc_kind_budget hD)
+    refine (budget_ite (budget_boolAnd (budget_optionIsSome hr) hprod)
+      (budget_firstRowCall p rounds N hD htask hMb hd hslack hmod henv hroof)
+      (budget_const none)).of_enc_eq ?_
+    intro a
+    cases he : (c a).row <;>
+      simp [Context.firstRead, Desc.productLeftCall, Row.slack, he]
+    rfl
+
+private theorem budget_childRow (p : EstimatorParams) (rounds N : ℕ)
+    {c : α → Context m} {q : α → DescriptorTerminal.Request K}
+    (hc : ComputableInSpace c enc encContext B)
+    (hq : ComputableInSpace q enc (encFinite (DescriptorTerminal.Request K)) B) :
+    ComputableInSpace (fun a => (c a).childRow p rounds N (q a)) enc
+      (encOption encRowCallData) B := by
+  obtain ⟨hterminal, hfirst⟩ := budget_descriptorReads p rounds N hc hq
+  let e := Desc.encTerminalReadCall (m := m)
+  have hmap := optionElim (encA := e) (encE := encOption encRowCallData) none
+    (budget_optionSome (Desc.encTerminalReadCall_row_budget (budget_id (enc := e) (.refl _))))
+  have hrow := (budget_comp_linear hmap hterminal).of_enc_eq
+    (g := fun a => ((c a).terminalRead p rounds N (q a)).map Desc.TerminalReadCall.row)
+    (fun a => by cases (c a).terminalRead p rounds N (q a) <;> rfl)
+  exact budget_ite (budget_finite (fun q => q.productMotion.isSome) hq) hfirst hrow
 
 private theorem keptRow_budget {r : α → Row m} {q : α → Option ℕ ⊕ (ℕ ⊕ ℕ)}
     (hr : ComputableInSpace r enc encRow B)
@@ -1489,9 +1600,9 @@ private theorem replayKept_inSpace :
   rintro ⟨c, q⟩
   cases h : c.row <;> simp [Context.replayKept, h]
 
-private def emptyRead (m : ℕ) : Desc.TerminalReadCall m :=
+private def emptyRowCall (m : ℕ) : RowCallData m :=
   let r := emptyRow m
-  ⟨⟨r.task, 0, r.environment, 0⟩, ⟨0, r.task.frame, 0, [], r.environment, none⟩⟩
+  ⟨r.task, 0, r.environment, 0⟩
 
 private theorem replayDescriptor_inSpace (p : EstimatorParams) (rounds N : ℕ) :
     ComputableInSpace (fun x : Context m × DescriptorTerminal.Request K =>
@@ -1501,24 +1612,24 @@ private theorem replayDescriptor_inSpace (p : EstimatorParams) (rounds N : ℕ) 
   let eq := encFinite (DescriptorTerminal.Request K)
   have hc := fst (encContext (m := m)) eq
   have hq := snd (encContext (m := m)) eq
-  have hr := budget_terminalRead p rounds N hc hq
-  have ha := Desc.encTerminalReadCall_row_budget (budget_optionGetD (emptyRead m) hr)
+  have hr := budget_childRow p rounds N hc hq
+  have ha := budget_optionGetD (emptyRowCall m) hr
   have hclk := encRowCallData_clock_budget ha
   have hbound : (fun x : Context m × DescriptorTerminal.Request K =>
-      ((x.1.terminalRead p rounds N x.2).getD (emptyRead m)).row.clock) ≼
+      ((x.1.childRow p rounds N x.2).getD (emptyRowCall m)).clock) ≼
       fun s => (encPair encContext eq s).length := by
     have hrow := budget_optionGetD (emptyRow m) (encContext_row_budget hc)
     have hb := (encKeptVisitInput_budget_budget (encRow_query_budget hrow)).length_le
     simp only [encUnary_apply, List.length_replicate] at hb
     apply BigOLe.trans (.of_le ?_) hb
     rintro ⟨c, q⟩
-    cases h : c.terminalRead p rounds N q with
-    | none => simp [emptyRead]
+    cases h : c.childRow p rounds N q with
+    | none => simp [emptyRowCall]
     | some a =>
       cases ht : c.row with
-      | none => simp [Context.terminalRead, ht] at h
+      | none => simp [c.childRow_of_none p rounds N q ht] at h
       | some r =>
-        have hdrop := c.terminalRead_drop p rounds N q ht h
+        have hdrop := c.childRow_drop p rounds N q ht h
         simpa [ht, h] using (Nat.le_of_add_right_le hdrop)
   have hu := budget_comp (of_inO ComputableInO.natToUnary) hclk hbound
   have hg := budget_natSub (budget_groupCount hclk) (budget_const 1)
@@ -1527,10 +1638,10 @@ private theorem replayDescriptor_inSpace (p : EstimatorParams) (rounds N : ℕ) 
     (encRowCallData_environment_budget ha) hquery
   have hspawn := encContext_mk_budget (encContext_modulus_budget hc) (encContext_roof_budget hc)
     (budget_ite (budget_optionIsSome hr) (budget_optionSome hrow) (budget_const none))
-  refine (budget_ite (budget_finite DescriptorTerminal.Request.delegatesTerminal hq) hspawn
+  refine (budget_ite (budget_finite entersChild hq) hspawn
     hc).of_enc_eq ?_
   rintro ⟨c, q⟩
-  cases hr : c.terminalRead p rounds N q <;> simp [Context.replayDescriptor, Row.ofCall, hr]
+  cases hr : c.childRow p rounds N q <;> simp [Context.replayDescriptor, Row.ofCall, hr]
 
 private theorem budget_contextRequest (K : ℕ) :
     ComputableInSpace (fun x : Context m × Request K => (x.1, requestRepr K x.2))
@@ -1557,7 +1668,7 @@ theorem step_inSpace (p : EstimatorParams) (rounds N : ℕ) :
         | .visit q => q
         | _ => .single .restore) (snd eCtx eRow)))
   have ha := budget_ite (budget_finite (encC := encBool) (fun a => match a with
-    | .visit _ => true
+    | .visit q => q.delegatesTerminal
     | _ => false) (snd eCtx eRow)) hrow (fst eCtx eRow)
   have hbase := budget_comp_linear (sumElimSnd replayKept_inSpace
     (sumElimSnd (replayDescriptor_inSpace p rounds N)
@@ -1586,7 +1697,12 @@ theorem step_inSpace (p : EstimatorParams) (rounds N : ℕ) :
   rintro ⟨c, q | q | a | q | q | q | route⟩
   · rfl
   · rfl
-  · cases a <;> rfl
+  · cases a with
+    | visit q =>
+      change encContext (c.step p rounds N (.row (.visit q))) =
+        encContext (if q.delegatesTerminal then c.replayDescriptor p rounds N q else c)
+      cases h : q.delegatesTerminal <;> simp [Context.step, Request.onReplay, Context.replay, h]
+    | _ => rfl
   · rfl
   · rcases q with _ | i | p <;> rfl
   · rfl
@@ -1602,7 +1718,7 @@ theorem endpointCheck_inSpace (p : EstimatorParams) (rounds N : ℕ) :
   let eRow := encFinite (RowAction K)
   let eRead := Desc.encTerminalReadCall (m := m)
   let eMap := encOption (encDescEndpointMap (m := m))
-  have hr := budget_terminalRead p rounds N (fst eCtx eDesc) (snd eCtx eDesc)
+  have hr := (budget_descriptorReads p rounds N (fst eCtx eDesc) (snd eCtx eDesc)).1
   have hp := optionElim (encE := eMap) none
     (budget_optionSome (Desc.encTerminalReadCall_endpoint_budget
       (budget_id (enc := eRead) (.refl _))))
@@ -2232,7 +2348,7 @@ private def Request.tier (m : ℕ) (q : Request K) : Fin 8 :=
 -- Apply this test after `onReplay` has exposed the actual row transition.
 private def Request.staysInGroup : Request K → Bool
   | .kept (.inr (.inl _)) => false
-  | .descriptor d => !d.delegatesTerminal
+  | .descriptor d => !entersChild d
   | _ => true
 
 private theorem Kind.calls_replay_cases {k : Kind} {q : Request K} (h : k.calls q) (m : ℕ) :
@@ -2319,7 +2435,7 @@ private theorem Kind.calls_replay_cases {k : Kind} {q : Request K} (h : k.calls 
       · left
         simpa only [Kind.tier, Request.tier, kind, hd, Bool.false_eq_true, ↓reduceIte, Option.elim]
           using (show (6 : Fin 8) < 7 by decide)
-      · exact .inr (by simp [Request.onReplay, Request.staysInGroup, hd])
+      · exact .inr (by simp [Request.onReplay, Request.staysInGroup, entersChild, hd])
     | row a =>
       cases a with
       | visit d =>
@@ -2328,7 +2444,7 @@ private theorem Kind.calls_replay_cases {k : Kind} {q : Request K} (h : k.calls 
           simpa only [Kind.tier, Request.tier, kind, rowKind, hd, Bool.false_eq_true,
             ↓reduceIte, Option.elim]
           using (show (6 : Fin 8) < 7 by decide)
-        · exact .inr (by simp [Request.onReplay, Request.staysInGroup, hd])
+        · exact .inr (by simp [Request.onReplay, Request.staysInGroup, entersChild, hd])
       | _ => exact h.elim
     | _ => exact h.elim
 
@@ -2841,14 +2957,14 @@ private theorem Context.step_rowLocation {c : Context m} {r target : Row m}
       cases ht
       exact .inl ⟨keptMotionContext_budget _ _, .inl ⟨keptMotionContext_producingGroup _ _, rfl⟩⟩
   | descriptor d =>
-    cases hd : d.delegatesTerminal
+    cases hd : entersChild d
     · simp only [step, he, replay, replayDescriptor, hd, Bool.false_eq_true, ↓reduceIte, hr,
         Option.some.injEq] at ht
       subst target
       exact .inl ⟨rfl, .inl ⟨rfl, by simp [Request.staysInGroup, hd]⟩⟩
     · simp only [step, he, replay, replayDescriptor, hd, ↓reduceIte] at ht
       obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp ht
-      exact .inr (c.terminalRead_drop p rounds N d hr ha)
+      exact .inr (c.childRow_drop p rounds N d hr ha)
   | row | retention | candidate | compare | visit =>
     simp only [step, he, replay, hr, Option.some.injEq] at ht
     subst target
@@ -3443,6 +3559,31 @@ private theorem requestLocalOp_inSpace (K : ℕ) :
     (sumElim hd (budget_const (encIn := encRowOrCandidate K) none)))
     (requestRepr_inSpace K)).of_enc_eq (fun q => by cases q <;> rfl)
 
+private def Request.isProductMotion : Request K → Bool
+  | .descriptor q => q.productMotion.isSome
+  | _ => false
+
+private theorem productMotion_inSpace (K : ℕ) :
+    ComputableInSpace (Request.isProductMotion (K := K)) (encRequest K) encBool
+      (fun q => (encRequest K q).length) :=
+  let h := of_finite (encIn := encFinite (DescriptorTerminal.Request K)) (encB := encBool)
+    (fun q => q.productMotion.isSome)
+  (budget_comp_linear (sumElim (budget_const (encIn := encKeptMotionRequest) false)
+    (sumElim h (budget_const (encIn := encRowOrCandidate K) false)))
+    (requestRepr_inSpace K)).of_enc_eq (fun q => by cases q <;> rfl)
+
+private def Invocation.rejectProductMotion (i : Invocation m K) : Bool :=
+  i.request.isProductMotion && i.base.row.isNone
+
+private theorem rejectProductMotion_inSpace (m K : ℕ) :
+    ComputableInSpace (Invocation.rejectProductMotion (m := m) (K := K))
+      (encInvocation m K) encBool (fun i => (encInvocation m K i).length) := by
+  let hi := budget_id (enc := encInvocation m K) (.refl _)
+  let hq := budget_comp_linear (productMotion_inSpace K) (encInvocation_request_budget m K hi)
+  let hr := encContext_row_budget (encInvocation_base_budget m K hi)
+  exact budget_boolAnd hq ((budget_boolNot (budget_optionIsSome hr)).of_enc_eq fun i => by
+    cases i.base.row <;> rfl)
+
 /-- Inter-stage no-ops for the retained-list, retention and representative scans. -/
 def Request.isNoop : Request K → Bool
   | .kept (.inl q) => q.isNone
@@ -3513,7 +3654,7 @@ theorem Context.localResult_eq_oracle (p : EstimatorParams) (rounds N : ℕ) (c 
     ((.inr (.inl result.1) : DescriptorTerminal.Reply K), result.2) =
       DescriptorTerminal.oracle D {p with roof := c.roof} r.task rounds N r.query.budget
         r.slack c.modulus r.environment left advance undo q x := by
-  simp only [step, Request.onReplay, replay, replayDescriptor, q.delegatesTerminal_of_local hq,
+  simp only [step, Request.onReplay, replay, replayDescriptor, entersChild_of_local hq,
     Bool.false_eq_true,
     ↓reduceIte, localResult, hr, Option.elim_some]
   exact (DescriptorTerminal.oracle_local _ _ _ rounds N _ _ _ _
@@ -3594,6 +3735,8 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
         else (requestLocalOp stack.1).elim
           (let call := inv (stack, a)
           if call.rejectRetentionRead b ηBits then (.inr (toDig 0), x, memory)
+          else if call.rejectProductMotion then
+            (descriptorVisitReply (.inr (.inl false)), x, memory)
           else read ((call, x, memory), a)) fun op =>
             let r := (replay (stack, a)).localResult p rounds N op x
             (.inl (.inr (.inl r.1)), r.2, memory)
@@ -3624,8 +3767,11 @@ noncomputable def system {α : Type} (m l K N b ηBits rounds : ℕ) (p : Estima
         regs.fst' hinv hcover hinput
       have hcallback := budget_let (S := fun a => Nat.log2 (encA a).length)
         (budget_prod hi regs.snd') hread hcover hinput
+      have hpaired := budget_ite (budget_comp_linear (rejectProductMotion_inSpace m K) hi)
+        (budget_prod (budget_const (encB := encReply K)
+          (descriptorVisitReply (.inr (.inl false)))) regs.snd') hcallback
       have hdigit := budget_ite (budget_comp_linear (rejectRetentionRead_inSpace m K b ηBits) hi)
-        (budget_prod (budget_const (encB := encReply K) (.inr (toDig 0))) regs.snd') hcallback
+        (budget_prod (budget_const (encB := encReply K) (.inr (toDig 0))) regs.snd') hpaired
       have hother := budget_ite (budget_optionIsSome hop)
         (budget_prod (budget_sumInl (encC := encDig) hb)
           (budget_prod hlocal.snd' regs.snd'.snd')) hdigit
@@ -3694,9 +3840,12 @@ theorem system_leaf_valid (a : α) (B n : ℕ) (hw' : widths a = vertexWidths B 
     · exact hs
     · cases requestLocalOp q with
       | none =>
+        simp only [Option.elim_none]
         split
         · exact hs
-        · exact hreadValid (Invocation.reconstruct p rounds init ((q, waiting), a)) (x, memory) hs
+        · split
+          · exact hs
+          · exact hreadValid (Invocation.reconstruct p rounds init ((q, waiting), a)) (x, memory) hs
       | some op =>
         let c := ProcSystem.reconstruct init (fun c q' => c.step p rounds N q') ((q, waiting), a)
         have hmod : c.modulus = (init a).modulus :=
@@ -3760,7 +3909,8 @@ theorem system_retention_read (a : α) (parent : (P).Frame) (waiting : List (P).
     exact retention_step_accepted p rounds N hk hs
   dsimp only [req] at hguard
   simp only [system, exactMode, Request.isNoop, requestLocalOp, Option.elim_none,
-    Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
+    Option.isNone_some, Bool.false_eq_true, ↓reduceIte, Invocation.rejectProductMotion,
+    Invocation.reconstruct, Request.isProductMotion, Bool.false_and]
   exact ite_eq_right fun h => Bool.noConfusion (hguard.symm.trans h)
 
 /-- A suspended forward controller pays from the incoming request and the current group's
@@ -9867,7 +10017,9 @@ theorem system_terminalVisit_target (rate descriptor : ℕ)
     rw [hchild, hbase]
     simp only [Invocation.context, Invocation.step, Request.comparisonSide,
       Request.comparisonEndpoint, Option.elim_none, Context.step, Request.onReplay,
-      Context.replay, Context.replayDescriptor, hdelegate, ↓reduceIte]
+      Context.replay, Context.replayDescriptor, entersChild, Context.childRow, hdelegate,
+      q.productMotion_of_delegate hdelegate, Option.isSome_none, Bool.true_or,
+      Bool.false_eq_true, Option.map_map, ↓reduceIte]
   · rw [hchild]
     simp only [Invocation.step, actionStep, Request.keepsScope, hdelegate, ↓reduceIte]
   · rw [hchild]
@@ -9913,9 +10065,36 @@ private theorem system_descriptorLocal_value (rate : ℕ) {a : α}
     ↓reduceIte, requestLocalOp, hop, Option.elim_some]
   rfl
 
+private theorem system_descriptorPaired_value (rate : ℕ) {a : α}
+    (q : DescriptorTerminal.Request K) {inverse : Option (Fin K)}
+    (hmotion : q.productMotion = some inverse) (hdelegate : q.delegatesTerminal = false)
+    (hlocal : q.localOp = none) (state : ℕ × VertexMemory) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl (.descriptor q))
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i →
+      A.value i state = if i.forward.base.row.isNone then
+        (descriptorVisitReply (.inr (.inl false)), state)
+      else read ((i.forward, state), a) := by
+  intro sys route A waiting i hstate hi
+  have hk : sys.kind route = none := by
+    change (ForwardTerminal.kind m (.descriptor q)).map Sum.inl = none
+    simp only [ForwardTerminal.kind, hdelegate, Bool.false_eq_true, ↓reduceIte, Option.map_none]
+  rw [A.value_leaf ((A.kind_eq route waiting hi.1).symm.trans hk),
+    ← A.leaf_eq route waiting state hi.1 hk hstate]
+  change (P).leaf (((.descriptor q, waiting.filterMap (projectFrame (P) l N rate)), state), a) = _
+  rcases state with ⟨x, memory⟩
+  simp only [ForwardTerminal.system, exactMode, Request.isNoop, Bool.false_eq_true, ↓reduceIte,
+    requestLocalOp, hlocal, Option.elim_none, Invocation.rejectRetentionRead,
+    Invocation.rejectProductMotion, Invocation.reconstruct, Request.retentionDigit,
+    Request.isProductMotion, hmotion, Option.any_none, Option.isSome_some, Bool.true_and]
+  rfl
+
+
 /-- The shared evaluator follows the restoring descriptor oracle. Local motions and rejected
-terminal delegations are discharged directly. The hypotheses supply present lower-row reads in
-the inherited scope and the paired product movements. -/
+child calls are discharged directly. The hypotheses supply present lower-row reads in
+the inherited scope and the motions on the reconstructed left rows. -/
 theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
     (r : Row m) {κ : DescriptorTerminal.Kind}
     (hkindAt : DescriptorTerminal.kindAt m descriptor = some κ)
@@ -9943,12 +10122,15 @@ theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
         target.row.clock + r.slack ≤ r.query.budget →
         let out := o.read target.row target.endpoint live
         A.value child live = (comparisonReply out.1, out.2)) →
-      (∀ (q : DescriptorTerminal.Request K) (live : ℕ × VertexMemory) (saved : sys.Frame),
-        saved.1 = route → q.delegatesTerminal = false → q.localOp = none →
+      (∀ (q : DescriptorTerminal.Request K) (inverse : Option (Fin K)) (first : RowCallData m)
+          (live : ℕ × VertexMemory) (saved : sys.Frame),
+        saved.1 = route → q.productMotion = some inverse →
         let child := sys.par ((.inl (.inl (.descriptor q)), saved :: waiting), a)
-        A.Inv live → A.Occurs child →
+        A.Inv live → A.Occurs child → c.firstRead p rounds N = some first →
+        child.forward.context.row = some (Row.ofCall first) →
+        child.forward.action = .test → first.clock + r.slack ≤ r.query.budget →
         let out := oracle q live
-        A.value child live = (descriptorVisitReply out.1, out.2)) →
+        read ((child.forward, live), a) = (descriptorVisitReply out.1, out.2)) →
       let out := D.restoringVisit (false, 0) {p with roof := c.roof} r.task
         rounds N r.query.budget r.slack c.modulus r.environment o state
       A.value i state = (comparisonReply out.1, out.2) := by
@@ -10041,24 +10223,56 @@ theorem system_descriptorVisit_value (rate descriptor : ℕ) {a : α}
         rw [hroute]
         simp only [descriptorVisitAsk, hd, Bool.false_eq_true, ↓reduceIte]
       rw [hroute'] at hchild ⊢
+      have hreq : descriptorVisitAsk q = .descriptor q := by
+        simp only [descriptorVisitAsk, hd, Bool.false_eq_true, ↓reduceIte]
+      have hstep := forward_child_invocation F m l K N b ηBits rounds p
+        widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+        (hoperand := hoperand) rate (.visit (.inr descriptor)) (descriptorVisitAsk q)
+        (by rw [hreq]; rfl) (a := a) waiting (route, some ⟨tag, z⟩) rfl
+      rw [hroute', hreq] at hstep
+      have hbase := congrArg Invocation.base hstep
+      change _ = c.step p rounds N (.descriptor q) at hbase
       cases hop : q.localOp with
-      | none => exact hpaired q live (route, some ⟨tag, z⟩) rfl hd hop hlive hchild
-      | some op =>
-        have hreq : descriptorVisitAsk q = .descriptor q := by
-          simp only [descriptorVisitAsk, hd, Bool.false_eq_true, ↓reduceIte]
-        have hstep := forward_child_invocation F m l K N b ηBits rounds p
+      | none =>
+        obtain ⟨inverse, hmotion⟩ := q.exists_productMotion hd hop
+        have hleft := congrArg Context.row hbase
+        simp only [Context.step, Request.onReplay, Context.replay, Context.replayDescriptor,
+          entersChild, Context.childRow, hd, Bool.false_or, hmotion, Option.isSome_some,
+          ↓reduceIte] at hleft
+        have haction := congrArg Invocation.action hstep
+        change _ = actionStep i.forward.action (.descriptor q) at haction
+        simp only [actionStep, Request.keepsScope, hd, Bool.false_eq_true, ↓reduceIte,
+          Request.boundaryAction, Request.comparisonEndpoint, Option.elim_none] at haction
+        have hleaf := system_descriptorPaired_value F m l K N b ηBits rounds p
           widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
-          (hoperand := hoperand) rate (.visit (.inr descriptor)) (descriptorVisitAsk q)
-          (by rw [hreq]; rfl) (a := a) waiting (route, some ⟨tag, z⟩) rfl
-        rw [hroute', hreq] at hstep
-        have hbase := congrArg Invocation.base hstep
-        have hctx : c = i.forward.base := rfl
-        have hsame :
-            (i.forward.base.step p rounds N (.descriptor q)) = i.forward.base := by
+          (hoperand := hoperand) rate q hmotion hd hop live A _ hlive hchild
+        rw [hleft] at hleaf
+        cases hfirst : c.firstRead p rounds N with
+        | none =>
+          have horacle : oracle q live = (.inr (.inl false), live) := by
+            have heq := DescriptorTerminal.visitOracle_productMotion D {p with roof := c.roof}
+              r.task rounds N r.query.budget r.slack c.modulus r.environment (false, 0)
+              o hmotion live
+            have he : D.productLeftCall {p with roof := c.roof} r.task rounds N r.query.budget
+                r.slack c.modulus r.environment = none := by
+              simpa [Context.firstRead, hrow, D] using hfirst
+            simp only [he, Option.bind_none, Option.elim_none] at heq
+            change oracle q live = _ at heq
+            rw [heq]
+            cases inverse <;> rfl
+          simpa only [hfirst, horacle, Option.map_none, Option.isNone_none, ↓reduceIte] using hleaf
+        | some first =>
+          have hrowFirst := hleft.trans (congrArg (Option.map Row.ofCall) hfirst)
+          have hr := hpaired q inverse first live (route, some ⟨tag, z⟩) rfl
+            hmotion hlive hchild hfirst hrowFirst haction (c.firstRead_drop p rounds N hrow hfirst)
+          simp only [hfirst, Option.map_some, Option.isNone_some, Bool.false_eq_true,
+            ↓reduceIte] at hleaf
+          exact hleaf.trans hr
+      | some op =>
+        have hsame : c.step p rounds N (.descriptor q) = c := by
           simp only [Context.step, Request.onReplay, Context.replay, Context.replayDescriptor,
-            hd, Bool.false_eq_true, ↓reduceIte]
-        change _ = i.forward.base.step p rounds N (.descriptor q) at hbase
-        rw [hsame, ← hctx] at hbase
+            entersChild_of_local hop, Bool.false_eq_true, ↓reduceIte]
+        rw [hsame] at hbase
         have hlocal := system_descriptorLocal_value F m l K N b ηBits rounds p
           widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
           (hoperand := hoperand) rate q hop live A _ hlive hchild

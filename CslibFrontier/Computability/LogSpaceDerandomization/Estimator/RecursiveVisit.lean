@@ -856,6 +856,21 @@ theorem budget_productVisitMidpoint {first : α → Option (RowCallData m)}
 
 end LocalSpace
 
+/-- The paired midpoint lookup is defined only for product descriptors. -/
+@[expose] noncomputable def productLeftCall (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) : Option (RowCallData m) :=
+  if D.kind = .product then D.firstRowCall p τ rounds N M d P σ else none
+
+/-- A present paired lookup is the descriptor's first child. -/
+theorem productLeftCall_eq_some (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (h : D.productLeftCall p τ rounds N M d P σ = some r) :
+    D.firstRowCall p τ rounds N M d P σ = some r := by
+  unfold productLeftCall at h
+  split at h
+  · exact h
+  · cases h
+
 /-- Interpret the finite requests of a product descriptor. The right visit runs the
 terminal check at its endpoint, using the original environment. The callbacks supply the
 two child row operations and the inverse of the left move. -/
@@ -866,9 +881,9 @@ noncomputable def productVisitOracle {R : Type} (fallback : R)
     (right : RowCallData m → DescEndpointMap m → S → R × S)
     (undo : RowCallData m → Fin K → S → S) :
     ProductVisit.Request K → S → ProductVisit.Answer K R × S :=
-  let first := D.firstRowCall p τ rounds N M d P σ
+  let first := D.productLeftCall p τ rounds N M d P σ
   let source s := D.productVisitSource p τ M d P σ (cursor s)
-  let midpoint s := productVisitMidpoint first P (cursor s)
+  let midpoint s := productVisitMidpoint (D.firstRowCall p τ rounds N M d P σ) P (cursor s)
   let goRight s :=
     if D.kind = .product then
       (D.terminalReadCall p τ rounds N M d P σ).elim (fallback, s)
@@ -876,6 +891,23 @@ noncomputable def productVisitOracle {R : Type} (fallback : R)
     else (fallback, s)
   ProductVisit.oracle source (fun s => first.bind fun r => left r s) midpoint goRight
     (fun token s => first.elim s fun r => undo r token s)
+
+/-- Both midpoint motions use the same first row lookup. With no lookup the cursor
+and shared state stay put in either direction. -/
+theorem productVisitOracle_motion {R : Type} (fallback : R)
+    (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) (cursor : S → ℕ)
+    (left : RowCallData m → S → Option (Fin K × S))
+    (right : RowCallData m → DescEndpointMap m → S → R × S)
+    (undo : RowCallData m → Fin K → S → S) (inverse : Option (Fin K)) (s : S) :
+    let first := D.productLeftCall p τ rounds N M d P σ
+    D.productVisitOracle fallback p τ rounds N M d P σ cursor left right undo
+        (inverse.elim .left .undo) s =
+      inverse.elim
+        ((first.bind (fun r => left r s)).elim (.inr (.inl false), s)
+          (fun (token, z) => (.inl token, z)))
+        (fun token => (.inr (.inl false), first.elim s (fun r => undo r token s))) :=
+  ProductVisit.oracle_motion _ _ _ _ _ inverse s
 
 /-- The right request uses the final child of a product descriptor when present. -/
 theorem productVisitOracle_right {R : Type} (fallback : R)
@@ -1186,7 +1218,7 @@ theorem productTerminal_eq_recursiveVisit (D : Desc m) (p : EstimatorParams) (τ
       ((D.recursiveVisit p τ rounds N M d P σ lookup x).bind finish).elim
         (false, x) (fun y => (true, y)) := by
   rw [productTerminal, productVisitOracle, ProductVisit.run_proc_if, recursiveVisit]
-  simp only [productVisitSource, productVisitMidpoint]
+  simp only [productVisitSource, productVisitMidpoint, productLeftCall, hk, ↓reduceIte]
   cases hv : D.visitPrelude p τ M d P σ x with
   | none => simp [id_eq, hv]
   | some v =>
@@ -1265,7 +1297,7 @@ theorem restoringVisit_spec {R C : Type} [Fintype R] (fallback : R)
           CopyParentRead.run_proc, recursiveVisit, recursiveEndpoint, hk, hp]
   | product =>
     simp only [restoringVisit, hk, productVisitOracle, ProductVisit.run_proc, terminalReadCall,
-      productVisitSource, productVisitMidpoint, copySymbol, ite_true]
+      productVisitSource, productVisitMidpoint, productLeftCall, copySymbol, ite_true]
     rw [recursiveVisit]
     cases hv : D.visitPrelude p τ M d P σ (o.cursor s) with
     | none => simp

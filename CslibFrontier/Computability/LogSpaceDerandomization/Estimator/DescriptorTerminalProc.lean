@@ -123,6 +123,23 @@ theorem Request.delegatesTerminal_of_local {K : ℕ} {q : Request K} {op : Local
     (h : q.localOp = some op) : q.delegatesTerminal = false := by
   rcases q with q | q | q <;> cases q <;> cases h <;> rfl
 
+/-- The left move starts at the outgoing row port. Its inverse carries the token returned
+by that move. Requests outside this pair have no motion. -/
+def Request.productMotion {K : ℕ} : Request K → Option (Option (Fin K))
+  | .product .left => some none
+  | .product (.undo token) => some (some token)
+  | _ => none
+
+/-- A local guard or copy operation never invokes a paired row move. -/
+theorem Request.productMotion_of_local {K : ℕ} {q : Request K} {op : LocalOp}
+    (h : q.localOp = some op) : q.productMotion = none := by
+  rcases q with q | q | q <;> cases q <;> cases h <;> rfl
+
+/-- The terminal visit and the paired midpoint move are separate requests. -/
+theorem Request.productMotion_of_delegate {K : ℕ} {q : Request K}
+    (h : q.delegatesTerminal = true) : q.productMotion = none := by
+  rcases q with q | q | q <;> cases q <;> cases h <;> rfl
+
 variable {K m : ℕ}
 
 private def Request.kind : Request K → Kind
@@ -331,6 +348,30 @@ theorem visitOracle_terminal {S R : Type} (fallback : R)
         Desc.productVisitOracle_right, Request.terminalChild, Request.canDelegate,
         Request.delegatesTerminal, Request.kind, hk, kindOf, Prod.map, sendCopy]
   all_goals rfl
+
+/-- Only the forward midpoint move and its inverse lack both a local operation and
+a terminal delegation. -/
+theorem Request.exists_productMotion {q : Request K}
+    (hterminal : q.delegatesTerminal = false) (hlocal : q.localOp = none) :
+    ∃ move, q.productMotion = some move := by
+  rcases q with q | q | q <;> cases q <;>
+    simp_all [Request.delegatesTerminal, Request.localOp, Request.productMotion]
+
+/-- A paired request to the shared descriptor oracle takes both directions from the
+same first row lookup. The forward answer returns the chosen inverse token. -/
+theorem visitOracle_productMotion {S R : Type} (fallback : R)
+    (o : DescriptorVisitOracle m K S R) {q : Request K} {inverse : Option (Fin K)}
+    (h : q.productMotion = some inverse) (s : S) :
+    let first := D.productLeftCall p τ rounds N M d P σ
+    visitOracle fallback D p τ rounds N M d P σ o q s =
+      inverse.elim
+        ((first.bind (fun r => o.left r s)).elim (.inr (.inl false), s)
+          (fun (token, z) => (.inl token, z)))
+        (fun token => (.inr (.inl false), first.elim s (fun r => o.undo r token s))) := by
+  have hm := D.productVisitOracle_motion fallback p τ rounds N M d P σ o.cursor o.left o.read
+    o.undo inverse s
+  rcases q with q | q | q <;> cases q <;> cases h <;>
+    simpa only [visitOracle, Option.elim_none, Option.elim_some] using hm
 
 variable (left : RowCallData m → ℕ → Option (Fin K × ℕ))
   (advance : RowCallData m → DescEndpointMap m → ℕ → Bool × ℕ)

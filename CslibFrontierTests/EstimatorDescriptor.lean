@@ -172,6 +172,25 @@ example :
     (D.secondRowCall { params with walk := 0 } τ 3 2 3 2 5 env).map
       (fun call => (call.clock, call.port)) = some (1, 1) := by decide
 
+-- An inverse token addresses the same lower row as the forward midpoint move.
+-- It does not replace the first port, and a non-product descriptor cannot enter this row.
+example :
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let p : EstimatorParams := { params with walk := 0 }
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .product, left := 1 }
+    let context (D : Desc 3) : ForwardTerminal.Context 3 :=
+      ⟨5, p.roof, some ⟨τ, env, ⟨3, 0, D.toNat 2 2⟩⟩⟩
+    let pair (q : ProductVisit.Request 3) : ForwardTerminal.Request 3 := .descriptor (.product q)
+    let fields (c : ForwardTerminal.Context 3) :=
+      c.query.map fun q => (q.budget, q.producingGroup, q.ordinal)
+    let query (q : ProductVisit.Request 3) := fields ((context D).step p 3 2 (pair q))
+    query .left = some (1, 0, 1) ∧ query (.undo 2) = query .left ∧
+      query .right = some (1, 0, 0) ∧
+      (((context { D with kind := .direct }).step p 3 2 (pair .left)).row).isNone ∧
+      fields ((context D).step p 3 2 (.row (.visit (.product .left)) :
+        ForwardTerminal.Request 3)) = fields (context D) := by
+  decide
+
 -- The left lookup checks role 2 at the stage exponent before entering the right factor.
 example :
     let τ : RowTaskData 3 := { storedBin with stage := 2 }

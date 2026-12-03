@@ -173,6 +173,17 @@ theorem oracle_local (source : σ → Bool) (left : σ → Option (Fin K × σ))
     oracle source left midpoint right undo .midpoint s = (.inr (.inl (midpoint s)), s) :=
   ⟨rfl, rfl⟩
 
+/-- The forward move returns an inverse token on success. A rejected forward move
+restores the input state. An inverse returns the state supplied by the undo operation. -/
+theorem oracle_motion (source : σ → Bool) (left : σ → Option (Fin K × σ))
+    (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ)
+    (inverse : Option (Fin K)) (s : σ) :
+    oracle source left midpoint right undo (inverse.elim .left .undo) s =
+      inverse.elim
+        ((left s).elim (.inr (.inl false), s) (fun (token, z) => (.inl token, z)))
+        (fun token => (.inr (.inl false), undo token s)) := by
+  cases inverse <;> rfl
+
 /-- The right request passes through the right operation's answer and resulting state. -/
 theorem oracle_right (source : σ → Bool) (left : σ → Option (Fin K × σ))
     (midpoint : σ → Bool) (right : σ → R × σ) (undo : Fin K → σ → σ) (s : σ) :
