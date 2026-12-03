@@ -260,8 +260,7 @@ theorem isSome_run_keptBitProc (o bit : ℕ) (hnoop : (oracle noop state).2 = st
     obtain ⟨hbound, hkept⟩ := nthCand_spec hc
     have hr := hrep c hbound hkept
     change true = (X.repPos n j c).isSome
-    rw [repPos, ite_eq_left hr]
-    exact (Option.isSome_iff_ne_none.mpr hr.1).symm
+    simp only [isSome_repPos, hr, decide_true]
 
 /-- The finite-answer variant saves the same frame and requests as the local search. -/
 theorem saves_keptBitProc {N o bit : ℕ} {z : (keptBitProc noop hkeep).Z} {q : Q}

@@ -20358,6 +20358,8 @@ theorem system_retention_value (rate : ℕ) {a : α} {ι : Type} (q : Request K)
         let child := sys.par ((.inr (.inr (.inl kind, operand)), stack), a)
         (retentionProgram mode).Reads kind → A.Occurs child →
         child.forward.context.row = some r →
+        (kind = .input → (retentionProgram mode).needsCandidate = true ∧
+          r.query.validCandidate m l K N = true) →
         operand.place + (descriptorSumWidth m l N r.slack + 8 + kind.reserve) ≤ rate * r.slack →
         kind ≠ .zero →
         rowOperandDigit x floor positions capacity K count (x.entry y)
@@ -20435,8 +20437,7 @@ theorem system_retention_value (rate : ℕ) {a : α} {ι : Type} (q : Request K)
       have hd := system_rowArithmetic_value F m l K N b ηBits rounds p widths hw hwidth init
         hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
         rate x positions (x.entry y) r state program A hstate
-        (fun kind operand stack digit hused hocc hrow' _ hbound hzero hspec =>
-          hreadAtom hy mode kind operand stack digit hused hocc hrow' hbound hzero hspec)
+        (hreadAtom hy mode)
         program.root.2 ⟨0, j⟩ none ((route, some ⟨tag, z⟩) :: waiting)
         (hform ▸ hc) rfl (hform ▸ hchild) program.root_nonleaf (fun _ => hvalidRow) hbudget
       rw [← hform] at hd
@@ -20517,7 +20518,9 @@ theorem system_ordinalRetention_value (rate : ℕ) {a : α} {ι : Type}
   exact system_retention_value F m l K N b ηBits rounds p widths hw hwidth init hinit
     depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
     rate (.kept (.inl (some i))) rfl x positions selected state hrate A (saved :: waiting)
-    hstate (hocc i hi) hselected hvalid (hrep i) (hatom i)
+    hstate (hocc i hi) hselected hvalid (hrep i)
+    (fun hy mode kind operand stack digit hused hocc hrow _ =>
+      hatom i hy mode kind operand stack digit hused hocc hrow)
 
 open Classical in
 /-- The preceding-row read compares the current endpoint with the old list, reads the
@@ -20719,14 +20722,16 @@ private theorem resolveUpdate_value (rate : ℕ) {a : α} (call : RowSignalRead)
 
 open Classical in
 /-- Clamping reads the successor of the canonical compressed-row iteration. The controller
-resolves the retained ordinal using the group's retention bits, then reads the raw update.
-An unresolved ordinal and the default's second signal give zero. -/
+resolves the retained ordinal through the group's representative and retention
+comparisons, then reads the raw update. An unresolved ordinal and the default's second signal
+give zero. -/
 theorem system_clamped_value (rate readRate : ℕ) {a : α} {ι : Type} {mask : Finset ι}
     {Δ : ℕ → ι → Fin 2 → ℝ} (X : CandidateRow mask Δ)
     (increment : ℕ → ι → Fin 2 → ℕ → Dig)
     (ordinal : Option ℕ) (call : RowSignalRead) (currentGroup : Bool)
     (r : Row m) (state : ℕ × VertexMemory)
-    (hrate : readRate + clampedUpdateOverhead m l N ≤ rate) :
+    (hrate : readRate + clampedUpdateOverhead m l N ≤ rate)
+    (hretentionRate : retentionExpressionRate m l N b ηBits ≤ rate) :
     let sys := system (P) l N rate readOperand hoperand
     let route : Route K := clampedReadRoute ordinal call currentGroup
     let M := r.query.budget
@@ -20738,6 +20743,7 @@ theorem system_clamped_value (rate readRate : ℕ) {a : α} {ι : Type} {mask : 
     let floor := retentionFloorDigit b ηBits r.slack
     let count := descriptorCandidateCount m l K N (groups M) group
     let retained := Y.keep group
+    let candidates := Y.cand n group
     let positions := Y.repPos n group
     let raw := nthCand count (fun c => retained c = true) r.query.ordinal
     let program := if ordinal.isNone then RowExprProgram.quarterDefault else .entry call.signal
@@ -20752,17 +20758,27 @@ theorem system_clamped_value (rate readRate : ℕ) {a : α} {ι : Type} {mask : 
       r.query.producingGroup < groups r.query.budget →
       call.place ≤ readRate * r.slack →
       (ordinal.isSome → ∀ c < count, ∀ stack : List sys.Frame,
-        let target := {r with query := {r.query with ordinal := c}}
-        let child := sys.par ((.inl (.inl (.kept (.inl (some c)))), stack), a)
+        let target := selectedRow (some c)
+        let child := sys.par ((.inl (.inl (.candidate (some (.inl c)))), stack), a)
         A.Occurs child → child.forward.context.row = some target →
-        A.value child state = (.inl (.inr (.inr (retained c))), state)) →
-      (∀ (index : Option ℕ), index.isNone = ordinal.isNone →
-        (∀ c, index = some c → raw = some c) →
+        child.forward.action = .test →
+        A.value child state = (comparisonReply ((candidates c).isSome, 0), state)) →
+      (ordinal.isSome → ∀ c < count, ∀ k < c, ∀ stack : List sys.Frame,
+        let target := selectedRow (some c)
+        let child := sys.par ((.inl (.inl (.candidate (some (.inr (c, k))))), stack), a)
+        A.Occurs child → child.forward.context.row = some target →
+        let equal := decide (candidates k ≠ none ∧ candidates k = candidates c)
+        A.value child state = (.inl (.inr (.inr equal)), state)) →
+      (∀ (index : Option ℕ) (root : RowExprProgram),
+        (root = program ∧ index.isNone = ordinal.isNone ∧
+          (∀ c, index = some c → raw = some c)) ∨
+          (∃ c mode, ordinal.isSome ∧ index = some c ∧ c < count ∧ (positions c).isSome ∧
+            root = retentionProgram mode) →
         ∀ (kind : RowReadKind) (operand : RowSignalRead) (stack : List sys.Frame) (digit : Dig),
           let target := selectedRow index
           let child := sys.par ((.inr (.inr (.inl kind, operand)), stack), a)
-          program.Reads kind → A.Occurs child → child.forward.context.row = some target →
-          (kind = .input → program.needsCandidate = true ∧
+          root.Reads kind → A.Occurs child → child.forward.context.row = some target →
+          (kind = .input → root.needsCandidate = true ∧
             target.query.validCandidate m l K N = true) →
           operand.place + (descriptorSumWidth m l N r.slack + 8 + kind.reserve) ≤
             rate * r.slack →
@@ -20772,8 +20788,9 @@ theorem system_clamped_value (rate readRate : ℕ) {a : α} {ι : Type} {mask : 
           A.value child state = (.inr digit, state)) →
       let after := ClampedRowDigits.iterate X K b ηBits M increment (group + 1)
       A.value i state = (.inr (after.read ordinal call.signal call.place), state) := by
-  intro sys route M group n Y before inputs floor count retained positions raw program selectedRow
-    coordinates hcount A waiting i hstate hi hrow hrowGroup hplace hprobe hatom after
+  intro sys route M group n Y before inputs floor count retained candidates positions raw program
+    selectedRow coordinates hcount A waiting i hstate hi hrow hrowGroup hplace
+    hpresence hequality hatom after
   let entry c := (positions c).elim (fun _ => zeroDig)
     fun y => inputs.entryUpdateDigits floor positions (n group) K count y call.signal
   let quarterDefault := inputs.defaultQuarterDigits floor positions (n group) K count
@@ -20781,6 +20798,44 @@ theorem system_clamped_value (rate readRate : ℕ) {a : α} {ι : Type} {mask : 
     change (ClampedRowDigits.candidateRow X K b ηBits M increment).count n group = count
     rw [ClampedRowDigits.candidateRow_eq, CandidateRow.count_eq]
     exact (X.count_eq n group).symm.trans hcount
+  have keep_eq (c : ℕ) :
+      retained c = inputs.retains positions (n group) count b ηBits r.slack c := by
+    have h := ClampedRowDigits.candidateRow_keep X K b ηBits M increment group c
+    dsimp only at h
+    rw [show (ClampedRowDigits.candidateRow X K b ηBits M increment).count n group = count
+      from count_eq] at h
+    exact h
+  have coordinate_eq {c : ℕ} {y : ι} (hy : positions c = some y) :
+      coordinates (some c) = inputs.entry y := by
+    simp only [coordinates, Option.bind_some, hy, Option.elim_some]
+  have probe (hordinal : ordinal.isSome) (c : ℕ) (hc : c < count) (stack : List sys.Frame) :
+      let target := selectedRow (some c)
+      let child := sys.par ((keepProbe (some c), stack), a)
+      A.Occurs child → child.forward.context.row = some target →
+      A.value child state = (.inl (.inr (.inr (retained c))), state) := by
+    intro target child hchild htarget
+    have hvalid : target.query.validCandidate m l K N = true :=
+      (KeptVisitInput.validCandidate_iff m l K N target.query).2 ⟨hrowGroup, hc⟩
+    rw [keep_eq]
+    refine system_retention_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate (.kept (.inl (some c))) rfl inputs positions target state hretentionRate A stack
+      hstate hchild htarget hvalid ?_ ?_
+    · intro substack rep ho hr
+      have value := system_representative_value F m l K N b ηBits rounds p widths hw hwidth
+        init hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+        rate candidates target state A substack hstate ho hr hvalid
+        (hpresence hordinal c hc) (hequality hordinal c hc)
+      change A.value rep state = (.inl (.inr (.inr (positions c).isSome)), state)
+      change A.value rep state = (.inl (.inr (.inr (decide (IsRep candidates c)))), state) at value
+      rw [show (positions c).isSome = decide (IsRep candidates c) from Y.isSome_repPos n group c]
+      exact value
+    · intro y hy mode kind operand substack digit subcall hused ho hr hinput hbound hzero hspec
+      change positions c = some y at hy
+      exact hatom (some c) (retentionProgram mode)
+        (.inr ⟨c, mode, hordinal, rfl, hc, Option.isSome_iff_exists.mpr ⟨y, hy⟩, rfl⟩)
+        kind operand substack digit hused ho hr hinput hbound hzero
+        (by rwa [coordinate_eq hy])
   let clampedDigit (candidate : Option ℕ) :=
     if ordinal.isNone then
       if call.signal = 0 then shiftClipDigit (3 * r.slack + 3) quarterDefault call.place
@@ -20892,7 +20947,8 @@ theorem system_clamped_value (rate readRate : ℕ) {a : α} {ι : Type} {mask : 
       have value := system_rowArithmetic_value F m l K N b ηBits rounds p widths hw hwidth init
         hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
         rate inputs positions (coordinates none) r state root A hstate
-        (hatom none rfl (fun _ h => by cases h)) root.root.2 ⟨call.signal, j⟩ none
+        (hatom none root (.inl ⟨rfl, rfl, fun _ h => by cases h⟩))
+        root.root.2 ⟨call.signal, j⟩ none
         ((route, some ⟨tag, z⟩) :: waiting) hc rfl hchild root.root_nonleaf
         (fun h => by cases h) hroom
       exact value.symm
@@ -20913,27 +20969,20 @@ theorem system_clamped_value (rate readRate : ℕ) {a : α} {ι : Type} {mask : 
       refine resolveUpdate_value F m l K N b ηBits rounds p widths hw hwidth init hinit
         depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
         rate ⟨call.signal, j⟩ retained (fun c => entry c j) r state A
-        ((route, some ⟨tag, z⟩) :: waiting) hstate hc hchild hrowGroup hpad (hprobe rfl) ?_
+        ((route, some ⟨tag, z⟩) :: waiting) hstate hc hchild hrowGroup hpad (probe rfl) ?_
       intro c hraw stack target child hc hr hv
       have hretained : retained c = true := (nthCand_spec hraw).2
-      have htest := ClampedRowDigits.candidateRow_keep X K b ηBits M increment group c
-      dsimp only at htest
-      rw [show (ClampedRowDigits.candidateRow X K b ηBits M increment).count n group = count
-        from count_eq] at htest
-      change retained c = inputs.retains positions (n group) count b ηBits r.slack c at htest
-      rw [htest] at hretained
+      rw [keep_eq] at hretained
       have present : (positions c).isSome := (Bool.and_eq_true_iff.mp hretained).1
       obtain ⟨y, hy⟩ := Option.isSome_iff_exists.mp present
       let root := RowExprProgram.entry call.signal
       have value := system_rowArithmetic_value F m l K N b ηBits rounds p widths hw hwidth init
         hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
         rate inputs positions (coordinates (some c)) (selectedRow (some c)) state root A hstate
-        (hatom (some c) rfl (fun _ h => (Option.some.inj h) ▸ hraw))
+        (hatom (some c) root (.inl ⟨rfl, rfl, fun _ h => (Option.some.inj h) ▸ hraw⟩))
         root.root.2 ⟨call.signal, j⟩ (some c) stack hc rfl hr root.root_nonleaf
         (fun _ => hv) hroom
-      have coordinate : coordinates (some c) = inputs.entry y := by
-        simp only [coordinates, Option.bind_some, hy, Option.elim_some]
-      rw [coordinate] at value
+      rw [coordinate_eq hy] at value
       change A.value child state =
         (.inr (inputs.entryUpdateDigits floor positions (n group) K count y call.signal j),
           state) at value

@@ -96,6 +96,16 @@ open Classical in
 @[expose] noncomputable def repPos (j c : ℕ) : Option ι :=
   if IsRep (X.cand n j) c then X.cand n j c else none
 
+open Classical in
+/-- The guarded representative position is present exactly for first occurrences. -/
+theorem isSome_repPos (j c : ℕ) :
+    (X.repPos n j c).isSome = decide (IsRep (X.cand n j) c) := by
+  apply Bool.eq_iff_iff.mpr
+  rw [decide_eq_true_eq, repPos, Option.isSome_iff_ne_none]
+  by_cases h : IsRep (X.cand n j) c
+  · simp [h, h.1]
+  · simp [h]
+
 theorem pos_zero (o : ℕ) : X.pos n 0 o = none := rfl
 
 theorem pos_succ (j o : ℕ) : X.pos n (j + 1) o =

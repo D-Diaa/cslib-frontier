@@ -2123,14 +2123,8 @@ theorem descriptorRepresentative_spec {α : Type} {enc : α ↪ List Bool} {K B 
   let X := descriptorCandidateRow Q p τ M hcover σ x keep
   dsimp only
   intro hkeep hrep
-  have hrepPos : decide (IsRep (X.cand c group) index) = (X.repPos c group index).isSome := by
-    apply Bool.eq_iff_iff.mpr
-    rw [decide_eq_true_eq, CandidateRow.repPos, Option.isSome_iff_ne_none]
-    by_cases hr : IsRep (X.cand c group) index
-    · simp [hr, hr.1]
-    · simp [hr]
   change _ = ((X.repPos c group index).isSome, x.val, VertexMemory.ofState memory)
-  rw [← hrepPos]
+  rw [X.isSome_repPos]
   unfold descriptorRepresentative
   refine run_descriptorRepProc (X.cand c group) index _ _ rfl ?_ ?_
   · let r := descriptorGroupVisit F a p (.ofTask τ) N M P capacity group index
