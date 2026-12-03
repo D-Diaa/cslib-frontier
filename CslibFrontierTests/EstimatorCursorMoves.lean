@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner
 module
 
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CursorMoves
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTour
@@ -309,7 +310,8 @@ example :
     let oracle (_ : Route 1) (state : ℕ) : ForwardTerminal.Reply 1 × ℕ :=
       (.inr (toDig 1), state + 1)
     clampAsk (arg (some 7) 0) (some 2) = .inr (.inr (.inl (.unscaled false), ⟨0, 2⟩)) ∧
-      clampAsk (arg none 0) (some 2) = .inr (.inr (.inl (.unscaled true), ⟨0, 2⟩)) ∧
+      clampAsk (arg none 0) (some 2) =
+        .inr (.inr (.inl (.expression (RowExprProgram.root .quarterDefault)), ⟨0, 2⟩)) ∧
       (arg (some 7) 0).clampShift = (arg none 0).clampShift + 4 ∧
       ((clampController 3 1 4).script (arg none 1)).run oracle 5 = (.inr zeroDig, 5) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
@@ -443,3 +445,18 @@ example (place : ℕ) :
       forwardRoute (K := 1) (.retention (.inl ())) = .inl (.inl (.retention (.inl ()))) ∧
       forwardRoute (K := 1) (.retention (.inr none)) = .inl (.inl (.retention (.inr none))) := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+open ForwardTerminal.ContributionStack Cslib.StreamArithmetic in
+-- Explicit entries use the quarter-default only in signal zero.
+example (place : ℕ) :
+    let first := RowExprProgram.entry 0
+    let second := RowExprProgram.entry 1
+    let quarter : (RowExprProgram.entry 0).expr.ScheduledNode :=
+      ⟨.main (.leaf EntryUpdateInput.quarterDefault), by
+        simp [RowExprProgram.expr, entryUpdateExpr, NumExpr.nodes]⟩
+    let quarter' : (RowExprProgram.entry 1).expr.ScheduledNode := quarter
+    expressionAsk (K := 1) first (some ⟨quarter, false, place⟩) =
+        .inr (.inr (.inl (.expression (RowExprProgram.root .quarterDefault)), ⟨0, place⟩)) ∧
+      expressionAsk (K := 1) second (some ⟨quarter', false, place⟩) =
+        .inr (.inr (.inl .zero, ⟨0, place⟩)) :=
+  ⟨rfl, rfl⟩

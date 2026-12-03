@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.CandidateScan
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ClampedEntry
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTerminalProc
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.DescriptorTermProc
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ExactPortDigit
@@ -3849,6 +3850,10 @@ inductive RowExprProgram where
   | size (half : Bool)
   /-- Exact threshold for the update, or buffered cutoff for retention. -/
   | threshold (buffered : Bool)
+  /-- The next default in four times the input unit. -/
+  | quarterDefault
+  /-- The updated entry coordinate before the clamp. -/
+  | entry (signal : Fin 2)
   deriving DecidableEq, Fintype
 
 namespace RowExprProgram
@@ -3857,12 +3862,16 @@ namespace RowExprProgram
 @[expose] def Operand : RowExprProgram → Type
   | .size _ => Fin 2
   | .threshold _ => RetentionCutoffInput
+  | .quarterDefault => DefaultDigitInput
+  | .entry _ => EntryUpdateInput
 
 /-- The signed-digit expression used by this row operation. -/
 @[expose] def expr : (p : RowExprProgram) → Cslib.StreamArithmetic.NumExpr p.Operand
   | .size half => retentionSizeExpr half
   | .threshold false => retentionThresholdExpr
   | .threshold true => retentionCutoffExpr
+  | .quarterDefault => defaultQuarterExpr
+  | .entry _ => entryUpdateExpr
 
 /-- The finite program tag and a valid node of that program. -/
 abbrev Node := Σ p : RowExprProgram, p.expr.ScheduledNode
@@ -3881,11 +3890,13 @@ private theorem shape (p : RowExprProgram) : p.expr.NoReciprocal ∧ p.expr.heig
     cases buffered
     · exact retentionThresholdExpr_shape
     · exact retentionCutoffExpr_shape
+  | quarterDefault => exact defaultQuarterExpr_shape
+  | entry _ => exact entryUpdateExpr_shape
 
-/-- Size reads require a selected candidate. Thresholds belong to the whole group. -/
+/-- Size and entry-update reads require a selected candidate. -/
 @[expose] def needsCandidate : RowExprProgram → Bool
-  | .size _ => true
-  | .threshold _ => false
+  | .size _ | .entry _ => true
+  | .threshold _ | .quarterDefault => false
 
 end RowExprProgram
 
@@ -3893,11 +3904,27 @@ end RowExprProgram
 @[expose] def rankSizeReserve (threshold : Bool) : ℕ :=
   if threshold then (retentionSizeExpr false).height * (retentionSizeExpr false).gapBound else 0
 
-/-- Extra digit places for the procedures called by an expression's leaves. A threshold
-leaf enters the rank scan, which looks ahead four places before reading a full size. -/
-@[expose] def RowExprProgram.reserve : RowExprProgram → ℕ
+/-- The extra places a program needs for its own arithmetic at the root. -/
+@[expose] def RowExprProgram.depthBudget (p : RowExprProgram) : ℕ :=
+  p.expr.height * gapBound p.expr
+
+private def thresholdRankReserve : ℕ := 4 + rankSizeReserve true
+
+private def exactThresholdBudget : ℕ :=
+  (RowExprProgram.threshold false).depthBudget + thresholdRankReserve
+
+private def defaultOperandReserve : ℕ :=
+  max exactThresholdBudget 4
+
+/-- Extra digit places reserved for programs called by the expression's leaves. -/
+def RowExprProgram.reserve : RowExprProgram → ℕ
   | .size _ => 0
-  | .threshold _ => 4 + rankSizeReserve true
+  | .threshold _ => thresholdRankReserve
+  | .quarterDefault => defaultOperandReserve
+  | .entry _ =>
+    max (RowExprProgram.size true).depthBudget
+      (max exactThresholdBudget
+        (RowExprProgram.quarterDefault.depthBudget + defaultOperandReserve))
 
 /-- A rank read reserves the descriptor sum width, its caller's lookahead, and the
 numeric depth of a full-size operand. Set `lookahead` to four for the scan and zero
@@ -3933,6 +3960,8 @@ inductive RowReadKind where
   | expression (node : RowExprProgram.Node)
   /-- Read the floor when true or the previous default when false. -/
   | thresholdInput (floor : Bool)
+  /-- Return the constant zero digit for an absent signal. -/
+  | zero
   deriving DecidableEq, Fintype
 
 /-- The signal and digit place of a row read. -/
@@ -3997,6 +4026,42 @@ both in twice the input unit. -/
 
 private def expressionRootReserve (p : RowExprProgram) : ℕ :=
   p.expr.height * gapBound p.expr + p.reserve
+
+/-- The extra rate needed after a clamped digit request to pay for shifting, numeric
+evaluation, and the input streams of either update program. The constant 19 covers
+the clamp's 11 digit places and the input reader's 8 digit places. -/
+def clampedUpdateOverhead (m l N : ℕ) : ℕ :=
+  3 + descriptorSumWidth m l N 1 + 19 +
+    max (expressionRootReserve .quarterDefault) (expressionRootReserve (.entry 0))
+
+/-- If the clamp's caller reserves the update overhead, every digit requested by the
+shift-and-clamp procedure fits the selected update expression's budget. -/
+theorem clampedUpdateOverhead_admits (m l N rate readRate : ℕ) (defaultValue : Bool)
+    (signal : Fin 2) {d t j : ℕ}
+    (hd : 0 < d) (ht : t ≤ readRate * d)
+    (hj : j ≤ t + 3 * d + (if defaultValue then 3 else 7) + 4)
+    (hrate : readRate + clampedUpdateOverhead m l N ≤ rate) :
+    let p : RowExprProgram := if defaultValue then .quarterDefault else .entry signal
+    j + p.root.2.val.depth * gapBound p.expr +
+      (descriptorSumWidth m l N d + 8 + p.reserve) ≤ rate * d := by
+  let p : RowExprProgram := if defaultValue then .quarterDefault else .entry signal
+  let extra := max (expressionRootReserve .quarterDefault) (expressionRootReserve (.entry 0))
+  have hr : expressionRootReserve p ≤ extra := by
+    cases defaultValue
+    · exact Nat.le_max_right ..
+    · exact Nat.le_max_left ..
+  have hw : descriptorSumWidth m l N d ≤ descriptorSumWidth m l N 1 * d := by
+    unfold descriptorSumWidth
+    rw [Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ (by omega)
+  have hc : 19 + extra ≤ (19 + extra) * d := Nat.le_mul_of_pos_right _ hd
+  have hbudget := Nat.mul_le_mul_right d hrate
+  change (readRate + (3 + descriptorSumWidth m l N 1 + 19 + extra)) * d ≤ rate * d at hbudget
+  simp only [Nat.add_mul] at hbudget hc
+  change j + p.expr.height * gapBound p.expr +
+    (descriptorSumWidth m l N d + 8 + p.reserve) ≤ rate * d
+  dsimp only [expressionRootReserve] at hr
+  split at hj <;> omega
 
 /-- A sufficient digit budget per unit of slack for both expressions of the retention test. -/
 def retentionExpressionRate (m l N b ηBits : ℕ) : ℕ :=
@@ -4629,8 +4694,12 @@ private theorem clampEnabled_space (m K rate : ℕ) :
       (budget_finite (fun ν : Fin 2 => decide (ν = 0))
         (encRowSignalRead_signal_budget (budget_parameterRead m K))))
 
-private def unscaledRoute (defaultValue : Bool) (signal : Fin 2) (place : ℕ) : Route K :=
-  .inr (.inr (.inl (.unscaled defaultValue), ⟨signal, place⟩))
+private def clampOperandKind (defaultValue : Bool) : RowReadKind :=
+  if defaultValue then .expression (RowExprProgram.root .quarterDefault) else .unscaled false
+
+/-- Read the quarter-default expression or resolve an explicit entry for an update. -/
+def unscaledRoute (defaultValue : Bool) (signal : Fin 2) (place : ℕ) : Route K :=
+  .inr (.inr (.inl (clampOperandKind defaultValue), ⟨signal, place⟩))
 
 private def clampAsk (i : Parameters m K) (q : Option ℕ) : Route K :=
   q.elim (.inl (.inr none)) (unscaledRoute i.defaultSelection i.signalRead.signal)
@@ -4641,7 +4710,7 @@ private theorem clampAsk_space (m K : ℕ) :
       fun x => (encPair (encParameters m K) (encOption encNat) x).length := by
   let e := encParameters m K
   let hi := fst e encNat
-  have hd := budget_finite (encC := encFinite RowReadKind) RowReadKind.unscaled
+  have hd := budget_finite (encC := encFinite RowReadKind) clampOperandKind
     (budget_comp_linear (defaultSelection_space m K) hi)
   have hs := encRowSignalRead_signal_budget (budget_comp_linear (budget_parameterRead m K) hi)
   have h := budget_sumInr (encB := encContributionRequest K)
@@ -5086,6 +5155,49 @@ private def expressionLeaf : (p : RowExprProgram) → p.Operand → RowReadKind 
   | .threshold _, .oldDefault => (.thresholdInput false, 0)
   | .threshold _, .floor => (.thresholdInput true, 0)
   | .threshold _, .rank => (.groupRank true, 0)
+  | .quarterDefault, .oldDefault => (.thresholdInput false, 0)
+  | .quarterDefault, .threshold => (.expression (RowExprProgram.root (.threshold false)), 0)
+  | .quarterDefault, .firstRank => (.groupRank false, 0)
+  | .entry _, .halfSize => (.expression (RowExprProgram.root (.size true)), 0)
+  | .entry _, .threshold => (.expression (RowExprProgram.root (.threshold false)), 0)
+  | .entry signal, .coordinate => (.input, signal)
+  | .entry signal, .quarterDefault =>
+    if signal = 0 then (.expression (RowExprProgram.root .quarterDefault), 0) else (.zero, 0)
+
+/-- The digit reserve for a scheduled read, before the common row-input allowance. -/
+def RowReadKind.reserve : RowReadKind → ℕ
+  | .expression ⟨p, node⟩ => node.val.depth * gapBound p.expr + p.reserve
+  | .groupRank threshold => 4 + rankSizeReserve threshold
+  | _ => 0
+
+private theorem expressionLeaf_reserve (p : RowExprProgram) (label : p.Operand) :
+    (expressionLeaf p label).1.reserve ≤ p.reserve := by
+  cases p with
+  | size half => exact Nat.zero_le _
+  | threshold buffered =>
+    cases label
+    · exact Nat.zero_le _
+    · exact Nat.zero_le _
+    · exact le_rfl
+  | quarterDefault =>
+    cases label
+    · exact Nat.zero_le _
+    · exact Nat.le_max_left ..
+    · exact Nat.le_max_right ..
+  | entry signal =>
+    cases label with
+    | halfSize => exact Nat.le_max_left ..
+    | threshold => exact (Nat.le_max_left ..).trans (Nat.le_max_right ..)
+    | coordinate => exact Nat.zero_le _
+    | quarterDefault =>
+      by_cases h : signal = 0
+      · simp only [expressionLeaf, h, ↓reduceIte]
+        change RowExprProgram.quarterDefault.depthBudget + defaultOperandReserve ≤
+          max (RowExprProgram.size true).depthBudget
+            (max exactThresholdBudget
+              (RowExprProgram.quarterDefault.depthBudget + defaultOperandReserve))
+        exact (Nat.le_max_right ..).trans (Nat.le_max_right ..)
+      · simp [expressionLeaf, h, RowReadKind.reserve]
 
 private def expressionTarget (p : RowExprProgram) (node : p.expr.ScheduledNode) :
     RowReadKind × Fin 2 :=
@@ -5453,6 +5565,7 @@ private def kind :
   | .inr (.inr (.inl (.expression node), _)) => some (.inr (.expression node))
   | .inr (.inr (.inl (.thresholdInput false), _)) => some (.inr .oldDefault)
   | .inr (.inr (.inl (.thresholdInput true), _)) => none
+  | .inr (.inr (.inl .zero, _)) => none
   | .inr (.inr (.inr (.inl _), _)) => some (.inr .clamp)
   | .inr (.inr (.inr (.inr address), _)) =>
     match address.kind with
@@ -5479,7 +5592,8 @@ private theorem kind_inSpace :
       | .groupRank t => some (.inr (.groupRank t))
       | .expression node => some (.inr (.expression node))
       | .thresholdInput false => some (.inr .oldDefault)
-      | .thresholdInput true => none))
+      | .thresholdInput true => none
+      | .zero => none))
     (sumElim (budget_const (encIn := encOption encNat) (encB := e) (some (.inr .clamp)))
       (budget_finite (encC := e)
         (fun k : RawRowReadKind => match k with
@@ -5801,6 +5915,7 @@ private def routeBand (m : ℕ) : Route K → Fin 64
   | .inr (.inr (.inl (.groupRank _), _)) => 22
   | .inr (.inr (.inl (.expression _), _)) => 24
   | .inr (.inr (.inl (.thresholdInput _), _)) => 25
+  | .inr (.inr (.inl .zero, _)) => 63
   | .inr (.inr (.inr (.inr address), _)) =>
     match address.kind with
     | .input => 25
@@ -5810,6 +5925,8 @@ private def routeBand (m : ℕ) : Route K → Fin 64
 private def expressionBand : RowExprProgram → ℕ
   | .size _ => 24
   | .threshold _ => 21
+  | .quarterDefault => 14
+  | .entry _ => 12
 
 private def expressionTier (p : RowExprProgram) (node : p.expr.ScheduledNode) : Fin 2048 :=
   ⟨32 * expressionBand p + (31 - node.val.depth), by
@@ -5900,6 +6017,14 @@ private theorem expressionAsk_tier (p : RowExprProgram) (node : p.expr.Scheduled
         cases label <;>
           simp only [expressionLeaf, routeTier, routeBand, expressionTier, expressionBand, bandTier,
             Fin.lt_def] <;> omega
+      | quarterDefault =>
+        cases label <;>
+          simp only [expressionLeaf, routeTier, routeBand, expressionTier, expressionBand, bandTier,
+            RowExprProgram.root, Fin.lt_def] <;> omega
+      | entry signal =>
+        cases label <;> by_cases he : signal = 0 <;>
+          simp [expressionLeaf, he, routeTier, routeBand, expressionTier, expressionBand, bandTier,
+            RowExprProgram.root, Fin.lt_def] <;> omega
 
 private theorem system_expression_transition (l N rate : ℕ)
     (henter : ∀ a (waiting : List P.Frame),
@@ -6135,8 +6260,7 @@ theorem system_clamped_runsTo (l N rate : ℕ) (ordinal : Option ℕ) (call : Ro
       ((.inr (.inr (.inr (.inl ordinal), call)), waiting), a)).forward.context.row = some r)
     (hplace : call.place ≤ rate * r.slack)
     (hreadDigit : ∀ j ≤ call.place + 3 * r.slack + (if ordinal.isNone then 3 else 7) + 4,
-      oracle (.inr (.inr (.inl (.unscaled ordinal.isNone), ⟨call.signal, j⟩))) state =
-        (.inr (digits j), state))
+      oracle (unscaledRoute ordinal.isNone call.signal j) state = (.inr (digits j), state))
     (hnoop : (oracle (.inl (.inr none)) state).2 = state) :
     let sys := system P l N rate read hread
     let i := sys.par ((.inr (.inr (.inr (.inl ordinal), call)), waiting), a)
@@ -6186,7 +6310,7 @@ theorem system_clamped_runsTo (l N rate : ℕ) (ordinal : Option ℕ) (call : Ro
       simp only [hguard, ↓reduceIte, h, shift, Proc.script_comap]
       have hrun := run_shiftClipProc (oracle := read) (s := state) (x := digits)
         call.place (3 * r.slack + (if ordinal.isNone then 3 else 7)) (fun j hj => by
-          simp [read, digitsOf, clampAsk, unscaledRoute, hd, hc, hreadDigit j (by omega)]) hnoop
+          simp [read, digitsOf, clampAsk, hd, hc, hreadDigit j (by omega)]) hnoop
       rw [hc, hv, hrun]
       rfl
   change proc.raw.RunsTo i oracle (proc.start i, none) state _
@@ -6542,30 +6666,54 @@ theorem system_expression_read_bound (l N rate : ℕ) (p : RowExprProgram)
     let proc := sys.proc (expressionKind P (hread := hread) l N rate p node)
     ∀ {r : Row m} {z : proc.Z}, i.forward.context.row = some r →
       proc.Saves i z (.inr (.inr (.inl target, operand))) →
-      operand.place + (descriptorSumWidth m l N r.slack + 8 + p.reserve) ≤ rate * r.slack := by
+      operand.place + (descriptorSumWidth m l N r.slack + 8 + target.reserve) ≤
+        rate * r.slack := by
   intro sys q i proc r z hrow hsave
   have hs : (expressionController m l K N rate p node).Saves i z
       (.inr (.inr (.inl target, operand))) := hsave
   obtain ⟨henabled, req, hs, hreq⟩ := expressionController_saved hs
   obtain ⟨_, hcharge⟩ := ScheduleContext.saved_call_charge p.expr
   obtain ⟨hnext, _, _⟩ := hcharge (expressionContext_legal henabled) rfl hs
-  have hp : (req.map OperandCall.place).getD 0 = operand.place := by
-    cases req with
-    | none => simp [expressionAsk] at hreq
-    | some child =>
-      exact (congrArg (fun route : Route K =>
-        (route.rowRead.map fun x => x.2.place).getD 0) hreq).symm
-  have hroom := hnext.2.1
-  rw [ScheduleContext.step_place, hp] at hroom
-  have hr : i.row = r := by simp [Parameters.row, hrow]
-  change operand.place ≤ i.expressionCap l N rate p at hroom
-  unfold Parameters.expressionCap at hroom
-  rw [hr] at hroom
-  have hprec := of_decide_eq_true (Bool.and_eq_true_iff.mp henabled).2
-  rw [hr] at hprec
-  change operand.place + (descriptorSumWidth m l N r.query.slack + 8 + p.reserve) ≤
-    rate * r.query.slack
-  omega
+  cases req with
+  | none => simp [expressionAsk] at hreq
+  | some child =>
+    let c := i.expressionContext l N rate p node
+    have e : ((.inl target : RowReadTarget), operand) =
+        (.inl (expressionTarget p child.node).1,
+          ⟨(expressionTarget p child.node).2, child.place⟩) :=
+      Sum.inr.inj (Sum.inr.inj hreq)
+    have htarget := Sum.inl.inj (congrArg Prod.fst e)
+    have hp : operand.place = child.place := congrArg (fun x => x.2.place) e
+    have ht : (c.step (some child)).place = child.place :=
+      ScheduleContext.step_place _ _
+    have hl := hnext.2.1
+    change (c.step (some child)).place ≤ _ at hl
+    rw [ht] at hl
+    have hcap : child.place + (expressionTarget p child.node).1.reserve ≤
+        i.expressionCap l N rate p + p.reserve := by
+      cases hleaf : child.node.val.leaf? with
+      | none =>
+        have hn : (c.step (some child)).node = some child.node :=
+          ScheduleContext.step_node _ _
+        have ho := ScheduleContext.step_outer_eq_zero p.shape.1 c (some child)
+        have hd := hnext.2.2.2 child.node hn
+        change child.node.val.clock (c.step (some child)).place (c.step (some child)).outer +
+          child.node.val.depth * gapBound p.expr ≤ _ at hd
+        rw [ht, ho, expressionNode_clock p child.node] at hd
+        simp only [expressionTarget, hleaf, Option.elim_none, RowReadKind.reserve]
+        omega
+      | some label =>
+        simp only [expressionTarget, hleaf, Option.elim_some]
+        exact Nat.add_le_add hl (expressionLeaf_reserve p label)
+    have hr : i.row = r := by simp [Parameters.row, hrow]
+    unfold Parameters.expressionCap at hcap
+    rw [hr] at hcap
+    have hprec := of_decide_eq_true (Bool.and_eq_true_iff.mp henabled).2
+    rw [hr] at hprec
+    change operand.place + (descriptorSumWidth m l N r.query.slack + 8 + target.reserve) ≤
+      rate * r.query.slack
+    rw [hp, htarget]
+    omega
 
 /-- A rank request emitted by a threshold expression fits the rank scan's four extra
 places and leaves room for computing a full-size operand. -/
@@ -6584,7 +6732,7 @@ theorem system_threshold_rank_bound (l N rate : ℕ) (buffered : Bool)
   have h := system_expression_read_bound P (hread := hread) l N rate p node call a waiting
     (.groupRank true) operand hrow hsave
   unfold rankReadBound
-  dsimp only [p, RowExprProgram.reserve] at h
+  dsimp only [RowReadKind.reserve] at h
   omega
 
 /-- With room for the remaining numeric depth, a non-leaf numeric node makes the scheduled
@@ -7801,7 +7949,7 @@ private theorem clampController_saves (m K rate : ℕ) :
       ∃ r : Row m, i.forward.context.row = some r ∧
         ((clampController m K rate).enc z).length + 2 * (encRoute K req).length + 1 ≤
           C * r.slack ∧
-        (req = .inl (.inr none) ∨ ∃ j ≤ (rate + 3) * r.slack + 11,
+        (req = .inl (.inr none) ∨ ∃ j ≤ i.signalRead.place + i.clampShift + 4,
           req = unscaledRoute i.defaultSelection i.signalRead.signal j) := by
   obtain ⟨A, hA⟩ := shiftClipProc_frame
   obtain ⟨B, hB⟩ := shiftClipProc_frame_none
@@ -7855,16 +8003,16 @@ private theorem clampController_saves (m K rate : ℕ) :
           have hl := length_encNat_le_self j
           have hread :
               (encRoute K (clampAsk i (some j))).length =
-                2 * (encFinite RowReadKind (.unscaled i.defaultSelection)).length +
+                2 * (encFinite RowReadKind (clampOperandKind i.defaultSelection)).length +
                   2 * (encFinite (Fin 2) i.signalRead.signal).length +
                   (encNat j).length + 6 := by
-            change (encRowReadCall (.inl (.unscaled i.defaultSelection),
+            change (encRowReadCall (.inl (clampOperandKind i.defaultSelection),
               ⟨i.signalRead.signal, j⟩)).length + 1 + 1 = _
             dsimp only [encRowReadCall]
             rw [length_encPair, encRowSignalRead_apply, length_encPair]
             simp only [encRowReadTarget, encSum_inl, List.length_cons]
             omega
-          have hd : (encFinite RowReadKind (.unscaled i.defaultSelection)).length ≤
+          have hd : (encFinite RowReadKind (clampOperandKind i.defaultSelection)).length ≤
               Nat.card RowReadKind := (length_encFinite_lt _).le
           have hν : (encFinite (Fin 2) i.signalRead.signal).length ≤ Nat.card (Fin 2) :=
             (length_encFinite_lt _).le
@@ -7872,8 +8020,44 @@ private theorem clampController_saves (m K rate : ℕ) :
           omega
       · cases q with
         | none => exact .inl rfl
-        | some j => exact .inr ⟨j, (hA hs).1.trans hmax, rfl⟩
+        | some j => exact .inr ⟨j, (hA hs).1, rfl⟩
   · exact hs.elim
+
+/-- An emitted default read fits the quarter-default expression when the clamped entry
+was requested with the update overhead reserved. -/
+theorem system_clamped_default_bound (l N rate readRate : ℕ) (call : RowSignalRead)
+    (a : α) (waiting : List (system (P) l N rate readOperand hoperand).Frame) (digit : ℕ)
+    (hrate : readRate + clampedUpdateOverhead m l N ≤ rate) :
+    let sys := system (P) l N rate readOperand hoperand
+    let i := sys.par ((.inr (.inr (.inr (.inl none), call)), waiting), a)
+    let proc := sys.proc (clampKind (P) (hread := hoperand) l N rate)
+    ∀ {r : Row m} {z : proc.Z}, i.forward.context.row = some r →
+      call.place ≤ readRate * r.slack →
+      proc.Saves i z (unscaledRoute true call.signal digit) →
+      let program := RowExprProgram.quarterDefault
+      digit + program.root.2.val.depth * gapBound program.expr +
+        (descriptorSumWidth m l N r.slack + 8 + program.reserve) ≤ rate * r.slack := by
+  intro sys i proc r z hrow hplace hsave program
+  have hs : (clampController m K rate).Saves i z (unscaledRoute true call.signal digit) := hsave
+  obtain ⟨row, hr, _, hroute⟩ := (clampController_saves m K rate).choose_spec hs
+  have e : row = r := Option.some.inj (hr.symm.trans hrow)
+  subst row
+  have hrow' : i.row = r := by simp [Parameters.row, hrow]
+  have hc : i.signalRead = call := rfl
+  have hs' : i.clampedEntry = some ⟨none, call⟩ := rfl
+  have hd : i.defaultSelection = true := by simp [Parameters.defaultSelection, hs']
+  rcases hroute with h | ⟨j, hj, h⟩
+  · cases h
+  · have hpos : digit = j := by
+      have hh := congrArg (fun route : Route K =>
+        (route.rowRead.map fun x => x.2.place).getD 0) h
+      simpa [hc, hd, unscaledRoute, clampOperandKind, Route.rowRead] using hh
+    subst j
+    have hj' : digit ≤ call.place + 3 * r.slack + 3 + 4 := by
+      simpa only [hc, Parameters.clampShift, hrow', hd, ↓reduceIte, Row.slack,
+        KeptVisitInput.slack, ← Nat.add_assoc] using hj
+    exact clampedUpdateOverhead_admits m l N rate readRate true call.signal
+      r.query.slack_pos hplace hj' hrate
 
 private theorem system_clamp_transition (rate : ℕ) :
     let sys := system (P) l N rate readOperand hoperand
@@ -7909,7 +8093,13 @@ private theorem system_clamp_transition (rate : ℕ) :
   have htier : routeTier m parent.current < routeTier m child.current := by
     rcases hroute with rfl | ⟨_, _, rfl⟩
     · exact show bandTier 9 < bandTier 63 from by decide
-    · exact show bandTier 9 < bandTier 10 from by decide
+    · rename_i j _
+      change bandTier 9 <
+        routeTier m (unscaledRoute (K := K) parent.defaultSelection parent.signalRead.signal j)
+      cases parent.defaultSelection <;>
+        simp only [unscaledRoute, clampOperandKind, Bool.false_eq_true, ite_false, ite_true,
+          routeTier, routeBand, expressionTier, expressionBand, bandTier, RowExprProgram.root,
+          Fin.lt_def] <;> omega
   have hdrop : r.slack + child.rank ≤ parent.rank :=
     Parameters.sameGroup_drop hb hg rfl rfl he htier
   have htag : (encFinite sys.κ tag).length ≤ Nat.card sys.κ := (length_encFinite_lt tag).le
@@ -8651,6 +8841,8 @@ noncomputable def systemMeaning (rate : ℕ) (a : α) (Inv : ℕ × VertexMemory
                 defaultCharge.choose_spec hvalid hs⟩
             · change none = some k at hk
               contradiction
+          · change none = some k at hk
+            contradiction
         · cases ordinal with
           | inl ordinal =>
             change some (Sum.inr .clamp) = some k at hk

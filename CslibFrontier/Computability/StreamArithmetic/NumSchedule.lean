@@ -273,6 +273,11 @@ theorem step_place (p : e.ScheduleContext) (q : Option e.OperandCall) :
     (p.step q).place = (q.map OperandCall.place).getD 0 := by
   cases q <;> rfl
 
+/-- The active operand becomes the next node while an idle request clears it. -/
+theorem step_node (p : e.ScheduleContext) (q : Option e.OperandCall) :
+    (p.step q).node = q.map OperandCall.node := by
+  cases q <;> rfl
+
 /-- Context reconstruction uses space linear in the encoded context and request. -/
 theorem step_space (e : NumExpr ι) :
     ComputableInSpace (fun p : e.ScheduleContext × Option e.OperandCall => p.1.step p.2)
