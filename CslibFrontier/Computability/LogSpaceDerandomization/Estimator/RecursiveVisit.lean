@@ -669,6 +669,15 @@ noncomputable def terminalReadCall (D : Desc m) (p : EstimatorParams) (τ : RowT
     else D.firstRowCall p τ rounds N M d P σ
   some ⟨r, endpointMap τ P σ v (copySymbol true D.kind)⟩
 
+/-- The final endpoint map retains the supplied field modulus. -/
+theorem terminalReadCall_modulus (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
+    (rounds N M d P : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
+    (h : D.terminalReadCall p τ rounds N M d P σ = some r) : r.endpoint.modulus = P := by
+  obtain ⟨visit, _, hrow⟩ := Option.bind_eq_some_iff.mp h
+  split at hrow <;>
+    obtain ⟨row, _, he⟩ := Option.bind_eq_some_iff.mp hrow <;>
+      cases he <;> rfl
+
 private theorem terminalReadCall_row_cases (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
     (h : D.terminalReadCall p τ rounds N M d P σ = some r) :

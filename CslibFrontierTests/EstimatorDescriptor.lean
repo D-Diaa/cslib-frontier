@@ -621,6 +621,21 @@ example :
       search 0 false (some (.completion earlier)) = .ask (.completion last) := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+-- Both directions use the same copy record in the query oracle. A wrong target symbol
+-- or a predecessor tag that belongs to a different phase leaves the cursor unchanged.
+open ForwardTerminal Cslib.Complexity in
+example {α : Type} {enc : α ↪ List Bool} (F : PairedTimeLayerFamily enc) (a : α) :
+    let i := copyActionDescriptor.toNat 2 2
+    let c : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 1, 0⟩⟩⟩
+    let f : TerminalFrame := ⟨1, i⟩
+    let oracle := TerminalTour.oracle F a copyActionParams 3 2 c
+    oracle (some ⟨.complete [f], none⟩) 1 = (some (.inr (.complete [])), 7) ∧
+      oracle (some ⟨.complete [], some (.completion f)⟩) 7 = (some (.inr (.complete [f])), 1) ∧
+      oracle (some ⟨.complete [], some (.completion f)⟩) 6 = (none, 6) ∧
+      oracle (some ⟨.complete [], some .source⟩) 7 = (none, 7) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 -- A reconstructible copy child at clock zero must reject before any list visits.
 example :
     let D := { copyActionDescriptor with sign := false }

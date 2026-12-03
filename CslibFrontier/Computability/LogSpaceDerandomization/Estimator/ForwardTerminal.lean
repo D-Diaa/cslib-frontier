@@ -94,6 +94,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `TerminalTour.graph_sound` joins these edges with terminal completions while retaining
   the returned incoming port as part of the canonical inverse index.
   `TerminalTour.view_inSpace` runs the controller with an indexed predecessor search.
+  `TerminalTour.budget_oracle` implements its leaf requests in the common register budget,
+  and `TerminalTour.frame_charge` bounds the framed state by the initial clock.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -1743,6 +1745,22 @@ theorem TerminalFrame.candidate_charge (m walk N : ℕ) :
   omega
 
 
+private theorem TerminalFrame.read_modulus (p : EstimatorParams) (rounds N : ℕ)
+    {f : TerminalFrame} {c : Context m} {t : Desc.TerminalReadCall m}
+    (ht : f.read p rounds N c = some t) : t.endpoint.modulus = c.modulus := by
+  cases hr : c.row with
+  | none => simp [read, owner, hr] at ht
+  | some r =>
+    simp only [read, owner, hr, bind, Option.bind_some] at ht
+    split at ht
+    · cases hk : DescriptorTerminal.kindAt m f.descriptor with
+      | none => simp [hk] at ht
+      | some κ =>
+        simp only [hk, Option.bind_some, Context.terminalRead, ownerRow, Row.slack] at ht
+        have hchild := (κ.terminalRequest (K := 0)).terminalChild_eq_some _ _ _ rounds N _ _ _ _ ht
+        exact Desc.terminalReadCall_modulus _ _ _ rounds N _ _ _ _ hchild
+    · simp at ht
+
 /-- A present terminal record consumes at least its selected group's slack. Its encoding
 and a stack delimiter are charged to that slack, including when a predecessor guesses it. -/
 theorem TerminalFrame.read_charge (p : EstimatorParams) (rounds N : ℕ) :
@@ -1767,6 +1785,18 @@ stored with its first completion at the head. -/
 def TerminalFrame.replay (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
     (frames : List TerminalFrame) : Option (Context m) :=
   frames.foldr (replayStep p rounds N) (some root)
+
+private theorem TerminalFrame.replay_modulus (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) {frames : List TerminalFrame} {target : Context m}
+    (h : replay p rounds N root frames = some target) : target.modulus = root.modulus := by
+  induction frames generalizing target with
+  | nil => cases h; rfl
+  | cons f older ih =>
+    change replayStep p rounds N f (replay p rounds N root older) = _ at h
+    obtain ⟨parent, hp, hn⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨call, ht, he⟩ := Option.bind_eq_some_iff.mp hn
+    cases he
+    exact ih (target := parent) hp
 
 /-- The active stack reconstructs a context from the supplied root. -/
 def TerminalFrame.Replays (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
@@ -1869,6 +1899,30 @@ private theorem TerminalFrame.searchAt_spec (m walk N : ℕ) (q : KeptVisitInput
         cases forward <;> simpa using h
       simp only [searchAt, Option.elim_some, ite_eq_right hinvalid,
         Tour.after_of_not_mem hnot, Tour.go]
+
+private theorem TerminalFrame.unpopStack_cursor_lt
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    {older : List TerminalFrame} {f : TerminalFrame} {x y : ℕ} {frames : List TerminalFrame}
+    (h : unpopStack p rounds N root older f y = some (x, frames)) :
+    x < root.modulus := by
+  obtain ⟨parent, hp, hn⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨z, hz, he⟩ := Option.bind_eq_some_iff.mp hn
+  obtain ⟨call, ht, hu⟩ := Option.bind_eq_some_iff.mp hz
+  cases he
+  rw [← replay_modulus p rounds N root hp, ← read_modulus p rounds N ht]
+  exact call.endpoint.unresolve_lt hu
+
+private theorem TerminalFrame.popStack_cursor_lt
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    {older : List TerminalFrame} {f : TerminalFrame} {x y : ℕ}
+    (h : popStack p rounds N root (f :: older) x = some (y, older)) :
+    y < root.modulus := by
+  obtain ⟨parent, hp, hn⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨z, hz, he⟩ := Option.bind_eq_some_iff.mp hn
+  obtain ⟨call, ht, hfilter⟩ := Option.bind_eq_some_iff.mp hz
+  cases he
+  rw [← replay_modulus p rounds N root hp, ← read_modulus p rounds N ht]
+  exact of_decide_eq_true (Option.filter_eq_some_iff.mp hfilter).2
 
 private theorem TerminalFrame.unpopStack_spec (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} {f : TerminalFrame}
@@ -2064,6 +2118,7 @@ theorem TerminalFrame.replay_charge (p : EstimatorParams) (rounds N : ℕ) :
     ∃ C : ℕ, ∀ {root target : Context m} {frames : List TerminalFrame},
       root.ValidGroup → replay p rounds N root frames = some target →
       target.ValidGroup ∧
+        (target.query.getD ⟨0, 0, 0⟩).budget ≤ (root.query.getD ⟨0, 0, 0⟩).budget ∧
         (encList encTerminalFrame frames).length +
           C * (target.query.getD ⟨0, 0, 0⟩).budget ≤ C * (root.query.getD ⟨0, 0, 0⟩).budget := by
   obtain ⟨C, hC⟩ := read_charge (m := m) p rounds N
@@ -2078,7 +2133,7 @@ theorem TerminalFrame.replay_charge (p : EstimatorParams) (rounds N : ℕ) :
     obtain ⟨call, hcall, he⟩ := Option.bind_eq_some_iff.mp hread
     have he := Option.some.inj he
     subst target
-    obtain ⟨hvalid, hspace⟩ := ih hp
+    obtain ⟨hvalid, hclock, hspace⟩ := ih hp
     cases hr : parent.row with
     | none => simp [read, owner, hr] at hcall
     | some row =>
@@ -2088,12 +2143,57 @@ theorem TerminalFrame.replay_charge (p : EstimatorParams) (rounds N : ℕ) :
       have hc := Nat.mul_le_mul_left 2 hrecord
       rw [← Nat.mul_assoc 2 C, Nat.mul_add] at hc
       simp only [Context.query, hr, Option.map_some, Option.getD_some] at hspace
-      refine ⟨?_, ?_⟩
+      refine ⟨?_, ?_, ?_⟩
       · simp [Context.ValidGroup, Row.ofCall, groups]
+      · simp only [Context.query, hr, Option.map_some, Option.getD_some, Row.ofCall] at hclock ⊢
+        omega
       · simp only [encList_cons, List.length_append, length_frame,
           Context.query, Option.map_some, Option.getD_some, Row.ofCall]
         omega
 
+
+private theorem TerminalFrame.stack_charge (p : EstimatorParams) (rounds N : ℕ) :
+    ∃ C D : ℕ, ∀ {root : Context m} {stack : List TerminalFrame},
+      root.ValidGroup → Replays p rounds N root stack →
+      let total := stackClock p rounds N root []
+      let clock := stackClock p rounds N root stack
+      (encList encTerminalFrame stack).length + C * clock ≤ C * total ∧ clock ≤ total ∧
+        ∀ i ∈ stackCandidates p rounds N root stack,
+          (encTerminalFrame i).length ≤ D * (clock + 1) := by
+  obtain ⟨C, hC⟩ := replay_charge (m := m) p rounds N
+  obtain ⟨D, hD⟩ := candidate_charge m p.walk N
+  refine ⟨C, D, fun {root stack} hg hf => ?_⟩
+  obtain ⟨ctx, hctx⟩ := hf
+  obtain ⟨hgroup, hclock_le, hstack⟩ := hC hg hctx
+  let clock := stackClock p rounds N root stack
+  let total := stackClock p rounds N root []
+  let size := (encList encTerminalFrame stack).length
+  have hclock : clock = (ctx.query.getD ⟨0, 0, 0⟩).budget := by
+    unfold clock stackClock stackQuery
+    rw [hctx, Option.bind_some]
+    cases ctx.query <;> rfl
+  have htotal : total = (root.query.getD ⟨0, 0, 0⟩).budget := by
+    unfold total stackClock stackQuery
+    change ((root.query.map KeptVisitInput.budget).getD 0) = _
+    cases root.query <;> rfl
+  have hspent : size + C * clock ≤ C * total := by
+    rw [hclock, htotal]
+    exact hstack
+  have hcand : ∀ i ∈ stackCandidates p rounds N root stack,
+      (encTerminalFrame i).length ≤ D * (clock + 1) := by
+    intro i hi
+    cases hr : ctx.row with
+    | none => simp [stackCandidates, stackQuery, hctx, Context.query, hr] at hi
+    | some row =>
+      simp only [stackCandidates, stackQuery, hctx, Option.bind_some, Context.query, hr,
+        Option.map_some, Option.elim_some] at hi
+      have hbits := hD (hgroup row (Option.mem_def.mpr hr)) hi
+      have hslack := dyadicSlack_groups_le row.query.budget (row.query.producingGroup - i.groupLag)
+      change i.slack row.query ≤ row.query.budget + 1 at hslack
+      have hm := Nat.mul_le_mul_left D hslack
+      simp only [hclock, Context.query, hr, Option.map_some, Option.getD_some]
+      omega
+  exact ⟨hspent, hclock.trans_le (hclock_le.trans_eq htotal.symm), hcand⟩
 
 /-- A legal completion frame fits in the initial table clock plus its two bounded binary
 counters. The surviving stack is charged to spent clock, and a guessed candidate to
@@ -2106,46 +2206,20 @@ theorem TerminalFrame.completionFrame_charge (p : EstimatorParams) (rounds N : �
         C * stackClock p rounds N root f.node ≤
         22 + 4 * (encNat (K + 1)).length + C * stackClock p rounds N root [] +
           D * (stackClock p rounds N root f.node + 1) := by
-  obtain ⟨C, hC⟩ := replay_charge (m := m) p rounds N
-  obtain ⟨D, hD⟩ := candidate_charge m p.walk N
+  obtain ⟨C, D, hCD⟩ := stack_charge (m := m) p rounds N
   refine ⟨2 * C, D, fun {root K f} hg hf => ?_⟩
-  obtain ⟨ctx, hctx⟩ := hf.node
-  obtain ⟨hgroup, hstack⟩ := hC hg hctx
   let clock := stackClock p rounds N root f.node
   let total := stackClock p rounds N root []
   let size := (encList encTerminalFrame f.node).length
-  have hclock : clock = (ctx.query.getD ⟨0, 0, 0⟩).budget := by
-    unfold clock stackClock stackQuery
-    rw [hctx, Option.bind_some]
-    cases ctx.query <;> rfl
-  have htotal : total = (root.query.getD ⟨0, 0, 0⟩).budget := by
-    unfold total stackClock stackQuery
-    change ((root.query.map KeptVisitInput.budget).getD 0) = _
-    cases root.query <;> rfl
-  have hspent : size + C * clock ≤ C * total := by
-    rw [hclock, htotal]
-    exact hstack
-  have hcand : ∀ i ∈ (completionTour p rounds N root).cands f.node,
-      (encTerminalFrame i).length ≤ D * (clock + 1) := by
-    intro i hi
-    change i ∈ stackCandidates p rounds N root f.node at hi
-    cases hr : ctx.row with
-    | none => simp [stackCandidates, stackQuery, hctx, Context.query, hr] at hi
-    | some row =>
-      simp only [stackCandidates, stackQuery, hctx, Option.bind_some, Context.query, hr,
-        Option.map_some, Option.elim_some] at hi
-      have hbits := hD (hgroup row (Option.mem_def.mpr hr)) hi
-      have hslack := dyadicSlack_groups_le row.query.budget (row.query.producingGroup - i.groupLag)
-      change i.slack row.query ≤ row.query.budget + 1 at hslack
-      have hm := Nat.mul_le_mul_left D hslack
-      simp only [hclock, Context.query, hr, Option.map_some, Option.getD_some]
-      omega
+  obtain ⟨hspent, _, hcand⟩ := hCD hg hf.node
+  change size + C * clock ≤ C * total at hspent
   have hlen := hf.length_encFrame_le (encList encTerminalFrame) encTerminalFrame
     size (D * (clock + 1)) le_rfl hcand
   have hcharge := Nat.mul_le_mul_left 2 hspent
   rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc] at hcharge
   change _ + 2 * C * clock ≤ 22 + 4 * (encNat (K + 1)).length +
     2 * C * total + D * (clock + 1)
+  dsimp only [clock, total, size] at hcharge hlen ⊢
   omega
 
 section Space
@@ -4581,6 +4655,22 @@ private theorem ExactOrigin.move_valid {origin : ExactOrigin} {x y q : ℕ}
       exact ((Desc.ofNat m N r.slack r.query.ordinal).exactVisit_bounds F a
         {p with roof := c.roof} r.task N r.query.budget r.slack c.modulus r.environment x h).2
 
+private theorem ExactOrigin.move_source_target_lt {origin : ExactOrigin} {x y q : ℕ}
+    (h : origin.move F a p rounds N root none x = (some q, y)) :
+    x < F.dim a ∧ y < F.dim a := by
+  cases hc : origin.context p rounds N root with
+  | none => simp [move, hc] at h
+  | some c =>
+    cases hr : c.row with
+    | none => simp [move, hc, hr] at h
+    | some r =>
+      simp only [move, hc, hr, Option.bind_some, Option.map_some, Option.elim_some,
+        Option.elim_none] at h
+      have hb := (Desc.ofNat m N r.slack r.query.ordinal).exactVisit_outPort F a
+        {p with roof := c.roof} r.task N r.query.budget r.slack c.modulus r.environment x h
+      obtain ⟨hx, _, hy, _⟩ := F.bounds_of_outPortNat_eq_some a hb
+      exact ⟨hx, hy⟩
+
 /-- Reconstruct the leaf owner in the common register budget and run the paired base
 read with the original input read-only. The unary clock pays for the chosen group's
 descriptor word. -/
@@ -5230,6 +5320,102 @@ private theorem completion_replays {frames : List TerminalFrame} {f : TerminalFr
   | none => simp [TerminalFrame.stackCandidates, TerminalFrame.stackQuery, hp] at h
   | some ctx => exact ⟨ctx, hp⟩
 
+private def records : Node → List TerminalFrame
+  | .source o | .arrived o _ => o.stack
+  | .complete stack => stack
+
+private theorem replays_of_legal {k : Node} (hk : Legal F p rounds N root k) :
+    TerminalFrame.Replays p rounds N root (records k) := by
+  cases k with
+  | source => exact completion_replays p rounds N root hk
+  | arrived => exact completion_replays p rounds N root hk.1
+  | complete => exact hk
+
+private theorem register_charge :
+    ∃ C D : ℕ, ∀ {k : Node}, root.ValidGroup → Legal F p rounds N root k →
+      let total := TerminalFrame.stackClock p rounds N root []
+      let port := (encNat F.dIn).length
+      (encNode k).length ≤ 4 * (C * total) + 2 * (D * (total + 1)) + port + 5 ∧
+        ∀ i ∈ candidates p rounds N F.dIn root k,
+          (encCandidate i).length ≤ 2 * (D * (total + 1)) + port + 3 := by
+  obtain ⟨C, D, hCD⟩ := TerminalFrame.stack_charge (m := m) p rounds N
+  refine ⟨C, D, fun {k} hg hk => ?_⟩
+  let total := TerminalFrame.stackClock p rounds N root []
+  let clock := TerminalFrame.stackClock p rounds N root (records k)
+  obtain ⟨hs, hc, hi⟩ := hCD hg (replays_of_legal F p rounds N root hk)
+  change (encList encTerminalFrame (records k)).length + C * clock ≤ C * total at hs
+  have hb (f : TerminalFrame) (h : f ∈ TerminalFrame.stackCandidates p rounds N root (records k)) :
+      (encTerminalFrame f).length ≤ D * (total + 1) :=
+    (hi f h).trans (Nat.mul_le_mul_left D (Nat.succ_le_succ hc))
+  change (encNode k).length ≤ 4 * (C * total) + 2 * (D * (total + 1)) +
+    (encNat F.dIn).length + 5 ∧
+    ∀ i ∈ candidates p rounds N F.dIn root k,
+      (encCandidate i).length ≤ 2 * (D * (total + 1)) + (encNat F.dIn).length + 3
+  constructor
+  · cases k with
+    | source o =>
+      have h := hb o.leaf hk
+      simp only [encNode_apply, encNodePayload, encNode_toSum, length_encSum, encExactOrigin_apply,
+        encExactOriginFields, length_encPair, Sum.elim_inl]
+      change (encList encTerminalFrame o.stack).length + C * clock ≤ C * total at hs
+      omega
+    | arrived o q =>
+      have h := hb o.leaf hk.1
+      have hq := length_encNat_mono hk.2.le
+      simp only [encNode_apply, encNodePayload, encNode_toSum, length_encSum, encExactOrigin_apply,
+        encExactOriginFields, length_encPair, Sum.elim_inl, Sum.elim_inr]
+      change (encList encTerminalFrame o.stack).length + C * clock ≤ C * total at hs
+      omega
+    | complete stack =>
+      simp only [encNode_apply, encNodePayload, encNode_toSum, length_encSum, Sum.elim_inr]
+      change (encList encTerminalFrame stack).length + C * clock ≤ C * total at hs
+      omega
+  · intro i hm
+    cases k with
+    | source => cases hm
+    | arrived =>
+      have he : i = .source := by simpa [candidates] using hm
+      subst i
+      simp [encCandidate_apply, encCandidatePayload, encCandidate_toSum, encUnit]
+    | complete stack =>
+      cases i with
+      | source => simp [candidates, block_eq, List.mem_flatMap, List.mem_map] at hm
+      | completion f =>
+        have hf := hb f (candidates_completion_iff.mp hm)
+        simp only [encCandidate_apply, encCandidatePayload, encCandidate_toSum, length_encSum,
+          Sum.elim_inl, Sum.elim_inr]
+        omega
+      | arrival f q =>
+        obtain ⟨hf, hq⟩ := candidates_arrival_iff.mp hm
+        have hbits := hb f hf
+        have hlen := length_encNat_mono hq.le
+        simp only [encCandidate_apply, encCandidatePayload, encCandidate_toSum, length_encSum,
+          length_encPair, Sum.elim_inr]
+        omega
+
+/-- A legal frame of the combined tour uses space linear in the initial table clock,
+with extra binary counters for the cap and the incoming ports. -/
+theorem frame_charge (marked : ExactOrigin → Bool) (hg : root.ValidGroup) :
+    ∃ C : ℕ, ∀ {K : ℕ} {f : Tour.Frame Node Candidate},
+      (graph F a p rounds N root marked).toControl.Legal (Legal F p rounds N root) K f →
+      (encFrame f).length ≤ 35 + 4 * (encNat (K + 1)).length +
+        3 * (encNat F.dIn).length + C * (TerminalFrame.stackClock p rounds N root [] + 1) := by
+  obtain ⟨C, D, hCD⟩ := register_charge F p rounds N root
+  refine ⟨8 * C + 6 * D, fun {K f} hf => ?_⟩
+  obtain ⟨hn, hi⟩ := hCD hg hf.node
+  have h := hf.length_encFrame_le encNode encCandidate _ _ hn hi
+  let total := TerminalFrame.stackClock p rounds N root []
+  let port := (encNat F.dIn).length
+  change (encFrame f).length ≤ 22 + 4 * (encNat (K + 1)).length +
+    2 * (4 * (C * total) + 2 * (D * (total + 1)) + port + 5) +
+    (2 * (D * (total + 1)) + port + 3) at h
+  change _ ≤ 35 + 4 * (encNat (K + 1)).length + 3 * port +
+    (8 * C + 6 * D) * (total + 1)
+  have hc : 8 * (C * total) ≤ 8 * (C * (total + 1)) :=
+    Nat.mul_le_mul_left 8 (Nat.mul_le_mul_left C (Nat.le_succ total))
+  rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc]
+  omega
+
 private theorem source_step {o : ExactOrigin} {x y : ℕ} {k : Node}
     (h : step F a p rounds N root (x, .source o) = some (y, k)) :
     ∃ q, o.move F a p rounds N root none x = (some q, y) ∧ k = .arrived o q := by
@@ -5373,20 +5559,246 @@ theorem arrival_pre_of_port_ge (marked : ExactOrigin → Bool) (origin : ExactOr
     have hread := (arrival_pre F a p rounds N root h).1
     exact (Nat.not_lt_of_ge hq (ExactOrigin.move_valid F a p rounds N root hread).2).elim
 
+private def moveReply (move : Option (ℕ × Node)) (x : ℕ) : Answer × ℕ :=
+  move.elim (none, x) fun (y, k) => (some (.inr k), y)
+
+private def completedReply (r : TerminalFrame.CompletionAnswer × ℕ) : Answer × ℕ :=
+  (r.1.map (Sum.map id Node.complete), r.2)
+
+private theorem completedReply_eq (move : Option (ℕ × List TerminalFrame)) (x : ℕ) :
+    completedReply (TerminalFrame.completionAnswer move x) = moveReply (completeResult move) x := by
+  rcases move with _ | ⟨y, k⟩ <;> rfl
+
+private def exactReply (origin : ExactOrigin) (incoming : Option ℕ)
+    (r : Option ℕ × ℕ) (x : ℕ) : Answer × ℕ :=
+  moveReply (r.1.map fun q => (r.2, incoming.elim (.arrived origin q) (fun _ => .source origin))) x
+
 /-- Answer the tour's steps and inverse probes, keeping the cursor unchanged on rejection. -/
 noncomputable def oracle (q : Option Query) (x : ℕ) : Answer × ℕ :=
-  (q.bind fun q => q.candidate.elim (step F a p rounds N root (x, q.node))
-    (pre F a p rounds N root (x, q.node))).elim (none, x) fun (y, k) => (some (.inr k), y)
+  moveReply (q.bind fun q => q.candidate.elim (step F a p rounds N root (x, q.node))
+    (pre F a p rounds N root (x, q.node))) x
 
 /-- Low-level graph queries realize the controller's transitions. -/
 theorem graph_oracle (marked : ExactOrigin → Bool) :
     (graph F a p rounds N root marked).Oracle (Legal F p rounds N root) (fun _ => True)
       (oracle F a p rounds N root) := by
   have h (move : Option (ℕ × Node)) (x : ℕ) :
-      let r : Answer × ℕ := move.elim (none, x) fun (y, k) => (some (.inr k), y)
+      let r := moveReply move x
       (Tour.answerNode (some r.1)).map (r.2, ·) = move ∧ (move = none → r.2 = x) := by
-    rcases move with _ | ⟨y, k⟩ <;> simp [Tour.answerNode]
+    rcases move with _ | ⟨y, k⟩ <;> simp [moveReply, Tour.answerNode]
   exact ⟨fun _ => rfl, fun _ _ _ => h _ _, fun _ _ => h _ _⟩
+
+/-- The encoded request and reply of a suspended legal tour step fit a common bound
+linear in the initial table clock. A rejected request carries no node in its reply. -/
+theorem savedQuery_charge (marked : ExactOrigin → Bool) (hg : root.ValidGroup) :
+    ∃ C : ℕ, ∀ {K : ℕ} {f : Tour.Frame Node Candidate} {q : Option Query},
+      (graph F a p rounds N root marked).toControl.Saves (Legal F p rounds N root) K f q →
+      let W := 16 + 3 * (encNat F.dIn).length +
+        C * (TerminalFrame.stackClock p rounds N root [] + 1)
+      (encRequest q).length ≤ W ∧
+        ∀ x, (encAnswer (oracle F a p rounds N root q x).1).length ≤ W := by
+  obtain ⟨C, D, hCD⟩ := register_charge F p rounds N root
+  refine ⟨8 * C + 6 * D, fun {K f q} h => ?_⟩
+  let total := TerminalFrame.stackClock p rounds N root []
+  let port := (encNat F.dIn).length
+  let node := 4 * (C * total) + 2 * (D * (total + 1)) + port + 5
+  let index := 2 * (D * (total + 1)) + port + 3
+  have hc : 8 * (C * total) ≤ 8 * (C * (total + 1)) :=
+    Nat.mul_le_mul_left 8 (Nat.mul_le_mul_left C (Nat.le_succ total))
+  have hW : 2 * node + index + 3 ≤ 16 + 3 * port + (8 * C + 6 * D) * (total + 1) := by
+    dsimp only [node, index]
+    rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc]
+    omega
+  have hnode {k : Node} (hk : Legal F p rounds N root k) : (encNode k).length ≤ node :=
+    (hCD hg hk).1
+  have hindex {i : Candidate} (hi : i ∈ (graph F a p rounds N root marked).cands f.node) :
+      (encCandidate i).length ≤ index :=
+    (hCD hg h.1.node).2 i hi
+  constructor
+  · refine Nat.le_trans ?_ hW
+    rcases h.2 with hq | ⟨i, hi, hq⟩ | ⟨_, hq⟩
+    · subst q
+      change 0 ≤ _
+      exact Nat.zero_le _
+    · have hnode' := hnode h.1.node
+      have hi' := hindex (h.1.sub i (.inr hi))
+      subst q
+      change (encOption encQuery (some ⟨f.node, some i⟩)).length ≤ _
+      simp only [encOption_some, List.length_cons, encQuery_apply, encQueryFields, length_encPair]
+      omega
+    · have hnode' := hnode h.1.node
+      subst q
+      change (encOption encQuery (some ⟨f.node, none⟩)).length ≤ _
+      simp only [encOption_some, encOption_none, List.length_cons, List.length_nil, encQuery_apply,
+        encQueryFields, length_encPair]
+      omega
+  · intro x
+    let move := q.bind fun v => v.candidate.elim (step F a p rounds N root (x, v.node))
+      (pre F a p rounds N root (x, v.node))
+    have hvalid {y : ℕ} {k : Node} (hr : move = some (y, k)) : Legal F p rounds N root k := by
+      have hs := graph_sound F a p rounds N root marked
+      rcases h.2 with hq | ⟨i, hi, hq⟩ | ⟨_, hq⟩
+      · subst q
+        change (none : Option (ℕ × Node)) = some (y, k) at hr
+        cases hr
+      · subst q
+        exact (hs.pre_legal (y := (x, f.node)) (x := (y, k)) h.1.node trivial (h.1.sub i (.inr hi))
+          hr).1
+      · subst q
+        exact (hs.step_legal (x := (x, f.node)) (y := (y, k)) h.1.node trivial hr).1
+    refine Nat.le_trans ?_ hW
+    change (encAnswer (moveReply move x).1).length ≤ _
+    cases hr : move with
+    | none =>
+      change 0 ≤ _
+      exact Nat.zero_le _
+    | some result =>
+      obtain ⟨y, k⟩ := result
+      have hlen := hnode (hvalid hr)
+      change (encOption (encSum encNat encNode) (some (.inr k))).length ≤ _
+      simp only [encOption_some, List.length_cons, length_encSum, Sum.elim_inr]
+      omega
+
+section OracleSpace
+
+variable {β : Type} {e : β ↪ List Bool} {B : β → ℕ}
+
+private theorem budget_reply {k : β → Node} {x : β → ℕ}
+    (hk : ComputableInSpace k e encNode B) (hx : ComputableInSpace x e encNat B) :
+    ComputableInSpace (fun v => (some (.inr (k v)), x v))
+      e (encPair encAnswer encNat) B :=
+  budget_prod (budget_optionSome (budget_sumInr (encB := encNat) hk)) hx
+
+private theorem budget_completedReply {r : β → TerminalFrame.CompletionAnswer × ℕ}
+    (hr : ComputableInSpace r e (encPair TerminalFrame.encCompletionAnswer encNat) B) :
+    ComputableInSpace (fun v => completedReply (r v)) e (encPair encAnswer encNat) B := by
+  let en := encList encTerminalFrame
+  have ha := optionElim (encE := encAnswer) none
+    (sumElim (budget_optionSome (budget_sumInl (encC := encNode)
+      (budget_id (enc := encNat) (.refl _))))
+      (budget_optionSome (budget_sumInr (encB := encNat)
+        (encNode_complete_inSpace (budget_id (enc := en) (.refl _))))))
+  exact (budget_prod (budget_comp_linear ha hr.fst') hr.snd').of_enc_eq fun v => by
+    rcases r v with ⟨_ | (_ | _), _⟩ <;> rfl
+
+private theorem budget_exactReply {o : β → ExactOrigin} {incoming : β → Option ℕ}
+    {r : β → Option ℕ × ℕ} {x : β → ℕ}
+    (ho : ComputableInSpace o e encExactOrigin B)
+    (hi : ComputableInSpace incoming e (encOption encNat) B)
+    (hr : ComputableInSpace r e PairedTimeLayerFamily.encExactMove B)
+    (hx : ComputableInSpace x e encNat B) :
+    ComputableInSpace (fun v => exactReply (o v) (incoming v) (r v) (x v))
+      e (encPair encAnswer encNat) B := by
+  let hnew := encNode_arrived_inSpace ho (budget_optionGetD 0 hr.fst')
+  let hnode := budget_ite (budget_optionIsSome hi) (encNode_source_inSpace ho)
+    (hnew.weaken ((BigOLe.refl B).add (.refl B)))
+  refine (budget_ite (budget_optionIsSome hr.fst') (budget_reply hnode hr.snd')
+    (budget_prod (budget_const none) hx)).of_enc_eq ?_
+  intro v
+  rcases r v with ⟨_ | _, _⟩ <;> cases incoming v <;> rfl
+
+/-- Dispatch the terminal tour's forward and inverse requests using the replayed row
+and the native paired port operations. Malformed query tags and rejected edges preserve
+the cursor. The original input remains read-only. -/
+theorem budget_oracle {ρ : Type} {er : ρ ↪ List Bool} {S : ρ × α → ℕ}
+    (depth : ℕ) {init : ρ × α → Context m}
+    {request : ρ × α → Option Query} {cursor : ρ × α → ℕ}
+    (hc : ComputableInSpace init (encPair er enc) encContext S)
+    (hq : ComputableInSpace request (encPair er enc) encRequest S)
+    (hx : ComputableInSpace cursor (encPair er enc) encNat S)
+    (hcover : CoversContext er enc S) (hinput : (fun x => Nat.log2 (enc x.2).length) ≼ S)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+    (hkind : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => oracle F x.2 p rounds N (init x) (request x) (cursor x))
+      (encPair er enc) (encPair encAnswer encNat) S := by
+  let hk := budget_optionGetD ⟨.complete [], none⟩ hq
+  let hn := encQuery_node_budget hk
+  let hi := encQuery_candidate_budget hk
+  let hi' := budget_optionGetD .source hi
+  let hforward := budget_boolNot (budget_optionIsSome hi)
+  let hcomplete := budget_comp_linear encNode_complete_field0?_inSpace hn
+  let hsource := budget_comp_linear encNode_source_field0?_inSpace hn
+  let harrived := budget_comp_linear encNode_arrived_payload?_inSpace hn
+  let hcomp := budget_comp_linear encCandidate_completion_field0?_inSpace hi'
+  let harr := budget_comp_linear encCandidate_arrival_payload?_inSpace hi'
+  let hsrc := budget_comp_linear encCandidate_source_matches_inSpace hi'
+  let he := budget_optionGetD ⟨⟨[], ⟨0, 0⟩⟩, 0⟩ harrived
+  let hf := budget_optionGetD [] hcomplete
+  let hcompletion := budget_optionSome (TerminalFrame.encCompletionMove_mk_budget hf hcomp)
+  let hdone := budget_completedReply (TerminalFrame.budget_completionOracle p rounds N depth
+    hc hcompletion hx hN hdepth henv hgroup hkind)
+  let hexactOrigin := budget_ite hforward (budget_optionGetD ⟨[], ⟨0, 0⟩⟩ hsource) he.fst'
+  let hport := budget_ite hforward (budget_const none) (budget_optionSome he.snd')
+  let hexact := budget_exactReply hexactOrigin hport
+    (ExactOrigin.budget_move F p rounds N depth hc hexactOrigin hport hx
+      hcover hinput hN hdepth henv hgroup hkind) hx
+  let haccepted := encNode_complete_inSpace (encExactOrigin_stack_budget he.fst')
+  let har := budget_optionGetD (⟨0, 0⟩, 0) harr
+  let hguessed := encNode_arrived_inSpace (encExactOrigin_mk_budget hf har.fst') har.snd'
+  let hguess := budget_reply (hguessed.weaken ((BigOLe.refl S).add (.refl S))) hx
+  let hstay := budget_prod (budget_const (encB := encAnswer) none) hx
+  let hfromComplete := budget_ite (budget_boolOr hforward (budget_optionIsSome hcomp)) hdone
+    (budget_ite (budget_optionIsSome harr) hguess hstay)
+  let hfromOther := budget_ite (budget_boolAnd hforward (budget_optionIsSome harrived))
+    (budget_reply haccepted hx)
+    (budget_ite (budget_boolOr (budget_boolAnd hforward (budget_optionIsSome hsource))
+      (budget_boolAnd hsrc (budget_optionIsSome harrived))) hexact hstay)
+  refine (budget_ite (budget_optionIsSome hq)
+    (budget_ite (budget_optionIsSome hcomplete) hfromComplete hfromOther) hstay).of_enc_eq ?_
+  intro x
+  rcases request x with _ | ⟨node, candidate⟩
+  · rfl
+  · rcases node with o | ⟨o, q⟩ | stack
+    · rcases candidate with _ | (i | f | ⟨f, i⟩) <;> rfl
+    · rcases candidate with _ | (i | f | ⟨f, i⟩) <;> rfl
+    · rcases candidate with _ | (i | f | ⟨f, i⟩)
+      · exact congrArg (encPair encAnswer encNat)
+          (completedReply_eq (TerminalFrame.popStack p rounds N (init x) stack (cursor x))
+            (cursor x)).symm
+      · rfl
+      · exact congrArg (encPair encAnswer encNat)
+          (completedReply_eq (TerminalFrame.unpopStack p rounds N (init x) stack f (cursor x))
+            (cursor x)).symm
+      · rfl
+
+end OracleSpace
+
+/-- Both directions keep the shared cursor in the ambient field, even when a query
+is fabricated or a base edge is rejected. -/
+theorem oracle_cursor_lt (hP : F.dim a ≤ root.modulus) {x : ℕ} (hx : x < root.modulus)
+    (query : Option Query) : (oracle F a p rounds N root query x).2 < root.modulus := by
+  suffices h : ∀ {y k}, query.bind (fun q => q.candidate.elim
+        (step F a p rounds N root (x, q.node)) (pre F a p rounds N root (x, q.node))) =
+        some (y, k) → y < root.modulus by
+    unfold oracle moveReply
+    generalize he : (query.bind fun q => q.candidate.elim
+      (step F a p rounds N root (x, q.node)) (pre F a p rounds N root (x, q.node))) = move
+    rcases move with _ | ⟨y, k⟩
+    · exact hx
+    · exact h he
+  intro y k h
+  rcases query with _ | ⟨node, candidate⟩
+  · cases h
+  · rcases node with o | ⟨o, q⟩ | stack
+    · rcases candidate with _ | (_ | _ | _)
+      · obtain ⟨_, he, _⟩ := source_step F a p rounds N root h
+        exact (ExactOrigin.move_source_target_lt F a p rounds N root he).2.trans_le hP
+      all_goals cases h
+    · rcases candidate with _ | (_ | _ | _)
+      · cases h; exact hx
+      · obtain ⟨he, _⟩ := arrival_pre F a p rounds N root h
+        exact (ExactOrigin.move_source_target_lt F a p rounds N root he).1.trans_le hP
+      all_goals cases h
+    · rcases candidate with _ | (_ | f | _)
+      · obtain ⟨older, hmove, _⟩ := completeResult_eq_some_iff.mp h
+        obtain ⟨f, he, _⟩ := (TerminalFrame.popStack_eq_some_iff p rounds N root).mp hmove
+        subst stack
+        exact TerminalFrame.popStack_cursor_lt p rounds N root hmove
+      · cases h
+      · obtain ⟨earlier, hmove, _⟩ := completeResult_eq_some_iff.mp h
+        exact TerminalFrame.unpopStack_cursor_lt p rounds N root hmove
+      · cases h; exact hx
 
 private theorem source_below (marked : ExactOrigin → Bool) (x : ℕ) (o : ExactOrigin) :
     (graph F a p rounds N root marked).Below 1 (x, .source o) :=
