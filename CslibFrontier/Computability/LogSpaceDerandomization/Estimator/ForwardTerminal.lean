@@ -16235,14 +16235,58 @@ private theorem groupRankController_saves (m l K N rate : ℕ) (threshold : Bool
         omega
     · exact hs.elim
 
+private theorem finalRankController_target {m K rate : ℕ} {statistic : Bool} {i : Parameters m K}
+    {z : (finalRankController m K rate statistic).Z} {req : Route K}
+    (ht : i.signalRead.place ≤ rate * i.row.query.slack)
+    (hs : (finalRankController m K rate statistic).Saves i z req) :
+    req = .inl (.inr none) ∨
+      if statistic then
+        ∃ c j, c < NormalizedMoments.compatibleCapacity K 1 0 ∧ j ≤ i.signalRead.place + 4 ∧
+          req = clampedReadRoute (some c) ⟨0, j⟩ true
+      else
+        ∃ j ≤ i.signalRead.place + 20,
+          req = clampedReadRoute none ⟨0, j⟩ true ∨ req = finalRankRoute true j := by
+  obtain ⟨_, _, _, q, hsave, hroute⟩ := (finalRankController_saves m K rate).choose_spec hs
+  cases hq : IndexedDigitOffset.decodeRequest i.signalRead.place q with
+  | none => exact Or.inl (by simpa only [finalRankAsk, hq, Option.elim_none] using hroute)
+  | some address =>
+    obtain ⟨c, j⟩ := address
+    cases statistic with
+    | false =>
+      change finalRankMaximumProc.Saves (i.finalRankPlace rate) z q at hsave
+      have hp : i.finalRankPlace rate = i.signalRead.place := Nat.min_eq_left ht
+      rw [hp] at hsave
+      obtain ⟨_, hj⟩ := (finalRankMaximumProc_saves hsave).2 c j hq
+      refine .inr ⟨j, hj, ?_⟩
+      by_cases hc : c = 0
+      · exact .inl (by simpa only [finalRankAsk, hq, Option.elim_some, Bool.false_eq_true,
+          ite_false, hc, ite_true] using hroute)
+      · exact .inr (by simpa only [finalRankAsk, hq, Option.elim_some, Bool.false_eq_true,
+          ite_false, hc] using hroute)
+    | true =>
+      change (finalRankStatisticProc K).Saves i.signalRead.place z q at hsave
+      obtain ⟨hc, hj⟩ := (finalRankStatisticProc_saves K hsave).2 c j hq
+      exact .inr ⟨c, j, hc, hj, by simpa only [finalRankAsk, hq, Option.elim_some, ite_true]
+        using hroute⟩
+
 /-- The clamped-row maximum and its retained-statistic subprocedure share the evaluator stack. -/
 def finalRankKind (l N rate : ℕ) (statistic : Bool) :
     (system P l N rate read hread).κ := Sum.inr (.finalRank statistic)
 
+private noncomputable def finalRankOperandDigit {ι : Type} (x : RetentionInputDigits ι)
+    (pos : ℕ → Option ι) (q : Route K) : Dig :=
+  let kept := rankDigits K (NormalizedMoments.compatibleCapacity K 1 0) (x.firstRankOperand pos)
+  match q with
+  | .inr (.inr (.inl .currentDefault, call)) => x.oldDefault call.place
+  | .inr (.inr (.inl (.finalRank true), call)) => kept call.place
+  | .inr (.inr (.inr (.inr ⟨.currentClamp, ordinal⟩), call)) =>
+    x.firstRankOperand pos ordinal call.place
+  | _ => zeroDig
+
 /-- The routed controllers return the prescribed signed digit with restored registers.
 The statistic calls the selected row's entries, and the maximum calls that statistic and
 reads the selected row's default. The lookahead allowance covers both digit readers. -/
-theorem system_finalRank_runsTo (l N rate : ℕ) (statistic : Bool) (t : ℕ)
+private theorem finalRank_runsTo (l N rate : ℕ) (statistic : Bool) (t : ℕ)
     (a : α) (waiting : List (system P l N rate read hread).Frame) (state : ℕ × VertexMemory)
     (oracle : Route K → ℕ × VertexMemory → Reply K × ℕ × VertexMemory)
     {ι : Type} (x : RetentionInputDigits ι) (pos : ℕ → Option ι) {r : Row m}
@@ -16255,17 +16299,12 @@ theorem system_finalRank_runsTo (l N rate : ℕ) (statistic : Bool) (t : ℕ)
     let i := sys.par ((finalRankRoute statistic t, waiting), a)
     let proc := sys.proc (finalRankKind P (hread := hread) l N rate statistic)
     let kept := rankDigits K (NormalizedMoments.compatibleCapacity K 1 0) (x.firstRankOperand pos)
-    (∀ {z}, proc.Saves i z (.inl (.inr none)) →
-      oracle (.inl (.inr none)) state = (.inr zeroDig, state)) →
-    (∀ {z ordinal j}, proc.Saves i z (clampedReadRoute ordinal ⟨0, j⟩ true) →
-      oracle (clampedReadRoute ordinal ⟨0, j⟩ true) state =
-        (.inr (ordinal.elim (x.oldDefault j) (fun k => x.firstRankOperand pos k j)), state)) →
-    (∀ {z j}, proc.Saves i z (finalRankRoute true j) →
-      oracle (finalRankRoute true j) state = (.inr (kept j), state)) →
+    (∀ {z req}, proc.Saves i z req →
+      oracle req state = (.inr (finalRankOperandDigit x pos req), state)) →
     proc.RunsTo i oracle (proc.start i, none) state
       (.inr (if statistic then kept t
         else x.finalRankDigits pos K (NormalizedMoments.compatibleCapacity K 1 0) t), state) := by
-  intro sys i k kept hidle hclamp hstatistic
+  intro sys i k kept hanswer
   let proc := finalRankController m K rate statistic
   let localProc := finalRankLocal m K rate statistic
   have hrow' : i.forward.context.row = some r := hrow
@@ -16277,13 +16316,7 @@ theorem system_finalRank_runsTo (l N rate : ℕ) (statistic : Bool) (t : ℕ)
   have hplace : i.finalRankPlace rate = t := by
     rw [Parameters.finalRankPlace, hr, hreadPlace]
     exact Nat.min_eq_left ((Nat.le_add_right ..).trans ht)
-  let digit (q : Route K) : Dig :=
-    match q with
-    | .inr (.inr (.inl .currentDefault, call)) => x.oldDefault call.place
-    | .inr (.inr (.inl (.finalRank true), call)) => kept call.place
-    | .inr (.inr (.inr (.inr ⟨.currentClamp, ordinal⟩), call)) =>
-      x.firstRankOperand pos ordinal call.place
-    | _ => zeroDig
+  let digit := finalRankOperandDigit (K := K) x pos
   let ideal (q : Route K) (s : ℕ × VertexMemory) := ((.inr (digit q) : Reply K), s)
   let digitsOf (q : Route K) (s : ℕ × VertexMemory) := (digit q, s)
   let read (q : Option IndexedDigitOffset) := digitsOf (finalRankAsk statistic i.signalRead.place q)
@@ -16300,7 +16333,8 @@ theorem system_finalRank_runsTo (l N rate : ℕ) (statistic : Bool) (t : ℕ)
       apply run_finalRankMaximumProc_ofOperands
       · intro selector j
         cases selector <;> simp [read, digitsOf, finalRankAsk, hreadPlace,
-          IndexedDigitOffset.decodeRequest_ofRequest, digit, finalRankRoute, clampedReadRoute]
+          IndexedDigitOffset.decodeRequest_ofRequest, digit, finalRankOperandDigit,
+          finalRankRoute, clampedReadRoute, kept]
       · rfl
     · change ((finalRankStatisticProc K).script i.signalRead.place).run read state = _
       rw [hreadPlace]
@@ -16308,7 +16342,7 @@ theorem system_finalRank_runsTo (l N rate : ℕ) (statistic : Bool) (t : ℕ)
       refine run_finalRankStatisticProc K t state (x.firstRankOperand pos) read ?_ rfl hv
       intro i j
       simp [read, digitsOf, finalRankAsk, hreadPlace,
-        IndexedDigitOffset.decodeRequest_ofRequest, digit, clampedReadRoute]
+        IndexedDigitOffset.decodeRequest_ofRequest, digit, finalRankOperandDigit, clampedReadRoute]
   have he : (proc.script i).run ideal state = (.inr result, state) := by
     simp only [proc, finalRankController, liftRowRead, Proc.script_map, Script.run_bind]
     rw [Proc.run_mapAns _ _ (oracle := digitsOf) (fun _ _ => rfl)]
@@ -16326,27 +16360,7 @@ theorem system_finalRank_runsTo (l N rate : ℕ) (statistic : Bool) (t : ℕ)
   refine (run.congr (Inv := (· = state)) ?_ rfl).1
   intro z req live hs hlive
   subst live
-  obtain ⟨_, _, _, q, _, hroute⟩ := (finalRankController_saves m K rate).choose_spec hs
-  rw [finalRankAsk] at hroute
-  cases hq : IndexedDigitOffset.decodeRequest i.signalRead.place q with
-  | none =>
-    rw [hq] at hroute
-    subst req
-    exact ⟨(hidle hs).symm, rfl⟩
-  | some ij =>
-    obtain ⟨ordinal, place⟩ := ij
-    rw [hq] at hroute
-    cases statistic
-    · by_cases hi : ordinal = 0
-      · simp only [Option.elim_some, Bool.false_eq_true, ↓reduceIte, hi] at hroute
-        subst req
-        exact ⟨(hclamp hs).symm, rfl⟩
-      · simp only [Option.elim_some, Bool.false_eq_true, ↓reduceIte, hi] at hroute
-        subst req
-        exact ⟨(hstatistic hs).symm, rfl⟩
-    · simp only [Option.elim_some, ↓reduceIte] at hroute
-      subst req
-      exact ⟨(hclamp hs).symm, rfl⟩
+  exact ⟨(hanswer hs).symm, rfl⟩
 
 /-- The arithmetic controller for the threshold or first-coordinate rank. -/
 def groupRankKind (l N rate : ℕ) (threshold : Bool) : (system P l N rate read hread).κ :=
@@ -18920,6 +18934,98 @@ private theorem saved_child_occurs
   have he : child = A.step (sys.par ((q, waiting), a)) req :=
     A.par_cons req (q, some ⟨tag, z⟩) waiting
   exact ⟨he.symm, he.symm ▸ (hi.call hk hs).1⟩
+
+/-- The native padded rank is the maximum of the clamped default and the rank
+of the retained coordinates. Its readers stay in the same producing group, with
+24 places of lookahead to cover the maximum and the rank together. -/
+theorem system_finalRank_value (rate t : ℕ) {a : α} {ι : Type}
+    (x : RetentionInputDigits ι) (pos : ℕ → Option ι) {r : Row m}
+    (state : ℕ × VertexMemory)
+    (ht : t + 24 ≤ rate * r.slack)
+    (hv : |Finset.kthLargest K (Finset.range (NormalizedMoments.compatibleCapacity K 1 0))
+      (fun i => streamVal fun j => (x.firstRankOperand pos i j).val)| ≤ 1) :
+    let sys := system (P) l N rate readOperand hoperand
+    let size := NormalizedMoments.compatibleCapacity K 1 0
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((finalRankRoute false t, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      (∀ ordinal j (stack : List sys.Frame), j ≤ t + 24 →
+        (∀ c, ordinal = some c → c < size) →
+        let child := sys.par ((clampedReadRoute ordinal ⟨0, j⟩ true, stack), a)
+        A.Occurs child →
+        child.forward.context.row =
+          some (ordinal.elim r fun c => {r with query := {r.query with ordinal := c}}) →
+        A.value child state =
+          (.inr (ordinal.elim (x.oldDefault j) (fun c => x.firstRankOperand pos c j)), state)) →
+      A.value i state = (.inr (x.finalRankDigits pos K size t), state) := by
+  intro sys size A waiting i hstate hi hrow hclamp
+  let kept := rankDigits K size (x.firstRankOperand pos)
+  have evaluate (statistic : Bool) (place : ℕ) (stack : List sys.Frame)
+      (hplace : place + (if statistic then 4 else 24) ≤ t + 24) :
+      let req := finalRankRoute (K := K) statistic place
+      let i := sys.par ((req, stack), a)
+      A.Occurs i → i.forward.context.row = some r →
+      (statistic = false → ∀ j ≤ place + 20, ∀ tail : List sys.Frame,
+        let child := sys.par ((finalRankRoute true j, tail), a)
+        A.Occurs child → child.forward.context.row = some r →
+        A.value child state = (.inr (kept j), state)) →
+      A.value i state =
+        (.inr (if statistic then kept place else x.finalRankDigits pos K size place), state) := by
+    intro req parent hparent hr hstat
+    let tag := finalRankKind (P) (hread := hoperand) l N rate statistic
+    have hk : A.kind parent = some tag := (A.kind_eq req stack hparent.1).symm.trans rfl
+    have hroom := hplace.trans ht
+    have hr' : parent.row = r := by simp [Parameters.row, hr]
+    have hclock : parent.signalRead.place ≤ rate * parent.row.query.slack := by
+      change place ≤ rate * parent.row.query.slack
+      rw [hr']
+      exact (Nat.le_add_right ..).trans hroom
+    apply A.value_eq_of_runsTo hparent hk hstate
+    apply finalRank_runsTo (P) (hread := hoperand) l N rate statistic place
+      a stack state (fun q => A.value (A.step parent q)) x pos hr hroom hv
+    intro z child hs
+    let pushed : sys.Frame := (req, some ⟨tag, z⟩)
+    obtain ⟨he, hchild⟩ := saved_child_occurs (m := m) (K := K) A hparent hk hs
+    have htarget := finalRankController_target hclock hs
+    rw [he]
+    rcases htarget with rfl | htarget
+    · have hzero := arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+        depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+        rate A (pushed :: stack) _ state hchild hstate (.inl rfl)
+      exact hzero
+    have clamp (ordinal : Option ℕ) (j : ℕ) (hj : j ≤ t + 24)
+        (hc : ∀ c, ordinal = some c → c < size)
+        (ho : A.Occurs (sys.par ((clampedReadRoute ordinal ⟨0, j⟩ true, pushed :: stack), a))) :
+        A.value (sys.par ((clampedReadRoute ordinal ⟨0, j⟩ true, pushed :: stack), a)) state =
+          (.inr (finalRankOperandDigit x pos (clampedReadRoute (K := K) ordinal ⟨0, j⟩ true)),
+            state) := by
+      have hrow' := (system_currentClamped_replay F m l K N b ηBits rounds p
+        widths hw hwidth init hinit depth hN hdepth henv hgroup hkind read hread
+        (hoperand := hoperand) rate (.finalRank statistic) ⟨0, place⟩ ⟨0, j⟩ ordinal
+        a stack pushed rfl hr).2
+      have h := hclamp ordinal j (pushed :: stack) hj hc ho hrow'
+      cases ordinal <;> exact h
+    change (if statistic then _ else _) at htarget
+    cases statistic with
+    | true =>
+      change place + 4 ≤ t + 24 at hplace
+      obtain ⟨c, j, hc, hj, rfl⟩ := htarget
+      exact clamp (some c) j (by change j ≤ place + 4 at hj; omega)
+        (fun _ he => (Option.some.inj he) ▸ hc) hchild
+    | false =>
+      change place + 24 ≤ t + 24 at hplace
+      obtain ⟨j, hj, rfl | rfl⟩ := htarget
+      · exact clamp none j (by change j ≤ place + 20 at hj; omega) (fun _ he => by cases he)
+          hchild
+      · exact hstat rfl j hj (pushed :: stack) hchild hr
+  have hstat (j : ℕ) (hj : j ≤ t + 20) (tail : List sys.Frame)
+      (ho : A.Occurs (sys.par ((finalRankRoute true j, tail), a)))
+      (hr : (sys.par ((finalRankRoute true j, tail), a)).forward.context.row = some r) :
+      A.value (sys.par ((finalRankRoute true j, tail), a)) state = (.inr (kept j), state) := by
+    apply evaluate true j tail (by change j + 4 ≤ t + 24; omega) ho hr
+    intro hf
+    cases hf
+  exact evaluate false t waiting le_rfl hi hrow (fun _ => hstat)
 
 private theorem system_rankOperand_value (rate : ℕ) {a : α} {ι : Type}
     (threshold : Bool) (place : ℕ) (x : RetentionInputDigits ι) (positions : ℕ → Option ι)
