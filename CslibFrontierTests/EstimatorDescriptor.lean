@@ -588,6 +588,7 @@ example (same : Bool) (cat : VertexCatState 1 1) :
     let oracle := candidateEqOracle visit
     let read : ForwardTerminal.Request 1 → (ℕ × VertexCatState 1 1) →
         ForwardTerminal.Reply 1 × ℕ × VertexCatState 1 1
+      | .compare .noop, s => (.inl (.inr (.inr false)), s)
       | .compare q, s => (ForwardTerminal.comparisonReply (oracle q s).1, (oracle q s).2)
       | _, s => (.inl (.inr (.inr false)), s)
     let k := ForwardTerminal.controller 3 0 1 2 0 0 .compare
@@ -602,8 +603,13 @@ example (same : Bool) (cat : VertexCatState 1 1) :
   have hb : decide (endpoint false ≠ none ∧ endpoint false = endpoint true) = same := by
     cases same <;> decide
   rw [hb] at hr
-  exact ⟨rfl, ForwardTerminal.comparison_runs hp (by decide) read oracle (fun _ _ => rfl)
+  refine ⟨rfl, ForwardTerminal.comparison_runs hp (by decide) read oracle ?_
     (4, cat) (4, cat) same hr⟩
+  intro q s
+  cases q with
+  | noop => rfl
+  | valid _ | visit _ =>
+    exact Prod.ext (ForwardTerminal.comparisonAnswer_reply (K := 1) _) rfl
 
 open Cslib.Catalytic in
 -- A comparison phase selects a candidate from the immediate caller. Its action reaches

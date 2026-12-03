@@ -72,6 +72,9 @@ in its producing group. The comparison requests validity and individual catalyti
   scheduled sum of numbered contributions on the same candidate.
   `ContributionStack.system_retention_value` evaluates the guarded retention comparison
   using the half-size and buffered cutoff expressions.
+  `ContributionStack.system_representative_value` selects the first present candidate at
+  each endpoint. `ContributionStack.system_candidateEquality_value` interprets the comparison
+  phases at their selected candidates.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -345,7 +348,8 @@ def comparisonReply (a : Bool × ZMod 2) : Reply K := .inr (comparisonDigit a)
 private def decodeComparison (d : Dig) : Bool × ZMod 2 :=
   (decide (1 ≤ d.val), if d.val = -1 ∨ d.val = 2 then 1 else 0)
 
-private def comparisonAnswer : Reply K → Bool × ZMod 2 :=
+/-- Decode the validity and catalytic bits. Terminal Boolean replies carry a zero catalytic bit. -/
+def comparisonAnswer : Reply K → Bool × ZMod 2 :=
   Sum.elim (fun a => (replyBit a, 0)) decodeComparison
 
 private theorem comparisonAnswer_space (K : ℕ) :
@@ -354,7 +358,8 @@ private theorem comparisonAnswer_space (K : ℕ) :
   sumElim (of_finite (encB := encCandidateEqAnswer) (fun a => (replyBit a, 0)))
     (of_finite (encB := encCandidateEqAnswer) decodeComparison)
 
-private theorem comparisonAnswer_reply (a : Bool × ZMod 2) :
+/-- Decoding a packed comparison reply recovers its validity and catalytic bits. -/
+theorem comparisonAnswer_reply (a : Bool × ZMod 2) :
     comparisonAnswer (comparisonReply (K := K) a) = a := by
   rcases a with ⟨b, bit⟩
   obtain ⟨i, rfl⟩ := ZMod.finEquiv 2 |>.surjective bit
@@ -1852,7 +1857,8 @@ theorem comparison_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context m}
     {p : KeptVisitInput} (hp : c.query = some p) (hv : p.validCandidate m l K N = true)
     (read : Request K → State → Reply K × State)
     (oracle : CandidateEqRequest → State → (Bool × ZMod 2) × State)
-    (hread : ∀ q s, read (.compare q) s = ((comparisonReply (oracle q s).1), (oracle q s).2))
+    (hread : ∀ q s, let reply := read (.compare q) s
+      (comparisonAnswer reply.1, reply.2) = oracle q s)
     (s t : State) (bit : Bool) (hr : (candidateEqProc.script ()).run oracle s = (bit, t)) :
     let k := controller m l K N b ηBits .compare
     k.RunsTo c read (k.start c, none) s (.inl (.inr (.inr bit)), t) := by
@@ -1868,10 +1874,7 @@ theorem comparison_runs {State : Type} {m l K N b ηBits : ℕ} {c : Context m}
     change (Script.mapAsk Request.compare
       ((mapped.script ()).bind fun b => Script.ret (.inl (terminal b) : Reply K))).run read s = _
     rw [Proc.run_mapAsk Request.compare _ (oracle := calls) (fun _ _ => rfl), Script.run_bind]
-    have he q state :
-        (comparisonAnswer (calls q state).1, (calls q state).2) = oracle q state := by
-      simp [calls, hread, comparisonAnswer_reply]
-    rw [(Proc.run_mapAns _ (comparisonAnswer_space K) (oracle := oracle) he () s).trans hr]
+    rw [(Proc.run_mapAns _ (comparisonAnswer_space K) (oracle := oracle) hread () s).trans hr]
     rfl
   have hs := k.runsTo_raw c read s
   rw [hscript] at hs
@@ -5796,6 +5799,16 @@ def contributionKind (l N rate : ℕ) : (system P l N rate read hread).κ := Sum
 /-- The shared evaluator's copy of an ordinary forward controller. -/
 def forwardKind (l N rate : ℕ) (k : P.κ) : (system P l N rate read hread).κ := Sum.inl k
 
+private theorem system_forward_runsTo (l N rate : ℕ) (k : P.κ) {State : Type}
+    {i : Parameters m K} {s : State} {t : Reply K × State}
+    {oracle : Route K → State → Reply K × State}
+    (h : (P.proc k).RunsTo i.forward (fun q => oracle (forwardRoute q))
+      ((P.proc k).start i.forward, none) s t) :
+    let proc := (system P l N rate read hread).proc (forwardKind P (hread := hread) l N rate k)
+    proc.RunsTo i oracle (proc.start i, none) s t :=
+  RawProc.RunsTo.mapAsk (forwardAsk_space m K)
+    (RawProc.RunsTo.comap (encParameters_forward_budget m K (budget_id (.refl _))) h)
+
 /-- The first action of an enabled scheduled contribution enters the ordinary forward
 candidate comparison on the same stack. -/
 theorem system_contribution_asks (l N rate : ℕ) (call : Call) (a : α)
@@ -7869,9 +7882,8 @@ private theorem retention_runsTo (rate : ℕ) (q : Request K) (a : α)
   have hrun := retention_runs (b := b) (ηBits := ηBits) hrow hcandidate model state
     representative size cutoff hrep
     (fun hr j hj => hsize hr j hj) (fun hr j hj => hcutoff hr j hj) hidle
-  refine ⟨?_, RawProc.RunsTo.mapAsk (forwardAsk_space m K)
-    (RawProc.RunsTo.comap (encParameters_forward_budget m K (budget_id (.refl _)))
-      (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun))⟩
+  refine ⟨?_, system_forward_runsTo base (hread := hoperand) l N rate .retain
+    (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun)⟩
   change (ForwardTerminal.kind m q).map Sum.inl = some (Sum.inl Kind.retain)
   rw [hrequest]
   rfl
@@ -9335,6 +9347,182 @@ private theorem forward_noop_value (rate : ℕ) {a : α} (q : Request K)
   change (P).leaf (((q, waiting.filterMap (projectFrame (P) l N rate)), state), a) = _
   rcases state with ⟨cursor, memory⟩
   simp only [ForwardTerminal.system, hexact, hnoop, ↓reduceIte, terminal]
+
+open Classical in
+/-- The shared comparison visits the selected endpoint on either side in the scope of its
+catalytic phase. The boolean answer tests equality of present endpoints, and the full comparison
+restores the original cursor and catalytic memory. -/
+theorem system_candidateEquality_value (rate : ℕ) {a : α} {B n : ℕ}
+    (current earlier : ℕ) (positions : ℕ → Option ℕ) (r : Row m)
+    (cursor : ℕ) (memory : VertexCatState B n)
+    (hwidthPos : ∀ i y, positions i = some y → y < 2 ^ n) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl (.candidate (some (.inr (current, earlier)))))
+    let endpoint (right : Bool) := positions (if right then current else earlier)
+    let visit (action : CandidateEndpointAction) (right : Bool) (s : ℕ × VertexMemory) :=
+      let out := (endpoint right).elim ((false, 0), s.2)
+        (fun y => action.runNative (vertexWidths B n) y s.2)
+      (out.1, s.1, out.2)
+    let state := (cursor, VertexMemory.ofState memory)
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      r.query.validCandidate m l K N = true →
+      (∀ req action right, req.endpoint = some (action, right) →
+        ∀ (stack : List sys.Frame) (s : ℕ × VertexMemory),
+          let child := sys.par ((.inl (.inl (.compare req)), stack), a)
+          let index := if right then current else earlier
+          let target := {r with query := {r.query with ordinal := index}}
+          A.Occurs child → child.forward.context.row = some target →
+          child.forward.action = action → A.Inv s →
+          let answer := visit action right s
+          A.value child s = (comparisonReply answer.1, answer.2)) →
+      A.value i state =
+        (.inl (.inr (.inr (decide (positions earlier ≠ none ∧ positions earlier =
+          positions current)))), state) := by
+  intro sys route endpoint visit state A waiting i hstate hi hrow hvalid hvisit
+  let tag := forwardKind (P) (hread := hoperand) l N rate Kind.compare
+  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans rfl
+  let oracle := candidateEqOracle visit
+  let model (q : Route K) (s : ℕ × VertexMemory) : Reply K × ℕ × VertexMemory :=
+    match q with
+    | .inl (.inl (.compare .noop)) => (.inl (.inr (.inr false)), s)
+    | .inl (.inl (.compare request)) => (comparisonReply (oracle request s).1, (oracle request s).2)
+    | _ => (.inl (.inr (.inr false)), s)
+  have heq := run_candidateEqOracle endpoint (represent := VertexMemory.ofState) visit cursor memory
+    (fun side y hy => hwidthPos _ y hy) (by
+      intro action right cat
+      cases hpos : endpoint right with
+      | none => simp [visit, hpos]
+      | some y =>
+        have h := action.runNative_ofState y cat
+        simpa [visit, hpos] using h)
+  have hquery : i.forward.context.query = some r.query := congrArg (Option.map Row.query) hrow
+  have hrun := comparison_runs (m := m) (l := l) (K := K) (N := N) (b := b) (ηBits := ηBits)
+    hquery hvalid (fun q => model (forwardRoute q)) oracle (by
+      intro req s
+      cases req with
+      | noop => rfl
+      | valid _ | visit _ =>
+        exact Prod.ext (comparisonAnswer_reply (K := K) _) rfl) state state _ heq
+  have hlift := system_forward_runsTo (P) (hread := hoperand) l N rate Kind.compare
+    (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun)
+  apply A.value_eq_of_runsTo hi hk hstate
+  refine (hlift.congr (Inv := A.Inv) ?_ hstate).1
+  intro z req live hs hlive
+  obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
+  have hInv := A.value_inv (hi.call hk hs).1 hlive
+  suffices hh : model req live = A.value (A.step i req) live by
+    exact ⟨hh, hh.symm ▸ hInv⟩
+  rw [he]
+  change ∃ reqF, (controller m l K N b ηBits .compare).Saves i.forward.context z reqF ∧
+    req = forwardRoute reqF at hs
+  obtain ⟨reqF, hs, rfl⟩ := hs
+  change (if i.forward.context.query.elim false (KeptVisitInput.validCandidate m l K N) then
+    ∃ call, candidateEqProc.Saves () z call ∧ reqF = .compare call else False) at hs
+  simp only [hquery, Option.elim_some, hvalid, ↓reduceIte] at hs
+  obtain ⟨reqEq, _, rfl⟩ := hs
+  cases haction : reqEq.endpoint with
+  | none =>
+    have hnone : reqEq = .noop := by
+      cases reqEq <;> simp [CandidateEqRequest.endpoint] at haction ⊢
+    subst reqEq
+    exact (forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate (.compare .noop) rfl rfl rfl A _ live hc hlive).symm
+  | some selected =>
+    obtain ⟨action, right⟩ := selected
+    let stack : List sys.Frame := (route, some ⟨tag, z⟩) :: waiting
+    let child := sys.par ((.inl (.inl (.compare reqEq)), stack), a)
+    have hstep : child.forward = i.forward.step p rounds N (.compare reqEq) := by
+      exact Invocation.reconstruct_cons p rounds init a (.compare reqEq)
+        (.candidate (some (.inr (current, earlier))), none) _
+    have hb : i.forward.base.row = some r := hrow
+    have hpair : i.forward.request.candidatePair = some (current, earlier) := rfl
+    have htarget : child.forward.context.row =
+        some {r with query := {r.query with ordinal := if right then current else earlier}} := by
+      rw [hstep]
+      have hside : (Request.compare reqEq : Request K).comparisonSide = some right := by
+        simp only [Request.comparisonSide, Request.comparisonEndpoint, haction, Option.elim_some,
+          Function.comp_apply]
+      simp only [Invocation.context, Invocation.step, hside, hpair, Context.step, Request.onReplay,
+        Context.replay]
+      exact Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N)
+        (if right then current else earlier) hb
+    have hscope : child.forward.action = action := by
+      rw [hstep]
+      simp only [Invocation.step, actionStep, Request.keepsScope, Request.boundaryAction,
+        Request.comparisonEndpoint, haction, Option.elim_some, Bool.false_eq_true, ↓reduceIte]
+    have h := hvisit reqEq action right haction stack live hc htarget hscope hlive
+    cases reqEq with
+    | valid _ | visit _ =>
+      simpa only [model, forwardRoute, Request.retentionDigit, oracle, candidateEqOracle,
+        haction, Option.elim_some, stack] using h.symm
+    | noop => cases haction
+
+open Classical in
+/-- The shared representative scan keeps the first present candidate at each endpoint.
+The presence and equality requests use the same producing row, and restore both registers. -/
+theorem system_representative_value (rate : ℕ) {a : α} {ι : Type}
+    (positions : ℕ → Option ι) (r : Row m) (state : ℕ × VertexMemory) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inl (.inl (.retention (.inl ())))
+    let index := r.query.ordinal
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      r.query.validCandidate m l K N = true →
+      (∀ stack : List sys.Frame,
+        let child := sys.par ((.inl (.inl (.candidate (some (.inl index)))), stack), a)
+        A.Occurs child → child.forward.context.row = some r → child.forward.action = .test →
+        A.value child state = (comparisonReply ((positions index).isSome, 0), state)) →
+      (∀ j < index, ∀ stack : List sys.Frame,
+        let child := sys.par ((.inl (.inl (.candidate (some (.inr (index, j))))), stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        let equal := decide (positions j ≠ none ∧ positions j = positions index)
+        A.value child state = (.inl (.inr (.inr equal)), state)) →
+      A.value i state = (.inl (.inr (.inr (decide (IsRep positions index)))), state) := by
+  intro sys route index A waiting i hstate hi hrow hvalid hpresence hequality
+  let tag := forwardKind (P) (hread := hoperand) l N rate Kind.representative
+  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans rfl
+  let model (q : Route K) (s : ℕ × VertexMemory) : Reply K × ℕ × VertexMemory :=
+    match q with
+    | .inl (.inl (.candidate (some (.inl c)))) =>
+      (comparisonReply ((positions c).isSome, 0), s)
+    | .inl (.inl (.candidate (some (.inr (c, j))))) =>
+      (.inl (.inr (.inr (decide (positions j ≠ none ∧ positions j = positions c)))), s)
+    | _ => (.inl (.inr (.inr false)), s)
+  have hquery : i.forward.context.query = some r.query := congrArg (Option.map Row.query) hrow
+  have hrun := representative_runs (m := m) (l := l) (K := K) (N := N) (b := b) (ηBits := ηBits)
+    hquery hvalid (fun req => model (forwardRoute req)) state positions rfl rfl (fun _ _ => rfl)
+  have hlift := system_forward_runsTo (P) (hread := hoperand) l N rate Kind.representative
+    (RawProc.RunsTo.comap (invocationContext_inSpace m K) hrun)
+  apply A.value_eq_of_runsTo hi hk hstate
+  refine (hlift.congr (Inv := (· = state)) ?_ rfl).1
+  intro z req live hs hlive
+  subst live
+  obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
+  change ∃ reqF, (controller m l K N b ηBits .representative).Saves i.forward.context z reqF ∧
+    req = forwardRoute reqF at hs
+  obtain ⟨reqF, hs, rfl⟩ := hs
+  obtain ⟨query, hq, hroute, _⟩ := (representative_charge m l K N b ηBits).choose_spec hs
+  have hsame : query = r.query := Option.some.inj (hq.symm.trans hquery)
+  subst query
+  rcases hroute with rfl | rfl | ⟨j, hj, rfl⟩
+  · refine ⟨?_, rfl⟩
+    rw [he]
+    exact (forward_noop_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate (.candidate none) rfl rfl rfl A _ state hc hstate).symm
+  · refine ⟨?_, rfl⟩
+    rw [he]
+    have htarget : (i.forward.base.step p rounds N (rawInputStep (K := K) index)).row = some r :=
+      Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) index hrow
+    exact (hpresence _ hc htarget rfl).symm
+  · refine ⟨?_, rfl⟩
+    rw [he]
+    exact (hequality j hj _ hc hrow).symm
+
 
 open Classical in
 /-- The shared evaluator makes the prescribed finite-prefix retention comparison. It reads

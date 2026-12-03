@@ -341,14 +341,15 @@ theorem budget_candidateEndpointAction {α : Type} {enc : α ↪ List Bool} {S :
   cases action x <;> rfl
 
 /-- Select the endpoint action and the candidate side. A phase's parity selects its side. -/
-def CandidateEqRequest.endpoint : CandidateEqRequest → Option (CandidateEndpointAction × Bool)
+@[expose] def CandidateEqRequest.endpoint :
+    CandidateEqRequest → Option (CandidateEndpointAction × Bool)
   | .valid side => some (.test, side)
   | .visit q => some (.phase q, decide (q.1.val % 2 = 1))
   | .noop => none
 
 /-- Route validity checks and phases to the indicated candidate. The callback performs the
 requested action at that candidate's endpoint. -/
-def candidateEqOracle {S : Type}
+@[expose] def candidateEqOracle {S : Type}
     (visit : CandidateEndpointAction → Bool → S → (Bool × ZMod 2) × S) :
     CandidateEqRequest → S → (Bool × ZMod 2) × S :=
   fun q s => q.endpoint.elim ((false, 0), s) fun (action, side) => visit action side s
