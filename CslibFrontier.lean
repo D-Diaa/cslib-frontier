@@ -9333,6 +9333,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.Boundar
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.CompilerParametersSpace
 public import CslibFrontier.Probability.BitString.BinarySymmetricChannel.StrongConverse
 public import CslibFrontier.Foundations.Data.BitString.Prefix
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.MatrixChain
 public import CslibFrontier.Crypto.Protocols.PIR.LinearSummation
 public import CslibFrontier.Computability.Complexity.FineGrained.SparsificationRounds
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Subdivision.FlatQuery

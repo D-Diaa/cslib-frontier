@@ -161,6 +161,13 @@ variable {R I V E : Type*} [Finite I] [Finite V] [Finite E] (N : OpenBitNetwork 
 The two incidences of a loop are distinct. -/
 abbrev Port (v : V) := {p : (E ⊕ E) ⊕ I // Sum.elim (Sum.elim N.src N.tgt) N.site p = v}
 
+/-- The arity at a vertex counts each source incidence, target incidence and exterior leg. -/
+theorem card_port_eq (v : V) :
+    Nat.card (N.Port v) = {e | N.src e = v}.ncard +
+      {e | N.tgt e = v}.ncard + {i | N.site i = v}.ncard := by
+  rw [Nat.card_congr Equiv.subtypeSum, Nat.card_sum, Nat.card_congr Equiv.subtypeSum, Nat.card_sum]
+  rfl
+
 /-- Total arity charges each internal edge twice and each exterior bit once. -/
 theorem sum_card_port [Fintype V] : ∑ v, Nat.card (N.Port v) = 2 * Nat.card E + Nat.card I := by
   rw [← Nat.card_sigma]
