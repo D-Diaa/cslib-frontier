@@ -372,4 +372,72 @@ public theorem exists_lookupFromFields :
   · change 100 * (packed.length + 1) + (K - 6) + _ ≤ _
     omega
 
+/-- Sample the actual input head into the key register, then run lookup with the supplied
+state and work reads. The sample and request use the same input-symbol field, and the
+input cursor remains in place. -/
+public theorem exists_lookupAtCursor :
+    ∃ scratch, ∀ {K : ℕ} (sample : Fin 3 ↪ Fin K) (fields : Fin 6 ↪ Fin K)
+      (registers : Fin (scratch + 3) ↪ Fin K),
+      sample 0 = fields 2 →
+      registers (Fin.natAdd (scratch + 1) (0 : Fin 2)) = fields 5 →
+      (∀ i ≠ 2, fields i ∉ Set.range sample) →
+      (∀ i, registers i ∉ Set.range sample) →
+      ∃ (State : Type) (_ : Finite State) (tm : MultiTapeTM K Bool State) (C : ℕ),
+        ∀ (d : Desc) (q : ℕ) (work : List (Option ℕ)) (saved : List Bool)
+          {x : List Bool} (c : Cfg K Bool Unit x),
+          q ≤ descLen d → work.length ≤ d.tapes →
+          (∀ o ∈ work, o.getD 0 ≤ descLen d + 1) → saved.length = 2 →
+          let symbol := inputSymbolAt x c.inputPos
+          let r : Desc × Key := (d, ⟨q, symbol.map eBit, work⟩)
+          (∀ i ≠ 2, c.workTapes (fields i) = tapeOfList (requestWords r [] i)) →
+          (∀ i, c.workTapePos (fields i) = 0) →
+          (∀ i, c.workTapes (sample i) = tapeOfList (![[], saved, []] i)) →
+          (∀ i, c.workTapePos (sample i) = 0) →
+          (∀ i, c.workTapes (registers i) = tapeOfList []) →
+          (∀ i, c.workTapePos (registers i) = 0) →
+          let sampled := Function.update (Function.update c.workTapes (sample 0)
+            (tapeOfList (eSym r.2.input))) (sample 1) (tapeOfList (peekWord symbol))
+          let packed := Function.update sampled (fields 5) (tapeOfList (eLookupRequest r))
+          let tapes := Function.update packed (registers ((Fin.last scratch).castAdd 2))
+            (tapeOfList (encOption eAct (lookupAction r)))
+          let size := 8 * (descLen d + 1) ^ 2
+          RunsBetween tm c { c with workTapes := tapes }
+            (100 * size + C * (size ^ 3 + size + 1) + 32)
+            (100 * size + (3 * C + 2) * size + 3 * scratch + 48 + 3 * K) := by
+  obtain ⟨s, hs⟩ := exists_lookupFromFields
+  refine ⟨s, fun {K} sample fields registers hsource hpacked hdisj hscratch => ?_⟩
+  obtain ⟨Q, hQ, lookup, C, hlookup⟩ := hs fields registers hpacked
+  refine ⟨_, inferInstance, (sampleLookupBit.extendTapes sample).seq lookup, C, ?_⟩
+  intro d q work saved x c hq hn hw hsaved symbol r hfields hheads hsample hsampleHeads hblank
+    hregs sampled packed tapes size
+  let mid := { c with workTapes := sampled }
+  have hf (i : Fin K) (hi : i ∉ Set.range sample) : mid.workTapes i = c.workTapes i := by
+    change sampled i = c.workTapes i
+    simp only [sampled, Function.update_of_ne (fun h => hi ⟨1, h.symm⟩),
+      Function.update_of_ne (fun h => hi ⟨0, h.symm⟩)]
+  have hmid (i : Fin 3) : mid.workTapes (sample i) =
+      tapeOfList (![eSym r.2.input, peekWord symbol, []] i) := by
+    fin_cases i <;> simp [mid, sampled, hsample, sample.injective.eq_iff]
+  obtain ⟨pos, hpos, hr⟩ := (sampleLookupBit_run x c.inputPos saved hsaved).runsBetween_extendTapes
+    sample c rfl hsample hsampleHeads hmid hf
+  obtain rfl : pos = c.inputPos := Fin.ext hpos
+  rw [List.append_nil] at hr
+  have hwords (i : Fin 6) : mid.workTapes (fields i) = tapeOfList (requestWords r [] i) := by
+    by_cases hi : i = 2
+    · subst i
+      rw [← hsource]
+      exact hmid 0
+    · exact (hf (fields i) (hdisj i hi)).trans (hfields i hi)
+  have hbound : (symbol.map eBit).getD 0 ≤ descLen d + 1 := by
+    cases symbol with
+    | none => exact Nat.zero_le _
+    | some bit =>
+      cases bit
+      · exact Nat.zero_le _
+      · exact Nat.le_add_left _ _
+  have hl := hlookup d q (symbol.map eBit) work mid hq hbound hn hw hwords hheads
+    (fun i => (hf (registers i) (hscratch i)).trans (hblank i)) hregs
+  have hspace : K - 3 ≤ K := Nat.sub_le _ _
+  refine (hr.seq hl).mono ?_ ?_ <;> dsimp only [size] <;> omega
+
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

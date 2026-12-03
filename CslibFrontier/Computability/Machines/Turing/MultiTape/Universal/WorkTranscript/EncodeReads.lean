@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.ExtendTapes
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.GuessReads
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bit
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Encoding
@@ -166,6 +167,52 @@ public theorem encodeReadWord_tagCells (reads : List (Option Bool)) :
     | none => rfl
     | some b => cases b <;> rfl
 
+open Cslib in
+/-- Counting valid guesses against any verdict on the raw word counts the corresponding
+vectors of read cells exactly once. -/
+public theorem countP_validReadWords (width : ℕ) (verdict : List Bool → Bool) :
+    ((BitString.enumList (2 * width)).countP fun bits =>
+      (decide ((encodeReadWord bits).getLast? = some true) && verdict bits)) =
+      (Finset.univ.filter fun reads : Fin width → Option Bool =>
+        verdict (tagCells (List.ofFn reads))).card := by
+  classical
+  rw [BitString.countP_enumList]
+  symm
+  let tags (reads : Fin width → Option Bool) : List Bool := tagCells (List.ofFn reads)
+  have hlen (reads : Fin width → Option Bool) : (tags reads).length = 2 * width := by
+    simp [tags]
+  let bits (reads : Fin width → Option Bool) : BitString (2 * width) :=
+    (tags reads).get ∘ Fin.cast (hlen reads).symm
+  have hbits (reads : Fin width → Option Bool) : List.ofFn (bits reads) = tags reads := by
+    change (List.ofFn fun i => (tags reads).get (Fin.cast (hlen reads).symm i)) = _
+    rw [← List.ofFn_congr, List.ofFn_get]
+    exact hlen reads
+  refine Finset.card_bij (fun reads _ => bits reads) ?_ ?_ ?_
+  · intro reads h
+    have hv : (encodeReadWord (tags reads)).getLast? = some true :=
+      (encodeReadWord_valid_iff _).mpr ⟨List.ofFn reads, rfl⟩
+    simpa [hbits, hv, tags] using h
+  · intro a _ b _ hab
+    have he := congrArg List.ofFn hab
+    rw [hbits, hbits] at he
+    exact List.ofFn_injective (tagCells_injective he)
+  · intro raw hraw
+    obtain ⟨hv, hverdict⟩ : (encodeReadWord (List.ofFn raw)).getLast? = some true ∧
+        verdict (List.ofFn raw) = true := by simpa using hraw
+    obtain ⟨cells, heq⟩ := (encodeReadWord_valid_iff _).mp hv
+    have hc : cells.length = width := by
+      have hk := congrArg List.length heq
+      simp only [List.length_ofFn, length_tagCells] at hk
+      omega
+    let reads : Fin width → Option Bool := cells.get ∘ Fin.cast hc.symm
+    have hreads : List.ofFn reads = cells := by
+      change (List.ofFn fun i => cells.get (Fin.cast hc.symm i)) = cells
+      rw [← List.ofFn_congr, List.ofFn_get]
+      exact hc
+    have he : List.ofFn (bits reads) = List.ofFn raw := by
+      rw [hbits, show tags reads = tagCells (List.ofFn reads) from rfl, hreads, ← heq]
+    exact ⟨reads, by simpa [hreads, ← heq] using hverdict, List.ofFn_injective he⟩
+
 /-- The canonicality check and translation are a pair of finite-state scans. Their native
 composition takes linear time and workspace in the guessed word. -/
 public theorem encodeReadWord_computable :
@@ -230,7 +277,9 @@ public theorem exists_encodeReadBuffer :
     rw [Nat.add_mul, Nat.mul_assoc]
     omega
 
-private def flagT := Internal.WordMachines.lastBitT (fun b => [b.getD false]) (by simp)
+private def flagT :=
+  Internal.WordMachines.lastBitT (fun b => if b = some true then [true] else [])
+    (fun b => by split <;> decide)
 
 private def payloadTapes : Fin 3 ↪ Fin 4 := ⟨![0, 2, 3], by decide⟩
 private def flagTapes : Fin 3 ↪ Fin 4 := ⟨![1, 2, 3], by decide⟩
@@ -242,10 +291,10 @@ public noncomputable def splitReadFlag :=
     (flagT.projectWorkWord true flagTapes)
 
 /-- Separating the payload and flag is linear in their combined word. A blank input gives
-an empty payload and a false flag. -/
+an empty payload and a blank flag. A true flag is the one-bit word `[true]`. -/
 public theorem splitReadFlag_run (x word : List Bool) (p : ℕ) :
     TransformsWordsAt splitReadFlag x p p ![[], [], word, []]
-      ![word.dropLast, [word.getLast?.getD false], word, []] []
+      ![word.dropLast, if word.getLast? = some true then [true] else [], word, []] []
       (9 * word.length + 29) (6 * word.length + 40) := by
   let initial : Fin 4 → List Bool := ![[], [], word, []]
   let afterPayload : Fin 4 → List Bool := ![word.dropLast, [], word, []]
@@ -266,16 +315,25 @@ public theorem splitReadFlag_run (x word : List Bool) (p : ℕ) :
   change TransformsWordsAt _ _ _ _ _ (Function.update afterPayload 1 (flagT.run flagT.q₀ word)) _
     (4 * word.length + (flagT.run flagT.q₀ word).length + 14)
     (2 * word.length + 2 * (flagT.run flagT.q₀ word).length + 19) at hf
-  rw [show flagT.run flagT.q₀ word = [word.getLast?.getD false] from
-    Internal.WordMachines.run_lastBitT _ _ _] at hf
-  have hout : Function.update afterPayload 1 [word.getLast?.getD false] =
-      ![word.dropLast, [word.getLast?.getD false], word, []] := by
+  let flag := if word.getLast? = some true then [true] else []
+  rw [show flagT.run flagT.q₀ word = flag from Internal.WordMachines.run_lastBitT _ _ _] at hf
+  have hout : Function.update afterPayload 1 flag = ![word.dropLast, flag, word, []] := by
     funext j
     fin_cases j <;> rfl
   rw [hout] at hf
   have hlen : word.dropLast.length ≤ word.length := by simp
-  exact (hp.seq hf).mono (by simp only [List.length_singleton]; omega)
-    (by simp only [List.length_singleton]; omega)
+  have hflag : flag.length ≤ 1 := by dsimp only [flag]; split <;> decide
+  exact (hp.seq hf).mono (by omega) (by omega)
+
+/-- The buffered read translation fills three registers: the decoded key field, the
+validity bit, and the original flagged encoding. -/
+@[expose] public def preparedReadTapes {K : ℕ} (fields : Fin 4 ↪ Fin K)
+    (tapes : Fin K → ℤ → Option Bool) (bits : List Bool) : Fin K → ℤ → Option Bool :=
+  let flagged := encodeReadWord bits
+  let withFlagged := Function.update tapes (fields 2) (tapeOfList flagged)
+  let withPayload := Function.update withFlagged (fields 0) (tapeOfList flagged.dropLast)
+  Function.update withPayload (fields 1)
+    (tapeOfList (if flagged.getLast? = some true then [true] else []))
 
 /-- Prepare the transition-key read vector and its canonicality flag from the raw guessed word.
 The splitter reuses the encoder's output tape. Both the cursor and parked tape heads remain
@@ -291,10 +349,7 @@ public theorem exists_prepareReadFields :
             (∀ i, c.workTapes (fields i) = tapeOfList []) →
             (∀ i, c.workTapePos (fields i) = 0) →
             let flagged := encodeReadWord bits
-            let valid := flagged.getLast?.getD false
-            let tapes := Function.update
-              (Function.update (Function.update c.workTapes (fields 2) (tapeOfList flagged))
-                (fields 0) (tapeOfList flagged.dropLast)) (fields 1) (tapeOfList [valid])
+            let tapes := preparedReadTapes fields c.workTapes bits
             RunsBetween tm c { c with workTapes := tapes }
               (2 * factor * (bits.length + 1) + 9 * flagged.length + 35)
               ((3 * factor + 2) * (bits.length + 1) + 6 * flagged.length +
@@ -303,17 +358,18 @@ public theorem exists_prepareReadFields :
   refine ⟨s, B, fun {K} registers fields hsource => ?_⟩
   obtain ⟨Q, hQ, encoder, hencoder⟩ := hexists registers
   refine ⟨_, inferInstance, encoder.seq (splitReadFlag.extendTapes fields), ?_⟩
-  intro x c bits hwords hheads hblank hfieldHeads flagged valid tapes
+  intro x c bits hwords hheads hblank hfieldHeads flagged tapes
+  let valid := if flagged.getLast? = some true then [true] else []
   let mid := { c with workTapes := Function.update c.workTapes (fields 2) (tapeOfList flagged) }
   have he := hencoder c bits hwords hheads
   rw [← hsource] at he
   have hmid (i : Fin 4) : mid.workTapes (fields i) = tapeOfList (![[], [], flagged, []] i) := by
     fin_cases i <;> simp [mid, hblank, fields.injective.eq_iff]
   have hout (i : Fin 4) :
-      tapes (fields i) = tapeOfList (![flagged.dropLast, [valid], flagged, []] i) := by
-    fin_cases i <;> simp [tapes, hblank, fields.injective.eq_iff]
+      tapes (fields i) = tapeOfList (![flagged.dropLast, valid, flagged, []] i) := by
+    fin_cases i <;> simp [tapes, preparedReadTapes, valid, flagged, hblank, fields.injective.eq_iff]
   have hframe (i : Fin K) (hi : i ∉ Set.range fields) : tapes i = mid.workTapes i := by
-    dsimp only [tapes]
+    dsimp only [tapes, preparedReadTapes]
     rw [Function.update_of_ne (fun h => hi ⟨1, h.symm⟩),
       Function.update_of_ne (fun h => hi ⟨0, h.symm⟩)]
   obtain ⟨pos, hpos, hs⟩ := (splitReadFlag_run x flagged c.inputPos.val).runsBetween_extendTapes
@@ -322,5 +378,113 @@ public theorem exists_prepareReadFields :
   rw [List.append_nil] at hs
   have hspace : K - 4 ≤ K := Nat.sub_le _ _
   exact (he.seq hs).mono (by omega) (by omega)
+
+open Cslib MultiTapeCTM MultiTapeMachine in
+/-- The complete nondeterministic read phase guesses two bits per work tape, returns all
+three scanner heads to their origins, and fills the decoded read vector and validity flag.
+The decoder adds no counting choices, so each raw word still contributes one occurrence. -/
+public theorem exists_guessReadFields :
+    ∃ scratch factor : ℕ,
+      ∀ {K : ℕ} (guess : Fin 3 ↪ Fin K) (registers : Fin (scratch + 3) ↪ Fin K)
+        (fields : Fin 4 ↪ Fin K),
+        registers (Fin.natAdd (scratch + 1) (0 : Fin 2)) = guess 2 →
+        fields 2 = registers ((Fin.last scratch).castAdd 2) →
+        (∀ i ≠ Fin.natAdd (scratch + 1) (0 : Fin 2), registers i ∉ Set.range guess) →
+        (∀ i, fields i ∉ Set.range guess) →
+        ∃ (State : Type) (_ : Finite State) (tm : MultiTapeCTM K Bool State), tm.Nonblocking ∧
+          ∀ {x : List Bool} (c : Cfg K Bool Unit x) (width : ℕ),
+            (∀ i, c.workTapes (registers i) = tapeOfList []) →
+            (∀ i, c.workTapePos (registers i) = 0) →
+            (∀ i, c.workTapes (fields i) = tapeOfList []) →
+            (∀ i, c.workTapePos (fields i) = 0) →
+            let n := 2 * width
+            let budget := (2 * n + 3) + (2 * factor * (n + 1) + 9 * (20 * n + 41) + 35)
+            let start := embed guess (guessReadCfg c.inputPos n (some ()) 0 [])
+              c.workTapes c.workTapePos
+            let result := fun bits => embed guess (guessReadReady c.inputPos n bits)
+              c.workTapes c.workTapePos
+            tm.HaltsWithin budget (start.withState (some tm.initial)) ∧
+              (tm.runList budget (start.withState (some tm.initial))).Perm
+                ((BitString.enumList n).map fun bits =>
+                  ({ result bits with
+                    workTapes := preparedReadTapes fields (result bits).workTapes bits }).withState
+                      none) := by
+  obtain ⟨s, B, hexists⟩ := exists_prepareReadFields
+  refine ⟨s, B, fun {K} guess registers fields hinput hresult hregs hfields => ?_⟩
+  obtain ⟨Q, hQ, decoder, hdecoder⟩ := hexists registers fields hresult
+  let first := guessReadWords.extendTapes guess
+  have hn := guessReadWords_nonblocking
+  refine ⟨_, inferInstance, first.seq (ofDeterministic decoder),
+    (hn.extendTapes guess).seq (nonblocking_ofDeterministic decoder), ?_⟩
+  intro x c width hblank hheads hfieldBlank hfieldHeads n budget start result
+  let roundCost := 2 * B * (n + 1) + 9 * (20 * n + 41) + 35
+  let ready := (guessReadCfg c.inputPos n none 0 []).withState (some guessReadWords.initial)
+  let before := embed guess ready c.workTapes c.workTapePos
+  let after := fun bits =>
+    { result bits with workTapes := preparedReadTapes fields (result bits).workTapes bits }
+  have hguess := haltsWithin_runList_guessReadWords c.inputPos n
+  have hfirst : MultiTapeCTM.HaltsWithin first (2 * n + 3) before :=
+    HaltsWithin.embed hn guess (Config.emptyOracleEquiv.symm ready) _ _ _ hguess.1
+  have hlist : (runList first (2 * n + 3) before).Perm
+      ((BitString.enumList n).map fun bits => (result bits).withState none) := by
+    have h := runList_embed guessReadWords guess (Config.emptyOracleEquiv.symm ready)
+      c.workTapes c.workTapePos (2 * n + 3)
+    change runList first _ before = _ at h
+    rw [h]
+    have hm := hguess.2.map (fun q => embed guess q c.workTapes c.workTapePos)
+    rw [List.map_map] at hm
+    exact hm
+  have hdecode (bits : List Bool) (hbits : bits ∈ BitString.enumList n) :
+      decoder.runFrom ((result bits).withState (some decoder.q₀)) roundCost =
+        (after bits).withState none := by
+    have hr (i : Fin (s + 3)) : (result bits).workTapes (registers i) =
+        tapeOfList (onWordsRegisters s bits i) := by
+      by_cases hi : i = Fin.natAdd (s + 1) (0 : Fin 2)
+      · subst i
+        rw [hinput]
+        exact (embed_workTapes_embed guess (guessReadReady c.inputPos n bits) _ _ 2).trans
+          (by simp [onWordsRegisters, guessReadReady, guessReadCfg])
+      · simp [result, embed, partialInv_eq_none guess (hregs i hi), onWordsRegisters, hi, hblank]
+    have hp (i : Fin (s + 3)) : (result bits).workTapePos (registers i) = 0 := by
+      by_cases hi : i = Fin.natAdd (s + 1) (0 : Fin 2)
+      · subst i
+        rw [hinput]
+        exact embed_workTapePos_embed guess (guessReadReady c.inputPos n bits) _ _ 2
+      · simp [result, embed, partialInv_eq_none guess (hregs i hi), hheads]
+    have hfb (i : Fin 4) : (result bits).workTapes (fields i) = tapeOfList [] := by
+      simp [result, embed, partialInv_eq_none guess (hfields i), hfieldBlank]
+    have hfh (i : Fin 4) : (result bits).workTapePos (fields i) = 0 := by
+      simp [result, embed, partialInv_eq_none guess (hfields i), hfieldHeads]
+    have h := hdecoder (result bits) bits hr hp hfb hfh
+    obtain ⟨a, ha⟩ := encodeReadWord_computable
+    have hlen : (encodeReadWord bits).length ≤ 20 * bits.length + 41 := ha.length_le bits
+    have hbitsLen := BitString.length_of_mem_enumList hbits
+    have hat : 2 * B * (bits.length + 1) + 9 * (encodeReadWord bits).length + 35 ≤ roundCost := by
+      simp only [roundCost, hbitsLen] at hlen ⊢
+      omega
+    exact (h.mono hat le_rfl).1
+  let finish (a : Cfg K Bool (Unit ⊕ Bool) x) : Cfg K Bool Unit x :=
+    (decoder.runFrom (a.withState (some decoder.q₀)) roundCost).withState none
+  have hcont (a : Cfg K Bool (Unit ⊕ Bool) x) (ha : a ∈ runList first (2 * n + 3) before) :
+      decoder.runFrom (a.withState (some decoder.q₀)) roundCost = (finish a).withState none := by
+    obtain ⟨bits, hb, rfl⟩ := List.mem_map.mp (hlist.mem_iff.mp ha)
+    change decoder.runFrom ((result bits).withState (some decoder.q₀)) roundCost =
+      (decoder.runFrom ((result bits).withState (some decoder.q₀)) roundCost).withState none
+    rw [hdecode bits hb]
+    rfl
+  have h := haltsWithin_runList_seq_ofDeterministic decoder (Config.emptyOracleEquiv.symm before)
+    (hn.extendTapes guess) hfirst (u := roundCost) finish hcont
+  refine ⟨h.1, ?_⟩
+  change List.Perm (runList (first.seq (ofDeterministic decoder)) ((2 * n + 3) + roundCost)
+    (Sequential.left (ofDeterministic decoder) (Config.emptyOracleEquiv.symm before)).tapes) _
+  rw [h.2]
+  refine (hlist.map (fun a => (finish a).withState none)).trans ?_
+  rw [List.map_map]
+  apply List.Perm.of_eq
+  apply List.map_congr_left
+  intro bits hb
+  change (decoder.runFrom ((result bits).withState (some decoder.q₀)) roundCost).withState none = _
+  rw [hdecode bits hb]
+  rfl
 
 end Turing.MultiTapeTM.Universal.WorkTranscriptRow

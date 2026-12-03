@@ -42,7 +42,7 @@ example :
       encList eSym reads ++ [true] :=
   encodeReadWord_tagCells _
 
-example : (encodeReadWord [false, true]).getLast? ≠ some true := by
+private theorem noncanonicalBlankFlag : (encodeReadWord [false, true]).getLast? ≠ some true := by
   intro valid
   obtain ⟨word, h⟩ := (encodeReadWord_valid_iff _).mp valid
   have hn := congrArg List.length h
@@ -86,9 +86,23 @@ example :
   rw [hword]
   have h := splitReadFlag_run [] ((encList eSym reads).concat true) 1
   have hp : ((encList eSym reads).concat true).dropLast = encList eSym reads := by simp
-  have hf : ((encList eSym reads).concat true).getLast?.getD false = true := by simp
-  rw [hp, hf] at h
+  have hf : ((encList eSym reads).concat true).getLast? = some true := by simp
+  rw [hp, hf, ite_eq_left rfl] at h
   exact h
+
+example :
+    let word := encodeReadWord [false, true]
+    TransformsWordsAt splitReadFlag [] 1 1 ![[], [], word, []]
+      ![word.dropLast, [], word, []] [] (9 * word.length + 29) (6 * word.length + 40) := by
+  have h := splitReadFlag_run [] (encodeReadWord [false, true]) 1
+  rw [ite_eq_right noncanonicalBlankFlag] at h
+  exact h
+
+example :
+    ((Cslib.BitString.enumList 2).countP fun bits =>
+      decide ((encodeReadWord bits).getLast? = some true)) = 3 := by
+  have h := countP_validReadWords 1 (fun _ => true)
+  simpa using h
 
 private def mixedRow : WorkTranscriptRow 2 :=
   ⟨![none, some 1], ![(some none, -1), (none, 0)]⟩
