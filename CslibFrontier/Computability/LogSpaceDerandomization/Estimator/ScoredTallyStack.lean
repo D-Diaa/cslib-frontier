@@ -550,23 +550,26 @@ theorem scoredSystem_digit_input (waiting : List (assembled).Frame) (a : α)
   rfl
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
-/-- The scored evaluator's controller kind for the tag-only digit request. -/
-def scoredDigitKind : (assembled).κ :=
-  digitKind base row walk N classify θ b precision rowContext
-    (fun x => place x.1) hcontext (replayPlace_space (K := K) place hplace)
+/-- The row requests visible below the scored tally and digit controllers. -/
+def scoredRowWaiting (waiting : List (assembled).Frame) : List row.Frame :=
+  rowWaiting base row walk N classify θ b precision rowContext
+    (fun x => place x.1) hcontext (replayPlace_space (K := K) place hplace) waiting
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- An accepted inverse probe invokes the retained-score reader at its decoded
-source and digit place. The frame charge uses the score procedure's saved row
-requests. The guard has a fixed cost and each row subcall keeps its own budget. -/
+source and digit place. Certificates on the original row evaluator discharge its
+saved row requests. The encoded budget includes the translation of their waiting
+frames and the live tally word. -/
 theorem scoredSystem_selected_digit_calls
     (waiting : List (assembled).Frame) (a : α) (s : ℕ × S)
     (q : ScoreQuery K) (saved : Option (Σ k, ((assembled).proc k).Z))
     (query : KeptVisitInput) (origin : SourceTour.Node K) (i : ℕ)
     (read : SourceTour.Node K → S → ℕ → Dig)
-    (fuel W : ℕ) (need : RowOutputStack.Request e capacity → ℕ)
-    (rowReply : RowOutputStack.Request e capacity → ℕ × S →
-      OrdinalStack.Reply capacity × (ℕ × S))
+    (fuel W rowBound : ℕ) (need : RowOutputStack.Request e capacity → ℕ)
+    (rowReply : RowOutputStack.Request e capacity → S → OrdinalStack.Reply capacity × S)
+    (hpar : ∀ r l, row.par ((r, l.map fun f => (f.1, none)), a) = row.par ((r, l), a))
+    (hleaf : ∀ r l live, row.leaf (((r, l.map fun f => (f.1, none)), live), a) =
+      row.leaf (((r, l), live), a))
     (hoff : ScoreTerminalTour.inverseProbeOffset (place (init a)) q s.1 = some (origin, i))
     (hstate : (encPair encNat encS s).length ≤ W)
     (hentry : ((assembled).encFrame (.inl digitCall, none)).length ≤ W)
@@ -576,34 +579,36 @@ theorem scoredSystem_selected_digit_calls
     let rowPar := (fun (_, rp, _) => rp) (evaluator.par ((.inl digitCall, waiting), a))
     let parent : evaluator.Frame := (.inl (.inr (.inl q)), saved)
     let digitWaiting := parent :: waiting
-    let tag := scoredDigitKind place hplace other hother init hinit tally row walk N classify
-      θ b precision rowContext hcontext
-    let params := evaluator.par ((.inl digitCall, digitWaiting), a)
+    let rowStack := scoredRowWaiting place hplace other hother init hinit tally row walk N
+      classify θ b precision rowContext hcontext waiting
+    let rowFactor := 2 * Nat.card evaluator.κ + 5
     let credit := 2 * (encRequest e K capacity (.inl digitCall)).length +
       2 * Nat.card evaluator.κ + 5
     let j := place (init a) + 4 - i
     let score := RowOutputStack.scoreProc e m walk capacity N K classify θ b precision
     (rowContext rowPar).query = some query →
     credit + fuel ≤ W →
-    score.raw.RunsTo ((query, origin), j) rowReply
+    rowFactor * (rowBound + 1) + 2 * (encNat s.1).length + 1 ≤ W →
+    let readRow := fun r live => (rowReply r live.2).map id (live.1, ·)
+    score.raw.RunsTo ((query, origin), j) readRow
       (score.start ((query, origin), j), none) s (read origin s.2 j, s) →
     (∀ frame r, score.Saves ((query, origin), j) frame r →
       (score.enc frame).length + 2 * (RowOutputStack.encRequest e capacity r).length + 4 +
-        need r ≤ fuel) →
-    (∀ z r, (evaluator.proc tag).Saves params z (.inr (.inr r)) →
-      (rowReply r s).2 = s ∧
-        Calls evaluator.body evaluator.encFrame (encPair encNat encS) a W
-          ((.inl digitCall, some ⟨tag, z⟩) :: digitWaiting)
-          (((.inr (.inr r), none), none), s) (need r) ((rowReply r s).map Sum.inr id)) →
+        rowFactor * need r ≤ fuel) →
+    (∀ frame r, score.Saves ((query, origin), j) frame r →
+      (rowReply r s.2).2 = s.2 ∧
+        Calls row.body row.encFrame encS a rowBound rowStack (((r, none), none), s.2)
+          (need r) (rowReply r s.2)) →
     Calls evaluator.body evaluator.encFrame (encPair encNat encS) a W digitWaiting
       (((.inl digitCall, none), none), s) (credit + fuel)
       (.inl (.inr (inverseProbeCallback (place (init a)) q read .digit s).1), s) := by
-  intro evaluator rowPar parent digitWaiting tag params credit j score hquery hW hscore hcost hrow
+  intro evaluator rowPar parent digitWaiting rowStack rowFactor credit j score
+    hquery hW hrowBound readRow hscore hcost hrow
   have hw : s.1 = 0 := by
     by_contra hn
     rw [ScoreTerminalTour.inverseProbeOffset_ne_zero _ _ hn] at hoff
     cases hoff
-  let input := params.2.2
+  let input := (fun (_, _, input) => input) (evaluator.par ((.inl digitCall, digitWaiting), a))
   have hinput : input = some ((query, origin), j) :=
     (scoredSystem_digit_input place hplace other hother init hinit tally row walk N classify θ b
       precision rowContext hcontext waiting a q saved).trans
@@ -611,7 +616,7 @@ theorem scoredSystem_selected_digit_calls
   let model : Unit ⊕ RowOutputStack.Request e capacity → ℕ × S →
       (Bool ⊕ OrdinalStack.Reply capacity) × (ℕ × S) :=
     fun r live => r.elim (fun _ => (.inl (decide (live.1 = 0)), live))
-      (fun r => (rowReply r live).map Sum.inr id)
+      (fun r => (readRow r live).map Sum.inr id)
   have hrun := RowOutputStack.inverseScoreProc_runsTo e m walk capacity N K classify θ b
     precision input s model (fun _ => rfl) (fun p => read p.1.2 s.2 p.2)
     (fun p he _ => by
@@ -632,7 +637,8 @@ theorem scoredSystem_selected_digit_calls
   unfold scoredSystem at *
   apply system_digit_calls base row walk N classify θ b precision rowContext
     (fun x => place x.1) hcontext (replayPlace_space (K := K) place hplace) digitWaiting a s
-    (.inr (read origin s.2 j)) fuel W need model rfl hstate hentry hguard hW hrun'
+    (.inr (read origin s.2 j)) fuel W (fun r => rowFactor * need r)
+    model rfl hstate hentry hguard hW hrun'
   · intro frame source hs
     obtain ⟨p, hp, hsave | ⟨r, z, hr, hsave, he⟩⟩ :=
       RowOutputStack.inverseScoreProc_saves e m walk capacity N K classify θ b precision hs
@@ -644,7 +650,27 @@ theorem scoredSystem_selected_digit_calls
       rw [he]
       exact hcost z r hsave
   · intro z r hs
-    exact hrow z r hs
+    obtain ⟨source, frame, hr, hsave, _⟩ := system_digit_charge base row walk N classify θ b
+      precision rowContext (fun x => place x.1) hcontext (replayPlace_space (K := K) place hplace)
+      digitWaiting a (.inr (.inr r)) hs
+    obtain rfl : source = .inr r := (Sum.inr.inj hr).symm
+    obtain ⟨p, hp, hsave | ⟨r', frame', hr', hsave, _⟩⟩ :=
+      RowOutputStack.inverseScoreProc_saves e m walk capacity N K classify θ b precision hsave
+    · obtain ⟨hn, _⟩ := hsave
+      cases hn
+    have he : r' = r := (Sum.inr.inj hr').symm
+    subst r'
+    obtain rfl : p = ((query, origin), j) := Option.some.inj (hp.symm.trans hinput)
+    obtain ⟨hrestore, hcall⟩ := hrow frame' r hsave
+    refine ⟨?_, ?_⟩
+    · change (s.1, (rowReply r s.2).2) = s
+      rw [hrestore]
+    · apply system_row_calls base row walk N classify θ b precision rowContext
+        (fun x => place x.1) hcontext (replayPlace_space (K := K) place hplace)
+        a hpar hleaf r _ _ s.1 hrowBound hcall
+      change rowStack = rowStack.map (fun f => (f.1, none))
+      exact (rowWaiting_erase base row walk N classify θ b precision rowContext
+        (fun x => place x.1) hcontext (replayPlace_space (K := K) place hplace) waiting).symm
 
 section InverseCharge
 

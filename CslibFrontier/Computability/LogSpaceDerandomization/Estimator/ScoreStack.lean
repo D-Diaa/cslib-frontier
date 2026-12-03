@@ -582,6 +582,16 @@ local notation "liftRow" =>
 local notation "rows" =>
   rowWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
 
+/-- The projected row trace already has empty saved states. -/
+theorem rowWaiting_erase (waiting : List (sys).Frame) :
+    ((rows) waiting).map (fun f => (f.1, none)) = (rows) waiting := by
+  induction waiting with
+  | nil => rfl
+  | cons frame waiting ih =>
+    unfold rowWaiting at ih ⊢
+    rw [List.filterMap_cons]
+    cases rowPart frame.1 <;> simp only [Option.map_none, Option.map_some, List.map_cons, ih]
+
 private theorem rowFrame_cons (frame : row.Frame) (waiting : List (sys).Frame) :
     (rows) ((liftRow) frame :: waiting) = (frame.1, none) :: (rows) waiting := by
   unfold rowWaiting rowFrame
