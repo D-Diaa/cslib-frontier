@@ -265,6 +265,17 @@ theorem streamVal_delayDigit (s : ℕ) (x : ℕ → Dig) :
 def shiftClipDigit (v : ℕ) (x : ℕ → Dig) (t : ℕ) : Dig :=
   toDig (diffDigit (shiftClipApprox (v : ℤ) fun j => (x j).val) t)
 
+/-- Shifting and clamping the zero stream gives zero at every digit place. -/
+theorem shiftClipDigit_zero (v t : ℕ) :
+    shiftClipDigit v (fun _ => zeroDig) t = zeroDig := by
+  have h (i : ℕ) : shiftClipApprox (v : ℤ) (fun _ => zeroDig.val) i = 0 := by
+    have hpow : 0 ≤ (2 : ℤ) ^ (i + 4) := by positivity
+    simp [shiftClipApprox, intPrefix, zeroDig, hpow]
+  have hzero : shiftClipApprox (v : ℤ) (fun _ => zeroDig.val) = fun _ => 0 :=
+    funext h
+  rw [shiftClipDigit, hzero]
+  cases t <;> rfl
+
 private theorem run_clipResidue {σ : Type} {oracle : Option ℕ → σ → Dig × σ} {s : σ}
     {x : ℕ → Dig} (q : ℕ × ℕ)
     (hx : ∀ j ≤ clipLast q, oracle (some j) s = (x j, s)) (hn : (oracle none s).2 = s) :

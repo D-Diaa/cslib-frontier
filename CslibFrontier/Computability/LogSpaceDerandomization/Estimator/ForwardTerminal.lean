@@ -73,7 +73,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `ContributionStack.system_retention_expression_replay` gives
   the two expression calls made by the guarded retention comparison.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
-  on the shared stack. `ContributionStack.system_clamped_replay` reconstructs that group.
+  on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
+  or resolves a retained ordinal and clamps the selected update.
 * `ContributionStack.system_forward_transition` and
   `ContributionStack.system_contribution_transition` charge the saved frames and child requests
   to decreases in the combined stack rank.
@@ -6351,7 +6352,7 @@ def clampKind (l N rate : ℕ) : (system P l N rate read hread).κ := Sum.inr .c
 
 /-- The clamping controller reads the unscaled entry or quarter-default stream in the
 replayed row. An omitted entry's second coordinate returns zero without an operand read. -/
-theorem system_clamped_runsTo (l N rate : ℕ) (ordinal : Option ℕ) (call : RowSignalRead)
+private theorem clamped_runsTo (l N rate : ℕ) (ordinal : Option ℕ) (call : RowSignalRead)
     (a : α)
     (waiting : List (system P l N rate read hread).Frame) (state : ℕ × VertexMemory)
     (oracle : Route K → ℕ × VertexMemory → Reply K × ℕ × VertexMemory)
@@ -6424,7 +6425,7 @@ def resolveUpdateKind (l N rate : ℕ) : (system P l N rate read hread).κ :=
 
 /-- Resolve a retained ordinal using restoring retention tests, then read the unscaled update
 at the resulting raw candidate. A missing ordinal returns the idle digit. -/
-theorem system_resolveUpdate_runsTo (l N rate : ℕ) (call : RowSignalRead) (a : α)
+private theorem resolveUpdate_runsTo (l N rate : ℕ) (call : RowSignalRead) (a : α)
     (waiting : List (system P l N rate read hread).Frame) (state : ℕ × VertexMemory)
     (oracle : Route K → ℕ × VertexMemory → Reply K × ℕ × VertexMemory)
     (retained : ℕ → Bool) (digit : Option ℕ → Dig) {r : Row m}
@@ -6436,9 +6437,10 @@ theorem system_resolveUpdate_runsTo (l N rate : ℕ) (call : RowSignalRead) (a :
       r.query.producingGroup,
       oracle (.inl (.inl (.kept (.inl (some i))))) state = (.inl (.inr (.inr (retained i))), state))
     (hidle : oracle (.inl (.inr none)) state = (.inr (digit none), state))
-    (hreadDigit : ∀ c < descriptorCandidateCount m l K N (groups r.query.budget)
-      r.query.producingGroup, oracle (resolvedUpdateRoute (some c) call) state =
-      (.inr (digit (some c)), state)) :
+    (hreadDigit :
+      let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
+      ∀ c, nthCand count (fun c => retained c = true) r.query.ordinal = some c →
+        oracle (resolvedUpdateRoute (some c) call) state = (.inr (digit (some c)), state)) :
     let sys := system P l N rate read hread
     let route : Route K := .inr (.inr (.inl .resolveUpdate, call))
     let i := sys.par ((route, waiting), a)
@@ -6476,7 +6478,7 @@ theorem system_resolveUpdate_runsTo (l N rate : ℕ) (call : RowSignalRead) (a :
     rw [hc]
     cases hj : raw with
     | none => exact hidle
-    | some c => exact hreadDigit c (nthCand_spec hj).1
+    | some c => exact hreadDigit c hj
   change proc.raw.RunsTo i oracle (proc.start i, none) state _
   rw [← he]
   exact proc.runsTo_raw i oracle state
@@ -8223,10 +8225,12 @@ private theorem resolveUpdateController_saves (m l K N rate : ℕ) :
       ∃ r : Row m, i.forward.context.row = some r ∧
         ((resolveUpdateController m l K N rate).enc z).length + 2 * (encRoute K req).length + 1 ≤
           C * r.slack ∧
-        (req = .inl (.inr none) ∨ (∃ o, req = keepProbe o) ∨
+        let count := descriptorCandidateCount m l K N
+          (groups r.query.budget) r.query.producingGroup
+        (req = .inl (.inr none) ∨
+          (∃ o, req = keepProbe o ∧ ∀ j, o = some j → j < count) ∨
           ∃ c, req = resolvedUpdateRoute (some c) i.signalRead ∧
-            c < descriptorCandidateCount m l K N (groups r.query.budget)
-              r.query.producingGroup) := by
+            c < count) := by
   obtain ⟨A, hA⟩ := descriptorKeptIndexProc_saves m l K N
   obtain ⟨B, hB⟩ := length_encNat_le_of_le_descriptorCandidateCount m l K N
   let tags := 4 * (Nat.card (Fin 2) + 2 * Nat.card RawRowReadKind) + 60
@@ -8259,11 +8263,19 @@ private theorem resolveUpdateController_saves (m l K N rate : ℕ) :
       · obtain ⟨q, hq, rfl⟩ : ∃ q,
             (descriptorKeptIndexProc m l K N).Saves i.row.query z' q ∧ req = keepProbe q := hz
         rw [hr] at hq
-        have hlen := (hA hg hq).2
+        obtain ⟨hprobe, hlen⟩ := hA hg hq
+        have hindex (j : ℕ) (hj : q = some j) :
+            j < descriptorCandidateCount m l K N
+              (groups r.query.budget) r.query.producingGroup := by
+          rcases hprobe with hnone | ⟨k, hk, hsome⟩
+          · rw [hnone] at hj
+            cases hj
+          · rw [hsome] at hj
+            exact Option.some.inj hj ▸ hk
         change (scan.enc z').length + (encOption encNat q).length + 1 ≤ A * r.slack at hlen
         change (controller.enc z).length = (scan.enc z').length + 1 at henc
         have hqLen : (encRoute K (keepProbe q)).length = (encOption encNat q).length + 4 := rfl
-        refine ⟨?_, .inr (.inl ⟨q, rfl⟩)⟩
+        refine ⟨?_, .inr (.inl ⟨q, rfl, hindex⟩)⟩
         rw [henc, hqLen, hscale]
         omega
       · have ho : (encOption encNat o).length ≤ (B + 1) * r.slack := by
@@ -8376,7 +8388,7 @@ private theorem system_resolveUpdate_transition (rate : ℕ) :
   rw [hc] at hr
   have hg := hv r (Option.mem_def.mpr hr)
   have hchild : child.forward.base.ValidGroup ∧ r.slack + child.rank ≤ parent.rank := by
-    rcases hroute with h | ⟨o, h⟩ | ⟨c, h, _⟩
+    rcases hroute with h | ⟨o, h, _⟩ | ⟨c, h, _⟩
     · subst req
       exact ⟨hv, Parameters.sameGroup_drop hr hg rfl rfl rfl
         (show bandTier 10 < bandTier 63 from by decide)⟩
@@ -8441,7 +8453,7 @@ theorem system_resolved_update_replay (rate : ℕ) (call : RowSignalRead) (index
     hvalid hs'
   have e : row = r := Option.some.inj (hr.symm.trans hrow)
   subst row
-  rcases hroute with h | ⟨o, h⟩ | ⟨c, h, hi⟩
+  rcases hroute with h | ⟨o, h, _⟩ | ⟨c, h, hi⟩
   · simp [operand, resolvedUpdateRoute] at h
   · simp [operand, resolvedUpdateRoute, keepProbe] at h
   · have eq : index = c ∧ call = parent.signalRead := by
@@ -9385,6 +9397,233 @@ theorem system_oldDefault_value (rate : ℕ) {a : α} (call : RowSignalRead)
       depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
       rate call a waiting (route, some ⟨tag, z⟩) rfl hrow hpos hg hplace
   exact hreadDigit hpos ht _ hc htarget hbudget
+
+
+open Classical in
+private theorem resolveUpdate_value (rate : ℕ) {a : α} (call : RowSignalRead)
+    (retained : ℕ → Bool) (digits : ℕ → Dig) (r : Row m) (state : ℕ × VertexMemory) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inr (.inr (.inl .resolveUpdate, call))
+    let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
+    let raw := nthCand count (fun c => retained c = true) r.query.ordinal
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      r.query.producingGroup < groups r.query.budget →
+      call.place ≤ (rate + 3) * r.slack + 11 →
+      (∀ c < count, ∀ stack : List sys.Frame,
+        let target := {r with query := {r.query with ordinal := c}}
+        let child := sys.par ((.inl (.inl (.kept (.inl (some c)))), stack), a)
+        A.Occurs child → child.forward.context.row = some target →
+        A.value child state = (.inl (.inr (.inr (retained c))), state)) →
+      (∀ c, raw = some c → ∀ stack : List sys.Frame,
+        let target := {r with query := {r.query with ordinal := c}}
+        let child := sys.par ((resolvedUpdateRoute (some c) call, stack), a)
+        A.Occurs child → child.forward.context.row = some target →
+        target.query.validCandidate m l K N = true →
+        A.value child state = (.inr (digits c), state)) →
+      A.value i state = (.inr (raw.elim zeroDig digits), state) := by
+  intro sys route count raw A waiting i hstate hi hrow hrowGroup hplace hprobe hreadDigit
+  let tag := resolveUpdateKind (P) (hread := hoperand) l N rate
+  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans rfl
+  let oracle (req : Route K) := A.value (A.step i req)
+  -- A saved frame may contain a different in-range index. Only the scanned index
+  -- needs an update specification; all other update requests use the actual oracle.
+  let answer : Route K → Option (Reply K)
+    | .inl (.inl (.kept (.inl (some c)))) => some (.inl (.inr (.inr (retained c))))
+    | .inl (.inl (.kept (.inl none))) => some (.inl (.inr (.inr false)))
+    | .inl (.inr none) => some (.inr zeroDig)
+    | .inr (.inr (.inr (.inr address), _)) =>
+      if raw = some address.index then some (.inr (digits address.index)) else none
+    | _ => none
+  let model (q : Route K) (s : ℕ × VertexMemory) :=
+    if s = state then (answer q).elim (oracle q s) (·, s) else oracle q s
+  have hrun := resolveUpdate_runsTo (P) (hread := hoperand) l N rate call a waiting state
+    model retained (fun o => o.elim zeroDig digits) hrow hplace
+    (by simp [model, answer]) (fun c _ => by simp [model, answer])
+    (by simp [model, answer])
+    (fun c hc => by simp [model, answer, resolvedUpdateRoute, show raw = some c from hc])
+  apply A.value_eq_of_runsTo hi hk hstate
+  refine (hrun.congr (Inv := A.Inv) ?_ hstate).1
+  intro z req live hs hlive
+  obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
+  have hvalueInv : A.Inv (oracle req live).2 := by
+    change A.Inv (A.value (A.step i req) live).2
+    rw [he]
+    exact A.value_inv hc hlive
+  suffices hh : model req live = oracle req live by
+    exact ⟨hh, hh.symm ▸ hvalueInv⟩
+  by_cases heq : live = state
+  · subst live
+    change model req state = A.value (A.step i req) state
+    rw [he]
+    have hsave : (resolveUpdateController m l K N rate).Saves i z req := hs
+    obtain ⟨row, hr, _, hroute⟩ :=
+      (resolveUpdateController_saves m l K N rate).choose_spec
+        (validGroup_of_row hrow hrowGroup) hsave
+    have erow : row = r := Option.some.inj (hr.symm.trans hrow)
+    subst row
+    rcases hroute with rfl | ⟨ordinal, rfl, hordinal⟩ | ⟨c, hroute, _⟩
+    · have hresult := arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+        depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+        rate A _ _ state hc hstate (.inl rfl)
+      simpa only [model, answer, ↓reduceIte, Option.elim_some] using hresult.symm
+    · cases ordinal with
+      | none =>
+        let stack : List sys.Frame := (route, some ⟨tag, z⟩) :: waiting
+        let idle : Route K := keepProbe none
+        have hn : sys.kind idle = none := rfl
+        have hresult : (.inl (.inr (.inr false)), state) =
+            A.value (sys.par ((idle, stack), a)) state := by
+          rw [A.value_leaf ((A.kind_eq idle stack hc.1).symm.trans hn),
+            ← A.leaf_eq idle stack state hc.1 hn hstate]
+          rfl
+        change model idle state = A.value (sys.par ((idle, stack), a)) state
+        simpa only [model, idle, answer, keepProbe, ↓reduceIte, Option.elim_some] using hresult
+      | some c =>
+        have htarget :
+            (sys.par ((keepProbe (some c), (route, some ⟨tag, z⟩) :: waiting),
+              a)).forward.context.row = some {r with query := {r.query with ordinal := c}} := by
+          change (i.forward.base.step p rounds N (rawInputStep (K := K) c)).row = _
+          exact Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N) c hrow
+        have hresult := hprobe c (hordinal c rfl) _ hc htarget
+        simpa only [model, answer, keepProbe, ↓reduceIte, Option.elim_some]
+          using hresult.symm
+    · change req = resolvedUpdateRoute (some c) call at hroute
+      subst req
+      by_cases hselected : raw = some c
+      · obtain ⟨htarget, hvalid, _, _⟩ :=
+          system_resolved_update_replay F m l K N b ηBits rounds p widths hw hwidth init hinit
+            depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+            rate call c a waiting z hrow hrowGroup hs
+        have hresult := hreadDigit c hselected _ hc htarget hvalid
+        simpa only [model, answer, resolvedUpdateRoute, Option.elim_some, ↓reduceIte, hselected]
+          using hresult.symm
+      · simp only [model, answer, resolvedUpdateRoute, Option.elim_some, ↓reduceIte, hselected,
+          Option.elim_none, oracle]
+        exact congrArg (fun child => A.value child state) he
+  · simp only [model, heq, ↓reduceIte]
+
+open Classical in
+/-- Clamping selects the quarter-default stream or resolves the retained ordinal and reads its
+raw update stream. An unresolved retained ordinal and the default's second signal give zero. -/
+theorem system_clamped_value (rate readRate : ℕ) {a : α} (ordinal : Option ℕ)
+    (call : RowSignalRead) (retained : ℕ → Bool) (entry : ℕ → ℕ → Dig)
+    (quarterDefault : ℕ → Dig) (r : Row m) (state : ℕ × VertexMemory)
+    (hrate : readRate + clampedUpdateOverhead m l N ≤ rate) :
+    let sys := system (P) l N rate readOperand hoperand
+    let route : Route K := .inr (.inr (.inr (.inl ordinal), call))
+    let count := descriptorCandidateCount m l K N (groups r.query.budget) r.query.producingGroup
+    let raw := nthCand count (fun c => retained c = true) r.query.ordinal
+    let program := if ordinal.isNone then RowExprProgram.quarterDefault else .entry call.signal
+    ∀ (A : sys.Meaning a) (waiting : List sys.Frame),
+      let i := sys.par ((route, waiting), a)
+      A.Inv state → A.Occurs i → i.forward.context.row = some r →
+      r.query.producingGroup < groups r.query.budget →
+      call.place ≤ readRate * r.slack →
+      (ordinal.isSome → ∀ c < count, ∀ stack : List sys.Frame,
+        let target := {r with query := {r.query with ordinal := c}}
+        let child := sys.par ((.inl (.inl (.kept (.inl (some c)))), stack), a)
+        A.Occurs child → child.forward.context.row = some target →
+        A.value child state = (.inl (.inr (.inr (retained c))), state)) →
+      (ordinal.isSome → ∀ c, raw = some c → ∀ j (stack : List sys.Frame),
+        let target := {r with query := {r.query with ordinal := c}}
+        let child := sys.par ((resolvedUpdateRoute (some c) ⟨call.signal, j⟩, stack), a)
+        A.Occurs child → child.forward.context.row = some target →
+        target.query.validCandidate m l K N = true →
+        j + program.root.2.val.depth * gapBound program.expr +
+          (descriptorSumWidth m l N r.slack + 8 + program.reserve) ≤ rate * r.slack →
+        A.value child state = (.inr (entry c j), state)) →
+      (ordinal.isNone → ∀ j (stack : List sys.Frame),
+        let child := sys.par ((unscaledRoute true call.signal j, stack), a)
+        A.Occurs child → child.forward.context.row = some r →
+        j + program.root.2.val.depth * gapBound program.expr +
+          (descriptorSumWidth m l N r.slack + 8 + program.reserve) ≤ rate * r.slack →
+        A.value child state = (.inr (quarterDefault j), state)) →
+      let digit :=
+        if ordinal.isNone then
+          if call.signal = 0 then shiftClipDigit (3 * r.slack + 3) quarterDefault call.place
+          else zeroDig
+        else raw.elim zeroDig (fun c => shiftClipDigit (3 * r.slack + 7) (entry c) call.place)
+      A.value i state = (.inr digit, state) := by
+  intro sys route count raw program A waiting i hstate hi hrow hrowGroup hplace
+    hprobe hentry hdefault digit
+  let digits := if ordinal.isNone then quarterDefault else raw.elim (fun _ => zeroDig) entry
+  let tag := clampKind (P) (hread := hoperand) l N rate
+  have hk : A.kind i = some tag := (A.kind_eq route waiting hi.1).symm.trans rfl
+  have hp : call.place ≤ rate * r.slack :=
+    hplace.trans (Nat.mul_le_mul_right _ (by omega))
+  let readDigit (q : Route K) : Dig :=
+    match q with
+    | .inr (.inr (_, operand)) => digits operand.place
+    | _ => zeroDig
+  let model (q : Route K) (s : ℕ × VertexMemory) : Reply K × ℕ × VertexMemory :=
+    (.inr (readDigit q), s)
+  have hdigit :
+      (if ordinal.isNone && decide (call.signal ≠ 0) then zeroDig
+        else shiftClipDigit (3 * r.slack + (if ordinal.isNone then 3 else 7)) digits call.place) =
+        digit := by
+    cases ordinal with
+    | none => by_cases h : call.signal = 0 <;> simp [digit, digits, h]
+    | some ordinal =>
+      cases hraw : raw with
+      | none => simp [digit, digits, hraw, Cslib.StreamArithmetic.shiftClipDigit_zero]
+      | some c => simp [digit, digits, hraw]
+  have hrun := clamped_runsTo (P) (hread := hoperand) l N rate ordinal call a waiting state
+    model digits hrow hp (fun _ _ => rfl) rfl
+  rw [hdigit] at hrun
+  apply A.value_eq_of_runsTo hi hk hstate
+  refine (hrun.congr (Inv := (· = state)) ?_ rfl).1
+  intro z req live hs hlive
+  subst live
+  have hsave : (clampController m K rate).Saves i z req := hs
+  obtain ⟨row, hr, _, hreq⟩ := (clampController_saves m K rate).choose_spec hsave
+  have erow : row = r := Option.some.inj (hr.symm.trans hrow)
+  subst row
+  have hcall : i.signalRead = call := rfl
+  have haddress : i.clampedEntry = some ⟨ordinal, call⟩ := rfl
+  have hselection : i.defaultSelection = ordinal.isNone := by
+    simp [Parameters.defaultSelection, haddress]
+  rcases hreq with rfl | ⟨j, hj, hroute⟩
+  · obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
+    refine ⟨?_, rfl⟩
+    rw [he]
+    exact (arithmetic_zero_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+      depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      rate A _ _ state hc hstate (.inl rfl)).symm
+  · change req = unscaledRoute i.defaultSelection i.signalRead.signal j at hroute
+    rw [hcall, hselection] at hroute
+    subst req
+    obtain ⟨he, hc⟩ := saved_child_occurs (m := m) (K := K) A hi hk hs
+    refine ⟨?_, rfl⟩
+    rw [he]
+    have hroom := system_clamped_update_bound F m l K N b ηBits rounds p widths hw hwidth init
+      hinit depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+      l N rate readRate ordinal call a waiting j hrate hrow hplace hs
+    have hchild :
+        (sys.par ((unscaledRoute ordinal.isNone call.signal j,
+          (route, some ⟨tag, z⟩) :: waiting), a)).forward.context.row = some r := by
+      exact hrow
+    cases ordinal with
+    | none => exact (hdefault rfl j _ hc hchild hroom).symm
+    | some ordinal =>
+      have hr : i.row = r := by simp [Parameters.row, hrow]
+      have hpad : j ≤ (rate + 3) * r.slack + 11 := by
+        have hj' : j ≤ call.place + (3 * r.slack + 7) + 4 := by
+          simpa only [hcall, Parameters.clampShift, hr, hselection, Option.isNone_some,
+            Bool.false_eq_true, ↓reduceIte, Row.slack, KeptVisitInput.slack] using hj
+        rw [Nat.add_mul]
+        omega
+      have hd : digits j = raw.elim zeroDig (fun c => entry c j) := by
+        change (raw.elim (fun _ => zeroDig) entry) j = _
+        cases raw <;> rfl
+      change ((.inr (digits j) : Reply K), state) = _
+      rw [hd]
+      exact (resolveUpdate_value F m l K N b ηBits rounds p widths hw hwidth init hinit
+        depth hN hdepth henv hgroup hkind read hread (hoperand := hoperand)
+        rate ⟨call.signal, j⟩ retained (fun c => entry c j) r state A
+        ((route, some ⟨tag, z⟩) :: waiting) hstate hc hchild hrowGroup hpad
+        (hprobe rfl) (fun c hraw stack hc hr hv => hentry rfl c hraw j stack hc hr hv hroom)).symm
 
 
 private def leafAt (rate : ℕ) (a : α)
