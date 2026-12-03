@@ -22,6 +22,7 @@ import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -112,6 +113,8 @@ in its producing group. The comparison requests validity and individual catalyti
   whose prescribed score rounds to its queried word.
   `SourceTour.pairedReply_runsTo` connects the decoded product address and lower row
   to the matching-port controller, and `SourceTour.budget_pairedReply` bounds its callbacks.
+  `SourceTour.PairedStack.child_charge` pays for the actual suspended product frame
+  when entering its reconstructed lower row.
 * `ContributionStack.system_previous_value` resolves the previous ordinal or default
   on the shared stack. `ContributionStack.system_clamped_value` evaluates the default
   or resolves a retained ordinal and clamps the selected update.
@@ -8399,6 +8402,10 @@ theorem pairedAddress_inSpace (K : ℕ) :
       | motion k => cases k <;> rfl
       | source => rfl
 
+/-- The optional prepared query frames the product address before the replayed row. -/
+abbrev encPreparedPaired (m K : ℕ) :=
+  encOption (encPair (encPairedAddress (K := K)) (encPairedReplay (m := m)))
+
 /-- Decode a product address and reconstruct its lower row with the source tour replay.
 A missing record or an out-of-range outgoing port yields no lower call. -/
 noncomputable def pairedRequest (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
@@ -8416,7 +8423,7 @@ theorem budget_pairedRequest {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
     (henv : ∀ a, (root a).ValidEnvironment) (hgroup : ∀ a, (root a).ValidGroup)
     (hkind : ∀ a, ∀ r ∈ (root a).row, r.task.kind.depth rounds ≤ depth) :
     ComputableInSpace (fun x => pairedRequest p rounds N (root x) (q x)) e
-      (encOption (encPair encPairedAddress encPairedReplay)) B := by
+      (encPreparedPaired m K) B := by
   by_cases hK : 0 < K
   · let ea := encPairedAddress (K := K)
     let er := encPairedReplay (m := m)
@@ -8553,6 +8560,117 @@ private theorem budget_outgoingPort {X : Type} {e : X ↪ List Bool} {B : X → 
     simp [outgoingPort, h, eq, ei]
   · simp [outgoingPort, h]
 
+/-- Product parameters reconstructed from the parent request. The stored row is used in
+both directions, with the original start port and the expected return port kept distinct. -/
+structure PairedParameters (m K : ℕ) where
+  /-- The reconstructed record, parent and lower row. -/
+  replay : PairedReplay m
+  /-- The direction in which the first lower call traverses its row. -/
+  forward : Bool
+  /-- The lower call's first port. -/
+  start : Fin K
+  /-- The port the first call must return. -/
+  expected : Fin K
+
+/-- Frame the replay and direction, then the finite start and expected ports. -/
+enc_structure encPairedParameters : PairedParameters m K where
+  replay : (encPairedReplay (m := m)), forward : encBool, start : (encFinite (Fin K)),
+  expected : (encFinite (Fin K))
+
+/-- The matching controller and its children use the same source-query replay. -/
+noncomputable def pairedParameters
+    (ready : Option (PairedAddress K × PairedReplay m)) : Option (PairedParameters m K) := do
+  let (address, replay) ← ready
+  let outgoing ← outgoingPort replay.row
+  let start := if address.forward then outgoing else address.incoming
+  let expected := if address.forward then address.incoming else outgoing
+  some ⟨replay, address.forward, start, expected⟩
+
+/-- Recomputing the matching parameters stores only the bounded registers of the parent. -/
+theorem budget_pairedParameters {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    {ready : X → Option (PairedAddress K × PairedReplay m)}
+    (hr : ComputableInSpace ready e (encPreparedPaired m K) B) :
+    ComputableInSpace (fun x => pairedParameters (ready x)) e
+      (encOption (encPairedParameters (m := m) (K := K))) B := by
+  let out := encOption (encPairedParameters (m := m) (K := K))
+  by_cases hK : 0 < K
+  · let i : Fin K := ⟨0, hK⟩
+    let address : PairedAddress K := ⟨⟨[], ⟨0, 0⟩⟩, 0, false, i⟩
+    let replay : PairedReplay m := ⟨⟨0, 0⟩, ⟨0, 0, none⟩, emptyRowCall m⟩
+    have h := budget_optionGetD (address, replay) hr
+    have port := budget_outgoingPort (encPairedReplay_row_budget h.snd') hK
+    have incoming := encPairedAddress_incoming_budget h.fst'
+    have dir := encPairedAddress_forward_budget h.fst'
+    have outgoing := budget_optionGetD i port
+    have finish := encPairedParameters_mk_budget h.snd' dir (budget_ite dir outgoing incoming)
+      (budget_ite dir incoming outgoing)
+    refine (budget_ite (budget_boolAnd (budget_optionIsSome hr) (budget_optionIsSome port))
+      (budget_optionSome finish) (budget_const (encB := out) none)).of_enc_eq ?_
+    intro x
+    cases ready x with
+    | none => rfl
+    | some regs =>
+      obtain ⟨addr, data⟩ := regs
+      cases hport : outgoingPort (K := K) data.row with
+      | none => simp [pairedParameters, hport]
+      | some o => simp [pairedParameters, hport]
+  · refine (budget_const (encIn := e) (encB := out) (Bs := B) none).of_enc_eq ?_
+    intro x
+    cases ready x with
+    | none => rfl
+    | some regs => exact (hK (Nat.zero_lt_of_lt regs.1.incoming.isLt)).elim
+
+/-- A lower paired move reconstructs its input independently of the shared cursor. -/
+structure PairedChild (m K : ℕ) where
+  /-- The reconstructed lower row. -/
+  row : RowCallData m
+  /-- Whether the child follows its outgoing or incoming edge. -/
+  forward : Bool
+  /-- The port of the child edge. -/
+  port : Fin K
+
+/-- Frame the lower row and direction before the port. -/
+enc_structure encPairedChild : PairedChild m K where
+  row : (encRowCallData (m := m)), forward : encBool, port : (encFinite (Fin K))
+
+/-- Local guard requests have no child. The inverse uses the port returned by the first
+move and reuses the same row, including its environment. -/
+def pairedChild (params : Option (PairedParameters m K))
+    (q : ProductVisit.Request K) : Option (PairedChild m K) :=
+  params.bind fun input =>
+    match q with
+    | .left => some ⟨input.replay.row, input.forward, input.start⟩
+    | .undo token => some ⟨input.replay.row, !input.forward, token⟩
+    | _ => none
+
+/-- The child request is decoded from the suspended query and a finite callback tag. -/
+theorem budget_pairedChild {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    {params : X → Option (PairedParameters m K)} {q : X → ProductVisit.Request K}
+    (hp : ComputableInSpace params e (encOption (encPairedParameters (m := m) (K := K))) B)
+    (hq : ComputableInSpace q e (encFinite (ProductVisit.Request K)) B) :
+    ComputableInSpace (fun x => pairedChild (params x) (q x)) e
+      (encOption (encPairedChild (m := m) (K := K))) B := by
+  let ep := encPairedParameters (m := m) (K := K)
+  let out := encOption (encPairedChild (m := m) (K := K))
+  have base := budget_id (enc := ep) (.refl _)
+  have row := encPairedReplay_row_budget (encPairedParameters_replay_budget base)
+  have dir := encPairedParameters_forward_budget base
+  have move := encPairedChild_mk_budget row dir (encPairedParameters_start_budget base)
+  have undo (token : Fin K) :=
+    encPairedChild_mk_budget row (budget_boolNot dir) (budget_const token)
+  apply finite_cases (branch := fun tag x => pairedChild (params x) tag) hq
+  intro tag
+  cases tag with
+  | source | midpoint | right =>
+    exact (budget_const (encB := out) none).of_enc_eq fun x => by
+      cases params x <;> rfl
+  | left =>
+    exact (budget_comp_linear (optionElim none (budget_optionSome move)) hp).of_enc_eq
+      fun x => by cases params x <;> rfl
+  | undo token =>
+    exact (budget_comp_linear (optionElim none (budget_optionSome (undo token))) hp).of_enc_eq
+      fun x => by cases params x <;> rfl
+
 /-- Replay supplies the product controller's local callbacks in the common register budget.
 A native lower move reads the original input alongside the reconstructed row registers. -/
 theorem budget_pairedReply {X β : Type} {e : X ↪ List Bool} {eb : β ↪ List Bool}
@@ -8560,7 +8678,7 @@ theorem budget_pairedReply {X β : Type} {e : X ↪ List Bool} {eb : β ↪ List
     {prepared : X × β → Option (PairedAddress K × PairedReplay m)}
     {call : X × β → ProductVisit.Request K} {cursor : X × β → ℕ}
     (hp : ComputableInSpace prepared (encPair e eb)
-      (encOption (encPair encPairedAddress encPairedReplay)) B)
+      (encPreparedPaired m K) B)
     (hq : ComputableInSpace call (encPair e eb) (encFinite (ProductVisit.Request K)) B)
     (hx : ComputableInSpace cursor (encPair e eb) encNat B)
     (hcover : CoversContext e eb B)
@@ -8575,15 +8693,14 @@ theorem budget_pairedReply {X β : Type} {e : X ↪ List Bool} {eb : β ↪ List
   have reject := budget_prod (budget_const (encB := er) failure) hx
   by_cases hK : 0 < K
   · let i : Fin K := ⟨0, hK⟩
-    let initial : PairedAddress K := ⟨⟨[], ⟨0, 0⟩⟩, 0, false, i⟩
     let initReplay : PairedReplay m := ⟨⟨0, 0⟩, ⟨0, 0, none⟩, emptyRowCall m⟩
-    have base := budget_optionGetD (initial, initReplay) hp
-    have row := encPairedReplay_row_budget base.snd'
-    have hport := budget_outgoingPort row hK
-    have dir := encPairedAddress_forward_budget base.fst'
+    have params := budget_pairedParameters hp
+    have base := budget_optionGetD ⟨initReplay, false, i, i⟩ params
+    have replay := encPairedParameters_replay_budget base
+    have row := encPairedReplay_row_budget replay
+    have dir := encPairedParameters_forward_budget base
     have rev := budget_boolNot dir
-    have src := budget_ite dir (budget_optionGetD i hport)
-      (encPairedAddress_incoming_budget base.fst')
+    have src := encPairedParameters_start_budget base
     have move {d : X × β → Bool} {j : X × β → Fin K}
         (hd : ComputableInSpace d (encPair e eb) encBool B)
         (hj : ComputableInSpace j (encPair e eb) (encFinite (Fin K)) B) :=
@@ -8591,13 +8708,13 @@ theorem budget_pairedReply {X β : Type} {e : X ↪ List Bool} {eb : β ↪ List
         (budget_prod row (budget_prod hd (budget_prod hj hx))) hmove hcover hinput
     have test {d : X × β → Bool} (hd : ComputableInSpace d (encPair e eb) encBool B) :=
       TerminalFrame.budget_pairedSourceGuard p rounds N
-        (encPairedReplay_record_budget base.snd') (encPairedReplay_parent_budget base.snd') hd hx
+        (encPairedReplay_record_budget replay) (encPairedReplay_parent_budget replay) hd hx
     let hright := budget_prod (budget_const (encB := encFinite Bool) true) hx
     let em := encPair (encFinite (Fin K)) encNat
     have hu := optionElimSnd (budget_id (enc := encNat) (.refl _)) (snd encNat em).snd'
     let hundo (j : Fin K) := budget_comp_linear hu (budget_prod hx (move rev (budget_const j)))
     have run := ProductVisit.budget_oracle hx hq (test dir) (move dir src) (test rev) hright hundo
-    refine (budget_ite (budget_boolAnd (budget_optionIsSome hp) (budget_optionIsSome hport))
+    refine (budget_ite (budget_optionIsSome params)
       run reject).of_enc_eq ?_
     have hget (r : Option (Fin K × ℕ)) (x : ℕ) :
         (r.map Prod.snd).getD x = r.elim x Prod.snd := by cases r <;> rfl
@@ -8607,9 +8724,9 @@ theorem budget_pairedReply {X β : Type} {e : X ↪ List Bool} {eb : β ↪ List
     | some registers =>
       obtain ⟨address, replay⟩ := registers
       cases hport : outgoingPort (K := K) replay.row with
-      | none => simp [pairedReply, hport, failure]
+      | none => simp [pairedReply, pairedParameters, hport, failure]
       | some outgoing =>
-        simp [pairedReply, hport, hget, ProductVisit.oracle_at]
+        simp [pairedReply, pairedParameters, hport, hget, ProductVisit.oracle_at]
   · refine reject.of_enc_eq ?_
     intro x
     cases hp : prepared x with
@@ -8647,6 +8764,370 @@ theorem pairedReply_runsTo (M : PairedRowMotion m K) (o : ExactOrigin)
     simp [pairedReply, hout, TerminalFrame.pairedSourceOracle, hrow]
   have hrun := replayPaired_runsTo p rounds N root F a M o ts incoming forward x hr hout
   exact ⟨outgoing, hout, by simpa only [heq] using hrun⟩
+
+namespace PairedStack
+
+/-- A source product edge, or a finite callback of its matching-port controller. -/
+abbrev Request (K : ℕ) := Query K ⊕ ProductVisit.Request K
+
+/-- Tag a source query or the finite callback to be replayed against it. -/
+abbrev encRequest (K : ℕ) :=
+  encSum (encQuery K) (encFinite (ProductVisit.Request K))
+
+private def parentQuery (active caller : Request K) : Query K :=
+  active.elim id fun _ => caller.elim id fun _ => .nop
+
+private theorem parentQuery_inSpace (K : ℕ) :
+    ComputableInSpace (fun x : Request K × Request K => parentQuery x.1 x.2)
+      (encPair (encRequest K) (encRequest K)) (encQuery K)
+      fun x => (encPair (encRequest K) (encRequest K) x).length := by
+  let e := encRequest K
+  let ec := encFinite (ProductVisit.Request K)
+  have hc := sumElim (budget_id (enc := encQuery K) (.refl _)) (budget_const (encIn := ec) .nop)
+  have h := sumElimSnd
+    (snd e (encQuery K)) (budget_comp_linear hc (fst e ec))
+  exact (budget_comp_linear h (budget_prod (snd e e) (fst e e))).of_enc_eq
+    fun ⟨a, b⟩ => by cases a <;> cases b <;> rfl
+
+/-- A product query enters the matching controller. Its two motion tags enter lower
+row controllers; guard tags run locally. -/
+def kind : Request K → Option (Unit ⊕ Option (Fin K))
+  | .inl _ => some (.inl ())
+  | .inr .left => some (.inr none)
+  | .inr (.undo i) => some (.inr (some i))
+  | .inr _ => none
+
+private theorem kind_inSpace (K : ℕ) :
+    ComputableInSpace (kind (K := K)) (encRequest K)
+      (encOption (encFinite (Unit ⊕ Option (Fin K)))) fun q => (encRequest K q).length := by
+  let o := encOption (encFinite (Unit ⊕ Option (Fin K)))
+  exact (sumElim (budget_const (encIn := encQuery K) (encB := o) (some (.inl ())))
+    (of_finite (fun q : ProductVisit.Request K => kind (.inr q)))).of_enc_eq
+    fun q => by cases q <;> rfl
+
+/-- The expected return port is the only replayed parameter read by the product view. -/
+private def expected (x : Option (PairedParameters m K)) : Option (Fin K) :=
+  x.map PairedParameters.expected
+
+private theorem expected_inSpace (m K : ℕ) :
+    ComputableInSpace (expected (m := m) (K := K)) (encOption encPairedParameters)
+      (encFinite (Option (Fin K))) fun x => (encOption encPairedParameters x).length := by
+  let eo := encFinite (Option (Fin K))
+  let ep := encPairedParameters (m := m) (K := K)
+  have hs := budget_finite (encC := eo) some
+    (encPairedParameters_expected_budget (budget_id (enc := ep) (.refl _)))
+  exact (optionElim none hs).of_enc_eq fun x => by cases x <;> rfl
+
+private noncomputable def moveController (m K : ℕ) :
+    RawProc (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
+      (encFinite (ProductVisit.Answer K Bool)) (encFinite Bool) :=
+  ((ProductVisit.optionalMatchingProc K).raw.comap expected
+    (expected_inSpace m K)).mapAsk (fun p => .inr p.2) (budget_sumInr (snd _ _))
+
+private noncomputable def controller (m K : ℕ) :
+    RawProc (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
+      (encFinite (ProductVisit.Answer K Bool)) (encFinite (ProductVisit.Answer K Bool)) :=
+  let move := moveController m K
+  { Z := move.Z
+    enc := move.enc
+    start := move.start
+    Saves := move.Saves
+    view := fun x => (move.view x).map id (fun b => .inr (.inr b))
+    start_space := move.start_space
+    view_space := by
+      let out := encProcViewOutput move.enc (encRequest K) (encFinite (ProductVisit.Answer K Bool))
+      have h := sumElim (encE := out)
+        (budget_sumInl (budget_id (enc := encPair move.enc (encRequest K)) (.refl _)))
+        (budget_sumInr (of_finite (encIn := encFinite Bool)
+          (fun b : Bool => (.inr (.inr b) : ProductVisit.Answer K Bool))))
+      exact (budget_comp_linear h move.view_space).of_enc_eq fun x => by
+        cases move.view x <;> rfl }
+
+private def localTag (q : Request K) : ProductVisit.Request K :=
+  q.elim (fun _ => .left) id
+
+private def localTest (p : EstimatorParams) (rounds N : ℕ)
+    (u : PairedParameters m K) (q : ProductVisit.Request K) (x : ℕ) :
+    ProductVisit.Answer K Bool :=
+  match q with
+  | .source =>
+    .inr (.inl (u.replay.record.pairedSourceGuard p rounds N u.replay.parent u.forward x))
+  | .midpoint =>
+    .inr (.inl (u.replay.record.pairedSourceGuard p rounds N u.replay.parent (!u.forward) x))
+  | .right => .inr (.inr true)
+  | _ => .inr (.inl false)
+
+private def localReply (p : EstimatorParams) (rounds N : ℕ)
+    (arg : Option (PairedParameters m K)) (q : Request K) (x : ℕ) :
+    ProductVisit.Answer K Bool × ℕ :=
+  (arg.elim (.inr (.inl false)) (fun u => localTest p rounds N u (localTag q) x), x)
+
+private theorem localReply_inSpace {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (p : EstimatorParams) (rounds N : ℕ)
+    {arg : X → Option (PairedParameters m K)} {q : X → Request K} {x : X → ℕ}
+    (ha : ComputableInSpace arg e (encOption encPairedParameters) B)
+    (hq : ComputableInSpace q e (encRequest K) B)
+    (hx : ComputableInSpace x e encNat B) :
+    ComputableInSpace (fun v => localReply p rounds N (arg v) (q v) (x v)) e
+      (encPair (encFinite (ProductVisit.Answer K Bool)) encNat) B := by
+  let er := encFinite (ProductVisit.Answer K Bool)
+  let failed : ProductVisit.Answer K Bool := .inr (.inl false)
+  let ec := encFinite (ProductVisit.Request K)
+  have ht := budget_comp_linear (sumElim (budget_const (encB := ec) ProductVisit.Request.left)
+    (budget_id (enc := ec) (.refl _))) hq
+  have result :
+      ComputableInSpace (fun v => (localReply p rounds N (arg v) (q v) (x v)).1) e er B := by
+    by_cases hK : 0 < K
+    · let i : Fin K := ⟨0, hK⟩
+      let replay : PairedReplay m := ⟨⟨0, 0⟩, ⟨0, 0, none⟩, emptyRowCall m⟩
+      let base : PairedParameters m K := ⟨replay, false, i, i⟩
+      have hp := budget_optionGetD base ha
+      have hr := encPairedParameters_replay_budget hp
+      have hd := encPairedParameters_forward_budget hp
+      have guard {d : X → Bool} (hd : ComputableInSpace d e encBool B) :=
+        budget_finite (encC := er) (fun b => (.inr (.inl b) : ProductVisit.Answer K Bool))
+          (TerminalFrame.budget_pairedSourceGuard p rounds N
+            (encPairedReplay_record_budget hr) (encPairedReplay_parent_budget hr) hd hx)
+      have branch := finite_cases (output := er) (branch := fun tag v =>
+        localTest p rounds N ((arg v).getD base) tag (x v)) ht (by
+          intro tag
+          cases tag
+          · exact guard hd
+          · exact budget_const failed
+          · exact guard (budget_boolNot hd)
+          · exact budget_const (encB := er) (.inr (.inr true))
+          · exact budget_const failed)
+      refine (budget_ite (budget_optionIsSome ha) branch (budget_const failed)).of_enc_eq ?_
+      intro v
+      cases arg v <;> cases q v <;> rfl
+    · refine (budget_const (encIn := e) (encB := er) (Bs := B) failed).of_enc_eq ?_
+      intro v
+      cases arg v with
+      | none => rfl
+      | some u => exact (hK (Nat.zero_lt_of_lt u.start.isLt)).elim
+  exact budget_prod result hx
+
+variable {α : Type} {encA : α ↪ List Bool}
+  (init : α → Context m) (depth : ℕ)
+  (hinit : ComputableInSpace init encA encContext fun a => Nat.log2 (encA a).length)
+  (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+  (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+  (hrow : ∀ a, ∀ r ∈ (init a).row, r.task.kind.depth rounds ≤ depth)
+
+/-- A lower controller with the same replay and live cursor as its caller. -/
+abbrev LowerProc :=
+  RawProc (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
+    (encFinite (ProductVisit.Answer K Bool)) (encFinite (ProductVisit.Answer K Bool))
+
+variable (lower : Option (Fin K) → LowerProc (m := m) (K := K))
+
+private noncomputable def procedures :
+    Unit ⊕ Option (Fin K) → LowerProc (m := m) (K := K)
+  | .inl _ => controller m K
+  | .inr i => lower i
+
+private noncomputable def parameters (a : α) (active caller : Request K) :
+    Option (PairedParameters m K) :=
+  pairedParameters (pairedRequest p rounds N (init a) (parentQuery active caller))
+
+include hinit hN hdepth henv hgroup hrow in
+private theorem budget_parameters {X : Type} {e : X ↪ List Bool} {B : X × α → ℕ}
+    {active caller : X × α → Request K}
+    (hcover : CoversContext e encA B)
+    (hi : (fun x : X × α => Nat.log2 (encA x.2).length) ≼ B)
+    (ha : ComputableInSpace active (encPair e encA) (encRequest K) B)
+    (hc : ComputableInSpace caller (encPair e encA) (encRequest K) B) :
+    ComputableInSpace (fun x => parameters p rounds N init x.2 (active x) (caller x))
+      (encPair e encA) (encOption (encPairedParameters (m := m) (K := K))) B :=
+  budget_pairedParameters
+    (budget_pairedRequest p rounds N depth (budget_ofInput hinit hcover hi)
+      (budget_comp_linear (parentQuery_inSpace K) (budget_prod ha hc))
+      hN hdepth (fun x => henv x.2) (fun x => hgroup x.2) (fun x => hrow x.2))
+
+/-- The matching controller and its lower procedures run on one stack. Local tests read
+the live cursor; each child reconstructs the same row from the waiting product request.
+The supplied lower controller receives no parameters when that replay fails. -/
+noncomputable def system :
+    ProcSystem encA (encOption (encPairedParameters (m := m) (K := K))) (encRequest K)
+      (encFinite (ProductVisit.Answer K Bool)) encNat where
+  κ := Unit ⊕ Option (Fin K)
+  finite := inferInstance
+  kind := kind
+  proc := procedures lower
+  par := fun ((q, waiting), a) =>
+    parameters p rounds N init a q (waiting.headD (.inl .nop, none)).1
+  leaf := fun (((q, waiting), x), a) =>
+    localReply p rounds N
+      (parameters p rounds N init a q (waiting.headD (.inl .nop, none)).1) q x
+  kind_space := kind_inSpace K
+  par_space := by
+    let eq := encRequest K
+    let ek := encFinite (Unit ⊕ Option (Fin K))
+    let ef := encPair eq (encOption (encSigma ek fun k => (procedures lower k).enc))
+    let er := encPair eq (encList ef)
+    have hcover : CoversContext er encA _ := .refl _
+    have regs := budget_registers hcover
+    exact budget_parameters p rounds N init depth hinit hN hdepth henv hgroup hrow hcover
+      (.of_le fun _ => Nat.le_add_left _ _) regs.fst'
+      (budget_headD (.inl .nop, none) regs.snd').fst'
+  leaf_space := by
+    let eq := encRequest K
+    let ek := encFinite (Unit ⊕ Option (Fin K))
+    let ef := encPair eq (encOption (encSigma ek fun k => (procedures lower k).enc))
+    let er := encPair (encPair eq (encList ef)) encNat
+    have hcover : CoversContext er encA _ := .refl _
+    have regs := budget_registers hcover
+    exact localReply_inSpace p rounds N
+      (budget_parameters p rounds N init depth hinit hN hdepth henv hgroup hrow hcover
+        (.of_le fun _ => Nat.le_add_left _ _) regs.fst'.fst'
+        (budget_headD (.inl .nop, none) regs.fst'.snd').fst') regs.fst'.fst' regs.snd'
+
+local notation "sys" => system p rounds N init depth hinit hN hdepth henv hgroup hrow lower
+
+/-- The product controller's kind in the composed system. -/
+noncomputable def productKind : (sys).κ := Sum.inl ()
+
+local notation "product" => productKind p rounds N init depth hinit hN hdepth henv hgroup hrow lower
+
+/-- The lower call sees the same replay as the suspended product controller. The
+direction and actual port are reconstructed from its finite tag. -/
+theorem child_parameters (a : α) (q : Query K) (tag : ProductVisit.Request K)
+    (l : List (sys).Frame) (z : ((sys).proc product).Z) :
+    pairedChild ((sys).par ((.inr tag, (.inl q, some ⟨product, z⟩) :: l), a)) tag =
+      pairedChild (pairedParameters (pairedRequest p rounds N (init a) q)) tag := by
+  unfold system parameters parentQuery
+  rfl
+
+/-- Charge the actual suspended product frame and a child entry to the incoming query
+credit and the clock decrease of the replayed row. -/
+theorem child_charge :
+    ∃ C : ℕ, ∀ (a : α) (q : Query K) (tag : ProductVisit.Request K)
+      (z : ((sys).proc product).Z) (child : PairedChild m K),
+      pairedChild (pairedParameters (pairedRequest p rounds N (init a) q)) tag = some child →
+      child.row.clock < TerminalFrame.stackClock p rounds N (init a) [] ∧
+        ((sys).encFrame (.inl q, some ⟨product, z⟩)).length + 1 +
+            (2 * (encRequest K (.inr tag)).length + C * child.row.clock) ≤
+          2 * (encRequest K (.inl q)).length +
+            C * TerminalFrame.stackClock p rounds N (init a) [] := by
+  obtain ⟨D, hD⟩ := ProductVisit.optionalMatchingProc_length K
+  let C := 2 * D + 2 * Nat.card (Unit ⊕ Option (Fin K)) + 6
+  refine ⟨C, fun a q tag z child h => ?_⟩
+  cases hreq : pairedRequest p rounds N (init a) q with
+  | none => simp [hreq, pairedParameters, pairedChild] at h
+  | some regs =>
+    obtain ⟨addr, replay⟩ := regs
+    have row : child.row = replay.row := by
+      cases hport : outgoingPort (K := K) replay.row <;> cases tag <;>
+        simp only [hreq, hport, pairedParameters, pairedChild, bind, Option.bind_some,
+          Option.bind_none, Option.some.injEq, reduceCtorEq] at h <;> cases h <;> rfl
+    obtain ⟨r, _, hclock⟩ := pairedRequest_clock p rounds N (init a) hreq
+    have hslack : 0 < replay.record.slack r.query := dyadicSlack_pos _ _
+    have hdesc : child.row.clock + 1 ≤ TerminalFrame.stackClock p rounds N (init a) [] := by
+      rw [row]
+      omega
+    refine ⟨hdesc, ?_⟩
+    have hf := (sys).length_encFrame_some (.inl q) product z
+    let _ := (sys).finite
+    have hp : (encFinite (sys).κ product).length ≤ Nat.card (Unit ⊕ Option (Fin K)) :=
+      (length_encFinite_lt (α := Unit ⊕ Option (Fin K)) (.inl ())).le
+    have hlocal : (((sys).proc product).enc z).length +
+        (encFinite (ProductVisit.Request K) tag).length ≤ D := hD z tag
+    have htag : (encRequest K (.inr tag)).length =
+        (encFinite (ProductVisit.Request K) tag).length + 1 := rfl
+    have hpay := Nat.mul_le_mul_left C hdesc
+    rw [Nat.mul_add, Nat.mul_one] at hpay
+    change ((sys).encFrame (.inl q, some ⟨product, z⟩)).length + 1 +
+      (2 * (encRequest K (.inr tag)).length + C * child.row.clock) ≤ _
+    rw [hf, htag]
+    dsimp only [C] at hpay ⊢
+    omega
+
+private theorem mapController_runsTo {arg : Option (PairedParameters m K)}
+    {reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ}
+    {control : (moveController m K).Z × Option (ProductVisit.Answer K Bool)}
+    {s : ℕ} {result : Bool × ℕ}
+    (h : (moveController m K).RunsTo arg reply control s result) :
+    (controller m K).RunsTo arg reply control s (.inr (.inr result.1), result.2) := by
+  induction h with
+  | @ret c s r hv =>
+    refine .ret ?_
+    change ((moveController m K).view (arg, c)).map id
+      (fun b => (.inr (.inr b) : ProductVisit.Answer K Bool)) = _
+    rw [hv]
+    rfl
+  | @ask c s z q out hv hs _ ih =>
+    refine .ask ?_ hs ih
+    change ((moveController m K).view (arg, c)).map id
+      (fun b => (.inr (.inr b) : ProductVisit.Answer K Bool)) = _
+    rw [hv]
+    rfl
+
+private theorem controller_runsTo (arg : Option (PairedParameters m K))
+    (reply : ProductVisit.Request K → ℕ → ProductVisit.Answer K Bool × ℕ) (x : ℕ) :
+    let k := controller m K
+    let routed : Request K → ℕ → ProductVisit.Answer K Bool × ℕ :=
+      fun q s => q.elim (fun _ => (.inr (.inl false), s)) (fun tag => reply tag s)
+    let out := ((ProductVisit.optionalMatchingProc K).script (expected arg)).run reply x
+    k.RunsTo arg routed (k.start arg, none) x (.inr (.inr out.1), out.2) := by
+  intro k routed out
+  have raw := (ProductVisit.optionalMatchingProc K).runsTo_raw (expected arg) reply x
+  have mapped : (moveController m K).RunsTo arg routed
+      ((moveController m K).start arg, none) x out :=
+    (raw.comap (expected_inSpace m K)).mapAsk (budget_sumInr (snd _ _))
+  exact mapController_runsTo mapped
+
+/-- Above a waiting stack, the product controller executes the source oracle's move.
+The product result is tagged separately from lower port and guard replies. -/
+theorem root_runsTo (F : PairedTimeLayerFamily encA) (a : α)
+    (M : PairedRowMotion m K) (l : List (sys).Frame)
+    (o : ExactOrigin) (ts : List (Option (Fin K))) (incoming : Fin K) (forward : Bool) (x : ℕ) :
+    let q : Query K := if forward then .step (.source o (some incoming :: ts))
+      else .pre (atSource o ts) (.entry (some incoming))
+    let i := (sys).par ((.inl q, l), a)
+    let k := (sys).proc product
+    let reply : Request K → ℕ → ProductVisit.Answer K Bool × ℕ :=
+      fun req s => req.elim (fun _ => (.inr (.inl false), s))
+        (pairedReply p rounds N M (pairedRequest p rounds N (init a) q) · s)
+    let result := oracle p rounds N (init a) M.left M.back F a q x
+    k.RunsTo i reply (k.start i, none) x (.inr (.inr result.1.isSome), result.2) := by
+  intro q i k reply result
+  let ready := pairedRequest p rounds N (init a) q
+  let callback := pairedReply p rounds N M ready
+  have h := controller_runsTo i callback x
+  have hi : i = pairedParameters ready := rfl
+  have run : ((ProductVisit.optionalMatchingProc K).script (expected i)).run callback x =
+      (result.1.isSome, result.2) := by
+    rw [ProductVisit.run_optionalMatchingProc, hi]
+    cases hready : ready with
+    | none =>
+      have hrejected :=
+        pairedRequest_reject p rounds N (init a) F a M o ts incoming forward x hready
+      change result = (none, x) at hrejected
+      rw [hrejected]
+      rfl
+    | some regs =>
+      obtain ⟨addr, replay⟩ := regs
+      obtain ⟨port, hport, hr⟩ :=
+        pairedReply_runsTo p rounds N (init a) F a M o ts incoming forward x hready
+      have hpar : expected (pairedParameters (some (addr, replay))) =
+          some (if addr.forward then addr.incoming else port) := by
+        simp [expected, pairedParameters, hport]
+      rw [hpar]
+      change ((ProductVisit.matchingProc K false (!·)).script _).run callback x = _
+      have hcallback : callback = pairedReply p rounds N M (some (addr, replay)) := by
+        change pairedReply p rounds N M ready = _
+        rw [hready]
+      rw [hcallback]
+      exact RawProc.RunsTo.unique
+        ((ProductVisit.matchingProc K false (!·)).runsTo_raw _ _ _) hr
+  have hk : k = controller m K := by
+    change (sys).proc product = _
+    unfold system productKind procedures
+    rfl
+  rw [hk]
+  simpa only [run] using h
+
+end PairedStack
 
 private theorem wrapSearch_inSpace (K : ℕ) :
     ComputableInSpace (@wrapSearch K) (Tour.encSub TerminalTour.encCandidate)

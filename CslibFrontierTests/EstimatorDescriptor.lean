@@ -1598,20 +1598,30 @@ example :
         else if i = 1 ∧ x = 1 then some (1, 2)
         else if i = 0 ∧ x = 2 then some (0, 2) else none
     ∃ M : PairedRowMotion 3 3, (∀ row, M.move row = move) ∧
-      let k := ProductVisit.matchingProc 3 false (!·)
-      let reply q := SourceTour.pairedReply p 3 2 M (SourceTour.pairedRequest p 3 2 root q)
+      let k := ProductVisit.optionalMatchingProc 3
+      let ready q := SourceTour.pairedRequest p 3 2 root q
+      let program q := SourceTour.pairedParameters (ready q)
+      let execute q x := ((k.script ((program q).map SourceTour.PairedParameters.expected)).run
+        (SourceTour.pairedReply p 3 2 M (ready q)) x)
       let backward (i : Fin 3) : SourceTour.Query 3 :=
         .pre (SourceTour.atSource o []) (.entry (some i))
       let outward : SourceTour.Query 3 := .step (SourceTour.atSource o [some 2])
-      ((k.script 2).run (reply outward) 0 = (true, 1)) ∧
-        ((k.script 0).run (reply (backward 2)) 1 = (true, 0)) ∧
-        ((k.script 0).run (reply (backward 1)) 1 = (false, 1)) := by
+      let inspect (child : SourceTour.PairedChild 3 3) :=
+        (child.row.clock, child.row.port, child.forward, child.port.val)
+      execute outward 0 = (true, 1) ∧ execute (backward 2) 1 = (true, 0) ∧
+        execute (backward 1) 1 = (false, 1) ∧ execute .nop 1 = (false, 1) ∧
+        (k.script none).run (fun _ x => (.inr (.inl true), x + 1)) 1 = (false, 1) ∧
+        (SourceTour.pairedChild (program (backward 1)) .left).map inspect =
+          some (1, 0, false, 1) ∧
+        (SourceTour.pairedChild (program (backward 1)) (.undo 1)).map inspect =
+          some (1, 0, true, 1) := by
   intro p τ D root o move
   let M : PairedRowMotion 3 3 := ⟨fun _ => move, by
     intro _ b i j x y
     cases b <;> fin_cases i <;> fin_cases j <;> simp [move, Fin.isValue]
     all_goals grind⟩
-  exact ⟨M, fun _ => rfl, by decide, by decide, by decide⟩
+  exact ⟨M, fun _ => rfl, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide⟩
 
 open ForwardTerminal Cslib.Complexity Cslib.Encoding Turing.MultiTapeTM
   Turing.MultiTapeTM.ComputableInSpace in

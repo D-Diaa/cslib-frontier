@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Fi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ProcGuard
 import Mathlib.Tactic.DeriveFintype
 
 /-!
@@ -171,6 +172,15 @@ noncomputable def matchingProc (K : ℕ) [Fintype R] (fallback : R) (restoreAfte
     Proc (encFinite (Fin K)) (encFinite (Request K)) (encFinite (Answer K R)) (encFinite R) :=
   makeProc K (encFinite (Fin K)) fallback restoreAfter (fun i j => j == i)
 
+/-- Start a left-only product move with a replayed expected port. A missing port rejects
+before issuing a request, including when the available port set is empty. -/
+noncomputable def optionalMatchingProc (K : ℕ) :
+    Proc (encFinite (Option (Fin K))) (encFinite (Request K))
+      (encFinite (Answer K Bool)) (encFinite Bool) :=
+  let enc := encFinite (Option (Fin K))
+  let k := makeProc K enc false (!·) (fun i j => some j == i)
+  k.guard false (of_finite Option.isSome)
+
 /-- Both a saved phase and a request have bounded encoded length for fixed inverse port count. -/
 theorem proc_lengths (K : ℕ) [Fintype R] (fallback : R)
     (restoreAfter : R → Bool := fun _ => true) :
@@ -321,6 +331,27 @@ theorem run_matchingProc [Fintype R] (fallback : R) (restoreAfter : R → Bool) 
       else (fallback, s) :=
   run_makeProc (encFinite (Fin K)) fallback restoreAfter (fun i j => j == i) i
     source left midpoint right undo s
+
+/-- When replay supplies a port, the optional entry runs the matching-port script.
+When replay fails, it returns at the original state without consulting the callback. -/
+theorem run_optionalMatchingProc (i : Option (Fin K))
+    (oracle : Request K → σ → Answer K Bool × σ) (s : σ) :
+    ((optionalMatchingProc K).script i).run oracle s =
+      i.elim (false, s) (fun j => ((matchingProc K false (!·)).script j).run oracle s) := by
+  cases i with
+  | none => rfl
+  | some j =>
+    change (script false (!·) (fun token => some token == some j)).run oracle s =
+      (script false (!·) (fun token => token == j)).run oracle s
+    rfl
+
+/-- Only the finite product phase and the next request are stored across a callback. -/
+theorem optionalMatchingProc_length (K : ℕ) :
+    ∃ C : ℕ, ∀ (z : (optionalMatchingProc K).Z) (q : Request K),
+      ((optionalMatchingProc K).enc z).length + (encFinite (Request K) q).length ≤ C := by
+  refine ⟨Nat.card (Phase K Bool) + Nat.card (Request K), fun z q => ?_⟩
+  have hz := length_encFinite_lt (α := Phase K Bool) z
+  exact Nat.add_le_add hz.le (length_encFinite_lt q).le
 
 /-- Use a product's left move alone, guarded by its two endpoints and the expected inverse port.
 A mismatch or failed endpoint test restores the original state with the actual inverse port. -/
