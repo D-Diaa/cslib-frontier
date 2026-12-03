@@ -218,6 +218,13 @@ variable {K s m o : ℕ} {input : List Bool}
   [layout.stateRegs ((Fin.last s).castAdd 2), layout.moveRegs ((Fin.last m).castAdd 2),
     layout.pack 3, layout.outputRegs ((Fin.last o).castAdd 2)]
 
+/-- Advance writes only to selected local registers. -/
+public theorem ResponseControlTapes.writes_subset_registers (layout : ResponseControlTapes K s m o)
+    (i : Fin K) (hi : i ∈ layout.writes) : i ∈ layout.registers := by
+  simp only [ResponseControlTapes.writes, List.mem_cons, List.not_mem_nil, or_false] at hi
+  simp only [ResponseControlTapes.registers, Set.mem_union, Set.mem_range]
+  aesop
+
 /-- Work tapes outside those destinations, including a separate clock or a transcript,
 retain their tape contents and head positions. -/
 public theorem advanceControlCfg_frame (layout : ResponseControlTapes K s m o)

@@ -263,6 +263,111 @@ public theorem RoundRefreshTapes.refreshedCfg_frame {timed : TimedRoundTapes lay
   have hc : i ∉ reset.scratch := fun h => hi (Or.inr h)
   simp [refreshedCfg, hs, ho, hc]
 
+/-- Every selected scratch tape is erased and parked before the next round starts. -/
+public theorem RoundRefreshTapes.refreshedCfg_cleared {timed : TimedRoundTapes layout}
+    (reset : RoundRefreshTapes timed) (c : Cfg K Bool Unit input)
+    (nextState : Option ℕ) (nextOutput : List Bool) {i : Fin K} (hi : i ∈ reset.scratch) :
+    (reset.refreshedCfg c nextState nextOutput).workTapes i = tapeOfList [] ∧
+      (reset.refreshedCfg c nextState nextOutput).workTapePos i = 0 := by
+  simp only [refreshedCfg, ite_eq_left hi, tapeOfList_nil, and_self]
+
+/-- Clearing a successful round on the standard layout restores the start of the scanner.
+Embedding the next scanner configuration is therefore just viewing the existing tapes. -/
+public theorem RoundRefreshTapes.refreshedCfg_guessReady (timed : TimedRoundTapes layout)
+    (reset : RoundRefreshTapes timed)
+    (hscratch : ∀ i, i ∈ reset.scratch ↔ ¬ layout.Preserves i ∧ i ∉ retained timed)
+    (c : Cfg K Bool Unit input) (d : Desc) (q : ℕ) (reads : Fin d.tapes → Option Bool)
+    (start : ℤ) (rows : List (WorkTranscriptRow d.tapes)) (prior : List ℕ) :
+    let l := layout.read
+    let bits := tagCells (List.ofFn reads)
+    let work := fun i => (reads i).map eBit
+    let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit,
+      List.ofFn work⟩)
+    let decoder := decodedReadCfg l.guess l.decoded c (2 * d.tapes) bits
+    let appended := lookupAppendCfg l.append decoder d q work start rows
+    let advanced := advanceControlCfg layout.advance appended response prior
+    let endpoint := finishRoundClockOn timed.clock advanced
+    let nextState := response.elim none Act.state
+    let nextOutput := encList encUnary ((prior ++ (response.elim none Act.output).toList).take 2)
+    let after := reset.refreshedCfg endpoint nextState nextOutput
+    embed l.guess (guessReadCfg after.inputPos (2 * d.tapes) after.state 0 [])
+      after.workTapes after.workTapePos = after := by
+  intro l bits work response decoder appended advanced endpoint nextState nextOutput after
+  have scannerReg (j : Fin 3) : l.guess j ∈ l.registers := Or.inl (Or.inl (Or.inl ⟨j, rfl⟩))
+  have appendReg (i : Fin 6) : l.append.key i ∈ l.append.registers := by
+    simp [LookupAppendTapes.registers]
+  have readFresh (i) (hi : i ∈ l.registers) (j : Fin 3) :
+      i ≠ timed.clock (Fin.natAdd 2 j) := fun h => (timed.fresh j).1 (h ▸ hi)
+  have noAdvance (j : Fin 3) : l.guess j ∉ layout.advance.registers := by
+    intro hi
+    have hn : l.guess j ≠ layout.advance.pack 1 := fun h =>
+      l.guess_not_mem_append j (Or.inl (Or.inl (Or.inl (Or.inr
+        ⟨2, layout.responseShared.symm.trans h.symm⟩))))
+    exact layout.advanceSeparate _ hi hn (scannerReg j)
+  have noPrior (j : Fin 3) : l.guess j ≠ layout.advance.pack 0 :=
+    fun h => noAdvance j (Or.inl (Or.inr ⟨0, h.symm⟩))
+  have noKey (j : Fin 3) (i : Fin 6) : l.guess j ≠ l.append.key i :=
+    fun h => l.guess_not_mem_append j (h.symm ▸ appendReg i)
+  have oldScanner (j : Fin 3) :
+      endpoint.workTapes (l.guess j) = (guessReadReady c.inputPos (2 * d.tapes) bits).workTapes j ∧
+        endpoint.workTapePos (l.guess j) = 0 := by
+    let i := l.guess j
+    have h₁ := decodedReadCfg_guess l.guess l.decoded c (2 * d.tapes) bits l.splitterGuessFrame j
+    have h₂ := lookupAppendCfg_frame l.append decoder d q work start rows i
+      (fun hi => l.guess_not_mem_append j (l.append.writes_subset_registers i hi))
+    have h₃ := advanceControlCfg_frame layout.advance appended response prior i
+      (fun hi => noAdvance j (layout.advance.writes_subset_registers i hi))
+    exact ⟨(finishRoundClockOn_workTape timed.clock advanced i
+      (readFresh i (scannerReg j) 1) (readFresh i (scannerReg j) 2)).trans
+        (h₃.1.trans (h₂.1.trans h₁.1)),
+      (finishRoundClockOn_workTapePos timed.clock advanced i
+        (readFresh i (scannerReg j) 0)).trans (h₃.2.trans (h₂.2.trans h₁.2))⟩
+  have hclear : l.guess 2 ∈ reset.scratch := by
+    apply (hscratch _).mpr
+    refine ⟨fun h => h.1.1 ⟨2, rfl⟩, ?_⟩
+    have noAppend (i : Fin K) (hi : i ∈ l.append.registers) : l.guess 2 ≠ i :=
+      fun h => l.guess_not_mem_append 2 (h.symm ▸ hi)
+    have h0 := l.guess.injective.ne (by decide : (2 : Fin 3) ≠ 0)
+    have h1 := l.guess.injective.ne (by decide : (2 : Fin 3) ≠ 1)
+    have hkey0 := noKey 2 0
+    have hkey1 := noKey 2 1
+    have hsample := noAppend (l.append.sample 1) (by simp [LookupAppendTapes.registers])
+    have hwidth := noAppend (l.append.request 0) (by simp [LookupAppendTapes.registers])
+    have hwriter := noAppend (l.append.writer 1) (by simp [LookupAppendTapes.registers])
+    simpa only [retained, List.mem_cons, List.not_mem_nil, or_false, not_or] using
+      And.intro h0 ⟨h1, hkey0, hkey1, hsample, hwidth, hwriter, noPrior 2,
+        readFresh _ (scannerReg 2) 0, readFresh _ (scannerReg 2) 1, readFresh _ (scannerReg 2) 2⟩
+  have hview : viewCfg l.guess after =
+      guessReadCfg after.inputPos (2 * d.tapes) after.state 0 [] := by
+    refine Cfg.ext rfl rfl ?_ ?_ ?_
+    · funext j
+      have hw := (oldScanner j).1
+      have hk (i : Fin 3) (hi : l.guess i ∈ retained timed) :
+          after.workTapes (l.guess i) = endpoint.workTapes (l.guess i) := by
+        have hn : l.guess i ∉ reset.scratch := fun h => ((hscratch _).mp h).2 hi
+        have hkey : l.guess i ≠ layout.read.append.key 1 := noKey i 1
+        simp [after, refreshedCfg, hn, hkey, noPrior i]
+      fin_cases j
+      · exact (hk 0 (by simp [retained, l])).trans hw
+      · exact (hk 1 (by simp [retained, l])).trans hw
+      · exact (reset.refreshedCfg_cleared endpoint nextState nextOutput hclear).1
+    · funext j
+      have hk (i : Fin 3) (hi : l.guess i ∈ retained timed) :
+          after.workTapePos (l.guess i) = 0 := by
+        have hn : l.guess i ∉ reset.scratch := fun h => ((hscratch _).mp h).2 hi
+        simpa [after, refreshedCfg, hn] using (oldScanner i).2
+      fin_cases j
+      · exact hk 0 (by simp [retained, l])
+      · exact hk 1 (by simp [retained, l])
+      · exact (reset.refreshedCfg_cleared endpoint nextState nextOutput hclear).2
+    · change after.output = []
+      have hout : appended.output = [] := by
+        simp only [appended, lookupAppendCfg, rowWriteCfg]
+        split <;> rfl
+      exact (finishRoundClockOn_io timed.clock advanced).2.trans hout
+  rw [← hview]
+  exact embed_viewCfg l.guess after
+
 /-- Once a real row has been appended, refresh the exact timed endpoint in time bounded
 by the description. This carries the state and output prefix forward and clears every
 selected scratch tape without traversing the transcript or the remaining unary fuel. -/

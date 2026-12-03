@@ -105,15 +105,8 @@ public theorem TranscriptRoundTapes.exists_standard (g s f r a m o extra : ℕ) 
     · exact separate _ _ hr.symm
   refine ⟨_, layout, fresh, fun i => ⟨⟨lookup.extendTapes_preserves carry (outside i), ?_⟩,
     ⟨fun h => outside i (lookup.registers_extendTapes carry h), noAdvance i⟩⟩⟩
-  intro hm
-  apply noAdvance i
-  change fresh i ∈ advance.writes at hm
-  simp only [ResponseControlTapes.writes, List.mem_cons, List.not_mem_nil, or_false] at hm
-  rcases hm with he | he | he | he
-  · exact Or.inl (Or.inl (Or.inl ⟨_, he.symm⟩))
-  · exact Or.inl (Or.inl (Or.inr ⟨_, he.symm⟩))
-  · exact Or.inl (Or.inr ⟨_, he.symm⟩)
-  · exact Or.inr ⟨_, he.symm⟩
+  exact fun hm => noAdvance i (advance.writes_subset_registers _ hm)
+
 
 variable {K g s f r a m o : ℕ} {input : List Bool}
 

@@ -400,6 +400,18 @@ public theorem exists_prepareReadFields :
   let result := embed guess (guessReadReady c.inputPos n bits) c.workTapes c.workTapePos
   { result with workTapes := preparedReadTapes fields result.workTapes bits }
 
+/-- The decoder updates none of the three scanner words or their parked heads. -/
+public theorem decodedReadCfg_guess {K : ℕ} {input : List Bool} (guess : Fin 3 ↪ Fin K)
+    (fields : Fin 4 ↪ Fin K) (c : Cfg K Bool Unit input) (n : ℕ) (bits : List Bool)
+    (hsep : ∀ i, fields i ∉ Set.range guess) (j : Fin 3) :
+    (decodedReadCfg guess fields c n bits).workTapes (guess j) =
+      (guessReadReady c.inputPos n bits).workTapes j ∧
+    (decodedReadCfg guess fields c n bits).workTapePos (guess j) = 0 := by
+  have ne (i : Fin 4) : guess j ≠ fields i := fun h => hsep i ⟨j, h⟩
+  simp only [decodedReadCfg, preparedReadTapes, Function.update_of_ne (ne 0),
+    Function.update_of_ne (ne 1), Function.update_of_ne (ne 2), embed_workTapes_embed,
+    embed_workTapePos_embed, guessReadReady, and_self]
+
 /-- The guessed word and its decoder leave other tapes and heads in place. -/
 public theorem decodedReadCfg_frame {K : ℕ} {input : List Bool} (guess : Fin 3 ↪ Fin K)
     (fields : Fin 4 ↪ Fin K) (c : Cfg K Bool Unit input) (n : ℕ) (bits : List Bool)

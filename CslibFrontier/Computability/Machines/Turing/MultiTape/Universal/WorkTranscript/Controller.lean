@@ -237,6 +237,23 @@ public theorem LookupAppendTapes.registers_extendTapes {K K' s f r : ℕ}
   rcases hi with ((((((⟨j, h⟩ | ⟨j, h⟩) | ⟨j, h⟩) | ⟨j, h⟩) | ⟨j, h⟩) | ⟨j, h⟩) | ⟨j, h⟩)
   all_goals exact ⟨_, h⟩
 
+/-- The read field is the only register omitted from the lookup's read frame. -/
+public theorem LookupAppendTapes.readFrame_of_mem_registers {K s f r : ℕ}
+    (l : LookupAppendTapes K s f r) {i : Fin K} (hi : i ∈ l.registers)
+    (hne : i ≠ l.key 3) : l.ReadFrame i := by
+  rcases hi with ((((((⟨j, rfl⟩ | ⟨j, rfl⟩) | ⟨j, rfl⟩) | ⟨j, rfl⟩) |
+    ⟨j, rfl⟩) | ⟨j, rfl⟩) | ⟨j, rfl⟩)
+  · exact Or.inr (Or.inl ⟨j, rfl⟩)
+  · exact Or.inl ⟨j, fun h => hne (congrArg l.key h), rfl⟩
+  · exact Or.inr (Or.inr (Or.inl ⟨j, rfl⟩))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨j, fun h =>
+      hne ((congrArg l.request h).trans l.readsShared), rfl⟩)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨j, rfl⟩))))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨j, rfl⟩)))))
+  · fin_cases j
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, l.writerSource.symm⟩)))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
+
 /-- Every live read-frame register in an extended layout comes from its original layout. -/
 public theorem LookupAppendTapes.readFrame_extendTapes {K K' s f r : ℕ}
     (layout : LookupAppendTapes K s f r) (e : Fin K ↪ Fin K') {i : Fin K'}

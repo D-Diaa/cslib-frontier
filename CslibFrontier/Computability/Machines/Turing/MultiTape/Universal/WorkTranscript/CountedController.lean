@@ -54,6 +54,14 @@ public structure ReadLookupAppendTapes
     (layout : ReadLookupAppendTapes K g s f r) (i : Fin K) : Prop :=
   i ∉ Set.range layout.guess ∧ i ∉ Set.range layout.decoded ∧ i ∉ layout.append.writes
 
+/-- No lookup or append register aliases a scanner tape. -/
+public theorem ReadLookupAppendTapes.guess_not_mem_append {K g s f r : ℕ}
+    (l : ReadLookupAppendTapes K g s f r) (j : Fin 3) : l.guess j ∉ l.append.registers := by
+  intro hi
+  have hn : l.guess j ≠ l.append.key 3 := fun he =>
+    l.splitterGuessFrame 0 ⟨j, he.trans l.readTarget.symm⟩
+  exact (l.readFrame _ (l.append.readFrame_of_mem_registers hi hn)).1 ⟨j, rfl⟩
+
 /-- Put the scanner and encoder in fresh slots and share their decoded payload with the
 lookup key and the writer's read field. -/
 public def ReadLookupAppendTapes.standard (g s f r : ℕ) :
