@@ -91,6 +91,15 @@ noncomputable def Desc.portDigits {α : Type} {enc : α ↪ List Bool} (D : Desc
         (fun l => read.vector (call.sourceDetectorCall l) parent)
     else fun _ => zeroDig
 
+/-- The exact descriptor's operand is read directly from the base port. -/
+theorem Desc.portDigits_of_exact {α : Type} {enc : α ↪ List Bool}
+    (D : Desc concreteParams.m) (F : PairedTimeLayerFamily enc) (a : α) (c : ℕ)
+    (p : EstimatorParams) (τ : RowTaskData concreteParams.m) (N M d P : ℕ)
+    (σ : EnvData 3) (x : ℕ) (read : DescriptorRead concreteParams.m) (hk : D.kind = .exact) :
+    D.portDigits F a c p τ N M d P σ x read =
+      fun t => F.exactPortDigit a c ⟨x, D.left % N, D.exponent τ.frame.a d, t⟩ := by
+  simp [Desc.portDigits, hk]
+
 variable {α : Type} {enc : α ↪ List Bool} {P N : ℕ} [Fact P.Prime] [NeZero N]
   {F : PairedTimeLayerFamily enc} {a : α}
   {E : ℕ → Estimates P concreteParams}
@@ -115,7 +124,8 @@ theorem Desc.portDigits_value
     (fun call => read.row call x.val) (fun task clock env port => hread.row task clock env port x)
   cases hk : D.kind with
   | exact =>
-    simpa only [Desc.portDigits, hk, RowTaskData.ofTask, RowFrameData.ofFrame, Desc.ports,
+    simpa only [D.portDigits_of_exact _ _ _ _ _ _ _ _ _ _ _ _ hk,
+      RowTaskData.ofTask, RowFrameData.ofFrame, Desc.ports,
       Fin.val_ofNat] using F.exactPortDigit_value Q hP hbase D p τ σ hc hk hpos
   | prep | direct | neg =>
     simpa only [Desc.portDigits, hk] using single (by simp [hk])
@@ -227,7 +237,7 @@ theorem Desc.encodedEndpoint_eq_pos
     exact D.recursiveVisit_eq_pos_of_ne_exact Q p τ σ lookup hlookup hk x
 
 /-- The signed contribution computed from the stored descriptor and its earlier answers. -/
-noncomputable def Desc.contributionDigits (D : Desc concreteParams.m)
+@[expose] noncomputable def Desc.contributionDigits (D : Desc concreteParams.m)
     (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams)
     (τ : RowTaskData concreteParams.m) (N M d P ζBits c margin : ℕ)
     (σ : EnvData 3) (x y : ℕ) (ν : Fin 2)
