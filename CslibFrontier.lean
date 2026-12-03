@@ -6566,6 +6566,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.PolynomialAtom
 public import CslibFrontier.Algorithms.Reachability.InductiveCounting.Completeness
 public import CslibFrontier.DataStructure.Memory.Copy
 public import CslibFrontier.Foundations.Geometry.Orthogonal.PairedBoundary
+public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.ENPNotACC0
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.TreeQuery
 public import CslibFrontier.Computability.Complexity.AverageCase
 public import CslibFrontier.Computability.Complexity.Classes.ModP.Composite
@@ -10778,6 +10779,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSyst
 public import CslibFrontier.Computability.Complexity.Problems.STCON.Writer
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Interactive
 public import CslibFrontier.Computability.BlumComplexity.Gap
+public import CslibFrontier.Computability.Complexity.CookLevin.Quasilinear.WitnessLanguage
 public import CslibFrontier.Computability.Complexity.Classes.Promise.PP
 public import CslibFrontier.Algorithms.WordRAM.PPSZ.Clauses
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.ROCommitment.Certificates
