@@ -392,7 +392,7 @@ theorem proc_saves (m l N : ℕ) :
     apply RowCallLevel.slack_add_rank_le
     refine .inl ⟨hclock, ?_⟩
     rcases hgroup with hg | ⟨hg, ht⟩
-    · exact .inr hg
+    · exact .inr (Nat.lt_of_succ_le hg.le)
     · refine .inl ⟨hg, ?_⟩
       change tier p.call < tier next.call
       rw [hnextCall]

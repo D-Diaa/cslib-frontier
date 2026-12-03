@@ -1799,6 +1799,17 @@ example :
     keep rfl (fun _ _ => rfl)]
   decide
 
+open ForwardTerminal Turing.MultiTapeTM in
+-- The waiting group request skips two groups. The active retention request changes
+-- only the candidate. A lag past group zero clears the active row.
+example :
+    let owner : Context 3 := ⟨11, 0, some ⟨storedBin, env, ⟨7, 2, 1⟩⟩⟩
+    let replay (lag : ℕ) := ProcSystem.reconstruct (fun (_ : Unit) => owner)
+      (fun c q => c.step params 0 1 q)
+      (((.kept (.inl (some 6)) : Request 3), [(.ordinalGroup ⟨lag, 4⟩, ())]), ())
+    (replay 2).row = some ⟨storedBin, env, ⟨7, 0, 6⟩⟩ ∧ (replay 3).row = none := by
+  exact ⟨rfl, rfl⟩
+
 open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   Cslib.Catalytic in
 -- A retention leaf reads the group's restored scope and the live cursor. The idle

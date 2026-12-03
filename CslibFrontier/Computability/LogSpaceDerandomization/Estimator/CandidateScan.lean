@@ -1129,7 +1129,8 @@ theorem descriptorKeptMotionProc_callRank {m l K N : ℕ} {p : KeptVisitInput}
       (hb : (keptMotionContext p r).budget = p.budget) :
       let level : RowCallLevel 2 := ⟨p.budget, ⟨p.producingGroup, hp⟩, 0⟩
       level.slack + (RowCallLevel.rank ⟨_, ⟨_, hj⟩, keptMotionTier r⟩) ≤ level.rank :=
-    RowCallLevel.slack_add_rank_le (.inl ⟨hb, hgroup⟩)
+    RowCallLevel.slack_add_rank_le
+      (.inl ⟨hb, hgroup.imp_right fun h => Nat.lt_of_succ_le h.le⟩)
   rcases ((descriptorKeptMotionProc_saves m l K N).choose_spec hp hs).1 with
     rfl | ⟨i, -, rfl⟩ | ⟨route, hr, rfl⟩
   · exact ⟨hp, hf (.inl none) hp (.inl ⟨rfl, by decide⟩) rfl⟩

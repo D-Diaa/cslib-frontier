@@ -12,13 +12,13 @@ namespace CslibFrontierTests.EstimatorCallBudget
 open Matrix.HierarchyParams.H4RankEnvironment
 
 private def caller : RowCallLevel 4 := ⟨8, ⟨2, by decide⟩, 3⟩
-private def previous : RowCallLevel 4 := ⟨8, ⟨1, by decide⟩, 0⟩
+private def previous : RowCallLevel 4 := ⟨8, ⟨0, by decide⟩, 0⟩
 
--- The previous group pays for the saved frame even when its evaluation tier resets.
+-- A jump over a group pays for the saved frame even when its evaluation tier resets.
 example : 5 + 1 + 3 * previous.rank ≤ 3 * caller.rank :=
   RowCallLevel.frame_add_need_le
     (RowCallLevel.slack_add_rank_le (caller := caller) (callee := previous)
-      (.inl ⟨rfl, .inr rfl⟩)) (by decide)
+      (.inl ⟨rfl, .inr (by decide)⟩)) (by decide)
 
 -- A smaller table can have budget zero and still has one group at slack one.
 example :

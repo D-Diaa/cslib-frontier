@@ -78,12 +78,12 @@ private theorem debt_le (level : RowCallLevel tiers) :
     (tiers + level.tier.val + 1) * level.slack ≤ (2 * tiers + 2) * (level.budget + 1) :=
   Nat.mul_le_mul (by have := level.tier.isLt; omega) (dyadicSlack_groups_le _ _)
 
-/-- The level releases at least the caller's slack on a later-tier call, a preceding-group call,
+/-- The level releases at least the caller's slack on a later-tier call, a call to an earlier group,
 or a call whose table budget drops by the slack. -/
 theorem slack_add_rank_le {caller callee : RowCallLevel tiers}
     (hcall : (callee.budget = caller.budget ∧
         ((callee.group.val = caller.group.val ∧ caller.tier < callee.tier) ∨
-          callee.group.val + 1 = caller.group.val)) ∨
+          callee.group.val < caller.group.val)) ∨
       callee.budget + caller.slack ≤ caller.budget) :
     caller.slack + callee.rank ≤ caller.rank := by
   have hc := debt_le caller
@@ -100,13 +100,19 @@ theorem slack_add_rank_le {caller callee : RowCallLevel tiers}
         omega)
     rw [hb] at hd ⊢
     omega
-  · have hs : callee.slack = 2 * caller.slack := by
-      simp only [slack, hb, ← hg]
-      exact dyadicSlack_succ (hg ▸ caller.group.isLt)
+  · have hprev : caller.group.val - 1 + 1 = caller.group.val := by omega
+    have hs : 2 * caller.slack ≤ callee.slack := by
+      simp only [slack, hb]
+      rw [← hprev, ← dyadicSlack_succ (hprev ▸ caller.group.isLt)]
+      apply Nat.pow_le_pow_right (by decide)
+      omega
     have hpay : (tiers + caller.tier.val + 1) * caller.slack + caller.slack ≤
         (tiers + callee.tier.val + 1) * callee.slack := by
-      rw [hs, ← Nat.mul_assoc, ← Nat.succ_mul]
-      exact Nat.mul_le_mul_right _ (by have := caller.tier.isLt; omega)
+      calc
+        _ ≤ (tiers + callee.tier.val + 1) * (2 * caller.slack) := by
+          rw [← Nat.mul_assoc, ← Nat.succ_mul]
+          exact Nat.mul_le_mul_right _ (by have := caller.tier.isLt; omega)
+        _ ≤ _ := Nat.mul_le_mul_left _ hs
     rw [hb] at hd ⊢
     omega
   · have hbudget : (2 * tiers + 2) * (callee.budget + 1) +

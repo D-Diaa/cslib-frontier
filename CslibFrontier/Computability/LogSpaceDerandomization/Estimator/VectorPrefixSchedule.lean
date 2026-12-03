@@ -809,7 +809,7 @@ theorem proc_reserve_drop (lines walk : ℕ) {p : VectorPrefixContext} {k : Vect
     refine .inl ⟨he.1, ?_⟩
     rcases he.2 with ⟨-, -, hc⟩ | ⟨hc, ht⟩
     · right
-      change child.count - 1 + 1 = p.count - 1
+      change child.count - 1 < p.count - 1
       omega
     · left
       refine ⟨congrArg (fun n : ℕ => n - 1) hc, ?_⟩
