@@ -273,6 +273,11 @@ theorem step_cap (p : e.ScheduleContext) (q : Option e.OperandCall) :
     (p.step q).cap = p.cap := by
   cases q <;> rfl
 
+/-- Replay changes the unary cap only by carrying the caller's cap forward. -/
+theorem step_setCap (p : e.ScheduleContext) (bound : ℕ) (q : Option e.OperandCall) :
+    ({p with cap := bound} : e.ScheduleContext).step q = {p.step q with cap := bound} := by
+  cases q <;> rfl
+
 /-- The child place is the requested place, or zero at an idle call. -/
 theorem step_place (p : e.ScheduleContext) (q : Option e.OperandCall) :
     (p.step q).place = (q.map OperandCall.place).getD 0 := by
@@ -282,6 +287,11 @@ theorem step_place (p : e.ScheduleContext) (q : Option e.OperandCall) :
 theorem step_node (p : e.ScheduleContext) (q : Option e.OperandCall) :
     (p.step q).node = q.map OperandCall.node := by
   cases q <;> rfl
+
+/-- Replay computes the child's outer place from the active caller node. -/
+theorem step_outer {p : e.ScheduleContext} {n : e.ScheduledNode} (hn : p.node = some n)
+    (q : e.OperandCall) : (p.step (some q)).outer = n.val.outer q.slot p.place p.outer := by
+  simp only [step, outerFor, hn, Option.elim_some]
 
 /-- Context reconstruction uses space linear in the encoded context and request. -/
 theorem step_space (e : NumExpr ι) :
@@ -366,6 +376,16 @@ noncomputable def proc (n : e.ScheduledNode) :
     Proc (encScheduleContext e) (encScheduledRequest e) encDig encDig :=
   (ScheduledNode.proc n).comap parameters (parameters_space e)
 
+/-- Changing the cap preserves saved requests when the two places fit in both caps. -/
+theorem saves_setCap {p : e.ScheduleContext} {n : e.ScheduledNode} {bound : ℕ}
+    {z : (proc n).Z} {q : Option e.OperandCall}
+    (ht : p.place ≤ p.cap) (hk : p.outer ≤ p.cap)
+    (ht' : p.place ≤ bound) (hk' : p.outer ≤ bound) :
+    (proc n).Saves {p with cap := bound} z q ↔ (proc n).Saves p z q := by
+  change (ScheduledNode.proc n).Saves (parameters {p with cap := bound}) z q ↔
+    (ScheduledNode.proc n).Saves (parameters p) z q
+  simp only [parameters, min_eq_left ht, min_eq_left hk, min_eq_left ht', min_eq_left hk']
+
 /-- At places within the cap, the procedure realizes the recursive digit run at the node. -/
 theorem run_proc {S : Type} (n : e.ScheduledNode) (c : e.ScheduleContext)
     (hleaf : n.val.leaf? = none) (ht : c.place ≤ c.cap) (hk : c.outer ≤ c.cap)
@@ -378,6 +398,15 @@ theorem run_proc {S : Type} (n : e.ScheduledNode) (c : e.ScheduleContext)
 /-- The remaining number of numeric levels, with zero at an idle request. -/
 def rank (p : e.ScheduleContext) : ℕ :=
   p.node.elim 0 fun n => n.val.depth + 1
+
+/-- The schedule rank depends on the active node. -/
+theorem rank_setCap (p : e.ScheduleContext) (bound : ℕ) :
+    ({p with cap := bound} : e.ScheduleContext).rank = p.rank := by rfl
+
+/-- An active node has positive rank, with one level for the node itself. -/
+theorem rank_of_node {p : e.ScheduleContext} {n : e.ScheduledNode} (hn : p.node = some n) :
+    p.rank = n.val.depth + 1 := by
+  simp only [rank, hn, Option.elim_some]
 
 /-- A nonempty step that decreases the schedule rank enters a shallower node. -/
 theorem depth_lt_of_step_rank_lt {p : e.ScheduleContext} {n : e.ScheduledNode}

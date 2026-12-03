@@ -148,6 +148,19 @@ theorem run_rowOutputProc {S : Type} (node : e.ScheduledNode) (p : RowOutputRegi
     ScheduleContext.run_proc node p.numeric hleaf ht ho]
   rfl
 
+/-- A tighter cap with room for both places gives the same saved row requests. -/
+theorem rowOutputProc_saves_setCap {n : e.ScheduledNode} {p : RowOutputRegisters e}
+    {bound : ℕ} {z : (rowOutputProc K n).Z} {q : RowOutputRequest e K}
+    (ht : p.numeric.place ≤ p.numeric.cap) (hk : p.numeric.outer ≤ p.numeric.cap)
+    (ht' : p.numeric.place ≤ bound) (hk' : p.numeric.outer ≤ bound) :
+    (rowOutputProc K n).Saves {p with numeric := {p.numeric with cap := bound}} z q ↔
+      (rowOutputProc K n).Saves p z q := by
+  change (∃ r, (ScheduleContext.proc n).Saves {p.numeric with cap := bound} z r ∧
+    q = rowOutputAsk p.ordinal r) ↔
+      (∃ r, (ScheduleContext.proc n).Saves p.numeric z r ∧ q = rowOutputAsk p.ordinal r)
+  exact exists_congr fun r => and_congr
+    (ScheduleContext.saves_setCap (n := n) (z := z) (q := r) ht hk ht' hk') Iff.rfl
+
 /-- Each routed call retains the numeric child and its cap witness. The local encoded
 frame and request cost is linear in the numeric cap and the length of the selected ordinal.
 The numeric frame also retains the original clock charge for a present operand. -/

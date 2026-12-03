@@ -590,29 +590,35 @@ from the numeric cap and the retained ordinal's encoded length. The internal ope
 also keeps the scheduler's strict depth decrease. -/
 theorem system_output_charge :
     ∃ C : ℕ, ∀ {q : Request e K} {n : e.ScheduledNode} {waiting : List (sys).Frame} {a : α}
-      {z : ((sys).proc (numericKind P cap hcap n)).Z} {req : Request e K},
+      {limit : ℕ} {z : ((sys).proc (numericKind P cap hcap n)).Z} {req : Request e K},
       let i := (sys).par ((q, waiting), a)
       let saved : (sys).Frame := (q, some ⟨numericKind P cap hcap n, z⟩)
-      i.1.numeric.Legal i.1.numeric.cap (gapBound e) → i.1.numeric.node = some n →
+      let bounded := {i.1.numeric with cap := limit}
+      bounded.Legal limit (gapBound e) → limit ≤ i.1.numeric.cap →
+      i.1.numeric.node = some n →
       ((sys).proc (numericKind P cap hcap n)).Saves i z req →
       ∃ source : Option e.OperandCall, req = outputRequest (rowOutputAsk i.1.ordinal source) ∧
-        (i.1.numeric.step source).Legal i.1.numeric.cap (gapBound e) ∧
+        (bounded.step source).Legal limit (gapBound e) ∧
         (i.1.numeric.step source).rank < i.1.numeric.rank ∧
         ((sys).encFrame saved).length + 1 + 2 * (encRequest e K req).length ≤
           2 * (encRequest e K q).length +
-            C * (i.1.numeric.cap + (encNat i.1.ordinal).length + 1) := by
+            C * (limit + (encNat i.1.ordinal).length + 1) := by
   obtain ⟨D, hD⟩ := rowOutputProc_saves e K
   let evaluator := (sys)
   let _ := evaluator.finite
   let tags := 2 * Nat.card evaluator.κ + 8
-  refine ⟨D + tags, fun {q n waiting a z req} hp hn hs => ?_⟩
+  refine ⟨D + tags, fun {q n waiting a limit z req} hp hlimit hn hs => ?_⟩
   let i := evaluator.par ((q, waiting), a)
   let tag := numericKind P cap hcap n
   let saved : evaluator.Frame := (q, some ⟨tag, z⟩)
   change ∃ r, (rowOutputProc K n).Saves i.1 z r ∧ req = outputRequest r at hs
   obtain ⟨r, hr, rfl⟩ := hs
-  obtain ⟨child, hr', hlegal, hdepth, _, hcost⟩ := hD hp hn hr
-  let budget := i.1.numeric.cap + (encNat i.1.ordinal).length + 1
+  have hr' := (rowOutputProc_saves_setCap (hp.2.1.trans hlimit) (hp.2.2.1.trans hlimit)
+    hp.2.1 hp.2.2.1).2 hr
+  obtain ⟨child, he, hlegal, hdepth, _, hcost⟩ :=
+    hD (p := {i.1 with numeric := {i.1.numeric with cap := limit}}) hp hn hr'
+  simp only [ScheduleContext.step_setCap, ScheduleContext.rank_setCap] at hdepth
+  let budget := limit + (encNat i.1.ordinal).length + 1
   have htag : (encFinite evaluator.κ tag).length ≤ Nat.card evaluator.κ :=
     (length_encFinite_lt tag).le
   have htags : 2 * Nat.card evaluator.κ + 8 ≤ tags * budget :=
@@ -622,7 +628,7 @@ theorem system_output_charge :
     cases r <;> simp only [outputRequest, encRequest, encRowOutputRequest, OrdinalStack.encRequest,
       encSum_inl, encSum_inr, List.length_cons] <;> omega
   have hf := evaluator.length_encFrame_some q tag z
-  refine ⟨child, congrArg outputRequest hr', hlegal, hdepth, ?_⟩
+  refine ⟨child, congrArg outputRequest he, hlegal, hdepth, ?_⟩
   change (evaluator.encFrame saved).length + 1 + 2 * (encRequest e K (outputRequest r)).length ≤ _
   rw [hf]
   change 2 * (encRequest e K q).length + 2 * (encFinite evaluator.κ tag).length +
@@ -632,6 +638,276 @@ theorem system_output_charge :
     D * budget at hcost
   rw [Nat.add_mul]
   omega
+
+open Classical in
+/-- The arithmetic schedule executes all internal operands on the native row
+evaluator. Only reads of the row's first coordinate, second coordinate, or rank
+need external certificates. The fixed numeric depth pays for the waiting frames,
+and the projected row context is preserved through the arithmetic recursion. -/
+private theorem system_numeric_calls :
+    ∃ C : ℕ, ∀ (a : α) (ordinal : ℕ) (scope : List P.Frame)
+      (digits : RowOutputInput → ℕ → Dig) (readLeaf : Route K → Dig)
+      (s : σ) (W limit leafFuel : ℕ),
+      (∀ i j, readLeaf (rowOutputLeafRoute ordinal i j) = digits i j) →
+      (encS s).length ≤ W → limit ≤ cap a →
+      (∀ input j (waiting : List (sys).Frame), j ≤ limit →
+        baseWaiting P cap hcap waiting = scope →
+        let req := outputRequest (e := e) (.inr (rowOutputLeafRoute ordinal input j))
+        Calls (sys).body (sys).encFrame encS a W waiting (((req, none), none), s)
+          (2 * (encRequest e K req).length + leafFuel) (.inr (.inr (.inr (digits input j))), s)) →
+      ∀ (active : Entry ⊕ Option e.OperandCall) (waiting : List (sys).Frame)
+      (n : e.ScheduledNode),
+      let q : Request e K := .inr active
+      let p := ((sys).par ((q, waiting), a)).1
+      let fuel := 2 * (encRequest e K q).length +
+        C * (limit + (encNat ordinal).length + 1) * p.numeric.rank + leafFuel
+      baseWaiting P cap hcap waiting = scope →
+      p.ordinal = ordinal → ({p.numeric with cap := limit} : e.ScheduleContext).Legal
+        limit (gapBound e) →
+      p.numeric.node = some n → n.val.leaf? = none →
+      (sys).kind q = some (numericKind P cap hcap n) → fuel ≤ W →
+      Calls (sys).body (sys).encFrame encS a W waiting (((q, none), none), s) fuel
+        (.inr (.inr (.inr (NumCtx.dig digits
+          ⟨n.val, p.numeric.place, p.numeric.outer⟩))), s) := by
+  obtain ⟨D, hD⟩ := system_output_charge P cap hcap
+  refine ⟨D + 1, ?_⟩
+  intro a ordinal scope digits readLeaf s W limit leafFuel hreadLeaf hs hlimit hleafCalls
+  let B := limit + (encNat ordinal).length + 1
+  let C := (D + 1) * B
+  have hd : D * B < C := by
+    change D * B < (D + 1) * B
+    rw [Nat.add_mul, Nat.one_mul]
+    omega
+  let evaluator := (sys)
+  let entryCost (q : Request e K) := 2 * (encRequest e K q).length
+  have entryFit (q : Request e K) (h : entryCost q + 1 ≤ W) :
+      (evaluator.encFrame (q, none)).length ≤ W := by
+    change (encPair (encRequest e K) (encOption evaluator.encZ) (q, none)).length ≤ W
+    simpa only [length_encPair, encOption_none, List.length_nil, Nat.add_zero] using h
+  intro active waiting n
+  let measure (q : Entry ⊕ Option e.OperandCall) (l : List evaluator.Frame) :=
+    ((evaluator.par ((.inr q, l), a)).1).numeric.rank
+  generalize he : measure active waiting = depth
+  induction depth using Nat.strong_induction_on generalizing active waiting n with
+  | ind depth ih =>
+    intro q p fuel hscope hord hlegal hnode hleaf hkind hW
+    let ctx : NumCtx RowOutputInput := ⟨n.val, p.numeric.place, p.numeric.outer⟩
+    let digit := fun i j (live : σ) => (digits i j, live)
+    let read : RowOutputRequest e K → σ → Reply K × σ :=
+      fun r live => match r with
+        | .inl token =>
+          (ScheduledNode.answer n p.numeric.place p.numeric.outer digit token live).map Sum.inr id
+        | .inr r => (.inr (readLeaf r), live)
+    let answer := fun v : Reply K => (.inr (.inr v) : OrdinalStack.Reply K)
+    let oracle : Request e K → σ → OrdinalStack.Reply K × σ :=
+      fun r live => match r with
+        | .inr (.inr token) => (read (.inl token) live).map answer id
+        | .inl (.inr (.inr route)) => (read (.inr route) live).map answer id
+        | _ => (answer (.inr zeroDig), live)
+    have hroute (r : RowOutputRequest e K) (live : σ) :
+        oracle (outputRequest r) live = (read r live).map answer id := by cases r <;> rfl
+    have read_eq (r : Option e.OperandCall) (live : σ) :
+        read (rowOutputAsk p.ordinal r) live =
+          (ScheduledNode.answer n p.numeric.place p.numeric.outer digit r live).map Sum.inr id := by
+      cases r with
+      | none => rfl
+      | some r =>
+        cases hr : r.node.val.leaf? with
+        | none =>
+          simp only [rowOutputAsk, hr, Option.elim_some, Option.elim_none]
+          rfl
+        | some input =>
+          simp only [rowOutputAsk, hr, Option.elim_some, ScheduledNode.answer]
+          rw [NumCtx.run_leaf digit hr]
+          change (Sum.inr (readLeaf (rowOutputLeafRoute p.ordinal input r.place)), live) = _
+          rw [hord, hreadLeaf]
+          rfl
+    have hcap' : p.numeric.cap = cap a := system_cap P cap hcap q waiting a
+    have hlimit' : limit ≤ p.numeric.cap := hcap'.symm ▸ hlimit
+    have localRun := run_rowOutputProc n p hleaf (hlegal.2.1.trans hlimit')
+      (hlegal.2.2.1.trans hlimit') digit read s read_eq
+    rw [NumCtx.run_eq_dig digits (fun _ _ => rfl)] at localRun
+    have raw := (rowOutputProc K n).runsTo_raw p read s
+    rw [localRun] at raw
+    have run := system_output_runsTo P cap hcap q n waiting a s
+      (.inr (NumCtx.dig digits ctx), s) read oracle hroute raw
+    let tag := numericKind P cap hcap n
+    let par := evaluator.par ((q, waiting), a)
+    let savedFrame (z : (evaluator.proc tag).Z) : evaluator.Frame := (q, some ⟨tag, z⟩)
+    let bounded := {p.numeric with cap := limit}
+    have hcharge {z : (evaluator.proc tag).Z} {req : Request e K}
+        (h : (evaluator.proc tag).Saves par z req) :
+        ∃ token : Option e.OperandCall, req = outputRequest (rowOutputAsk ordinal token) ∧
+          (bounded.step token).Legal limit (gapBound e) ∧
+          (p.numeric.step token).rank < depth ∧
+          (evaluator.encFrame (savedFrame z)).length + 1 + entryCost req ≤
+            entryCost q + D * B := by
+      obtain ⟨token, heq, hchild, hlt, hcost⟩ := hD (q := q) (waiting := waiting) (a := a)
+        hlegal hlimit' hnode h
+      rw [hord] at heq
+      refine ⟨token, heq, hchild, ?_, ?_⟩
+      · change p.numeric.rank = depth at he
+        exact hlt.trans_eq he
+      · change _ + 1 + entryCost req ≤ entryCost q + D *
+          (limit + (encNat p.ordinal).length + 1) at hcost
+        rwa [hord] at hcost
+    have fuelEq : fuel = entryCost q + C * depth + leafFuel := by
+      change p.numeric.rank = depth at he
+      change entryCost q + C * p.numeric.rank + leafFuel = _
+      rw [he]
+    have hdepth : 0 < depth := by
+      change p.numeric.rank = depth at he
+      rw [← he, ScheduleContext.rank_of_node hnode]
+      exact Nat.succ_pos _
+    have hbase : entryCost q + C + leafFuel ≤ fuel := by
+      rw [fuelEq]
+      have h := Nat.le_mul_of_pos_right C hdepth
+      omega
+    apply evaluator.calls_raw (Inv := (· = s)) (oracle := oracle) (AnswerOk := fun _ => True)
+      hkind rfl run (entryFit q (by omega)) ?_ (fun _ he => he ▸ hs) ?_ rfl trivial
+    · intro z child hz
+      obtain ⟨_, _, _, _, hcost⟩ := hcharge hz
+      change (evaluator.encFrame (savedFrame z)).length ≤ W
+      omega
+    · intro z child live hz hstate
+      subst live
+      obtain ⟨token, rfl, hlegalChild, hlt, hcost⟩ := hcharge hz
+      let callStack := savedFrame z :: waiting
+      have newScope : baseWaiting P cap hcap callStack = scope := hscope
+      cases token with
+      | none =>
+        let req : Request e K := .inr (.inr none)
+        have hreq : entryCost req + 1 ≤ W := by
+          change _ + 1 + entryCost req ≤ _ at hcost
+          omega
+        refine ⟨rfl, 0, ?_, ?_⟩
+        · change (evaluator.encFrame (savedFrame z)).length + 1 + 0 ≤ fuel
+          omega
+        · exact evaluator.calls_leaf (q := req) rfl (entryFit req hreq) hs
+      | some r =>
+        cases hr : r.node.val.leaf? with
+        | some input =>
+          let req : Request e K := outputRequest (.inr (rowOutputLeafRoute ordinal input r.place))
+          have hplace : r.place ≤ limit := by
+            have hh := hlegalChild.2.1
+            rwa [ScheduleContext.step_place] at hh
+          have hc := hleafCalls input r.place callStack hplace newScope
+          have hrequest : outputRequest (e := e) (rowOutputAsk ordinal (some r)) = req := by
+            simp only [rowOutputAsk, hr, Option.elim_some, req]
+          rw [hrequest] at hcost ⊢
+          refine ⟨rfl, entryCost req + leafFuel, ?_, ?_⟩
+          · change (evaluator.encFrame (savedFrame z)).length + 1 + (entryCost req + leafFuel) ≤
+                fuel
+            omega
+          · change Calls evaluator.body evaluator.encFrame encS a W callStack
+                (((req, none), none), s) (entryCost req + leafFuel) (oracle req s)
+            have ho : oracle req s = (.inr (.inr (.inr (digits input r.place))), s) := by
+              change (answer (.inr (readLeaf (rowOutputLeafRoute ordinal input r.place))), s) = _
+              rw [hreadLeaf]
+            rw [ho]
+            exact hc
+        | none =>
+          let req : Request e K := .inr (.inr (some r))
+          have hrequest : outputRequest (e := e) (rowOutputAsk ordinal (some r)) = req := by
+            simp only [rowOutputAsk, hr, Option.elim_some, Option.elim_none, req]
+            rfl
+          rw [hrequest] at hcost ⊢
+          let p' := (evaluator.par ((req, callStack), a)).1
+          have hi : p' = {p with numeric := p.numeric.step (some r)} :=
+            system_output_context P cap hcap (some r) (savedFrame z) waiting a
+          have hlt' : measure (.inr (some r)) callStack < depth := by
+            change p'.numeric.rank < depth
+            rwa [hi]
+          let nextFuel := entryCost req + C * p'.numeric.rank + leafFuel
+          have hnext : (evaluator.encFrame (savedFrame z)).length + 1 + nextFuel ≤ fuel := by
+            have hh : p'.numeric.rank + 1 ≤ depth := hlt'
+            have hm := Nat.mul_le_mul_left C hh
+            rw [Nat.mul_add, Nat.mul_one] at hm
+            dsimp only [nextFuel]
+            omega
+          have hnode' : p'.numeric.node = some r.node := by rw [hi, ScheduleContext.step_node]; rfl
+          have hncap : ({p'.numeric with cap := limit} : e.ScheduleContext).Legal
+              limit (gapBound e) := by
+            rw [hi]
+            exact (ScheduleContext.step_setCap p.numeric limit (some r)) ▸ hlegalChild
+          have hnewOrdinal : p'.ordinal = ordinal := hi ▸ hord
+          have hnewKind : evaluator.kind req = some (numericKind P cap hcap r.node) := rfl
+          have hnW : nextFuel ≤ W := by omega
+          have subcall := ih _ hlt' (.inr (some r)) callStack r.node rfl
+            newScope hnewOrdinal hncap hnode' hr hnewKind hnW
+          have hcontext :
+              (⟨r.node.val, p'.numeric.place, p'.numeric.outer⟩ : NumCtx RowOutputInput) =
+                r.context ctx := by
+            rw [hi]
+            simp only [ScheduleContext.step_place, ScheduleContext.step_outer hnode, ctx,
+              OperandCall.context]
+            rfl
+          refine ⟨?_, nextFuel, hnext, ?_⟩
+          · change (NumCtx.run digit (r.context ctx) s).2 = s
+            rw [NumCtx.run_eq_dig digits (fun _ _ => rfl)]
+          · change Calls evaluator.body evaluator.encFrame encS a W callStack
+                (((req, none), none), s) nextFuel
+                ((NumCtx.run digit (r.context ctx) s).map
+                  (fun dig => .inr (.inr (.inr dig))) id)
+            rw [NumCtx.run_eq_dig digits (fun _ _ => rfl), ← hcontext]
+            exact subcall
+
+/-- Calling the row-output entry realizes its prescribed signed digit. The
+uniform frame coefficient covers every internal numeric level. Row operand
+certificates are used at their routed places in the original row context. -/
+theorem system_entry_calls {ι : Type} :
+    ∃ C : ℕ, ∀ (a : α) (entry : Entry) (waiting : List (sys).Frame)
+      (x : RetentionInputDigits ι) (pos : ℕ → Option ι) (count : ℕ) (y : ι)
+      (readLeaf : Route K → Dig) (s : σ) (W leafFuel : ℕ),
+      let digits := x.rowOutputOperand pos K count y
+      let req : Request e K := .inr (.inl entry)
+      let limit := entry.place + e.height * gapBound e
+      let fuel := 2 * (encRequest e K req).length +
+        C * (limit + (encNat entry.ordinal).length + 1) * ((NumNode.main e).depth + 1) + leafFuel
+      entry.place + e.height * gapBound e ≤ cap a →
+      (NumNode.main e).leaf? = none →
+      (encS s).length ≤ W → fuel ≤ W →
+      (∀ i j, readLeaf (rowOutputLeafRoute entry.ordinal i j) = digits i j) →
+      (∀ input j (l : List (sys).Frame), j ≤ limit →
+        baseWaiting P cap hcap l = baseWaiting P cap hcap waiting →
+        let child := outputRequest (e := e) (.inr (rowOutputLeafRoute entry.ordinal input j))
+        Calls (sys).body (sys).encFrame encS a W l (((child, none), none), s)
+          (2 * (encRequest e K child).length + leafFuel)
+          (.inr (.inr (.inr (digits input j))), s)) →
+      Calls (sys).body (sys).encFrame encS a W waiting (((req, none), none), s) fuel
+        (.inr (.inr (.inr (x.rowOutputDigits e pos K count y entry.place))), s) := by
+  obtain ⟨C, hC⟩ := system_numeric_calls P cap hcap
+  refine ⟨C, ?_⟩
+  intro a entry waiting x pos count y readLeaf s W leafFuel digits req limit fuel hplace hleaf hs hW
+    hreadLeaf hleafCalls
+  let root : e.ScheduledNode := ⟨.main e, e.main_mem_nodes⟩
+  let p := ((sys).par ((req, waiting), a)).1
+  have hp : p = ⟨ScheduleContext.root e (cap a) entry.place, entry.ordinal⟩ :=
+    system_entry_context P cap hcap entry waiting a hplace
+  have hrank : p.numeric.rank = (NumNode.main e).depth + 1 := by
+    rw [hp]
+    exact ScheduleContext.rank_of_node (n := root) rfl
+  have hordinal : p.ordinal = entry.ordinal := by rw [hp]
+  have hlegal : ({p.numeric with cap := limit} : e.ScheduleContext).Legal
+      limit (gapBound e) := by
+    rw [hp]
+    exact ScheduleContext.root_legal e (cap := limit) le_rfl
+  have hnode : p.numeric.node = some root := by rw [hp]; rfl
+  have hroom : 2 * (encRequest e K req).length +
+      C * (limit + (encNat entry.ordinal).length + 1) * p.numeric.rank + leafFuel ≤ W := by
+    rw [hrank]
+    exact hW
+  have run := hC a entry.ordinal (baseWaiting P cap hcap waiting) digits readLeaf
+    s W limit leafFuel hreadLeaf hs hplace hleafCalls (.inl entry) waiting root
+    rfl hordinal hlegal hnode hleaf
+    (system_entry_kind P cap hcap entry) hroom
+  change Calls (sys).body (sys).encFrame encS a W waiting (((req, none), none), s)
+    (2 * (encRequest e K req).length +
+      C * (limit + (encNat entry.ordinal).length + 1) * p.numeric.rank + leafFuel)
+    (.inr (.inr (.inr (NumCtx.dig digits
+      ⟨root.val, p.numeric.place, p.numeric.outer⟩))), s) at run
+  rw [hrank, hp] at run
+  exact run
 
 end System
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.ContributionStack.RowOutputStack
