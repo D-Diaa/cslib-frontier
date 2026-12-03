@@ -2204,6 +2204,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnecti
 public import CslibFrontier.DataStructure.BTree.Erase.Basic
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Lyubashevsky.Signature.Simulation
 public import CslibFrontier.Foundations.Data.Code.RegularSyndrome
+public import CslibFrontier.Probability.MarkovChain.LampComparison
 public import CslibFrontier.Computability.Complexity.FineGrained.SatisfiabilityHypothesis
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.GameCoinTape.Composition
 public import CslibFrontier.Foundations.Data.Code.Sudan
@@ -7045,6 +7046,7 @@ public import CslibFrontier.Computability.QueryComplexity.Huang
 public import CslibFrontier.Logics.FirstOrder.Ordered.FullTuple.Encoding
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffProd
 public import CslibFrontier.Computability.Circuit.Boolean.Layered.PolyTime
+public import CslibFrontier.Probability.MarkovChain.LampChain
 public import CslibFrontier.Foundations.GroupTheory.Perm.RemoveTwo
 public import CslibFrontier.Computability.Complexity.Classes.RP.Collapse
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Symmetry
