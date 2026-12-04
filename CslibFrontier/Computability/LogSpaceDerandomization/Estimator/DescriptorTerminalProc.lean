@@ -62,6 +62,12 @@ def kindOf {m : ℕ} : DescKind (Fin (m + 1)) → Option Kind
   | .product => some .product
   | _ => some .single
 
+/-- The single-child controller serves exactly the descriptors that read one port. -/
+theorem kindOf_eq_single_iff {m : ℕ} (kind : DescKind (Fin (m + 1))) :
+    kindOf kind = some .single ↔ kind.readsSinglePort := by
+  rw [DescKind.readsSinglePort_iff]
+  cases kind <;> simp [kindOf]
+
 /-- Select the recursive controller from a numbered descriptor. The kind digit precedes
 the group-dependent digits, so selection needs only the requested index. -/
 def kindAt (m i : ℕ) : Option Kind :=

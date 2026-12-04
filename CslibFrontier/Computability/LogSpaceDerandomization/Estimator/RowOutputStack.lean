@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetainedScoreProc
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowOutputProc
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
@@ -52,6 +53,58 @@ abbrev Request (e : NumExpr RowOutputInput) (K : ℕ) :=
 /-- Tag the shared request separately from the root and numeric requests. -/
 abbrev encRequest (e : NumExpr RowOutputInput) (K : ℕ) : Request e K ↪ List Bool :=
   encSum (OrdinalStack.encRequest K) (encSum encEntry (encScheduledRequest e))
+
+/-- Start the row-output expression at the selected child port and the requested
+place. The surrounding evaluator replays `SinglePortOperand.scope` for this call. -/
+noncomputable def singlePortOutputProc (e : NumExpr RowOutputInput) (K : ℕ) :
+    Proc (encOption encSinglePortOperand) (encRequest e K) encDig encDig :=
+  let enc := encOption encSinglePortOperand
+  let selected := budget_id (enc := enc) (.refl _)
+  let child := budget_optionGetD (⟨0, 0, 0⟩ : SinglePortOperand) selected
+  let entry := encEntry_mk_budget (encSinglePortOperand_ordinal_budget child)
+    (encSinglePortOperand_place_budget child)
+  (singlePortDigitProc.comap Option.isSome (budget_optionIsSome selected)).mapAsk (fun x =>
+    let q := x.1.getD ⟨0, 0, 0⟩
+    .inr (.inl ⟨q.ordinal, q.place⟩))
+    (budget_sumInr (budget_sumInl (budget_comp_linear entry (fst enc encUnit))))
+
+/-- The selected numeric request returns the caller's digit and restores its registers
+when the child output has that restoring behavior. An absent route returns zero. -/
+theorem singlePortOutputProc_runsTo {S : Type} (e : NumExpr RowOutputInput) (K : ℕ)
+    (selected : Option SinglePortOperand) (oracle : Request e K → S → Dig × S)
+    (s : S) (digits : SinglePortOperand → Dig)
+    (read : ∀ q, selected = some q → oracle (.inr (.inl ⟨q.ordinal, q.place⟩)) s = (digits q, s)) :
+    let k := singlePortOutputProc e K
+    k.raw.RunsTo selected oracle (k.start selected, none) s
+      (selected.elim zeroDig digits, s) := by
+  intro k
+  let q := selected.getD ⟨0, 0, 0⟩
+  have run := k.runsTo_raw selected oracle s
+  suffices value : (k.script selected).run oracle s = (selected.elim zeroDig digits, s) by
+    rwa [value] at run
+  change ((singlePortDigitProc.script selected.isSome).mapAsk
+    (fun _ => (.inr (.inl ⟨q.ordinal, q.place⟩) : Request e K))).run oracle s = _
+  rw [Proc.run_mapAsk _ _ (oracle := fun _ => oracle (.inr (.inl ⟨q.ordinal, q.place⟩)))
+    (fun _ _ => rfl)]
+  cases selected with
+  | none => exact run_singlePortDigitProc false _ s zeroDig (by simp)
+  | some r => exact run_singlePortDigitProc true _ s (digits r) (fun _ => read r rfl)
+
+/-- Only a selected port can suspend. The saved frame carries no reconstructed
+registers, and the numeric request contains only the ordinal and digit place. -/
+theorem singlePortOutputProc_saves (e : NumExpr RowOutputInput) (K : ℕ)
+    {selected : Option SinglePortOperand} {z : (singlePortOutputProc e K).Z}
+    {req : Request e K} (h : (singlePortOutputProc e K).Saves selected z req) :
+    ∃ q, selected = some q ∧ req = .inr (.inl ⟨q.ordinal, q.place⟩) ∧
+      ((singlePortOutputProc e K).enc z).length = 0 := by
+  let q := selected.getD ⟨0, 0, 0⟩
+  change ∃ r : Unit, singlePortDigitProc.Saves selected.isSome z r ∧
+    req = .inr (.inl ⟨q.ordinal, q.place⟩) at h
+  obtain ⟨r, hs, rfl⟩ := h
+  obtain ⟨present, empty⟩ := singlePortDigitProc_saves hs
+  obtain ⟨q', hq⟩ := Option.isSome_iff_exists.mp present
+  subst selected
+  exact ⟨q', rfl, rfl, empty⟩
 
 /-- Attach the score place to the selected ordinal only when the guard requests its value. -/
 @[expose] def scoreRequest (place : ℕ) : SourceTour.RoutedScoreRequest K → Request e K
@@ -268,7 +321,7 @@ theorem scoreProc_saves_bound (e : NumExpr RowOutputInput) (m walk capacity N K 
   refine ⟨source, rfl, ?_⟩
   cases source with
   | retention req =>
-    obtain ⟨f, hf, lag, hlag, hv, hl⟩ := hsrc
+    obtain ⟨f, hf, _, lag, hlag, hv, hl⟩ := hsrc
     refine ⟨f, hf, lag, hlag, hv, ?_⟩
     have hpos := dyadicSlack_pos (groups q.budget) (q.producingGroup - lag)
     have hstep := Nat.le_mul_of_pos_right (2 * (encNat cap).length + 7) hpos
@@ -470,6 +523,34 @@ theorem system_scopeReplay {m : ℕ} (p : EstimatorParams) (rounds N : ℕ)
       (fun waiting a => rowContext ((sys).par ((.inl (.inr (.inl none)), waiting), a)).2)
       (fun r => (.inl (.inr (.inr (.inl (.inl r)))), none)) :=
   replay.transport (baseWaiting P cap hcap) (fun _ _ => rfl) (fun _ _ => rfl)
+
+/-- Projecting the operand's scope onto the row-output stack installs the descriptor's
+actual lower row. The numeric root preserves that underlying row context. -/
+theorem system_singlePort_context {m : ℕ} (p : EstimatorParams) (rounds l N rate : ℕ)
+    (rowContext : Par → Context m)
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (P.par ((.inr (.inl none), waiting), a)))
+      (fun r => (.inr (.inr (.inl (.inl r))), none)))
+    (a : α) (waiting : List (sys).Frame) (i : Parameters m K) (q : SinglePortOperand)
+    (owned : rowContext ((sys).par ((.inl (.inr (.inl none)), waiting), a)).2 = i.context)
+    (selected : i.singlePortOperand p rounds l N rate = some q) :
+    let frames : List (sys).Frame := (q.scope K).map fun r =>
+      (.inl (.inr (.inr (.inl (.inl r)))), none)
+    ∃ (r : Row m) (child : RowCallData m), i.context.row = some r ∧
+      (Desc.ofNat m N r.slack q.descriptor).singlePortCall
+        {p with roof := i.context.roof} r.task rounds N r.query.budget r.slack
+        i.context.modulus r.environment = some child ∧
+      q.ordinal = child.port ∧
+      rowContext ((sys).par ((.inr (.inl ⟨q.ordinal, q.place⟩), frames ++ waiting), a)).2 =
+        ⟨i.context.modulus, i.context.roof, some (Row.ofCall child)⟩ := by
+  intro frames
+  obtain ⟨r, child, hrow, hcall, _, ordinal, installed⟩ :=
+    Parameters.singlePortOperand_spec p rounds l N rate selected
+  refine ⟨r, child, hrow, hcall, ordinal, ?_⟩
+  change rowContext ((sys).par ((.inl (.inr (.inl none)), frames ++ waiting), a)).2 = _
+  rw [(system_scopeReplay P cap hcap p rounds N rowContext replay).prepend a (q.scope K) waiting,
+    owned]
+  exact installed
 
 /-- At a shared callback, the existing evaluator's parameters come from the projected
 waiting requests. Numeric root and operand frames introduce no row-context step. -/

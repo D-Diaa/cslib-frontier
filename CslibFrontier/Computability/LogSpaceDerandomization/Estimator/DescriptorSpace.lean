@@ -687,6 +687,14 @@ theorem Desc.firstRowCall_of_admissible {HP : FourthRootHierarchyParams 16 1 16 
   rw [firstRowCall, visitContext_ofTask, ite_eq_left h]
   rfl
 
+/-- A successful first lookup comes from a successfully prepared descriptor visit. -/
+theorem Desc.visitContext_isSome_of_firstRowCall (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}
+    (h : D.firstRowCall p τ rounds N M d P σ = some r) :
+    (D.visitContext p τ M d P σ).isSome := by
+  obtain ⟨visit, hv, _⟩ := Option.bind_eq_some_iff.mp h
+  exact Option.isSome_iff_exists.mpr ⟨visit, hv⟩
+
 /-- The selected lookup uses the smaller table budget from the admissible descriptor. -/
 theorem Desc.firstRowCall_budget_add_slack_le (D : Desc m) (p : EstimatorParams)
     (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3) {r : RowCallData m}

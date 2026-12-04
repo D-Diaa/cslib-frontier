@@ -671,6 +671,16 @@ noncomputable def terminalReadCall (D : Desc m) (p : EstimatorParams) (τ : RowT
     else D.firstRowCall p τ rounds N M d P σ
   some ⟨r, endpointMap τ P σ v (copySymbol true D.kind)⟩
 
+/-- On a nonproduct line the final terminal look-up uses the selected first row. -/
+theorem terminalReadCall_row_of_firstRowCall (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3)
+    {r : RowCallData m} (kind : D.kind ≠ .product)
+    (h : D.firstRowCall p τ rounds N M d P σ = some r) :
+    (D.terminalReadCall p τ rounds N M d P σ).map TerminalReadCall.row = some r := by
+  obtain ⟨visit, hv⟩ := Option.isSome_iff_exists.mp
+    (D.visitContext_isSome_of_firstRowCall p τ rounds N M d P σ h)
+  simp [terminalReadCall, hv, kind, h]
+
 /-- The final endpoint map retains the supplied field modulus. -/
 theorem terminalReadCall_modulus (D : Desc m) (p : EstimatorParams) (τ : RowTaskData m)
     (rounds N M d P : ℕ) (σ : EnvData 3) {r : TerminalReadCall m}
@@ -1010,7 +1020,9 @@ theorem productVisitOracle_local {R : Type} (fallback : R)
       (.inr (.inl (D.productVisitSource p τ M d P σ (cursor s))), s) ∧
     D.productVisitOracle fallback p τ rounds N M d P σ cursor left right undo .midpoint s =
       (.inr (.inl (productVisitMidpoint (D.firstRowCall p τ rounds N M d P σ) P (cursor s))), s) :=
-  ProductVisit.oracle_local _ _ _ _ _ _
+  by
+    unfold productVisitOracle
+    exact ProductVisit.oracle_local _ _ _ _ _ _
 
 /-- Reconstruct the child call for a preparation, direct or negative line after checking its
 source and unused right port. These lines delegate without moving the caller's cursor. -/

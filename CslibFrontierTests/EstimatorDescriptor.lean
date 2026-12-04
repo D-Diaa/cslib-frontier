@@ -370,6 +370,61 @@ example :
       ({ D with kind := .product }.singlePortCall p τ 3 2 3 2 5 env).isNone := by
   decide
 
+open ForwardTerminal ForwardTerminal.ContributionStack in
+-- A direct value operand requests port one of the earlier row at the original place.
+-- A malformed right port and a coefficient request cannot enter the numeric evaluator.
+example :
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let p : EstimatorParams := { params with walk := 0 }
+    let root : Context 3 := ⟨5, p.roof, some ⟨τ, env, ⟨3, 0, 0⟩⟩⟩
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .direct, left := 1 }
+    let input (D : Desc 3) (isValue : Bool) : Parameters 3 3 :=
+      ⟨⟨root, .row .enter, none, .test, []⟩, .inl (.inr (some (isValue, 7))),
+        some ⟨0, D.toNat 2 2, 0⟩⟩
+    let read (D : Desc 3) (isValue : Bool) := (input D isValue).singlePortOperand p 3 0 2 32
+    let picked : SinglePortOperand := ⟨D.toNat 2 2, 1, 7⟩
+    let expr : NumExpr RowOutputInput := .leaf .first
+    let k := RowOutputStack.singlePortOutputProc expr 3
+    let digits (r : RowOutputStack.Request expr 3) (s : ℕ) :=
+      match r with
+      | .inr (.inl q) => if q.ordinal = 1 ∧ q.place = 7 then (toDig 1, s)
+        else (zeroDig, s + 1)
+      | _ => (zeroDig, s + 1)
+    read D true = some picked ∧ read { D with right := 1 } true = none ∧
+      read D false = none ∧
+      ((picked.scope 3).foldr (fun q c => c.step p 3 2 q) root).query = some ⟨1, 0, 1⟩ ∧
+      k.raw.RunsTo (read D true) digits (k.start (read D true), none) 5 (toDig 1, 5) ∧
+      k.raw.RunsTo (read D false) digits (k.start (read D false), none) 5 (zeroDig, 5) := by
+  intro τ p root D input read picked expr k digits
+  have good : read D true = some picked := by decide
+  have bad : read D false = none := by decide
+  refine ⟨good, by decide, bad, ?_, ?_, ?_⟩
+  · have resolved : (input D true).singlePortOperand p 3 0 2 32 = some picked := good
+    obtain ⟨r, child, row, call, _, ordinal, scope⟩ :=
+      Parameters.singlePortOperand_spec p 3 0 2 32 resolved
+    have rowEq : r = ⟨τ, env, ⟨3, 0, 0⟩⟩ := Option.some.inj row.symm
+    subst r
+    have clock : ((Desc.ofNat 3 2 2 picked.descriptor).singlePortCall p τ 3 2 3 2 5 env).map
+        (fun c => c.clock) = some 1 := by decide
+    change (Desc.ofNat 3 2 2 picked.descriptor).singlePortCall p τ 3 2 3 2 5 env =
+      some child at call
+    rw [call, Option.map_some] at clock
+    have port : child.port = 1 := by
+      exact ordinal.symm
+    change (((picked.scope 3).foldr (fun q c => c.step p 3 2 q) (input D true).context).query) =
+      some ⟨1, 0, 1⟩
+    rw [scope]
+    change some (⟨child.clock, groups child.clock - 1, child.port⟩ : KeptVisitInput) =
+      some ⟨1, 0, 1⟩
+    have group : groups 1 - 1 = 0 := by decide
+    rw [Option.some.inj clock, port, group]
+  · rw [good]
+    exact RowOutputStack.singlePortOutputProc_runsTo expr 3 (some picked) digits 5
+      (fun _ => toDig 1) (fun q eq => by cases eq; rfl)
+  · rw [bad]
+    exact RowOutputStack.singlePortOutputProc_runsTo expr 3 none digits 5
+      (fun _ => toDig 1) (by simp)
+
 -- The guarded direct visit keeps the successful child destination, even when it differs
 -- from the source cursor. An invalid right port must skip that child altogether.
 example :

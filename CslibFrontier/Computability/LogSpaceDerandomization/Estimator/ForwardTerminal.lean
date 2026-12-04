@@ -18090,6 +18090,14 @@ private theorem previousStep_space (K : ℕ) :
 private def rawInputStep (index : ℕ) : Request K :=
   .kept (.inl (some index))
 
+private theorem Context.row_rawInputStep (m : ℕ) {p : EstimatorParams} {rounds N : ℕ}
+    (index : ℕ) {base : Context m} {r : Row m}
+    (hrow : base.row = some r) :
+    (base.step p rounds N (rawInputStep (K := K) index)).row =
+      some {r with query := {r.query with ordinal := index}} := by
+  simp [Context.step, Request.onReplay, Context.replay, Context.replayKept, rawInputStep,
+    Row.kept, earlierList, hrow, keptMotionContext_raw]
+
 /-- A single-group ordinal scan uses the ordinary retention request for each raw
 candidate and the kept-list no-op between tests. -/
 def keepProbe (r : Option ℕ) : Route K :=
@@ -19773,6 +19781,160 @@ private theorem legalOperand_inSpace (m l K N rate : ℕ) :
     |>.of_enc_eq ?_
   intro i
   cases he : operand i <;> simp [legalOperand, he]
+
+/-- A recursive value operand addressed by its producing descriptor, its child
+port, and the requested digit place. The child row itself is replayed. -/
+structure SinglePortOperand where
+  /-- Index of the descriptor in the producing group. -/
+  descriptor : ℕ
+  /-- Port ordinal in the child row. -/
+  ordinal : ℕ
+  /-- Digit place within the value stream. -/
+  place : ℕ
+  deriving DecidableEq
+
+/-- Frame the binary descriptor and child ordinal before the binary digit place. -/
+enc_structure encSinglePortOperand : SinglePortOperand where
+  descriptor : encNat, ordinal : encNat, place : encNat
+
+/-- Select the numbered descriptor and enter its single-port child. The descriptor
+selection starts a fresh endpoint scope for evaluating the child's value. -/
+def SinglePortOperand.scope (K : ℕ) (q : SinglePortOperand) : List (Request K) :=
+  [.descriptor (DescriptorTerminal.Kind.single.terminalRequest), rawInputStep q.descriptor]
+
+private noncomputable def Parameters.singlePortCall (p : EstimatorParams) (rounds N : ℕ)
+    (i : Parameters m K) : Option (RowCallData m) :=
+  let r := i.row
+  (Desc.ofNat m N r.slack i.selected.descriptor).singlePortCall
+    {p with roof := i.context.roof} r.task rounds N r.query.budget r.slack
+    i.context.modulus r.environment
+
+/-- Resolve an owned value operand to the smaller row's port. Absent ownership,
+coefficient requests and descriptors without a single-port call produce no route. -/
+noncomputable def Parameters.singlePortOperand (p : EstimatorParams) (rounds l N rate : ℕ)
+    (i : Parameters m K) : Option SinglePortOperand :=
+  if legalOperand l N rate i then
+    match operand i with
+    | some (true, place) => (i.singlePortCall p rounds N).map
+      fun child => ⟨i.selected.descriptor, child.port, place⟩
+    | _ => none
+  else none
+
+/-- Decode the child address with its inherited digit place in linear register space. -/
+theorem Parameters.singlePortOperand_inSpace (p : EstimatorParams) (m K rounds l N rate : ℕ) :
+    ComputableInSpace (Parameters.singlePortOperand (m := m) (K := K) p rounds l N rate)
+      (encParameters m K) (encOption encSinglePortOperand)
+      fun i => (encParameters m K i).length := by
+  let out := encOption encSinglePortOperand
+  have hr := budget_parameterRow m K
+  have hq := encRow_query_budget hr
+  have hd := budget_comp_linear KeptVisitInput.slack_space hq
+  have hctx := Parameters.context_inSpace m K
+  have hdescriptor := encCall_descriptor_budget (budget_parameterSelected m K)
+  have hcall : ComputableInSpace (Parameters.singlePortCall p rounds N)
+      (encParameters m K) (encOption encRowCallData) fun i => (encParameters m K i).length :=
+    budget_singlePortCall p rounds N (budget_descOfNat m (budget_const N) hd hdescriptor)
+      (encRow_task_budget hr) (budget_unaryToNat (encKeptVisitInput_budget_budget hq)) hd
+      (rowContribution_slack hr) (encContext_modulus_budget hctx)
+      (encRow_environment_budget hr) (encContext_roof_budget hctx)
+  have hoperand := operand_inSpace m K
+  have hrequest := budget_optionGetD (false, 0) hoperand
+  have hsome := budget_optionSome
+    (encSinglePortOperand_mk_budget hdescriptor
+      (encRowCallData_port_budget (budget_optionGetD (emptyRowCall m) hcall)) hrequest.snd')
+  refine (budget_ite (budget_boolAnd (legalOperand_inSpace m l K N rate)
+    (budget_boolAnd hrequest.fst' (budget_optionIsSome hcall))) hsome
+    (budget_const (encB := out) none)).of_enc_eq ?_
+  intro i
+  cases hlegal : legalOperand l N rate i <;> cases hop : operand i with
+  | none => simp [Parameters.singlePortOperand, hlegal, hop]
+  | some bt =>
+    rcases bt with ⟨flag, place⟩
+    cases flag <;> cases hc : i.singlePortCall p rounds N <;>
+      simp [Parameters.singlePortOperand, hlegal, hop, hc]
+
+/-- A resolved operand enters the very row specified by the descriptor's single-port value.
+The compact scope keeps the common field and roof. The lower clock leaves at least the
+producing group's slack for the suspended frames. -/
+theorem Parameters.singlePortOperand_spec (p : EstimatorParams) (rounds l N rate : ℕ)
+    {i : Parameters m K} {q : SinglePortOperand}
+    (h : i.singlePortOperand p rounds l N rate = some q) :
+    ∃ (r : Row m) (child : RowCallData m),
+      i.context.row = some r ∧
+      (Desc.ofNat m N r.slack q.descriptor).singlePortCall
+        {p with roof := i.context.roof} r.task rounds N r.query.budget r.slack
+        i.context.modulus r.environment = some child ∧
+      child.clock + r.slack ≤ r.query.budget ∧ q.ordinal = child.port ∧
+      (q.scope K).foldr (fun req c => c.step p rounds N req) i.context =
+        ⟨i.context.modulus, i.context.roof, some (Row.ofCall child)⟩ := by
+  have guard : legalOperand l N rate i = true := by
+    by_contra rejected
+    simp [Parameters.singlePortOperand, rejected] at h
+  have present : i.context.row.isSome := by
+    unfold legalOperand at guard
+    cases op : operand i with
+    | none => simp [op] at guard
+    | some bt =>
+      simp only [op, Option.any_some, Bool.and_eq_true] at guard
+      exact guard.1.1.1
+  obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp present
+  have hrow : i.row = r := by simp [Parameters.row, hr]
+  simp only [Parameters.singlePortOperand, guard, ↓reduceIte] at h
+  cases op : operand i with
+  | none => simp [op] at h
+  | some bt =>
+    obtain ⟨flag, place⟩ := bt
+    cases flag
+    · simp [op] at h
+    · simp only [op] at h
+      obtain ⟨child, hc, rfl⟩ := Option.map_eq_some_iff.mp h
+      let D := Desc.ofNat m N r.slack i.selected.descriptor
+      let cfg : EstimatorParams := {p with roof := i.context.roof}
+      have single := hc
+      change (Desc.ofNat m N i.row.slack i.selected.descriptor).singlePortCall
+        cfg i.row.task rounds N i.row.query.budget i.row.slack
+        i.context.modulus i.row.environment = some child at single
+      rw [hrow] at single
+      change D.singlePortCall cfg r.task rounds N r.query.budget r.slack
+        i.context.modulus r.environment = some child at single
+      have first := single
+      rw [Desc.singlePortCall_eq] at first
+      split at first
+      · rename_i selected
+        have kind := (DescKind.readsSinglePort_iff D.kind).mp (Bool.and_eq_true_iff.mp selected).1
+        have hkind := (DescriptorTerminal.kindOf_eq_single_iff D.kind).2
+          (Bool.and_eq_true_iff.mp selected).1
+        have notProduct : D.kind ≠ .product := by
+          rcases kind with h | h | h <;> simp [h]
+        let request : DescriptorTerminal.Request K := DescriptorTerminal.Kind.single.terminalRequest
+        have read : (request.terminalChild D cfg r.task rounds N r.query.budget r.slack
+            i.context.modulus r.environment).map Desc.TerminalReadCall.row = some child := by
+          rw [DescriptorTerminal.Kind.terminalRequest_child _ _ _ _ rounds N _ _ _ _ hkind]
+          exact D.terminalReadCall_row_of_firstRowCall cfg r.task rounds N
+            r.query.budget r.slack i.context.modulus r.environment notProduct first
+        let index := rawInputStep (K := K) i.selected.descriptor
+        let owner := i.context.step p rounds N index
+        let indexed := {r with query := {r.query with ordinal := i.selected.descriptor}}
+        have ownerRow : owner.row = some indexed :=
+          Context.row_rawInputStep m (K := K) (p := p) (rounds := rounds) (N := N)
+            i.selected.descriptor hr
+        have constants := i.context.step_constants p rounds N index
+        refine ⟨r, child, hr, single, D.firstRowCall_budget_add_slack_le
+          cfg r.task rounds N r.query.budget r.slack i.context.modulus r.environment first,
+          rfl, ?_⟩
+        change owner.replayDescriptor p rounds N request = _
+        have delegates : request.delegatesTerminal = true :=
+          DescriptorTerminal.Kind.terminalRequest_delegates .single
+        have motion : request.productMotion = none :=
+          DescriptorTerminal.Request.productMotion_of_delegate delegates
+        simp only [Context.replayDescriptor, entersChild, delegates, Bool.true_or, ↓reduceIte,
+          Context.childRow, motion, Option.isSome_none, Bool.false_eq_true, Context.terminalRead,
+          ownerRow, bind, Option.bind_some]
+        change {owner with row := (Option.map Row.ofCall
+          ((request.terminalChild D {p with roof := owner.roof} r.task rounds N r.query.budget
+            r.slack owner.modulus r.environment).map Desc.TerminalReadCall.row))} = _
+        rw [constants.1, constants.2, read, Option.map_some]
+      · cases first
 
 private def Parameters.isFloorRead (i : Parameters m K) : Bool :=
   match i.current with
@@ -22191,12 +22353,6 @@ def systemRetainKind (rate : ℕ) : (system (P) l N rate readOperand hoperand).�
   change Kind ⊕ ArithmeticKind
   exact .inl .retain
 
-private theorem Context.row_rawInputStep (index : ℕ) {base : Context m} {r : Row m}
-    (hrow : base.row = some r) :
-    (base.step p rounds N (rawInputStep (K := K) index)).row =
-      some {r with query := {r.query with ordinal := index}} := by
-  simp [Context.step, Request.onReplay, Context.replay, Context.replayKept, rawInputStep,
-    Row.kept, earlierList, hrow, keptMotionContext_raw]
 
 /-- The active ordinal-group request applies its group offset and candidate to the
 row reconstructed from the older requests. -/
