@@ -16628,9 +16628,10 @@ private theorem scoredTerminal_base_calls (q : scoreRequest) (k : base.κ)
     obtain ⟨r, hSave, rfl⟩ := decodeSave z child hz
     exact (children z r live hSave hlive).2
 
-/-- Both terminal tags preserve an ordinary row step and its shared state. The
-request must use the scored stack's row route, which bypasses the tour adapters. -/
-private theorem scoredTerminal_row_body (a : α) (q : RowOutputStack.Request e capacity)
+/-- Both terminal tags preserve each base step whose request bypasses the
+guarded-motion adapter. -/
+private theorem scoredTerminal_base_body (a : α) (q : scoreRequest)
+    (safe : scoreBaseQuery q = none)
     (waiting : List (scoreTerminal).Frame) (stored : Option (Σ k, (base.proc k).Z))
     (answer : Option scoreBaseReply) (s : ℕ × ℕ × C) :
     let P := scoreTerminal
@@ -16640,8 +16641,8 @@ private theorem scoredTerminal_row_body (a : α) (q : RowOutputStack.Request e c
       p rounds N depth hN hdepth classify θ b precision waiting
     let tag : scoreBaseReply → scoreTerminalReply := Sum.inl ∘ Sum.inl
     P.withRequestTrace.body
-        ((((lift (.inr (.inr q), stored), answer.map tag), waiting), s), a) =
-      (base.body (((((.inr (.inr q), stored), answer), replay), s), a)).map
+        ((((lift (q, stored), answer.map tag), waiting), s), a) =
+      (base.body (((((q, stored), answer), replay), s), a)).map
         (Sum.map (Prod.map lift lift) tag) id := by
   intro P lift replay tag
   rw [P.withRequestTrace_body]
@@ -16650,32 +16651,50 @@ private theorem scoredTerminal_row_body (a : α) (q : RowOutputStack.Request e c
     (.inl (.inl idle)) (waiting.map Prod.fst)).2
   let outer := encPair (encQuery K) (encOption (encMotionSite m K))
   let owner := budget_comp_linear (g := rowContext) hcontext (fst ep outer)
-  let r : scoreRequest := .inr (.inr q)
-  let inner := scoreBaseFrame (r, stored)
+  let inner := scoreBaseFrame (q, stored)
   let intermediate : Option (Σ k, ((scoreOrdinary).proc k).Z) := inner.2
   let intermediateAnswer : Option (StackReply scoreBaseReply K) := answer.map Sum.inl
   have terminalStep := terminalEvaluator_ordinary_body scoreOrdinary (rowContext ∘ Prod.fst)
     owner (fun (_, _, site) => site) (snd ep outer).snd'
     scoreCall (scoredOrdinalCall_space e K capacity) scoredOrdinalReply
-    (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth a (.inl r) rfl
+    (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth a (.inl q) rfl
     waiting frames (scoreTerminal_project_base ec e F base rowContext hcontext forward
-      p rounds N depth hN hdepth classify θ b precision r waiting)
+      p rounds N depth hN hdepth classify θ b precision q waiting)
     intermediate intermediateAnswer s
   have guardedStep := guardedBase_body base idle rowContext hcontext scoreCall
     (scoredOrdinalCall_space e K capacity) scoredOrdinalReply (scoredOrdinalReply_space K capacity)
-    scoreMotion scoreChildGuard p.walk N classify θ b precision a r rfl
+    scoreMotion scoreChildGuard p.walk N classify θ b precision a q safe
     frames replay rfl stored answer s
   have merged : intermediateAnswer.map
       (Sum.inl : StackReply scoreBaseReply K → scoreTerminalReply) = answer.map tag := by
     cases answer <;> rfl
   rw [← merged]
-  change P.body ((((scoreTerminalBaseFrame (.inl r, intermediate),
+  change P.body ((((scoreTerminalBaseFrame (.inl q, intermediate),
     intermediateAnswer.map Sum.inl), waiting), s), a) = _
   refine terminalStep.trans ?_
-  change ((scoreOrdinary).body ((((scoreBaseFrame (r, stored), answer.map Sum.inl), frames), s),
+  change ((scoreOrdinary).body ((((scoreBaseFrame (q, stored), answer.map Sum.inl), frames), s),
     a)).map _ _ = _
   erw [guardedStep]
-  rcases base.body (((((r, stored), answer), replay), s), a) with ⟨(_ | _), _⟩ <;> rfl
+  rcases base.body (((((q, stored), answer), replay), s), a) with ⟨(_ | _), _⟩ <;> rfl
+
+private theorem scoredTerminal_base_leaf_calls (a : α) (q : scoreRequest)
+    (safe : scoreBaseQuery q = none) (leaf : base.kind q = none)
+    (waiting : List (scoreTerminal).Frame) (s : ℕ × ℕ × C) (W : ℕ) :
+    let sysHere := (scoreTerminal).withRequestTrace
+    let entry : scoreTerminalCall := .inl (.inl q)
+    let replay := scoredTerminalRowWaiting ec e F base rowContext hcontext forward
+      p rounds N depth hN hdepth classify θ b precision waiting
+    (sysHere.encFrame (entry, none)).length ≤ W →
+    (encMotionState ec s).length ≤ W →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+      (((entry, none), none), s) 0 ((base.leaf (((q, replay), s), a)).map
+        (Sum.inl ∘ Sum.inl) id) := by
+  intro sysHere entry replay hentry hstate
+  have step := scoredTerminal_base_body ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision a q safe waiting none none s
+  dsimp only at step
+  rw [base.body_leaf_of_kind leaf] at step
+  exact .ret step hentry hstate trivial
 
 /-- The extra guard and terminal tags multiply the suspended row frame charge
 by a fixed constant independent of the request, reply, and nesting depth. -/
@@ -16928,8 +16947,9 @@ theorem scoredTerminal_row_calls :
       sysHere.body ((((frame c.1, c.2.map tag), waiting), (word, s)), a) =
         (row.body (((c, l), s), a)).map (Sum.map (Prod.map frame frame) tag) (word, ·) := by
     obtain ⟨f, answer⟩ := c
-    have outer := scoredTerminal_row_body ec e F rowBase rootContext rootSpace forward
-      p rounds N depth hN hdepth classify θ b precision a f.1 waiting (baseLift f).2
+    have outer := scoredTerminal_base_body ec e F rowBase rootContext rootSpace forward
+      p rounds N depth hN hdepth classify θ b precision a (.inr (.inr f.1)) rfl
+      waiting (baseLift f).2
       (answer.map Sum.inr) (word, s)
     have inner := ScoreStack.rowBody_map tally row p.walk N classify θ b precision
       replayRow place replayRowSpace hplace a hpar hleaf hr (f, answer) s word
@@ -16952,6 +16972,133 @@ theorem scoredTerminal_row_calls :
     hreplay
   simp only [Prod.map, Option.map_none, fresh, tag] at lifted
   exact lifted
+
+/-- A suspended inverse probe supplies the pending request for the digit
+controller. Its tagged frame preserves the enclosing row and tally scope. -/
+theorem scoredTerminal_digit_input
+    (waiting : List (rowTerminal).Frame) (a : α)
+    (q : ScoreTerminalTour.Request (Node K) (Candidate K))
+    (probeState : Option (Σ k, ((rowBase).proc k).Z)) :
+    let parent := rowLift (.inl (.inr (.inl q)), probeState)
+    let (tp, rp, input) :=
+      (rowBase).par ((.inl ScoreStack.digitCall, rowTrace (parent :: waiting)), a)
+    input = RowOutputStack.inverseScoreInput (replayRow rp) (place tp) q := by
+  intro parent
+  have projected := scoredTerminalRowWaiting_cons ec e F rowBase rootContext rootSpace forward
+    p rounds N depth hN hdepth classify θ b precision
+    (.inl (.inr (.inl q)), probeState) waiting
+  change rowTrace (parent :: waiting) = (.inl (.inr (.inl q)), none) :: rowTrace waiting
+    at projected
+  rw [projected]
+  exact ScoreStack.system_digit_parameters tally row p.walk N classify θ b precision
+    replayRow place replayRowSpace hplace (rowTrace waiting) a q none
+
+/-- Execute the replayed inverse digit controller under the terminal stack.
+The live-word check runs on this stack, and each scheduled row read pays for
+the actual suspended digit frame before running its child. -/
+theorem scoredTerminal_digit_calls
+    (waiting : List (rowTerminal).Frame) (a : α) (s : ℕ × ℕ × C)
+    (out : Bool ⊕ Dig) (W fuel : ℕ) (need : RowOutputStack.Request e capacity → ℕ)
+    (readRow : RowOutputStack.Request e capacity → (ℕ × ℕ × C) →
+      OrdinalStack.Reply capacity × (ℕ × ℕ × C)) :
+    let sysHere := (rowTerminal).withRequestTrace
+    let history := rowTrace waiting
+    let request : ScoreStack.StackRequest e K capacity := .inl ScoreStack.digitCall
+    let entry : TerminalCall (ScoreStack.StackRequest e K capacity) K := .inl (.inl request)
+    let guard : TerminalCall (ScoreStack.StackRequest e K capacity) K :=
+      .inl (.inl (.inr (.inl ())))
+    let rowEntry (r : RowOutputStack.Request e capacity) :
+        TerminalCall (ScoreStack.StackRequest e K capacity) K := .inl (.inl (.inr (.inr r)))
+    let kind := ScoreStack.digitKind tally row p.walk N classify θ b precision
+      replayRow place replayRowSpace hplace
+    let params := (rowBase).par ((request, history), a)
+    let input := (fun (_, _, input) => input) params
+    let localProc := RowOutputStack.inverseScoreProc e m p.walk capacity N K classify θ b precision
+    let suspend z := rowLift (request, some ⟨kind, z⟩)
+    let model : Unit ⊕ RowOutputStack.Request e capacity → (ℕ × ℕ × C) →
+        (Bool ⊕ OrdinalStack.Reply capacity) × (ℕ × ℕ × C) :=
+      fun r live => r.elim (fun _ => (.inl (decide (live.1 = 0)), live))
+        (fun q => (readRow q live).map Sum.inr id)
+    let oracle (q : ScoreStack.StackRequest e K capacity) (live : ℕ × ℕ × C) :
+        ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕ OrdinalStack.Reply capacity)
+          × (ℕ × ℕ × C) := match q with
+      | .inl _ => (.inl (.inl none), live)
+      | .inr r => (model r live).map (Sum.elim (fun bit => .inl (.inr (.inl bit))) Sum.inr) id
+    fuel ≤ W →
+    (encMotionState ec s).length ≤ W →
+    (sysHere.encFrame (entry, none)).length ≤ W →
+    (sysHere.encFrame (guard, none)).length ≤ W →
+    localProc.raw.RunsTo input model (localProc.start input, none) s (out, s) →
+    (∀ z r, ((rowBase).proc kind).Saves params z (.inr r) →
+      (sysHere.encFrame (suspend z)).length + 1 + r.elim (fun _ => 0) need ≤ fuel) →
+    (∀ z r, ((rowBase).proc kind).Saves params z (.inr (.inr r)) →
+      (readRow r s).2 = s ∧
+        Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+          (suspend z :: waiting) (((rowEntry r, none), none), s)
+          (need r) ((oracle (.inr (.inr r)) s).map (Sum.inl ∘ Sum.inl) id)) →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+      (((entry, none), none), s) fuel (.inl (.inl (.inl (.inr out))), s) := by
+  intro sysHere history request entry guard rowEntry kind params input localProc suspend
+    model oracle hfuel hstate hentry hentryGuard run pay hrow
+  have hkind := ScoreStack.system_digit_kind tally row p.walk N classify θ b precision
+    replayRow place replayRowSpace hplace
+  have safe : scoreBaseQuery request = none := scoredMotionQuery_nop K
+  have native := ScoreStack.system_digit_runsTo tally row p.walk N classify θ b precision
+    replayRow place replayRowSpace hplace history a s (out, s) model oracle (fun _ _ => rfl) run
+  refine scoredTerminal_base_calls ec e F rowBase rootContext rootSpace forward
+    p rounds N depth hN hdepth classify θ b precision request kind safe hkind waiting a s
+    (.inl (.inr out), s) W fuel (· = s) oracle native hentry (fun _ h => h ▸ hstate) ?_ rfl
+  intro z q live hsave hsame
+  subst live
+  obtain ⟨source, _, rfl, _, _⟩ := ScoreStack.system_digit_charge
+    tally row p.walk N classify θ b precision
+      replayRow place replayRowSpace hplace history a q hsave
+  have bound := pay z source hsave
+  have fits : (sysHere.encFrame (suspend z)).length ≤ W := by omega
+  refine ⟨fits, ?_⟩
+  rcases source with ⟨⟩ | r
+  · have projected := scoredTerminalRowWaiting_cons ec e F rowBase rootContext rootSpace forward
+      p rounds N depth hN hdepth classify θ b precision (request, some ⟨kind, z⟩) waiting
+    have leaves := ScoreStack.system_liveGuard tally row p.walk N classify θ b precision
+      replayRow place replayRowSpace hplace ((request, none) :: history) a s.1 s.2
+    have leaf := scoredTerminal_base_leaf_calls ec e F rowBase rootContext rootSpace forward
+      p rounds N depth hN hdepth classify θ b precision a (.inr (.inl ())) rfl leaves.1
+      (suspend z :: waiting) s W hentryGuard hstate
+    change rowTrace (suspend z :: waiting) = (request, none) :: history at projected
+    rw [projected, leaves.2] at leaf
+    have reply : oracle (.inr (.inl ())) s =
+        (.inl (.inr (.inl (decide (s.1 = 0)))), s) := rfl
+    change (oracle (.inr (.inl ())) s).2 = s ∧ _
+    rw [reply]
+    exact ⟨rfl, 0, bound, leaf⟩
+  · obtain ⟨restores, child⟩ := hrow z r hsave
+    exact ⟨restores, need r, bound, child⟩
+
+/-- Execute a score-tour leaf on the terminal stack with its projected waiting
+requests. This includes the restoring guard used by the inverse probe. -/
+theorem scoredTerminal_tour_leaf_calls (q : ScoreStack.TourCall K)
+    (direct : q ≠ ScoreStack.digitCall)
+    (safe : scoredMotionQuery (ScoreTerminalTour.RoutedTally.scoreRequest q) = none)
+    (leaf : tally.kind q = none)
+    (waiting : List (rowTerminal).Frame) (a : α) (s : ℕ × ℕ × C) (W : ℕ) :
+    let sysHere := (rowTerminal).withRequestTrace
+    let entry : TerminalCall (ScoreStack.StackRequest e K capacity) K := .inl (.inl (.inl q))
+    let projected := ScoreStack.tourWaiting tally row p.walk N classify θ b precision
+      replayRow place replayRowSpace hplace (rowTrace waiting)
+    (sysHere.encFrame (entry, none)).length ≤ W →
+    (encMotionState ec s).length ≤ W →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+      (((entry, none), none), s) 0
+      ((tally.leaf (((q, projected), s), a)).map (Sum.inl ∘ Sum.inl ∘ Sum.inl) id) := by
+  intro sysHere entry projected hentry hstate
+  have kind : (rowBase).kind (.inl q) = none := by
+    rw [ScoreStack.system_tour_kind _ _ _ _ _ _ _ _ _ _ _ _ q direct, leaf]
+    rfl
+  have call := scoredTerminal_base_leaf_calls ec e F rowBase rootContext rootSpace forward
+    p rounds N depth hN hdepth classify θ b precision a (.inl q) safe kind waiting s W
+    hentry hstate
+  erw [ScoreStack.system_tour_leaf] at call
+  exact call
 
 end ScoredRowCalls
 
