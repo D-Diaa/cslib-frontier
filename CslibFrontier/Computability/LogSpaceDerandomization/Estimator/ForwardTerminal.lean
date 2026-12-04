@@ -13618,6 +13618,40 @@ def pairedChild (params : Option (PairedParameters m K))
     | .undo token => some ⟨input.replay.row, !input.forward, token, parent.modulus, parent.roof⟩
     | _ => none
 
+/-- The guarded undo of a reverse entry selects the same lower row as that
+entry. The callback may change the direction and port, but the row clock and
+all other row data come from the same origin and offset. -/
+theorem pairedChild_reverse_row {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
+    (root : Context m) (target : Node K) (origin : ExactOrigin) (ports : List (Option (Fin K)))
+    (incoming : Fin K) (undo : Option (Fin K))
+    (hsource : sourcePart target = some (origin, ports)) :
+    (pairedChild (pairedSite p rounds N depth
+      (some (root, .step (.source origin (some incoming :: ports)))))
+      (undo.elim .left .undo)).map PairedChild.row =
+    (pairedChild (pairedSite p rounds N depth
+      (some (root, .pre target (.entry (some incoming))))) .left).map PairedChild.row := by
+  have forward : pairedAddress (Query.step (.source origin (some incoming :: ports))) =
+      some ⟨origin, ports.length, true, incoming⟩ := by
+    rfl
+  have backward : pairedAddress (Query.pre target (.entry (some incoming))) =
+      some ⟨origin, ports.length, false, incoming⟩ := by
+    change (sourcePart target).bind _ = _
+    rw [hsource]
+    rfl
+  by_cases ready : replayReady rounds depth root = true
+  · simp only [pairedSite, ready, ↓reduceIte, pairedRequest, forward, backward, bind,
+      Option.bind_some]
+    cases replayPaired p rounds N root origin ports.length with
+    | none => rfl
+    | some row =>
+      simp only [Option.bind_some]
+      by_cases port : row.row.port < K
+      · simp only [port, ↓reduceIte]
+        cases hout : outgoingPort (K := K) row.row <;> cases undo <;>
+          simp [pairedParameters, hout, pairedChild]
+      · simp [port, pairedParameters, pairedChild]
+  · simp [pairedSite, ready, pairedChild]
+
 /-- The child request is decoded from the suspended query and a finite callback tag. -/
 theorem budget_pairedChild {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
     {params : X → Option (PairedParameters m K)} {q : X → ProductVisit.Request K}

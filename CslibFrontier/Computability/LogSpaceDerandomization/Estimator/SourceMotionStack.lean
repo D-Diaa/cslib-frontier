@@ -617,6 +617,22 @@ def productRowInput {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
       fun row => decide (0 < row.row.clock)
   else none
 
+/-- The guarded undo of a reverse entry selects the same lower row as that
+entry. The callback may change the direction and port, but the row clock and
+all other row data come from the same origin and offset. -/
+theorem productRowInput_reverse_row {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
+    (root : Context m) (target : Node K) (origin : ExactOrigin) (ports : List (Option (Fin K)))
+    (incoming : Fin K) (undo : Option (Fin K))
+    (hsource : sourcePart target = some (origin, ports)) :
+    (productRowInput p rounds N depth (undo.elim .left .undo)
+      (some (root, .step (.source origin (some incoming :: ports))))).map PairedChild.row =
+    (productRowInput p rounds N depth .left
+      (some (root, .pre target (.entry (some incoming))))).map PairedChild.row := by
+  have same := pairedChild_reverse_row p rounds N depth root target origin ports incoming undo
+    hsource
+  simpa only [productRowInput, Option.isSome_some, ↓reduceIte, Option.filter_map, Function.comp_def]
+    using congrArg (Option.filter fun row : RowCallData m => decide (0 < row.clock)) same
+
 /-- A scoped paired entry pays for the scan's saved frame and tagged request
 from the actual smaller row clock. Every record carried by the request is
 either the selected record or one of its enclosing records. -/
@@ -10544,6 +10560,43 @@ local notation "terminalSystem" =>
   withTerminalEvaluator ordinary replayContext hreplayContext motionSite hmotionSite
     ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
 
+/-- The kind used when the terminal evaluator delegates to an ordinary controller. -/
+def terminalLiftedKind (k : ordinary.κ) : (terminalSystem).κ := by
+  exact Sum.inl k
+
+local notation "liftedKind" =>
+  terminalLiftedKind ordinary replayContext hreplayContext motionSite hmotionSite
+    ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+
+/-- Lifting an ordinary controller to the terminal stack adds the request's
+outer tag and the common kind code, with the controller state unchanged. -/
+private theorem terminalEvaluator_lifted_frame_charge :
+    let P := terminalSystem
+    let _ := P.finite
+    ∀ (k : ordinary.κ) (entry : Call Q K) (z : (ordinary.proc k).Z),
+      (P.encFrame (.inl entry, some ⟨liftedKind k, z⟩)).length ≤
+        (ordinary.encFrame (entry, some ⟨k, z⟩)).length + 2 * Nat.card P.κ + 2 := by
+  intro P inst k entry z
+  let _ := ordinary.finite
+  have kind : (encFinite P.κ (liftedKind k)).length ≤ Nat.card P.κ :=
+    (length_encFinite_lt (α := P.κ) (liftedKind k)).le
+  have tag : (etq (.inl entry)).length = ((encCall eq K) entry).length + 1 := rfl
+  have state : ((P.proc (liftedKind k)).enc z).length = ((ordinary.proc k).enc z).length := rfl
+  have lifted := P.length_encFrame_some (.inl entry) (liftedKind k) z
+  have original := ordinary.length_encFrame_some entry k z
+  rw [tag, state] at lifted
+  exact lifted.trans_le (by omega)
+
+private theorem terminalEvaluator_lifted_saves :
+    let P := terminalSystem
+    ∀ (k : ordinary.κ) (params : TerminalParameters Par m K)
+      (z : (ordinary.proc k).Z) (child : TerminalCall Q K),
+      (P.proc (liftedKind k)).Saves params z child ↔
+        ∃ request, (ordinary.proc k).Saves params.ordinary z request ∧
+          child = .inl request := by
+  intro P k params z child
+  rfl
+
 /-- The terminal stack's controllers reconstruct their next parameters from
 the active and waiting requests. A caller's local saved state is immaterial
 to this replay. -/
@@ -11266,6 +11319,75 @@ theorem terminalEvaluator_product_charge :
       2 * ((encFinite evaluator.κ) callbackKind).length + 0 + 3 + 1 +
       2 * (((encFinite (ContourCommand K)) cmd).length + 2) ≤ _
     omega
+
+/-- The guarded query, paired phase and recursive callback are on one stack.
+Charge all three saved frames and the child request against the guarded request
+and a constant depending on the ordinary controller's finite phase bounds. -/
+theorem terminalEvaluator_guarded_product_charge (guardKind pairedKind : ordinary.κ) (G D : ℕ)
+    (guardCharge : ∀ {q : Query K} {traceFrames : List ordinary.Frame} {a : α}
+      {z : (ordinary.proc guardKind).Z} {phase : Callback K},
+      (ordinary.proc guardKind).Saves (ordinary.par ((.inr (.inl q), traceFrames), a))
+        z (.inr (.inr phase)) →
+      (ordinary.encFrame (.inr (.inl q), some ⟨guardKind, z⟩)).length + 1 +
+          2 * (er (.inr (.inr phase))).length ≤ 2 * (er (.inr (.inl q))).length + G)
+    (pairedCharge : ∀ {params : Par} {z : (ordinary.proc pairedKind).Z}
+      (undo : Bool) {tag : ProductVisit.Request K},
+      (ordinary.proc pairedKind).Saves params z (productCall tag) →
+      (ordinary.encFrame (.inr (.inr (if undo then .undo else .move)),
+        some ⟨pairedKind, z⟩)).length + 1 + 2 * (er (productCall tag)).length ≤ D) :
+    let P := terminalSystem
+    ∃ B : ℕ, ∀ {q : Query K} {undo : Option (Fin K)} {a : α}
+      {waiting : List P.Frame} {zg : (P.proc (liftedKind guardKind)).Z}
+      {zm : (P.proc (liftedKind pairedKind)).Z} {zp : (P.proc (productKindHere undo)).Z}
+      {childReq : TerminalCall Q K} (rollback : Bool),
+      let entry : TerminalCall Q K := .inl (.inr (.inl q))
+      let phase : TerminalCall Q K := .inl (.inr (.inr (if rollback then .undo else .move)))
+      let product : TerminalCall Q K := .inl (productCall (undo.elim .left .undo))
+      let fg : P.Frame := (entry, some ⟨liftedKind guardKind, zg⟩)
+      let fm : P.Frame := (phase, some ⟨liftedKind pairedKind, zm⟩)
+      let fp : P.Frame := (product, some ⟨productKindHere undo, zp⟩)
+      let productPar := P.par ((product, fm :: fg :: waiting), a)
+      (P.proc (liftedKind guardKind)).Saves (P.par ((entry, waiting), a)) zg phase →
+      (P.proc (liftedKind pairedKind)).Saves (P.par ((phase, fg :: waiting), a)) zm product →
+      (P.proc (productKindHere undo)).Saves productPar zp childReq →
+      ∃ child, productRowInput p rounds N depth (undo.elim .left .undo)
+          productPar.motionSite = some child ∧
+        childReq = .inr (.inr (childContourCommand child)) ∧
+        (P.encFrame fg).length + (P.encFrame fm).length + (P.encFrame fp).length + 3 +
+            2 * (etq childReq).length ≤ 2 * (etq entry).length + B := by
+  intro P
+  obtain ⟨B, charge⟩ := terminalEvaluator_product_charge ordinary replayContext hreplayContext
+    motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+  let frame := terminalEvaluator_lifted_frame_charge ordinary replayContext hreplayContext
+    motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+  let saves := terminalEvaluator_lifted_saves ordinary replayContext hreplayContext
+    motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+  refine ⟨G + D + B + 4 * Nat.card P.κ + 4, ?_⟩
+  intro q undo a waiting zg zm zp childReq rollback entry phase product fg fm fp productPar hg hm hp
+  obtain ⟨nextG, gSaved, gTag⟩ := (saves guardKind _ zg phase).mp hg
+  obtain ⟨nextM, mSaved, mTag⟩ := (saves pairedKind _ zm product).mp hm
+  have gReq : nextG = .inr (.inr (if rollback then .undo else .move)) :=
+    (Sum.inl.inj gTag).symm
+  have mReq : nextM = productCall (undo.elim .left .undo) := (Sum.inl.inj mTag).symm
+  subst nextG
+  subst nextM
+  let frames := (terminalProjection (m := m) ordinary ordinalCall
+    entry (waiting.map Prod.fst)).2
+  have guarded := guardCharge (traceFrames := frames) gSaved
+  have paired := pairedCharge rollback mSaved
+  obtain ⟨child, checked, request, lower⟩ := charge (undo := undo) hp
+  refine ⟨child, checked, request, ?_⟩
+  have liftedG := frame guardKind (.inr (.inl q)) zg
+  have liftedM := frame pairedKind (.inr (.inr (if rollback then .undo else .move))) zm
+  change (P.encFrame fg).length ≤
+    (ordinary.encFrame (.inr (.inl q), some ⟨guardKind, zg⟩)).length +
+      2 * Nat.card P.κ + 2 at liftedG
+  change (P.encFrame fm).length ≤
+    (ordinary.encFrame (.inr (.inr (if rollback then .undo else .move)),
+      some ⟨pairedKind, zm⟩)).length + 2 * Nat.card P.κ + 2 at liftedM
+  change (P.encFrame fp).length + 1 + 2 * (etq childReq).length ≤ B at lower
+  have entryLen : (etq entry).length = (er (.inr (.inl q))).length + 1 := rfl
+  omega
 
 /-- A suspended product call in the request-trace evaluator replays the
 checked child context. The strict clock drop pays for its saved frame,
