@@ -324,4 +324,62 @@ example (previous : Bool) :
     ScoreTerminalTour.RoutedTally.replayPrecision_cons_tally,
     ScoreTerminalTour.RoutedTally.replayPrecision_cons_marker]
 
+-- Both rank passes enter the scored tally. The previous pass starts with one fewer word bit.
+example :
+    let expr : NumExpr RowOutputInput := .leaf .first
+    let row : ProcSystem encUnit (encContext (m := 3)) (RowOutputStack.encRequest expr 3)
+        (OrdinalStack.encReply 3) encBool := {
+      κ := Empty
+      finite := inferInstance
+      kind _ := none
+      proc k := k.elim
+      par _ := ⟨11, 0, none⟩
+      leaf x := (.inl false, x.1.2)
+      kind_space := budget_const none
+      par_space := budget_const (⟨11, 0, none⟩ : Context 3)
+      leaf_space := budget_prod (budget_const _) (budget_registers (.refl _)).snd'
+    }
+    let raw := (Proc.ask (fun _ : ℕ => ScoreTerminalTour.Request.nop) Prod.snd
+      (budget_const (encIn := encNat) (encB := SourceTour.encScoredQuery 3) .nop)
+      (snd encNat (SourceTour.encScoredAnswer 3))).raw
+    let other : ℕ × ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) ×
+        (ℕ × Bool) → ScoreTerminalTour.Answer (SourceTour.Node 3) × (ℕ × Bool) :=
+      fun (_, _, state) => (none, state)
+    let otherSpace := budget_prod (budget_const none)
+      (snd encNat (encPair (SourceTour.encScoredQuery 3) (encPair encNat encBool))).snd'
+    let select (x : ℕ × Option ℕ) := x.2.getD x.1
+    let selectSpace : ComputableInSpace select (encPair encNat (encOption encNat)) encNat
+        fun x => (encPair encNat (encOption encNat) x).length :=
+      (optionElimSnd (budget_id (enc := encNat) (.refl _)) (snd encNat encNat)).of_enc_eq
+        (by rintro ⟨_, _ | _⟩ <;> rfl)
+    let rank := ScoreStack.BucketRank.scoredWithBucketRank id (budget_id (.refl _))
+      other otherSpace (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary
+      1 8 10 id (budget_id (.refl _)) select selectSpace 2 (fun _ => 7) (budget_const 7)
+    let owner : rank.Frame := (.inr (.inl 5), none)
+    ∀ previous : Bool,
+      let seed : ScoreStack.BucketRank.StackCall expr 3 3 := .inr (.inr (previous, .inl .seed))
+      let tally : ScoreStack.BucketRank.StackCall expr 3 3 :=
+        .inr (.inr (previous, .inr (.inl (.inl none))))
+      rank.leaf ((((seed, [owner]), 99, true), ())) =
+        (.inr (.inl (.positive true)), if previous then 16 else 32, true) ∧
+      (fun (((place, _), _, _), _) => place) (rank.par ((tally, [owner]), ())) =
+        if previous then 4 else 5 := by
+  intro expr row raw other otherSpace select selectSpace rank owner previous seed tally
+  let base := ScoreStack.scoredSystemWithReplay id (budget_id (.refl _)) other otherSpace
+    (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary 1 8 10 id
+    (budget_id (.refl _)) select selectSpace
+  constructor
+  · have read := ScoreStack.BucketRank.system_word_leaf base 2 (fun _ => 7) (budget_const 7)
+      5 previous .seed () 99 true [] none
+    rw [read]
+    cases previous <;> rfl
+  · have read := ScoreStack.BucketRank.system_tally_parameters base 2 (fun _ => 7) (budget_const 7)
+      5 previous () [] none
+    simp only [ScoreStack.BucketRank.scoredWaiting_nil, List.nil_append] at read
+    have place := congrArg (fun (p, _, _) => p.1) read
+    have h := ScoreStack.BucketRank.passScope_tally_parameters id (budget_id (.refl _)) other
+      otherSpace (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary
+      1 8 10 id (budget_id (.refl _)) select selectSpace 5 previous () []
+    exact place.trans ((congrArg Prod.fst h).trans (by cases previous <;> rfl))
+
 end ScoreStackChecks
