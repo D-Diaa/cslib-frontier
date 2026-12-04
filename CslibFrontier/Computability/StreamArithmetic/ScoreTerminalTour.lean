@@ -1835,6 +1835,20 @@ theorem replayPrecision_cons_query {Z : Type} (q : Request κ ι) (z : Z)
     replayPrecision ((.inr (.inl q), z) :: waiting) = replayPrecision waiting := by
   rfl
 
+/-- A prefix containing only ordinary calls leaves the precision of the older history in force. -/
+theorem replayPrecision_append_of_no_marker {Z : Type}
+    (waiting older : List (Call κ ι × Z))
+    (h : ∀ frame ∈ waiting, ∀ t, frame.1 ≠ .inl (some t)) :
+    replayPrecision (waiting ++ older) = replayPrecision older := by
+  induction waiting with
+  | nil => rfl
+  | cons frame waiting ih =>
+    have tail := ih fun f hf => h f (List.mem_cons_of_mem _ hf)
+    rcases frame with ⟨(_ | t) | q, z⟩
+    · exact tail
+    · exact (h _ List.mem_cons_self t rfl).elim
+    · exact tail
+
 /-- Selecting a precision uses only linear space in the encoded request history. -/
 theorem replayPrecision_space {Z : Type} (encZ : Z ↪ List Bool) :
     let ef := encPair (encCall encK encI) encZ

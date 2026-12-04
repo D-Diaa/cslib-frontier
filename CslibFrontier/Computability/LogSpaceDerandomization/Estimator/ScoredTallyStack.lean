@@ -342,14 +342,6 @@ theorem scoredSystem_probe_calls
       exact hdigit he (some ⟨tag, z⟩)
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
-/-- The scored tally's suspended frame on the common evaluator. -/
-def scoredTallyFrame (z : tally.Z) : (assembled).Frame :=
-  embedTourFrame base row walk N classify θ b precision rowContext (fun x => place x.1) hcontext
-    (replayPlace_space (K := K) place hplace)
-    (ScoreTerminalTour.RoutedTally.tallyFrame (readAt := zeroRead) (other := otherLeaf)
-      hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally z)
-
-include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- A suspended inverse probe on the common evaluator. -/
 def scoredProbeFrame (q : ScoreQuery K) (phase : Bool) : (assembled).Frame :=
   embedTourFrame base row walk N classify θ b precision rowContext (fun x => place x.1) hcontext
@@ -418,37 +410,130 @@ local notation "baseTally" =>
   ScoreTerminalTour.RoutedTally.tallyKind (readAt := zeroRead) (other := otherLeaf)
     hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally
 
-local notation "sharedTally" =>
-  tourKind base row walk N classify θ b precision rowContext (fun x => place (Prod.fst x))
-    hcontext (replayPlace_space (K := K) place hplace) baseTally
-
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 private theorem tallyParameters (waiting : List (joined).Frame) (a : α) :
     ((joined).par ((.inl (.inl none), waiting), a)).1 = (init a, .nop) := by
   rw [system_tour_parameters, ScoreTerminalTour.RoutedTally.system_tally_parameters]
 
+section TallyReplay
+
+variable (select : TPar × Option ℕ → TPar)
+  (hselect : ComputableInSpace select (encPrecisionSelection encT) encT
+    fun x => (encPrecisionSelection encT x).length)
+
+local notation "replayedTally" =>
+  ScoreTerminalTour.RoutedTally.systemWithReplay (readAt := zeroRead)
+    (other := otherLeaf) hplace (budget_const zeroDig) (otherLeaf_space other hother)
+    init hinit select hselect tally
+
+local notation "replayed" =>
+  scoredSystemWithReplay place hplace other hother init hinit tally row walk N
+    classify θ b precision rowContext hcontext select hselect
+
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
-private theorem tallySaved (waiting : List (joined).Frame) (a : α)
-    (req : StackRequest e K capacity) :
-    let params := (joined).par ((.inl (.inl none), waiting), a)
-    let body := (joined).proc sharedTally
-    ∀ {z : body.Z}, body.Saves params z req →
-      ∃ source frame, req = .inl (.inr (.inl source)) ∧ tally.Saves (init a) frame source ∧
-        ((.inl (.inl none), some ⟨sharedTally, z⟩) : (joined).Frame) =
-          scoredTallyFrame place hplace other hother init hinit tally row walk N classify θ b
-            precision rowContext hcontext frame := by
-  intro params body z hs
-  obtain ⟨r, saved, hr, hsave, he⟩ := system_tour_saves base row walk N classify θ b precision
-    rowContext (fun x => place (Prod.fst x)) hcontext (replayPlace_space (K := K) place hplace)
-    waiting a (.inl none) baseTally req hs
-  rw [tallyParameters place hplace other hother init hinit tally row walk N classify θ b precision
-    rowContext hcontext waiting a] at hsave
-  obtain ⟨source, frame, rfl, hsrc, hbaseFrame⟩ :=
-    ScoreTerminalTour.RoutedTally.system_tally_saves (readAt := zeroRead) (other := otherLeaf)
-      hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally (init a) hsave
-  refine ⟨source, frame, hr, hsrc, he.trans ?_⟩
-  unfold scoredTallyFrame tourFrame
-  rw [hbaseFrame]
+/-- The scored tally frame on the evaluator that replays precision. -/
+def replayedTallyFrame (z : tally.Z) : (replayed).Frame := by
+  unfold scoredSystemWithReplay
+  exact embedTourFrame replayedTally row walk N classify θ b precision rowContext
+    (place ∘ Prod.fst) hcontext (replayPlace_space place hplace)
+    (ScoreTerminalTour.RoutedTally.tallyFrame (readAt := zeroRead) (other := otherLeaf)
+      hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally z)
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- Interpret the raw tally under replayed parameters with certified tour requests on the
+same evaluator. The bound includes each saved tally frame and its child's stack cost. -/
+theorem replay_tally_calls (a : α) (p : TPar) (waiting : List (replayed).Frame)
+    (s : ℕ × S) (out : ScoreTerminalTour.Answer (SourceTour.Node K) × (ℕ × S))
+    (W fuel : ℕ) (Inv : ℕ × S → Prop)
+    (oracle : ScoreQuery K → ℕ × S →
+      ScoreTerminalTour.Answer (SourceTour.Node K) × (ℕ × S))
+    (hparams : ((replayed).par ((.inl (.inl none), waiting), a)).1 = (p, .nop))
+    (raw : tally.RunsTo p oracle (tally.start p, none) s out)
+    (hentry : ((replayed).encFrame (.inl (.inl none), none)).length ≤ W)
+    (hstate : ∀ live, Inv live → (encPair encNat encS live).length ≤ W)
+    (hchildren : ∀ z q live, tally.Saves p z q → Inv live →
+      let frame : (replayed).Frame := replayedTallyFrame place hplace other hother init hinit tally
+        row walk N classify θ b precision rowContext hcontext select hselect z
+      ((replayed).encFrame frame).length ≤ W ∧ Inv (oracle q live).2 ∧
+        ∃ n, ((replayed).encFrame frame).length + 1 + n ≤ fuel ∧
+          Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W
+            (frame :: waiting) (((.inl (.inr (.inl q)), none), none), live) n
+            ((oracle q live).map (Sum.inl ∘ Sum.inl) id))
+    (hs : Inv s) :
+    Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W waiting
+      (((.inl (.inl none), none), none), s) fuel (out.map (Sum.inl ∘ Sum.inl) id) := by
+  let request : StackRequest e K capacity := .inl (.inl none)
+  let rootTag : (replayedTally).κ := by
+    change Bool
+    exact false
+  let tag := tourKind replayedTally row walk N classify θ b precision rowContext
+    (place ∘ Prod.fst) hcontext (replayPlace_space place hplace) rootTag
+  let params := (replayed).par ((request, waiting), a)
+  let tour (q : TourCall K) (live : ℕ × S) :
+      (ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) × (ℕ × S) :=
+    (oracle (ScoreTerminalTour.RoutedTally.scoreRequest q) live).map Sum.inl id
+  let common : StackRequest e K capacity → ℕ × S →
+      ((ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) ⊕
+        OrdinalStack.Reply capacity) × (ℕ × S) :=
+    fun r live => match r with
+      | .inl q => (tour q live).map Sum.inl id
+      | .inr _ => (.inr (.inl false), live)
+  have run := ScoreTerminalTour.RoutedTally.system_tally_runsTo
+    (readAt := zeroRead) (other := otherLeaf) hplace (budget_const zeroDig)
+    (otherLeaf_space other hother) hinit tally p s out oracle tour (fun _ _ => rfl) raw
+  have lifted := system_tour_runsTo replayedTally row walk N classify θ b precision rowContext
+    (place ∘ Prod.fst) hcontext (replayPlace_space place hplace) waiting a (.inl none) rootTag
+    s (out.map Sum.inl id) tour common (fun _ _ => rfl) (by
+      let p' := ((replayed).par ((request, waiting), a)).1
+      let proc := (replayedTally).proc rootTag
+      have selection : p' = (p, .nop) := hparams
+      change proc.RunsTo p' tour (proc.start p', none) s _
+      rw [selection]
+      exact run)
+  have kind : (replayed).kind request = some tag := by
+    unfold scoredSystemWithReplay
+    rfl
+  have saved (z : ((replayed).proc tag).Z) (child : StackRequest e K capacity)
+      (hz : ((replayed).proc tag).Saves params z child) :
+      ∃ source frame, child = .inl (.inr (.inl source)) ∧ tally.Saves p frame source ∧
+        ((request, some ⟨tag, z⟩) : (replayed).Frame) =
+          replayedTallyFrame place hplace other hother init hinit tally row walk N classify θ b
+            precision rowContext hcontext select hselect frame := by
+    obtain ⟨r, state, hr, hsave, he⟩ := system_tour_saves replayedTally row walk N classify θ b
+      precision rowContext (place ∘ Prod.fst) hcontext (replayPlace_space place hplace)
+      waiting a (.inl none) rootTag child hz
+    change ((replayedTally).proc rootTag).Saves
+      ((replayed).par ((.inl (.inl none), waiting), a)).1 state r at hsave
+    rw [hparams] at hsave
+    obtain ⟨q, frame, rfl, hsrc, hframe⟩ :=
+      ScoreTerminalTour.RoutedTally.system_tally_saves (readAt := zeroRead) (other := otherLeaf)
+        hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally p hsave
+    refine ⟨q, frame, hr, hsrc, he.trans ?_⟩
+    unfold replayedTallyFrame
+    have heq : ((.inl none, some ⟨rootTag, state⟩) : (replayedTally).Frame) =
+        ScoreTerminalTour.RoutedTally.tallyFrame hplace (budget_const zeroDig)
+          (otherLeaf_space other hother) hinit tally frame := hframe
+    exact congrArg (embedTourFrame replayedTally row walk N classify θ b precision rowContext
+      (place ∘ Prod.fst) hcontext (replayPlace_space place hplace)) heq
+  apply (replayed).calls_raw (Inv := Inv) (oracle := common) kind rfl lifted
+    hentry ?_ hstate ?_ hs trivial
+  · intro z child hz
+    obtain ⟨q, frame, _, hsrc, he⟩ := saved z child hz
+    rw [he]
+    exact (hchildren frame q s hsrc hs).1
+  · intro z child live hz hlive
+    obtain ⟨q, frame, rfl, hsrc, he⟩ := saved z child hz
+    rw [he]
+    exact (hchildren frame q live hsrc hlive).2
+
+end TallyReplay
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The scored tally's suspended frame when precision comes from the read-only input. -/
+def scoredTallyFrame (z : tally.Z) : (assembled).Frame :=
+  replayedTallyFrame place hplace other hother init hinit tally row walk N classify θ b
+    precision rowContext hcontext Prod.fst (fst encT (encOption encNat)) z
+
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- Run a full scored traversal on the common evaluator from its raw tally run.
@@ -490,73 +575,21 @@ theorem scoredSystem_tally_calls
     Calls (assembled).body (assembled).encFrame (encPair encNat encS) a W waiting
       (((.inl (.inl none), none), none), s) n (.inl (.inl out.1), out.2) := by
   intro t semantic suspend allowance childFuel hraw hinv hleaf hqueries hbudget hdigit
-  unfold scoredSystem at *
-  let evaluator := joined
-  let request : StackRequest e K capacity := .inl (.inl none)
-  let params := evaluator.par ((request, waiting), a)
-  let tag := sharedTally
-  let routed : TourCall K → ℕ × S →
-      (ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) × (ℕ × S) :=
-    fun r live => (semantic (ScoreTerminalTour.RoutedTally.scoreRequest r) live).map Sum.inl id
-  let oracle : StackRequest e K capacity → ℕ × S →
-      ((ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) ⊕
-        OrdinalStack.Reply capacity) × (ℕ × S) :=
-    fun r live => match r with
-      | .inl r => (routed r live).map Sum.inl id
-      | .inr _ => (.inr (.inl false), live)
-  have hbase := ScoreTerminalTour.RoutedTally.system_tally_runsTo
-    (readAt := zeroRead) (other := otherLeaf) hplace (budget_const zeroDig)
-    (otherLeaf_space other hother) hinit tally (init a) s out semantic routed
-    (fun _ _ => rfl) hraw
-  have hrun := system_tour_runsTo base row walk N classify θ b precision rowContext
-    (fun x => place (Prod.fst x)) hcontext (replayPlace_space (K := K) place hplace)
-    waiting a (.inl none) baseTally s (out.map Sum.inl id) routed oracle (fun _ _ => rfl)
-    (by
-      rw [tallyParameters place hplace other hother init hinit tally row walk N classify θ b
-        precision rowContext hcontext waiting a]
-      exact hbase)
-  have hkind : evaluator.kind request = some tag := by
-    change (joined).kind (.inl (.inl none)) = _
-    have hne : (Sum.inl none : TourCall K) ≠ digitCall := by
-      intro he
-      unfold digitCall at he
-      cases he
-    rw [system_tour_kind _ _ _ _ _ _ _ _ _ _ _ _ _ hne]
-    rw [ScoreTerminalTour.RoutedTally.system_tally_kind]
-    rfl
-  have hsaved (z : (evaluator.proc tag).Z) (child : StackRequest e K capacity)
-      (hz : (evaluator.proc tag).Saves params z child) :
-      ∃ q frame, child = .inl (.inr (.inl q)) ∧ tally.Saves (init a) frame q ∧
-        ((request, some ⟨tag, z⟩) : evaluator.Frame) = suspend frame :=
-    tallySaved place hplace other hother init hinit tally row walk N classify θ b precision
-      rowContext hcontext waiting a child hz
-  apply evaluator.calls_raw (Inv := Inv) (oracle := oracle) (AnswerOk := fun _ => True)
-    hkind rfl hrun hentry ?_ hstate ?_ hs trivial
-  · intro z child hz
-    obtain ⟨q, frame, _, hsrc, he⟩ := hsaved z child hz
-    rw [he]
-    have hb := hbudget frame q s hsrc hs
-    change (evaluator.encFrame (suspend frame)).length + 1 + childFuel q s ≤ n at hb
-    omega
-  · intro z child live hz hlive
-    obtain ⟨q, frame, rfl, hsrc, he⟩ := hsaved z child hz
-    have hb := hbudget frame q live hsrc hlive
-    refine ⟨hinv frame q live hsrc hlive, childFuel q live, ?_, ?_⟩
-    · rw [he]
-      exact hb
-    · have hq := scoredSystem_query_calls place hplace other hother init hinit tally row walk N
-        classify θ b precision rowContext hcontext motion motionReply read q a live
-        (suspend frame :: waiting) (digitFuel q live) W (hstate live hlive) hentryGuard
-        (hqueries frame q hsrc)
-        (by change childFuel q live ≤ W; omega)
-        (fun hn => hleaf frame q live hsrc hn hlive)
-        (hdigit frame q live hsrc hlive)
-      change Calls evaluator.body evaluator.encFrame (encPair encNat encS) a W
-        ((request, some ⟨tag, z⟩) :: waiting)
-        (((.inl (.inr (.inl q)), none), none), live) (childFuel q live)
-        (.inl (.inl (semantic q live).1), (semantic q live).2)
-      rw [he]
-      exact hq
+  refine replay_tally_calls place hplace other hother init hinit tally row walk N classify θ b
+    precision rowContext hcontext Prod.fst (fst encT (encOption encNat)) a (init a)
+    waiting s out W n Inv semantic
+    (tallyParameters place hplace other hother init hinit tally row walk N classify θ b
+      precision rowContext hcontext waiting a) hraw hentry hstate ?_ hs
+  intro frame q live hsrc hlive
+  change ((assembled).encFrame (suspend frame)).length ≤ W ∧ Inv (semantic q live).2 ∧ _
+  have hb := hbudget frame q live hsrc hlive
+  refine ⟨by omega, hinv frame q live hsrc hlive, childFuel q live, hb, ?_⟩
+  exact scoredSystem_query_calls place hplace other hother init hinit tally row walk N
+    classify θ b precision rowContext hcontext motion motionReply read q a live
+    (suspend frame :: waiting) (digitFuel q live) W (hstate live hlive) hentryGuard
+    (hqueries frame q hsrc) (by change childFuel q live ≤ W; omega)
+    (fun hn => hleaf frame q live hsrc hn hlive)
+    (hdigit frame q live hsrc hlive)
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- The selected digit replays the immediate probe request, using the same row
@@ -1421,9 +1454,29 @@ The marker for an active tally is appended separately. -/
 def scoredWaiting (waiting : List (stack).Frame) : List P.Frame :=
   waiting.filterMap fun f => (projected f.1).map (·, none)
 
-/-- With no suspended calls, the scored evaluator has an empty history. -/
-theorem scoredWaiting_nil : scoredWaiting P k cap hcap [] = [] := by
-  rfl
+private theorem scoredWaiting_no_marker (waiting : List (stack).Frame) :
+    ∀ frame ∈ scoredWaiting P k cap hcap waiting, ∀ t, frame.1 ≠ .inl (.inl (some t)) := by
+  intro frame hm t marker
+  unfold scoredWaiting at hm
+  obtain ⟨parent, _, he⟩ := List.mem_filterMap.mp hm
+  obtain ⟨q, hq, hp⟩ := Option.map_eq_some_iff.mp he
+  have request : projected parent.1 = some (.inl (.inl (some t))) :=
+    hq.trans (congrArg some ((congrArg Prod.fst hp).trans marker))
+  rcases parent with ⟨q | q, value⟩
+  · rcases q with (((_ | _) | _) | _) <;> cases request
+  · cases request
+
+private theorem scoredWaiting_erase (waiting : List (stack).Frame) :
+    (scoredWaiting P k cap hcap waiting).map (fun f => ((f.1, none) : P.Frame)) =
+      scoredWaiting P k cap hcap waiting := by
+  let erase (f : P.Frame) : P.Frame := (f.1, none)
+  let project (f : (stack).Frame) : Option P.Frame := (projected f.1).map (·, none)
+  have he : (fun f : (stack).Frame => (project f).map erase) = project := by
+    funext f
+    unfold project
+    cases projected f.1 <;> rfl
+  change (waiting.filterMap project).map erase = waiting.filterMap project
+  rw [List.map_filterMap, he]
 
 /-- The controller tag for the rank digit at the active place. -/
 def rankKind : (stack).κ := by
@@ -1537,7 +1590,7 @@ private def scoredKind : P.κ ↪ (stack).κ :=
   ⟨fun tag => by change P.κ ⊕ Bool; exact .inl tag, fun _ _ h => Sum.inl.inj h⟩
 
 /-- Include an ordinary scored frame with its suspended controller state. -/
-def scoredFrame (f : P.Frame) : (stack).Frame :=
+private def scoredFrame (f : P.Frame) : (stack).Frame :=
   (.inl f.1, f.2.map fun ⟨tag, z⟩ => ⟨scoredKind P k cap hcap tag, z⟩)
 
 private theorem projected_scored (q : StackRequest e K capacity)
@@ -1684,7 +1737,7 @@ private theorem scored_body_map (a : α)
 /-- Execute an ordinary scored call on the rank stack with the same reply and shared state.
 The projected history supplies the scoped precision. Only the scored frames physically
 suspended by the traversal are charged in addition to the enclosing rank and pass frames. -/
-theorem scored_calls (a : α)
+private theorem scored_calls (a : α)
     (markers : ∀ t, P.kind (.inl (.inl (some t))) = none)
     (hpar : ∀ q waiting, P.par ((q, waiting.map fun f => (f.1, none)), a) =
       P.par ((q, waiting), a))
@@ -1711,7 +1764,7 @@ theorem scored_calls (a : α)
     (scoredFrame_charge P k cap hcap) hsize hstate (fun _ _ => trivial) hwaiting
 
 /-- A rank pass replays one marker after the pre-existing ordinary waiting requests. -/
-theorem scoredHistory_pass (a : α) (t : ℕ) (previous : Bool) (waiting : List (stack).Frame)
+private theorem scoredHistory_pass (a : α) (t : ℕ) (previous : Bool) (waiting : List (stack).Frame)
     (saved : Option (Σ kind, ((stack).proc kind).Z)) :
     let root : (stack).Frame := (.inr (.inl t), saved)
     scoredHistory P k cap hcap a (passFrame P k cap hcap previous :: root :: waiting) =
@@ -1820,7 +1873,7 @@ local notation "replayed" =>
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- Replay markers cannot save a frame, and the scored evaluator reads its waiting
 history by request. These are the transport premises of `tally_pass_calls`. -/
-theorem replay_transport (a : α) :
+private theorem replay_transport (a : α) :
     (∀ t, (replayed).kind (.inl (.inl (some t))) = none) ∧
     (∀ q waiting, (replayed).par ((q, waiting.map fun f => (f.1, none)), a) =
       (replayed).par ((q, waiting), a)) ∧
@@ -1833,6 +1886,102 @@ theorem replay_transport (a : α) :
   · intro q waiting s
     exact (system_erase_saved replayedTally row walk N classify θ b precision rowContext
       (place ∘ Prod.fst) hcontext (replayPlace_space place hplace) q waiting a).2 s
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The rank's ordinary tally child uses the pass precision below all earlier callers.
+The projected waiting list contains only one precision marker. -/
+theorem replay_pass_tally_parameters (k t : ℕ) (cap : α → ℕ)
+    (hcap : ComputableInSpace cap encA encUnary fun a => (encA a).length.log2)
+    (previous : Bool) (a : α)
+    (waiting : List (system (replayed) k cap hcap).Frame)
+    (saved : Option (Σ kind, ((system (replayed) k cap hcap).proc kind).Z)) :
+    let ranked := system (replayed) k cap hcap
+    let pass := passFrame (replayed) k cap hcap previous
+    let root : ranked.Frame := (.inr (.inl t), saved)
+    let ((p, _, _), _) := ranked.par ((.inl (.inl (.inl none)), pass :: root :: waiting), a)
+    let u := min t (cap a)
+    p = (select (init a, some (if previous then u - 1 else u)), .nop) := by
+  intro ranked pass root
+  let u := min t (cap a)
+  have routed := system_tally_parameters (replayed) k cap hcap t previous a waiting saved
+  change (ranked.par ((.inl (.inl (.inl none)), pass :: root :: waiting), a)).1 = _ at routed
+  change Prod.fst (ranked.par ((.inl (.inl (.inl none)), pass :: root :: waiting), a)).1 = _
+  rw [routed]
+  let w := scoredWaiting (replayed) k cap hcap waiting
+  let v := if previous then u - 1 else u
+  change ((replayed).par ((.inl (.inl none), w ++ [(.inl (.inl (some v)), none)]), a)).1 = _
+  have scope := tourWaiting_replay_append_marker replayedTally row walk N classify θ b precision
+    rowContext (place ∘ Prod.fst) hcontext (replayPlace_space place hplace) w v
+    (scoredWaiting_no_marker (replayed) k cap hcap waiting)
+  unfold scoredSystemWithReplay at *
+  rw [system_tour_parameters, ScoreTerminalTour.RoutedTally.systemWithReplay_parameters, scope]
+  rfl
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- The selected pass runs a raw traversal at the replayed precision on the rank evaluator.
+The tour-request certification is stated on the scored evaluator and transported with the
+actual additional pass frame and rank-stack encoding cost. -/
+theorem replay_rank_tally_calls (k t : ℕ) (cap : α → ℕ)
+    (hcap : ComputableInSpace cap encA encUnary fun a => (encA a).length.log2)
+    (previous : Bool) (a : α)
+    (waiting : List (system (replayed) k cap hcap).Frame)
+    (saved : Option (Σ kind, ((system (replayed) k cap hcap).proc kind).Z))
+    (s : ℕ × S) (out : ScoreTerminalTour.Answer (SourceTour.Node K) × (ℕ × S))
+    (W W' n fuel : ℕ) (Inv : ℕ × S → Prop)
+    (oracle : ScoreQuery K → ℕ × S →
+      ScoreTerminalTour.Answer (SourceTour.Node K) × (ℕ × S)) :
+    let ranked := system (replayed) k cap hcap
+    let pass := passFrame (replayed) k cap hcap previous
+    let root : ranked.Frame := (.inr (.inl t), saved)
+    let u := min t (cap a)
+    let marker : (replayed).Frame := (passScope e K capacity u previous, none)
+    let history := scoredWaiting (replayed) k cap hcap waiting ++ [marker]
+    let params := select (init a, some (if previous then u - 1 else u))
+    let scale := 2 * Nat.card ranked.κ + 5
+    tally.RunsTo params oracle (tally.start params, none) s out →
+    ((replayed).encFrame (.inl (.inl none), none)).length ≤ W →
+    (∀ live, Inv live → (encPair encNat encS live).length ≤ W) →
+    (∀ z q live, tally.Saves params z q → Inv live →
+      let frame := replayedTallyFrame place hplace other hother init hinit tally row walk N
+        classify θ b precision rowContext hcontext select hselect z
+      ((replayed).encFrame frame).length ≤ W ∧ Inv (oracle q live).2 ∧
+        ∃ cost, ((replayed).encFrame frame).length + 1 + cost ≤ n ∧
+          Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W
+            (frame :: history) (((.inl (.inr (.inl q)), none), none), live) cost
+            ((oracle q live).map (Sum.inl ∘ Sum.inl) id)) →
+    Inv s → scale * (W + 1) ≤ W' → (ranked.encFrame pass).length ≤ W' →
+    (ranked.encFrame pass).length + 1 + scale * n ≤ fuel →
+    (encPair encNat encS s).length ≤ W' → (encPair encNat encS out.2).length ≤ W' →
+    Calls ranked.body ranked.encFrame (encPair encNat encS) a W' (root :: waiting)
+      (((pass.1, none), none), s) fuel
+      (out.map (Sum.inr ∘ Sum.inr ∘ Sum.inl ∘ Sum.inl) id) := by
+  intro ranked pass root u marker history params scale run hentry hstate hchildren hs
+    hsize hframe hcharge hlive hrest
+  have layout := system_tally_parameters (replayed) k cap hcap t previous a waiting saved
+  have selected := replay_pass_tally_parameters place hplace other hother init hinit tally row
+    walk N classify θ b precision rowContext hcontext select hselect k t cap hcap
+    previous a waiting saved
+  have hparams : ((replayed).par ((.inl (.inl none), history), a)).1 = (params, .nop) :=
+    (congrArg Prod.fst layout).symm.trans selected
+  have baseRun := replay_tally_calls place hplace other hother init hinit tally row walk N
+    classify θ b precision rowContext hcontext select hselect a params history s out W n Inv
+    oracle hparams run hentry hstate hchildren hs
+  obtain ⟨markers, par, leaf⟩ := replay_transport place hplace other hother init hinit tally row
+    walk N classify θ b precision rowContext hcontext select hselect a
+  have trace : scoredHistory (replayed) k cap hcap a (pass :: root :: waiting) = history := by
+    exact scoredHistory_pass (replayed) k cap hcap a t previous waiting saved
+  have erased : history.map (fun f => ((f.1, none) : (replayed).Frame)) = history := by
+    unfold history
+    rw [List.map_append, scoredWaiting_erase (replayed) k cap hcap]
+    rfl
+  let answer : ScoredReply K capacity × ℕ × S := out.map (Sum.inl ∘ Sum.inl) id
+  have lifted := tally_pass_calls (replayed) k cap hcap a previous (root :: waiting)
+    markers par leaf (l := history) (s := s) (out := answer)
+    (W := W) (W' := W') (n := n) (fuel := fuel)
+    (trace.trans erased.symm) hsize hframe hcharge hlive hrest baseRun
+  unfold answer at lifted
+  rw [Prod.map_map] at lifted
+  exact lifted
 
 end ScopedProof
 

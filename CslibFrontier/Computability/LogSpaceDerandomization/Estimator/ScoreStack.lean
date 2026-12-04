@@ -505,6 +505,26 @@ theorem tourWaiting_cons (q : TourCall K) (frame : Option (Σ k, ((sys).proc k).
   unfold tourWaiting
   rfl
 
+/-- A precision marker beneath ordinary frames still selects the tour's precision. -/
+theorem tourWaiting_replay_append_marker (waiting : List (sys).Frame) (t : ℕ)
+    (h : ∀ frame ∈ waiting, ∀ u, frame.1 ≠ .inl (.inl (some u))) :
+    let marker : (sys).Frame := (.inl (.inl (some t)), none)
+    ScoreTerminalTour.RoutedTally.replayPrecision
+      (tourWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
+        (waiting ++ [marker])) = some t := by
+  intro marker
+  unfold tourWaiting
+  rw [List.filterMap_append, ScoreTerminalTour.RoutedTally.replayPrecision_append_of_no_marker]
+  · exact ScoreTerminalTour.RoutedTally.replayPrecision_cons_marker t none []
+  · intro projected hm u tag
+    obtain ⟨frame, hf, he⟩ := List.mem_filterMap.mp hm
+    obtain ⟨q, hq, hp⟩ := Option.map_eq_some_iff.mp he
+    have request : tourPart frame.1 = some (.inl (some u)) :=
+      hq.trans (congrArg some ((congrArg Prod.fst hp).trans tag))
+    rcases frame with ⟨q | q, value⟩
+    · exact h _ hf u (congrArg Sum.inl (Option.some.inj request))
+    · cases request
+
 /-- At a tour entry the underlying evaluator reads the projected waiting trace. -/
 theorem system_tour_parameters (q : TourCall K) (waiting : List (sys).Frame) (a : α) :
     ((sys).par ((.inl q, waiting), a)).1 = tally.par ((q,
