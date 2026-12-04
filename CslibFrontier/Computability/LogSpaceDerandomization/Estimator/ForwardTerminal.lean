@@ -8334,6 +8334,60 @@ noncomputable def oracle (q : Option Query) (x : ℕ) : Answer × ℕ :=
   moveReply (q.bind fun q => q.candidate.elim (step F a p rounds N root (x, q.node))
     (pre F a p rounds N root (x, q.node))) x
 
+/-- An idle query preserves the cursor. -/
+theorem oracle_idle (x : ℕ) :
+    oracle F a p rounds N root none x = (none, x) := by simp [oracle, moveReply]
+
+/-- An exact source has only a forward operation. -/
+theorem oracle_source (origin : ExactOrigin) (candidate : Option Candidate) (x : ℕ) :
+    oracle F a p rounds N root (some ⟨.source origin, candidate⟩) x =
+      match candidate with
+      | none =>
+        let move := origin.move F a p rounds N root none x
+        move.1.elim (none, x) (fun q => (some (.inr (.arrived origin q)), move.2))
+      | some _ => (none, x) := by
+  cases candidate with
+  | none =>
+    cases h : (origin.move F a p rounds N root none x).1 <;>
+      simp [oracle, step, moveReply, h]
+  | some i => cases i <;> simp [oracle, pre, moveReply]
+
+/-- An arrival enters completion or reverses its exact move at the saved port. -/
+theorem oracle_arrived (origin : ExactOrigin) (incoming : ℕ)
+    (candidate : Option Candidate) (x : ℕ) :
+    oracle F a p rounds N root (some ⟨.arrived origin incoming, candidate⟩) x =
+      match candidate with
+      | none => (some (.inr (.complete origin.stack)), x)
+      | some .source =>
+        let move := origin.move F a p rounds N root (some incoming) x
+        move.1.elim (none, x) (fun _ => (some (.inr (.source origin)), move.2))
+      | _ => (none, x) := by
+  rcases candidate with _ | (_ | _ | _)
+  · simp [oracle, step, moveReply]
+  · cases h : (origin.move F a p rounds N root (some incoming) x).1 <;>
+      simp [oracle, pre, moveReply, h]
+  · simp [oracle, pre, moveReply]
+  · simp [oracle, pre, moveReply]
+
+/-- Completion consumes a record, tries a guessed record, or restores an exact
+arrival. Each failed endpoint map leaves the cursor unchanged. -/
+theorem oracle_complete (records : List TerminalFrame) (candidate : Option Candidate) (x : ℕ) :
+    oracle F a p rounds N root (some ⟨.complete records, candidate⟩) x =
+      match candidate with
+      | none => (TerminalFrame.popStack p rounds N root records x).elim (none, x)
+          fun (y, tail) => (some (.inr (.complete tail)), y)
+      | some (.completion f) => (TerminalFrame.unpopStack p rounds N root records f x).elim
+          (none, x) fun (y, previous) => (some (.inr (.complete previous)), y)
+      | some (.arrival f q) => (some (.inr (.arrived ⟨records, f⟩ q)), x)
+      | some .source => (none, x) := by
+  rcases candidate with _ | (_ | f | ⟨f, q⟩)
+  · rcases h : TerminalFrame.popStack p rounds N root records x with _ | ⟨_, _⟩ <;>
+      simp [oracle, step, completeResult, moveReply, h]
+  · simp [oracle, pre, moveReply]
+  · rcases h : TerminalFrame.unpopStack p rounds N root records f x with _ | ⟨_, _⟩ <;>
+      simp [oracle, pre, completeResult, moveReply, h]
+  · simp [oracle, pre, moveReply]
+
 /-- Low-level graph queries realize the controller's transitions. -/
 theorem graph_oracle (marked : ExactOrigin → Bool) :
     (graph F a p rounds N root marked).Oracle (Legal p rounds N F.dIn root) (fun _ => True)

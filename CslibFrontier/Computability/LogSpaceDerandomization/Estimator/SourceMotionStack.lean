@@ -2205,6 +2205,315 @@ noncomputable def terminalGraph :
   step := terminalStep p rounds N root resolve accept motion F input
   pre := terminalPre p rounds N root resolve accept motion F input
 
+section LocalMotion
+
+/-- Selection requests use the ordinal evaluator. The other requests can be
+handled by the terminal-motion leaf, including rejected malformed probes. -/
+def needsSelection : TerminalRequest K → Bool
+  | .step (.select _) | .back (.select _) (.select _) | .back (.exact _ _) (.select _) => true
+  | _ => false
+
+/-- The caller can select the recursive route by inspecting the encoded tags in
+linear workspace. -/
+theorem needsSelection_inSpace (K : ℕ) :
+    let e := encTerminalRequest K
+    ComputableInSpace needsSelection e encBool fun q => (e q).length := by
+  intro e
+  have selecting := encTerminalState_select_matches_inSpace K
+  have exacting := encTerminalState_exact_matches_inSpace K
+  have hs := budget_comp_linear (optionElim false selecting)
+    (encTerminalRequest_step_field0?_inSpace K)
+  have hb := encTerminalRequest_back_field0?_inSpace K
+  have hk := budget_comp_linear
+    (optionElim false (budget_boolOr selecting exacting)) hb
+  have hi := budget_comp_linear (optionElim false (encTerminalIndex_select_matches_inSpace K))
+    (encTerminalRequest_back_field1?_inSpace K)
+  refine (budget_boolOr hs (budget_boolAnd hk hi)).of_enc_eq ?_
+  intro q
+  rcases q with _ | k | ⟨k, i⟩
+  · rfl
+  · cases k <;> rfl
+  · cases k <;> cases i <;> rfl
+
+private def undecorate : TerminalState K → Option TerminalTour.Node
+  | .select _ => none
+  | .exact records leaf => some (.source (origin records leaf))
+  | .arrived records leaf port => some (.arrived (origin records leaf) port)
+  | .complete records => some (.complete (records.map SourceRecord.terminal))
+
+private def localCandidate : TerminalIndex K → Option TerminalTour.Candidate
+  | .terminal (.completion f) _ => some (.completion f)
+  | .terminal c none => some c
+  | _ => none
+
+private def localQuery : TerminalRequest K → Option TerminalTour.Query
+  | .idle => none
+  | .step k => (undecorate k).map fun node => ⟨node, none⟩
+  | .back k i => (undecorate k).bind fun node =>
+    (localCandidate i).map fun c => ⟨node, some c⟩
+
+private def motionRecords : TerminalState K → List (SourceRecord K)
+  | .select _ => []
+  | .exact records _ | .arrived records _ _ | .complete records => records
+
+private def replyRecords : TerminalRequest K → List (SourceRecord K)
+  | .idle => []
+  | .step (.complete records) => records.tail
+  | .step k => motionRecords k
+  | .back k (.terminal (.completion f) token) => ⟨f, token⟩ :: motionRecords k
+  | .back k _ => motionRecords k
+
+private def decorate (records : List (SourceRecord K)) : TerminalTour.Node → TerminalState K
+  | .source o => .exact records o.leaf
+  | .arrived o port => .arrived records o.leaf port
+  | .complete _ => .complete records
+
+/-- Run exact moves and endpoint completions using the existing terminal
+oracle. Reattach the source records from the request and from a completion
+candidate, so a reverse move recovers the erased token as well as the cursor. -/
+noncomputable def terminalLocalReply (q : TerminalRequest K) (x : ℕ) :
+    Option (ℕ ⊕ TerminalState K) × ℕ :=
+  (TerminalTour.oracle F input p rounds N root (localQuery q) x).map
+    (Option.map (Sum.map id (decorate (replyRecords q)))) id
+
+/-- Encode a graph move as a reply and live cursor. Rejection preserves the cursor. -/
+def terminalResult (x : ℕ) (move : Option (ℕ × TerminalState K)) :
+    Option (ℕ ⊕ TerminalState K) × ℕ :=
+  move.elim (none, x) fun (y, k) => (some (.inr k), y)
+
+/-- The local leaf realizes the graph's moves and restores the cursor on
+rejection, including fabricated inverse indices. Selection is the remaining
+callback and uses its own replayed row lookup. -/
+theorem terminalLocalReply_eq (q : TerminalRequest K) (x : ℕ)
+    (h : needsSelection q = false) :
+    terminalLocalReply p rounds N root F input q x =
+      terminalResult x (match q with
+        | .idle => none
+        | .step k => (terminalGraph p rounds N root resolve accept motion F input).step (x, k)
+        | .back k i =>
+          (terminalGraph p rounds N root resolve accept motion F input).pre (x, k) i) := by
+  have popNil : TerminalFrame.popStack p rounds N root [] x = none := by
+    rcases hp : TerminalFrame.popStack p rounds N root [] x with _ | ⟨y, tail⟩
+    · rfl
+    · obtain ⟨f, h, _⟩ := (TerminalFrame.popStack_eq_some_iff p rounds N root).mp hp
+      cases h
+  rcases q with _ | k | ⟨k, i⟩
+  · simp [terminalLocalReply, localQuery, TerminalTour.oracle_idle, terminalResult]
+  · rcases k with _ | ⟨records, leaf⟩ | ⟨records, leaf, port⟩ | records
+    · cases h
+    · rcases hm : (origin records leaf).move F input p rounds N root none x with ⟨q, y⟩
+      cases q <;> simp only [terminalLocalReply, localQuery, undecorate, terminalGraph,
+        terminalStep, terminalResult, TerminalTour.oracle_source, hm, replyRecords, motionRecords,
+        Option.map, Option.elim, Prod.map] <;> rfl
+    · simp [terminalLocalReply, localQuery, undecorate, TerminalTour.oracle_arrived,
+        terminalGraph, terminalStep, terminalResult, replyRecords, motionRecords, decorate]
+    · cases records with
+      | nil =>
+        simp [terminalLocalReply, localQuery, undecorate, TerminalTour.oracle_complete,
+          terminalGraph, terminalStep, terminalResult, popNil]
+      | cons r older =>
+        rcases hm : TerminalFrame.popStack p rounds N root
+            (r.terminal :: older.map SourceRecord.terminal) x with _ | ⟨y, tail⟩ <;>
+          simp only [terminalLocalReply, localQuery, undecorate, terminalGraph, terminalStep,
+            terminalResult, TerminalTour.oracle_complete, List.map_cons, hm, replyRecords,
+            Option.map, Option.elim, Prod.map] <;> rfl
+  · rcases k with _ | ⟨records, leaf⟩ | ⟨records, leaf, port⟩ | records
+    · rcases i with _ | ⟨base, token⟩
+      · cases h
+      · simp [terminalLocalReply, localQuery, undecorate, TerminalTour.oracle_idle,
+          terminalGraph, terminalPre, terminalResult]
+    · rcases i with _ | ⟨base, token⟩
+      · cases h
+      · cases base <;> cases token <;> simp only [terminalLocalReply, localQuery, undecorate,
+          localCandidate, TerminalTour.oracle_idle, TerminalTour.oracle_source, terminalGraph,
+          terminalPre, terminalResult, Option.bind, Option.map, Option.elim, Prod.map] <;> rfl
+    · rcases i with _ | ⟨base, token⟩
+      · simp [terminalLocalReply, localQuery, undecorate, localCandidate, TerminalTour.oracle_idle,
+          terminalGraph, terminalPre, terminalResult]
+      · rcases base with _ | _ | _ <;> cases token <;>
+          simp only [terminalLocalReply, localQuery, undecorate, localCandidate,
+            TerminalTour.oracle_idle, TerminalTour.oracle_arrived, terminalGraph, terminalPre,
+            terminalResult, Option.bind, Option.map, Option.elim, Prod.map] <;> try rfl
+        rcases hm : (origin records leaf).move F input p rounds N root (some port) x with ⟨q, y⟩
+        cases q <;> rfl
+    · rcases i with _ | ⟨base, token⟩
+      · simp [terminalLocalReply, localQuery, undecorate, localCandidate, TerminalTour.oracle_idle,
+          terminalGraph, terminalPre, terminalResult]
+      · rcases base with _ | f | ⟨leaf, port⟩
+        · cases token <;> simp only [terminalLocalReply, localQuery, undecorate, localCandidate,
+            TerminalTour.oracle_idle, TerminalTour.oracle_complete, terminalGraph, terminalPre,
+            terminalResult, Option.bind, Option.map, Option.elim, Prod.map] <;> rfl
+        · rcases hm : TerminalFrame.unpopStack p rounds N root
+            (records.map SourceRecord.terminal) f x with _ | ⟨y, tail⟩ <;>
+            simp only [terminalLocalReply, localQuery, undecorate, localCandidate, terminalGraph,
+              terminalPre, terminalResult, TerminalTour.oracle_complete, hm, Option.bind,
+              Option.map, Option.elim, Prod.map] <;> rfl
+        · cases token <;> simp only [terminalLocalReply, localQuery, undecorate, localCandidate,
+            TerminalTour.oracle_idle, TerminalTour.oracle_complete, terminalGraph, terminalPre,
+            terminalResult, Option.bind, Option.map, Option.elim, Prod.map] <;> rfl
+
+private theorem motionRecords_inSpace (K : ℕ) :
+    let e := encTerminalState K
+    ComputableInSpace motionRecords e (encPendingSource K) fun k => (e k).length := by
+  intro e
+  have hexact := encTerminalState_exact_field0?_inSpace K
+  have harrived := encTerminalState_arrived_field0?_inSpace K
+  refine (budget_ite (budget_optionIsSome hexact) (budget_optionGetD [] hexact)
+    (budget_ite (budget_optionIsSome harrived) (budget_optionGetD [] harrived)
+      (budget_optionGetD [] (encTerminalState_complete_field0?_inSpace K)))).of_enc_eq ?_
+  intro k
+  cases k <;> rfl
+
+private theorem undecorate_inSpace (K : ℕ) :
+    let e := encTerminalState K
+    ComputableInSpace undecorate e (encOption TerminalTour.encNode) fun k => (e k).length := by
+  intro e
+  have hstack := budget_listMap (encSourceRecord_terminal_budget (budget_id (.refl _)))
+    (motionRecords_inSpace K)
+  have he := encTerminalState_exact_field1?_inSpace K
+  have ha := encTerminalState_arrived_field1?_inSpace K
+  have hc := encTerminalState_complete_matches_inSpace K
+  have hsource := TerminalTour.encNode_source_inSpace
+    (encExactOrigin_mk_budget hstack (budget_optionGetD ⟨0, 0⟩ he))
+  have harrival := TerminalTour.encNode_arrived_inSpace
+    (encExactOrigin_mk_budget hstack (budget_optionGetD ⟨0, 0⟩ ha))
+    (budget_optionGetD 0 (encTerminalState_arrived_field2?_inSpace K))
+  have hcomplete := TerminalTour.encNode_complete_inSpace hstack
+  refine (budget_ite (budget_optionIsSome he) (budget_optionSome hsource)
+    (budget_ite (budget_optionIsSome ha)
+      ((budget_optionSome harrival).weaken ((BigOLe.refl _).add (.refl _)))
+      (budget_ite hc (budget_optionSome hcomplete) (budget_const none)))).of_enc_eq ?_
+  intro k
+  cases k <;> rfl
+
+private theorem localCandidate_inSpace (K : ℕ) :
+    let e := encTerminalIndex K
+    ComputableInSpace localCandidate e (encOption TerminalTour.encCandidate)
+      fun i => (e i).length := by
+  intro e
+  have hi := encTerminalIndex_terminal_field0?_inSpace K
+  have ht := budget_optionGetD none (encTerminalIndex_terminal_field1?_inSpace K)
+  have hc := budget_comp_linear TerminalTour.encCandidate_completion_matches_inSpace
+    (budget_optionGetD .source hi)
+  refine (budget_ite (budget_boolOr hc (budget_boolNot (budget_optionIsSome ht))) hi
+    (budget_const none)).of_enc_eq ?_
+  intro i
+  cases i with
+  | select => rfl
+  | terminal c token => cases c <;> cases token <;> rfl
+
+private theorem localQuery_inSpace (K : ℕ) :
+    let e := encTerminalRequest K
+    ComputableInSpace localQuery e TerminalTour.encRequest fun q => (e q).length := by
+  intro e
+  have hs := encTerminalRequest_step_field0?_inSpace K
+  have hb := encTerminalRequest_back_field0?_inSpace K
+  have hn := budget_comp_linear (optionElim none (undecorate_inSpace K))
+    (budget_ite (budget_optionIsSome hs) hs hb)
+  have hi := budget_comp_linear (optionElim none (localCandidate_inSpace K))
+    (encTerminalRequest_back_field1?_inSpace K)
+  have hq := TerminalTour.encQuery_mk_budget (budget_optionGetD (.complete []) hn) hi
+  refine (budget_ite
+    (budget_boolAnd (budget_optionIsSome hn)
+      (budget_boolOr (budget_optionIsSome hs) (budget_optionIsSome hi)))
+    (budget_optionSome hq) (budget_const none)).of_enc_eq ?_
+  intro q
+  rcases q with _ | k | ⟨k, i⟩
+  · rfl
+  · cases k <;> rfl
+  · cases k <;> cases i with
+    | select => rfl
+    | terminal c token => cases c <;> cases token <;> rfl
+
+private theorem replyRecords_inSpace (K : ℕ) :
+    let e := encTerminalRequest K
+    ComputableInSpace replyRecords e (encPendingSource K) fun q => (e q).length := by
+  intro e
+  have hs := encTerminalRequest_step_field0?_inSpace K
+  have hb := encTerminalRequest_back_field0?_inSpace K
+  have hn := budget_optionGetD (.complete [])
+    (budget_ite (budget_optionIsSome hs) hs hb)
+  have hr := budget_comp_linear (motionRecords_inSpace K) hn
+  have hc := budget_comp_linear (encTerminalState_complete_matches_inSpace K) hn
+  have hi := budget_comp_linear (optionElim none (encTerminalIndex_terminal_field0?_inSpace K))
+    (encTerminalRequest_back_field1?_inSpace K)
+  have ht := budget_optionGetD none
+    (budget_comp_linear (optionElim none (encTerminalIndex_terminal_field1?_inSpace K))
+      (encTerminalRequest_back_field1?_inSpace K))
+  have hf := budget_comp_linear (optionElim none
+    TerminalTour.encCandidate_completion_field0?_inSpace) hi
+  have hnew := budget_cons
+    (encSourceRecord_mk_budget (budget_optionGetD ⟨0, 0⟩ hf) ht) hr
+  refine (budget_ite (budget_optionIsSome hf) hnew
+    (budget_ite (budget_boolAnd (budget_optionIsSome hs) hc) (budget_tail hr) hr)).of_enc_eq ?_
+  intro q
+  rcases q with _ | k | ⟨k, i⟩
+  · rfl
+  · cases k <;> rfl
+  · cases k <;> cases i with
+    | select => rfl
+    | terminal c token => cases c <;> rfl
+
+private theorem decorate_inSpace (K : ℕ) :
+    let e := encPair (encPendingSource K) TerminalTour.encNode
+    ComputableInSpace (fun x => decorate x.1 x.2) e (encTerminalState K)
+      fun x => (e x).length := by
+  intro e
+  let S := fun x => (e x).length
+  have hr := fst (encPendingSource K) TerminalTour.encNode
+  have hn := snd (encPendingSource K) TerminalTour.encNode
+  have hs := budget_comp_linear TerminalTour.encNode_source_field0?_inSpace hn
+  have ha := budget_comp_linear TerminalTour.encNode_arrived_payload?_inSpace hn
+  have ho := budget_optionGetD (⟨[], ⟨0, 0⟩⟩, 0) ha
+  have hsource := (encTerminalState_exact_inSpace K hr
+    (encExactOrigin_leaf_budget (budget_optionGetD ⟨[], ⟨0, 0⟩⟩ hs))).weaken
+    (show _ ≼ S from ⟨4, fun _ => by dsimp [S, e]; omega⟩)
+  have harrived := (encTerminalState_arrived_inSpace K hr
+    (encExactOrigin_leaf_budget ho.fst') ho.snd').weaken
+    (show _ ≼ S from ⟨6, fun _ => by dsimp [S, e]; omega⟩)
+  have hcomplete := (encTerminalState_complete_inSpace K hr).weaken
+    (show _ ≼ S from ⟨3, fun _ => by dsimp [S, e]; omega⟩)
+  refine (budget_ite (budget_optionIsSome hs) hsource
+    (budget_ite (budget_optionIsSome ha) harrived hcomplete)).of_enc_eq ?_
+  rintro ⟨record, node⟩
+  cases node <;> rfl
+
+private theorem restoreAnswer_inSpace (K : ℕ) :
+    let e := encPair (encPendingSource K) TerminalTour.encAnswer
+    ComputableInSpace (fun x => x.2.map (Sum.map id (decorate x.1))) e
+      (encTerminalAnswer K) fun x => (e x).length := by
+  intro e
+  let r := encPendingSource K
+  have hcount := budget_sumInl (encC := encTerminalState K) (snd r encNat)
+  have hnode := budget_sumInr (encB := encNat) (decorate_inSpace K)
+  refine (optionElimSnd
+    (budget_const (encIn := r) (encB := encTerminalAnswer K) none)
+    (budget_optionSome (sumElimSnd hcount hnode))).of_enc_eq ?_
+  rintro ⟨records, _ | (_ | _)⟩ <;> rfl
+
+/-- Exact motion and completion have a native leaf implementation in the
+supplied workspace. The original machine input remains on the read-only tape.
+The leaf restores source records locally and makes no evaluator subcalls. -/
+theorem budget_terminalLocalReply {ρ : Type} {eR : ρ ↪ List Bool} {B : ρ × α → ℕ}
+    (depth : ℕ) {init : ρ × α → Context m}
+    {request : ρ × α → TerminalRequest K} {cursor : ρ × α → ℕ}
+    (hc : ComputableInSpace init (encPair eR e) encContext B)
+    (hq : ComputableInSpace request (encPair eR e) (encTerminalRequest K) B)
+    (hx : ComputableInSpace cursor (encPair eR e) encNat B)
+    (hcover : CoversContext eR e B) (hinput : (fun x => Nat.log2 (e x.2).length) ≼ B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+    (hkind : ∀ a, ∀ row ∈ (init a).row, row.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => terminalLocalReply p rounds N (init x) F x.2 (request x) (cursor x))
+      (encPair eR e) (encPair (encTerminalAnswer K) encNat) B := by
+  have hbase := TerminalTour.budget_oracle F p rounds N depth hc
+    (budget_comp_linear (localQuery_inSpace K) hq) hx hcover hinput hN hdepth henv hgroup hkind
+  have hrecords := budget_comp_linear (replyRecords_inSpace K) hq
+  have hanswer := budget_comp_linear (restoreAnswer_inSpace K) (budget_prod hrecords hbase.fst')
+  exact (budget_prod hanswer hbase.snd').of_enc_eq fun _ => rfl
+
+end LocalMotion
+
 /-- Advance the terminal contour using the indexed candidates and the existing
 tour controller's phases, counters and answer processing. -/
 def terminalAct (ports cap : ℕ) (frame : Tour.Frame (TerminalState K) (TerminalIndex K))

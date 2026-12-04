@@ -2670,6 +2670,39 @@ example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input 
   exact ⟨(((path.tail select).tail move.1).tail move.2.1).tail finish.1, rfl, candidate,
     finish.2, decorated.2⟩
 
+open ForwardTerminal Cslib.Complexity SourceTour.GuardedMotion Stack.ActiveTrail in
+-- The executable leaf pops a copy record and restores its erased token on the inverse.
+example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α) :
+    let root : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 0⟩⟩⟩
+    let record : SourceRecord 3 := ⟨⟨0, copyActionDescriptor.toNat 2 2⟩, some 2⟩
+    let k := TerminalState.complete [record]
+    let sink : TerminalState 3 := .complete []
+    let resolve : Context 3 → ℕ → Option TerminalFrame := fun _ _ => none
+    let motion : PairedRowMotion 3 3 := ⟨fun _ _ _ _ => none, by intros; simp⟩
+    let t := terminalGraph copyActionParams 3 2 root resolve (fun _ => true) motion F input
+    let reply := terminalLocalReply copyActionParams 3 2 root F input
+    reply (.step k) 1 = (some (.inr sink), 7) ∧
+      reply (.back sink (t.idx k)) 7 =
+        (some (.inr k), 1) ∧ reply .idle 7 = (none, 7) := by
+  intro root record k sink resolve motion t reply
+  have hpop : TerminalFrame.popStack copyActionParams 3 2 root [record.terminal] 1 =
+      some (7, []) := by decide
+  have hmove := terminalGraph_completion_edges copyActionParams 3 2 root resolve
+    (fun _ => true) motion F input record [] hpop
+  have hreply req x (h : needsSelection req = false) :=
+    terminalLocalReply_eq copyActionParams 3 2 root resolve (fun _ => true) motion F input req x h
+  refine ⟨?_, ?_, hreply .idle 7 rfl⟩
+  · rw [show reply (.step k) 1 = _ from hreply (.step k) 1 rfl]
+    change terminalResult 1 (t.step (1, k)) = _
+    rw [hmove.1]
+    rfl
+  · have hlocal : needsSelection (.back sink (t.idx k)) = false := by rfl
+    rw [show reply (.back sink (t.idx k)) 7 = _ from hreply _ _ hlocal]
+    change terminalResult 7 (t.pre (7, sink) (t.idx k)) = _
+    rw [hmove.2]
+    rfl
+
 open ForwardTerminal Turing.MultiTapeTM SourceTour.GuardedMotion Stack.ActiveTrail in
 -- Finite completion tokens precede the arrivals for that descriptor.
 -- A malformed group lag and a token on an arrival both stop the scan.
