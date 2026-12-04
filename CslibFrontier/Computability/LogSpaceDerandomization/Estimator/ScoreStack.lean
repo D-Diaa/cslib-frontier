@@ -582,6 +582,13 @@ theorem embedTourFrame_length_le (frame : tally.Frame) :
   · exact tourFrame_length_le tally row walk N classify θ b precision rowContext place hcontext
       hplace q k z
 
+/-- A row request has a controller on the scored stack exactly when it has one
+on the row stack. -/
+theorem system_row_hasKind (q : RowOutputStack.Request e capacity) :
+    ((sys).kind (.inr (.inr q))).isSome = (row.kind q).isSome := by
+  change ((row.kind q).map (fun k => Sum.inr (Sum.inr k))).isSome = _
+  exact Option.isSome_map
+
 /-- The row evaluator replays the waiting row requests, including numeric operands. -/
 def rowWaiting (waiting : List (sys).Frame) : List row.Frame :=
   waiting.filterMap fun f => (rowPart f.1).map (fun q => (q, none))

@@ -1702,6 +1702,54 @@ theorem system_child_waiting (waiting : List (sys).Frame) (child : SinglePortOpe
   unfold ordinaryWaiting
   rfl
 
+/-- The selected numeric controller keeps its ordinary local state on the
+extended stack. -/
+def childKind (k : P.κ) : (sys).κ := by
+  change P.κ ⊕ Unit
+  exact Sum.inl k
+
+/-- Run the selected numeric root using its existing controller under the replayed
+operand scope. All outgoing calls execute on the extended stack, so descendants
+can dispatch further operands. Each call pays the actual encoded frame. -/
+theorem system_child_calls (a : α) (waiting : List (sys).Frame) (child : SinglePortOperand)
+    (k : P.κ) (native : P.kind (layout.entry child) = some k)
+    (oracle : Call Q → S → B × S) (s : S) (out : B × S) (W budget : ℕ)
+    (Inv : S → Prop) (AnswerOk : B → Prop) :
+    let route : Call Q := .inr (.inr child)
+    let tag := childKind P layout p rounds l N rate arithmetic hArithmetic k
+    let proc := (sys).proc tag
+    let args := (sys).par ((route, waiting), a)
+    let base := P.par ((layout.entry child, scopeFrames P layout child ++ older waiting), a)
+    (P.proc k).RunsTo base (fun q => oracle (.inl q)) ((P.proc k).start base, none) s out →
+    ((sys).encFrame (route, none)).length ≤ W →
+    (∀ state, Inv state → (es state).length ≤ W) →
+    (∀ z req state, proc.Saves args z req → Inv state →
+      let saved : (sys).Frame := (route, some ⟨tag, z⟩)
+      ((sys).encFrame saved).length ≤ W ∧ Inv (oracle req state).2 ∧
+        ∃ remaining, ((sys).encFrame saved).length + 1 + remaining ≤ budget ∧
+          Calls (sys).body (sys).encFrame es a W (saved :: waiting)
+            (((req, none), none), state) remaining (oracle req state) AnswerOk) →
+    Inv s → AnswerOk out.1 →
+    Calls (sys).body (sys).encFrame es a W waiting (((route, none), none), s)
+      budget out AnswerOk := by
+  intro route tag proc args base run entry stateSize subcalls live good
+  have hkind : (sys).kind route = some tag := by
+    change kind P layout route = some (Sum.inl k)
+    change (P.kind (layout.entry child)).map Sum.inl = _
+    rw [native, Option.map_some]
+  have parameters : args.1 = base :=
+    system_child_parameters P layout p rounds l N rate arithmetic hArithmetic a waiting child
+  rw [← parameters] at run
+  have prepared := RawProc.RunsTo.comap (x' := args)
+    (fst ep (encOption (encOption encSinglePortOperand))) run
+  have lifted : proc.RunsTo args oracle (proc.start args, none) s out :=
+    RawProc.RunsTo.mapAsk (budget_sumInl (snd _ _)) prepared
+  refine (sys).calls_raw (Inv := Inv) hkind rfl lifted entry ?_ stateSize ?_ live good
+  · intro z req saved
+    exact (subcalls z req s saved live).1
+  · intro z req state saved hstate
+    exact (subcalls z req state saved hstate).2
+
 /-- Lift the operand's one-step dispatch to the encoded evaluator. The child
 certificate pays the complete suspended frame and delimiter, including the
 incoming place. A rejected single-port request needs no child certificate. -/
@@ -1781,6 +1829,11 @@ def rowLayout : Layout (encRequest e K) (OrdinalStack.encReply K) K where
   entry_space := entry_space e K
   scope_space := budget_sumInl (budget_sumInr (budget_sumInr (budget_sumInl (budget_sumInl
     (budget_id (.refl _))))))
+
+/-- The row operand uses the ordinary numeric entry at its ordinal and digit place. -/
+theorem rowLayout_entry (q : SinglePortOperand) :
+    (rowLayout e K).entry q = .inr (.inl ⟨q.ordinal, q.place⟩) := by
+  rfl
 
 /-- The multiplication controller's ordinary value request in the row stack. -/
 abbrev operandCall (place : ℕ) : Call (Request e K) :=

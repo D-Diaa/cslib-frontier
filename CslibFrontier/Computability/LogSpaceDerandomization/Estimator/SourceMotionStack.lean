@@ -17523,6 +17523,19 @@ def scoredOperandLayout :
     entry_space := budget_comp_linear (g := tag) tagSpace row.entry_space
     scope_space := budget_comp_linear (g := tag) tagSpace row.scope_space }
 
+/-- A scoped operand selects the scored evaluator's actual numeric controller. -/
+theorem scoredTerminalShared_operand_entry_kind (child : SinglePortOperand) :
+    let layout := scoredOperandLayout (e := e) (K := K) (capacity := capacity)
+    ((sharedTerminal).kind (layout.entry child)).isSome = true := by
+  dsimp only [scoredOperandLayout, Function.comp_apply,
+    withScoredOrdinalEvaluator, withScoredTerminalEvaluator, withTerminalEvaluator,
+    evaluatorKind, productMoveToken, Option.elim_none, withScoredEvaluator, system, kind,
+    scoredBackend, scoreBaseQuery]
+  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Option.isSome_map,
+    ScoreStack.system_row_hasKind]
+  rw [RowOutputStack.ValueOperand.rowLayout_entry, RowOutputStack.system_entry_kind]
+  rfl
+
 section ScoredValueOperands
 
 variable (l rate : ℕ) (readArithmetic : APar → Parameters m capacity)
