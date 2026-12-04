@@ -1925,6 +1925,16 @@ noncomputable def systemWithReplay
       (budget_prod (budget_prod hp (budget_prod hq regs.snd')) regs.fst'.fst')
 
 
+/-- Suspend a tally at its raw frame without discarding the replay selector. -/
+noncomputable def tallyFrameWithReplay
+    (select : Par × Option ℕ → Par)
+    (hselect : ComputableInSpace select (encPrecisionSelection encP) encP
+      fun x => (encPrecisionSelection encP x).length)
+    (tally : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK))
+    (z : tally.Z) :
+    (systemWithReplay hplace hdigit hother init hinit select hselect tally).Frame :=
+  (.inl none, some ⟨false, z⟩)
+
 /-- The dispatcher selects the same replayed precision for each active tour controller. -/
 theorem systemWithReplay_parameters
     (select : Par × Option ℕ → Par)
@@ -1969,7 +1979,8 @@ local notation "sys" => system hplace hdigit hother init hinit tally
 
 /-- Suspend the tally at the indicated tour frame. -/
 noncomputable def tallyFrame (z : tally.Z) : (sys).Frame :=
-  (.inl none, some ⟨false, z⟩)
+  tallyFrameWithReplay hplace hdigit hother init hinit Prod.fst (fst encP (encOption encNat))
+    tally z
 
 /-- Suspend the inverse probe with its incoming request and one phase bit. -/
 noncomputable def probeFrame (q : Request κ ι) (phase : Bool) : (sys).Frame :=

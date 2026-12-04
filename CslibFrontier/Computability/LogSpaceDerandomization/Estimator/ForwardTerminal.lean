@@ -16563,6 +16563,10 @@ def scoredMotionQuery (q : ScoreTerminalTour.Request (Node K) (Candidate K)) :
   | .motionPre k i => some (.pre k i)
   | _ => none
 
+/-- The neutral score query does not invoke source motion. -/
+theorem scoredMotionQuery_nop (K : ℕ) : scoredMotionQuery (K := K) .nop = none := by
+  rfl
+
 /-- Decide whether to enter guarded motion and recover its query in linear space
 in the scored request. The mark test is the same one used by the tally view. -/
 theorem scoredMotionQuery_inSpace (K : ℕ) :

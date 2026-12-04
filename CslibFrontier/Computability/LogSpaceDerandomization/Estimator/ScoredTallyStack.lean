@@ -468,8 +468,9 @@ def replayedTallyFrame (z : tally.Z) : (replayed).Frame := by
   unfold scoredSystemWithReplay
   exact embedTourFrame replayedTally row walk N classify θ b precision rowContext
     (place ∘ Prod.fst) hcontext (replayPlace_space place hplace)
-    (ScoreTerminalTour.RoutedTally.tallyFrame (readAt := zeroRead) (other := otherLeaf)
-      hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally z)
+    (ScoreTerminalTour.RoutedTally.tallyFrameWithReplay (readAt := zeroRead) (other := otherLeaf)
+      hplace (budget_const zeroDig) (otherLeaf_space other hother) init hinit select hselect
+      tally z)
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- Interpret the raw tally under replayed parameters with certified tour requests on the
@@ -543,8 +544,8 @@ theorem replay_tally_calls (a : α) (p : TPar) (waiting : List (replayed).Frame)
     refine ⟨q, frame, hr, hsrc, he.trans ?_⟩
     unfold replayedTallyFrame
     have heq : ((.inl none, some ⟨rootTag, state⟩) : (replayedTally).Frame) =
-        ScoreTerminalTour.RoutedTally.tallyFrame hplace (budget_const zeroDig)
-          (otherLeaf_space other hother) hinit tally frame := hframe
+        ScoreTerminalTour.RoutedTally.tallyFrameWithReplay hplace (budget_const zeroDig)
+          (otherLeaf_space other hother) init hinit select hselect tally frame := hframe
     exact congrArg (embedTourFrame replayedTally row walk N classify θ b precision rowContext
       (place ∘ Prod.fst) hcontext (replayPlace_space place hplace)) heq
   apply (replayed).calls_raw (Inv := Inv) (oracle := common) kind rfl lifted
