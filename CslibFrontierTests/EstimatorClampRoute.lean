@@ -205,12 +205,14 @@ example :
     rw [ScoreTerminalTour.inverseProbeOffset_pending, ite_eq_left (by decide)]
   have hguard (word : ℕ) := (ScoreStack.scoredSystem_guard_leaf id (budget_id (.refl _))
     other otherSpace (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary
-    1 8 10 id (budget_id (.refl _)) q [] none () (word, false)).2
+    1 8 10 id (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat))
+    q [] none () (word, false)).2
   have hrejected := ScoreTerminalTour.inverseProbeOffset_ne_zero 95 q Nat.one_ne_zero
-  have hinput : selected = RowOutputStack.inverseScoreInput rowPar 95 q :=
-    ScoreStack.scoredSystem_digit_input id (budget_id (.refl _)) other otherSpace
-      (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
-      (budget_id (.refl _)) [] () q none
+  have hinput : selected = RowOutputStack.inverseScoreInput rowPar 95 q := by
+    simpa only [ScoreStack.replayedParams_fixed, id_eq] using
+      ScoreStack.scoredSystem_digit_input id (budget_id (.refl _)) other otherSpace
+        (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
+        (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat)) [] () q none
   have hrow : ∃ W, Calls scoreFixture.body scoreFixture.encFrame (encPair encNat encBool) () W
       [parent] (((.inr (.inr row), none), none), (1, false)) 0 (.inr (.inl false), (1, true)) := by
     let B := (rowFixture.encFrame (row, none)).length + (encBool false).length
@@ -222,8 +224,9 @@ example :
       (budget_id (.refl _)) (budget_id (.refl _)) () (fun _ _ => rfl) (fun _ _ _ => rfl)
       row [parent] rfl 1 le_rfl hr⟩
   refine ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, hinput, rfl, rfl, hrow,
-    by simpa only [id_eq, hoff, Option.isSome_some] using hguard 0,
-    by simpa only [id_eq, hrejected, Option.isSome_none] using hguard 1, ?_⟩
+    by simpa only [ScoreStack.replayedParams_fixed, id_eq, hoff, Option.isSome_some] using hguard 0,
+    by simpa only [ScoreStack.replayedParams_fixed, id_eq, hrejected, Option.isSome_none]
+      using hguard 1, ?_⟩
   let motion : Tour Bool (SourceTour.Node 3) (SourceTour.Candidate 3) Unit Unit := {
     cands _ := []
     idx _ := .entry none
@@ -252,7 +255,8 @@ example :
     refine ⟨n, W, ?_⟩
     exact ScoreStack.scoredSystem_probe_calls id (budget_id (.refl _)) other otherSpace
       (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
-      (budget_id (.refl _)) motion motionReply read source 4 0 zeroDig () (1, false) [] 0 W
+      (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat)) motion motionReply read
+      source 4 0 zeroDig () (1, false) [] 0 W
       (show state ≤ W by dsimp only [W]; omega)
       (show guardEntry ≤ W by dsimp only [W]; omega)
       (show entry ≤ W by dsimp only [W]; omega)
@@ -262,9 +266,9 @@ example :
         rw [hrejected] at h
         cases h)
   refine ⟨hreject, ?_⟩
-  let suspended := ScoreStack.scoredTallyFrame id (budget_id (.refl _)) other otherSpace
+  let suspended := ScoreStack.replayedTallyFrame id (budget_id (.refl _)) other otherSpace
     (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
-    (budget_id (.refl _)) ()
+    (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat)) ()
   let live : ℕ × Bool := (0, false)
   let n := (native.encFrame suspended).length + 1
   let entry := (native.encFrame (.inl (.inl none), none)).length
@@ -275,11 +279,13 @@ example :
   refine ⟨n, W, ?_⟩
   apply ScoreStack.scoredSystem_tally_calls id (budget_id (.refl _)) other otherSpace
     (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
-    (budget_id (.refl _)) motion motionReply read () live (none, live) []
+    (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat))
+    motion motionReply read () live (none, live) []
     n W (· = live) (fun _ _ => 0) rfl (by dsimp only [W]; omega)
     (fun _ h => h ▸ (show state ≤ W by dsimp only [W]; omega))
     (show entry ≤ W by dsimp only [W]; omega) (show guardEntry ≤ W by dsimp only [W]; omega)
-  · exact testProc.runsTo_raw 95 (ScoreTerminalTour.reply motion 95 read motionReply) live
+  · rw [ScoreStack.replayedParams_fixed]
+    exact testProc.runsTo_raw 95 (ScoreTerminalTour.reply motion 95 read motionReply) live
   · intro _ r s hr hs
     change r = .nop at hr
     subst r
@@ -363,15 +369,22 @@ example :
       let seed : ScoreStack.BucketRank.StackCall expr 3 3 := .inr (.inr (previous, .inl .seed))
       let tally : ScoreStack.BucketRank.StackCall expr 3 3 := .inl (.inl (.inl none))
       let pass := ScoreStack.BucketRank.passFrame base 2 (fun _ => 7) (budget_const 7) previous
+      let q : ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) :=
+        .pre (.score (.motion (.complete [])) (.pending 9 0 zeroDig)) (.score .read)
+      let scope : base.Frame := (ScoreStack.BucketRank.passScope expr 3 3 5 previous, none)
+      let parent : base.Frame := (.inl (.inr (.inl q)), none)
+      let suspended : base.Frame := (.inl (.inl none), none)
       rank.body (((((pass.1, none), none), owner :: callers), 99, true), ()) =
         (.inl (pass, (tally, none)), 99, true) ∧
       rank.leaf ((((seed, owner :: callers), 99, true), ())) =
         (.inr (.inl (.positive true)), if previous then 16 else 32, true) ∧
       (fun (((place, _), _, _), _) => place) (rank.par ((tally, pass :: owner :: callers), ())) =
-        if previous then 4 else 5 := by
+        (if previous then 4 else 5) ∧
+      base.leaf ((((.inl (.inr (.inr .guard)), [parent, suspended, scope]), 0, true), ())) =
+        (.inl (.inr (.inl (!previous))), 0, true) := by
   intro expr row raw other otherSpace select selectSpace base rank owner callers
-    previous seed tally pass
-  refine ⟨?_, ?_, ?_⟩
+    previous seed tally pass q scope parent suspended
+  refine ⟨?_, ?_, ?_, ?_⟩
   · exact ScoreStack.BucketRank.system_pass_request base 2 (fun _ => 7) (budget_const 7)
       () previous (owner :: callers) (99, true)
   · have read := ScoreStack.BucketRank.system_word_leaf base 2 (fun _ => 7) (budget_const 7)
@@ -386,5 +399,16 @@ example :
         (if previous then 4 else 5) := by
       cases previous <;> rfl
     exact (congrArg Prod.fst params).trans selected
+  · have guard := ScoreStack.BucketRank.passScope_guard_leaf id (budget_id (.refl _))
+      other otherSpace (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary
+      1 8 10 id (budget_id (.refl _)) select selectSpace 5 previous () q [] (0, true)
+      none none (by intro _ _; rfl)
+    rw [guard]
+    have offset := ScoreTerminalTour.inverseProbeOffset_pending
+      (κ := SourceTour.Node 3) (ι := SourceTour.Candidate 3) (t := if previous then 4 else 5)
+      (SourceTour.Node.motion (.complete [])) 9 0 zeroDig 0
+    change ScoreTerminalTour.inverseProbeOffset (if previous then 4 else 5) q 0 = _ at offset
+    rw [offset]
+    cases previous <;> rfl
 
 end ScoreStackChecks

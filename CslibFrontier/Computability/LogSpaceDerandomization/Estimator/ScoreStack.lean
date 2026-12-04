@@ -424,6 +424,15 @@ theorem system_digit_parameters (waiting : List (sys).Frame) (a : α)
   unfold system parameters waitingScore
   rfl
 
+/-- Suspending a tour request leaves the digit controller's replayed row parameters in force. -/
+theorem system_digit_row_parameters (waiting : List (sys).Frame) (a : α)
+    (q : TourCall K) (localState : Option (Σ k, ((sys).proc k).Z)) :
+    let parent : (sys).Frame := (.inl q, localState)
+    let rowPar := fun (_, rp, _) => rp
+    rowPar ((sys).par ((.inl digitCall, parent :: waiting), a)) =
+      rowPar ((sys).par ((.inl digitCall, waiting), a)) := by
+  rfl
+
 /-- The score reader's guard is a leaf on the assembled evaluator. It checks the
 current word and returns both registers intact. -/
 theorem system_liveGuard (waiting : List (sys).Frame) (a : α) (word : ℕ) (s : S) :
