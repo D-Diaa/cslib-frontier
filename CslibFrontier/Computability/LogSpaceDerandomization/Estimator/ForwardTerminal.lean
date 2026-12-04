@@ -11603,6 +11603,142 @@ private theorem retainedAddress_atSource {o : ExactOrigin} {ts : List (Option (F
     retainedAddress (atSource o ts) = some (o.stack.reverse.headD o.leaf) := by
   simp [retainedAddress, sourcePart_atSource, hlen]
 
+private theorem cands_atSource (t : MotionControl) (o : ExactOrigin)
+    (ts : List (Option (Fin K))) :
+    cands t (atSource o ts) = if ts.length < o.stack.length then indices K else [] := by
+  cases ts with
+  | nil => cases hs : o.stack <;> simp [atSource, cands, hs]
+  | cons => rfl
+
+private theorem focus_append (inner : List TerminalFrame) (o : ExactOrigin)
+    (leaf : TerminalFrame) (d : ℕ) :
+    focus p rounds N root ⟨inner ++ o.stack, leaf⟩ (d + inner.length) =
+      focus p rounds N root o d := by
+  have offset : d + inner.length + 1 = inner.length + (d + 1) := by omega
+  simp only [focus, offset, List.getElem?_append_right (by omega : inner.length ≤ d + inner.length),
+    Nat.add_sub_cancel, ← List.drop_drop (i := d + 1) (j := inner.length), List.drop_left]
+
+private theorem childOrdinalCheck_append (inner : List TerminalFrame) (o : ExactOrigin)
+    (leaf : TerminalFrame) (recovered ts : List (Option (Fin K)))
+    (hlen : recovered.length = inner.length) (i : Option (Fin K)) :
+    childOrdinalCheck p rounds N root (.source ⟨inner ++ o.stack, leaf⟩ (i :: (ts ++ recovered))) =
+      childOrdinalCheck p rounds N root (.source o (i :: ts)) := by
+  have lt : ts.length + inner.length + 1 < inner.length + o.stack.length ↔
+      ts.length + 1 < o.stack.length := by omega
+  have eq : ((ts.length + inner.length + 1) == (inner.length + o.stack.length)) =
+      (ts.length + 1 == o.stack.length) := by
+    rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq]
+    omega
+  simp only [childOrdinalCheck, List.length_append, hlen, lt, eq, focus_append]
+
+/-- In a predecessor scan at a source node, the already traversed inner records
+and their tokens can be erased. Ordered marks retain the same cursor and outer
+address, including when the scan starts after the candidate used for descent. -/
+theorem retainedGraph_outer_marks (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (inner : List TerminalFrame) (o : ExactOrigin) (leaf : TerminalFrame)
+    (recovered : List (Option (Fin K))) (hlen : recovered.length = inner.length)
+    (hne : o.stack ≠ []) (b : Bool) (h x : ℕ) (ts : List (Option (Fin K))) :
+    let g := retainedGraph p rounds N root left back F a read
+    let key (u : ℕ × Node K) := (u.1, retainedAddress u.2)
+    let whole := (x, atSource ⟨inner ++ o.stack, leaf⟩ (ts ++ recovered))
+    let trimmed := (x, atSource o ts)
+    (g.marks b h whole).map key = (g.marks b h trimmed).map key ∧
+      ∀ i : Candidate K,
+        ((Tour.after i (g.order b whole.2)).flatMap fun j =>
+          (g.pre whole j).elim [] (g.marks b h)).map key =
+        ((Tour.after i (g.order b trimmed.2)).flatMap fun j =>
+          (g.pre trimmed j).elim [] (g.marks b h)).map key := by
+  let g := retainedGraph p rounds N root left back F a read
+  let key (u : ℕ × Node K) := (u.1, retainedAddress u.2)
+  let extended : ExactOrigin := ⟨inner ++ o.stack, leaf⟩
+  let whole (x : ℕ) (ts : List (Option (Fin K))) := (x, atSource extended (ts ++ recovered))
+  let trimmed (x : ℕ) (ts : List (Option (Fin K))) := (x, atSource o ts)
+  have heq (ts : List (Option (Fin K))) :
+      (ts ++ recovered).length = extended.stack.length ↔ ts.length = o.stack.length := by
+    simp only [extended, List.length_append, hlen]
+    omega
+  have hmark (x ts) : g.mark (whole x ts).2 = g.mark (trimmed x ts).2 := by
+    change (G).mark (atSource extended (ts ++ recovered)) = (G).mark (atSource o ts)
+    rw [Bool.eq_iff_iff, mark_atSource, mark_atSource, heq]
+  have hkey (x ts) : key (whole x ts) = key (trimmed x ts) := by
+    have last : extended.stack.reverse.headD extended.leaf = o.stack.reverse.headD o.leaf := by
+      cases hs : o.stack.reverse with
+      | nil => exact (hne (List.reverse_eq_nil_iff.mp hs)).elim
+      | cons f fs => simp only [extended, List.reverse_append, hs]; rfl
+    simp only [key, whole, trimmed, retainedAddress, sourcePart_atSource, Option.elim_some,
+      heq, last]
+  have horder (x ts) : g.order b (whole x ts).2 = g.order b (trimmed x ts).2 := by
+    have lt : (ts ++ recovered).length < extended.stack.length ↔ ts.length < o.stack.length := by
+      simp only [extended, List.length_append, hlen]
+      omega
+    change (control (T).toControl).order b (atSource extended (ts ++ recovered)) =
+      (control (T).toControl).order b (atSource o ts)
+    cases b <;> simp only [Tour.Control.order, control, cands_atSource, lt]
+  have motionPre (x : ℕ) (u : ExactOrigin) (ls : List (Option (Fin K)))
+      (i : TerminalTour.Candidate) : g.pre (x, atSource u ls) (.motion i) = none := by
+    cases ls <;> rfl
+  have entryPre (x : ℕ) (u : ExactOrigin) (ls : List (Option (Fin K))) (i : Option (Fin K)) :
+      g.pre (x, atSource u ls) (.entry i) =
+        ((recover p rounds N root back u ls.length i x).filter
+          (fun y => matchesChild p rounds N root read (y, atSource u (i :: ls)))).map
+          (fun y => (y, atSource u (i :: ls))) := by
+    simp only [g, retainedGraph, Tour.guardSteps, graph, pre, sourcePart_atSource,
+      Option.bind_some, Option.filter_map]
+    rfl
+  have entry (x ts i) : ∃ v : Option ℕ,
+      g.pre (whole x ts) (.entry i) = v.map (fun y => whole y (i :: ts)) ∧
+      g.pre (trimmed x ts) (.entry i) = v.map (fun y => trimmed y (i :: ts)) := by
+    have hr : recover p rounds N root back extended (ts ++ recovered).length i x =
+        recover p rounds N root back o ts.length i x := by
+      simp only [recover, List.length_append, hlen, extended, focus_append]
+    have hg (y : ℕ) : matchesChild p rounds N root read (whole y (i :: ts)) =
+        matchesChild p rounds N root read (trimmed y (i :: ts)) := by
+      change (childOrdinalCheck p rounds N root (.source extended (i :: (ts ++ recovered)))).elim
+        id (fun (f, owner) => checkChildOrdinal read y f owner) = _
+      rw [show extended = ⟨inner ++ o.stack, leaf⟩ from rfl, childOrdinalCheck_append p rounds
+        N root inner o leaf recovered ts hlen i]
+      rfl
+    let v := (recover p rounds N root back o ts.length i x).filter
+      (fun y => matchesChild p rounds N root read (trimmed y (i :: ts)))
+    refine ⟨v, ?_, ?_⟩
+    · change g.pre (x, atSource extended (ts ++ recovered)) (.entry i) = _
+      rw [entryPre, hr, show (fun y => matchesChild p rounds N root read
+        (y, atSource extended (i :: (ts ++ recovered)))) =
+        (fun y => matchesChild p rounds N root read (trimmed y (i :: ts))) from funext hg]
+      rfl
+    · exact entryPre x o ts i
+  have scan {h : ℕ} (agree : ∀ x ts, (g.marks b h (whole x ts)).map key =
+      (g.marks b h (trimmed x ts)).map key) (x ts) (cs : List (Candidate K)) :
+      (cs.flatMap fun i => (g.pre (whole x ts) i).elim [] (g.marks b h)).map key =
+        (cs.flatMap fun i => (g.pre (trimmed x ts) i).elim [] (g.marks b h)).map key := by
+    simp only [List.map_flatMap]
+    congr 1
+    funext i
+    cases i with
+    | motion i => simp only [whole, trimmed, motionPre, Option.elim_none]
+    | entry i =>
+      obtain ⟨v, h₁, h₂⟩ := entry x ts i
+      rw [h₁, h₂]
+      cases v with
+      | none => rfl
+      | some y => exact agree y (i :: ts)
+  have agree (h : ℕ) : ∀ x ts, (g.marks b h (whole x ts)).map key =
+      (g.marks b h (trimmed x ts)).map key := by
+    induction h with
+    | zero => intro x ts; rfl
+    | succ h ih =>
+      intro x ts
+      rw [Tour.marks, Tour.marks, hmark]
+      split
+      · simp only [List.map_singleton, hkey]
+      · rw [horder]
+        exact scan ih x ts _
+  refine ⟨agree h x ts, fun i => ?_⟩
+  change ((Tour.after i (g.order b (whole x ts).2)).flatMap fun j =>
+      (g.pre (whole x ts) j).elim [] (g.marks b h)).map key = _
+  rw [horder]
+  exact scan (agree h) x ts _
+
 include inverse in
 /-- At one source and selected address, completion marks have the same recovered node
 and target, even when obtained from separate traversals. -/
