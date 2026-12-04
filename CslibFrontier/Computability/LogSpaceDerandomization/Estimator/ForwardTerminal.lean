@@ -1500,6 +1500,11 @@ def Context.ValidEnvironment (c : Context m) : Prop :=
 def Context.ValidGroup (c : Context m) : Prop :=
   ∀ r ∈ c.row, r.query.producingGroup < groups r.query.budget
 
+/-- The group invariant for a present row is exactly that row's group bound. -/
+theorem Context.validGroup_iff_of_row {c : Context m} {r : Row m} (rowEq : c.row = some r) :
+    c.ValidGroup ↔ r.query.producingGroup < groups r.query.budget := by
+  simp [Context.ValidGroup, rowEq]
+
 namespace TerminalFrame
 
 /-- An ordinal-group replay preserves the group invariant. -/
@@ -20430,12 +20435,6 @@ private theorem resolveUpdate_runsTo (l N rate : ℕ) (call : RowSignalRead) (a 
   rw [← he]
   exact proc.runsTo_raw i oracle state
 
-private theorem validGroup_of_row {c : Context m} {r : Row m} (hrow : c.row = some r)
-    (hgroup : r.query.producingGroup < groups r.query.budget) : c.ValidGroup := by
-  intro row hp
-  have e : r = row := Option.some.inj (hrow.symm.trans (Option.mem_def.mp hp))
-  exact e ▸ hgroup
-
 private theorem finalRankLocal_saves (m K rate : ℕ) :
     ∃ B : ℕ, ∀ {statistic : Bool} {i : Parameters m K}
       {z : (finalRankLocal m K rate statistic).Z} {q : Option IndexedDigitOffset},
@@ -20815,7 +20814,7 @@ theorem system_groupRank_runsTo (l N rate : ℕ) (threshold : Bool) (call : RowS
   refine (hrun.congr (Inv := (· = state)) ?_ rfl).1
   intro z req s hsave hs
   subst s
-  have hvalid := validGroup_of_row hrow hgroup
+  have hvalid := (Context.validGroup_iff_of_row hrow).2 hgroup
   obtain ⟨row, hsome, _, hroute⟩ :=
     (groupRankController_saves m l K N rate threshold).choose_spec hvalid hsave
   have e : row = r := Option.some.inj (hsome.symm.trans hrow)
@@ -22785,7 +22784,7 @@ theorem system_resolved_update_replay (rate : ℕ) (call : RowSignalRead) (index
         sys.kind operand = some (expressionKind (P) (hread := hoperand) l N rate
           program program.root.2) := by
   intro sys tag waiting z q operand parent child r hrow hgroup hs target program
-  have hvalid := validGroup_of_row hrow hgroup
+  have hvalid := (Context.validGroup_iff_of_row hrow).2 hgroup
   have hs' : (resolveUpdateController m l K N rate).Saves parent z operand := hs
   obtain ⟨row, hr, _, hroute⟩ := (resolveUpdateController_saves m l K N rate).choose_spec
     hvalid hs'
@@ -22822,7 +22821,7 @@ theorem system_groupRank_operand_replay (rate : ℕ) (threshold : Bool) (call : 
         target.query.validCandidate m l K N = true ∧
         rankReadBound m l N rate threshold 0 place target.slack := by
   intro sys tag waiting z q operand parent child r hrow hgroup hs target
-  have hvalid := validGroup_of_row hrow hgroup
+  have hvalid := (Context.validGroup_iff_of_row hrow).2 hgroup
   have hs' : (groupRankController m l K N rate threshold).Saves parent z operand := hs
   obtain ⟨row, hr, _, hroute⟩ :=
     (groupRankController_saves m l K N rate threshold).choose_spec hvalid hs'
@@ -25900,7 +25899,7 @@ private theorem resolveUpdate_value (rate : ℕ) {a : α} (call : RowSignalRead)
   have hsave : (resolveUpdateController m l K N rate).Saves i z req := hs
   obtain ⟨row, hr, _, hroute⟩ :=
     (resolveUpdateController_saves m l K N rate).choose_spec
-      (validGroup_of_row hrow hrowGroup) hsave
+      ((Context.validGroup_iff_of_row hrow).2 hrowGroup) hsave
   have erow : row = r := Option.some.inj (hr.symm.trans hrow)
   subst row
   rcases hroute with rfl | ⟨ordinal, rfl, hordinal⟩ | ⟨c, hroute, _⟩

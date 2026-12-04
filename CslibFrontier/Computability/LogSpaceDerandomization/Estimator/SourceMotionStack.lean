@@ -2939,24 +2939,28 @@ private theorem forwardSelection_ordinal_save {par : State K × Option KeptVisit
 
 private theorem forwardSelection_motion_save {par : State K × Option KeptVisitInput}
     {z : (forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
-    {q : Query K} (paired : (pairedAddress q).isSome)
+    {q : Query K}
     (saved : (forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
       par z (.inr (.inl q))) :
-    ∃ (selected : TerminalFrame) (frame : (scopedSelectedEntryProc K).Z),
-      z = .inr (some selected, some frame) ∧
-      (scopedSelectedEntryProc K).Saves
-        (selected, par.1.records.map SourceRecord.terminal) frame q := by
+    ∃ selected : Option TerminalFrame,
+      (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Res par selected ∧
+      ((q = .nop ∧ z = .inr (selected, none)) ∨
+        ∃ (found : TerminalFrame) (frame : (scopedSelectedEntryProc K).Z),
+          selected = some found ∧ z = .inr (some found, some frame) ∧
+          (scopedSelectedEntryProc K).Saves
+            (found, par.1.records.map SourceRecord.terminal) frame q) := by
   change (forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
     par z (.inr (.inl q)) at saved
   rcases z with address | ⟨selected, later⟩
   · exact (selectionAddress_no_motion (m := m) p N rowCall hcall rowReply hreply saved).elim
-  · change _ ∧ ((later = none ∧ (.inr (.inl q) : Call Q K) = sourceCall .nop) ∨
+  · change (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Res
+      par selected ∧ ((later = none ∧ (.inr (.inl q) : Call Q K) = sourceCall .nop) ∨
       ∃ frame, later = some frame ∧
         (selectionEntryProc (m := m) (K := K) (eq := eq) (eb := eb)).Saves
           (par, selected) frame (.inr (.inl q))) at saved
-    rcases saved.2 with ⟨_, idle⟩ | ⟨frame, rfl, entry⟩
-    · have eq := Sum.inl.inj (Sum.inr.inj idle)
-      simp [eq, pairedAddress_nop] at paired
+    refine ⟨selected, saved.1, ?_⟩
+    rcases saved.2 with ⟨rfl, idle⟩ | ⟨frame, rfl, entry⟩
+    · exact .inl ⟨Sum.inl.inj (Sum.inr.inj idle), rfl⟩
     · obtain ⟨raw, kept, tagged⟩ : ∃ raw,
           (prepareActiveSourceProc m K).Saves (selected, par.1.records) frame raw ∧
           (.inr (.inl q) : Call Q K) = sourceCall raw := entry
@@ -2965,7 +2969,112 @@ private theorem forwardSelection_motion_save {par : State K × Option KeptVisitI
       cases selected with
       | none => change False at kept; exact kept.elim
       | some found =>
-        exact ⟨found, frame, rfl, prepareActiveSourceProc_saves_entry kept⟩
+        exact .inr ⟨found, frame, rfl, rfl, prepareActiveSourceProc_saves_entry kept⟩
+
+private theorem selectionAddress_res {par : State K × Option KeptVisitInput}
+    {f : TerminalFrame}
+    (h : (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Res
+      par (some f)) : ∃ row, par.2 = some row ∧ f ∈ TerminalFrame.candidates m p.walk N row := by
+  cases hrow : par.2 with
+  | none =>
+    change (if par.2.isSome then _ else some f = none) at h
+    simp [hrow] at h
+  | some row =>
+    refine ⟨row, rfl, TerminalFrame.resolveKeptProc_res (K := capacity) ?_⟩
+    change (if par.2.isSome then
+      (TerminalFrame.resolveKeptProc m p.walk capacity N).Res (par.2.getD ⟨0, 0, 0⟩) (some f)
+      else some f = none) at h
+    simpa only [hrow, Option.isSome_some, ↓reduceIte, Option.getD_some] using h
+
+private theorem forwardSelection_motion_charge :
+    let k := forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
+    ∃ C : ℕ, ∀ {par : State K × Option KeptVisitInput} {z : k.Z} {q : Query K},
+      k.Saves par z (.inr (.inl q)) →
+      ∃ selected : Option TerminalFrame,
+        (∀ f ∈ selected, ∃ row, par.2 = some row ∧ f ∈ TerminalFrame.candidates m p.walk N row) ∧
+        let trail := selected.toList ++ par.1.records.map SourceRecord.terminal
+        (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
+          C * ((encList encTerminalFrame trail).length + 1) ∧
+        ∀ {addr : PairedAddress K}, pairedAddress q = some addr →
+          ∃ f, selected = some f ∧ addr.origin.stack.drop addr.offset = trail := by
+  intro k
+  obtain ⟨C, charge⟩ := scopedSelectedEntryProc_saves K
+  let overhead := 5 + 2 * (encQuery K (Query.nop : Query K)).length
+  refine ⟨C + overhead, ?_⟩
+  intro par z q saved
+  obtain ⟨selected, resolved, idle | active⟩ :=
+    forwardSelection_motion_save (m := m) p N rowCall hcall rowReply hreply saved
+  · obtain ⟨rfl, rfl⟩ := idle
+    refine ⟨selected, ?_, ?_, by simp [pairedAddress_nop]⟩
+    · intro f member
+      exact selectionAddress_res p N rowCall hcall rowReply hreply
+        ((Option.mem_def.mp member).symm ▸ resolved)
+    · let bits := (encList encTerminalFrame
+        (selected.toList ++ par.1.records.map SourceRecord.terminal)).length
+      have size : (encOption encTerminalFrame selected).length ≤ bits + 1 := by
+        cases selected with
+        | none => simp
+        | some f =>
+          change (encTerminalFrame f).length + 1 ≤
+            (encList encTerminalFrame (f :: par.1.records.map SourceRecord.terminal)).length + 1
+          simp only [encList_cons, List.length_append, length_frame]
+          omega
+      have frame : (k.enc (.inr (selected, none))).length =
+          2 * (encOption encTerminalFrame selected).length + 2 := by
+        change ((encSum _ (encPair (encOption encTerminalFrame)
+          (encOption (scopedSelectedEntryProc K).enc))) (.inr (selected, none))).length = _
+        simp
+      rw [frame, Nat.add_mul, Nat.mul_succ] at ⊢
+      change _ ≤ C * bits + C + (overhead * bits + overhead)
+      have base : 2 * (encOption encTerminalFrame selected).length + 2 *
+          (encQuery K (Query.nop : Query K)).length + 3 ≤ overhead * (bits + 1) := by
+        have slope := Nat.mul_le_mul_right bits (show 2 ≤ overhead by dsimp [overhead]; omega)
+        rw [Nat.mul_succ]
+        dsimp only [overhead] at slope ⊢
+        omega
+      rw [Nat.mul_succ] at base
+      omega
+  · obtain ⟨found, frame, rfl, rfl, localSave⟩ := active
+    refine ⟨some found, ?_, ?_, ?_⟩
+    · intro f member
+      obtain rfl := Option.some.inj (Option.mem_def.mp member)
+      exact selectionAddress_res p N rowCall hcall rowReply hreply resolved
+    · obtain ⟨_, size⟩ := charge localSave
+      let trail := found :: par.1.records.map SourceRecord.terminal
+      let bits := (encList encTerminalFrame trail).length
+      have siteLen :
+          (encScopedEntryInput (found, par.1.records.map SourceRecord.terminal)).length = bits := by
+        simp only [encScopedEntryInput, bits, trail, length_encPair, encList_cons,
+          List.length_append, length_frame]
+      change _ ≤ C * (_ + 1) at size
+      rw [siteLen] at size
+      have foundLen : 2 * (encTerminalFrame found).length + 1 ≤ bits := by
+        simp only [bits, trail, encList_cons, List.length_append, length_frame]
+        omega
+      have frameLen : (k.enc (.inr (some found, some frame))).length =
+          ((scopedSelectedEntryProc K).enc frame).length +
+            2 * (encTerminalFrame found).length + 5 := by
+        change ((encSum _ (encPair (encOption encTerminalFrame)
+          (encOption (scopedSelectedEntryProc K).enc))) (.inr (some found, some frame))).length = _
+        simp only [length_encSum, Sum.elim_inr, length_encPair, encOption_some, List.length_cons]
+        omega
+      change _ ≤ (C + overhead) * (bits + 1)
+      rw [frameLen, Nat.add_mul, Nat.mul_succ overhead]
+      have pay : bits ≤ overhead * bits := Nat.le_mul_of_pos_left _ (by dsimp [overhead]; omega)
+      have fixed : 5 ≤ overhead := Nat.le_add_right ..
+      omega
+    · intro addr address
+      obtain ⟨route, _⟩ := charge localSave
+      refine ⟨found, rfl, ?_⟩
+      rcases route with rfl | ⟨token, rfl⟩
+      · rw [pairedAddress_nop] at address
+        cases address
+      · rw [scopedEntryQuery_pairedAddress] at address
+        cases token with
+        | none => cases address
+        | some token =>
+          cases address
+          rfl
 
 private theorem forwardSelection_motion_size :
     let k := forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
@@ -2977,46 +3086,12 @@ private theorem forwardSelection_motion_size :
         (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
           C * ((encList encTerminalFrame (addr.origin.stack.drop addr.offset)).length + 1) := by
   intro k
-  obtain ⟨C, charge⟩ := scopedSelectedEntryProc_saves K
-  refine ⟨C + 5, ?_⟩
+  obtain ⟨C, charge⟩ := forwardSelection_motion_charge (m := m) p N rowCall hcall rowReply hreply
+  refine ⟨C, ?_⟩
   intro par z q addr address saved
-  obtain ⟨selected, frame, rfl, localSave⟩ := forwardSelection_motion_save
-    (m := m) p N rowCall hcall rowReply hreply (by simp [address]) saved
-  obtain ⟨route, size⟩ := charge localSave
-  have trail : addr.origin.stack.drop addr.offset =
-      selected :: par.1.records.map SourceRecord.terminal := by
-    rcases route with rfl | ⟨token, rfl⟩
-    · rw [pairedAddress_nop] at address
-      cases address
-    · rw [scopedEntryQuery_pairedAddress] at address
-      cases token with
-      | none => cases address
-      | some token =>
-        cases address
-        rfl
-  refine ⟨selected, trail, ?_⟩
-  let trailFrames := selected :: par.1.records.map SourceRecord.terminal
-  let bits := (encList encTerminalFrame trailFrames).length
-  have siteLen : (encScopedEntryInput (selected, par.1.records.map SourceRecord.terminal)).length =
-      bits := by
-    simp only [encScopedEntryInput, bits, trailFrames, length_encPair, encList_cons,
-      List.length_append, length_frame]
-  change _ ≤ C * (_ + 1) at size
-  rw [siteLen] at size
-  have selectedLen : (encTerminalFrame selected).length ≤ bits := by
-    simp only [bits, trailFrames, encList_cons, List.length_append, length_frame]
-    omega
-  have zLen : (k.enc (.inr (some selected, some frame))).length =
-      ((scopedSelectedEntryProc K).enc frame).length + 2 * (encTerminalFrame selected).length + 5 :=
-    by
-      change ((encSum _ (encPair (encOption encTerminalFrame)
-        (encOption (scopedSelectedEntryProc K).enc))) (.inr (some selected, some frame))).length = _
-      simp only [length_encSum, Sum.elim_inr, length_encPair, encOption_some, List.length_cons]
-      omega
-  rw [zLen, trail]
-  change _ ≤ (C + 5) * (bits + 1)
-  rw [Nat.add_mul]
-  omega
+  obtain ⟨selected, _, size, routed⟩ := charge saved
+  obtain ⟨found, rfl, trail⟩ := routed address
+  exact ⟨found, trail, trail.symm ▸ size⟩
 
 private theorem selectionAddressProc_run {S : Type} (par : State K × Option KeptVisitInput)
     (reply : Call Q K → S → StackReply B K × S) (s : S) :
@@ -3514,15 +3589,12 @@ private theorem backwardSelection_motion_save (par : InverseSelection K)
     {z : (backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
     {q : Query K}
     (saved : (backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
-      (some par) z (.inr (.inl q))) (paired : (pairedAddress q).isSome) :
+      (some par) z (.inr (.inl q))) :
     let k := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
-    (∃ (r : SourceRecord K) (forward : Bool),
+    (q = .nop ∨ ∃ (r : SourceRecord K) (forward : Bool),
       par.guess = .inr r ∧ q = par.motionQuery forward) ∧
       (k.enc z).length ≤ 12 := by
   intro k
-  have notIdle : q ≠ .nop := by
-    rintro rfl
-    simp [pairedAddress_nop] at paired
   rcases z with recover | ⟨success, later⟩
   · change (if par.guess.isRight then
       (.inr (.inl q) : Call Q K) = sourceCall (par.motionQuery false) else False) at saved
@@ -3531,7 +3603,7 @@ private theorem backwardSelection_motion_save (par : InverseSelection K)
     | inr r =>
       have reply : (.inr (.inl q) : Call Q K) = sourceCall (par.motionQuery false) := by
         simpa only [hg, Sum.isRight_inr, ↓reduceIte] using saved
-      refine ⟨⟨r, false, rfl, Sum.inl.inj (Sum.inr.inj reply)⟩, ?_⟩
+      refine ⟨.inr ⟨r, false, rfl, Sum.inl.inj (Sum.inr.inj reply)⟩, ?_⟩
       cases recover
       change 1 ≤ 12
       decide
@@ -3539,8 +3611,9 @@ private theorem backwardSelection_motion_save (par : InverseSelection K)
       ∃ verify, later = some verify ∧ if success then
         (verifyInverseProc (m := m) p N rowCall hcall rowReply hreply).Saves
           par verify (.inr (.inl q)) else False) at saved
-    rcases saved.2 with ⟨_, idle⟩ | ⟨verify, rfl, check⟩
-    · exact (notIdle (Sum.inl.inj (Sum.inr.inj idle))).elim
+    rcases saved.2 with ⟨rfl, idle⟩ | ⟨verify, rfl, check⟩
+    · refine ⟨.inl (Sum.inl.inj (Sum.inr.inj idle)), ?_⟩
+      cases success <;> change 4 ≤ 12 <;> decide
     · cases success with
       | false => cases check
       | true =>
@@ -3549,8 +3622,9 @@ private theorem backwardSelection_motion_save (par : InverseSelection K)
         · change _ ∧ ((restore = none ∧ (.inr (.inl q) : Call Q K) = sourceCall .nop) ∨
             ∃ frame, restore = some frame ∧ if par.guess.isRight && !accepted then
               (.inr (.inl q) : Call Q K) = sourceCall (par.motionQuery true) else False) at check
-          rcases check.2 with ⟨_, idle⟩ | ⟨frame, rfl, rollback⟩
-          · exact (notIdle (Sum.inl.inj (Sum.inr.inj idle))).elim
+          rcases check.2 with ⟨rfl, idle⟩ | ⟨frame, rfl, rollback⟩
+          · refine ⟨.inl (Sum.inl.inj (Sum.inr.inj idle)), ?_⟩
+            cases accepted <;> change 9 ≤ 12 <;> decide
           · cases hg : par.guess with
             | inl leaf => simp [hg] at rollback
             | inr r =>
@@ -3560,7 +3634,7 @@ private theorem backwardSelection_motion_save (par : InverseSelection K)
                 have reply : (.inr (.inl q) : Call Q K) = sourceCall (par.motionQuery true) := by
                   simpa only [hg, Sum.isRight_inr, Bool.not_false, Bool.and_self,
                     ↓reduceIte] using rollback
-                refine ⟨⟨r, true, rfl, Sum.inl.inj (Sum.inr.inj reply)⟩, ?_⟩
+                refine ⟨.inr ⟨r, true, rfl, Sum.inl.inj (Sum.inr.inj reply)⟩, ?_⟩
                 cases frame
                 change 10 ≤ 12
                 decide
@@ -3633,6 +3707,70 @@ private theorem inverseSelectionAt_entered {record : SourceRecord K} {older : Li
   obtain ⟨previous, chose, rfl⟩ := Option.map_eq_some_iff.mp site
   exact ⟨(predecessor_eq_some_iff.mp chose).1.symm, rfl⟩
 
+private theorem backwardSelection_motion_charge :
+    let k := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
+    ∃ C : ℕ, ∀ {initial : Context m} {record : SourceRecord K}
+      {older : List (SourceRecord K)} {token : Option (Fin K)} {z : k.Z} {q : Query K},
+      k.Saves (inverseSelectionAt p rounds N initial (.back (.select (.entered record older))
+        (.select token))) z (.inr (.inl q)) →
+      let trail := (record :: older).map SourceRecord.terminal
+      (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
+          C * ((encList encTerminalFrame trail).length + 1) ∧
+        ∀ {addr : PairedAddress K}, pairedAddress q = some addr →
+          addr.origin.stack.drop addr.offset = trail := by
+  intro k
+  obtain ⟨C, charge⟩ := inverseMotionQuery_size K
+  let overhead := 13 + 2 * (encQuery K (Query.nop : Query K)).length
+  refine ⟨2 * C + overhead, ?_⟩
+  intro initial record older token z q saved trail
+  cases site : inverseSelectionAt p rounds N initial (.back (.select (.entered record older))
+      (.select token)) with
+  | none =>
+    rw [site] at saved
+    change False at saved
+    exact saved.elim
+  | some par =>
+    rw [site] at saved
+    obtain ⟨history, expected⟩ := inverseSelectionAt_entered p rounds N initial site
+    obtain ⟨idle | ⟨r, forward, guess, rfl⟩, frameSize⟩ :=
+      backwardSelection_motion_save (m := m) p N rowCall hcall rowReply hreply par saved
+    · subst q
+      refine ⟨?_, by simp [pairedAddress_nop]⟩
+      change (k.enc z).length ≤ 12 at frameSize
+      have pay := Nat.le_mul_of_pos_right (2 * C + overhead)
+        (Nat.succ_pos (encList encTerminalFrame trail).length)
+      change 2 * C + overhead ≤ (2 * C + overhead) *
+        ((encList encTerminalFrame trail).length + 1) at pay
+      have fixed : 13 + 2 * (encQuery K (Query.nop : Query K)).length ≤ overhead := le_rfl
+      omega
+    · have same := Sum.inr.inj (guess.symm.trans expected)
+      subst r
+      constructor
+      · change (k.enc z).length ≤ 12 at frameSize
+        have size := charge par forward record guess
+        rw [history] at size
+        rw [Nat.add_mul, Nat.mul_assoc]
+        have room := Nat.le_mul_of_pos_right overhead
+          (Nat.succ_pos (encList encTerminalFrame trail).length)
+        have trailEq : trail = (record :: older).map SourceRecord.terminal := rfl
+        rw [trailEq] at room ⊢
+        change overhead ≤ overhead *
+          ((encList encTerminalFrame ((record :: older).map SourceRecord.terminal)).length + 1)
+          at room
+        have fixed : 13 ≤ overhead := Nat.le_add_right ..
+        omega
+      · intro addr address
+        have chosen : record.incoming.map (fun i =>
+            (⟨⟨(record :: older).map SourceRecord.terminal, ⟨0, 0⟩⟩, 0, forward, i⟩ :
+              PairedAddress K)) = some addr := by
+          cases forward
+          · simpa only [InverseSelection.motionQuery, guess, history, Bool.false_eq_true,
+              ↓reduceIte, returnStackQuery_pairedAddress] using address
+          · simpa only [InverseSelection.motionQuery, guess, history, ↓reduceIte,
+              scopedEntryQuery_pairedAddress, List.map_cons] using address
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp chosen
+        rfl
+
 private theorem backwardSelection_motion_size :
     let k := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
     ∃ C : ℕ, ∀ {initial : Context m} {record : SourceRecord K}
@@ -3644,44 +3782,13 @@ private theorem backwardSelection_motion_size :
         (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
           C * ((encList encTerminalFrame (addr.origin.stack.drop addr.offset)).length + 1) := by
   intro k
-  obtain ⟨C, charge⟩ := inverseMotionQuery_size K
-  refine ⟨2 * C + 13, ?_⟩
+  obtain ⟨C, charge⟩ := backwardSelection_motion_charge
+    (m := m) p rounds N rowCall hcall rowReply hreply
+  refine ⟨C, ?_⟩
   intro initial record older token z q addr address saved
-  cases site : inverseSelectionAt p rounds N initial (.back (.select (.entered record older))
-      (.select token)) with
-  | none =>
-    rw [site] at saved
-    change False at saved
-    exact saved.elim
-  | some par =>
-    rw [site] at saved
-    obtain ⟨history, expected⟩ := inverseSelectionAt_entered p rounds N initial site
-    obtain ⟨⟨r, forward, guess, rfl⟩, frameSize⟩ :=
-      backwardSelection_motion_save (m := m) p N rowCall hcall rowReply hreply par saved
-        (by simp [address])
-    have same := Sum.inr.inj (guess.symm.trans expected)
-    subst r
-    have chosen : record.incoming.map (fun i =>
-        (⟨⟨(record :: older).map SourceRecord.terminal, ⟨0, 0⟩⟩, 0, forward, i⟩ :
-          PairedAddress K)) = some addr := by
-      cases forward
-      · simpa only [InverseSelection.motionQuery, guess, history, Bool.false_eq_true,
-          ↓reduceIte, returnStackQuery_pairedAddress] using address
-      · simpa only [InverseSelection.motionQuery, guess, history, ↓reduceIte,
-          scopedEntryQuery_pairedAddress, List.map_cons] using address
-    have trail : addr.origin.stack.drop addr.offset = (record :: older).map
-        SourceRecord.terminal := by
-      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp chosen
-      rfl
-    refine ⟨trail, ?_⟩
-    change (k.enc z).length ≤ 12 at frameSize
-    have size := charge par forward record guess
-    rw [history] at size
-    rw [trail, Nat.add_mul, Nat.mul_assoc]
-    have room := Nat.le_mul_of_pos_right 13
-      (Nat.succ_pos ((encList encTerminalFrame ((record :: older).map
-        SourceRecord.terminal)).length))
-    omega
+  obtain ⟨size, routed⟩ := charge saved
+  have trail := routed address
+  exact ⟨trail, trail.symm ▸ size⟩
 
 private theorem recoverSelectionProc_run {S : Type} (par : InverseSelection K)
     (reply : Call Q K → S → StackReply B K × S) (s : S) :
@@ -4876,7 +4983,8 @@ private theorem terminalSelectionSaved_charge {ports cap : ℕ} {k : State K}
       (TerminalLegal p rounds N root ports) cap f q)
     (route : q = .step (.select k) ∨ ∃ token, q = .back (.select k) (.select token)) :
     let trail := (encList encTerminalFrame (k.records.map SourceRecord.terminal)).length
-    (encTerminalContour K f).length + 2 * (encTerminalRequest K q).length ≤
+    TerminalLegal p rounds N root ports (.select k) ∧
+      (encTerminalContour K f).length + 2 * (encTerminalRequest K q).length ≤
       36 + 4 * (encNat (cap + 1)).length + 15 * (4 * (2 * K + 5) * trail + 4 * K + 12) := by
   intro trail
   have node : f.node = .select k := by
@@ -4894,6 +5002,7 @@ private theorem terminalSelectionSaved_charge {ports cap : ℕ} {k : State K}
       rcases route with equals | ⟨_, impossible⟩
       · exact TerminalRequest.step.inj equals
       · cases impossible
+  refine ⟨node ▸ saved.1.node, ?_⟩
   let W := 4 * (2 * K + 5) * trail + 4 * K + 12
   have hn : (encTerminalState K f.node).length ≤ W :=
     node.symm ▸ length_selectTerminalState k
@@ -11665,7 +11774,9 @@ private theorem terminalEvaluator_selection_contour_size :
       proc.Saves (P.par ((entry, waiting), a)) f ask →
       (request = .step (.select state) ∨ ∃ token,
         request = .back (.select state) (.select token)) →
-      (P.encFrame (entry, some ⟨contourKind, f⟩)).length + 1 + 2 * (etq ask).length ≤
+      TerminalFrame.Replays p rounds N (terminalRoot waiting a)
+          (state.records.map SourceRecord.terminal) ∧
+        (P.encFrame (entry, some ⟨contourKind, f⟩)).length + 1 + 2 * (etq ask).length ≤
         2 * (etq entry).length + C * (trail + 1) := by
   intro P proc
   let _ := P.finite
@@ -11679,7 +11790,8 @@ private theorem terminalEvaluator_selection_contour_size :
   obtain ⟨r, hr, tag⟩ := hsave
   have reqEq : request = r := Sum.inl.inj (Sum.inr.inj tag)
   subst r
-  have bound := terminalSelectionSaved_charge p rounds N root hr route
+  obtain ⟨trailLegal, bound⟩ := terminalSelectionSaved_charge p rounds N root hr route
+  refine ⟨trailLegal, ?_⟩
   have cap : (encNat (cmd.cap + 1)).length ≤ (encNat (K + 2)).length := by
     apply Turing.MultiTapeTM.length_encNat_mono
     cases cmd <;> simp [ContourCommand.cap]
@@ -11790,7 +11902,7 @@ theorem terminalEvaluator_forward_motion_charge :
   intro cmd waiting a state f z q tag child entry ask motion frame root hsave selected lower
   have lowered := (Option.filter_eq_some_iff.mp lower).1
   obtain ⟨addr, address, pays⟩ := hD (replayRoot_valid rounds depth _).2.1 lowered
-  have actual := (hA (state := state) hsave (.inl rfl))
+  have actual := (hA (state := state) hsave (.inl rfl)).2
   let raw := forwardSelectionOnStack (m := m) (K := K) p N
     ordinalCall hrowCall ordinalReply hrowReply
   obtain ⟨request, transition, he⟩ : ∃ request,
@@ -11851,7 +11963,7 @@ theorem terminalEvaluator_backward_motion_charge :
     hsave selected lower
   have lowered := (Option.filter_eq_some_iff.mp lower).1
   obtain ⟨addr, address, pays⟩ := hD (replayRoot_valid rounds depth _).2.1 lowered
-  have actual := hA (state := .entered record older) hsave (.inr ⟨token, rfl⟩)
+  have actual := (hA (state := .entered record older) hsave (.inr ⟨token, rfl⟩)).2
   let raw := backwardSelectionOnStack (m := m) (K := K) p N
     ordinalCall hrowCall ordinalReply hrowReply
   obtain ⟨ordinaryRequest, transition, he⟩ : ∃ ordinaryRequest,
@@ -11864,6 +11976,144 @@ theorem terminalEvaluator_backward_motion_charge :
   exact terminalEvaluator_selection_motion_pay ordinary replayContext hreplayContext motionSite
     hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
     false (z := z) (q := q) actual selectorSize pays
+
+/-- The selected motion, including a no-op between selector phases, fits in
+one linear reserve at the current contour clock. -/
+private theorem terminalEvaluator_selection_motion_charge :
+    let P := terminalSystem
+    let contour := P.proc contourKind
+    ∃ C : ℕ, ∀ {cmd : ContourCommand K} {waiting : List P.Frame} {a : α}
+      {request : TerminalRequest K} {direction : Bool} {f : contour.Z}
+      {z : (P.proc (selectorKind direction)).Z} {q : Query K},
+      let entry : TerminalCall Q K := .inr (.inr cmd)
+      let ask : TerminalCall Q K := .inr (.inl request)
+      let motion : TerminalCall Q K := .inl (.inr (.inl q))
+      let frame : P.Frame := (entry, some ⟨contourKind, f⟩)
+      let fs : P.Frame := (ask, some ⟨selectorKind direction, z⟩)
+      let root := terminalRoot waiting a
+      ((direction = true ∧ ∃ state, request = .step (.select state)) ∨
+        (direction = false ∧ ∃ record older token,
+          request = .back (.select (.entered record older)) (.select token))) →
+      contour.Saves (P.par ((entry, waiting), a)) f ask →
+      (P.proc (selectorKind direction)).Saves (P.par ((ask, frame :: waiting), a)) z motion →
+      (P.encFrame frame).length + (P.encFrame fs).length + 2 + 2 * (etq motion).length ≤
+        2 * (etq entry).length + C * ((root.query.getD ⟨0, 0, 0⟩).budget + 1) := by
+  intro P contour
+  let _ := P.finite
+  obtain ⟨A, hA⟩ := terminalEvaluator_selection_contour_size ordinary replayContext
+    hreplayContext motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply
+    p rounds N depth F hN hdepth
+  obtain ⟨Fwd, hF⟩ := forwardSelection_motion_charge (m := m) (K := K)
+    p N ordinalCall hrowCall ordinalReply hrowReply
+  obtain ⟨Bwd, hB⟩ := backwardSelection_motion_charge (m := m) (K := K)
+    p rounds N ordinalCall hrowCall ordinalReply hrowReply
+  obtain ⟨T, hT⟩ := TerminalFrame.replay_charge (m := m) p rounds N
+  obtain ⟨D, hD⟩ := TerminalFrame.candidate_charge m p.walk N
+  let coeff := T + 2 * D + 1
+  let selectorCoeff := Fwd + Bwd
+  refine ⟨(A + selectorCoeff + (2 * Nat.card P.κ + 13)) * coeff, ?_⟩
+  intro cmd waiting a req direction f z q entry ask motion frame fs root route hc hs
+  let clock := (root.query.getD ⟨0, 0, 0⟩).budget
+  let reserve := coeff * (clock + 1)
+  have trailBound (state : State K) (legal : TerminalFrame.Replays p rounds N root
+      (state.records.map SourceRecord.terminal)) (selected : Option TerminalFrame)
+      (found : ∀ t ∈ selected, ∃ row, state.selectionQuery p rounds N root = some row ∧
+        t ∈ TerminalFrame.candidates m p.walk N row) :
+      (encList encTerminalFrame
+        (selected.toList ++ state.records.map SourceRecord.terminal)).length + 1 ≤ reserve := by
+    obtain ⟨owner, replayed⟩ := legal
+    obtain ⟨group, clockLe, trail⟩ := hT (replayRoot_valid rounds depth _).2.1 replayed
+    have old : (encList encTerminalFrame (state.records.map SourceRecord.terminal)).length ≤
+        T * (clock + 1) := by
+      change _ + T * (owner.query.getD ⟨0, 0, 0⟩).budget ≤ T * clock at trail
+      rw [Nat.mul_succ]
+      omega
+    change (owner.query.getD ⟨0, 0, 0⟩).budget ≤ clock at clockLe
+    have sum := Nat.add_le_add_right old (2 * D * (clock + 1) + (clock + 1))
+    change _ ≤ T * (clock + 1) + (2 * D * (clock + 1) + (clock + 1)) at sum
+    dsimp only [reserve, coeff]
+    rw [Nat.add_mul, Nat.add_mul, Nat.one_mul]
+    cases selected with
+    | none =>
+      change (encList encTerminalFrame (state.records.map SourceRecord.terminal)).length + 1 ≤ _
+      omega
+    | some t =>
+      obtain ⟨query, hquery, candidate⟩ := found t (by simp)
+      unfold State.selectionQuery at hquery
+      rw [replayed, Option.bind_some] at hquery
+      obtain ⟨row, rowEq, budget, producing⟩ := state.selectionContext_query hquery
+      have groupBound : query.producingGroup < groups query.budget := by
+        rw [budget, producing]
+        exact (Context.validGroup_iff_of_row rowEq).1 group
+      have queryLe : query.budget ≤ clock := by
+        rwa [Context.query_of_row rowEq, Option.getD_some, ← budget] at clockLe
+      have slack : t.slack query ≤ clock + 1 :=
+        (dyadicSlack_groups_le query.budget (query.producingGroup - t.groupLag)).trans
+          (Nat.succ_le_succ queryLe)
+      have cost := (hD groupBound candidate).trans (Nat.mul_le_mul_left D slack)
+      change (encList encTerminalFrame
+        (t :: state.records.map SourceRecord.terminal)).length + 1 ≤ _
+      simp only [encList_cons, List.length_append, length_frame]
+      rw [Nat.mul_assoc]
+      have twice := Nat.mul_le_mul_left 2 cost
+      omega
+  have combine (state : State K) (selected : Option TerminalFrame)
+      (found : ∀ t ∈ selected, ∃ row, state.selectionQuery p rounds N root = some row ∧
+        t ∈ TerminalFrame.candidates m p.walk N row)
+      (legal : TerminalFrame.Replays p rounds N root (state.records.map SourceRecord.terminal))
+      (hframe : (P.encFrame frame).length + 1 + 2 * (etq ask).length ≤
+        2 * (etq entry).length + A *
+          ((encList encTerminalFrame (state.records.map SourceRecord.terminal)).length + 1))
+      (hsel : ((P.proc (selectorKind direction)).enc z).length + 2 * (encQuery K q).length + 1 ≤
+        selectorCoeff * ((encList encTerminalFrame
+          (selected.toList ++ state.records.map SourceRecord.terminal)).length + 1)) :
+      (P.encFrame frame).length + (P.encFrame fs).length + 2 + 2 * (etq motion).length ≤
+        2 * (etq entry).length + (A + selectorCoeff + (2 * Nat.card P.κ + 13)) * reserve := by
+    let bits := (encList encTerminalFrame
+      (selected.toList ++ state.records.map SourceRecord.terminal)).length
+    have old : (encList encTerminalFrame (state.records.map SourceRecord.terminal)).length ≤
+        bits := by
+      simp only [bits, encList_append, List.length_append]
+      omega
+    have head := hframe.trans (Nat.add_le_add_left
+      (Nat.mul_le_mul_left A (Nat.succ_le_succ old)) _)
+    have available : bits + 1 + coeff * 0 ≤ coeff * (clock + 1) := by
+      simpa only [Nat.mul_zero, Nat.add_zero] using trailBound state legal selected found
+    have paid := terminalEvaluator_selection_motion_pay ordinary replayContext hreplayContext
+      motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN
+      hdepth direction (z := z) (q := q) head hsel available
+    change _ + (A + selectorCoeff + (2 * Nat.card P.κ + 13)) * coeff * 0 ≤ _ at paid
+    rw [Nat.mul_zero, Nat.add_zero, Nat.mul_assoc] at paid
+    change (P.encFrame frame).length + 1 +
+        ((P.encFrame fs).length + 1 + 2 * (etq motion).length) ≤
+      2 * (etq entry).length + (A + selectorCoeff + (2 * Nat.card P.κ + 13)) * reserve at paid
+    omega
+  suffices bound : (P.encFrame frame).length + (P.encFrame fs).length + 2 +
+      2 * (etq motion).length ≤ 2 * (etq entry).length +
+        (A + selectorCoeff + (2 * Nat.card P.κ + 13)) * reserve by
+    simpa only [reserve, Nat.mul_assoc] using bound
+  rcases route with ⟨rfl, state, rfl⟩ | ⟨rfl, record, older, token, rfl⟩
+  · obtain ⟨legal, contourSize⟩ := hA (state := state) hc (.inl rfl)
+    let raw := forwardSelectionOnStack (m := m) (K := K) p N
+      ordinalCall hrowCall ordinalReply hrowReply
+    obtain ⟨call, transfer, tag⟩ : ∃ call,
+        raw.Saves (state, state.selectionQuery p rounds N root) z call ∧
+        motion = .inl call := hs
+    obtain rfl : call = .inr (.inl q) := (Sum.inl.inj tag).symm
+    obtain ⟨selected, found, size, _⟩ := hF transfer
+    have allowed := size.trans (Nat.mul_le_mul_right _ (Nat.le_add_right Fwd Bwd))
+    exact combine state selected found legal contourSize allowed
+  · let state : State K := .entered record older
+    obtain ⟨legal, contourSize⟩ := hA (state := state) hc (.inr ⟨token, rfl⟩)
+    let raw := backwardSelectionOnStack (m := m) (K := K) p N
+      ordinalCall hrowCall ordinalReply hrowReply
+    obtain ⟨call, transfer, tag⟩ : ∃ call,
+        raw.Saves (inverseSelectionAt p rounds N root
+          (.back (.select state) (.select token))) z call ∧ motion = .inl call := hs
+    obtain rfl : call = .inr (.inl q) := (Sum.inl.inj tag).symm
+    obtain ⟨size, _⟩ := hB (initial := root) (token := token) transfer
+    have allowed := size.trans (Nat.mul_le_mul_right _ (Nat.le_add_left Bwd Fwd))
+    exact combine state none (by simp) legal contourSize allowed
 
 /-- The selected product's clock drop pays for the contour and selector, as
 well as the fixed extra cost of the guarded callback chain. Inverse rollback
@@ -14715,6 +14965,45 @@ theorem scoredTerminal_product_runsTo (undo : Option (Fin K))
     p rounds N depth F hN hdepth undo history a oracle live
   exact P.withRequestTrace_runsTo raw
 
+/-- At a forward selection or entered inverse, the scored evaluator pays for
+both suspended frames and the next motion request from a linear reserve at
+the contour's clock. This includes the selector's administrative no-ops. -/
+theorem scoredTerminal_contour_selector_charge :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ C : ℕ, ∀ {cmd : ContourCommand K} {waiting : List sysHere.Frame} {a : α}
+      {req : TerminalRequest K} {direction : Bool} {q : Query K}
+      {f : (sysHere.proc (scoreControl .contour)).Z}
+      {z : (sysHere.proc (scoreControl (.selector direction))).Z},
+      let entry : scoreTerminalCall := .inr (.inr cmd)
+      let ask : scoreTerminalCall := .inr (.inl req)
+      let motion : scoreTerminalCall := .inl (.inr (.inl q))
+      let fc : sysHere.Frame := (entry, some ⟨scoreControl .contour, f⟩)
+      let fs : sysHere.Frame := (ask, some ⟨scoreControl (.selector direction), z⟩)
+      let root := scoreRoot waiting a
+      ((direction = true ∧ ∃ state, req = .step (.select state)) ∨
+        (direction = false ∧ ∃ record older token,
+          req = .back (.select (.entered record older)) (.select token))) →
+      (sysHere.proc (scoreControl .contour)).Saves
+        (sysHere.par ((entry, waiting), a)) f ask →
+      (sysHere.proc (scoreControl (.selector direction))).Saves
+        (sysHere.par ((ask, fc :: waiting), a)) z motion →
+      (sysHere.encFrame fc).length + (sysHere.encFrame fs).length + 2 +
+          2 * (scoreTerminalEnc motion).length ≤
+        2 * (scoreTerminalEnc entry).length + C * ((root.query.getD ⟨0, 0, 0⟩).budget + 1) := by
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let owner := budget_comp_linear (g := rowContext) hcontext (fst ep extra)
+  let getSite (regs : Par × Query K × Option (Context m × Query K)) :=
+    let (_, _, site) := regs
+    site
+  obtain ⟨C, pay⟩ := terminalEvaluator_selection_motion_charge scoreOrdinary
+    (rowContext ∘ Prod.fst) owner getSite (snd ep extra).snd' scoreCall
+    (scoredOrdinalCall_space e K capacity) scoredOrdinalReply
+    (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth
+  refine ⟨C, ?_⟩
+  intro cmd waiting a req direction q f z entry ask motion fc fs root selected hc hs
+  exact pay (q := q) selected hc hs
+
 /-- On the scored request-trace evaluator, a recursively called product
 contour starts in the checked child row. A single uniform coefficient pays
 for the five live frames and the tagged child request from the clock drop. -/
@@ -16814,8 +17103,8 @@ local notation "sharedRoot" =>
     forward p rounds N depth hN hdepth classify θ b precision
 
 /-- Run a selector using native ordinal scans on its selected row. The
-arithmetic meaning supplies retention tests. The remaining graph motion calls
-are certified by the caller, which also owns the smaller contour calls. -/
+arithmetic meaning supplies retention tests. Each graph motion receives the
+budget left after saving the selector's actual frame and stack delimiter. -/
 theorem scoredTerminalShared_selector_graph_calls :
     let P := sharedTerminal
     let sysHere := P.withRequestTrace
@@ -16887,11 +17176,11 @@ theorem scoredTerminalShared_selector_graph_calls :
       (∀ z (q : Query K),
         let next : SharedGraphCall := .inl (.inr (.inl q))
         proc.Saves params z next →
-        ∃ fuel, (sysHere.encFrame (frame z)).length + 1 + fuel ≤ budget ∧
-          ∀ s, Inv s → Inv (reply (.inr (.inl q)) s).2 ∧
-            Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
-              (frame z :: waiting) (((next, none), none), s) fuel
-              ((reply (.inr (.inl q)) s).map Sum.inl id) AnswerOk) →
+        let savedSize := (sysHere.encFrame (frame z)).length + 1
+        savedSize ≤ budget ∧ ∀ s, Inv s → Inv (reply (.inr (.inl q)) s).2 ∧
+          Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
+            (frame z :: waiting) (((next, none), none), s) (budget - savedSize)
+            ((reply (.inr (.inl q)) s).map Sum.inl id) AnswerOk) →
       (∀ (caller : sysHere.Frame) k owner row (addr : TerminalFrame.OrdinalRequest)
         (s : ℕ × VertexMemory), caller.1 = entry → selectionState req = some k →
         TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
@@ -16948,7 +17237,7 @@ theorem scoredTerminalShared_selector_graph_calls :
     budget W Inv AnswerOk dispatch (by intros; rfl) ?_ initial room stateBound ⟨rfl, live⟩ ok
     (fun k owner row selected recovered hrow =>
       let h := legal k owner row selected recovered hrow
-      ⟨h.1, h.2.1⟩) motion ?_
+      ⟨h.1, h.2.1⟩) ?_ ?_
   · intro k selected x
     unfold SelectorLookup
     intro owner recovered
@@ -16993,6 +17282,9 @@ theorem scoredTerminalShared_selector_graph_calls :
       dsimp only [resolve]
       rw [rowEq]
       rfl
+  · intro z q next hSave
+    obtain ⟨fits, exec⟩ := motion z q hSave
+    exact ⟨_, (Nat.add_sub_of_le fits).le, exec⟩
   · intro z k owner row addr lag outReq overhead selectorSaved selected recovered hrow horizon shape
     let scope := k.selectionContext owner
     have choice : chosen = some scope := scopeEq selected recovered
@@ -17366,8 +17658,8 @@ theorem scoredTerminalShared_exposure_calls (hθ : 0 ≤ θ) :
 
 open NormalizedMoments in
 /-- Execute a contour's guarded motion using native ordinal and exposure
-checks. Those checks use a local linear reserve. Paired motion keeps the
-contour's recursion coefficient and charges its actual suspended frames. -/
+checks. The encoded-frame charge supplies the reserve for those checks.
+Paired motion uses the same recursion coefficient at the smaller clock. -/
 theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
     (replay : Context.ScopeReplay p rounds N
       (fun frames a =>
@@ -17375,9 +17667,10 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
       (fun r => (.inl (.inl r), none))) :
     let P := sharedTerminal
     let sysHere := P.withRequestTrace
-    ∃ G B D A H I J E R S T U V : ℕ, ∀ (coeff rate : ℕ),
+    ∃ G B D A H I J E R S T U V C : ℕ, ∀ (coeff rate : ℕ),
       let exposureCost := E + T * (E + R + S * rate) + V * (U * rate)
       let checkRate := max (A + J * (A + H + I * rate)) exposureCost
+      let contourRate := max coeff (C + G + max B checkRate)
       D ≤ coeff →
       ∀ {ι : Type} (a : α) (X : arithmetic.Meaning a),
       (∀ r, X.Occurs r → ∀ k, X.kind r = some k → ∀ s, X.Inv s → ∃ t,
@@ -17414,7 +17707,7 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
         fun r (w, x, mem) => (GuardedMotion.oracle graph accept q r x).map id (w, ·, mem)
       let entry : SharedGraphCall := .inl (.inr (.inl q))
       let clock := (root.query.getD ⟨0, 0, 0⟩).budget
-      let checkBudget := checkRate * (clock + 1)
+      let _checkBudget := checkRate * (clock + 1)
       let contour : SharedGraphCall := .inr (.inr cmd)
       let ask : SharedGraphCall := .inr (.inl req)
       let control := scoredTerminalControlKind encVertexMemory e F sharedScore sharedScoreContext
@@ -17423,7 +17716,7 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
       let fs : sysHere.Frame := (ask, some ⟨control (.selector direction), z⟩)
       let history := fs :: fc :: waiting
       let spent := (sysHere.encFrame fc).length + (sysHere.encFrame fs).length + 2
-      let allowance := 2 * (sharedGraphEnc entry).length + G
+      let _allowance := 2 * (sharedGraphEnc entry).length + G
       let live := (word, cursor, memory)
       let tagged r (s : ℕ × ℕ × VertexMemory) :=
         (guardedOracle (Q := ScoreStack.StackRequest e K capacity) model
@@ -17440,8 +17733,7 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
       | .pre k i => SourceTour.Legal p rounds N F.dIn root k ∧ i ∈ graph.cands k
       | _ => True) →
       (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
-      2 * (sharedGraphEnc contour).length + coeff * clock ≤ budget →
-      spent + allowance + max B checkBudget ≤ budget → budget ≤ W →
+      2 * (sharedGraphEnc contour).length + contourRate * (clock + 1) ≤ budget → budget ≤ W →
       (sysHere.encFrame (entry, none)).length ≤ W →
       (∀ s, Inv s → ((encMotionState encVertexMemory) s).length ≤ W) → Inv live →
       AnswerOk (.inl (motionReply result.1)) →
@@ -17577,12 +17869,34 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
   obtain ⟨E, R, S, T, U, V, exposureRun⟩ := scoredTerminalShared_exposure_calls e F tally
     arithmetic arithmeticContext arithmeticContextSpace init initSpace numericCap numericCapSpace
     place placeSpace forward p rounds N depth hN hdepth classify θ b precision hθ
-  refine ⟨G, B, D, A, H, I, J, E, R, S, T, U, V, ?_⟩
-  intro coeff rate exposureCost checkRate degree ι a X hX AnswerOk admit activeGroup M hzero
-    cmd waiting req direction q f z keep read exposed word cursor memory budget W Inv
+  obtain ⟨C, chargeSelector⟩ := scoredTerminal_contour_selector_charge encVertexMemory e F
+    sharedScore sharedScoreContext sharedScoreSpace forward p rounds N depth hN hdepth classify θ b
+    precision
+  refine ⟨G, B, D, A, H, I, J, E, R, S, T, U, V, C, ?_⟩
+  intro coeff rate exposureCost checkRate contourRate degree ι a X hX AnswerOk admit activeGroup
+    M hzero cmd waiting req direction q f z keep read exposed word cursor memory budget W Inv
     root graph accept result model entry clock checkBudget contour ask control fc fs history spent
-    allowance live tagged selector hc hs legal fixed room branchRoom budgetRoom entryBound
+    allowance live tagged selector hc hs legal fixed reserve budgetRoom entryBound
     stateBound inv ok replyFits productFits contours innerLegal innerReady exposureReady
+  have room : 2 * (sharedGraphEnc contour).length + coeff * clock ≤ budget :=
+    (Nat.add_le_add_left (Nat.mul_le_mul (Nat.le_max_left ..) (Nat.le_succ _)) _).trans reserve
+  have branchRoom : spent + allowance + max B checkBudget ≤ budget := by
+    have paid : spent + 2 * (sharedGraphEnc entry).length ≤
+        2 * (sharedGraphEnc contour).length + C * (clock + 1) := chargeSelector selector hc hs
+    have fixedCharge : G ≤ G * (clock + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+    have branchCharge : max B checkBudget ≤ max B checkRate * (clock + 1) := by
+      apply max_le
+      · exact (Nat.le_max_left ..).trans (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
+      · exact Nat.mul_le_mul_right _ (Nat.le_max_right ..)
+    have credit := Nat.mul_le_mul_right (clock + 1)
+      (Nat.le_max_right coeff (C + G + max B checkRate))
+    simp only [Nat.add_mul] at credit
+    change 2 * (sharedGraphEnc contour).length + contourRate * (clock + 1) ≤ budget
+      at reserve
+    change C * (clock + 1) + G * (clock + 1) + max B checkRate * (clock + 1) ≤
+      contourRate * (clock + 1) at credit
+    change spent + (2 * (sharedGraphEnc entry).length + G) + max B checkBudget ≤ budget
+    omega
   have pairedRoom : spent + allowance + B ≤ budget :=
     (Nat.add_le_add_left (Nat.le_max_left ..) _).trans branchRoom
   have checkRoom : spent + allowance + checkBudget ≤ budget :=
