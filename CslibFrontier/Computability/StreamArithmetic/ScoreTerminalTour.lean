@@ -885,13 +885,14 @@ theorem saved_input_length_le (encK : κ ↪ List Bool) (encI : ι ↪ List Bool
   omega
 
 /-- At a digit call the composed tour saves only the relative score suffix, its bounded
-candidate, the originating motion label, and the tour counters. The rounded word is clear. -/
+candidate, the originating motion label, and the tour counters. The origin is legal, the
+offset lies within the requested precision and the rounded word is clear. -/
 theorem digitOffset_saves {P : κ → Prop} {K word i : ℕ} {a : κ}
     {f : Tour.Frame (Node κ) (Candidate ι)} {q : Request κ ι}
     (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
     (hs : (tour m t read).toControl.Saves (Legal m t P) K f q)
     (hd : digitOffset m t q word = some (a, i)) :
-    word = 0 ∧
+    word = 0 ∧ P a ∧ i ≤ t + 4 ∧
       (encFrame encK encI f).length +
         (encRequest κ ι encK encI q).length + 1 ≤
         330 * (i + 1) + 24 * (encK a).length + 18 * Nat.card Dig +
@@ -944,7 +945,10 @@ theorem digitOffset_saves {P : κ → Prop} {K word i : ℕ} {a : κ}
         omega
       · rw [h, length_encRequest_step]
         omega
-    refine ⟨hw, ?_⟩
+    have legal := hs.1.node
+    rw [hnode] at legal
+    have offset := (ScoreWordTour.digitOffset_spec hj).2.1
+    refine ⟨hw, legal.1, by omega, ?_⟩
     dsimp only [B, I] at hframe hreq
     dsimp only [encFrame]
     omega
@@ -1001,6 +1005,20 @@ theorem reply_mapState {U : Type} (motion : Tour U κ ι φ β) (f : S → U)
       show motion.got = m.got from congrArg Tour.Control.got hcontrol, hmove]
     rcases move (m.ask k i) s with ⟨_, _⟩
     rfl
+
+/-- Every scored reply preserves the input word bound. Terminal motion leaves the
+word alone, and score assembly may replace it only within the clip at this precision. -/
+theorem reply_word_le (motionReply : φ → S → β × S) (q : Request κ ι) (s : ℕ × S)
+    {limit : ℕ} (hword : s.1 ≤ limit) (hclip : 2 ^ t ≤ limit) :
+    let (_, word, _) := reply m t read motionReply q s
+    word ≤ limit := by
+  change (reply m t read motionReply q s).2.1 ≤ limit
+  unfold reply
+  cases route m.mark q with
+  | immediate v => exact hword
+  | score a r => exact ScoreWordTour.reply_word_le t (read a) r s hword hclip
+  | motionStep k => exact hword
+  | motionPre k i => exact hword
 
 /-- The forward motion reply changes the cursor according to the terminal oracle and keeps the
 rounded word. -/
@@ -1366,21 +1384,18 @@ theorem inverseProbe_frame_charge {Q Kind : Type} (encQ : Q ↪ List Bool)
   rw [hz]
   omega
 
-/-- At the digit callback the score tour's saved request satisfies the existing digit bound.
-The additional probe frame costs twice the encoded request length, twice the procedure-kind
-tag length, and five bits for the delimiters, continuation, phase and stack charge. -/
-theorem inverseProbe_digit_charge {P : κ → Prop} {K word i tagBits : ℕ} {a : κ}
+/-- The guarded inverse callback supplies the same relative frame bound as a score
+digit request. The successful guard identifies a legal origin and an in-range offset. -/
+theorem inverseProbe_saved_bound {P : κ → Prop} {K word i : ℕ} {a : κ}
     {f : Tour.Frame (Node κ) (Candidate ι)} {q : Request κ ι}
     (hs : (tour m t read).toControl.Saves (Legal m t P) K f q)
     (hd : inverseProbeOffset t q word = some (a, i)) :
-    word = 0 ∧
-      (encFrame encK encI f).length + 1 +
-          (2 * (encRequest κ ι encK encI q).length + 2 * tagBits + 5) ≤
+    word = 0 ∧ P a ∧ i ≤ t + 4 ∧
+      (encFrame encK encI f).length +
+        (encRequest κ ι encK encI q).length + 1 ≤
         330 * (i + 1) + 24 * (encK a).length + 18 * Nat.card Dig +
-          4 * (encNat (K + 1)).length + (encRequest κ ι encK encI q).length + 2 * tagBits + 5 := by
-  have hoff : digitOffset m t q word = some (a, i) := digitOffset_of_inverseProbeOffset _ _ hd
-  obtain ⟨hw, hlen⟩ := digitOffset_saves m t read encK encI hs hoff
-  exact ⟨hw, by omega⟩
+          4 * (encNat (K + 1)).length :=
+  digitOffset_saves m t read encK encI hs (digitOffset_of_inverseProbeOffset _ _ hd)
 
 end InverseProbe
 
@@ -2364,17 +2379,8 @@ theorem inverse_read_charges [DecidableEq ι] (cap : Par → ℕ) (P : Par → �
       (stackSystem.encFrame (probeFrame hplace hdigit hother hinit tally q true)).length + 1 +
           D * j ≤ D * j + carry := by
   intro k system' request carry j z
-  have hoff : digitOffset (motion p) (place p) q word = some (origin, i) :=
-    digitOffset_of_inverseProbeOffset _ _ hd
-  obtain ⟨hw, hlen⟩ := digitOffset_saves (motion p) (place p) (score p) encK encI hs hoff
-  have hi : i ≤ place p + 4 := by
-    unfold digitOffset at hoff
-    split at hoff
-    · obtain ⟨j, hj, he⟩ := Option.map_eq_some_iff.mp hoff
-      have h := (ScoreWordTour.digitOffset_spec hj).2.1
-      have heq := (Prod.mk.inj he).2
-      omega
-    · cases hoff
+  obtain ⟨hw, _, hi, hlen⟩ := inverseProbe_saved_bound (motion p) (place p) (score p)
+    (encK := encK) (encI := encI) hs hd
   have hsplit : D * (place p + 4) = D * j + D * i := by
     rw [← Nat.mul_add, Nat.sub_add_cancel hi]
   have hmul := Nat.mul_le_mul_right i hD

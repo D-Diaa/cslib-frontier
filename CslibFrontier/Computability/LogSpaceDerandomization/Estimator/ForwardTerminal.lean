@@ -17054,7 +17054,8 @@ theorem scoredTally_guarded_runsTo (t : Par) (accept : ℕ × Node K → Bool) (
 
 
 /-- The guarded tally's saved raw frame, request and reply fit the initial terminal clock
-and score precision. The reply budget also covers the final count encoded at the binary cap. -/
+and score precision. The reply budget covers the final count. At a successful inverse guard,
+the saved frame uses only the relative digit offset and the originating address. -/
 theorem scoredTally_guarded_saved_bounds :
     let k := scoredTallyProc p rounds N K depth init place cap
       hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind F.dIn
@@ -17073,7 +17074,13 @@ theorem scoredTally_guarded_saved_bounds :
           30 + 4 * (encNat (cap t + 1)).length + 6 * node + 3 * candidate ∧
         (encScoredAnswer K
           (ScoreTerminalTour.reply guarded (place t) score (transitionReply guarded)
-            q (word, cursor)).1).length ≤ replyBudget := by
+            q (word, cursor)).1).length ≤ replyBudget ∧
+        ∀ {origin offset}, ScoreTerminalTour.inverseProbeOffset (place t) q word =
+          some (origin, offset) →
+          word = 0 ∧ offset ≤ place t + 4 ∧
+          (k.enc z).length + (encScoredQuery K q).length + 1 ≤
+            330 * (offset + 1) + (24 * B + 18 * Nat.card Dig +
+              4 * (encNat (cap t + 1)).length) := by
   intro k
   obtain ⟨C, hC⟩ := motion_register_bounds (m := m) (K := K) p rounds N F
   refine ⟨C, ?_⟩
@@ -17099,11 +17106,17 @@ theorem scoredTally_guarded_saved_bounds :
     have hi j hj i (hm : i ∈ guarded.cands j) : (encCandidate K i).length ≤ B :=
       (hregs j hj).2 i hm
     refine ⟨ScoreTerminalTour.saved_input_length_le guarded (place t) score
-      (encNode K) (encCandidate K) hs B B hn hi, le_trans ?_ (Nat.le_max_left ..)⟩
-    have length := ScoreTerminalTour.saved_reply_length_le guarded (place t) score
-      (encNode K) sound oracle hs (live := (word, cursor)) trivial B hn
-    dsimp only [node, encScoredAnswer]
-    omega
+      (encNode K) (encCandidate K) hs B B hn hi, le_trans ?_ (Nat.le_max_left ..), ?_⟩
+    · have length := ScoreTerminalTour.saved_reply_length_le guarded (place t) score
+        (encNode K) sound oracle hs (live := (word, cursor)) trivial B hn
+      dsimp only [node, encScoredAnswer]
+      omega
+    · intro origin offset hd
+      obtain ⟨clear, legal, hoffset, hframe⟩ := ScoreTerminalTour.inverseProbe_saved_bound
+        guarded (place t) score (encK := encNode K) (encI := encCandidate K) hs hd
+      have hlen := hn origin legal
+      change (k.enc z).length + (encScoredQuery K q).length + 1 ≤ _ at hframe
+      exact ⟨clear, hoffset, by omega⟩
 
 /-- Compose the guarded tally with a count of the retained bucket and carry the caller's
 catalytic memory unchanged through the run. The two-pass rank uses the capped count. -/

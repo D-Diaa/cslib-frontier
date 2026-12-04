@@ -169,6 +169,30 @@ private theorem legal_of_advance {t : ℕ} {read : ℕ → Dig} {u v : ℕ × No
   · assumption
   · cases h
 
+private theorem advance_word_bounds {t : ℕ} {read : ℕ → Dig} {u v : ℕ × Node}
+    (h : advance t read u = some v) : u.1 = 0 ∧ v.1 ≤ 2 ^ t := by
+  have moveEq : move t read u = some v := by
+    simpa only [advance, ite_eq_left (legal_of_advance h)] using h
+  rcases u with ⟨_ | n, k⟩
+  · cases k with
+    | suffix i w =>
+      simp only [move] at moveEq
+      split at moveEq
+      · cases moveEq
+        exact ⟨rfl, Nat.zero_le _⟩
+      · split at moveEq
+        · rename_i last
+          cases moveEq
+          subst i
+          refine ⟨rfl, (Nat.min_le_left ..).trans ?_⟩
+          simp [suffixAt, pow_add]
+        · cases moveEq
+    | pending i w d =>
+      cases moveEq
+      exact ⟨rfl, Nat.zero_le _⟩
+    | done => cases moveEq
+  · cases k <;> cases moveEq
+
 private theorem suffixAt_step (i w : ℕ) (d : Dig) :
     suffixAt (i + 1) ((suffixAt i w).step d).word = (suffixAt i w).step d := by
   have hw := ScoreSuffix.step_weight (suffixAt i w) d
@@ -836,6 +860,34 @@ theorem reply_mapState {S U : Type} (f : S → U) (t : ℕ) (read : U → ℕ �
     unfold reply
     dsimp only [Function.comp_apply]
     cases back t (read (f s)) (word, k) c <;> rfl
+
+/-- The shared score word stays within the clip at the requested precision.
+A successful reverse read clears it, and rejection keeps the existing word. -/
+theorem reply_word_le {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : Request)
+    (s : ℕ × S) {limit : ℕ} (hword : s.1 ≤ limit) (hclip : 2 ^ t ≤ limit) :
+    let (_, word, _) := reply t read q s
+    word ≤ limit := by
+  change (reply t read q s).2.1 ≤ limit
+  cases q with
+  | nop => exact hword
+  | step k =>
+    change (moveReply s (advance t (read s.2) (s.1, k))).2.1 ≤ limit
+    cases h : advance t (read s.2) (s.1, k) with
+    | none => exact hword
+    | some v =>
+      rcases v with ⟨_, _⟩
+      exact (advance_word_bounds h).2.trans hclip
+  | pre k c =>
+    change (moveReply s (back t (read s.2) (s.1, k) c)).2.1 ≤ limit
+    cases h : back t (read s.2) (s.1, k) c with
+    | none => exact hword
+    | some v =>
+      rcases v with ⟨w, v⟩
+      have clear := (advance_word_bounds (back_eq_some.mp h).1).1
+      change w = 0 at clear
+      change w ≤ limit
+      rw [clear]
+      exact Nat.zero_le _
 
 private def checkOffset (t : ℕ) (i w : ℕ) : Option ℕ :=
   if i < t + 5 ∧ w < sumCount i then some i else none
