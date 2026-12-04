@@ -1259,6 +1259,16 @@ private theorem prepareActiveSourceProc_run {S : Type} (m : ℕ)
         preparedSource, Script.run_ret]
     · simp [preparesChild, recursive, preparedSource, Script.run_ret]
 
+private theorem prepareActiveSourceProc_saves_entry {m K : ℕ}
+    {site : Option TerminalFrame × List (SourceRecord K)}
+    {z : (prepareActiveSourceProc m K).Z} {q : Query K}
+    (saved : (prepareActiveSourceProc m K).Saves site z q) :
+    (scopedSelectedEntryProc K).Saves (activeEntrySite site) z q := by
+  change (if preparesChild m site.1 then _ else False) at saved
+  split at saved
+  · exact saved
+  · contradiction
+
 /-- Decide the next source action from one selected descriptor. A recursive
 entry uses only the entered trail and returns a record with the actual reverse
 port. Exact descriptors are returned at the original cursor without a call. -/
@@ -1364,11 +1374,7 @@ theorem prepareActiveSourceOnStack_paired_charge {Q B : Type}
   obtain ⟨raw, hraw, tagged⟩ : ∃ raw,
       (prepareActiveSourceProc m K).Saves site z raw ∧
         (.inr (.inl q) : Call Q K) = sourceCall raw := saved
-  have probe : (scopedSelectedEntryProc K).Saves (activeEntrySite site) z raw := by
-    change (if preparesChild m site.1 then _ else False) at hraw
-    split at hraw
-    · exact hraw
-    · contradiction
+  have probe := prepareActiveSourceProc_saves_entry hraw
   have frame : core.Saves (activeEntrySite site) z (.inr (.inl q)) := ⟨raw, probe, tagged⟩
   exact charge valid frame target
 
@@ -2748,6 +2754,93 @@ def forwardSelectionOnStack :
     RawProc (encForwardSelection K) (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
   (forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply).raw
 
+private theorem forwardSelection_motion_save {par : State K × Option KeptVisitInput}
+    {z : (forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
+    {q : Query K} (paired : (pairedAddress q).isSome)
+    (saved : (forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+      par z (.inr (.inl q))) :
+    ∃ (selected : TerminalFrame) (frame : (scopedSelectedEntryProc K).Z),
+      z = .inr (some selected, some frame) ∧
+      (scopedSelectedEntryProc K).Saves
+        (selected, par.1.records.map SourceRecord.terminal) frame q := by
+  change (forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+    par z (.inr (.inl q)) at saved
+  rcases z with address | ⟨selected, later⟩
+  · change (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+      par address (.inr (.inl q)) at saved
+    change (if par.2.isSome then ∃ r, _ ∧ _ = childGuardRequest rowCall r else False) at saved
+    split at saved
+    · obtain ⟨r, _, he⟩ := saved
+      cases he
+    · contradiction
+  · change _ ∧ ((later = none ∧ (.inr (.inl q) : Call Q K) = sourceCall .nop) ∨
+      ∃ frame, later = some frame ∧
+        (selectionEntryProc (m := m) (K := K) (eq := eq) (eb := eb)).Saves
+          (par, selected) frame (.inr (.inl q))) at saved
+    rcases saved.2 with ⟨_, idle⟩ | ⟨frame, rfl, entry⟩
+    · have eq := Sum.inl.inj (Sum.inr.inj idle)
+      simp [eq, pairedAddress_nop] at paired
+    · obtain ⟨raw, kept, tagged⟩ : ∃ raw,
+          (prepareActiveSourceProc m K).Saves (selected, par.1.records) frame raw ∧
+          (.inr (.inl q) : Call Q K) = sourceCall raw := entry
+      have eq := Sum.inl.inj (Sum.inr.inj tagged)
+      subst raw
+      cases selected with
+      | none => change False at kept; exact kept.elim
+      | some found =>
+        exact ⟨found, frame, rfl, prepareActiveSourceProc_saves_entry kept⟩
+
+private theorem forwardSelection_motion_size :
+    let k := forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
+    ∃ C : ℕ, ∀ {par : State K × Option KeptVisitInput} {z : k.Z} {q : Query K}
+      {addr : PairedAddress K}, pairedAddress q = some addr →
+      k.Saves par z (.inr (.inl q)) →
+      ∃ selected, addr.origin.stack.drop addr.offset =
+          selected :: par.1.records.map SourceRecord.terminal ∧
+        (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
+          C * ((encList encTerminalFrame (addr.origin.stack.drop addr.offset)).length + 1) := by
+  intro k
+  obtain ⟨C, charge⟩ := scopedSelectedEntryProc_saves K
+  refine ⟨C + 5, ?_⟩
+  intro par z q addr address saved
+  obtain ⟨selected, frame, rfl, localSave⟩ := forwardSelection_motion_save
+    (m := m) p N rowCall hcall rowReply hreply (by simp [address]) saved
+  obtain ⟨route, size⟩ := charge localSave
+  have trail : addr.origin.stack.drop addr.offset =
+      selected :: par.1.records.map SourceRecord.terminal := by
+    rcases route with rfl | ⟨token, rfl⟩
+    · rw [pairedAddress_nop] at address
+      cases address
+    · rw [scopedEntryQuery_pairedAddress] at address
+      cases token with
+      | none => cases address
+      | some token =>
+        cases address
+        rfl
+  refine ⟨selected, trail, ?_⟩
+  let trailFrames := selected :: par.1.records.map SourceRecord.terminal
+  let bits := (encList encTerminalFrame trailFrames).length
+  have siteLen : (encScopedEntryInput (selected, par.1.records.map SourceRecord.terminal)).length =
+      bits := by
+    simp only [encScopedEntryInput, bits, trailFrames, length_encPair, encList_cons,
+      List.length_append, length_frame]
+  change _ ≤ C * (_ + 1) at size
+  rw [siteLen] at size
+  have selectedLen : (encTerminalFrame selected).length ≤ bits := by
+    simp only [bits, trailFrames, encList_cons, List.length_append, length_frame]
+    omega
+  have zLen : (k.enc (.inr (some selected, some frame))).length =
+      ((scopedSelectedEntryProc K).enc frame).length + 2 * (encTerminalFrame selected).length + 5 :=
+    by
+      change ((encSum _ (encPair (encOption encTerminalFrame)
+        (encOption (scopedSelectedEntryProc K).enc))) (.inr (some selected, some frame))).length = _
+      simp only [length_encSum, Sum.elim_inr, length_encPair, encOption_some, List.length_cons]
+      omega
+  rw [zLen, trail]
+  change _ ≤ (C + 5) * (bits + 1)
+  rw [Nat.add_mul]
+  omega
+
 private theorem selectionAddressProc_run {S : Type} (par : State K × Option KeptVisitInput)
     (reply : Call Q K → S → StackReply B K × S) (s : S) :
     ((selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).script par).run reply s =
@@ -3140,27 +3233,26 @@ private def recoverSelectionProc :
   call.guard true (inverseIsRecursive_inSpace K)
 
 private def finishInverseProc :
-    Proc (encPair (encInverseSelection (K := K)) (encOption encTerminalFrame))
+    Proc (encPair (encInverseSelection (K := K)) encBool)
       (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
   let enInv := encInverseSelection (K := K)
-  let ef := encOption encTerminalFrame
-  let par := encPair enInv ef
-  let check := inverseChecks_inSpace m K
-  let rollback := budget_boolAnd (budget_comp_linear (inverseIsRecursive_inSpace K) (fst enInv ef))
-    (budget_boolNot check)
+  let par := encPair enInv encBool
+  let rollback := budget_boolAnd
+    (budget_comp_linear (inverseIsRecursive_inSpace K) (fst enInv encBool))
+    (budget_boolNot (snd enInv encBool))
   let ask := budget_sumInr (budget_sumInl (budget_comp_linear
-    (inverseMotionQuery_inSpace K true) (fst enInv ef)))
+    (inverseMotionQuery_inSpace K true) (fst enInv encBool)))
   let restore : Proc par (encCall eq K) (encStackReply eb K) encUnit :=
     (Proc.ask (fun x => sourceCall (x.1.motionQuery true)) (fun _ => ())
       ask (budget_const ())).guard () rollback
   let saved := fst par encUnit
-  let accepted := budget_comp_linear check saved
+  let accepted := budget_comp_linear (snd enInv encBool) saved
   let prev := encInverseSelection_previous_budget saved.fst'
   let node := (encTerminalState_select_inSpace K prev).weaken
     (show _ ≼ (fun x => (encPair par encUnit x).length) from ⟨4, fun _ => by dsimp; omega⟩)
   let answer := budget_ite accepted (budget_optionSome (budget_sumInr (encB := encNat) node))
     (budget_const none)
-  restore.map (fun x => if inverseChecks (m := m) x.1.1 x.1.2 then
+  restore.map (fun x => if x.1.2 then
     some (.inr (.select x.1.1.previous)) else none) answer
 
 private def verifyInverseProc :
@@ -3170,7 +3262,9 @@ private def verifyInverseProc :
     (encInverseSelection_query_budget h)).of_enc_eq (g := InverseSelection.site) fun _ => rfl
   let lookup := (selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).comap
     InverseSelection.site site
-  lookup.seq (finishInverseProc (m := m)) (sourceCall .nop)
+  let compare := lookup.map (fun x => inverseChecks (m := m) x.1 x.2)
+    (inverseChecks_inSpace m K)
+  compare.seq finishInverseProc (sourceCall .nop)
 
 private def backwardSelectionProc :
     Proc (encOption (encInverseSelection (K := K))) (encCall eq K) (encStackReply eb K)
@@ -3187,7 +3281,8 @@ private def backwardSelectionProc :
 
 /-- Test a backward selector on the common stack. A recursive inverse first
 returns through its saved port. If the ordinal recheck rejects the recovered
-source, the same port replays the edge and restores the queried cursor. -/
+source, the same port replays the edge and restores the queried cursor.
+Only the comparison bit is saved across rollback. -/
 def backwardSelectionOnStack :
     RawProc (encOption (encInverseSelection (K := K))) (encCall eq K) (encStackReply eb K)
       (encTerminalAnswer K) :=
@@ -3206,8 +3301,8 @@ private theorem recoverSelectionProc_run {S : Type} (par : InverseSelection K)
 
 private theorem finishInverseProc_run {S : Type} (par : InverseSelection K)
     (found : Option TerminalFrame) (reply : Call Q K → S → StackReply B K × S) (s : S) :
-    ((finishInverseProc (m := m) (K := K) (eq := eq) (eb := eb)).script
-        (par, found)).run reply s =
+    ((finishInverseProc (K := K) (eq := eq) (eb := eb)).script
+        (par, inverseChecks (m := m) par found)).run reply s =
       (if inverseChecks (m := m) par found then some (.inr (.select par.previous)) else none,
         if par.guess.isRight && !(inverseChecks (m := m) par found) then
           (reply (sourceCall (par.motionQuery true)) s).2 else s) := by
@@ -3226,8 +3321,8 @@ private theorem backwardSelectionProc_run {S : Type} (par : InverseSelection K)
       if recovered then
         let found := ((selectionAddressProc (m := m) p N
           rowCall hcall rowReply hreply).script par.site).run reply atSource
-        ((finishInverseProc (m := m) (K := K) (eq := eq) (eb := eb)).script
-          (par, found.1)).run reply (reply (sourceCall .nop) found.2).2
+        ((finishInverseProc (K := K) (eq := eq) (eb := eb)).script
+          (par, inverseChecks (m := m) par found.1)).run reply (reply (sourceCall .nop) found.2).2
       else (none, atSource) := by
   dsimp only [backwardSelectionProc]
   rw [Proc.run_guard]
@@ -3236,7 +3331,8 @@ private theorem backwardSelectionProc_run {S : Type} (par : InverseSelection K)
   cases recovered
   · rfl
   · dsimp only [verifyInverseProc]
-    rw [Proc.script_seq, Proc.seqScript, Script.run_bind, Proc.script_comap, Script.run_ask]
+    rw [Proc.script_seq, Proc.seqScript, Script.run_bind, Proc.script_map, Script.run_bind,
+      Proc.script_comap, Script.run_ret, Script.run_ask]
 
 section InverseRun
 
@@ -4149,6 +4245,33 @@ private theorem baseChargeNode_legal (ports : ℕ) {k : TerminalState K}
   | complete =>
     exact (TerminalTour.legal_complete_iff p rounds N root ports _).mpr h
 
+private theorem length_selectTerminalState (k : State K) :
+    (encTerminalState K (.select k)).length ≤
+      4 * (2 * K + 5) * (encList encTerminalFrame (k.records.map SourceRecord.terminal)).length +
+        4 * K + 12 := by
+  cases k with
+  | start i =>
+    have bits := length_encFinite_lt i
+    rw [Nat.card_fin] at bits
+    simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+      Sum.elim_inl, encState_length, encState_tokens, encStateTokenEncoding]
+    omega
+  | entered r older =>
+    have hpacked := length_pendingSource_le (r :: older)
+    have hlen : (encTerminalState K (.select (.entered r older))).length =
+        4 * (encPendingSource K (r :: older)).length + 9 := by
+      simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
+        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+        Sum.elim_inl, Sum.elim_inr, encState_length, encState_tokens, encStateTokenEncoding,
+        length_encPair, encPendingSource, encList_cons, List.length_append, length_frame]
+      omega
+    change (encTerminalState K (.select (.entered r older))).length ≤
+      4 * (2 * K + 5) *
+        (encList encTerminalFrame ((r :: older).map SourceRecord.terminal)).length + 4 * K + 12
+    rw [hlen, Nat.mul_assoc]
+    omega
+
 private theorem length_terminalState_cover (k : TerminalState K) :
     (encTerminalState K k).length ≤
       4 * (2 * K + 5) * (TerminalTour.encNode (baseChargeNode k)).length + 4 * K + 12 := by
@@ -4157,32 +4280,19 @@ private theorem length_terminalState_cover (k : TerminalState K) :
   change _ ≤ 4 * factor * _ + 4 * K + 12
   cases k with
   | select state =>
-    cases state with
-    | start i =>
-      have bits := length_encFinite_lt i
-      rw [Nat.card_fin] at bits
-      simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
-        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
-        Sum.elim_inl, encState_length, encState_tokens, encStateTokenEncoding]
-      omega
-    | entered r older =>
-      have hpacked := length_pendingSource_le (r :: older)
-      have hlen : (encTerminalState K (.select (.entered r older))).length =
-          4 * (encPendingSource K (r :: older)).length + 9 := by
-        simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
-          List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
-          Sum.elim_inl, Sum.elim_inr, encState_length, encState_tokens, encStateTokenEncoding,
-          length_encPair, encPendingSource, encList_cons, List.length_append, length_frame]
-        omega
-      have hbase : (encList encTerminalFrame ((r :: older).map SourceRecord.terminal)).length ≤
-          (TerminalTour.encNode (baseChargeNode (.select (.entered r older)))).length := by
+    have own := length_selectTerminalState state
+    have base :
+        (encList encTerminalFrame (state.records.map SourceRecord.terminal)).length ≤
+          (TerminalTour.encNode (baseChargeNode (.select state))).length := by
+      cases state with
+      | start => simp [State.records]
+      | entered =>
         simp only [baseChargeNode, undecorate, Option.getD_none, State.records,
           TerminalTour.encNode_apply, TerminalTour.encNodePayload, TerminalTour.encNode_toSum,
           length_encSum, Sum.elim_inr]
         omega
-      have h := hpacked.trans (Nat.mul_le_mul_left factor hbase)
-      rw [hlen, Nat.mul_assoc]
-      omega
+    exact own.trans (Nat.add_le_add_right
+      (Nat.add_le_add_right (Nat.mul_le_mul_left (4 * factor) base) (4 * K)) 12)
   | exact records leaf =>
     have hpacked : (encPendingSource K records).length ≤
         factor * (encList encTerminalFrame (records.map SourceRecord.terminal)).length :=
@@ -4322,6 +4432,36 @@ theorem terminalFrame_charge (K ports : ℕ) :
   rw [Nat.mul_assoc]
   omega
 
+private theorem terminalRequest_saved_length {ports cap W : ℕ}
+    {f : Tour.Frame (TerminalState K) (TerminalIndex K)} {q : TerminalRequest K}
+    (h : (terminalControl p rounds N root ports).Saves
+      (TerminalLegal p rounds N root ports) cap f q)
+    (hn : (encTerminalState K f.node).length ≤ W)
+    (hi : ∀ i ∈ (terminalControl p rounds N root ports).cands f.node,
+      (encTerminalIndex K i).length ≤ W) :
+    (encTerminalRequest K q).length ≤ 6 * W + 7 := by
+  rcases h.2 with he | ⟨i, hs, he⟩ | ⟨hs, he⟩
+  · change q = .idle at he
+    subst q
+    simp only [encTerminalRequest_length, encTerminalRequest_tokens,
+      encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+      Nat.add_zero, length_encSum, Sum.elim_inl, encUnit, Cslib.Encoding.encSubsingleton_apply,
+      List.length_nil]
+    omega
+  · change q = .back f.node i at he
+    subst q
+    have hb := hi i (h.1.sub i (.inr hs))
+    simp only [encTerminalRequest_length, encTerminalRequest_tokens,
+      encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+      Nat.add_zero, length_encSum, Sum.elim_inr, length_encPair]
+    omega
+  · change q = .step f.node at he
+    subst q
+    simp only [encTerminalRequest_length, encTerminalRequest_tokens,
+      encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+      Nat.add_zero, length_encSum, Sum.elim_inl, Sum.elim_inr]
+    omega
+
 /-- Charge the saved contour and its outgoing request together. The
 backward case carries both the active node and the current candidate. -/
 theorem terminalSaved_charge (K ports : ℕ) :
@@ -4339,29 +4479,48 @@ theorem terminalSaved_charge (K ports : ℕ) :
   obtain ⟨hn, hi⟩ := hC hg h.1.node
   have hf := h.1.length_encFrame_le (encTerminalState K) (encTerminalIndex K) _ _ hn hi
   change (encTerminalContour K f).length ≤ _ at hf
-  have hq : (encTerminalRequest K q).length ≤ 6 * W + 7 := by
-    rcases h.2 with he | ⟨i, hs, he⟩ | ⟨hs, he⟩
-    · change q = .idle at he
-      subst q
-      simp only [encTerminalRequest_length, encTerminalRequest_tokens,
-        encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
-        Nat.add_zero, length_encSum, Sum.elim_inl, encUnit, Cslib.Encoding.encSubsingleton_apply,
-        List.length_nil]
-      omega
-    · change q = .back f.node i at he
-      subst q
-      have hb := hi i (h.1.sub i (.inr hs))
-      simp only [encTerminalRequest_length, encTerminalRequest_tokens,
-        encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
-        Nat.add_zero, length_encSum, Sum.elim_inr, length_encPair]
-      omega
-    · change q = .step f.node at he
-      subst q
-      simp only [encTerminalRequest_length, encTerminalRequest_tokens,
-        encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
-        Nat.add_zero, length_encSum, Sum.elim_inl, Sum.elim_inr]
-      omega
+  have hq := terminalRequest_saved_length p rounds N root h hn hi
   rw [Nat.mul_assoc]
+  omega
+
+private theorem terminalSelectionSaved_charge {ports cap : ℕ} {k : State K}
+    {f : Tour.Frame (TerminalState K) (TerminalIndex K)} {q : TerminalRequest K}
+    (saved : (terminalControl p rounds N root ports).Saves
+      (TerminalLegal p rounds N root ports) cap f q)
+    (route : q = .step (.select k) ∨ ∃ token, q = .back (.select k) (.select token)) :
+    let trail := (encList encTerminalFrame (k.records.map SourceRecord.terminal)).length
+    (encTerminalContour K f).length + 2 * (encTerminalRequest K q).length ≤
+      36 + 4 * (encNat (cap + 1)).length + 15 * (4 * (2 * K + 5) * trail + 4 * K + 12) := by
+  intro trail
+  have node : f.node = .select k := by
+    rcases saved.2 with idle | ⟨i, _, back⟩ | ⟨_, up⟩
+    · change q = .idle at idle
+      subst q
+      rcases route with impossible | ⟨_, impossible⟩ <;> cases impossible
+    · change q = .back f.node i at back
+      subst q
+      rcases route with impossible | ⟨_, equals⟩
+      · cases impossible
+      · exact (TerminalRequest.back.inj equals).1
+    · change q = .step f.node at up
+      subst q
+      rcases route with equals | ⟨_, impossible⟩
+      · exact TerminalRequest.step.inj equals
+      · cases impossible
+  let W := 4 * (2 * K + 5) * trail + 4 * K + 12
+  have hn : (encTerminalState K f.node).length ≤ W :=
+    node.symm ▸ length_selectTerminalState k
+  have hi (i : TerminalIndex K)
+      (member : i ∈ (terminalControl p rounds N root ports).cands f.node) :
+      (encTerminalIndex K i).length ≤ W := by
+    rw [node] at member
+    change i ∈ (candidates k).map TerminalIndex.select at member
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp member
+    exact (length_terminalIndex_select j).trans (by dsimp only [W]; omega)
+  have frame := saved.1.length_encFrame_le (encTerminalState K) (encTerminalIndex K) W W hn hi
+  have request := terminalRequest_saved_length p rounds N root saved hn hi
+  change (encTerminalContour K f).length ≤ _ at frame
+  change _ ≤ 36 + 4 * (encNat (cap + 1)).length + 15 * W
   omega
 
 private theorem terminal_below_select {depth : ℕ} {x : ℕ} {k : State K}
@@ -10500,6 +10659,136 @@ theorem terminalEvaluator_contour_charge :
   rw [frame, child, Nat.mul_assoc]
   change (encTerminalContour K f).length + (encTerminalRequest K q).length ≤
     29 + 4 * (encNat (cmd.cap + 1)).length + A * (clock + 1) at bounds
+  omega
+
+private theorem terminalEvaluator_selection_contour_size :
+    let P := terminalSystem
+    let proc := P.proc contourKind
+    ∃ C : ℕ, ∀ {cmd : ContourCommand K} {waiting : List P.Frame} {a : α}
+      {f : proc.Z} {request : TerminalRequest K} {state : State K},
+      let entry : TerminalCall Q K := .inr (.inr cmd)
+      let ask : TerminalCall Q K := .inr (.inl request)
+      let trail := (encList encTerminalFrame (state.records.map SourceRecord.terminal)).length
+      proc.Saves (P.par ((entry, waiting), a)) f ask →
+      (request = .step (.select state) ∨ ∃ token,
+        request = .back (.select state) (.select token)) →
+      (P.encFrame (entry, some ⟨contourKind, f⟩)).length + 1 + 2 * (etq ask).length ≤
+        2 * (etq entry).length + C * (trail + 1) := by
+  intro P proc
+  let _ := P.finite
+  let coeff := 15 * (4 * (2 * K + 5))
+  let fixed := 2 * Nat.card P.κ + 44 + 4 * (encNat (K + 2)).length + 15 * (4 * K + 12)
+  refine ⟨coeff + fixed, ?_⟩
+  intro cmd waiting a f request state entry ask trail hsave route
+  let root := terminalRoot waiting a
+  change ∃ r, (terminalControl p rounds N root F.dIn).Saves
+    (TerminalLegal p rounds N root F.dIn) cmd.cap f r ∧ ask = .inr (.inl r) at hsave
+  obtain ⟨r, hr, tag⟩ := hsave
+  have reqEq : request = r := Sum.inl.inj (Sum.inr.inj tag)
+  subst r
+  have bound := terminalSelectionSaved_charge p rounds N root hr route
+  have cap : (encNat (cmd.cap + 1)).length ≤ (encNat (K + 2)).length := by
+    apply Turing.MultiTapeTM.length_encNat_mono
+    cases cmd <;> simp [ContourCommand.cap]
+  have kind : ((encFinite P.κ) contourKind).length ≤ Nat.card P.κ :=
+    (length_encFinite_lt (α := P.κ) contourKind).le
+  have frameLen : (proc.enc f).length = (encTerminalContour K f).length := rfl
+  have askLen : (etq ask).length = (encTerminalRequest K request).length + 2 := rfl
+  rw [P.length_encFrame_some, frameLen, askLen]
+  change 2 * (etq entry).length + 2 * ((encFinite P.κ) contourKind).length +
+      (encTerminalContour K f).length + 3 + 1 + 2 * ((encTerminalRequest K request).length + 2) ≤
+    2 * (etq entry).length + (coeff + fixed) * (trail + 1)
+  have rearrange : 36 + 4 * (encNat (cmd.cap + 1)).length +
+      15 * (4 * (2 * K + 5) * trail + 4 * K + 12) =
+      coeff * trail + (36 + 4 * (encNat (cmd.cap + 1)).length + 15 * (4 * K + 12)) := by
+    simp only [coeff, Nat.mul_add, ← Nat.mul_assoc]
+    omega
+  change _ ≤ 36 + 4 * (encNat (cmd.cap + 1)).length +
+    15 * (4 * (2 * K + 5) * trail + 4 * K + 12) at bound
+  rw [rearrange] at bound
+  have allowance : 2 * ((encFinite P.κ) contourKind).length + 8 +
+      (36 + 4 * (encNat (cmd.cap + 1)).length + 15 * (4 * K + 12)) ≤ fixed := by
+    dsimp only [fixed]
+    omega
+  have need : coeff * trail + fixed ≤ (coeff + fixed) * (trail + 1) := by
+    simp only [Nat.add_mul, Nat.mul_succ]
+    omega
+  apply le_trans _ (Nat.add_le_add_left need _)
+  omega
+
+/-- A forward contour and its suspended selector fit within the clock released
+by the selected product child. The bound includes both encoded frames, both
+stack delimiters and the outgoing motion request. -/
+theorem terminalEvaluator_forward_motion_charge :
+    let P := terminalSystem
+    let contour := P.proc contourKind
+    let selector := P.proc (selectorKind true)
+    ∃ C : ℕ, ∀ {cmd : ContourCommand K} {waiting : List P.Frame} {a : α}
+      {state : State K} {f : contour.Z} {z : selector.Z} {q : Query K}
+      {tag : ProductVisit.Request K} {child : PairedChild m K},
+      let entry : TerminalCall Q K := .inr (.inr cmd)
+      let ask : TerminalCall Q K := .inr (.inl (.step (.select state)))
+      let motion : TerminalCall Q K := .inl (.inr (.inl q))
+      let frame : P.Frame := (entry, some ⟨contourKind, f⟩)
+      let root := terminalRoot waiting a
+      contour.Saves (P.par ((entry, waiting), a)) f ask →
+      selector.Saves (P.par ((ask, frame :: waiting), a)) z motion →
+      productRowInput p rounds N depth tag (some (root, q)) = some child →
+      (P.encFrame frame).length + 1 +
+          ((P.encFrame (ask, some ⟨selectorKind true, z⟩)).length +
+            1 + 2 * (etq motion).length) +
+          C * child.row.clock ≤
+        2 * (etq entry).length + C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro P contour selector
+  let _ := P.finite
+  obtain ⟨A, hA⟩ := terminalEvaluator_selection_contour_size ordinary replayContext
+    hreplayContext motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply
+    p rounds N depth F hN hdepth
+  obtain ⟨B, hB⟩ := forwardSelection_motion_size (m := m) (K := K)
+    p N ordinalCall hrowCall ordinalReply hrowReply
+  obtain ⟨D, hD⟩ := pairedSite_child_trail_charge (m := m) p rounds N depth K
+  let fixed := 2 * Nat.card P.κ + 13
+  refine ⟨(A + B + fixed) * D, ?_⟩
+  intro cmd waiting a state f z q tag child entry ask motion frame root hsave selected lower
+  have lowered := (Option.filter_eq_some_iff.mp lower).1
+  obtain ⟨addr, address, pays⟩ := hD (replayRoot_valid rounds depth _).2.1 lowered
+  have actual := (hA (state := state) hsave (.inl rfl))
+  let raw := forwardSelectionOnStack (m := m) (K := K) p N
+    ordinalCall hrowCall ordinalReply hrowReply
+  obtain ⟨request, transition, he⟩ : ∃ request,
+      raw.Saves (state, state.selectionQuery p rounds N root) z request ∧
+      motion = .inl request := selected
+  have requestEq : request = .inr (.inl q) := (Sum.inl.inj he).symm
+  subst request
+  obtain ⟨record, trail, selectorSize⟩ := hB address transition
+  let bits := (encList encTerminalFrame (addr.origin.stack.drop addr.offset)).length
+  have suffix : (encList encTerminalFrame (state.records.map SourceRecord.terminal)).length ≤
+      bits := by
+    simp only [bits, trail, encList_cons, List.length_append, length_frame]
+    omega
+  have contourSize :
+      (P.encFrame frame).length + 1 + 2 * (etq ask).length ≤
+        2 * (etq entry).length + A * (bits + 1) :=
+    actual.trans (Nat.add_le_add_left
+      (Nat.mul_le_mul_left A (Nat.succ_le_succ suffix)) (2 * (etq entry).length))
+  have kind : ((encFinite P.κ) (selectorKind true)).length ≤ Nat.card P.κ :=
+    (length_encFinite_lt (α := P.κ) (selectorKind true)).le
+  have zLen : ((P.proc (selectorKind true)).enc z).length = (raw.enc z).length := rfl
+  have motionLen : (etq motion).length = (encQuery K q).length + 3 := rfl
+  change (raw.enc z).length + 2 * (encQuery K q).length + 1 ≤ B * (bits + 1) at selectorSize
+  have paidSelector : (P.encFrame (ask, some ⟨selectorKind true, z⟩)).length + 1 +
+      2 * (etq motion).length ≤ 2 * (etq ask).length + (B + fixed) * (bits + 1) := by
+    rw [P.length_encFrame_some, zLen, motionLen, Nat.add_mul]
+    have budget : 2 * ((encFinite P.κ) (selectorKind true)).length + 9 ≤ fixed := by
+      dsimp only [fixed]
+      omega
+    have overhead : fixed ≤ fixed * (bits + 1) :=
+      Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+    omega
+  change bits + 1 + D * child.row.clock ≤ D * (root.query.getD ⟨0, 0, 0⟩).budget at pays
+  have paid := Nat.mul_le_mul_left (A + B + fixed) pays
+  rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc, Nat.add_mul, Nat.add_mul] at paid
+  rw [Nat.add_mul] at paidSelector
   omega
 
 /-- The wrapper calls a terminal traversal from a checked moving product callback. -/
