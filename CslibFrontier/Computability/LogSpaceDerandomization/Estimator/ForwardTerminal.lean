@@ -16297,13 +16297,17 @@ theorem view_inSpace {Par : Type} {encPar : Par ↪ List Bool} (K depth : ℕ)
   | enter | ask | got => rfl
   | exit | up => cases ph <;> rfl
 
+-- The tally procedure reads only the control, so it can be built before choosing an
+-- input, an edge interpretation, or a digit reader.
+private def scoredMotion (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) :
+    Tour Unit (Node K) (Candidate K) (Query K) (Answer K) where
+  toControl := control (TerminalTour.control p rounds N ports root (fun _ => true))
+  step _ := none
+  pre _ _ := none
+
 open Cslib.StreamArithmetic in
-/-- The scored traversal uses the same source and terminal searches as the unscored controller.
-The score callback reads digits at the recovered source cursor. -/
-theorem scoredView_inSpace {Par α : Type} {encPar : Par ↪ List Bool} {enc : α ↪ List Bool}
-    (F : PairedTimeLayerFamily enc) (a : α) (K depth : ℕ)
-    (init : Par → Context m) (moves : Par → PairedRowMotion m K)
-    (read : Par → Node K → ℕ → ℕ → Dig) (place cap : Par → ℕ)
+private theorem scoredView_inSpace {Par : Type} {encPar : Par ↪ List Bool}
+    (ports K depth : ℕ) (init : Par → Context m) (place cap : Par → ℕ)
     (hinit : ComputableInSpace init encPar encContext fun x => (encPar x).length)
     (hscore : ComputableInSpace (fun x => ScoreWordTour.ControlParams.ofPlace (place x) (cap x))
       encPar ScoreWordTour.encControlParams fun x => (encPar x).length)
@@ -16314,20 +16318,20 @@ theorem scoredView_inSpace {Par α : Type} {encPar : Par ↪ List Bool} {enc : �
     let eq := ScoreTerminalTour.encRequest (Node K) (Candidate K) (encNode K) (encCandidate K)
     let eb := ScoreTerminalTour.encAnswer (encNode K)
     ComputableInSpace (fun (t, f, o) =>
-      let motion := graph p rounds N (init t) (moves t).left (moves t).back F a
-      (ScoreTerminalTour.tour motion (place t) (read t)).act (cap t) f o)
+      let motion := scoredMotion p rounds N ports (K := K) (init t)
+      (ScoreTerminalTour.tour motion (place t) (fun _ _ _ => zeroDig)).act (cap t) f o)
       (Tour.encViewInput encPar ef eb) (Tour.encViewOutput ef eq eb)
       fun x => (Tour.encViewInput encPar ef eb x).length := by
-  let motion t := graph p rounds N (init t) (moves t).left (moves t).back F a
+  let motion t := scoredMotion p rounds N ports (K := K) (init t)
   let ctl := control (K := K)
-    (TerminalTour.control p rounds N F.dIn (default : Context m) (fun _ => true))
-  have hfirst := first_inSpace p rounds N F.dIn K depth init hinit hN hdepth henv hgroup hkind
-  have hnext := next_inSpace p rounds N F.dIn K depth init hinit hN hdepth henv hgroup hkind
-  exact ScoreTerminalTour.view_inSpace motion read place cap ctl hscore (mark_inSpace K)
-    (final_inSpace p rounds N F.dIn K) (index_inSpace p rounds N F.dIn K)
+    (TerminalTour.control p rounds N ports (default : Context m) (fun _ => true))
+  have hfirst := first_inSpace p rounds N ports K depth init hinit hN hdepth henv hgroup hkind
+  have hnext := next_inSpace p rounds N ports K depth init hinit hN hdepth henv hgroup hkind
+  exact ScoreTerminalTour.view_inSpace motion (fun _ _ _ _ => zeroDig) place cap ctl
+    hscore (mark_inSpace K) (final_inSpace p rounds N ports K) (index_inSpace p rounds N ports K)
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) hfirst hnext
-    (fun t b k => search_spec p rounds N F.dIn (init t) b k none hN)
-    (fun t b k i => search_spec p rounds N F.dIn (init t) b k (some i) hN)
+    (fun t b k => search_spec p rounds N ports (init t) b k none hN)
+    (fun t b k i => search_spec p rounds N ports (init t) b k (some i) hN)
 
 end ControlSpace
 
@@ -17000,20 +17004,22 @@ local notation "motionFamily" =>
 local notation "sink" => Node.motion (K := K) (TerminalTour.Node.complete [])
 
 /-- Start a scored source tally at the completed target. Movement and digit reads are
-requests to the evaluator, while candidate enumeration is performed by the view. -/
-noncomputable def scoredTallyProc :
+requests to the evaluator. The view enumerates candidates using only the number of input
+ports and the replayed row context. The same procedure serves every input and digit reader. -/
+noncomputable def scoredTallyProc (ports : ℕ) :
     RawProc encPar (encScoredQuery K) (encScoredAnswer K) (encScoredAnswer K) :=
-  ScoreTerminalTour.tallyProc motionFamily read place cap
-    (fun t => Legal p rounds N F.dIn (init t)) (fun _ => sink)
-    hcap (budget_const sink) (scoredView_inSpace p rounds N F a K depth init moves read place cap
+  ScoreTerminalTour.tallyProc (scoredMotion p rounds N ports (K := K) ∘ init)
+    (fun _ _ _ _ => zeroDig) place cap
+    (fun t => Legal p rounds N ports (init t)) (fun _ => sink)
+    hcap (budget_const sink) (scoredView_inSpace p rounds N ports K depth init place cap
       hinit (ScoreWordTour.budget_controlParams hplace hplaceBound hcap)
       hN hdepth henv hgroup hkind)
 
 /-- The scored tally uses the same view and frame encoding with guarded edges.
 It returns the capped count of the guarded score bucket and restores the word and cursor. -/
 theorem scoredTally_guarded_runsTo (t : Par) (accept : ℕ × Node K → Bool) (word y : ℕ) :
-    let k := scoredTallyProc F a p rounds N K depth init moves read place cap
-      hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind
+    let k := scoredTallyProc p rounds N K depth init place cap
+      hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind F.dIn
     let guarded := (motionFamily t).guardSteps accept
     let scored := ScoreTerminalTour.tour guarded (place t) (read t)
     let height := 2 * TerminalFrame.stackClock p rounds N (init t) [] + 3 + (2 * (place t + 5) + 2)
@@ -17028,7 +17034,7 @@ theorem scoredTally_guarded_runsTo (t : Par) (accept : ℕ × Node K → Bool) (
   let B := C * (TerminalFrame.stackClock p rounds N (init t) [] + 1)
   have hn := fun k hk => (hb k hk).1
   have hi := fun k hk => (hb k hk).2
-  have hview := scoredView_inSpace p rounds N F a K depth init moves read place cap
+  have hview := scoredView_inSpace p rounds N F.dIn K depth init place cap
     hinit (ScoreWordTour.budget_controlParams hplace hplaceBound hcap) hN hdepth henv hgroup hkind
   have sound := Tour.Sound.guardSteps (motionFamily t)
     (graph_sound p rounds N (init t) (moves t).left (moves t).back F a
@@ -17051,8 +17057,8 @@ theorem scoredTally_guarded_runsTo (t : Par) (accept : ℕ × Node K → Bool) (
 /-- The scored source tally returns the capped bucket count and restores the shared word and
 cursor. Its marks are exactly the recovered starts with the queried rounded word. -/
 theorem scoredTally_runsTo (t : Par) (word y : ℕ) :
-    let k := scoredTallyProc F a p rounds N K depth init moves read place cap
-      hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind
+    let k := scoredTallyProc p rounds N K depth init place cap
+      hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind F.dIn
     let scored := ScoreTerminalTour.tour (motionFamily t) (place t) (read t)
     let height := 2 * TerminalFrame.stackClock p rounds N (init t) [] + 3 + (2 * (place t + 5) + 2)
     k.RunsTo t (ScoreTerminalTour.reply (motionFamily t) (place t) (read t)
