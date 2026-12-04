@@ -4387,7 +4387,7 @@ def TerminalFrame.stackClock (p : EstimatorParams) (rounds N : ℕ) (root : Cont
 
 /-- The clock of an empty trail is the root row's budget, or zero when no row
 was reconstructed. -/
-private theorem TerminalFrame.stackClock_nil (p : EstimatorParams) (rounds N : ℕ)
+theorem TerminalFrame.stackClock_nil (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) :
     stackClock p rounds N root [] = (root.query.getD ⟨0, 0, 0⟩).budget := by
   cases hq : root.query <;> simp [stackClock, stackQuery, replay, hq]
@@ -13256,6 +13256,13 @@ noncomputable def checkedLocalMotion (F : PairedTimeLayerFamily enc) (a : α)
     (p : EstimatorParams) (rounds N depth : ℕ) (root : Context m) (q : Query K) (x : ℕ) :
     Answer K × ℕ :=
   if replayReady rounds depth root then localMotion F a p rounds N root q x else (none, x)
+
+/-- A local no-op preserves the cursor for every replayed root. -/
+theorem checkedLocalMotion_nop (F : PairedTimeLayerFamily enc) (a : α)
+    (p : EstimatorParams) (rounds N depth : ℕ) (root : Context m) (x : ℕ) :
+    checkedLocalMotion F a p rounds N depth root (Query.nop : Query K) x = (none, x) := by
+  unfold checkedLocalMotion
+  split <;> rfl
 
 /-- A state-reading leaf can execute checked motion with an arbitrary replayed
 root. Rejected roots leave the cursor in place before any motion. -/

@@ -217,6 +217,26 @@ noncomputable def rawProc (K : ℕ) :
     RawProc (encQuery K) (encFinite Request) (encReply K) (encAnswer K) :=
   (controller K).comap guardedPlan (guardedPlan_inSpace K)
 
+/-- At a no-op, the guarded controller cannot save a source-guard request. -/
+theorem nop_saves {K : ℕ} {z : (rawProc K).Z} {r : Request}
+    (saved : (rawProc K).Saves .nop z r) : r ≠ .guard := by
+  rintro rfl
+  obtain ⟨⟨phase, answer⟩, asked⟩ : ∃ state : Phase × Option (Bool ⊕ Answer K),
+      view ((false, none), state) = .inl (z, .guard) := saved
+  cases phase with
+  | start | move | undo => cases asked
+  | guard =>
+    change finish (if guardReply answer then .recovered else .ask .undo .undo)
+      ((false, none), .guard, answer) = .inl (z, .guard) at asked
+    split at asked <;> cases asked
+
+/-- The guarded no-op uses the local no-op reply and preserves the state. -/
+theorem runsTo_nop {K : ℕ} {S : Type} (o : Request → S → (Bool ⊕ Answer K) × S)
+    (s : S) (move : o .move s = (.inr none, s)) :
+    (rawProc K).RunsTo .nop o ((rawProc K).start .nop, none) s (none, s) := by
+  apply RawProc.RunsTo.comap (k := controller K) (guardedPlan_inSpace K)
+  exact runsTo_unguarded o s (none, s) move
+
 /-- A suspended guarded query contributes only a finite phase and a finite tag. -/
 theorem rawProc_charge (K : ℕ) :
     ∃ C : ℕ, ∀ (z : (rawProc K).Z) (r : Request),
