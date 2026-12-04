@@ -371,8 +371,8 @@ theorem backwardOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B ↪
   intro tour routed h
   exact motionOnStack_runsTo (sourceAddress_space K) h
 
-/-- The guarded stack tallies only the later siblings and preserves the word,
-cursor and memory, even when reaching the saturation count. -/
+/-- The guarded stack counts the later marks of the original forward edge, with
+only the enclosing trail. It restores all shared registers at saturation as well. -/
 theorem siblingTallyOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
     {m K : ℕ}
     (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
@@ -381,21 +381,25 @@ theorem siblingTallyOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B
     (nonempty : frames ≠ []) (chosen : Option (Fin K))
     (henv : child.context.ValidEnvironment) (hgroup : child.context.ValidGroup)
     (hkind : ∀ r ∈ child.context.row, r.task.kind.depth rounds ≤ depth)
-    (read : Context m → TerminalFrame → ℕ → Option ℕ) (exposed : ℕ × Node K → Bool)
+    (read : Context m → TerminalFrame → ℕ → Option ℕ) (exposed : ℕ × Option TerminalFrame → Bool)
+    (inner : List TerminalFrame) (leaf : TerminalFrame) (recovered : List (Option (Fin K)))
+    (hlen : recovered.length = inner.length) (h : ℕ) (hcover : frames.length ≤ h)
     (word x : ℕ) (memory : C) :
     let run := siblingTallyOnStack (eq := eq) (eb := eb) p m K rounds N F.dIn depth hN hdepth
       chosen
+    let showAddress (u : ℕ × Node K) := exposed (u.1, retainedAddress u.2)
     let full := (graph p rounds N child.context motion.left motion.back F input).guardSteps
-      (exposedSourceGuard p rounds N child.context read exposed)
-    let root : ℕ × Node K := (x, atSource ⟨frames, ⟨0, 0⟩⟩ [])
-    let siblings := (Tour.after (.entry chosen) (full.order true root.2)).flatMap fun i =>
-      (full.pre root i).elim [] (full.marks true frames.length)
+      (exposedSourceGuard p rounds N child.context read showAddress)
+    let whole : ExactOrigin := ⟨inner ++ frames, leaf⟩
+    let siblings := full.laterMarks h (x, atSource whole (chosen :: recovered))
+      (x, atSource whole recovered)
     run.RunsTo (child, frames) (sourceStackOracle (Q := Q) (B := B) (transitionReply full))
       (run.start (child, frames), none) (word, x, memory)
       (some (.inl (min (K + 1) siblings.length)), word, x, memory) := by
-  intro run full root siblings
+  intro run showAddress full whole siblings
+  let short : ExactOrigin := ⟨frames, ⟨0, 0⟩⟩
   let cut := siblingGraph p rounds N child.context motion.left motion.back F input
-    read exposed chosen
+    read showAddress chosen
   have router : (fun q => transitionReply full (siblingMotion chosen q)) = transitionReply cut := by
     funext q y
     rw [siblingGraph_reply]
@@ -403,14 +407,22 @@ theorem siblingTallyOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B
     split
     · rfl
     · exact transitionReply_def full .nop y
-  have h := siblingTallyProc_runsTo p rounds N depth hN hdepth F input motion child frames
-    nonempty chosen henv hgroup hkind read exposed x
+  have count : (cut.marks true (frames.length + 1) (x, atSource short [])).length =
+      siblings.length := siblingGraph_count_original p rounds N child.context motion.left
+    motion.back F input read exposed chosen inner short leaf recovered hlen nonempty h hcover x x
+  rw [siblingGraph_marks p rounds N child.context motion.left motion.back F input
+    read showAddress chosen short nonempty frames.length x] at count
+  let localMarks := (Tour.after (.entry chosen) (full.order true (atSource short []))).flatMap
+    fun i => (full.pre (x, atSource short []) i).elim [] (full.marks true frames.length)
+  have native := siblingTallyProc_runsTo p rounds N depth hN hdepth F input motion child frames
+    nonempty chosen henv hgroup hkind read showAddress x
   change (siblingTallyProc p m K rounds N F.dIn depth hN hdepth).RunsTo (child, frames)
-    (transitionReply cut) _ x (some (.inl (min (K + 1) siblings.length)), x) at h
-  rw [← router] at h
+    (transitionReply cut) _ x (some (.inl (min (K + 1) localMarks.length)), x) at native
+  have hcount : localMarks.length = siblings.length := count
+  rw [hcount, ← router] at native
   have route := budget_comp_linear (siblingMotion_space chosen)
     (snd (encSiblingTallyInput m K) (encQuery K))
-  exact motionOnStack_runsTo (budget_id (.refl _)) (RawProc.RunsTo.mapAsk route h)
+  exact motionOnStack_runsTo (budget_id (.refl _)) (RawProc.RunsTo.mapAsk route native)
 
 /-- Tagging the backward requests adds only the common source tag. The saved
 traversal frame and framed request fit a linear bound in the child clock. -/

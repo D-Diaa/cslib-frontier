@@ -638,6 +638,34 @@ example :
       guarded.step (true, .start 1) = none := by
   decide
 
+-- The first and last edges each have one later start. The middle edge has none.
+example :
+    let move : Move Unit := ⟨fun p s => some (p, s), fun p s => some (p, s)⟩
+    let word (p : ℕ) := if p = 2 then [1] else [0]
+    let t := tour 3 1 word move
+    let start : Unit × Node := ((), .start 0)
+    let path : List (Unit × Node) := [((), .rdy [0]), ((), .got 0 []), ((), .rdy [])]
+    let blocks := (start :: path).zipWith (t.laterMarks 6) path
+    let tally := (blocks.map (fun b => min 1 b.length)).foldl (fun a n => min 1 (a + n)) 0
+    blocks.map List.length = [1, 0, 1] ∧ tally = 1 ∧
+      ∃ before after, t.marks true 6 ((), .rdy []) = before ++ start :: after ∧
+        min 1 after.length = tally := by
+  intro move word t start path blocks tally
+  have valid : move.Valid 3 (fun _ => True) := by
+    constructor <;> intro p q x y hp _ h <;> cases h <;> exact ⟨hp, trivial, rfl⟩
+  have words (p : ℕ) (_ : p < 3) : (word p).length ≤ 1 ∧ ∀ c ∈ word p, c < 3 := by
+    by_cases h : p = 2 <;> simp [word, h]
+  have legal : Legal' 3 1 start.2 := by
+    change 0 < 3
+    decide
+  have walk : (start :: path).IsChain fun a b => t.step a = some b :=
+    .cons_cons rfl (.cons_cons rfl (.cons_cons rfl (.singleton _)))
+  have height : t.Below 6 (path.getLastD start) :=
+    Tour.Below.mono t (below_rdy (m := 1) (word := word) (y := ()) valid trivial) (by decide)
+  obtain ⟨before, after, ordered, capped⟩ :=
+    (sound valid words).marks_chain_tally 1 legal trivial rfl walk height
+  exact ⟨by decide, by decide, before, after, ordered, capped.symm⟩
+
 private theorem twoPortTour_reach (x : Bool) (p : ℕ) :
     twoPortTour.Reach (x, .start p) (moveAtPort p x, .rdy []) := by
   have hp : twoPortTour.Reach (x, .start p) (x, .rdy [p]) := .tail .refl rfl

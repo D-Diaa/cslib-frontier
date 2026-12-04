@@ -11642,13 +11642,15 @@ private theorem childOrdinalCheck_append (inner : List TerminalFrame) (o : Exact
 
 /-- In a predecessor scan at a source node, the already traversed inner records
 and their tokens can be erased. Ordered marks retain the same cursor and outer
-address, including when the scan starts after the candidate used for descent. -/
+address, including when the scan starts after the candidate used for descent.
+The exposure predicate sees only the cursor and producing address. -/
 theorem retainedGraph_outer_marks (read : Context m → TerminalFrame → ℕ → Option ℕ)
-    (inner : List TerminalFrame) (o : ExactOrigin) (leaf : TerminalFrame)
-    (recovered : List (Option (Fin K))) (hlen : recovered.length = inner.length)
-    (hne : o.stack ≠ []) (b : Bool) (h x : ℕ) (ts : List (Option (Fin K))) :
-    let g := retainedGraph p rounds N root left back F a read
+    (exposed : ℕ × Option TerminalFrame → Bool) (inner : List TerminalFrame) (o : ExactOrigin)
+    (leaf : TerminalFrame) (recovered : List (Option (Fin K)))
+    (hlen : recovered.length = inner.length) (hne : o.stack ≠ [])
+    (b : Bool) (h x : ℕ) (ts : List (Option (Fin K))) :
     let key (u : ℕ × Node K) := (u.1, retainedAddress u.2)
+    let g := (G).guardSteps (exposedSourceGuard p rounds N root read (exposed ∘ key))
     let whole := (x, atSource ⟨inner ++ o.stack, leaf⟩ (ts ++ recovered))
     let trimmed := (x, atSource o ts)
     (g.marks b h whole).map key = (g.marks b h trimmed).map key ∧
@@ -11657,8 +11659,9 @@ theorem retainedGraph_outer_marks (read : Context m → TerminalFrame → ℕ �
           (g.pre whole j).elim [] (g.marks b h)).map key =
         ((Tour.after i (g.order b trimmed.2)).flatMap fun j =>
           (g.pre trimmed j).elim [] (g.marks b h)).map key := by
-  let g := retainedGraph p rounds N root left back F a read
   let key (u : ℕ × Node K) := (u.1, retainedAddress u.2)
+  let accept := exposedSourceGuard p rounds N root read (exposed ∘ key)
+  let g := (G).guardSteps accept
   let extended : ExactOrigin := ⟨inner ++ o.stack, leaf⟩
   let whole (x : ℕ) (ts : List (Option (Fin K))) := (x, atSource extended (ts ++ recovered))
   let trimmed (x : ℕ) (ts : List (Option (Fin K))) := (x, atSource o ts)
@@ -11685,14 +11688,14 @@ theorem retainedGraph_outer_marks (read : Context m → TerminalFrame → ℕ �
     cases b <;> simp only [Tour.Control.order, control, cands_atSource, lt]
   have motionPre (x : ℕ) (u : ExactOrigin) (ls : List (Option (Fin K)))
       (i : TerminalTour.Candidate) : g.pre (x, atSource u ls) (.motion i) = none := by
-    change ((G).pre (x, atSource u ls) (.motion i)).filter _ = _
+    change ((G).pre (x, atSource u ls) (.motion i)).filter accept = _
     rw [motionPre_atSource p rounds N root left back F a, Option.filter_none]
   have entryPre (x : ℕ) (u : ExactOrigin) (ls : List (Option (Fin K))) (i : Option (Fin K)) :
       g.pre (x, atSource u ls) (.entry i) =
         ((recover p rounds N root back u ls.length i x).filter
-          (fun y => matchesChild p rounds N root read (y, atSource u (i :: ls)))).map
+          (fun y => accept (y, atSource u (i :: ls)))).map
           (fun y => (y, atSource u (i :: ls))) := by
-    change ((G).pre (x, atSource u ls) (.entry i)).filter _ = _
+    change ((G).pre (x, atSource u ls) (.entry i)).filter accept = _
     rw [entryPre_atSource p rounds N root left back F a, Option.filter_map]
     rfl
   have entry (x ts i) : ∃ v : Option ℕ,
@@ -11708,13 +11711,17 @@ theorem retainedGraph_outer_marks (read : Context m → TerminalFrame → ℕ �
       rw [show extended = ⟨inner ++ o.stack, leaf⟩ from rfl, childOrdinalCheck_append p rounds
         N root inner o leaf recovered ts hlen i]
       rfl
+    have guard (y : ℕ) : accept (whole y (i :: ts)) = accept (trimmed y (i :: ts)) := by
+      change (matchesChild p rounds N root read (whole y (i :: ts)) &&
+        (!g.mark (whole y (i :: ts)).2 || exposed (key (whole y (i :: ts))))) = _
+      rw [hg, hmark, hkey]
+      rfl
     let v := (recover p rounds N root back o ts.length i x).filter
-      (fun y => matchesChild p rounds N root read (trimmed y (i :: ts)))
+      (fun y => accept (trimmed y (i :: ts)))
     refine ⟨v, ?_, ?_⟩
     · change g.pre (x, atSource extended (ts ++ recovered)) (.entry i) = _
-      rw [entryPre, hr, show (fun y => matchesChild p rounds N root read
-        (y, atSource extended (i :: (ts ++ recovered)))) =
-        (fun y => matchesChild p rounds N root read (trimmed y (i :: ts))) from funext hg]
+      rw [entryPre, hr, show (fun y => accept (y, atSource extended (i :: (ts ++ recovered)))) =
+        (fun y => accept (trimmed y (i :: ts))) from funext guard]
       rfl
     · exact entryPre x o ts i
   have scan {h : ℕ} (agree : ∀ x ts, (g.marks b h (whole x ts)).map key =
@@ -12052,6 +12059,33 @@ theorem siblingGraph_marks (read : Context m → TerminalFrame → ℕ → Optio
         · exact agree h y [i] (List.cons_ne_nil _ _)
         · rfl
       · simp only [ite_eq_right ha, Option.filter_none, Option.elim_none, ite_self]
+
+/-- The compact sibling tally counts the original path's later marks. Exposure
+reads the cursor and producing address, which survive trimming. The original
+tour may use a larger height bound than the compact scan. -/
+theorem siblingGraph_count_original (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Option TerminalFrame → Bool) (chosen : Option (Fin K))
+    (inner : List TerminalFrame) (o : ExactOrigin) (leaf : TerminalFrame)
+    (recovered : List (Option (Fin K))) (hlen : recovered.length = inner.length)
+    (hne : o.stack ≠ []) (h : ℕ) (hcover : o.stack.length ≤ h) (x y : ℕ) :
+    let showAddress (u : ℕ × Node K) := exposed (u.1, retainedAddress u.2)
+    let full := (G).guardSteps (exposedSourceGuard p rounds N root read showAddress)
+    let cut := siblingGraph p rounds N root left back F a read showAddress chosen
+    let whole : ExactOrigin := ⟨inner ++ o.stack, leaf⟩
+    (cut.marks true (o.stack.length + 1) (y, atSource o [])).length =
+      (full.laterMarks h (x, atSource whole (chosen :: recovered))
+        (y, atSource whole recovered)).length := by
+  intro showAddress full cut whole
+  have covered := siblingGraph_below p rounds N root left back F a read showAddress chosen o y
+  rw [← covered.marks_eq (Nat.succ_le_succ hcover) true, siblingGraph_marks
+    p rounds N root left back F a read showAddress chosen o hne h y]
+  have afterTrim := (retainedGraph_outer_marks p rounds N root left back F a read exposed
+    inner o leaf recovered hlen hne true h y []).2 (.entry chosen)
+  have len := congrArg List.length afterTrim
+  simp only [List.length_map] at len
+  change ((Tour.after (.entry chosen) (full.order true (atSource o []))).flatMap fun i =>
+    (full.pre (y, atSource o []) i).elim [] (full.marks true h)).length = _
+  exact len.symm
 
 include inverse in
 /-- At one source and selected address, completion marks have the same recovered node

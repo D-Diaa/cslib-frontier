@@ -13,6 +13,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Inductive
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+import CslibFrontier.Foundations.Data.List.Fold
+import Mathlib.Data.List.Chain
 import Mathlib.Data.List.Flatten
 
 /-!
@@ -47,6 +49,7 @@ part of the state that is not shared, a candidate, two counters and a phase.
 * `Turing.MultiTapeTM.Tour.Oracle.runsTo_up`, `Turing.MultiTapeTM.Tour.Oracle.runsTo_down`
   and `Turing.MultiTapeTM.Tour.Oracle.runsTo_down_none`: the searches with oracle answers.
 * `Turing.MultiTapeTM.Tour.Oracle.runsTo_tally`: a saturated count restores the last state.
+* `Turing.MultiTapeTM.Tour.Sound.marks_chain`: the later marks split along the forward path.
 
 ## References
 
@@ -675,6 +678,25 @@ theorem Sound.seg {C : Type} {R : C → C → Prop} {N : ℕ} (hrefl : ∀ x, R 
       .nil fun r hr hN => henter y r hP hQ hr hN hm
       simpa using h₀.append htrans (key _ [] rfl)
 
+/-- Once a height covers the predecessor tree, extra height leaves its ordered marks unchanged. -/
+theorem Below.marks_eq {h H : ℕ} {y : σ × κ} (hb : t.Below h y) (hle : h ≤ H) (b : Bool) :
+    t.marks b H y = t.marks b h y := by
+  induction h generalizing H y with
+  | zero => exact hb.elim
+  | succ h ih =>
+    cases H with
+    | zero => omega
+    | succ H =>
+      by_cases marked : t.mark y.2 = true
+      · simp only [marks, marked, ↓reduceIte]
+      · simp only [marks, marked]
+        apply List.flatMap_congr
+        intro i hi
+        cases hp : t.pre y i with
+        | none => rfl
+        | some x =>
+          exact ih (hb.resolve_left marked i (Control.mem_order.mp hi) x hp) (by omega)
+
 /-- A run of the program. -/
 @[expose] def Reach (t : Tour σ κ ι φ β) : σ × κ → σ × κ → Prop :=
   Relation.ReflTransGen fun x y => t.step x = some y
@@ -700,6 +722,115 @@ theorem Reach.unique {x y z : σ × κ} (h : t.Reach x y) (h' : t.Reach x z) (hy
   · rcases h.cases_head with h | ⟨w, hw, -⟩
     · exact h.symm
     · simp [hz] at hw
+
+section LaterMarks
+
+variable [DecidableEq ι]
+
+/-- The ordered marks of predecessor branches after the edge from `x` to `y`. -/
+@[expose] def laterMarks (t : Tour σ κ ι φ β) (h : ℕ) (x y : σ × κ) : List (σ × κ) :=
+  (after (t.idx x.2) (t.order true y.2)).flatMap fun i => (t.pre y i).elim [] (t.marks true h)
+
+omit [DecidableEq ι] in
+private theorem Sound.below_of_step (ht : t.Sound P Q) {h : ℕ} {x y : σ × κ}
+    (hP : P x.2) (hQ : Q x.1) (hs : t.step x = some y) (hb : t.Below h y) :
+    t.Below h x := by
+  cases h with
+  | zero => exact hb.elim
+  | succ h =>
+    obtain ⟨hi, hp⟩ := ht.pre_eq hP hQ hs
+    have hm : ¬ t.mark y.2 = true := fun hm => by simp [ht.mark_cands hm] at hi
+    exact Tour.Below.mono t (hb.resolve_left hm _ hi _ hp) (Nat.le_succ h)
+
+omit [DecidableEq ι] in
+private theorem Sound.below_of_reach (ht : t.Sound P Q) {h : ℕ} {x y : σ × κ}
+    (hP : P x.2) (hQ : Q x.1) (hr : t.Reach x y) (hb : t.Below h y) :
+    t.Below h x := by
+  induction hr with
+  | refl => exact hb
+  | @tail w z hw hs ih =>
+    obtain ⟨hPw, hQw⟩ := ht.reach_legal hw hP hQ
+    exact ih (ht.below_of_step hPw hQw hs hb)
+
+/-- The marks visiting the predecessor `x` form one block, followed by the later branches. -/
+theorem Sound.marks_step (ht : t.Sound P Q) {h : ℕ} {x y : σ × κ}
+    (hP : P x.2) (hQ : Q x.1) (hs : t.step x = some y) (hb : t.Below h y) :
+    ∃ before, t.marks true h y = before ++ t.marks true h x ++ t.laterMarks h x y := by
+  obtain ⟨hi, hp⟩ := ht.pre_eq hP hQ hs
+  have hm : ¬ t.mark y.2 = true := fun hm => by simp [ht.mark_cands hm] at hi
+  obtain ⟨before, after, order⟩ := List.mem_iff_append.mp ((Control.mem_order (b := true)).mpr hi)
+  have disjoint := ht.nodup_order true y.2
+  rw [order, List.nodup_append] at disjoint
+  have absent : t.idx x.2 ∉ before := fun hi =>
+    disjoint.2.2 _ hi _ (List.mem_cons_self ..) rfl
+  refine ⟨before.flatMap fun i => (t.pre y i).elim [] (t.marks true h), ?_⟩
+  rw [← hb.marks_eq (Nat.le_succ h) true, marks, ite_eq_right hm, order, List.flatMap_append,
+    List.flatMap_cons, hp, Option.elim_some, laterMarks, order, after_append absent,
+    List.append_assoc]
+
+/-- At the end of a path from a marked start, its reverse position is the size of the
+later branches, concatenated in forward path order. -/
+theorem Sound.marks_chain (ht : t.Sound P Q) {h : ℕ} {x : σ × κ} {path : List (σ × κ)}
+    (hP : P x.2) (hQ : Q x.1) (marked : t.mark x.2 = true)
+    (hc : (x :: path).IsChain fun u v => t.step u = some v)
+    (hb : t.Below h (path.getLastD x)) :
+    ∃ before, t.marks true h (path.getLastD x) =
+      before ++ x :: ((x :: path).zipWith (t.laterMarks h) path).flatten := by
+  have block : ∀ (path : List (σ × κ)) (u : σ × κ),
+      P u.2 → Q u.1 → ((u :: path).IsChain fun v w => t.step v = some w) →
+      t.Below h (path.getLastD u) →
+      ∃ before, t.marks true h (path.getLastD u) =
+        before ++ t.marks true h u ++ ((u :: path).zipWith (t.laterMarks h) path).flatten := by
+    intro path
+    induction path with
+    | nil =>
+      intro u _ _ _ _
+      exact ⟨[], by simp⟩
+    | cons v path ih =>
+      intro u hPu hQu chain below
+      obtain ⟨step, rest⟩ := List.isChain_cons_cons.mp chain
+      have last : (v :: path).getLastD u = path.getLastD v := by rw [List.getLastD_cons]
+      rw [last] at below ⊢
+      have reach : t.Reach v (path.getLastD v) :=
+        List.relationReflTransGen_of_exists_isChain_cons path rest (List.getLast_eq_getLastD _)
+      obtain ⟨hPv, hQv⟩ := ht.step_legal hPu hQu step
+      have bv := ht.below_of_reach hPv hQv reach below
+      obtain ⟨head, hv⟩ := ht.marks_step hPu hQu step bv
+      obtain ⟨tail, ht⟩ := ih v hPv hQv rest below
+      refine ⟨tail ++ head, ?_⟩
+      rw [ht, hv, List.zipWith_cons_cons, List.flatten_cons]
+      simp only [List.append_assoc]
+  have reach : t.Reach x (path.getLastD x) :=
+    List.relationReflTransGen_of_exists_isChain_cons path hc (List.getLast_eq_getLastD _)
+  have hx : t.marks true h x = [x] := by
+    have bx := ht.below_of_reach hP hQ reach hb
+    cases h with
+    | zero => exact bx.elim
+    | succ h => simp only [marks, marked, ↓reduceIte]
+  obtain ⟨before, he⟩ := block path x hP hQ hc hb
+  exact ⟨before, by simpa only [hx, List.append_assoc, List.singleton_append] using he⟩
+
+/-- Capping each sibling count and each addition gives the capped reverse
+position. A caller can accumulate the tally without retaining the individual counts. -/
+theorem Sound.marks_chain_tally (ht : t.Sound P Q) (cap : ℕ) {h : ℕ}
+    {x : σ × κ} {path : List (σ × κ)} (hP : P x.2) (hQ : Q x.1) (marked : t.mark x.2 = true)
+    (hc : (x :: path).IsChain fun u v => t.step u = some v)
+    (hb : t.Below h (path.getLastD x)) :
+    let blocks := (x :: path).zipWith (t.laterMarks h) path
+    let tally := (blocks.map (fun b => min cap b.length)).foldl (fun a n => min cap (a + n)) 0
+    ∃ before after, t.marks true h (path.getLastD x) = before ++ x :: after ∧
+      tally = min cap after.length := by
+  intro blocks tally
+  obtain ⟨before, marks⟩ := ht.marks_chain hP hQ marked hc hb
+  refine ⟨before, blocks.flatten, marks, ?_⟩
+  have capAdd (a : ℕ) (b : List (σ × κ)) :
+      min cap (a + min cap b.length) = min cap (a + b.length) := by omega
+  change (blocks.map (fun b => min cap b.length)).foldl (fun a n => min cap (a + n)) 0 = _
+  rw [List.foldl_map]
+  simp only [capAdd, List.foldl_min_add_eq cap List.length (Nat.zero_le _), List.length_flatten,
+    Nat.zero_add]
+
+end LaterMarks
 
 theorem Sound.mem_marks (ht : t.Sound P Q) {b : Bool} {h : ℕ} {x y : σ × κ} (hP : P y.2)
     (hQ : Q y.1) (hx : x ∈ t.marks b h y) :
