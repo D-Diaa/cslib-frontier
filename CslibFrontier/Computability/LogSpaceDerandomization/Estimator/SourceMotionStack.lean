@@ -248,6 +248,28 @@ def backwardOnStack {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
   motionOnStack (backwardSourceProc p m K rounds N ports depth hN hdepth) sourceAddress
     (sourceAddress_space K)
 
+private def siblingMotion {K : ℕ} (chosen : Option (Fin K)) (q : Query K) : Query K :=
+  if siblingQueryAllowed chosen q then q else .nop
+
+private theorem siblingMotion_space {K : ℕ} (chosen : Option (Fin K)) :
+    ComputableInSpace (siblingMotion chosen) (encQuery K) (encQuery K)
+      fun q => (encQuery K q).length := by
+  let q := budget_id (enc := encQuery K) (.refl _)
+  have allowed := budget_comp_linear (siblingQueryAllowed_inSpace K)
+    (budget_prod (budget_const chosen) q)
+  exact budget_ite allowed q (budget_const (Query.nop : Query K))
+
+/-- Run the suffix count with ordinary guarded motion calls. Requests at the
+cut, including the shortened root's exact step, become no-ops. -/
+def siblingTallyOnStack {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    (p : EstimatorParams) (m K rounds N ports depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) (chosen : Option (Fin K)) :
+    RawProc (encSiblingTallyInput m K) (encCall eq K) (encStackReply eb K) (encAnswer K) :=
+  let tally := siblingTallyProc p m K rounds N ports depth hN hdepth
+  let route := budget_comp_linear (siblingMotion_space chosen)
+    (snd (encSiblingTallyInput m K) (encQuery K))
+  motionOnStack (tally.mapAsk (siblingMotion chosen ∘ Prod.snd) route) id (budget_id (.refl _))
+
 private def cursorOracle {A Q : Type} (C : Type) (oracle : Q → ℕ → A × ℕ)
     (q : Q) (registers : ℕ × ℕ × C) : A × ℕ × ℕ × C :=
   let (word, x, memory) := registers
@@ -348,6 +370,47 @@ theorem backwardOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B ↪
       ((Tour.answerNode (some answer)).bind retainedAddress, word, y, memory) := by
   intro tour routed h
   exact motionOnStack_runsTo (sourceAddress_space K) h
+
+/-- The guarded stack tallies only the later siblings and preserves the word,
+cursor and memory, even when reaching the saturation count. -/
+theorem siblingTallyOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    {m K : ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α)
+    (motion : PairedRowMotion m K) (child : PairedChild m K) (frames : List TerminalFrame)
+    (nonempty : frames ≠ []) (chosen : Option (Fin K))
+    (henv : child.context.ValidEnvironment) (hgroup : child.context.ValidGroup)
+    (hkind : ∀ r ∈ child.context.row, r.task.kind.depth rounds ≤ depth)
+    (read : Context m → TerminalFrame → ℕ → Option ℕ) (exposed : ℕ × Node K → Bool)
+    (word x : ℕ) (memory : C) :
+    let run := siblingTallyOnStack (eq := eq) (eb := eb) p m K rounds N F.dIn depth hN hdepth
+      chosen
+    let full := (graph p rounds N child.context motion.left motion.back F input).guardSteps
+      (exposedSourceGuard p rounds N child.context read exposed)
+    let root : ℕ × Node K := (x, atSource ⟨frames, ⟨0, 0⟩⟩ [])
+    let siblings := (Tour.after (.entry chosen) (full.order true root.2)).flatMap fun i =>
+      (full.pre root i).elim [] (full.marks true frames.length)
+    run.RunsTo (child, frames) (sourceStackOracle (Q := Q) (B := B) (transitionReply full))
+      (run.start (child, frames), none) (word, x, memory)
+      (some (.inl (min (K + 1) siblings.length)), word, x, memory) := by
+  intro run full root siblings
+  let cut := siblingGraph p rounds N child.context motion.left motion.back F input
+    read exposed chosen
+  have router : (fun q => transitionReply full (siblingMotion chosen q)) = transitionReply cut := by
+    funext q y
+    rw [siblingGraph_reply]
+    change transitionReply full (if siblingQueryAllowed chosen q then q else .nop) y = _
+    split
+    · rfl
+    · exact transitionReply_def full .nop y
+  have h := siblingTallyProc_runsTo p rounds N depth hN hdepth F input motion child frames
+    nonempty chosen henv hgroup hkind read exposed x
+  change (siblingTallyProc p m K rounds N F.dIn depth hN hdepth).RunsTo (child, frames)
+    (transitionReply cut) _ x (some (.inl (min (K + 1) siblings.length)), x) at h
+  rw [← router] at h
+  have route := budget_comp_linear (siblingMotion_space chosen)
+    (snd (encSiblingTallyInput m K) (encQuery K))
+  exact motionOnStack_runsTo (budget_id (.refl _)) (RawProc.RunsTo.mapAsk route h)
 
 /-- Tagging the backward requests adds only the common source tag. The saved
 traversal frame and framed request fit a linear bound in the child clock. -/

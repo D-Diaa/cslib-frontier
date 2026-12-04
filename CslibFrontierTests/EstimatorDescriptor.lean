@@ -2693,3 +2693,19 @@ example :
   rw [hsuccess] at success
   rw [hreject] at reject
   exact ⟨success, reject⟩
+
+open ForwardTerminal Turing.MultiTapeTM in
+-- A shortened root has no exact move. The suffix skips the chosen port and
+-- earlier ports at the root, but does not skip candidates inside a sibling.
+example :
+    let o : ExactOrigin := ⟨[⟨1, 13⟩, ⟨0, 4⟩], ⟨0, 0⟩⟩
+    let root : SourceTour.Node 3 := SourceTour.atSource o []
+    let child : SourceTour.Node 3 := SourceTour.atSource o [some 2]
+    let allowed := SourceTour.siblingQueryAllowed (some 1 : Option (Fin 3))
+    allowed (.step root) = false ∧
+      allowed (.pre root (.entry none)) = false ∧
+      allowed (.pre root (.entry (some 1))) = false ∧
+      allowed (.pre root (.entry (some 2))) = true ∧
+      allowed (.pre child (.entry none)) = true ∧
+      allowed (.step child) = true := by
+  decide +kernel

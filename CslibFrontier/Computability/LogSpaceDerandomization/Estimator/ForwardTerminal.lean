@@ -9134,6 +9134,20 @@ private theorem mem_entry_atSource (o : ExactOrigin) (ts : List (Option (Fin K))
     change Candidate.entry i ∈ (if (j :: ts).length < o.stack.length then indices K else []) ↔ _
     split <;> simp_all [mem_indices]
 
+private theorem entryPre_atSource (x : ℕ) (o : ExactOrigin)
+    (ts : List (Option (Fin K))) (i : Option (Fin K)) :
+    (G).pre (x, atSource o ts) (.entry i) =
+      (recover p rounds N root back o ts.length i x).map
+        (fun y => (y, atSource o (i :: ts))) := by
+  change (sourcePart (atSource o ts)).bind _ = _
+  rw [sourcePart_atSource]
+  rfl
+
+private theorem motionPre_atSource (x : ℕ) (o : ExactOrigin)
+    (ts : List (Option (Fin K))) (i : TerminalTour.Candidate) :
+    (G).pre (x, atSource o ts) (.motion i) = none := by
+  cases ts <;> rfl
+
 private theorem legal_atSource {o : ExactOrigin} {ts : List (Option (Fin K))}
     (ho : LegalMotion (.source o)) (ht : ts.length ≤ o.stack.length) :
     LegalSource (atSource o ts) := by
@@ -9420,12 +9434,7 @@ private theorem below_atSource (o : ExactOrigin) (ts : List (Option (Fin K))) (x
     | motion i =>
       exact False.elim (not_mem_motion_atSource p rounds N root left back F a o ts i hi)
     | entry i =>
-      change (sourcePart (atSource o ts)).bind (fun (b, us) =>
-        (recover p rounds N root back b us.length i x).map
-          (fun y => (y, Node.source b (i :: us)))) = _ at h
-      rw [sourcePart_atSource, Option.bind_some] at h
-      change (recover p rounds N root back o ts.length i x).map
-        (fun y => (y, Node.source o (i :: ts))) = _ at h
+      rw [entryPre_atSource p rounds N root left back F a] at h
       obtain ⟨z, hz, hh⟩ := Option.map_eq_some_iff.mp h
       cases hh
       have hc := recover_bound p rounds N root back hz
@@ -9514,9 +9523,9 @@ theorem transitionReply_def (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answ
     | .pre k i => (g.pre (x, k) i).elim (none, x) fun (y, l) => (some (.inr l), y) := by
   cases q <;> rfl
 
-private theorem transitionReply_oracle
+private theorem transitionReply_oracle {P : Node K → Prop}
     (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K)) (h : g.toControl = (G).toControl) :
-    g.Oracle LegalSource (fun _ => True) (transitionReply g) := by
+    g.Oracle P (fun _ => True) (transitionReply g) := by
   have move (v : Option (ℕ × Node K)) (x : ℕ) :
       let r : Answer K × ℕ := v.elim (none, x) fun (y, k) => (some (.inr k), y)
       (Tour.answerNode (some r.1)).map (r.2, ·) = v ∧ (v = none → r.2 = x) := by
@@ -11676,14 +11685,15 @@ theorem retainedGraph_outer_marks (read : Context m → TerminalFrame → ℕ �
     cases b <;> simp only [Tour.Control.order, control, cands_atSource, lt]
   have motionPre (x : ℕ) (u : ExactOrigin) (ls : List (Option (Fin K)))
       (i : TerminalTour.Candidate) : g.pre (x, atSource u ls) (.motion i) = none := by
-    cases ls <;> rfl
+    change ((G).pre (x, atSource u ls) (.motion i)).filter _ = _
+    rw [motionPre_atSource p rounds N root left back F a, Option.filter_none]
   have entryPre (x : ℕ) (u : ExactOrigin) (ls : List (Option (Fin K))) (i : Option (Fin K)) :
       g.pre (x, atSource u ls) (.entry i) =
         ((recover p rounds N root back u ls.length i x).filter
           (fun y => matchesChild p rounds N root read (y, atSource u (i :: ls)))).map
           (fun y => (y, atSource u (i :: ls))) := by
-    simp only [g, retainedGraph, Tour.guardSteps, graph, pre, sourcePart_atSource,
-      Option.bind_some, Option.filter_map]
+    change ((G).pre (x, atSource u ls) (.entry i)).filter _ = _
+    rw [entryPre_atSource p rounds N root left back F a, Option.filter_map]
     rfl
   have entry (x ts i) : ∃ v : Option ℕ,
       g.pre (whole x ts) (.entry i) = v.map (fun y => whole y (i :: ts)) ∧
@@ -11738,6 +11748,310 @@ theorem retainedGraph_outer_marks (read : Context m → TerminalFrame → ℕ �
       (g.pre (whole x ts) j).elim [] (g.marks b h)).map key = _
   rw [horder]
   exact scan (agree h) x ts _
+
+-- The exact descriptor in the shortened origin is never used.
+private def sourceTrail (o : ExactOrigin) (k : Node K) : Prop :=
+  ∃ ts : List (Option (Fin K)), k = atSource o ts ∧ ts.length ≤ o.stack.length
+
+private def entersSource : Node K → Bool
+  | .source _ (_ :: _) => true
+  | _ => false
+
+include inverse in
+private theorem sourceTrail_sound (o : ExactOrigin) :
+    ((G).guardSteps fun x => entersSource x.2).Sound (sourceTrail o) (fun _ => True) := by
+  let g := (G).guardSteps fun x => entersSource x.2
+  have preEntry (x : ℕ) (ts : List (Option (Fin K))) (i : Option (Fin K)) :
+      g.pre (x, atSource o ts) (.entry i) =
+        (recover p rounds N root back o ts.length i x).map
+          (fun y => (y, atSource o (i :: ts))) := by
+    change ((G).pre (x, atSource o ts) (.entry i)).filter _ = _
+    rw [entryPre_atSource p rounds N root left back F a]
+    cases recover p rounds N root back o ts.length i x <;> rfl
+  have stepEntry (x : ℕ) (ts : List (Option (Fin K))) (i : Option (Fin K)) :
+      g.step (x, atSource o (i :: ts)) =
+        (enter p rounds N root left o ts.length i x).map (fun y => (y, atSource o ts)) := rfl
+  have preSpec {x y : ℕ} {u k : Node K} {i : Candidate K}
+      (hk : sourceTrail o k) (h : g.pre (x, k) i = some (y, u)) :
+      sourceTrail o u ∧ g.step (y, u) = some (x, k) ∧ g.idx u = i := by
+    obtain ⟨ts, rfl, _⟩ := hk
+    cases i with
+    | motion i =>
+      change ((G).pre (x, atSource o ts) (.motion i)).filter _ = _ at h
+      rw [motionPre_atSource p rounds N root left back F a, Option.filter_none] at h
+      cases h
+    | entry i =>
+      rw [preEntry] at h
+      obtain ⟨z, hz, eq⟩ := Option.map_eq_some_iff.mp h
+      cases eq
+      have hc := recover_bound p rounds N root back hz
+      have hs := (enter_eq_some_iff_recover p rounds N root left back inverse).mpr hz
+      rw [stepEntry, hs]
+      exact ⟨⟨i :: ts, rfl, Nat.succ_le_of_lt hc⟩, rfl, rfl⟩
+  have stepSpec {x y : ℕ} {k u : Node K} (hk : sourceTrail o k)
+      (h : g.step (x, k) = some (y, u)) :
+      sourceTrail o u ∧ g.idx k ∈ g.cands u ∧ g.pre (y, u) (g.idx k) = some (x, k) := by
+    obtain ⟨ts, rfl, hlen⟩ := hk
+    cases ts with
+    | nil => cases h
+    | cons i ts =>
+      rw [stepEntry] at h
+      obtain ⟨z, hz, eq⟩ := Option.map_eq_some_iff.mp h
+      cases eq
+      have hr := (enter_eq_some_iff_recover p rounds N root left back inverse).mp hz
+      have hc : ts.length < o.stack.length := hlen
+      refine ⟨⟨ts, rfl, hc.le⟩, (mem_entry_atSource p rounds N root left back F a o ts i).mpr hc,
+        ?_⟩
+      change g.pre (y, atSource o ts) (.entry i) = _
+      rw [preEntry, hr]
+      rfl
+  have hs := graph_sound p rounds N root left back F a inverse
+  refine ⟨fun hk _ _ h => (preSpec hk h).2, fun hk _ h => (stepSpec hk h).2,
+    fun hk _ _ h => ⟨(preSpec hk h).1, trivial⟩, fun hk _ h => ⟨(stepSpec hk h).1, trivial⟩,
+    hs.nodup, hs.mark_cands⟩
+
+-- A one-token node is a direct predecessor of the shortened root.
+private def afterSource (chosen : Option (Fin K)) : Node K → Bool
+  | .source _ [i] => decide (Candidate.entry i ∈ Tour.after (.entry chosen) (indices K))
+  | _ => true
+
+/-- Scan only the branches following the given incoming port at a source root.
+The root has no outgoing move, so the exact descriptor field is unused. -/
+noncomputable def siblingGraph (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (chosen : Option (Fin K)) :
+    Tour ℕ (Node K) (Candidate K) (Query K) (Answer K) :=
+  ((G).guardSteps fun x => entersSource x.2).guardSteps fun x =>
+    exposedSourceGuard p rounds N root read exposed x && afterSource chosen x.2
+
+/-- Reject a step from the shortened root and reject predecessors skipped by the
+suffix scan before calling the ordinary motion evaluator. -/
+def siblingQueryAllowed (chosen : Option (Fin K)) (q : Query K) : Bool :=
+  (guardedSource q).any fun k => entersSource k && afterSource chosen k
+
+private theorem siblingNodeAllowed_space (K : ℕ) :
+    let et := encOption (encFinite (Fin K))
+    let e := encPair et (encNode K)
+    ComputableInSpace (fun x => entersSource x.2 && afterSource x.1 x.2) e encBool
+      fun x => (e x).length := by
+  intro et e
+  let en := encNode K
+  have tokens := budget_optionGetD []
+    (budget_comp_linear (encNode_source_field1?_inSpace K) (snd et en))
+  have after : ComputableInSpace
+      (fun x : Option (Fin K) × Option (Fin K) =>
+        decide (Candidate.entry x.2 ∈ Tour.after (.entry x.1) (indices K)))
+      (encPair et et) encBool (fun x => (encPair et et x).length) := of_finite _
+  have one := budget_comp_linear after
+    (budget_prod (fst et en) (budget_headD none tokens))
+  refine (budget_ite (budget_isEmpty tokens) (budget_const false)
+    (budget_ite (budget_isEmpty (budget_tail tokens)) one (budget_const true))).of_enc_eq ?_
+  rintro ⟨chosen, k⟩
+  cases k with
+  | motion k => simp [encNode_source_field1?, entersSource]
+  | source o ts =>
+    cases ts with
+    | nil => rfl
+    | cons i ts => cases ts <;> rfl
+
+/-- The suffix restriction can be checked in linear space before any motion call. -/
+theorem siblingQueryAllowed_inSpace (K : ℕ) :
+    let et := encOption (encFinite (Fin K))
+    let e := encPair et (encQuery K)
+    ComputableInSpace (fun x => siblingQueryAllowed x.1 x.2) e encBool
+      fun x => (e x).length := by
+  intro et e
+  let eq := encQuery K
+  have node := budget_comp_linear (guardedSource_inSpace K) (snd et eq)
+  have test := optionElimSnd (budget_const (encIn := et) false) (siblingNodeAllowed_space K)
+  exact (budget_comp_linear test (budget_prod (fst et eq) node)).of_enc_eq fun ⟨t, q⟩ => by
+    unfold siblingQueryAllowed
+    dsimp only [Prod.fst, Prod.snd]
+    cases guardedSource q <;> rfl
+
+/-- The suffix guard is read from the query alone, before touching the cursor.
+Allowed queries use the ordinary exposed tour with the same child selections. -/
+theorem siblingGraph_reply (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (chosen : Option (Fin K)) (q : Query K) (x : ℕ) :
+    let g := (G).guardSteps (exposedSourceGuard p rounds N root read exposed)
+    transitionReply (siblingGraph p rounds N root left back F a read exposed chosen) q x =
+      if siblingQueryAllowed chosen q then transitionReply g q x else (none, x) := by
+  let accept := exposedSourceGuard p rounds N root read exposed
+  let permits (k : Node K) := entersSource k && afterSource chosen k
+  have guarded : siblingGraph p rounds N root left back F a read exposed chosen =
+      ((G).guardSteps accept).guardSteps (fun u => permits u.2) := by
+    unfold siblingGraph
+    rw [Tour.guardSteps_guardSteps, Tour.guardSteps_guardSteps]
+    congr 1
+    funext u
+    change (entersSource u.2 && (accept u && afterSource chosen u.2)) =
+      (accept u && (entersSource u.2 && afterSource chosen u.2))
+    rw [Bool.and_left_comm]
+  rw [guarded]
+  cases q with
+  | nop => rfl
+  | step k =>
+    change ((if permits k then ((G).guardSteps accept).step (x, k) else none).elim
+      ((none : Answer K), x) (fun (y, u) => (some (Sum.inr u), y))) =
+      if permits k then transitionReply ((G).guardSteps accept) (.step k) x else (none, x)
+    split <;> rfl
+  | pre k i =>
+    change ((((G).pre (x, k) i).filter accept).filter (fun u => permits u.2)).elim
+      ((none : Answer K), x) (fun (y, u) => (some (Sum.inr u), y)) =
+      if (predecessorSource k i).any permits then ((G).pre (x, k) i |>.filter accept).elim
+        ((none : Answer K), x) (fun (y, u) => (some (Sum.inr u), y)) else (none, x)
+    rcases hp : (G).pre (x, k) i with _ | ⟨y, u⟩
+    · split <;> rfl
+    · rcases predecessorSource_of_pre p rounds N root left back F a hp with source | ⟨none', hm⟩
+      · rw [source, Option.any_some, Option.filter_filter, Option.filter_some, Option.filter_some]
+        cases permits u <;> cases accept (y, u) <;> rfl
+      · have he : entersSource u = false := by
+          cases u with
+          | motion k => rfl
+          | source o ts => simp [sourcePart] at hm
+        rw [none', Option.any_none, Option.filter_filter, Option.filter_some]
+        simp only [permits, he, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+          Option.elim_none]
+
+private theorem siblingGraph_step_root (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (chosen : Option (Fin K)) (o : ExactOrigin) (x : ℕ) :
+    (siblingGraph p rounds N root left back F a read exposed chosen).step
+      (x, atSource o []) = none := by
+  change (if exposedSourceGuard p rounds N root read exposed (x, atSource o []) &&
+      afterSource chosen (atSource o []) then (none : Option (ℕ × Node K)) else none) = none
+  split <;> rfl
+
+private theorem siblingGraph_below (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (chosen : Option (Fin K)) (o : ExactOrigin) (x : ℕ) :
+    (siblingGraph p rounds N root left back F a read exposed chosen).Below
+      (o.stack.length + 1) (x, atSource o []) :=
+  Tour.Below.guardSteps _ _ (Tour.Below.guardSteps _ _
+    (below_atSource p rounds N root left back F a o [] x (by simp)))
+
+private theorem flatMap_after {ι β : Type} [DecidableEq ι] (f : ι → List β)
+    {xs : List ι} {i : ι} (h : i ∈ xs) (nd : xs.Nodup) :
+    (xs.flatMap fun j => if j ∈ Tour.after i xs then f j else []) =
+      (Tour.after i xs).flatMap f := by
+  obtain ⟨before, after, rfl⟩ := List.mem_iff_append.mp h
+  obtain ⟨_, ndTail, disjoint⟩ := List.nodup_append.mp nd
+  have absent : i ∉ before := fun hi => disjoint i hi i (List.mem_cons_self ..) rfl
+  rw [Tour.after_append absent, List.flatMap_append, List.flatMap_cons]
+  have dropped : (before.flatMap fun j => if j ∈ after then f j else []) = [] := by
+    apply List.flatMap_eq_nil_iff.mpr
+    intro j hj
+    exact ite_eq_right fun ha => disjoint j hj j (List.mem_cons_of_mem _ ha) rfl
+  rw [dropped, List.nil_append, ite_eq_right (List.nodup_cons.mp ndTail).1, List.nil_append]
+  exact List.flatMap_congr (fun j hj => ite_eq_left hj)
+
+/-- The guarded tally uses the suffix of the candidate order of the uncut graph.
+Each admitted child keeps all of its descendants and their original exposure tests. -/
+theorem siblingGraph_marks (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (chosen : Option (Fin K)) (o : ExactOrigin)
+    (hne : o.stack ≠ []) (h x : ℕ) :
+    let g := (G).guardSteps (exposedSourceGuard p rounds N root read exposed)
+    let cut := siblingGraph p rounds N root left back F a read exposed chosen
+    cut.marks true (h + 1) (x, atSource o []) =
+      (Tour.after (.entry chosen) (g.order true (atSource o []))).flatMap fun i =>
+        (g.pre (x, atSource o []) i).elim [] (g.marks true h) := by
+  let accept := exposedSourceGuard p rounds N root read exposed
+  let g := (G).guardSteps accept
+  let cut := siblingGraph p rounds N root left back F a read exposed chosen
+  have hpre (y : ℕ) (ts : List (Option (Fin K))) (i : Candidate K) :
+      cut.pre (y, atSource o ts) i =
+        (g.pre (y, atSource o ts) i).filter (fun u => afterSource chosen u.2) := by
+    change ((((G).pre (y, atSource o ts) i).filter
+      (fun z => entersSource z.2)).filter (fun z => accept z && afterSource chosen z.2)) =
+        (((G).pre (y, atSource o ts) i).filter accept).filter (fun z => afterSource chosen z.2)
+    cases i with
+    | motion i => rw [motionPre_atSource p rounds N root left back F a]; rfl
+    | entry i =>
+      rw [entryPre_atSource p rounds N root left back F a]
+      cases recover p rounds N root back o ts.length i y with
+      | none => rfl
+      | some z =>
+        change (some (z, atSource o (i :: ts))).filter
+            (fun v => accept v && afterSource chosen v.2) = _
+        rw [Option.filter_filter]
+        rfl
+  have agree (n : ℕ) : ∀ (y : ℕ) (ts : List (Option (Fin K))), ts ≠ [] →
+      cut.marks true n (y, atSource o ts) = g.marks true n (y, atSource o ts) := by
+    induction n with
+    | zero => intro y ts _; rfl
+    | succ n ih =>
+      intro y ts ht
+      rw [Tour.marks, Tour.marks]
+      change (if g.mark (atSource o ts) then [(y, atSource o ts)] else _) = _
+      split
+      · rfl
+      · change (g.order true (atSource o ts)).flatMap _ = _
+        congr 1
+        funext i
+        rw [hpre]
+        cases i with
+        | motion i =>
+          change (( (G).pre (y, atSource o ts) (.motion i)).filter accept |>.filter _).elim
+            [] (cut.marks true n) = _
+          simp only [g, Tour.guardSteps, motionPre_atSource p rounds N root left back F a,
+            Option.filter_none, Option.elim_none]
+        | entry i =>
+          change ((((G).pre (y, atSource o ts) (.entry i)).filter accept).filter _).elim []
+            (cut.marks true n) = (((G).pre (y, atSource o ts) (.entry i)).filter accept).elim [] _
+          rw [entryPre_atSource p rounds N root left back F a]
+          cases recover p rounds N root back o ts.length i y with
+          | none => rfl
+          | some z =>
+            cases ts with
+            | nil => exact (ht rfl).elim
+            | cons x ts =>
+              change ((some (z, atSource o (i :: x :: ts))).filter accept |>.filter _).elim [] _ = _
+              simp only [Option.map_some, Option.filter_some]
+              by_cases ha : accept (z, atSource o (i :: x :: ts)) = true
+              · simp only [ha, ↓reduceIte]
+                exact ih z (i :: x :: ts) (List.cons_ne_nil _ _)
+              · simp only [ite_eq_right ha, Option.filter_none, Option.elim_none]
+  have order : g.order true (atSource o []) = indices K := by
+    change (if o.stack.isEmpty then [] else indices K) = _
+    simp [hne]
+  have unmarked : g.mark (atSource o []) = false := by
+    cases hs : o.stack with
+    | nil => exact (hne hs).elim
+    | cons =>
+      change mark (atSource o ([] : List (Option (Fin K)))) = false
+      simp [mark, sourcePart_atSource, hs]
+  change cut.marks true (h + 1) (x, atSource o []) = _
+  rw [Tour.marks]
+  change (if g.mark (atSource o []) then _ else
+    (g.order true (atSource o [])).flatMap _) = _
+  rw [unmarked, ite_eq_right (by decide : ¬ false = true), order,
+    ← flatMap_after (fun i => (g.pre (x, atSource o []) i).elim [] (g.marks true h))
+      (mem_indices chosen) (indices_nodup K)]
+  congr 1
+  funext i
+  rw [hpre]
+  cases i with
+  | motion i =>
+    have hp : g.pre (x, atSource o []) (.motion i) = none := by
+      change ((G).pre (x, atSource o []) (.motion i)).filter accept = none
+      rw [motionPre_atSource p rounds N root left back F a, Option.filter_none]
+    rw [hp, Option.filter_none, Option.elim_none]
+    split <;> rfl
+  | entry i =>
+    change ((((G).pre (x, atSource o []) (.entry i)).filter accept).filter _).elim []
+      (cut.marks true h) = if _ then (((G).pre (x, atSource o []) (.entry i)).filter accept).elim
+        [] (g.marks true h) else []
+    rw [entryPre_atSource p rounds N root left back F a]
+    cases recover p rounds N root back o [].length i x with
+    | none => split <;> rfl
+    | some y =>
+      have test : afterSource chosen (atSource o [i]) = true ↔
+          Candidate.entry i ∈ Tour.after (.entry chosen) (indices K) := by
+        simp only [atSource, afterSource, decide_eq_true_eq]
+      simp only [Option.map_some, Option.filter_some]
+      by_cases ha : accept (y, atSource o [i]) = true
+      · simp only [ha, ↓reduceIte, Option.filter_some, test]
+        split
+        · exact agree h y [i] (List.cons_ne_nil _ _)
+        · rfl
+      · simp only [ite_eq_right ha, Option.filter_none, Option.elim_none, ite_self]
 
 include inverse in
 /-- At one source and selected address, completion marks have the same recovered node
@@ -14696,8 +15010,8 @@ theorem raw_guarded_backward (accept : ℕ × Node K → Bool) (y tok : ℕ) (ht
         starts.reverse[tok]?.elim (none, y) (fun x => (some (.inr x.2), x.1))
       else (none, y)) := by
   let starts := ((searchFamily t).guardSteps accept).marks true height (y, sink)
-  have ho := transitionReply_oracle p rounds N (init t) (M t).left (M t).back F a
-    ((searchFamily t).guardSteps accept) rfl
+  have ho := transitionReply_oracle (P := Legal p rounds N F.dIn (init t))
+    p rounds N (init t) (M t).left (M t).back F a ((searchFamily t).guardSteps accept) rfl
   have hsound := Tour.Sound.guardSteps (searchFamily t)
     (graph_sound p rounds N (init t) (M t).left (M t).back F a (M t).left_eq_some_iff) accept
   have hb := Tour.Below.guardSteps (searchFamily t) accept
@@ -14914,6 +15228,162 @@ theorem backwardSourceProc_charge (p : EstimatorParams) (rounds N depth : ℕ)
   rw [Nat.add_mul]
   change _ ≤ C * _ + overhead at bound
   omega
+
+/-- The framed root row followed by the enclosing records, innermost first. -/
+abbrev encSiblingTallyInput (m K : ℕ) :=
+  encPair (encNativePairedChild (m := m) (K := K)) (encList encTerminalFrame)
+
+private def siblingOrigin (frames : List TerminalFrame) : ExactOrigin := ⟨frames, ⟨0, 0⟩⟩
+
+private def siblingStart (input : PairedChild m K × List TerminalFrame) :
+    Tour.Frame (Node K) (Candidate K) :=
+  ⟨.tally, K + 2, 0, atSource (siblingOrigin input.2) [], .enter⟩
+
+private theorem siblingStart_space (m K : ℕ) :
+    let input := encSiblingTallyInput m K
+    ComputableInSpace (siblingStart (m := m) (K := K)) input (encFrame K)
+      fun x => (input x).length := by
+  intro input
+  let records := snd (encNativePairedChild (m := m) (K := K)) (encList encTerminalFrame)
+  have origin := encExactOrigin_mk_budget records
+    (budget_const (encIn := input) (encB := encTerminalFrame) (⟨0, 0⟩ : TerminalFrame))
+  let size (x : PairedChild m K × List TerminalFrame) := (input x).length
+  have assemble := encNode_motion_inSpace K (TerminalTour.encNode_source_inSpace origin)
+  have node : ComputableInSpace (fun x => atSource (siblingOrigin x.2) []) input (encNode K)
+      size := assemble.weaken ⟨3, fun _ => by dsimp [size, input, encSiblingTallyInput]; omega⟩
+  exact Tour.encFrame_mk_budget (encNode K) (encCandidate K)
+    (budget_const (Bs := size) Tour.Phase.tally) (budget_const (K + 2)) (budget_const 0) node
+    (budget_const (Tour.Sub.enter : Tour.Sub (Candidate K)))
+
+private theorem siblingTrail_frame_bound (o : ExactOrigin) :
+    let t := (G).toControl
+    ∃ B, ∀ f, t.Legal (sourceTrail (K := K) o) (K + 1) f → (encFrame K f).length ≤ B := by
+  intro t
+  let bound := 4 * (encExactOrigin o).length + 2 * (o.stack.length * (2 * (K + 1) + 1)) + 25
+  refine ⟨22 + 4 * (encNat (K + 1 + 1)).length + 2 * bound + (2 * K + 5), fun f hf => ?_⟩
+  have hn : (encNode K f.node).length ≤ bound := by
+    obtain ⟨ts, he, ht⟩ := hf.node
+    rw [he]
+    cases ts with
+    | nil =>
+      simp only [atSource, encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList,
+        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+        TerminalTour.encNode_apply, TerminalTour.encNodePayload, TerminalTour.encNode_toSum,
+        length_encSum, Sum.elim_inl, bound]
+      omega
+    | cons i ts =>
+      let tokens : List (Option (Fin K)) := i :: ts
+      have hl := length_encList_le (encOption (encFinite (Fin K))) tokens
+        (fun j _ => token_charge j)
+      have hts := Nat.mul_le_mul_right (2 * (K + 1) + 1) ht
+      change (encNode K (.source o tokens)).length ≤ _
+      simp only [encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList,
+        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, List.length_cons,
+        length_encPair, bound]
+      change (encList (encOption (encFinite (Fin K))) tokens).length ≤ _ at hl
+      change _ ≤ (i :: ts).length * (2 * (K + 1) + 1) at hl
+      simp only [length_encList] at hl
+      omega
+  refine hf.length_encFrame_le (encNode K) (encCandidate K) bound (2 * K + 5) hn ?_
+  intro i hi
+  have hno {node index} (he : f.node = .motion node) (hindex : index ∈ (T).cands node) :
+      (TerminalTour.encCandidate index).length ≤ 0 := by
+    obtain ⟨ts, hnode, _⟩ := hf.node
+    rw [hnode] at he
+    cases ts with
+    | nil =>
+      change Node.motion (TerminalTour.Node.source o) = .motion node at he
+      obtain rfl := Node.motion.inj he
+      cases hindex
+    | cons => cases he
+  simpa only [Nat.mul_zero, Nat.zero_add] using
+    candidate_charge p rounds N root left back F a hi 0 hno
+
+/-- The ordinary source controller started as a tally at a shortened origin. The
+caller uses the sibling guard on replies. Saturation is one past the column capacity. -/
+noncomputable def siblingTallyProc (p : EstimatorParams) (m K rounds N ports depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    RawProc (encSiblingTallyInput m K) (encQuery K) (encAnswer K) (encAnswer K) :=
+  let init : PairedChild m K × List TerminalFrame → Context m :=
+    backwardRoot rounds depth ∘ Prod.fst
+  let hinit := budget_comp_linear (backwardRoot_space m K rounds depth) (fst _ _)
+  Tour.Control.rawProc
+    (fun x => control (TerminalTour.control p rounds N ports (init x) (fun _ => true)))
+    (fun x => sourceTrail (siblingOrigin x.2)) (fun _ => K + 1) siblingStart
+    (siblingStart_space m K)
+    (view_inSpace p rounds N ports K depth init (fun _ => K + 1) hinit (budget_const _)
+      hN hdepth (fun x => (replayRoot_valid rounds depth x.1.context).1)
+      (fun x => (replayRoot_valid rounds depth x.1.context).right.left)
+      (fun x => (replayRoot_valid rounds depth x.1.context).right.right))
+
+/-- The suffix tally counts the exposed predecessors after the chosen candidate
+and restores the cursor, including when its count exceeds the port capacity. -/
+theorem siblingTallyProc_runsTo (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α)
+    (motion : PairedRowMotion m K) (child : PairedChild m K) (frames : List TerminalFrame)
+    (nonempty : frames ≠ []) (chosen : Option (Fin K))
+    (henv : child.context.ValidEnvironment) (hgroup : child.context.ValidGroup)
+    (hkind : ∀ r ∈ child.context.row, r.task.kind.depth rounds ≤ depth)
+    (read : Context m → TerminalFrame → ℕ → Option ℕ) (exposed : ℕ × Node K → Bool)
+    (x : ℕ) :
+    let k := siblingTallyProc p m K rounds N F.dIn depth hN hdepth
+    let o : ExactOrigin := ⟨frames, ⟨0, 0⟩⟩
+    let full := (graph p rounds N child.context motion.left motion.back F input).guardSteps
+      (exposedSourceGuard p rounds N child.context read exposed)
+    let g := siblingGraph p rounds N child.context motion.left motion.back F input
+      read exposed chosen
+    let root := (x, atSource o [])
+    let siblings := (Tour.after (.entry chosen) (full.order true root.2)).flatMap fun i =>
+      (full.pre root i).elim [] (full.marks true frames.length)
+    k.RunsTo (child, frames) (transitionReply g) (k.start (child, frames), none) x
+      (some (.inl (min (K + 1) siblings.length)), x) := by
+  intro k o full g root siblings
+  let site := (child, frames)
+  let init : PairedChild m K × List TerminalFrame → Context m :=
+    backwardRoot rounds depth ∘ Prod.fst
+  let tour := fun y : PairedChild m K × List TerminalFrame =>
+    siblingGraph p rounds N (init y) motion.left motion.back F input read exposed chosen
+  have hc : init site = child.context := by
+    have ready := (replayReady_iff rounds depth child.context).mpr ⟨henv, hgroup, hkind⟩
+    simp [init, site, backwardRoot, replayRoot, ready]
+  have hg : tour site = g := by
+    change siblingGraph p rounds N (init site) motion.left motion.back F input
+      read exposed chosen = _
+    rw [hc]
+  have ho : (tour site).Oracle (sourceTrail o) (fun _ => True) (transitionReply g) := by
+    rw [hg]
+    exact transitionReply_oracle p rounds N child.context motion.left motion.back F input g rfl
+  have hs : (tour site).Sound (sourceTrail o) (fun _ => True) := by
+    exact Tour.Sound.guardSteps _ (sourceTrail_sound p rounds N (init site)
+      motion.left motion.back F input motion.left_eq_some_iff o) _
+  obtain ⟨B, hB⟩ :=
+    siblingTrail_frame_bound p rounds N (init site) motion.left motion.back F input o
+  have hb : (tour site).Below (frames.length + 1) root := by
+    rw [hg]
+    exact siblingGraph_below p rounds N child.context motion.left motion.back F input
+      read exposed chosen o x
+  have hz : (tour site).step root = none := by
+    rw [hg]
+    exact siblingGraph_step_root p rounds N child.context motion.left motion.back F input
+      read exposed chosen o x
+  have hl : (sourceTrail o) root.2 := ⟨[], rfl, Nat.zero_le _⟩
+  have hinit := budget_comp_linear (backwardRoot_space m K rounds depth)
+    (fst (encNativePairedChild (m := m) (K := K)) (encList encTerminalFrame))
+  have run := Tour.Oracle.runsTo_tally (tour := tour)
+    (P := fun y => sourceTrail (siblingOrigin y.2))
+    (K := fun _ => K + 1) (p := site) (start := siblingStart) (hstart := siblingStart_space m K)
+    (hview := view_inSpace p rounds N F.dIn K depth init (fun _ => K + 1) hinit (budget_const _)
+      hN hdepth (fun y => (replayRoot_valid rounds depth y.1.context).1)
+      (fun y => (replayRoot_valid rounds depth y.1.context).2.1)
+      (fun y => (replayRoot_valid rounds depth y.1.context).2.2))
+    ho hB hs hl trivial hb hz none
+  have marks : (tour site).marks true (frames.length + 1) root = siblings := by
+    rw [hg]
+    exact siblingGraph_marks p rounds N child.context motion.left motion.back F input
+      read exposed chosen o nonempty frames.length x
+  rw [marks] at run
+  exact run
 
 section ScoredTally
 
