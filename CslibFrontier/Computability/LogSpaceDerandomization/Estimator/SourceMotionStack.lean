@@ -1715,6 +1715,15 @@ inductive TerminalRequest (K : ℕ) where
 /-- An optional bounded inverse port. -/
 abbrev encTerminalToken (K : ℕ) := encOption (encFinite (Fin K))
 
+private theorem length_terminalToken_le (token : Option (Fin K)) :
+    (encTerminalToken K token).length ≤ K + 1 := by
+  cases token with
+  | none => simp
+  | some i =>
+    have bits := length_encFinite_lt i
+    rw [Nat.card_fin] at bits
+    exact Nat.succ_le_succ bits.le
+
 /-- The state tag distinguishes a bounded root port from a framed entered
 record followed by its older records. -/
 enc_inductive encState (K : ℕ) : State K where
@@ -2754,6 +2763,18 @@ def forwardSelectionOnStack :
     RawProc (encForwardSelection K) (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
   (forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply).raw
 
+private theorem selectionAddress_no_motion {par : State K × Option KeptVisitInput}
+    {z : (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
+    {q : Query K} :
+    ¬ (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+      par z (.inr (.inl q)) := by
+  intro saved
+  change (if par.2.isSome then ∃ r, _ ∧ _ = childGuardRequest rowCall r else False) at saved
+  split at saved
+  · obtain ⟨_, _, he⟩ := saved
+    cases he
+  · contradiction
+
 private theorem forwardSelection_motion_save {par : State K × Option KeptVisitInput}
     {z : (forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
     {q : Query K} (paired : (pairedAddress q).isSome)
@@ -2766,13 +2787,7 @@ private theorem forwardSelection_motion_save {par : State K × Option KeptVisitI
   change (forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
     par z (.inr (.inl q)) at saved
   rcases z with address | ⟨selected, later⟩
-  · change (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
-      par address (.inr (.inl q)) at saved
-    change (if par.2.isSome then ∃ r, _ ∧ _ = childGuardRequest rowCall r else False) at saved
-    split at saved
-    · obtain ⟨r, _, he⟩ := saved
-      cases he
-    · contradiction
+  · exact (selectionAddress_no_motion (m := m) p N rowCall hcall rowReply hreply saved).elim
   · change _ ∧ ((later = none ∧ (.inr (.inl q) : Call Q K) = sourceCall .nop) ∨
       ∃ frame, later = some frame ∧
         (selectionEntryProc (m := m) (K := K) (eq := eq) (eb := eb)).Saves
@@ -3287,6 +3302,179 @@ def backwardSelectionOnStack :
     RawProc (encOption (encInverseSelection (K := K))) (encCall eq K) (encStackReply eb K)
       (encTerminalAnswer K) :=
   (backwardSelectionProc (m := m) p N rowCall hcall rowReply hreply).raw
+
+private theorem backwardSelection_motion_save (par : InverseSelection K)
+    {z : (backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
+    {q : Query K}
+    (saved : (backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+      (some par) z (.inr (.inl q))) (paired : (pairedAddress q).isSome) :
+    let k := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
+    (∃ (r : SourceRecord K) (forward : Bool),
+      par.guess = .inr r ∧ q = par.motionQuery forward) ∧
+      (k.enc z).length ≤ 12 := by
+  intro k
+  have notIdle : q ≠ .nop := by
+    rintro rfl
+    simp [pairedAddress_nop] at paired
+  rcases z with recover | ⟨success, later⟩
+  · change (if par.guess.isRight then
+      (.inr (.inl q) : Call Q K) = sourceCall (par.motionQuery false) else False) at saved
+    cases hg : par.guess with
+    | inl leaf => simp [hg] at saved
+    | inr r =>
+      have reply : (.inr (.inl q) : Call Q K) = sourceCall (par.motionQuery false) := by
+        simpa only [hg, Sum.isRight_inr, ↓reduceIte] using saved
+      refine ⟨⟨r, false, rfl, Sum.inl.inj (Sum.inr.inj reply)⟩, ?_⟩
+      cases recover
+      change 1 ≤ 12
+      decide
+  · change _ ∧ ((later = none ∧ (.inr (.inl q) : Call Q K) = sourceCall .nop) ∨
+      ∃ verify, later = some verify ∧ if success then
+        (verifyInverseProc (m := m) p N rowCall hcall rowReply hreply).Saves
+          par verify (.inr (.inl q)) else False) at saved
+    rcases saved.2 with ⟨_, idle⟩ | ⟨verify, rfl, check⟩
+    · exact (notIdle (Sum.inl.inj (Sum.inr.inj idle))).elim
+    · cases success with
+      | false => cases check
+      | true =>
+        rcases verify with lookup | ⟨accepted, restore⟩
+        · exact (selectionAddress_no_motion (m := m) p N rowCall hcall rowReply hreply check).elim
+        · change _ ∧ ((restore = none ∧ (.inr (.inl q) : Call Q K) = sourceCall .nop) ∨
+            ∃ frame, restore = some frame ∧ if par.guess.isRight && !accepted then
+              (.inr (.inl q) : Call Q K) = sourceCall (par.motionQuery true) else False) at check
+          rcases check.2 with ⟨_, idle⟩ | ⟨frame, rfl, rollback⟩
+          · exact (notIdle (Sum.inl.inj (Sum.inr.inj idle))).elim
+          · cases hg : par.guess with
+            | inl leaf => simp [hg] at rollback
+            | inr r =>
+              cases accepted with
+              | true => simp [hg] at rollback
+              | false =>
+                have reply : (.inr (.inl q) : Call Q K) = sourceCall (par.motionQuery true) := by
+                  simpa only [hg, Sum.isRight_inr, Bool.not_false, Bool.and_self,
+                    ↓reduceIte] using rollback
+                refine ⟨⟨r, true, rfl, Sum.inl.inj (Sum.inr.inj reply)⟩, ?_⟩
+                cases frame
+                change 10 ≤ 12
+                decide
+
+private theorem inverseMotionQuery_size (K : ℕ) :
+    ∃ C : ℕ, ∀ (par : InverseSelection K) (forward : Bool) (r : SourceRecord K),
+      par.guess = .inr r →
+      (encQuery K (par.motionQuery forward)).length ≤
+        C * ((encList encTerminalFrame ((r :: par.previous.records).map
+          SourceRecord.terminal)).length + 1) := by
+  obtain ⟨A, hA⟩ := (returnStackQuery_inSpace K).length_le
+  let e := encPair encScopedEntryInput (encOption (encFinite (Fin K)))
+  have entrySpace : ComputableInSpace (fun ((f, fs), token) => scopedEntryQuery f fs token)
+      e (encQuery K) fun x => (e x).length := scopedEntryQuery_inSpace K
+  obtain ⟨B, hB⟩ := entrySpace.length_le
+  let scale := K + 5
+  refine ⟨A * (2 * K + 8) + B * scale, ?_⟩
+  intro par forward r guess
+  let older := par.previous.records
+  let trail := (encList encTerminalFrame (r.terminal :: older.map SourceRecord.terminal)).length
+  have framed (f : TerminalFrame) (fs : List TerminalFrame) :
+      (encScopedEntryInput (f, fs)).length = (encList encTerminalFrame (f :: fs)).length := by
+    simp only [encScopedEntryInput, length_encPair, encList_cons, List.length_append, length_frame]
+  simp only [InverseSelection.motionQuery, guess]
+  cases forward
+  · have size := hA (r, older)
+    change (encQuery K (returnStackQuery r older)).length ≤ A *
+      ((encPair (encSourceRecord (K := K)) (encList encSourceRecord) (r, older)).length + 1) at size
+    have pair : (encPair (encSourceRecord (K := K)) (encList encSourceRecord) (r, older)).length =
+        (encList encSourceRecord (r :: older)).length := by
+      simp only [length_encPair, encList_cons, List.length_append, length_frame]
+    rw [pair] at size
+    have fit := SourceRecord.list_length_le (r :: older)
+    change _ ≤ (2 * K + 7) * trail at fit
+    have pay : (encList encSourceRecord (r :: older)).length + 1 ≤ (2 * K + 8) * (trail + 1) := by
+      simp only [Nat.mul_succ, Nat.add_mul] at fit ⊢
+      omega
+    refine size.trans ((Nat.mul_le_mul_left A pay).trans ?_)
+    change A * ((2 * K + 8) * (trail + 1)) ≤ (A * (2 * K + 8) + B * scale) * (trail + 1)
+    rw [← Nat.mul_assoc, Nat.add_mul]
+    exact Nat.le_add_right _ _
+  · let args := ((r.terminal, older.map SourceRecord.terminal), r.incoming)
+    have size := hB args
+    change (encQuery K (scopedEntryQuery r.terminal (older.map SourceRecord.terminal)
+      r.incoming)).length ≤ B * ((e args).length + 1) at size
+    have length : (e args).length =
+        2 * trail + 1 + ((encOption (encFinite (Fin K))) r.incoming).length := by
+      change (encPair encScopedEntryInput (encOption (encFinite (Fin K))) args).length = _
+      rw [length_encPair, framed]
+    rw [length] at size
+    have bits : ((encOption (encFinite (Fin K))) r.incoming).length ≤ K + 1 :=
+      length_terminalToken_le r.incoming
+    have pay : 2 * trail + 1 + ((encOption (encFinite (Fin K))) r.incoming).length + 1 ≤
+        scale * (trail + 1) := by
+      dsimp only [scale]
+      simp only [Nat.mul_succ, Nat.add_mul]
+      omega
+    refine size.trans ((Nat.mul_le_mul_left B pay).trans ?_)
+    change B * (scale * (trail + 1)) ≤ (A * (2 * K + 8) + B * scale) * (trail + 1)
+    rw [← Nat.mul_assoc, Nat.add_mul]
+    exact Nat.le_add_left _ _
+
+private theorem inverseSelectionAt_entered {record : SourceRecord K} {older : List (SourceRecord K)}
+    {token : Option (Fin K)} {par : InverseSelection K}
+    (site : inverseSelectionAt p rounds N root (.back (.select (.entered record older))
+      (.select token)) = some par) :
+    par.previous.records = older ∧ par.guess = .inr record := by
+  simp only [inverseSelectionAt, inverseSite, inverseTrial, Option.bind_some, Option.map_map,
+    Function.comp_def] at site
+  obtain ⟨previous, chose, rfl⟩ := Option.map_eq_some_iff.mp site
+  exact ⟨(predecessor_eq_some_iff.mp chose).1.symm, rfl⟩
+
+private theorem backwardSelection_motion_size :
+    let k := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
+    ∃ C : ℕ, ∀ {initial : Context m} {record : SourceRecord K}
+      {older : List (SourceRecord K)} {token : Option (Fin K)} {z : k.Z} {q : Query K}
+      {addr : PairedAddress K}, pairedAddress q = some addr →
+      k.Saves (inverseSelectionAt p rounds N initial (.back (.select (.entered record older))
+        (.select token))) z (.inr (.inl q)) →
+      addr.origin.stack.drop addr.offset = (record :: older).map SourceRecord.terminal ∧
+        (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
+          C * ((encList encTerminalFrame (addr.origin.stack.drop addr.offset)).length + 1) := by
+  intro k
+  obtain ⟨C, charge⟩ := inverseMotionQuery_size K
+  refine ⟨2 * C + 13, ?_⟩
+  intro initial record older token z q addr address saved
+  cases site : inverseSelectionAt p rounds N initial (.back (.select (.entered record older))
+      (.select token)) with
+  | none =>
+    rw [site] at saved
+    change False at saved
+    exact saved.elim
+  | some par =>
+    rw [site] at saved
+    obtain ⟨history, expected⟩ := inverseSelectionAt_entered p rounds N initial site
+    obtain ⟨⟨r, forward, guess, rfl⟩, frameSize⟩ :=
+      backwardSelection_motion_save (m := m) p N rowCall hcall rowReply hreply par saved
+        (by simp [address])
+    have same := Sum.inr.inj (guess.symm.trans expected)
+    subst r
+    have chosen : record.incoming.map (fun i =>
+        (⟨⟨(record :: older).map SourceRecord.terminal, ⟨0, 0⟩⟩, 0, forward, i⟩ :
+          PairedAddress K)) = some addr := by
+      cases forward
+      · simpa only [InverseSelection.motionQuery, guess, history, Bool.false_eq_true,
+          ↓reduceIte, returnStackQuery_pairedAddress] using address
+      · simpa only [InverseSelection.motionQuery, guess, history, ↓reduceIte,
+          scopedEntryQuery_pairedAddress, List.map_cons] using address
+    have trail : addr.origin.stack.drop addr.offset = (record :: older).map
+        SourceRecord.terminal := by
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp chosen
+      rfl
+    refine ⟨trail, ?_⟩
+    change (k.enc z).length ≤ 12 at frameSize
+    have size := charge par forward record guess
+    rw [history] at size
+    rw [trail, Nat.add_mul, Nat.mul_assoc]
+    have room := Nat.le_mul_of_pos_right 13
+      (Nat.succ_pos ((encList encTerminalFrame ((record :: older).map
+        SourceRecord.terminal)).length))
+    omega
 
 private theorem recoverSelectionProc_run {S : Type} (par : InverseSelection K)
     (reply : Call Q K → S → StackReply B K × S) (s : S) :
@@ -4202,15 +4390,6 @@ theorem terminalGraph_sound :
   nodup := terminalCandidates_nodup p rounds N root F.dIn
   mark_cands := by
     rintro (⟨port | ⟨r, older⟩⟩ | _ | _ | _) h <;> first | rfl | cases h
-
-private theorem length_terminalToken_le (token : Option (Fin K)) :
-    (encTerminalToken K token).length ≤ K + 1 := by
-  cases token with
-  | none => simp
-  | some i =>
-    have bits := length_encFinite_lt i
-    rw [Nat.card_fin] at bits
-    exact Nat.succ_le_succ bits.le
 
 private theorem length_pendingSource_le (records : List (SourceRecord K)) :
     (encPendingSource K records).length ≤
@@ -10716,6 +10895,51 @@ private theorem terminalEvaluator_selection_contour_size :
   apply le_trans _ (Nat.add_le_add_left need _)
   omega
 
+private theorem terminalEvaluator_selection_motion_pay (forward : Bool)
+    {entry ask : TerminalCall Q K} {frame : (terminalSystem).Frame}
+    {z : ((terminalSystem).proc (selectorKind forward)).Z} {q : Query K}
+    {A B D bits rootClock childClock : ℕ}
+    (contourSize : ((terminalSystem).encFrame frame).length + 1 + 2 * (etq ask).length ≤
+      2 * (etq entry).length + A * (bits + 1))
+    (selectorSize : (((terminalSystem).proc (selectorKind forward)).enc z).length +
+      2 * (encQuery K q).length + 1 ≤ B * (bits + 1))
+    (pays : bits + 1 + D * childClock ≤ D * rootClock) :
+    let P := terminalSystem
+    let _ := P.finite
+    let C := (A + B + (2 * Nat.card P.κ + 13)) * D
+    let motion : TerminalCall Q K := .inl (.inr (.inl q))
+    (P.encFrame frame).length + 1 +
+        ((P.encFrame (ask, some ⟨selectorKind forward, z⟩)).length +
+          1 + 2 * (etq motion).length) + C * childClock ≤
+      2 * (etq entry).length + C * rootClock := by
+  intro P _ C motion
+  let fixed := 2 * Nat.card P.κ + 13
+  have kind : ((encFinite P.κ) (selectorKind forward)).length ≤ Nat.card P.κ :=
+    (length_encFinite_lt (α := P.κ) (selectorKind forward)).le
+  have motionLen : (etq motion).length = (encQuery K q).length + 3 := rfl
+  have paidSelector : (P.encFrame (ask, some ⟨selectorKind forward, z⟩)).length + 1 +
+      2 * (etq motion).length ≤ 2 * (etq ask).length + (B + fixed) * (bits + 1) := by
+    rw [P.length_encFrame_some, motionLen, Nat.add_mul]
+    have budget : 2 * ((encFinite P.κ) (selectorKind forward)).length + 9 ≤ fixed := by
+      dsimp only [fixed]
+      omega
+    have overhead : fixed ≤ fixed * (bits + 1) :=
+      Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+    change ((P.proc (selectorKind forward)).enc z).length +
+      2 * (encQuery K q).length + 1 ≤ B * (bits + 1) at selectorSize
+    omega
+  have paid := Nat.mul_le_mul_left (A + B + fixed) pays
+  rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc, Nat.add_mul, Nat.add_mul] at paid
+  rw [Nat.add_mul] at paidSelector
+  change (P.encFrame frame).length + 1 +
+      ((P.encFrame (ask, some ⟨selectorKind forward, z⟩)).length +
+        1 + 2 * (etq motion).length) +
+      ((A + B + fixed) * D) * childClock ≤
+    2 * (etq entry).length + ((A + B + fixed) * D) * rootClock
+  change (P.encFrame frame).length + 1 + 2 * (etq ask).length ≤
+    2 * (etq entry).length + A * (bits + 1) at contourSize
+  omega
+
 /-- A forward contour and its suspended selector fit within the clock released
 by the selected product child. The bound includes both encoded frames, both
 stack delimiters and the outgoing motion request. -/
@@ -10771,25 +10995,61 @@ theorem terminalEvaluator_forward_motion_charge :
         2 * (etq entry).length + A * (bits + 1) :=
     actual.trans (Nat.add_le_add_left
       (Nat.mul_le_mul_left A (Nat.succ_le_succ suffix)) (2 * (etq entry).length))
-  have kind : ((encFinite P.κ) (selectorKind true)).length ≤ Nat.card P.κ :=
-    (length_encFinite_lt (α := P.κ) (selectorKind true)).le
-  have zLen : ((P.proc (selectorKind true)).enc z).length = (raw.enc z).length := rfl
-  have motionLen : (etq motion).length = (encQuery K q).length + 3 := rfl
-  change (raw.enc z).length + 2 * (encQuery K q).length + 1 ≤ B * (bits + 1) at selectorSize
-  have paidSelector : (P.encFrame (ask, some ⟨selectorKind true, z⟩)).length + 1 +
-      2 * (etq motion).length ≤ 2 * (etq ask).length + (B + fixed) * (bits + 1) := by
-    rw [P.length_encFrame_some, zLen, motionLen, Nat.add_mul]
-    have budget : 2 * ((encFinite P.κ) (selectorKind true)).length + 9 ≤ fixed := by
-      dsimp only [fixed]
-      omega
-    have overhead : fixed ≤ fixed * (bits + 1) :=
-      Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
-    omega
-  change bits + 1 + D * child.row.clock ≤ D * (root.query.getD ⟨0, 0, 0⟩).budget at pays
-  have paid := Nat.mul_le_mul_left (A + B + fixed) pays
-  rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc, Nat.add_mul, Nat.add_mul] at paid
-  rw [Nat.add_mul] at paidSelector
-  omega
+  exact terminalEvaluator_selection_motion_pay ordinary replayContext hreplayContext motionSite
+    hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+    true (z := z) (q := q) contourSize selectorSize pays
+
+/-- An inverse contour and its selector fit in the clock released by a checked
+product child. Recovery and rollback replay the same trail, and the bound
+includes the saved comparison bit and the tagged motion request. -/
+theorem terminalEvaluator_backward_motion_charge :
+    let P := terminalSystem
+    let contour := P.proc contourKind
+    let selector := P.proc (selectorKind false)
+    ∃ C : ℕ, ∀ {cmd : ContourCommand K} {waiting : List P.Frame} {a : α}
+      {record : SourceRecord K} {older : List (SourceRecord K)} {token : Option (Fin K)}
+      {f : contour.Z} {z : selector.Z} {q : Query K}
+      {tag : ProductVisit.Request K} {child : PairedChild m K},
+      let entry : TerminalCall Q K := .inr (.inr cmd)
+      let request : TerminalRequest K := .back (.select (.entered record older)) (.select token)
+      let ask : TerminalCall Q K := .inr (.inl request)
+      let motion : TerminalCall Q K := .inl (.inr (.inl q))
+      let frame : P.Frame := (entry, some ⟨contourKind, f⟩)
+      let root := terminalRoot waiting a
+      contour.Saves (P.par ((entry, waiting), a)) f ask →
+      selector.Saves (P.par ((ask, frame :: waiting), a)) z motion →
+      productRowInput p rounds N depth tag (some (root, q)) = some child →
+      (P.encFrame frame).length + 1 +
+          ((P.encFrame (ask, some ⟨selectorKind false, z⟩)).length +
+            1 + 2 * (etq motion).length) +
+          C * child.row.clock ≤
+        2 * (etq entry).length + C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro P contour selector
+  let _ := P.finite
+  obtain ⟨A, hA⟩ := terminalEvaluator_selection_contour_size ordinary replayContext
+    hreplayContext motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply
+    p rounds N depth F hN hdepth
+  obtain ⟨B, hB⟩ := backwardSelection_motion_size (m := m) (K := K)
+    p rounds N ordinalCall hrowCall ordinalReply hrowReply
+  obtain ⟨D, hD⟩ := pairedSite_child_trail_charge (m := m) p rounds N depth K
+  refine ⟨(A + B + (2 * Nat.card P.κ + 13)) * D, ?_⟩
+  intro cmd waiting a record older token f z q tag child entry request ask motion frame root
+    hsave selected lower
+  have lowered := (Option.filter_eq_some_iff.mp lower).1
+  obtain ⟨addr, address, pays⟩ := hD (replayRoot_valid rounds depth _).2.1 lowered
+  have actual := hA (state := .entered record older) hsave (.inr ⟨token, rfl⟩)
+  let raw := backwardSelectionOnStack (m := m) (K := K) p N
+    ordinalCall hrowCall ordinalReply hrowReply
+  obtain ⟨ordinaryRequest, transition, he⟩ : ∃ ordinaryRequest,
+      raw.Saves (inverseSelectionAt p rounds N root request) z ordinaryRequest ∧
+      motion = .inl ordinaryRequest := selected
+  have requestEq : ordinaryRequest = .inr (.inl q) := (Sum.inl.inj he).symm
+  subst ordinaryRequest
+  obtain ⟨trail, selectorSize⟩ := hB (initial := root) (token := token) address transition
+  rw [trail] at selectorSize pays
+  exact terminalEvaluator_selection_motion_pay ordinary replayContext hreplayContext motionSite
+    hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+    false (z := z) (q := q) actual selectorSize pays
 
 /-- The wrapper calls a terminal traversal from a checked moving product callback. -/
 def terminalProductKind (undo : Option (Fin K)) : (terminalSystem).κ := by
