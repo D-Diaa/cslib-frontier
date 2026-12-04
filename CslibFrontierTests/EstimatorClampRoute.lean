@@ -157,6 +157,10 @@ example :
       (OrdinalStack.encReply 3) encBool scoreScope (.inl false) not (of_finite not)
     let scoreFixture := ScoreStack.system tallyFixture rowFixture 0 1 .auxiliary 1 8 10 id id
       (budget_id (.refl _)) (budget_id (.refl _))
+    let retarget : ScoreStack.TourScope encNat 3 :=
+      ⟨fun x => x.2.modulus, encContext_modulus_budget (snd encNat encContext)⟩
+    let scopedFixture := ScoreStack.system (scope := retarget) tallyFixture rowFixture
+      0 1 .auxiliary 1 8 10 id id (budget_id (.refl _)) (budget_id (.refl _))
     let testProc := Proc.ask (fun _ : ℕ => ScoreTerminalTour.Request.nop) Prod.snd
       (budget_const (encIn := encNat) (encB := SourceTour.encScoredQuery 3) .nop)
       (snd encNat (SourceTour.encScoredAnswer 3))
@@ -188,7 +192,8 @@ example :
     let stepParent : scoreFixture.Frame := (.inl (.inr (.inl step)), none)
     let forwardInput := (fun (_, _, i) => i)
       (scoreFixture.par ((.inl ScoreStack.digitCall, [stepParent]), ()))
-    input = some ((⟨7, 0, 2⟩, source), 95) ∧
+    (scopedFixture.par ((.inl (.inl none), []), ())).1 = 11 ∧
+      input = some ((⟨7, 0, 2⟩, source), 95) ∧
       selected = RowOutputStack.replayedScoreInput rowPar 95 q ∧
       forwardInput = some ((⟨7, 0, 2⟩, source), 95) ∧
       scoreFixture.leaf ((((.inr (.inl ()), [parent]), (1, false)), ())) =
@@ -205,9 +210,11 @@ example :
         (((.inl (.inr (.inl q)), none), none), (1, false)) n (.inl (.inl none), (1, false))) ∧
       ∃ n W, Calls native.body native.encFrame (encPair encNat encBool) () W []
         (((.inl (.inl none), none), none), (0, false)) n (.inl (.inl none), (0, false)) := by
-  intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture testProc raw other
+  intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture retarget scopedFixture
+    testProc raw other
     otherSpace native source q parent input row nativeParent guard rowPar selected
     step stepParent forwardInput
+  refine ⟨rfl, ?_⟩
   change RowOutputStack.replayedScoreInput scoreScope 95 q = some ((⟨7, 0, 2⟩, source), 95) ∧ _
   have hoff : ScoreTerminalTour.inverseProbeOffset 95 q 0 = some (source, 4) := by
     change ScoreTerminalTour.inverseProbeOffset (ι := SourceTour.Candidate 3) 95
@@ -240,7 +247,8 @@ example :
     have hr : Calls rowFixture.body rowFixture.encFrame encBool () B []
         (((row, none), none), false) 0 (.inl false, true) := by
       exact rowFixture.calls_leaf rfl (Nat.le_add_right ..) (Nat.le_add_left ..)
-    exact ⟨W, ScoreStack.system_row_calls tallyFixture rowFixture 0 1 .auxiliary 1 8 10 id id
+    exact ⟨W, ScoreStack.system_row_calls (tourScope := ScoreStack.TourScope.keep _ _)
+      tallyFixture rowFixture 0 1 .auxiliary 1 8 10 id id
       (budget_id (.refl _)) (budget_id (.refl _)) () (fun _ _ => rfl) (fun _ _ _ => rfl)
       row [parent] rfl 1 le_rfl hr⟩
   refine ⟨RowOutputStack.replayedScoreInput_of_offset rfl

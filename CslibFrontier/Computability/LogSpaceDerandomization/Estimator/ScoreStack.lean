@@ -62,6 +62,33 @@ abbrev encReply (K capacity : ℕ) :=
 abbrev encParameters (K : ℕ) (encT : TPar ↪ List Bool) (encR : RPar ↪ List Bool) :=
   encPair encT (encPair encR (encOption (RowOutputStack.encScoreInput K)))
 
+/-- Rebuild tour parameters from the enclosing row already replayed by the stack. -/
+structure TourScope (encT : TPar ↪ List Bool) (m : ℕ) where
+  /-- Read the original tour parameters and the active row. -/
+  update : TPar × Context m → TPar
+  /-- Rebuilding the parameters needs only space linear in the two encoded inputs. -/
+  update_space : ComputableInSpace update (encPair encT encContext) encT
+    fun x => (encPair encT encContext x).length
+
+/-- Keep the tour parameters of a controller that does not read the row. -/
+abbrev TourScope.keep (encT : TPar ↪ List Bool) (m : ℕ) : TourScope encT m :=
+  ⟨Prod.fst, fst encT encContext⟩
+
+/-- Update a tour's configuration while carrying its request through unchanged. -/
+def TourScope.withRequest {Q : Type} (eq : Q ↪ List Bool) (scope : TourScope encT m) :
+    TourScope (encPair encT eq) m :=
+  let args := fst (encPair encT eq) encContext
+  let root := snd (encPair encT eq) encContext
+  ⟨fun ((parameters, request), row) => (scope.update (parameters, row), request),
+    budget_prod (budget_comp_linear scope.update_space (budget_prod args.fst' root)) args.snd'⟩
+
+/-- A request carried by a tour context update follows the parameters verbatim. -/
+theorem TourScope.withRequest_apply {Q : Type} (eq : Q ↪ List Bool) (scope : TourScope encT m)
+    (p : TPar) (q : Q) (c : Context m) :
+    (scope.withRequest eq).update ((p, q), c) = (scope.update (p, c), q) := by
+  unfold TourScope.withRequest
+  rfl
+
 variable
   (tally : ProcSystem encA encT (encTourCall K) (encTourReply K) (encPair encNat encS))
   (row : ProcSystem encA encR (RowOutputStack.encRequest e capacity)
@@ -259,15 +286,20 @@ variable (rowContext : RPar → Context m) (place : TPar → ℕ)
   (hcontext : ComputableInSpace rowContext encR encContext fun r => (encR r).length)
   (hplace : ComputableInSpace place encT encNat fun t => (encT t).length)
 
+variable (tourScope : TourScope encT m)
+
 private def parameters (x : trace × α) :=
   let tp := tally.par (tallyTrace (m := m) tally row walk N classify θ b precision x.1, x.2)
   let rp := row.par (rowTrace (m := m) tally row walk N classify θ b precision x.1, x.2)
   let q := waitingScore (m := m) tally row walk N classify θ b precision x.1
-  (tp, rp, RowOutputStack.replayedScoreInput (rowContext rp) (place tp) q)
+  let c := rowContext rp
+  let prepared := tourScope.update (tp, c)
+  (prepared, rp, RowOutputStack.replayedScoreInput c (place prepared) q)
 
 include hcontext hplace in
 private theorem parameters_space :
-    ComputableInSpace (parameters tally row walk N classify θ b precision rowContext place)
+    ComputableInSpace (parameters tally row walk N classify θ b precision rowContext place
+      tourScope)
       (encPair encTraceHere encA) (encParameters K encT encR)
       fun x => (encTraceHere x.1).length + (encA x.2).length.log2 := by
   let B := fun x : trace × α => (encTraceHere x.1).length + (encA x.2).length.log2
@@ -282,9 +314,11 @@ private theorem parameters_space :
     row.par_space hc logBound
   have q := budget_comp_linear
     (waitingScore_space (m := m) tally row walk N classify θ b precision) regs
+  have c := budget_comp_linear hcontext r
+  have prepared := budget_comp_linear tourScope.update_space (budget_prod t c)
   have origin := budget_comp_linear RowOutputStack.replayedScoreInput_space
-    (budget_prod (budget_comp_linear hcontext r) (budget_prod (budget_comp_linear hplace t) q))
-  exact budget_prod t (budget_prod r origin)
+    (budget_prod c (budget_prod (budget_comp_linear hplace prepared) q))
+  exact budget_prod prepared (budget_prod r origin)
 
 private def stackLeaf (x : (trace × (ℕ × S)) × α) :=
   let ((tr, (word, live)), a) := x
@@ -330,24 +364,25 @@ private theorem stackLeaf_space :
   rintro ⟨⟨⟨q, waiting⟩, word, live⟩, a⟩
   rcases q with q | (u | q) <;> rfl
 
+include hcontext hplace in
 /-- Run the tally, retained-score procedure and row controllers on a single evaluator.
 Replay the original calls of each underlying subsystem with empty local states. -/
-def system :
+def system (scope : TourScope encT m := .keep encT m) :
     ProcSystem encA (encParameters K encT encR) (encRequest e K capacity) (encReply K capacity)
       (encPair encNat encS) where
   κ := tally.κ ⊕ (Unit ⊕ row.κ)
   finite := let _ := tally.finite; let _ := row.finite; inferInstance
   kind := stackKind tally row
   proc := ctrl
-  par := parameters tally row walk N classify θ b precision rowContext place
+  par := parameters tally row walk N classify θ b precision rowContext place scope
   leaf := stackLeaf (m := m) tally row walk N classify θ b precision
   kind_space := stackKind_space tally row
   par_space := parameters_space tally row walk N classify θ b precision rowContext place
-    hcontext hplace
+    hcontext hplace scope
   leaf_space := stackLeaf_space (m := m) tally row walk N classify θ b precision
 
 local notation "sys" => system tally row walk N classify θ b precision rowContext place
-  hcontext hplace
+  hcontext hplace tourScope
 
 /-- The scored dispatcher reconstructs both subsystems from their requests. Suspended local
 states can be erased without changing the reconstructed parameters or the leaf reply. -/
@@ -377,8 +412,10 @@ theorem system_erase_saved (q : StackRequest e K capacity) (waiting : List (sys)
     exact congrArg (fun f => ScoreTerminalTour.RoutedTally.scoreRequest
       ((tourPart f.1).getD (.inl none))) head
   constructor
-  · change parameters tally row walk N classify θ b precision rowContext place ((q, erased), a) =
-      parameters tally row walk N classify θ b precision rowContext place ((q, waiting), a)
+  · change parameters tally row walk N classify θ b precision rowContext place tourScope ((q,
+    erased), a) =
+      parameters tally row walk N classify θ b precision rowContext place tourScope ((q,
+        waiting), a)
     unfold parameters
     rw [ht, hr, hq]
   · intro s
@@ -410,7 +447,8 @@ def digitKind : (sys).κ := by
 /-- The assembled system intercepts the digit entry before the tally's leaf dispatcher. -/
 theorem system_digit_kind :
     (sys).kind (.inl digitCall) =
-      some (digitKind tally row walk N classify θ b precision rowContext place hcontext hplace) :=
+      some (digitKind tally row walk N classify θ b precision rowContext place hcontext hplace
+        tourScope) :=
   by unfold system digitKind stackKind; rfl
 
 /-- A suspended probe supplies the request for the digit procedure. The row and precision
@@ -465,7 +503,7 @@ theorem system_digit_runsTo (waiting : List (sys).Frame) (a : α) (s : ℕ × S)
     let input := (fun (_, _, input) => input) params
     let localProc := RowOutputStack.inverseScoreProc e m walk capacity N K classify θ b precision
     let p := (sys).proc
-      (digitKind tally row walk N classify θ b precision rowContext place hcontext hplace)
+      (digitKind tally row walk N classify θ b precision rowContext place hcontext hplace tourScope)
     localProc.raw.RunsTo input model (localProc.start input, none) s out →
     p.RunsTo params oracle (p.start params, none) s (out.map (Sum.inl ∘ Sum.inr) id) := by
   intro params input localProc p h
@@ -488,7 +526,8 @@ def tourKind (k : tally.κ) : (sys).κ := by
 their procedure or leaf dispatch. -/
 theorem system_tour_kind (q : TourCall K) (hne : q ≠ digitCall) :
     (sys).kind (.inl q) = (tally.kind q).map
-      (tourKind tally row walk N classify θ b precision rowContext place hcontext hplace) := by
+      (tourKind tally row walk N classify θ b precision rowContext place hcontext hplace
+        tourScope) := by
   have h : isDigitCall q = false := by
     rcases q with u | q | tag
     · rfl
@@ -507,10 +546,10 @@ def tourWaiting (waiting : List (sys).Frame) : List tally.Frame :=
 /-- A suspended tour call is the immediate caller in the projected tour trace. -/
 theorem tourWaiting_cons (q : TourCall K) (frame : Option (Σ k, ((sys).proc k).Z))
     (waiting : List (sys).Frame) :
-    tourWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
+    tourWaiting tally row walk N classify θ b precision rowContext place hcontext hplace tourScope
         ((.inl q, frame) :: waiting) =
       (q, none) :: tourWaiting tally row walk N classify θ b precision rowContext place
-        hcontext hplace waiting := by
+        hcontext hplace tourScope waiting := by
   unfold tourWaiting
   rfl
 
@@ -520,7 +559,7 @@ theorem tourWaiting_replay_append_marker (waiting : List (sys).Frame) (t : ℕ)
     let marker : (sys).Frame := (.inl (.inl (some t)), none)
     ScoreTerminalTour.RoutedTally.replayPrecision
       (tourWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
-        (waiting ++ [marker])) = some t := by
+        tourScope (waiting ++ [marker])) = some t := by
   intro marker
   unfold tourWaiting
   rw [List.filterMap_append, ScoreTerminalTour.RoutedTally.replayPrecision_append_of_no_marker]
@@ -534,11 +573,14 @@ theorem tourWaiting_replay_append_marker (waiting : List (sys).Frame) (t : ℕ)
     · exact h _ hf u (congrArg Sum.inl (Option.some.inj request))
     · cases request
 
-/-- At a tour entry the underlying evaluator reads the projected waiting trace. -/
+/-- The tour updates its replayed parameters with the active row also read by the digit
+callback. -/
 theorem system_tour_parameters (q : TourCall K) (waiting : List (sys).Frame) (a : α) :
-    ((sys).par ((.inl q, waiting), a)).1 = tally.par ((q,
-      tourWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
-        waiting), a) := by
+    let params := (sys).par ((.inl q, waiting), a)
+    let history := tourWaiting tally row walk N classify θ b precision rowContext place
+      hcontext hplace tourScope waiting
+    let rowParams := (fun (_, rp, _) => rp) params
+    params.1 = tourScope.update (tally.par ((q, history), a), rowContext rowParams) := by
   unfold system parameters tallyTrace tourWaiting
   rfl
 
@@ -547,7 +589,7 @@ theorem system_tour_leaf (q : TourCall K) (waiting : List (sys).Frame) (a : α)
     (s : ℕ × S) :
     (sys).leaf ((((.inl q, waiting), s), a)) =
       (tally.leaf (((q, tourWaiting tally row walk N classify θ b precision rowContext place
-        hcontext hplace waiting), s), a)).map Sum.inl id := by
+        hcontext hplace tourScope waiting), s), a)).map Sum.inl id := by
   unfold system stackLeaf tallyTrace tourWaiting
   rfl
 
@@ -564,7 +606,8 @@ theorem system_tour_runsTo (waiting : List (sys).Frame) (a : α) (q : TourCall K
     (hroute : ∀ r live, oracle (.inl r) live = (model r live).map Sum.inl id) :
     let params := (sys).par ((.inl q, waiting), a)
     let proc := (sys).proc
-      (tourKind tally row walk N classify θ b precision rowContext place hcontext hplace k)
+      (tourKind tally row walk N classify θ b precision rowContext place hcontext hplace
+        tourScope k)
     (tally.proc k).RunsTo params.1 model ((tally.proc k).start params.1, none) s out →
     proc.RunsTo params oracle (proc.start params, none) s (out.map Sum.inl id) := by
   intro params proc h
@@ -585,7 +628,7 @@ def embedTourFrame (frame : tally.Frame) : (sys).Frame := by
 
 /-- A suspended tally or probe keeps its local state when embedded on the common stack. -/
 @[expose] def tourFrame (q : TourCall K) (k : tally.κ) (z : (tally.proc k).Z) : (sys).Frame :=
-  embedTourFrame tally row walk N classify θ b precision rowContext place hcontext hplace
+  embedTourFrame tally row walk N classify θ b precision rowContext place hcontext hplace tourScope
     (q, some ⟨k, z⟩)
 
 /-- A saved tally or probe step requests an embedded tour child and keeps the
@@ -593,12 +636,13 @@ local frame that its original controller would save. -/
 theorem system_tour_saves (waiting : List (sys).Frame) (a : α) (q : TourCall K)
     (k : tally.κ) (req : StackRequest e K capacity) :
     let params := (sys).par ((.inl q, waiting), a)
-    let tag := tourKind tally row walk N classify θ b precision rowContext place hcontext hplace k
+    let tag := tourKind tally row walk N classify θ b precision rowContext place hcontext hplace
+      tourScope k
     ∀ {z : ((sys).proc tag).Z}, ((sys).proc tag).Saves params z req →
       ∃ source frame, req = .inl source ∧ (tally.proc k).Saves params.1 frame source ∧
         ((.inl q, some ⟨tag, z⟩) : (sys).Frame) =
           tourFrame tally row walk N classify θ b precision rowContext place hcontext hplace
-            q k frame := by
+            tourScope q k frame := by
   intro params tag z hs
   let frame : (tally.proc k).Z := by exact z
   change ∃ r, (tally.proc k).Saves params.1 frame r ∧ req = .inl r at hs
@@ -610,7 +654,7 @@ tag. In particular it leaves the probe's relative digit-place credit available. 
 theorem tourFrame_length_le (q : TourCall K) (k : tally.κ) (z : (tally.proc k).Z) :
     let evaluator := sys
     (evaluator.encFrame
-      (tourFrame tally row walk N classify θ b precision rowContext place hcontext hplace
+      (tourFrame tally row walk N classify θ b precision rowContext place hcontext hplace tourScope
         q k z)).length ≤
       (tally.encFrame (q, some ⟨k, z⟩)).length + 2 * Nat.card evaluator.κ + 2 := by
   intro evaluator
@@ -635,7 +679,7 @@ theorem embedTourFrame_length_le (frame : tally.Frame) :
     let evaluator := sys
     (evaluator.encFrame
       (embedTourFrame tally row walk N classify θ b precision rowContext place hcontext hplace
-        frame)).length ≤
+        tourScope frame)).length ≤
       (tally.encFrame frame).length + 2 * Nat.card evaluator.κ + 2 := by
   intro evaluator
   rcases frame with ⟨q, _ | ⟨k, z⟩⟩
@@ -647,7 +691,7 @@ theorem embedTourFrame_length_le (frame : tally.Frame) :
       encSum_inl, List.length_cons]
     omega
   · exact tourFrame_length_le tally row walk N classify θ b precision rowContext place hcontext
-      hplace q k z
+      hplace tourScope q k z
 
 /-- A row request has a controller on the scored stack exactly when it has one
 on the row stack. -/
@@ -665,7 +709,7 @@ theorem system_row_parameters (q : RowOutputStack.Request e capacity)
     (waiting : List (sys).Frame) (a : α) :
     let (_, params, _) := (sys).par ((.inr (.inr q), waiting), a)
     params = row.par ((q, rowWaiting tally row walk N classify θ b precision
-      rowContext place hcontext hplace waiting), a) := by
+      rowContext place hcontext hplace tourScope waiting), a) := by
   unfold system parameters rowTrace rowWaiting
   rfl
 
@@ -675,10 +719,10 @@ def rowFrame (frame : row.Frame) : (sys).Frame := by
   exact (.inr (.inr frame.1), frame.2.map fun ⟨k, z⟩ => ⟨.inr (.inr k), z⟩)
 
 local notation "liftRow" =>
-  rowFrame tally row walk N classify θ b precision rowContext place hcontext hplace
+  rowFrame tally row walk N classify θ b precision rowContext place hcontext hplace tourScope
 
 local notation "rows" =>
-  rowWaiting tally row walk N classify θ b precision rowContext place hcontext hplace
+  rowWaiting tally row walk N classify θ b precision rowContext place hcontext hplace tourScope
 
 /-- The projected row trace already has empty saved states. -/
 theorem rowWaiting_erase (waiting : List (sys).Frame) :
@@ -833,8 +877,9 @@ theorem system_row_calls (a : α)
     (fun l waiting => (rows) waiting = l.map fun f => (f.1, none))
     (fun {_ _} h f => by rw [rowFrame_cons, h, List.map_cons])
     (fun {_ _} h c s => rowBody_map tally row walk N classify θ b precision
-      rowContext place hcontext hplace a hpar hleaf h c s word)
-    (rowFrame_cost tally row walk N classify θ b precision rowContext place hcontext hplace)
+      rowContext place hcontext hplace tourScope a hpar hleaf h c s word)
+    (rowFrame_cost tally row walk N classify θ b precision rowContext place hcontext hplace
+      tourScope)
     (by omega) hstate (AnswerOk' := fun _ => True) (fun _ _ => trivial) hwaiting
 
 /-- The suspended digit entry and the routed child cost precisely the inverse-score
@@ -843,6 +888,7 @@ theorem system_digit_charge (waiting : List (sys).Frame) (a : α)
     (req : StackRequest e K capacity) :
     let evaluator := sys
     let tag := digitKind tally row walk N classify θ b precision rowContext place hcontext hplace
+      tourScope
     let _ := evaluator.finite
     let params := evaluator.par ((.inl digitCall, waiting), a)
     let input := (fun (_, _, input) => input) params
@@ -879,6 +925,7 @@ theorem system_digit_calls (waiting : List (sys).Frame) (a : α) (s : ℕ × S)
     (hentryGuard : ((sys).encFrame (.inr (.inl ()), none)).length ≤ W) :
     let evaluator := sys
     let tag := digitKind tally row walk N classify θ b precision rowContext place hcontext hplace
+      tourScope
     let params := evaluator.par ((.inl digitCall, waiting), a)
     let input := (fun (_, _, input) => input) params
     let body := evaluator.proc tag
@@ -909,7 +956,7 @@ theorem system_digit_calls (waiting : List (sys).Frame) (a : α) (s : ℕ × S)
         (evaluator.encFrame (.inl digitCall, some ⟨tag, z⟩)).length + 1 +
           source.elim (fun _ => 0) need ≤ credit + fuel := by
     obtain ⟨source, frame, rfl, hs', hlen⟩ := system_digit_charge tally row walk N classify θ
-      b precision rowContext place hcontext hplace waiting a req hs
+      b precision rowContext place hcontext hplace tourScope waiting a req hs
     refine ⟨source, rfl, ?_⟩
     have hc := hlocal frame source hs'
     change (evaluator.encFrame (.inl digitCall, some ⟨tag, z⟩)).length + 1 +
@@ -924,9 +971,10 @@ theorem system_digit_calls (waiting : List (sys).Frame) (a : α) (s : ℕ × S)
         2 * Nat.card evaluator.κ + 5 + fuel
     omega
   have hnative := system_digit_runsTo tally row walk N classify θ b precision rowContext place
-    hcontext hplace waiting a s (out, s) model oracle (fun _ _ => rfl) hrun
+    hcontext hplace tourScope waiting a s (out, s) model oracle (fun _ _ => rfl) hrun
   apply evaluator.calls_raw (Inv := (· = s)) (oracle := oracle) (AnswerOk := fun _ => True)
-    (system_digit_kind tally row walk N classify θ b precision rowContext place hcontext hplace)
+    (system_digit_kind tally row walk N classify θ b precision rowContext place hcontext hplace
+      tourScope)
     rfl hnative hentry ?_ (fun _ h => h ▸ hstate) ?_ rfl trivial
   · intro z req hs
     obtain ⟨_, _, hcost⟩ := hpay z req hs
@@ -944,7 +992,8 @@ theorem system_digit_calls (waiting : List (sys).Frame) (a : α) (s : ℕ × S)
           rfl]
       refine ⟨rfl, 0, hcost, ?_⟩
       obtain ⟨hk, hleaf⟩ := system_liveGuard tally row walk N classify θ b precision
-        rowContext place hcontext hplace ((.inl digitCall, some ⟨tag, z⟩) :: waiting) a s.1 s.2
+        rowContext place hcontext hplace tourScope ((.inl digitCall, some ⟨tag, z⟩) :: waiting) a
+          s.1 s.2
       rw [← hleaf]
       exact evaluator.calls_leaf hk hentryGuard hstate
     · obtain ⟨hrestore, hc⟩ := hrow z r hs
