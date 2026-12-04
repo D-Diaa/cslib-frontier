@@ -270,6 +270,13 @@ noncomputable def oracle {K : ℕ}
   | .undo => ((motionQuery q .undo).elim (none, x) fun r =>
       transitionReply g r x).map .inr id
 
+/-- The guard returns the selected source's test at the live cursor and keeps it in place. -/
+theorem oracle_guard {K : ℕ}
+    (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K))
+    (accept : ℕ × Node K → Bool) (q : Query K) (x : ℕ) :
+    oracle g accept q .guard x = (.inl ((guardedSource q).any fun k => accept (x, k)), x) := by
+  simp only [oracle]
+
 /-- A move or rollback returns the transition of its addressed query at the
 live cursor. An absent rollback address leaves the cursor in place. -/
 theorem oracle_motion {K : ℕ}
