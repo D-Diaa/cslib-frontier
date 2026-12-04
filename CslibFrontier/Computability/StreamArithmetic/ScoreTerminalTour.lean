@@ -2578,6 +2578,44 @@ theorem marks_motion_length {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q
   change L.length = _
   rw [← List.toFinset_card_of_nodup hn, he, Finset.card_map]
 
+open Classical in
+/-- An exposure test preserving the starts that round to this word preserves the bucket
+size. The sink is unmarked, so exposure changes only the contributing starts. -/
+theorem marks_motion_length_guardMarks {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q)
+    {h q : ℕ} {y : S} {k : κ} (hk : P k) (hy : Q y) (hb : m.Below h (y, k))
+    (exposed : S × κ → Bool) (forward : Bool) (hroot : m.mark k = false)
+    (keep : ∀ x a, (x, a) ∈ m.marks forward h (y, k) → scoreWord (read a x) t = q →
+      exposed (x, a) = true) :
+    ((tour (m.guardMarks exposed) t read).marks forward
+      (h + (2 * (t + 5) + 2)) ((q, y), .motion k)).length =
+    ((tour m t read).marks forward (h + (2 * (t + 5) + 2)) ((q, y), .motion k)).length := by
+  let guarded := m.guardMarks exposed
+  have legal : guarded.Sound P Q := ht.guardSteps m _
+  have below : guarded.Below h (y, k) := hb.guardSteps m _
+  have filtered (x : S) (a : κ) :
+      (x, a) ∈ guarded.marks forward h (y, k) ↔
+      (x, a) ∈ m.marks forward h (y, k) ∧ exposed (x, a) = true := by
+    rw [m.marks_guardMarks exposed forward h (y, k) (by simp [hroot]), List.mem_filter]
+  have originalNodup := (sound m t read ht).nodup_marks (y := ((q, y), .motion k))
+    hk hy (below_motion m t read hb) (b := forward)
+  have guardedNodup := (sound guarded t read legal).nodup_marks (y := ((q, y), .motion k))
+    hk hy (below_motion guarded t read below) (b := forward)
+  rw [← List.toFinset_card_of_nodup guardedNodup, ← List.toFinset_card_of_nodup originalNodup]
+  congr 1
+  ext u
+  rw [List.mem_toFinset, List.mem_toFinset,
+    mem_marks_motion guarded t read legal hk hy below forward,
+    mem_marks_motion m t read ht hk hy hb forward]
+  constructor
+  · rintro ⟨x, a, rfl, pa, qx, marked, word, reached⟩
+    have hm := legal.mem_marks_of_reach (b := forward) pa qx marked reached below
+    exact ⟨x, a, rfl, pa, qx, marked, word,
+      (ht.mem_marks hk hy ((filtered x a).mp hm).1).2.2.2⟩
+  · rintro ⟨x, a, rfl, pa, qx, marked, word, reached⟩
+    have hm := ht.mem_marks_of_reach (b := forward) pa qx marked reached hb
+    exact ⟨x, a, rfl, pa, qx, marked, word,
+      (legal.mem_marks hk hy ((filtered x a).mpr ⟨hm, keep x a hm word⟩)).2.2.2⟩
+
 open Classical Finset in
 /-- Count a rounded bucket by projecting eligible terminal starts to their sources. Each
 source in the bucket has one accepted start using its prescribed signed-digit stream.

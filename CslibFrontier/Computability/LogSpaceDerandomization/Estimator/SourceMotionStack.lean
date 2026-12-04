@@ -16746,6 +16746,53 @@ def scoredTerminalMotionFrame (q : scoreRequest) (waiting : List (scoreTerminal)
     (scoredOrdinalCall_space e K capacity) scoredOrdinalReply (scoredOrdinalReply_space K capacity)
     scoreMotion scoreChildGuard p.walk N classify θ b precision q frames a)
 
+/-- The scored motion adapter pays for its unit frame, the delimiter and the
+guarded entry request with a constant multiple of the incoming request length. -/
+theorem scoredTerminal_score_motion_charge :
+    let P := scoreTerminal
+    ∃ C : ℕ, ∀ {q : ScoreTerminalTour.Request (Node K) (Candidate K)} {r : Query K}
+      (waiting : List P.Frame) (a : α), scoredMotionQuery q = some r →
+      let request : scoreRequest := .inl (.inr (.inl q))
+      let entry : scoreTerminalCall := .inl (.inl request)
+      let child : scoreTerminalCall := .inl (.inr (.inl r))
+      let frame := scoredTerminalMotionFrame ec e F base rowContext hcontext forward
+        p rounds N depth hN hdepth classify θ b precision request waiting a
+      (P.encFrame frame).length + 1 + 2 * (scoreTerminalEnc child).length ≤
+        C * ((scoreTerminalEnc entry).length + 1) := by
+  intro P
+  let _ := P.finite
+  obtain ⟨D, bound⟩ := (scoredMotionQuery_inSpace K).length_le
+  let tagAllowance := 2 * Nat.card P.κ + 10
+  refine ⟨2 * D + 2 + tagAllowance, ?_⟩
+  intro q r waiting a decoded request entry child frame
+  let tag := scoreLift (Sum.inr (Kind.baseMotion (K := K)))
+  let localState : (P.proc tag).Z := by exact ()
+  have entryLength : (scoreTerminalEnc entry).length = (encScoredQuery K q).length + 5 := rfl
+  have childLength : (scoreTerminalEnc child).length = (encQuery K r).length + 3 := rfl
+  have answer := bound q
+  change (encOption (encQuery K) (scoredMotionQuery q)).length ≤
+    D * ((encScoredQuery K q).length + 1) at answer
+  rw [decoded, encOption_some, List.length_cons] at answer
+  let L := (scoreTerminalEnc entry).length + 1
+  have source : (encScoredQuery K q).length + 1 ≤ L := by
+    dsimp only [L]
+    omega
+  have head : (scoreTerminalEnc entry).length ≤ L := Nat.le_succ _
+  have childBound : (encQuery K r).length ≤ D * L :=
+    (Nat.le_succ _).trans (answer.trans (Nat.mul_le_mul_left D source))
+  have tagBound := (length_encFinite_lt tag).le
+  have allowance : tagAllowance ≤ tagAllowance * L :=
+    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  change (P.encFrame (entry, some ⟨tag, localState⟩)).length + 1 +
+    2 * (scoreTerminalEnc child).length ≤ _
+  rw [P.length_encFrame_some, childLength]
+  change 2 * (scoreTerminalEnc entry).length + 2 * (encFinite P.κ tag).length + 0 + 3 + 1 +
+    2 * ((encQuery K r).length + 3) ≤ (2 * D + 2 + tagAllowance) * L
+  rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc 2]
+  change (encFinite P.κ tag).length ≤ Nat.card P.κ at tagBound
+  change 2 * Nat.card P.κ + 10 ≤ tagAllowance * L at allowance
+  omega
+
 /-- A scored motion request calls the existing guarded motion entry on the
 terminal evaluator. The reply returns through the original scored tag. -/
 theorem scoredTerminal_score_motion_calls (q : ScoreTerminalTour.Request (Node K) (Candidate K))
@@ -17098,6 +17145,25 @@ theorem scoredTerminal_rank_pass_precision (k t : ℕ) (cap : α → ℕ)
   intro frame mem
   exact routedWaiting_avoids protocol rowTerminal k cap hcap waiting
     (.inl (.inl (.inl (.inl (some u))))) rfl frame mem
+
+/-- The scored motion adapter inherits the row committed by the tally frame. A first
+ordinary frame absorbs any active selector scope, which the adapter must retain. -/
+theorem scoredTerminal_root_under_motionFrame (req tallyReq : ScoreStack.TourCall K)
+    (frame tallyFrame : (rowTerminal).Frame) (waiting : List (rowTerminal).Frame) (a : α)
+    (tag : frame.1 = .inl (.inl (.inl req)))
+    (tallyTag : tallyFrame.1 = .inl (.inl (.inl tallyReq))) :
+    let idle : TerminalCall (ScoreStack.StackRequest e K capacity) K := .inr (.inl .idle)
+    ((rowTerminal).par ((idle, frame :: tallyFrame :: waiting), a)).contour.1 =
+      ((rowTerminal).par ((idle, tallyFrame :: waiting), a)).contour.1 := by
+  intro idle
+  have withFrame := scoreTerminal_root_context ec e F rowBase rootContext rootSpace forward
+    p rounds N depth hN hdepth classify θ b precision (frame :: tallyFrame :: waiting) a
+  have without := scoreTerminal_root_context ec e F rowBase rootContext rootSpace forward
+    p rounds N depth hN hdepth classify θ b precision (tallyFrame :: waiting) a
+  rw [withFrame, without]
+  simp only [terminalProjection, List.map_cons, tag, tallyTag, List.foldr_cons, terminalReplayStep,
+    List.nil_append]
+  rfl
 
 local notation "rowLift" =>
   scoredTerminalBaseFrame ec e F rowBase rootContext rootSpace forward
@@ -18157,8 +18223,9 @@ and the remaining requests use the tour leaves. All children inherit the
 precision selected by the tally. The reply predicate covers the tally's
 answers and all replies from its motion and row calls. The workspace factors
 are uniform over the motion graph and its oracle. The tally preserves the supplied
-word limit whenever that limit covers the selected precision's clip. -/
-theorem scoredTerminal_bucketTally_calls {φ β : Type} :
+word limit whenever that limit covers the selected precision's clip. The guarded
+motion child inherits the root beneath the tally and the unit adapter. -/
+theorem scoredTerminal_bucketTally_calls :
     let scoreQuery := ScoreTerminalTour.Request (Node K) (Candidate K)
     let scoreAnswer := ScoreTerminalTour.Answer (Node K)
     let dispatcher := ScoreTerminalTour.RoutedTally.systemWithReplay
@@ -18180,9 +18247,9 @@ theorem scoredTerminal_bucketTally_calls {φ β : Type} :
       (readAt := readAt) (other := other) hplace hread hother init hinit select hselect raw
     let embed := ScoreStack.embedTourFrame dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
-    ∃ rowFactor frameFactor digitCredit : ℕ, 0 < rowFactor ∧ 0 < frameFactor ∧
-    ∀ (motion : Tour (ℕ × C) (Node K) (Candidate K) φ β)
-      (move : φ → (ℕ × C) → β × (ℕ × C))
+    ∃ rowFactor frameFactor digitCredit motionCharge : ℕ, 0 < rowFactor ∧ 0 < frameFactor ∧
+    ∀ (motion : Tour (ℕ × C) (Node K) (Candidate K) (Query K) (Answer K))
+      (moves : PairedRowMotion m K) (move : Query K → (ℕ × C) → Answer K × (ℕ × C))
       (t : ℕ) (waiting : List terminal.Frame) (a : α) (s : ℕ × ℕ × C)
       (out : scoreAnswer × ℕ × ℕ × C) (W fuel rowBound wordLimit : ℕ)
       (Inv : (ℕ × ℕ × C) → Prop) (AnswerOk : ScoredTerminalReply K capacity → Prop)
@@ -18198,6 +18265,9 @@ theorem scoredTerminal_bucketTally_calls {φ β : Type} :
     let entry := route (.inl none)
     let queryEntry (q : scoreQuery) := route (.inr (.inl q))
     let guard := route (.inr (.inr .guard))
+    let idle : TerminalCall (ScoreStack.StackRequest e K capacity) K := .inr (.inl .idle)
+    let rootAt (trail : List terminal.Frame) := (terminal.par ((idle, trail), a)).contour.1
+    let tallyRoot := rootAt ((entry, none) :: waiting)
     let params := select (init a, some t)
     let model := ScoreTerminalTour.reply motion (place params) (readAt params) move
     let suspend (z : raw.Z) := lift (embed (tallyFrame z))
@@ -18212,6 +18282,8 @@ theorem scoredTerminal_bucketTally_calls {φ β : Type} :
       replayRow (place ∘ Prod.fst) hcontext placeSpace (historyOf waiting)
     ScoreTerminalTour.RoutedTally.replayPrecision tourWaiting = some t →
     raw.RunsTo params model (raw.start params, none) s out →
+    motion.toControl =
+      (SourceTour.graph p rounds N tallyRoot moves.left moves.back F a).toControl →
     2 ^ place params ≤ wordLimit →
     (∀ bits, AnswerOk (.inl (.inl (.inl (.inr bits))))) →
     fuel ≤ W →
@@ -18256,13 +18328,16 @@ theorem scoredTerminal_bucketTally_calls {φ β : Type} :
       let frame := scoredTerminalMotionFrame ec e F scoping readContext contextSpace forwardProc
         p rounds N depth hN hdepth classify θ b precision
         (.inl (.inr (.inl q))) (suspend z :: waiting) a
-      ∃ reply state childFuel,
-        model q live = (scoredMotionAnswer reply, state) ∧
-        (sysHere.encFrame (suspend z)).length + 1 + (sysHere.encFrame frame).length + 1 +
-            childFuel ≤ fuel ∧
+      let history := frame :: suspend z :: waiting
+      let (reply, target) := move r live.2
+      rootAt history = tallyRoot →
+      ∃ childFuel,
+        (sysHere.encFrame (suspend z)).length + 1 +
+          motionCharge * ((encTerminalCall (ScoreStack.encRequest e K capacity) K
+            (queryEntry q)).length + 1) + childFuel ≤ fuel ∧
         Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
-          (frame :: suspend z :: waiting) (((.inl (.inr (.inl r)), none), none), live)
-          childFuel (.inl (motionReply reply), state) AnswerOk) →
+          history (((.inl (.inr (.inl r)), none), none), live)
+          childFuel (.inl (motionReply reply), live.1, target) AnswerOk) →
     Active s → AnswerOk (.inl (.inl (.inl (.inl out.1)))) →
     Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
       (((entry, none), none), s) fuel
@@ -18270,13 +18345,18 @@ theorem scoredTerminal_bucketTally_calls {φ β : Type} :
   intro scoreQuery scoreAnswer dispatcher placeSpace scoping readContext contextSpace terminal
     historyOf lift tallyFrame embed
   obtain ⟨D, E, digitCredit, D_pos, E_pos, probe⟩ :=
-    scoredTerminal_replayedProbe_calls_of_rows (φ := φ) (β := β) ec e F row replayRow hcontext
+    scoredTerminal_replayedProbe_calls_of_rows (φ := Query K) (β := Answer K)
+      ec e F row replayRow hcontext
       place hplace forwardProc p rounds N depth hN hdepth classify θ b precision
       raw init hinit select hselect readAt hread other hother
-  refine ⟨D, E, digitCredit, D_pos, E_pos, ?_⟩
-  intro motion move t waiting a s out W fuel rowBound wordLimit Inv AnswerOk digitWork rowWork
-    rowReply sysHere tourWaiting route entry queryEntry guard params model suspend digitFuel Active
-    digitRequest rowParams rowStack hprecision run hclip smallOk fuelFits hentry hstate hrequests
+  obtain ⟨motionCharge, payMotion⟩ := scoredTerminal_score_motion_charge ec e F scoping
+    readContext contextSpace forwardProc p rounds N depth hN hdepth classify θ b precision
+  refine ⟨D, E, digitCredit, motionCharge, D_pos, E_pos, ?_⟩
+  intro motion moves move t waiting a s out W fuel rowBound wordLimit Inv AnswerOk digitWork
+    rowWork rowReply sysHere tourWaiting route entry queryEntry guard idle rootAt tallyRoot
+    params model
+    suspend digitFuel Active digitRequest rowParams rowStack hprecision run hcontrol hclip
+    smallOk fuelFits hentry hstate hrequests
     hpar hleaf hprobe hrows hotherReply hmotion hs admitted
   refine scoredTerminal_replayedTally_calls ec e F row replayRow hcontext place hplace
     forwardProc p rounds N depth hN hdepth classify θ b precision raw init hinit select hselect
@@ -18390,16 +18470,39 @@ theorem scoredTerminal_bucketTally_calls {φ β : Type} :
         simpa only [Prod.map, Function.comp_apply, id_eq, Prod.eta] using native
       exact .ret ret queryFits (hstate live active) replyOk
     | some r =>
-      obtain ⟨answer, state, childFuel, reply, paid, child⟩ :=
-        hmotion z q live tallySave active r decode
       let frame := scoredTerminalMotionFrame ec e F scoping readContext contextSpace forwardProc
         p rounds N depth hN hdepth classify θ b precision
         (.inl (.inr (.inl q))) (suspend z :: waiting) a
+      have rootMotion := scoredTerminal_root_under_motionFrame ec e F dispatcher row replayRow
+        (place ∘ Prod.fst) hcontext placeSpace forwardProc p rounds N depth hN hdepth
+        classify θ b precision (.inr (.inl q)) (.inl none) frame (suspend z) waiting a rfl rfl
+      have rootTally : rootAt (suspend z :: waiting) = tallyRoot := by
+        change (terminal.par ((idle, suspend z :: waiting), a)).contour.1 =
+          (terminal.par ((idle, (entry, none) :: waiting), a)).contour.1
+        rw [scoreTerminal_root_context ec e F scoping readContext contextSpace forwardProc
+          p rounds N depth hN hdepth classify θ b precision (suspend z :: waiting) a,
+          scoreTerminal_root_context ec e F scoping readContext contextSpace forwardProc
+            p rounds N depth hN hdepth classify θ b precision ((entry, none) :: waiting) a]
+        simp only [List.map_cons, show (suspend z).1 = entry from rfl]
+      have replayed : rootAt (frame :: suspend z :: waiting) = tallyRoot :=
+        rootMotion.trans rootTally
+      obtain ⟨childFuel, paid, child⟩ := hmotion z q live tallySave active r decode replayed
+      let answer := (move r live.2).1
+      let state := (live.1, (move r live.2).2)
+      have reply : model q live = (scoredMotionAnswer answer, state) := by
+        rcases live with ⟨word, cursor, memory⟩
+        exact scoredMotion_reply F a p rounds N tallyRoot moves.left moves.back
+          motion hcontrol (place params) (readAt params) move q word (cursor, memory) decode
       let work := (sysHere.encFrame frame).length + 1 + childFuel
+      have unitCharge : (sysHere.encFrame frame).length + 1 ≤
+          motionCharge * ((encTerminalCall (ScoreStack.encRequest e K capacity) K
+            (queryEntry q)).length + 1) :=
+        (Nat.le_add_right _ _).trans (payMotion (suspend z :: waiting) a decode)
       have paid' : (sysHere.encFrame (suspend z)).length + 1 + work ≤ fuel := by
-        change (sysHere.encFrame (suspend z)).length + 1 + (sysHere.encFrame frame).length +
-          1 + childFuel ≤ fuel at paid
-        simpa only [work, Nat.add_assoc] using paid
+        have cost := Nat.add_le_add_right
+          (Nat.add_le_add_left unitCharge ((sysHere.encFrame (suspend z)).length + 1))
+          childFuel
+        simpa only [work, Nat.add_assoc] using cost.trans paid
       refine ⟨work, paid', ?_⟩
       have workFits : work ≤ W := (Nat.le_add_left _ _).trans (paid'.trans fuelFits)
       have finalFits : (encMotionState ec state).length ≤ W := by

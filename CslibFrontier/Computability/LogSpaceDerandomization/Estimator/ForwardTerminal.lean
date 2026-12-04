@@ -10274,6 +10274,14 @@ noncomputable def retainedGraph (read : Context m → TerminalFrame → ℕ → 
     Tour ℕ (Node K) (Candidate K) (Query K) (Answer K) :=
   (G).guardSteps (matchesChild p rounds N root read)
 
+/-- The completion node is never a marked source of a retained tour. -/
+theorem retainedGraph_mark_complete (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (stack : List TerminalFrame) :
+    (retainedGraph p rounds N root left back F a read).mark (.motion (.complete stack)) =
+      false := by
+  change mark (K := K) (.motion (.complete stack)) = false
+  rfl
+
 private theorem childOrdinalCheck_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) (ordinal : ℕ) (k : Node K) :
     childOrdinalCheck p rounds N (root.withOrdinal ordinal) k =
@@ -10321,6 +10329,16 @@ source. Internal nodes skip the exposure test. -/
 def exposedSourceGuard (read : Context m → TerminalFrame → ℕ → Option ℕ)
     (exposed : ℕ × Node K → Bool) (x : ℕ × Node K) : Bool :=
   matchesChild p rounds N root read x && (!mark x.2 || exposed x)
+
+/-- The guarded source evaluator combines retained-child checks with the
+exposure test at marked starts. -/
+theorem retainedGraph_guardMarks (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) :
+    (retainedGraph p rounds N root left back F a read).guardMarks exposed =
+      (G).guardSteps (exposedSourceGuard p rounds N root read exposed) := by
+  unfold Tour.guardMarks retainedGraph
+  rw [Tour.guardSteps_guardSteps]
+  rfl
 
 /-- Completion and arrival nodes need neither a child-ordinal read nor exposure. -/
 theorem exposedSourceGuard_of_no_source (read : Context m → TerminalFrame → ℕ → Option ℕ)
@@ -16942,30 +16960,16 @@ theorem scoredMotionAnswer_inSpace (K : ℕ) :
     (budget_sumInr (encB := encNat) motion))) node).of_enc_eq ?_
   rintro (_ | (_ | _)) <;> rfl
 
-/-- The scored interpreter maps a routed motion reply through the motion tag
-and keeps the word. The caller can supply guarded motion as the interpreter. -/
-theorem scoredMotion_reply (F : PairedTimeLayerFamily enc) (a : α)
-    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
-    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
-    (back : RowCallData m → Fin K → ℕ → Option ℕ)
-    (t : ℕ) (read : Node K → ℕ → ℕ → Dig) (move : Query K → ℕ → Answer K × ℕ)
-    (q : ScoreTerminalTour.Request (Node K) (Candidate K)) (word x : ℕ)
+private theorem scoredMotionQuery_cases {q : ScoreTerminalTour.Request (Node K) (Candidate K)}
     {r : Query K} (hr : scoredMotionQuery q = some r) :
-    ScoreTerminalTour.reply (graph p rounds N root left back F a) t read move q (word, x) =
-      let (reply, y) := move r x
-      (scoredMotionAnswer reply, word, y) := by
+    (∃ k, q = .step (.motion k) ∧ r = .step k) ∨
+      ∃ k i, q = .pre (.motion k) (.motion i) ∧ r = .pre k i ∧ mark k = false := by
   cases q with
   | nop => cases hr
   | step k =>
     cases k with
     | score k z => cases z <;> cases hr
-    | motion k =>
-      have he : r = .step k := Option.some.inj hr.symm
-      subst r
-      rw [ScoreTerminalTour.reply_motion_step]
-      change (scoredMotionAnswer (move (.step k) x).1, word, (move (.step k) x).2) = _
-      rcases move (.step k) x with ⟨_, _⟩
-      rfl
+    | motion k => exact .inl ⟨k, rfl, Option.some.inj hr.symm⟩
   | pre k i =>
     cases k with
     | score k z => cases i <;> cases hr
@@ -16974,17 +16978,93 @@ theorem scoredMotion_reply (F : PairedTimeLayerFamily enc) (a : α)
       | attach => cases hr
       | score i => cases hr
       | motion i =>
-        have hm : mark k = false := by
-          cases h : mark k
-          · rfl
-          · simp [scoredMotionQuery, ScoreTerminalTour.route, h] at hr
-        have he : r = .pre k i := by
-          simpa [scoredMotionQuery, ScoreTerminalTour.route, hm] using hr.symm
-        subst r
-        rw [ScoreTerminalTour.reply_motion_pre _ _ _ _ _ _ _ _ hm]
-        change (scoredMotionAnswer (move (.pre k i) x).1, word, (move (.pre k i) x).2) = _
-        rcases move (.pre k i) x with ⟨_, _⟩
-        rfl
+        cases h : mark k
+        · exact .inr ⟨k, i, rfl,
+            (by simpa only [scoredMotionQuery, ScoreTerminalTour.route, h, Bool.false_eq_true,
+              ↓reduceIte, Option.some.injEq] using hr.symm), h⟩
+        · simp [scoredMotionQuery, ScoreTerminalTour.route, h] at hr
+
+/-- A saved scored move decodes to a normalized source query. Inverse requests
+also carry the legal node and candidate membership needed by guarded motion. -/
+theorem scoredMotionQuery_saved
+    (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (M : PairedRowMotion m K) (accept : ℕ × Node K → Bool)
+    (t cap : ℕ) (read : Node K → ℕ → ℕ → Dig)
+    {f : Tour.Frame (ScoreTerminalTour.Node (Node K))
+      (ScoreTerminalTour.Candidate (Candidate K))}
+    {q : ScoreTerminalTour.Request (Node K) (Candidate K)} {r : Query K} :
+    let g := graph p rounds N root M.left M.back F a
+    let guarded := g.guardSteps accept
+    let P := Legal p rounds N F.dIn root
+    (ScoreTerminalTour.tour guarded t read).toControl.Saves
+      (ScoreTerminalTour.Legal guarded t P) cap f q →
+    scoredMotionQuery q = some r →
+    r.Normalized ∧ (∀ k i, r = .pre k (.motion i) → P k ∧ Candidate.motion i ∈ g.cands k) := by
+  intro g guarded P saved decoded
+  have normalized {k : Node K} (hk : P k) : ∀ o, k ≠ .source o [] := by
+    rintro o rfl
+    exact hk.2.1 rfl
+  rcases scoredMotionQuery_cases decoded with ⟨k, rfl, rfl⟩ | ⟨k, i, rfl, rfl, unmarked⟩
+  · have nodeEq : f.node = .motion k := by
+      rcases saved.2 with eq | ⟨_, _, eq⟩ | ⟨_, eq⟩
+      · cases eq
+      · cases eq
+      · exact (ScoreTerminalTour.Request.step.inj eq).symm
+    have legal := saved.1.node
+    rw [nodeEq] at legal
+    exact ⟨normalized legal, by intro _ _ h; cases h⟩
+  · obtain ⟨got, nodeEq⟩ : f.sub = .got (.motion i) ∧ f.node = .motion k := by
+      rcases saved.2 with eq | ⟨j, got, eq⟩ | ⟨_, eq⟩
+      · cases eq
+      · have actual : (ScoreTerminalTour.Request.pre (.motion k) (.motion i) :
+            ScoreTerminalTour.Request (Node K) (Candidate K)) = .pre f.node j := eq
+        obtain ⟨nodeEq, indexEq⟩ := ScoreTerminalTour.Request.pre.inj actual
+        exact ⟨indexEq.symm ▸ got, nodeEq.symm⟩
+      · cases eq
+    have legal := saved.1.node
+    rw [nodeEq] at legal
+    have member := saved.1.sub (.motion i) (.inr got)
+    rw [nodeEq] at member
+    change ScoreTerminalTour.Candidate.motion i ∈
+      (if mark k then [.attach] else (g.cands k).map ScoreTerminalTour.Candidate.motion) at member
+    rw [ite_eq_right (by simp [unmarked])] at member
+    obtain ⟨candidate, belongs, eq⟩ := List.mem_map.mp member
+    obtain rfl := ScoreTerminalTour.Candidate.motion.inj eq
+    refine ⟨normalized legal, ?_⟩
+    rintro k' i' eq
+    obtain ⟨rfl, rfl⟩ := Query.pre.inj eq
+    exact ⟨legal, belongs⟩
+
+/-- The scored interpreter adds the motion tag to a routed reply and preserves the word.
+The motion graph can guard its edges and carry additional shared state. -/
+theorem scoredMotion_reply {S : Type} (F : PairedTimeLayerFamily enc) (a : α)
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (motion : Tour S (Node K) (Candidate K) (Query K) (Answer K))
+    (hcontrol : motion.toControl = (graph p rounds N root left back F a).toControl)
+    (t : ℕ) (read : Node K → S → ℕ → Dig) (move : Query K → S → Answer K × S)
+    (q : ScoreTerminalTour.Request (Node K) (Candidate K)) (word : ℕ) (x : S)
+    {r : Query K} (hr : scoredMotionQuery q = some r) :
+    ScoreTerminalTour.reply motion t read move q (word, x) =
+      let (reply, y) := move r x
+      (scoredMotionAnswer reply, word, y) := by
+  rcases scoredMotionQuery_cases hr with ⟨k, rfl, rfl⟩ | ⟨k, i, rfl, rfl, unmarked⟩
+  · rw [ScoreTerminalTour.reply_motion_step]
+    have ask : motion.askUp k = .step k := congrArg (fun c => c.askUp k) hcontrol
+    have got : motion.gotUp k = Tour.answerNode := congrArg (fun c => c.gotUp k) hcontrol
+    dsimp only
+    rw [ask, got]
+    rcases move (.step k) x with ⟨_, _⟩
+    rfl
+  · have hmark : motion.mark k = false := (congrArg (fun c => c.mark k) hcontrol).trans unmarked
+    rw [ScoreTerminalTour.reply_motion_pre _ _ _ _ _ _ _ _ hmark]
+    have ask : motion.ask k i = .pre k i := congrArg (fun c => c.ask k i) hcontrol
+    have got : motion.got k i = Tour.answerNode := congrArg (fun c => c.got k i) hcontrol
+    dsimp only
+    rw [ask, got]
+    rcases move (.pre k i) x with ⟨_, _⟩
+    rfl
 
 variable {Par α : Type} {encPar : Par ↪ List Bool} {enc : α ↪ List Bool}
   (F : PairedTimeLayerFamily enc) (a : α) (p : EstimatorParams) (rounds N K depth : ℕ)
@@ -17075,6 +17155,9 @@ theorem scoredTally_guarded_saved_bounds :
         (encScoredAnswer K
           (ScoreTerminalTour.reply guarded (place t) score (transitionReply guarded)
             q (word, cursor)).1).length ≤ replyBudget ∧
+        (∀ {r}, scoredMotionQuery q = some r →
+          r.Normalized ∧ (∀ k i, r = .pre k (.motion i) →
+            Legal p rounds N F.dIn (init t) k ∧ Candidate.motion i ∈ motion.cands k)) ∧
         ∀ {origin offset}, ScoreTerminalTour.inverseProbeOffset (place t) q word =
           some (origin, offset) →
           word = 0 ∧ offset ≤ place t + 4 ∧
@@ -17106,11 +17189,14 @@ theorem scoredTally_guarded_saved_bounds :
     have hi j hj i (hm : i ∈ guarded.cands j) : (encCandidate K i).length ≤ B :=
       (hregs j hj).2 i hm
     refine ⟨ScoreTerminalTour.saved_input_length_le guarded (place t) score
-      (encNode K) (encCandidate K) hs B B hn hi, le_trans ?_ (Nat.le_max_left ..), ?_⟩
+      (encNode K) (encCandidate K) hs B B hn hi, le_trans ?_ (Nat.le_max_left ..), ?_, ?_⟩
     · have length := ScoreTerminalTour.saved_reply_length_le guarded (place t) score
         (encNode K) sound oracle hs (live := (word, cursor)) trivial B hn
       dsimp only [node, encScoredAnswer]
       omega
+    · intro r hr
+      exact scoredMotionQuery_saved F input p rounds N (init t) M accept (place t) (cap t)
+        score hs hr
     · intro origin offset hd
       obtain ⟨clear, legal, hoffset, hframe⟩ := ScoreTerminalTour.inverseProbe_saved_bound
         guarded (place t) score (encK := encNode K) (encI := encCandidate K) hs hd
@@ -17121,11 +17207,12 @@ theorem scoredTally_guarded_saved_bounds :
 /-- Compose the guarded tally with a count of the retained bucket and carry the caller's
 catalytic memory unchanged through the run. The two-pass rank uses the capped count. -/
 theorem scoredTally_retained_count_runsTo {C : Type} (memory : C)
-    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ) (exposed : ℕ × Node K → Bool)
     (t : Par) (word cursor count : ℕ) :
     let k := scoredTallyProc p rounds N K depth init place cap
       hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind F.dIn
-    let retained := retainedGraph p rounds N (init t) (moves t).left (moves t).back F a ordinal
+    let retained := (retainedGraph p rounds N (init t) (moves t).left (moves t).back F a
+      ordinal).guardMarks exposed
     let scored := ScoreTerminalTour.tour retained (place t) (read t)
     let height := 2 * TerminalFrame.stackClock p rounds N (init t) [] + 3 + (2 * (place t + 5) + 2)
     let motion : Tour (ℕ × C) (Node K) (Candidate K) (Query K) (Answer K) :=
@@ -17143,7 +17230,10 @@ theorem scoredTally_retained_count_runsTo {C : Type} (memory : C)
   intro k retained scored height motion move hcount
   have run := scoredTally_guarded_runsTo F a p rounds N K depth init moves read place cap
     hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind t
-    (matchesChild p rounds N (init t) ordinal) word cursor
+    (exposedSourceGuard p rounds N (init t) ordinal exposed) word cursor
+  dsimp only at run
+  rw [← retainedGraph_guardMarks p rounds N (init t) (moves t).left (moves t).back F a
+    ordinal exposed] at run
   change k.RunsTo t
     (ScoreTerminalTour.reply retained (place t) (read t) (transitionReply retained))
     (k.start t, none) (word, cursor)

@@ -260,6 +260,7 @@ open Classical in
 /-- The guarded column tour counts distinct sources in a positive auxiliary score bucket.
 The exposure uses the clamped row and padded rank. Retained-list agreement covers both
 present and absent ordinals, and accepted marks read the prescribed digit stream.
+The outer exposure test must preserve every eligible start.
 With `bound = M`, the coverage premise concerns only earlier budgets. -/
 theorem marks_retainedAuxiliary_scoreBucket
     (back : RowCallData concreteParams.m → Fin K → ℕ → Option ℕ)
@@ -267,7 +268,7 @@ theorem marks_retainedAuxiliary_scoreBucket
     (τ : RowTask P concreteParams) (σ : Environment P 3) (M : ℕ) (hM : M ≤ bound) (y : ZMod P)
     (entry : ZMod P → ZMod P → ℝ) (rank : ZMod P → ℝ)
     (read : ZMod P → ℕ → Dig) (readPort : SourceTour.Node K → ℕ → ℕ → Dig)
-    (t : ℕ) {word : ℕ} (hword : 0 < word) :
+    (t : ℕ) {word : ℕ} (hword : 0 < word) (exposed : ℕ × SourceTour.Node K → Bool) :
     let call (i : ℕ) : RowCallData concreteParams.m := ⟨.ofTask τ, M, ofEnv σ, i⟩
     let owner (i : ℕ) : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall (call i))⟩
     let root := owner 0
@@ -304,11 +305,12 @@ theorem marks_retainedAuxiliary_scoreBucket
         (fun v _ r => polynomialAuxCutoff4 concreteParams.θ v r) σ x y) →
     (∀ s k, ¬eligible s k → streamVal (fun j => (readPort k s j).val) = 0) →
     (∀ x ∈ sources, ∀ k, eligible x.val k → readPort k x.val = read x) →
-    ((ScoreTerminalTour.tour g t readPort).marks true
+    (∀ s k, eligible s k → exposed (s, k) = true) →
+    ((ScoreTerminalTour.tour (g.guardMarks exposed) t readPort).marks true
       (height + (2 * (t + 5) + 2)) ((word, y.val), .motion (.motion (.complete [])))).length =
       (sources.filter fun x => scoreWord (read x) t = word).card := by
   intro call owner root n cap X pos address selects sources eligible ordinal g height
-    state terminals hstable htests hpositions he hr hread hzero hdigit
+    state terminals hstable htests hpositions he hr hread hzero hdigit hexposed
   let sink := SourceTour.Node.motion (K := K) (TerminalTour.Node.complete [])
   let start (x : ZMod P) (i : Fin cap) (k : SourceTour.Node K) :=
     (x.val, k) ∈ g.marks true height (y.val, sink) ∧ selects x i k
@@ -321,6 +323,16 @@ theorem marks_retainedAuxiliary_scoreBucket
         root := Context.withOrdinal_ofCall P p.roof (call i) 0
   have htarget : SourceTour.Legal p concreteParams.k N F.dIn root sink :=
     SourceTour.legal_complete_nil p concreteParams.k N F.dIn root
+  have keeps (s : ℕ) (k : SourceTour.Node K)
+      (_ : (s, k) ∈ g.marks true height (y.val, sink)) (hw : scoreWord (readPort k s) t = word) :
+      exposed (s, k) = true := by
+    apply hexposed
+    by_contra absent
+    exact hword.ne' (hw.symm.trans (scoreWord_eq_zero (hzero s k absent) t))
+  rw [ScoreTerminalTour.marks_motion_length_guardMarks g t readPort hsound htarget trivial
+    hbelow exposed true
+    (SourceTour.retainedGraph_mark_complete p concreteParams.k N root left back F a ordinal [])
+    keeps]
   let cursor : ZMod P ↪ ℕ := ⟨ZMod.val, ZMod.val_injective P⟩
   refine marks_taskAuxClamped_scoreBucket Q p τ (fun {m} hm => hcover m (hm.trans_le hM)) σ y
     (fun x => keep root x.val) b (fun x hx => htests x (mem_filter.mpr ⟨mem_univ _, hx⟩))
