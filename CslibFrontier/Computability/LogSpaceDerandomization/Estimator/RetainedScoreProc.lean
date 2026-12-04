@@ -344,7 +344,8 @@ retained ordinal and fixed prefix. A score request is available only in the scor
 abbrev RetainedRequestBound {K : ℕ} (m walk capacity N precision : ℕ) (readsScore : Bool)
     (q : KeptVisitInput) (k : Node K) (bound charge : ℕ) : RetainedScoreRequest → Prop
   | .retention r =>
-    ∃ f, retainedAddress k = some f ∧ ∃ lag ≤ f.groupLag,
+    ∃ f, retainedAddress k = some f ∧ f.groupLag ≤ q.producingGroup ∧
+      ∃ lag ≤ f.groupLag,
       (r = none ∨ ∃ i, r = some ⟨lag, i⟩ ∧
         ((⟨lag, i⟩ : OrdinalRequest).replay q).validCandidate m walk capacity N = true) ∧
       charge ≤ bound * dyadicSlack (groups q.budget) (q.producingGroup - lag)
@@ -362,7 +363,8 @@ private theorem afterScan_saves {R : Type} {encR : R ↪ List Bool} (m walk capa
     let cap := compatibleCapacity capacity 1 0
     ∃ C : ℕ, ∀ {q : KeptVisitInput} {k : Node K} {z : p.Z} {req : RetainedScoreRequest},
       p.Saves (q, k) z req →
-        (∃ r, req = .retention r ∧ ∃ f, retainedAddress k = some f ∧ ∃ lag ≤ f.groupLag,
+        (∃ r, req = .retention r ∧ ∃ f, retainedAddress k = some f ∧
+          f.groupLag ≤ q.producingGroup ∧ ∃ lag ≤ f.groupLag,
           (r = none ∨ ∃ i, r = some ⟨lag, i⟩ ∧
             ((⟨lag, i⟩ : OrdinalRequest).replay q).validCandidate m walk capacity N = true) ∧
           (p.enc z).length + (encRetainedScoreRequest req).length + 1 ≤
@@ -378,14 +380,14 @@ private theorem afterScan_saves {R : Type} {encR : R ↪ List Bool} (m walk capa
   dsimp only [p, afterScan] at h
   rcases Proc.saves_seq h with ⟨z', hz', hlen⟩ | ⟨o, ho, hor⟩
   · obtain ⟨r, hr, rfl⟩ := hz'
-    obtain ⟨f, hf, lag, hlag, hv, hb⟩ := hB hr
+    obtain ⟨f, hf, horizon, lag, hlag, hv, hb⟩ := hB hr
     let frame := ((retainedSourceProc m walk capacity N K).enc z').length
     let slack := dyadicSlack (groups q.budget) (q.producingGroup - lag)
     change (p.enc z).length = frame + 1 at hlen
     change frame + (encOption encOrdinalRequest r).length + 1 ≤ B * slack at hb
     change (encRetainedScoreRequest (.retention r)).length ≤
       2 * (encOption encOrdinalRequest r).length + 5 at hreq
-    refine .inl ⟨r, rfl, f, hf, lag, hlag, hv, ?_⟩
+    refine .inl ⟨r, rfl, f, hf, horizon, lag, hlag, hv, ?_⟩
     have hp := Nat.mul_le_mul_left (2 * width + 8) (dyadicSlack_pos
       (groups q.budget) (q.producingGroup - lag))
     change (p.enc z).length + (encRetainedScoreRequest (.retention r)).length + 1 ≤
@@ -425,9 +427,9 @@ theorem retainedScoreProc_saves (m walk capacity N K : ℕ) (c : RowAccessClass)
   have hBC : B ≤ C := by dsimp [C]; omega
   refine ⟨C, fun {q k z req} hs => ?_⟩
   have hreq := requestLength req
-  rcases hB hs with ⟨r, rfl, f, hf, lag, hlag, hv, hlen⟩ | ⟨rfl, hlen⟩ |
+  rcases hB hs with ⟨r, rfl, f, hf, horizon, lag, hlag, hv, hlen⟩ | ⟨rfl, hlen⟩ |
     ⟨i, hi, saved, hsave, hlen⟩
-  · exact ⟨f, hf, lag, hlag, hv, hlen.trans (Nat.mul_le_mul_right _ hBC)⟩
+  · exact ⟨f, hf, horizon, lag, hlag, hv, hlen.trans (Nat.mul_le_mul_right _ hBC)⟩
   · exact hlen.trans hBC
   have hiLen : (encNat i).length ≤ (encNat cap).length :=
     Turing.MultiTapeTM.length_encNat_mono hi.le
@@ -466,9 +468,9 @@ private theorem retainedExposureProc_saves (m walk capacity N K : ℕ)
   have hBC : B ≤ C := by dsimp [C]; omega
   refine ⟨C, fun {q k z req} hs => ?_⟩
   have hreq := requestLength req
-  rcases hB hs with ⟨r, rfl, f, hf, lag, hlag, hv, hlen⟩ | ⟨rfl, hlen⟩ |
+  rcases hB hs with ⟨r, rfl, f, hf, horizon, lag, hlag, hv, hlen⟩ | ⟨rfl, hlen⟩ |
     ⟨i, hi, saved, hsave, hlen⟩
-  · exact ⟨f, hf, lag, hlag, hv, hlen.trans (Nat.mul_le_mul_right _ hBC)⟩
+  · exact ⟨f, hf, horizon, lag, hlag, hv, hlen.trans (Nat.mul_le_mul_right _ hBC)⟩
   · exact hlen.trans hBC
   obtain ⟨r, rfl, hvalid, hl⟩ := exposure_saves hsave
   have hiLen : (encNat i).length ≤ (encNat cap).length :=
@@ -490,7 +492,7 @@ noncomputable abbrev encRoutedScoreRequest (capacity : ℕ) :
 
 /-- Evaluate exposure in the recovered source's selected row. Rank requests read the
 padded maximum of that row, which is independent of the retained entry ordinal. -/
-def exposureRoute {capacity : ℕ} (ordinal : ℕ) (operand : Option (Bool × ℕ)) :
+@[expose] def exposureRoute {capacity : ℕ} (ordinal : ℕ) (operand : Option (Bool × ℕ)) :
     ContributionStack.Route capacity :=
   operand.elim (.inl (.inr none)) fun (rank, place) =>
     if rank then ContributionStack.finalRankRoute false place
@@ -828,8 +830,8 @@ theorem RetainedRequestBound.transport_charge {K : ℕ} {m walk capacity N preci
   cases r with
   | idle => exact atOne bound
   | retention r =>
-    obtain ⟨f, hf, lag, hlag, hv, hl⟩ := bound
-    exact ⟨f, hf, lag, hlag, hv, pay _ (dyadicSlack_pos _ _) hl⟩
+    obtain ⟨f, hf, horizon, lag, hlag, hv, hl⟩ := bound
+    exact ⟨f, hf, horizon, lag, hlag, hv, pay _ (dyadicSlack_pos _ _) hl⟩
   | exposure i r =>
     obtain ⟨hi, hrequest, hl⟩ := bound
     exact ⟨hi, hrequest, atOne hl⟩

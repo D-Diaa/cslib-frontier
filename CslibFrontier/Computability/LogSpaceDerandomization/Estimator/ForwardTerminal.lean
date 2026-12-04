@@ -12824,7 +12824,7 @@ replayed producing group's slack, without saving the source node in the local fr
 theorem retainedSourceProc_saves (m walk capacity N K : ℕ) :
     ∃ C : ℕ, ∀ {q : KeptVisitInput} {k : Node K} {z : (retainedSourceProc m walk capacity N K).Z}
       {r : Option OrdinalRequest}, (retainedSourceProc m walk capacity N K).Saves (q, k) z r →
-      ∃ f, retainedAddress k = some f ∧ ∃ lag ≤ f.groupLag,
+      ∃ f, retainedAddress k = some f ∧ f.groupLag ≤ q.producingGroup ∧ ∃ lag ≤ f.groupLag,
         (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
           ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk capacity N = true) ∧
         ((retainedSourceProc m walk capacity N K).enc z).length +
@@ -12838,7 +12838,7 @@ theorem retainedSourceProc_saves (m walk capacity N K : ℕ) :
   | none => simp [h] at hs
   | some f =>
     simp only [h, Option.isSome_some, ↓reduceIte, Option.getD_some] at hs
-    exact ⟨f, rfl, (hC hs).2⟩
+    exact ⟨f, rfl, hC hs⟩
 
 private def childOrdinalInput (site : Bool ⊕ (TerminalFrame × Context m)) :
     Option (KeptVisitInput × TerminalFrame) :=
