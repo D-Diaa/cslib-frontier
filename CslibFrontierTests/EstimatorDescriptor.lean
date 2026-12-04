@@ -2835,28 +2835,32 @@ open ForwardTerminal Turing.MultiTapeTM SourceTour.GuardedMotion Stack.ActiveTra
   ContributionStack in
 -- An inverse ordinal probe reads the enclosing copy's row. The inverse motion
 -- still starts at the outer row and recovers its own trail from the query.
+-- The waiting traversal records only its command and adds no row scope.
 example {α Par : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
     (ordinary : ProcSystem ea ep (Stack.encCall (OrdinalStack.encRequest 3) 3)
       (Stack.encStackReply encUnit 3) encUnit) :
     let older : SourceRecord 3 := ⟨⟨0, copyActionDescriptor.toNat 2 2⟩, none⟩
     let current : SourceRecord 3 := ⟨⟨1, copyActionDescriptor.toNat 2 2⟩, some 1⟩
     let owner : TerminalCall (OrdinalStack.Request 3) 3 :=
-      .inr (.back (.select (.entered current [older])) (.select none))
+      .inr (.inl (.back (.select (.entered current [older])) (.select none)))
+    let contour : TerminalCall (OrdinalStack.Request 3) 3 := .inr (.inr .tally)
     let ordinal : OrdinalStack.Request 3 := .inr (.inl none)
     let groupLag : Stack.Call (OrdinalStack.Request 3) 3 → Option ℕ
       | .inl (.inr (.inr (.inl (.inl (.ordinalGroup address))))) => some address.lag
       | _ => none
     let project := terminalProjection (m := 3) ordinary id
-    ((project (.inl (.inl ordinal)) [owner]).2.map (groupLag ∘ Prod.fst)) = [none, some 0] ∧
-      (project (.inl (.inr (.inl .nop))) [owner]).2 = [] := by
-  intro older current owner ordinal groupLag project
+    ((project (.inl (.inl ordinal)) [owner, contour]).2.map (groupLag ∘ Prod.fst)) =
+      [none, some 0] ∧
+      (project (.inl (.inr (.inl .nop))) [owner, contour]).2 = [] := by
+  intro older current owner contour ordinal groupLag project
   constructor
   · have projected := terminalProjection_inverse (m := 3) ordinary id
-      current [older] none ordinal [] rfl
-    change ((terminalProjection (m := 3) ordinary id (.inl (.inl ordinal)) [owner]).2.map
+      current [older] none ordinal [contour] rfl
+    change ((terminalProjection (m := 3) ordinary id (.inl (.inl ordinal)) [owner, contour]).2.map
       (groupLag ∘ Prod.fst)) = _
-    have noWaiting : (terminalProjection (m := 3) ordinary id (.inr .idle) []).2 = [] :=
-      by rfl
+    have noWaiting :
+        (terminalProjection (m := 3) ordinary id (.inr (.inl .idle)) [contour]).2 = [] := by
+      rfl
     rw [projected]
     dsimp only
     rw [noWaiting, List.append_nil, List.map_map]
@@ -2866,7 +2870,7 @@ example {α Par : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
     decide +kernel
   · exact congrArg Prod.snd
       (terminalProjection_motion (m := 3) ordinary id (.back (.select (.entered current [older]))
-        (.select none)) (.inl .nop) [])
+        (.select none)) (.inl .nop) [contour])
 
 open ForwardTerminal Turing.MultiTapeTM SourceTour.GuardedMotion Stack.ActiveTrail in
 -- Finite completion tokens precede the arrivals for that descriptor.

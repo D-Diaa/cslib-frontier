@@ -1568,7 +1568,8 @@ private theorem Context.modulus_reconstruct {α Z : Type} (p : EstimatorParams) 
       (init a).modulus :=
   (Context.constants_reconstruct p rounds N init a q waiting).1
 
-private def Context.KindBound (rounds bound : ℕ) (c : Context m) : Prop :=
+/-- The active task, when present, stays within the given kind-depth bound. -/
+@[expose] def Context.KindBound (rounds bound : ℕ) (c : Context m) : Prop :=
   ∀ r ∈ c.row, r.task.kind.depth rounds ≤ bound
 
 private theorem Context.kindBound_step (p : EstimatorParams) (rounds N bound : ℕ)
@@ -11887,10 +11888,12 @@ private theorem replayReady_inSpace (m rounds depth : ℕ) :
 
 private def emptyReplayRoot (m : ℕ) : Context m := ⟨2, 0, none⟩
 
-private def replayRoot (rounds depth : ℕ) (root : Context m) : Context m :=
+/-- Use a well-formed row for terminal replay, with an empty prime-field row on failure. -/
+def replayRoot (rounds depth : ℕ) (root : Context m) : Context m :=
   if replayReady rounds depth root then root else emptyReplayRoot m
 
-private theorem replayRoot_valid (rounds depth : ℕ) (root : Context m) :
+/-- The guarded replay context fits the environment, group, and task-depth contracts. -/
+theorem replayRoot_valid (rounds depth : ℕ) (root : Context m) :
     (replayRoot rounds depth root).ValidEnvironment ∧
       (replayRoot rounds depth root).ValidGroup ∧
       (replayRoot rounds depth root).KindBound rounds depth := by
@@ -11900,7 +11903,14 @@ private theorem replayRoot_valid (rounds depth : ℕ) (root : Context m) :
   · simp [emptyReplayRoot, Context.ValidEnvironment, Context.ValidGroup, Context.KindBound,
       Nat.prime_two]
 
-private theorem replayRoot_inSpace (m rounds depth : ℕ) :
+/-- A valid row supplies the terminal root unchanged. -/
+theorem replayRoot_of_valid (rounds depth : ℕ) {root : Context m}
+    (env : root.ValidEnvironment) (group : root.ValidGroup) (kind : root.KindBound rounds depth) :
+    replayRoot rounds depth root = root :=
+  ite_eq_left ((replayReady_iff rounds depth root).mpr ⟨env, group, kind⟩)
+
+/-- Check the replay context in space linear in its encoded registers. -/
+theorem replayRoot_inSpace (m rounds depth : ℕ) :
     ComputableInSpace (replayRoot rounds depth) (encContext (m := m)) encContext
       fun x => (encContext x).length :=
   budget_ite (replayReady_inSpace m rounds depth) (budget_id (.refl _))
