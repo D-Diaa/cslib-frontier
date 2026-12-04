@@ -16157,6 +16157,287 @@ local notation "sharedRoot" =>
   scoredTerminalRoot encVertexMemory e F sharedScore sharedScoreContext sharedScoreSpace
     forward p rounds N depth hN hdepth classify θ b precision
 
+/-- Run a selector using native ordinal scans on its selected row. The
+arithmetic meaning supplies retention tests. The remaining graph motion calls
+are certified by the caller, which also owns the smaller contour calls. -/
+theorem scoredTerminalShared_selector_graph_calls :
+    let P := sharedTerminal
+    let sysHere := P.withRequestTrace
+    ∃ G D B A L : ℕ, ∀ (rate : ℕ) (a : α) (X : arithmetic.Meaning a),
+      (∀ r, X.Occurs r → ∀ k, X.kind r = some k → ∀ s, X.Inv s → ∃ t,
+        (arithmetic.proc k).RunsTo r (fun q => X.value (X.step r q))
+          ((arithmetic.proc k).start r, none) s t) →
+      ∀ {AnswerOk : SharedGraphReply → Prop},
+      (∀ r, X.Occurs r → ∀ s, X.Inv s →
+        AnswerOk (.inl (.inl (.inr (.inr (.inr (X.value r s).1)))))) →
+      (∀ address : TerminalFrame.OrdinalRequest, ∀ frames : List arithmetic.Frame,
+        arithmeticContext (arithmetic.par ((.inl (.inl (.ordinalGroup address)), frames), a)) =
+          address.groupContext
+            (arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))) →
+      Context.ScopeReplay p rounds N
+        (fun frames a =>
+          arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))
+        (fun r => (.inl (.inl r), none)) →
+      ∀ (req : TerminalRequest K) (direction : Bool) (waiting : List sysHere.Frame)
+        (keep : Context m → ℕ → ℕ → ℕ → Bool) (accept : ℕ × Node K → Bool)
+        (moves : PairedRowMotion m K) (word cursor : ℕ) (memory : VertexMemory) (budget W : ℕ),
+      let root := sharedRoot waiting a
+      let clock := (root.query.getD ⟨0, 0, 0⟩).budget
+      let entry : SharedGraphCall := .inr (.inl req)
+      let kind := scoredTerminalControlKind encVertexMemory e F sharedScore sharedScoreContext
+        sharedScoreSpace forward p rounds N depth hN hdepth classify θ b precision
+        (.selector direction)
+      let params := sysHere.par ((entry, waiting), a)
+      let proc := sysHere.proc kind
+      let frame z : sysHere.Frame := (entry, some ⟨kind, z⟩)
+      let chosen := (selectionState req).bind fun k =>
+        (TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).map
+          (k.selectionContext)
+      let resolve (scope : Context m) (x : ℕ) := scope.query.bind fun row =>
+        TerminalFrame.resolveKept m p.walk capacity N row.budget (keep scope x)
+          row.producingGroup row.ordinal
+      let answer (addr : Option TerminalFrame.OrdinalRequest) (s : ℕ × VertexMemory) :=
+        chosen.elim (none, s) fun scope => scope.query.elim (none, s) fun row =>
+          TerminalFrame.ordinalRetentionReply m p.walk capacity N row
+            (fun r i live => (i.elim false (keep scope s.1 (row.producingGroup - r.lag)), live))
+            addr s
+      let graph := SourceTour.graph p rounds N root moves.left moves.back F a
+      let move := transitionReply (graph.guardSteps accept)
+      let reply (q : Call (ScoreStack.StackRequest e K capacity) K)
+          (s : ℕ × ℕ × VertexMemory) : StackReply SharedBaseReply K × ℕ × ℕ × VertexMemory :=
+        match q with
+        | .inl (.inr (.inr (.inl (.inr (.inl addr))))) =>
+          let value := answer addr s.2
+          (.inl (.inr (.inr (.inl value.1))), s.1, value.2)
+        | q => sourceStackOracle move q s
+      let Inv (s : ℕ × ℕ × VertexMemory) := s.1 = word ∧ X.Inv s.2
+      let out := terminalGraphReply p rounds N F a resolve accept moves root req cursor
+      let frameBudget := max ((sharedOrdinal).encFrame (.inr (.inl none), none)).length
+        (D * (X.W + 1))
+      let groupCharge (row : KeptVisitInput) (addr : TerminalFrame.OrdinalRequest) :=
+        let group := addr.replay row
+        2 * (OrdinalStack.encRequest capacity (.inr (.inl (some addr)))).length +
+          G * group.slack + D * (rate * group.slack)
+      sysHere.kind entry = some kind →
+      (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
+      (sysHere.encFrame (entry, none)).length ≤ W → budget ≤ W →
+      X.Inv (cursor, memory) →
+      B * (frameBudget + 1) + 2 * (encNat word).length + 1 ≤ W →
+      2 * (sharedGraphEnc entry).length + (A + B * (L + G + D * rate)) * (clock + 1) ≤ budget →
+      (∀ k owner row, selectionState req = some k →
+        TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
+        (k.selectionContext owner).query = some row →
+        row.producingGroup < groups row.budget ∧ row.ordinal ≤ K ∧ row.budget ≤ clock) →
+      (∀ z (q : Query K),
+        let next : SharedGraphCall := .inl (.inr (.inl q))
+        proc.Saves params z next →
+        ∃ fuel, (sysHere.encFrame (frame z)).length + 1 + fuel ≤ budget ∧
+          ∀ s, Inv s → Inv (reply (.inr (.inl q)) s).2 ∧
+            Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
+              (frame z :: waiting) (((next, none), none), s) fuel
+              ((reply (.inr (.inl q)) s).map Sum.inl id) AnswerOk) →
+      (∀ (caller : sysHere.Frame) k owner row (addr : TerminalFrame.OrdinalRequest)
+        (s : ℕ × VertexMemory), caller.1 = entry → selectionState req = some k →
+        TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
+        (k.selectionContext owner).query = some row →
+        let group := addr.replay row
+        let history := (.inl (.inl (.ordinalGroup addr)), none) ::
+          OrdinalStack.sharedWaiting m p.walk capacity N init initSpace arithmetic
+            arithmeticContext arithmeticContextSpace (sharedReplay (caller :: waiting))
+        addr.lag ≤ row.producingGroup → group.validCandidate m p.walk capacity N = true →
+        X.Inv s → groupCharge row addr + 1 ≤ D * (X.W + 1) ∧
+          ∀ i : Option ℕ, (i.elim True fun i =>
+            i < descriptorCandidateCount m p.walk capacity N (groups group.budget)
+              group.producingGroup) →
+          let par := arithmetic.par ((keepProbe i, history), a)
+          X.Legal par ∧ X.need par ≤ rate * group.slack ∧
+            X.value par s = (.inl (.inr (.inr
+              (i.elim false (keep (k.selectionContext owner) s.1 group.producingGroup)))), s)) →
+      (∀ addr s, X.Inv s → AnswerOk (.inl (.inl (.inr (.inr (.inl (answer addr s).1)))))) →
+      AnswerOk (.inr out.1) →
+      Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
+        waiting (((entry, none), none), (word, cursor, memory)) budget
+        (.inr out.1, word, out.2, memory) AnswerOk := by
+  intro P sysHere
+  obtain ⟨A, runSelector⟩ := scoredTerminal_selector_graph_calls encVertexMemory e F sharedScore
+    sharedScoreContext sharedScoreSpace forward p rounds N depth hN hdepth classify θ b precision
+  obtain ⟨G, D, B, D_pos, B_pos, runOrdinal⟩ :=
+    scoredTerminalShared_selector_ordinal_calls e F tally arithmetic arithmeticContext
+      arithmeticContextSpace init initSpace numericCap numericCapSpace place placeSpace
+      forward p rounds N depth hN hdepth classify θ b precision
+  obtain ⟨L, wire⟩ := OrdinalStack.groupRequest_charge m p.walk capacity N
+  refine ⟨G, D, B, A, L, ?_⟩
+  intro rate a X hX AnswerOk admit activeGroup replay req direction waiting keep accept moves
+    word cursor memory budget W root clock entry kind params proc frame chosen resolve answer
+    graph move reply Inv out frameBudget groupCharge dispatch rootEq initial room live fits enough
+    legal motion probes ordinalOk ok
+  have scopeEq {k owner} (selected : selectionState req = some k)
+      (recovered : TerminalFrame.replay p rounds N root
+        (k.records.map SourceRecord.terminal) = some owner) :
+      chosen = some (k.selectionContext owner) := by
+    dsimp only [chosen]
+    rw [selected, Option.bind_some, recovered, Option.map_some]
+  have stateBound (s : ℕ × ℕ × VertexMemory) (good : Inv s) :
+      ((encMotionState encVertexMemory) s).length ≤ W := by
+    obtain ⟨wordEq, arithmetic⟩ := good
+    have size := X.state_le s.2 arithmetic
+    have cover : X.W ≤ frameBudget :=
+      (Nat.le_succ _).trans ((Nat.le_mul_of_pos_left _ D_pos).trans (Nat.le_max_right ..))
+    have coverOuter : frameBudget ≤ B * (frameBudget + 1) :=
+      (Nat.le_succ _).trans (Nat.le_mul_of_pos_left _ B_pos)
+    change (encPair encNat ContributionStack.encState s).length ≤ W
+    rw [length_encPair, wordEq]
+    omega
+  refine runSelector req direction waiting a resolve accept moves reply word cursor memory
+    budget W Inv AnswerOk dispatch (by intros; rfl) ?_ initial room stateBound ⟨rfl, live⟩ ok
+    (fun k owner row selected recovered hrow =>
+      let h := legal k owner row selected recovered hrow
+      ⟨h.1, h.2.1⟩) motion ?_
+  · intro k selected x
+    unfold SelectorLookup
+    intro owner recovered
+    let scope := k.selectionContext owner
+    have choice : chosen = some scope := scopeEq selected recovered
+    cases rowEq : scope.query with
+    | none =>
+      change (scope.query.elim _ _) = (resolve scope x, word, x, memory)
+      rw [rowEq]
+      dsimp only [resolve]
+      rw [rowEq]
+      rfl
+    | some row =>
+      let state := (word, x, memory)
+      let read (r : TerminalFrame.OrdinalRequest) (i : Option ℕ) (live : ℕ × ℕ × VertexMemory) :=
+        (i.elim false (keep scope x (row.producingGroup - r.lag)), live)
+      let ordinal r s :=
+        (reply (.inl (scoredOrdinalCall (.inr (.inl r)))) s).map
+          (childGuardReply (Sum.elim (fun _ => none) some)) id
+      change (scope.query.elim (none, state) fun q =>
+        ((TerminalFrame.resolveKeptProc m p.walk capacity N).script q).run ordinal state) =
+        (resolve scope x, state)
+      rw [rowEq, Option.elim_some]
+      have reads (r : Option TerminalFrame.OrdinalRequest) :
+          ordinal r state = TerminalFrame.ordinalRetentionReply m p.walk capacity N row
+            read r state := by
+        dsimp only [ordinal, state, reply, scoredOrdinalCall, Prod.map, childGuardReply,
+          Sum.elim_inl, Sum.elim_inr, Option.elim_some, id_eq]
+        rw [OrdinalStack.decodeOrdinal_tag]
+        dsimp only [answer]
+        rw [choice, Option.elim_some, rowEq, Option.elim_some]
+        cases r with
+        | none => rfl
+        | some addr =>
+          rw [TerminalFrame.run_ordinalRetentionReply_some m p.walk capacity N row addr
+              (x, memory) (keep scope x) _ rfl (fun _ _ => rfl),
+            TerminalFrame.run_ordinalRetentionReply_some m p.walk capacity N row addr state
+              (keep scope x) read rfl (fun _ _ => rfl)]
+      rw [TerminalFrame.run_resolveKeptProc_with_retention m p.walk capacity N row
+          (keep scope x) read ordinal state reads (legal k owner row selected recovered rowEq).1
+          (fun _ => rfl) (fun _ _ _ => rfl)]
+      dsimp only [resolve]
+      rw [rowEq]
+      rfl
+  · intro z k owner row addr lag outReq overhead selectorSaved selected recovered hrow horizon shape
+    let scope := k.selectionContext owner
+    have choice : chosen = some scope := scopeEq selected recovered
+    let slack := Cslib.RowCompression.dyadicSlack (groups row.budget) (row.producingGroup - lag)
+    have rowBounds := legal k owner row selected recovered hrow
+    have slackBound : slack ≤ clock + 1 :=
+      (dyadicSlack_groups_le row.budget (row.producingGroup - lag)).trans
+        (Nat.succ_le_succ rowBounds.2.2)
+    have enoughHere : overhead + B * (L + G + D * rate) * slack ≤ budget := by
+      change 2 * (sharedGraphEnc entry).length + A * slack + _ ≤ budget
+      rw [Nat.add_assoc, ← Nat.add_mul]
+      exact (Nat.add_le_add_left (Nat.mul_le_mul_left _ slackBound) _).trans enough
+    refine ⟨(Nat.le_add_right _ _).trans enoughHere, ?_⟩
+    rintro ⟨w, s⟩ ⟨hw, good⟩
+    change w = word at hw
+    subst w
+    change X.Inv s at good
+    have valid (r : TerminalFrame.OrdinalRequest) (hr : addr = some r) :
+        r.lag = lag ∧ (r.replay row).validCandidate m p.walk capacity N = true := by
+      rcases shape with empty | ⟨i, same, checked⟩
+      · rw [empty] at hr
+        cases hr
+      · have eq := Option.some.inj (hr.symm.trans same)
+        subst r
+        exact ⟨rfl, checked⟩
+    have liveFit : (ContributionStack.encState s).length ≤ frameBudget :=
+      (X.state_le s good).trans ((Nat.le_succ _).trans
+        ((Nat.le_mul_of_pos_left _ D_pos).trans (Nat.le_max_right ..)))
+    have callFit :
+        B * (addr.elim frameBudget (fun _ => D * (X.W + 1)) + 1) +
+          2 * (encNat word).length + 1 ≤ W := by
+      cases addr with
+      | none => exact fits
+      | some r =>
+        exact (Nat.add_le_add_right (Nat.add_le_add_right
+          (Nat.mul_le_mul_left B (Nat.succ_le_succ (Nat.le_max_right ..))) _) _).trans fits
+    let payment := addr.elim 0 fun r => rate * (r.replay row).slack
+    have recovered' : TerminalFrame.replay p rounds N
+        (P.par ((.inr (.inl .idle), waiting), a)).contour.1
+        (k.records.map SourceRecord.terminal) = some owner := by
+      rw [rootEq]
+      exact recovered
+    have admitted' := ordinalOk addr s good
+    dsimp only [answer] at admitted'
+    rw [choice, Option.elim_some, hrow, Option.elim_some] at admitted'
+    obtain ⟨restores, run⟩ := runOrdinal a X hX admit activeGroup replay req k
+      (frame z) waiting addr (keep scope s.1) word s.1 s.2 payment W frameBudget
+      rfl selected recovered' hrow (fun _ => ⟨Nat.le_max_left .., liveFit⟩)
+      (fun r hr => by
+        obtain ⟨lagEq, checked⟩ := valid r hr
+        have lagOk : r.lag ≤ row.producingGroup := lagEq ▸ horizon
+        obtain ⟨space, values⟩ := probes (frame z) k owner row r s
+          rfl selected recovered hrow lagOk checked good
+        refine ⟨lagOk, checked, ?_, good, ?_⟩
+        · simpa only [hr, Option.elim_some, groupCharge, payment] using space
+        · cases s
+          simpa only [hr, Option.elim_some, payment, scope] using! values)
+      callFit admitted'
+    have restoreAnswer : (answer addr s).2 = s := by
+      dsimp only [answer]
+      rw [choice, Option.elim_some, hrow, Option.elim_some, restores]
+    refine ⟨?_, ?_⟩
+    · change Inv (word, (answer addr s).2)
+      rw [restoreAnswer]
+      exact ⟨rfl, good⟩
+    have paid : B * (addr.elim 0 fun r =>
+        2 * (OrdinalStack.encRequest capacity (.inr (.inl addr))).length +
+          G * (r.replay row).slack + D * payment) ≤
+          B * (L + G + D * rate) * slack := by
+      cases hr : addr with
+      | none => exact Nat.zero_le _
+      | some r =>
+        obtain ⟨lagEq, checked⟩ := valid r hr
+        have lagOk : r.lag ≤ row.producingGroup := lagEq ▸ horizon
+        have lengthBound := wire rowBounds.1 lagOk checked
+        have rSlack : (r.replay row).slack = slack :=
+          (TerminalFrame.OrdinalRequest.replay_slack r row).trans
+            (congrArg (fun l => Cslib.RowCompression.dyadicSlack (groups row.budget)
+              (row.producingGroup - l)) lagEq)
+        have rateEq : payment = rate * slack := by
+          dsimp only [payment]
+          rw [hr, Option.elim_some, rSlack]
+        rw [Option.elim_some, Nat.mul_assoc]
+        apply Nat.mul_le_mul_left
+        rw [rSlack, rateEq]
+        rw [rSlack] at lengthBound
+        calc
+          _ ≤ L * slack + G * slack + D * (rate * slack) :=
+            Nat.add_le_add_right (Nat.add_le_add_right lengthBound _) _
+          _ = _ := by ring
+    have enoughChild := paid.trans (Nat.le_sub_of_add_le
+      ((Nat.add_comm _ _).le.trans enoughHere))
+    change Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
+      (frame z :: waiting) (((outReq, none), none), (word, s))
+      (2 * (sharedGraphEnc outReq).length + (budget - overhead))
+      (.inl (.inl (.inr (.inr (.inl (answer addr s).1)))), word, (answer addr s).2) AnswerOk
+    rw [restoreAnswer]
+    dsimp only [answer]
+    rw [choice, Option.elim_some, hrow, Option.elim_some]
+    exact run.weaken_budget (enoughChild.trans (Nat.le_add_left _ _))
+
 open NormalizedMoments in
 /-- Run marked-source exposure on the shared evaluator. The ordinal and
 arithmetic subcalls run on the replayed row and restore the live registers.

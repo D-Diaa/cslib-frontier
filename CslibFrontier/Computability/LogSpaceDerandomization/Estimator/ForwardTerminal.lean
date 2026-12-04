@@ -2945,6 +2945,29 @@ theorem run_resolveKeptProc {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
     cases f
     rfl
 
+/-- The forward selector can use the native restoring group scan for each ordinal reply. -/
+theorem run_resolveKeptProc_with_retention {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
+    (keep : ℕ → ℕ → Bool) (read : OrdinalRequest → Option ℕ → S → Bool × S)
+    (oracle : Option OrdinalRequest → S → Option ℕ × S) (s : S)
+    (answer : ∀ r, oracle r s = ordinalRetentionReply m walk K N q read r s)
+    (group : q.producingGroup < groups q.budget)
+    (hn : ∀ r, (read r none s).2 = s)
+    (hkeep : ∀ r i, i < descriptorCandidateCount m walk K N (groups q.budget)
+      (q.producingGroup - r.lag) → read r (some i) s = (keep (q.producingGroup - r.lag) i, s)) :
+    ((resolveKeptProc m walk K N).script q).run oracle s =
+      (resolveKept m walk K N q.budget keep q.producingGroup q.ordinal, s) := by
+  refine run_resolveKeptProc m walk K N q keep oracle s (by rw [answer]; rfl) ?_
+  intro lag _ i candidate
+  let r : OrdinalRequest := ⟨lag, i⟩
+  have valid : (r.replay q).validCandidate m walk K N = true :=
+    (KeptVisitInput.validCandidate_iff m walk K N _).mpr
+      ⟨(Nat.sub_le ..).trans_lt group, candidate⟩
+  rw [answer, run_ordinalRetentionReply_some m walk K N q r s keep read (hn r) (hkeep r),
+    ite_eq_left valid]
+  change (Proc.trueOrdinal (keep (q.producingGroup - lag)) i).isSome =
+    keep (q.producingGroup - lag) i ∧ s = s
+  cases kept : keep (q.producingGroup - lag) i <;> simp [Proc.trueOrdinal, kept]
+
 end TerminalFrame
 
 /-- A candidate and its stack delimiter fit within its selected group's slack, including
@@ -26841,6 +26864,23 @@ abbrev Request (K : ℕ) := Unit ⊕ (Option OrdinalRequest ⊕ Route K)
 /-- Sum tags for the child check, compact ordinal request, and retention route. -/
 noncomputable abbrev encRequest (K : ℕ) :=
   encSum encUnit (encSum (encOption encOrdinalRequest) (encRoute K))
+
+/-- A nonempty ordinal-stack request uses the addressed group's slack. Its
+binary address is the same one carried by the underlying arithmetic request. -/
+theorem groupRequest_charge (m walk K N : ℕ) :
+    ∃ C : ℕ, ∀ {q : KeptVisitInput} {r : OrdinalRequest},
+      q.producingGroup < groups q.budget → r.lag ≤ q.producingGroup →
+      (r.replay q).validCandidate m walk K N = true →
+      2 * (encRequest K (.inr (.inl (some r)))).length ≤ C * (r.replay q).slack := by
+  obtain ⟨C, charge⟩ := TerminalFrame.ordinalGroup_charge m walk K N
+  refine ⟨2 * C, ?_⟩
+  intro q r group lag valid
+  have lengthEq : (encRequest K (.inr (.inl (some r)))).length =
+      (encOrdinalRequest r).length + 3 := rfl
+  have paid := charge group lag valid
+  rw [length_encOrdinalGroup] at paid
+  rw [lengthEq, Nat.mul_assoc]
+  exact Nat.mul_le_mul_left 2 (by omega)
 
 /-- The child decision, single-group ordinal, or underlying retention reply. -/
 abbrev Reply (K : ℕ) := Bool ⊕ (Option ℕ ⊕ ForwardTerminal.Reply K)
