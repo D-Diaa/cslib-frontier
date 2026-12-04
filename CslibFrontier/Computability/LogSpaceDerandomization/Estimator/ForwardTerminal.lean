@@ -27564,6 +27564,25 @@ theorem sharedSystem_scopeReplay (p : EstimatorParams) (rounds : ℕ)
   replay.transport (sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
     init hinit P rowContext hcontext) (fun _ _ => rfl) (fun _ _ => rfl)
 
+/-- The neutral ordinal request sees the ordinary row without selecting a group. -/
+theorem sharedSystem_idle_parameters (a : α) (waiting : List (shared).Frame) :
+    ((shared).par ((.inr (.inl none), waiting), a)).2 =
+      P.par ((.inl (.inl (.row .enter)),
+        sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+          init hinit P rowContext hcontext waiting), a) := by
+  unfold sharedSystem project sharedWaiting
+  rfl
+
+/-- An empty ordinal probe returns no ordinal and leaves both registers in place. -/
+theorem sharedSystem_idle_calls (a : α) (waiting : List (shared).Frame)
+    (state : ℕ × VertexMemory) (W : ℕ) {AnswerOk : Reply K → Prop}
+    (entry : ((shared).encFrame (.inr (.inl none), none)).length ≤ W)
+    (live : (encState state).length ≤ W) (ok : AnswerOk (.inr (.inl none))) :
+    Calls (shared).body (shared).encFrame encState a W waiting
+      (((.inr (.inl none), none), none), state) 0 (.inr (.inl none), state) AnswerOk := by
+  have kind : (shared).kind (.inr (.inl none)) = none := rfl
+  exact (shared).calls_leaf kind entry live AnswerOk ok
+
 /-- Ordinal and ordinary parameters replay waiting requests independently of saved states. -/
 theorem sharedSystem_par_erase (q : Request K) (waiting : List (shared).Frame) (a : α) :
     (shared).par ((q, waiting.map fun f => (f.1, none)), a) =

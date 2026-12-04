@@ -515,7 +515,8 @@ private theorem baseWaiting_cons (frame : P.Frame) (waiting : List (sys).Frame) 
   unfold baseWaiting baseFrame
   rfl
 
-private theorem baseWaiting_erase (waiting : List (sys).Frame) :
+/-- All projected ordinal frames already have empty controller states. -/
+theorem baseWaiting_erase (waiting : List (sys).Frame) :
     (baseWaiting P cap hcap waiting).map (fun f => (f.1, none)) =
       baseWaiting P cap hcap waiting := by
   induction waiting with
@@ -618,10 +619,11 @@ theorem system_base_calls (a : α)
     (q : OrdinalStack.Request K) {l : List P.Frame} (waiting : List (sys).Frame)
     (hwaiting : baseWaiting P cap hcap waiting = l.map fun f => (f.1, none))
     {s : σ} {out : OrdinalStack.Reply K × σ} {W W' n : ℕ}
+    {AnswerOk : OrdinalStack.Reply K → Prop}
     (hsize : baseFactor * (W + 1) ≤ W')
-    (hrun : Calls P.body P.encFrame encS a W l (((q, none), none), s) n out) :
+    (hrun : Calls P.body P.encFrame encS a W l (((q, none), none), s) n out AnswerOk) :
     Calls (sys).body (sys).encFrame encS a W' waiting (((.inl q, none), none), s)
-      (baseFactor * n) out := by
+      (baseFactor * n) out AnswerOk := by
   have hscaled : W ≤ W' := by
     have hpos : 0 < baseFactor := by omega
     have hW := Nat.le_mul_of_pos_left (W + 1) hpos
@@ -633,7 +635,7 @@ theorem system_base_calls (a : α)
     (fun {_ _} h control s => by
       simpa only [Option.map_id, id_eq] using baseBody_map P cap hcap a hpar hleaf h control s)
     (baseFrame_cost P cap hcap) hsize (fun _ h => h.trans hscaled)
-    (AnswerOk' := fun _ => True) (fun _ _ => trivial) hwaiting
+    (fun _ h => h) hwaiting
 
 /-- The cap is replayed from the read-only input rather than stored in a waiting frame. -/
 theorem system_cap (q : Request e K) (waiting : List (sys).Frame) (a : α) :

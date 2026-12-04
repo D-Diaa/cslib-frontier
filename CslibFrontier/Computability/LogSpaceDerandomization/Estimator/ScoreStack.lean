@@ -586,6 +586,15 @@ theorem embedTourFrame_length_le (frame : tally.Frame) :
 def rowWaiting (waiting : List (sys).Frame) : List row.Frame :=
   waiting.filterMap fun f => (rowPart f.1).map (fun q => (q, none))
 
+/-- Enter a row request using exactly the projected row waiting stack. -/
+theorem system_row_parameters (q : RowOutputStack.Request e capacity)
+    (waiting : List (sys).Frame) (a : α) :
+    let (_, params, _) := (sys).par ((.inr (.inr q), waiting), a)
+    params = row.par ((q, rowWaiting tally row walk N classify θ b precision
+      rowContext place hcontext hplace waiting), a) := by
+  unfold system parameters rowTrace rowWaiting
+  rfl
+
 /-- Include a row frame without changing its local controller state. -/
 def rowFrame (frame : row.Frame) : (sys).Frame := by
   unfold system
