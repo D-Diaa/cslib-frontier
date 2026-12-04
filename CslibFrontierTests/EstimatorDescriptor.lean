@@ -2662,6 +2662,7 @@ example {P : Type} {ep : P ↪ List Bool}
 open ForwardTerminal Turing.MultiTapeTM Cslib.Complexity SourceTour.GuardedMotion in
 -- The first inverse needs both addresses to reconstruct its owner.
 -- The second inverse receives only the outer record and its own saved port.
+-- Both sibling counts run at their own cursor. Their sum saturates before the last inverse.
 example :
     let inner : SourceRecord 3 := ⟨⟨1, 13⟩, none⟩
     let outer : SourceRecord 3 := ⟨⟨0, 4⟩, some 2⟩
@@ -2679,9 +2680,18 @@ example :
     let k := Stack.unwindSourceOnStack (K := 3) (eq := encUnit) (eb := encUnit)
     let records := [inner, outer]
     let live := (99, 16, true)
+    let tally := Stack.tallyUnwindOnStack (K := 3) (eq := encUnit) (eb := encUnit)
+    let tallyReply : Stack.SourceTallyCall Unit 3 → ℕ × ℕ × Bool →
+        Stack.StackReply Unit 3 × ℕ × ℕ × Bool
+      | .inl q, s => reply false q s
+      | .inr pending, (w, x, c) =>
+        if pending.length = 2 ∧ x = 16 then (Stack.motionReply (some (.inl 3)), w, x, c)
+        else if pending.length = 1 ∧ x = 11 then (Stack.motionReply (some (.inl 2)), w, x, c)
+        else (Stack.motionReply none, w, x, c)
     k.RunsTo records (reply false) (k.start records, none) live (true, 99, 4, true) ∧
-      k.RunsTo records (reply true) (k.start records, none) live (false, live) := by
-  intro inner outer reply k records live
+      k.RunsTo records (reply true) (k.start records, none) live (false, live) ∧
+      tally.RunsTo records tallyReply (tally.start records, none) live (some 4, 99, 4, true) := by
+  intro inner outer reply k records live tally tallyReply
   have success := Stack.unwindSourceOnStack_runsTo (eq := encUnit) (eb := encUnit)
     records (reply false) live
   have reject := Stack.unwindSourceOnStack_runsTo (eq := encUnit) (eb := encUnit)
@@ -2692,7 +2702,30 @@ example :
     decide +kernel
   rw [hsuccess] at success
   rw [hreject] at reject
-  exact ⟨success, reject⟩
+  refine ⟨success, reject, ?_⟩
+  let state (pending : List (SourceRecord 3)) : ℕ × ℕ × Bool :=
+    (99, if pending.length = 2 then 16 else if pending.length = 1 then 11 else 4, true)
+  let count (_ : SourceRecord 3) (older : List (SourceRecord 3)) := older.length + 2
+  have suffixes (r : SourceRecord 3) (older : List (SourceRecord 3))
+      (hs : r :: older <:+ records) :
+      (r = inner ∧ older = [outer]) ∨ (r = outer ∧ older = []) := by
+    change r :: older <:+ [inner, outer] at hs
+    rcases List.suffix_cons_iff.mp hs with eq | hs
+    · exact .inl (List.cons.inj eq)
+    · rcases List.suffix_cons_iff.mp hs with eq | hs
+      · exact .inr (List.cons.inj eq)
+      · cases List.suffix_nil.mp hs
+  have run := Stack.tallyUnwindOnStack_runsTo (eq := encUnit) (eb := encUnit)
+    records tallyReply state count
+  apply run
+  · intro r older hs
+    rcases suffixes r older hs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+  · intro r older hs
+    rcases suffixes r older hs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · refine ⟨.source ⟨[inner.terminal, outer.terminal], ⟨0, 0⟩⟩ [none], ?_⟩
+      rfl
+    · refine ⟨.source ⟨[outer.terminal], ⟨0, 0⟩⟩ [some 2], ?_⟩
+      rfl
 
 open ForwardTerminal Turing.MultiTapeTM in
 -- A shortened root has no exact move. The suffix skips the chosen port and

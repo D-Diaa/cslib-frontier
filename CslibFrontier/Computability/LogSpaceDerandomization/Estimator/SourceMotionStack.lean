@@ -31,6 +31,8 @@ They read the cursor locally or pass a checked child to the lower-row controller
 Forward address lookup and backward ordinal recovery share the group ordinal callback.
 The selected record's port scan uses the same motion requests as the backward traversal.
 Forward preparation composes lookup and entry, leaving exact addresses for the base leaf.
+The tally-and-unwind loop counts later siblings at each entered record and
+undoes that record before counting at the enclosing cursor.
 -/
 
 public section
@@ -1625,6 +1627,316 @@ theorem unwindSourceOnStack_paired_charge (p : EstimatorParams) (rounds N depth 
   intro root input z q tag child hroot hsave hchild
   obtain ⟨r, older, hr, hsize⟩ := hA hsave
   have he : q = returnStackQuery r older := Sum.inl.inj (Sum.inr.inj hr)
+  subst q
+  have hc : pairedChild (pairedSite p rounds N depth (some (root, returnStackQuery r older)))
+      tag = some child := (Option.filter_eq_some_iff.mp hchild).1
+  have hdrop := Nat.mul_le_mul_left A (hD hroot hc)
+  simp only [Nat.mul_add, ← Nat.mul_assoc] at hdrop
+  have h := Nat.add_le_add_right hsize (A * D * child.row.clock)
+  rw [Nat.mul_add] at h
+  exact h.trans hdrop
+
+/-- A scoped inverse request, or a sibling tally at the head of the nonempty suffix. -/
+abbrev SourceTallyCall (Q : Type) (K : ℕ) := Call Q K ⊕ List (SourceRecord K)
+
+/-- Tag the ordinary inverse request or the list of pending records, innermost first. -/
+abbrev encSourceTallyCall {Q : Type} (eq : Q ↪ List Bool) (K : ℕ) :=
+  encSum (encCall eq K) (encPendingSource K)
+
+/-- The unconsumed source records and a count saturated at one past the column capacity. -/
+private structure SourceTallyFrame (K : ℕ) where
+  /-- Records whose inverses have yet to run. -/
+  pending : List (SourceRecord K)
+  /-- The accumulated number of later siblings. -/
+  count : Fin (K + 2)
+
+/-- Frame the pending record list before the finite count. -/
+private enc_structure encSourceTallyFrame : SourceTallyFrame K where
+  pending : (encPendingSource K), count : (encFinite (Fin (K + 2)))
+
+private abbrev encSourceTallyState (K : ℕ) :=
+  encSum (encSourceTallyFrame (K := K)) (encSourceTallyFrame (K := K))
+
+private abbrev encSourceTallyView {Q : Type} (eq : Q ↪ List Bool) (K : ℕ) :=
+  encProcViewOutput (encSourceTallyState K) (encSourceTallyCall eq K) (encOption encNat)
+
+private def beginSourceTally (records : List (SourceRecord K)) :
+    SourceTallyFrame K ⊕ SourceTallyFrame K :=
+  .inl ⟨records, 0⟩
+
+private def tallyReply (o : Option (StackReply B K)) : Option ℕ :=
+  (o.bind decodeMotion).bind (Sum.elim some (fun _ => none))
+
+private theorem tallyReply_space {B : Type} (eb : B ↪ List Bool) (K : ℕ) :
+    let e := encOption (encStackReply eb K)
+    ComputableInSpace tallyReply e (encOption encNat) fun o => (e o).length := by
+  intro e
+  let en := encNat
+  have count := sumElim
+    (budget_optionSome (budget_id (enc := en) (.refl _)))
+    (budget_const (encIn := encNode K) (encB := encOption en) none)
+  have read := optionElim none (readMotion_space eb K)
+  exact (budget_comp_linear (optionElim none (optionElim none count)) read).of_enc_eq fun o => by
+    rcases o with _ | (_ | (_ | ((_ | _) | _))) <;> rfl
+
+private def tallyNext (x : SourceTallyFrame K × Option (StackReply B K)) :
+    ((SourceTallyFrame K ⊕ SourceTallyFrame K) × SourceTallyCall Q K) ⊕ Option ℕ :=
+  if canUnwind x.2 then
+    if x.1.pending.isEmpty then .inr (some x.1.count.val)
+    else .inl (.inr x.1, .inr x.1.pending)
+  else .inr none
+
+private theorem tallyNext_space {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool) (K : ℕ) :
+    let e := encPair (encSourceTallyFrame (K := K)) (encOption (encStackReply eb K))
+    ComputableInSpace tallyNext e (encSourceTallyView eq K) fun x => (e x).length := by
+  intro e
+  let f := encSourceTallyFrame (K := K)
+  let a := encOption (encStackReply eb K)
+  let frame := fst f a
+  let records := encSourceTallyFrame_pending_budget frame
+  let count := encSourceTallyFrame_count_budget frame
+  have val := budget_comp_linear (budget_finite (encB := encFinite (Fin (K + 2)))
+    (encC := encNat) Fin.val (budget_id (.refl _))) count
+  have test := budget_comp_linear (canUnwind_space (K := K) (eb := eb)) (snd f a)
+  exact budget_ite test (budget_ite (budget_isEmpty records)
+    (budget_sumInr (budget_optionSome val))
+    (budget_sumInl (budget_prod (budget_sumInr frame) (budget_sumInr records))))
+    (budget_const (encB := encSourceTallyView eq K) (.inr none))
+
+private def addSiblingCount (i : Fin (K + 2)) (n : ℕ) : Fin (K + 2) :=
+  ⟨min (K + 1) (i.val + n), Nat.lt_succ_of_le (min_le_left ..)⟩
+
+private theorem addSiblingCount_space (K : ℕ) :
+    let f := encFinite (Fin (K + 2))
+    let e := encPair f encNat
+    ComputableInSpace (fun x => addSiblingCount x.1 x.2) e f fun x => (e x).length := by
+  intro f e
+  have val := budget_finite (encC := encNat) Fin.val (fst f encNat)
+  have capped := budget_natMin (budget_const (K + 1)) (budget_natAdd val (snd f encNat))
+  refine (budget_finite (encC := f) id (budget_finMod (Nat.succ_pos (K + 1)) capped)).of_enc_eq ?_
+  intro x
+  congr 1
+  apply Fin.ext
+  exact (Nat.mod_eq_of_lt (Nat.lt_succ_of_le (min_le_left ..))).symm
+
+private def tallyThenUndo (frame : SourceTallyFrame K) (answer : Option (StackReply B K)) :
+    ((SourceTallyFrame K ⊕ SourceTallyFrame K) × SourceTallyCall Q K) ⊕ Option ℕ :=
+  match frame.pending, tallyReply answer with
+  | r :: older, some n =>
+    .inl (.inl ⟨older, addSiblingCount frame.count n⟩, .inl (unwindRequest r older))
+  | _, _ => .inr none
+
+private theorem tallyThenUndo_space {Q B : Type} (eq : Q ↪ List Bool) (eb : B ↪ List Bool)
+    (K : ℕ) :
+    let e := encPair (encSourceTallyFrame (K := K)) (encOption (encStackReply eb K))
+    ComputableInSpace (fun x => tallyThenUndo x.1 x.2) e (encSourceTallyView eq K)
+      fun x => (e x).length := by
+  intro e
+  let f := encSourceTallyFrame (K := K)
+  let a := encOption (encStackReply eb K)
+  let frame := fst f a
+  let records := encSourceTallyFrame_pending_budget frame
+  let r : SourceRecord K := ⟨⟨0, 0⟩, none⟩
+  let older := budget_tail records
+  have ask := budget_comp_linear (unwindRequest_space (K := K) (eq := eq))
+    (budget_prod (budget_headD r records) older)
+  have read := budget_comp_linear (tallyReply_space eb K) (snd f a)
+  let n := budget_optionGetD 0 read
+  have added := budget_comp_linear (addSiblingCount_space K)
+    (budget_prod (encSourceTallyFrame_count_budget frame) n)
+  have next := encSourceTallyFrame_mk_budget older added
+  have go := budget_sumInl (encC := encOption encNat)
+    (budget_prod (budget_sumInl (encC := f) next)
+      (budget_sumInl (encC := encPendingSource K) ask))
+  have ok := budget_boolAnd (budget_boolNot (budget_isEmpty records)) (budget_optionIsSome read)
+  refine (budget_ite ok go
+    (budget_const (encB := encSourceTallyView eq K) (.inr none))).of_enc_eq ?_
+  rintro ⟨⟨pending, count⟩, answer⟩
+  cases pending <;> cases h : tallyReply answer <;> simp only [tallyThenUndo, h] <;> rfl
+
+/-- Count the later siblings of each entered record, then undo that record before
+the next tally. With valid replies the loop undoes every entered record, even
+after the count saturates. -/
+def tallyUnwindOnStack :
+    RawProc (encPendingSource K) (encSourceTallyCall eq K) (encStackReply eb K)
+      (encOption encNat) where
+  Z := SourceTallyFrame K ⊕ SourceTallyFrame K
+  enc := encSourceTallyState K
+  start := beginSourceTally
+  view := fun ⟨_, phase, answer⟩ => phase.elim
+    (fun f => tallyNext (f, answer)) (fun f => tallyThenUndo f answer)
+  Saves _ phase q :=
+    match phase, q with
+    | .inr f, .inr pending => pending = f.pending ∧ pending ≠ []
+    | .inl f, .inl req => ∃ r, req = unwindRequest r f.pending
+    | _, _ => False
+  start_space := budget_sumInl
+    (encSourceTallyFrame_mk_budget (budget_id (.refl _)) (budget_const 0))
+  view_space := by
+    let o := encOption (encStackReply eb K)
+    let f := encSourceTallyFrame (K := K)
+    let pair := snd (encPendingSource K) (encPair (encSourceTallyState K) o)
+    let swap := budget_prod (snd o f) (fst o f)
+    have tally := budget_comp_linear (tallyNext_space eq eb K) swap
+    have undo := budget_comp_linear (tallyThenUndo_space eq eb K) swap
+    exact budget_comp_linear (sumElimSnd tally undo) (budget_prod pair.snd' pair.fst')
+
+/-- If each scoped tally restores its cursor and each recorded inverse advances
+to the enclosing cursor, the controller returns their capped sum at the original
+source. The states may include the unchanged score word and catalytic memory. -/
+theorem tallyUnwindOnStack_runsTo {S : Type} (records : List (SourceRecord K))
+    (reply : SourceTallyCall Q K → S → StackReply B K × S)
+    (state : List (SourceRecord K) → S) (count : SourceRecord K → List (SourceRecord K) → ℕ)
+    (htally : ∀ r older, r :: older <:+ records →
+      reply (.inr (r :: older)) (state (r :: older)) =
+        (motionReply (some (.inl (count r older))), state (r :: older)))
+    (hundo : ∀ r older, r :: older <:+ records → ∃ node : Node K,
+      reply (.inl (.inr (.inl (returnStackQuery r older)))) (state (r :: older)) =
+        (motionReply (some (.inr node)), state older)) :
+    let k := tallyUnwindOnStack (K := K) (eq := eq) (eb := eb)
+    let counts := records.tails.map fun | [] => 0 | r :: older => count r older
+    k.RunsTo records reply (k.start records, none) (state records)
+      (some (min (K + 1) counts.sum), state []) := by
+  intro k counts
+  let sum (pending : List (SourceRecord K)) :=
+    (pending.tails.map fun | [] => 0 | r :: older => count r older).sum
+  have runs (pending : List (SourceRecord K)) (suffix : pending <:+ records)
+      (c : Fin (K + 2)) (o : Option (StackReply B K)) (good : canUnwind o = true) :
+      k.RunsTo records reply (.inl ⟨pending, c⟩, o) (state pending)
+        (some (min (K + 1) (c.val + sum pending)), state []) := by
+    induction pending generalizing c o with
+    | nil =>
+      have bound : c.val ≤ K + 1 := Nat.le_of_lt_succ c.isLt
+      have value : min (K + 1) (c.val + sum []) = c.val := by
+        change min (K + 1) (c.val + 0) = c.val
+        exact Nat.min_eq_right bound
+      rw [value]
+      exact .ret (show tallyNext (⟨[], c⟩, o) = .inr (some c.val) by
+        rw [tallyNext, ite_eq_left good]
+        rfl)
+    | cons r older ih =>
+      let q : SourceTallyCall Q K := .inl (unwindRequest r older)
+      let n := count r older
+      let c' := addSiblingCount c n
+      obtain ⟨node, inverse⟩ := hundo r older suffix
+      have afterUndo := ih ((List.suffix_cons r older).trans suffix) c'
+        (some (motionReply (some (.inr node)))) rfl
+      have value : min (K + 1) (c'.val + sum older) =
+          min (K + 1) (c.val + sum (r :: older)) := by
+        simp only [sum, List.tails_cons, List.map_cons, List.sum_cons]
+        change min (K + 1) (min (K + 1) (c.val + n) + sum older) =
+          min (K + 1) (c.val + (n + sum older))
+        omega
+      refine .ask (z := Sum.inr ⟨r :: older, c⟩) (q := .inr (r :: older)) ?_ ?_ ?_
+      · change tallyNext (⟨r :: older, c⟩, o) = _
+        rw [tallyNext, ite_eq_left good]
+        rfl
+      · exact ⟨rfl, by simp⟩
+      · rw [htally r older suffix]
+        have save : k.Saves records (Sum.inl ⟨older, c'⟩) q := ⟨r, rfl⟩
+        refine .ask rfl save ?_
+        change reply q (state (r :: older)) = _ at inverse
+        rw [inverse, ← value]
+        exact afterUndo
+  have h := runs records ⟨[], rfl⟩ 0 none rfl
+  change k.RunsTo records reply (k.start records, none) (state records)
+    (some (min (K + 1) (0 + counts.sum)), state []) at h
+  simpa only [Nat.zero_add] using h
+
+/-- Both suspended phases store space proportional to the suffix still being
+processed. The inverse frame already drops the record carried by its request. -/
+theorem tallyUnwindOnStack_charge :
+    let k := tallyUnwindOnStack (K := K) (eq := eq) (eb := eb)
+    ∃ C : ℕ, ∀ {input : List (SourceRecord K)} {z : k.Z} {q : SourceTallyCall Q K},
+      k.Saves input z q →
+      ∃ (r : SourceRecord K) (older : List (SourceRecord K)),
+        (q = .inr (r :: older) ∨ q = .inl (.inr (.inl (returnStackQuery r older)))) ∧
+        (k.enc z).length + 2 * (encSourceTallyCall eq K q).length + 1 ≤
+          C * ((encPendingSource K (r :: older)).length + 1) := by
+  intro k
+  obtain ⟨A, hA⟩ := (unwindRequest_space (Q := Q) (K := K) (eq := eq)).length_le
+  have count (f : SourceTallyFrame K) :
+      (encSourceTallyFrame f).length ≤ 2 * (encPendingSource K f.pending).length + K + 3 := by
+    have hc := length_encFinite_lt f.count
+    rw [Nat.card_fin] at hc
+    rw [encSourceTallyFrame_apply, encSourceTallyFrameFields, length_encPair]
+    change 2 * (encPendingSource K f.pending).length + 1 +
+      (encFinite (Fin (K + 2)) f.count).length ≤ _
+    omega
+  refine ⟨2 * A + 4 + (K + 7), ?_⟩
+  intro input z q saved
+  change SourceTallyFrame K ⊕ SourceTallyFrame K at z
+  cases z with
+  | inl f =>
+    cases q with
+    | inr pending => cases saved
+    | inl q =>
+      obtain ⟨r, rfl⟩ : ∃ r, q = unwindRequest r f.pending := saved
+      refine ⟨r, f.pending, .inr rfl, ?_⟩
+      let length := (encPendingSource K (r :: f.pending)).length
+      have enc : length = 2 * (encSourceRecord r).length + 1 +
+          (encPendingSource K f.pending).length := by
+        dsimp only [length, encPendingSource]
+        rw [encList_cons, List.length_append, length_frame]
+      have h := hA (r, f.pending)
+      change (er (unwindRequest r f.pending)).length ≤
+        A * ((encPair encSourceRecord (encPendingSource K) (r, f.pending)).length + 1) at h
+      rw [length_encPair] at h
+      change (er (unwindRequest r f.pending)).length ≤
+        A * (2 * (encSourceRecord r).length + 1 +
+          (encPendingSource K f.pending).length + 1) at h
+      rw [← enc] at h
+      have frame := count f
+      have overhead : K + 7 ≤ (K + 7) * (length + 1) :=
+        Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+      change (encSourceTallyState K (.inl f)).length +
+        2 * (encSourceTallyCall eq K (.inl (unwindRequest r f.pending))).length + 1 ≤
+          (2 * A + 4 + (K + 7)) * (length + 1)
+      simp only [encSourceTallyState, encSourceTallyCall, length_encSum, Sum.elim_inl]
+      rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc]
+      change (encSourceTallyFrame f).length + 1 +
+        2 * ((er (unwindRequest r f.pending)).length + 1) + 1 ≤ _
+      omega
+  | inr f =>
+    cases q with
+    | inl q => cases saved
+    | inr pending =>
+      obtain ⟨rfl, ne⟩ : pending = f.pending ∧ pending ≠ [] := saved
+      obtain ⟨r, older, pending⟩ := List.exists_cons_of_ne_nil ne
+      refine ⟨r, older, .inl (congrArg Sum.inr pending), ?_⟩
+      let length := (encPendingSource K (r :: older)).length
+      have hlen : (encPendingSource K f.pending).length = length := congrArg
+        (fun s => (encPendingSource K s).length) pending
+      have frame := count f
+      have overhead : K + 7 ≤ (K + 7) * (length + 1) :=
+        Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+      change (encSourceTallyState K (.inr f)).length +
+        2 * (encSourceTallyCall eq K (.inr f.pending)).length + 1 ≤
+          (2 * A + 4 + (K + 7)) * (length + 1)
+      simp only [encSourceTallyState, encSourceTallyCall, length_encSum, Sum.elim_inr]
+      rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc]
+      omega
+
+/-- A paired inverse selected by the tally loop pays for the actual saved frame
+and tagged request from the clock decrease of the recorded move. -/
+theorem tallyUnwindOnStack_paired_charge (p : EstimatorParams) (rounds N depth : ℕ) :
+    let k := tallyUnwindOnStack (K := K) (eq := eq) (eb := eb)
+    ∃ C : ℕ, ∀ {root : Context m} {input : List (SourceRecord K)} {z : k.Z} {q : Query K}
+      {tag : ProductVisit.Request K} {child : PairedChild m K},
+      root.ValidGroup → k.Saves input z (.inl (.inr (.inl q))) →
+      productRowInput p rounds N depth tag (some (root, q)) = some child →
+      (k.enc z).length + 2 * (encSourceTallyCall eq K (.inl (.inr (.inl q)))).length +
+        1 + C * child.row.clock ≤ C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro k
+  obtain ⟨A, hA⟩ := tallyUnwindOnStack_charge (K := K) (eq := eq) (eb := eb)
+  obtain ⟨D, hD⟩ := SourceTour.returnStackSite_child_charge (m := m) p rounds N depth K
+  refine ⟨A * D, ?_⟩
+  intro root input z q tag child hroot hsave hchild
+  obtain ⟨r, older, address, hsize⟩ := hA hsave
+  have he : q = returnStackQuery r older := by
+    rcases address with h | h
+    · cases h
+    · exact Sum.inl.inj (Sum.inr.inj (Sum.inl.inj h))
   subst q
   have hc : pairedChild (pairedSite p rounds N depth (some (root, returnStackQuery r older)))
       tag = some child := (Option.filter_eq_some_iff.mp hchild).1
