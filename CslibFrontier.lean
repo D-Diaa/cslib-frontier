@@ -10263,6 +10263,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Tribes
 public import CslibFrontier.Crypto.Primitives.HQC.Syndrome
 public import CslibFrontier.Probability.Uniform.ZModSMul
 public import CslibFrontier.Computability.Probabilistic.OracleSimulation
+public import CslibFrontier.Computability.PCP.ReedSolomonWordOracle
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.CyclicConvolution.Coefficient
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.Defs
 public import CslibFrontier.Crypto.Protocols.PolynomialCommitment.Basic
