@@ -3838,6 +3838,31 @@ private theorem exact_step_shape {records : List (SourceRecord K)} {leaf : Termi
   obtain ⟨q, hq, hy, rfl⟩ := h
   exact ⟨q, Prod.ext hq hy, rfl⟩
 
+private theorem select_step_shape {x : ℕ} {k : State K} {next : ℕ × TerminalState K}
+    (edge : (terminalGraph p rounds N root resolve accept motion F input).step
+      (x, .select k) = some next) :
+    (∃ leaf, next = (x, .exact k.records leaf) ∧
+      exactSelection p rounds N root resolve k x = some leaf) ∨
+    (∃ y r owner call, next = (y, .select (.entered r k.records)) ∧
+      TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner ∧
+      r.terminal.read p rounds N owner = some call) := by
+  cases hs : exactSelection p rounds N root resolve k x with
+  | none =>
+    simp only [terminalGraph, terminalStep, hs, Option.elim_none, Option.map_eq_some_iff] at edge
+    obtain ⟨⟨target, state⟩, moved, rfl⟩ := edge
+    rcases state with _ | ⟨r, older⟩
+    · change step p rounds N root resolve accept motion.left (x, k) = _ at moved
+      simp only [step, bind, Option.bind_eq_some_iff] at moved
+      obtain ⟨_, _, _, _, ⟨_, _⟩, _, moved⟩ := moved
+      split at moved <;> cases moved
+    · obtain ⟨rfl, owner, replayed, _, moved, _⟩ :=
+        (step_spec p rounds N root resolve accept motion).mp moved
+      obtain ⟨_, call, _, _, read, _⟩ := TerminalFrame.sourceEntry_child p rounds N moved
+      exact Or.inr ⟨target, r, owner, call, rfl, replayed, read⟩
+  | some leaf =>
+    simp only [terminalGraph, terminalStep, hs, Option.elim_some, Option.some.injEq] at edge
+    exact Or.inl ⟨leaf, edge.symm, rfl⟩
+
 private theorem terminal_pre_eq {x y : ℕ × TerminalState K}
     (hx : TerminalLegal p rounds N root F.dIn x.2)
     (h : (terminalGraph p rounds N root resolve accept motion F input).step x = some y) :
@@ -4020,24 +4045,10 @@ theorem terminalGraph_sound :
   step_legal {y x} hx _ h := by
     refine ⟨?_, trivial⟩
     rcases x with ⟨cursor, k | ⟨records, leaf⟩ | ⟨records, leaf, port⟩ | records⟩
-    · cases hs : exactSelection p rounds N root resolve k cursor with
-      | none =>
-        simp only [terminalGraph, terminalStep, hs, Option.elim_none, Option.map_eq_some_iff] at h
-        obtain ⟨⟨target, next⟩, hm, rfl⟩ := h
-        rcases next with _ | ⟨r, older⟩
-        · change step p rounds N root resolve accept motion.left (cursor, k) = _ at hm
-          simp only [step, bind, Option.bind_eq_some_iff] at hm
-          obtain ⟨_, _, _, _, ⟨_, _⟩, _, hm⟩ := hm
-          split at hm <;> cases hm
-        · obtain ⟨rfl, owner, hr, _, hm, _⟩ :=
-            (step_spec p rounds N root resolve accept motion).mp hm
-          obtain ⟨_, _, _, _, ht, _⟩ := TerminalFrame.sourceEntry_child p rounds N hm
-          simp only [TerminalLegal, TerminalFrame.Replays, State.records]
-          exact ⟨_, TerminalFrame.replay_cons_of_read p rounds N root hr ht⟩
-      | some leaf =>
-        simp only [terminalGraph, terminalStep, hs, Option.elim_some, Option.some.injEq] at h
-        subst y
-        exact exactSelection_legal p rounds N root resolve F.dIn hs
+    · rcases select_step_shape p rounds N root resolve accept motion F input h with
+        ⟨leaf, rfl, hs⟩ | ⟨_, _, _, _, rfl, replayed, read⟩
+      · exact exactSelection_legal p rounds N root resolve F.dIn hs
+      · exact ⟨_, TerminalFrame.replay_cons_of_read p rounds N root replayed read⟩
     · obtain ⟨port, hm, he⟩ := exact_step_shape p rounds N root resolve accept motion F input h
       rcases y with ⟨target, next⟩
       cases he
@@ -4400,6 +4411,71 @@ theorem terminalGraph_complete_below (x : ℕ) (records : List (SourceRecord K))
         let clock := TerminalFrame.stackClock p rounds N root (older.map SourceRecord.terminal)
         have smaller : clock < n := drop
         exact (ih clock smaller y older rfl).mono _ (by omega)
+
+private def terminalHeight : TerminalState K → ℕ
+  | .select k =>
+    4 * TerminalFrame.stackClock p rounds N root (k.records.map SourceRecord.terminal) +
+      2 * k.records.length + 3
+  | .exact records _ => 2 * records.length + 2
+  | .arrived records _ _ => 2 * records.length + 1
+  | .complete records => 2 * records.length
+
+private theorem terminalHeight_drop {start next : ℕ × TerminalState K}
+    (edge : (terminalGraph p rounds N root resolve accept motion F input).step start =
+      some next) :
+    terminalHeight p rounds N root next.2 < terminalHeight p rounds N root start.2 := by
+  rcases start with ⟨cursor, k | ⟨records, leaf⟩ | ⟨records, leaf, port⟩ | records⟩
+  · rcases select_step_shape p rounds N root resolve accept motion F input edge with
+      ⟨_, rfl, _⟩ | ⟨_, _, _, _, rfl, replayed, read⟩
+    · simp only [terminalHeight]
+      omega
+    · have drop := TerminalFrame.stackClock_cons_lt p rounds N root replayed read
+      simp only [State.records] at drop
+      simp only [terminalHeight, State.records, List.length_cons, List.map_cons]
+      omega
+  · rcases next with ⟨target, nextState⟩
+    obtain ⟨_, _, rfl⟩ := exact_step_shape p rounds N root resolve accept motion F input edge
+    simp only [terminalHeight]
+    omega
+  · cases edge
+    simp only [terminalHeight]
+    omega
+  · rcases records with _ | ⟨record, older⟩
+    · cases edge
+    · simp only [terminalGraph, terminalStep, Option.map_eq_some_iff] at edge
+      obtain ⟨⟨_, _⟩, _, rfl⟩ := edge
+      simp only [terminalHeight, List.length_cons]
+      omega
+
+/-- Every terminal-graph node reaches a halt. Recursive selection spends row
+clock, and later phases consume the saved trail. The halt need not be a
+successful completion. -/
+theorem terminalGraph_halts (start : ℕ × TerminalState K) :
+    let g := terminalGraph p rounds N root resolve accept motion F input
+    ∃ sink, g.Reach start sink ∧ g.step sink = none := by
+  intro g
+  generalize he : terminalHeight p rounds N root start.2 = n
+  induction n using Nat.strong_induction_on generalizing start with
+  | ind n ih =>
+    cases h : g.step start with
+    | none => exact ⟨start, .refl, h⟩
+    | some next =>
+      have drop := terminalHeight_drop p rounds N root resolve accept motion F input h
+      rw [he] at drop
+      obtain ⟨sink, reaches, halt⟩ := ih _ drop next rfl
+      exact ⟨sink, Relation.ReflTransGen.head h reaches, halt⟩
+
+private theorem terminalGraph_hasBelow (node : ℕ × TerminalState K) :
+    ∃ h, (terminalGraph p rounds N root resolve accept motion F input).Below h node := by
+  rcases node with ⟨x, k | ⟨records, leaf⟩ | ⟨records, leaf, port⟩ | records⟩
+  · exact ⟨_, terminal_below_select p rounds N root resolve accept motion F input
+      (graph_below p rounds N root resolve accept motion (x, k))⟩
+  · exact ⟨_, terminal_below_exact p rounds N root resolve accept motion F input
+      x records leaf⟩
+  · exact ⟨_, terminal_below_arrived p rounds N root resolve accept motion F input
+      x records leaf port⟩
+  · exact ⟨_, terminalGraph_complete_below p rounds N root resolve accept motion F input
+      x records⟩
 
 end Terminal
 
@@ -8821,6 +8897,39 @@ private theorem terminalGraphReply_oracle (root : Context m) :
   · intro k x _ _
     exact move x (g.step (x, k))
 
+private noncomputable def contourFamily (params : Context m × ContourCommand K) :=
+  terminalGraph p rounds N (replayRoot rounds depth params.1) resolve accept motion F a
+
+private theorem contourView_space (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    ComputableInSpace
+      (fun ⟨params, f, reply⟩ => (contourFamily p rounds N depth F a resolve accept motion
+        params).toControl.act params.2.cap f reply)
+      (Tour.encViewInput (encContourParameters m K) (encTerminalContour K) (encTerminalAnswer K))
+      (Tour.encViewOutput (encTerminalContour K) (encTerminalRequest K) (encTerminalAnswer K))
+      fun x => (Tour.encViewInput (encContourParameters m K) (encTerminalContour K)
+        (encTerminalAnswer K) x).length := by
+  let init (x : Context m × ContourCommand K) := replayRoot rounds depth x.1
+  let cap (x : Context m × ContourCommand K) := x.2.cap
+  have initSpace := budget_comp_linear (replayRoot_inSpace m rounds depth)
+    (fst (encContext (m := m)) (encFinite (ContourCommand K)))
+  have view := terminalAct_inSpace p rounds N K F.dIn depth init cap initSpace
+    (contourCap_space m K) hN hdepth (fun x => (replayRoot_valid rounds depth x.1).1)
+    (fun x => (replayRoot_valid rounds depth x.1).2.1)
+    (fun x => (replayRoot_valid rounds depth x.1).2.2)
+  exact view.of_enc_eq fun ⟨t, f, o⟩ => congrArg _
+    (terminalAct_eq p rounds N (init t) resolve accept motion F a hN (cap t) f o).symm
+
+private theorem contourFrame_bound (params : Context m × ContourCommand K) :
+    let root := replayRoot rounds depth params.1
+    let ctl := (contourFamily p rounds N depth F a resolve accept motion params).toControl
+    ∃ W, ∀ f, ctl.Legal (TerminalLegal p rounds N root F.dIn) params.2.cap f →
+      (encTerminalContour K f).length ≤ W := by
+  intro root ctl
+  obtain ⟨A, hA⟩ := terminalFrame_charge (m := m) p rounds N K F.dIn
+  refine ⟨22 + 4 * (encNat (params.2.cap + 1)).length +
+    A * (TerminalFrame.stackClock p rounds N root [] + 1), ?_⟩
+  exact fun _ hf => hA (replayRoot_valid rounds depth params.1).2.1 hf
+
 /-- The extra tally slot distinguishes columns with at most the allowed
 number of sources from columns that overflow. The contour restores the
 target cursor even when its count saturates. -/
@@ -8835,35 +8944,156 @@ theorem terminalContour_tally_runsTo (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ 
     proc.RunsTo params (terminalGraphReply p rounds N F a resolve accept motion root)
       (proc.start params, none) y (some (.inl (min (K + 1) starts.length)), y) := by
   intro root graph clock proc params starts
-  let init (x : Context m × ContourCommand K) := replayRoot rounds depth x.1
-  let family (x : Context m × ContourCommand K) :=
-    terminalGraph p rounds N (init x) resolve accept motion F a
-  let legal (x : Context m × ContourCommand K) := TerminalLegal (K := K) p rounds N (init x) F.dIn
-  let cap (x : Context m × ContourCommand K) := x.2.cap
-  let start (x : Context m × ContourCommand K) := x.2.start
-  have initSpace := budget_comp_linear (replayRoot_inSpace m rounds depth)
-    (fst (encContext (m := m)) (encFinite (ContourCommand K)))
-  have view := terminalAct_inSpace p rounds N K F.dIn depth init cap initSpace
-    (contourCap_space m K) hN hdepth (fun x => (replayRoot_valid rounds depth x.1).1)
-    (fun x => (replayRoot_valid rounds depth x.1).2.1)
-    (fun x => (replayRoot_valid rounds depth x.1).2.2)
-  have viewEq := view.of_enc_eq (g := fun ⟨t, f, o⟩ => (family t).toControl.act (cap t) f o)
-    (fun ⟨t, f, o⟩ => congrArg _ (terminalAct_eq p rounds N (init t) resolve accept motion F a
-      hN (cap t) f o).symm)
-  obtain ⟨A, hA⟩ := terminalFrame_charge (m := m) p rounds N K F.dIn
-  have frameBound (f : Tour.Frame (TerminalState K) (TerminalIndex K))
-      (hf : (family params).toControl.Legal (legal params) (cap params) f) :
-      (encTerminalContour K f).length ≤ 22 + 4 * (encNat (K + 2)).length + A * (clock + 1) :=
-    hA (replayRoot_valid rounds depth initial).2.1 hf
-  have run := Tour.Oracle.runsTo_tally (tour := family) (P := legal) (K := cap)
-    (p := params) (start := start) (hstart := contourStart_space m K)
-    (hview := viewEq)
+  obtain ⟨_, frameBound⟩ := contourFrame_bound p rounds N depth F a resolve accept motion params
+  exact Tour.Oracle.runsTo_tally (tour := contourFamily p rounds N depth F a resolve accept motion)
+    (P := fun t => TerminalLegal p rounds N (replayRoot rounds depth t.1) F.dIn)
+    (K := fun t => t.2.cap) (p := params) (start := fun t => t.2.start)
+    (hstart := contourStart_space m K)
+    (hview := contourView_space p rounds N depth F a resolve accept motion hN hdepth)
     (terminalGraphReply_oracle p rounds N F a resolve accept motion root) frameBound
     (terminalGraph_sound p rounds N root resolve accept motion F a)
     (terminalLegal_complete_nil p rounds N root F.dIn) trivial
     (terminalGraph_complete_below p rounds N root resolve accept motion F a y [])
-    (show (family params).step (y, .complete []) = none from rfl) none
-  exact run
+    (show graph.step (y, .complete []) = none from rfl) none
+
+/-- The inverse command selects a marked start by reverse position. Overflow
+and missing positions both reject and restore the target cursor. -/
+theorem terminalContour_backward_runsTo (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (y : ℕ) (position : Fin (K + 1)) :
+    let root := replayRoot rounds depth initial
+    let g := terminalGraph p rounds N root resolve accept motion F a
+    let clock := TerminalFrame.stackClock p rounds N root []
+    let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+    let params : Context m × ContourCommand K := (initial, .backward position)
+    let starts := g.marks true (clock + clock + 4) (y, .complete [])
+    proc.RunsTo params (terminalGraphReply p rounds N F a resolve accept motion root)
+      (proc.start params, none) y
+      (if starts.length ≤ K then
+        starts.reverse[position.val]?.elim (none, y) (fun x => (some (.inr x.2), x.1))
+      else (none, y)) := by
+  intro root graph clock proc params starts
+  obtain ⟨_, frameBound⟩ := contourFrame_bound p rounds N depth F a resolve accept motion params
+  exact Tour.Oracle.runsTo_down_at
+    (tour := contourFamily p rounds N depth F a resolve accept motion)
+    (P := fun t => TerminalLegal p rounds N (replayRoot rounds depth t.1) F.dIn)
+    (K := fun t => t.2.cap) (p := params) (start := fun t => t.2.start)
+    (hstart := contourStart_space m K)
+    (hview := contourView_space p rounds N depth F a resolve accept motion hN hdepth)
+    (terminalGraphReply_oracle p rounds N F a resolve accept motion root) frameBound
+    (terminalGraph_sound p rounds N root resolve accept motion F a)
+    (terminalLegal_complete_nil p rounds N root F.dIn) trivial
+    (terminalGraph_complete_below p rounds N root resolve accept motion F a y [])
+    (show graph.step (y, .complete []) = none from rfl)
+    (Nat.le_of_lt_succ position.isLt) none
+
+/-- At any halted terminal node reached by a marked start, forward traversal
+reports the matching inverse position if the node is final and its column
+fits. A nonfinal halt or an overflowing column restores the source cursor. -/
+private theorem terminalContour_forward_runsTo (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (x : ℕ) (port : Fin K) (sink : ℕ × TerminalState K) (height : ℕ) :
+    let root := replayRoot rounds depth initial
+    let g := terminalGraph p rounds N root resolve accept motion F a
+    let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+    let params : Context m × ContourCommand K := (initial, .forward port)
+    let source := (x, TerminalState.select (.start port))
+    let starts := g.marks true height sink
+    TerminalLegal p rounds N root F.dIn sink.2 →
+    g.Below height sink → g.step sink = none → g.Reach source sink →
+    ∃ before after, starts = before ++ source :: after ∧
+      proc.RunsTo params (terminalGraphReply p rounds N F a resolve accept motion root)
+        (proc.start params, none) x
+        (if starts.length ≤ K ∧ g.final sink.2 = true then
+          (some (.inl after.length), sink.1) else (none, x)) := by
+  intro root graph proc params source starts legalSink below halt reaches
+  have sound := terminalGraph_sound p rounds N root resolve accept motion F a
+  have mem := sound.mem_marks_of_reach (b := true)
+    (terminalLegal_start p rounds N root F.dIn port)
+    trivial (show graph.mark source.2 = true from rfl) reaches below
+  obtain ⟨before, after, split⟩ := List.mem_iff_append.mp mem
+  refine ⟨before, after, split, ?_⟩
+  obtain ⟨_, frameBound⟩ := contourFrame_bound p rounds N depth F a resolve accept motion params
+  exact Tour.Oracle.runsTo_up (tour := contourFamily p rounds N depth F a resolve accept motion)
+    (P := fun t => TerminalLegal p rounds N (replayRoot rounds depth t.1) F.dIn)
+    (K := fun t => t.2.cap) (p := params) (start := fun t => t.2.start)
+    (hstart := contourStart_space m K)
+    (hview := contourView_space p rounds N depth F a resolve accept motion hN hdepth)
+    (terminalGraphReply_oracle p rounds N F a resolve accept motion root) frameBound
+    sound legalSink trivial below halt split none
+
+/-- Each forward command has a restoring-or-successful run, including when
+the source cannot reach a final terminal node. -/
+theorem terminalContour_forward_total (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (x : ℕ) (port : Fin K) :
+    let root := replayRoot rounds depth initial
+    let g := terminalGraph p rounds N root resolve accept motion F a
+    let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+    let params : Context m × ContourCommand K := (initial, .forward port)
+    let source := (x, TerminalState.select (.start port))
+    ∃ sink height before after,
+      g.Reach source sink ∧ g.step sink = none ∧
+      g.marks true height sink = before ++ source :: after ∧
+      proc.RunsTo params (terminalGraphReply p rounds N F a resolve accept motion root)
+        (proc.start params, none) x
+        (if (g.marks true height sink).length ≤ K ∧ g.final sink.2 = true then
+          (some (.inl after.length), sink.1) else (none, x)) := by
+  intro root graph proc params source
+  obtain ⟨sink, reaches, halt⟩ :=
+    terminalGraph_halts p rounds N root resolve accept motion F a source
+  have sound := terminalGraph_sound p rounds N root resolve accept motion F a
+  have legal := (sound.reach_legal reaches (terminalLegal_start p rounds N root F.dIn port)
+    trivial).1
+  obtain ⟨height, below⟩ :=
+    terminalGraph_hasBelow p rounds N root resolve accept motion F a sink
+  obtain ⟨before, after, split, run⟩ := terminalContour_forward_runsTo p rounds N depth F a
+    resolve accept motion hN hdepth initial x port sink height legal below halt reaches
+  exact ⟨sink, height, before, after, reaches, halt, split, run⟩
+
+/-- In a column that fits, using the position returned by the forward
+command recovers both the original source port and cursor. -/
+theorem terminalContour_roundTrip_runsTo (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (x y : ℕ) (port : Fin K) :
+    let root := replayRoot rounds depth initial
+    let g := terminalGraph p rounds N root resolve accept motion F a
+    let clock := TerminalFrame.stackClock p rounds N root []
+    let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+    let reply := terminalGraphReply p rounds N F a resolve accept motion root
+    let source := (x, TerminalState.select (.start port))
+    let sink := (y, TerminalState.complete [])
+    g.Reach source sink → (g.marks true (clock + clock + 4) sink).length ≤ K →
+    ∃ position : Fin K,
+      let forward : Context m × ContourCommand K := (initial, .forward port)
+      let backward : Context m × ContourCommand K :=
+        (initial, .backward ⟨position.val, position.isLt.trans (Nat.lt_succ_self K)⟩)
+      proc.RunsTo forward reply (proc.start forward, none) x (some (.inl position.val), y) ∧
+      proc.RunsTo backward reply (proc.start backward, none) y (some (.inr source.2), x) := by
+  intro root graph clock proc reply source sink reaches fits
+  have below := terminalGraph_complete_below p rounds N root resolve accept motion F a y []
+  obtain ⟨before, after, split, forward⟩ := terminalContour_forward_runsTo p rounds N depth F a
+    resolve accept motion hN hdepth initial x port sink (clock + clock + 4)
+    (terminalLegal_complete_nil p rounds N root F.dIn) below rfl reaches
+  let starts := graph.marks true (clock + clock + 4) sink
+  change starts = before ++ source :: after at split
+  change starts.length ≤ K at fits
+  have position_lt : after.length < K := by
+    rw [split, List.length_append, List.length_cons] at fits
+    omega
+  have atPosition : starts.reverse[after.length]? = some source := by
+    rw [split, List.reverse_append, List.reverse_cons, List.append_assoc]
+    rw [List.getElem?_append_right (by simp only [List.length_reverse, le_refl])]
+    simp only [List.length_reverse, Nat.sub_self, List.singleton_append, List.getElem?_cons_zero]
+  have backward := terminalContour_backward_runsTo p rounds N depth F a resolve accept motion
+    hN hdepth initial y ⟨after.length, position_lt.trans (Nat.lt_succ_self K)⟩
+  have final : graph.final sink.2 = true := rfl
+  change proc.RunsTo (initial, .forward port) reply _ x
+    (if starts.length ≤ K ∧ graph.final sink.2 = true then
+      (some (.inl after.length), y) else (none, x)) at forward
+  change proc.RunsTo (initial, .backward _) reply _ y
+    (if starts.length ≤ K then
+      starts.reverse[after.length]?.elim (none, y) (fun u => (some (.inr u.2), u.1))
+    else (none, y)) at backward
+  rw [ite_eq_left ⟨fits, final⟩] at forward
+  rw [ite_eq_left fits, atPosition, Option.elim_some] at backward
+  exact ⟨⟨after.length, position_lt⟩, forward, backward⟩
 
 end TerminalContourSemantics
 

@@ -878,15 +878,17 @@ example {encP : Option ℕ ↪ List Bool} {encF : Frame Node Idx ↪ List Bool}
   have hp : Legal' 1 1 (.rdy []) := rdy_legal
   have hb : flipTour.Below 4 (true, .rdy []) := below_rdy flipMove_valid trivial
   have hL : flipTour.marks true 4 (true, .rdy []) = [] ++ (false, .start 0) :: [] := rfl
-  have hK : (flipTour.marks true 4 (true, .rdy [])).length ≤ 1 := by rw [hL]; decide
   refine ⟨?_, ?_, ?_⟩
   · exact flipOracle_correct.runsTo_up (tour := fun _ => flipTour) (K := fun _ => 1)
       (P := fun _ => Legal' 1 1) (p := none) hframe ht hp trivial hb rfl hL none
-  · exact flipOracle_correct.runsTo_down (tour := fun _ => flipTour) (K := fun _ => 1)
-      (P := fun _ => Legal' 1 1) (p := some 0) hframe ht hp trivial hb rfl hL hK none
-  · exact flipOracle_correct.runsTo_down_none (tour := fun _ => flipTour) (K := fun _ => 1)
-      (P := fun _ => Legal' 1 1) (p := some 1) hframe ht hp trivial hb rfl
-      (tok := 1) le_rfl (.inr (by rw [hL]; decide)) none
+  · have run := flipOracle_correct.runsTo_down_at (tour := fun _ => flipTour) (K := fun _ => 1)
+      (P := fun _ => Legal' 1 1) (p := some 0) (hstart := hstart) (hview := hview)
+      hframe ht hp trivial hb rfl (tok := 0) (by decide) none
+    rwa [hL] at run
+  · have run := flipOracle_correct.runsTo_down_at (tour := fun _ => flipTour) (K := fun _ => 1)
+      (P := fun _ => Legal' 1 1) (p := some 1) (hstart := hstart) (hview := hview)
+      hframe ht hp trivial hb rfl (tok := 1) le_rfl none
+    rwa [hL] at run
 
 private def overfullStart (inverse : Bool) : Frame Node Idx :=
   if inverse then ⟨.chk true, 2, 0, .rdy [], .enter⟩ else ⟨.out, 2, 0, .start 0, .exit⟩
@@ -919,10 +921,10 @@ example {encF : Frame Node Idx ↪ List Bool} {encQ : Fr ↪ List Bool} {encB : 
       (P := fun _ => Legal' 2 1) (p := false) (hstart := hstart) (hview := hview)
       hframe ht hp trivial hb rfl hL none
     rwa [ite_eq_right (fun h => hK.not_ge h.1)] at h
-  · exact ho.runsTo_down_none (tour := fun _ => twoPortTour) (K := fun _ => 1)
+  · have run := ho.runsTo_down_at (tour := fun _ => twoPortTour) (K := fun _ => 1)
       (P := fun _ => Legal' 2 1) (p := true) (hstart := hstart) (hview := hview)
-      hframe ht hp trivial hb rfl
-      (tok := 0) (by decide) (.inl hK) none
+      hframe ht hp trivial hb rfl (tok := 0) (by decide) none
+    rwa [hL] at run
 
 open ComputableInSpace in
 /-- The tally at cap zero visits a start that flips the shared bit. The return walk restores

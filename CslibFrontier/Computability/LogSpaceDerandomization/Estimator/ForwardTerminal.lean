@@ -4269,12 +4269,13 @@ theorem TerminalFrame.stackClock_nil_withOrdinal (p : EstimatorParams) (rounds N
   cases h : root.row <;> simp only [stackClock, stackQuery, replay, List.foldr_nil,
     Option.bind_some, Context.query, Context.withOrdinal, h, Option.map_none, Option.map_some]
 
-/-- A completion predecessor has a strictly smaller replayed row clock. -/
-theorem TerminalFrame.unpopStack_clock_lt (p : EstimatorParams) (rounds N : ℕ)
-    (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} {f : TerminalFrame}
-    (h : unpopStack p rounds N root older f y = some (x, frames)) :
-    stackClock p rounds N root frames < stackClock p rounds N root older := by
-  obtain ⟨rfl, parent, call, hp, ht⟩ := unpopStack_spec p rounds N root h
+/-- A checked read strictly decreases the replayed row clock when its
+descriptor is pushed onto the terminal trail. -/
+theorem TerminalFrame.stackClock_cons_lt (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) {frames : List TerminalFrame} {f : TerminalFrame} {parent : Context m}
+    {call : Desc.TerminalReadCall m} (hp : replay p rounds N root frames = some parent)
+    (ht : f.read p rounds N parent = some call) :
+    stackClock p rounds N root (f :: frames) < stackClock p rounds N root frames := by
   cases hr : parent.row with
   | none => simp [read, owner, hr] at ht
   | some row =>
@@ -4285,6 +4286,14 @@ theorem TerminalFrame.unpopStack_clock_lt (p : EstimatorParams) (rounds N : ℕ)
     simp only [stackClock, stackQuery, hreplay, hp, Option.bind_some, Context.query,
       Option.map_some, Option.getD_some, Row.ofCall, hr]
     omega
+
+/-- A completion predecessor has a strictly smaller replayed row clock. -/
+theorem TerminalFrame.unpopStack_clock_lt (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} {f : TerminalFrame}
+    (h : unpopStack p rounds N root older f y = some (x, frames)) :
+    stackClock p rounds N root frames < stackClock p rounds N root older := by
+  obtain ⟨rfl, _, _, hp, ht⟩ := unpopStack_spec p rounds N root h
+  exact stackClock_cons_lt p rounds N root hp ht
 
 /-- The completion search is finite even at a fabricated stack: a successful predecessor
 consumes some of the replayed table clock, and invalid replays have no predecessors. -/
@@ -15510,50 +15519,10 @@ theorem raw_guarded_backward (accept : ℕ × Node K → Bool) (y tok : ℕ) (ht
       starts.reverse[tok]?.elim (none, y) (fun x => (some (.inr x.2), x.1))
     else (none, y))
   rw [hs]
-  by_cases hk : starts.length ≤ cap t ∧ tok < starts.length
-  · let j := starts.length - (tok + 1)
-    have hj : j < starts.length := by
-      have := hk.2
-      dsimp only [j]
-      omega
-    let x := starts[j]
-    let u := starts.take j
-    let v := starts.drop (j + 1)
-    have hL : starts = u ++ x :: v := by
-      change starts = starts.take j ++ starts[j] :: starts.drop (j + 1)
-      rw [← List.drop_eq_getElem_cons hj, List.take_append_drop]
-    have hv : v.length = tok := by
-      change (starts.drop (j + 1)).length = tok
-      rw [List.length_drop]
-      have := hk.2
-      dsimp only [j]
-      omega
-    have hpos : starts.reverse[tok]? = some x := by
-      rw [List.getElem?_reverse hk.2]
-      change starts[starts.length - 1 - tok]? = some starts[j]
-      have he : starts.length - 1 - tok = j := by
-        dsimp only [j]
-        omega
-      rw [he]
-      exact List.getElem?_eq_getElem hj
-    have hrun := Tour.Oracle.runsTo_down (tour := fun u => (searchFamily u).guardSteps accept)
-      (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
-      (hstart := hstart) (hview := hview)
-      ho hframe hsound hp trivial hb hz hL hk.1 none
-    rw [hv] at hrun
-    rw [ite_eq_left hk.1, hpos]
-    exact hrun
-  · have hfail : cap t < starts.length ∨ starts.length ≤ tok := by omega
-    have hrun := Tour.Oracle.runsTo_down_none (tour := fun u => (searchFamily u).guardSteps accept)
-      (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
-      (hstart := hstart) (hview := hview)
-      ho hframe hsound hp trivial hb hz htok hfail none
-    split
-    · have hnone : starts.reverse[tok]? = none := List.getElem?_eq_none (by
-        rw [List.length_reverse]
-        exact hfail.resolve_left (by omega))
-      rwa [hnone]
-    · exact hrun
+  exact Tour.Oracle.runsTo_down_at (tour := fun u => (searchFamily u).guardSteps accept)
+    (P := fun t => Legal p rounds N F.dIn (init t)) (K := cap) (p := t) (start := start)
+    (hstart := hstart) (hview := hview)
+    ho hframe hsound hp trivial hb hz htok none
 
 include hgroup in
 /-- Starting at a marked source that reaches the target, the forward search returns its

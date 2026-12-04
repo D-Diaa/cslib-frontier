@@ -1624,6 +1624,56 @@ theorem Oracle.runsTo_down_none {tok : ℕ} (htok : tok ≤ K p)
       ((tour p).out none, z.1) :=
   runsTo_of_runs ((ho.realized hframe).runs_down_none ht hP hQ hb hz htok hL o trivial) _ rfl le_rfl
 
+/-- At a halted sink, inverse traversal reads the reverse position in the marked
+starts. An overflowing tree or an absent position returns to the sink. -/
+theorem Oracle.runsTo_down_at {tok : ℕ} (htok : tok ≤ K p) (o : Option β) :
+    let starts := (tour p).marks true h z
+    (tourProc).RunsTo p oracle (⟨.chk true, K p + 1, tok, z.2, .enter⟩, o) z.1
+      (if starts.length ≤ K p then
+        starts.reverse[tok]?.elim ((tour p).out none, z.1)
+          (fun x => ((tour p).out (some (.inr x.2)), x.1))
+      else ((tour p).out none, z.1)) := by
+  intro starts
+  by_cases hk : starts.length ≤ K p ∧ tok < starts.length
+  · let j := starts.length - (tok + 1)
+    have hj : j < starts.length := by
+      have := hk.2
+      dsimp only [j]
+      omega
+    let x := starts[j]
+    let u := starts.take j
+    let v := starts.drop (j + 1)
+    have hL : starts = u ++ x :: v := by
+      change starts = starts.take j ++ starts[j] :: starts.drop (j + 1)
+      rw [← List.drop_eq_getElem_cons hj, List.take_append_drop]
+    have hv : v.length = tok := by
+      change (starts.drop (j + 1)).length = tok
+      rw [List.length_drop]
+      have := hk.2
+      dsimp only [j]
+      omega
+    have hpos : starts.reverse[tok]? = some x := by
+      rw [List.getElem?_reverse hk.2]
+      change starts[starts.length - 1 - tok]? = some starts[j]
+      have he : starts.length - 1 - tok = j := by
+        dsimp only [j]
+        omega
+      rw [he]
+      exact List.getElem?_eq_getElem hj
+    have run := ho.runsTo_down (hstart := hstart) (hview := hview)
+      hframe ht hP hQ hb hz hL hk.1 o
+    rw [hv] at run
+    rwa [ite_eq_left hk.1, hpos]
+  · have hfail : K p < starts.length ∨ starts.length ≤ tok := by omega
+    have run := ho.runsTo_down_none (hstart := hstart) (hview := hview)
+      hframe ht hP hQ hb hz htok hfail o
+    split
+    · have hnone : starts.reverse[tok]? = none := List.getElem?_eq_none (by
+        rw [List.length_reverse]
+        exact hfail.resolve_left (by omega))
+      rwa [hnone]
+    · exact run
+
 /-- The tally reports up to the cap and returns to the last state's shared registers. -/
 theorem Oracle.runsTo_tally (o : Option β) :
     (tourProc).RunsTo p oracle (⟨.tally, K p + 1, 0, z.2, .enter⟩, o) z.1
