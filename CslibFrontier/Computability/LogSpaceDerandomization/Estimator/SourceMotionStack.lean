@@ -3558,7 +3558,204 @@ private def descentBody :
   ((body.guard (emptyPreparation K) (budget_optionIsSome child)).map
     (Sum.inr ∘ Prod.snd) lifted)
 
-private def descentController (k : ordinary.κ ⊕ Unit) :
+private def rootReturnReply (ok : Bool) : DescentReply B K :=
+  if ok then .inr (emptyPreparation K) else .inl (motionReply none)
+
+private theorem rootReturnReply_space :
+    ComputableInSpace (rootReturnReply (B := B) (K := K)) encBool (encDescentReply eb K)
+      fun x => (encBool x).length :=
+  budget_ite (budget_id (.refl _)) (budget_const _) (budget_const _)
+
+private def returnFromDescent : RawProc (encPendingSource K) (encDescentCall eq K)
+    (encDescentReply eb K) (encDescentReply eb K) :=
+  let p := unwindSourceOnStack (K := K) (eq := eq) (eb := eb)
+  let decode := budget_optionSome (motionDuringDescent_space eb K)
+  (p.mapAnswers (some ∘ motionDuringDescent) rootReturnReply decode rootReturnReply_space).mapAsk
+    (Sum.inl ∘ Prod.snd) (budget_sumInl (snd _ _))
+
+local notation "returnProc" => returnFromDescent (eq := eq) (eb := eb) (K := K)
+
+local notation "sourceProc" =>
+  Proc.raw (descentBody (m := m) rowCall hcall rowReply hreply walk N (ep := ep) hK)
+
+private abbrev encRootDescentState := encSum (sourceProc).enc (returnProc).enc
+
+local notation "rootState" => encRootDescentState (m := m) (ep := ep)
+  rowCall hcall rowReply hreply walk N hK
+
+private theorem tagDescentView_space {Z Z' R A : Type} {z : Z ↪ List Bool} {z' : Z' ↪ List Bool}
+    {r : R ↪ List Bool} {a : A ↪ List Bool} {f : Z → Z'}
+    (hf : ComputableInSpace f z z' fun x => (z x).length) :
+    let e := encProcViewOutput z r a
+    ComputableInSpace (Sum.map (Prod.map f id) id) e (encProcViewOutput z' r a)
+      fun x => (e x).length :=
+  sumElim (budget_sumInl (budget_prod (budget_comp_linear hf (fst z r)) (snd z r)))
+    (budget_sumInr (budget_id (.refl _)))
+
+private def finishRootDescent (answer : DescentReply B K) :
+    (((sourceProc).Z ⊕ (returnProc).Z) × DescentCall Q K) ⊕ DescentReply B K :=
+  match answer with
+  | .inl a => .inr (.inl a)
+  | .inr p =>
+    if p.exact.isSome then .inr (.inr p)
+    else ((returnProc).view (p.records, (returnProc).start p.records, none)).map
+      (Prod.map Sum.inr id) id
+
+private theorem finishRootDescent_space :
+    let input := encDescentReply eb K
+    let out := encProcViewOutput rootState (encDescentCall eq K) input
+    ComputableInSpace
+      (finishRootDescent (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK) input out
+      fun x => (input x).length := by
+  intro input out
+  let e := encSourcePreparation (K := K)
+  let left := (sourceProc).enc
+  let record := budget_id (enc := e) (.refl _)
+  let pending := encSourcePreparation_records_budget record
+  have rewind := budget_comp_linear (returnProc).view_space
+    (budget_prod pending
+      (budget_prod (budget_comp_linear (returnProc).start_space pending) (budget_const none)))
+  have tag := tagDescentView_space (r := encDescentCall eq K) (a := input)
+    (budget_sumInr (encB := left) (budget_id (enc := (returnProc).enc) (.refl _)))
+  have success : ComputableInSpace (fun x => .inr (.inr x)) e out fun x => (e x).length :=
+    budget_sumInr (budget_sumInr record)
+  have read := budget_optionIsSome (encSourcePreparation_exact_budget record)
+  have ordinary : ComputableInSpace (fun x => .inr (.inl x)) ei out fun x => (ei x).length :=
+    budget_sumInr (budget_sumInl (budget_id (.refl _)))
+  exact (sumElim ordinary (budget_ite read success (budget_comp_linear tag rewind))).of_enc_eq
+    fun a => by cases a <;> rfl
+
+private def rootDescentView
+    (x : (Par × Option (PairedChild m K)) ×
+      (((sourceProc).Z ⊕ (returnProc).Z) × Option (DescentReply B K))) :
+    (((sourceProc).Z ⊕ (returnProc).Z) × DescentCall Q K) ⊕ DescentReply B K :=
+  let (params, phase, answer) := x
+  match phase with
+  | .inl z => ((sourceProc).view (params, z, answer)).elim
+    (fun (next, q) => .inl (.inl next, q))
+    (finishRootDescent (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK)
+  | .inr z => ((returnProc).view ([], z, answer)).map (Prod.map Sum.inr id) id
+
+private theorem rootDescentView_space :
+    let input := encProcViewInput (encDescentParameters ep m K) rootState (encDescentReply eb K)
+    let out := encProcViewOutput rootState (encDescentCall eq K) (encDescentReply eb K)
+    ComputableInSpace
+      (rootDescentView (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK) input out
+      fun x => (input x).length := by
+  intro input out
+  let par := encDescentParameters ep m K
+  let reply := encDescentReply eb K
+  let req := encDescentCall eq K
+  let left := (sourceProc).enc
+  let right := (returnProc).enc
+  let args := encPair par (encOption reply)
+  have prepare := budget_comp_linear (sourceProc).view_space
+    (budget_prod (fst args left).fst' (budget_prod (snd args left) (fst args left).snd'))
+  have next := budget_sumInl (encC := reply)
+    (budget_prod (budget_sumInl (encC := right) (fst left req)) (snd left req))
+  have finish := finishRootDescent_space (m := m) (ep := ep) rowCall hcall rowReply hreply
+    walk N hK
+  have front := budget_comp_linear (sumElim next finish) prepare
+  have rewind := budget_comp_linear (returnProc).view_space
+    (budget_prod (budget_const []) (budget_prod (snd args right) (fst args right).snd'))
+  have tag := tagDescentView_space (r := req) (a := reply)
+    (budget_sumInr (encB := left) (budget_id (enc := right) (.refl _)))
+  have phases := snd par (encPair rootState (encOption reply))
+  refine (budget_comp_linear (sumElimSnd front (budget_comp_linear tag rewind))
+    (budget_prod (budget_prod (fst par _) phases.snd') phases.fst')).of_enc_eq ?_
+  rintro ⟨params, phase | phase, reply⟩ <;> rfl
+
+private def rootDescentController : RawProc (encDescentParameters ep m K)
+    (encDescentCall eq K) (encDescentReply eb K) (encDescentReply eb K) where
+  Z := (sourceProc).Z ⊕ (returnProc).Z
+  enc := rootState
+  start params := .inl ((sourceProc).start params)
+  view := rootDescentView (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK
+  Saves params phase request := match phase with
+    | .inl z => (sourceProc).Saves params z request
+    | .inr z => (returnProc).Saves [] z request
+  start_space := budget_sumInl (sourceProc).start_space
+  view_space := rootDescentView_space (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK
+
+local notation "rootProc" =>
+  rootDescentController (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK
+
+private theorem descentBody_runsTo (params : Par × Option (PairedChild m K))
+    (child : PairedChild m K) (reply : DescentCall Q K → S → DescentReply B K × S)
+    (s : S) (out : SourcePreparation K × S) (hchild : params.2 = some child)
+    (h : let k := sourceDescentOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+         k.RunsTo child reply (k.start child, none) s out) :
+    (sourceProc).RunsTo params reply ((sourceProc).start params, none) s (out.map Sum.inr id) := by
+  let p := sourceDescentProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+  let d := descentBody (m := m) rowCall hcall rowReply hreply walk N (ep := ep) hK
+  have hr := (p.runsTo_raw child reply s).unique h
+  have run := d.runsTo_raw params reply s
+  have outcome : (d.script params).run reply s = out.map Sum.inr id := by
+    dsimp only [d, descentBody]
+    rw [Proc.script_map, Script.run_bind, Proc.run_guard]
+    simp only [hchild, Option.isSome_some, ↓reduceIte, Proc.script_comap, Option.getD_some]
+    rw [show ((sourceDescentProc rowCall hcall rowReply hreply walk N).script child).run
+      reply s = out from hr]
+    rfl
+  rw [outcome] at run
+  exact run
+
+private theorem returnFromDescent_runsTo (records : List (SourceRecord K))
+    (reply : DescentCall Q K → S → DescentReply B K × S) (s : S) {ok : Bool} {t : S}
+    (h : let k := unwindSourceOnStack (K := K) (eq := eq) (eb := eb)
+         let ordinary := fun q live => (reply (.inl q) live).map motionDuringDescent id
+         k.RunsTo records ordinary (k.start records, none) s (ok, t)) :
+    (returnProc).RunsTo records reply ((returnProc).start records, none) s
+      (rootReturnReply ok, t) := by
+  let k := unwindSourceOnStack (K := K) (eq := eq) (eb := eb)
+  have tagged := RawProc.RunsTo.mapAnswers (p := k) (c := (k.start records, none))
+    (oracle' := fun q => reply (.inl q))
+    (hdecode := budget_optionSome (motionDuringDescent_space eb K))
+    (hencode := rootReturnReply_space (eb := eb) (K := K)) h (fun _ _ => ⟨rfl, rfl⟩)
+  exact RawProc.RunsTo.mapAsk (budget_sumInl (snd (encPendingSource K) er)) tagged
+
+private theorem rootDescent_then
+    (params : Par × Option (PairedChild m K))
+    (reply : DescentCall Q K → S → DescentReply B K × S)
+    {c : (sourceProc).Z × Option (DescentReply B K)} {s : S}
+    {result out : DescentReply B K × S}
+    (run : (sourceProc).RunsTo params reply c s result)
+    (finish : ∀ next, (rootProc).view (params, next) =
+        finishRootDescent (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK result.1 →
+      (rootProc).RunsTo params reply next result.2 out) :
+    (rootProc).RunsTo params reply (Sum.inl c.1, c.2) s out := by
+  induction run with
+  | @ret localState live answer hv =>
+    apply finish
+    simp only [rootDescentController, rootDescentView, hv, Sum.elim_inr]
+  | @ask localState live z q result hv hs next ih =>
+    refine RawProc.RunsTo.ask (k := rootProc) (z := Sum.inl z) (q := q) ?_ ?_ (ih finish)
+    · simp only [rootDescentController, rootDescentView, hv, Sum.elim_inl]
+    · change (sourceProc).Saves params z q
+      exact hs
+
+private theorem rootDescent_resumeReturn
+    (params : Par × Option (PairedChild m K))
+    (reply : DescentCall Q K → S → DescentReply B K × S)
+    (records : List (SourceRecord K)) {c : (returnProc).Z × Option (DescentReply B K)}
+    {s : S} {out : DescentReply B K × S}
+    (run : (returnProc).RunsTo records reply c s out)
+    (resume : (rootProc).Z × Option (DescentReply B K))
+    (hview : (rootProc).view (params, resume) =
+      ((returnProc).view (records, c)).map (Prod.map Sum.inr id) id) :
+    (rootProc).RunsTo params reply resume s out := by
+  induction run generalizing resume with
+  | ret hv =>
+    refine .ret ?_
+    rw [hview, hv]
+    rfl
+  | @ask localState live z q result hv hs next ih =>
+    refine .ask (z := Sum.inr z) (q := q) ?_ ?_ (ih (Sum.inr z, some (reply q live).1) rfl)
+    · rw [hview, hv]
+      rfl
+    · exact hs
+
+private def descentController (k : ordinary.κ ⊕ Bool) :
     RawProc (encDescentParameters ep m K)
       (encDescentCall eq K) (encDescentReply eb K) (encDescentReply eb K) :=
   match k with
@@ -3568,33 +3765,44 @@ private def descentController (k : ordinary.κ ⊕ Unit) :
       (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
       (budget_sumInl (budget_id (.refl _)))
     p.mapAsk (Sum.inl ∘ Prod.snd) (budget_sumInl (snd _ _))
-  | .inr _ => (descentBody (m := m) rowCall hcall rowReply hreply walk N (ep := ep) hK).raw
+  | .inr false => sourceProc
+  | .inr true => rootDescentController (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK
 
 local notation "dctrl" =>
   descentController (m := m) rowCall hcall rowReply hreply walk N ordinary hK
 
-private def descentKind : DescentCall Q K → Option (ordinary.κ ⊕ Unit)
+private def descentKind : DescentCall Q K → Option (ordinary.κ ⊕ Bool)
   | .inl q => (ordinary.kind q).map Sum.inl
-  | .inr _ => some (.inr ())
+  | .inr address => some (.inr address.isNone)
 
 private theorem descentKind_space :
     let _ := ordinary.finite
     ComputableInSpace (descentKind ordinary) (encDescentCall eq K) (encOption (encFinite _))
       fun q => (encDescentCall eq K q).length := by
   let _ := ordinary.finite
-  let out := encOption (encFinite (ordinary.κ ⊕ Unit))
+  let out := encOption (encFinite (ordinary.κ ⊕ Bool))
   have lifted := budget_comp_linear
     (optionElim (encE := out) none (of_finite (some ∘ Sum.inl))) ordinary.kind_space
-  exact (sumElim lifted (budget_const (some (.inr ())))).of_enc_eq fun q => by
+  let address := encOption encTerminalFrame
+  have tag : ComputableInSpace (fun x : Bool => some (Sum.inr x)) encBool out
+      fun x => (encBool x).length := of_finite _
+  have selection : ComputableInSpace (fun x : Option TerminalFrame => some (Sum.inr x.isNone))
+      address out fun x => (address x).length := by
+    refine (budget_comp_linear tag
+      (budget_boolNot (budget_optionIsSome (budget_id (enc := address) (.refl _))))).of_enc_eq ?_
+    intro x
+    cases x <;> rfl
+  exact (sumElim lifted selection).of_enc_eq fun q => by
     rcases q with q | _
     · cases h : ordinary.kind q <;>
         simp only [descentKind, h, Option.map_none, Option.map_some, Sum.elim_inl,
           Option.elim_none, Option.elim_some, Function.comp_apply] <;> rfl
-    · rfl
+    · rename_i address
+      cases address <;> rfl
 
 private abbrev encDescentSaved :=
   let _ := ordinary.finite
-  encOption (encSigma (encFinite (ordinary.κ ⊕ Unit)) fun k => (dctrl k).enc)
+  encOption (encSigma (encFinite (ordinary.κ ⊕ Bool)) fun k => (dctrl k).enc)
 
 local notation "dsaved" => encDescentSaved (m := m) rowCall hcall rowReply hreply walk N ordinary hK
 local notation "dr" => encDescentCall eq K
@@ -3768,11 +3976,12 @@ private theorem descentLeaf_space :
 /-- Run recursive source preparation on the same stack as ordinary motion.
 A terminal address expands to the corresponding ordinary row scope while its
 request is active or suspended. An address-free entry uses the ordinary row's
-current ordinal. The ordinary evaluator receives the waiting requests with their
-local states erased. Replay does not read or change the shared cursor. -/
+current ordinal and runs the inverse loop if preparation fails. The ordinary
+evaluator receives the waiting requests with their local states erased.
+Replay does not read or change the shared cursor. -/
 def withSourceDescent : ProcSystem ea
     (encDescentParameters (ep := ep) (m := m) (K := K)) dr db es where
-  κ := ordinary.κ ⊕ Unit
+  κ := ordinary.κ ⊕ Bool
   finite := let _ := ordinary.finite; inferInstance
   kind := descentKind ordinary
   proc := dctrl
@@ -3788,43 +3997,165 @@ local notation "descent" =>
   withSourceDescent rowContext hcontext rowCall hcall rowReply hreply walk N
     ordinary scope hscope hK
 
-/-- The shared evaluator's source preparation procedure kind. -/
-def sourceDescentKind : (descent).κ := by exact Sum.inr ()
+/-- The shared evaluator's source preparation kind. The root kind also restores
+a partial history after a rejected preparation. -/
+def sourceDescentKind (root : Bool) : (descent).κ := by exact Sum.inr root
 
 local notation "descentKindTag" => sourceDescentKind rowContext hcontext rowCall hcall rowReply
   hreply walk N ordinary scope hscope hK
 
-/-- Each address selects the same procedure with a row reconstructed from its stack. -/
+/-- A root address restores a rejected preparation. Scoped children return
+their history to their caller. -/
 theorem sourceDescent_kind (address : Option TerminalFrame) :
-    (descent).kind (.inr address) = some descentKindTag := by
+    (descent).kind (.inr address) = some (descentKindTag address.isNone) := by
   unfold withSourceDescent sourceDescentKind descentKind
   rfl
 
 /-- The selected descent procedure runs with the row from the shared stack's
 replay, returning a preparation as its tagged answer. -/
-theorem descent_runsTo (address : Option TerminalFrame) (waiting : List (descent).Frame)
+theorem descent_runsTo (address : TerminalFrame) (waiting : List (descent).Frame)
     (a : α) (s : S) (child : PairedChild m K) (out : SourcePreparation K × S)
     (reply : DescentCall Q K → S → DescentReply B K × S) :
-    let params := (descent).par ((.inr address, waiting), a)
+    let params := (descent).par ((.inr (some address), waiting), a)
     let body := sourceDescentOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
-    let proc := (descent).proc descentKindTag
+    let proc := (descent).proc (descentKindTag false)
     params.2 = some child →
     body.RunsTo child reply (body.start child, none) s out →
     proc.RunsTo params reply (proc.start params, none) s (out.map Sum.inr id) := by
   intro params body proc hchild h
-  let p := sourceDescentProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
-  let d := descentBody (m := m) rowCall hcall rowReply hreply walk N (ep := ep) hK
-  have hr := (p.runsTo_raw child reply s).unique h
-  have run := d.runsTo_raw params reply s
-  have outcome : (d.script params).run reply s = out.map Sum.inr id := by
-    dsimp only [d, descentBody]
-    rw [Proc.script_map, Script.run_bind, Proc.run_guard]
-    simp only [hchild, Option.isSome_some, ↓reduceIte, Proc.script_comap, Option.getD_some]
-    rw [show ((sourceDescentProc rowCall hcall rowReply hreply walk N).script child).run
-      reply s = out from hr]
-    rfl
-  rw [outcome] at run
-  exact run
+  exact descentBody_runsTo (ep := ep) rowCall hcall rowReply hreply walk N hK params child reply
+    s out hchild h
+
+/-- A root preparation that reaches an exact descriptor returns its history at
+the deepest cursor. -/
+theorem rootSourceDescent_prepared (waiting : List (descent).Frame) (a : α)
+    (s middle : S) (child : PairedChild m K) (prepared : SourcePreparation K)
+    (reply : DescentCall Q K → S → DescentReply B K × S) :
+    let params := (descent).par ((.inr none, waiting), a)
+    let run := sourceDescentOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let proc := (descent).proc (descentKindTag true)
+    params.2 = some child →
+    prepared.exact.isSome = true →
+    run.RunsTo child reply (run.start child, none) s (prepared, middle) →
+    proc.RunsTo params reply (proc.start params, none) s (.inr prepared, middle) := by
+  intro params run proc hchild exactLeaf h
+  have reached := descentBody_runsTo (ep := ep) rowCall hcall rowReply hreply walk N hK
+    params child reply s (prepared, middle) hchild h
+  refine rootDescent_then rowCall hcall rowReply hreply walk N hK params reply reached ?_
+  intro next view
+  refine RawProc.RunsTo.ret ?_
+  rw [view]
+  change finishRootDescent (m := m) (ep := ep) rowCall hcall rowReply hreply walk N hK
+    (.inr prepared) = _
+  simp only [finishRootDescent, exactLeaf, ↓reduceIte]
+  rfl
+
+/-- At the root, a rejected preparation runs the scoped inverses before
+reporting the failure. The result is empty once the inverse run has restored
+the entry state. -/
+theorem rootSourceDescent_recovers (waiting : List (descent).Frame) (a : α)
+    (s middle : S) (child : PairedChild m K) (records : List (SourceRecord K))
+    (reply : DescentCall Q K → S → DescentReply B K × S) :
+    let params := (descent).par ((.inr none, waiting), a)
+    let run := sourceDescentOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let undo := unwindSourceOnStack (eq := eq) (eb := eb) (K := K)
+    let ordinary := fun q live => (reply (.inl q) live).map motionDuringDescent id
+    let proc := (descent).proc (descentKindTag true)
+    params.2 = some child →
+    run.RunsTo child reply (run.start child, none) s (⟨records, none⟩, middle) →
+    undo.RunsTo records ordinary (undo.start records, none) middle (true, s) →
+    proc.RunsTo params reply (proc.start params, none) s (.inr ⟨[], none⟩, s) := by
+  intro params run undo ordinary proc hchild down up
+  have reached := descentBody_runsTo (ep := ep) rowCall hcall rowReply hreply walk N hK
+    params child reply s (⟨records, none⟩, middle) hchild down
+  have restore := returnFromDescent_runsTo (eq := eq) (eb := eb) records reply middle up
+  refine rootDescent_then rowCall hcall rowReply hreply walk N hK params reply reached ?_
+  intro next view
+  exact rootDescent_resumeReturn rowCall hcall rowReply hreply walk N hK params reply
+    records restore next view
+
+/-- A root descent frame has switched to the inverse loop. -/
+def sourceDescentReturning (z : ((descent).proc (descentKindTag true)).Z) : Prop :=
+  match (show (sourceProc).Z ⊕ (returnProc).Z from z) with
+  | .inl _ => False
+  | .inr _ => True
+
+/-- While the root is restoring, its full common frame and the inverse request
+fit the clock released by the selected lower product row. The original descent
+history no longer occurs in the saved frame. -/
+theorem rootSourceDescent_return_charge (p : EstimatorParams) (rounds depth : ℕ) :
+    let P := descent
+    let kind := descentKindTag true
+    let entry : DescentCall Q K := .inr none
+    ∃ C : ℕ, ∀ {root : Context m} {params : Par × Option (PairedChild m K)}
+      {z : (P.proc kind).Z} {q : Query K} {tag : ProductVisit.Request K}
+      {child : PairedChild m K},
+      root.ValidGroup →
+      sourceDescentReturning rowContext hcontext rowCall hcall rowReply hreply walk N
+        ordinary scope hscope hK z →
+      (P.proc kind).Saves params z (.inl (.inr (.inl q))) →
+      productRowInput p rounds N depth tag (some (root, q)) = some child →
+      (P.encFrame (entry, some ⟨kind, z⟩)).length + 1 +
+          2 * (dr (.inl (.inr (.inl q)))).length + C * child.row.clock ≤
+        C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro P kind entry
+  let _ := P.finite
+  obtain ⟨A, hA⟩ := unwindSourceOnStack_paired_charge (m := m) (K := K) (eq := eq) (eb := eb)
+    p rounds N depth
+  let D := 2 * Nat.card P.κ + 8
+  refine ⟨A + D, ?_⟩
+  intro root params z q tag child valid returning save hchild
+  change (sourceProc).Z ⊕ (returnProc).Z at z
+  rcases z with z | z
+  · change False at returning
+    contradiction
+  · change (returnProc).Saves [] z (.inl (.inr (.inl q))) at save
+    change ∃ request, (unwindSourceOnStack (K := K) (eq := eq) (eb := eb)).Saves
+      [] z request ∧ .inl (.inr (.inl q)) = (Sum.inl request : DescentCall Q K) at save
+    obtain ⟨request, hsave, he⟩ := save
+    obtain rfl := Sum.inl.inj he
+    have budget := hA valid hsave hchild
+    have strict : child.row.clock < (root.query.getD ⟨0, 0, 0⟩).budget := by
+      by_contra! h
+      have hmono := Nat.mul_le_mul_left A h
+      omega
+    let clock := (root.query.getD ⟨0, 0, 0⟩).budget
+    let encLocal := (unwindSourceOnStack (K := K) (eq := eq) (eb := eb)).enc
+    let inverse : Call Q K := .inr (.inl q)
+    let localBits := (encLocal z).length
+    let outgoingBits := (er inverse).length
+    have overhead : D + D * child.row.clock ≤ D * clock := by
+      have h := Nat.mul_le_mul_left D (Nat.succ_le_of_lt strict)
+      rw [Nat.mul_succ, Nat.add_comm] at h
+      exact h
+    have size := P.length_encFrame_some entry kind (Sum.inr z)
+    have tagLength : ((encFinite P.κ) kind).length ≤ Nat.card P.κ :=
+      (length_encFinite_lt (α := P.κ) kind).le
+    have hEntry : (dr entry).length = 1 := rfl
+    have hCall : (dr (.inl inverse)).length = outgoingBits + 1 := by
+      simp only [outgoingBits, encDescentCall, encSum_inl, List.length_cons]
+    have hLocal : ((P.proc kind).enc (Sum.inr z)).length = localBits + 1 := by
+      change ((encSum (sourceProc).enc (returnProc).enc) (Sum.inr z)).length = _
+      simp only [encSum_inr, List.length_cons]
+      rfl
+    let callSize := (P.encFrame (entry, some ⟨kind, Sum.inr z⟩)).length + 1 +
+      2 * (dr (.inl inverse)).length
+    have total : callSize ≤ localBits + 2 * outgoingBits + 1 + D := by
+      have computed : callSize =
+          2 * (dr entry).length + 2 * ((encFinite P.κ) kind).length +
+            ((P.proc kind).enc (Sum.inr z)).length + 3 + 1 + 2 * (dr (.inl inverse)).length :=
+        congrArg (fun bits => bits + 1 + 2 * (dr (.inl inverse)).length) size
+      rw [computed, hEntry, hCall, hLocal]
+      dsimp only [D]
+      omega
+    change callSize + (A + D) * child.row.clock ≤ (A + D) * clock
+    calc
+      _ ≤ localBits + 2 * outgoingBits + 1 + D + (A + D) * child.row.clock :=
+        Nat.add_le_add_right total _
+      _ = (localBits + 2 * outgoingBits + 1 + A * child.row.clock) +
+          (D + D * child.row.clock) := by rw [Nat.add_mul]; omega
+      _ ≤ A * clock + D * clock := Nat.add_le_add budget overhead
+      _ = _ := (Nat.add_mul ..).symm
 
 /-- Project the requests in a descent stack to ordinary requests, including
 the reconstructed child scopes. -/

@@ -2512,9 +2512,14 @@ open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
 -- Exercise the combined lookup and entry through the common reply type.
 -- Only a selected recursive descriptor at the matching port can advance the cursor.
-example :
+-- A root rejection sends both inverses and returns at the original cursor.
+example {P : Type} {ep : P ↪ List Bool}
+    (ordinary : ProcSystem encUnit ep (Stack.encCall (OrdinalStack.encRequest 3) 3)
+      (Stack.encStackReply (OrdinalStack.encReply 3) 3) encNat) :
     let child : SourceTour.PairedChild 3 3 :=
-      ⟨⟨storedBin, 1, fun _ => (fun _ => 0, fun _ => 0), 1⟩, true, 0, 11, 0⟩
+      ⟨⟨storedBin, 1, fun _ => (fun _ => 0, fun _ => 0), 0⟩, true, 0, 11, 0⟩
+    let inner : SourceRecord 3 := ⟨⟨1, 13⟩, none⟩
+    let outer : SourceRecord 3 := ⟨⟨0, 4⟩, some 2⟩
     let reply (keep : Option ℕ) :
         Stack.Call (OrdinalStack.Request 3) 3 → ℕ → Stack.StackReply (OrdinalStack.Reply 3) 3 × ℕ
       | .inl (.inr (.inl (some r))), x =>
@@ -2522,12 +2527,15 @@ example :
       | .inr (.inl (.step (.source o [some i]))), x =>
         if i = 2 then (Stack.motionReply (some (.inr (.motion (.source o)))), x + 7)
         else (Stack.motionReply none, x)
+      | .inr (.inl (.pre (.motion (.source o)) (.entry none))), x =>
+        if o.stack = [inner.terminal, outer.terminal] then
+          (Stack.motionReply (some (.inr (.source o [none]))), x - 5)
+        else (Stack.motionReply none, x)
       | .inr (.inl (.pre (.motion (.source o)) (.entry (some i)))), x =>
-        if i = 2 then (Stack.motionReply (some (.inr (.source o [some i]))), x - 7)
+        if i = 2 ∧ o.stack = [outer.terminal] then
+          (Stack.motionReply (some (.inr (.source o [some i]))), x - 7)
         else (Stack.motionReply none, x)
       | _, x => (Stack.motionReply none, x)
-    let inner : SourceRecord 3 := ⟨⟨1, 13⟩, none⟩
-    let outer : SourceRecord 3 := ⟨⟨0, 4⟩, some 2⟩
     let descend :
         Stack.DescentCall (OrdinalStack.Request 3) 3 → ℕ →
           Stack.DescentReply (OrdinalStack.Reply 3) 3 × ℕ
@@ -2546,8 +2554,18 @@ example :
       k.RunsTo child (reply (some 8)) (k.start child, none) 4 (some (.inl ⟨0, 8⟩), 4) ∧
       k.RunsTo child (reply none) (k.start child, none) 4 (none, 4) ∧
       body.RunsTo child descend (body.start child, none) 4 (⟨[inner, outer], none⟩, 16) ∧
-      undo.RunsTo [outer] (reply (some 4)) (undo.start [outer], none) 11 (true, 4) := by
-  intro child reply inner outer descend body undo k
+      undo.RunsTo [outer] (reply (some 4)) (undo.start [outer], none) 11 (true, 4) ∧
+    let sys := Stack.withSourceDescent (fun _ => child.context) (budget_const child.context)
+      id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _))) 0 1
+      ordinary (fun _ => []) (budget_const []) (by decide)
+    let kind := Stack.sourceDescentKind (fun _ => child.context) (budget_const child.context)
+      id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _))) 0 1
+      ordinary (fun _ => []) (budget_const []) (by decide) true
+    let params := sys.par ((.inr none, []), ())
+    let root := sys.proc kind
+    params.2 = some child ∧
+      root.RunsTo params descend (root.start params, none) 4 (.inr ⟨[], none⟩, 4) := by
+  intro child inner outer reply descend body undo k
   have productRun : k.RunsTo child (reply (some 4)) (k.start child, none) 4
       (some (.inr outer), 11) := by
     have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
@@ -2559,25 +2577,17 @@ example :
         4 = (some (some 2), 11) := by decide +kernel
     simp only [Stack.selectedEntryResult, kind, ↓reduceIte, entry, Option.map_some] at run
     exact run
-  refine ⟨productRun, ?_, ?_, ?_, ?_⟩
-  · have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
-      (budget_optionSome (budget_id (.refl _))) 0 1 child (reply (some 8)) 4 (some ⟨0, 8⟩)
-      rfl (by decide +kernel)
-    have kind : (DescriptorTerminal.kindAt 3 8).isSome = false := by decide +kernel
-    simp only [Stack.selectedEntryResult, kind, Bool.false_eq_true, ↓reduceIte] at run
-    exact run
-  · exact Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
-      (budget_optionSome (budget_id (.refl _))) 0 1 child (reply none) 4 none
-      rfl (by decide +kernel)
-  · have ordinary : (fun q x => (descend (.inl q) x).map Stack.motionDuringDescent id) =
-        reply (some 4) := by
-      funext q x
-      change ((reply (some 4) q x).map Sum.inl id).map Stack.motionDuringDescent id = _
-      cases reply (some 4) q x
-      rfl
+  have ordinaryReply : (fun q x => (descend (.inl q) x).map Stack.motionDuringDescent id) =
+      reply (some 4) := by
+    funext q x
+    change ((reply (some 4) q x).map Sum.inl id).map Stack.motionDuringDescent id = _
+    cases reply (some 4) q x
+    rfl
+  have down : body.RunsTo child descend (body.start child, none) 4
+      (⟨[inner, outer], none⟩, 16) := by
     have run := Stack.sourceDescentOnStack_runsTo id (budget_id (.refl _)) some
       (budget_optionSome (budget_id (.refl _))) 0 1 child descend 4 11 (some (.inr outer))
-    have entered := run (by rw [ordinary]; exact productRun) rfl
+    have entered := run (by rw [ordinaryReply]; exact productRun) rfl
     have hchild : descend (.inr (some outer.terminal)) 11 = (.inr ⟨[inner], none⟩, 16) := by
       change (if outer.terminal = outer.terminal then (Sum.inr ⟨[inner], none⟩, 11 + 5)
         else (Sum.inr ⟨[], none⟩, 11) : Stack.DescentReply (OrdinalStack.Reply 3) 3 × ℕ) = _
@@ -2587,11 +2597,34 @@ example :
       rw [Stack.sourceDescentResult, hchild]
       rfl
     rwa [result] at entered
+  refine ⟨productRun, ?_, ?_, down, ?_, ?_⟩
+  · have run := Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 1 child (reply (some 8)) 4 (some ⟨0, 8⟩)
+      rfl (by decide +kernel)
+    have kind : (DescriptorTerminal.kindAt 3 8).isSome = false := by decide +kernel
+    simp only [Stack.selectedEntryResult, kind, Bool.false_eq_true, ↓reduceIte] at run
+    exact run
+  · exact Stack.prepareSourceOnStack_runsTo id (budget_id (.refl _)) some
+      (budget_optionSome (budget_id (.refl _))) 0 1 child (reply none) 4 none
+      rfl (by decide +kernel)
   · have run := Stack.unwindSourceOnStack_runsTo (eq := OrdinalStack.encRequest 3)
       (eb := OrdinalStack.encReply 3) [outer] (reply (some 4)) 11
     have result : Stack.sourceUnwindResult (reply (some 4)) [outer] 11 = (true, 4) := by
       decide +kernel
     rwa [result] at run
+  · intro sys kind params root
+    have replay : params.2 = some child := by rfl
+    refine ⟨replay, ?_⟩
+    apply Stack.rootSourceDescent_recovers (child := child) (records := [inner, outer])
+      (middle := 16) (waiting := []) (a := ())
+    · exact replay
+    · exact down
+    · rw [ordinaryReply]
+      have run := Stack.unwindSourceOnStack_runsTo (eq := OrdinalStack.encRequest 3)
+        (eb := OrdinalStack.encReply 3) [inner, outer] (reply (some 4)) 16
+      have restored : Stack.sourceUnwindResult (reply (some 4)) [inner, outer] 16 = (true, 4) := by
+        decide +kernel
+      rwa [restored] at run
 
 open ForwardTerminal Turing.MultiTapeTM Cslib.Complexity SourceTour.GuardedMotion in
 -- The first inverse needs both addresses to reconstruct its owner.
