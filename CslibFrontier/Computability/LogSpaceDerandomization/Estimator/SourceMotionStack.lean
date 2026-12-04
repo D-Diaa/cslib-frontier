@@ -12039,22 +12039,20 @@ theorem scoredTerminal_paired_calls :
     let P := scoreTerminal
     let sysHere := P.withRequestTrace
     ∃ B : ℕ, ∀ (rollback : Bool) (waiting : List sysHere.Frame) (a : α)
-      (reply : ProductVisit.Request K → (ℕ × ℕ × C) → ProductVisit.Answer K Bool × ℕ × ℕ × C)
       (oracle : scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C)
-      (live : ℕ × ℕ × C) (out : Answer K × ℕ × ℕ × C)
+      (live : ℕ × ℕ × C) (out : scoreTerminalReply × ℕ × ℕ × C)
       (fuel W : ℕ) (Inv : ℕ × ℕ × C → Prop) (AnswerOk : scoreTerminalReply → Prop),
       let entry : scoreTerminalCall := .inl (.inr (.inr (if rollback then .undo else .move)))
       let params := sysHere.par ((entry, waiting), a)
-      let core := SourceTour.PairedStack.motionProc p m K rounds N depth hN hdepth
-      let site := params.1.motionSite
-      (∀ tag s, oracle (.inl (productCall tag)) s =
-        (reply tag s).map (Sum.inl ∘ productReply) id) →
-      core.raw.RunsTo site reply (core.start site, none) live out →
+      let proc := sysHere.proc (scoreLift scorePaired)
+      proc.RunsTo params oracle (proc.start params, none) live out →
       (sysHere.encFrame (entry, none)).length ≤ W → B + fuel ≤ W →
       (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live →
-      AnswerOk (.inl (motionReply out.1)) →
+      AnswerOk out.1 →
       (∀ z tag s, (sysHere.proc (scoreLift scorePaired)).Saves params z
-          (.inl (productCall tag)) → Inv s →
+          (.inl (productCall tag)) →
+        (sysHere.encFrame (.inl (productCall tag), none)).length ≤ W →
+        2 * (scoreTerminalEnc (.inl (productCall tag))).length + fuel ≤ W → Inv s →
         Inv (oracle (.inl (productCall tag)) s).2 ∧
           Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
             ((entry, some ⟨scoreLift scorePaired, z⟩) :: waiting)
@@ -12062,19 +12060,16 @@ theorem scoredTerminal_paired_calls :
             (2 * (scoreTerminalEnc (.inl (productCall tag))).length + fuel)
             (oracle (.inl (productCall tag)) s) AnswerOk) →
       Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
-        (((entry, none), none), live) (B + fuel) (out.map (Sum.inl ∘ motionReply) id) AnswerOk := by
+        (((entry, none), none), live) (B + fuel) out AnswerOk := by
   intro P sysHere
   obtain ⟨B, charge⟩ := scoredTerminal_paired_charge ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision
   refine ⟨B, ?_⟩
-  intro rollback waiting a reply oracle live out fuel W Inv AnswerOk entry params core site
-    hanswer run entryBound budgetBound stateBound inv ok children
-  have pairedRun := scoredTerminal_paired_runsTo ec e F base rowContext hcontext forward
-    p rounds N depth hN hdepth classify θ b precision rollback waiting a reply oracle live out
-    hanswer run
+  intro rollback waiting a oracle live out fuel W Inv AnswerOk entry params proc
+    run entryBound budgetBound stateBound inv ok children
   have kind : sysHere.kind entry = some (scoreLift scorePaired) := by
     cases rollback <;> rfl
-  apply sysHere.calls_raw (Inv := Inv) (oracle := oracle) kind rfl pairedRun entryBound
+  apply sysHere.calls_raw (Inv := Inv) (oracle := oracle) kind rfl run entryBound
     ?_ stateBound ?_ inv ok
   · intro z next hs
     obtain ⟨_, _, cost⟩ := charge rollback waiting a hs
@@ -12083,11 +12078,20 @@ theorem scoredTerminal_paired_calls :
     omega
   · intro z next s hs hinv
     obtain ⟨tag, rfl, cost⟩ := charge rollback waiting a hs
-    obtain ⟨after, call⟩ := children z tag s hs hinv
-    refine ⟨after, _, ?_, call⟩
     change (sysHere.encFrame (entry, some ⟨scoreLift scorePaired, z⟩)).length + 1 +
       2 * (scoreTerminalEnc (.inl (productCall tag))).length ≤ B at cost
-    omega
+    have headLength :
+        (sysHere.encFrame (.inl (productCall tag), none)).length =
+          2 * (scoreTerminalEnc (.inl (productCall tag))).length + 1 := by
+      change (encPair scoreTerminalEnc (encOption sysHere.encZ)
+        (.inl (productCall tag), none)).length = _
+      rw [length_encPair]
+      change 2 * (scoreTerminalEnc (.inl (productCall tag))).length + 1 +
+        ((encOption sysHere.encZ) none).length = _
+      rw [encOption_none]
+      rfl
+    obtain ⟨after, call⟩ := children z tag s hs (by omega) (by omega) hinv
+    exact ⟨after, _, by omega, call⟩
 
 /-- The scored terminal evaluator answers the non-moving product tags at
 a leaf, using the motion site reconstructed from the waiting requests. -/
@@ -12597,7 +12601,7 @@ theorem scoredTerminal_product_calls_checked
       (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none))) :
     let P := scoreTerminal
     let sysHere := P.withRequestTrace
-    ∃ D : ℕ, ∀ {q : Query K} {rollback : Bool} (undo : Option (Fin K))
+    ∃ D : ℕ, ∀ (coeff : ℕ), D ≤ coeff → ∀ {q : Query K} {rollback : Bool} (undo : Option (Fin K))
       (waiting : List sysHere.Frame) (a : α) (fg fm : sysHere.Frame)
       (child : PairedChild m K) (live : ℕ × ℕ × C) (returned : scoreTerminalReply × ℕ × ℕ × C)
       (W : ℕ) (AnswerOk : scoreTerminalReply → Prop),
@@ -12608,8 +12612,8 @@ theorem scoredTerminal_product_calls_checked
       let cmd := childContourCommand child
       let childReq : scoreTerminalCall := .inr (.inr cmd)
       let clock := ((scoreRoot waiting a).query.getD ⟨0, 0, 0⟩).budget
-      let budget := 2 * (scoreTerminalEnc entry).length + D * clock
-      let childBudget := 2 * (scoreTerminalEnc childReq).length + D * child.row.clock
+      let budget := 2 * (scoreTerminalEnc entry).length + coeff * clock
+      let childBudget := 2 * (scoreTerminalEnc childReq).length + coeff * child.row.clock
       fg.1 = .inl (.inr (.inl q)) →
       fm.1 = .inl (.inr (.inr (if rollback then .undo else .move))) →
       productRowInput p rounds N depth (undo.elim .left .undo) parent.1.motionSite = some child →
@@ -12627,9 +12631,9 @@ theorem scoredTerminal_product_calls_checked
   obtain ⟨D, pay⟩ := scoredTerminal_product_call_charge ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision scopeReplay
   refine ⟨D, ?_⟩
-  intro q rollback undo waiting a fg fm child live returned W AnswerOk entry frame history parent
-    cmd childReq clock budget childBudget guardTag phaseTag checked entrySize liveSize returnSize
-    hW ok childCalls
+  intro coeff coefficient q rollback undo waiting a fg fm child live returned W AnswerOk
+    entry frame history parent cmd childReq clock budget childBudget guardTag phaseTag
+    checked entrySize liveSize returnSize hW ok childCalls
   obtain ⟨z, frameEq, saveProof⟩ := scoredTerminal_product_saves ec e F base rowContext hcontext
     forward p rounds N depth hN hdepth classify θ b precision undo history a child checked
   obtain ⟨chosen, selected, _, params, pos, drop, size⟩ :=
@@ -12638,9 +12642,19 @@ theorem scoredTerminal_product_calls_checked
   have same : chosen = child := Option.some.inj (selected.symm.trans checked)
   subst chosen
   have actualFrame : frame = (entry, some ⟨scoreControl (.product undo), z⟩) := frameEq
-  have hsize : (sysHere.encFrame frame).length + 1 + childBudget ≤ budget :=
-    (congrArg (fun f : sysHere.Frame => (sysHere.encFrame f).length + 1 + childBudget)
-      actualFrame).trans_le size
+  have paid : (sysHere.encFrame frame).length + 1 +
+      (2 * (scoreTerminalEnc childReq).length + D * child.row.clock) ≤
+        2 * (scoreTerminalEnc entry).length + D * clock :=
+    (congrArg (fun f : sysHere.Frame => (sysHere.encFrame f).length + 1 +
+      (2 * (scoreTerminalEnc childReq).length + D * child.row.clock)) actualFrame).trans_le size
+  have hsize : (sysHere.encFrame frame).length + 1 + childBudget ≤ budget := by
+    obtain ⟨extra, eq⟩ := Nat.exists_eq_add_of_le coefficient
+    have slack : extra * child.row.clock ≤ extra * clock := Nat.mul_le_mul_left extra drop.le
+    change (sysHere.encFrame frame).length + 1 +
+      (2 * (scoreTerminalEnc childReq).length + coeff * child.row.clock) ≤
+        2 * (scoreTerminalEnc entry).length + coeff * clock
+    rw [eq, Nat.add_mul, Nat.add_mul]
+    omega
   exact scoredTerminal_product_calls_of_child ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision undo history a live child returned W budget
     childBudget AnswerOk checked entrySize liveSize returnSize hW hsize
@@ -12652,12 +12666,12 @@ without entering that contour. -/
 theorem scoredTerminal_product_graph_calls
     (scopeReplay : Context.ScopeReplay p rounds N
       (fun waiting a => rowContext (base.par ((scoreCall (.inr (.inl none)), waiting), a)))
-      (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none)))
-    (M : PairedRowMotion m K)
-    (hzero : ∀ row dir port cursor, row.clock = 0 → M.move row dir port cursor = none) :
+      (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none))) :
     let P := scoreTerminal
     let sysHere := P.withRequestTrace
-    ∃ D : ℕ, ∀ {q : Query K} {rollback : Bool} (undo : Option (Fin K))
+    ∃ D : ℕ, ∀ (coeff : ℕ), D ≤ coeff → ∀ (M : PairedRowMotion m K),
+      (∀ row dir port cursor, row.clock = 0 → M.move row dir port cursor = none) →
+      ∀ {q : Query K} {rollback : Bool} (undo : Option (Fin K))
       (waiting : List sysHere.Frame) (a : α) (fg fm : sysHere.Frame)
       (owner : Context m) (request : Query K) (word cursor : ℕ) (memory : C)
       (W : ℕ) (AnswerOk : scoreTerminalReply → Prop),
@@ -12668,7 +12682,7 @@ theorem scoredTerminal_product_graph_calls
       let parent := sysHere.par ((entry, history), a)
       let live := (word, cursor, memory)
       let clock := ((scoreRoot waiting a).query.getD ⟨0, 0, 0⟩).budget
-      let budget := 2 * (scoreTerminalEnc entry).length + D * clock
+      let budget := 2 * (scoreTerminalEnc entry).length + coeff * clock
       let lookup := productRowInput p rounds N depth tag parent.1.motionSite
       let result := (pairedReply p rounds N M (pairedRequest p rounds N owner request)
         tag cursor).map (Sum.inl ∘ productReply) (word, ·, memory)
@@ -12682,7 +12696,7 @@ theorem scoredTerminal_product_graph_calls
       (∀ child, lookup = some child →
         let cmd := childContourCommand child
         let childReq : scoreTerminalCall := .inr (.inr cmd)
-        let childBudget := 2 * (scoreTerminalEnc childReq).length + D * child.row.clock
+        let childBudget := 2 * (scoreTerminalEnc childReq).length + coeff * child.row.clock
         let out := contourMotionAnswer child.forward cursor (M.move child.row child.forward
           child.port cursor)
         (P.replayRequest a parent childReq).1.contour = (child.context, cmd) →
@@ -12696,9 +12710,9 @@ theorem scoredTerminal_product_graph_calls
   obtain ⟨D, runChild⟩ := scoredTerminal_product_calls_checked ec e F base rowContext hcontext
     forward p rounds N depth hN hdepth classify θ b precision scopeReplay
   refine ⟨D, ?_⟩
-  intro q rollback undo waiting a fg fm owner request word cursor memory W AnswerOk tag entry
-    frame history parent live clock budget lookup result guardTag phaseTag site env group kind
-    entrySize liveSize resultSize fits ok children
+  intro coeff coefficient M hzero q rollback undo waiting a fg fm owner request word cursor
+    memory W AnswerOk tag entry frame history parent live clock budget lookup result
+    guardTag phaseTag site env group kind entrySize liveSize resultSize fits ok children
   have move := pairedReply_moving p rounds N depth M owner request undo cursor
     env group kind hzero
   have rebase : productRowInput p rounds N depth tag (some (owner, request)) = lookup :=
@@ -12726,8 +12740,130 @@ theorem scoredTerminal_product_graph_calls
       exact productContourReply_contourMotionAnswer undo child.forward cursor moved
         (word, ·, memory)
     rw [← translated] at resultSize ok ⊢
-    exact runChild undo waiting a fg fm child live returned W AnswerOk guardTag phaseTag checked
-      entrySize liveSize resultSize fits ok (children child checked)
+    exact runChild coeff coefficient undo waiting a fg fm child live returned W AnswerOk
+      guardTag phaseTag checked entrySize liveSize resultSize fits ok (children child checked)
+
+/-- Execute a paired source edge and all of its product callbacks on one
+scored stack. The phase pays a fixed overhead, and moving callbacks use the
+strictly smaller contour budget. -/
+theorem scoredTerminal_paired_graph_calls
+    (scopeReplay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (base.par ((scoreCall (.inr (.inl none)), waiting), a)))
+      (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none))) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ B D : ℕ, ∀ (coeff : ℕ), D ≤ coeff → ∀ (M : PairedRowMotion m K),
+      (∀ row dir port cursor, row.clock = 0 → M.move row dir port cursor = none) →
+      ∀ (q : Query K) (rollback direction : Bool)
+      (waiting : List sysHere.Frame) (a : α) (fg : sysHere.Frame)
+      (origin : ExactOrigin) (ports : List (Option (Fin K))) (incoming : Fin K)
+      (word cursor : ℕ) (memory : C) (W : ℕ)
+      (Inv : ℕ × ℕ × C → Prop) (AnswerOk : scoreTerminalReply → Prop),
+      let root := scoreRoot waiting a
+      let clock := (root.query.getD ⟨0, 0, 0⟩).budget
+      let request : Query K := if direction then .step (.source origin (some incoming :: ports))
+        else .pre (atSource origin ports) (.entry (some incoming))
+      let entry : scoreTerminalCall := .inl (.inr (.inr (if rollback then .undo else .move)))
+      let graph := SourceTour.oracle p rounds N root M.left M.back F a request cursor
+      let reply := pairedReply p rounds N M (pairedRequest p rounds N root request)
+      let live := (word, cursor, memory)
+      fg.1 = .inl (.inr (.inl q)) →
+      (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
+      motionQuery q (if rollback then .undo else .move) = some request →
+      (sysHere.encFrame (entry, none)).length ≤ W → B + coeff * clock ≤ W →
+      (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live →
+      AnswerOk (.inl (motionReply graph.1)) →
+      (∀ tag w x mem, Inv (w, x, mem) →
+        Inv (w, (reply tag x).2, mem) ∧ AnswerOk (.inl (productReply (reply tag x).1))) →
+      (∀ (undo : Option (Fin K)) (fm : sysHere.Frame) w x mem (child : PairedChild m K),
+        let tag := undo.elim .left ProductVisit.Request.undo
+        let childReq : scoreTerminalCall := .inr (.inr (childContourCommand child))
+        let history := fm :: fg :: waiting
+        let parent := sysHere.par ((.inl (productCall tag), history), a)
+        let out := contourMotionAnswer child.forward x (M.move child.row child.forward
+          child.port x)
+        fm.1 = entry → Inv (w, x, mem) →
+        productRowInput p rounds N depth tag (some (root, request)) = some child →
+        (P.replayRequest a parent childReq).1.contour = (child.context, childContourCommand child) →
+        0 < child.row.clock → child.row.clock < clock →
+        Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+          (scoreProductFrame undo :: history) (((childReq, none), none), (w, x, mem))
+          (2 * (scoreTerminalEnc childReq).length + coeff * child.row.clock)
+          (.inr out.1, w, out.2, mem) AnswerOk) →
+      Calls sysHere.body sysHere.encFrame (encMotionState ec) a W (fg :: waiting)
+        (((entry, none), none), live) (B + coeff * clock)
+        (graph.map (Sum.inl ∘ motionReply) (word, ·, memory)) AnswerOk := by
+  intro P sysHere
+  obtain ⟨B, phaseCalls⟩ := scoredTerminal_paired_calls ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+  obtain ⟨D, productCalls⟩ := scoredTerminal_product_graph_calls ec e F base rowContext hcontext
+    forward p rounds N depth hN hdepth classify θ b precision scopeReplay
+  refine ⟨B, D, ?_⟩
+  intro coeff coefficient M hzero q rollback direction waiting a fg origin ports incoming
+    word cursor memory W Inv AnswerOk root clock request entry graph reply live guardTag fixed
+    address entryBound budgetBound stateBound ready ok productFits contours
+  obtain ⟨env, group, kind⟩ := replayRoot_valid rounds depth
+    (P.par ((.inr (.inl .idle), waiting), a)).contour.1
+  change root.ValidEnvironment at env
+  change root.ValidGroup at group
+  change root.KindBound rounds depth at kind
+  have sites := scoredTerminal_paired_sites ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision q rollback waiting a fg guardTag
+  have addressed : (motionQuery q (if rollback then .undo else .move)).map
+      ((P.par ((.inr (.inl .idle), waiting), a)).contour.1, ·) = some (root, request) := by
+    rw [fixed, address]
+    rfl
+  let model (call : scoreTerminalCall) (s : ℕ × ℕ × C) :
+      scoreTerminalReply × ℕ × ℕ × C :=
+    match call with
+    | .inl (.inr (.inr (.product tag))) =>
+      (reply tag s.2.1).map (Sum.inl ∘ productReply) (s.1, ·, s.2.2)
+    | _ => (.inr none, s)
+  have run := scoredTerminal_paired_graph_runsTo ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision rollback direction (fg :: waiting) a
+    M root origin ports incoming word cursor memory model env group kind
+    (sites.1.trans addressed) (fun _ _ _ _ => rfl)
+  refine phaseCalls rollback (fg :: waiting) a model live _ (coeff * clock) W Inv AnswerOk
+    run entryBound budgetBound stateBound ready ok ?_
+  intro z tag s _ frameBound fuelBound inv
+  obtain ⟨w, x, mem⟩ := s
+  let fm : sysHere.Frame := (entry, some ⟨scoreLift scorePaired, z⟩)
+  have callbackSite := (sites.2 tag fm rfl).trans addressed
+  obtain ⟨nextInv, replyOk⟩ := productFits tag w x mem inv
+  refine ⟨nextInv, ?_⟩
+  have direct (t : ProductVisit.Request K) (eq : tag = t)
+      (left : t ≠ .left) (undo : ∀ i, t ≠ .undo i) :=
+    scoredTerminal_product_local_calls_at_site ec e F base rowContext hcontext forward
+      p rounds N depth hN hdepth classify θ b precision
+      t (fm :: fg :: waiting) a w x mem W
+      (2 * (scoreTerminalEnc (.inl (productCall t))).length + coeff * clock)
+      AnswerOk left undo M root request env group kind
+      (by simpa only [eq] using callbackSite) (by simpa only [eq] using frameBound)
+      (stateBound _ inv) (by
+        change AnswerOk (.inl (productReply (reply t x).1))
+        rwa [← eq])
+  have moving (undo : Option (Fin K)) (eq : tag = undo.elim .left ProductVisit.Request.undo) :=
+    productCalls coeff coefficient M hzero (q := q) (rollback := rollback) undo waiting a fg fm
+      root request w x mem W AnswerOk guardTag rfl (by
+        change (P.par ((.inl (productCall (undo.elim .left .undo)), fm :: fg :: waiting),
+          a)).motionSite = _
+        rwa [← eq])
+      env group kind (by simpa only [eq] using frameBound) (stateBound _ inv)
+      (stateBound _ (by
+        change Inv (w, (reply (undo.elim .left .undo) x).2, mem)
+        rwa [← eq]))
+      (by simpa only [eq] using fuelBound) (by
+        change AnswerOk (.inl (productReply (reply (undo.elim .left .undo) x).1))
+        rwa [← eq])
+      (fun child checked => contours undo fm w x mem child rfl inv (by
+        rw [← callbackSite, eq]
+        exact checked))
+  cases tag with
+  | source => exact direct .source rfl (fun h => by cases h) (fun _ h => by cases h)
+  | midpoint => exact direct .midpoint rfl (fun h => by cases h) (fun _ h => by cases h)
+  | right => exact direct .right rfl (fun h => by cases h) (fun _ h => by cases h)
+  | left => exact moving none rfl
+  | undo i => exact moving (some i) rfl
 
 /-- The scored product controller dispatches to the checked child contour
 and translates its reply. A failed child check returns without a subcall. -/
