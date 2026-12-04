@@ -7592,6 +7592,40 @@ private theorem routeCallback_request (q : Query K) (r : Request) :
     cases hp : ((motionQuery q r).bind pairedAddress).isSome <;>
     cases r <;> simp [routeCallback, chooseCallback, Callback.request, ho, hp]
 
+/-- The guarded move and undo tags carry exactly the canonical paired
+source query at legal predecessor nodes. -/
+theorem routeCallback_paired_query {m K : ℕ}
+    (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m)
+    (q : Query K) (r : GuardedMotion.Request) (rollback : Bool)
+    (tag : routeCallback q r = if rollback then .undo else .move)
+    (legal : ∀ k candidate, q = .pre k candidate → SourceTour.Legal p rounds N ports root k) :
+    ∃ (origin : ExactOrigin) (trail : List (Option (Fin K))) (incoming : Fin K) (forward : Bool),
+      motionQuery q (if rollback then .undo else .move) =
+        some (if forward then .step (.source origin (some incoming :: trail))
+          else .pre (atSource origin trail) (.entry (some incoming))) := by
+  have request : r = if rollback then .undo else .move := by
+    rw [← routeCallback_request q r, tag]
+    cases rollback <;> rfl
+  have paired : ((motionQuery q r).bind pairedAddress).isSome = true := by
+    rw [request] at tag ⊢
+    cases rollback <;> simp only [routeCallback, chooseCallback, Bool.false_eq_true,
+      ↓reduceIte] at tag ⊢ <;> split at tag <;> first | assumption | cases tag
+  obtain ⟨addr, found⟩ := Option.isSome_iff_exists.mp paired
+  obtain ⟨query, hquery, address⟩ := Option.bind_eq_some_iff.mp found
+  have legalQuery (k : Node K) (candidate : Candidate K)
+      (same : query = .pre k candidate) : SourceTour.Legal p rounds N ports root k := by
+    have original : motionQuery q r = some (.pre k candidate) := same ▸ hquery
+    apply legal k candidate
+    cases r with
+    | guard => cases original
+    | move => exact Option.some.inj original
+    | undo =>
+      change (guardedPlan q).2.map Query.step = _ at original
+      cases h : (guardedPlan q).2 <;> simp [h] at original
+  obtain ⟨origin, trail, incoming, forward, form⟩ :=
+    pairedAddress_source_query p rounds N ports root address legalQuery
+  exact ⟨origin, trail, incoming, forward, request ▸ (hquery.trans (congrArg some form))⟩
+
 /-- The guarded entry follows the local motion controller with finite callback tags. -/
 theorem guarded_runsTo (q : Query K) (waiting : List (sys).Frame) (a : α)
     (model : Request → S → (Bool ⊕ Answer K) × S) (s : S) (out : Answer K × S) :
@@ -11812,12 +11846,11 @@ private theorem scoredOrdinary_phase_charges :
     let ordinary := scoreOrdinary
     ∃ G D : ℕ,
       (∀ {q : Query K} {waiting : List ordinary.Frame} {a : α}
-        {z : (ordinary.proc scoreGuard).Z} {phase : Callback K},
-        (ordinary.proc scoreGuard).Saves (ordinary.par ((.inr (.inl q), waiting), a))
-          z (.inr (.inr phase)) →
-        (ordinary.encFrame (.inr (.inl q), some ⟨scoreGuard, z⟩)).length + 1 +
-            2 * (scoreCallEnc (.inr (.inr phase))).length ≤
-          2 * (scoreCallEnc (.inr (.inl q))).length + G) ∧
+        {z : (ordinary.proc scoreGuard).Z} {next : Call scoreRequest K},
+        (ordinary.proc scoreGuard).Saves (ordinary.par ((.inr (.inl q), waiting), a)) z next →
+        ∃ request : GuardedMotion.Request, next = .inr (.inr (routeCallback q request)) ∧
+          (ordinary.encFrame (.inr (.inl q), some ⟨scoreGuard, z⟩)).length + 1 +
+              2 * (scoreCallEnc next).length ≤ 2 * (scoreCallEnc (.inr (.inl q))).length + G) ∧
       (∀ {params : Par × Query K × Option (Context m × Query K)}
         {z : (ordinary.proc scorePaired).Z} (rollback : Bool) {next : Call scoreRequest K},
         (ordinary.proc scorePaired).Saves params z next →
@@ -11844,8 +11877,10 @@ private theorem scoredOrdinary_phase_charges :
     reply replySpace motion childGuard p.walk N classify θ b precision H phase
   refine ⟨G, D, ?_, ?_⟩
   · intro q waiting a z next h
-    obtain ⟨_, _, size⟩ := guard h
-    exact size
+    have native : ∃ request, (GuardedMotion.rawProc K).Saves q z request ∧
+        next = .inr (.inr (routeCallback q request)) := h
+    obtain ⟨request, _, route⟩ := native
+    exact ⟨request, route, (guard h).choose_spec.2⟩
   · intro params z rollback next h
     exact paired rollback h
 
@@ -11894,6 +11929,139 @@ theorem scoredTerminal_replay_cons (a : α) (q : scoreTerminalCall)
 local notation "scoreTerminalReply" => (StackReply
   ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕ OrdinalStack.Reply capacity) K ⊕
     Option (ℕ ⊕ TerminalState K))
+
+/-- A suspended guarded query names the exact source request selected by the
+native controller. Its frame and tagged child cost linear space in the query. -/
+theorem scoredTerminal_guarded_charge :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ G : ℕ, ∀ (q : Query K) (waiting : List sysHere.Frame) (a : α)
+      {z : (sysHere.proc (scoreLift scoreGuard)).Z} {next : scoreTerminalCall},
+      let entry : scoreTerminalCall := .inl (.inr (.inl q))
+      (sysHere.proc (scoreLift scoreGuard)).Saves (sysHere.par ((entry, waiting), a)) z next →
+      ∃ request : GuardedMotion.Request, next = .inl (.inr (.inr (routeCallback q request))) ∧
+        (sysHere.encFrame (entry, some ⟨scoreLift scoreGuard, z⟩)).length + 1 +
+          2 * (scoreTerminalEnc next).length ≤ 2 * (scoreTerminalEnc entry).length + G := by
+  intro P sysHere
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let owner := budget_comp_linear (g := rowContext) hcontext (fst ep extra)
+  let getSite (regs : Par × Query K × Option (Context m × Query K)) := regs.2.2
+  let frame := terminalEvaluator_lifted_frame_charge scoreOrdinary (rowContext ∘ Prod.fst)
+    owner getSite (snd ep extra).snd' scoreCall (scoredOrdinalCall_space e K capacity)
+    scoredOrdinalReply (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth
+  let saves := terminalEvaluator_lifted_saves scoreOrdinary (rowContext ∘ Prod.fst)
+    owner getSite (snd ep extra).snd' scoreCall (scoredOrdinalCall_space e K capacity)
+    scoredOrdinalReply (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth
+  obtain ⟨G, _, guard, _⟩ := scoredOrdinary_phase_charges ec e F base rowContext hcontext
+    forward p rounds N depth hN hdepth classify θ b precision
+  refine ⟨G + 2 * Nat.card P.κ + 2, ?_⟩
+  intro q waiting a z next entry hs
+  have native : (P.proc (scoreLift scoreGuard)).Saves (P.par ((entry, waiting), a)) z next := hs
+  obtain ⟨child, savedRequest, tagEq⟩ := (saves scoreGuard _ z next).mp native
+  let frames := (terminalProjection (m := m) scoreOrdinary scoreCall
+    entry (waiting.map Prod.fst)).2
+  obtain ⟨request, rfl, size⟩ := guard (waiting := frames) savedRequest
+  refine ⟨request, tagEq, ?_⟩
+  rw [tagEq]
+  let tag : Call scoreRequest K := .inr (.inr (routeCallback q request))
+  have overhead := frame scoreGuard (.inr (.inl q)) z
+  have childLen : (scoreTerminalEnc (.inl tag)).length = (scoreCallEnc tag).length + 1 := rfl
+  have entryLen : (scoreTerminalEnc entry).length =
+      (scoreCallEnc (.inr (.inl q))).length + 1 := rfl
+  change (sysHere.encFrame (entry, some ⟨scoreLift scoreGuard, z⟩)).length ≤
+    ((scoreOrdinary).encFrame (.inr (.inl q), some ⟨scoreGuard, z⟩)).length +
+      2 * Nat.card P.κ + 2 at overhead
+  change (sysHere.encFrame (entry, some ⟨scoreLift scoreGuard, z⟩)).length + 1 +
+    2 * (scoreTerminalEnc (.inl tag)).length ≤ 2 * (scoreTerminalEnc entry).length + _
+  change ((scoreOrdinary).encFrame (.inr (.inl q), some ⟨scoreGuard, z⟩)).length + 1 +
+    2 * (scoreCallEnc tag).length ≤ 2 * (scoreCallEnc (.inr (.inl q))).length + G at size
+  omega
+
+/-- A guarded source run lifts to the scored request-trace evaluator when
+each native callback receives the reply of its original source request. -/
+theorem scoredTerminal_guarded_runsTo (q : Query K) (waiting : List (scoreTerminal).Frame)
+    (a : α) (model : GuardedMotion.Request → (ℕ × ℕ × C) → (Bool ⊕ Answer K) × ℕ × ℕ × C)
+    (oracle : scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C)
+    (live : ℕ × ℕ × C) (out : Answer K × ℕ × ℕ × C)
+    (reply : ∀ r s, oracle (.inl (.inr (.inr (routeCallback q r)))) s =
+      (guardedOracle (Q := scoreRequest) model (.inr (.inr (routeCallback q r))) s).map
+        Sum.inl id) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let entry : scoreTerminalCall := .inl (.inr (.inl q))
+    let params := sysHere.par ((entry, waiting), a)
+    let proc := sysHere.proc (scoreLift scoreGuard)
+    (GuardedMotion.rawProc K).RunsTo q model ((GuardedMotion.rawProc K).start q, none) live out →
+    proc.RunsTo params oracle (proc.start params, none) live
+      (out.map (Sum.inl ∘ motionReply) id) := by
+  intro P sysHere entry params proc run
+  let rowIdle := scoreCall (.inr (.inl none))
+  let callSpace := scoredOrdinalCall_space e K capacity
+  let ordinalReply := scoredOrdinalReply (K := K) (capacity := capacity)
+  let replySpace := scoredOrdinalReply_space K capacity
+  let traversal := backwardOnStack (eq := ScoreStack.encRequest e K capacity)
+    (eb := ScoreStack.encReply K capacity) p m K rounds N F.dIn depth hN hdepth
+  let backward := backwardPortProc scoreCall callSpace ordinalReply replySpace p.walk N traversal
+  let motion := scoredBackend ec (productDirectionProc forward backward) F p rounds N depth
+    hN hdepth
+  let childGuard := (nativeChildGuard (m := m) (K := K) scoreCall callSpace ordinalReply replySpace
+    p rounds N depth hN hdepth).raw
+  let frames := (terminalProjection (m := m) scoreOrdinary scoreCall
+    entry (waiting.map Prod.fst)).2
+  have ordinaryRun := guarded_runsTo base rowIdle rowContext hcontext scoreCall callSpace
+    ordinalReply replySpace motion childGuard p.walk N classify θ b precision
+    q frames a model live out run
+  let lowerReply := guardedOracle (Q := scoreRequest)
+    (B := (ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕ OrdinalStack.Reply capacity) model
+  let simulated : scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C :=
+    fun request s => request.elim (fun t => (lowerReply t s).map Sum.inl id)
+      (fun _ => (.inr none, s))
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let owner := budget_comp_linear (g := rowContext) hcontext (fst ep extra)
+  let getSite (regs : Par × Query K × Option (Context m × Query K)) := regs.2.2
+  have lifted := terminalEvaluator_lifted_runsTo scoreOrdinary (rowContext ∘ Prod.fst)
+    owner getSite (snd ep extra).snd' scoreCall callSpace ordinalReply replySpace
+    p rounds N depth F hN hdepth scoreGuard params.1 lowerReply simulated live
+    (out.map motionReply id) ordinaryRun (fun _ _ => rfl)
+  have traced : proc.RunsTo params simulated (proc.start params, none) live
+      (out.map (Sum.inl ∘ motionReply) id) := P.withRequestTrace_runsTo lifted
+  obtain ⟨_, charge⟩ := scoredTerminal_guarded_charge ec e F base rowContext hcontext
+    forward p rounds N depth hN hdepth classify θ b precision
+  refine (traced.congr (Inv := fun _ => True) (fun z next s hs _ => ?_) trivial).1
+  obtain ⟨r, rfl, _⟩ := charge q waiting a hs
+  exact ⟨(reply r s).symm, trivial⟩
+
+/-- A legal guarded query returns the exposed source graph's transition on
+the scored stack. Its callbacks see the live cursor and retain the other registers. -/
+theorem scoredTerminal_guarded_graph_runsTo (q : Query K) (waiting : List (scoreTerminal).Frame)
+    (a : α) (M : PairedRowMotion m K) (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool)
+    (oracle : scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C)
+    (word cursor : ℕ) (memory : C) :
+    let root := scoreRoot waiting a
+    let graph := SourceTour.graph p rounds N root M.left M.back F a
+    let accept := exposedSourceGuard p rounds N root read exposed
+    let result := transitionReply (graph.guardSteps accept) q cursor
+    let model : GuardedMotion.Request → (ℕ × ℕ × C) → (Bool ⊕ Answer K) × ℕ × ℕ × C :=
+      fun r (w, x, mem) => (GuardedMotion.oracle graph accept q r x).map id (w, ·, mem)
+    let sysHere := (scoreTerminal).withRequestTrace
+    let entry : scoreTerminalCall := .inl (.inr (.inl q))
+    let params := sysHere.par ((entry, waiting), a)
+    let proc := sysHere.proc (scoreLift scoreGuard)
+    (match q with
+    | .pre k i => SourceTour.Legal p rounds N F.dIn root k ∧ i ∈ graph.cands k
+    | _ => True) →
+    (∀ r s, oracle (.inl (.inr (.inr (routeCallback q r)))) s =
+      (guardedOracle (Q := scoreRequest) model (.inr (.inr (routeCallback q r))) s).map
+        Sum.inl id) →
+    proc.RunsTo params oracle (proc.start params, none) (word, cursor, memory)
+      (result.map (Sum.inl ∘ motionReply) (word, ·, memory)) := by
+  intro root graph accept result model sysHere entry params proc legal answers
+  have scalar := GuardedMotion.runsTo_exposed p rounds N root M F a read exposed q cursor legal
+  have lifted := scalar.mapState (mapped := model) (fun x => (word, x, memory)) (fun _ _ => rfl)
+  exact scoredTerminal_guarded_runsTo ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+    q waiting a model oracle (word, cursor, memory) (result.map id (word, ·, memory)) answers lifted
 
 /-- Paired motion asks only finite product callbacks. On the request-trace
 evaluator, the saved frame, delimiter and tagged child request have a uniform charge. -/
@@ -12033,6 +12201,91 @@ theorem scoredTerminal_paired_graph_runsTo
   rw [site]
   exact lifted
 
+private theorem scoredTerminal_paid_calls (entry : scoreTerminalCall)
+    (waiting : List (scoreTerminal).Frame) (a : α) (k : (scoreTerminal).κ)
+    (oracle : scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C)
+    (live : ℕ × ℕ × C) (out : scoreTerminalReply × ℕ × ℕ × C)
+    (frameBudget fuel W : ℕ) (Inv : ℕ × ℕ × C → Prop) (AnswerOk : scoreTerminalReply → Prop) :
+    let sysHere := (scoreTerminal).withRequestTrace
+    let params := sysHere.par ((entry, waiting), a)
+    let proc := sysHere.proc k
+    sysHere.kind entry = some k →
+    proc.RunsTo params oracle (proc.start params, none) live out →
+    (sysHere.encFrame (entry, none)).length ≤ W → frameBudget + fuel ≤ W →
+    (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live → AnswerOk out.1 →
+    (∀ z next, proc.Saves params z next →
+      (sysHere.encFrame (entry, some ⟨k, z⟩)).length + 1 +
+        2 * (scoreTerminalEnc next).length ≤ frameBudget) →
+    (∀ z next s, proc.Saves params z next →
+      (sysHere.encFrame (next, none)).length ≤ W →
+      2 * (scoreTerminalEnc next).length + fuel ≤ W → Inv s →
+      Inv (oracle next s).2 ∧
+        Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+          ((entry, some ⟨k, z⟩) :: waiting) (((next, none), none), s)
+          (2 * (scoreTerminalEnc next).length + fuel) (oracle next s) AnswerOk) →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+      (((entry, none), none), live) (frameBudget + fuel) out AnswerOk := by
+  intro sysHere params proc kind run entryBound budgetBound stateBound inv ok charge children
+  apply sysHere.calls_raw (Inv := Inv) (oracle := oracle) kind rfl run entryBound
+    ?_ stateBound ?_ inv ok
+  · intro z next hs
+    have paid := charge z next hs
+    omega
+  · intro z next s hs hinv
+    have paid := charge z next hs
+    have headLength : (sysHere.encFrame (next, none)).length =
+        2 * (scoreTerminalEnc next).length + 1 := by
+      change (encPair scoreTerminalEnc (encOption sysHere.encZ) (next, none)).length = _
+      rw [length_encPair]
+      change 2 * (scoreTerminalEnc next).length + 1 + ((encOption sysHere.encZ) none).length = _
+      rw [encOption_none]
+      rfl
+    obtain ⟨after, call⟩ := children z next s hs (by omega) (by omega) hinv
+    exact ⟨after, _, by omega, call⟩
+
+/-- Execute a guarded source query from certified callbacks on the scored
+stack. Each child inherits the live registers and is charged to the same budget. -/
+theorem scoredTerminal_guarded_calls :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ G : ℕ, ∀ (q : Query K) (waiting : List sysHere.Frame) (a : α)
+      (oracle : scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C)
+      (live : ℕ × ℕ × C) (out : scoreTerminalReply × ℕ × ℕ × C)
+      (fuel W : ℕ) (Inv : ℕ × ℕ × C → Prop) (AnswerOk : scoreTerminalReply → Prop),
+      let entry : scoreTerminalCall := .inl (.inr (.inl q))
+      let params := sysHere.par ((entry, waiting), a)
+      let proc := sysHere.proc (scoreLift scoreGuard)
+      let allowance := 2 * (scoreTerminalEnc entry).length + G
+      proc.RunsTo params oracle (proc.start params, none) live out →
+      (sysHere.encFrame (entry, none)).length ≤ W → allowance + fuel ≤ W →
+      (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live → AnswerOk out.1 →
+      (∀ z r s,
+        let next : scoreTerminalCall := .inl (.inr (.inr (routeCallback q r)))
+        proc.Saves params z next →
+        (sysHere.encFrame (next, none)).length ≤ W →
+        2 * (scoreTerminalEnc next).length + fuel ≤ W → Inv s →
+        Inv (oracle next s).2 ∧
+          Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+            ((entry, some ⟨scoreLift scoreGuard, z⟩) :: waiting) (((next, none), none), s)
+            (2 * (scoreTerminalEnc next).length + fuel) (oracle next s) AnswerOk) →
+      Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+        (((entry, none), none), live) (allowance + fuel) out AnswerOk := by
+  intro P sysHere
+  obtain ⟨G, charge⟩ := scoredTerminal_guarded_charge ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+  refine ⟨G, ?_⟩
+  intro q waiting a oracle live out fuel W Inv AnswerOk entry params proc allowance
+    run entryBound budgetBound stateBound inv ok children
+  refine scoredTerminal_paid_calls ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision entry waiting a (scoreLift scoreGuard)
+    oracle live out allowance fuel W Inv AnswerOk rfl
+    run entryBound budgetBound stateBound inv ok ?_ ?_
+  · intro z next hs
+    exact (charge q waiting a hs).choose_spec.2
+  · intro z next s hs frameBound childBound hinv
+    obtain ⟨request, rfl, _⟩ := charge q waiting a hs
+    exact children z request s hs frameBound childBound hinv
+
 /-- Execute paired motion with certified product callbacks on the same stack.
 The local frame charge is independent of the remaining row clock. -/
 theorem scoredTerminal_paired_calls :
@@ -12069,29 +12322,94 @@ theorem scoredTerminal_paired_calls :
     run entryBound budgetBound stateBound inv ok children
   have kind : sysHere.kind entry = some (scoreLift scorePaired) := by
     cases rollback <;> rfl
-  apply sysHere.calls_raw (Inv := Inv) (oracle := oracle) kind rfl run entryBound
-    ?_ stateBound ?_ inv ok
+  refine scoredTerminal_paid_calls ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision entry waiting a (scoreLift scorePaired)
+    oracle live out B fuel W Inv AnswerOk kind run entryBound budgetBound stateBound inv ok ?_ ?_
   · intro z next hs
-    obtain ⟨_, _, cost⟩ := charge rollback waiting a hs
-    change (sysHere.encFrame (entry, some ⟨scoreLift scorePaired, z⟩)).length + 1 +
-      2 * (scoreTerminalEnc next).length ≤ B at cost
-    omega
-  · intro z next s hs hinv
-    obtain ⟨tag, rfl, cost⟩ := charge rollback waiting a hs
-    change (sysHere.encFrame (entry, some ⟨scoreLift scorePaired, z⟩)).length + 1 +
-      2 * (scoreTerminalEnc (.inl (productCall tag))).length ≤ B at cost
-    have headLength :
-        (sysHere.encFrame (.inl (productCall tag), none)).length =
-          2 * (scoreTerminalEnc (.inl (productCall tag))).length + 1 := by
-      change (encPair scoreTerminalEnc (encOption sysHere.encZ)
-        (.inl (productCall tag), none)).length = _
-      rw [length_encPair]
-      change 2 * (scoreTerminalEnc (.inl (productCall tag))).length + 1 +
-        ((encOption sysHere.encZ) none).length = _
-      rw [encOption_none]
-      rfl
-    obtain ⟨after, call⟩ := children z tag s hs (by omega) (by omega) hinv
-    exact ⟨after, _, by omega, call⟩
+    exact (charge rollback waiting a hs).choose_spec.2
+  · intro z next s hs frameBound childBound hinv
+    obtain ⟨tag, rfl, _⟩ := charge rollback waiting a hs
+    exact children z tag s hs frameBound childBound hinv
+
+/-- Local movement and rollback are direct leaves on the scored stack.
+They realize the source transition and preserve the word and catalytic registers. -/
+theorem scoredTerminal_local_graph_calls (q : Query K) (r : GuardedMotion.Request)
+    (rollback : Bool) (waiting : List (scoreTerminal).Frame) (a : α)
+    (fg : (scoreTerminal).Frame) (M : PairedRowMotion m K)
+    (word cursor : ℕ) (memory : C) (W fuel : ℕ) (AnswerOk : scoreTerminalReply → Prop) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let root := scoreRoot waiting a
+    let movement : GuardedMotion.Request := if rollback then .undo else .move
+    let tag : Callback K := if rollback then .localUndo else .localMove
+    let entry : scoreTerminalCall := .inl (.inr (.inr tag))
+    let request := motionQuery q movement
+    let live := (word, cursor, memory)
+    let result := request.elim (none, cursor) fun query =>
+      SourceTour.oracle p rounds N root M.left M.back F a query cursor
+    let out := result.map (Sum.inl ∘ motionReply) (word, ·, memory)
+    fg.1 = .inl (.inr (.inl q)) →
+    (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
+    routeCallback q r = tag →
+    (sysHere.encFrame (entry, none)).length ≤ W →
+    ((encMotionState ec) live).length ≤ W → AnswerOk out.1 →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W (fg :: waiting)
+      (((entry, none), none), live) fuel out AnswerOk := by
+  intro P sysHere root movement tag entry request live result out guardTag fixed route
+    entryBound stateBound ok
+  have moveTag : r = movement := by
+    rw [← routeCallback_request q r, route]
+    cases rollback <;> rfl
+  have localAddress : request.bind pairedAddress = none := by
+    cases paired : request.bind pairedAddress with
+    | none => rfl
+    | some addr =>
+      exfalso
+      have present : (request.bind pairedAddress).isSome = true := by simp [paired]
+      rw [moveTag] at route
+      have changed : routeCallback q movement = if rollback then .undo else .move := by
+        change chooseCallback (movement, ((guardedSource q).bind retainedAddress).isSome,
+          (request.bind pairedAddress).isSome) = _
+        rw [present]
+        cases rollback <;> rfl
+      rw [changed] at route
+      change (if rollback then Callback.undo else .move) =
+        (if rollback then .localUndo else .localMove) at route
+      cases rollback <;> simp at route
+  have callbackSite : (P.par ((entry, fg :: waiting), a)).motionSite =
+      request.map (root, ·) := by
+    let raw := (P.par ((.inr (.inl .idle), waiting), a)).contour.1
+    change ((scoreOrdinary).par ((terminalProjection (m := m) scoreOrdinary scoreCall
+      entry ((fg :: waiting).map Prod.fst)), a)).2.2 = _
+    rw [List.map_cons, guardTag, ← fixed]
+    change _ = request.map (raw, ·)
+    cases rollback <;> rfl
+  have env := replayRoot_valid rounds depth
+    (P.par ((.inr (.inl .idle), waiting), a)).contour.1
+  have localStep : sysHere.leaf (((entry, fg :: waiting), live), a) =
+      (nativeLocalStep F p rounds N depth
+        (((P.par ((entry, fg :: waiting), a)).motionSite, live), a)).map
+          (Sum.inl ∘ motionReply) id := by cases rollback <;> rfl
+  have leaf : sysHere.leaf (((entry, fg :: waiting), live), a) = out := by
+    rw [localStep, callbackSite]
+    change (nativeLocalStep F p rounds N depth ((request.map (root, ·), live), a)).map
+        (Sum.inl ∘ motionReply) id =
+      (request.elim (none, cursor) fun query =>
+        SourceTour.oracle p rounds N root M.left M.back F a query cursor).map
+          (Sum.inl ∘ motionReply) (word, ·, memory)
+    cases hq : request with
+    | none => rfl
+    | some query =>
+      have unpaired : pairedAddress query = none := by
+        simpa only [hq, Option.bind_some] using localAddress
+      have move := checkedLocalMotion_eq F a p rounds N depth root M.left M.back query cursor
+        env.1 env.2.1 env.2.2 unpaired
+      change ((checkedLocalMotion F a p rounds N depth root query cursor).map
+        (Sum.inl ∘ motionReply) (word, ·, memory)) = _
+      rw [move, Option.elim_some]
+  have kind : sysHere.kind entry = none := by cases rollback <;> rfl
+  rw [← leaf] at ok ⊢
+  exact ProcSystem.calls_leaf kind entryBound stateBound AnswerOk ok
 
 /-- The scored terminal evaluator answers the non-moving product tags at
 a leaf, using the motion site reconstructed from the waiting requests. -/
@@ -12754,22 +13072,21 @@ theorem scoredTerminal_paired_graph_calls
     let sysHere := P.withRequestTrace
     ∃ B D : ℕ, ∀ (coeff : ℕ), D ≤ coeff → ∀ (M : PairedRowMotion m K),
       (∀ row dir port cursor, row.clock = 0 → M.move row dir port cursor = none) →
-      ∀ (q : Query K) (rollback direction : Bool)
+      ∀ (q : Query K) (r : GuardedMotion.Request) (rollback : Bool)
       (waiting : List sysHere.Frame) (a : α) (fg : sysHere.Frame)
-      (origin : ExactOrigin) (ports : List (Option (Fin K))) (incoming : Fin K)
       (word cursor : ℕ) (memory : C) (W : ℕ)
       (Inv : ℕ × ℕ × C → Prop) (AnswerOk : scoreTerminalReply → Prop),
       let root := scoreRoot waiting a
       let clock := (root.query.getD ⟨0, 0, 0⟩).budget
-      let request : Query K := if direction then .step (.source origin (some incoming :: ports))
-        else .pre (atSource origin ports) (.entry (some incoming))
+      let request := (motionQuery q (if rollback then .undo else .move)).getD .nop
       let entry : scoreTerminalCall := .inl (.inr (.inr (if rollback then .undo else .move)))
       let graph := SourceTour.oracle p rounds N root M.left M.back F a request cursor
       let reply := pairedReply p rounds N M (pairedRequest p rounds N root request)
       let live := (word, cursor, memory)
       fg.1 = .inl (.inr (.inl q)) →
       (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
-      motionQuery q (if rollback then .undo else .move) = some request →
+      routeCallback q r = (if rollback then .undo else .move) →
+      (∀ k candidate, q = .pre k candidate → SourceTour.Legal p rounds N F.dIn root k) →
       (sysHere.encFrame (entry, none)).length ≤ W → B + coeff * clock ≤ W →
       (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live →
       AnswerOk (.inl (motionReply graph.1)) →
@@ -12799,9 +13116,17 @@ theorem scoredTerminal_paired_graph_calls
   obtain ⟨D, productCalls⟩ := scoredTerminal_product_graph_calls ec e F base rowContext hcontext
     forward p rounds N depth hN hdepth classify θ b precision scopeReplay
   refine ⟨B, D, ?_⟩
-  intro coeff coefficient M hzero q rollback direction waiting a fg origin ports incoming
-    word cursor memory W Inv AnswerOk root clock request entry graph reply live guardTag fixed
-    address entryBound budgetBound stateBound ready ok productFits contours
+  intro coeff coefficient M hzero q r rollback waiting a fg word cursor memory W Inv AnswerOk
+    root clock request entry graph reply live guardTag fixed route legal entryBound budgetBound
+    stateBound ready ok productFits contours
+  obtain ⟨origin, ports, incoming, direction, shape⟩ :=
+    routeCallback_paired_query p rounds N F.dIn root q r rollback route legal
+  let canonical : Query K := if direction then .step (.source origin (some incoming :: ports))
+    else .pre (atSource origin ports) (.entry (some incoming))
+  have requestEq : request = canonical :=
+    congrArg (fun query : Option (Query K) => query.getD .nop) shape
+  have address : motionQuery q (if rollback then .undo else .move) = some request :=
+    shape.trans (congrArg some requestEq.symm)
   obtain ⟨env, group, kind⟩ := replayRoot_valid rounds depth
     (P.par ((.inr (.inl .idle), waiting), a)).contour.1
   change root.ValidEnvironment at env
@@ -12819,12 +13144,27 @@ theorem scoredTerminal_paired_graph_calls
     | .inl (.inr (.inr (.product tag))) =>
       (reply tag s.2.1).map (Sum.inl ∘ productReply) (s.1, ·, s.2.2)
     | _ => (.inr none, s)
+  have actualSite := sites.1.trans addressed
+  have canonicalSite := actualSite.trans (congrArg (fun query => some (root, query)) requestEq)
   have run := scoredTerminal_paired_graph_runsTo ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision rollback direction (fg :: waiting) a
-    M root origin ports incoming word cursor memory model env group kind
-    (sites.1.trans addressed) (fun _ _ _ _ => rfl)
+    M root origin ports incoming word cursor memory model env group kind canonicalSite (by
+      intro tag w x mem
+      change model (.inl (productCall tag)) (w, x, mem) =
+        (pairedReply p rounds N M (pairedRequest p rounds N root canonical) tag x).map
+          (Sum.inl ∘ productReply) (w, ·, mem)
+      rw [← requestEq])
+  let params := sysHere.par ((entry, fg :: waiting), a)
+  let proc := sysHere.proc (scoreLift scorePaired)
+  have phaseRun : proc.RunsTo params model (proc.start params, none) live
+      (graph.map (Sum.inl ∘ motionReply) (word, ·, memory)) := by
+    change proc.RunsTo params model (proc.start params, none) live
+      ((SourceTour.oracle p rounds N root M.left M.back F a request cursor).map
+        (Sum.inl ∘ motionReply) (word, ·, memory))
+    rw [requestEq]
+    exact run
   refine phaseCalls rollback (fg :: waiting) a model live _ (coeff * clock) W Inv AnswerOk
-    run entryBound budgetBound stateBound ready ok ?_
+    phaseRun entryBound budgetBound stateBound ready ok ?_
   intro z tag s _ frameBound fuelBound inv
   obtain ⟨w, x, mem⟩ := s
   let fm : sysHere.Frame := (entry, some ⟨scoreLift scorePaired, z⟩)
@@ -12956,10 +13296,15 @@ theorem scoredTerminal_contour_product_charge
       {tag : ProductVisit.Request K}
       (h : ((scoreOrdinary).proc scorePaired).Saves params z (productCall tag)) :=
     (paired rollback h).choose_spec.2
+  have guardCharge {q : Query K} {waiting : List (scoreOrdinary).Frame} {a : α}
+      {z : ((scoreOrdinary).proc scoreGuard).Z} {tag : Callback K}
+      (h : ((scoreOrdinary).proc scoreGuard).Saves
+        ((scoreOrdinary).par ((.inr (.inl q), waiting), a)) z (.inr (.inr tag))) :=
+    (guard h).choose_spec.2
   obtain ⟨C, pay⟩ := terminalEvaluator_contour_product_charge scoreOrdinary (rowContext ∘ Prod.fst)
     owner getSite (snd ep extra).snd' scoreCall (scoredOrdinalCall_space e K capacity)
     scoredOrdinalReply (scoredOrdinalReply_space K capacity)
-    p rounds N depth F hN hdepth scoreGuard scorePaired G D guard pairedCharge
+    p rounds N depth F hN hdepth scoreGuard scorePaired G D guardCharge pairedCharge
   refine ⟨C, ?_⟩
   intro cmd waiting a req direction rollback q undo childReq f z zg zm zp entry ask motion phase
     product fc fs fg fm fp history parent childPar root route hc hs hg hm hp

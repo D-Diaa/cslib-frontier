@@ -13098,6 +13098,43 @@ def pairedAddress : Query K → Option (PairedAddress K)
     some ⟨o, ts.length, false, i⟩
   | _ => none
 
+/-- At a legal predecessor node, a paired address determines one of the
+canonical source entry queries used by the paired-motion procedure. -/
+theorem pairedAddress_source_query (p : EstimatorParams) (rounds N ports : ℕ)
+    (root : Context m) {q : Query K} {addr : PairedAddress K}
+    (found : pairedAddress q = some addr)
+    (legal : ∀ k candidate, q = .pre k candidate → Legal p rounds N ports root k) :
+    ∃ (origin : ExactOrigin) (trail : List (Option (Fin K))) (incoming : Fin K) (forward : Bool),
+      q = if forward then .step (.source origin (some incoming :: trail))
+        else .pre (atSource origin trail) (.entry (some incoming)) := by
+  cases q with
+  | nop => cases found
+  | step node =>
+    cases node with
+    | motion k => cases k <;> cases found
+    | source origin trail =>
+      cases trail with
+      | nil => cases found
+      | cons head trail =>
+        cases head with
+        | none => cases found
+        | some incoming => exact ⟨origin, trail, incoming, true, rfl⟩
+  | pre node candidate =>
+    have nodeLegal := legal node candidate rfl
+    cases candidate with
+    | motion i => cases found
+    | entry port =>
+      cases port with
+      | none => cases found
+      | some incoming =>
+        cases node with
+        | source origin trail =>
+          cases trail with
+          | nil => exact (nodeLegal.2.1 rfl).elim
+          | cons head tail => exact ⟨origin, head :: tail, incoming, false, rfl⟩
+        | motion k =>
+          cases k <;> first | exact ⟨_, [], incoming, false, rfl⟩ | cases found
+
 /-- A reconstructed predecessor with a paired forward address comes from an
 entry candidate carrying that port. Exact-motion predecessors have no paired
 forward address. -/
