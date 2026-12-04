@@ -2422,6 +2422,13 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
       requested .left reverse true = .inl (.inr (.inr (.forward 0))) ∧
       productBody .left (pairStack paired false).reverse =
         (.inr (.inl (Stack.productReply (.inr (.inl false)))), live) ∧
+    let scoreEntry : Stack.ActiveTrail.TerminalCall (ScoreStack.StackRequest e 3 3) 3 :=
+      .inl (.inl baseRequest)
+    let guardEntry : Stack.ActiveTrail.TerminalCall (ScoreStack.StackRequest e 3 3) 3 :=
+      .inl (.inr (.inl (.pre sink i)))
+    (∃ saved : shared.Frame,
+      shared.withRequestTrace.body (((((scoreEntry, none), none), []), live), ()) =
+        (.inl (saved, (guardEntry, none)), live)) ∧
     let marked := ScoreTerminalTour.Request.pre (.motion target) (.motion i)
     SourceTour.scoredMotionQuery marked = none ∧
       SourceTour.scoredMotionQuery (.pre (.motion target) (.attach)) = none ∧
@@ -2478,17 +2485,23 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
     route (some 1) reverse false (.forward 1) (by decide),
     route none reverse true (.forward 0) (by decide), ?_, ?_⟩
   · exact (congrFun shared.withRequestTrace_body _).trans rfl
-  intro marked
-  let tag : sys.κ := .inr Stack.Kind.baseMotion
-  let z : (sys.proc tag).Z := ()
-  let suspended : sys.Frame := (entry, some ⟨tag, z⟩)
-  refine ⟨rfl, rfl, suspended, rfl, ?_⟩
-  have hk : sys.kind entry = some tag := rfl
-  change sys.body (((((entry, some ⟨tag, z⟩), some (Stack.motionReply (some (.inr target)))),
-    []), live), ()) = _
-  rw [sys.body_proc_of_kind hk]
-  simp only [RawProc.again_eq, Option.bind_some, untag_mk, Option.elim_some]
-  rfl
+  intro scoreEntry guardEntry
+  constructor
+  · let bridge := Stack.ActiveTrail.scoredTerminalMotionFrame encBool e F base
+      (fun _ => root) (budget_const root) lower p 3 2 44 (by decide) (by decide)
+      .auxiliary 0 0 0 baseRequest [] ()
+    exact ⟨bridge, (congrFun shared.withRequestTrace_body _).trans rfl⟩
+  · intro marked
+    let tag : sys.κ := .inr Stack.Kind.baseMotion
+    let z : (sys.proc tag).Z := ()
+    let suspended : sys.Frame := (entry, some ⟨tag, z⟩)
+    refine ⟨rfl, rfl, suspended, rfl, ?_⟩
+    have hk : sys.kind entry = some tag := rfl
+    change sys.body (((((entry, some ⟨tag, z⟩), some (Stack.motionReply (some (.inr target)))),
+      []), live), ()) = _
+    rw [sys.body_proc_of_kind hk]
+    simp only [RawProc.again_eq, Option.bind_some, untag_mk, Option.elim_some]
+    rfl
 
 open ForwardTerminal SourceTour.GuardedMotion Stack.ActiveTrail in
 -- A backward traversal reports the source's forward port. A count at the
