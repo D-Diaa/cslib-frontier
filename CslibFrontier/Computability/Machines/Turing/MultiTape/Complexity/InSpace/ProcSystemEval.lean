@@ -265,6 +265,109 @@ theorem callerAt_inSpace [Inhabited Req] [Inhabited Z] {step : Par → Req → P
 
 end Reconstruct
 
+section RequestReplay
+
+open ComputableInSpace
+
+/-- Frame the native parameters, then the active request and the waiting requests
+in order from the immediate caller outward. Saved procedure states are absent. -/
+abbrev encReplayParameters (ep : Par ↪ List Bool) (eq : Req ↪ List Bool) :=
+  encPair ep (encPair eq (encList eq))
+
+variable (P : ProcSystem encA encPar encReq encB encS)
+
+private theorem replayParameters_space :
+    let _ := P.finite
+    let e := encRequestStack encReq (encOption P.encZ)
+    ComputableInSpace (fun x : (Req × List P.Frame) × α =>
+      (P.par x, (x.1.1, x.1.2.map Prod.fst))) (encPair e encA)
+      (encReplayParameters encPar encReq) fun x => (e x.1).length + (encA x.2).length.log2 := by
+  let _ := P.finite
+  let z := encOption P.encZ
+  let e := encRequestStack encReq z
+  let cover : CoversContext e encA _ := .refl _
+  have input := budget_registers cover
+  have waiting := budget_listMap (fst encReq z) input.snd'
+  exact budget_prod P.par_space (budget_prod input.fst' waiting)
+
+/-- Make the request history available when giving a recursive semantics.
+Controllers still use their original parameters, and the added request data
+is reconstructed from the current stack. -/
+@[expose] noncomputable def withRequestTrace :
+    ProcSystem encA (encReplayParameters encPar encReq) encReq encB encS where
+  κ := P.κ
+  finite := P.finite
+  kind := P.kind
+  proc k := (P.proc k).comap Prod.fst (fst encPar (encPair encReq (encList encReq)))
+  leaf := P.leaf
+  par x :=
+    let ((request, waiting), _) := x
+    (P.par x, (request, waiting.map Prod.fst))
+  kind_space := P.kind_space
+  leaf_space := P.leaf_space
+  par_space := by exact replayParameters_space P
+
+/-- Recomputing parameters with a request trace preserves the interpreter
+transition, with the original frame and state encodings. -/
+theorem withRequestTrace_body : P.withRequestTrace.body = P.body := by
+  funext input
+  rcases input with ⟨⟨⟨⟨⟨q, z⟩, answer⟩, waiting⟩, s⟩, a⟩
+  cases h : P.kind q with
+  | none =>
+    have lifted : P.withRequestTrace.kind q = none := h
+    exact (P.withRequestTrace.body_leaf_of_kind lifted z answer waiting s a).trans
+      (P.body_leaf_of_kind h z answer waiting s a).symm
+  | some k =>
+    have lifted : P.withRequestTrace.kind q = some k := h
+    exact (P.withRequestTrace.body_proc_of_kind lifted z answer waiting s a).trans
+      (P.body_proc_of_kind h z answer waiting s a).symm
+
+/-- Recover the parameters of a new request from the caller's request trace. The
+temporary replay uses empty saved states, so callers must show that their
+parameter reconstruction depends only on the requests. -/
+noncomputable def replayRequest (a : α) (caller : Par × (Req × List Req)) (q : Req) :
+    Par × (Req × List Req) :=
+  let (request, callers) := caller.2
+  let waiting := request :: callers
+  (P.par ((q, waiting.map fun req => (req, none)), a), (q, waiting))
+
+/-- The trace extension satisfies the recursive parameter law when the native
+parameters are independent of saved procedure states. -/
+theorem withRequestTrace_par_cons (a : α)
+    (erased : ∀ q (waiting : List P.Frame),
+      P.par ((q, waiting.map (fun f => (f.1, none))), a) = P.par ((q, waiting), a))
+    (q : Req) (f : P.Frame) (waiting : List P.Frame) :
+    P.withRequestTrace.par ((q, f :: waiting), a) =
+      P.replayRequest a (P.withRequestTrace.par ((f.1, waiting), a)) q := by
+  change (P.par ((q, f :: waiting), a), (q, f.1 :: waiting.map Prod.fst)) =
+    (P.par ((q, ((f.1 :: waiting.map Prod.fst).map fun req => (req, none))), a),
+      (q, f.1 :: waiting.map Prod.fst))
+  rw [← List.map_cons, List.map_map]
+  exact congrArg (fun p => (p, q, (f :: waiting).map Prod.fst)) (erased q (f :: waiting)).symm
+
+/-- Recover a leaf's reply from the request trace and shared state. This is the
+leaf equation for a system whose leaves depend on the requests and input. -/
+theorem withRequestTrace_leaf (a : α)
+    (erased : ∀ q (waiting : List P.Frame) s,
+      P.leaf (((q, waiting.map (fun f => (f.1, none))), s), a) = P.leaf (((q, waiting), s), a))
+    (q : Req) (waiting : List P.Frame) (s : σ) :
+    let (_, active, callers) := P.withRequestTrace.par ((q, waiting), a)
+    P.withRequestTrace.leaf (((q, waiting), s), a) =
+      P.leaf (((active, callers.map fun req => (req, none)), s), a) := by
+  change P.leaf (((q, waiting), s), a) =
+    P.leaf (((q, (waiting.map Prod.fst).map fun req => (req, none)), s), a)
+  rw [List.map_map]
+  exact (erased q waiting s).symm
+
+/-- The native run of a controller also runs with the enriched parameters. -/
+theorem withRequestTrace_runsTo {k : P.κ} {params : Par × (Req × List Req)}
+    {oracle : Req → σ → β × σ} {frame : (P.proc k).Z × Option β} {s : σ} {out : β × σ}
+    (run : (P.proc k).RunsTo params.1 oracle frame s out) :
+    (P.withRequestTrace.proc k).RunsTo params oracle frame s out :=
+  run.comap (fst encPar (encPair encReq (encList encReq)))
+
+end RequestReplay
+
 /-- **The semantics of a system** on an input `a`: the meaning of a request is a parameter that is
 computed from the meaning of the caller. The legal meanings descend in a rank along the calls, and
 pay for the frames that wait. -/
