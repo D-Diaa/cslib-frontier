@@ -2787,6 +2787,23 @@ theorem budget_selectionQuery {X : Type} {eX : X ↪ List Bool} {B : X → ℕ}
 waiting contour owns the state, and replay recomputes the query. -/
 abbrev encForwardSelection (K : ℕ) := encPair (encState K) (encOption encKeptVisitInput)
 
+/-- A selector's ordinal replies make the row lookup return the specified
+descriptor at the live cursor, with all shared registers restored. -/
+abbrev SelectorLookup {Q B C : Type} {m K capacity : ℕ} (p : EstimatorParams)
+    (rounds N : ℕ) (root : Context m) (resolve : Context m → ℕ → Option TerminalFrame)
+    (call : OrdinalStack.Request capacity → Q) (decode : B → Option (OrdinalStack.Reply capacity))
+    (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
+    (k : State K) (word cursor : ℕ) (memory : C) : Prop :=
+  ∀ owner,
+    TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
+    let scope := k.selectionContext owner
+    let live := (word, cursor, memory)
+    let ordinal := fun r s =>
+      (reply (.inl (call (.inr (.inl r)))) s).map (childGuardReply decode) id
+    (scope.query.elim (none, live) fun q =>
+      ((TerminalFrame.resolveKeptProc m p.walk capacity N).script q).run ordinal live) =
+      (resolve scope cursor, live)
+
 private def finishSelection (k : State K) :
     Option (TerminalFrame ⊕ SourceRecord K) → Option (ℕ ⊕ TerminalState K)
   | none => none
@@ -3091,15 +3108,7 @@ or a rejected entry preserves the cursor, word, and catalytic memory. -/
 theorem forwardSelectionOnStack_runsTo {C : Type} (k : State K)
     (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
     (word x : ℕ) (memory : C)
-    (hlookup : ∀ owner,
-      TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
-      let scope := k.selectionContext owner
-      let live := (word, x, memory)
-      let ordinal := fun r s =>
-        (reply (.inl (rowCall (.inr (.inl r)))) s).map (childGuardReply rowReply) id
-      (scope.query.elim (none, live) fun q =>
-        ((TerminalFrame.resolveKeptProc m p.walk capacity N).script q).run ordinal live) =
-        (resolve scope x, live))
+    (hlookup : SelectorLookup p rounds N root resolve rowCall rowReply reply k word x memory)
     (hmotion : ∀ q live, reply (.inr (.inl q)) live =
       sourceStackOracle (Q := Q) (B := B)
         (transitionReply ((SourceTour.graph p rounds N root
@@ -3724,22 +3733,13 @@ section InverseRun
 
 variable {C : Type} (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
   (word : ℕ) (memory : C)
-  (hlookup : ∀ (k : State K) owner x,
-    TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
-    let scope := k.selectionContext owner
-    let live := (word, x, memory)
-    let ordinal := fun r s =>
-      (reply (.inl (rowCall (.inr (.inl r)))) s).map (childGuardReply rowReply) id
-    (scope.query.elim (none, live) fun q =>
-      ((TerminalFrame.resolveKeptProc m p.walk capacity N).script q).run ordinal live) =
-      (resolve scope x, live))
   (hmotion : ∀ q live, reply (.inr (.inl q)) live =
     sourceStackOracle (Q := Q) (B := B)
       (transitionReply ((SourceTour.graph p rounds N root
         motion.left motion.back F input).guardSteps accept)) (.inr (.inl q)) live)
 
-include hlookup in
-private theorem inverseLookup_run (k : State K) (x : ℕ) :
+private theorem inverseLookup_run (k : State K) (x : ℕ)
+    (hlookup : SelectorLookup p rounds N root resolve rowCall rowReply reply k word x memory) :
     let found := (TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).bind
       fun owner => selected resolve k owner x
     ((selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).script
@@ -3750,7 +3750,7 @@ private theorem inverseLookup_run (k : State K) (x : ℕ) :
   change ((k.selectionQuery p rounds N root).elim (none, word, x, memory) _) = _
   cases h : TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) with
   | none => simp [State.selectionQuery, found, h]
-  | some owner => simpa [State.selectionQuery, found, h, selected] using hlookup k owner x h
+  | some owner => simpa [State.selectionQuery, found, h, selected] using hlookup owner h
 
 include hmotion in
 private theorem inverseNoop (x : ℕ) :
@@ -3784,11 +3784,16 @@ private theorem inverseExactCheck_eq (k : State K) (x : ℕ) (leaf : TerminalFra
       · cases hk : DescriptorTerminal.kindAt m f.descriptor <;>
           simp [inverseChecks, exactSelection, h, hsel, hk, valid, he]
 
-include hlookup hmotion in
+include hmotion in
 /-- An exact inverse rechecks the retained ordinal at the current cursor and
 returns the proposed state only when that lookup selects the same exact leaf. -/
 theorem backwardSelectionOnStack_exact_runsTo (records : List (SourceRecord K))
-    (leaf : TerminalFrame) (token : Option (Fin K)) (x : ℕ) :
+    (leaf : TerminalFrame) (token : Option (Fin K)) (x : ℕ)
+    (hlookup : ∀ k,
+      (inverseSelectionAt p rounds N root (.back (.exact records leaf) (.select token))).map
+        InverseSelection.previous = some k →
+      ∀ cursor, SelectorLookup p rounds N root resolve rowCall rowReply reply k word cursor
+        memory) :
     let proc := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
     let node := TerminalState.exact records leaf
     let par := inverseSelectionAt p rounds N root (.back node (.select token))
@@ -3817,7 +3822,7 @@ theorem backwardSelectionOnStack_exact_runsTo (records : List (SourceRecord K))
     let found := (TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).bind
       fun owner => selected resolve k owner x
     have look := inverseLookup_run p rounds N root resolve rowCall hcall rowReply hreply
-      reply word memory hlookup k x
+      reply word memory k x (hlookup k (by change par.map _ = _; rw [parameter]; rfl) x)
     have valid (f : TerminalFrame) (hf : f ∈ found) :
         TerminalTour.validCompletion p rounds N root
           (k.records.map SourceRecord.terminal) f = true := by
@@ -3936,12 +3941,17 @@ theorem terminalGraph_pre_entered (k : State K) (r : SourceRecord K)
       by_cases good : accept (x, source r k.records) = true <;>
         simp only [source] at good <;> simp [hback, good, Option.filter_some, source]
 
-include hlookup hmotion in
+include hmotion in
 /-- A recursive inverse returns through the saved port, then rechecks the
 ordinal at the recovered cursor. If the ordinal no longer selects the same
 descriptor, replaying the guarded entry restores the cursor from before the probe. -/
 theorem backwardSelectionOnStack_entry_runsTo (r : SourceRecord K)
-    (older : List (SourceRecord K)) (token : Option (Fin K)) (y : ℕ) :
+    (older : List (SourceRecord K)) (token : Option (Fin K)) (y : ℕ)
+    (hlookup : ∀ k,
+      (inverseSelectionAt p rounds N root (.back (.select (.entered r older))
+        (.select token))).map InverseSelection.previous = some k →
+      ∀ cursor, SelectorLookup p rounds N root resolve rowCall rowReply reply k word cursor
+        memory) :
     let proc := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
     let node := TerminalState.select (.entered r older)
     let par := inverseSelectionAt p rounds N root (.back node (.select token))
@@ -3990,7 +4000,7 @@ theorem backwardSelectionOnStack_entry_runsTo (r : SourceRecord K)
           rowCall hcall rowReply hreply).script site.site).run reply (word, x, memory) =
           (found, word, x, memory) :=
         inverseLookup_run p rounds N root resolve rowCall hcall rowReply hreply
-          reply word memory hlookup k x
+          reply word memory k x (hlookup k (by change par.map _ = _; rw [parameter]; rfl) x)
       have noop := inverseNoop p rounds N root accept motion F input reply word memory hmotion x
       rw [backwardSelectionProc_run p N rowCall hcall rowReply hreply site reply
         (word, y, memory) true (word, x, memory) hrecover noop]
@@ -10331,6 +10341,13 @@ will recheck. Its entered records determine the scope of ordinal subcalls. -/
 def selectionState (q : TerminalRequest K) : Option (State K) :=
   (forwardState q).or ((inverseSite q).map Prod.fst)
 
+private theorem selectionState_back (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (node : TerminalState K) (index : TerminalIndex K) :
+    selectionState (.back node index) =
+      (inverseSelectionAt p rounds N root (.back node index)).map InverseSelection.previous := by
+  simp only [selectionState, forwardState, Option.none_or, inverseSelectionAt, Option.map_map,
+    Function.comp_def]
+
 private theorem selectionState_space (K : ℕ) :
     let en := encTerminalRequest K
     ComputableInSpace selectionState en (encOption (encState K)) fun q => (en q).length := by
@@ -11317,6 +11334,98 @@ theorem terminalEvaluator_inverse_runsTo (k : TerminalState K) (i : TerminalInde
   exact liftTerminalSelector_runsTo selector TerminalParameters.inverseSelector
     (encTerminalParameters_inverseSelector_budget ep (budget_id (.refl _))) run hanswer
 
+
+/-- A selector computes the corresponding graph transition from row lookups
+and source motion. An inverse query at a root start rejects without a lookup. -/
+theorem terminalEvaluator_selector_graph_runsTo (req : TerminalRequest K) (direction : Bool)
+    (waiting : List (terminalSystem).Frame) (a : α)
+    (resolve : Context m → ℕ → Option TerminalFrame) (accept : ℕ × Node K → Bool)
+    (motion : PairedRowMotion m K)
+    (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
+    (oracle : TerminalCall Q K → (ℕ × ℕ × C) →
+      (StackReply B K ⊕ Option (ℕ ⊕ TerminalState K)) × ℕ × ℕ × C)
+    (word x : ℕ) (memory : C) :
+    let root := terminalRoot waiting a
+    let entry : TerminalCall Q K := .inr (.inl req)
+    let proc := (terminalSystem).proc (selectorKind direction)
+    let params := (terminalSystem).par ((entry, waiting), a)
+    let out := terminalGraphReply p rounds N F a resolve accept motion root req x
+    (terminalSystem).kind entry = some (selectorKind direction) →
+    (∀ q live, oracle (.inl q) live = (reply q live).map Sum.inl id) →
+    (∀ q live, reply (.inr (.inl q)) live =
+      sourceStackOracle (Q := Q) (B := B)
+        (transitionReply ((SourceTour.graph p rounds N root
+          motion.left motion.back F a).guardSteps accept)) (.inr (.inl q)) live) →
+    (∀ k, selectionState req = some k → ∀ cursor,
+      SelectorLookup p rounds N root resolve ordinalCall ordinalReply reply k word cursor memory) →
+    proc.RunsTo params oracle (proc.start params, none) (word, x, memory)
+      (.inr out.1, word, out.2, memory) := by
+  intro root entry proc params out dispatched hanswer hmotion hlookup
+  have wrong (h : needsSelection req = false) : False := by
+    change (if needsSelection req then
+      some (Sum.inr (TerminalCallbackKind.selector (forwardState req).isSome)) else none) =
+        some (Sum.inr (TerminalCallbackKind.selector direction)) at dispatched
+    rw [h] at dispatched
+    cases dispatched
+  cases req with
+  | idle => exact (wrong rfl).elim
+  | step node =>
+    cases node with
+    | exact | arrived | complete => exact (wrong rfl).elim
+    | select k =>
+      have hd : true = direction :=
+        TerminalCallbackKind.selector.inj (Sum.inr.inj (Option.some.inj dispatched))
+      subst direction
+      exact terminalEvaluator_forward_runsTo ordinary replayContext hreplayContext motionSite
+        hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth k
+        waiting a reply oracle hanswer (word, x, memory) _
+        (forwardSelectionOnStack_runsTo p rounds N root resolve accept motion F a ordinalCall
+          hrowCall ordinalReply hrowReply k reply word x memory (hlookup k rfl x)
+          hmotion)
+  | back node index =>
+    have hd : false = direction := by
+      change (if needsSelection (.back node index) then
+        some (Sum.inr (TerminalCallbackKind.selector false)) else none) =
+          some (Sum.inr (TerminalCallbackKind.selector direction)) at dispatched
+      split at dispatched
+      · exact TerminalCallbackKind.selector.inj (Sum.inr.inj (Option.some.inj dispatched))
+      · cases dispatched
+    subst direction
+    cases index with
+    | terminal => cases node <;> exact (wrong rfl).elim
+    | select token =>
+      cases node with
+      | arrived | complete => exact (wrong rfl).elim
+      | exact records leaf =>
+        exact terminalEvaluator_inverse_runsTo ordinary replayContext hreplayContext motionSite
+          hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+          (.exact records leaf) (.select token) waiting a reply oracle hanswer (word, x, memory) _
+          (backwardSelectionOnStack_exact_runsTo p rounds N root resolve accept motion F a
+            ordinalCall hrowCall ordinalReply hrowReply reply word memory hmotion
+            records leaf token x (fun k found =>
+              hlookup k ((selectionState_back p rounds N root _ _).trans found)))
+      | select state =>
+        apply terminalEvaluator_inverse_runsTo ordinary replayContext hreplayContext motionSite
+          hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+          (.select state) (.select token) waiting a reply oracle hanswer (word, x, memory)
+          (out.1, word, out.2, memory)
+        cases state with
+        | entered r older =>
+          exact backwardSelectionOnStack_entry_runsTo p rounds N root resolve accept motion F a
+            ordinalCall hrowCall ordinalReply hrowReply reply word memory hmotion
+            r older token x (fun k found =>
+              hlookup k ((selectionState_back p rounds N root _ _).trans found))
+        | start port =>
+          let core := backwardSelectionProc (m := m) (K := K) p N
+            ordinalCall hrowCall ordinalReply hrowReply
+          have run := core.runsTo_raw none reply (word, x, memory)
+          have reject : (core.script none).run reply (word, x, memory) =
+              (none, word, x, memory) := by
+            dsimp only [core, backwardSelectionProc]
+            rw [Proc.run_guard]
+            rfl
+          rw [reject] at run
+          exact run
 
 /-- A suspended selector ordinal call is addressed in the selected row. Its
 common saved frame, delimiter and outgoing request fit the addressed group's slack
@@ -14736,6 +14845,116 @@ theorem scoredTerminal_selector_saves :
       exact valid k owner candidate selected replay read)
   obtain ⟨k, owner, selected, replay, read⟩ := recover row found
   exact ⟨k, owner, row, r, lag, selected, replay, read, tag, horizon, route, paid⟩
+
+/-- Run either selector using motion calls and ordinal calls on the shared
+evaluator. Each ordinal callback receives its actual replayed row and the budget
+left after accounting for the selector frame, delimiter, and child request. -/
+theorem scoredTerminal_selector_graph_calls :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ A : ℕ, ∀ (req : TerminalRequest K) (direction : Bool)
+      (waiting : List sysHere.Frame) (a : α)
+      (resolve : Context m → ℕ → Option TerminalFrame) (accept : ℕ × Node K → Bool)
+      (moves : PairedRowMotion m K)
+      (reply : Call scoreRequest K → (ℕ × ℕ × C) → StackReply scoreBaseReply K × ℕ × ℕ × C)
+      (word x : ℕ) (memory : C)
+      (budget W : ℕ) (Inv : ℕ × ℕ × C → Prop) (AnswerOk : scoreTerminalReply → Prop),
+      let entry : scoreTerminalCall := .inr (.inl req)
+      let kind := scoreControl (.selector direction)
+      let params := sysHere.par ((entry, waiting), a)
+      let proc := sysHere.proc kind
+      let root := scoreRoot waiting a
+      let live := (word, x, memory)
+      let out := terminalGraphReply p rounds N F a resolve accept moves root req x
+      let oracle (q : scoreTerminalCall) (s : ℕ × ℕ × C) : scoreTerminalReply × ℕ × ℕ × C :=
+        match q with
+        | .inl r => (reply r s).map Sum.inl id
+        | .inr _ => (.inr none, s)
+      let frame z : sysHere.Frame := (entry, some ⟨kind, z⟩)
+      let child z next fuel := ∀ s, Inv s → Inv (oracle next s).2 ∧
+        Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+          (frame z :: waiting) (((next, none), none), s) fuel (oracle next s) AnswerOk
+      sysHere.kind entry = some kind →
+      (∀ q s, reply (.inr (.inl q)) s =
+        sourceStackOracle (Q := scoreRequest) (B := scoreBaseReply)
+          (transitionReply ((SourceTour.graph p rounds N root
+            moves.left moves.back F a).guardSteps accept)) (.inr (.inl q)) s) →
+      (∀ k, selectionState req = some k → ∀ cursor,
+        SelectorLookup p rounds N root resolve scoreCall (Sum.elim (fun _ => none) some)
+          reply k word cursor memory) →
+      (sysHere.encFrame (entry, none)).length ≤ W → budget ≤ W →
+      (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live → AnswerOk (.inr out.1) →
+      (∀ k owner row, selectionState req = some k →
+        TerminalFrame.replay p rounds N (scoreRoot waiting a)
+          (k.records.map SourceRecord.terminal) = some owner →
+        (k.selectionContext owner).query = some row →
+        row.producingGroup < groups row.budget ∧ row.ordinal ≤ K) →
+      (∀ z (q : Query K),
+        let next : scoreTerminalCall := .inl (.inr (.inl q))
+        proc.Saves params z next →
+        ∃ fuel, (sysHere.encFrame (frame z)).length + 1 + fuel ≤ budget ∧ child z next fuel) →
+      (∀ z k owner row (r : Option TerminalFrame.OrdinalRequest) lag,
+        let next := scoreOrdinalTag (.inr (.inl r))
+        let overhead := 2 * (scoreTerminalEnc entry).length +
+          A * Cslib.RowCompression.dyadicSlack (groups row.budget) (row.producingGroup - lag)
+        proc.Saves params z next → selectionState req = some k →
+        TerminalFrame.replay p rounds N (scoreRoot waiting a)
+          (k.records.map SourceRecord.terminal) = some owner →
+        (k.selectionContext owner).query = some row → lag ≤ row.producingGroup →
+        (r = none ∨ ∃ i, r = some ⟨lag, i⟩ ∧
+          ((⟨lag, i⟩ : TerminalFrame.OrdinalRequest).replay row).validCandidate
+            m p.walk capacity N = true) →
+        overhead ≤ budget ∧ child z next (2 * (scoreTerminalEnc next).length +
+          (budget - overhead))) →
+      Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+        waiting (((entry, none), none), live) budget (.inr out.1, word, out.2, memory)
+        AnswerOk := by
+  intro P sysHere
+  obtain ⟨A, route⟩ := scoredTerminal_selector_saves ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+  refine ⟨A, ?_⟩
+  intro req direction waiting a resolve accept moves reply word x memory budget W Inv AnswerOk
+    entry kind params proc root live out oracle frame child entered hmotion hlookup initial room
+    stateBound inv ok valid motion ordinal
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let ownerSpace := budget_comp_linear (g := rowContext) hcontext (fst ep extra)
+  let getSite (regs : Par × Query K × Option (Context m × Query K)) := regs.2.2
+  have raw := terminalEvaluator_selector_graph_runsTo scoreOrdinary
+    (rowContext ∘ Prod.fst) ownerSpace getSite (snd ep extra).snd'
+    scoreCall (scoredOrdinalCall_space e K capacity) scoredOrdinalReply
+    (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth req direction waiting a
+    resolve accept moves reply oracle word x memory entered (fun _ _ => rfl) hmotion hlookup
+  have run : proc.RunsTo params oracle (proc.start params, none) live
+      (.inr out.1, word, out.2, memory) :=
+    P.withRequestTrace_runsTo (k := kind) (params := params) raw
+  have completeCall : ∀ {z : proc.Z} {next : scoreTerminalCall}, proc.Saves params z next →
+      ∃ fuel, (sysHere.encFrame (frame z)).length + 1 + fuel ≤ budget ∧ child z next fuel := by
+    intro z callRequest hs
+    rcases route entered valid hs with ⟨q, rfl⟩ |
+        ⟨k, owner, row, r, lag, selected, replay, query, rfl, horizon, address, paid⟩
+    · exact motion z q hs
+    · obtain ⟨fits, exec⟩ := ordinal z k owner row r lag hs selected replay query horizon address
+      let next := scoreOrdinalTag (.inr (.inl r))
+      let overhead := 2 * (scoreTerminalEnc entry).length +
+        A * Cslib.RowCompression.dyadicSlack (groups row.budget) (row.producingGroup - lag)
+      refine ⟨_, ?_, exec⟩
+      change (sysHere.encFrame (frame z)).length + 1 + 2 * (scoreTerminalEnc next).length ≤
+        overhead at paid
+      change overhead ≤ budget at fits
+      change (sysHere.encFrame (frame z)).length + 1 +
+        (2 * (scoreTerminalEnc next).length + (budget - overhead)) ≤ budget
+      rw [← Nat.add_assoc]
+      exact (Nat.add_le_add_right paid _).trans (Nat.add_sub_of_le fits).le
+  apply sysHere.calls_raw (Inv := Inv) (oracle := oracle) entered rfl run initial
+    ?_ stateBound ?_ inv ok
+  · intro z callRequest hs
+    obtain ⟨fuel, paid, _⟩ := completeCall hs
+    change (sysHere.encFrame (frame z)).length ≤ W
+    omega
+  · intro z callRequest s hs good
+    obtain ⟨fuel, paid, exec⟩ := completeCall hs
+    obtain ⟨restores, ran⟩ := exec s good
+    exact ⟨restores, fuel, paid, ran⟩
 
 /-- An inner ordinal read sees the exact owner selected by the child check.
 Its ordinary idle entry uses only the waiting request tags. -/

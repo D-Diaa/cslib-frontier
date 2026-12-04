@@ -2885,7 +2885,7 @@ example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input 
     simp [recoverEntry, replay, returned, accept, miss]
   have run := backwardSelectionOnStack_entry_runsTo copyActionParams 3 2 root resolve accept
     motion F input id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
-    reply 7 true lookup (by intros; rfl) r [] (some 1) 1
+    reply 7 true (by intros; rfl) r [] (some 1) 1 (fun k _ x owner h => lookup k owner x h)
   dsimp only at run
   rw [rejected] at run
   exact run
