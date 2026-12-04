@@ -3519,6 +3519,30 @@ noncomputable def recoverSourceStack (p : EstimatorParams) (rounds N : ℕ) (roo
     let u ← record.terminal.sourceReturn p rounds N parent back record.incoming y
     recoverSourceStack p rounds N root back older u
 
+/-- There are no inverse moves in an empty source history. -/
+theorem recoverSourceStack_nil (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (back : RowCallData m → Fin K → ℕ → Option ℕ) (x : ℕ) :
+    recoverSourceStack p rounds N root back [] x = some x := by rfl
+
+/-- A successful return first undoes the innermost record in its replayed owner
+and then returns from the remaining outer records. -/
+theorem recoverSourceStack_cons_eq_some_iff (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (r : SourceRecord K) (older : List (SourceRecord K)) (y x : ℕ) :
+    recoverSourceStack p rounds N root back (r :: older) y = some x ↔
+      ∃ parent u, TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) =
+        some parent ∧ r.terminal.sourceReturn p rounds N parent back r.incoming y = some u ∧
+        recoverSourceStack p rounds N root back older u = some x := by
+  change ((TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)).bind
+    fun parent => (r.terminal.sourceReturn p rounds N parent back r.incoming y).bind
+      (recoverSourceStack p rounds N root back older)) = some x ↔ _
+  simp only [Option.bind_eq_some_iff]
+  constructor
+  · rintro ⟨parent, hp, u, hu, hx⟩
+    exact ⟨parent, u, hp, hu, hx⟩
+  · rintro ⟨parent, u, hp, hu, hx⟩
+    exact ⟨parent, hp, u, hu, hx⟩
+
 /-- Replaying the successful entrance records recovers precisely the outer source whose
 forward entries use those same records. The terminal endpoint maps are independent of this
 recovery and still apply to the child destination. -/
@@ -3561,11 +3585,8 @@ theorem SourceRecord.unwind_head (p : EstimatorParams) (rounds N : ℕ) (root : 
       enterSourceStack p rounds N root left older x = some u := by
   have recover :=
     (enterSourceStack_eq_some_iff p rounds N root left back inverse (r :: older)).mp h
-  change ((TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)).bind
-    fun parent => (r.terminal.sourceReturn p rounds N parent back r.incoming y).bind
-      (recoverSourceStack p rounds N root back older)) = some x at recover
-  obtain ⟨parent, replay, rest⟩ := Option.bind_eq_some_iff.mp recover
-  obtain ⟨u, undo, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨parent, u, replay, undo, rest⟩ :=
+    (recoverSourceStack_cons_eq_some_iff p rounds N root back r older y x).mp recover
   exact ⟨parent, u, replay, undo,
     (enterSourceStack_eq_some_iff p rounds N root left back inverse older).mpr rest⟩
 
@@ -4312,6 +4333,42 @@ theorem SourceRecord.replay_charge (p : EstimatorParams) (rounds N K : ℕ) :
   have pay := Nat.mul_le_mul_left (2 * K + 7) (hC valid replay).2.2
   rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc] at pay
   exact (Nat.add_le_add_right (list_length_le rs) _).trans pay
+
+/-- The remaining history fits the clock released by a paired inverse.
+The older suffix pays through its replay, and the head and its delimiter pay
+through the producing group's drop to the product's first row. -/
+theorem SourceRecord.firstReturn_charge (p : EstimatorParams) (rounds N K : ℕ) :
+    ∃ C : ℕ, ∀ {root owner : Context m} {r : SourceRecord K} {older : List (SourceRecord K)}
+      {row : Row m} {first : RowCallData m},
+      root.ValidGroup →
+      TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) = some owner →
+      owner.row = some row →
+      r.terminal.sourceFirstRead p rounds N owner = some first →
+      (encList encSourceRecord (r :: older)).length + 1 + C * first.clock ≤
+        C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  obtain ⟨A, hA⟩ := replay_charge (m := m) p rounds N K
+  obtain ⟨B, hB⟩ := TerminalFrame.replay_charge (m := m) p rounds N
+  obtain ⟨D, hD⟩ := charge m p.walk N K
+  refine ⟨A + 2 * D, ?_⟩
+  intro root owner r older row first hroot howner hrow hfirst
+  obtain ⟨hgroup, hle, _⟩ := hB hroot howner
+  have hold := hA hroot howner
+  have hdrop := TerminalFrame.sourceFirstRead_drop p rounds N hrow hfirst
+  obtain ⟨u, hsourceOwner, _⟩ := Option.bind_eq_some_iff.mp hfirst
+  obtain ⟨_, hread, _⟩ := Option.bind_eq_some_iff.mp hsourceOwner
+  obtain ⟨hl, hd, _⟩ := TerminalFrame.read_spec p rounds N hrow hread
+  have hhead := hD (r := r) (q := row.query) (hgroup row (Option.mem_def.mpr hrow))
+    (TerminalFrame.mem_candidates.mpr ⟨hl, hd⟩)
+  simp only [Context.query, hrow, Option.map_some, Option.getD_some] at hle hold
+  have hfirstLe : first.clock ≤ row.query.budget := by omega
+  have htailPay := Nat.mul_le_mul_left A hfirstLe
+  have hheadPay := Nat.mul_le_mul_left 2 hhead
+  have hdropPay := Nat.mul_le_mul_left (2 * D) (hdrop.trans hle)
+  rw [← Nat.mul_assoc] at hheadPay
+  simp only [Nat.mul_add] at hdropPay
+  rw [encList_cons, List.length_append, length_frame, Nat.add_mul, Nat.add_mul]
+  simp only [Context.query]
+  omega
 
 private theorem TerminalFrame.stack_charge (p : EstimatorParams) (rounds N : ℕ) :
     ∃ C D : ℕ, ∀ {root : Context m} {stack : List TerminalFrame},
@@ -10743,22 +10800,27 @@ theorem pre_paired (M : PairedRowMotion m K) (o : ExactOrigin) (ts : List (Optio
 def selectedEntryQuery (f : TerminalFrame) (token : Option (Fin K)) : Query K :=
   .step (atSource (entryOrigin f) [token])
 
-/-- Reverse a successful entry of the selected record with its returned port. -/
-def selectedReturnQuery (f : TerminalFrame) (token : Option (Fin K)) : Query K :=
-  .pre (atSource (entryOrigin f) []) (.entry token)
+/-- Undo the innermost entry at its saved port. Only the enclosing records still
+to be undone are needed to reconstruct the owner of the edge. -/
+def returnStackQuery (r : SourceRecord K) (older : List (SourceRecord K)) : Query K :=
+  let origin : ExactOrigin := ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩
+  .pre (atSource origin []) (.entry r.incoming)
 
-/-- Reconstruct an inverse request from the compact entered record and its
-saved port in linear space in the record encoding. -/
-theorem selectedReturnQuery_inSpace (K : ℕ) :
-    let e := encSourceRecord (K := K)
-    ComputableInSpace (fun r => selectedReturnQuery r.terminal r.incoming) e (encQuery K)
+/-- The inverse query can rebuild the terminal addresses with linear workspace
+in the encoded pending history. -/
+theorem returnStackQuery_inSpace (K : ℕ) :
+    let r := encSourceRecord (K := K)
+    let e := encPair r (encList r)
+    ComputableInSpace (fun x => returnStackQuery x.1 x.2) e (encQuery K)
       fun x => (e x).length := by
-  intro e
-  have input := budget_id (enc := e) (.refl _)
-  have f := encSourceRecord_terminal_budget input
-  have origin := encExactOrigin_mk_budget (budget_cons f (budget_const [])) (budget_const ⟨0, 0⟩)
+  intro r e
+  have record := fst r (encList r)
+  have f := encSourceRecord_terminal_budget record
+  have terminal := encSourceRecord_terminal_budget (budget_id (enc := r) (.refl _))
+  have older := budget_listMap terminal (snd r (encList r))
+  have origin := encExactOrigin_mk_budget (budget_cons f older) (budget_const ⟨0, 0⟩)
   have node := encNode_motion_inSpace K (TerminalTour.encNode_source_inSpace origin)
-  have token := encCandidate_entry_inSpace K (encSourceRecord_incoming_budget input)
+  have token := encCandidate_entry_inSpace K (encSourceRecord_incoming_budget record)
   exact (encQuery_pre_inSpace K node token).weaken
     ⟨8, fun x => by dsimp only [e]; omega⟩
 
@@ -10985,25 +11047,37 @@ private theorem selectedEntry_reply (accept : ℕ × Node K → Bool)
         cases accept (x, atSource (entryOrigin f) [token]) <;>
         simp [ht, Tour.answerNode]
 
-/-- At the returned child cursor, the matching reverse query reads the same record.
-The guard is checked at the recovered source. A rejection leaves the cursor in place. -/
-theorem selectedReturn_reply (accept : ℕ × Node K → Bool)
-    (f : TerminalFrame) (token : Option (Fin K)) (y : ℕ) :
-    let a := transitionReply ((G).guardSteps accept) (selectedReturnQuery f token) y
+/-- The inverse request replays the pending outer suffix, then tries the saved
+port of its head. The guard checks the recovered source at the resulting cursor. -/
+theorem returnStack_reply (accept : ℕ × Node K → Bool)
+    (r : SourceRecord K) (older : List (SourceRecord K)) (y : ℕ) :
+    let origin : ExactOrigin := ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩
+    let a := transitionReply ((G).guardSteps accept) (returnStackQuery r older) y
+    let move := (TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)).bind
+      fun parent => r.terminal.sourceReturn p rounds N parent back r.incoming y
     ((Tour.answerNode (some a.1)).isSome, a.2) =
-      ((f.sourceReturn p rounds N root back token y).filter fun x =>
-        accept (x, atSource (entryOrigin f) [token])).elim (false, y) (true, ·) := by
-  have hp : (G).pre (y, atSource (entryOrigin f) []) (.entry token) =
-      (f.sourceReturn p rounds N root back token y).map
-        (fun x => (x, atSource (entryOrigin f) [token])) := by
-    change (recover p rounds N root back (entryOrigin f) 0 token y).map _ = _
-    rw [recover, entryOrigin_focus p rounds N root f]
-    rfl
-  simp only [selectedReturnQuery, transitionReply_def, Tour.guardSteps, hp]
-  cases f.sourceReturn p rounds N root back token y with
+      (move.filter fun x => accept (x, atSource origin [r.incoming])).elim
+        (false, y) (true, ·) := by
+  intro origin reply move
+  have hp : (G).pre (y, atSource origin []) (.entry r.incoming) =
+      move.map (fun x => (x, atSource origin [r.incoming])) := by
+    change (recover p rounds N root back origin 0 r.incoming y).map _ = _
+    have hfocus : focus p rounds N root origin 0 =
+        (TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)).map
+          (r.terminal, ·) := by
+      cases h : TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) <;>
+        simp [focus, origin, h]
+    rw [recover, hfocus]
+    cases h : TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) <;>
+      simp [move, atSource, h]
+  have hquery : returnStackQuery r older = .pre (atSource origin []) (.entry r.incoming) := rfl
+  dsimp only [reply]
+  rw [hquery]
+  simp only [transitionReply_def, Tour.guardSteps, hp]
+  cases move with
   | none => rfl
   | some x =>
-    cases ha : accept (x, atSource (entryOrigin f) [token]) <;>
+    cases ha : accept (x, atSource origin [r.incoming]) <;>
       simp [Option.filter, ha, Tour.answerNode]
 
 /-- The selected-entry scan runs the existing exposed source oracle. A
@@ -12732,6 +12806,51 @@ theorem pairedSite_child_clock (p : EstimatorParams) (rounds N depth : ℕ) (roo
     exact pairedChild_clock_lt p rounds N root hc
   · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
     simp [pairedSite, ready, hn] at h
+
+/-- For an inverse of a pending source record, the actual paired callback's
+clock leaves room for the complete encoded pending suffix. -/
+theorem returnStackSite_child_charge (p : EstimatorParams) (rounds N depth K : ℕ) :
+    ∃ C : ℕ, ∀ {root : Context m} {r : SourceRecord K} {older : List (SourceRecord K)}
+      {tag : ProductVisit.Request K} {child : PairedChild m K},
+      root.ValidGroup →
+      pairedChild (pairedSite p rounds N depth (some (root, returnStackQuery r older))) tag =
+        some child →
+      (encList encSourceRecord (r :: older)).length + 1 + C * child.row.clock ≤
+        C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  obtain ⟨C, hC⟩ := SourceRecord.firstReturn_charge (m := m) p rounds N K
+  refine ⟨C, ?_⟩
+  intro root r older tag child hgroup hchild
+  by_cases ready : replayReady rounds depth root = true
+  · have hc : pairedChild (pairedParameters (pairedRequest p rounds N root (returnStackQuery
+        r older))) tag = some child := by simpa only [pairedSite, ready, ↓reduceIte] using hchild
+    obtain ⟨addr, replay, hrequest, hrow, _, _⟩ := pairedChild_spec hc
+    obtain ⟨haddress, hscope, _⟩ := pairedRequest_spec p rounds N root hrequest
+    let origin : ExactOrigin := ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩
+    cases token : r.incoming with
+    | none =>
+      simp only [returnStackQuery, atSource, token, pairedAddress, reduceCtorEq] at haddress
+    | some i =>
+      have hkey : pairedAddress (returnStackQuery r older) = some ⟨origin, 0, false, i⟩ := by
+        have hq : returnStackQuery r older = .pre (atSource origin []) (.entry (some i)) := by
+          simp only [returnStackQuery, origin, token]
+        rw [hq]
+        exact pairedAddress_query origin [] i false
+      obtain rfl := Option.some.inj (haddress.symm.trans hkey)
+      obtain ⟨hrecord, howner, hfirst⟩ := replayPaired_spec p rounds N root hscope
+      have hr : r.terminal = replay.record := Option.some.inj hrecord
+      have hfirst' : r.terminal.sourceFirstRead p rounds N replay.parent = some replay.row := by
+        simpa only [hr] using hfirst
+      cases hparent : replay.parent.row with
+      | none =>
+        simp [TerminalFrame.sourceFirstRead, TerminalFrame.sourceOwner, TerminalFrame.read,
+          TerminalFrame.owner, hparent] at hfirst'
+      | some row =>
+        have hp : TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) =
+            some replay.parent := howner
+        rw [hrow]
+        exact hC hgroup hp hparent hfirst'
+  · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
+    simp [pairedSite, ready, hn] at hchild
 
 /-- The arithmetic evaluator's ordinary row replay enters the same child as the
 checked product callback, in either direction and for any returned port. -/

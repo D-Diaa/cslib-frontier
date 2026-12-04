@@ -1349,38 +1349,215 @@ theorem sourceDescentOnStack_child_charge :
         2 * ((encTerminalFrame r.terminal).length + 2) + 1 ≤
           12 * ((encSourceRecord r).length + 1) by omega).trans (Nat.mul_le_mul_left 12 charge)
 
-private def restoreRecordRequest (r : SourceRecord K) : Call Q K :=
-  sourceCall (selectedReturnQuery r.terminal r.incoming)
+/-- List framing for the entered source records that still need to be undone. -/
+abbrev encPendingSource (K : ℕ) := encList (encSourceRecord (K := K))
 
-private theorem restoreRecordRequest_space :
-    ComputableInSpace (restoreRecordRequest (Q := Q) (K := K)) encSourceRecord er
-      fun x => (encSourceRecord x).length :=
-  budget_sumInr (budget_sumInl (selectedReturnQuery_inSpace K))
+private def unwindRequest (r : SourceRecord K) (older : List (SourceRecord K)) : Call Q K :=
+  sourceCall (returnStackQuery r older)
 
-private def restoreRecordProc :
-    Proc (encSourceRecord (K := K)) er ei encBool :=
+private theorem unwindRequest_space :
+    let e := encPair (encSourceRecord (K := K)) (encPendingSource K)
+    ComputableInSpace (fun x => unwindRequest (Q := Q) x.1 x.2) e er fun x => (e x).length :=
+  budget_sumInr (budget_sumInl (returnStackQuery_inSpace K))
+
+private def unwindNext (pending : List (SourceRecord K)) :
+    (List (SourceRecord K) × Call Q K) ⊕ Bool :=
+  match pending with
+  | [] => .inr true
+  | r :: older => .inl (older, unwindRequest r older)
+
+private theorem unwindNext_space :
+    let e := encPendingSource K
+    ComputableInSpace (unwindNext (Q := Q) (K := K)) e (encProcViewOutput e er encBool)
+      fun x => (e x).length := by
+  intro e
+  let input := budget_id (enc := e) (.refl _)
+  let r : SourceRecord K := ⟨⟨0, 0⟩, none⟩
+  have rest := budget_tail input
+  have head := budget_headD r input
+  have ask := budget_comp_linear (unwindRequest_space (Q := Q) (K := K) (eq := eq))
+    (budget_prod head rest)
+  exact (budget_ite (budget_isEmpty input) (budget_const (.inr true))
+    (budget_sumInl (budget_prod rest ask))).of_enc_eq fun x => by cases x <;> rfl
+
+private def canUnwind (reply : Option (StackReply B K)) : Bool :=
+  reply.elim true fun a => (Tour.answerNode (some (decodeMotion a))).isSome
+
+private theorem canUnwind_space :
+    let e := encOption ei
+    ComputableInSpace (canUnwind (B := B) (K := K)) e encBool fun x => (e x).length := by
+  intro e
   let read := budget_optionGetD (none : Answer K) (readMotion_space eb K)
-  let answer := budget_comp_linear (budget_optionSome read) (snd encSourceRecord ei)
-  let node := budget_comp_linear (Tour.answerNode_inSpace (encNode K)) answer
-  Proc.ask (restoreRecordRequest (Q := Q)) (fun x =>
-    (Tour.answerNode (some (decodeMotion x.2))).isSome)
-    restoreRecordRequest_space (budget_optionIsSome node)
+  let node := budget_comp_linear (Tour.answerNode_inSpace (encNode K)) (budget_optionSome read)
+  exact optionElim true (budget_optionIsSome node)
 
-/-- Undo one entered record using its saved port at the replayed owner.
-The flag reports whether the motion returned a source node. -/
-def restoreSourceRecordOnStack :
-    RawProc (encSourceRecord (K := K)) er ei encBool :=
-  (restoreRecordProc (eq := eq) (eb := eb)).raw
+/-- Undo entered source records from the inside out. Before an inverse call the
+controller drops the head record from its local state. The request names that
+head and its enclosing suffix; a rejected inverse stops the loop. -/
+def unwindSourceOnStack :
+    let e := encPendingSource K
+    RawProc e er ei encBool where
+  Z := List (SourceRecord K)
+  enc := encPendingSource K
+  start := id
+  view := fun ⟨_, pending, answer⟩ =>
+    if canUnwind answer then unwindNext pending else .inr false
+  Saves _ older q := ∃ r, q = unwindRequest r older
+  start_space := budget_id (.refl _)
+  view_space := by
+    let e := encPendingSource K
+    let state := (snd e (encPair e (encOption ei)))
+    have ask := budget_comp_linear (unwindNext_space (Q := Q) (K := K) (eq := eq)) state.fst'
+    have test := budget_comp_linear (canUnwind_space (K := K) (eb := eb)) state.snd'
+    exact budget_ite test ask
+      (budget_const (encB := encProcViewOutput e er encBool) (.inr false))
 
-/-- A return request invokes exactly the source inverse at the stored port.
-Other reply tags yield the rejection flag. -/
-theorem restoreSourceRecordOnStack_runsTo {S : Type} (r : SourceRecord K)
+/-- Interpret the source returns using a scoped inverse oracle. -/
+def sourceUnwindResult {S : Type} (reply : Call Q K → S → StackReply B K × S) :
+    List (SourceRecord K) → S → Bool × S
+  | [], s => (true, s)
+  | r :: older, s =>
+    let out := reply (unwindRequest r older) s
+    if canUnwind (some out.1) then sourceUnwindResult reply older out.2 else (false, out.2)
+
+/-- The return controller follows the scoped inverses in order and returns the
+shared state at the last attempted inverse. -/
+theorem unwindSourceOnStack_runsTo {S : Type} (records : List (SourceRecord K))
     (reply : Call Q K → S → StackReply B K × S) (s : S) :
-    let k := restoreSourceRecordOnStack (K := K) (eq := eq) (eb := eb)
-    let out := reply (.inr (.inl (selectedReturnQuery r.terminal r.incoming))) s
-    k.RunsTo r reply (k.start r, none) s ((Tour.answerNode (some (decodeMotion out.1))).isSome,
-      out.2) :=
-  (restoreRecordProc (eq := eq) (eb := eb)).runsTo_raw r reply s
+    let k := unwindSourceOnStack (K := K) (eq := eq) (eb := eb)
+    k.RunsTo records reply (k.start records, none) s (sourceUnwindResult reply records s) := by
+  intro k
+  have view (pending : List (SourceRecord K)) (answer : Option (StackReply B K)) :
+      k.view (records, pending, answer) =
+        if canUnwind answer then unwindNext pending else .inr false := rfl
+  have run (pending : List (SourceRecord K)) (answer : Option (StackReply B K)) (s : S) :
+      k.RunsTo records reply (pending, answer) s
+        (if canUnwind answer then sourceUnwindResult reply pending s else (false, s)) := by
+    induction pending generalizing s answer with
+    | nil =>
+      by_cases good : canUnwind answer = true
+      · rw [ite_eq_left good]
+        exact .ret (by rw [view, ite_eq_left good]; rfl)
+      · rw [ite_eq_right good]
+        exact .ret (by rw [view, ite_eq_right good]; rfl)
+    | cons r older ih =>
+      by_cases good : canUnwind answer = true
+      · rw [ite_eq_left good]
+        have save : k.Saves records older (unwindRequest r older) := ⟨r, rfl⟩
+        exact .ask (z := older) (q := unwindRequest r older)
+          (by rw [view, ite_eq_left good]; rfl) save
+          (ih (some (reply (unwindRequest r older) s).1) (reply (unwindRequest r older) s).2)
+      · rw [ite_eq_right good]
+        exact .ret (by rw [view, ite_eq_right good]; rfl)
+  exact run records none s
+
+/-- If the recorded inverse edges pass their guards, consuming the history
+restores the original source and preserves the score word and memory. -/
+theorem unwindSourceOnStack_recovers {C : Type} (F : PairedTimeLayerFamily ea) (a : α)
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (accept : ℕ × Node K → Bool) (records : List (SourceRecord K))
+    (word : ℕ) (memory : C) {x y : ℕ}
+    (hrecover : recoverSourceStack p rounds N root back records y = some x)
+    (hguard : ∀ (r : SourceRecord K) (older : List (SourceRecord K)) parent u v,
+      r :: older <:+ records →
+      TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) = some parent →
+      r.terminal.sourceReturn p rounds N parent back r.incoming u = some v →
+      accept (v, atSource ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩
+        [r.incoming]) = true) :
+    let k := unwindSourceOnStack (K := K) (eq := eq) (eb := eb)
+    let oracle := transitionReply (SourceTour.graph p rounds N root left back F a |>.guardSteps
+      accept)
+    let reply := sourceStackOracle (Q := Q) (B := B) oracle
+    k.RunsTo records reply (k.start records, none) (word, y, memory) (true, word, x, memory) := by
+  intro k oracle reply
+  have restore (pending : List (SourceRecord K)) (suffix : pending <:+ records) (u : ℕ)
+      (h : recoverSourceStack p rounds N root back pending u = some x) :
+      sourceUnwindResult reply pending (word, u, memory) = (true, word, x, memory) := by
+    induction pending generalizing u with
+    | nil =>
+      rw [recoverSourceStack_nil] at h
+      obtain rfl := Option.some.inj h
+      rfl
+    | cons r older ih =>
+      obtain ⟨parent, v, hparent, hmove, hrest⟩ :=
+        (recoverSourceStack_cons_eq_some_iff p rounds N root back r older u x).mp h
+      have guard := hguard r older parent u v suffix hparent hmove
+      have edge := SourceTour.returnStack_reply p rounds N root left back F a accept r older u
+      simp only [hparent, Option.bind_some, hmove, Option.filter_some, guard, ↓reduceIte,
+        Option.elim_some] at edge
+      change ((Tour.answerNode (some (oracle (returnStackQuery r older) u).1)).isSome,
+        (oracle (returnStackQuery r older) u).2) = (true, v) at edge
+      have result := congrArg (fun z : Bool × ℕ => (z.1, word, z.2, memory)) edge
+      let out := reply (unwindRequest r older) (word, u, memory)
+      change (canUnwind (some out.1), out.2) = (true, word, v, memory) at result
+      have ok := congrArg Prod.fst result
+      have regs := congrArg Prod.snd result
+      change canUnwind (some out.1) = true at ok
+      change out.2 = (word, v, memory) at regs
+      change (if canUnwind (some out.1) then sourceUnwindResult reply older out.2
+        else (false, out.2)) = _
+      rw [ite_eq_left ok, regs]
+      exact ih ((List.suffix_cons r older).trans suffix) v hrest
+  have run := unwindSourceOnStack_runsTo (eq := eq) (eb := eb) records reply (word, y, memory)
+  have suffix : records <:+ records := ⟨[], rfl⟩
+  rwa [restore records suffix y hrecover] at run
+
+/-- A suspended inverse retains only the pending suffix and the query. Their
+combined encoding, including one delimiter, is linear in the remaining records. -/
+theorem unwindSourceOnStack_charge :
+    let k := unwindSourceOnStack (K := K) (eq := eq) (eb := eb)
+    ∃ C : ℕ, ∀ {input : List (SourceRecord K)} {z : k.Z} {q : Call Q K},
+      k.Saves input z q →
+      ∃ (r : SourceRecord K) (older : List (SourceRecord K)),
+        q = .inr (.inl (returnStackQuery r older)) ∧
+        (k.enc z).length + 2 * (er q).length + 1 ≤
+          C * (((encPendingSource K) (r :: older)).length + 1) := by
+  intro k
+  obtain ⟨C, hC⟩ := (unwindRequest_space (Q := Q) (K := K) (eq := eq)).length_le
+  refine ⟨2 * C + 1, ?_⟩
+  intro input older q h
+  change List (SourceRecord K) at older
+  change ∃ r, q = unwindRequest r older at h
+  obtain ⟨r, rfl⟩ := h
+  refine ⟨r, older, rfl, ?_⟩
+  have request := Nat.mul_le_mul_left 2 (hC (r, older))
+  simp only [length_encPair, ← Nat.mul_assoc] at request
+  change ((encPendingSource K) older).length + 2 * (er (unwindRequest r older)).length + 1 ≤
+    (2 * C + 1) * ((encList encSourceRecord (r :: older)).length + 1)
+  rw [encList_cons, List.length_append, length_frame, Nat.add_mul, Nat.one_mul]
+  change 2 * (er (unwindRequest r older)).length ≤
+    2 * C * (2 * (encSourceRecord r).length + 1 + ((encPendingSource K) older).length + 1)
+    at request
+  simp only [encPendingSource] at request ⊢
+  omega
+
+/-- The inverse query and its saved local history fit the drop to the product
+row actually selected by the guarded evaluator. -/
+theorem unwindSourceOnStack_paired_charge (p : EstimatorParams) (rounds N depth : ℕ) :
+    let k := unwindSourceOnStack (K := K) (eq := eq) (eb := eb)
+    ∃ C : ℕ, ∀ {root : Context m} {input : List (SourceRecord K)} {z : k.Z} {q : Query K}
+      {tag : ProductVisit.Request K} {child : PairedChild m K},
+      root.ValidGroup → k.Saves input z (.inr (.inl q)) →
+      productRowInput p rounds N depth tag (some (root, q)) = some child →
+      (k.enc z).length + 2 * (er (.inr (.inl q))).length + 1 + C * child.row.clock ≤
+        C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro k
+  obtain ⟨A, hA⟩ := unwindSourceOnStack_charge (K := K) (eq := eq) (eb := eb)
+  obtain ⟨D, hD⟩ := SourceTour.returnStackSite_child_charge (m := m) p rounds N depth K
+  refine ⟨A * D, ?_⟩
+  intro root input z q tag child hroot hsave hchild
+  obtain ⟨r, older, hr, hsize⟩ := hA hsave
+  have he : q = returnStackQuery r older := Sum.inl.inj (Sum.inr.inj hr)
+  subst q
+  have hc : pairedChild (pairedSite p rounds N depth (some (root, returnStackQuery r older)))
+      tag = some child := (Option.filter_eq_some_iff.mp hchild).1
+  have hdrop := Nat.mul_le_mul_left A (hD hroot hc)
+  simp only [Nat.mul_add, ← Nat.mul_assoc] at hdrop
+  have h := Nat.add_le_add_right hsize (A * D * child.row.clock)
+  rw [Nat.mul_add] at h
+  exact h.trans hdrop
 
 include hcall hreply in
 private def backwardOrdinalProc :
@@ -1825,27 +2002,7 @@ private theorem mapRequestFrames_space {R Req Ans P : Type} {e : R ↪ List Bool
     (hrequest : ComputableInSpace request e rq fun r => (e r).length) :
     ComputableInSpace (List.map fun r => ((request r, none) : sys.Frame))
       (encList e) (encList sys.encFrame) fun requests => (encList e requests).length := by
-  let frame (r : R) : sys.Frame := (request r, none)
-  let out := encList sys.encFrame
-  have hf : ComputableInSpace frame e sys.encFrame fun r => (e r).length :=
-    budget_prod hrequest (budget_const none)
-  obtain ⟨C, hC⟩ := hf.length_le
-  have hstep : ComputableInSpace (fun x : List sys.Frame × R => frame x.2 :: x.1)
-      (encPair out e) out fun x => (encPair out e x).length :=
-    budget_cons (budget_comp_linear hf (snd out e)) (fst out e)
-  have hg (r : R) (tail : List sys.Frame) :
-      (out (frame r :: tail)).length ≤ (out tail).length + (2 * C + 1) * ((e r).length + 1) := by
-    have hc : 2 * (sys.encFrame (frame r)).length ≤ 2 * C * ((e r).length + 1) := by
-      simpa only [Nat.mul_assoc] using Nat.mul_le_mul_left 2 (hC r)
-    simp only [out, encList_cons, List.length_append, length_frame, Nat.add_mul, Nat.one_mul]
-    omega
-  refine (budget_foldr hstep hg (budget_id (.refl _)) (budget_const [])).of_enc_eq ?_
-  intro frames
-  induction frames with
-  | nil => rfl
-  | cons r frames ih =>
-    simp only [List.foldr_cons, List.map_cons]
-    exact congrArg (fun tail => out (frame r :: tail)) (out.injective ih)
+  exact budget_listMap (budget_prod hrequest (budget_const none)) (budget_id (.refl _))
 
 private abbrev scopeRequest (r : ForwardTerminal.Request capacity) :
     OrdinalStack.Request capacity := .inr (.inr (.inl (.inl r)))

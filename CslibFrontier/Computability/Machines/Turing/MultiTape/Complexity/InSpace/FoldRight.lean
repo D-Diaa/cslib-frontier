@@ -154,4 +154,30 @@ theorem budget_foldr {step : δ → β → β} {l : α → List δ} {init : α �
   exact budget_foldr_prefix hstep hl hi (fun x i _ => hstate (l x).reverse (init x) i)
     (hi.length_le.add ((budget_listReverse hl).length_le.const_mul C))
 
+/-- Applying a linear-space transformation to each encoded element fits in the
+budget for the original list. -/
+theorem budget_listMap {f : δ → β} {l : α → List δ}
+    (hf : ComputableInSpace f encD encB fun d => (encD d).length)
+    (hl : ComputableInSpace l enc (encList encD) S) :
+    ComputableInSpace (fun x => (l x).map f) enc (encList encB) S := by
+  let out := encList encB
+  have step : ComputableInSpace (fun x : List β × δ => f x.2 :: x.1)
+      (encPair out encD) out fun x => (encPair out encD x).length :=
+    budget_cons (budget_comp_linear hf (snd out encD)) (fst out encD)
+  obtain ⟨C, hC⟩ := hf.length_le
+  have grow (d : δ) (tail : List β) :
+      (out (f d :: tail)).length ≤ (out tail).length + (2 * C + 1) * ((encD d).length + 1) := by
+    have hc := Nat.mul_le_mul_left 2 (hC d)
+    change 2 * (encB (f d)).length ≤ 2 * (C * ((encD d).length + 1)) at hc
+    rw [← Nat.mul_assoc] at hc
+    simp only [out, length_encList_cons, Nat.add_mul, Nat.one_mul]
+    omega
+  refine (budget_foldr step grow hl (budget_const [])).of_enc_eq ?_
+  intro x
+  induction l x with
+  | nil => rfl
+  | cons d tail ih =>
+    simp only [List.foldr_cons, List.map_cons]
+    exact congrArg (fun rs => out (f d :: rs)) (out.injective ih)
+
 end Turing.MultiTapeTM.ComputableInSpace

@@ -2538,7 +2538,7 @@ example :
       | .inr none, x => (.inr ⟨[], none⟩, x)
     let body := Stack.sourceDescentOnStack id (budget_id (.refl _)) some
       (budget_optionSome (budget_id (.refl _))) 0 1
-    let undo := Stack.restoreSourceRecordOnStack
+    let undo := Stack.unwindSourceOnStack
       (eq := OrdinalStack.encRequest 3) (eb := OrdinalStack.encReply 3) (K := 3)
     let k := Stack.prepareSourceOnStack id (budget_id (.refl _)) some
       (budget_optionSome (budget_id (.refl _))) 0 1
@@ -2546,7 +2546,7 @@ example :
       k.RunsTo child (reply (some 8)) (k.start child, none) 4 (some (.inl ⟨0, 8⟩), 4) ∧
       k.RunsTo child (reply none) (k.start child, none) 4 (none, 4) ∧
       body.RunsTo child descend (body.start child, none) 4 (⟨[inner, outer], none⟩, 16) ∧
-      undo.RunsTo outer (reply (some 4)) (undo.start outer, none) 11 (true, 4) := by
+      undo.RunsTo [outer] (reply (some 4)) (undo.start [outer], none) 11 (true, 4) := by
   intro child reply inner outer descend body undo k
   have productRun : k.RunsTo child (reply (some 4)) (k.start child, none) 4
       (some (.inr outer), 11) := by
@@ -2587,4 +2587,43 @@ example :
       rw [Stack.sourceDescentResult, hchild]
       rfl
     rwa [result] at entered
-  · exact Stack.restoreSourceRecordOnStack_runsTo outer (reply (some 4)) 11
+  · have run := Stack.unwindSourceOnStack_runsTo (eq := OrdinalStack.encRequest 3)
+      (eb := OrdinalStack.encReply 3) [outer] (reply (some 4)) 11
+    have result : Stack.sourceUnwindResult (reply (some 4)) [outer] 11 = (true, 4) := by
+      decide +kernel
+    rwa [result] at run
+
+open ForwardTerminal Turing.MultiTapeTM Cslib.Complexity SourceTour.GuardedMotion in
+-- The first inverse needs both addresses to reconstruct its owner.
+-- The second inverse receives only the outer record and its own saved port.
+example :
+    let inner : SourceRecord 3 := ⟨⟨1, 13⟩, none⟩
+    let outer : SourceRecord 3 := ⟨⟨0, 4⟩, some 2⟩
+    let reply (reject : Bool) : Stack.Call Unit 3 → ℕ × ℕ × Bool →
+        Stack.StackReply Unit 3 × ℕ × ℕ × Bool
+      | .inr (.inl (.pre (.motion (.source o)) (.entry none))), (w, x, c) =>
+        if !reject && decide (o.stack = [inner.terminal, outer.terminal]) then
+          (Stack.motionReply (some (.inr (.source o [none]))), w, x - 5, c)
+        else (Stack.motionReply none, w, x, c)
+      | .inr (.inl (.pre (.motion (.source o)) (.entry (some i)))), (w, x, c) =>
+        if i = 2 ∧ o.stack = [outer.terminal] then
+          (Stack.motionReply (some (.inr (.source o [some i]))), w, x - 7, c)
+        else (Stack.motionReply none, w, x, c)
+      | _, s => (Stack.motionReply none, s)
+    let k := Stack.unwindSourceOnStack (K := 3) (eq := encUnit) (eb := encUnit)
+    let records := [inner, outer]
+    let live := (99, 16, true)
+    k.RunsTo records (reply false) (k.start records, none) live (true, 99, 4, true) ∧
+      k.RunsTo records (reply true) (k.start records, none) live (false, live) := by
+  intro inner outer reply k records live
+  have success := Stack.unwindSourceOnStack_runsTo (eq := encUnit) (eb := encUnit)
+    records (reply false) live
+  have reject := Stack.unwindSourceOnStack_runsTo (eq := encUnit) (eb := encUnit)
+    records (reply true) live
+  have hsuccess : Stack.sourceUnwindResult (reply false) records live = (true, 99, 4, true) := by
+    decide +kernel
+  have hreject : Stack.sourceUnwindResult (reply true) records live = (false, live) := by
+    decide +kernel
+  rw [hsuccess] at success
+  rw [hreject] at reject
+  exact ⟨success, reject⟩
