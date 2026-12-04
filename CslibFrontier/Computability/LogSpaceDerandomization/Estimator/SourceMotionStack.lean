@@ -1169,12 +1169,163 @@ private theorem addressOrZero_space :
   (budget_optionGetD (⟨0, 0⟩ : TerminalFrame)
     (budget_id (enc := encOption encTerminalFrame) (.refl _))).of_enc_eq fun _ => rfl
 
+private def prepareSelectedUsing {P Q' B' : Type} {ep : P ↪ List Bool}
+    {eq' : Q' ↪ List Bool} {eb' : B' ↪ List Bool} (m K : ℕ)
+    (probe : Proc ep eq' eb' (encProbeChoice K)) (selected : P → Option TerminalFrame)
+    (hselected : ComputableInSpace selected ep (encOption encTerminalFrame)
+      fun x => (ep x).length) :
+    Proc ep eq' eb' (encPreparedSource K) :=
+  let check := budget_comp_linear (preparesChild_space m) hselected
+  (probe.guard none check).map (fun x => preparedSource m (selected x.1) x.2)
+    (budget_comp_linear (preparedSource_space m K)
+      (budget_prod (budget_comp_linear hselected (fst _ _)) (snd _ _)))
+
 private def prepareSelectedProc (m K : ℕ) :
     Proc (encOption encTerminalFrame) (encCall eq K) (encStackReply eb K)
       (encPreparedSource K) :=
   let probe := (entryOnStackProc eq eb K).comap addressOrZero addressOrZero_space
-  let guarded := probe.guard none (preparesChild_space m)
-  guarded.map (fun x => preparedSource m x.1 x.2) (preparedSource_space m K)
+  prepareSelectedUsing m K probe id (budget_id (.refl _))
+
+/-- Frame the optional selected descriptor before the entered source records,
+with the most recent record first. -/
+abbrev encActiveSourceSelection (K : ℕ) :=
+  encPair (encOption encTerminalFrame) (encPendingSource K)
+
+private def activeEntrySite {K : ℕ}
+    (selection : Option TerminalFrame × List (SourceRecord K)) :
+    TerminalFrame × List TerminalFrame :=
+  (addressOrZero selection.1, selection.2.map SourceRecord.terminal)
+
+private theorem activeEntrySite_space (K : ℕ) :
+    ComputableInSpace activeEntrySite (encActiveSourceSelection K) encScopedEntryInput
+      fun x => (encActiveSourceSelection K x).length :=
+  budget_prod (budget_comp_linear addressOrZero_space (fst _ _))
+    (budget_listMap (encSourceRecord_terminal_budget (budget_id (.refl _))) (snd _ _))
+
+private def prepareActiveSourceProc (m K : ℕ) :
+    Proc (encActiveSourceSelection K) (encQuery K) (encAnswer K) (encPreparedSource K) :=
+  let probe := (scopedSelectedEntryProc K).comap activeEntrySite (activeEntrySite_space K)
+  prepareSelectedUsing m K probe Prod.fst (fst _ _)
+
+/-- Decide the next source action from one selected descriptor. A recursive
+entry uses only the entered trail and returns a record with the actual reverse
+port. Exact descriptors are returned at the original cursor without a call. -/
+def prepareActiveSourceOnStack {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    (m K : ℕ) :
+    RawProc (encActiveSourceSelection K) (encCall eq K) (encStackReply eb K)
+      (encPreparedSource K) :=
+  motionOnStack (prepareActiveSourceProc m K).raw id (budget_id (.refl _))
+
+/-- Selection leaves the source registers untouched if no descriptor is present
+or the descriptor is exact. A recursive descriptor uses the scoped port scan;
+only a successful probe produces a record to push on the active trail. -/
+theorem prepareActiveSourceOnStack_runsTo {Q B C : Type}
+    {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {K : ℕ} (m : ℕ)
+    (selection : Option TerminalFrame × List (SourceRecord K))
+    (oracle : Query K → ℕ → Answer K × ℕ) (word x : ℕ) (memory : C) :
+    let k := prepareActiveSourceOnStack (eq := eq) (eb := eb) m K
+    let out := selection.1.elim (none, x) fun f =>
+      if (DescriptorTerminal.kindAt m f.descriptor).isSome then
+        let move := ((scopedSelectedEntryProc K).script
+          (f, selection.2.map SourceRecord.terminal)).run oracle x
+        (move.1.map fun token => .inr ⟨f, token⟩, move.2)
+      else (some (.inl f), x)
+    k.RunsTo selection (sourceStackOracle (Q := Q) (B := B) oracle)
+      (k.start selection, none) (word, x, memory) (out.1, word, out.2, memory) := by
+  intro k out
+  let core := prepareActiveSourceProc m K
+  have result : (core.script selection).run oracle x = out := by
+    dsimp only [core, prepareActiveSourceProc, prepareSelectedUsing]
+    rw [Proc.script_map, Script.run_bind, Proc.run_guard]
+    rcases selection with ⟨_ | f, older⟩
+    · rfl
+    · by_cases recursive : (DescriptorTerminal.kindAt m f.descriptor).isSome = true
+      · simp [out, preparesChild, recursive, Proc.script_comap, activeEntrySite, addressOrZero,
+          preparedSource, Script.run_ret]
+      · simp [out, preparesChild, recursive, preparedSource, Script.run_ret]
+  have run := core.runsTo_raw selection oracle x
+  rw [result] at run
+  rcases out with ⟨answer, y⟩
+  exact motionOnStack_runsTo (budget_id (.refl _)) run
+
+/-- An accepted recursive selection returns an entered record that can be used
+immediately as the head of the active trail. That trail replays to the shorter
+child row. Its inverse recovers the source using the returned port. -/
+theorem prepareActiveSourceOnStack_enters {Q B C : Type}
+    {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {m K : ℕ}
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α)
+    (motion : PairedRowMotion m K) (accept : ℕ × Node K → Bool)
+    (r : SourceRecord K) (older : List (SourceRecord K)) (word x y : ℕ) (memory : C)
+    {owner : Context m} {row : Row m} (hrow : owner.row = some row)
+    (hkind : (DescriptorTerminal.kindAt m r.terminal.descriptor).isSome = true)
+    (hreplay : TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) = some owner)
+    (hmove : r.terminal.sourceEntry p rounds N owner motion.left x = some (r.incoming, y))
+    (hguard : accept (x, atSource
+      ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩ [r.incoming]) = true) :
+    let k := prepareActiveSourceOnStack (eq := eq) (eb := eb) m K
+    let tour := (graph p rounds N root motion.left motion.back F input).guardSteps accept
+    let oracle := sourceStackOracle (Q := Q) (B := B) (transitionReply tour)
+    let selected := (some r.terminal, older)
+    let source := atSource ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩ [r.incoming]
+    k.RunsTo selected oracle (k.start selected, none) (word, x, memory)
+        (some (.inr r), word, y, memory) ∧
+      (∃ call : Desc.TerminalReadCall m,
+        TerminalFrame.replay p rounds N root ((r :: older).map SourceRecord.terminal) =
+          some {owner with row := some (Row.ofCall call.row)} ∧
+        call.row.clock + r.terminal.slack row.query ≤ row.query.budget) ∧
+      oracle (.inr (.inl (returnStackQuery r older))) (word, y, memory) =
+        (motionReply (some (.inr source)), word, x, memory) := by
+  intro k tour oracle selected source
+  have move := run_scopedSelectedEntry p rounds N root motion.left motion.back F input accept
+    r.terminal (older.map SourceRecord.terminal) x
+  simp only [hreplay, Option.bind_some, hmove, Option.filter_some, hguard, ↓reduceIte,
+    Option.elim_some] at move
+  have run := prepareActiveSourceOnStack_runsTo (eq := eq) (eb := eb)
+    m selected (transitionReply tour) word x memory
+  have undo := (r.terminal.sourceEntry_eq_some_iff p rounds N owner motion.left motion.back
+    motion.left_eq_some_iff).mp hmove
+  have reply := returnStack_reply p rounds N root motion.left motion.back F input accept r older y
+  simp only [hreplay, Option.bind_some, undo, Option.filter_some, hguard, ↓reduceIte,
+    Option.elim_some] at reply
+  obtain ⟨call, read, clock⟩ := TerminalFrame.sourceEntry_child p rounds N hrow hmove
+  refine ⟨?_, ⟨call, TerminalFrame.replay_cons_of_read p rounds N root hreplay read, clock⟩, ?_⟩
+  · rcases r with ⟨f, token⟩
+    simpa only [selected, Option.elim_some, hkind, ↓reduceIte, tour, move, Option.map_some]
+      using run
+  · change (cursorOracle C (transitionReply tour) (returnStackQuery r older)
+      (word, y, memory)).map motionReply id = _
+    simp only [cursorOracle, tour, source, reply, Prod.map_apply, id_eq]
+
+/-- Reusing the guarded selection and result mapping adds no live fields to a
+paired entry's saved frame. Its request and child's clock share the same root
+clock bound as the scoped port scan. -/
+theorem prepareActiveSourceOnStack_paired_charge {Q B : Type}
+    {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {m K : ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) :
+    let k := prepareActiveSourceOnStack (eq := eq) (eb := eb) m K
+    ∃ C : ℕ, ∀ {root : Context m} {site : Option TerminalFrame × List (SourceRecord K)}
+      {z : k.Z} {q : Query K} {tag : ProductVisit.Request K} {child : PairedChild m K},
+      root.ValidGroup → k.Saves site z (.inr (.inl q)) →
+      productRowInput p rounds N depth tag (some (root, q)) = some child →
+      (k.enc z).length + 2 * (encCall eq K (.inr (.inl q))).length + 1 + C * child.row.clock ≤
+        C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro k
+  let core := scopedSelectedEntryOnStack (eq := eq) (eb := eb) K
+  obtain ⟨C, charge⟩ := scopedSelectedEntryOnStack_paired_charge (eq := eq) (eb := eb)
+    (m := m) (K := K) p rounds N depth
+  refine ⟨C, ?_⟩
+  intro root site z q tag child valid saved target
+  obtain ⟨raw, hraw, tagged⟩ : ∃ raw,
+      (prepareActiveSourceProc m K).Saves site z raw ∧
+        (.inr (.inl q) : Call Q K) = sourceCall raw := saved
+  have probe : (scopedSelectedEntryProc K).Saves (activeEntrySite site) z raw := by
+    change (if preparesChild m site.1 then _ else False) at hraw
+    split at hraw
+    · exact hraw
+    · contradiction
+  have frame : core.Saves (activeEntrySite site) z (.inr (.inl q)) := ⟨raw, probe, tagged⟩
+  exact charge valid frame target
 
 private def prepareSelectedStep :
     Proc (encSelectedAddress m K) er ei (encPreparedSource K) :=
@@ -1211,7 +1362,8 @@ private theorem prepareSelectedProc_run {S : Type} (child : PairedChild m K)
       (fun r => (readMotion r).getD none) id
     ((prepareSelectedStep (eq := eq) (eb := eb)).script (child, f)).run reply s =
       selectedEntryResult m oracle f s := by
-  rw [prepareSelectedStep, Proc.script_comap, prepareSelectedProc, Proc.script_map,
+  rw [prepareSelectedStep, Proc.script_comap, prepareSelectedProc, prepareSelectedUsing,
+    Proc.script_map,
     Script.run_bind, Proc.run_guard]
   cases f with
   | none => rfl

@@ -3195,7 +3195,8 @@ def TerminalFrame.Replays (p : EstimatorParams) (rounds N : ℕ) (root : Context
     (frames : List TerminalFrame) : Prop :=
   ∃ c, replay p rounds N root frames = some c
 
-private theorem TerminalFrame.replay_cons_of_read (p : EstimatorParams) (rounds N : ℕ)
+/-- Extending a replayed trail with one checked read selects that read's child row. -/
+theorem TerminalFrame.replay_cons_of_read (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) {frames : List TerminalFrame} {f : TerminalFrame} {parent : Context m}
     {call : Desc.TerminalReadCall m} (hp : replay p rounds N root frames = some parent)
     (ht : f.read p rounds N parent = some call) :

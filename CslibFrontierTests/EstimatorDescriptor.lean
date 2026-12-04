@@ -1662,7 +1662,7 @@ example :
 
 open ForwardTerminal Cslib.Probability in
 -- Two product descents reduce the clock from seven to three and then to one.
--- The inner query's group lag is valid only after the outer descent.
+-- Replaying an entered outer record follows its right child, where the second product rejects.
 example :
     let p : EstimatorParams := { params with walk := 0 }
     let hdim : 1 ≤ 4 := by decide
@@ -1695,7 +1695,15 @@ example :
     let clock trace := ((replay trace).bind (·.1.query)).map KeptVisitInput.budget
     let one : List (SourceTour.PairedStack.Request 3) := [.inr .left, .inl q]
     let two : List (SourceTour.PairedStack.Request 3) := [.inr .left, .inl q']
-    clock one = some 3 ∧ clock two = none ∧ clock (two ++ one) = some 1 ∧
+    let innerEntry : SourceTour.Query 3 := SourceTour.scopedEntryQuery
+      ⟨1, D.toNat 2 2⟩ outer.stack (some 2)
+    let right := (TerminalFrame.replay p 3 2 root outer.stack).bind Context.row
+    let rightBin := right.any fun r => match r.task.kind with
+      | .bin => r.query.budget == 3
+      | _ => false
+    rightBin = true ∧
+      clock one = some 3 ∧ clock two = none ∧ clock (two ++ one) = some 1 ∧
+      clock [.inr .left, .inl innerEntry] = none ∧
       (replay [.inr .source, .inl q]).isNone = true ∧
       (replay [.inl q, .inl q]).isNone = true := by
   decide
@@ -2556,6 +2564,41 @@ example :
         (some (some 2), 6) ∧
       ((SourceTour.scopedSelectedEntryProc 3).script (inner, [])).run oracle 5 = (none, 5) := by
   decide +kernel
+
+open ForwardTerminal Turing.MultiTapeTM Cslib.Complexity SourceTour.GuardedMotion in
+-- A recursive selection pushes the port returned for the replayed owner.
+-- The exact branch bypasses even the administrative requests of the scan.
+example :
+    let inner : TerminalFrame := ⟨1, 4⟩
+    let outer : SourceRecord 3 := ⟨⟨0, 4⟩, some 1⟩
+    let leaf : TerminalFrame := ⟨0, 8⟩
+    let oracle : SourceTour.Query 3 → ℕ → SourceTour.Answer 3 × ℕ
+      | .step (.source o [some port]), x =>
+        if o.stack = [inner, outer.terminal] ∧ port = 2 then
+          (some (.inr (.motion (.source o))), x + 7)
+        else (none, x)
+      | .step (.source _ [none]), x => (none, x)
+      | .nop, x => (none, x)
+      | _, x => (none, x + 100)
+    let k := Stack.prepareActiveSourceOnStack (eq := encUnit) (eb := encUnit) 3 3
+    k.RunsTo (some inner, [outer]) (Stack.sourceStackOracle oracle)
+        (k.start (some inner, [outer]), none) (9, 4, true)
+        (some (.inr ⟨inner, some 2⟩), 9, 11, true) ∧
+      k.RunsTo (some leaf, [outer]) (Stack.sourceStackOracle (fun _ x => (none, x + 100)))
+        (k.start (some leaf, [outer]), none) (9, 4, true) (some (.inl leaf), 9, 4, true) := by
+  intro inner outer leaf oracle k
+  constructor
+  · have kind : (DescriptorTerminal.kindAt 3 inner.descriptor).isSome = true := by decide
+    have move : ((SourceTour.scopedSelectedEntryProc 3).script (inner, [outer.terminal])).run
+        oracle 4 = (some (some 2), 11) := by decide +kernel
+    simpa only [Prod.fst, Prod.snd, Option.elim_some, List.map_cons, List.map_nil, kind,
+      ↓reduceIte, move, Option.map_some] using
+      Stack.prepareActiveSourceOnStack_runsTo (eq := encUnit) (eb := encUnit)
+        3 (some inner, [outer]) oracle 9 4 true
+  · have kind : (DescriptorTerminal.kindAt 3 leaf.descriptor).isSome = false := by decide
+    simpa only [Prod.fst, Prod.snd, Option.elim_some, kind, Bool.false_eq_true, ↓reduceIte] using
+      Stack.prepareActiveSourceOnStack_runsTo (eq := encUnit) (eb := encUnit)
+        3 (some leaf, [outer]) (fun _ x => (none, x + 100)) 9 4 true
 
 open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
