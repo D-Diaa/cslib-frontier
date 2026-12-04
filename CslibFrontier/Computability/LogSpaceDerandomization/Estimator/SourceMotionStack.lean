@@ -9030,7 +9030,7 @@ theorem terminalContour_forward_total (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤
     let params : Context m × ContourCommand K := (initial, .forward port)
     let source := (x, TerminalState.select (.start port))
     ∃ sink height before after,
-      g.Reach source sink ∧ g.step sink = none ∧
+      g.Reach source sink ∧ g.step sink = none ∧ g.Below height sink ∧
       g.marks true height sink = before ++ source :: after ∧
       proc.RunsTo params (terminalGraphReply p rounds N F a resolve accept motion root)
         (proc.start params, none) x
@@ -9046,7 +9046,7 @@ theorem terminalContour_forward_total (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤
     terminalGraph_hasBelow p rounds N root resolve accept motion F a sink
   obtain ⟨before, after, split, run⟩ := terminalContour_forward_runsTo p rounds N depth F a
     resolve accept motion hN hdepth initial x port sink height legal below halt reaches
-  exact ⟨sink, height, before, after, reaches, halt, split, run⟩
+  exact ⟨sink, height, before, after, reaches, halt, below, split, run⟩
 
 /-- In a column that fits, using the position returned by the forward
 command recovers both the original source port and cursor. -/
@@ -9064,6 +9064,7 @@ theorem terminalContour_roundTrip_runsTo (hN : 0 < N) (hdepth : 20 + 8 * rounds 
       let forward : Context m × ContourCommand K := (initial, .forward port)
       let backward : Context m × ContourCommand K :=
         (initial, .backward ⟨position.val, position.isLt.trans (Nat.lt_succ_self K)⟩)
+      (g.marks true (clock + clock + 4) sink).reverse[position.val]? = some source ∧
       proc.RunsTo forward reply (proc.start forward, none) x (some (.inl position.val), y) ∧
       proc.RunsTo backward reply (proc.start backward, none) y (some (.inr source.2), x) := by
   intro root graph clock proc reply source sink reaches fits
@@ -9093,7 +9094,180 @@ theorem terminalContour_roundTrip_runsTo (hN : 0 < N) (hdepth : 20 + 8 * rounds 
     else (none, y)) at backward
   rw [ite_eq_left ⟨fits, final⟩] at forward
   rw [ite_eq_left fits, atPosition, Option.elim_some] at backward
-  exact ⟨⟨after.length, position_lt⟩, forward, backward⟩
+  exact ⟨⟨after.length, position_lt⟩, atPosition, forward, backward⟩
+
+/-- The two traversal commands define the same partial matching of source and
+target ports. In each direction the returned port is the inverse argument. -/
+theorem terminalContour_inverse (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (x y : ℕ) (port position : Fin K) :
+    let root := replayRoot rounds depth initial
+    let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+    let reply := terminalGraphReply p rounds N F a resolve accept motion root
+    let forParams : Context m × ContourCommand K := (initial, .forward port)
+    let backParams : Context m × ContourCommand K :=
+      (initial, .backward ⟨position.val, position.isLt.trans (Nat.lt_succ_self K)⟩)
+    proc.RunsTo forParams reply (proc.start forParams, none) x (some (.inl position.val), y) ↔
+      proc.RunsTo backParams reply (proc.start backParams, none) y
+        (some (.inr (.select (.start port))), x) := by
+  intro root proc reply forParams backParams
+  let g := terminalGraph p rounds N root resolve accept motion F a
+  let source := (x, TerminalState.select (.start port))
+  let target := (y, TerminalState.complete ([] : List (SourceRecord K)))
+  let clock := TerminalFrame.stackClock p rounds N root []
+  let starts := g.marks true (clock + clock + 4) target
+  have targetBelow : g.Below (clock + clock + 4) target :=
+    terminalGraph_complete_below p rounds N root resolve accept motion F a y []
+  have backSpec := terminalContour_backward_runsTo p rounds N depth F a resolve accept motion
+    hN hdepth initial y ⟨position.val, position.isLt.trans (Nat.lt_succ_self K)⟩
+  change proc.RunsTo backParams reply (proc.start backParams, none) y
+    (if starts.length ≤ K then
+      starts.reverse[position.val]?.elim (none, y) (fun u => (some (.inr u.2), u.1))
+    else (none, y)) at backSpec
+  constructor
+  · intro moved
+    obtain ⟨sink, height, _, _, reaches, _, below, _, specification⟩ :=
+      terminalContour_forward_total p rounds N depth F a resolve accept motion
+        hN hdepth initial x port
+    have agrees := specification.unique moved
+    change (if (g.marks true height sink).length ≤ K ∧ g.final sink.2 = true then
+      _ else (none, x)) = _ at agrees
+    split at agrees
+    · rename_i fits
+      have finalNode : sink.2 = .complete [] := by
+        have final := fits.2
+        rcases sink with ⟨_, k⟩
+        cases k with
+        | complete records => cases records <;> first | rfl | cases final
+        | select _ | exact _ _ | arrived _ _ _ => cases final
+      have same : sink = target := Prod.ext (congrArg Prod.snd agrees) finalNode
+      subst sink
+      have heights : g.marks true height target = starts := by
+        rcases le_total height (clock + clock + 4) with lesser | greater
+        · exact (below.marks_eq lesser true).symm
+        · exact targetBelow.marks_eq greater true
+      have withinCap : starts.length ≤ K := heights ▸ fits.1
+      obtain ⟨j, _, forward, backward⟩ :=
+        terminalContour_roundTrip_runsTo p rounds N depth F a resolve accept motion
+          hN hdepth initial x y port reaches withinCap
+      have indices := congrArg Prod.fst (forward.unique moved)
+      have samePort : j = position := by
+        simpa only [Option.some.injEq, Sum.inl.injEq, Fin.val_inj] using indices
+      subst j
+      exact backward
+    · cases agrees
+  · intro moved
+    have agrees := backSpec.unique moved
+    split at agrees
+    · rename_i fits
+      cases found : starts.reverse[position.val]? with
+      | none =>
+        simp only [found, Option.elim_none] at agrees
+        cases agrees
+      | some u =>
+        simp only [found, Option.elim_some, Prod.mk.injEq, Option.some.injEq, Sum.inr.injEq]
+          at agrees
+        have same : u = source := Prod.ext agrees.2 agrees.1
+        subst u
+        have mem : source ∈ starts := by
+          rw [← List.mem_reverse]
+          exact List.mem_of_getElem? found
+        have sound := terminalGraph_sound p rounds N root resolve accept motion F a
+        have legal := terminalLegal_complete_nil p rounds N root F.dIn (K := K)
+        have reaches := (sound.mem_marks legal trivial mem).2.2.2
+        obtain ⟨j, atJ, forward, _⟩ :=
+          terminalContour_roundTrip_runsTo p rounds N depth F a resolve accept motion
+            hN hdepth initial x y port reaches fits
+        have nd : starts.reverse.Nodup :=
+          List.nodup_reverse.mpr (sound.nodup_marks (b := true) legal trivial targetBelow)
+        have samePort : j = position := by
+          apply Fin.ext
+          exact (nd.getElem?_inj (List.getElem?_eq_some_iff.1 atJ).1).1 (atJ.trans found.symm)
+        subst j
+        exact forward
+    · cases agrees
+
+private def contourMoveRun (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (dir : Bool) (port : Fin K) (cursor : ℕ) (out : Fin K × ℕ) : Prop :=
+  let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+  let root := replayRoot rounds depth initial
+  let reply := terminalGraphReply p rounds N F a resolve accept motion root
+  let command := if dir then ContourCommand.forward port
+    else .backward ⟨port.val, port.isLt.trans (Nat.lt_succ_self K)⟩
+  let params := (initial, command)
+  let answer := if dir then Sum.inl out.1.val else .inr (.select (.start out.1))
+  proc.RunsTo params reply (proc.start params, none) cursor (some answer, out.2)
+
+private theorem contourMoveRun_unique (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {initial : Context m} {dir : Bool} {port : Fin K} {cursor : ℕ} {u v : Fin K × ℕ}
+    (hu : contourMoveRun p rounds N depth F a resolve accept motion hN hdepth
+      initial dir port cursor u)
+    (hv : contourMoveRun p rounds N depth F a resolve accept motion hN hdepth
+      initial dir port cursor v) : u = v := by
+  unfold contourMoveRun at hu hv
+  have eq := hu.unique hv
+  apply Prod.ext
+  · have ans := Option.some.inj (congrArg Prod.fst eq)
+    cases dir
+    · exact State.start.inj (TerminalState.select.inj (Sum.inr.inj ans))
+    · exact Fin.ext (Sum.inl.inj ans)
+  · exact congrArg (fun r : Option (ℕ ⊕ TerminalState K) × ℕ => r.2) eq
+
+private noncomputable def contourMove (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (dir : Bool) (port : Fin K) (cursor : ℕ) : Option (Fin K × ℕ) := by
+  classical
+  exact if h : ∃ out, contourMoveRun p rounds N depth F a resolve accept motion hN hdepth
+        initial dir port cursor out then some (Classical.choose h) else none
+
+private theorem contourMove_eq_some (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (dir : Bool) (port : Fin K) (cursor : ℕ) (out : Fin K × ℕ) :
+    contourMove p rounds N depth F a resolve accept motion hN hdepth initial dir port cursor =
+      some out ↔ contourMoveRun p rounds N depth F a resolve accept motion hN hdepth
+        initial dir port cursor out := by
+  unfold contourMove
+  split
+  · rename_i h
+    have chosen := Classical.choose_spec h
+    rw [Option.some.injEq]
+    exact ⟨fun eq => eq ▸ chosen, fun run =>
+      contourMoveRun_unique p rounds N depth F a resolve accept motion hN hdepth chosen run⟩
+  · rename_i h
+    refine ⟨?_, fun run => (h ⟨out, run⟩).elim⟩
+    intro eq
+    cases eq
+
+/-- Turn the terminal traversal with specified elementary replies into a
+reversible row motion. Each row supplies the initial context for both
+directions. The caller still supplies the lower row motion used by the
+terminal graph. -/
+noncomputable def terminalPairedRowMotion (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : RowCallData m → Context m) : PairedRowMotion m K where
+  move row := contourMove p rounds N depth F a resolve accept motion hN hdepth (initial row)
+  inverse row dir i j x y := by
+    rw [contourMove_eq_some, contourMove_eq_some]
+    cases dir
+    · exact (terminalContour_inverse p rounds N depth F a resolve accept motion
+        hN hdepth (initial row) y x j i).symm
+    · exact terminalContour_inverse p rounds N depth F a resolve accept motion
+        hN hdepth (initial row) x y i j
+
+/-- A successful terminal row move is exactly a traversal run returning
+the corresponding port and cursor. -/
+theorem terminalPairedRowMotion_eq_some (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : RowCallData m → Context m) (row : RowCallData m)
+    (dir : Bool) (i j : Fin K) (x y : ℕ) :
+    let paired := terminalPairedRowMotion p rounds N depth F a resolve accept motion
+      hN hdepth initial
+    let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+    let root := replayRoot rounds depth (initial row)
+    let reply := terminalGraphReply p rounds N F a resolve accept motion root
+    let command := if dir then ContourCommand.forward i
+      else .backward ⟨i.val, i.isLt.trans (Nat.lt_succ_self K)⟩
+    let params := (initial row, command)
+    let answer := if dir then Sum.inl j.val else .inr (.select (.start j))
+    paired.move row dir i x = some (j, y) ↔
+      proc.RunsTo params reply (proc.start params, none) x (some answer, y) :=
+  contourMove_eq_some p rounds N depth F a resolve accept motion hN hdepth
+    (initial row) dir i x (j, y)
 
 end TerminalContourSemantics
 
