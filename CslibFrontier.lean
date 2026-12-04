@@ -5581,6 +5581,7 @@ public import CslibFrontier.Algorithms.ShortestPaths.Power
 public import CslibFrontier.DataStructure.Dictionary.CellProbe.LowerBound.TargetFiber
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Gaussian.PairBound
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Composition
+public import CslibFrontier.Crypto.Protocols.SecretSharing.VisualCrypto
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.GridStar
 public import CslibFrontier.Crypto.Computational.MLDSA.ProgrammedContinuation
 public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.ManinTwist
