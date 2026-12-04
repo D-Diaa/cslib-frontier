@@ -2261,6 +2261,25 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
       rootPorts (.undo 1) [phase, parent reverse] = some (0, 1) ∧
       rootPorts .left [phase, parent reverse] = none ∧
       rootPorts (.undo 1) [parent reverse, phase] = none ∧
+    let shared := Stack.ActiveTrail.withTerminalEvaluator sys
+      (fun _ => root) (budget_const root)
+      (fun (_, _, site) => site) (snd ep (encPair (SourceTour.encQuery 3)
+        (encOption (SourceTour.encMotionSite 3 3)))).snd'
+      rowCall (budget_sumInr (budget_sumInr (budget_sumInl (budget_id (.refl _)))))
+      (Sum.elim (fun _ => none) some)
+      (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _))))
+      p 3 2 44 F (by decide) (by decide)
+    let pairStack (q : SourceTour.Query 3) : List shared.Frame :=
+      [(.inl (.inr (.inr .move)), none), (.inl (.inr (.inl q)), none)]
+    let productBody (tag : ProductVisit.Request 3) (waiting : List shared.Frame) :=
+      shared.body (((((.inl (Stack.productCall tag), none), none), waiting), live), ())
+    let requested (tag : ProductVisit.Request 3) (q : SourceTour.Query 3) :=
+      (productBody tag (pairStack q)).1.map (fun (_, request) => request.1) id
+    requested .left paired = .inl (.inr (.inr (.forward 0))) ∧
+      requested .left reverse = .inl (.inr (.inr (.backward 2))) ∧
+      requested (.undo 1) reverse = .inl (.inr (.inr (.forward 1))) ∧
+      productBody .left (pairStack paired).reverse =
+        (.inr (.inl (Stack.productReply (.inr (.inl false)))), live) ∧
     let marked := ScoreTerminalTour.Request.pre (.motion target) (.motion i)
     SourceTour.scoredMotionQuery marked = none ∧
       SourceTour.scoredMotionQuery (.pre (.motion target) (.attach)) = none ∧
@@ -2283,6 +2302,34 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
     rw [List.append_nil]
   intro reverse phase parent rootPorts
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
+  intro shared pairStack productBody requested
+  let site (q : SourceTour.Query 3) := (motionQuery q .move).map (root, ·)
+  have route (undo : Option (Fin 3)) (q : SourceTour.Query 3)
+      (cmd : Stack.ActiveTrail.ContourCommand 3)
+      (h : (Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q)).map
+        Stack.ActiveTrail.childContourCommand = some cmd) :
+      requested (undo.elim .left .undo) q = .inl (.inr (.inr cmd)) := by
+    have d := Stack.ActiveTrail.terminalEvaluator_product_dispatch sys
+      (fun _ => root) (budget_const root)
+      (fun (_, _, motion) => motion) (snd ep (encPair (SourceTour.encQuery 3)
+        (encOption (SourceTour.encMotionSite 3 3)))).snd'
+      rowCall (budget_sumInr (budget_sumInr (budget_sumInl (budget_id (.refl _)))))
+      (Sum.elim (fun _ => none) some)
+      (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _))))
+      p 3 2 44 F (by decide) (by decide) undo (pairStack q) () live
+    change requested (undo.elim .left .undo) q = _ at d
+    rw [d]
+    change (Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q)).elim _ _ = _
+    generalize Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q) = selected at h ⊢
+    cases selected with
+    | none => cases h
+    | some row =>
+      have he := Option.some.inj h
+      rw [← he]
+      rfl
+  refine ⟨route none paired (.forward 0) (by decide),
+    route none reverse (.backward 2) (by decide),
+    route (some 1) reverse (.forward 1) (by decide), rfl, ?_⟩
   intro marked
   let tag : sys.κ := .inr Stack.Kind.baseMotion
   let z : (sys.proc tag).Z := ()
@@ -2294,6 +2341,17 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
   rw [sys.body_proc_of_kind hk]
   simp only [RawProc.again_eq, Option.bind_some, untag_mk, Option.elim_some]
   rfl
+
+open ForwardTerminal SourceTour.GuardedMotion Stack.ActiveTrail in
+-- A backward traversal reports the source's forward port. A count at the
+-- overflow sentinel cannot be used as a returned port.
+example :
+    productContourReply (B := Unit) (K := 3) none
+      (.inr (some (.inr (.select (.start 2))))) =
+        .inl (Stack.productReply (.inl 2)) ∧
+    productContourReply (B := Unit) (K := 3) none (.inr (some (.inl 3))) =
+        .inl (Stack.productReply (.inr (.inl false))) := by
+  exact ⟨rfl, rfl⟩
 
 open ForwardTerminal Turing.MultiTapeTM SourceTour.GuardedMotion in
 -- A guarded product returns the next source node on success. A wrong port

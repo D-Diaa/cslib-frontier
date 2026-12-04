@@ -13962,6 +13962,39 @@ private theorem pairedChild_replayBound {initial root : Context m} {depth width 
   rw [hmod, hroof, hrow]
   exact hkeep
 
+private theorem pairedChild_context_valid (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) {root : Context m} {q : Query K}
+    {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (henv : root.ValidEnvironment) (hgroup : root.ValidGroup)
+    (hkind : root.KindBound rounds depth)
+    (h : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child) :
+    child.context.ValidEnvironment ∧ child.context.ValidGroup ∧
+      child.context.KindBound rounds depth := by
+  let C := (pairedAddress_frames_length K).choose
+  let width := (encContext root).length + (encNat N).length +
+    (Nat.card (DescriptorTerminal.Request 0) + 2) + C * ((encQuery K q).length + 1)
+  have hroot : ReplayBound root rounds depth width root :=
+    ReplayBound.initial henv hgroup hkind (by dsimp only [width]; omega)
+  have hc := pairedChild_replayBound p rounds N hroot hN hdepth
+    (by dsimp only [width]; omega) (by dsimp only [width]; omega)
+    (fun ha hf => ((pairedAddress_frames_length K).choose_spec ha hf).trans
+      (by dsimp only [width, C]; omega)) h
+  exact ⟨hc.environment, hc.group, hc.kind⟩
+
+/-- Validated paired replay produces a child context that passes the same replay guard. -/
+theorem pairedSite_child_valid (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) {root : Context m} {q : Query K}
+    {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (h : pairedChild (pairedSite p rounds N depth (some (root, q))) tag = some child) :
+    child.context.ValidEnvironment ∧ child.context.ValidGroup ∧
+      child.context.KindBound rounds depth := by
+  by_cases ready : replayReady rounds depth root = true
+  · obtain ⟨henv, hgroup, hkind⟩ := (replayReady_iff rounds depth root).mp ready
+    apply pairedChild_context_valid p rounds N depth hN hdepth henv hgroup hkind
+    simpa only [pairedSite, ready, ↓reduceIte] using h
+  · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
+    simp [pairedSite, ready, hn] at h
+
 /-- Replay supplies the product controller's local callbacks in the common register budget.
 A native lower move reads the original input alongside the reconstructed row registers. -/
 theorem budget_pairedReply {X β : Type} {e : X ↪ List Bool} {eb : β ↪ List Bool}
@@ -14079,16 +14112,8 @@ private noncomputable def validChild
   match h : pairedChild (pairedParameters (pairedRequest p rounds N c.val q)) tag with
   | none => none
   | some child =>
-    let C := (pairedAddress_frames_length K).choose
-    let width := (encContext c.val).length + (encNat N).length +
-      (Nat.card (DescriptorTerminal.Request 0) + 2) + C * ((encQuery K q).length + 1)
-    have hroot : ReplayBound c.val rounds depth width c.val :=
-      ReplayBound.initial c.property.1 c.property.2.1 c.property.2.2 (by dsimp only [width]; omega)
-    have hc := pairedChild_replayBound p rounds N hroot hN hdepth
-      (by dsimp only [width]; omega) (by dsimp only [width]; omega)
-      (fun ha hf => ((pairedAddress_frames_length K).choose_spec ha hf).trans
-        (by dsimp only [width, C]; omega)) h
-    some ⟨child.context, hc.environment, hc.group, hc.kind⟩
+    some ⟨child.context, pairedChild_context_valid p rounds N depth hN hdepth
+      c.property.1 c.property.2.1 c.property.2.2 h⟩
 
 private theorem validChild_inSpace
     (p : EstimatorParams) (rounds N depth K : ℕ)
