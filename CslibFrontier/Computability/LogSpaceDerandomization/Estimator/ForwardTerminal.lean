@@ -12061,6 +12061,45 @@ def retainedAddress (k : Node K) : Option TerminalFrame :=
   (sourcePart k).elim none fun (o, ts) =>
     if ts.length = o.stack.length then some (o.stack.reverse.headD o.leaf) else none
 
+/-- A legal recovered outer source needs the exposure test. Other nodes
+use their replayed child ordinal decision. -/
+theorem exposedSourceGuard_eq_retainedAddress (p : EstimatorParams) (rounds N ports : ℕ)
+    (root : Context m) (read : Context m → TerminalFrame → ℕ → Option ℕ)
+    (exposed : ℕ × Node K → Bool) (x : ℕ) (k : Node K) (legal : Legal p rounds N ports root k) :
+    exposedSourceGuard p rounds N root read exposed (x, k) =
+      if (retainedAddress k).isSome then exposed (x, k)
+      else matchesChild p rounds N root read (x, k) := by
+  have marked : (retainedAddress k).isSome = mark k := by
+    cases part : sourcePart k with
+    | none => simp [retainedAddress, mark, part]
+    | some address =>
+      obtain ⟨origin, trail⟩ := address
+      by_cases len : trail.length = origin.stack.length <;>
+        simp [retainedAddress, mark, part, len]
+  by_cases outer : (retainedAddress k).isSome = true
+  · have matched : matchesChild p rounds N root read (x, k) = true := by
+      cases k with
+      | source origin trail =>
+        cases trail with
+        | nil => exact (legal.2.1 rfl).elim
+        | cons i trail =>
+          have len : trail.length + 1 = origin.stack.length := by
+            simpa [retainedAddress, sourcePart] using outer
+          simp [matchesChild, childOrdinalCheck, len]
+      | motion k =>
+        cases k with
+        | source origin =>
+          have empty : origin.stack = [] := by
+            by_contra nonempty
+            have nonzero : 0 ≠ origin.stack.length :=
+              fun h => nonempty (List.length_eq_zero_iff.mp h.symm)
+            simp [retainedAddress, sourcePart, nonzero] at outer
+          simp [matchesChild, childOrdinalCheck, empty]
+        | arrived | complete => simp [retainedAddress, sourcePart] at outer
+    simp [exposedSourceGuard, ← marked, outer, matched]
+  · have inner := Bool.eq_false_of_not_eq_true outer
+    simp [exposedSourceGuard, ← marked, inner]
+
 private theorem retainedAddress_atSource {o : ExactOrigin} {ts : List (Option (Fin K))}
     (hlen : ts.length = o.stack.length) :
     retainedAddress (atSource o ts) = some (o.stack.reverse.headD o.leaf) := by

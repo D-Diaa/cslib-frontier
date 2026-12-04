@@ -808,19 +808,21 @@ private theorem translated_charge {Q : Type} {encQ : Q ↪ List Bool}
   simp only [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
   omega
 
-private theorem translated_requestBound {K : ℕ} {m walk capacity N precision : ℕ}
+/-- Replacing a request charge preserves the addressed ordinal or score operand
+if the new charge fits the same positive slack with the new coefficient. -/
+theorem RetainedRequestBound.transport_charge {K : ℕ} {m walk capacity N precision : ℕ}
     {readsScore : Bool} {q : KeptVisitInput} {k : Node K} {B C charge translated : ℕ}
     {r : RetainedScoreRequest}
     (bound : RetainedRequestBound m walk capacity N precision readsScore q k B charge r)
-    (pay : ∀ d, charge ≤ B * d → translated ≤ C * d) :
+    (pay : ∀ d, 0 < d → charge ≤ B * d → translated ≤ C * d) :
     RetainedRequestBound m walk capacity N precision readsScore q k C translated r := by
   have atOne (h : charge ≤ B) : translated ≤ C := by
-    simpa only [Nat.mul_one] using pay 1 (by simpa only [Nat.mul_one] using h)
+    simpa only [Nat.mul_one] using pay 1 Nat.zero_lt_one (by simpa only [Nat.mul_one] using h)
   cases r with
   | idle => exact atOne bound
   | retention r =>
     obtain ⟨f, hf, lag, hlag, hv, hl⟩ := bound
-    exact ⟨f, hf, lag, hlag, hv, pay _ hl⟩
+    exact ⟨f, hf, lag, hlag, hv, pay _ (dyadicSlack_pos _ _) hl⟩
   | exposure i r =>
     obtain ⟨hi, hrequest, hl⟩ := bound
     exact ⟨hi, hrequest, atOne hl⟩
@@ -857,7 +859,7 @@ theorem routedRetainedScoreProc_saves (m walk capacity N K : ℕ) (c : RowAccess
         C * d := by
     change (base.enc z).length + _ + 1 ≤ C * d
     simpa only [C, Nat.mul_assoc] using translated_charge hD r h
-  exact translated_requestBound hbase htrans
+  exact RetainedRequestBound.transport_charge hbase (fun d _ => htrans d)
 
 /-- Bound the frame and addressed request of every suspended exposure check. The
 retention scan charges its replayed group, and the same-row operands have a fixed
@@ -888,7 +890,7 @@ theorem routedRetainedExposureProc_saves (m walk capacity N K : ℕ) (c : RowAcc
         C * d := by
     change (base.enc z).length + _ + 1 ≤ C * d
     simpa only [C, Nat.mul_assoc] using translated_charge hD r h
-  exact translated_requestBound hbase htrans
+  exact RetainedRequestBound.transport_charge hbase (fun d _ => htrans d)
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.SourceTour
 

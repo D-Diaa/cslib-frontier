@@ -12201,30 +12201,348 @@ theorem scoredTerminal_paired_graph_runsTo
   rw [site]
   exact lifted
 
-private theorem scoredTerminal_paid_calls (entry : scoreTerminalCall)
+/-- The scored evaluator's child ordinal and exposure controllers. -/
+def scoredOrdinalGuardKind (outer : Bool) : (scoreOrdinary).κ :=
+  .inr (if outer then Kind.exposure else Kind.childGuard)
+
+local notation "scoreOrdinalGuard" =>
+  scoredOrdinalGuardKind ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+local notation "scoreBaseReply" =>
+  ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕ OrdinalStack.Reply capacity)
+local notation "scoreOrdinalTag" => (fun r => (Sum.inl (Sum.inl (scoreCall r)) :
+  scoreTerminalCall))
+
+private def scoredOrdinalBaseModel
+    (model : OrdinalStack.Request capacity → (ℕ × ℕ × C) →
+      OrdinalStack.Reply capacity × ℕ × ℕ × C) :
+    scoreRequest → (ℕ × ℕ × C) → scoreBaseReply × ℕ × ℕ × C
+  | .inr (.inr (.inl r)), s => (model r s).map Sum.inr id
+  | _, s => (.inl (.inr (.inl false)), s)
+
+/-- Interpret scored ordinal requests with their ordinal replies and shared
+registers. Other request tags need not be answered by an ordinal callback. -/
+def scoredTerminalOrdinalOracle
+    (model : OrdinalStack.Request capacity → (ℕ × ℕ × C) →
+      OrdinalStack.Reply capacity × ℕ × ℕ × C) :
+    scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C
+  | .inl r, s =>
+    (exposureOracle (scoredOrdinalBaseModel (e := e) (K := K) model) r s).map Sum.inl id
+  | .inr _, s => (.inr none, s)
+
+private theorem scoredTerminal_lift_ordinal_run (entry : scoreTerminalCall)
+    (waiting : List (scoreTerminal).Frame) (a : α) (outer : Bool)
+    (model : OrdinalStack.Request capacity → (ℕ × ℕ × C) →
+      OrdinalStack.Reply capacity × ℕ × ℕ × C) (s : ℕ × ℕ × C) (pass : Bool) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let params := sysHere.par ((entry, waiting), a)
+    let proc := sysHere.proc (scoreLift (scoreOrdinalGuard outer))
+    let lower := (scoreOrdinary).proc (scoreOrdinalGuard outer)
+    let localInput := params.1.ordinary
+    lower.RunsTo localInput (exposureOracle (scoredOrdinalBaseModel (e := e) (K := K) model))
+        (lower.start localInput, none) s (.inr (.inl pass), s) →
+    proc.RunsTo params (scoredTerminalOrdinalOracle (e := e) (K := K) model)
+      (proc.start params, none) s (.inl (.inr (.inl pass)), s) := by
+  intro P sysHere params proc lower localInput hrun
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let owner := budget_comp_linear (g := rowContext) hcontext (fst ep extra)
+  let getSite (regs : Par × Query K × Option (Context m × Query K)) := regs.2.2
+  have lifted := terminalEvaluator_lifted_runsTo scoreOrdinary (rowContext ∘ Prod.fst)
+    owner getSite (snd ep extra).snd' scoreCall (scoredOrdinalCall_space e K capacity)
+    scoredOrdinalReply (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth
+    (scoreOrdinalGuard outer) params.1
+    (exposureOracle (scoredOrdinalBaseModel (e := e) (K := K) model))
+    (scoredTerminalOrdinalOracle (e := e) (K := K) model) s (.inr (.inl pass), s)
+    hrun (fun _ _ => rfl)
+  exact P.withRequestTrace_runsTo lifted
+
+/-- The scored child guard runs the native ordinal scan at the site it
+replays from the waiting stack, preserving the cursor and catalytic registers. -/
+theorem scoredTerminal_childGuard_runsTo
+    (waiting : List (scoreTerminal).Frame) (a : α)
+    (model : OrdinalStack.Request capacity → (ℕ × ℕ × C) →
+      OrdinalStack.Reply capacity × ℕ × ℕ × C) (s : ℕ × ℕ × C) (pass : Bool) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let entry : scoreTerminalCall := .inl (.inr (.inr .guard))
+    let params := sysHere.par ((entry, waiting), a)
+    let proc := sysHere.proc (scoreLift (scoreOrdinalGuard false))
+    let read r live := (model (.inr (.inl r)) live).map OrdinalStack.decodeOrdinal id
+    ((childOrdinalProc m p.walk capacity N).script
+      (childOrdinalSite p rounds N depth params.1.motionSite)).run read s = (pass, s) →
+    proc.RunsTo params (scoredTerminalOrdinalOracle (e := e) (K := K) model)
+      (proc.start params, none) s (.inl (.inr (.inl pass)), s) := by
+  intro P sysHere entry params proc read run
+  let hcall := scoredOrdinalCall_space e K capacity
+  let hreply := scoredOrdinalReply_space K capacity
+  let input := encPair (encQuery K) (encOption (encMotionSite m K))
+  let lowerReply := exposureOracle (K := K) (scoredOrdinalBaseModel (e := e) (K := K) model)
+  let guard := nativeChildGuard (m := m) (K := K) scoreCall hcall scoredOrdinalReply hreply
+    p rounds N depth hN hdepth
+  let prepared := guard.raw.comap
+    (fun (x : Par × Query K × Option (Context m × Query K)) => x.2.2) (snd ep input).snd'
+  have native := nativeChildGuard_runsTo scoreCall hcall
+    scoredOrdinalReply hreply p rounds N depth hN hdepth params.1.motionSite lowerReply read s
+    pass (fun _ _ => rfl) run
+  let enc := encStackReply (ScoreStack.encReply K capacity) K
+  let encode : Bool → StackReply scoreBaseReply K := Sum.inr ∘ Sum.inl
+  have space : ComputableInSpace encode encBool enc fun b => (encBool b).length :=
+    budget_sumInr (budget_sumInl (budget_id (.refl _)))
+  have transported := RawProc.RunsTo.mapAnswers (p := prepared) (oracle' := lowerReply)
+    (c := (prepared.start params.1.ordinary, none)) (decode := some) (encode := encode)
+    (hdecode := budget_optionSome (budget_id (.refl _))) (hencode := space)
+    (native.comap (x' := params.1.ordinary) (snd ep input).snd') (fun _ _ => ⟨rfl, rfl⟩)
+  exact scoredTerminal_lift_ordinal_run ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision entry waiting a false model s pass transported
+
+/-- The scored exposure callback runs the existing exposure procedure on its
+replayed owner and routes its arithmetic and ordinal replies through one evaluator. -/
+theorem scoredTerminal_exposure_runsTo
+    (waiting : List (scoreTerminal).Frame) (a : α) (site : Context m × Query K)
+    (model : OrdinalStack.Request capacity → (ℕ × ℕ × C) →
+      OrdinalStack.Reply capacity × ℕ × ℕ × C) (s : ℕ × ℕ × C) (pass : Bool) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let entry : scoreTerminalCall := .inl (.inr (.inr .exposure))
+    let params := sysHere.par ((entry, waiting), a)
+    let proc := sysHere.proc (scoreLift (scoreOrdinalGuard true))
+    let source := outerExposureProc m p.walk capacity N K classify θ b precision
+    params.1.motionSite = some site →
+    source.raw.RunsTo site model (source.start site, none) s (pass, s) →
+    proc.RunsTo params (scoredTerminalOrdinalOracle (e := e) (K := K) model)
+      (proc.start params, none) s (.inl (.inr (.inl pass)), s) := by
+  intro P sysHere entry params proc source hsite hrun
+  let hcall := scoredOrdinalCall_space e K capacity
+  let hreply := scoredOrdinalReply_space K capacity
+  let rowIdle := scoreCall (.inr (.inl none))
+  let traversal := backwardOnStack (eq := ScoreStack.encRequest e K capacity)
+    (eb := ScoreStack.encReply K capacity) p m K rounds N F.dIn depth hN hdepth
+  let backward := backwardPortProc scoreCall hcall scoredOrdinalReply hreply p.walk N traversal
+  let motion := scoredBackend ec (productDirectionProc forward backward) F p rounds N depth
+    hN hdepth
+  let childGuard := (nativeChildGuard (m := m) (K := K) scoreCall hcall scoredOrdinalReply hreply
+    p rounds N depth hN hdepth).raw
+  let frames := (terminalProjection (m := m) scoreOrdinary scoreCall
+    entry (waiting.map Prod.fst)).2
+  have native := exposure_runsTo base rowIdle rowContext hcontext scoreCall hcall
+    scoredOrdinalReply hreply motion childGuard p.walk N classify θ b precision frames a site
+    model (scoredOrdinalBaseModel (e := e) (K := K) model) s pass (fun _ _ => ⟨rfl, rfl⟩) hsite hrun
+  exact scoredTerminal_lift_ordinal_run ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision entry waiting a true model s pass native
+
+private theorem scoredTerminal_ordinal_frame (outer : Bool)
+    (waiting : List (scoreTerminal).Frame) (a : α) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let request : Call scoreRequest K := .inr (.inr (if outer then .exposure else .guard))
+    let entry : scoreTerminalCall := .inl request
+    let params := sysHere.par ((entry, waiting), a)
+    let k := scoreOrdinalGuard outer
+    let _ := P.finite
+    ∀ {z : (sysHere.proc (scoreLift k)).Z} {next : scoreTerminalCall},
+      (sysHere.proc (scoreLift k)).Saves params z next →
+      ∃ child, ((scoreOrdinary).proc k).Saves params.1.ordinary z child ∧ next = .inl child ∧
+        (sysHere.encFrame (entry, some ⟨scoreLift k, z⟩)).length ≤
+          ((scoreOrdinary).encFrame (request, some ⟨k, z⟩)).length + 2 * Nat.card P.κ + 2 := by
+  intro P sysHere request entry params k finite z next hs
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let owner := budget_comp_linear (g := rowContext) hcontext (fst ep extra)
+  let getSite (regs : Par × Query K × Option (Context m × Query K)) := regs.2.2
+  obtain ⟨child, proof, eq⟩ := (terminalEvaluator_lifted_saves scoreOrdinary (rowContext ∘ Prod.fst)
+    owner getSite (snd ep extra).snd' scoreCall (scoredOrdinalCall_space e K capacity)
+    scoredOrdinalReply (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth
+    k params.1 z next).mp hs
+  exact ⟨child, proof, eq, terminalEvaluator_lifted_frame_charge scoreOrdinary
+    (rowContext ∘ Prod.fst) owner getSite (snd ep extra).snd' scoreCall
+    (scoredOrdinalCall_space e K capacity) scoredOrdinalReply (scoredOrdinalReply_space K capacity)
+    p rounds N depth F hN hdepth k request z⟩
+
+/-- The scored child guard addresses a valid candidate and charges its
+suspended frame and ordinal request to the slack of that candidate's group. -/
+theorem scoredTerminal_childGuard_charge :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ C : ℕ, ∀ {waiting : List sysHere.Frame} {a : α}
+      {z : (sysHere.proc (scoreLift (scoreOrdinalGuard false))).Z} {next : scoreTerminalCall},
+      let entry : scoreTerminalCall := .inl (.inr (.inr .guard))
+      let params := sysHere.par ((entry, waiting), a)
+      (sysHere.proc (scoreLift (scoreOrdinalGuard false))).Saves params z next →
+      ∃ (r : Option TerminalFrame.OrdinalRequest) (f : TerminalFrame) (owner : Context m)
+        (q : KeptVisitInput) (lag : ℕ),
+        next = scoreOrdinalTag (.inr (.inl r)) ∧
+        childOrdinalSite p rounds N depth params.1.motionSite = .inr (f, owner) ∧
+        owner.query = some q ∧ lag ≤ f.groupLag ∧
+        (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : TerminalFrame.OrdinalRequest).replay q).validCandidate
+            m p.walk capacity N = true) ∧
+        (sysHere.encFrame (entry, some ⟨scoreLift (scoreOrdinalGuard false), z⟩)).length + 1 +
+          2 * (scoreTerminalEnc next).length ≤
+            C * Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  intro P sysHere
+  let hcall := scoredOrdinalCall_space e K capacity
+  let hreply := scoredOrdinalReply_space K capacity
+  let rowIdle := scoreCall (.inr (.inl none))
+  let traversal := backwardOnStack (eq := ScoreStack.encRequest e K capacity)
+    (eb := ScoreStack.encReply K capacity) p m K rounds N F.dIn depth hN hdepth
+  let backward := backwardPortProc scoreCall hcall scoredOrdinalReply hreply p.walk N traversal
+  let motion := scoredBackend ec (productDirectionProc forward backward) F p rounds N depth
+    hN hdepth
+  obtain ⟨C, charge⟩ := nativeChildGuard_stack_charge base rowIdle rowContext hcontext scoreCall
+    hcall scoredOrdinalReply hreply motion classify θ b precision p rounds N depth hN hdepth
+  let overhead := 2 * Nat.card P.κ + 4
+  refine ⟨C + overhead, ?_⟩
+  intro waiting a z next entry params hs
+  obtain ⟨child, native, tagEq, lift⟩ := scoredTerminal_ordinal_frame ec e F base rowContext
+    hcontext forward p rounds N depth hN hdepth classify θ b precision false waiting a hs
+  obtain ⟨r, f, owner, q, lag, childEq, site, ownerEq, group, req, paid⟩ := charge native
+  subst child
+  refine ⟨r, f, owner, q, lag, tagEq, site, ownerEq, group, req, ?_⟩
+  let child : Call scoreRequest K := .inl (scoreCall (.inr (.inl r)))
+  let d := Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag)
+  have lengthEq : (scoreTerminalEnc (.inl child)).length = (scoreCallEnc child).length + 1 := rfl
+  change ((scoreOrdinary).encFrame (.inr (.inr .guard), some ⟨scoreOrdinalGuard false, z⟩)).length
+    + 1 + 2 * (scoreCallEnc child).length ≤ C * d at paid
+  change (sysHere.encFrame (entry, some ⟨scoreLift (scoreOrdinalGuard false), z⟩)).length ≤
+    ((scoreOrdinary).encFrame (.inr (.inr .guard), some ⟨scoreOrdinalGuard false, z⟩)).length
+      + 2 * Nat.card P.κ + 2 at lift
+  rw [tagEq]
+  change (sysHere.encFrame (entry, some ⟨scoreLift (scoreOrdinalGuard false), z⟩)).length + 1 +
+    2 * (scoreTerminalEnc (.inl child)).length ≤ (C + overhead) * d
+  rw [Nat.add_mul]
+  have covers : overhead ≤ overhead * d :=
+    Nat.le_mul_of_pos_right _ (Cslib.RowCompression.dyadicSlack_pos _ _)
+  change 2 * Nat.card P.κ + 4 ≤ overhead * d at covers
+  omega
+
+/-- The scored exposure callback retains the compact exposure frame and
+pays only the framing and tag overhead of the terminal evaluator. -/
+theorem scoredTerminal_exposure_charge :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let source := outerExposureProc m p.walk capacity N K classify θ b precision
+    ∃ C D : ℕ, ∀ {site : Context m × Query K} {waiting : List sysHere.Frame} {a : α}
+      {z : (sysHere.proc (scoreLift (scoreOrdinalGuard true))).Z} {next : scoreTerminalCall},
+      let entry : scoreTerminalCall := .inl (.inr (.inr .exposure))
+      let params := sysHere.par ((entry, waiting), a)
+      params.1.motionSite = some site →
+      (sysHere.proc (scoreLift (scoreOrdinalGuard true))).Saves params z next →
+      ∃ (r : OrdinalStack.Request capacity) (f : source.Z),
+        next = scoreOrdinalTag r ∧ source.Saves site f r ∧
+        (sysHere.encFrame (entry, some ⟨scoreLift (scoreOrdinalGuard true), z⟩)).length + 1 +
+            2 * (scoreTerminalEnc next).length ≤
+          C + D * ((source.enc f).length + 2 * (OrdinalStack.encRequest capacity r).length +
+            1) := by
+  intro P sysHere source
+  let hcall := scoredOrdinalCall_space e K capacity
+  let hreply := scoredOrdinalReply_space K capacity
+  let rowIdle := scoreCall (.inr (.inl none))
+  let traversal := backwardOnStack (eq := ScoreStack.encRequest e K capacity)
+    (eb := ScoreStack.encReply K capacity) p m K rounds N F.dIn depth hN hdepth
+  let backward := backwardPortProc scoreCall hcall scoredOrdinalReply hreply p.walk N traversal
+  let motion := scoredBackend ec (productDirectionProc forward backward) F p rounds N depth
+    hN hdepth
+  let childGuard := (nativeChildGuard (m := m) (K := K) scoreCall hcall scoredOrdinalReply hreply
+    p rounds N depth hN hdepth).raw
+  obtain ⟨C, D, charge⟩ := exposure_charge base rowIdle rowContext hcontext scoreCall hcall
+    scoredOrdinalReply hreply motion childGuard p.walk N classify θ b precision
+  refine ⟨C + 2 * Nat.card P.κ + 4, D, ?_⟩
+  intro site waiting a z next entry params hsite hs
+  obtain ⟨child, native, tagEq, lift⟩ := scoredTerminal_ordinal_frame ec e F base rowContext
+    hcontext forward p rounds N depth hN hdepth classify θ b precision true waiting a hs
+  let frames := (terminalProjection (m := m) scoreOrdinary scoreCall
+    entry (waiting.map Prod.fst)).2
+  obtain ⟨r, f, childEq, sourceSave, paid⟩ := charge (waiting := frames) hsite native
+  subst child
+  refine ⟨r, f, tagEq, sourceSave, ?_⟩
+  let child : Call scoreRequest K := .inl (scoreCall r)
+  have lengthEq : (scoreTerminalEnc (.inl child)).length = (scoreCallEnc child).length + 1 := rfl
+  change ((scoreOrdinary).encFrame (.inr (.inr .exposure), some ⟨scoreOrdinalGuard true, z⟩)).length
+    + 1 + 2 * (scoreCallEnc child).length ≤
+      C + D * ((source.enc f).length + 2 * (OrdinalStack.encRequest capacity r).length + 1) at paid
+  change (sysHere.encFrame (entry, some ⟨scoreLift (scoreOrdinalGuard true), z⟩)).length ≤
+    ((scoreOrdinary).encFrame (.inr (.inr .exposure), some ⟨scoreOrdinalGuard true, z⟩)).length
+      + 2 * Nat.card P.κ + 2 at lift
+  rw [tagEq]
+  change (sysHere.encFrame (entry, some ⟨scoreLift (scoreOrdinalGuard true), z⟩)).length + 1 +
+    2 * (scoreTerminalEnc (.inl child)).length ≤ _
+  omega
+
+/-- Both source tests reconstruct their query and enclosing row from the
+waiting guarded request before entering a row scope. -/
+theorem scoredTerminal_ordinal_guard_site (q : Query K) (outer : Bool)
+    (waiting : List (scoreTerminal).Frame) (a : α) (fg : (scoreTerminal).Frame)
+    (guardTag : fg.1 = .inl (.inr (.inl q))) :
+    let P := scoreTerminal
+    let entry : scoreTerminalCall := .inl (.inr (.inr (if outer then .exposure else .guard)))
+    (P.par ((entry, fg :: waiting), a)).motionSite =
+      some ((P.par ((.inr (.inl .idle), waiting), a)).contour.1, q) := by
+  intro P entry
+  change ((scoreOrdinary).par ((terminalProjection (m := m) scoreOrdinary scoreCall
+      entry ((fg :: waiting).map Prod.fst)), a)).2.2 = _
+  rw [List.map_cons, guardTag]
+  cases outer <;> rfl
+
+/-- Each suspended scored exposure request keeps the exposure procedure's
+ordinal address and group slack after terminal framing is added. -/
+theorem scoredTerminal_exposure_scopedCharge :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ B : ℕ, ∀ {root : Context m} {q : Query K} {row : KeptVisitInput} {node : Node K}
+      {waiting : List sysHere.Frame} {a : α}
+      {z : (sysHere.proc (scoreLift (scoreOrdinalGuard true))).Z} {next : scoreTerminalCall},
+      let entry : scoreTerminalCall := .inl (.inr (.inr .exposure))
+      let params := sysHere.par ((entry, waiting), a)
+      params.1.motionSite = some (root, q) →
+      root.query = some row → guardedSource q = some node →
+      (sysHere.proc (scoreLift (scoreOrdinalGuard true))).Saves params z next →
+      ∃ r : RetainedScoreRequest, next = scoreOrdinalTag (exposureRequest (retainedScoreRoute r)) ∧
+        RetainedRequestBound m p.walk capacity N precision false row node B
+          ((sysHere.encFrame (entry, some ⟨scoreLift (scoreOrdinalGuard true), z⟩)).length + 1 +
+            2 * (scoreTerminalEnc next).length) r := by
+  intro P sysHere
+  obtain ⟨A, D, outer⟩ := scoredTerminal_exposure_charge ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+  obtain ⟨B, inner⟩ := outerExposureProc_saves m p.walk capacity N K classify θ b precision
+  refine ⟨A + D * B, ?_⟩
+  intro root q row node waiting a z next entry params hsite hrow hsource hs
+  obtain ⟨request, f, route, rawSave, paid⟩ := outer hsite hs
+  obtain ⟨r, hr, bounds⟩ := inner hrow hsource rawSave
+  refine ⟨r, route.trans (congrArg (fun r => scoreOrdinalTag r) hr),
+    bounds.transport_charge ?_⟩
+  intro d positive localCharge
+  calc
+    _ ≤ A + D * (B * d) :=
+      paid.trans (Nat.add_le_add_left (Nat.mul_le_mul_left D localCharge) A)
+    _ ≤ (A + D * B) * d := by
+      rw [Nat.add_mul, Nat.mul_assoc]
+      exact Nat.add_le_add_right (Nat.le_mul_of_pos_right _ positive) _
+
+private theorem scoredTerminal_calls_of_budget (entry : scoreTerminalCall)
     (waiting : List (scoreTerminal).Frame) (a : α) (k : (scoreTerminal).κ)
     (oracle : scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C)
     (live : ℕ × ℕ × C) (out : scoreTerminalReply × ℕ × ℕ × C)
-    (frameBudget fuel W : ℕ) (Inv : ℕ × ℕ × C → Prop) (AnswerOk : scoreTerminalReply → Prop) :
+    (budget W : ℕ) (need : scoreTerminalCall → ℕ)
+    (Inv : ℕ × ℕ × C → Prop) (AnswerOk : scoreTerminalReply → Prop) :
     let sysHere := (scoreTerminal).withRequestTrace
     let params := sysHere.par ((entry, waiting), a)
     let proc := sysHere.proc k
     sysHere.kind entry = some k →
     proc.RunsTo params oracle (proc.start params, none) live out →
-    (sysHere.encFrame (entry, none)).length ≤ W → frameBudget + fuel ≤ W →
+    (sysHere.encFrame (entry, none)).length ≤ W → budget ≤ W →
     (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live → AnswerOk out.1 →
     (∀ z next, proc.Saves params z next →
       (sysHere.encFrame (entry, some ⟨k, z⟩)).length + 1 +
-        2 * (scoreTerminalEnc next).length ≤ frameBudget) →
+        2 * (scoreTerminalEnc next).length + need next ≤ budget) →
     (∀ z next s, proc.Saves params z next →
       (sysHere.encFrame (next, none)).length ≤ W →
-      2 * (scoreTerminalEnc next).length + fuel ≤ W → Inv s →
+      2 * (scoreTerminalEnc next).length + need next ≤ W → Inv s →
       Inv (oracle next s).2 ∧
         Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
           ((entry, some ⟨k, z⟩) :: waiting) (((next, none), none), s)
-          (2 * (scoreTerminalEnc next).length + fuel) (oracle next s) AnswerOk) →
+          (2 * (scoreTerminalEnc next).length + need next) (oracle next s) AnswerOk) →
     Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
-      (((entry, none), none), live) (frameBudget + fuel) out AnswerOk := by
+      (((entry, none), none), live) budget out AnswerOk := by
   intro sysHere params proc kind run entryBound budgetBound stateBound inv ok charge children
   apply sysHere.calls_raw (Inv := Inv) (oracle := oracle) kind rfl run entryBound
     ?_ stateBound ?_ inv ok
@@ -12242,6 +12560,131 @@ private theorem scoredTerminal_paid_calls (entry : scoreTerminalCall)
       rfl
     obtain ⟨after, call⟩ := children z next s hs (by omega) (by omega) hinv
     exact ⟨after, _, by omega, call⟩
+
+private def scoredOrdinalNeed (need : OrdinalStack.Request capacity → ℕ) :
+    scoreTerminalCall → ℕ
+  | .inl (.inl (.inr (.inr (.inl r)))) => need r
+  | _ => 0
+
+/-- Execute the child guard from restoring ordinal calls. Each suspended
+frame and child request is paid for using the addressed group's slack. -/
+theorem scoredTerminal_childGuard_calls :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ A : ℕ, ∀ (waiting : List sysHere.Frame) (a : α)
+      (model : OrdinalStack.Request capacity → (ℕ × ℕ × C) →
+        OrdinalStack.Reply capacity × ℕ × ℕ × C)
+      (s : ℕ × ℕ × C) (pass : Bool) (budget W : ℕ)
+      (need : OrdinalStack.Request capacity → ℕ) (AnswerOk : scoreTerminalReply → Prop),
+      let entry : scoreTerminalCall := .inl (.inr (.inr .guard))
+      let params := sysHere.par ((entry, waiting), a)
+      let proc := sysHere.proc (scoreLift (scoreOrdinalGuard false))
+      let read r live := (model (.inr (.inl r)) live).map OrdinalStack.decodeOrdinal id
+      let oracle := scoredTerminalOrdinalOracle (e := e) (K := K) model
+      ((childOrdinalProc m p.walk capacity N).script
+        (childOrdinalSite p rounds N depth params.1.motionSite)).run read s = (pass, s) →
+      (sysHere.encFrame (entry, none)).length ≤ W → budget ≤ W →
+      ((encMotionState ec) s).length ≤ W → AnswerOk (.inl (.inr (.inl pass))) →
+      (∀ r f owner q lag,
+        childOrdinalSite p rounds N depth params.1.motionSite = .inr (f, owner) →
+        owner.query = some q → lag ≤ f.groupLag →
+        (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
+          ((⟨lag, c⟩ : TerminalFrame.OrdinalRequest).replay q).validCandidate
+            m p.walk capacity N = true) →
+        A * Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag) +
+          need (.inr (.inl r)) ≤ budget) →
+      (∀ z r,
+        let ordinal : OrdinalStack.Request capacity := .inr (.inl r)
+        let next := scoreOrdinalTag ordinal
+        proc.Saves params z next →
+        (sysHere.encFrame (next, none)).length ≤ W →
+        2 * (scoreTerminalEnc next).length + need ordinal ≤ W →
+        (model ordinal s).2 = s ∧
+          Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+            ((entry, some ⟨scoreLift (scoreOrdinalGuard false), z⟩) :: waiting)
+            (((next, none), none), s) (2 * (scoreTerminalEnc next).length + need ordinal)
+            (oracle next s) AnswerOk) →
+      Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+        (((entry, none), none), s) budget (.inl (.inr (.inl pass)), s) AnswerOk := by
+  intro P sysHere
+  obtain ⟨A, charge⟩ := scoredTerminal_childGuard_charge ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+  refine ⟨A, ?_⟩
+  intro waiting a model s pass budget W need AnswerOk entry params proc read oracle
+    run entryBound budgetBound stateBound ok pay children
+  have native := scoredTerminal_childGuard_runsTo ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision waiting a model s pass run
+  refine scoredTerminal_calls_of_budget ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision entry waiting a (scoreLift
+      (scoreOrdinalGuard false)) oracle s (.inl (.inr (.inl pass)), s) budget W
+      (scoredOrdinalNeed (e := e) (K := K) need) (· = s) AnswerOk rfl
+      native entryBound budgetBound (fun _ same => same ▸ stateBound) rfl ok ?_ ?_
+  · intro z next hs
+    obtain ⟨r, f, owner, q, lag, rfl, site, ownerEq, group, valid, size⟩ := charge hs
+    exact (Nat.add_le_add_right size _).trans (pay r f owner q lag site ownerEq group valid)
+  · intro z next live hs frameBound childBound same
+    change live = s at same
+    subst live
+    obtain ⟨r, _, _, _, _, rfl, _, _, _, _, _⟩ := charge hs
+    exact children z r hs frameBound childBound
+
+/-- Execute the exposure guard with restoring ordinal and arithmetic calls
+on the scored stack and charge each child against its own budget. -/
+theorem scoredTerminal_exposure_calls :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let source := outerExposureProc m p.walk capacity N K classify θ b precision
+    ∃ A D : ℕ, ∀ (waiting : List sysHere.Frame) (a : α) (site : Context m × Query K)
+      (model : OrdinalStack.Request capacity → (ℕ × ℕ × C) →
+        OrdinalStack.Reply capacity × ℕ × ℕ × C)
+      (s : ℕ × ℕ × C) (pass : Bool) (fuel W : ℕ)
+      (need : OrdinalStack.Request capacity → ℕ) (AnswerOk : scoreTerminalReply → Prop),
+      let entry : scoreTerminalCall := .inl (.inr (.inr .exposure))
+      let params := sysHere.par ((entry, waiting), a)
+      let proc := sysHere.proc (scoreLift (scoreOrdinalGuard true))
+      let oracle := scoredTerminalOrdinalOracle (e := e) (K := K) model
+      params.1.motionSite = some site →
+      source.raw.RunsTo site model (source.start site, none) s (pass, s) →
+      (sysHere.encFrame (entry, none)).length ≤ W → A + fuel ≤ W →
+      ((encMotionState ec) s).length ≤ W → AnswerOk (.inl (.inr (.inl pass))) →
+      (∀ f r, source.Saves site f r →
+        D * ((source.enc f).length + 2 * (OrdinalStack.encRequest capacity r).length + 1) +
+          need r ≤ fuel) →
+      (∀ z r,
+        let next := scoreOrdinalTag r
+        proc.Saves params z next →
+        (sysHere.encFrame (next, none)).length ≤ W →
+        2 * (scoreTerminalEnc next).length + need r ≤ W →
+        (model r s).2 = s ∧
+          Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+            ((entry, some ⟨scoreLift (scoreOrdinalGuard true), z⟩) :: waiting)
+            (((next, none), none), s) (2 * (scoreTerminalEnc next).length + need r)
+            (oracle next s) AnswerOk) →
+      Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+        (((entry, none), none), s) (A + fuel) (.inl (.inr (.inl pass)), s) AnswerOk := by
+  intro P sysHere source
+  obtain ⟨A, D, charge⟩ := scoredTerminal_exposure_charge ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+  refine ⟨A, D, ?_⟩
+  intro waiting a site model s pass fuel W need AnswerOk entry params proc oracle hsite
+    run entryBound budgetBound stateBound ok pay children
+  have native := scoredTerminal_exposure_runsTo ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision waiting a site model s pass hsite run
+  refine scoredTerminal_calls_of_budget ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision entry waiting a (scoreLift
+      (scoreOrdinalGuard true)) oracle s (.inl (.inr (.inl pass)), s) (A + fuel) W
+      (scoredOrdinalNeed (e := e) (K := K) need) (· = s) AnswerOk rfl
+      native entryBound budgetBound (fun _ same => same ▸ stateBound) rfl ok ?_ ?_
+  · intro z next hs
+    obtain ⟨r, f, rfl, sourceSave, size⟩ := charge hsite hs
+    have group := Nat.add_le_add_left (pay f r sourceSave) A
+    simpa only [scoredOrdinalNeed, Nat.add_assoc] using (Nat.add_le_add_right size (need r)).trans
+      (by simpa only [← Nat.add_assoc] using group)
+  · intro z next live hs frameBound childBound same
+    change live = s at same
+    subst live
+    obtain ⟨r, _, rfl, _, _⟩ := charge hsite hs
+    exact children z r hs frameBound childBound
 
 /-- Execute a guarded source query from certified callbacks on the scored
 stack. Each child inherits the live registers and is charged to the same budget. -/
@@ -12276,12 +12719,14 @@ theorem scoredTerminal_guarded_calls :
   refine ⟨G, ?_⟩
   intro q waiting a oracle live out fuel W Inv AnswerOk entry params proc allowance
     run entryBound budgetBound stateBound inv ok children
-  refine scoredTerminal_paid_calls ec e F base rowContext hcontext forward
+  refine scoredTerminal_calls_of_budget ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision entry waiting a (scoreLift scoreGuard)
-    oracle live out allowance fuel W Inv AnswerOk rfl
+    oracle live out (allowance + fuel) W (fun _ => fuel) Inv AnswerOk rfl
     run entryBound budgetBound stateBound inv ok ?_ ?_
   · intro z next hs
-    exact (charge q waiting a hs).choose_spec.2
+    have paid : (sysHere.encFrame (entry, some ⟨scoreLift scoreGuard, z⟩)).length + 1 +
+        2 * (scoreTerminalEnc next).length ≤ allowance := (charge q waiting a hs).choose_spec.2
+    simpa only using Nat.add_le_add_right paid fuel
   · intro z next s hs frameBound childBound hinv
     obtain ⟨request, rfl, _⟩ := charge q waiting a hs
     exact children z request s hs frameBound childBound hinv
@@ -12322,11 +12767,14 @@ theorem scoredTerminal_paired_calls :
     run entryBound budgetBound stateBound inv ok children
   have kind : sysHere.kind entry = some (scoreLift scorePaired) := by
     cases rollback <;> rfl
-  refine scoredTerminal_paid_calls ec e F base rowContext hcontext forward
+  refine scoredTerminal_calls_of_budget ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision entry waiting a (scoreLift scorePaired)
-    oracle live out B fuel W Inv AnswerOk kind run entryBound budgetBound stateBound inv ok ?_ ?_
+    oracle live out (B + fuel) W (fun _ => fuel) Inv AnswerOk kind
+    run entryBound budgetBound stateBound inv ok ?_ ?_
   · intro z next hs
-    exact (charge rollback waiting a hs).choose_spec.2
+    have paid : (sysHere.encFrame (entry, some ⟨scoreLift scorePaired, z⟩)).length + 1 +
+        2 * (scoreTerminalEnc next).length ≤ B := (charge rollback waiting a hs).choose_spec.2
+    simpa only using Nat.add_le_add_right paid fuel
   · intro z next s hs frameBound childBound hinv
     obtain ⟨tag, rfl, _⟩ := charge rollback waiting a hs
     exact children z tag s hs frameBound childBound hinv
