@@ -8,8 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.GuardedSourceMotion
-public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoredTallyStack
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoredTallyStack
 import all CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
@@ -49,6 +50,8 @@ the combined evaluator with the same replies and shared state. The saved row req
 to scoped replay, and each frame pays a fixed overhead for the additional tags. The child guard's
 projected ordinal stack first restores the selected descriptor's row and then applies its group
 request. The neutral ordinal request keeps all shared registers in place.
+The terminal bucket rank uses the shared two-pass controller. A suspended pass
+adds its selected precision to the terminal tally history.
 -/
 
 public section
@@ -12873,6 +12876,87 @@ local notation "scoreTerminal" =>
   withScoredTerminalEvaluator ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision
 
+local notation "scoreTerminalReply" => (StackReply
+  ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕ OrdinalStack.Reply capacity) K ⊕
+    Option (ℕ ⊕ TerminalState K))
+
+/-- Lift the scored bucket protocol through the motion and terminal tags. -/
+abbrev scoredTerminalRankProtocol (e : NumExpr RowOutputInput) (K capacity : ℕ) :
+    ScoreStack.BucketRank.Protocol (encTerminalCall (ScoreStack.encRequest e K capacity) K)
+      (encTerminalReply (ScoreStack.encReply K capacity) K) :=
+  ((ScoreStack.BucketRank.scoredProtocol e K capacity).liftLeft
+    (encSum (encQuery K) (encFinite (Callback K)))
+    (encSum encBool (encMotionPayload K))).liftLeft
+      (encSum (encTerminalRequest K) (encFinite (ContourCommand K))) (encTerminalAnswer K)
+
+/-- Use the same two-pass bucket controller above the scored terminal evaluator.
+The rounded bucket word remains in the shared register. -/
+noncomputable abbrev withScoredTerminalRank (k : ℕ) (cap : α → ℕ)
+    (hcap : ComputableInSpace cap ea encUnary fun a => (ea a).length.log2) :=
+  ScoreStack.BucketRank.routedSystem (scoredTerminalRankProtocol e K capacity) scoreTerminal
+    k cap hcap
+
+open ScoreStack.BucketRank in
+/-- Each rank pass calls the guarded terminal tally on the same live word and cursor.
+Only the pass's precision marker is appended to the ordinary request history. -/
+theorem scoredTerminal_rank_pass_calls (k t : ℕ) (cap : α → ℕ)
+    (hcap : ComputableInSpace cap ea encUnary fun a => (ea a).length.log2)
+    (previous : Bool) (a : α)
+    (waiting : List (withScoredTerminalRank ec e F base rowContext hcontext forward
+      p rounds N depth hN hdepth classify θ b precision k cap hcap).Frame) :
+    let terminal := scoreTerminal
+    let protocol := scoredTerminalRankProtocol e K capacity
+    let ranked := withScoredTerminalRank ec e F base rowContext hcontext forward
+      p rounds N depth hN hdepth classify θ b precision k cap hcap
+    ∀ (savedRank : Option (Σ kind, (ranked.proc kind).Z))
+      (s : ℕ × ℕ × C) (out : scoreTerminalReply × ℕ × ℕ × C) (W W' n fuel : ℕ),
+      let root : ranked.Frame := (.inr (.inl t), savedRank)
+      let pass := routedPassFrame protocol terminal k cap hcap previous
+      let history : List terminal.Frame := routedWaiting protocol terminal k cap hcap waiting ++
+        [(protocol.marker (min t (cap a), previous), none)]
+      let factor := 2 * Nat.card ranked.κ + 5
+      (∀ u, terminal.kind (.inl (.inl (.inl (.inl (some u))))) = none) →
+      factor * (W + 1) ≤ W' →
+      (ranked.encFrame pass).length ≤ W' →
+      (ranked.encFrame pass).length + 1 + factor * n ≤ fuel →
+      (encMotionState ec s).length ≤ W' →
+      (encMotionState ec out.2).length ≤ W' →
+      Calls terminal.withRequestTrace.body terminal.encFrame (encMotionState ec) a W
+        history (((protocol.tally, none), none), s) n out →
+      Calls ranked.body ranked.encFrame (encMotionState ec) a W' (root :: waiting)
+        (((pass.1, none), none), s) fuel (out.map (Sum.inr ∘ Sum.inr) id) := by
+  intro terminal protocol ranked savedRank s out W W' n fuel root pass history factor
+    markers hsize hframe hcharge hlive hrest run
+  rw [terminal.withRequestTrace_body] at run
+  refine routed_tally_pass_calls protocol terminal k cap hcap rfl a previous (root :: waiting)
+    ?_ ?_ ?_ ?_ hsize hframe hcharge hlive hrest run
+  · intro q hq
+    rcases q with ((((_ | u) | _) | _) | _) | _ | _
+    · rfl
+    · exact (hq (markers u)).elim
+    all_goals rfl
+  · intro q frames
+    exact congrArg
+      (fun projection => evaluatorParametersAt scoreOrdinary (rowContext ∘ Prod.fst)
+        (fun (_, _, site) => site) p rounds N depth projection q a)
+      (liftedProjection_erase (m := m) scoreOrdinary scoreCall q frames)
+  · intro q frames live
+    exact congrArg
+      (fun projection => evaluatorLeafAt scoreOrdinary (rowContext ∘ Prod.fst)
+        p rounds N depth F projection q live a)
+      (liftedProjection_erase (m := m) scoreOrdinary scoreCall q frames)
+  · rw [routedHistory_pass]
+    let erase (f : terminal.Frame) : terminal.Frame := (f.1, none)
+    let marker : terminal.Frame := (protocol.marker (min t (cap a), previous), none)
+    let projected := routedWaiting protocol terminal k cap hcap waiting
+    change projected ++ [marker] = List.map erase (projected ++ [marker])
+    symm
+    calc
+      _ = projected.map erase ++ [marker].map erase := List.map_append
+      _ = _ := congrArg₂ List.append
+        (routedWaiting_erase protocol terminal k cap hcap waiting)
+        (show [marker].map erase = [marker] from rfl)
+
 /-- The scored evaluator's guarded source query controller. -/
 def scoredGuardKind : (scoreOrdinary).κ := by exact Sum.inr Kind.guarded
 
@@ -12982,10 +13066,6 @@ theorem scoredTerminal_replay_cons (a : α) (q : scoreTerminalCall)
     scoreCall (scoredOrdinalCall_space e K capacity)
     scoredOrdinalReply (scoredOrdinalReply_space K capacity)
     p rounds N depth F hN hdepth a q caller waiting
-
-local notation "scoreTerminalReply" => (StackReply
-  ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕ OrdinalStack.Reply capacity) K ⊕
-    Option (ℕ ⊕ TerminalState K))
 
 /-- A suspended guarded query names the exact source request selected by the
 native controller. Its frame and tagged child cost linear space in the query. -/
@@ -16793,6 +16873,28 @@ theorem scoredTerminal_tourPrecision_append_marker
   rw [projected]
   exact ScoreStack.tourWaiting_replay_append_marker tally row p.walk N classify θ b precision
     replayRow place replayRowSpace hplace (rowTrace waiting) t h
+
+open ScoreStack.BucketRank in
+/-- The guarded terminal tally reads the current precision on the first pass and
+its predecessor on the second. Older rank markers have been removed before replay. -/
+theorem scoredTerminal_rank_pass_precision (k t : ℕ) (cap : α → ℕ)
+    (hcap : ComputableInSpace cap ea encUnary fun a => (ea a).length.log2)
+    (previous : Bool) (a : α)
+    (waiting : List (withScoredTerminalRank ec e F rowBase rootContext rootSpace forward
+      p rounds N depth hN hdepth classify θ b precision k cap hcap).Frame) :
+    let protocol := scoredTerminalRankProtocol e K capacity
+    let projected := routedWaiting protocol rowTerminal k cap hcap waiting
+    let passPlace := min t (cap a)
+    let history := projected ++ [(protocol.marker (passPlace, previous), none)]
+    (∀ frame ∈ rowTrace projected, ∀ u, frame.1 ≠ .inl (.inl (some u))) →
+    ScoreTerminalTour.RoutedTally.replayPrecision
+      (ScoreStack.tourWaiting tally row p.walk N classify θ b precision replayRow place
+        replayRowSpace hplace (rowTrace history)) =
+      some (if previous then passPlace - 1 else passPlace) := by
+  intro protocol projected passPlace history clear
+  exact scoredTerminal_tourPrecision_append_marker ec e F tally row replayRow place
+    replayRowSpace hplace forward p rounds N depth hN hdepth classify θ b precision
+    projected (if previous then passPlace - 1 else passPlace) clear
 
 local notation "rowLift" =>
   scoredTerminalBaseFrame ec e F rowBase rootContext rootSpace forward
