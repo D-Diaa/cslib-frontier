@@ -2460,6 +2460,22 @@ that group's retained raw candidates. The no-op does not enter a group. -/
   req.elim (none, s) fun r =>
     ((descriptorKeptOrdinalProc m walk K N).script (r.replay q)).run (read r) s
 
+/-- A nonempty reply scans the selected group's retained positions and restores
+the state. An invalid candidate has no retained ordinal. -/
+theorem run_ordinalRetentionReply_some {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
+    (r : OrdinalRequest) (s : S) (keep : ℕ → ℕ → Bool)
+    (read : OrdinalRequest → Option ℕ → S → Bool × S)
+    (hn : (read r none s).2 = s)
+    (hkeep : ∀ i, i < descriptorCandidateCount m walk K N (groups q.budget)
+      (q.producingGroup - r.lag) →
+      read r (some i) s = (keep (q.producingGroup - r.lag) i, s)) :
+    let group := r.replay q
+    ordinalRetentionReply m walk K N q read (some r) s =
+      (if group.validCandidate m walk K N then
+        Proc.trueOrdinal (keep group.producingGroup) group.ordinal else none, s) :=
+  run_descriptorKeptOrdinalProc m walk K N (r.replay q) (read r) s
+    (keep (q.producingGroup - r.lag)) hn hkeep
+
 /-- The scan through producing groups and each group's inverse scan compose into a
 restoring computation of the retained ordinal. -/
 theorem run_ordinalProc_with_retention {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
@@ -2476,9 +2492,7 @@ theorem run_ordinalProc_with_retention {S : Type} (m walk K N : ℕ) (q : KeptVi
   by_cases h : f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget
   · refine run_ordinalProc m walk K N q f _ s keep rfl fun lag _ c => ?_
     let r : OrdinalRequest := ⟨lag, c⟩
-    change ((descriptorKeptOrdinalProc m walk K N).script (r.replay q)).run (read r) s = _
-    rw [run_descriptorKeptOrdinalProc m walk K N (r.replay q) (read r) s
-      (keep (q.producingGroup - lag)) (hn r) (hkeep r)]
+    rw [run_ordinalRetentionReply_some m walk K N q r s keep read (hn r) (hkeep r)]
     have hg : q.producingGroup - lag < groups q.budget := (Nat.sub_le ..).trans_lt h.2
     simp only [KeptVisitInput.validCandidate_iff, OrdinalRequest.replay, r, hg, true_and]
   · rw [ordinalProc, Proc.run_guard]
@@ -2515,7 +2529,7 @@ to a valid input for the restoring inverse index scan. -/
 theorem ordinalProc_saves (m walk K N : ℕ) :
     ∃ C : ℕ, ∀ {q : KeptVisitInput} {f : TerminalFrame} {z : (ordinalProc m walk K N).Z}
       {r : Option OrdinalRequest}, (ordinalProc m walk K N).Saves (q, f) z r →
-      ∃ lag ≤ f.groupLag,
+      f.groupLag ≤ q.producingGroup ∧ ∃ lag ≤ f.groupLag,
         (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
           ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
         ((ordinalProc m walk K N).enc z).length + (encOption encOrdinalRequest r).length + 1 ≤
@@ -2570,7 +2584,7 @@ theorem ordinalProc_saves (m walk K N : ℕ) :
           omega
     obtain ⟨hr, hrequest, hframe⟩ := guard
     have hd : 0 < d := dyadicSlack_pos _ _
-    refine ⟨lag, by omega, hr, ?_⟩
+    refine ⟨hf, lag, by omega, hr, ?_⟩
     change _ ≤ (5 * C + 16) * d
     rw [Nat.add_mul, Nat.mul_assoc]
     omega
@@ -12029,11 +12043,12 @@ def childOrdinalSite (p : EstimatorParams) (rounds N depth : ℕ) :
 /-- On a well-formed row, the source callback uses exactly the child check of the
 retained graph. -/
 theorem childOrdinalSite_eq (p : EstimatorParams) (rounds N depth : ℕ)
-    {c : Context m} {q : Query K} {k : Node K} (henv : c.ValidEnvironment) (hgroup : c.ValidGroup)
-    (hkind : ∀ r ∈ c.row, r.task.kind.depth rounds ≤ depth) (hq : guardedSource q = some k) :
-    childOrdinalSite p rounds N depth (some (c, q)) = childOrdinalCheck p rounds N c k := by
+    {c : Context m} (q : Query K) (henv : c.ValidEnvironment) (hgroup : c.ValidGroup)
+    (hkind : c.KindBound rounds depth) :
+    childOrdinalSite p rounds N depth (some (c, q)) =
+      (guardedSource q).elim (.inl false) (childOrdinalCheck p rounds N c) := by
   have h := (replayReady_iff rounds depth c).mpr ⟨henv, hgroup, hkind⟩
-  simp [childOrdinalSite, h, hq]
+  simp only [childOrdinalSite, h, ↓reduceIte]
 
 /-- Decode and validate the child site in linear space in the query and row registers. -/
 theorem childOrdinalSite_inSpace (p : EstimatorParams) (m K rounds N depth : ℕ)
@@ -12801,7 +12816,7 @@ theorem retainedSourceProc_saves (m walk capacity N K : ℕ) :
   | none => simp [h] at hs
   | some f =>
     simp only [h, Option.isSome_some, ↓reduceIte, Option.getD_some] at hs
-    exact ⟨f, rfl, hC hs⟩
+    exact ⟨f, rfl, (hC hs).2⟩
 
 private def childOrdinalInput (site : Bool ⊕ (TerminalFrame × Context m)) :
     Option (KeptVisitInput × TerminalFrame) :=
@@ -12967,7 +12982,8 @@ theorem run_childOrdinalProc_guardedSource {S : Type} (p : EstimatorParams)
     simpa only [empty, Option.any_none] using
       run_childOrdinalProc_decision m p.walk capacity N false read s
   | some source =>
-    rw [childOrdinalSite_eq p rounds N depth henv hgroup hkind hsource, Option.any_some]
+    rw [childOrdinalSite_eq p rounds N depth q henv hgroup hkind, hsource, Option.elim_some,
+      Option.any_some]
     exact run_childOrdinalProc_matchesChild p rounds capacity N root source x s ordinal read
       (fun f owner row => answers source f owner row hsource)
 
@@ -12978,7 +12994,8 @@ theorem childOrdinalProc_saves (m walk K N : ℕ) :
       {z : (childOrdinalProc m walk K N).Z} {r : Option OrdinalRequest},
       (childOrdinalProc m walk K N).Saves site z r →
       ∃ (f : TerminalFrame) (owner : Context m) (q : KeptVisitInput),
-        site = .inr (f, owner) ∧ owner.query = some q ∧ ∃ lag ≤ f.groupLag,
+        site = .inr (f, owner) ∧ owner.query = some q ∧
+          f.groupLag ≤ q.producingGroup ∧ ∃ lag ≤ f.groupLag,
           (r = none ∨ ∃ c, r = some ⟨lag, c⟩ ∧
             ((⟨lag, c⟩ : OrdinalRequest).replay q).validCandidate m walk K N = true) ∧
           ((childOrdinalProc m walk K N).enc z).length + (encOption encOrdinalRequest r).length +
@@ -27073,7 +27090,7 @@ theorem system_check_charge :
   change ∃ req, (SourceTour.childOrdinalProc m walk K N).Saves site z req ∧
     next = .inr (.inl req) at hs
   obtain ⟨req, hs, rfl⟩ := hs
-  obtain ⟨f, owner, q, hf, hq, lag, hl, hr, hcost⟩ := hC hs
+  obtain ⟨f, owner, q, hf, hq, _, lag, hl, hr, hcost⟩ := hC hs
   refine ⟨req, f, owner, q, lag, rfl, hf, hq, hl, hr, ?_⟩
   let d := dyadicSlack (groups q.budget) (q.producingGroup - lag)
   let _ := (sys).finite
@@ -27739,7 +27756,7 @@ theorem sharedSystem_check_charge :
   change ∃ req, (SourceTour.childOrdinalProc m walk K N).Saves p.1.1 z req ∧
     next = .inr (.inl req) at hs
   obtain ⟨req, hs, rfl⟩ := hs
-  obtain ⟨f, owner, q, hsite, hq, lag, hl, hr, hcost⟩ := hC hs
+  obtain ⟨f, owner, q, hsite, hq, _, lag, hl, hr, hcost⟩ := hC hs
   refine ⟨req, f, owner, q, lag, rfl, hsite, hq, hl, hr, ?_⟩
   erw [(shared).length_encFrame_some _ (ordinalTag false) z]
   let d := dyadicSlack (groups q.budget) (q.producingGroup - lag)
