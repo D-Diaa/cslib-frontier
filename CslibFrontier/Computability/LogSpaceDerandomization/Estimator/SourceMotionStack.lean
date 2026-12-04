@@ -14545,14 +14545,15 @@ local notation "baseRows" =>
 /-- An ordinal or arithmetic row call executes natively inside the terminal score
 evaluator. It reads the scoped row from the waiting requests and keeps the score
 word live. The total charge includes all three frame translations. -/
-theorem scoredTerminal_row_calls (a : α)
-    (hpar : ∀ q waiting, row.par ((q, waiting.map fun f => (f.1, none)), a) =
-      row.par ((q, waiting), a))
-    (hleaf : ∀ q waiting live, row.leaf (((q, waiting.map fun f => (f.1, none)), live), a) =
-      row.leaf (((q, waiting), live), a)) :
+theorem scoredTerminal_row_calls :
     let P := rowTerminal
     let sysHere := P.withRequestTrace
-    ∃ D : ℕ, ∀ {l : List row.Frame} (waiting : List sysHere.Frame)
+    ∃ D : ℕ, 0 < D ∧ ∀ (a : α),
+      (∀ q waiting, row.par ((q, waiting.map fun f => (f.1, none)), a) =
+        row.par ((q, waiting), a)) →
+      (∀ q waiting live, row.leaf (((q, waiting.map fun f => (f.1, none)), live), a) =
+        row.leaf (((q, waiting), live), a)) →
+      ∀ {l : List row.Frame} (waiting : List sysHere.Frame)
       (q : RowOutputStack.Request e capacity) (word : ℕ)
       {s : ℕ × C} {out : OrdinalStack.Reply capacity × ℕ × C} {W W' n : ℕ}
       {Ok : OrdinalStack.Reply capacity → Prop}
@@ -14570,8 +14571,9 @@ theorem scoredTerminal_row_calls (a : α)
   obtain ⟨D, D_pos, frameCharge⟩ := scoredTerminal_row_frame_charge ec e F rowBase rootContext
     rootSpace forward p rounds N depth hN hdepth classify θ b precision
   let E := 2 * Nat.card (rowBase).κ + 5
-  refine ⟨D * E, ?_⟩
-  intro l waiting q word s out W W' n Ok AnswerOk hanswer hreplay hW run
+  have factor_pos : 0 < D * E := Nat.mul_pos D_pos (by dsimp only [E]; omega)
+  refine ⟨D * E, factor_pos, ?_⟩
+  intro a hpar hleaf l waiting q word s out W W' n Ok AnswerOk hanswer hreplay hW run
   let frame (f : row.Frame) : sysHere.Frame := rowLift (baseLift f)
   let tag (answer : OrdinalStack.Reply capacity) :
       StackReply ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕
@@ -14593,8 +14595,7 @@ theorem scoredTerminal_row_calls (a : α)
     change ((encPair encNat (encPair encNat ec)) (word, s)).length ≤ W'
     rw [length_encPair]
     change 2 * (encNat word).length + 1 + ((encPair encNat ec) s).length ≤ W'
-    have hpos : 0 < D * E := Nat.mul_pos D_pos (by dsimp only [E]; omega)
-    have hscaled := Nat.le_mul_of_pos_left (W + 1) hpos
+    have hscaled := Nat.le_mul_of_pos_left (W + 1) factor_pos
     omega
   have request (f : row.Frame) : (baseLift f).1 = .inr (.inr f.1) :=
     ScoreStack.rowFrame_request tally row p.walk N classify θ b precision
@@ -14722,13 +14723,14 @@ theorem scoredTerminalOrdinalWaiting_erase (waiting : List (ordinalTerminal).Fra
 /-- Execute a certified ordinal call on the scored terminal stack. The lifted
 call sees the ordinal replay of the current guard scope, retains the live score
 word, and preserves every admitted reply of the underlying computation. -/
-theorem scoredTerminal_ordinal_calls (a : α)
-    (hpar : ∀ q waiting, ordinal.par ((q, waiting.map fun f => (f.1, none)), a) =
-      ordinal.par ((q, waiting), a))
-    (hleaf : ∀ q waiting s, ordinal.leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
-      ordinal.leaf (((q, waiting), s), a)) :
+theorem scoredTerminal_ordinal_calls :
     let sysHere := (ordinalTerminal).withRequestTrace
-    ∃ B : ℕ, ∀ {l : List ordinal.Frame} (waiting : List sysHere.Frame)
+    ∃ B : ℕ, 0 < B ∧ ∀ (a : α),
+      (∀ q waiting, ordinal.par ((q, waiting.map fun f => (f.1, none)), a) =
+        ordinal.par ((q, waiting), a)) →
+      (∀ q waiting s, ordinal.leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+        ordinal.leaf (((q, waiting), s), a)) →
+      ∀ {l : List ordinal.Frame} (waiting : List sysHere.Frame)
       (request : OrdinalStack.Request capacity) (word : ℕ)
       {s : ℕ × C} {out : OrdinalStack.Reply capacity × ℕ × C} {W W' n : ℕ}
       {Ok : OrdinalStack.Reply capacity → Prop}
@@ -14745,16 +14747,13 @@ theorem scoredTerminal_ordinal_calls (a : α)
         (((.inl (.inl (scoredOrdinalCall request)), none), none), (word, s)) (B * n)
         (out.map (fun answer => .inl (.inl (.inr answer))) (word, ·)) AnswerOk := by
   intro sysHere
-  obtain ⟨D, lift⟩ := scoredTerminal_row_calls ec e F tally ordinalRow rowOrdinalContext place
-    ordinalRowSpace placeSpace forward p rounds N depth hN hdepth classify θ b precision a
-    (fun q waiting => RowOutputStack.system_par_erase ordinal numericCap numericCapSpace
-      q waiting a)
-    (fun q waiting s => RowOutputStack.system_leaf_erase ordinal numericCap numericCapSpace
-      q waiting a s)
+  obtain ⟨D, D_pos, lift⟩ := scoredTerminal_row_calls ec e F tally ordinalRow
+    rowOrdinalContext place ordinalRowSpace placeSpace forward p rounds N depth hN hdepth
+    classify θ b precision
   let _ := (ordinalRow).finite
   let R := 2 * Nat.card (ordinalRow).κ + 3
-  refine ⟨D * (R + 1), ?_⟩
-  intro l waiting request word s out W W' n Ok AnswerOk hanswer hreplay hW run
+  refine ⟨D * (R + 1), Nat.mul_pos D_pos (Nat.succ_pos R), ?_⟩
+  intro a hpar hleaf l waiting request word s out W W' n Ok AnswerOk hanswer hreplay hW run
   let rows := numericRows (terminalRows waiting)
   let Wmid := R * (W + 1)
   have size : D * (Wmid + 1) + 2 * (encNat word).length + 1 ≤ W' := by
@@ -14771,7 +14770,12 @@ theorem scoredTerminal_ordinal_calls (a : α)
   have erased : numericRows (terminalRows waiting) = rows.map (fun f => (f.1, none)) :=
     (ScoreStack.rowWaiting_erase tally ordinalRow p.walk N classify θ b precision
       rowOrdinalContext place ordinalRowSpace placeSpace (terminalRows waiting)).symm
-  have lifted := lift waiting (.inl request) word hanswer erased size smaller
+  have lifted := lift a
+    (fun q waiting => RowOutputStack.system_par_erase ordinal numericCap numericCapSpace
+      q waiting a)
+    (fun q waiting s => RowOutputStack.system_leaf_erase ordinal numericCap numericCapSpace
+      q waiting a s)
+    waiting (.inl request) word hanswer erased size smaller
   have need : D * (R * n) ≤ D * (R + 1) * n := by
     rw [Nat.mul_assoc]
     exact Nat.mul_le_mul_left D (Nat.mul_le_mul_right n (Nat.le_succ R))
@@ -14917,12 +14921,103 @@ theorem scoredTerminalOrdinal_childGuard_group_query (q : Query K)
   rw [activeGroup, selected]
   exact Context.query_of_row (TerminalFrame.OrdinalRequest.groupContext_row hrow lag)
 
+/-- Scan the producing group selected by an inner guard. The scan invokes the
+retention evaluator on the replayed row and preserves the three live registers.
+The constants account for the original scan, the retention calls, and all outer
+frame tags, uniformly in the input and the meaning of the arithmetic evaluator. -/
+theorem scoredTerminalOrdinal_childGuard_group_calls :
+    let sysHere := (sharedTerminal).withRequestTrace
+    ∃ G D B : ℕ, 0 < D ∧ 0 < B ∧ ∀ (a : α) (X : arithmetic.Meaning a),
+      (∀ r, X.Occurs r → ∀ k, X.kind r = some k → ∀ s, X.Inv s → ∃ t,
+        (arithmetic.proc k).RunsTo r (fun q => X.value (X.step r q))
+          ((arithmetic.proc k).start r, none) s t) →
+      ∀ {AnswerOk : (StackReply ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕
+        OrdinalStack.Reply capacity) K ⊕ Option (ℕ ⊕ TerminalState K)) → Prop},
+      (∀ r, X.Occurs r → ∀ s, X.Inv s →
+        AnswerOk (.inl (.inl (.inr (.inr (.inr (X.value r s).1)))))) →
+      Context.ScopeReplay p rounds N
+        (fun frames a =>
+          arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))
+        (fun r => (.inl (.inl r), none)) →
+      (∀ address : TerminalFrame.OrdinalRequest, ∀ frames : List arithmetic.Frame,
+        arithmeticContext (arithmetic.par ((.inl (.inl (.ordinalGroup address)), frames), a)) =
+          address.groupContext
+            (arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))) →
+      ∀ (q : Query K) (caller source : sysHere.Frame) (waiting : List sysHere.Frame)
+        (address : TerminalFrame.OrdinalRequest)
+        {node : Node K} {record : TerminalFrame} {owner : Context m} {row : Row m}
+        (keep : ℕ → Bool) (word cursor : ℕ) (memory : VertexMemory) (budget W : ℕ),
+      let trail := caller :: source :: waiting
+      let group := address.replay row.query
+      let request : OrdinalStack.Request capacity := .inr (.inl (some address))
+      let lower := sharedReplay trail
+      let probeHistory := (.inl (.inl (.ordinalGroup address)), none) ::
+        OrdinalStack.sharedWaiting m p.walk capacity N init initSpace arithmetic arithmeticContext
+          arithmeticContextSpace lower
+      let state := (cursor, memory)
+      let result := Proc.trueOrdinal keep group.ordinal
+      let charge := 2 * (OrdinalStack.encRequest capacity request).length + G * group.slack +
+        D * budget
+      caller.1 = .inl (.inr (.inr .guard)) → source.1 = .inl (.inr (.inl q)) →
+      guardedSource q = some node →
+      childOrdinalCheck p rounds N
+        ((sharedTerminal).par ((.inr (.inl .idle), waiting), a)).contour.1 node =
+          .inr (record, owner) →
+      owner.row = some row → address.lag ≤ row.query.producingGroup →
+      group.validCandidate m p.walk capacity N = true →
+      charge + 1 ≤ D * (X.W + 1) → X.Inv state →
+      B * (D * (X.W + 1) + 1) + 2 * (encNat word).length + 1 ≤ W →
+      AnswerOk (.inl (.inl (.inr (.inr (.inl result))))) →
+      (∀ i : Option ℕ, (i.elim True fun i =>
+          i < descriptorCandidateCount m p.walk capacity N (groups group.budget)
+            group.producingGroup) →
+        let par := arithmetic.par ((keepProbe i, probeHistory), a)
+        X.Legal par ∧ X.need par ≤ budget ∧
+          X.value par state = (.inl (.inr (.inr (i.elim false keep))), state)) →
+      Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W trail
+        (((.inl (.inl (scoredOrdinalCall request)), none), none), (word, state))
+        (B * charge) (.inl (.inl (.inr (.inr (.inl result)))), word, state) AnswerOk := by
+  intro sysHere
+  obtain ⟨G, D, D_pos, scan⟩ := OrdinalStack.sharedSystem_group_calls m p.walk capacity N
+    init initSpace arithmetic arithmeticContext arithmeticContextSpace
+  obtain ⟨B, B_pos, lift⟩ := scoredTerminal_ordinal_calls encVertexMemory e F tally
+    sharedOrdinal sharedOrdinalContext sharedOrdinalSpace numericCap numericCapSpace
+    place placeSpace forward
+    p rounds N depth hN hdepth classify θ b precision
+  refine ⟨G, D, B, D_pos, B_pos, ?_⟩
+  intro a X hX AnswerOk admit replay activeGroup
+    q caller source waiting address node record owner row keep word cursor memory budget W
+    trail group request lower probeHistory state result charge
+    guardTag sourceTag picked checked hrow lag valid room live fits accepted answers
+  have query := scoredTerminalOrdinal_childGuard_group_query e F tally arithmetic
+    arithmeticContext arithmeticContextSpace init initSpace numericCap numericCapSpace
+    place placeSpace forward p rounds N depth hN hdepth classify θ b precision
+    q caller source waiting a address replay (activeGroup address)
+    guardTag sourceTag picked checked hrow lag
+  let Ok : OrdinalStack.Reply capacity → Prop := fun r => AnswerOk (.inl (.inl (.inr r)))
+  have acceptedOrdinal : Ok (.inr (.inl
+      (if group.validCandidate m p.walk capacity N then result else none))) := by
+    simpa only [valid, ↓reduceIte] using accepted
+  have run := scan a X hX (AnswerOk := Ok) admit address group lower keep state budget
+    query room live acceptedOrdinal answers
+  have erased := scoredTerminalOrdinalWaiting_erase encVertexMemory e F tally sharedOrdinal
+    sharedOrdinalContext sharedOrdinalSpace numericCap numericCapSpace place placeSpace forward
+    p rounds N depth hN hdepth classify θ b precision trail
+  have lifted := lift a
+    (fun q waiting => OrdinalStack.sharedSystem_par_erase m p.walk capacity N
+      init initSpace arithmetic arithmeticContext arithmeticContextSpace q waiting a)
+    (fun q waiting s => OrdinalStack.sharedSystem_leaf_erase m p.walk capacity N
+      init initSpace arithmetic arithmeticContext arithmeticContextSpace q waiting s a)
+    trail request word (fun _ ok => ok) erased.symm fits run
+  simp only [valid, ↓reduceIte, Prod.map] at lifted
+  exact lifted
+
 /-- A guard's empty ordinal probe returns no ordinal on the assembled evaluator
 and leaves the score word, cursor, and catalytic memory in place. -/
-theorem scoredTerminalOrdinal_idle_calls (a : α) :
+theorem scoredTerminalOrdinal_idle_calls :
     let sysHere := (sharedTerminal).withRequestTrace
-    ∃ B : ℕ, ∀ (waiting : List sysHere.Frame) (word cursor : ℕ) (memory : VertexMemory)
-      (W W' : ℕ)
+    ∃ B : ℕ, ∀ (a : α) (waiting : List sysHere.Frame) (word cursor : ℕ)
+      (memory : VertexMemory) (W W' : ℕ)
       {AnswerOk : (StackReply ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕
         OrdinalStack.Reply capacity) K ⊕ Option (ℕ ⊕ TerminalState K)) → Prop},
       ((sharedOrdinal).encFrame (.inr (.inl none), none)).length ≤ W →
@@ -14933,15 +15028,11 @@ theorem scoredTerminalOrdinal_idle_calls (a : α) :
         (((.inl (.inl (scoredOrdinalCall (.inr (.inl none)))), none), none), (word, cursor, memory))
         0 (.inl (.inl (.inr (.inr (.inl none)))), word, cursor, memory) AnswerOk := by
   intro sysHere
-  obtain ⟨B, lift⟩ := scoredTerminal_ordinal_calls encVertexMemory e F tally sharedOrdinal
+  obtain ⟨B, _, lift⟩ := scoredTerminal_ordinal_calls encVertexMemory e F tally sharedOrdinal
     sharedOrdinalContext sharedOrdinalSpace numericCap numericCapSpace place placeSpace forward
-    p rounds N depth hN hdepth classify θ b precision a
-    (fun q waiting => OrdinalStack.sharedSystem_par_erase m p.walk capacity N
-      init initSpace arithmetic arithmeticContext arithmeticContextSpace q waiting a)
-    (fun q waiting s => OrdinalStack.sharedSystem_leaf_erase m p.walk capacity N
-      init initSpace arithmetic arithmeticContext arithmeticContextSpace q waiting s a)
+    p rounds N depth hN hdepth classify θ b precision
   refine ⟨B, ?_⟩
-  intro waiting word cursor memory W W' AnswerOk entry live fits ok
+  intro a waiting word cursor memory W W' AnswerOk entry live fits ok
   let frames := sharedReplay waiting
   let admits : OrdinalStack.Reply capacity → Prop := (· = .inr (.inl none))
   have base := OrdinalStack.sharedSystem_idle_calls m p.walk capacity N
@@ -14954,7 +15045,12 @@ theorem scoredTerminalOrdinal_idle_calls (a : α) :
       AnswerOk (.inl (.inl (.inr reply))) := by
     change reply = _ at eq
     rwa [eq]
-  have result := lift waiting (.inr (.inl none)) word hreply erased.symm fits base
+  have result := lift a
+    (fun q waiting => OrdinalStack.sharedSystem_par_erase m p.walk capacity N
+      init initSpace arithmetic arithmeticContext arithmeticContextSpace q waiting a)
+    (fun q waiting s => OrdinalStack.sharedSystem_leaf_erase m p.walk capacity N
+      init initSpace arithmetic arithmeticContext arithmeticContextSpace q waiting s a)
+    waiting (.inr (.inl none)) word hreply erased.symm fits base
   rw [Nat.mul_zero] at result
   exact result
 

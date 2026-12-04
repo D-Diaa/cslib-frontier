@@ -27757,12 +27757,14 @@ theorem sharedSystem_check_charge :
 
 /-- Ordinary evaluator calls execute on the combined stack with the same result.
 A fixed factor absorbs the added route and kind tags, including every delimiter
-on the waiting stack. -/
+on the waiting stack. Every intermediate reply satisfies the supplied admission predicate. -/
 theorem sharedSystem_calls_of_base :
-    ∃ D : ℕ, ∀ (a : α) (X : P.Meaning a),
+    ∃ D : ℕ, 0 < D ∧ ∀ (a : α) (X : P.Meaning a),
       (∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
         (P.proc k).RunsTo p (fun q => X.value (X.step p q))
           ((P.proc k).start p, none) s t) →
+      ∀ {AnswerOk : Reply K → Prop},
+      (∀ p, X.Occurs p → ∀ s, X.Inv s → AnswerOk (.inr (.inr (X.value p s).1))) →
       ∀ (r : Route K) (waiting : List (shared).Frame) (s : ℕ × VertexMemory),
         let w := sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
           init hinit P rowContext hcontext waiting
@@ -27770,12 +27772,12 @@ theorem sharedSystem_calls_of_base :
         X.Legal p → X.Inv s →
         Calls (shared).body (shared).encFrame encState a (D * (X.W + 1)) waiting
           (((.inr (.inr r), none), none), s) (D * X.need p)
-          ((X.value p s).map (fun b => .inr (.inr b)) id) := by
+          ((X.value p s).map (fun b => .inr (.inr b)) id) AnswerOk := by
   let _ := P.finite
   let extra := 2 * Nat.card (Bool ⊕ P.κ) + 4
   let D := extra + 1
-  refine ⟨D, ?_⟩
-  intro a X hX
+  refine ⟨D, by dsimp only [D]; omega, ?_⟩
+  intro a X hX AnswerOk admit
   let W := D * (X.W + 1)
   let frames :=
     sharedWaiting (m := m) (walk := walk) (K := K) (N := N) init hinit P rowContext hcontext
@@ -27827,14 +27829,15 @@ theorem sharedSystem_calls_of_base :
     have hproj : i.2 = p := rfl
     have hp : X.Occurs p := ⟨hlegal, r, frames waiting, rfl⟩
     have hentry := fits (r, none) (X.entry_le r (frames waiting) hlegal)
+    have answer := admit p hp s hinv
     cases hk : P.kind r with
     | none =>
       have hnone : (shared).kind (.inr (.inr r)) = none :=
         congrArg (Option.map baseTag) hk
       have hkind : X.kind p = none := (X.kind_eq r (frames waiting) hlegal).symm.trans hk
       have hleaf := X.leaf_eq r (frames waiting) s hlegal hk hinv
-      rw [X.value_leaf hkind, ← hleaf]
-      exact (shared).calls_leaf hnone hentry (live s hinv)
+      rw [X.value_leaf hkind, ← hleaf] at answer ⊢
+      exact (shared).calls_leaf hnone hentry (live s hinv) AnswerOk answer
     | some k =>
       have hsome : (shared).kind (.inr (.inr r)) = some (baseTag k) :=
         congrArg (Option.map baseTag) hk
@@ -27847,9 +27850,9 @@ theorem sharedSystem_calls_of_base :
           (fun answer => (.inr (.inr answer) : Reply K)) id
       have hr := sharedSystem_retention_runsTo (m := m) (walk := walk) (K := K) (N := N)
         init hinit P rowContext hcontext a r k waiting s read out (hproj.symm ▸ run)
-      rw [hresult]
+      rw [hresult] at answer ⊢
       apply (shared).calls_raw (Inv := X.Inv) (oracle := oracle) hsome rfl hr hentry
-        ?_ live ?_ hinv trivial
+        ?_ live ?_ hinv answer
       · intro z child hs
         change ∃ req, (P.proc k).Saves p z req ∧ child = .inr (.inr req) at hs
         obtain ⟨req, hs, _⟩ := hs
@@ -27881,16 +27884,19 @@ theorem sharedSystem_calls_of_base :
           have hrun := ih _ hrank req (caller :: waiting) state rfl legal hstate
           change Calls (shared).body (shared).encFrame encState a W (caller :: waiting)
             (((.inr (.inr req), none), none), state) (D * X.need (X.step p req))
-            ((X.value (X.step p req) state).map (fun b => .inr (.inr b)) id)
+            ((X.value (X.step p req) state).map (fun b => .inr (.inr b)) id) AnswerOk
           rwa [hreplay] at hrun
 
 /-- A group scan runs on the combined call stack with the native retention
 subtrees. Its suspended frames are charged to the group's slack, and the
 arithmetic calls retain their own scaled budget. -/
-theorem sharedSystem_group_calls (a : α) (X : P.Meaning a)
-    (hX : ∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
-      (P.proc k).RunsTo p (fun q => X.value (X.step p q)) ((P.proc k).start p, none) s t) :
-    ∃ C D : ℕ, ∀ (req : OrdinalRequest) (q : KeptVisitInput) (waiting : List (shared).Frame)
+theorem sharedSystem_group_calls :
+    ∃ C D : ℕ, 0 < D ∧ ∀ (a : α) (X : P.Meaning a),
+      (∀ p, X.Occurs p → ∀ k, X.kind p = some k → ∀ s, X.Inv s → ∃ t,
+        (P.proc k).RunsTo p (fun q => X.value (X.step p q)) ((P.proc k).start p, none) s t) →
+      ∀ {AnswerOk : Reply K → Prop},
+      (∀ p, X.Occurs p → ∀ s, X.Inv s → AnswerOk (.inr (.inr (X.value p s).1))) →
+      ∀ (req : OrdinalRequest) (q : KeptVisitInput) (waiting : List (shared).Frame)
       (keep : ℕ → Bool) (state : ℕ × VertexMemory) (budget : ℕ),
       let route : Request K := .inr (.inl (some req))
       let projected := (.inl (.inl (.ordinalGroup req)), none) ::
@@ -27898,38 +27904,35 @@ theorem sharedSystem_group_calls (a : α) (X : P.Meaning a)
           init hinit P rowContext hcontext waiting
       let n := 2 * (encRequest K route).length + C * q.slack + D * budget
       let W := D * (X.W + 1)
+      let result : Reply K := .inr (.inl
+        (if q.validCandidate m walk K N then Proc.trueOrdinal keep q.ordinal else none))
       (let ((_, input), _) := (shared).par ((route, waiting), a); input = some q) →
-      n + 1 ≤ W → X.Inv state →
+      n + 1 ≤ W → X.Inv state → AnswerOk result →
       (∀ i : Option ℕ, (i.elim True fun i =>
           i < descriptorCandidateCount m walk K N (groups q.budget) q.producingGroup) →
         let p := P.par ((keepProbe i, projected), a)
         X.Legal p ∧ X.need p ≤ budget ∧
           X.value p state = (.inl (.inr (.inr (i.elim false keep))), state)) →
       Calls (shared).body (shared).encFrame encState a W waiting (((route, none), none), state) n
-        (.inr (.inl (if q.validCandidate m walk K N then
-          Proc.trueOrdinal keep q.ordinal else none)),
-          state) := by
+        (result, state) AnswerOk := by
   obtain ⟨C, hC⟩ :=
     sharedSystem_group_charge (m := m) (walk := walk) (K := K) (N := N)
       init hinit P rowContext hcontext
-  obtain ⟨D, hD⟩ :=
+  obtain ⟨D, D_pos, hD⟩ :=
     sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N)
       init hinit P rowContext hcontext
-  have hD := hD a X hX
-  refine ⟨C, D, fun req q waiting keep state budget => ?_⟩
-  intro route projected n W hpar hn hinv answers
+  refine ⟨C, D, D_pos, ?_⟩
+  intro a X hX AnswerOk admit req q waiting keep state budget
+    route projected n W result hpar hn hinv accepted answers
+  have hD := hD a X hX admit
   let i := (shared).par ((route, waiting), a)
   let c := (groupController m walk K N).comap Prod.fst (fst (encParameters m) encPar)
   have he : i.1 = (i.1.1, some q) := Prod.ext rfl hpar
   have stateFit : (encState state).length ≤ W := by
     have hs := X.state_le state hinv
-    have hDpos : 0 < D := by
-      by_contra! h
-      have hz : D = 0 := by omega
-      simp [W, hz] at hn
-    exact hs.trans ((Nat.le_succ _).trans (Nat.le_mul_of_pos_left _ hDpos))
+    exact hs.trans ((Nat.le_succ _).trans (Nat.le_mul_of_pos_left _ D_pos))
   change Calls (shared).body (shared).encFrame encState a W waiting (((route, none), none), state)
-    n (.inr (.inl _), state)
+    n (.inr (.inl _), state) AnswerOk
   rw [← groupController_run m walk K N i.1.1 q keep state]
   have hrun : (c.script i).run (groupOracle K keep) state =
       ((groupController m walk K N).script (i.1.1, some q)).run
@@ -27937,8 +27940,11 @@ theorem sharedSystem_group_calls (a : α) (X : P.Meaning a)
     rw [Proc.script_comap]
     erw [he]
   rw [← hrun]
-  refine (shared).calls_proc (k := ordinalTag true) (p₀ := c) (Inv := (· = state))
-    (oracle := groupOracle K keep) rfl rfl rfl ?_ ?_ (fun _ hs => hs.symm ▸ stateFit) ?_ rfl
+  have final : AnswerOk ((c.script i).run (groupOracle K keep) state).1 := by
+    rwa [hrun, groupController_run]
+  refine (shared).calls_raw (k := ordinalTag true) (Inv := (· = state))
+    (oracle := groupOracle K keep) rfl rfl (c.runsTo_raw i (groupOracle K keep) state)
+    ?_ ?_ (fun _ hs => hs.symm ▸ stateFit) ?_ rfl final
   · simp only [ProcSystem.encFrame, length_encPair, encOption_none, List.length_nil]
     dsimp only [n] at hn
     omega
@@ -27969,7 +27975,7 @@ theorem sharedSystem_group_calls (a : α) (X : P.Meaning a)
     have hcall := hD (keepProbe j) (saved :: waiting) state hlegal hinv
     change Calls (shared).body (shared).encFrame encState a W (saved :: waiting)
       (((.inr (.inr (keepProbe j)), none), none), state) (D * X.need p)
-      ((X.value p state).map (fun b => .inr (.inr b)) id) at hcall
+      ((X.value p state).map (fun b => .inr (.inr b)) id) AnswerOk at hcall
     rw [hvalue] at hcall
     refine ⟨rfl, D * X.need p, ?_, hcall⟩
     change X.need p ≤ budget at hbudget
@@ -28018,9 +28024,10 @@ theorem sharedSystem_check_calls (a : α) (X : P.Meaning a)
   obtain ⟨C, hC⟩ :=
     sharedSystem_check_charge (m := m) (walk := walk) (K := K) (N := N)
       init hinit P rowContext hcontext
-  obtain ⟨G, D, hG⟩ :=
+  obtain ⟨G, D, _, hG⟩ :=
     sharedSystem_group_calls (m := m) (walk := walk) (K := K) (N := N)
-      init hinit P rowContext hcontext a X hX
+      init hinit P rowContext hcontext
+  have hG := hG a X hX (AnswerOk := fun _ => True) (fun _ _ _ _ => trivial)
   refine ⟨C + G, D, fun {f owner row} hsite hrow hlag hgroup keep state waiting budget => ?_⟩
   intro q n W hW hInv hgroups answers
   let c := (checkController m walk K N).comap Prod.fst (fst (encParameters m) encPar)
@@ -28107,7 +28114,7 @@ theorem sharedSystem_check_calls (a : α) (X : P.Meaning a)
       rw [checkOracle_group]
       refine ⟨rfl, sub, hsub, ?_⟩
       exact hG req (req.replay q) (saved :: waiting) (keep (req.replay q).producingGroup)
-        state budget hquery hroom hInv (answers req hl hv)
+        state budget hquery hroom hInv trivial (answers req hl hv)
 
 end Shared
 

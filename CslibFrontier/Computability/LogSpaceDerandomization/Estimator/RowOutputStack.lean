@@ -1183,7 +1183,7 @@ theorem system_entry_calls_of_meaning {ι : Type} :
       Calls (rowSys).body (rowSys).encFrame encState a W waiting (((req, none), none), s) fuel
         (.inr (.inr (.inr (x.rowOutputDigits e pos K count y entry.place))), s) := by
   obtain ⟨C, hC⟩ := system_entry_calls_of_base (e := e) (ordSys) cap hcap (ι := ι)
-  obtain ⟨D, hD⟩ :=
+  obtain ⟨D, _, hD⟩ :=
     OrdinalStack.sharedSystem_calls_of_base (m := m) (walk := walk) (K := K) (N := N)
       init hinit P rowContext hcontext
   refine ⟨C, D, ?_⟩
@@ -1199,7 +1199,8 @@ theorem system_entry_calls_of_meaning {ι : Type} :
       init hinit P rowContext hcontext r stack live a
   · intro input j hj child
     obtain ⟨hlegal, hbudget, hvalue⟩ := hread input j hj
-    have hc := hD a X hX (rowOutputLeafRoute entry.ordinal input j)
+    have hc := hD a X hX (AnswerOk := fun _ => True) (fun _ _ _ _ => trivial)
+      (rowOutputLeafRoute entry.ordinal input j)
       (baseWaiting (ordSys) cap hcap waiting) s hlegal hstate
     rw [hvalue] at hc
     exact hc.weaken_budget (Nat.mul_le_mul_left D hbudget)
