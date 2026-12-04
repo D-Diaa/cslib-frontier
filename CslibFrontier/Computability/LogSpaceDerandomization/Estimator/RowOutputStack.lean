@@ -459,6 +459,18 @@ theorem system_entry_kind (entry : Entry) :
 def baseWaiting (waiting : List (sys).Frame) : List P.Frame :=
   waiting.filterMap fun f => (baseRequest f.1).map (fun q => (q, none))
 
+/-- The arithmetic wrapper preserves the idle row's scope replay. Its numeric
+expression frames are absent from the ordinal request projection. -/
+theorem system_scopeReplay {m : ℕ} (p : EstimatorParams) (rounds N : ℕ)
+    (rowContext : Par → Context m)
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (P.par ((.inr (.inl none), waiting), a)))
+      (fun r => (.inr (.inr (.inl (.inl r))), none))) :
+    Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext ((sys).par ((.inl (.inr (.inl none)), waiting), a)).2)
+      (fun r => (.inl (.inr (.inr (.inl (.inl r)))), none)) :=
+  replay.transport (baseWaiting P cap hcap) (fun _ _ => rfl) (fun _ _ => rfl)
+
 /-- At a shared callback, the existing evaluator's parameters come from the projected
 waiting requests. Numeric root and operand frames introduce no row-context step. -/
 theorem system_base_context (q : OrdinalStack.Request K) (waiting : List (sys).Frame) (a : α) :
@@ -1124,6 +1136,21 @@ local notation "ordSys" =>
   OrdinalStack.sharedSystem (m := m) (walk := walk) (K := K) (N := N)
     init hinit P rowContext hcontext
 local notation "rowSys" => system (e := e) (ordSys) cap hcap
+
+/-- The row output and ordinal layers together replay ordinary scope frames
+on the arithmetic evaluator, through the same idle entry used by scoring. -/
+theorem ordinal_scopeReplay (p : EstimatorParams) (rounds : ℕ)
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (P.par ((.inl (.inl (.row .enter)), waiting), a)))
+      (fun r => (.inl (.inl r), none))) :
+    Context.ScopeReplay p rounds N
+      (fun waiting a =>
+        let (_, _, params) := (rowSys).par ((.inl (.inr (.inl none)), waiting), a)
+        rowContext params)
+      (fun r => (.inl (.inr (.inr (.inl (.inl r)))), none)) :=
+  system_scopeReplay (ordSys) cap hcap p rounds N (rowContext ∘ Prod.snd)
+    (OrdinalStack.sharedSystem_scopeReplay m walk K N init hinit P rowContext hcontext
+      p rounds replay)
 
 /-- Execute a score digit using the native row controller's meaning for its
 clamped coordinates and padded rank. Both frame multipliers are uniform across

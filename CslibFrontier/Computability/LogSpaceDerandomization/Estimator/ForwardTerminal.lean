@@ -1275,6 +1275,39 @@ child request installs its lower-clock task, moved environment and last producin
 def Context.step (p : EstimatorParams) (rounds N : ℕ) (c : Context m) (q : Request K) : Context m :=
   c.replay p rounds N q.onReplay
 
+/-- Reading the idle row after pushing an ordinary scope frame applies the
+row step for that request. The idle entry and frame representation belong
+to the evaluator being replayed. -/
+def Context.ScopeReplay {α Frame : Type} (p : EstimatorParams) (rounds N : ℕ)
+    (row : List Frame → α → Context m) (embed : Request K → Frame) : Prop :=
+  ∀ a q waiting, row (embed q :: waiting) a = (row waiting a).step p rounds N q
+
+/-- A sequence of scope frames replays in call order, with the most recent
+request first in the waiting list. -/
+theorem Context.ScopeReplay.prepend {α Frame : Type} {p : EstimatorParams} {rounds N : ℕ}
+    {row : List Frame → α → Context m} {embed : Request K → Frame}
+    (h : Context.ScopeReplay p rounds N row embed) (a : α) (scope : List (Request K))
+    (waiting : List Frame) :
+    row (scope.map embed ++ waiting) a =
+      scope.foldr (fun q c => c.step p rounds N q) (row waiting a) := by
+  induction scope with
+  | nil => rfl
+  | cons q qs ih =>
+    rw [List.map_cons, List.cons_append, List.foldr_cons, h a q, ih]
+
+/-- A stack wrapper inherits scope replay when its idle row is read from the
+projected trace and it projects a pushed scope frame to the same core request. -/
+theorem Context.ScopeReplay.transport {α Frame Outer : Type} {p : EstimatorParams}
+    {rounds N : ℕ} {row : List Frame → α → Context m} {embed : Request K → Frame}
+    (h : Context.ScopeReplay p rounds N row embed) (project : List Outer → List Frame)
+    {outerRow : List Outer → α → Context m} {outerEmbed : Request K → Outer}
+    (read : ∀ waiting a, outerRow waiting a = row (project waiting) a)
+    (push : ∀ q waiting, project (outerEmbed q :: waiting) = embed q :: project waiting) :
+    Context.ScopeReplay p rounds N outerRow outerEmbed := by
+  intro a q waiting
+  rw [read, push, read]
+  exact h a q (project waiting)
+
 /-- The lower row clocks drop by at least the caller's group slack. -/
 theorem Context.terminalRead_drop (p : EstimatorParams) (rounds N : ℕ)
     (c : Context m) (q : DescriptorTerminal.Request K) {r : Row m} {a : Desc.TerminalReadCall m}
@@ -16946,6 +16979,15 @@ local notation "P" =>
   system m l K N b ηBits rounds p encA F widths hw hwidth init hinit depth hN hdepth
     henv hgroup hkind read hread
 
+/-- The native forward evaluator replays ordinary scope frames from the
+idle row entry. Entering that row preserves the reconstructed context. -/
+theorem system_scopeReplay :
+    Context.ScopeReplay p rounds N
+      (fun waiting a => ((P).par ((.row .enter, waiting), a)).context)
+      (fun r => (r, none)) := by
+  intro a q waiting
+  rfl
+
 /-- Starting a candidate comparison preserves the replayed row. The subsequent
 comparison phases choose the endpoints. -/
 theorem system_candidate_base (a : α) (pair : ℕ × ℕ) (waiting : List (P).Frame) :
@@ -21498,6 +21540,23 @@ theorem systemWithNativeOperands_floor (F : PairedTimeLayerFamily encA)
       (exactOrRecursive F N scale (floorOrSupplied b ηBits readValue))) i state = _
   simp [operandLeaf, hg, readOperands, ho, exactOrRecursive, floorOrSupplied, hfloor, hr, hc,
     Row.slack, KeptVisitInput.slack]
+
+/-- The contribution controller projects ordinary scope frames to the native
+forward requests and reserves its arithmetic frames for their own replay. -/
+theorem system_scopeReplay (l N rate rounds : ℕ) (p : EstimatorParams)
+    (read : (Parameters m K × ℕ × VertexMemory) × α → Reply K × ℕ × VertexMemory)
+    (hread : ComputableInSpace read (encPair (encOperandRegisters m K) encA)
+      (encPair (encReply K) encState)
+      fun x => (encOperandRegisters m K x.1).length + Nat.log2 (encA x.2).length)
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => (P.par ((.row .enter, waiting), a)).context) (fun r => (r, none))) :
+    let sys := system P l N rate read hread
+    Context.ScopeReplay p rounds N
+      (fun waiting a => (sys.par ((.inl (.inl (.row .enter)), waiting), a)).forward.context)
+      (fun r => (.inl (.inl r), none)) :=
+  replay.transport (List.filterMap (projectFrame P l N rate)) (fun _ _ => rfl)
+    (fun _ _ => rfl)
+
 
 end System
 
@@ -27276,6 +27335,18 @@ private theorem sharedProject_erase (q : Request K) (waiting : List (shared).Fra
       project (m := m) (walk := walk) (K := K) (N := N) P q waiting := by
   simp only [project, List.filterMap_map, Function.comp_def]
   rfl
+
+/-- In the idle ordinal entry, tagged scope frames reach the underlying
+arithmetic evaluator as ordinary forward requests. -/
+theorem sharedSystem_scopeReplay (p : EstimatorParams) (rounds : ℕ)
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (P.par ((.inl (.inl (.row .enter)), waiting), a)))
+      (fun r => (.inl (.inl r), none))) :
+    Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext ((shared).par ((.inr (.inl none), waiting), a)).2)
+      (fun r => (.inr (.inr (.inl (.inl r))), none)) :=
+  replay.transport (sharedWaiting (m := m) (walk := walk) (K := K) (N := N)
+    init hinit P rowContext hcontext) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- Ordinal and ordinary parameters replay waiting requests independently of saved states. -/
 theorem sharedSystem_par_erase (q : Request K) (waiting : List (shared).Frame) (a : α) :

@@ -349,6 +349,21 @@ def system :
 local notation "sys" => system tally row walk N classify θ b precision rowContext place
   hcontext hplace
 
+/-- Score and tally callbacks leave the idle row replay to the ordinary row
+controller. Each tagged scope request projects to that controller unchanged. -/
+theorem system_scopeReplay (p : EstimatorParams) (rounds : ℕ)
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (row.par ((.inl (.inr (.inl none)), waiting), a)))
+      (fun r => (.inl (.inr (.inr (.inl (.inl r)))), none))) :
+    Context.ScopeReplay p rounds N
+      (fun waiting a =>
+        let (_, params, _) := (sys).par ((.inr (.inr (.inl (.inr (.inl none)))), waiting), a)
+        rowContext params)
+      (fun r => (.inr (.inr (.inl (.inr (.inr (.inl (.inl r)))))), none)) :=
+  replay.transport
+    (List.filterMap fun f => (rowPart f.1).map (fun q => (q, none)))
+    (fun _ _ => rfl) (fun _ _ => rfl)
+
 /-- The entry at the probe's digit callback runs the retained-score reader. -/
 def digitKind : (sys).κ := by
   unfold system

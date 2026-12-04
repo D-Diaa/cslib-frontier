@@ -7288,6 +7288,21 @@ theorem baseWaiting_base (q : Q) (z : Option (Σ k, ((sys).proc k).Z))
       childGuard walk N classify θ b precision
     replay ((.inl q, z) :: older) = (q, none) :: replay older := by rfl
 
+/-- A no-op motion entry reads the idle base row. A tagged scope request above
+it extends that row's replay by the corresponding ordinary step. -/
+theorem system_scopeReplay (p : EstimatorParams) (rounds : ℕ)
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (base.par ((idle, waiting), a)))
+      (fun r => (rowCall (.inr (.inr (.inl (.inl r)))), none))) :
+    Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext ((sys).par ((.inr (.inl .nop), waiting), a)).1)
+      (fun r => (.inl (rowCall (.inr (.inr (.inl (.inl r))))), none)) :=
+  replay.transport (baseWaiting base idle rowContext hcontext rowCall hcall rowReply hreply
+    motion childGuard walk N classify θ b precision) (fun _ _ => rfl)
+    (fun r waiting => baseWaiting_base base idle rowContext hcontext rowCall hcall rowReply
+      hreply motion childGuard walk N classify θ b precision
+      (rowCall (.inr (.inr (.inl (.inl r))))) none waiting)
+
 /-- Replacing a suspended product with its ordinary scope requests preserves
 the base parameters. The no-op entry selects the same idle base request. -/
 theorem product_scope_parameters (q : Query K) (rollback : Bool) (returned : Option (Fin K))
@@ -11811,11 +11826,54 @@ theorem scoredEvaluator_product_scope (q : Query K) (rollback : Bool)
     (scoredOrdinalCall_space e K capacity) scoredOrdinalReply
     (scoredOrdinalReply_space K capacity) _ _ _ _ _ _ _ _ q rollback returned older a
 
+/-- The scored terminal wrapper sends an ordinary scope above its contour
+to the idle base row. The sequence of projected requests therefore composes
+exactly the same row steps as the base evaluator. -/
+theorem scoredTerminal_scopeReplay
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (base.par ((scoreCall (.inr (.inl none)), waiting), a)))
+      (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none)))
+    (scope : List (ForwardTerminal.Request capacity)) (cmd : ContourCommand K)
+    (waiting : List scoreTerminalCall) (a : α) :
+    let readRow (calls : List scoreTerminalCall) :=
+      rowContext ((scoreOrdinary).par ((terminalProjection (m := m) scoreOrdinary scoreCall
+        (.inr (.inl .idle)) calls), a)).1
+    let calls : List scoreTerminalCall :=
+      scope.map fun r => .inl (.inl (scoreCall (.inr (.inr (.inl (.inl r))))))
+    readRow (calls ++ .inr (.inr cmd) :: waiting) =
+      scope.foldr (fun r root => root.step p rounds N r) (readRow waiting) := by
+  intro readRow calls
+  let older := (terminalProjection (m := m) scoreOrdinary scoreCall
+    (.inr (.inl .idle)) waiting).2
+  have law : Context.ScopeReplay p rounds N
+      (fun fs a => rowContext ((scoreOrdinary).par ((.inr (.inl .nop), fs), a)).1)
+      (fun r => (.inl (scoreCall (.inr (.inr (.inl (.inl r))))), none)) :=
+    system_scopeReplay _ _ rowContext hcontext scoreCall (scoredOrdinalCall_space e K capacity)
+      scoredOrdinalReply (scoredOrdinalReply_space K capacity)
+      _ _ _ _ _ _ _ _ p rounds replay
+  have ordered := law.prepend a scope older
+  have projection := scoredProjection_scope ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision scope cmd waiting
+  change terminalProjection (m := m) scoreOrdinary scoreCall (.inr (.inl .idle))
+    (calls ++ .inr (.inr cmd) :: waiting) = _ at projection
+  change rowContext ((scoreOrdinary).par ((terminalProjection (m := m) scoreOrdinary scoreCall
+    (.inr (.inl .idle)) (calls ++ .inr (.inr cmd) :: waiting)), a)).1 = _
+  rw [projection, List.map_map]
+  change rowContext ((scoreOrdinary).par ((.inr (.inl .nop),
+    (scope.map fun r => (.inl (scoreCall (.inr (.inr (.inl (.inl r))))), none)) ++ older), a)).1 =
+      scope.foldr (fun r root => root.step p rounds N r)
+        (rowContext ((scoreOrdinary).par ((.inr (.inl .nop), older), a)).1)
+  exact ordered
+
 /-- A checked scored product call supplies the native contour with its child
 context. The ordinary row evaluator must interpret each scope request as the
 corresponding row step. The positive child check also certifies that the
 enclosing root agrees with its normalized replay, as used in the clock bound. -/
-theorem scoredTerminal_product_child_replay (q : Query K) (rollback : Bool)
+theorem scoredTerminal_product_child_replay
+    (replay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (base.par ((scoreCall (.inr (.inl none)), waiting), a)))
+      (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none)))
+    (q : Query K) (rollback : Bool)
     (returned : Option (Fin K)) (selector : TerminalRequest K) (cmd : ContourCommand K)
     (waiting : List (scoreTerminal).Frame) (a : α) (child : PairedChild m K)
     (fg fm fs fc fp : (scoreTerminal).Frame)
@@ -11827,22 +11885,20 @@ theorem scoredTerminal_product_child_replay (q : Query K) (rollback : Bool)
     let history := fm :: fg :: fs :: fc :: waiting
     let productPar := P.par ((fp.1, history), a)
     let request := motionQuery q (if rollback then .undo else .move)
-    let scope := request.elim [] (productScopeRequests capacity m)
     let earlier := waiting.map Prod.fst
     let ordinaryRow (calls : List scoreTerminalCall) :=
       rowContext ((scoreOrdinary).par ((terminalProjection (m := m) scoreOrdinary scoreCall
         (.inr (.inl .idle)) calls), a)).1
     let rawRoot := ordinaryRow earlier
-    let scopeCalls : List scoreTerminalCall :=
-      scope.map fun r => .inl (.inl (scoreCall (.inr (.inr (.inl (.inl r))))))
     productRowInput p rounds N depth (returned.elim .left .undo)
       productPar.motionSite = some child →
     productPar.motionSite = request.map (replayRoot rounds depth rawRoot, ·) ∧
-      (ordinaryRow (scopeCalls ++ .inr (.inr cmd) :: earlier) =
-        scope.foldr (fun r root => root.step p rounds N r) rawRoot →
-        (P.par ((.inr (.inr (childContourCommand child)), fp :: history), a)).contour =
-          (child.context, childContourCommand child)) := by
-  intro P history productPar request scope earlier ordinaryRow rawRoot scopeCalls checked
+      (P.par ((.inr (.inr (childContourCommand child)), fp :: history), a)).contour =
+        (child.context, childContourCommand child) := by
+  intro P history productPar request earlier ordinaryRow rawRoot checked
+  let scope := request.elim [] (productScopeRequests capacity m)
+  let scopeCalls : List scoreTerminalCall :=
+    scope.map fun r => .inl (.inl (scoreCall (.inr (.inr (.inl (.inl r))))))
   have observed : productPar.motionSite = request.map (rawRoot, ·) := by
     change (fun (_, _, site) => site) ((scoreOrdinary).par ((terminalProjection (m := m)
       scoreOrdinary scoreCall fp.1 (history.map Prod.fst)), a)) = _
@@ -11861,14 +11917,14 @@ theorem scoredTerminal_product_child_replay (q : Query K) (rollback : Bool)
       Option.isSome_some, ↓reduceIte] using checked)).1
     have root := pairedSite_child_root_fixed p rounds N depth rawRoot childQuery hc
     refine ⟨observed.trans (by rw [root, hq]), ?_⟩
-    intro replay
     have input := pairedSite_child_scope capacity p rounds N depth rawRoot childQuery hc
     have expanded := congrArg rowContext (scoredEvaluator_product_scope ec e F base
       rowContext hcontext forward p rounds N depth hN hdepth classify θ b precision
       q rollback returned selector cmd earlier a)
     have target : ordinaryRow (scopeCalls ++ .inr (.inr cmd) :: earlier) = child.context := by
-      rw [replay]
-      simpa only [scope, hq, Option.elim_some] using input
+      have folded := scoredTerminal_scopeReplay ec e F base rowContext hcontext forward
+        p rounds N depth hN hdepth classify θ b precision replay scope cmd earlier a
+      exact folded.trans (by simpa only [scope, hq, Option.elim_some] using input)
     change (ordinaryRow ((fp :: history).map Prod.fst), childContourCommand child) = _
     simp only [history, List.map_cons, guardTag, phaseTag, selectorTag, contourTag, productTag]
     have same := expanded.trans target
