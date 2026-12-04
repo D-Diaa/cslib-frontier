@@ -1394,6 +1394,27 @@ theorem isForwardRead_iff {q : Request κ ι} :
 /-- The guarded probe handles a forward suffix step and its pending inverse read. -/
 def usesProbe (q : Request κ ι) : Bool := isForwardRead q || isInverseRead q
 
+-- Every selected digit has one of the two guarded request shapes.
+private theorem digitOffset_usesProbe {t word j : ℕ} {a : κ} {q : Request κ ι}
+    (h : digitOffset t q word = some (a, j)) : usesProbe q := by
+  unfold digitOffset at h
+  split at h
+  · rename_i k r routeEq
+    obtain ⟨i, hoff, _⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨_, _, w, _, shape⟩ := ScoreWordTour.digitOffset_spec hoff
+    obtain ⟨node, request⟩ := route_eq_score routeEq
+    rcases shape with forward | ⟨d, inverse⟩
+    · rcases request with ⟨byEq, rfl⟩ | ⟨_, _, hr⟩
+      · rw [byEq, ScoreWordTour.Request.step.inj forward]
+        rfl
+      · cases hr.symm.trans forward
+    · rcases request with ⟨_, hr⟩ | ⟨candidate, byEq, rfl⟩
+      · cases hr.symm.trans inverse
+      · obtain ⟨hnode, hindex⟩ := ScoreWordTour.Request.pre.inj inverse
+        rw [byEq, hnode, hindex]
+        rfl
+  · cases h
+
 private def probeAnswer (q : Request κ ι) (d : Dig) : Answer κ :=
   (forwardReadData q).elim (inverseProbeAnswer q d) fun (a, i, w) =>
     some (.inr (.score a (.pending i w d)))
@@ -1491,6 +1512,14 @@ theorem inverseProbeOffset_pending (a : κ) (i w : ℕ) (d : Dig) (word : ℕ) :
       if word = 0 ∧ i < t + 5 ∧ w < ScoreWordTour.sumCount i then some (a, i) else none := by
   by_cases hw : word = 0 <;> by_cases hv : i < t + 5 ∧ w < ScoreWordTour.sumCount i <;>
     simp [inverseProbeOffset, inverseReadData, ScoreWordTour.checkOffset, hw, hv]
+
+private theorem digitOffset_pending (a : κ) (i w : ℕ) (d : Dig) (word : ℕ) :
+    digitOffset (ι := ι) t (.pre (.score a (.pending i w d)) (.score .read)) word =
+      inverseProbeOffset (ι := ι) t (.pre (.score a (.pending i w d)) (.score .read)) word := by
+  rw [inverseProbeOffset_pending]
+  by_cases hw : word = 0 <;> by_cases hv : i < t + 5 ∧ w < ScoreWordTour.sumCount i <;>
+    simp [digitOffset, route, ScoreWordTour.digitOffset_eq, ScoreWordTour.offsetFields,
+      ScoreWordTour.checkOffset, hw, hv]
 
 /-- An accepted guarded inverse probe selects the same digit as the composed traversal. -/
 theorem digitOffset_of_inverseProbeOffset {q : Request κ ι} {word : ℕ}
@@ -1595,6 +1624,59 @@ theorem inverseProbe_runsTo (motionReply : φ → S → β × S)
       | succ word => rfl
     rw [hreply]
     exact ⟨inverseProbe_runsTo_reject oracle q s (hguard.trans (by rw [hoff]; rfl)), rfl⟩
+
+-- Read selection and result formation are independent of the stack embedding.
+include encK encI in
+private theorem reply_inverseProbe_eq (motionReply : φ → S → β × S)
+    (a : κ) (i w : ℕ) (d : Dig) (s : ℕ × S) :
+    let q : Request κ ι := .pre (.score a (.pending i w d)) (.score .read)
+    reply m t read motionReply q s =
+      ((digitOffset t q s.1).bind fun (b, j) => probeAnswer q (read b s.2 (t + 4 - j)), s) := by
+  intro q
+  have offset : digitOffset t q s.1 = inverseProbeOffset t q s.1 :=
+    digitOffset_pending (ι := ι) t a i w d s.1
+  let oracle := inverseProbeCallback t q read
+  have run := (inverseProbe_runsTo (encK := encK) (encI := encI) m t read motionReply oracle
+    a i w d s rfl (fun b j hj => by
+      change inverseProbeOffset t q s.1 = some (b, j) at hj
+      change inverseProbeCallback t q read .digit s = _
+      simp only [inverseProbeCallback, hj, Option.elim_some])).1
+  rw [run.unique ((inverseProbe (encK := encK) (encI := encI)).runsTo_raw q oracle s), offset]
+  change (Script.ask .guard (fun b => match b with
+    | .inl true => .ask .digit fun d => .ret (d.elim (fun _ => none) (probeAnswer q))
+    | _ => .ret none)).run oracle s = _
+  have guard : oracle .guard s = (.inl (inverseProbeOffset t q s.1).isSome, s) := rfl
+  rw [Script.run_ask, guard]
+  cases hoff : inverseProbeOffset t q s.1 with
+  | none => rfl
+  | some data =>
+    rcases data with ⟨b, j⟩
+    change (Script.ask .digit fun d => .ret (d.elim (fun _ => none) (probeAnswer q))).run
+      oracle s = _
+    have digit : oracle .digit s = (.inr (read b s.2 (t + 4 - j)), s) := by
+      simp only [oracle, inverseProbeCallback, hoff, Option.elim_some]
+    rw [Script.run_ask, digit]
+    rfl
+
+include encK encI in
+private theorem reply_probeAnswer_of_offset (motionReply : φ → S → β × S)
+    (q : Request κ ι) (s : ℕ × S) (hq : usesProbe q) {node : κ} {offset : ℕ}
+    (h : digitOffset t q s.1 = some (node, offset)) :
+    reply m t read motionReply q s = (probeAnswer q (read node s.2 (t + 4 - offset)), s) := by
+  by_cases isForward : isForwardRead q
+  · obtain ⟨a, i, w, rfl⟩ := isForwardRead_iff.mp isForward
+    have he := h
+    rw [digitOffset_step_suffix] at he
+    split at he
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj he)
+      exact reply_forward_read m t read motionReply a i w s h
+    · cases he
+  · have inv : isInverseRead q := by
+      simpa [usesProbe, Bool.eq_false_iff.mpr isForward] using hq
+    obtain ⟨a, i, w, d, rfl⟩ := isInverseRead_iff.mp inv
+    rw [reply_inverseProbe_eq (encK := encK) (encI := encI) m t read motionReply a i w d s]
+    rw [h]
+    rfl
 
 /-- The suspended probe frame with the common evaluator's encoding contributes five bits
 beyond the delimited request and kind payloads, including the evaluator's stack charge. -/
@@ -2106,6 +2188,18 @@ noncomputable abbrev encOtherInput (encP : Par ↪ List Bool) (encK : κ ↪ Lis
 private def probeOffset (place : Par → ℕ) (p : Par) (waiting : Request κ ι) (word : ℕ) :=
   if isForwardRead waiting then digitOffset (place p) waiting word
   else inverseProbeOffset (place p) waiting word
+
+private theorem probeOffset_eq_digitOffset (place : Par → ℕ) (p : Par)
+    (q : Request κ ι) (word : ℕ) (hq : usesProbe q) :
+    probeOffset place p q word = digitOffset (place p) q word := by
+  unfold probeOffset
+  by_cases hf : isForwardRead q
+  · rw [ite_eq_left hf]
+  · have hi : isInverseRead q := by
+      simpa [usesProbe, Bool.eq_false_iff.mpr hf] using hq
+    rw [ite_eq_right hf]
+    obtain ⟨a, i, w, d, rfl⟩ := isInverseRead_iff.mp hi
+    exact (digitOffset_pending (place p) a i w d word).symm
 
 private def callback (p : Par) (waiting : Request κ ι) (tag : ProbeRequest)
     (s : ℕ × S) : Bool ⊕ Dig :=

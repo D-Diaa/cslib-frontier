@@ -16905,10 +16905,17 @@ def scoredMotionQuery (q : ScoreTerminalTour.Request (Node K) (Candidate K)) :
 theorem scoredMotionQuery_nop (K : ℕ) : scoredMotionQuery (K := K) .nop = none := by
   rfl
 
-/-- A pending inverse digit read bypasses the guarded source-motion adapter. -/
-theorem scoredMotionQuery_inverse_read (origin : Node K) (i w : ℕ) (d : Dig) :
-    scoredMotionQuery (.pre (.score origin (.pending i w d)) (.score .read)) = none := by
-  rfl
+/-- A guarded read stays in score assembly. -/
+theorem scoredMotionQuery_of_probe
+    {q : ScoreTerminalTour.Request (Node K) (Candidate K)} (h : ScoreTerminalTour.usesProbe q) :
+    scoredMotionQuery q = none := by
+  by_cases hf : ScoreTerminalTour.isForwardRead q
+  · obtain ⟨_, _, _, rfl⟩ := ScoreTerminalTour.isForwardRead_iff.mp hf
+    rfl
+  · have hi : ScoreTerminalTour.isInverseRead q := by
+      simpa [ScoreTerminalTour.usesProbe, Bool.eq_false_iff.mpr hf] using h
+    obtain ⟨_, _, _, _, rfl⟩ := ScoreTerminalTour.isInverseRead_iff.mp hi
+    rfl
 
 /-- Decide whether to enter guarded motion and recover its query in linear space
 in the scored request. The mark test is the same one used by the tally view. -/
