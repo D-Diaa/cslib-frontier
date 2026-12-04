@@ -633,6 +633,47 @@ theorem productRowInput_reverse_row {m K : ℕ} (p : EstimatorParams) (rounds N 
   simpa only [productRowInput, Option.isSome_some, ↓reduceIte, Option.filter_map, Function.comp_def]
     using congrArg (Option.filter fun row : RowCallData m => decide (0 < row.clock)) same
 
+/-- A checked recursive callback gives the original motion request a child
+with the same row. This also accounts for rollback, where the guarded
+controller reissues the corresponding forward edge. -/
+theorem productRowInput_guarded_row {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
+    (root : Context m) (q : Query K) (undo : Option (Fin K)) (rollback : Bool)
+    {child : PairedChild m K} (valid : root.ValidGroup)
+    (checked : productRowInput p rounds N depth (undo.elim .left .undo)
+      ((motionQuery q (if rollback then .undo else .move)).map (root, ·)) = some child) :
+    ∃ (tag : ProductVisit.Request K) (selected : PairedChild m K),
+      productRowInput p rounds N depth tag (some (root, q)) = some selected ∧
+        selected.row = child.row ∧ 0 < child.row.clock ∧
+        child.row.clock < (root.query.getD ⟨0, 0, 0⟩).budget := by
+  let query := motionQuery q (if rollback then .undo else .move)
+  change productRowInput p rounds N depth (undo.elim .left .undo)
+    (query.map (root, ·)) = some child at checked
+  cases hq : query with
+  | none => simp [productRowInput, hq] at checked
+  | some motion =>
+    rw [hq, Option.map_some] at checked
+    obtain ⟨hc, hpos⟩ := Option.filter_eq_some_iff.mp (by simpa only [productRowInput,
+      Option.isSome_some, ↓reduceIte] using checked)
+    have positive : 0 < child.row.clock := of_decide_eq_true hpos
+    obtain ⟨D, pay⟩ := pairedSite_child_trail_charge (m := m) p rounds N depth K
+    obtain ⟨addr, address, hcost⟩ := pay valid hc
+    have drop : child.row.clock < (root.query.getD ⟨0, 0, 0⟩).budget := by
+      by_contra! h
+      have := Nat.mul_le_mul_left D h
+      omega
+    cases rollback
+    · have hmotion : q = motion := Option.some.inj hq
+      subst motion
+      exact ⟨_, child, checked, rfl, positive, drop⟩
+    · obtain ⟨node, source, rfl⟩ := Option.map_eq_some_iff.mp hq
+      obtain ⟨target, origin, ports, incoming, rfl, rfl, hsource⟩ :=
+        guardedPlan_paired_predecessor source address
+      have same := productRowInput_reverse_row p rounds N depth root target origin ports
+        incoming undo hsource
+      rw [checked, Option.map_some] at same
+      obtain ⟨selected, hselected, hrow⟩ := Option.map_eq_some_iff.mp same.symm
+      exact ⟨.left, selected, hselected, hrow, positive, drop⟩
+
 /-- A scoped paired entry pays for the scan's saved frame and tagged request
 from the actual smaller row clock. Every record carried by the request is
 either the selected record or one of its enclosing records. -/
@@ -11104,6 +11145,66 @@ theorem terminalEvaluator_backward_motion_charge :
     hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
     false (z := z) (q := q) actual selectorSize pays
 
+/-- The selected product's clock drop pays for the contour and selector, as
+well as the fixed extra cost of the guarded callback chain. Inverse rollback
+uses the forward edge of the same selected row. -/
+private theorem terminalEvaluator_selection_product_charge (B : ℕ) :
+    let P := terminalSystem
+    let contour := P.proc contourKind
+    ∃ C : ℕ, ∀ {cmd : ContourCommand K} {waiting : List P.Frame} {a : α}
+      {request : TerminalRequest K} {forward rollback : Bool} {f : contour.Z}
+      {z : (P.proc (selectorKind forward)).Z} {q : Query K}
+      {undo : Option (Fin K)} {child : PairedChild m K} {tailCost : ℕ},
+      let entry : TerminalCall Q K := .inr (.inr cmd)
+      let ask : TerminalCall Q K := .inr (.inl request)
+      let motion : TerminalCall Q K := .inl (.inr (.inl q))
+      let frame : P.Frame := (entry, some ⟨contourKind, f⟩)
+      let selector : P.Frame := (ask, some ⟨selectorKind forward, z⟩)
+      let root := terminalRoot waiting a
+      ((forward = true ∧ ∃ state, request = .step (.select state)) ∨
+        (forward = false ∧ ∃ record older token,
+          request = .back (.select (.entered record older)) (.select token))) →
+      contour.Saves (P.par ((entry, waiting), a)) f ask →
+      (P.proc (selectorKind forward)).Saves (P.par ((ask, frame :: waiting), a)) z motion →
+      productRowInput p rounds N depth (undo.elim .left .undo)
+        ((motionQuery q (if rollback then .undo else .move)).map (root, ·)) = some child →
+      tailCost ≤ 2 * (etq motion).length + B →
+      (P.encFrame frame).length + (P.encFrame selector).length + 2 + tailCost +
+          C * child.row.clock ≤
+        2 * (etq entry).length + C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro P contour
+  obtain ⟨A, payForward⟩ := terminalEvaluator_forward_motion_charge ordinary replayContext
+    hreplayContext motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply
+    p rounds N depth F hN hdepth
+  obtain ⟨D, payBackward⟩ := terminalEvaluator_backward_motion_charge ordinary replayContext
+    hreplayContext motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply
+    p rounds N depth F hN hdepth
+  refine ⟨A + D + B, ?_⟩
+  intro cmd waiting a req forward rollback f z q undo child tailCost entry ask motion frame
+    selector root route contourSaved selectorSaved checked tailPaid
+  obtain ⟨tag, selected, hselected, row, _, drop⟩ :=
+    productRowInput_guarded_row p rounds N depth root q undo rollback
+      (replayRoot_valid rounds depth _).2.1 checked
+  let rootClock := (root.query.getD ⟨0, 0, 0⟩).budget
+  have pay (lower other : ℕ)
+      (head : (P.encFrame frame).length + 1 +
+          ((P.encFrame selector).length + 1 + 2 * (etq motion).length) +
+            lower * selected.row.clock ≤ 2 * (etq entry).length + lower * rootClock) :
+      (P.encFrame frame).length + (P.encFrame selector).length + 2 + tailCost +
+          (lower + other + B) * child.row.clock ≤
+        2 * (etq entry).length + (lower + other + B) * rootClock := by
+    have slack := Nat.mul_le_mul_left (other + B) (Nat.succ_le_iff.mpr drop)
+    rw [row] at head
+    rw [Nat.mul_succ, Nat.add_mul, Nat.add_mul] at slack
+    change other * child.row.clock + B * child.row.clock + (other + B) ≤
+      other * rootClock + B * rootClock at slack
+    simp only [Nat.add_mul]
+    omega
+  rcases route with ⟨rfl, state, rfl⟩ | ⟨rfl, record, older, token, rfl⟩
+  · exact pay A D (payForward contourSaved selectorSaved hselected)
+  · rw [Nat.add_comm A D]
+    exact pay D A (payBackward contourSaved selectorSaved hselected)
+
 /-- The wrapper calls a terminal traversal from a checked moving product callback. -/
 def terminalProductKind (undo : Option (Fin K)) : (terminalSystem).κ := by
   exact Sum.inr (.product undo)
@@ -11389,6 +11490,81 @@ theorem terminalEvaluator_guarded_product_charge (guardKind pairedKind : ordinar
   have entryLen : (etq entry).length = (er (.inr (.inl q))).length + 1 := rfl
   omega
 
+/-- From a contour selection to a recursive product traversal, the same
+clock drop pays for all five suspended common frames, their stack delimiters
+and the outgoing request. The site equation identifies the query replayed by
+the ordinary motion evaluator. -/
+theorem terminalEvaluator_contour_product_charge (guardKind pairedKind : ordinary.κ) (G D : ℕ)
+    (guardCharge : ∀ {q : Query K} {traceFrames : List ordinary.Frame} {a : α}
+      {z : (ordinary.proc guardKind).Z} {phase : Callback K},
+      (ordinary.proc guardKind).Saves (ordinary.par ((.inr (.inl q), traceFrames), a))
+        z (.inr (.inr phase)) →
+      (ordinary.encFrame (.inr (.inl q), some ⟨guardKind, z⟩)).length + 1 +
+          2 * (er (.inr (.inr phase))).length ≤ 2 * (er (.inr (.inl q))).length + G)
+    (pairedCharge : ∀ {params : Par} {z : (ordinary.proc pairedKind).Z}
+      (undo : Bool) {tag : ProductVisit.Request K},
+      (ordinary.proc pairedKind).Saves params z (productCall tag) →
+      (ordinary.encFrame (.inr (.inr (if undo then .undo else .move)),
+        some ⟨pairedKind, z⟩)).length + 1 + 2 * (er (productCall tag)).length ≤ D) :
+    let P := terminalSystem
+    ∃ C : ℕ, ∀ {cmd : ContourCommand K} {waiting : List P.Frame} {a : α}
+      {request : TerminalRequest K} {forward rollback : Bool} {q : Query K}
+      {undo : Option (Fin K)} {childReq : TerminalCall Q K}
+      {f : (P.proc contourKind).Z} {z : (P.proc (selectorKind forward)).Z}
+      {zg : (P.proc (liftedKind guardKind)).Z} {zm : (P.proc (liftedKind pairedKind)).Z}
+      {zp : (P.proc (productKindHere undo)).Z},
+      let entry : TerminalCall Q K := .inr (.inr cmd)
+      let ask : TerminalCall Q K := .inr (.inl request)
+      let motion : TerminalCall Q K := .inl (.inr (.inl q))
+      let phase : TerminalCall Q K := .inl (.inr (.inr (if rollback then .undo else .move)))
+      let product : TerminalCall Q K := .inl (productCall (undo.elim .left .undo))
+      let fc : P.Frame := (entry, some ⟨contourKind, f⟩)
+      let fs : P.Frame := (ask, some ⟨selectorKind forward, z⟩)
+      let fg : P.Frame := (motion, some ⟨liftedKind guardKind, zg⟩)
+      let fm : P.Frame := (phase, some ⟨liftedKind pairedKind, zm⟩)
+      let fp : P.Frame := (product, some ⟨productKindHere undo, zp⟩)
+      let productPar := P.par ((product, fm :: fg :: fs :: fc :: waiting), a)
+      let root := terminalRoot waiting a
+      ((forward = true ∧ ∃ state, request = .step (.select state)) ∨
+        (forward = false ∧ ∃ r older token,
+          request = .back (.select (.entered r older)) (.select token))) →
+      productPar.motionSite = (motionQuery q (if rollback then .undo else .move)).map (root, ·) →
+      (P.proc contourKind).Saves (P.par ((entry, waiting), a)) f ask →
+      (P.proc (selectorKind forward)).Saves (P.par ((ask, fc :: waiting), a)) z motion →
+      (P.proc (liftedKind guardKind)).Saves (P.par ((motion, fs :: fc :: waiting), a)) zg phase →
+      (P.proc (liftedKind pairedKind)).Saves (P.par ((phase, fg :: fs :: fc :: waiting), a))
+        zm product →
+      (P.proc (productKindHere undo)).Saves productPar zp childReq →
+      ∃ child, productRowInput p rounds N depth (undo.elim .left .undo)
+          productPar.motionSite = some child ∧
+        childReq = .inr (.inr (childContourCommand child)) ∧
+        (P.encFrame fc).length + (P.encFrame fs).length + (P.encFrame fg).length +
+            (P.encFrame fm).length + (P.encFrame fp).length + 5 +
+            2 * (etq childReq).length + C * child.row.clock ≤
+          2 * (etq entry).length + C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro P
+  obtain ⟨B, payTail⟩ := terminalEvaluator_guarded_product_charge ordinary replayContext
+    hreplayContext motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply
+    p rounds N depth F hN hdepth guardKind pairedKind G D guardCharge pairedCharge
+  obtain ⟨C, payHead⟩ := terminalEvaluator_selection_product_charge ordinary replayContext
+    hreplayContext motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply
+    p rounds N depth F hN hdepth B
+  refine ⟨C, ?_⟩
+  intro cmd waiting a req forward rollback q undo childReq f z zg zm zp entry ask motion phase
+    product fc fs fg fm fp productPar root route site hc hs hg hm hp
+  obtain ⟨child, checked, request, tailPaid⟩ := payTail rollback hg hm hp
+  have lower : productRowInput p rounds N depth (undo.elim .left .undo)
+      ((motionQuery q (if rollback then .undo else .move)).map (root, ·)) = some child := by
+    rw [← site]
+    exact checked
+  have paid := payHead route hc hs lower tailPaid
+  refine ⟨child, checked, request, ?_⟩
+  change (P.encFrame fc).length + (P.encFrame fs).length + 2 +
+      ((P.encFrame fg).length + (P.encFrame fm).length + (P.encFrame fp).length + 3 +
+        2 * (etq childReq).length) + C * child.row.clock ≤
+    2 * (etq entry).length + C * (root.query.getD ⟨0, 0, 0⟩).budget at paid
+  omega
+
 /-- A suspended product call in the request-trace evaluator replays the
 checked child context. The strict clock drop pays for its saved frame,
 delimiter and the child's request credit. -/
@@ -11443,6 +11619,39 @@ theorem terminalEvaluator_product_replay_charge :
   omega
 
 end TerminalEvaluator
+
+/-- On the scored evaluator, the selector and contour frames leave the
+ordinary motion's enclosing row in place. The immediate guarded query and
+phase determine the product's replayed address, including rollback. -/
+theorem scoredEvaluator_product_motion_site
+    {α Par C : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
+    (ec : C ↪ List Bool) (e : NumExpr RowOutputInput) {m K capacity : ℕ}
+    (F : PairedTimeLayerFamily ea)
+    (base : ProcSystem ea ep (ScoreStack.encRequest e K capacity)
+      (ScoreStack.encReply K capacity) (encMotionState ec))
+    (rowContext : Par → Context m)
+    (hcontext : ComputableInSpace rowContext ep encContext fun x => (ep x).length)
+    (forward : ProductRowProc (ScoreStack.encRequest e K capacity)
+      (ScoreStack.encReply K capacity) m K)
+    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ)
+    (q : Query K) (rollback : Bool) (tag : ProductVisit.Request K)
+    (selector : TerminalRequest K) (cmd : ContourCommand K)
+    (waiting : List (TerminalCall (ScoreStack.StackRequest e K capacity) K)) (a : α) :
+    let ordinary := withScoredEvaluator ec e F base rowContext hcontext forward
+      p rounds N depth hN hdepth classify θ b precision
+    let rowCall (r : OrdinalStack.Request capacity) :
+      ScoreStack.StackRequest e K capacity := .inr (.inr (.inl r))
+    let outer := terminalProjection (m := m) ordinary rowCall (.inr (.inl .idle)) waiting
+    let phase : Callback K := if rollback then .undo else .move
+    let projected := terminalProjection (m := m) ordinary rowCall (.inl (productCall tag))
+      (.inl (.inr (.inr phase)) :: .inl (.inr (.inl q)) ::
+        .inr (.inl selector) :: .inr (.inr cmd) :: waiting)
+    let root := rowContext (ordinary.par (outer, a)).1
+    let (_, _, site) := ordinary.par (projected, a)
+    site = (motionQuery q (if rollback then .undo else .move)).map (root, ·) := by
+  intro ordinary rowCall outer phase projected root
+  cases rollback <;> rfl
 
 end ActiveTrail
 

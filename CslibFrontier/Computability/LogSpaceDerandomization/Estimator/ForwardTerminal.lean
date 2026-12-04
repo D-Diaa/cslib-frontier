@@ -13065,6 +13065,34 @@ def pairedAddress : Query K → Option (PairedAddress K)
     some ⟨o, ts.length, false, i⟩
   | _ => none
 
+/-- A reconstructed predecessor with a paired forward address comes from an
+entry candidate carrying that port. Exact-motion predecessors have no paired
+forward address. -/
+theorem guardedPlan_paired_predecessor {q : Query K} {k : Node K} {addr : PairedAddress K}
+    (hsource : (guardedPlan q).2 = some k) (hpaired : pairedAddress (.step k) = some addr) :
+    ∃ target origin ports incoming, q = .pre target (.entry (some incoming)) ∧
+      k = .source origin (some incoming :: ports) ∧ sourcePart target = some (origin, ports) := by
+  cases q with
+  | nop | step => cases hsource
+  | pre target candidate =>
+    change predecessorSource target candidate = some k at hsource
+    cases candidate with
+    | motion i =>
+      cases target with
+      | source => cases hsource
+      | motion node => cases i <;> cases node <;> cases hsource; cases hpaired
+    | entry token =>
+      have entry : predecessorSource target (.entry token) =
+          (sourcePart target).map (fun (o, ts) => .source o (token :: ts)) := by
+        cases target with
+        | source => rfl
+        | motion node => cases node <;> rfl
+      rw [entry] at hsource
+      obtain ⟨⟨origin, ports⟩, source, rfl⟩ := Option.map_eq_some_iff.mp hsource
+      cases token with
+      | none => cases hpaired
+      | some incoming => exact ⟨target, origin, ports, incoming, rfl, rfl, source⟩
+
 /-- A no-op has no product address. -/
 theorem pairedAddress_nop : pairedAddress (Query.nop : Query K) = none := by
   simp [pairedAddress]
