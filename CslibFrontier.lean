@@ -11148,6 +11148,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.L
 public import CslibFrontier.Computability.WordRAM.Defs
 public import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.RamanujanGammaProduct
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.OPRF
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.SharpSAT
 public import CslibFrontier.Computability.Complexity.Classes.FPAUS.ExactSampler
 public import CslibFrontier.Foundations.Data.Nat.Bitwise.Mask
@@ -11728,6 +11729,7 @@ public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Prepa
 public import CslibFrontier.Computability.Probabilistic.Sampling.F4
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpFastOpProg.DelMoveReadCopy
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Wanted.Width
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.Protocol
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.Lipton
 public import CslibFrontier.Crypto.Computational.Quantum
 public import CslibFrontier.Computability.QueryComplexity.SpectralSensitivity
