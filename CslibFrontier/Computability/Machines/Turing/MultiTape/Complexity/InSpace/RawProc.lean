@@ -28,6 +28,7 @@ on a frame, with the relation of its runs for given answers.
 
 * `Turing.MultiTapeTM.Proc.runsTo_raw`: the run of the script.
 * `Turing.MultiTapeTM.RawProc.RunsTo.congr`: runs depend on the answers that occur.
+* `Turing.MultiTapeTM.RawProc.RunsTo.mapState`: runs using translated states.
 * `Turing.MultiTapeTM.RawProc.RunsTo.comap`: runs using decoded parameters.
 * `Turing.MultiTapeTM.RawProc.RunsTo.mapAsk`: translating requests preserves the corresponding runs.
 * `Turing.MultiTapeTM.RawProc.RunsTo.calls`: the runs of a body that follows a raw procedure.
@@ -157,6 +158,18 @@ theorem RunsTo.congr {Inv : σ → Prop} (h : k.RunsTo x oracle c s t)
     obtain ⟨h₁, h₂⟩ := ho _ _ _ hS hs
     obtain ⟨h₃, h₄⟩ := ih h₂
     exact ⟨.ask hv hS (h₁ ▸ h₃), h₄⟩
+
+/-- Transport a run along a state map whose image commutes with every oracle reply. -/
+theorem RunsTo.mapState {σ' : Type} {mapped : Q → σ' → β × σ'} (f : σ → σ')
+    (h : k.RunsTo x oracle c s t)
+    (commute : ∀ q a, mapped q (f a) = (oracle q a).map id f) :
+    k.RunsTo x mapped c (f s) (t.map id f) := by
+  induction h with
+  | ret hv => exact .ret hv
+  | @ask c s z q t hv saved _ ih =>
+    refine .ask hv saved ?_
+    rw [commute]
+    exact ih
 
 /-- Decoding the parameters of a call preserves the raw procedure's run. -/
 theorem RunsTo.comap {Par' : Type} {encP' : Par' ↪ List Bool} {x' : Par'} {f : Par' → Par}

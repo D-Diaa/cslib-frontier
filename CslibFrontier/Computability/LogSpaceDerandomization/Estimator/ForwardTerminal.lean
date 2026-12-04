@@ -13679,6 +13679,27 @@ def pairedChild (params : Option (PairedParameters m K))
     | .undo token => some ⟨input.replay.row, !input.forward, token, parent.modulus, parent.roof⟩
     | _ => none
 
+/-- The selected child supplies precisely the row, direction and port used
+by the moving callbacks of the paired source oracle. -/
+theorem pairedReply_moving_eq {m K : ℕ} (p : EstimatorParams) (rounds N : ℕ)
+    (M : PairedRowMotion m K) (ready : Option (PairedAddress K × PairedReplay m))
+    (undo : Option (Fin K)) (x : ℕ) :
+    let tag := undo.elim .left ProductVisit.Request.undo
+    let move := (pairedChild (pairedParameters ready) tag).bind
+      fun child => M.move child.row child.forward child.port x
+    pairedReply p rounds N M ready tag x =
+      if undo.isSome then (.inr (.inl false), (move.map Prod.snd).getD x)
+      else move.elim (.inr (.inl false), x) fun (port, cursor) => (.inl port, cursor) := by
+  dsimp only
+  cases ready with
+  | none => cases undo <;> rfl
+  | some value =>
+    obtain ⟨address, replay⟩ := value
+    cases hout : outgoingPort (K := K) replay.row with
+    | none => cases undo <;> simp [pairedReply, pairedParameters, pairedChild, hout]
+    | some outgoing =>
+      cases undo <;> simp [pairedReply, pairedParameters, pairedChild, hout, ProductVisit.oracle]
+
 /-- The guarded undo of a reverse entry selects the same lower row as that
 entry. The callback may change the direction and port, but the row clock and
 all other row data come from the same origin and offset. -/
