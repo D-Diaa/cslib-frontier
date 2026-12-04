@@ -12006,6 +12006,62 @@ theorem scoredTerminal_paired_calls :
       2 * (scoreTerminalEnc (.inl (productCall tag))).length ≤ B at cost
     omega
 
+/-- The scored terminal evaluator answers the non-moving product tags at
+a leaf, using the motion site reconstructed from the waiting requests. -/
+theorem scoredTerminal_product_local_calls (tag : ProductVisit.Request K)
+    (waiting : List (scoreTerminal).Frame) (a : α) (word cursor : ℕ) (memory : C)
+    (W fuel : ℕ) (AnswerOk : scoreTerminalReply → Prop)
+    (hleft : tag ≠ .left) (hundo : ∀ i, tag ≠ .undo i) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let entry : scoreTerminalCall := .inl (productCall tag)
+    let site := (P.par ((entry, waiting), a)).motionSite
+    let live := (word, cursor, memory)
+    let result := (PairedStack.motionLocalReply p rounds N depth site tag cursor).map
+      (Sum.inl ∘ productReply) (word, ·, memory)
+    (sysHere.encFrame (entry, none)).length ≤ W →
+    ((encMotionState ec) live).length ≤ W → AnswerOk result.1 →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+      (((entry, none), none), live) fuel result AnswerOk := by
+  intro P sysHere entry site live result hentry hstate hok
+  have kind : sysHere.kind entry = none := by
+    cases tag with
+    | source | midpoint | right => rfl
+    | left => exact (hleft rfl).elim
+    | undo i => exact (hundo i rfl).elim
+  exact ProcSystem.calls_leaf kind hentry hstate AnswerOk hok
+
+/-- At a valid replay site, the local callbacks realize the paired source
+graph's oracle while retaining the shared word and catalytic registers. -/
+theorem scoredTerminal_product_local_calls_at_site (tag : ProductVisit.Request K)
+    (waiting : List (scoreTerminal).Frame) (a : α) (word cursor : ℕ) (memory : C)
+    (W fuel : ℕ) (AnswerOk : scoreTerminalReply → Prop)
+    (hleft : tag ≠ .left) (hundo : ∀ i, tag ≠ .undo i)
+    (M : PairedRowMotion m K) (root : Context m) (q : Query K)
+    (henv : root.ValidEnvironment) (hgroup : root.ValidGroup)
+    (hkind : ∀ r ∈ root.row, r.task.kind.depth rounds ≤ depth) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let entry : scoreTerminalCall := .inl (productCall tag)
+    let live := (word, cursor, memory)
+    let result := (pairedReply p rounds N M (pairedRequest p rounds N root q) tag cursor).map
+      (Sum.inl ∘ productReply) (word, ·, memory)
+    (P.par ((entry, waiting), a)).motionSite = some (root, q) →
+    (sysHere.encFrame (entry, none)).length ≤ W →
+    ((encMotionState ec) live).length ≤ W → AnswerOk result.1 →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W waiting
+      (((entry, none), none), live) fuel result AnswerOk := by
+  intro P sysHere entry live result site hentry hstate hok
+  have exactReply := PairedStack.motionLocalReply_eq_pairedReply p rounds N depth M root q tag
+    cursor henv hgroup hkind hleft hundo
+  have call := scoredTerminal_product_local_calls ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+    tag waiting a word cursor memory W fuel AnswerOk hleft hundo
+  change ((scoreTerminal).par ((entry, waiting), a)).motionSite = some (root, q) at site
+  dsimp only at call
+  rw [site, exactReply] at call
+  exact call hentry hstate hok
+
 /-- The scored product controller has a single local state. The waiting
 request carries its direction and its optional return port. -/
 def scoredTerminalProductFrame (undo : Option (Fin K)) : (scoreTerminal).Frame :=

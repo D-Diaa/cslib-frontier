@@ -14700,6 +14700,31 @@ noncomputable def motionLocalReply (p : EstimatorParams) (rounds N depth : ℕ)
     ProductVisit.Answer K Bool × ℕ :=
   localReply p rounds N (pairedSite p rounds N depth site) (.inr tag) x
 
+/-- At a valid replay site, the local callbacks agree with the source
+graph's product oracle for any interpretation of the moving callbacks. -/
+theorem motionLocalReply_eq_pairedReply (p : EstimatorParams) (rounds N depth : ℕ)
+    (M : PairedRowMotion m K) (root : Context m) (q : Query K)
+    (tag : ProductVisit.Request K) (x : ℕ)
+    (henv : root.ValidEnvironment) (hgroup : root.ValidGroup)
+    (hkind : ∀ r ∈ root.row, r.task.kind.depth rounds ≤ depth)
+    (hleft : tag ≠ .left) (hundo : ∀ i, tag ≠ .undo i) :
+    motionLocalReply p rounds N depth (some (root, q)) tag x =
+      pairedReply p rounds N M (pairedRequest p rounds N root q) tag x := by
+  rw [motionLocalReply, pairedSite_eq p rounds N depth root q henv hgroup hkind]
+  cases hready : pairedRequest p rounds N root q with
+  | none => rfl
+  | some ready =>
+    obtain ⟨addr, data⟩ := ready
+    cases hport : outgoingPort (K := K) data.row with
+    | none => simp [localReply, pairedParameters, pairedReply, hport]
+    | some port =>
+      cases tag with
+      | left => exact (hleft rfl).elim
+      | undo i => exact (hundo i rfl).elim
+      | source | midpoint | right =>
+        simp [localReply, localTag, localTest, pairedParameters, pairedReply, hport,
+          ProductVisit.oracle]
+
 /-- Native local product tests use only the replay and the shared cursor. -/
 theorem budget_motionLocalReply {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
     (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
