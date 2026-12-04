@@ -1257,8 +1257,7 @@ theorem prepareActiveSourceOnStack_enters {Q B C : Type}
     {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α)
     (motion : PairedRowMotion m K) (accept : ℕ × Node K → Bool)
     (r : SourceRecord K) (older : List (SourceRecord K)) (word x y : ℕ) (memory : C)
-    {owner : Context m} {row : Row m} (hrow : owner.row = some row)
-    (hkind : (DescriptorTerminal.kindAt m r.terminal.descriptor).isSome = true)
+    {owner : Context m}
     (hreplay : TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) = some owner)
     (hmove : r.terminal.sourceEntry p rounds N owner motion.left x = some (r.incoming, y))
     (hguard : accept (x, atSource
@@ -1270,7 +1269,7 @@ theorem prepareActiveSourceOnStack_enters {Q B C : Type}
     let source := atSource ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩ [r.incoming]
     k.RunsTo selected oracle (k.start selected, none) (word, x, memory)
         (some (.inr r), word, y, memory) ∧
-      (∃ call : Desc.TerminalReadCall m,
+      (∃ (row : Row m) (call : Desc.TerminalReadCall m), owner.row = some row ∧
         TerminalFrame.replay p rounds N root ((r :: older).map SourceRecord.terminal) =
           some {owner with row := some (Row.ofCall call.row)} ∧
         call.row.clock + r.terminal.slack row.query ≤ row.query.budget) ∧
@@ -1288,11 +1287,12 @@ theorem prepareActiveSourceOnStack_enters {Q B C : Type}
   have reply := returnStack_reply p rounds N root motion.left motion.back F input accept r older y
   simp only [hreplay, Option.bind_some, undo, Option.filter_some, hguard, ↓reduceIte,
     Option.elim_some] at reply
-  obtain ⟨call, read, clock⟩ := TerminalFrame.sourceEntry_child p rounds N hrow hmove
-  refine ⟨?_, ⟨call, TerminalFrame.replay_cons_of_read p rounds N root hreplay read, clock⟩, ?_⟩
+  obtain ⟨row, call, hrow, hkind, read, clock⟩ := TerminalFrame.sourceEntry_child p rounds N hmove
+  refine ⟨?_, ⟨row, call, hrow, ?_, clock⟩, ?_⟩
   · rcases r with ⟨f, token⟩
     simpa only [selected, Option.elim_some, hkind, ↓reduceIte, tour, move, Option.map_some]
       using run
+  · exact TerminalFrame.replay_cons_of_read p rounds N root hreplay read
   · change (cursorOracle C (transitionReply tour) (returnStackQuery r older)
       (word, y, memory)).map motionReply id = _
     simp only [cursorOracle, tour, source, reply, Prod.map_apply, id_eq]
@@ -1326,6 +1326,247 @@ theorem prepareActiveSourceOnStack_paired_charge {Q B : Type}
     · contradiction
   have frame : core.Saves (activeEntrySite site) z (.inr (.inl q)) := ⟨raw, probe, tagged⟩
   exact charge valid frame target
+
+namespace ActiveTrail
+
+/-- A start is a cursor with an outgoing row port. After the first entry,
+the child row and outgoing port are both replayed from the entered trail. -/
+inductive State (K : ℕ) where
+  /-- Start of a root row port before any recursive entry. -/
+  | start (port : Fin K)
+  /-- The most recent entered record and its enclosing records. -/
+  | entered (record : SourceRecord K) (older : List (SourceRecord K))
+
+variable {m K : ℕ}
+
+/-- The records entered by this state in order from newest to oldest. -/
+def State.records : State K → List (SourceRecord K)
+  | .start _ => []
+  | .entered r older => r :: older
+
+private def index : State K → Option (Fin K)
+  | .start port => some port
+  | .entered _ _ => none
+
+private def predecessor : List (SourceRecord K) → Option (Fin K) → Option (State K)
+  | [], some port => some (.start port)
+  | record :: older, none => some (.entered record older)
+  | _, _ => none
+
+private theorem predecessor_eq_some_iff {older : List (SourceRecord K)}
+    {i : Option (Fin K)} {k : State K} :
+    predecessor older i = some k ↔ older = k.records ∧ i = index k := by
+  constructor
+  · intro h
+    rcases older with _ | ⟨r, older⟩ <;> cases i <;> cases h <;> exact ⟨rfl, rfl⟩
+  · rintro ⟨rfl, rfl⟩
+    cases k <;> rfl
+
+private def candidates : State K → List (Option (Fin K))
+  | .start _ => []
+  | .entered _ [] => (List.finRange K).map some
+  | .entered _ (_ :: _) => [none]
+
+private theorem index_mem (k : State K) (r : SourceRecord K) :
+    index k ∈ candidates (.entered r (k.records)) := by
+  cases k <;> simp [index, candidates, State.records]
+
+private def mark : State K → Bool
+  | .start _ => true
+  | .entered _ _ => false
+
+/-- A source transition tries to enter from a ready state or recover a
+candidate predecessor. Recovery enumerates a root port only at the first push. -/
+inductive Request (K : ℕ) where
+  /-- Administrative request. -/
+  | idle
+  /-- Find and enter the currently selected recursive descriptor. -/
+  | step (state : State K)
+  /-- Undo one entry, checking the predecessor's source selection. -/
+  | back (state : State K) (candidate : Option (Fin K))
+
+private def control (K : ℕ) :
+    Tour.Control (State K) (Option (Fin K)) (Request K) (Option (ℕ ⊕ State K)) where
+  cands := candidates
+  idx := index
+  mark := mark
+  final := fun _ => false
+  out := id
+  nop := .idle
+  ask := .back
+  got _ _ := Tour.answerNode
+  askUp := .step
+  gotUp _ := Tour.answerNode
+
+variable (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+  (resolve : Context m → ℕ → Option TerminalFrame) (accept : ℕ × Node K → Bool)
+
+private def selected (k : State K) (owner : Context m) (x : ℕ) : Option TerminalFrame :=
+  resolve ((index k).elim owner fun port => owner.withOrdinal port.val) x
+
+private def source (r : SourceRecord K) (older : List (SourceRecord K)) : Node K :=
+  atSource ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩ [r.incoming]
+
+private noncomputable def step (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (start : ℕ × State K) : Option (ℕ × State K) := do
+  let (x, k) := start
+  let older := k.records
+  let owner ← TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)
+  let f ← selected resolve k owner x
+  let (token, y) ← f.sourceEntry p rounds N owner left x
+  let r : SourceRecord K := ⟨f, token⟩
+  if accept (x, source r older) then some (y, .entered r older) else none
+
+private noncomputable def pre (back : RowCallData m → Fin K → ℕ → Option ℕ)
+    (endState : ℕ × State K) (i : Option (Fin K)) : Option (ℕ × State K) := do
+  let (y, state) := endState
+  match state with
+  | .start _ => none
+  | .entered r older =>
+    let k ← predecessor older i
+    let owner ← TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)
+    let x ← r.terminal.sourceReturn p rounds N owner back r.incoming y
+    if selected resolve k owner x = some r.terminal ∧ accept (x, source r older) = true then
+      some (x, k)
+    else none
+
+variable (motion : PairedRowMotion m K)
+
+/-- The recursive-entry portion of the terminal graph. Each edge pushes just
+the entered descriptor and the actual reverse port. The lookup is repeated at
+the recovered cursor to reject a fabricated predecessor. Exact motion and
+endpoint completion join this graph after source selection. -/
+noncomputable def graph :
+    Tour ℕ (State K) (Option (Fin K)) (Request K) (Option (ℕ ⊕ State K)) where
+  toControl := control K
+  step := step p rounds N root resolve accept motion.left
+  pre := pre p rounds N root resolve accept motion.back
+
+private theorem step_spec {x y : ℕ} {k : State K} {r : SourceRecord K}
+    {older : List (SourceRecord K)} :
+    (graph p rounds N root resolve accept motion).step (x, k) = some (y, .entered r older) ↔
+      older = k.records ∧ ∃ owner,
+        TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) = some owner ∧
+        selected resolve k owner x = some r.terminal ∧
+        r.terminal.sourceEntry p rounds N owner motion.left x = some (r.incoming, y) ∧
+        accept (x, source r older) = true := by
+  change step p rounds N root resolve accept motion.left (x, k) = _ ↔ _
+  constructor
+  · intro h
+    simp only [step, bind, Option.bind_eq_some_iff] at h
+    obtain ⟨owner, hr, f, hf, ⟨token, target⟩, hm, hguard⟩ := h
+    split at hguard
+    · have hresult := Prod.mk.inj (Option.some.inj hguard)
+      cases hresult.1
+      cases hresult.2
+      exact ⟨rfl, owner, hr, hf, hm, by assumption⟩
+    · cases hguard
+  · rintro ⟨rfl, owner, hr, hf, hm, hguard⟩
+    cases r
+    simp [step, hr, hf, hm, hguard]
+
+private theorem pre_spec {x y : ℕ} {k : State K} {r : SourceRecord K}
+    {older : List (SourceRecord K)} {i : Option (Fin K)} :
+    (graph p rounds N root resolve accept motion).pre (y, .entered r older) i = some (x, k) ↔
+      i = index k ∧ older = k.records ∧ ∃ owner,
+        TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) = some owner ∧
+        selected resolve k owner x = some r.terminal ∧
+        r.terminal.sourceEntry p rounds N owner motion.left x = some (r.incoming, y) ∧
+        accept (x, source r older) = true := by
+  change pre p rounds N root resolve accept motion.back (y, .entered r older) i = _ ↔ _
+  have inverse owner := r.terminal.sourceEntry_eq_some_iff p rounds N owner
+    motion.left motion.back motion.left_eq_some_iff (x := x) (y := y) (incoming := r.incoming)
+  constructor
+  · intro h
+    simp only [pre, bind, Option.bind_eq_some_iff] at h
+    obtain ⟨prev, hp, owner, hr, cursor, hx, valid⟩ := h
+    split at valid
+    · rename_i hguard
+      cases valid
+      obtain ⟨ht, hi⟩ := predecessor_eq_some_iff.mp hp
+      exact ⟨hi, ht, owner, hr, hguard.1, (inverse owner).mpr hx, hguard.2⟩
+    · cases valid
+  · rintro ⟨hi, ht, owner, hr, hs, hm, hg⟩
+    have hp := predecessor_eq_some_iff.mpr ⟨ht, hi⟩
+    simp [pre, hp, hr, (inverse owner).mp hm, hs, hg]
+
+/-- Every checked recursive edge has a unique reverse code at the predecessor.
+The code is a bounded root port at a start, and empty after a prior entry. -/
+theorem graph_sound :
+    (graph p rounds N root resolve accept motion).Sound (fun _ => True) (fun _ => True) where
+  step_eq := by
+    rintro ⟨y, port | ⟨r, older⟩⟩ ⟨x, k⟩ i _ _ _ h
+    · cases h
+    · obtain ⟨hi, ht, hs⟩ := (pre_spec p rounds N root resolve accept motion).mp h
+      exact ⟨(step_spec p rounds N root resolve accept motion).mpr ⟨ht, hs⟩, hi.symm⟩
+  pre_eq := by
+    rintro ⟨y, port | ⟨r, older⟩⟩ ⟨x, k⟩ _ _ h
+    · change step p rounds N root resolve accept motion.left (x, k) = _ at h
+      simp only [step, bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, _, _, ⟨_, _⟩, _, hguard⟩ := h
+      split at hguard <;> cases hguard
+    · obtain ⟨rfl, hs⟩ := (step_spec p rounds N root resolve accept motion).mp h
+      exact ⟨index_mem k r, (pre_spec p rounds N root resolve accept motion).mpr ⟨rfl, rfl, hs⟩⟩
+  pre_legal _ _ _ _ := ⟨trivial, trivial⟩
+  step_legal _ _ _ := ⟨trivial, trivial⟩
+  nodup := by
+    rintro (_ | ⟨_, _ | ⟨_, _⟩⟩)
+    · exact List.nodup_nil
+    · exact (List.nodup_finRange K).map (Option.some_injective _)
+    · simp [graph, control, candidates]
+  mark_cands := by
+    intro k h
+    cases k
+    · rfl
+    · cases h
+
+/-- Removing the last entry strictly decreases predecessor height, even for
+synthetic states that fail a replay or a retained-port lookup. -/
+theorem graph_below (y : ℕ × State K) :
+    (graph p rounds N root resolve accept motion).Below ((y.2.records).length + 1) y := by
+  generalize he : (y.2.records).length = depth
+  induction depth generalizing y with
+  | zero =>
+    obtain ⟨x, port | ⟨r, older⟩⟩ := y
+    · exact Or.inl rfl
+    · simp [State.records] at he
+  | succ depth ih =>
+    refine Or.inr ?_
+    rintro i _ x hp
+    obtain ⟨y, port | ⟨r, older⟩⟩ := y
+    · simp [State.records] at he
+    · obtain ⟨_, ht, _⟩ := (pre_spec p rounds N root resolve accept motion).mp hp
+      have hlen : (x.2.records).length = depth := by
+        rw [← ht]
+        exact Nat.succ.inj he
+      simpa only [hlen] using ih x hlen
+
+/-- A successful forward edge uses the guarded source-selection procedure and
+its inverse motion uses only the newly entered record and the old trail. The
+root port is consulted by the descriptor lookup, before either motion. -/
+theorem step_runsTo {Q B C : Type}
+    {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α)
+    (k : State K) (r : SourceRecord K) (word x y : ℕ) (memory : C)
+    (hstep : (graph p rounds N root resolve accept motion).step (x, k) =
+      some (y, .entered r k.records)) :
+    let proc := prepareActiveSourceOnStack (eq := eq) (eb := eb) m K
+    let tour := (SourceTour.graph p rounds N root motion.left motion.back F input).guardSteps accept
+    let oracle := sourceStackOracle (Q := Q) (B := B) (transitionReply tour)
+    let selection := (some r.terminal, k.records)
+    let prev := atSource ⟨r.terminal :: k.records.map SourceRecord.terminal, ⟨0, 0⟩⟩ [r.incoming]
+    proc.RunsTo selection oracle (proc.start selection, none) (word, x, memory)
+        (some (.inr r), word, y, memory) ∧
+      oracle (.inr (.inl (returnStackQuery r k.records))) (word, y, memory) =
+        (motionReply (some (.inr prev)), word, x, memory) := by
+  intro proc tour oracle selection prev
+  obtain ⟨_, owner, replay, _, move, guard⟩ :=
+    (step_spec p rounds N root resolve accept motion).mp hstep
+  obtain ⟨run, _, undo⟩ := prepareActiveSourceOnStack_enters (eq := eq) (eb := eb)
+    p rounds N root F input motion accept r k.records word x y memory replay move guard
+  exact ⟨run, undo⟩
+
+end ActiveTrail
 
 private def prepareSelectedStep :
     Proc (encSelectedAddress m K) er ei (encPreparedSource K) :=

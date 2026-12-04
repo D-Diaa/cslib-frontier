@@ -2600,6 +2600,25 @@ example :
       Stack.prepareActiveSourceOnStack_runsTo (eq := encUnit) (eb := encUnit)
         3 (some leaf, [outer]) (fun _ x => (none, x + 100)) 9 4 true
 
+open ForwardTerminal SourceTour.GuardedMotion Stack.ActiveTrail in
+-- A copy strips the cursor's source symbol. The inverse restores that symbol
+-- and verifies the retained root port at the recovered cursor.
+example :
+    let root : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 0⟩⟩⟩
+    let record : SourceRecord 3 := ⟨⟨0, copyActionDescriptor.toNat 2 2⟩, none⟩
+    let resolve (c : Context 3) (x : ℕ) :=
+      if x = 5 ∧ c.query.any (fun q => q.ordinal == 1) then some record.terminal else none
+    let motion : PairedRowMotion 3 3 := ⟨fun _ _ _ _ => none, by intros; simp⟩
+    let t := graph copyActionParams 3 2 root resolve (fun _ => true) motion
+    let entered := State.entered record []
+    t.step (5, .start 1) = some (1, entered) ∧
+      t.pre (1, entered) (some 1) = some (5, .start 1) ∧
+      t.pre (1, entered) (some 0) = none ∧
+      t.pre (1, entered) none = none ∧
+      t.pre (3, entered) (some 1) = none := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
 -- Exercise the combined lookup and entry through the common reply type.

@@ -3305,17 +3305,27 @@ noncomputable def TerminalFrame.sourceEntry (p : EstimatorParams) (rounds N : �
   (Desc.ofNat m N r.slack r.query.ordinal).sourceEntry {p with roof := owner.roof}
     r.task rounds N r.query.budget r.slack owner.modulus r.environment left x
 
-/-- An accepted recursive source entry supplies the replayed child call.
+/-- An accepted recursive source entry identifies its parent row and a recursive child.
 Its clock and the producing group's slack fit in the parent row's budget. -/
 theorem TerminalFrame.sourceEntry_child (p : EstimatorParams) (rounds N : ℕ)
-    {f : TerminalFrame} {parent : Context m} {r : Row m} (hr : parent.row = some r)
+    {f : TerminalFrame} {parent : Context m}
     {left : RowCallData m → ℕ → Option (Fin K × ℕ)} {x y : ℕ} {port : Option (Fin K)}
     (h : f.sourceEntry p rounds N parent left x = some (port, y)) :
-    ∃ call, f.read p rounds N parent = some call ∧
+    ∃ r call, parent.row = some r ∧
+      (DescriptorTerminal.kindAt m f.descriptor).isSome = true ∧
+      f.read p rounds N parent = some call ∧
       call.row.clock + f.slack r.query ≤ r.query.budget := by
   cases hread : f.read p rounds N parent with
   | none => simp [sourceEntry, sourceOwner, hread] at h
-  | some call => exact ⟨call, rfl, (read_spec p rounds N hr hread).2.2⟩
+  | some call =>
+    cases hrow : parent.row with
+    | none => simp [read, owner, hrow] at hread
+    | some row =>
+      have kind : (DescriptorTerminal.kindAt m f.descriptor).isSome = true := by
+        cases hk : DescriptorTerminal.kindAt m f.descriptor
+        · cases ho : f.owner p N parent <;> simp [read, ho, hk] at hread
+        · rfl
+      exact ⟨row, call, rfl, kind, rfl, (read_spec p rounds N hrow hread).2.2⟩
 
 /-- Recover the source of the same record. A product needs the incoming index of its
 left move. A direct or copy record has no such index. -/
@@ -3484,7 +3494,9 @@ theorem SourceRecord.scope_child (capacity : ℕ) (p : EstimatorParams) (rounds 
         (fun q c => Context.step p rounds N c q) root =
           {root with row := some (Row.ofCall call.row)} ∧
       call.row.clock + r.terminal.slack row.query ≤ row.query.budget := by
-  obtain ⟨call, hcall, clock⟩ := TerminalFrame.sourceEntry_child p rounds N hrow hentry
+  obtain ⟨r, call, hparent, _, hcall, clock⟩ := TerminalFrame.sourceEntry_child p rounds N hentry
+  have same := Option.some.inj (hparent.symm.trans hrow)
+  subst r
   have replay := TerminalFrame.replay_cons_of_read p rounds N root (frames := []) rfl hcall
   exact ⟨call, hcall, TerminalFrame.scopeRequests_replay capacity p rounds N root replay, clock⟩
 
