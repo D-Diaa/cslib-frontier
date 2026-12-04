@@ -133,6 +133,7 @@ in its producing group. The comparison requests validity and individual catalyti
   exact origin, using disjoint exact and recursive descriptors.
   `exists_resolvesOrigin_of_lookup` constructs the origin, exact move, and completed endpoint
   by descending to the strictly smaller child lookup.
+  `exists_resolvesOrigin_iff_lookup` recovers the forward endpoint from a completed history.
   `SourceTour.retainedGraph_complete_origin_unique` transfers that uniqueness to guarded
   histories starting at the same exposed address.
   `SourceTour.mem_complete_marks_of_resolvesOrigin` constructs a mark from forward descent
@@ -3560,6 +3561,64 @@ theorem TerminalFrame.recursiveVisit_factors (p : EstimatorParams) (rounds N : �
     rw [hread, ho]
     exact hentry
   · simp [TerminalFrame.pop, hread, hmap, hmod, hy]
+
+private theorem TerminalFrame.recursiveVisit_of_completion (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) {parent : Context m} {r : Row m}
+    (hr : parent.row = some r)
+    (lookup : RowCallData m → ℕ → Option ℕ)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (hleft : ∀ row x, (left row x).map Prod.snd = lookup row x)
+    {call : Desc.TerminalReadCall m} {token : Option (Fin K)} {x source target y : ℕ}
+    (hread : f.read p rounds N parent = some call)
+    (hentry : f.sourceEntry p rounds N parent left x = some (token, source))
+    (hlookup : lookup call.row source = some target)
+    (hpop : f.pop p rounds N parent target = some y) :
+    let d := f.slack r.query
+    let D := Desc.ofNat m N d f.descriptor
+    x < parent.modulus ∧ y < parent.modulus ∧
+      D.kind ≠ .exact ∧ D.recursiveVisit {p with roof := parent.roof}
+        r.task rounds N r.query.budget d parent.modulus r.environment lookup x = some y := by
+  intro d D
+  let row := f.ownerRow r
+  let owner := { parent with row := some row }
+  have ho : f.owner p N parent = some owner := by
+    obtain ⟨hl, hd, _⟩ := TerminalFrame.read_spec p rounds N hr hread
+    simp [TerminalFrame.owner, hr, hl, hd, owner, row]
+  cases hkind : DescriptorTerminal.kindAt m f.descriptor with
+  | none => simp [TerminalFrame.read, ho, hkind] at hread
+  | some kind =>
+    have hkind' : DescriptorTerminal.kindOf D.kind = some kind :=
+      (DescriptorTerminal.kindAt_eq m N d f.descriptor).symm.trans hkind
+    have nonexact : D.kind ≠ .exact := by
+      intro exactKind
+      have absent := (DescriptorTerminal.kindAt_eq_none_iff m N d f.descriptor).mpr exactKind
+      rw [hkind] at absent
+      cases absent
+    have hchild := hread
+    simp only [TerminalFrame.read, ho, hkind, Context.terminalRead,
+      owner] at hchild
+    change (kind.terminalRequest (K := 0)).terminalChild D {p with roof := parent.roof}
+      r.task rounds N r.query.budget d parent.modulus r.environment = some call at hchild
+    rw [DescriptorTerminal.Kind.terminalRequest_child kind D _ _ _ _ _ _ _ _ hkind'] at hchild
+    have entered := hentry
+    simp only [TerminalFrame.sourceEntry, TerminalFrame.sourceOwner, hread, ho,
+      owner] at entered
+    change D.sourceEntry {p with roof := parent.roof}
+      r.task rounds N r.query.budget d parent.modulus r.environment left x =
+        some (token, source) at entered
+    have completed := hpop
+    simp only [TerminalFrame.pop, hread, Option.bind_some, Option.filter_eq_some_iff,
+      decide_eq_true_eq] at completed
+    obtain ⟨hendpoint, hy⟩ := completed
+    rw [D.terminalReadCall_modulus _ _ _ _ _ _ _ _ hchild] at hy
+    have factors := D.recursiveVisit_eq_terminal_factors {p with roof := parent.roof}
+      r.task rounds N r.query.budget d parent.modulus r.environment lookup left hleft x nonexact
+    rw [entered, Option.bind_some, hchild, Option.bind_some, hlookup, Option.bind_some,
+      hendpoint] at factors
+    split at factors
+    · rename_i hx
+      exact ⟨hx, hy, nonexact, factors⟩
+    · cases factors
 
 /-- An enclosing terminal record and the incoming index of its left move, when it has one. -/
 structure SourceRecord (K : ℕ) where
@@ -7591,6 +7650,94 @@ theorem exists_resolvesOrigin_of_lookup
         rw [hr, Option.bind_some, hpop]
       exact ⟨⟨o.stack ++ [f], o.leaf⟩, u, v, port,
         .child hselect hread hentry hchild, hfinish⟩
+
+/-- A completed selected history is equivalent to the forward port lookup when each
+row's lookup obeys the checked descriptor contract. Both directions use only the
+specified prefix of row clocks. -/
+theorem exists_resolvesOrigin_iff_lookup
+    (p : EstimatorParams) (rounds N : ℕ) {α : Type} {enc : α ↪ List Bool}
+    (F : PairedTimeLayerFamily enc) (a : α) (base : Context m)
+    (lookup : RowCallData m → ℕ → Option ℕ)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (select : Context m → ℕ → Option TerminalFrame)
+    (hleft : ∀ row x, (left row x).map Prod.snd = lookup row x)
+    (dimFits : F.dim a ≤ base.modulus) (bound : ℕ)
+    (hdescriptor : ∀ (call : RowCallData m) (x y : ℕ), call.clock ≤ bound →
+      (lookup call x = some y ↔
+        let r := Row.ofCall call
+        let parent := { base with row := some r }
+        x < parent.modulus ∧ y < parent.modulus ∧
+          ∃ f ∈ TerminalFrame.candidates m p.walk N r.query,
+            select parent x = some f ∧
+              let d := f.slack r.query
+              let D := Desc.ofNat m N d f.descriptor
+              if D.kind = .exact then
+                ∃ port, D.exactVisit F a { p with roof := parent.roof } r.task N
+                  r.query.budget d parent.modulus r.environment x = (some port, y)
+              else D.recursiveVisit { p with roof := parent.roof } r.task rounds N
+                r.query.budget d parent.modulus r.environment lookup x = some y))
+    (call : RowCallData m) (hbound : call.clock ≤ bound) (x y : ℕ) :
+    let parent := { base with row := some (Row.ofCall call) }
+    (∃ o u v port, ResolvesOrigin F a p rounds N left select parent x o u v port ∧
+      TerminalFrame.completionEndpoint p rounds N parent o.stack v = some y) ↔
+      lookup call x = some y := by
+  intro parent
+  refine ⟨?_, exists_resolvesOrigin_of_lookup p rounds N F a base lookup left select
+    hleft bound (fun row x y h => (hdescriptor row x y h).mp) call hbound⟩
+  have sound {current : Context m} {x : ℕ} {o : ExactOrigin} {u v port : ℕ}
+      (history : ResolvesOrigin F a p rounds N left select current x o u v port)
+      (call : RowCallData m) (ownerEq : current = { base with row := some (Row.ofCall call) })
+      (within : call.clock ≤ bound) (finish : ℕ)
+      (done : TerminalFrame.completionEndpoint p rounds N current o.stack v = some finish) :
+      lookup call x = some finish := by
+    induction history generalizing call finish with
+    | @exact current f x y port selected moved =>
+      obtain rfl := Option.some.inj done
+      subst current
+      let r := Row.ofCall call
+      let current := { base with row := some r }
+      let d := f.slack r.query
+      let D := Desc.ofNat m N d f.descriptor
+      have valid := (ExactOrigin.move_valid F a p rounds N current moved).1
+      have member : f ∈ TerminalFrame.candidates m p.walk N r.query := valid
+      have room := TerminalFrame.mem_candidates.mp member
+      let owner := { current with row := some (f.ownerRow r) }
+      have ho : f.owner p N current = some owner := by
+        simp [TerminalFrame.owner, current, owner, room.1, room.2]
+      have context : (⟨[], f⟩ : ExactOrigin).context p rounds N current = some owner := ho
+      change (⟨[], f⟩ : ExactOrigin).move F a p rounds N current none x =
+        (some port, y) at moved
+      have hmove : D.exactVisit F a { p with roof := current.roof } r.task N
+          r.query.budget d current.modulus r.environment x = (some port, y) := by
+        simp only [ExactOrigin.move, context, Option.bind_some, Option.map_some,
+          Option.elim_some, Option.elim_none, owner] at moved
+        exact moved
+      have kind := D.exactVisit_kind F a _ _ _ _ _ _ _ x hmove
+      obtain ⟨hx, hy⟩ := ExactOrigin.move_source_target_lt F a p rounds N current moved
+      refine (hdescriptor call x y within).mpr
+        ⟨hx.trans_le dimFits, hy.trans_le dimFits, f, member, selected, ?_⟩
+      change (if D.kind = .exact then _ else _)
+      rw [ite_eq_left kind]
+      exact ⟨port, hmove⟩
+    | @child current f child x source token o u v port selected hread hentry _ ih =>
+      subst current
+      let r := Row.ofCall call
+      let current := { base with row := some r }
+      rw [TerminalFrame.completionEndpoint_snoc_of_read p rounds N current o.stack hread] at done
+      obtain ⟨target, inner, hpop⟩ := Option.bind_eq_some_iff.mp done
+      obtain ⟨lag, number, clock⟩ :=
+        TerminalFrame.read_spec p rounds N (c := current) (r := r) rfl hread
+      have childWithin : child.row.clock ≤ bound :=
+        (Nat.le_add_right ..).trans (clock.trans within)
+      have found := ih child.row rfl childWithin target inner
+      obtain ⟨hx, hy, kind, visited⟩ := f.recursiveVisit_of_completion p rounds N
+        (parent := current) (r := r) rfl lookup left hleft hread hentry found hpop
+      refine (hdescriptor call x finish within).mpr
+        ⟨hx, hy, f, TerminalFrame.mem_candidates.mpr ⟨lag, number⟩, selected, ?_⟩
+      exact ite_eq_right kind ▸ visited
+  rintro ⟨o, u, v, port, history, done⟩
+  exact sound history call rfl hbound y done
+
 
 end ForwardOrigin
 

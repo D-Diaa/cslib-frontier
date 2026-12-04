@@ -1640,6 +1640,90 @@ port and records that move's incoming index. The other recursive lines need no i
     let r := D.directSourceEntry p τ rounds N M d P σ x
     if r.1 then some (none, r.2) else none
 
+/-- At a recursive descriptor, the checked source entry, final child lookup and
+terminal map compute the same endpoint as the forward visit. The entry rejects sources
+outside the field range. -/
+theorem recursiveVisit_eq_terminal_factors (D : Desc m) (p : EstimatorParams)
+    (τ : RowTaskData m) (rounds N M d P : ℕ) (σ : EnvData 3)
+    (lookup : RowCallData m → ℕ → Option ℕ)
+    (left : RowCallData m → ℕ → Option (Fin K × ℕ))
+    (hleft : ∀ row x, (left row x).map Prod.snd = lookup row x)
+    (x : ℕ) (hne : D.kind ≠ .exact) :
+    (if x < P then D.recursiveVisit p τ rounds N M d P σ lookup x else none) =
+      (D.sourceEntry p τ rounds N M d P σ left x).bind fun entered =>
+        (D.terminalReadCall p τ rounds N M d P σ).bind fun call =>
+          (lookup call.row entered.2).bind call.endpoint.resolve := by
+  by_cases hx : x < P
+  · rw [ite_eq_left hx]
+    cases hv : D.visitPrelude p τ M d P σ x with
+    | none =>
+      have reject (hk : D.kind = .product) :
+          D.sourceEntry p τ rounds N M d P σ left x = none := by
+        unfold sourceEntry
+        rw [ite_eq_left hk]
+        cases D.productLeftCall p τ rounds N M d P σ with
+        | none => rfl
+        | some row =>
+          cases left row x <;> simp [pairedSourcePass, productVisitSource, hv]
+      cases hk : D.kind with
+      | product => simp [recursiveVisit, hv, reject hk]
+      | _ =>
+        simp [recursiveVisit, sourceEntry, directSourceEntry, copyVisitEntry, copySymbol,
+          singleVisitCall, hv, hk, hx]
+    | some visit =>
+      have hc := D.visitContext_eq_some_of_visitPrelude hv
+      have single (hk : D.kind.readsSinglePort) :
+          D.recursiveVisit p τ rounds N M d P σ lookup x =
+            (D.sourceEntry p τ rounds N M d P σ left x).bind fun entered =>
+              (D.terminalReadCall p τ rounds N M d P σ).bind fun call =>
+                (lookup call.row entered.2).bind call.endpoint.resolve := by
+        have hkind := D.kind.readsSinglePort_iff.mp hk
+        cases hf : D.firstRowCall p τ rounds N M d P σ <;>
+          by_cases hz : D.right % N = 0 <;> rcases hkind with he | he | he <;>
+          simp [recursiveVisit, recursiveEndpoint, sourceEntry, directSourceEntry, terminalReadCall,
+            copySymbol, singleVisitCall, singlePortCall_eq, endpointMap_resolve_none,
+            ← Option.bind_guard, he, hc, hv, hf, hz, hx]
+      cases hk : D.kind with
+      | exact => exact (hne hk).elim
+      | prep | direct | neg => exact single (by simp [hk])
+      | product =>
+        cases hf : D.firstRowCall p τ rounds N M d P σ with
+        | none =>
+          simp [recursiveVisit, recursiveEndpoint, sourceEntry, productLeftCall, hk, hf, hv]
+        | some first =>
+          simp only [recursiveVisit, hv, bind, Option.bind_some, recursiveEndpoint, hf, hk]
+          rw [← hleft first x]
+          cases hp : left first x with
+          | none =>
+            simp [sourceEntry, productLeftCall, hk, hf, hp]
+          | some edge =>
+            obtain ⟨index, mid⟩ := edge
+            cases hmid : first.acceptsMidpoint P mid <;>
+              cases hs : D.secondRowCall p τ rounds N M d P σ <;>
+              simp [sourceEntry, productLeftCall, terminalReadCall, pairedSourcePass,
+                productVisitSource, copySymbol, hk, hx, hc, hv, hf, hp, hmid, hs,
+                endpointMap_resolve_none, ← Option.bind_guard, Option.guard]
+      | copy i j =>
+        have resolve : (endpointMap τ P σ visit (some j)).resolve =
+            fun y => (childNat m P y j).bind
+              (Option.guard (τ.frame.terminalFits P m visit.terminalExponent visit.word σ)) := by
+          funext y
+          exact (Option.bind_guard _ _).symm
+        cases hf : D.firstRowCall p τ rounds N M d P σ <;>
+          by_cases hz : D.right % N = 0 <;> cases hs : copyEnter m i x <;>
+          rename_i accepted source <;> cases accepted <;>
+          simp [recursiveVisit, recursiveEndpoint, sourceEntry, directSourceEntry, copyVisitEntry,
+            terminalReadCall, copySymbol, hk, hx, hc, hv, hf, hz, hs, resolve,
+            Option.bind_assoc, ← Option.bind_guard]
+  · rw [ite_eq_right hx]
+    by_cases kind : D.kind = .product
+    · rw [sourceEntry, ite_eq_left kind]
+      cases D.productLeftCall p τ rounds N M d P σ with
+      | none => rfl
+      | some row =>
+        cases left row x <;> simp [pairedSourcePass, hx]
+    · simp [sourceEntry, kind, directSourceEntry, hx]
+
 /-- A successful recursive endpoint read has a checked source entry, a final child port
 and a terminal map that returns the advertised vertex. On product lines the paired
 move supplies the same midpoint as the left-port lookup. -/
@@ -1654,63 +1738,13 @@ theorem recursiveVisit_terminal_factors (D : Desc m) (p : EstimatorParams) (τ :
       D.terminalReadCall p τ rounds N M d P σ = some call ∧
       D.sourceEntry p τ rounds N M d P σ left x = some (token, source) ∧
       lookup call.row source = some target ∧ call.endpoint.resolve target = some y := by
-  obtain ⟨visit, hv, hresult⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨hpos, hfit⟩ := Option.filter_eq_some_iff.mp hresult
-  have hc := D.visitContext_eq_some_of_visitPrelude hv
-  obtain ⟨first, hfirst, hbranch⟩ := Option.bind_eq_some_iff.mp
-    (show D.recursiveEndpoint p τ rounds N M d P σ lookup x = some y from hpos)
-  have single (hk : D.kind.readsSinglePort) :
-      ∃ (call : TerminalReadCall m) (token : Option (Fin K)) (source target : ℕ),
-        D.terminalReadCall p τ rounds N M d P σ = some call ∧
-        D.sourceEntry p τ rounds N M d P σ left x = some (token, source) ∧
-        lookup call.row source = some target ∧ call.endpoint.resolve target = some y := by
-    have hkind := D.kind.readsSinglePort_iff.mp hk
-    have hprod : D.kind ≠ .product := by rcases hkind with he | he | he <;> simp [he]
-    have hcopy : copySymbol false D.kind = none := by
-      rcases hkind with he | he | he <;> rw [he] <;> rfl
-    have htarget : copySymbol true D.kind = none := by
-      rcases hkind with he | he | he <;> rw [he] <;> rfl
-    have hp : (if D.right % N = 0 then lookup first x else none) = some y := by
-      rcases hkind with he | he | he <;> simpa only [he] using hbranch
-    rw [ite_eq_iff] at hp
-    obtain ⟨hzero, hread⟩ := hp.resolve_right (by simp)
-    refine ⟨⟨first, endpointMap τ P σ visit none⟩, none, x, y, ?_, ?_, hread, ?_⟩
-    · simp [terminalReadCall, hc, hprod, hfirst, htarget]
-    · simp [sourceEntry, hprod, directSourceEntry, hx, hcopy, singleVisitCall, hv,
-        singlePortCall_eq, hk, hzero, hfirst]
-    · simp [endpointMap_resolve_none, hfit]
-  cases hk : D.kind with
-  | exact => exact (hne hk).elim
-  | prep | direct | neg => exact single (by simp [hk])
-  | product =>
-    simp only [hk] at hbranch
-    obtain ⟨mid, hmid, hsecond⟩ := Option.bind_eq_some_iff.mp hbranch
-    obtain ⟨hlookup, hpass⟩ := Option.filter_eq_some_iff.mp hmid
-    obtain ⟨second, hr, hread⟩ := Option.bind_eq_some_iff.mp hsecond
-    rw [← hleft] at hlookup
-    obtain ⟨⟨token, z⟩, hpair, he⟩ := Option.map_eq_some_iff.mp hlookup
-    change z = mid at he
-    subst z
-    refine ⟨⟨second, endpointMap τ P σ visit none⟩, some token, mid, y, ?_, ?_, hread, ?_⟩
-    · simp [terminalReadCall, hc, hk, hr, copySymbol]
-    · simp [sourceEntry, hk, productLeftCall, hfirst, hpair, pairedSourcePass,
-        productVisitSource, hv, hx, hpass, Prod.map]
-    · simp [endpointMap_resolve_none, hfit]
-  | copy i j =>
-    simp only [hk] at hbranch
-    by_cases hzero : D.right % N = 0
-    · rw [ite_eq_right (not_ne_iff.mpr hzero)] at hbranch
-      split at hbranch
-      next hentry =>
-        obtain ⟨target, hread, hchild⟩ := Option.bind_eq_some_iff.mp hbranch
-        refine ⟨⟨first, endpointMap τ P σ visit (some j)⟩, none, (copyEnter m i x).2,
-          target, ?_, ?_, hread, ?_⟩
-        · simp [terminalReadCall, hc, hk, hfirst, copySymbol]
-        · simp [sourceEntry, hk, directSourceEntry, hx, copySymbol, copyVisitEntry,
-            hzero, hv, hfirst, hentry]
-        · simp [endpointMap, DescEndpointMap.resolve, hchild, hfit]
-      next => contradiction
-    · simp [hzero] at hbranch
+  have factors := D.recursiveVisit_eq_terminal_factors p τ rounds N M d P σ lookup left
+    hleft x hne
+  rw [ite_eq_left hx, h] at factors
+  obtain ⟨⟨token, source⟩, hentry, hcall⟩ := Option.bind_eq_some_iff.mp factors.symm
+  obtain ⟨call, hread, htarget⟩ := Option.bind_eq_some_iff.mp hcall
+  obtain ⟨target, hlookup, hend⟩ := Option.bind_eq_some_iff.mp htarget
+  exact ⟨call, token, source, target, hread, hentry, hlookup, hend⟩
 
 /-- Recover a descriptor's source from the terminal child's cursor. The inverse of a product
 uses its recorded incoming index and requires the same source and midpoint tests. -/

@@ -62,9 +62,10 @@ private theorem descriptorFinalAddress
   rw [hlast] at h
   exact h
 
-/-- A successful final retained lookup resolves to an enumerated descriptor at its original
-producing group. The descriptor's exact move or recursive visit returns the same target. -/
-theorem descriptor_of_retainedLookup
+/-- The selected descriptor at its original producing group has endpoint `y` exactly
+when the final retained lookup returns `y`. This uses the encoded exact or recursive visit
+and preserves holes in the retained list. -/
+theorem retainedLookup_eq_some_iff_descriptor
     (Q : PortSystem (F.hierarchyBase concreteParams a) E N)
     (hP : (F.hierarchyBase concreteParams a).size 0 ≤ P)
     (hbase : ∀ x q, Q.base x q = F.basePort a P x q.val)
@@ -78,7 +79,7 @@ theorem descriptor_of_retainedLookup
     let n := compatibleCapacity concreteParams.K (groups M)
     (∀ j < groups M, X.Tests n (fun _ => concreteParams.K)
       (dyadicFloor p.η (groups M)) (clampRange b M) j) →
-    X.pos n (groups M) ordinal = some y →
+    (X.pos n (groups M) ordinal = some y ↔
     ∃ f ∈ TerminalFrame.candidates concreteParams.m p.walk N q,
       TerminalFrame.resolveKept concreteParams.m p.walk concreteParams.K N M keep
         q.producingGroup ordinal = some f ∧
@@ -87,8 +88,8 @@ theorem descriptor_of_retainedLookup
       if D.kind = .exact then
         ∃ port, D.exactVisit F a p (.ofTask τ) N M d P (ofEnv σ) x.val = (some port, y.val)
       else D.recursiveVisit p (.ofTask τ) concreteParams.k N M d P (ofEnv σ) lookup x.val =
-        some y.val := by
-  intro q X n htests hpos
+        some y.val) := by
+  intro q X n htests
   let j := groups M - 1
   have hj : j < groups M := by
     have hg : 0 < groups M := Nat.succ_pos _
@@ -96,20 +97,30 @@ theorem descriptor_of_retainedLookup
     omega
   have hselected := (descriptorFinalAddress Q p τ M b σ x ordinal hcover keep htests).1
   change X.pos n (groups M) ordinal = _ at hselected
-  rw [hselected] at hpos
-  obtain ⟨f, hf, hterm⟩ := Option.bind_eq_some_iff.mp hpos
-  have hmem : f ∈ TerminalFrame.candidates concreteParams.m p.walk N q :=
-    TerminalFrame.resolveKept_mem_candidates concreteParams.m p.walk concreteParams.K N keep hf
-  let d := f.slack q
-  let D := Desc.ofNat concreteParams.m N d f.descriptor
-  have hval : D.pos Q p τ M d σ x = some y := hterm
-  have hreads : Q.PositionReadAgrees M d lookup :=
-    hlookup (j - f.groupLag) ((Nat.sub_le _ _).trans_lt hj)
-  have he := D.encodedEndpoint_eq_pos Q hP hbase p τ σ x lookup hreads
-  rw [hval, Option.map_some] at he
-  exact ⟨f, hmem, hf,
-    (D.encodedEndpoint_eq_some_iff (F := F) (a := a) p (.ofTask τ) N M d P (ofEnv σ)
-      x.val y.val lookup).mp he⟩
+  have endpoint (f : TerminalFrame) :
+      let d := f.slack q
+      let D := Desc.ofNat concreteParams.m N d f.descriptor
+      X.term (j - f.groupLag) f.descriptor = some y ↔
+        if D.kind = .exact then
+          ∃ port, D.exactVisit F a p (.ofTask τ) N M d P (ofEnv σ) x.val = (some port, y.val)
+        else D.recursiveVisit p (.ofTask τ) concreteParams.k N M d P (ofEnv σ) lookup x.val =
+          some y.val := by
+    intro d D
+    have hreads : Q.PositionReadAgrees M d lookup :=
+      hlookup (j - f.groupLag) ((Nat.sub_le _ _).trans_lt hj)
+    have agree := D.encodedEndpoint_eq_pos Q hP hbase p τ σ x lookup hreads
+    change D.pos Q p τ M d σ x = some y ↔ _
+    have spec := D.encodedEndpoint_eq_some_iff (F := F) (a := a) p (.ofTask τ) N M d P (ofEnv σ)
+      x.val y.val lookup
+    rw [← spec, agree, ← Option.map_some]
+    exact (Option.map_injective (ZMod.val_injective P)).eq_iff.symm
+  rw [hselected, Option.bind_eq_some_iff]
+  constructor
+  · rintro ⟨f, selected, hterm⟩
+    exact ⟨f, TerminalFrame.resolveKept_mem_candidates concreteParams.m p.walk
+      concreteParams.K N keep selected, selected, (endpoint f).mp hterm⟩
+  · rintro ⟨f, _, selected, hvisit⟩
+    exact ⟨f, selected, (endpoint f).mpr hvisit⟩
 
 section RetainedLookup
 
@@ -159,9 +170,9 @@ theorem exists_resolvesOrigin_of_retainedLookup
   let parent : Context concreteParams.m :=
     ⟨P, p.roof, some (Row.ofCall ⟨.ofTask τ, M, ofEnv σ, ord⟩)⟩
   obtain ⟨f, hf, hselected, hvisit⟩ :=
-    descriptor_of_retainedLookup Q hP hbase p τ M b σ z w ord
+    (retainedLookup_eq_some_iff_descriptor Q hP hbase p τ M b σ z w ord
       (fun {k} hk => hcover k (hk.trans_le hM)) (keep parent z.val) lookup (hlookup M hM)
-      htests hpos
+      htests).mp hpos
   refine ⟨z.val_lt, w.val_lt, f, hf, ?_, ?_⟩
   · have hq : parent.query = some (Row.ofCall ⟨.ofTask τ, M, ofEnv σ, ord⟩).query :=
       Context.query_of_row rfl
