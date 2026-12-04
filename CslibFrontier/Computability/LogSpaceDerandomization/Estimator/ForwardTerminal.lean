@@ -4078,7 +4078,8 @@ private theorem TerminalFrame.popStack_cursor_lt
   rw [← replay_modulus p rounds N root hp, ← read_modulus p rounds N ht]
   exact of_decide_eq_true (Option.filter_eq_some_iff.mp hfilter).2
 
-private theorem TerminalFrame.unpopStack_spec (p : EstimatorParams) (rounds N : ℕ)
+/-- A successful inverse prepends the chosen record and replays its owner and child. -/
+theorem TerminalFrame.unpopStack_spec (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} {f : TerminalFrame}
     (h : unpopStack p rounds N root older f y = some (x, frames)) :
     frames = f :: older ∧ ∃ parent call,
@@ -4242,7 +4243,8 @@ theorem TerminalFrame.stackClock_nil_withOrdinal (p : EstimatorParams) (rounds N
   cases h : root.row <;> simp only [stackClock, stackQuery, replay, List.foldr_nil,
     Option.bind_some, Context.query, Context.withOrdinal, h, Option.map_none, Option.map_some]
 
-private theorem TerminalFrame.unpopStack_clock_lt (p : EstimatorParams) (rounds N : ℕ)
+/-- A completion predecessor has a strictly smaller replayed row clock. -/
+theorem TerminalFrame.unpopStack_clock_lt (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) {frames older : List TerminalFrame} {x y : ℕ} {f : TerminalFrame}
     (h : unpopStack p rounds N root older f y = some (x, frames)) :
     stackClock p rounds N root frames < stackClock p rounds N root older := by
@@ -7988,6 +7990,36 @@ def Legal (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) : Node
     origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack ∧ q < ports
   | .complete frames => TerminalFrame.Replays p rounds N root frames
 
+/-- An exact move that returns an incoming port reaches a legal arrival node. -/
+theorem exact_arrival_legal (o : ExactOrigin) {x y q : ℕ}
+    (h : o.move F a p rounds N root none x = (some q, y)) :
+    Legal p rounds N F.dIn root (.arrived o q) :=
+  o.move_valid F a p rounds N root h
+
+/-- An arrival candidate is legal precisely when the original exact node and
+its incoming port are in range. -/
+theorem arrival_mem_cands_iff (ports : ℕ) (marked : ExactOrigin → Bool)
+    (frames : List TerminalFrame) (f : TerminalFrame) (q : ℕ) :
+    Candidate.arrival f q ∈ (control p rounds N ports root marked).cands (.complete frames) ↔
+      Legal p rounds N ports root (.arrived ⟨frames, f⟩ q) :=
+  candidates_arrival_iff
+
+/-- A successful inverse of a completion supplies a candidate for the surviving stack. -/
+theorem completion_mem_cands_of_unpop (ports : ℕ) (marked : ExactOrigin → Bool)
+    {older frames : List TerminalFrame} {f : TerminalFrame} {x y : ℕ}
+    (hunpop : TerminalFrame.unpopStack p rounds N root older f y = some (x, frames)) :
+    Candidate.completion f ∈ (control p rounds N ports root marked).cands (.complete older) := by
+  obtain ⟨parent, row, replay, hrow, hmem⟩ :=
+    TerminalFrame.unpopStack_mem_candidates p rounds N root hunpop
+  apply candidates_completion_iff.mpr
+  simpa [TerminalFrame.stackCandidates, TerminalFrame.stackQuery, replay, Context.query_of_row hrow]
+    using hmem
+
+/-- The compact candidate search enumerates distinct predecessor indices. -/
+theorem control_cands_nodup (ports : ℕ) (marked : ExactOrigin → Bool) (k : Node) :
+    ((control p rounds N ports root marked).cands k).Nodup :=
+  candidates_nodup p rounds N ports root k
+
 private theorem completion_replays {frames : List TerminalFrame} {f : TerminalFrame}
     (h : f ∈ TerminalFrame.stackCandidates p rounds N root frames) :
     TerminalFrame.Replays p rounds N root frames := by
@@ -9427,6 +9459,11 @@ private theorem origin_length_le {o : ExactOrigin} (ho : LegalMotion (.source o)
   cases h : root.query
   · simpa only [h, Option.map_none, Option.getD_none] using (Nat.le_add_right ..).trans hh
   · simpa only [h, Option.map_some, Option.getD_some] using (Nat.le_add_right ..).trans hh
+
+/-- An enumerated exact arrival has at most one enclosing record per unit of root clock. -/
+theorem arrival_length_le {o : ExactOrigin} {q : ℕ} (h : LegalMotion (.arrived o q)) :
+    o.stack.length ≤ TerminalFrame.stackClock p rounds N root [] :=
+  origin_length_le p rounds N root F h.1
 
 private theorem not_mem_motion_atSource (o : ExactOrigin) (ts : List (Option (Fin K)))
     (i : TerminalTour.Candidate) : Candidate.motion i ∉ (G).cands (atSource o ts) := by

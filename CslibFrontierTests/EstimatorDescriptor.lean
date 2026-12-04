@@ -2619,6 +2619,57 @@ example :
       t.pre (3, entered) (some 1) = none := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
+open ForwardTerminal Cslib.Complexity SourceTour.GuardedMotion Stack.ActiveTrail in
+-- A selected copy and its exact child lead from root port 1 to endpoint 7.
+-- The predecessor of that endpoint restores the same completion record.
+example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α) (q : ℕ) :
+    let root : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 0⟩⟩⟩
+    let record : SourceRecord 3 := ⟨⟨0, copyActionDescriptor.toNat 2 2⟩, none⟩
+    let leaf : TerminalFrame := ⟨0, 8⟩
+    let resolve (c : Context 3) (x : ℕ) :=
+      if x = 5 ∧ c.query.any (fun r => r.ordinal == 1) then some record.terminal
+      else if x = 1 then some leaf else none
+    let motion : PairedRowMotion 3 3 := ⟨fun _ _ _ _ => none, by intros; simp⟩
+    let t := terminalGraph copyActionParams 3 2 root resolve (fun _ => true) motion F input
+    let o : ExactOrigin := ⟨[record.terminal], leaf⟩
+    o.move F input copyActionParams 3 2 root none 1 = (some q, 1) →
+      t.Reach (5, .select (.start 1)) (7, .complete []) ∧ t.final (.complete []) = true ∧
+        t.idx (.complete [record]) ∈ t.cands (.complete []) ∧
+        t.pre (7, .complete []) (t.idx (.complete [record])) = some (1, .complete [record]) ∧
+        let decorated := TerminalState.complete [{record with incoming := some 2}]
+        t.pre (7, .complete []) (t.idx decorated) = some (1, decorated) := by
+  intro root record leaf resolve motion t o hexact
+  have chosen : resolve (root.withOrdinal 1) 5 = some record.terminal := by
+    decide +kernel
+  have sourceMove : record.terminal.sourceEntry copyActionParams 3 2 root motion.left 5 =
+      some (record.incoming, 1) := by decide
+  have copy := graph_enter copyActionParams 3 2 root resolve (fun _ => true) motion
+    (k := .start 1) (r := record) (owner := root) rfl chosen sourceMove rfl
+  have enter := (terminalGraph_recursive copyActionParams 3 2 root resolve (fun _ => true)
+    motion F input copy).1
+  have ready : (TerminalFrame.replay copyActionParams 3 2 root [record.terminal]).isSome =
+      true := by decide
+  obtain ⟨owner, scopedOwner⟩ := Option.isSome_iff_exists.mp ready
+  have select := (terminalGraph_select_exact copyActionParams 3 2 root resolve (fun _ => true)
+    motion F input (x := 1) (k := .entered record []) (leaf := leaf)
+    scopedOwner (by simp [resolve]) (by decide)).1
+  have move := terminalGraph_exact_edges copyActionParams 3 2 root resolve (fun _ => true)
+    motion F input [record] leaf hexact
+  have hpop : TerminalFrame.popStack copyActionParams 3 2 root [record.terminal] 1 =
+      some (7, []) := by decide
+  have finish := terminalGraph_completion_edges copyActionParams 3 2 root resolve (fun _ => true)
+    motion F input record [] hpop
+  have sound := terminalGraph_sound copyActionParams 3 2 root resolve (fun _ => true) motion F input
+  have candidate := (sound.pre_eq
+    (x := (1, .complete [record])) (y := (7, .complete [])) trivial trivial finish.1).1
+  have decorated := terminalGraph_completion_edges copyActionParams 3 2 root resolve
+    (fun _ => true) motion F input {record with incoming := some 2} [] hpop
+  have path : t.Reach (5, .select (.start 1)) (1, .select (.entered record [])) :=
+    Relation.ReflTransGen.single enter
+  exact ⟨(((path.tail select).tail move.1).tail move.2.1).tail finish.1, rfl, candidate,
+    finish.2, decorated.2⟩
+
 open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
 -- Exercise the combined lookup and entry through the common reply type.
