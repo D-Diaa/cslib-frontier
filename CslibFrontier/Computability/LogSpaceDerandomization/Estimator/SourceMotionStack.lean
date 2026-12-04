@@ -2870,17 +2870,55 @@ def forwardSelectionOnStack :
     RawProc (encForwardSelection K) (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
   (forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply).raw
 
+private theorem selectionAddress_saves {par : State K × Option KeptVisitInput}
+    {z : (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
+    {next : Call Q K}
+    (saved : (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+      par z next) :
+    ∃ q r, par.2 = some q ∧ next = childGuardRequest rowCall r ∧
+      (TerminalFrame.resolveKeptProc m p.walk capacity N).Saves q z r := by
+  change (if par.2.isSome then ∃ r, _ ∧ next = childGuardRequest rowCall r else False) at saved
+  cases h : par.2 with
+  | none => simp [h] at saved
+  | some q =>
+    simp only [h, Option.isSome_some, ↓reduceIte] at saved
+    obtain ⟨r, hs, tag⟩ := saved
+    exact ⟨q, r, rfl, tag, hs⟩
+
 private theorem selectionAddress_no_motion {par : State K × Option KeptVisitInput}
     {z : (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
     {q : Query K} :
     ¬ (selectionAddressProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
       par z (.inr (.inl q)) := by
   intro saved
-  change (if par.2.isSome then ∃ r, _ ∧ _ = childGuardRequest rowCall r else False) at saved
-  split at saved
-  · obtain ⟨_, _, he⟩ := saved
-    cases he
-  · contradiction
+  obtain ⟨_, _, _, route, _⟩ := selectionAddress_saves p N rowCall hcall rowReply hreply saved
+  cases route
+
+private theorem forwardSelection_ordinal_save {par : State K × Option KeptVisitInput}
+    {z : (forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
+    {next : Q}
+    (saved : (forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+      par z (.inl next)) :
+    let scan := TerminalFrame.resolveKeptProc m p.walk capacity N
+    ∃ q r frame, par.2 = some q ∧
+      next = rowCall (.inr (.inl r)) ∧ scan.Saves q frame r ∧
+      ((forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).enc
+        z).length ≤ (scan.enc frame).length + 7 := by
+  intro scan
+  change (forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+    par z (.inl next) at saved
+  rcases Proc.saves_seq saved with ⟨frame, lookup, length⟩ | ⟨selected, _, continued⟩
+  · obtain ⟨q, r, hq, tag, hs⟩ :=
+      selectionAddress_saves p N rowCall hcall rowReply hreply lookup
+    refine ⟨q, r, frame, hq, Sum.inl.inj tag, hs, ?_⟩
+    change ((forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).enc
+      z).length = (scan.enc frame).length + 1 at length
+    rw [length]
+    omega
+  · rcases continued with ⟨idle, _⟩ | ⟨frame, moved, _⟩
+    · cases idle
+    · obtain ⟨_, _, tag⟩ : ∃ q, _ ∧ (.inl next : Call Q K) = sourceCall q := moved
+      cases tag
 
 private theorem forwardSelection_motion_save {par : State K × Option KeptVisitInput}
     {z : (forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
@@ -3409,6 +3447,59 @@ def backwardSelectionOnStack :
     RawProc (encOption (encInverseSelection (K := K))) (encCall eq K) (encStackReply eb K)
       (encTerminalAnswer K) :=
   (backwardSelectionProc (m := m) p N rowCall hcall rowReply hreply).raw
+
+private theorem backwardSelection_ordinal_save
+    {par : Option (InverseSelection K)}
+    {z : (backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
+    {next : Q}
+    (saved : (backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Saves
+      par z (.inl next)) :
+    let scan := TerminalFrame.resolveKeptProc m p.walk capacity N
+    ∃ a q r frame, par = some a ∧ a.query = some q ∧
+      next = rowCall (.inr (.inl r)) ∧ scan.Saves q frame r ∧
+      ((backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).enc
+        z).length ≤ (scan.enc frame).length + 7 := by
+  intro scan
+  cases hp : par with
+  | none =>
+    rw [hp] at saved
+    change False at saved
+    exact saved.elim
+  | some a =>
+    rw [hp] at saved
+    rcases z with recover | ⟨success, later⟩
+    · change (if a.guess.isRight then
+          (.inl next : Call Q K) = sourceCall (a.motionQuery false) else False) at saved
+      split at saved
+      · cases saved
+      · contradiction
+    · change _ ∧ ((later = none ∧ (.inl next : Call Q K) = sourceCall .nop) ∨
+        ∃ verify, later = some verify ∧ if success then
+          (verifyInverseProc (m := m) p N rowCall hcall rowReply hreply).Saves
+            a verify (.inl next) else False) at saved
+      rcases saved.2 with ⟨_, idle⟩ | ⟨verify, rfl, check⟩
+      · cases idle
+      · cases success with
+        | false => cases check
+        | true =>
+          rcases verify with lookup | ⟨accepted, restore⟩
+          · obtain ⟨q, r, hq, tag, hs⟩ :=
+              selectionAddress_saves p N rowCall hcall rowReply hreply check
+            refine ⟨a, q, r, lookup, rfl, hq, Sum.inl.inj tag, hs, ?_⟩
+            change (encSum _ (encPair encBool (encOption (encSum scan.enc _)))
+              (.inr (true, some (.inl lookup)))).length ≤ _
+            simp only [length_encSum, Sum.elim_inr, length_encPair, encOption_some,
+              List.length_cons]
+            change 2 * 1 + 1 + ((scan.enc lookup).length + 1 + 1) + 1 ≤ _
+            omega
+          · change _ ∧ ((restore = none ∧ (.inl next : Call Q K) = sourceCall .nop) ∨
+              ∃ frame, restore = some frame ∧ if a.guess.isRight && !accepted then
+                (.inl next : Call Q K) = sourceCall (a.motionQuery true) else False) at check
+            rcases check.2 with ⟨_, idle⟩ | ⟨_, _, rollback⟩
+            · cases idle
+            · split at rollback
+              · cases rollback
+              · contradiction
 
 private theorem backwardSelection_motion_save (par : InverseSelection K)
     {z : (backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply).Z}
@@ -11226,6 +11317,73 @@ theorem terminalEvaluator_inverse_runsTo (k : TerminalState K) (i : TerminalInde
   exact liftTerminalSelector_runsTo selector TerminalParameters.inverseSelector
     (encTerminalParameters_inverseSelector_budget ep (budget_id (.refl _))) run hanswer
 
+
+/-- A suspended selector ordinal call is addressed in the selected row. Its
+common saved frame, delimiter and outgoing request fit the addressed group's slack
+after accounting for the incoming selector request. -/
+theorem terminalEvaluator_selector_ordinal_charge :
+    let P := terminalSystem
+    ∃ C : ℕ, ∀ (forward : Bool) {par : TerminalParameters Par m K}
+      {entry : TerminalCall Q K} {z : (P.proc (selectorKind forward)).Z} {next : Q},
+      let query := if forward then par.forwardSelector.2
+        else par.inverseSelector.bind InverseSelection.query
+      let callRequest : TerminalCall Q K := .inl (.inl next)
+      (P.proc (selectorKind forward)).Saves par z callRequest →
+      (∀ q ∈ query, q.producingGroup < groups q.budget ∧ q.ordinal ≤ K) →
+      ∃ q r lag, query = some q ∧ next = ordinalCall (.inr (.inl r)) ∧ lag ≤ q.producingGroup ∧
+        (r = none ∨ ∃ i, r = some ⟨lag, i⟩ ∧
+          ((⟨lag, i⟩ : TerminalFrame.OrdinalRequest).replay q).validCandidate
+            m p.walk capacity N = true) ∧
+        (P.encFrame (entry, some ⟨selectorKind forward, z⟩)).length + 1 +
+          2 * (etq callRequest).length ≤
+          2 * (etq entry).length +
+            C * Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag) := by
+  intro P
+  let _ := P.finite
+  obtain ⟨A, scanBound⟩ := TerminalFrame.resolveKeptProc_saves m p.walk capacity N K
+  obtain ⟨B, wireBound⟩ := (childGuardRequest_space (K := K) ordinalCall hrowCall).length_le
+  let D := 2 * Nat.card P.κ + 13
+  refine ⟨(2 * B + 1) * A + D, ?_⟩
+  intro forward par entry z next query callRequest hSave valid
+  let scan := TerminalFrame.resolveKeptProc m p.walk capacity N
+  have lookup : ∃ q r frame, query = some q ∧ next = ordinalCall (.inr (.inl r)) ∧
+      scan.Saves q frame r ∧ ((P.proc (selectorKind forward)).enc z).length ≤
+        (scan.enc frame).length + 7 := by
+    cases forward <;> rcases hSave with ⟨ordinaryRequest, step, tag⟩
+    all_goals
+      have same : ordinaryRequest = .inl next := (Sum.inl.inj tag).symm
+      subst ordinaryRequest
+    · obtain ⟨a, q, r, frame, ha, hq, tag, step, size⟩ :=
+        backwardSelection_ordinal_save p N ordinalCall hrowCall ordinalReply hrowReply step
+      refine ⟨q, r, frame, ?_, tag, step, size⟩
+      simp only [query, Bool.false_eq_true, ↓reduceIte, ha, Option.bind_some, hq]
+    · exact forwardSelection_ordinal_save p N ordinalCall hrowCall ordinalReply hrowReply step
+  obtain ⟨q, r, frame, hq, rfl, hs, size⟩ := lookup
+  obtain ⟨group, port⟩ := valid q (Option.mem_def.mpr hq)
+  obtain ⟨lag, hl, route, bound⟩ := scanBound group port hs
+  refine ⟨q, r, lag, hq, rfl, hl, route, ?_⟩
+  let bits := (encOption TerminalFrame.encOrdinalRequest r).length
+  let slack := Cslib.RowCompression.dyadicSlack (groups q.budget) (q.producingGroup - lag)
+  change (scan.enc frame).length + bits + 1 ≤ A * slack at bound
+  have wire : ((encCall eq K) (childGuardRequest ordinalCall r)).length ≤ B * (bits + 1) :=
+    wireBound r
+  have askLen : (etq callRequest).length =
+      ((encCall eq K) (childGuardRequest ordinalCall r)).length + 1 := rfl
+  have kind : (encFinite P.κ (selectorKind forward)).length ≤ Nat.card P.κ :=
+    (length_encFinite_lt (α := P.κ) (selectorKind forward)).le
+  have overhead : 2 * (encFinite P.κ (selectorKind forward)).length + 13 ≤ D := by
+    dsimp only [D]
+    omega
+  have fixed : D ≤ D * slack :=
+    Nat.le_mul_of_pos_right _ (Cslib.RowCompression.dyadicSlack_pos _ _)
+  have paid : ((encCall eq K) (childGuardRequest ordinalCall r)).length ≤ B * (A * slack) :=
+    wire.trans (Nat.mul_le_mul_left B (by omega))
+  rw [P.length_encFrame_some, askLen]
+  calc
+    _ ≤ 2 * (etq entry).length + (2 * (B * (A * slack)) + A * slack + D * slack) := by omega
+    _ = _ := by
+      change _ = 2 * (etq entry).length + ((2 * B + 1) * A + D) * slack
+      ring
 
 /-- The traversal entry runs the indexed contour controller. -/
 def terminalContourKind : (terminalSystem).κ := by
