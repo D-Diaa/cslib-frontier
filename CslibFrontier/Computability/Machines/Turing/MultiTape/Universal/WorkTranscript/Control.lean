@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bound
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Lookup
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.AppendOutput
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.InputHead
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bit
@@ -38,46 +38,11 @@ open ComputableInO
 /-- A request contains the framed description followed by the transition key. -/
 public abbrev eLookupRequest : Desc × Key ↪ List Bool := encProd eDesc eKey
 
-/-- The selected action, if a transition matches the local observations. -/
-@[expose] public def lookupAction (r : Desc × Key) : Option Act :=
-  (r.1.table.find? (·.1 = r.2)).map Prod.snd
-
-/-- A successful lookup returns an action from the description's transition table. -/
-public theorem exists_entry_of_lookupAction {d : Desc} {key : Key} {a : Act}
-    (h : lookupAction (d, key) = some a) : ∃ e ∈ d.table, e.2 = a := by
-  obtain ⟨entry, hfind, he⟩ := Option.map_eq_some_iff.mp h
-  exact ⟨entry, List.mem_of_find?_eq_some hfind, he⟩
-
-/-- The capped input symbol selects the same transition as the original input symbol. -/
-public theorem lookupAction_clip (d : Desc) (q : ℕ) (input : Option ℕ)
-    (work : List (Option ℕ)) :
-    lookupAction (d, ⟨q, input.map (min (descLen d + 1)), work⟩) =
-      lookupAction (d, ⟨q, input, work⟩) :=
-  congrArg (Option.map Prod.snd) (find?_clip d q work input (descLen d + 1) (Nat.lt_succ_self _))
-
-private theorem lookupAction_inO :
+private theorem lookupRequest_inO :
     ComputableInO lookupAction eLookupRequest (encOption eAct)
-      (fun r => ((eLookupRequest r).length + 1) ^ 3) (fun r => (eLookupRequest r).length) := by
-  have hk := (ComputableInDegree.snd eDesc eKey).inO_one
-  have ht := eDesc_table_inO.comp_linear (ComputableInDegree.fst eDesc eKey).inO_one
-  have hmap := optionMap_linear (ComputableInDegree.snd eKey eAct)
-  refine (hmap.comp_linear (find_inO hk ht)).mono 10 (fun r => ?_) (fun r => ?_)
-  all_goals
-    dsimp only [Function.comp_apply]
-    have hd : (eDesc r.1).length ≤ (eLookupRequest r).length :=
-      length_le_encProd_left eDesc eKey r
-    have hk : (eKey r.2).length ≤ (eLookupRequest r).length :=
-      length_le_encProd_right eDesc eKey r
-    have ht := (eDesc_table_length_le r.1).trans hd
-    have hn := (table_le r.1).trans hd
-    generalize (eLookupRequest r).length = n at *
-  · have hm := Nat.mul_le_mul (Nat.mul_le_mul (Nat.add_le_add_right hn 1)
-      (Nat.add_le_add_right ht 1))
-      (show (encList (encProd eKey eAct) r.1.table).length +
-        (eKey r.2).length + 1 ≤ 2 * (n + 1) by omega)
-    have hcube := Nat.le_self_pow (a := n + 1) (n := 3) (by decide)
-    nlinarith [hm]
-  · omega
+      (fun r => ((eLookupRequest r).length + 1) ^ 3) (fun r => (eLookupRequest r).length) :=
+  lookupAction_inO (ComputableInDegree.fst eDesc eKey).inO_one
+    (ComputableInDegree.snd eDesc eKey).inO_one
 
 /-- If the active state and guessed reads fit the description, the packed request length is
 bounded by the description alone. The guess count is limited to the declared tape count. -/
@@ -279,7 +244,7 @@ public theorem exists_lookupAction :
               workTapes := Function.update c.workTapes (registers ((Fin.last scratch).castAdd 2))
                 (tapeOfList response) }
             (C * (size ^ 3 + size + 1) + 6) ((3 * C + 2) * size + 3 * scratch + 18 + K) := by
-  obtain ⟨b, ⟨k, State, _, tm, htm⟩, hsize⟩ := Internal.NormalForm.inO lookupAction_inO
+  obtain ⟨b, ⟨k, State, _, tm, htm⟩, hsize⟩ := Internal.NormalForm.inO lookupRequest_inO
   let body := (tm.onWords true).freezeInput
   refine ⟨k, fun {K} e => ⟨_, inferInstance, body.extendTapes e, b, ?_⟩⟩
   intro d q inp work x c hq hn hw hwords hhead
