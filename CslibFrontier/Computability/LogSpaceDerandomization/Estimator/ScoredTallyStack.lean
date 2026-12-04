@@ -1172,6 +1172,16 @@ def oracle {S : Type} (t : ℕ)
     (.inr (.inl answer), next, s)
   | (previous, .inr q), s => (tally previous q s).map (Sum.inr ∘ Sum.inr) id
 
+/-- Local commands update the shared word; count replies use the base tally encoding. -/
+def routedOracle {Q B S : Type} {k : ℕ} (t : ℕ) (encodeCount : ℕ → B)
+    (count : Bool → ℕ × S → Fin (k + 1) × ℕ × S) :
+    PassCall Q → ℕ × S → RoutedReply B k × ℕ × S
+  | (previous, .inl cmd), (word, live) =>
+    let (reply, next) := wordReply k t previous cmd word
+    (.inr (.inl reply), next, live)
+  | (previous, .inr _), live =>
+    (count previous live).map (fun n => .inr (.inr (encodeCount n.val))) id
+
 /-- A pass reply that decodes as the capped bucket count gives the requested rank digit.
 Local word operations leave the other registers live, and the rank clears the word. -/
 theorem routedController_runsTo {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
@@ -1182,12 +1192,7 @@ theorem routedController_runsTo {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ 
     (hcount : ∀ (previous : Bool) q, let u := if previous then t - 1 else t
       0 < q → q ≤ 2 ^ u → count previous (q, s) = (bucket u q, q, s)) :
     let machine := routedController protocol k
-    let oracle : PassCall Q → ℕ × S → RoutedReply B k × ℕ × S
-      | (previous, .inl cmd), (word, live) =>
-        let (reply, next) := wordReply k t previous cmd word
-        (.inr (.inl reply), next, live)
-      | (previous, .inr _), live =>
-        (count previous live).map (fun n => .inr (.inr (encodeCount n.val))) id
+    let oracle := routedOracle (Q := Q) t encodeCount count
     machine.RunsTo (decide (t = 0)) oracle
       (machine.start (decide (t = 0)), none) (word, s)
       (.inl (scoreBucketRankDigit (fun u q => (bucket u q).val) k t), 0, s) := by
@@ -1260,7 +1265,8 @@ theorem controller_runsTo {S : Type} (e : NumExpr RowOutputInput) (K capacity k 
   rcases q with ⟨previous, command | req⟩ <;> rcases live with ⟨w, memory⟩
   · exact ⟨rfl, trivial⟩
   · cases h : count previous (w, memory)
-    exact ⟨by simp only [oracle, tally, h, Prod.map_apply, id_eq, Function.comp_apply], trivial⟩
+    refine ⟨?_, trivial⟩
+    simp only [oracle, routedOracle, tally, h, Prod.map_apply, id_eq, Function.comp_apply]
 
 /-- The scan saves a fixed-size phase and residue, and its outgoing request is either local
 or the tag-only tally entry. The bound includes framing for the outgoing request. -/
@@ -2099,6 +2105,106 @@ theorem routed_tally_pass_calls (hTally : protocol.isTally protocol.tally)
     (.ret (routed_pass_return protocol P k cap hcap hTally a previous waiting state
       (.inr (.inr answer))) hframe hrest)
     hcharge le_rfl
+
+/-- Compose both bucket scans on one evaluator. The local operations keep the live word at
+most the first pass's initial word. The tally preserves it and the controller clears it
+before returning, so both scans use the same word register and the same workspace bound. -/
+theorem routed_rank_calls_of_tally (encodeCount : ℕ → B)
+    (decodeCount : ∀ n, protocol.count (encodeCount n) = some n) :
+    ∃ C : ℕ, ∀ (t : ℕ) (a : α) (waiting : List (routedStack).Frame)
+      (bucket : ℕ → ℕ → Fin (k + 1)) (count : Bool → ℕ → Fin (k + 1))
+      (s : S) (W tallyFuel fuel : ℕ),
+      let u := min t (cap a)
+      let route : RoutedRequest Q := .inr (.inl t)
+      let proc := (routedStack).proc routedRankTag
+      let params := (routedStack).par ((route, waiting), a)
+      (∀ previous q, let v := if previous then u - 1 else u
+        0 < q → q ≤ 2 ^ v → count previous q = bucket v q) →
+      2 * (encRoutedRequest eq route).length + C + 1 ≤ W →
+      2 * (encRoutedRequest eq route).length + C + tallyFuel ≤ fuel →
+      (encPair encNat encS (2 ^ u, s)).length ≤ W →
+      (∀ z previous q, q ≤ 2 ^ u →
+        proc.Saves params z (.inr (.inr (previous, .inr protocol.tally))) →
+        let owner : (routedStack).Frame := (route, some ⟨routedRankTag, z⟩)
+        let pass := routedPassFrame protocol P k cap hcap previous
+        Calls (routedStack).body (routedStack).encFrame (encPair encNat encS) a W
+          (owner :: waiting) (((pass.1, none), none), q, s) tallyFuel
+          (.inr (.inr (encodeCount (count previous q).val)), q, s)) →
+      Calls (routedStack).body (routedStack).encFrame (encPair encNat encS) a W waiting
+        (((route, none), none), 0, s) fuel
+        (.inl (scoreBucketRankDigit (fun v q => (bucket v q).val) k u), 0, s) := by
+  obtain ⟨C, charge⟩ := routed_rank_saved_charge protocol P k cap hcap
+  refine ⟨C, ?_⟩
+  intro t a waiting bucket count s W tallyFuel fuel u route proc params
+    hcount hframe hcharge hmax tally
+  have hstate (q : ℕ) (hq : q ≤ 2 ^ u) : (encPair encNat encS (q, s)).length ≤ W := by
+    simp only [length_encPair] at hmax ⊢
+    have length := Turing.MultiTapeTM.length_encNat_mono hq
+    omega
+  let response (previous : Bool) (live : ℕ × S) := (count previous live.1, live)
+  let oracle : RoutedRequest Q → ℕ × S → RoutedReply B k × ℕ × S :=
+    fun r live => match r with
+      | .inr (.inr q) => routedOracle u encodeCount response q live
+      | _ => (.inl zeroDig, live)
+  let Inv (live : ℕ × S) := live.1 ≤ 2 ^ u ∧ live.2 = s
+  have fit (r : RoutedRequest Q) :
+      ((routedStack).encFrame (r, none)).length = 2 * (encRoutedRequest eq r).length + 1 := by
+    change (encPair (encRoutedRequest eq) (encRoutedSaved protocol P k) (r, none)).length = _
+    rw [length_encPair]
+    rfl
+  have run := routedController_runsTo protocol k u encodeCount decodeCount
+    bucket response 0 s (by
+      intro previous q v hp hq
+      exact congrArg (·, q, s) (hcount previous q hp hq))
+  refine routed_rank_calls protocol P k cap hcap t a waiting oracle (0, s) _ W fuel
+    Inv (fun _ => True) run (by rw [fit route]; omega) ?_ ?_ ⟨Nat.zero_le _, rfl⟩ trivial
+  · intro live h
+    obtain ⟨q, memory⟩ := live
+    obtain ⟨hq, rfl⟩ := h
+    exact hstate q hq
+  · intro z child live hs hlive
+    obtain ⟨q, memory⟩ := live
+    obtain ⟨hq, he⟩ := hlive
+    change memory = s at he
+    subst memory
+    let owner : (routedStack).Frame := (route, some ⟨routedRankTag, z⟩)
+    have hc := charge t a waiting z child hs
+    change ((routedStack).encFrame owner).length + 1 +
+      2 * (encRoutedRequest eq child).length ≤ 2 * (encRoutedRequest eq route).length + C at hc
+    have ownerFits : ((routedStack).encFrame owner).length ≤ W := by omega
+    have routed := hs
+    change ∃ request, (routedController protocol k).Saves (decide (u = 0)) z request ∧
+      child = .inr (.inr request) at routed
+    obtain ⟨⟨previous, cmd | request⟩, saved, rfl⟩ := routed
+    · have hchild : ((routedStack).encFrame (.inr (.inr (previous, .inl cmd)), none)).length
+          ≤ W := by
+        rw [fit]
+        omega
+      have wordBound :
+          (wordReply k u previous cmd q).2 ≤ 2 ^ u := by
+        have prevBound : 2 ^ (if previous then u - 1 else u) ≤ 2 ^ u :=
+          Nat.pow_le_pow_right (by decide) (by cases previous; exacts [le_rfl, Nat.sub_le ..])
+        cases cmd
+        · exact prevBound
+        · exact hq
+        · exact (Nat.sub_le ..).trans hq
+        · exact Nat.zero_le _
+      have leaf := routed_word_leaf protocol P k cap hcap t previous cmd a q s waiting owner.2
+      have run := (routedStack).calls_leaf (n := 0) (a := a) (l := owner :: waiting)
+        (s := (q, s)) (q := .inr (.inr (previous, .inl cmd))) rfl hchild (hstate q hq)
+      change (routedStack).leaf ((((.inr (.inr (previous, .inl cmd)), owner :: waiting),
+        q, s), a)) = _ at leaf
+      rw [leaf] at run
+      have spent : ((routedStack).encFrame owner).length + 1 + 0 ≤ fuel := by omega
+      exact ⟨ownerFits, ⟨wordBound, rfl⟩, 0, spent, run⟩
+    · change ∃ r, (ScoreBucketProc.rankProc k).Saves (decide (u = 0)) z r ∧
+        (previous, .inr request) = routedPass protocol.tally r at saved
+      obtain ⟨⟨pass, cmd⟩, _, tag⟩ := saved
+      have entry : request = protocol.tally := by cases cmd <;> cases tag; rfl
+      subst request
+      have spent : ((routedStack).encFrame owner).length + 1 + tallyFuel ≤ fuel := by omega
+      exact ⟨ownerFits, ⟨hq, rfl⟩, tallyFuel, spent, tally z previous q hq hs⟩
+
 
 end RoutedStack
 

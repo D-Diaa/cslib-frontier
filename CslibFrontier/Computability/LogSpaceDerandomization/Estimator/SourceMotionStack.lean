@@ -12957,6 +12957,73 @@ theorem scoredTerminal_rank_pass_calls (k t : ℕ) (cap : α → ℕ)
         (routedWaiting_erase protocol terminal k cap hcap waiting)
         (show [marker].map erase = [marker] from rfl)
 
+open ScoreStack.BucketRank in
+/-- A rank digit uses both restoring terminal tallies, starting and ending with a clear word.
+Each tally receives its own precision marker. The controller retains the first residue
+while the second scan reuses the word register. -/
+theorem scoredTerminal_rank_calls_of_counts (k : ℕ) (cap : α → ℕ)
+    (hcap : ComputableInSpace cap ea encUnary fun a => (ea a).length.log2) :
+    let terminal := scoreTerminal
+    let protocol := scoredTerminalRankProtocol e K capacity
+    let ranked := withScoredTerminalRank ec e F base rowContext hcontext forward
+      p rounds N depth hN hdepth classify θ b precision k cap hcap
+    let request := encRoutedRequest (encTerminalCall (ScoreStack.encRequest e K capacity) K)
+    ∃ R : ℕ, ∀ (t : ℕ) (a : α) (waiting : List ranked.Frame)
+      (bucket : ℕ → ℕ → Fin (k + 1)) (count : Bool → ℕ → Fin (k + 1))
+      (s : ℕ × C) (W W' n fuel : ℕ),
+      let u := min t (cap a)
+      let entry : RoutedRequest scoreTerminalCall := .inr (.inl t)
+      let factor := 2 * Nat.card ranked.κ + 5
+      let pass (previous : Bool) := routedPassFrame protocol terminal k cap hcap previous
+      let passCharge := max (ranked.encFrame (pass false)).length
+        (ranked.encFrame (pass true)).length
+      let history (previous : Bool) : List terminal.Frame :=
+        routedWaiting protocol terminal k cap hcap waiting ++
+          [(protocol.marker (u, previous), none)]
+      (∀ j, terminal.kind (.inl (.inl (.inl (.inl (some j))))) = none) →
+      (∀ previous q, let v := if previous then u - 1 else u
+        0 < q → q ≤ 2 ^ v → count previous q = bucket v q) →
+      factor * (W + 1) ≤ W' →
+      passCharge ≤ W' →
+      2 * (request entry).length + R + 1 ≤ W' →
+      2 * (request entry).length + R + (passCharge + 1 + factor * n) ≤ fuel →
+      (encMotionState ec (2 ^ u, s)).length ≤ W' →
+      (∀ previous q, q ≤ 2 ^ u →
+        Calls terminal.withRequestTrace.body terminal.encFrame (encMotionState ec)
+          a W (history previous) (((protocol.tally, none), none), q, s) n
+          (.inl (.inl (.inl (.inl (some (.inl (count previous q).val))))), q, s)) →
+      Calls ranked.body ranked.encFrame (encMotionState ec) a W' waiting
+        (((entry, none), none), 0, s) fuel
+        (.inl (scoreBucketRankDigit (fun v q => (bucket v q).val) k u), 0, s) := by
+  intro terminal protocol ranked request
+  let encodeCount (n : ℕ) : scoreTerminalReply :=
+    .inl (.inl (.inl (.inl (some (.inl n)))))
+  obtain ⟨R, run⟩ := routed_rank_calls_of_tally protocol terminal k cap hcap encodeCount
+    (fun _ => rfl)
+  refine ⟨R, ?_⟩
+  intro t a waiting bucket count s W W' n fuel u entry factor pass passCharge history
+    markers hcounts hscale hpass hentry hcost hmax counts
+  refine run t a waiting bucket count s W' (passCharge + 1 + factor * n) fuel
+    hcounts hentry hcost hmax ?_
+  intro z previous q hq _
+  change q ≤ 2 ^ u at hq
+  have passFits : (ranked.encFrame (pass previous)).length ≤ passCharge := by
+    cases previous
+    · exact Nat.le_max_left ..
+    · exact Nat.le_max_right ..
+  have wordFits : (encMotionState ec (q, s)).length ≤ W' := by
+    simp only [encMotionState, length_encPair] at hmax ⊢
+    have length := Turing.MultiTapeTM.length_encNat_mono hq
+    omega
+  have spent : (ranked.encFrame (pass previous)).length + 1 + factor * n ≤
+      passCharge + 1 + factor * n :=
+    Nat.add_le_add_right (Nat.add_le_add_right passFits 1) _
+  exact scoredTerminal_rank_pass_calls ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision k t cap hcap previous a waiting
+    (some ⟨routedRankKind protocol terminal k cap hcap, z⟩) (q, s)
+    (encodeCount (count previous q).val, q, s) W W' n (passCharge + 1 + factor * n)
+    markers hscale (passFits.trans hpass) spent wordFits wordFits (counts previous q hq)
+
 /-- The scored evaluator's guarded source query controller. -/
 def scoredGuardKind : (scoreOrdinary).κ := by exact Sum.inr Kind.guarded
 
