@@ -10379,9 +10379,14 @@ enc_structure encTerminalParameters (ep : Par ↪ List Bool) : TerminalParameter
   contour : (encContourParameters m K), motionSite : (encOption (encMotionSite m K))
 
 
-private inductive TerminalCallbackKind (K : ℕ) where
+/-- Terminal-specific controllers on a stack shared with the ordinary row
+evaluator. The product tag records the port for an undo request. -/
+inductive TerminalCallbackKind (K : ℕ) where
+  /-- Select a forward source or a reverse predecessor. -/
   | selector (forward : Bool)
+  /-- Traverse a terminal contour in the selected row. -/
   | contour
+  /-- Enter a product child, with the returned port when undoing. -/
   | product (undo : Option (Fin K))
   deriving Fintype
 
@@ -11593,7 +11598,9 @@ theorem terminalEvaluator_contour_product_charge (guardKind pairedKind : ordinar
       ((forward = true ∧ ∃ state, request = .step (.select state)) ∨
         (forward = false ∧ ∃ r older token,
           request = .back (.select (.entered r older)) (.select token))) →
-      productPar.motionSite = (motionQuery q (if rollback then .undo else .move)).map (root, ·) →
+      (∀ child, productRowInput p rounds N depth (undo.elim .left .undo)
+          productPar.motionSite = some child →
+        productPar.motionSite = (motionQuery q (if rollback then .undo else .move)).map (root, ·)) →
       (P.proc contourKind).Saves (P.par ((entry, waiting), a)) f ask →
       (P.proc (selectorKind forward)).Saves (P.par ((ask, fc :: waiting), a)) z motion →
       (P.proc (liftedKind guardKind)).Saves (P.par ((motion, fs :: fc :: waiting), a)) zg phase →
@@ -11620,7 +11627,7 @@ theorem terminalEvaluator_contour_product_charge (guardKind pairedKind : ordinar
   obtain ⟨child, checked, request, tailPaid⟩ := payTail rollback hg hm hp
   have lower : productRowInput p rounds N depth (undo.elim .left .undo)
       ((motionQuery q (if rollback then .undo else .move)).map (root, ·)) = some child := by
-    rw [← site]
+    rw [← site child checked]
     exact checked
   have paid := payHead route hc hs lower tailPaid
   refine ⟨child, checked, request, ?_⟩
@@ -11722,6 +11729,78 @@ def withScoredTerminalEvaluator :
 local notation "scoreTerminal" =>
   withScoredTerminalEvaluator ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision
+
+/-- The scored evaluator's guarded source query controller. -/
+def scoredGuardKind : (scoreOrdinary).κ := by exact Sum.inr Kind.guarded
+
+/-- The scored evaluator's paired move controller. -/
+def scoredPairedKind : (scoreOrdinary).κ := by exact Sum.inr Kind.motion
+
+local notation "scoreGuard" =>
+  scoredGuardKind ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+local notation "scorePaired" =>
+  scoredPairedKind ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+local notation "scoreCallEnc" => encCall (ScoreStack.encRequest e K capacity) K
+
+private theorem scoredOrdinary_phase_charges :
+    let ordinary := scoreOrdinary
+    ∃ G D : ℕ,
+      (∀ {q : Query K} {waiting : List ordinary.Frame} {a : α}
+        {z : (ordinary.proc scoreGuard).Z} {phase : Callback K},
+        (ordinary.proc scoreGuard).Saves (ordinary.par ((.inr (.inl q), waiting), a))
+          z (.inr (.inr phase)) →
+        (ordinary.encFrame (.inr (.inl q), some ⟨scoreGuard, z⟩)).length + 1 +
+            2 * (scoreCallEnc (.inr (.inr phase))).length ≤
+          2 * (scoreCallEnc (.inr (.inl q))).length + G) ∧
+      (∀ {params : Par × Query K × Option (Context m × Query K)}
+        {z : (ordinary.proc scorePaired).Z} (rollback : Bool) {tag : ProductVisit.Request K},
+        (ordinary.proc scorePaired).Saves params z (productCall tag) →
+        (ordinary.encFrame (.inr (.inr (if rollback then .undo else .move)),
+          some ⟨scorePaired, z⟩)).length + 1 +
+            2 * (scoreCallEnc (productCall tag)).length ≤ D) := by
+  intro ordinary
+  let rowIdle := scoreCall (.inr (.inl none))
+  let callSpace := scoredOrdinalCall_space e K capacity
+  let reply := scoredOrdinalReply (K := K) (capacity := capacity)
+  let replySpace := scoredOrdinalReply_space K capacity
+  let traversal := backwardOnStack (eq := ScoreStack.encRequest e K capacity)
+    (eb := ScoreStack.encReply K capacity) p m K rounds N F.dIn depth hN hdepth
+  let backward := backwardPortProc scoreCall callSpace reply replySpace p.walk N traversal
+  let motion := scoredBackend ec (productDirectionProc forward backward) F p rounds N depth
+    hN hdepth
+  let childGuard := (nativeChildGuard (m := m) (K := K) scoreCall callSpace reply replySpace
+    p rounds N depth hN hdepth).raw
+  obtain ⟨G, guard⟩ := guarded_charge base rowIdle rowContext hcontext scoreCall callSpace
+    reply replySpace motion childGuard p.walk N classify θ b precision
+  obtain ⟨H, phase⟩ := nativePairedMotion_charge (eq := ScoreStack.encRequest e K capacity)
+    (eb := ScoreStack.encReply K capacity) (m := m) p rounds N depth hN hdepth
+  obtain ⟨D, paired⟩ := paired_stack_charge base rowIdle rowContext hcontext scoreCall callSpace
+    reply replySpace motion childGuard p.walk N classify θ b precision H phase
+  refine ⟨G, D, ?_, ?_⟩
+  · intro q waiting a z next h
+    obtain ⟨_, _, size⟩ := guard h
+    exact size
+  · intro params z rollback tag h
+    obtain ⟨_, _, size⟩ := paired rollback h
+    exact size
+
+/-- Embed an ordinary controller kind in the scored terminal evaluator. -/
+def scoredTerminalOrdinaryKind (k : (scoreOrdinary).κ) : (scoreTerminal).κ := by
+  exact Sum.inl k
+
+/-- Select a terminal-specific controller in the scored terminal evaluator. -/
+def scoredTerminalControlKind (k : TerminalCallbackKind K) : (scoreTerminal).κ := by
+  exact Sum.inr k
+
+local notation "scoreLift" =>
+  scoredTerminalOrdinaryKind ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+local notation "scoreControl" =>
+  scoredTerminalControlKind ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+local notation "scoreTerminalEnc" => encTerminalCall (ScoreStack.encRequest e K capacity) K
 
 /-- A moving callback enters the checked child contour on the scored stack.
 Rejected requests return before a child can be called. -/
@@ -11929,6 +12008,103 @@ theorem scoredTerminal_product_child_replay
     simp only [history, List.map_cons, guardTag, phaseTag, selectorTag, contourTag, productTag]
     have same := expanded.trans target
     exact congrArg (·, childContourCommand child) same
+
+/-- On the scored request-trace evaluator, a recursively called product
+contour starts in the checked child row. A single uniform coefficient pays
+for the five live frames and the tagged child request from the clock drop. -/
+theorem scoredTerminal_contour_product_charge
+    (scopeReplay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (base.par ((scoreCall (.inr (.inl none)), waiting), a)))
+      (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none))) :
+    let P := scoreTerminal
+    let traceSystem := P.withRequestTrace
+    ∃ C : ℕ, ∀ {cmd : ContourCommand K} {waiting : List traceSystem.Frame} {a : α}
+      {request : TerminalRequest K} {forward rollback : Bool} {q : Query K}
+      {undo : Option (Fin K)} {childReq : scoreTerminalCall}
+      {f : (traceSystem.proc (scoreControl .contour)).Z}
+      {z : (traceSystem.proc (scoreControl (.selector forward))).Z}
+      {zg : (traceSystem.proc (scoreLift scoreGuard)).Z}
+      {zm : (traceSystem.proc (scoreLift scorePaired)).Z}
+      {zp : (traceSystem.proc (scoreControl (.product undo))).Z},
+      let entry : scoreTerminalCall := .inr (.inr cmd)
+      let ask : scoreTerminalCall := .inr (.inl request)
+      let motion : scoreTerminalCall := .inl (.inr (.inl q))
+      let phase : scoreTerminalCall := .inl (.inr (.inr (if rollback then .undo else .move)))
+      let product : scoreTerminalCall := .inl (productCall (undo.elim .left .undo))
+      let fc : traceSystem.Frame := (entry, some ⟨scoreControl .contour, f⟩)
+      let fs : traceSystem.Frame := (ask, some ⟨scoreControl (.selector forward), z⟩)
+      let fg : traceSystem.Frame := (motion, some ⟨scoreLift scoreGuard, zg⟩)
+      let fm : traceSystem.Frame := (phase, some ⟨scoreLift scorePaired, zm⟩)
+      let fp : traceSystem.Frame := (product, some ⟨scoreControl (.product undo), zp⟩)
+      let history := fm :: fg :: fs :: fc :: waiting
+      let parent := traceSystem.par ((product, history), a)
+      let childPar := P.replayRequest a parent childReq
+      let root := replayRoot rounds depth
+        (rowContext ((scoreOrdinary).par ((terminalProjection (m := m) scoreOrdinary scoreCall
+          (.inr (.inl .idle)) (waiting.map Prod.fst)), a)).1)
+      ((forward = true ∧ ∃ state, request = .step (.select state)) ∨
+        (forward = false ∧ ∃ r older token,
+          request = .back (.select (.entered r older)) (.select token))) →
+      (traceSystem.proc (scoreControl .contour)).Saves
+        (traceSystem.par ((entry, waiting), a)) f ask →
+      (traceSystem.proc (scoreControl (.selector forward))).Saves
+        (traceSystem.par ((ask, fc :: waiting), a)) z motion →
+      (traceSystem.proc (scoreLift scoreGuard)).Saves
+        (traceSystem.par ((motion, fs :: fc :: waiting), a)) zg phase →
+      (traceSystem.proc (scoreLift scorePaired)).Saves
+        (traceSystem.par ((phase, fg :: fs :: fc :: waiting), a)) zm product →
+      (traceSystem.proc (scoreControl (.product undo))).Saves parent zp childReq →
+      ∃ child, childReq = .inr (.inr (childContourCommand child)) ∧
+        childPar.1.contour = (child.context, childContourCommand child) ∧
+        0 < child.row.clock ∧ child.row.clock < (root.query.getD ⟨0, 0, 0⟩).budget ∧
+        (traceSystem.encFrame fc).length + (traceSystem.encFrame fs).length +
+            (traceSystem.encFrame fg).length + (traceSystem.encFrame fm).length +
+            (traceSystem.encFrame fp).length + 5 +
+            2 * (scoreTerminalEnc childReq).length + C * child.row.clock ≤
+          2 * (scoreTerminalEnc entry).length + C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro P traceSystem
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let owner := budget_comp_linear (g := rowContext) hcontext (fst ep extra)
+  let getSite (regs : Par × Query K × Option (Context m × Query K)) :=
+    let (_, _, site) := regs
+    site
+  obtain ⟨G, D, guard, paired⟩ := scoredOrdinary_phase_charges ec e F base rowContext hcontext
+    forward p rounds N depth hN hdepth classify θ b precision
+  obtain ⟨C, pay⟩ := terminalEvaluator_contour_product_charge scoreOrdinary (rowContext ∘ Prod.fst)
+    owner getSite (snd ep extra).snd' scoreCall (scoredOrdinalCall_space e K capacity)
+    scoredOrdinalReply (scoredOrdinalReply_space K capacity)
+    p rounds N depth F hN hdepth scoreGuard scorePaired G D guard paired
+  refine ⟨C, ?_⟩
+  intro cmd waiting a req direction rollback q undo childReq f z zg zm zp entry ask motion phase
+    product fc fs fg fm fp history parent childPar root route hc hs hg hm hp
+  have scope (child : PairedChild m K)
+      (checked : productRowInput p rounds N depth (undo.elim .left .undo)
+        parent.1.motionSite = some child) :=
+    scoredTerminal_product_child_replay ec e F base rowContext hcontext forward
+      p rounds N depth hN hdepth classify θ b precision scopeReplay
+      q rollback undo req cmd waiting a child fg fm fs fc fp rfl rfl rfl rfl rfl checked
+  have site (child : PairedChild m K)
+      (checked : productRowInput p rounds N depth (undo.elim .left .undo)
+        parent.1.motionSite = some child) :
+      parent.1.motionSite = (motionQuery q (if rollback then .undo else .move)).map (root, ·) :=
+    (scope child checked).1
+  obtain ⟨child, checked, routed, charge⟩ :=
+    pay (q := q) (rollback := rollback) (undo := undo) route site hc hs hg hm hp
+  have lookup : productRowInput p rounds N depth (undo.elim .left .undo)
+      ((motionQuery q (if rollback then .undo else .move)).map (root, ·)) = some child := by
+    rw [← site child checked]
+    exact checked
+  obtain ⟨_, _, _, _, positive, drop⟩ := productRowInput_guarded_row p rounds N depth
+    root q undo rollback (replayRoot_valid rounds depth _).2.1 lookup
+  have replayed := terminalEvaluator_replay_cons scoreOrdinary (rowContext ∘ Prod.fst)
+    owner getSite (snd ep extra).snd' scoreCall (scoredOrdinalCall_space e K capacity)
+    scoredOrdinalReply (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth
+    a childReq fp history
+  have contour : childPar.1.contour = (child.context, childContourCommand child) := by
+    change traceSystem.par ((childReq, fp :: history), a) = childPar at replayed
+    rw [← replayed, routed]
+    exact (scope child checked).2
+  exact ⟨child, routed, contour, positive, drop, charge⟩
 
 end ScoredTerminalEvaluator
 
