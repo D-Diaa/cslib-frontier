@@ -9884,6 +9884,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.LogClock
 public import CslibFrontier.Computability.Circuit.Boolean.Tableau.Decoder.Fields
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.ExtendTapes
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Dispatch.SlotOps
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.WriteTaggedCells
 public import CslibFrontier.Algorithms.Lean.KCenter.HochbaumShmoys
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.SchurComplement
 public import CslibFrontier.Computability.Distributed.ApproxAgreement.Protocol
