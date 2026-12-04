@@ -332,7 +332,7 @@ example :
 open Turing.MultiTapeTM in
 example (request : LayerSweepRequest) (state : Option (NextLayerState ℕ)) :
     encLayerControllerRegisters ⟨request, state⟩ =
-      encProd encLayerSweepRequest (encOption encNextLayerState) (request, state) := rfl
+      encProd encLayerSweepRequest (encSilentOption encNextLayerState) (request, state) := rfl
 
 -- One stored state prepares the child request and the continuation for its reply.
 open Cslib.Code.JustesenFamily in
@@ -353,8 +353,8 @@ example (seed : Fin (codeLength 9 0) → Bool) :
 -- A tied minimum has both completion routing flags and a one-bit result tag.
 open Turing Turing.MultiTapeTM in
 example :
-    let rejected := encOption encLayerControllerCommand none
-    let tied := encOption encLayerControllerCommand (some (.done none))
+    let rejected := encSilentOption encLayerControllerCommand none
+    let tied := encSilentOption encLayerControllerCommand (some (.done none))
     let read (high : Bool) (word : List Bool) :=
       (layerRouteFlagT high).run (layerRouteFlagT high).q₀ word
     read true rejected = [false] ∧ read false rejected = [false] ∧
@@ -366,7 +366,7 @@ example :
 open Turing.MultiTapeTM in
 example (cursor weight : ℕ) (best : Option OrMinimum) :
     encNextLayerOrPayload ⟨cursor, weight, best⟩ =
-      encProd encNat (encProd encNat (encOption encOrMinimum)) (cursor, weight, best) := rfl
+      encProd encNat (encProd encNat (encSilentOption encOrMinimum)) (cursor, weight, best) := rfl
 
 -- The stored OR query validates both IDs and returns the child's reversed push word.
 example :

@@ -238,7 +238,7 @@ private def preparedLayerReplyWords (answer : Option (List Bool)) : Fin 4 → Li
 
 open MultiTapeTM in
 private theorem preparedLayerReplyWords_eq (ws : Fin 4 → List Bool) (answer : Option (List Bool))
-    (hanswer : ws 2 = encOption encBits answer) (hblank : ws 3 = []) :
+    (hanswer : ws 2 = encSilentOption encBits answer) (hblank : ws 3 = []) :
     Function.update (installedLayerReplyWords ws) 2 [] = preparedLayerReplyWords answer := by
   funext i
   fin_cases i <;> cases answer <;>
@@ -1552,7 +1552,7 @@ private theorem NativeLayerScanReady.cursor_runBranch
     (phase : (take : Bool) → CountingAuxPDA (core + 2 + 4 + capacity) Bool Bool (Phase take))
     (clock space phaseClock : ℕ)
     (hquery : ReplayBufferedQuery tm input (encLayerScanRegisters r)
-      (encOption encBits (r.prepare D)) clock space) :
+      (encSilentOption encBits (r.prepare D)) clock space) :
     let m := core + 2 + 4 + capacity
     let word := encLayerScanRegisters r
     let answer := r.prepare D
@@ -1563,7 +1563,8 @@ private theorem NativeLayerScanReady.cursor_runBranch
     let prepared := nativeLayerPreparedCfg e prefixTape answer cfg
     let machine := queryAndChooseLayerGate tm query framing e phase
     let start := Sequential.start machine cfg
-    let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (delimit word)
+    let cost := 12 * N.size + 53
+      + replayReplyClearClock (encSilentOption encBits answer) (delimit word)
     let queryRadius (r : ℕ) := max (r + (6 * word.length + 15))
       (max 1 r + (space + (m - (k + 1 + 1))))
     prepared.tapes.workTapePos = cfg.tapes.workTapePos ∧
@@ -1607,7 +1608,7 @@ private theorem NativeLayerScanReady.cursor_runBranch
   obtain ⟨oldRoot, hrootLen, hroot⟩ := ready.frame_word
   obtain ⟨_, hreplay⟩ := ready.replay
   let flag := encBool (decide (r.cursor < r.limit))
-  let ws : Fin 4 → List Bool := ![oldRoot, flag, encOption encBits answer, []]
+  let ws : Fin 4 → List Bool := ![oldRoot, flag, encSilentOption encBits answer, []]
   have hshared : framing 0 = query (Fin.last (k + 1)) :=
     Fin.ext (layerQueryLayout_prefix_val _ _ _ hk).symm
   have hsrc : e 2 = query (Fin.last k).castSucc :=
@@ -1707,10 +1708,10 @@ private theorem NativeLayerScanReady.cursor_runBranch
       rfl
     have hstart : Sequential.start machine
         (⟨raw, cfg.stack⟩ : AuxPDA.Cfg m Bool Bool Unit input) = start := by rw [hraw]; rfl
-    have hanswerLen : (encOption encBits answer).length ≤ N.size + 1 := by
+    have hanswerLen : (encSilentOption encBits answer).length ≤ N.size + 1 := by
       cases ha : answer with
       | none => simp
-      | some root => simp [encOption_some, encBits_apply, hwidth root ha]
+      | some root => simp [encSilentOption_some, encBits_apply, hwidth root ha]
     have hi := installLayerReplyClock_le ws N.size hrootLen
       (by simp [ws, flag, encBool_apply]) hanswerLen
     have hcost : installLayerReplyClock ws + replayReplyClearClock (ws 2) (delimit word) ≤ cost :=
@@ -1746,7 +1747,7 @@ private theorem NativeLayerScanReady.gate_runBranch
     (visit : CountingAuxPDA (core + 2 + 4 + capacity) Bool Bool Visit)
     (cursorClock cursorSpace skipClock skipSpace visitClock : ℕ)
     (hquery : ReplayBufferedQuery cursorTM input (encLayerScanRegisters r)
-      (encOption encBits (r.prepare D)) cursorClock cursorSpace)
+      (encSilentOption encBits (r.prepare D)) cursorClock cursorSpace)
     (hskip : ReplayBufferedQuery skipTM input (encLayerScanRegisters r)
       (encLayerScanRegisters r.skip) skipClock skipSpace) :
     let m := core + 2 + 4 + capacity
@@ -1773,7 +1774,8 @@ private theorem NativeLayerScanReady.gate_runBranch
       (Sequential.right (Sequential.right (Dispatch.embed
         (State := fun take => if take then Visit else layerMachineState skip) take out)) :
         AuxPDA.Cfg m Bool Bool (layerMachineState machine) input)
-    let cost := 12 * N.size + 53 + replayReplyClearClock (encOption encBits answer) (delimit word)
+    let cost := 12 * N.size + 53
+      + replayReplyClearClock (encSilentOption encBits answer) (delimit word)
     let pack := 6 * word.length + 15
     let store := (2 + 3 * (word.length + 1) + 1) + (3 * after.length + 10)
     let clear := replayReplyClearClock after (delimit word)
@@ -2078,7 +2080,7 @@ private theorem compiledLayerRoot_at_entry {core : ℕ} {Replay : Type}
 
 open MultiTapeTM in
 private def layerCursorCost (word : List Bool) (answer : Option (List Bool)) (count : ℕ) : ℕ :=
-  12 * count.size + 53 + replayReplyClearClock (encOption encBits answer) (delimit word)
+  12 * count.size + 53 + replayReplyClearClock (encSilentOption encBits answer) (delimit word)
 
 open MultiTapeTM in
 private def layerSkipCost (word skipWord : List Bool) : ℕ :=
@@ -2141,7 +2143,7 @@ private theorem layerGuard_bounds (r : LayerScanRegisters) (flag : List Bool)
 open MultiTapeTM in
 private theorem LayerScanRegisters.prepare_length_le (r : LayerScanRegisters)
     (D : LayeredSemiUnboundedCircuit (Fin N)) :
-    (encOption encBits (r.prepare D)).length ≤ N.size + 1 := by
+    (encSilentOption encBits (r.prepare D)).length ≤ N.size + 1 := by
   by_cases h : r.cursor < N
   · by_cases hl : D.layer ⟨r.cursor, h⟩ = r.layer <;>
       simp [LayerScanRegisters.prepare, h, hl, length_finWord, encBits_apply]
@@ -2185,7 +2187,7 @@ private theorem NativeLayerScanReady.nativeGate_runBranch
     (hc : kc ≤ capacity) (hs : ks ≤ capacity) (hz : kz ≤ capacity) (hr : kr ≤ capacity)
     (cursorClock cursorSpace skipClock skipSpace : ℕ)
     (hcursorQuery : ReplayBufferedQuery cursorTM input (encLayerScanRegisters r)
-      (encOption encBits (r.prepare D)) cursorClock cursorSpace)
+      (encSilentOption encBits (r.prepare D)) cursorClock cursorSpace)
     (hskipQuery : ReplayBufferedQuery skipTM input (encLayerScanRegisters r)
       (encLayerScanRegisters r.skip) skipClock skipSpace)
     (resetClock resetSpace resetLimit resetRadius : ℕ)
@@ -2702,7 +2704,7 @@ private inductive LayerControllerCommand where
   | done (tally : Option LayerScanTally)
 
 private abbrev encLayerControllerPayload :=
-  encSum encNextLayerState (encSum encLayerChildCommand (encOption encNativeLayerTally))
+  encSum encNextLayerState (encSum encLayerChildCommand (encSilentOption encNativeLayerTally))
 
 /-- Tag bits precede a new state, a prepared sweep call, or a final tally. -/
 private def encLayerControllerCommand : LayerControllerCommand ↪ List Bool :=
@@ -2724,7 +2726,7 @@ private structure LayerCommandContext where
 
 /-- The framed sweep word and parent cursor followed by the saved next-layer tally. -/
 private enc_structure encLayerCommandContext : LayerCommandContext where
-  sweep : encLayerSweepRequest, parent : encNat, tally : (encOption encNativeLayerTally)
+  sweep : encLayerSweepRequest, parent : encNat, tally : (encSilentOption encNativeLayerTally)
 
 private def LayerCommandContext.prepare (r : LayerCommandContext) :
     NextLayerAction ℕ → LayerControllerCommand
@@ -2740,7 +2742,7 @@ private theorem layerCommandPrepare_inSpace :
       encLayerCommandPreparation encLayerControllerCommand
       (fun p => (encLayerCommandPreparation p).length) := by
   let encQ := encProd encNat encNextLayerResume
-  let encT := encOption encNativeLayerTally
+  let encT := encSilentOption encNativeLayerTally
   let encC := encLayerCommandContext
   have hadvance : ComputableInSpace
       (fun p : LayerCommandContext × NextLayerState ℕ => LayerControllerCommand.advance p.2)
@@ -2777,7 +2779,7 @@ private structure LayerControllerRegisters where
 
 /-- Frame the preceding sweep request before the optional next-layer scan state. -/
 private enc_structure encLayerControllerRegisters : LayerControllerRegisters where
-  request : encLayerSweepRequest, state : (encOption encNextLayerState)
+  request : encLayerSweepRequest, state : (encSilentOption encNextLayerState)
 
 private def LayerSweepRequest.command (r : LayerSweepRequest)
     (C : LayeredSemiUnboundedCircuit (Fin N)) [DecidableRel C.orChild] (hN : 0 < N)
@@ -2814,7 +2816,7 @@ private theorem exists_compiledLayerCommandQuery {A : Type} (encA : A ↪ List B
         let command := @LayerSweepRequest.command _ r.request
           (compileAuxPDA M eStack eState (encA a) (s a) (t a))
           (fun _ _ => Classical.propDecidable _) (Nat.zero_lt_succ _) r.state
-        let answer := encOption encLayerControllerCommand command
+        let answer := encSilentOption encLayerControllerCommand command
         ReplayBufferedQuery tm (encA a) (encLayerControllerRegisters r) answer
           (B * ((encA a).length + 1) ^ D) (W * ((encA a).length.log2 + 1)) ∧
         answer.length ≤ outputFactor * ((encA a).length.log2 + 1) := by
@@ -2826,7 +2828,7 @@ private theorem exists_compiledLayerCommandQuery {A : Type} (encA : A ↪ List B
   let circuit (p : LayerControllerRegisters × A) :=
     compileAuxPDA M eStack eState (encA p.2) (s p.2) (t p.2)
   refine exists_replayBufferedQuery_of_budget encLayerControllerRegisters encA
-    (encOption encLayerControllerCommand) s t hs ht hRadius
+    (encSilentOption encLayerControllerCommand) s t hs ht hRadius
     (f := fun p => p.1.request.command (circuit p) (Nat.zero_lt_succ _) p.1.state) factor ?_
   intro _ hctx hs' hRadius' ht'
   have hreg := budget_registers hctx
@@ -2956,10 +2958,10 @@ private def LayerChildCommand.payloadWord (c : LayerChildCommand) (resume : Bool
 open Internal.FrameMachines in
 private theorem layerChildPayloadT_run (resume : Bool) (c : LayerChildCommand) :
     (layerChildPayloadT resume).run (layerChildPayloadT resume).q₀
-      (encOption encLayerControllerCommand (some (.child c))) = c.payloadWord resume := by
+      (encSilentOption encLayerControllerCommand (some (.child c))) = c.payloadWord resume := by
   let left := encLayerReplyContext c.resume
   let right := encLayerSweepRequest c.request
-  have hword : encOption encLayerControllerCommand (some (.child c)) =
+  have hword : encSilentOption encLayerControllerCommand (some (.child c)) =
       true :: true :: false :: (delimit left ++ right) := rfl
   rw [hword]
   have htag : (layerChildPayloadT resume).run (layerChildPayloadT resume).q₀
@@ -2982,9 +2984,9 @@ work tapes and input position are preserved. -/
 private theorem transformsWordsAt_projectLayerChildPayload {m : ℕ}
     (resume : Bool) (e : Fin 3 ↪ Fin m) (c : LayerChildCommand) (input : List Bool)
     (pos : ℕ) (ws : Fin m → List Bool)
-    (hsource : ws (e 1) = encOption encLayerControllerCommand (some (.child c)))
+    (hsource : ws (e 1) = encSilentOption encLayerControllerCommand (some (.child c)))
     (hdest : ws (e 0) = []) (hscratch : ws (e 2) = []) :
-    let word := encOption encLayerControllerCommand (some (.child c))
+    let word := encSilentOption encLayerControllerCommand (some (.child c))
     let answer := c.payloadWord resume
     TransformsWordsAt (projectLayerChildPayload resume e) input pos pos ws
       (Function.update ws (e 0) answer) []
@@ -3009,9 +3011,9 @@ respectively, with the source and scratch tape preserved. -/
 private theorem transformsWordsAt_loadLayerChildCommand {m : ℕ} (e : Fin 4 ↪ Fin m)
     (c : LayerChildCommand) (input : List Bool) (pos : ℕ) (ws : Fin m → List Bool)
     (hresume : ws (e 0) = []) (hrequest : ws (e 1) = [])
-    (hsource : ws (e 2) = encOption encLayerControllerCommand (some (.child c)))
+    (hsource : ws (e 2) = encSilentOption encLayerControllerCommand (some (.child c)))
     (hscratch : ws (e 3) = []) :
-    let word := encOption encLayerControllerCommand (some (.child c))
+    let word := encSilentOption encLayerControllerCommand (some (.child c))
     let resume := encLayerReplyContext c.resume
     let request := encLayerSweepRequest c.request
     TransformsWordsAt (loadLayerChildCommand e) input pos pos ws
@@ -3059,13 +3061,14 @@ private theorem layerRouteFlagT_done (high : Bool) (word : List Bool) :
 
 private theorem layerRouteFlagT_run (high : Bool) (command : Option LayerControllerCommand) :
     (layerRouteFlagT high).run (layerRouteFlagT high).q₀
-      (encOption encLayerControllerCommand command) = [(layerCommandRoute command).flag high] := by
+      (encSilentOption encLayerControllerCommand command)
+        = [(layerCommandRoute command).flag high] := by
   cases command with
   | none => rfl
   | some command =>
     cases command with
     | advance next =>
-      have hword : encOption encLayerControllerCommand (some (.advance next)) =
+      have hword : encSilentOption encLayerControllerCommand (some (.advance next)) =
           true :: false :: encNextLayerState next := rfl
       rw [hword]
       change (LayerCommandRoute.advance.flag high) ::
@@ -3073,7 +3076,7 @@ private theorem layerRouteFlagT_run (high : Bool) (command : Option LayerControl
       rw [layerRouteFlagT_done]
       rfl
     | child c =>
-      have hword : encOption encLayerControllerCommand (some (.child c)) =
+      have hword : encSilentOption encLayerControllerCommand (some (.child c)) =
           true :: true :: false :: encLayerChildCommand c := rfl
       rw [hword]
       change (LayerCommandRoute.child.flag high) ::
@@ -3081,11 +3084,11 @@ private theorem layerRouteFlagT_run (high : Bool) (command : Option LayerControl
       rw [layerRouteFlagT_done]
       rfl
     | done tally =>
-      have hword : encOption encLayerControllerCommand (some (.done tally)) =
-          true :: true :: true :: encOption encNativeLayerTally tally := rfl
+      have hword : encSilentOption encLayerControllerCommand (some (.done tally)) =
+          true :: true :: true :: encSilentOption encNativeLayerTally tally := rfl
       rw [hword]
       change (LayerCommandRoute.done.flag high) ::
-        (layerRouteFlagT high).run none (encOption encNativeLayerTally tally) = _
+        (layerRouteFlagT high).run none (encSilentOption encNativeLayerTally tally) = _
       rw [layerRouteFlagT_done]
       rfl
 
@@ -3103,16 +3106,17 @@ private theorem transformsWordsAt_loadLayerCommandRoute {m : ℕ} (e : Fin 4 ↪
     (command : Option LayerControllerCommand) (input : List Bool) (pos : ℕ)
     (ws : Fin m → List Bool)
     (hHigh : ws (e 0) = []) (hLow : ws (e 1) = [])
-    (hSource : ws (e 2) = encOption encLayerControllerCommand command) (hScratch : ws (e 3) = []) :
-    let n := (encOption encLayerControllerCommand command).length
+    (hSource : ws (e 2) = encSilentOption encLayerControllerCommand command)
+      (hScratch : ws (e 3) = []) :
+    let n := (encSilentOption encLayerControllerCommand command).length
     TransformsWordsAt (loadLayerCommandRoute e) input pos pos ws
       (layerCommandRouteWords e command ws) [] (8 * n + 30) (4 * n + 40 + 2 * (m - 3)) := by
   intro n
   let high := layerChildResumeTapes e
   let low := layerChildRequestTapes e
   let mid := Function.update ws (e 0) [(layerCommandRoute command).flag true]
-  have hHighSource : ws (high 1) = encOption encLayerControllerCommand command := hSource
-  have hLowSource : mid (low 1) = encOption encLayerControllerCommand command :=
+  have hHighSource : ws (high 1) = encSilentOption encLayerControllerCommand command := hSource
+  have hLowSource : mid (low 1) = encSilentOption encLayerControllerCommand command :=
     (Function.update_of_ne (e.injective.ne (by decide : (2 : Fin 4) ≠ 0)) ..).trans hSource
   have hLowBlank : mid (low 0) = [] :=
     (Function.update_of_ne (e.injective.ne (by decide : (1 : Fin 4) ≠ 0)) ..).trans hLow
@@ -3174,7 +3178,7 @@ open MultiTapeTM
 
 private abbrev layerCommandRouteEntry (command : Option LayerControllerCommand) :
     Fin 4 → List Bool :=
-  ![[], [], encOption encLayerControllerCommand command, []]
+  ![[], [], encSilentOption encLayerControllerCommand command, []]
 
 /-- The selected handler receives the flags together with the command word. External
 work tapes, the input head, the output and the stack come from the live configuration. -/
@@ -3192,7 +3196,7 @@ private theorem layerCommandHandlerEntry_tapes {m : ℕ} {S : Type}
     let entry := layerCommandHandlerEntry route command cfg
     let tag := layerCommandRoute command
     let words : Fin 4 → List Bool :=
-      ![[tag.flag true], [tag.flag false], encOption encLayerControllerCommand command, []]
+      ![[tag.flag true], [tag.flag false], encSilentOption encLayerControllerCommand command, []]
     (∀ j, entry.tapes.workTapes (route j) = tapeOfList (words j) ∧
       entry.tapes.workTapePos (route j) = 0) ∧
     ∀ i ∉ Set.range route, entry.tapes.workTapes i = cfg.tapes.workTapes i ∧
@@ -3254,7 +3258,7 @@ private theorem dispatchLayerCommand_fromCfg {m : ℕ} {Phase : LayerCommandRout
     let entry := Dispatch.start phase tag (layerCommandHandlerEntry route command cfg)
     let machine := dispatchLayerCommand route phase
     let start := Sequential.start machine cfg
-    let overhead := 8 * (encOption encLayerControllerCommand command).length + 30
+    let overhead := 8 * (encSilentOption encLayerControllerCommand command).length + 30
     ((phase tag).HaltsWithin fuel entry → machine.HaltsWithin (overhead + (fuel + 1)) start) ∧
     (∀ radius span : ℕ, (∀ i, |cfg.tapes.workTapePos i| ≤ (radius : ℤ)) →
       radius + overhead ≤ span →
@@ -3371,10 +3375,10 @@ private def layerCommandOfValue : LayerCommandValue → LayerControllerCommand :
 
 /-- A completion tag followed by the optional tally. Blank denotes an unfinished or
 rejected scan, and a lone true tag records completion with a tied minimum. -/
-private abbrev encLayerControllerTally := encOption (encOption encNativeLayerTally)
+private abbrev encLayerControllerTally := encSilentOption (encSilentOption encNativeLayerTally)
 
 private def layerCommandValueWord : LayerCommandValue → List Bool :=
-  Sum.elim (fun state => encOption encNextLayerState (some state))
+  Sum.elim (fun state => encSilentOption encNextLayerState (some state))
     (fun tally => encLayerControllerTally (some tally))
 
 /-- Write the next state or the completed tally, keeping a success tag in both cases. -/
@@ -3399,23 +3403,25 @@ private def layerCommandValueT (advance : Bool) : Transducer Bool (Fin 3 ⊕ Boo
 
 private theorem layerCommandValueT_run (value : LayerCommandValue) :
     (layerCommandValueT value.isLeft).run (layerCommandValueT value.isLeft).q₀
-      (encOption encLayerControllerCommand (some (layerCommandOfValue value))) =
+      (encSilentOption encLayerControllerCommand (some (layerCommandOfValue value))) =
         layerCommandValueWord value := by
   cases value with
   | inl state =>
-    have hword : encOption encLayerControllerCommand (some (layerCommandOfValue (.inl state))) =
+    have hword : encSilentOption encLayerControllerCommand
+      (some (layerCommandOfValue (.inl state))) =
         true :: false :: encNextLayerState state := rfl
     rw [hword]
     change true :: (layerCommandValueT true).run (.inr true) (encNextLayerState state) =
       true :: encNextLayerState state
     rw [MultiTapeTM.Transducer.run_eq_self _ _ (fun _ => rfl) rfl]
   | inr tally =>
-    have hword : encOption encLayerControllerCommand (some (layerCommandOfValue (.inr tally))) =
-        true :: true :: true :: encOption encNativeLayerTally tally := rfl
+    have hword : encSilentOption encLayerControllerCommand
+      (some (layerCommandOfValue (.inr tally))) =
+        true :: true :: true :: encSilentOption encNativeLayerTally tally := rfl
     rw [hword]
     change true ::
-      (layerCommandValueT false).run (.inr true) (encOption encNativeLayerTally tally) =
-        true :: encOption encNativeLayerTally tally
+      (layerCommandValueT false).run (.inr true) (encSilentOption encNativeLayerTally tally) =
+        true :: encSilentOption encNativeLayerTally tally
     rw [MultiTapeTM.Transducer.run_eq_self _ _ (fun _ => rfl) rfl]
 
 private noncomputable def projectLayerCommandValue {m : ℕ}
@@ -3426,9 +3432,10 @@ private noncomputable def projectLayerCommandValue {m : ℕ}
 source, scratch and other tapes are preserved. -/
 private theorem transformsWordsAt_projectLayerCommandValue {m : ℕ} (e : Fin 3 ↪ Fin m)
     (value : LayerCommandValue) (input : List Bool) (pos : ℕ) (ws : Fin m → List Bool)
-    (hsource : ws (e 1) = encOption encLayerControllerCommand (some (layerCommandOfValue value)))
+    (hsource : ws (e 1) = encSilentOption encLayerControllerCommand
+      (some (layerCommandOfValue value)))
     (hdest : ws (e 0) = []) (hscratch : ws (e 2) = []) :
-    let word := encOption encLayerControllerCommand (some (layerCommandOfValue value))
+    let word := encSilentOption encLayerControllerCommand (some (layerCommandOfValue value))
     let answer := layerCommandValueWord value
     TransformsWordsAt (projectLayerCommandValue value.isLeft e) input pos pos ws
       (Function.update ws (e 0) answer) []
@@ -3450,21 +3457,21 @@ private def layerCommandValueData {m : ℕ} (e : Fin 3 ↪ Fin m) (cfg : Cfg m B
     workTapes := Function.update cfg.workTapes (e 0) (tapeOfList (layerCommandValueWord value)) }
 
 private def layerCommandProjectionClock (value : LayerCommandValue) : ℕ :=
-  4 * (encOption encLayerControllerCommand (some (layerCommandOfValue value))).length +
+  4 * (encSilentOption encLayerControllerCommand (some (layerCommandOfValue value))).length +
     (layerCommandValueWord value).length + 14
 
 /-- Project the advance state or completed tally on the actual caller tapes. -/
 private theorem runsBetween_projectLiveLayerCommandValue {m : ℕ} (e : Fin 3 ↪ Fin m)
     (cfg : Cfg m Bool Unit input) (value : LayerCommandValue)
     (hWords : ∀ i, cfg.workTapes (e i) = tapeOfList
-      (![[], encOption encLayerControllerCommand (some (layerCommandOfValue value)), []] i))
+      (![[], encSilentOption encLayerControllerCommand (some (layerCommandOfValue value)), []] i))
     (hOrigins : ∀ i, cfg.workTapePos (e i) = 0) :
     let clock := layerCommandProjectionClock value
     RunsBetween (projectLiveLayerCommandValue value.isLeft e) cfg
       (layerCommandValueData e cfg value) clock (m * (clock + 1)) := by
   intro clock
   let localTapes := Function.Embedding.refl (Fin 3)
-  let word := encOption encLayerControllerCommand (some (layerCommandOfValue value))
+  let word := encSilentOption encLayerControllerCommand (some (layerCommandOfValue value))
   let ws : Fin 3 → List Bool := ![[], word, []]
   let updated := Function.update ws 0 (layerCommandValueWord value)
   let a := wordsCfgAt input cfg.inputPos (none : Option Unit) ws cfg.output
@@ -3525,7 +3532,7 @@ private theorem LayerSweepRequest.length_le (r : LayerSweepRequest) :
       (encProd encNat encNat))))
       (r.limit, r.level, r.target, r.seed, r.expectedCount, r.expectedTotal)).length ≤
     (encProd encNat (encProd encNat (encProd encNat (encProd encNat
-      (encProd encNat (encProd encNat (encOption encNat))))))
+      (encProd encNat (encProd encNat (encSilentOption encNat))))))
       (r.limit, 0, r.level, r.target, 0, 0, none)).length +
     (encProd encBits encNat (r.seed, 0)).length +
     (encProd encNat encNat (r.expectedCount, r.expectedTotal)).length
@@ -4221,7 +4228,7 @@ private theorem compiledLayerScan_of_width
     (hweightWord : ∀ total ≤ bound, (encReplayWeightState ⟨seed, total⟩).length ≤ width)
     (hcursor : ∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width →
       ReplayBufferedQuery cursorTM input (encLayerScanRegisters r)
-        (encOption encBits (r.prepare D)) queryClock querySpace)
+        (encSilentOption encBits (r.prepare D)) queryClock querySpace)
     (hskip : ∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width →
       ReplayBufferedQuery skipTM input (encLayerScanRegisters r)
         (encLayerScanRegisters r.skip) queryClock querySpace)
@@ -4361,7 +4368,7 @@ private theorem exists_compiledLayerQueries {A : Type} (encA : A ↪ List Bool)
         let s := spaceFactor * ((n a).log2 + 1)
         (∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width a →
           ReplayBufferedQuery cursorTM (encA a) (encLayerScanRegisters r)
-            (encOption encBits (r.prepare (C a))) q s) ∧
+            (encSilentOption encBits (r.prepare (C a))) q s) ∧
         (∀ r : LayerScanRegisters, (encLayerScanRegisters r).length ≤ width a →
           ReplayBufferedQuery skipTM (encA a) (encLayerScanRegisters r)
             (encLayerScanRegisters r.skip) q s) ∧
@@ -7249,7 +7256,7 @@ private abbrev NativeLayerChildCallSpec {core capacity big : ℕ} {S : Type}
 
 open MultiTapeTM in
 private def layerChildControllerPacketWord (command : LayerChildCommand) : List Bool :=
-  encOption encLayerControllerCommand (some (.child command))
+  encSilentOption encLayerControllerCommand (some (.child command))
 
 open MultiTapeTM in
 /-- The width of a child packet also bounds each payload and each routing flag. -/
@@ -7278,11 +7285,11 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
     (hBankPos : ∀ i, heads (bank i) = 0)
     (hResume : extras (bank 0) = tapeOfList [])
     (hRequest : extras (bank 1) = tapeOfList [])
-    (hPacket : extras (bank 2) = tapeOfList (encOption encLayerControllerCommand
+    (hPacket : extras (bank 2) = tapeOfList (encSilentOption encLayerControllerCommand
       (some (.child command))))
     (hBlank : extras (bank 3) = tapeOfList [])
     (hOld : (incoming 5).length ≤ width)
-    (hWidth : (encOption encLayerControllerCommand (some (.child command))).length ≤ width) :
+    (hWidth : (encSilentOption encLayerControllerCommand (some (.child command))).length ≤ width) :
     let raw := encLayerSweepRequest command.request
     let next := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout
       (Function.update incoming 5 raw)) marker
@@ -7302,7 +7309,7 @@ private theorem nativeLayerChildCall_correct {core capacity big : ℕ} {S : Type
   let call := nativeLayerSweepNextCall pad copy sweep
   let cold := old.embedTapes pad extras heads
   let ready := old.embedTapes pad loaded heads
-  let packet := encOption encLayerControllerCommand (some (.child command))
+  let packet := encSilentOption encLayerControllerCommand (some (.child command))
   let continuation := encLayerReplyContext command.resume
   let ws : Fin 4 → List Bool := ![[], [], packet, []]
   let ws' := Function.update (Function.update ws (e 0) continuation) (e 1) raw
@@ -7511,9 +7518,10 @@ private structure NativeLayerReplyReady {k m : ℕ} {Q S : Type}
   blank : ∀ i : Fin (k + 1), cfg.tapes.workTapes (bank.query i.castSucc) = fun _ => none
   origins : ∀ i : Fin (k + 1), cfg.tapes.workTapePos (bank.query i.castSucc) = 0
   query : ReplayBufferedQuery tm input (encLayerReplyInput (resume, some answer))
-    (encOption encNextLayerState (applyLayerReply (resume, some answer))) clock space
+    (encSilentOption encNextLayerState (applyLayerReply (resume, some answer))) clock space
   inputWidth : (encLayerReplyInput (resume, some answer)).length ≤ width
-  outputWidth : (encOption encNextLayerState (applyLayerReply (resume, some answer))).length ≤ width
+  outputWidth : (encSilentOption encNextLayerState (applyLayerReply (resume, some answer))).length
+    ≤ width
 
 section LayerReplySuccess
 
@@ -7525,7 +7533,8 @@ private structure NativeLayerReplySuccess {m : ℕ} {S : Type}
     (resume : LayerReplyContext) (width : ℕ) (answer : Option ℕ) : Prop where
   observed : nativeLayerSweepObserve status reply width cfg = some answer
   atOrigin : cfg.tapes.workTapePos reply = 0
-  width_le : (encOption encNextLayerState (applyLayerReply (resume, some answer))).length ≤ width
+  width_le : (encSilentOption encNextLayerState (applyLayerReply (resume, some answer))).length
+    ≤ width
 
 private theorem nativeLayerSweepObserve_of_reply {m : ℕ} {S : Type}
     (out : AuxPDA.Cfg m Bool Bool S input) (status reply : Fin m) (width : ℕ)
@@ -7568,7 +7577,7 @@ private def nativeLayerReplyData {m : ℕ} {S : Type} (status reply : Fin m)
   let base := cfg.tapes.withState (none : Option Unit)
   if Loop.test (nativeLayerScanGuard status reply) cfg then
     let state := applyLayerReply (resume, nativeLayerSweepObserve status reply width cfg)
-    let word := encOption encNextLayerState state
+    let word := encSilentOption encNextLayerState state
     { base with workTapes := Function.update base.workTapes reply (tapeOfList word) }
   else base
 
@@ -7652,7 +7661,7 @@ private theorem nativeLayerReply_correct {k m : ℕ} {Q S : Type}
     obtain ⟨answer, ready⟩ := hReady hs
     have hObserve : nativeLayerSweepObserve status reply width cfg = some answer :=
       (ready.success status hs).observed
-    let word := encOption encNextLayerState (applyLayerReply (resume, some answer))
+    let word := encSilentOption encNextLayerState (applyLayerReply (resume, some answer))
     have hData : data = { cfg.tapes.withState (none : Option Unit) with
         workTapes := Function.update cfg.tapes.workTapes reply (tapeOfList word) } := by
       simp only [data, nativeLayerReplyData, hs, ite_true, hObserve, word]
@@ -7660,7 +7669,8 @@ private theorem nativeLayerReply_correct {k m : ℕ} {Q S : Type}
     obtain ⟨ht, ⟨trace, hr, _⟩, hHeads⟩ := updateEncodedReplayRegister_fromCfg
       tm bank.query bank.registers bank.copy bank.shared bank.separate
       bank.dest bank.source bank.scratch encLayerReplyContext encLayerWeightReply
-      (encOption encNextLayerState) (resume, some answer) (applyLayerReply (resume, some answer))
+      (encSilentOption encNextLayerState) (resume, some answer)
+        (applyLayerReply (resume, some answer))
       clock space width ready.query ready.inputWidth ready.outputWidth cfg ready.packed
       ready.blank ready.origins
     rw [h]
@@ -7929,14 +7939,14 @@ private structure LayerChildPublicationReady {m : ℕ} {S : Type}
   blank : cfg.tapes.workTapes (copy 0) = tapeOfList []
   selected : Loop.test (nativeLayerScanGuard status (copy 1)) cfg = next.isSome
   words : next.isSome = true → ∀ i, cfg.tapes.workTapes (copy i) =
-    tapeOfList (![[], encOption encNextLayerState next, []] i)
+    tapeOfList (![[], encSilentOption encNextLayerState next, []] i)
   origins : next.isSome = true → ∀ i, cfg.tapes.workTapePos (copy i) = 0
 
 private def publishLayerChildStateData {m : ℕ} {S : Type} (copy : Fin 3 ↪ Fin m)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (next : Option (NextLayerState ℕ)) :
     Cfg m Bool Unit input :=
   let data := cfg.tapes.withState (none : Option Unit)
-  let word := encOption encNextLayerState next
+  let word := encSilentOption encNextLayerState next
   if next.isSome then resetLayerControllerData (layerChildPublicationReset copy) data word
   else { data with workTapes := Function.update data.workTapes (copy 0) (tapeOfList word) }
 
@@ -7945,7 +7955,7 @@ leave arbitrary data and head positions on their own tapes. -/
 private theorem publishLayerChildState_fromCfg {m : ℕ} {S : Type}
     (copy : Fin 3 ↪ Fin m) (status : Fin m)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (next : Option (NextLayerState ℕ))
-    (width : ℕ) (hWidth : (encOption encNextLayerState next).length ≤ width)
+    (width : ℕ) (hWidth : (encSilentOption encNextLayerState next).length ≤ width)
     (hReady : LayerChildPublicationReady copy status cfg next) :
     let machine := publishLayerChildState copy status
     let entry := Sequential.start machine cfg
@@ -7988,7 +7998,7 @@ private theorem publishLayerChildState_fromCfg {m : ℕ} {S : Type}
       exact ⟨trace, _, (ht.length_le hr).trans (by omega), hr, rfl, hData.symm, rfl⟩
     | some state =>
       have hTagTrue : tag = true := hTag
-      let word := encOption encNextLayerState (some state)
+      let word := encSilentOption encNextLayerState (some state)
       have hReset : LayerControllerResetReady layout (cfg.tapes.withState none)
           [] word (fun _ => word) (fun _ => 0) := by
         refine ⟨hReady.words rfl, hReady.origins rfl, ?_, ?_, fun _ _ => Nat.zero_le _⟩
@@ -8050,7 +8060,7 @@ private theorem nativeLayerReplyData_publicationReady {m : ℕ} {S T : Type}
       nativeLayerReplyData status (copy 1) raw resume width) :
     let next := applyLayerReply (resume, nativeLayerSweepObserve status (copy 1) width raw)
     LayerChildPublicationReady copy status out next ∧
-      (encOption encNextLayerState next).length ≤ width := by
+      (encSilentOption encNextLayerState next).length ≤ width := by
   intro next
   obtain ⟨_, _, hPos, hTapes⟩ := nativeLayerReplyData_frame status (copy 1) raw resume width
   have hHeads : out.tapes.workTapePos = raw.tapes.workTapePos :=
@@ -8066,7 +8076,8 @@ private theorem nativeLayerReplyData_publicationReady {m : ℕ} {S T : Type}
       dsimp only [next]
       rw [hGood.observed]
       rfl
-    have hReply : out.tapes.workTapes (copy 1) = tapeOfList (encOption encNextLayerState next) := by
+    have hReply : out.tapes.workTapes (copy 1)
+      = tapeOfList (encSilentOption encNextLayerState next) := by
       change (out.tapes.withState (none : Option Unit)).workTapes (copy 1) = _
       rw [hPost]
       simp only [nativeLayerReplyData, h, ite_true, Function.update_self]
@@ -8374,11 +8385,11 @@ private def NativeLayerChildWithPublicationSpec {core capacity big k : ℕ} {S Q
             mid.stack⟩
         final.tapes.withState (none : Option Unit) = publishLayerChildStateData pub after next ∧
           final.stack = mid.stack ∧
-          (encOption encNextLayerState next).length ≤ replyWidth ∧
+          (encSilentOption encNextLayerState next).length ≤ replyWidth ∧
           (next.isSome = true → LayerSweepWorkspaceOn layout pad marker workspaceWidth final) ∧
           ∀ i ∉ Set.range pad,
             final.tapes.workTapes i = Function.update (layerChildCallCells bank command extras)
-              (pub 0) (tapeOfList (encOption encNextLayerState next)) i ∧
+              (pub 0) (tapeOfList (encSilentOption encNextLayerState next)) i ∧
             final.tapes.workTapePos i = heads i
 
 /-- Recover a completed trace through a branch equivalence. Its image has the
@@ -8466,7 +8477,7 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
         prior.runBranch ready (replyEquiv r).val = some out ∧ out.Halted ∧
         out.tapes.withState (none : Option Unit) = (snapshot mid).tapes ∧
         out.stack = mid.stack ∧ LayerChildPublicationReady pub status out (next mid) ∧
-        (encOption encNextLayerState (next mid)).length ≤ replyWidth := by
+        (encSilentOption encNextLayerState (next mid)).length ≤ replyWidth := by
     obtain ⟨mid, after, final, hMid, hHalt, hAfter, hFinal, hPost, hStack, hSuccess, hTrace⟩ :=
       hReplay r
     let out := Sequential.right (First := layerMachineState raw) final
@@ -8481,13 +8492,13 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
       hPlacement.statusSeparate hCandidate hScratch (by rw [hPlacement.source]; exact hSuccess)
       (by rw [hPlacement.source]; exact hPost)
     have hn' : LayerChildPublicationReady pub status out (next mid) ∧
-        (encOption encNextLayerState (next mid)).length ≤ replyWidth := by
+        (encSilentOption encNextLayerState (next mid)).length ≤ replyWidth := by
       simpa only [next, hPlacement.source] using hn
     exact ⟨mid, out, hMid, hHalt, hRun, hOut, hPost, hStack, hn'.1, hn'.2⟩
   have hBefore (trace out) (hr : prior.runBranch ready trace = some out) (hh : out.Halted) :
       ∃ mid, out.tapes.withState (none : Option Unit) = (snapshot mid).tapes ∧
         out.stack = mid.stack ∧ LayerChildPublicationReady pub status out (next mid) ∧
-        (encOption encNextLayerState (next mid)).length ≤ replyWidth := by
+        (encSilentOption encNextLayerState (next mid)).length ≤ replyWidth := by
     obtain ⟨r, _, hFinal⟩ := branches_equiv_symm_runBranch replyEquiv hTime hr hh
     obtain ⟨mid, expected, _, _, he, _, hData, hs, hReady, hWidth⟩ := houtcomes r
     obtain rfl := hFinal expected he
@@ -8560,7 +8571,7 @@ private theorem nativeLayerChildWithPublication_correct {core capacity big k : �
       have hPos : (snapshot mid).tapes.workTapePos i = mid.tapes.workTapePos i :=
         congrFun hPositions i
       have hSrc : i ≠ pub 1 := fun he => hi (he.symm ▸ hPlacement.sourceInside)
-      let word := encOption encNextLayerState (next mid)
+      let word := encSilentOption encNextLayerState (next mid)
       let data := publishLayerChildStateData pub (snapshot mid) (next mid)
       have hEffect : data.workTapes i = Function.update (snapshot mid).tapes.workTapes
           (pub 0) (tapeOfList word) i ∧
@@ -8622,9 +8633,9 @@ private theorem LayerChildReplyPlacement.ready {small big k : ℕ} {F G S Q : Ty
     (hExit : LayerSweepReplyExit reply out answer)
     (tm : MultiTapeTM (k + 1) Bool Q) (clock space width : ℕ)
     (hQuery : ReplayBufferedQuery tm input (encLayerReplyInput (cmd.resume, some answer))
-      (encOption encNextLayerState (applyLayerReply (cmd.resume, some answer))) clock space)
+      (encSilentOption encNextLayerState (applyLayerReply (cmd.resume, some answer))) clock space)
     (hInput : (encLayerReplyInput (cmd.resume, some answer)).length ≤ width)
-    (hOutput : (encOption encNextLayerState
+    (hOutput : (encSilentOption encNextLayerState
       (applyLayerReply (cmd.resume, some answer))).length ≤ width) :
     let loaded := layerChildCallCells bank cmd extras
     let large := Sequential.right (First := F)
@@ -8696,9 +8707,9 @@ private theorem nativeLayerChildWithReply_of_sweep_exit {core capacity big k : �
     (placement : LayerChildReplyPlacement pad bank reply r
       (layerChildCallCells bank cmd extras) heads)
     (hQuery : ReplayBufferedQuery tm input (encLayerReplyInput (cmd.resume, some answer))
-      (encOption encNextLayerState (applyLayerReply (cmd.resume, some answer))) clock space)
+      (encSilentOption encNextLayerState (applyLayerReply (cmd.resume, some answer))) clock space)
     (hInput : (encLayerReplyInput (cmd.resume, some answer)).length ≤ replyWidth)
-    (hOutput : (encOption encNextLayerState
+    (hOutput : (encSilentOption encNextLayerState
       (applyLayerReply (cmd.resume, some answer))).length ≤ replyWidth) :
     let next := appendLayerTallyTape (layerSweepLoadEntry (input := input) layout
       (Function.update incoming 5 (encLayerSweepRequest cmd.request))) marker
@@ -8949,7 +8960,7 @@ private def CompiledReusableLayerScanAt {N core capacity replyWork : ℕ} {S Q :
           (extras : Fin big → ℤ → Option Bool) (heads : Fin big → ℤ)
           (prior : List Bool) (resume : LayerReplyContext) (childWidth : ℕ),
           let command : LayerChildCommand := ⟨resume, request⟩
-          (encOption encLayerControllerCommand (some (.child command))).length ≤
+          (encSilentOption encLayerControllerCommand (some (.child command))).length ≤
             packetWidth →
           NativeLayerChildCallSpec layout pad bank copy machine input command
             (Function.update incoming 5 prior) marker extras heads
@@ -9139,7 +9150,8 @@ private theorem exists_compiledReusableLayerScan {A : Type} {encA : A ↪ List B
       omega
     have hMaxInput : (encLayerReplyInput p).length ≤ replyFactor * L :=
       hInput.trans (Nat.mul_le_mul_right L (le_max_left _ _))
-    have hMaxOutput : (encOption encNextLayerState (applyLayerReply p)).length ≤ replyFactor * L :=
+    have hMaxOutput : (encSilentOption encNextLayerState (applyLayerReply p)).length
+      ≤ replyFactor * L :=
       (hReplyOutput p).trans (by
         have hBound : (encLayerReplyInput p).length + 1 ≤ (replyInputFactor + 1) * L := by
           rw [Nat.add_mul, Nat.one_mul]
@@ -9289,7 +9301,7 @@ private structure LayerControllerEntryReady {k m : ℕ} {S : Type}
     (bank : LayerReplyTapes k m) (route : Fin 4 ↪ Fin m)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (r : LayerControllerRegisters) : Prop where
   packed : PackedReplayRegistersReady bank.registers cfg (encLayerSweepRequest r.request)
-    (encOption encNextLayerState r.state)
+    (encSilentOption encNextLayerState r.state)
   queryBlank : ∀ i : Fin (k + 1), cfg.tapes.workTapes (bank.query i.castSucc) = fun _ => none
   queryOrigin : ∀ i : Fin (k + 1), cfg.tapes.workTapePos (bank.query i.castSucc) = 0
   routeBlank : ∀ i : Fin 4, i ≠ 2 → cfg.tapes.workTapes (route i) = fun _ => none
@@ -9329,7 +9341,7 @@ private theorem LayerControllerEntryReady.resume {k m : ℕ} {S T : Type}
     (hRoute : route 2 = bank.registers 3)
     (hInput : final.tapes.inputPos = 0) (hOutput : final.tapes.output = [])
     (hState : final.tapes.workTapes (bank.registers 3) =
-      tapeOfList (encOption encNextLayerState next) ∧
+      tapeOfList (encSilentOption encNextLayerState next) ∧
         final.tapes.workTapePos (bank.registers 3) = 0)
     (hKeep : ∀ i, i = bank.registers 0 ∨ i = bank.registers 1 ∨
       LayerControllerBlankTape bank route i →
@@ -9367,7 +9379,7 @@ private theorem LayerControllerEntryReady.resume {k m : ℕ} {S T : Type}
 /-- The guard reads the outer option tag at the state word's origin. -/
 private theorem layerControllerGuard_of_word {m : ℕ} {S : Type} (tape : Fin m)
     (cfg : AuxPDA.Cfg m Bool Bool S input) (state : Option (NextLayerState ℕ))
-    (hWord : cfg.tapes.workTapes tape = tapeOfList (encOption encNextLayerState state))
+    (hWord : cfg.tapes.workTapes tape = tapeOfList (encSilentOption encNextLayerState state))
     (hPos : cfg.tapes.workTapePos tape = 0) :
     Loop.test (layerSucceededChoice tape) cfg = state.isSome := by
   change (cfg.tapes.workTapes tape (cfg.tapes.workTapePos tape) == some true) = _
@@ -9427,7 +9439,7 @@ private theorem layerCommandWithReset_fromCfg {m : ℕ} {Child S : Type}
     (∀ trace out, handler.runBranch base trace = some out →
       ∀ i, |out.tapes.workTapePos i| ≤ (radius : ℤ)) →
     (∀ trace out, handler.runBranch base trace = some out → out.Halted →
-      let word := encOption encNextLayerState (next out)
+      let word := encSilentOption encNextLayerState (next out)
       ∃ old words offsets,
         LayerControllerResetReady layout (out.tapes.withState none) old word words offsets ∧
         layerControllerResetCost layout old word words offsets ≤ bound) →
@@ -9440,7 +9452,7 @@ private theorem layerCommandWithReset_fromCfg {m : ℕ} {Child S : Type}
         machine.runBranch start (correspondence trace).val = some last ∧ last.Halted ∧
         last.tapes.withState (none : Option Unit) =
           resetLayerControllerData layout (mid.tapes.withState none)
-            (encOption encNextLayerState (next mid)) ∧
+            (encSilentOption encNextLayerState (next mid)) ∧
         last.stack = mid.stack := by
   intro handler layout base machine start hTime hRadius hReady
   let cleanup := ofMultiTapeCTM (StackSym := Bool)
@@ -9532,7 +9544,8 @@ private def layerValueResets {m : ℕ} (e : Fin 6 ↪ Fin m)
 private def layerValueEntryWords (v : LayerCommandValue) : Fin 6 → List Bool :=
   let command := some (layerCommandOfValue v)
   let tag := layerCommandRoute command
-  ![[tag.flag true], [tag.flag false], encOption encLayerControllerCommand command, [], [], []]
+  ![[tag.flag true], [tag.flag false],
+    encSilentOption encLayerControllerCommand command, [], [], []]
 
 private theorem layerValueCommand_projectionReady {m : ℕ}
     (e : Fin 6 ↪ Fin m) (v : LayerCommandValue) (cfg : Cfg m Bool Unit input)
@@ -9540,7 +9553,8 @@ private theorem layerValueCommand_projectionReady {m : ℕ}
     (hHeads : ∀ i, cfg.workTapePos (e i) = 0) :
     let pe := layerValueProjection e
     (∀ i, cfg.workTapes (pe i) =
-      tapeOfList (![[], encOption encLayerControllerCommand (some (layerCommandOfValue v)), []] i))
+      tapeOfList (![[], encSilentOption encLayerControllerCommand
+        (some (layerCommandOfValue v)), []] i))
       ∧ ∀ i, cfg.workTapePos (pe i) = 0 := by
   refine ⟨?_, fun i => hHeads _⟩
   intro i
@@ -9561,8 +9575,8 @@ private theorem layerValueCommand_resetReady {m : ℕ}
     let pe := layerValueProjection e
     let data := layerCommandValueData pe cfg v
     let layout := layerValueResetTapes e v.isLeft
-    let old := encOption encLayerControllerCommand (some (layerCommandOfValue v))
-    let next := encOption encNextLayerState ((layerCommandOfValue v).nextState none)
+    let old := encSilentOption encLayerControllerCommand (some (layerCommandOfValue v))
+    let next := encSilentOption encNextLayerState ((layerCommandOfValue v).nextState none)
     let words := layerValueClearWords e v
     LayerControllerResetReady layout data old next words (fun _ => 0) := by
   intro pe data layout old next words
@@ -9636,42 +9650,42 @@ private def layerValueExitData {m : ℕ} (e : Fin 6 ↪ Fin m) (v : LayerCommand
     (cfg : Cfg m Bool Unit input) : Cfg m Bool Unit input :=
   resetLayerControllerData (layerValueResetTapes e v.isLeft)
     (layerCommandValueData (layerValueProjection e) cfg v)
-    (encOption encNextLayerState ((layerCommandOfValue v).nextState none))
+    (encSilentOption encNextLayerState ((layerCommandOfValue v).nextState none))
 
 private noncomputable def layerValueExitClock {m : ℕ} (e : Fin 6 ↪ Fin m)
     (v : LayerCommandValue) : ℕ :=
   layerCommandProjectionClock v + layerControllerResetCost (layerValueResetTapes e v.isLeft)
-    (encOption encLayerControllerCommand (some (layerCommandOfValue v)))
-    (encOption encNextLayerState ((layerCommandOfValue v).nextState none))
+    (encSilentOption encLayerControllerCommand (some (layerCommandOfValue v)))
+    (encSilentOption encNextLayerState ((layerCommandOfValue v).nextState none))
     (layerValueClearWords e v) (fun _ => 0)
 
 private theorem layerCommandValueWord_length_le (v : LayerCommandValue) :
     (layerCommandValueWord v).length ≤
-      (encOption encLayerControllerCommand (some (layerCommandOfValue v))).length := by
+      (encSilentOption encLayerControllerCommand (some (layerCommandOfValue v))).length := by
   cases v with
   | inl state =>
     change (true :: encNextLayerState state).length ≤
       (true :: false :: encNextLayerState state).length
     simp
   | inr tally =>
-    change (true :: encOption encNativeLayerTally tally).length ≤
-      (true :: true :: true :: encOption encNativeLayerTally tally).length
+    change (true :: encSilentOption encNativeLayerTally tally).length ≤
+      (true :: true :: true :: encSilentOption encNativeLayerTally tally).length
     simp
 
 /-- The value routes project a suffix of the command and clear at most three tapes. -/
 private theorem layerValueExitClock_le {m : ℕ} (e : Fin 6 ↪ Fin m)
     (v : LayerCommandValue) (width : ℕ)
-    (hPacket : (encOption encLayerControllerCommand (some (layerCommandOfValue v))).length
+    (hPacket : (encSilentOption encLayerControllerCommand (some (layerCommandOfValue v))).length
       ≤ width) :
     layerValueExitClock e v ≤ 23 * width + 46 := by
   let layout := layerValueResetTapes e v.isLeft
-  let old := encOption encLayerControllerCommand (some (layerCommandOfValue v))
-  let next := encOption encNextLayerState ((layerCommandOfValue v).nextState none)
+  let old := encSilentOption encLayerControllerCommand (some (layerCommandOfValue v))
+  let next := encSilentOption encNextLayerState ((layerCommandOfValue v).nextState none)
   let words := layerValueClearWords e v
   have hValue := (layerCommandValueWord_length_le v).trans hPacket
   have hPos : 1 ≤ width := by
     have hn := hPacket
-    rw [encOption_some, List.length_cons] at hn
+    rw [encSilentOption_some, List.length_cons] at hn
     omega
   have hNext : next.length ≤ width := by
     cases v with
@@ -9740,8 +9754,8 @@ private theorem layerValueCommand_fromCfg {m : ℕ} {S : Type}
     (resetLayerController layout)
   have hDet (out : AuxPDA.Cfg m Bool Bool (layerMachineState machine) input) :
       (machine.actions out).length ≤ 1 := seq_actions_length_le_one proj resume hDetP hDetR out
-  let old := encOption encLayerControllerCommand (some (layerCommandOfValue v))
-  let next := encOption encNextLayerState ((layerCommandOfValue v).nextState none)
+  let old := encSilentOption encLayerControllerCommand (some (layerCommandOfValue v))
+  let next := encSilentOption encNextLayerState ((layerCommandOfValue v).nextState none)
   have hReady : LayerControllerResetReady layout (mid.tapes.withState none) old next
       (layerValueClearWords e v) (fun _ => 0) :=
     layerValueCommand_resetReady e v c hWords hHeads
@@ -9770,7 +9784,7 @@ private def layerValueTallyWord : LayerCommandValue → List Bool :=
 private theorem layerValueExit_selected {m : ℕ}
     (e : Fin 6 ↪ Fin m) (v : LayerCommandValue) (cfg : Cfg m Bool Unit input)
     (hWords : ∀ i, cfg.workTapes (e i) = tapeOfList (layerValueEntryWords v i)) :
-    let next := encOption encNextLayerState ((layerCommandOfValue v).nextState none)
+    let next := encSilentOption encNextLayerState ((layerCommandOfValue v).nextState none)
     ∀ i, (layerValueExitData e v cfg).workTapes (e i) =
       tapeOfList (![[], [], next, [], layerValueTallyWord v, []] i) := by
   intro next i
@@ -9824,7 +9838,7 @@ private theorem layerValueExit_reentry {k m : ℕ} {S : Type}
   let route := layerValueRoute e
   obtain ⟨ht, hp⟩ := layerValueCommandEntry e v cfg hValue hScratch
   have hTapes := layerValueExit_selected e v entry.tapes ht
-  have hStateWord : data.workTapes (e 2) = tapeOfList (encOption encNextLayerState next) :=
+  have hStateWord : data.workTapes (e 2) = tapeOfList (encSilentOption encNextLayerState next) :=
     hTapes 2
   have hNotRoute {i : Fin m} (hi : i ∉ Set.range e) : i ∉ Set.range route := by
     rintro ⟨j, rfl⟩
@@ -9928,7 +9942,7 @@ private def layerChildControllerReset {m : ℕ} (e : Fin 8 ↪ Fin m) :
 private def layerChildControllerExitWords (command : LayerChildCommand)
     (next : Option (NextLayerState ℕ)) : Fin 8 → List Bool :=
   ![[true], [false], layerChildControllerPacketWord command, [],
-    encOption encNextLayerState next, [], encLayerReplyContext command.resume,
+    encSilentOption encNextLayerState next, [], encLayerReplyContext command.resume,
     encLayerSweepRequest command.request]
 
 private noncomputable abbrev layerChildControllerResetWords {m : ℕ} (e : Fin 8 ↪ Fin m)
@@ -9949,12 +9963,12 @@ private theorem layerChildController_resetReady {small m : ℕ} {S : Type}
     (hExit : ∀ i ∉ Set.range pad,
       cfg.tapes.workTapes i = Function.update
         (layerChildCallCells (layerControllerChildPacketTapes e) command extras)
-        (e 4) (tapeOfList (encOption encNextLayerState next)) i ∧
+        (e 4) (tapeOfList (encSilentOption encNextLayerState next)) i ∧
       cfg.tapes.workTapePos i = heads i) :
     let layout := layerChildControllerReset e
     let words := layerChildControllerResetWords e command next
     LayerControllerResetReady layout (cfg.tapes.withState none)
-      (layerChildControllerPacketWord command) (encOption encNextLayerState next)
+      (layerChildControllerPacketWord command) (encSilentOption encNextLayerState next)
       words (fun _ => 0) := by
   intro layout words
   have hw (j : Fin 8) :
@@ -10055,9 +10069,9 @@ private def layerChildControllerResetClock (width replyWidth : ℕ) : ℕ :=
 private theorem layerChildController_resetCost_le {m : ℕ}
     (e : Fin 8 ↪ Fin m) (command : LayerChildCommand) (next : Option (NextLayerState ℕ))
     (width replyWidth : ℕ) (hPacket : (layerChildControllerPacketWord command).length ≤ width)
-    (hNext : (encOption encNextLayerState next).length ≤ replyWidth) :
+    (hNext : (encSilentOption encNextLayerState next).length ≤ replyWidth) :
     layerControllerResetCost (layerChildControllerReset e) (layerChildControllerPacketWord command)
-      (encOption encNextLayerState next) (layerChildControllerResetWords e command next)
+      (encSilentOption encNextLayerState next) (layerChildControllerResetWords e command next)
       (fun _ => 0) ≤ layerChildControllerResetClock width replyWidth := by
   let w := max width replyWidth
   obtain ⟨hf, hr, hq⟩ := layerChildControllerWidths command width hPacket
@@ -10087,15 +10101,16 @@ private theorem layerChildController_reset_state {m : ℕ} {S : Type}
     (e : Fin 8 ↪ Fin m) (mid : AuxPDA.Cfg m Bool Bool S input)
     (next : Option (NextLayerState ℕ)) (hHead : mid.tapes.workTapePos (e 2) = 0) :
     let data := resetLayerControllerData (layerChildControllerReset e) (mid.tapes.withState none)
-      (encOption encNextLayerState next)
-    data.workTapes (e 2) = tapeOfList (encOption encNextLayerState next) ∧
+      (encSilentOption encNextLayerState next)
+    data.workTapes (e 2) = tapeOfList (encSilentOption encNextLayerState next) ∧
       data.workTapePos (e 2) = 0 := by
   intro data
   have hn : e 2 ∉ (layerChildControllerReset e).clear :=
     (layerChildControllerReset e).keepState
   exact ⟨by
     change (if e 2 ∈ (layerChildControllerReset e).clear then fun _ => none else
-      Function.update mid.tapes.workTapes (e 2) (tapeOfList (encOption encNextLayerState next))
+      Function.update mid.tapes.workTapes (e 2)
+        (tapeOfList (encSilentOption encNextLayerState next))
         (e 2)) = _
     rw [ite_eq_right hn, Function.update_self],
     by
@@ -10121,15 +10136,15 @@ private theorem layerChildController_resetOutside {small big : ℕ} {S T : Type}
       let bank := layerControllerChildPacketTapes e
       ∀ i ∉ Set.range pad,
         published.tapes.workTapes i = Function.update (layerChildCallCells bank command
-          entry.tapes.workTapes) (e 4) (tapeOfList (encOption encNextLayerState next)) i ∧
+          entry.tapes.workTapes) (e 4) (tapeOfList (encSilentOption encNextLayerState next)) i ∧
         published.tapes.workTapePos i = entry.tapes.workTapePos i) :
     let data := resetLayerControllerData (layerChildControllerReset e)
-      (published.tapes.withState none) (encOption encNextLayerState next)
+      (published.tapes.withState none) (encSilentOption encNextLayerState next)
     ∀ i ∉ Set.range pad, i ≠ e 2 →
       data.workTapes i = cfg.tapes.workTapes i ∧ data.workTapePos i = cfg.tapes.workTapePos i := by
   intro data i hi hState
   let reset := layerChildControllerReset e
-  let word := encOption encNextLayerState next
+  let word := encSilentOption encNextLayerState next
   change (if i ∈ reset.clear then fun _ => none else
       Function.update published.tapes.workTapes (e 2) (tapeOfList word) i) =
         cfg.tapes.workTapes i ∧
@@ -10277,7 +10292,7 @@ private theorem layerChildPhase_fromPublication {core capacity big k commandWork
         let observed := nativeLayerSweepObserve status (replyBank.registers 3) replyWidth mid
         let next := applyLayerReply (command.resume, observed)
         last.stack = mid.stack ∧
-        last.tapes.workTapes (e 2) = tapeOfList (encOption encNextLayerState next) ∧
+        last.tapes.workTapes (e 2) = tapeOfList (encSilentOption encNextLayerState next) ∧
         last.tapes.workTapePos (e 2) = 0 ∧
         (next.isSome = true →
           LayerSweepWorkspaceOn layout pad marker workspaceWidth last ∧
@@ -10303,17 +10318,17 @@ private theorem layerChildPhase_fromPublication {core capacity big k commandWork
     applyLayerReply (command.resume,
       nativeLayerSweepObserve status (replyBank.registers 3) replyWidth mid)
   let readNext (out : AuxPDA.Cfg big Bool Bool (layerMachineState child) input) :=
-    (encodedValueOnTape (encOption encNextLayerState) (out.tapes.workTapes (e 4))).join
+    (encodedValueOnTape (encSilentOption encNextLayerState) (out.tapes.workTapes (e 4))).join
   obtain ⟨_, hTime, hRadius, childEquiv, hEquiv⟩ := hPublished
   have hRealize (mid : AuxPDA.Cfg big Bool Bool (layerMachineState raw) input)
       (out : AuxPDA.Cfg big Bool Bool (layerMachineState child) input)
       (hExit : ∀ i ∉ Set.range pad,
         out.tapes.workTapes i = Function.update (layerChildCallCells bank command extras)
-          (pub 0) (tapeOfList (encOption encNextLayerState (reported mid))) i ∧
+          (pub 0) (tapeOfList (encSilentOption encNextLayerState (reported mid))) i ∧
         out.tapes.workTapePos i = heads i) :
       readNext out = reported mid ∧ out.tapes.workTapePos (e 2) = 0 ∧
       LayerControllerResetReady reset (out.tapes.withState none)
-        (layerChildControllerPacketWord command) (encOption encNextLayerState (reported mid))
+        (layerChildControllerPacketWord command) (encSilentOption encNextLayerState (reported mid))
         (layerChildControllerResetWords e command (reported mid)) (fun _ => 0) := by
     have hw := (hExit (e 4) (hOutside 4)).1
     rw [hPub, Function.update_self] at hw
@@ -10327,8 +10342,8 @@ private theorem layerChildPhase_fromPublication {core capacity big k commandWork
   have hReady (trace out) (hr : child.runBranch childStart trace = some out) (hh : out.Halted) :
       ∃ old words offsets,
         LayerControllerResetReady reset (out.tapes.withState none) old
-          (encOption encNextLayerState (readNext out)) words offsets ∧
-        layerControllerResetCost reset old (encOption encNextLayerState (readNext out)) words
+          (encSilentOption encNextLayerState (readNext out)) words offsets ∧
+        layerControllerResetCost reset old (encSilentOption encNextLayerState (readNext out)) words
           offsets ≤ resetClock := by
     obtain ⟨r, _, hFinal⟩ := branches_equiv_symm_runBranch childEquiv hTime hr hh
     obtain ⟨mid, pubExit, _, _, hRun, _, hReport⟩ := hEquiv r
@@ -10350,11 +10365,11 @@ private theorem layerChildPhase_fromPublication {core capacity big k commandWork
   obtain ⟨_, hPubStack, _, hWorkspace, hExit⟩ := hPubReport
   obtain ⟨hRead, hOrigin, _⟩ := hRealize mid pubExit hExit
   change last.tapes.withState (none : Option Unit) = resetLayerControllerData reset
-    (pubExit.tapes.withState none) (encOption encNextLayerState (readNext pubExit)) at hData
+    (pubExit.tapes.withState none) (encSilentOption encNextLayerState (readNext pubExit)) at hData
   rw [hRead] at hData
   have hState := layerChildController_reset_state e pubExit (reported mid) hOrigin
   have hStateWord : last.tapes.workTapes (e 2) =
-      tapeOfList (encOption encNextLayerState (reported mid)) :=
+      tapeOfList (encSilentOption encNextLayerState (reported mid)) :=
     (congrArg (fun c : Cfg big Bool Unit input => c.workTapes (e 2)) hData).trans hState.1
   have hStateOrigin : last.tapes.workTapePos (e 2) = 0 :=
     (congrArg (fun c : Cfg big Bool Unit input => c.workTapePos (e 2)) hData).trans hState.2
@@ -10370,7 +10385,7 @@ private theorem layerChildPhase_fromPublication {core capacity big k commandWork
     · have hDest : pad i ≠ e 2 := fun he => hOutside 2 ⟨i, he⟩
       change (if pad i ∈ reset.clear then fun _ => none else
         Function.update pubExit.tapes.workTapes (e 2)
-          (tapeOfList (encOption encNextLayerState (reported mid))) (pad i)) =
+          (tapeOfList (encSilentOption encNextLayerState (reported mid))) (pad i)) =
           pubExit.tapes.workTapes (pad i)
       rw [ite_eq_right (hKeep i), Function.update_of_ne hDest]
     · change (if pad i ∈ reset.clear then 0 else pubExit.tapes.workTapePos (pad i)) =
@@ -10452,14 +10467,14 @@ private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
     (r : LayerControllerRegisters) (command : Option LayerControllerCommand)
     (clock space width fuel : ℕ)
     (hQuery : ReplayBufferedQuery tm input (encLayerControllerRegisters r)
-      (encOption encLayerControllerCommand command) clock space)
+      (encSilentOption encLayerControllerCommand command) clock space)
     (hWord : (encLayerControllerRegisters r).length ≤ width)
-    (hCommand : (encOption encLayerControllerCommand command).length ≤ width)
+    (hCommand : (encSilentOption encLayerControllerCommand command).length ≤ width)
     (cfg : AuxPDA.Cfg m Bool Bool S input)
     (hReady : LayerControllerEntryReady bank
       (layerValueRoute (layerControllerValueTapes tapes)) cfg r) :
     let route := layerValueRoute (layerControllerValueTapes tapes)
-    let word := encOption encLayerControllerCommand command
+    let word := encSilentOption encLayerControllerCommand command
     let tag := layerCommandRoute command
     let phase := layerCommandWithReset (layerValueProjection (layerControllerValueTapes tapes))
       child (layerValueResets (layerControllerValueTapes tapes) (layerChildControllerReset tapes))
@@ -10496,7 +10511,7 @@ private theorem nativeLayerControllerStep_fromCfg {k m : ℕ} {Q Child S : Type}
   obtain ⟨hw, ⟨writeTrace, hwrite, hUnique⟩, hWriteSpace⟩ :=
     updateEncodedReplayRegister_fromCfg tm bank.query bank.registers bank.copy bank.shared
       bank.separate bank.dest bank.source bank.scratch encLayerSweepRequest
-      (encOption encNextLayerState) (encOption encLayerControllerCommand)
+      (encSilentOption encNextLayerState) (encSilentOption encLayerControllerCommand)
       (r.request, r.state) command clock space width hQuery hWord hCommand cfg hReady.packed
       hReady.queryBlank hReady.queryOrigin
   change write.runBranch (Sequential.start write cfg) writeTrace = some written at hwrite
@@ -10582,9 +10597,10 @@ private theorem nativeLayerControllerValue_fromCfg {core capacity m k : ℕ} {Q 
     (marker : List Bool) (workspaceWidth : ℕ) (cfg : AuxPDA.Cfg m Bool Bool S input)
     (regs : LayerControllerRegisters) (v : LayerCommandValue) (clock space width : ℕ)
     (hQuery : ReplayBufferedQuery tm input (encLayerControllerRegisters regs)
-      (encOption encLayerControllerCommand (some (layerCommandOfValue v))) clock space)
+      (encSilentOption encLayerControllerCommand (some (layerCommandOfValue v))) clock space)
     (hWords : (encLayerControllerRegisters regs).length ≤ width)
-    (hCommand : (encOption encLayerControllerCommand (some (layerCommandOfValue v))).length ≤ width)
+    (hCommand : (encSilentOption encLayerControllerCommand (some (layerCommandOfValue v))).length
+      ≤ width)
     (hReady : LayerControllerWorkspaceReady layout pad bank tapes marker workspaceWidth cfg regs)
     (hTally : tapes 4 ≠ bank.registers 0 ∧ tapes 4 ≠ bank.registers 1 ∧
       ¬ LayerControllerBlankTape bank
@@ -10592,7 +10608,7 @@ private theorem nativeLayerControllerValue_fromCfg {core capacity m k : ℕ} {Q 
     let e := layerControllerValueTapes tapes
     let route := layerValueRoute e
     let command := some (layerCommandOfValue v)
-    let word := encOption encLayerControllerCommand command
+    let word := encSilentOption encLayerControllerCommand command
     let cost := layerValueExitClock e v
     let machine := nativeLayerControllerStep tm bank tapes child
     let start := Sequential.start machine cfg
@@ -10722,7 +10738,7 @@ private theorem nativeLayerControllerChild_fromCfg {core capacity m k q : ℕ} {
           let observed := nativeLayerSweepObserve status (replyBank.registers 3) replyWidth mid
           let next := (.child command : LayerControllerCommand).nextState observed
           out.stack = mid.stack ∧
-          out.tapes.workTapes (tapes 2) = tapeOfList (encOption encNextLayerState next) ∧
+          out.tapes.workTapes (tapes 2) = tapeOfList (encSilentOption encNextLayerState next) ∧
           out.tapes.workTapePos (tapes 2) = 0 ∧
           (next.isSome = true →
             LayerControllerWorkspaceReady layout pad bank tapes marker workspaceWidth out
@@ -10872,12 +10888,13 @@ private theorem nativeLayerControllerLoop_bounds {k m : ℕ} {Q Child : Type}
   intro route body guard machine cfg valid hReady hStopped hHeads hBody hNext hCfg
   let inv (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) := ∃ state, valid c state
   let rank (c : AuxPDA.Cfg m Bool Bool (layerMachineState body) input) :=
-    let word := encodedValueOnTape (encOption encNextLayerState)
+    let word := encodedValueOnTape (encSilentOption encNextLayerState)
       (c.tapes.workTapes (bank.registers 3))
     word.join.elim 0 (fun state => state.rank N)
   have hWord (c state) (hv : valid c state) :
       c.tapes.workTapes (bank.registers 3) =
-        tapeOfList (encOption encNextLayerState (state.map (NextLayerState.mapIndex Fin.val))) := by
+        tapeOfList (encSilentOption encNextLayerState
+          (state.map (NextLayerState.mapIndex Fin.val))) := by
     cases state with
     | none => exact (hStopped c hv).1
     | some state => exact (hReady c state hv).packed.words 3

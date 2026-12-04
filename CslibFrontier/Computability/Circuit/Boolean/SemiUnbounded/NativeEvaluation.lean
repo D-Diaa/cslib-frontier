@@ -308,36 +308,37 @@ private theorem initialNextLayerState_nativeBounded (N cap : ℕ) :
 
 private theorem nextLayerTallyBounded_wordLength {tally : Option LayerScanTally} {N cap : ℕ}
     (h : NextLayerTallyBounded N cap tally) :
-    (encOption encNativeLayerTally tally).length ≤ 2 * N.size + 2 * (N * (3 * cap)).size + 3 := by
+    (encSilentOption encNativeLayerTally tally).length
+      ≤ 2 * N.size + 2 * (N * (3 * cap)).size + 3 := by
   cases tally with
   | none => exact Nat.zero_le _
   | some tally =>
     obtain ⟨hc, ht, hz⟩ := h
     have hcSize := Nat.size_le_size hc
     have htSize := Nat.size_le_size ht
-    rw [encOption_some, List.length_cons]
-    change (encProd encNat (encProd encNat (encOption encNat))
+    rw [encSilentOption_some, List.length_cons]
+    change (encProd encNat (encProd encNat (encSilentOption encNat))
       (tally.count, tally.total, tally.targetWeight)).length + 1 ≤ _
-    simp only [length_encProd, length_encNat_eq_size, hz, encOption_none, List.length_nil]
+    simp only [length_encProd, length_encNat_eq_size, hz, encSilentOption_none, List.length_nil]
     omega
 
 private theorem nextLayerMinimumBounded_wordLength {best : Option OrMinimum} {cap : ℕ}
     (h : NextLayerMinimumBounded cap best) :
-    (encOption encOrMinimum best).length ≤ 2 * (3 * cap).size + 3 := by
+    (encSilentOption encOrMinimum best).length ≤ 2 * (3 * cap).size + 3 := by
   cases best with
   | none => exact Nat.zero_le _
   | some best =>
     change best.weight ≤ cap at h
     have hw : best.weight.size ≤ (3 * cap).size := Nat.size_le_size (h.trans (by omega))
     have hBit : (encBool best.tied).length = 1 := by cases best.tied <;> rfl
-    rw [encOption_some, List.length_cons]
+    rw [encSilentOption_some, List.length_cons]
     change (encProd encNat encBool (best.weight, best.tied)).length + 1 ≤ _
     simp only [length_encProd, length_encNat_eq_size, hBit]
     omega
 
 private theorem NextLayerState.nativeBounded_wordLength {N cap : ℕ}
     (state : NextLayerState (Fin N)) (h : state.NativeBounded N cap) :
-    (encOption encNextLayerState (some (state.mapIndex Fin.val))).length ≤
+    (encSilentOption encNextLayerState (some (state.mapIndex Fin.val))).length ≤
       8 * N.size + 4 * (N * (3 * cap)).size + 4 * (3 * cap).size + 16 := by
   obtain ⟨hp, ht, hPhase⟩ := h
   have hpSize := Nat.size_le_size hp
@@ -376,13 +377,13 @@ private theorem NextLayerState.nativeBounded_wordLength {N cap : ℕ}
       rw [hWord]
       change (encNextLayerPhasePayload (.inr (.inr ⟨cursor, own, best⟩))).length ≤ _
       change (encSum encUnit (encSum (encProd encNat encNat)
-        (encProd encNat (encProd encNat (encOption encOrMinimum))))
+        (encProd encNat (encProd encNat (encSilentOption encOrMinimum))))
         (.inr (.inr (cursor, own, best)))).length ≤ _
       simp only [encSum_inr, List.length_cons,
         length_encProd, length_encNat_eq_size]
       omega
-  rw [encOption_some, List.length_cons]
-  change (encProd encNat (encProd (encOption encNativeLayerTally) encNextLayerPhase)
+  rw [encSilentOption_some, List.length_cons]
+  change (encProd encNat (encProd (encSilentOption encNativeLayerTally) encNextLayerPhase)
     (state.parent, state.tally, (state.mapIndex Fin.val).phase)).length + 1 ≤ _
   simp only [length_encProd, length_encNat_eq_size]
   omega
@@ -437,7 +438,7 @@ private theorem exists_compiledControllerWordFactor (count cap layers : ℕ → 
   change r.seed.length ≤ seedFactor * (n.log2 + 1) at hSeedSize
   have hReq := r.controllerWordLength hLimit hLevel hTarget hCount hTotal
   have hNext := state.nativeBounded_wordLength hState
-  change (encProd encLayerSweepRequest (encOption encNextLayerState)
+  change (encProd encLayerSweepRequest (encSilentOption encNextLayerState)
     ⟨r, some (state.mapIndex Fin.val)⟩).length ≤ _
   simp only [length_encProd, Nat.add_mul, Nat.mul_assoc]
   omega
@@ -676,7 +677,7 @@ private theorem controllerTallySeparate (n k q : ℕ) :
 /-- Outside the sweep, only the controller state and the retained request carry words. -/
 private def controllerOuterWord {n k q : ℕ} (r : LayerControllerRegisters)
     (i : Fin (controllerTapeCount n k q)) : List Bool :=
-  if i.val = n + 2 then encOption encNextLayerState r.state
+  if i.val = n + 2 then encSilentOption encNextLayerState r.state
   else if i.val = n + 8 + (k + 1 + 1) + (q + 1 + 1) then encLayerSweepRequest r.request
   else []
 
@@ -1027,7 +1028,7 @@ private theorem CompiledLayerControllerWorkspace.resume {core capacity k q : ℕ
     let pad := controllerSweepPad n k q
     let state := controllerRouteBlock n k q 2
     LayerSweepWorkspaceOn layout pad marker width out →
-    out.tapes.workTapes state = tapeOfList (encOption encNextLayerState next) →
+    out.tapes.workTapes state = tapeOfList (encSilentOption encNextLayerState next) →
     out.tapes.workTapePos state = 0 →
     (∀ i ∉ Set.range pad, i ≠ state →
       out.tapes.workTapes i = cfg.tapes.workTapes i ∧
@@ -1142,7 +1143,7 @@ private theorem CompiledLayerControllerWorkspace.resumeValue {core capacity k q 
     let pad := controllerSweepPad n k q
     let tapes := controllerRouteBlock n k q
     LayerSweepWorkspaceOn layout pad marker width out →
-    out.tapes.workTapes (tapes 2) = tapeOfList (encOption encNextLayerState next) →
+    out.tapes.workTapes (tapes 2) = tapeOfList (encSilentOption encNextLayerState next) →
     out.tapes.workTapePos (tapes 2) = 0 →
     out.tapes.workTapePos = cfg.tapes.workTapePos →
     (∀ i, i ≠ tapes 2 → i ≠ tapes 4 → out.tapes.workTapes i = cfg.tapes.workTapes i) →
@@ -1156,7 +1157,7 @@ private theorem CompiledLayerControllerWorkspace.resumeValue {core capacity k q 
     change Function.update out.tapes.workTapes (tapes 4) (tapeOfList []) (pad i) = _
     exact Function.update_of_ne (fun he => hPlace.routeOutside 4 ⟨i, he⟩) _ _
   have hWritten : (clearLayerControllerTally (tapes 4) out).tapes.workTapes (tapes 2) =
-      tapeOfList (encOption encNextLayerState next) := by
+      tapeOfList (encSilentOption encNextLayerState next) := by
     rw [clearLayerControllerTally]
     change Function.update _ _ _ _ = _
     rw [Function.update_of_ne (tapes.injective.ne (by decide : (2 : Fin 8) ≠ 4)), hState]
@@ -1527,7 +1528,7 @@ private def nativeLayerControllerProgress {m : ℕ} {S : Type}
 private theorem nativeLayerControllerProgress_of_words {m : ℕ} {S : Type}
     (state tally : Fin m) (cfg : AuxPDA.Cfg m Bool Bool S input)
     (cmd : LayerControllerCommand) (reply : Option (Option ℕ))
-    (hState : cfg.tapes.workTapes state = tapeOfList (encOption encNextLayerState
+    (hState : cfg.tapes.workTapes state = tapeOfList (encSilentOption encNextLayerState
       (cmd.nextState reply))) (hOrigin : cfg.tapes.workTapePos state = 0)
     (hTally : cfg.tapes.workTapes tally = tapeOfList cmd.tallyWord) :
     nativeLayerControllerProgress state tally cfg =
@@ -1554,9 +1555,10 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
     (hRadius : 1 ≤ budget.sweepRadius)
     (hOrigin : ∀ i, |layout.origin i| ≤ (budget.sweepRadius : ℤ))
     (hWord : (encLayerControllerRegisters regs).length ≤ budget.wordWidth)
-    (hPacket : (encOption encLayerControllerCommand (some command)).length ≤ budget.wordWidth)
+    (hPacket : (encSilentOption encLayerControllerCommand (some command)).length ≤ budget.wordWidth)
     (hQuery : ReplayBufferedQuery commandTM input (encLayerControllerRegisters regs)
-      (encOption encLayerControllerCommand (some command)) budget.commandClock budget.commandSpace)
+      (encSilentOption encLayerControllerCommand (some command)) budget.commandClock
+        budget.commandSpace)
     (hChild : ∀ child, command = .child child →
       CompiledLayerControllerChildReady layout sweep replyTM marker workspaceWidth cap budget
         cfg child answer) :
@@ -1571,7 +1573,8 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
         ∃ reply : Option (Option ℕ), (∀ ans, reply = some ans →
           ans = answer ∧ NextLayerAnswerBounded cap ans) ∧
           let next := cmd.nextState reply
-          out.tapes.workTapes (bank.registers 3) = tapeOfList (encOption encNextLayerState next) ∧
+          out.tapes.workTapes (bank.registers 3)
+            = tapeOfList (encSilentOption encNextLayerState next) ∧
           out.tapes.workTapePos (bank.registers 3) = 0 ∧
           (next.isSome = true →
             CompiledLayerControllerWorkspace k q layout marker workspaceWidth out
@@ -1601,9 +1604,9 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
     exact (Nat.add_le_add_left (max_le_max_left _ hl) _).trans (le_max_left _ _)
   have hValue (v : LayerCommandValue)
       (hq : ReplayBufferedQuery commandTM input (encLayerControllerRegisters regs)
-        (encOption encLayerControllerCommand (some (layerCommandOfValue v)))
+        (encSilentOption encLayerControllerCommand (some (layerCommandOfValue v)))
         budget.commandClock budget.commandSpace)
-      (hw : (encOption encLayerControllerCommand (some (layerCommandOfValue v))).length
+      (hw : (encSilentOption encLayerControllerCommand (some (layerCommandOfValue v))).length
         ≤ budget.wordWidth) :
       machine.HaltsWithin budget.clock start ∧
       (∀ trace out, machine.runBranch start trace = some out →
@@ -1617,7 +1620,7 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
     have hCost := layerValueExitClock_le (layerControllerValueTapes tapes) v budget.wordWidth hw
     refine ⟨hTime.mono ?_, ?_, ?_, ?_⟩
     · unfold LayerControllerIterationBudget.clock LayerControllerIterationBudget.prefixClock
-      have hp : 8 * (encOption encLayerControllerCommand
+      have hp : 8 * (encSilentOption encLayerControllerCommand
           (some (layerCommandOfValue v))).length + 30 + 1 ≤ 8 * budget.wordWidth + 30 + 1 := by
         omega
       exact Nat.add_le_add (Nat.add_le_add_left hp _)
@@ -1629,7 +1632,8 @@ private theorem compiledLayerController_iteration {core capacity k q : ℕ} {S Q
       obtain ⟨_, hOut⟩ := hUnique other out hr hh
       subst out
       have hs : final.tapes.workTapes (tapes 2) =
-          tapeOfList (encOption encNextLayerState ((layerCommandOfValue v).nextState none)) := by
+          tapeOfList (encSilentOption encNextLayerState
+            ((layerCommandOfValue v).nextState none)) := by
         exact (congrArg final.tapes.workTapes placement.state).trans (hExit.packed.words 3)
       have cleared := hWorkspace.resumeValue _ hSweep hs (hExit.routeOrigin 2) hHead hKeep
       have hOrigin := (congrFun hHead (tapes 4)).trans (hWorkspace.ready.scratch 4 (by decide)).2
@@ -1759,7 +1763,7 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
     (query : Fin N → Option ℕ)
     (hQuery : ∀ state : NextLayerState (Fin N), state.NativeBounded N cap →
       let regs : LayerControllerRegisters := ⟨context, some (state.mapIndex Fin.val)⟩
-      let word := encOption encLayerControllerCommand (context.command C hN regs.state)
+      let word := encSilentOption encLayerControllerCommand (context.command C hN regs.state)
       (encLayerControllerRegisters regs).length ≤ budget.wordWidth ∧
         word.length ≤ packetWidth ∧
         ReplayBufferedQuery commandTM input (encLayerControllerRegisters regs) word
@@ -1851,10 +1855,10 @@ private theorem compiledLayerController_loopBounds {core capacity k q N : ℕ}
       hWeight
     change action.RespectsLayer C context.level s at hLayer
     obtain ⟨hWord, hPacket, hCode⟩ := hQuery s hb
-    change (encOption encLayerControllerCommand (context.command C hN regs.state)).length ≤
+    change (encSilentOption encLayerControllerCommand (context.command C hN regs.state)).length ≤
       packetWidth at hPacket
     change ReplayBufferedQuery commandTM input (encLayerControllerRegisters regs)
-      (encOption encLayerControllerCommand (context.command C hN regs.state))
+      (encSilentOption encLayerControllerCommand (context.command C hN regs.state))
       budget.commandClock budget.commandSpace at hCode
     rw [hCommand] at hPacket hCode
     have hPrepare (arg : LayerChildCommand) (hArg : cmd = .child arg) :
@@ -2803,7 +2807,8 @@ private theorem runsBetween_writeLayerRestartWord {m : ℕ} (dest : Fin m) (word
 
 private noncomputable def restartLayerAfterRequestTM {m : ℕ} (tally state : Fin m) :=
   (clearWorkTapes Bool [tally]).seq
-    (writeLayerRestartWord state (encOption encNextLayerState (some initialLayerControllerState)))
+    (writeLayerRestartWord state
+      (encSilentOption encNextLayerState (some initialLayerControllerState)))
 
 /-- Clear the prior tally and start the next controller scan. The head, stack and request
 are retained, and there is exactly one completed auxiliary trace. -/
@@ -2817,7 +2822,7 @@ private theorem restartLayerAfterRequest_runBranch {m : ℕ} {S : Type} {tally s
     let tm := restartLayerAfterRequestTM tally state
     let machine := ofMultiTapeCTM (StackSym := Bool) (MultiTapeCTM.ofDeterministic tm)
     let start := Sequential.start machine cfg
-    let word := encOption encNextLayerState (some initialLayerControllerState)
+    let word := encSilentOption encNextLayerState (some initialLayerControllerState)
     let clock := 3 * (oldWord.length + 1) + 3 + (word.length + 1 + word.length + 2)
     let erased := clearLayerControllerTally tally cfg
     let data : Cfg m Bool Unit input := { erased.tapes.withState none with
@@ -2853,7 +2858,7 @@ private def installLayerControllerRegisters {n k q : ℕ} {S T : Type}
     { cfg.tapes.withState control with
       workTapes := Function.update
         (Function.update cfg.tapes.workTapes ctx (tapeOfList (encLayerSweepRequest regs.request)))
-        state (tapeOfList (encOption encNextLayerState regs.state)) }
+        state (tapeOfList (encSilentOption encNextLayerState regs.state)) }
   ⟨data, cfg.stack⟩
 
 private theorem CompiledLayerControllerWorkspace.installRegisters
@@ -2875,7 +2880,8 @@ private theorem CompiledLayerControllerWorkspace.installRegisters
     controllerSweepPad_notMem (show n ≤ n + 2 by omega)
   let revised :=
     Function.update cfg.tapes.workTapes ctx (tapeOfList (encLayerSweepRequest next.request))
-  let words := Function.update revised state (tapeOfList (encOption encNextLayerState next.state))
+  let words := Function.update revised state
+    (tapeOfList (encSilentOption encNextLayerState next.state))
   refine ⟨?_, ?_⟩
   · refine ready.sweep.congr (Cfg.ext rfl rfl (funext fun i => ?_) rfl rfl) rfl
     change words (pad i) = cfg.tapes.workTapes (pad i)
@@ -2895,7 +2901,8 @@ private theorem CompiledLayerControllerWorkspace.installRegisters
     · subst i
       change words state = tapeOfList (if state.val = n + 2 then _ else _)
       rw [ite_eq_left (show state.val = n + 2 from rfl)]
-      exact Function.update_self state (tapeOfList (encOption encNextLayerState next.state)) revised
+      exact Function.update_self state
+        (tapeOfList (encSilentOption encNextLayerState next.state)) revised
     · by_cases hc : i = ctx
       · subst i
         rw [show words ctx = revised ctx from Function.update_of_ne hDifferent _ _]
@@ -2946,7 +2953,7 @@ private theorem CompiledLayerControllerCompletion.restartWithRequest
     let machine := ofMultiTapeCTM (StackSym := Bool) <|
       MultiTapeCTM.ofDeterministic (restartLayerAfterRequestTM (pad oldTally) (pad state))
     let start := Sequential.start machine entry
-    let word := encOption encNextLayerState (some initialLayerControllerState)
+    let word := encSilentOption encNextLayerState (some initialLayerControllerState)
     let clock := 3 * (oldWord.length + 1) + 3 + (word.length + 1 + word.length + 2)
     machine.HaltsWithin clock start ∧
       (∃! trace, ∃ out, machine.runBranch start trace = some out ∧ out.Halted) ∧
@@ -2979,8 +2986,8 @@ private theorem CompiledLayerControllerCompletion.restartWithRequest
   have hBlank : cfg.tapes.workTapes state = tapeOfList [] := by
     have h := hPacked.words 3
     change Function.update cfg.tapes.workTapes oldTally (tapeOfList []) state =
-      tapeOfList (encOption encNextLayerState none) at h
-    simpa only [Function.update_of_ne hDistinct, encOption_none] using h
+      tapeOfList (encSilentOption encNextLayerState none) at h
+    simpa only [Function.update_of_ne hDistinct, encSilentOption_none] using h
   have hOrigin : cfg.tapes.workTapePos state = 0 := hPacked.origins 3
   obtain ⟨hTime, ⟨canonical, hRun, hUnique⟩, hBound⟩ :=
     restartLayerAfterRequest_runBranch entry oldWord (pad.injective.ne hDistinct)
@@ -3073,7 +3080,7 @@ private abbrev NativeLayerRestartSpec {A : Type} (encA : A ↪ List Bool) (facto
   ∀ a (context : LayerSweepRequest) (tally : Option LayerScanTally),
     let oldWord := encLayerControllerTally (some tally)
     let nextContext := transform (some tally, context)
-    let word := encOption encNextLayerState (some initialLayerControllerState)
+    let word := encSilentOption encNextLayerState (some initialLayerControllerState)
     let updateWidth := max factor F * ((encA a).length.log2 + 1)
     let updateClock := B * ((encA a).length + 1) ^ D + layerQueryPadding updateWidth
     let restartClock := (3 * factor + (6 + (word.length + 1 + word.length + 2))) *
@@ -3185,7 +3192,7 @@ private def layerTallyVerdict (tag : Option (Option LayerScanTally)) : Option Bo
   tag.join.map fun tally => !decide (tally.count = 0)
 
 private theorem layerTallyVerdict_inSpace :
-    ComputableInSpace layerTallyVerdict encLayerControllerTally (encOption encBool)
+    ComputableInSpace layerTallyVerdict encLayerControllerTally (encSilentOption encBool)
       (fun tag => (encLayerControllerTally tag).length) := by
   have h := budget_id (enc := encNativeLayerTally) (.refl _)
   have hCount := encNativeLayerTally_count_budget h
@@ -3195,7 +3202,7 @@ private theorem layerTallyVerdict_inSpace :
 
 private theorem layerCompletionVerdict_inSpace :
     ComputableInSpace (fun p : Option (Option LayerScanTally) × LayerSweepRequest =>
-      layerTallyVerdict p.1) encLayerCompletionQuery (encOption encBool)
+      layerTallyVerdict p.1) encLayerCompletionQuery (encSilentOption encBool)
       (fun p => (encLayerCompletionQuery p).length) :=
   budget_comp_linear layerTallyVerdict_inSpace (fst encLayerControllerTally encLayerSweepRequest)
 
@@ -3256,7 +3263,7 @@ private noncomputable def publishLayerVerdict {m : ℕ}
 
 private theorem runsBetween_publishLayerVerdict {m : ℕ} (tape : Fin m) (acceptOn : Bool)
     (cfg : Cfg m Bool Unit input) (verdict : Option Bool)
-    (hWord : cfg.workTapes tape = tapeOfList (encOption encBool verdict))
+    (hWord : cfg.workTapes tape = tapeOfList (encSilentOption encBool verdict))
     (hOrigin : cfg.workTapePos tape = 0) :
     let out := { cfg with output := cfg.output ++ (verdict.map (· == acceptOn)).toList }
     RunsBetween (publishLayerVerdict tape acceptOn) cfg out 2 (m * 3) := by
@@ -3363,7 +3370,8 @@ private theorem exists_nativeLayerPublishVerdict {A : Type} (encA : A ↪ List B
                 (radius + W * ((encA a).length.log2 + 1) + base + layerQueryPadding width + 2 :
                   ℕ) := by
   obtain ⟨k, Q, hQ, tm, B, D, W, F, hRun⟩ :=
-    exists_nativeLayerCompletionQuery encA factor (encOption encBool) layerCompletionVerdict_inSpace
+    exists_nativeLayerCompletionQuery encA factor (encSilentOption encBool)
+      layerCompletionVerdict_inSpace
   refine ⟨k, Q, hQ, tm, B, D, W, F, ?_⟩
   intro a context tally p hSize width core capacity kCmd kReply S layout marker workspaceWidth
     nested base cfg hComplete hTally padded machine start clock
@@ -3378,12 +3386,12 @@ private theorem exists_nativeLayerPublishVerdict {A : Type} (encA : A ↪ List B
   let data : Cfg (base + (k + 1 + 1)) Bool Unit (encA a) :=
     { padded.tapes.withState none with
       workTapes := Function.update padded.tapes.workTapes (bank.registers 3)
-        (tapeOfList (encOption encBool verdict)) }
+        (tapeOfList (encSilentOption encBool verdict)) }
   let middle : AuxPDA.Cfg _ Bool Bool (layerMachineState update) (encA a) :=
     ⟨data.withState none, padded.stack⟩
   let published := { data with output := data.output ++ (verdict.map (· == acceptOn)).toList }
   have hMiddleWord : data.workTapes (bank.registers 3) =
-      tapeOfList (encOption encBool verdict) := Function.update_self ..
+      tapeOfList (encSilentOption encBool verdict) := Function.update_self ..
   have hEmit := runsBetween_publishLayerVerdict (bank.registers 3) acceptOn data verdict
     hMiddleWord (hReady.origins 3)
   obtain ⟨hEmitTime, ⟨after, hAfter, _⟩⟩ := deterministicAux_runBetween
@@ -5261,23 +5269,23 @@ private theorem exists_compiledLayerAdvanceWordFactor (count cap layers : ℕ �
   let cursor : ℕ := count n
   let tag := encLayerControllerTally (some tally)
   let request := encLayerSweepRequest r
-  change (encProd encLayerSweepRequest (encOption encNextLayerState)
+  change (encProd encLayerSweepRequest (encSilentOption encNextLayerState)
     ⟨r, some (state.mapIndex Fin.val)⟩).length ≤ _ at hLen
   change (encProd encLayerControllerTally encLayerSweepRequest (some tally, r)).length ≤ _
   rw [length_encProd] at hLen ⊢
   have hCarries : tag.length ≤
-      (encOption encNextLayerState (some (state.mapIndex Fin.val))).length := by
-    change _ ≤ (encOption encNextLayerState (some ⟨cursor, tally, .inspect⟩)).length
-    rw [encOption_some, List.length_cons]
-    change (encOption (encOption encNativeLayerTally) (some tally)).length ≤
-      (encProd encNat (encProd (encOption encNativeLayerTally) encNextLayerPhase)
+      (encSilentOption encNextLayerState (some (state.mapIndex Fin.val))).length := by
+    change _ ≤ (encSilentOption encNextLayerState (some ⟨cursor, tally, .inspect⟩)).length
+    rw [encSilentOption_some, List.length_cons]
+    change (encSilentOption (encSilentOption encNativeLayerTally) (some tally)).length ≤
+      (encProd encNat (encProd (encSilentOption encNativeLayerTally) encNextLayerPhase)
         (cursor, tally, .inspect)).length + 1
-    simp only [encOption_some, List.length_cons, length_encProd]
+    simp only [encSilentOption_some, List.length_cons, length_encProd]
     omega
   have hOne : 1 ≤ n.log2 + 1 := Nat.succ_pos _
   change 2 * tag.length + 1 + request.length ≤ _
   change 2 * request.length + 1 +
-    (encOption encNextLayerState (some (state.mapIndex Fin.val))).length ≤ _ at hLen
+    (encSilentOption encNextLayerState (some (state.mapIndex Fin.val))).length ≤ _ at hLen
   rw [Nat.add_mul, Nat.mul_assoc, Nat.one_mul]
   omega
 
@@ -5552,7 +5560,7 @@ private theorem CompiledLayerControllerWorkspace.scaledHeadRadius
     (Int.ofNat_le.mpr (controllerOrigin_le_scaled _ _ _ hScale))
 
 private def layerRestartCost (factor : ℕ) : ℕ :=
-  let word := encOption encNextLayerState (some initialLayerControllerState)
+  let word := encSilentOption encNextLayerState (some initialLayerControllerState)
   3 * factor + (6 + (word.length + 1 + word.length + 2))
 
 private def layerQueryClock (B D width n : ℕ) : ℕ :=
