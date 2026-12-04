@@ -1553,6 +1553,22 @@ def State.selectionContext (k : State K) (owner : Context m) : Context m :=
   | .start port => owner.withOrdinal port.val
   | .entered _ _ => owner
 
+/-- Selecting a root port only changes the retained ordinal, so the input
+query has the budget and producing group of the replayed row. -/
+theorem State.selectionContext_query (k : State K) {owner : Context m} {q : KeptVisitInput}
+    (h : (k.selectionContext owner).query = some q) :
+    ∃ row, owner.row = some row ∧ q.budget = row.query.budget ∧
+      q.producingGroup = row.query.producingGroup := by
+  cases k with
+  | start port =>
+    rw [State.selectionContext, Context.query_withOrdinal] at h
+    obtain ⟨bare, hb, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨row, hr, rfl⟩ := Context.row_of_query hb
+    exact ⟨row, hr, rfl, rfl⟩
+  | entered _ _ =>
+    obtain ⟨row, hr, rfl⟩ := Context.row_of_query h
+    exact ⟨row, hr, rfl, rfl⟩
+
 private def selected (k : State K) (owner : Context m) (x : ℕ) : Option TerminalFrame :=
   resolve (k.selectionContext owner) x
 
@@ -10219,7 +10235,9 @@ private theorem forwardState_space (K : ℕ) :
       | step node => cases node <;> rfl
       | idle | back => rfl
 
-private def selectionState (q : TerminalRequest K) : Option (State K) :=
+/-- Recover the forward source state or the predecessor an inverse selector
+will recheck. Its entered records determine the scope of ordinal subcalls. -/
+def selectionState (q : TerminalRequest K) : Option (State K) :=
   (forwardState q).or ((inverseSite q).map Prod.fst)
 
 private theorem selectionState_space (K : ℕ) :
@@ -10394,6 +10412,18 @@ theorem terminalProjection_forward (k : State K) (q : Q) (waiting : List (Termin
         ((Sum.inl q : Call Q K), frames ++
           (terminalProjection (m := m) ordinary ordinalCall (.inr (.inl .idle)) waiting).2) := by
   rfl
+
+private theorem terminalProjection_selection (request : TerminalRequest K) (state : State K)
+    (q : Q) (waiting : List (TerminalCall Q K)) (scope : selectionState request = some state) :
+    let requests := TerminalFrame.scopeRequests capacity m (state.records.map SourceRecord.terminal)
+    let frames := requests.map (fun r => ((Sum.inl (ordinalCall (.inr (.inr (.inl (.inl r))))),
+      none) : ordinary.Frame))
+    terminalProjection (m := m) ordinary ordinalCall (.inl (.inl q))
+      (Sum.inr (Sum.inl request) :: waiting) =
+        ((Sum.inl q : Call Q K), frames ++
+          (terminalProjection (m := m) ordinary ordinalCall (.inr (.inl .idle)) waiting).2) := by
+  simp only [terminalProjection, List.foldr_cons, terminalReplayStep, selectorScope,
+    scope, Option.elim_some, scopeRequest]
 
 /-- Move and return queries already replay their trails. A waiting selector
 leaves their ordinary motion requests at the enclosing row. -/
@@ -12129,6 +12159,16 @@ def scoredTerminalRoot (waiting : List (scoreTerminal).Frame) (a : α) : Context
 local notation "scoreRoot" =>
   scoredTerminalRoot ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision
+
+/-- A suspended selector scopes its ordinal calls. Its motion queries already
+carry the trail and use the same normalized root as the enclosing contour. -/
+theorem scoredTerminalRoot_under_selector (request : TerminalRequest K)
+    (selector : (scoreTerminal).Frame) (waiting : List (scoreTerminal).Frame) (a : α)
+    (tag : selector.1 = .inr (.inl request)) :
+    scoreRoot (selector :: waiting) a = scoreRoot waiting a := by
+  unfold scoredTerminalRoot
+  rw [List.map_cons, tag]
+  rfl
 
 /-- On the scored stack, replaying a child request has the same parameters as
 entering it with its caller's saved frame. -/
@@ -14399,6 +14439,43 @@ private theorem scoreTerminal_root_context (waiting : List (scoreTerminal).Frame
       rowContext (base.par ((scoreCall (.inr (.inl none)), scoreBaseWaiting root), a)) :=
   rfl
 
+/-- A selector's ordinal subcall sees the owner of the entered or inverse-recovered trail. -/
+private theorem scoredTerminal_selector_owner (request : TerminalRequest K) (k : State K)
+    (selector : (scoreTerminal).Frame) (waiting : List (scoreTerminal).Frame) (a : α)
+    (replay : Context.ScopeReplay p rounds N
+      (fun frames a => rowContext (base.par ((scoreCall (.inr (.inl none)), frames), a)))
+      (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none)))
+    (tag : selector.1 = .inr (.inl request)) (selected : selectionState request = some k)
+    {owner : Context m}
+    (recovered : TerminalFrame.replay p rounds N
+      ((scoreTerminal).par ((.inr (.inl .idle), waiting), a)).contour.1
+      (k.records.map SourceRecord.terminal) = some owner) :
+    rowContext (base.par ((scoreCall (.inr (.inl none)),
+      scoredTerminalRowWaiting ec e F base rowContext hcontext forward
+        p rounds N depth hN hdepth classify θ b precision (selector :: waiting)), a)) =
+      owner := by
+  let root := (terminalProjection (m := m) scoreOrdinary scoreCall
+    (.inr (.inl .idle)) (waiting.map Prod.fst)).2
+  let scope := TerminalFrame.scopeRequests capacity m (k.records.map SourceRecord.terminal)
+  have projectionEq := terminalProjection_selection (m := m) scoreOrdinary scoreCall request k
+    (scoreCall (.inr (.inl none))) (waiting.map Prod.fst) selected
+  have law := system_scopeReplay base (scoreCall (.inr (.inl none))) rowContext hcontext
+    scoreCall (scoredOrdinalCall_space e K capacity) scoredOrdinalReply
+    (scoredOrdinalReply_space K capacity) scoreMotion scoreChildGuard p.walk N classify θ b
+    precision p rounds replay
+  have entered := law.prepend a scope root
+  have rootEq := scoreTerminal_root_context ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision waiting a
+  change ((scoreTerminal).par ((.inr (.inl .idle), waiting), a)).contour.1 =
+    rowContext (base.par ((scoreCall (.inr (.inl none)), scoreBaseWaiting root), a)) at rootEq
+  unfold scoredTerminalRowWaiting
+  rw [List.map_cons, tag, projectionEq]
+  refine entered.trans ?_
+  change scope.foldr (fun r c => c.step p rounds N r)
+    (rowContext (base.par ((scoreCall (.inr (.inl none)), scoreBaseWaiting root), a))) = owner
+  rw [← rootEq]
+  exact TerminalFrame.scopeRequests_replay capacity p rounds N _ recovered
+
 /-- An inner ordinal read sees the exact owner selected by the child check.
 Its ordinary idle entry uses only the waiting request tags. -/
 private theorem scoredTerminal_childGuard_owner (q : Query K)
@@ -14852,6 +14929,32 @@ private theorem scoredTerminalOrdinal_context (request : OrdinalStack.Request ca
   exact congrArg ordinalContext (RowOutputStack.system_base_context ordinal numericCap
     numericCapSpace request (numericRows (terminalRows waiting)) a)
 
+/-- Project the selected trail through the numeric and score wrappers to the ordinal owner. -/
+private theorem scoredTerminalOrdinal_selector_owner (request : TerminalRequest K) (k : State K)
+    (selector : (ordinalTerminal).Frame) (waiting : List (ordinalTerminal).Frame) (a : α)
+    (replay : Context.ScopeReplay p rounds N
+      (fun frames a => ordinalContext (ordinal.par ((.inr (.inl none), frames), a)))
+      (fun r => (.inr (.inr (.inl (.inl r))), none)))
+    (tag : selector.1 = .inr (.inl request)) (selected : selectionState request = some k)
+    {owner : Context m}
+    (recovered : TerminalFrame.replay p rounds N
+      ((ordinalTerminal).par ((.inr (.inl .idle), waiting), a)).contour.1
+      (k.records.map SourceRecord.terminal) = some owner) :
+    ordinalContext (ordinal.par ((.inr (.inl none),
+      scoredTerminalOrdinalWaiting ec e F tally ordinal ordinalContext ordinalContextSpace
+        numericCap numericCapSpace place placeSpace forward p rounds N depth hN hdepth
+        classify θ b precision (selector :: waiting)), a)) = owner := by
+  have rowReplay := RowOutputStack.system_scopeReplay (e := e) ordinal numericCap
+    numericCapSpace p rounds N ordinalContext replay
+  have scoreReplay := ScoreStack.system_scopeReplay tally ordinalRow p.walk N classify θ b
+    precision rowOrdinalContext place ordinalRowSpace placeSpace p rounds rowReplay
+  have scope := scoredTerminal_selector_owner ec e F ordinalScore ordinalScoreContext
+    ordinalScoreSpace forward p rounds N depth hN hdepth classify θ b precision request k
+    selector waiting a scoreReplay tag selected recovered
+  exact (scoredTerminalOrdinal_context ec e F tally ordinal ordinalContext ordinalContextSpace
+    numericCap numericCapSpace place placeSpace forward p rounds N depth hN hdepth
+    classify θ b precision (.inr (.inl none)) (selector :: waiting) a).symm.trans scope
+
 /-- The ordinary ordinal controller sees the enclosing row for exposure and
 the replayed child owner for an inner source check. -/
 private theorem scoredTerminalOrdinal_guard_owner (q : Query K) (outer : Bool)
@@ -14951,6 +15054,36 @@ local notation "sharedReplay" =>
   scoredTerminalOrdinalWaiting encVertexMemory e F tally sharedOrdinal
     sharedOrdinalContext sharedOrdinalSpace numericCap numericCapSpace place placeSpace
     forward p rounds N depth hN hdepth classify θ b precision
+
+/-- Forward and inverse selector subcalls reconstruct the selected row on the
+arithmetic stack before applying the active ordinal-group request. -/
+theorem scoredTerminalShared_selector_owner (request : TerminalRequest K) (k : State K)
+    (selector : (sharedTerminal).Frame) (waiting : List (sharedTerminal).Frame) (a : α)
+    (replay : Context.ScopeReplay p rounds N
+      (fun frames a => arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))
+      (fun r => (.inl (.inl r), none)))
+    (tag : selector.1 = .inr (.inl request)) (selected : selectionState request = some k)
+    {owner : Context m}
+    (recovered : TerminalFrame.replay p rounds N
+      ((sharedTerminal).par ((.inr (.inl .idle), waiting), a)).contour.1
+      (k.records.map SourceRecord.terminal) = some owner) :
+    let lower := sharedReplay (selector :: waiting)
+    arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)),
+      OrdinalStack.sharedWaiting m p.walk capacity N init initSpace arithmetic arithmeticContext
+        arithmeticContextSpace lower), a)) = owner := by
+  intro lower
+  have ordinalReplay := OrdinalStack.sharedSystem_scopeReplay m p.walk capacity N
+    init initSpace arithmetic arithmeticContext arithmeticContextSpace p rounds replay
+  have entered := scoredTerminalOrdinal_selector_owner encVertexMemory e F tally
+    sharedOrdinal sharedOrdinalContext sharedOrdinalSpace numericCap numericCapSpace place
+    placeSpace forward p rounds N depth hN hdepth classify θ b precision request k
+    selector waiting a ordinalReplay tag selected recovered
+  have idle := OrdinalStack.sharedSystem_idle_parameters m p.walk capacity N
+    init initSpace arithmetic arithmeticContext arithmeticContextSpace a lower
+  change arithmeticContext ((sharedOrdinal).par ((.inr (.inl none), lower), a)).2 =
+    owner at entered
+  rw [idle] at entered
+  exact entered
 
 /-- Exposure replays the enclosing row. An inner ordinal check replays the
 checked child owner. Both recover the ordinary context before the active group request. -/
@@ -15166,6 +15299,129 @@ theorem scoredTerminalOrdinal_group_calls :
       rw [ite_eq_left valid] at h
       exact h
   exact ⟨run.1, lift a trail request word fits run.2⟩
+
+/-- A forward or inverse selector's group subcall counts retained candidates
+in the recovered row. Selecting a root port only changes the lookup ordinal.
+The native scan sees the candidate from its own request and preserves the
+word, cursor, and catalytic memory. -/
+theorem scoredTerminalShared_selector_ordinal_calls :
+    let sysHere := (sharedTerminal).withRequestTrace
+    ∃ G D B : ℕ, 0 < D ∧ 0 < B ∧ ∀ (a : α) (X : arithmetic.Meaning a),
+      (∀ r, X.Occurs r → ∀ k, X.kind r = some k → ∀ s, X.Inv s → ∃ t,
+        (arithmetic.proc k).RunsTo r (fun q => X.value (X.step r q))
+          ((arithmetic.proc k).start r, none) s t) →
+      ∀ {AnswerOk : (StackReply ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕
+        OrdinalStack.Reply capacity) K ⊕ Option (ℕ ⊕ TerminalState K)) → Prop},
+      (∀ r, X.Occurs r → ∀ s, X.Inv s →
+        AnswerOk (.inl (.inl (.inr (.inr (.inr (X.value r s).1)))))) →
+      (∀ address : TerminalFrame.OrdinalRequest, ∀ frames : List arithmetic.Frame,
+        arithmeticContext (arithmetic.par ((.inl (.inl (.ordinalGroup address)), frames), a)) =
+          address.groupContext
+            (arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))) →
+      Context.ScopeReplay p rounds N
+        (fun frames a =>
+          arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))
+        (fun r => (.inl (.inl r), none)) →
+      ∀ (req : TerminalRequest K) (k : State K)
+        (selector : sysHere.Frame) (waiting : List sysHere.Frame)
+        (address : Option TerminalFrame.OrdinalRequest)
+        {owner : Context m} {row : KeptVisitInput}
+        (keep : ℕ → ℕ → Bool) (word cursor : ℕ) (memory : VertexMemory)
+        (budget W W₀ : ℕ),
+      let trail := selector :: waiting
+      let root := ((sharedTerminal).par ((.inr (.inl .idle), waiting), a)).contour.1
+      let lower := sharedReplay trail
+      let arithmeticHistory := OrdinalStack.sharedWaiting m p.walk capacity N init initSpace
+        arithmetic arithmeticContext arithmeticContextSpace lower
+      let request : OrdinalStack.Request capacity := .inr (.inl address)
+      let state := (cursor, memory)
+      let answer := TerminalFrame.ordinalRetentionReply m p.walk capacity N row
+        (fun req i live => (i.elim false (keep (row.producingGroup - req.lag)), live))
+        address state
+      let result : OrdinalStack.Reply capacity := .inr (.inl answer.1)
+      let charge := address.elim 0 fun addr =>
+        2 * (OrdinalStack.encRequest capacity request).length +
+          G * (addr.replay row).slack + D * budget
+      let innerSpace := address.elim W₀ fun _ => D * (X.W + 1)
+      selector.1 = .inr (.inl req) → selectionState req = some k →
+      TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
+      (k.selectionContext owner).query = some row →
+      (address = none →
+        ((sharedOrdinal).encFrame (.inr (.inl none), none)).length ≤ W₀ ∧
+        (ContributionStack.encState state).length ≤ W₀) →
+      (∀ addr, address = some addr →
+        let group := addr.replay row
+        let probeHistory := (.inl (.inl (.ordinalGroup addr)), none) :: arithmeticHistory
+        addr.lag ≤ row.producingGroup ∧
+        group.validCandidate m p.walk capacity N = true ∧
+        charge + 1 ≤ D * (X.W + 1) ∧ X.Inv state ∧
+        ∀ i : Option ℕ, (i.elim True fun i =>
+            i < descriptorCandidateCount m p.walk capacity N (groups group.budget)
+              group.producingGroup) →
+          let par := arithmetic.par ((keepProbe i, probeHistory), a)
+          X.Legal par ∧ X.need par ≤ budget ∧
+            X.value par state = (.inl (.inr (.inr (i.elim false (keep group.producingGroup)))),
+              state)) →
+      B * (innerSpace + 1) + 2 * (encNat word).length + 1 ≤ W →
+      AnswerOk (.inl (.inl (.inr result))) →
+      answer.2 = state ∧ Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory)
+        a W trail (((.inl (.inl (scoredOrdinalCall request)), none), none), (word, state))
+        (B * charge) (.inl (.inl (.inr result)), word, state) AnswerOk := by
+  intro sysHere
+  obtain ⟨G, D, B, D_pos, B_pos, groupRun⟩ :=
+    scoredTerminalOrdinal_group_calls e F tally arithmetic arithmeticContext
+      arithmeticContextSpace init initSpace numericCap numericCapSpace place placeSpace
+      forward p rounds N depth hN hdepth classify θ b precision
+  refine ⟨G, D, B, D_pos, B_pos, ?_⟩
+  intro a X hX AnswerOk admit activeGroup replay req k selector waiting address owner row keep
+    word cursor memory budget W W₀ trail root lower arithmeticHistory request state answer
+    result charge innerSpace tag selected recovered query empty fitsSelected fits accepted
+  obtain ⟨inputRow, ownerRow, budgetEq, groupEq⟩ := k.selectionContext_query query
+  have scope := scoredTerminalShared_selector_owner e F tally arithmetic arithmeticContext
+    arithmeticContextSpace init initSpace numericCap numericCapSpace place placeSpace
+    forward p rounds N depth hN hdepth classify θ b precision req k selector waiting a
+    replay tag selected recovered
+  have replayEq (r : TerminalFrame.OrdinalRequest) : r.replay row = r.replay inputRow.query :=
+    TerminalFrame.OrdinalRequest.replay_congr _ budgetEq groupEq
+  have resultEq :
+      answer = TerminalFrame.ordinalRetentionReply m p.walk capacity N inputRow.query
+        (fun req i live => (i.elim false (keep (inputRow.query.producingGroup - req.lag)), live))
+        address state := by
+    cases address with
+    | none => rfl
+    | some r =>
+      dsimp only [answer, TerminalFrame.ordinalRetentionReply, Option.elim_some]
+      rw [replayEq, groupEq]
+  have admitResult := accepted
+  dsimp only [result] at admitResult
+  rw [resultEq] at admitResult
+  obtain ⟨restores, run⟩ := groupRun a X hX admit activeGroup trail address keep word cursor memory
+    budget W W₀ scope ownerRow empty
+    (fun addr chosen => by
+      obtain ⟨lag, valid, room, live, answers⟩ := fitsSelected addr chosen
+      rw [groupEq] at lag
+      rw [replayEq] at valid
+      refine ⟨lag, valid, ?_, live, ?_⟩
+      · rw [chosen, Option.elim_some, ← replayEq]
+        dsimp only [charge, request] at room
+        rw [chosen, Option.elim_some] at room
+        exact room
+      · rw [← replayEq]
+        exact answers)
+    fits admitResult
+  refine ⟨(congrArg Prod.snd resultEq).trans restores, ?_⟩
+  have chargeEq : address.elim 0 (fun addr =>
+      2 * (OrdinalStack.encRequest capacity request).length +
+        G * (addr.replay inputRow.query).slack + D * budget) = charge := by
+    cases address with
+    | none => rfl
+    | some r =>
+      dsimp only [charge, Option.elim_some]
+      rw [replayEq]
+  rw [chargeEq] at run
+  dsimp only [result]
+  rw [resultEq]
+  exact run
 
 local notation "sharedRow" =>
   RowOutputStack.system (e := e) sharedOrdinal numericCap numericCapSpace

@@ -204,6 +204,13 @@ enc_structure encOrdinalRequest : OrdinalRequest where
 def OrdinalRequest.replay (r : OrdinalRequest) (q : KeptVisitInput) : KeptVisitInput :=
   ⟨q.budget, q.producingGroup - r.lag, r.candidate⟩
 
+/-- The active group request installs its own candidate. Only the budget and
+producing group of the incoming query affect replay. -/
+theorem OrdinalRequest.replay_congr (r : OrdinalRequest) {q q' : KeptVisitInput}
+    (budget : q.budget = q'.budget) (group : q.producingGroup = q'.producingGroup) :
+    r.replay q = r.replay q' := by
+  simp [OrdinalRequest.replay, budget, group]
+
 /-- Replaying an ordinal request charges the earlier producing group's slack. -/
 theorem OrdinalRequest.replay_slack (r : OrdinalRequest) (q : KeptVisitInput) :
     (r.replay q).slack = dyadicSlack (groups q.budget) (q.producingGroup - r.lag) := by
