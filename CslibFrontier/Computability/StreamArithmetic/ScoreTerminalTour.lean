@@ -1935,6 +1935,16 @@ noncomputable def tallyFrameWithReplay
     (systemWithReplay hplace hdigit hother init hinit select hselect tally).Frame :=
   (.inl none, some ⟨false, z⟩)
 
+/-- Suspend an inverse probe at its incoming request and phase under precision replay. -/
+noncomputable def probeFrameWithReplay
+    (select : Par × Option ℕ → Par)
+    (hselect : ComputableInSpace select (encPrecisionSelection encP) encP
+      fun x => (encPrecisionSelection encP x).length)
+    (tally : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK))
+    (q : Request κ ι) (phase : Bool) :
+    (systemWithReplay hplace hdigit hother init hinit select hselect tally).Frame :=
+  (.inr (.inl q), some ⟨true, phase⟩)
+
 /-- The dispatcher selects the same replayed precision for each active tour controller. -/
 theorem systemWithReplay_parameters
     (select : Par × Option ℕ → Par)
@@ -1984,7 +1994,8 @@ noncomputable def tallyFrame (z : tally.Z) : (sys).Frame :=
 
 /-- Suspend the inverse probe with its incoming request and one phase bit. -/
 noncomputable def probeFrame (q : Request κ ι) (phase : Bool) : (sys).Frame :=
-  (.inr (.inl q), some ⟨true, phase⟩)
+  probeFrameWithReplay hplace hdigit hother init hinit Prod.fst (fst encP (encOption encNat))
+    tally q phase
 
 local notation "savedTally" => tallyFrame hplace hdigit hother hinit tally
 local notation "savedProbe" => probeFrame hplace hdigit hother hinit tally

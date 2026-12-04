@@ -390,8 +390,9 @@ def replayedProbeFrame (q : ScoreQuery K) (phase : Bool) : (replayed).Frame := b
   unfold scoredSystemWithReplay
   exact embedTourFrame replayedTally row walk N classify θ b precision rowContext
     (place ∘ Prod.fst) hcontext (replayPlace_space (K := K) place hplace)
-    (ScoreTerminalTour.RoutedTally.probeFrame (readAt := zeroRead) (other := otherLeaf)
-      hplace (budget_const zeroDig) (otherLeaf_space other hother) hinit tally q phase)
+    (ScoreTerminalTour.RoutedTally.probeFrameWithReplay (readAt := zeroRead) (other := otherLeaf)
+      hplace (budget_const zeroDig) (otherLeaf_space other hother) init hinit select hselect
+      tally q phase)
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- Run a tour query on the scored evaluator. Pending inverse reads use the
