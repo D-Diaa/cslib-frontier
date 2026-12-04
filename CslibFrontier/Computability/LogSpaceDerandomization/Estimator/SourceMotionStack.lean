@@ -2766,6 +2766,27 @@ private theorem selection_validCompletion {k : State K} {owner : Context m}
   | entered =>
     exact TerminalTour.validCompletion_of_replay p rounds N root hr hq hf
 
+private theorem selection_validCompletion_of_run {S : Type} (k : State K)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) {f : TerminalFrame}
+    (h : (((selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).script
+      (k, k.selectionQuery p rounds N root)).run reply s).1 = some f) :
+    TerminalTour.validCompletion p rounds N root (k.records.map SourceRecord.terminal) f = true
+      := by
+  rw [selectionAddressProc_run] at h
+  change ((k.selectionQuery p rounds N root).elim (none, s) _).1 = some f at h
+  unfold State.selectionQuery at h
+  rcases hr : TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)
+    with _ | owner
+  · rw [hr] at h
+    cases h
+  · rw [hr, Option.bind_some] at h
+    rcases hq : (k.selectionContext owner).query with _ | q
+    · rw [hq] at h
+      cases h
+    · rw [hq, Option.elim_some] at h
+      exact selection_validCompletion p rounds N root hr hq
+        (TerminalFrame.resolveKeptProc_run_mem_candidates m p.walk capacity N q _ s h)
+
 /-- The native forward selection follows the active terminal graph if the
 ordinal subcalls return the resolved descriptor at the live source and the
 guarded motion subcalls supply their specified replies. A missing selection
@@ -2832,25 +2853,15 @@ theorem forwardSelectionOnStack_runsTo {C : Type} (k : State K)
       step, hr', finishSelection]
   · have hr' : TerminalFrame.replay p rounds N root
         (k.records.map SourceRecord.terminal) = some owner := hr
-    have lookupOwner := hlookup owner hr'
     rcases hf : selected resolve k owner x with _ | f
     · simp [found, hr, hf, out, terminalResult, terminalGraph, terminalStep, exactSelection, graph,
         step, hr', finishSelection]
-    · have hselected : resolve (k.selectionContext owner) x = some f := hf
-      have hquery : ∃ q, (k.selectionContext owner).query = some q ∧
-          f ∈ TerminalFrame.candidates m p.walk N q := by
-        cases hq : (k.selectionContext owner).query with
-        | none =>
-          simp only [hq, Option.elim_none, hselected] at lookupOwner
-          cases lookupOwner
-        | some q =>
-          refine ⟨q, rfl, TerminalFrame.resolveKeptProc_run_mem_candidates
-            m p.walk capacity N q
-            (fun r s => (reply (.inl (rowCall (.inr (.inl r)))) s).map
-              (childGuardReply rowReply) id) live ?_⟩
-          simpa only [hq, Option.elim_some, hselected, live] using congrArg Prod.fst lookupOwner
-      obtain ⟨q, hq, hf'⟩ := hquery
-      have valid := selection_validCompletion p rounds N root hr' hq hf'
+    · have hresult : (((selectionAddressProc (m := m) p N
+          rowCall hcall rowReply hreply).script par).run reply live).1 = some f := by
+        rw [lookup]
+        simp only [found, hr, Option.bind_some, hf]
+      have valid := selection_validCompletion_of_run p rounds N root rowCall hcall rowReply hreply
+        k reply live hresult
       cases hk : DescriptorTerminal.kindAt m f.descriptor with
       | none =>
         simp [found, hr, hf, hk, valid, out, terminalResult, terminalGraph, terminalStep,
@@ -2868,6 +2879,613 @@ theorem forwardSelectionOnStack_runsTo {C : Type} (k : State K)
             simp [found, hr, hf, hk, out, terminalResult, terminalGraph, terminalStep,
               exactSelection, graph, step, hr', finishSelection, hm, motionOracle, entry,
               source, Option.filter_some, hg]
+
+/-- The state proposed by an inverse selector, its replayed ordinal query,
+and the exact address or entered record being tested. -/
+structure InverseSelection (K : ℕ) where
+  /-- The source state to recheck. -/
+  previous : State K
+  /-- The query recomputed from that source state's enclosing trail. -/
+  query : Option KeptVisitInput
+  /-- The exact leaf or the entered record with its saved return token. -/
+  guess : TerminalFrame ⊕ SourceRecord K
+
+/-- Frame the previous state and optional query before the tagged descriptor. -/
+enc_structure encInverseSelection : InverseSelection K where
+  previous : (encState K), query : (encOption encKeptVisitInput),
+  guess : (encSum encTerminalFrame (encSourceRecord (K := K)))
+
+private def InverseSelection.site (a : InverseSelection K) : State K × Option KeptVisitInput :=
+  (a.previous, a.query)
+
+private def InverseSelection.motionQuery (a : InverseSelection K) (forward : Bool) : Query K :=
+  match a.guess with
+  | .inl _ => .nop
+  | .inr r =>
+    if forward then scopedEntryQuery r.terminal (a.previous.records.map SourceRecord.terminal)
+      r.incoming else returnStackQuery r a.previous.records
+
+private abbrev encInverseGuess (K : ℕ) :=
+  encSum encTerminalFrame (encSourceRecord (K := K))
+
+private def inverseTrial : TerminalState K → Option
+    (List (SourceRecord K) × (TerminalFrame ⊕ SourceRecord K))
+  | .exact records f => some (records, .inl f)
+  | .select (.entered r older) => some (older, .inr r)
+  | _ => none
+
+private def inverseSite :
+    TerminalRequest K → Option (State K × (TerminalFrame ⊕ SourceRecord K))
+  | .back node (.select token) => (inverseTrial node).bind fun (records, guess) =>
+    (predecessor records token).map fun k => (k, guess)
+  | _ => none
+
+/-- Interpret the proposed source of a backward selection. Root predecessors
+must name a finite port. A recursive predecessor already owns its ordinal. -/
+def inverseSelectionAt (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (request : TerminalRequest K) : Option (InverseSelection K) :=
+  (inverseSite request).map fun (k, guess) => ⟨k, k.selectionQuery p rounds N root, guess⟩
+
+private theorem predecessor_inSpace (K : ℕ) :
+    let e := encPair (encPendingSource K) (encTerminalToken K)
+    ComputableInSpace (fun x => predecessor x.1 x.2) e (encOption (encState K))
+      fun x => (e x).length := by
+  intro e
+  let en := encPendingSource K
+  let et := encTerminalToken K
+  let ef := encFinite (Fin K)
+  have f := budget_id (enc := ef) (.refl _)
+  have start := (encState_start_inSpace K f).weaken
+    (show _ ≼ (fun x => (ef x).length) from ⟨4, fun _ => by dsimp [ef]; omega⟩)
+  have marked := budget_comp_linear (optionElim none (budget_optionSome start)) (snd en et)
+  have rs := fst en et
+  have r := budget_headD (⟨⟨0, 0⟩, none⟩ : SourceRecord K) rs
+  have entered := (encState_entered_inSpace K r (budget_tail rs)).weaken
+    (show _ ≼ (fun x => (encPair en et x).length) from ⟨4, fun _ => by dsimp only; omega⟩)
+  refine (budget_ite (budget_isEmpty rs) marked
+    (budget_ite (budget_optionIsSome (snd en et)) (budget_const none)
+      (budget_optionSome entered))).of_enc_eq ?_
+  rintro ⟨_ | ⟨_, _⟩, _ | _⟩ <;> rfl
+
+private theorem inverseTrial_inSpace (K : ℕ) :
+    let en := encTerminalState K
+    let out := encOption (encPair (encPendingSource K) (encInverseGuess K))
+    ComputableInSpace inverseTrial en out fun n => (en n).length := by
+  intro en out
+  have leaf := encTerminalState_exact_field1?_inSpace K
+  have old := budget_optionGetD [] (encTerminalState_exact_field0?_inSpace K)
+  have exactTrial := budget_optionSome
+    (budget_prod old (budget_sumInl (encC := encSourceRecord (K := K))
+      (budget_optionGetD ⟨0, 0⟩ leaf)))
+  have sel := encTerminalState_select_field0?_inSpace K
+  have head := budget_comp_linear (optionElim none (encState_entered_field0?_inSpace K)) sel
+  have outer := budget_comp_linear (optionElim none (encState_entered_field1?_inSpace K)) sel
+  have recursive := budget_optionSome (budget_prod (budget_optionGetD [] outer)
+    (budget_sumInr (encB := encTerminalFrame) (budget_optionGetD ⟨⟨0, 0⟩, none⟩ head)))
+  refine (budget_ite (budget_optionIsSome leaf) exactTrial
+    (budget_ite (budget_optionIsSome head) recursive (budget_const none))).of_enc_eq ?_
+  intro n
+  cases n with
+  | select k => cases k <;> rfl
+  | _ => rfl
+
+private theorem inverseSite_inSpace (K : ℕ) :
+    let en := encTerminalRequest K
+    let out := encOption (encPair (encState K) (encInverseGuess K))
+    ComputableInSpace inverseSite en out fun q => (en q).length := by
+  intro en out
+  have candidate := encTerminalRequest_back_field1?_inSpace K
+  have token := budget_comp_linear
+    (optionElim none (encTerminalIndex_select_field0?_inSpace K)) candidate
+  have trial := budget_comp_linear (optionElim none (inverseTrial_inSpace K))
+    (encTerminalRequest_back_field0?_inSpace K)
+  have args := budget_optionGetD ([], .inl ⟨0, 0⟩) trial
+  have prev := budget_comp_linear (predecessor_inSpace K)
+    (budget_prod args.fst' (budget_optionGetD none token))
+  let fallback : State K := .entered ⟨⟨0, 0⟩, none⟩ []
+  have check := budget_boolAnd (budget_optionIsSome token)
+    (budget_boolAnd (budget_optionIsSome trial) (budget_optionIsSome prev))
+  refine (budget_ite check (budget_optionSome (budget_prod (budget_optionGetD fallback prev)
+    args.snd')) (budget_const none)).of_enc_eq ?_
+  intro q
+  rcases q with _ | _ | ⟨node, ind⟩
+  · rfl
+  · rfl
+  · rcases ind with token | ⟨_, _⟩
+    · cases h : inverseTrial node with
+      | none => simp [out, inverseSite, h, encTerminalRequest_back_field0?,
+          encTerminalRequest_back_field1?, encTerminalIndex_select_field0?]
+      | some x =>
+        obtain ⟨records, guess⟩ := x
+        cases pr : predecessor records token <;> simp [out, inverseSite, h, pr,
+          encTerminalRequest_back_field0?, encTerminalRequest_back_field1?,
+          encTerminalIndex_select_field0?]
+    · rfl
+
+/-- Decode a backward contour request, including replaying the proposed
+predecessor's query. A malformed selector returns no procedure parameters. -/
+theorem budget_inverseSelectionAt {X : Type} {eX : X ↪ List Bool} {B : X → ℕ}
+    (depth : ℕ) {init : X → Context m} {request : X → TerminalRequest K}
+    (hc : ComputableInSpace init eX encContext B)
+    (hq : ComputableInSpace request eX (encTerminalRequest K) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+    (hkind : ∀ a, ∀ row ∈ (init a).row, row.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => inverseSelectionAt p rounds N (init x) (request x)) eX
+      (encOption encInverseSelection) B := by
+  have site := budget_comp_linear (inverseSite_inSpace K) hq
+  let fallback : State K := .entered ⟨⟨0, 0⟩, none⟩ []
+  have args := budget_optionGetD (fallback, .inl ⟨0, 0⟩) site
+  have query := budget_selectionQuery p rounds N depth hc args.fst' hN hdepth henv hgroup hkind
+  have out := encInverseSelection_mk_budget args.fst' query args.snd'
+  refine (budget_ite (budget_optionIsSome site) (budget_optionSome out)
+    (budget_const none)).of_enc_eq ?_
+  intro x
+  unfold inverseSelectionAt
+  rcases inverseSite (request x) with _ | ⟨k, guess⟩ <;> rfl
+
+private theorem inverseMotionQuery_inSpace (K : ℕ) (forward : Bool) :
+    let enInv := encInverseSelection (K := K)
+    ComputableInSpace (fun x => x.motionQuery forward) enInv (encQuery K)
+      fun x => (enInv x).length := by
+  intro enInv
+  let en := encState K
+  let er' := encSourceRecord (K := K)
+  let pair := encPair en er'
+  have history := budget_comp_linear (stateRecords_inSpace K) (fst en er')
+  have r := snd en er'
+  have forwardQuery := budget_comp_linear (scopedEntryQuery_inSpace K)
+    (budget_prod (budget_prod (encSourceRecord_terminal_budget r)
+      (budget_listMap (encSourceRecord_terminal_budget (budget_id (.refl _))) history))
+      (encSourceRecord_incoming_budget r))
+  have inverseQuery := budget_comp_linear (returnStackQuery_inSpace K) (budget_prod r history)
+  have ask := budget_ite (budget_const (encIn := pair) forward) forwardQuery inverseQuery
+  let input := budget_id (enc := enInv) (.refl _)
+  refine (budget_comp_linear
+    (sumElimSnd (budget_const (encIn := encPair en encTerminalFrame) .nop) ask)
+    (budget_prod (encInverseSelection_previous_budget input)
+      (encInverseSelection_guess_budget input))).of_enc_eq ?_
+  rintro ⟨k, q, f | r⟩ <;> cases forward <;> rfl
+
+private theorem inverseIsRecursive_inSpace (K : ℕ) :
+    let enInv := encInverseSelection (K := K)
+    ComputableInSpace (fun x => x.guess.isRight) enInv encBool fun x => (enInv x).length := by
+  intro enInv
+  let tag := encSum encTerminalFrame (encSourceRecord (K := K))
+  have read : ComputableInSpace Sum.isRight tag encBool fun x => (tag x).length := by
+    refine (sumElim (encE := encBool) (budget_const false) (budget_const true)).of_enc_eq ?_
+    rintro (_ | _) <;> rfl
+  exact budget_comp_linear read
+    (encInverseSelection_guess_budget (budget_id (enc := enInv) (.refl _)))
+
+private def inverseChecks (a : InverseSelection K) (f : Option TerminalFrame) : Bool :=
+  match a.guess with
+  | .inl leaf => decide (f = some leaf) && !(DescriptorTerminal.kindAt m leaf.descriptor).isSome
+  | .inr r => decide (f = some r.terminal)
+
+private theorem inverseChecks_inSpace (m K : ℕ) :
+    let enInv := encPair (encInverseSelection (K := K)) (encOption encTerminalFrame)
+    ComputableInSpace (fun x => inverseChecks (m := m) x.1 x.2)
+      enInv encBool fun x => (enInv x).length := by
+  intro enInv
+  let ef := encOption encTerminalFrame
+  let er' := encSourceRecord (K := K)
+  have f := snd ef encTerminalFrame
+  have cmp := budget_decideEq (fst ef encTerminalFrame) (budget_optionSome f)
+  have exactKind := budget_boolNot (budget_optionIsSome (budget_comp_linear
+    (DescriptorTerminal.kindAt_inSpace m) (encTerminalFrame_descriptor_budget f)))
+  have exact := budget_boolAnd cmp exactKind
+  have recursive := budget_decideEq (fst ef er')
+    (budget_optionSome (encSourceRecord_terminal_budget (snd ef er')))
+  refine (budget_comp_linear (sumElimSnd exact recursive)
+    (budget_prod (snd (encInverseSelection (K := K)) ef)
+      (encInverseSelection_guess_budget (fst (encInverseSelection (K := K)) ef)))).of_enc_eq ?_
+  rintro ⟨⟨k, q, leaf | r⟩, f⟩ <;> rfl
+
+private def recoverSelectionProc :
+    Proc (encInverseSelection (K := K)) (encCall eq K) (encStackReply eb K) encBool :=
+  let enInv := encInverseSelection (K := K)
+  let ea := encStackReply eb K
+  let read := budget_comp_linear (decodeMotion_inSpace (eb := eb) (K := K)) (snd enInv ea)
+  let success := budget_optionIsSome (budget_comp_linear (Tour.answerNode_inSpace (encNode K))
+    (budget_optionSome read))
+  let call : Proc enInv (encCall eq K) ea encBool :=
+    Proc.ask (fun a => sourceCall (a.motionQuery false))
+    (fun x => (Tour.answerNode (some (decodeMotion x.2))).isSome)
+    (budget_sumInr (budget_sumInl (inverseMotionQuery_inSpace K false))) success
+  call.guard true (inverseIsRecursive_inSpace K)
+
+private def finishInverseProc :
+    Proc (encPair (encInverseSelection (K := K)) (encOption encTerminalFrame))
+      (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
+  let enInv := encInverseSelection (K := K)
+  let ef := encOption encTerminalFrame
+  let par := encPair enInv ef
+  let check := inverseChecks_inSpace m K
+  let rollback := budget_boolAnd (budget_comp_linear (inverseIsRecursive_inSpace K) (fst enInv ef))
+    (budget_boolNot check)
+  let ask := budget_sumInr (budget_sumInl (budget_comp_linear
+    (inverseMotionQuery_inSpace K true) (fst enInv ef)))
+  let restore : Proc par (encCall eq K) (encStackReply eb K) encUnit :=
+    (Proc.ask (fun x => sourceCall (x.1.motionQuery true)) (fun _ => ())
+      ask (budget_const ())).guard () rollback
+  let saved := fst par encUnit
+  let accepted := budget_comp_linear check saved
+  let prev := encInverseSelection_previous_budget saved.fst'
+  let node := (encTerminalState_select_inSpace K prev).weaken
+    (show _ ≼ (fun x => (encPair par encUnit x).length) from ⟨4, fun _ => by dsimp; omega⟩)
+  let answer := budget_ite accepted (budget_optionSome (budget_sumInr (encB := encNat) node))
+    (budget_const none)
+  restore.map (fun x => if inverseChecks (m := m) x.1.1 x.1.2 then
+    some (.inr (.select x.1.1.previous)) else none) answer
+
+private def verifyInverseProc :
+    Proc (encInverseSelection (K := K)) (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
+  let h := budget_id (enc := encInverseSelection (K := K)) (.refl _)
+  let site := (budget_prod (encInverseSelection_previous_budget h)
+    (encInverseSelection_query_budget h)).of_enc_eq (g := InverseSelection.site) fun _ => rfl
+  let lookup := (selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).comap
+    InverseSelection.site site
+  lookup.seq (finishInverseProc (m := m)) (sourceCall .nop)
+
+private def backwardSelectionProc :
+    Proc (encOption (encInverseSelection (K := K))) (encCall eq K) (encStackReply eb K)
+      (encTerminalAnswer K) :=
+  let enInv := encInverseSelection (K := K)
+  let branch := (verifyInverseProc (m := m) p N rowCall hcall rowReply hreply).comap Prod.fst
+    (fst enInv encBool)
+  let checked := (recoverSelectionProc (K := K)).seq
+    (branch.guard none (snd enInv encBool)) (sourceCall .nop)
+  let site := budget_id (enc := encOption enInv) (.refl _)
+  let empty : InverseSelection K := ⟨.entered ⟨⟨0, 0⟩, none⟩ [], none, .inl ⟨0, 0⟩⟩
+  (checked.comap (·.getD empty) (budget_optionGetD empty site)).guard none
+    (budget_optionIsSome site)
+
+/-- Test a backward selector on the common stack. A recursive inverse first
+returns through its saved port. If the ordinal recheck rejects the recovered
+source, the same port replays the edge and restores the queried cursor. -/
+def backwardSelectionOnStack :
+    RawProc (encOption (encInverseSelection (K := K))) (encCall eq K) (encStackReply eb K)
+      (encTerminalAnswer K) :=
+  (backwardSelectionProc (m := m) p N rowCall hcall rowReply hreply).raw
+
+private theorem recoverSelectionProc_run {S : Type} (par : InverseSelection K)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) :
+    ((recoverSelectionProc (K := K) (eq := eq) (eb := eb)).script par).run reply s =
+      if par.guess.isRight then
+        let result := reply (sourceCall (par.motionQuery false)) s
+        ((Tour.answerNode (some (decodeMotion result.1))).isSome, result.2)
+      else (true, s) := by
+  dsimp only [recoverSelectionProc]
+  rw [Proc.run_guard]
+  split <;> rfl
+
+private theorem finishInverseProc_run {S : Type} (par : InverseSelection K)
+    (found : Option TerminalFrame) (reply : Call Q K → S → StackReply B K × S) (s : S) :
+    ((finishInverseProc (m := m) (K := K) (eq := eq) (eb := eb)).script
+        (par, found)).run reply s =
+      (if inverseChecks (m := m) par found then some (.inr (.select par.previous)) else none,
+        if par.guess.isRight && !(inverseChecks (m := m) par found) then
+          (reply (sourceCall (par.motionQuery true)) s).2 else s) := by
+  dsimp only [finishInverseProc]
+  rw [Proc.script_map, Script.run_bind, Proc.run_guard]
+  split <;> rfl
+
+private theorem backwardSelectionProc_run {S : Type} (par : InverseSelection K)
+    (reply : Call Q K → S → StackReply B K × S) (s : S)
+    (recovered : Bool) (atSource : S)
+    (hrecover : ((recoverSelectionProc (K := K) (eq := eq) (eb := eb)).script par).run reply s =
+      (recovered, atSource))
+    (hnoop : (reply (sourceCall (.nop : Query K)) atSource).2 = atSource) :
+    ((backwardSelectionProc (m := m) p N rowCall hcall rowReply hreply).script (some par)).run
+      reply s =
+      if recovered then
+        let found := ((selectionAddressProc (m := m) p N
+          rowCall hcall rowReply hreply).script par.site).run reply atSource
+        ((finishInverseProc (m := m) (K := K) (eq := eq) (eb := eb)).script
+          (par, found.1)).run reply (reply (sourceCall .nop) found.2).2
+      else (none, atSource) := by
+  dsimp only [backwardSelectionProc]
+  rw [Proc.run_guard]
+  simp only [Option.isSome_some, ↓reduceIte, Proc.script_comap, Option.getD_some,
+    Proc.script_seq, Proc.run_seqScript _ _ hrecover hnoop, Proc.run_guard]
+  cases recovered
+  · rfl
+  · dsimp only [verifyInverseProc]
+    rw [Proc.script_seq, Proc.seqScript, Script.run_bind, Proc.script_comap, Script.run_ask]
+
+section InverseRun
+
+variable {C : Type} (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
+  (word : ℕ) (memory : C)
+  (hlookup : ∀ (k : State K) owner x,
+    TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
+    let scope := k.selectionContext owner
+    let live := (word, x, memory)
+    let ordinal := fun r s =>
+      (reply (.inl (rowCall (.inr (.inl r)))) s).map (childGuardReply rowReply) id
+    (scope.query.elim (none, live) fun q =>
+      ((TerminalFrame.resolveKeptProc m p.walk capacity N).script q).run ordinal live) =
+      (resolve scope x, live))
+  (hmotion : ∀ q live, reply (.inr (.inl q)) live =
+    sourceStackOracle (Q := Q) (B := B)
+      (transitionReply ((SourceTour.graph p rounds N root
+        motion.left motion.back F input).guardSteps accept)) (.inr (.inl q)) live)
+
+include hlookup in
+private theorem inverseLookup_run (k : State K) (x : ℕ) :
+    let found := (TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).bind
+      fun owner => selected resolve k owner x
+    ((selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).script
+      (k, k.selectionQuery p rounds N root)).run reply (word, x, memory) =
+      (found, word, x, memory) := by
+  intro found
+  rw [selectionAddressProc_run]
+  change ((k.selectionQuery p rounds N root).elim (none, word, x, memory) _) = _
+  cases h : TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) with
+  | none => simp [State.selectionQuery, found, h]
+  | some owner => simpa [State.selectionQuery, found, h, selected] using hlookup k owner x h
+
+include hmotion in
+private theorem inverseNoop (x : ℕ) :
+    (reply (sourceCall (.nop : Query K)) (word, x, memory)).2 = (word, x, memory) := by
+  change (reply (.inr (.inl .nop)) (word, x, memory)).2 = _
+  rw [hmotion]
+  simp [sourceStackOracle, cursorOracle, transitionReply_def]
+
+private theorem inverseExactCheck_eq (k : State K) (x : ℕ) (leaf : TerminalFrame)
+    {found : Option TerminalFrame}
+    (hfound : (TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).bind
+      (fun owner => selected resolve k owner x) = found)
+    (hvalid : ∀ f ∈ found, TerminalTour.validCompletion p rounds N root
+      (k.records.map SourceRecord.terminal) f = true) :
+    inverseChecks (m := m) ⟨k, k.selectionQuery p rounds N root, .inl leaf⟩ found =
+      decide (exactSelection p rounds N root resolve k x = some leaf) := by
+  cases h : TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) with
+  | none =>
+    have hn : found = none := hfound.symm.trans (by simp [h])
+    simp [hn, inverseChecks, exactSelection, h]
+  | some owner =>
+    have hsel : selected resolve k owner x = found := by simpa [h] using hfound
+    cases found with
+    | none => simp [inverseChecks, exactSelection, h, hsel]
+    | some f =>
+      have valid := hvalid f (by simp)
+      by_cases he : f = leaf
+      · subst f
+        cases hk : DescriptorTerminal.kindAt m leaf.descriptor <;>
+          simp [inverseChecks, exactSelection, h, hsel, hk, valid]
+      · cases hk : DescriptorTerminal.kindAt m f.descriptor <;>
+          simp [inverseChecks, exactSelection, h, hsel, hk, valid, he]
+
+include hlookup hmotion in
+/-- An exact inverse rechecks the retained ordinal at the current cursor and
+returns the proposed state only when that lookup selects the same exact leaf. -/
+theorem backwardSelectionOnStack_exact_runsTo (records : List (SourceRecord K))
+    (leaf : TerminalFrame) (token : Option (Fin K)) (x : ℕ) :
+    let proc := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
+    let node := TerminalState.exact records leaf
+    let par := inverseSelectionAt p rounds N root (.back node (.select token))
+    let out := terminalResult x
+      ((terminalGraph p rounds N root resolve accept motion F input).pre (x, node) (.select token))
+    proc.RunsTo par reply (proc.start par, none) (word, x, memory)
+      (out.1, word, out.2, memory) := by
+  intro proc node par out
+  let core := backwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply
+  have runs := core.runsTo_raw par reply (word, x, memory)
+  suffices hs : (core.script par).run reply (word, x, memory) =
+      (out.1, word, out.2, memory) by rw [hs] at runs; exact runs
+  cases hp : predecessor records token with
+  | none =>
+    have site : par = none := by simp [par, node, inverseSelectionAt, inverseSite, inverseTrial, hp]
+    rw [site]
+    dsimp only [core, backwardSelectionProc]
+    rw [Proc.run_guard]
+    simp [out, node, terminalGraph, terminalPre, preExact, hp, terminalResult]
+  | some k =>
+    let query := k.selectionQuery p rounds N root
+    let site : InverseSelection K := ⟨k, query, .inl leaf⟩
+    have parameter : par = some site := by
+      simp [par, node, inverseSelectionAt, inverseSite, inverseTrial, hp, site, query]
+    have recordsEq := (predecessor_eq_some_iff.mp hp).1
+    let found := (TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).bind
+      fun owner => selected resolve k owner x
+    have look := inverseLookup_run p rounds N root resolve rowCall hcall rowReply hreply
+      reply word memory hlookup k x
+    have valid (f : TerminalFrame) (hf : f ∈ found) :
+        TerminalTour.validCompletion p rounds N root
+          (k.records.map SourceRecord.terminal) f = true := by
+      have hsome : found = some f := by simpa only [Option.mem_def] using hf
+      apply selection_validCompletion_of_run p rounds N root rowCall hcall rowReply hreply k
+        reply (word, x, memory)
+      rw [look]
+      exact hsome
+    have checks := inverseExactCheck_eq p rounds N root resolve k x leaf
+      (found := found) rfl valid
+    have recover := recoverSelectionProc_run (K := K) (eq := eq) (eb := eb) site reply
+      (word, x, memory)
+    have hrecover : ((recoverSelectionProc (K := K) (eq := eq) (eb := eb)).script site).run
+        reply (word, x, memory) = (true, word, x, memory) := recover
+    rw [parameter]
+    change ((backwardSelectionProc (m := m) p N rowCall hcall rowReply hreply).script
+      (some site)).run reply (word, x, memory) = _
+    rw [backwardSelectionProc_run p N rowCall hcall rowReply hreply site reply
+      (word, x, memory) true (word, x, memory) hrecover
+      (inverseNoop p rounds N root accept motion F input reply word memory hmotion x)]
+    simp only [↓reduceIte]
+    have lookupEq : ((selectionAddressProc (m := m) p N
+        rowCall hcall rowReply hreply).script site.site).run reply (word, x, memory) =
+        (found, word, x, memory) := look
+    rw [lookupEq, inverseNoop p rounds N root accept motion F input reply word memory hmotion,
+      finishInverseProc_run]
+    by_cases hsel : exactSelection p rounds N root resolve k x = some leaf <;>
+      simp [site, query, checks, hsel, out, node, terminalGraph, terminalPre, preExact, hp,
+        terminalResult]
+
+/-- Recover a proposed source cursor and check its guarded entry in the replayed row. -/
+@[expose] def recoverEntry (k : State K) (r : SourceRecord K) (y : ℕ) : Option ℕ :=
+  ((TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).bind
+    fun owner => r.terminal.sourceReturn p rounds N owner motion.back r.incoming y).filter
+    fun x => accept (x,
+      atSource ⟨r.terminal :: k.records.map SourceRecord.terminal, ⟨0, 0⟩⟩ [r.incoming])
+
+include hmotion in
+private theorem recoverEntry_run (k : State K) (r : SourceRecord K) (y : ℕ) :
+    let a : InverseSelection K := ⟨k, k.selectionQuery p rounds N root, .inr r⟩
+    ((recoverSelectionProc (K := K) (eq := eq) (eb := eb)).script a).run reply
+      (word, y, memory) =
+      (recoverEntry p rounds N root accept motion k r y).elim (false, word, y, memory)
+        (fun x => (true, word, x, memory)) := by
+  intro a
+  rw [recoverSelectionProc_run]
+  change ((Tour.answerNode (some (decodeMotion (reply
+    (.inr (.inl (returnStackQuery r k.records))) (word, y, memory)).1))).isSome,
+    (reply (.inr (.inl (returnStackQuery r k.records))) (word, y, memory)).2) = _
+  rw [hmotion]
+  simp only [sourceStackOracle, cursorOracle]
+  rw [returnStack_reply p rounds N root motion.left motion.back F input accept]
+  change (let result := recoverEntry p rounds N root accept motion k r y
+          let motion := result.elim (none, y) (fun x =>
+            (some (.inr (source r k.records)), x))
+          let tagged := motion.map motionReply (word, ·, memory)
+          ((Tour.answerNode (some (decodeMotion tagged.1))).isSome, tagged.2)) = _
+  cases recoverEntry p rounds N root accept motion k r y <;> rfl
+
+include hmotion in
+private theorem replayRejectedEntry (k : State K) (r : SourceRecord K) (x y : ℕ)
+    (h : recoverEntry p rounds N root accept motion k r y = some x) :
+    let a : InverseSelection K := ⟨k, k.selectionQuery p rounds N root, .inr r⟩
+    (reply (sourceCall (a.motionQuery true)) (word, x, memory)).2 = (word, y, memory) := by
+  intro a
+  obtain ⟨hmove, hguard⟩ := Option.filter_eq_some_iff.mp h
+  obtain ⟨owner, hr, hback⟩ := Option.bind_eq_some_iff.mp hmove
+  have hfwd := (TerminalFrame.sourceEntry_eq_some_iff p rounds N r.terminal owner
+    motion.left motion.back motion.left_eq_some_iff).mpr hback
+  have entry := scopedEntry_reply p rounds N root motion.left motion.back F input accept
+    r.terminal (k.records.map SourceRecord.terminal) r.incoming x
+  change accept (x, atSource
+    ⟨r.terminal :: k.records.map SourceRecord.terminal, ⟨0, 0⟩⟩ [r.incoming]) =
+      true at hguard
+  simp only [hr, Option.bind_some, hfwd, Option.filter_some, hguard, ↓reduceIte,
+    Option.any_some, beq_self_eq_true, Option.getD_some] at entry
+  change (reply (.inr (.inl (scopedEntryQuery r.terminal
+    (k.records.map SourceRecord.terminal) r.incoming))) (word, x, memory)).2 = _
+  rw [hmotion]
+  change (word, (transitionReply ((SourceTour.graph p rounds N root motion.left motion.back
+    F input).guardSteps accept)
+    (scopedEntryQuery r.terminal (k.records.map SourceRecord.terminal) r.incoming) x).2,
+    memory) = _
+  rw [congrArg Prod.snd entry]
+
+/-- An entered node's backward edge requires both the guarded return and an
+ordinal lookup that selects the same record at the recovered cursor. -/
+theorem terminalGraph_pre_entered (k : State K) (r : SourceRecord K)
+    (older : List (SourceRecord K)) (token : Option (Fin K)) (y : ℕ)
+    (hsite : inverseSelectionAt p rounds N root
+      (.back (.select (.entered r older)) (.select token)) =
+        some ⟨k, k.selectionQuery p rounds N root, .inr r⟩) :
+    (terminalGraph p rounds N root resolve accept motion F input).pre
+      (y, .select (.entered r older)) (.select token) =
+      (recoverEntry p rounds N root accept motion k r y).bind fun x =>
+        let f := (TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).bind
+          fun owner => resolve (k.selectionContext owner) x
+        if f = some r.terminal then some (x, .select k) else none := by
+  have hp : predecessor older token = some k := by
+    cases hs : predecessor older token with
+    | none => simp [inverseSelectionAt, inverseSite, inverseTrial, hs] at hsite
+    | some prev =>
+      let candidate : InverseSelection K := ⟨prev, prev.selectionQuery p rounds N root, .inr r⟩
+      have he : some candidate = some ⟨k, k.selectionQuery p rounds N root, .inr r⟩ := by
+        simpa [inverseSelectionAt, inverseSite, inverseTrial, hs, candidate] using hsite
+      exact congrArg some (congrArg InverseSelection.previous (Option.some.inj he))
+  have hrecords := (predecessor_eq_some_iff.mp hp).1
+  rw [hrecords] at hp
+  simp only [terminalGraph, terminalPre, graph, pre, recoverEntry, hrecords, hp, selected]
+  cases hr : TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) with
+  | none => rfl
+  | some owner =>
+    cases hback : r.terminal.sourceReturn p rounds N owner motion.back r.incoming y with
+    | none => simp [hback]
+    | some x =>
+      by_cases good : accept (x, source r k.records) = true <;>
+        simp only [source] at good <;> simp [hback, good, Option.filter_some, source]
+
+include hlookup hmotion in
+/-- A recursive inverse returns through the saved port, then rechecks the
+ordinal at the recovered cursor. If the ordinal no longer selects the same
+descriptor, replaying the guarded entry restores the cursor from before the probe. -/
+theorem backwardSelectionOnStack_entry_runsTo (r : SourceRecord K)
+    (older : List (SourceRecord K)) (token : Option (Fin K)) (y : ℕ) :
+    let proc := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
+    let node := TerminalState.select (.entered r older)
+    let par := inverseSelectionAt p rounds N root (.back node (.select token))
+    let out := terminalResult y
+      ((terminalGraph p rounds N root resolve accept motion F input).pre (y, node) (.select token))
+    proc.RunsTo par reply (proc.start par, none) (word, y, memory)
+      (out.1, word, out.2, memory) := by
+  intro proc node par out
+  let core := backwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply
+  have runs := core.runsTo_raw par reply (word, y, memory)
+  suffices hs : (core.script par).run reply (word, y, memory) =
+      (out.1, word, out.2, memory) by rw [hs] at runs; exact runs
+  cases hp : predecessor older token with
+  | none =>
+    have site : par = none := by simp [par, node, inverseSelectionAt, inverseSite, inverseTrial, hp]
+    rw [site]
+    dsimp only [core, backwardSelectionProc]
+    rw [Proc.run_guard]
+    simp [out, node, terminalGraph, terminalPre, graph, pre, hp, terminalResult]
+  | some k =>
+    let site : InverseSelection K := ⟨k, k.selectionQuery p rounds N root, .inr r⟩
+    have parameter : par = some site := by
+      simp [par, node, inverseSelectionAt, inverseSite, inverseTrial, hp, site]
+    have recover := recoverEntry_run (eq := eq) (eb := eb)
+      p rounds N root accept motion F input reply word memory
+      hmotion k r y
+    have edge := terminalGraph_pre_entered p rounds N root resolve accept motion F input k r older
+      token y parameter
+    rw [parameter]
+    change ((backwardSelectionProc (m := m) p N rowCall hcall rowReply hreply).script
+      (some site)).run reply (word, y, memory) = _
+    rcases hr : recoverEntry p rounds N root accept motion k r y with _ | x
+    · have hrecover : ((recoverSelectionProc (K := K) (eq := eq) (eb := eb)).script site).run
+          reply (word, y, memory) = (false, word, y, memory) := by
+        simpa only [hr, Option.elim_none] using recover
+      rw [backwardSelectionProc_run p N rowCall hcall rowReply hreply site reply
+        (word, y, memory) false (word, y, memory) hrecover
+        (inverseNoop p rounds N root accept motion F input reply word memory hmotion y)]
+      simp [out, node, edge, hr, terminalResult]
+    · have hrecover : ((recoverSelectionProc (K := K) (eq := eq) (eb := eb)).script site).run
+          reply (word, y, memory) = (true, word, x, memory) := by
+        simpa only [hr, Option.elim_some] using recover
+      let found := (TerminalFrame.replay p rounds N root
+        (k.records.map SourceRecord.terminal)).bind fun owner => selected resolve k owner x
+      have lookup : ((selectionAddressProc (m := m) p N
+          rowCall hcall rowReply hreply).script site.site).run reply (word, x, memory) =
+          (found, word, x, memory) :=
+        inverseLookup_run p rounds N root resolve rowCall hcall rowReply hreply
+          reply word memory hlookup k x
+      have noop := inverseNoop p rounds N root accept motion F input reply word memory hmotion x
+      rw [backwardSelectionProc_run p N rowCall hcall rowReply hreply site reply
+        (word, y, memory) true (word, x, memory) hrecover noop]
+      simp only [↓reduceIte]
+      rw [lookup, noop, finishInverseProc_run]
+      by_cases check : found = some r.terminal
+      · have hcheck : (TerminalFrame.replay p rounds N root
+            (k.records.map SourceRecord.terminal)).bind
+            (fun owner => resolve (k.selectionContext owner) x) = some r.terminal := check
+        simp [site, inverseChecks, check, out, node, edge, hr, terminalResult, hcheck]
+      · have replay := replayRejectedEntry p rounds N root accept motion F input
+          reply word memory hmotion k r x y hr
+        have hcheck : ¬ (TerminalFrame.replay p rounds N root
+            (k.records.map SourceRecord.terminal)).bind
+            (fun owner => resolve (k.selectionContext owner) x) = some r.terminal := check
+        simp only [site, inverseChecks, check, decide_false, Bool.not_false, Sum.isRight,
+          Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+        rw [replay]
+        simp [out, node, edge, hr, terminalResult, hcheck]
+
+end InverseRun
 
 end ForwardSelection
 

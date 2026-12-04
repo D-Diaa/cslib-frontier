@@ -11064,7 +11064,8 @@ def scopedEntryQuery (f : TerminalFrame) (older : List TerminalFrame)
 /-- Frame the selected record before the list of enclosing records, innermost first. -/
 abbrev encScopedEntryInput := encPair encTerminalFrame (encList encTerminalFrame)
 
-private theorem scopedEntryQuery_inSpace (K : ℕ) :
+/-- Rebuild the scoped forward probe in linear space from its record, trail and token. -/
+theorem scopedEntryQuery_inSpace (K : ℕ) :
     let ei := encPair encScopedEntryInput (encOption (encFinite (Fin K)))
     ComputableInSpace (fun (⟨⟨f, older⟩, token⟩) => scopedEntryQuery f older token)
       ei (encQuery K)
@@ -11298,7 +11299,9 @@ private theorem run_selectedEntryProc {S : Type} (f : TerminalFrame)
     rfl
 
 -- A scoped motion query tests the proposed incoming port at the owner obtained by replay.
-private theorem scopedEntry_reply (accept : ℕ × Node K → Bool)
+/-- A scoped forward probe at the matching token performs the guarded entry.
+It also replays a successful inverse when a later validation check rejects the candidate. -/
+theorem scopedEntry_reply (accept : ℕ × Node K → Bool)
     (f : TerminalFrame) (older : List TerminalFrame) (token : Option (Fin K)) (x : ℕ) :
     let a := transitionReply ((G).guardSteps accept) (scopedEntryQuery f older token) x
     let origin : ExactOrigin := ⟨f :: older, ⟨0, 0⟩⟩
