@@ -2727,6 +2727,20 @@ example :
     · refine ⟨.source ⟨[outer.terminal], ⟨0, 0⟩⟩ [some 2], ?_⟩
       rfl
 
+open ForwardTerminal Turing.MultiTapeTM SourceTour.GuardedMotion in
+-- A source descent that enters no records needs no sibling or inverse request.
+-- Any request would change the cursor in this oracle.
+example (child : SourceTour.PairedChild 3 3) :
+    let k := Stack.nativeTallyUnwindOnStack (eq := encUnit) (eb := encUnit)
+      params 3 2 4 44 (by decide) (by decide)
+    let reply (_ : Stack.Call Unit 3) (x : ℕ) := (Stack.motionReply (B := Unit) none, x + 1)
+    k.RunsTo (child, []) reply (k.start (child, []), none) 5 (some 0, 5) := by
+  intro k reply
+  apply Stack.nativeTallyUnwindOnStack_runsTo (state := fun _ => 5) (count := fun _ _ => 0)
+  all_goals
+    intro r older h
+    cases List.suffix_nil.mp h
+
 open ForwardTerminal Turing.MultiTapeTM in
 -- A shortened root has no exact move. The suffix skips the chosen port and
 -- earlier ports at the root, but does not skip candidates inside a sibling.

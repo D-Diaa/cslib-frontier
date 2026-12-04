@@ -11064,9 +11064,8 @@ theorem returnStack_reply (accept : ℕ × Node K → Bool)
     let a := transitionReply ((G).guardSteps accept) (returnStackQuery r older) y
     let move := (TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal)).bind
       fun parent => r.terminal.sourceReturn p rounds N parent back r.incoming y
-    ((Tour.answerNode (some a.1)).isSome, a.2) =
-      (move.filter fun x => accept (x, atSource origin [r.incoming])).elim
-        (false, y) (true, ·) := by
+    a = (move.filter fun x => accept (x, atSource origin [r.incoming])).elim
+      (none, y) (fun x => (some (.inr (atSource origin [r.incoming])), x)) := by
   intro origin reply move
   have hp : (G).pre (y, atSource origin []) (.entry r.incoming) =
       move.map (fun x => (x, atSource origin [r.incoming])) := by
@@ -11087,7 +11086,7 @@ theorem returnStack_reply (accept : ℕ × Node K → Bool)
   | none => rfl
   | some x =>
     cases ha : accept (x, atSource origin [r.incoming]) <;>
-      simp [Option.filter, ha, Tour.answerNode]
+      simp [Option.filter, ha]
 
 /-- The selected-entry scan runs the existing exposed source oracle. A
 one-record entry is a marked outer source, so its only selection guard is exposure. -/
