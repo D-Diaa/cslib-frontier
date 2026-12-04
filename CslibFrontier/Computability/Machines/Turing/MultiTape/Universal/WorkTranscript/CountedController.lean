@@ -324,11 +324,7 @@ public theorem exists_countedLookupAndAppend :
   have hinvalid (bits : List Bool) (hv : (encodeReadWord bits).getLast? ≠ some true) :
       execute (decoded bits) = (decoded bits).withState none := by
     have hb : (decoded bits).workTapeSymbols test = none := by rw [hflag, ite_eq_right hv]
-    have hn := (RunsBetween.of_runFrom (runFrom_nop_withState (decoded bits))).mono
-      (show 1 ≤ cap d from le_max_right _ _) le_rfl
-    dsimp only [execute, guarded]
-    rw [runFrom_branch, ite_eq_left hb, hn.1]
-    rfl
+    exact runFrom_branch_nop test append (decoded bits) (le_max_right _ _) hb
   have hcanonical (reads : Fin d.tapes → Option Bool) :
       let bits := tagCells (List.ofFn reads)
       execute (decoded bits) = (lookupAppendCfg layout.append (decoded bits) d q
@@ -398,9 +394,7 @@ public theorem exists_countedLookupAndAppend :
   refine ⟨finish, hseq.1, ?_, ?_, ?_, ?_⟩
   · change (runList _ _ (Sequential.left (ofDeterministic guarded) source).tapes).Perm _
     rw [hseq.2]
-    have hm := hreadRun.2.map (fun a => (post a).withState (none : Option (G ⊕ Option (Q ⊕ Unit))))
-    rw [List.map_map] at hm
-    exact hm
+    exact (hreadRun.2.map _).trans (by rw [List.map_map]; rfl)
   · intro bits hb
     by_cases hv : (encodeReadWord bits).getLast? = some true
     · obtain ⟨reads, rfl⟩ :=

@@ -523,22 +523,25 @@ public theorem RoundRefreshTapes.continuingCfg_lookupReady (timed : TimedRoundTa
       simp only [LookupAppendTapes.carryRegisters, List.nodup_cons,
         List.mem_cons, List.not_mem_nil, or_false, not_or] at h
       exact fun he => h.2.1.2.1 he.symm)
+  let work := fun i : Fin d.tapes => (reads i).map eBit
+  let decoder := decodedReadCfg layout.read.guess layout.read.decoded c
+    (2 * d.tapes) (tagCells (List.ofFn reads))
+  let appended := lookupAppendCfg l decoder d q work start rows
+  let advanced := (advanceControlCfg layout.advance appended response prior).withState
+    (none : Option Unit)
+  let endpoint := finishRoundClockOn timed.clock advanced
+  have decoderHead (i : Fin K) (hi : i ∈ l.carryRegisters) :
+      decoder.workTapePos i = c.workTapePos i :=
+    let ⟨hg, hf⟩ := layout.read.readFrame i (l.readFrame_of_mem_carry hi)
+    (decodedReadCfg_frame layout.read.guess layout.read.decoded c
+      (2 * d.tapes) (tagCells (List.ofFn reads)) i hg hf).2
   have sample : (reset.continuingCfg timed c d q reads start rows prior).workTapes (l.sample 1) =
       tapeOfList (peekWord (inputSymbolAt input c.inputPos)) ∧
       (reset.continuingCfg timed c d q reads start rows prior).workTapePos (l.sample 1) = 0 := by
     have hp : l.sample 1 ∈ l.carryRegisters := by simp [LookupAppendTapes.carryRegisters]
     have hreg := l.carryRegisters_subset_registers hp
     have hn : l.sample 1 ≠ l.key 1 := fun h => l.sampleKeyFrame 1 (by decide) ⟨1, h⟩
-    let work := fun i : Fin d.tapes => (reads i).map eBit
-    let decoder := decodedReadCfg layout.read.guess layout.read.decoded c
-      (2 * d.tapes) (tagCells (List.ofFn reads))
-    let appended := lookupAppendCfg l decoder d q work start rows
-    let advanced := (advanceControlCfg layout.advance appended response prior).withState
-      (none : Option Unit)
-    let endpoint := finishRoundClockOn timed.clock advanced
-    obtain ⟨hguess, hfields⟩ := layout.read.readFrame (l.sample 1) (Or.inr (Or.inl ⟨1, rfl⟩))
-    obtain ⟨_, hread⟩ := decodedReadCfg_frame layout.read.guess layout.read.decoded c
-      (2 * d.tapes) (tagCells (List.ofFn reads)) (l.sample 1) hguess hfields
+    have hread := decoderHead (l.sample 1) hp
     obtain ⟨hword, hpos⟩ := lookupAppendCfg_saved l decoder d q work start rows
     obtain ⟨ha, hb⟩ := advanceControlCfg_frame layout.advance appended response prior (l.sample 1)
       (fun h => carries _ hp (layout.advance.writes_subset_registers _ h))
@@ -554,17 +557,9 @@ public theorem RoundRefreshTapes.continuingCfg_lookupReady (timed : TimedRoundTa
       tapeOfList (encUnary (nextState.getD 0)) ∧
       (reset.continuingCfg timed c d q reads start rows prior).workTapePos (l.key 1) = 0 := by
     -- The scan and append preserve the key head; only the tag and transcript heads can move.
-    let work := fun i : Fin d.tapes => (reads i).map eBit
-    let decoder := decodedReadCfg layout.read.guess layout.read.decoded c
-      (2 * d.tapes) (tagCells (List.ofFn reads))
-    let appended := lookupAppendCfg l decoder d q work start rows
-    let advanced := (advanceControlCfg layout.advance appended response prior).withState
-      (none : Option Unit)
     have hi : l.key 1 ∈ l.carryRegisters := by simp [LookupAppendTapes.carryRegisters]
     have hreg := l.carryRegisters_subset_registers hi
-    obtain ⟨hg, hf⟩ := layout.read.readFrame (l.key 1) (Or.inl ⟨1, by decide, rfl⟩)
-    have hr := (decodedReadCfg_frame layout.read.guess layout.read.decoded c
-      (2 * d.tapes) (tagCells (List.ofFn reads)) (l.key 1) hg hf).2
+    have hr := decoderHead (l.key 1) hi
     have ha : appended.workTapePos (l.key 1) = decoder.workTapePos (l.key 1) := by
       simp only [appended, lookupAppendCfg, rowWriteCfg]
       split
@@ -976,11 +971,8 @@ public theorem exists_refreshingTimedTranscriptRound :
     guard.runFrom (p.withState (some guard.q₀)) (1 + extra (descLen d))
   let finish (bits : List Bool) : Cfg K Bool Unit input := (run (endpoint bits)).withState none
   have idle (p : Cfg K Bool Unit input) (hblank : p.workTapeSymbols (timed.clock 3) = none) :
-      run p = p.withState none := by
-    have hnop := (RunsBetween.of_runFrom (runFrom_nop_withState p)).mono (he d) le_rfl
-    dsimp only [run, guard]
-    rw [runFrom_branch, ite_eq_left hblank, hnop.1]
-    rfl
+      run p = p.withState none :=
+    runFrom_branch_nop (timed.clock 3) clear p (he d) hblank
   have hstep (reads : Fin d.tapes → Option Bool) :
       let bits := tagCells (List.ofFn reads)
       let work := fun i => (reads i).map eBit
@@ -1014,21 +1006,46 @@ public theorem exists_refreshingTimedTranscriptRound :
       rfl
     · rw [ite_eq_right h]
       exact idle _ (not_not.mp (fun hn => h (hgo.mp hn)))
-  have finishFrame (bits : List Bool) (hb : bits ∈ BitString.enumList n)
-      (i : Fin K) (hi : i ∉ reset.localRegisters) :
-      (finish bits).workTapes i = (endpoint bits).workTapes i ∧
-        (finish bits).workTapePos i = (endpoint bits).workTapePos i := by
+  have finishSpec (bits : List Bool) (hb : bits ∈ BitString.enumList n) :
+      (run (endpoint bits)).Halted ∧ (finish bits).output = (endpoint bits).output ∧
+        ∀ i ∉ reset.localRegisters, (finish bits).workTapes i = (endpoint bits).workTapes i ∧
+          (finish bits).workTapePos i = (endpoint bits).workTapePos i := by
+    dsimp only [finish]
     by_cases hv : (encodeReadWord bits).getLast? = some true
     · obtain ⟨reads, rfl⟩ :=
         (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
-      dsimp only [finish]
       rw [hstep reads]
       split
-      · exact reset.refreshedCfg_frame _ _ _ hi
-      · exact ⟨rfl, rfl⟩
-    · dsimp only [finish]
-      rw [idle _ (hinvalid bits hb hv).2.1]
-      exact ⟨rfl, rfl⟩
+      · exact ⟨rfl, rfl, fun i hi => reset.refreshedCfg_frame _ _ _ hi⟩
+      · exact ⟨rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+    · rw [idle _ (hinvalid bits hb hv).2.1]
+      exact ⟨rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  have stagedSpec (bits : List Bool) (hb : bits ∈ BitString.enumList n) :
+      (staged bits).output = [] ∧ ∀ tape, layout.Preserves tape →
+        (staged bits).workTapes tape = c.workTapes tape ∧
+          (staged bits).workTapePos tape = c.workTapePos tape := by
+    by_cases hv : (encodeReadWord bits).getLast? = some true
+    · obtain ⟨reads, rfl⟩ :=
+        (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
+      let bits := tagCells (List.ofFn reads)
+      let work := fun i : Fin d.tapes => (reads i).map eBit
+      let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit,
+        List.ofFn work⟩)
+      let appended := (lookupAppendCfg layout.read.append (decoded bits) d q work start
+        rows).withState (none : Option Unit)
+      rw [(hcanon reads).1]
+      constructor
+      · split <;> simp only [advanceControlCfg, Cfg.withState, lookupAppendCfg, rowWriteCfg] <;>
+          split <;> rfl
+      · intro tape hp
+        obtain ⟨hw, hh⟩ := appendPreserves (layout := layout) c d q bits work start rows tape hp.1
+        split
+        · obtain ⟨ha, hp'⟩ :=
+            advanceControlCfg_frame layout.advance appended response prior tape hp.2
+          exact ⟨ha.trans hw, hp'.trans hh⟩
+        · exact ⟨hw, hh⟩
+    · rw [(hinvalid bits hb hv).1]
+      exact ⟨rfl, fun tape hp => decodedReadCfg_frame _ _ _ _ _ _ hp.1.1 hp.1.2.1⟩
   let source := Config.emptyOracleEquiv.symm (before.withState (some round.initial))
   let post (p : Cfg K Bool Q input) := (run (p.withState (none : Option Unit))).withState
     (none : Option Unit)
@@ -1037,75 +1054,25 @@ public theorem exists_refreshingTimedTranscriptRound :
         (post p).withState none := by
     obtain ⟨bits, hb, rfl⟩ := List.mem_map.mp (hperm.mem_iff.mp hp)
     change run (endpoint bits) = (finish bits).withState none
-    have stopped : (run (endpoint bits)).state = none := by
-      by_cases hv : (encodeReadWord bits).getLast? = some true
-      · obtain ⟨reads, rfl⟩ :=
-          (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
-        rw [hstep reads]
-        rfl
-      · rw [idle _ (hinvalid bits hb hv).2.1]
-        rfl
-    exact Cfg.ext stopped rfl rfl rfl rfl
+    exact Cfg.ext (finishSpec bits hb).1 rfl rfl rfl rfl
   have hseq := haltsWithin_runList_seq_ofDeterministic guard source hnon hhalt post hpost
   refine ⟨staged, finish, hseq.1, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change (runList _ _ (Sequential.left (ofDeterministic guard) source).tapes).Perm _
     rw [hseq.2]
     exact (hperm.map _).trans (by rw [List.map_map]; rfl)
   · intro bits hb
-    exact (finishFrame bits hb _ (fun h => (reset.protects _ h).2.2.1 rfl)).2.trans
+    exact ((finishSpec bits hb).2.2 _ (fun h => (reset.protects _ h).2.2.1 rfl)).2.trans
       (hfuel bits hb)
   · intro bits hb
-    by_cases hv : (encodeReadWord bits).getLast? = some true
-    · obtain ⟨reads, rfl⟩ :=
-        (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
-      let bits := tagCells (List.ofFn reads)
-      have same : (finish bits).output = (endpoint bits).output := by
-        change (run (endpoint (tagCells (List.ofFn reads)))).output = _
-        rw [hstep reads]
-        split <;> rfl
-      obtain ⟨hstage, _, _, _, _⟩ := hcanon reads
-      change (finish bits).output = []
-      rw [same, show (endpoint bits).output = (staged bits).output from
-        (finishRoundClockOn_io timed.clock _).2, hstage]
-      split <;> simp only [advanceControlCfg, Cfg.withState, lookupAppendCfg, rowWriteCfg] <;>
-        split <;> rfl
-    · obtain ⟨hstage, hgo, _⟩ := hinvalid bits hb hv
-      have h := idle _ hgo
-      dsimp only [finish]
-      rw [h]
-      change (endpoint bits).output = []
-      rw [show (endpoint bits).output = (staged bits).output from
-        (finishRoundClockOn_io timed.clock _).2, hstage]
-      rfl
+    exact (finishSpec bits hb).2.1.trans
+      ((finishRoundClockOn_io timed.clock _).2.trans (stagedSpec bits hb).1)
   · intro bits hb tape hpreserve hlocal hclock
     have hne (j : Fin 5) : tape ≠ timed.clock j := fun h => hclock ⟨j, h.symm⟩
-    obtain ⟨hw, hp⟩ := finishFrame bits hb tape hlocal
+    obtain ⟨hw, hp⟩ := (finishSpec bits hb).2.2 tape hlocal
     rw [hw, hp]
-    have hstaged :
-        (staged bits).workTapes tape = c.workTapes tape ∧
-          (staged bits).workTapePos tape = c.workTapePos tape := by
-      by_cases hv : (encodeReadWord bits).getLast? = some true
-      · obtain ⟨reads, rfl⟩ :=
-          (encodeReadWord_valid_iff_vector (BitString.length_of_mem_enumList hb)).mp hv
-        obtain ⟨hstage, _, _, _, _⟩ := hcanon reads
-        rw [hstage]
-        let work := fun i : Fin d.tapes => (reads i).map eBit
-        let bits := tagCells (List.ofFn reads)
-        obtain ⟨hw, hp⟩ :=
-          appendPreserves (layout := layout) c d q bits work start rows tape hpreserve.1
-        split
-        · let appended := (lookupAppendCfg layout.read.append (decoded bits) d q work start
-              rows).withState (none : Option Unit)
-          let response := lookupAction (d, ⟨q, (inputSymbolAt input c.inputPos).map eBit,
-            List.ofFn work⟩)
-          obtain ⟨ha, hb⟩ := advanceControlCfg_frame layout.advance appended response prior
-            tape hpreserve.2
-          exact ⟨ha.trans hw, hb.trans hp⟩
-        · exact ⟨hw, hp⟩
-      · rw [(hinvalid bits hb hv).1]
-        exact decodedReadCfg_frame _ _ _ _ _ _ hpreserve.1.1 hpreserve.1.2.1
+    obtain ⟨hw, hp⟩ := (stagedSpec bits hb).2 tape hpreserve
     have hframe := clockPreserves timed c ((staged bits).withState (none : Option Unit)) tape
-      (hne 3) (hne 4) hstaged.1 hstaged.2
+      (hne 3) (hne 4) hw hp
     exact ⟨hframe.1, hframe.2 (hne 2)⟩
   · intro bits hb hv
     obtain ⟨hs, hg, hd⟩ := hinvalid bits hb hv
@@ -1123,10 +1090,10 @@ public theorem exists_refreshingTimedTranscriptRound :
       rw [hstep reads]
       split <;> exact Cfg.ext (stoppedEndpoint _).symm rfl rfl rfl rfl
     have hm : bits ∈ BitString.enumList n := BitString.mem_enumList.mpr (by simp [bits, n])
-    have logFrame := finishFrame bits hm _ (fun h => (reset.protects _ h).2.1 rfl)
+    have logFrame := (finishSpec bits hm).2.2 _ (fun h => (reset.protects _ h).2.1 rfl)
     have ht (i : Fin K) (hx : i ∉ reset.localRegisters) :
         (finish bits).workTapeSymbols i = (endpoint bits).workTapeSymbols i := by
-      obtain ⟨hw, hh⟩ := finishFrame bits hm i hx
+      obtain ⟨hw, hh⟩ := (finishSpec bits hm).2.2 i hx
       simp only [Cfg.workTapeSymbols, hw, hh]
     have writerNe (j : Fin 3) : layout.read.append.writer 1 ≠ timed.clock (Fin.natAdd 2 j) :=
       fun h => (timed.fresh j).1 (h ▸ Or.inr (Or.inr ⟨1, rfl⟩))

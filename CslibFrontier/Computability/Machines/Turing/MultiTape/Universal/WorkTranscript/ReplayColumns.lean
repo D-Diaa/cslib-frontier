@@ -163,21 +163,13 @@ public theorem checkOneColumn_run (c : Cfg 8 Bool Unit input) {w : ℕ} (hw : 0 
       c₁.workTapePos (Fin.natAdd 5 j) = c.workTapePos (Fin.natAdd 5 j) := by
     simp only [c₁, replayMount, embed_castAdd, Fin.append_right, and_self]
   have hw₁ : c₁.workTapes 1 = c.workTapes 1 := (fWord 1).trans logWord
-  have hs₅ : WidthAt (c₁.workTapes 5) (c₁.workTapePos 5) stride := by
-    have h₅ := extra 0
-    change c₁.workTapes 5 = c.workTapes 5 ∧ c₁.workTapePos 5 = c.workTapePos 5 at h₅
-    rw [h₅.1, h₅.2]
-    exact ready.rowStride
-  have hs₆ : WidthAt (c₁.workTapes 6) (c₁.workTapePos 6) reserve := by
-    have h₆ := extra 1
-    change c₁.workTapes 6 = c.workTapes 6 ∧ c₁.workTapePos 6 = c.workTapePos 6 at h₆
-    rw [h₆.1, h₆.2]
-    exact ready.reserve
-  have hs₇ : WidthAt (c₁.workTapes 7) (c₁.workTapePos 7) (2 + 2 * w) := by
-    have h₇ := extra 2
-    change c₁.workTapes 7 = c.workTapes 7 ∧ c₁.workTapePos 7 = c.workTapePos 7 at h₇
-    rw [h₇.1, h₇.2]
-    exact ready.entryStride
+  have extraWidth (j : Fin 3) (radius : ℕ)
+      (hw : WidthAt (c.workTapes (Fin.natAdd 5 j)) (c.workTapePos (Fin.natAdd 5 j)) radius) :
+      WidthAt (c₁.workTapes (Fin.natAdd 5 j)) (c₁.workTapePos (Fin.natAdd 5 j)) radius := by
+    rwa [(extra j).1, (extra j).2]
+  have hs₅ := extraWidth 0 _ ready.rowStride
+  have hs₆ := extraWidth 1 _ ready.reserve
+  have hs₇ := extraWidth 2 _ ready.entryStride
   let source := viewCfg rewindMount c₁
   let origin := entryPos w 0 i start
   have hcol : ColumnAt w gap (source.workTapes 0) origin i rows := by

@@ -179,6 +179,18 @@ public theorem runFrom_branch (i : Fin k) (tm₁ : MultiTapeTM k Symbol S₁)
   · exact runFrom_mapState (i := i) (tm₁ := tm₁) (tm₂ := tm₂) (tm := tm₁)
       (f := some ∘ .inl) (fun _ _ _ => by simp [branch]) (c.withState (some tm₁.q₀)) t
 
+/-- When the guard tape is blank, a no-op fallback leaves all data and heads in place
+and halts within the branch's two steps. -/
+public theorem runFrom_branch_nop (i : Fin k) (tm : MultiTapeTM k Symbol S₁)
+    (c : Cfg k Symbol Unit input) {t : ℕ} (ht : 1 ≤ t)
+    (hblank : c.workTapeSymbols i = none) :
+    let guard := branch i tm (nop k Symbol)
+    guard.runFrom (c.withState (some guard.q₀)) (1 + t) = c.withState none := by
+  have hnop := (RunsBetween.of_runFrom (runFrom_nop_withState c)).mono ht le_rfl
+  dsimp only
+  rw [runFrom_branch, ite_eq_left hblank, hnop.1]
+  rfl
+
 open Branch in
 /-- Branch on the selected cell and run the chosen continuation from the same configuration. -/
 public theorem RunsBetween.branch (i : Fin k) {first : MultiTapeTM k Symbol S₁}

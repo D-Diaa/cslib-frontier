@@ -98,10 +98,8 @@ public theorem checkTranscript_run_incomplete (tapes : TranscriptVerdictTapes K)
     (c : Cfg K Bool Unit input) (blank : c.workTapeSymbols tapes.completed = none) (t : ℕ)
     (ht : 1 ≤ t) :
     (checkTranscript tapes).runFrom (c.withState (some (checkTranscript tapes).q₀)) (1 + t) =
-      c.withState none := by
-  have idle := (RunsBetween.of_runFrom (runFrom_nop_withState c)).mono ht le_rfl
-  rw [checkTranscript, runFrom_branch, ite_eq_left blank, idle.1]
-  rfl
+      c.withState none :=
+  runFrom_branch_nop tapes.completed (checkCompleted tapes) c ht blank
 
 /-- An accepting verdict checks every claimed work-tape read and the exact buffered
 output. A proper extension of the accepting prefix also fails the comparison. -/

@@ -267,12 +267,8 @@ public theorem exists_transcriptRound :
   let run (p : Cfg K Bool Unit input) := guard.runFrom (p.withState (some guard.q₀)) (1 + cap d)
   let finish (bits : List Bool) : Cfg K Bool Unit input := (run (out bits)).withState none
   have idle (p : Cfg K Bool Unit input) (hblank : p.workTapeSymbols signal = none) :
-      run p = p.withState none := by
-    have hnop := (RunsBetween.of_runFrom (runFrom_nop_withState p)).mono
-      (show 1 ≤ cap d from le_max_right _ _) le_rfl
-    dsimp only [run, guard]
-    rw [runFrom_branch, ite_eq_left hblank, hnop.1]
-    rfl
+      run p = p.withState none :=
+    runFrom_branch_nop signal advance p (le_max_right _ _) hblank
   have hstep (reads : Fin d.tapes → Option Bool) :
       let bits := tagCells (List.ofFn reads)
       let work := fun i => (reads i).map eBit
@@ -318,9 +314,7 @@ public theorem exists_transcriptRound :
   refine ⟨finish, hseq.1, ?_, ?_, ?_, ?_⟩
   · change (runList _ _ (Sequential.left (ofDeterministic guard) source).tapes).Perm _
     rw [hseq.2]
-    have hm := hperm.map (fun p => (post p).withState (none : Option (G ⊕ Option (Q ⊕ Unit))))
-    rw [List.map_map] at hm
-    exact hm
+    exact (hperm.map _).trans (by rw [List.map_map]; rfl)
   · intro bits hb tape htape
     have hf := (hframe bits hb).2 tape htape.1
     by_cases hv : (encodeReadWord bits).getLast? = some true

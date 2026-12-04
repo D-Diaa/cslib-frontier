@@ -281,6 +281,13 @@ public theorem LookupAppendTapes.standard_repeatSeparate (s f r : ℕ) :
       onWordsTapes e reg i ≠ fixed j :=
     onWordsTapes_avoids e reg j (fun u he => hj u (he.symm ▸ hi)) i
   have hflag : l.flag ((Fin.last f).castAdd 2) = fixed 12 := onWordsTapes_target _ _
+  have fixed_not_written (j : Fin 18)
+      (hj : j ∉ ([2, 6, 5, 8, 11, 12, 13, 14] : List (Fin 18))) : fixed j ∉ l.writes := by
+    rw [writes, hflag]
+    change fixed j ∉ ([2, 6, 5, 8, 11, 12, 13, 14] : List (Fin 18)).map fixed
+    intro hi
+    obtain ⟨u, hu, he⟩ := List.mem_map.mp hi
+    exact hj ((fixed.injective he) ▸ hu)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro i hb hc
     obtain ⟨j, hj, rfl⟩ := carryWord i hc
@@ -298,18 +305,8 @@ public theorem LookupAppendTapes.standard_repeatSeparate (s f r : ℕ) :
   · exact (show (carry.map fixed).Nodup from List.Nodup.map fixed.injective (by decide))
   · intro i hi
     fin_cases i <;> exact (by decide : (1 : Fin 18) ≠ writerSlots _) (fixed.injective hi)
-  · change l.key 0 ∉ l.writes
-    rw [writes, hflag]
-    change fixed 0 ∉ ([2, 6, 5, 8, 11, 12, 13, 14] : List (Fin 18)).map fixed
-    intro hi
-    obtain ⟨j, hj, he⟩ := List.mem_map.mp hi
-    exact (by decide : (0 : Fin 18) ∉ [2, 6, 5, 8, 11, 12, 13, 14]) ((fixed.injective he) ▸ hj)
-  · change l.request 0 ∉ l.writes
-    rw [writes, hflag]
-    change fixed 9 ∉ ([2, 6, 5, 8, 11, 12, 13, 14] : List (Fin 18)).map fixed
-    intro hi
-    obtain ⟨j, hj, he⟩ := List.mem_map.mp hi
-    exact (by decide : (9 : Fin 18) ∉ [2, 6, 5, 8, 11, 12, 13, 14]) ((fixed.injective he) ▸ hj)
+  · exact fixed_not_written 0 (by decide)
+  · exact fixed_not_written 9 (by decide)
 
 /-- The separation of recurring registers survives a tape embedding. -/
 public theorem LookupAppendTapes.RepeatSeparate.extendTapes {K K' s f r : ℕ}
