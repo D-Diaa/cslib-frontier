@@ -3505,6 +3505,64 @@ def forwardChildAt (c : Context m) : Option (PairedChild m K) := do
       true, ⟨row.query.ordinal, hp⟩, c.modulus, c.roof⟩
   else none
 
+private def forwardProductDescentProc (p : EstimatorParams) (rounds N depth : ℕ)
+    (tag : ProductVisit.Request K) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    Proc (encOption (encMotionSite m K)) (encDescentCall eq K) (encDescentReply eb K)
+      (encOption (encSourcePreparation (K := K))) :=
+  let site := encOption (encMotionSite m K)
+  let result := encSourcePreparation (K := K)
+  let reply := encDescentReply eb K
+  let child := productRowInput_nativeSpace p m K rounds N depth tag hN hdepth
+  let forward := encNativePairedChild_forward_budget
+    (budget_id (enc := encNativePairedChild (m := m) (K := K)) (.refl _))
+  let enabled := budget_comp_linear (optionElim false forward) child
+  let read := sumElim (budget_const (encIn := ei) none)
+    (budget_optionSome (budget_id (enc := result) (.refl _)))
+  let finish := budget_comp_linear read (snd site reply)
+  let call : Proc site (encDescentCall eq K) reply (encOption result) :=
+    Proc.ask (fun _ => .inr none) (fun x => x.2.elim (fun _ => none) some)
+      (budget_const _) finish
+  call.guard none enabled
+
+/-- Request root preparation only for a checked product callback whose lower
+move is forward. The waiting product request owns the row and its motion port. -/
+def forwardProductDescentOnStack (p : EstimatorParams) (rounds N depth : ℕ)
+    (tag : ProductVisit.Request K) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) :
+    RawProc (encOption (encMotionSite m K)) (encDescentCall eq K) (encDescentReply eb K)
+      (encOption (encSourcePreparation (K := K))) :=
+  (forwardProductDescentProc p rounds N depth tag hN hdepth).raw
+
+/-- Forward callbacks issue one root preparation request and return its tagged
+answer. Unowned and backward callbacks return immediately at the entry state. -/
+theorem forwardProductDescentOnStack_runsTo (p : EstimatorParams) (rounds N depth : ℕ)
+    (tag : ProductVisit.Request K) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (site : Option (Context m × Query K)) (reply : DescentCall Q K → S → DescentReply B K × S)
+    (s : S) :
+    let k := forwardProductDescentOnStack (eq := eq) (eb := eb) p rounds N depth tag hN hdepth
+    let child := productRowInput p rounds N depth tag site
+    k.RunsTo site reply (k.start site, none) s
+      (if child.any PairedChild.forward then (reply (.inr none) s).map
+        (Sum.elim (fun _ => none) some) id else (none, s)) := by
+  intro k child
+  let proc := forwardProductDescentProc (eq := eq) (eb := eb) (m := m) p rounds N depth tag
+    hN hdepth
+  have run := proc.runsTo_raw site reply s
+  suffices outcome : (proc.script site).run reply s =
+      if child.any PairedChild.forward then
+        (reply (.inr none) s).map (Sum.elim (fun _ => none) some) id else (none, s) by
+    rwa [outcome] at run
+  dsimp only [proc, forwardProductDescentProc]
+  rw [Proc.run_guard]
+  cases h : child with
+  | none =>
+    change productRowInput p rounds N depth tag site = none at h
+    rw [h]
+    rfl
+  | some child =>
+    change productRowInput p rounds N depth tag site = some child at h
+    rw [h]
+    cases hforward : child.forward <;> rfl
+
 private theorem forwardChildAt_space (hK : 0 < K) :
     ComputableInSpace (forwardChildAt (m := m) (K := K)) encContext
       (encOption encNativePairedChild) fun c => (encContext c).length := by
@@ -3919,10 +3977,118 @@ private theorem canDescend_space :
     (optionElim true (budget_boolNot (budget_isEmpty hscope)))).of_enc_eq
       fun x => by cases x <;> rfl
 
+private def ordinaryDescentCall : DescentCall Q K → Call Q K :=
+  Sum.elim id fun _ => .inr (.inl .nop)
+
+private theorem ordinaryDescentCall_space :
+    ComputableInSpace (ordinaryDescentCall (Q := Q) (K := K)) dr er fun q => (dr q).length :=
+  sumElim (budget_id (.refl _)) (budget_const (encB := er) (.inr (.inl .nop)))
+
+-- The outer option authorizes the forward callback. Its payload overrides the
+-- replayed outgoing port only when reversing a backward move.
+private def callbackForwardPort :
+    Option (Callback K) × Option Bool → Option (Option (Fin K))
+  | (some (.product .left), some true) => some none
+  | (some (.product (.undo i)), some false) => some (some i)
+  | (some (.product _), _) => none
+  | _ => some none
+
+private abbrev encForwardPort (K : ℕ) := encOption (encOption (encFinite (Fin K)))
+
+private def sourceDescentPort (waiting : List (DescentCall Q K ×
+    Option (Σ k, (dctrl k).Z))) : Option (Option (Fin K)) :=
+  let defaultFrame := (.inr none, none)
+  let current := ordinaryDescentCall (waiting.headD defaultFrame).1
+  let phase := ordinaryDescentCall (waiting.tail.headD defaultFrame).1
+  let source := ordinaryDescentCall (waiting.tail.tail.headD defaultFrame).1
+  let address := (productOwner (phase, source)).elim none pairedAddress
+  callbackForwardPort (tagPart current, address.elim none fun a => some a.forward)
+
+local notation "dport" =>
+  sourceDescentPort (m := m) rowCall hcall rowReply hreply walk N ordinary hK
+
+private theorem sourceDescentPort_space :
+    ComputableInSpace dport dstack (encForwardPort K) fun x => (dstack x).length := by
+  let input := budget_id (enc := dstack) (.refl _)
+  let defaultFrame : DescentCall Q K × Option (Σ k, (dctrl k).Z) := (.inr none, none)
+  have tail := budget_tail input
+  have current := budget_comp_linear (ordinaryDescentCall_space (eq := eq) (K := K))
+    (budget_headD defaultFrame input).fst'
+  have phase := budget_comp_linear (ordinaryDescentCall_space (eq := eq) (K := K))
+    (budget_headD defaultFrame tail).fst'
+  have source := budget_comp_linear (ordinaryDescentCall_space (eq := eq) (K := K))
+    (budget_headD defaultFrame (budget_tail tail)).fst'
+  let ea' := encPairedAddress (K := K)
+  have owner := budget_comp_linear (productOwner_space (eq := eq) (K := K))
+    (budget_prod phase source)
+  have address := budget_comp_linear (optionElim none (pairedAddress_inSpace K)) owner
+  have read := optionElim (encE := encOption encBool) none
+    (budget_optionSome (encPairedAddress_forward_budget (budget_id (enc := ea') (.refl _))))
+  have direction := budget_comp_linear read address
+  have tag := budget_comp_linear (tagPart_space (eq := eq) (K := K)) current
+  let registers := encPair (encOption (encFinite (Callback K))) (encOption encBool)
+  have decidePort : ComputableInSpace (callbackForwardPort (K := K)) registers
+      (encForwardPort K) fun x => (registers x).length := of_finite _
+  have computed := budget_comp_linear decidePort (budget_prod tag direction)
+  exact computed.of_enc_eq fun _ => rfl
+
+private def descentPortAt (q : DescentCall Q K)
+    (waiting : List (DescentCall Q K × Option (Σ k, (dctrl k).Z))) :
+    Option (Option (Fin K)) :=
+  match q with
+  | .inr none => dport waiting
+  | _ => some none
+
+private theorem descentPortAt_space :
+    ComputableInSpace
+      (fun x => descentPortAt (m := m) rowCall hcall rowReply hreply walk N ordinary hK x.1 x.2)
+      dtrace (encForwardPort K) fun x => (dtrace x).length := by
+  let out := encForwardPort K
+  let eaddr := encOption encTerminalFrame
+  have root : ComputableInSpace (fun x => x.isNone) eaddr encBool fun x => (eaddr x).length :=
+    (budget_boolNot (budget_optionIsSome (budget_id (enc := eaddr) (.refl _)))).of_enc_eq
+      fun x => by cases x <;> rfl
+  have chosen := budget_ite (budget_comp_linear root (snd dstack eaddr))
+    (budget_comp_linear
+      (sourceDescentPort_space (m := m) rowCall hcall rowReply hreply walk N ordinary hK)
+      (fst dstack eaddr)) (budget_const (encB := out) (some none))
+  have port := sumElimSnd (budget_const (encIn := encPair dstack er) (encB := out) (some none))
+    chosen
+  refine (budget_comp_linear port (budget_prod (snd dr dstack) (fst dr dstack))).of_enc_eq ?_
+  rintro ⟨q | (_ | f), waiting⟩ <;> rfl
+
+private def applyDescentPort
+    (child : Option (PairedChild m K)) (port : Option (Option (Fin K))) :
+    Option (PairedChild m K) :=
+  match port with
+  | none => none
+  | some none => child
+  | some (some i) => child.map fun row => { row with port := i }
+
+private theorem applyDescentPort_space :
+    let ec := encOption (encNativePairedChild (m := m) (K := K))
+    let inp := encPair ec (encForwardPort K)
+    ComputableInSpace (fun x => applyDescentPort x.1 x.2) inp ec fun x => (inp x).length := by
+  intro ec inp
+  let row := encNativePairedChild (m := m) (K := K)
+  let port := encFinite (Fin K)
+  have read := snd port row
+  have update := encNativePairedChild_mk_budget (encNativePairedChild_row_budget read)
+    (encNativePairedChild_forward_budget read) (fst port row)
+    (encNativePairedChild_modulus_budget read) (encNativePairedChild_roof_budget read)
+  have set := optionElimSnd (budget_const (encB := ec) none) (budget_optionSome update)
+  have replace := budget_comp_linear set (budget_prod (snd ec port) (fst ec port))
+  have adjust := optionElimSnd (budget_id (enc := ec) (.refl _)) replace
+  exact (optionElimSnd (budget_const none) adjust).of_enc_eq fun ⟨c, o⟩ => by
+    rcases o with _ | (_ | i) <;> cases c <;> rfl
+
 private def descentParameters
     (x : (DescentCall Q K × List (DescentCall Q K × Option (Σ k, (dctrl k).Z))) × α) :=
   let p := ordinary.par (dproject x.1, x.2)
-  (p, if canDescend ordinary scope x.1.1 then forwardChildAt (K := K) (rowContext p) else none)
+  let port := descentPortAt (m := m) rowCall hcall rowReply hreply walk N ordinary hK x.1.1 x.1.2
+  let child := if canDescend ordinary scope x.1.1 then forwardChildAt (K := K) (rowContext p)
+    else none
+  (p, applyDescentPort child port)
 
 include hcontext hscope in
 private theorem descentParameters_space :
@@ -3941,7 +4107,10 @@ private theorem descentParameters_space :
   have allowed := budget_comp_linear (canDescend_space ordinary scope hscope) regs.fst'
   have decode := budget_comp_linear (forwardChildAt_space (m := m) hK)
     (budget_comp_linear hcontext par)
-  exact budget_prod par (budget_ite allowed decode (budget_const none))
+  have port := budget_comp_linear
+    (descentPortAt_space (m := m) rowCall hcall rowReply hreply walk N ordinary hK) regs
+  have child := budget_ite allowed decode (budget_const none)
+  exact budget_prod par (budget_comp_linear applyDescentPort_space (budget_prod child port))
 
 private def descentLeaf
     (x : ((DescentCall Q K × List (DescentCall Q K × Option (Σ k, (dctrl k).Z))) × S) × α) :
@@ -3976,8 +4145,10 @@ private theorem descentLeaf_space :
 /-- Run recursive source preparation on the same stack as ordinary motion.
 A terminal address expands to the corresponding ordinary row scope while its
 request is active or suspended. An address-free entry uses the ordinary row's
-current ordinal and runs the inverse loop if preparation fails. The ordinary
-evaluator receives the waiting requests with their local states erased.
+current ordinal unless an adjacent product undo supplies a returned port.
+Backward callbacks and out-of-order product frames supply no forward child.
+The root runs the inverse loop if preparation fails. The ordinary evaluator
+receives the waiting requests with their local states erased.
 Replay does not read or change the shared cursor. -/
 def withSourceDescent : ProcSystem ea
     (encDescentParameters (ep := ep) (m := m) (K := K)) dr db es where
@@ -4184,6 +4355,73 @@ theorem descent_child_parameters (f : TerminalFrame) (waiting : List (descent).F
     (descent).par ((.inr (some f), waiting), a) =
       (p, if !(scope f).isEmpty then forwardChildAt (K := K) (rowContext p) else none) := by
   rfl
+
+/-- A root descent under a checked forward product callback uses exactly the
+callback's lower row and motion port. Ordinary replay supplies the context;
+the adjacent callback selects the port independently of its row ordinal. -/
+theorem descent_product_parameters (p : EstimatorParams) (rounds depth : ℕ)
+    (q normalized : Query K) (undo : Bool) (tag : ProductVisit.Request K)
+    (productState phaseState queryState : Option (Σ k, ((descent).proc k).Z))
+    (older : List (descent).Frame) (a : α) (site : Context m) (child : PairedChild m K)
+    (hq : motionQuery q (if undo then .undo else .move) = some normalized)
+    (hchild : productRowInput p rounds N depth tag (some (site, normalized)) = some child)
+    (forward : child.forward = true) :
+    let phase : Callback K := if undo then .undo else .move
+    let stack : List (descent).Frame :=
+      (.inl (productCall tag), productState) :: (.inl (.inr (.inr phase)), phaseState) ::
+        (.inl (.inr (.inl q)), queryState) :: older
+    let projected := sourceDescentWaiting rowContext hcontext rowCall hcall rowReply hreply
+      walk N ordinary scope hscope hK stack
+    rowContext (ordinary.par ((.inr (.inl .nop), projected), a)) =
+      (SourceTour.productScopeRequests capacity m normalized).foldr
+        (fun request row => Context.step p rounds N row request) site →
+    ((descent).par ((.inr none, stack), a)).2 = some child := by
+  intro phase stack projected replay
+  have hc := (Option.filter_eq_some_iff.mp hchild).1
+  obtain ⟨address, ha, portBound, hp⟩ :=
+    SourceTour.pairedSite_forward_port p rounds N depth site normalized hc forward
+  have owner : productOwner (Q := Q) (.inr (.inr phase), .inr (.inl q)) = some normalized := by
+    cases undo
+    · change motionQuery q .move = _
+      exact hq
+    · change motionQuery q .undo = _
+      exact hq
+  have port : dport stack =
+      callbackForwardPort (some (.product tag), some address.forward) := by
+    change callbackForwardPort (some (.product tag),
+      ((productOwner (Q := Q) (.inr (.inr phase), .inr (.inl q))).elim none pairedAddress).elim
+        none (fun a => some a.forward)) = _
+    rw [owner, Option.elim_some, ha]
+    rfl
+  change applyDescentPort (forwardChildAt
+    (rowContext (ordinary.par ((.inr (.inl .nop), projected), a)))) (dport stack) = some child
+  rw [replay, SourceTour.pairedSite_child_scope capacity p rounds N depth site normalized hc, port]
+  have decoded : forwardChildAt (K := K) child.context =
+      some { child with forward := true, port := ⟨child.row.port, portBound⟩ } := by
+    change (if h : child.row.port < K then
+      some (⟨child.row, true, ⟨child.row.port, h⟩, child.modulus, child.roof⟩ : PairedChild m K)
+      else none) = _
+    rw [dite_eq_left portBound]
+  rw [decoded]
+  cases tag with
+  | left =>
+    obtain ⟨dir, outgoing⟩ := hp
+    have portEq : (⟨child.row.port, portBound⟩ : Fin K) = child.port := Fin.ext outgoing.symm
+    rw [dir]
+    change some { child with forward := true, port := ⟨child.row.port, portBound⟩ } = some child
+    rw [portEq]
+    cases child
+    cases forward
+    rfl
+  | undo i =>
+    obtain ⟨dir, portEq⟩ := hp
+    rw [dir]
+    change some { child with forward := true, port := i } = some child
+    rw [← portEq]
+    cases child
+    cases forward
+    rfl
+  | source | midpoint | right => cases hp
 
 /-- Expand a descent address through the same terminal replay used by ordinary row calls. -/
 def descentRowScope (f : TerminalFrame) : List ordinary.Frame :=

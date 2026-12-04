@@ -2243,6 +2243,16 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
       (descended.par ((.inr (some ⟨0, 8⟩), []), ())).2 = none ∧
       descended.body (((((.inr (some ⟨0, 8⟩), none), none), []), live), ()) =
         (.inr (.inr ⟨[], none⟩), live) ∧
+    let reverse : SourceTour.Query 3 := .pre (SourceTour.atSource origin []) (.entry (some 2))
+    let phase : descended.Frame := (.inl (.inr (.inr .move)), none)
+    let parent (q : SourceTour.Query 3) : descended.Frame := (.inl (.inr (.inl q)), none)
+    let rootPorts (tag : ProductVisit.Request 3) (older : List descended.Frame) :=
+      ((descended.par ((.inr none, (.inl (Stack.productCall tag), none) :: older), ())).2).map
+        (fun child => (child.row.port, child.port.val))
+    rootPorts .left [phase, parent paired] = some (0, 0) ∧
+      rootPorts (.undo 1) [phase, parent reverse] = some (0, 1) ∧
+      rootPorts .left [phase, parent reverse] = none ∧
+      rootPorts (.undo 1) [parent reverse, phase] = none ∧
     let marked := ScoreTerminalTour.Request.pre (.motion target) (.motion i)
     SourceTour.scoredMotionQuery marked = none ∧
       SourceTour.scoredMotionQuery (.pre (.motion target) (.attach)) = none ∧
@@ -2263,6 +2273,8 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
       Stack.sourceDescentWaiting_child]
     change sys.par ((entry, childFrames ++ []), ()) = _
     rw [List.append_nil]
+  intro reverse phase parent rootPorts
+  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   intro marked
   let tag : sys.κ := .inr Stack.Kind.baseMotion
   let z : (sys.proc tag).Z := ()
@@ -2275,7 +2287,7 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
   simp only [RawProc.again_eq, Option.bind_some, untag_mk, Option.elim_some]
   rfl
 
-open ForwardTerminal Turing.MultiTapeTM in
+open ForwardTerminal Turing.MultiTapeTM SourceTour.GuardedMotion in
 -- A guarded product returns the next source node on success. A wrong port
 -- invokes undo with the returned port, and invalid replay issues no callbacks.
 -- Both directions replay the same lower row at its own outgoing ordinal.
@@ -2298,6 +2310,11 @@ example :
       (((Tour.answerNode (some out.1)).bind SourceTour.sourcePart).map Prod.snd, out.2)
     let observe (c : SourceTour.PairedChild 3 3) := (c.row.clock, c.forward, c.port)
     let reverse : SourceTour.Query 3 := .pre (SourceTour.atSource o []) (.entry (some 2))
+    let prepare (tag : ProductVisit.Request 3) := Stack.forwardProductDescentOnStack
+      (eq := encUnit) (eb := encUnit) p 3 2 44 tag (by decide) (by decide)
+    let prepared : SourcePreparation 3 := ⟨[], some ⟨0, 9⟩⟩
+    let reply : Stack.DescentCall Unit 3 → ℕ → Stack.DescentReply Unit 3 × ℕ :=
+      fun _ x => (.inr prepared, x + 1)
     let scope := SourceTour.productScopeRequests 3 3 reverse
     let context := scope.foldr (fun r c => Context.step p 3 2 c r) root
     let terminal := (TerminalFrame.scopeRequests 3 3 o.stack).foldr
@@ -2311,12 +2328,28 @@ example :
         observe = some (1, false, 2) ∧
       (SourceTour.GuardedMotion.Stack.productRowInput p 3 2 44 (.undo 1)
         (some (root, reverse))).map observe = some (1, true, 1) ∧
+    (prepare (.undo 1)).RunsTo (some (root, reverse)) reply
+        ((prepare (.undo 1)).start (some (root, reverse)), none) 5 (some prepared, 6) ∧
+      (prepare .left).RunsTo (some (root, reverse)) reply
+        ((prepare .left).start (some (root, reverse)), none) 5 (none, 5) ∧
     inspect ((k.script (some (root, q))).run (callback 2) (0, none)) = (some [], 1, none) ∧
       inspect ((k.script (some (root, q))).run (callback 1) (0, none)) = (none, 0, some 1) ∧
       inspect ((k.script (some ({ root with modulus := 9 }, q))).run
         (fun _ (x, _) => (.inr (.inl true), x + 1, some 0)) (0, none)) = (none, 0, none) := by
-  exact ⟨by decide, by decide, rfl, by decide, by decide, by decide, by decide, by decide,
-    by decide⟩
+  intro p τ canonical root D o q k callback inspect observe reverse prepare prepared reply
+    scope context terminal
+  refine ⟨by decide, by decide, rfl, by decide, by decide, by decide, ?_, ?_, by decide,
+    by decide, by decide⟩
+  · have guard : (Stack.productRowInput p 3 2 44 (.undo 1) (some (root, reverse))).any
+        SourceTour.PairedChild.forward = true := by decide
+    simpa only [prepare, reply, guard, ↓reduceIte, Prod.map, Sum.elim_inr, id] using
+      Stack.forwardProductDescentOnStack_runsTo (eq := encUnit) (eb := encUnit)
+        p 3 2 44 (.undo 1) (by decide) (by decide) (some (root, reverse)) reply 5
+  · have guard : (Stack.productRowInput p 3 2 44 .left (some (root, reverse))).any
+        SourceTour.PairedChild.forward = false := by decide
+    simpa only [prepare, guard, Bool.false_eq_true, ↓reduceIte] using
+      Stack.forwardProductDescentOnStack_runsTo (eq := encUnit) (eb := encUnit)
+        p 3 2 44 .left (by decide) (by decide) (some (root, reverse)) reply 5
 
 open ForwardTerminal Turing.MultiTapeTM Cslib.Probability Cslib.Complexity
   SourceTour.GuardedMotion in

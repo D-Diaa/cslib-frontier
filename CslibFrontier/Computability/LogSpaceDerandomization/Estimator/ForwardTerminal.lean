@@ -12744,7 +12744,7 @@ theorem budget_pairedChild {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
 
 /-- Enter the decoded row at its last producing group. The chosen motion port is
 kept separately, since the incoming port of an inverse can differ from the row ordinal. -/
-def PairedChild.context (child : PairedChild m K) : Context m :=
+@[expose] def PairedChild.context (child : PairedChild m K) : Context m :=
   ⟨child.modulus, child.roof, some (Row.ofCall child.row)⟩
 
 /-- The child context retains the decoded binary clock as its unary row clock. -/
@@ -12804,6 +12804,42 @@ theorem pairedSite_child_clock (p : EstimatorParams) (rounds N depth : ℕ) (roo
   · have hc : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child :=
       by simpa [pairedSite, ready] using h
     exact pairedChild_clock_lt p rounds N root hc
+  · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
+    simp [pairedSite, ready, hn] at h
+
+/-- A forward child keeps the row's outgoing ordinal on a first move. When
+undoing a backward move it uses the returned port, without changing its row. -/
+theorem pairedSite_forward_port (p : EstimatorParams) (rounds N depth : ℕ)
+    (root : Context m) (q : Query K) {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (h : pairedChild (pairedSite p rounds N depth (some (root, q))) tag = some child)
+    (forward : child.forward = true) :
+    ∃ address, pairedAddress q = some address ∧ child.row.port < K ∧
+      match tag with
+      | .left => address.forward = true ∧ child.port.val = child.row.port
+      | .undo i => address.forward = false ∧ child.port = i
+      | _ => False := by
+  by_cases ready : replayReady rounds depth root = true
+  · have hc : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child :=
+      by simpa only [pairedSite, ready, ↓reduceIte] using h
+    obtain ⟨addr, replay, hrequest, hrow, _, _⟩ := pairedChild_spec hc
+    obtain ⟨haddress, _, hport⟩ := pairedRequest_spec p rounds N root hrequest
+    refine ⟨addr, haddress, hrow ▸ hport, ?_⟩
+    simp only [pairedChild, pairedParameters, hrequest, outgoingPort, dite_eq_left hport,
+      bind, Option.bind_some] at hc
+    cases tag <;> dsimp only at hc ⊢
+    case left =>
+      cases hdir : addr.forward <;> simp only [hdir, Bool.false_eq_true, ↓reduceIte] at hc
+      · obtain rfl := Option.some.inj hc
+        cases forward
+      · obtain rfl := Option.some.inj hc
+        exact ⟨rfl, rfl⟩
+    case undo i =>
+      cases hdir : addr.forward <;> simp only [hdir, Bool.not_false, Bool.not_true] at hc
+      · obtain rfl := Option.some.inj hc
+        exact ⟨rfl, rfl⟩
+      · obtain rfl := Option.some.inj hc
+        cases forward
+    all_goals cases hc
   · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
     simp [pairedSite, ready, hn] at h
 
