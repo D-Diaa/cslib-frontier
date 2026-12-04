@@ -19782,6 +19782,50 @@ private theorem legalOperand_inSpace (m l K N rate : ℕ) :
   intro i
   cases he : operand i <;> simp [legalOperand, he]
 
+/-- The arithmetic request that selects a descriptor's value rather than its coefficient. -/
+def Route.isValueOperand : Route K → Bool
+  | .inl (.inr (some (true, _))) => true
+  | _ => false
+
+/-- The arithmetic value operand always selects the operand dispatcher. -/
+theorem Route.isValueOperand_value (K t : ℕ) :
+    (Route.isValueOperand (K := K) (.inl (.inr (some (true, t))))) = true := by
+  simp [Route.isValueOperand]
+
+/-- Dispatch on the value-request tag without inspecting the caller. -/
+theorem Route.isValueOperand_inSpace (K : ℕ) :
+    ComputableInSpace (Route.isValueOperand (K := K)) (encRoute K) encBool
+      fun q => (encRoute K q).length := by
+  let pair := encPair encBool encNat
+  have digit := optionElim (encA := pair) false (fst encBool encNat)
+  refine (sumElim (sumElim (budget_const (encIn := encRequest K) false) digit)
+    (budget_const (encIn := encArithmeticCall) false)).of_enc_eq ?_
+  rintro ((r | bit) | r)
+  · rfl
+  · rcases bit with _ | ⟨b, t⟩
+    · rfl
+    · cases b <;> rfl
+  · rfl
+
+/-- Recognize the value request before reconstructing its child. Other descriptor kinds
+continue through their ordinary reader. -/
+def Parameters.isSinglePortValue (i : Parameters m K) : Bool :=
+  ((operand i).getD (false, 0)).1 && i.call.isSome &&
+    DescriptorTerminal.kindAt m i.selected.descriptor == some .single
+
+/-- Dispatch on the compact descriptor number and immediately waiting contribution. -/
+theorem Parameters.isSinglePortValue_inSpace (m K : ℕ) :
+    ComputableInSpace (Parameters.isSinglePortValue (m := m) (K := K))
+      (encParameters m K) encBool fun i => (encParameters m K i).length := by
+  let e := encParameters m K
+  have shape := (budget_optionGetD (false, 0) (operand_inSpace m K)).fst'
+  have owner := budget_optionIsSome (encParameters_call_budget m K
+    (budget_id (enc := e) (.refl _)))
+  have kind := budget_comp_linear (DescriptorTerminal.kindAt_inSpace m)
+    (encCall_descriptor_budget (budget_parameterSelected m K))
+  exact budget_boolAnd (budget_boolAnd shape owner)
+    (budget_finite (fun k : Option DescriptorTerminal.Kind => k == some .single) kind)
+
 /-- A recursive value operand addressed by its producing descriptor, its child
 port, and the requested digit place. The child row itself is replayed. -/
 structure SinglePortOperand where
@@ -19801,6 +19845,16 @@ enc_structure encSinglePortOperand : SinglePortOperand where
 selection starts a fresh endpoint scope for evaluating the child's value. -/
 def SinglePortOperand.scope (K : ℕ) (q : SinglePortOperand) : List (Request K) :=
   [.descriptor (DescriptorTerminal.Kind.single.terminalRequest), rawInputStep q.descriptor]
+
+/-- Expand the two ordinary requests in space linear in the compact operand. -/
+theorem SinglePortOperand.scope_inSpace (K : ℕ) :
+    ComputableInSpace (SinglePortOperand.scope K) encSinglePortOperand
+      (encList (encRequest K)) fun q => (encSinglePortOperand q).length := by
+  have index := encSinglePortOperand_descriptor_budget (budget_id (.refl _))
+  have raw := budget_comp_linear (rawInputStep_space K) index
+  exact budget_cons
+    (budget_const (.descriptor (DescriptorTerminal.Kind.single.terminalRequest) : Request K))
+    (budget_cons raw (budget_const []))
 
 private noncomputable def Parameters.singlePortCall (p : EstimatorParams) (rounds N : ℕ)
     (i : Parameters m K) : Option (RowCallData m) :=

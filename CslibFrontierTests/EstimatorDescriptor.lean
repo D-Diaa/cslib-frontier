@@ -425,6 +425,55 @@ example :
     exact RowOutputStack.singlePortOutputProc_runsTo expr 3 none digits 5
       (fun _ => toDig 1) (by simp)
 
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  ForwardTerminal ForwardTerminal.ContributionStack in
+private def operandTestBase (e : NumExpr RowOutputInput) (i : Parameters 3 3) :
+    ProcSystem encUnit (encParameters 3 3) (RowOutputStack.encRequest e 3)
+      (OrdinalStack.encReply 3) encNat where
+  κ := Empty
+  finite := inferInstance
+  kind _ := none
+  proc k := k.elim
+  par _ := i
+  leaf x := (.inr (.inr (.inr zeroDig)), x.1.2 + 1)
+  kind_space := ComputableInSpace.budget_const none
+  par_space := ComputableInSpace.budget_const i
+  leaf_space :=
+    budget_prod (budget_const _) (budget_natAdd
+      (budget_registers (.refl _ : CoversContext _ _ _)).snd' (budget_const 1))
+
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  ForwardTerminal ForwardTerminal.ContributionStack in
+-- The live evaluator enters the scope of a direct value. A malformed single-port
+-- operand returns without a child. Other descriptors ask the original state reader.
+example :
+    let τ : RowTaskData 3 := { storedBin with kind := .score 2 }
+    let p : EstimatorParams := { params with walk := 0 }
+    let root : Context 3 := ⟨5, p.roof, some ⟨τ, env, ⟨3, 0, 0⟩⟩⟩
+    let D : Desc 3 := { descriptor 3 0 0 with kind := .direct, left := 1 }
+    let expr : NumExpr RowOutputInput := .leaf .first
+    let q := RowOutputStack.ValueOperand.operandCall expr 3 7
+    let sys (D : Desc 3) := RowOutputStack.ValueOperand.system
+      (operandTestBase expr ⟨⟨root, .row .enter, none, .test, []⟩,
+        .inl (.inr (some (true, 7))), some ⟨0, D.toNat 2 2, 0⟩⟩)
+      p 3 0 2 32 id (budget_id (.refl _))
+    let runs (D : Desc 3) := (sys D).body (((((q, none), none), []), 5), ())
+    let outgoing (D : Desc 3) : Option (Unit ⊕ ℕ × ℕ) :=
+      (runs D).1.elim (fun x => match x.2.1 with
+        | .inr (.inl ()) => some (.inl ())
+        | .inr (.inr address) => some (.inr (address.ordinal, address.place))
+        | .inl _ => none) (fun _ => none)
+    let fallback := (sys { D with kind := .product }).body
+      (((((.inr (.inl ()), none), none), [(q, none)]), 5), ())
+    let coefficient : RowOutputStack.ValueOperand.Call expr 3 :=
+      .inl (.inl (.inr (.inr (.inl (.inr (some (false, 7)))))))
+    let ordinary := (sys D).body (((((coefficient, none), none), []), 5), ())
+    outgoing D = some (.inr (1, 7)) ∧ outgoing { D with right := 1 } = none ∧
+      (runs { D with right := 1 }).2 = 5 ∧
+      outgoing { D with kind := .product } = some (.inl ()) ∧
+      fallback.2 = 6 ∧ ordinary.2 = 6 := by
+  decide
+
 -- The guarded direct visit keeps the successful child destination, even when it differs
 -- from the source cursor. An invalid right port must skip that child altogether.
 example :
