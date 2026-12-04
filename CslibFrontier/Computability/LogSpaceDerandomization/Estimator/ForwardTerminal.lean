@@ -12203,6 +12203,17 @@ theorem replayRoot_of_valid (rounds depth : ℕ) {root : Context m}
     replayRoot rounds depth root = root :=
   ite_eq_left ((replayReady_iff rounds depth root).mpr ⟨env, group, kind⟩)
 
+/-- Normalization preserves an active row with positive clock. Its fallback
+context has no active row. -/
+theorem replayRoot_eq_of_pos (rounds depth : ℕ) {root : Context m}
+    (h : 0 < ((replayRoot rounds depth root).query.getD ⟨0, 0, 0⟩).budget) :
+    replayRoot rounds depth root = root := by
+  unfold replayRoot at h ⊢
+  split
+  · rfl
+  · rename_i invalid
+    simp [invalid, emptyReplayRoot, Context.query] at h
+
 /-- Check the replay context in space linear in its encoded registers. -/
 theorem replayRoot_inSpace (m rounds depth : ℕ) :
     ComputableInSpace (replayRoot rounds depth) (encContext (m := m)) encContext
@@ -14390,6 +14401,21 @@ theorem pairedSite_child_scope (capacity : ℕ) (p : EstimatorParams) (rounds N 
     · cases hv
   · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
     simp [pairedSite, ready, hn] at h
+
+/-- A checked product move and its undo inherit the field and exponent roof
+from the enclosing row. The scope replay changes only the active row data. -/
+theorem pairedSite_child_constants (p : EstimatorParams) (rounds N depth : ℕ)
+    (root : Context m) (q : Query K) {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (h : pairedChild (pairedSite p rounds N depth (some (root, q))) tag = some child) :
+    child.context.modulus = root.modulus ∧ child.context.roof = root.roof := by
+  rw [← pairedSite_child_scope K p rounds N depth root q h]
+  generalize productScopeRequests K m q = scope
+  induction scope with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons r rs ih =>
+    obtain ⟨modulus, roof⟩ := Context.step_constants p rounds N
+      (rs.foldr (fun r c => c.step p rounds N r) root) r
+    exact ⟨modulus.trans ih.1, roof.trans ih.2⟩
 
 /-- The unary table clock is bounded by the encoded row context. -/
 theorem stackClock_nil_le_length (c : Context m) :
@@ -26593,17 +26619,15 @@ noncomputable def systemMeaning (rate : ℕ) (a : α) (Inv : ℕ × VertexMemory
     exact ⟨⟨hg, hchild, hrequest⟩, hrank,
       hframe.trans ((Nat.le_add_right ..).trans (Nat.le_max_left ..)), hspace⟩
 
-/-- The shared evaluator follows the finite scripts of its forward and arithmetic controllers. -/
-theorem system_calls_of_meaning (rate : ℕ) (a : α)
-    (X : (system (P) l N rate readOperand hoperand).Meaning a)
-    (q : Route K) (waiting : List (system (P) l N rate readOperand hoperand).Frame)
-    (s : ℕ × VertexMemory)
-    (hq : X.Legal ((system (P) l N rate readOperand hoperand).par ((q, waiting), a)))
-    (hs : X.Inv s) :
+/-- Each forward or arithmetic controller has a finite run under the replies recorded
+by the meaning. The stack wrappers reuse this run with their own frame charges. -/
+theorem system_controller_runsTo (rate : ℕ) (a : α)
+    (X : (system (P) l N rate readOperand hoperand).Meaning a) :
     let sys := system (P) l N rate readOperand hoperand
-    Calls sys.body sys.encFrame encState a X.W waiting (((q, none), none), s)
-      (X.need (sys.par ((q, waiting), a))) (X.value (sys.par ((q, waiting), a)) s) := by
-  refine X.calls (fun i _ k _ registers _ => ?_) q waiting hq hs
+    ∀ i, X.Occurs i → ∀ k, X.kind i = some k → ∀ registers, X.Inv registers → ∃ out,
+      (sys.proc k).RunsTo i (fun req => X.value (X.step i req))
+        ((sys.proc k).start i, none) registers out := by
+  intro sys i _ k _ registers _
   change (Kind ⊕ ArithmeticKind) at k
   rcases k with k | flag
   · let old := (contextProc m l K N b ηBits k).comap Invocation.context
@@ -26644,6 +26668,19 @@ theorem system_calls_of_meaning (rate : ℕ) (a : α)
     | finalRank statistic =>
       exact ⟨_, (finalRankController m K rate statistic).runsTo_raw i
         (fun req => X.value (X.step i req)) registers⟩
+
+/-- The shared evaluator follows the finite scripts of its forward and arithmetic controllers. -/
+theorem system_calls_of_meaning (rate : ℕ) (a : α)
+    (X : (system (P) l N rate readOperand hoperand).Meaning a)
+    (q : Route K) (waiting : List (system (P) l N rate readOperand hoperand).Frame)
+    (s : ℕ × VertexMemory)
+    (hq : X.Legal ((system (P) l N rate readOperand hoperand).par ((q, waiting), a)))
+    (hs : X.Inv s) :
+    let sys := system (P) l N rate readOperand hoperand
+    Calls sys.body sys.encFrame encState a X.W waiting (((q, none), none), s)
+      (X.need (sys.par ((q, waiting), a))) (X.value (sys.par ((q, waiting), a)) s) := by
+  exact X.calls (system_controller_runsTo F m l K N b ηBits rounds p widths hw hwidth init
+    hinit depth hN hdepth henv hgroup hkind read hread rate a X) q waiting hq hs
 
 end ForwardCharge
 

@@ -15539,6 +15539,7 @@ theorem scoredTerminal_contour_product_calls
           (M.move child.row child.forward child.port cursor)
         (P.par ((childReq, fp :: history), a)).contour = (child.context, cmd) →
         replayRoot rounds depth child.context = child.context →
+        (child.context.modulus = root.modulus ∧ child.context.roof = root.roof) →
         (sysHere.encFrame (childReq, none)).length ≤ W →
         2 * (scoreTerminalEnc childReq).length + coeff * child.row.clock ≤ W →
         0 < child.row.clock → child.row.clock < clock →
@@ -15632,17 +15633,13 @@ theorem scoredTerminal_contour_product_calls
         (2 * (scoreTerminalEnc childReq).length + coeff * child.row.clock) ≤ budget - spent := by
       apply Nat.le_sub_of_add_le
       exact (le_of_eq (by ring)).trans (paidCoeff.trans room)
-    have childFixed : replayRoot rounds depth child.context = child.context := by
-      change productRowInput p rounds N depth tag parent.1.motionSite = some child at checked
-      cases site : parent.1.motionSite with
-      | none => simp [site, productRowInput] at checked
-      | some source =>
-        obtain ⟨owner, query⟩ := source
-        rw [site] at checked
-        have paired := (Option.filter_eq_some_iff.mp
-          (by simpa only [productRowInput, Option.isSome_some, ↓reduceIte] using checked)).1
-        obtain ⟨env, group, kind⟩ := pairedSite_child_valid p rounds N depth hN hdepth paired
-        exact replayRoot_of_valid rounds depth env group kind
+    have selected : productRowInput p rounds N depth tag (some (root, request)) = some child :=
+      read.trans checked
+    have paired := (Option.filter_eq_some_iff.mp
+      (by simpa only [productRowInput, Option.isSome_some, ↓reduceIte] using selected)).1
+    obtain ⟨env, group, kind⟩ := pairedSite_child_valid p rounds N depth hN hdepth paired
+    have childFixed := replayRoot_of_valid rounds depth env group kind
+    have constants := pairedSite_child_constants p rounds N depth root request paired
     have childSize : (sysHere.encFrame (childReq, none)).length ≤ W := by
       change (encPair scoreTerminalEnc (encOption sysHere.encZ) (childReq, none)).length ≤ W
       rw [length_encPair, encOption_none, List.length_nil]
@@ -15654,7 +15651,8 @@ theorem scoredTerminal_contour_product_calls
       p rounds N depth hN hdepth classify θ b precision undo history a live child returned W
       (budget - spent) _ AnswerOk checked entrySize liveSize resultSize
       ((Nat.sub_le ..).trans budgetBound) remaining
-      (children child checked context childFixed childSize childBudget positive smaller) ok
+      (children child checked context childFixed constants childSize childBudget positive smaller)
+      ok
 
 /-- Execute the paired phase under a suspended contour and selector. Local
 callbacks use the remaining budget directly. Moving product callbacks charge
@@ -15717,6 +15715,7 @@ theorem scoredTerminal_contour_paired_graph_calls
         Inv (w, x, mem) →
         (P.par ((childReq, trail), a)).contour = (child.context, cmd) →
         replayRoot rounds depth child.context = child.context →
+        (child.context.modulus = root.modulus ∧ child.context.roof = root.roof) →
         trail.drop 5 = waiting →
         (sysHere.encFrame (childReq, none)).length ≤ W →
         2 * (scoreTerminalEnc childReq).length + coeff * child.row.clock ≤ W →
@@ -15802,8 +15801,8 @@ theorem scoredTerminal_contour_paired_graph_calls
       have call := runProduct coeff degree M hzero (waiting := waiting) (q := q)
         (rollback := rollback) (undo := undo) request w x mem budget W AnswerOk route hc hs hg
         hSave address fixed room budgetBound frameBound (stateBound _ good)
-        (stateBound _ nextInv) answerOk (fun child _ context childFixed =>
-          children child _ w x mem good context childFixed rfl)
+        (stateBound _ nextInv) answerOk (fun child _ context childFixed constants =>
+          children child _ w x mem good context childFixed constants rfl)
       have sameBudget : budget - (spent +
           ((sysHere.encFrame fm).length + 1)) =
           budget - ((sysHere.encFrame fc).length + (sysHere.encFrame fs).length +
@@ -15887,6 +15886,7 @@ theorem scoredTerminal_contour_guarded_graph_calls
         Inv (w, x, mem) →
         (P.par ((childReq, trail), a)).contour = (child.context, cmd) →
         replayRoot rounds depth child.context = child.context →
+        (child.context.modulus = root.modulus ∧ child.context.roof = root.roof) →
         trail.drop 5 = waiting →
         (sysHere.encFrame (childReq, none)).length ≤ W →
         2 * (scoreTerminalEnc childReq).length + coeff * child.row.clock ≤ W →
@@ -18094,8 +18094,8 @@ local notation "sharedTrace" => ProcSystem.withRequestTrace sharedTerminal
 open NormalizedMoments in
 /-- Execute a positive-clock contour on the shared stack by induction on its
 replayed row clock. The arithmetic contracts hold on an admissible set of calls.
-Replayed product children extend the waiting stack and inherit admissibility.
-The recursive motion model supplies their traversal result. -/
+A checked product child inherits the field and roof and extends the waiting stack.
+The local arithmetic contracts remain required on that extended stack. -/
 theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
     (replay : Context.ScopeReplay p rounds N
       (fun frames a =>
@@ -18114,13 +18114,15 @@ theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
           address.groupContext
             (arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))) →
       ∀ (keep : Context m → ℕ → ℕ → ℕ → Bool) (exposed : Context m → ℕ × Node K → Bool)
-        (initialRow : RowCallData m → Context m) (word W : ℕ)
+        (modulus roof word W : ℕ)
         (Ready : ContourCommand K → List (sharedTrace).Frame → ℕ → VertexMemory → Prop),
       let resolve (scope : Context m) (x : ℕ) := scope.query.bind fun row =>
         TerminalFrame.resolveKept m p.walk capacity N row.budget (keep scope x)
           row.producingGroup row.ordinal
       let read := scopedKeptOrdinal p.walk capacity N keep
       let accept (root : Context m) := exposedSourceGuard p rounds N root read (exposed root)
+      let initialRow (row : RowCallData m) : Context m :=
+        ⟨modulus, roof, some (Row.ofCall row)⟩
       let moves := terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
         hN hdepth initialRow
       let raw := terminalContourProc p rounds N m K F.dIn depth hN hdepth
@@ -18160,7 +18162,6 @@ theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
         let group := addr.replay row
         2 * (OrdinalStack.encRequest capacity (.inr (.inl (some addr)))).length +
           G * group.slack + D * (rate * group.slack)
-      ((sharedTerminal).par ((.inr (.inl .idle), waiting), a)).contour.1 = root ∧
       X.Inv (cursor, memory) ∧ B * (frameBudget + 1) + 2 * (encNat word).length + 1 ≤ W ∧
       (∀ req x mem, X.Inv (x, mem) →
         X.Inv ((graphReply req x).2, mem) ∧ AnswerOk (.inr (graphReply req x).1)) ∧
@@ -18318,7 +18319,7 @@ theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
         0 < child.row.clock →
         child.row.clock < ((sharedRoot waiting a).query.getD ⟨0, 0, 0⟩).budget →
         X.Inv (x, mem) →
-        initialRow child.row = child.context ∧ Ready (childContourCommand child) trail x mem) →
+        Ready (childContourCommand child) trail x mem) →
       ∀ (n : ℕ) (cmd : ContourCommand K) (waiting : List (sharedTrace).Frame)
         (cursor : ℕ) (memory : VertexMemory) (out : Option (ℕ ⊕ TerminalState K) × ℕ)
         (budget : ℕ),
@@ -18329,7 +18330,8 @@ theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
       raw.RunsTo (input cmd waiting) (reply waiting)
         (raw.start (input cmd waiting), none) cursor out →
       ((sharedTrace).encFrame (entry, none)).length ≤ W → budget ≤ W →
-      0 < n → clock = n → 2 * (sharedGraphEnc entry).length + coeff * n ≤ budget →
+      0 < n → clock = n → root.modulus = modulus → root.roof = roof →
+      2 * (sharedGraphEnc entry).length + coeff * n ≤ budget →
       Calls (sharedTrace).body (sharedTrace).encFrame (encMotionState encVertexMemory) a W waiting
         (((entry, none), none), word, cursor, memory) budget
         (.inr out.1, word, out.2, memory) AnswerOk := by
@@ -18368,12 +18370,12 @@ theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
   let contourRate := max (E + selectorRate) (U + Gm + max Bm checkRate)
   let coeff := max Dm (2 * contourRate + H)
   refine ⟨coeff, ?_⟩
-  intro ι a X hX AnswerOk admit activeGroup keep exposed initialRow word W Ready
-    resolve read acceptAt moves raw input reply ready childReady n
+  intro ι a X hX AnswerOk admit activeGroup keep exposed modulus roof word W Ready
+    resolve read acceptAt initialRow moves raw input reply ready childReady n
   induction n using Nat.strongRecOn
   rename_i n earlier
   intro cmd waiting cursor memory out budget root clock entry
-    allowed traversal initial room pos clockEq paid
+    allowed traversal initial room pos clockEq field exponentRoof paid
   have positive : 0 < clock := clockEq.symm ▸ pos
   have enough : 2 * (sharedGraphEnc entry).length + coeff * clock ≤ budget := clockEq.symm ▸ paid
   let control := scoredTerminalControlKind encVertexMemory e F sharedScore sharedScoreContext
@@ -18387,7 +18389,9 @@ theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
   let Inv (s : ℕ × ℕ × VertexMemory) := s.1 = word ∧ X.Inv s.2
   let frameBudget := max ((sharedOrdinal).encFrame (.inr (.inl none), none)).length
     (D * (X.W + 1))
-  obtain ⟨rootEq, live, fits, preserves, ok, noopOk, ordinalOk, motionContracts, probes⟩ :=
+  have rootEq : (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root :=
+    (replayRoot_eq_of_pos rounds depth positive).symm
+  obtain ⟨live, fits, preserves, ok, noopOk, ordinalOk, motionContracts, probes⟩ :=
     ready cmd waiting cursor memory out allowed traversal
   change B * (frameBudget + 1) + 2 * (encNat word).length + 1 ≤ W at fits
   have hzero (row : RowCallData m) dir port x (zero : row.clock = 0) :
@@ -18542,13 +18546,21 @@ theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
         normalized (fun k i eq => (noExact k i eq).elim) rootEq enough pairedRoom room
         entryFit stateBound ⟨rfl, seated⟩ answerOk replyFits productFits ?_ ?_
       · intro child trail w x mem childCmd childReq childOut good context
-          childFixed trailSuffix childSize childBudget pos drop
+          childFixed constants trailSuffix childSize childBudget pos drop
         obtain ⟨same, invariant⟩ := good
         change w = word at same
         subst w
         have rawContext : input childCmd trail = (child.context, childCmd) := context
-        obtain ⟨initEq, admissible⟩ := childReady cmd waiting cursor memory child trail x mem
+        have readyChild := childReady cmd waiting cursor memory child trail x mem
           allowed trailSuffix rawContext childFixed pos drop invariant
+        have childField := constants.1.trans field
+        have childRoof := constants.2.trans exponentRoof
+        have initEq : initialRow child.row = child.context := by
+          change (⟨modulus, roof, some (Row.ofCall child.row)⟩ : Context m) =
+            ⟨child.modulus, child.roof, some (Row.ofCall child.row)⟩
+          change child.modulus = modulus at childField
+          change child.roof = roof at childRoof
+          rw [childField, childRoof]
         have idleContext : (P.par ((.inr (.inl .idle), trail), a)).contour.1 = child.context :=
           congrArg Prod.fst context
         have childRoot : sharedRoot trail a = child.context := by
@@ -18575,7 +18587,9 @@ theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
             (raw.start (initialRow child.row, childCmd), none) x childOut at childRun
           rwa [initEq, childFixed] at childRun
         exact earlier child.row.clock (drop.trans_eq clockEq) childCmd trail x mem childOut
-          _ admissible traverses childSize childBudget pos childClock le_rfl
+          _ readyChild traverses childSize childBudget pos childClock
+          ((congrArg Context.modulus childRoot).trans childField)
+          ((congrArg Context.roof childRoot).trans childRoof) le_rfl
       · intro outer fg w x mem tag next pass remaining route sourceTag good paid accepted
           callbackFrame
         have fitsCallback : remaining ≤ W := (Nat.sub_le ..).trans room
