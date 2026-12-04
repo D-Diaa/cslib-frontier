@@ -17053,6 +17053,96 @@ theorem scoredTally_guarded_runsTo (t : Par) (accept : ℕ × Node K → Bool) (
       (encNode K) (encCandidate K) hf B B hn hi)
 
 
+/-- The guarded tally's saved raw frame, request and reply fit the initial terminal clock
+and score precision. The reply budget also covers the final count encoded at the binary cap. -/
+theorem scoredTally_guarded_saved_bounds :
+    let k := scoredTallyProc p rounds N K depth init place cap
+      hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind F.dIn
+    ∃ C : ℕ, ∀ (input : α) (t : Par),
+      let B := C * (TerminalFrame.stackClock p rounds N (init t) [] + 1)
+      let node := 5 + 4 * B + 2 * (20 * (place t + 6) + Nat.card Dig)
+      let candidate := 5 + 2 * B + 2 * (place t + 11 + Nat.card Dig)
+      let replyBudget := max (node + 2) ((encNat (cap t)).length + 2)
+      (∀ n ≤ cap t, (encScoredAnswer K (some (.inl n))).length ≤ replyBudget) ∧
+      ∀ (M : PairedRowMotion m K) (score : Node K → ℕ → ℕ → Dig)
+        (accept : ℕ × Node K → Bool) {z : k.Z} {q},
+        k.Saves t z q → ∀ word cursor : ℕ,
+        let motion := graph p rounds N (init t) M.left M.back F input
+        let guarded := motion.guardSteps accept
+        (k.enc z).length + (encScoredQuery K q).length + 1 ≤
+          30 + 4 * (encNat (cap t + 1)).length + 6 * node + 3 * candidate ∧
+        (encScoredAnswer K
+          (ScoreTerminalTour.reply guarded (place t) score (transitionReply guarded)
+            q (word, cursor)).1).length ≤ replyBudget := by
+  intro k
+  obtain ⟨C, hC⟩ := motion_register_bounds (m := m) (K := K) p rounds N F
+  refine ⟨C, ?_⟩
+  intro input t B node candidate replyBudget
+  constructor
+  · intro n hn
+    refine le_trans ?_ (Nat.le_max_right ..)
+    simp only [encScoredAnswer, ScoreTerminalTour.encAnswer, encOption_some, List.length_cons,
+      length_encSum, Sum.elim_inl]
+    have length := Turing.MultiTapeTM.length_encNat_mono hn
+    omega
+  · intro M score accept z q hs word cursor motion guarded
+    have sound := Tour.Sound.guardSteps motion
+      (graph_sound p rounds N (init t) M.left M.back F input
+        M.left_eq_some_iff) accept
+    have oracle := transitionReply_oracle (P := Legal p rounds N F.dIn (init t))
+      p rounds N (init t) M.left M.back F input guarded rfl
+    let legal := ScoreTerminalTour.Legal guarded (place t) (Legal p rounds N F.dIn (init t))
+    change (ScoreTerminalTour.tour guarded (place t) score).toControl.Saves
+      legal (cap t) z q at hs
+    have hregs := hC (hgroup t) input M.left M.back
+    have hn j hj : (encNode K j).length ≤ B := (hregs j hj).1
+    have hi j hj i (hm : i ∈ guarded.cands j) : (encCandidate K i).length ≤ B :=
+      (hregs j hj).2 i hm
+    refine ⟨ScoreTerminalTour.saved_input_length_le guarded (place t) score
+      (encNode K) (encCandidate K) hs B B hn hi, le_trans ?_ (Nat.le_max_left ..)⟩
+    have length := ScoreTerminalTour.saved_reply_length_le guarded (place t) score
+      (encNode K) sound oracle hs (live := (word, cursor)) trivial B hn
+    dsimp only [node, encScoredAnswer]
+    omega
+
+/-- Compose the guarded tally with a count of the retained bucket and carry the caller's
+catalytic memory unchanged through the run. The two-pass rank uses the capped count. -/
+theorem scoredTally_retained_count_runsTo {C : Type} (memory : C)
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (t : Par) (word cursor count : ℕ) :
+    let k := scoredTallyProc p rounds N K depth init place cap
+      hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind F.dIn
+    let retained := retainedGraph p rounds N (init t) (moves t).left (moves t).back F a ordinal
+    let scored := ScoreTerminalTour.tour retained (place t) (read t)
+    let height := 2 * TerminalFrame.stackClock p rounds N (init t) [] + 3 + (2 * (place t + 5) + 2)
+    let motion : Tour (ℕ × C) (Node K) (Candidate K) (Query K) (Answer K) :=
+      { toControl := retained.toControl
+        step := fun (state, k) =>
+          (retained.step (state.1, k)).map (fun (y, l) => ((y, state.2), l))
+        pre := fun (state, k) i =>
+          (retained.pre (state.1, k) i).map (fun (y, l) => ((y, state.2), l)) }
+    let move (q : Query K) (state : ℕ × C) :=
+      (transitionReply retained q state.1).map id (fun y => (y, state.2))
+    (scored.marks true height ((word, cursor), .motion sink)).length = count →
+    k.RunsTo t (ScoreTerminalTour.reply motion (place t) (fun k s => read t k s.1) move)
+      (k.start t, none) (word, cursor, memory)
+      (some (.inl (min (cap t) count)), word, cursor, memory) := by
+  intro k retained scored height motion move hcount
+  have run := scoredTally_guarded_runsTo F a p rounds N K depth init moves read place cap
+    hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind t
+    (matchesChild p rounds N (init t) ordinal) word cursor
+  change k.RunsTo t
+    (ScoreTerminalTour.reply retained (place t) (read t) (transitionReply retained))
+    (k.start t, none) (word, cursor)
+    (some (.inl (min (cap t) (scored.marks true height ((word, cursor), .motion sink)).length)),
+      word, cursor) at run
+  rw [hcount] at run
+  refine run.mapState (fun (word, cursor) => (word, cursor, memory)) ?_
+  rintro q ⟨word, cursor⟩
+  exact ScoreTerminalTour.reply_mapState retained motion (·, memory) (place t)
+    (fun k s => read t k s.1) (transitionReply retained) move rfl (fun _ _ => rfl) q word cursor
+
+
 
 /-- The scored source tally returns the capped bucket count and restores the shared word and
 cursor. Its marks are exactly the recovered starts with the queried rounded word. -/

@@ -821,6 +821,22 @@ def reply {S : Type} (t : ℕ) (read : S → ℕ → Dig) (q : Request) (s : ℕ
   | .step k => moveReply s (advance t (read s.2) (s.1, k))
   | .pre k c => moveReply s (back t (read s.2) (s.1, k) c)
 
+/-- The arithmetic reply preserves any additional state carried alongside the digit cursor. -/
+theorem reply_mapState {S U : Type} (f : S → U) (t : ℕ) (read : U → ℕ → Dig)
+    (q : Request) (word : ℕ) (s : S) :
+    reply t read q (word, f s) =
+      (reply t (read ∘ f) q (word, s)).map id (fun (word, s) => (word, f s)) := by
+  cases q with
+  | nop => rfl
+  | step k =>
+    unfold reply
+    dsimp only [Function.comp_apply]
+    cases advance t (read (f s)) (word, k) <;> rfl
+  | pre k c =>
+    unfold reply
+    dsimp only [Function.comp_apply]
+    cases back t (read (f s)) (word, k) c <;> rfl
+
 private def checkOffset (t : ℕ) (i w : ℕ) : Option ℕ :=
   if i < t + 5 ∧ w < sumCount i then some i else none
 

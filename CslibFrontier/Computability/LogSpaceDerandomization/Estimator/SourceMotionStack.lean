@@ -18062,10 +18062,9 @@ theorem scoredTerminal_replayedProbe_calls_of_rows {φ β : Type} :
 request enters the row-backed probe, a motion request enters guarded motion,
 and the remaining requests use the tour leaves. All children inherit the
 precision selected by the tally. The reply predicate covers the tally's
-answers and all replies from its motion and row calls. -/
-theorem scoredTerminal_bucketTally_calls {φ β : Type}
-    (motion : Tour (ℕ × C) (Node K) (Candidate K) φ β)
-    (move : φ → (ℕ × C) → β × (ℕ × C)) :
+answers and all replies from its motion and row calls. The workspace factors
+are uniform over the motion graph and its oracle. -/
+theorem scoredTerminal_bucketTally_calls {φ β : Type} :
     let scoreQuery := ScoreTerminalTour.Request (Node K) (Candidate K)
     let scoreAnswer := ScoreTerminalTour.Answer (Node K)
     let dispatcher := ScoreTerminalTour.RoutedTally.systemWithReplay
@@ -18090,7 +18089,9 @@ theorem scoredTerminal_bucketTally_calls {φ β : Type}
     let embed := ScoreStack.embedTourFrame dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
     ∃ rowFactor frameFactor digitCredit : ℕ, 0 < rowFactor ∧ 0 < frameFactor ∧
-    ∀ (t : ℕ) (waiting : List terminal.Frame) (a : α) (s : ℕ × ℕ × C)
+    ∀ (motion : Tour (ℕ × C) (Node K) (Candidate K) φ β)
+      (move : φ → (ℕ × C) → β × (ℕ × C))
+      (t : ℕ) (waiting : List terminal.Frame) (a : α) (s : ℕ × ℕ × C)
       (out : scoreAnswer × ℕ × ℕ × C) (W fuel rowBound : ℕ)
       (Inv : (ℕ × ℕ × C) → Prop) (AnswerOk : ScoredTerminalReply K capacity → Prop)
       (digitWork : scoreQuery → (ℕ × ℕ × C) → ℕ)
@@ -18181,7 +18182,7 @@ theorem scoredTerminal_bucketTally_calls {φ β : Type}
       place hplace forwardProc p rounds N depth hN hdepth classify θ b precision
       raw init hinit select hselect readAt hread other hother
   refine ⟨D, E, digitCredit, D_pos, E_pos, ?_⟩
-  intro t waiting a s out W fuel rowBound Inv AnswerOk digitWork rowWork rowReply
+  intro motion move t waiting a s out W fuel rowBound Inv AnswerOk digitWork rowWork rowReply
     sysHere tourWaiting route entry queryEntry guard params model suspend phase probeFuel
     digitRequest rowParams rowStack hprecision run smallOk fuelFits hentry hstate hrequests
     hpar hleaf hprobe hrows hotherReply hmotion hs admitted

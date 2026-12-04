@@ -779,6 +779,46 @@ private theorem length_encCandidate_score (encI : ι ↪ List Bool) (c : ScoreWo
     List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inl, List.length_cons]
   omega
 
+private theorem legalNode_length_le (encK : κ ↪ List Bool) {P : κ → Prop}
+    {k : Node κ} (hk : Legal m t P k)
+    (B : ℕ) (hn : ∀ a, P a → (encK a).length ≤ B) :
+    (encNode κ encK k).length ≤ 5 + 4 * B + 2 * (20 * (t + 6) + Nat.card Dig) := by
+  cases k with
+  | score a k =>
+    rw [length_encNode_score]
+    have h := (ScoreWordTour.register_lengths t (fun (_ : Unit) _ => toDig 0) hk.2.2).1
+    have ha := hn a hk.1
+    omega
+  | motion a =>
+    have h := hn a hk
+    simp only [encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, List.length_cons]
+    omega
+
+private theorem legalCandidate_length_le (encI : ι ↪ List Bool) {P : κ → Prop}
+    {k : Node κ} {j : Candidate ι} (hk : Legal m t P k) (hj : j ∈ (tour m t read).cands k)
+    (I : ℕ) (hi : ∀ a, P a → ∀ i ∈ m.cands a, (encI i).length ≤ I) :
+    (encCandidate ι encI j).length ≤ 5 + 2 * I + 2 * (t + 11 + Nat.card Dig) := by
+  cases k with
+  | score a k =>
+    change j ∈ ((ScoreWordTour.tour t (read a)).cands k).map Candidate.score at hj
+    obtain ⟨i, hm, rfl⟩ := List.mem_map.mp hj
+    rw [length_encCandidate_score]
+    have h := (ScoreWordTour.register_lengths t (read a) hk.2.2).2 i hm
+    omega
+  | motion k =>
+    change j ∈ (if m.mark k then [Candidate.attach] else (m.cands k).map Candidate.motion) at hj
+    split at hj
+    · obtain rfl := List.mem_singleton.mp hj
+      change 5 ≤ _
+      omega
+    · obtain ⟨i, hm, rfl⟩ := List.mem_map.mp hj
+      have h := hi k hk i hm
+      simp only [encCandidate_apply, encCandidate_tokens, encCandidateTokenEncoding,
+        length_encList, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr,
+        List.length_cons]
+      omega
+
 /-- Bound a legal scored frame from the motion node and candidate bounds and the score
 precision. The rounded bucket word lives in shared state. -/
 theorem frame_length_le (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
@@ -790,43 +830,8 @@ theorem frame_length_le (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
       2 * (5 + 4 * B + 2 * (20 * (t + 6) + Nat.card Dig)) +
       (5 + 2 * I + 2 * (t + 11 + Nat.card Dig)) := by
   refine hf.length_encFrame_le (encNode κ encK) (encCandidate ι encI) _ _ ?_ ?_
-  · have hk := hf.node
-    cases he : f.node with
-    | score a k =>
-      rw [he] at hk
-      rw [length_encNode_score]
-      have h := (ScoreWordTour.register_lengths t (read a) hk.2.2).1
-      have ha := hn a hk.1
-      omega
-    | motion k =>
-      rw [he] at hk
-      have h := hn k hk
-      simp only [encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList,
-        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, List.length_cons]
-      omega
-  · intro j hj
-    have hk := hf.node
-    cases he : f.node with
-    | score a k =>
-      rw [he] at hk hj
-      change j ∈ ((ScoreWordTour.tour t (read a)).cands k).map Candidate.score at hj
-      obtain ⟨i, hm, rfl⟩ := List.mem_map.mp hj
-      rw [length_encCandidate_score]
-      have h := (ScoreWordTour.register_lengths t (read a) hk.2.2).2 i hm
-      omega
-    | motion k =>
-      rw [he] at hk hj
-      change j ∈ (if m.mark k then [Candidate.attach] else (m.cands k).map Candidate.motion) at hj
-      split at hj
-      · obtain rfl := List.mem_singleton.mp hj
-        change 5 ≤ _
-        omega
-      · obtain ⟨i, hm, rfl⟩ := List.mem_map.mp hj
-        have h := hi k hk i hm
-        simp only [encCandidate_apply, encCandidate_tokens, encCandidateTokenEncoding,
-          length_encList, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr,
-          List.length_cons]
-        omega
+  · exact legalNode_length_le m t encK hf.node B hn
+  · exact fun j hj => legalCandidate_length_le m t read encI hf.node hj I hi
 
 private theorem length_encRequest_step (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
     (k : Node κ) :
@@ -844,6 +849,39 @@ private theorem length_encRequest_pre (encK : κ ↪ List Bool) (encI : ι ↪ L
   simp only [encRequest_apply, encRequest_tokens, encRequestTokenEncoding, length_encList,
     List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, List.length_cons,
     length_encPair]
+  omega
+
+/-- The scored controller's saved frame and child request fit the motion registers and
+score precision. This is the local encoded charge including one stack delimiter. -/
+theorem saved_input_length_le (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
+    {P : κ → Prop} {cap : ℕ} {f : Tour.Frame (Node κ) (Candidate ι)} {q : Request κ ι}
+    (hs : (tour m t read).toControl.Saves (Legal m t P) cap f q)
+    (B I : ℕ) (hn : ∀ a, P a → (encK a).length ≤ B)
+    (hi : ∀ a, P a → ∀ i ∈ m.cands a, (encI i).length ≤ I) :
+    let node := 5 + 4 * B + 2 * (20 * (t + 6) + Nat.card Dig)
+    let candidate := 5 + 2 * I + 2 * (t + 11 + Nat.card Dig)
+    (encFrame encK encI f).length + (encRequest κ ι encK encI q).length + 1 ≤
+      30 + 4 * (encNat (cap + 1)).length + 6 * node + 3 * candidate := by
+  intro node candidate
+  have hf := frame_length_le m t read encK encI hs.1 B I hn hi
+  have hk := legalNode_length_le m t encK hs.1.node B hn
+  have hq : (encRequest κ ι encK encI q).length ≤ 7 + 4 * node + 2 * candidate := by
+    rcases hs.2 with he | ⟨i, hgot, he⟩ | ⟨_, he⟩
+    · subst q
+      change 3 ≤ _
+      omega
+    · subst q
+      change (encRequest κ ι encK encI (.pre f.node i)).length ≤ _
+      rw [length_encRequest_pre]
+      have h := legalCandidate_length_le m t read encI hs.1.node (hs.1.sub i (.inr hgot)) I hi
+      dsimp only [node, candidate]
+      omega
+    · subst q
+      change (encRequest κ ι encK encI (.step f.node)).length ≤ _
+      rw [length_encRequest_step]
+      dsimp only [node]
+      omega
+  dsimp only [node, candidate] at hq ⊢
   omega
 
 /-- At a digit call the composed tour saves only the relative score suffix, its bounded
@@ -930,6 +968,39 @@ def reply (motionReply : φ → S → β × S) (q : Request κ ι) (s : ℕ × S
   | .motionPre k i =>
     let ans := motionReply (m.ask k i) s.2
     nodeReply .motion (m.got k i (some ans.1)) (s.1, ans.2)
+
+/-- Moving to a larger state preserves the scored reply when the motion control and the
+motion oracle agree along the state map. Score assembly reads the mapped cursor. -/
+theorem reply_mapState {U : Type} (motion : Tour U κ ι φ β) (f : S → U)
+    (place : ℕ) (read' : κ → U → ℕ → Dig)
+    (move : φ → S → β × S) (move' : φ → U → β × U)
+    (hcontrol : motion.toControl = m.toControl)
+    (hmove : ∀ q s, move' q (f s) = (move q s).map id f)
+    (q : Request κ ι) (word : ℕ) (s : S) :
+    reply motion place read' move' q (word, f s) =
+      (reply m place (fun k => read' k ∘ f) move q (word, s)).map id
+        (fun (word, s) => (word, f s)) := by
+  unfold reply
+  rw [show motion.mark = m.mark from congrArg Tour.Control.mark hcontrol]
+  cases route m.mark q with
+  | immediate v => rfl
+  | score a r =>
+    dsimp only
+    rw [ScoreWordTour.reply_mapState]
+    rcases ScoreWordTour.reply place (read' a ∘ f) r (word, s) with ⟨_, _, _⟩
+    rfl
+  | motionStep k =>
+    dsimp only
+    rw [show motion.askUp = m.askUp from congrArg Tour.Control.askUp hcontrol,
+      show motion.gotUp = m.gotUp from congrArg Tour.Control.gotUp hcontrol, hmove]
+    rcases move (m.askUp k) s with ⟨_, _⟩
+    rfl
+  | motionPre k i =>
+    dsimp only
+    rw [show motion.ask = m.ask from congrArg Tour.Control.ask hcontrol,
+      show motion.got = m.got from congrArg Tour.Control.got hcontrol, hmove]
+    rcases move (m.ask k i) s with ⟨_, _⟩
+    rfl
 
 /-- The forward motion reply changes the cursor according to the terminal oracle and keeps the
 rounded word. -/
@@ -1500,6 +1571,49 @@ theorem sound {P : κ → Prop} {Q : S → Prop} (ht : m.Sound P Q) :
       rw [(ScoreWordTour.sound t (read a)).mark_cands h]
       rfl
     | motion _ => cases h
+
+/-- A saved scored-tour query replies with a legal node or rejection, so the reply fits
+the motion node budget plus space linear in the score precision. -/
+theorem saved_reply_length_le (encK : κ ↪ List Bool) {P : κ → Prop} {Q : S → Prop}
+    {motionReply : φ → S → β × S} (ht : m.Sound P Q) (ho : m.Oracle P Q motionReply)
+    {cap : ℕ} {f : Tour.Frame (Node κ) (Candidate ι)} {q : Request κ ι}
+    (hs : (tour m t read).toControl.Saves (Legal m t P) cap f q)
+    {live : ℕ × S} (hlive : Q live.2) (B : ℕ)
+    (hn : ∀ a, P a → (encK a).length ≤ B) :
+    (encAnswer encK (reply m t read motionReply q live).1).length ≤
+      7 + 4 * B + 2 * (20 * (t + 6) + Nat.card Dig) := by
+  have nodeLegal (k : Node κ) (hk : (reply m t read motionReply q live).1 = some (.inr k)) :
+      Legal m t P k := by
+    have hsnd := sound m t read ht
+    have horacle := oracle m t read ho
+    rcases hs.2 with he | ⟨i, hi, he⟩ | ⟨_, he⟩
+    · subst q
+      simp [tour, control, reply, route, nodeReply] at hk
+    · subst q
+      have hmem := hs.1.sub i (.inr hi)
+      have found := (horacle.ask hs.1.node hmem hlive).1
+      change (Tour.answerNode (some (reply m t read motionReply (.pre f.node i) live).1)).map
+        ((reply m t read motionReply (.pre f.node i) live).2, ·) =
+        (tour m t read).pre (live, f.node) i at found
+      change (reply m t read motionReply (.pre f.node i) live).1 = some (.inr k) at hk
+      rw [hk] at found
+      exact (hsnd.pre_legal hs.1.node hlive hmem found.symm).1
+    · subst q
+      have found := (horacle.askUp hs.1.node hlive).1
+      change (Tour.answerNode (some (reply m t read motionReply (.step f.node) live).1)).map
+        ((reply m t read motionReply (.step f.node) live).2, ·) =
+        (tour m t read).step (live, f.node) at found
+      change (reply m t read motionReply (.step f.node) live).1 = some (.inr k) at hk
+      rw [hk] at found
+      exact (hsnd.step_legal hs.1.node hlive found.symm).1
+  rcases h : (reply m t read motionReply q live).1 with _ | count | k
+  · change 0 ≤ _
+    exact Nat.zero_le _
+  · unfold reply at h
+    split at h <;> simp [nodeReply, Option.map_eq_some_iff] at h
+  · have length := legalNode_length_le m t encK (nodeLegal k h) B hn
+    simp only [encAnswer, encOption_some, List.length_cons, length_encSum, Sum.elim_inr]
+    omega
 
 private theorem below_score {a : κ} {u : (ℕ × S) × ScoreWordTour.Node} {h : ℕ}
     (hu : (ScoreWordTour.tour t (read a)).Below h u) :
