@@ -2272,7 +2272,8 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
     let pairStack (q : SourceTour.Query 3) : List shared.Frame :=
       [(.inl (.inr (.inr .move)), none), (.inl (.inr (.inl q)), none)]
     let productBody (tag : ProductVisit.Request 3) (waiting : List shared.Frame) :=
-      shared.body (((((.inl (Stack.productCall tag), none), none), waiting), live), ())
+      shared.withRequestTrace.body
+        (((((.inl (Stack.productCall tag), none), none), waiting), live), ())
     let requested (tag : ProductVisit.Request 3) (q : SourceTour.Query 3) :=
       (productBody tag (pairStack q)).1.map (fun (_, request) => request.1) id
     requested .left paired = .inl (.inr (.inr (.forward 0))) ∧
@@ -2317,6 +2318,7 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
       (Sum.elim (fun _ => none) some)
       (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _))))
       p 3 2 44 F (by decide) (by decide) undo (pairStack q) () live
+    rw [← shared.withRequestTrace_body] at d
     change requested (undo.elim .left .undo) q = _ at d
     rw [d]
     change (Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q)).elim _ _ = _
@@ -2329,7 +2331,8 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
       rfl
   refine ⟨route none paired (.forward 0) (by decide),
     route none reverse (.backward 2) (by decide),
-    route (some 1) reverse (.forward 1) (by decide), rfl, ?_⟩
+    route (some 1) reverse (.forward 1) (by decide), ?_, ?_⟩
+  · exact (congrFun shared.withRequestTrace_body _).trans rfl
   intro marked
   let tag : sys.κ := .inr Stack.Kind.baseMotion
   let z : (sys.proc tag).Z := ()

@@ -10043,6 +10043,13 @@ private def liftedProjection {Z : Type} (x : TerminalCall Q K × List (TerminalC
     Call Q K × List ordinary.Frame :=
   terminalProjection (m := m) ordinary ordinalCall x.1 (x.2.map Prod.fst)
 
+private theorem liftedProjection_erase {Z : Type} (q : TerminalCall Q K)
+    (waiting : List (TerminalCall Q K × Option Z)) :
+    liftedProjection (m := m) ordinary ordinalCall
+        (q, waiting.map fun f => (f.1, (none : Option Z))) =
+      liftedProjection (m := m) ordinary ordinalCall (q, waiting) :=
+  congrArg (terminalProjection (m := m) ordinary ordinalCall q) List.map_map
+
 include hrowCall in
 private theorem liftedProjection_space {Z : Type} (eZ : Z ↪ List Bool) :
     let routeInput := ProcSystem.encRequestStack etq eZ
@@ -10077,15 +10084,20 @@ private theorem activeContour_space :
     (sumElim (budget_const (encIn := encTerminalRequest K) .tally)
       (budget_id (.refl _)))).of_enc_eq fun q => by rcases q with _ | (_ | _) <;> rfl
 
-private def evaluatorParameters (x : ttrace × α) :=
-  let ordinaryPar := ordinary.par (liftedProjection (m := m) ordinary ordinalCall x.1, x.2)
-  let req := (activeTerminal x.1.1).getD .idle
+private def evaluatorParametersAt (projection : Call Q K × List ordinary.Frame)
+    (request : TerminalCall Q K) (a : α) :=
+  let ordinaryPar := ordinary.par (projection, a)
+  let req := (activeTerminal request).getD .idle
   let raw := replayContext ordinaryPar
   let root := replayRoot rounds depth raw
   let state := (forwardState req).getD (.entered ⟨⟨0, 0⟩, none⟩ [])
   (⟨ordinaryPar, (state, state.selectionQuery p rounds N root),
-    inverseSelectionAt p rounds N root req, (raw, activeContour x.1.1),
+    inverseSelectionAt p rounds N root req, (raw, activeContour request),
     motionSite ordinaryPar⟩ : TerminalParameters Par m K)
+
+private def evaluatorParameters (x : ttrace × α) :=
+  evaluatorParametersAt ordinary replayContext motionSite p rounds N depth
+    (liftedProjection (m := m) ordinary ordinalCall x.1) x.1.1 x.2
 
 include hreplayContext hmotionSite hN hdepth in
 private theorem evaluatorParameters_space :
@@ -10118,17 +10130,21 @@ private theorem evaluatorParameters_space :
   exact encTerminalParameters_mk_budget ep par (budget_prod state fwd) rev (budget_prod raw cmd)
     (budget_comp_linear hmotionSite par)
 
-private def evaluatorLeaf (x : (ttrace × (ℕ × ℕ × C)) × α) :
+private def evaluatorLeafAt (projection : Call Q K × List ordinary.Frame)
+    (request : TerminalCall Q K) (live : ℕ × ℕ × C) (a : α) :
     (StackReply B K ⊕ Option (ℕ ⊕ TerminalState K)) × ℕ × ℕ × C :=
-  let projection := liftedProjection (m := m) ordinary ordinalCall x.1.1
-  match x.1.1.1 with
-  | .inl _ => (ordinary.leaf ((projection, x.1.2), x.2)).map Sum.inl id
+  match request with
+  | .inl _ => (ordinary.leaf ((projection, live), a)).map Sum.inl id
   | .inr (.inl q) =>
-    let root := replayRoot rounds depth (replayContext (ordinary.par (projection, x.2)))
-    let (word, cursor, memory) := x.1.2
-    let (reply, target) := terminalLocalReply p rounds N root F x.2 q cursor
+    let root := replayRoot rounds depth (replayContext (ordinary.par (projection, a)))
+    let (word, cursor, memory) := live
+    let (reply, target) := terminalLocalReply p rounds N root F a q cursor
     (.inr reply, word, target, memory)
-  | .inr (.inr _) => (.inr none, x.1.2)
+  | .inr (.inr _) => (.inr none, live)
+
+private def evaluatorLeaf (x : (ttrace × (ℕ × ℕ × C)) × α) :=
+  evaluatorLeafAt ordinary replayContext p rounds N depth F
+    (liftedProjection (m := m) ordinary ordinalCall x.1.1) x.1.1.1 x.1.2 x.2
 
 include hreplayContext hN hdepth in
 private theorem evaluatorLeaf_space :
@@ -10189,6 +10205,45 @@ def withTerminalEvaluator : ProcSystem ea etp etq etb (encMotionState em) where
 local notation "terminalSystem" =>
   withTerminalEvaluator ordinary replayContext hreplayContext motionSite hmotionSite
     ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+
+/-- The terminal stack's controllers reconstruct their next parameters from
+the active and waiting requests. A caller's local saved state is immaterial
+to this replay. -/
+theorem terminalEvaluator_replay_cons (a : α) (q : TerminalCall Q K)
+    (caller : (terminalSystem).Frame) (waiting : List (terminalSystem).Frame) :
+    let P := terminalSystem
+    P.withRequestTrace.par ((q, caller :: waiting), a) =
+      P.replayRequest a (P.withRequestTrace.par ((caller.1, waiting), a)) q := by
+  intro P
+  apply P.withRequestTrace_par_cons a
+  intro request frames
+  change evaluatorParameters ordinary replayContext motionSite ordinalCall hrowCall
+      ordinalReply hrowReply p rounds N depth F hN hdepth ((request, frames.map _), a) =
+    evaluatorParameters ordinary replayContext motionSite ordinalCall hrowCall
+      ordinalReply hrowReply p rounds N depth F hN hdepth ((request, frames), a)
+  have projected := liftedProjection_erase (m := m) ordinary ordinalCall request frames
+  exact congrArg (fun pstack =>
+    evaluatorParametersAt ordinary replayContext motionSite p rounds N depth pstack request a)
+    projected
+
+/-- Terminal leaves have the same reply and shared-state update when replayed
+from the request trace with empty saved controller states. -/
+theorem terminalEvaluator_replay_leaf (a : α) (q : TerminalCall Q K)
+    (waiting : List (terminalSystem).Frame) (s : ℕ × ℕ × C) :
+    let P := terminalSystem
+    let (_, active, callers) := P.withRequestTrace.par ((q, waiting), a)
+    P.withRequestTrace.leaf (((q, waiting), s), a) =
+      P.leaf (((active, callers.map fun req => (req, none)), s), a) := by
+  intro P
+  apply P.withRequestTrace_leaf a
+  intro request frames live
+  change evaluatorLeaf ordinary replayContext ordinalCall hrowCall ordinalReply hrowReply
+      p rounds N depth F hN hdepth (((request, frames.map _), live), a) =
+    evaluatorLeaf ordinary replayContext ordinalCall hrowCall ordinalReply hrowReply
+      p rounds N depth F hN hdepth (((request, frames), live), a)
+  have projected := liftedProjection_erase (m := m) ordinary ordinalCall request frames
+  exact congrArg (fun pstack =>
+    evaluatorLeafAt ordinary replayContext p rounds N depth F pstack request live a) projected
 
 /-- Select the forward or inverse procedure kind in the combined evaluator. -/
 def terminalSelectorKind (forward : Bool) : (terminalSystem).κ := by
@@ -10581,8 +10636,9 @@ theorem terminalEvaluator_product_child_runsTo (undo : Option (Fin K))
       (.inr (.inl .idle)) (waiting.map Prod.fst)
     let trail := (.inl call, z) :: waiting
     let cmd := childContourCommand child
-    let par := (terminalSystem).par ((.inr (.inr cmd), trail), a)
-    let proc := (terminalSystem).proc contourKind
+    let replaySystem := (terminalSystem).withRequestTrace
+    let par := replaySystem.par ((.inr (.inr cmd), trail), a)
+    let proc := replaySystem.proc contourKind
     let paired := terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
       hN hdepth initial
     let reply := terminalGraphReply p rounds N F a resolve accept paired child.context
@@ -10595,14 +10651,14 @@ theorem terminalEvaluator_product_child_runsTo (undo : Option (Fin K))
       (reply request y).map Sum.inr (fun target => (w, target, mem))) →
     proc.RunsTo par oracle (proc.start par, none)
       (word, x, memory) (.inr result.1, word, result.2, memory) := by
-  intro call projected trail cmd par proc paired reply result replay answers
+  intro call projected trail cmd replaySystem par proc paired reply result replay answers
   obtain ⟨raw, root, positive, _⟩ :=
     terminalEvaluator_product_child_root ordinary replayContext hreplayContext motionSite
       hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
       undo owner q child waiting a z checked replay
   have normalized : replayRoot rounds depth (initial child.row) = child.context := by
-    change replayRoot rounds depth par.contour.1 = child.context at root
-    have rawContext : par.contour.1 = child.context := congrArg Prod.fst raw
+    change replayRoot rounds depth par.1.contour.1 = child.context at root
+    have rawContext : par.1.contour.1 = child.context := congrArg Prod.fst raw
     exact (congrArg (replayRoot rounds depth) (initialEq.trans rawContext.symm)).trans root
   have bound : TerminalFrame.stackClock p rounds N (replayRoot rounds depth (initial child.row))
       [] ≤ child.row.clock := by
@@ -10614,11 +10670,12 @@ theorem terminalEvaluator_product_child_runsTo (undo : Option (Fin K))
   change controller.RunsTo args
     (terminalGraphReply p rounds N F a resolve accept paired
       (replayRoot rounds depth (initial child.row))) (controller.start args, none) x result at run
-  rw [normalized, show args = par.contour from (congrArg (·, cmd) initialEq).trans raw.symm]
+  rw [normalized, show args = par.1.contour from (congrArg (·, cmd) initialEq).trans raw.symm]
     at run
-  exact terminalEvaluator_contour_runsTo ordinary replayContext hreplayContext motionSite
+  have native := terminalEvaluator_contour_runsTo ordinary replayContext hreplayContext motionSite
     hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
     cmd trail a reply oracle answers word x memory result run
+  exact (terminalSystem).withRequestTrace_runsTo native
 
 /-- The product wrapper's suspended frame contains only finite tags. The caller
 can charge it to the positive clock decrease at the verified lower-row call. -/
@@ -10660,6 +10717,59 @@ theorem terminalEvaluator_product_charge :
       2 * ((encFinite evaluator.κ) callbackKind).length + 0 + 3 + 1 +
       2 * (((encFinite (ContourCommand K)) cmd).length + 2) ≤ _
     omega
+
+/-- A suspended product call in the request-trace evaluator replays the
+checked child context. The strict clock drop pays for its saved frame,
+delimiter and the child's request credit. -/
+theorem terminalEvaluator_product_replay_charge :
+    let P := terminalSystem
+    let replay := P.withRequestTrace
+    ∃ A : ℕ, ∀ (undo : Option (Fin K)) (a : α) (owner : Context m) (q : Query K)
+      (waiting : List P.Frame)
+      (z : (P.proc (productKindHere undo)).Z) (childReq : TerminalCall Q K),
+      let call : Call Q K := productCall (undo.elim .left .undo)
+      let entry : TerminalCall Q K := .inl call
+      let parent := replay.par ((entry, waiting), a)
+      let childPar := P.replayRequest a parent childReq
+      let projected := terminalProjection (m := m) ordinary ordinalCall
+        (.inr (.inl .idle)) (waiting.map Prod.fst)
+      parent.1.motionSite = some (owner, q) →
+      (replay.proc (productKindHere undo)).Saves parent z childReq →
+      replayContext (ordinary.par ((.inr (.inl .nop), (call, none) :: projected.2), a)) =
+          (productScopeRequests capacity m q).foldr
+            (fun request row => Context.step p rounds N row request) owner →
+      ∃ child, childReq = .inr (.inr (childContourCommand child)) ∧
+        childPar.1.contour = (child.context, childContourCommand child) ∧
+        0 < child.row.clock ∧ child.row.clock < TerminalFrame.stackClock p rounds N owner [] ∧
+        (replay.encFrame (entry, some ⟨productKindHere undo, z⟩)).length + 1 +
+            (A * child.row.clock + 2 * (etq childReq).length) ≤
+          A * TerminalFrame.stackClock p rounds N owner [] + 2 * (etq entry).length := by
+  intro P replay
+  obtain ⟨A, charge⟩ := terminalEvaluator_product_charge ordinary replayContext hreplayContext
+    motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+  refine ⟨A, ?_⟩
+  intro undo a owner q waiting z childReq call entry parent childPar projected site saves scope
+  have native : (P.proc (productKindHere undo)).Saves parent.1 z childReq := saves
+  obtain ⟨child, checked, request, size⟩ := charge (undo := undo) native
+  rw [site] at checked
+  let frame : P.Frame := (entry, some ⟨productKindHere undo, z⟩)
+  obtain ⟨raw, _, positive, drop⟩ :=
+    terminalEvaluator_product_child_root ordinary replayContext hreplayContext motionSite
+      hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+      undo owner q child waiting a frame.2 checked scope
+  have parameters := terminalEvaluator_replay_cons ordinary replayContext hreplayContext
+    motionSite hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+    a childReq frame waiting
+  have selected : childPar.1.contour = (child.context, childContourCommand child) := by
+    change replay.par ((childReq, frame :: waiting), a) = childPar at parameters
+    rw [← parameters, request]
+    exact raw
+  refine ⟨child, request, selected, positive, drop, ?_⟩
+  have released := Nat.mul_le_mul_left A (Nat.succ_le_iff.mpr drop)
+  rw [Nat.mul_succ] at released
+  change (P.encFrame frame).length + 1 + 2 * (etq childReq).length ≤ A at size
+  change (P.encFrame frame).length + 1 + (A * child.row.clock + 2 * (etq childReq).length) ≤ _
+  omega
 
 end TerminalEvaluator
 
