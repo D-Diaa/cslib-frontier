@@ -99,6 +99,37 @@ The procedure keeps its own suspended state and issues the same requests. -/
     rw [he]
     cases p.view (a, z, o.bind decode) <;> rfl
 
+/-- Replay an included controller with translated parameters, requests, and replies.
+A tagged reply is passed through the decoder only when a saved state exists. -/
+theorem again_routed
+    {Par' Q' : Type} {encP' : Par' ↪ List Bool} {encQ' : Q' ↪ List Bool}
+    (p : RawProc encP encQ encB encR)
+    {project : Par' → Par}
+    (hproject : ComputableInSpace project encP' encP fun x => (encP' x).length)
+    {decode : β' → Option β} {encode : R → R'}
+    (hdecode : ComputableInSpace decode encB' (encOption encB) fun b => (encB' b).length)
+    (hencode : ComputableInSpace encode encR encR' fun r => (encR r).length)
+    {route : Par' × Q → Q'}
+    (hroute : ComputableInSpace route (encPair encP' encQ) encQ'
+      fun x => (encPair encP' encQ x).length)
+    (x : Par') (z : Option p.Z) (o : Option β') :
+    let lifted := ((p.comap project hproject).mapAnswers decode encode hdecode hencode).mapAsk
+      route hroute
+    lifted.again x z o =
+      (p.again (project x) z (o.bind decode)).map (Prod.map id fun q => route (x, q)) encode := by
+  intro lifted
+  cases z with
+  | none =>
+    change (((p.view (project x, p.start (project x), none)).map id encode).map
+      (Prod.map id fun q => route (x, q)) id) = _
+    simp only [again, Option.elim_none]
+    cases p.view (project x, p.start (project x), none) <;> rfl
+  | some z =>
+    change (((p.view (project x, z, o.bind decode)).map id encode).map
+      (Prod.map id fun q => route (x, q)) id) = _
+    simp only [again, Option.elim_some]
+    cases p.view (project x, z, o.bind decode) <;> rfl
+
 /-- A run lifts through the reply and result tags when the tagged oracle returns the
 same decoded reply and next shared state. -/
 theorem RunsTo.mapAnswers {p : RawProc encP encQ encB encR}

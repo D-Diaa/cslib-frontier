@@ -607,6 +607,24 @@ theorem rowWaiting_erase (waiting : List (sys).Frame) :
     rw [List.filterMap_cons]
     cases rowPart frame.1 <;> simp only [Option.map_none, Option.map_some, List.map_cons, ih]
 
+/-- The guarded stack only needs the original row request from an included frame. -/
+theorem rowFrame_request (frame : row.Frame) : ((liftRow) frame).1 = .inr (.inr frame.1) := by
+  unfold rowFrame
+  rfl
+
+/-- Enter a row call without a saved controller state. -/
+theorem rowFrame_fresh (q : RowOutputStack.Request e capacity) :
+    (liftRow) (q, none) = (.inr (.inr q), none) := by
+  unfold rowFrame
+  rfl
+
+/-- Row replay records the request and ignores the controller's saved state. -/
+theorem rowWaiting_cons (q : RowOutputStack.Request e capacity)
+    (z : Option (Σ k, ((sys).proc k).Z)) (waiting : List (sys).Frame) :
+    (rows) ((.inr (.inr q), z) :: waiting) = (q, none) :: (rows) waiting := by
+  unfold rowWaiting
+  rfl
+
 private theorem rowFrame_cons (frame : row.Frame) (waiting : List (sys).Frame) :
     (rows) ((liftRow) frame :: waiting) = (frame.1, none) :: (rows) waiting := by
   unfold rowWaiting rowFrame
@@ -614,7 +632,8 @@ private theorem rowFrame_cons (frame : row.Frame) (waiting : List (sys).Frame) :
 
 local notation "rowFactor" => 2 * Nat.card (ProcSystem.κ (sys)) + 5
 
-private theorem rowFrame_cost (frame : row.Frame) :
+/-- A row frame and delimiter fit the same fixed overhead at each nesting level. -/
+theorem rowFrame_cost (frame : row.Frame) :
     ((sys).encFrame ((liftRow) frame)).length + 1 ≤
       rowFactor * ((row.encFrame frame).length + 1) := by
   let _ := row.finite
@@ -643,7 +662,8 @@ private theorem rowFrame_cost (frame : row.Frame) :
   rw [Nat.add_mul, Nat.one_mul]
   omega
 
-private theorem rowBody_map (a : α)
+/-- A row step keeps its controller state and leaves the score word unchanged. -/
+theorem rowBody_map (a : α)
     (hpar : ∀ q waiting, row.par ((q, waiting.map fun f => (f.1, none)), a) =
       row.par ((q, waiting), a))
     (hleaf : ∀ q waiting live, row.leaf (((q, waiting.map fun f => (f.1, none)), live), a) =
@@ -683,30 +703,26 @@ private theorem rowBody_map (a : α)
       have h := untag_map (Z' := fun t => (combined.proc t).Z) embedKind (fun _ z => z) k stored
       rw [Option.map_id_fun'] at h
       exact h
-    rw [RawProc.again_eq, RawProc.again_eq, hs]
     let p' := combined.par ((.inr (.inr q), waiting), a)
     let p := row.par ((q, l), a)
-    let input := (stored.bind (untag k)).elim ((row.proc k).start p, none) fun z => (z, answer)
-    have hstart : (combined.proc (embedKind k)).start p' = (row.proc k).start p := by
-      change (row.proc k).start p'.2.1 = (row.proc k).start p
-      rw [hp]
     let tagReply := Sum.inr (α := ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig))
       (β := OrdinalStack.Reply capacity)
-    have hinput : (stored.bind (untag k)).elim ((combined.proc (embedKind k)).start p', none)
-        (fun z => (z, answer.map tagReply)) = (input.1, input.2.map tagReply) := by
-      erw [hstart]
-      unfold input
-      cases stored.bind (untag k) <;> rfl
-    have hdecode : (input.2.map tagReply).bind (Sum.elim (fun _ => none) some) = input.2 := by
-      cases input.2 <;> rfl
-    have hview : (combined.proc (embedKind k)).view (p', (input.1, input.2.map Sum.inr)) =
-        ((row.proc k).view (p, input)).map (Prod.map id fun r => .inr (.inr r)) Sum.inr := by
-      change (ctrl (.inr (.inr k))).view _ = _
-      simp only [controller, RawProc.mapAsk, RawProc.mapAnswers, RawProc.comap]
-      rw [show p'.2.1 = p from hp, hdecode]
-      cases (row.proc k).view (p, input) <;> rfl
-    erw [hinput, hview]
-    cases (row.proc k).view (p, input) <;> rfl
+    have decode : (answer.map tagReply).bind (Sum.elim (fun _ => none) some) = answer := by
+      cases answer <;> rfl
+    have step : (combined.proc (embedKind k)).again p' (stored.bind (untag k))
+        (answer.map tagReply) =
+        ((row.proc k).again p (stored.bind (untag k)) answer).map
+          (Prod.map id (Sum.inr ∘ Sum.inr)) Sum.inr := by
+      change (ctrl (.inr (.inr k))).again _ _ _ = _
+      refine (RawProc.again_routed (row.proc k) (snd encT _).fst'
+        (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _))))
+        (budget_sumInr (budget_id (.refl _)))
+        (budget_sumInr (budget_sumInr (snd _ _))) p' _ _).trans ?_
+      rw [show p'.2.1 = p from hp, decode]
+      rfl
+    rw [hs]
+    erw [step]
+    cases (row.proc k).again p (stored.bind (untag k)) answer <;> rfl
 
 /-- A certified row call executes on the scored evaluator with the same reply and
 row state. The tally word stays live throughout. Each translated waiting frame
