@@ -1622,13 +1622,54 @@ inductive TerminalRequest (K : ℕ) where
   /-- Probe one candidate predecessor. -/
   | back (node : TerminalState K) (candidate : TerminalIndex K)
 
+/-- An optional bounded inverse port. -/
+abbrev encTerminalToken (K : ℕ) := encOption (encFinite (Fin K))
+
+/-- The state tag distinguishes a bounded root port from a framed entered
+record followed by its older records. -/
+enc_inductive encState (K : ℕ) : State K where
+  | start : (encFinite (Fin K))
+  | entered : (encSourceRecord (K := K)), (encPendingSource K)
+
+/-- The stage tag precedes the state payload. Exact nodes store the entered
+trail and the selected leaf. Arrivals add the binary incoming port. -/
+enc_inductive encTerminalState (K : ℕ) : TerminalState K where
+  | select : (encState K)
+  | exact : (encPendingSource K), encTerminalFrame
+  | arrived : (encPendingSource K), encTerminalFrame, encNat
+  | complete : (encPendingSource K)
+
+/-- A finite source selector, or a framed terminal guess with its bounded token. -/
+enc_inductive encTerminalIndex (K : ℕ) : TerminalIndex K where
+  | select : (encTerminalToken K)
+  | terminal : TerminalTour.encCandidate, (encTerminalToken K)
+
+/-- A request tag, followed by the traversal node and a candidate for a probe. -/
+enc_inductive encTerminalRequest (K : ℕ) : TerminalRequest K where
+  | idle
+  | step : (encTerminalState K)
+  | back : (encTerminalState K), (encTerminalIndex K)
+
+/-- A rejection, or a tagged binary count or new terminal state. -/
+abbrev encTerminalAnswer (K : ℕ) :=
+  encOption (encSum encNat (encTerminalState K))
+
+/-- The contour frame with a tagged terminal node and candidate. -/
+abbrev encTerminalContour (K : ℕ) :=
+  Tour.encFrame (encTerminalState K) (encTerminalIndex K)
+
 private def origin (records : List (SourceRecord K)) (leaf : TerminalFrame) : ExactOrigin :=
   ⟨records.map SourceRecord.terminal, leaf⟩
 
+private def hasTokens : TerminalTour.Candidate → Bool
+  | .completion _ => true
+  | _ => false
+
+private def tokenList (K : ℕ) (wide : Bool) : List (Option (Fin K)) :=
+  none :: if wide then (List.finRange K).map some else []
+
 private def withToken (c : TerminalTour.Candidate) : List (TerminalIndex K) :=
-  match c with
-  | .completion _ => (none :: (List.finRange K).map some).map (.terminal c)
-  | _ => [.terminal c none]
+  (tokenList K (hasTokens c)).map (.terminal c)
 
 private theorem terminal_from_token {c : TerminalTour.Candidate} {i : TerminalIndex K}
     (hi : i ∈ withToken c) : ∃ t, i = .terminal c t := by
@@ -1644,7 +1685,7 @@ private theorem withToken_nodup (c : TerminalTour.Candidate) : (withToken (K := 
     have h : ((none : Option (Fin K)) :: (List.finRange K).map some).Nodup :=
       List.nodup_cons.mpr ⟨by simp, (List.nodup_finRange K).map (Option.some_injective _)⟩
     exact h.map (fun _ _ h => (TerminalIndex.terminal.inj h).2)
-  | source | arrival => simp [withToken]
+  | source | arrival => simp [withToken, tokenList, hasTokens]
 
 private def terminalCandidates (ports : ℕ) : TerminalState K → List (TerminalIndex K)
   | .select k => (candidates k).map .select
@@ -1663,6 +1704,408 @@ private theorem complete_cands_project {ports : ℕ} {records : List (SourceReco
   obtain ⟨d, hd, hat⟩ := List.mem_flatMap.mp hi
   obtain ⟨_, same⟩ := terminal_from_token hat
   exact (TerminalIndex.terminal.inj same).1.symm ▸ hd
+
+private def ordered {γ : Type} (b : Bool) (l : List γ) : List γ :=
+  if b then l else l.reverse
+
+private def scanToken (K : ℕ) (b wide : Bool) (after : Option (Option (Fin K))) :
+    Option (Option (Fin K)) :=
+  let tokens := ordered b (tokenList K wide)
+  (after.elim tokens (fun t => Tour.after t tokens)).head?
+
+private def firstTerminal (b : Bool) (c : TerminalTour.Candidate) : TerminalIndex K :=
+  .terminal c ((scanToken K b (hasTokens c) none).getD none)
+
+private def validInside (frames : List TerminalFrame) : TerminalTour.Candidate → Bool
+  | .completion f => TerminalTour.validCompletion p rounds N root frames f
+  | _ => false
+
+private def completeSearch (ports : ℕ) (b : Bool) (frames : List TerminalFrame) :
+    Option (TerminalIndex K) → Tour.Sub (TerminalIndex K)
+  | none => Tour.mapSub (firstTerminal b)
+      (TerminalTour.search p rounds N ports root b (.complete frames) none)
+  | some (.select _) => .exit
+  | some (.terminal c token) =>
+    if token ∈ tokenList K (hasTokens c) then
+      match scanToken K b (hasTokens c) (some token) with
+      | none => Tour.mapSub (firstTerminal b)
+          (TerminalTour.search p rounds N ports root b (.complete frames) (some c))
+      | some next =>
+        if validInside p rounds N root frames c then .ask (.terminal c next) else .exit
+    else .exit
+
+private def shortSearch (ports : ℕ) (b : Bool) (node : TerminalState K)
+    (after : Option (TerminalIndex K)) : Tour.Sub (TerminalIndex K) :=
+  let l := ordered b (terminalCandidates p rounds N root ports node)
+  Tour.go (after.elim l (fun i => Tour.after i l))
+
+/-- Enumerate one predecessor index. Completion probes use the ordinary
+indexed row scan and keep only a finite position within its current block. -/
+def terminalSearch (ports : ℕ) (b : Bool) (node : TerminalState K)
+    (after : Option (TerminalIndex K)) : Tour.Sub (TerminalIndex K) :=
+  match node with
+  | .complete records =>
+    completeSearch p rounds N root ports b (records.map SourceRecord.terminal) after
+  | _ => shortSearch p rounds N root ports b node after
+
+private theorem ordered_map {γ δ : Type} (b : Bool) (f : γ → δ) (l : List γ) :
+    ordered b (l.map f) = (ordered b l).map f := by
+  cases b <;> simp [ordered, List.map_reverse]
+
+private theorem mem_ordered {γ : Type} (b : Bool) {i : γ} {l : List γ} :
+    i ∈ ordered b l ↔ i ∈ l := by
+  cases b <;> simp [ordered]
+
+private theorem firstTokens_go (b : Bool) (l : List TerminalTour.Candidate) :
+    Tour.mapSub (firstTerminal (K := K) b) (Tour.go l) =
+      Tour.go (l.flatMap (fun c => ordered b (withToken (K := K) c))) := by
+  cases l with
+  | nil => rfl
+  | cons c tail =>
+    change .ask (firstTerminal b c) = Tour.go (ordered b (withToken c) ++ _)
+    rw [withToken, ordered_map]
+    have hn : ordered b (tokenList K (hasTokens c)) ≠ [] := by
+      have hm : (none : Option (Fin K)) ∈ ordered b (tokenList K (hasTokens c)) :=
+        (mem_ordered b).mpr List.mem_cons_self
+      exact fun he => List.not_mem_nil (he ▸ hm)
+    cases hs : ordered b (tokenList K (hasTokens c)) with
+    | nil => exact (hn hs).elim
+    | cons t ts =>
+      simp [firstTerminal, scanToken, hs, Tour.go]
+
+private theorem prefixSelect_absent (b : Bool) (token : Option (Fin K))
+    (l : List TerminalTour.Candidate) :
+    TerminalIndex.select token ∉ l.flatMap (fun c => ordered b (withToken c)) := by
+  intro hi
+  obtain ⟨c, _, hm⟩ := List.mem_flatMap.mp hi
+  obtain ⟨_, eq⟩ := terminal_from_token ((mem_ordered b).mp hm)
+  cases eq
+
+private theorem mem_decorated (b : Bool) (l : List TerminalTour.Candidate)
+    {c : TerminalTour.Candidate} {token : Option (Fin K)} :
+    TerminalIndex.terminal c token ∈ l.flatMap (fun c => ordered b (withToken c)) ↔
+      c ∈ l ∧ token ∈ tokenList K (hasTokens c) := by
+  constructor
+  · intro hm
+    obtain ⟨d, hd, hx⟩ := List.mem_flatMap.mp hm
+    obtain ⟨t, ht, he⟩ := List.mem_map.mp ((mem_ordered b).mp hx)
+    obtain ⟨rfl, rfl⟩ := TerminalIndex.terminal.inj he
+    exact ⟨hd, ht⟩
+  · rintro ⟨hc, ht⟩
+    exact List.mem_flatMap.mpr ⟨c, hc, (mem_ordered b).mpr (List.mem_map_of_mem ht)⟩
+
+private theorem completeSearch_eq (ports : ℕ) (hN : 0 < N)
+    (b : Bool) (frames : List TerminalFrame) (after : Option (TerminalIndex K)) :
+    let base := (TerminalTour.control p rounds N ports root (fun _ => false)).order
+      b (.complete frames)
+    let l := base.flatMap (fun c => ordered b (withToken c))
+    completeSearch p rounds N root ports b frames after =
+      Tour.go (after.elim l (fun i => Tour.after i l)) := by
+  intro base l
+  let expand := fun c : TerminalTour.Candidate => ordered b (withToken (K := K) c)
+  have old := TerminalTour.search_eq_go p rounds N root ports (fun _ => false) hN b
+    (.complete frames)
+  cases after with
+  | none =>
+    change Tour.mapSub (firstTerminal b) _ = _
+    rw [old none]
+    exact firstTokens_go b base
+  | some prev =>
+    cases prev with
+    | select token =>
+      change .exit = Tour.go (Tour.after (.select token) l)
+      rw [Tour.after_of_not_mem (prefixSelect_absent b token base)]
+      rfl
+    | terminal c token =>
+      change _ = Tour.go (Tour.after (.terminal c token) l)
+      by_cases ht : token ∈ tokenList K (hasTokens c)
+      · have goNext : Tour.mapSub (firstTerminal (K := K) b)
+            (TerminalTour.search p rounds N ports root b (.complete frames) (some c)) =
+              Tour.go ((Tour.after c base).flatMap expand) := by
+          rw [old (some c)]
+          exact firstTokens_go b (Tour.after c base)
+        have follows (k : TerminalTour.Candidate)
+            (h : TerminalIndex.terminal c token ∈ expand k) : k = c := by
+          obtain ⟨_, eq⟩ := terminal_from_token ((mem_ordered b).mp h)
+          exact (TerminalIndex.terminal.inj eq).1.symm
+        have hblk : .terminal c token ∈ expand c :=
+          (mem_ordered b).mpr (List.mem_map_of_mem ht)
+        let tail := Tour.after token (ordered b (tokenList K (hasTokens c)))
+        have same : Tour.after (.terminal c token) (expand c) = tail.map (.terminal c) := by
+          change Tour.after (TerminalIndex.terminal c token)
+            (ordered b ((tokenList K (hasTokens c)).map (TerminalIndex.terminal c))) = _
+          rw [ordered_map, Tour.after_map (fun _ _ h => (TerminalIndex.terminal.inj h).2)]
+        have inside {t : Option (Fin K)}
+            (hh : scanToken K b (hasTokens c) (some token) = some t) : hasTokens c = true := by
+          cases c with
+          | completion => rfl
+          | source | arrival =>
+            have eq : token = none := List.mem_singleton.mp ht
+            subst token
+            cases b <;> simp [scanToken, ordered, hasTokens, tokenList, Tour.after] at hh
+        by_cases hc : c ∈ base
+        · rw [show l = base.flatMap expand from rfl, Tour.after_flatMap_block hc hblk follows, same]
+          have tokenTag : ∀ t, tail.head? = some t →
+              validInside p rounds N root frames c = true := by
+            intro t hh
+            have wide := inside hh
+            cases c with
+            | source | arrival => cases wide
+            | completion f =>
+              exact (TerminalTour.validCompletion_iff p rounds N root ports
+                (fun _ => false) frames f).mpr ((mem_ordered b).mp hc)
+          cases hl : tail with
+          | nil =>
+            have hnone : scanToken K b (hasTokens c) (some token) = none := by
+              change tail.head? = _
+              rw [hl]
+              rfl
+            simp only [completeSearch, ht, ↓reduceIte, hnone, List.map_nil, List.nil_append]
+            exact goNext
+          | cons next rest =>
+            have hsome : scanToken K b (hasTokens c) (some token) = some next := by
+              change tail.head? = _
+              rw [hl]
+              rfl
+            simp [completeSearch, ht, hsome, tokenTag next hsome, Tour.go]
+        · have absent : TerminalIndex.terminal c token ∉ l := fun h =>
+            hc (((mem_decorated b base).mp h).1)
+          have ex : Tour.mapSub (firstTerminal (K := K) b)
+              (TerminalTour.search p rounds N ports root b (.complete frames) (some c)) =
+                .exit := by
+            rw [goNext, Tour.after_of_not_mem hc]
+            rfl
+          rw [Tour.after_of_not_mem absent]
+          cases next : scanToken K b (hasTokens c) (some token) with
+          | none => simp [completeSearch, ht, next, ex, Tour.go]
+          | some i =>
+            have wide := inside next
+            cases c with
+            | source | arrival => cases wide
+            | completion f =>
+              have invalid : validInside p rounds N root frames (.completion f) = false := by
+                have none : ¬ TerminalTour.validCompletion p rounds N root frames f = true :=
+                  fun good => hc ((mem_ordered b).mpr
+                    ((TerminalTour.validCompletion_iff p rounds N root ports
+                      (fun _ => false) frames f).mp good))
+                simpa [validInside] using none
+              simp [completeSearch, ht, next, invalid, Tour.go]
+      · have absent : TerminalIndex.terminal c token ∉ l := fun h =>
+          ht (((mem_decorated b base).mp h).2)
+        rw [Tour.after_of_not_mem absent]
+        simp [completeSearch, ht, Tour.go]
+
+section SearchSpace
+
+variable {X : Type} {eX : X ↪ List Bool} {B : X → ℕ}
+
+private theorem budget_hasTokens {c : X → TerminalTour.Candidate}
+    (hc : ComputableInSpace c eX TerminalTour.encCandidate B) :
+    ComputableInSpace (fun x => hasTokens (c x)) eX encBool B :=
+  (budget_comp_linear TerminalTour.encCandidate_completion_matches_inSpace hc).of_enc_eq
+    fun x => by cases c x <;> rfl
+
+private theorem firstTerminal_space (K : ℕ) (b : Bool) :
+    let e := TerminalTour.encCandidate
+    ComputableInSpace (firstTerminal (K := K) b) e (encTerminalIndex K) fun x => (e x).length := by
+  intro e
+  have candidate := budget_id (enc := e) (.refl _)
+  have pick : ComputableInSpace (fun wide => (scanToken K b wide none).getD none)
+      encBool (encTerminalToken K) fun w => (encBool w).length := of_finite _
+  have token := budget_comp_linear pick (budget_hasTokens candidate)
+  exact (encTerminalIndex_terminal_inSpace K candidate token).weaken
+    ⟨4, fun _ => by dsimp [e]; omega⟩
+
+private theorem budget_mapFirst {b : X → Bool} {q : X → Tour.Sub TerminalTour.Candidate}
+    (hb : ComputableInSpace b eX encBool B)
+    (hq : ComputableInSpace q eX (Tour.encSub TerminalTour.encCandidate) B) :
+    ComputableInSpace (fun x => Tour.mapSub (firstTerminal (K := K) (b x)) (q x))
+      eX (Tour.encSub (encTerminalIndex K)) B := by
+  have branch (forward : Bool) :=
+    budget_comp_linear (Tour.mapSub_inSpace (firstTerminal_space K forward)) hq
+  refine (budget_ite hb (branch true) (branch false)).of_enc_eq ?_
+  intro x
+  cases b x <;> rfl
+
+private theorem budget_completeSearch (ports depth : ℕ)
+    {c : X → Context m} {b : X → Bool} {frames : X → List TerminalFrame}
+    {prev : X → Option (TerminalIndex K)}
+    (hc : ComputableInSpace c eX encContext B) (hb : ComputableInSpace b eX encBool B)
+    (hs : ComputableInSpace frames eX (encList encTerminalFrame) B)
+    (ha : ComputableInSpace prev eX (encOption (encTerminalIndex K)) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ x, (c x).ValidEnvironment) (hgroup : ∀ x, (c x).ValidGroup)
+    (hkind : ∀ x, ∀ r ∈ (c x).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => completeSearch p rounds N (c x) ports (b x) (frames x) (prev x))
+      eX (Tour.encSub (encTerminalIndex K)) B := by
+  let es := Tour.encSub (encTerminalIndex K)
+  let exit := budget_const (encIn := eX) (encB := es) (Bs := B) Tour.Sub.exit
+  let node := TerminalTour.encNode_complete_inSpace hs
+  have start := budget_mapFirst (K := K) hb (TerminalTour.budget_search p rounds N ports depth
+    hc node hb (budget_const none) hN hdepth henv hgroup hkind)
+  have base := budget_comp_linear (optionElim none (encTerminalIndex_terminal_field0?_inSpace K))
+    ha
+  have advance := budget_mapFirst (K := K) hb (TerminalTour.budget_search p rounds N ports depth
+    hc node hb base hN hdepth henv hgroup hkind)
+  have candidate := budget_optionGetD .source base
+  have wide := budget_hasTokens candidate
+  have token := budget_optionGetD none (budget_comp_linear
+    (optionElim none (encTerminalIndex_terminal_field1?_inSpace K)) ha)
+  let et := encTerminalToken K
+  let flagAndPort := encPair encBool et
+  have member : ComputableInSpace (fun x : Bool × Option (Fin K) =>
+      decide (x.2 ∈ tokenList K x.1)) flagAndPort encBool fun x => (flagAndPort x).length :=
+    of_finite _
+  have inBlock := budget_comp_linear member (budget_prod wide token)
+  let ez := encPair encBool flagAndPort
+  have scan : ComputableInSpace (fun x : Bool × Bool × Option (Fin K) =>
+      scanToken K x.1 x.2.1 (some x.2.2)) ez (encOption et) fun x => (ez x).length :=
+    of_finite _
+  have next := budget_comp_linear scan (budget_prod hb (budget_prod wide token))
+  have record := budget_optionGetD ⟨0, 0⟩
+    (budget_comp_linear TerminalTour.encCandidate_completion_field0?_inSpace candidate)
+  have receipt := TerminalTour.budget_validCompletion p rounds N depth hc hs record
+    hN hdepth henv hgroup hkind
+  let ec := TerminalTour.encCandidate
+  have build := (encTerminalIndex_terminal_inSpace K (fst ec et) (snd ec et)).weaken
+    (show _ ≼ (fun x => (encPair ec et x).length) from ⟨4, fun _ => by dsimp; omega⟩)
+  have guess := budget_comp_linear build (budget_prod candidate (budget_optionGetD none next))
+  have ask := Tour.budget_subCandidate (budget_const false) guess
+  let resume := budget_ite inBlock (budget_ite (budget_optionIsSome next)
+    (budget_ite (budget_boolAnd wide receipt) ask exit) advance) exit
+  refine (budget_ite (budget_optionIsSome ha)
+    (budget_ite (budget_optionIsSome base) resume exit) start).of_enc_eq ?_
+  intro x
+  rcases h : prev x with _ | (_ | ⟨c', t⟩)
+  · rfl
+  · rfl
+  · let step := scanToken K (b x) (hasTokens c') (some t)
+    change _ = es (if decide (t ∈ tokenList K (hasTokens c')) then
+        if step.isSome then
+          if hasTokens c' && TerminalTour.validCompletion p rounds N (c x) (frames x)
+              ((TerminalTour.encCandidate_completion_field0? c').getD ⟨0, 0⟩) then
+            .ask (.terminal c' (step.getD none))
+          else .exit
+        else Tour.mapSub (firstTerminal (b x))
+          (TerminalTour.search p rounds N ports (c x) (b x) (.complete (frames x)) (some c'))
+      else .exit)
+    by_cases ok : t ∈ tokenList K (hasTokens c')
+    · have yes : decide (t ∈ tokenList K (hasTokens c')) = true := decide_eq_true ok
+      rw [completeSearch, ite_eq_left ok, ite_eq_left yes]
+      cases he : step with
+      | none =>
+        have hn : scanToken K (b x) (hasTokens c') (some t) = none := he
+        rw [hn]
+        rfl
+      | some token =>
+        have hs' : scanToken K (b x) (hasTokens c') (some t) = some token := he
+        rw [hs']
+        cases c' <;> rfl
+    · have rejected : ¬ decide (t ∈ tokenList K (hasTokens c')) = true := fun yes =>
+        ok (of_decide_eq_true yes)
+      rw [completeSearch, ite_eq_right ok, ite_eq_right rejected]
+
+private def smallAfter (K : ℕ) :
+    Option (TerminalIndex K) → Option (Option (Option (Fin K)))
+  | none => some none
+  | some (.select port) => some (some port)
+  | some (.terminal _ _) => none
+
+private theorem smallAfter_space (K : ℕ) :
+    let viewInput := encOption (encTerminalIndex K)
+    ComputableInSpace (smallAfter K) viewInput (encOption (encOption (encTerminalToken K)))
+      fun x => (viewInput x).length := by
+  intro viewInput
+  let e := encTerminalToken K
+  have decoded := encTerminalIndex_select_field0?_inSpace K
+  have present := optionElim none (budget_optionSome (budget_optionSome
+    (budget_id (enc := e) (.refl _))))
+  refine (optionElim (some none) (budget_comp_linear present decoded)).of_enc_eq ?_
+  rintro (_ | (_ | _)) <;> rfl
+
+private def smallSelection (K : ℕ) (b empty : Bool) (atIndex : Option (Option (Option (Fin K)))) :
+    Tour.Sub (TerminalIndex K) :=
+  let records : List (SourceRecord K) := if empty then [] else [⟨⟨0, 0⟩, none⟩]
+  let block := ordered b ((selectCandidates records).map .select)
+  atIndex.elim .exit fun prev =>
+    Tour.go (prev.elim block (fun i => Tour.after (.select i) block))
+
+private theorem smallSelection_eq (b : Bool) (records : List (SourceRecord K))
+    (previous : Option (TerminalIndex K)) :
+    let l := ordered b ((selectCandidates records).map TerminalIndex.select)
+    smallSelection K b records.isEmpty (smallAfter K previous) =
+      Tour.go (previous.elim l (fun i => Tour.after i l)) := by
+  intro l
+  have shape : (selectCandidates (K := K) (if records.isEmpty then []
+      else [⟨⟨0, 0⟩, none⟩])) = selectCandidates records := by
+    cases records <;> rfl
+  unfold smallSelection
+  dsimp only
+  rw [shape]
+  cases previous with
+  | none => rfl
+  | some i =>
+    cases i with
+    | select => rfl
+    | terminal c token =>
+      have absent : TerminalIndex.terminal c token ∉ l := by
+        intro hi
+        obtain ⟨_, _, eq⟩ := List.mem_map.mp ((mem_ordered b).mp hi)
+        cases eq
+      change .exit = Tour.go (Tour.after (.terminal c token) l)
+      rw [Tour.after_of_not_mem absent]
+      rfl
+
+private theorem budget_terminalSearch (ports depth : ℕ)
+    {c : X → Context m} {b : X → Bool} {node : X → TerminalState K}
+    {prev : X → Option (TerminalIndex K)}
+    (hc : ComputableInSpace c eX encContext B) (hb : ComputableInSpace b eX encBool B)
+    (hn : ComputableInSpace node eX (encTerminalState K) B)
+    (ha : ComputableInSpace prev eX (encOption (encTerminalIndex K)) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ x, (c x).ValidEnvironment) (hgroup : ∀ x, (c x).ValidGroup)
+    (hkind : ∀ x, ∀ r ∈ (c x).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => terminalSearch p rounds N (c x) ports (b x) (node x) (prev x))
+      eX (Tour.encSub (encTerminalIndex K)) B := by
+  let es := Tour.encSub (encTerminalIndex K)
+  let exit := budget_const (encIn := eX) (encB := es) (Bs := B) Tour.Sub.exit
+  have comp := budget_comp_linear (encTerminalState_complete_field0?_inSpace K) hn
+  have records := budget_listMap (encSourceRecord_terminal_budget (budget_id (.refl _)))
+    (budget_optionGetD [] comp)
+  have complete := budget_completeSearch p rounds N ports depth hc hb records ha
+    hN hdepth henv hgroup hkind
+  have selected := budget_comp_linear (encTerminalState_select_field0?_inSpace K) hn
+  have older := budget_comp_linear
+    (optionElim none (encState_entered_field1?_inSpace K)) selected
+  have leaf := budget_comp_linear (encTerminalState_exact_field0?_inSpace K) hn
+  have pending := budget_ite (budget_optionIsSome leaf) leaf older
+  have empty := budget_isEmpty (budget_optionGetD [] pending)
+  have after := budget_comp_linear (smallAfter_space K) ha
+  let eo := encOption (encOption (encTerminalToken K))
+  let ef := encPair encBool (encPair encBool eo)
+  have small : ComputableInSpace (fun x : Bool × Bool × Option (Option (Option (Fin K))) =>
+      smallSelection K x.1 x.2.1 x.2.2) ef es fun x => (ef x).length := of_finite _
+  have small' := budget_comp_linear small (budget_prod hb (budget_prod empty after))
+  have arrival := budget_comp_linear (encTerminalState_arrived_matches_inSpace K) hn
+  have single := budget_ite (budget_boolAnd arrival (budget_boolNot (budget_optionIsSome ha)))
+    (budget_const (.ask (.terminal .source none))) exit
+  let short := budget_ite (budget_optionIsSome pending) small' single
+  refine (budget_ite (budget_optionIsSome comp) complete short).of_enc_eq ?_
+  intro x
+  cases hnode : node x with
+  | complete records => rfl
+  | select k =>
+    rcases k with port | ⟨record, older⟩
+    · cases prev x <;> cases b x <;> rfl
+    · exact congrArg es (smallSelection_eq (b x) older (prev x)).symm
+  | exact records leaf => exact congrArg es (smallSelection_eq (b x) records (prev x)).symm
+  | arrived records leaf incoming =>
+    change es (shortSearch p rounds N (c x) ports (b x) (.arrived records leaf incoming)
+      (prev x)) = es (if !(prev x).isSome then .ask (.terminal .source none) else .exit)
+    cases prev x <;> cases b x <;>
+      simp [shortSearch, terminalCandidates, ordered, Tour.go, Tour.after]
+
+end SearchSpace
 
 private def terminalIndex : TerminalState K → TerminalIndex K
   | .select k => .select (index k)
@@ -1688,6 +2131,29 @@ private def terminalControl (ports : ℕ) :
   got _ _ := Tour.answerNode
   askUp := .step
   gotUp _ := Tour.answerNode
+
+/-- The indexed search implements the exact candidate order, including at a
+previous index that the graph would never produce. -/
+private theorem terminalSearch_eq (ports : ℕ) (hN : 0 < N) (direction : Bool)
+    (node : TerminalState K) (after : Option (TerminalIndex K)) :
+    let l := (terminalControl p rounds N root ports).order direction node
+    terminalSearch p rounds N root ports direction node after =
+      Tour.go (after.elim l (fun i => Tour.after i l)) := by
+  cases node with
+  | select | exact | arrived => rfl
+  | complete records =>
+    let base := (TerminalTour.control p rounds N ports root (fun _ => false)).cands
+      (.complete (records.map SourceRecord.terminal))
+    have order : ordered direction (base.flatMap (withToken (K := K))) =
+        (ordered direction base).flatMap (fun c => ordered direction (withToken c)) := by
+      cases direction <;> simp [ordered, List.reverse_flatMap, Function.comp_def]
+    change completeSearch p rounds N root ports direction
+      (records.map SourceRecord.terminal) after =
+        Tour.go (after.elim (ordered direction (base.flatMap withToken))
+          (fun i => Tour.after i (ordered direction (base.flatMap withToken))))
+    rw [order]
+    exact completeSearch_eq p rounds N root ports hN direction
+      (records.map SourceRecord.terminal) after
 
 private def exactSelection (k : State K) (x : ℕ) : Option TerminalFrame := do
   let owner ← TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)
@@ -1738,6 +2204,151 @@ noncomputable def terminalGraph :
   toControl := terminalControl p rounds N root F.dIn
   step := terminalStep p rounds N root resolve accept motion F input
   pre := terminalPre p rounds N root resolve accept motion F input
+
+/-- Advance the terminal contour using the indexed candidates and the existing
+tour controller's phases, counters and answer processing. -/
+def terminalAct (ports cap : ℕ) (frame : Tour.Frame (TerminalState K) (TerminalIndex K))
+    (answer : Option (Option (ℕ ⊕ TerminalState K))) :
+    (Tour.Frame (TerminalState K) (TerminalIndex K) × TerminalRequest K) ⊕
+      Option (ℕ ⊕ TerminalState K) :=
+  (terminalControl p rounds N root ports).actWithCandidates
+    (fun b k => terminalSearch p rounds N root ports b k none)
+    (fun b k i => terminalSearch p rounds N root ports b k (some i)) cap frame answer
+
+private theorem terminalIndex_space (K : ℕ) :
+    let e := encTerminalState K
+    ComputableInSpace terminalIndex e (encTerminalIndex K) fun x => (e x).length := by
+  intro e
+  have selecting := encTerminalState_select_field0?_inSpace K
+  have selectedPort := budget_comp_linear (optionElim none (encState_start_field0?_inSpace K))
+    selecting
+  let S := fun x => (e x).length
+  have selected := (encTerminalIndex_select_inSpace K selectedPort).weaken
+    (show _ ≼ S from ⟨4, fun _ => by dsimp [S, e]; omega⟩)
+  have arrived := encTerminalState_arrived_matches_inSpace K
+  have leaf := budget_optionGetD ⟨0, 0⟩ (encTerminalState_arrived_field1?_inSpace K)
+  have incoming := budget_optionGetD 0 (encTerminalState_arrived_field2?_inSpace K)
+  have baseArrival := TerminalTour.encCandidate_arrival_inSpace leaf incoming
+  have noToken : ComputableInSpace (fun _ => none) e (encTerminalToken K) S := budget_const none
+  have arrival := (encTerminalIndex_terminal_inSpace K baseArrival noToken).weaken
+    (show _ ≼ S from ⟨12, fun _ => by dsimp [S, e]; omega⟩)
+  have completing := encTerminalState_complete_field0?_inSpace K
+  have top := budget_headD (⟨⟨0, 0⟩, none⟩ : SourceRecord K)
+    (budget_optionGetD [] completing)
+  have complete := (encTerminalIndex_terminal_inSpace K
+    (TerminalTour.encCandidate_completion_inSpace (encSourceRecord_terminal_budget top))
+    (encSourceRecord_incoming_budget top)).weaken
+    (show _ ≼ S from ⟨12, fun _ => by dsimp [S, e]; omega⟩)
+  refine (budget_ite (budget_optionIsSome selecting) selected
+    (budget_ite arrived arrival
+      (budget_ite (budget_optionIsSome completing) complete
+        (budget_const (.terminal .source none))))).of_enc_eq ?_
+  intro n
+  cases n with
+  | select k => cases k <;> rfl
+  | exact | arrived => rfl
+  | complete records => cases records <;> rfl
+
+/-- The active terminal view uses linear workspace in its encoded frame,
+replayed row and answer. Only the indexed predecessor operations inspect
+the row; the generic contour controller supplies the rest of the view. -/
+theorem terminalAct_inSpace {P : Type} {eP : P ↪ List Bool} (K ports depth : ℕ)
+    (initial : P → Context m) (cap : P → ℕ)
+    (hinit : ComputableInSpace initial eP encContext fun x => (eP x).length)
+    (hcap : ComputableInSpace cap eP encNat fun x => (eP x).length)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ x, (initial x).ValidEnvironment) (hgroup : ∀ x, (initial x).ValidGroup)
+    (hkind : ∀ x, ∀ r ∈ (initial x).row, r.task.kind.depth rounds ≤ depth) :
+    let viewInput := Tour.encViewInput eP (encTerminalContour K) (encTerminalAnswer K)
+    ComputableInSpace (fun (t, f, a) => terminalAct p rounds N (initial t) ports (cap t) f a)
+      viewInput
+      (Tour.encViewOutput (encTerminalContour K) (encTerminalRequest K) (encTerminalAnswer K))
+      fun x => (viewInput x).length := by
+  intro viewInput
+  let g := terminalControl p rounds N (default : Context m) ports (K := K)
+  let en := encTerminalState K
+  let ec := encTerminalIndex K
+  let eb := encTerminalAnswer K
+  let ef := encPair encBool en
+  let et := encPair encBool (encPair en ec)
+  have first := budget_terminalSearch p rounds N ports depth
+    (budget_comp_linear hinit (fst eP ef)) (snd eP ef).fst' (snd eP ef).snd'
+    (budget_const none) hN hdepth (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+  have next := budget_terminalSearch p rounds N ports depth
+    (budget_comp_linear hinit (fst eP et)) (snd eP et).fst' (snd eP et).snd'.fst'
+    (budget_optionSome (snd eP et).snd'.snd') hN hdepth
+    (fun x => henv x.1) (fun x => hgroup x.1) (fun x => hkind x.1)
+  have marked : ComputableInSpace g.mark en encBool fun x => (en x).length := by
+    refine (budget_comp_linear (optionElim false (encState_start_matches_inSpace K))
+      (encTerminalState_select_field0?_inSpace K)).of_enc_eq ?_
+    intro node
+    cases node with
+    | select k => cases k <;> rfl
+    | _ => rfl
+  have final : ComputableInSpace g.final en encBool fun x => (en x).length := by
+    have empty := budget_isEmpty (budget_id (enc := encPendingSource K) (.refl _))
+    refine (budget_comp_linear (optionElim false empty)
+      (encTerminalState_complete_field0?_inSpace K)).of_enc_eq ?_
+    intro node
+    cases node with
+    | complete records => cases records <;> rfl
+    | _ => rfl
+  have idx := budget_comp_linear (terminalIndex_space K) (snd eP en)
+  have ask := (encTerminalRequest_back_inSpace K (fst en ec) (snd en ec)).weaken
+    (show _ ≼ (fun x => (encPair en ec x).length) from ⟨4, fun _ => by dsimp; omega⟩)
+  have askUp := (encTerminalRequest_step_inSpace K (budget_id (enc := en) (.refl _))).weaken
+    (show _ ≼ (fun x => (en x).length) from ⟨4, fun _ => by dsimp; omega⟩)
+  have answer := Tour.answerNode_inSpace en
+  have got := budget_comp_linear answer (snd en (encPair ec (encOption eb))).snd'
+  have gotUp := budget_comp_linear answer (snd en (encOption eb))
+  have view := Tour.actWithCandidates_inSpace g cap
+    (fun t b k => terminalSearch p rounds N (initial t) ports b k none)
+    (fun t b k i => terminalSearch p rounds N (initial t) ports b k (some i)) (fun _ => g.idx)
+    hcap first next marked final (budget_id (enc := eb) (.refl _)) idx ask got askUp gotUp
+  refine view.of_enc_eq ?_
+  rintro ⟨t, ⟨phase, ctr, tok, node, sub⟩, answer⟩
+  cases sub <;> rfl
+
+private theorem terminalAct_control_eq (ports : ℕ) (hN : 0 < N) (cap : ℕ)
+    (frame : Tour.Frame (TerminalState K) (TerminalIndex K))
+    (answer : Option (Option (ℕ ⊕ TerminalState K))) :
+    terminalAct p rounds N root ports cap frame answer =
+      (terminalControl p rounds N root ports).act cap frame answer := by
+  have first := funext fun b => funext fun k =>
+    terminalSearch_eq (K := K) p rounds N root ports hN b k none
+  have next := funext fun b => funext fun k => funext fun i =>
+    terminalSearch_eq (K := K) p rounds N root ports hN b k (some i)
+  unfold terminalAct
+  rw [first, next]
+  rfl
+
+/-- The native view and the semantic graph agree on every frame. -/
+theorem terminalAct_eq (hN : 0 < N) (cap : ℕ)
+    (frame : Tour.Frame (TerminalState K) (TerminalIndex K))
+    (answer : Option (Option (ℕ ⊕ TerminalState K))) :
+    terminalAct p rounds N root F.dIn cap frame answer =
+      (terminalGraph p rounds N root resolve accept motion F input).toControl.act cap
+        frame answer :=
+  terminalAct_control_eq p rounds N root F.dIn hN cap frame answer
+
+/-- The common contour procedure for the active terminal graph. Its view
+enumerates candidates in linear workspace. The motion, selection and probe
+replies are supplied by the surrounding evaluator. -/
+def terminalRawProc {P : Type} {eP : P ↪ List Bool} (K ports depth : ℕ)
+    (initial : P → Context m) (cap : P → ℕ) (legal : P → TerminalState K → Prop)
+    (start : P → Tour.Frame (TerminalState K) (TerminalIndex K))
+    (hinit : ComputableInSpace initial eP encContext fun x => (eP x).length)
+    (hcap : ComputableInSpace cap eP encNat fun x => (eP x).length)
+    (hstart : ComputableInSpace start eP (encTerminalContour K) fun x => (eP x).length)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ x, (initial x).ValidEnvironment) (hgroup : ∀ x, (initial x).ValidGroup)
+    (hkind : ∀ x, ∀ r ∈ (initial x).row, r.task.kind.depth rounds ≤ depth) :
+    RawProc eP (encTerminalRequest K) (encTerminalAnswer K) (encTerminalAnswer K) :=
+  Tour.Control.rawProc (fun t => terminalControl p rounds N (initial t) ports)
+    legal cap start hstart
+    ((terminalAct_inSpace p rounds N K ports depth initial cap hinit hcap hN hdepth henv hgroup
+      hkind).of_enc_eq fun ⟨t, f, reply⟩ => congrArg _
+        (terminalAct_control_eq p rounds N (initial t) ports hN (cap t) f reply).symm)
 
 private theorem exactSelection_none_of_source_step {x y : ℕ} {k next : State K}
     (h : (graph p rounds N root resolve accept motion).step (x, k) = some (y, next)) :
@@ -1884,7 +2495,7 @@ private theorem completion_inverse {records : List (SourceRecord K)} {r : Source
   refine ⟨List.mem_flatMap.mpr ⟨.completion r.terminal, ?_, ?_⟩, undo⟩
   · exact TerminalTour.completion_mem_cands_of_unpop p rounds N root F.dIn
       (fun _ => false) undo
-  · cases r.incoming <;> simp [withToken]
+  · cases r.incoming <;> simp [withToken, tokenList, hasTokens]
 
 private theorem unpop_result {records : List (SourceRecord K)} {f : TerminalFrame}
     {x y : ℕ} {fs : List TerminalFrame}

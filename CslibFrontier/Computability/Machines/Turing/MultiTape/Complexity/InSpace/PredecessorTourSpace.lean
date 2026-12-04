@@ -40,6 +40,20 @@ theorem answerNode_inSpace {κ : Type} (encK : κ ↪ List Bool) :
   refine (optionElim none (optionElim none hn)).of_enc_eq ?_
   rintro (_ | (_ | (_ | _))) <;> rfl
 
+/-- Recoding a tour candidate preserves the linear view budget. -/
+theorem mapSub_inSpace {I J : Type} {encI : I ↪ List Bool} {encJ : J ↪ List Bool}
+    {f : I → J} (hf : ComputableInSpace f encI encJ fun i => (encI i).length) :
+    ComputableInSpace (Tour.mapSub f) (Tour.encSub encI) (Tour.encSub encJ)
+      fun s => (Tour.encSub encI s).length := by
+  have hi := budget_comp_linear hf (snd encUnit encI)
+  have hask := Tour.budget_subCandidate (budget_const false) hi
+  have hgot := Tour.budget_subCandidate (budget_const true) hi
+  have h := Tour.subCases_inSpace (encA := encUnit) (encB := Tour.encSub encJ)
+    (budget_const Tour.Sub.enter) (budget_const Tour.Sub.exit) (budget_const Tour.Sub.up) hask hgot
+  refine (budget_comp_linear h (budget_prod (budget_const ()) (budget_id (.refl _)))).of_enc_eq ?_
+  intro s
+  cases s <;> rfl
+
 private theorem phaseCases_inSpace {α β : Type} {encA : α ↪ List Bool} {encB : β ↪ List Bool}
     {out outBack tally tallyBack : α → β} {chk chkBack back : α × Bool → β}
     (ho : ComputableInSpace out encA encB fun x => (encA x).length)

@@ -2670,6 +2670,31 @@ example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input 
   exact ⟨(((path.tail select).tail move.1).tail move.2.1).tail finish.1, rfl, candidate,
     finish.2, decorated.2⟩
 
+open ForwardTerminal Turing.MultiTapeTM SourceTour.GuardedMotion Stack.ActiveTrail in
+-- Finite completion tokens precede the arrivals for that descriptor.
+-- A malformed group lag and a token on an arrival both stop the scan.
+example :
+    let root : Context 3 := ⟨11, copyActionParams.roof,
+      some ⟨copyActionTask, env, ⟨3, 0, 0⟩⟩⟩
+    let scan (forward : Bool) :=
+      terminalSearch copyActionParams 3 2 root 2 forward (.complete [] : TerminalState 3)
+    let f : TerminalFrame := ⟨0, 0⟩
+    let first := TerminalIndex.terminal (K := 3) (.completion f) none
+    let last := TerminalIndex.terminal (K := 3) (.completion f) (some 2)
+    let arrival := TerminalIndex.terminal (K := 3) (.arrival f 0) none
+    let frame : Tour.Frame (TerminalState 3) (TerminalIndex 3) :=
+      ⟨.tallyBack, 3, 0, .complete [], .enter⟩
+    terminalAct copyActionParams 3 2 root 2 3 frame none =
+        .inl ({frame with sub := .ask first}, .idle) ∧
+      scan true none = .ask first ∧
+      scan true (some first) = .ask (.terminal (.completion f) (some 0)) ∧
+      scan true (some last) = .ask arrival ∧
+      scan false (some arrival) = .ask last ∧
+      scan false (some (.terminal (.completion f) (some 0))) = .ask first ∧
+      scan true (some (.terminal (.completion ⟨1, 0⟩) none)) = .exit ∧
+      scan true (some (.terminal (.arrival f 0) (some 0))) = .exit := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
 -- Exercise the combined lookup and entry through the common reply type.

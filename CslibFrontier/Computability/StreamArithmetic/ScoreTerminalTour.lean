@@ -132,37 +132,17 @@ def tour : Tour (ℕ × S) (Node κ) (Candidate ι) (Request κ ι) (Answer κ) 
   step := step m t read
   pre := pre m t read
 
-private def mapSub {I J : Type} (f : I → J) : Tour.Sub I → Tour.Sub J
-  | .enter => .enter
-  | .ask i => .ask (f i)
-  | .got i => .got (f i)
-  | .exit => .exit
-  | .up => .up
-
-private theorem go_map {I J : Type} (f : I → J) (l : List I) :
-    Tour.go (l.map f) = mapSub f (Tour.go l) := by
-  cases l <;> rfl
-
-private theorem after_map {I J : Type} [DecidableEq I] [DecidableEq J] {f : I → J}
-    (hf : Function.Injective f) (i : I) (l : List I) :
-    Tour.after (f i) (l.map f) = (Tour.after i l).map f := by
-  induction l with
-  | nil => rfl
-  | cons j l ih =>
-    have he : f j = f i ↔ j = i := hf.eq_iff
-    by_cases h : j = i <;> simp [Tour.after, he, ih, h]
-
 /-- Begin enumeration in the local graph. A marked motion node has only its handoff edge. -/
 private def firstCandidate (mark : κ → Bool) (first : Bool → κ → Tour.Sub ι)
     (finishCount : ℕ) (forward : Bool) : Node κ → Tour.Sub (Candidate ι)
-  | .score _ k => mapSub .score (ScoreWordTour.firstCandidate finishCount forward k)
-  | .motion k => if mark k then .ask .attach else mapSub .motion (first forward k)
+  | .score _ k => Tour.mapSub .score (ScoreWordTour.firstCandidate finishCount forward k)
+  | .motion k => if mark k then .ask .attach else Tour.mapSub .motion (first forward k)
 
 /-- Resume enumeration using the index in the appropriate component. -/
 private def nextCandidate (mark : κ → Bool) (next : Bool → κ → ι → Tour.Sub ι)
     (finishCount : ℕ) (forward : Bool) : Node κ → Candidate ι → Tour.Sub (Candidate ι)
-  | .score _ k, .score i => mapSub .score (ScoreWordTour.nextCandidate finishCount forward k i)
-  | .motion k, .motion i => if mark k then .exit else mapSub .motion (next forward k i)
+  | .score _ k, .score i => Tour.mapSub .score (ScoreWordTour.nextCandidate finishCount forward k i)
+  | .motion k, .motion i => if mark k then .exit else Tour.mapSub .motion (next forward k i)
   | _, _ => .exit
 
 /-- Run one control step using only indexed candidate enumeration in each component. -/
@@ -218,19 +198,19 @@ theorem act_eq [DecidableEq ι] (cap : ℕ)
   · funext b k
     cases k with
     | score a k =>
-      rw [firstCandidate, order_score, go_map, ScoreWordTour.firstCandidate_eq t]
+      rw [firstCandidate, order_score, Tour.go_map, ScoreWordTour.firstCandidate_eq t]
     | motion k =>
       rw [firstCandidate, order_motion, hfirst]
       by_cases h : m.mark k
       · simp [h, Tour.go]
-      · simp [h, go_map]
+      · simp [h, Tour.go_map]
   · funext b k i
     cases k with
     | score a k =>
       rw [order_score]
       cases i with
       | score i =>
-        rw [nextCandidate, after_map (fun _ _ h => Candidate.score.inj h), go_map,
+        rw [nextCandidate, Tour.after_map (fun _ _ h => Candidate.score.inj h), Tour.go_map,
           ScoreWordTour.nextCandidate_eq t]
       | attach | motion =>
         rw [Tour.after_of_not_mem (by simp)]
@@ -245,7 +225,8 @@ theorem act_eq [DecidableEq ι] (cap : ℕ)
           rw [Tour.after_of_not_mem (by simp)]
           rfl
         | motion i =>
-          rw [nextCandidate, after_map (fun _ _ h => Candidate.motion.inj h), go_map, hnext]
+          rw [nextCandidate, Tour.after_map (fun _ _ h => Candidate.motion.inj h),
+            Tour.go_map, hnext]
           simp [h]
 
 /-- The operation performed for a request of the composed tour. -/
@@ -337,31 +318,18 @@ private theorem budget_option_pair {X A B : Type} {encX : X ↪ List Bool}
   intro x
   cases a x <;> cases b x <;> rfl
 
-private theorem mapSub_inSpace {I J : Type} {encI : I ↪ List Bool} {encJ : J ↪ List Bool}
-    {f : I → J} (hf : ComputableInSpace f encI encJ fun i => (encI i).length) :
-    ComputableInSpace (mapSub f) (Tour.encSub encI) (Tour.encSub encJ)
-      fun s => (Tour.encSub encI s).length := by
-  have hi := budget_comp_linear hf (snd encUnit encI)
-  have hask := Tour.budget_subCandidate (budget_const false) hi
-  have hgot := Tour.budget_subCandidate (budget_const true) hi
-  have h := Tour.subCases_inSpace (encA := encUnit) (encB := Tour.encSub encJ)
-    (budget_const Tour.Sub.enter) (budget_const Tour.Sub.exit) (budget_const Tour.Sub.up) hask hgot
-  refine (budget_comp_linear h (budget_prod (budget_const ()) (budget_id (.refl _)))).of_enc_eq ?_
-  intro s
-  cases s <;> rfl
-
 private theorem mapScoreSub_inSpace :
-    ComputableInSpace (mapSub (Candidate.score : _ → Candidate ι))
+    ComputableInSpace (Tour.mapSub (Candidate.score : _ → Candidate ι))
       (Tour.encSub ScoreWordTour.encCandidate) (Tour.encSub (encCandidate ι encI))
       fun x => (Tour.encSub ScoreWordTour.encCandidate x).length :=
-  mapSub_inSpace ((encCandidate_score_inSpace ι encI (budget_id (.refl _))).weaken
+  Tour.mapSub_inSpace ((encCandidate_score_inSpace ι encI (budget_id (.refl _))).weaken
     ⟨3, fun _ => by dsimp; omega⟩)
 
 private theorem mapMotionSub_inSpace :
-    ComputableInSpace (mapSub (Candidate.motion : ι → Candidate ι))
+    ComputableInSpace (Tour.mapSub (Candidate.motion : ι → Candidate ι))
       (Tour.encSub encI) (Tour.encSub (encCandidate ι encI))
       fun x => (Tour.encSub encI x).length :=
-  mapSub_inSpace ((encCandidate_motion_inSpace ι encI (budget_id (.refl _))).weaken
+  Tour.mapSub_inSpace ((encCandidate_motion_inSpace ι encI (budget_id (.refl _))).weaken
     ⟨3, fun _ => by dsimp; omega⟩)
 
 section Candidates

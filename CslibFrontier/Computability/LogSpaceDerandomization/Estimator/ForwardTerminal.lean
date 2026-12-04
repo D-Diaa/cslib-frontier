@@ -7888,6 +7888,53 @@ private theorem graph_withOrdinal {α : Type} {enc : α ↪ List Bool}
   unfold graph control
   rw [hc, hs, hp]
 
+/-- Each indexed probe agrees with the next candidate in the control's
+direction, including a probe starting from an absent index. -/
+theorem search_eq_go (ports : ℕ) (marked : ExactOrigin → Bool) (hN : 0 < N)
+    (b : Bool) (node : Node) (after : Option Candidate) :
+    let ordered := (control p rounds N ports root marked).order b node
+    search p rounds N ports root b node after =
+      Tour.go (after.elim ordered (fun i => Tour.after i ordered)) :=
+  search_spec p rounds N ports root b node after hN
+
+/-- Decide whether replay admits a completion guess for this record. -/
+def validCompletion (frames : List TerminalFrame) (f : TerminalFrame) : Bool :=
+  (TerminalFrame.stackQuery p rounds N root frames).any fun q =>
+    decide (f.groupLag ≤ q.producingGroup ∧
+      f.descriptor < TerminalFrame.count m p.walk N q f.groupLag)
+
+/-- Testing a completion guess uses the same range check as the indexed search. -/
+theorem validCompletion_iff (ports : ℕ) (marked : ExactOrigin → Bool)
+    (frames : List TerminalFrame) (f : TerminalFrame) :
+    validCompletion p rounds N root frames f = true ↔
+      Candidate.completion f ∈ (control p rounds N ports root marked).cands (.complete frames) := by
+  change _ ↔ Candidate.completion f ∈ candidates p rounds N ports root (.complete frames)
+  rw [candidates_completion_iff]
+  cases h : TerminalFrame.stackQuery p rounds N root frames with
+  | none => simp [validCompletion, TerminalFrame.stackCandidates, h]
+  | some q =>
+    simp only [validCompletion, TerminalFrame.stackCandidates, h, Option.any_some,
+      Option.elim_some, TerminalFrame.mem_candidates, TerminalFrame.count, TerminalFrame.slack]
+    exact ⟨of_decide_eq_true, decide_eq_true⟩
+
+/-- Replay and check a completion guess in the common register budget. -/
+theorem budget_validCompletion {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
+    (depth : ℕ) {c : X → Context m} {frames : X → List TerminalFrame} {f : X → TerminalFrame}
+    (hc : ComputableInSpace c e encContext B)
+    (hs : ComputableInSpace frames e (encList encTerminalFrame) B)
+    (hf : ComputableInSpace f e encTerminalFrame B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ x, (c x).ValidEnvironment) (hgroup : ∀ x, (c x).ValidGroup)
+    (hkind : ∀ x, ∀ r ∈ (c x).row, r.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => validCompletion p rounds N (c x) (frames x) (f x))
+      e encBool B := by
+  let query := TerminalFrame.budget_stackQuery p rounds N depth hc hs hN hdepth henv hgroup hkind
+  let range := TerminalFrame.budget_candidateRange m p.walk N
+    (budget_optionGetD ⟨0, 0, 0⟩ query) hf
+  refine (budget_ite (budget_optionIsSome query) range (budget_const false)).of_enc_eq ?_
+  intro x
+  cases h : TerminalFrame.stackQuery p rounds N (c x) (frames x) <;> simp [validCompletion, h]
+
 /-- The combined controller uses the indexed search in both directions. Its executable
 candidate operations agree with the list semantics, including on an absent index. -/
 theorem actWithSearch_eq (ports : ℕ) (marked : ExactOrigin → Bool) (hN : 0 < N) (K : ℕ)
@@ -7895,9 +7942,10 @@ theorem actWithSearch_eq (ports : ℕ) (marked : ExactOrigin → Bool) (hN : 0 <
     let t := control p rounds N ports root marked
     t.actWithCandidates (fun b k => search p rounds N ports root b k none)
       (fun b k i => search p rounds N ports root b k (some i)) K f o = t.act K f o := by
-  have hfirst := funext fun b => funext fun k => search_spec p rounds N ports root b k none hN
+  have hfirst := funext fun b => funext fun k =>
+    search_eq_go p rounds N root ports marked hN b k none
   have hnext := funext fun b => funext fun k => funext fun i =>
-    search_spec p rounds N ports root b k (some i) hN
+    search_eq_go p rounds N root ports marked hN b k (some i)
   dsimp only
   rw [Tour.Control.act, hfirst, hnext]
   rfl

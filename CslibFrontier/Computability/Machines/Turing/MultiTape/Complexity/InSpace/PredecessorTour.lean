@@ -339,6 +339,57 @@ theorem after_append [DecidableEq ι] {i : ι} {u v : List ι} (h : i ∉ u) :
     rw [List.mem_cons, not_or] at h
     simp [after, Ne.symm h.1, ih h.2]
 
+/-- Change the type of the current candidate, preserving the phase. -/
+@[expose] def mapSub {I J : Type} (f : I → J) : Tour.Sub I → Tour.Sub J
+  | .enter => .enter
+  | .ask i => .ask (f i)
+  | .got i => .got (f i)
+  | .exit => .exit
+  | .up => .up
+
+/-- Mapping the next candidate commutes with selecting it. -/
+theorem go_map {I J : Type} (f : I → J) (l : List I) :
+    Tour.go (l.map f) = mapSub f (Tour.go l) := by
+  cases l <;> rfl
+
+/-- An injective change of candidate names preserves the ordered suffix. -/
+theorem after_map {I J : Type} [DecidableEq I] [DecidableEq J] {f : I → J}
+    (hf : Function.Injective f) (i : I) (l : List I) :
+    Tour.after (f i) (l.map f) = (Tour.after i l).map f := by
+  induction l with
+  | nil => rfl
+  | cons j l ih =>
+    have he : f j = f i ↔ j = i := hf.eq_iff
+    by_cases h : j = i <;> simp [Tour.after, he, ih, h]
+
+/-- Searching an appended list uses the first part that contains the sought candidate. -/
+theorem after_append_eq [DecidableEq ι] (i : ι) (l r : List ι) :
+    after i (l ++ r) = if i ∈ l then after i l ++ r else after i r := by
+  induction l with
+  | nil => simp
+  | cons j l ih =>
+    by_cases h : j = i
+    · subst j
+      simp [after]
+    · simp [after, h, Ne.symm h, ih]
+
+/-- Resume within a block and then visit the remaining blocks. The projected
+candidate uniquely identifies the block in which to resume. -/
+theorem after_flatMap_block {I J : Type} [DecidableEq I] [DecidableEq J]
+    {f : I → List J} {l : List I} {i : I} {j : J}
+    (hi : i ∈ l) (hj : j ∈ f i) (block : ∀ k, j ∈ f k → k = i) :
+    after j (l.flatMap f) = after j (f i) ++ (after i l).flatMap f := by
+  induction l with
+  | nil => cases hi
+  | cons k l ih =>
+    rw [List.flatMap_cons, after_append_eq]
+    by_cases h : k = i
+    · subst k
+      simp [hj, after]
+    · have hskip : j ∉ f k := fun hmem => h (block k hmem)
+      have htail : i ∈ l := (List.mem_cons.mp hi).resolve_left (Ne.symm h)
+      simpa only [hskip, h, ↓reduceIte, after] using ih htail
+
 /-- Select the candidate at a bounded index, or finish enumerating the candidates. -/
 @[expose] def atOrExit {ι : Type} (count : ℕ) (f : ℕ → ι) (i : ℕ) : Tour.Sub ι :=
   if i < count then .ask (f i) else .exit
