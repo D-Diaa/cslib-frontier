@@ -37,7 +37,10 @@ undoes that record before counting at the enclosing cursor.
 The active terminal contour checks the exact descriptor before it can suspend.
 Its legality invariant replays every surviving trail from the root. The base terminal
 bounds then pay for the encoded contour frame and its outgoing request, including the
-extra inverse token on each entered record.
+extra inverse token on each entered record. The terminal evaluator dispatches
+selector calls to the ordinal and guarded-motion procedures and runs exact moves
+and completions at leaves. Ordinal calls replay the selected trail on the ordinary
+stack. Motion calls reconstruct that trail from their own requests.
 -/
 
 public section
@@ -8729,6 +8732,571 @@ def withSourceRowDescent : ProcSystem ea (encDescentParameters ep m K) dr db es 
     (descentRowScope_space (m := m) rowCall hcall ordinary) hK
 
 end DescentEvaluator
+
+namespace ActiveTrail
+
+/-- An ordinary evaluator request or one elementary request of the terminal contour. -/
+abbrev TerminalCall (Q : Type) (K : ℕ) := Call Q K ⊕ TerminalRequest K
+
+/-- Tag an ordinary request or a terminal probe. -/
+abbrev encTerminalCall {Q : Type} (eq : Q ↪ List Bool) (K : ℕ) :=
+  encSum (encCall eq K) (encTerminalRequest K)
+
+/-- Tag an ordinary reply or the terminal probe's answer. -/
+abbrev encTerminalReply {B : Type} (eb : B ↪ List Bool) (K : ℕ) :=
+  encSum (encStackReply eb K) (encTerminalAnswer K)
+
+private def forwardState : TerminalRequest K → Option (State K)
+  | .step (.select k) => some k
+  | _ => none
+
+private theorem forwardState_space (K : ℕ) :
+    let en := encTerminalRequest K
+    ComputableInSpace forwardState en (encOption (encState K)) fun q => (en q).length := by
+  intro en
+  exact (budget_comp_linear (optionElim none (encTerminalState_select_field0?_inSpace K))
+    (encTerminalRequest_step_field0?_inSpace K)).of_enc_eq fun q => by
+      cases q with
+      | step node => cases node <;> rfl
+      | idle | back => rfl
+
+private def selectionState (q : TerminalRequest K) : Option (State K) :=
+  (forwardState q).or ((inverseSite q).map Prod.fst)
+
+private theorem selectionState_space (K : ℕ) :
+    let en := encTerminalRequest K
+    ComputableInSpace selectionState en (encOption (encState K)) fun q => (en q).length := by
+  intro en
+  let left := forwardState_space K
+  let es := encState K
+  let eg := encSum encTerminalFrame (encSourceRecord (K := K))
+  let right := budget_comp_linear (optionElim none (budget_optionSome (fst es eg)))
+    (inverseSite_inSpace K)
+  refine (budget_ite (budget_optionIsSome left) left right).of_enc_eq ?_
+  intro q
+  cases h : forwardState q <;> simp [selectionState, h]
+  cases inverseSite q <;> rfl
+
+section TerminalReplay
+
+variable {α Par Q B S : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
+  {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {es : S ↪ List Bool} {capacity : ℕ}
+  (ordinary : ProcSystem ea ep (encCall eq K) (encStackReply eb K) es)
+  (ordinalCall : OrdinalStack.Request capacity → Q)
+  (hrowCall : ComputableInSpace ordinalCall (OrdinalStack.encRequest capacity) eq
+    fun q => (OrdinalStack.encRequest capacity q).length)
+
+private def selectorScope (q : TerminalRequest K) : List ordinary.Frame :=
+  let records := (selectionState q).elim [] State.records
+  (TerminalFrame.scopeRequests capacity m (records.map SourceRecord.terminal)).map
+    fun r => (.inl (ordinalCall (scopeRequest r)), none)
+
+include hrowCall in
+private theorem selectorScope_space :
+    let en := encTerminalRequest K
+    ComputableInSpace (selectorScope (m := m) ordinary ordinalCall) en (encList ordinary.encFrame)
+      fun q => (en q).length := by
+  intro en
+  have records := budget_comp_linear (optionElim [] (stateRecords_inSpace K))
+    (selectionState_space K)
+  have terminals := budget_listMap (encSourceRecord_terminal_budget (budget_id (.refl _))) records
+  have requests := budget_comp_linear (TerminalFrame.scopeRequests_inSpace capacity m) terminals
+  have tagged := scopeRequest_space capacity
+  have request := budget_comp_linear hrowCall tagged
+  have encoded := budget_sumInl (encC := encSum (encQuery K) (encFinite (Callback K)))
+    request
+  refine (budget_comp_linear (mapRequestFrames_space ordinary _ encoded) requests).of_enc_eq ?_
+  intro q
+  unfold selectorScope
+  cases selectionState q <;> rfl
+
+variable (m) in
+private def terminalReplayStep (q : TerminalCall Q K)
+    (waiting : List ordinary.Frame × List ordinary.Frame) :
+    List ordinary.Frame × List ordinary.Frame :=
+  match q with
+  | .inl (.inl q) => ([], (.inl q, none) :: (waiting.1 ++ waiting.2))
+  | .inl (.inr q) => ([], (.inr q, none) :: waiting.2)
+  | .inr q => (selectorScope (m := m) ordinary ordinalCall q, waiting.2)
+
+private abbrev encTerminalReplay := encPair (encList ordinary.encFrame) (encList ordinary.encFrame)
+
+private theorem appendReplay_space :
+    ComputableInSpace (fun x => x.1 ++ x.2) (encTerminalReplay ordinary)
+      (encList ordinary.encFrame) fun x => (encTerminalReplay ordinary x).length := by
+  let ef := encList ordinary.encFrame
+  have first := fst ef ef
+  have second := snd ef ef
+  have joined := first.append second (fun x => encList_append _ x.1 x.2)
+  exact joined.weaken (.add (.refl _) (.refl _))
+
+include hrowCall in
+private theorem terminalReplayStep_space :
+    let e := encPair (encTerminalReplay ordinary) (encTerminalCall eq K)
+    ComputableInSpace (fun x => terminalReplayStep m ordinary ordinalCall x.2 x.1)
+      e (encTerminalReplay ordinary) fun x => (e x).length := by
+  intro e
+  let en := encTerminalReplay ordinary
+  let ef := encList ordinary.encFrame
+  have append := budget_comp_linear (appendReplay_space ordinary) (fst en eq)
+  let eg := encSum (encQuery K) (encFinite (Callback K))
+  let regular := budget_cons
+    (budget_prod (budget_sumInl (encC := eg) (snd en eq))
+      (budget_const (encB := encOption ordinary.encZ) none))
+    append
+  let motion := budget_cons
+    (budget_prod (budget_sumInr (encB := eq) (snd en eg))
+      (budget_const (encB := encOption ordinary.encZ) none)) (fst en eg).snd'
+  let terminal := budget_comp_linear (selectorScope_space (m := m) ordinary ordinalCall hrowCall)
+    (snd en (encTerminalRequest K))
+  exact (sumElimSnd
+    (sumElimSnd (budget_prod (budget_const (encB := ef) []) regular)
+      (budget_prod (budget_const (encB := ef) []) motion))
+    (budget_prod terminal (fst en (encTerminalRequest K)).snd')).of_enc_eq fun x => by
+      obtain ⟨waiting, (q | q) | q⟩ := x <;> rfl
+
+include hrowCall in
+private theorem terminalReplay_space :
+    let e := encList (encTerminalCall eq K)
+    ComputableInSpace (fun l => l.foldr (terminalReplayStep m ordinary ordinalCall) ([], []))
+      e (encTerminalReplay ordinary) fun l => (e l).length := by
+  intro e
+  obtain ⟨C, hC⟩ := (selectorScope_space (m := m) ordinary ordinalCall hrowCall).length_le
+  refine budget_foldr (terminalReplayStep_space (m := m) ordinary ordinalCall hrowCall)
+    (C := 2 * C + 8) ?_ (budget_id (.refl _)) (budget_const ([], []))
+  intro q waiting
+  rcases q with (q | q) | q
+  · simp only [terminalReplayStep, encTerminalReplay, length_encPair, encList_cons, length_frame,
+      encList_append, List.length_append, ProcSystem.encFrame, encOption_none, encList_nil,
+      List.length_nil, length_encSum, Sum.elim_inl, Nat.add_mul]
+    omega
+  · simp only [terminalReplayStep, encTerminalReplay, length_encPair, encList_cons, length_frame,
+      List.length_append, ProcSystem.encFrame, encOption_none, encList_nil,
+      List.length_nil, length_encSum,
+      Sum.elim_inl, Sum.elim_inr, Nat.add_mul]
+    omega
+  · have h := Nat.mul_le_mul_left 2 (hC q)
+    simp only [terminalReplayStep, encTerminalReplay, length_encPair, length_encSum, Sum.elim_inr,
+      Nat.mul_add, Nat.add_mul, Nat.mul_one, ← Nat.mul_assoc] at h ⊢
+    omega
+
+private abbrev encOrdinaryProjection := encPair (encCall eq K) (encList ordinary.encFrame)
+
+/-- Project a terminal call trace onto the ordinary evaluator. An ordinal child
+installs the selected row's scope at the site of the call. A motion child uses the
+enclosing row, because its query already contains the trail. -/
+def terminalProjection (q : TerminalCall Q K) (waiting : List (TerminalCall Q K)) :
+    Call Q K × List ordinary.Frame :=
+  let replayed := waiting.foldr (terminalReplayStep m ordinary ordinalCall) ([], [])
+  match q with
+  | .inl (.inl q) => (.inl q, replayed.1 ++ replayed.2)
+  | .inl (.inr q) => (.inr q, replayed.2)
+  | .inr _ => (.inr (.inl .nop), replayed.2)
+
+include hrowCall in
+private theorem terminalProjection_space :
+    let e := encPair (encTerminalCall eq K) (encList (encTerminalCall eq K))
+    ComputableInSpace (fun x => terminalProjection (m := m) ordinary ordinalCall x.1 x.2)
+      e (encOrdinaryProjection ordinary) fun x => (e x).length := by
+  intro e
+  let et := encTerminalCall eq K
+  let en := encTerminalReplay ordinary
+  let ordinaryRequest := encCall eq K
+  let eg := encSum (encQuery K) (encFinite (Callback K))
+  let waiting := budget_comp_linear (terminalReplay_space (m := m) ordinary ordinalCall hrowCall)
+    (snd et (encList et))
+  let routeInput := budget_prod waiting (fst et (encList et))
+  let withScope := budget_comp_linear (appendReplay_space ordinary) (fst en eq)
+  let ordinaryRead := sumElimSnd (budget_prod (budget_sumInl (encC := eg) (snd en eq)) withScope)
+    (budget_prod (budget_sumInr (encB := eq) (snd en eg)) (fst en eg).snd')
+  let terminalRead : ComputableInSpace (fun x => ((.inr (.inl .nop) : Call Q K), x.1.2))
+      (encPair en (encTerminalRequest K)) (encOrdinaryProjection ordinary)
+      (fun x => (encPair en (encTerminalRequest K) x).length) :=
+    budget_prod (budget_const (encB := ordinaryRequest) (.inr (.inl .nop)))
+      (fst en (encTerminalRequest K)).snd'
+  exact (budget_comp_linear (sumElimSnd ordinaryRead terminalRead) routeInput).of_enc_eq fun x => by
+    obtain ⟨(q | q) | q, waiting⟩ := x <;> unfold terminalProjection <;> rfl
+
+/-- Enter the replayed owner of a forward selection before performing its
+ordinal read. The marked root has no entered records. -/
+theorem terminalProjection_forward (k : State K) (q : Q) (waiting : List (TerminalCall Q K)) :
+    let scope := TerminalFrame.scopeRequests capacity m (k.records.map SourceRecord.terminal)
+    let frames := scope.map (fun r => ((Sum.inl (ordinalCall (.inr (.inr (.inl (.inl r))))),
+      none) : ordinary.Frame))
+    terminalProjection (m := m) ordinary ordinalCall (.inl (.inl q))
+      (Sum.inr (.step (.select k)) :: waiting) =
+        ((Sum.inl q : Call Q K), frames ++
+          (terminalProjection (m := m) ordinary ordinalCall (.inr .idle) waiting).2) := by rfl
+
+/-- Move and return queries already replay their trails. A waiting selector
+leaves their ordinary motion requests at the enclosing row. -/
+theorem terminalProjection_motion (owner : TerminalRequest K)
+    (q : Query K ⊕ Callback K) (waiting : List (TerminalCall Q K)) :
+    terminalProjection (m := m) ordinary ordinalCall (.inl (.inr q)) (Sum.inr owner :: waiting) =
+      ((Sum.inr q : Call Q K),
+        (terminalProjection (m := m) ordinary ordinalCall (.inr .idle) waiting).2) := by
+  rfl
+
+/-- Recheck an inverse at the recovered predecessor's row. The record being
+undone is not part of this scope. -/
+theorem terminalProjection_inverse (r : SourceRecord K) (older : List (SourceRecord K))
+    (token : Option (Fin K)) (q : Q) (waiting : List (TerminalCall Q K))
+    (h : older.isEmpty = token.isSome) :
+    let scope := TerminalFrame.scopeRequests capacity m (older.map SourceRecord.terminal)
+    let frames := scope.map (fun r => ((Sum.inl (ordinalCall (.inr (.inr (.inl (.inl r))))),
+      none) : ordinary.Frame))
+    terminalProjection (m := m) ordinary ordinalCall (.inl (.inl q))
+      (Sum.inr (.back (.select (.entered r older)) (.select token)) :: waiting) =
+        ((Sum.inl q : Call Q K), frames ++
+          (terminalProjection (m := m) ordinary ordinalCall (.inr .idle) waiting).2) := by
+  intro scope frames
+  cases older with
+  | nil =>
+    cases token with
+    | none => simp at h
+    | some _ => rfl
+  | cons _ _ =>
+    cases token with
+    | none => rfl
+    | some _ => simp at h
+
+end TerminalReplay
+
+/-- The shared score word and cursor are binary naturals followed by the catalytic state. -/
+abbrev encTerminalLive {C : Type} (em : C ↪ List Bool) :=
+  encPair encNat (encPair encNat em)
+
+/-- Frame the ordinary parameters and the forward selector before the optional inverse selector. -/
+abbrev encTerminalParameters {Par : Type} (ep : Par ↪ List Bool) (K : ℕ) :=
+  encPair ep (encPair (encForwardSelection K) (encOption (encInverseSelection (K := K))))
+
+section TerminalEvaluator
+
+variable {α Par Q B C : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
+  {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {em : C ↪ List Bool} {capacity : ℕ}
+  (ordinary : ProcSystem ea ep (encCall eq K) (encStackReply eb K) (encTerminalLive em))
+  (replayContext : Par → Context m)
+  (hreplayContext : ComputableInSpace replayContext ep encContext fun x => (ep x).length)
+  (ordinalCall : OrdinalStack.Request capacity → Q)
+  (hrowCall : ComputableInSpace ordinalCall (OrdinalStack.encRequest capacity) eq
+    fun q => (OrdinalStack.encRequest capacity q).length)
+  (ordinalReply : B → Option (OrdinalStack.Reply capacity))
+  (hrowReply : ComputableInSpace ordinalReply eb (encOption (OrdinalStack.encReply capacity))
+    fun r => (eb r).length)
+  (p : EstimatorParams) (rounds N depth : ℕ) (F : PairedTimeLayerFamily ea)
+  (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+  (henv : ∀ q waiting a, (replayContext (ordinary.par ((q, waiting), a))).ValidEnvironment)
+  (hgroup : ∀ q waiting a, (replayContext (ordinary.par ((q, waiting), a))).ValidGroup)
+  (hkind : ∀ q waiting a, ∀ row ∈ (replayContext (ordinary.par ((q, waiting), a))).row,
+    row.task.kind.depth rounds ≤ depth)
+
+local notation "etq" => encTerminalCall eq K
+local notation "etb" => encTerminalReply eb K
+local notation "etp" => encTerminalParameters ep K
+
+private def evaluatorKind : TerminalCall Q K → Option (ordinary.κ ⊕ Bool)
+  | .inl q => (ordinary.kind q).map .inl
+  | .inr q => if needsSelection q then some (.inr (forwardState q).isSome) else none
+
+private theorem evaluatorKind_space :
+    let _ := ordinary.finite
+    ComputableInSpace (evaluatorKind ordinary) etq (encOption (encFinite _))
+      fun q => (etq q).length := by
+  let _ := ordinary.finite
+  let out := encOption (encFinite (ordinary.κ ⊕ Bool))
+  let lift := budget_comp_linear (optionElim (encE := out) none (of_finite (some ∘ Sum.inl)))
+    ordinary.kind_space
+  let mode := budget_optionIsSome (forwardState_space K)
+  let tag : ComputableInSpace (fun x : Bool => some (Sum.inr x)) encBool out
+      fun x => (encBool x).length := of_finite _
+  let branch := budget_ite (needsSelection_inSpace K)
+    (budget_comp_linear tag mode) (budget_const none)
+  refine (sumElim lift branch).of_enc_eq ?_
+  rintro (q | q)
+  · cases h : ordinary.kind q <;> simp [evaluatorKind, h, out]
+  · by_cases h : needsSelection q = true <;> simp [evaluatorKind, h, out]
+
+private def liftTerminalSelector {X : Type} {eX : X ↪ List Bool}
+    (controller : RawProc eX (encCall eq K) (encStackReply eb K) (encTerminalAnswer K))
+    (parameters : Par × ((State K × Option KeptVisitInput) × Option (InverseSelection K)) → X)
+    (space : ComputableInSpace parameters etp eX fun z => (etp z).length) :
+    RawProc etp etq etb etb :=
+  let k := (controller.comap parameters space).mapAnswers
+    (Sum.elim some (fun _ => none)) Sum.inr
+    (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
+    (budget_sumInr (budget_id (.refl _)))
+  k.mapAsk (Sum.inl ∘ Prod.snd) (budget_sumInl (snd _ _))
+
+private def terminalController : ordinary.κ ⊕ Bool → RawProc etp etq etb etb
+  | .inl k =>
+    let k := ((ordinary.proc k).comap Prod.fst (fst ep _)).mapAnswers
+      (Sum.elim some (fun _ => none)) Sum.inl
+      (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
+      (budget_sumInl (budget_id (.refl _)))
+    k.mapAsk (Sum.inl ∘ Prod.snd) (budget_sumInl (snd _ _))
+  | .inr true => liftTerminalSelector (ep := ep)
+    (forwardSelectionOnStack (m := m) (K := K) p N ordinalCall hrowCall ordinalReply hrowReply)
+    (fun z => z.2.1) (snd ep _).fst'
+  | .inr false => liftTerminalSelector (ep := ep)
+    (backwardSelectionOnStack (m := m) (K := K) p N ordinalCall hrowCall ordinalReply hrowReply)
+    (fun z => z.2.2) (snd ep _).snd'
+
+local notation "tctrl" =>
+  terminalController (m := m) ordinary ordinalCall hrowCall ordinalReply hrowReply p N
+
+private abbrev encEvaluatorSaved :=
+  let _ := ordinary.finite
+  encOption (encSigma (encFinite (ordinary.κ ⊕ Bool)) fun k => (tctrl k).enc)
+
+local notation "etz" =>
+  encEvaluatorSaved (m := m) ordinary ordinalCall hrowCall ordinalReply hrowReply p N
+private abbrev EvaluatorTrace :=
+  TerminalCall Q K × List (TerminalCall Q K × Option (Σ k, (tctrl k).Z))
+
+local notation "ttrace" =>
+  EvaluatorTrace (m := m) ordinary ordinalCall hrowCall ordinalReply hrowReply p N
+local notation "etr" => ProcSystem.encRequestStack etq etz
+
+private def liftedProjection {Z : Type} (x : TerminalCall Q K × List (TerminalCall Q K × Z)) :
+    Call Q K × List ordinary.Frame :=
+  terminalProjection (m := m) ordinary ordinalCall x.1 (x.2.map Prod.fst)
+
+include hrowCall in
+private theorem liftedProjection_space {Z : Type} (eZ : Z ↪ List Bool) :
+    let routeInput := ProcSystem.encRequestStack etq eZ
+    ComputableInSpace (liftedProjection (m := m) ordinary ordinalCall) routeInput
+      (encOrdinaryProjection ordinary) fun x => (routeInput x).length := by
+  intro routeInput
+  let stack := encList (encPair etq eZ)
+  have waiting := budget_listMap (fst etq eZ) (snd etq stack)
+  have projected := budget_comp_linear
+    (terminalProjection_space (m := m) ordinary ordinalCall hrowCall)
+    (budget_prod (fst etq stack) waiting)
+  exact projected.of_enc_eq fun _ => rfl
+
+private def activeTerminal : TerminalCall Q K → TerminalRequest K :=
+  Sum.elim (fun _ => .idle) id
+
+private theorem activeTerminal_space :
+    ComputableInSpace activeTerminal etq (encTerminalRequest K) fun q => (etq q).length :=
+  (sumElim (budget_const (encIn := encCall eq K) .idle)
+    (budget_id (enc := encTerminalRequest K) (.refl _))).of_enc_eq fun q => by cases q <;> rfl
+
+private def evaluatorParameters (x : ttrace × α) :=
+  let ordinaryPar := ordinary.par (liftedProjection (m := m) ordinary ordinalCall x.1, x.2)
+  let req := activeTerminal x.1.1
+  let root := replayContext ordinaryPar
+  let state := (forwardState req).getD (.entered ⟨⟨0, 0⟩, none⟩ [])
+  (ordinaryPar, ((state, state.selectionQuery p rounds N root),
+    inverseSelectionAt p rounds N root req))
+
+include hreplayContext hN hdepth henv hgroup hkind in
+private theorem evaluatorParameters_space :
+    ComputableInSpace (evaluatorParameters ordinary replayContext ordinalCall hrowCall
+      ordinalReply hrowReply p rounds N) (encPair etr ea) etp
+      (fun x => (etr x.1).length + (ea x.2).length.log2) := by
+  let cover : CoversContext etr ea _ := .refl _
+  have input : (fun x : _ × α => (ea x.2).length.log2) ≼
+      (fun x => (etr x.1).length + (ea x.2).length.log2) :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers cover
+  have proj := budget_comp_linear
+    (liftedProjection_space (m := m) ordinary ordinalCall hrowCall etz) regs
+  have par := budget_let (S := fun a => (ea a).length.log2) proj ordinary.par_space cover input
+  have root := budget_comp_linear hreplayContext par
+  have req := budget_comp_linear activeTerminal_space regs.fst'
+  have state := budget_optionGetD (.entered ⟨⟨0, 0⟩, none⟩ [])
+    (budget_comp_linear (forwardState_space K) req)
+  have fwd := budget_selectionQuery p rounds N depth root state hN hdepth
+    (fun x => henv _ _ x.2) (fun x => hgroup _ _ x.2) (fun x => hkind _ _ x.2)
+  have rev := budget_inverseSelectionAt p rounds N depth root req hN hdepth
+    (fun x => henv _ _ x.2) (fun x => hgroup _ _ x.2) (fun x => hkind _ _ x.2)
+  exact budget_prod par (budget_prod (budget_prod state fwd) rev)
+
+private def evaluatorLeaf (x : (ttrace × (ℕ × ℕ × C)) × α) :
+    (StackReply B K ⊕ Option (ℕ ⊕ TerminalState K)) × ℕ × ℕ × C :=
+  let projection := liftedProjection (m := m) ordinary ordinalCall x.1.1
+  match x.1.1.1 with
+  | .inl _ => (ordinary.leaf ((projection, x.1.2), x.2)).map Sum.inl id
+  | .inr q =>
+    let root := replayContext (ordinary.par (projection, x.2))
+    let (word, cursor, memory) := x.1.2
+    let (reply, target) := terminalLocalReply p rounds N root F x.2 q cursor
+    (.inr reply, word, target, memory)
+
+include hreplayContext hN hdepth henv hgroup hkind in
+private theorem evaluatorLeaf_space :
+    let input := encPair etr (encTerminalLive em)
+    ComputableInSpace (evaluatorLeaf ordinary replayContext ordinalCall hrowCall
+      ordinalReply hrowReply p rounds N F) (encPair input ea)
+      (encPair etb (encTerminalLive em))
+      (fun x => (input x.1).length + (ea x.2).length.log2) := by
+  intro input
+  let cover : CoversContext input ea _ := .refl _
+  have logarithm : (fun x : _ × α => (ea x.2).length.log2) ≼
+      (fun x => (input x.1).length + (ea x.2).length.log2) :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers cover
+  have proj := budget_comp_linear
+    (liftedProjection_space (m := m) ordinary ordinalCall hrowCall etz) regs.fst'
+  have par := budget_let (S := fun a => (ea a).length.log2) proj ordinary.par_space cover logarithm
+  have root := budget_comp_linear hreplayContext par
+  have base := budget_let (S := fun a => (ea a).length.log2) (budget_prod proj regs.snd')
+    ordinary.leaf_space cover logarithm
+  have req := budget_comp_linear activeTerminal_space regs.fst'.fst'
+  have cursor := regs.snd'.snd'.fst'
+  have leaf := budget_terminalLocalReply p rounds N F depth root req cursor cover logarithm hN
+    hdepth (fun x => henv _ _ x.2) (fun x => hgroup _ _ x.2) (fun x => hkind _ _ x.2)
+  have localReply := budget_prod (budget_sumInr (encB := encStackReply eb K) leaf.fst')
+    (budget_prod regs.snd'.fst' (budget_prod leaf.snd' regs.snd'.snd'.snd'))
+  have isOrdinary := budget_comp_linear
+    (sumElim (budget_const (encB := encBool) true) (budget_const false)) regs.fst'.fst'
+  exact (budget_ite isOrdinary (budget_prod (budget_sumInl base.fst') base.snd')
+    localReply).of_enc_eq fun ⟨⟨⟨q, waiting⟩, s⟩, a⟩ => by cases q <;> rfl
+
+/-- Dispatch elementary terminal moves beside an ordinary evaluator on one stack.
+Selectors call the existing ordinal and guarded-motion routes. Exact moves and
+completions read the cursor at a leaf. Arithmetic and port replies are supplied
+by the ordinary evaluator. -/
+def withTerminalEvaluator : ProcSystem ea etp etq etb (encTerminalLive em) where
+  κ := ordinary.κ ⊕ Bool
+  finite := let _ := ordinary.finite; inferInstance
+  kind := evaluatorKind ordinary
+  proc := tctrl
+  par := evaluatorParameters ordinary replayContext ordinalCall hrowCall ordinalReply hrowReply
+    p rounds N
+  leaf := evaluatorLeaf ordinary replayContext ordinalCall hrowCall
+    ordinalReply hrowReply p rounds N F
+  kind_space := evaluatorKind_space ordinary
+  par_space := evaluatorParameters_space ordinary replayContext hreplayContext ordinalCall
+    hrowCall ordinalReply hrowReply p rounds N depth hN hdepth henv hgroup hkind
+  leaf_space := evaluatorLeaf_space ordinary replayContext hreplayContext ordinalCall
+    hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth henv hgroup hkind
+
+local notation "terminalSystem" =>
+  withTerminalEvaluator ordinary replayContext hreplayContext ordinalCall hrowCall ordinalReply
+    hrowReply p rounds N depth F hN hdepth henv hgroup hkind
+
+/-- Select the forward or inverse procedure kind in the combined evaluator. -/
+def terminalSelectorKind (forward : Bool) : (terminalSystem).κ := by
+  exact Sum.inr forward
+
+local notation "selectorKind" =>
+  terminalSelectorKind ordinary replayContext hreplayContext ordinalCall hrowCall ordinalReply
+    hrowReply p rounds N depth F hN hdepth henv hgroup hkind
+
+/-- The forward callback dispatches to ordinal selection and guarded entry. -/
+theorem terminalEvaluator_forward_kind (k : State K) :
+    (terminalSystem).kind (.inr (.step (.select k))) = some (selectorKind true) := by
+  rfl
+
+/-- A backward selector dispatches to the inverse controller. -/
+theorem terminalEvaluator_inverse_kind (k : TerminalState K) (i : TerminalIndex K)
+    (h : needsSelection (.back k i) = true) :
+    (terminalSystem).kind (.inr (.back k i)) = some (selectorKind false) := by
+  change (if needsSelection (.back k i) then
+    some (Sum.inr ((forwardState (.back k i)).isSome)) else none) = _
+  rw [h]
+  rfl
+
+/-- Build the terminal root by replaying the enclosing evaluator requests at
+a no-op motion query. The terminal request itself supplies its local trail. -/
+def terminalEvaluatorRoot (waiting : List (terminalSystem).Frame) (a : α) : Context m :=
+  replayContext (ordinary.par (terminalProjection (m := m) ordinary ordinalCall
+    (.inr .idle) (waiting.map Prod.fst), a))
+
+local notation "terminalRoot" =>
+  terminalEvaluatorRoot ordinary replayContext hreplayContext ordinalCall hrowCall ordinalReply
+    hrowReply p rounds N depth F hN hdepth henv hgroup hkind
+
+/-- The actual evaluator leaf implements the local graph transition.
+It leaves the word and catalytic state unchanged, including on rejection. -/
+theorem terminalEvaluator_local (resolve : Context m → ℕ → Option TerminalFrame)
+    (accept : ℕ × Node K → Bool) (motion : PairedRowMotion m K)
+    (q : TerminalRequest K) (waiting : List (terminalSystem).Frame) (a : α)
+    (word x : ℕ) (memory : C) (h : needsSelection q = false) :
+    let root := terminalRoot waiting a
+    let g := terminalGraph p rounds N root resolve accept motion F a
+    let answer := terminalResult x (match q with
+      | .idle => none
+      | .step k => g.step (x, k)
+      | .back k i => g.pre (x, k) i)
+    (terminalSystem).kind (.inr q) = none ∧
+      (terminalSystem).leaf ((((.inr q, waiting), (word, x, memory)), a)) =
+        (.inr answer.1, word, answer.2, memory) := by
+  intro root g answer
+  constructor
+  · change (if needsSelection q then some (Sum.inr (forwardState q).isSome) else none) = _
+    rw [h]
+    rfl
+  · change (let result := terminalLocalReply p rounds N root F a q x
+            (Sum.inr result.1, word, result.2, memory)) = _
+    rw [terminalLocalReply_eq p rounds N root resolve accept motion F a q x h]
+
+private theorem liftTerminalSelector_runsTo {X : Type} {eX : X ↪ List Bool}
+    (controller : RawProc eX (encCall eq K) (encStackReply eb K) (encTerminalAnswer K))
+    (params : Par × ((State K × Option KeptVisitInput) × Option (InverseSelection K)) → X)
+    (hparams : ComputableInSpace params etp eX fun z => (etp z).length)
+    {z : Par × ((State K × Option KeptVisitInput) × Option (InverseSelection K))}
+    {reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C}
+    {oracle : TerminalCall Q K → (ℕ × ℕ × C) →
+      (StackReply B K ⊕ Option (ℕ ⊕ TerminalState K)) × ℕ × ℕ × C}
+    {s : ℕ × ℕ × C} {out : Option (ℕ ⊕ TerminalState K) × ℕ × ℕ × C}
+    (run : controller.RunsTo (params z) reply (controller.start (params z), none) s out)
+    (hanswer : ∀ q live, oracle (.inl q) live = (reply q live).map Sum.inl id) :
+    let lifted := liftTerminalSelector (ep := ep) controller params hparams
+    lifted.RunsTo z oracle (lifted.start z, none) s (.inr out.1, out.2) := by
+  intro lifted
+  let k := controller.comap params hparams
+  have computed := RawProc.RunsTo.mapAnswers (encB' := etb) (encR' := etb) (p := k)
+    (c := (k.start z, none))
+    (oracle' := fun q => oracle (.inl q))
+    (decode := Sum.elim some (fun _ => none)) (encode := Sum.inr)
+    (hdecode := sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
+    (hencode := budget_sumInr (budget_id (.refl _)))
+    (run.comap hparams) (by intro q live; rw [hanswer]; exact ⟨rfl, rfl⟩)
+  exact RawProc.RunsTo.mapAsk (budget_sumInl (snd _ _)) computed
+
+/-- A verified forward-selector run with the reconstructed row is a run on
+the actual common evaluator. The ordinary subcalls retain their reply tags. -/
+theorem terminalEvaluator_forward_runsTo (k : State K)
+    (waiting : List (terminalSystem).Frame) (a : α)
+    (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
+    (oracle : TerminalCall Q K → (ℕ × ℕ × C) →
+      (StackReply B K ⊕ Option (ℕ ⊕ TerminalState K)) × ℕ × ℕ × C)
+    (hanswer : ∀ q live, oracle (.inl q) live = (reply q live).map Sum.inl id)
+    (live : ℕ × ℕ × C) (out : Option (ℕ ⊕ TerminalState K) × ℕ × ℕ × C) :
+    let selector := forwardSelectionOnStack (m := m) p N ordinalCall hrowCall ordinalReply hrowReply
+    let par := (k, k.selectionQuery p rounds N (terminalRoot waiting a))
+    let proc := (terminalSystem).proc (selectorKind true)
+    let actual := (terminalSystem).par ((.inr (.step (.select k)), waiting), a)
+    selector.RunsTo par reply (selector.start par, none) live out →
+      proc.RunsTo actual oracle (proc.start actual, none) live (.inr out.1, out.2) := by
+  intro selector par proc actual run
+  exact liftTerminalSelector_runsTo selector (fun z => z.2.1) (snd ep _).fst' run hanswer
+
+/-- A verified inverse-selector run uses the common evaluator and keeps its
+cursor rollback semantics under the reply tag. -/
+theorem terminalEvaluator_inverse_runsTo (k : TerminalState K) (i : TerminalIndex K)
+    (waiting : List (terminalSystem).Frame) (a : α)
+    (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
+    (oracle : TerminalCall Q K → (ℕ × ℕ × C) →
+      (StackReply B K ⊕ Option (ℕ ⊕ TerminalState K)) × ℕ × ℕ × C)
+    (hanswer : ∀ q live, oracle (.inl q) live = (reply q live).map Sum.inl id)
+    (live : ℕ × ℕ × C) (out : Option (ℕ ⊕ TerminalState K) × ℕ × ℕ × C) :
+    let selector := backwardSelectionOnStack (m := m) p N ordinalCall hrowCall
+      ordinalReply hrowReply
+    let par := inverseSelectionAt p rounds N (terminalRoot waiting a) (.back k i)
+    let proc := (terminalSystem).proc (selectorKind false)
+    let actual := (terminalSystem).par ((.inr (.back k i), waiting), a)
+    selector.RunsTo par reply (selector.start par, none) live out →
+      proc.RunsTo actual oracle (proc.start actual, none) live (.inr out.1, out.2) := by
+  intro selector par proc actual run
+  exact liftTerminalSelector_runsTo selector (fun z => z.2.2) (snd ep _).snd' run hanswer
+
+end TerminalEvaluator
+
+end ActiveTrail
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.SourceTour.GuardedMotion.Stack
 
