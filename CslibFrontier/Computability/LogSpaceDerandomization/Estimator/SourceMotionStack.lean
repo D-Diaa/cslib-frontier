@@ -7543,6 +7543,36 @@ def baseWaiting (waiting : List (sys).Frame) : List base.Frame :=
   projectedWaiting (m := m) base rowCall hcall rowReply hreply motion childGuard
     walk N classify θ b precision waiting
 
+/-- An older ordinary caller survives guarded replay. Its saved local state
+does not enter the base history. -/
+theorem baseWaiting_append_base (waiting : List (sys).Frame) (q : Q)
+    (localState : Option (Σ k, ((sys).proc k).Z)) :
+    baseWaiting base idle rowContext hcontext rowCall hcall rowReply hreply motion childGuard
+        walk N classify θ b precision (waiting ++ [(.inl q, localState)]) =
+      baseWaiting base idle rowContext hcontext rowCall hcall rowReply hreply motion childGuard
+        walk N classify θ b precision waiting ++ [(q, none)] := by
+  let step (f : (sys).Frame) := waitingStep (m := m) base rowCall f.1
+  let append (acc : WaitingReplay base.Frame) : WaitingReplay base.Frame :=
+    { acc with frames := acc.frames ++ [(q, none)] }
+  have distribute (frames : List (sys).Frame) :
+      frames.foldr step (onlyFrames [(q, none)]) =
+        append (frames.foldr step (onlyFrames [])) := by
+    apply List.foldr_hom append (g₁ := step) (g₂ := step) (init := onlyFrames [])
+    intro f acc
+    rcases f with ⟨r | (r | tag), _⟩
+    · rfl
+    · rfl
+    · cases tag with
+      | product r =>
+        cases r <;> simp [step, waitingStep, append, onlyFrames, List.append_assoc]
+      | guard => simp [step, waitingStep, append, onlyFrames, List.append_assoc]
+      | _ => rfl
+  let oldest : (sys).Frame := (.inl q, localState)
+  change ((waiting ++ [oldest]).foldr step (onlyFrames [])).frames =
+    (waiting.foldr step (onlyFrames [])).frames ++ [(q, none)]
+  rw [List.foldr_append]
+  exact congrArg WaitingReplay.frames (distribute waiting)
+
 /-- The guarded query's scope is inserted immediately above its older callers
 while the child guard is suspended. The other callbacks keep the older replay. -/
 theorem baseWaiting_callback (q : Query K) (tag : Callback K)
@@ -10654,6 +10684,37 @@ private theorem terminalProjection_space :
       (fst en terminalInput).snd'
   exact (budget_comp_linear (sumElimSnd ordinaryRead terminalRead) routeInput).of_enc_eq fun x => by
     obtain ⟨(q | q) | q, waiting⟩ := x <;> unfold terminalProjection <;> rfl
+
+/-- An older ordinary caller remains at the tail of the projected terminal history. -/
+theorem terminalProjection_append_ordinary (q : TerminalCall Q K)
+    (waiting : List (TerminalCall Q K)) (request : Q) :
+    terminalProjection (m := m) ordinary ordinalCall q (waiting ++ [.inl (.inl request)]) =
+      (terminalProjection (m := m) ordinary ordinalCall q waiting).map id
+        (· ++ [(.inl request, none)]) := by
+  let step := terminalReplayStep m ordinary ordinalCall
+  let append (acc : List ordinary.Frame × List ordinary.Frame) :=
+    (acc.1, acc.2 ++ [(.inl request, none)])
+  have distribute (frames : List (TerminalCall Q K)) :
+      frames.foldr step ([], [(.inl request, none)]) =
+        append (frames.foldr step ([], [])) := by
+    apply List.foldr_hom append (g₁ := step) (g₂ := step) (init := ([], []))
+    intro f acc
+    rcases f with (r | r) | (r | r)
+    · simp [step, terminalReplayStep, append, List.append_assoc]
+    · rfl
+    · rfl
+    · rfl
+  let oldest : TerminalCall Q K := .inl (.inl request)
+  have split : (waiting ++ [oldest]).foldr step ([], []) =
+      append (waiting.foldr step ([], [])) := by
+    rw [List.foldr_append]
+    exact distribute waiting
+  unfold terminalProjection
+  rw [split]
+  rcases q with (r | r) | r
+  · simp [step, append, List.append_assoc]
+  · rfl
+  · rfl
 
 /-- Enter the replayed owner of a forward selection before performing its
 ordinal read. The marked root has no entered records. -/
@@ -16035,6 +16096,23 @@ def scoredTerminalRowWaiting (waiting : List (scoreTerminal).Frame) : List base.
   scoreBaseWaiting ((terminalProjection (m := m) scoreOrdinary scoreCall
     (.inl (.inl (scoreCall (.inr (.inl none))))) (waiting.map Prod.fst)).2)
 
+/-- The guarded-motion and terminal projections keep an older scored request.
+This lets the rank controller carry a precision marker below the motion callers. -/
+theorem scoredTerminalRowWaiting_append_score (waiting : List (scoreTerminal).Frame)
+    (q : scoreRequest) (localState : Option (Σ k, ((scoreTerminal).proc k).Z)) :
+    scoredTerminalRowWaiting ec e F base rowContext hcontext forward
+        p rounds N depth hN hdepth classify θ b precision
+        (waiting ++ [(.inl (.inl q), localState)]) =
+      scoredTerminalRowWaiting ec e F base rowContext hcontext forward
+        p rounds N depth hN hdepth classify θ b precision waiting ++ [(q, none)] := by
+  unfold scoredTerminalRowWaiting
+  simp only [List.map_append, List.map_cons, List.map_nil]
+  rw [terminalProjection_append_ordinary]
+  exact baseWaiting_append_base base (scoreCall (.inr (.inl none))) rowContext hcontext
+    scoreCall (scoredOrdinalCall_space e K capacity) scoredOrdinalReply
+    (scoredOrdinalReply_space K capacity) scoreMotion scoreChildGuard
+    p.walk N classify θ b precision _ q none
+
 /-- The guarded source query installs an inner descriptor's scope before a row
 callback. The outer exposure uses the enclosing row directly. -/
 private theorem scoredTerminalRowWaiting_callback (q : Query K) (outer : Bool)
@@ -16475,6 +16553,24 @@ local notation "rowTerminal" =>
 local notation "rowTrace" =>
   scoredTerminalRowWaiting ec e F rowBase rootContext rootSpace forward
     p rounds N depth hN hdepth classify θ b precision
+
+/-- The scored tour sees a precision marker placed below the native moving and
+terminal callers. Earlier projected requests must be ordinary tour or row calls. -/
+theorem scoredTerminal_tourPrecision_append_marker
+    (waiting : List (rowTerminal).Frame) (t : ℕ)
+    (h : ∀ frame ∈ rowTrace waiting, ∀ u, frame.1 ≠ .inl (.inl (some u))) :
+    let marker : (rowTerminal).Frame := (.inl (.inl (.inl (.inl (some t)))), none)
+    ScoreTerminalTour.RoutedTally.replayPrecision
+      (ScoreStack.tourWaiting tally row p.walk N classify θ b precision
+        replayRow place replayRowSpace hplace (rowTrace (waiting ++ [marker]))) = some t := by
+  intro marker
+  have projected := scoredTerminalRowWaiting_append_score ec e F rowBase rootContext rootSpace
+    forward p rounds N depth hN hdepth classify θ b precision waiting (.inl (.inl (some t))) none
+  change rowTrace (waiting ++ [marker]) = rowTrace waiting ++ [(.inl (.inl (some t)), none)]
+    at projected
+  rw [projected]
+  exact ScoreStack.tourWaiting_replay_append_marker tally row p.walk N classify θ b precision
+    replayRow place replayRowSpace hplace (rowTrace waiting) t h
 
 local notation "rowLift" =>
   scoredTerminalRowFrame ec e F rowBase rootContext rootSpace forward
