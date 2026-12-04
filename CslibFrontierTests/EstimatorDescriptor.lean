@@ -486,7 +486,7 @@ example :
     let operand : SinglePortOperand := ⟨5, 1, 7⟩
     layout.intercept (.inl (.inl (.inr (.inr (.inl
       (.inr (.inr (.inl (.inr (some (true, 7))))))))))) = true ∧
-    layout.intercept (.inl (.inl (.inl (.inl ())))) = false ∧
+    layout.intercept (.inl (.inl (.inl (.inl none)))) = false ∧
     layout.entry operand = .inl (.inl (.inr (.inr (row.entry operand)))) ∧
     (operand.scope 3).map layout.scope =
       (operand.scope 3).map (fun r => .inl (.inl (.inr (.inr (row.scope r))))) := by

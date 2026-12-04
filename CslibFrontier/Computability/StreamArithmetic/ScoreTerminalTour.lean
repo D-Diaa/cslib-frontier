@@ -14,6 +14,7 @@ import all CslibFrontier.Computability.StreamArithmetic.ScoreWordTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FoldRight
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
@@ -1623,13 +1624,14 @@ open Cslib.Encoding (encSigma length_encSigma)
 variable {α Par S κ ι φ β : Type} {encA : α ↪ List Bool} {encP : Par ↪ List Bool}
   {encS : S ↪ List Bool} {encK : κ ↪ List Bool} {encI : ι ↪ List Bool}
 
-/-- The tally entry, a score-tour request, or a tag-only callback of the inverse probe. -/
-abbrev Call (κ ι : Type) := Unit ⊕ (Request κ ι ⊕ InverseProbeRequest)
+/-- The tally entry, a replay marker, a tour request, or a tag-only inverse-probe callback.
+The left branch is empty at tally entry. A precision in that position is a replay marker. -/
+abbrev Call (κ ι : Type) := Option ℕ ⊕ (Request κ ι ⊕ InverseProbeRequest)
 
-/-- A sum tag for the tally, followed on the other branch by a tag for score or probe requests. -/
+/-- Tag the tally entry or binary replay precision separately from score and probe requests. -/
 noncomputable abbrev encCall (encK : κ ↪ List Bool) (encI : ι ↪ List Bool) :
     Call κ ι ↪ List Bool :=
-  encSum encUnit (encSum (encRequest κ ι encK encI) (encFinite InverseProbeRequest))
+  encSum (encOption encNat) (encSum (encRequest κ ι encK encI) (encFinite InverseProbeRequest))
 
 /-- The left-tagged tour answer or the right-tagged probe reply. -/
 noncomputable abbrev encReply (encK : κ ↪ List Bool) :=
@@ -1649,24 +1651,26 @@ noncomputable abbrev encParams (encP : Par ↪ List Bool) (encK : κ ↪ List Bo
 theorem scoreRequest_inSpace :
     ComputableInSpace (scoreRequest (κ := κ) (ι := ι)) (encCall encK encI)
       (encRequest κ ι encK encI) fun q => (encCall encK encI q).length :=
-  (sumElim (encA := encUnit) (budget_const (Request.nop : Request κ ι))
+  (sumElim (encA := encOption encNat) (budget_const (Request.nop : Request κ ι))
     (sumElim (encB := encFinite InverseProbeRequest)
       (budget_id (enc := encRequest κ ι encK encI) (.refl _))
       (budget_const Request.nop))).of_enc_eq fun q => by rcases q with u | q | tag <;> rfl
 
 private def kind : Call κ ι → Option Bool
-  | .inl _ => some false
+  | .inl none => some false
+  | .inl (some _) => none
   | .inr (.inl q) => if (inverseReadData q).isSome then some true else none
   | .inr (.inr _) => none
 
 private theorem kind_inSpace :
     ComputableInSpace (kind (κ := κ) (ι := ι)) (encCall encK encI) (encOption (encFinite Bool))
       fun q => (encCall encK encI q).length :=
-  (sumElim (encA := encUnit) (encE := encOption (encFinite Bool))
-    (budget_const (some false)) (sumElim (encB := encFinite InverseProbeRequest)
+  (sumElim (encE := encOption (encFinite Bool))
+    (optionElim (encA := encNat) (some false) (budget_const none))
+    (sumElim (encB := encFinite InverseProbeRequest)
       (budget_ite (budget_optionIsSome (inverseReadData_inSpace (encK := encK) (encI := encI)))
         (budget_const (some true)) (budget_const none)) (budget_const none))).of_enc_eq
-          fun q => by rcases q with u | q | tag <;> rfl
+          fun q => by rcases q with (_ | _) | q | tag <;> rfl
 
 private def tourReply (x : Answer κ ⊕ (Bool ⊕ Dig)) : Option (Answer κ) :=
   x.elim some (fun _ => none)
@@ -1791,20 +1795,83 @@ private theorem leafReply_inSpace :
   have hx := fst e eq
   have hfallback := budget_comp_linear hother
     (budget_prod hx.fst' (budget_prod (snd e eq) hx.snd'.snd'))
-  have h := sumElimSnd (budget_prod (budget_const (.inl none)) (fst e encUnit).snd'.snd')
+  have h := sumElimSnd (budget_prod (budget_const (.inl none)) (fst e (encOption encNat)).snd'.snd')
     (sumElimSnd (budget_prod (budget_sumInl hfallback.fst') hfallback.snd')
       (budget_prod (budget_sumInr (callback_inSpace hplace hdigit))
         (fst e et).snd'.snd'))
   exact h.of_enc_eq fun ⟨⟨p, waiting, s⟩, q⟩ => by
     rcases q with u | q | tag <;> rfl
 
+private def marker : Call κ ι → Option ℕ
+  | .inl t => t
+  | .inr _ => none
+
+private theorem marker_space :
+    ComputableInSpace (marker (κ := κ) (ι := ι)) (encCall encK encI) (encOption encNat)
+      fun q => (encCall encK encI q).length :=
+  (sumElim (budget_id (enc := encOption encNat) (.refl _)) (budget_const none)).of_enc_eq
+    fun q => by cases q <;> rfl
+
+/-- Select the nearest precision marker in the replayed request history. Tally entries and
+inverse-probe requests leave the scope in force. -/
+def replayPrecision {Z : Type} (waiting : List (Call κ ι × Z)) : Option ℕ :=
+  waiting.foldr (fun frame tail => (marker frame.1).elim tail some) none
+
+/-- The nearest marker determines the replayed precision. -/
+theorem replayPrecision_cons_marker {Z : Type} (t : ℕ) (z : Z)
+    (waiting : List (Call κ ι × Z)) :
+    replayPrecision ((.inl (some t), z) :: waiting) = some t := by
+  rfl
+
+/-- A tally entry inherits the current precision. -/
+theorem replayPrecision_cons_tally {Z : Type} (z : Z)
+    (waiting : List (Call κ ι × Z)) :
+    replayPrecision ((.inl none, z) :: waiting) = replayPrecision waiting := by
+  rfl
+
+/-- An inverse request inherits the current precision. -/
+theorem replayPrecision_cons_query {Z : Type} (q : Request κ ι) (z : Z)
+    (waiting : List (Call κ ι × Z)) :
+    replayPrecision ((.inr (.inl q), z) :: waiting) = replayPrecision waiting := by
+  rfl
+
+/-- Selecting a precision uses only linear space in the encoded request history. -/
+theorem replayPrecision_space {Z : Type} (encZ : Z ↪ List Bool) :
+    let ef := encPair (encCall encK encI) encZ
+    ComputableInSpace (replayPrecision (Z := Z)) (encList ef) (encOption encNat)
+      fun s => (encList ef s).length := by
+  intro ef
+  let eo := encOption encNat
+  have hm := budget_comp_linear marker_space (fst (encCall encK encI) encZ)
+  obtain ⟨C, hC⟩ := hm.length_le
+  have step := budget_comp_linear (optionElimSnd (budget_id (enc := eo) (.refl _))
+    (budget_optionSome (snd eo encNat)))
+    (budget_prod (fst eo ef) (budget_comp_linear hm (snd eo ef)))
+  apply budget_foldr step (C := C) ?_ (budget_id (.refl _)) (budget_const none)
+  intro f tail
+  have size := hC f
+  change (eo (marker f.1)).length ≤ C * ((ef f).length + 1) at size
+  change (eo ((marker f.1).elim tail some)).length ≤ (eo tail).length + _
+  cases h : marker f.1 with
+  | none => exact Nat.le_add_right ..
+  | some t =>
+    rw [h] at size
+    exact size.trans (Nat.le_add_left ..)
+
+
+/-- Frame the input's default parameters before the optional binary replay precision. -/
+abbrev encPrecisionSelection (encP : Par ↪ List Bool) := encPair encP (encOption encNat)
+
 variable (init : α → Par)
   (hinit : ComputableInSpace init encA encP fun a => Nat.log2 (encA a).length)
 
-/-- Compose a score tally with its guarded inverse reads on a common stack. For callbacks the
-immediate caller supplies the original score request. The digit leaf rechecks the live guard,
-including on an entry with a fabricated stack. Other tour requests use the supplied fallback. -/
-noncomputable def system
+/-- Reconstruct the same tour parameters for the tally, inverse probe and digit callback.
+The closest replay marker supplies the precision override. The immediate caller independently
+supplies the inverse request. -/
+noncomputable def systemWithReplay
+    (select : Par × Option ℕ → Par)
+    (hselect : ComputableInSpace select (encPrecisionSelection encP) encP
+      fun x => (encPrecisionSelection encP x).length)
     (tally : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK)) :
     ProcSystem encA (encParams encP encK encI) (encCall encK encI) (encReply encK)
       (encPair encNat encS) where
@@ -1812,10 +1879,12 @@ noncomputable def system
   finite := inferInstance
   kind := kind
   proc := controller tally
-  par := fun ((active, _), a) => (init a, scoreRequest active)
+  par := fun ((active, waiting), a) =>
+    (select (init a, replayPrecision waiting), scoreRequest active)
   leaf := fun (((active, waiting), registers), a) =>
-    let (caller, _) := waiting.headD (.inl (), none)
-    leafReply place readAt other (init a) (scoreRequest caller) active registers
+    let (caller, _) := waiting.headD (.inl none, none)
+    leafReply place readAt other (select (init a, replayPrecision waiting))
+      (scoreRequest caller) active registers
   kind_space := kind_inSpace
   par_space := by
     let eq := encCall encK encI
@@ -1823,7 +1892,9 @@ noncomputable def system
     let er := encPair eq (encList ef)
     have hcover : CoversContext er encA _ := .refl _
     have regs := budget_registers hcover
-    have hp := budget_ofInput hinit hcover (.of_le fun _ => Nat.le_add_left _ _)
+    have base := budget_ofInput hinit hcover (.of_le fun _ => Nat.le_add_left _ _)
+    have scope := budget_comp_linear (replayPrecision_space _) regs.snd'
+    have hp := budget_comp_linear hselect (budget_prod base scope)
     exact budget_prod hp (budget_comp_linear scoreRequest_inSpace regs.fst')
   leaf_space := by
     let eq := encCall encK encI
@@ -1831,11 +1902,51 @@ noncomputable def system
     let er := encPair (encPair eq (encList ef)) (encPair encNat encS)
     have hcover : CoversContext er encA _ := .refl _
     have regs := budget_registers hcover
-    have hp := budget_ofInput hinit hcover (.of_le fun _ => Nat.le_add_left _ _)
+    have base := budget_ofInput hinit hcover (.of_le fun _ => Nat.le_add_left _ _)
+    have scope := budget_comp_linear (replayPrecision_space _) regs.fst'.snd'
+    have hp := budget_comp_linear hselect (budget_prod base scope)
     have hq := budget_comp_linear scoreRequest_inSpace
-      (budget_headD (.inl (), none) regs.fst'.snd').fst'
+      (budget_headD (.inl none, none) regs.fst'.snd').fst'
     exact budget_comp_linear (leafReply_inSpace hplace hdigit hother)
       (budget_prod (budget_prod hp (budget_prod hq regs.snd')) regs.fst'.fst')
+
+
+/-- The dispatcher selects the same replayed precision for each active tour controller. -/
+theorem systemWithReplay_parameters
+    (select : Par × Option ℕ → Par)
+    (hselect : ComputableInSpace select (encPrecisionSelection encP) encP
+      fun x => (encPrecisionSelection encP x).length)
+    (tally : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK))
+    (active : Call κ ι) (a : α) :
+    let sys := systemWithReplay hplace hdigit hother init hinit select hselect tally
+    ∀ waiting : List sys.Frame,
+      sys.par ((active, waiting), a) =
+        (select (init a, replayPrecision waiting), scoreRequest active) := by
+  intro sys waiting
+  rfl
+
+/-- The inverse probe leaves use the replayed precision and the immediate caller's request. -/
+theorem systemWithReplay_probe_leaf
+    (select : Par × Option ℕ → Par)
+    (hselect : ComputableInSpace select (encPrecisionSelection encP) encP
+      fun x => (encPrecisionSelection encP x).length)
+    (tally : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK))
+    (tag : InverseProbeRequest) (q : Request κ ι) (a : α) (s : ℕ × S) :
+    let sys := systemWithReplay hplace hdigit hother init hinit select hselect tally
+    ∀ (waiting : List sys.Frame) (saved : Option (Σ k, (sys.proc k).Z)),
+      sys.leaf ((((.inr (.inr tag), (.inr (.inl q), saved) :: waiting), s), a)) =
+        let p := select (init a, replayPrecision waiting)
+        (inverseProbeCallback (place p) q (readAt p) tag s).map Sum.inr id := by
+  intro sys waiting saved
+  cases tag <;> rfl
+
+/-- Compose a score tally with its guarded inverse reads at the precision obtained from
+the read-only input. The immediate caller supplies the inverse request. -/
+noncomputable def system
+    (tally : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK)) :
+    ProcSystem encA (encParams encP encK encI) (encCall encK encI) (encReply encK)
+      (encPair encNat encS) :=
+  systemWithReplay hplace hdigit hother init hinit Prod.fst (fst encP (encOption encNat)) tally
 
 variable {init}
   (tally : RawProc encP (encRequest κ ι encK encI) (encAnswer encK) (encAnswer encK))
@@ -1844,7 +1955,7 @@ local notation "sys" => system hplace hdigit hother init hinit tally
 
 /-- Suspend the tally at the indicated tour frame. -/
 noncomputable def tallyFrame (z : tally.Z) : (sys).Frame :=
-  (.inl (), some ⟨false, z⟩)
+  (.inl none, some ⟨false, z⟩)
 
 /-- Suspend the inverse probe with its incoming request and one phase bit. -/
 noncomputable def probeFrame (q : Request κ ι) (phase : Bool) : (sys).Frame :=
@@ -1859,7 +1970,7 @@ private theorem length_tally_frame (z : tally.Z) :
   rw [Nat.card_eq_fintype_card, Fintype.card_bool] at hk
   have hf : ((sys).encFrame (savedTally z)).length =
       2 * 1 + 2 * (encFinite Bool false).length + (tally.enc z).length + 3 :=
-    (sys).length_encFrame_some (.inl ()) false z
+    (sys).length_encFrame_some (.inl none) false z
   omega
 
 private theorem probe_frame_charge (q : Request κ ι) (z : Bool) :
@@ -1890,7 +2001,7 @@ noncomputable def probeKind : (sys).κ := true
 theorem system_probe_kind (origin : κ) (i w : ℕ) (d : Dig) :
     (sys).kind (.inr (.inl (.pre (.score origin (.pending i w d)) (.score .read)))) =
       some (probeKind hplace hdigit hother hinit tally) := by
-  unfold system probeKind kind inverseReadData
+  unfold system systemWithReplay probeKind kind inverseReadData
   rfl
 
 /-- A probe reads its request from the current frame and the precision parameters
@@ -1950,7 +2061,7 @@ noncomputable def tallyKind : (sys).κ := false
 
 /-- Start the tally at the tally entry. -/
 theorem system_tally_kind :
-    (sys).kind (.inl ()) = some (tallyKind hplace hdigit hother hinit tally) := by
+    (sys).kind (.inl none) = some (tallyKind hplace hdigit hother hinit tally) := by
   unfold system tallyKind
   rfl
 
@@ -1958,7 +2069,7 @@ theorem system_tally_kind :
 theorem system_query_kind (q : Request κ ι) :
     (sys).kind (.inr (.inl q)) =
       if isInverseRead q then some (probeKind hplace hdigit hother hinit tally) else none := by
-  unfold system isInverseRead probeKind kind
+  unfold system systemWithReplay isInverseRead probeKind kind
   rfl
 
 /-- The original query dispatcher runs its supplied leaf for a routed tour request. -/
@@ -1969,7 +2080,7 @@ theorem system_query_leaf (q : Request κ ι) (waiting : List (sys).Frame) (a : 
 
 /-- The tally's initial parameters come from the read-only input. -/
 theorem system_tally_parameters (waiting : List (sys).Frame) (a : α) :
-    (sys).par ((.inl (), waiting), a) = (init a, .nop) := by
+    (sys).par ((.inl none, waiting), a) = (init a, .nop) := by
   unfold system
   rfl
 
@@ -1979,7 +2090,7 @@ theorem system_tally_saves (p : Par) :
     ∀ {z : ((sys).proc k).Z} {req : Call κ ι},
       ((sys).proc k).Saves (p, .nop) z req →
       ∃ source frame, req = .inr (.inl source) ∧ tally.Saves p frame source ∧
-        ((.inl (), some ⟨k, z⟩) : (sys).Frame) = savedTally frame := by
+        ((.inl none, some ⟨k, z⟩) : (sys).Frame) = savedTally frame := by
   intro k z req hs
   obtain ⟨source, hsource, rfl⟩ := hs
   exact ⟨source, z, rfl, hsource, rfl⟩
@@ -2009,7 +2120,7 @@ theorem system_tally_runsTo (p : Par) (s : ℕ × S) (out : Answer κ × (ℕ ×
 waiting stack. The rejection leaves the live word and cursor intact. -/
 theorem digit_leaf_rejects {a : α} (l : List (sys).Frame) {word : ℕ} (s : S) (hw : word ≠ 0) :
     (sys).leaf (((.inr (.inr .digit), l), (word, s)), a) = (.inr (.inl false), (word, s)) := by
-  let q := scoreRequest ((l.headD (.inl (), none)).1)
+  let q := scoreRequest ((l.headD (.inl none, none)).1)
   have he := inverseProbeOffset_ne_zero (place (init a)) q hw
   change (Sum.inr (α := Answer κ) (callback place readAt (init a) q .digit (word, s)),
     (word, s)) = _
@@ -2146,7 +2257,7 @@ theorem tally_calls_of_runsTo {a : α} {l : List (sys).Frame} {W n : ℕ}
     (hinv : ∀ q state, Inv state →
       Inv (reply (motion (init a)) (place (init a)) (readAt (init a)) motionReply q state).2)
     (hstate : ∀ state, Inv state → (encPair encNat encS state).length ≤ W)
-    (hentry : ((sys).encFrame (.inl (), none)).length ≤ W)
+    (hentry : ((sys).encFrame (.inl none, none)).length ≤ W)
     (hcallback : ∀ tag : InverseProbeRequest,
       ((sys).encFrame (.inr (.inr tag), none)).length ≤ W)
     (hframes : ∀ z q, tally.Saves (init a) z q →
@@ -2159,7 +2270,7 @@ theorem tally_calls_of_runsTo {a : α} {l : List (sys).Frame} {W n : ℕ}
         (if ((sys).kind (.inr (.inl q))).isSome then
           2 * (encCall encK encI (.inr (.inl q))).length + 7 else 0) ≤ n)
     (hs : Inv s) :
-    Calls (sys).body (sys).encFrame (encPair encNat encS) a W l (((.inl (), none), none), s) n
+    Calls (sys).body (sys).encFrame (encPair encNat encS) a W l (((.inl none, none), none), s) n
       (.inl out.1, out.2) := by
   let p := init a
   let semantic := reply (motion p) (place p) (readAt p) motionReply
@@ -2167,7 +2278,7 @@ theorem tally_calls_of_runsTo {a : α} {l : List (sys).Frame} {W n : ℕ}
     (semantic (scoreRequest q) state).map Sum.inl id
   have hr := system_tally_runsTo hplace hdigit hother hinit tally p s out semantic oracle
     (fun _ _ => rfl) hrun
-  apply (sys).calls_raw (q := .inl ()) (l := l) (a := a) (k := false) (p := (p, Request.nop))
+  apply (sys).calls_raw (q := .inl none) (l := l) (a := a) (k := false) (p := (p, Request.nop))
     (Inv := Inv) (oracle := oracle) (AnswerOk := fun _ => True)
     rfl rfl hr hentry ?_ hstate ?_ hs trivial
   · intro z _ h
@@ -2181,7 +2292,7 @@ theorem tally_calls_of_runsTo {a : α} {l : List (sys).Frame} {W n : ℕ}
   by_cases hk : (sys).kind (.inr (.inl q)) = none
   · rw [hk] at hb
     refine ⟨0, hb, ?_⟩
-    have hl := (sys).calls_leaf (a := a) (l := (.inl (), some ⟨false, z⟩) :: l) (n := 0)
+    have hl := (sys).calls_leaf (a := a) (l := (.inl none, some ⟨false, z⟩) :: l) (n := 0)
       hk hframe (hstate state hv)
     change Calls (sys).body (sys).encFrame (encPair encNat encS) a W
       (savedTally z :: l) (((.inr (.inl q), none), none), state) 0

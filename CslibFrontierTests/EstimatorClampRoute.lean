@@ -195,7 +195,7 @@ example :
       (∃ n W, Calls native.body native.encFrame (encPair encNat encBool) () W []
         (((.inl (.inr (.inl q)), none), none), (1, false)) n (.inl (.inl none), (1, false))) ∧
       ∃ n W, Calls native.body native.encFrame (encPair encNat encBool) () W []
-        (((.inl (.inl ()), none), none), (0, false)) n (.inl (.inl none), (0, false)) := by
+        (((.inl (.inl none), none), none), (0, false)) n (.inl (.inl none), (0, false)) := by
   intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture testProc raw other
     otherSpace native source q parent input row nativeParent guard rowPar selected
   change RowOutputStack.inverseScoreInput scoreScope 95 q = some ((⟨7, 0, 2⟩, source), 95) ∧ _
@@ -267,7 +267,7 @@ example :
     (budget_id (.refl _)) ()
   let live : ℕ × Bool := (0, false)
   let n := (native.encFrame suspended).length + 1
-  let entry := (native.encFrame (.inl (.inl ()), none)).length
+  let entry := (native.encFrame (.inl (.inl none), none)).length
   let guardEntry := (native.encFrame (guard, none)).length
   let childEntry := (native.encFrame (.inl (.inr (.inl .nop)), none)).length
   let state := (encPair encNat encBool live).length
@@ -311,5 +311,17 @@ example :
     subst r
     obtain ⟨_, _, _, _, he⟩ := ScoreTerminalTour.isInverseRead_iff.mp hi
     cases he
+
+-- A previous-pass marker survives both the tally frame and the immediate inverse request.
+-- It shadows an older rank scope.
+example (previous : Bool) :
+    ScoreTerminalTour.RoutedTally.replayPrecision
+      ([ (.inr (.inl .nop), ()), (.inl none, ()),
+        (.inl (some (if previous then 32 else 33)), ()), (.inl (some 91), ())] :
+        List (ScoreTerminalTour.RoutedTally.Call Unit Unit × Unit)) =
+      some (if previous then 32 else 33) := by
+  rw [ScoreTerminalTour.RoutedTally.replayPrecision_cons_query,
+    ScoreTerminalTour.RoutedTally.replayPrecision_cons_tally,
+    ScoreTerminalTour.RoutedTally.replayPrecision_cons_marker]
 
 end ScoreStackChecks

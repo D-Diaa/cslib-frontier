@@ -32,7 +32,7 @@ namespace Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.ContributionS
 
 open Cslib.StreamArithmetic Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 open ScoreTerminalTour (InverseProbeRequest inverseProbeCallback)
-open ScoreTerminalTour.RoutedTally (encParams encOtherInput)
+open ScoreTerminalTour.RoutedTally (encParams encOtherInput encPrecisionSelection)
 
 variable {α TPar RPar S φ β : Type} {encA : α ↪ List Bool} {encT : TPar ↪ List Bool}
   {encR : RPar ↪ List Bool} {encS : S ↪ List Bool} {e : NumExpr RowOutputInput}
@@ -94,6 +94,22 @@ def scoredSystem :
     ProcSystem encA
       (encParameters K (encParams encT (SourceTour.encNode K) (SourceTour.encCandidate K)) encR)
       (encRequest e K capacity) (encReply K capacity) (encPair encNat encS) := joined
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- Run the scored evaluator with the precision supplied by the rank's projected scope.
+The same selector supplies the tally controller and the row's inverse digit request. -/
+noncomputable def scoredSystemWithReplay
+    (select : TPar × Option ℕ → TPar)
+    (hselect : ComputableInSpace select (encPrecisionSelection encT) encT
+      fun x => (encPrecisionSelection encT x).length) :
+    ProcSystem encA
+      (encParameters K (encParams encT (SourceTour.encNode K) (SourceTour.encCandidate K)) encR)
+      (encRequest e K capacity) (encReply K capacity) (encPair encNat encS) :=
+  let scopedBase := ScoreTerminalTour.RoutedTally.systemWithReplay (readAt := zeroRead)
+    (other := otherLeaf) hplace (budget_const zeroDig) (otherLeaf_space other hother)
+    init hinit select hselect tally
+  system scopedBase row walk N classify θ b precision
+    rowContext (place ∘ Prod.fst) hcontext (replayPlace_space (K := K) place hplace)
 
 local notation "assembled" =>
   scoredSystem place hplace other hother init hinit tally row walk N classify θ b precision
@@ -407,23 +423,23 @@ local notation "sharedTally" =>
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 private theorem tallyParameters (waiting : List (joined).Frame) (a : α) :
-    ((joined).par ((.inl (.inl ()), waiting), a)).1 = (init a, .nop) := by
+    ((joined).par ((.inl (.inl none), waiting), a)).1 = (init a, .nop) := by
   rw [system_tour_parameters, ScoreTerminalTour.RoutedTally.system_tally_parameters]
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 private theorem tallySaved (waiting : List (joined).Frame) (a : α)
     (req : StackRequest e K capacity) :
-    let params := (joined).par ((.inl (.inl ()), waiting), a)
+    let params := (joined).par ((.inl (.inl none), waiting), a)
     let body := (joined).proc sharedTally
     ∀ {z : body.Z}, body.Saves params z req →
       ∃ source frame, req = .inl (.inr (.inl source)) ∧ tally.Saves (init a) frame source ∧
-        ((.inl (.inl ()), some ⟨sharedTally, z⟩) : (joined).Frame) =
+        ((.inl (.inl none), some ⟨sharedTally, z⟩) : (joined).Frame) =
           scoredTallyFrame place hplace other hother init hinit tally row walk N classify θ b
             precision rowContext hcontext frame := by
   intro params body z hs
   obtain ⟨r, saved, hr, hsave, he⟩ := system_tour_saves base row walk N classify θ b precision
     rowContext (fun x => place (Prod.fst x)) hcontext (replayPlace_space (K := K) place hplace)
-    waiting a (.inl ()) baseTally req hs
+    waiting a (.inl none) baseTally req hs
   rw [tallyParameters place hplace other hother init hinit tally row walk N classify θ b precision
     rowContext hcontext waiting a] at hsave
   obtain ⟨source, frame, rfl, hsrc, hbaseFrame⟩ :=
@@ -445,7 +461,7 @@ theorem scoredSystem_tally_calls
     (digitFuel : ScoreQuery K → ℕ × S → ℕ)
     (hs : Inv s) (hW : n ≤ W)
     (hstate : ∀ live, Inv live → (encPair encNat encS live).length ≤ W)
-    (hentry : ((assembled).encFrame (.inl (.inl ()), none)).length ≤ W)
+    (hentry : ((assembled).encFrame (.inl (.inl none), none)).length ≤ W)
     (hentryGuard : ((assembled).encFrame (.inl (.inr (.inr .guard)), none)).length ≤ W) :
     let t := place (init a)
     let semantic := ScoreTerminalTour.reply motion t read motionReply
@@ -471,11 +487,11 @@ theorem scoredSystem_tally_calls
           (((.inl digitCall, none), none), live) (digitFuel q live)
           (.inl (.inr (inverseProbeCallback t q read .digit live).1), live)) →
     Calls (assembled).body (assembled).encFrame (encPair encNat encS) a W waiting
-      (((.inl (.inl ()), none), none), s) n (.inl (.inl out.1), out.2) := by
+      (((.inl (.inl none), none), none), s) n (.inl (.inl out.1), out.2) := by
   intro t semantic suspend allowance childFuel hraw hinv hleaf hqueries hbudget hdigit
   unfold scoredSystem at *
   let evaluator := joined
-  let request : StackRequest e K capacity := .inl (.inl ())
+  let request : StackRequest e K capacity := .inl (.inl none)
   let params := evaluator.par ((request, waiting), a)
   let tag := sharedTally
   let routed : TourCall K → ℕ × S →
@@ -493,14 +509,14 @@ theorem scoredSystem_tally_calls
     (fun _ _ => rfl) hraw
   have hrun := system_tour_runsTo base row walk N classify θ b precision rowContext
     (fun x => place (Prod.fst x)) hcontext (replayPlace_space (K := K) place hplace)
-    waiting a (.inl ()) baseTally s (out.map Sum.inl id) routed oracle (fun _ _ => rfl)
+    waiting a (.inl none) baseTally s (out.map Sum.inl id) routed oracle (fun _ _ => rfl)
     (by
       rw [tallyParameters place hplace other hother init hinit tally row walk N classify θ b
         precision rowContext hcontext waiting a]
       exact hbase)
   have hkind : evaluator.kind request = some tag := by
-    change (joined).kind (.inl (.inl ())) = _
-    have hne : (Sum.inl () : TourCall K) ≠ digitCall := by
+    change (joined).kind (.inl (.inl none)) = _
+    have hne : (Sum.inl none : TourCall K) ≠ digitCall := by
       intro he
       unfold digitCall at he
       cases he
@@ -795,7 +811,7 @@ abbrev encReply (K capacity k : ℕ) : Reply K capacity k ↪ List Bool :=
 
 private def route (q : ScoreBucketProc.RankRequest) : Call e K capacity :=
   (q.previous, match q.command with
-    | .count => .inr (.inl (.inl ()))
+    | .count => .inr (.inl (.inl none))
     | command => .inl command)
 
 private def capped (k n : ℕ) : Fin (k + 1) :=
@@ -838,7 +854,7 @@ private theorem decode_space (K capacity k : ℕ) :
 
 private theorem route_length (e : NumExpr RowOutputInput) (K capacity : ℕ)
     (q : ScoreBucketProc.RankRequest) :
-    (encCall e K capacity (route q)).length ≤ Nat.card ScoreBucketProc.Request + 6 := by
+    (encCall e K capacity (route q)).length ≤ Nat.card ScoreBucketProc.Request + 7 := by
   have bound := (length_encFinite_lt q.command).le
   rcases q with ⟨previous, command⟩
   have bit : (encBool previous).length = 1 := rfl
@@ -847,7 +863,8 @@ private theorem route_length (e : NumExpr RowOutputInput) (K capacity : ℕ)
   rw [length_encPair]
   cases command with
   | count =>
-    change 2 * (encBool previous).length + 1 + 3 ≤ _
+    simp only [route, ScoreStack.encRequest, encTourCall, ScoreTerminalTour.RoutedTally.encCall,
+      encSum_inl, encSum_inr, encOption_none, List.length_cons, List.length_nil]
     omega
   | seed | lower | take =>
     simp only [route, encSum_inl, List.length_cons]
@@ -948,10 +965,10 @@ theorem controller_saved_charge (e : NumExpr RowOutputInput) (K capacity k : ℕ
     let p := controller e K capacity k
     ∃ C : ℕ, ∀ {atZero z q}, p.Saves atZero z q →
       (p.enc z).length + 2 * (encCall e K capacity q).length + 1 ≤ C ∧
-        (∀ request, q.2 = .inr request → request = .inl (.inl ())) := by
+        (∀ request, q.2 = .inr request → request = .inl (.inl none)) := by
   intro p
   obtain ⟨B, bound⟩ := ScoreBucketProc.rankProc_lengths k
-  refine ⟨B + 2 * (Nat.card ScoreBucketProc.Request + 6), ?_⟩
+  refine ⟨B + 2 * (Nat.card ScoreBucketProc.Request + 7), ?_⟩
   intro atZero z q saved
   change ∃ r, (ScoreBucketProc.rankProc k).Saves atZero z r ∧ q = route r at saved
   obtain ⟨r, _, rfl⟩ := saved
@@ -965,6 +982,126 @@ theorem controller_saved_charge (e : NumExpr RowOutputInput) (K capacity k : ℕ
     rcases r with ⟨previous, command⟩
     cases command <;> simp [route] at hq
     exact hq.symm
+
+/-- Project the rank's pass tag and output place to a tour precision marker. This request
+belongs to the reconstructed history. The actual tally call remains tag-only. -/
+def passScope (e : NumExpr RowOutputInput) (K capacity t : ℕ) (previous : Bool) :
+    StackRequest e K capacity :=
+  .inl (.inl (some (if previous then t - 1 else t)))
+
+/-- Reconstruct the marker from the binary output place and the pass bit in linear space. -/
+theorem passScope_space (e : NumExpr RowOutputInput) (K capacity : ℕ) :
+    ComputableInSpace (fun x : ℕ × Bool => passScope e K capacity x.1 x.2)
+      (encPair encNat encBool) (encRequest e K capacity)
+      fun x => (encPair encNat encBool x).length :=
+  let t := fst encNat encBool
+  budget_sumInl (budget_sumInl (budget_optionSome
+    (budget_ite (snd encNat encBool) (budget_natSub t (budget_const 1)) t)))
+
+/-- The synthetic scope needs only the output place's binary length and its three tags. -/
+theorem passScope_length (e : NumExpr RowOutputInput) (K capacity t : ℕ) (previous : Bool) :
+    (encRequest e K capacity (passScope e K capacity t previous)).length ≤
+      (encNat t).length + 3 := by
+  change (encNat (if previous then t - 1 else t)).length + 3 ≤ _
+  exact Nat.add_le_add_right (Turing.MultiTapeTM.length_encNat_mono (by split <;> omega)) 3
+
+section Replay
+
+variable (select : TPar × Option ℕ → TPar)
+  (hselect : ComputableInSpace select (encPrecisionSelection encT) encT
+    fun x => (encPrecisionSelection encT x).length)
+
+local notation "replayed" =>
+  scoredSystemWithReplay place hplace other hother init hinit tally row walk N
+    classify θ b precision rowContext hcontext select hselect
+
+/-- The ordinary tally entry reconstructs the precision selected by the rank's pass. -/
+theorem passScope_tally_parameters (t : ℕ) (previous : Bool) (a : α)
+    (waiting : List (replayed).Frame) :
+    let marker : (replayed).Frame := (passScope e K capacity t previous, none)
+    ((replayed).par ((.inl (.inl none), marker :: waiting), a)).1 =
+      (select (init a, some (if previous then t - 1 else t)), .nop) := by
+  intro marker
+  unfold scoredSystemWithReplay at *
+  change ((system _ row walk N classify θ b precision rowContext _ hcontext _).par
+    ((.inl (.inl none), (.inl (.inl (some (if previous then t - 1 else t))), none) ::
+      waiting), a)).1 = _
+  rw [system_tour_parameters, tourWaiting_cons,
+    ScoreTerminalTour.RoutedTally.systemWithReplay_parameters,
+    ScoreTerminalTour.RoutedTally.replayPrecision_cons_marker]
+  rfl
+
+/-- Route an outgoing ranked count to the tally with the precision selected by its pass tag.
+The marker belongs to the tally's reconstructed history. -/
+theorem controller_tally_parameters (t : ℕ) (a : α) (waiting : List (replayed).Frame)
+    {z : (controller e K capacity k).Z} {request : Call e K capacity}
+    {child : StackRequest e K capacity}
+    (saved : (controller e K capacity k).Saves (decide (t = 0)) z request)
+    (sent : request.2 = .inr child) :
+    let marker : (replayed).Frame := (passScope e K capacity t request.1, none)
+    ((replayed).par ((child, marker :: waiting), a)).1 =
+      (select (init a, some (if request.1 then t - 1 else t)), .nop) := by
+  obtain ⟨_, fits⟩ := controller_saved_charge e K capacity k
+  rw [(fits saved).2 child sent]
+  exact passScope_tally_parameters place hplace other hother init hinit tally row walk N
+    classify θ b precision rowContext hcontext select hselect t request.1 a waiting
+
+/-- A suspended tally and inverse-read request both inherit the rank's selected precision.
+The row digit request uses that precision and the immediate inverse request together. -/
+theorem passScope_digit_input (t : ℕ) (previous : Bool) (a : α) (q : ScoreQuery K)
+    (waiting : List (replayed).Frame)
+    (probeSaved tallySaved : Option (Σ k, ((replayed).proc k).Z))
+    (hplaceSelected : ∀ params u, place (select (params, some u)) = u) :
+    let marker : (replayed).Frame := (passScope e K capacity t previous, none)
+    let parent : (replayed).Frame := (.inl (.inr (.inl q)), probeSaved)
+    let root : (replayed).Frame := (.inl (.inl none), tallySaved)
+    let (_, args, input) :=
+      (replayed).par ((.inl digitCall, parent :: root :: marker :: waiting), a)
+    input = RowOutputStack.inverseScoreInput (rowContext args) (if previous then t - 1 else t) q :=
+  by
+    intro marker parent root
+    let history := parent :: root :: marker :: waiting
+    let params := (replayed).par ((.inl digitCall, history), a)
+    have hparams : params.1 =
+        (select (init a, some (if previous then t - 1 else t)), .nop) := by
+      change ((replayed).par ((.inl digitCall,
+        (.inl (.inr (.inl q)), probeSaved) :: (.inl (.inl none), tallySaved) ::
+          (.inl (.inl (some (if previous then t - 1 else t))), none) :: waiting), a)).1 = _
+      unfold scoredSystemWithReplay at *
+      rw [system_tour_parameters, tourWaiting_cons, tourWaiting_cons, tourWaiting_cons,
+        ScoreTerminalTour.RoutedTally.systemWithReplay_parameters,
+        ScoreTerminalTour.RoutedTally.replayPrecision_cons_query,
+        ScoreTerminalTour.RoutedTally.replayPrecision_cons_tally,
+        ScoreTerminalTour.RoutedTally.replayPrecision_cons_marker]
+      unfold digitCall
+      rfl
+    change RowOutputStack.inverseScoreInput (rowContext (Prod.fst (Prod.snd params)))
+      (place (Prod.fst params.1)) q = _
+    rw [hparams, hplaceSelected]
+
+/-- The live-word guard checks the same replayed precision as the subsequent digit read. -/
+theorem passScope_guard_leaf (t : ℕ) (previous : Bool) (a : α) (q : ScoreQuery K)
+    (waiting : List (replayed).Frame) (s : ℕ × S)
+    (probeSaved tallySaved : Option (Σ k, ((replayed).proc k).Z))
+    (hplaceSelected : ∀ params u, place (select (params, some u)) = u) :
+    let marker : (replayed).Frame := (passScope e K capacity t previous, none)
+    let parent : (replayed).Frame := (.inl (.inr (.inl q)), probeSaved)
+    let root : (replayed).Frame := (.inl (.inl none), tallySaved)
+    (replayed).leaf ((((.inl (.inr (.inr .guard)), parent :: root :: marker :: waiting), s), a)) =
+      (.inl (.inr (.inl (ScoreTerminalTour.inverseProbeOffset
+        (if previous then t - 1 else t) q s.1).isSome)), s) := by
+  intro marker parent root
+  dsimp only [marker, parent, root, passScope]
+  unfold scoredSystemWithReplay at *
+  rw [system_tour_leaf, tourWaiting_cons, tourWaiting_cons, tourWaiting_cons,
+    ScoreTerminalTour.RoutedTally.systemWithReplay_probe_leaf,
+    ScoreTerminalTour.RoutedTally.replayPrecision_cons_tally,
+    ScoreTerminalTour.RoutedTally.replayPrecision_cons_marker]
+  dsimp only
+  rw [hplaceSelected]
+  rfl
+
+end Replay
 
 end BucketRank
 

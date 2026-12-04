@@ -81,7 +81,7 @@ private theorem isDigitCall_space :
   have ht := of_finite (encIn := encFinite ScoreTerminalTour.InverseProbeRequest)
     (encB := encBool) fun (tag : ScoreTerminalTour.InverseProbeRequest) =>
       match tag with | .guard => false | .digit => true
-  refine (sumElim (budget_const (encIn := encUnit) false)
+  refine (sumElim (budget_const (encIn := encOption encNat) false)
     (sumElim (budget_const (encIn := eq) false) ht)).of_enc_eq ?_
   rintro (u | q | tag)
   · rfl
@@ -220,14 +220,14 @@ private abbrev encTrace : trace ↪ List Bool :=
 local notation "encTraceHere" => encTrace (m := m) tally row walk N classify θ b precision
 
 private def tallyTrace (x : trace) : TourCall K × List tally.Frame :=
-  ((tourPart x.1).getD (.inl ()),
+  ((tourPart x.1).getD (.inl none),
     x.2.filterMap fun f => (tourPart f.1).map (fun q => (q, none)))
 
 private theorem tallyTrace_space :
     ComputableInSpace (tallyTrace (m := m) tally row walk N classify θ b precision) encTraceHere
       (ProcSystem.encRequestStack (encTourCall K) (encOption tally.encZ))
       fun x => (encTraceHere x).length :=
-  ProcSystem.projectRequests_space tourPart (.inl ()) none tourPart_space
+  ProcSystem.projectRequests_space tourPart (.inl none) none tourPart_space
 
 private def rowIdle : RowOutputStack.Request e capacity :=
   .inl (.inr (.inl none))
@@ -243,17 +243,17 @@ private theorem rowTrace_space :
 
 private def waitingScore (x : trace) :
     ScoreTerminalTour.Request (SourceTour.Node K) (SourceTour.Candidate K) :=
-  let parent := x.2.headD (.inl (.inl ()), none)
-  ScoreTerminalTour.RoutedTally.scoreRequest ((tourPart parent.1).getD (.inl ()))
+  let parent := x.2.headD (.inl (.inl none), none)
+  ScoreTerminalTour.RoutedTally.scoreRequest ((tourPart parent.1).getD (.inl none))
 
 private theorem waitingScore_space :
     ComputableInSpace (waitingScore (m := m) tally row walk N classify θ b precision) encTraceHere
       (SourceTour.encScoredQuery K) fun x => (encTraceHere x).length := by
   let eq := encRequest e K capacity
   let ef := encPair eq (encSaved (m := m) tally row walk N classify θ b precision)
-  have h := (budget_headD (.inl (.inl ()), none) (snd eq (encList ef))).fst'
+  have h := (budget_headD (.inl (.inl none), none) (snd eq (encList ef))).fst'
   exact (budget_comp_linear ScoreTerminalTour.RoutedTally.scoreRequest_inSpace
-    (budget_optionGetD (.inl ()) (budget_comp_linear tourPart_space h))).of_enc_eq fun _ => rfl
+    (budget_optionGetD (.inl none) (budget_comp_linear tourPart_space h))).of_enc_eq fun _ => rfl
 
 variable (rowContext : RPar → Context m) (place : TPar → ℕ)
   (hcontext : ComputableInSpace rowContext encR encContext fun r => (encR r).length)
