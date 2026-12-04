@@ -1497,6 +1497,45 @@ noncomputable def graph :
   step := step p rounds N root resolve accept motion.left
   pre := pre p rounds N root resolve accept motion.back
 
+private theorem graph_step_congr (B : PairedRowMotion m K)
+    (agree : ∀ row, row.clock < TerminalFrame.stackClock p rounds N root [] →
+      motion.move row = B.move row) (x : ℕ) (k : State K) :
+    (graph p rounds N root resolve accept motion).step (x, k) =
+      (graph p rounds N root resolve accept B).step (x, k) := by
+  simp only [graph, step]
+  cases replayed : TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) with
+  | none => rfl
+  | some parent =>
+    simp only [bind, Option.bind_some]
+    cases found : selected resolve k parent x with
+    | none => rfl
+    | some f =>
+      simp only [Option.bind_some]
+      rw [(TerminalFrame.sourceMotion_congr p rounds N f parent motion B
+        (fun row h => agree row (sourceFirstRead_replay_clock_lt p rounds N root replayed h))
+        x 0 none).1]
+
+private theorem graph_pre_congr (B : PairedRowMotion m K)
+    (agree : ∀ row, row.clock < TerminalFrame.stackClock p rounds N root [] →
+      motion.move row = B.move row) (y : ℕ) (k : State K) (i : Option (Fin K)) :
+    (graph p rounds N root resolve accept motion).pre (y, k) i =
+      (graph p rounds N root resolve accept B).pre (y, k) i := by
+  cases k with
+  | start => rfl
+  | entered record older =>
+    simp only [graph, pre]
+    cases hp : predecessor older i with
+    | none => rfl
+    | some k =>
+      simp only [bind, Option.bind_some]
+      cases replayed : TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) with
+      | none => rfl
+      | some parent =>
+        simp only [Option.bind_some]
+        rw [(TerminalFrame.sourceMotion_congr p rounds N record.terminal parent motion B
+          (fun row h => agree row (sourceFirstRead_replay_clock_lt p rounds N root replayed h))
+          0 y record.incoming).2]
+
 private theorem step_spec {x y : ℕ} {k : State K} {r : SourceRecord K}
     {older : List (SourceRecord K)} :
     (graph p rounds N root resolve accept motion).step (x, k) = some (y, .entered r older) ↔
@@ -8882,6 +8921,27 @@ noncomputable def terminalGraphReply (root : Context m) (q : TerminalRequest K)
     | .step k => g.step (x, k)
     | .back k i => g.pre (x, k) i)
 
+private theorem terminalGraphReply_congr (root : Context m) (B : PairedRowMotion m K)
+    (agree : ∀ row, row.clock < TerminalFrame.stackClock p rounds N root [] →
+      motion.move row = B.move row) :
+    terminalGraphReply p rounds N F a resolve accept motion root =
+      terminalGraphReply p rounds N F a resolve accept B root := by
+  funext q x
+  cases q with
+  | idle => rfl
+  | step node =>
+    cases node with
+    | select k =>
+      simp only [terminalGraphReply, terminalGraph, terminalStep,
+        graph_step_congr p rounds N root resolve accept motion B agree x k]
+    | exact | arrived => rfl
+    | complete records => cases records <;> rfl
+  | back node idx =>
+    cases node <;> cases idx <;> first
+      | rfl
+      | simp only [terminalGraphReply, terminalGraph, terminalPre,
+          graph_pre_congr p rounds N root resolve accept motion B agree]
+
 private theorem terminalGraphReply_oracle (root : Context m) :
     (terminalGraph p rounds N root resolve accept motion F a).Oracle
       (TerminalLegal p rounds N root F.dIn) (fun _ => True)
@@ -9269,7 +9329,219 @@ theorem terminalPairedRowMotion_eq_some (hN : 0 < N) (hdepth : 20 + 8 * rounds �
   contourMove_eq_some p rounds N depth F a resolve accept motion hN hdepth
     (initial row) dir i x (j, y)
 
+private def motionAnswer (dir : Bool) (x : ℕ) (move : Option (Fin K × ℕ)) :
+    Option (ℕ ⊕ TerminalState K) × ℕ :=
+  move.elim (none, x) fun (port, y) =>
+    (some (if dir then .inl port.val else .inr (.select (.start port))), y)
+
+private theorem contourMove_runsTo (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (initial : Context m) (dir : Bool) (port : Fin K) (x : ℕ) :
+    let root := replayRoot rounds depth initial
+    let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+    let reply := terminalGraphReply p rounds N F a resolve accept motion root
+    let command := if dir then ContourCommand.forward port else .backward port.castSucc
+    let params := (initial, command)
+    let out := contourMove p rounds N depth F a resolve accept motion hN hdepth initial dir port x
+    proc.RunsTo params reply (proc.start params, none) x (motionAnswer dir x out) := by
+  intro root proc reply command params out
+  suffices total : ∃ result, proc.RunsTo params reply (proc.start params, none) x
+      (motionAnswer dir x result) by
+    obtain ⟨result, run⟩ := total
+    have same : out = result := by
+      cases result with
+      | none =>
+        cases actual : out with
+        | none => rfl
+        | some edge =>
+          have moved := (contourMove_eq_some p rounds N depth F a resolve accept motion
+            hN hdepth initial dir port x edge).mp actual
+          cases run.unique moved
+      | some edge =>
+        exact (contourMove_eq_some p rounds N depth F a resolve accept motion
+          hN hdepth initial dir port x edge).mpr run
+    rwa [same]
+  let g := terminalGraph p rounds N root resolve accept motion F a
+  cases dir with
+  | true =>
+    obtain ⟨sink, height, before, after, _, _, _, marks, run⟩ :=
+      terminalContour_forward_total p rounds N depth F a resolve accept motion
+        hN hdepth initial x port
+    change proc.RunsTo params reply (proc.start params, none) x
+      (if (g.marks true height sink).length ≤ K ∧ g.final sink.2 = true then
+        (some (.inl after.length), sink.1) else (none, x)) at run
+    split at run
+    · rename_i fits
+      have count := fits.1
+      rw [marks, List.length_append, List.length_cons] at count
+      exact ⟨some (⟨after.length, by omega⟩, sink.1), run⟩
+    · exact ⟨none, run⟩
+  | false =>
+    let clock := TerminalFrame.stackClock p rounds N root []
+    let starts := g.marks true (clock + clock + 4) (x, .complete [])
+    have run := terminalContour_backward_runsTo p rounds N depth F a resolve accept motion
+      hN hdepth initial x port.castSucc
+    change proc.RunsTo params reply (proc.start params, none) x
+      (if starts.length ≤ K then starts.reverse[port.val]?.elim (none, x)
+        (fun s => (some (.inr s.2), s.1)) else (none, x)) at run
+    split at run
+    · cases found : starts.reverse[port.val]? with
+      | none => exact ⟨none, by rwa [found, Option.elim_none] at run⟩
+      | some source =>
+        have mem : source ∈ starts := List.mem_reverse.mp (List.mem_of_getElem? found)
+        have sound := terminalGraph_sound p rounds N root resolve accept motion F a
+        have marked := (sound.mem_marks
+          (terminalLegal_complete_nil p rounds N root F.dIn) trivial mem).1
+        obtain ⟨y, node⟩ := source
+        cases node with
+        | select state =>
+          cases state with
+          | start i => exact ⟨some (i, y), by rwa [found, Option.elim_some] at run⟩
+          | entered => cases marked
+        | exact | arrived | complete => cases marked
+    · exact ⟨none, run⟩
+
+private theorem terminalPairedRowMotion_congr (B : PairedRowMotion m K)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth) (initial : RowCallData m → Context m)
+    (row : RowCallData m)
+    (agree : ∀ child,
+      child.clock <
+        TerminalFrame.stackClock p rounds N (replayRoot rounds depth (initial row)) [] →
+      motion.move child = B.move child) :
+    (terminalPairedRowMotion p rounds N depth F a resolve accept motion
+      hN hdepth initial).move row =
+    (terminalPairedRowMotion p rounds N depth F a resolve accept B
+      hN hdepth initial).move row := by
+  funext dir port cursor
+  apply Option.ext
+  intro out
+  change contourMove p rounds N depth F a resolve accept motion hN hdepth
+      (initial row) dir port cursor = some out ↔
+    contourMove p rounds N depth F a resolve accept B hN hdepth
+      (initial row) dir port cursor = some out
+  rw [contourMove_eq_some, contourMove_eq_some]
+  unfold contourMoveRun
+  dsimp only
+  rw [terminalGraphReply_congr p rounds N F a resolve accept motion _ B agree]
+
 end TerminalContourSemantics
+
+section RecursiveTerminalMotion
+
+variable (p : EstimatorParams) (rounds N depth : ℕ)
+  {α : Type} {ea : α ↪ List Bool} (F : PairedTimeLayerFamily ea) (a : α)
+  (resolve : Context m → ℕ → Option TerminalFrame) (accept : ℕ × Node K → Bool)
+  (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+  (initial : RowCallData m → Context m)
+
+private def motionBelowStep (limit : ℕ)
+    (lower : (c : ℕ) → c < limit → PairedRowMotion m K) : PairedRowMotion m K where
+  move row :=
+    if h : 0 < row.clock ∧ row.clock < limit then
+      (terminalPairedRowMotion p rounds N depth F a resolve accept (lower row.clock h.2)
+        hN hdepth initial).move row
+    else fun _ _ _ => none
+  inverse row dir i j x y := by
+    by_cases h : 0 < row.clock ∧ row.clock < limit
+    · simp only [dite_eq_left h]
+      exact (terminalPairedRowMotion p rounds N depth F a resolve accept (lower row.clock h.2)
+        hN hdepth initial).inverse row dir i j x y
+    · simp only [dite_eq_right h, reduceCtorEq]
+
+private def terminalMotionBelow (limit : ℕ) : PairedRowMotion m K :=
+  Nat.strongRecOn limit (motionBelowStep p rounds N depth F a resolve accept hN hdepth initial)
+
+private theorem terminalMotionBelow_move (limit : ℕ) (row : RowCallData m) :
+    (terminalMotionBelow p rounds N depth F a resolve accept hN hdepth initial limit).move row =
+      if _h : 0 < row.clock ∧ row.clock < limit then
+        (terminalPairedRowMotion p rounds N depth F a resolve accept
+          (terminalMotionBelow p rounds N depth F a resolve accept hN hdepth initial row.clock)
+          hN hdepth initial).move row
+      else fun _ _ _ => none := by
+  conv_lhs =>
+    unfold terminalMotionBelow
+    rw [Nat.strongRecOn_eq]
+  rfl
+
+/-- Interpret both directions of terminal row motion by recursion on the row
+clock. A zero-clock row rejects. Positive rows use the same terminal
+traversal with paired calls to earlier rows. -/
+noncomputable def terminalRecursivePairedRowMotion : PairedRowMotion m K where
+  move row :=
+    (terminalMotionBelow p rounds N depth F a resolve accept
+      hN hdepth initial (row.clock + 1)).move row
+  inverse row :=
+    (terminalMotionBelow p rounds N depth F a resolve accept
+      hN hdepth initial (row.clock + 1)).inverse row
+
+private theorem terminalMotionBelow_agree (row : RowCallData m) (limit : ℕ)
+    (earlier : row.clock < limit) :
+    (terminalMotionBelow p rounds N depth F a resolve accept hN hdepth initial limit).move row =
+      (terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
+        hN hdepth initial).move row := by
+  change _ = (terminalMotionBelow p rounds N depth F a resolve accept
+    hN hdepth initial (row.clock + 1)).move row
+  rw [terminalMotionBelow_move, terminalMotionBelow_move]
+  simp only [earlier, Nat.lt_succ_self, and_true]
+
+/-- At a positive row the recursive motion is the terminal traversal with the
+same recursive motion as its lower callback. The root clock bound ensures
+that every requested child lies in the portion already defined. -/
+theorem terminalRecursivePairedRowMotion_eq (row : RowCallData m)
+    (bound : TerminalFrame.stackClock p rounds N (replayRoot rounds depth (initial row)) [] ≤
+      row.clock) :
+    let motion := terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
+      hN hdepth initial
+    motion.move row = if 0 < row.clock then
+      (terminalPairedRowMotion p rounds N depth F a resolve accept motion
+        hN hdepth initial).move row
+    else fun _ _ _ => none := by
+  intro motion
+  change (terminalMotionBelow p rounds N depth F a resolve accept
+    hN hdepth initial (row.clock + 1)).move row = _
+  rw [terminalMotionBelow_move]
+  simp only [Nat.lt_succ_self, and_true]
+  split
+  · exact terminalPairedRowMotion_congr p rounds N depth F a resolve accept _ motion hN hdepth
+      initial row (fun child earlier => terminalMotionBelow_agree p rounds N depth F a resolve
+        accept hN hdepth initial child row.clock (earlier.trans_le bound))
+  · rfl
+
+/-- Zero-clock calls reject before trying a terminal traversal. -/
+theorem terminalRecursivePairedRowMotion_zero (row : RowCallData m) (clock : row.clock = 0) :
+    (terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
+      hN hdepth initial).move row = fun _ _ _ => none := by
+  change (terminalMotionBelow p rounds N depth F a resolve accept
+    hN hdepth initial (row.clock + 1)).move row = _
+  simp [terminalMotionBelow_move, clock]
+
+/-- A positive row's forward and backward commands run to the recursive
+motion's answer. A rejected move returns the original cursor. -/
+theorem terminalRecursivePairedRowMotion_runsTo (row : RowCallData m) (positive : 0 < row.clock)
+    (bound : TerminalFrame.stackClock p rounds N (replayRoot rounds depth (initial row)) [] ≤
+      row.clock) (dir : Bool) (port : Fin K) (x : ℕ) :
+    let paired := terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
+      hN hdepth initial
+    let root := replayRoot rounds depth (initial row)
+    let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+    let reply := terminalGraphReply p rounds N F a resolve accept paired root
+    let command := if dir then ContourCommand.forward port else .backward port.castSucc
+    let params := (initial row, command)
+    let move := paired.move row dir port x
+    let result := move.elim (none, x) fun (i, y) =>
+      (some (if dir then .inl i.val else .inr (.select (.start i))), y)
+    proc.RunsTo params reply (proc.start params, none) x result := by
+  intro paired root proc reply command params move result
+  have unfoldMove := terminalRecursivePairedRowMotion_eq p rounds N depth F a resolve accept
+    hN hdepth initial row bound
+  change paired.move row = _ at unfoldMove
+  rw [ite_eq_left positive] at unfoldMove
+  change proc.RunsTo params reply (proc.start params, none) x
+    (motionAnswer dir x (paired.move row dir port x))
+  rw [unfoldMove]
+  exact contourMove_runsTo p rounds N depth F a resolve accept paired
+    hN hdepth (initial row) dir port x
+
+end RecursiveTerminalMotion
 
 /-- An ordinary evaluator request, a terminal move, or a terminal traversal. -/
 abbrev TerminalCall (Q : Type) (K : ℕ) := Call Q K ⊕ (TerminalRequest K ⊕ ContourCommand K)
@@ -10267,20 +10539,86 @@ theorem terminalEvaluator_product_child_root (undo : Option (Fin K))
     let call : Call Q K := productCall (undo.elim .left .undo)
     let projected := terminalProjection (m := m) ordinary ordinalCall
       (.inr (.inl .idle)) (waiting.map Prod.fst)
+    let par := (terminalSystem).par
+      ((.inr (.inr (childContourCommand child)), (.inl call, z) :: waiting), a)
     replayContext (ordinary.par ((.inr (.inl .nop), (call, none) :: projected.2), a)) =
         (productScopeRequests capacity m q).foldr
           (fun request row => Context.step p rounds N row request) owner →
-    terminalRoot ((.inl call, z) :: waiting) a = child.context ∧
+    par.contour = (child.context, childContourCommand child) ∧
+      terminalRoot ((.inl call, z) :: waiting) a = child.context ∧
       0 < child.row.clock ∧ child.row.clock < TerminalFrame.stackClock p rounds N owner [] := by
-  intro call projected replay
+  intro call projected par replay
   have hc := (Option.filter_eq_some_iff.mp (by simpa only [productRowInput,
     Option.isSome_some, ↓reduceIte] using checked)).1
   obtain ⟨env, group, kind⟩ := pairedSite_child_valid p rounds N depth hN hdepth hc
+  have scope := replay.trans (pairedSite_child_scope capacity p rounds N depth owner q hc)
+  have raw : par.contour = (child.context, childContourCommand child) := by
+    change (replayContext (ordinary.par ((.inr (.inl .nop), (call, none) :: projected.2), a)),
+      childContourCommand child) = _
+    rw [scope]
+  have clock := productRowInput_clock p rounds N depth (undo.elim .left .undo) owner q checked
+  refine ⟨raw, ?_, clock⟩
   change replayRoot rounds depth
-      (replayContext (ordinary.par ((.inr (.inl .nop), (call, none) :: projected.2), a))) = _ ∧ _
-  rw [replay, pairedSite_child_scope capacity p rounds N depth owner q hc,
-    replayRoot_of_valid rounds depth env group kind]
-  exact ⟨rfl, productRowInput_clock p rounds N depth (undo.elim .left .undo) owner q checked⟩
+      (replayContext (ordinary.par ((.inr (.inl .nop), (call, none) :: projected.2), a))) = _
+  rw [scope, replayRoot_of_valid rounds depth env group kind]
+
+/-- The guarded product call's child traversal returns the result of the
+clock-recursive row motion. The ordinal and elementary motion replies are
+specified by the terminal graph, and both catalytic registers are preserved. -/
+theorem terminalEvaluator_product_child_runsTo (undo : Option (Fin K))
+    (owner : Context m) (q : Query K) (child : PairedChild m K)
+    (waiting : List (terminalSystem).Frame) (a : α)
+    (z : Option (Σ k, ((terminalSystem).proc k).Z))
+    (resolve : Context m → ℕ → Option TerminalFrame) (accept : ℕ × Node K → Bool)
+    (initial : RowCallData m → Context m) (initialEq : initial child.row = child.context)
+    (checked : productRowInput p rounds N depth (undo.elim .left .undo)
+      (some (owner, q)) = some child)
+    (oracle : TerminalCall Q K → (ℕ × ℕ × C) →
+      (StackReply B K ⊕ Option (ℕ ⊕ TerminalState K)) × ℕ × ℕ × C)
+    (word x : ℕ) (memory : C) :
+    let call : Call Q K := productCall (undo.elim .left .undo)
+    let projected := terminalProjection (m := m) ordinary ordinalCall
+      (.inr (.inl .idle)) (waiting.map Prod.fst)
+    let trail := (.inl call, z) :: waiting
+    let cmd := childContourCommand child
+    let par := (terminalSystem).par ((.inr (.inr cmd), trail), a)
+    let proc := (terminalSystem).proc contourKind
+    let paired := terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
+      hN hdepth initial
+    let reply := terminalGraphReply p rounds N F a resolve accept paired child.context
+    let result := (paired.move child.row child.forward child.port x).elim (none, x) fun (i, y) =>
+      (some (if child.forward then .inl i.val else .inr (.select (.start i))), y)
+    replayContext (ordinary.par ((.inr (.inl .nop), (call, none) :: projected.2), a)) =
+        (productScopeRequests capacity m q).foldr
+          (fun request row => Context.step p rounds N row request) owner →
+    (∀ request w y mem, oracle (.inr (.inl request)) (w, y, mem) =
+      (reply request y).map Sum.inr (fun target => (w, target, mem))) →
+    proc.RunsTo par oracle (proc.start par, none)
+      (word, x, memory) (.inr result.1, word, result.2, memory) := by
+  intro call projected trail cmd par proc paired reply result replay answers
+  obtain ⟨raw, root, positive, _⟩ :=
+    terminalEvaluator_product_child_root ordinary replayContext hreplayContext motionSite
+      hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+      undo owner q child waiting a z checked replay
+  have normalized : replayRoot rounds depth (initial child.row) = child.context := by
+    change replayRoot rounds depth par.contour.1 = child.context at root
+    have rawContext : par.contour.1 = child.context := congrArg Prod.fst raw
+    exact (congrArg (replayRoot rounds depth) (initialEq.trans rawContext.symm)).trans root
+  have bound : TerminalFrame.stackClock p rounds N (replayRoot rounds depth (initial child.row))
+      [] ≤ child.row.clock := by
+    rw [normalized, PairedChild.context_clock]
+  have run := terminalRecursivePairedRowMotion_runsTo p rounds N depth F a resolve accept
+    hN hdepth initial child.row positive bound child.forward child.port x
+  let controller := terminalContourProc p rounds N m K F.dIn depth hN hdepth
+  let args : Context m × ContourCommand K := (initial child.row, cmd)
+  change controller.RunsTo args
+    (terminalGraphReply p rounds N F a resolve accept paired
+      (replayRoot rounds depth (initial child.row))) (controller.start args, none) x result at run
+  rw [normalized, show args = par.contour from (congrArg (·, cmd) initialEq).trans raw.symm]
+    at run
+  exact terminalEvaluator_contour_runsTo ordinary replayContext hreplayContext motionSite
+    hmotionSite ordinalCall hrowCall ordinalReply hrowReply p rounds N depth F hN hdepth
+    cmd trail a reply oracle answers word x memory result run
 
 /-- The product wrapper's suspended frame contains only finite tags. The caller
 can charge it to the positive clock decrease at the verified lower-row call. -/

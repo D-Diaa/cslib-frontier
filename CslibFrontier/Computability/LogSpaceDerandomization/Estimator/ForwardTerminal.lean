@@ -3796,6 +3796,37 @@ theorem PairedRowMotion.left_eq_some_iff (M : PairedRowMotion m K) (row : RowCal
       cases beq_iff_eq.mp ht
       exact hm
 
+/-- Source motion consults the lower motion only at the first row read by the
+selected descriptor. The direct and copy cases require no lower motion. -/
+theorem TerminalFrame.sourceMotion_congr (p : EstimatorParams) (rounds N : ℕ)
+    (f : TerminalFrame) (parent : Context m) (A B : PairedRowMotion m K)
+    (agree : ∀ row, f.sourceFirstRead p rounds N parent = some row → A.move row = B.move row)
+    (x y : ℕ) (port : Option (Fin K)) :
+    f.sourceEntry p rounds N parent A.left x = f.sourceEntry p rounds N parent B.left x ∧
+      f.sourceReturn p rounds N parent A.back port y =
+        f.sourceReturn p rounds N parent B.back port y := by
+  cases ho : f.sourceOwner p rounds N parent with
+  | none => simp [sourceEntry, sourceReturn, ho]
+  | some source =>
+    obtain ⟨owner, r⟩ := source
+    have hr := sourceOwner_row p rounds N ho
+    have first :
+        (Desc.ofNat m N r.slack r.query.ordinal).productLeftCall {p with roof := owner.roof}
+            r.task rounds N r.query.budget r.slack owner.modulus r.environment =
+          owner.firstRead p rounds N := by simp [Context.firstRead, hr]
+    simp only [sourceEntry, sourceReturn, ho, bind, Option.bind_some, Desc.sourceEntry,
+      Desc.sourceReturn, first]
+    by_cases hk : (Desc.ofNat m N r.slack r.query.ordinal).kind = .product
+    · simp only [hk, ↓reduceIte]
+      cases hc : owner.firstRead p rounds N with
+      | none => simp
+      | some row =>
+        have requested : f.sourceFirstRead p rounds N parent = some row := by
+          simp [sourceFirstRead, ho, hc]
+        have same := agree row requested
+        simp [PairedRowMotion.left, PairedRowMotion.back, same]
+    · simp only [hk, ↓reduceIte, and_self]
+
 /-- Test the source when moving forward, or the original midpoint when moving backward.
 Both tests replay the same producing row and descriptor. -/
 noncomputable def TerminalFrame.pairedSourceGuard (p : EstimatorParams) (rounds N : ℕ)
@@ -4261,6 +4292,13 @@ theorem TerminalFrame.completionAct_eq (p : EstimatorParams) (rounds N : ℕ)
 def TerminalFrame.stackClock (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
     (frames : List TerminalFrame) : ℕ :=
   ((stackQuery p rounds N root frames).map KeptVisitInput.budget).getD 0
+
+/-- The clock of an empty trail is the root row's budget, or zero when no row
+was reconstructed. -/
+private theorem TerminalFrame.stackClock_nil (p : EstimatorParams) (rounds N : ℕ)
+    (root : Context m) :
+    stackClock p rounds N root [] = (root.query.getD ⟨0, 0, 0⟩).budget := by
+  cases hq : root.query <;> simp [stackClock, stackQuery, replay, hq]
 
 /-- An empty replay stack has the same clock for every port ordinal of the root row. -/
 theorem TerminalFrame.stackClock_nil_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
@@ -9531,6 +9569,25 @@ private theorem replay_length_le {frames : List TerminalFrame} {target : Context
         List.length_cons] at hh ⊢
       omega
 
+/-- Every first-child request from a replayed trail is below the root clock,
+including requests made while testing a guessed predecessor. -/
+theorem sourceFirstRead_replay_clock_lt {frames : List TerminalFrame} {parent : Context m}
+    {f : TerminalFrame} {row : RowCallData m}
+    (replayed : TerminalFrame.replay p rounds N root frames = some parent)
+    (requested : f.sourceFirstRead p rounds N parent = some row) :
+    row.clock < TerminalFrame.stackClock p rounds N root [] := by
+  have bound := replay_length_le p rounds N root replayed
+  cases hr : parent.row with
+  | none => simp [TerminalFrame.sourceFirstRead, TerminalFrame.sourceOwner, TerminalFrame.read,
+      TerminalFrame.owner, hr] at requested
+  | some r =>
+    have drop := TerminalFrame.sourceFirstRead_drop p rounds N hr requested
+    have pos : 0 < f.slack r.query := dyadicSlack_pos _ _
+    simp only [Context.query, hr, Option.map_some, Option.getD_some] at bound
+    change frames.length + r.query.budget ≤ (root.query.getD ⟨0, 0, 0⟩).budget at bound
+    rw [TerminalFrame.stackClock_nil]
+    omega
+
 /-- Registers reconstructed for a product move through a recovered source address. -/
 structure PairedReplay (m : ℕ) where
   /-- The enclosing terminal record. -/
@@ -9579,11 +9636,7 @@ theorem replayPaired_clock {o : ExactOrigin} {d : ℕ} {u : PairedReplay m}
     have hd := TerminalFrame.sourceFirstRead_drop p rounds N hrow hr
     refine ⟨r, rfl, ?_⟩
     simp only [Context.query, hrow, Option.map_some, Option.getD_some] at hc
-    have he : TerminalFrame.stackClock p rounds N root [] =
-        (root.query.getD ⟨0, 0, 0⟩).budget := by
-      cases hq : root.query <;> simp [TerminalFrame.stackClock, TerminalFrame.stackQuery,
-        TerminalFrame.replay, hq]
-    rw [he]
+    rw [TerminalFrame.stackClock_nil]
     change (o.stack.drop (d + 1)).length + r.query.budget ≤
       (root.query.getD ⟨0, 0, 0⟩).budget at hc
     omega
