@@ -2541,6 +2541,22 @@ example :
     ((SourceTour.selectedEntryProc 1).script f).run oracle 3 = (some none, 4) := by
   decide +kernel
 
+open ForwardTerminal Turing.MultiTapeTM in
+-- A selected inner entry must name both records. Each rejected guess preserves the cursor.
+example :
+    let inner : TerminalFrame := ⟨1, 13⟩
+    let outer : TerminalFrame := ⟨0, 4⟩
+    let oracle : SourceTour.Query 3 → ℕ → SourceTour.Answer 3 × ℕ
+      | .step (.source o [some port]), x =>
+        if o.stack = [inner, outer] ∧ port = 2 then
+          (some (.inr (.motion (.source o))), x + 1)
+        else (none, x)
+      | _, x => (none, x)
+    ((SourceTour.scopedSelectedEntryProc 3).script (inner, [outer])).run oracle 5 =
+        (some (some 2), 6) ∧
+      ((SourceTour.scopedSelectedEntryProc 3).script (inner, [])).run oracle 5 = (none, 5) := by
+  decide +kernel
+
 open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
   Cslib.Complexity SourceTour.GuardedMotion ContributionStack in
 -- Exercise the combined lookup and entry through the common reply type.

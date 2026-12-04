@@ -10848,6 +10848,63 @@ private theorem selectedEntryQuery_inSpace (K : ℕ) :
   exact (encQuery_step_inSpace K node).weaken
     ⟨6, fun x => by dsimp only [ei]; omega⟩
 
+/-- Probe a selected record, keeping only the already entered enclosing trail
+needed to replay its owner. The new record is at offset zero. -/
+def scopedEntryQuery (f : TerminalFrame) (older : List TerminalFrame)
+    (token : Option (Fin K)) : Query K :=
+  .step (atSource ⟨f :: older, ⟨0, 0⟩⟩ [token])
+
+/-- Frame the selected record before the list of enclosing records, innermost first. -/
+abbrev encScopedEntryInput := encPair encTerminalFrame (encList encTerminalFrame)
+
+private theorem scopedEntryQuery_inSpace (K : ℕ) :
+    let ei := encPair encScopedEntryInput (encOption (encFinite (Fin K)))
+    ComputableInSpace (fun (⟨⟨f, older⟩, token⟩) => scopedEntryQuery f older token)
+      ei (encQuery K)
+      fun x => (ei x).length := by
+  intro ei
+  let e := encOption (encFinite (Fin K))
+  let site := fst encScopedEntryInput e
+  have origin := encExactOrigin_mk_budget (budget_cons site.fst' site.snd')
+    (budget_const ⟨0, 0⟩)
+  have token := snd encScopedEntryInput e
+  have node := encNode_source_inSpace K origin (budget_cons token (budget_const []))
+  refine ((encQuery_step_inSpace K node).weaken
+    ⟨6, fun x => by dsimp only [ei, e]; omega⟩).of_enc_eq ?_
+  rintro ⟨⟨f, older⟩, token⟩
+  rfl
+
+private def scopeEntryQuery {K : ℕ}
+    (input : (TerminalFrame × List TerminalFrame) × Query K) : Query K :=
+  match input with
+  | ((f, older), .step (.source _ [token])) => scopedEntryQuery f older token
+  | _ => .nop
+
+private theorem scopeEntryQuery_inSpace (K : ℕ) :
+    let ei := encPair encScopedEntryInput (encQuery K)
+    ComputableInSpace scopeEntryQuery ei (encQuery K) fun x => (ei x).length := by
+  intro ei
+  let s := encScopedEntryInput
+  let eq := encQuery K
+  let tokens := encList (encOption (encFinite (Fin K)))
+  let input := fst s eq
+  have step := budget_comp_linear (encQuery_step_field0?_inSpace K) (snd s eq)
+  have read := budget_comp_linear (optionElim (encE := encOption tokens) none
+    (encNode_source_field1?_inSpace K)) step
+  let scan := budget_optionGetD [] read
+  have one := budget_natEq (budget_length scan) (budget_const 1)
+  have query := budget_comp_linear (scopedEntryQuery_inSpace K)
+    (budget_prod input (budget_headD none scan))
+  refine (budget_ite one query (budget_const (Query.nop : Query K))).of_enc_eq ?_
+  rintro ⟨⟨f, older⟩, q⟩
+  cases q with
+  | nop | pre => rfl
+  | step k =>
+    cases k with
+    | motion k => rfl
+    | source o ts =>
+      rcases ts with _ | ⟨t, _ | ⟨u, ts⟩⟩ <;> rfl
+
 private def probeToken (K i : ℕ) : Option (Fin K) :=
   if hi : i < K then some ⟨i, hi⟩ else none
 
@@ -10914,6 +10971,13 @@ noncomputable def selectedEntryProc (K : ℕ) :
   (entryRound K).forRange .nop (fun _ => none) (fun _ => 0) (fun _ => K + 1)
     (budget_const none) (budget_const 0) (budget_const (K + 1))
     (fun _ _ _ => True) (fun _ => trivial) (fun _ _ _ _ _ _ _ _ => trivial)
+
+/-- The selected-entry scan at an active trail. The underlying scan and state
+layout are shared with the one-record entry procedure. -/
+noncomputable def scopedSelectedEntryProc (K : ℕ) :
+    Proc encScopedEntryInput (encQuery K) (encAnswer K) (encFinite (Option (Option (Fin K)))) :=
+  ((selectedEntryProc K).comap Prod.fst (fst encTerminalFrame (encList encTerminalFrame))).mapAsk
+    scopeEntryQuery (scopeEntryQuery_inSpace K)
 
 private theorem entryRound_found {S : Type} (f : TerminalFrame) (t : Option (Fin K))
     (oracle : Query K → S → Answer K × S) (hn : ∀ s, (oracle .nop s).2 = s) (i : ℕ) (s : S) :
@@ -11026,37 +11090,66 @@ private theorem run_selectedEntryProc {S : Type} (f : TerminalFrame)
     rw [ite_eq_left hex]
     rfl
 
-private theorem entryOrigin_focus (f : TerminalFrame) :
-    focus p rounds N root (entryOrigin f) 0 = some (f, root) := rfl
-
-/-- A one-record motion query tests exactly the proposed incoming port. The
-motion oracle commits on a guarded match and restores the cursor on rejection. -/
-private theorem selectedEntry_reply (accept : ℕ × Node K → Bool)
-    (f : TerminalFrame) (token : Option (Fin K)) (x : ℕ) :
-    let a := transitionReply ((G).guardSteps accept) (selectedEntryQuery f token) x
-    let move := (f.sourceEntry p rounds N root left x).filter fun r =>
-      accept (x, atSource (entryOrigin f) [r.1])
+-- A scoped motion query tests the proposed incoming port at the owner obtained by replay.
+private theorem scopedEntry_reply (accept : ℕ × Node K → Bool)
+    (f : TerminalFrame) (older : List TerminalFrame) (token : Option (Fin K)) (x : ℕ) :
+    let a := transitionReply ((G).guardSteps accept) (scopedEntryQuery f older token) x
+    let origin : ExactOrigin := ⟨f :: older, ⟨0, 0⟩⟩
+    let move := ((TerminalFrame.replay p rounds N root older).bind
+      fun owner => f.sourceEntry p rounds N owner left x).filter fun r =>
+        accept (x, atSource origin [r.1])
     ((Tour.answerNode (some a.1)).isSome, a.2) =
       if move.any (fun r => r.1 == token) then (true, (move.getD (none, x)).2)
       else (false, x) := by
-  have hs : (G).step (x, atSource (entryOrigin f) [token]) =
-      ((f.sourceEntry p rounds N root left x).bind fun (t, y) =>
-        if t = token then some y else none).map (fun y => (y, atSource (entryOrigin f) [])) := by
-    change (enter p rounds N root left (entryOrigin f) 0 token x).map _ = _
-    rw [enter, entryOrigin_focus p rounds N root f]
-    rfl
-  simp only [selectedEntryQuery, transitionReply_def, Tour.guardSteps, hs]
-  cases h : f.sourceEntry p rounds N root left x with
+  let origin : ExactOrigin := ⟨f :: older, ⟨0, 0⟩⟩
+  let entry := (TerminalFrame.replay p rounds N root older).bind fun owner =>
+    f.sourceEntry p rounds N owner left x
+  have hs : (G).step (x, atSource ⟨f :: older, ⟨0, 0⟩⟩ [token]) =
+      (entry.bind fun (t, y) => if t = token then some y else none).map
+        (fun y => (y, atSource origin [])) := by
+    change (enter p rounds N root left origin 0 token x).map _ = _
+    have hf : focus p rounds N root origin 0 =
+        (TerminalFrame.replay p rounds N root older).map (f, ·) := by
+      change ((TerminalFrame.replay p rounds N root older).bind fun owner => some (f, owner)) = _
+      cases TerminalFrame.replay p rounds N root older <;> rfl
+    rw [enter, hf]
+    dsimp only [entry]
+    cases TerminalFrame.replay p rounds N root older <;> rfl
+  simp only [scopedEntryQuery, transitionReply_def, Tour.guardSteps, hs]
+  change _ =
+    if (entry.filter fun r => accept (x, atSource origin [r.1])).any (fun r => r.1 == token) then
+      (true, ((entry.filter fun r => accept (x, atSource origin [r.1])).getD (none, x)).2)
+    else (false, x)
+  cases h : entry with
   | none => simp [Tour.answerNode]
   | some r =>
     obtain ⟨t, y⟩ := r
     by_cases ht : t = token
     · subst t
-      cases ha : accept (x, atSource (entryOrigin f) [token]) <;>
+      cases ha : accept (x, atSource origin [token]) <;>
         simp [Option.filter, ha, Tour.answerNode]
-    · cases accept (x, atSource (entryOrigin f) [t]) <;>
-        cases accept (x, atSource (entryOrigin f) [token]) <;>
+    · cases accept (x, atSource origin [t]) <;>
+        cases accept (x, atSource origin [token]) <;>
         simp [ht, Tour.answerNode]
+
+/-- At each port guess, the scan uses the same enclosing trail and replays its
+owner. A matching supported entry returns its actual port token. A rejected
+entry leaves the starting cursor in place. -/
+theorem run_scopedSelectedEntry (accept : ℕ × Node K → Bool)
+    (f : TerminalFrame) (older : List TerminalFrame) (x : ℕ) :
+    ((scopedSelectedEntryProc K).script (f, older)).run
+      (transitionReply ((G).guardSteps accept)) x =
+      (((TerminalFrame.replay p rounds N root older).bind
+        fun owner => f.sourceEntry p rounds N owner left x).filter
+          fun r => accept (x, atSource ⟨f :: older, ⟨0, 0⟩⟩ [r.1])).elim
+        (none, x) (fun r => (some r.1, r.2)) := by
+  change (((selectedEntryProc K).script f).mapAsk (fun q =>
+    scopeEntryQuery ((f, older), q))).run (transitionReply ((G).guardSteps accept)) x = _
+  rw [Proc.run_mapAsk (oracle := fun q =>
+    transitionReply ((G).guardSteps accept) (scopeEntryQuery ((f, older), q))) _ _ (fun _ _ => rfl)]
+  apply run_selectedEntryProc f _ x _ (fun _ => rfl)
+  intro token
+  exact scopedEntry_reply p rounds N root left back F a accept f older token x
 
 /-- The inverse request replays the pending outer suffix, then tries the saved
 port of its head. The guard checks the recovered source at the resulting cursor. -/
@@ -11100,12 +11193,15 @@ theorem run_selectedEntry (read : Context m → TerminalFrame → ℕ → Option
         exposed (x, atSource (entryOrigin f) [r.1])).elim (none, x) (fun r => (some r.1, r.2)) := by
   let accept := exposedSourceGuard p rounds N root read exposed
   have exposedAt (token : Option (Fin K)) :
-      accept (x, atSource (entryOrigin f) [token]) =
-        exposed (x, atSource (entryOrigin f) [token]) := rfl
+      accept (x, atSource ⟨[f], ⟨0, 0⟩⟩ [token]) =
+        exposed (x, atSource ⟨[f], ⟨0, 0⟩⟩ [token]) := rfl
   apply run_selectedEntryProc f _ x _ (fun _ => rfl)
   intro token
-  have h := selectedEntry_reply p rounds N root left back F a accept f token x
-  simpa only [exposedAt] using h
+  have h := scopedEntry_reply p rounds N root left back F a accept f [] token x
+  simp only [scopedEntryQuery, exposedAt, TerminalFrame.replay, List.foldr_nil,
+    Option.bind_some] at h
+  dsimp only [accept] at h
+  exact h
 
 /-- Every suspended probe keeps a bounded counter and port. Its only nontrivial
 request carries the selected record, with no copy of either endpoint or of the
@@ -11165,6 +11261,48 @@ theorem selectedEntryProc_saves (K : ℕ) :
     change (encQuery K (selectedEntryQuery f token)).length ≤ D * _ at pay
     rw [← Nat.mul_assoc] at pay
     change (encQuery K (selectedEntryQuery f token)).length ≤ A * width at pay
+    omega
+
+/-- The state and emitted motion query of a scoped entry fit the encoded active
+trail. The only other query is the administrative no-op of the scan. -/
+theorem scopedSelectedEntryProc_saves (K : ℕ) :
+    let k := scopedSelectedEntryProc K
+    ∃ C : ℕ, ∀ {site : TerminalFrame × List TerminalFrame} {z : k.Z} {q : Query K},
+      k.Saves site z q →
+      (q = .nop ∨ ∃ token, q = scopedEntryQuery site.1 site.2 token) ∧
+        (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
+          C * ((encScopedEntryInput site).length + 1) := by
+  intro k
+  obtain ⟨A, hA⟩ := selectedEntryProc_saves K
+  obtain ⟨D, hD⟩ := (scopeEntryQuery_inSpace K).length_le
+  refine ⟨A + 2 * (D * (2 + A)), ?_⟩
+  rintro ⟨f, older⟩ z q saved
+  obtain ⟨raw, hs, rfl⟩ : ∃ raw, (selectedEntryProc K).Saves f z raw ∧
+      q = scopeEntryQuery ((f, older), raw) := saved
+  obtain ⟨route, hsize⟩ := hA hs
+  refine ⟨?_, ?_⟩
+  · rcases route with rfl | ⟨token, rfl⟩
+    · exact .inl rfl
+    · exact .inr ⟨token, rfl⟩
+  · let size := (encScopedEntryInput (f, older)).length + 1
+    have le : (encTerminalFrame f).length + 1 ≤ size :=
+      Nat.add_le_add_right (length_le_encPair_left _ _ (f, older)) 1
+    have bound := hsize.trans (Nat.mul_le_mul_left A le)
+    have hlen : (encPair encScopedEntryInput (encQuery K) ((f, older), raw)).length + 1 ≤
+        (2 + A) * size := by
+      rw [length_encPair, Nat.add_mul]
+      change 2 * (encScopedEntryInput (f, older)).length + 1 + (encQuery K raw).length + 1 ≤ _
+      have size_eq : size = (encScopedEntryInput (f, older)).length + 1 := rfl
+      omega
+    have query := (hD ((f, older), raw)).trans (Nat.mul_le_mul_left D hlen)
+    rw [← Nat.mul_assoc] at query
+    change (encQuery K (scopeEntryQuery ((f, older), raw))).length ≤ _ at query
+    change (k.enc z).length + 2 * (encQuery K (scopeEntryQuery ((f, older), raw))).length + 1 ≤
+      (A + 2 * (D * (2 + A))) * size
+    rw [Nat.add_mul, Nat.mul_assoc 2]
+    have frame : (k.enc z).length + 1 ≤ A * size := by
+      change ((selectedEntryProc K).enc z).length + 1 ≤ _
+      exact (Nat.add_le_add_right (Nat.le_add_right _ _) 1).trans bound
     omega
 
 /-- A replayed product record supplies both directions of the matching-port controller.
@@ -13385,6 +13523,15 @@ theorem pairedSite_child_trail_charge (p : EstimatorParams) (rounds N depth K : 
       exact (Nat.add_le_add_right (Nat.add_le_add_right hlen 1) _).trans pay
   · have none : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
     simp [pairedSite, ready, none] at h
+
+/-- The selected forward probe keeps exactly its active trail at offset zero. -/
+theorem scopedEntryQuery_pairedAddress (f : TerminalFrame) (older : List TerminalFrame)
+    (token : Option (Fin K)) :
+    pairedAddress (scopedEntryQuery f older token) =
+      token.map fun i => ⟨⟨f :: older, ⟨0, 0⟩⟩, 0, true, i⟩ := by
+  cases token with
+  | none => rfl
+  | some i => exact pairedAddress_query ⟨f :: older, ⟨0, 0⟩⟩ [] i true
 
 /-- A scoped inverse names its whole pending suffix at offset zero. -/
 theorem returnStackQuery_pairedAddress (r : SourceRecord K) (older : List (SourceRecord K)) :

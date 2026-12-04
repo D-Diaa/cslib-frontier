@@ -420,6 +420,41 @@ theorem selectedEntryOnStack_runsTo {Q B C : Type} {eq : Q ↪ List Bool} {eb : 
   rw [h] at run
   exact motionOnStack_runsTo (budget_id (.refl _)) run
 
+/-- Enter a selected record through the guarded source stack. The query carries
+the active enclosing trail and each trial uses the existing incoming-port scan. -/
+def scopedSelectedEntryOnStack {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    (K : ℕ) :
+    RawProc encScopedEntryInput (encCall eq K) (encStackReply eb K)
+      (encFinite (Option (Option (Fin K)))) :=
+  motionOnStack (scopedSelectedEntryProc K).raw id (budget_id (.refl _))
+
+/-- The scoped scan returns the actual incoming token, including the direct case
+with no token. Rejections preserve the cursor, and every reply preserves the
+score word and the catalytic memory. -/
+theorem scopedSelectedEntryOnStack_runsTo {Q B C : Type}
+    {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {m K : ℕ}
+    (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α)
+    (motion : PairedRowMotion m K) (accept : ℕ × Node K → Bool)
+    (f : TerminalFrame) (older : List TerminalFrame) (word x : ℕ) (memory : C) :
+    let k := scopedSelectedEntryOnStack (eq := eq) (eb := eb) K
+    let tour := (graph p rounds N root motion.left motion.back F input).guardSteps accept
+    let entry := (TerminalFrame.replay p rounds N root older).bind fun owner =>
+      f.sourceEntry p rounds N owner motion.left x
+    let result := (entry.filter fun r =>
+      accept (x, atSource ⟨f :: older, ⟨0, 0⟩⟩ [r.1])).elim (none, x) (fun r => (some r.1, r.2))
+    k.RunsTo (f, older) (sourceStackOracle (Q := Q) (B := B) (transitionReply tour))
+      (k.start (f, older), none) (word, x, memory) (result.1, word, result.2, memory) := by
+  intro k tour entry result
+  let core := scopedSelectedEntryProc K
+  let oracle := transitionReply tour
+  have runs := core.runsTo_raw (f, older) oracle x
+  have result_eq : (core.script (f, older)).run oracle x = result :=
+    run_scopedSelectedEntry p rounds N root motion.left motion.back F input accept f older x
+  rw [result_eq] at runs
+  rcases result with ⟨token, y⟩
+  exact motionOnStack_runsTo (budget_id (.refl _)) runs
+
 /-- The encoded frame and common motion request fit a linear bound in the
 selected terminal record's length. The request names only that record and a trial port. -/
 theorem selectedEntryOnStack_charge {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
@@ -560,6 +595,61 @@ def productRowInput {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
     (pairedChild (pairedSite p rounds N depth site) tag).filter
       fun row => decide (0 < row.row.clock)
   else none
+
+/-- A scoped paired entry pays for the scan's saved frame and tagged request
+from the actual smaller row clock. Every record carried by the request is
+either the selected record or one of its enclosing records. -/
+theorem scopedSelectedEntryOnStack_paired_charge {Q B : Type}
+    {eq : Q ↪ List Bool} {eb : B ↪ List Bool} {m K : ℕ}
+    (p : EstimatorParams) (rounds N depth : ℕ) :
+    let k := scopedSelectedEntryOnStack (eq := eq) (eb := eb) K
+    ∃ C : ℕ, ∀ {root : Context m} {site : TerminalFrame × List TerminalFrame}
+      {z : k.Z} {q : Query K} {tag : ProductVisit.Request K} {child : PairedChild m K},
+      root.ValidGroup → k.Saves site z (.inr (.inl q)) →
+      productRowInput p rounds N depth tag (some (root, q)) = some child →
+      (k.enc z).length + 2 * (encCall eq K (.inr (.inl q))).length + 1 + C * child.row.clock ≤
+        C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  intro k
+  obtain ⟨A, hA⟩ := scopedSelectedEntryProc_saves K
+  obtain ⟨D, hD⟩ := pairedSite_child_trail_charge (m := m) p rounds N depth K
+  refine ⟨(A + 4) * D, ?_⟩
+  rintro root ⟨f, older⟩ z q tag child valid saved result
+  obtain ⟨raw, hraw, tagged⟩ : ∃ raw, (scopedSelectedEntryProc K).Saves (f, older) z raw ∧
+      (.inr (.inl q) : Call Q K) = sourceCall raw := saved
+  have eqQuery := Sum.inl.inj (Sum.inr.inj tagged)
+  subst raw
+  obtain ⟨route, hsize⟩ := hA hraw
+  have hc : pairedChild (pairedSite p rounds N depth (some (root, q))) tag = some child :=
+    (Option.filter_eq_some_iff.mp result).1
+  obtain ⟨addr, address, paid⟩ := hD valid hc
+  have trail : addr.origin.stack.drop addr.offset = f :: older := by
+    rcases route with rfl | ⟨token, rfl⟩
+    · rw [pairedAddress_nop] at address
+      cases address
+    · rw [scopedEntryQuery_pairedAddress] at address
+      cases token with
+      | none => cases address
+      | some token =>
+        cases address
+        rfl
+  rw [trail] at paid
+  let size := (encList encTerminalFrame (f :: older)).length + 1
+  have same : (encScopedEntryInput (f, older)).length + 1 = size := by
+    rw [encScopedEntryInput, length_encPair]
+    unfold size
+    rw [encList_cons, List.length_append, length_frame]
+  have overhead : 4 ≤ 4 * size := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  have frame : (k.enc z).length + 2 * (encCall eq K (.inr (.inl q))).length + 1 ≤
+      (A + 4) * size := by
+    rw [same] at hsize
+    change ((scopedSelectedEntryProc K).enc z).length +
+      2 * ((encQuery K q).length + 2) + 1 ≤ _
+    rw [Nat.add_mul]
+    omega
+  have h := Nat.add_le_add_right frame ((A + 4) * D * child.row.clock)
+  have hpay := Nat.mul_le_mul_left (A + 4) paid
+  simp only [Nat.mul_add, ← Nat.mul_assoc] at hpay
+  exact h.trans (by simpa only [size, Nat.mul_add, Nat.add_assoc] using hpay)
 
 /-- A guarded product callback enters a row with a positive, strictly smaller clock. -/
 theorem productRowInput_clock {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
