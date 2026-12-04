@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
+public import CslibFrontier.Computability.StreamArithmetic.ScoreBucketProc
 import all CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoreStack
 import all CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunProp
@@ -18,6 +19,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 The original tally dispatcher supplies the probe and the restoring guard.
 Its digit request enters the shared-stack score controller and keeps the
 rest of its place budget. The row evaluator supplies the ordinary row calls.
+
+The bucket-rank controller addresses the same tally entry at both precisions.
+Its saved phase carries the first residue, while the active word stays in shared state.
 -/
 
 public section
@@ -763,6 +767,206 @@ theorem scoredSystem_inverse_read_charges
   refine ⟨hw, ?_, ?_⟩ <;> omega
 
 end InverseCharge
+
+namespace BucketRank
+
+variable {k : ℕ}
+
+/-- A rank callback carries the pass tag and either a local word operation or an ordinary
+request on the scored evaluator. -/
+abbrev Call (e : NumExpr RowOutputInput) (K capacity : ℕ) :=
+  Bool × (ScoreBucketProc.Request ⊕ StackRequest e K capacity)
+
+/-- Encode the pass bit before the local command or scored request. -/
+abbrev encCall (e : NumExpr RowOutputInput) (K capacity : ℕ) : Call e K capacity ↪ List Bool :=
+  encPair encBool (encSum (encFinite ScoreBucketProc.Request) (encRequest e K capacity))
+
+/-- The scored reply is a tour answer, probe payload, or ordinary row reply. -/
+abbrev ScoredReply (K capacity : ℕ) :=
+  (ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) ⊕ OrdinalStack.Reply capacity
+
+/-- The shared rank evaluator returns a digit, a local word reply, or a scored reply. -/
+abbrev Reply (K capacity k : ℕ) := Dig ⊕ (ScoreBucketProc.Answer k ⊕ ScoredReply K capacity)
+
+/-- Tag the result separately from the local and scored replies. -/
+abbrev encReply (K capacity k : ℕ) : Reply K capacity k ↪ List Bool :=
+  encSum encDig (encSum (encFinite (ScoreBucketProc.Answer k))
+    (ScoreStack.encReply K capacity))
+
+private def route (q : ScoreBucketProc.RankRequest) : Call e K capacity :=
+  (q.previous, match q.command with
+    | .count => .inr (.inl (.inl ()))
+    | command => .inl command)
+
+private def capped (k n : ℕ) : Fin (k + 1) :=
+  ⟨min k n, Nat.lt_succ_of_le (min_le_left ..)⟩
+
+private def decode (r : Reply K capacity k) : Option (ScoreBucketProc.Answer k) :=
+  match r with
+  | .inr (.inl localReply) => some localReply
+  | .inr (.inr (.inl (.inl (some (.inl n))))) => some (.count (capped k n))
+  | _ => none
+
+private theorem decode_space (K capacity k : ℕ) :
+    ComputableInSpace (decode (K := K) (capacity := capacity) (k := k)) (encReply K capacity k)
+      (encOption (encFinite (ScoreBucketProc.Answer k)))
+      fun r => (encReply K capacity k r).length := by
+  let en := encNat
+  have capSpace : ComputableInSpace (capped k) en (encFinite (Fin (k + 1)))
+      fun n => (en n).length := by
+    refine (budget_finite (encC := encFinite (Fin (k + 1))) id
+      (budget_finMod (Nat.succ_pos k)
+        (budget_natMin (budget_const k) (budget_id (enc := en) (.refl _))))).of_enc_eq ?_
+    intro n
+    congr 1
+    apply Fin.ext
+    exact (Nat.mod_eq_of_lt (capped k n).isLt).symm
+  have number := budget_optionSome
+    (budget_finite (encC := encFinite (ScoreBucketProc.Answer k)) ScoreBucketProc.Answer.count
+      capSpace)
+  let node := ScoreTerminalTour.encNode (SourceTour.Node K) (SourceTour.encNode K)
+  let score := optionElim (encA := encSum encNat node) none (sumElim number (budget_const none))
+  refine (sumElim (budget_const (encIn := encDig) none)
+    (sumElim (budget_optionSome (budget_id (.refl _)))
+      (sumElim (sumElim score (budget_const none)) (budget_const none)))).of_enc_eq ?_
+  rintro (d | (localReply | ((answer | probe) | rowReply)))
+  · rfl
+  · rfl
+  · rcases answer with _ | (count | next) <;> rfl
+  · rfl
+  · rfl
+
+private theorem route_length (e : NumExpr RowOutputInput) (K capacity : ℕ)
+    (q : ScoreBucketProc.RankRequest) :
+    (encCall e K capacity (route q)).length ≤ Nat.card ScoreBucketProc.Request + 6 := by
+  have bound := (length_encFinite_lt q.command).le
+  rcases q with ⟨previous, command⟩
+  have bit : (encBool previous).length = 1 := rfl
+  change (encPair encBool (encSum (encFinite ScoreBucketProc.Request)
+    (encRequest e K capacity)) (route ⟨previous, command⟩)).length ≤ _
+  rw [length_encPair]
+  cases command with
+  | count =>
+    change 2 * (encBool previous).length + 1 + 3 ≤ _
+    omega
+  | seed | lower | take =>
+    simp only [route, encSum_inl, List.length_cons]
+    dsimp only at bound
+    omega
+
+/-- Run the rank controller with count requests addressed to the scored tally. The tally
+child reconstructs the precision from the pass bit. The word stays in shared state. -/
+noncomputable def controller (e : NumExpr RowOutputInput) (K capacity k : ℕ) :
+    RawProc encBool (encCall e K capacity) (encReply K capacity k) (encReply K capacity k) :=
+  ((ScoreBucketProc.rankProc k).mapAnswers decode Sum.inl (decode_space K capacity k)
+    (budget_sumInl (budget_id (.refl _)))).mapAsk (route ∘ Prod.snd)
+      (budget_finite (encC := encCall e K capacity) route (snd encBool _))
+
+/-- Apply a local word operation at the indicated pass's precision. A misplaced local
+count preserves the word and returns a reply that cannot be read as a tally. -/
+def wordReply (k t : ℕ) (previous : Bool) (command : ScoreBucketProc.Request)
+    (word : ℕ) : ScoreBucketProc.Answer k × ℕ :=
+  (ScoreBucketProc.wordStep k (if previous then t - 1 else t) command word).getD
+    (.positive false, word)
+
+/-- Both passes use the same local word workspace. Only the seed operation allocates a word
+of length proportional to the precision, and the previous pass uses at most that precision. -/
+theorem budget_wordReply (k : ℕ) {X : Type} {encX : X ↪ List Bool}
+    {B precision word : X → ℕ} {previous : X → Bool} {command : X → ScoreBucketProc.Request}
+    (ht : ComputableInSpace precision encX encNat B) (hplace : precision ≼ B)
+    (hprevious : ComputableInSpace previous encX encBool B)
+    (hcommand : ComputableInSpace command encX (encFinite ScoreBucketProc.Request) B)
+    (hword : ComputableInSpace word encX encNat B) :
+    ComputableInSpace (fun x => wordReply k (precision x) (previous x) (command x) (word x))
+      encX (encPair (encFinite (ScoreBucketProc.Answer k)) encNat) B := by
+  let pass x := if previous x then precision x - 1 else precision x
+  have hp : pass ≼ B := (BigOLe.of_le fun x => by
+    dsimp only [pass]
+    split
+    · exact Nat.sub_le ..
+    · rfl).trans hplace
+  let ea := encFinite (ScoreBucketProc.Answer k)
+  let er := encPair ea encNat
+  have run := ScoreBucketProc.budget_wordStep k
+    (budget_ite hprevious (budget_natSub ht (budget_const 1)) ht) hp hcommand hword
+  have accept := optionElimSnd (budget_prod (budget_const (encB := ea) (.positive false))
+    (budget_id (enc := encNat) (.refl _))) (snd encNat er)
+  refine (budget_comp_linear accept (budget_prod hword run)).of_enc_eq ?_
+  intro x
+  unfold wordReply
+  cases ScoreBucketProc.wordStep k (pass x) (command x) (word x) <;> rfl
+
+/-- The local word operations keep the other shared registers live. The tally handles the
+count callback and returns its ordinary natural count. -/
+def oracle {S : Type} (t : ℕ)
+    (tally : Bool → StackRequest e K capacity → ℕ × S →
+      ScoredReply K capacity × ℕ × S) :
+    Call e K capacity → ℕ × S → Reply K capacity k × ℕ × S
+  | (previous, .inl command), (word, s) =>
+    let (answer, next) := wordReply k t previous command word
+    (.inr (.inl answer), next, s)
+  | (previous, .inr q), s => (tally previous q s).map (Sum.inr ∘ Sum.inr) id
+
+/-- A scored tally returning the prescribed saturated counts yields the signed rank digit.
+Both precision passes use the ordinary tally entry, and the rank clears the word on return. -/
+theorem controller_runsTo {S : Type} (e : NumExpr RowOutputInput) (K capacity k t : ℕ)
+    (bucket : ℕ → ℕ → Fin (k + 1))
+    (count : Bool → ℕ × S → Fin (k + 1) × ℕ × S) (word : ℕ) (s : S)
+    (hcount : ∀ (previous : Bool) q, let u := if previous then t - 1 else t
+      0 < q → q ≤ 2 ^ u → count previous (q, s) = (bucket u q, q, s)) :
+    let p := controller e K capacity k
+    let tally (previous : Bool) (_ : StackRequest e K capacity) (live : ℕ × S) :
+        ScoredReply K capacity × ℕ × S :=
+      (count previous live).map (fun n => .inl (.inl (some (.inl n.val)))) id
+    p.RunsTo (decide (t = 0)) (oracle t tally)
+      (p.start (decide (t = 0)), none) (word, s)
+      (.inl (scoreBucketRankDigit (fun u q => (bucket u q).val) k t), 0, s) := by
+  intro p tally
+  apply RawProc.RunsTo.mapAsk
+  refine RawProc.RunsTo.mapAnswers (p := ScoreBucketProc.rankProc k)
+    (c := ((ScoreBucketProc.rankProc k).start (decide (t = 0)), none))
+    (ScoreBucketProc.rankProc_runsTo bucket t count word s hcount) ?_
+  intro q live
+  rcases q with ⟨previous, command⟩
+  rcases live with ⟨w, memory⟩
+  unfold ScoreBucketProc.rankOracle ScoreBucketProc.oracle
+  cases command with
+  | seed => exact ⟨rfl, rfl⟩
+  | lower => exact ⟨rfl, rfl⟩
+  | take => exact ⟨rfl, rfl⟩
+  | count =>
+    have h : capped k (count previous (w, memory)).1.val = (count previous (w, memory)).1 :=
+      Fin.ext (min_eq_right (Nat.lt_succ_iff.mp (count previous (w, memory)).1.isLt))
+    exact ⟨by
+      change some (ScoreBucketProc.Answer.count (capped k (count previous (w, memory)).1.val)) =
+        some (ScoreBucketProc.Answer.count (count previous (w, memory)).1)
+      rw [h], rfl⟩
+
+/-- The scan saves a fixed-size phase and residue, and its outgoing request is either local
+or the tag-only tally entry. The bound includes framing for the outgoing request. -/
+theorem controller_saved_charge (e : NumExpr RowOutputInput) (K capacity k : ℕ) :
+    let p := controller e K capacity k
+    ∃ C : ℕ, ∀ {atZero z q}, p.Saves atZero z q →
+      (p.enc z).length + 2 * (encCall e K capacity q).length + 1 ≤ C ∧
+        (∀ request, q.2 = .inr request → request = .inl (.inl ())) := by
+  intro p
+  obtain ⟨B, bound⟩ := ScoreBucketProc.rankProc_lengths k
+  refine ⟨B + 2 * (Nat.card ScoreBucketProc.Request + 6), ?_⟩
+  intro atZero z q saved
+  change ∃ r, (ScoreBucketProc.rankProc k).Saves atZero z r ∧ q = route r at saved
+  obtain ⟨r, _, rfl⟩ := saved
+  have localBound := bound z r (.positive true)
+  have length := route_length e K capacity r
+  refine ⟨?_, ?_⟩
+  · change ((ScoreBucketProc.rankProc k).enc z).length +
+      2 * (encCall e K capacity (route r)).length + 1 ≤ _
+    omega
+  · intro request hq
+    rcases r with ⟨previous, command⟩
+    cases command <;> simp [route] at hq
+    exact hq.symm
+
+end BucketRank
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.ContributionStack.ScoreStack
 

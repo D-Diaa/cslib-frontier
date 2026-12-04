@@ -127,7 +127,7 @@ theorem budget_wordStep (k : ℕ) {α : Type} {enc : α ↪ List Bool} {S t q : 
 
 /-- Interpret the scan's requests on a shared word and state. A count receives and returns the
 shared registers. The other operations leave the other registers alone. -/
-def oracle {k : ℕ} {S : Type} (t : ℕ) (count : ℕ × S → Fin (k + 1) × ℕ × S) :
+@[expose] def oracle {k : ℕ} {S : Type} (t : ℕ) (count : ℕ × S → Fin (k + 1) × ℕ × S) :
     Request → ℕ × S → Answer k × ℕ × S
   | .count, s =>
     let (found, next) := count s
@@ -168,6 +168,21 @@ private theorem counted_runs {k : ℕ} {S : Type} (t : ℕ)
         simp only [oracle, hcount (q + 1) (Nat.succ_pos _) hnext]
         exact ih q (Nat.lt_succ_self _) hnext next
 
+private theorem ready_runs {k : ℕ} {S : Type} (t : ℕ)
+    (count : ℕ × S → Fin (k + 1) × ℕ × S) (bucket : ℕ → Fin (k + 1)) (s : S)
+    (hcount : ∀ w, 0 < w → w ≤ 2 ^ t → count (w, s) = (bucket w, w, s)) :
+    (proc k).RunsTo () (oracle t count) (.ready, some (.positive true)) (2 ^ t, s)
+      (Fin.ofNat 16 (scoreBucketScan (fun w => (bucket w).val) (2 ^ t) k), 0, s) := by
+  let need : Fin (k + 1) := ⟨k, Nat.lt_succ_self _⟩
+  have hv : view k (.ready, some (.positive true)) = .inl (.counted need, .count) := rfl
+  refine .ask hv ⟨_, hv⟩ ?_
+  simp only [oracle, hcount _ (Nat.two_pow_pos _) le_rfl]
+  obtain ⟨w, hw⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.two_pow_pos t).ne'
+  change 2 ^ t = w + 1 at hw
+  have h := counted_runs t count bucket s hcount w (by omega) need
+  rw [← hw] at h
+  exact h
+
 /-- Starting at a precision and using restoring saturated counts, the scan returns the low four
 bits of the selected word, clears the shared word and preserves the other registers. -/
 theorem runsTo {k : ℕ} {S : Type} (t : ℕ)
@@ -176,84 +191,110 @@ theorem runsTo {k : ℕ} {S : Type} (t : ℕ)
     (proc k).RunsTo () (oracle t count) ((proc k).start (), none) (q, s)
       (Fin.ofNat 16 (scoreBucketScan (fun w => (bucket w).val) (2 ^ t) k), 0, s) := by
   have hv : view k (.start, none) = .inl (.ready, .seed) := rfl
-  refine .ask hv ⟨_, hv⟩ ?_
-  let need : Fin (k + 1) := ⟨k, Nat.lt_succ_self _⟩
-  have hv' : view k (.ready, some (.positive true)) = .inl (.counted need, .count) := rfl
-  refine .ask hv' ⟨_, hv'⟩ ?_
-  simp only [oracle, wordStep, Option.getD_some, hcount _ (Nat.two_pow_pos _) le_rfl]
-  obtain ⟨w, hw⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.two_pow_pos t).ne'
-  change 2 ^ t = w + 1 at hw
-  have h := counted_runs t count bucket s hcount w (by omega) need
-  rw [← hw] at h
-  exact h
+  exact .ask hv ⟨_, hv⟩ (ready_runs t count bucket s hcount)
 
 section RankDigit
 
 open Cslib.SignedDigitStream
 
-private inductive RankPhase where
-  | start
-  | current
-  | previous (currentResidue : Fin 16)
+/-- A word command at the output precision, or at its predecessor when `previous` is true. -/
+structure RankRequest where
+  /-- Read the preceding precision. -/
+  previous : Bool
+  /-- A local word operation or a tally at the shared word. -/
+  command : Request
   deriving Fintype
 
-private def rankView (atZero : Bool) :
-    RankPhase × Option (Fin 16) → (RankPhase × Bool) ⊕ Dig
-  | (.start, _) => .inl (.current, false)
-  | (.current, some r) =>
-    if atZero then .inr (toDig (decodeDiffResidue 4 r.val 0 0))
-    else .inl (.previous r, true)
-  | (.previous r, some s) => .inr (toDig (decodeDiffResidue 4 r.val s.val 1))
-  | _ => .inr (toDig 0)
+private abbrev RankFrame (k : ℕ) := Option (Fin 16) × Phase k
 
-/-- Decode one rank digit from two restoring bucket scans. The Boolean parameter tests whether
-the precision is zero. A false request scans the current precision, and a true request scans
-the preceding precision. Only the current residue is saved for the second scan. -/
-noncomputable def rankProc : RawProc encBool encBool (encFinite (Fin 16)) (encFinite Dig) where
-  Z := RankPhase
+private def rankView (k : ℕ) (atZero : Bool) :
+    RankFrame k × Option (Answer k) → (RankFrame k × RankRequest) ⊕ Dig
+  | ((saved, phase), answer) =>
+    match view k (phase, answer) with
+    | .inl (next, command) => .inl ((saved, next), ⟨saved.isSome, command⟩)
+    | .inr residue =>
+      match saved with
+      | some first => .inr (toDig (decodeDiffResidue 4 first.val residue.val 1))
+      | none =>
+        if atZero then .inr (toDig (decodeDiffResidue 4 residue.val 0 0))
+        else .inl ((some residue, .ready), ⟨true, .seed⟩)
+
+/-- Decode the signed rank digit on a single stack. Both passes run the same descending
+scan. The frame stores the first pass's residue while the second pass uses the shared word. -/
+noncomputable def rankProc (k : ℕ) :
+    RawProc encBool (encFinite RankRequest) (encFinite (Answer k)) (encFinite Dig) where
+  Z := RankFrame k
   enc := encFinite _
-  start _ := .start
-  view x := rankView x.1 x.2
-  Saves atZero z q := ∃ x, rankView atZero x = .inl (z, q)
+  start _ := (none, .start)
+  view x := rankView k x.1 x.2
+  Saves atZero z q := ∃ x, rankView k atZero x = .inl (z, q)
   start_space := budget_const _
   view_space := of_finite _
 
-/-- The rank digit procedure has constant saved-frame, request, and answer lengths. -/
-theorem rankProc_lengths :
-    ∃ C : ℕ, ∀ z : rankProc.Z, ∀ q : Bool, ∀ b : Fin 16,
-      (rankProc.enc z).length + (encBool q).length + (encFinite (Fin 16) b).length + 1 ≤ C := by
-  refine ⟨Nat.card RankPhase + 18, fun z q b => ?_⟩
-  have hz := length_encFinite_lt (α := RankPhase) z
-  have hb := length_encFinite_lt b
-  simp only [encBool_apply, List.length_cons, List.length_nil]
-  change (encFinite RankPhase z).length + 1 + (encFinite (Fin 16) b).length + 1 ≤ _
-  simp only [Nat.card_fin] at hb
-  omega
+/-- The scan phase, first residue and request have a common bound independent of precision. -/
+theorem rankProc_lengths (k : ℕ) :
+    ∃ C : ℕ, ∀ z : (rankProc k).Z, ∀ q : RankRequest, ∀ b : Answer k,
+      ((rankProc k).enc z).length + (encFinite RankRequest q).length +
+        (encFinite (Answer k) b).length + 1 ≤ C := by
+  refine ⟨Nat.card (RankFrame k) + Nat.card RankRequest + Nat.card (Answer k) + 1,
+    fun z q b => ?_⟩
+  exact Nat.add_le_add_right
+    (Nat.add_le_add (Nat.add_le_add (length_encFinite_lt (α := RankFrame k) z).le
+      (length_encFinite_lt q).le) (length_encFinite_lt b).le) 1
 
-/-- When the child scans return their stated residues and restore the cursor with the word
-cleared, the two passes return the signed rank digit with the same shared state. -/
-theorem rankProc_runsTo {S : Type} (count : ℕ → ℕ → ℕ) (k t : ℕ)
-    (scan : Bool → ℕ × S → Fin 16 × ℕ × S) (word : ℕ) (s : S)
-    (hscan : ∀ previous w,
-      let u := if previous then t - 1 else t
-      scan previous (w, s) =
-        (Fin.ofNat 16 (scoreBucketScan (count u) (2 ^ u) k), 0, s)) :
-    rankProc.RunsTo (decide (t = 0)) scan (rankProc.start (decide (t = 0)), none) (word, s)
-      (scoreBucketRankDigit count k t, 0, s) := by
-  have hv : rankView (decide (t = 0)) (.start, none) = .inl (.current, false) := rfl
-  refine .ask hv ⟨_, hv⟩ ?_
-  rw [hscan false word]
+/-- Use the requested pass's precision for the word operations and the same pass tag for
+the restoring tally. The output precision need not be stored in a saved frame. -/
+@[expose] def rankOracle {k : ℕ} {S : Type} (t : ℕ)
+    (count : Bool → ℕ × S → Fin (k + 1) × ℕ × S) :
+    RankRequest → ℕ × S → Answer k × ℕ × S :=
+  fun q => oracle (if q.previous then t - 1 else t) (count q.previous) q.command
+
+private theorem rankProc_liftScan {k : ℕ} {S : Type} (atZero : Bool) (saved : Option (Fin 16))
+    (ask : RankRequest → ℕ × S → Answer k × ℕ × S)
+    {c : (proc k).Z × Option (Answer k)} {s : ℕ × S}
+    {out : Fin 16 × ℕ × S} {result : Dig × ℕ × S}
+    (run : (proc k).RunsTo () (fun r => ask ⟨saved.isSome, r⟩) c s out)
+    (finish : ∀ z b, view k (z, b) = .inr out.1 →
+      (rankProc k).RunsTo atZero ask ((saved, z), b) out.2 result) :
+    (rankProc k).RunsTo atZero ask ((saved, c.1), c.2) s result := by
+  induction run with
+  | ret h => exact finish _ _ h
+  | @ask c s z r out h _ _ ih =>
+    have step : rankView k atZero ((saved, c.1), c.2) =
+        .inl ((saved, z), ⟨saved.isSome, r⟩) := by
+      have hv : view k (c.1, c.2) = .inl (z, r) := h
+      simp only [rankView, hv]
+    exact .ask step ⟨_, step⟩ (ih finish)
+
+/-- Restoring tally replies give the signed rank digit. The two scans share one word
+register, which is clear on return, and restore the cursor and all other state. -/
+theorem rankProc_runsTo {k : ℕ} {S : Type} (bucket : ℕ → ℕ → Fin (k + 1)) (t : ℕ)
+    (count : Bool → ℕ × S → Fin (k + 1) × ℕ × S) (word : ℕ) (s : S)
+    (hcount : ∀ (previous : Bool) q, let u := if previous then t - 1 else t
+      0 < q → q ≤ 2 ^ u → count previous (q, s) = (bucket u q, q, s)) :
+    (rankProc k).RunsTo (decide (t = 0)) (rankOracle t count)
+      ((rankProc k).start (decide (t = 0)), none) (word, s)
+      (scoreBucketRankDigit (fun u q => (bucket u q).val) k t, 0, s) := by
+  refine rankProc_liftScan (decide (t = 0)) none (rankOracle t count)
+    (runsTo t (count false) (bucket t) word s (hcount false)) ?_
+  intro z b returned
   cases t with
   | zero =>
-    refine .ret ?_
-    simp [rankProc, rankView, scoreBucketRankDigit, decodeDiffResidue, Fin.ofNat]
+    apply RawProc.RunsTo.ret
+    simp [rankProc, rankView, returned, scoreBucketRankDigit, decodeDiffResidue, Fin.ofNat]
   | succ t =>
-    let r := Fin.ofNat 16 (scoreBucketScan (count (t + 1)) (2 ^ (t + 1)) k)
-    have hv' : rankView false (.current, some r) = .inl (.previous r, true) := rfl
-    refine .ask hv' ⟨_, hv'⟩ ?_
-    rw [hscan true 0]
-    refine .ret ?_
-    simp [rankProc, rankView, scoreBucketRankDigit, decodeDiffResidue, Fin.ofNat, r]
+    let first := Fin.ofNat 16 (scoreBucketScan (fun q => (bucket (t + 1) q).val)
+      (2 ^ (t + 1)) k)
+    have step : rankView k (decide (t + 1 = 0)) ((none, z), b) =
+        .inl ((some first, .ready), ⟨true, .seed⟩) := by
+      simp [rankView, returned, first]
+    refine .ask step ⟨_, step⟩ ?_
+    have previous := ready_runs t (count true) (bucket t) s (hcount true)
+    refine rankProc_liftScan (decide (t + 1 = 0)) (some first) (rankOracle (t + 1) count)
+      previous ?_
+    intro z b h
+    apply RawProc.RunsTo.ret
+    simp [rankProc, rankView, h, first, scoreBucketRankDigit, decodeDiffResidue, Fin.ofNat]
 
 end RankDigit
 

@@ -22,6 +22,7 @@ import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductPort
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RecursiveVisit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RetainedScoreProc
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowEstimateDigits
+import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ScoredTallyStack
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SinglePortDigit
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.SourceMotionStack
 import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorLineDigits
@@ -1320,25 +1321,34 @@ example :
   rw [run_scoreWordProc read 1 oracle true (fun _ _ => rfl) rfl]
   decide +revert
 
+open ForwardTerminal.ContributionStack in
 -- The second pass scans precision zero. A tied positive bucket fills rank two,
 -- while rank three exhausts both scans and returns zero.
 example :
-    let count (t q : ℕ) := if t = 1 ∧ q = 1 then 2 else 0
-    let scan (k : ℕ) (previous : Bool) (state : ℕ × Bool) :=
-      let t := if previous then 0 else 1
-      (Fin.ofNat 16 (scoreBucketScan (count t) (2 ^ t) k), 0, state.2)
-    ScoreBucketProc.rankProc.RunsTo false (scan 2)
-      (ScoreBucketProc.rankProc.start false, none) (99, true) (toDig 1, 0, true) ∧
-    ScoreBucketProc.rankProc.RunsTo false (scan 3)
-      (ScoreBucketProc.rankProc.start false, none) (99, true) (zeroDig, 0, true) := by
-  intro count scan
-  have two : scoreBucketRankDigit count 2 1 = toDig 1 := by decide +revert
-  have three : scoreBucketRankDigit count 3 1 = zeroDig := by decide +revert
+    let bucket (k t q : ℕ) : Fin (k + 1) :=
+      ⟨min k (if t = 1 ∧ q = 1 then 2 else 0), (min_le_left ..).trans_lt (Nat.lt_succ_self k)⟩
+    let count (k : ℕ) (previous : Bool) (state : ℕ × Bool) :=
+      (bucket k (if previous then 0 else 1) state.1, state)
+    let expr : NumExpr RowOutputInput := .leaf .first
+    let scored := ScoreStack.BucketRank.controller expr 2 3 2
+    let tally (previous : Bool) (_ : ScoreStack.StackRequest expr 2 3) (live : ℕ × Bool) :
+        ScoreStack.BucketRank.ScoredReply 2 3 × ℕ × Bool :=
+      (count 2 previous live).map (fun n => .inl (.inl (some (.inl n.val)))) id
+    scored.RunsTo false (ScoreStack.BucketRank.oracle 1 tally)
+      (scored.start false, none) (99, true) (.inl (toDig 1), 0, true) ∧
+    (ScoreBucketProc.rankProc 3).RunsTo false (ScoreBucketProc.rankOracle 1 (count 3))
+      ((ScoreBucketProc.rankProc 3).start false, none) (99, true) (zeroDig, 0, true) := by
+  intro bucket count expr scored tally
+  have two : scoreBucketRankDigit (fun t q => (bucket 2 t q).val) 2 1 = toDig 1 := by
+    decide +revert
+  have three : scoreBucketRankDigit (fun t q => (bucket 3 t q).val) 3 1 = zeroDig := by
+    decide +revert
   constructor
   · rw [← two]
-    exact ScoreBucketProc.rankProc_runsTo count 2 1 (scan 2) 99 true (fun _ _ => rfl)
+    exact ScoreStack.BucketRank.controller_runsTo expr 2 3 2 1 (bucket 2) (count 2) 99 true
+      (fun _ _ _ _ => rfl)
   · rw [← three]
-    exact ScoreBucketProc.rankProc_runsTo count 3 1 (scan 3) 99 true (fun _ _ => rfl)
+    exact ScoreBucketProc.rankProc_runsTo (bucket 3) 1 (count 3) 99 true (fun _ _ _ _ => rfl)
 
 open Cslib.StreamArithmetic.ScoreWordTour in
 -- The same pending node reverses at the cursor that supplied its digit. A cursor with a
