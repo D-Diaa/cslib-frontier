@@ -2014,6 +2014,7 @@ public import CslibFrontier.Computability.Complexity.HardnessEncoding.PolyTime
 public import CslibFrontier.Crypto.Computational.SIS.MLKEM.CiphertextEncoding
 public import CslibFrontier.Computability.Communication.Lifting.WitnessCounting
 public import CslibFrontier.Computability.Circuit.Boolean.AffineDisperser4n.RefuterAffineRep
+public import CslibFrontier.Foundations.Data.List.Sections
 public import CslibFrontier.Crypto.Computational.ElGamal.Algebra
 public import CslibFrontier.DataStructure.OrderedSet.Spec
 public import CslibFrontier.Foundations.Data.MvPolynomial.DisjointVars
@@ -11042,6 +11043,7 @@ public import CslibFrontier.Crypto.Primitives.SLHDSA.HashCalls
 public import CslibFrontier.Computability.Complexity.Classes.MIP.SuccinctDecoder
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.DyadicParameters.Program
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.QueryCompiler
+public import CslibFrontier.MachineLearning.InductiveInference.PatternsEffective
 public import CslibFrontier.Foundations.Data.Nat.Choose.Ratio
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Gadgets.Expansion
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.UnivariateDerivativeEvaluation
