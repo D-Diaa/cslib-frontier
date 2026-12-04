@@ -106,7 +106,7 @@ private def admitsRead (answer : Bool ⊕ OrdinalStack.Reply capacity) : Bool :=
 private def inverseBody (e : NumExpr RowOutputInput) (m walk capacity N K : ℕ)
     (c : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
     Proc (encScoreInput K) (encInverseScoreRequest e capacity) (encInverseScoreAnswer capacity)
-      ScoreTerminalTour.encInverseProbeReply :=
+      ScoreTerminalTour.encProbeReply :=
   let k := scoreProc e m walk capacity N K c θ b precision
   let call := k.mapAsk (Sum.inr ∘ Prod.snd) (budget_sumInr (snd _ _))
   let reply := call.mapAns scoreAnswer
@@ -122,13 +122,13 @@ and uses the shared evaluator for row and arithmetic calls. -/
 def inverseScoreProc (e : NumExpr RowOutputInput) (m walk capacity N K : ℕ) (c : RowAccessClass)
     (θ : ℝ) (b precision : ℕ) :
     Proc (encOption (encScoreInput K)) (encInverseScoreRequest e capacity)
-      (encInverseScoreAnswer capacity) ScoreTerminalTour.encInverseProbeReply :=
+      (encInverseScoreAnswer capacity) ScoreTerminalTour.encProbeReply :=
   let k := inverseBody e m walk capacity N K c θ b precision
   let guarded := k.askGuard (.inl ()) (.inl false) admitsRead
     (sumElim (budget_id (.refl _)) (budget_const false))
   let hp := budget_id (enc := encOption (encScoreInput K)) (.refl _)
   let lifted : Proc (encOption (encScoreInput K)) (encInverseScoreRequest e capacity)
-      (encInverseScoreAnswer capacity) ScoreTerminalTour.encInverseProbeReply :=
+      (encInverseScoreAnswer capacity) ScoreTerminalTour.encProbeReply :=
     guarded.comap (fun q => q.getD (emptyScoreInput K))
       (budget_optionGetD (emptyScoreInput K) hp)
   lifted.guard (.inl false) (budget_optionIsSome hp)
@@ -201,7 +201,7 @@ theorem inverseProbe_runsTo_with_score {S φ β : Type}
       (encK := SourceTour.encNode K) (encI := SourceTour.encCandidate K)
     let waiting := ScoreTerminalTour.Request.pre (.score origin (.pending i w digit)) (.score .read)
     let score := inverseScoreProc e m walk capacity N K kind θ b precision
-    let routed : ScoreTerminalTour.InverseProbeRequest → ℕ × S →
+    let routed : ScoreTerminalTour.ProbeRequest → ℕ × S →
         (Bool ⊕ Dig) × (ℕ × S) :=
       fun tag live => match tag with
         | .guard => (.inl (ScoreTerminalTour.inverseProbeOffset t waiting live.1).isSome, live)

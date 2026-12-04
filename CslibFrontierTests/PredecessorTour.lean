@@ -823,7 +823,7 @@ example (encK : Node ↪ List Bool) (encI : Idx ↪ List Bool) :
     let a : Node := .start 0
     let d := toDig 0
     let q : ScoreTerminalTour.Request Node Idx := .pre (.score a (.pending 0 0 d)) (.score .read)
-    let probe : InverseProbeRequest → (ℕ × Bool) → (Bool ⊕ Dig) × (ℕ × Bool)
+    let probe : ProbeRequest → (ℕ × Bool) → (Bool ⊕ Dig) × (ℕ × Bool)
       | .guard, s => (.inl (inverseProbeOffset 0 q s.1).isSome, s)
       | .digit, (0, x) => (.inr d, (0, x))
       | .digit, (_ + 1, x) => (.inr d, (0, !x))
@@ -1062,9 +1062,57 @@ example :
     ScoreTerminalTour.localReply (fun _ => true) 0 (toDig 1) read (0, ()) =
       (some (.inr (.score () (.pending 0 0 (toDig 1)))), (0, ())) ∧
     ScoreTerminalTour.digitOffset 0 finish 0 = none ∧
-    idleSystem.leaf (((.inr (.inl finish), []), (0, ())), ()) =
+    idleSystem.leaf (((.inr (.inr .guard), [idleProbeFrame finish false]), (0, ())), ()) =
       (.inl (some (.inr (.score () .done))), (1, ())) := by
   exact ⟨rfl, rfl, rfl⟩
+
+-- Both the read at offset zero and clipping at offset five use the native dispatcher.
+example (i w : ℕ) :
+    let q : ScoreTerminalTour.Request Unit Unit := .step (.score () (.suffix i w))
+    let request : Call Unit Unit := .inr (.inl q)
+    let ans := ScoreTerminalTour.reply idleMotion 0 (idleRead ()) (fun _ s => ((), s)) q (0, ())
+    ∃ W, Calls idleSystem.body idleSystem.encFrame (encPair encNat encUnit) () W []
+      (((request, none), none), (0, ())) (2 * (encCall encUnit encUnit request).length + 7)
+      (.inl ans.1, ans.2) := by
+  intro q request ans
+  let liveBound := (encPair encNat encUnit (1, ())).length
+  let guard := (idleSystem.encFrame (.inr (.inr .guard), none)).length
+  let digit := (idleSystem.encFrame (.inr (.inr .digit), none)).length
+  let start := (idleSystem.encFrame (idleProbeFrame q false)).length
+  let resume := (idleSystem.encFrame (idleProbeFrame q true)).length
+  let W := liveBound + guard + digit + start + resume
+  refine ⟨W, ?_⟩
+  refine forward_probe_calls (motion := fun _ => idleMotion) (place := fun _ => 0)
+    (readAt := idleRead) (other := idleOther) (budget_const 0) (budget_const (toDig 0))
+    idleOtherSpace (budget_const (encIn := encUnit) ()) idleTally () i w (0, ())
+    (fun _ s => ((), s)) (fun s => s.1 ≤ 1) ?_ (by decide) ?_ ?_ ?_ ?_
+  · intro live h
+    rcases live with ⟨word, ⟨⟩⟩
+    change word ≤ 1 at h
+    have length := Turing.MultiTapeTM.length_encNat_mono h
+    change (encPair encNat encUnit (word, ())).length ≤ W
+    have bound : (encPair encNat encUnit (word, ())).length ≤ liveBound := by
+      simp only [liveBound, length_encPair]
+      omega
+    exact bound.trans (by dsimp only [W]; omega)
+  · intro tag
+    cases tag
+    · change guard ≤ W
+      dsimp only [W]
+      omega
+    · change digit ≤ W
+      dsimp only [W]
+      omega
+  · intro live _ hoff
+    exact ScoreTerminalTour.localReply_eq idleMotion 0 (idleRead ()) (fun _ s => ((), s))
+      (toDig 0) q live trivial (fun _ _ h => by rw [hoff] at h; cases h)
+  · intro live h
+    exact ScoreTerminalTour.reply_word_le idleMotion 0 (idleRead ()) (fun _ s => ((), s))
+      q live h le_rfl
+  · intro phase
+    cases phase
+    · change start ≤ W; dsimp only [W]; omega
+    · change resume ≤ W; dsimp only [W]; omega
 
 end RoutedScoreChecks
 

@@ -17953,7 +17953,7 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
     cases b <;> rfl
   have resume (d : Dig) :
       sysHere.body ((((phase true, some (replyTag (bitReply (.inr d)))), waiting), s), a) =
-        (.inr (answer (ScoreTerminalTour.inverseProbeAnswer q d)), s) := by
+        (.inr (answer (ScoreTerminalTour.probeAnswer q d)), s) := by
     refine (step (embed (rawPhase q true)).2 (some (bitReply (.inr d)))).trans ?_
     rw [scoping.body_proc_of_kind kind, decodePhase]
     rfl
@@ -17983,7 +17983,7 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
   erw [projected false] at guardNative
   have guardReply := ScoreTerminalTour.RoutedTally.systemWithReplay_probe_leaf
     (readAt := readAt) (other := other) hplace hread hother init hinit select hselect raw
-    .guard q a s tourWaiting none
+    .guard q a s rfl tourWaiting none
   erw [guardReply] at guardNative
   have checkedGuard : Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
       (phase false :: waiting) (((route guard, none), none), s) 0
@@ -18041,11 +18041,11 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
     have digitEq : callback .digit s = (.inr d, s) := by
       change ScoreTerminalTour.inverseProbeCallback t q (readAt params) .digit s = _
       simp only [ScoreTerminalTour.inverseProbeCallback, found, Option.elim_some, d]
-    have resultEq : result = (ScoreTerminalTour.inverseProbeAnswer q d, s) := by
+    have resultEq : result = (ScoreTerminalTour.probeAnswer q d, s) := by
       rw [evaluated]
       change (Script.ask .guard (fun b => match b with
         | .inl true => .ask .digit fun d => .ret (d.elim (fun _ => none)
-            (ScoreTerminalTour.inverseProbeAnswer q))
+            (ScoreTerminalTour.probeAnswer q))
         | _ => .ret none)).run callback s = _
       rw [Script.run_ask, guardCallback, guardEq]
       rw [Script.run_ask, digitEq]
@@ -18323,7 +18323,13 @@ theorem scoredTerminal_bucketTally_calls :
             Calls row.body row.encFrame (encPair encNat ec) a rowBound rowStack
               (((r, none), none), live.2) (rowWork q live r) (rowReply q live r live.2)
               (fun v => AnswerOk (.inl (.inl (.inr v)))))) →
-    (∀ z q live, raw.Saves params z q → Active live → ¬ ScoreTerminalTour.isInverseRead q →
+    (∀ z q live, raw.Saves params z q → Active live → ScoreTerminalTour.isForwardRead q →
+      ∃ childFuel, (sysHere.encFrame (suspend z)).length + 1 + childFuel ≤ fuel ∧
+        Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+          (suspend z :: waiting) (((queryEntry q, none), none), live) childFuel
+          ((model q live).map (Sum.inl ∘ Sum.inl ∘ Sum.inl ∘ Sum.inl) id)
+          AnswerOk) →
+    (∀ z q live, raw.Saves params z q → Active live → ¬ ScoreTerminalTour.usesProbe q →
       scoredMotionQuery q = none → other params q live = model q live) →
     (∀ z q live, raw.Saves params z q → Active live → ∀ r, scoredMotionQuery q = some r →
       let frame := scoredTerminalMotionFrame ec e F scoping readContext contextSpace forwardProc
@@ -18358,7 +18364,7 @@ theorem scoredTerminal_bucketTally_calls :
     params model
     suspend digitFuel Active digitRequest rowParams rowStack hprecision run hcontrol hclip
     smallOk fuelFits hentry hstate hrequests
-    hpar hleaf hprobe hrows hotherReply hmotion hs admitted
+    hpar hleaf hprobe hrows hforward hotherReply hmotion hs admitted
   refine scoredTerminal_replayedTally_calls ec e F row replayRow hcontext place hplace
     forwardProc p rounds N depth hN hdepth classify θ b precision raw init hinit select hselect
     readAt hread other hother t waiting a s out W fuel Active AnswerOk model hprecision run hentry
@@ -18384,6 +18390,8 @@ theorem scoredTerminal_bucketTally_calls :
   have wordFits := ScoreTerminalTour.reply_word_le motion (place params) (readAt params)
     move q live active.2 hclip
   refine ⟨frameFits, ⟨remains, wordFits⟩, ?_⟩
+  by_cases forwardRead : ScoreTerminalTour.isForwardRead q
+  · exact hforward z q live tallySave active forwardRead
   by_cases inverse : ScoreTerminalTour.isInverseRead q
   · obtain ⟨guardFits, bound⟩ := hprobe z q live tallySave active inverse
     have charge := (scoredTerminal_replayedInverse_charge ec e F row replayRow hcontext
@@ -18441,7 +18449,10 @@ theorem scoredTerminal_bucketTally_calls :
       (fun v => AnswerOk (.inl (.inl (.inr v))))
     rw [chosenTrace]
     exact hchild frame request save
-  · cases decode : scoredMotionQuery q with
+  · have noProbe : ¬ ScoreTerminalTour.usesProbe q := by
+      simp [ScoreTerminalTour.usesProbe, Bool.eq_false_iff.mpr forwardRead,
+        Bool.eq_false_iff.mpr inverse]
+    cases decode : scoredMotionQuery q with
     | none =>
       refine ⟨0, fits, ?_⟩
       let query : ScoreStack.TourCall K := .inr (.inl q)
@@ -18450,8 +18461,8 @@ theorem scoredTerminal_bucketTally_calls :
         change (.inr (.inl q) : ScoreStack.TourCall K) = .inr (.inr .digit) at impossible
         cases impossible
       have leaf : dispatcher.kind query = none := by
-        change (if ScoreTerminalTour.isInverseRead q then some true else none) = _
-        rw [ite_eq_right inverse]
+        change (if ScoreTerminalTour.usesProbe q then some true else none) = _
+        rw [ite_eq_right noProbe]
         rfl
       have native := scoredTerminal_tour_leaf_body ec e F dispatcher row replayRow
         (place ∘ Prod.fst) hcontext placeSpace forwardProc p rounds N depth hN hdepth
@@ -18464,7 +18475,7 @@ theorem scoredTerminal_bucketTally_calls :
           (((((queryEntry q, none), none), suspend z :: waiting), live), a) =
         (dispatcher.leaf (((query, projectTour (historyOf (suspend z :: waiting))), live), a)).map
           (Sum.inr ∘ Sum.inl ∘ Sum.inl ∘ Sum.inl) id at native
-      rw [reply, hotherReply z q live tallySave active inverse decode] at native
+      rw [reply, hotherReply z q live tallySave active noProbe decode] at native
       have ret : sysHere.body
           (((((queryEntry q, none), none), suspend z :: waiting), live), a) =
         (.inr (.inl (.inl (.inl (.inl (model q live).1)))), (model q live).2) := by

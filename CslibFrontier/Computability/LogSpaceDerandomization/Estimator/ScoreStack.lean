@@ -78,8 +78,8 @@ private theorem isDigitCall_space :
     ComputableInSpace (isDigitCall (K := K)) (encTourCall K) encBool
       fun q => (encTourCall K q).length := by
   let eq := SourceTour.encScoredQuery K
-  have ht := of_finite (encIn := encFinite ScoreTerminalTour.InverseProbeRequest)
-    (encB := encBool) fun (tag : ScoreTerminalTour.InverseProbeRequest) =>
+  have ht := of_finite (encIn := encFinite ScoreTerminalTour.ProbeRequest)
+    (encB := encBool) fun (tag : ScoreTerminalTour.ProbeRequest) =>
       match tag with | .guard => false | .digit => true
   refine (sumElim (budget_const (encIn := encOption encNat) false)
     (sumElim (budget_const (encIn := eq) false) ht)).of_enc_eq ?_

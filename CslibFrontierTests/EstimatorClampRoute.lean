@@ -216,7 +216,7 @@ example :
   have hguard (word : ℕ) := (ScoreStack.scoredSystem_guard_leaf id (budget_id (.refl _))
     other otherSpace (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary
     1 8 10 id (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat))
-    q [] none () (word, false)).2
+    q [] none () (word, false) rfl).2
   have hrejected := ScoreTerminalTour.inverseProbeOffset_ne_zero 95 q Nat.one_ne_zero
   have inputOf (request : ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3)) :
       (fun (_, _, i) => i) (native.par ((.inl ScoreStack.digitCall,
@@ -329,17 +329,20 @@ example :
     cases frame
     change r = .nop at hr
     subst r
-    have hn : ¬ ScoreTerminalTour.isInverseRead (ScoreTerminalTour.Request.nop :
+    have hn : ¬ ScoreTerminalTour.usesProbe (ScoreTerminalTour.Request.nop :
         ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3)) := by
-      intro hi
-      obtain ⟨_, _, _, _, he⟩ := ScoreTerminalTour.isInverseRead_iff.mp hi
-      cases he
+      decide
     simp only [hn, Nat.add_zero]
     rfl
   · intro _ r _ hr _ hi
     change r = .nop at hr
     subst r
     obtain ⟨_, _, _, _, he⟩ := ScoreTerminalTour.isInverseRead_iff.mp hi
+    cases he
+  · intro _ r _ hr _ hf
+    change r = .nop at hr
+    subst r
+    obtain ⟨_, _, _, he⟩ := ScoreTerminalTour.isForwardRead_iff.mp hf
     cases he
 
 -- A previous-pass marker survives both the tally frame and the immediate inverse request.
@@ -426,7 +429,7 @@ example :
   · have guard := ScoreStack.BucketRank.passScope_guard_leaf id (budget_id (.refl _))
       other otherSpace (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary
       1 8 10 id (budget_id (.refl _)) select selectSpace 5 previous () q [] (0, true)
-      none none (by intro _ _; rfl)
+      none none (by intro _ _; rfl) rfl
     rw [guard]
     have offset := ScoreTerminalTour.inverseProbeOffset_pending
       (κ := SourceTour.Node 3) (ι := SourceTour.Candidate 3) (t := if previous then 4 else 5)

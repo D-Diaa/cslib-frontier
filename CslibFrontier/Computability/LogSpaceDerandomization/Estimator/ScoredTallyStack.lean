@@ -34,7 +34,7 @@ noncomputable section
 namespace Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.ContributionStack.ScoreStack
 
 open Cslib.StreamArithmetic Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
-open ScoreTerminalTour (InverseProbeRequest inverseProbeCallback)
+open ScoreTerminalTour (ProbeRequest inverseProbeCallback)
 open ScoreTerminalTour.RoutedTally (encParams encOtherInput encPrecisionSelection)
 
 variable {α TPar RPar S φ β : Type} {encA : α ↪ List Bool} {encT : TPar ↪ List Bool}
@@ -195,7 +195,7 @@ private theorem probeSaved (q : ScoreQuery K) (waiting : List (replayed).Frame) 
     let params := (replayed).par ((.inl query, waiting), a)
     let probe := (replayed).proc sharedProbe
     ∀ {z : probe.Z}, probe.Saves params z child →
-      ∃ sub : InverseProbeRequest, child = .inl (.inr (.inr sub)) ∧
+      ∃ sub : ProbeRequest, child = .inl (.inr (.inr sub)) ∧
         ((replayed).encFrame (.inl query, some ⟨sharedProbe, z⟩)).length + 1 ≤
           probeAllowance place hplace other hother init hinit tally row walk N classify θ b
             precision rowContext hcontext q := by
@@ -233,7 +233,8 @@ include hplace hother init hinit tally row walk N classify θ b precision rowCon
 /-- The scored evaluator's probe guard checks the live word at the waiting request
 and restores the shared registers. -/
 theorem scoredSystem_guard_leaf (q : ScoreQuery K) (waiting : List (replayed).Frame)
-    (saved : Option (Σ k, ((replayed).proc k).Z)) (a : α) (s : ℕ × S) :
+    (saved : Option (Σ k, ((replayed).proc k).Z)) (a : α) (s : ℕ × S)
+    (hforward : ScoreTerminalTour.isForwardRead q = false) :
     let guard : StackRequest e K capacity := .inl (.inr (.inr .guard))
     (replayed).kind guard = none ∧
       (replayed).leaf (((guard, (.inl (.inr (.inl q)), saved) :: waiting), s), a) =
@@ -244,7 +245,7 @@ theorem scoredSystem_guard_leaf (q : ScoreQuery K) (waiting : List (replayed).Fr
   constructor
   · rfl
   · rw [system_tour_leaf, tourWaiting_cons,
-      ScoreTerminalTour.RoutedTally.systemWithReplay_probe_leaf]
+      ScoreTerminalTour.RoutedTally.systemWithReplay_probe_leaf (hforward := hforward)]
     rfl
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
@@ -322,7 +323,7 @@ theorem scoredSystem_probe_calls
     rfl
   have hsaves (z : (evaluator.proc tag).Z) (child : StackRequest e K capacity)
       (hs : (evaluator.proc tag).Saves params z child) :
-      ∃ sub : InverseProbeRequest, child = .inl (.inr (.inr sub)) ∧
+      ∃ sub : ProbeRequest, child = .inl (.inr (.inr sub)) ∧
         (evaluator.encFrame (request, some ⟨tag, z⟩)).length + 1 ≤ allowance := by
     exact probeSaved place hplace other hother init hinit tally row walk N classify θ b precision
       rowContext hcontext select hselect q waiting a child hs
@@ -357,7 +358,7 @@ theorem scoredSystem_probe_calls
     | guard =>
       obtain ⟨hk, hleaf⟩ := scoredSystem_guard_leaf place hplace other hother init hinit tally
         row walk N classify θ b precision rowContext hcontext select hselect q waiting
-        (some ⟨tag, z⟩) a s
+        (some ⟨tag, z⟩) a s rfl
       refine ⟨⟨rfl, ?_⟩, 0, by omega, ?_⟩
       · by_cases he : enabled
         · exact Or.inl he
@@ -410,10 +411,10 @@ theorem scoredSystem_query_calls
     let result := ScoreTerminalTour.reply motion t read motionReply q s
     let allowance := probeAllowance place hplace other hother init hinit tally row walk N
       classify θ b precision rowContext hcontext q
-    let fuel := if ScoreTerminalTour.isInverseRead q then allowance + digitFuel else 0
+    let fuel := if ScoreTerminalTour.usesProbe q then allowance + digitFuel else 0
     ((replayed).encFrame (request, none)).length ≤ W →
     fuel ≤ W →
-    (ScoreTerminalTour.isInverseRead q = false →
+    (ScoreTerminalTour.usesProbe q = false →
       other (selectedParams a waiting, q, s) = result) →
     (ScoreTerminalTour.isInverseRead q →
       (ScoreTerminalTour.inverseProbeOffset t q s.1).isSome →
@@ -421,16 +422,23 @@ theorem scoredSystem_query_calls
         Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W
           ((request, saved) :: waiting) (((.inl digitCall, none), none), s)
           digitFuel (.inl (.inr (inverseProbeCallback t q read .digit s).1), s)) →
+    (ScoreTerminalTour.isForwardRead q →
+      Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W waiting
+        (((request, none), none), s) fuel (.inl (.inl result.1), result.2)) →
     Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W waiting
       (((request, none), none), s) fuel (.inl (.inl result.1), result.2) := by
-  intro request t result allowance fuel hentry hW hother_eq hdigit
-  by_cases h : ScoreTerminalTour.isInverseRead q
-  · have hf : fuel = allowance + digitFuel := ite_eq_left h
+  intro request t result allowance fuel hentry hW hother_eq hdigit hforward
+  by_cases h : ScoreTerminalTour.usesProbe q
+  · by_cases hfwd : ScoreTerminalTour.isForwardRead q
+    · exact hforward hfwd
+    have hinv : ScoreTerminalTour.isInverseRead q := by
+      simpa [ScoreTerminalTour.usesProbe, Bool.eq_false_iff.mpr hfwd] using h
+    have hf : fuel = allowance + digitFuel := ite_eq_left h
     rw [hf] at hW ⊢
-    obtain ⟨origin, i, w, d, rfl⟩ := ScoreTerminalTour.isInverseRead_iff.mp h
+    obtain ⟨origin, i, w, d, rfl⟩ := ScoreTerminalTour.isInverseRead_iff.mp hinv
     exact scoredSystem_probe_calls place hplace other hother init hinit tally row walk N
       classify θ b precision rowContext hcontext select hselect motion motionReply read
-      origin i w d a s waiting digitFuel W hstate hentryGuard hentry hW (hdigit h)
+      origin i w d a s waiting digitFuel W hstate hentryGuard hentry hW (hdigit hinv)
   · have hn := Bool.eq_false_iff.mpr h
     have hf : fuel = 0 := ite_eq_right h
     rw [hf]
@@ -445,7 +453,7 @@ theorem scoredSystem_query_calls
         cases he
       rw [system_tour_kind _ _ _ _ _ _ _ _ _ _ _ _ _ hne]
       have dispatch : (replayedTally).kind (.inr (.inl q)) =
-          if ScoreTerminalTour.isInverseRead q then
+          if ScoreTerminalTour.usesProbe q then
             some (baseProbe) else none := by
         exact ScoreTerminalTour.RoutedTally.system_query_kind
           (readAt := zeroRead) (other := otherLeaf)
@@ -585,10 +593,10 @@ theorem scoredSystem_tally_calls
     let allowance := probeAllowance place hplace other hother init hinit tally row walk N
       classify θ b precision rowContext hcontext
     let childFuel := fun q live =>
-      if ScoreTerminalTour.isInverseRead q then allowance q + digitFuel q live else 0
+      if ScoreTerminalTour.usesProbe q then allowance q + digitFuel q live else 0
     tally.RunsTo p semantic (tally.start p, none) s out →
     (∀ z q live, tally.Saves p z q → Inv live → Inv (semantic q live).2) →
-    (∀ z q live, tally.Saves p z q → ScoreTerminalTour.isInverseRead q = false →
+    (∀ z q live, tally.Saves p z q → ScoreTerminalTour.usesProbe q = false →
       Inv live → other (p, q, live) = semantic q live) →
     (∀ z q, tally.Saves p z q →
       ((replayed).encFrame (.inl (.inr (.inl q)), none)).length ≤ W) →
@@ -601,9 +609,13 @@ theorem scoredSystem_tally_calls
           ((.inl (.inr (.inl q)), saved) :: suspend z :: waiting)
           (((.inl digitCall, none), none), live) (digitFuel q live)
           (.inl (.inr (inverseProbeCallback t q read .digit live).1), live)) →
+    (∀ z q live, tally.Saves p z q → Inv live → ScoreTerminalTour.isForwardRead q →
+      Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W
+        (suspend z :: waiting) (((.inl (.inr (.inl q)), none), none), live)
+        (childFuel q live) (.inl (.inl (semantic q live).1), (semantic q live).2)) →
     Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W waiting
       (((.inl (.inl none), none), none), s) n (.inl (.inl out.1), out.2) := by
-  intro p t semantic suspend allowance childFuel hraw hinv hleaf hqueries hbudget hdigit
+  intro p t semantic suspend allowance childFuel hraw hinv hleaf hqueries hbudget hdigit hforward
   refine replay_tally_calls place hplace other hother init hinit tally row walk N classify θ b
     precision rowContext hcontext select hselect a p
     waiting s out W n Inv semantic
@@ -624,6 +636,7 @@ theorem scoredSystem_tally_calls
   rw [hp] at child
   exact child (hqueries frame q hsrc) (by change childFuel q live ≤ W; omega)
     (fun hn => hleaf frame q live hsrc hn hlive) (hdigit frame q live hsrc hlive)
+    (hforward frame q live hsrc hlive)
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
 /-- The selected digit replays the immediate probe request, using the same row
@@ -823,7 +836,7 @@ include hplace hother init hinit row walk N classify θ b precision rowContext h
 /-- Both suspended frames on the common stack are paid for by the relative
 offset and the carried probe request. The digit procedure keeps the full
 absolute-place budget and any additional structural allowance. -/
-theorem scoredSystem_inverse_read_charges
+theorem scoredSystem_digit_read_charges
     (hview : ComputableInSpace
       (fun (p, f, o) =>
         (ScoreTerminalTour.tour (motionFamily p) (place p) (score p)).act (cap p) f o)
@@ -838,7 +851,7 @@ theorem scoredSystem_inverse_read_charges
       (ScoreTerminalTour.Candidate (SourceTour.Candidate K))}
     (hs : (ScoreTerminalTour.tour (motionFamily p) (place p) (score p)).toControl.Saves
       (ScoreTerminalTour.Legal (motionFamily p) (place p) (valid p)) (cap p) f q)
-    (hd : ScoreTerminalTour.inverseProbeOffset (place p) q word = some (origin, i))
+    (hd : ScoreTerminalTour.digitOffset (place p) q word = some (origin, i))
     (hD : 660 ≤ D) :
     let z := ScoreTerminalTour.tallyState motionFamily score place cap valid target
       hcap htarget hview f
@@ -859,7 +872,7 @@ theorem scoredSystem_inverse_read_charges
   intro z tf pf j probeFuel overhead
   let carry := 2 * (encTourCall K (.inr (.inl q))).length + 7
   have hc : probeFuel = carry + overhead := rfl
-  obtain ⟨hw, ht, hp⟩ := ScoreTerminalTour.RoutedTally.inverse_read_charges
+  obtain ⟨hw, ht, hp⟩ := ScoreTerminalTour.RoutedTally.digit_read_charges
     (motion := motionFamily) (readAt := zeroRead) (other := otherLeaf)
     hplace (budget_const zeroDig) (otherLeaf_space other hother) (init := init) hinit
     cap valid score target hcap htarget hview hs hd hD
@@ -1047,7 +1060,7 @@ private def scoredTally : StackRequest e K capacity → Bool
 private theorem scoredTally_space (e : NumExpr RowOutputInput) (K capacity : ℕ) :
     ComputableInSpace (scoredTally (e := e) (K := K) (capacity := capacity))
       (encRequest e K capacity) encBool fun r => (encRequest e K capacity r).length := by
-  let other := encSum (SourceTour.encScoredQuery K) (encFinite InverseProbeRequest)
+  let other := encSum (SourceTour.encScoredQuery K) (encFinite ProbeRequest)
   have tour := sumElim
     (optionElim (encA := encNat) (encE := encBool) true (budget_const false))
     (budget_const (encIn := other) false)
@@ -1062,7 +1075,7 @@ private def scoredKeep : StackRequest e K capacity → Bool
 private theorem scoredKeep_space (e : NumExpr RowOutputInput) (K capacity : ℕ) :
     ComputableInSpace (scoredKeep (e := e) (K := K) (capacity := capacity))
       (encRequest e K capacity) encBool fun r => (encRequest e K capacity r).length := by
-  let other := encSum (SourceTour.encScoredQuery K) (encFinite InverseProbeRequest)
+  let other := encSum (SourceTour.encScoredQuery K) (encFinite ProbeRequest)
   have tour := sumElim
     (optionElim (encA := encNat) (encE := encBool) true (budget_const false))
     (budget_const (encIn := other) true)
@@ -1397,7 +1410,8 @@ theorem passScope_digit_input (t : ℕ) (previous : Bool) (a : α) (q : ScoreQue
 theorem passScope_guard_leaf (t : ℕ) (previous : Bool) (a : α) (q : ScoreQuery K)
     (waiting : List (replayed).Frame) (s : ℕ × S)
     (probeSaved tallySaved : Option (Σ k, ((replayed).proc k).Z))
-    (hplaceSelected : ∀ params u, place (select (params, some u)) = u) :
+    (hplaceSelected : ∀ params u, place (select (params, some u)) = u)
+    (hforward : ScoreTerminalTour.isForwardRead q = false) :
     let marker : (replayed).Frame := (passScope e K capacity t previous, none)
     let parent : (replayed).Frame := (.inl (.inr (.inl q)), probeSaved)
     let root : (replayed).Frame := (.inl (.inl none), tallySaved)
@@ -1407,7 +1421,7 @@ theorem passScope_guard_leaf (t : ℕ) (previous : Bool) (a : α) (q : ScoreQuer
   intro marker parent root
   have checked := (scoredSystem_guard_leaf place hplace other hother init hinit tally row walk N
     classify θ b precision rowContext hcontext select hselect q (root :: marker :: waiting)
-    probeSaved a s).2
+    probeSaved a s hforward).2
   have hp := passScope_suspendedParams place hplace other hother init hinit tally row walk N
     classify θ b precision rowContext hcontext select hselect t previous a waiting tallySaved
   rw [hp, hplaceSelected] at checked
@@ -2459,14 +2473,14 @@ theorem replay_rank_tally_calls (k t : ℕ) (cap : α → ℕ)
     let allowance := probeAllowance place hplace other hother init hinit tally row walk N
       classify θ b precision rowContext hcontext
     let childFuel q live :=
-      if ScoreTerminalTour.isInverseRead q then allowance q + digitFuel q live else 0
+      if ScoreTerminalTour.usesProbe q then allowance q + digitFuel q live else 0
     tally.RunsTo params semantic (tally.start params, none) s out →
     ((replayed).encFrame (.inl (.inl none), none)).length ≤ W →
     ((replayed).encFrame (.inl (.inr (.inr .guard)), none)).length ≤ W →
     n ≤ W →
     (∀ live, Inv live → (encPair encNat encS live).length ≤ W) →
     (∀ z q live, tally.Saves params z q → Inv live → Inv (semantic q live).2) →
-    (∀ z q live, tally.Saves params z q → ScoreTerminalTour.isInverseRead q = false →
+    (∀ z q live, tally.Saves params z q → ScoreTerminalTour.usesProbe q = false →
       Inv live → other (params, q, live) = semantic q live) →
     (∀ z q, tally.Saves params z q →
       ((replayed).encFrame (.inl (.inr (.inl q)), none)).length ≤ W) →
@@ -2479,6 +2493,10 @@ theorem replay_rank_tally_calls (k t : ℕ) (cap : α → ℕ)
           ((.inl (.inr (.inl q)), saved) :: suspend z :: history)
           (((.inl digitCall, none), none), live) (digitFuel q live)
           (.inl (.inr (inverseProbeCallback t q read .digit live).1), live)) →
+    (∀ z q live, tally.Saves params z q → Inv live → ScoreTerminalTour.isForwardRead q →
+      Calls (replayed).body (replayed).encFrame (encPair encNat encS) a W
+        (suspend z :: history) (((.inl (.inr (.inl q)), none), none), live)
+        (childFuel q live) (.inl (.inl (semantic q live).1), (semantic q live).2)) →
     Inv s → scale * (W + 1) ≤ W' → (ranked.encFrame pass).length ≤ W' →
     (ranked.encFrame pass).length + 1 + scale * n ≤ fuel →
     (encPair encNat encS s).length ≤ W' → (encPair encNat encS out.2).length ≤ W' →
@@ -2486,7 +2504,7 @@ theorem replay_rank_tally_calls (k t : ℕ) (cap : α → ℕ)
       (((pass.1, none), none), s) fuel
       (out.map (Sum.inr ∘ Sum.inr ∘ Sum.inl ∘ Sum.inl) id) := by
   intro ranked pass root u marker history params scale t' semantic suspend allowance childFuel
-    run hentry hguard hn hstate hinv hleaf hqueries hbudget hdigit hs
+    run hentry hguard hn hstate hinv hleaf hqueries hbudget hdigit hforward hs
     hsize hframe hcharge hlive hrest
   have layout := system_tally_parameters (replayed) k cap hcap t previous a waiting saved
   have selected := replay_pass_tally_parameters place hplace other hother init hinit tally row
@@ -2504,7 +2522,7 @@ theorem replay_rank_tally_calls (k t : ℕ) (cap : α → ℕ)
     history n W Inv digitFuel hs hn hstate hentry hguard
   dsimp only at baseCall
   rw [hp] at baseCall
-  have baseRun := baseCall run hinv hleaf hqueries hbudget hdigit
+  have baseRun := baseCall run hinv hleaf hqueries hbudget hdigit hforward
   obtain ⟨markers, par, leaf⟩ := replay_transport place hplace other hother init hinit tally row
     walk N classify θ b precision rowContext hcontext select hselect a
   have trace : scoredHistory (replayed) k cap hcap a (pass :: root :: waiting) = history := by
