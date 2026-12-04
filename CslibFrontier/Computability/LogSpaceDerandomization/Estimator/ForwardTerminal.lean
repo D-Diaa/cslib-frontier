@@ -1180,6 +1180,14 @@ def Context.terminalRead (p : EstimatorParams) (rounds N : ℕ)
   q.terminalChild (Desc.ofNat m N r.slack r.query.ordinal) {p with roof := c.roof}
     r.task rounds N r.query.budget r.slack c.modulus r.environment
 
+/-- A reconstructed terminal child selects one of the descriptor's `N` ports. -/
+theorem Context.terminalRead_port_lt (p : EstimatorParams) (rounds N : ℕ) {c : Context m}
+    {q : DescriptorTerminal.Request K} {call : Desc.TerminalReadCall m} (hN : 0 < N)
+    (read : c.terminalRead p rounds N q = some call) : call.row.port < N := by
+  obtain ⟨row, _, child⟩ := Option.bind_eq_some_iff.mp read
+  exact Desc.terminalReadCall_port_lt _ _ _ rounds N _ _ _ _ hN
+    (q.terminalChild_eq_some _ _ _ rounds N _ _ _ _ child)
+
 /-- The enclosing terminal map is present at a delegated read and is absent on a
 transparent call, such as a delegation into a preceding list. -/
 def Context.endpointCheck (p : EstimatorParams) (rounds N : ℕ)
@@ -1729,9 +1737,7 @@ private theorem Context.ordinalBound_step (p : EstimatorParams) (rounds N width 
             rw [Desc.firstRowCall_port _ _ _ rounds N _ _ _ _
               (Desc.productLeftCall_eq_some _ _ _ rounds N _ _ _ _ h)]
             exact Nat.mod_lt _ hN
-          · simp only [terminalRead, ht, bind, Option.bind_some] at h
-            exact Desc.terminalReadCall_port_lt _ _ _ rounds N _ _ _ _ hN
-              (q.terminalChild_eq_some _ _ _ rounds N _ _ _ _ h)
+          · exact Context.terminalRead_port_lt p rounds N hN h
         exact (length_encNat_mono hp.le).trans hport
     · exact hc
 
@@ -3139,6 +3145,23 @@ stored with its first completion at the head. -/
 def TerminalFrame.replay (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
     (frames : List TerminalFrame) : Option (Context m) :=
   frames.foldr (replayStep p rounds N) (some root)
+
+/-- A nonempty terminal trail enters a child at an ordinal below `N`. -/
+theorem TerminalFrame.replay_ordinal_lt (p : EstimatorParams) (rounds N : ℕ)
+    {root owner : Context m} {f : TerminalFrame} {older : List TerminalFrame}
+    {q : KeptVisitInput} (hN : 0 < N)
+    (replayed : replay p rounds N root (f :: older) = some owner) (query : owner.query = some q) :
+    q.ordinal < N := by
+  change replayStep p rounds N f (replay p rounds N root older) = some owner at replayed
+  obtain ⟨parent, _, child⟩ := Option.bind_eq_some_iff.mp replayed
+  obtain ⟨call, read, result⟩ := Option.bind_eq_some_iff.mp child
+  have row : owner.row = some (Row.ofCall call.row) :=
+    (congrArg Context.row (Option.some.inj result)).symm
+  obtain rfl := Option.some.inj (query.symm.trans (Context.query_of_row row))
+  unfold TerminalFrame.read at read
+  obtain ⟨target, _, visited⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨kind, _, accepted⟩ := Option.bind_eq_some_iff.mp visited
+  exact Context.terminalRead_port_lt (K := 0) p rounds N hN accepted
 
 private def TerminalFrame.waitingRequests (K m : ℕ) (f : TerminalFrame)
     (tail : List (Request K)) : List (Request K) :=
