@@ -352,23 +352,25 @@ example :
         fun x => (encPair encNat (encOption encNat) x).length :=
       (optionElimSnd (budget_id (enc := encNat) (.refl _)) (snd encNat encNat)).of_enc_eq
         (by rintro ⟨_, _ | _⟩ <;> rfl)
-    let rank := ScoreStack.BucketRank.scoredWithBucketRank id (budget_id (.refl _))
-      other otherSpace (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary
-      1 8 10 id (budget_id (.refl _)) select selectSpace 2 (fun _ => 7) (budget_const 7)
+    let base := ScoreStack.scoredSystemWithReplay id (budget_id (.refl _)) other otherSpace
+      (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary 1 8 10 id
+      (budget_id (.refl _)) select selectSpace
+    let rank := ScoreStack.BucketRank.system base 2 (fun _ => 7) (budget_const 7)
     let owner : rank.Frame := (.inr (.inl 5), none)
     ∀ previous : Bool,
       let seed : ScoreStack.BucketRank.StackCall expr 3 3 := .inr (.inr (previous, .inl .seed))
-      let tally : ScoreStack.BucketRank.StackCall expr 3 3 :=
-        .inr (.inr (previous, .inr (.inl (.inl none))))
+      let tally : ScoreStack.BucketRank.StackCall expr 3 3 := .inl (.inl (.inl none))
+      let pass := ScoreStack.BucketRank.passFrame base 2 (fun _ => 7) (budget_const 7) previous
+      rank.body (((((pass.1, none), none), [owner]), 99, true), ()) =
+        (.inl (pass, (tally, none)), 99, true) ∧
       rank.leaf ((((seed, [owner]), 99, true), ())) =
         (.inr (.inl (.positive true)), if previous then 16 else 32, true) ∧
-      (fun (((place, _), _, _), _) => place) (rank.par ((tally, [owner]), ())) =
+      (fun (((place, _), _, _), _) => place) (rank.par ((tally, [pass, owner]), ())) =
         if previous then 4 else 5 := by
-  intro expr row raw other otherSpace select selectSpace rank owner previous seed tally
-  let base := ScoreStack.scoredSystemWithReplay id (budget_id (.refl _)) other otherSpace
-    (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary 1 8 10 id
-    (budget_id (.refl _)) select selectSpace
-  constructor
+  intro expr row raw other otherSpace select selectSpace base rank owner previous seed tally pass
+  refine ⟨?_, ?_, ?_⟩
+  · exact ScoreStack.BucketRank.system_pass_request base 2 (fun _ => 7) (budget_const 7)
+      () previous [owner] (99, true)
   · have read := ScoreStack.BucketRank.system_word_leaf base 2 (fun _ => 7) (budget_const 7)
       5 previous .seed () 99 true [] none
     rw [read]
@@ -380,6 +382,9 @@ example :
     have h := ScoreStack.BucketRank.passScope_tally_parameters id (budget_id (.refl _)) other
       otherSpace (fun _ : Unit => 95) (budget_const 95) raw row 0 1 .auxiliary
       1 8 10 id (budget_id (.refl _)) select selectSpace 5 previous () []
-    exact place.trans ((congrArg Prod.fst h).trans (by cases previous <;> rfl))
+    have selected : select (95, some (if previous then 5 - 1 else 5)) =
+        (if previous then 4 else 5) := by
+      cases previous <;> rfl
+    exact place.trans ((congrArg Prod.fst h).trans selected)
 
 end ScoreStackChecks

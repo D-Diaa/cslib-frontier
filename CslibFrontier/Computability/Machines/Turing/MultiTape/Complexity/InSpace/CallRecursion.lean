@@ -78,14 +78,16 @@ theorem weaken_budget (h : Calls body encF encS a W l c n r AnswerOk) {n' : ℕ}
 
 /-- Lift a call run through consistent translations of frames, answers, and state.
 The waiting stacks may use different representations if pushing translated frames
-preserves their relation. A uniform factor bounds the cost of each translated frame
-including its delimiter. -/
-theorem map {φ' β' σ' : Type}
+preserves their relation at each request that actually saves it. A uniform factor bounds the
+cost of each translated frame including its delimiter. -/
+theorem map_of_call {φ' β' σ' : Type}
     {body' : (((φ' × Option β') × List φ') × σ') × α → ((φ' × φ') ⊕ β') × σ'}
     {encF' : φ' ↪ List Bool} {encS' : σ' ↪ List Bool} {W' D : ℕ}
     (frame : φ → φ') (answer : β → β') (state : σ → σ')
     (Related : List φ → List φ' → Prop)
-    (hpush : ∀ {l l'}, Related l l' → ∀ f, Related (f :: l) (frame f :: l'))
+    (hpush : ∀ {l l' c s saved child s'}, Related l l' →
+      body (((c, l), s), a) = (.inl (saved, child), s') →
+      Related (saved :: l) (frame saved :: l'))
     (hstep : ∀ {l l'}, Related l l' → ∀ (c : φ × Option β) s,
       body' ((((frame c.1, c.2.map answer), l'), state s), a) =
         (body (((c, l), s), a)).map (Sum.map (Prod.map frame frame) answer) state)
@@ -111,10 +113,35 @@ theorem map {φ' β' σ' : Type}
     rw [Nat.mul_add] at hpaid
     refine .call ((hstep htail _ _).trans (congrArg
       (fun r => r.map (Sum.map (Prod.map frame frame) answer) state) hb))
-      (fits _ hf) (hstate _ hs) (ih₁ hanswer (hpush htail saved)) (ih₂ hanswer htail) ?_
+      (fits _ hf) (hstate _ hs) (ih₁ hanswer (hpush htail hb)) (ih₂ hanswer htail) ?_
       (Nat.mul_le_mul_left D hn₂)
     have hcost := hsize saved
     omega
+
+/-- Lift a call run through consistent translations of frames, answers, and state.
+The waiting stacks may use different representations if pushing translated frames
+preserves their relation. A uniform factor bounds the cost of each translated frame
+including its delimiter. -/
+theorem map {φ' β' σ' : Type}
+    {body' : (((φ' × Option β') × List φ') × σ') × α → ((φ' × φ') ⊕ β') × σ'}
+    {encF' : φ' ↪ List Bool} {encS' : σ' ↪ List Bool} {W' D : ℕ}
+    (frame : φ → φ') (answer : β → β') (state : σ → σ')
+    (Related : List φ → List φ' → Prop)
+    (hpush : ∀ {l l'}, Related l l' → ∀ f, Related (f :: l) (frame f :: l'))
+    (hstep : ∀ {l l'}, Related l l' → ∀ (c : φ × Option β) s,
+      body' ((((frame c.1, c.2.map answer), l'), state s), a) =
+        (body (((c, l), s), a)).map (Sum.map (Prod.map frame frame) answer) state)
+    (hsize : ∀ f, (encF' (frame f)).length + 1 ≤ D * ((encF f).length + 1))
+    (hW : D * (W + 1) ≤ W')
+    (hstate : ∀ s, (encS s).length ≤ W → (encS' (state s)).length ≤ W')
+    {AnswerOk' : β' → Prop} (hanswer : ∀ b, AnswerOk b → AnswerOk' (answer b))
+    (h : Calls body encF encS a W l c n r AnswerOk)
+    {tail : List φ'} (htail : Related l tail) :
+    Calls body' encF' encS' a W' tail
+      (c.map (Prod.map frame (Option.map answer)) state) (D * n)
+      (r.map answer state) AnswerOk' :=
+  h.map_of_call frame answer state Related (fun related _ => hpush related _)
+    hstep hsize hW hstate hanswer htail
 
 private theorem runs {A : ℕ} {T : (((φ × Option β) × List φ) × σ) × α → ℕ} {b N : ℕ}
     (hT : ∀ q, T (q, a) = (encPair (encPair (encPair encF (encOption encB)) (encList encF))

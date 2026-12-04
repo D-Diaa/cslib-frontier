@@ -349,6 +349,44 @@ def system :
 local notation "sys" => system tally row walk N classify θ b precision rowContext place
   hcontext hplace
 
+/-- The scored dispatcher reconstructs both subsystems from their requests. Suspended local
+states can be erased without changing the reconstructed parameters or the leaf reply. -/
+theorem system_erase_saved (q : StackRequest e K capacity) (waiting : List (sys).Frame)
+    (a : α) :
+    let erased := waiting.map fun f => ((f.1, none) : (sys).Frame)
+    (sys).par ((q, erased), a) = (sys).par ((q, waiting), a) ∧
+      ∀ s, (sys).leaf ((((q, erased), s), a)) = (sys).leaf ((((q, waiting), s), a)) := by
+  intro erased
+  let erase (f : (sys).Frame) : (sys).Frame := (f.1, none)
+  have ht : tallyTrace (m := m) tally row walk N classify θ b precision (q, erased) =
+      tallyTrace (m := m) tally row walk N classify θ b precision (q, waiting) := by
+    let project (f : (sys).Frame) : Option tally.Frame :=
+      (tourPart f.1).map (·, none)
+    exact congrArg (fun l => ((tourPart q).getD (.inl none), l))
+      (List.filterMap_map (f := erase) (g := project) (l := waiting))
+  have hr : rowTrace (m := m) tally row walk N classify θ b precision (q, erased) =
+      rowTrace (m := m) tally row walk N classify θ b precision (q, waiting) := by
+    let project (f : (sys).Frame) : Option row.Frame :=
+      (rowPart f.1).map (·, none)
+    exact congrArg (fun l => ((rowPart q).getD rowIdle, l))
+      (List.filterMap_map (f := erase) (g := project) (l := waiting))
+  have hq : waitingScore (m := m) tally row walk N classify θ b precision (q, erased) =
+      waitingScore (m := m) tally row walk N classify θ b precision (q, waiting) := by
+    have head := List.headD_map (f := fun f : (sys).Frame => ((f.1, none) : (sys).Frame))
+      (l := waiting) (a := (.inl (.inl none), none))
+    exact congrArg (fun f => ScoreTerminalTour.RoutedTally.scoreRequest
+      ((tourPart f.1).getD (.inl none))) head
+  constructor
+  · change parameters tally row walk N classify θ b precision rowContext place ((q, erased), a) =
+      parameters tally row walk N classify θ b precision rowContext place ((q, waiting), a)
+    unfold parameters
+    rw [ht, hr, hq]
+  · intro s
+    rcases q with q | (_ | q)
+    · exact congrArg (fun tr => (tally.leaf ((tr, s), a)).map Sum.inl id) ht
+    · rfl
+    · exact congrArg (fun tr => (row.leaf ((tr, s.2), a)).map Sum.inr (s.1, ·)) hr
+
 /-- Score and tally callbacks leave the idle row replay to the ordinary row
 controller. Each tagged scope request projects to that controller unchanged. -/
 theorem system_scopeReplay (p : EstimatorParams) (rounds : ℕ)

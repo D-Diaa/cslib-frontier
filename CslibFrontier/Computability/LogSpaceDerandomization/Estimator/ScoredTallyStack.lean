@@ -1163,29 +1163,24 @@ private theorem reenter_growth (s : Scope) (q : StackCall e K capacity) :
 
 private def projected (q : StackCall e K capacity) : Option (StackRequest e K capacity) :=
   match q with
-  | .inl r | .inr (.inr (_, .inr r)) =>
-    match r with
-    | .inl (.inl (some _)) => none
-    | _ => some r
-  | _ => none
+  | .inl (.inl (.inl (some _))) => none
+  | .inl r => some r
+  | .inr _ => none
 
 private theorem projected_space (e : NumExpr RowOutputInput) (K capacity : ℕ) :
     ComputableInSpace (projected (e := e) (K := K) (capacity := capacity))
       (encStackCall e K capacity) (encOption (encRequest e K capacity))
       fun q => (encStackCall e K capacity q).length := by
   let eq := encRequest e K capacity
-  let ea := encSum encUnit (RowOutputStack.encRequest e capacity)
   have test : ComputableInSpace (fun q : StackRequest e K capacity =>
       match q with | .inl (.inl t) => t.isSome | _ => false) eq encBool fun q => (eq q).length := by
     refine (sumElim (sumElim (budget_optionIsSome (budget_id (enc := encOption encNat) (.refl _)))
-      (budget_const false)) (budget_const (encIn := ea) false)).of_enc_eq ?_
+      (budget_const false)) (budget_const false)).of_enc_eq ?_
     rintro ((p | q) | w) <;> rfl
   have source := budget_ite test (budget_const (encB := encOption eq) none)
     (budget_optionSome (budget_id (enc := eq) (.refl _)))
-  let inner := encSum (encFinite ScoreBucketProc.Request) eq
-  refine (sumElim source (sumElim (budget_const (encIn := encNat) none)
-    (budget_comp_linear (sumElim (budget_const none) source) (snd encBool inner)))).of_enc_eq ?_
-  rintro ((((_ | _) | _) | _) | (_ | ⟨_, _ | (((_ | _) | _) | _)⟩)) <;> rfl
+  refine (sumElim source (budget_const none)).of_enc_eq ?_
+  rintro ((((_ | _) | _) | _) | _) <;> rfl
 
 private def localCommand : StackCall e K capacity → Option (Bool × ScoreBucketProc.Request)
   | .inr (.inr (previous, .inl command)) => some (previous, command)
@@ -1212,30 +1207,35 @@ variable {PPar : Type} {encP : PPar ↪ List Bool}
 /-- Frame the ordinary scored parameters before the selected rank's binary output place. -/
 abbrev encStackPar (encP : PPar ↪ List Bool) := encPair encP encNat
 
-private def stackKind : StackCall e K capacity → Option (P.κ ⊕ Unit)
+private def stackKind : StackCall e K capacity → Option (P.κ ⊕ Bool)
   | .inl r => (P.kind r).map .inl
-  | .inr (.inl _) => some (.inr ())
-  | .inr (.inr (_, .inl _)) => none
-  | .inr (.inr (_, .inr r)) => (P.kind r).map .inl
+  | .inr (.inl _) => some (.inr false)
+  | .inr (.inr (_, .inr (.inl (.inl none)))) => some (.inr true)
+  | .inr (.inr _) => none
 
 private theorem stackKind_space :
     let _ := P.finite
     let eq := encStackCall e K capacity
-    ComputableInSpace (stackKind P) eq (encOption (encFinite (P.κ ⊕ Unit)))
+    ComputableInSpace (stackKind P) eq (encOption (encFinite (P.κ ⊕ Bool)))
       fun q => (eq q).length := by
   let _ := P.finite
-  intro eq
-  let result := encOption (encFinite (P.κ ⊕ Unit))
+  intro _ eq
+  let result := encOption (encFinite (P.κ ⊕ Bool))
   let source := encSum (encFinite ScoreBucketProc.Request) (encRequest e K capacity)
   have ordinary := budget_comp_linear (optionElim (encE := result) none
     (of_finite (some ∘ Sum.inl))) P.kind_space
-  refine (sumElim ordinary (sumElim (budget_const (some (.inr ())))
-    (budget_comp_linear (sumElim (budget_const none) ordinary) (snd encBool source)))).of_enc_eq ?_
-  rintro (r | (t | ⟨prev, _ | r⟩))
+  have tour := sumElim
+    (optionElim (encA := encNat) (encE := result) (some (.inr true)) (budget_const none))
+    (budget_const (encIn := encSum (SourceTour.encScoredQuery K)
+      (encFinite InverseProbeRequest)) none)
+  have tally := sumElim tour
+    (budget_const (encIn := RowOutputStack.encInverseScoreRequest e capacity) none)
+  have route := sumElim (budget_const (encIn := encFinite ScoreBucketProc.Request) none) tally
+  refine (sumElim ordinary (sumElim (budget_const (encIn := encNat) (some (.inr false)))
+    (budget_comp_linear route (snd encBool source)))).of_enc_eq ?_
+  rintro (r | (t | ⟨prev, _ | (((_ | _) | _) | _)⟩))
   · cases h : P.kind r <;> simp [stackKind, h, result]
-  · rfl
-  · rfl
-  · cases h : P.kind r <;> simp [stackKind, h, result]
+  all_goals rfl
 
 private def ordinaryReply : Reply K capacity k → Option (ScoredReply K capacity)
   | .inr (.inr r) => some r
@@ -1249,7 +1249,7 @@ private theorem ordinaryReply_space :
       (budget_optionSome (budget_id (.refl _))))).of_enc_eq fun q => by
         rcases q with _ | _ | _ <;> rfl
 
-private def stackController : P.κ ⊕ Unit →
+private def stackController : P.κ ⊕ Bool →
     RawProc (encStackPar encP) (encStackCall e K capacity)
       (encReply K capacity k) (encReply K capacity k)
   | .inl tag =>
@@ -1257,16 +1257,19 @@ private def stackController : P.κ ⊕ Unit →
     let proc := proc.mapAnswers (ordinaryReply k) (Sum.inr ∘ Sum.inr) (ordinaryReply_space k)
       (budget_sumInr (budget_sumInr (budget_id (.refl _))))
     proc.mapAsk (Sum.inl ∘ Prod.snd) (budget_sumInl (snd _ _))
-  | .inr _ =>
+  | .inr false =>
     let proc := (controller e K capacity k).comap (fun x => decide (x.2 = 0))
       (budget_natEq (snd encP encNat) (budget_const 0))
     proc.mapAsk (Sum.inr ∘ Sum.inr ∘ Prod.snd) (budget_sumInr (budget_sumInr (snd _ _)))
+  | .inr true =>
+    (Proc.ask (fun _ => (.inl (.inl (.inl none)) : StackCall e K capacity)) Prod.snd
+      (budget_const _) (snd (encStackPar encP) (encReply K capacity k))).raw
 
 private abbrev Saved := Option (Σ kind, (stackController P k kind).Z)
 
 private abbrev encSaved : Saved P k ↪ List Bool :=
   let _ := P.finite
-  encOption (encSigma (encFinite (P.κ ⊕ Unit)) fun kind => (stackController P k kind).enc)
+  encOption (encSigma (encFinite (P.κ ⊕ Bool)) fun kind => (stackController P k kind).enc)
 
 private abbrev Frame := StackCall e K capacity × Saved P k
 
@@ -1275,15 +1278,29 @@ private abbrev encTrace :=
 
 private def idle : StackRequest e K capacity := .inl (.inl none)
 
+private def ordinaryActive : StackCall e K capacity → StackRequest e K capacity
+  | .inl q => q
+  | .inr _ => idle
+
 private def ordinaryTrace (trace : StackCall e K capacity × List (Frame P k)) :
     StackRequest e K capacity × List P.Frame :=
-  ((projected trace.1).getD idle, trace.2.filterMap fun f => (projected f.1).map (·, none))
+  (ordinaryActive trace.1, trace.2.filterMap fun f => (projected f.1).map (·, none))
 
 private theorem ordinaryTrace_space :
     ComputableInSpace (ordinaryTrace P k) (encTrace P k)
       (ProcSystem.encRequestStack (encRequest e K capacity) (encOption P.encZ))
-      fun trace => (encTrace P k trace).length :=
-  ProcSystem.projectRequests_space projected idle none (projected_space e K capacity)
+      fun trace => (encTrace P k trace).length := by
+  have active := sumElim
+    (budget_id (enc := encRequest e K capacity) (.refl _))
+    (budget_const (encIn := encSum encNat (encCall e K capacity)) idle)
+  have active' : ComputableInSpace ordinaryActive (encStackCall e K capacity)
+      (encRequest e K capacity) fun q => (encStackCall e K capacity q).length :=
+    active.of_enc_eq (by rintro (q | q) <;> rfl)
+  have project := ProcSystem.projectRequests_space
+    (encZ := encSaved P k) (encZ' := encOption P.encZ) projected idle none
+    (projected_space e K capacity)
+  exact budget_prod (budget_comp_linear active' (fst (encStackCall e K capacity)
+    (encList (encPair (encStackCall e K capacity) (encSaved P k))))) project.snd'
 
 private def markerFrames (t : ℕ) (pass : Option Bool) : List P.Frame :=
   pass.elim [] fun previous => [(passScope e K capacity t previous, none)]
@@ -1345,7 +1362,7 @@ frames replay by request, and the rank uses the caller's unary precision cap. -/
 noncomputable def system :
     ProcSystem encA (encStackPar encP) (encStackCall e K capacity)
       (encReply K capacity k) (encPair encNat encS) where
-  κ := P.κ ⊕ Unit
+  κ := P.κ ⊕ Bool
   finite := let _ := P.finite; inferInstance
   kind := stackKind P
   proc := stackController P k
@@ -1410,8 +1427,8 @@ theorem scoredWaiting_nil : scoredWaiting P k cap hcap [] = [] := by
 
 /-- The controller tag for the rank digit at the active place. -/
 def rankKind : (stack).κ := by
-  change P.κ ⊕ Unit
-  exact Sum.inr ()
+  change P.κ ⊕ Bool
+  exact Sum.inr false
 
 local notation "rankTag" => rankKind P k cap hcap
 
@@ -1431,13 +1448,23 @@ theorem system_word_leaf (t : ℕ) (previous : Bool) (command : ScoreBucketProc.
       (.inr (.inl reply), next, s) := by
   rfl
 
-/-- The selected pass enters the ordinary tally under its reconstructed precision.
-The saved rank entry remains the owner of the output place. -/
+private def passKind : (stack).κ := by
+  change P.κ ⊕ Bool
+  exact .inr true
+
+/-- The suspended pass entry keeps its precision selector and has a unit local state. -/
+def passFrame (previous : Bool) : (stack).Frame :=
+  (.inr (.inr (previous, .inr (.inl (.inl none)))),
+    some ⟨passKind P k cap hcap, ()⟩)
+
+/-- The selected pass supplies the ordinary tally child's reconstructed precision.
+Its suspended caller keeps the pass bit on the actual stack. -/
 theorem system_tally_parameters (t : ℕ) (previous : Bool) (a : α)
-    (waiting : List (stack).Frame) (saved : Option (Σ kind, ((stack).proc kind).Z)) :
-    let root : (stack).Frame := (.inr (.inl t), saved)
+    (waiting : List (stack).Frame) (savedRank : Option (Σ kind, ((stack).proc kind).Z)) :
+    let root : (stack).Frame := (.inr (.inl t), savedRank)
+    let pass := passFrame P k cap hcap previous
     let marker : P.Frame := (passScope e K capacity (min t (cap a)) previous, none)
-    ((stack).par ((.inr (.inr (previous, .inr (.inl (.inl none)))), root :: waiting), a)).1 =
+    ((stack).par ((.inl (.inl (.inl none)), pass :: root :: waiting), a)).1 =
       P.par (((.inl (.inl none), scoredWaiting P k cap hcap waiting ++ [marker]), a)) := by
   rfl
 
@@ -1501,6 +1528,267 @@ theorem system_rank_calls (t : ℕ) (a : α) (waiting : List (stack).Frame)
   · intro z q state saved hs
     exact (children z q state saved hs).2
 
+/-- Project the ordinary call history with the current pass's single precision marker. -/
+def scoredHistory (a : α) (waiting : List (stack).Frame) : List P.Frame :=
+  let ((_, history), _) := prepare P k cap ((.inl idle, waiting), a)
+  history
+
+private def scoredKind : P.κ ↪ (stack).κ :=
+  ⟨fun tag => by change P.κ ⊕ Bool; exact .inl tag, fun _ _ h => Sum.inl.inj h⟩
+
+/-- Include an ordinary scored frame with its suspended controller state. -/
+def scoredFrame (f : P.Frame) : (stack).Frame :=
+  (.inl f.1, f.2.map fun ⟨tag, z⟩ => ⟨scoredKind P k cap hcap tag, z⟩)
+
+private theorem projected_scored (q : StackRequest e K capacity)
+    (h : ∀ t, q ≠ .inl (.inl (some t))) :
+    projected (.inl q) = some q := by
+  rcases q with (((_ | t) | q) | q)
+  · rfl
+  · exact (h t rfl).elim
+  · rfl
+  · rfl
+
+private theorem scoredHistory_cons (a : α) (f : P.Frame) (waiting : List (stack).Frame)
+    (h : ∀ t, f.1 ≠ .inl (.inl (some t))) :
+    scoredHistory P k cap hcap a (scoredFrame P k cap hcap f :: waiting) =
+      (f.1, none) :: scoredHistory P k cap hcap a waiting := by
+  let frame := scoredFrame P k cap hcap f
+  let project : (stack).Frame → Option P.Frame :=
+    fun f => (projected f.1).map (·, none)
+  let scope (waiting : List (stack).Frame) :=
+    ProcSystem.reconstruct (fun _ : α => ⟨0, none⟩) reenter ((.inl idle, waiting), a)
+  have hs : scope (frame :: waiting) = scope waiting := rfl
+  have hp : project frame = some (f.1, none) :=
+    congrArg (Option.map (·, none)) (projected_scored f.1 h)
+  change (frame :: waiting).filterMap project ++
+    markerFrames P (min (scope (frame :: waiting)).place (cap a))
+      (scope (frame :: waiting)).pass = _
+  rw [hs, List.filterMap_cons, hp]
+  rfl
+
+private theorem scoredFrame_charge (f : P.Frame) :
+    let extra := 2 * Nat.card (stack).κ + 4
+    ((stack).encFrame (scoredFrame P k cap hcap f)).length + 1 ≤
+      (extra + 1) * ((P.encFrame f).length + 1) := by
+  intro extra
+  let _ := P.finite
+  let _ := (stack).finite
+  have size : ((stack).encFrame (scoredFrame P k cap hcap f)).length ≤
+      (P.encFrame f).length + extra := by
+    rcases f with ⟨q, _ | ⟨tag, z⟩⟩
+    · simp only [scoredFrame, Option.map_none, ProcSystem.encFrame, length_encPair,
+        encOption_none, List.length_nil, encStackCall, encSum_inl, List.length_cons, extra]
+      omega
+    · let lifted := scoredKind P k cap hcap tag
+      have tagSize := (length_encFinite_lt lifted).le
+      have liftedSize := (stack).length_encFrame_some (.inl q) lifted z
+      have baseSize := P.length_encFrame_some q tag z
+      calc
+        _ = 2 * (encStackCall e K capacity (.inl q)).length +
+            2 * (encFinite (stack).κ lifted).length + ((P.proc tag).enc z).length + 3 :=
+          liftedSize
+        _ ≤ _ := by
+          simp only [baseSize, encStackCall, encSum_inl, List.length_cons, extra]
+          omega
+  have scale : extra ≤ extra * ((P.encFrame f).length + 1) :=
+    Nat.le_mul_of_pos_right extra (Nat.succ_pos _)
+  change _ ≤ (extra + 1) * _
+  rw [Nat.add_mul, Nat.one_mul]
+  omega
+
+private theorem saved_scored_request (a : α)
+    (markers : ∀ t, P.kind (.inl (.inl (some t))) = none)
+    {l : List P.Frame} {c : P.Frame × Option (ScoredReply K capacity)}
+    {s s' : ℕ × S} {saved child : P.Frame}
+    (call : P.body (((c, l), s), a) = (.inl (saved, child), s')) :
+    ∀ t, saved.1 ≠ .inl (.inl (some t)) := by
+  rcases c with ⟨⟨q, localState⟩, answer⟩
+  cases hkind : P.kind q with
+  | none =>
+    rw [P.body_leaf_of_kind hkind] at call
+    rcases P.leaf (((q, l), s), a) with ⟨reply, live⟩
+    cases call
+  | some tag =>
+    rw [P.body_proc_of_kind hkind] at call
+    cases step : (P.proc tag).again (P.par ((q, l), a))
+        (localState.bind (untag tag)) answer with
+    | inr reply => rw [step] at call; cases call
+    | inl pair =>
+      rw [step] at call
+      have req : q = saved.1 :=
+        congrArg (fun frames : P.Frame × P.Frame => frames.1.1)
+          (Sum.inl.inj (congrArg Prod.fst call))
+      intro t marker
+      rw [req, marker, markers t] at hkind
+      cases hkind
+
+private theorem scored_body_map (a : α)
+    (hpar : ∀ q waiting, P.par ((q, waiting.map fun f => (f.1, none)), a) =
+      P.par ((q, waiting), a))
+    (hleaf : ∀ q waiting s, P.leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+      P.leaf (((q, waiting), s), a))
+    {l : List P.Frame} {waiting : List (stack).Frame}
+    (hwaiting : scoredHistory P k cap hcap a waiting = l.map fun f => (f.1, none))
+    (control : P.Frame × Option (ScoredReply K capacity)) (s : ℕ × S) :
+    (stack).body ((((scoredFrame P k cap hcap control.1,
+      control.2.map (Sum.inr ∘ Sum.inr)), waiting), s), a) =
+      (P.body (((control, l), s), a)).map
+        (Sum.map (Prod.map (scoredFrame P k cap hcap) (scoredFrame P k cap hcap))
+          (Sum.inr ∘ Sum.inr)) id := by
+  rcases control with ⟨⟨q, stored⟩, answer⟩
+  let tag := scoredKind P k cap hcap
+  let reply : ScoredReply K capacity → Reply K capacity k := Sum.inr ∘ Sum.inr
+  let included : (Σ k, (P.proc k).Z) → Σ k, ((stack).proc k).Z :=
+    fun ⟨k, z⟩ => ⟨tag k, z⟩
+  have kind : (stack).kind (.inl q) = (P.kind q).map tag := rfl
+  change (stack).body (((((.inl q, stored.map included), answer.map reply), waiting), s), a) = _
+  cases hk : P.kind q with
+  | none =>
+    rw [hk, Option.map_none] at kind
+    rw [(stack).body_leaf_of_kind kind, P.body_leaf_of_kind hk]
+    change ((P.leaf ((((q, scoredHistory P k cap hcap a waiting), s), a))).map reply id).map
+      Sum.inr id = _
+    rw [hwaiting, hleaf]
+    cases P.leaf ((((q, l), s), a)); rfl
+  | some controlTag =>
+    rw [hk, Option.map_some] at kind
+    rw [(stack).body_proc_of_kind kind, P.body_proc_of_kind hk]
+    let params := (stack).par ((.inl q, waiting), a)
+    have hp : params.1 = P.par ((q, l), a) := by
+      change P.par ((q, scoredHistory P k cap hcap a waiting), a) = _
+      rw [hwaiting, hpar]
+    let saved := stored.bind (untag controlTag)
+    have hs : (stored.map included).bind
+        (untag (Z := fun t => ((stack).proc t).Z) (tag controlTag)) = saved := by
+      have h := untag_map (Z' := fun t => ((stack).proc t).Z) tag (fun _ z => z) controlTag stored
+      rw [Option.map_id_fun'] at h
+      exact h
+    have decode : (answer.map reply).bind (ordinaryReply k) = answer := by
+      cases answer <;> rfl
+    let next := (P.proc controlTag).again (P.par ((q, l), a)) saved answer
+    have step : ((stack).proc (tag controlTag)).again params saved (answer.map reply) =
+        next.map (Prod.map id Sum.inl) reply := by
+      change (stackController P k (.inl controlTag)).again _ _ _ = _
+      refine (RawProc.again_routed (P.proc controlTag) (fst encP encNat) (ordinaryReply_space k)
+        (budget_sumInr (budget_sumInr (budget_id (.refl _))))
+        (budget_sumInl (snd _ _)) params _ _).trans ?_
+      rw [hp, decode]
+      rfl
+    rw [hs]
+    erw [step]
+    unfold next saved
+    cases (P.proc controlTag).again (P.par ((q, l), a))
+      (stored.bind (untag controlTag)) answer <;> rfl
+
+/-- Execute an ordinary scored call on the rank stack with the same reply and shared state.
+The projected history supplies the scoped precision. Only the scored frames physically
+suspended by the traversal are charged in addition to the enclosing rank and pass frames. -/
+theorem scored_calls (a : α)
+    (markers : ∀ t, P.kind (.inl (.inl (some t))) = none)
+    (hpar : ∀ q waiting, P.par ((q, waiting.map fun f => (f.1, none)), a) =
+      P.par ((q, waiting), a))
+    (hleaf : ∀ q waiting s, P.leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+      P.leaf (((q, waiting), s), a))
+    (q : StackRequest e K capacity) (waiting : List (stack).Frame) {l : List P.Frame}
+    (hwaiting : scoredHistory P k cap hcap a waiting = l.map fun f => (f.1, none))
+    {s : ℕ × S} {out : ScoredReply K capacity × ℕ × S} {W W' n : ℕ}
+    (hsize : (2 * Nat.card (stack).κ + 5) * (W + 1) ≤ W')
+    (run : Calls P.body P.encFrame (encPair encNat encS) a W l (((q, none), none), s) n out) :
+    Calls (stack).body (stack).encFrame (encPair encNat encS) a W' waiting
+      (((.inl q, none), none), s) ((2 * Nat.card (stack).κ + 5) * n)
+      (out.map (Sum.inr ∘ Sum.inr) id) := by
+  have hstate (s : ℕ × S) (hs : (encPair encNat encS s).length ≤ W) :
+      (encPair encNat encS s).length ≤ W' := by
+    exact hs.trans ((Nat.le_add_right W 1).trans
+      ((Nat.le_mul_of_pos_left _ (by omega)).trans hsize))
+  exact run.map_of_call (scoredFrame P k cap hcap) (Sum.inr ∘ Sum.inr) id
+    (fun l waiting => scoredHistory P k cap hcap a waiting = l.map fun f => (f.1, none))
+    (fun {_ _ _ _ saved _ _} h body => by
+      rw [scoredHistory_cons _ _ _ _ a saved _ (saved_scored_request P a markers body),
+        h, List.map_cons])
+    (fun {_ _} h c s => scored_body_map P k cap hcap a hpar hleaf h c s)
+    (scoredFrame_charge P k cap hcap) hsize hstate (fun _ _ => trivial) hwaiting
+
+/-- A rank pass replays one marker after the pre-existing ordinary waiting requests. -/
+theorem scoredHistory_pass (a : α) (t : ℕ) (previous : Bool) (waiting : List (stack).Frame)
+    (saved : Option (Σ kind, ((stack).proc kind).Z)) :
+    let root : (stack).Frame := (.inr (.inl t), saved)
+    scoredHistory P k cap hcap a (passFrame P k cap hcap previous :: root :: waiting) =
+      scoredWaiting P k cap hcap waiting ++
+        [(passScope e K capacity (min t (cap a)) previous, none)] := by
+  rfl
+
+/-- Dispatch a pass callback to the ordinary tag-only tally entry, preserving shared state. -/
+theorem system_pass_request (a : α) (previous : Bool) (waiting : List (stack).Frame)
+    (s : ℕ × S) :
+    let pass := passFrame P k cap hcap previous
+    (stack).body (((((pass.1, none), none), waiting), s), a) =
+      (.inl (pass, (.inl (.inl (.inl none)), none)), s) := by
+  intro pass
+  have branch : (stack).kind pass.1 = some (passKind P k cap hcap) := rfl
+  rw [(stack).body_proc_of_kind branch]
+  rfl
+
+private theorem pass_return (a : α) (previous : Bool) (waiting : List (stack).Frame)
+    (s : ℕ × S) (reply : Reply K capacity k) :
+    (stack).body ((((passFrame P k cap hcap previous, some reply), waiting), s), a) =
+      (.inr reply, s) := by
+  let pass := passFrame P k cap hcap previous
+  have branch : (stack).kind pass.1 = some (passKind P k cap hcap) := rfl
+  change (stack).body ((((pass, some reply), waiting), s), a) = _
+  rw [(stack).body_proc_of_kind branch]
+  have saved : pass.2.bind (untag (passKind P k cap hcap)) = some () :=
+    untag_mk ..
+  rw [saved]
+  rfl
+
+/-- Run a pass callback using a certified ordinary tally at its selected precision.
+The outer callback has one suspended frame, which is charged once in addition to the tally. -/
+theorem tally_pass_calls (a : α) (previous : Bool) (waiting : List (stack).Frame)
+    (markers : ∀ t, P.kind (.inl (.inl (some t))) = none)
+    (hpar : ∀ q waiting, P.par ((q, waiting.map fun f => (f.1, none)), a) =
+      P.par ((q, waiting), a))
+    (hleaf : ∀ q waiting s, P.leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+      P.leaf (((q, waiting), s), a))
+    {l : List P.Frame} {s : ℕ × S} {out : ScoredReply K capacity × ℕ × S}
+    {W W' n fuel : ℕ}
+    (hwaiting : scoredHistory P k cap hcap a (passFrame P k cap hcap previous :: waiting) =
+      l.map fun f => (f.1, none))
+    (hsize : (2 * Nat.card (stack).κ + 5) * (W + 1) ≤ W')
+    (hframe : ((stack).encFrame (passFrame P k cap hcap previous)).length ≤ W')
+    (hcharge : ((stack).encFrame (passFrame P k cap hcap previous)).length + 1 +
+      (2 * Nat.card (stack).κ + 5) * n ≤ fuel)
+    (hlive : (encPair encNat encS s).length ≤ W')
+    (hrest : (encPair encNat encS out.2).length ≤ W')
+    (run : Calls P.body P.encFrame (encPair encNat encS) a W l
+      (((.inl (.inl none), none), none), s) n out) :
+    let pass := passFrame P k cap hcap previous
+    Calls (stack).body (stack).encFrame (encPair encNat encS) a W' waiting
+      (((pass.1, none), none), s) fuel (out.map (Sum.inr ∘ Sum.inr) id) := by
+  intro pass
+  let _ := (stack).finite
+  have hentry : ((stack).encFrame (pass.1, none)).length ≤ W' := by
+    refine le_trans ?_ hframe
+    change ((stack).encFrame (pass.1, none)).length ≤ ((stack).encFrame pass).length
+    have size := (stack).length_encFrame_some pass.1 (passKind P k cap hcap) ()
+    have savedLength :
+        ((stack).encFrame pass).length = 2 * (encStackCall e K capacity pass.1).length +
+          2 * (encFinite (stack).κ (passKind P k cap hcap)).length + 3 := by
+      let _ := (stack).finite
+      exact size
+    rw [savedLength]
+    change (encPair (encStackCall e K capacity) (encSaved P k) (pass.1, none)).length ≤ _
+    rw [length_encPair]
+    change 2 * (encStackCall e K capacity pass.1).length + 1 ≤ _
+    omega
+  obtain ⟨answer, state⟩ := out
+  exact .call (system_pass_request P k cap hcap a previous waiting s) hentry hlive
+    (scored_calls P k cap hcap a markers hpar hleaf _ _ hwaiting hsize run)
+    (.ret (pass_return P k cap hcap a previous waiting state (.inr (.inr answer))) hframe hrest)
+    hcharge le_rfl
+
+
 end Stack
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
@@ -1513,6 +1801,40 @@ noncomputable abbrev scoredWithBucketRank
     (hcap : ComputableInSpace cap encA encUnary fun a => (encA a).length.log2) :=
   system (scoredSystemWithReplay place hplace other hother init hinit tally row walk N
     classify θ b precision rowContext hcontext select hselect) k cap hcap
+
+section ScopedProof
+
+variable (select : TPar × Option ℕ → TPar)
+  (hselect : ComputableInSpace select (encPrecisionSelection encT) encT
+    fun x => (encPrecisionSelection encT x).length)
+
+local notation "replayedTally" =>
+  ScoreTerminalTour.RoutedTally.systemWithReplay (readAt := zeroRead)
+    (other := otherLeaf) hplace (budget_const zeroDig) (otherLeaf_space other hother)
+    init hinit select hselect tally
+
+local notation "replayed" =>
+  scoredSystemWithReplay place hplace other hother init hinit tally row walk N
+    classify θ b precision rowContext hcontext select hselect
+
+include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
+/-- Replay markers cannot save a frame, and the scored evaluator reads its waiting
+history by request. These are the transport premises of `tally_pass_calls`. -/
+theorem replay_transport (a : α) :
+    (∀ t, (replayed).kind (.inl (.inl (some t))) = none) ∧
+    (∀ q waiting, (replayed).par ((q, waiting.map fun f => (f.1, none)), a) =
+      (replayed).par ((q, waiting), a)) ∧
+    (∀ q waiting s, (replayed).leaf (((q, waiting.map fun f => (f.1, none)), s), a) =
+      (replayed).leaf (((q, waiting), s), a)) := by
+  refine ⟨fun _ => rfl, ?_, ?_⟩
+  · intro q waiting
+    exact (system_erase_saved replayedTally row walk N classify θ b precision rowContext
+      (place ∘ Prod.fst) hcontext (replayPlace_space place hplace) q waiting a).1
+  · intro q waiting s
+    exact (system_erase_saved replayedTally row walk N classify θ b precision rowContext
+      (place ∘ Prod.fst) hcontext (replayPlace_space place hplace) q waiting a).2 s
+
+end ScopedProof
 
 end BucketRank
 
