@@ -9843,6 +9843,11 @@ private theorem transitionReply_oracle {P : Node K → Prop}
 /-- Interpret the source and terminal transitions. Rejection preserves the live cursor. -/
 noncomputable def oracle : Query K → ℕ → Answer K × ℕ := transitionReply (G)
 
+/-- The source oracle reads the transition of its source tour. -/
+theorem oracle_eq_transitionReply (q : Query K) (x : ℕ) :
+    oracle p rounds N root left back F a q x = transitionReply (G) q x := by
+  simp only [oracle]
+
 /-- One restoring query realizes each elementary tour operation. -/
 theorem graph_oracle :
     (G).Oracle LegalSource (fun _ => True) (oracle p rounds N root left back F a) :=
@@ -12876,6 +12881,95 @@ theorem run_childOrdinalProc {S : Type} (m walk K N : ℕ) (owner : Context m)
     ↓reduceIte, Proc.script_comap, Option.getD_some]
   rw [TerminalFrame.run_ordinalProc_with_retention m walk K N q f s keep read hn hkeep]
   simp only [Script.run_ret, childOrdinalAnswer, Sum.elim_inr, hq, Option.any_some]
+
+/-- The child ordinal procedure implements the graph's guard predicate at
+the selected source. Only a site with a replayed ordinal can ask for retention replies. -/
+theorem run_childOrdinalProc_matchesChild {S : Type} (p : EstimatorParams)
+    (rounds capacity N : ℕ) (root : Context m) (source : Node K) (x : ℕ) (s : S)
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (read : Option OrdinalRequest → S → Option ℕ × S)
+    (answers : ∀ f owner q,
+      childOrdinalCheck p rounds N root source = .inr (f, owner) → owner.query = some q →
+      ∃ keep : ℕ → ℕ → Bool,
+        (∀ r, read r s = ordinalRetentionReply m p.walk capacity N q
+          (fun req i live => (i.elim false (keep (q.producingGroup - req.lag)), live)) r s) ∧
+        ordinal owner f x =
+          if f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget then
+            keptOrdinal m p.walk capacity N q.budget keep q.producingGroup f else none) :
+    ((childOrdinalProc m p.walk capacity N).script
+      (childOrdinalCheck p rounds N root source)).run read s =
+        (matchesChild p rounds N root ordinal (x, source), s) := by
+  cases site : childOrdinalCheck p rounds N root source with
+  | inl decision =>
+    rw [run_childOrdinalProc_decision]
+    simp [matchesChild, site]
+  | inr info =>
+    obtain ⟨f, owner⟩ := info
+    cases query : owner.query with
+    | none =>
+      rw [childOrdinalProc, Proc.script_map, Script.run_bind, Proc.run_guard]
+      simp [childOrdinalInput, query, childOrdinalAnswer, matchesChild, site, checkChildOrdinal,
+        Script.run_ret]
+    | some q =>
+      obtain ⟨keep, replies, resolved⟩ := answers f owner q site query
+      let group (req : OrdinalRequest) (i : Option ℕ) (live : S) :=
+        (i.elim false (keep (q.producingGroup - req.lag)), live)
+      let model := ordinalRetentionReply m p.walk capacity N q group
+      let proc := childOrdinalProc m p.walk capacity N
+      let params : Bool ⊕ TerminalFrame × Context m := .inr (f, owner)
+      have expected : (proc.script params).run model s =
+          (matchesChild p rounds N root ordinal (x, source), s) := by
+        change ((childOrdinalProc m p.walk capacity N).script (.inr (f, owner))).run
+          (ordinalRetentionReply m p.walk capacity N q group) s = _
+        rw [run_childOrdinalProc m p.walk capacity N owner q f query s keep group
+          (fun _ => rfl) (fun _ _ _ => rfl)]
+        simp [matchesChild, site, checkChildOrdinal, query, resolved]
+      have restored (r : Option OrdinalRequest) : (model r s).2 = s := by
+        cases r with
+        | none => rfl
+        | some req =>
+          exact congrArg Prod.snd (run_descriptorKeptOrdinalProc m p.walk capacity N
+            (req.replay q) (group req) s (keep (q.producingGroup - req.lag))
+            rfl (fun _ _ => rfl))
+      have total := proc.runsTo_raw params model s
+      rw [expected] at total
+      have actual := (total.congr (Inv := (· = s)) (by
+        intro z r live _ same
+        change live = s at same
+        subst live
+        exact ⟨(replies r).symm, restored r⟩) rfl).1
+      exact (proc.runsTo_raw params read s).unique actual
+
+/-- The guarded query's inner test uses the live source's child ordinal.
+A query with no guarded source rejects immediately. -/
+theorem run_childOrdinalProc_guardedSource {S : Type} (p : EstimatorParams)
+    (rounds capacity N depth : ℕ) (root : Context m) (q : Query K) (x : ℕ) (s : S)
+    (ordinal : Context m → TerminalFrame → ℕ → Option ℕ)
+    (read : Option OrdinalRequest → S → Option ℕ × S)
+    (henv : root.ValidEnvironment) (hgroup : root.ValidGroup)
+    (hkind : root.KindBound rounds depth)
+    (answers : ∀ source f owner row, guardedSource q = some source →
+      childOrdinalCheck p rounds N root source = .inr (f, owner) → owner.query = some row →
+      ∃ keep : ℕ → ℕ → Bool,
+        (∀ r, read r s = ordinalRetentionReply m p.walk capacity N row
+          (fun req i live => (i.elim false (keep (row.producingGroup - req.lag)), live)) r s) ∧
+        ordinal owner f x =
+          if f.groupLag ≤ row.producingGroup ∧ row.producingGroup < groups row.budget then
+            keptOrdinal m p.walk capacity N row.budget keep row.producingGroup f else none) :
+    ((childOrdinalProc m p.walk capacity N).script
+      (childOrdinalSite p rounds N depth (some (root, q)))).run read s =
+        ((guardedSource q).any (fun source => matchesChild p rounds N root ordinal (x, source)),
+          s) := by
+  cases hsource : guardedSource q with
+  | none =>
+    have empty : childOrdinalSite p rounds N depth (some (root, q)) = .inl false := by
+      simp [childOrdinalSite, hsource]
+    simpa only [empty, Option.any_none] using
+      run_childOrdinalProc_decision m p.walk capacity N false read s
+  | some source =>
+    rw [childOrdinalSite_eq p rounds N depth henv hgroup hkind hsource, Option.any_some]
+    exact run_childOrdinalProc_matchesChild p rounds capacity N root source x s ordinal read
+      (fun f owner row => answers source f owner row hsource)
 
 /-- Suspended child ordinal reads carry only the scan frame and compact group request.
 The request addresses a valid raw candidate within its producing group's slack. -/

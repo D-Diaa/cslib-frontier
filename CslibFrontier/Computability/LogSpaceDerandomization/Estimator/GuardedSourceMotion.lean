@@ -270,6 +270,19 @@ noncomputable def oracle {K : ℕ}
   | .undo => ((motionQuery q .undo).elim (none, x) fun r =>
       transitionReply g r x).map .inr id
 
+/-- A move or rollback returns the transition of its addressed query at the
+live cursor. An absent rollback address leaves the cursor in place. -/
+theorem oracle_motion {K : ℕ}
+    (g : Tour ℕ (Node K) (Candidate K) (Query K) (Answer K))
+    (accept : ℕ × Node K → Bool) (q : Query K) (r : Request) (x : ℕ)
+    (movement : r ≠ .guard) :
+    oracle g accept q r x =
+      ((motionQuery q r).elim (none, x) (fun request => transitionReply g request x)).map
+        Sum.inr id := by
+  cases r with
+  | guard => exact (movement rfl).elim
+  | move | undo => rfl
+
 /-- The motion dispatcher realizes both directions of the exposed retained graph.
 A reverse guard runs only for a recovered source, and rejection replays its forward
 edge without preserving a copy of the caller's cursor. -/
