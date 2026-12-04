@@ -2261,25 +2261,20 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
       rootPorts (.undo 1) [phase, parent reverse] = some (0, 1) ∧
       rootPorts .left [phase, parent reverse] = none ∧
       rootPorts (.undo 1) [parent reverse, phase] = none ∧
-    let shared := Stack.ActiveTrail.withTerminalEvaluator sys
-      (fun _ => root) (budget_const root)
-      (fun (_, _, site) => site) (snd ep (encPair (SourceTour.encQuery 3)
-        (encOption (SourceTour.encMotionSite 3 3)))).snd'
-      rowCall (budget_sumInr (budget_sumInr (budget_sumInl (budget_id (.refl _)))))
-      (Sum.elim (fun _ => none) some)
-      (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _))))
-      p 3 2 44 F (by decide) (by decide)
-    let pairStack (q : SourceTour.Query 3) : List shared.Frame :=
-      [(.inl (.inr (.inr .move)), none), (.inl (.inr (.inl q)), none)]
+    let shared := Stack.ActiveTrail.withScoredTerminalEvaluator encBool e F base
+      (fun _ => root) (budget_const root) lower p 3 2 44 (by decide) (by decide) .auxiliary 0 0 0
+    let pairStack (q : SourceTour.Query 3) (rollback : Bool) : List shared.Frame :=
+      [(.inl (.inr (.inr (if rollback then .undo else .move))), none), (.inl (.inr (.inl q)), none)]
     let productBody (tag : ProductVisit.Request 3) (waiting : List shared.Frame) :=
       shared.withRequestTrace.body
         (((((.inl (Stack.productCall tag), none), none), waiting), live), ())
-    let requested (tag : ProductVisit.Request 3) (q : SourceTour.Query 3) :=
-      (productBody tag (pairStack q)).1.map (fun (_, request) => request.1) id
-    requested .left paired = .inl (.inr (.inr (.forward 0))) ∧
-      requested .left reverse = .inl (.inr (.inr (.backward 2))) ∧
-      requested (.undo 1) reverse = .inl (.inr (.inr (.forward 1))) ∧
-      productBody .left (pairStack paired).reverse =
+    let requested (tag : ProductVisit.Request 3) (q : SourceTour.Query 3) (rollback : Bool) :=
+      (productBody tag (pairStack q rollback)).1.map (fun (_, request) => request.1) id
+    requested .left paired false = .inl (.inr (.inr (.forward 0))) ∧
+      requested .left reverse false = .inl (.inr (.inr (.backward 2))) ∧
+      requested (.undo 1) reverse false = .inl (.inr (.inr (.forward 1))) ∧
+      requested .left reverse true = .inl (.inr (.inr (.forward 0))) ∧
+      productBody .left (pairStack paired false).reverse =
         (.inr (.inl (Stack.productReply (.inr (.inl false)))), live) ∧
     let marked := ScoreTerminalTour.Request.pre (.motion target) (.motion i)
     SourceTour.scoredMotionQuery marked = none ∧
@@ -2304,34 +2299,38 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
   intro reverse phase parent rootPorts
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   intro shared pairStack productBody requested
-  let site (q : SourceTour.Query 3) := (motionQuery q .move).map (root, ·)
-  have route (undo : Option (Fin 3)) (q : SourceTour.Query 3)
+  let site (q : SourceTour.Query 3) (rollback : Bool) :=
+    (motionQuery q (if rollback then .undo else .move)).map (root, ·)
+  have route (undo : Option (Fin 3)) (q : SourceTour.Query 3) (rollback : Bool)
       (cmd : Stack.ActiveTrail.ContourCommand 3)
-      (h : (Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q)).map
+      (h : (Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q rollback)).map
         Stack.ActiveTrail.childContourCommand = some cmd) :
-      requested (undo.elim .left .undo) q = .inl (.inr (.inr cmd)) := by
-    have d := Stack.ActiveTrail.terminalEvaluator_product_dispatch sys
-      (fun _ => root) (budget_const root)
-      (fun (_, _, motion) => motion) (snd ep (encPair (SourceTour.encQuery 3)
-        (encOption (SourceTour.encMotionSite 3 3)))).snd'
-      rowCall (budget_sumInr (budget_sumInr (budget_sumInl (budget_id (.refl _)))))
-      (Sum.elim (fun _ => none) some)
-      (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _))))
-      p 3 2 44 F (by decide) (by decide) undo (pairStack q) () live
-    rw [← shared.withRequestTrace_body] at d
-    change requested (undo.elim .left .undo) q = _ at d
+      requested (undo.elim .left .undo) q rollback = .inl (.inr (.inr cmd)) := by
+    have d := Stack.ActiveTrail.scoredTerminal_product_dispatch encBool e F base
+      (fun _ => root) (budget_const root) lower p 3 2 44 (by decide) (by decide)
+      .auxiliary 0 0 0 undo (pairStack q rollback) () live
+    change requested (undo.elim .left .undo) q rollback = _ at d
     rw [d]
-    change (Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q)).elim _ _ = _
-    generalize Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q) = selected at h ⊢
+    let entry : Stack.ActiveTrail.TerminalCall (ScoreStack.StackRequest e 3 3) 3 :=
+      .inl (Stack.productCall (undo.elim .left .undo))
+    have atSite : (shared.par ((entry, pairStack q rollback), ())).motionSite =
+        site q rollback := by
+      cases rollback <;> rfl
+    change (Stack.productRowInput p 3 2 44 (undo.elim .left .undo)
+      (shared.par ((entry, pairStack q rollback), ())).motionSite).elim _ _ = _
+    rw [atSite]
+    generalize
+      Stack.productRowInput p 3 2 44 (undo.elim .left .undo) (site q rollback) = selected at h ⊢
     cases selected with
     | none => cases h
     | some row =>
       have he := Option.some.inj h
       rw [← he]
       rfl
-  refine ⟨route none paired (.forward 0) (by decide),
-    route none reverse (.backward 2) (by decide),
-    route (some 1) reverse (.forward 1) (by decide), ?_, ?_⟩
+  refine ⟨route none paired false (.forward 0) (by decide),
+    route none reverse false (.backward 2) (by decide),
+    route (some 1) reverse false (.forward 1) (by decide),
+    route none reverse true (.forward 0) (by decide), ?_, ?_⟩
   · exact (congrFun shared.withRequestTrace_body _).trans rfl
   intro marked
   let tag : sys.κ := .inr Stack.Kind.baseMotion

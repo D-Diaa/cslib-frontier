@@ -7288,6 +7288,41 @@ theorem baseWaiting_base (q : Q) (z : Option (Σ k, ((sys).proc k).Z))
       childGuard walk N classify θ b precision
     replay ((.inl q, z) :: older) = (q, none) :: replay older := by rfl
 
+/-- Replacing a suspended product with its ordinary scope requests preserves
+the base parameters. The no-op entry selects the same idle base request. -/
+theorem product_scope_parameters (q : Query K) (rollback : Bool) (returned : Option (Fin K))
+    (older : List (sys).Frame) (a : α) :
+    let phase : Callback K := if rollback then .undo else .move
+    let query := motionQuery q (if rollback then .undo else .move)
+    let scope := query.elim [] (productScopeRequests capacity m)
+    let requests := scope.map fun r => rowCall (.inr (.inr (.inl (.inl r))))
+    let routed : List (sys).Frame :=
+      (productCall (returned.elim .left .undo), none) :: (.inr (.inr phase), none) ::
+        (.inr (.inl q), none) :: older
+    let expanded : List (sys).Frame := (requests.map fun r => (.inl r, none)) ++ older
+    ((sys).par ((.inr (.inl .nop), routed), a)).1 =
+      ((sys).par ((.inr (.inl .nop), expanded), a)).1 := by
+  intro phase query scope requests routed expanded
+  let replay := baseWaiting base idle rowContext hcontext rowCall hcall rowReply hreply motion
+    childGuard walk N classify θ b precision
+  change base.par ((idle, replay routed), a) = base.par ((idle, replay expanded), a)
+  have prepend (rs : List Q) :
+      replay ((rs.map fun r => (.inl r, none)) ++ older) =
+        (rs.map fun r => (r, none)) ++ replay older := by
+    induction rs with
+    | nil => rfl
+    | cons r rs ih =>
+      simp only [List.map_cons, List.cons_append]
+      exact (baseWaiting_base base idle rowContext hcontext rowCall hcall rowReply hreply
+        motion childGuard walk N classify θ b precision r none _).trans
+          (congrArg (List.cons (r, none)) ih)
+  have owned := baseWaiting_product base idle rowContext hcontext rowCall hcall rowReply hreply
+    motion childGuard walk N classify θ b precision q rollback returned none none none older
+  have flat := prepend requests
+  change replay expanded = _ at flat
+  simp only [requests, List.map_map, Function.comp_def] at flat
+  exact congrArg (fun fs => base.par ((idle, fs), a)) (owned.trans flat.symm)
+
 /-- The base evaluator sees its original parameters after projecting the waiting
 requests. No local guarded-motion state is used by base replay. -/
 theorem base_parameters (q : Q) (waiting : List (sys).Frame) (a : α) :
@@ -8251,6 +8286,27 @@ theorem productDirection_backward_runsTo {S : Type} (child : PairedChild m K)
 
 end Direction
 
+/-- Tag an ordinal request for the scored evaluator's row controller. -/
+abbrev scoredOrdinalCall {e : NumExpr RowOutputInput} {K capacity : ℕ}
+    (q : OrdinalStack.Request capacity) : ScoreStack.StackRequest e K capacity :=
+  .inr (.inr (.inl q))
+
+private theorem scoredOrdinalCall_space (e : NumExpr RowOutputInput) (K capacity : ℕ) :
+    ComputableInSpace scoredOrdinalCall (OrdinalStack.encRequest capacity)
+      (ScoreStack.encRequest e K capacity) fun q => (OrdinalStack.encRequest capacity q).length :=
+  budget_sumInr (budget_sumInr (budget_sumInl (budget_id (.refl _))))
+
+private def scoredOrdinalReply {K capacity : ℕ}
+    (a : (ScoreTerminalTour.Answer (SourceTour.Node K) ⊕ (Bool ⊕ Dig)) ⊕
+      OrdinalStack.Reply capacity) : Option (OrdinalStack.Reply capacity) :=
+  a.elim (fun _ => none) some
+
+private theorem scoredOrdinalReply_space (K capacity : ℕ) :
+    ComputableInSpace scoredOrdinalReply (ScoreStack.encReply K capacity)
+      (encOption (OrdinalStack.encReply capacity))
+      fun a => (ScoreStack.encReply K capacity a).length :=
+  sumElim (budget_const none) (budget_optionSome (budget_id (.refl _)))
+
 /-- Use the score and row evaluator as the base of guarded source motion. The
 child guard and outer exposure share its ordinal and arithmetic calls. Product
 callbacks use the native backward port controller and the supplied forward procedure. -/
@@ -8267,16 +8323,10 @@ def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutput
     (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ) :
     ProcSystem ea (encParameters ep m K) (encCall (ScoreStack.encRequest e K capacity) K)
       (encStackReply (ScoreStack.encReply K capacity) K) (encMotionState ec) :=
-  let rowCall : OrdinalStack.Request capacity → ScoreStack.StackRequest e K capacity :=
-    fun q => .inr (.inr (.inl q))
-  let hcall : ComputableInSpace rowCall (OrdinalStack.encRequest capacity)
-      (ScoreStack.encRequest e K capacity) fun q => (OrdinalStack.encRequest capacity q).length :=
-    budget_sumInr (budget_sumInr (budget_sumInl (budget_id (.refl _))))
-  let rowReply := Sum.elim (fun _ => none) some
-  let hreply : ComputableInSpace rowReply (ScoreStack.encReply K capacity)
-      (encOption (OrdinalStack.encReply capacity))
-      fun b => (ScoreStack.encReply K capacity b).length :=
-    sumElim (budget_const none) (budget_optionSome (budget_id (.refl _)))
+  let rowCall := scoredOrdinalCall (e := e) (K := K) (capacity := capacity)
+  let hcall := scoredOrdinalCall_space e K capacity
+  let rowReply := scoredOrdinalReply (K := K) (capacity := capacity)
+  let hreply := scoredOrdinalReply_space K capacity
   let childGuard := nativeChildGuard rowCall hcall rowReply hreply p rounds N depth hN hdepth
   let traversal := backwardOnStack p m K rounds N F.dIn depth hN hdepth
   let backward := backwardPortProc rowCall hcall rowReply hreply p.walk N traversal
@@ -11620,28 +11670,76 @@ theorem terminalEvaluator_product_replay_charge :
 
 end TerminalEvaluator
 
+section ScoredTerminalEvaluator
+
+variable {α Par C : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
+  (ec : C ↪ List Bool) (e : NumExpr RowOutputInput) {m K capacity : ℕ}
+  (F : PairedTimeLayerFamily ea)
+  (base : ProcSystem ea ep (ScoreStack.encRequest e K capacity)
+    (ScoreStack.encReply K capacity) (encMotionState ec))
+  (rowContext : Par → Context m)
+  (hcontext : ComputableInSpace rowContext ep encContext fun x => (ep x).length)
+  (forward : ProductRowProc (ScoreStack.encRequest e K capacity)
+    (ScoreStack.encReply K capacity) m K)
+  (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+  (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ)
+
+local notation "scoreOrdinary" =>
+  withScoredEvaluator ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+local notation "scoreRequest" => ScoreStack.StackRequest e K capacity
+local notation "scoreCall" => scoredOrdinalCall (e := e) (K := K) (capacity := capacity)
+local notation "scoreTerminalCall" => TerminalCall scoreRequest K
+
+/-- Add terminal contours to the scored evaluator. Both use the same ordinal
+calls and reconstruct their row context from the waiting request stack. -/
+def withScoredTerminalEvaluator :
+    ProcSystem ea (encTerminalParameters (m := m) (K := K) (encParameters ep m K))
+      (encTerminalCall (ScoreStack.encRequest e K capacity) K)
+      (encTerminalReply (ScoreStack.encReply K capacity) K) (encMotionState ec) :=
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let owner := budget_comp_linear (g := rowContext) hcontext (fst ep extra)
+  withTerminalEvaluator scoreOrdinary (rowContext ∘ Prod.fst) owner
+    (fun (_, _, site) => site) (snd ep extra).snd'
+    scoreCall (scoredOrdinalCall_space e K capacity)
+    scoredOrdinalReply (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth
+
+local notation "scoreTerminal" =>
+  withScoredTerminalEvaluator ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+
+/-- A moving callback enters the checked child contour on the scored stack.
+Rejected requests return before a child can be called. -/
+theorem scoredTerminal_product_dispatch (returned : Option (Fin K))
+    (waiting : List (scoreTerminal).Frame) (a : α) (live : ℕ × ℕ × C) :
+    let P := scoreTerminal
+    let entry : scoreTerminalCall := .inl (productCall (returned.elim .left .undo))
+    let site := (P.par ((entry, waiting), a)).motionSite
+    let view := (P.withRequestTrace.body (((((entry, none), none), waiting), live), a)).1
+    view.map (fun (_, req) => req.1) id =
+      (productRowInput p rounds N depth (returned.elim .left .undo) site).elim
+        (.inr (.inl (productReply (.inr (.inl false)))))
+        (fun child => .inl (.inr (.inr (childContourCommand child)))) := by
+  intro P entry site view
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  have dispatch := terminalEvaluator_product_dispatch scoreOrdinary (rowContext ∘ Prod.fst)
+    (budget_comp_linear (g := rowContext) hcontext (fst ep extra))
+    (fun (_, _, motion) => motion) (snd ep extra).snd'
+    scoreCall (scoredOrdinalCall_space e K capacity) scoredOrdinalReply
+    (scoredOrdinalReply_space K capacity) p rounds N depth F hN hdepth returned waiting a live
+  dsimp only [view]
+  rw [P.withRequestTrace_body]
+  exact dispatch
+
 /-- On the scored evaluator, the selector and contour frames leave the
 ordinary motion's enclosing row in place. The immediate guarded query and
 phase determine the product's replayed address, including rollback. -/
 theorem scoredEvaluator_product_motion_site
-    {α Par C : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
-    (ec : C ↪ List Bool) (e : NumExpr RowOutputInput) {m K capacity : ℕ}
-    (F : PairedTimeLayerFamily ea)
-    (base : ProcSystem ea ep (ScoreStack.encRequest e K capacity)
-      (ScoreStack.encReply K capacity) (encMotionState ec))
-    (rowContext : Par → Context m)
-    (hcontext : ComputableInSpace rowContext ep encContext fun x => (ep x).length)
-    (forward : ProductRowProc (ScoreStack.encRequest e K capacity)
-      (ScoreStack.encReply K capacity) m K)
-    (p : EstimatorParams) (rounds N depth : ℕ) (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
-    (classify : RowAccessClass) (θ : ℝ) (b precision : ℕ)
     (q : Query K) (rollback : Bool) (tag : ProductVisit.Request K)
     (selector : TerminalRequest K) (cmd : ContourCommand K)
     (waiting : List (TerminalCall (ScoreStack.StackRequest e K capacity) K)) (a : α) :
-    let ordinary := withScoredEvaluator ec e F base rowContext hcontext forward
-      p rounds N depth hN hdepth classify θ b precision
-    let rowCall (r : OrdinalStack.Request capacity) :
-      ScoreStack.StackRequest e K capacity := .inr (.inr (.inl r))
+    let ordinary := scoreOrdinary
+    let rowCall := scoreCall
     let outer := terminalProjection (m := m) ordinary rowCall (.inr (.inl .idle)) waiting
     let phase : Callback K := if rollback then .undo else .move
     let projected := terminalProjection (m := m) ordinary rowCall (.inl (productCall tag))
@@ -11652,6 +11750,131 @@ theorem scoredEvaluator_product_motion_site
     site = (motionQuery q (if rollback then .undo else .move)).map (root, ·) := by
   intro ordinary rowCall outer phase projected root
   cases rollback <;> rfl
+
+/-- For an idle replay, the preceding contour resets any pending selector
+scope. An ordinary prefix above that contour is replayed in order. -/
+private theorem scoredProjection_scope (scope : List (ForwardTerminal.Request capacity))
+    (cmd : ContourCommand K) (waiting : List scoreTerminalCall) :
+    let older := (terminalProjection (m := m) scoreOrdinary scoreCall
+      (.inr (.inl .idle)) waiting).2
+    let calls : List scoreTerminalCall :=
+      scope.map fun r => .inl (.inl (scoreCall (.inr (.inr (.inl (.inl r))))))
+    let requests := scope.map fun r => scoreCall (.inr (.inr (.inl (.inl r))))
+    let frames : List (scoreOrdinary).Frame := requests.map fun r => (.inl r, none)
+    terminalProjection (m := m) scoreOrdinary scoreCall (.inr (.inl .idle))
+        (calls ++ .inr (.inr cmd) :: waiting) = (.inr (.inl .nop), frames ++ older) := by
+  intro older calls requests frames
+  unfold terminalProjection
+  have prepend :
+      (calls ++ .inr (.inr cmd) :: waiting).foldr
+        (terminalReplayStep m scoreOrdinary scoreCall) ([], []) = ([], frames ++ older) := by
+    dsimp only [calls, frames, requests]
+    simp only [List.map_map, Function.comp_def]
+    induction scope with
+    | nil => rfl
+    | cons r scope ih =>
+      simp only [List.map_cons, List.cons_append, List.foldr_cons, ih, terminalReplayStep,
+        List.nil_append]
+  rw [prepend]
+
+/-- The scored evaluator replays a product traversal as the ordinary row
+requests for its selected scope. The contour and selector frames leave the
+same enclosing row underneath those requests. -/
+theorem scoredEvaluator_product_scope (q : Query K) (rollback : Bool)
+    (returned : Option (Fin K)) (selector : TerminalRequest K) (cmd : ContourCommand K)
+    (waiting : List scoreTerminalCall) (a : α) :
+    let ordinary := scoreOrdinary
+    let phase : Callback K := if rollback then .undo else .move
+    let product : scoreTerminalCall := .inl (productCall (returned.elim .left .undo))
+    let routed := product :: .inl (.inr (.inr phase)) :: .inl (.inr (.inl q)) ::
+      .inr (.inl selector) :: .inr (.inr cmd) :: waiting
+    let request := motionQuery q (if rollback then .undo else .move)
+    let scope := request.elim [] (productScopeRequests capacity m)
+    let calls : List scoreTerminalCall :=
+      scope.map fun r => .inl (.inl (scoreCall (.inr (.inr (.inl (.inl r))))))
+    let projected := terminalProjection (m := m) ordinary scoreCall (.inr (.inl .idle)) routed
+    let expanded := terminalProjection (m := m) ordinary scoreCall (.inr (.inl .idle))
+      (calls ++ .inr (.inr cmd) :: waiting)
+    ((ordinary.par (projected, a))).1 = ((ordinary.par (expanded, a))).1 := by
+  intro ordinary phase product routed request scope calls projected expanded
+  have expandedEq := scoredProjection_scope ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision scope cmd waiting
+  change expanded = _ at expandedEq
+  rw [expandedEq]
+  let older := (terminalProjection (m := m) ordinary scoreCall
+    (.inr (.inl .idle)) waiting).2
+  have projectedEq : projected = (.inr (.inl .nop),
+      (productCall (returned.elim .left .undo), none) :: (.inr (.inr phase), none) ::
+        (.inr (.inl q), none) :: older) := by cases rollback <;> cases returned <;> rfl
+  rw [projectedEq]
+  exact product_scope_parameters _ _ rowContext hcontext scoreCall
+    (scoredOrdinalCall_space e K capacity) scoredOrdinalReply
+    (scoredOrdinalReply_space K capacity) _ _ _ _ _ _ _ _ q rollback returned older a
+
+/-- A checked scored product call supplies the native contour with its child
+context. The ordinary row evaluator must interpret each scope request as the
+corresponding row step. The positive child check also certifies that the
+enclosing root agrees with its normalized replay, as used in the clock bound. -/
+theorem scoredTerminal_product_child_replay (q : Query K) (rollback : Bool)
+    (returned : Option (Fin K)) (selector : TerminalRequest K) (cmd : ContourCommand K)
+    (waiting : List (scoreTerminal).Frame) (a : α) (child : PairedChild m K)
+    (fg fm fs fc fp : (scoreTerminal).Frame)
+    (guardTag : fg.1 = .inl (.inr (.inl q)))
+    (phaseTag : fm.1 = .inl (.inr (.inr (if rollback then .undo else .move))))
+    (selectorTag : fs.1 = .inr (.inl selector)) (contourTag : fc.1 = .inr (.inr cmd))
+    (productTag : fp.1 = .inl (productCall (returned.elim .left .undo))) :
+    let P := scoreTerminal
+    let history := fm :: fg :: fs :: fc :: waiting
+    let productPar := P.par ((fp.1, history), a)
+    let request := motionQuery q (if rollback then .undo else .move)
+    let scope := request.elim [] (productScopeRequests capacity m)
+    let earlier := waiting.map Prod.fst
+    let ordinaryRow (calls : List scoreTerminalCall) :=
+      rowContext ((scoreOrdinary).par ((terminalProjection (m := m) scoreOrdinary scoreCall
+        (.inr (.inl .idle)) calls), a)).1
+    let rawRoot := ordinaryRow earlier
+    let scopeCalls : List scoreTerminalCall :=
+      scope.map fun r => .inl (.inl (scoreCall (.inr (.inr (.inl (.inl r))))))
+    productRowInput p rounds N depth (returned.elim .left .undo)
+      productPar.motionSite = some child →
+    productPar.motionSite = request.map (replayRoot rounds depth rawRoot, ·) ∧
+      (ordinaryRow (scopeCalls ++ .inr (.inr cmd) :: earlier) =
+        scope.foldr (fun r root => root.step p rounds N r) rawRoot →
+        (P.par ((.inr (.inr (childContourCommand child)), fp :: history), a)).contour =
+          (child.context, childContourCommand child)) := by
+  intro P history productPar request scope earlier ordinaryRow rawRoot scopeCalls checked
+  have observed : productPar.motionSite = request.map (rawRoot, ·) := by
+    change (fun (_, _, site) => site) ((scoreOrdinary).par ((terminalProjection (m := m)
+      scoreOrdinary scoreCall fp.1 (history.map Prod.fst)), a)) = _
+    simp only [history, List.map_cons, guardTag, phaseTag, selectorTag, contourTag, productTag]
+    exact scoredEvaluator_product_motion_site ec e F base rowContext hcontext forward
+      p rounds N depth hN hdepth classify θ b precision
+      q rollback (returned.elim .left .undo) selector cmd earlier a
+  change productRowInput p rounds N depth (returned.elim .left .undo)
+    productPar.motionSite = some child at checked
+  rw [observed] at checked
+  cases hq : request with
+  | none => simp [productRowInput, hq] at checked
+  | some childQuery =>
+    rw [hq, Option.map_some] at checked
+    have hc := (Option.filter_eq_some_iff.mp (by simpa only [productRowInput,
+      Option.isSome_some, ↓reduceIte] using checked)).1
+    have root := pairedSite_child_root_fixed p rounds N depth rawRoot childQuery hc
+    refine ⟨observed.trans (by rw [root, hq]), ?_⟩
+    intro replay
+    have input := pairedSite_child_scope capacity p rounds N depth rawRoot childQuery hc
+    have expanded := congrArg rowContext (scoredEvaluator_product_scope ec e F base
+      rowContext hcontext forward p rounds N depth hN hdepth classify θ b precision
+      q rollback returned selector cmd earlier a)
+    have target : ordinaryRow (scopeCalls ++ .inr (.inr cmd) :: earlier) = child.context := by
+      rw [replay]
+      simpa only [scope, hq, Option.elim_some] using input
+    change (ordinaryRow ((fp :: history).map Prod.fst), childContourCommand child) = _
+    simp only [history, List.map_cons, guardTag, phaseTag, selectorTag, contourTag, productTag]
+    have same := expanded.trans target
+    exact congrArg (·, childContourCommand child) same
+
+end ScoredTerminalEvaluator
 
 end ActiveTrail
 

@@ -13765,6 +13765,16 @@ private theorem pairedChild_clock_lt {q : Query K}
   rw [hrow]
   omega
 
+/-- A successful paired child check certifies that its enclosing row needs
+no normalization before terminal replay. -/
+theorem pairedSite_child_root_fixed (p : EstimatorParams) (rounds N depth : ℕ)
+    (root : Context m) (q : Query K) {tag : ProductVisit.Request K} {child : PairedChild m K}
+    (h : pairedChild (pairedSite p rounds N depth (some (root, q))) tag = some child) :
+    replayRoot rounds depth root = root := by
+  by_cases ready : replayReady rounds depth root = true
+  · exact ite_eq_left ready
+  · simp [pairedSite, ready, pairedChild] at h
+
 /-- A lower callback of a guarded product move strictly decreases the row clock.
 The same decrease applies to undo because replay selects the same lower row. -/
 theorem pairedSite_child_clock (p : EstimatorParams) (rounds N depth : ℕ) (root : Context m)
