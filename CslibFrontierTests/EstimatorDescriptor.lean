@@ -3349,3 +3349,25 @@ example :
       allowed (.pre child (.entry none)) = true ∧
       allowed (.step child) = true := by
   decide +kernel
+
+open ForwardTerminal ForwardTerminal.ContributionStack Turing.MultiTapeTM
+  Turing.MultiTapeTM.ComputableInSpace Cslib.Complexity SourceTour.GuardedMotion in
+-- Both passes use the input precision roof. The predecessor pass at zero stays at zero.
+example (F : PairedTimeLayerFamily encUnit) (e : NumExpr RowOutputInput)
+    (row : ProcSystem encUnit encUnit (RowOutputStack.encRequest e 3) (OrdinalStack.encReply 3)
+      (encPair encNat encBool))
+    (forward : Stack.ProductRowProc (ScoreStack.encRequest e 3 3) (ScoreStack.encReply 3 3) 3 3) :
+    let read (t : ℕ) (previous : Bool) :=
+      (Stack.ActiveTrail.nativeScoredRankPassParams encBool e F row
+        (fun _ => (default : Context 3)) (budget_const default) forward params
+        0 1 20 (by decide) (by decide) .auxiliary 1 0 0 2
+        (fun _ : Unit => 3) (budget_const 3) t previous () []).place
+    read 9 false = 3 ∧ read 9 true = 2 ∧ read 0 true = 0 := by
+  intro read
+  have selected (t : ℕ) (previous : Bool) :
+      read t previous = (if previous then min t 3 - 1 else min t 3) :=
+    (Stack.ActiveTrail.nativeScoredRankPassParams_replay encBool e F row
+      (fun _ => (default : Context 3)) (budget_const default) forward params
+      0 1 20 (by decide) (by decide) .auxiliary 1 0 0 2
+      (fun _ : Unit => 3) (budget_const 3) t previous () []).1
+  exact ⟨selected 9 false, selected 9 true, selected 0 true⟩
