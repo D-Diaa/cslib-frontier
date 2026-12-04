@@ -11,6 +11,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.I
 public import CslibFrontier.Computability.StreamArithmetic.ScoreWordTour
 -- The inverse probe proofs use the assembly's local digit selection and reverse-read equations.
 import all CslibFrontier.Computability.StreamArithmetic.ScoreWordTour
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Finite
@@ -692,21 +694,31 @@ theorem route_inSpace {mark : κ → Bool}
 
 end RoutingSpace
 
-/-- The relative digit request includes the originating motion port. -/
-def digitOffset (m : Tour S κ ι φ β) (t : ℕ) (q : Request κ ι) (word : ℕ) :
-    Option (κ × ℕ) :=
-  match route m.mark q with
+/-- Decode the originating motion port and relative offset of a score read in either
+direction. A motion request never selects a digit, independently of its mark test. -/
+def digitOffset (t : ℕ) (q : Request κ ι) (word : ℕ) : Option (κ × ℕ) :=
+  match route (fun _ => false) q with
   | .score a r => (ScoreWordTour.digitOffset t r word).map (a, ·)
   | _ => none
+
+/-- A forward suffix step reads a digit only while the live word is clear and the
+suffix has room for another digit. The final suffix takes the clipping step. -/
+theorem digitOffset_step_suffix (t : ℕ) (a : κ) (i w word : ℕ) :
+    digitOffset (ι := ι) t (.step (.score a (.suffix i w))) word =
+      if word = 0 ∧ i < t + 5 ∧ w < ScoreWordTour.sumCount i then some (a, i) else none := by
+  cases word with
+  | zero =>
+    by_cases h : i < t + 5 ∧ w < ScoreWordTour.sumCount i <;>
+      simp [digitOffset, route, ScoreWordTour.digitOffset, ScoreWordTour.offsetAtInput,
+        ScoreWordTour.checkOffset, h]
+  | succ word => rfl
 
 open Turing.MultiTapeTM.ComputableInSpace in
 /-- Route a restoring digit call using space linear in the encoded precision, request and word.
 The result keeps the originating motion label with the relative digit index. -/
-theorem digitOffset_inSpace (motion : Tour S κ ι φ β)
-    {encK : κ ↪ List Bool} {encI : ι ↪ List Bool}
-    (hm : ComputableInSpace motion.mark encK encBool fun x => (encK x).length) :
+theorem digitOffset_inSpace {encK : κ ↪ List Bool} {encI : ι ↪ List Bool} :
     let encIn := encPair encNat (encPair (encRequest κ ι encK encI) encNat)
-    ComputableInSpace (fun (t, q, w) => digitOffset motion t q w)
+    ComputableInSpace (fun (t, q, w) => digitOffset t q w)
       encIn (encOption (encPair encK encNat)) fun x => (encIn x).length := by
   let en := encPair encNat encNat
   let eq := encRequest κ ι encK encI
@@ -715,7 +727,7 @@ theorem digitOffset_inSpace (motion : Tour S κ ι φ β)
   let eo := encOption (encPair encK encNat)
   have hp := fst encNat (encPair eq encNat)
   have hq := snd encNat (encPair eq encNat)
-  have hleaf := budget_comp_linear (route_inSpace hm) hq.fst'
+  have hleaf := budget_comp_linear (route_inSpace (budget_const false)) hq.fst'
   have hscore := budget_option_pair
     (budget_comp_linear (encLeaf_score_field0?_inSpace κ ι encK encI) hleaf)
     (budget_comp_linear (encLeaf_score_field1?_inSpace κ ι encK encI) hleaf)
@@ -729,7 +741,7 @@ theorem digitOffset_inSpace (motion : Tour S κ ι φ β)
   refine h.of_enc_eq ?_
   rintro ⟨t, q, w⟩
   dsimp only [digitOffset, Prod.fst, Prod.snd]
-  cases route motion.mark q with
+  cases route (fun _ => false) q with
   | immediate | motionStep | motionPre => rfl
   | score a r =>
     change eo ((ScoreWordTour.digitOffset t r w).map (a, ·)) =
@@ -739,8 +751,8 @@ theorem digitOffset_inSpace (motion : Tour S κ ι φ β)
     cases ScoreWordTour.digitOffset t r w <;> rfl
 
 /-- A composed leaf invokes a digit only after the shared rounded word has been cleared. -/
-theorem digitOffset_zero {m : Tour S κ ι φ β} {t word i : ℕ} {a : κ} {q : Request κ ι}
-    (h : digitOffset m t q word = some (a, i)) : word = 0 := by
+theorem digitOffset_zero {t word i : ℕ} {a : κ} {q : Request κ ι}
+    (h : digitOffset t q word = some (a, i)) : word = 0 := by
   unfold digitOffset at h
   split at h
   · obtain ⟨j, hj, he⟩ := Option.map_eq_some_iff.mp h
@@ -891,7 +903,7 @@ theorem digitOffset_saves {P : κ → Prop} {K word i : ℕ} {a : κ}
     {f : Tour.Frame (Node κ) (Candidate ι)} {q : Request κ ι}
     (encK : κ ↪ List Bool) (encI : ι ↪ List Bool)
     (hs : (tour m t read).toControl.Saves (Legal m t P) K f q)
-    (hd : digitOffset m t q word = some (a, i)) :
+    (hd : digitOffset t q word = some (a, i)) :
     word = 0 ∧ P a ∧ i ≤ t + 4 ∧
       (encFrame encK encI f).length +
         (encRequest κ ι encK encI q).length + 1 ≤
@@ -1040,15 +1052,144 @@ theorem reply_motion_pre (motionReply : φ → S → β × S) (word : ℕ) (s : 
 This allows one restoring digit call in a score leaf and no digit call during motion. -/
 theorem reply_eq_of_digit {read read' : κ → S → ℕ → Dig}
     (motionReply : φ → S → β × S) (q : Request κ ι) (s : ℕ × S)
-    (h : ∀ a i, digitOffset m t q s.1 = some (a, i) →
+    (h : ∀ a i, digitOffset t q s.1 = some (a, i) →
       read a s.2 (t + 4 - i) = read' a s.2 (t + 4 - i)) :
     reply m t read motionReply q s = reply m t read' motionReply q s := by
   cases he : route m.mark q with
   | immediate | motionStep | motionPre => simp [reply, he]
   | score a r =>
+    have plain : route (fun _ => false) q = .score a r := by
+      obtain ⟨k, form⟩ := route_eq_score he
+      rcases form with ⟨rfl, rfl⟩ | ⟨c, rfl, rfl⟩
+      · cases k <;> first | rfl | cases he
+      · rfl
     have hr : ScoreWordTour.reply t (read a) r s = ScoreWordTour.reply t (read' a) r s :=
-      ScoreWordTour.reply_eq_of_digit fun i hi => h a i (by simp [digitOffset, he, hi])
+      ScoreWordTour.reply_eq_of_digit fun i hi => h a i (by simp [digitOffset, plain, hi])
     simp [reply, he, hr]
+
+/-- Interpret the local part of a composed request with one supplied digit.
+Terminal motion is handled by its own evaluator. -/
+def localReply (mark : κ → Bool) (t : ℕ) (d : Dig) (q : Request κ ι) (s : ℕ × S) :
+    Answer κ × (ℕ × S) :=
+  match route mark q with
+  | .immediate next => nodeReply id next s
+  | .score a r =>
+    let (answer, word, _) := ScoreWordTour.reply t (fun (_ : Unit) _ => d) r (s.1, ())
+    nodeReply (.score a) (Tour.answerNode (some answer)) (word, s.2)
+  | .motionStep _ | .motionPre _ _ => (none, s)
+
+/-- The local interpreter gives the composed reply when motion is absent and the supplied
+digit agrees with the stream at the request's selected offset, if it has one. -/
+theorem localReply_eq (motionReply : φ → S → β × S) (d : Dig) (q : Request κ ι) (s : ℕ × S)
+    (localRequest : match route m.mark q with
+      | .immediate _ | .score _ _ => True
+      | .motionStep _ | .motionPre _ _ => False)
+    (hd : ∀ a i, digitOffset t q s.1 = some (a, i) → read a s.2 (t + 4 - i) = d) :
+    localReply m.mark t d q s = reply m t read motionReply q s := by
+  rw [reply_eq_of_digit (read' := fun _ _ _ => d) m t motionReply q s hd]
+  unfold localReply reply
+  cases hr : route m.mark q with
+  | immediate => rfl
+  | score a r =>
+    rcases s with ⟨word, cursor⟩
+    dsimp only [Prod.fst, Prod.snd]
+    rw [ScoreWordTour.reply_mapState (fun _ : Unit => cursor) t (fun _ _ => d) r word ()]
+    rfl
+  | motionStep | motionPre => simp only [hr] at localRequest
+
+section LocalReplySpace
+
+open Turing.MultiTapeTM.ComputableInSpace
+
+variable {X : Type} {encX : X ↪ List Bool} {B : X → ℕ}
+  {encK : κ ↪ List Bool} {encI : ι ↪ List Bool} {encS : S ↪ List Bool}
+  {mark : κ → Bool} {place : X → ℕ} {digit : X → Dig}
+  {q : X → Request κ ι} {s : X → ℕ × S}
+
+private theorem taggedNode_inSpace {ν : Type} (encV : ν ↪ List Bool) (tag : ν → Node κ)
+    (htag : ComputableInSpace tag encV (encNode κ encK) fun v => (encV v).length) :
+    ComputableInSpace (fun x : Option ν => x.map (fun v => Sum.inr (α := ℕ) (tag v)))
+      (encOption encV) (encAnswer encK) fun x => (encOption encV x).length := by
+  refine (optionElim none (budget_optionSome (budget_sumInr (encB := encNat) htag))).of_enc_eq ?_
+  intro x
+  cases x <;> rfl
+
+private theorem localScoreReply_inSpace {a : X → κ} {r : X → ScoreWordTour.Request}
+    (ht : ComputableInSpace place encX encNat B)
+    (hd : ComputableInSpace digit encX (encFinite Dig) B)
+    (hs : ComputableInSpace s encX (encPair encNat encS) B)
+    (ha : ComputableInSpace a encX encK B)
+    (hr : ComputableInSpace r encX ScoreWordTour.encRequest B)
+    (hplace : place ≼ B) :
+    ComputableInSpace (fun x =>
+      let (answer, word, _) :=
+        ScoreWordTour.reply (place x) (fun (_ : Unit) _ => digit x) (r x) ((s x).1, ())
+      nodeReply (.score (a x)) (Tour.answerNode (some answer)) (word, (s x).2))
+      encX (encPair (encAnswer encK) (encPair encNat encS)) B := by
+  have run := ScoreWordTour.budget_reply ht hd hs.fst' hr hplace
+  have node := budget_comp_linear (Tour.answerNode_inSpace ScoreWordTour.encNode)
+    (budget_optionSome run.fst')
+  let input := encPair encK (encOption ScoreWordTour.encNode)
+  have pair : ComputableInSpace (fun x : κ × Option ScoreWordTour.Node =>
+      x.2.map (fun k => Sum.inr (α := ℕ) (.score x.1 k))) input (encAnswer encK)
+      fun x => (input x).length := by
+    let en := ScoreWordTour.encNode
+    have tagged := (encNode_score_inSpace κ encK (fst encK en) (snd encK en)).weaken
+      (show _ ≼ (fun p => (encPair encK en p).length) from ⟨4, fun _ => by dsimp; omega⟩)
+    have h := optionElimSnd (budget_const (encB := encAnswer encK) none)
+      (budget_optionSome (budget_sumInr (encB := encNat) tagged))
+    exact h.of_enc_eq fun ⟨_, n⟩ => by cases n <;> rfl
+  exact budget_prod (budget_comp_linear pair (budget_prod ha node))
+    (budget_prod run.snd' hs.snd')
+
+/-- Evaluate local score replies using space for the precision, request and live registers.
+The digit is a constant-size supplied operand. -/
+theorem localReply_inSpace
+    (hm : ComputableInSpace mark encK encBool fun x => (encK x).length)
+    (ht : ComputableInSpace place encX encNat B)
+    (hd : ComputableInSpace digit encX (encFinite Dig) B)
+    (hq : ComputableInSpace q encX (encRequest κ ι encK encI) B)
+    (hs : ComputableInSpace s encX (encPair encNat encS) B) (hplace : place ≼ B) :
+    ComputableInSpace (fun x => localReply mark (place x) (digit x) (q x) (s x))
+      encX (encPair (encAnswer encK) (encPair encNat encS)) B := by
+  let en := encNode κ encK
+  let el := encLeaf κ ι encK encI
+  let ea := encAnswer encK
+  let es := encPair encNat encS
+  let ee := encPair (encPair encUnary (encFinite Dig)) es
+  have data := fst ee el
+  have qleaf := snd ee el
+  have imm := budget_comp_linear (encLeaf_immediate_field0?_inSpace κ ι encK encI) qleaf
+  have n0 := budget_optionGetD (none : Option (Node κ)) imm
+  have lift := taggedNode_inSpace en id (budget_id (.refl _))
+  have hi := budget_prod (budget_comp_linear lift n0) data.snd'
+  have getOrigin := budget_comp_linear (encLeaf_score_field0?_inSpace κ ι encK encI) qleaf
+  have getQuery := budget_comp_linear (encLeaf_score_field1?_inSpace κ ι encK encI) qleaf
+  let context := encPair ee (encPair encK ScoreWordTour.encRequest)
+  have top := fst ee (encPair encK ScoreWordTour.encRequest)
+  have leaf := snd ee (encPair encK ScoreWordTour.encRequest)
+  have hprecision : (fun x => x.1.1.1) ≼ fun x => (context x).length := .of_le fun x => by
+    simp only [context, ee, length_encPair, encUnary_apply, List.length_replicate]
+    omega
+  have score := localScoreReply_inSpace (budget_unaryToNat top.fst'.fst') top.fst'.snd'
+    top.snd' leaf.fst' leaf.snd' hprecision
+  have picked := budget_option_pair getOrigin getQuery
+  have packed := budget_prod data picked
+  have scoreCases := optionElimSnd
+    (budget_prod (budget_const (encB := ea) none) (snd (encPair encUnary (encFinite Dig)) es))
+    score
+  have hs' := budget_comp_linear scoreCases packed
+  have himm := budget_comp_linear (encLeaf_immediate_matches_inSpace κ ι encK encI) qleaf
+  have h := budget_ite himm hi hs'
+  have unary := budget_comp (of_inO ComputableInO.natToUnary) ht hplace
+  have composed := budget_prod (budget_prod (budget_prod unary hd) hs)
+    (budget_comp_linear (route_inSpace hm) hq)
+  refine (budget_comp_linear h composed).of_enc_eq ?_
+  intro x
+  unfold localReply
+  cases route mark (q x) <;> rfl
+
+end LocalReplySpace
 
 section InverseProbe
 
@@ -1264,9 +1405,10 @@ theorem inverseProbeOffset_pending (a : κ) (i w : ℕ) (d : Dig) (word : ℕ) :
   by_cases hw : word = 0 <;> by_cases hv : i < t + 5 ∧ w < ScoreWordTour.sumCount i <;>
     simp [inverseProbeOffset, inverseReadData, ScoreWordTour.checkOffset, hw, hv]
 
-private theorem digitOffset_of_inverseProbeOffset {q : Request κ ι} {word : ℕ}
+/-- An accepted guarded inverse probe selects the same digit as the composed traversal. -/
+theorem digitOffset_of_inverseProbeOffset {q : Request κ ι} {word : ℕ}
     {a : κ} {i : ℕ} (h : inverseProbeOffset t q word = some (a, i)) :
-    digitOffset m t q word = some (a, i) := by
+    digitOffset t q word = some (a, i) := by
   rcases q with _ | k | ⟨k, c⟩
   · simp [inverseProbeOffset, inverseReadData] at h
   · simp [inverseProbeOffset, inverseReadData] at h
@@ -1395,7 +1537,7 @@ theorem inverseProbe_saved_bound {P : κ → Prop} {K word i : ℕ} {a : κ}
         (encRequest κ ι encK encI q).length + 1 ≤
         330 * (i + 1) + 24 * (encK a).length + 18 * Nat.card Dig +
           4 * (encNat (K + 1)).length :=
-  digitOffset_saves m t read encK encI hs (digitOffset_of_inverseProbeOffset _ _ hd)
+  digitOffset_saves m t read encK encI hs (digitOffset_of_inverseProbeOffset t hd)
 
 end InverseProbe
 

@@ -634,7 +634,7 @@ theorem scoredSystem_digit_input (waiting : List (replayed).Frame) (a : α)
     let rowPar := (fun (_, rp, _) => rp) (evaluator.par ((.inl digitCall, waiting), a))
     let parent : evaluator.Frame := (.inl (.inr (.inl q)), saved)
     let (_, _, input) := evaluator.par ((.inl digitCall, parent :: waiting), a)
-    input = RowOutputStack.inverseScoreInput (rowContext rowPar)
+    input = RowOutputStack.replayedScoreInput (rowContext rowPar)
       (place (selectedParams a waiting)) q := by
   intro evaluator rowPar parent
   let params := evaluator.par ((.inl digitCall, parent :: waiting), a)
@@ -648,7 +648,7 @@ theorem scoredSystem_digit_input (waiting : List (replayed).Frame) (a : α)
     waiting a (.inr (.inl q)) saved
   change (fun (_, _, input) => input) params = _
   calc
-    _ = RowOutputStack.inverseScoreInput (rowContext ((fun (_, rp, _) => rp) params))
+    _ = RowOutputStack.replayedScoreInput (rowContext ((fun (_, rp, _) => rp) params))
         (place (Prod.fst params.1)) q := by
       exact system_digit_parameters replayedTally row walk N classify θ b precision
         rowContext (place ∘ Prod.fst) hcontext (replayPlace_space place hplace) waiting a q saved
@@ -656,7 +656,7 @@ theorem scoredSystem_digit_input (waiting : List (replayed).Frame) (a : α)
       have tour : Prod.fst params.1 = selectedParams a waiting :=
         (congrArg Prod.fst ht).trans hp
       rw [tour]
-      exact congrArg (fun rp => RowOutputStack.inverseScoreInput (rowContext rp)
+      exact congrArg (fun rp => RowOutputStack.replayedScoreInput (rowContext rp)
         (place (selectedParams a waiting)) q) hr
 
 include hplace hother init hinit tally row walk N classify θ b precision rowContext hcontext in
@@ -724,7 +724,8 @@ theorem scoredSystem_selected_digit_calls
   have hinput : input = some ((query, origin), j) :=
     (scoredSystem_digit_input place hplace other hother init hinit tally row walk N classify θ b
       precision rowContext hcontext select hselect waiting a q saved).trans
-      (RowOutputStack.inverseScoreInput_of_offset hquery hoff)
+      (RowOutputStack.replayedScoreInput_of_offset hquery
+        (ScoreTerminalTour.digitOffset_of_inverseProbeOffset _ hoff))
   let model : Unit ⊕ RowOutputStack.Request e capacity → ℕ × S →
       (Bool ⊕ OrdinalStack.Reply capacity) × (ℕ × S) :=
     fun r live => r.elim (fun _ => (.inl (decide (live.1 = 0)), live))
@@ -1371,7 +1372,7 @@ theorem passScope_digit_input (t : ℕ) (previous : Bool) (a : α) (q : ScoreQue
     let root : (replayed).Frame := (.inl (.inl none), tallySaved)
     let (_, args, input) :=
       (replayed).par ((.inl digitCall, parent :: root :: marker :: waiting), a)
-    input = RowOutputStack.inverseScoreInput (rowContext args)
+    input = RowOutputStack.replayedScoreInput (rowContext args)
       (if previous then t - 1 else t) q := by
   intro marker parent root
   let params := (replayed).par ((.inl digitCall, parent :: root :: marker :: waiting), a)
@@ -1388,7 +1389,7 @@ theorem passScope_digit_input (t : ℕ) (previous : Bool) (a : α) (q : ScoreQue
   dsimp only at read
   rw [hp, hplaceSelected] at read
   change (fun (_, _, input) => input) params = _
-  exact read.trans (congrArg (fun rp => RowOutputStack.inverseScoreInput
+  exact read.trans (congrArg (fun rp => RowOutputStack.replayedScoreInput
     (rowContext rp) (if previous then t - 1 else t) q) rowPar).symm
 
 

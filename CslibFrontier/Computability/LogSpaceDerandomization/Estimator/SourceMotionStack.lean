@@ -17355,7 +17355,7 @@ theorem scoredTerminal_digit_input
     let parent := rowLift (.inl (.inr (.inl q)), probeState)
     let (tp, rp, input) :=
       (rowBase).par ((.inl ScoreStack.digitCall, rowTrace (parent :: waiting)), a)
-    input = RowOutputStack.inverseScoreInput (replayRow rp) (place tp) q := by
+    input = RowOutputStack.replayedScoreInput (replayRow rp) (place tp) q := by
   intro parent
   have projected := scoredTerminalRowWaiting_cons ec e F rowBase rootContext rootSpace forward
     p rounds N depth hN hdepth classify θ b precision
@@ -17906,7 +17906,7 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
     (∀ bits, AnswerOk (.inl (.inl (.inl (.inr bits))))) →
     AnswerOk (.inl (.inl (.inl (.inl result.1)))) →
     (∀ node j, ScoreTerminalTour.inverseProbeOffset t q s.1 = some (node, j) →
-      digitInput = RowOutputStack.inverseScoreInput (replayRow rowParams) t q →
+      digitInput = RowOutputStack.replayedScoreInput (replayRow rowParams) t q →
       Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
       (phase true :: waiting) ((((route ScoreStack.digitCall), none), none), s)
       digitFuel (.inl (.inl (.inl (.inr (callback .digit s).1))), s) AnswerOk) →
@@ -18027,7 +18027,7 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
     have input := scoredTerminal_digit_input ec e F dispatcher row replayRow (place ∘ Prod.fst)
       hcontext placeSpace forwardProc p rounds N depth hN hdepth classify θ b precision
       waiting a q (embed (rawPhase q true)).2
-    change digitInput = RowOutputStack.inverseScoreInput
+    change digitInput = RowOutputStack.replayedScoreInput
       (replayRow (scoping.par ((digitRequest, historyOf (phase true :: waiting)), a)).2.1)
       (place (scoping.par ((digitRequest, historyOf (phase true :: waiting)), a)).1.1) q at input
     rw [same] at input
@@ -18177,7 +18177,8 @@ theorem scoredTerminal_replayedProbe_calls_of_rows {φ β : Type} :
   let digitInput := (fun (_, _, input) => input)
     (scoping.par ((digitRequest, historyOf (phase true :: waiting)), a))
   have hinput : digitInput = some ((rowQuery, node), t + 4 - offset) :=
-    input.trans (RowOutputStack.inverseScoreInput_of_offset rowQueryEq hoffset)
+    input.trans (RowOutputStack.replayedScoreInput_of_offset rowQueryEq
+      (ScoreTerminalTour.digitOffset_of_inverseProbeOffset _ hoffset))
   have hbudget : digitFuel ≤ W := by
     have active : enabled := by
       change (ScoreTerminalTour.inverseProbeOffset t q s.1).isSome

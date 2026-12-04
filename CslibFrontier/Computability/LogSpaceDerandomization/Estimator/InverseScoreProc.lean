@@ -34,30 +34,30 @@ variable {m K capacity : ℕ} {e : NumExpr RowOutputInput}
 abbrev encScoreInput (K : ℕ) := encPair (SourceTour.encRetainedSourceInput K) encNat
 
 /-- The replayed row context precedes the tally precision and waiting tour request. -/
-abbrev encInverseScoreInput (m K : ℕ) :=
+abbrev encReplayedScoreInput (m K : ℕ) :=
   encPair (encContext (m := m)) (encPair encNat (SourceTour.encScoredQuery K))
 
-/-- The pending inverse read selects the originating source and its absolute digit place.
+/-- A forward or reverse read selects the originating source and its absolute digit place.
 The row query comes from the current row context. The live word is checked by the procedure. -/
-def inverseScoreInput (c : Context m) (t : ℕ)
+def replayedScoreInput (c : Context m) (t : ℕ)
     (waiting : ScoreTerminalTour.Request (SourceTour.Node K) (SourceTour.Candidate K)) :
     Option ((KeptVisitInput × SourceTour.Node K) × ℕ) :=
-  c.query.bind fun q => (ScoreTerminalTour.inverseProbeOffset t waiting 0).map fun (origin, i) =>
+  c.query.bind fun q => (ScoreTerminalTour.digitOffset t waiting 0).map fun (origin, i) =>
     ((q, origin), t + 4 - i)
 
 /-- Replaying the waiting request to select the score input uses space linear in
 the encoded row, precision and request. -/
-theorem inverseScoreInput_space :
-    ComputableInSpace (fun (c, t, waiting) => inverseScoreInput c t waiting)
-      (encInverseScoreInput m K) (encOption (encScoreInput K))
-      fun x => (encInverseScoreInput m K x).length := by
+theorem replayedScoreInput_space :
+    ComputableInSpace (fun (c, t, waiting) => replayedScoreInput c t waiting)
+      (encReplayedScoreInput m K) (encOption (encScoreInput K))
+      fun x => (encReplayedScoreInput m K x).length := by
   let er := SourceTour.encScoredQuery K
   let eh := encPair encNat er
   have hc := fst (encContext (m := m)) eh
   have hq := budget_query hc
   have ht := (snd (encContext (m := m)) eh).fst'
   have hw := (snd (encContext (m := m)) eh).snd'
-  have hoff := budget_comp_linear ScoreTerminalTour.inverseProbeOffset_inSpace
+  have hoff := budget_comp_linear ScoreTerminalTour.digitOffset_inSpace
     (budget_prod ht (budget_prod hw (budget_const 0)))
   let ep := encPair encNat encKeptVisitInput
   let ed := encPair (SourceTour.encNode K) encNat
@@ -75,23 +75,20 @@ theorem inverseScoreInput_space :
     (budget_prod (budget_prod ht hoff) hq)
   refine h.of_enc_eq ?_
   rintro ⟨c, t, waiting⟩
-  unfold inverseScoreInput
-  cases hq : c.query <;> cases hoff : ScoreTerminalTour.inverseProbeOffset t waiting 0 <;>
+  unfold replayedScoreInput
+  cases hq : c.query <;> cases hoff : ScoreTerminalTour.digitOffset t waiting 0 <;>
     simp [hq, hoff, encScoreInput, SourceTour.encRetainedSourceInput]
 
 /-- A successful live selection gives the same input when the stack replays the
 waiting request with the word register omitted. -/
-theorem inverseScoreInput_of_offset {c : Context m} {q : KeptVisitInput} {t word i : ℕ}
+theorem replayedScoreInput_of_offset {c : Context m} {q : KeptVisitInput} {t word i : ℕ}
     {waiting : ScoreTerminalTour.Request (SourceTour.Node K) (SourceTour.Candidate K)}
     {origin : SourceTour.Node K} (hq : c.query = some q)
-    (hoff : ScoreTerminalTour.inverseProbeOffset t waiting word = some (origin, i)) :
-    inverseScoreInput c t waiting = some ((q, origin), t + 4 - i) := by
-  have hw : word = 0 := by
-    by_contra hn
-    rw [ScoreTerminalTour.inverseProbeOffset_ne_zero t waiting hn] at hoff
-    cases hoff
+    (hoff : ScoreTerminalTour.digitOffset t waiting word = some (origin, i)) :
+    replayedScoreInput c t waiting = some ((q, origin), t + 4 - i) := by
+  have hw := ScoreTerminalTour.digitOffset_zero hoff
   subst word
-  simp [inverseScoreInput, hq, hoff]
+  simp [replayedScoreInput, hq, hoff]
 
 /-- The guard tag has no payload. Recursive requests carry their existing row routes. -/
 abbrev encInverseScoreRequest (e : NumExpr RowOutputInput) (capacity : ℕ) :=
@@ -208,7 +205,7 @@ theorem inverseProbe_runsTo_with_score {S φ β : Type}
         (Bool ⊕ Dig) × (ℕ × S) :=
       fun tag live => match tag with
         | .guard => (.inl (ScoreTerminalTour.inverseProbeOffset t waiting live.1).isSome, live)
-        | .digit => (score.script (inverseScoreInput root t waiting)).run oracle live
+        | .digit => (score.script (replayedScoreInput root t waiting)).run oracle live
     k.raw.RunsTo waiting routed (k.start waiting, none) s
       (ScoreTerminalTour.reply motion t read motionReply waiting s) := by
   intro k waiting score routed
@@ -218,9 +215,9 @@ theorem inverseProbe_runsTo_with_score {S φ β : Type}
         by_contra hn
         rw [ScoreTerminalTour.inverseProbeOffset_ne_zero t waiting hn] at hoff
         cases hoff
-      have hselect : inverseScoreInput root t waiting = some ((q, a), t + 4 - j) :=
-        inverseScoreInput_of_offset hq hoff
-      change (score.script (inverseScoreInput root t waiting)).run oracle s = _
+      have hselect : replayedScoreInput root t waiting = some ((q, a), t + 4 - j) :=
+        replayedScoreInput_of_offset hq (ScoreTerminalTour.digitOffset_of_inverseProbeOffset t hoff)
+      change (score.script (replayedScoreInput root t waiting)).run oracle s = _
       rw [hselect]
       have h := inverseScoreProc_runsTo e m walk capacity N K kind θ b precision
         (some ((q, a), t + 4 - j)) s oracle (fun _ => hguard)

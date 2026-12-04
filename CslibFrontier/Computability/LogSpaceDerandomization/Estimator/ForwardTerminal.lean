@@ -9476,7 +9476,8 @@ private def index (t : MotionControl) : Node K → Candidate K
   | .motion k => .motion (t.idx k)
   | .source _ ts => .entry (ts.headD none)
 
-private def mark (k : Node K) : Bool :=
+/-- A source is marked once every enclosing incoming index has been recovered. -/
+def mark (k : Node K) : Bool :=
   (sourcePart k).any fun (o, ts) => ts.length == o.stack.length
 
 private def final (t : MotionControl) : Node K → Bool
@@ -16960,6 +16961,43 @@ theorem scoredMotionAnswer_inSpace (K : ℕ) :
     (budget_sumInr (encB := encNat) motion))) node).of_enc_eq ?_
   rintro (_ | (_ | _)) <;> rfl
 
+/-- Perform a score transition or handoff without invoking terminal motion.
+The caller supplies the selected digit, using zero when the transition takes no digit. -/
+def scoredLocalReply {S : Type} (t : ℕ) (d : Dig)
+    (q : ScoreTerminalTour.Request (Node K) (Candidate K)) (s : ℕ × S) :
+    ScoreTerminalTour.Answer (Node K) × (ℕ × S) :=
+  ScoreTerminalTour.localReply mark t d q s
+
+/-- Executing the local interpreter takes linear space in the precision and registers. -/
+theorem scoredLocalReply_inSpace {X S : Type} {encX : X ↪ List Bool} {encS : S ↪ List Bool}
+    {B : X → ℕ} {t : X → ℕ} {d : X → Dig}
+    {q : X → ScoreTerminalTour.Request (Node K) (Candidate K)} {s : X → ℕ × S}
+    (ht : ComputableInSpace t encX encNat B) (hd : ComputableInSpace d encX (encFinite Dig) B)
+    (hq : ComputableInSpace q encX (encScoredQuery K) B)
+    (hs : ComputableInSpace s encX (encPair encNat encS) B) (hplace : t ≼ B) :
+    ComputableInSpace (fun x => scoredLocalReply (t x) (d x) (q x) (s x))
+      encX (encPair (encScoredAnswer K) (encPair encNat encS)) B :=
+  ScoreTerminalTour.localReply_inSpace (mark_inSpace K) ht hd hq hs hplace
+
+/-- A request that bypasses guarded motion uses only the supplied digit at its selected
+source and place. When no digit is selected, this covers handoff and clipping with zero. -/
+theorem scoredLocalReply_eq {S φ β : Type} (motion : Tour S (Node K) (Candidate K) φ β)
+    (hmark : motion.mark = mark) (t : ℕ) (read : Node K → S → ℕ → Dig)
+    (move : φ → S → β × S) (d : Dig)
+    (q : ScoreTerminalTour.Request (Node K) (Candidate K)) (s : ℕ × S)
+    (hq : scoredMotionQuery q = none)
+    (hd : ∀ a i, ScoreTerminalTour.digitOffset t q s.1 = some (a, i) →
+      read a s.2 (t + 4 - i) = d) :
+    scoredLocalReply t d q s = ScoreTerminalTour.reply motion t read move q s := by
+  unfold scoredLocalReply
+  rw [← hmark]
+  refine ScoreTerminalTour.localReply_eq motion t read move d q s ?_ hd
+  unfold scoredMotionQuery at hq
+  rw [hmark]
+  cases he : ScoreTerminalTour.route mark q with
+  | immediate | score => trivial
+  | motionStep | motionPre => simp [he] at hq
+
 private theorem scoredMotionQuery_cases {q : ScoreTerminalTour.Request (Node K) (Candidate K)}
     {r : Query K} (hr : scoredMotionQuery q = some r) :
     (∃ k, q = .step (.motion k) ∧ r = .step k) ∨
@@ -17134,8 +17172,8 @@ theorem scoredTally_guarded_runsTo (t : Par) (accept : ℕ × Node K → Bool) (
 
 
 /-- The guarded tally's saved raw frame, request and reply fit the initial terminal clock
-and score precision. The reply budget covers the final count. At a successful inverse guard,
-the saved frame uses only the relative digit offset and the originating address. -/
+and score precision. The reply budget covers the final count. A selected digit in either
+direction charges the saved frame to the relative offset and the originating address. -/
 theorem scoredTally_guarded_saved_bounds :
     let k := scoredTallyProc p rounds N K depth init place cap
       hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind F.dIn
@@ -17158,7 +17196,7 @@ theorem scoredTally_guarded_saved_bounds :
         (∀ {r}, scoredMotionQuery q = some r →
           r.Normalized ∧ (∀ k i, r = .pre k (.motion i) →
             Legal p rounds N F.dIn (init t) k ∧ Candidate.motion i ∈ motion.cands k)) ∧
-        ∀ {origin offset}, ScoreTerminalTour.inverseProbeOffset (place t) q word =
+        ∀ {origin offset}, ScoreTerminalTour.digitOffset (place t) q word =
           some (origin, offset) →
           word = 0 ∧ offset ≤ place t + 4 ∧
           (k.enc z).length + (encScoredQuery K q).length + 1 ≤
@@ -17198,8 +17236,8 @@ theorem scoredTally_guarded_saved_bounds :
       exact scoredMotionQuery_saved F input p rounds N (init t) M accept (place t) (cap t)
         score hs hr
     · intro origin offset hd
-      obtain ⟨clear, legal, hoffset, hframe⟩ := ScoreTerminalTour.inverseProbe_saved_bound
-        guarded (place t) score (encK := encNode K) (encI := encCandidate K) hs hd
+      obtain ⟨clear, legal, hoffset, hframe⟩ := ScoreTerminalTour.digitOffset_saves
+        guarded (place t) score (encNode K) (encCandidate K) hs hd
       have hlen := hn origin legal
       change (k.enc z).length + (encScoredQuery K q).length + 1 ≤ _ at hframe
       exact ⟨clear, hoffset, by omega⟩

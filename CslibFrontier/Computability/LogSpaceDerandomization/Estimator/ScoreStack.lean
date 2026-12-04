@@ -263,7 +263,7 @@ private def parameters (x : trace × α) :=
   let tp := tally.par (tallyTrace (m := m) tally row walk N classify θ b precision x.1, x.2)
   let rp := row.par (rowTrace (m := m) tally row walk N classify θ b precision x.1, x.2)
   let q := waitingScore (m := m) tally row walk N classify θ b precision x.1
-  (tp, rp, RowOutputStack.inverseScoreInput (rowContext rp) (place tp) q)
+  (tp, rp, RowOutputStack.replayedScoreInput (rowContext rp) (place tp) q)
 
 include hcontext hplace in
 private theorem parameters_space :
@@ -282,7 +282,7 @@ private theorem parameters_space :
     row.par_space hc logBound
   have q := budget_comp_linear
     (waitingScore_space (m := m) tally row walk N classify θ b precision) regs
-  have origin := budget_comp_linear RowOutputStack.inverseScoreInput_space
+  have origin := budget_comp_linear RowOutputStack.replayedScoreInput_space
     (budget_prod (budget_comp_linear hcontext r) (budget_prod (budget_comp_linear hplace t) q))
   exact budget_prod t (budget_prod r origin)
 
@@ -420,7 +420,7 @@ theorem system_digit_parameters (waiting : List (sys).Frame) (a : α)
     (frame : Option (Σ k, ((sys).proc k).Z)) :
     let parent : (sys).Frame := (.inl (.inr (.inl q)), frame)
     let (tp, rp, input) := (sys).par ((.inl digitCall, parent :: waiting), a)
-    input = RowOutputStack.inverseScoreInput (rowContext rp) (place tp) q := by
+    input = RowOutputStack.replayedScoreInput (rowContext rp) (place tp) q := by
   unfold system parameters waitingScore
   rfl
 

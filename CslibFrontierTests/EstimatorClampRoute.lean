@@ -88,7 +88,7 @@ example :
     let origin : SourceTour.Node 3 := .motion (.complete [])
     let pending : ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) :=
       .pre (.score origin (.pending 4 0 zeroDig)) (.score .read)
-    let input := inverseScoreInput owner 95 pending
+    let input := replayedScoreInput owner 95 pending
     let expr := unitRowExpr 8 .auxiliary
     let prog := inverseScoreProc expr 3 0 3 1 3 .auxiliary 1 8 10
     let oracle : Unit ⊕ RowOutputStack.Request expr 3 → ℕ × Bool →
@@ -104,7 +104,8 @@ example :
       change ScoreTerminalTour.inverseProbeOffset (ι := SourceTour.Candidate 3) 95
         (.pre (.score origin (.pending 4 0 zeroDig)) (.score .read)) 0 = _
       rw [ScoreTerminalTour.inverseProbeOffset_pending, ite_eq_left (by decide)]
-    exact inverseScoreInput_of_offset (Context.query_of_row (by rfl)) hoff
+    exact replayedScoreInput_of_offset (Context.query_of_row (by rfl))
+      (ScoreTerminalTour.digitOffset_of_inverseProbeOffset 95 hoff)
   · simpa only [Nat.one_ne_zero, ↓reduceIte] using inverseScoreProc_runsTo expr
       3 0 3 1 3 .auxiliary 1 8 10 input (1, false) oracle (fun _ => rfl)
       (fun _ => zeroDig) (fun _ _ h => (Nat.one_ne_zero h).elim)
@@ -162,9 +163,11 @@ example :
     let raw := testProc.raw
     let other : ℕ × ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) ×
         (ℕ × Bool) → ScoreTerminalTour.Answer (SourceTour.Node 3) × (ℕ × Bool) :=
-      fun (_, _, s) => (none, s)
-    let otherSpace := budget_prod (budget_const none)
-      (snd encNat (encPair (SourceTour.encScoredQuery 3) (encPair encNat encBool))).snd'
+      fun (_, q, s) => SourceTour.scoredLocalReply 95 zeroDig q s
+    let otherSpace := by
+      let fields := snd encNat (encPair (SourceTour.encScoredQuery 3) (encPair encNat encBool))
+      exact SourceTour.scoredLocalReply_inSpace (budget_const 95) (budget_const zeroDig)
+        fields.fst' fields.snd' ⟨95, fun _ => Nat.le_mul_of_pos_right _ (Nat.succ_pos _)⟩
     let native := ScoreStack.scoredSystem id (budget_id (.refl _)) other otherSpace
       (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
       (budget_id (.refl _))
@@ -180,8 +183,14 @@ example :
     let rowPar := (fun (_, r, _) => r) (native.par ((.inl ScoreStack.digitCall, []), ()))
     let selected := (fun (_, _, i) => i)
       (native.par ((.inl ScoreStack.digitCall, [nativeParent]), ()))
+    let step : ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3) :=
+      .step (.score source (.suffix 4 0))
+    let stepParent : scoreFixture.Frame := (.inl (.inr (.inl step)), none)
+    let forwardInput := (fun (_, _, i) => i)
+      (scoreFixture.par ((.inl ScoreStack.digitCall, [stepParent]), ()))
     input = some ((⟨7, 0, 2⟩, source), 95) ∧
-      selected = RowOutputStack.inverseScoreInput rowPar 95 q ∧
+      selected = RowOutputStack.replayedScoreInput rowPar 95 q ∧
+      forwardInput = some ((⟨7, 0, 2⟩, source), 95) ∧
       scoreFixture.leaf ((((.inr (.inl ()), [parent]), (1, false)), ())) =
         (.inl (.inr (.inl false)), (1, false)) ∧
       scoreFixture.leaf ((((.inr (.inr row), [parent]), (1, false)), ())) =
@@ -198,7 +207,8 @@ example :
         (((.inl (.inl none), none), none), (0, false)) n (.inl (.inl none), (0, false)) := by
   intro fixture scoreScope scoreExpr tallyFixture rowFixture scoreFixture testProc raw other
     otherSpace native source q parent input row nativeParent guard rowPar selected
-  change RowOutputStack.inverseScoreInput scoreScope 95 q = some ((⟨7, 0, 2⟩, source), 95) ∧ _
+    step stepParent forwardInput
+  change RowOutputStack.replayedScoreInput scoreScope 95 q = some ((⟨7, 0, 2⟩, source), 95) ∧ _
   have hoff : ScoreTerminalTour.inverseProbeOffset 95 q 0 = some (source, 4) := by
     change ScoreTerminalTour.inverseProbeOffset (ι := SourceTour.Candidate 3) 95
       (.pre (.score source (.pending 4 0 zeroDig)) (.score .read)) 0 = _
@@ -208,11 +218,21 @@ example :
     1 8 10 id (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat))
     q [] none () (word, false)).2
   have hrejected := ScoreTerminalTour.inverseProbeOffset_ne_zero 95 q Nat.one_ne_zero
-  have hinput : selected = RowOutputStack.inverseScoreInput rowPar 95 q := by
+  have inputOf (request : ScoreTerminalTour.Request (SourceTour.Node 3) (SourceTour.Candidate 3)) :
+      (fun (_, _, i) => i) (native.par ((.inl ScoreStack.digitCall,
+        [(.inl (.inr (.inl request)), none)]), ())) =
+        RowOutputStack.replayedScoreInput rowPar 95 request := by
     simpa only [ScoreStack.replayedParams_fixed, id_eq] using
       ScoreStack.scoredSystem_digit_input id (budget_id (.refl _)) other otherSpace
         (fun _ : Unit => 95) (budget_const 95) raw rowFixture 0 1 .auxiliary 1 8 10 id
-        (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat)) [] () q none
+        (budget_id (.refl _)) Prod.fst (fst encNat (encOption encNat)) [] () request none
+  have forwardOffset : ScoreTerminalTour.digitOffset 95 step 0 = some (source, 4) := by
+    change ScoreTerminalTour.digitOffset (ι := SourceTour.Candidate 3) 95
+      (.step (.score source (.suffix 4 0))) 0 = _
+    rw [ScoreTerminalTour.digitOffset_step_suffix, ite_eq_left (by decide)]
+  have forwardRead : forwardInput = some ((⟨7, 0, 2⟩, source), 95) := by
+    change RowOutputStack.replayedScoreInput scoreScope 95 step = _
+    exact RowOutputStack.replayedScoreInput_of_offset rfl forwardOffset
   have hrow : ∃ W, Calls scoreFixture.body scoreFixture.encFrame (encPair encNat encBool) () W
       [parent] (((.inr (.inr row), none), none), (1, false)) 0 (.inr (.inl false), (1, true)) := by
     let B := (rowFixture.encFrame (row, none)).length + (encBool false).length
@@ -223,14 +243,16 @@ example :
     exact ⟨W, ScoreStack.system_row_calls tallyFixture rowFixture 0 1 .auxiliary 1 8 10 id id
       (budget_id (.refl _)) (budget_id (.refl _)) () (fun _ _ => rfl) (fun _ _ _ => rfl)
       row [parent] rfl 1 le_rfl hr⟩
-  refine ⟨RowOutputStack.inverseScoreInput_of_offset rfl hoff, hinput, rfl, rfl, hrow,
+  refine ⟨RowOutputStack.replayedScoreInput_of_offset rfl
+      (ScoreTerminalTour.digitOffset_of_inverseProbeOffset 95 hoff), inputOf q, forwardRead,
+    rfl, rfl, hrow,
     by simpa only [ScoreStack.replayedParams_fixed, id_eq, hoff, Option.isSome_some] using hguard 0,
     by simpa only [ScoreStack.replayedParams_fixed, id_eq, hrejected, Option.isSome_none]
       using hguard 1, ?_⟩
   let motion : Tour Bool (SourceTour.Node 3) (SourceTour.Candidate 3) Unit Unit := {
     cands _ := []
     idx _ := .entry none
-    mark _ := false
+    mark := SourceTour.mark
     final _ := true
     out _ := ()
     nop := ()
@@ -290,10 +312,12 @@ example :
     change r = .nop at hr
     subst r
     exact hs
-  · intro _ r _ hr _ _
+  · intro _ r s hr _ _
     change r = .nop at hr
     subst r
-    rfl
+    rw [ScoreStack.replayedParams_fixed]
+    exact SourceTour.scoredLocalReply_eq motion rfl 95 read motionReply zeroDig .nop s
+      (SourceTour.scoredMotionQuery_nop 3) (fun _ _ _ => rfl)
   · intro _ r hr
     change r = .nop at hr
     subst r

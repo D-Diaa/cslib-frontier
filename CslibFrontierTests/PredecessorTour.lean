@@ -7,6 +7,8 @@ Authors: Christian Reitwiessner
 module
 
 public import CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
+import all CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
+import all CslibFrontier.Computability.StreamArithmetic.ScoreWordTour
 
 /-!
 # Nested predecessor tours
@@ -994,21 +996,26 @@ private noncomputable def idleTally :=
     (fun _ => 0) (fun _ => 1) (fun _ _ => True) (fun _ => ())
     (budget_const _) (budget_const _) idleView
 
+private def idleOther (_ : Unit) (q : ScoreTerminalTour.Request Unit Unit) (s : ℕ × Unit) :=
+  ScoreTerminalTour.localReply (fun _ => true) 0 (toDig 0) q s
+
 private theorem idleOtherSpace :
-    ComputableInSpace (fun x => (none, x.2.2))
+    ComputableInSpace (fun x => idleOther x.1 x.2.1 x.2.2)
       (encOtherInput encUnit encUnit encUnit encUnit) (encPair idleAnswer (encPair encNat encUnit))
-      fun x => (encOtherInput encUnit encUnit encUnit encUnit x).length :=
-  budget_prod (budget_const none) (snd encUnit (encPair idleRequest (encPair encNat encUnit))).snd'
+      fun x => (encOtherInput encUnit encUnit encUnit encUnit x).length := by
+  have args := snd encUnit (encPair idleRequest (encPair encNat encUnit))
+  exact ScoreTerminalTour.localReply_inSpace (budget_const true) (budget_const 0)
+    (budget_const (toDig 0)) args.fst' args.snd' (.of_le fun _ => Nat.zero_le _)
 
 private noncomputable def idleSystem :=
   system (place := fun _ => 0) (readAt := idleRead)
-    (other := fun _ _ s => (none, s)) (budget_const 0) (budget_const (toDig 0)) idleOtherSpace
+    (other := idleOther) (budget_const 0) (budget_const (toDig 0)) idleOtherSpace
     (fun _ : Unit => ()) (budget_const (encIn := encUnit) ()) idleTally
 
 private noncomputable def idleProbeFrame (q : ScoreTerminalTour.Request Unit Unit) (z : Bool) :
     idleSystem.Frame :=
   probeFrame (place := fun _ => 0) (readAt := idleRead)
-    (other := fun _ _ s => (none, s)) (budget_const 0) (budget_const (toDig 0)) idleOtherSpace
+    (other := idleOther) (budget_const 0) (budget_const (toDig 0)) idleOtherSpace
     (budget_const (encIn := encUnit) ()) idleTally q z
 
 -- Use the native stack both with the cleared live word and with a forged word. The second test
@@ -1032,7 +1039,7 @@ example :
     let resume := (idleSystem.encFrame (idleProbeFrame q true)).length
     refine ⟨state + guard + digit + start + resume, ?_⟩
     exact probe_calls (motion := fun _ => idleMotion) (place := fun _ => 0)
-      (readAt := idleRead) (other := fun _ _ s => (none, s)) (budget_const 0)
+      (readAt := idleRead) (other := idleOther) (budget_const 0)
       (budget_const (toDig 0)) idleOtherSpace (budget_const (encIn := encUnit) ()) idleTally
       () 0 0 (toDig 0) (0, ()) (fun _ s => ((), s)) (by change state ≤ _; omega)
       (by intro tag; cases tag <;> first | change guard ≤ _; omega | change digit ≤ _; omega)
@@ -1043,9 +1050,21 @@ example :
         · change start ≤ _; omega
         · change resume ≤ _; omega)
   · exact digit_leaf_rejects (place := fun _ => 0)
-      (readAt := idleRead) (other := fun _ _ s => (none, s)) (budget_const 0)
+      (readAt := idleRead) (other := idleOther) (budget_const 0)
       (budget_const (toDig 0)) idleOtherSpace (budget_const (encIn := encUnit) ()) idleTally
       [idleProbeFrame q true] () (by decide)
+
+-- A forward read uses the supplied digit. A completed suffix clips at the same precision
+-- without reading a digit, through the actual evaluator leaf.
+example :
+    let read : ScoreTerminalTour.Request Unit Unit := .step (.score () (.suffix 0 0))
+    let finish : ScoreTerminalTour.Request Unit Unit := .step (.score () (.suffix 5 372))
+    ScoreTerminalTour.localReply (fun _ => true) 0 (toDig 1) read (0, ()) =
+      (some (.inr (.score () (.pending 0 0 (toDig 1)))), (0, ())) ∧
+    ScoreTerminalTour.digitOffset 0 finish 0 = none ∧
+    idleSystem.leaf (((.inr (.inl finish), []), (0, ())), ()) =
+      (.inl (some (.inr (.score () .done))), (1, ())) := by
+  exact ⟨rfl, rfl, rfl⟩
 
 end RoutedScoreChecks
 
