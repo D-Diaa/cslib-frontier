@@ -1139,6 +1139,11 @@ theorem Context.query_of_row {c : Context m} {r : Row m} (h : c.row = some r) :
     c.query = some r.query := by
   simp [Context.query, h]
 
+/-- A present query comes from the row stored in its context. -/
+theorem Context.row_of_query {c : Context m} {q : KeptVisitInput} (h : c.query = some q) :
+    ∃ r, c.row = some r ∧ r.query = q :=
+  Option.map_eq_some_iff.mp h
+
 /-- Changing the ordinal preserves the clock and producing group in the query. -/
 theorem Context.query_withOrdinal (c : Context m) (ordinal : ℕ) :
     (c.withOrdinal ordinal).query = c.query.map (fun q => { q with ordinal }) := by
@@ -26905,6 +26910,11 @@ private theorem groupQuery_inSpace (m : ℕ) :
 def decodeOrdinal : Reply K → Option ℕ
   | .inr (.inl i) => i
   | _ => none
+
+/-- The ordinal route decodes both a found ordinal and the empty answer. -/
+@[simp] theorem decodeOrdinal_tag (i : Option ℕ) :
+    decodeOrdinal (.inr (.inl i) : Reply K) = i := by
+  simp [decodeOrdinal]
 
 /-- Decode an ordinal reply in space linear in the tagged answer. -/
 theorem decodeOrdinal_inSpace (K : ℕ) :
