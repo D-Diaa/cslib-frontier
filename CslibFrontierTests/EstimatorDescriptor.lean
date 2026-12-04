@@ -2741,6 +2741,24 @@ example (child : SourceTour.PairedChild 3 3) :
     intro r older h
     cases List.suffix_nil.mp h
 
+open ForwardTerminal SourceTour in
+-- Motion inside a retained trail replays only the focused suffix.
+-- An inverse issued after dropping the inner record names that same suffix at offset zero.
+example :
+    let inner : TerminalFrame := ⟨1, 13⟩
+    let outer : SourceRecord 3 := ⟨⟨0, 4⟩, some 2⟩
+    let o : ExactOrigin := ⟨[inner, outer.terminal], ⟨0, 0⟩⟩
+    let probe : Query 3 := .pre (atSource o [none]) (.entry (some 2))
+    let pieces (q : Query 3) := (pairedAddress q).map fun a =>
+      (a.origin.stack.take a.offset, a.origin.stack.drop a.offset)
+    pieces probe = some ([inner], [outer.terminal]) ∧
+      pieces (returnStackQuery outer []) = some ([], [outer.terminal]) := by
+  intro inner outer o probe pieces
+  refine ⟨?_, ?_⟩
+  · decide +kernel
+  · change (pairedAddress (returnStackQuery outer [])).map _ = _
+    simp [returnStackQuery_pairedAddress, outer]
+
 open ForwardTerminal Turing.MultiTapeTM in
 -- A shortened root has no exact move. The suffix skips the chosen port and
 -- earlier ports at the root, but does not skip candidates inside a sibling.

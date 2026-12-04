@@ -4300,7 +4300,9 @@ theorem TerminalFrame.replay_charge (p : EstimatorParams) (rounds N : ℕ) :
         omega
 
 
-private theorem SourceRecord.list_length_le (rs : List (SourceRecord K)) :
+/-- At fixed port capacity, adding inverse tokens enlarges an encoded trail by
+at most a constant factor. -/
+theorem SourceRecord.list_length_le (rs : List (SourceRecord K)) :
     (encList encSourceRecord rs).length ≤
       (2 * K + 7) * (encList encTerminalFrame (rs.map SourceRecord.terminal)).length := by
   induction rs with
@@ -10636,7 +10638,7 @@ private theorem candidate_charge {k : Node K} {i : Candidate K} (hi : i ∈ (G).
     omega
 
 private theorem query_charge (node index cap : ℕ) {f : Tour.Frame (Node K) (Candidate K)}
-    {q : Query K} (hs : (G).toControl.Saves LegalSource cap f q)
+    {P : Node K → Prop} {q : Query K} (hs : (G).toControl.Saves P cap f q)
     (hn : (encNode K f.node).length ≤ node)
     (hi : ∀ i ∈ (G).cands f.node, (encCandidate K i).length ≤ index) :
     (encQuery K q).length ≤ 4 * node + 2 * index + 7 := by
@@ -12643,6 +12645,10 @@ def pairedAddress : Query K → Option (PairedAddress K)
     some ⟨o, ts.length, false, i⟩
   | _ => none
 
+/-- A no-op has no product address. -/
+theorem pairedAddress_nop : pairedAddress (Query.nop : Query K) = none := by
+  simp [pairedAddress]
+
 /-- Decode the replay address in space linear in the compact source query. -/
 theorem pairedAddress_inSpace (K : ℕ) :
     ComputableInSpace pairedAddress (encQuery K) (encOption (encPairedAddress (K := K)))
@@ -13326,6 +13332,71 @@ theorem pairedSite_forward_port (p : EstimatorParams) (rounds N depth : ℕ)
   · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
     simp [pairedSite, ready, hn] at h
 
+/-- A paired call pays for its focused descriptor and all enclosing replay
+records. The inner records before the focus are outside this clock charge. -/
+theorem pairedSite_child_trail_charge (p : EstimatorParams) (rounds N depth K : ℕ) :
+    ∃ C : ℕ, ∀ {root : Context m} {q : Query K} {tag : ProductVisit.Request K}
+      {child : PairedChild m K}, root.ValidGroup →
+      pairedChild (pairedSite p rounds N depth (some (root, q))) tag = some child →
+      ∃ addr, pairedAddress q = some addr ∧
+        (encList encTerminalFrame (addr.origin.stack.drop addr.offset)).length +
+          1 + C * child.row.clock ≤ C * (root.query.getD ⟨0, 0, 0⟩).budget := by
+  obtain ⟨C, hC⟩ := SourceRecord.firstReturn_charge (m := m) p rounds N 0
+  let wrap (f : TerminalFrame) : SourceRecord 0 := ⟨f, none⟩
+  have length_le (fs : List TerminalFrame) :
+      (encList encTerminalFrame fs).length ≤ (encList encSourceRecord (fs.map wrap)).length := by
+    induction fs with
+    | nil => rfl
+    | cons f fs ih =>
+      have h := length_le_encPair_left encTerminalFrame (encOption (encFinite (Fin 0)))
+        (f, none)
+      change (encTerminalFrame f).length ≤ (encSourceRecord (wrap f)).length at h
+      simp only [List.map_cons, encList_cons, List.length_append, length_frame]
+      omega
+  refine ⟨C, ?_⟩
+  intro root q tag child valid h
+  by_cases ready : replayReady rounds depth root = true
+  · have hc : pairedChild (pairedParameters (pairedRequest p rounds N root q)) tag = some child :=
+      by simpa only [pairedSite, ready, ↓reduceIte] using h
+    obtain ⟨addr, replay, hrequest, hrow, _, _⟩ := pairedChild_spec hc
+    obtain ⟨ha, hp, _⟩ := pairedRequest_spec p rounds N root hrequest
+    obtain ⟨hf, hparent, hfirst⟩ := replayPaired_spec p rounds N root hp
+    cases hpar : replay.parent.row with
+    | none =>
+      simp [TerminalFrame.sourceFirstRead, TerminalFrame.sourceOwner, TerminalFrame.read,
+        TerminalFrame.owner, hpar] at hfirst
+    | some row =>
+      let older := addr.origin.stack.drop (addr.offset + 1)
+      have projection : (older.map wrap).map SourceRecord.terminal = older := by
+        rw [List.map_map]
+        exact List.map_id older
+      have parent : TerminalFrame.replay p rounds N root ((older.map wrap).map
+          SourceRecord.terminal) = some replay.parent := by
+        rwa [projection]
+      have pay := hC (r := wrap replay.record) (older := older.map wrap) valid parent
+        hpar hfirst
+      have drop : addr.origin.stack.drop addr.offset = replay.record :: older := by
+        obtain ⟨hlt, he⟩ := List.getElem?_eq_some_iff.mp hf
+        rw [List.drop_eq_getElem_cons hlt, he]
+      refine ⟨addr, ha, ?_⟩
+      rw [drop, hrow]
+      have hlen := length_le (replay.record :: older)
+      rw [List.map_cons] at hlen
+      exact (Nat.add_le_add_right (Nat.add_le_add_right hlen 1) _).trans pay
+  · have none : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
+    simp [pairedSite, ready, none] at h
+
+/-- A scoped inverse names its whole pending suffix at offset zero. -/
+theorem returnStackQuery_pairedAddress (r : SourceRecord K) (older : List (SourceRecord K)) :
+    pairedAddress (returnStackQuery r older) =
+      r.incoming.map fun i =>
+        ⟨⟨(r :: older).map SourceRecord.terminal, ⟨0, 0⟩⟩, 0, false, i⟩ := by
+  cases h : r.incoming with
+  | none => simp only [returnStackQuery, h, pairedAddress, Option.map_none]
+  | some i =>
+    rw [returnStackQuery, h]
+    exact pairedAddress_query ⟨(r :: older).map SourceRecord.terminal, ⟨0, 0⟩⟩ [] i false
+
 /-- For an inverse of a pending source record, the actual paired callback's
 clock leaves room for the complete encoded pending suffix. -/
 theorem returnStackSite_child_charge (p : EstimatorParams) (rounds N depth K : ℕ) :
@@ -13336,40 +13407,26 @@ theorem returnStackSite_child_charge (p : EstimatorParams) (rounds N depth K : �
         some child →
       (encList encSourceRecord (r :: older)).length + 1 + C * child.row.clock ≤
         C * (root.query.getD ⟨0, 0, 0⟩).budget := by
-  obtain ⟨C, hC⟩ := SourceRecord.firstReturn_charge (m := m) p rounds N K
-  refine ⟨C, ?_⟩
+  obtain ⟨C, hC⟩ := pairedSite_child_trail_charge (m := m) p rounds N depth K
+  let factor := 2 * K + 7
+  refine ⟨factor * C, ?_⟩
   intro root r older tag child hgroup hchild
-  by_cases ready : replayReady rounds depth root = true
-  · have hc : pairedChild (pairedParameters (pairedRequest p rounds N root (returnStackQuery
-        r older))) tag = some child := by simpa only [pairedSite, ready, ↓reduceIte] using hchild
-    obtain ⟨addr, replay, hrequest, hrow, _, _⟩ := pairedChild_spec hc
-    obtain ⟨haddress, hscope, _⟩ := pairedRequest_spec p rounds N root hrequest
-    let origin : ExactOrigin := ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩
-    cases token : r.incoming with
-    | none =>
-      simp only [returnStackQuery, atSource, token, pairedAddress, reduceCtorEq] at haddress
-    | some i =>
-      have hkey : pairedAddress (returnStackQuery r older) = some ⟨origin, 0, false, i⟩ := by
-        have hq : returnStackQuery r older = .pre (atSource origin []) (.entry (some i)) := by
-          simp only [returnStackQuery, origin, token]
-        rw [hq]
-        exact pairedAddress_query origin [] i false
-      obtain rfl := Option.some.inj (haddress.symm.trans hkey)
-      obtain ⟨hrecord, howner, hfirst⟩ := replayPaired_spec p rounds N root hscope
-      have hr : r.terminal = replay.record := Option.some.inj hrecord
-      have hfirst' : r.terminal.sourceFirstRead p rounds N replay.parent = some replay.row := by
-        simpa only [hr] using hfirst
-      cases hparent : replay.parent.row with
-      | none =>
-        simp [TerminalFrame.sourceFirstRead, TerminalFrame.sourceOwner, TerminalFrame.read,
-          TerminalFrame.owner, hparent] at hfirst'
-      | some row =>
-        have hp : TerminalFrame.replay p rounds N root (older.map SourceRecord.terminal) =
-            some replay.parent := howner
-        rw [hrow]
-        exact hC hgroup hp hparent hfirst'
-  · have hn : pairedChild (none : Option (PairedParameters m K)) tag = none := rfl
-    simp [pairedSite, ready, hn] at hchild
+  obtain ⟨addr, ha, paid⟩ := hC hgroup hchild
+  rw [returnStackQuery_pairedAddress] at ha
+  cases token : r.incoming with
+  | none => simp [token] at ha
+  | some i =>
+    rw [token, Option.map_some] at ha
+    cases ha
+    change (encList encTerminalFrame ((r :: older).map SourceRecord.terminal)).length +
+      1 + C * child.row.clock ≤ C * (root.query.getD ⟨0, 0, 0⟩).budget at paid
+    have length : (encList encSourceRecord (r :: older)).length ≤ factor *
+        (encList encTerminalFrame ((r :: older).map SourceRecord.terminal)).length :=
+      SourceRecord.list_length_le _
+    have scaled := Nat.mul_le_mul_left factor paid
+    simp only [Nat.mul_add, ← Nat.mul_assoc, Nat.mul_one] at scaled
+    have positive : 1 ≤ factor := by simp [factor]
+    omega
 
 /-- The arithmetic evaluator's ordinary row replay enters the same child as the
 checked product callback, in either direction and for any returned port. -/
@@ -15288,13 +15345,15 @@ private theorem siblingStart_space (m K : ℕ) :
     (budget_const (Bs := size) Tour.Phase.tally) (budget_const (K + 2)) (budget_const 0) node
     (budget_const (Tour.Sub.enter : Tour.Sub (Candidate K)))
 
-private theorem siblingTrail_frame_bound (o : ExactOrigin) :
-    let t := (G).toControl
-    ∃ B, ∀ f, t.Legal (sourceTrail (K := K) o) (K + 1) f → (encFrame K f).length ≤ B := by
-  intro t
-  let bound := 4 * (encExactOrigin o).length + 2 * (o.stack.length * (2 * (K + 1) + 1)) + 25
-  refine ⟨22 + 4 * (encNat (K + 1 + 1)).length + 2 * bound + (2 * K + 5), fun f hf => ?_⟩
-  have hn : (encNode K f.node).length ≤ bound := by
+private def siblingNodeLimit (o : ExactOrigin) (K : ℕ) : ℕ :=
+  4 * (encExactOrigin o).length + 2 * (o.stack.length * (2 * (K + 1) + 1)) + 25
+
+private theorem siblingTrail_registers (o : ExactOrigin)
+    {f : Tour.Frame (Node K) (Candidate K)}
+    (hf : (G).toControl.Legal (sourceTrail (K := K) o) (K + 1) f) :
+    (encNode K f.node).length ≤ siblingNodeLimit o K ∧
+      ∀ i ∈ (G).cands f.node, (encCandidate K i).length ≤ 2 * K + 5 := by
+  have hn : (encNode K f.node).length ≤ siblingNodeLimit o K := by
     obtain ⟨ts, he, ht⟩ := hf.node
     rw [he]
     cases ts with
@@ -15302,7 +15361,7 @@ private theorem siblingTrail_frame_bound (o : ExactOrigin) :
       simp only [atSource, encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList,
         List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
         TerminalTour.encNode_apply, TerminalTour.encNodePayload, TerminalTour.encNode_toSum,
-        length_encSum, Sum.elim_inl, bound]
+        length_encSum, Sum.elim_inl, siblingNodeLimit]
       omega
     | cons i ts =>
       let tokens : List (Option (Fin K)) := i :: ts
@@ -15312,12 +15371,12 @@ private theorem siblingTrail_frame_bound (o : ExactOrigin) :
       change (encNode K (.source o tokens)).length ≤ _
       simp only [encNode_apply, encNode_tokens, encNodeTokenEncoding, length_encList,
         List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, encSum_inr, List.length_cons,
-        length_encPair, bound]
+        length_encPair, siblingNodeLimit]
       change (encList (encOption (encFinite (Fin K))) tokens).length ≤ _ at hl
       change _ ≤ (i :: ts).length * (2 * (K + 1) + 1) at hl
       simp only [length_encList] at hl
       omega
-  refine hf.length_encFrame_le (encNode K) (encCandidate K) bound (2 * K + 5) hn ?_
+  refine ⟨hn, ?_⟩
   intro i hi
   have hno {node index} (he : f.node = .motion node) (hindex : index ∈ (T).cands node) :
       (TerminalTour.encCandidate index).length ≤ 0 := by
@@ -15331,6 +15390,15 @@ private theorem siblingTrail_frame_bound (o : ExactOrigin) :
     | cons => cases he
   simpa only [Nat.mul_zero, Nat.zero_add] using
     candidate_charge p rounds N root left back F a hi 0 hno
+
+private theorem siblingTrail_frame_bound (o : ExactOrigin) :
+    let t := (G).toControl
+    ∃ B, ∀ f, t.Legal (sourceTrail (K := K) o) (K + 1) f → (encFrame K f).length ≤ B := by
+  intro t
+  refine ⟨22 + 4 * (encNat (K + 1 + 1)).length + 2 * siblingNodeLimit o K + (2 * K + 5),
+    fun f hf => ?_⟩
+  obtain ⟨node, candidates⟩ := siblingTrail_registers p rounds N root left back F a o hf
+  exact hf.length_encFrame_le (encNode K) (encCandidate K) _ _ node candidates
 
 /-- The ordinary source controller started as a tally at a shortened origin. The
 caller uses the sibling guard on replies. Saturation is one past the column capacity. -/
@@ -15348,6 +15416,91 @@ noncomputable def siblingTallyProc (p : EstimatorParams) (m K rounds N ports dep
       hN hdepth (fun x => (replayRoot_valid rounds depth x.1.context).1)
       (fun x => (replayRoot_valid rounds depth x.1.context).right.left)
       (fun x => (replayRoot_valid rounds depth x.1.context).right.right))
+
+/-- A saved sibling scan's local frame and motion query are linear in the
+supplied trail. Every paired query recovers that trail and an offset into it. -/
+theorem siblingTallyProc_charge (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α) :
+    let k := siblingTallyProc p m K rounds N F.dIn depth hN hdepth
+    ∃ C : ℕ, ∀ {child : PairedChild m K} {frames : List TerminalFrame} {z : k.Z} {q : Query K},
+      k.Saves (child, frames) z q →
+      (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
+        C * ((encList encTerminalFrame frames).length + 1) ∧
+      ∀ {addr : PairedAddress K}, pairedAddress q = some addr → addr.origin.stack = frames := by
+  intro k
+  let tokenSize := 2 * (K + 1) + 1
+  let J := 2 * K + 5
+  let H := 22 + 4 * (encNat (K + 1 + 1)).length + 5 * J + 15
+  let tagSize := 4 * (encTerminalFrame ⟨0, 0⟩).length + 29
+  let U := 8 + 2 * tokenSize + tagSize
+  refine ⟨10 * U + H, ?_⟩
+  intro child frames z q hs
+  let root := backwardRoot rounds depth child
+  let left : RowCallData m → ℕ → Option (Fin K × ℕ) := fun _ _ => none
+  let back : RowCallData m → Fin K → ℕ → Option ℕ := fun _ _ _ => none
+  let o := siblingOrigin frames
+  let g := graph p rounds N root left back F input
+  have saves : g.toControl.Saves (sourceTrail (K := K) o) (K + 1) z q := hs
+  obtain ⟨node, index⟩ := siblingTrail_registers p rounds N root left back F input o saves.1
+  have hz : (encFrame K z).length ≤
+      22 + 4 * (encNat (K + 1 + 1)).length + 2 * siblingNodeLimit o K + J :=
+    saves.1.length_encFrame_le (encNode K) (encCandidate K) _ _ node index
+  have hq := query_charge p rounds N root left back F input _ _ _ saves node index
+  let n := (encList encTerminalFrame frames).length
+  have limit : siblingNodeLimit o K ≤ U * (n + 1) := by
+    have length : frames.length ≤ n := length_le_length_encList _ _
+    have counts := Nat.mul_le_mul_left tokenSize (length.trans (Nat.le_succ n))
+    rw [Nat.mul_comm tokenSize frames.length] at counts
+    change frames.length * tokenSize ≤ tokenSize * (n + 1) at counts
+    have oLen : (encExactOrigin o).length =
+        2 * n + 1 + (encTerminalFrame ⟨0, 0⟩).length := by
+      rw [encExactOrigin_apply, encExactOriginFields, length_encPair]
+      rfl
+    have constant : 4 * (encTerminalFrame ⟨0, 0⟩).length + 29 ≤ tagSize * (n + 1) :=
+      Nat.le_mul_of_pos_right tagSize (Nat.succ_pos n)
+    rw [siblingNodeLimit, oLen]
+    change 4 * _ + 2 * (frames.length * tokenSize) + 25 ≤
+      (8 + 2 * tokenSize + tagSize) * (n + 1)
+    rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc]
+    omega
+  constructor
+  · have metadata := Nat.le_mul_of_pos_right H (Nat.succ_pos n)
+    have hlocal : (encFrame K z).length + 2 * (encQuery K q).length + 1 ≤
+        10 * siblingNodeLimit o K + H := by
+      dsimp only [H, J] at hq hz ⊢
+      omega
+    change _ ≤ (10 * U + H) * (n + 1)
+    rw [Nat.add_mul, Nat.mul_assoc]
+    exact hlocal.trans (Nat.add_le_add (Nat.mul_le_mul_left 10 limit) metadata)
+  · intro addr ha
+    obtain ⟨ts, hn, _⟩ := saves.1.node
+    rcases saves.2 with he | ⟨i, _, he⟩ | ⟨_, he⟩
+    · subst q
+      cases ha
+    · subst q
+      change pairedAddress (.pre z.node i) = some addr at ha
+      rw [hn] at ha
+      cases i with
+      | motion i => cases ha
+      | entry i =>
+        rcases i with _ | i
+        · cases ha
+        · change (sourcePart (atSource o ts)).bind (fun (u, rs) =>
+            some ⟨u, rs.length, false, i⟩) = some addr at ha
+          rw [sourcePart_atSource] at ha
+          cases ha
+          rfl
+    · subst q
+      change pairedAddress (.step z.node) = some addr at ha
+      rw [hn] at ha
+      cases ts with
+      | nil => cases ha
+      | cons i ts =>
+        rcases i with _ | i
+        · cases ha
+        · cases ha
+          rfl
 
 /-- The suffix tally counts the exposed predecessors after the chosen candidate
 and restores the cursor, including when its count exceeds the port capacity. -/

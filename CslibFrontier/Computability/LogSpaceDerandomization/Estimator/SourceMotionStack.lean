@@ -310,6 +310,53 @@ def siblingTallyOnStack {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Boo
   motionOnStack (short.mapAsk siblingRoute (siblingRoute_space m K)) motionReply
     (motionReply_space eb K)
 
+/-- Routing to a no-op uses only constant space. Other requests still name the
+shortened sibling trail, independently of the chosen port. -/
+theorem siblingTallyOnStack_charge {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+    {m K : ℕ} (p : EstimatorParams) (rounds N depth : ℕ)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α) :
+    let k := siblingTallyOnStack (eq := eq) (eb := eb) p m K rounds N F.dIn depth hN hdepth
+    ∃ C : ℕ, ∀ {child : PairedChild m K} {pending : List (SourceRecord K)} {z : k.Z} {q : Query K},
+      k.Saves (child, pending) z (.inr (.inl q)) →
+      (k.enc z).length + 2 * (encCall eq K (.inr (.inl q))).length + 1 ≤
+        C * ((encList encTerminalFrame (pending.map SourceRecord.terminal)).length + 1) ∧
+      ∀ {addr : PairedAddress K}, pairedAddress q = some addr →
+        addr.origin.stack = pending.map SourceRecord.terminal := by
+  intro k
+  let core := siblingTallyProc p m K rounds N F.dIn depth hN hdepth
+  obtain ⟨C, hC⟩ := siblingTallyProc_charge (m := m) (K := K) p rounds N depth hN hdepth F input
+  refine ⟨C + 10, ?_⟩
+  intro child pending z q hs
+  obtain ⟨routed, ⟨raw, saved, route⟩, tagged⟩ := hs
+  have req : q = siblingRoute ((child, pending), raw) := by
+    have rq : q = routed := Sum.inl.inj (Sum.inr.inj tagged)
+    exact rq.trans route
+  subst q
+  have hs : core.Saves (child, pending.map SourceRecord.terminal) z raw := saved
+  obtain ⟨bound, origin⟩ := hC hs
+  let size := (encList encTerminalFrame (pending.map SourceRecord.terminal)).length + 1
+  have htag : 10 ≤ 10 * size := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+  have length : (encQuery K (siblingRoute ((child, pending), raw))).length ≤
+      (encQuery K raw).length + 3 := by
+    rw [siblingRoute, siblingMotion]
+    split
+    · exact Nat.le_add_right _ _
+    · change 3 ≤ _
+      omega
+  constructor
+  · have hbound : (core.enc z).length + 2 * (encQuery K raw).length + 1 ≤ C * size := bound
+    change (core.enc z).length +
+      2 * ((encQuery K (siblingRoute ((child, pending), raw))).length + 2) + 1 ≤ (C + 10) * size
+    rw [Nat.add_mul]
+    omega
+  · intro addr ha
+    rw [siblingRoute, siblingMotion] at ha
+    split at ha
+    · exact origin ha
+    · rw [pairedAddress_nop] at ha
+      cases ha
+
 private def cursorOracle {A Q : Type} (C : Type) (oracle : Q → ℕ → A × ℕ)
     (q : Q) (registers : ℕ × ℕ × C) : A × ℕ × ℕ × C :=
   let (word, x, memory) := registers
@@ -2163,6 +2210,149 @@ def nativeTallyUnwindOnStack :
 
 local notation "nativeUnwind" =>
   nativeTallyUnwindOnStack (m := m) (eq := eq) (eb := eb) p rounds N ports depth hN hdepth
+
+/-- Both phases of the fused controller keep a frame and an outgoing query
+linear in the trail named by that query's paired address. -/
+theorem nativeTallyUnwindOnStack_charge {α : Type} {e : α ↪ List Bool}
+    (F : PairedTimeLayerFamily e) (input : α) (hports : ports = F.dIn) :
+    let k := nativeUnwind
+    ∃ C : ℕ, ∀ {site : PairedChild m K × List (SourceRecord K)} {z : k.Z} {q : Query K},
+      k.Saves site z (.inr (.inl q)) →
+      ∃ frames : List TerminalFrame,
+        (k.enc z).length + 2 * (er (.inr (.inl q))).length + 1 ≤
+          C * ((encList encTerminalFrame frames).length + 1) ∧
+        ∀ {addr : PairedAddress K}, pairedAddress q = some addr → addr.origin.stack = frames := by
+  subst ports
+  intro k
+  let sibling := siblingTallyOnStack (eq := eq) (eb := eb) p m K rounds N F.dIn depth hN hdepth
+  let factor := 2 * K + 7
+  obtain ⟨A, hA⟩ := tallyUnwindOnStack_charge (K := K) (eq := eq) (eb := eb)
+  obtain ⟨B, hB⟩ := siblingTallyOnStack_charge (eq := eq) (eb := eb) p rounds N depth hN hdepth
+    F input
+  refine ⟨A * factor + (B + 4 * factor + (2 * K + 8)), ?_⟩
+  intro site z q save
+  change SourceTallyFrame K ⊕ (SourceTallyFrame K × sibling.Z) at z
+  cases z with
+  | inl f =>
+    let model := tallyUnwindOnStack (K := K) (eq := eq) (eb := eb)
+    have hsave : model.Saves [] (Sum.inl f) (.inl (.inr (.inl q))) := save
+    obtain ⟨r, older, address, hsize⟩ := hA hsave
+    have same : q = returnStackQuery r older := by
+      rcases address with h | h
+      · cases h
+      · exact Sum.inl.inj (Sum.inr.inj (Sum.inl.inj h))
+    let frames := (r :: older).map SourceRecord.terminal
+    let size := (encList encTerminalFrame frames).length + 1
+    have encoded : (encPendingSource K (r :: older)).length ≤
+        factor * (encList encTerminalFrame frames).length := SourceRecord.list_length_le _
+    have positive : 1 ≤ factor := by simp [factor]
+    have htail : (encPendingSource K (r :: older)).length + 1 ≤ factor * size := by
+      rw [Nat.mul_add]
+      omega
+    have hphase : (k.enc (Sum.inl f)).length + 2 * (er (.inr (.inl q))).length + 1 ≤
+        A * ((encPendingSource K (r :: older)).length + 1) := by
+      change (model.enc (Sum.inl f)).length + 2 * (er (.inr (.inl q))).length + 1 ≤ _
+      change (model.enc (Sum.inl f)).length + 2 * ((er (.inr (.inl q))).length + 1) + 1 ≤ _
+        at hsize
+      omega
+    refine ⟨frames, ?_, ?_⟩
+    · have h := hphase.trans (Nat.mul_le_mul_left A htail)
+      rw [← Nat.mul_assoc] at h
+      exact h.trans (Nat.mul_le_mul_right size (Nat.le_add_right _ _))
+    · intro addr ha
+      rw [same, returnStackQuery_pairedAddress] at ha
+      cases token : r.incoming with
+      | none => simp [token] at ha
+      | some i =>
+        rw [token, Option.map_some] at ha
+        cases ha
+        rfl
+  | inr payload =>
+    obtain ⟨f, z⟩ := payload
+    obtain ⟨_, saved⟩ : f.pending ≠ [] ∧
+        sibling.Saves (site.1, f.pending) z (.inr (.inl q)) := save
+    obtain ⟨sizeBound, origin⟩ := hB saved
+    let frames := f.pending.map SourceRecord.terminal
+    let size := (encList encTerminalFrame frames).length + 1
+    refine ⟨frames, ?_, origin⟩
+    have count := length_encFinite_lt f.count
+    rw [Nat.card_fin] at count
+    have encoded : (encPendingSource K f.pending).length ≤
+        factor * (encList encTerminalFrame frames).length := SourceRecord.list_length_le _
+    have overhead : 2 * K + 8 ≤ (2 * K + 8) * size :=
+      Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+    change (sibling.enc z).length + 2 * (er (.inr (.inl q))).length + 1 ≤ B * size
+      at sizeBound
+    change (encNativeTallyUnwindFrame sibling.enc K (.inr (f, z))).length +
+      2 * (er (.inr (.inl q))).length + 1 ≤ _
+    simp only [encNativeTallyUnwindFrame, length_encSum, Sum.elim_inr, length_encPair,
+      encSourceTallyFrame_apply, encSourceTallyFrameFields]
+    have hphase : 2 * (2 * (encPendingSource K f.pending).length + 1 +
+        (encFinite (Fin (K + 2)) f.count).length) + 1 + (sibling.enc z).length + 1 +
+        2 * (er (.inr (.inl q))).length + 1 ≤ (B + 4 * factor + (2 * K + 8)) * size := by
+      have encSize : (encPendingSource K f.pending).length ≤ factor * size :=
+        encoded.trans (Nat.mul_le_mul_left factor (Nat.le_succ _))
+      have enlarged := Nat.mul_le_mul_left 4 encSize
+      rw [← Nat.mul_assoc] at enlarged
+      rw [Nat.add_mul, Nat.add_mul]
+      omega
+    exact hphase.trans (Nat.mul_le_mul_right size (Nat.le_add_left _ _))
+
+/-- For a fused controller's paired request, the descent in row clock pays for
+the focused suffix. The bound also accounts for the inner records still kept by
+the scan, which are absent from the called row's replay. At offset zero this
+extra term vanishes. -/
+theorem nativeTallyUnwindOnStack_paired_charge {α : Type} {e : α ↪ List Bool}
+    (F : PairedTimeLayerFamily e) (input : α) (hports : ports = F.dIn) :
+    let k := nativeUnwind
+    ∃ C : ℕ, ∀ {site : PairedChild m K × List (SourceRecord K)} {z : k.Z} {q : Query K}
+      {tag : ProductVisit.Request K} {child : PairedChild m K},
+      site.1.context.ValidGroup → k.Saves site z (.inr (.inl q)) →
+      productRowInput p rounds N depth tag (some (site.1.context, q)) = some child →
+      ∃ addr : PairedAddress K, pairedAddress q = some addr ∧
+        (k.enc z).length + 2 * (er (.inr (.inl q))).length + 1 + C * child.row.clock ≤
+          C * (site.1.row.clock +
+            (encList encTerminalFrame (addr.origin.stack.take addr.offset)).length) := by
+  intro k
+  obtain ⟨A, hA⟩ := nativeTallyUnwindOnStack_charge (eq := eq) (eb := eb) p rounds N ports depth hN
+    hdepth F input hports
+  obtain ⟨D, hD⟩ := pairedSite_child_trail_charge (m := m) p rounds N depth K
+  refine ⟨A * D, ?_⟩
+  intro site z q tag child valid saved hchild
+  have hc : pairedChild (pairedSite p rounds N depth (some (site.1.context, q))) tag =
+      some child := (Option.filter_eq_some_iff.mp hchild).1
+  obtain ⟨addr, address, paid⟩ := hD valid hc
+  have clock : (site.1.context.query.getD ⟨0, 0, 0⟩).budget = site.1.row.clock := by
+    rw [Context.query_of_row (r := Row.ofCall site.1.row) rfl]
+    rfl
+  rw [clock] at paid
+  obtain ⟨frames, localBound, origin⟩ := hA saved
+  rw [← origin address] at localBound
+  let inner := (encList encTerminalFrame (addr.origin.stack.take addr.offset)).length
+  let outer := (encList encTerminalFrame (addr.origin.stack.drop addr.offset)).length
+  have split : (encList encTerminalFrame addr.origin.stack).length = inner + outer := by
+    calc
+      _ = (encList encTerminalFrame
+          (addr.origin.stack.take addr.offset ++ addr.origin.stack.drop addr.offset)).length :=
+        congrArg (fun fs => (encList encTerminalFrame fs).length)
+          (List.take_append_drop addr.offset addr.origin.stack).symm
+      _ = _ := by rw [encList_append, List.length_append]
+  rw [split] at localBound
+  change (k.enc z).length + 2 * (er (.inr (.inl q))).length + 1 ≤
+    A * (inner + outer + 1) at localBound
+  change outer + 1 + D * child.row.clock ≤ D * site.1.row.clock at paid
+  have spend := Nat.mul_le_mul_left A paid
+  have hDpos : 0 < D := by
+    by_contra hD
+    have zero : D = 0 := by omega
+    simp only [zero, Nat.zero_mul, Nat.add_zero] at paid
+    omega
+  have extra := Nat.mul_le_mul_right inner (Nat.le_mul_of_pos_right A hDpos)
+  refine ⟨addr, address, ?_⟩
+  change _ ≤ A * D * (site.1.row.clock + inner)
+  rw [Nat.mul_add]
+  simp only [Nat.mul_add, ← Nat.mul_assoc] at spend localBound
+  omega
 
 private theorem nativeSibling_resume {params : PairedChild m K × List (SourceRecord K)}
     {reply : Call Q K → S → StackReply B K × S} {f : SourceTallyFrame K}
