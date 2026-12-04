@@ -9619,6 +9619,11 @@ noncomputable def graph :
   step := step p rounds N root left T
   pre := pre p rounds N root back T
 
+/-- The source graph marks exactly the fully recovered origins. -/
+theorem graph_mark : (graph p rounds N root left back F a).mark = mark := by
+  unfold graph control
+  rfl
+
 private theorem enter_withOrdinal (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) (ordinal : ℕ) (left : RowCallData m → ℕ → Option (Fin K × ℕ))
     (o : ExactOrigin) (d : ℕ) (t : Option (Fin K)) (x : ℕ) :

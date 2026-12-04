@@ -17673,14 +17673,35 @@ variable
   (hselect : ComputableInSpace select (ScoreTerminalTour.RoutedTally.encPrecisionSelection encTPar)
     encTPar fun x => (ScoreTerminalTour.RoutedTally.encPrecisionSelection encTPar x).length)
   (readAt : TPar → Node K → (ℕ × C) → ℕ → Dig)
-  (other : TPar → ScoreTerminalTour.Request (Node K) (Candidate K) →
-    (ℕ × ℕ × C) → ScoreTerminalTour.Answer (Node K) × ℕ × ℕ × C)
-  (hother : ComputableInSpace (fun x => other x.1 x.2.1 x.2.2)
-    (ScoreTerminalTour.RoutedTally.encOtherInput encTPar (encNode K) (encCandidate K)
-      (encPair encNat ec))
-    (encPair (encScoredAnswer K) (encMotionState ec))
-    fun x => (ScoreTerminalTour.RoutedTally.encOtherInput encTPar (encNode K) (encCandidate K)
-      (encPair encNat ec) x).length)
+  (hplaceBound : place ≼ fun x => (encTPar x).length)
+
+local notation "localScoreReply" =>
+  fun params q s => scoredLocalReply (place params) zeroDig q s
+
+/-- Local score transitions without a digit read fit the dispatcher input budget
+when the precision is linear in the encoded tally parameters. -/
+theorem localScoreReply_space
+    (hplace : ComputableInSpace place encTPar encNat fun x => (encTPar x).length)
+    (hplaceBound : place ≼ fun x => (encTPar x).length) :
+    ComputableInSpace (fun x => localScoreReply x.1 x.2.1 x.2.2)
+      (ScoreTerminalTour.RoutedTally.encOtherInput encTPar (encNode K) (encCandidate K)
+        (encPair encNat ec))
+      (encPair (encScoredAnswer K) (encMotionState ec))
+      fun x => (ScoreTerminalTour.RoutedTally.encOtherInput encTPar (encNode K) (encCandidate K)
+        (encPair encNat ec) x).length := by
+  let ep := encPair (encScoredQuery K) (encMotionState ec)
+  have regs := budget_id (enc := encPair encTPar ep) (.refl _)
+  have hsize : (fun x => (encTPar x.1).length) ≼ fun x => (encPair encTPar ep x).length :=
+    .of_le fun x => by simp only [length_encPair]; omega
+  have ht := budget_comp hplace regs.fst' hsize
+  obtain ⟨A, fits⟩ := hplaceBound
+  refine scoredLocalReply_inSpace ht (budget_const zeroDig) regs.snd'.fst' regs.snd'.snd'
+    ⟨A, fun x => (fits x.1).trans ?_⟩
+  apply Nat.mul_le_mul_left
+  simp only [length_encPair]
+  omega
+
+local notation "localScoreSpace" => localScoreReply_space (K := K) ec place hplace hplaceBound
 
 -- ScoreStack intercepts the digit entry and executes the row procedure. The
 -- dispatcher's digit leaf is unused, so its program needs no score-reader witness.
@@ -17691,8 +17712,8 @@ The digit callback receives the full absolute-place allowance and its additional
 theorem scoredTerminal_replayedProbe_charge
     (z : raw.Z) (q : ScoreTerminalTour.Request (Node K) (Candidate K)) :
     let dispatcher := ScoreTerminalTour.RoutedTally.systemWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let placeSpace := budget_comp_linear (g := place) hplace (fst encTPar (encScoredQuery K))
     let scoping := ScoreStack.system dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
@@ -17707,11 +17728,11 @@ theorem scoredTerminal_replayedProbe_charge
     let embed := ScoreStack.embedTourFrame dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
     let tallyFrame := ScoreTerminalTour.RoutedTally.tallyFrameWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let probeFrame := ScoreTerminalTour.RoutedTally.probeFrameWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let suspend := lift (embed (tallyFrame z))
     let phase (b : Bool) := lift (embed (probeFrame q b))
     let probeCredit := max ((terminal.encFrame (phase false)).length + 1)
@@ -17763,8 +17784,8 @@ theorem scoredTerminal_replayedTally_calls :
     let scoreQuery := ScoreTerminalTour.Request (Node K) (Candidate K)
     let scoreAnswer := ScoreTerminalTour.Answer (Node K)
     let dispatcher := ScoreTerminalTour.RoutedTally.systemWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let placeSpace := budget_comp_linear (g := place) hplace (fst encTPar (encScoredQuery K))
     let scoping := ScoreStack.system dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
@@ -17777,8 +17798,8 @@ theorem scoredTerminal_replayedTally_calls :
     let historyOf := scoredTerminalRowWaiting ec e F scoping readContext contextSpace
       forwardProc p rounds N depth hN hdepth classify θ b precision
     let savedFrame := ScoreTerminalTour.RoutedTally.tallyFrameWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let embed := ScoreStack.embedTourFrame dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
     ∀ (t : ℕ) (waiting : List terminal.Frame) (a : α)
@@ -17822,7 +17843,8 @@ theorem scoredTerminal_replayedTally_calls :
     let neutralRequest : scoreQuery := .nop
     exact congrArg (fun scope => (select (init a, scope), neutralRequest)) hprecision
   have rawRun := ScoreTerminalTour.RoutedTally.system_tally_runsTo
-    (readAt := unusedDigitLeaf) (other := other) hplace (budget_const zeroDig) hother
+    (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+    (budget_const zeroDig) localScoreSpace
     hinit raw params s out model model' (fun _ _ => rfl) run
   let kind : dispatcher.κ := false
   have native : dispatcher.kind (.inl none) = some kind := rfl
@@ -17837,7 +17859,8 @@ theorem scoredTerminal_replayedTally_calls :
   erw [he] at hsave
   obtain ⟨q, original, rfl, nativeSave, frameEq⟩ :=
     ScoreTerminalTour.RoutedTally.system_tally_saves (readAt := unusedDigitLeaf)
-      (other := other) hplace (budget_const zeroDig) hother hinit raw params hsave
+      (other := localScoreReply) hplace (budget_const zeroDig) localScoreSpace
+      hinit raw params hsave
   let liftedFrame := scoredTerminalBaseFrame ec e F scoping readContext contextSpace forwardProc
     p rounds N depth hN hdepth classify θ b precision
   let frame' := liftedFrame (embed (.inl none, some ⟨kind, z⟩))
@@ -17856,11 +17879,12 @@ A forward step with no read returns its local result, including the clipped word
 theorem scoredTerminal_replayedProbe_calls {φ β : Type}
     (motion : Tour (ℕ × C) (Node K) (Candidate K) φ β)
     (motionReply : φ → (ℕ × C) → β × (ℕ × C))
+    (hmark : motion.mark = SourceTour.mark)
     (q : ScoreTerminalTour.Request (Node K) (Candidate K))
     (hprobe : ScoreTerminalTour.usesProbe q) :
     let dispatcher := ScoreTerminalTour.RoutedTally.systemWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let placeSpace := budget_comp_linear (g := place) hplace (fst encTPar (encScoredQuery K))
     let scoping := ScoreStack.system dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
@@ -17875,8 +17899,8 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
     let lift := scoredTerminalBaseFrame ec e F scoping readContext contextSpace forwardProc
       p rounds N depth hN hdepth classify θ b precision
     let rawPhase := ScoreTerminalTour.RoutedTally.probeFrameWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let query : ScoreStack.TourCall K := .inr (.inl q)
     let embed := ScoreStack.embedTourFrame dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
@@ -17905,7 +17929,6 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
     (sysHere.encFrame (route guard, none)).length ≤ W →
     (encMotionState ec s).length ≤ W →
     (encMotionState ec result.2).length ≤ W →
-    (ScoreTerminalTour.isForwardRead q → ¬ enabled → other params q s = result) →
     fuel ≤ W →
     (∀ bits, AnswerOk (.inl (.inl (.inl (.inr bits))))) →
     AnswerOk (.inl (.inl (.inl (.inl result.1)))) →
@@ -17921,7 +17944,7 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
   intro dispatcher placeSpace scoping readContext contextSpace terminal historyOf lift rawPhase
     query embed phase waiting a s W digitFuel AnswerOk sysHere tourWaiting params t
     digitRequest rowParams digitInput enabled route guard result credit fuel
-    hentry hentryGuard hstate hresult hlocal hW smallOk admitted hdigit
+    hentry hentryGuard hstate hresult hW smallOk admitted hdigit
   let request : ScoreStack.StackRequest e K capacity := .inl query
   let tag := ScoreStack.tourKind dispatcher row p.walk N classify θ b precision
     replayRow (place ∘ Prod.fst) hcontext placeSpace (by exact true)
@@ -18002,12 +18025,13 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
         replayRow (place ∘ Prod.fst) hcontext placeSpace query none (historyOf waiting))
   erw [projected false] at guardNative
   have guardReply := ScoreTerminalTour.RoutedTally.systemWithReplay_score_probe_leaf
-    (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+    (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     .guard q a s tourWaiting none
   erw [guardReply] at guardNative
   let guardValue :=
-    ScoreTerminalTour.RoutedTally.scoreProbeCallback place unusedDigitLeaf other params q .guard s
+    ScoreTerminalTour.RoutedTally.scoreProbeCallback place unusedDigitLeaf localScoreReply
+      params q .guard s
   change sysHere.body (((((route guard, none), none), phase false :: waiting), s), a) =
     (guardValue).map
       (Sum.inr ∘ Sum.inl ∘ Sum.inl ∘ Sum.inl) id at guardNative
@@ -18074,9 +18098,15 @@ theorem scoredTerminal_replayedProbe_calls {φ β : Type}
   · have missing : ScoreTerminalTour.digitOffset (place params) q s.1 = none :=
       Option.isNone_iff_eq_none.mp (Option.isSome_eq_false_iff.mp (Bool.eq_false_iff.mpr accept))
     by_cases hf : ScoreTerminalTour.isForwardRead q
-    · have guardEq : guardValue = result.map Sum.inl id := by
+    · have localEq : localScoreReply params q s = result := by
+        refine scoredLocalReply_eq motion hmark t (readAt params) motionReply zeroDig q s
+          (scoredMotionQuery_of_probe hprobe) ?_
+        intro node j found
+        rw [missing] at found
+        cases found
+      have guardEq : guardValue = result.map Sum.inl id := by
         simp [guardValue, ScoreTerminalTour.RoutedTally.scoreProbeCallback, selection, missing, hf,
-          hlocal hf accept]
+          localEq]
       rw [guardEq] at guardNative
       have checked : Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
           (phase false :: waiting) (((route guard, none), none), s) 0
@@ -18106,8 +18136,8 @@ Both directions charge the same digit controller and row frames. A probe that
 selects no digit returns directly from the guard. -/
 theorem scoredTerminal_replayedProbe_calls_of_rows {φ β : Type} :
     let dispatcher := ScoreTerminalTour.RoutedTally.systemWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let placeSpace := budget_comp_linear (g := place) hplace (fst encTPar (encScoredQuery K))
     let scoping := ScoreStack.system dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
@@ -18122,13 +18152,14 @@ theorem scoredTerminal_replayedProbe_calls_of_rows {φ β : Type} :
     let lift := scoredTerminalBaseFrame ec e F scoping readContext contextSpace forwardProc
       p rounds N depth hN hdepth classify θ b precision
     let rawPhase := ScoreTerminalTour.RoutedTally.probeFrameWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let embed := ScoreStack.embedTourFrame dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
     ∃ rowFactor frameFactor digitCredit : ℕ, 0 < rowFactor ∧ 0 < frameFactor ∧
     ∀ (motion : Tour (ℕ × C) (Node K) (Candidate K) φ β)
       (motionReply : φ → (ℕ × C) → β × (ℕ × C))
+      (_ : motion.mark = SourceTour.mark)
       (q : ScoreTerminalTour.Request (Node K) (Candidate K))
       (_ : ScoreTerminalTour.usesProbe q),
     let queryCall : ScoreStack.TourCall K := .inr (.inl q)
@@ -18161,7 +18192,6 @@ theorem scoredTerminal_replayedProbe_calls_of_rows {φ β : Type} :
     (sysHere.encFrame (route guard, none)).length ≤ W →
     (encMotionState ec s).length ≤ W →
     (encMotionState ec result.2).length ≤ W →
-    (ScoreTerminalTour.isForwardRead q → ¬ enabled → other params q s = result) →
     fuel ≤ W →
     (∀ bits, AnswerOk (.inl (.inl (.inl (.inr bits))))) →
     AnswerOk (.inl (.inl (.inl (.inl result.1)))) →
@@ -18194,14 +18224,14 @@ theorem scoredTerminal_replayedProbe_calls_of_rows {φ β : Type} :
     scoredTerminal_selected_digit_calls ec e F dispatcher row replayRow (place ∘ Prod.fst)
       hcontext placeSpace forwardProc p rounds N depth hN hdepth classify θ b precision
   refine ⟨D, E, digitCredit, D_pos, E_pos, ?_⟩
-  intro motion motionReply q hprobe queryCall phase
+  intro motion motionReply hmark q hprobe queryCall phase
     waiting a s W rowBound localFuel need reply AnswerOk sysHere tourWaiting params t
     digitRequest rowParams rowStack enabled route guard result credit digitFuel fuel
-    hentry hentryGuard hstate hresult hlocal hW smallOk admitted hpar hleaf rows
+    hentry hentryGuard hstate hresult hW smallOk admitted hpar hleaf rows
   refine scoredTerminal_replayedProbe_calls ec e F row replayRow hcontext place hplace
     forwardProc p rounds N depth hN hdepth classify θ b precision raw init hinit select hselect
-    readAt other hother motion motionReply q hprobe waiting a s W
-    digitFuel AnswerOk hentry hentryGuard hstate hresult hlocal hW smallOk admitted ?_
+    readAt hplaceBound motion motionReply hmark q hprobe waiting a s W
+    digitFuel AnswerOk hentry hentryGuard hstate hresult hW smallOk admitted ?_
   intro node offset pending input
   have hoffset : ScoreTerminalTour.digitOffset t q s.1 = some (node, offset) := pending
   have hw := ScoreTerminalTour.digitOffset_zero hoffset
@@ -18257,8 +18287,8 @@ theorem scoredTerminal_bucketTally_calls :
     let scoreQuery := ScoreTerminalTour.Request (Node K) (Candidate K)
     let scoreAnswer := ScoreTerminalTour.Answer (Node K)
     let dispatcher := ScoreTerminalTour.RoutedTally.systemWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let placeSpace := budget_comp_linear (g := place) hplace (fst encTPar (encScoredQuery K))
     let scoping := ScoreStack.system dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
@@ -18273,8 +18303,8 @@ theorem scoredTerminal_bucketTally_calls :
     let lift := scoredTerminalBaseFrame ec e F scoping readContext contextSpace forwardProc
       p rounds N depth hN hdepth classify θ b precision
     let tallyFrame := ScoreTerminalTour.RoutedTally.tallyFrameWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let embed := ScoreStack.embedTourFrame dispatcher row p.walk N classify θ b precision
       replayRow (place ∘ Prod.fst) hcontext placeSpace
     ∃ rowFactor frameFactor digitCredit motionCharge : ℕ, 0 < rowFactor ∧ 0 < frameFactor ∧
@@ -18352,9 +18382,6 @@ theorem scoredTerminal_bucketTally_calls :
             Calls row.body row.encFrame (encPair encNat ec) a rowBound rowStack
               (((r, none), none), live.2) (rowWork q live r) (rowReply q live r live.2)
               (fun v => AnswerOk (.inl (.inl (.inr v)))))) →
-    (∀ z q live, raw.Saves params z q → Active live →
-      ScoreTerminalTour.digitOffset (place params) q live.1 = none →
-      scoredMotionQuery q = none → other params q live = model q live) →
     (∀ z q live, raw.Saves params z q → Active live → ∀ r, scoredMotionQuery q = some r →
       let frame := scoredTerminalMotionFrame ec e F scoping readContext contextSpace forwardProc
         p rounds N depth hN hdepth classify θ b precision
@@ -18379,7 +18406,7 @@ theorem scoredTerminal_bucketTally_calls :
     scoredTerminal_replayedProbe_calls_of_rows (φ := Query K) (β := Answer K)
       ec e F row replayRow hcontext
       place hplace forwardProc p rounds N depth hN hdepth classify θ b precision
-      raw init hinit select hselect readAt other hother
+      raw init hinit select hselect readAt hplaceBound
   obtain ⟨motionCharge, payMotion⟩ := scoredTerminal_score_motion_charge ec e F scoping
     readContext contextSpace forwardProc p rounds N depth hN hdepth classify θ b precision
   refine ⟨D, E, digitCredit, motionCharge, D_pos, E_pos, ?_⟩
@@ -18388,10 +18415,13 @@ theorem scoredTerminal_bucketTally_calls :
     params model
     suspend digitFuel Active digitRequest rowParams rowStack hprecision run hcontrol hclip
     smallOk fuelFits hentry hstate hrequests
-    hpar hleaf hprobe hrows hotherReply hmotion hs admitted
+    hpar hleaf hprobe hrows hmotion hs admitted
+  have hmark : motion.mark = SourceTour.mark :=
+    (congrArg Tour.Control.mark hcontrol).trans
+      (SourceTour.graph_mark p rounds N tallyRoot moves.left moves.back F a)
   refine scoredTerminal_replayedTally_calls ec e F row replayRow hcontext place hplace
     forwardProc p rounds N depth hN hdepth classify θ b precision raw init hinit select hselect
-    other hother t waiting a s out W fuel Active AnswerOk model hprecision run hentry
+    hplaceBound t waiting a s out W fuel Active AnswerOk model hprecision run hentry
     hstate ?_ hs admitted
   intro z q live tallySave active
   obtain ⟨fits, queryFits, remains, replyOk⟩ := hrequests z q live tallySave active
@@ -18418,10 +18448,10 @@ theorem scoredTerminal_bucketTally_calls :
   · obtain ⟨guardFits, bound⟩ := hprobe z q live tallySave active useProbe
     have charge := (scoredTerminal_replayedProbe_charge ec e F row replayRow hcontext
       place hplace forwardProc p rounds N depth hN hdepth classify θ b precision
-      raw init hinit select hselect other hother z q).1
+      raw init hinit select hselect hplaceBound z q).1
     let probeFrame := ScoreTerminalTour.RoutedTally.probeFrameWithReplay
-      (readAt := unusedDigitLeaf) (other := other) hplace
-        (budget_const zeroDig) hother init hinit select hselect raw
+      (readAt := unusedDigitLeaf) (other := localScoreReply) hplace
+        (budget_const zeroDig) localScoreSpace init hinit select hselect raw
     let phase (q : scoreQuery) (b : Bool) := lift (embed (probeFrame q b))
     let probeFuel (q : scoreQuery) (live : ℕ × ℕ × C) :=
       max ((sysHere.encFrame (phase q false)).length + 1)
@@ -18431,7 +18461,7 @@ theorem scoredTerminal_bucketTally_calls :
     refine ⟨probeFuel q live, paid, ?_⟩
     have budget : probeFuel q live ≤ W :=
       (Nat.le_add_left _ _).trans (paid.trans fuelFits)
-    have native := probe motion move q useProbe (suspend z :: waiting) a live
+    have native := probe motion move hmark q useProbe (suspend z :: waiting) a live
       W rowBound (digitWork q live) (rowWork q live) (rowReply q live) AnswerOk
     dsimp only at native
     change ScoreTerminalTour.RoutedTally.replayPrecision
@@ -18440,11 +18470,7 @@ theorem scoredTerminal_bucketTally_calls :
       at scope
     erw [scope] at native
     refine native queryFits guardFits (hstate live active)
-      (hstate _ ⟨remains, wordFits⟩) ?_ budget smallOk replyOk hpar hleaf ?_
-    · intro _ hdisabled
-      have missing := Option.isNone_iff_eq_none.mp
-        (Option.isSome_eq_false_iff.mp (Bool.eq_false_iff.mpr hdisabled))
-      exact hotherReply z q live tallySave active missing (scoredMotionQuery_of_probe useProbe)
+      (hstate _ ⟨remains, wordFits⟩) budget smallOk replyOk hpar hleaf ?_
     intro node j found
     have chosenRow : (fun (_, root, _) => root)
         (scoping.par ((digitRequest, historyOf (suspend z :: waiting)), a)) = rowParams := by
@@ -18494,13 +18520,19 @@ theorem scoredTerminal_bucketTally_calls :
         classify θ b precision query direct decode leaf (suspend z :: waiting) a live
       have reply : dispatcher.leaf
           (((query, projectTour (historyOf (suspend z :: waiting))), live), a) =
-          (other params q live).map Sum.inl id :=
-        congrArg (fun t => (other (select (init a, t)) q live).map Sum.inl id) scope
+          (localScoreReply params q live).map Sum.inl id :=
+        congrArg (fun t => (localScoreReply (select (init a, t)) q live).map Sum.inl id) scope
       change sysHere.body
           (((((queryEntry q, none), none), suspend z :: waiting), live), a) =
         (dispatcher.leaf (((query, projectTour (historyOf (suspend z :: waiting))), live), a)).map
           (Sum.inr ∘ Sum.inl ∘ Sum.inl ∘ Sum.inl) id at native
-      rw [reply, hotherReply z q live tallySave active missing decode] at native
+      have localEq : localScoreReply params q live = model q live := by
+        refine scoredLocalReply_eq motion hmark (place params) (readAt params) move zeroDig q live
+          decode ?_
+        intro node j found
+        rw [missing] at found
+        cases found
+      rw [reply, localEq] at native
       have ret : sysHere.body
           (((((queryEntry q, none), none), suspend z :: waiting), live), a) =
         (.inr (.inl (.inl (.inl (.inl (model q live).1)))), (model q live).2) := by
