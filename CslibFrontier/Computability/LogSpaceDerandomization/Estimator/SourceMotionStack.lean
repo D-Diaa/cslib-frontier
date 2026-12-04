@@ -11828,6 +11828,160 @@ theorem scoredTerminal_replay_cons (a : α) (q : scoreTerminalCall)
     scoredOrdinalReply (scoredOrdinalReply_space K capacity)
     p rounds N depth F hN hdepth a q caller waiting
 
+local notation "scoreTerminalReply" => (StackReply
+  ((ScoreTerminalTour.Answer (Node K) ⊕ (Bool ⊕ Dig)) ⊕ OrdinalStack.Reply capacity) K ⊕
+    Option (ℕ ⊕ TerminalState K))
+
+/-- The scored product controller has a single local state. The waiting
+request carries its direction and its optional return port. -/
+def scoredTerminalProductFrame (undo : Option (Fin K)) : (scoreTerminal).Frame :=
+  (.inl (productCall (undo.elim .left .undo)), some ⟨scoreControl (.product undo), ()⟩)
+
+local notation "scoreProductFrame" =>
+  scoredTerminalProductFrame ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision
+
+/-- A checked product move suspends with its original tag and enters the child
+contour with the same shared registers. -/
+theorem scoredTerminal_product_body_call (undo : Option (Fin K))
+    (history : List (scoreTerminal).Frame) (a : α) (live : ℕ × ℕ × C) (child : PairedChild m K) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let frame := scoreProductFrame undo
+    let entry : scoreTerminalCall := .inl (productCall (undo.elim .left .undo))
+    let site := (P.par ((entry, history), a)).motionSite
+    let childReq : scoreTerminalCall := .inr (.inr (childContourCommand child))
+    productRowInput p rounds N depth (undo.elim .left .undo) site = some child →
+    sysHere.body (((((entry, none), none), history), live), a) =
+      (.inl (frame, (childReq, none)), live) := by
+  intro P sysHere frame entry site childReq checked
+  have kind : P.kind entry = some (scoreControl (.product undo)) := by
+    cases undo <;> rfl
+  refine (congrFun P.withRequestTrace_body _).trans ?_
+  refine (P.body_proc_of_kind kind none none history live a).trans ?_
+  have next : (P.proc (scoreControl (.product undo))).again
+      (P.par ((entry, history), a)) none none = .inl ((), childReq) := by
+    change (if (productContourAt p rounds N depth undo site).isSome then
+      (.inl ((), .inr (.inr ((productContourAt p rounds N depth undo site).getD .tally))) :
+        (Unit × scoreTerminalCall) ⊕ scoreTerminalReply)
+      else .inr (.inl (productReply (.inr (.inl false))))) = .inl ((), childReq)
+    simp [productContourAt, checked, childReq]
+  simp only [Option.bind_none, next]
+  rfl
+
+/-- After the child contour returns, the suspended product controller
+translates its reply and leaves the shared registers as the child returned them. -/
+theorem scoredTerminal_product_body_resume (undo : Option (Fin K))
+    (history : List (scoreTerminal).Frame) (a : α) (live : ℕ × ℕ × C)
+    (reply : scoreTerminalReply) (child : PairedChild m K) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let frame := scoreProductFrame undo
+    let entry : scoreTerminalCall := .inl (productCall (undo.elim .left .undo))
+    let site := (P.par ((entry, history), a)).motionSite
+    productRowInput p rounds N depth (undo.elim .left .undo) site = some child →
+    sysHere.body ((((frame, some reply), history), live), a) =
+      (.inr (productContourReply undo reply), live) := by
+  intro P sysHere frame entry site checked
+  have kind : P.kind entry = some (scoreControl (.product undo)) := by
+    cases undo <;> rfl
+  refine (congrFun P.withRequestTrace_body _).trans ?_
+  refine (P.body_proc_of_kind kind (some ⟨scoreControl (.product undo), ()⟩)
+    (some reply) history live a).trans ?_
+  have resumed : (P.proc (scoreControl (.product undo))).again
+      (P.par ((entry, history), a)) (some ()) (some reply) =
+        .inr (productContourReply undo reply) := by
+    change (if (productContourAt p rounds N depth undo site).isSome then
+      (.inr (productContourReply undo reply) : (Unit × scoreTerminalCall) ⊕ scoreTerminalReply)
+      else .inr (.inl (productReply (.inr (.inl false))))) = .inr (productContourReply undo reply)
+    simp [productContourAt, checked]
+  have decoded := untag_mk (Z := fun k => (P.proc k).Z) (scoreControl (.product undo)) ()
+  rw [Option.bind_some, decoded, resumed]
+  rfl
+
+/-- A checked child supplies the unique saved product state and its request
+to the call budget proof. -/
+theorem scoredTerminal_product_saves (undo : Option (Fin K))
+    (history : List (scoreTerminal).Frame) (a : α) (child : PairedChild m K) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let entry : scoreTerminalCall := .inl (productCall (undo.elim .left .undo))
+    let parent := sysHere.par ((entry, history), a)
+    let childReq : scoreTerminalCall := .inr (.inr (childContourCommand child))
+    productRowInput p rounds N depth (undo.elim .left .undo) parent.1.motionSite = some child →
+    ∃ z : (sysHere.proc (scoreControl (.product undo))).Z,
+      scoreProductFrame undo = (entry, some ⟨scoreControl (.product undo), z⟩) ∧
+        (sysHere.proc (scoreControl (.product undo))).Saves parent z childReq := by
+  intro P sysHere entry parent childReq checked
+  refine ⟨(), rfl, ?_⟩
+  let site := parent.1.motionSite
+  change (if (productContourAt p rounds N depth undo site).isSome then
+    childReq = .inr (.inr ((productContourAt p rounds N depth undo site).getD .tally))
+    else False)
+  simp [productContourAt, site, checked, childReq]
+
+/-- A checked child execution realizes the product callback on the native
+trace evaluator. The suspended frame and delimiter are charged only while
+the child runs, and the callback resumes with its translated reply. -/
+theorem scoredTerminal_product_calls_of_child (undo : Option (Fin K))
+    (history : List (scoreTerminal).Frame) (a : α) (live : ℕ × ℕ × C) (child : PairedChild m K)
+    (returned : scoreTerminalReply × ℕ × ℕ × C) (W n childSpace : ℕ)
+    (AnswerOk : scoreTerminalReply → Prop) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let frame := scoreProductFrame undo
+    let entry : scoreTerminalCall := .inl (productCall (undo.elim .left .undo))
+    let site := (P.par ((entry, history), a)).motionSite
+    let childReq : scoreTerminalCall := .inr (.inr (childContourCommand child))
+    productRowInput p rounds N depth (undo.elim .left .undo) site = some child →
+    (sysHere.encFrame (entry, none)).length ≤ W →
+    ((encMotionState ec) live).length ≤ W → ((encMotionState ec) returned.2).length ≤ W →
+    n ≤ W → (sysHere.encFrame frame).length + 1 + childSpace ≤ n →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+      (frame :: history) (((childReq, none), none), live) childSpace returned AnswerOk →
+    AnswerOk (productContourReply undo returned.1) →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+      history (((entry, none), none), live) n (returned.map (productContourReply undo) id)
+      AnswerOk := by
+  intro P sysHere frame entry site childReq checked startSize liveSize returnSize hW pay run ok
+  have enter := scoredTerminal_product_body_call ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision undo history a live child checked
+  have resume := scoredTerminal_product_body_resume ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision undo history a
+    returned.2 returned.1 child checked
+  have saveSize : (sysHere.encFrame frame).length ≤ W := by omega
+  exact .call enter startSize liveSize run (.ret resume saveSize returnSize ok) pay le_rfl
+
+/-- An absent or zero-clock child returns a failed motion immediately. -/
+theorem scoredTerminal_product_calls_of_none (undo : Option (Fin K))
+    (history : List (scoreTerminal).Frame) (a : α) (live : ℕ × ℕ × C) (W n : ℕ)
+    (AnswerOk : scoreTerminalReply → Prop) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    let entry : scoreTerminalCall := .inl (productCall (undo.elim .left .undo))
+    let site := (P.par ((entry, history), a)).motionSite
+    let reply : scoreTerminalReply := .inl (productReply (.inr (.inl false)))
+    productRowInput p rounds N depth (undo.elim .left .undo) site = none →
+    (sysHere.encFrame (entry, none)).length ≤ W → ((encMotionState ec) live).length ≤ W →
+    AnswerOk reply →
+    Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+      history (((entry, none), none), live) n (reply, live) AnswerOk := by
+  intro P sysHere entry site reply rejected startSize liveSize ok
+  refine .ret ?_ startSize liveSize ok
+  have kind : P.kind entry = some (scoreControl (.product undo)) := by
+    cases undo <;> rfl
+  refine (congrFun P.withRequestTrace_body _).trans ?_
+  refine (P.body_proc_of_kind kind none none history live a).trans ?_
+  have next : (P.proc (scoreControl (.product undo))).again
+      (P.par ((entry, history), a)) none none = .inr reply := by
+    change (if (productContourAt p rounds N depth undo site).isSome then
+      (.inl ((), .inr (.inr ((productContourAt p rounds N depth undo site).getD .tally))) :
+        (Unit × scoreTerminalCall) ⊕ scoreTerminalReply)
+      else .inr reply) = .inr reply
+    simp [productContourAt, rejected]
+  rw [Option.bind_none, next]
+  rfl
+
 /-- A moving callback enters the checked child contour on the scored stack.
 Rejected requests return before a child can be called. -/
 theorem scoredTerminal_product_dispatch (returned : Option (Fin K))
@@ -12053,7 +12207,9 @@ theorem scoredTerminal_product_call_charge
       fg.1 = .inl (.inr (.inl q)) →
       fm.1 = .inl (.inr (.inr (if rollback then .undo else .move))) →
       (traceSystem.proc (scoreControl (.product undo))).Saves parent z childReq →
-      ∃ child, childReq = .inr (.inr (childContourCommand child)) ∧
+      ∃ child, productRowInput p rounds N depth (undo.elim .left .undo)
+          parent.1.motionSite = some child ∧
+        childReq = .inr (.inr (childContourCommand child)) ∧
         childPar.1.contour = (child.context, childContourCommand child) ∧
         0 < child.row.clock ∧ child.row.clock < (root.query.getD ⟨0, 0, 0⟩).budget ∧
         (traceSystem.encFrame frame).length + 1 +
@@ -12093,7 +12249,64 @@ theorem scoredTerminal_product_call_charge
   rw [Nat.mul_succ] at slack
   change (traceSystem.encFrame frame).length + 1 + 2 * (scoreTerminalEnc childReq).length ≤ C
     at charge
-  exact ⟨child, routed, contour, positive, drop, by omega⟩
+  exact ⟨child, checked, routed, contour, positive, drop, by omega⟩
+
+/-- The scored product callback and its resumption fit the enclosing row
+budget when the checked smaller contour has a certified execution. -/
+theorem scoredTerminal_product_calls_checked
+    (scopeReplay : Context.ScopeReplay p rounds N
+      (fun waiting a => rowContext (base.par ((scoreCall (.inr (.inl none)), waiting), a)))
+      (fun r => (scoreCall (.inr (.inr (.inl (.inl r)))), none))) :
+    let P := scoreTerminal
+    let sysHere := P.withRequestTrace
+    ∃ D : ℕ, ∀ {q : Query K} {rollback : Bool} (undo : Option (Fin K))
+      (waiting : List sysHere.Frame) (a : α) (fg fm : sysHere.Frame)
+      (child : PairedChild m K) (live : ℕ × ℕ × C) (returned : scoreTerminalReply × ℕ × ℕ × C)
+      (W : ℕ) (AnswerOk : scoreTerminalReply → Prop),
+      let entry : scoreTerminalCall := .inl (productCall (undo.elim .left .undo))
+      let frame := scoreProductFrame undo
+      let history := fm :: fg :: waiting
+      let parent := sysHere.par ((entry, history), a)
+      let cmd := childContourCommand child
+      let childReq : scoreTerminalCall := .inr (.inr cmd)
+      let clock := ((scoreRoot waiting a).query.getD ⟨0, 0, 0⟩).budget
+      let budget := 2 * (scoreTerminalEnc entry).length + D * clock
+      let childBudget := 2 * (scoreTerminalEnc childReq).length + D * child.row.clock
+      fg.1 = .inl (.inr (.inl q)) →
+      fm.1 = .inl (.inr (.inr (if rollback then .undo else .move))) →
+      productRowInput p rounds N depth (undo.elim .left .undo) parent.1.motionSite = some child →
+      (sysHere.encFrame (entry, none)).length ≤ W →
+      ((encMotionState ec) live).length ≤ W → ((encMotionState ec) returned.2).length ≤ W →
+      budget ≤ W → AnswerOk (productContourReply undo returned.1) →
+      ((P.replayRequest a parent childReq).1.contour = (child.context, cmd) →
+        0 < child.row.clock → child.row.clock < clock →
+        Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+          (frame :: history) (((childReq, none), none), live) childBudget returned AnswerOk) →
+      Calls sysHere.body sysHere.encFrame (encMotionState ec) a W
+        history (((entry, none), none), live) budget (returned.map (productContourReply undo) id)
+        AnswerOk := by
+  intro P sysHere
+  obtain ⟨D, pay⟩ := scoredTerminal_product_call_charge ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision scopeReplay
+  refine ⟨D, ?_⟩
+  intro q rollback undo waiting a fg fm child live returned W AnswerOk entry frame history parent
+    cmd childReq clock budget childBudget guardTag phaseTag checked entrySize liveSize returnSize
+    hW ok childCalls
+  obtain ⟨z, frameEq, saveProof⟩ := scoredTerminal_product_saves ec e F base rowContext hcontext
+    forward p rounds N depth hN hdepth classify θ b precision undo history a child checked
+  obtain ⟨chosen, selected, _, params, pos, drop, size⟩ :=
+    pay (q := q) (rollback := rollback) (undo := undo) (waiting := waiting)
+      (a := a) (fg := fg) (fm := fm) guardTag phaseTag saveProof
+  have same : chosen = child := Option.some.inj (selected.symm.trans checked)
+  subst chosen
+  have actualFrame : frame = (entry, some ⟨scoreControl (.product undo), z⟩) := frameEq
+  have hsize : (sysHere.encFrame frame).length + 1 + childBudget ≤ budget :=
+    (congrArg (fun f : sysHere.Frame => (sysHere.encFrame f).length + 1 + childBudget)
+      actualFrame).trans_le size
+  exact scoredTerminal_product_calls_of_child ec e F base rowContext hcontext forward
+    p rounds N depth hN hdepth classify θ b precision undo history a live child returned W budget
+    childBudget AnswerOk checked entrySize liveSize returnSize hW hsize
+    (childCalls params pos drop) ok
 
 /-- The scored product controller dispatches to the checked child contour
 and translates its reply. A failed child check returns without a subcall. -/
