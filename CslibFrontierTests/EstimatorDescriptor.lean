@@ -2184,6 +2184,7 @@ open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
 -- The result resumes the tally as a scored motion node. Marked attachments are
 -- still interpreted by the score assembly. The product callback enters a lower
 -- row only when the two waiting frames are adjacent and in order.
+-- A recursive source address installs the same row scope on entry and while suspended.
 example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
     (e : NumExpr RowOutputInput)
     (base : ProcSystem encUnit ep (ScoreStack.encRequest e 3 3)
@@ -2225,6 +2226,23 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
       sys.kind child = some (.inr (Stack.Kind.productMove none)) ∧
       sys.body (((((child, none), none), [outer, inner]), live), ()) =
         (.inr (Stack.productReply (.inr (.inl false))), live) ∧
+    let rowCall : OrdinalStack.Request 3 → ScoreStack.StackRequest e 3 3 :=
+      fun q => .inr (.inr (.inl q))
+    let descended := Stack.withSourceRowDescent (fun _ => root) (budget_const root)
+      rowCall (budget_sumInr (budget_sumInr (budget_sumInl (budget_id (.refl _)))))
+      (Sum.elim (fun _ => none) some)
+      (sumElim (budget_const none) (budget_optionSome (budget_id (.refl _))))
+      p.walk 2 sys (by decide)
+    let f : TerminalFrame := ⟨0, desc.toNat 2 2⟩
+    let childFrames : List sys.Frame := (TerminalFrame.scopeRequests 3 3 [f]).map fun r =>
+      (.inl (rowCall (.inr (.inr (.inl (.inl r))))), none)
+    (descended.par ((.inr (some f), []), ())).1 =
+        sys.par ((.inr (.inl .nop), childFrames), ()) ∧
+      (descended.par ((.inl entry, [(.inr (some f), none)]), ())).1 =
+        sys.par ((entry, childFrames), ()) ∧
+      (descended.par ((.inr (some ⟨0, 8⟩), []), ())).2 = none ∧
+      descended.body (((((.inr (some ⟨0, 8⟩), none), none), []), live), ()) =
+        (.inr (.inr ⟨[], none⟩), live) ∧
     let marked := ScoreTerminalTour.Request.pre (.motion target) (.motion i)
     SourceTour.scoredMotionQuery marked = none ∧
       SourceTour.scoredMotionQuery (.pre (.motion target) (.attach)) = none ∧
@@ -2236,6 +2254,15 @@ example {P : Type} {ep : P ↪ List Bool} (F : PairedTimeLayerFamily encUnit)
   intro p τ canonical root lower sys sink i scored baseRequest entry target desc origin paired
     outer inner child live scope
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  intro rowCall descended f childFrames
+  refine ⟨?_, ?_, by rfl, by rfl, ?_⟩
+  · simp only [descended, Stack.withSourceRowDescent, Stack.descent_child_parameters]
+    change sys.par ((.inr (.inl .nop), childFrames ++ []), ()) = _
+    rw [List.append_nil]
+  · simp only [descended, Stack.withSourceRowDescent, Stack.descent_ordinary_parameters,
+      Stack.sourceDescentWaiting_child]
+    change sys.par ((entry, childFrames ++ []), ()) = _
+    rw [List.append_nil]
   intro marked
   let tag : sys.κ := .inr Stack.Kind.baseMotion
   let z : (sys.proc tag).Z := ()
@@ -2273,6 +2300,11 @@ example :
     let reverse : SourceTour.Query 3 := .pre (SourceTour.atSource o []) (.entry (some 2))
     let scope := SourceTour.productScopeRequests 3 3 reverse
     let context := scope.foldr (fun r c => Context.step p 3 2 c r) root
+    let terminal := (TerminalFrame.scopeRequests 3 3 o.stack).foldr
+      (fun r c => Context.step p 3 2 c r) root
+    (SourceTour.GuardedMotion.Stack.forwardChildAt (K := 3) terminal).map observe =
+        some (1, true, 1) ∧
+      (SourceTour.GuardedMotion.Stack.forwardChildAt (K := 1) terminal).isNone = true ∧
     scope = SourceTour.productScopeRequests 3 3 q ∧
       context.query.map (fun r => (r.budget, r.producingGroup, r.ordinal)) = some (1, 0, 0) ∧
     (SourceTour.GuardedMotion.Stack.productRowInput p 3 2 44 .left (some (root, reverse))).map
@@ -2283,7 +2315,8 @@ example :
       inspect ((k.script (some (root, q))).run (callback 1) (0, none)) = (none, 0, some 1) ∧
       inspect ((k.script (some ({ root with modulus := 9 }, q))).run
         (fun _ (x, _) => (.inr (.inl true), x + 1, some 0)) (0, none)) = (none, 0, none) := by
-  exact ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  exact ⟨by decide, by decide, rfl, by decide, by decide, by decide, by decide, by decide,
+    by decide⟩
 
 open ForwardTerminal Turing.MultiTapeTM Cslib.Probability Cslib.Complexity
   SourceTour.GuardedMotion in

@@ -1819,40 +1819,50 @@ private def scopeWaiting (q : Query K) : List base.Frame :=
   let origin := ((guardedSource q).map childOrdinalScope).getD []
   (TerminalFrame.scopeRequests capacity m origin).map (scopeFrame base rowCall)
 
-include hcall in
-private theorem scopeFrames_space :
-    let e := encList (ForwardTerminal.encRequest capacity)
-    ComputableInSpace (List.map (scopeFrame base rowCall)) e (encList base.encFrame)
-      fun requests => (e requests).length := by
-  intro input
-  let e := ForwardTerminal.encRequest capacity
-  let out := encList base.encFrame
-  have hr : ComputableInSpace (fun r => .inr (.inr (.inl (.inl r)))) e
-      (OrdinalStack.encRequest capacity) fun r => (e r).length :=
-    budget_sumInr (budget_sumInr (budget_sumInl (budget_sumInl (budget_id (.refl _)))))
-  have hf : ComputableInSpace (scopeFrame base rowCall) e base.encFrame fun r => (e r).length :=
-    budget_prod (budget_comp_linear hcall hr) (budget_const none)
+private theorem mapRequestFrames_space {R Req Ans P : Type} {e : R ↪ List Bool}
+    {rq : Req ↪ List Bool} {ans : Ans ↪ List Bool} {par : P ↪ List Bool}
+    (sys : ProcSystem ea par rq ans es) (request : R → Req)
+    (hrequest : ComputableInSpace request e rq fun r => (e r).length) :
+    ComputableInSpace (List.map fun r => ((request r, none) : sys.Frame))
+      (encList e) (encList sys.encFrame) fun requests => (encList e requests).length := by
+  let frame (r : R) : sys.Frame := (request r, none)
+  let out := encList sys.encFrame
+  have hf : ComputableInSpace frame e sys.encFrame fun r => (e r).length :=
+    budget_prod hrequest (budget_const none)
   obtain ⟨C, hC⟩ := hf.length_le
-  have hstep : ComputableInSpace
-      (fun x : List base.Frame × ForwardTerminal.Request capacity => scopeFrame base rowCall x.2 ::
-        x.1) (encPair out e) out fun x => (encPair out e x).length :=
+  have hstep : ComputableInSpace (fun x : List sys.Frame × R => frame x.2 :: x.1)
+      (encPair out e) out fun x => (encPair out e x).length :=
     budget_cons (budget_comp_linear hf (snd out e)) (fst out e)
-  have hg (r : ForwardTerminal.Request capacity) (tail : List base.Frame) :
-      (out (scopeFrame base rowCall r :: tail)).length ≤
-        (out tail).length + (2 * C + 1) * ((e r).length + 1) := by
-    have hc : 2 * (base.encFrame (scopeFrame base rowCall r)).length ≤
-        2 * C * ((e r).length + 1) := by
+  have hg (r : R) (tail : List sys.Frame) :
+      (out (frame r :: tail)).length ≤ (out tail).length + (2 * C + 1) * ((e r).length + 1) := by
+    have hc : 2 * (sys.encFrame (frame r)).length ≤ 2 * C * ((e r).length + 1) := by
       simpa only [Nat.mul_assoc] using Nat.mul_le_mul_left 2 (hC r)
     simp only [out, encList_cons, List.length_append, length_frame, Nat.add_mul, Nat.one_mul]
     omega
-  refine (budget_foldr hstep hg (budget_id (enc := input) (.refl _))
-    (budget_const [])).of_enc_eq ?_
+  refine (budget_foldr hstep hg (budget_id (.refl _)) (budget_const [])).of_enc_eq ?_
   intro frames
   induction frames with
   | nil => rfl
   | cons r frames ih =>
     simp only [List.foldr_cons, List.map_cons]
-    exact congrArg (fun tail => out (scopeFrame base rowCall r :: tail)) (out.injective ih)
+    exact congrArg (fun tail => out (frame r :: tail)) (out.injective ih)
+
+private abbrev scopeRequest (r : ForwardTerminal.Request capacity) :
+    OrdinalStack.Request capacity := .inr (.inr (.inl (.inl r)))
+
+private theorem scopeRequest_space (capacity : ℕ) :
+    let e := ForwardTerminal.encRequest capacity
+    ComputableInSpace scopeRequest e (OrdinalStack.encRequest capacity) fun r => (e r).length :=
+  budget_sumInr (budget_sumInr (budget_sumInl (budget_sumInl (budget_id (.refl _)))))
+
+include hcall in
+private theorem scopeFrames_space :
+    let e := encList (ForwardTerminal.encRequest capacity)
+    ComputableInSpace (List.map (scopeFrame base rowCall)) e (encList base.encFrame)
+      fun requests => (e requests).length := by
+  intro e
+  have request := budget_comp_linear hcall (scopeRequest_space capacity)
+  exact mapRequestFrames_space base _ request
 
 include hcall in
 private theorem scopeWaiting_space :
@@ -3318,6 +3328,397 @@ def withScoredEvaluator {C : Type} (ec : C ↪ List Bool) (e : NumExpr RowOutput
   let motion := scoredBackend ec lower F p rounds N depth hN hdepth
   system base (rowCall (.inr (.inl none))) rowContext hcontext rowCall hcall rowReply hreply motion
     childGuard.raw p.walk N classify θ b precision
+
+section DescentEvaluator
+
+variable (ordinary : ProcSystem ea ep (encCall eq K) (encStackReply eb K) es)
+  (scope : TerminalFrame → List ordinary.Frame)
+  (hscope : ComputableInSpace scope encTerminalFrame (encList ordinary.encFrame)
+    fun f => (encTerminalFrame f).length)
+
+/-- Frame the ordinary parameters before the optional rooted descent row. -/
+abbrev encDescentParameters {Par : Type} (ep : Par ↪ List Bool) (m K : ℕ) :=
+  encPair ep (encOption (encNativePairedChild (m := m) (K := K)))
+
+/-- Select the replayed row’s outgoing port, provided it is within the fixed cap. -/
+def forwardChildAt (c : Context m) : Option (PairedChild m K) := do
+  let row ← c.row
+  if hp : row.query.ordinal < K then
+    some ⟨⟨row.task, row.query.budget, row.environment, row.query.ordinal⟩,
+      true, ⟨row.query.ordinal, hp⟩, c.modulus, c.roof⟩
+  else none
+
+private theorem forwardChildAt_space (hK : 0 < K) :
+    ComputableInSpace (forwardChildAt (m := m) (K := K)) encContext
+      (encOption encNativePairedChild) fun c => (encContext c).length := by
+  let e := encContext (m := m)
+  let r := encRow (m := m)
+  let input := encPair e r
+  let row := snd e r
+  let context := fst e r
+  let query := encRow_query_budget row
+  let ordinal := encKeptVisitInput_ordinal_budget query
+  have port := budget_finite (encC := encFinite (Fin K)) id (budget_finMod hK ordinal)
+  have localRow := encNativeRowCall_mk_budget (encRow_task_budget row)
+    (encKeptVisitInput_budget_budget query) (encRow_environment_budget row) ordinal
+  have build := encNativePairedChild_mk_budget localRow (budget_const true) port
+    (encContext_modulus_budget context) (encContext_roof_budget context)
+  have present : ComputableInSpace (fun x : Context m × Row m =>
+      if hp : x.2.query.ordinal < K then
+        some (⟨⟨x.2.task, x.2.query.budget, x.2.environment, x.2.query.ordinal⟩,
+          true, ⟨x.2.query.ordinal, hp⟩, x.1.modulus, x.1.roof⟩ : PairedChild m K)
+      else none) input (encOption encNativePairedChild) fun x => (input x).length := by
+    refine (budget_ite (budget_natLt ordinal (budget_const K)) (budget_optionSome build)
+      (budget_const none)).of_enc_eq ?_
+    intro x
+    by_cases h : x.2.query.ordinal < K
+    · have hp : (⟨x.2.query.ordinal % K, Nat.mod_lt _ hK⟩ : Fin K) =
+          ⟨x.2.query.ordinal, h⟩ := Fin.ext (Nat.mod_eq_of_lt h)
+      simp [h, hp]
+    · simp [h]
+  exact (budget_comp_linear (optionElimSnd (budget_const none) present)
+    (budget_prod (budget_id (enc := e) (.refl _))
+      (encContext_row_budget (budget_id (enc := e) (.refl _))))).of_enc_eq fun c => by
+        cases h : c.row <;> simp [forwardChildAt, h]
+
+variable (hK : 0 < K)
+
+private def descentBody :
+    Proc (encDescentParameters ep m K) (encDescentCall eq K)
+      (encDescentReply eb K) (encDescentReply eb K) :=
+  let p := sourceDescentProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+  let child := snd ep (encOption (encNativePairedChild (m := m) (K := K)))
+  let fallback : PairedChild m K :=
+    ⟨⟨⟨⟨0, 1, 0, 0, 0, [], []⟩, 0, .bin, false⟩, 0, default, 0⟩, true, ⟨0, hK⟩, 0, 0⟩
+  let input := encDescentParameters ep m K
+  let out := encSourcePreparation (K := K)
+  let ret := encDescentReply eb K
+  let body : Proc input (encDescentCall eq K) ret out :=
+    p.comap (encP' := input) (fun x => x.2.getD fallback) (budget_optionGetD fallback child)
+  let lifted : ComputableInSpace (fun x => (Sum.inr x.2 : DescentReply B K))
+      (encPair input out) ret fun x => (encPair input out x).length :=
+    budget_sumInr (encB := ei) (snd input out)
+  ((body.guard (emptyPreparation K) (budget_optionIsSome child)).map
+    (Sum.inr ∘ Prod.snd) lifted)
+
+private def descentController (k : ordinary.κ ⊕ Unit) :
+    RawProc (encDescentParameters ep m K)
+      (encDescentCall eq K) (encDescentReply eb K) (encDescentReply eb K) :=
+  match k with
+  | .inl k =>
+    let p := (ordinary.proc k).comap Prod.fst (fst ep _)
+    let p := p.mapAnswers (Sum.elim some (fun _ => none)) Sum.inl
+      (sumElim (budget_optionSome (budget_id (.refl _))) (budget_const none))
+      (budget_sumInl (budget_id (.refl _)))
+    p.mapAsk (Sum.inl ∘ Prod.snd) (budget_sumInl (snd _ _))
+  | .inr _ => (descentBody (m := m) rowCall hcall rowReply hreply walk N (ep := ep) hK).raw
+
+local notation "dctrl" =>
+  descentController (m := m) rowCall hcall rowReply hreply walk N ordinary hK
+
+private def descentKind : DescentCall Q K → Option (ordinary.κ ⊕ Unit)
+  | .inl q => (ordinary.kind q).map Sum.inl
+  | .inr _ => some (.inr ())
+
+private theorem descentKind_space :
+    let _ := ordinary.finite
+    ComputableInSpace (descentKind ordinary) (encDescentCall eq K) (encOption (encFinite _))
+      fun q => (encDescentCall eq K q).length := by
+  let _ := ordinary.finite
+  let out := encOption (encFinite (ordinary.κ ⊕ Unit))
+  have lifted := budget_comp_linear
+    (optionElim (encE := out) none (of_finite (some ∘ Sum.inl))) ordinary.kind_space
+  exact (sumElim lifted (budget_const (some (.inr ())))).of_enc_eq fun q => by
+    rcases q with q | _
+    · cases h : ordinary.kind q <;>
+        simp only [descentKind, h, Option.map_none, Option.map_some, Sum.elim_inl,
+          Option.elim_none, Option.elim_some, Function.comp_apply] <;> rfl
+    · rfl
+
+private abbrev encDescentSaved :=
+  let _ := ordinary.finite
+  encOption (encSigma (encFinite (ordinary.κ ⊕ Unit)) fun k => (dctrl k).enc)
+
+local notation "dsaved" => encDescentSaved (m := m) rowCall hcall rowReply hreply walk N ordinary hK
+local notation "dr" => encDescentCall eq K
+local notation "db" => encDescentReply eb K
+local notation "dframe" => encPair dr dsaved
+local notation "dstack" => encList dframe
+local notation "dtrace" => encPair dr dstack
+
+private def descentStep (q : DescentCall Q K) (waiting : List ordinary.Frame) :
+    List ordinary.Frame :=
+  match q with
+  | .inl q => (q, none) :: waiting
+  | .inr f => f.elim waiting fun f => scope f ++ waiting
+
+include hscope in
+private theorem descentStep_space :
+    let ef := encList ordinary.encFrame
+    ComputableInSpace (fun x => descentStep ordinary scope x.2 x.1) (encPair ef dr) ef
+      fun x => (encPair ef dr x).length := by
+  intro ef
+  have ordinaryStep := budget_cons
+    (budget_prod (snd ef er) (budget_const (encB := encOption ordinary.encZ) none)) (fst ef er)
+  let address := encOption encTerminalFrame
+  have frames := budget_comp_linear (optionElim [] hscope) (snd ef address)
+  have entered :=
+    (frames.append (fst ef address) (fun x => encList_append _ (x.2.elim [] scope) x.1)).weaken
+      (.add (.refl _) (.refl _))
+  exact (sumElimSnd ordinaryStep entered).of_enc_eq fun ⟨waiting, q⟩ => by
+    rcases q with _ | (_ | _) <;> rfl
+
+private def descentWaiting (waiting : List (DescentCall Q K ×
+    Option (Σ k, (dctrl k).Z))) : List ordinary.Frame :=
+  waiting.foldr (fun f => descentStep ordinary scope f.1) []
+
+include hscope in
+private theorem descentWaiting_space :
+    ComputableInSpace
+      (descentWaiting (m := m) rowCall hcall rowReply hreply walk N ordinary scope hK)
+      dstack (encList ordinary.encFrame) fun x => (dstack x).length := by
+  let ef := encList ordinary.encFrame
+  have step := budget_comp_linear (descentStep_space ordinary scope hscope)
+    (budget_prod (fst ef dframe) (snd ef dframe).fst')
+  obtain ⟨C, hC⟩ := hscope.length_le
+  have cost (f : DescentCall Q K × Option (Σ k, (dctrl k).Z)) (waiting : List ordinary.Frame) :
+      (ef (descentStep ordinary scope f.1 waiting)).length ≤
+        (ef waiting).length + (C + 8) * ((dframe f).length + 1) := by
+    obtain ⟨q, z⟩ := f
+    have hlen := length_le_encPair_left dr dsaved (q, z)
+    rcases q with q | (_ | f)
+    · change (er q).length + 1 ≤ (dframe (.inl q, z)).length at hlen
+      simp only [ef, descentStep, encList_cons, List.length_append, length_frame,
+        ProcSystem.encFrame, encOption_none, length_encPair, List.length_nil, Nat.add_mul]
+      simp only [length_encPair] at hlen
+      omega
+    · simp [descentStep]
+    · change (encTerminalFrame f).length + 2 ≤ (dframe (.inr (some f), z)).length at hlen
+      have h := (hC f).trans (Nat.mul_le_mul_left C
+        (show (encTerminalFrame f).length + 1 ≤ (dframe (.inr (some f), z)).length + 1 by omega))
+      change (ef (scope f)).length ≤ _ at h
+      change ((encList ordinary.encFrame) (scope f ++ waiting)).length ≤
+        (ef waiting).length + (C + 8) * ((dframe (.inr (some f), z)).length + 1)
+      rw [encList_append, List.length_append, Nat.add_mul]
+      change (ef (scope f)).length + (ef waiting).length ≤ _
+      omega
+  exact budget_foldr step cost (budget_id (.refl _)) (budget_const [])
+
+local notation "dwaiting" =>
+  descentWaiting (m := m) rowCall hcall rowReply hreply walk N ordinary scope hK
+
+private abbrev encOrdinaryTrace := ProcSystem.encRequestStack er (encOption ordinary.encZ)
+
+private def descentTrace (x : DescentCall Q K × List (DescentCall Q K ×
+    Option (Σ k, (dctrl k).Z))) : Call Q K × List ordinary.Frame :=
+  match x.1 with
+  | .inl q => (q, dwaiting x.2)
+  | .inr f => (.inr (.inl .nop), descentStep ordinary scope (.inr f) (dwaiting x.2))
+
+local notation "dproject" =>
+  descentTrace (m := m) rowCall hcall rowReply hreply walk N ordinary scope hK
+
+include hscope in
+private theorem descentTrace_space :
+    ComputableInSpace dproject dtrace (encOrdinaryTrace ordinary) fun x => (dtrace x).length := by
+  let ef := encList ordinary.encFrame
+  have waiting := descentWaiting_space (m := m) rowCall hcall rowReply hreply walk N
+    ordinary scope hscope hK
+  let eaddr := encOption encTerminalFrame
+  let registers := encPair ef dr
+  have rest := budget_comp_linear (descentStep_space ordinary scope hscope)
+    (budget_prod (fst ef eaddr) (budget_sumInr (encB := er) (snd ef eaddr)))
+  let output := encOrdinaryTrace ordinary
+  have branch : ComputableInSpace
+      (fun x : List ordinary.Frame × DescentCall Q K =>
+        match x.2 with
+        | .inl q => (q, x.1)
+        | .inr f => (.inr (.inl .nop), descentStep ordinary scope (.inr f) x.1))
+      registers output fun x => (registers x).length :=
+    (sumElimSnd (budget_prod (snd ef er) (fst ef er))
+      (budget_prod (budget_const (.inr (.inl .nop) : Call Q K)) rest)).of_enc_eq
+        fun ⟨waiting, q⟩ => by cases q <;> rfl
+  refine (budget_comp_linear branch
+    (budget_prod (budget_comp_linear waiting (snd dr dstack)) (fst dr dstack))).of_enc_eq ?_
+  rintro ⟨q | f, waiting⟩ <;> rfl
+
+private def canDescend : DescentCall Q K → Bool
+  | .inl _ => false
+  | .inr f => f.elim true fun f => !(scope f).isEmpty
+
+include hscope in
+private theorem canDescend_space :
+    ComputableInSpace (canDescend (Q := Q) (K := K) ordinary scope) dr encBool
+      fun q => (dr q).length := by
+  exact (sumElim (budget_const (encIn := er) false)
+    (optionElim true (budget_boolNot (budget_isEmpty hscope)))).of_enc_eq
+      fun x => by cases x <;> rfl
+
+private def descentParameters
+    (x : (DescentCall Q K × List (DescentCall Q K × Option (Σ k, (dctrl k).Z))) × α) :=
+  let p := ordinary.par (dproject x.1, x.2)
+  (p, if canDescend ordinary scope x.1.1 then forwardChildAt (K := K) (rowContext p) else none)
+
+include hcontext hscope in
+private theorem descentParameters_space :
+    ComputableInSpace
+      (descentParameters (K := K) rowContext rowCall hcall rowReply hreply walk N
+        ordinary scope hK) (encPair dtrace ea) (encDescentParameters (ep := ep) (m := m) (K := K))
+      fun x => (dtrace x.1).length + (ea x.2).length.log2 := by
+  let budget := fun x : _ × α => (dtrace x.1).length + (ea x.2).length.log2
+  have covered : CoversContext dtrace ea budget := .refl _
+  have logBound : (fun x => (ea x.2).length.log2) ≼ budget :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers covered
+  have par := budget_let (S := fun a => (ea a).length.log2)
+    (budget_comp_linear (descentTrace_space (m := m) rowCall hcall rowReply hreply
+      walk N ordinary scope hscope hK) regs) ordinary.par_space covered logBound
+  have allowed := budget_comp_linear (canDescend_space ordinary scope hscope) regs.fst'
+  have decode := budget_comp_linear (forwardChildAt_space (m := m) hK)
+    (budget_comp_linear hcontext par)
+  exact budget_prod par (budget_ite allowed decode (budget_const none))
+
+private def descentLeaf
+    (x : ((DescentCall Q K × List (DescentCall Q K × Option (Σ k, (dctrl k).Z))) × S) × α) :
+    DescentReply B K × S :=
+  match x.1.1.1 with
+  | .inl _ => (ordinary.leaf ((dproject x.1.1, x.1.2), x.2)).map Sum.inl id
+  | .inr _ => (.inr (emptyPreparation K), x.1.2)
+
+include hscope in
+private theorem descentLeaf_space :
+    let input := encPair dtrace es
+    ComputableInSpace
+      (descentLeaf (m := m) rowCall hcall rowReply hreply walk N ordinary scope hK)
+      (encPair input ea) (encPair db es)
+      fun x => (input x.1).length + (ea x.2).length.log2 := by
+  intro input
+  let budget := fun x : _ × α => (input x.1).length + (ea x.2).length.log2
+  have covered : CoversContext input ea budget := .refl _
+  have logBound : (fun x => (ea x.2).length.log2) ≼ budget :=
+    .of_le fun _ => Nat.le_add_left _ _
+  have regs := budget_registers covered
+  have frame := budget_comp_linear (descentTrace_space (m := m) rowCall hcall rowReply
+    hreply walk N ordinary scope hscope hK) regs.fst'
+  have leaf := budget_let (S := fun a => (ea a).length.log2)
+    (budget_prod frame regs.snd') ordinary.leaf_space covered logBound
+  have ordinaryCall := budget_comp_linear
+    (sumElim (budget_const (encB := encBool) true) (budget_const false)) regs.fst'.fst'
+  exact (budget_ite ordinaryCall (budget_prod (budget_sumInl leaf.fst') leaf.snd')
+    (budget_prod (budget_const (.inr (emptyPreparation K))) regs.snd')).of_enc_eq <| by
+      rintro ⟨⟨⟨q | f, waiting⟩, s⟩, a⟩ <;> rfl
+
+/-- Run recursive source preparation on the same stack as ordinary motion.
+A terminal address expands to the corresponding ordinary row scope while its
+request is active or suspended. An address-free entry uses the ordinary row's
+current ordinal. The ordinary evaluator receives the waiting requests with their
+local states erased. Replay does not read or change the shared cursor. -/
+def withSourceDescent : ProcSystem ea
+    (encDescentParameters (ep := ep) (m := m) (K := K)) dr db es where
+  κ := ordinary.κ ⊕ Unit
+  finite := let _ := ordinary.finite; inferInstance
+  kind := descentKind ordinary
+  proc := dctrl
+  par := descentParameters rowContext rowCall hcall rowReply hreply walk N ordinary scope hK
+  leaf := descentLeaf (m := m) rowCall hcall rowReply hreply walk N ordinary scope hK
+  kind_space := descentKind_space ordinary
+  par_space := descentParameters_space rowContext hcontext rowCall hcall rowReply hreply
+    walk N ordinary scope hscope hK
+  leaf_space := descentLeaf_space (m := m) rowCall hcall rowReply hreply walk N
+    ordinary scope hscope hK
+
+local notation "descent" =>
+  withSourceDescent rowContext hcontext rowCall hcall rowReply hreply walk N
+    ordinary scope hscope hK
+
+/-- The shared evaluator's source preparation procedure kind. -/
+def sourceDescentKind : (descent).κ := by exact Sum.inr ()
+
+local notation "descentKindTag" => sourceDescentKind rowContext hcontext rowCall hcall rowReply
+  hreply walk N ordinary scope hscope hK
+
+/-- Each address selects the same procedure with a row reconstructed from its stack. -/
+theorem sourceDescent_kind (address : Option TerminalFrame) :
+    (descent).kind (.inr address) = some descentKindTag := by
+  unfold withSourceDescent sourceDescentKind descentKind
+  rfl
+
+/-- The selected descent procedure runs with the row from the shared stack's
+replay, returning a preparation as its tagged answer. -/
+theorem descent_runsTo (address : Option TerminalFrame) (waiting : List (descent).Frame)
+    (a : α) (s : S) (child : PairedChild m K) (out : SourcePreparation K × S)
+    (reply : DescentCall Q K → S → DescentReply B K × S) :
+    let params := (descent).par ((.inr address, waiting), a)
+    let body := sourceDescentOnStack (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let proc := (descent).proc descentKindTag
+    params.2 = some child →
+    body.RunsTo child reply (body.start child, none) s out →
+    proc.RunsTo params reply (proc.start params, none) s (out.map Sum.inr id) := by
+  intro params body proc hchild h
+  let p := sourceDescentProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+  let d := descentBody (m := m) rowCall hcall rowReply hreply walk N (ep := ep) hK
+  have hr := (p.runsTo_raw child reply s).unique h
+  have run := d.runsTo_raw params reply s
+  have outcome : (d.script params).run reply s = out.map Sum.inr id := by
+    dsimp only [d, descentBody]
+    rw [Proc.script_map, Script.run_bind, Proc.run_guard]
+    simp only [hchild, Option.isSome_some, ↓reduceIte, Proc.script_comap, Option.getD_some]
+    rw [show ((sourceDescentProc rowCall hcall rowReply hreply walk N).script child).run
+      reply s = out from hr]
+    rfl
+  rw [outcome] at run
+  exact run
+
+/-- Project the requests in a descent stack to ordinary requests, including
+the reconstructed child scopes. -/
+def sourceDescentWaiting (waiting : List (descent).Frame) : List ordinary.Frame :=
+  dwaiting waiting
+
+/-- An ordinary operation inside a descent uses the projected waiting scopes. -/
+theorem descent_ordinary_parameters (q : Call Q K) (waiting : List (descent).Frame) (a : α) :
+    let projected := sourceDescentWaiting rowContext hcontext rowCall hcall rowReply hreply
+      walk N ordinary scope hscope hK waiting
+    ((descent).par ((.inl q, waiting), a)).1 = ordinary.par ((q, projected), a) := by rfl
+
+/-- A suspended descent address inserts its expanded row scope above its callers. -/
+theorem sourceDescentWaiting_child (f : TerminalFrame)
+    (z : Option (Σ k, ((descent).proc k).Z)) (older : List (descent).Frame) :
+    let replay := sourceDescentWaiting rowContext hcontext rowCall hcall rowReply hreply
+      walk N ordinary scope hscope hK
+    replay ((.inr (some f), z) :: older) = scope f ++ replay older := by rfl
+
+/-- The active child address installs the same scope as the waiting child.
+Only requests are projected; saved phases and the shared cursor do not enter replay. -/
+theorem descent_child_parameters (f : TerminalFrame) (waiting : List (descent).Frame) (a : α) :
+    let projected := sourceDescentWaiting rowContext hcontext rowCall hcall rowReply hreply
+      walk N ordinary scope hscope hK waiting
+    let p := ordinary.par ((.inr (.inl .nop), scope f ++ projected), a)
+    (descent).par ((.inr (some f), waiting), a) =
+      (p, if !(scope f).isEmpty then forwardChildAt (K := K) (rowContext p) else none) := by
+  rfl
+
+/-- Expand a descent address through the same terminal replay used by ordinary row calls. -/
+def descentRowScope (f : TerminalFrame) : List ordinary.Frame :=
+  (TerminalFrame.scopeRequests capacity m [f]).map fun r => (.inl (rowCall (scopeRequest r)), none)
+
+include hcall in
+private theorem descentRowScope_space :
+    ComputableInSpace (descentRowScope (m := m) rowCall ordinary)
+      encTerminalFrame (encList ordinary.encFrame) fun f => (encTerminalFrame f).length := by
+  have request := budget_sumInl (encC := encSum (encQuery K) (encFinite (Callback K)))
+    (budget_comp_linear hcall (scopeRequest_space capacity))
+  have scopes := budget_comp_linear (TerminalFrame.scopeRequests_inSpace capacity m)
+    (budget_cons (budget_id (enc := encTerminalFrame) (.refl _)) (budget_const []))
+  have projected := budget_comp_linear (mapRequestFrames_space ordinary _ request) scopes
+  exact projected
+
+/-- Add source descent using the estimator's terminal row projection. -/
+def withSourceRowDescent : ProcSystem ea (encDescentParameters ep m K) dr db es :=
+  withSourceDescent rowContext hcontext rowCall hcall rowReply hreply walk N ordinary
+    (descentRowScope (m := m) rowCall ordinary)
+    (descentRowScope_space (m := m) rowCall hcall ordinary) hK
+
+end DescentEvaluator
 
 end Matrix.HierarchyParams.H4RankEnvironment.ForwardTerminal.SourceTour.GuardedMotion.Stack
 
