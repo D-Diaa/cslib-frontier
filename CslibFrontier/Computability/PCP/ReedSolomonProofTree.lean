@@ -50,6 +50,62 @@ private theorem span_basis_val {L : Submodule (ZMod 2) F}
   rw [show Set.range (Subtype.val ∘ b) = L.subtype '' Set.range b from Set.range_comp _ _,
     ← Submodule.map_span, b.span_eq, Submodule.map_top, Submodule.range_subtype]
 
+/-- The submodule split has distinct vertical coordinates, contains the input graph, and has
+the indicated row and column fibers and dimensions. -/
+theorem reedSolomon_row_column_domains_of_submodule [FiniteDimensional (ZMod 2) F]
+    (bases : ReedSolomonBases F) (L : Submodule (ZMod 2) F) (hlarge : 7 ≤ finrank (ZMod 2) L) :
+    let split := reedSolomonSplitOfSubmodule bases L hlarge
+    let k := finrank (ZMod 2) L
+    Set.InjOn split.vertical.eval split.rowLabels ∧
+      (∀ z : L, ((z : F), split.vertical.eval (z : F)) ∈ split.tableAddresses) ∧
+      (∀ label ∈ split.rowLabels, {x | (x, split.vertical.eval label) ∈ split.tableAddresses} =
+        (split.rowSpace label : Set F)) ∧
+      (∀ x ∈ split.columnLabels, {y | (x, y) ∈ split.tableAddresses} =
+        (split.columnSpace : Set F)) ∧
+      (∀ label, finrank (ZMod 2) (split.rowSpace label) = k / 2 + 3) ∧
+      finrank (ZMod 2) split.columnSpace = k - k / 2 := by
+  let v : Fin (finrank (ZMod 2) L) → F := Subtype.val ∘ bases L
+  have hv := (bases L).linearIndependent.map' L.subtype (Submodule.ker_subtype L)
+  obtain ⟨hinj, hgraph, hrow, hcol, hrowDim, hcolDim⟩ :=
+    reedSolomon_row_column_domains_of_basis v hv (by omega)
+  exact ⟨hinj, fun z => hgraph z ((span_basis_val (bases L)).symm ▸ z.property),
+    hrow, hcol, hrowDim, hcolDim⟩
+
+/-- Point counts for the full table, column labels, and recursive slices of a submodule split. -/
+theorem natCard_reedSolomonSplitOfSubmodule [FiniteDimensional (ZMod 2) F]
+    (bases : ReedSolomonBases F) (L : Submodule (ZMod 2) F) (hlarge : 7 ≤ finrank (ZMod 2) L) :
+    let split := reedSolomonSplitOfSubmodule bases L hlarge
+    let k := finrank (ZMod 2) L
+    Nat.card split.tableAddresses = 8 * Nat.card L ∧
+      Nat.card split.columnLabels = 4 * 2 ^ (k / 2) ∧
+      (∀ label, Nat.card (split.rowSpace label) = 2 ^ (k / 2 + 3)) ∧
+      Nat.card split.columnSpace = 2 ^ (k - k / 2) := by
+  intro split k
+  let : Finite F := Module.finite_of_finite (ZMod 2)
+  let v : Fin k → F := Subtype.val ∘ bases L
+  have hv := (bases L).linearIndependent.map' L.subtype (Submodule.ker_subtype L)
+  obtain ⟨_, _, _, _, hrowDim, hcolDim⟩ :=
+    reedSolomon_row_column_domains_of_submodule bases L hlarge
+  have card (S : Submodule (ZMod 2) F) : Nat.card S = 2 ^ finrank (ZMod 2) S := by
+    rw [Module.natCard_eq_pow_finrank (K := ZMod 2), Nat.card_zmod]
+  refine ⟨?_, ?_, fun l => (card _).trans (congrArg (2 ^ ·) (hrowDim l)),
+    (card _).trans (congrArg (2 ^ ·) hcolDim)⟩
+  · rw [card L]
+    exact natCard_reedSolomonSplitOfBasis_tableAddresses v hv (by omega)
+  · have h := card_toFinset_reedSolomonSplitOfBasis_columnLabels v hv (by omega)
+    rw [← Set.ncard_eq_toFinset_card, ← Nat.card_coe_set_eq] at h
+    exact h
+
+private theorem additive_rowColumn_cutoffs_of_submodule [FiniteDimensional (ZMod 2) F]
+    (bases : ReedSolomonBases F) (L : Submodule (ZMod 2) F) (hlarge : 7 ≤ finrank (ZMod 2) L) :
+    let split := reedSolomonSplitOfSubmodule bases L hlarge
+    let k := finrank (ZMod 2) L
+    (∀ label, Nat.card (split.rowSpace label) / 8 = 2 ^ (k / 2)) ∧
+      Nat.card split.columnSpace / 8 = 2 ^ (k - k / 2) / 8 := by
+  let v : Fin (finrank (ZMod 2) L) → F := Subtype.val ∘ bases L
+  have hv := (bases L).linearIndependent.map' L.subtype (Submodule.ker_subtype L)
+  exact additive_rowColumn_cutoffs v hv (by omega)
+
 /-- Addresses from Definition 6.5 at which a proof supplies values. The input word supplies the
 graph addresses. -/
 @[expose] def ReedSolomonSplit.proofAddresses (split : ReedSolomonSplit F)
@@ -74,6 +130,15 @@ Outside these domains, use zero. -/
     (word : L → F) (proofValues : split.proofAddresses L → F) (x y : F) : F :=
   ((split.tableSource L x y).map (Sum.elim word proofValues)).getD 0
 
+/-- The combined table reads the input word at a graph address. -/
+theorem combinedTable_on_graph (split : ReedSolomonSplit F) {L : Submodule (ZMod 2) F}
+    (word : L → F) (proofValues : split.proofAddresses L → F) (z : L) :
+    split.combinedTable word proofValues z (split.vertical.eval z) = word z := by
+  classical
+  unfold combinedTable tableSource
+  rw [dite_eq_left (show (z : F) ∈ L ∧ _ from ⟨z.property, rfl⟩)]
+  rfl
+
 private theorem combinedTable_eq_of_agree (split : ReedSolomonSplit F) {L : Submodule (ZMod 2) F}
     {word : L → F} {table : F → F → F}
     (agree : ∀ z : L, table z (split.vertical.eval z) = word z)
@@ -94,13 +159,10 @@ private theorem card_graph_disagreements_le_table [FiniteDimensional (ZMod 2) F]
     Nat.card {z : L | f z (split.vertical.eval z) ≠ g z (split.vertical.eval z)} ≤
       Nat.card {a : split.tableAddresses | f a.val.1 a.val.2 ≠ g a.val.1 a.val.2} := by
   intro split
-  let v : Fin (finrank (ZMod 2) L) → F := Subtype.val ∘ bases L
-  have hv := (bases L).linearIndependent.map' L.subtype (Submodule.ker_subtype L)
-  have hspan : Submodule.span (ZMod 2) (Set.range v) = L := span_basis_val (bases L)
-  obtain ⟨_, hgraph, _, _, _, _⟩ := reedSolomon_row_column_domains_of_basis v hv (by omega)
+  obtain ⟨_, hgraph, _, _, _, _⟩ := reedSolomon_row_column_domains_of_submodule bases L hlarge
   let toTable (a : {z : L | f z (split.vertical.eval z) ≠ g z (split.vertical.eval z)}) :
       {a : split.tableAddresses | f a.val.1 a.val.2 ≠ g a.val.1 a.val.2} :=
-    ⟨⟨(a.val, split.vertical.eval a.val), hgraph a.val (hspan.symm ▸ a.val.property)⟩, a.property⟩
+    ⟨⟨(a.val, split.vertical.eval a.val), hgraph a.val⟩, a.property⟩
   let : Finite F := Module.finite_of_finite (ZMod 2)
   exact Nat.card_le_card_of_injective toTable (fun _ _ h =>
     Subtype.ext (Subtype.ext (congrArg (fun a => a.val.val.1) h)))
@@ -116,13 +178,8 @@ theorem graph_disagreement_fraction_le [FiniteDimensional (ZMod 2) F]
       Nat.card L ≤ 8 * ((Nat.card {a : split.tableAddresses |
         f a.val.1 a.val.2 ≠ g a.val.1 a.val.2} : ℝ) / Nat.card split.tableAddresses) := by
   intro split
-  let v : Fin (finrank (ZMod 2) L) → F := Subtype.val ∘ bases L
-  have hv := (bases L).linearIndependent.map' L.subtype (Submodule.ker_subtype L)
-  have hcard : Nat.card L = 2 ^ finrank (ZMod 2) L := by
-    rw [Module.natCard_eq_pow_finrank (K := ZMod 2), Nat.card_zmod]
-  have htable : Nat.card split.tableAddresses = 8 * Nat.card L := by
-    rw [hcard]
-    exact natCard_reedSolomonSplitOfBasis_tableAddresses v hv (by omega)
+  have htable : Nat.card split.tableAddresses = 8 * Nat.card L :=
+    (natCard_reedSolomonSplitOfSubmodule bases L hlarge).1
   rw [htable, Nat.cast_mul, Nat.cast_ofNat, ← mul_div_assoc, mul_div_mul_left _ _ (by norm_num)]
   exact div_le_div_of_nonneg_right (Nat.cast_le.mpr
     (card_graph_disagreements_le_table bases L hlarge f g)) (Nat.cast_nonneg _)
@@ -163,10 +220,9 @@ theorem exists_reedSolomon_graph_of_row_fits [FiniteDimensional (ZMod 2) F]
   let : Finite F := Module.finite_of_finite (ZMod 2)
   let := Fintype.ofFinite split.rowLabels
   let v : Fin (finrank (ZMod 2) L) → F := Subtype.val ∘ bases L
-  have hv := (bases L).linearIndependent.map' L.subtype (Submodule.ker_subtype L)
   have hk : 5 ≤ finrank (ZMod 2) L := by omega
-  obtain ⟨hinj, _, _, _, hrows, _⟩ := reedSolomon_row_column_domains_of_basis v hv hk
-  change ∀ label, finrank (ZMod 2) (split.rowSpace label) = _ at hrows
+  obtain ⟨hinj, _, _, _, _, _⟩ := reedSolomon_row_column_domains_of_submodule bases L hlarge
+  obtain ⟨_, hcols, hrows, _⟩ := natCard_reedSolomonSplitOfSubmodule bases L hlarge
   refine ⟨fun z => Q.evalEval z (split.vertical.eval z), ?_, ?_⟩
   · rw [Module.natCard_eq_pow_finrank (K := ZMod 2), Nat.card_zmod]
     exact evalEval_additiveGraph_mem_reedSolomon v hk Q hcoeff hdegree (L : Set F)
@@ -191,12 +247,13 @@ theorem exists_reedSolomon_graph_of_row_fits [FiniteDimensional (ZMod 2) F]
   let y := split.vertical.eval (label : F)
   let hA := Set.toFinite (split.columnLabels : Set F)
   let hB := Set.toFinite (split.rowSpace label : Set F)
-  have hAcard : hA.toFinset.card = 4 * 2 ^ (finrank (ZMod 2) L / 2) :=
-    card_toFinset_reedSolomonSplitOfBasis_columnLabels v hv hk
+  have hAcard : hA.toFinset.card = 4 * 2 ^ (finrank (ZMod 2) L / 2) := by
+    rw [← Set.ncard_eq_toFinset_card, ← Nat.card_coe_set_eq]
+    exact hcols
   have hBcard : hB.toFinset.card = 2 * hA.toFinset.card := by
     rw [← Set.ncard_eq_toFinset_card, ← Nat.card_coe_set_eq]
     change Nat.card (split.rowSpace label) = _
-    rw [Module.natCard_eq_pow_finrank (K := ZMod 2), Nat.card_zmod, hrows label, hAcard, pow_add]
+    rw [hrows label, hAcard, pow_add]
     omega
   have hfit := hammingDist_evalEval_row_le_of_row_fit hA.toFinset hB.toFinset hAcard.ge hBcard.le
     (f · y) (p label) Q y (hp label) hcoeff
@@ -247,14 +304,9 @@ theorem exists_reedSolomon_graph_of_row_column_fits [FiniteDimensional (ZMod 2) 
   let := Fintype.ofFinite split.rowLabels
   let := Fintype.ofFinite split.columnLabels
   let k := finrank (ZMod 2) L
-  let v : Fin k → F := Subtype.val ∘ bases L
-  have hv := (bases L).linearIndependent.map' L.subtype (Submodule.ker_subtype L)
-  have hk : 5 ≤ k := by dsimp only [k]; omega
-  obtain ⟨hinj, _, _, _, _, hcolumnDim⟩ := reedSolomon_row_column_domains_of_basis v hv hk
-  obtain ⟨hrowCut, hcolCut⟩ := additive_rowColumn_cutoffs v hv hk
-  change finrank (ZMod 2) split.columnSpace = k - k / 2 at hcolumnDim
-  change ∀ l, Nat.card (split.rowSpace l) / 8 = 2 ^ (k / 2) at hrowCut
-  change Nat.card split.columnSpace / 8 = 2 ^ (k - k / 2) / 8 at hcolCut
+  obtain ⟨hinj, _, _, _, _, _⟩ := reedSolomon_row_column_domains_of_submodule bases L hlarge
+  obtain ⟨_, hcolLabels, _, hcolSize⟩ := natCard_reedSolomonSplitOfSubmodule bases L hlarge
+  obtain ⟨hrowCut, hcolCut⟩ := additive_rowColumn_cutoffs_of_submodule bases L hlarge
   let hA := Set.toFinite (split.columnLabels : Set F)
   let hB := Set.toFinite (split.columnSpace : Set F)
   let A := hA.toFinset
@@ -270,13 +322,14 @@ theorem exists_reedSolomon_graph_of_row_column_fits [FiniteDimensional (ZMod 2) 
   have hcols (x : split.columnLabels) : cols x = q x := by
     change cols (eA x : F) = q x
     simp [cols, (eA x).property]
-  have hcardA : A.card = 4 * 2 ^ (k / 2) :=
-    card_toFinset_reedSolomonSplitOfBasis_columnLabels v hv hk
+  have hcardA : A.card = 4 * 2 ^ (k / 2) := by
+    change hA.toFinset.card = _
+    rw [← Set.ncard_eq_toFinset_card, ← Nat.card_coe_set_eq]
+    exact hcolLabels
   have hcardB : B.card = 2 ^ (k - k / 2) := by
     change hB.toFinset.card = _
     rw [← Set.ncard_eq_toFinset_card, ← Nat.card_coe_set_eq]
-    change Nat.card split.columnSpace = _
-    rw [Module.natCard_eq_pow_finrank (K := ZMod 2), Nat.card_zmod, hcolumnDim]
+    exact hcolSize
   have hpow : 8 ≤ 2 ^ (k - k / 2) :=
     Nat.pow_le_pow_right (by decide : 0 < (2 : ℕ)) (by omega : 3 ≤ k - k / 2)
   obtain ⟨Q, hQX, hQY, hgrid⟩ := exists_bivariate_close_to_received_grid A B f rows cols
@@ -403,10 +456,7 @@ theorem mem_reedSolomon_of_allLeavesAccept {L : Submodule (ZMod 2) F}
       (span_basis_val (bases L)).symm ▸ z.property
     have hevalZ : p.eval (z : F) = split.combinedTable word values z (split.vertical.eval z) :=
       congrFun heval ⟨z, hz⟩
-    rw [hevalZ]
-    unfold ReedSolomonSplit.combinedTable ReedSolomonSplit.tableSource
-    rw [dite_eq_left (show (z : F) ∈ L ∧ _ from ⟨z.property, rfl⟩)]
-    rfl
+    exact hevalZ.trans (split.combinedTable_on_graph word values z)
 
 /-- Every additive Reed–Solomon codeword has a proof tree whose leaves all accept. The tree
 stores the honest table's restriction to the proof addresses. -/
@@ -435,7 +485,7 @@ theorem exists_allLeavesAccept_of_mem_reedSolomon (bases : ReedSolomonBases F)
   obtain ⟨table, hagree, hrow, hcol⟩ :=
     exists_additive_reedSolomon_recursive_table v hv (by omega) p hp'
   obtain ⟨_, _, _, hcolumnAddresses, hrows, hcolumns⟩ :=
-    reedSolomon_row_column_domains_of_basis v hv (by omega)
+    reedSolomon_row_column_domains_of_submodule bases L hlarge
   have htable {x y : F} (hxy : (x, y) ∈ split.tableAddresses) :
       split.combinedTable (fun z : L => p.eval z) (fun a => table a.val.1 a.val.2) x y =
         table x y :=
