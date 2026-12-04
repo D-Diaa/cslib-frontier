@@ -367,6 +367,17 @@ private def cursorOracle {A Q : Type} (C : Type) (oracle : Q → ℕ → A × �
   let (word, x, memory) := registers
   (oracle q x).map id (word, ·, memory)
 
+private theorem run_cursorOracle {Q A R C : Type} (script : Script Q A R)
+    (oracle : Q → ℕ → A × ℕ) (word x : ℕ) (memory : C) :
+    script.run (cursorOracle C oracle) (word, x, memory) =
+      let result := script.run oracle x
+      (result.1, word, result.2, memory) := by
+  induction script generalizing x with
+  | pure r => rfl
+  | liftBind q next ih =>
+    rw [Script.run_ask, Script.run_ask]
+    exact ih (oracle q x).1 (oracle q x).2
+
 private theorem liftCursor {Par Q R A C : Type} {ep : Par ↪ List Bool}
     {eq : Q ↪ List Bool} {ea : A ↪ List Bool} {er : R ↪ List Bool}
     {k : RawProc ep eq ea er} {parameters : Par} {oracle : Q → ℕ → A × ℕ}
@@ -1042,15 +1053,32 @@ private theorem forwardQuery_space :
   have port := budget_finite (encC := encNat) Fin.val (encNativePairedChild_port_budget input)
   exact encKeptVisitInput_mk_budget clock group port
 
+private def ordinalAddressProc :
+    Proc encKeptVisitInput er ei (encOption encTerminalFrame) :=
+  let scan := TerminalFrame.resolveKeptProc m walk capacity N
+  let ask := budget_comp_linear (childGuardRequest_space (K := K) rowCall hcall)
+    (snd encKeptVisitInput (encOption TerminalFrame.encOrdinalRequest))
+  (scan.mapAsk (childGuardRequest rowCall ∘ Prod.snd) ask).mapAns
+    (childGuardReply rowReply) (childGuardReply_space rowReply hreply)
+
+private theorem ordinalAddressProc_run {S : Type} (query : KeptVisitInput)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) :
+    let k := ordinalAddressProc (m := m) (K := K) rowCall hcall rowReply hreply walk N
+    let oracle := fun r live =>
+      (reply (childGuardRequest rowCall r) live).map (childGuardReply rowReply) id
+    (k.script query).run reply s =
+      ((TerminalFrame.resolveKeptProc m walk capacity N).script query).run oracle s := by
+  dsimp only [ordinalAddressProc]
+  rw [Proc.run_mapAns _ _
+    (oracle := fun q live => (reply q live).map (childGuardReply rowReply) id) (fun _ _ => rfl)]
+  change ((((TerminalFrame.resolveKeptProc m walk capacity N).script query).mapAsk
+    (childGuardRequest rowCall)).run _) s = _
+  rw [Proc.run_mapAsk (childGuardRequest rowCall) _ (fun _ _ => rfl)]
+
 private def forwardAddressProc :
     Proc (encNativePairedChild (m := m) (K := K)) er ei (encOption encTerminalFrame) :=
-  let e := encNativePairedChild (m := m) (K := K)
-  let scan := TerminalFrame.resolveKeptProc m walk capacity N
-  let k := scan.comap forwardQuery forwardQuery_space
-  let ask := budget_comp_linear (childGuardRequest_space (K := K) rowCall hcall)
-    (snd e (encOption TerminalFrame.encOrdinalRequest))
-  (k.mapAsk (childGuardRequest rowCall ∘ Prod.snd) ask).mapAns
-    (childGuardReply rowReply) (childGuardReply_space rowReply hreply)
+  (ordinalAddressProc (m := m) (K := K) rowCall hcall rowReply hreply walk N).comap
+    forwardQuery forwardQuery_space
 
 private theorem forwardAddressProc_run {S : Type} (child : PairedChild m K)
     (reply : Call Q K → S → StackReply B K × S) (s : S) :
@@ -1059,13 +1087,8 @@ private theorem forwardAddressProc_run {S : Type} (child : PairedChild m K)
     let oracle := fun r live =>
       (reply (childGuardRequest rowCall r) live).map (childGuardReply rowReply) id
     (k.script child).run reply s =
-      ((TerminalFrame.resolveKeptProc m walk capacity N).script query).run oracle s := by
-  dsimp only [forwardAddressProc]
-  rw [Proc.run_mapAns _ _
-    (oracle := fun q live => (reply q live).map (childGuardReply rowReply) id) (fun _ _ => rfl)]
-  change ((((TerminalFrame.resolveKeptProc m walk capacity N).script (forwardQuery child)).mapAsk
-    (childGuardRequest rowCall)).run _) s = _
-  rw [Proc.run_mapAsk (childGuardRequest rowCall) _ (fun _ _ => rfl)]
+      ((TerminalFrame.resolveKeptProc m walk capacity N).script query).run oracle s :=
+  ordinalAddressProc_run rowCall hcall rowReply hreply walk N (forwardQuery child) reply s
 
 /-- Resolve the forward child's outgoing port on the common stack. The existing
 ordinal route supplies group retention tests at the live source. -/
@@ -1212,6 +1235,25 @@ private def prepareActiveSourceProc (m K : ℕ) :
   let probe := (scopedSelectedEntryProc K).comap activeEntrySite (activeEntrySite_space K)
   prepareSelectedUsing m K probe Prod.fst (fst _ _)
 
+private theorem prepareActiveSourceProc_run {S : Type} (m : ℕ)
+    (selection : Option TerminalFrame × List (SourceRecord K))
+    (oracle : Query K → S → Answer K × S) (s : S) :
+    ((prepareActiveSourceProc m K).script selection).run oracle s =
+      selection.1.elim (none, s) fun f =>
+        if (DescriptorTerminal.kindAt m f.descriptor).isSome then
+          let move := ((scopedSelectedEntryProc K).script
+            (f, selection.2.map SourceRecord.terminal)).run oracle s
+          (move.1.map fun token => .inr ⟨f, token⟩, move.2)
+        else (some (.inl f), s) := by
+  dsimp only [prepareActiveSourceProc, prepareSelectedUsing]
+  rw [Proc.script_map, Script.run_bind, Proc.run_guard]
+  rcases selection with ⟨_ | f, older⟩
+  · rfl
+  · by_cases recursive : (DescriptorTerminal.kindAt m f.descriptor).isSome = true
+    · simp [preparesChild, recursive, Proc.script_comap, activeEntrySite, addressOrZero,
+        preparedSource, Script.run_ret]
+    · simp [preparesChild, recursive, preparedSource, Script.run_ret]
+
 /-- Decide the next source action from one selected descriptor. A recursive
 entry uses only the entered trail and returns a record with the actual reverse
 port. Exact descriptors are returned at the original cursor without a call. -/
@@ -1239,15 +1281,8 @@ theorem prepareActiveSourceOnStack_runsTo {Q B C : Type}
       (k.start selection, none) (word, x, memory) (out.1, word, out.2, memory) := by
   intro k out
   let core := prepareActiveSourceProc m K
-  have result : (core.script selection).run oracle x = out := by
-    dsimp only [core, prepareActiveSourceProc, prepareSelectedUsing]
-    rw [Proc.script_map, Script.run_bind, Proc.run_guard]
-    rcases selection with ⟨_ | f, older⟩
-    · rfl
-    · by_cases recursive : (DescriptorTerminal.kindAt m f.descriptor).isSome = true
-      · simp [out, preparesChild, recursive, Proc.script_comap, activeEntrySite, addressOrZero,
-          preparedSource, Script.run_ret]
-      · simp [out, preparesChild, recursive, preparedSource, Script.run_ret]
+  have result : (core.script selection).run oracle x = out :=
+    prepareActiveSourceProc_run m selection oracle x
   have run := core.runsTo_raw selection oracle x
   rw [result] at run
   rcases out with ⟨answer, y⟩
@@ -2521,6 +2556,320 @@ theorem budget_terminalLocalReply {ρ : Type} {eR : ρ ↪ List Bool} {B : ρ ×
   exact (budget_prod hanswer hbase.snd').of_enc_eq fun _ => rfl
 
 end LocalMotion
+
+section ForwardSelection
+
+/-- Select the query of the replayed owner. Only a marked root overrides the
+ordinal. An entered child already has its port in the replayed query. -/
+def State.selectionQuery (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+    (k : State K) : Option KeptVisitInput :=
+  (TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)).bind
+    fun owner => (k.selectionContext owner).query
+
+private theorem stateRecords_inSpace (K : ℕ) :
+    let en := encState K
+    ComputableInSpace State.records en (encPendingSource K) fun k => (en k).length := by
+  intro en
+  have hr := encState_entered_field0?_inSpace K
+  have hs := encState_entered_field1?_inSpace K
+  have more := budget_cons (budget_optionGetD (⟨⟨0, 0⟩, none⟩ : SourceRecord K) hr)
+    (budget_optionGetD [] hs)
+  refine (budget_ite (budget_optionIsSome hr) more (budget_const [])).of_enc_eq ?_
+  intro k
+  cases k <;> rfl
+
+/-- Replay the active trail to obtain the ordinal lookup parameters in the
+same workspace as the root and encoded trail. -/
+theorem budget_selectionQuery {X : Type} {eX : X ↪ List Bool} {B : X → ℕ}
+    (depth : ℕ) {init : X → Context m} {k : X → State K}
+    (hc : ComputableInSpace init eX encContext B)
+    (hk : ComputableInSpace k eX (encState K) B)
+    (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
+    (henv : ∀ a, (init a).ValidEnvironment) (hgroup : ∀ a, (init a).ValidGroup)
+    (hkind : ∀ a, ∀ row ∈ (init a).row, row.task.kind.depth rounds ≤ depth) :
+    ComputableInSpace (fun x => (k x).selectionQuery p rounds N (init x)) eX
+      (encOption encKeptVisitInput) B := by
+  have trail := budget_comp_linear (stateRecords_inSpace K) hk
+  have frames := budget_listMap (encSourceRecord_terminal_budget (budget_id (.refl _))) trail
+  have replay := TerminalFrame.replay_inSpace p rounds N depth hc frames hN hdepth henv hgroup hkind
+  have query := budget_query (budget_optionGetD (⟨0, 0, none⟩ : Context m) replay)
+  have port := budget_comp_linear (encState_start_field0?_inSpace K) hk
+  have ordinal := budget_comp_linear
+    (optionElim 0 (budget_finite (encC := encNat) Fin.val (budget_id (.refl _)))) port
+  have q := budget_optionGetD (⟨0, 0, 0⟩ : KeptVisitInput) query
+  have replacement := budget_optionSome
+    (encKeptVisitInput_mk_budget (encKeptVisitInput_budget_budget q)
+      (encKeptVisitInput_producingGroup_budget q) ordinal)
+  have select := budget_ite (budget_boolAnd (budget_optionIsSome query) (budget_optionIsSome port))
+    replacement query
+  refine (budget_ite (budget_optionIsSome replay) select (budget_const none)).of_enc_eq ?_
+  intro x
+  unfold State.selectionQuery
+  rcases TerminalFrame.replay p rounds N (init x) ((k x).records.map SourceRecord.terminal)
+    with _ | owner
+  · rfl
+  · simp only [Option.getD_some, Option.bind_some]
+    cases k x with
+    | start i =>
+      simp only [State.selectionContext, Context.query_withOrdinal]
+      cases owner.query <;> rfl
+    | entered =>
+      simp only [State.selectionContext]
+      cases owner.query <;> rfl
+
+/-- Frame the active state before the optional query of its replayed row. The
+waiting contour owns the state, and replay recomputes the query. -/
+abbrev encForwardSelection (K : ℕ) := encPair (encState K) (encOption encKeptVisitInput)
+
+private def finishSelection (k : State K) :
+    Option (TerminalFrame ⊕ SourceRecord K) → Option (ℕ ⊕ TerminalState K)
+  | none => none
+  | some (.inl leaf) => some (.inr (.exact k.records leaf))
+  | some (.inr r) => some (.inr (.select (.entered r k.records)))
+
+private theorem finishSelection_inSpace (K : ℕ) :
+    let e := encPair (encState K) (encPreparedSource K)
+    ComputableInSpace (fun x => finishSelection x.1 x.2)
+      e (encTerminalAnswer K) fun x => (e x).length := by
+  intro e
+  let en := encState K
+  let er' := encSourceRecord (K := K)
+  let el := encPair en encTerminalFrame
+  let es := encPair en er'
+  have rleft := budget_comp_linear (stateRecords_inSpace K) (fst en encTerminalFrame)
+  have rright := budget_comp_linear (stateRecords_inSpace K) (fst en er')
+  have left := (encTerminalState_exact_inSpace K rleft (snd en encTerminalFrame)).weaken
+    (show _ ≼ (fun x => (el x).length) from ⟨4, fun _ => by dsimp [el, en]; omega⟩)
+  have right := (encState_entered_inSpace K (snd en er') rright).weaken
+    (show _ ≼ (fun x => (es x).length) from ⟨4, fun _ => by dsimp [es, en, er']; omega⟩)
+  have select := budget_comp_linear
+    ((encTerminalState_select_inSpace K (budget_id (enc := en) (.refl _))).weaken
+      (show _ ≼ (fun x => (en x).length) from ⟨4, fun _ => by dsimp [en]; omega⟩)) right
+  have out := sumElimSnd
+    (budget_optionSome (budget_sumInr (encB := encNat) left))
+    (budget_optionSome (budget_sumInr (encB := encNat) select))
+  refine (optionElimSnd
+    (budget_const (encIn := en) (encB := encTerminalAnswer K) none) out).of_enc_eq ?_
+  rintro ⟨k, _ | (_ | _)⟩ <;> rfl
+
+variable {Q B : Type} {eq : Q ↪ List Bool} {eb : B ↪ List Bool}
+  {capacity : ℕ} (rowCall : OrdinalStack.Request capacity → Q)
+  (hcall : ComputableInSpace rowCall (OrdinalStack.encRequest capacity) eq
+    fun r => (OrdinalStack.encRequest capacity r).length)
+  (rowReply : B → Option (OrdinalStack.Reply capacity))
+  (hreply : ComputableInSpace rowReply eb (encOption (OrdinalStack.encReply capacity))
+    fun r => (eb r).length)
+
+private def selectionAddressProc :
+    Proc (encForwardSelection K) (encCall eq K) (encStackReply eb K)
+      (encOption encTerminalFrame) :=
+  let en := encState K
+  let query := snd en (encOption encKeptVisitInput)
+  let address := ordinalAddressProc (m := m) (K := K) rowCall hcall rowReply hreply p.walk N
+  let guarded := address.comap (fun x => x.2.getD ⟨0, 0, 0⟩)
+    (budget_optionGetD ⟨0, 0, 0⟩ query)
+  guarded.guard none (budget_optionIsSome query)
+
+private theorem decodeMotion_inSpace :
+    ComputableInSpace (decodeMotion (B := B) (K := K)) (encStackReply eb K) (encAnswer K)
+      fun r => (encStackReply eb K r).length :=
+  (budget_optionGetD none (readMotion_space eb K)).of_enc_eq fun _ => rfl
+
+private def selectionEntryProc :
+    Proc (encPair (encForwardSelection K) (encOption encTerminalFrame))
+      (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
+  let ep := encForwardSelection K
+  let ef := encOption encTerminalFrame
+  let r := encPreparedSource K
+  let site := budget_prod (snd ep ef)
+    (budget_comp_linear (stateRecords_inSpace K) (fst ep ef).fst')
+  let selected := (prepareActiveSourceProc m K).comap
+    (fun x => (x.2, x.1.1.records)) site
+  let tagged := (selected.mapAsk (sourceCall ∘ Prod.snd)
+    (sourceCall_space eq (encPair ep ef) K)).mapAns decodeMotion decodeMotion_inSpace
+  let ea := encPair ep ef
+  let args := budget_prod (fst ea r).fst'.fst' (snd ea r)
+  tagged.map (fun x => finishSelection x.1.1.1 x.2)
+    (budget_comp_linear (finishSelection_inSpace K) args)
+
+private def forwardSelectionProc :
+    Proc (encForwardSelection K) (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
+  (selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).seq
+    (selectionEntryProc (m := m) (K := K) (eq := eq) (eb := eb)) (sourceCall .nop)
+
+/-- Follow a forward selection using the ordinal reader, then the scoped
+incoming-port scan for a recursive descriptor. The contour owns the replay
+parameters. Only the resolved descriptor is carried across the phase change. -/
+def forwardSelectionOnStack :
+    RawProc (encForwardSelection K) (encCall eq K) (encStackReply eb K) (encTerminalAnswer K) :=
+  (forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply).raw
+
+private theorem selectionAddressProc_run {S : Type} (par : State K × Option KeptVisitInput)
+    (reply : Call Q K → S → StackReply B K × S) (s : S) :
+    ((selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).script par).run reply s =
+      par.2.elim (none, s) fun q =>
+        ((TerminalFrame.resolveKeptProc m p.walk capacity N).script q).run
+          (fun r live =>
+            (reply (.inl (rowCall (.inr (.inl r)))) live).map (childGuardReply rowReply) id) s
+      := by
+  dsimp only [selectionAddressProc]
+  rw [Proc.run_guard]
+  rcases par with ⟨k, _ | q⟩
+  · rfl
+  · exact ordinalAddressProc_run rowCall hcall rowReply hreply p.walk N q reply s
+
+private theorem selectionEntryProc_run {C : Type} (par : State K × Option KeptVisitInput)
+    (f : Option TerminalFrame)
+    (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
+    (oracle : Query K → ℕ → Answer K × ℕ) (word x : ℕ) (memory : C)
+    (hmotion : ∀ q live, reply (.inr (.inl q)) live =
+      sourceStackOracle (Q := Q) (B := B) oracle (.inr (.inl q)) live) :
+    let k := selectionEntryProc (m := m) (K := K) (eq := eq) (eb := eb)
+    let prepared := ((prepareActiveSourceProc m K).script (f, par.1.records)).run oracle x
+    (k.script (par, f)).run reply (word, x, memory) =
+      (finishSelection par.1 prepared.1, word, prepared.2, memory) := by
+  dsimp only [selectionEntryProc]
+  rw [Proc.script_map, Script.run_bind]
+  rw [Proc.run_mapAns _ _
+    (oracle := fun q live => (reply q live).map decodeMotion id) (fun _ _ => rfl)]
+  change Script.run reply (Script.ret _) _ = _
+  have mapped := Proc.run_mapAsk (sourceCall (Q := Q) (K := K))
+    (oracle' := fun q live => (reply q live).map decodeMotion id)
+    (oracle := cursorOracle C oracle)
+    ((prepareActiveSourceProc m K).script (f, par.1.records)) (fun q live => by
+      change ((reply (.inr (.inl q)) live).map decodeMotion id) = _
+      rw [hmotion q live]
+      rcases live with ⟨w, y, mem⟩
+      rcases oracle q y with ⟨a, y'⟩
+      rfl) (word, x, memory)
+  dsimp only [Proc.mapAsk, Proc.script_comap, Function.comp_apply]
+  rw [mapped, run_cursorOracle]
+  rfl
+
+private theorem selection_validCompletion {k : State K} {owner : Context m}
+    {q : KeptVisitInput} {f : TerminalFrame}
+    (hr : TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner)
+    (hq : (k.selectionContext owner).query = some q)
+    (hf : f ∈ TerminalFrame.candidates m p.walk N q) :
+    TerminalTour.validCompletion p rounds N root (k.records.map SourceRecord.terminal) f =
+      true := by
+  cases k with
+  | start port =>
+    rw [State.selectionContext, Context.query_withOrdinal] at hq
+    cases hbare : owner.query with
+    | none => simp [hbare] at hq
+    | some bare =>
+      rw [hbare, Option.map_some] at hq
+      obtain rfl := Option.some.inj hq
+      apply TerminalTour.validCompletion_of_replay p rounds N root hr hbare
+      simpa only [TerminalFrame.mem_candidates, TerminalFrame.slack] using hf
+  | entered =>
+    exact TerminalTour.validCompletion_of_replay p rounds N root hr hq hf
+
+/-- The native forward selection follows the active terminal graph if the
+ordinal subcalls return the resolved descriptor at the live source and the
+guarded motion subcalls supply their specified replies. A missing selection
+or a rejected entry preserves the cursor, word, and catalytic memory. -/
+theorem forwardSelectionOnStack_runsTo {C : Type} (k : State K)
+    (reply : Call Q K → (ℕ × ℕ × C) → StackReply B K × ℕ × ℕ × C)
+    (word x : ℕ) (memory : C)
+    (hlookup : ∀ owner,
+      TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
+      let scope := k.selectionContext owner
+      let live := (word, x, memory)
+      let ordinal := fun r s =>
+        (reply (.inl (rowCall (.inr (.inl r)))) s).map (childGuardReply rowReply) id
+      (scope.query.elim (none, live) fun q =>
+        ((TerminalFrame.resolveKeptProc m p.walk capacity N).script q).run ordinal live) =
+        (resolve scope x, live))
+    (hmotion : ∀ q live, reply (.inr (.inl q)) live =
+      sourceStackOracle (Q := Q) (B := B)
+        (transitionReply ((SourceTour.graph p rounds N root
+          motion.left motion.back F input).guardSteps accept)) (.inr (.inl q)) live) :
+    let proc := forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
+    let par := (k, k.selectionQuery p rounds N root)
+    let out := terminalResult x
+      ((terminalGraph p rounds N root resolve accept motion F input).step (x, .select k))
+    proc.RunsTo par reply (proc.start par, none) (word, x, memory)
+      (out.1, word, out.2, memory) := by
+  intro proc par out
+  let core := forwardSelectionProc (m := m) (K := K) p N rowCall hcall rowReply hreply
+  let live := (word, x, memory)
+  let pending := TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)
+  let found := pending.bind fun owner => selected resolve k owner x
+  let motionOracle := transitionReply
+    ((SourceTour.graph p rounds N root motion.left motion.back F input).guardSteps accept)
+  have noMove : (reply (sourceCall (.nop : Query K)) live).2 = live := by
+    change (reply (.inr (.inl .nop)) live).2 = _
+    rw [hmotion]
+    simp [sourceStackOracle, cursorOracle, transitionReply_def, live]
+  have lookup : ((selectionAddressProc (m := m) p N rowCall hcall rowReply hreply).script par).run
+      reply live = (found, live) := by
+    rw [selectionAddressProc_run]
+    cases hr : pending with
+    | none =>
+      have hr' : TerminalFrame.replay p rounds N root
+          (k.records.map SourceRecord.terminal) = none := hr
+      simp [par, State.selectionQuery, hr', found, hr]
+    | some owner =>
+      have hr' : TerminalFrame.replay p rounds N root
+          (k.records.map SourceRecord.terminal) = some owner := hr
+      simpa only [par, State.selectionQuery, hr', Option.bind_some, found, hr, selected,
+        live] using hlookup owner hr'
+  have run := core.runsTo_raw par reply live
+  suffices hs : (core.script par).run reply live = (out.1, word, out.2, memory) by
+    rw [hs] at run
+    exact run
+  dsimp only [core, forwardSelectionProc]
+  rw [Proc.script_seq, Proc.run_seqScript _ _ lookup noMove,
+    selectionEntryProc_run (m := m) par found reply motionOracle word x memory hmotion,
+    prepareActiveSourceProc_run]
+  simp only [par]
+  rcases hr : pending with _ | owner
+  · have hr' : TerminalFrame.replay p rounds N root
+        (k.records.map SourceRecord.terminal) = none := hr
+    simp [found, hr, out, terminalResult, terminalGraph, terminalStep, exactSelection, graph,
+      step, hr', finishSelection]
+  · have hr' : TerminalFrame.replay p rounds N root
+        (k.records.map SourceRecord.terminal) = some owner := hr
+    have lookupOwner := hlookup owner hr'
+    rcases hf : selected resolve k owner x with _ | f
+    · simp [found, hr, hf, out, terminalResult, terminalGraph, terminalStep, exactSelection, graph,
+        step, hr', finishSelection]
+    · have hselected : resolve (k.selectionContext owner) x = some f := hf
+      have hquery : ∃ q, (k.selectionContext owner).query = some q ∧
+          f ∈ TerminalFrame.candidates m p.walk N q := by
+        cases hq : (k.selectionContext owner).query with
+        | none =>
+          simp only [hq, Option.elim_none, hselected] at lookupOwner
+          cases lookupOwner
+        | some q =>
+          refine ⟨q, rfl, TerminalFrame.resolveKeptProc_run_mem_candidates
+            m p.walk capacity N q
+            (fun r s => (reply (.inl (rowCall (.inr (.inl r)))) s).map
+              (childGuardReply rowReply) id) live ?_⟩
+          simpa only [hq, Option.elim_some, hselected, live] using congrArg Prod.fst lookupOwner
+      obtain ⟨q, hq, hf'⟩ := hquery
+      have valid := selection_validCompletion p rounds N root hr' hq hf'
+      cases hk : DescriptorTerminal.kindAt m f.descriptor with
+      | none =>
+        simp [found, hr, hf, hk, valid, out, terminalResult, terminalGraph, terminalStep,
+          exactSelection, hr', finishSelection]
+      | some kind =>
+        have entry := run_scopedSelectedEntry p rounds N root motion.left motion.back F input
+          accept f (k.records.map SourceRecord.terminal) x
+        rw [hr', Option.bind_some] at entry
+        rcases hm : f.sourceEntry p rounds N owner motion.left x with _ | ⟨token, y⟩
+        · simp [found, hr, hf, hk, out, terminalResult, terminalGraph, terminalStep,
+            exactSelection, graph, step, hr', finishSelection, hm, motionOracle, entry]
+        · by_cases hg : accept (x, source ⟨f, token⟩ k.records) = true
+          all_goals
+            simp only [source] at hg
+            simp [found, hr, hf, hk, out, terminalResult, terminalGraph, terminalStep,
+              exactSelection, graph, step, hr', finishSelection, hm, motionOracle, entry,
+              source, Option.filter_some, hg]
+
+end ForwardSelection
 
 /-- Advance the terminal contour using the indexed candidates and the existing
 tour controller's phases, counters and answer processing. -/

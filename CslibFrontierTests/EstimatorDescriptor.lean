@@ -2705,6 +2705,68 @@ example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input 
     rw [hmove.2]
     rfl
 
+open ForwardTerminal Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInSpace
+  Cslib.Complexity SourceTour.GuardedMotion Stack.ActiveTrail ContributionStack in
+-- A marked root at port zero selects the exact descriptor even when the
+-- replayed row stored ordinal one. The ordinal and entry phases preserve the
+-- cursor, score word, and catalytic memory.
+example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input : α) :
+    let root : Context 3 :=
+      ⟨11, copyActionParams.roof, some ⟨storedBin, env, ⟨1, 0, 1⟩⟩⟩
+    let leaf : TerminalFrame := ⟨0, 8⟩
+    let k : State 3 := .start 0
+    let motion : PairedRowMotion 3 3 := ⟨fun _ _ _ _ => none, by intros; simp⟩
+    let accept : ℕ × SourceTour.Node 3 → Bool := fun _ => true
+    let oracle := SourceTour.transitionReply
+      ((SourceTour.graph copyActionParams 3 1 root
+        motion.left motion.back F input).guardSteps accept)
+    let reply : Stack.Call (OrdinalStack.Request 3) 3 → ℕ × ℕ × Bool →
+        Stack.StackReply (OrdinalStack.Reply 3) 3 × ℕ × ℕ × Bool
+      | .inl (.inr (.inl (some r))), s =>
+        (.inl (.inr (.inl (if r.candidate = leaf.descriptor then some 0 else none))), s)
+      | .inl _, s => (.inl (.inr (.inl none)), s)
+      | .inr q, s => Stack.sourceStackOracle (Q := OrdinalStack.Request 3) oracle (.inr q) s
+    let body := forwardSelectionOnStack (m := 3) (K := 3) copyActionParams 1
+      id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
+    let query := k.selectionQuery copyActionParams 3 1 root
+    let par := (k, query)
+    query = some ⟨1, 0, 0⟩ ∧ body.RunsTo par reply (body.start par, none)
+      (7, 4, true) (some (.inr (.exact [] leaf)), 7, 4, true) := by
+  intro root leaf k motion accept oracle reply body query par
+  have hp : query = some ⟨1, 0, 0⟩ := rfl
+  refine ⟨hp, ?_⟩
+  let resolve : Context 3 → ℕ → Option TerminalFrame := fun _ _ => some leaf
+  have replay : TerminalFrame.replay copyActionParams 3 1 root
+      (k.records.map SourceRecord.terminal) = some root := rfl
+  have lookup : ∀ owner, TerminalFrame.replay copyActionParams 3 1 root
+      (k.records.map SourceRecord.terminal) = some owner →
+      ((k.selectionContext owner).query.elim (none, 7, 4, true) fun q =>
+        ((TerminalFrame.resolveKeptProc 3 copyActionParams.walk 3 1).script q).run
+          (fun r s => (reply (.inl (.inr (.inl r))) s).map (Stack.childGuardReply some) id)
+          (7, 4, true)) = (resolve (k.selectionContext owner) 4, 7, 4, true) := by
+    intro owner ho
+    have same := Option.some.inj (replay.symm.trans ho)
+    subst owner
+    have hq : (k.selectionContext root).query = some ⟨1, 0, 0⟩ := rfl
+    let expected (r : Option TerminalFrame.OrdinalRequest) (s : ℕ × ℕ × Bool) :=
+      (r.bind fun r => if r.candidate = leaf.descriptor then some 0 else none, s)
+    have decode :
+        (fun r s => (reply (.inl (.inr (.inl r))) s).map (Stack.childGuardReply some) id) =
+          expected := by
+      funext r s
+      cases r <;> rfl
+    rw [hq, Option.elim_some, decode]
+    change _ = (some leaf, 7, 4, true)
+    decide +kernel
+  have run := forwardSelectionOnStack_runsTo copyActionParams 3 1 root resolve accept motion
+    F input id (budget_id (.refl _)) some (budget_optionSome (budget_id (.refl _)))
+    k reply 7 4 true lookup (by intros; rfl)
+  have he := (terminalGraph_select_exact copyActionParams 3 1 root resolve accept motion
+    F input (x := 4) replay rfl (by decide +kernel) (by decide +kernel)).1
+  dsimp only at run
+  rw [he] at run
+  exact run
+
 open ForwardTerminal Turing.MultiTapeTM SourceTour.GuardedMotion Stack.ActiveTrail in
 -- Finite completion tokens precede the arrivals for that descriptor.
 -- A malformed group lag and a token on an arrival both stop the scan.

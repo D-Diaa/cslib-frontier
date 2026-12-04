@@ -1139,6 +1139,11 @@ theorem Context.query_of_row {c : Context m} {r : Row m} (h : c.row = some r) :
     c.query = some r.query := by
   simp [Context.query, h]
 
+/-- Changing the ordinal preserves the clock and producing group in the query. -/
+theorem Context.query_withOrdinal (c : Context m) (ordinal : ℕ) :
+    (c.withOrdinal ordinal).query = c.query.map (fun q => { q with ordinal }) := by
+  cases h : c.row <;> simp [query, withOrdinal, h]
+
 /-- The slack of the current producing group. -/
 def Row.slack (r : Row m) : ℕ := dyadicSlack (groups r.query.budget) r.query.producingGroup
 
@@ -2735,6 +2740,21 @@ theorem resolveKeptProc_res {m walk K N : ℕ} {q : KeptVisitInput} {f : Termina
     change some f = some g at result
     obtain rfl := Option.some.inj result
     exact legal.1
+
+/-- Ordinal lookup returns an in-range descriptor on every run, even with arbitrary replies. -/
+theorem resolveKeptProc_run_mem_candidates {S : Type} (m walk K N : ℕ) (q : KeptVisitInput)
+    (oracle : Option OrdinalRequest → S → Option ℕ × S) (s : S) {f : TerminalFrame}
+    (h : (((resolveKeptProc m walk K N).script q).run oracle s).1 = some f) :
+    f ∈ candidates m walk N q := by
+  let k := resolveKeptProc m walk K N
+  have runAll (script : Script (Option OrdinalRequest) (Option ℕ) (Option TerminalFrame))
+      (hs : script.All (k.Res q)) (live : S) : k.Res q ((script.run oracle live).1) := by
+    induction script generalizing live with
+    | pure r => exact hs
+    | liftBind a next ih =>
+      exact ih (oracle a live).1 (hs (oracle a live).1) (oracle a live).2
+  have occurs := runAll (k.script q) (k.all q) s
+  exact resolveKeptProc_res (h ▸ occurs)
 
 private def resolveStep (m walk K N : ℕ) (q : KeptVisitInput) (keep : ℕ → ℕ → Bool)
     (state : ResolveState) (lag : ℕ) : ResolveState :=
@@ -7921,6 +7941,16 @@ theorem validCompletion_iff (ports : ℕ) (marked : ExactOrigin → Bool)
     simp only [validCompletion, TerminalFrame.stackCandidates, h, Option.any_some,
       Option.elim_some, TerminalFrame.mem_candidates, TerminalFrame.count, TerminalFrame.slack]
     exact ⟨of_decide_eq_true, decide_eq_true⟩
+
+/-- A candidate of the replayed row passes the completion address check. -/
+theorem validCompletion_of_replay {frames : List TerminalFrame} {owner : Context m}
+    {q : KeptVisitInput} {f : TerminalFrame}
+    (hr : TerminalFrame.replay p rounds N root frames = some owner)
+    (hq : owner.query = some q) (hf : f ∈ TerminalFrame.candidates m p.walk N q) :
+    validCompletion p rounds N root frames f = true := by
+  simp only [validCompletion, TerminalFrame.stackQuery, hr, Option.bind_some, hq,
+    Option.any_some, decide_eq_true_eq]
+  exact TerminalFrame.mem_candidates.mp hf
 
 /-- Replay and check a completion guess in the common register budget. -/
 theorem budget_validCompletion {X : Type} {e : X ↪ List Bool} {B : X → ℕ}
