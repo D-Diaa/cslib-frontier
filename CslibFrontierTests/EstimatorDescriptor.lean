@@ -453,10 +453,10 @@ example :
     let D : Desc 3 := { descriptor 3 0 0 with kind := .direct, left := 1 }
     let expr : NumExpr RowOutputInput := .leaf .first
     let q := RowOutputStack.ValueOperand.operandCall expr 3 7
-    let sys (D : Desc 3) := RowOutputStack.ValueOperand.system
+    let sys (D : Desc 3) := RowOutputStack.ValueOperand.dispatchSystem
       (operandTestBase expr ⟨⟨root, .row .enter, none, .test, []⟩,
         .inl (.inr (some (true, 7))), some ⟨0, D.toNat 2 2, 0⟩⟩)
-      p 3 0 2 32 id (budget_id (.refl _))
+      (RowOutputStack.ValueOperand.rowLayout expr 3) p 3 0 2 32 id (budget_id (.refl _))
     let runs (D : Desc 3) := (sys D).body (((((q, none), none), []), 5), ())
     let outgoing (D : Desc 3) : Option (Unit ⊕ ℕ × ℕ) :=
       (runs D).1.elim (fun x => match x.2.1 with
@@ -465,7 +465,7 @@ example :
         | .inl _ => none) (fun _ => none)
     let fallback := (sys { D with kind := .product }).body
       (((((.inr (.inl ()), none), none), [(q, none)]), 5), ())
-    let coefficient : RowOutputStack.ValueOperand.Call expr 3 :=
+    let coefficient : RowOutputStack.ValueOperand.Call (RowOutputStack.Request expr 3) :=
       .inl (.inl (.inr (.inr (.inl (.inr (some (false, 7)))))))
     let ordinary := (sys D).body (((((coefficient, none), none), []), 5), ())
     outgoing D = some (.inr (1, 7)) ∧ outgoing { D with right := 1 } = none ∧
@@ -473,6 +473,23 @@ example :
       outgoing { D with kind := .product } = some (.inl ()) ∧
       fallback.2 = 6 ∧ ordinary.2 = 6 := by
   decide
+
+open ForwardTerminal ForwardTerminal.ContributionStack in
+-- A scored value operand projects to the same entry and descriptor scope as a
+-- plain row operand. A score-tour request cannot enter the value dispatcher.
+example :
+    let expr : NumExpr RowOutputInput := .leaf .first
+    let row := RowOutputStack.ValueOperand.rowLayout expr 3
+    let layout := SourceTour.GuardedMotion.Stack.ActiveTrail.scoredOperandLayout expr
+      (K := 2) (capacity := 3)
+    let operand : SinglePortOperand := ⟨5, 1, 7⟩
+    layout.intercept (.inl (.inl (.inr (.inr (.inl
+      (.inr (.inr (.inl (.inr (some (true, 7))))))))))) = true ∧
+    layout.intercept (.inl (.inl (.inl (.inl ())))) = false ∧
+    layout.entry operand = .inl (.inl (.inr (.inr (row.entry operand)))) ∧
+    (operand.scope 3).map layout.scope =
+      (operand.scope 3).map (fun r => .inl (.inl (.inr (.inr (row.scope r))))) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 -- The guarded direct visit keeps the successful child destination, even when it differs
 -- from the source cursor. An invalid right port must skip that child altogether.

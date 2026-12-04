@@ -17494,6 +17494,78 @@ local notation "SharedBaseReply" =>
 local notation "SharedGraphReply" =>
   StackReply SharedBaseReply K ⊕ Option (ℕ ⊕ TerminalState K)
 
+/-- Lift the row operand routes through the score and terminal request tags. -/
+def scoredOperandLayout :
+    RowOutputStack.ValueOperand.Layout sharedGraphEnc
+      (encTerminalReply (ScoreStack.encReply K capacity) K) capacity := by
+  let row := RowOutputStack.ValueOperand.rowLayout e capacity
+  let encRow := RowOutputStack.encRequest e capacity
+  let tag (q : RowOutputStack.Request e capacity) : SharedGraphCall :=
+    .inl (.inl (.inr (.inr q)))
+  have tagSpace : ComputableInSpace tag encRow sharedGraphEnc fun q => (encRow q).length :=
+    budget_sumInl (budget_sumInl (budget_sumInr (budget_sumInr (budget_id (.refl _)))))
+  let hit : SharedGraphCall → Bool
+    | .inl (.inl (.inr (.inr q))) => row.intercept q
+    | _ => false
+  have hitSpace : ComputableInSpace hit sharedGraphEnc encBool
+      fun q => (sharedGraphEnc q).length := by
+    refine (sumElim (sumElim (sumElim (budget_const false)
+      (sumElim (budget_const false) row.intercept_space)) (budget_const false))
+      (budget_const false)).of_enc_eq ?_
+    rintro ((((tour | (probe | q)) | (motion | cb))) | (terminal | contour)) <;> rfl
+  exact {
+    intercept := hit
+    entry := tag ∘ row.entry
+    scope := tag ∘ row.scope
+    idle := tag row.idle
+    zero := .inl (.inl (.inr row.zero))
+    intercept_space := hitSpace
+    entry_space := budget_comp_linear (g := tag) tagSpace row.entry_space
+    scope_space := budget_comp_linear (g := tag) tagSpace row.scope_space }
+
+section ScoredValueOperands
+
+variable (l rate : ℕ) (readArithmetic : APar → Parameters m capacity)
+  (readArithmeticSpace :
+    ComputableInSpace readArithmetic encArithmeticParams
+      (ContributionStack.encParameters m capacity) fun x => (encArithmeticParams x).length)
+
+local notation "ordinalPar" => OrdinalStack.encSharedParameters m (encPar := encArithmeticParams)
+local notation "rowPar" => RowOutputStack.encParameters e ordinalPar
+local notation "scorePar" => ScoreStack.encParameters K encTallyParams rowPar
+local notation "ordinaryPar" => encParameters scorePar m K
+
+include readArithmeticSpace in
+/-- Only the terminal evaluator's ordinary row branch supplies operand parameters.
+The score and motion registers stay in the shared machine state. -/
+private theorem scoredOperandArithmetic_space :
+    ComputableInSpace (readArithmetic ∘ Prod.snd ∘ Prod.snd ∘ Prod.fst ∘ Prod.snd ∘
+      Prod.fst ∘ TerminalParameters.ordinary)
+      (encTerminalParameters (m := m) (K := K) ordinaryPar)
+      (ContributionStack.encParameters m capacity)
+      fun args => (encTerminalParameters (m := m) (K := K) ordinaryPar args).length := by
+  let extra := encPair (encQuery K) (encOption (encMotionSite m K))
+  let taggedScore := encOption (RowOutputStack.encScoreInput K)
+  have ordinary := encTerminalParameters_ordinary_budget ordinaryPar (m := m) (K := K)
+    (budget_id (.refl _))
+  have score := budget_comp_linear (fst scorePar extra) ordinary
+  have row := budget_comp_linear (snd encTallyParams (encPair rowPar taggedScore)).fst' score
+  have ordinal := budget_comp_linear (snd (encRowOutputRegisters e) ordinalPar) row
+  have arithmetic := budget_comp_linear (snd (OrdinalStack.encParameters m) encArithmeticParams)
+    ordinal
+  exact budget_comp_linear (g := readArithmetic) readArithmeticSpace arithmetic
+
+/-- Enter single-port numeric children on the same evaluator as the score tours
+and paired motion. Every nested child replays the selected descriptor's row. -/
+noncomputable def scoredTerminalSharedWithOperands :=
+  RowOutputStack.ValueOperand.dispatchSystem sharedTerminal
+    (scoredOperandLayout (e := e) (K := K) (capacity := capacity)) p rounds l N rate
+    (readArithmetic ∘ Prod.snd ∘ Prod.snd ∘ Prod.fst ∘ Prod.snd ∘ Prod.fst ∘
+      TerminalParameters.ordinary)
+    (scoredOperandArithmetic_space e readArithmetic readArithmeticSpace)
+
+end ScoredValueOperands
+
 local notation "sharedRoot" =>
   scoredTerminalRoot encVertexMemory e F sharedScore sharedScoreContext sharedScoreSpace
     forward p rounds N depth hN hdepth classify θ b precision
