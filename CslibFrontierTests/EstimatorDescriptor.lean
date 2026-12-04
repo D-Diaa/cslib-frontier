@@ -1860,8 +1860,8 @@ example :
     (fun _ => rfl) rfl (fun i _ _ _ => by
       by_cases hi : i = 0 <;> simp [rowOracle, ContributionStack.clampedReadRoute,
         RetentionInputDigits.firstRankOperand, pos, x, hi]) (fun _ _ => rfl)
-  norm_num [hord, hcap, RetentionInputDigits.firstRankOperand, pos, x, streamPrefix_zero,
-    RowAccessClass.Admits, RowAccessClass.entryThreshold, hz] at hb
+  norm_num [SourceTour.retainedExposure, hord, hcap, RetentionInputDigits.firstRankOperand, pos, x,
+    streamPrefix_zero, RowAccessClass.Admits, RowAccessClass.entryThreshold, hz] at hb
   exact ⟨h, SourceTour.GuardedMotion.outerExposureProc_runsTo 2 3 2 .auxiliary 1 0 0
     root (.step k) q k rfl rfl rowOracle 11 false hb⟩
 

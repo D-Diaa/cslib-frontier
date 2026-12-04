@@ -750,6 +750,20 @@ theorem routedRetainedScoreProc_runsTo {S ι : Type} {K : ℕ} (m walk capacity 
         (fun _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl)
 
 open Classical in
+/-- The finite access test at a recovered source, using the clamped first
+coordinate and the padded row rank. An absent or out-of-range ordinal rejects. -/
+noncomputable def retainedExposure {ι : Type} {K : ℕ} (m walk capacity N : ℕ)
+    (q : KeptVisitInput) (k : Node K) (c : RowAccessClass) (θ : ℝ) (b precision : ℕ)
+    (keep : ℕ → ℕ → Bool) (x : RetentionInputDigits ι) (pos : ℕ → Option ι) : Bool :=
+  let cap := compatibleCapacity capacity 1 0
+  let resolved := retainedOrdinal m walk capacity N q k keep
+  let ordinal := if resolved.getD cap < cap then resolved else none
+  let U : ℝ := 2 ^ (b + 3)
+  ordinal.any (fun i => decide (c.Admits θ
+    (U * streamPrefix (fun j => (x.firstRankOperand pos i j).val) precision)
+    (U * streamPrefix (fun j => (x.finalRankDigits pos capacity cap j).val) precision)))
+
+open Classical in
 /-- A restored exposure decision from the shared row evaluator uses the selected
 clamped entry and padded rank. A missing ordinal or a failed access test returns false. -/
 theorem routedRetainedExposureProc_runsTo {S ι : Type} {K : ℕ} (m walk capacity N : ℕ)
@@ -772,16 +786,9 @@ theorem routedRetainedExposureProc_runsTo {S ι : Type} {K : ℕ} (m walk capaci
         let digit := x.finalRankDigits pos capacity (compatibleCapacity capacity 1 0) j
         (.inr (.inr (.inr digit)), s)) :
     let p := routedRetainedExposureProc m walk capacity N K c θ b precision
-    let cap := compatibleCapacity capacity 1 0
-    let resolved := retainedOrdinal m walk capacity N q k keep
-    let ordinal := if resolved.getD cap < cap then resolved else none
-    let U : ℝ := 2 ^ (b + 3)
     p.raw.RunsTo (q, k) oracle (p.start (q, k), none) s
-      (ordinal.any (fun i => decide (c.Admits θ
-        (U * streamPrefix (fun j => (x.firstRankOperand pos i j).val) precision)
-        (U * streamPrefix (fun j => (x.finalRankDigits pos capacity cap j).val) precision))),
-        s) := by
-  intro p cap resolved ordinal U
+      (retainedExposure m walk capacity N q k c θ b precision keep x pos, s) := by
+  intro p
   let base := retainedExposureProc m walk capacity N K c θ b precision
   obtain ⟨_, hsave⟩ := retainedExposureProc_saves m walk capacity N K c θ b precision
   apply RawProc.RunsTo.mapAsk (k := (routedProc capacity base).raw) (exposureAsk_space K capacity)
@@ -792,7 +799,7 @@ theorem routedRetainedExposureProc_runsTo {S ι : Type} {K : ℕ} (m walk capaci
     exact ⟨hi, hr⟩
   · intro i z h
     exact (hsave h).elim
-  · simpa only [routedModel, routedDigits, Bool.false_eq_true, ↓reduceIte] using
+  · simpa only [retainedExposure, routedModel, routedDigits, Bool.false_eq_true, ↓reduceIte] using
       run_retainedExposureProc m walk capacity N q k c hθ b precision s keep _ _ _
         (routedDigits capacity x pos) (fun _ => rfl) (fun _ _ _ => rfl)
         (fun _ => rfl) (fun _ _ _ _ => rfl)
