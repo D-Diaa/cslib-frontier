@@ -10340,7 +10340,7 @@ section RecursiveTerminalMotion
 
 variable (p : EstimatorParams) (rounds N depth : ℕ)
   {α : Type} {ea : α ↪ List Bool} (F : PairedTimeLayerFamily ea) (a : α)
-  (resolve : Context m → ℕ → Option TerminalFrame) (accept : ℕ × Node K → Bool)
+  (resolve : Context m → ℕ → Option TerminalFrame) (accept : Context m → ℕ × Node K → Bool)
   (hN : 0 < N) (hdepth : 20 + 8 * rounds ≤ depth)
   (initial : RowCallData m → Context m)
 
@@ -10348,13 +10348,15 @@ private def motionBelowStep (limit : ℕ)
     (lower : (c : ℕ) → c < limit → PairedRowMotion m K) : PairedRowMotion m K where
   move row :=
     if h : 0 < row.clock ∧ row.clock < limit then
-      (terminalPairedRowMotion p rounds N depth F a resolve accept (lower row.clock h.2)
+      (terminalPairedRowMotion p rounds N depth F a resolve
+        (accept (replayRoot rounds depth (initial row))) (lower row.clock h.2)
         hN hdepth initial).move row
     else fun _ _ _ => none
   inverse row dir i j x y := by
     by_cases h : 0 < row.clock ∧ row.clock < limit
     · simp only [dite_eq_left h]
-      exact (terminalPairedRowMotion p rounds N depth F a resolve accept (lower row.clock h.2)
+      exact (terminalPairedRowMotion p rounds N depth F a resolve
+        (accept (replayRoot rounds depth (initial row))) (lower row.clock h.2)
         hN hdepth initial).inverse row dir i j x y
     · simp only [dite_eq_right h, reduceCtorEq]
 
@@ -10364,7 +10366,8 @@ private def terminalMotionBelow (limit : ℕ) : PairedRowMotion m K :=
 private theorem terminalMotionBelow_move (limit : ℕ) (row : RowCallData m) :
     (terminalMotionBelow p rounds N depth F a resolve accept hN hdepth initial limit).move row =
       if _h : 0 < row.clock ∧ row.clock < limit then
-        (terminalPairedRowMotion p rounds N depth F a resolve accept
+        (terminalPairedRowMotion p rounds N depth F a resolve
+          (accept (replayRoot rounds depth (initial row)))
           (terminalMotionBelow p rounds N depth F a resolve accept hN hdepth initial row.clock)
           hN hdepth initial).move row
       else fun _ _ _ => none := by
@@ -10375,7 +10378,7 @@ private theorem terminalMotionBelow_move (limit : ℕ) (row : RowCallData m) :
 
 /-- Interpret both directions of terminal row motion by recursion on the row
 clock. A zero-clock row rejects. Positive rows use the same terminal
-traversal with paired calls to earlier rows. -/
+traversal with the accepted sources of their replayed row and paired calls to earlier rows. -/
 noncomputable def terminalRecursivePairedRowMotion : PairedRowMotion m K where
   move row :=
     (terminalMotionBelow p rounds N depth F a resolve accept
@@ -10403,8 +10406,8 @@ theorem terminalRecursivePairedRowMotion_eq (row : RowCallData m)
     let motion := terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
       hN hdepth initial
     motion.move row = if 0 < row.clock then
-      (terminalPairedRowMotion p rounds N depth F a resolve accept motion
-        hN hdepth initial).move row
+      (terminalPairedRowMotion p rounds N depth F a resolve
+        (accept (replayRoot rounds depth (initial row))) motion hN hdepth initial).move row
     else fun _ _ _ => none := by
   intro motion
   change (terminalMotionBelow p rounds N depth F a resolve accept
@@ -10412,8 +10415,9 @@ theorem terminalRecursivePairedRowMotion_eq (row : RowCallData m)
   rw [terminalMotionBelow_move]
   simp only [Nat.lt_succ_self, and_true]
   split
-  · exact terminalPairedRowMotion_congr p rounds N depth F a resolve accept _ motion hN hdepth
-      initial row (fun child earlier => terminalMotionBelow_agree p rounds N depth F a resolve
+  · exact terminalPairedRowMotion_congr p rounds N depth F a resolve
+      (accept (replayRoot rounds depth (initial row))) _ motion hN hdepth initial row
+      (fun child earlier => terminalMotionBelow_agree p rounds N depth F a resolve
         accept hN hdepth initial child row.clock (earlier.trans_le bound))
   · rfl
 
@@ -10434,7 +10438,7 @@ theorem terminalRecursivePairedRowMotion_runsTo (row : RowCallData m) (positive 
       hN hdepth initial
     let root := replayRoot rounds depth (initial row)
     let proc := terminalContourProc p rounds N m K F.dIn depth hN hdepth
-    let reply := terminalGraphReply p rounds N F a resolve accept paired root
+    let reply := terminalGraphReply p rounds N F a resolve (accept root) paired root
     let command := if dir then ContourCommand.forward port else .backward port.castSucc
     let params := (initial row, command)
     let move := paired.move row dir port x
@@ -10448,7 +10452,7 @@ theorem terminalRecursivePairedRowMotion_runsTo (row : RowCallData m) (positive 
   change proc.RunsTo params reply (proc.start params, none) x
     (contourMotionAnswer dir x (paired.move row dir port x))
   rw [unfoldMove]
-  exact contourMove_runsTo p rounds N depth F a resolve accept paired
+  exact contourMove_runsTo p rounds N depth F a resolve (accept root) paired
     hN hdepth (initial row) dir port x
 
 end RecursiveTerminalMotion
@@ -12430,7 +12434,7 @@ theorem terminalEvaluator_product_child_runsTo (undo : Option (Fin K))
     (owner : Context m) (q : Query K) (child : PairedChild m K)
     (waiting : List (terminalSystem).Frame) (a : α)
     (z : Option (Σ k, ((terminalSystem).proc k).Z))
-    (resolve : Context m → ℕ → Option TerminalFrame) (accept : ℕ × Node K → Bool)
+    (resolve : Context m → ℕ → Option TerminalFrame) (accept : Context m → ℕ × Node K → Bool)
     (initial : RowCallData m → Context m) (initialEq : initial child.row = child.context)
     (checked : productRowInput p rounds N depth (undo.elim .left .undo)
       (some (owner, q)) = some child)
@@ -12447,7 +12451,8 @@ theorem terminalEvaluator_product_child_runsTo (undo : Option (Fin K))
     let proc := replaySystem.proc contourKind
     let paired := terminalRecursivePairedRowMotion p rounds N depth F a resolve accept
       hN hdepth initial
-    let reply := terminalGraphReply p rounds N F a resolve accept paired child.context
+    let reply :=
+      terminalGraphReply p rounds N F a resolve (accept child.context) paired child.context
     let result := contourMotionAnswer child.forward x
       (paired.move child.row child.forward child.port x)
     replayContext (ordinary.par ((.inr (.inl .nop), (call, none) :: projected.2), a)) =
@@ -12474,7 +12479,8 @@ theorem terminalEvaluator_product_child_runsTo (undo : Option (Fin K))
   let controller := terminalContourProc p rounds N m K F.dIn depth hN hdepth
   let args : Context m × ContourCommand K := (initial child.row, cmd)
   change controller.RunsTo args
-    (terminalGraphReply p rounds N F a resolve accept paired
+    (terminalGraphReply p rounds N F a resolve
+      (accept (replayRoot rounds depth (initial child.row))) paired
       (replayRoot rounds depth (initial child.row))) (controller.start args, none) x result at run
   rw [normalized, show args = par.1.contour from (congrArg (·, cmd) initialEq).trans raw.symm]
     at run
@@ -18053,23 +18059,19 @@ theorem scoredTerminalShared_exposure_calls (hθ : 0 ≤ θ) :
       rw [← charge]
       exact run.weaken_budget (Nat.le_add_left _ _)
 
+local notation "sharedTrace" => ProcSystem.withRequestTrace sharedTerminal
+
 open NormalizedMoments in
-/-- Execute a contour's guarded motion using native ordinal and exposure
-checks. The encoded-frame charge supplies the reserve for those checks.
-Paired motion uses the same recursion coefficient at the smaller clock. -/
-theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
+/-- Run a positive-clock contour with native selector scans, guarded motion and exposure on the
+same evaluator. The ordinary arithmetic meaning supplies the row probes. Positive
+paired child calls use the same coefficient at a strictly smaller clock. -/
+theorem scoredTerminalShared_contour_graph_calls (hθ : 0 ≤ θ)
     (replay : Context.ScopeReplay p rounds N
       (fun frames a =>
         arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))
       (fun r => (.inl (.inl r), none))) :
-    let P := sharedTerminal
-    let sysHere := P.withRequestTrace
-    ∃ G B D A H I J E R S T U V C : ℕ, ∀ (coeff rate : ℕ),
-      let exposureCost := E + T * (E + R + S * rate) + V * (U * rate)
-      let checkRate := max (A + J * (A + H + I * rate)) exposureCost
-      let contourRate := max coeff (C + G + max B checkRate)
-      D ≤ coeff →
-      ∀ {ι : Type} (a : α) (X : arithmetic.Meaning a),
+    ∃ G D B Hc Ic Jc Re Se Te Ue Ve : ℕ, ∀ (rate : ℕ), ∃ coeff : ℕ,
+    ∀ {ι : Type} (a : α) (X : arithmetic.Meaning a),
       (∀ r, X.Occurs r → ∀ k, X.kind r = some k → ∀ s, X.Inv s → ∃ t,
         (arithmetic.proc k).RunsTo r (fun q => X.value (X.step r q))
           ((arithmetic.proc k).start r, none) s t) →
@@ -18080,295 +18082,7 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
         arithmeticContext (arithmetic.par ((.inl (.inl (.ordinalGroup address)), frames), a)) =
           address.groupContext
             (arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))) →
-      ∀ (M : PairedRowMotion m K),
-      (∀ row dir port cursor, row.clock = 0 → M.move row dir port cursor = none) →
-      ∀ {cmd : ContourCommand K} {waiting : List sysHere.Frame}
-        {req : TerminalRequest K} {direction : Bool} (q : Query K)
-        {f : (sysHere.proc (scoredTerminalControlKind encVertexMemory e F sharedScore
-          sharedScoreContext sharedScoreSpace forward p rounds N depth hN hdepth classify θ b
-          precision .contour)).Z}
-        {z : (sysHere.proc (scoredTerminalControlKind encVertexMemory e F sharedScore
-          sharedScoreContext sharedScoreSpace forward p rounds N depth hN hdepth classify θ b
-          precision (.selector direction))).Z}
-        (keep : Context m → ℕ → ℕ → ℕ → Bool)
-        (exposed : ℕ × Node K → Bool)
-        (word cursor : ℕ) (memory : VertexMemory) (budget W : ℕ),
-      let root := sharedRoot waiting a
-      let graph := SourceTour.graph p rounds N root M.left M.back F a
-      let read := scopedKeptOrdinal p.walk capacity N keep
-      let accept := exposedSourceGuard p rounds N root read exposed
-      let result := transitionReply (graph.guardSteps accept) q cursor
-      let model : GuardedMotion.Request → (ℕ × ℕ × VertexMemory) →
-          (Bool ⊕ Answer K) × ℕ × ℕ × VertexMemory :=
-        fun r (w, x, mem) => (GuardedMotion.oracle graph accept q r x).map id (w, ·, mem)
-      let entry : SharedGraphCall := .inl (.inr (.inl q))
-      let clock := (root.query.getD ⟨0, 0, 0⟩).budget
-      let _checkBudget := checkRate * (clock + 1)
-      let contour : SharedGraphCall := .inr (.inr cmd)
-      let ask : SharedGraphCall := .inr (.inl req)
-      let control := scoredTerminalControlKind encVertexMemory e F sharedScore sharedScoreContext
-        sharedScoreSpace forward p rounds N depth hN hdepth classify θ b precision
-      let fc : sysHere.Frame := (contour, some ⟨control .contour, f⟩)
-      let fs : sysHere.Frame := (ask, some ⟨control (.selector direction), z⟩)
-      let history := fs :: fc :: waiting
-      let spent := (sysHere.encFrame fc).length + (sysHere.encFrame fs).length + 2
-      let _allowance := 2 * (sharedGraphEnc entry).length + G
-      let live := (word, cursor, memory)
-      let Inv (s : ℕ × ℕ × VertexMemory) := s.1 = word ∧ X.Inv s.2
-      let tagged r (s : ℕ × ℕ × VertexMemory) :=
-        (guardedOracle (Q := ScoreStack.StackRequest e K capacity) model
-          (.inr (.inr (routeCallback q r))) s).map
-          (Sum.inl : StackReply SharedBaseReply K → SharedGraphReply) id
-      ((direction = true ∧ ∃ state, req = .step (.select state)) ∨
-        (direction = false ∧ ∃ record older token,
-          req = .back (.select (.entered record older)) (.select token))) →
-      (sysHere.proc (control .contour)).Saves
-        (sysHere.par ((contour, waiting), a)) f ask →
-      (sysHere.proc (control (.selector direction))).Saves
-        (sysHere.par ((ask, fc :: waiting), a)) z entry →
-      (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
-      2 * (sharedGraphEnc contour).length + contourRate * (clock + 1) ≤ budget → budget ≤ W →
-      (sysHere.encFrame (entry, none)).length ≤ W →
-      X.W + 2 * (encNat word).length + 1 ≤ W → X.Inv (cursor, memory) →
-      AnswerOk (.inl (motionReply result.1)) →
-      (∀ r s, Inv s → Inv (tagged r s).2 ∧ AnswerOk (tagged r s).1) →
-      (∀ (r : GuardedMotion.Request) request tag w x mem, motionQuery q r = some request →
-        Inv (w, x, mem) →
-        let product := pairedReply p rounds N M (pairedRequest p rounds N root request) tag x
-        Inv (w, product.2, mem) ∧ AnswerOk (.inl (productReply product.1))) →
-      (∀ (child : PairedChild m K) (trail : List sysHere.Frame) w x mem,
-        let cmd := childContourCommand child
-        let childReq : SharedGraphCall := .inr (.inr cmd)
-        let out := contourMotionAnswer child.forward x (M.move child.row child.forward
-          child.port x)
-        Inv (w, x, mem) → 0 < child.row.clock → child.row.clock < clock →
-        (P.par ((childReq, trail), a)).contour = (child.context, cmd) →
-        Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
-          trail (((childReq, none), none), (w, x, mem))
-          (2 * (sharedGraphEnc childReq).length + coeff * child.row.clock)
-          (.inr out.1, w, out.2, mem) AnswerOk) →
-      (∀ (source : sysHere.Frame) w x mem, routeCallback q .guard = .guard →
-        source.1 = entry → Inv (w, x, mem) →
-        let site := childOrdinalSite p rounds N depth (some (root, q))
-        let scopedKeep := keep (site.elim (fun _ => root) Prod.snd) x
-        let selected := site.elim (fun _ => none) fun (_, owner) => owner.query
-        let state := (x, mem)
-        let frameBudget := max ((sharedOrdinal).encFrame (.inr (.inl none), none)).length
-          (I * (X.W + 1))
-        J * (frameBudget + 1) + 2 * (encNat w).length + 1 ≤ W ∧
-        (∀ addr,
-          let answer := selected.elim (none, state) fun row =>
-            TerminalFrame.ordinalRetentionReply m p.walk capacity N row
-              (fun req i s => (i.elim false (scopedKeep (row.producingGroup - req.lag)), s))
-              addr state
-          AnswerOk (.inl (.inl (.inr (.inr (.inl answer.1)))))) ∧
-        (∀ (caller : sysHere.Frame) addr row,
-          caller.1 = .inl (.inr (.inr .guard)) → selected = some row →
-          let group := addr.replay row
-          let request : OrdinalStack.Request capacity := .inr (.inl (some addr))
-          let history := (.inl (.inl (.ordinalGroup addr)), none) ::
-            OrdinalStack.sharedWaiting m p.walk capacity N init initSpace arithmetic
-              arithmeticContext arithmeticContextSpace
-              (sharedReplay (caller :: source :: history))
-          addr.lag ≤ row.producingGroup → group.validCandidate m p.walk capacity N = true →
-          2 * (OrdinalStack.encRequest capacity request).length + H * group.slack +
-              I * (rate * group.slack) + 1 ≤ I * (X.W + 1) ∧
-          ∀ i : Option ℕ, (i.elim True fun i =>
-              i < descriptorCandidateCount m p.walk capacity N (groups group.budget)
-                group.producingGroup) →
-            let par := arithmetic.par ((keepProbe i, history), a)
-            X.Legal par ∧ X.need par ≤ rate * group.slack ∧
-              X.value par state =
-                (.inl (.inr (.inr (i.elim false (scopedKeep group.producingGroup)))), state))) →
-      (∀ (fg : sysHere.Frame) w x mem, routeCallback q .guard = .exposure →
-        fg.1 = entry → Inv (w, x, mem) →
-        ∃ (row : KeptVisitInput) (node : Node K) (digits : RetentionInputDigits ι)
-          (pos : ℕ → Option ι)
-          (replies : OrdinalStack.Request capacity → (ℕ × ℕ × VertexMemory) →
-            OrdinalStack.Reply capacity × ℕ × ℕ × VertexMemory),
-        let state := (x, mem)
-        let s := (w, state)
-        let frameBudget := max ((sharedOrdinal).encFrame (.inr (.inl none), none)).length
-          (S * (X.W + 1))
-        root.query = some row ∧ guardedSource q = some node ∧
-        exposed (x, node) =
-          retainedExposure m p.walk capacity N row node classify θ b precision
-            (keep root x) digits pos ∧
-        (∀ r, replies (.inr (.inl r)) s =
-          (TerminalFrame.ordinalRetentionReply m p.walk capacity N row
-            (fun req i live => (i.elim false (keep root x (row.producingGroup - req.lag)), live))
-            r s).map (fun answer => .inr (.inl answer)) id) ∧
-        replies (.inr (.inr (.inl (.inr none)))) s = (.inr (.inr (.inr zeroDig)), s) ∧
-        (∀ i < compatibleCapacity capacity 1 0, ∀ j ≤ precision,
-          replies (.inr (.inr (clampedReadRoute (some i) ⟨0, j⟩ true))) s =
-            (.inr (.inr (.inr (digits.firstRankOperand pos i j))), s)) ∧
-        (∀ j ≤ precision, replies (.inr (.inr (finalRankRoute false j))) s =
-          let digit := digits.finalRankDigits pos capacity (compatibleCapacity capacity 1 0) j
-          (.inr (.inr (.inr digit)), s)) ∧
-        T * (frameBudget + 1) + 2 * (encNat w).length + 1 ≤ W ∧
-        V * (U * (X.W + 1) + 1) + 2 * (encNat w).length + 1 ≤ W ∧
-        (∀ r, AnswerOk (.inl (.inl (.inr (replies (.inr (.inl r)) s).1)))) ∧
-        (∀ (caller : sysHere.Frame) addr, caller.1 = .inl (.inr (.inr .exposure)) →
-          let group := addr.replay row
-          let request : OrdinalStack.Request capacity := .inr (.inl (some addr))
-          let history := (.inl (.inl (.ordinalGroup addr)), none) ::
-            OrdinalStack.sharedWaiting m p.walk capacity N init initSpace arithmetic
-              arithmeticContext arithmeticContextSpace (sharedReplay (caller :: fg :: history))
-          addr.lag ≤ row.producingGroup → group.validCandidate m p.walk capacity N = true →
-          2 * (OrdinalStack.encRequest capacity request).length + R * group.slack +
-              S * (rate * group.slack) + 1 ≤ S * (X.W + 1) ∧
-          ∀ i : Option ℕ, (i.elim True fun i =>
-              i < descriptorCandidateCount m p.walk capacity N (groups group.budget)
-                group.producingGroup) →
-            let par := arithmetic.par ((keepProbe i, history), a)
-            X.Legal par ∧ X.need par ≤ rate * group.slack ∧
-              X.value par state =
-                (.inl (.inr (.inr (i.elim false (keep root x group.producingGroup)))), state)) ∧
-        (∀ (caller : sysHere.Frame) (r : ContributionStack.Route capacity),
-          caller.1 = .inl (.inr (.inr .exposure)) →
-          (r = .inl (.inr none) ∨ ∃ i < compatibleCapacity capacity 1 0,
-            ∃ j ≤ precision, r = clampedReadRoute (some i) ⟨0, j⟩ true) ∨
-            (∃ j ≤ precision, r = finalRankRoute false j) →
-          let history := OrdinalStack.sharedWaiting m p.walk capacity N init initSpace arithmetic
-            arithmeticContext arithmeticContextSpace (sharedReplay (caller :: fg :: history))
-          let par := arithmetic.par ((r, history), a)
-          let answer := X.value par state
-          X.Legal par ∧ X.need par ≤ rate * (row.budget + 1) ∧ answer.2 = state ∧
-            replies (.inr (.inr r)) s = (.inr (.inr answer.1), s))) →
-      Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
-        history (((entry, none), none), live) (budget - spent)
-        (result.map (Sum.inl ∘ motionReply) (word, ·, memory)) AnswerOk := by
-  intro P sysHere
-  have ordinalReplay := OrdinalStack.sharedSystem_scopeReplay m p.walk capacity N
-    init initSpace arithmetic arithmeticContext arithmeticContextSpace p rounds replay
-  have rowReplay := RowOutputStack.system_scopeReplay (e := e) sharedOrdinal numericCap
-    numericCapSpace p rounds N sharedOrdinalContext ordinalReplay
-  have scoreReplay := ScoreStack.system_scopeReplay tally sharedRow p.walk N classify θ b
-    precision sharedRowContext place sharedRowSpace placeSpace p rounds rowReplay
-  obtain ⟨D, B, G, graphRun⟩ :=
-    scoredTerminal_contour_guarded_graph_calls encVertexMemory e F sharedScore
-      sharedScoreContext sharedScoreSpace forward p rounds N depth hN hdepth classify θ b
-      precision scoreReplay
-  obtain ⟨A, H, I, J, guardRun⟩ := scoredTerminalShared_childGuard_calls e F tally arithmetic
-    arithmeticContext arithmeticContextSpace init initSpace numericCap numericCapSpace
-    place placeSpace forward p rounds N depth hN hdepth classify θ b precision
-  obtain ⟨E, R, S, T, U, V, exposureRun⟩ := scoredTerminalShared_exposure_calls e F tally
-    arithmetic arithmeticContext arithmeticContextSpace init initSpace numericCap numericCapSpace
-    place placeSpace forward p rounds N depth hN hdepth classify θ b precision hθ
-  obtain ⟨C, chargeSelector⟩ := scoredTerminal_contour_selector_charge encVertexMemory e F
-    sharedScore sharedScoreContext sharedScoreSpace forward p rounds N depth hN hdepth classify θ b
-    precision
-  refine ⟨G, B, D, A, H, I, J, E, R, S, T, U, V, C, ?_⟩
-  intro coeff rate exposureCost checkRate contourRate degree ι a X hX AnswerOk admit activeGroup
-    M hzero cmd waiting req direction q f z keep exposed word cursor memory budget W
-    root graph read accept result model entry clock checkBudget contour ask control fc fs history
-    spent allowance live Inv tagged selector hc hs fixed reserve budgetRoom entryBound
-    registersFit inv ok replyFits productFits contours innerReady exposureReady
-  have stateBound (s : ℕ × ℕ × VertexMemory) (good : Inv s) :
-      ((encMotionState encVertexMemory) s).length ≤ W := by
-    obtain ⟨wordEq, arithmetic⟩ := good
-    have size := X.state_le s.2 arithmetic
-    change (encPair encNat ContributionStack.encState s).length ≤ W
-    rw [length_encPair, wordEq]
-    omega
-  have room : 2 * (sharedGraphEnc contour).length + coeff * clock ≤ budget :=
-    (Nat.add_le_add_left (Nat.mul_le_mul (Nat.le_max_left ..) (Nat.le_succ _)) _).trans reserve
-  have dispatch : sysHere.kind ask = some (control (.selector direction)) := by
-    rcases selector with ⟨rfl, state, rfl⟩ | ⟨rfl, record, older, token, rfl⟩ <;> rfl
-  obtain ⟨paid, ⟨normalized, noExact⟩, _⟩ := chargeSelector dispatch hc hs
-  have branchRoom : spent + allowance + max B checkBudget ≤ budget := by
-    change spent + 2 * (sharedGraphEnc entry).length ≤
-      2 * (sharedGraphEnc contour).length + C * (clock + 1) at paid
-    have fixedCharge : G ≤ G * (clock + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
-    have branchCharge : max B checkBudget ≤ max B checkRate * (clock + 1) := by
-      apply max_le
-      · exact (Nat.le_max_left ..).trans (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
-      · exact Nat.mul_le_mul_right _ (Nat.le_max_right ..)
-    have credit := Nat.mul_le_mul_right (clock + 1)
-      (Nat.le_max_right coeff (C + G + max B checkRate))
-    simp only [Nat.add_mul] at credit
-    change 2 * (sharedGraphEnc contour).length + contourRate * (clock + 1) ≤ budget
-      at reserve
-    change C * (clock + 1) + G * (clock + 1) + max B checkRate * (clock + 1) ≤
-      contourRate * (clock + 1) at credit
-    change spent + (2 * (sharedGraphEnc entry).length + G) + max B checkBudget ≤ budget
-    omega
-  have pairedRoom : spent + allowance + B ≤ budget :=
-    (Nat.add_le_add_left (Nat.le_max_left ..) _).trans branchRoom
-  have checkRoom : spent + allowance + checkBudget ≤ budget :=
-    (Nat.add_le_add_left (Nat.le_max_right ..) _).trans branchRoom
-  refine graphRun coeff degree M hzero (q := q) read exposed word cursor memory budget W Inv
-    AnswerOk selector hc hs normalized (fun k i eq => (noExact k i eq).elim)
-    fixed room pairedRoom budgetRoom entryBound stateBound ⟨rfl, inv⟩ ok
-    replyFits productFits (fun child trail w x mem invChild context pos drop =>
-      contours child trail w x mem invChild pos drop context) ?_
-  intro outer fg w x mem tag next pass remaining route sourceTag good paid accepted callbackFrame
-  have fitsCallback : remaining ≤ W := (Nat.sub_le ..).trans budgetRoom
-  have enoughChecks : checkBudget ≤ remaining := by
-    change checkBudget ≤ budget - (spent + ((sysHere.encFrame fg).length + 1))
-    change (sysHere.encFrame fg).length + 1 + 2 * (sharedGraphEnc next).length ≤ allowance at paid
-    apply Nat.le_sub_of_add_le
-    omega
-  have fixedInner : (P.par ((.inr (.inl .idle), history), a)).contour.1 = root := fixed
-  cases outer
-  · have routeInner : routeCallback q .guard = .guard := route
-    have ready := innerReady fg w x mem routeInner sourceTag good
-    have env : root.ValidEnvironment ∧ root.ValidGroup ∧ root.KindBound rounds depth :=
-      replayRoot_valid rounds depth _
-    obtain ⟨fits, allowedReplies, probes⟩ := ready
-    have charged : (A + J * (A + H + I * rate)) * clock ≤ remaining :=
-      (Nat.mul_le_mul (Nat.le_max_left ..) (Nat.le_succ _)).trans enoughChecks
-    have run := guardRun a X hX admit replay activeGroup q fg history keep rate exposed
-      w x mem _ W sourceTag routeInner
-      (by rw [fixedInner]; exact env.1) (by rw [fixedInner]; exact env.2.1)
-      (by rw [fixedInner]; exact env.2.2)
-      callbackFrame fitsCallback good.2 (stateBound _ good) fits
-      (by rw [fixedInner]; exact accepted)
-      (by rw [fixedInner]; exact allowedReplies)
-      (by rw [fixedInner]; exact charged)
-      (by rw [fixedInner]; exact probes)
-    rw [fixedInner] at run
-    exact run
-  · have routeOuter : routeCallback q .guard = .exposure := route
-    obtain ⟨row, node, digits, pos, replies, rowQuery, picked, exactExposure,
-      group, idle, first, rank, groupFits, arithFits, allowedReplies, probes, arith⟩ :=
-      exposureReady fg w x mem routeOuter sourceTag good
-    have rowClock : row.budget = clock := by
-      simp only [clock, rowQuery, Option.getD_some]
-    have charged : exposureCost * (row.budget + 1) ≤ remaining := by
-      rw [rowClock]
-      exact (Nat.mul_le_mul_right _ (Nat.le_max_right ..)).trans enoughChecks
-    have run := exposureRun a X hX admit replay activeGroup q fg history row node (keep root x) rate
-      digits pos read exposed replies w x mem _ W sourceTag routeOuter
-      (by rw [fixedInner]; exact rowQuery) picked normalized
-      exactExposure
-      group idle first rank callbackFrame fitsCallback good.2 (stateBound _ good)
-      groupFits arithFits (by rw [fixedInner]; exact accepted) allowedReplies charged probes arith
-    rw [fixedInner] at run
-    exact run
-
-/-- Use native ordinal scans for the contour's selector calls. The remaining
-recursive calls are the selector's guarded moves at the budget left by the two
-suspended frames. -/
-theorem scoredTerminalShared_contour_graph_calls :
-    let P := sharedTerminal
-    let sysHere := P.withRequestTrace
-    ∃ G D B A L H U E : ℕ, ∀ (rate : ℕ) (a : α) (X : arithmetic.Meaning a),
-      (∀ r, X.Occurs r → ∀ k, X.kind r = some k → ∀ s, X.Inv s → ∃ t,
-        (arithmetic.proc k).RunsTo r (fun q => X.value (X.step r q))
-          ((arithmetic.proc k).start r, none) s t) →
-      ∀ {AnswerOk : SharedGraphReply → Prop},
-      (∀ r, X.Occurs r → ∀ s, X.Inv s →
-        AnswerOk (.inl (.inl (.inr (.inr (.inr (X.value r s).1)))))) →
-      (∀ address : TerminalFrame.OrdinalRequest, ∀ frames : List arithmetic.Frame,
-        arithmeticContext (arithmetic.par ((.inl (.inl (.ordinalGroup address)), frames), a)) =
-          address.groupContext
-            (arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))) →
-      Context.ScopeReplay p rounds N
-        (fun frames a =>
-          arithmeticContext (arithmetic.par ((.inl (.inl (.row .enter)), frames), a)))
-        (fun r => (.inl (.inl r), none)) →
-      ∀ (cmd : ContourCommand K) (waiting : List sysHere.Frame)
+      ∀ (cmd : ContourCommand K) (waiting : List (sharedTrace).Frame)
         (keep : Context m → ℕ → ℕ → ℕ → Bool) (exposed : ℕ × Node K → Bool)
         (moves : PairedRowMotion m K) (word cursor : ℕ) (memory : VertexMemory)
         (out : Option (ℕ ⊕ TerminalState K) × ℕ) (budget W : ℕ),
@@ -18377,23 +18091,21 @@ theorem scoredTerminalShared_contour_graph_calls :
       let entry : SharedGraphCall := .inr (.inr cmd)
       let control := scoredTerminalControlKind encVertexMemory e F sharedScore sharedScoreContext
         sharedScoreSpace forward p rounds N depth hN hdepth classify θ b precision
-      let proc := sysHere.proc (control .contour)
-      let params := sysHere.par ((entry, waiting), a)
+      let proc := (sharedTrace).proc (control .contour)
+      let params := (sharedTrace).par ((entry, waiting), a)
       let raw := terminalContourProc p rounds N m K F.dIn depth hN hdepth
-      let frame z : sysHere.Frame := (entry, some ⟨control .contour, z⟩)
+      let frame z : (sharedTrace).Frame := (entry, some ⟨control .contour, z⟩)
       let resolve (scope : Context m) (x : ℕ) := scope.query.bind fun row =>
         TerminalFrame.resolveKept m p.walk capacity N row.budget (keep scope x)
           row.producingGroup row.ordinal
-      let accept := exposedSourceGuard p rounds N root (scopedKeptOrdinal p.walk capacity N keep)
-        exposed
+      let read := scopedKeptOrdinal p.walk capacity N keep
+      let accept := exposedSourceGuard p rounds N root read exposed
       let graphReply := terminalGraphReply p rounds N F a resolve accept moves root
       let graph := SourceTour.graph p rounds N root moves.left moves.back F a
       let move := transitionReply (graph.guardSteps accept)
       let Inv (s : ℕ × ℕ × VertexMemory) := s.1 = word ∧ X.Inv s.2
       let frameBudget := max ((sharedOrdinal).encFrame (.inr (.inl none), none)).length
         (D * (X.W + 1))
-      let selectorRate := A + B * (L + G + D * rate)
-      let contourRate := max (E + selectorRate) U
       let ordReply (req : TerminalRequest K) (addr : Option TerminalFrame.OrdinalRequest)
           (s : ℕ × VertexMemory) :=
         let owner := (selectionState req).bind fun k =>
@@ -18407,38 +18119,153 @@ theorem scoredTerminalShared_contour_graph_calls :
         let group := addr.replay row
         2 * (OrdinalStack.encRequest capacity (.inr (.inl (some addr)))).length +
           G * group.slack + D * (rate * group.slack)
-      (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
+      ((sharedTerminal).par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
       raw.RunsTo params.1.contour graphReply (raw.start params.1.contour, none) cursor out →
-      (sysHere.encFrame (entry, none)).length ≤ W → budget ≤ W →
+      ((sharedTrace).encFrame (entry, none)).length ≤ W → budget ≤ W →
       X.Inv (cursor, memory) → B * (frameBudget + 1) + 2 * (encNat word).length + 1 ≤ W →
-      2 * (sharedGraphEnc entry).length + contourRate * (clock + 1) + H ≤ budget →
+      0 < clock →
+      2 * (sharedGraphEnc entry).length + coeff * clock ≤ budget →
+      (∀ row dir port x, row.clock = 0 → moves.move row dir port x = none) →
       (∀ req x mem, X.Inv (x, mem) →
         X.Inv ((graphReply req x).2, mem) ∧ AnswerOk (.inr (graphReply req x).1)) →
       AnswerOk (.inr out.1) → AnswerOk (.inl (motionReply none)) →
       (∀ req addr s, X.Inv s →
         AnswerOk (.inl (.inl (.inr (.inr (.inl (ordReply req addr s).1)))))) →
+      (∀ (child : PairedChild m K) (trail : List (sharedTrace).Frame) x mem,
+        let cmd := childContourCommand child
+        let childReq : SharedGraphCall := .inr (.inr cmd)
+        let out := contourMotionAnswer child.forward x (moves.move child.row child.forward
+          child.port x)
+        X.Inv (x, mem) → 0 < child.row.clock → child.row.clock < clock →
+        ((sharedTerminal).par ((childReq, trail), a)).contour = (child.context, cmd) →
+        Calls (sharedTrace).body (sharedTrace).encFrame (encMotionState encVertexMemory) a W
+          trail (((childReq, none), none), (word, x, mem))
+          (2 * (sharedGraphEnc childReq).length + coeff * child.row.clock)
+          (.inr out.1, word, out.2, mem) AnswerOk) →
       (∀ (z : proc.Z) (req : TerminalRequest K) (direction : Bool),
         let ask : SharedGraphCall := .inr (.inl req)
-        let selector := sysHere.proc (control (.selector direction))
+        let selector := (sharedTrace).proc (control (.selector direction))
         let fc := frame z
-        proc.Saves params z ask → sysHere.kind ask = some (control (.selector direction)) →
+        proc.Saves params z ask →
         ∀ (f : selector.Z) (q : Query K),
           let next : SharedGraphCall := .inl (.inr (.inl q))
-          let fs : sysHere.Frame := (ask, some ⟨control (.selector direction), f⟩)
-          let remaining := budget -
-            ((sysHere.encFrame fc).length + (sysHere.encFrame fs).length + 2)
-          selector.Saves (sysHere.par ((ask, fc :: waiting), a)) f next → q ≠ .nop →
-          ((direction = true ∧ ∃ state, req = .step (.select state)) ∨
-            (direction = false ∧ ∃ record older token,
-              req = .back (.select (.entered record older)) (.select token))) →
-          ∀ s, Inv s →
-          let answer := (sourceStackOracle (Q := ScoreStack.StackRequest e K capacity)
-            (B := SharedBaseReply) move (.inr (.inl q)) s).map
+          let fs : (sharedTrace).Frame := (ask, some ⟨control (.selector direction), f⟩)
+          selector.Saves ((sharedTrace).par ((ask, fc :: waiting), a)) f next → q ≠ .nop →
+          ∀ x mem, X.Inv (x, mem) →
+          let history := fs :: fc :: waiting
+          let result := move q x
+          let model : GuardedMotion.Request → (ℕ × ℕ × VertexMemory) →
+              (Bool ⊕ Answer K) × ℕ × ℕ × VertexMemory :=
+            fun r (w, y, memory) => (GuardedMotion.oracle graph accept q r y).map id (w, ·, memory)
+          let tagged r (s : ℕ × ℕ × VertexMemory) :=
+            (guardedOracle (Q := ScoreStack.StackRequest e K capacity) model
+              (.inr (.inr (routeCallback q r))) s).map
               (Sum.inl : StackReply SharedBaseReply K → SharedGraphReply) id
-          Inv answer.2 ∧
-          Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
-            (fs :: fc :: waiting) (((next, none), none), s) remaining answer AnswerOk) →
-      (∀ (contour selector : sysHere.Frame) (req : TerminalRequest K)
+          X.Inv (result.2, mem) ∧ AnswerOk (.inl (motionReply result.1)) ∧
+          (∀ r s, Inv s → Inv (tagged r s).2 ∧ AnswerOk (tagged r s).1) ∧
+          (∀ (r : GuardedMotion.Request) request tag w x mem, motionQuery q r = some request →
+            Inv (w, x, mem) →
+            let product := pairedReply p rounds N moves
+              (pairedRequest p rounds N root request) tag x
+            Inv (w, product.2, mem) ∧ AnswerOk (.inl (productReply product.1))) ∧
+          (∀ (source : (sharedTrace).Frame) (w x : ℕ) (mem : VertexMemory),
+            routeCallback q .guard = .guard →
+            source.1 = next → Inv (w, x, mem) →
+            let site : Bool ⊕ TerminalFrame × Context m :=
+              childOrdinalSite p rounds N depth (some (root, q))
+            let scopedKeep := keep (site.elim (fun _ => root) Prod.snd) x
+            let selected : Option KeptVisitInput :=
+              site.elim (fun _ => none) fun (_, owner) => owner.query
+            let state := (x, mem)
+            let probeFrameBudget : ℕ :=
+              max ((sharedOrdinal).encFrame (.inr (.inl none), none)).length (Ic * (X.W + 1))
+            Jc * (probeFrameBudget + 1) + 2 * (encNat w).length + 1 ≤ W ∧
+            (∀ addr,
+              let answer := selected.elim (none, state) fun row =>
+                TerminalFrame.ordinalRetentionReply m p.walk capacity N row
+                  (fun req i s => (i.elim false (scopedKeep (row.producingGroup - req.lag)), s))
+                  addr state
+              AnswerOk (.inl (.inl (.inr (.inr (.inl answer.1)))))) ∧
+            (∀ (caller : (sharedTrace).Frame) addr row,
+              caller.1 = .inl (.inr (.inr .guard)) → selected = some row →
+              let group := addr.replay row
+              let request : OrdinalStack.Request capacity := .inr (.inl (some addr))
+              let probeHistory : List arithmetic.Frame :=
+                (.inl (.inl (.ordinalGroup addr)), none) ::
+                  OrdinalStack.sharedWaiting m p.walk capacity N init initSpace arithmetic
+                    arithmeticContext arithmeticContextSpace
+                    (sharedReplay (caller :: source :: history))
+              addr.lag ≤ row.producingGroup → group.validCandidate m p.walk capacity N = true →
+              2 * (OrdinalStack.encRequest capacity request).length + Hc * group.slack +
+                  Ic * (rate * group.slack) + 1 ≤ Ic * (X.W + 1) ∧
+              ∀ i : Option ℕ, (i.elim True fun i =>
+                  i < descriptorCandidateCount m p.walk capacity N (groups group.budget)
+                    group.producingGroup) →
+                let par := arithmetic.par ((keepProbe i, probeHistory), a)
+                X.Legal par ∧ X.need par ≤ rate * group.slack ∧
+                  X.value par state =
+                    (.inl (.inr (.inr (i.elim false (scopedKeep group.producingGroup)))), state))) ∧
+          (∀ (fg : (sharedTrace).Frame) (w x : ℕ) (mem : VertexMemory),
+            routeCallback q .guard = .exposure →
+            fg.1 = next → Inv (w, x, mem) →
+            ∃ (row : KeptVisitInput) (node : Node K) (digits : RetentionInputDigits ι)
+              (pos : ℕ → Option ι)
+              (replies : OrdinalStack.Request capacity → (ℕ × ℕ × VertexMemory) →
+                OrdinalStack.Reply capacity × ℕ × ℕ × VertexMemory),
+            let state := (x, mem)
+            let s := (w, state)
+            let probeFrameBudget : ℕ :=
+              max ((sharedOrdinal).encFrame (.inr (.inl none), none)).length (Se * (X.W + 1))
+            root.query = some row ∧ guardedSource q = some node ∧
+            exposed (x, node) =
+              retainedExposure m p.walk capacity N row node classify θ b precision
+                (keep root x) digits pos ∧
+            (∀ r, replies (.inr (.inl r)) s =
+              (TerminalFrame.ordinalRetentionReply m p.walk capacity N row
+                (fun req i live =>
+                  (i.elim false (keep root x (row.producingGroup - req.lag)), live))
+                r s).map (fun answer => .inr (.inl answer)) id) ∧
+            replies (.inr (.inr (.inl (.inr none)))) s = (.inr (.inr (.inr zeroDig)), s) ∧
+            (∀ i < compatibleCapacity capacity 1 0, ∀ j ≤ precision,
+              replies (.inr (.inr (clampedReadRoute (some i) ⟨0, j⟩ true))) s =
+                (.inr (.inr (.inr (digits.firstRankOperand pos i j))), s)) ∧
+            (∀ j ≤ precision, replies (.inr (.inr (finalRankRoute false j))) s =
+              let digit := digits.finalRankDigits pos capacity (compatibleCapacity capacity 1 0) j
+              (.inr (.inr (.inr digit)), s)) ∧
+            Te * (probeFrameBudget + 1) + 2 * (encNat w).length + 1 ≤ W ∧
+            Ve * (Ue * (X.W + 1) + 1) + 2 * (encNat w).length + 1 ≤ W ∧
+            (∀ r, AnswerOk (.inl (.inl (.inr (replies (.inr (.inl r)) s).1)))) ∧
+            (∀ (caller : (sharedTrace).Frame) addr, caller.1 = .inl (.inr (.inr .exposure)) →
+              let group := addr.replay row
+              let request : OrdinalStack.Request capacity := .inr (.inl (some addr))
+              let probeHistory : List arithmetic.Frame :=
+                (.inl (.inl (.ordinalGroup addr)), none) ::
+                  OrdinalStack.sharedWaiting m p.walk capacity N init initSpace arithmetic
+                    arithmeticContext arithmeticContextSpace
+                    (sharedReplay (caller :: fg :: history))
+              addr.lag ≤ row.producingGroup → group.validCandidate m p.walk capacity N = true →
+              2 * (OrdinalStack.encRequest capacity request).length + Re * group.slack +
+                  Se * (rate * group.slack) + 1 ≤ Se * (X.W + 1) ∧
+              ∀ i : Option ℕ, (i.elim True fun i =>
+                  i < descriptorCandidateCount m p.walk capacity N (groups group.budget)
+                    group.producingGroup) →
+                let par := arithmetic.par ((keepProbe i, probeHistory), a)
+                X.Legal par ∧ X.need par ≤ rate * group.slack ∧
+                  X.value par state =
+                    (.inl (.inr (.inr (i.elim false (keep root x group.producingGroup)))), state)) ∧
+            (∀ (caller : (sharedTrace).Frame) (r : ContributionStack.Route capacity),
+              caller.1 = .inl (.inr (.inr .exposure)) →
+              (r = .inl (.inr none) ∨ ∃ i < compatibleCapacity capacity 1 0,
+                ∃ j ≤ precision, r = clampedReadRoute (some i) ⟨0, j⟩ true) ∨
+                (∃ j ≤ precision, r = finalRankRoute false j) →
+              let probeHistory := OrdinalStack.sharedWaiting m p.walk capacity N init initSpace
+                arithmetic
+                arithmeticContext arithmeticContextSpace (sharedReplay (caller :: fg :: history))
+              let par := arithmetic.par ((r, probeHistory), a)
+              let answer := X.value par state
+              X.Legal par ∧ X.need par ≤ rate * (row.budget + 1) ∧ answer.2 = state ∧
+                replies (.inr (.inr r)) s = (.inr (.inr answer.1), s)))) →
+      (∀ (contour selector : (sharedTrace).Frame) (req : TerminalRequest K)
         k owner row (addr : TerminalFrame.OrdinalRequest) (s : ℕ × VertexMemory),
         contour.1 = entry → selector.1 = .inr (.inl req) → selectionState req = some k →
         TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) = some owner →
@@ -18456,10 +18283,27 @@ theorem scoredTerminalShared_contour_graph_calls :
           X.Legal par ∧ X.need par ≤ rate * group.slack ∧
             X.value par s = (.inl (.inr (.inr
               (i.elim false (keep (k.selectionContext owner) s.1 group.producingGroup)))), s)) →
-      Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W waiting
+      Calls (sharedTrace).body (sharedTrace).encFrame (encMotionState encVertexMemory) a W waiting
         (((entry, none), none), word, cursor, memory) budget
         (.inr out.1, word, out.2, memory) AnswerOk := by
-  intro P sysHere
+  let P := sharedTerminal
+  let sysHere := P.withRequestTrace
+  have ordinalReplay := OrdinalStack.sharedSystem_scopeReplay m p.walk capacity N
+    init initSpace arithmetic arithmeticContext arithmeticContextSpace p rounds replay
+  have rowReplay := RowOutputStack.system_scopeReplay (e := e) sharedOrdinal numericCap
+    numericCapSpace p rounds N sharedOrdinalContext ordinalReplay
+  have scoreReplay := ScoreStack.system_scopeReplay tally sharedRow p.walk N classify θ b
+    precision sharedRowContext place sharedRowSpace placeSpace p rounds rowReplay
+  obtain ⟨Dm, Bm, Gm, runGuarded⟩ :=
+    scoredTerminal_contour_guarded_graph_calls encVertexMemory e F sharedScore
+      sharedScoreContext sharedScoreSpace forward p rounds N depth hN hdepth classify θ b
+      precision scoreReplay
+  obtain ⟨Ac, Hc, Ic, Jc, guardRun⟩ := scoredTerminalShared_childGuard_calls e F tally arithmetic
+    arithmeticContext arithmeticContextSpace init initSpace numericCap numericCapSpace
+    place placeSpace forward p rounds N depth hN hdepth classify θ b precision
+  obtain ⟨Ee, Re, Se, Te, Ue, Ve, exposureRun⟩ := scoredTerminalShared_exposure_calls e F tally
+    arithmetic arithmeticContext arithmeticContextSpace init initSpace numericCap numericCapSpace
+    place placeSpace forward p rounds N depth hN hdepth classify θ b precision hθ
   obtain ⟨G, D, B, A, L, H, D_pos, B_pos, runSelector⟩ :=
     scoredTerminalShared_selector_graph_calls e F tally arithmetic arithmeticContext
       arithmeticContextSpace init initSpace numericCap numericCapSpace place placeSpace forward
@@ -18469,11 +18313,27 @@ theorem scoredTerminalShared_contour_graph_calls :
     precision
   obtain ⟨E, runContour⟩ := scoredTerminal_contour_graph_calls encVertexMemory e F sharedScore
     sharedScoreContext sharedScoreSpace forward p rounds N depth hN hdepth classify θ b precision
-  refine ⟨G, D, B, A, L, H, U, E, ?_⟩
-  intro rate a X hX AnswerOk admit activeGroup replay cmd waiting keep exposed moves
+  refine ⟨G, D, B, Hc, Ic, Jc, Re, Se, Te, Ue, Ve, ?_⟩
+  intro rate
+  let selectorRate := A + B * (L + G + D * rate)
+  let exposureCost := Ee + Te * (Ee + Re + Se * rate) + Ve * (Ue * rate)
+  let checkRate := max (Ac + Jc * (Ac + Hc + Ic * rate)) exposureCost
+  let contourRate := max (E + selectorRate) (U + Gm + max Bm checkRate)
+  let coeff := max Dm (2 * contourRate + H)
+  refine ⟨coeff, ?_⟩
+  intro ι a X hX AnswerOk admit activeGroup cmd waiting keep exposed moves
     word cursor memory out budget W root clock entry control proc params raw frame resolve
-    accept graphReply graph move Inv frameBudget selectorRate contourRate ordReply groupCharge
-    rootEq traversal initial room live fits enough preserves ok noopOk ordinalOk motion probes
+    read accept graphReply graph move Inv frameBudget ordReply groupCharge
+    rootEq traversal initial room live fits positive enough hzero preserves ok noopOk ordinalOk
+    contours motionContracts probes
+  have doubleClock : clock + 1 ≤ 2 * clock := by omega
+  have charge : contourRate * (clock + 1) + H ≤ coeff * clock := calc
+    _ ≤ contourRate * (2 * clock) + H * clock :=
+      Nat.add_le_add (Nat.mul_le_mul_left _ doubleClock) (Nat.le_mul_of_pos_right _ positive)
+    _ = (2 * contourRate + H) * clock := by ring
+    _ ≤ _ := Nat.mul_le_mul_right _ (Nat.le_max_right ..)
+  have reserve : 2 * (sharedGraphEnc entry).length + contourRate * (clock + 1) + H ≤ budget := by
+    exact (by omega : _ ≤ 2 * (sharedGraphEnc entry).length + coeff * clock).trans enough
   have stateBound (s : ℕ × ℕ × VertexMemory) (good : Inv s) :
       ((encMotionState encVertexMemory) s).length ≤ W := by
     obtain ⟨same, arithmetic⟩ := good
@@ -18489,14 +18349,14 @@ theorem scoredTerminalShared_contour_graph_calls :
       selectorRate * (clock + 1) ≤ budget := by
     rw [Nat.add_assoc, ← Nat.add_mul]
     exact (Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.le_max_left ..)) _).trans
-      ((Nat.le_add_right _ _).trans enough)
+      ((Nat.le_add_right _ _).trans reserve)
   refine runContour cmd waiting a resolve accept moves word cursor memory out budget W
     (selectorRate * (clock + 1)) Inv AnswerOk traversal initial room admissible stateBound
     ⟨rfl, live⟩ ok ?_ ?_
   · rintro q ⟨w, x, mem⟩ ⟨same, good⟩
     obtain ⟨restores, hOk⟩ := preserves q x mem good
     exact ⟨⟨same, restores⟩, hOk⟩
-  · intro z req s ask remaining hSave selecting good askBound remainingBound reserve
+  · intro z req s ask remaining hSave selecting good askBound remainingBound selectionRoom
     let fc := frame z
     let direction := (forwardState req).isSome
     have dispatch : sysHere.kind ask = some (control (.selector direction)) := by
@@ -18513,7 +18373,7 @@ theorem scoredTerminalShared_contour_graph_calls :
     have nextOk : AnswerOk (.inr (graphReply req x).1) := (preserves req x mem seated).2
     refine runSelector rate a X hX admit activeGroup replay req direction (fc :: waiting)
       keep accept moves word x mem remaining W dispatch subroot askBound remainingBound seated
-      fits reserve ?_ ?_ noopOk ?_ (ordinalOk req) nextOk
+      fits selectionRoom ?_ ?_ noopOk ?_ (ordinalOk req) nextOk
     · intro k owner row _ replayed selected
       change TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal) =
         some owner at replayed
@@ -18536,7 +18396,7 @@ theorem scoredTerminalShared_contour_graph_calls :
       change (owner.query.getD ⟨0, 0, 0⟩).budget ≤ clock at drop
       rwa [Context.query_of_row rowEq, Option.getD_some, ← clockEq] at drop
     · intro f q next hs savedSize
-      obtain ⟨bound, _, motionShape⟩ := chargeMotion (q := q) dispatch hSave hs
+      obtain ⟨bound, ⟨normalized, noExact⟩, motionShape⟩ := chargeMotion (q := q) dispatch hSave hs
       have paid : (sysHere.encFrame fc).length + savedSize + 1 +
           2 * (sharedGraphEnc next).length ≤
             2 * (sharedGraphEnc entry).length + U * (clock + 1) := by
@@ -18550,7 +18410,9 @@ theorem scoredTerminalShared_contour_graph_calls :
       have roomHere : (sysHere.encFrame fc).length + 1 +
           (savedSize + (2 * (sharedGraphEnc next).length + H)) ≤ budget := by
         have scale : U * (clock + 1) ≤ contourRate * (clock + 1) :=
-          Nat.mul_le_mul_right (clock + 1) (Nat.le_max_right (E + selectorRate) U)
+          Nat.mul_le_mul_right (clock + 1)
+            (((Nat.le_add_right U Gm).trans (Nat.le_add_right (U + Gm) (max Bm checkRate))).trans
+              (Nat.le_max_right (E + selectorRate) (U + Gm + max Bm checkRate)))
         omega
       have head : savedSize + (2 * (sharedGraphEnc next).length + H) ≤ remaining := by
         apply Nat.le_sub_of_add_le
@@ -18558,17 +18420,109 @@ theorem scoredTerminalShared_contour_graph_calls :
         omega
       refine ⟨(Nat.le_add_right _ _).trans head, fun _ => head, ?_⟩
       intro moving state tracked
+      obtain ⟨w, y, memory⟩ := state
+      obtain ⟨sameWord, seated⟩ := tracked
+      change w = word at sameWord
+      subst w
       let fs : sysHere.Frame := (ask, some ⟨control (.selector direction), f⟩)
-      have native := motion z req direction hSave dispatch f q hs moving
-        (motionShape moving) state tracked
-      change Inv _ ∧ Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
-        (fs :: fc :: waiting) (((next, none), none), state)
+      let history := fs :: fc :: waiting
+      let spent := (sysHere.encFrame fc).length + (sysHere.encFrame fs).length + 2
+      let allowance := 2 * (sharedGraphEnc next).length + Gm
+      let checkBudget := checkRate * (clock + 1)
+      obtain ⟨stays, answerOk, replyFits, productFits, innerReady, exposureReady⟩ :=
+        motionContracts z req direction hSave f q hs moving y memory seated
+      have entryFit : (sysHere.encFrame (next, none)).length ≤ W := by
+        change (encPair sharedGraphEnc (encOption sysHere.encZ) (next, none)).length ≤ W
+        rw [length_encPair, encOption_none, List.length_nil]
+        change 2 * (sharedGraphEnc next).length + 1 + 0 ≤ W
+        dsimp only [savedSize] at head
+        omega
+      refine ⟨⟨rfl, stays⟩, ?_⟩
+      change Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
+        history (((next, none), none), word, y, memory)
         (budget - ((sysHere.encFrame fc).length + 1) - ((sysHere.encFrame fs).length + 1))
-        _ AnswerOk
+        ((move q y).map (Sum.inl ∘ motionReply) (word, ·, memory)) AnswerOk
       rw [Nat.sub_sub]
       have addFrames (x y : ℕ) : x + 1 + (y + 1) = x + y + 2 := by omega
       rw [addFrames]
-      exact native
+      change Calls sysHere.body sysHere.encFrame (encMotionState encVertexMemory) a W
+        history (((next, none), none), word, y, memory) (budget - spent)
+        ((move q y).map (Sum.inl ∘ motionReply) (word, ·, memory)) AnswerOk
+      have paid : spent + 2 * (sharedGraphEnc next).length ≤
+          2 * (sharedGraphEnc entry).length + U * (clock + 1) := bound
+      have branchRoom : spent + allowance + max Bm checkBudget ≤ budget := by
+        have fixedCharge : Gm ≤ Gm * (clock + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+        have branchCharge : max Bm checkBudget ≤ max Bm checkRate * (clock + 1) := by
+          apply max_le
+          · exact (Nat.le_max_left ..).trans (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
+          · exact Nat.mul_le_mul_right _ (Nat.le_max_right ..)
+        have credit := Nat.mul_le_mul_right (clock + 1)
+          (Nat.le_max_right (E + selectorRate) (U + Gm + max Bm checkRate))
+        simp only [Nat.add_mul] at credit
+        change U * (clock + 1) + Gm * (clock + 1) + max Bm checkRate * (clock + 1) ≤
+          contourRate * (clock + 1) at credit
+        change spent + (2 * (sharedGraphEnc next).length + Gm) + max Bm checkBudget ≤ budget
+        omega
+      have pairedRoom : spent + allowance + Bm ≤ budget :=
+        (Nat.add_le_add_left (Nat.le_max_left ..) _).trans branchRoom
+      have checkRoom : spent + allowance + checkBudget ≤ budget :=
+        (Nat.add_le_add_left (Nat.le_max_right ..) _).trans branchRoom
+      refine runGuarded coeff (Nat.le_max_left ..) moves hzero (q := q)
+        read exposed word y memory budget W Inv AnswerOk (motionShape moving) hSave hs
+        normalized (fun k i eq => (noExact k i eq).elim) rootEq enough pairedRoom room
+        entryFit stateBound ⟨rfl, seated⟩ answerOk replyFits productFits ?_ ?_
+      · intro child trail w x mem childCmd childReq childOut good context pos drop
+        obtain ⟨same, invariant⟩ := good
+        change w = word at same
+        subst w
+        exact contours child trail x mem invariant pos drop context
+      · intro outer fg w x mem tag next pass remaining route sourceTag good paid accepted
+          callbackFrame
+        have fitsCallback : remaining ≤ W := (Nat.sub_le ..).trans room
+        have enoughChecks : checkBudget ≤ remaining := by
+          change checkBudget ≤ budget - (spent + ((sysHere.encFrame fg).length + 1))
+          change (sysHere.encFrame fg).length + 1 + 2 * (sharedGraphEnc next).length ≤
+            allowance at paid
+          apply Nat.le_sub_of_add_le
+          omega
+        have fixedInner : (P.par ((.inr (.inl .idle), history), a)).contour.1 = root := rootEq
+        cases outer
+        · have routeInner : routeCallback q .guard = .guard := route
+          have ready := innerReady fg w x mem routeInner sourceTag good
+          have env : root.ValidEnvironment ∧ root.ValidGroup ∧ root.KindBound rounds depth :=
+            replayRoot_valid rounds depth _
+          obtain ⟨fits, allowedReplies, probes⟩ := ready
+          have charged : (Ac + Jc * (Ac + Hc + Ic * rate)) * clock ≤ remaining :=
+            (Nat.mul_le_mul (Nat.le_max_left ..) (Nat.le_succ _)).trans enoughChecks
+          have run := guardRun a X hX admit replay activeGroup q fg history keep rate exposed
+            w x mem _ W sourceTag routeInner
+            (by rw [fixedInner]; exact env.1) (by rw [fixedInner]; exact env.2.1)
+            (by rw [fixedInner]; exact env.2.2)
+            callbackFrame fitsCallback good.2 (stateBound _ good) fits
+            (by rw [fixedInner]; exact accepted)
+            (by rw [fixedInner]; exact allowedReplies)
+            (by rw [fixedInner]; exact charged)
+            (by rw [fixedInner]; exact probes)
+          rw [fixedInner] at run
+          exact run
+        · have routeOuter : routeCallback q .guard = .exposure := route
+          obtain ⟨row, node, digits, pos, replies, rowQuery, picked, exactExposure,
+            group, idle, first, rank, groupFits, arithFits, allowedReplies, probes, arith⟩ :=
+            exposureReady fg w x mem routeOuter sourceTag good
+          have rowClock : row.budget = clock := by
+            simp only [clock, rowQuery, Option.getD_some]
+          have charged : exposureCost * (row.budget + 1) ≤ remaining := by
+            rw [rowClock]
+            exact (Nat.mul_le_mul_right _ (Nat.le_max_right ..)).trans enoughChecks
+          have run := exposureRun a X hX admit replay activeGroup q fg history row node
+            (keep root x) rate digits pos read exposed replies w x mem _ W sourceTag routeOuter
+            (by rw [fixedInner]; exact rowQuery) picked normalized
+            exactExposure
+            group idle first rank callbackFrame fitsCallback good.2 (stateBound _ good)
+            groupFits arithFits (by rw [fixedInner]; exact accepted) allowedReplies charged
+            probes arith
+          rw [fixedInner] at run
+          exact run
     · intro caller k owner row addr state callerTag selected replayed query group history
         slack valid good
       exact probes fc caller req k owner row addr state rfl callerTag selected replayed query
