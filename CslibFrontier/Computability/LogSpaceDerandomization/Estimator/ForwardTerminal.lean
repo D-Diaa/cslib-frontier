@@ -204,6 +204,11 @@ enc_structure encOrdinalRequest : OrdinalRequest where
 def OrdinalRequest.replay (r : OrdinalRequest) (q : KeptVisitInput) : KeptVisitInput :=
   ⟨q.budget, q.producingGroup - r.lag, r.candidate⟩
 
+/-- Replaying an ordinal request charges the earlier producing group's slack. -/
+theorem OrdinalRequest.replay_slack (r : OrdinalRequest) (q : KeptVisitInput) :
+    (r.replay q).slack = dyadicSlack (groups q.budget) (q.producingGroup - r.lag) := by
+  simp [OrdinalRequest.replay, KeptVisitInput.slack]
+
 end TerminalFrame
 
 /-- Requests shared by retained-list selection and recursive descriptor controllers. -/
@@ -12054,6 +12059,18 @@ theorem childOrdinalSite_eq (p : EstimatorParams) (rounds N depth : ℕ)
       (guardedSource q).elim (.inl false) (childOrdinalCheck p rounds N c) := by
   have h := (replayReady_iff rounds depth c).mpr ⟨henv, hgroup, hkind⟩
   simp only [childOrdinalSite, h, ↓reduceIte]
+
+/-- A scoped child ordinal read identifies the checked source in the parent query. -/
+theorem childOrdinalCheck_of_site (p : EstimatorParams) (rounds N depth : ℕ)
+    {c : Context m} {q : Query K} {f : TerminalFrame} {owner : Context m}
+    (henv : c.ValidEnvironment) (hgroup : c.ValidGroup) (hkind : c.KindBound rounds depth)
+    (site : childOrdinalSite p rounds N depth (some (c, q)) = .inr (f, owner)) :
+    ∃ node, guardedSource q = some node ∧ childOrdinalCheck p rounds N c node =
+      .inr (f, owner) := by
+  rw [childOrdinalSite_eq p rounds N depth q henv hgroup hkind] at site
+  cases hsource : guardedSource q with
+  | none => simp only [hsource, Option.elim_none, Sum.inl_ne_inr] at site
+  | some node => exact ⟨node, rfl, by simpa only [hsource, Option.elim_some] using site⟩
 
 /-- Decode and validate the child site in linear space in the query and row registers. -/
 theorem childOrdinalSite_inSpace (p : EstimatorParams) (m K rounds N depth : ℕ)
