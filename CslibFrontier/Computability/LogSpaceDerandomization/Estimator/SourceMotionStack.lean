@@ -13010,15 +13010,18 @@ theorem scoredTerminal_rank_pass_calls (k t : ℕ) (cap : α → ℕ)
       (ranked.encFrame pass).length + 1 + factor * n ≤ fuel →
       (encMotionState ec s).length ≤ W' →
       (encMotionState ec out.2).length ≤ W' →
+      ∀ {BaseOk : scoreTerminalReply → Prop}
+        {AnswerOk : RoutedReply scoreTerminalReply k → Prop},
+      (∀ reply, BaseOk reply → AnswerOk (.inr (.inr reply))) →
       Calls terminal.withRequestTrace.body terminal.encFrame (encMotionState ec) a W
-        history (((protocol.tally, none), none), s) n out →
+        history (((protocol.tally, none), none), s) n out BaseOk →
       Calls ranked.body ranked.encFrame (encMotionState ec) a W' (root :: waiting)
-        (((pass.1, none), none), s) fuel (out.map (Sum.inr ∘ Sum.inr) id) := by
+        (((pass.1, none), none), s) fuel (out.map (Sum.inr ∘ Sum.inr) id) AnswerOk := by
   intro terminal protocol ranked savedRank s out W W' n fuel root pass history factor
-    markers hsize hframe hcharge hlive hrest run
+    markers hsize hframe hcharge hlive hrest BaseOk AnswerOk liftAnswer run
   rw [terminal.withRequestTrace_body] at run
   refine routed_tally_pass_calls protocol terminal k cap hcap rfl a previous (root :: waiting)
-    ?_ ?_ ?_ ?_ hsize hframe hcharge hlive hrest run
+    ?_ ?_ ?_ ?_ hsize hframe hcharge hlive hrest liftAnswer run
   · intro q hq
     rcases q with ((((_ | u) | _) | _) | _) | _ | _
     · rfl
@@ -13049,15 +13052,18 @@ theorem scoredTerminal_rank_pass_calls (k t : ℕ) (cap : α → ℕ)
 open ScoreStack.BucketRank in
 /-- A rank digit uses both restoring terminal tallies, starting and ending with a clear word.
 Each tally receives its own precision marker. The controller retains the first residue
-while the second scan reuses the word register. -/
+while the second scan reuses the word register. The reply bound pays for two routing tags
+on terminal replies and a constant for the rank digit and word commands. -/
 theorem scoredTerminal_rank_calls_of_counts (k : ℕ) (cap : α → ℕ)
-    (hcap : ComputableInSpace cap ea encUnary fun a => (ea a).length.log2) :
+    (hcap : ComputableInSpace cap ea encUnary fun a => (ea a).length.log2)
+    (replyBudget : α → ℕ) :
     let terminal := scoreTerminal
     let protocol := scoredTerminalRankProtocol e K capacity
     let ranked := withScoredTerminalRank ec e F base rowContext hcontext forward
       p rounds N depth hN hdepth classify θ b precision k cap hcap
     let request := encRoutedRequest (encTerminalCall (ScoreStack.encRequest e K capacity) K)
-    ∃ R : ℕ, ∀ (t : ℕ) (a : α) (waiting : List ranked.Frame)
+    let encReply := encTerminalReply (ScoreStack.encReply K capacity) K
+    ∃ R D : ℕ, ∀ (t : ℕ) (a : α) (waiting : List ranked.Frame)
       (bucket : ℕ → ℕ → Fin (k + 1)) (count : Bool → ℕ → Fin (k + 1))
       (s : ℕ × C) (W W' n fuel : ℕ),
       let u := min t (cap a)
@@ -13080,16 +13086,33 @@ theorem scoredTerminal_rank_calls_of_counts (k : ℕ) (cap : α → ℕ)
       (∀ previous q, q ≤ 2 ^ u →
         Calls terminal.withRequestTrace.body terminal.encFrame (encMotionState ec)
           a W (history previous) (((protocol.tally, none), none), q, s) n
-          (.inl (.inl (.inl (.inl (some (.inl (count previous q).val))))), q, s)) →
+          (.inl (.inl (.inl (.inl (some (.inl (count previous q).val))))), q, s)
+          (fun v => (encReply v).length ≤ replyBudget a)) →
       Calls ranked.body ranked.encFrame (encMotionState ec) a W' waiting
         (((entry, none), none), 0, s) fuel
-        (.inl (scoreBucketRankDigit (fun v q => (bucket v q).val) k u), 0, s) := by
-  intro terminal protocol ranked request
+        (.inl (scoreBucketRankDigit (fun v q => (bucket v q).val) k u), 0, s)
+        (fun v => (encRoutedReply encReply k v).length ≤ replyBudget a + D) := by
+  intro terminal protocol ranked request encReply
+  let D := Nat.card Dig + Nat.card (ScoreBucketProc.Answer k) + 2
+  let AnswerOk (a : α) (v : RoutedReply scoreTerminalReply k) :=
+    (encRoutedReply encReply k v).length ≤ replyBudget a + D
+  have liftAnswer (a : α) (v : scoreTerminalReply)
+      (h : (encReply v).length ≤ replyBudget a) : AnswerOk a (.inr (.inr v)) := by
+    simp only [AnswerOk, encRoutedReply, encSum_inr, List.length_cons, D]
+    omega
+  have digitOk (a : α) (d : Dig) : AnswerOk a (.inl d) := by
+    have length := length_encFinite_lt d
+    simp only [AnswerOk, encRoutedReply, encSum_inl, List.length_cons, D, encDig]
+    omega
+  have wordOk (a : α) (r : ScoreBucketProc.Answer k) : AnswerOk a (.inr (.inl r)) := by
+    have length := length_encFinite_lt r
+    simp only [AnswerOk, encRoutedReply, encSum_inr, encSum_inl, List.length_cons, D]
+    omega
   let encodeCount (n : ℕ) : scoreTerminalReply :=
     .inl (.inl (.inl (.inl (some (.inl n)))))
   obtain ⟨R, run⟩ := routed_rank_calls_of_tally protocol terminal k cap hcap encodeCount
-    (fun _ => rfl)
-  refine ⟨R, ?_⟩
+    (fun _ => rfl) AnswerOk digitOk wordOk
+  refine ⟨R, D, ?_⟩
   intro t a waiting bucket count s W W' n fuel u entry factor pass passCharge history
     markers hcounts hscale hpass hentry hcost hmax counts
   refine run t a waiting bucket count s W' (passCharge + 1 + factor * n) fuel
@@ -13111,7 +13134,8 @@ theorem scoredTerminal_rank_calls_of_counts (k : ℕ) (cap : α → ℕ)
     p rounds N depth hN hdepth classify θ b precision k t cap hcap previous a waiting
     (some ⟨routedRankKind protocol terminal k cap hcap, z⟩) (q, s)
     (encodeCount (count previous q).val, q, s) W W' n (passCharge + 1 + factor * n)
-    markers hscale (passFits.trans hpass) spent wordFits wordFits (counts previous q hq)
+    markers hscale (passFits.trans hpass) spent wordFits wordFits (liftAnswer a)
+    (counts previous q hq)
 
 /-- The scored evaluator's guarded source query controller. -/
 def scoredGuardKind : (scoreOrdinary).κ := by exact Sum.inr Kind.guarded

@@ -13,6 +13,8 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Desc
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.ProductVisit
 public import CslibFrontier.Computability.StreamArithmetic.ScoreRank
 public import CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
+import CslibFrontier.Computability.StreamArithmetic.NumSchedule
 
 /-!
 # Digits of an incoming column gate
@@ -30,6 +32,7 @@ namespace Matrix.HierarchyParams.H4RankEnvironment
 
 open Cslib Cslib.Probability Cslib.RowCompression Cslib.SignedDigitStream Cslib.StreamArithmetic
 open Matrix.FourthRootHierarchyParams Turing.MultiTapeTM Finset NormalizedMoments
+open Turing.MultiTapeTM.ComputableInSpace
 
 /-- Column score digits indexed by predecessors, using zero at a missing position. -/
 noncomputable def columnScoreDigits {V : Type} (pos : ℕ → Option V) (read : V → ℕ → Dig)
@@ -132,6 +135,44 @@ theorem columnRankDigits_value {V : Type} {sources : Finset V} {score : V → �
 /-- Apply the incoming cutoff to a normalized column rank stream. -/
 noncomputable def columnGateFromRankDigits (rank : ℕ → Dig) (t : ℕ) : Dig :=
   NumCtx.dig (fun _ => rank) ⟨.main columnGateExpr, t, 0⟩
+
+/-- Compute one incoming gate digit with the numeric scheduler. The rank reader takes a
+binary place and the shared state, and the scheduler preserves that state between reads. -/
+theorem columnGateFromRankDigits_inSpace {α σ : Type} (encA : α ↪ List Bool)
+    (encS : σ ↪ List Bool) (t : α → ℕ)
+    (ht : ComputableInSpace t encA encUnary fun a => (encA a).length.log2)
+    (rank : α → ℕ → σ → Dig)
+    (hRank : ComputableInSpace (fun ((j, s), a) => rank a j s)
+      (encPair (encPair encNat encS) encA) encDig
+      fun x => (encPair encNat encS x.1).length + (encA x.2).length.log2)
+    (start : α → σ) {S : α → ℕ} (hstart : ComputableInSpace start encA encS S) :
+    ComputableInSpace (fun a =>
+      columnGateFromRankDigits (fun j => rank a j (start a)) (t a))
+      encA encDig fun a => S a + (encA a).length.log2 := by
+  let leaf a (_ : Unit) j s := (rank a j s, s)
+  let R := NumExpr.encLeafInput encUnit encS
+  have hleaf : ComputableInSpace (fun (((i, j), s), a) => leaf a i j s)
+      (encPair R encA) (encPair encDig encS)
+      (fun x => (R x.1).length + (encA x.2).length.log2) := by
+    have hr := budget_registers (encR := R) (encA := encA)
+      (Bs := fun x => (R x.1).length + (encA x.2).length.log2) (.refl _)
+    have hargs := budget_prod hr.fst'.snd' hr.snd'
+    have hread := budget_let (S := fun a => (encA a).length.log2) hargs hRank (.refl _)
+      (.of_le fun _ => Nat.le_add_left _ _)
+    exact budget_prod hread hr.snd'
+  have hrun := NumExpr.computableInSpace_run encA encUnit encS columnGateExpr t ht leaf hleaf
+    start hstart (fun a s => s = start a) (fun _ => rfl)
+    (fun a s hs => Nat.le_of_eq (congrArg (fun z => (encS z).length) hs))
+    (fun _ _ _ _ hs => hs)
+  let B (a : α) := S a + (encA a).length.log2
+  have hS : S ≼ B := .of_le fun a => Nat.le_add_right _ _
+  have hlog : (fun a => (encA a).length.log2) ≼ B := .of_le fun a => Nat.le_add_left _ _
+  have hspace := (hS.add (hstart.length_le.trans hS)).add hlog
+  refine (hrun.fst'.weaken hspace).of_enc_eq ?_
+  intro a
+  have h := NumCtx.run_eq_dig (read := leaf a) (s := start a)
+    (fun _ j => rank a j (start a)) (fun _ _ => rfl) ⟨.main columnGateExpr, t a, 0⟩
+  exact congrArg (fun z => encDig z.1) h.symm
 
 private theorem columnGateFromRankDigits_value (rank : ℕ → Dig) {z : ℝ} (hz : |z| ≤ 1)
     (hval : (streamVal fun t => (rank t).val) = z) :

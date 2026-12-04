@@ -2016,10 +2016,13 @@ private theorem routed_base_calls (a : α)
     (hwaiting : routedHistory protocol P k cap hcap a waiting = l.map fun f => (f.1, none))
     {s : ℕ × S} {out : B × ℕ × S} {W W' n : ℕ}
     (hsize : (2 * Nat.card (routedStack).κ + 5) * (W + 1) ≤ W')
-    (run : Calls P.body P.encFrame (encPair encNat encS) a W l (((q, none), none), s) n out) :
+    {BaseOk : B → Prop} {AnswerOk : RoutedReply B k → Prop}
+    (liftAnswer : ∀ b, BaseOk b → AnswerOk (.inr (.inr b)))
+    (run : Calls P.body P.encFrame (encPair encNat encS) a W l
+      (((q, none), none), s) n out BaseOk) :
     Calls (routedStack).body (routedStack).encFrame (encPair encNat encS) a W' waiting
       (((.inl q, none), none), s) ((2 * Nat.card (routedStack).κ + 5) * n)
-      (out.map (Sum.inr ∘ Sum.inr) id) := by
+      (out.map (Sum.inr ∘ Sum.inr) id) AnswerOk := by
   have hstate (s : ℕ × S) (hs : (encPair encNat encS s).length ≤ W) :
       (encPair encNat encS s).length ≤ W' := by
     exact hs.trans ((Nat.le_add_right W 1).trans
@@ -2030,7 +2033,7 @@ private theorem routed_base_calls (a : α)
       rw [routedHistory_cons _ _ _ _ _ a saved _ (saved_routed_request protocol P a keep body),
         h, List.map_cons])
     (fun {_ _} h c s => routed_body_map protocol P k cap hcap a hpar hleaf h c s)
-    (routedBaseFrame_charge protocol P k cap hcap) hsize hstate (fun _ _ => trivial) hwaiting
+    (routedBaseFrame_charge protocol P k cap hcap) hsize hstate liftAnswer hwaiting
 
 /-- A rank pass replays one marker after the pre-existing ordinary waiting requests. -/
 theorem routedHistory_pass (a : α) (t : ℕ) (previous : Bool)
@@ -2100,11 +2103,13 @@ theorem routed_tally_pass_calls (hTally : protocol.isTally protocol.tally)
       (2 * Nat.card (routedStack).κ + 5) * n ≤ fuel)
     (hlive : (encPair encNat encS s).length ≤ W')
     (hrest : (encPair encNat encS out.2).length ≤ W')
+    {BaseOk : B → Prop} {AnswerOk : RoutedReply B k → Prop}
+    (liftAnswer : ∀ b, BaseOk b → AnswerOk (.inr (.inr b)))
     (run : Calls P.body P.encFrame (encPair encNat encS) a W l
-      (((protocol.tally, none), none), s) n out) :
+      (((protocol.tally, none), none), s) n out BaseOk) :
     let pass := routedPassFrame protocol P k cap hcap previous
     Calls (routedStack).body (routedStack).encFrame (encPair encNat encS) a W' waiting
-      (((pass.1, none), none), s) fuel (out.map (Sum.inr ∘ Sum.inr) id) := by
+      (((pass.1, none), none), s) fuel (out.map (Sum.inr ∘ Sum.inr) id) AnswerOk := by
   intro pass
   let _ := (routedStack).finite
   have hentry : ((routedStack).encFrame (pass.1, none)).length ≤ W' := by
@@ -2123,16 +2128,19 @@ theorem routed_tally_pass_calls (hTally : protocol.isTally protocol.tally)
     omega
   obtain ⟨answer, state⟩ := out
   exact .call (routed_pass_request protocol P k cap hcap hTally a previous waiting s) hentry hlive
-    (routed_base_calls protocol P k cap hcap a keep hpar hleaf _ _ hwaiting hsize run)
+    (routed_base_calls protocol P k cap hcap a keep hpar hleaf _ _ hwaiting hsize liftAnswer run)
     (.ret (routed_pass_return protocol P k cap hcap hTally a previous waiting state
-      (.inr (.inr answer))) hframe hrest)
+      (.inr (.inr answer))) hframe hrest (liftAnswer answer run.answer_ok))
     hcharge le_rfl
 
 /-- Compose both bucket scans on one evaluator. The local operations keep the live word at
 most the first pass's initial word. The tally preserves it and the controller clears it
 before returning, so both scans use the same word register and the same workspace bound. -/
 theorem routed_rank_calls_of_tally (encodeCount : ℕ → B)
-    (decodeCount : ∀ n, protocol.count (encodeCount n) = some n) :
+    (decodeCount : ∀ n, protocol.count (encodeCount n) = some n)
+    (AnswerOk : α → RoutedReply B k → Prop)
+    (digitOk : ∀ a d, AnswerOk a (.inl d))
+    (wordOk : ∀ a r, AnswerOk a (.inr (.inl r))) :
     ∃ C : ℕ, ∀ (t : ℕ) (a : α) (waiting : List (routedStack).Frame)
       (bucket : ℕ → ℕ → Fin (k + 1)) (count : Bool → ℕ → Fin (k + 1))
       (s : S) (W tallyFuel fuel : ℕ),
@@ -2151,10 +2159,10 @@ theorem routed_rank_calls_of_tally (encodeCount : ℕ → B)
         let pass := routedPassFrame protocol P k cap hcap previous
         Calls (routedStack).body (routedStack).encFrame (encPair encNat encS) a W
           (owner :: waiting) (((pass.1, none), none), q, s) tallyFuel
-          (.inr (.inr (encodeCount (count previous q).val)), q, s)) →
+          (.inr (.inr (encodeCount (count previous q).val)), q, s) (AnswerOk a)) →
       Calls (routedStack).body (routedStack).encFrame (encPair encNat encS) a W waiting
         (((route, none), none), 0, s) fuel
-        (.inl (scoreBucketRankDigit (fun v q => (bucket v q).val) k u), 0, s) := by
+        (.inl (scoreBucketRankDigit (fun v q => (bucket v q).val) k u), 0, s) (AnswerOk a) := by
   obtain ⟨C, charge⟩ := routed_rank_saved_charge protocol P k cap hcap
   refine ⟨C, ?_⟩
   intro t a waiting bucket count s W tallyFuel fuel u route proc params
@@ -2179,7 +2187,7 @@ theorem routed_rank_calls_of_tally (encodeCount : ℕ → B)
       intro previous q v hp hq
       exact congrArg (·, q, s) (hcount previous q hp hq))
   refine routed_rank_calls protocol P k cap hcap t a waiting oracle (0, s) _ W fuel
-    Inv (fun _ => True) run (by rw [fit route]; omega) ?_ ?_ ⟨Nat.zero_le _, rfl⟩ trivial
+    Inv (AnswerOk a) run (by rw [fit route]; omega) ?_ ?_ ⟨Nat.zero_le _, rfl⟩ (digitOk a _)
   · intro live h
     obtain ⟨q, memory⟩ := live
     obtain ⟨hq, rfl⟩ := h
@@ -2212,10 +2220,11 @@ theorem routed_rank_calls_of_tally (encodeCount : ℕ → B)
         · exact (Nat.sub_le ..).trans hq
         · exact Nat.zero_le _
       have leaf := routed_word_leaf protocol P k cap hcap t previous cmd a q s waiting owner.2
-      have run := (routedStack).calls_leaf (n := 0) (a := a) (l := owner :: waiting)
-        (s := (q, s)) (q := .inr (.inr (previous, .inl cmd))) rfl hchild (hstate q hq)
       change (routedStack).leaf ((((.inr (.inr (previous, .inl cmd)), owner :: waiting),
         q, s), a)) = _ at leaf
+      have run := (routedStack).calls_leaf (n := 0) (a := a) (l := owner :: waiting)
+        (s := (q, s)) (q := .inr (.inr (previous, .inl cmd))) rfl hchild (hstate q hq)
+        (AnswerOk a) (by rw [leaf]; exact wordOk a _)
       rw [leaf] at run
       have spent : ((routedStack).encFrame owner).length + 1 + 0 ≤ fuel := by omega
       exact ⟨ownerFits, ⟨wordBound, rfl⟩, 0, spent, run⟩
@@ -2335,7 +2344,8 @@ theorem tally_pass_calls (a : α) (previous : Bool) (waiting : List (stack).Fram
     Calls (stack).body (stack).encFrame (encPair encNat encS) a W' waiting
       (((pass.1, none), none), s) fuel (out.map (Sum.inr ∘ Sum.inr) id) := by
   refine routed_tally_pass_calls (scoredProtocol e K capacity) P k cap hcap
-    rfl a previous waiting ?_ hpar hleaf hwaiting hsize hframe hcharge hlive hrest run
+    rfl a previous waiting ?_ hpar hleaf hwaiting hsize hframe hcharge hlive hrest
+    (fun _ _ => trivial) run
   intro q hq
   rcases q with (((_ | t) | _) | _)
   · rfl
