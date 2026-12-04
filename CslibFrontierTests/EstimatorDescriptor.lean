@@ -2653,7 +2653,7 @@ example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input 
   obtain ⟨owner, scopedOwner⟩ := Option.isSome_iff_exists.mp ready
   have select := (terminalGraph_select_exact copyActionParams 3 2 root resolve (fun _ => true)
     motion F input (x := 1) (k := .entered record []) (leaf := leaf)
-    scopedOwner (by simp [resolve]) (by decide)).1
+    scopedOwner (by simp [resolve]) (by decide) (by decide)).1
   have move := terminalGraph_exact_edges copyActionParams 3 2 root resolve (fun _ => true)
     motion F input [record] leaf hexact
   have hpop : TerminalFrame.popStack copyActionParams 3 2 root [record.terminal] 1 =
@@ -2661,8 +2661,10 @@ example {α : Type} {e : α ↪ List Bool} (F : PairedTimeLayerFamily e) (input 
   have finish := terminalGraph_completion_edges copyActionParams 3 2 root resolve (fun _ => true)
     motion F input record [] hpop
   have sound := terminalGraph_sound copyActionParams 3 2 root resolve (fun _ => true) motion F input
+  have legal : TerminalLegal copyActionParams 3 2 root F.dIn (.complete [record]) := by
+    exact terminalLegal_complete copyActionParams 3 2 root F.dIn ⟨owner, scopedOwner⟩
   have candidate := (sound.pre_eq
-    (x := (1, .complete [record])) (y := (7, .complete [])) trivial trivial finish.1).1
+    (x := (1, .complete [record])) (y := (7, .complete [])) legal trivial finish.1).1
   have decorated := terminalGraph_completion_edges copyActionParams 3 2 root resolve
     (fun _ => true) motion F input {record with incoming := some 2} [] hpop
   have path : t.Reach (5, .select (.start 1)) (1, .select (.entered record [])) :=

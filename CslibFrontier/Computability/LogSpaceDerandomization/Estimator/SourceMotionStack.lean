@@ -33,6 +33,11 @@ The selected record's port scan uses the same motion requests as the backward tr
 Forward preparation composes lookup and entry, leaving exact addresses for the base leaf.
 The tally-and-unwind loop counts later siblings at each entered record and
 undoes that record before counting at the enclosing cursor.
+
+The active terminal contour checks the exact descriptor before it can suspend.
+Its legality invariant replays every surviving trail from the root. The base terminal
+bounds then pay for the encoded contour frame and its outgoing request, including the
+extra inverse token on each entered record.
 -/
 
 public section
@@ -2114,7 +2119,8 @@ private def terminalIndex : TerminalState K → TerminalIndex K
   | .complete (r :: _) => .terminal (.completion r.terminal) r.incoming
   | .complete [] => .terminal (.completion ⟨0, 0⟩) none
 
-private def terminalControl (ports : ℕ) :
+/-- The active terminal contour with indexed source and completion candidates. -/
+def terminalControl (ports : ℕ) :
     Tour.Control (TerminalState K) (TerminalIndex K) (TerminalRequest K)
       (Option (ℕ ⊕ TerminalState K)) where
   cands := terminalCandidates p rounds N root ports
@@ -2158,7 +2164,9 @@ private theorem terminalSearch_eq (ports : ℕ) (hN : 0 < N) (direction : Bool)
 private def exactSelection (k : State K) (x : ℕ) : Option TerminalFrame := do
   let owner ← TerminalFrame.replay p rounds N root (k.records.map SourceRecord.terminal)
   let f ← selected resolve k owner x
-  if (DescriptorTerminal.kindAt m f.descriptor).isNone then some f else none
+  if (DescriptorTerminal.kindAt m f.descriptor).isNone &&
+      TerminalTour.validCompletion p rounds N root (k.records.map SourceRecord.terminal) f
+    then some f else none
 
 private def preExact (records : List (SourceRecord K)) (leaf : TerminalFrame)
     (token : Option (Fin K)) (x : ℕ) : Option (ℕ × TerminalState K) := do
@@ -2693,7 +2701,9 @@ theorem terminalGraph_select_exact {x : ℕ} {k : State K} {leaf : TerminalFrame
     (hreplay : TerminalFrame.replay p rounds N root
       (k.records.map SourceRecord.terminal) = some owner)
     (hselected : resolve (k.selectionContext owner) x = some leaf)
-    (hkind : (DescriptorTerminal.kindAt m leaf.descriptor).isNone = true) :
+    (hkind : (DescriptorTerminal.kindAt m leaf.descriptor).isNone = true)
+    (hvalid : TerminalTour.validCompletion p rounds N root
+      (k.records.map SourceRecord.terminal) leaf = true) :
     let t := terminalGraph p rounds N root resolve accept motion F input
     let atLeaf := TerminalState.exact k.records leaf
     t.step (x, .select k) = some (x, atLeaf) ∧
@@ -2703,7 +2713,7 @@ theorem terminalGraph_select_exact {x : ℕ} {k : State K} {leaf : TerminalFrame
   have hresolve : selected resolve k owner x = some leaf := hselected
   have hs : exactSelection p rounds N root resolve k x = some leaf := by
     have hk : DescriptorTerminal.kindAt m leaf.descriptor = none := by simpa using hkind
-    simp [exactSelection, hreplay, hresolve, hk]
+    simp [exactSelection, hreplay, hresolve, hk, hvalid]
   have back : predecessor k.records (index k) = some k :=
     predecessor_eq_some_iff.mpr ⟨rfl, rfl⟩
   refine ⟨by simp [t, atLeaf, terminalGraph, terminalStep, hs], ?_, ?_⟩
@@ -2754,13 +2764,44 @@ theorem terminalGraph_completion_edges (r : SourceRecord K) (older : List (Sourc
     by simp [t, startNode, target, terminalGraph, terminalControl, terminalIndex,
       terminalPre, undo]⟩
 
-/-- An arrival can forget its leaf only if the base terminal traversal can
-enumerate it again. The exact leaf and completion states perform their own
-motion checks. -/
+/-- Active records replay from the same root in every phase. An exact leaf
+must be a candidate of the replayed row, and an arrival stores a bounded port. -/
 def TerminalLegal (ports : ℕ) : TerminalState K → Prop
+  | .select k => TerminalFrame.Replays p rounds N root (k.records.map SourceRecord.terminal)
+  | .exact records leaf =>
+    TerminalTour.Legal p rounds N ports root (.source (origin records leaf))
   | .arrived records leaf q =>
     TerminalTour.Legal p rounds N ports root (.arrived (origin records leaf) q)
-  | _ => True
+  | .complete records =>
+    TerminalFrame.Replays p rounds N root (records.map SourceRecord.terminal)
+
+/-- Both ends of the contour admit the empty replay. -/
+theorem terminalLegal_start (ports : ℕ) (port : Fin K) :
+    TerminalLegal p rounds N root ports (.select (.start port)) := by
+  exact TerminalFrame.replays_nil p rounds N root
+
+/-- A completion checks the surviving records against the root. -/
+theorem terminalLegal_complete (ports : ℕ) {records : List (SourceRecord K)}
+    (h : TerminalFrame.Replays p rounds N root (records.map SourceRecord.terminal)) :
+    TerminalLegal p rounds N root ports (.complete records) :=
+  h
+
+/-- The empty completion stack is the legal terminal sink. -/
+theorem terminalLegal_complete_nil (ports : ℕ) :
+    TerminalLegal (K := K) p rounds N root ports (.complete []) := by
+  exact TerminalFrame.replays_nil p rounds N root
+
+private theorem exactSelection_legal (ports : ℕ) {k : State K} {x : ℕ} {f : TerminalFrame}
+    (h : exactSelection p rounds N root resolve k x = some f) :
+    TerminalLegal p rounds N root ports (.exact k.records f) := by
+  obtain ⟨owner, replay, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨leaf, selection, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · rename_i hchecked
+    cases h
+    exact (TerminalTour.legal_source_iff_validCompletion p rounds N root ports _).mpr
+      (Bool.and_eq_true_iff.mp hchecked).2
+  · cases h
 
 private theorem preExact_spec {records : List (SourceRecord K)} {leaf : TerminalFrame}
     {port : Option (Fin K)} {x y : ℕ} {k : State K} :
@@ -2948,78 +2989,358 @@ private theorem terminalCandidates_nodup (ports : ℕ) (k : TerminalState K) :
     obtain ⟨_, eq⟩ := terminal_from_token hd
     exact hcd (TerminalIndex.terminal.inj eq).1
 
-/-- All candidate probes of the combined graph reverse at the canonical
-index. Only arrivals need a separate legality premise because their local
-completion erases an exact leaf and its incoming port. -/
+/-- The active traversal preserves replayability in both directions. An
+exact selection is checked before it becomes part of a suspended frame. -/
 theorem terminalGraph_sound :
     (terminalGraph p rounds N root resolve accept motion F input).Sound
       (TerminalLegal p rounds N root F.dIn) (fun _ => True) where
   step_eq _ _ hi h := terminal_step_eq p rounds N root resolve accept motion F input hi h
   pre_eq hx _ h := terminal_pre_eq p rounds N root resolve accept motion F input hx h
-  pre_legal {y x i} _ _ hi h := by
+  pre_legal {y x i} hy _ hi h := by
     refine ⟨?_, trivial⟩
-    rcases x with ⟨cursor, _ | _ | ⟨records, leaf, q⟩ | _⟩ <;> try trivial
-    rcases y with ⟨target, _ | ⟨exactRecords, exactLeaf⟩ | _ | older⟩
+    rcases y with ⟨cursor, k | ⟨records, leaf⟩ | ⟨records, leaf, port⟩ | records⟩
     · cases i with
       | terminal => cases h
-      | select port =>
+      | select token =>
         simp only [terminalGraph, terminalPre, Option.map_eq_some_iff] at h
-        obtain ⟨⟨_, _⟩, _, he⟩ := h
-        cases he
+        obtain ⟨⟨source, prev⟩, hprev, rfl⟩ := h
+        cases k with
+        | start => cases hprev
+        | entered r older =>
+          obtain ⟨_, olderEq, owner, hr, _, _, _⟩ :=
+            (pre_spec p rounds N root resolve accept motion).mp hprev
+          simp only [TerminalLegal, TerminalFrame.Replays]
+          exact ⟨owner, olderEq ▸ hr⟩
     · cases i with
       | terminal => cases h
-      | select port =>
-        change preExact p rounds N root resolve exactRecords exactLeaf port target = _ at h
-        simp only [preExact, bind, Option.bind_eq_some_iff] at h
-        obtain ⟨_, _, he⟩ := h
-        split at he <;> cases he
-    · rcases i with _ | ⟨c, token⟩
+      | select token =>
+        change preExact p rounds N root resolve records leaf token cursor = some x at h
+        obtain ⟨sourceCursor, sourceNode⟩ := x
+        rcases sourceNode with k | _ | _ | _
+        · obtain ⟨_, rfl, _, _⟩ := preExact_spec p rounds N root resolve |>.mp h
+          exact TerminalTour.replays_of_legal p rounds N root F.dIn hy
+        all_goals
+          simp only [preExact, bind, Option.bind_eq_some_iff] at h
+          obtain ⟨_, _, h⟩ := h
+          split at h <;> cases h
+    · rcases i with _ | ⟨base, token⟩
       · cases h
-      · rcases c with _ | _ | _ <;> cases token <;> try cases h
+      · cases base <;> cases token <;> try cases h
         simp only [terminalGraph, terminalPre, Option.map_eq_some_iff] at h
-        obtain ⟨_, _, he⟩ := h
-        cases he
-    · rcases i with _ | ⟨c, token⟩
+        obtain ⟨_, _, rfl⟩ := h
+        exact TerminalTour.legal_source_of_arrived p rounds N root F.dIn hy
+    · rcases i with _ | ⟨base, token⟩
       · cases h
-      · cases c with
-        | source => cases h
-        | arrival f incoming =>
-          cases token with
-          | none =>
-            have legal := (TerminalTour.arrival_mem_cands_iff p rounds N root F.dIn
-              (fun _ => false) (older.map SourceRecord.terminal) f incoming).mp
-              (complete_cands_project p rounds N root hi)
-            cases h
-            exact legal
+      · rcases base with _ | f | ⟨leaf, port⟩
+        · cases h
+        · simp only [terminalGraph, terminalPre, Option.map_eq_some_iff] at h
+          obtain ⟨⟨target, tail⟩, hu, rfl⟩ := h
+          obtain ⟨_, owner, call, hr, ht⟩ := TerminalFrame.unpopStack_spec p rounds N root hu
+          simp only [TerminalLegal, TerminalFrame.Replays, List.map_cons]
+          exact ⟨_, TerminalFrame.replay_cons_of_read p rounds N root hr ht⟩
+        · cases token with
           | some => cases h
-        | completion f =>
-          simp only [terminalGraph, terminalPre, Option.map_eq_some_iff] at h
-          obtain ⟨⟨_, _⟩, _, he⟩ := h
-          cases he
-  step_legal {y x} _ _ h := by
+          | none =>
+            cases h
+            exact (TerminalTour.arrival_mem_cands_iff p rounds N root F.dIn (fun _ => false)
+              (records.map SourceRecord.terminal) leaf port).mp
+              (complete_cands_project p rounds N root hi)
+  step_legal {y x} hx _ h := by
     refine ⟨?_, trivial⟩
-    rcases y with ⟨target, _ | _ | ⟨records, leaf, q⟩ | _⟩ <;> try trivial
-    rcases x with ⟨cursor, k | ⟨older, f⟩ | _ | older⟩
-    · simp only [terminalGraph, terminalStep] at h
-      cases hs : exactSelection p rounds N root resolve k cursor
-      · simp only [hs, Option.elim_none, Option.map_eq_some_iff] at h
-        obtain ⟨⟨_, _⟩, _, he⟩ := h
-        cases he
-      · simp only [hs, Option.elim_some] at h
-        cases h
+    rcases x with ⟨cursor, k | ⟨records, leaf⟩ | ⟨records, leaf, port⟩ | records⟩
+    · cases hs : exactSelection p rounds N root resolve k cursor with
+      | none =>
+        simp only [terminalGraph, terminalStep, hs, Option.elim_none, Option.map_eq_some_iff] at h
+        obtain ⟨⟨target, next⟩, hm, rfl⟩ := h
+        rcases next with _ | ⟨r, older⟩
+        · change step p rounds N root resolve accept motion.left (cursor, k) = _ at hm
+          simp only [step, bind, Option.bind_eq_some_iff] at hm
+          obtain ⟨_, _, _, _, ⟨_, _⟩, _, hm⟩ := hm
+          split at hm <;> cases hm
+        · obtain ⟨rfl, owner, hr, _, hm, _⟩ :=
+            (step_spec p rounds N root resolve accept motion).mp hm
+          obtain ⟨_, _, _, _, ht, _⟩ := TerminalFrame.sourceEntry_child p rounds N hm
+          simp only [TerminalLegal, TerminalFrame.Replays, State.records]
+          exact ⟨_, TerminalFrame.replay_cons_of_read p rounds N root hr ht⟩
+      | some leaf =>
+        simp only [terminalGraph, terminalStep, hs, Option.elim_some, Option.some.injEq] at h
+        subst y
+        exact exactSelection_legal p rounds N root resolve F.dIn hs
     · obtain ⟨port, hm, he⟩ := exact_step_shape p rounds N root resolve accept motion F input h
+      rcases y with ⟨target, next⟩
       cases he
       exact TerminalTour.exact_arrival_legal F input p rounds N root _ hm
     · cases h
-    · cases older with
-      | nil => cases h
-      | cons r older =>
-        simp only [terminalGraph, terminalStep, Option.map_eq_some_iff] at h
-        obtain ⟨⟨_, _⟩, _, he⟩ := h
-        cases he
+      exact TerminalTour.replays_of_legal p rounds N root F.dIn hx
+    · rcases records with _ | ⟨r, older⟩
+      · cases h
+      · simp only [terminalGraph, terminalStep, Option.map_eq_some_iff] at h
+        obtain ⟨⟨target, tail⟩, hp, rfl⟩ := h
+        obtain ⟨f, he, hu⟩ := (TerminalFrame.popStack_eq_some_iff p rounds N root).mp hp
+        obtain ⟨_, rfl⟩ := List.cons.inj he
+        obtain ⟨_, owner, call, hr, ht⟩ := TerminalFrame.unpopStack_spec p rounds N root hu
+        simp only [TerminalLegal, TerminalFrame.Replays]
+        exact ⟨owner, hr⟩
   nodup := terminalCandidates_nodup p rounds N root F.dIn
   mark_cands := by
     rintro (⟨port | ⟨r, older⟩⟩ | _ | _ | _) h <;> first | rfl | cases h
+
+private theorem length_terminalToken_le (token : Option (Fin K)) :
+    (encTerminalToken K token).length ≤ K + 1 := by
+  cases token with
+  | none => simp
+  | some i =>
+    have bits := length_encFinite_lt i
+    rw [Nat.card_fin] at bits
+    exact Nat.succ_le_succ bits.le
+
+private theorem length_pendingSource_le (records : List (SourceRecord K)) :
+    (encPendingSource K records).length ≤
+      (2 * K + 5) * (encList encTerminalFrame (records.map SourceRecord.terminal)).length := by
+  induction records with
+  | nil => simp
+  | cons r older ih =>
+    let b := (encTerminalFrame r.terminal).length
+    have hr : (encSourceRecord r).length ≤ 2 * b + 1 + (K + 1) := by
+      rw [encSourceRecord_apply, encSourceRecordFields, length_encPair]
+      exact Nat.add_le_add_left (length_terminalToken_le r.incoming) _
+    have ht : 2 * K + 3 ≤ (2 * K + 3) * (2 * b + 1) :=
+      Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+    have hhead : 2 * (encSourceRecord r).length + 1 ≤ (2 * K + 5) * (2 * b + 1) := by
+      rw [show 2 * K + 5 = (2 * K + 3) + 2 by omega, Nat.add_mul]
+      omega
+    simpa only [encPendingSource, List.map_cons, encList_cons, List.length_append, length_frame,
+      Nat.mul_add, Nat.add_assoc] using Nat.add_le_add hhead ih
+
+private def baseChargeNode (k : TerminalState K) : TerminalTour.Node :=
+  (undecorate k).getD (.complete ((match k with
+    | .select state => state.records
+    | _ => []).map SourceRecord.terminal))
+
+private theorem baseChargeNode_legal (ports : ℕ) {k : TerminalState K}
+    (h : TerminalLegal p rounds N root ports k) :
+    TerminalTour.Legal p rounds N ports root (baseChargeNode k) := by
+  cases k with
+  | select =>
+    exact (TerminalTour.legal_complete_iff p rounds N root ports _).mpr h
+  | exact | arrived => exact h
+  | complete =>
+    exact (TerminalTour.legal_complete_iff p rounds N root ports _).mpr h
+
+private theorem length_terminalState_cover (k : TerminalState K) :
+    (encTerminalState K k).length ≤
+      4 * (2 * K + 5) * (TerminalTour.encNode (baseChargeNode k)).length + 4 * K + 12 := by
+  let factor := 2 * K + 5
+  have mulSelf (n : ℕ) : n ≤ factor * n := Nat.le_mul_of_pos_left _ (by dsimp [factor]; omega)
+  change _ ≤ 4 * factor * _ + 4 * K + 12
+  cases k with
+  | select state =>
+    cases state with
+    | start i =>
+      have bits := length_encFinite_lt i
+      rw [Nat.card_fin] at bits
+      simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
+        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+        Sum.elim_inl, encState_length, encState_tokens, encStateTokenEncoding]
+      omega
+    | entered r older =>
+      have hpacked := length_pendingSource_le (r :: older)
+      have hlen : (encTerminalState K (.select (.entered r older))).length =
+          4 * (encPendingSource K (r :: older)).length + 9 := by
+        simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
+          List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+          Sum.elim_inl, Sum.elim_inr, encState_length, encState_tokens, encStateTokenEncoding,
+          length_encPair, encPendingSource, encList_cons, List.length_append, length_frame]
+        omega
+      have hbase : (encList encTerminalFrame ((r :: older).map SourceRecord.terminal)).length ≤
+          (TerminalTour.encNode (baseChargeNode (.select (.entered r older)))).length := by
+        simp only [baseChargeNode, undecorate, Option.getD_none, State.records,
+          TerminalTour.encNode_apply, TerminalTour.encNodePayload, TerminalTour.encNode_toSum,
+          length_encSum, Sum.elim_inr]
+        omega
+      have h := hpacked.trans (Nat.mul_le_mul_left factor hbase)
+      rw [hlen, Nat.mul_assoc]
+      omega
+  | exact records leaf =>
+    have hpacked : (encPendingSource K records).length ≤
+        factor * (encList encTerminalFrame (records.map SourceRecord.terminal)).length :=
+      length_pendingSource_le records
+    have hleaf := mulSelf (encTerminalFrame leaf).length
+    simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+      baseChargeNode, undecorate, Option.getD_some, TerminalTour.encNode_apply,
+      TerminalTour.encNodePayload, TerminalTour.encNode_toSum, length_encPair,
+      encExactOrigin_apply, encExactOriginFields, origin, Sum.elim_inl, Sum.elim_inr, Nat.mul_assoc,
+      Nat.mul_add, Nat.mul_left_comm factor 2]
+    omega
+  | arrived records leaf port =>
+    have hpacked : (encPendingSource K records).length ≤
+        factor * (encList encTerminalFrame (records.map SourceRecord.terminal)).length :=
+      length_pendingSource_le records
+    have hleaf := mulSelf (encTerminalFrame leaf).length
+    have hport := mulSelf (encNat port).length
+    simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+      baseChargeNode, undecorate, Option.getD_some, TerminalTour.encNode_apply,
+      TerminalTour.encNodePayload, TerminalTour.encNode_toSum, length_encPair,
+      encExactOrigin_apply, encExactOriginFields, origin, Sum.elim_inl, Sum.elim_inr, Nat.mul_assoc,
+      Nat.mul_add, Nat.mul_left_comm factor 2]
+    omega
+  | complete records =>
+    have hpacked : (encPendingSource K records).length ≤
+        factor * (encList encTerminalFrame (records.map SourceRecord.terminal)).length :=
+      length_pendingSource_le records
+    simp only [encTerminalState_length, encTerminalState_tokens, encTerminalStateTokenEncoding,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+      baseChargeNode, undecorate, Option.getD_some, TerminalTour.encNode_apply,
+      TerminalTour.encNodePayload, TerminalTour.encNode_toSum, Sum.elim_inr, Nat.mul_assoc,
+      Nat.mul_add]
+    omega
+
+private theorem length_terminalIndex_select (token : Option (Fin K)) :
+    (encTerminalIndex K (.select token)).length ≤ 2 * K + 5 := by
+  have ht := length_terminalToken_le token
+  simp only [encTerminalIndex_length, encTerminalIndex_tokens, encTerminalIndexTokenEncoding,
+    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+    Sum.elim_inl]
+  omega
+
+private theorem length_terminalIndex_terminal (c : TerminalTour.Candidate)
+    (token : Option (Fin K)) :
+    (encTerminalIndex K (.terminal c token)).length ≤
+      4 * (TerminalTour.encCandidate c).length + 2 * K + 7 := by
+  have ht := length_terminalToken_le token
+  simp only [encTerminalIndex_length, encTerminalIndex_tokens, encTerminalIndexTokenEncoding,
+    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, length_encSum,
+    Sum.elim_inr, length_encPair]
+  omega
+
+/-- Both active registers are linear in the root clock. The bounded token
+in each entered record multiplies the cost of the corresponding base trail
+by a constant depending on the fixed port capacity. -/
+theorem terminalRegister_charge (K ports : ℕ) :
+    ∃ C : ℕ, ∀ {root : Context m} {k : TerminalState K}, root.ValidGroup →
+      TerminalLegal p rounds N root ports k →
+      let cap := C * (TerminalFrame.stackClock p rounds N root [] + 1)
+      (encTerminalState K k).length ≤ cap ∧
+        ∀ i ∈ (terminalControl p rounds N root ports).cands k,
+          (encTerminalIndex K i).length ≤ cap := by
+  obtain ⟨A, D, hAD⟩ := TerminalTour.register_charge (m := m) p rounds N ports
+  let c := 4 * A + 2 * D + (encNat ports).length + 8
+  let factor := 4 * (2 * K + 5)
+  refine ⟨factor * c + 4 * K + 12, fun {root k} hg hk => ?_⟩
+  let t := TerminalFrame.stackClock p rounds N root []
+  let w := c * (t + 1)
+  have size : 4 * (A * t) + 2 * (D * (t + 1)) + (encNat ports).length + 5 ≤ w := by
+    change _ ≤ (4 * A + 2 * D + (encNat ports).length + 8) * (t + 1)
+    simp only [Nat.add_mul, Nat.mul_assoc]
+    have hclock : A * t ≤ A * (t + 1) := Nat.mul_le_mul_left A (Nat.le_succ t)
+    have hports : (encNat ports).length ≤ (encNat ports).length * (t + 1) :=
+      Nat.le_mul_of_pos_right _ (Nat.succ_pos t)
+    omega
+  have pay : factor * w + 4 * K + 12 ≤ (factor * c + 4 * K + 12) * (t + 1) := by
+    calc
+      factor * w + 4 * K + 12 = factor * w + (4 * K + 12) := by omega
+      _ ≤ factor * w + (4 * K + 12) * (t + 1) :=
+        Nat.add_le_add_left (Nat.le_mul_of_pos_right _ (Nat.succ_pos t)) _
+      _ = (factor * c) * (t + 1) + (4 * K + 12) * (t + 1) := by
+        exact congrArg (· + (4 * K + 12) * (t + 1)) (Nat.mul_assoc factor c (t + 1)).symm
+      _ = (factor * c + 4 * K + 12) * (t + 1) := by
+        rw [← Nat.add_mul, ← Nat.add_assoc]
+  obtain ⟨hn, hi⟩ := hAD hg (baseChargeNode_legal p rounds N root ports hk)
+  change _ ≤ 4 * (A * t) + 2 * (D * (t + 1)) + (encNat ports).length + 5 at hn
+  refine ⟨?_, fun i hm => ?_⟩
+  · have covered := length_terminalState_cover k
+    exact covered.trans ((Nat.add_le_add_right
+      (Nat.add_le_add_right (Nat.mul_le_mul_left factor (hn.trans size)) (4 * K)) 12).trans pay)
+  · suffices (encTerminalIndex K i).length ≤ factor * w + 4 * K + 12 by exact this.trans pay
+    cases i with
+    | select token =>
+      have bound := length_terminalIndex_select token
+      omega
+    | terminal candidate token =>
+      have covered := length_terminalIndex_terminal candidate token
+      have below : (TerminalTour.encCandidate candidate).length ≤ w := by
+        cases k with
+        | select state =>
+          obtain ⟨_, _, he⟩ := List.mem_map.mp hm
+          cases he
+        | exact records leaf =>
+          obtain ⟨_, _, he⟩ := List.mem_map.mp hm
+          cases he
+        | arrived records leaf incoming =>
+          obtain he := List.mem_singleton.mp hm
+          cases he
+          have hbits : (TerminalTour.encCandidate .source).length = 1 := by
+            simp [TerminalTour.encCandidate_apply, TerminalTour.encCandidatePayload,
+              TerminalTour.encCandidate_toSum, encUnit]
+          rw [hbits]
+          omega
+        | complete records =>
+          have bound := hi candidate (complete_cands_project p rounds N root hm)
+          change _ ≤ 2 * (D * (t + 1)) + (encNat ports).length + 3 at bound
+          omega
+      have hmul := Nat.mul_le_mul_right w (show 4 ≤ factor by dsimp [factor]; omega)
+      omega
+
+/-- A suspended active contour frame fits in the root clock bound and the
+binary counters for its saturation cap. -/
+theorem terminalFrame_charge (K ports : ℕ) :
+    ∃ C : ℕ, ∀ {root : Context m} {cap : ℕ}
+      {f : Tour.Frame (TerminalState K) (TerminalIndex K)},
+      root.ValidGroup →
+      (terminalControl p rounds N root ports).Legal (TerminalLegal p rounds N root ports) cap f →
+      (encTerminalContour K f).length ≤ 22 + 4 * (encNat (cap + 1)).length +
+        C * (TerminalFrame.stackClock p rounds N root [] + 1) := by
+  obtain ⟨C, hC⟩ := terminalRegister_charge (m := m) p rounds N K ports
+  refine ⟨3 * C, fun {root cap f} hg hf => ?_⟩
+  obtain ⟨hn, hi⟩ := hC hg hf.node
+  have h := hf.length_encFrame_le (encTerminalState K) (encTerminalIndex K) _ _ hn hi
+  change (encTerminalContour K f).length ≤ _ at h
+  rw [Nat.mul_assoc]
+  omega
+
+/-- Charge the saved contour and its outgoing request together. The
+backward case carries both the active node and the current candidate. -/
+theorem terminalSaved_charge (K ports : ℕ) :
+    ∃ C : ℕ, ∀ {root : Context m} {cap : ℕ}
+      {f : Tour.Frame (TerminalState K) (TerminalIndex K)} {q : TerminalRequest K},
+      root.ValidGroup →
+      (terminalControl p rounds N root ports).Saves
+        (TerminalLegal p rounds N root ports) cap f q →
+      (encTerminalContour K f).length + (encTerminalRequest K q).length ≤
+        29 + 4 * (encNat (cap + 1)).length + C * (TerminalFrame.stackClock p rounds N root [] + 1)
+      := by
+  obtain ⟨C, hC⟩ := terminalRegister_charge (m := m) p rounds N K ports
+  refine ⟨9 * C, fun {root cap f q} hg h => ?_⟩
+  let W := C * (TerminalFrame.stackClock p rounds N root [] + 1)
+  obtain ⟨hn, hi⟩ := hC hg h.1.node
+  have hf := h.1.length_encFrame_le (encTerminalState K) (encTerminalIndex K) _ _ hn hi
+  change (encTerminalContour K f).length ≤ _ at hf
+  have hq : (encTerminalRequest K q).length ≤ 6 * W + 7 := by
+    rcases h.2 with he | ⟨i, hs, he⟩ | ⟨hs, he⟩
+    · change q = .idle at he
+      subst q
+      simp only [encTerminalRequest_length, encTerminalRequest_tokens,
+        encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+        Nat.add_zero, length_encSum, Sum.elim_inl, encUnit, Cslib.Encoding.encSubsingleton_apply,
+        List.length_nil]
+      omega
+    · change q = .back f.node i at he
+      subst q
+      have hb := hi i (h.1.sub i (.inr hs))
+      simp only [encTerminalRequest_length, encTerminalRequest_tokens,
+        encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+        Nat.add_zero, length_encSum, Sum.elim_inr, length_encPair]
+      omega
+    · change q = .step f.node at he
+      subst q
+      simp only [encTerminalRequest_length, encTerminalRequest_tokens,
+        encTerminalRequestTokenEncoding, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+        Nat.add_zero, length_encSum, Sum.elim_inl, Sum.elim_inr]
+      omega
+  rw [Nat.mul_assoc]
+  omega
 
 private theorem terminal_below_select {depth : ℕ} {x : ℕ} {k : State K}
     (h : (graph p rounds N root resolve accept motion).Below depth (x, k)) :

@@ -3191,9 +3191,14 @@ private theorem TerminalFrame.replay_modulus (p : EstimatorParams) (rounds N : �
     exact ih (target := parent) hp
 
 /-- The active stack reconstructs a context from the supplied root. -/
-def TerminalFrame.Replays (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
+@[expose] def TerminalFrame.Replays (p : EstimatorParams) (rounds N : ℕ) (root : Context m)
     (frames : List TerminalFrame) : Prop :=
   ∃ c, replay p rounds N root frames = some c
+
+/-- The empty terminal trail reconstructs the root. -/
+theorem TerminalFrame.replays_nil (p : EstimatorParams) (rounds N : ℕ) (root : Context m) :
+    Replays p rounds N root [] :=
+  ⟨root, rfl⟩
 
 /-- Extending a replayed trail with one checked read selects that read's child row. -/
 theorem TerminalFrame.replay_cons_of_read (p : EstimatorParams) (rounds N : ℕ)
@@ -8038,6 +8043,23 @@ def Legal (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) : Node
     origin.leaf ∈ TerminalFrame.stackCandidates p rounds N root origin.stack ∧ q < ports
   | .complete frames => TerminalFrame.Replays p rounds N root frames
 
+/-- The completion candidate check also certifies an exact source's address. -/
+theorem legal_source_iff_validCompletion (ports : ℕ) (o : ExactOrigin) :
+    Legal p rounds N ports root (.source o) ↔
+      validCompletion p rounds N root o.stack o.leaf = true :=
+  (validCompletion_iff p rounds N root ports (fun _ => false) o.stack o.leaf).trans
+    candidates_completion_iff |>.symm
+
+/-- Reversing an arrival keeps the same legal exact address. -/
+theorem legal_source_of_arrived (ports : ℕ) {o : ExactOrigin} {q : ℕ}
+    (h : Legal p rounds N ports root (.arrived o q)) : Legal p rounds N ports root (.source o) :=
+  h.1
+
+/-- A completion node is legal exactly when its surviving records replay. -/
+theorem legal_complete_iff (ports : ℕ) (stack : List TerminalFrame) :
+    Legal p rounds N ports root (.complete stack) ↔ TerminalFrame.Replays p rounds N root stack :=
+  Iff.rfl
+
 /-- An exact move that returns an incoming port reaches a legal arrival node. -/
 theorem exact_arrival_legal (o : ExactOrigin) {x y q : ℕ}
     (h : o.move F a p rounds N root none x = (some q, y)) :
@@ -8075,23 +8097,26 @@ private theorem completion_replays {frames : List TerminalFrame} {f : TerminalFr
   | none => simp [TerminalFrame.stackCandidates, TerminalFrame.stackQuery, hp] at h
   | some ctx => exact ⟨ctx, hp⟩
 
-private def records : Node → List TerminalFrame
+/-- The replayed records stored by a base terminal node, innermost first. -/
+@[expose] def records : Node → List TerminalFrame
   | .source o | .arrived o _ => o.stack
   | .complete stack => stack
 
-private theorem replays_of_legal (ports : ℕ) {k : Node} (hk : Legal p rounds N ports root k) :
+/-- Each legal node has a replayable trail, including a completion with no leaf. -/
+theorem replays_of_legal (ports : ℕ) {k : Node} (hk : Legal p rounds N ports root k) :
     TerminalFrame.Replays p rounds N root (records k) := by
   cases k with
   | source => exact completion_replays p rounds N root hk
   | arrived => exact completion_replays p rounds N root hk.1
   | complete => exact hk
 
-private theorem register_charge (ports : ℕ) :
+/-- Bound the node and every candidate by the root clock and the binary port width. -/
+theorem register_charge (ports : ℕ) :
     ∃ C D : ℕ, ∀ {root : Context m} {k : Node}, root.ValidGroup → Legal p rounds N ports root k →
       let total := TerminalFrame.stackClock p rounds N root []
       let port := (encNat ports).length
       (encNode k).length ≤ 4 * (C * total) + 2 * (D * (total + 1)) + port + 5 ∧
-        ∀ i ∈ candidates p rounds N ports root k,
+        ∀ i ∈ (control p rounds N ports root (fun _ => false)).cands k,
           (encCandidate i).length ≤ 2 * (D * (total + 1)) + port + 3 := by
   obtain ⟨C, D, hCD⟩ := TerminalFrame.stack_charge (m := m) p rounds N
   refine ⟨C, D, fun {root k} hg hk => ?_⟩
