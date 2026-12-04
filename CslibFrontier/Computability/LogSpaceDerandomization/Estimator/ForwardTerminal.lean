@@ -21,6 +21,7 @@ public import CslibFrontier.Computability.StreamArithmetic.NumSchedule
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Context
 import CslibFrontier.Computability.Catalytic.VertexEqualitySpace
 import CslibFrontier.Computability.StreamArithmetic.ShiftClipProc
+import all CslibFrontier.Computability.StreamArithmetic.ScoreTerminalTour
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Cases
@@ -137,6 +138,8 @@ in its producing group. The comparison requests validity and individual catalyti
   `SourceTour.mem_complete_marks_of_resolvesOrigin` constructs a mark from forward descent
   and a successful terminal return. `SourceTour.retainedGraph_completion_reach_iff`
   identifies that return with the composition of the checked endpoint maps.
+  `SourceTour.complete_mark_ordinal_iff` classifies marks by their recovered outer ordinal.
+  `SourceTour.scored_marks_length_of_ports` counts rounded buckets on the exposure-guarded graph.
   `SourceTour.budget_childOrdinalCheck`
   recovers that inner address using the existing replay budget.
   `SourceTour.run_childOrdinalProc` compares the requested port with the ordinal
@@ -12968,6 +12971,171 @@ def retainedOrdinal (m walk capacity N : ℕ) (q : KeptVisitInput) (k : Node K)
       TerminalFrame.keptOrdinal m walk capacity N q.budget keep q.producingGroup f
     else none
 
+private theorem retainedOrdinal_eq_some_iff {K : ℕ} (m walk capacity N : ℕ)
+    (q : KeptVisitInput) (k : Node K) (keep : ℕ → ℕ → Bool) (i : ℕ)
+    (group : q.producingGroup < groups q.budget)
+    {f : TerminalFrame} (address : retainedAddress k = some f) :
+    retainedOrdinal m walk capacity N q k keep = some i ↔
+      TerminalFrame.resolveKept m walk capacity N q.budget keep q.producingGroup i = some f := by
+  rw [retainedOrdinal, address, Option.bind_some, TerminalFrame.resolveKept_eq_some_iff]
+  by_cases lag : f.groupLag ≤ q.producingGroup
+  · rw [ite_eq_left ⟨lag, group⟩]
+  · have absent := TerminalFrame.keptOrdinal_eq_none_of_groupLag_gt m walk capacity N keep
+      (q := q) (Nat.lt_of_not_ge lag)
+    rw [ite_eq_right (fun h => lag h.1), absent]
+include inverse in
+/-- A completed mark with a specified retained ordinal belongs to the graph of the whole
+column. Selecting that ordinal for forward reconstruction leaves the graph and its height
+unchanged. The ordinal is recovered using the retention tests at the source cursor. -/
+theorem complete_mark_ordinal_iff
+    (capacity : ℕ) (keep : Context m → ℕ → ℕ → ℕ → Bool)
+    (q : KeptVisitInput) (x y i : ℕ) (forward : Bool)
+    (query : root.query = some q) (group : q.producingGroup < groups q.budget)
+    (same : keep (root.withOrdinal i) x = keep root x) :
+    let select (owner : Context m) (x : ℕ) := owner.query.bind fun r =>
+      TerminalFrame.resolveKept m p.walk capacity N r.budget
+        (keep owner x) r.producingGroup r.ordinal
+    let g := retainedGraph p rounds N root left back F a (scopedKeptOrdinal p.walk capacity N keep)
+    let height := 2 * TerminalFrame.stackClock p rounds N root [] + 3
+    let marked (k : Node K) := (x, k) ∈ g.marks forward height (y, .motion (.complete [])) ∧
+      retainedOrdinal m p.walk capacity N q k (keep root x) = some i
+    ((∃ o u v token,
+      ResolvesOrigin F a p rounds N left select (root.withOrdinal i) x o u v token ∧
+        TerminalFrame.completionEndpoint p rounds N (root.withOrdinal i) o.stack v = some y) ↔
+      ∃ k, marked k) ∧ (∀ k l, marked k → marked l → k = l) := by
+  intro select g height marked
+  have original := existsUnique_complete_mark_iff p rounds N (root.withOrdinal i) left back
+    F a inverse capacity keep x y forward
+  dsimp only at original
+  rw [retainedGraph_withOrdinal, TerminalFrame.stackClock_nil_withOrdinal] at original
+  let selected (k : Node K) :=
+    (x, k) ∈ g.marks forward height (y, .motion (.complete [])) ∧
+      retainedAddress k = select (root.withOrdinal i) x
+  have classify (k) : selected k ↔ marked k := by
+    apply and_congr_right
+    intro mark
+    obtain ⟨_, o, ts, rflAddr, _, len, _⟩ :=
+      (mem_complete_marks p rounds N root left back F a inverse
+        (scopedKeptOrdinal p.walk capacity N keep) forward y _).mp mark
+    have hnode := congrArg Prod.snd rflAddr
+    have address : retainedAddress k = some (o.stack.reverse.headD o.leaf) :=
+      (congrArg retainedAddress hnode).trans (retainedAddress_atSource len)
+    have classify := retainedOrdinal_eq_some_iff m p.walk capacity N q k
+      (keep root x) i group address
+    have resolve : select (root.withOrdinal i) x =
+        TerminalFrame.resolveKept m p.walk capacity N q.budget (keep root x) q.producingGroup i := by
+      simp only [select, Context.query_withOrdinal, query, Option.map_some, Option.bind_some, same]
+    rw [resolve, address]
+    exact eq_comm.trans classify.symm
+  have unique (k l) (hk : marked k) (hl : marked l) : k = l := by
+    obtain ⟨hm, ha⟩ := (classify k).mpr hk
+    obtain ⟨hn, hb⟩ := (classify l).mpr hl
+    have sameGraph := retainedGraph_withOrdinal p rounds N root i left back F a
+      (scopedKeptOrdinal p.walk capacity N keep)
+    have sameHeight := TerminalFrame.stackClock_nil_withOrdinal p rounds N root i
+    have result := eq_complete_marks_of_selectedAddress p rounds N (root.withOrdinal i)
+      left back F a inverse capacity keep forward (by rw [sameGraph, sameHeight]; exact hm)
+      ha (by rw [sameGraph, sameHeight]; exact hn) hb
+    exact congrArg Prod.snd result
+  have equivalence := original.trans (existsUnique_congr classify)
+  refine ⟨?_, unique⟩
+  exact equivalence.trans ⟨ExistsUnique.exists, fun ⟨k, hk⟩ =>
+    ⟨k, hk, fun l hl => unique l k hl hk⟩⟩
+
+open Classical Cslib.StreamArithmetic in
+include inverse in
+/-- Count a rounded score bucket on the common retained graph. Exposure is checked
+at the ordinal recovered from each completed mark. The forward port contract fixes
+the endpoint of that ordinal and yields exactly one mark per counted source. -/
+theorem scored_marks_length_of_ports {I : Type}
+    (capacity : ℕ) (keep : Context m → ℕ → ℕ → ℕ → Bool)
+    (q : KeptVisitInput) (query : root.query = some q)
+    (group : q.producingGroup < groups q.budget)
+    (same : ∀ i x, keep (root.withOrdinal i) x = keep root x)
+    (read : Node K → ℕ → ℕ → Dig) (place : ℕ) (forward : Bool) (word y : ℕ)
+    (sources : Finset I) (cursor : I ↪ ℕ) (digits : I → ℕ → Dig)
+    (exposed : ℕ → ℕ → Bool) (lookup : ℕ → ℕ → Option ℕ) :
+    let select (owner : Context m) (x : ℕ) := owner.query.bind fun r =>
+      TerminalFrame.resolveKept m p.walk capacity N r.budget
+        (keep owner x) r.producingGroup r.ordinal
+    let ordinal := scopedKeptOrdinal p.walk capacity N keep
+    let height := 2 * TerminalFrame.stackClock p rounds N root [] + 3
+    let index (x : ℕ) (k : Node K) := retainedOrdinal m p.walk capacity N q k (keep root x)
+    let accepts (x : ℕ × Node K) := (index x.1 x.2).any (exposed x.1)
+    let motion := (graph p rounds N root left back F a).guardSteps
+      (exposedSourceGuard p rounds N root ordinal accepts)
+    (∀ x i, exposed x i → ∃ j ∈ sources, x = cursor j) →
+    (∀ x i, exposed x i → (lookup x i = some y ↔
+      ∃ o u v token,
+        ResolvesOrigin F a p rounds N left select (root.withOrdinal i) x o u v token ∧
+          TerminalFrame.completionEndpoint p rounds N (root.withOrdinal i) o.stack v = some y)) →
+    (∀ j ∈ sources, ∀ k i, index (cursor j) k = some i → exposed (cursor j) i →
+      lookup (cursor j) i = some y → read k (cursor j) = digits j) →
+    (∀ j ∈ sources, scoreWord (digits j) place = word →
+      ∃! i, exposed (cursor j) i ∧ lookup (cursor j) i = some y) →
+    ((ScoreTerminalTour.tour motion place read).marks forward (height + (2 * (place + 5) + 2))
+      ((word, y), .motion (.motion (.complete [])))).length =
+      (sources.filter fun j => scoreWord (digits j) place = word).card := by
+  intro select ordinal height index accepts motion hsource hlookup hread hunique
+  let g := retainedGraph p rounds N root left back F a ordinal
+  let finish := (y, Node.motion (K := K) (.complete []))
+  let legal := Legal (K := K) p rounds N F.dIn root
+  let starts (j : I) (k : Node K) := (cursor j, k) ∈ motion.marks forward height finish
+  have classified (x : ℕ) (k : Node K) :
+      accepts (x, k) = true ↔ ∃ i, index x k = some i ∧ exposed x i := by
+    change (index x k).any (exposed x) = true ↔ _
+    cases index x k <;> simp
+  have marks (x : ℕ) (k : Node K) :
+      (x, k) ∈ motion.marks forward height finish ↔
+        (x, k) ∈ g.marks forward height finish ∧ ∃ i, index x k = some i ∧ exposed x i := by
+    have filtered := marks_exposedSourceGuard p rounds N root left back F a ordinal
+      accepts forward height y
+    change motion.marks forward height finish = (g.marks forward height finish).filter accepts
+      at filtered
+    rw [filtered, List.mem_filter, classified]
+  have sound := Tour.Sound.guardSteps (graph p rounds N root left back F a)
+    (graph_sound p rounds N root left back F a inverse)
+    (exposedSourceGuard p rounds N root ordinal accepts)
+  have below := Tour.Below.guardSteps (graph p rounds N root left back F a)
+    (exposedSourceGuard p rounds N root ordinal accepts)
+    (complete_below p rounds N root left back F a y)
+  have site : legal finish.2 := legal_complete_nil p rounds N F.dIn root
+  have port (x i : ℕ) (expose : exposed x i) :
+      (lookup x i = some y ↔
+        ∃ k, (x, k) ∈ g.marks forward height finish ∧ index x k = some i) ∧
+      (∀ k l, (x, k) ∈ g.marks forward height finish ∧ index x k = some i →
+        (x, l) ∈ g.marks forward height finish ∧ index x l = some i → k = l) := by
+    obtain ⟨equiv, unique⟩ := complete_mark_ordinal_iff p rounds N root left back
+      F a inverse capacity keep q x y i forward query group (same i x)
+    exact ⟨(hlookup x i expose).trans equiv, unique⟩
+  refine ScoreTerminalTour.marks_sourceBucket_length_of_starts motion place read sound
+    site trivial below sources starts cursor digits (fun _ _ => True) ?_ (fun _ _ _ => trivial)
+    ?_ ?_ forward
+  · intro x k
+    constructor
+    · rintro ⟨valid, _, marked, reach, _⟩
+      have mem : (x, k) ∈ motion.marks forward height finish :=
+        sound.mem_marks_of_reach valid trivial marked reach below
+      obtain ⟨_, i, _, expose⟩ := (marks x k).mp mem
+      obtain ⟨j, member, rfl⟩ := hsource x i expose
+      exact ⟨j, member, rfl, mem⟩
+    · rintro ⟨j, _, rfl, mem⟩
+      obtain ⟨marked, valid, _, reach⟩ := sound.mem_marks site trivial mem
+      exact ⟨valid, trivial, marked, reach, trivial⟩
+  · intro j k member start
+    obtain ⟨mem, i, recovered, expose⟩ := (marks (cursor j) k).mp start
+    exact hread j member k i recovered expose
+      ((port (cursor j) i expose).1.mpr ⟨k, mem, recovered⟩)
+  · intro j member hw
+    obtain ⟨i, ⟨expose, endpoint⟩, unique⟩ := hunique j member hw
+    obtain ⟨k, mem, recovered⟩ := (port (cursor j) i expose).1.mp endpoint
+    refine ⟨k, (marks (cursor j) k).mpr ⟨mem, i, recovered, expose⟩, ?_⟩
+    intro l start
+    obtain ⟨mem', r, recovered', expose'⟩ := (marks (cursor j) l).mp start
+    obtain rfl := unique r ⟨expose', (port (cursor j) r expose').1.mpr ⟨l, mem', recovered'⟩⟩
+    exact (port (cursor j) r expose').2 l k ⟨mem', recovered'⟩ ⟨mem, recovered⟩
+
+
 /-- Classify a fully recovered source by the ordinal of its outermost descriptor in the
 final retained row. Incomplete source nodes reject without starting the ordinal scan. -/
 def retainedSourceProc (m walk capacity N K : ℕ) :
@@ -16694,6 +16862,45 @@ noncomputable def scoredTallyProc :
       hinit (ScoreWordTour.budget_controlParams hplace hplaceBound hcap)
       hN hdepth henv hgroup hkind)
 
+/-- The scored tally uses the same view and frame encoding with guarded edges.
+It returns the capped count of the guarded score bucket and restores the word and cursor. -/
+theorem scoredTally_guarded_runsTo (t : Par) (accept : ℕ × Node K → Bool) (word y : ℕ) :
+    let k := scoredTallyProc F a p rounds N K depth init moves read place cap
+      hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind
+    let guarded := (motionFamily t).guardSteps accept
+    let scored := ScoreTerminalTour.tour guarded (place t) (read t)
+    let height := 2 * TerminalFrame.stackClock p rounds N (init t) [] + 3 + (2 * (place t + 5) + 2)
+    k.RunsTo t (ScoreTerminalTour.reply guarded (place t) (read t) (transitionReply guarded))
+      (k.start t, none) (word, y)
+      (some (.inl (min (cap t) (scored.marks true height ((word, y), .motion sink)).length)),
+        (word, y)) := by
+  intro k guarded scored height
+  let family (u : Par) := (motionFamily u).guardSteps accept
+  obtain ⟨C, hC⟩ := motion_register_bounds (m := m) (K := K) p rounds N F
+  have hb := hC (hgroup t) a (moves t).left (moves t).back
+  let B := C * (TerminalFrame.stackClock p rounds N (init t) [] + 1)
+  have hn := fun k hk => (hb k hk).1
+  have hi := fun k hk => (hb k hk).2
+  have hview := scoredView_inSpace p rounds N F a K depth init moves read place cap
+    hinit (ScoreWordTour.budget_controlParams hplace hplaceBound hcap) hN hdepth henv hgroup hkind
+  have sound := Tour.Sound.guardSteps (motionFamily t)
+    (graph_sound p rounds N (init t) (moves t).left (moves t).back F a
+      (moves t).left_eq_some_iff) accept
+  have below := Tour.Below.guardSteps (motionFamily t) accept
+    (complete_below p rounds N (init t) (moves t).left (moves t).back F a y)
+  have stop : guarded.step (y, sink) = none := by
+    change (if accept (y, sink) then none else none) = _
+    rw [ite_self]
+  exact ScoreTerminalTour.tallyProc_runsTo (encK := encNode K) (encI := encCandidate K)
+    family read place cap (fun t => Legal p rounds N F.dIn (init t)) (fun _ => sink)
+    hcap (budget_const sink) hview sound
+    (transitionReply_oracle p rounds N (init t) (moves t).left (moves t).back F a guarded rfl)
+    (show Legal p rounds N F.dIn (init t) sink from ⟨init t, rfl⟩) trivial below stop
+    (fun _ hf => ScoreTerminalTour.frame_length_le guarded (place t) (read t)
+      (encNode K) (encCandidate K) hf B B hn hi)
+
+
+
 /-- The scored source tally returns the capped bucket count and restores the shared word and
 cursor. Its marks are exactly the recovered starts with the queried rounded word. -/
 theorem scoredTally_runsTo (t : Par) (word y : ℕ) :
@@ -16706,22 +16913,9 @@ theorem scoredTally_runsTo (t : Par) (word y : ℕ) :
       (k.start t, none) (word, y)
       (some (.inl (min (cap t) (scored.marks true height ((word, y), .motion sink)).length)),
         (word, y)) := by
-  obtain ⟨C, hC⟩ := motion_register_bounds (m := m) (K := K) p rounds N F
-  have hb := hC (hgroup t) a (moves t).left (moves t).back
-  let B := C * (TerminalFrame.stackClock p rounds N (init t) [] + 1)
-  have hn := fun k hk => (hb k hk).1
-  have hi := fun k hk => (hb k hk).2
-  have hview := scoredView_inSpace p rounds N F a K depth init moves read place cap
-    hinit (ScoreWordTour.budget_controlParams hplace hplaceBound hcap) hN hdepth henv hgroup hkind
-  exact ScoreTerminalTour.tallyProc_runsTo (encK := encNode K) (encI := encCandidate K)
-    motionFamily read place cap (fun t => Legal p rounds N F.dIn (init t)) (fun _ => sink)
-    hcap (budget_const sink) hview
-    (graph_sound p rounds N (init t) (moves t).left (moves t).back F a (moves t).left_eq_some_iff)
-    (graph_oracle p rounds N (init t) (moves t).left (moves t).back F a)
-    (show Legal p rounds N F.dIn (init t) sink from ⟨init t, rfl⟩) trivial
-    (complete_below p rounds N (init t) (moves t).left (moves t).back F a y) rfl
-    (fun _ hf => ScoreTerminalTour.frame_length_le (motionFamily t) (place t) (read t)
-      (encNode K) (encCandidate K) hf B B hn hi)
+  have run := scoredTally_guarded_runsTo F a p rounds N K depth init moves read place cap
+    hinit hplace hplaceBound hcap hN hdepth henv hgroup hkind t (fun _ => true) word y
+  simpa only [Tour.guardSteps_true, oracle] using run
 
 end ScoredTally
 
