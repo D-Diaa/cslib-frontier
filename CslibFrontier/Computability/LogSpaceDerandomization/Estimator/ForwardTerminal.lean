@@ -9257,6 +9257,26 @@ def sourcePart : Node K → Option (ExactOrigin × List (Option (Fin K)))
 private theorem sourcePart_atSource (o : ExactOrigin) (ts : List (Option (Fin K))) :
     sourcePart (atSource o ts) = some (o, ts) := by cases ts <;> rfl
 
+/-- An empty recovered trail uses the underlying motion node. -/
+@[expose] def Query.Normalized : Query K → Prop
+  | .nop => True
+  | .step k | .pre k _ => ∀ o, k ≠ .source o []
+
+private theorem eq_atSource_of_sourcePart {k : Node K} {o : ExactOrigin}
+    {ts : List (Option (Fin K))} (h : sourcePart k = some (o, ts))
+    (normalized : ∀ o, k ≠ .source o []) :
+    k = atSource o ts := by
+  cases k with
+  | motion k =>
+    cases k with
+    | source => cases h; rfl
+    | arrived | complete => cases h
+  | source o trail =>
+    cases h
+    cases ts with
+    | nil => exact (normalized _ rfl).elim
+    | cons => rfl
+
 /-- A recovered prefix has positive length and uses only enclosing records of a legal
 exact origin. The empty prefix is represented by the underlying motion node. -/
 def Legal (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m) : Node K → Prop
@@ -9554,6 +9574,24 @@ private theorem pre_motion {x y : ℕ} {k l : TerminalTour.Node} {i : TerminalTo
 variable (inverse : ∀ row x y i, left row x = some (i, y) ↔ back row i y = some x)
 
 include inverse in
+/-- An entry inverse that successfully recovers a cursor also certifies its
+rollback. The exact leaf of the origin plays no role in this entry edge. -/
+theorem step_of_entryPre {x y : ℕ} {k l : Node K} {i : Option (Fin K)}
+    (normalized : (Query.pre k (.entry i)).Normalized)
+    (h : (G).pre (y, k) (.entry i) = some (x, l)) :
+    (G).step (x, l) = some (y, k) := by
+  change (sourcePart k).bind (fun (o, ts) =>
+    (recover p rounds N root back o ts.length i y).map
+      (fun z => (z, Node.source o (i :: ts)))) = _ at h
+  obtain ⟨⟨o, ts⟩, ht, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨z, hz, he⟩ := Option.map_eq_some_iff.mp h
+  cases he
+  rw [eq_atSource_of_sourcePart ht normalized]
+  change (enter p rounds N root left o ts.length i x).map (fun y => (y, atSource o ts)) = _
+  rw [(enter_eq_some_iff_recover p rounds N root left back inverse).mpr hz]
+  rfl
+
+include inverse in
 private theorem pre_spec {x y : ℕ} {k l : Node K} {i : Candidate K}
     (hk : LegalSource k) (hi : i ∈ (G).cands k) (h : (G).pre (y, k) i = some (x, l)) :
     LegalSource l ∧ (G).step (x, l) = some (y, k) ∧ (G).idx l = i := by
@@ -9581,10 +9619,11 @@ private theorem pre_spec {x y : ℕ} {k l : Node K} {i : Candidate K}
     obtain ⟨rfl, ho⟩ := sourcePart_legal p rounds N root F hk ht
     have hc := recover_bound p rounds N root back hz
     refine ⟨⟨ho, List.cons_ne_nil _ _, Nat.succ_le_of_lt hc⟩, ?_, rfl⟩
-    have henter := (enter_eq_some_iff_recover p rounds N root left back inverse).mpr hz
-    change (enter p rounds N root left o ts.length i x).map (fun y => (y, atSource o ts)) = _
-    rw [henter]
-    rfl
+    apply step_of_entryPre p rounds N root left back F a inverse
+    · intro origin
+      cases ts <;> simp [atSource]
+    · rw [entryPre_atSource p rounds N root left back F a, hz]
+      rfl
 
 include inverse in
 private theorem step_spec {x y : ℕ} {k l : Node K}
@@ -11207,6 +11246,13 @@ def returnStackQuery (r : SourceRecord K) (older : List (SourceRecord K)) : Quer
   let origin : ExactOrigin := ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩
   .pre (atSource origin []) (.entry r.incoming)
 
+/-- The selected return uses the underlying motion node for the empty recovered prefix. -/
+theorem returnStackQuery_eq (r : SourceRecord K) (older : List (SourceRecord K)) :
+    returnStackQuery r older =
+      .pre (.motion (.source ⟨r.terminal :: older.map SourceRecord.terminal, ⟨0, 0⟩⟩))
+        (.entry r.incoming) := by
+  simp only [returnStackQuery, atSource]
+
 /-- The inverse query can rebuild the terminal addresses with linear workspace
 in the encoded pending history. -/
 theorem returnStackQuery_inSpace (K : ℕ) :
@@ -11243,6 +11289,12 @@ needed to replay its owner. The new record is at offset zero. -/
 def scopedEntryQuery (f : TerminalFrame) (older : List TerminalFrame)
     (token : Option (Fin K)) : Query K :=
   .step (atSource ⟨f :: older, ⟨0, 0⟩⟩ [token])
+
+/-- The selected forward step carries the newly chosen token as its recovered prefix. -/
+theorem scopedEntryQuery_eq (f : TerminalFrame) (older : List TerminalFrame)
+    (token : Option (Fin K)) :
+    scopedEntryQuery f older token = .step (.source ⟨f :: older, ⟨0, 0⟩⟩ [token]) := by
+  simp only [scopedEntryQuery, atSource]
 
 /-- Frame the selected record before the list of enclosing records, innermost first. -/
 abbrev encScopedEntryInput := encPair encTerminalFrame (encList encTerminalFrame)
@@ -11935,6 +11987,27 @@ of the live cursor. -/
   | .step k => some k
   | .pre k i => predecessorSource k i
 
+/-- A normalized request cannot send an empty recovered prefix to the guard. -/
+theorem guardedSource_ne_empty {q : Query K} (normalized : q.Normalized)
+    {k : Node K} (h : guardedSource q = some k) (o : ExactOrigin) :
+    k ≠ .source o [] := by
+  rintro rfl
+  cases q with
+  | nop => cases h
+  | step k =>
+    obtain rfl := Option.some.inj h
+    exact normalized o rfl
+  | pre k i =>
+    cases i with
+    | entry i =>
+      cases k with
+      | source => cases h
+      | motion k => cases k <;> cases h
+    | motion i =>
+      cases k with
+      | source => cases h
+      | motion k => cases k <;> cases i <;> cases h
+
 private theorem predecessorSource_inSpace (K : ℕ) :
     let input := encPair (encNode K) (encCandidate K)
     ComputableInSpace (fun x => predecessorSource x.1 x.2) input (encOption (encNode K))
@@ -12161,11 +12234,12 @@ def retainedAddress (k : Node K) : Option TerminalFrame :=
   (sourcePart k).elim none fun (o, ts) =>
     if ts.length = o.stack.length then some (o.stack.reverse.headD o.leaf) else none
 
-/-- A legal recovered outer source needs the exposure test. Other nodes
-use their replayed child ordinal decision. -/
-theorem exposedSourceGuard_eq_retainedAddress (p : EstimatorParams) (rounds N ports : ℕ)
+/-- A recovered outer source needs the exposure test. Inner nodes use their
+replayed child ordinal decision, including malformed requests that replay rejects. -/
+theorem exposedSourceGuard_eq_retainedAddress (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) (read : Context m → TerminalFrame → ℕ → Option ℕ)
-    (exposed : ℕ × Node K → Bool) (x : ℕ) (k : Node K) (legal : Legal p rounds N ports root k) :
+    (exposed : ℕ × Node K → Bool) (x : ℕ) (k : Node K)
+    (normalized : (retainedAddress k).isSome = true → ∀ o, k ≠ .source o []) :
     exposedSourceGuard p rounds N root read exposed (x, k) =
       if (retainedAddress k).isSome then exposed (x, k)
       else matchesChild p rounds N root read (x, k) := by
@@ -12181,7 +12255,7 @@ theorem exposedSourceGuard_eq_retainedAddress (p : EstimatorParams) (rounds N po
       cases k with
       | source origin trail =>
         cases trail with
-        | nil => exact (legal.2.1 rfl).elim
+        | nil => exact (normalized outer origin rfl).elim
         | cons i trail =>
           have len : trail.length + 1 = origin.stack.length := by
             simpa [retainedAddress, sourcePart] using outer
@@ -13335,12 +13409,9 @@ def pairedAddress : Query K → Option (PairedAddress K)
     some ⟨o, ts.length, false, i⟩
   | _ => none
 
-/-- At a legal predecessor node, a paired address determines one of the
-canonical source entry queries used by the paired-motion procedure. -/
-theorem pairedAddress_source_query (p : EstimatorParams) (rounds N ports : ℕ)
-    (root : Context m) {q : Query K} {addr : PairedAddress K}
-    (found : pairedAddress q = some addr)
-    (legal : ∀ k candidate, q = .pre k candidate → Legal p rounds N ports root k) :
+/-- A paired address determines a canonical entry or inverse query. -/
+theorem pairedAddress_source_query {q : Query K} {addr : PairedAddress K}
+    (found : pairedAddress q = some addr) (normalized : q.Normalized) :
     ∃ (origin : ExactOrigin) (trail : List (Option (Fin K))) (incoming : Fin K) (forward : Bool),
       q = if forward then .step (.source origin (some incoming :: trail))
         else .pre (atSource origin trail) (.entry (some incoming)) := by
@@ -13357,7 +13428,6 @@ theorem pairedAddress_source_query (p : EstimatorParams) (rounds N ports : ℕ)
         | none => cases found
         | some incoming => exact ⟨origin, trail, incoming, true, rfl⟩
   | pre node candidate =>
-    have nodeLegal := legal node candidate rfl
     cases candidate with
     | motion i => cases found
     | entry port =>
@@ -13367,7 +13437,7 @@ theorem pairedAddress_source_query (p : EstimatorParams) (rounds N ports : ℕ)
         cases node with
         | source origin trail =>
           cases trail with
-          | nil => exact (nodeLegal.2.1 rfl).elim
+          | nil => exact (normalized origin rfl).elim
           | cons head tail => exact ⟨origin, head :: tail, incoming, false, rfl⟩
         | motion k =>
           cases k <;> first | exact ⟨_, [], incoming, false, rfl⟩ | cases found

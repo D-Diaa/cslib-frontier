@@ -320,12 +320,12 @@ theorem runsTo_exposed {α : Type} {enc : α ↪ List Bool} {m K : ℕ}
     (q : Query K) (x : ℕ) :
     let g := graph p rounds N root M.left M.back F a
     let accept := exposedSourceGuard p rounds N root read exposed
-    (match q with
-    | .pre k i => Legal p rounds N F.dIn root k ∧ i ∈ g.cands k
-    | _ => True) →
+    q.Normalized →
+    (∀ k i, q = .pre k (.motion i) → Legal p rounds N F.dIn root k ∧
+      Candidate.motion i ∈ g.cands k) →
     (rawProc K).RunsTo q (oracle g accept q) ((rawProc K).start q, none) x
       (transitionReply (g.guardSteps accept) q x) := by
-  intro g accept hlegal
+  intro g accept normalized legalMotion
   apply RawProc.RunsTo.comap (k := controller K) (guardedPlan_inSpace K)
   change (controller K).RunsTo (guardedPlan q) (oracle g accept q)
     ((controller K).start (guardedPlan q), none) x _
@@ -372,9 +372,15 @@ theorem runsTo_exposed {α : Type} {enc : α ↪ List Bool} {m K : ℕ}
       · rw [guardedPlan, hs]
         have hg : oracle g accept (.pre k i) .guard t = (.inl (accept (t, l)), t) := by
           simp [oracle, guardedSource, hs]
-        have hsound := graph_sound p rounds N root M.left M.back F a M.left_eq_some_iff
-        have hback : g.step (t, l) = some (x, k) :=
-          (hsound.step_eq hlegal.1 trivial hlegal.2 hp).1
+        have hback : g.step (t, l) = some (x, k) := by
+          cases i with
+          | entry i =>
+            exact step_of_entryPre p rounds N root M.left M.back F a M.left_eq_some_iff
+              normalized hp
+          | motion i =>
+            have legal := legalMotion k i rfl
+            have sound := graph_sound p rounds N root M.left M.back F a M.left_eq_some_iff
+            exact (sound.step_eq legal.1 trivial legal.2 hp).1
         have hu : (oracle g accept (.pre k i) .undo t).2 = x := by
           simp [oracle, motionQuery, guardedPlan, hs, transitionReply_def, hback]
         have hresult : ((some (t, l)).filter accept).elim (none, x)

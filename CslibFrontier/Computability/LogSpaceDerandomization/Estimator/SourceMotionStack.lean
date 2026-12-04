@@ -2995,8 +2995,9 @@ private theorem forwardSelection_motion_charge :
         let trail := selected.toList ++ par.1.records.map SourceRecord.terminal
         (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
           C * ((encList encTerminalFrame trail).length + 1) ∧
-        ∀ {addr : PairedAddress K}, pairedAddress q = some addr →
-          ∃ f, selected = some f ∧ addr.origin.stack.drop addr.offset = trail := by
+        (∀ {addr : PairedAddress K}, pairedAddress q = some addr →
+          ∃ f, selected = some f ∧ addr.origin.stack.drop addr.offset = trail) ∧
+        q.Normalized ∧ (∀ k i, q ≠ .pre k (.motion i)) := by
   intro k
   obtain ⟨C, charge⟩ := scopedSelectedEntryProc_saves K
   let overhead := 5 + 2 * (encQuery K (Query.nop : Query K)).length
@@ -3005,7 +3006,7 @@ private theorem forwardSelection_motion_charge :
   obtain ⟨selected, resolved, idle | active⟩ :=
     forwardSelection_motion_save (m := m) p N rowCall hcall rowReply hreply saved
   · obtain ⟨rfl, rfl⟩ := idle
-    refine ⟨selected, ?_, ?_, by simp [pairedAddress_nop]⟩
+    refine ⟨selected, ?_, ?_, by simp [pairedAddress_nop], trivial, by simp⟩
     · intro f member
       exact selectionAddress_res p N rowCall hcall rowReply hreply
         ((Option.mem_def.mp member).symm ▸ resolved)
@@ -3035,12 +3036,12 @@ private theorem forwardSelection_motion_charge :
       rw [Nat.mul_succ] at base
       omega
   · obtain ⟨found, frame, rfl, rfl, localSave⟩ := active
-    refine ⟨some found, ?_, ?_, ?_⟩
+    obtain ⟨route, size⟩ := charge localSave
+    refine ⟨some found, ?_, ?_, ?_, ?_⟩
     · intro f member
       obtain rfl := Option.some.inj (Option.mem_def.mp member)
       exact selectionAddress_res p N rowCall hcall rowReply hreply resolved
-    · obtain ⟨_, size⟩ := charge localSave
-      let trail := found :: par.1.records.map SourceRecord.terminal
+    · let trail := found :: par.1.records.map SourceRecord.terminal
       let bits := (encList encTerminalFrame trail).length
       have siteLen :
           (encScopedEntryInput (found, par.1.records.map SourceRecord.terminal)).length = bits := by
@@ -3064,7 +3065,6 @@ private theorem forwardSelection_motion_charge :
       have fixed : 5 ≤ overhead := Nat.le_add_right ..
       omega
     · intro addr address
-      obtain ⟨route, _⟩ := charge localSave
       refine ⟨found, rfl, ?_⟩
       rcases route with rfl | ⟨token, rfl⟩
       · rw [pairedAddress_nop] at address
@@ -3075,6 +3075,9 @@ private theorem forwardSelection_motion_charge :
         | some token =>
           cases address
           rfl
+    · rcases route with rfl | ⟨token, rfl⟩
+      · exact ⟨trivial, by simp⟩
+      · simp [scopedEntryQuery_eq, Query.Normalized]
 
 private theorem forwardSelection_motion_size :
     let k := forwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
@@ -3089,7 +3092,7 @@ private theorem forwardSelection_motion_size :
   obtain ⟨C, charge⟩ := forwardSelection_motion_charge (m := m) p N rowCall hcall rowReply hreply
   refine ⟨C, ?_⟩
   intro par z q addr address saved
-  obtain ⟨selected, _, size, routed⟩ := charge saved
+  obtain ⟨selected, _, size, routed, _⟩ := charge saved
   obtain ⟨found, rfl, trail⟩ := routed address
   exact ⟨found, trail, trail.symm ▸ size⟩
 
@@ -3743,8 +3746,9 @@ private theorem backwardSelection_motion_charge :
       let trail := (record :: older).map SourceRecord.terminal
       (k.enc z).length + 2 * (encQuery K q).length + 1 ≤
           C * ((encList encTerminalFrame trail).length + 1) ∧
-        ∀ {addr : PairedAddress K}, pairedAddress q = some addr →
-          addr.origin.stack.drop addr.offset = trail := by
+        (∀ {addr : PairedAddress K}, pairedAddress q = some addr →
+          addr.origin.stack.drop addr.offset = trail) ∧
+        q.Normalized ∧ (∀ k i, q ≠ .pre k (.motion i)) := by
   intro k
   obtain ⟨C, charge⟩ := inverseMotionQuery_size K
   let overhead := 13 + 2 * (encQuery K (Query.nop : Query K)).length
@@ -3762,7 +3766,7 @@ private theorem backwardSelection_motion_charge :
     obtain ⟨idle | ⟨r, forward, guess, rfl⟩, frameSize⟩ :=
       backwardSelection_motion_save (m := m) p N rowCall hcall rowReply hreply par saved
     · subst q
-      refine ⟨?_, by simp [pairedAddress_nop]⟩
+      refine ⟨?_, by simp [pairedAddress_nop], trivial, by simp⟩
       change (k.enc z).length ≤ 12 at frameSize
       have pay := Nat.le_mul_of_pos_right (2 * C + overhead)
         (Nat.succ_pos (encList encTerminalFrame trail).length)
@@ -3772,7 +3776,7 @@ private theorem backwardSelection_motion_charge :
       omega
     · have same := Sum.inr.inj (guess.symm.trans expected)
       subst r
-      constructor
+      refine ⟨?_, ?_, ?_⟩
       · change (k.enc z).length ≤ 12 at frameSize
         have size := charge par forward record guess
         rw [history] at size
@@ -3797,6 +3801,8 @@ private theorem backwardSelection_motion_charge :
               scopedEntryQuery_pairedAddress, List.map_cons] using address
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp chosen
         rfl
+      · cases forward <;> simp [InverseSelection.motionQuery, guess, Query.Normalized,
+          scopedEntryQuery_eq, returnStackQuery_eq]
 
 private theorem backwardSelection_motion_size :
     let k := backwardSelectionOnStack (m := m) (K := K) p N rowCall hcall rowReply hreply
@@ -3813,7 +3819,7 @@ private theorem backwardSelection_motion_size :
     (m := m) p rounds N rowCall hcall rowReply hreply
   refine ⟨C, ?_⟩
   intro initial record older token z q addr address saved
-  obtain ⟨size, routed⟩ := charge saved
+  obtain ⟨size, routed, _⟩ := charge saved
   have trail := routed address
   exact ⟨trail, trail.symm ▸ size⟩
 
@@ -7947,13 +7953,11 @@ private theorem routeCallback_request (q : Query K) (r : Request) :
     cases hp : ((motionQuery q r).bind pairedAddress).isSome <;>
     cases r <;> simp [routeCallback, chooseCallback, Callback.request, ho, hp]
 
-/-- The guarded move and undo tags carry exactly the canonical paired
-source query at legal predecessor nodes. -/
-theorem routeCallback_paired_query {m K : ℕ}
-    (p : EstimatorParams) (rounds N ports : ℕ) (root : Context m)
+/-- The guarded move and undo tags carry the canonical paired source query. -/
+theorem routeCallback_paired_query {K : ℕ}
     (q : Query K) (r : GuardedMotion.Request) (rollback : Bool)
     (tag : routeCallback q r = if rollback then .undo else .move)
-    (legal : ∀ k candidate, q = .pre k candidate → SourceTour.Legal p rounds N ports root k) :
+    (normalized : q.Normalized) :
     ∃ (origin : ExactOrigin) (trail : List (Option (Fin K))) (incoming : Fin K) (forward : Bool),
       motionQuery q (if rollback then .undo else .move) =
         some (if forward then .step (.source origin (some incoming :: trail))
@@ -7967,27 +7971,28 @@ theorem routeCallback_paired_query {m K : ℕ}
       ↓reduceIte] at tag ⊢ <;> split at tag <;> first | assumption | cases tag
   obtain ⟨addr, found⟩ := Option.isSome_iff_exists.mp paired
   obtain ⟨query, hquery, address⟩ := Option.bind_eq_some_iff.mp found
-  have legalQuery (k : Node K) (candidate : Candidate K)
-      (same : query = .pre k candidate) : SourceTour.Legal p rounds N ports root k := by
-    have original : motionQuery q r = some (.pre k candidate) := same ▸ hquery
-    apply legal k candidate
+  have normalQuery : query.Normalized := by
     cases r with
-    | guard => cases original
-    | move => exact Option.some.inj original
+    | guard => cases hquery
+    | move => exact (Option.some.inj hquery) ▸ normalized
     | undo =>
-      change (guardedPlan q).2.map Query.step = _ at original
-      cases h : (guardedPlan q).2 <;> simp [h] at original
+      cases q with
+      | nop | step => cases hquery
+      | pre k i =>
+        change (guardedSource (.pre k i)).map Query.step = some query at hquery
+        obtain ⟨source, picked, rfl⟩ := Option.map_eq_some_iff.mp hquery
+        exact guardedSource_ne_empty normalized picked
   obtain ⟨origin, trail, incoming, forward, form⟩ :=
-    pairedAddress_source_query p rounds N ports root address legalQuery
+    pairedAddress_source_query address normalQuery
   exact ⟨origin, trail, incoming, forward, request ▸ (hquery.trans (congrArg some form))⟩
 
-/-- At legal sources the routed guard's Boolean is exactly the corresponding
-exposure or child-ordinal test at the live cursor. -/
-theorem routeCallback_guard_answer {m K : ℕ} (p : EstimatorParams) (rounds N ports : ℕ)
+/-- The routed guard evaluates exposure at a normalized outer source and
+the child ordinal at an inner source. -/
+theorem routeCallback_guard_answer {m K : ℕ} (p : EstimatorParams) (rounds N : ℕ)
     (root : Context m) (q : Query K) (outer : Bool)
     (read : Context m → TerminalFrame → ℕ → Option ℕ) (exposed : ℕ × Node K → Bool) (x : ℕ)
     (route : routeCallback q .guard = if outer then .exposure else .guard)
-    (legal : ∀ k, guardedSource q = some k → SourceTour.Legal p rounds N ports root k) :
+    (normalized : outer = true → q.Normalized) :
     (guardedSource q).any (fun k => exposedSourceGuard p rounds N root read exposed (x, k)) =
       (guardedSource q).any (fun k => if outer then exposed (x, k)
         else matchesChild p rounds N root read (x, k)) := by
@@ -8001,8 +8006,9 @@ theorem routeCallback_guard_answer {m K : ℕ} (p : EstimatorParams) (rounds N p
     have marked : (retainedAddress k).isSome = outer := by
       cases outer <;> cases h : (retainedAddress k).isSome <;> simp [h] at decision ⊢
     simp only [Option.any_some,
-      exposedSourceGuard_eq_retainedAddress p rounds N ports root read exposed x k
-        (legal k hsource), marked]
+      exposedSourceGuard_eq_retainedAddress p rounds N root read exposed x k
+        (fun outerSource => guardedSource_ne_empty
+          (normalized (marked.symm.trans outerSource)) hsource), marked]
 
 /-- The guarded entry follows the local motion controller with finite callback tags. -/
 theorem guarded_runsTo (q : Query K) (waiting : List (sys).Frame) (a : α)
@@ -12023,6 +12029,7 @@ private theorem terminalEvaluator_selection_motion_charge :
       (P.proc (selectorKind direction)).Saves (P.par ((ask, frame :: waiting), a)) z motion →
       ((P.encFrame frame).length + (P.encFrame fs).length + 2 + 2 * (etq motion).length ≤
         2 * (etq entry).length + C * ((root.query.getD ⟨0, 0, 0⟩).budget + 1)) ∧
+      (q.Normalized ∧ (∀ k i, q ≠ .pre k (.motion i))) ∧
       (q ≠ .nop → (direction = true ∧ ∃ state, request = .step (.select state)) ∨
         (direction = false ∧ ∃ record older token,
           request = .back (.select (.entered record older)) (.select token))) := by
@@ -12095,7 +12102,10 @@ private theorem terminalEvaluator_selection_motion_charge :
     obtain rfl : request = .inr (.inl q) := (Sum.inl.inj tag).symm
     obtain ⟨idle, hl⟩ := backwardSelection_exact_motion p rounds N
       ordinalCall hrowCall ordinalReply hrowReply transition
-    refine ⟨?_, fun moving => (moving idle).elim⟩
+    refine ⟨?_, ?_, fun moving => (moving idle).elim⟩
+    swap
+    · subst q
+      exact ⟨trivial, by simp⟩
     subst q
     change (raw.enc z).length ≤ 12 at hl
     have charged := hE hc
@@ -12131,7 +12141,6 @@ private theorem terminalEvaluator_selection_motion_charge :
       omega
     change _ ≤ _ + E * (clock + 1) at charged
     omega
-  refine ⟨?_, fun _ => route⟩
   let reserve := coeff * (clock + 1)
   have trailBound (state : State K) (legal : TerminalFrame.Replays p rounds N root
       (state.records.map SourceRecord.terminal)) (selected : Option TerminalFrame)
@@ -12206,13 +12215,16 @@ private theorem terminalEvaluator_selection_motion_charge :
         ((P.encFrame fs).length + 1 + 2 * (etq motion).length) ≤
       2 * (etq entry).length + (A + selectorCoeff + (2 * Nat.card P.κ + 13)) * reserve at paid
     omega
-  suffices bound : (P.encFrame frame).length + (P.encFrame fs).length + 2 +
+  suffices result : ((P.encFrame frame).length + (P.encFrame fs).length + 2 +
       2 * (etq motion).length ≤ 2 * (etq entry).length +
-        (A + selectorCoeff + (2 * Nat.card P.κ + 13)) * reserve by
+        (A + selectorCoeff + (2 * Nat.card P.κ + 13)) * reserve) ∧
+      q.Normalized ∧ (∀ k i, q ≠ .pre k (.motion i)) by
+    obtain ⟨bound, queryShape⟩ := result
     have paid : (P.encFrame frame).length + (P.encFrame fs).length + 2 +
         2 * (etq motion).length ≤ 2 * (etq entry).length + ordinaryCost * (clock + 1) := by
       simpa only [reserve, ordinaryCost, Nat.mul_assoc] using bound
-    exact paid.trans (Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.le_add_right ..)) _)
+    exact ⟨paid.trans (Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.le_add_right ..)) _),
+      queryShape, fun _ => route⟩
   rcases route with ⟨rfl, state, rfl⟩ | ⟨rfl, record, older, token, rfl⟩
   · obtain ⟨legal, contourSize⟩ := hA (state := state) hc (.inl rfl)
     let raw := forwardSelectionOnStack (m := m) (K := K) p N
@@ -12221,9 +12233,9 @@ private theorem terminalEvaluator_selection_motion_charge :
         raw.Saves (state, state.selectionQuery p rounds N root) z call ∧
         motion = .inl call := hs
     obtain rfl : call = .inr (.inl q) := (Sum.inl.inj tag).symm
-    obtain ⟨selected, found, size, _⟩ := hF transfer
+    obtain ⟨selected, found, size, _, queryShape⟩ := hF transfer
     have allowed := size.trans (Nat.mul_le_mul_right _ (Nat.le_add_right Fwd Bwd))
-    exact combine state selected found legal contourSize allowed
+    exact ⟨combine state selected found legal contourSize allowed, queryShape⟩
   · let state : State K := .entered record older
     obtain ⟨legal, contourSize⟩ := hA (state := state) hc (.inr ⟨token, rfl⟩)
     let raw := backwardSelectionOnStack (m := m) (K := K) p N
@@ -12232,9 +12244,9 @@ private theorem terminalEvaluator_selection_motion_charge :
         raw.Saves (inverseSelectionAt p rounds N root
           (.back (.select state) (.select token))) z call ∧ motion = .inl call := hs
     obtain rfl : call = .inr (.inl q) := (Sum.inl.inj tag).symm
-    obtain ⟨size, _⟩ := hB (initial := root) (token := token) transfer
+    obtain ⟨size, _, queryShape⟩ := hB (initial := root) (token := token) transfer
     have allowed := size.trans (Nat.mul_le_mul_right _ (Nat.le_add_left Bwd Fwd))
-    exact combine state none (by simp) legal contourSize allowed
+    exact ⟨combine state none (by simp) legal contourSize allowed, queryShape⟩
 
 /-- The selected product's clock drop pays for the contour and selector, as
 well as the fixed extra cost of the guarded callback chain. Inverse rollback
@@ -12984,16 +12996,17 @@ theorem scoredTerminal_guarded_graph_runsTo (q : Query K) (waiting : List (score
     let entry : scoreTerminalCall := .inl (.inr (.inl q))
     let params := sysHere.par ((entry, waiting), a)
     let proc := sysHere.proc (scoreLift scoreGuard)
-    (match q with
-    | .pre k i => SourceTour.Legal p rounds N F.dIn root k ∧ i ∈ graph.cands k
-    | _ => True) →
+    q.Normalized →
+    (∀ k i, q = .pre k (.motion i) → SourceTour.Legal p rounds N F.dIn root k ∧
+      Candidate.motion i ∈ graph.cands k) →
     (∀ r s, oracle (.inl (.inr (.inr (routeCallback q r)))) s =
       (guardedOracle (Q := scoreRequest) model (.inr (.inr (routeCallback q r))) s).map
         Sum.inl id) →
     proc.RunsTo params oracle (proc.start params, none) (word, cursor, memory)
       (result.map (Sum.inl ∘ motionReply) (word, ·, memory)) := by
-  intro root graph accept result model sysHere entry params proc legal answers
-  have scalar := GuardedMotion.runsTo_exposed p rounds N root M F a read exposed q cursor legal
+  intro root graph accept result model sysHere entry params proc normalized legal answers
+  have scalar := GuardedMotion.runsTo_exposed p rounds N root M F a read exposed q cursor
+    normalized legal
   have lifted := scalar.mapState (mapped := model) (fun x => (word, x, memory)) (fun _ _ => rfl)
   exact scoredTerminal_guarded_runsTo ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision
@@ -13573,7 +13586,6 @@ theorem scoredTerminal_childGuard_calls :
       let read r live := (model (.inr (.inl r)) live).map OrdinalStack.decodeOrdinal id
       let oracle := scoredTerminalOrdinalOracle (e := e) (K := K) model
       fg.1 = .inl (.inr (.inl q)) → routeCallback q .guard = .guard →
-      (∀ source, guardedSource q = some source → SourceTour.Legal p rounds N F.dIn root source) →
       root.ValidEnvironment → root.ValidGroup → root.KindBound rounds depth →
       (∀ source f owner row, guardedSource q = some source →
         childOrdinalCheck p rounds N root source = .inr (f, owner) → owner.query = some row →
@@ -13619,14 +13631,15 @@ theorem scoredTerminal_childGuard_calls :
     p rounds N depth hN hdepth classify θ b precision
   refine ⟨A, ?_⟩
   intro q waiting a fg ordinal exposed model word cursor memory budget W need AnswerOk
-    root s pass entry params proc read oracle guardTag route legal henv hgroup hkind answers
+    root s pass entry params proc read oracle guardTag route henv hgroup hkind answers
     entryBound budgetBound stateBound ok pay children
   have site : params.1.motionSite = some (root, q) :=
     scoredTerminal_ordinal_guard_site ec e F base rowContext hcontext forward
       p rounds N depth hN hdepth classify θ b precision q false waiting a fg guardTag
   have passEq : pass = (guardedSource q).any
       (fun source => matchesChild p rounds N root ordinal (cursor, source)) :=
-    routeCallback_guard_answer p rounds N F.dIn root q false ordinal exposed cursor route legal
+    routeCallback_guard_answer p rounds N root q false ordinal exposed cursor route
+      (fun impossible => Bool.noConfusion impossible)
   have run : ((childOrdinalProc m p.walk capacity N).script
       (childOrdinalSite p rounds N depth params.1.motionSite)).run read s = (pass, s) := by
     rw [site, passEq]
@@ -13684,7 +13697,7 @@ theorem scoredTerminal_exposure_calls (hθ : 0 ≤ θ) :
       let oracle := scoredTerminalOrdinalOracle (e := e) (K := K) model
       fg.1 = .inl (.inr (.inl q)) → routeCallback q .guard = .exposure →
       root.query = some row → guardedSource q = some node →
-      SourceTour.Legal p rounds N F.dIn root node →
+      q.Normalized →
       exposed (cursor, node) =
         retainedExposure m p.walk capacity N row node classify θ b precision keep x pos →
       (∀ r, model (.inr (.inl r)) s =
@@ -13730,10 +13743,8 @@ theorem scoredTerminal_exposure_calls (hθ : 0 ≤ θ) :
     scoredTerminal_ordinal_guard_site ec e F base rowContext hcontext forward
       p rounds N depth hN hdepth classify θ b precision q true waiting a fg guardTag
   have passEq : pass = exposed (cursor, node) := by
-    have answer := routeCallback_guard_answer p rounds N F.dIn root q true ordinal exposed cursor
-      route (fun k found => by
-        have same : k = node := Option.some.inj (found.symm.trans hsource)
-        rwa [same])
+    have answer := routeCallback_guard_answer p rounds N root q true ordinal exposed cursor
+      route (fun _ => legal)
     simpa only [pass, hsource, Option.any_some, ↓reduceIte] using answer
   have routed := routedRetainedExposureProc_runsTo m p.walk capacity N row node classify hθ
     b precision s keep x pos model group idle first rank
@@ -14723,7 +14734,7 @@ private theorem scoredTerminal_paired_source_run
     fg.1 = .inl (.inr (.inl q)) →
     (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
     routeCallback q r = (if rollback then .undo else .move) →
-    (∀ k candidate, q = .pre k candidate → SourceTour.Legal p rounds N F.dIn root k) →
+    q.Normalized →
     (∀ tag w x mem, model (.inl (productCall tag)) (w, x, mem) =
       (pairedReply p rounds N M (pairedRequest p rounds N root request) tag x).map
         (Sum.inl ∘ productReply) (w, ·, mem)) →
@@ -14732,7 +14743,7 @@ private theorem scoredTerminal_paired_source_run
         (result.map (Sum.inl ∘ motionReply) (word, ·, memory)) := by
   intro P sysHere root request entry params proc result guardTag fixed route legal hmodel
   obtain ⟨origin, ports, incoming, direction, shape⟩ :=
-    routeCallback_paired_query p rounds N F.dIn root q r rollback route legal
+    routeCallback_paired_query q r rollback route legal
   let canonical : Query K := if direction then .step (.source origin (some incoming :: ports))
     else .pre (atSource origin ports) (.entry (some incoming))
   have requestEq : request = canonical :=
@@ -14786,7 +14797,7 @@ theorem scoredTerminal_paired_graph_calls
       fg.1 = .inl (.inr (.inl q)) →
       (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
       routeCallback q r = (if rollback then .undo else .move) →
-      (∀ k candidate, q = .pre k candidate → SourceTour.Legal p rounds N F.dIn root k) →
+      q.Normalized →
       (sysHere.encFrame (entry, none)).length ≤ W → B + coeff * clock ≤ W →
       (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live →
       AnswerOk (.inl (motionReply graph.1)) →
@@ -14898,7 +14909,7 @@ private theorem scoredTerminal_guarded_callback_calls (q : Query K) (r : Guarded
       (w, x, mem)).map (Sum.inl : StackReply scoreBaseReply K → scoreTerminalReply) id
     fg.1 = .inl (.inr (.inl q)) →
     (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
-    (∀ k candidate, q = .pre k candidate → SourceTour.Legal p rounds N F.dIn root k) →
+    q.Normalized →
     (sysHere.encFrame (next, none)).length ≤ W →
     ((encMotionState ec) (w, x, mem)).length ≤ W → AnswerOk tagged.1 →
     (∀ rollback : Bool,
@@ -14954,7 +14965,7 @@ private theorem scoredTerminal_guarded_callback_calls (q : Query K) (r : Guarded
       change (if rollback then GuardedMotion.Request.undo else .move) ≠ .guard
       cases rollback <;> simp
     obtain ⟨origin, trail, port, direction, shape⟩ :=
-      routeCallback_paired_query p rounds N F.dIn root q r rollback route legal
+      routeCallback_paired_query q r rollback route legal
     let request := (motionQuery q motion).getD .nop
     have picked : motionQuery q r = some request := by
       rw [requestEq]
@@ -15065,9 +15076,9 @@ theorem scoredTerminal_guarded_graph_calls
       let tagged r (s : ℕ × ℕ × C) :=
         (guardedOracle (Q := scoreRequest) model (.inr (.inr (routeCallback q r))) s).map
           (Sum.inl : StackReply scoreBaseReply K → scoreTerminalReply) id
-      (match q with
-      | .pre k i => SourceTour.Legal p rounds N F.dIn root k ∧ i ∈ graph.cands k
-      | _ => True) →
+      q.Normalized →
+      (∀ k i, q = .pre k (.motion i) → SourceTour.Legal p rounds N F.dIn root k ∧
+        Candidate.motion i ∈ graph.cands k) →
       (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
       (sysHere.encFrame (entry, none)).length ≤ W → allowance ≤ W →
       (∀ s, Inv s → ((encMotionState ec) s).length ≤ W) → Inv live →
@@ -15110,14 +15121,14 @@ theorem scoredTerminal_guarded_graph_calls
     forward p rounds N depth hN hdepth classify θ b precision scopeReplay
   refine ⟨G, B, D, ?_⟩
   intro coeff fixedCost degree M hzero q waiting a read exposed word cursor memory W Inv AnswerOk
-    root graph accept result model entry clock fuel allowance live tagged legal fixed entryBound
-    budgetBound stateBound inv ok replyFits productFits contours ordinal
+    root graph accept result model entry clock fuel allowance live tagged normalized legal fixed
+    entryBound budgetBound stateBound inv ok replyFits productFits contours ordinal
   let oracle : scoreTerminalCall → (ℕ × ℕ × C) → scoreTerminalReply × ℕ × ℕ × C :=
     fun request s => request.elim (fun t =>
       (guardedOracle (Q := scoreRequest) model t s).map Sum.inl id) (fun _ => (.inr none, s))
   have run := scoredTerminal_guarded_graph_runsTo ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision q waiting a M read exposed
-    oracle word cursor memory legal (fun _ _ => rfl)
+    oracle word cursor memory normalized legal (fun _ _ => rfl)
   refine guardCalls q waiting a oracle live _ fuel W Inv AnswerOk
     run entryBound budgetBound stateBound inv ok ?_
   intro z r s next _ frameBound childBound hs
@@ -15125,20 +15136,16 @@ theorem scoredTerminal_guarded_graph_calls
   let fg : sysHere.Frame := (entry, some ⟨scoreLift scoreGuard, z⟩)
   obtain ⟨after, answerOk⟩ := replyFits r (w, x, mem) hs
   refine ⟨after, ?_⟩
-  have legalPre (k : Node K) (i : Candidate K) (eq : q = .pre k i) :
-      SourceTour.Legal p rounds N F.dIn root k := by
-    rw [eq] at legal
-    exact legal.1
   refine scoredTerminal_guarded_callback_calls ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision q r waiting a fg M read exposed w x mem
-    W (2 * (scoreTerminalEnc next).length + fuel) AnswerOk rfl fixed legalPre
+    W (2 * (scoreTerminalEnc next).length + fuel) AnswerOk rfl fixed normalized
     frameBound (stateBound _ hs) answerOk ?_ ?_
   · intro rollback phase request out route picked phaseBound accepted
     have room : B + coeff * clock ≤ W := by
       have baseFuel : B + coeff * clock ≤ fuel := Nat.le_add_right _ _
       exact baseFuel.trans ((Nat.le_add_left _ _).trans budgetBound)
     refine (pairCalls coeff degree M hzero q r rollback waiting a fg w x mem W Inv AnswerOk
-      rfl fixed route legalPre phaseBound room stateBound hs accepted ?_ ?_).weaken_budget
+      rfl fixed route normalized phaseBound room stateBound hs accepted ?_ ?_).weaken_budget
       ((Nat.le_add_right _ _).trans (Nat.le_add_left _ _))
     · intro tag w' x' mem' good
       exact productFits r request tag w' x' mem' picked good
@@ -15340,6 +15347,7 @@ theorem scoredTerminal_contour_selector_charge :
       ((sysHere.encFrame fc).length + (sysHere.encFrame fs).length + 2 +
         2 * (scoreTerminalEnc motion).length ≤
           2 * (scoreTerminalEnc entry).length + C * ((root.query.getD ⟨0, 0, 0⟩).budget + 1)) ∧
+      (q.Normalized ∧ (∀ k i, q ≠ .pre k (.motion i))) ∧
       (q ≠ .nop → (direction = true ∧ ∃ state, req = .step (.select state)) ∨
         (direction = false ∧ ∃ record older token,
           req = .back (.select (.entered record older)) (.select token))) := by
@@ -15665,7 +15673,7 @@ theorem scoredTerminal_contour_paired_graph_calls
       (sysHere.proc (scoreLift scoreGuard)).Saves
         (sysHere.par ((motion, fs :: fc :: waiting), a)) zg phase →
       routeCallback q r = (if rollback then .undo else .move) →
-      (∀ k candidate, q = .pre k candidate → SourceTour.Legal p rounds N F.dIn root k) →
+      q.Normalized →
       (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
       2 * (scoreTerminalEnc entry).length + coeff * clock ≤ budget →
       spent + B ≤ budget → budget ≤ W →
@@ -15825,9 +15833,9 @@ theorem scoredTerminal_contour_guarded_graph_calls
         (sysHere.par ((entry, waiting), a)) f ask →
       (sysHere.proc (scoreControl (.selector direction))).Saves
         (sysHere.par ((ask, fc :: waiting), a)) z motion →
-      (match q with
-      | .pre k i => SourceTour.Legal p rounds N F.dIn root k ∧ i ∈ graph.cands k
-      | _ => True) →
+      q.Normalized →
+      (∀ k i, q = .pre k (.motion i) → SourceTour.Legal p rounds N F.dIn root k ∧
+        Candidate.motion i ∈ graph.cands k) →
       (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
       2 * (scoreTerminalEnc entry).length + coeff * clock ≤ budget →
       spent + (2 * (scoreTerminalEnc motion).length + G) + B ≤ budget → budget ≤ W →
@@ -15875,7 +15883,7 @@ theorem scoredTerminal_contour_guarded_graph_calls
   refine ⟨D, B, G, ?_⟩
   intro coeff degree M hzero cmd waiting a req direction q f z read exposed word cursor memory
     budget W Inv AnswerOk entry ask motion fc fs history root clock spent graph
-    accept result live model tagged route hc hs legal fixed room branchRoom budgetRoom
+    accept result live model tagged route hc hs normalized legal fixed room branchRoom budgetRoom
     entryBound stateBound inv ok replyFits productFits contours ordinal
   have fixedInner : (P.par ((.inr (.inl .idle), history), a)).contour.1 =
       scoreRoot history a := fixed
@@ -15884,11 +15892,7 @@ theorem scoredTerminal_contour_guarded_graph_calls
       (guardedOracle (Q := scoreRequest) model t s).map Sum.inl id) (fun _ => (.inr none, s))
   have run := scoredTerminal_guarded_graph_runsTo ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision q history a M read exposed
-    oracle word cursor memory legal (fun _ _ => rfl)
-  have legalPre (k : Node K) (i : Candidate K) (eq : q = .pre k i) :
-      SourceTour.Legal p rounds N F.dIn root k := by
-    rw [eq] at legal
-    exact legal.1
+    oracle word cursor memory normalized legal (fun _ _ => rfl)
   refine scoredTerminal_calls_at_remaining_budget ec e F base rowContext hcontext forward
     p rounds N depth hN hdepth classify θ b precision motion history a (scoreLift scoreGuard)
     oracle live _ (budget - spent) W Inv AnswerOk rfl run entryBound
@@ -15916,7 +15920,7 @@ theorem scoredTerminal_contour_guarded_graph_calls
     rw [Nat.sub_sub]
     refine scoredTerminal_guarded_callback_calls ec e F base rowContext hcontext forward
       p rounds N depth hN hdepth classify θ b precision q r history a fg M read exposed w x mem
-      W remaining AnswerOk rfl fixedInner legalPre frameBound (stateBound _ good) accepted ?_ ?_
+      W remaining AnswerOk rfl fixedInner normalized frameBound (stateBound _ good) accepted ?_ ?_
     · intro rollback phase request out branch picked phaseBound phaseOk
       let proc := sysHere.proc (scoreLift scoreGuard)
       let params := sysHere.par ((motion, history), a)
@@ -15929,8 +15933,8 @@ theorem scoredTerminal_contour_guarded_graph_calls
         dsimp only [spent] at branchRoom
         omega
       have ran := paired coeff degree M hzero (waiting := waiting) (q := q)
-        (rollback := rollback) r w x mem budget W Inv AnswerOk route hc hs phaseSave branch legalPre
-        fixed room phaseRoom budgetRoom phaseBound stateBound good phaseOk
+        (rollback := rollback) r w x mem budget W Inv AnswerOk route hc hs phaseSave branch
+        normalized fixed room phaseRoom budgetRoom phaseBound stateBound good phaseOk
         (fun tag w x mem ready => productFits r request tag w x mem picked ready) contours
       have sameBudget : remaining = budget -
           ((sysHere.encFrame fc).length + (sysHere.encFrame fs).length +
@@ -17262,7 +17266,6 @@ theorem scoredTerminalShared_childGuard_calls :
         2 * (OrdinalStack.encRequest capacity (.inr (.inl (some addr)))).length +
           G * group.slack + D * (rate * group.slack)
       source.1 = .inl (.inr (.inl q)) → routeCallback q .guard = .guard →
-      (∀ node, guardedSource q = some node → SourceTour.Legal p rounds N F.dIn root node) →
       root.ValidEnvironment → root.ValidGroup → root.KindBound rounds depth →
       (∀ f owner row, site = .inr (f, owner) → owner.query = some row →
         ordinal owner f cursor =
@@ -17302,7 +17305,7 @@ theorem scoredTerminalShared_childGuard_calls :
   refine ⟨A, G, D, B, ?_⟩
   intro a X hX AnswerOk admit replay activeGroup q source waiting keep rate ordinal
     exposed word cursor memory budget W root clock site selected entry state pass frameBudget
-    lowerReply groupCharge sourceTag route legal henv hgroup hkind ownOrdinal
+    lowerReply groupCharge sourceTag route henv hgroup hkind ownOrdinal
     entryBound budgetBound live liveBound fits ok admitted budgetMin probes
   let model (request : OrdinalStack.Request capacity) (s : ℕ × ℕ × VertexMemory) :
       OrdinalStack.Reply capacity × ℕ × ℕ × VertexMemory :=
@@ -17324,7 +17327,7 @@ theorem scoredTerminalShared_childGuard_calls :
     rw [hsite, Sum.elim_inr]
     exact hrow
   refine runGuard q waiting a source ordinal exposed model word cursor memory budget W
-    allowance AnswerOk sourceTag route legal henv hgroup hkind ?_
+    allowance AnswerOk sourceTag route henv hgroup hkind ?_
     entryBound budgetBound liveBound ok ?_ ?_
   · intro node f owner row picked check hrow
     have hsite : site = .inr (f, owner) :=
@@ -17819,7 +17822,7 @@ theorem scoredTerminalShared_exposure_calls (hθ : 0 ≤ θ) :
       let arithBudget := rate * (row.budget + 1)
       source.1 = .inl (.inr (.inl q)) → routeCallback q .guard = .exposure →
       root.query = some row → guardedSource q = some node →
-      SourceTour.Legal p rounds N F.dIn root node →
+      q.Normalized →
       exposed (cursor, node) =
         retainedExposure m p.walk capacity N row node classify θ b precision keep x pos →
       (∀ r, model (.inr (.inl r)) s =
@@ -18118,9 +18121,6 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
         (sysHere.par ((contour, waiting), a)) f ask →
       (sysHere.proc (control (.selector direction))).Saves
         (sysHere.par ((ask, fc :: waiting), a)) z entry →
-      (match q with
-      | .pre k i => SourceTour.Legal p rounds N F.dIn root k ∧ i ∈ graph.cands k
-      | _ => True) →
       (P.par ((.inr (.inl .idle), waiting), a)).contour.1 = root →
       2 * (sharedGraphEnc contour).length + contourRate * (clock + 1) ≤ budget → budget ≤ W →
       (sysHere.encFrame (entry, none)).length ≤ W →
@@ -18142,8 +18142,6 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
           trail (((childReq, none), none), (w, x, mem))
           (2 * (sharedGraphEnc childReq).length + coeff * child.row.clock)
           (.inr out.1, w, out.2, mem) AnswerOk) →
-      (routeCallback q .guard = .guard →
-        ∀ node, guardedSource q = some node → SourceTour.Legal p rounds N F.dIn root node) →
       (∀ (source : sysHere.Frame) w x mem, routeCallback q .guard = .guard →
         source.1 = entry → Inv (w, x, mem) →
         let site := childOrdinalSite p rounds N depth (some (root, q))
@@ -18192,7 +18190,6 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
         let frameBudget := max ((sharedOrdinal).encFrame (.inr (.inl none), none)).length
           (S * (X.W + 1))
         root.query = some row ∧ guardedSource q = some node ∧
-        SourceTour.Legal p rounds N F.dIn root node ∧
         exposed (x, node) =
           retainedExposure m p.walk capacity N row node classify θ b precision
             (keep x) digits pos ∧
@@ -18265,15 +18262,16 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
   intro coeff rate exposureCost checkRate contourRate degree ι a X hX AnswerOk admit activeGroup
     M hzero cmd waiting req direction q f z keep read exposed word cursor memory budget W Inv
     root graph accept result model entry clock checkBudget contour ask control fc fs history spent
-    allowance live tagged selector hc hs legal fixed reserve budgetRoom entryBound
-    stateBound inv ok replyFits productFits contours innerLegal innerReady exposureReady
+    allowance live tagged selector hc hs fixed reserve budgetRoom entryBound
+    stateBound inv ok replyFits productFits contours innerReady exposureReady
   have room : 2 * (sharedGraphEnc contour).length + coeff * clock ≤ budget :=
     (Nat.add_le_add_left (Nat.mul_le_mul (Nat.le_max_left ..) (Nat.le_succ _)) _).trans reserve
+  have dispatch : sysHere.kind ask = some (control (.selector direction)) := by
+    rcases selector with ⟨rfl, state, rfl⟩ | ⟨rfl, record, older, token, rfl⟩ <;> rfl
+  obtain ⟨paid, ⟨normalized, noExact⟩, _⟩ := chargeSelector dispatch hc hs
   have branchRoom : spent + allowance + max B checkBudget ≤ budget := by
-    have dispatch : sysHere.kind ask = some (control (.selector direction)) := by
-      rcases selector with ⟨rfl, state, rfl⟩ | ⟨rfl, record, older, token, rfl⟩ <;> rfl
-    have paid : spent + 2 * (sharedGraphEnc entry).length ≤
-        2 * (sharedGraphEnc contour).length + C * (clock + 1) := (chargeSelector dispatch hc hs).1
+    change spent + 2 * (sharedGraphEnc entry).length ≤
+      2 * (sharedGraphEnc contour).length + C * (clock + 1) at paid
     have fixedCharge : G ≤ G * (clock + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
     have branchCharge : max B checkBudget ≤ max B checkRate * (clock + 1) := by
       apply max_le
@@ -18293,7 +18291,8 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
   have checkRoom : spent + allowance + checkBudget ≤ budget :=
     (Nat.add_le_add_left (Nat.le_max_right ..) _).trans branchRoom
   refine graphRun coeff degree M hzero (q := q) read exposed word cursor memory budget W Inv
-    AnswerOk selector hc hs legal fixed room pairedRoom budgetRoom entryBound stateBound inv ok
+    AnswerOk selector hc hs normalized (fun k i eq => (noExact k i eq).elim)
+    fixed room pairedRoom budgetRoom entryBound stateBound inv ok
     replyFits productFits (fun child trail w x mem invChild context pos drop =>
       contours child trail w x mem invChild pos drop context) ?_
   intro outer fg w x mem tag next pass remaining route sourceTag good paid accepted callbackFrame
@@ -18314,7 +18313,6 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
       (Nat.mul_le_mul (Nat.le_max_left ..) (Nat.le_succ _)).trans enoughChecks
     have run := guardRun a X hX admit replay activeGroup q fg history (keep x) rate read exposed
       w x mem _ W sourceTag routeInner
-      (by rw [fixedInner]; exact innerLegal routeInner)
       (by rw [fixedInner]; exact env.1) (by rw [fixedInner]; exact env.2.1)
       (by rw [fixedInner]; exact env.2.2)
       (by rw [fixedInner]; exact exactOrdinal)
@@ -18326,7 +18324,7 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
     rw [fixedInner] at run
     exact run
   · have routeOuter : routeCallback q .guard = .exposure := route
-    obtain ⟨row, node, digits, pos, replies, rowQuery, picked, exposedLegal, exactExposure,
+    obtain ⟨row, node, digits, pos, replies, rowQuery, picked, exactExposure,
       group, idle, first, rank, liveInv, groupFits, arithFits, allowedReplies, probes, arith⟩ :=
       exposureReady fg w x mem routeOuter sourceTag good
     have rowClock : row.budget = clock := by
@@ -18336,7 +18334,7 @@ theorem scoredTerminalShared_contour_guarded_graph_calls (hθ : 0 ≤ θ)
       exact (Nat.mul_le_mul_right _ (Nat.le_max_right ..)).trans enoughChecks
     have run := exposureRun a X hX admit replay activeGroup q fg history row node (keep x) rate
       digits pos read exposed replies w x mem _ W sourceTag routeOuter
-      (by rw [fixedInner]; exact rowQuery) picked (by rw [fixedInner]; exact exposedLegal)
+      (by rw [fixedInner]; exact rowQuery) picked normalized
       exactExposure
       group idle first rank callbackFrame fitsCallback liveInv (stateBound _ good)
       groupFits arithFits (by rw [fixedInner]; exact accepted) allowedReplies charged probes arith
@@ -18530,7 +18528,7 @@ theorem scoredTerminalShared_contour_graph_calls :
       change (owner.query.getD ⟨0, 0, 0⟩).budget ≤ clock at drop
       rwa [Context.query_of_row rowEq, Option.getD_some, ← clockEq] at drop
     · intro f q next hs savedSize
-      obtain ⟨bound, motionShape⟩ := chargeMotion (q := q) dispatch hSave hs
+      obtain ⟨bound, _, motionShape⟩ := chargeMotion (q := q) dispatch hSave hs
       have paid : (sysHere.encFrame fc).length + savedSize + 1 +
           2 * (sharedGraphEnc next).length ≤
             2 * (sharedGraphEnc entry).length + U * (clock + 1) := by
