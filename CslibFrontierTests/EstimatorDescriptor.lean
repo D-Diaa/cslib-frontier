@@ -1668,6 +1668,7 @@ example :
 open ForwardTerminal Cslib.Probability in
 -- Two product descents reduce the clock from seven to three and then to one.
 -- Replaying an entered outer record follows its right child, where the second product rejects.
+-- The retained ordinal uses the replayed owner and the live cursor.
 example :
     let p : EstimatorParams := { params with walk := 0 }
     let hdim : 1 ≤ 4 := by decide
@@ -1702,7 +1703,12 @@ example :
     let two : List (SourceTour.PairedStack.Request 3) := [.inr .left, .inl q']
     let innerEntry : SourceTour.Query 3 := SourceTour.scopedEntryQuery
       ⟨1, D.toNat 2 2⟩ outer.stack (some 2)
-    let right := (TerminalFrame.replay p 3 2 root outer.stack).bind Context.row
+    let owner := TerminalFrame.replay p 3 2 root outer.stack
+    let right := owner.bind Context.row
+    let keep (c : Context 3) (x _group i : ℕ) :=
+      (c.query.any fun q => q.budget == 3) && x == 5 && i == 0
+    let ordinal := SourceTour.scopedKeptOrdinal p.walk 3 2 keep
+    let earlier : TerminalFrame := ⟨groups 3 - 1, 0⟩
     let rightBin := right.any fun r => match r.task.kind with
       | .bin => r.query.budget == 3
       | _ => false
@@ -1710,8 +1716,12 @@ example :
       clock one = some 3 ∧ clock two = none ∧ clock (two ++ one) = some 1 ∧
       clock [.inr .left, .inl innerEntry] = none ∧
       (replay [.inr .source, .inl q]).isNone = true ∧
-      (replay [.inl q, .inl q]).isNone = true := by
-  decide
+      (replay [.inl q, .inl q]).isNone = true ∧
+      ordinal root ⟨0, 0⟩ 5 = none ∧
+      owner.bind (fun c => ordinal c earlier 5) = some 0 ∧
+      owner.bind (fun c => ordinal c earlier 4) = none ∧
+      owner.bind (fun c => ordinal c ⟨7, 0⟩ 5) = none := by
+  decide +kernel
 
 open ForwardTerminal Cslib.Complexity Cslib.Encoding Turing.MultiTapeTM
   Turing.MultiTapeTM.ComputableInSpace in

@@ -180,9 +180,7 @@ theorem existsUnique_complete_mark_of_retainedLookup
     {x y : ℕ} (h : lookup call x = some y) (columnOrdinal : ℕ) (forward : Bool) :
     let owner : Context concreteParams.m := ⟨P, p.roof, some (Row.ofCall call)⟩
     let q := (Row.ofCall call).query
-    let ordinal (parent : Context concreteParams.m) (f : TerminalFrame) (source : ℕ) :=
-      parent.query.bind fun q => TerminalFrame.keptOrdinal concreteParams.m p.walk
-        concreteParams.K N q.budget (keep parent source) q.producingGroup f
+    let ordinal := SourceTour.scopedKeptOrdinal p.walk concreteParams.K N keep
     let root := owner.withOrdinal columnOrdinal
     let g := SourceTour.retainedGraph p concreteParams.k N root left back F a ordinal
     ∃! k : SourceTour.Node K,
@@ -215,9 +213,7 @@ theorem retainedLookup_eq_of_complete_mark
     let X := descriptorCandidateRow Q p τ M (fun {j} hj => hcover j (hj.trans_le hM)) σ x
       (keep owner x.val)
     let n := compatibleCapacity concreteParams.K (groups M)
-    let ordinal (parent : Context concreteParams.m) (descriptor : TerminalFrame) (source : ℕ) :=
-      parent.query.bind fun q => TerminalFrame.keptOrdinal concreteParams.m p.walk
-        concreteParams.K N q.budget (keep parent source) q.producingGroup descriptor
+    let ordinal := SourceTour.scopedKeptOrdinal p.walk concreteParams.K N keep
     let g := SourceTour.retainedGraph p concreteParams.k N root left back F a ordinal
     (∀ j < groups M, X.Tests n (fun _ => concreteParams.K)
       (dyadicFloor p.η (groups M)) (clampRange b M) j) →
@@ -279,9 +275,7 @@ theorem marks_retainedAuxiliary_scoreBucket
       ∃ x ∈ sources, s = x.val ∧
         RowAccessClass.auxiliary.Admits concreteParams.θ (entry x y) (rank x) ∧
         ∃ i, selects x i k
-    let ordinal (parent : Context concreteParams.m) (f : TerminalFrame) (s : ℕ) :=
-      parent.query.bind fun q => TerminalFrame.keptOrdinal concreteParams.m p.walk
-        concreteParams.K N q.budget (keep parent s) q.producingGroup f
+    let ordinal := SourceTour.scopedKeptOrdinal p.walk concreteParams.K N keep
     let g := SourceTour.retainedGraph p concreteParams.k N root left back F a ordinal
     let height := 2 * TerminalFrame.stackClock p concreteParams.k N root [] + 3
     let state (x : ZMod P) := taskClampedState p (F.hierarchyBase concreteParams a) E M b τ σ x

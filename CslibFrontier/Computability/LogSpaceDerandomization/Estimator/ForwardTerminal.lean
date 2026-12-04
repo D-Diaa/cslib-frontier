@@ -1916,16 +1916,14 @@ theorem resolveKept_eq_some_iff {j o : ℕ} {f : TerminalFrame} :
         exact ⟨.inl c, (keptRouteAt_eq_old m walk K N M keep).mpr ho,
           Option.map_eq_some_iff.mpr ⟨⟨lag, i⟩, ih.mpr hc, rfl⟩⟩
 
-/-- Every resolved address is enumerated by the terminal graph for that row. -/
-theorem resolveKept_mem_candidates {q : KeptVisitInput} {f : TerminalFrame}
-    (h : resolveKept m walk K N q.budget keep q.producingGroup q.ordinal = some f) :
+private theorem keptOrdinal_mem_candidates {q : KeptVisitInput} {f : TerminalFrame} {o : ℕ}
+    (h : keptOrdinal m walk K N q.budget keep q.producingGroup f = some o) :
     f ∈ candidates m walk N q := by
   rw [mem_candidates]
-  have hi := (resolveKept_eq_some_iff m walk K N q.budget keep).mp h
   suffices ∀ j (a : TerminalFrame) o, keptOrdinal m walk K N q.budget keep j a = some o →
       a.groupLag ≤ j ∧
         a.descriptor < descCount m walk N (dyadicSlack (groups q.budget) (j - a.groupLag)) by
-    exact this _ _ _ hi
+    exact this _ _ _ h
   intro j
   induction j with
   | zero =>
@@ -1941,6 +1939,23 @@ theorem resolveKept_mem_candidates {q : KeptVisitInput} {f : TerminalFrame}
       obtain ⟨c, hc, _⟩ := ho
       obtain ⟨hl, hi⟩ := ih _ c hc
       exact ⟨Nat.succ_le_succ hl, by simpa only [Nat.succ_sub_succ_eq_sub] using hi⟩
+
+/-- Every resolved address is enumerated by the terminal graph for that row. -/
+theorem resolveKept_mem_candidates {q : KeptVisitInput} {f : TerminalFrame}
+    (h : resolveKept m walk K N q.budget keep q.producingGroup q.ordinal = some f) :
+    f ∈ candidates m walk N q :=
+  keptOrdinal_mem_candidates m walk K N keep
+    ((resolveKept_eq_some_iff m walk K N q.budget keep).mp h)
+
+/-- The earlier descriptor has no retained ordinal if its lag exceeds the produced groups. -/
+private theorem keptOrdinal_eq_none_of_groupLag_gt {q : KeptVisitInput} {f : TerminalFrame}
+    (hlag : q.producingGroup < f.groupLag) :
+    keptOrdinal m walk K N q.budget keep q.producingGroup f = none := by
+  cases h : keptOrdinal m walk K N q.budget keep q.producingGroup f with
+  | none => rfl
+  | some o =>
+    exact (Nat.not_le_of_lt hlag (mem_candidates.mp
+      (keptOrdinal_mem_candidates m walk K N keep h)).1).elim
 
 /-- For representative retention tests, a resolved address reads exactly the retained
 endpoint. Aliases to earlier lists preserve the endpoint, and resolved addresses and
@@ -10071,6 +10086,30 @@ theorem childOrdinalCheck_clock_lt {k : Node K} {f : TerminalFrame} {owner : Con
   have hp := List.length_pos_iff.mpr hn
   omega
 
+/-- Read a retained descriptor ordinal in its owner at the live source cursor. -/
+def scopedKeptOrdinal (walk capacity N : ℕ) (keep : Context m → ℕ → ℕ → ℕ → Bool)
+    (owner : Context m) (f : TerminalFrame) (x : ℕ) : Option ℕ :=
+  owner.query.bind fun q =>
+    TerminalFrame.keptOrdinal m walk capacity N q.budget (keep owner x) q.producingGroup f
+
+/-- On a valid row the scoped lookup agrees with the guarded ordinal scan,
+including rejection of descriptors whose lag exceeds the producing group. -/
+theorem scopedKeptOrdinal_of_query (walk capacity N : ℕ)
+    (keep : Context m → ℕ → ℕ → ℕ → Bool) {owner : Context m} {q : KeptVisitInput}
+    (f : TerminalFrame) (x : ℕ) (query : owner.query = some q) (valid : owner.ValidGroup) :
+    scopedKeptOrdinal walk capacity N keep owner f x =
+      if f.groupLag ≤ q.producingGroup ∧ q.producingGroup < groups q.budget then
+        TerminalFrame.keptOrdinal m walk capacity N q.budget (keep owner x)
+          q.producingGroup f else none := by
+  obtain ⟨row, found, rfl⟩ := Context.row_of_query query
+  have group := (Context.validGroup_iff_of_row found).mp valid
+  rw [scopedKeptOrdinal, query, Option.bind_some]
+  by_cases lag : f.groupLag ≤ row.query.producingGroup
+  · rw [ite_eq_left ⟨lag, group⟩]
+  · rw [ite_eq_right (fun h => lag h.1)]
+    exact TerminalFrame.keptOrdinal_eq_none_of_groupLag_gt m walk capacity N (keep owner x)
+      (Nat.lt_of_not_ge lag)
+
 /-- At each inner source, check the selected descriptor against the requested retained
 ordinal in its replayed row. The same check uses the live source cursor in either
 direction and skips the outer edge, which has no parent port. -/
@@ -12763,8 +12802,7 @@ theorem eq_complete_marks_of_selectedAddress
     let select (owner : Context m) (x : ℕ) := owner.query.bind fun q =>
       TerminalFrame.resolveKept m p.walk capacity N q.budget
         (keep owner x) q.producingGroup q.ordinal
-    let ordinal (owner : Context m) (f : TerminalFrame) (x : ℕ) := owner.query.bind fun q =>
-      TerminalFrame.keptOrdinal m p.walk capacity N q.budget (keep owner x) q.producingGroup f
+    let ordinal := scopedKeptOrdinal p.walk capacity N keep
     let g := retainedGraph p rounds N root left back F a ordinal
     let height := 2 * TerminalFrame.stackClock p rounds N root [] + 3
     (x, k) ∈ g.marks forward height (y, .motion (.complete [])) →
@@ -12781,7 +12819,7 @@ theorem eq_complete_marks_of_selectedAddress
   have resolve (owner : Context m) (f : TerminalFrame) (s : ℕ) (q : KeptVisitInput)
       (hq : owner.query = some q) (h : ordinal owner f s = some q.ordinal) :
       select owner s = some f := by
-    simp only [ordinal, hq, Option.bind_some] at h
+    simp only [ordinal, scopedKeptOrdinal, hq, Option.bind_some] at h
     simp only [select, hq, Option.bind_some]
     exact (TerminalFrame.resolveKept_eq_some_iff m p.walk capacity N q.budget
       (keep owner s)).mpr h
@@ -12803,8 +12841,7 @@ theorem existsUnique_complete_mark_iff
     let select (owner : Context m) (x : ℕ) := owner.query.bind fun q =>
       TerminalFrame.resolveKept m p.walk capacity N q.budget
         (keep owner x) q.producingGroup q.ordinal
-    let ordinal (owner : Context m) (f : TerminalFrame) (x : ℕ) := owner.query.bind fun q =>
-      TerminalFrame.keptOrdinal m p.walk capacity N q.budget (keep owner x) q.producingGroup f
+    let ordinal := scopedKeptOrdinal p.walk capacity N keep
     let g := retainedGraph p rounds N root left back F a ordinal
     (∃ o u v port, ResolvesOrigin F a p rounds N left select root x o u v port ∧
       TerminalFrame.completionEndpoint p rounds N root o.stack v = some y) ↔
@@ -12814,7 +12851,7 @@ theorem existsUnique_complete_mark_iff
   intro select ordinal g
   have hselect owner f z (q : KeptVisitInput) (hq : owner.query = some q) :
       select owner z = some f ↔ ordinal owner f z = some q.ordinal := by
-    simp only [select, ordinal, hq, Option.bind_some]
+    simp only [select, ordinal, scopedKeptOrdinal, hq, Option.bind_some]
     exact TerminalFrame.resolveKept_eq_some_iff m p.walk capacity N q.budget (keep owner z)
   have hresolve owner f z q hq := (hselect owner f z q hq).mpr
   have hm := mem_complete_marks p rounds N root left back F a inverse ordinal forward y
