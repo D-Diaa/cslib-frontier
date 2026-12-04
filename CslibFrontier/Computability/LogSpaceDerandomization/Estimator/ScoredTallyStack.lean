@@ -1172,7 +1172,7 @@ def oracle {S : Type} (t : ℕ)
     (.inr (.inl answer), next, s)
   | (previous, .inr q), s => (tally previous q s).map (Sum.inr ∘ Sum.inr) id
 
-/-- Local commands update the shared word; count replies use the base tally encoding. -/
+/-- Local commands update the shared word. Count replies use the base tally encoding. -/
 def routedOracle {Q B S : Type} {k : ℕ} (t : ℕ) (encodeCount : ℕ → B)
     (count : Bool → ℕ × S → Fin (k + 1) × ℕ × S) :
     PassCall Q → ℕ × S → RoutedReply B k × ℕ × S
@@ -1713,6 +1713,28 @@ The marker for an active tally is appended separately. -/
 def routedWaiting (waiting : List (routedStack).Frame) : List P.Frame :=
   waiting.filterMap fun f => (routedProjected protocol f.1).map (·, none)
 
+/-- The projected request history excludes every request rejected by the protocol. -/
+theorem routedWaiting_avoids (waiting : List (routedStack).Frame) (blocked : Q)
+    (reject : protocol.keep blocked = false) :
+    ∀ f ∈ routedWaiting protocol P k cap hcap waiting, f.1 ≠ blocked := by
+  intro frame mem
+  unfold routedWaiting at mem
+  obtain ⟨parent, _, projected⟩ := List.mem_filterMap.mp mem
+  obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp projected
+  intro equal
+  change q = blocked at equal
+  subst q
+  rcases parent with ⟨r | _, _⟩
+  · change (if protocol.keep r then some r else none) = some blocked at hq
+    split at hq
+    · rename_i keep
+      have equal := Option.some.inj hq
+      subst r
+      rw [reject] at keep
+      cases keep
+    · cases hq
+  · cases hq
+
 /-- Calls routed from the rank stack replay ordinary requests without their saved states. -/
 theorem routedWaiting_erase (waiting : List (routedStack).Frame) :
     (routedWaiting protocol P k cap hcap waiting).map (fun f => ((f.1, none) : P.Frame)) =
@@ -2214,9 +2236,6 @@ variable {PPar : Type} {encP : PPar ↪ List Bool}
   (P : ProcSystem encA encP (encRequest e K capacity) (ScoreStack.encReply K capacity)
     (encPair encNat encS)) (k : ℕ)
 
-private abbrev projected (q : StackCall e K capacity) : Option (StackRequest e K capacity) :=
-  routedProjected (scoredProtocol e K capacity) q
-
 variable (cap : α → ℕ)
   (hcap : ComputableInSpace cap encA encUnary fun a => (encA a).length.log2)
 
@@ -2234,15 +2253,9 @@ abbrev scoredWaiting := routedWaiting (scoredProtocol e K capacity) P k cap hcap
 
 private theorem scoredWaiting_no_marker (waiting : List (stack).Frame) :
     ∀ frame ∈ scoredWaiting P k cap hcap waiting, ∀ t, frame.1 ≠ .inl (.inl (some t)) := by
-  intro frame hm t marker
-  unfold scoredWaiting at hm
-  obtain ⟨parent, _, he⟩ := List.mem_filterMap.mp hm
-  obtain ⟨q, hq, hp⟩ := Option.map_eq_some_iff.mp he
-  have request : projected parent.1 = some (.inl (.inl (some t))) :=
-    hq.trans (congrArg some ((congrArg Prod.fst hp).trans marker))
-  rcases parent with ⟨q | q, value⟩
-  · rcases q with (((_ | _) | _) | _) <;> cases request
-  · cases request
+  intro frame mem t
+  exact routedWaiting_avoids (scoredProtocol e K capacity) P k cap hcap
+    waiting (.inl (.inl (some t))) rfl frame mem
 
 private theorem scoredWaiting_erase (waiting : List (stack).Frame) :
     (scoredWaiting P k cap hcap waiting).map (fun f => ((f.1, none) : P.Frame)) =

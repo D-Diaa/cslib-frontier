@@ -10584,6 +10584,56 @@ private theorem selectionState_space (K : ℕ) :
   cases h : forwardState q <;> simp [selectionState, h]
   cases inverseSite q <;> rfl
 
+private theorem waitingStep_avoids {α Par Q B S Z : Type}
+    {ea : α ↪ List Bool} {ep : Par ↪ List Bool} {eq : Q ↪ List Bool}
+    {eb : B ↪ List Bool} {es : S ↪ List Bool} {m K capacity : ℕ}
+    (base : ProcSystem ea ep eq eb es)
+    (rowCall : OrdinalStack.Request capacity → Q)
+    (blocked : Q) (synthetic : ∀ r, rowCall r ≠ blocked)
+    (waiting : List (Call Q K × Z))
+    (noMarker : ∀ r ∈ waiting, r.1 ≠ .inl blocked) :
+    ∀ f ∈ (waiting.foldr
+      (fun r => waitingStep (m := m) base rowCall r.1) (onlyFrames [])).frames,
+      f.1 ≠ blocked := by
+  let clean (l : List base.Frame) := ∀ f ∈ l, f.1 ≠ blocked
+  have empty : clean [] := List.forall_mem_nil _
+  have append {x y : List base.Frame} (hx : clean x) (hy : clean y) : clean (x ++ y) :=
+    List.forall_mem_append.mpr ⟨hx, hy⟩
+  have scopes (requests : List (ForwardTerminal.Request capacity)) :
+      clean (requests.map (scopeFrame base rowCall)) := by
+    intro f hf
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hf
+    exact synthetic _
+  let good (acc : WaitingReplay base.Frame) :=
+    clean acc.guard ∧ clean acc.move ∧ clean acc.undo ∧ clean acc.product ∧ clean acc.frames
+  have just {frames} (hf : clean frames) : good (onlyFrames frames) :=
+    ⟨empty, empty, empty, empty, hf⟩
+  let step (r : Call Q K × Z) := waitingStep (m := m) base rowCall r.1
+  have fold (l : List (Call Q K × Z)) (hl : ∀ r ∈ l, r.1 ≠ .inl blocked) :
+      good (l.foldr step (onlyFrames [])) := by
+    induction l with
+    | nil => exact just empty
+    | cons r l ih =>
+      obtain ⟨hr, hl⟩ := List.forall_mem_cons.mp hl
+      obtain ⟨guard, move, undo, product, frames⟩ := ih hl
+      rcases r with ⟨(r | (query | tag)), _⟩
+      · apply just
+        intro f hf
+        rcases List.mem_cons.mp hf with rfl | h
+        · exact fun h => hr (congrArg Sum.inl h)
+        · exact frames f h
+      · exact ⟨scopes _, scopes _, scopes _, empty, frames⟩
+      · cases tag with
+        | guard => exact just (append guard frames)
+        | move => exact ⟨empty, empty, empty, move, frames⟩
+        | undo => exact ⟨empty, empty, empty, undo, frames⟩
+        | product tag =>
+          cases tag <;> first | exact just (append product frames) | exact just frames
+        | _ => exact just frames
+  obtain ⟨_, _, _, _, frames⟩ := fold waiting noMarker
+  exact frames
+
+
 section TerminalReplay
 
 variable {α Par Q B S : Type} {ea : α ↪ List Bool} {ep : Par ↪ List Bool}
@@ -10705,6 +10755,45 @@ def terminalProjection (q : TerminalCall Q K) (waiting : List (TerminalCall Q K)
   | .inl (.inl q) => (.inl q, replayed.1 ++ replayed.2)
   | .inl (.inr q) => (.inr q, replayed.2)
   | .inr _ => (.inr (.inl .nop), replayed.2)
+
+private theorem terminalProjection_avoids (blocked : Q)
+    (synthetic : ∀ r, ordinalCall r ≠ blocked)
+    (q : TerminalCall Q K) (waiting : List (TerminalCall Q K))
+    (noMarker : ∀ r ∈ waiting, r ≠ .inl (.inl blocked)) :
+    ∀ f ∈ (terminalProjection (m := m) ordinary ordinalCall q waiting).2,
+      f.1 ≠ .inl blocked := by
+  let clean (l : List ordinary.Frame) := ∀ f ∈ l, f.1 ≠ Sum.inl blocked
+  have empty : clean [] := List.forall_mem_nil _
+  have append {x y : List ordinary.Frame} (hx : clean x) (hy : clean y) : clean (x ++ y) :=
+    List.forall_mem_append.mpr ⟨hx, hy⟩
+  have scope (r : TerminalRequest K) : clean (selectorScope (m := m) ordinary ordinalCall r) := by
+    intro f hf
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hf
+    exact fun h => synthetic _ (Sum.inl.inj h)
+  let step := terminalReplayStep m ordinary ordinalCall
+  have fold (l : List (TerminalCall Q K)) (hl : ∀ r ∈ l, r ≠ .inl (.inl blocked)) :
+      let history := l.foldr step ([], [])
+      clean history.1 ∧ clean history.2 := by
+    induction l with
+    | nil => exact ⟨empty, empty⟩
+    | cons r l ih =>
+      obtain ⟨hr, hl⟩ := List.forall_mem_cons.mp hl
+      obtain ⟨front, older⟩ := ih hl
+      rcases r with (r | request) | (request | command)
+      · refine ⟨empty, fun f hf => ?_⟩
+        rcases List.mem_cons.mp hf with rfl | h
+        · exact fun h => hr (congrArg (Sum.inl ∘ Sum.inl) (Sum.inl.inj h))
+        · exact append front older f h
+      · refine ⟨empty, fun f hf => ?_⟩
+        rcases List.mem_cons.mp hf with rfl | h
+        · exact Sum.inr_ne_inl
+        · exact older f h
+      · exact ⟨scope request, older⟩
+      · exact ⟨empty, older⟩
+  obtain ⟨front, older⟩ := fold waiting noMarker
+  rcases q with (r | request) | (request | command)
+  · exact append front older
+  all_goals exact older
 
 include hrowCall in
 private theorem terminalProjection_space :
@@ -16286,6 +16375,23 @@ def scoredTerminalRowWaiting (waiting : List (scoreTerminal).Frame) : List base.
   scoreBaseWaiting ((terminalProjection (m := m) scoreOrdinary scoreCall
     (.inl (.inl (scoreCall (.inr (.inl none))))) (waiting.map Prod.fst)).2)
 
+private theorem scoredTerminalRowWaiting_avoids_marker
+    (waiting : List (scoreTerminal).Frame) (u : ℕ)
+    (noMarker : ∀ f ∈ waiting, f.1 ≠ .inl (.inl (.inl (.inl (some u))))) :
+    ∀ f ∈ scoredTerminalRowWaiting ec e F base rowContext hcontext forward
+        p rounds N depth hN hdepth classify θ b precision waiting,
+      f.1 ≠ .inl (.inl (some u)) := by
+  let marker : scoreRequest := .inl (.inl (some u))
+  let entry : scoreTerminalCall := .inl (.inl (scoreCall (.inr (.inl none))))
+  have requests : ∀ r ∈ waiting.map Prod.fst, r ≠ .inl (.inl marker) := by
+    intro r hr
+    obtain ⟨f, member, rfl⟩ := List.mem_map.mp hr
+    exact noMarker f member
+  have synthesized : ∀ r, scoreCall r ≠ marker := fun _ => Sum.inr_ne_inl
+  have projected := terminalProjection_avoids (m := m) scoreOrdinary scoreCall
+    marker synthesized entry (waiting.map Prod.fst) requests
+  exact waitingStep_avoids (m := m) base scoreCall marker synthesized _ projected
+
 /-- The guarded-motion and terminal projections keep an older scored request.
 This lets the rank controller carry a precision marker below the motion callers. -/
 theorem scoredTerminalRowWaiting_append_score (waiting : List (scoreTerminal).Frame)
@@ -16953,15 +17059,20 @@ theorem scoredTerminal_rank_pass_precision (k t : ℕ) (cap : α → ℕ)
     let projected := routedWaiting protocol rowTerminal k cap hcap waiting
     let passPlace := min t (cap a)
     let history := projected ++ [(protocol.marker (passPlace, previous), none)]
-    (∀ frame ∈ rowTrace projected, ∀ u, frame.1 ≠ .inl (.inl (some u))) →
     ScoreTerminalTour.RoutedTally.replayPrecision
       (ScoreStack.tourWaiting tally row p.walk N classify θ b precision replayRow place
         replayRowSpace hplace (rowTrace history)) =
       some (if previous then passPlace - 1 else passPlace) := by
-  intro protocol projected passPlace history clear
-  exact scoredTerminal_tourPrecision_append_marker ec e F tally row replayRow place
+  intro protocol projected passPlace history
+  refine scoredTerminal_tourPrecision_append_marker ec e F tally row replayRow place
     replayRowSpace hplace forward p rounds N depth hN hdepth classify θ b precision
-    projected (if previous then passPlace - 1 else passPlace) clear
+    projected (if previous then passPlace - 1 else passPlace) ?_
+  intro f member u
+  refine scoredTerminalRowWaiting_avoids_marker ec e F rowBase rootContext rootSpace forward
+    p rounds N depth hN hdepth classify θ b precision projected u ?_ f member
+  intro frame mem
+  exact routedWaiting_avoids protocol rowTerminal k cap hcap waiting
+    (.inl (.inl (.inl (.inl (some u))))) rfl frame mem
 
 local notation "rowLift" =>
   scoredTerminalBaseFrame ec e F rowBase rootContext rootSpace forward
