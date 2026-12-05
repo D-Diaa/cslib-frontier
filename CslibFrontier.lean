@@ -8697,6 +8697,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Tape.Tas
 public import CslibFrontier.GameTheory.Cooperative.Core
 public import CslibFrontier.Foundations.NumberTheory.PrimeCounting
 public import CslibFrontier.Foundations.Geometry.CAT0.Basic
+public import CslibFrontier.Foundations.FieldTheory.Finite.LinearComplexity
 public import CslibFrontier.Crypto.Computational.GoldreichLevin.Reduction
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Output
 public import CslibFrontier.Logics.Propositional.CNF.Planar.PairedCrossover
@@ -11249,6 +11250,7 @@ public import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Thres
 public import CslibFrontier.Computability.Circuit.Boolean.NativeEvaluation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler.StreamFold
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.Collisions
+public import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringSequence
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSignature.Certificates
 public import CslibFrontier.Computability.Circuit.SourceComplexity
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.PermutationCycles
