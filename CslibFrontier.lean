@@ -4709,6 +4709,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Alternation.Savitch
 public import CslibFrontier.Computability.Distributed.ABD.Basic
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.IndependentSet.NodeLayout
 public import CslibFrontier.Logics.Propositional.CNF.Moser.Probability
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.SubmitLatch
 public import CslibFrontier.Foundations.LinearAlgebra.IsolatedBasis
 public import CslibFrontier.Computability.Complexity.Classes.NP.Image
 public import CslibFrontier.Computability.Probabilistic.PPT.Clock
@@ -5518,6 +5519,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.I
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.DepthTwoInputs
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.WordExtraction
 public import CslibFrontier.Algorithms.Reachability.DoubleCounting.Scan.VertexParameters
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.VSS
 public import CslibFrontier.Crypto.Computational.GoldwasserMicali.TextbookKeyGen
 public import CslibFrontier.Computability.Complexity.FineGrained.GraphProblems
 public import CslibFrontier.Computability.Circuit.Frontier.Linear.LowerBound
