@@ -16,7 +16,7 @@ import Mathlib.Data.List.Forall2
 Defines the machine-free semantic equivalence layer over `CostedIR.Expr`, establishing that the
 association-list order of finite maps (`Ty.map cap k v`) is unobservable through admissible
 expressions (`UsesKeyOrd`), in evaluated result (`Expr.eval_congr_envEquiv`), declared
-input-specialized cost (`Expr.costAt_congr_envEquiv`), and dynamic peak bit-width
+input-specialized cost (`Expr.costAt_congr_envEquiv`), and the conservative width annotation
 (`Expr.widthAt_congr_envEquiv`), and that admissible expressions preserve map well-formedness
 (`Expr.eval_wellFormed`).
 
@@ -100,7 +100,8 @@ open Cslib
 /-- Syntactic admissibility of map comparators in `e`: every `.mEmpty` key has a registered
 comparator with `k.mapFree = true` and `v.mapFree = true`, and every `.mGet`/`.mSet` requires
 `k.mapFree = true`, `v.mapFree = true`, and `eqE`/`ltE` matching the registered comparator for
-its key type `k` (retaining `ko.ltE = ltE` for the follow-up compiler in `#2205`). -/
+its key type `k` (retaining `ko.ltE = ltE` for the compiler in `#2205`). Comparator staticness
+is a separate condition in `Expr.IsStatic`. -/
 @[expose] def UsesKeyOrd {B : Type} {O : OpSig B}
     (keyOrd : (k : Ty B) → Option (MapKeyOrd O k)) :
     {Γ : List (Ty B)} → {t : Ty B} → Expr O Γ t → Prop

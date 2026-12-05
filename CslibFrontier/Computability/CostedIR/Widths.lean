@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.CostedIR.Core
-import CslibFrontier.Foundations.Data.Nat.BinarySize
 
 /-!
 # CostedIR: result sizes, key comparators, the dictionary contract of maps
@@ -38,13 +37,16 @@ in follow-up work (#2205) therefore need one consistent comparator satisfying `L
 map, well-formed map values wherever they enter from outside, and interpretations that respect
 `MapEquiv`; its correctness is a statement up to `MapEquiv`, not an equality of lists.
 
-**Scope note.** `Expr.fits_eval_at` bounds the bit width of the evaluated result of an expression,
-as measured by `Ty.Fits`: the bit length of natural numbers, the bit length of list and map entry
-counts together with component bounds, and `S.words` on base sorts. Using `RAM.bitLength l.length`
-keeps `W` logarithmic in input lengths (`W = O(log N)`), matching word-RAM word widths rather than
-forcing `w ≥ N`. It says nothing about machine registers, about sizes during an execution, or about
-memory. `Expr.costAt` is a declared annotation, not a running-time bound; compilation to
-`Cslib.WordRAM` is tracked in #2205.
+**Scope note.** `Ty.Fits` measures natural numbers by bit length, base sorts by the supplied
+`S.words`, and lists and maps by the maximum of their components' widths and the bit length of
+their entry count. Only the entry-count contribution is logarithmic in the count. Since
+`RAM.bitLength 0 = 1`, even an empty list or map requires width at least one. `MapWellFormed`
+separately checks capacity and key uniqueness.
+
+`Expr.widthAt` is a conservative width annotation used by the Word-RAM compiler work (#2205).
+Under size honesty and a fitting environment, it bounds the width of the result and is itself at
+most the starting width plus `Expr.costAt`. The compiler separately certifies its execution and
+requires arena addresses and allocation bounds to fit in physical words.
 
 ## Main definitions
 
@@ -59,14 +61,12 @@ memory. `Expr.costAt` is a declared annotation, not a running-time bound; compil
 - `MapWellFormed.mSetVal`, `mapLookup_mSetVal`, `MapEquiv.length_eq`, `MapEquiv.mSetVal`: the
   dictionary laws.
 - `Ty.fits_mono`, `Env.fits_mono`, `Env.fits_get`: monotonicity and projection of size bounds;
-  `Ty.fits_of_sublist`, `Ty.fits_length`, `Ty.fits_cons`, `Ty.fits_append`, `Ty.fits_take_append`,
-  `Ty.fits_foldr_take`, `Ty.fits_mapLookup`, `Ty.fits_mSetVal`: closure of size bounds under
-  list and map operations.
-- `findWidthAt`, `mapWidthAt`, `foldrWidthAt`, `whileWidthAt`, `Expr.widthAt`: exact dynamic peak
-  bit-width annotations that stay `O(log N)` across polynomial-time loops over `O(log N)`-bit
-  values.
+  `Ty.fits_of_sublist`, `Ty.fits_length`, `Ty.fits_cons`, `Ty.fits_append`, `Ty.fits_mapLookup`,
+  `Ty.fits_mSetVal`: closure of size bounds under list and map operations.
+- `findWidthAt`, `mapWidthAt`, `foldrWidthAt`, `whileWidthAt`, `Expr.widthAt`: dynamic
+  width annotations for expressions and their traversals.
 - `Expr.le_widthAt`, `Expr.widthAt_mono`, `Expr.fits_eval_widthAt`, `Expr.widthAt_le_add_costAt`,
-  `Expr.fits_eval_at`, `Expr.costAt_pos`: width soundness and strict positivity of dynamic cost.
+  `Expr.fits_eval_at`: bounds on the width annotation and on the width of evaluated results.
 -/
 
 public section
@@ -79,7 +79,8 @@ open Cslib
 
 /-- Recursive bit-width bound `W` on a value of type `t`: it bounds `S.words` on `.base`,
 `RAM.bitLength` on `.nat`, and `RAM.bitLength l.length` together with component bounds on `.list`
-and `.map` (whatever the capacity of the map type). -/
+and `.map` (whatever the capacity of the map type). An empty list or map fits exactly when
+`1 ≤ W`. -/
 @[expose] def Ty.Fits {B : Type} (S : SortInterp B) (W : ℕ) : (t : Ty B) → t.denote S → Prop
   | .base b, x => S.words b x ≤ W
   | .unit, _ => True
@@ -421,13 +422,8 @@ that fits at the larger of the two bounds plus one, `max W₁ W₂ + 1`. -/
 theorem Ty.fits_cons {t : Ty B} {W₁ W₂ : ℕ} {x : t.denote S} {l : List (t.denote S)}
     (hx : t.Fits S W₁ x) (hl : (Ty.list t).Fits S W₂ l) :
     (Ty.list t).Fits S (max W₁ W₂ + 1) (x :: l) := by
-  have hlen : RAM.bitLength (l.length + 1) ≤ W₂ + 1 := by
-    have h := RAM.bitLength_add_le_max l.length 1
-    have h1 : RAM.bitLength 1 = 1 := rfl
-    have hge : 1 ≤ RAM.bitLength l.length := RAM.one_le_bitLength l.length
-    have hl1 := hl.1
-    rw [h1] at h
-    omega
+  have hlen : RAM.bitLength (l.length + 1) ≤ W₂ + 1 :=
+    (RAM.bitLength_add_le l.length 1).trans (Nat.add_le_add_right hl.1 1)
   refine ⟨by simpa only [List.length_cons] using hlen.trans (by omega), fun y hy => ?_⟩
   rcases List.mem_cons.1 hy with rfl | hy
   · exact Ty.fits_mono (by omega) _ _ hx
@@ -442,40 +438,6 @@ theorem Ty.fits_append {t : Ty B} {W₁ W₂ : ℕ} {l₁ l₂ : List (t.denote 
   rcases List.mem_append.1 hy with h | h
   · exact Ty.fits_mono (by omega) _ _ (h₁.2 y h)
   · exact Ty.fits_mono (by omega) _ _ (h₂.2 y h)
-
-/-- The first `K` entries of the concatenation of two lists fit at
-`max (max W₁ W₂) (RAM.bitLength K)`. -/
-theorem Ty.fits_take_append {t : Ty B} {W₁ W₂ : ℕ} (K : ℕ) {l₁ l₂ : List (t.denote S)}
-    (h₁ : (Ty.list t).Fits S W₁ l₁) (h₂ : (Ty.list t).Fits S W₂ l₂) :
-    (Ty.list t).Fits S (max (max W₁ W₂) (RAM.bitLength K)) ((l₁ ++ l₂).take K) := by
-  refine ⟨(RAM.bitLength_mono (List.length_take_le K _)).trans (le_max_right _ _), fun y hy => ?_⟩
-  rcases List.mem_append.1 (List.mem_of_mem_take hy) with h | h
-  · exact Ty.fits_mono (by omega) _ _ (h₁.2 y h)
-  · exact Ty.fits_mono (by omega) _ _ (h₂.2 y h)
-
-/-- Folding a step over the first `K` entries of a list. Let `max W₁ W₂` be the larger of the
-bounds of the list and of the initial value. If the step turns an entry and an accumulator that
-both fit at some `A ≥ max W₁ W₂` into an accumulator that fits at `A + D`, then the result fits
-at `max W₁ W₂ + K * D`. -/
-theorem Ty.fits_foldr_take {t u : Ty B} {W₁ W₂ D : ℕ} (K : ℕ) {l : List (t.denote S)}
-    {g : t.denote S → u.denote S → u.denote S} {z : u.denote S}
-    (hl : (Ty.list t).Fits S W₁ l) (hz : u.Fits S W₂ z)
-    (hg : ∀ x A b, max W₁ W₂ ≤ A → t.Fits S A x → u.Fits S A b → u.Fits S (A + D) (g x b)) :
-    u.Fits S (max W₁ W₂ + K * D) ((l.take K).foldr g z) := by
-  induction l generalizing K with
-  | nil =>
-    rw [List.take_nil, List.foldr_nil]
-    exact Ty.fits_mono ((le_max_right W₁ W₂).trans (Nat.le_add_right _ _)) _ _ hz
-  | cons x l ih =>
-    cases K with
-    | zero => exact Ty.fits_mono ((le_max_right W₁ W₂).trans (Nat.le_add_right _ _)) _ _ hz
-    | succ K =>
-      rw [List.take_succ_cons, List.foldr_cons, Nat.succ_mul, ← Nat.add_assoc]
-      exact hg x _ _ (Nat.le_add_right _ _)
-        (Ty.fits_mono ((le_max_left W₁ W₂).trans (Nat.le_add_right _ _)) _ _
-          (hl.2 x List.mem_cons_self))
-        (ih K ⟨(RAM.bitLength_mono (Nat.le_succ _)).trans hl.1,
-          fun y hy => hl.2 y (List.mem_cons_of_mem _ hy)⟩)
 
 variable {k v : Ty B}
 
@@ -497,35 +459,27 @@ theorem Ty.fits_mSetVal {cap W₁ W₂ W₃ : ℕ} (OI : OpsInterp S O) (eqE : E
     (Ty.fits_mono (by omega) (.list (.prod k v)) _ (Ty.fits_cons (t := .prod k v)
       ⟨Ty.fits_mono (le_max_left W₂ W₃) _ _ hk, Ty.fits_mono (le_max_right W₂ W₃) _ _ hv⟩ hl))
 
-/-! ## 5. Dynamic Peak Bit-Width (`Expr.widthAt`) and Result Size (`Expr.fits_eval_at`) -/
+/-! ## 5. Dynamic Width Annotation (`Expr.widthAt`) and Result Size -/
 
-/-- Every expression has strictly positive specialized cost (`1 ≤ e.costAt OI ρ`). -/
-theorem Expr.costAt_pos {OI : OpsInterp S O} {Γ : List (Ty B)} {t : Ty B}
-    (e : Expr O Γ t) (ρ : Env S Γ) : 1 ≤ e.costAt OI ρ := by
-  cases e with
-  | nat k | mulK k _ | divK k _ | modK k _ =>
-    have := RAM.one_le_bitLength k; simp only [Expr.costAt]; omega
-  | _ => simp only [Expr.costAt, mapGetOverhead, mapSetOverhead]; omega
-
-/-- Dynamic peak bit-width of an early-stopping list scan (`findB` / `anyB`): takes the maximum
+/-- Width annotation of an early-stopping list scan (`findB` / `anyB`): takes the maximum
 over inspected elements without accumulating across iterations. -/
 @[expose] def findWidthAt {α : Type} (pVal : α → Bool) (pW : ℕ → α → ℕ) (W : ℕ) : List α → ℕ
   | [] => W
   | x :: xs => if pVal x then pW W x else max (pW W x) (findWidthAt pVal pW W xs)
 
-/-- Dynamic peak bit-width of mapping a body over a list (`mapB`): takes the maximum over all
+/-- Width annotation of mapping a body over a list (`mapB`): takes the maximum over all
 elements without accumulating across iterations. -/
 @[expose] def mapWidthAt {α : Type} (fW : ℕ → α → ℕ) (W : ℕ) : List α → ℕ
   | [] => W
   | x :: xs => max (fW W x) (mapWidthAt fW W xs)
 
-/-- Dynamic peak bit-width of a right fold (`foldrB`) threaded along the accumulator trace. -/
+/-- Width annotation of a right fold (`foldrB`) threaded along the accumulator trace. -/
 @[expose] def foldrWidthAt {α β : Type} (fVal : α → β → β) (fW : ℕ → α → β → ℕ) (W : ℕ) (z : β) :
     List α → ℕ
   | [] => W
   | x :: xs => fW (foldrWidthAt fVal fW W z xs) x (xs.foldr fVal z)
 
-/-- Dynamic peak bit-width of `whileEval` threaded along executed iterations until `none` or `0`. -/
+/-- Width annotation of `whileEval` threaded along executed iterations until `none` or `0`. -/
 @[expose] def whileWidthAt {α : Type} (sVal : α → Option α) (sW : ℕ → α → ℕ) : ℕ → ℕ → α → ℕ
   | W, 0, _ => W
   | W, n + 1, s =>
@@ -534,9 +488,18 @@ elements without accumulating across iterations. -/
       | Option.none => W₁
       | Option.some s' => whileWidthAt sVal sW W₁ n s'
 
-/-- Dynamic peak bit-width of evaluating `e` from an environment fitting at `W`. Takes `max` over
-computed numeric bit-lengths and list/map lengths rather than summing `Expr.costAt`, so polynomial
-loops over `O(log N)`-bit values keep `e.widthAt OI W ρ = O(log N)`. -/
+/-- Conservative width annotation for `e` from an environment fitting at `W`.
+
+On evaluations without atomic operations, map lookups or map updates, this is the maximum of
+`W` and the widths charged at visited nodes. Those charges cover numeric literals, the literal
+operands of `mulK`, `divK`, and `modK`, the results of `add` and `mulK`, and the entry counts
+of new lists and empty maps. If these widths and `W` are logarithmic in the input length, the
+annotation is logarithmic regardless of the number of loop iterations.
+
+Atomic operations add `O.cost o` to the argument bound. Map lookup and update add the declared
+balanced-tree overhead to the operand bound, corresponding to a separate backend realization
+contract. A fold or while loop can accumulate these charges even when its state keeps the same
+size. -/
 @[expose] def Expr.widthAt (OI : OpsInterp S O) :
     {Γ : List (Ty B)} → {t : Ty B} → Expr O Γ t → ℕ → Env S Γ → ℕ
   | _, _, .var _, W, _ | _, _, .unit, W, _ | _, _, .bool _, W, _ | _, _, .none, W, _ => W
@@ -628,7 +591,7 @@ private theorem le_whileWidthAt {α : Type} {sVal : α → Option α} {sW : ℕ 
     · exact hs W s
     · next s' _ => exact (hs W s).trans (le_whileWidthAt hs n _ s')
 
-/-- Peak bit-width never drops below the starting environment width `W`. -/
+/-- The width annotation never drops below the starting environment width `W`. -/
 theorem Expr.le_widthAt (OI : OpsInterp S O) {Γ : List (Ty B)} {t : Ty B}
     (e : Expr O Γ t) (W : ℕ) (ρ : Env S Γ) : W ≤ e.widthAt OI W ρ := by
   induction e generalizing W with
@@ -792,7 +755,7 @@ private theorem fits_while_whileWidthAt {s : Ty B}
       rw [h] at hstep
       exact fits_while_whileWidthAt hs_le hs_fit n _ a' (hW'.trans (hs_le W' a)) hstep
 
-/-- **Peak-width soundness.** Evaluating `e` in an environment that fits at `W`, under a
+/-- Evaluating `e` in an environment that fits at `W`, under a
 size-honest `OpsInterp`, produces a value that fits at `e.widthAt OI W ρ`. -/
 theorem Expr.fits_eval_widthAt {OI : OpsInterp S O} (hO : OI.SizeHonest)
     {Γ : List (Ty B)} {t : Ty B} (e : Expr O Γ t) (W : ℕ) (ρ : Env S Γ) (hρ : Env.Fits S W ρ) :
@@ -939,8 +902,8 @@ private theorem whileWidthAt_le_add_costAt {s : Ty B}
       have h2 := whileWidthAt_le_add_costAt hle hfit hstep n _ a' (hW'.trans (hle W' a)) hfs
       omega
 
-/-- Dynamic peak bit-width never exceeds `W + e.costAt OI ρ` (provided `e` runs in a size-honest
-environment fitting at `W`). -/
+/-- The width annotation is at most `W + e.costAt OI ρ` for size-honest operations and an
+environment fitting at `W`. -/
 theorem Expr.widthAt_le_add_costAt {OI : OpsInterp S O} (hO : OI.SizeHonest)
     {Γ : List (Ty B)} {t : Ty B} (e : Expr O Γ t) (W : ℕ) (ρ : Env S Γ) (hρ : Env.Fits S W ρ) :
     e.widthAt OI W ρ ≤ W + e.costAt OI ρ := by
@@ -969,10 +932,9 @@ theorem Expr.widthAt_le_add_costAt {OI : OpsInterp S O} (hO : OI.SizeHonest)
   | cons x l ihx ihl =>
     have hx := ihx W ρ hρ; have hl := ihl W ρ hρ
     have hfl := (l.fits_eval_widthAt hO W ρ hρ).1
-    have hadd := RAM.bitLength_add_le_max (l.eval OI ρ).length 1
-    have h1 : RAM.bitLength 1 = 1 := rfl
-    have hpos := RAM.one_le_bitLength (l.eval OI ρ).length
-    rw [h1] at hadd; omega
+    have hadd : RAM.bitLength ((l.eval OI ρ).length + 1) ≤
+        RAM.bitLength (l.eval OI ρ).length + 1 := RAM.bitLength_add_le _ 1
+    omega
   | appendL a b iha ihb =>
     have ha := iha W ρ hρ; have hb := ihb W ρ hρ
     have hfa := (a.fits_eval_widthAt hO W ρ hρ).1

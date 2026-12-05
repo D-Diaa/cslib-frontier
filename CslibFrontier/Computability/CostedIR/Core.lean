@@ -15,7 +15,7 @@ public import CslibFrontier.Computability.RAM.Cost
 
 Defines the pure expression core of `CostedIR`, a typed first-order intermediate representation
 (`Expr`) with explicit operation signatures (`OpSig`), explicit map key comparators (`MapKeyOrd`),
-runtime-bounded iteration (`Expr.whileB`), O(1) list destructuring (`Expr.caseList`), unclamped
+runtime-bounded iteration (`Expr.whileB`), list destructuring (`Expr.caseList`), unclamped
 list combinators, and dynamic cost annotations (`Expr.costAt`).
 
 **Scope note (declared annotations, not running-time bounds):** `Expr.costAt` (and `Expr.cost` on
@@ -32,9 +32,10 @@ model.
    enter only in evaluation (`Expr.eval`) and in the dynamic cost annotation (`Expr.costAt`).
 2. **Uniform runtime-bounded iteration and unclamped list combinators.** List operations (`take`,
    `appendL`, `findB`, `anyB`, `mapB`, `foldrB`) operate on the full runtime list without a
-   compile-time truncation cap `K`, `caseList` destructures lists in O(1), and `whileB` iterates a
-   step expression up to a runtime `.nat` bound with early termination on `none`. One fixed `Expr`
-   therefore expresses uniform asymptotic algorithms over inputs of arbitrary size.
+   compile-time truncation cap `K`. After evaluating the list, `caseList` charges a fixed annotation
+   overhead for destructuring it. `whileB` iterates a step expression up to a runtime `.nat` bound
+   with early termination on `none`. One fixed expression can use these operations on inputs of
+   arbitrary size.
 3. **Opaque sorts and finite maps.** A base sort `.base b` has no eliminator in `Expr` other than
    `Expr.op`. The map type `Ty.map cap k v` fixes the capacity `cap` in the type, and a map node
    carries a key equality test and a strict order `(eqE, ltE)` as expressions in
@@ -43,11 +44,11 @@ model.
 4. **Every expression node is charged.** Each `Expr` constructor adds at least one unit to the
    cost of its subexpressions; in particular `Expr.op` adds `O.cost o + 1`. Operations declared
    at cost zero therefore cannot form arbitrarily long chains of constant cost.
-5. **Dynamic vs. static annotations.** `Expr.costAt` charges the actual branch taken and the exact
-   dynamic work of list traversals and `whileB` iterations (`findCostAt`, `mapCostAt`,
-   `foldrCostAt`, `whileCostAt`). On loop-free expressions (`Expr.IsStatic`, including key
-   comparators such as `MapKeyOrd.nat`), `Expr.costAt` is bounded by the static constant
-   `Expr.cost` (`Expr.costAt_le_cost`).
+5. **Dynamic vs. static annotations.** `Expr.costAt` charges the selected branch and each
+   visited element or iteration of the list and while combinators (`findCostAt`, `mapCostAt`,
+   `foldrCostAt`, `whileCostAt`). Map nodes use the declared budgets for a balanced-tree backend.
+   On the static fragment (`Expr.IsStatic`, including static key comparators such as
+   `MapKeyOrd.nat`), `Expr.costAt` is bounded by `Expr.cost` (`Expr.costAt_le_cost`).
 
 ## Main definitions
 
@@ -67,6 +68,7 @@ model.
 
 - `Expr.costAt_le_cost`: on loop-free expressions (`Expr.IsStatic`), `Expr.costAt` never exceeds
   `Expr.cost`.
+- `Expr.costAt_pos`: every expression has a positive specialized cost annotation.
 -/
 
 public section
@@ -125,8 +127,8 @@ structure OpSig (B : Type) where
 - `.base b` is eliminated only via `Expr.op`.
 - Multiplication, division, and modulus use static constant operands (`mulK`, `divK`, `modK`).
 - List combinators (`take`, `appendL`, `findB`, `anyB`, `mapB`, `foldrB`) traverse the full
-  runtime list, `caseList` destructures lists in O(1), and `whileB` iterates up to a runtime `.nat`
-  bound with early exit on `none`.
+  runtime list, `caseList` branches on an evaluated list, and `whileB` iterates up to a runtime
+  `.nat` bound with early exit on `none`.
 - Map lookups (`mGet`) and updates (`mSet`) carry explicit key-equality and strict-order
   expressions `(eqE, ltE : Expr O [k, k] .bool)`, enforcing sort opacity without
   `Classical.decEq`; their capacity is the index `cap` of the map type `.map cap k v`. -/
@@ -178,7 +180,8 @@ inductive Expr {B : Type} (O : OpSig B) : List (Ty B) → Ty B → Type where
   /-- Pattern match on `Sum`. -/
   | caseSum {Γ t u v} : Expr O Γ (.sum t u) → Expr O (t :: Γ) v → Expr O (u :: Γ) v →
       Expr O Γ v
-  /-- Pattern match on `List`: nil branch, or cons branch binding head (`v0`) and tail (`v1`). -/
+/-- Pattern match on `List`: nil branch, or cons branch binding head (`v0`) and tail (`v1`).
+Both cost annotations add one for the match after evaluating the list. -/
   | caseList {Γ t u} : Expr O Γ (.list t) → Expr O Γ u → Expr O (t :: .list t :: Γ) u →
       Expr O Γ u
   /-- Local pure `let`-binding. -/
@@ -253,9 +256,9 @@ path-copying insertion and rebalancing). -/
 @[expose] def mapSetOverhead (cap eqCost ltCost : ℕ) : ℕ :=
   2 * (2 * RAM.bitLength cap + 1) * (eqCost + ltCost + 8) + 1
 
-/-- Whether an expression belongs to the loop-free static-cost fragment (no `take`, `appendL`,
-`findB`, `anyB`, `mapB`, `foldrB`, or `whileB`), for which `Expr.costAt OI ρ ≤ e.cost` holds
-uniformly over all environments `ρ` (`Expr.costAt_le_cost`). -/
+/-- Whether an expression and its embedded map comparators belong to the static-cost fragment
+(without `take`, `appendL`, `findB`, `anyB`, `mapB`, `foldrB`, or `whileB`). For these expressions,
+`Expr.costAt OI ρ ≤ e.cost` holds for every environment `ρ` (`Expr.costAt_le_cost`). -/
 @[expose] def Expr.IsStatic {B : Type} {O : OpSig B} :
     {Γ : List (Ty B)} → {t : Ty B} → Expr O Γ t → Prop
   | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none
@@ -264,11 +267,14 @@ uniformly over all environments `ρ` (`Expr.costAt_le_cost`). -/
   | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .op _ a
   | _, _, .len a => a.IsStatic
   | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b | _, _, .mGet _ _ a b =>
+  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b =>
       a.IsStatic ∧ b.IsStatic
   | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c
-  | _, _, .caseList a b c | _, _, .mSet _ _ a b c =>
+  | _, _, .caseList a b c =>
       a.IsStatic ∧ b.IsStatic ∧ c.IsStatic
+  | _, _, .mGet eqE ltE m key => eqE.IsStatic ∧ ltE.IsStatic ∧ m.IsStatic ∧ key.IsStatic
+  | _, _, .mSet eqE ltE m key val =>
+      eqE.IsStatic ∧ ltE.IsStatic ∧ m.IsStatic ∧ key.IsStatic ∧ val.IsStatic
   | _, _, .take _ _ | _, _, .appendL _ _ | _, _, .findB _ _ | _, _, .anyB _ _
   | _, _, .mapB _ _ | _, _, .foldrB _ _ _ | _, _, .whileB _ _ _ => False
 
@@ -501,10 +507,11 @@ when `stepVal s = none`. -/
         | Option.none => 0
         | Option.some s' => whileCostAt stepVal stepCost n s'
 
-/-- Dynamic input-specialized cost annotation of `e` at `ρ`: follows the branch taken in
-conditionals and pattern matches, evaluates `let`-bound values, and sums exact per-element /
-per-iteration costs in list combinators and `whileB`. This is a declared annotation, not a
-running-time bound. -/
+/-- Input-specialized cost annotation of `e` at `ρ`. It follows the selected branch, evaluates
+`let`-bound values, and adds the charges of visited elements and iterations in list combinators
+and `whileB`. Map nodes use `mapGetOverhead` and `mapSetOverhead` with the comparators' static
+annotations. The map budgets describe a balanced-tree backend, whose implementation must
+certify its own execution within the budget. -/
 @[expose] def Expr.costAt {B : Type} {S : SortInterp B} {O : OpSig B} (OI : OpsInterp S O) :
     {Γ : List (Ty B)} → {t : Ty B} → Expr O Γ t → Env S Γ → ℕ
   | _, _, .var _, _ => 1
@@ -572,7 +579,17 @@ running-time bound. -/
   | _, _, .mSet (cap := cap) eqE ltE m key val, ρ =>
       m.costAt OI ρ + key.costAt OI ρ + val.costAt OI ρ + mapSetOverhead cap eqE.cost ltE.cost
 
-/-! ## 5. Static-Fragment Upper Bound (`Expr.costAt_le_cost`) -/
+/-! ## 5. Bounds on the Cost Annotation -/
+
+/-- Every expression has a positive specialized cost annotation. -/
+theorem Expr.costAt_pos {B : Type} {S : SortInterp B} {O : OpSig B} {OI : OpsInterp S O}
+    {Γ : List (Ty B)} {t : Ty B} (e : Expr O Γ t) (ρ : Env S Γ) : 1 ≤ e.costAt OI ρ := by
+  cases e with
+  | nat k | mulK k _ | divK k _ | modK k _ =>
+    have h := RAM.one_le_bitLength k
+    simp only [Expr.costAt]
+    omega
+  | _ => simp only [Expr.costAt, mapGetOverhead, mapSetOverhead]; omega
 
 /-- On loop-free expressions (`Expr.IsStatic`), `Expr.costAt` never exceeds `Expr.cost`. -/
 theorem Expr.costAt_le_cost {B : Type} {S : SortInterp B} {O : OpSig B} (OI : OpsInterp S O)
@@ -585,10 +602,16 @@ theorem Expr.costAt_le_cost {B : Type} {S : SortInterp B} {O : OpSig B} (OI : Op
   | inl _ ih | inr _ ih | some _ ih | op _ _ ih | len _ ih =>
     have := ih hs ρ; simp only [Expr.costAt, Expr.cost]; omega
   | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2
-  | and _ _ ih1 ih2 | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | mGet _ _ _ _ _ _ ih1 ih2 =>
+  | and _ _ ih1 ih2 | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 =>
     have := ih1 hs.1 ρ; have := ih2 hs.2 ρ; simp only [Expr.costAt, Expr.cost]; omega
+  | mGet _ _ _ _ _ _ ihm ihk =>
+    have := ihm hs.2.2.1 ρ
+    have := ihk hs.2.2.2 ρ
+    simp only [Expr.costAt, Expr.cost]; omega
   | mSet _ _ _ _ _ _ _ ih1 ih2 ih3 =>
-    have := ih1 hs.1 ρ; have := ih2 hs.2.1 ρ; have := ih3 hs.2.2 ρ
+    have := ih1 hs.2.2.1 ρ
+    have := ih2 hs.2.2.2.1 ρ
+    have := ih3 hs.2.2.2.2 ρ
     simp only [Expr.costAt, Expr.cost]; omega
   | letE e b ihe ihb =>
     have := ihe hs.1 ρ; have := ihb hs.2 (.cons (e.eval OI ρ) ρ)
