@@ -38,15 +38,17 @@ in follow-up work (#2205) therefore need one consistent comparator satisfying `L
 map, well-formed map values wherever they enter from outside, and interpretations that respect
 `MapEquiv`; its correctness is a statement up to `MapEquiv`, not an equality of lists.
 
-**Scope note.** `Expr.fits_eval_at` bounds the size of the evaluated result of an expression, as
-measured by `Ty.Fits`: the bit length of natural numbers, the entry counts and component sizes of
-lists and maps, and `S.words` on base sorts. It says nothing about machine registers, about sizes
-during an execution, or about memory. `Expr.costAt` is a declared annotation, not a running-time
-bound; compilation to `Cslib.WordRAM` is tracked in #2205.
+**Scope note.** `Expr.fits_eval_at` bounds the bit width of the evaluated result of an expression,
+as measured by `Ty.Fits`: the bit length of natural numbers, the bit length of list and map entry
+counts together with component bounds, and `S.words` on base sorts. Using `RAM.bitLength l.length`
+keeps `W` logarithmic in input lengths (`W = O(log N)`), matching word-RAM word widths rather than
+forcing `w ≥ N`. It says nothing about machine registers, about sizes during an execution, or about
+memory. `Expr.costAt` is a declared annotation, not a running-time bound; compilation to
+`Cslib.WordRAM` is tracked in #2205.
 
 ## Main definitions
 
-- `Ty.Fits`, `Env.Fits`: recursive size bounds on values and environments.
+- `Ty.Fits`, `Env.Fits`: recursive bit-width bounds on values and environments.
 - `OpsInterp.SizeHonest`: the size-honesty obligation on interpretations of atomic operations.
 - `LawfulMapEq`, `LawfulMapOrd`: lawful key-equality tests and strict total-order comparators.
 - `MapWellFormed`, `MapEquiv`: well-formed association lists, and equality of all lookups.
@@ -57,11 +59,14 @@ bound; compilation to `Cslib.WordRAM` is tracked in #2205.
 - `MapWellFormed.mSetVal`, `mapLookup_mSetVal`, `MapEquiv.length_eq`, `MapEquiv.mSetVal`: the
   dictionary laws.
 - `Ty.fits_mono`, `Env.fits_mono`, `Env.fits_get`: monotonicity and projection of size bounds;
-  `Ty.fits_of_sublist`, `Ty.fits_length`, `Ty.fits_cons`, `Ty.fits_take_append`,
+  `Ty.fits_of_sublist`, `Ty.fits_length`, `Ty.fits_cons`, `Ty.fits_append`, `Ty.fits_take_append`,
   `Ty.fits_foldr_take`, `Ty.fits_mapLookup`, `Ty.fits_mSetVal`: closure of size bounds under
   list and map operations.
-- `Expr.fits_eval_at`: evaluating an expression in an environment that fits at `W`, under a
-  size-honest `OpsInterp`, gives a value that fits at `W + e.costAt OI ρ`.
+- `findWidthAt`, `mapWidthAt`, `foldrWidthAt`, `whileWidthAt`, `Expr.widthAt`: exact dynamic peak
+  bit-width annotations that stay `O(log N)` across polynomial-time loops over `O(log N)`-bit
+  values.
+- `Expr.le_widthAt`, `Expr.widthAt_mono`, `Expr.fits_eval_widthAt`, `Expr.widthAt_le_add_costAt`,
+  `Expr.fits_eval_at`, `Expr.costAt_pos`: width soundness and strict positivity of dynamic cost.
 -/
 
 public section
@@ -72,9 +77,9 @@ open Cslib
 
 /-! ## 1. Size Bounds on Values and Size-Honest Operations -/
 
-/-- Recursive size bound `W` on a value of type `t`: it bounds `S.words` on `.base`, the bit
-length on `.nat`, and the number of entries together with the sizes of the entries on `.list` and
-`.map` (whatever the capacity of the map type). -/
+/-- Recursive bit-width bound `W` on a value of type `t`: it bounds `S.words` on `.base`,
+`RAM.bitLength` on `.nat`, and `RAM.bitLength l.length` together with component bounds on `.list`
+and `.map` (whatever the capacity of the map type). -/
 @[expose] def Ty.Fits {B : Type} (S : SortInterp B) (W : ℕ) : (t : Ty B) → t.denote S → Prop
   | .base b, x => S.words b x ≤ W
   | .unit, _ => True
@@ -85,8 +90,8 @@ length on `.nat`, and the number of entries together with the sizes of the entri
   | .prod t u, x => t.Fits S W x.1 ∧ u.Fits S W x.2
   | .sum t _, .inl a => t.Fits S W a
   | .sum _ u, .inr b => u.Fits S W b
-  | .list t, l => l.length ≤ W ∧ ∀ x ∈ l, t.Fits S W x
-  | .map _ k v, l => l.length ≤ W ∧ ∀ p ∈ l, k.Fits S W p.1 ∧ v.Fits S W p.2
+  | .list t, l => RAM.bitLength l.length ≤ W ∧ ∀ x ∈ l, t.Fits S W x
+  | .map _ k v, l => RAM.bitLength l.length ≤ W ∧ ∀ p ∈ l, k.Fits S W p.1 ∧ v.Fits S W p.2
 
 /-- Size bound on an environment: every entry of `ρ` satisfies `Ty.Fits S W`. -/
 @[expose] def Env.Fits {B : Type} (S : SortInterp B) (W : ℕ) :
@@ -404,30 +409,46 @@ theorem Ty.fits_opt_iff {t : Ty B} {W : ℕ} {o : Option (t.denote S)} :
 /-- A sublist of a list that fits at `W` fits at `W`. -/
 theorem Ty.fits_of_sublist {t : Ty B} {W : ℕ} {l l' : List (t.denote S)} (h : l'.Sublist l)
     (hl : (Ty.list t).Fits S W l) : (Ty.list t).Fits S W l' :=
-  ⟨h.length_le.trans hl.1, fun x hx => hl.2 x (h.subset hx)⟩
+  ⟨(RAM.bitLength_mono h.length_le).trans hl.1, fun x hx => hl.2 x (h.subset hx)⟩
 
-/-- The number of entries of a list that fits at `W`, as a natural number, fits at `W + 1`. -/
+/-- The number of entries of a list that fits at `W`, as a natural number, fits at `W`. -/
 theorem Ty.fits_length {t : Ty B} {W : ℕ} {l : List (t.denote S)} (hl : (Ty.list t).Fits S W l) :
-    (Ty.nat).Fits S (W + 1) l.length :=
-  (RAM.bitLength_eq_max_size _).trans_le
-    (max_le ((Nat.size_le_self _).trans (hl.1.trans (Nat.le_succ W))) (Nat.le_add_left 1 W))
+    (Ty.nat).Fits S W l.length :=
+  hl.1
 
 /-- Putting an entry that fits at one bound in front of a list that fits at another gives a list
 that fits at the larger of the two bounds plus one, `max W₁ W₂ + 1`. -/
 theorem Ty.fits_cons {t : Ty B} {W₁ W₂ : ℕ} {x : t.denote S} {l : List (t.denote S)}
     (hx : t.Fits S W₁ x) (hl : (Ty.list t).Fits S W₂ l) :
     (Ty.list t).Fits S (max W₁ W₂ + 1) (x :: l) := by
-  refine ⟨Nat.succ_le_succ (hl.1.trans (le_max_right _ _)), fun y hy => ?_⟩
+  have hlen : RAM.bitLength (l.length + 1) ≤ W₂ + 1 := by
+    have h := RAM.bitLength_add_le_max l.length 1
+    have h1 : RAM.bitLength 1 = 1 := rfl
+    have hge : 1 ≤ RAM.bitLength l.length := RAM.one_le_bitLength l.length
+    have hl1 := hl.1
+    rw [h1] at h
+    omega
+  refine ⟨by simpa only [List.length_cons] using hlen.trans (by omega), fun y hy => ?_⟩
   rcases List.mem_cons.1 hy with rfl | hy
   · exact Ty.fits_mono (by omega) _ _ hx
   · exact Ty.fits_mono (by omega) _ _ (hl.2 y hy)
 
-/-- The first `K` entries of the concatenation of two lists fit at the largest of the bounds of
-the two lists and `K`, that is at `max (max W₁ W₂) K`. -/
+/-- The concatenation of two lists fits at
+`max (max W₁ W₂) (RAM.bitLength (l₁.length + l₂.length))`. -/
+theorem Ty.fits_append {t : Ty B} {W₁ W₂ : ℕ} {l₁ l₂ : List (t.denote S)}
+    (h₁ : (Ty.list t).Fits S W₁ l₁) (h₂ : (Ty.list t).Fits S W₂ l₂) :
+    (Ty.list t).Fits S (max (max W₁ W₂) (RAM.bitLength (l₁.length + l₂.length))) (l₁ ++ l₂) := by
+  refine ⟨by simpa only [List.length_append] using le_max_right (max W₁ W₂) _, fun y hy => ?_⟩
+  rcases List.mem_append.1 hy with h | h
+  · exact Ty.fits_mono (by omega) _ _ (h₁.2 y h)
+  · exact Ty.fits_mono (by omega) _ _ (h₂.2 y h)
+
+/-- The first `K` entries of the concatenation of two lists fit at
+`max (max W₁ W₂) (RAM.bitLength K)`. -/
 theorem Ty.fits_take_append {t : Ty B} {W₁ W₂ : ℕ} (K : ℕ) {l₁ l₂ : List (t.denote S)}
     (h₁ : (Ty.list t).Fits S W₁ l₁) (h₂ : (Ty.list t).Fits S W₂ l₂) :
-    (Ty.list t).Fits S (max (max W₁ W₂) K) ((l₁ ++ l₂).take K) := by
-  refine ⟨(List.length_take_le _ _).trans (le_max_right _ _), fun y hy => ?_⟩
+    (Ty.list t).Fits S (max (max W₁ W₂) (RAM.bitLength K)) ((l₁ ++ l₂).take K) := by
+  refine ⟨(RAM.bitLength_mono (List.length_take_le K _)).trans (le_max_right _ _), fun y hy => ?_⟩
   rcases List.mem_append.1 (List.mem_of_mem_take hy) with h | h
   · exact Ty.fits_mono (by omega) _ _ (h₁.2 y h)
   · exact Ty.fits_mono (by omega) _ _ (h₂.2 y h)
@@ -453,7 +474,8 @@ theorem Ty.fits_foldr_take {t u : Ty B} {W₁ W₂ D : ℕ} (K : ℕ) {l : List 
       exact hg x _ _ (Nat.le_add_right _ _)
         (Ty.fits_mono ((le_max_left W₁ W₂).trans (Nat.le_add_right _ _)) _ _
           (hl.2 x List.mem_cons_self))
-        (ih K ⟨(Nat.le_succ _).trans hl.1, fun y hy => hl.2 y (List.mem_cons_of_mem _ hy)⟩)
+        (ih K ⟨(RAM.bitLength_mono (Nat.le_succ _)).trans hl.1,
+          fun y hy => hl.2 y (List.mem_cons_of_mem _ hy)⟩)
 
 variable {k v : Ty B}
 
@@ -475,7 +497,564 @@ theorem Ty.fits_mSetVal {cap W₁ W₂ W₃ : ℕ} (OI : OpsInterp S O) (eqE : E
     (Ty.fits_mono (by omega) (.list (.prod k v)) _ (Ty.fits_cons (t := .prod k v)
       ⟨Ty.fits_mono (le_max_left W₂ W₃) _ _ hk, Ty.fits_mono (le_max_right W₂ W₃) _ _ hv⟩ hl))
 
-/-! ## 5. The Size of an Evaluated Expression (`Expr.fits_eval_at`) -/
+/-! ## 5. Dynamic Peak Bit-Width (`Expr.widthAt`) and Result Size (`Expr.fits_eval_at`) -/
+
+/-- Every expression has strictly positive specialized cost (`1 ≤ e.costAt OI ρ`). -/
+theorem Expr.costAt_pos {OI : OpsInterp S O} {Γ : List (Ty B)} {t : Ty B}
+    (e : Expr O Γ t) (ρ : Env S Γ) : 1 ≤ e.costAt OI ρ := by
+  cases e with
+  | nat k | mulK k _ | divK k _ | modK k _ =>
+    have := RAM.one_le_bitLength k; simp only [Expr.costAt]; omega
+  | _ => simp only [Expr.costAt, mapGetOverhead, mapSetOverhead]; omega
+
+/-- Dynamic peak bit-width of an early-stopping list scan (`findB` / `anyB`): takes the maximum
+over inspected elements without accumulating across iterations. -/
+@[expose] def findWidthAt {α : Type} (pVal : α → Bool) (pW : ℕ → α → ℕ) (W : ℕ) : List α → ℕ
+  | [] => W
+  | x :: xs => if pVal x then pW W x else max (pW W x) (findWidthAt pVal pW W xs)
+
+/-- Dynamic peak bit-width of mapping a body over a list (`mapB`): takes the maximum over all
+elements without accumulating across iterations. -/
+@[expose] def mapWidthAt {α : Type} (fW : ℕ → α → ℕ) (W : ℕ) : List α → ℕ
+  | [] => W
+  | x :: xs => max (fW W x) (mapWidthAt fW W xs)
+
+/-- Dynamic peak bit-width of a right fold (`foldrB`) threaded along the accumulator trace. -/
+@[expose] def foldrWidthAt {α β : Type} (fVal : α → β → β) (fW : ℕ → α → β → ℕ) (W : ℕ) (z : β) :
+    List α → ℕ
+  | [] => W
+  | x :: xs => fW (foldrWidthAt fVal fW W z xs) x (xs.foldr fVal z)
+
+/-- Dynamic peak bit-width of `whileEval` threaded along executed iterations until `none` or `0`. -/
+@[expose] def whileWidthAt {α : Type} (sVal : α → Option α) (sW : ℕ → α → ℕ) : ℕ → ℕ → α → ℕ
+  | W, 0, _ => W
+  | W, n + 1, s =>
+      let W₁ := sW W s
+      match sVal s with
+      | Option.none => W₁
+      | Option.some s' => whileWidthAt sVal sW W₁ n s'
+
+/-- Dynamic peak bit-width of evaluating `e` from an environment fitting at `W`. Takes `max` over
+computed numeric bit-lengths and list/map lengths rather than summing `Expr.costAt`, so polynomial
+loops over `O(log N)`-bit values keep `e.widthAt OI W ρ = O(log N)`. -/
+@[expose] def Expr.widthAt (OI : OpsInterp S O) :
+    {Γ : List (Ty B)} → {t : Ty B} → Expr O Γ t → ℕ → Env S Γ → ℕ
+  | _, _, .var _, W, _ | _, _, .unit, W, _ | _, _, .bool _, W, _ | _, _, .none, W, _ => W
+  | _, _, .nil, W, _ | _, _, .mEmpty, W, _ => max W 1
+  | _, _, .nat n, W, _ => max W (RAM.bitLength n)
+  | _, _, .add a b, W, ρ =>
+      max (max (a.widthAt OI W ρ) (b.widthAt OI W ρ))
+        (RAM.bitLength (a.eval OI ρ + b.eval OI ρ))
+  | _, _, .sub a b, W, ρ | _, _, .lt a b, W, ρ | _, _, .eqN a b, W, ρ | _, _, .and a b, W, ρ
+  | _, _, .pair a b, W, ρ | _, _, .take a b, W, ρ =>
+      max (a.widthAt OI W ρ) (b.widthAt OI W ρ)
+  | _, _, .mulK k a, W, ρ =>
+      max (a.widthAt OI W ρ) (max (RAM.bitLength k) (RAM.bitLength (k * a.eval OI ρ)))
+  | _, _, .divK k a, W, ρ | _, _, .modK k a, W, ρ =>
+      max (a.widthAt OI W ρ) (RAM.bitLength k)
+  | _, _, .not a, W, ρ | _, _, .fst a, W, ρ | _, _, .snd a, W, ρ | _, _, .inl a, W, ρ
+  | _, _, .inr a, W, ρ | _, _, .some a, W, ρ | _, _, .len a, W, ρ =>
+      a.widthAt OI W ρ
+  | _, _, .ite c a b, W, ρ =>
+      max (c.widthAt OI W ρ) (if c.eval OI ρ then a.widthAt OI W ρ else b.widthAt OI W ρ)
+  | _, _, .caseOpt e n s, W, ρ =>
+      let W₁ := e.widthAt OI W ρ
+      match e.eval OI ρ with
+      | Option.none => n.widthAt OI W₁ ρ
+      | Option.some x => s.widthAt OI W₁ (.cons x ρ)
+  | _, _, .caseSum e l r, W, ρ =>
+      let W₁ := e.widthAt OI W ρ
+      match e.eval OI ρ with
+      | Sum.inl x => l.widthAt OI W₁ (.cons x ρ)
+      | Sum.inr y => r.widthAt OI W₁ (.cons y ρ)
+  | _, _, .caseList e n c, W, ρ =>
+      let W₁ := e.widthAt OI W ρ
+      match e.eval OI ρ with
+      | [] => n.widthAt OI W₁ ρ
+      | x :: tl => c.widthAt OI W₁ (.cons x (.cons tl ρ))
+  | _, _, .letE e b, W, ρ =>
+      b.widthAt OI (e.widthAt OI W ρ) (.cons (e.eval OI ρ) ρ)
+  | _, _, .op o a, W, ρ => a.widthAt OI W ρ + O.cost o
+  | _, _, .cons x l, W, ρ =>
+      max (max (x.widthAt OI W ρ) (l.widthAt OI W ρ))
+        (RAM.bitLength ((l.eval OI ρ).length + 1))
+  | _, _, .appendL a b, W, ρ =>
+      max (max (a.widthAt OI W ρ) (b.widthAt OI W ρ))
+        (RAM.bitLength ((a.eval OI ρ).length + (b.eval OI ρ).length))
+  | _, _, .findB l p, W, ρ | _, _, .anyB l p, W, ρ =>
+      findWidthAt (fun x => p.eval OI (.cons x ρ)) (fun W' x => p.widthAt OI W' (.cons x ρ))
+        (l.widthAt OI W ρ) (l.eval OI ρ)
+  | _, _, .mapB l f, W, ρ =>
+      mapWidthAt (fun W' x => f.widthAt OI W' (.cons x ρ)) (l.widthAt OI W ρ) (l.eval OI ρ)
+  | _, _, .foldrB l z f, W, ρ =>
+      foldrWidthAt (fun x acc => f.eval OI (.cons x (.cons acc ρ)))
+        (fun W' x acc => f.widthAt OI W' (.cons x (.cons acc ρ)))
+        (max (l.widthAt OI W ρ) (z.widthAt OI W ρ)) (z.eval OI ρ) (l.eval OI ρ)
+  | _, _, .whileB b init step, W, ρ =>
+      whileWidthAt (fun s => step.eval OI (.cons s ρ))
+        (fun W' s => step.widthAt OI W' (.cons s ρ))
+        (max (b.widthAt OI W ρ) (init.widthAt OI W ρ)) (b.eval OI ρ) (init.eval OI ρ)
+  | _, _, .mGet (cap := cap) eqE ltE m key, W, ρ =>
+      max (m.widthAt OI W ρ) (key.widthAt OI W ρ) + mapGetOverhead cap eqE.cost ltE.cost
+  | _, _, .mSet (cap := cap) eqE ltE m key val, W, ρ =>
+      max (max (m.widthAt OI W ρ) (key.widthAt OI W ρ)) (val.widthAt OI W ρ) +
+        mapSetOverhead cap eqE.cost ltE.cost
+
+private theorem le_findWidthAt {α : Type} {pVal : α → Bool} {pW : ℕ → α → ℕ}
+    (hp : ∀ W x, W ≤ pW W x) (W : ℕ) : ∀ xs, W ≤ findWidthAt pVal pW W xs
+  | [] => le_rfl
+  | x :: xs => by
+    simp only [findWidthAt]
+    split
+    · exact hp W x
+    · exact (hp W x).trans (le_max_left _ _)
+
+private theorem le_mapWidthAt {α : Type} {fW : ℕ → α → ℕ} (hf : ∀ W x, W ≤ fW W x) (W : ℕ) :
+    ∀ xs, W ≤ mapWidthAt fW W xs
+  | [] => le_rfl
+  | x :: _ => (hf W x).trans (le_max_left _ _)
+
+private theorem le_foldrWidthAt {α β : Type} {fVal : α → β → β} {fW : ℕ → α → β → ℕ}
+    (hf : ∀ W x acc, W ≤ fW W x acc) (W : ℕ) (z : β) : ∀ xs, W ≤ foldrWidthAt fVal fW W z xs
+  | [] => le_rfl
+  | x :: xs => (le_foldrWidthAt hf W z xs).trans (hf _ x _)
+
+private theorem le_whileWidthAt {α : Type} {sVal : α → Option α} {sW : ℕ → α → ℕ}
+    (hs : ∀ W s, W ≤ sW W s) : ∀ n W s, W ≤ whileWidthAt sVal sW W n s
+  | 0, _, _ => le_rfl
+  | n + 1, W, s => by
+    simp only [whileWidthAt]
+    split
+    · exact hs W s
+    · next s' _ => exact (hs W s).trans (le_whileWidthAt hs n _ s')
+
+/-- Peak bit-width never drops below the starting environment width `W`. -/
+theorem Expr.le_widthAt (OI : OpsInterp S O) {Γ : List (Ty B)} {t : Ty B}
+    (e : Expr O Γ t) (W : ℕ) (ρ : Env S Γ) : W ≤ e.widthAt OI W ρ := by
+  induction e generalizing W with
+    simp only [Expr.widthAt]
+  | var | unit | bool | none => exact le_rfl
+  | nil | mEmpty | nat => exact le_max_left ..
+  | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | len _ ih => exact ih W ρ
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | ite _ _ _ ih _ _ =>
+    exact (ih W ρ).trans (le_max_left ..)
+  | op _ _ ih => exact (ih W ρ).trans (Nat.le_add_right ..)
+  | sub _ _ iha _ | lt _ _ iha _ | eqN _ _ iha _ | and _ _ iha _ | pair _ _ iha _
+  | take _ _ iha _ =>
+    exact (iha W ρ).trans (le_max_left ..)
+  | add _ _ iha _ | cons _ _ iha _ | appendL _ _ iha _ =>
+    exact ((iha W ρ).trans (le_max_left ..)).trans (le_max_left ..)
+  | mGet _ _ _ _ _ _ ihm _ =>
+    exact ((ihm W ρ).trans (le_max_left ..)).trans (Nat.le_add_right ..)
+  | mSet _ _ _ _ _ _ _ ihm _ _ =>
+    exact (((ihm W ρ).trans (le_max_left ..)).trans (le_max_left ..)).trans (Nat.le_add_right ..)
+  | letE _ _ ihe ihb => exact (ihe W ρ).trans (ihb _ _)
+  | caseOpt e _ _ ihe ihn ihs =>
+    cases e.eval OI ρ
+    · exact (ihe W ρ).trans (ihn _ ρ)
+    · exact (ihe W ρ).trans (ihs _ _)
+  | caseSum e _ _ ihe ihl ihr =>
+    cases e.eval OI ρ
+    · exact (ihe W ρ).trans (ihl _ _)
+    · exact (ihe W ρ).trans (ihr _ _)
+  | caseList e _ _ ihe ihn ihc =>
+    cases e.eval OI ρ
+    · exact (ihe W ρ).trans (ihn _ ρ)
+    · exact (ihe W ρ).trans (ihc _ _)
+  | findB _ _ ihl ihp | anyB _ _ ihl ihp =>
+    exact (ihl W ρ).trans (le_findWidthAt (fun W' x => ihp W' (.cons x ρ)) _ _)
+  | mapB _ _ ihl ihf =>
+    exact (ihl W ρ).trans (le_mapWidthAt (fun W' x => ihf W' (.cons x ρ)) _ _)
+  | foldrB _ _ _ ihl _ ihf =>
+    exact ((ihl W ρ).trans (le_max_left ..)).trans
+      (le_foldrWidthAt (fun W' x acc => ihf W' (.cons x (.cons acc ρ))) _ _ _)
+  | whileB _ _ _ ihb _ ihs =>
+    exact ((ihb W ρ).trans (le_max_left ..)).trans
+      (le_whileWidthAt (fun W' s => ihs W' (.cons s ρ)) _ _ _)
+
+private theorem findWidthAt_mono {α : Type} {pVal : α → Bool} {pW : ℕ → α → ℕ}
+    (hmono : ∀ {W₁ W₂} x, W₁ ≤ W₂ → pW W₁ x ≤ pW W₂ x) {W₁ W₂ : ℕ} (h : W₁ ≤ W₂) :
+    ∀ xs, findWidthAt pVal pW W₁ xs ≤ findWidthAt pVal pW W₂ xs
+  | [] => h
+  | x :: xs => by
+    simp only [findWidthAt]
+    split
+    · exact hmono x h
+    · exact max_le_max (hmono x h) (findWidthAt_mono hmono h xs)
+
+private theorem mapWidthAt_mono {α : Type} {fW : ℕ → α → ℕ}
+    (hmono : ∀ {W₁ W₂} x, W₁ ≤ W₂ → fW W₁ x ≤ fW W₂ x) {W₁ W₂ : ℕ} (h : W₁ ≤ W₂) :
+    ∀ xs, mapWidthAt fW W₁ xs ≤ mapWidthAt fW W₂ xs
+  | [] => h
+  | x :: xs => max_le_max (hmono x h) (mapWidthAt_mono hmono h xs)
+
+private theorem foldrWidthAt_mono {α β : Type} {fVal : α → β → β} {fW : ℕ → α → β → ℕ}
+    (hmono : ∀ {W₁ W₂} x acc, W₁ ≤ W₂ → fW W₁ x acc ≤ fW W₂ x acc) {W₁ W₂ : ℕ} (h : W₁ ≤ W₂)
+    (z : β) : ∀ xs, foldrWidthAt fVal fW W₁ z xs ≤ foldrWidthAt fVal fW W₂ z xs
+  | [] => h
+  | x :: xs => hmono x _ (foldrWidthAt_mono hmono h z xs)
+
+private theorem whileWidthAt_mono {α : Type} {sVal : α → Option α} {sW : ℕ → α → ℕ}
+    (hmono : ∀ {W₁ W₂} s, W₁ ≤ W₂ → sW W₁ s ≤ sW W₂ s) :
+    ∀ n {W₁ W₂} s, W₁ ≤ W₂ → whileWidthAt sVal sW W₁ n s ≤ whileWidthAt sVal sW W₂ n s
+  | 0, _, _, _, h => h
+  | n + 1, _, _, s, h => by
+    simp only [whileWidthAt]
+    split
+    · exact hmono s h
+    · next s' _ => exact whileWidthAt_mono hmono n s' (hmono s h)
+
+/-- `Expr.widthAt` is monotone in the starting environment width `W`. -/
+theorem Expr.widthAt_mono (OI : OpsInterp S O) {Γ : List (Ty B)} {t : Ty B}
+    (e : Expr O Γ t) {W₁ W₂ : ℕ} (h : W₁ ≤ W₂) (ρ : Env S Γ) :
+    e.widthAt OI W₁ ρ ≤ e.widthAt OI W₂ ρ := by
+  induction e generalizing W₁ W₂ with
+    simp only [Expr.widthAt]
+  | var | unit | bool | none => exact h
+  | nil | mEmpty | nat => exact max_le_max_right _ h
+  | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | len _ ih => exact ih h ρ
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih => exact max_le_max_right _ (ih h ρ)
+  | op _ _ ih => exact Nat.add_le_add_right (ih h ρ) _
+  | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb | pair _ _ iha ihb
+  | take _ _ iha ihb =>
+    exact max_le_max (iha h ρ) (ihb h ρ)
+  | add _ _ iha ihb | cons _ _ iha ihb | appendL _ _ iha ihb =>
+    exact max_le_max_right _ (max_le_max (iha h ρ) (ihb h ρ))
+  | ite _ _ _ ihc iha ihb =>
+    split <;> [exact max_le_max (ihc h ρ) (iha h ρ); exact max_le_max (ihc h ρ) (ihb h ρ)]
+  | caseOpt e _ _ ihe ihn ihs =>
+    cases e.eval OI ρ <;> [exact ihn (ihe h ρ) ρ; exact ihs (ihe h ρ) _]
+  | caseSum e _ _ ihe ihl ihr =>
+    cases e.eval OI ρ <;> [exact ihl (ihe h ρ) _; exact ihr (ihe h ρ) _]
+  | caseList e _ _ ihe ihn ihc =>
+    cases e.eval OI ρ <;> [exact ihn (ihe h ρ) ρ; exact ihc (ihe h ρ) _]
+  | letE _ _ ihe ihb => exact ihb (ihe h ρ) _
+  | findB _ _ ihl ihp | anyB _ _ ihl ihp =>
+    exact findWidthAt_mono (fun x h' => ihp h' (.cons x ρ)) (ihl h ρ) _
+  | mapB _ _ ihl ihf =>
+    exact mapWidthAt_mono (fun x h' => ihf h' (.cons x ρ)) (ihl h ρ) _
+  | foldrB _ _ _ ihl ihz ihf =>
+    exact foldrWidthAt_mono (fun x acc h' => ihf h' (.cons x (.cons acc ρ)))
+      (max_le_max (ihl h ρ) (ihz h ρ)) _ _
+  | whileB _ _ _ ihb ihi ihs =>
+    exact whileWidthAt_mono (fun s h' => ihs h' (.cons s ρ)) _ _
+      (max_le_max (ihb h ρ) (ihi h ρ))
+  | mGet _ _ _ _ _ _ ihm ihk =>
+    exact Nat.add_le_add_right (max_le_max (ihm h ρ) (ihk h ρ)) _
+  | mSet _ _ _ _ _ _ _ ihm ihk ihv =>
+    exact Nat.add_le_add_right (max_le_max (max_le_max (ihm h ρ) (ihk h ρ)) (ihv h ρ)) _
+
+private theorem fits_map_mapWidthAt {t u : Ty B} {fVal : t.denote S → u.denote S}
+    {fW : ℕ → t.denote S → ℕ} (hf_le : ∀ W x, W ≤ fW W x) {W : ℕ}
+    (hf_fit : ∀ x, t.Fits S W x → u.Fits S (fW W x) (fVal x))
+    {xs : List (t.denote S)} (hxs : (Ty.list t).Fits S W xs) :
+    (Ty.list u).Fits S (mapWidthAt fW W xs) (xs.map fVal) := by
+  have hmem : ∀ y ∈ xs.map fVal, u.Fits S (mapWidthAt fW W xs) y := by
+    induction xs with
+    | nil => nofun
+    | cons x tl ih =>
+      intro y hy
+      rcases List.mem_cons.1 hy with rfl | hy
+      · exact Ty.fits_mono (le_max_left _ _) _ _ (hf_fit x (hxs.2 x List.mem_cons_self))
+      · exact Ty.fits_mono (le_max_right _ _) _ _
+          (ih ⟨(RAM.bitLength_mono (Nat.le_succ _)).trans hxs.1,
+            fun z hz => hxs.2 z (List.mem_cons_of_mem _ hz)⟩ y hy)
+  exact ⟨by simpa [List.length_map] using hxs.1.trans (le_mapWidthAt hf_le W xs), hmem⟩
+
+private theorem fits_foldr_foldrWidthAt {t u : Ty B}
+    {fVal : t.denote S → u.denote S → u.denote S} {fW : ℕ → t.denote S → u.denote S → ℕ}
+    (hf_le : ∀ W x acc, W ≤ fW W x acc) {W : ℕ}
+    (hf_fit : ∀ W' x acc, W ≤ W' → t.Fits S W' x → u.Fits S W' acc →
+      u.Fits S (fW W' x acc) (fVal x acc))
+    {z : u.denote S} (hz : u.Fits S W z) :
+    ∀ {xs : List (t.denote S)}, (∀ x ∈ xs, t.Fits S W x) →
+      u.Fits S (foldrWidthAt fVal fW W z xs) (xs.foldr fVal z)
+  | [], _ => hz
+  | x :: xs, hxs => by
+    have htl := fits_foldr_foldrWidthAt hf_le hf_fit hz
+      (fun y hy => hxs y (List.mem_cons_of_mem _ hy))
+    have hWle := le_foldrWidthAt (fVal := fVal) hf_le W z xs
+    exact hf_fit _ x _ hWle (Ty.fits_mono hWle _ _ (hxs x List.mem_cons_self)) htl
+
+private theorem fits_while_whileWidthAt {s : Ty B}
+    {sVal : s.denote S → Option (s.denote S)} {sW : ℕ → s.denote S → ℕ}
+    (hs_le : ∀ W a, W ≤ sW W a) {W₀ : ℕ}
+    (hs_fit : ∀ W' a, W₀ ≤ W' → s.Fits S W' a → (Ty.opt s).Fits S (sW W' a) (sVal a)) :
+    ∀ n W' a, W₀ ≤ W' → s.Fits S W' a →
+      s.Fits S (whileWidthAt sVal sW W' n a) (whileEval sVal n a)
+  | 0, _, _, _, ha => ha
+  | n + 1, W', a, hW', ha => by
+    simp only [whileEval, whileWidthAt]
+    have hstep := hs_fit W' a hW' ha
+    cases h : sVal a with
+    | none => exact Ty.fits_mono (hs_le W' a) _ _ ha
+    | some a' =>
+      rw [h] at hstep
+      exact fits_while_whileWidthAt hs_le hs_fit n _ a' (hW'.trans (hs_le W' a)) hstep
+
+/-- **Peak-width soundness.** Evaluating `e` in an environment that fits at `W`, under a
+size-honest `OpsInterp`, produces a value that fits at `e.widthAt OI W ρ`. -/
+theorem Expr.fits_eval_widthAt {OI : OpsInterp S O} (hO : OI.SizeHonest)
+    {Γ : List (Ty B)} {t : Ty B} (e : Expr O Γ t) (W : ℕ) (ρ : Env S Γ) (hρ : Env.Fits S W ρ) :
+    t.Fits S (e.widthAt OI W ρ) (e.eval OI ρ) := by
+  induction e generalizing W with
+    simp only [Expr.widthAt, ↓Expr.eval_mGet, ↓Expr.eval_mSet, Expr.eval]
+  | unit | bool | lt | eqN | not | and | none | anyB => trivial
+  | nat => exact le_max_right ..
+  | nil | mEmpty => exact ⟨by simp [RAM.bitLength], nofun⟩
+  | var v => exact Env.fits_get ρ v hρ
+  | fst a ih => exact (ih W ρ hρ).1
+  | snd a ih => exact (ih W ρ hρ).2
+  | inl a ih | inr a ih | some a ih => exact ih W ρ hρ
+  | op o a ih => exact hO o _ _ (ih W ρ hρ)
+  | pair a b iha ihb =>
+    exact ⟨Ty.fits_mono (le_max_left ..) _ _ (iha W ρ hρ),
+      Ty.fits_mono (le_max_right ..) _ _ (ihb W ρ hρ)⟩
+  | letE e b ihe ihb =>
+    exact ihb _ (.cons (e.eval OI ρ) ρ) ⟨ihe W ρ hρ, Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ⟩
+  | add a b _ _ => exact le_max_right ..
+  | mulK k a _ => exact (le_max_right _ _).trans (le_max_right _ _)
+  | sub a _ ih | divK _ a ih | modK _ a ih =>
+    exact (RAM.bitLength_mono (by simp [Nat.div_le_self, Nat.mod_le])).trans
+      ((ih W ρ hρ).trans (le_max_left ..))
+  | len l ih => exact Ty.fits_length (ih W ρ hρ)
+  | ite c a b _ iha ihb =>
+    split
+    · exact Ty.fits_mono (le_max_right ..) _ _ (iha W ρ hρ)
+    · exact Ty.fits_mono (le_max_right ..) _ _ (ihb W ρ hρ)
+  | caseOpt e n s ihe ihn ihs =>
+    have hfe := ihe W ρ hρ
+    rcases h : e.eval OI ρ with _ | x <;> rw [h] at hfe <;> dsimp only
+    · exact ihn _ ρ (Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ)
+    · exact ihs _ (.cons x ρ) ⟨hfe, Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ⟩
+  | caseSum e l r ihe ihl ihr =>
+    have hfe := ihe W ρ hρ
+    rcases h : e.eval OI ρ with x | y <;> rw [h] at hfe <;> dsimp only
+    · exact ihl _ (.cons x ρ) ⟨hfe, Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ⟩
+    · exact ihr _ (.cons y ρ) ⟨hfe, Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ⟩
+  | caseList e n c ihe ihn ihc =>
+    have hfe := ihe W ρ hρ
+    rcases h : e.eval OI ρ with _ | ⟨x, tl⟩ <;> rw [h] at hfe <;> dsimp only
+    · exact ihn _ ρ (Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ)
+    · have htl := Ty.fits_of_sublist (List.sublist_cons_self x tl) hfe
+      exact ihc _ (.cons x (.cons tl ρ))
+        ⟨hfe.2 x List.mem_cons_self, htl, Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ⟩
+  | cons x l ihx ihl =>
+    refine ⟨by simpa only [List.length_cons] using le_max_right _ _, fun y hy => ?_⟩
+    rcases List.mem_cons.1 hy with rfl | hy
+    · exact Ty.fits_mono ((le_max_left ..).trans (le_max_left ..)) _ _ (ihx W ρ hρ)
+    · exact Ty.fits_mono ((le_max_right ..).trans (le_max_left ..)) _ _ ((ihl W ρ hρ).2 y hy)
+  | take n l _ ihl =>
+    exact Ty.fits_mono (le_max_right ..) _ _
+      (Ty.fits_of_sublist (List.take_sublist _ _) (ihl W ρ hρ))
+  | appendL a b iha ihb => exact Ty.fits_append (iha W ρ hρ) (ihb W ρ hρ)
+  | findB l p ihl _ =>
+    exact Ty.fits_opt_iff.2 fun x hx =>
+      Ty.fits_mono (le_findWidthAt (fun W' a => p.le_widthAt OI W' (.cons a ρ)) _ _) _ _
+        ((ihl W ρ hρ).2 x (List.mem_of_find?_eq_some hx))
+  | mapB l f ihl ihf =>
+    exact fits_map_mapWidthAt (fun W' x => f.le_widthAt OI W' (.cons x ρ))
+      (fun x hx => ihf _ (.cons x ρ) ⟨hx, Env.fits_mono (l.le_widthAt OI W ρ) ρ hρ⟩) (ihl W ρ hρ)
+  | foldrB l z f ihl ihz ihf =>
+    have hWle : W ≤ max (l.widthAt OI W ρ) (z.widthAt OI W ρ) :=
+      (l.le_widthAt OI W ρ).trans (le_max_left ..)
+    exact fits_foldr_foldrWidthAt (fun W' x acc => f.le_widthAt OI W' (.cons x (.cons acc ρ)))
+      (fun W' x acc hW' hx hacc =>
+        ihf W' (.cons x (.cons acc ρ)) ⟨hx, hacc, Env.fits_mono (hWle.trans hW') ρ hρ⟩)
+      (Ty.fits_mono (le_max_right ..) _ _ (ihz W ρ hρ))
+      (fun x hx => Ty.fits_mono (le_max_left ..) _ _ ((ihl W ρ hρ).2 x hx))
+  | whileB b init step ihb ihi ihs =>
+    have hWle : W ≤ max (b.widthAt OI W ρ) (init.widthAt OI W ρ) :=
+      (b.le_widthAt OI W ρ).trans (le_max_left ..)
+    exact fits_while_whileWidthAt (fun W' s => step.le_widthAt OI W' (.cons s ρ))
+      (fun W' s hW' hs => ihs W' (.cons s ρ) ⟨hs, Env.fits_mono (hWle.trans hW') ρ hρ⟩)
+      _ _ _ le_rfl (Ty.fits_mono (le_max_right ..) _ _ (ihi W ρ hρ))
+  | mGet eqE ltE m key _ _ ihm _ =>
+    exact Ty.fits_mono ((le_max_left ..).trans (Nat.le_add_right ..)) _ _
+      (Ty.fits_mapLookup OI eqE
+        (fun p hp => ((ihm W ρ hρ).2 p (List.mem_of_mem_take hp)).2) _)
+  | mSet eqE ltE m key val _ _ hm hk hv =>
+    have h1 := Ty.fits_mSetVal OI eqE (hm W ρ hρ) (hk W ρ hρ) (hv W ρ hρ)
+    exact Ty.fits_mono (by simp only [mapSetOverhead]; omega) _ _ h1
+
+private theorem findWidthAt_le_add_costAt {α : Type} {pVal : α → Bool} {pW : ℕ → α → ℕ}
+    {pCost : α → ℕ} (W : ℕ) :
+    ∀ xs, (∀ x ∈ xs, pW W x ≤ W + pCost x) →
+      findWidthAt pVal pW W xs ≤ W + findCostAt pVal pCost xs
+  | [], _ => le_rfl
+  | x :: xs, hx => by
+    have h1 := hx x List.mem_cons_self
+    have h2 := findWidthAt_le_add_costAt (pVal := pVal) W xs
+      (fun y hy => hx y (List.mem_cons_of_mem _ hy))
+    simp only [findWidthAt, findCostAt]
+    split <;> omega
+
+private theorem mapWidthAt_le_add_costAt {α : Type} {fW : ℕ → α → ℕ} {fCost : α → ℕ} (W : ℕ) :
+    ∀ xs, (∀ x ∈ xs, fW W x ≤ W + fCost x) →
+      mapWidthAt fW W xs ≤ W + mapCostAt fCost xs
+  | [], _ => le_rfl
+  | x :: xs, hx => by
+    have h1 := hx x List.mem_cons_self
+    have h2 := mapWidthAt_le_add_costAt W xs (fun y hy => hx y (List.mem_cons_of_mem _ hy))
+    simp only [mapWidthAt, mapCostAt]
+    omega
+
+private theorem foldrWidthAt_le_add_costAt {t u : Ty B}
+    {fVal : t.denote S → u.denote S → u.denote S} {fW : ℕ → t.denote S → u.denote S → ℕ}
+    {fCost : t.denote S → u.denote S → ℕ} {W₀ : ℕ}
+    (hle : ∀ W' x acc, W' ≤ fW W' x acc)
+    (hfit : ∀ W' x acc, W₀ ≤ W' → t.Fits S W' x → u.Fits S W' acc →
+      u.Fits S (fW W' x acc) (fVal x acc))
+    (hstep : ∀ W' x acc, W₀ ≤ W' → t.Fits S W' x → u.Fits S W' acc →
+      fW W' x acc ≤ W' + fCost x acc)
+    {z : u.denote S} (hz : u.Fits S W₀ z) :
+    ∀ {xs : List (t.denote S)}, (∀ x ∈ xs, t.Fits S W₀ x) →
+      foldrWidthAt fVal fW W₀ z xs ≤ W₀ + foldrCostAt fVal fCost z xs
+  | [], _ => le_rfl
+  | x :: xs, hxs => by
+    have htl := foldrWidthAt_le_add_costAt hle hfit hstep hz
+      (fun y hy => hxs y (List.mem_cons_of_mem _ hy))
+    have hge := le_foldrWidthAt (fVal := fVal) hle W₀ z xs
+    have hacc := fits_foldr_foldrWidthAt hle hfit hz (fun y hy => hxs y (List.mem_cons_of_mem _ hy))
+    have hx := hstep _ x _ hge (Ty.fits_mono hge _ _ (hxs x List.mem_cons_self)) hacc
+    simp only [foldrWidthAt, foldrCostAt]
+    omega
+
+private theorem whileWidthAt_le_add_costAt {s : Ty B}
+    {sVal : s.denote S → Option (s.denote S)} {sW : ℕ → s.denote S → ℕ} {sCost : s.denote S → ℕ}
+    {W₀ : ℕ} (hle : ∀ W' a, W' ≤ sW W' a)
+    (hfit : ∀ W' a, W₀ ≤ W' → s.Fits S W' a → (Ty.opt s).Fits S (sW W' a) (sVal a))
+    (hstep : ∀ W' a, W₀ ≤ W' → s.Fits S W' a → sW W' a ≤ W' + sCost a) :
+    ∀ n W' a, W₀ ≤ W' → s.Fits S W' a →
+      whileWidthAt sVal sW W' n a ≤ W' + whileCostAt sVal sCost n a
+  | 0, _, _, _, _ => le_rfl
+  | n + 1, W', a, hW', ha => by
+    have h1 := hstep W' a hW' ha
+    have hfs := hfit W' a hW' ha
+    simp only [whileWidthAt, whileCostAt]
+    cases h : sVal a with
+    | none => dsimp only; omega
+    | some a' =>
+      rw [h] at hfs; dsimp only
+      have h2 := whileWidthAt_le_add_costAt hle hfit hstep n _ a' (hW'.trans (hle W' a)) hfs
+      omega
+
+/-- Dynamic peak bit-width never exceeds `W + e.costAt OI ρ` (provided `e` runs in a size-honest
+environment fitting at `W`). -/
+theorem Expr.widthAt_le_add_costAt {OI : OpsInterp S O} (hO : OI.SizeHonest)
+    {Γ : List (Ty B)} {t : Ty B} (e : Expr O Γ t) (W : ℕ) (ρ : Env S Γ) (hρ : Env.Fits S W ρ) :
+    e.widthAt OI W ρ ≤ W + e.costAt OI ρ := by
+  induction e generalizing W with
+    simp only [Expr.widthAt, Expr.costAt]
+  | var | unit | bool | none | nil | mEmpty | nat => omega
+  | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | len _ ih
+  | divK _ _ ih | modK _ _ ih | op _ _ ih =>
+    have := ih W ρ hρ; omega
+  | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb | pair _ _ iha ihb
+  | take _ _ iha ihb | mGet _ _ _ _ _ _ iha ihb =>
+    have := iha W ρ hρ; have := ihb W ρ hρ; omega
+  | mSet _ _ _ _ _ _ _ ihm ihk ihv =>
+    have := ihm W ρ hρ; have := ihk W ρ hρ; have := ihv W ρ hρ; omega
+  | add a b iha ihb =>
+    have ha := iha W ρ hρ; have hb := ihb W ρ hρ
+    have hfa : RAM.bitLength (a.eval OI ρ) ≤ _ := a.fits_eval_widthAt hO W ρ hρ
+    have hfb : RAM.bitLength (b.eval OI ρ) ≤ _ := b.fits_eval_widthAt hO W ρ hρ
+    have := RAM.bitLength_add_le_max (a.eval OI ρ) (b.eval OI ρ)
+    omega
+  | mulK k a ih =>
+    have ha := ih W ρ hρ
+    have hfa : RAM.bitLength (a.eval OI ρ) ≤ _ := a.fits_eval_widthAt hO W ρ hρ
+    have := RAM.bitLength_mul_le k (a.eval OI ρ)
+    omega
+  | cons x l ihx ihl =>
+    have hx := ihx W ρ hρ; have hl := ihl W ρ hρ
+    have hfl := (l.fits_eval_widthAt hO W ρ hρ).1
+    have hadd := RAM.bitLength_add_le_max (l.eval OI ρ).length 1
+    have h1 : RAM.bitLength 1 = 1 := rfl
+    have hpos := RAM.one_le_bitLength (l.eval OI ρ).length
+    rw [h1] at hadd; omega
+  | appendL a b iha ihb =>
+    have ha := iha W ρ hρ; have hb := ihb W ρ hρ
+    have hfa := (a.fits_eval_widthAt hO W ρ hρ).1
+    have hfb := (b.fits_eval_widthAt hO W ρ hρ).1
+    have := RAM.bitLength_add_le_max (a.eval OI ρ).length (b.eval OI ρ).length
+    omega
+  | ite c a b ihc iha ihb =>
+    have hc := ihc W ρ hρ; have ha := iha W ρ hρ; have hb := ihb W ρ hρ
+    split <;> omega
+  | caseOpt e n s ihe ihn ihs =>
+    have he := ihe W ρ hρ; have hE := Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ
+    have hfe := e.fits_eval_widthAt hO W ρ hρ
+    rcases h : e.eval OI ρ with _ | x <;> rw [h] at hfe <;> dsimp only
+    · have := ihn _ ρ hE; omega
+    · have := ihs _ (.cons x ρ) ⟨hfe, hE⟩; omega
+  | caseSum e l r ihe ihl ihr =>
+    have he := ihe W ρ hρ; have hE := Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ
+    have hfe := e.fits_eval_widthAt hO W ρ hρ
+    rcases h : e.eval OI ρ with x | y <;> rw [h] at hfe <;> dsimp only
+    · have := ihl _ (.cons x ρ) ⟨hfe, hE⟩; omega
+    · have := ihr _ (.cons y ρ) ⟨hfe, hE⟩; omega
+  | caseList e n c ihe ihn ihc =>
+    have he := ihe W ρ hρ; have hE := Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ
+    have hfe := e.fits_eval_widthAt hO W ρ hρ
+    rcases h : e.eval OI ρ with _ | ⟨x, tl⟩ <;> rw [h] at hfe <;> dsimp only
+    · have := ihn _ ρ hE; omega
+    · have htl := Ty.fits_of_sublist (List.sublist_cons_self x tl) hfe
+      have := ihc _ (.cons x (.cons tl ρ)) ⟨hfe.2 x List.mem_cons_self, htl, hE⟩; omega
+  | letE e b ihe ihb =>
+    have he := ihe W ρ hρ
+    have hb := ihb _ (.cons (e.eval OI ρ) ρ)
+      ⟨e.fits_eval_widthAt hO W ρ hρ, Env.fits_mono (e.le_widthAt OI W ρ) ρ hρ⟩
+    omega
+  | findB l p ihl ihp | anyB l p ihl ihp =>
+    have hl := ihl W ρ hρ; have hfl := l.fits_eval_widthAt hO W ρ hρ
+    have hE := Env.fits_mono (l.le_widthAt OI W ρ) ρ hρ
+    have := findWidthAt_le_add_costAt (pVal := fun x => p.eval OI (.cons x ρ))
+      (pW := fun W' x => p.widthAt OI W' (.cons x ρ))
+      (pCost := fun x => p.costAt OI (.cons x ρ)) (l.widthAt OI W ρ) (l.eval OI ρ)
+      (fun x hx => ihp _ (.cons x ρ) ⟨hfl.2 x hx, hE⟩)
+    omega
+  | mapB l f ihl ihf =>
+    have hl := ihl W ρ hρ; have hfl := l.fits_eval_widthAt hO W ρ hρ
+    have hE := Env.fits_mono (l.le_widthAt OI W ρ) ρ hρ
+    have := mapWidthAt_le_add_costAt (fW := fun W' x => f.widthAt OI W' (.cons x ρ))
+      (fCost := fun x => f.costAt OI (.cons x ρ)) (l.widthAt OI W ρ) (l.eval OI ρ)
+      (fun x hx => ihf _ (.cons x ρ) ⟨hfl.2 x hx, hE⟩)
+    omega
+  | foldrB l z f ihl ihz ihf =>
+    have hl := ihl W ρ hρ; have hz := ihz W ρ hρ
+    have hWle : W ≤ max (l.widthAt OI W ρ) (z.widthAt OI W ρ) :=
+      (l.le_widthAt OI W ρ).trans (le_max_left ..)
+    have hfl := Ty.fits_mono (le_max_left (l.widthAt OI W ρ) (z.widthAt OI W ρ)) _ _
+      (l.fits_eval_widthAt hO W ρ hρ)
+    have hfz := Ty.fits_mono (le_max_right (l.widthAt OI W ρ) (z.widthAt OI W ρ)) _ _
+      (z.fits_eval_widthAt hO W ρ hρ)
+    have := foldrWidthAt_le_add_costAt (fVal := fun x acc => f.eval OI (.cons x (.cons acc ρ)))
+      (fW := fun W' x acc => f.widthAt OI W' (.cons x (.cons acc ρ)))
+      (fCost := fun x acc => f.costAt OI (.cons x (.cons acc ρ)))
+      (fun W' x acc => f.le_widthAt OI W' (.cons x (.cons acc ρ)))
+      (fun W' x acc hW' hx hacc =>
+        f.fits_eval_widthAt hO W' (.cons x (.cons acc ρ))
+          ⟨hx, hacc, Env.fits_mono (hWle.trans hW') ρ hρ⟩)
+      (fun W' x acc hW' hx hacc =>
+        ihf W' (.cons x (.cons acc ρ)) ⟨hx, hacc, Env.fits_mono (hWle.trans hW') ρ hρ⟩)
+      hfz (fun x hx => hfl.2 x hx)
+    omega
+  | whileB b init step ihb ihi ihs =>
+    have hb := ihb W ρ hρ; have hi := ihi W ρ hρ
+    have hWle : W ≤ max (b.widthAt OI W ρ) (init.widthAt OI W ρ) :=
+      (b.le_widthAt OI W ρ).trans (le_max_left ..)
+    have hfi := Ty.fits_mono (le_max_right (b.widthAt OI W ρ) (init.widthAt OI W ρ)) _ _
+      (init.fits_eval_widthAt hO W ρ hρ)
+    have := whileWidthAt_le_add_costAt (sVal := fun s => step.eval OI (.cons s ρ))
+      (sW := fun W' s => step.widthAt OI W' (.cons s ρ))
+      (sCost := fun s => step.costAt OI (.cons s ρ))
+      (fun W' s => step.le_widthAt OI W' (.cons s ρ))
+      (fun W' s hW' hs =>
+        step.fits_eval_widthAt hO W' (.cons s ρ) ⟨hs, Env.fits_mono (hWle.trans hW') ρ hρ⟩)
+      (fun W' s hW' hs => ihs W' (.cons s ρ) ⟨hs, Env.fits_mono (hWle.trans hW') ρ hρ⟩)
+      (b.eval OI ρ) _ (init.eval OI ρ) le_rfl hfi
+    omega
 
 /-- The size of the result of an expression: evaluating `e` in an environment that fits at `W`,
 under a size-honest `OpsInterp`, gives a value that fits at `W + e.costAt OI ρ`. This bounds the
@@ -483,65 +1062,8 @@ evaluated result as `Ty.Fits` measures it; it is not a statement about machine r
 about memory. -/
 theorem Expr.fits_eval_at {OI : OpsInterp S O} (hO : OI.SizeHonest)
     {Γ : List (Ty B)} {t : Ty B} (e : Expr O Γ t) (W : ℕ) (ρ : Env S Γ) (hρ : Env.Fits S W ρ) :
-    t.Fits S (W + e.costAt OI ρ) (e.eval OI ρ) := by
-  -- `↓`: a map node is rewritten to `mapLookup` / `mSetVal` before `Expr.eval` unfolds it
-  induction e generalizing W with
-    simp only [Expr.costAt, mapSetOverhead, ↓Expr.eval_mGet, ↓Expr.eval_mSet, Expr.eval]
-  | unit | bool | nat | lt | eqN | not | and | none | anyB | nil | mEmpty => simp [Ty.Fits]
-  | var v => exact Ty.fits_mono (by omega) _ _ (Env.fits_get ρ v hρ)
-  | fst a ih => exact Ty.fits_mono (by omega) _ _ (ih W ρ hρ).1
-  | snd a ih => exact Ty.fits_mono (by omega) _ _ (ih W ρ hρ).2
-  | inl a ih | inr a ih | some a ih => exact Ty.fits_mono (by omega) _ _ (ih W ρ hρ)
-  | op o a ih => exact Ty.fits_mono (by omega) _ _ (hO o _ _ (ih W ρ hρ))
-  | pair a b iha ihb =>
-    exact ⟨Ty.fits_mono (by omega) _ _ (iha W ρ hρ), Ty.fits_mono (by omega) _ _ (ihb W ρ hρ)⟩
-  | letE e b ihe ihb =>
-    exact Ty.fits_mono (by omega) _ _ (ihb _ _ ⟨ihe W ρ hρ, Env.fits_mono (by omega) ρ hρ⟩)
-  | add a b iha ihb =>
-    have h := max_le_max (iha W ρ hρ) (ihb W ρ hρ)
-    exact (RAM.bitLength_add_le_max _ _).trans (by omega)
-  | mulK k a ih =>
-    exact (RAM.bitLength_mul_le k _).trans ((Nat.add_le_add_left (ih W ρ hρ) _).trans (by omega))
-  | sub a _ ih | divK _ a ih | modK _ a ih =>
-    exact (RAM.bitLength_mono (by simp [Nat.div_le_self, Nat.mod_le])).trans
-      (Nat.le_trans (ih W ρ hρ) (by omega))
-  | len l ih => exact Ty.fits_mono (by omega) _ _ (Ty.fits_length (ih W ρ hρ))
-  | ite c a b _ iha ihb =>
-    split
-    · exact Ty.fits_mono (by omega) _ _ (iha W ρ hρ)
-    · exact Ty.fits_mono (by omega) _ _ (ihb W ρ hρ)
-  | caseOpt e n s ihe ihn ihs =>
-    rcases h : e.eval OI ρ with _ | x <;> dsimp only
-    · exact Ty.fits_mono (by omega) _ _ (ihn W ρ hρ)
-    · exact Ty.fits_mono (by omega) _ _ (ihs _ _ ⟨h ▸ ihe W ρ hρ, Env.fits_mono (by omega) ρ hρ⟩)
-  | caseSum e l r ihe ihl ihr =>
-    rcases h : e.eval OI ρ with x | y <;> dsimp only
-    · exact Ty.fits_mono (by omega) _ _ (ihl _ _ ⟨h ▸ ihe W ρ hρ, Env.fits_mono (by omega) ρ hρ⟩)
-    · exact Ty.fits_mono (by omega) _ _ (ihr _ _ ⟨h ▸ ihe W ρ hρ, Env.fits_mono (by omega) ρ hρ⟩)
-  | cons x l ihx ihl => exact Ty.fits_mono (by omega) _ _ (Ty.fits_cons (ihx W ρ hρ) (ihl W ρ hρ))
-  | take K n l _ ih =>
-    exact Ty.fits_mono (by omega) _ _ (Ty.fits_of_sublist (List.take_sublist _ _) (ih W ρ hρ))
-  | appendL K a b iha ihb =>
-    exact Ty.fits_mono (by omega) _ _ (Ty.fits_take_append K (iha W ρ hρ) (ihb W ρ hρ))
-  | findB K l p ih _ =>
-    exact Ty.fits_opt_iff.2 fun x hx => Ty.fits_mono (by omega) _ _
-      ((ih W ρ hρ).2 x (List.mem_of_mem_take (List.mem_of_find?_eq_some hx)))
-  | mapB K l f ihl ihf =>
-    rw [List.map_eq_foldr]
-    refine Ty.fits_mono (by omega) _ _ (Ty.fits_foldr_take (u := .list _) (W₂ := 0)
-      (D := f.cost + 1) K (ihl W ρ hρ) ⟨Nat.zero_le _, nofun⟩ fun x A b hA hx h => ?_)
-    have := f.costAt_le_cost OI (.cons x ρ)
-    exact Ty.fits_mono (by omega) _ _ (Ty.fits_cons (ihf A _ ⟨hx, Env.fits_mono (by omega) ρ hρ⟩) h)
-  | foldrB K l z f ihl ihz ihf =>
-    refine Ty.fits_mono (by omega) _ _ (Ty.fits_foldr_take (D := f.cost + 1) K (ihl W ρ hρ)
-      (ihz W ρ hρ) fun x A b hA hx hb => ?_)
-    have := f.costAt_le_cost OI (.cons x (.cons b ρ))
-    exact Ty.fits_mono (by omega) _ _ (ihf A _ ⟨hx, hb, Env.fits_mono (by omega) ρ hρ⟩)
-  | mGet eqE ltE m key _ _ ihm _ =>
-    exact Ty.fits_mono (by omega) _ _ (Ty.fits_mapLookup OI eqE
-      (fun p hp => ((ihm W ρ hρ).2 p (List.mem_of_mem_take hp)).2) _)
-  | mSet eqE ltE m key val _ _ hm hk hv =>
-    exact Ty.fits_mono (by omega) _ _ (Ty.fits_mSetVal OI eqE (hm W ρ hρ) (hk W ρ hρ) (hv W ρ hρ))
+    t.Fits S (W + e.costAt OI ρ) (e.eval OI ρ) :=
+  Ty.fits_mono (e.widthAt_le_add_costAt hO W ρ hρ) _ _ (e.fits_eval_widthAt hO W ρ hρ)
 
 end Closure
 
