@@ -7973,6 +7973,7 @@ public import CslibFrontier.Crypto.Protocols.UC.MachineCloseness
 public import CslibFrontier.DataStructure.PriorityQueue.BinaryHeap.Native.SiftDown
 public import CslibFrontier.Foundations.Geometry.Polygonal.CutGerms
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.CoinTossing.Certificates
+public import CslibFrontier.Computability.WordRAM.BoundedExecRename
 public import CslibFrontier.Crypto.Game.DistributionalSearch
 public import CslibFrontier.Logics.Propositional.CSP.Edge.DAGPaths.Blossom.Paths
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.Width
