@@ -157,18 +157,18 @@ On these programs, `Comp.costAt OI ρ ≤ c.cost` in every environment
   | _, _, .foldM _ l z f => l.IsStatic ∧ z.IsStatic ∧ f.IsStatic
 
 /-- The static-cost condition for `Comp.fits_eval_at`. Bind continuations and the bodies of
-`iter`, `findM`, `anyM`, `mapM`, and `foldM` must satisfy `Comp.IsStatic`. In `consumeFirstM`, the
-mark expression must be static and the predicate body must satisfy this same condition. Other
-embedded expressions may use the full expression language. -/
+`iter`, `mapM`, and `foldM` must satisfy `Comp.IsStatic`. The mark expression of `consumeFirstM`
+must satisfy `Expr.IsStatic`. The predicates of `findM`, `anyM`, and `consumeFirstM` may be
+arbitrary because they only select a list entry or produce a Boolean. -/
 @[expose] def Comp.HasStaticBodies {B : Type} {O : OpSig B} {I : IfaceSig B} :
     {Γ : List (Ty B)} → {t : Ty B} → Comp O I Γ t → Prop
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => True
+  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _
+  | _, _, .findM _ _ _ | _, _, .anyM _ _ _ => True
   | _, _, .bind c k => c.HasStaticBodies ∧ k.IsStatic
   | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d =>
       c.HasStaticBodies ∧ d.HasStaticBodies
-  | _, _, .iter _ _ body | _, _, .findM _ _ body | _, _, .anyM _ _ body | _, _, .mapM _ _ body
-  | _, _, .foldM _ _ _ body => body.IsStatic
-  | _, _, .consumeFirstM _ _ p mk => p.HasStaticBodies ∧ mk.IsStatic
+  | _, _, .iter _ _ body | _, _, .mapM _ _ body | _, _, .foldM _ _ _ body => body.IsStatic
+  | _, _, .consumeFirstM _ _ _ mk => mk.IsStatic
 
 /-- Declared static cost annotation of a program. It bounds `Comp.costAt` on `Comp.IsStatic`
 programs. A `sample` or `query` node adds `sCost` or `qCost` to the cost of its argument
@@ -405,13 +405,12 @@ private theorem Comp.IsStatic.hasStaticBodies {B : Type} {O : OpSig B} {I : Ifac
     {Γ : List (Ty B)} {t : Ty B} {c : Comp O I Γ t} (h : c.IsStatic) :
     c.HasStaticBodies := by
   induction c with
-  | ret | sample | query => trivial
+  | ret | sample | query | findM | anyM => trivial
   | bind _ _ ih1 _ => exact ⟨ih1 h.1, h.2⟩
   | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2
   | caseSum _ _ _ ih1 ih2 => exact ⟨ih1 h.2.1, ih2 h.2.2⟩
-  | iter | findM | anyM | mapM => exact h.2
-  | consumeFirstM _ _ _ _ ih => exact ⟨ih h.2.1, h.2.2⟩
-  | foldM => exact h.2.2
+  | iter | mapM => exact h.2
+  | consumeFirstM | foldM => exact h.2.2
 
 /-- Input-specialized computation cost never exceeds the static cost `Comp.cost` on
 `Comp.IsStatic` programs. -/
@@ -755,7 +754,7 @@ theorem Comp.fits_eval_at {B : Type} {S : SortInterp B} {O : OpSig B} {I : Iface
   | consumeFirstM K l p mk _ =>
     exact Ty.fits_mono (by omega) _ _ (fits_consumeFirstML_take (D := p.cost + mk.cost) K
       (Expr.fits_eval_at hO l W ρ hρ) (fun x hx => Ty.fits_mono
-        (by have := mk.costAt_le_cost OI hs.2 (.cons x ρ); omega) _ _
+        (by have := mk.costAt_le_cost OI hs (.cons x ρ); omega) _ _
         (Expr.fits_eval_at hO mk _ (.cons x ρ) ⟨hx, Env.fits_mono (by omega) ρ hρ⟩)) hy)
   | foldM K l z f ih =>
     exact Ty.fits_mono (by omega) _ _ (fits_foldlM_take (D := f.cost + 1) K
