@@ -5570,6 +5570,19 @@ The identity allows arbitrary `m` and arbitrary requested input monomials.
 Internal records cap the total degree and left split degree at `n` to match the table indices, and store the literal degrees when the total degree is at most `n`.
 The binary-guess program without private jobs, its preorder record checks, the `M^{O(1)}`-bit exponent encoding and the `T_+` time bound remain open in [#8623](https://github.com/cslib-community/cslib-frontier/issues/8623).
 
+<a id="openai-job-stream26"></a>
+## openai-job-stream26
+
+OpenAI.
+*Circuit Lower Bounds for Hamiltonian Cycle and the Permanent*, Section 14, wiring the smaller clock.
+AI-authored, unrefereed preprint dated 24 November 2026.
+Bibliography key `OpenAI2026HamiltonianPermanent`.
+[StreamWriter.lean](../CslibFrontier/Computability/WordRAM/Trace/StreamWriter.lean) gives the native begin, append and length-header routines with instruction bounds.
+Appending requires the caller to supply a binary payload and check the record and chunk capacities.
+The header encodes the length modulo `2 ^ width` and recovers the original length when it fits.
+The surrounding dispatcher must reject malformed jobs and zero-pad unused chunk space as part of [#8623](https://github.com/cslib-community/cslib-frontier/issues/8623).
+These are the writing operations of [the job stream](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/gap.tex#L131-L149).
+
 <a id="openai-random-insertion26"></a>
 ## openai-random-insertion26
 
