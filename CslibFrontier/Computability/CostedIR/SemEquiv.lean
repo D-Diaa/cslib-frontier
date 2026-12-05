@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.CostedIR.Widths
+import CslibFrontier.Foundations.Data.List.Forall2
 
 /-!
 # Machine-Free Map-Order Semantic Equivalence for `CostedIR`
@@ -457,38 +458,6 @@ theorem Expr.eval_wellFormed {B : Type} {S : SortInterp B} {O : OpSig B}
 
 /-! ## 5. Congruence of `Expr.eval` Modulo `EnvEquiv` -/
 
-private theorem forall₂_find? {α : Type} {R : α → α → Prop} {p₁ p₂ : α → Bool} :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys →
-      (∀ x ∈ xs, ∀ y ∈ ys, R x y → p₁ x = p₂ y) →
-      (xs.find? p₁ = none ∧ ys.find? p₂ = none) ∨
-        ∃ a b, xs.find? p₁ = some a ∧ ys.find? p₂ = some b ∧ R a b
-  | [], [], .nil, _ => Or.inl ⟨rfl, rfl⟩
-  | x :: _, y :: _, .cons hxy htl, hp => by
-    have hpe := hp x List.mem_cons_self y List.mem_cons_self hxy
-    simp only [List.find?_cons, hpe]
-    cases p₂ y
-    · exact forall₂_find? htl fun a ha b hb hr =>
-        hp a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb) hr
-    · exact Or.inr ⟨x, y, rfl, rfl, hxy⟩
-
-private theorem forall₂_any {α : Type} {R : α → α → Prop} {p₁ p₂ : α → Bool} :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys →
-      (∀ x ∈ xs, ∀ y ∈ ys, R x y → p₁ x = p₂ y) → xs.any p₁ = ys.any p₂
-  | [], [], .nil, _ => rfl
-  | x :: _, y :: _, .cons hxy htl, hp => by
-    simp only [List.any_cons, hp x List.mem_cons_self y List.mem_cons_self hxy,
-      forall₂_any htl fun a ha b hb hr =>
-        hp a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb) hr]
-
-private theorem forall₂_map {α β : Type} {R : α → α → Prop} {Q : β → β → Prop} {f₁ f₂ : α → β} :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys →
-      (∀ x ∈ xs, ∀ y ∈ ys, R x y → Q (f₁ x) (f₂ y)) →
-      List.Forall₂ Q (xs.map f₁) (ys.map f₂)
-  | [], [], .nil, _ => .nil
-  | x :: _, y :: _, .cons hxy htl, hf => .cons (hf x List.mem_cons_self y List.mem_cons_self hxy)
-    (forall₂_map htl fun a ha b hb hr =>
-      hf a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb) hr)
-
 private theorem eval_congr_mapPrep {B : Type} {S : SortInterp B} {O : OpSig B}
     {OI : OpsInterp S O} {keyOrd : (k : Ty B) → Option (MapKeyOrd O k)}
     (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapCompatible OI keyOrd)
@@ -554,22 +523,6 @@ private theorem eval_congr_take {B : Type} {S : SortInterp B} {O : OpSig B}
   rw [hn']
   exact List.forall₂_take (n.eval OI ρ₂) hl
 
-private theorem eval_congr_listElem {B : Type} {S : SortInterp B} {O : OpSig B}
-    {OI : OpsInterp S O} {keyOrd : (k : Ty B) → Option (MapKeyOrd O k)}
-    (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapCompatible OI keyOrd)
-    {Γ : List (Ty B)} {t u : Ty B} (l : Expr O Γ (.list t)) (hl : UsesKeyOrd keyOrd l)
-    {f : Expr O (t :: Γ) u} {ρ₁ ρ₂ : Env S Γ}
-    (hw₁ : EnvWellFormed OI keyOrd ρ₁) (hw₂ : EnvWellFormed OI keyOrd ρ₂)
-    (heq : EnvEquiv OI keyOrd ρ₁ ρ₂)
-    (ihf : ∀ {ρ₁' ρ₂' : Env S (t :: Γ)}, EnvWellFormed OI keyOrd ρ₁' →
-      EnvWellFormed OI keyOrd ρ₂' → EnvEquiv OI keyOrd ρ₁' ρ₂' →
-      SemEquiv OI keyOrd u (f.eval OI ρ₁') (f.eval OI ρ₂'))
-    {x y : t.denote S} (hx : x ∈ l.eval OI ρ₁) (hy : y ∈ l.eval OI ρ₂)
-    (hxy : SemEquiv OI keyOrd t x y) :
-    SemEquiv OI keyOrd u (f.eval OI (.cons x ρ₁)) (f.eval OI (.cons y ρ₂)) :=
-  ihf ⟨Expr.eval_wellFormed hord hcompat l hl hw₁ _ hx, hw₁⟩
-    ⟨Expr.eval_wellFormed hord hcompat l hl hw₂ _ hy, hw₂⟩ ⟨hxy, heq⟩
-
 private theorem eval_congr_findB {B : Type} {S : SortInterp B} {O : OpSig B}
     {OI : OpsInterp S O} {keyOrd : (k : Ty B) → Option (MapKeyOrd O k)}
     (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapCompatible OI keyOrd)
@@ -581,9 +534,14 @@ private theorem eval_congr_findB {B : Type} {S : SortInterp B} {O : OpSig B}
     (ihp : ∀ {ρ₁' ρ₂' : Env S (t :: Γ)}, EnvWellFormed OI keyOrd ρ₁' →
       EnvWellFormed OI keyOrd ρ₂' → EnvEquiv OI keyOrd ρ₁' ρ₂' →
       SemEquiv OI keyOrd .bool (p.eval OI ρ₁') (p.eval OI ρ₂')) :
-    SemEquiv OI keyOrd (.opt t) ((Expr.findB l p).eval OI ρ₁) ((Expr.findB l p).eval OI ρ₂) :=
-  forall₂_find? ihl fun _ hx _ hy hxy =>
-    eval_congr_listElem hord hcompat l hl hw₁ hw₂ heq ihp hx hy hxy
+    SemEquiv OI keyOrd (.opt t) ((Expr.findB l p).eval OI ρ₁) ((Expr.findB l p).eval OI ρ₂) := by
+  have hrel := WellFormedVal.forall₂ (Expr.eval_wellFormed hord hcompat l hl hw₁)
+    (Expr.eval_wellFormed hord hcompat l hl hw₂) ihl
+  rcases hrel.find? (fun a b ⟨hx, hy, hxy⟩ =>
+      ihp (ρ₁' := .cons a ρ₁) (ρ₂' := .cons b ρ₂) ⟨hx, hw₁⟩ ⟨hy, hw₂⟩ ⟨hxy, heq⟩)
+    with h | ⟨a, b, h₁, h₂, hxy⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨a, b, h₁, h₂, hxy.2.2⟩
 
 private theorem eval_congr_anyB {B : Type} {S : SortInterp B} {O : OpSig B}
     {OI : OpsInterp S O} {keyOrd : (k : Ty B) → Option (MapKeyOrd O k)}
@@ -597,8 +555,9 @@ private theorem eval_congr_anyB {B : Type} {S : SortInterp B} {O : OpSig B}
       EnvWellFormed OI keyOrd ρ₂' → EnvEquiv OI keyOrd ρ₁' ρ₂' →
       SemEquiv OI keyOrd .bool (p.eval OI ρ₁') (p.eval OI ρ₂')) :
     SemEquiv OI keyOrd .bool ((Expr.anyB l p).eval OI ρ₁) ((Expr.anyB l p).eval OI ρ₂) :=
-  forall₂_any ihl fun _ hx _ hy hxy =>
-    eval_congr_listElem hord hcompat l hl hw₁ hw₂ heq ihp hx hy hxy
+  (WellFormedVal.forall₂ (Expr.eval_wellFormed hord hcompat l hl hw₁)
+    (Expr.eval_wellFormed hord hcompat l hl hw₂) ihl).any_eq
+    fun _ _ ⟨hx, hy, hxy⟩ => ihp ⟨hx, hw₁⟩ ⟨hy, hw₂⟩ ⟨hxy, heq⟩
 
 private theorem eval_congr_mapB {B : Type} {S : SortInterp B} {O : OpSig B}
     {OI : OpsInterp S O} {keyOrd : (k : Ty B) → Option (MapKeyOrd O k)}
@@ -612,8 +571,9 @@ private theorem eval_congr_mapB {B : Type} {S : SortInterp B} {O : OpSig B}
       EnvWellFormed OI keyOrd ρ₂' → EnvEquiv OI keyOrd ρ₁' ρ₂' →
       SemEquiv OI keyOrd u (f.eval OI ρ₁') (f.eval OI ρ₂')) :
     SemEquiv OI keyOrd (.list u) ((Expr.mapB l f).eval OI ρ₁) ((Expr.mapB l f).eval OI ρ₂) :=
-  forall₂_map ihl fun _ hx _ hy hxy =>
-    eval_congr_listElem hord hcompat l hl hw₁ hw₂ heq ihf hx hy hxy
+  List.rel_map (fun {_ _} ⟨hx, hy, hxy⟩ => ihf ⟨hx, hw₁⟩ ⟨hy, hw₂⟩ ⟨hxy, heq⟩)
+    (WellFormedVal.forall₂ (Expr.eval_wellFormed hord hcompat l hl hw₁)
+      (Expr.eval_wellFormed hord hcompat l hl hw₂) ihl)
 
 /-- A right-fold step preserves the relation of well-formed, equivalent accumulators whenever
 it gives equivalent results on well-formed, equivalent extended environments. -/
