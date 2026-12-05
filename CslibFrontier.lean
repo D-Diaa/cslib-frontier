@@ -2908,6 +2908,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Modular.Subtract
 public import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
 public import CslibFrontier.Algorithms.WordRAM.AhoCorasick.BFSModel
 public import CslibFrontier.Computability.Complexity.Reduction.Isomorphism.Conjecture
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel.Ports
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.Problem
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.MarkerParity
 public import CslibFrontier.Algorithms.Lean.HousingMarket.SequentialCycles
@@ -5093,6 +5094,7 @@ public import CslibFrontier.MachineLearning.PACLearning.AgnosticVCSharp
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordProduct.RawInput
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FramePrefix
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Readback
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSignature.StateCodec
 public import CslibFrontier.Computability.PCP.Approximation.Johnson
 public import CslibFrontier.Algorithms.MatrixMultiplication.Strassen.Coefficients
 public import CslibFrontier.Computability.Complexity.Classes.IP
@@ -11853,6 +11855,7 @@ public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.
 public import CslibFrontier.GameTheory.Strategic.Dominance
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.PlaneWord.PSPACE
 public import CslibFrontier.Computability.RAM.Input
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel.PPT
 public import CslibFrontier.Computability.Circuit.Local
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.RewriteGadget
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Flat
