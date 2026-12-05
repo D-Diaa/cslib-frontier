@@ -9464,6 +9464,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyCorre
 public import CslibFrontier.Computability.PointerMachine.Renaming
 public import CslibFrontier.DataStructure.CountMin.WordRAM.Spec
 public import CslibFrontier.Crypto.Computational.CollisionResistant.BruteForce
+public import CslibFrontier.Logics.Propositional.Algebraic.SumOfSquares.Knapsack
 public import CslibFrontier.Probability.OptimalStopping.MatroidProphet
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.Core
 public import CslibFrontier.GameTheory.Succinct.OptimalCorrelated
