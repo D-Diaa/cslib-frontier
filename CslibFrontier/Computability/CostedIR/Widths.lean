@@ -421,14 +421,11 @@ theorem Ty.fits_length {t : Ty B} {W : ℕ} {l : List (t.denote S)} (hl : (Ty.li
     (Ty.nat).Fits S W l.length :=
   hl.1
 
-/-- Putting an entry that fits at one bound in front of a list that fits at another gives a list
-that fits at the larger of the two bounds plus one, `max W₁ W₂ + 1`. -/
+/-- Cons fits at the maximum of the two input bounds and the bit length of the new list length. -/
 theorem Ty.fits_cons {t : Ty B} {W₁ W₂ : ℕ} {x : t.denote S} {l : List (t.denote S)}
     (hx : t.Fits S W₁ x) (hl : (Ty.list t).Fits S W₂ l) :
-    (Ty.list t).Fits S (max W₁ W₂ + 1) (x :: l) := by
-  have hlen : RAM.bitLength (l.length + 1) ≤ W₂ + 1 :=
-    (RAM.bitLength_add_le l.length 1).trans (Nat.add_le_add_right hl.1 1)
-  refine ⟨by simpa only [List.length_cons] using hlen.trans (by omega), fun y hy => ?_⟩
+    (Ty.list t).Fits S (max (max W₁ W₂) (RAM.bitLength (l.length + 1))) (x :: l) := by
+  refine ⟨by simpa only [List.length_cons] using le_max_right (max W₁ W₂) _, fun y hy => ?_⟩
   rcases List.mem_cons.1 hy with rfl | hy
   · exact Ty.fits_mono (by omega) _ _ hx
   · exact Ty.fits_mono (by omega) _ _ (hl.2 y hy)
@@ -458,10 +455,13 @@ the map, the key and the value, plus one: `max W₁ (max W₂ W₃) + 1`. -/
 theorem Ty.fits_mSetVal {cap W₁ W₂ W₃ : ℕ} (OI : OpsInterp S O) (eqE : Expr O [k, k] .bool)
     {l : List (k.denote S × v.denote S)} {key : k.denote S} {val : v.denote S}
     (hl : (Ty.map cap k v).Fits S W₁ l) (hk : k.Fits S W₂ key) (hv : v.Fits S W₃ val) :
-    (Ty.map cap k v).Fits S (max W₁ (max W₂ W₃) + 1) (mSetVal OI cap eqE l key val) :=
-  Ty.fits_of_sublist (t := .prod k v) (mSetVal_sublist_cons ..)
-    (Ty.fits_mono (by omega) (.list (.prod k v)) _ (Ty.fits_cons (t := .prod k v)
-      ⟨Ty.fits_mono (le_max_left W₂ W₃) _ _ hk, Ty.fits_mono (le_max_right W₂ W₃) _ _ hv⟩ hl))
+    (Ty.map cap k v).Fits S (max W₁ (max W₂ W₃) + 1) (mSetVal OI cap eqE l key val) := by
+  have hlen : RAM.bitLength (l.length + 1) ≤ W₁ + 1 :=
+    (RAM.bitLength_add_le l.length 1).trans (Nat.add_le_add_right hl.1 1)
+  have hcons := Ty.fits_cons (t := .prod k v) (x := (key, val))
+    ⟨Ty.fits_mono (le_max_left W₂ W₃) _ _ hk, Ty.fits_mono (le_max_right W₂ W₃) _ _ hv⟩ hl
+  exact Ty.fits_of_sublist (t := .prod k v) (mSetVal_sublist_cons ..)
+    (Ty.fits_mono (by omega) (.list (.prod k v)) _ hcons)
 
 /-! ## 5. Dynamic Width Annotation (`Expr.widthAt`) and Result Size -/
 
@@ -934,10 +934,7 @@ private theorem Expr.widthAt_spec {OI : OpsInterp S O} (hO : OI.SizeHonest)
     have hadd : RAM.bitLength ((l.eval OI ρ).length + 1) ≤
         RAM.bitLength (l.eval OI ρ).length + 1 := RAM.bitLength_add_le _ 1
     have hlen := hfl.1
-    refine ⟨by omega, by simpa only [List.length_cons] using le_max_right _ _, fun y hy => ?_⟩
-    rcases List.mem_cons.1 hy with rfl | hy
-    · exact Ty.fits_mono ((le_max_left ..).trans (le_max_left ..)) _ _ hfx
-    · exact Ty.fits_mono ((le_max_right ..).trans (le_max_left ..)) _ _ (hfl.2 y hy)
+    exact ⟨by omega, Ty.fits_cons hfx hfl⟩
   | take _ _ ihn ihl =>
     have hn := (ihn W ρ hρ).1
     obtain ⟨hl, hfl⟩ := ihl W ρ hρ
