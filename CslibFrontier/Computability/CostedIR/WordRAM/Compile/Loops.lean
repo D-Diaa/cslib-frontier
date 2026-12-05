@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.CostedIR.WordRAM.Compile.Core
+import CslibFrontier.Foundations.Data.List.Forall2
 
 /-!
 # Loop execution lemmas for `CostedIR` compilation
@@ -47,25 +48,6 @@ private theorem forall₂_refl_wf {t : Ty B} :
     .cons ⟨ha, ha, SemEquiv.refl ha⟩
       (forall₂_refl_wf fun b hb => hw b (List.mem_cons_of_mem _ hb))
 
-private theorem forall₂_find? {α : Type} {R : α → α → Prop} {p₁ p₂ : α → Bool}
-    {l₁ l₂ : List α} (hl : List.Forall₂ R l₁ l₂) (hp : ∀ a b, R a b → p₁ a = p₂ b) :
-    (l₁.find? p₁ = none ∧ l₂.find? p₂ = none) ∨
-      ∃ a b, l₁.find? p₁ = some a ∧ l₂.find? p₂ = some b ∧ R a b := by
-  induction hl with
-  | nil => exact Or.inl ⟨rfl, rfl⟩
-  | cons hab _ ih =>
-    simp only [List.find?_cons, hp _ _ hab]
-    cases p₂ _
-    · exact ih
-    · exact Or.inr ⟨_, _, rfl, rfl, hab⟩
-
-private theorem forall₂_any {α : Type} {R : α → α → Prop} {p₁ p₂ : α → Bool}
-    {l₁ l₂ : List α} (hl : List.Forall₂ R l₁ l₂) (hp : ∀ a b, R a b → p₁ a = p₂ b) :
-    l₁.any p₁ = l₂.any p₂ := by
-  induction hl with
-  | nil => rfl
-  | cons hab _ ih => simp only [List.any_cons, hp _ _ hab, ih]
-
 private theorem forall₂_trans {α : Type} {R : α → α → Prop}
     (ht : ∀ a b c, R a b → R b c → R a c) :
     ∀ {l₁ l₂ l₃ : List α}, List.Forall₂ R l₁ l₂ → List.Forall₂ R l₂ l₃ → List.Forall₂ R l₁ l₃
@@ -103,12 +85,8 @@ private theorem length_le_foldrCostAt {α β : Type} {fVal : α → β → β}
 
 private theorem find?_elim_bool {α : Type} (l : List α) (p : α → Bool) :
     (l.find? p).elim false (fun _ => true) = l.any p := by
-  have h : (l.find? p).isSome = l.any p := by
-    rw [Bool.eq_iff_iff, List.find?_isSome, List.any_eq_true]
-  cases hq : l.find? p <;>
-    simp only [hq, Option.elim_none, Option.elim_some, Option.isSome_none, Option.isSome_some]
-      at h ⊢ <;>
-    exact h
+  rw [← List.isSome_find?]
+  cases l.find? p <;> rfl
 
 private theorem option_elim_some {α : Type} (o : Option α) : o.elim none some = o := by
   cases o <;> rfl
@@ -1089,11 +1067,11 @@ theorem compile_findB (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapComp
     fun a ha => hwfl a (List.mem_of_find?_eq_some ha)
   have heqt : SemEquiv OI keyOrd (.opt t) target ((Expr.findB l p).eval OI ρ) := by
     have hwfP := WellFormedVal.forall₂ hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
-    rcases forall₂_find? hwfP (fun a b ⟨ha, hb, hab⟩ =>
+    rcases hwfP.find? (fun a b ⟨ha, hb, hab⟩ =>
       Expr.eval_congr_envEquiv hord hcompat p hu.right (ρ₁ := .cons a ρ) (ρ₂ := .cons b ρ)
-        ⟨ha, hwf⟩ ⟨hb, hwf⟩ ⟨hab, EnvEquiv.refl hwf⟩) with h | ⟨a, b, h1, h2, hab⟩
+        ⟨ha, hwf⟩ ⟨hb, hwf⟩ ⟨hab, EnvEquiv.refl hwf⟩) with h | ⟨a, b, h₁, h₂, hab⟩
     · exact Or.inl h
-    · exact Or.inr ⟨a, b, h1, h2, hab.2.2⟩
+    · exact Or.inr ⟨a, b, h₁, h₂, hab.2.2⟩
   have hfitt : (Ty.opt t).Fits S ((Expr.findB l p).widthAt OI W ρ) target :=
     Ty.fits_opt_iff.2 fun a ha =>
       Ty.fits_mono (le_findWidthAt (fun W' b => p.le_widthAt OI W' (.cons b ρ)) _ _) _ _
@@ -1132,7 +1110,7 @@ theorem compile_anyB (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapCompa
   let target := vl'.any fun a => p.eval OI (.cons a ρ)
   have heqt : SemEquiv OI keyOrd .bool target ((Expr.anyB l p).eval OI ρ) := by
     have hwfP := WellFormedVal.forall₂ hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
-    exact forall₂_any hwfP fun a b ⟨ha, hb, hab⟩ =>
+    exact hwfP.any_eq fun a b ⟨ha, hb, hab⟩ =>
       Expr.eval_congr_envEquiv hord hcompat p hu.right ⟨ha, hwf⟩ ⟨hb, hwf⟩ ⟨hab, EnvEquiv.refl hwf⟩
   exact ⟨y, target, he, hext, hsp, trivial, heqt, trivial, by rwa [find?_elim_bool] at hrepY,
     trivial⟩
