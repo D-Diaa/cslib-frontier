@@ -12687,6 +12687,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.VariableBase
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
 public import CslibFrontier.Computability.Complexity.Problems.STCON.SeedScheduler.Replay
+public import CslibFrontier.Foundations.Analysis.ODE.Linearization
 public import CslibFrontier.MachineLearning.InductiveInference.Effective
 public import CslibFrontier.Computability.Complexity.Problems.STCON.SeedSearchSetup
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.StreamingFixedPrime.Source
