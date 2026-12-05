@@ -7038,6 +7038,7 @@ public import CslibFrontier.Probability.StochasticDomination.SequentialUpper
 public import CslibFrontier.Algorithms.Lean.CDCL.Heap
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.Valiant
 public import CslibFrontier.Algorithms.WordRAM.NatSqrt
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.KEM
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Curve.AffineLift
 public import CslibFrontier.Computability.QueryComplexity.AndOrTree.Randomized
 public import CslibFrontier.Computability.Complexity.Problems.STCON.JustesenMembershipTally
@@ -12035,6 +12036,7 @@ public import CslibFrontier.Tactic.OptionMatch
 public import CslibFrontier.Foundations.Combinatorics.CubeSplitting
 public import CslibFrontier.Algorithms.Lean.StableMatching.Incomplete.Lattice
 public import CslibFrontier.Algorithms.Lean.LempelZiv.LZ78Count
+public import CslibFrontier.Languages.Probabilistic.BitString.UniformBits
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Directions
 public import CslibFrontier.Logics.Propositional.CNF.Planar.CrossoverCounting
 public import CslibFrontier.Crypto.Computational.Encryption.RandomFunctionHybrid
