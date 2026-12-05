@@ -18,16 +18,15 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
 This file is a `module` client with ordinary imports: every check is an `example` (zero public
 declarations). The examples verify four end-to-end compilation targets:
 
-1. **Uniform `O(N)` Popcount at `O(log N)` word width (`fun bs : List Bool => bs.count true`)**:
-   one fixed unclamped `foldrB` expression works for all input lengths `N`, proves exact peak
-   bit-width `ePop.widthAt OI₀ W ≤ Nat.log 2 N + 1` (zero width growth across the `O(N)` loop),
-   compiles to transdichotomous logarithmic-width `WordRAM.UniformComputableInPolyTime .standard`
-   at `w ≥ logWidth k N`, and transfers to `Turing.MultiTapeTM.ComputableInPolyTime`.
-2. **Uniform `O(N^2)` Element Distinctness (`fun xs : List ℕ => decide xs.Nodup`)**:
-   one fixed nested `whileB` + `caseList` + unclamped `anyB` expression decides `xs.Nodup` for all
-   `xs : List ℕ` with exact zero bit-width growth (`eDistinct.widthAt = listInputBitWidth xs`) and
-   quadratic dynamic cost, certifying both `WordRAM.UniformDecidableInTime .standard` and
+1. **Popcount at logarithmic word width (`fun bs : List Bool => bs.count true`)**
+   uses one unclamped `foldrB` expression for all input lengths `N` with linear specialized cost
+   and width annotation at most `Nat.log 2 N + 1`. It compiles to
+   `WordRAM.UniformComputableInPolyTime .standard` at logarithmic word width and transfers to
    `Turing.MultiTapeTM.ComputableInPolyTime`.
+2. **Element distinctness (`fun xs : List ℕ => decide xs.Nodup`)** uses a nested `whileB`,
+   `caseList`, and unclamped `anyB` to decide `xs.Nodup` for all `xs : List ℕ`. The width annotation
+   equals `listInputBitWidth xs` and the specialized cost is quadratic. Compilation gives both
+   `WordRAM.UniformDecidableInTime .standard` and `Turing.MultiTapeTM.ComputableInPolyTime`.
 3. **`by realize` `Memory.Prog` op inside a runtime-bounded `whileB` loop (and scalar composite)**:
    an arena-allocating `Memory.Prog` certified automatically by `by realize`, lifted through
    `UniformOpsRealization.ofRealizesExact`, invoked via `.op` inside both a runtime-bounded
@@ -42,12 +41,12 @@ declarations). The examples verify four end-to-end compilation targets:
 open Cslib Cslib.Computability.CostedIR Cslib.DataStructure Cslib.WordRAM
   Cslib.WordRAM.Realization
 
-/-! ## 1. Pilot 1: Uniform `O(N)` Popcount at `O(log N)` Word Width -/
+/-! ## 1. Popcount at logarithmic word width -/
 
 /-- One fixed unclamped `foldrB` expression computes `bs.count true` for every bitstring
-`bs : List Bool`, keeps dynamic peak bit-width at `Nat.log 2 bs.length + 1`, compiles to
-transdichotomous logarithmic-width `WordRAM.UniformComputableInPolyTime .standard`, and transfers
-to `Turing.MultiTapeTM.ComputableInPolyTime`. -/
+`bs : List Bool` with width annotation at most `Nat.log 2 bs.length + 1`. It compiles to
+logarithmic-width `WordRAM.UniformComputableInPolyTime .standard` and transfers to
+`Turing.MultiTapeTM.ComputableInPolyTime`. -/
 example :
     WordRAM.UniformComputableInPolyTime .standard
       (fun bs : List Bool => bs.count true) (fun _ => bitsToWords) List.length ∧
@@ -146,12 +145,12 @@ example :
   rw [hfun] at hram htm
   exact ⟨hram, htm⟩
 
-/-! ## 2. Pilot 2: Uniform `O(N^2)` Element Distinctness (`xs.Nodup`) with Zero Width Growth -/
+/-! ## 2. Element distinctness (`xs.Nodup`) at the input width bound -/
 
 /-- One fixed nested `whileB` + `caseList` + unclamped `anyB` expression decides `xs.Nodup` for
-every `xs : List ℕ` with exact zero bit-width growth (`eDistinct.widthAt = listInputBitWidth xs`)
-and quadratic dynamic cost `O(xs.length^2)`, yielding `WordRAM.UniformDecidableInTime .standard`
-and `Turing.MultiTapeTM.ComputableInPolyTime`. -/
+every `xs : List ℕ` with width annotation equal to `listInputBitWidth xs` and quadratic specialized
+cost, yielding `WordRAM.UniformDecidableInTime .standard` and
+`Turing.MultiTapeTM.ComputableInPolyTime`. -/
 example :
     (∃ time allowed,
       WordRAM.UniformDecidableInTime .standard {xs : List ℕ | xs.Nodup} (fun _ xs => xs)

@@ -37,28 +37,6 @@ section Helpers
 variable {B : Type} {S : SortInterp B} {O : OpSig B} {OI : OpsInterp S O}
   {keyOrd : (k : Ty B) → Option (MapKeyOrd O k)}
 
-private theorem forall₂_take {α : Type} {R : α → α → Prop} :
-    ∀ {l₁ l₂ : List α} (n : ℕ), List.Forall₂ R l₁ l₂ → List.Forall₂ R (l₁.take n) (l₂.take n)
-  | _, _, 0, _ => .nil
-  | [], [], _ + 1, .nil => .nil
-  | _ :: _, _ :: _, n + 1, .cons h hr => .cons h (forall₂_take n hr)
-
-private theorem forall₂_append {α : Type} {R : α → α → Prop} {a₁ a₂ b₁ b₂ : List α}
-    (ha : List.Forall₂ R a₁ a₂) (hb : List.Forall₂ R b₁ b₂) :
-    List.Forall₂ R (a₁ ++ b₁) (a₂ ++ b₂) := by
-  induction ha with
-  | nil => exact hb
-  | cons h _ ih => exact .cons h ih
-
-private theorem forall₂_wf {t : Ty B} {l₁ l₂ : List (t.denote S)}
-    (hw₁ : WellFormedVal OI keyOrd (.list t) l₁) (hw₂ : WellFormedVal OI keyOrd (.list t) l₂)
-    (hl : List.Forall₂ (SemEquiv OI keyOrd t) l₁ l₂) :
-    List.Forall₂ (fun a b => WellFormedVal OI keyOrd t a ∧ WellFormedVal OI keyOrd t b ∧
-      SemEquiv OI keyOrd t a b) l₁ l₂ :=
-  List.forall₂_iff_get.2 ⟨hl.length_eq, fun i hi₁ hi₂ =>
-    ⟨hw₁ _ (List.getElem_mem hi₁), hw₂ _ (List.getElem_mem hi₂),
-     (List.forall₂_iff_get.1 hl).2 i hi₁ hi₂⟩⟩
-
 private theorem forall₂_refl_wf {t : Ty B} :
     ∀ {l : List (t.denote S)}, (∀ a ∈ l, WellFormedVal OI keyOrd t a) →
       List.Forall₂ (fun a b => WellFormedVal OI keyOrd t a ∧ WellFormedVal OI keyOrd t b ∧
@@ -88,161 +66,12 @@ private theorem forall₂_any {α : Type} {R : α → α → Prop} {p₁ p₂ : 
   | nil => rfl
   | cons hab _ ih => simp only [List.any_cons, hp _ _ hab, ih]
 
-private theorem forall₂_map {α β : Type} {R : α → α → Prop} {Q : β → β → Prop}
-    {f₁ f₂ : α → β} {l₁ l₂ : List α} (hl : List.Forall₂ R l₁ l₂)
-    (hf : ∀ a b, R a b → Q (f₁ a) (f₂ b)) : List.Forall₂ Q (l₁.map f₁) (l₂.map f₂) := by
-  induction hl with
-  | nil => exact .nil
-  | cons hab _ ih => exact .cons (hf _ _ hab) ih
-
-private theorem forall₂_foldr {α β : Type} {R : α → α → Prop} {Q : β → β → Prop}
-    {f₁ f₂ : α → β → β} {z₁ z₂ : β} {l₁ l₂ : List α} (hl : List.Forall₂ R l₁ l₂)
-    (hz : Q z₁ z₂) (hf : ∀ a b c d, R a b → Q c d → Q (f₁ a c) (f₂ b d)) :
-    Q (l₁.foldr f₁ z₁) (l₂.foldr f₂ z₂) := by
-  induction hl with
-  | nil => exact hz
-  | cons hab _ ih => exact hf _ _ _ _ hab ih
-
 private theorem forall₂_trans {α : Type} {R : α → α → Prop}
     (ht : ∀ a b c, R a b → R b c → R a c) :
     ∀ {l₁ l₂ l₃ : List α}, List.Forall₂ R l₁ l₂ → List.Forall₂ R l₂ l₃ → List.Forall₂ R l₁ l₃
   | [], [], [], .nil, .nil => .nil
   | _ :: _, _ :: _, _ :: _, .cons h₁ r₁, .cons h₂ r₂ =>
       .cons (ht _ _ _ h₁ h₂) (forall₂_trans ht r₁ r₂)
-
-private theorem forall₂_reverse {α : Type} {R : α → α → Prop} {l₁ l₂ : List α}
-    (hl : List.Forall₂ R l₁ l₂) : List.Forall₂ R l₁.reverse l₂.reverse := by
-  induction hl with
-  | nil => exact .nil
-  | cons hab _ ih =>
-    simp only [List.reverse_cons]
-    exact forall₂_append ih (.cons hab .nil)
-
-private theorem findCostAt_congr {α : Type} {R : α → α → Prop} {p : α → Bool} {c : α → ℕ} :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys →
-      (∀ a b, R a b → p a = p b) → (∀ a b, R a b → c a = c b) →
-      findCostAt p c xs = findCostAt p c ys
-  | [], [], .nil, _, _ => rfl
-  | x :: _, y :: _, .cons hxy htl, hp, hc => by
-    simp only [findCostAt, hp x y hxy, hc x y hxy]
-    split
-    · rfl
-    · rw [findCostAt_congr htl hp hc]
-
-private theorem findWidthAt_congr {α : Type} {R : α → α → Prop} {p : α → Bool}
-    {wF : ℕ → α → ℕ} (W : ℕ) :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys →
-      (∀ a b, R a b → p a = p b) → (∀ a b, R a b → wF W a = wF W b) →
-      findWidthAt p wF W xs = findWidthAt p wF W ys
-  | [], [], .nil, _, _ => rfl
-  | x :: _, y :: _, .cons hxy htl, hp, hw => by
-    simp only [findWidthAt, hp x y hxy, hw x y hxy]
-    split
-    · rfl
-    · rw [findWidthAt_congr W htl hp hw]
-
-private theorem mapCostAt_congr {α : Type} {R : α → α → Prop} {c : α → ℕ} :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys → (∀ a b, R a b → c a = c b) →
-      mapCostAt c xs = mapCostAt c ys
-  | [], [], .nil, _ => rfl
-  | x :: _, y :: _, .cons hxy htl, hc => by
-    simp only [mapCostAt, hc x y hxy, mapCostAt_congr htl hc]
-
-private theorem mapWidthAt_congr {α : Type} {R : α → α → Prop} {wF : ℕ → α → ℕ} (W : ℕ) :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys → (∀ a b, R a b → wF W a = wF W b) →
-      mapWidthAt wF W xs = mapWidthAt wF W ys
-  | [], [], .nil, _ => rfl
-  | x :: _, y :: _, .cons hxy htl, hw => by
-    simp only [mapWidthAt, hw x y hxy, mapWidthAt_congr W htl hw]
-
-private theorem foldrCostAt_congr {α β : Type} {R : α → α → Prop} {Q : β → β → Prop}
-    {fVal : α → β → β} {fCost : α → β → ℕ} {z₁ z₂ : β} :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys → Q z₁ z₂ →
-      (∀ a b c d, R a b → Q c d → Q (fVal a c) (fVal b d)) →
-      (∀ a b c d, R a b → Q c d → fCost a c = fCost b d) →
-      foldrCostAt fVal fCost z₁ xs = foldrCostAt fVal fCost z₂ ys
-  | [], [], .nil, _, _, _ => rfl
-  | x :: _, y :: _, .cons hxy htl, hz, hf, hc => by
-    have hq := forall₂_foldr htl hz hf
-    simp only [foldrCostAt, foldrCostAt_congr htl hz hf hc, hc x y _ _ hxy hq]
-
-private theorem foldrWidthAt_congr {α β : Type} {R : α → α → Prop} {Q : β → β → Prop}
-    {fVal : α → β → β} {fW : ℕ → α → β → ℕ} (W : ℕ) {z₁ z₂ : β} :
-    ∀ {xs ys : List α}, List.Forall₂ R xs ys → Q z₁ z₂ →
-      (∀ a b c d, R a b → Q c d → Q (fVal a c) (fVal b d)) →
-      (∀ W' a b c d, R a b → Q c d → fW W' a c = fW W' b d) →
-      foldrWidthAt fVal fW W z₁ xs = foldrWidthAt fVal fW W z₂ ys
-  | [], [], .nil, _, _, _ => rfl
-  | x :: _, y :: _, .cons hxy htl, hz, hf, hw => by
-    have hq := forall₂_foldr htl hz hf
-    simp only [foldrWidthAt, foldrWidthAt_congr W htl hz hf hw]
-    exact hw _ x y _ _ hxy hq
-
-private theorem whileEval_congr {α : Type} {P : α → Prop} {R : α → α → Prop}
-    {step : α → Option α} (hP : ∀ a, P a → ∀ a' ∈ step a, P a')
-    (hstep : ∀ a b, P a → P b → R a b →
-      (step a = none ∧ step b = none) ∨ ∃ a' b', step a = some a' ∧ step b = some b' ∧ R a' b') :
-    ∀ n {a b}, P a → P b → R a b → R (whileEval step n a) (whileEval step n b)
-  | 0, _, _, _, _, hab => hab
-  | n + 1, a, b, ha, hb, hab => by
-    simp only [whileEval]
-    rcases hstep a b ha hb hab with ⟨h₁, h₂⟩ | ⟨a', b', h₁, h₂, hab'⟩
-    · rw [h₁, h₂]; exact hab
-    · rw [h₁, h₂]; exact whileEval_congr hP hstep n (hP a ha a' h₁) (hP b hb b' h₂) hab'
-
-private theorem whileCostAt_congr {α : Type} {P : α → Prop} {R : α → α → Prop}
-    {step : α → Option α} {c : α → ℕ} (hP : ∀ a, P a → ∀ a' ∈ step a, P a')
-    (hstep : ∀ a b, P a → P b → R a b →
-      (step a = none ∧ step b = none) ∨ ∃ a' b', step a = some a' ∧ step b = some b' ∧ R a' b')
-    (hc : ∀ a b, P a → P b → R a b → c a = c b) :
-    ∀ n {a b}, P a → P b → R a b → whileCostAt step c n a = whileCostAt step c n b
-  | 0, _, _, _, _, _ => rfl
-  | n + 1, a, b, ha, hb, hab => by
-    simp only [whileCostAt, hc a b ha hb hab]
-    rcases hstep a b ha hb hab with ⟨h₁, h₂⟩ | ⟨a', b', h₁, h₂, hab'⟩
-    · rw [h₁, h₂]
-    · rw [h₁, h₂]; dsimp only
-      rw [whileCostAt_congr hP hstep hc n (hP a ha a' h₁) (hP b hb b' h₂) hab']
-
-private theorem whileWidthAt_congr {α : Type} {P : α → Prop} {R : α → α → Prop}
-    {step : α → Option α} {wF : ℕ → α → ℕ} (hP : ∀ a, P a → ∀ a' ∈ step a, P a')
-    (hstep : ∀ a b, P a → P b → R a b →
-      (step a = none ∧ step b = none) ∨ ∃ a' b', step a = some a' ∧ step b = some b' ∧ R a' b')
-    (hw : ∀ W' a b, P a → P b → R a b → wF W' a = wF W' b) :
-    ∀ n W {a b}, P a → P b → R a b → whileWidthAt step wF W n a = whileWidthAt step wF W n b
-  | 0, _, _, _, _, _, _ => rfl
-  | n + 1, W, a, b, ha, hb, hab => by
-    simp only [whileWidthAt, hw W a b ha hb hab]
-    rcases hstep a b ha hb hab with ⟨h₁, h₂⟩ | ⟨a', b', h₁, h₂, hab'⟩
-    · rw [h₁, h₂]
-    · rw [h₁, h₂]
-      exact whileWidthAt_congr hP hstep hw n _ (hP a ha a' h₁) (hP b hb b' h₂) hab'
-
-private theorem le_findWidthAt {α : Type} {pVal : α → Bool} {pW : ℕ → α → ℕ}
-    (hp : ∀ W x, W ≤ pW W x) (W : ℕ) : ∀ xs, W ≤ findWidthAt pVal pW W xs
-  | [] => le_rfl
-  | x :: _ => by
-    simp only [findWidthAt]; split
-    · exact hp W x
-    · exact (hp W x).trans (le_max_left _ _)
-
-private theorem le_mapWidthAt {α : Type} {fW : ℕ → α → ℕ} (hf : ∀ W x, W ≤ fW W x) (W : ℕ) :
-    ∀ xs, W ≤ mapWidthAt fW W xs
-  | [] => le_rfl
-  | x :: _ => (hf W x).trans (le_max_left _ _)
-
-private theorem le_foldrWidthAt {α β : Type} {fVal : α → β → β} {fW : ℕ → α → β → ℕ}
-    (hf : ∀ W x acc, W ≤ fW W x acc) (W : ℕ) (z : β) : ∀ xs, W ≤ foldrWidthAt fVal fW W z xs
-  | [] => le_rfl
-  | x :: xs => (le_foldrWidthAt hf W z xs).trans (hf _ x _)
-
-private theorem le_whileWidthAt {α : Type} {sVal : α → Option α} {sW : ℕ → α → ℕ}
-    (hs : ∀ W s, W ≤ sW W s) : ∀ n W s, W ≤ whileWidthAt sVal sW W n s
-  | 0, _, _ => le_rfl
-  | n + 1, W, s => by
-    simp only [whileWidthAt]; split
-    · exact hs W s
-    · next s' _ => exact (hs W s).trans (le_whileWidthAt hs n _ s')
 
 private theorem foldrCostAt_append_singleton {α β : Type} {fVal : α → β → β}
     {fCost : α → β → ℕ} (z : β) (a : α) :
@@ -330,12 +159,9 @@ private theorem foldrB_congr (hord : LawfulMapEqFamily OI keyOrd)
   have hQstep : ∀ a b c d,
       (WellFormedVal OI keyOrd t a ∧ WellFormedVal OI keyOrd t b ∧ SemEquiv OI keyOrd t a b) →
       Q c d → Q (f.eval OI (.cons a (.cons c ρ))) (f.eval OI (.cons b (.cons d ρ))) :=
-    fun _ _ _ _ ⟨ha, hb, hab⟩ ⟨hc, hd, hcd⟩ =>
-      ⟨Expr.eval_wellFormed hord hcompat f huf (ρ := .cons _ (.cons _ ρ)) ⟨ha, hc, hwf⟩,
-       Expr.eval_wellFormed hord hcompat f huf (ρ := .cons _ (.cons _ ρ)) ⟨hb, hd, hwf⟩,
-       Expr.eval_congr_envEquiv hord hcompat f huf
-         (ρ₁ := .cons _ (.cons _ ρ)) (ρ₂ := .cons _ (.cons _ ρ))
-         ⟨ha, hc, hwf⟩ ⟨hb, hd, hwf⟩ ⟨hab, hcd, EnvEquiv.refl hwf⟩⟩
+    fun a b c d =>
+      Expr.eval_foldr_step_congr hord hcompat f huf hwf hwf (EnvEquiv.refl hwf)
+        (Expr.eval_congr_envEquiv hord hcompat f huf) (x := a) (y := b) (a := c) (b := d)
   refine ⟨foldrWidthAt_congr W' hl ⟨hz₁, hz₂, hz⟩ hQstep
       fun W'' _ _ _ _ ⟨ha, hb, hab⟩ ⟨hc, hd, hcd⟩ =>
         Expr.widthAt_congr_envEquiv hord hcompat f huf W''
@@ -345,7 +171,8 @@ private theorem foldrB_congr (hord : LawfulMapEqFamily OI keyOrd)
       Expr.costAt_congr_envEquiv hord hcompat f huf
         (ρ₁ := .cons _ (.cons _ ρ)) (ρ₂ := .cons _ (.cons _ ρ))
         ⟨ha, hc, hwf⟩ ⟨hb, hd, hwf⟩ ⟨hab, hcd, EnvEquiv.refl hwf⟩,
-    (forall₂_foldr hl ⟨hz₁, hz₂, hz⟩ hQstep).2.2⟩
+    (List.rel_foldr (P := Q) (fun {a b} hab {c d} hcd => hQstep a b c d hab hcd)
+      ⟨hz₁, hz₂, hz⟩ hl).2.2⟩
 
 private theorem whileB_congr (hord : LawfulMapEqFamily OI keyOrd)
     (hcompat : OpsMapCompatible OI keyOrd) {Γ : List (Ty B)} {s : Ty B}
@@ -364,27 +191,19 @@ private theorem whileB_congr (hord : LawfulMapEqFamily OI keyOrd)
     SemEquiv OI keyOrd s
       (whileEval (fun x => step.eval OI (.cons x ρ)) n a)
       (whileEval (fun x => step.eval OI (.cons x ρ)) n b) := by
-  have hPstep : ∀ x, WellFormedVal OI keyOrd s x → ∀ x' ∈ step.eval OI (.cons x ρ),
-      WellFormedVal OI keyOrd s x' := fun x hx x' hx' =>
-    Expr.eval_wellFormed hord hcompat step hus (ρ := .cons x ρ) ⟨hx, hwf⟩ x' hx'
-  have hRstep : ∀ x y, WellFormedVal OI keyOrd s x → WellFormedVal OI keyOrd s y →
-      SemEquiv OI keyOrd s x y →
-      (step.eval OI (.cons x ρ) = none ∧ step.eval OI (.cons y ρ) = none) ∨
-        ∃ x' y', step.eval OI (.cons x ρ) = some x' ∧ step.eval OI (.cons y ρ) = some y' ∧
-          SemEquiv OI keyOrd s x' y' := fun x y hx hy hxy =>
-    Expr.eval_congr_envEquiv hord hcompat step hus (ρ₁ := .cons x ρ) (ρ₂ := .cons y ρ)
-      ⟨hx, hwf⟩ ⟨hy, hwf⟩ ⟨hxy, EnvEquiv.refl hwf⟩
-  refine ⟨whileWidthAt_congr hPstep hRstep
-      (fun W'' x y hx hy hxy =>
+  have hstep := Expr.eval_while_step_congr hord hcompat step hus hwf hwf (EnvEquiv.refl hwf)
+    (Expr.eval_congr_envEquiv hord hcompat step hus)
+  refine ⟨whileWidthAt_congr hstep
+      (fun W'' x y ⟨hx, hy, hxy⟩ =>
         Expr.widthAt_congr_envEquiv hord hcompat step hus W''
           (ρ₁ := .cons x ρ) (ρ₂ := .cons y ρ) ⟨hx, hwf⟩ ⟨hy, hwf⟩ ⟨hxy, EnvEquiv.refl hwf⟩)
-      n W' ha hb hab,
-    whileCostAt_congr hPstep hRstep
-      (fun x y hx hy hxy =>
+      n W' ⟨ha, hb, hab⟩,
+    whileCostAt_congr hstep
+      (fun x y ⟨hx, hy, hxy⟩ =>
         Expr.costAt_congr_envEquiv hord hcompat step hus
           (ρ₁ := .cons x ρ) (ρ₂ := .cons y ρ) ⟨hx, hwf⟩ ⟨hy, hwf⟩ ⟨hxy, EnvEquiv.refl hwf⟩)
-      n ha hb hab,
-    whileEval_congr hPstep hRstep n ha hb hab⟩
+      n ⟨ha, hb, hab⟩,
+    (whileEval_congr hstep n ⟨ha, hb, hab⟩).2.2⟩
 
 end Helpers
 
@@ -572,7 +391,7 @@ theorem compile_take {Γ : List (Ty B)} {t : Ty B} (n : Expr O Γ .nat)
           Ty.fits_mono (by simp only [Expr.widthAt]; exact le_max_right ..) _ _
             (Ty.fits_of_sublist (List.take_sublist _ _) hfitl), hrepP, hvalP⟩
         · rw [hdEq] at hspP; rw [hcost]; simp only [Nat.mul_add, Nat.mul_one] at hspy ⊢; linarith
-        · simp only [Expr.eval, ← heqn]; exact forall₂_take _ heql)
+        · simp only [Expr.eval, ← heqn]; exact List.forall₂_take _ heql)
   exact ⟨z, v', he.mono (by rw [hcost]; simp only [Nat.mul_add, Nat.mul_one]; linarith),
     hext, hsp, hwfv, heqv, hfitv, hrepv, hvalv⟩
 
@@ -752,7 +571,7 @@ theorem compile_appendL {Γ : List (Ty B)} {t : Ty B} (a b : Expr O Γ (.list t)
           simpa only [Expr.widthAt, hlenA, hlenB] using Ty.fits_append hfita hfitb
         refine ⟨z, by rw [← hlenA]; exact heP, va' ++ vb', hexty.trans_frontier hextP, ?_,
           fun e he' => (List.mem_append.1 he').elim (hwfa e) (hwfb e),
-          forall₂_append heqa heqb, hfitApp, hrepP, hvalP⟩
+          List.rel_append heqa heqb, hfitApp, hrepP, hvalP⟩
         rw [hlenA] at hspP; simp only [Expr.costAt, Nat.mul_add] at hspy ⊢; nlinarith)
   exact ⟨z, v', he.mono (by simp only [Expr.costAt, Nat.mul_add]; nlinarith),
     hext, hsp, hwfv, heqv, hfitv, hrepv, hvalv⟩
@@ -1167,7 +986,7 @@ private theorem scan_loop_exec (hord : LawfulMapEqFamily OI keyOrd)
       (hSp.of_le (by simp only [Nat.mul_add]; omega))
   obtain ⟨hbdd1, hz1, ho1, hrep1, -⟩ :=
     compileExpr_post R M hbelow hbdd hz ho heL hext1 hrep
-  have hwfP := forall₂_wf hwfl (Expr.eval_wellFormed hord hcompat l hul hwf) heql
+  have hwfP := WellFormedVal.forall₂ hwfl (Expr.eval_wellFormed hord hcompat l hul hwf) heql
   have hfcEq : findCostAt (fun a => p.eval OI (.cons a ρ)) (fun a => p.costAt OI (.cons a ρ)) vl' =
       findCostAt (fun a => p.eval OI (.cons a ρ)) (fun a => p.costAt OI (.cons a ρ))
         (l.eval OI ρ) :=
@@ -1269,7 +1088,7 @@ theorem compile_findB (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapComp
   have hwft : WellFormedVal OI keyOrd (.opt t) target :=
     fun a ha => hwfl a (List.mem_of_find?_eq_some ha)
   have heqt : SemEquiv OI keyOrd (.opt t) target ((Expr.findB l p).eval OI ρ) := by
-    have hwfP := forall₂_wf hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
+    have hwfP := WellFormedVal.forall₂ hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
     rcases forall₂_find? hwfP (fun a b ⟨ha, hb, hab⟩ =>
       Expr.eval_congr_envEquiv hord hcompat p hu.right (ρ₁ := .cons a ρ) (ρ₂ := .cons b ρ)
         ⟨ha, hwf⟩ ⟨hb, hwf⟩ ⟨hab, EnvEquiv.refl hwf⟩) with h | ⟨a, b, h1, h2, hab⟩
@@ -1312,7 +1131,7 @@ theorem compile_anyB (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapCompa
           (set_regs_ne (res_ne_slot _ hnext)).trans hres1, trivial⟩)
   let target := vl'.any fun a => p.eval OI (.cons a ρ)
   have heqt : SemEquiv OI keyOrd .bool target ((Expr.anyB l p).eval OI ρ) := by
-    have hwfP := forall₂_wf hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
+    have hwfP := WellFormedVal.forall₂ hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
     exact forall₂_any hwfP fun a b ⟨ha, hb, hab⟩ =>
       Expr.eval_congr_envEquiv hord hcompat p hu.right ⟨ha, hwf⟩ ⟨hb, hwf⟩ ⟨hab, EnvEquiv.refl hwf⟩
   exact ⟨y, target, he, hext, hsp, trivial, heqt, trivial, by rwa [find?_elim_bool] at hrepY,
@@ -1531,7 +1350,7 @@ theorem compile_mapB (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapCompa
       (hSp.of_le (by simp only [Expr.costAt, Nat.mul_add]; omega))
   obtain ⟨hbdd1, hz1, ho1, hrep1, -⟩ :=
     compileExpr_post R M hbelow hbdd hz ho heL hext1 hrep
-  have hwfP := forall₂_wf hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
+  have hwfP := WellFormedVal.forall₂ hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
   have hmcEq : mapCostAt (fun a => f.costAt OI (.cons a ρ)) vl' =
       mapCostAt (fun a => f.costAt OI (.cons a ρ)) (l.eval OI ρ) :=
     mapCostAt_congr hwfP fun _ _ ⟨ha, hb, hab⟩ =>
@@ -1589,10 +1408,11 @@ theorem compile_mapB (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapCompa
         have heqMap : SemEquiv OI keyOrd (.list u) ys'.reverse ((Expr.mapB l f).eval OI ρ) := by
           have h1 : List.Forall₂ (SemEquiv OI keyOrd u) ys'.reverse
               (vl'.map fun a => f.eval OI (.cons a ρ)) := by
-            simpa only [List.append_nil, List.reverse_reverse] using forall₂_reverse hysEq
-          exact forall₂_trans (fun _ _ _ => SemEquiv.trans) h1 (forall₂_map hwfP fun a b
-            ⟨ha, hb, hab⟩ => Expr.eval_congr_envEquiv hord hcompat f hu.right (ρ₁ := .cons a ρ)
-              (ρ₂ := .cons b ρ) ⟨ha, hwf⟩ ⟨hb, hwf⟩ ⟨hab, EnvEquiv.refl hwf⟩)
+            simpa only [List.append_nil, List.reverse_reverse] using List.rel_reverse hysEq
+          refine forall₂_trans (fun _ _ _ => SemEquiv.trans) h1 ?_
+          exact List.rel_map (fun {a b} ⟨ha, hb, hab⟩ =>
+            Expr.eval_congr_envEquiv hord hcompat f hu.right (ρ₁ := .cons a ρ)
+              (ρ₂ := .cons b ρ) ⟨ha, hwf⟩ ⟨hb, hwf⟩ ⟨hab, EnvEquiv.refl hwf⟩) hwfP
         have hfitMap : (Ty.list u).Fits S ((Expr.mapB l f).widthAt OI W ρ) ys'.reverse :=
           ⟨by
             rw [List.length_reverse, hysLen]
@@ -1992,7 +1812,8 @@ theorem compile_foldrB (hord : LawfulMapEqFamily OI keyOrd) (hcompat : OpsMapCom
       (hSp.of_le (by simp only [Expr.costAt, Nat.mul_add]; omega))
       (fun y vl' vz' hbddY hposY hzY hoY hextY hspY hwfl hwfz heql heqz hfitl hfitz hrepl hvall
           hrepz hvalz hrepY => by
-        have hwfP := forall₂_wf hwfl (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
+        have hwfP := WellFormedVal.forall₂ hwfl
+          (Expr.eval_wellFormed hord hcompat l hu.left hwf) heql
         obtain ⟨hWeq, hCeq, hfoldEq⟩ :=
           foldrB_congr hord hcompat f hu.right.right hwf
             (max (l.widthAt OI W ρ) (z.widthAt OI W ρ)) hwfP hwfz

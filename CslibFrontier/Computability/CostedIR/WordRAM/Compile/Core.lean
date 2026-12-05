@@ -971,10 +971,11 @@ end StaticProps
 /-! ## 5. Compiler Specification (`CompileSpec`) and Non-Loop Execution Lemmas -/
 
 /-- Execution specification of a compiled expression `e`: from any well-formed, fitting,
-represented environment with sufficient peak bit-width (`e.widthAt OI W ρ ≤ w`) and arena headroom,
-`compileExpr` halts in `≤ compileTimeFactor R M * e.costAt OI ρ` instructions, allocates at most
-`compileSpaceFactor R M * e.costAt OI ρ` arena words, and leaves in `rRes` a well-formed,
-fitting (`e.widthAt OI W ρ`), `ValMapValid` representation of a value `SemEquiv` to `e.eval OI ρ`.
+represented environment with physical word width `w` satisfying `e.widthAt OI W ρ ≤ w` and
+sufficient arena headroom, `compileExpr` halts in at most `compileTimeFactor R M * e.costAt OI ρ`
+instructions and allocates at most `compileSpaceFactor R M * e.costAt OI ρ` arena words. The result
+in `rRes` is a well-formed, `ValMapValid` representation of a value equivalent to `e.eval OI ρ`
+under `SemEquiv`, fitting at `e.widthAt OI W ρ`.
 -/
 @[expose] def CompileSpec {B : Type} {S : SortInterp B} {O : OpSig B} {OI : OpsInterp S O}
     {BRep : ∀ w, BaseRepr S w} {keyOrd : (k : Ty B) → Option (MapKeyOrd O k)}

@@ -24,7 +24,8 @@ width-blind `Cslib.WordRAM.Program .standard` programs:
 
 * `compileNatProgram` for `Expr O [.nat] .nat`: computes `fun n => e.eval OI (.cons n .nil)` from
   `State.init [n]` (`WordRAM.Program.ComputesInTime` and `WordRAM.UniformComputableInTime`) at
-  word widths `w ≥ e.widthAt OI (RAM.bitLength n) (.cons n .nil)`.
+  word widths satisfying `w ≥ e.widthAt OI (RAM.bitLength n) (.cons n .nil)` and the arena
+  headroom requirement.
 * `compileListProgram` for `Expr O [.list .nat] t`: loads `State.init xs` via `loadInputListCode`
   and evaluates `e`, yielding `WordRAM.Program.ComputesInTime` / `WordRAM.UniformComputableInTime`
   when `t = .nat`, `WordRAM.Program.DecidesInTime` / `WordRAM.UniformDecidableInTime` when
@@ -52,8 +53,8 @@ width-blind `Cslib.WordRAM.Program .standard` programs:
   `compileListProgram_decidesInTime`, `compileListProgram_uniformDecidableInTime`: width-blind,
   deterministic flat Word-RAM compilation for word-list functions and deciders.
 - `compileBitListProgram_uniformComputableInPolyTime`: transdichotomous logarithmic-width
-  `WordRAM.UniformComputableInPolyTime` on bitstring inputs for arbitrary polynomial-cost,
-  logarithmic-peak-width `CostedIR` algorithms.
+  `WordRAM.UniformComputableInPolyTime` on bitstring inputs when the specialized cost annotation
+  is polynomially bounded and the width annotation is logarithmically bounded.
 -/
 
 public section
@@ -162,10 +163,10 @@ theorem compileExpr_spec (R : UniformOpsRealization OI BRep rOp)
 
 end Induction
 
-/-! ## 2. Logarithmic Input Bit-Width Helper -/
+/-! ## 2. Input Bit Width -/
 
-/-- Logarithmic input width of a list of natural numbers: the maximum of `RAM.bitLength xs.length`,
-`1`, and `RAM.bitLength x` across every element `x ∈ xs`. -/
+/-- The maximum of one, the bit length of the entry count, and the bit lengths of the entries.
+The count contributes logarithmically in the list length. The entries can dominate the bound. -/
 @[expose] def listInputBitWidth (xs : List ℕ) : ℕ :=
   max (RAM.bitLength xs.length) (xs.foldr (fun x m => max (RAM.bitLength x) m) 1)
 
@@ -511,10 +512,9 @@ theorem listInputBitWidth_bitsToWords (bs : List Bool) :
   omega
 
 /-- **Transdichotomous logarithmic-width Word-RAM polynomial time from `CostedIR`.**
-Any `e : Expr O [.list .nat] .nat` with polynomially bounded dynamic cost (`e.costAt OI ≤ C N`)
-and logarithmic dynamic peak bit-width (`e.widthAt OI ≤ kW * (Nat.log 2 N + 1)`) on bitstring
-inputs compiles to genuine `WordRAM.UniformComputableInPolyTime .standard` at word width
-`w ≥ logWidth k bs.length`. -/
+An expression `e : Expr O [.list .nat] .nat` whose specialized cost annotation is polynomially
+bounded and whose width annotation is logarithmically bounded on bitstring inputs compiles to
+`WordRAM.UniformComputableInPolyTime .standard` at word widths `w ≥ logWidth k bs.length`. -/
 theorem compileBitListProgram_uniformComputableInPolyTime (R : UniformOpsRealization OI BRep rOp)
     (M : MapOpsRealization OI BRep keyOrd rMap) (hO : OI.SizeHonest)
     (hord : LawfulMapEqFamily OI keyOrd) (hresp : OpsMapCompatible OI keyOrd)
