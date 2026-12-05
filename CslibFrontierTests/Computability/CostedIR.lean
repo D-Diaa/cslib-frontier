@@ -28,7 +28,7 @@ its interpretation are arbitrary (the variables `B`, `S`, `O`, `OI`). The exampl
 4. comparators: semantic laws and the static-fragment guard;
 5. `Expr.fits_eval_at` on a composite expression whose results are larger than its inputs;
 6. the collection width bound, including empty collections and maps over capacity;
-7. the width annotation of a bit-list sum and of a loop with a size-preserving atomic operation.
+7. loop annotations for a bit-list sum, a stopping step, and a size-preserving atomic operation.
 -/
 
 open Cslib Cslib.Computability.CostedIR
@@ -256,6 +256,13 @@ example :
   simp [Ty.Fits, MapWellFormed, hzero, hone]
 
 /-! ## 7. Runtime-bounded `whileB` and its width annotation -/
+
+/-- The first step returns `none`, so the loop keeps state seven and stops. The stopping step
+contributes its cost and the nine-bit width of its temporary literal. -/
+example :
+    let e : Expr O [] .nat := .whileB (.nat 5) (.nat 7) (.letE (.nat 256) .none)
+    e.eval OI .nil = 7 ∧ e.costAt OI .nil = 19 ∧ e.widthAt OI 1 .nil = 9 :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- A bit-list sum using `whileB` and `caseList` needs four bits on ten ones, as recorded
 by `Expr.widthAt`. The specialized cost annotation exceeds fifty after adding the input width. -/
