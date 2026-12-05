@@ -5355,6 +5355,18 @@ This supplies the bounded-test hypothesis of `LampChart.separation_le`.
 It assumes explicit description-length budgets for the reset and increment moves and gives a finite-block inequality, leaving the absolute-constant parameter choice and the placement from Lemma 7.3 open in [#8623](https://github.com/cslib-community/cslib-frontier/issues/8623).
 [Coding estimate for the lamp graph](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/lamps.tex#L227-L256).
 
+<a id="openai-logistic-threshold26"></a>
+## openai-logistic-threshold26
+
+OpenAI.
+*Circuit Lower Bounds for Hamiltonian Cycle and the Permanent*, Section 8, exterior near-star estimate.
+AI-authored, unrefereed preprint dated 24 November 2026.
+Bibliography key `OpenAI2026HamiltonianPermanent`.
+[Softplus.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/Softplus.lean) identifies the integral of the unit-site column's threshold rank `Real.sigmoid (θ - s)` over `[0, ∞)` with its budget `A(1, θ) = Real.softplus θ`.
+It computes the integral up to any finite cutoff and bounds the two logistic tails by exponentials.
+This is the single-column analytic step of the exterior near-star estimate tracked in [#8623](https://github.com/cslib-community/cslib-frontier/issues/8623).
+[Threshold rank and the unit-site integral](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/values.tex#L70-L91).
+
 <a id="openai-logspace26"></a>
 ## openai-logspace26
 
