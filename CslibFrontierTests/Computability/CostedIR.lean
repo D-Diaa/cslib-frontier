@@ -267,94 +267,18 @@ example :
 /-- A bit-list sum using `whileB` and `caseList` needs four bits on ten ones, as recorded
 by `Expr.widthAt`. The specialized cost annotation exceeds fifty after adding the input width. -/
 example :
-    let eSum : Expr O [.list .nat] .nat :=
+    let S₀ : SortInterp Empty := { den := Empty.elim, words := fun b => b.elim }
+    let O₀ : OpSig Empty :=
+      { Op := Empty, dom := Empty.elim, cod := Empty.elim, cost := Empty.elim }
+    let OI₀ : OpsInterp S₀ O₀ := { eval := fun o => o.elim }
+    let eSum : Expr O₀ [.list .nat] .nat :=
       .fst (.whileB (.len .v0) (.pair (.nat 0) .v0)
         (.caseList (.snd .v0) .none
           (.some (.pair (.add (.fst (.var (.succ (.succ .zero)))) .v0) .v1))))
     let xs : List ℕ := List.replicate 10 1
-    eSum.eval OI (.cons xs .nil) = 10 ∧
-      eSum.widthAt OI 4 (.cons xs .nil) = 4 ∧
-      4 + eSum.costAt OI (.cons xs .nil) > 50 := by
-  intro eSum xs
-  let step : Expr O [.prod .nat (.list .nat), .list .nat] (.opt (.prod .nat (.list .nat))) :=
-    .caseList (.snd .v0) .none
-      (.some (.pair (.add (.fst (.var (.succ (.succ .zero)))) .v0) .v1))
-  have hstepEval : ∀ acc x tl,
-      step.eval OI (.cons (acc, x :: tl) (.cons xs .nil)) = some (acc + x, tl) :=
-    fun _ _ _ => rfl
-  have hstepCost : ∀ acc x tl,
-      step.costAt OI (.cons (acc, x :: tl) (.cons xs .nil)) = 10 :=
-    fun _ _ _ => rfl
-  have heval : ∀ n acc (l : List ℕ), l.length = n →
-      (whileEval (fun s => step.eval OI (.cons s (.cons xs .nil))) n (acc, l)).1 = acc + l.sum := by
-    intro n
-    induction n with
-    | zero => intro acc l hl; cases l with | nil => simp [whileEval] | cons _ _ => simp at hl
-    | succ n ih =>
-      intro acc l hl
-      cases l with
-      | nil => simp at hl
-      | cons x tl =>
-        rw [whileEval, hstepEval]
-        dsimp only
-        rw [ih (acc + x) tl (by simp only [List.length_cons] at hl; omega), List.sum_cons]
-        exact Nat.add_assoc acc x tl.sum
-  have hwidth : ∀ n acc (l : List ℕ), (∀ x ∈ l, x = 1) → acc + l.length ≤ 10 →
-      whileWidthAt (fun s => step.eval OI (.cons s (.cons xs .nil)))
-        (fun W' s => step.widthAt OI W' (.cons s (.cons xs .nil))) 4 n (acc, l) = 4 := by
-    intro n
-    induction n with
-    | zero => intros; rfl
-    | succ n ih =>
-      intro acc l hl hle
-      cases l with
-      | nil => rfl
-      | cons x tl =>
-        have hx : x = 1 := hl x List.mem_cons_self
-        subst hx
-        have hbit : RAM.bitLength (acc + 1) ≤ 4 := by
-          have : acc ≤ 9 := by simp only [List.length_cons] at hle; omega
-          interval_cases acc <;> decide
-        have hw1 : step.widthAt OI 4 (.cons (acc, 1 :: tl) (.cons xs .nil)) = 4 := by
-          simp only [step, Expr.widthAt, Expr.eval, Env.get, Expr.v0, Expr.v1]
-          omega
-        rw [whileWidthAt, hw1, hstepEval]
-        exact ih (acc + 1) tl (fun y hy => hl y (List.mem_cons_of_mem _ hy))
-          (by simp only [List.length_cons] at hle; omega)
-  have hcost : ∀ n acc (l : List ℕ), l.length = n →
-      whileCostAt (fun s => step.eval OI (.cons s (.cons xs .nil)))
-        (fun s => step.costAt OI (.cons s (.cons xs .nil))) n (acc, l) = 11 * n := by
-    intro n
-    induction n with
-    | zero => intros; rfl
-    | succ n ih =>
-      intro acc l hl
-      cases l with
-      | nil => simp at hl
-      | cons x tl =>
-        rw [whileCostAt, hstepCost, hstepEval]
-        dsimp only
-        have htl := ih (acc + x) tl (by simp only [List.length_cons] at hl; omega)
-        omega
-  have hlen : xs.length = 10 := List.length_replicate ..
-  refine ⟨?_, ?_, ?_⟩
-  · have h1 := heval 10 0 xs hlen
-    have hsum : xs.sum = 10 := by simp [xs]
-    change (whileEval (fun s => step.eval OI (.cons s (.cons xs .nil))) xs.length (0, xs)).1 = 10
-    rw [hlen, h1, hsum]
-  · have h4 : max (4 : ℕ) (RAM.bitLength 0) = 4 := by decide
-    have h1 := hwidth 10 0 xs (fun _ h => List.eq_of_mem_replicate h) (by simp [xs])
-    change whileWidthAt (fun s => step.eval OI (.cons s (.cons xs .nil)))
-      (fun W' s => step.widthAt OI W' (.cons s (.cons xs .nil)))
-      (max 4 (max (max 4 (RAM.bitLength 0)) 4)) xs.length (0, xs) = 4
-    rw [h4, max_self, max_self, hlen, h1]
-  · have hge := hcost 10 0 xs hlen
-    have heq : eSum.costAt OI (.cons xs .nil) =
-        1 + 1 + (RAM.bitLength 0 + 1 + 1) +
-          whileCostAt (fun s => step.eval OI (.cons s (.cons xs .nil)))
-            (fun s => step.costAt OI (.cons s (.cons xs .nil))) xs.length (0, xs) + 1 + 1 := rfl
-    rw [heq, hlen, hge]
-    omega
+    eSum.eval OI₀ (.cons xs .nil) = 10 ∧
+      eSum.widthAt OI₀ 4 (.cons xs .nil) = 4 ∧
+      4 + eSum.costAt OI₀ (.cons xs .nil) > 50 := by decide +kernel
 
 /-- A size-honest atomic identity of declared cost one adds one unit of width slack per
 iteration, even though the result and all intermediate loop states are zero. -/
