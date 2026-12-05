@@ -4483,6 +4483,15 @@ Andrei A. Markov.
 *Doklady Akademii Nauk SSSR* 150(3), 477–479, 1963 (English translation: *Soviet Mathematics – Doklady* 4, 694–696, 1963). https://www.mathnet.ru/eng/dan27973 . Bibliographic metadata only; internal theorem, lemma, section and page locators were not independently verified at the Russian original or English translation in separate-context review (`mathnet.ru` unreachable).
 The library's key is `Markov1963`; verified source locators for the multi-output inversion-complexity theorem are given against [jukna2012](#jukna2012) (§10.2, Theorem 10.5 and Remark 10.6).
 
+<a id="masseyomura1986"></a>
+## masseyomura1986
+
+James L. Massey and Jimmy K. Omura.
+"Method and Apparatus for Maintaining the Privacy of Digital Messages Conveyed by Public Transmission."
+US Patent 4,567,600, issued January 28, 1986. https://patents.google.com/patent/US4567600A/en . Key `MasseyOmura1986`.
+Figure 1 and the detailed description describe the three-pass inverse-exponent algebra in a finite-field multiplicative embodiment (`GF(2^m)*`, preferring prime `2^m - 1`), assuming message headers identify the sender, excluding both field `0` and field `1` (the multiplicative identity), and using approximately equidistributed paired exponent generation.
+That algebraic core maps to `Cslib.Crypto.Protocols.MasseyOmura.run` and `decrypt_run` in [MasseyOmura.lean](../CslibFrontier/Crypto/Protocols/MasseyOmura.lean); [Scheme.lean](../CslibFrontier/Crypto/Computational/MasseyOmura/Scheme.lean) lifts it to any `PrimeOrderGroupFamily` (additive `F.Carrier d` whose group identity `0` corresponds to multiplicative field `1`; honest decryption covers `0`, while `masseyOmuraRun_zero` and `masseyOmuraTranscript_pass1_ne_zero` record the `0` fixed point vs. nonzero plaintext separation), replaces paired exponent generation with independent bounded clamped draws (`sampleExp` + `unitOrOne` + `BinaryGcd.modInv`), and models an unauthenticated channel (`masseyOmuraMitM_recovers_exact` shows probability-`1` active recovery).
+
 <a id="mathlib"></a>
 ## mathlib
 
