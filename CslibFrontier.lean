@@ -2983,6 +2983,7 @@ public import CslibFrontier.Algorithms.WordRAM.Arborescence.Input
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.RewriteEncoding
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyTasks
 public import CslibFrontier.Computability.Complexity.Classes.Toda.FormulaAmplification
+public import CslibFrontier.Foundations.LinearAlgebra.ExteriorPower.SplitWedge
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.Cut
 public import CslibFrontier.Tactic.FinIndex.Init
 public import CslibFrontier.Logics.Propositional.Algebraic.SumOfSquares.Parity

@@ -5361,6 +5361,20 @@ For finite fields with ports the derivation uses Proposition 14.1 of *Euclidean 
 The [source transfer](../CslibFrontier/Computability/Circuit/Boolean/ElementDistinctness/SourceTransfer.lean) derives the exact list-volume and all-record-count circuit conclusions from those two inputs.
 Their native exact compiler and signed hard-batch proofs remain open in [#8448](https://github.com/cslib-community/cslib-frontier/issues/8448).
 
+<a id="openai-exterior-merge26"></a>
+## openai-exterior-merge26
+
+OpenAI.
+*Circuit Lower Bounds for Hamiltonian Cycle and the Permanent*, Section 8 (exterior price rules, merging two suppliers).
+AI-authored, unrefereed preprint dated 24 November 2026.
+Bibliography key `OpenAI2026HamiltonianPermanent`.
+[SplitWedge.lean](../CslibFrontier/Foundations/LinearAlgebra/ExteriorPower/SplitWedge.lean) proves the surjectivity step for two suppliers whose images span the target.
+For each split of the total degree `d` into `i` and `d - i`, take the tensor product of the corresponding exterior powers of the two source modules.
+Applying the wedge map on each summand of their direct sum gives a surjection onto the degree-`d` exterior power of the target.
+The manuscript takes the inclusions of two subspaces into their sum over a field; the Lean statement allows two linear maps whose ranges jointly span, over a commutative ring.
+The expansion in local bases of each split, the linear section and the price argument are not formalized here; they remain open under [#8623](https://github.com/cslib-community/cslib-frontier/issues/8623).
+[Pinned manuscript passage](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/values.tex#L128-L138).
+
 <a id="openai-finite-fourier26"></a>
 ## openai-finite-fourier26
 
