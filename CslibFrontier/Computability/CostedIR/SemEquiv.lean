@@ -69,7 +69,6 @@ word width, or register realization:
   environments.
 * `Cslib.Computability.CostedIR.OpsMapCompatible.of_mapFree`: automatic compatibility for map-free
   operation signatures.
-* `SemEquiv.caseList_cases`: matched list branches with well-formed, equivalent environments.
 * `Cslib.Computability.CostedIR.Expr.eval_wellFormed`: well-formedness preservation.
 * `Cslib.Computability.CostedIR.Expr.eval_congr_envEquiv`,
   `Cslib.Computability.CostedIR.Expr.costAt_congr_envEquiv`,
@@ -740,9 +739,7 @@ theorem SemEquiv.caseSum_cases {B : Type} {S : SortInterp B} {O : OpSig B}
   · exact hinl ⟨hxw₁, hw₁⟩ ⟨hxw₂, hw₂⟩ ⟨ha, heq⟩
   · exact hinr ⟨hxw₁, hw₁⟩ ⟨hxw₂, hw₂⟩ ⟨hb, heq⟩
 
-/-- Case split on equivalent lists, extending the well-formed, equivalent environments with
-the heads and tails in the cons branch. -/
-theorem SemEquiv.caseList_cases {B : Type} {S : SortInterp B} {O : OpSig B}
+private theorem caseList_cases {B : Type} {S : SortInterp B} {O : OpSig B}
     {OI : OpsInterp S O} {keyOrd : (k : Ty B) → Option (MapKeyOrd O k)}
     {Γ : List (Ty B)} {t : Ty B} {ρ₁ ρ₂ : Env S Γ}
     (hw₁ : EnvWellFormed OI keyOrd ρ₁) (hw₂ : EnvWellFormed OI keyOrd ρ₂)
@@ -833,7 +830,7 @@ private theorem eval_congr_caseList_arm {B : Type} {S : SortInterp B} {O : OpSig
     SemEquiv OI keyOrd u ((Expr.caseList e n c).eval OI ρ₁)
       ((Expr.caseList e n c).eval OI ρ₂) := by
   simp only [Expr.eval]
-  exact SemEquiv.caseList_cases hw₁ hw₂ heq
+  exact caseList_cases hw₁ hw₂ heq
     (Expr.eval_wellFormed hord hcompat e he hw₁)
     (Expr.eval_wellFormed hord hcompat e he hw₂) ihe
     (fun l₁ l₂ => SemEquiv OI keyOrd u
@@ -1052,7 +1049,7 @@ private theorem eval_match_list_congr {B : Type} {S : SortInterp B} {O : OpSig B
         fc (.cons a₂ (.cons (t := .list t) tl₂ ρ₂))) :
     (match e.eval OI ρ₁ with | [] => fn ρ₁ | x :: tl => fc (.cons x (.cons tl ρ₁))) =
     (match e.eval OI ρ₂ with | [] => fn ρ₂ | x :: tl => fc (.cons x (.cons tl ρ₂))) :=
-  SemEquiv.caseList_cases hw₁ hw₂ heq
+  caseList_cases hw₁ hw₂ heq
     (Expr.eval_wellFormed hord hcompat e he hw₁) (Expr.eval_wellFormed hord hcompat e he hw₂)
     (Expr.eval_congr_envEquiv hord hcompat e he hw₁ hw₂ heq)
     (fun l₁ l₂ =>
