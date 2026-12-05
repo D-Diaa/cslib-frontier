@@ -180,8 +180,8 @@ inductive Expr {B : Type} (O : OpSig B) : List (Ty B) → Ty B → Type where
   /-- Pattern match on `Sum`. -/
   | caseSum {Γ t u v} : Expr O Γ (.sum t u) → Expr O (t :: Γ) v → Expr O (u :: Γ) v →
       Expr O Γ v
-/-- Pattern match on `List`: nil branch, or cons branch binding head (`v0`) and tail (`v1`).
-Both cost annotations add one for the match after evaluating the list. -/
+  /-- Pattern match on `List`: nil branch, or cons branch binding head (`v0`) and tail (`v1`).
+  Both cost annotations add one for the match after evaluating the list. -/
   | caseList {Γ t u} : Expr O Γ (.list t) → Expr O Γ u → Expr O (t :: .list t :: Γ) u →
       Expr O Γ u
   /-- Local pure `let`-binding. -/
