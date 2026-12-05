@@ -1107,6 +1107,7 @@ public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certific
 public import CslibFrontier.Probability.StatisticalDistance.OptimalCoupling
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.Modulus
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.HaltsAt
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.LargeBlockPoolState
 public import CslibFrontier.Computability.Circuit.Rational.Runtime.Encode
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.IntegerSolution
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.Rotation
@@ -8881,6 +8882,7 @@ public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.Native.Ini
 public import CslibFrontier.Computability.Circuit.SimulationDepth
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BinaryField
 public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.EndpointCheckpoints
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.LargeBlockPoolSteps
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxProduct.Arguments
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.PreprocessingExecute
 public import CslibFrontier.Languages.Electrical.NetlistEdit
