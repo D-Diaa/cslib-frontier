@@ -1359,11 +1359,7 @@ theorem compile_cons {Γ : List (Ty B)} {t : Ty B} (a : Expr O Γ t) (l : Expr O
         have hfitLen : Fits w (vl.length + 1) :=
           fits_of_bitLength_le (by rw [hlenEq]; simp only [Expr.widthAt] at hW; omega)
         have hfitCons : (Ty.list t).Fits S ((Expr.cons a l).widthAt OI W ρ) (va :: vl) := by
-          refine ⟨by simp only [List.length_cons, hlenEq, Expr.widthAt]; exact le_max_right _ _,
-            fun u hu' => ?_⟩
-          rcases List.mem_cons.1 hu' with rfl | hu'
-          · exact Ty.fits_mono (by simp only [Expr.widthAt]; omega) _ _ hfita
-          · exact Ty.fits_mono (by simp only [Expr.widthAt]; omega) _ _ (hfitl.2 u hu')
+          simpa only [Expr.widthAt, hlenEq] using Ty.fits_cons hfita hfitl
         obtain ⟨z, hez, hzHp, hext2, hzRep, hzHd, hzTl, _⟩ :=
           ValMapValid.allocCons rHp rRes rTmp0 rTmp1 rZero rOne s0 rRes y hposy
             (fin_ne_of_val_ne (by simp)) (fin_ne_of_val_ne (by simp))
