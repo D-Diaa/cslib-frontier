@@ -65,6 +65,10 @@ requires arena addresses and allocation bounds to fit in physical words.
   `Ty.fits_mSetVal`: closure of size bounds under list and map operations.
 - `findWidthAt`, `mapWidthAt`, `foldrWidthAt`, `whileWidthAt`, `Expr.widthAt`: dynamic
   width annotations for expressions and their traversals.
+- `findWidthAt_congr`, `mapWidthAt_congr`, `foldrWidthAt_congr`, `whileWidthAt_congr`:
+  relational congruence for the width annotations of traversals.
+- `le_findWidthAt`, `le_mapWidthAt`, `le_foldrWidthAt`, `le_whileWidthAt`: the starting width is a
+  lower bound when each body preserves it.
 - `Expr.le_widthAt`, `Expr.widthAt_mono`, `Expr.fits_eval_widthAt`, `Expr.widthAt_le_add_costAt`,
   `Expr.fits_eval_at`: bounds on the width annotation and on the width of evaluated results.
 -/
@@ -488,6 +492,57 @@ elements without accumulating across iterations. -/
       | Option.none => W₁
       | Option.some s' => whileWidthAt sVal sW W₁ n s'
 
+/-- Related lists have the same scan width when predicates and per-entry widths agree. -/
+theorem findWidthAt_congr {α : Type} {R : α → α → Prop}
+    {p₁ p₂ : α → Bool} {w₁ w₂ : ℕ → α → ℕ} (W : ℕ) :
+    ∀ {xs ys : List α}, List.Forall₂ R xs ys →
+      (∀ a b, R a b → p₁ a = p₂ b) → (∀ a b, R a b → w₁ W a = w₂ W b) →
+      findWidthAt p₁ w₁ W xs = findWidthAt p₂ w₂ W ys
+  | [], [], .nil, _, _ => rfl
+  | x :: _, y :: _, .cons hxy htl, hp, hw => by
+    simp only [findWidthAt, hp x y hxy, hw x y hxy]
+    split
+    · rfl
+    · rw [findWidthAt_congr W htl hp hw]
+
+/-- Related lists have the same map width when per-entry widths agree. -/
+theorem mapWidthAt_congr {α : Type} {R : α → α → Prop} {w₁ w₂ : ℕ → α → ℕ} (W : ℕ) :
+    ∀ {xs ys : List α}, List.Forall₂ R xs ys → (∀ a b, R a b → w₁ W a = w₂ W b) →
+      mapWidthAt w₁ W xs = mapWidthAt w₂ W ys
+  | [], [], .nil, _ => rfl
+  | x :: _, y :: _, .cons hxy htl, hw => by
+    simp only [mapWidthAt, hw x y hxy, mapWidthAt_congr W htl hw]
+
+/-- Related right folds have equal width when the step preserves the accumulator relation and
+the width transformations agree on related entries and accumulators. -/
+theorem foldrWidthAt_congr {α β : Type} {R : α → α → Prop} {Q : β → β → Prop}
+    {f₁ f₂ : α → β → β} {w₁ w₂ : ℕ → α → β → ℕ} (W : ℕ) {z₁ z₂ : β} :
+    ∀ {xs ys : List α}, List.Forall₂ R xs ys → Q z₁ z₂ →
+      (∀ a b c d, R a b → Q c d → Q (f₁ a c) (f₂ b d)) →
+      (∀ W' a b c d, R a b → Q c d → w₁ W' a c = w₂ W' b d) →
+      foldrWidthAt f₁ w₁ W z₁ xs = foldrWidthAt f₂ w₂ W z₂ ys
+  | [], [], .nil, _, _, _ => rfl
+  | x :: _, y :: _, .cons hxy htl, hz, hf, hw => by
+    have hq := List.rel_foldr (R := R) (P := Q) (fun {a b} hr {c d} hs => hf a b c d hr hs) hz htl
+    simp only [foldrWidthAt, foldrWidthAt_congr W htl hz hf hw]
+    exact hw _ x y _ _ hxy hq
+
+/-- Related while executions have equal width when their stop decisions and per-step width
+transformations agree and their successors stay related. -/
+theorem whileWidthAt_congr {α : Type} {R : α → α → Prop}
+    {s₁ s₂ : α → Option α} {w₁ w₂ : ℕ → α → ℕ}
+    (hstep : ∀ a b, R a b →
+      (s₁ a = none ∧ s₂ b = none) ∨
+        ∃ a' b', s₁ a = some a' ∧ s₂ b = some b' ∧ R a' b')
+    (hw : ∀ W' a b, R a b → w₁ W' a = w₂ W' b) :
+    ∀ n W {a b}, R a b → whileWidthAt s₁ w₁ W n a = whileWidthAt s₂ w₂ W n b
+  | 0, _, _, _, _ => rfl
+  | n + 1, W, a, b, hab => by
+    simp only [whileWidthAt, hw W a b hab]
+    rcases hstep a b hab with ⟨h₁, h₂⟩ | ⟨a', b', h₁, h₂, hab'⟩
+    · rw [h₁, h₂]
+    · rw [h₁, h₂]; exact whileWidthAt_congr hstep hw n _ hab'
+
 /-- Conservative width annotation for `e` from an environment fitting at `W`.
 
 On evaluations without atomic operations, map lookups or map updates, this is the maximum of
@@ -563,7 +618,8 @@ size. -/
       max (max (m.widthAt OI W ρ) (key.widthAt OI W ρ)) (val.widthAt OI W ρ) +
         mapSetOverhead cap eqE.cost ltE.cost
 
-private theorem le_findWidthAt {α : Type} {pVal : α → Bool} {pW : ℕ → α → ℕ}
+/-- A scan preserves the starting bound if each predicate evaluation preserves it. -/
+theorem le_findWidthAt {α : Type} {pVal : α → Bool} {pW : ℕ → α → ℕ}
     (hp : ∀ W x, W ≤ pW W x) (W : ℕ) : ∀ xs, W ≤ findWidthAt pVal pW W xs
   | [] => le_rfl
   | x :: xs => by
@@ -572,17 +628,20 @@ private theorem le_findWidthAt {α : Type} {pVal : α → Bool} {pW : ℕ → α
     · exact hp W x
     · exact (hp W x).trans (le_max_left _ _)
 
-private theorem le_mapWidthAt {α : Type} {fW : ℕ → α → ℕ} (hf : ∀ W x, W ≤ fW W x) (W : ℕ) :
+/-- Mapping preserves the starting bound if each body evaluation preserves it. -/
+theorem le_mapWidthAt {α : Type} {fW : ℕ → α → ℕ} (hf : ∀ W x, W ≤ fW W x) (W : ℕ) :
     ∀ xs, W ≤ mapWidthAt fW W xs
   | [] => le_rfl
   | x :: _ => (hf W x).trans (le_max_left _ _)
 
-private theorem le_foldrWidthAt {α β : Type} {fVal : α → β → β} {fW : ℕ → α → β → ℕ}
+/-- A right fold preserves the starting bound if its step preserves each input bound. -/
+theorem le_foldrWidthAt {α β : Type} {fVal : α → β → β} {fW : ℕ → α → β → ℕ}
     (hf : ∀ W x acc, W ≤ fW W x acc) (W : ℕ) (z : β) : ∀ xs, W ≤ foldrWidthAt fVal fW W z xs
   | [] => le_rfl
   | x :: xs => (le_foldrWidthAt hf W z xs).trans (hf _ x _)
 
-private theorem le_whileWidthAt {α : Type} {sVal : α → Option α} {sW : ℕ → α → ℕ}
+/-- A while loop preserves the starting bound if its step preserves each input bound. -/
+theorem le_whileWidthAt {α : Type} {sVal : α → Option α} {sW : ℕ → α → ℕ}
     (hs : ∀ W s, W ≤ sW W s) : ∀ n W s, W ≤ whileWidthAt sVal sW W n s
   | 0, _, _ => le_rfl
   | n + 1, W, s => by

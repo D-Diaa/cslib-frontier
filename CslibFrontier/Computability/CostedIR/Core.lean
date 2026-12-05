@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.RAM.Cost
+public import Mathlib.Data.List.Forall2
 
 /-!
 # CostedIR core: a typed first-order expression language with declared cost annotations
@@ -66,6 +67,8 @@ model.
 
 ## Main results
 
+- `whileEval_congr`, `findCostAt_congr`, `mapCostAt_congr`, `foldrCostAt_congr`,
+  `whileCostAt_congr`: relational congruence for loop evaluation and specialized cost.
 - `Expr.costAt_le_cost`: on loop-free expressions (`Expr.IsStatic`), `Expr.costAt` never exceeds
   `Expr.cost`.
 - `Expr.costAt_pos`: every expression has a positive specialized cost annotation.
@@ -376,6 +379,20 @@ current state early on `none` or continuing with `s'` on `some s'`. -/
     | Option.none => s
     | Option.some s' => whileEval step n s'
 
+/-- While evaluation respects a relation on states when related states yield matching
+stop decisions and related successor states. -/
+theorem whileEval_congr {α : Type} {R : α → α → Prop} {s₁ s₂ : α → Option α}
+    (hstep : ∀ a b, R a b →
+      (s₁ a = none ∧ s₂ b = none) ∨
+        ∃ a' b', s₁ a = some a' ∧ s₂ b = some b' ∧ R a' b') :
+    ∀ n {a b}, R a b → R (whileEval s₁ n a) (whileEval s₂ n b)
+  | 0, _, _, hab => hab
+  | n + 1, a, b, hab => by
+    simp only [whileEval]
+    rcases hstep a b hab with ⟨h₁, h₂⟩ | ⟨a', b', h₁, h₂, hab'⟩
+    · rw [h₁, h₂]; exact hab
+    · rw [h₁, h₂]; exact whileEval_congr hstep n hab'
+
 /-- Pure expression evaluator given `OI : OpsInterp S O`. Maps are association lists clamped to
 the capacity `cap` of their type. The `.mGet` and `.mSet` arms are the bodies of `mapLookup` and
 `mSetVal` written out: those two functions evaluate the comparator with `Expr.eval`, so they can
@@ -506,6 +523,57 @@ when `stepVal s = none`. -/
       stepCost s + 1 + match stepVal s with
         | Option.none => 0
         | Option.some s' => whileCostAt stepVal stepCost n s'
+
+/-- Related lists have the same scan cost when predicates and charges agree on related entries. -/
+theorem findCostAt_congr {α : Type} {R : α → α → Prop}
+    {p₁ p₂ : α → Bool} {c₁ c₂ : α → ℕ} :
+    ∀ {xs ys : List α}, List.Forall₂ R xs ys →
+      (∀ a b, R a b → p₁ a = p₂ b) → (∀ a b, R a b → c₁ a = c₂ b) →
+      findCostAt p₁ c₁ xs = findCostAt p₂ c₂ ys
+  | [], [], .nil, _, _ => rfl
+  | x :: _, y :: _, .cons hxy htl, hp, hc => by
+    simp only [findCostAt, hp x y hxy, hc x y hxy]
+    split
+    · rfl
+    · rw [findCostAt_congr htl hp hc]
+
+/-- Related lists have the same map cost when charges agree on related entries. -/
+theorem mapCostAt_congr {α : Type} {R : α → α → Prop} {c₁ c₂ : α → ℕ} :
+    ∀ {xs ys : List α}, List.Forall₂ R xs ys → (∀ a b, R a b → c₁ a = c₂ b) →
+      mapCostAt c₁ xs = mapCostAt c₂ ys
+  | [], [], .nil, _ => rfl
+  | x :: _, y :: _, .cons hxy htl, hc => by
+    simp only [mapCostAt, hc x y hxy, mapCostAt_congr htl hc]
+
+/-- Related right folds have equal cost when the step preserves the accumulator relation and
+charges agree on related entries and accumulators. -/
+theorem foldrCostAt_congr {α β : Type} {R : α → α → Prop} {Q : β → β → Prop}
+    {f₁ f₂ : α → β → β} {c₁ c₂ : α → β → ℕ} {z₁ z₂ : β} :
+    ∀ {xs ys : List α}, List.Forall₂ R xs ys → Q z₁ z₂ →
+      (∀ a b c d, R a b → Q c d → Q (f₁ a c) (f₂ b d)) →
+      (∀ a b c d, R a b → Q c d → c₁ a c = c₂ b d) →
+      foldrCostAt f₁ c₁ z₁ xs = foldrCostAt f₂ c₂ z₂ ys
+  | [], [], .nil, _, _, _ => rfl
+  | x :: _, y :: _, .cons hxy htl, hz, hf, hc => by
+    have hq := List.rel_foldr (R := R) (P := Q) (fun {a b} hr {c d} hs => hf a b c d hr hs) hz htl
+    simp only [foldrCostAt, foldrCostAt_congr htl hz hf hc, hc x y _ _ hxy hq]
+
+/-- Related while executions have equal cost when their stop decisions and per-step charges
+agree and their successors stay related. -/
+theorem whileCostAt_congr {α : Type} {R : α → α → Prop}
+    {s₁ s₂ : α → Option α} {c₁ c₂ : α → ℕ}
+    (hstep : ∀ a b, R a b →
+      (s₁ a = none ∧ s₂ b = none) ∨
+        ∃ a' b', s₁ a = some a' ∧ s₂ b = some b' ∧ R a' b')
+    (hc : ∀ a b, R a b → c₁ a = c₂ b) :
+    ∀ n {a b}, R a b → whileCostAt s₁ c₁ n a = whileCostAt s₂ c₂ n b
+  | 0, _, _, _ => rfl
+  | n + 1, a, b, hab => by
+    simp only [whileCostAt, hc a b hab]
+    rcases hstep a b hab with ⟨h₁, h₂⟩ | ⟨a', b', h₁, h₂, hab'⟩
+    · rw [h₁, h₂]
+    · rw [h₁, h₂]; dsimp only
+      rw [whileCostAt_congr hstep hc n hab']
 
 /-- Input-specialized cost annotation of `e` at `ρ`. It follows the selected branch, evaluates
 `let`-bound values, and adds the charges of visited elements and iterations in list combinators
