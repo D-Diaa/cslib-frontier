@@ -162,12 +162,9 @@ theorem parallel_diamond : Relation.Diamond (@Parallel S) :=
   fun h₁ h₂ => ⟨_, h₁.complete, h₂.complete⟩
 
 /-- Parallel and ordinary beta reduction have the same reflexive transitive closure. -/
-theorem parallel_reflTransGen : Relation.ReflTransGen (@Parallel S) = Red := by
-  funext t t'
-  apply propext
-  constructor
-  · exact Relation.reflTransGen_closed (fun _ _ h => h.to_red) t t'
-  · exact Relation.ReflTransGen.mono (fun _ _ h => h.to_parallel) t t'
+theorem parallel_reflTransGen : Relation.ReflTransGen (@Parallel S) = Red :=
+  (Relation.reflTransGen_mono_closed (r₁ := @Beta S) (r₂ := @Parallel S)
+    (fun _ _ h => h.to_parallel) (fun _ _ h => h.to_red)).symm
 
 /-- Full beta reduction is confluent on all annotated terms over any sort type. -/
 theorem beta_confluent : Relation.Confluent (@Beta S) := by
