@@ -62,7 +62,9 @@ theorem Typing.normalForm_normal (h : Typing Γ M σ) :
 
 /-- Full normalization preserves the type and context of the input derivation. -/
 theorem Typing.normalForm_typing (h : Typing Γ M σ) : Typing Γ h.normalForm σ :=
-  Relation.preserves_reflTransGen_iff.mpr FullBeta.preservation h.reduces_normalForm h
+  (Relation.preserves_reflTransGen_iff.mpr
+    (show Relation.Preserves FullBeta (fun K => Typing Γ K σ) from
+      fun _ _ hstep ht => FullBeta.preservation hstep ht)) h.reduces_normalForm h
 
 /-- Two typed terms are beta equivalent exactly when their computed normal forms agree. -/
 theorem Typing.eqvGen_iff_normalForm_eq (hM : Typing Γ M σ) (hN : Typing Δ N τ) :
