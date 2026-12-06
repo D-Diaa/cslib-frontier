@@ -1638,6 +1638,7 @@ public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.
 public import CslibFrontier.DataStructure.KServer.Basic
 public import CslibFrontier.Computability.Complexity.Problems.STCON.Header
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.DifferenceAttachment
+public import CslibFrontier.Computability.Circuit.Monotone.DepthHierarchy
 public import CslibFrontier.Computability.Circuit.Boolean.PartialSynthesis
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.SmallRegime
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Flat.Pairs
@@ -3274,6 +3275,7 @@ public import CslibFrontier.Computability.Circuit.Pebbling
 public import CslibFrontier.Logics.Propositional.SigmaThree
 public import CslibFrontier.Probability.Minimax.Fano
 public import CslibFrontier.Crypto.Computational.BlumGoldwasser.Scheme
+public import CslibFrontier.Computability.Circuit.Monotone.PebblingLifting
 public import CslibFrontier.Foundations.Data.List.IdxOf
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.Paths
 public import CslibFrontier.Foundations.Data.Nat.OddMulMod
@@ -3427,6 +3429,7 @@ public import CslibFrontier.Foundations.Data.Hamming
 public import CslibFrontier.Foundations.Geometry.CAT0.HadamardClass
 public import CslibFrontier.Crypto.Computational.LWE.DualRegev
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.CSP.LeafIntro
+public import CslibFrontier.Computability.Pebbling.Search
 public import CslibFrontier.Foundations.Computability.RecursiveInUniform
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Probability
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctBucketOps
@@ -7291,6 +7294,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Braverman.Gates
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.DenseCase.Phase
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.CSP.BagOps
 public import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Efficient
+public import CslibFrontier.Computability.Circuit.Monotone.PolyTimeDepthHierarchy
 public import CslibFrontier.Computability.Complexity.Reduction
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.SpaceBudget
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.ControlledIndexedFeasibility
