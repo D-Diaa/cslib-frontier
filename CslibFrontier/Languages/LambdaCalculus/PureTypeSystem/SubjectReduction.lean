@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Generation
 public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Conversion
+import Cslib.Foundations.Relation.Preserves
 
 /-!
 # Subject reduction for pure type systems
@@ -87,9 +88,9 @@ theorem Typing.subject_reduction (h : Typing P Γ t A) (hstep : Beta t t') :
 
 /-- Finite beta-reduction sequences preserve the original assigned type. -/
 theorem Typing.subject_reduction_star (h : Typing P Γ t A) (hred : Red t t') :
-    Typing P Γ t' A := by
-  induction hred with
-  | refl => exact h
-  | tail _ hstep ih => exact ih.subject_reduction hstep
+    Typing P Γ t' A :=
+  (Relation.preserves_reflTransGen_iff.mpr
+    (show Relation.Preserves Beta (fun u => Typing P Γ u A) from
+      fun _ _ hstep ht => ht.subject_reduction hstep)) hred h
 
 end Cslib.LambdaCalculus.PureTypeSystem
