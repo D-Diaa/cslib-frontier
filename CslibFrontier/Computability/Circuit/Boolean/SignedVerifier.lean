@@ -74,7 +74,7 @@ public theorem indicator_signedParity (R : Type*) [CommRing R] [CharP R 2] {ℓ 
       signedPathCount (ZMod 2) c x := by
     simp only [signedParity, decide_eq_true_eq]
     generalize signedPathCount (ZMod 2) c x = a
-    fin_cases a <;> norm_num
+    fin_cases a <;> norm_num <;> simp
   have h' := congrArg (ZMod.castHom (dvd_refl 2) R) h
   simpa only [apply_ite, map_one, map_zero, map_signedPathCount] using h'
 

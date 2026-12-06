@@ -122,8 +122,9 @@ def encodeBlocks {m k : ℕ} (x : BitString (m * k)) : List Bool :=
 including empty lists and zero-width records. -/
 theorem encodeBlocks_mem_framedLanguage_iff {m k : ℕ} (x : BitString (m * k)) :
     encodeBlocks x ∈ framedLanguage ↔ elementDistinctness m k x = true := by
-  simp only [framedLanguage, Set.mem_ofPred_eq, encodeBlocks, frames_encList, List.map_ofFn,
-    Function.comp_def, encBits_apply, List.nodup_ofFn, elementDistinctness, decide_eq_true_eq]
+  change (frames (encodeBlocks x)).Nodup ↔ elementDistinctness m k x = true
+  simp only [encodeBlocks, frames_encList, List.map_ofFn, Function.comp_def, encBits_apply,
+    List.nodup_ofFn, elementDistinctness, decide_eq_true_eq]
   exact Function.Injective.of_comp_iff List.ofFn_injective _
 
 private def projectionList (m k : ℕ) : List (Fin (m * k) ⊕ Bool) :=

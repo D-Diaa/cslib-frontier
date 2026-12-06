@@ -42,7 +42,7 @@ example : signedPathCount (ZMod 2) (g := 1) verifier (fun _ : Fin 1 => false) = 
 -- Positive and negative odd counts have the same parity.
 example (b : Bool) : signedParity (g := 1) verifier (fun _ : Fin 1 => b) = true := by
   simp only [signedParity, count, decide_eq_true_eq]
-  cases b <;> norm_num
+  cases b <;> norm_num <;> simp
 
 -- Both outputs true contribute zero even in characteristic two.
 example : signedParity (g := 0)

@@ -13,31 +13,31 @@ import CslibFrontier.Computability.Complexity.Problems.ElementDistinctness
 
 set_option linter.privateModule false
 
-open Cslib.Complexity.ElementDistinctness
+open Cslib.Complexity.ElementDistinctness Turing.MultiTapeTM
 
 -- Zero records are distinct; two empty records are equal.
 example : ([] : List Bool) ∈ framedLanguage := by
-  unfold framedLanguage
+  change (frames []).Nodup
   decide
 example : [false, false] ∉ framedLanguage := by
-  unfold framedLanguage
+  change ¬(frames [false, false]).Nodup
   decide
 example : encodeBlocks (m := 2) (k := 0) (fun _ => false) = [false, false] := by decide
 
 -- An incomplete final frame is closed by the specified total parser.
 example : [true] ∈ framedLanguage := by
-  unfold framedLanguage
+  change (frames [true]).Nodup
   decide
 example : [false, true] ∉ framedLanguage := by
-  unfold framedLanguage
+  change ¬(frames [false, true]).Nodup
   decide
 
 -- Leading zero payload bits and record terminators are different coordinates.
 example : encodeBlocks (m := 2) (k := 2) ![false, false, false, true] =
     [true, false, true, false, false, true, false, true, true, false] := by decide
 example : encodeBlocks (m := 2) (k := 2) ![false, false, false, true] ∈ framedLanguage := by
-  unfold framedLanguage
+  change (frames (encodeBlocks (m := 2) (k := 2) ![false, false, false, true])).Nodup
   decide
 example : encodeBlocks (m := 2) (k := 2) ![true, false, true, false] ∉ framedLanguage := by
-  unfold framedLanguage
+  change ¬(frames (encodeBlocks (m := 2) (k := 2) ![true, false, true, false])).Nodup
   decide
