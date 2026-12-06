@@ -1445,6 +1445,7 @@ public import CslibFrontier.Computability.Machines.AuxPDA.Counting
 public import CslibFrontier.Computability.DecisionTree.Dual
 public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.SectionPairing
 public import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses.PotentialLine
+public import CslibFrontier.Probability.AntiConcentration.BallSincIntegral
 public import CslibFrontier.GameTheory.Market.SpendingConstraint
 public import CslibFrontier.Computability.Circuit.Boolean.EncodingSize
 public import CslibFrontier.Computability.Complexity.Classes.Sparse.Prune
@@ -7238,6 +7239,7 @@ public import CslibFrontier.Computability.Circuit.Quantum.Classical
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveComposition
 public import CslibFrontier.Algorithms.Reachability.MinIsolation.Generator.Certificate
 public import CslibFrontier.Logics.Propositional.CNF.Eval
+public import CslibFrontier.Probability.AntiConcentration.BallCubeSlicing
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TowerPlan.Holders
 public import CslibFrontier.Algorithms.ThreeSum.Convolution
 public import CslibFrontier.Foundations.Data.ZMod.PolynomialRoots
