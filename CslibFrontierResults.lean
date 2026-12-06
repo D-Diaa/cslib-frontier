@@ -143,6 +143,7 @@ import CslibFrontierResults.Entries.MedianFive
 import CslibFrontierResults.Entries.VertexCoverLocality
 import CslibFrontierResults.Entries.AGMIntegral
 import CslibFrontierResults.Entries.PredictionMarketNoTradeMatching
+import CslibFrontierResults.Entries.SelfReducibilityAmplification
 import CslibFrontierResults.Entries.CaiParityCorrelation
 import CslibFrontierResults.Entries.SergeevMonotoneShift
 import CslibFrontierResults.Entries.InductionNS
