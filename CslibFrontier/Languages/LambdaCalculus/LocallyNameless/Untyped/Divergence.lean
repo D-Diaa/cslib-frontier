@@ -66,8 +66,9 @@ theorem not_sn_omega : ¬ Relation.SN FullBeta (omega : Term Var) := by
   exact impossible omega h rfl
 
 /-- The looping term has no simple typing in any context. -/
-theorem not_typing_omega [DecidableEq Var] {Base : Type v}
+theorem not_typing_omega {Base : Type v}
     (Γ : Context Var (Stlc.Ty Base)) (τ : Stlc.Ty Base) : ¬ Stlc.Typing Γ omega τ := by
+  classical
   intro h
   exact not_sn_omega (Stlc.strong_norm h)
 
