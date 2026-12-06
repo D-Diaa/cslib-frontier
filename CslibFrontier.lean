@@ -9068,6 +9068,7 @@ public import CslibFrontier.MachineLearning.OnlineLearning.OnlineNewtonStep
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.SMN
 public import CslibFrontier.Foundations.Data.Finset.Holder
 public import CslibFrontier.Computability.ExternalMemory.BTree
+public import CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete
 public import CslibFrontier.Foundations.Data.Finset.PowersetCardSum
 public import CslibFrontier.Algorithms.ExactTriangle.CountPrime.Extraction
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BandEncode
