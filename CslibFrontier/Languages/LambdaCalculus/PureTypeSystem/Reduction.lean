@@ -56,20 +56,6 @@ abbrev Conv : Term S → Term S → Prop := Relation.EqvGen Beta
 
 variable {a a' f f' t t' A A' B B' : Term S}
 
-/-- Full beta reduction commutes with arbitrary variable renamings. -/
-theorem Beta.rename (h : Beta t t') (ρ : Nat → Nat) :
-    Beta (t.rename ρ) (t'.rename ρ) := by
-  induction h generalizing ρ with
-  | beta A t a =>
-    simpa only [Term.rename, Term.rename_instantiate] using
-      Beta.beta (A.rename ρ) (t.rename (Term.liftRen ρ)) (a.rename ρ)
-  | appLeft _ ih => exact .appLeft (ih ρ)
-  | appRight _ ih => exact .appRight (ih ρ)
-  | lamDomain _ ih => exact .lamDomain (ih ρ)
-  | lamBody _ ih => exact .lamBody (ih (Term.liftRen ρ))
-  | piDomain _ ih => exact .piDomain (ih ρ)
-  | piBody _ ih => exact .piBody (ih (Term.liftRen ρ))
-
 /-- Full beta reduction commutes with capture-avoiding simultaneous substitution. -/
 theorem Beta.subst (h : Beta t t') (σ : Nat → Term S) :
     Beta (t.subst σ) (t'.subst σ) := by
@@ -83,6 +69,11 @@ theorem Beta.subst (h : Beta t t') (σ : Nat → Term S) :
   | lamBody _ ih => exact .lamBody (ih (Term.liftSub σ))
   | piDomain _ ih => exact .piDomain (ih σ)
   | piBody _ ih => exact .piBody (ih (Term.liftSub σ))
+
+/-- Full beta reduction commutes with arbitrary variable renamings. -/
+theorem Beta.rename (h : Beta t t') (ρ : Nat → Nat) :
+    Beta (t.rename ρ) (t'.rename ρ) := by
+  simpa only [Term.subst_eq_rename] using h.subst (fun n => .bvar (ρ n))
 
 /-- Reduce both components of an application by any finite number of steps. -/
 theorem Red.app (hf : Red f f') (ha : Red a a') : Red (.app f a) (.app f' a') :=

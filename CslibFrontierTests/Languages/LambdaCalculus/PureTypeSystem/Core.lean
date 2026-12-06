@@ -1,3 +1,5 @@
+module
+
 import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Typing
 
 open Cslib.LambdaCalculus.PureTypeSystem
@@ -9,9 +11,6 @@ example : Term.subst (fun _ => .bvar 2)
 /- A free variable inserted under a lambda stays free. -/
 example : Term.instantiate (.lam (.sort ()) (.bvar 1) : Term Unit) (.bvar 0) =
     .lam (.sort ()) (.bvar 1) := rfl
-
-example : Term.instantiate (.lam (.sort ()) (.bvar 1) : Term Unit) (.bvar 0) ≠
-    .lam (.sort ()) (.bvar 0) := by decide
 
 /- Full beta reduction includes type annotations, even when the body is unchanged. -/
 example (A B t : Term Unit) : Beta (.lam (.app (.lam A (.bvar 0)) B) t) (.lam B t) :=
