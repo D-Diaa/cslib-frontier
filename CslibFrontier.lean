@@ -9410,6 +9410,7 @@ public import CslibFrontier.Crypto.Primitives.UHF.Computational
 public import CslibFrontier.Foundations.Data.List.SelectDistinct
 public import CslibFrontier.MachineLearning.OnlineLearning.OnlineNewtonStep
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.SMN
+public import CslibFrontier.Computability.QueryComplexity.PaturiSymmetric
 public import CslibFrontier.Foundations.Data.Finset.Holder
 public import CslibFrontier.Computability.ExternalMemory.BTree
 public import CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete
