@@ -2693,6 +2693,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyChild
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.QuantitativeProfiles
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.CSP.ConstraintScan
 public import CslibFrontier.Logics.FirstOrder.Ordered.Problems.SizedGraph
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Typing
 public import CslibFrontier.Computability.Circuit.Boolean.Synthesis
 public import CslibFrontier.Computability.GenericRAM.Native.HeavyBranchFold
 public import CslibFrontier.Probability.StatisticalDistance.ClosedForm
@@ -3255,6 +3256,7 @@ public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime.MatrixRe
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.ReplayTraversal
 public import CslibFrontier.Logics.FirstOrder.MultiStructural.Basic
 public import CslibFrontier.Computability.Complexity.Classes.Space.Image
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Reduction
 public import CslibFrontier.Computability.Circuit.Pebbling
 public import CslibFrontier.Logics.Propositional.SigmaThree
 public import CslibFrontier.Probability.Minimax.Fano
@@ -9836,6 +9838,7 @@ public import CslibFrontier.Computability.Distributed.ABD.Impossibility
 public import CslibFrontier.Languages.Electrical.NetlistInstability
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.TraceWrites
 public import CslibFrontier.Computability.Circuit.Quantum.PathSum
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Syntax
 public import CslibFrontier.Computability.Circuit.Boolean.SemiCircuit.Equation
 public import CslibFrontier.Probability.PMF.Filter
 public import CslibFrontier.Probability.PMF.UniformPowerset
