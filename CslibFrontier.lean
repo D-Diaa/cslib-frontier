@@ -751,6 +751,7 @@ public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.Native.Ext
 public import CslibFrontier.Crypto.Protocols.SecretSharing.AsmuthBloom
 public import CslibFrontier.Computability.PCP.TwoProverGame.Tsirelson
 public import CslibFrontier.Computability.MCSP.FormulaMagnification.AverageCase
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.BucketConc
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.Unified
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Substitution
 public import CslibFrontier.Foundations.BooleanAnalysis.CondorcetLimits
@@ -8400,6 +8401,7 @@ public import CslibFrontier.Algorithms.WordRAM.OddCycleTransversal.Outer
 public import CslibFrontier.Computability.Circuit.Arithmetic.Formula
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.QueryReplayGate
 public import CslibFrontier.Crypto.Protocols.PIR.Concrete
+public import CslibFrontier.Probability.KWiseIndependent.FallingMoment
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Expand
 public import CslibFrontier.Foundations.Combinatorics.Expander.Power
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.TimeBound
