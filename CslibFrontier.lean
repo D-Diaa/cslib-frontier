@@ -1695,6 +1695,7 @@ public import CslibFrontier.Probability.HypothesisSelection.Likelihood
 public import CslibFrontier.GameTheory.Network.InfluenceMaximization
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.Subdivision
 public import CslibFrontier.Computability.GenericRAM.Native.ExpTimePolySpace
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.AnonymousCreditToken.Protocol
 public import CslibFrontier.Probability.StatisticalDistance.HeterogeneousProduct
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Switched.Sheppard
 public import CslibFrontier.DataStructure.CountMin.WordRAM.CellProbe
@@ -3291,6 +3292,7 @@ public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy.B
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.SelectorNetwork.Numbering.Rows
 public import CslibFrontier.Crypto.Computational.GeneratorXor
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.Cascade
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.AnonymousCreditToken.Invariant
 public import CslibFrontier.GameTheory.Mechanism.FacilityLocation.Basic
 public import CslibFrontier.Computability.Probabilistic.PPT.PairCapture
 public import CslibFrontier.Foundations.Probability.Gaussian.ShiftBounds
@@ -6664,6 +6666,7 @@ public import CslibFrontier.Languages.Electrical.TwoPort
 public import CslibFrontier.Algorithms.Lean.Huffman.Kraft
 public import CslibFrontier.Algorithms.Lean.Kruskal.SimpleGraph
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Parity
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.AnonymousCreditToken.Completeness
 public import CslibFrontier.Computability.Geometry.Orthogonal.Subdivision
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpFastOpProg.InsGuards
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.PrimeSelection.Loop
