@@ -73,7 +73,7 @@ namespace Turing.TM2
 open MultiTapeTM ComputableInPolyTime
 
 /-- A configuration with a defined step has a label. -/
-private theorem label_isSome_of_step {K : Type} [DecidableEq K] {Γ : K → Type} {Λ σ : Type}
+theorem label_isSome_of_step {K : Type} [DecidableEq K] {Γ : K → Type} {Λ σ : Type}
     {M : Λ → Stmt Γ Λ σ} {c : Cfg Γ Λ σ} (h : (step M c).isSome) : c.l.isSome := by
   rcases c with ⟨_ | _, _, _⟩
   · simp [step] at h
