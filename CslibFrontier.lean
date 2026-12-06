@@ -3375,6 +3375,7 @@ public import CslibFrontier.Foundations.Geometry.Polygonal.RouteParity
 public import CslibFrontier.Crypto.Computational.RabinFactoring
 public import CslibFrontier.Probability.MarkovChain.RotationOrbit
 public import CslibFrontier.Foundations.BooleanAnalysis.Tribes
+public import CslibFrontier.Computability.PolyTime.CSP.OneHot
 public import CslibFrontier.Foundations.Data.BitString.PartialAssignment
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Compression
 public import CslibFrontier.Computability.WordRAM.PointerMachine.Representation
@@ -12059,6 +12060,7 @@ public import CslibFrontier.Computability.PCP.GenericComposition
 public import CslibFrontier.Foundations.Analysis.InnerProductSpace.Basic
 public import CslibFrontier.Probability.PMF.Union
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.Control
+public import CslibFrontier.Computability.Complexity.Problems.CSP.Unique
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedStepCode
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.ScheduleSearchSpace
 public import CslibFrontier.Computability.WordRAM.Signed.ArrayArithmetic.Exec
