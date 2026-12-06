@@ -4549,6 +4549,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.De
 public import CslibFrontier.Computability.Kolmogorov.Partrec
 public import CslibFrontier.Computability.BranchingProgram.BorodinCookSorting
 public import CslibFrontier.Computability.LogSpaceDerandomization.SamplerPrefix
+public import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainComposition.Concrete
 public import CslibFrontier.Logics.Propositional.CSP.PartitionFunction.Properties
 public import CslibFrontier.Logics.Propositional.CuttingPlanes.MonotoneReal
 public import CslibFrontier.Algorithms.WordRAM.AKS.PolyArray
