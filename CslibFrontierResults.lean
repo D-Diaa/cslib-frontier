@@ -85,6 +85,7 @@ import CslibFrontierResults.Entries.GapMCSPOracleLowerBound
 import CslibFrontierResults.Entries.ODonnellHastadTest
 import CslibFrontierResults.Entries.ReedMullerBoosting
 import CslibFrontierResults.Entries.QuantumNayak
+import CslibFrontierResults.Entries.MatchingCut
 import CslibFrontierResults.Entries.LupanovFormula
 import CslibFrontierResults.Entries.KhinchinFlatness
 import CslibFrontierResults.Entries.PermanentBooleanSum
