@@ -1281,8 +1281,7 @@ Jin-Yi Cai.
 
 Ozan Candogan, Asuman Ozdaglar, and Pablo A. Parrilo.
 *Near-Potential Games: Geometry and Dynamics*.
-ACM Transactions on Economics and Computation 1(2), Article 11, 2013. https://doi.org/10.1145/2465769.2465776 .
-The authors' PDF was checked at Definition 3.1, p. 11:8, which defines maximum pairwise difference by errors in unilateral utility changes.
+ACM Transactions on Economics and Computation 1(2), Article 11, 2013. https://doi.org/10.1145/2465769.2465776 . The authors' PDF was checked at Definition 3.1, p. 11:8, which defines maximum pairwise difference by errors in unilateral utility changes.
 [PotentialApproximation.lean](../CslibFrontier/GameTheory/Strategic/PotentialApproximation.lean) uses the cost-minimization convention and separate player-wise bounds for this approximation predicate.
 Its weighted, order-dependent rectangle-to-potential construction is an original library development; it is not attributed to a theorem in this source, and research novelty is not established.
 
