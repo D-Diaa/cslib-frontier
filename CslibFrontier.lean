@@ -1575,6 +1575,7 @@ public import CslibFrontier.Foundations.Data.BinaryBranching
 public import CslibFrontier.MachineLearning.UniformLearning.CryptoHardness
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.Correctness
 public import CslibFrontier.Computability.Complexity.Classes.TFNP
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Sampling
 public import CslibFrontier.Computability.MCSP.Magnification.MergeTree
 public import CslibFrontier.Computability.Interactive.GKR.Verifier
 public import CslibFrontier.Logics.FirstOrder.Ordered.Problems.IndependentSetReduction
@@ -9550,6 +9551,7 @@ public import CslibFrontier.MachineLearning.Rademacher.Chaining
 public import CslibFrontier.Computability.Distributed.LocalGraph.Coloring
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.Closure
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.PackedSlice
+public import CslibFrontier.Languages.Probabilistic.Oracle.OneShotDraw
 public import CslibFrontier.Probability.PMF.Coin
 public import CslibFrontier.GameTheory.MixedStrategy
 public import CslibFrontier.Foundations.Data.MvPolynomial.CoefficientDegree

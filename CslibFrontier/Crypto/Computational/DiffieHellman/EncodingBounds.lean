@@ -20,10 +20,17 @@ From the polynomial-time certificates for `order`, `generator`, and `smul` on a
 encoded group element `F.encode d x` has bit-length bounded by a fixed polynomial in the
 description length `(F.encDesc d).length`.
 
+## Main definitions
+
+* `Cslib.Crypto.PrimeOrderGroupFamily.elemLenBound`: uniform polynomial upper bound on
+  `(F.encode d x).length` in terms of `(F.encDesc d).length`.
+
 ## Main results
 
 * `Cslib.Crypto.PrimeOrderGroupFamily.exists_length_encode_le`: uniform polynomial bound on
   `(F.encode d x).length` in terms of `(F.encDesc d).length`.
+* `Cslib.Crypto.PrimeOrderGroupFamily.length_encode_le_elemLenBound`: every encoded group element
+  has length at most `F.elemLenBound d`.
 -/
 
 public section
@@ -70,5 +77,17 @@ theorem exists_length_encode_le :
           4 * (cg * ((F.encDesc d).length + 1) ^ kg) + 7) ^ ks := by
         gcongr
     _ ≤ c * ((F.encDesc d).length + 1) ^ k := hck (F.encDesc d).length
+
+/-- Uniform polynomial upper bound on `(F.encode d x).length` extracted from
+`PrimeOrderGroupFamily.exists_length_encode_le`. -/
+@[expose] noncomputable def elemLenBound (d : F.Desc) : ℕ :=
+  let c := F.exists_length_encode_le.choose
+  let k := F.exists_length_encode_le.choose_spec.choose
+  c * ((F.encDesc d).length + 1) ^ k
+
+/-- Every encoded group element `F.encode d x` has length at most `F.elemLenBound d`. -/
+theorem length_encode_le_elemLenBound (d : F.Desc) (x : F.Carrier d) :
+    (F.encode d x).length ≤ F.elemLenBound d :=
+  F.exists_length_encode_le.choose_spec.choose_spec d x
 
 end Cslib.Crypto.PrimeOrderGroupFamily

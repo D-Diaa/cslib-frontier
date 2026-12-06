@@ -151,17 +151,15 @@ abbrev CRSCommitFullNetQ : Type := CRSCommitNetQ ⊕ RoutedNetQ 2 Unit Unit
 /-- Full network replies of `crsCommitProtocol` (commitment channel plus routed `fcrs` port). -/
 abbrev CRSCommitFullNetR : Type := CRSCommitNetR ⊕ RoutedNetR CRSTriple CRSTriple
 
-/-- Uniform polynomial upper bound on `(F.encode desc x).length` extracted from
-`PrimeOrderGroupFamily.exists_length_encode_le`. -/
+/-- Uniform polynomial upper bound on `(F.encode desc x).length`, delegating to
+`PrimeOrderGroupFamily.elemLenBound`. -/
 noncomputable def elemLenBound (F : PrimeOrderGroupFamily) (desc : F.Desc) : ℕ :=
-  let c := F.exists_length_encode_le.choose
-  let k := F.exists_length_encode_le.choose_spec.choose
-  c * ((F.encDesc desc).length + 1) ^ k
+  PrimeOrderGroupFamily.elemLenBound F desc
 
 /-- Every encoded group element has length at most `elemLenBound F desc`. -/
 theorem length_encode_le_elemLenBound (F : PrimeOrderGroupFamily) (desc : F.Desc)
     (x : F.Carrier desc) : (F.encode desc x).length ≤ elemLenBound F desc :=
-  F.exists_length_encode_le.choose_spec.choose_spec desc x
+  PrimeOrderGroupFamily.length_encode_le_elemLenBound F desc x
 
 /-- Clamp each component of a `CRSTriple` to length at most `bound`. -/
 def clampCRS (bound : ℕ) (crs : CRSTriple) : CRSTriple :=

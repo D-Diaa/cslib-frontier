@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.DiffieHellman
 public import CslibFrontier.Crypto.Game.CloseTo
 public import CslibFrontier.Probability.IID
+import CslibFrontier.Languages.Probabilistic.UniformNat.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.StatisticalDistance.Product
 
@@ -24,6 +25,8 @@ nested binds, the shape their clients use.
 
 ## Main results
 
+* `Cslib.Crypto.PrimeOrderGroupFamily.lt_order_of_mem_support_sampleExp`: every supported output of
+  `sampleExp n d` is strictly below `F.order d`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_uniform_sampleExp`,
   `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_map_uniform_sampleExp`: `sampleExp n d` modulo `q` is
   within statistical distance `1 / 2 ^ n` of uniform on `ZMod q`.
@@ -47,6 +50,11 @@ open Probability
 open scoped ENNReal NNReal
 
 variable (F : PrimeOrderGroupFamily)
+
+/-- Every supported output of `sampleExp n d` is strictly below `F.order d`. -/
+theorem lt_order_of_mem_support_sampleExp (n : ℕ) (d : F.Desc) {r : ℕ}
+    (hr : r ∈ (ProbComp.eval (F.sampleExp n d)).support) : r < F.order d :=
+  ProbComp.lt_of_mem_support_sampleModNat (F.prime_order d).pos hr
 
 open Classical in
 /-- An exponent sampled by `sampleExp n d` is within statistical distance `1 / 2 ^ n` of uniform on

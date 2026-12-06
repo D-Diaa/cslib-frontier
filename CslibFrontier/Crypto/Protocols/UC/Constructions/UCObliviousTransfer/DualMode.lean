@@ -8,10 +8,15 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.DiffieHellman
+public import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
 public import CslibFrontier.Crypto.Computational.DiscreteLog.WordSub
 public import CslibFrontier.Crypto.Protocols.UC.ObliviousTransfer
+public import CslibFrontier.Crypto.Protocols.UC.PortCodec
 import CslibFrontier.Crypto.Computational.CramerShoup.ProjectiveHash
+import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
+import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.UnifFinZMod
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Uniform
 
 /-!
@@ -77,11 +82,29 @@ Compared with the DDH instantiation of [PeikertVaikuntanathanWaters2008] (Sectio
   `Cslib.Crypto.Protocols.UC.pvwEncryptBranch`, `Cslib.Crypto.Protocols.UC.pvwEncryptPair`,
   `Cslib.Crypto.Protocols.UC.pvwSampleEncPair`, `Cslib.Crypto.Protocols.UC.pvwDecrypt`,
   `Cslib.Crypto.Protocols.UC.pvwExtractChoice`.
+* `Cslib.Crypto.Protocols.UC.pvwClampCRS`, `Cslib.Crypto.Protocols.UC.pvwClampRecvMsg`,
+  `Cslib.Crypto.Protocols.UC.pvwClampCiphertext`, `Cslib.Crypto.Protocols.UC.pvwClampSendMsg`:
+  record-level word clamping built on `Cslib.Crypto.Protocols.UC.clampWord`.
+* `Cslib.Crypto.Protocols.UC.pvwQuadSample`, `Cslib.Crypto.Protocols.UC.pvwSampleEncPairWith`,
+  `Cslib.Crypto.Protocols.UC.pvwCRS`: fair-coin (`PrimeOrderGroupFamily.sampleExp`) CRS and
+  parameterized encryption samplers.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.pvw_decrypt_correct`: exact correctness in both modes.
 * `Cslib.Crypto.Protocols.UC.pvwEncryptBranch_messy_eq`: word-level messy-branch message hiding.
+* `Cslib.Crypto.Protocols.UC.pvwClampRecvMsg_idem`,
+  `Cslib.Crypto.Protocols.UC.pvwClampSendMsg_idem`,
+  `Cslib.Crypto.Protocols.UC.pvwClampCRS_crsOfExponents`,
+  `Cslib.Crypto.Protocols.UC.pvwClampRecvMsg_encode`,
+  `Cslib.Crypto.Protocols.UC.pvwClampRecvMsg_choosePK`,
+  `Cslib.Crypto.Protocols.UC.pvwClampSendMsg_encryptPair`: clamping invariants on canonical words.
+* `Cslib.Crypto.Protocols.UC.advantage_bind_sampleExp_pvwUnifExp_le`,
+  `Cslib.Crypto.Protocols.UC.advantage_bind_pvwQuadSample_le`,
+  `Cslib.Crypto.Protocols.UC.advantage_bind_pvwCRS_pvwRealCRS_le`: concrete statistical
+  switching bounds from `PrimeOrderGroupFamily.sampleExp` to exact uniform `pvwUnifExp`.
+* `Cslib.Crypto.Protocols.UC.exists_exponents_of_mem_support_pvwCRS`: one-directional support
+  characterization for `pvwCRS`.
 
 ## References
 
@@ -245,7 +268,7 @@ theorem pvwRealCRS_eval (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ : �
   simp only [pvwRealCRS, ProbComp.eval_bind, ProbComp.eval_pure, bind_eval_pvwUnifExp,
     F.smul_encode, ZMod.natCast_zmod_val, smul_smul, pvwCRSOfExponents, mul_comm]
 
-private theorem pvwChoosePK_crsOfExponents (F : PrimeOrderGroupFamily) (desc : F.Desc)
+theorem pvwChoosePK_crsOfExponents (F : PrimeOrderGroupFamily) (desc : F.Desc)
     (α y z : ZMod (F.order desc)) (b : Bool) (r : ℕ) :
     pvwChoosePK F desc (pvwCRSOfExponents F desc α y z) b r =
       let g := F.generator desc; let ρ : ZMod (F.order desc) := (r : ZMod (F.order desc))
@@ -367,5 +390,168 @@ theorem pvwEncryptBranch_messy_eq (F : PrimeOrderGroupFamily) (desc : F.Desc)
             pvwEncodeBit F desc bit)).map enc := fun _ => by simp only [PMF.map_bind, PMF.pure_map]
   rw [hmap m, hmap false, messy_branch_uniform F desc α hmessy (pvwEncodeBit F desc m),
     messy_branch_uniform F desc α hmessy (pvwEncodeBit F desc false)]
+
+/-! ### Record clamping and fair-coin (`sampleExp`) samplers -/
+
+open scoped NNReal
+
+/-- Clamp every component of a `PVWCRS` triple to length at most `B`. -/
+@[expose] def pvwClampCRS (B : ℕ) (crs : PVWCRS) : PVWCRS :=
+  { h := clampWord B crs.h, u := clampWord B crs.u, v := clampWord B crs.v }
+
+/-- Clamp both components of a `PVWRecvMsg` to length at most `B`. -/
+@[expose] def pvwClampRecvMsg (B : ℕ) (pk : PVWRecvMsg) : PVWRecvMsg :=
+  { a := clampWord B pk.a, b := clampWord B pk.b }
+
+/-- Clamp both components of a `PVWCiphertext` to length at most `B`. -/
+@[expose] def pvwClampCiphertext (B : ℕ) (ct : PVWCiphertext) : PVWCiphertext :=
+  { c := clampWord B ct.c, d := clampWord B ct.d }
+
+/-- Clamp all four components of a `PVWSendMsg` to length at most `B`. -/
+@[expose] def pvwClampSendMsg (B : ℕ) (sm : PVWSendMsg) : PVWSendMsg :=
+  { ct₀ := pvwClampCiphertext B sm.ct₀, ct₁ := pvwClampCiphertext B sm.ct₁ }
+
+/-- Clamping a receiver message is idempotent. -/
+theorem pvwClampRecvMsg_idem (B : ℕ) (pk : PVWRecvMsg) :
+    pvwClampRecvMsg B (pvwClampRecvMsg B pk) = pvwClampRecvMsg B pk := by
+  simp only [pvwClampRecvMsg, PVWRecvMsg.mk.injEq]
+  exact ⟨clampWord_of_le (length_clampWord_le B _), clampWord_of_le (length_clampWord_le B _)⟩
+
+/-- Clamping a sender message is idempotent. -/
+theorem pvwClampSendMsg_idem (B : ℕ) (sm : PVWSendMsg) :
+    pvwClampSendMsg B (pvwClampSendMsg B sm) = pvwClampSendMsg B sm := by
+  simp only [pvwClampSendMsg, pvwClampCiphertext, PVWSendMsg.mk.injEq, PVWCiphertext.mk.injEq]
+  exact ⟨⟨clampWord_of_le (length_clampWord_le B _), clampWord_of_le (length_clampWord_le B _)⟩,
+    ⟨clampWord_of_le (length_clampWord_le B _), clampWord_of_le (length_clampWord_le B _)⟩⟩
+
+/-- Clamping is the identity on every canonical CRS triple `pvwCRSOfExponents`. -/
+theorem pvwClampCRS_crsOfExponents (F : PrimeOrderGroupFamily) (desc : F.Desc)
+    (α y z : ZMod (F.order desc)) :
+    pvwClampCRS (F.elemLenBound desc) (pvwCRSOfExponents F desc α y z) =
+      pvwCRSOfExponents F desc α y z := by
+  simp only [pvwClampCRS, pvwCRSOfExponents,
+    clampWord_of_le (F.length_encode_le_elemLenBound desc _)]
+
+/-- Clamping is the identity on any pair of encoded group elements. -/
+theorem pvwClampRecvMsg_encode (F : PrimeOrderGroupFamily) (desc : F.Desc)
+    (A B : F.Carrier desc) :
+    pvwClampRecvMsg (F.elemLenBound desc) { a := F.encode desc A, b := F.encode desc B } =
+      { a := F.encode desc A, b := F.encode desc B } := by
+  simp only [pvwClampRecvMsg, clampWord_of_le (F.length_encode_le_elemLenBound desc _)]
+
+/-- Clamping is the identity on `pvwChoosePK` under a canonical CRS triple. -/
+theorem pvwClampRecvMsg_choosePK (F : PrimeOrderGroupFamily) (desc : F.Desc)
+    (α y z : ZMod (F.order desc)) (b : Bool) (r : ℕ) :
+    pvwClampRecvMsg (F.elemLenBound desc)
+      (pvwChoosePK F desc (pvwCRSOfExponents F desc α y z) b r) =
+      pvwChoosePK F desc (pvwCRSOfExponents F desc α y z) b r := by
+  rw [pvwChoosePK_crsOfExponents]
+  cases b <;> exact pvwClampRecvMsg_encode F desc _ _
+
+/-- Clamping is the identity on `pvwEncryptPair` under canonical CRS and public key. -/
+theorem pvwClampSendMsg_encryptPair (F : PrimeOrderGroupFamily) (desc : F.Desc)
+    (α y z : ZMod (F.order desc)) (A B : F.Carrier desc) (s₀ t₀ s₁ t₁ : ℕ)
+    (msgs : OTMessages Bool) :
+    let crs := pvwCRSOfExponents F desc α y z
+    let pk : PVWRecvMsg := { a := F.encode desc A, b := F.encode desc B }
+    pvwClampSendMsg (F.elemLenBound desc) (pvwEncryptPair F desc crs pk s₀ t₀ s₁ t₁ msgs) =
+      pvwEncryptPair F desc crs pk s₀ t₀ s₁ t₁ msgs := by
+  simp only [pvwClampSendMsg, pvwClampCiphertext, pvwEncryptPair, pvwEncryptBranch_encode,
+    clampWord_of_le (F.length_encode_le_elemLenBound desc _)]
+
+/-- Draw four independent samples from `s` as a nested 4-tuple. -/
+@[expose] def pvwQuadSample (s : ProbComp ℕ) : ProbComp (ℕ × ℕ × ℕ × ℕ) := do
+  let a ← s
+  let b ← s
+  let c ← s
+  let d ← s
+  return (a, b, c, d)
+
+/-- Parameterized randomized encryption of `msgs` drawing four exponents from `sE`. -/
+@[expose] def pvwSampleEncPairWith (F : PrimeOrderGroupFamily) (desc : F.Desc)
+    (crs : PVWCRS) (pk : PVWRecvMsg) (msgs : OTMessages Bool)
+    (sE : ProbComp (ℕ × ℕ × ℕ × ℕ)) : ProbComp PVWSendMsg := do
+  let (s₀, t₀, s₁, t₁) ← sE
+  return pvwEncryptPair F desc crs pk s₀ t₀ s₁ t₁ msgs
+
+/-- Fair-coin (`F.sampleExp`) Decryption-Mode CRS sampler drawing `α, y ← F.sampleExp κ (d κ)`. -/
+@[expose] noncomputable def pvwCRS (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ : ℕ) :
+    ProbComp PVWCRS := do
+  let desc := d κ
+  let α ← F.sampleExp κ desc
+  let y ← F.sampleExp κ desc
+  let wg := F.encode desc (F.generator desc)
+  let wh := F.smul (desc, α, wg)
+  return { h := wh, u := F.smul (desc, y, wg), v := F.smul (desc, y, wh) }
+
+/-- Replacing one `F.sampleExp κ desc` draw by `pvwUnifExp (F.order desc)` changes `Game.advantage`
+by at most `1 / 2 ^ κ`. -/
+theorem advantage_bind_sampleExp_pvwUnifExp_le (F : PrimeOrderGroupFamily) (κ : ℕ)
+    (desc : F.Desc) (k : ℕ → Game) :
+    Game.advantage ((F.sampleExp κ desc).eval.bind k)
+      ((pvwUnifExp (F.order desc)).eval.bind k) ≤ 1 / 2 ^ κ := by
+  have heq : (F.sampleExp κ desc).eval.bind k =
+      (F.sampleExp κ desc).eval.bind fun r => k ((r : ZMod (F.order desc)).val) :=
+    Probability.PMF.bind_congr_on_support _ _ _ fun r hr =>
+      congrArg k (ZMod.val_natCast_of_lt (F.lt_order_of_mem_support_sampleExp κ desc hr)).symm
+  rw [heq, bind_eval_pvwUnifExp]
+  exact F.advantage_bind_sampleExp_le κ desc fun z => k z.val
+
+/-- Replacing four independent `F.sampleExp` draws in `pvwQuadSample` by `pvwUnifExp` changes
+`Game.advantage` by at most `4 / 2 ^ κ`. -/
+theorem advantage_bind_pvwQuadSample_le (F : PrimeOrderGroupFamily) (κ : ℕ) (desc : F.Desc)
+    (k : ℕ × ℕ × ℕ × ℕ → Game) :
+    Game.advantage ((pvwQuadSample (F.sampleExp κ desc)).eval.bind k)
+      ((pvwQuadSample (pvwUnifExp (F.order desc))).eval.bind k) ≤ 4 / 2 ^ κ := by
+  let k' : (Fin 4 → ZMod (F.order desc)) → Game :=
+    fun v => k ((v 0).val, (v 1).val, (v 2).val, (v 3).val)
+  have hL₀ : (pvwQuadSample (F.sampleExp κ desc)).eval.bind k =
+      (Probability.PMF.iid (ProbComp.eval (F.sampleExp κ desc)) 4).bind fun a =>
+        k (a 0, a 1, a 2, a 3) := by
+    simp only [pvwQuadSample, Probability.PMF.iid, pmf_norm]
+    rfl
+  have hL₁ : (Probability.PMF.iid (ProbComp.eval (F.sampleExp κ desc)) 4).bind
+        (fun a => k (a 0, a 1, a 2, a 3)) =
+      (Probability.PMF.iid (ProbComp.eval (F.sampleExp κ desc)) 4).bind fun a =>
+        k' fun i => (a i : ZMod (F.order desc)) :=
+    Probability.PMF.bind_congr_on_support _ _ _ fun a ha => by
+      have hc := (Probability.PMF.mem_support_iid_iff _ a).mp ha
+      simp only [k',
+        ZMod.val_natCast_of_lt (F.lt_order_of_mem_support_sampleExp κ desc (hc 0)),
+        ZMod.val_natCast_of_lt (F.lt_order_of_mem_support_sampleExp κ desc (hc 1)),
+        ZMod.val_natCast_of_lt (F.lt_order_of_mem_support_sampleExp κ desc (hc 2)),
+        ZMod.val_natCast_of_lt (F.lt_order_of_mem_support_sampleExp κ desc (hc 3))]
+  have hR : (pvwQuadSample (pvwUnifExp (F.order desc))).eval.bind k =
+      (Probability.PMF.iid (PMF.uniformOfFintype (ZMod (F.order desc))) 4).bind k' := by
+    simp only [pvwQuadSample, Probability.PMF.iid, bind_eval_pvwUnifExp, k', pmf_norm]
+    rfl
+  rw [hL₀.trans hL₁, hR]
+  exact F.advantage_bind_iid_sampleExp_le κ desc 4 k'
+
+/-- Switching `pvwCRS` (`F.sampleExp`) to `pvwRealCRS` (`pvwUnifExp`) changes `Game.advantage` by
+at most `2 / 2 ^ κ`. -/
+theorem advantage_bind_pvwCRS_pvwRealCRS_le (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ : ℕ)
+    (k : PVWCRS → Game) :
+    Game.advantage ((pvwCRS F d κ).eval.bind k) ((pvwRealCRS F d κ).eval.bind k) ≤ 2 / 2 ^ κ := by
+  have h : (pvwCRS F d κ).eval.bind k =
+      (F.sampleExp κ (d κ)).eval.bind fun a => (F.sampleExp κ (d κ)).eval.bind fun b =>
+        k (pvwCRSOfExponents F (d κ) (a : ZMod _) (b : ZMod _) ((a : ZMod _) * (b : ZMod _))) := by
+    simp only [pvwCRS, pvwCRSOfExponents, F.smul_encode, smul_smul, mul_comm,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+  rw [h, pvwRealCRS_eval]
+  simp only [PMF.bind_bind, PMF.pure_bind]
+  exact F.advantage_bind_sampleExp_pair_le κ (d κ)
+    fun α β => k (pvwCRSOfExponents F (d κ) α β (α * β))
+
+/-- Every CRS triple in the support of `pvwCRS F d κ` has the canonical exponent form
+`pvwCRSOfExponents F (d κ) α y (α * y)`. -/
+theorem exists_exponents_of_mem_support_pvwCRS (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
+    (κ : ℕ) {crs : PVWCRS} (hcrs : crs ∈ (pvwCRS F d κ).eval.support) :
+    ∃ α y : ZMod (F.order (d κ)), crs = pvwCRSOfExponents F (d κ) α y (α * y) := by
+  simp only [pvwCRS, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hcrs
+  rcases hcrs with ⟨a, _, b, _, rfl⟩
+  refine ⟨(a : ZMod (F.order (d κ))), (b : ZMod (F.order (d κ))), ?_⟩
+  simp only [pvwCRSOfExponents, F.smul_encode, smul_smul, mul_comm]
 
 end Cslib.Crypto.Protocols.UC
