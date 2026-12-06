@@ -6752,6 +6752,7 @@ public import CslibFrontier.Computability.Complexity.RealAlgebraic.CriticalParam
 public import CslibFrontier.Computability.MCSP.AdaptiveWitnesses
 public import CslibFrontier.Computability.Circuit.Quantum.Teleportation
 public import CslibFrontier.Algorithms.LinearAlgebra.MarginCertificate
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Morphism
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkCell
 public import CslibFrontier.Computability.PolyTime.CSP.Edge.Forest.Program
 public import CslibFrontier.Algorithms.WordRAM.PPZ.Amplify
