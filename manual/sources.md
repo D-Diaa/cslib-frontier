@@ -2886,6 +2886,15 @@ Moscow Mathematical Journal 2(4), 647–679, 2002; extended abstracts in STACS 2
 On the same date worker w96-sos consulted the author-hosted copy https://edwardahirsch.github.io/edwardahirsch/papers/02mmj.pdf for Section 2.3 (the translation of a CNF into the inequalities (2.4)–(2.6)), Section 2.5 (static `LS₊`) and Example 2.1 (p. 10 of that copy: the degree-`2` static `LS₊` refutation of `PHP^m_{m-1}`).
 The ECCC version (TR01-103) could not be retrieved, and the typeset journal pagination of Example 2.1 was not checked.
 
+<a id="grolmusztardos2003"></a>
+## grolmusztardos2003
+
+Vince Grolmusz and Gábor Tardos.
+*A Note on Non-Deterministic Communication Complexity with Few Witnesses*.
+Theory of Computing Systems 36(4), 387–391, 2003. https://doi.org/10.1007/s00224-003-1158-7 ; author-hosted manuscript https://www.renyi.hu/~tardos/fewwitness.pdf . Checked on 2026-12-06 by a non-author agent: the rank and rectangle-cover conventions on manuscript pages 1–2, and Lemma 7 with its inclusion–exclusion proof on page 3.
+The Lean statement uses a supplied indexed cover and extends complex rank to every nontrivial commutative ring, including zero ambiguity.
+The independent source comparison and accepted scope differences are recorded in [PR #11482](https://github.com/cslib-community/cslib-frontier/pull/11482#issuecomment-7454079994).
+
 <a id="grs12"></a>
 ## grs12
 
@@ -4020,6 +4029,16 @@ Bronisław Knaster, Kazimierz Kuratowski and Stefan Mazurkiewicz.
 *Fundamenta Mathematicae* 14, 132–137, 1929.
 Bibliographic metadata checked via search summaries; the full text was not inspected, so internal section or theorem locators are not claimed.
 Cited by [KKMS.lean](../CslibFrontier/Foundations/Analysis/Brouwer/KKMS.lean) for the classical KKM covering lemma.
+
+<a id="knill2019energy"></a>
+## knill2019energy
+
+Oliver Knill.
+*The Energy of a Simplicial Complex*.
+Author manuscript dated July 7, 2019, arXiv:1907.03369. https://people.math.harvard.edu/~knill/graphgeometry/papers/energy.pdf . Independently checked on 2026-12-06 by a non-author agent: the finite simplicial complex and connection-matrix definitions in Section 1.1 and the exact determinant formula in Theorem 1, Section 1.2, on page 1.
+The source credits the 2016 unimodularity theorem; its 2016 PDF was not checked in this review.
+The Lean statement proves the integral identity over any commutative ring, using the equal sign exponent card(S)+1 instead of card(S)-1 for nonempty members.
+The [source comparison](https://github.com/cslib-community/cslib-frontier/pull/11482#issuecomment-7454256806) records accepted extensions and review limits.
 
 <a id="knuth1994"></a>
 ## knuth1994
