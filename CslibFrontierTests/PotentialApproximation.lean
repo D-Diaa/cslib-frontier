@@ -44,4 +44,5 @@ example : ¬ ∃ Φ, matchingPennies.IsApproxPotential (fun _ => 0) Φ := by
   have h0 := hs false (!(s false))
   have h1 := hs true (!(s true))
   cases hs0 : s false <;> cases hs1 : s true <;>
-    norm_num [matchingPennies, Function.update_apply, hs0, hs1] at *
+    norm_num [matchingPennies, Function.update_apply, hs0, hs1] at h0 <;>
+    norm_num [matchingPennies, Function.update_apply, hs0, hs1] at h1
