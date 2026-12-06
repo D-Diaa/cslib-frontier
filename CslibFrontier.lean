@@ -2596,6 +2596,7 @@ public import CslibFrontier.Crypto.Computational.Encryption.EncryptThenMAC.Parti
 public import CslibFrontier.Foundations.Data.Code.Johnson
 public import CslibFrontier.Computability.WordRAM.Signed.Encoding
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.ExtendTapes
+public import CslibFrontier.Probability.AffineSolutionSampling
 public import CslibFrontier.Foundations.FieldTheory.Finite.ReducedMonomial
 public import CslibFrontier.Computability.Complexity.Parameterized.VertexCover.BussKernel
 public import CslibFrontier.Probability.LocalitySensitiveHash.Measure
@@ -11171,6 +11172,7 @@ public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.
 public import CslibFrontier.Probability.Extractor.LeftoverHash
 public import CslibFrontier.Foundations.Combinatorics.Matroid.MatroidAtlas
 public import CslibFrontier.Logics.SecondOrder.WordMSO.OfRegular
+public import CslibFrontier.Probability.Uniform.Fiber
 public import CslibFrontier.Computability.Circuit.Boolean.FirstOrder.Ordered.Parity
 public import CslibFrontier.GameTheory.Strategic.Mixed
 public import CslibFrontier.Crypto.Primitives.Garbling.FreeXOR.Scheme
