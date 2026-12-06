@@ -503,6 +503,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.Part
 public import CslibFrontier.Computability.Complexity.Classes.Promise.Time
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle
 public import CslibFrontier.Probability.Pinsker
+public import CslibFrontier.Computability.WordRAM.Realization.RWConfined
 public import CslibFrontier.Crypto.Computational.MLDSA.Decompose
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Loop
 public import CslibFrontier.Foundations.Topology.NonnegSumCompact
@@ -10723,6 +10724,7 @@ public import CslibFrontier.Foundations.Combinatorics.SetFamily.HittingSet
 public import CslibFrontier.Logics.Propositional.Frege.BoundedDepthPHP
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ChildSize
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Network.Evaluation
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.BitPackedArrayProg.RWConfined
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.PatersonZwick
 public import CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.Verifier
