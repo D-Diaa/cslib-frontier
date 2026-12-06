@@ -3376,6 +3376,7 @@ public import CslibFrontier.Computability.RelationAlgebra.Tiling.Reduction
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification.CountingDeletion
 public import CslibFrontier.DataStructure.VanEmdeBoas.Impl
 public import CslibFrontier.Computability.Circuit.Frontier.NOFFormula
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.HidingSteps
 public import CslibFrontier.Computability.Circuit.Rational
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.InputCursor.Move
 public import CslibFrontier.Logics.Propositional.Resolution.ProverDelayer
@@ -12292,6 +12293,7 @@ public import CslibFrontier.Crypto.Protocols.OT.CorrelatedBound.DealClient
 public import CslibFrontier.MachineLearning.OnlineLearning.FTRL
 public import CslibFrontier.Computability.PCP.Encoded.ThreeSAT
 public import CslibFrontier.Computability.Circuit.Frontier.Network
+public import CslibFrontier.Languages.Probabilistic.Oracle.LazyDraw
 public import CslibFrontier.GameTheory.Mechanism.Bayesian
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.Rows
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.QueryReplaySupplierChunkInit
