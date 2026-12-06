@@ -3623,6 +3623,7 @@ public import CslibFrontier.GameTheory.Mechanism.Ironing
 public import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
 public import CslibFrontier.Probability.Entropy
 public import CslibFrontier.Foundations.Data.BitString.List.Single
+public import CslibFrontier.Crypto.Game.Repeat
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.StreamingFixedPrime
 public import CslibFrontier.Algorithms.ExactTriangle.Lopsided
 public import CslibFrontier.Crypto.Protocols.MPC.Malicious.Concrete
@@ -4626,6 +4627,7 @@ public import CslibFrontier.Algorithms.Lean.SteinerTree.KMB
 public import CslibFrontier.Logics.FirstOrder.Ordered.Projection.Reduction
 public import CslibFrontier.Computability.Communication.Nondeterministic.ExtensionComplexity
 public import CslibFrontier.Computability.Complexity.Classes.ApproximationSchemes
+public import CslibFrontier.Crypto.Computational.UndeniableSig
 public import CslibFrontier.Computability.Probabilistic.Sampling.BitString
 public import CslibFrontier.Computability.Complexity.Problems.CSP.PlanarSAT.Hardness
 public import CslibFrontier.Computability.Streaming.Distinctness
