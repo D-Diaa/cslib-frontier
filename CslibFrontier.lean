@@ -5849,6 +5849,7 @@ public import CslibFrontier.Foundations.Data.List.RowMajor
 public import CslibFrontier.Computability.Complexity.Classes.TruncatedVerifier
 public import CslibFrontier.Probability.BitString.LinearHash.Collisions
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.VertexGaussian
+public import CslibFrontier.Computability.Circuit.Arithmetic.Noncommutative.DetPermLowerBound
 public import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.Directed
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.PolynomialAnswer
 public import CslibFrontier.Computability.Circuit.Rational.Runtime.Lift.Defs
