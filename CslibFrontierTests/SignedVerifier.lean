@@ -47,6 +47,11 @@ example (b : Bool) : signedParity (g := 1) verifier (fun _ : Fin 1 => b) = true 
 example : signedParity (g := 0)
     (Circuit.wiring (fullSignature 2 Bool) (fun _ : Fin 2 => (0 : Fin 1)))
     (fun _ : Fin 1 => true) = false := by
-  simp only [signedParity, decide_eq_false_iff_not, ne_eq, not_not,
-    signedPathCount, Circuit.eval_wiring, Function.comp_apply]
-  exact Finset.sum_eq_zero fun _ _ => sub_self _
+  have hzero : signedPathCount (ZMod 2) (g := 0)
+      (Circuit.wiring (fullSignature 2 Bool) (fun _ : Fin 2 => (0 : Fin 1)))
+      (fun _ : Fin 1 => true) = 0 := by
+    simp only [signedPathCount, Circuit.eval_wiring, Function.comp_apply]
+    apply Finset.sum_eq_zero
+    intro y _
+    exact sub_self _
+  simp [signedParity, hzero]
