@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Typing
+public import Cslib.Foundations.Relation.Defs
 
 import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Generation
 import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Conversion
