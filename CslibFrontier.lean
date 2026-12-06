@@ -9727,6 +9727,7 @@ public import CslibFrontier.GameTheory.Congestion.Nonatomic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
 public import CslibFrontier.Algorithms.Lean.TSP.MSTTour
 public import CslibFrontier.Crypto.Protocols.Threshold.DKG
+public import CslibFrontier.Computability.Circuit.Arithmetic.Permanent.FormulaWitness
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.QueryMachine
 public import CslibFrontier.Foundations.Data.Finset.OrderedFilter
 public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.UniformBipartite
