@@ -32,10 +32,11 @@ open Untyped Untyped.Term Context
 
 universe u v
 
-variable {Var : Type u} {Base : Type v} [DecidableEq Var] [HasFresh Var]
+variable {Var : Type u} {Base : Type v} [HasFresh Var]
 
 /-- Eta contraction preserves the type of a term, including below binders. -/
 theorem FullEta.preservation : PreservesTyping (Var := Var) Untyped.Term.FullEta Base := by
+  classical
   intro Γ τ t t' step h
   induction step generalizing Γ τ with
   | base he =>
@@ -70,6 +71,7 @@ theorem FullEta.preservation : PreservesTyping (Var := Var) Untyped.Term.FullEta
 
 /-- Every step of the full beta-eta calculus preserves simple typing. -/
 theorem FullBetaEta.preservation : PreservesTyping (Var := Var) Untyped.Term.FullBetaEta Base := by
+  classical
   intro Γ τ t t' step h
   rcases step with step | step
   · exact FullBeta.preservation step h
