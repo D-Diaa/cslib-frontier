@@ -4,9 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
-module
--- upstream: local-only (tests)
-
 import CslibFrontier.GameTheory.Strategic.PotentialApproximation
 import Mathlib.Tactic.NormNum
 
@@ -35,7 +32,7 @@ example :
         (([false, true].drop ([false, true].idxOf i + 1)).map (fun _ => (8 : ℝ))).sum) =
         (fun i => if i then 0 else 8) := by
     funext i
-    cases i <;> simp [List.idxOf_cons]
+    cases i <;> simp
   rw [← herr]
   exact rectangleBound.isApproxPotential_sweepCost [false, true] (by decide)
     (by intro i; cases i <;> simp) (fun _ => false)
@@ -47,4 +44,4 @@ example : ¬ ∃ Φ, matchingPennies.IsApproxPotential (fun _ => 0) Φ := by
   have h0 := hs false (!(s false))
   have h1 := hs true (!(s true))
   cases hs0 : s false <;> cases hs1 : s true <;>
-    norm_num [matchingPennies, Function.update_apply, hs0, hs1] at h0 h1
+    norm_num [matchingPennies, Function.update_apply, hs0, hs1] at *
