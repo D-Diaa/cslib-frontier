@@ -12175,6 +12175,7 @@ public import CslibFrontier.Foundations.Probability.Gaussian.OffCenterTail
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBufferTrieProg.Insert
 public import CslibFrontier.Crypto.Computational.MLDSA.SplitMatrix
 public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.PolySchedule
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.TypingUniqueness
 public import CslibFrontier.Algorithms.WordRAM.Karger.OutputLaw
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.Interp
 public import CslibFrontier.Foundations.Combinatorics.AffineDisperser.IndependentSources
