@@ -8292,6 +8292,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Tiles
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.Linearizability
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.Partition.OuterOps
+public import CslibFrontier.Logics.Propositional.Frege.TseitinUpperBound
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.GameCoinTape
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BandPrepare
 public import CslibFrontier.Computability.PolyTime.CSP.CyclicDifference.Native
