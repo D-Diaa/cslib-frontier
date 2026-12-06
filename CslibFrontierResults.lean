@@ -206,6 +206,7 @@ import CslibFrontierResults.Entries.StringTableConversions
 import CslibFrontierResults.Entries.ExternalRegret
 import CslibFrontierResults.Entries.PalindromicFactors
 import CslibFrontierResults.Entries.UtilityGame
+import CslibFrontierResults.Entries.BlackWhitePebbling
 import CslibFrontierResults.Entries.GoldenThompson
 import CslibFrontierResults.Entries.FiniteSampleEstimation
 import CslibFrontierResults.Entries.PrefixFreePRF

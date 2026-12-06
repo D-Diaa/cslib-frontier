@@ -1078,6 +1078,7 @@ public import CslibFrontier.Tactic.Fits
 public import CslibFrontier.Computability.Complexity.Classes.AlgorithmsToLowerBounds.TableauReduction
 public import CslibFrontier.Logics.Propositional.CNF.ExactlyOne
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.TransitiveClosure
+public import CslibFrontier.Computability.Pebbling.BlackWhitePyramid
 public import CslibFrontier.Logics.Propositional.Algebraic.FunctionalPigeonhole.UsedAxioms
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.QueryReplayProviderLabels
 public import CslibFrontier.Computability.Circuit.Boolean.TopDown
@@ -4478,6 +4479,7 @@ public import CslibFrontier.MachineLearning.PACLearning.GrowthFunction
 public import CslibFrontier.Crypto.Computational.PedersenCommitment
 public import CslibFrontier.Computability.Circuit.Boolean.SemiCircuit.OfCircuit
 public import CslibFrontier.Computability.WordRAM.Realization.NatLog
+public import CslibFrontier.Computability.Pebbling.BlackWhiteSliding
 public import CslibFrontier.Computability.Program.Assemble
 public import CslibFrontier.Computability.Communication.NOF.MatrixMultiplication
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.Defs
@@ -5992,6 +5994,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.Nex
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.VariableFibers
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeBinaryPrimitives
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBufferTrieProg.CheckSlot
+public import CslibFrontier.Computability.Pebbling.BlackWhite
 public import CslibFrontier.Logics.Propositional.DNF.Encoding
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Replay.Simulation
 public import CslibFrontier.Computability.Circuit.Boolean.Simps
