@@ -10791,8 +10791,8 @@ private theorem nativeLayerControllerChild_fromCfg {core capacity m k q : ℕ} {
       AuxPDA.Cfg m Bool Bool (layerMachineState machine) input :=
     Sequential.right (Sequential.right (Dispatch.embed .child c))
   have hHalt (c) : (liftExit c).Halted ↔ c.Halted := by
-    simp only [liftExit, AuxPDA.Cfg.Halted, Sequential.right, Dispatch.embed, Cfg.mapState,
-      Cfg.Halted, Option.map_eq_none_iff]
+    simp only [liftExit, AuxPDA.Cfg.Halted, Sequential.right, Dispatch.embed,
+      AuxPDA.Cfg.mapState, Turing.Cfg.mapState, Cfg.Halted, Option.map_eq_none_iff]
   have hStepTime := hTime hPhaseTime
   obtain ⟨extendTrace, hExtend⟩ := branches_equiv_of_prefix (phase .child) machine
     phaseStart start phaseCost stepCost before liftExit hPhaseTime hStepTime hHalt hSplit
