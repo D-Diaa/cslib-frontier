@@ -7,7 +7,7 @@ Authors: Karn Seth
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.CostedIR.WordRAM.PersistentMap.Get
+public import CslibFrontier.Computability.CostedIR.WordRAM.PersistentMap.Get
 meta import CslibFrontier.Computability.CostedIR.WordRAM.PersistentMap.Get
 
 /-!
@@ -31,20 +31,27 @@ open Cslib Cslib.Computability.CostedIR Cslib.DataStructure Cslib.WordRAM
 set_option linter.privateModule false
 set_option linter.hashCommand false
 
-private abbrev emptyS₀ : SortInterp Empty :=
+namespace CslibFrontierTests.Computability.CostedIRPersistentMap
+
+/-- Empty sort interpretation for tests with no custom base sorts. -/
+public abbrev emptyS₀ : SortInterp Empty :=
   { den := Empty.elim, words := fun b => b.elim }
 
-private abbrev emptyO₀ : OpSig Empty :=
+/-- Empty operator signature for tests with no custom operators. -/
+public abbrev emptyO₀ : OpSig Empty :=
   { Op := Empty, dom := Empty.elim, cod := Empty.elim, cost := Empty.elim }
 
-private abbrev emptyOI₀ : OpsInterp emptyS₀ emptyO₀ :=
+/-- Empty operator interpretation paired with `emptyS₀` and `emptyO₀`. -/
+public abbrev emptyOI₀ : OpsInterp emptyS₀ emptyO₀ :=
   { eval := fun o => o.elim }
 
-private abbrev emptyBRep {w : ℕ} : BaseRepr emptyS₀ w :=
+/-- Empty base-sort representation paired with `emptyS₀`. -/
+public abbrev emptyBRep {w : ℕ} : BaseRepr emptyS₀ w :=
   { Rep := fun b => b.elim, fits := fun {b} => b.elim, frame := fun {b} => b.elim,
     unique := fun {b} => b.elim }
 
-private def natOrdRealization {B : Type} {S : SortInterp B} {O : OpSig B}
+/-- Shared `OrdRealization` for `.nat` keys (`3`-step branch equality/strict-order comparators). -/
+@[expose] public def natOrdRealization {B : Type} {S : SortInterp B} {O : OpSig B}
     (OI : OpsInterp S O) {w : ℕ} (BRep : BaseRepr S w) :
     OrdRealization OI BRep (MapKeyOrd.nat O).eqE (MapKeyOrd.nat O).ltE 5 where
   lhsReg := 0
@@ -88,10 +95,16 @@ private def natOrdRealization {B : Type} {S : SortInterp B} {O : OpSig B}
           (Exec.const (fits_zero w))).within).mono (by omega)
       · simp [Data.set_regs, MapKeyOrd.nat, Expr.eval, Expr.v0, Expr.v1, Env.get, hab]
 
-private abbrev boolS₀ : SortInterp Unit :=
+end CslibFrontierTests.Computability.CostedIRPersistentMap
+
+open CslibFrontierTests.Computability.CostedIRPersistentMap
+
+/-- Two-valued base-sort interpretation (`Bool` for `.base ()`) used in `OrdRealization` tests. -/
+public abbrev boolS₀ : SortInterp Unit :=
   { den := fun _ => Bool, words := fun _ _ => 1 }
 
-private abbrev boolO₀ : OpSig Unit :=
+/-- Equality/order operator signature over `.base ()` paired with `boolS₀`. -/
+public abbrev boolO₀ : OpSig Unit :=
   { Op := Bool, dom := fun _ => .prod (.base ()) (.base ()), cod := fun _ => .bool,
     cost := fun _ => 1 }
 
