@@ -5997,6 +5997,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pr
 public import CslibFrontier.GameTheory.SocialChoice.GibbardSatterthwaite
 public import CslibFrontier.Computability.Circuit.Arithmetic.IMMProjections
 public import CslibFrontier.Logics.FirstOrder.Raw.Basic
+public import CslibFrontier.Computability.Circuit.Arithmetic.SqrtDepthLowerBound
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctSlabMove
 public import CslibFrontier.Computability.Distributed.BenOr.Liveness
 public import CslibFrontier.MachineLearning.OnlineLearning.Bandit
