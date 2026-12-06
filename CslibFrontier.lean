@@ -5009,6 +5009,7 @@ public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime.ScanRead
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.Admission
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimePrimitives
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Step
+public import CslibFrontier.Foundations.Algebra.Group.IteratedPowEqOne
 public import CslibFrontier.Foundations.Data.BitString.Binary
 public import CslibFrontier.Crypto.Computational.Encryption.PublicKeyReplacement
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.Label
