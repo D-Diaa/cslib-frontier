@@ -5179,6 +5179,7 @@ public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Step
 public import CslibFrontier.Foundations.Algebra.Group.IteratedPowEqOne
 public import CslibFrontier.Foundations.Data.BitString.Binary
 public import CslibFrontier.Crypto.Computational.Encryption.PublicKeyReplacement
+public import CslibFrontier.Computability.Circuit.Arithmetic.DepthReduction.VSBR
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.Label
 public import CslibFrontier.Algorithms.LinearAlgebra.FrequencyCertificate
 public import CslibFrontier.Crypto.Primitives.PRF.MultiKey
