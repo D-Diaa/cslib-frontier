@@ -12957,6 +12957,7 @@ public import CslibFrontier.Logics.FirstOrder.Operator.TransitiveClosure.Definab
 public import CslibFrontier.Probability.HashSpread
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.Line
 public import CslibFrontier.Foundations.Combinatorics.Hypergeometric.Superset
+public import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Fsub.Determinism
 public import CslibFrontier.MachineLearning.PACLearning.NatarajanDimension
 public import CslibFrontier.Computability.Circuit.Linear.Basic
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.ControlledRelativeValue
