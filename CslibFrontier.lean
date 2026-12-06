@@ -1648,6 +1648,7 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.CircuitEvaluati
 public import CslibFrontier.Computability.Communication.OneOutRectangle
 public import CslibFrontier.Algorithms.MatrixMultiplication.Strassen.Defs
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.GroupTime
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Adapter
 public import CslibFrontier.Foundations.Data.Nat.WeightedIndex
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxProduct.FrontProgram
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.VertexFibers
