@@ -41,12 +41,12 @@ private def turingAux : Term Var :=
 /-- Turing's fixed-point combinator `Θ = A A`, for `A = λx. λf. f (x x f)`. -/
 def turing : Term Var := app turingAux turingAux
 
-private theorem turingAux_lc [HasFresh Var] : (turingAux : Term Var).LC := by
-  apply (lcAt_iff_LC _).mp
-  rfl
+private theorem turingAux_lc : (turingAux : Term Var).LC :=
+  .abs ∅ _ fun x _ => .abs ∅ _ fun f _ =>
+    .app (.fvar f) (.app (.app (.fvar x) (.fvar x)) (.fvar f))
 
 /-- Turing's combinator has no dangling bound indices. -/
-theorem turing_lc [HasFresh Var] : (turing : Term Var).LC :=
+theorem turing_lc : (turing : Term Var).LC :=
   .app turingAux_lc turingAux_lc
 
 /-- Turing's combinator has no free variables. -/
@@ -54,12 +54,12 @@ theorem turing_lc [HasFresh Var] : (turing : Term Var).LC :=
   simp [turing, turingAux]
 
 /-- Applying Turing's combinator to any locally closed function unfolds its fixed point. -/
-theorem turing_unfold [HasFresh Var] (f : Term Var) (hf : f.LC) :
+theorem turing_unfold (f : Term Var) (hf : f.LC) :
     Relation.ReflTransGen FullBeta (turing.app f) (f.app (turing.app f)) := by
   let middle : Term Var := (app (bvar 0) (app (app turingAux turingAux) (bvar 0))).abs
-  have hmiddle : middle.LC := by
-    apply (lcAt_iff_LC _).mp
-    rfl
+  have hmiddle : middle.LC :=
+    .abs ∅ _ fun x _ =>
+      .app (.fvar x) (.app (.app turingAux_lc turingAux_lc) (.fvar x))
   have first : FullBeta turing middle := by
     simpa [turing, turingAux, middle, open', openRec] using
       Xi.base (Beta.beta (turingAux_lc (Var := Var)) (turingAux_lc (Var := Var)))
