@@ -9,7 +9,6 @@ module
 
 import CslibFrontier.Computability.Circuit.Frontier.Compiler.SignedVerifier
 import Mathlib.Data.ZMod.Basic
-import Mathlib.Tactic.NormNum
 
 /-! The public bit marks the positive output, and the private guess marks the negative
 output. Their simultaneous occurrence contributes zero. Summing over the two guesses
@@ -42,7 +41,7 @@ example : signedPathCount (ZMod 2) (g := 1) verifier (fun _ : Fin 1 => false) = 
 -- Positive and negative odd counts have the same parity.
 example (b : Bool) : signedParity (g := 1) verifier (fun _ : Fin 1 => b) = true := by
   simp only [signedParity, count, decide_eq_true_eq]
-  cases b <;> norm_num <;> simp
+  cases b <;> simp
 
 -- Both outputs true contribute zero even in characteristic two.
 example : signedParity (g := 0)

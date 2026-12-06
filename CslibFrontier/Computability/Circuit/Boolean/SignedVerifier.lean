@@ -18,7 +18,6 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Data.Fin.VecNotation
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Fintype.Prod
-import Mathlib.Tactic.NormNum
 
 /-!
 # Signed counts of Boolean verifiers
@@ -74,7 +73,10 @@ public theorem indicator_signedParity (R : Type*) [CommRing R] [CharP R 2] {ℓ 
       signedPathCount (ZMod 2) c x := by
     simp only [signedParity, decide_eq_true_eq]
     generalize signedPathCount (ZMod 2) c x = a
-    fin_cases a <;> norm_num <;> simp
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp
+      (Nat.le_of_lt_succ (ZMod.val_lt a)) with h0 | h1
+    · simp [(ZMod.val_eq_zero a).mp h0]
+    · simp [(ZMod.val_eq_one (by decide : 1 < 2) a).mp h1]
   have h' := congrArg (ZMod.castHom (dvd_refl 2) R) h
   simpa only [apply_ite, map_one, map_zero, map_signedPathCount] using h'
 
