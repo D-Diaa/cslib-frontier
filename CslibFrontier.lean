@@ -12834,6 +12834,7 @@ public import CslibFrontier.Computability.Pebbling.BinaryTree
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.Factorial
 public import CslibFrontier.Computability.Complexity.FineGrained.ContractionMatching
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.DrawingVertexGeometry
+public import CslibFrontier.Foundations.Combinatorics.BernoulliSubset
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.SpaceNormalForm
 public import CslibFrontier.Algorithms.WordRAM.AhoCorasick.TrieModel
 public import CslibFrontier.Computability.Communication.Lifting.RareDanger
