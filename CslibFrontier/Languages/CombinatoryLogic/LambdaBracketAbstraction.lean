@@ -96,12 +96,8 @@ theorem elimVar_interpretLambda {n : Nat} (p : SKI.Polynomial (n + 1))
     let b := interpretLambda q.elimVar args length
     have ha : a.LC := p.elimVar.interpretLambda_lc length closed
     have hb : b.LC := q.elimVar.interpretLambda_lc length closed
-    have extended_closed : ∀ t ∈ args ++ [z], t.LC := by
-      intro t ht
-      simp only [List.mem_append, List.mem_singleton] at ht
-      rcases ht with ht | rfl
-      · exact closed t ht
-      · exact hz
+    have extended_closed : ∀ t ∈ args ++ [z], t.LC :=
+      List.forall_mem_append.mpr ⟨closed, List.forall_mem_singleton.mpr hz⟩
     change Relation.ReflTransGen FullBeta (((S.toLambda.app a).app b).app z) _
     refine (SKI.toLambda_S_app a b z ha hb hz).to_reflTransGen.trans ?_
     refine (FullBeta.redex_app_l_cong ihp (.app hb hz)).trans ?_
