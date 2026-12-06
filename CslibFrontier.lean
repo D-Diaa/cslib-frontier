@@ -6780,6 +6780,7 @@ public import CslibFrontier.Algorithms.Reachability.InductiveCounting.Completene
 public import CslibFrontier.DataStructure.Memory.Copy
 public import CslibFrontier.Foundations.Geometry.Orthogonal.PairedBoundary
 public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.ENPNotACC0
+public import CslibFrontier.Computability.WordRAM.Oracle.Codec
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Grothendieck
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.TreeQuery
 public import CslibFrontier.Computability.Complexity.AverageCase
@@ -7268,6 +7269,7 @@ public import CslibFrontier.Algorithms.Lean.TwoSAT
 public import CslibFrontier.Logics.FirstOrder.Raw.Primrec
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedOpsCode
 public import CslibFrontier.Probability.PlantedClique.Degree
+public import CslibFrontier.Computability.WordRAM.Oracle.Defs
 public import CslibFrontier.GameTheory.P2P.Generosity
 public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw.ExtensionAxiom
 public import CslibFrontier.Computability.PolyTime.CSP.OccurrenceInitialization
@@ -7370,6 +7372,7 @@ public import CslibFrontier.Algorithms.WordRAM.Quicksort.LocalModel
 public import CslibFrontier.MachineLearning.UniformLearning.CIKK.Circuit
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.ScanSet
 public import CslibFrontier.Foundations.Data.List.FixedWidth
+public import CslibFrontier.Computability.WordRAM.MemorySlice
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BatchPrice
 public import CslibFrontier.DataStructure.DisjointSet.WordRAM.CellProbe
 public import CslibFrontier.Crypto.Computational.Encryption.Bitwise
@@ -10508,6 +10511,7 @@ public import CslibFrontier.Computability.PostCorrespondence.Modified
 public import CslibFrontier.Foundations.Analysis.ODE.LinearLyapunov
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.RE
 public import CslibFrontier.Foundations.NumberTheory.PrimeWindowBounds
+public import CslibFrontier.Computability.WordRAM.Oracle
 public import CslibFrontier.Foundations.Analysis.ODE.AcyclicStability
 public import CslibFrontier.Algorithms.Lean.ZFunction.FromPrefix
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OLoops
