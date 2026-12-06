@@ -83,20 +83,22 @@ private theorem normal_app {M N : Term Var} (hna : ¬ IsAbs M)
 
 variable [DecidableEq Var] [HasFresh Var]
 
+omit [DecidableEq Var] in
 private theorem normal_abs_of_open {M : Term Var} (x : Var)
     (hn : Relation.Normal FullBeta (M ^ fvar x)) :
     Relation.Normal FullBeta (.abs M) := by
+  classical
   rintro ⟨N, h⟩
   cases h with
   | base h => cases h
   | abs xs h => exact hn ⟨_, step_open_cong_l _ _ _ xs h (.fvar x)⟩
 
 private def appChoice {M N : Term Var} (hM : M.LC) (hN : N.LC) (hna : ¬ IsAbs M)
-    (cM : StepOrNormal M) (cN : StepOrNormal N) : StepOrNormal (.app M N) :=
+    (cM : StepOrNormal M) (cN : Unit → StepOrNormal N) : StepOrNormal (.app M N) :=
   match cM with
   | .step M' h => .step (.app M' N) (.appR hN h)
   | .normal hnM =>
-    match cN with
+    match cN () with
     | .step N' h => .step (.app M N') (.appL hM h)
     | .normal hnN => .normal (normal_app hna hnM hnN)
 
@@ -104,29 +106,29 @@ private def appChoice {M N : Term Var} (hM : M.LC) (hN : N.LC) (hna : ¬ IsAbs M
 def stepOrNormal : (M : Term Var) → M.LC → StepOrNormal M
   | .bvar _, lc => False.elim (by cases lc)
   | .fvar x, _ => .normal (normal_fvar x)
-  | .abs M, lc => by
+  | .abs M, lc =>
       let x := fresh M.fv
       have hopen : (M ^ fvar x).LC := beta_lc lc (.fvar x)
-      cases stepOrNormal (M ^ fvar x) hopen with
-      | normal hn => exact .normal (normal_abs_of_open x hn)
-      | step N h =>
-          refine .step (.abs (N ^* x)) ?_
-          rw [open_close_var x M (fresh_notMem M.fv)]
-          exact step_abs_close h
+      match stepOrNormal (M ^ fvar x) hopen with
+      | .normal hn => .normal (normal_abs_of_open x hn)
+      | .step N h =>
+          .step (.abs (N ^* x)) (by
+            rw [open_close_var x M (fresh_notMem M.fv)]
+            exact step_abs_close h)
   | .app (.bvar _) _, lc => False.elim (by cases lc with | app h _ => cases h)
-  | .app (.abs M) N, lc => by
+  | .app (.abs M) N, lc =>
       have hM : M.abs.LC := by cases lc; assumption
       have hN : N.LC := by cases lc; assumption
-      exact .step (M ^ N) (.base (.beta hM hN))
-  | .app (.fvar x) N, lc => by
+      .step (M ^ N) (.base (.beta hM hN))
+  | .app (.fvar x) N, lc =>
       have hN : N.LC := by cases lc; assumption
-      exact appChoice (.fvar x) hN (by intro h; cases h)
-        (.normal (normal_fvar x)) (stepOrNormal N hN)
-  | .app (.app L R) N, lc => by
+      appChoice (.fvar x) hN (by intro h; cases h)
+        (.normal (normal_fvar x)) (fun _ => stepOrNormal N hN)
+  | .app (.app L R) N, lc =>
       have hM : (L.app R).LC := by cases lc; assumption
       have hN : N.LC := by cases lc; assumption
-      exact appChoice hM hN (by intro h; cases h)
-        (stepOrNormal (.app L R) hM) (stepOrNormal N hN)
+      appChoice hM hN (by intro h; cases h)
+        (stepOrNormal (.app L R) hM) (fun _ => stepOrNormal N hN)
 termination_by M _ => nodeCount M
 decreasing_by
   all_goals simp only [open', nodeCount_openRec_fvar, nodeCount]

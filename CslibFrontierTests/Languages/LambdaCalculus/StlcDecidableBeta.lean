@@ -53,6 +53,35 @@ private theorem beneath_binder_typing :
 #guard_msgs in
 #eval (variable_typing 0).betaEquivalent (variable_typing 1)
 
+-- When both children can step, selecting the function leaves the operand unchanged.
+/-- info: true -/
+#guard_msgs in
+#eval match FullBeta.stepOrNormal
+    (.app (.app (.abs (.bvar 0)) (.fvar (0 : Nat)))
+      (.app (.abs (.bvar 0)) (.fvar 1)))
+    (.app (redex_typing 0).lc (redex_typing 1).lc) with
+  | .step N _ => decide (N = .app (.fvar 0) (.app (.abs (.bvar 0)) (.fvar 1)))
+  | .normal _ => false
+
+-- A normal function makes the selector inspect the deferred operand.
+/-- info: true -/
+#guard_msgs in
+#eval match FullBeta.stepOrNormal
+    (.app (.fvar (0 : Nat)) (.app (.abs (.bvar 0)) (.fvar 1)))
+    (.app (.fvar 0) (redex_typing 1).lc) with
+  | .step N _ => decide (N = .app (.fvar 0) (.fvar 1))
+  | .normal _ => false
+
+-- Reclosing a fresh variable beneath a binder preserves an existing free variable named 0.
+/-- info: true -/
+#guard_msgs in
+#eval match FullBeta.stepOrNormal
+    (.abs (.app (.abs (.fvar (0 : Nat))) (.bvar 0)))
+    (.abs ∅ _ (fun x _ =>
+      .app (.abs ∅ _ (fun _ _ => .fvar 0)) (.fvar x))) with
+  | .step N _ => decide (N = .abs (.fvar 0))
+  | .normal _ => false
+
 example : Typing [⟨0, atom⟩] (redex_typing 0).normalForm atom :=
   (redex_typing 0).normalForm_typing
 

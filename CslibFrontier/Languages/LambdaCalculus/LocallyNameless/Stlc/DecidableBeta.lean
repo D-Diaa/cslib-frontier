@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Untyped.Normalization
 public import Cslib.Languages.LambdaCalculus.LocallyNameless.Stlc.Basic
+import Cslib.Foundations.Relation.Preserves
 import Cslib.Languages.LambdaCalculus.LocallyNameless.Stlc.Safety
 import Cslib.Languages.LambdaCalculus.LocallyNameless.Stlc.StrongNorm
 import Cslib.Languages.LambdaCalculus.LocallyNameless.Untyped.FullBetaConfluence
@@ -60,13 +61,8 @@ theorem Typing.normalForm_normal (h : Typing Γ M σ) :
   (FullBeta.normalize M h.lc (strong_norm h)).normal
 
 /-- Full normalization preserves the type and context of the input derivation. -/
-theorem Typing.normalForm_typing (h : Typing Γ M σ) : Typing Γ h.normalForm σ := by
-  have hpres : ∀ {K : Term Var}, Relation.ReflTransGen FullBeta M K → Typing Γ K σ := by
-    intro K hred
-    induction hred with
-    | refl => exact h
-    | tail _ hstep ih => exact FullBeta.preservation hstep ih
-  exact hpres h.reduces_normalForm
+theorem Typing.normalForm_typing (h : Typing Γ M σ) : Typing Γ h.normalForm σ :=
+  Relation.preserves_reflTransGen_iff.mpr FullBeta.preservation h.reduces_normalForm h
 
 /-- Two typed terms are beta equivalent exactly when their computed normal forms agree. -/
 theorem Typing.eqvGen_iff_normalForm_eq (hM : Typing Γ M σ) (hN : Typing Δ N τ) :
