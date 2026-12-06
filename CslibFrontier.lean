@@ -727,6 +727,7 @@ public import CslibFrontier.Computability.Circuit.Quantum.RealEncoding
 public import CslibFrontier.Crypto.Protocols.MAC.CarterWegman.Nonce
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.VertexParity
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.OneHotExpansion
+public import CslibFrontier.Foundations.Topology.Compactification.OnePoint.ProjectiveLine
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerCorrect
 public import CslibFrontier.Foundations.Probability.Combinatorics.BinomialRandomGraph.Basic
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferenceRecut
@@ -10186,6 +10187,7 @@ public import CslibFrontier.Logics.Propositional.Algebraic.SumOfSquares.Basic
 public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.Projection
 public import CslibFrontier.Computability.Geometry.Orthogonal.Encoding
 public import CslibFrontier.Computability.PCP.TwoProverGame.AlmostSynchronous
+public import CslibFrontier.Foundations.GroupTheory.Calibration.Basic
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.CSP.NodeStep
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.HittingSet
 public import CslibFrontier.Algorithms.WordRAM.ClauseCode
@@ -12514,6 +12516,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputa
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.ScheduleReadSearchSpace
 public import CslibFrontier.Computability.Complexity.Classes.PCP.ZeroRandomness
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.VisitorLoop
+public import CslibFrontier.Foundations.GroupTheory.Calibration.Affine
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordProduct.RecordData
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Parameters
 public import CslibFrontier.Foundations.Combinatorics.Multidigraph.BEST
