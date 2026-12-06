@@ -5386,6 +5386,7 @@ public import CslibFrontier.Computability.Complexity.Problems.SAT.LeftSet
 public import CslibFrontier.Computability.Complexity.Problems.Graph.OrthogonalPath
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.SparseRootProduct
 public import CslibFrontier.Languages.Probabilistic.Basic
+public import CslibFrontier.Computability.Circuit.Boolean.MassProduction.Commuting
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.Probability
 public import CslibFrontier.Languages.Probabilistic.RandomPermutation.ExtPermsCard
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.Input
@@ -5610,6 +5611,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.CSPNetw
 public import CslibFrontier.Algorithms.Lean.EdgeCSP.Blossom.Size
 public import CslibFrontier.Logics.Propositional.Resolution.SemanticDerivation
 public import CslibFrontier.Foundations.Data.Code.LowDegreeExtension
+public import CslibFrontier.Computability.Circuit.Boolean.MassProduction.CommutingFine
 public import CslibFrontier.Computability.Distributed.ChandyLamport.Basic
 public import CslibFrontier.Computability.WordRAM.SymbolicExec.ListLoop
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceNetworkLoop
