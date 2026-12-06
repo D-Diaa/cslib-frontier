@@ -4710,6 +4710,7 @@ public import CslibFrontier.Probability.SDPI.BinaryChannel
 public import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.Hybrid.Game
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.CSP.Forget
 public import CslibFrontier.Foundations.Data.BitString.Affine
+public import CslibFrontier.Languages.CombinatoryLogic.LambdaInterpretation
 public import CslibFrontier.Computability.MCSP.FormulaMagnification.Subexponential
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.PolarDecomposition
 public import CslibFrontier.Algorithms.Lean.MaxFlow.VertexSeparator
