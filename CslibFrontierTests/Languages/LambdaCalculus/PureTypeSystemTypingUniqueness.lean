@@ -1,6 +1,7 @@
 module
 
 import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.TypingUniqueness
+import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Conversion
 
 -- This ordinary-import test module intentionally exports no fixture declarations.
 set_option linter.privateModule false
