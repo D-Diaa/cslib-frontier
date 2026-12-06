@@ -12,9 +12,10 @@ public import CslibFrontier.Computability.Circuit.Boolean.ElementDistinctness.Ba
 public import CslibFrontier.Computability.Circuit.Boolean.ElementDistinctness.NoPortsVolume
 import CslibFrontier.Computability.Circuit.InnerSize
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import CslibFrontier.Computability.Circuit.Frontier.Compiler.OpenBitNetwork
 
 /-!
-# The two source inputs to the element-distinctness lower bound
+# Source transfers for distinctness and parity lower bounds
 
 Over a field without ports, the routing rectangle gives a superlinear lower bound directly.
 Over a finite field with ports, [OpenAI2026EuclideanSpectrum, Proposition 14.1] supplies the exact
@@ -23,6 +24,13 @@ polynomial-size signed verifier and its hardness on joint batches. The theorem b
 these two inputs for the field under consideration. These are the remaining source results
 needed for an unconditional native proof of [OpenAI2026MatrixExponentNineFourths, Theorem 2.2]
 over a finite field. No field classification is required by the transfer.
+
+For the parity of a signed verifier, characteristic two removes the tagged compiler from the
+transfer: the single-copy workload premise and the native Boolean-circuit compiler give size
+greater than `n ^ (1 + δ) / 16`. This is also a conditional step. The ports-to-hard-workload
+construction remains open in #8448, and membership of a variable-length parity language in
+`⊕P` additionally requires a uniform polynomial-time verifier. A polynomial-size circuit
+family alone does not supply that uniformity.
 -/
 
 public section
@@ -105,3 +113,66 @@ theorem exists_bounds_of_exact_compiler_of_hard_verifier (K : Type) [Field K]
   exact eventually_gt_mul_of_log_power he (by positivity) gates
 
 end Cslib.Circuits.Boolean.ElementDistinctness
+
+namespace Cslib.Circuits.Boolean
+
+open Filter Frontier
+
+private theorem eventually_size_signedParity_of_hard_verifier
+    (R : Type) [CommRing R] [CharP R 2] {g : ℕ → ℕ}
+    (ver : (ℓ : ℕ) → Circuit (fullSignature 2 Bool) (ℓ + g ℓ) 2) {δ ξ : ℝ}
+    (hard : ElementDistinctness.HasHardVerifierBatches R ver δ ξ) :
+    ∀ᶠ ℓ : ℕ in atTop, ∀ C : Circuit (fullSignature 2 Bool) ℓ 1,
+      C.Computes fullInterpretation (single (signedParity (ver ℓ))) →
+      (ℓ : ℝ) ^ (1 + δ) < 2 * ℓ + 8 * C.size + 5 := by
+  classical
+  filter_upwards [hard] with ℓ lower
+  intro C hC
+  obtain ⟨V, E, iV, iE, dE, N, hN, hvol, heval⟩ :=
+    Compiler.exists_trivalent_openBitNetwork C fullInterpretation R C.fanInAtMost_fullSignature
+  let e : Fin 1 × Fin ℓ ≃ Fin ℓ := Equiv.uniqueProd _ _
+  obtain ⟨M, hM, hvolume, hentry⟩ := N.exists_reindex hN e
+  have htable : ∀ z, M.contraction z =
+      ∏ i : Fin 1, signedPathCount R (ver ℓ) (fun k => z (i, k)) := by
+    intro z
+    calc
+      M.contraction z = N.contraction (z ∘ e.symm) := hentry z
+      _ = if signedParity (ver ℓ) (z ∘ e.symm) then 1 else 0 := by
+        simpa only [hC (z ∘ e.symm), single] using heval (z ∘ e.symm)
+      _ = signedPathCount R (ver ℓ) (z ∘ e.symm) := indicator_signedParity R _ _
+      _ = ∏ i : Fin 1, signedPathCount R (ver ℓ) (fun k => z (i, k)) := by
+        rw [Fin.prod_univ_one]
+        rfl
+  have hrange : (1 : ℝ) ≤ 2 ^ ((ℓ : ℝ) ^ ξ) :=
+    Real.one_le_rpow (by norm_num) (Real.rpow_nonneg (Nat.cast_nonneg ℓ) ξ)
+  have hlow := lower 1 (by decide) (by simpa only [Nat.cast_one] using hrange) V E M hM htable
+  have hcost : (N.volume : ℝ) ≤ 2 * ℓ + 8 * C.size + 5 := by exact_mod_cast hvol
+  have hlow' : (ℓ : ℝ) ^ (1 + δ) < N.volume := by
+    simpa only [Nat.cast_one, one_mul, hvolume] using hlow
+  exact hlow'.trans_le hcost
+
+/-- A conditional transfer step, not the cited lower-bound theorem: a hard signed workload
+over a characteristic-two ring forces full binary Boolean circuits for its parity to have
+size greater than `n ^ (1 + δ) / 16`. Proving the workload premise remains #8448. -/
+public theorem eventually_complexity_signedParity_of_hard_verifier
+    (R : Type) [CommRing R] [CharP R 2] {g : ℕ → ℕ}
+    (ver : (ℓ : ℕ) → Circuit (fullSignature 2 Bool) (ℓ + g ℓ) 2) {δ ξ : ℝ}
+    (hδ : 0 < δ) (hard : ElementDistinctness.HasHardVerifierBatches R ver δ ξ) :
+    ∀ᶠ ℓ : ℕ in atTop, (ℓ : ℝ) ^ (1 + δ) / 16 <
+      complexity (fullInterpretation (k := 2)) (single (signedParity (ver ℓ))) := by
+  have hpow : Tendsto (fun ℓ : ℕ => (ℓ : ℝ) ^ δ) atTop atTop :=
+    (tendsto_rpow_atTop hδ).comp tendsto_natCast_atTop_atTop
+  filter_upwards [eventually_size_signedParity_of_hard_verifier R ver hard,
+    hpow.eventually_gt_atTop 14, eventually_ge_atTop 1] with ℓ lower hscale hℓ
+  obtain ⟨C, hC, hsize⟩ := exists_computes_size_eq_complexity
+    (I := fullInterpretation (k := 2)) (f := single (signedParity (ver ℓ)))
+  have hcost := lower C hC
+  rw [hsize] at hcost
+  have hℓ' : (1 : ℝ) ≤ ℓ := by exact_mod_cast hℓ
+  have hℓpos : (0 : ℝ) < ℓ := by linarith
+  have hgain : 14 * (ℓ : ℝ) < (ℓ : ℝ) ^ (1 + δ) := by
+    simpa only [Real.rpow_add hℓpos, Real.rpow_one, mul_comm] using
+      mul_lt_mul_of_pos_left hscale hℓpos
+  linarith
+
+end Cslib.Circuits.Boolean

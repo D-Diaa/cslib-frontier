@@ -12,6 +12,7 @@ public import Cslib.Computability.Circuit.Basic
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Algebra.Ring.Hom.Defs
 public import Mathlib.Data.Fintype.Pi
+public import Mathlib.Data.ZMod.Basic
 import CslibFrontier.Computability.Circuit.Pi
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Data.Fin.VecNotation
@@ -26,10 +27,13 @@ difference of the two indicators. This is the two-output convention of OpenAI's 
 `BooleanChoice.pathCoefficient` for [OpenAI2026HamiltonianPermanent, §12.1], with the
 integer coefficient evaluated in a commutative ring. A three-gate circuit selects the
 requested sign from a single copy of the verifier. Summing over the sign bit recovers the
-signed count, including when both outputs fire.
+signed count, including when both outputs fire. In characteristic two, `signedParity` is the
+Boolean indicator of this count; positive and negative contributions have the same parity.
 
 ## Main results
 
+* `indicator_signedParity` identifies the parity indicator with the signed count
+  in characteristic two.
 * `map_signedPathCount` transports the signed integer coefficients to the target field.
 * `size_requestedSignCircuit` and `signedPathCount_eq_sum_requestedSign` give the cost and
   signed semantics of the one-output circuit.
@@ -54,6 +58,24 @@ map from the integers gives the count over every field, including characteristic
     (c : Circuit (fullSignature 2 Bool) (ℓ + g) 2) (x : Fin ℓ → Bool) :
     f (signedPathCount R c x) = signedPathCount S c x := by
   simp only [signedPathCount, map_sum, map_sub, apply_ite f, map_one, map_zero]
+
+/-- The parity of the positive and negative accepting counts of a two-output verifier.
+If both outputs fire on one guess, that guess contributes zero. -/
+@[expose] public noncomputable def signedParity {ℓ g : ℕ}
+    (c : Circuit (fullSignature 2 Bool) (ℓ + g) 2) (x : Fin ℓ → Bool) : Bool :=
+  decide (signedPathCount (ZMod 2) c x ≠ 0)
+
+/-- In characteristic two, the parity indicator is the signed count itself. -/
+public theorem indicator_signedParity (R : Type*) [CommRing R] [CharP R 2] {ℓ g : ℕ}
+    (c : Circuit (fullSignature 2 Bool) (ℓ + g) 2) (x : Fin ℓ → Bool) :
+    (if signedParity c x then (1 : R) else 0) = signedPathCount R c x := by
+  have h : (if signedParity c x then (1 : ZMod 2) else 0) =
+      signedPathCount (ZMod 2) c x := by
+    simp only [signedParity, decide_eq_true_eq]
+    generalize signedPathCount (ZMod 2) c x = a
+    fin_cases a <;> norm_num
+  have h' := congrArg (ZMod.castHom (dvd_refl 2) R) h
+  simpa only [apply_ite, map_one, map_zero, map_signedPathCount] using h'
 
 /-- Append a sign bit to the circuit inputs. A clear bit requests the positive output
 at index zero and a set bit the negative output at index one. -/
