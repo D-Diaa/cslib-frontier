@@ -41,7 +41,7 @@ namespace Typing
 
 omit [DecidableEq Var] in
 /-- A typing derivation has a well-formed context. -/
-theorem wf (h : Γ ⊢ t ∶ τ) : Γ✓ := by
+theorem wf (h : Γ ⊢ t ∶ τ) : HasWellFormed.wf Γ := by
   induction h with
   | var h _ => exact h
   | abs L _ ih =>
@@ -63,7 +63,7 @@ theorem fv_subset_dom (h : Γ ⊢ t ∶ τ) : t.fv ⊆ Γ.dom := by
 
 omit [HasFresh Var] in
 /-- Typing depends only on the declarations for free variables of the term. -/
-theorem recontextualize (h : Γ ⊢ t ∶ τ) (ok : Δ✓)
+theorem recontextualize (h : Γ ⊢ t ∶ τ) (ok : HasWellFormed.wf Δ)
     (agree : ∀ {x σ}, ⟨x, σ⟩ ∈ Γ → x ∈ t.fv → ⟨x, σ⟩ ∈ Δ) : Δ ⊢ t ∶ τ := by
   induction h generalizing Δ with
   | var _ hm => exact .var ok (agree hm (by simp))
