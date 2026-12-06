@@ -150,7 +150,7 @@ private theorem abs_threshold_residual_sub_le {n : ℕ} (x y x' y' : Fin n) :
       (threshold x' y' + ((x'.val : ℝ) - (y'.val : ℝ) : ℝ) / n)| ≤ 1 - (1 : ℝ) / n := by
   obtain ⟨hlo, hhi⟩ := threshold_residual_bounds x y
   obtain ⟨hlo', hhi'⟩ := threshold_residual_bounds x' y'
-  exact abs_sub_le_iff.2 ⟨by linarith, by linarith⟩
+  exact abs_sub_le_of_le_of_le hlo hhi hlo' hhi'
 
 private theorem thresholdPotential_first_error {n : ℕ} {α : ℝ} (hα : α ≤ 1)
     (x x' y : Fin n) :
