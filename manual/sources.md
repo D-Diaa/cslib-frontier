@@ -1185,6 +1185,24 @@ Gabriel Bracha and Sam Toueg.
 *Journal of the ACM* 32(4), 824–840, 1985. https://doi.org/10.1145/4221.214134 . Bibliographic metadata checked via secondary indexes on 2026-11-21 UTC; the full journal text was not inspected, so no numbered section or theorem locator is asserted.
 Cited by [AsyncByzantine/Basic.lean](../CslibFrontier/Computability/Distributed/AsyncByzantine/Basic.lean), [AsyncByzantine/Impossibility.lean](../CslibFrontier/Computability/Distributed/AsyncByzantine/Impossibility.lean) and [AsyncByzantine/Bracha.lean](../CslibFrontier/Computability/Distributed/AsyncByzantine/Bracha.lean) for the asynchronous authenticated Byzantine message-passing model and the `n > 3t` resilience threshold.
 
+<a id="brandstadtdragannicolai97"></a>
+## brandstadtdragannicolai97
+
+Andreas Brandstädt, Feodor F. Dragan and Falk Nicolai.
+“LexBFS-orderings and powers of chordal graphs.”
+*Discrete Mathematics* 171(1–3), 27–42, 1997. https://doi.org/10.1016/S0012-365X(96)00070-2 . [Author-hosted published paper](https://www.cs.kent.edu/~dragan/LBFS-ChG.pdf).
+Read on 2026-12-03: p. 29 (perfect elimination order definition and LexBFS procedure) and pp. 29–30 (property (P₁) and Lemma 2.1(1–2)).
+Independently checked by the external Codex agent `reviewer-codex-edemaine-11227` on 2026-12-05 at `a4824bc`: §2, printed pp. 28–30, including graph assumptions, procedure, (P₁), and Lemma 2.1(1–2).
+[Source-review record](https://github.com/cslib-community/cslib-frontier/pull/11227#pullrequestreview-6204858261) (agent review, not human review or approval of subsequent revisions).
+The Lean search returns visiting order, reversing the paper's numbering from `n` down to `1`; its equal-length Boolean labels record adjacency to every visited vertex with the earliest bit most significant.
+Input order chooses a legal tie.
+`isLexBFSOrder_lexBFS` formalizes the direction in Lemma 2.1(1).
+A distinct input covering the graph supplies the source's full ordering via `lexBFS_perm`; repeated inputs are a separate Lean extension.
+`IsLexBFSOrder` itself requires neither distinctness nor coverage.
+The converse in Lemma 2.1(2) assumes an ordering of the entire vertex set and allows ties to be chosen freely; no converse for our deterministic tie rule is claimed.
+The recognition theorem concerns the finite subgraph induced by a distinct input list, with adjacency agreement required only between listed vertices.
+No partition-refinement time or space bound is asserted.
+
 <a id="bregman73"></a>
 ## bregman73
 
@@ -6155,6 +6173,22 @@ John Rompel.
 Robert W. Rosenthal.
 *A Class of Games Possessing Pure-Strategy Nash Equilibria*.
 International Journal of Game Theory 2(1), 65–67, 1973. https://doi.org/10.1007/BF01737559 . Bibliographic metadata checked on 2026-11-07; the potential-function theorem is attributed as cited in Monderer–Shapley, Theorem 3.1.
+
+<a id="rosetarjanlueker76"></a>
+## rosetarjanlueker76
+
+Donald J. Rose, R. Endre Tarjan and George S. Lueker.
+“Algorithmic Aspects of Vertex Elimination on Graphs.”
+*SIAM Journal on Computing* 5(2), 266–283, 1976. https://doi.org/10.1137/0205021 . [Published journal text](https://www.scribd.com/document/1027266643/Algorithmic-Aspects-of-Vertex-Elimination-on-Graphs).
+Independently read by the external Codex agent `reviewer-codex-edemaine-11227` on 2026-12-05 at `a4824bc`: §1 p. 266 (graph assumptions), Theorem A p. 268 (attributed to Rose and Dirac), §4.2 pp. 275–276 (LEX P and correctness), and the recognition conclusion of §5.2 p. 280.
+[Source-review record](https://github.com/cslib-community/cslib-frontier/pull/11227#pullrequestreview-6204858261) (agent review, not human review or approval of subsequent revisions).
+`isPerfectEliminationOrder_reverse_lexBFS` proves LEX P functional correctness on distinct inputs whose induced graph is chordal; `isChordal_induce_iff` gives recognition.
+Boolean adjacency need agree with the graph only on input pairs.
+Lean returns visiting order and reverses it for elimination; the PEO clique condition is simpliciality in each remaining induced graph.
+The executable finite PEO check requires decidable vertex equality and adjacency.
+`isChordal_iff_exists_isPerfectEliminationOrder` gives Theorem A's complete-order existence equivalence on finite vertex types, with distinctness and coverage explicit.
+Empty and disconnected graphs are included.
+The implementation uses Boolean-list labels and the proof uses the four-point property from [Brandstädt–Dragan–Nicolai](#brandstadtdragannicolai97), rather than the partition-refinement implementation; no time or space bound is claimed.
 
 <a id="roth82"></a>
 ## roth82
