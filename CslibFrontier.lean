@@ -10911,6 +10911,7 @@ public import CslibFrontier.Foundations.Analysis.SpecialFunctions.Sqrt
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification.CountingTreeBounds
 public import CslibFrontier.Computability.Complexity.Problems.StronglyConnected.Completeness
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.PurePower.Relations
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Normalization
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.TreeRouting
 public import CslibFrontier.Computability.Communication.Amplification
 public import CslibFrontier.Computability.Complexity.Classes.Immune.RecursiveCore
