@@ -9456,6 +9456,7 @@ public import CslibFrontier.Computability.PropertyTesting.DenseGraph.TriangleFre
 public import CslibFrontier.MachineLearning.OnlineLearning.Hedge
 public import CslibFrontier.Crypto.Protocols.Threshold.AccessStructureSignature
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WindowedInit
+public import CslibFrontier.Computability.Circuit.Formula.Split
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.DHKeyExchange.Corrupted
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.OptimalMSF.Driver
 public import CslibFrontier.Computability.Circuit.Rational.MatrixEval.Defs
@@ -9469,6 +9470,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Rew
 public import CslibFrontier.Foundations.Quantum.POVM.Mixture
 public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy.Primality
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.Precomposition
+public import CslibFrontier.Computability.Circuit.Monotone.Spira
 public import CslibFrontier.Computability.WangTile.Robinson.Carrier.BorderCertificates
 public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.ForestDuality
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.OriginCount
