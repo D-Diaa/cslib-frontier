@@ -4846,6 +4846,7 @@ public import CslibFrontier.DataStructure.WordRAM.Resizable.IncrementalRebuild
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 public import CslibFrontier.Foundations.Data.BitString.Counter
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpFastProb.WorkPotential
+public import CslibFrontier.Computability.Circuit.Quantum.QAC0Depth2Parity
 public import CslibFrontier.Computability.Complexity.Classes.RecursivelyPresentable.Classes
 public import CslibFrontier.Computability.PointerMachine.Blocks
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.State
