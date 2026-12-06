@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Circuit.Boolean.SignedVerifier.LowerBound
 import CslibFrontier.Computability.Circuit.Frontier.Compiler.SignedVerifier
 import Mathlib.Data.ZMod.Basic
 
@@ -37,3 +38,14 @@ example :
 example : signedPathCount (ZMod 2) (g := 1) verifier (fun _ : Fin 1 => false) = 1 := by
   rw [← map_signedPathCount (Int.castRingHom (ZMod 2)), count]
   decide
+
+-- Positive and negative odd counts have the same parity.
+example (b : Bool) : signedParity (g := 1) verifier (fun _ : Fin 1 => b) = true := by
+  simp only [signedParity, count]
+  cases b <;> decide
+
+-- Both outputs true contribute zero even in characteristic two.
+example : signedParity (g := 0)
+    (Circuit.wiring (fullSignature 2 Bool) (fun _ : Fin 2 => (0 : Fin 1)))
+    (fun _ : Fin 1 => true) = false := by
+  simp [signedParity, signedPathCount, Circuit.eval_wiring]
