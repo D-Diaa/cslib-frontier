@@ -96,8 +96,12 @@ theorem not_typing_peirce {p q : Base} (different : p ≠ q) (t : Term Var) :
   let valuation : Base → Bool → Prop := fun a world => a = p ∧ world = true
   have persistent : ∀ a, Monotone (valuation a) := by
     intro a world future hle hw
-    cases world <;> cases future <;> simp_all [valuation]
-    exact (by decide : ¬ (true : Bool) ≤ false) hle
+    rcases hw with ⟨ha, hw⟩
+    refine ⟨ha, ?_⟩
+    subst world
+    cases future with
+    | false => exact False.elim ((by decide : ¬ (true : Bool) ≤ false) hle)
+    | true => rfl
   have valid := h.kripke_sound valuation persistent false (by simp)
   have premise : ((.base p ⤳ .base q) ⤳ .base p).kripke valuation false := by
     intro future _ hf
