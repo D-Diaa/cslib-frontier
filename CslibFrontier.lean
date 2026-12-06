@@ -3152,6 +3152,7 @@ public import CslibFrontier.Foundations.GroupTheory.Perm.SumCycles
 public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.Basic
 public import CslibFrontier.Probability.OptimalStopping.Prophet
 public import CslibFrontier.Languages.Probabilistic.SampleEach
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.ScalarBounds
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.InputProgram
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.Transducer.Copy
