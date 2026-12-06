@@ -7,8 +7,10 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Generation
-public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Conversion
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Typing
+
+import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Generation
+import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Conversion
 
 /-!
 # Canonical inhabitants of dependent products

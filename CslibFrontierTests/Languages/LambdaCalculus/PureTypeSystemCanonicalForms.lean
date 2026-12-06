@@ -1,6 +1,8 @@
 module
 
 import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.CanonicalForms
+import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Generation
+import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Conversion
 
 -- This ordinary-import test module intentionally exports no fixture declarations.
 set_option linter.privateModule false
@@ -28,3 +30,7 @@ example {S : Type} {P : Specification S} {A : Term S} : ¬ Typing P [] (.bvar 0)
   intro h
   cases h.generation with
   | bvar hl _ => cases hl
+
+example {S : Type} {P : Specification S} {t A B : Term S}
+    (h : Typing P [] t (.pi A B)) (hn : Relation.Normal Beta t) :
+    ∃ D b, t = .lam D b := h.canonical_lambda hn
