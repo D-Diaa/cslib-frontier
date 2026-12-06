@@ -8,6 +8,9 @@ module
 
 import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Confluence
 
+-- This ordinary-import test module intentionally exports no fixture declarations.
+set_option linter.privateModule false
+
 open Cslib.LambdaCalculus.PureTypeSystem
 
 private def domain : Term Bool := .app (.lam (.sort false) (.bvar 0)) (.sort false)
