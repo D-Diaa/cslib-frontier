@@ -111,11 +111,13 @@ theorem Typing.rename (h : Typing P Γ t A) (hΔ : WellFormed P Δ) {ρ : Nat �
   simpa only [Term.subst_eq_rename] using h.subst hΔ hσ
 
 /-- Weakening below a binder shifts the surrounding context and preserves its newest variable. -/
-theorem Typing.weakenUnder (h : Typing P (A :: Γ) t B) {D : Term S} {s₁ s₂ : S}
-    (hA : Typing P Γ A (.sort s₁)) (hD : Typing P Γ D (.sort s₂)) :
+theorem Typing.weakenUnder (h : Typing P (A :: Γ) t B) {D : Term S} {s : S}
+    (hD : Typing P Γ D (.sort s)) :
     Typing P (A.rename Nat.succ :: D :: Γ)
-      (t.rename (Term.liftRen Nat.succ)) (B.rename (Term.liftRen Nat.succ)) :=
-  h.rename (.cons (.cons hD.wellFormed hD) (hA.weaken hD)) ContextRenaming.weaken.lift
+      (t.rename (Term.liftRen Nat.succ)) (B.rename (Term.liftRen Nat.succ)) := by
+  cases h.wellFormed with
+  | cons hΓ hA =>
+      exact h.rename (.cons (.cons hΓ hD) (hA.weaken hD)) ContextRenaming.weaken.lift
 
 /-- Substitution for the newest variable removes one context declaration. -/
 theorem Typing.instantiate (h : Typing P (A :: Γ) t B) {a : Term S}
@@ -134,18 +136,19 @@ theorem Typing.instantiate (h : Typing P (A :: Γ) t B) {a : Term S}
   exact h.subst ha.wellFormed hσ
 
 /-- A declaration may be replaced by any convertible type that is itself sorted. -/
-theorem Typing.convertContext (h : Typing P (A :: Γ) t B) {A' : Term S} {s s' : S}
-    (hA : Typing P Γ A (.sort s)) (hA' : Typing P Γ A' (.sort s'))
-    (hc : Conv A A') : Typing P (A' :: Γ) t B := by
-  have hΓ := WellFormed.cons hA'.wellFormed hA'
-  have hσ : TypedSubstitution P (A :: Γ) (A' :: Γ) Term.bvar := by
-    intro n C hn
-    rw [Term.subst_bvar]
-    cases hn with
-    | here =>
-        exact .conv (.var hA') (hA.weaken hA')
-          (Conv.rename (Relation.EqvGen.symm _ _ hc) Nat.succ)
-    | there hn => exact Typing.of_lookup hΓ (.there hn)
-  simpa only [Term.subst_bvar] using h.subst hΓ hσ
+theorem Typing.convertContext (h : Typing P (A :: Γ) t B) {A' : Term S} {s' : S}
+    (hA' : Typing P Γ A' (.sort s')) (hc : Conv A A') : Typing P (A' :: Γ) t B := by
+  cases h.wellFormed with
+  | cons hΓ hA =>
+      have hΓ' := WellFormed.cons hΓ hA'
+      have hσ : TypedSubstitution P (A :: Γ) (A' :: Γ) Term.bvar := by
+        intro n C hn
+        rw [Term.subst_bvar]
+        cases hn with
+        | here =>
+            exact .conv (.var hA') (hA.weaken hA')
+              (Conv.rename (Relation.EqvGen.symm _ _ hc) Nat.succ)
+        | there hn => exact Typing.of_lookup hΓ' (.there hn)
+      simpa only [Term.subst_bvar] using h.subst hΓ' hσ
 
 end Cslib.LambdaCalculus.PureTypeSystem

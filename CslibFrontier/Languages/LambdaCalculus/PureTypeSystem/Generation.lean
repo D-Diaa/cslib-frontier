@@ -65,10 +65,10 @@ private theorem Generation.weaken (h : Generation P Γ t C) {D : Term S} {s : S}
       rw [Term.rename_instantiate] at hc'
       exact .app (hf.weaken hD) (ha.weaken hD) hc'
   | lam hA hB hr ht hc =>
-      exact .lam (hA.weaken hD) (hB.weakenUnder hA hD) hr
-        (ht.weakenUnder hA hD) (hc.rename Nat.succ)
+      exact .lam (hA.weaken hD) (hB.weakenUnder hD) hr
+        (ht.weakenUnder hD) (hc.rename Nat.succ)
   | pi hA hB hr hc =>
-      exact .pi (hA.weaken hD) (hB.weakenUnder hA hD) hr (hc.rename Nat.succ)
+      exact .pi (hA.weaken hD) (hB.weakenUnder hD) hr (hc.rename Nat.succ)
 
 private theorem Generation.convert (h : Generation P Γ t C) {C' : Term S}
     (hc : Conv C C') : Generation P Γ t C' := by
