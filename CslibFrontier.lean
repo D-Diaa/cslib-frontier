@@ -1905,6 +1905,7 @@ public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalLocalDel
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.Selection
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.CutVertex
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Curvature.StateWords
+public import CslibFrontier.Computability.Circuit.Arithmetic.Noncommutative.OperatorScaling
 public import CslibFrontier.Computability.Complexity.Classes.PCP.NP
 public import CslibFrontier.Computability.WordRAM.CountingLoop
 public import CslibFrontier.MachineLearning.PACLearning.UniformConvergence
