@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 public import CslibFrontier.Computability.Probabilistic.Parameter
+public import CslibFrontier.Crypto.Encoding
 public import CslibFrontier.Crypto.Computational.Encryption.SymmetricCPA
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction
 public import CslibFrontier.Crypto.Game.HiddenBit
@@ -18,6 +19,7 @@ public import CslibFrontier.Languages.Probabilistic.UntilBad.PlantedQuery
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Membership
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
@@ -58,7 +60,7 @@ Chapter 5 (Sections 5.3 and 5.10) and Chapter 9 (Sections 9.1 and 9.2.2–9.2.3)
    Definition 5.2, and Example 5.1, printed pp. 181–182; Exercise 5.10(a), printed p. 211):
    a uniform symmetric cipher on `n`-bit messages at security parameter `n` consists of strict PPT
    key generation `keyGen`, strict PPT encryption `encrypt`, and deterministic polynomial-time
-   decryption `decrypt` returning `Option (List Bool)` (encoded via `encOption encBits`). In
+   decryption `decrypt` returning `Option (List Bool)` (encoded via `encSilentOption encBits`). In
    `cpaGame`, an adaptive `OracleDistinguisher` submits left-or-right pairs `(m0, m1)` of `n`-bit
    messages and receives `encrypt n k (if bit then m1 else m0)`; `cpaOneTimeGame` and
    `OneTimeINDCPA` restrict the oracle to at most one valid encryption query. We also formalize
@@ -90,7 +92,7 @@ Chapter 5 (Sections 5.3 and 5.10) and Chapter 9 (Sections 9.1 and 9.2.2–9.2.3)
    `ccaOneTimeGame`), a two-channel `CCAAdversary` (`Operation = Bool`) may interleave
    left-or-right encryption queries (`false`, recording challenge ciphertexts) with decryption
    queries (`true`, rejecting recorded challenge ciphertexts and returning
-   `encOption encBits (decrypt n k ct)` on all other ciphertexts). Using the difference lemma
+   `encSilentOption encBits (decrypt n k ct)` on all other ciphertexts). Using the difference lemma
    (`OracleComp.IdenticalUntilBad.advantage_le`, [BonehShoup2023], Theorem 4.7) between `ccaGame`
    and `ccaRejectGame` (and between `ccaOneTimeGame` and `ccaOneTimeRejectGame`), we prove both
    `AE ⇒ CCA` (`AuthenticatedEncryption.indcca`) and `1AE ⇒ 1CCA`
@@ -120,9 +122,9 @@ Section 5.4.1, Example 5.2 and Theorem 5.2, printed pp. 183–187) are formalize
   the text stipulates that "The restriction we impose is that the adversary may not ask for the
   decryptions of any of these ciphertexts." In
   `ccaOracle`, decryption queries on previously returned challenge ciphertexts
-  (`queriedCiphertexts`) are instead answered with `[] = encOption encBits none` (rejection), which
-  is equivalent for adversaries respecting the restriction and makes `ccaOracle` a total function on
-  all queries.
+  (`queriedCiphertexts`) are instead answered with `[] = encSilentOption encBits none` (rejection),
+  which is equivalent for adversaries respecting the restriction and makes `ccaOracle` a total
+  function on all queries.
 * **Power-of-two index range in Theorem 9.1**: in equations (9.3) and (9.4) of [BonehShoup2023]
   (printed pp. 363–364), the CI term has coefficients `2 * Qd` and `Qd`, where `Qd` bounds the
   decryption queries (`IsDecryptionQueryBounded`), and $B_{\mathrm{ci}}$ guesses the forging
@@ -142,6 +144,10 @@ Section 5.4.1, Example 5.2 and Theorem 5.2, printed pp. 183–187) are formalize
   chosen-ciphertext adversaries.
 * `Cslib.Crypto.SymmetricCipher`: uniform symmetric cipher on `n`-bit messages, with a ciphertext
   space outside which decryption rejects.
+* `Cslib.Crypto.SymmetricCipher.decryptChecked`,
+  `Cslib.Crypto.SymmetricCipher.decryptChecked_filter_length`,
+  `Cslib.Crypto.SymmetricCipher.decryptChecked_length_eq`: length-checked decryption accepting
+  only `κ`-bit plaintexts, together with its filter idempotence and output-length invariant.
 * `Cslib.Crypto.SymmetricCipher.CiphertextLength`, `CiphertextLengthLE`: exact and bounded
   ciphertext length on `n`-bit messages under keys supported by `keyGen n`.
 * `Cslib.Crypto.SymmetricCipher.cpaGame`, `INDCPA`, `cpaOneTimeGame`, `OneTimeINDCPA`,
@@ -165,6 +171,8 @@ Section 5.4.1, Example 5.2 and Theorem 5.2, printed pp. 183–187) are formalize
 
 ## Main results
 
+* `Cslib.Crypto.SymmetricCipher.computable_decryptChecked`: polynomial-time computability of
+  length-checked decryption `SymmetricCipher.decryptChecked`.
 * `Cslib.Crypto.SymmetricCipher.exists_ciphertext_length_bound`,
   `Cslib.Crypto.SymmetricCipher.exists_ciphertext_length_bound_of_length_eq`: a native cap indexed
   by the security parameter and actual message length (including messages outside the security
@@ -258,7 +266,7 @@ structure SymmetricCipher where
   /-- Decryption is computable in plain polynomial time on `(n, k, ct)`. -/
   decrypt_polyTime : ComputableInPolyTime
     (fun ⟨n, k, ct⟩ => decrypt n k ct)
-    (encProd encUnary (encProd encBits encBits)) (encOption encBits)
+    (encProd encUnary (encProd encBits encBits)) (encSilentOption encBits)
   /-- Every ciphertext produced by `encrypt` on an `n`-bit message under a supported secret key at
   security parameter `n` decrypts to `some msg`. -/
   decrypt_encrypt : ∀ n k, k ∈ (ProbComp.eval (keyGen n)).support →
@@ -299,8 +307,44 @@ theorem computableInPolyTime_decrypt_comp (E : SymmetricCipher)
     (hn : ComputableInPolyTime n encIn encUnary)
     (hk : ComputableInPolyTime k encIn encBits)
     (hct : ComputableInPolyTime ct encIn encBits) :
-    ComputableInPolyTime (fun a => E.decrypt (n a) (k a) (ct a)) encIn (encOption encBits) :=
+    ComputableInPolyTime (fun a => E.decrypt (n a) (k a) (ct a)) encIn (encSilentOption encBits) :=
   E.decrypt_polyTime.comp (hn.prod (hk.prod hct))
+
+/-- Decrypt `c` under `(κ, k)` and accept only plaintexts of exact bit length `κ`. -/
+def decryptChecked (E : SymmetricCipher) (κ : ℕ) (k c : List Bool) : Option (List Bool) :=
+  (E.decrypt κ k c).filter (fun m => m.length == κ)
+
+/-- Applying the exact-length filter `(fun m => m.length == κ)` to `E.decryptChecked κ k c` is
+idempotent. -/
+theorem decryptChecked_filter_length (E : SymmetricCipher) (κ : ℕ) (k c : List Bool) :
+    (E.decryptChecked κ k c).filter (fun m => m.length == κ) = E.decryptChecked κ k c := by
+  unfold decryptChecked
+  cases E.decrypt κ k c with
+  | none => rfl
+  | some m => by_cases h : (m.length == κ) = true <;> simp [Option.filter, h]
+
+/-- Any plaintext accepted by `E.decryptChecked κ k c` has exact bit length `κ`. -/
+theorem decryptChecked_length_eq (E : SymmetricCipher) (κ : ℕ) (k c m : List Bool)
+    (hm : E.decryptChecked κ k c = some m) : m.length = κ :=
+  beq_iff_eq.mp (Option.filter_eq_some_iff.mp hm).2
+
+/-- Length-checked decryption `E.decryptChecked` is computable in polynomial time. -/
+theorem computable_decryptChecked (E : SymmetricCipher) :
+    ComputableInPolyTime (fun x : ℕ × List Bool × List Bool => E.decryptChecked x.1 x.2.1 x.2.2)
+      (encKeyedInput encBits) (encSilentOption encBits) := by
+  have hbody : ComputableInPolyTime
+      (fun p : (ℕ × List Bool × List Bool) × List Bool =>
+        if p.2.length == p.1.1 then some p.2 else none)
+      (encProd (encProd encUnary (encProd encBits encBits)) encBits) (encSilentOption encBits) :=
+    ComputableInPolyTime.ite (by polytime)
+      ((ComputableInPolyTime.optionSome encBits).comp (by fun_prop))
+      (ComputableInPolyTime.const none)
+  exact (ComputableInPolyTime.optionElimWithInput
+    (body := fun (x : ℕ × List Bool × List Bool) (m : List Bool) =>
+      if m.length == x.1 then some m else none)
+    E.decrypt_polyTime (ComputableInPolyTime.const (none : Option (List Bool))) hbody).of_enc_eq
+    fun ⟨κ, k, c⟩ => by
+      unfold decryptChecked; cases h : E.decrypt κ k c <;> simp [h, Option.filter_some]
 
 /-! ### Adaptive Chosen-Plaintext Security (`cpaGame`, `INDCPA`) -/
 
@@ -362,7 +406,7 @@ theorem exists_decryption_length_bound (E : SymmetricCipher) :
       ComputableInPolyTime (fun p : ℕ × List Bool => decBound p.1 p.2)
         (encProd encUnary encBits) encUnary ∧
       ∀ n k, k ∈ (ProbComp.eval (E.keyGen n)).support →
-        ∀ ct, (encOption encBits (E.decrypt n k ct)).length ≤ decBound n ct := by
+        ∀ ct, (encSilentOption encBits (E.decrypt n k ct)).length ≤ decBound n ct := by
   obtain ⟨ck, dk, hlenKey⟩ := E.keyGen_ppt.length_le
   obtain ⟨cd, dd, hlenDec⟩ := E.decrypt_polyTime.polyBounded_length.exists_le
   refine ⟨fun n ct => cd * (2 * n + 2 * (ck * (n + 1) ^ dk) + ct.length + 4) ^ dd,
@@ -1134,10 +1178,10 @@ theorem AuthenticatedEncryption.oneTimeAuthenticatedEncryption {E : SymmetricCip
   if both have length `n`, encrypt `if bit then m1 else m0` under `k`, prepend the resulting
   ciphertext `ct` to `queriedCiphertexts`, and return `ct`; otherwise return `[]`.
 * On a decryption query `(true, ct)`: if `queriedCiphertexts.contains ct` is `true`, return `[]`
-  (prohibited challenge ciphertext); otherwise return `encOption encBits (E.decrypt n k ct)`.
+  (prohibited challenge ciphertext); otherwise return `encSilentOption encBits (E.decrypt n k ct)`.
 
 Attack Game 9.2 takes decryption queries from the ciphertext space `C = E.ctSpace n`. A query
-outside `C` is answered here with the rejection `[] = encOption encBits none`
+outside `C` is answered here with the rejection `[] = encSilentOption encBits none`
 (`decrypt_eq_none_of_ctSpace_eq_false`), and a query inside `C` as in the source, so an adversary
 that asks only the source's queries sees the source's oracle and `INDCCA` implies CCA security on
 `C`. Conversely, when `C` is efficiently recognizable, as [BonehShoup2023], Definition 2.10
@@ -1150,7 +1194,7 @@ noncomputable def ccaOracle (E : SymmetricCipher) (n : ℕ) (k : List Bool) (bit
       if queriedCiphertexts.contains request.2 then
         return ([], queriedCiphertexts)
       else
-        return (encOption encBits (E.decrypt n k request.2), queriedCiphertexts)
+        return (encSilentOption encBits (E.decrypt n k request.2), queriedCiphertexts)
     else
       let m0 := undelimit request.2
       let m1 := dropDelimited request.2
@@ -1180,7 +1224,7 @@ private noncomputable def ccaOracleOn (E : SymmetricCipher) (allow : List (List 
       if queriedCiphertexts.contains request.2 then
         return ([], queriedCiphertexts)
       else
-        return (encOption encBits (E.decrypt n k request.2), queriedCiphertexts)
+        return (encSilentOption encBits (E.decrypt n k request.2), queriedCiphertexts)
     else
       let m0 := undelimit request.2
       let m1 := dropDelimited request.2
@@ -1219,7 +1263,7 @@ private theorem isPPTOn_run_ccaOracleOn (E : SymmetricCipher) {allow : List (Lis
   obtain ⟨ce, de, hlenEnc⟩ := E.encrypt_ppt.length_le
   have hdec : ComputableInPolyTime
       (fun p : (ℕ × List Bool) × ((Bool × List Bool) × List (List Bool)) =>
-        encOption encBits (E.decrypt p.1.1 p.1.2 p.2.1.2))
+        encSilentOption encBits (E.decrypt p.1.1 p.1.2 p.2.1.2))
       (encProd (encProd encUnary encBits) (encProd (encProd encBool encBits) (encList encBits)))
       encBits :=
     (E.computableInPolyTime_decrypt_comp (by fun_prop) (by fun_prop) (by fun_prop)).encoding_comp
@@ -1300,7 +1344,8 @@ def INDCCA (E : SymmetricCipher) : Prop :=
   have length `n`, encrypt `if bit then m1 else m0` under `k`, record `[ct]`, and return `ct`;
   otherwise return `[]`.
 * On a decryption query `(true, ct)`: if `queriedCiphertexts.contains ct` is `true`, return `[]`
-  (prohibited challenge ciphertext); otherwise return `encOption encBits (E.decrypt n k ct)`. -/
+  (prohibited challenge ciphertext); otherwise return
+  `encSilentOption encBits (E.decrypt n k ct)`. -/
 noncomputable def oneTimeCCAOracle (E : SymmetricCipher) (n : ℕ) (k : List Bool) (bit : Bool)
     (request : Bool × List Bool) : StateT (List (List Bool)) ProbComp (List Bool) :=
   fun queriedCiphertexts =>
@@ -1308,7 +1353,7 @@ noncomputable def oneTimeCCAOracle (E : SymmetricCipher) (n : ℕ) (k : List Boo
       if queriedCiphertexts.contains request.2 then
         return ([], queriedCiphertexts)
       else
-        return (encOption encBits (E.decrypt n k request.2), queriedCiphertexts)
+        return (encSilentOption encBits (E.decrypt n k request.2), queriedCiphertexts)
     else
       let m0 := undelimit request.2
       let m1 := dropDelimited request.2
@@ -1429,14 +1474,15 @@ theorem isOraclePPT_ccaLimitToOneEncryptionQuery {ctBound : ℕ → ℕ}
   simpa only [bind_pure_comp] using (hrun.map (ComputableInPolyTime.fst _ _)).isOraclePPT
 
 /-- When `ctBound n` bounds all ciphertext lengths produced by `E.encrypt n k` on `n`-bit messages
-and `decBound n ct` bounds all encoded decryption replies `encOption encBits (E.decrypt n k ct)`,
-running `ccaLimitToOneEncryptionQuery ctBound decBound adversary` in `ccaGame` has the exact same
-output distribution as `ccaOneTimeGame adversary`. -/
+and `decBound n ct` bounds all encoded decryption replies
+`encSilentOption encBits (E.decrypt n k ct)`, running
+`ccaLimitToOneEncryptionQuery ctBound decBound adversary` in `ccaGame` has the exact same output
+distribution as `ccaOneTimeGame adversary`. -/
 theorem eval_ccaGame_ccaLimitToOneEncryptionQuery (E : SymmetricCipher) (ctBound : ℕ → ℕ)
     (decBound : ℕ → List Bool → ℕ) (adversary : CCAAdversary) (bit : Bool) (n : ℕ)
     (hctBound : E.CiphertextLengthLE n (ctBound n))
     (hdecBound : ∀ k ∈ (ProbComp.eval (E.keyGen n)).support,
-      ∀ ct, (encOption encBits (E.decrypt n k ct)).length ≤ decBound n ct) :
+      ∀ ct, (encSilentOption encBits (E.decrypt n k ct)).length ≤ decBound n ct) :
     ProbComp.eval (E.ccaGame (ccaLimitToOneEncryptionQuery ctBound decBound adversary) bit n) =
       ProbComp.eval (E.ccaOneTimeGame adversary bit n) := by
   simp only [ccaGame, ccaOneTimeGame, ccaLimitToOneEncryptionQuery,
@@ -1871,7 +1917,7 @@ private noncomputable def ccaBadStepOn (E : SymmetricCipher)
       PMF.pure ([], ⟨st.queried, false⟩)
     else
       let dec := E.decrypt n k request.2
-      PMF.pure (if reveal then encOption encBits dec else [], ⟨st.queried, dec.isSome⟩)
+      PMF.pure (if reveal then encSilentOption encBits dec else [], ⟨st.queried, dec.isSome⟩)
   else
     let m0 := undelimit request.2
     let m1 := dropDelimited request.2
@@ -1912,7 +1958,7 @@ private theorem identicalUntilBad_ccaBadStepOn (E : SymmetricCipher)
     split_ifs
     · rfl
     · cases hdec : E.decrypt n k request.2
-      · simp [Option.isSome, encOption]
+      · simp [Option.isSome, encSilentOption]
       · simp only [Option.isSome, PMF.pure_apply, Prod.mk.injEq]
         have hne : s' ≠ ⟨st.queried, true⟩ := fun h => by
           rw [h] at hs'
