@@ -1856,6 +1856,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.CorrectionRowR
 public import CslibFrontier.Foundations.BooleanAnalysis.DegreeOneWeight
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Lyubashevsky.Signature.Failure
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelTick.FastInsert
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.Protocol
 public import CslibFrontier.DataStructure.Dictionary.CellProbe.LowerBound.PoolSymmetry
 public import CslibFrontier.Foundations.Data.Code.SelfCorrection
 public import CslibFrontier.Crypto.Primitives.SLHDSA.WOTS.Chain
@@ -13018,6 +13019,7 @@ public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Packed
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.CutTransport
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.VariableBase
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
+public import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 public import CslibFrontier.Computability.Complexity.Problems.STCON.SeedScheduler.Replay
 public import CslibFrontier.Foundations.Analysis.ODE.Linearization
 public import CslibFrontier.MachineLearning.InductiveInference.Effective
