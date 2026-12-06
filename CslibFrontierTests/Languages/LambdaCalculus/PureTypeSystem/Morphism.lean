@@ -2,6 +2,9 @@ module
 
 import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Morphism
 
+-- This ordinary-import test module intentionally exports no fixture declarations.
+set_option linter.privateModule false
+
 open Cslib.LambdaCalculus.PureTypeSystem
 
 private def allSorts (S : Type) : Specification S where
