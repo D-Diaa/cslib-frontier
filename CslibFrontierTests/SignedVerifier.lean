@@ -47,4 +47,6 @@ example (b : Bool) : signedParity (g := 1) verifier (fun _ : Fin 1 => b) = true 
 example : signedParity (g := 0)
     (Circuit.wiring (fullSignature 2 Bool) (fun _ : Fin 2 => (0 : Fin 1)))
     (fun _ : Fin 1 => true) = false := by
-  simp [signedParity, signedPathCount, Circuit.eval_wiring]
+  simp only [signedParity, decide_eq_false_iff_not, ne_eq, not_not,
+    signedPathCount, Circuit.eval_wiring, Function.comp_apply]
+  exact Finset.sum_eq_zero fun _ _ => sub_self _
