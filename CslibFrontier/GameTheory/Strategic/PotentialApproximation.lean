@@ -116,7 +116,7 @@ private theorem abs_sweepCost_parallel_sub_le {δ : ι → ι → ℝ}
           simp only [sweepCost, sweepProfile, update_comm hij a (s j) cur]
           congr 1
           ring
-        _ ≤ |e| + |r| := abs_add e r
+        _ ≤ |e| + |r| := abs_add_le e r
         _ ≤ δ i j + (L.map (δ i)).sum := add_le_add he hr
 
 private theorem abs_sweepCost_deviation_le {δ : ι → ι → ℝ}
@@ -146,13 +146,17 @@ private theorem abs_sweepCost_deviation_le {δ : ι → ι → ℝ}
         simp only [update_idem] at hp
         simp only [sweepCost, update_self, ht, sweepProfile, hlast,
           List.idxOf_cons_self, Nat.zero_add, List.drop_succ_cons, List.drop_zero]
-        convert hp using 1 <;> congr 1 <;> ring
+        convert hp using 1
+        congr 1
+        ring
       · have hiL : i ∈ L :=
           (List.mem_cons.1 hi).resolve_left (Ne.symm hji)
         have hp := ih hnd hiL (update cur j (s j))
         simp only [sweepCost, update_of_ne hji, sweepProfile, List.idxOf_cons,
           beq_iff_eq, hji, ↓reduceIte, List.drop_succ_cons]
-        convert hp using 1 <;> congr 1 <;> ring
+        convert hp using 1
+        congr 1
+        ring
 
 /-- An explicit coordinate sweep has deviation error bounded by the rectangle errors with
 players later in the supplied order. The order contains every player exactly once; the strategy
