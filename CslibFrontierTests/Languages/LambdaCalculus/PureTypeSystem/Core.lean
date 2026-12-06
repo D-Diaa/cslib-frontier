@@ -2,6 +2,9 @@ module
 
 import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Typing
 
+-- This ordinary-import test module intentionally exports no fixture declarations.
+set_option linter.privateModule false
+
 open Cslib.LambdaCalculus.PureTypeSystem
 
 /- Capture avoidance in a lambda body and substitution in its domain annotation. -/
