@@ -6864,6 +6864,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBTreePro
 public import CslibFrontier.Foundations.Geometry.CAT0.Exchange
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.Learning
 public import CslibFrontier.Foundations.BooleanAnalysis.Convolution
+public import CslibFrontier.Probability.StatisticalDistance.Filter
 public import CslibFrontier.Computability.WordRAM.Multiword
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModel
 public import CslibFrontier.Algorithms.Lean.LempelZiv.LZ78Bits
@@ -7212,6 +7213,7 @@ public import CslibFrontier.Computability.Probabilistic.Parameter
 public import CslibFrontier.Foundations.Data.MvPolynomial.CoeffNorm1
 public import CslibFrontier.Foundations.Combinatorics.Sperner.Kuhn
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Polynomial
+public import CslibFrontier.Crypto.Computational.Paillier.ModulusGeneration
 public import CslibFrontier.Computability.Kolmogorov.AverageCase
 public import CslibFrontier.Computability.Complexity.Problems.VertexCover.Approximation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Sublist
