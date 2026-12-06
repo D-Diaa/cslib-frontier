@@ -1,4 +1,17 @@
+/-
+Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Samuel Schlesinger
+-/
+
+module
+-- upstream: local-only (tests)
+
 import CslibFrontier.Computability.Complexity.Problems.ElementDistinctness
+
+/-! Boundary cases for the total frame parser and fixed-width binary framing. -/
+
+set_option linter.privateModule false
 
 open Cslib.Complexity.ElementDistinctness
 

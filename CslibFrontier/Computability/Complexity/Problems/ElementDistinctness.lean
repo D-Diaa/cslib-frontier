@@ -97,7 +97,7 @@ open Turing.MultiTapeTM Circuits.Boolean
 
 /-- Binary words whose records under the standard total frame parser are pairwise distinct.
 An incomplete final frame is closed, as in `Turing.MultiTapeTM.frames`. -/
-@[expose] def framedLanguage : Set (List Bool) := {word | (frames word).Nodup}
+def framedLanguage : Language Bool := {word | (frames word).Nodup}
 
 /-- Framed element distinctness is in `P` on raw input bits. The decider parses its input and
 uses the certified duplicate-erasure algorithm; no record-count or value restriction is imposed. -/
@@ -110,7 +110,7 @@ theorem framedLanguage_mem_P : framedLanguage ∈ P encBits :=
 
 /-- Encode consecutive `k`-bit blocks in index order: each bit has a preceding `true`, and
 each block ends with `false`. -/
-@[expose] def encodeBlocks {m k : ℕ} (x : BitString (m * k)) : List Bool :=
+def encodeBlocks {m k : ℕ} (x : BitString (m * k)) : List Bool :=
   encList encBits (List.ofFn fun i : Fin m => List.ofFn (BitString.block x i))
 
 /-- Framing `m` records of `k` bits adds one marker per bit and one terminator per record. -/
@@ -168,7 +168,8 @@ theorem complexity_elementDistinctness_le_framed (m k : ℕ) :
     (Synthesis.full_const (k := 2) (s := inputs (m * k)) true).exists_circuit
   let K := F.append T
   have hK (x : BitString (m * k)) (b : Bool) : K.eval fullInterpretation x (constIndex b) = b := by
-    cases b <;> simp [K, constIndex, Circuit.eval_append, hF x, hT x, single]
+    simp only [K, Circuit.eval_append, hF x, hT x]
+    cases b <;> rfl
   have hcost : complexity (fullInterpretation (k := 2)) (substitute ρ) ≤ 2 := by
     apply (complexity_le_of_computes (projectionCircuit K ρ)
       (eval_projectionCircuit K ρ hK)).trans

@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Computability.Circuit.Frontier.Compiler.SignedVerifier
 import Mathlib.Data.ZMod.Basic
+import Mathlib.Tactic.NormNum
 
 /-! The public bit marks the positive output, and the private guess marks the negative
 output. Their simultaneous occurrence contributes zero. Summing over the two guesses
