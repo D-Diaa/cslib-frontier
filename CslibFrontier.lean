@@ -7172,6 +7172,7 @@ public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.
 public import CslibFrontier.Crypto.Computational.DiffieHellman.EvenOrder
 public import CslibFrontier.Computability.Machines.TagSystem.Basic
 public import CslibFrontier.DataStructure.SearchTree.PointerMachine.Structured.Seek
+public import CslibFrontier.Computability.Automata.Omega.UniversalTreesAndQuasiPolyParity
 public import CslibFrontier.Computability.Circuit.CriticalPath
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 public import CslibFrontier.Foundations.Data.MvPolynomial.SetMultilinearProjectionProd

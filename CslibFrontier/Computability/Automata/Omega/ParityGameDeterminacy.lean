@@ -284,7 +284,8 @@ private theorem isLegalHist_toHist {V : Type*} {G : ParityGame V} {plr : Bool}
 private theorem playOf_zero {V : Type*} (G : ParityGame V) (σ τ : HistStrategy V) (v₀ : V) :
     G.playOf σ τ v₀ 0 = v₀ := rfl
 
-private theorem playOf_succ {V : Type*} (G : ParityGame V) (σ τ : HistStrategy V) (v₀ : V)
+/-- One-step recurrence for the infinite play `G.playOf σ τ v₀`. -/
+theorem playOf_succ {V : Type*} (G : ParityGame V) (σ τ : HistStrategy V) (v₀ : V)
     (k : ℕ) :
     G.playOf σ τ v₀ (k + 1) =
       if G.owner (G.playOf σ τ v₀ k) = true then σ (G.playPrefix σ τ v₀ k)
@@ -307,7 +308,8 @@ private theorem playPrefix_succ_of_eq {V : Type*} (G₁ G₂ : ParityGame V)
   dsimp only [playPrefix]
   rw [hnxt, hprev]
 
-private theorem playOf_adj {V : Type*} (G : ParityGame V) {σ τ : HistStrategy V}
+/-- Every transition along a play induced by legal strategies follows `G.adj`. -/
+theorem playOf_adj {V : Type*} (G : ParityGame V) {σ τ : HistStrategy V}
     (hσ : G.IsLegalHist true σ) (hτ : G.IsLegalHist false τ) (v₀ : V) (k : ℕ) :
     G.adj (G.playOf σ τ v₀ k) (G.playOf σ τ v₀ (k + 1)) := by
   rw [playOf_succ]
@@ -1349,7 +1351,8 @@ private theorem tupleRankAbove_lt_of_ltAbove {h : ℕ} {B i₀ : ℕ} (hB : 1 �
     rw [Nat.add_mul, Nat.one_mul]
   omega
 
-private theorem tupleLeAbove_mono {h : ℕ} {p q : ℕ} (hpq : p ≤ q) {x y : Fin h → ℕ}
+/-- Monotonicity of `tupleLeAbove` in the priority threshold. -/
+theorem tupleLeAbove_mono {h : ℕ} {p q : ℕ} (hpq : p ≤ q) {x y : Fin h → ℕ}
     (hLe : tupleLeAbove p x y) : tupleLeAbove q x y := by
   rcases hLe with hEq | ⟨i, hip, hxy, hhi⟩
   · exact Or.inl fun j hj => hEq j (le_trans hpq hj)
@@ -1441,6 +1444,35 @@ private theorem strategyMeasure_play_step {V : Type*} [Fintype V] (G : ParityGam
         | some _ => rfl
   exact fun k => ⟨hsome k, hps_at k⟩
 
+/-- Any play admitting bounded `h`-tuples obeying `ProgStep` at every edge is won by Even. -/
+theorem evenWinsPlay_of_bounded_progStep {V : Type*} [Finite V] (G : ParityGame V) {h B : ℕ}
+    {π : ℕ → V} (valOf : ℕ → Fin h → ℕ) (hval_lt : ∀ k : ℕ, ∀ j : Fin h, valOf k j < B)
+    (hstep : ∀ k : ℕ, ProgStep (G.prio (π k)) (some (valOf k)) (some (valOf (k + 1)))) :
+    G.EvenWinsPlay π := by
+  have : Fintype V := Fintype.ofFinite V
+  obtain ⟨_, _, hnotO⟩ := G.evenWinsPlay_iff_limSup_and_not_odd π
+  rw [hnotO]
+  rintro ⟨p, ⟨i₀, rfl⟩, hinf, N, hbd⟩
+  obtain ⟨k₀, _, hpk₀⟩ := hinf 0
+  have hps₀ := hstep k₀
+  rw [hpk₀] at hps₀
+  obtain ⟨j₀, _, _, _⟩ := tupleLtAbove_of_progStep_odd hps₀
+  have hB : 1 ≤ B := Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) (hval_lt 0 j₀))
+  let R : ℕ → ℕ := fun k => tupleRankAbove B i₀ (valOf k)
+  have hmono : ∀ k ≥ N, R (k + 1) ≤ R k := by
+    intro k hk
+    rcases tupleLeAbove_of_progStep_le (hbd k hk) (hstep k) with hEq | hLt
+    · exact le_of_eq (tupleRankAbove_eq_of_eqAbove hEq)
+    · exact le_of_lt (tupleRankAbove_lt_of_ltAbove hB (hval_lt (k + 1)) hLt)
+  have hstrict : ∀ M ≥ N, ∃ k ≥ M, R (k + 1) < R k := by
+    intro M _
+    obtain ⟨k, hkM, hpk⟩ := hinf M
+    have hps := hstep k
+    rw [hpk] at hps
+    exact ⟨k, hkM, tupleRankAbove_lt_of_ltAbove hB (hval_lt (k + 1))
+      (tupleLtAbove_of_progStep_odd hps)⟩
+  exact no_inf_strict_descent hmono hstrict
+
 private theorem strategyMeasure_sound {V : Type*} [Fintype V] (G : ParityGame V) {h : ℕ}
     {σ : PosStrategy V} (hσ : G.IsLegalPos true σ)
     {μ : SmallMeasure V h} (hμ : G.IsStrategyMeasure h σ μ) {v₀ : V} (hv₀ : (μ v₀).isSome) :
@@ -1448,10 +1480,6 @@ private theorem strategyMeasure_sound {V : Type*} [Fintype V] (G : ParityGame V)
   refine ⟨hσ, fun τ hτ => ?_⟩
   let π := G.playOf σ.toHist τ v₀
   have hstep := G.strategyMeasure_play_step hσ hτ hμ hv₀
-  obtain ⟨_, _, hnotO⟩ := G.evenWinsPlay_iff_limSup_and_not_odd π
-  rw [hnotO]
-  rintro ⟨p, ⟨i₀, rfl⟩, hinf, N, hbd⟩
-  have hB : 1 ≤ Fintype.card V + 1 := Nat.succ_pos _
   let valOf : ℕ → Fin h → ℕ := fun k =>
     match μ (π k) with
     | none => fun _ => 0
@@ -1469,22 +1497,9 @@ private theorem strategyMeasure_sound {V : Type*} [Fintype V] (G : ParityGame V)
     cases hk : μ (π k) with
     | none => simp only [hk, Option.isSome_none, Bool.false_eq_true] at hs
     | some _ => rfl
-  let R : ℕ → ℕ := fun k => tupleRankAbove (Fintype.card V + 1) i₀ (valOf k)
-  have hmono : ∀ k ≥ N, R (k + 1) ≤ R k := by
-    intro k hk
-    have hps := (hstep k).2
-    rw [hvalAt_eq k, hvalAt_eq (k + 1)] at hps
-    rcases tupleLeAbove_of_progStep_le (hbd k hk) hps with hEq | hLt
-    · exact le_of_eq (tupleRankAbove_eq_of_eqAbove hEq)
-    · exact le_of_lt (tupleRankAbove_lt_of_ltAbove hB (hval_lt (k + 1)) hLt)
-  have hstrict : ∀ M ≥ N, ∃ k ≥ M, R (k + 1) < R k := by
-    intro M _
-    obtain ⟨k, hkM, hpk⟩ := hinf M
-    have hps := (hstep k).2
-    rw [hpk, hvalAt_eq k, hvalAt_eq (k + 1)] at hps
-    exact ⟨k, hkM, tupleRankAbove_lt_of_ltAbove hB (hval_lt (k + 1))
-      (tupleLtAbove_of_progStep_odd hps)⟩
-  exact no_inf_strict_descent hmono hstrict
+  refine G.evenWinsPlay_of_bounded_progStep valOf hval_lt fun k => ?_
+  have hps := (hstep k).2
+  rwa [hvalAt_eq k, hvalAt_eq (k + 1)] at hps
 
 private def shiftOddStrategy {V : Type*} [DecidableEq V] (f_any : V → V) (u v : V)
     (τ : HistStrategy V) : HistStrategy V :=
