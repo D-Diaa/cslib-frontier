@@ -2437,6 +2437,7 @@ public import CslibFrontier.Computability.Probabilistic.Oracle.RunState
 public import CslibFrontier.Computability.Complexity.Classes.CeqP
 public import CslibFrontier.Computability.Circuit.Monotone.Clique.Approximator
 public import CslibFrontier.Algorithms.Lean.EditDistance.PatternMatching
+public import CslibFrontier.Computability.Automata.SeparatingWords.HornerUpperBound
 public import CslibFrontier.Algorithms.WordRAM.DPLL.Steps
 public import CslibFrontier.Crypto.Computational.MLDSA.PrivateMaskExpansion
 public import CslibFrontier.Computability.Probabilistic.UniformNat.ModIndex
