@@ -81,6 +81,10 @@ from proof_lengths import (  # noqa: E402
     masks,
 )
 from upstream import upstream_markers  # noqa: E402
+try:
+    from ci.select_checks import is_subtree_agents_md  # noqa: E402
+except ModuleNotFoundError:
+    from scripts.ci.select_checks import is_subtree_agents_md  # noqa: E402
 
 UPSTREAM_STATUS_RE = re.compile(
     r"(?:"
@@ -793,7 +797,10 @@ def subtree_agents_files(root: pathlib.Path = ROOT) -> list[pathlib.Path]:
     lib_dir = root / "CslibFrontier"
     if not lib_dir.is_dir():
         return []
-    return sorted(p for p in lib_dir.rglob("AGENTS.md") if p.parent != lib_dir)
+    return sorted(
+        p for p in lib_dir.rglob("AGENTS.md")
+        if is_subtree_agents_md(p.relative_to(root).as_posix())
+    )
 
 
 def check_subtree_agents_sizes(root: pathlib.Path = ROOT) -> list[str]:

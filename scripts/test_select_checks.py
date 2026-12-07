@@ -44,6 +44,13 @@ class SelectionTests(unittest.TestCase):
                      "CslibFrontier/../AGENTS.md"):
             self.assertEqual(classify("pull_request", ["README.md", path]), (True, True, True))
             self.assertEqual(classify("merge_group", ["README.md", path]), (True, True, True))
+        for path in ("CslibFrontier/Crypto/AGENTS.md",
+                     "CslibFrontier/Crypto/Protocols/UC/AGENTS.md"):
+            self.assertTrue(select_checks.is_subtree_agents_md(path))
+        for path in ("AGENTS.md", "policy/AGENTS.md", "roadmap/x/AGENTS.md",
+                     "CslibFrontier/AGENTS.md", "CslibFrontier/bad-dir/AGENTS.md",
+                     "CslibFrontier/Crypto/notes.md", "CslibFrontier/../AGENTS.md"):
+            self.assertFalse(select_checks.is_subtree_agents_md(path))
         for event in ("push", "workflow_dispatch", "other"):
             self.assertEqual(classify(event, ["README.md"]), (True, True, True))
         self.assertEqual(classify("pull_request", []), (True, True, True))
@@ -95,6 +102,13 @@ class SelectionTests(unittest.TestCase):
             (True, False, False),
         )
         # Non-PR/merge_group events still fail closed for web-only paths.
+        for path in ("CslibFrontier/Crypto/AGENTS.md",
+                     "CslibFrontier/Crypto/Protocols/UC/AGENTS.md"):
+            self.assertTrue(select_checks.is_subtree_agents_md(path))
+        for path in ("AGENTS.md", "policy/AGENTS.md", "roadmap/x/AGENTS.md",
+                     "CslibFrontier/AGENTS.md", "CslibFrontier/bad-dir/AGENTS.md",
+                     "CslibFrontier/Crypto/notes.md", "CslibFrontier/../AGENTS.md"):
+            self.assertFalse(select_checks.is_subtree_agents_md(path))
         for event in ("push", "workflow_dispatch", "other"):
             self.assertEqual(classify(event, ["scripts/site_shell.py"]), (True, True, True))
         # Lean files, cache-origin, traversal, docbuild pins, and other workflows stay fail-closed.
