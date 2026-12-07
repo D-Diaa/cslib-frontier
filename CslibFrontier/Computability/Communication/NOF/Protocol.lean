@@ -176,8 +176,9 @@ per-player input maps `emb : ∀ i, Y i → X i` does not increase its public-co
 theorem ecomplexityFun_comap_le {Y : ι → Type*} (ε : ℝ) (f : (∀ i, X i) → Z)
     (emb : ∀ i, Y i → X i) :
     ecomplexityFun ε (fun y => f (fun i => emb i (y i))) ≤ ecomplexityFun ε f :=
-  ViewProtocol.PublicCoin.ecomplexity_reindex_le id (fun _ v j => emb j.val (v j))
-    (fun y i => emb i (y i)) (fun _ _ => rfl) (Set.mapsTo_univ _ _)
+  ViewProtocol.PublicCoin.ecomplexity_reindex_le (view := view (X := X)) (view' := view (X := Y))
+    (ε := ε) (R := fun x z => f x = z) id (fun i (v : View Y i) j => emb j.val (v j))
+    (fun (y : ∀ i, Y i) i => emb i (y i)) (fun _ _ => rfl) (Set.mapsTo_univ _ Set.univ)
 
 end PublicCoin
 

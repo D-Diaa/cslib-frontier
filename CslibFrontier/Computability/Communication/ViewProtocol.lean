@@ -711,10 +711,12 @@ theorem ecomplexityFun_not (view : ∀ i, Ω → V i) (ε : ℝ) (f : Ω → Boo
     intro μ hμ
     let F : ViewProtocol V Bool → ViewProtocol V Bool := fun p => p.bind fun b => .output (!b)
     let μ' : PublicCoin V Bool := μ.map F
-    have hsol : PublicCoin.Solves view μ' ε (fun ω b => !(g ω) = b) Set.univ :=
+    have hsol : PublicCoin.Solves view μ' ε (fun ω b => (!g ω) = b) Set.univ :=
       solves_iff.mpr fun ω _ => by
         rw [errorProb_eq, PMF.errorProb_map]
-        have hAcc : (fun p ω => !(g ω) = (F p).run view ω) = fun p ω => g ω = p.run view ω := by
+        have hAcc :
+            (fun (p : ViewProtocol V Bool) ω => (!g ω) = (F p).run view ω) =
+              fun p ω => g ω = p.run view ω := by
           funext p ω
           simp [F]
         rw [hAcc]

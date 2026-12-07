@@ -167,6 +167,7 @@ import CslibFrontierResults.Entries.ODonnellLowDegreeGranularity
 import CslibFrontierResults.Entries.HananiTutte
 import CslibFrontierResults.Entries.ODonnellMonotoneCoefficient
 import CslibFrontierResults.Entries.VeriPBClique
+import CslibFrontierResults.Entries.CircuitAndCommBulkB30
 import CslibFrontierResults.Entries.SingleMinded
 import CslibFrontierResults.Entries.GraphicalGames
 import CslibFrontierResults.Entries.HashThenPRF

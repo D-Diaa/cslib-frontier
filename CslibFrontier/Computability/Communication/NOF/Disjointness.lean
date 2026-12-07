@@ -450,7 +450,7 @@ private theorem expect_player0_eq_expect_prod {r n m : ℕ} (ψ : (Fin n → Boo
                 corner (eU.symm ⟨(b, v), hq⟩).1 (eU.symm ⟨(b, v), hq⟩).2.val) = (b, v) :=
             congrArg Subtype.val (eU.apply_symm_apply ⟨(b, v), hq⟩)
           have ⟨h1, h2⟩ := Prod.mk.inj heq
-          rw [h1, h2]
+          rw [h2, h1]
         · simp [hq]
       right_inv := fun ⟨y, rest⟩ => by
         refine Prod.ext (funext fun T => funext fun b => ?_) (funext fun ⟨⟨b, v⟩, hq⟩ => ?_)
@@ -518,7 +518,8 @@ private theorem sq_expect_player0_le {r n m d : ℕ} (ψ : (Fin n → Bool) → 
               (fun b => rest ⟨(b.val, corner T b.val),
                 mem_compl.mpr fun hU => (mem_filter.mp hU).2.1 b.property⟩) yT)| ≤
           ((2 : ℝ) ^ #Bad) ^ (2 ^ r) := by
-      rw [Fintype.expect_eq_sum_div_card, abs_div, abs_of_nonneg (Nat.cast_nonneg _)]
+      rw [Fintype.expect_eq_sum_div_card, abs_div,
+        abs_of_nonneg (Nat.cast_nonneg (α := ℝ) (Fintype.card _))]
       refine (div_le_div_of_nonneg_right
         (Finset.abs_sum_le_sum_abs _ _) (Nat.cast_nonneg _)).trans ?_
       rw [← Fintype.expect_eq_sum_div_card]

@@ -35,8 +35,10 @@ example : IsLosslessRankCondenser (foldedWronskianMatrix (2 : ℚ) 3 4) :=
 
 /-- Over `ZMod 5` (characteristic `5`, `N = 4 < 5`), there exists `ω : ZMod 5` whose folded
 Wronskian matrix `foldedWronskianMatrix ω 2 4` is a lossless rank condenser. -/
-example : ∃ ω : ZMod 5, IsLosslessRankCondenser (foldedWronskianMatrix ω 2 4) := by
-  haveI : Fact (Nat.Prime 5) := ⟨by decide⟩
+example :
+    have : Fact (Nat.Prime 5) := ⟨by decide⟩
+    ∃ ω : ZMod 5, IsLosslessRankCondenser (foldedWronskianMatrix ω 2 4) := by
+  have : Fact (Nat.Prime 5) := ⟨by decide⟩
   obtain ⟨ω, hω⟩ := exists_injective_pow_of_finite (F := ZMod 5) (N := 4) (by decide)
   exact ⟨ω, isLosslessRankCondenser_foldedWronskianMatrix hω⟩
 
@@ -54,12 +56,8 @@ example : (foldedWronskianPolyMatrix (2 : ℚ) ![1, Polynomial.X]).det ≠ 0 := 
     intro g hg i
     have h0 := congrArg (fun p : ℚ[X] => p.coeff 0) hg
     have h1 := congrArg (fun p : ℚ[X] => p.coeff 1) hg
-    simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one, Polynomial.coeff_add,
-      Polynomial.coeff_smul, smul_eq_mul, Polynomial.coeff_one_zero, Polynomial.coeff_X_zero,
-      Polynomial.coeff_X_one, Polynomial.coeff_zero, mul_one, mul_zero, add_zero, zero_add] at h0 h1
-    fin_cases i
-    · exact h0
-    · simpa [Polynomial.coeff_one] using h1
+    simp [Fin.sum_univ_two, Polynomial.smul_eq_C_mul] at h0 h1
+    fin_cases i <;> assumption
   refine det_foldedWronskianPolyMatrix_ne_zero (N := 2) (injective_two_pow_of_charZero 2) hli ?_
   intro k
   fin_cases k <;> simp
@@ -76,10 +74,11 @@ example :
   refine span_eval_foldedWronskian_eq (K := RatFunc ℚ) RatFunc.C (t := RatFunc.X) ?_
     (r := 2) (N := 2) (by decide) (injective_two_pow_of_charZero 2) P ?_
   · intro p hp hev
-    have haev : p.aeval (RatFunc.X : RatFunc ℚ) = 0 := by
-      simpa [Polynomial.aeval_def, RatFunc.algebraMap_eq_C] using hev
-    rw [RatFunc.aeval_X_left_eq_algebraMap] at haev
-    exact hp (RatFunc.algebraMap_injective ℚ (haev.trans (map_zero _).symm))
+    have hmap : Polynomial.eval₂ RatFunc.C (RatFunc.X : RatFunc ℚ) p =
+        algebraMap ℚ[X] (RatFunc ℚ) p := by
+      rw [← RatFunc.algebraMap_comp_C, ← RatFunc.algebraMap_X, ← Polynomial.hom_eval₂,
+        Polynomial.eval₂_C_X]
+    exact hp (RatFunc.algebraMap_injective ℚ (hmap.symm.trans (hev.trans (map_zero _).symm)))
   · intro a
     fin_cases a <;> simp [P]
 

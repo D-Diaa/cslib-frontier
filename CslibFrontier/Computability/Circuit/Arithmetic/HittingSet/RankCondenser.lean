@@ -12,6 +12,7 @@ public import Mathlib.Algebra.Polynomial.Degree.Defs
 public import Mathlib.Algebra.Polynomial.Eval.Defs
 public import Mathlib.Data.Matrix.Basic
 public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
+import CslibFrontier.Foundations.Data.Polynomial.CoeffProd
 import Mathlib.Algebra.Polynomial.Degree.Lemmas
 import Mathlib.Algebra.Polynomial.Eval.Subring
 import Mathlib.FieldTheory.Finite.Basic
@@ -124,20 +125,6 @@ private theorem natDegree_lt_of_coeff_eq_zero {p : F[X]} {N : ℕ}
   push Not at hle
   exact Polynomial.leadingCoeff_ne_zero.2 hp (h p.natDegree hle)
 
-private theorem coeff_prod_sum_of_natDegree_le {ι : Type*} (s : Finset ι)
-    (f : ι → F[X]) (d : ι → ℕ) (hf : ∀ i ∈ s, (f i).natDegree ≤ d i) :
-    (∏ i ∈ s, f i).coeff (∑ i ∈ s, d i) = ∏ i ∈ s, (f i).coeff (d i) := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp
-  | insert a s ha ih =>
-    rw [Finset.prod_insert ha, Finset.sum_insert ha, Finset.prod_insert ha]
-    have hdeg_s : (∏ i ∈ s, f i).natDegree ≤ ∑ i ∈ s, d i :=
-      (Polynomial.natDegree_prod_le s f).trans
-        (Finset.sum_le_sum fun i hi => hf i (Finset.mem_insert_of_mem hi))
-    rw [Polynomial.coeff_mul_add_eq_of_natDegree_le (hf a (Finset.mem_insert_self a s)) hdeg_s,
-      ih fun i hi => hf i (Finset.mem_insert_of_mem hi)]
-
 /-! ### Folded Wronskian non-vanishing and rank condensation -/
 
 private theorem linearIndependent_update_sub_smul {m : ℕ} {p : Fin m → F[X]}
@@ -173,13 +160,13 @@ private theorem det_foldedWronskianPolyMatrix_update_sub (ω : F) {m : ℕ} (p :
       (foldedWronskianPolyMatrix ω p).updateCol k fun i =>
         foldedWronskianPolyMatrix ω p i k +
           (-Polynomial.C c) • foldedWronskianPolyMatrix ω p i j := by
-    ext i l
+    refine Matrix.ext fun i l => ?_
     by_cases hlk : l = k
     · subst hlk
       simp only [foldedWronskianPolyMatrix, Matrix.of_apply, Matrix.updateCol_self,
         Function.update_self, Polynomial.sub_comp, Polynomial.smul_eq_C_mul, Polynomial.mul_comp,
         Polynomial.C_comp, smul_eq_mul]
-      ring
+      rw [sub_eq_add_neg, neg_mul]
     · simp [foldedWronskianPolyMatrix, hlk]
   rw [hcol]
   exact Matrix.det_updateCol_add_smul_self _ hjk.symm (-Polynomial.C c)

@@ -40,7 +40,7 @@ example :
   intro t0
   have ht0 : orderOf t0 = 2 := by
     have h2 : t0 ^ 2 = 1 := by decide
-    have h1 : t0 ≠ 1 := by decide
+    have h1 : t0 ≠ 1 := fun h => absurd (congrArg (fun x : GF4.SL2 => x.val 0 1) h) (by decide)
     have hdvd : orderOf t0 ∣ 2 := orderOf_dvd_of_pow_eq_one h2
     have hne1 : orderOf t0 ≠ 1 := fun h => h1 (orderOf_eq_one_iff.mp h)
     have hpos : 0 < orderOf t0 := Nat.pos_of_dvd_of_pos hdvd (by decide)
@@ -62,7 +62,7 @@ example :
   intro g3
   have hg3 : orderOf g3 = 3 := by
     have h3 : g3 ^ 3 = 1 := by decide
-    have h1 : g3 ≠ 1 := by decide
+    have h1 : g3 ≠ 1 := fun h => absurd (congrArg (fun x : GF4.SL2 => x.val 0 1) h) (by decide)
     have hdvd : orderOf g3 ∣ 3 := orderOf_dvd_of_pow_eq_one h3
     have hne1 : orderOf g3 ≠ 1 := fun h => h1 (orderOf_eq_one_iff.mp h)
     have hmem := orderOf_mem_sl2GF4 g3

@@ -84,11 +84,6 @@ variable {n : ℕ}
 
 /-! ### Section 1: Basic `B₂` formula constructors and De Morgan translations -/
 
-/-- Every operation in the full binary basis `fullSignature 2 Bool` has arity at most `2`. -/
-private theorem fullSignature_two_arity_le_two (op : (fullSignature 2 Bool).Op) :
-    (fullSignature 2 Bool).Arity op ≤ 2 := by
-  cases op <;> simp [fullSignature]
-
 private def b2ConOp (c : Bool) : (fullSignature 2 Bool).Op := FullOp.con c
 
 private def b2FnOp (f : (Fin 2 → Bool) → Bool) : (fullSignature 2 Bool).Op := FullOp.fn f
@@ -609,7 +604,7 @@ theorem exists_b2Formula_depthWith_le_four_mul_clog (F : Formula (fullSignature 
   refine (split_induction (p := fun k F => ∃ G : Formula (fullSignature 2 Bool) n,
       (∀ x, G.eval fullInterpretation x = F.eval fullInterpretation x) ∧
       G.depthWith binaryB2Cost ≤ 2 * k)
-    fullSignature_two_arity_le_two
+    (fun op => by cases op <;> simp [fullSignature])
     (fun _ F hF => (exists_b2_depthWith_eq_zero F hF).imp fun _ ⟨hG, hd⟩ => ⟨hG, by omega⟩)
     (fun k G C ⟨G', hG', hGd⟩ hC => ?_) F).imp fun _ ⟨hG, hd⟩ => ⟨hG, by omega⟩
   obtain ⟨C₁, hC₁, hC₁d⟩ := hC (b2Const true) (leafSize_b2Const _)
@@ -683,7 +678,7 @@ theorem mem_FormulaPolyB2_iff_exists_formulas_size {L : Language Bool} :
   · rintro ⟨F, p, hp, hF⟩
     refine (hp.add (.const 1)).mono_of_le fun n => ?_
     have hls : (F n).leafSize ≤ (F n).size + 1 := by
-      simpa using (F n).leafSize_le fullSignature_two_arity_le_two
+      simpa using (F n).leafSize_le (fun op => by cases op <;> simp [fullSignature])
     exact (b2FormulaSize_le (hF n).2).trans (hls.trans (Nat.add_le_add_right (hF n).1 1))
 
 /-! ### Section 4: Exact `PARITY` separation (`n` vs. `n ^ 2` leaves, `k` vs. `2 * k` depth) -/

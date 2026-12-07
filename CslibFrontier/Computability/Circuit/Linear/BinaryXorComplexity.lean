@@ -15,6 +15,7 @@ public import Mathlib.Data.Matrix.Mul
 public import Mathlib.Data.ZMod.Basic
 import CslibFrontier.Computability.Circuit.Program
 import CslibFrontier.Computability.Circuit.WireNumber
+import CslibFrontier.Foundations.Data.ZMod.Two
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Data.Finset.Card
 import Mathlib.Data.Fintype.BigOperators
@@ -41,8 +42,6 @@ public section
 open Finset Matrix Cslib.Circuits
 namespace Cslib.Circuits.Linear
 
-private theorem zmod2_cases (a : ZMod 2) : a = 0 ∨ a = 1 := by
-  fin_cases a <;> [exact Or.inl rfl; exact Or.inr rfl]
 private theorem wire_lastCases_last {n g : ℕ} {α : Type*} (a : α) (f : Wire n g → α) :
     Wire.lastCases a f (.gate (Fin.last g)) = a := by simp only [Wire.lastCases, Fin.lastCases_last]
 private theorem wire_lastCases_castSucc {n g : ℕ} {α : Type*} (a : α) (f : Wire n g → α)
@@ -52,37 +51,6 @@ private theorem wire_lastCases_castSucc {n g : ℕ} {α : Type*} (a : α) (f : W
 private theorem sum_toList_map {α : Type} (S : Finset α) (f : α → ZMod 2) :
     (S.toList.map f).sum = ∑ a ∈ S, f a := by
   rw [← Multiset.sum_coe, ← Multiset.map_coe, Finset.coe_toList]; rfl
-
-private theorem card_multiaryGates_gate_of_lt {σ : Signature} {n g : ℕ}
-    (p : Program σ n g) (line : Line σ n g) (h : ¬ 2 ≤ σ.Arity line.op) :
-    (p.gate line).multiaryGates.card = p.multiaryGates.card := by
-  have heq : (p.gate line).multiaryGates = p.multiaryGates.map Fin.castSuccEmb := by
-    ext k
-    refine Fin.lastCases ?_ (fun j => ?_) k
-    · simp only [Program.mem_multiaryGates, Program.lines_gate_last, Line.mapWires_op,
-        Finset.mem_map, Fin.castSuccEmb_apply, Fin.castSucc_ne_last, and_false, exists_false,
-        iff_false]
-      exact h
-    · simp only [Program.mem_multiaryGates, Program.lines_gate_castSucc, Line.mapWires_op,
-        Finset.mem_map, Fin.castSuccEmb_apply, Fin.castSucc_inj, exists_eq_right]
-  rw [heq, Finset.card_map]
-
-private theorem card_multiaryGates_gate_of_le {σ : Signature} {n g : ℕ}
-    (p : Program σ n g) (line : Line σ n g) (h : 2 ≤ σ.Arity line.op) :
-    (p.gate line).multiaryGates.card = p.multiaryGates.card + 1 := by
-  have heq : (p.gate line).multiaryGates =
-      insert (Fin.last g) (p.multiaryGates.map Fin.castSuccEmb) := by
-    ext k
-    refine Fin.lastCases ?_ (fun j => ?_) k
-    · simp only [Program.mem_multiaryGates, Program.lines_gate_last, Line.mapWires_op,
-        Finset.mem_insert, true_or, iff_true]
-      exact h
-    · simp only [Program.mem_multiaryGates, Program.lines_gate_castSucc, Line.mapWires_op,
-        Finset.mem_insert, Fin.castSucc_ne_last, Finset.mem_map, Fin.castSuccEmb_apply,
-        Fin.castSucc_inj, exists_eq_right, false_or]
-  rw [heq, Finset.card_insert_of_notMem (by
-    simp only [Finset.mem_map, Fin.castSuccEmb_apply, Fin.castSucc_ne_last, and_false,
-      exists_false, not_false_eq_true]), Finset.card_map]
 
 /-! ### Section 1: Pure Binary XOR Chains over `ZMod 2` -/
 
@@ -157,7 +125,7 @@ private theorem toProgram_multiaryGates_card {n s : ℕ} (c : XorChain n s) :
     c.toProgram.multiaryGates.card = s := by
   induction c with
   | empty => rw [Finset.card_eq_zero, Finset.eq_empty_iff_forall_notMem]; exact fun k => k.elim0
-  | xor _ _ _ ih => rw [toProgram, card_multiaryGates_gate_of_le _ _ le_rfl, ih]
+  | xor _ _ _ ih => rw [toProgram, Program.card_multiaryGates_gate_of_le _ _ le_rfl, ih]
 private theorem trace_toProgram {n s : ℕ} (c : XorChain n s) (x : Fin n → ZMod 2) (w : Wire n s) :
     c.toProgram.trace (affineInterpretation (ZMod 2)) x w = c.wireVec w ⬝ᵥ x := by
   induction c with
@@ -487,9 +455,9 @@ private theorem affine_gate_eq_xor_of_not_repr {n g : ℕ}
   have hv2 : affineWireVec (p.gate ⟨⟨2, a, b⟩, ws⟩) (.gate (Fin.last g)) =
       a 0 • affineWireVec p (ws 0) + a 1 • affineWireVec p (ws 1) := by
     simp only [affineWireVec_gate_last, Fin.sum_univ_two]
-  have ha0 : a 0 = 1 := (zmod2_cases (a 0)).resolve_left fun h0 =>
+  have ha0 : a 0 = 1 := (ZMod.eq_zero_or_one (a 0)).resolve_left fun h0 =>
     hnot_smul (a 1) (ws 1) (by rwa [h0, zero_smul, zero_add] at hv2)
-  have ha1 : a 1 = 1 := (zmod2_cases (a 1)).resolve_left fun h0 =>
+  have ha1 : a 1 = 1 := (ZMod.eq_zero_or_one (a 1)).resolve_left fun h0 =>
     hnot_smul (a 0) (ws 0) (by rwa [h0, zero_smul, add_zero] at hv2)
   rw [ha0, ha1, one_smul, one_smul] at hv2
   exact ⟨le_rfl, ws 0, ws 1, hv2⟩
@@ -522,9 +490,9 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
     let v := affineWireVec (p.gate line) (.gate (Fin.last g))
     have hmult_le : p.multiaryGates.card ≤ (p.gate line).multiaryGates.card := by
       by_cases h2 : 2 ≤ (affineSignature (ZMod 2)).Arity line.op
-      · rw [card_multiaryGates_gate_of_le p line h2]
+      · rw [Program.card_multiaryGates_gate_of_le p line h2]
         exact Nat.le_succ _
-      · rw [card_multiaryGates_gate_of_lt p line h2]
+      · rw [Program.card_multiaryGates_gate_of_lt p line h2]
     have hgate_le : p.multiaryGates.card ≤ g :=
       (Finset.card_le_univ _).trans_eq (Fintype.card_fin g)
     have hzero_iff (hv0 : v ≠ 0) :
@@ -558,7 +526,7 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
         iff_of_false (by simp only [reduceCtorEq, not_false_eq_true]) hv0,
         fun _ h => Option.some.inj h ▸ hu⟩
       have hnot_smul (c : ZMod 2) (u : Wire n g) (h : v = c • affineWireVec p u) : False := by
-        rcases zmod2_cases c with rfl | rfl
+        rcases ZMod.eq_zero_or_one c with rfl | rfl
         · exact hv0 (by rwa [zero_smul] at h)
         · rw [one_smul] at h
           cases hr : rep u with
@@ -575,7 +543,7 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
         | some u₁ =>
           exact ⟨s + 1, ch.xor u₀ u₁,
             Wire.lastCases (some (.gate (Fin.last s))) (fun w' => (rep w').map Wire.castSucc),
-            by rw [card_multiaryGates_gate_of_le p _ h2]; omega,
+            by rw [Program.card_multiaryGates_gate_of_le p _ h2]; omega,
             by simp only [hzero_iff hv0]; omega,
             fun w => Wire.lastCases
               (by simp only [wire_lastCases_last, reduceCtorEq, false_iff]; exact hv0)
@@ -613,7 +581,7 @@ private theorem exists_foldAdd_program {m g : ℕ} (p : Program (affineSignature
       obtain ⟨d, p', acc, hfan', hmult', hpres', hout'⟩ := ih
       let line : Line (affineSignature (ZMod 2)) m (g + d) := ⟨⟨2, ![1, 1], 0⟩, ![w.castAdd d, acc]⟩
       refine ⟨d + 1, p'.gate line, .gate (Fin.last (g + d)), ⟨hfan', le_rfl⟩,
-        by rw [card_multiaryGates_gate_of_le p' line le_rfl, hmult']
+        by rw [Program.card_multiaryGates_gate_of_le p' line le_rfl, hmult']
            simp only [List.length_cons]; omega,
         fun y u => by rw [show u.castAdd (d + 1) = (u.castAdd d).castSucc by cases u <;> rfl,
           Program.trace_gate_castSucc, hpres'],
@@ -665,7 +633,7 @@ theorem exists_xorChain_eq_xorChainComplexity {m n : ℕ} (M : Matrix (Fin m) (F
               Wire.input) = S.toList.map x from List.map_congr_left fun a _ =>
               Program.trace_input p _ x a, sum_toList_map, Matrix.mulVec, dotProduct,
             Finset.sum_filter]
-          exact Finset.sum_congr rfl fun a _ => by rcases zmod2_cases (M j a) with h | h <;>
+          exact Finset.sum_congr rfl fun a _ => by rcases ZMod.eq_zero_or_one (M j a) with h | h <;>
             simp only [h, ne_eq, not_true_eq_false, one_ne_zero, not_false_eq_true, ↓reduceIte,
               zero_mul, one_mul]⟩
       · obtain ⟨w, hw⟩ := hrows j hjI; exact ⟨w.castAdd d, fun x => (hpres' x w).trans (hw x)⟩
@@ -719,7 +687,7 @@ theorem exists_affineCircuit_eq_xorChainComplexity {m n : ℕ}
       if h : M i = 0 then .gate (Fin.last s) else (Classical.choose (hch i h)).castSucc⟩,
       ⟨ch.toProgram_fanInAtMost, Nat.zero_le 2⟩, fun x => funext fun i => ?_, by
         simp only [Circuit.multiarySize]
-        rw [card_multiaryGates_gate_of_lt ch.toProgram zl (Nat.not_le.mpr Nat.zero_lt_two),
+        rw [Program.card_multiaryGates_gate_of_lt ch.toProgram zl (Nat.not_le.mpr Nat.zero_lt_two),
           ch.toProgram_multiaryGates_card], by simp only [zeroRowPenalty_eq_one hz]⟩
     simp only [Circuit.eval, Function.comp_apply, Matrix.mulVec]; by_cases h0 : M i = 0
     · simp only [h0, ↓reduceDIte, zero_dotProduct]; dsimp only [s]; rw [Program.trace_gate_last]
@@ -806,7 +774,7 @@ private theorem zeroGateProg_spec {n g : ℕ} (c : XorChain n g) (j : Fin g)
     · simp only [zeroGateProg, Fin.lastCases_last]
       exact ⟨prev.toProgram_fanInAtMost, Nat.zero_le 2⟩
     · simp only [zeroGateProg, Fin.lastCases_last]
-      rw [card_multiaryGates_gate_of_lt _ _ (Nat.not_le.mpr Nat.zero_lt_two),
+      rw [Program.card_multiaryGates_gate_of_lt _ _ (Nat.not_le.mpr Nat.zero_lt_two),
         prev.toProgram_multiaryGates_card]
     · intro x w
       refine Wire.lastCases ?_ (fun w' => ?_) w
@@ -830,7 +798,7 @@ private theorem zeroGateProg_spec {n g : ℕ} (c : XorChain n g) (j : Fin g)
       · simp only [zeroGateProg, Fin.lastCases_castSucc]
         exact ⟨hf, le_rfl⟩
       · simp only [zeroGateProg, Fin.lastCases_castSucc]
-        rw [card_multiaryGates_gate_of_le _ _ le_rfl]
+        rw [Program.card_multiaryGates_gate_of_le _ _ le_rfl]
         omega
       · intro x w
         refine Wire.lastCases ?_ (fun w' => ?_) w
@@ -905,7 +873,7 @@ private theorem exists_transpose_program {m n s : ℕ} {M : Matrix (Fin m) (Fin 
         simp only [Program.trace_gate_last, zl, affineInterpretation, Fin.sum_univ_zero, add_zero],
       ?_, fun _ v hv => absurd hv (not_le_of_gt v.toNat_lt)⟩
     rw [filter_eq_empty_iff.mpr fun v _ h => not_le_of_gt v.toNat_lt h, sum_empty,
-      card_multiaryGates_gate_of_lt Program.empty zl (Nat.not_le.mpr Nat.zero_lt_two),
+      Program.card_multiaryGates_gate_of_lt Program.empty zl (Nat.not_le.mpr Nat.zero_lt_two),
       card_eq_zero, eq_empty_iff_forall_notMem]
     exact fun k => k.elim0
   | succ r ih =>

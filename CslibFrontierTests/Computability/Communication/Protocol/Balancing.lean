@@ -48,7 +48,7 @@ example :
   have hle : Protocol.minLeafCount R Set.univ Set.univ ≤ (sampleProtocol.leafCount : ℕ∞) :=
     Protocol.minLeafCount_le_leafCount (fun _ _ _ _ => rfl)
   have hfin : Protocol.minLeafCount R Set.univ Set.univ ≠ ⊤ :=
-    ne_top_of_le_ne_top (ENat.coe_ne_top _) hle
+    ne_top_of_le_ne_top (ENat.natCast_ne_top _) hle
   exact Protocol.ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount hfin
 
 end CslibFrontierTests.Computability.Communication.Protocol.Balancing
