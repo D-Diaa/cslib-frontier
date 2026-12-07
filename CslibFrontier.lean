@@ -10790,6 +10790,7 @@ public import CslibFrontier.Computability.Circuit.SumOfTerms.Coverage
 public import CslibFrontier.Logics.FirstOrder.Interpretation.Tuple
 public import CslibFrontier.Computability.Complexity.Problems.MonotoneCircuitValue.Completeness
 public import CslibFrontier.Foundations.Algebra.BigOperators.Fin
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.NIZKConcrete
 public import CslibFrontier.Crypto.Computational.TreeSignature.Security
 public import CslibFrontier.Computability.Complexity.FineGrained.Sparsification
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.CoinTossing
@@ -12025,6 +12026,7 @@ public import CslibFrontier.Computability.Circuit.Monotone.Clique.Asymptotic
 public import CslibFrontier.Computability.MCSP.FormulaMagnification.StretchedExponential
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.Restore
 public import CslibFrontier.Foundations.Data.Nat.Bits.Halving
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.RandomOracleConcrete
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Universal.Decode
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.Computable.Defs
 public import CslibFrontier.Computability.Circuit.Boolean.ElementDistinctness.VolumeToSize
