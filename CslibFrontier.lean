@@ -8064,6 +8064,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.MassProduction.OracleI
 public import CslibFrontier.Computability.Circuit.Boolean.Unbounded.BazziRazborovDNF
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.CoinTape.QueryBounds
 public import CslibFrontier.Computability.Complexity.FineGrained.ContractionCircuitCounting
+public import CslibFrontier.Crypto.Computational.CramerShoup.ProjectiveHash.Concrete
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ChainedHash
 public import CslibFrontier.Foundations.Data.Finset.Markov
 public import CslibFrontier.Computability.Circuit.Boolean.Yablonskii
