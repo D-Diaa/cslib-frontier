@@ -154,6 +154,7 @@ public import CslibFrontier.Computability.Probabilistic.Oracle.Time
 public import CslibFrontier.Computability.WordRAM.ListArray
 public import CslibFrontier.Foundations.Data.BitString.DeltaMatroid.Operations
 public import CslibFrontier.Computability.Circuit.Arithmetic.Dictionary
+public import CslibFrontier.Foundations.BooleanAnalysis.ParityLaw
 public import CslibFrontier.Foundations.Data.Finset.Quotient
 public import CslibFrontier.Logics.FirstOrder.Ordered.Basic
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSymmetricAE
@@ -2431,6 +2432,7 @@ public import CslibFrontier.Foundations.Data.MvPolynomial.Bihomogeneous
 public import CslibFrontier.Logics.Propositional.Algebraic.IPS.ExtendedFrege
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.One9992
 public import CslibFrontier.Computability.PolyTime.CSP.Edge.Solver.Initialization
+public import CslibFrontier.Foundations.Data.Code.MacWilliams
 public import CslibFrontier.Crypto.Protocols.ProxySignature.Concrete
 public import CslibFrontier.Computability.Circuit.Arithmetic.VandermondeDictionary.CertifiedSources
 public import CslibFrontier.Logics.Propositional.CSP.Edge.Walk.Boundary
@@ -4772,6 +4774,7 @@ public import CslibFrontier.Computability.QueryComplexity.Quantum.AmbainisAdvers
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctProg
 public import CslibFrontier.Foundations.LinearAlgebra.GramVectors
 public import CslibFrontier.Logics.Propositional.Resolution.TseitinExpander
+public import CslibFrontier.Foundations.Data.Code.ZeroSumSubsets
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Accounts
 public import CslibFrontier.Probability.TalagrandConvexDistance
 public import CslibFrontier.Foundations.Geometry.Polygonal.Noncrossing
@@ -7685,6 +7688,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputa
 public import CslibFrontier.Foundations.Analysis.SpecificLimits.DescFactorial
 public import CslibFrontier.Crypto.Primitives.BlockCipher.CBCMAC
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Callable.Exec
+public import CslibFrontier.Probability.FoldValue
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.UnlinkabilityPolyTime.Encoding
 public import CslibFrontier.Computability.PolyTime.BooleanAnalysis.BoundedIncidenceSemantics
 public import CslibFrontier.Computability.Circuit.Boolean.DeterministicDecomposableArithmetic
