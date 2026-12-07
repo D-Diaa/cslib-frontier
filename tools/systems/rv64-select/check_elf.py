@@ -61,7 +61,7 @@ def main() -> None:
 
 open Cslib.RISCV.RV64I
 
-private def loadedMemory : InstructionMemory := fun address =>
+private def loadedMemory : ByteMemory := fun address =>
   if 0x{entry:x} ≤ address.toNat then
     ([{words}] : List (BitVec 8))[address.toNat - 0x{entry:x}]?
   else none

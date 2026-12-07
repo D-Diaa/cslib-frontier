@@ -45,7 +45,7 @@ namespace Cslib.RISCV.RV64I.Select
     0x53, 0x00, 0x33, 0x45, 0x66, 0x00, 0x67, 0x80, 0x00, 0x00]
 
 /-- Map the executable text at its linked address; other addresses are unmapped. -/
-@[expose] def memory : InstructionMemory := fun address =>
+@[expose] def memory : ByteMemory := fun address =>
   if 0x10000 ≤ address.toNat then bytes[address.toNat - 0x10000]? else none
 
 /-- Entry state with a secret selector bit and words and an arbitrary public return address. -/

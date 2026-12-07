@@ -8619,6 +8619,7 @@ public import CslibFrontier.Probability.Spread.Duality
 public import CslibFrontier.Computability.Complexity.Gradel
 public import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 public import CslibFrontier.Computability.Circuit.Depth
+public import CslibFrontier.Computability.Machines.RISCV.RV64I.Memory
 public import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.Reduction.CoinTape
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.FixedPrime.NumericBounds
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.Scan
