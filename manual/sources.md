@@ -6527,7 +6527,7 @@ The manual attributes only the uniform bound `C(n, s)` for `s` allowed intersect
 Alexander A. Razborov.
 "On Submodular Complexity Measures."
 In Mike Paterson, ed., *Boolean Function Complexity*, London Mathematical Society Lecture Note Series 169, 76–83, Cambridge University Press, 1992 (bibliography key `Razborov1992Submodular`). https://doi.org/10.1017/CBO9780511526633.007 . Bibliographic metadata checked via DOI/catalogue records on 2026-12-07 UTC; the full proceedings text was not inspected locally, so internal theorem locators remain unverified (cross-referenced with [jukna2012](#jukna2012)).
-Cited in [SubmodularBarrier.lean](../CslibFrontier/Computability/Circuit/Boolean/FormalComplexityMeasure/SubmodularBarrier.lean) for the `4 n` upper bound on every submodular formal complexity measure (`RealFormalComplexityMeasure.measure_le_four_mul` and `FormalComplexityMeasure.measure_le_four_mul`).
+Cited in [SubmodularBarrier.lean](../CslibFrontier/Computability/Circuit/Boolean/FormalComplexityMeasure/SubmodularBarrier.lean) for the `4 n` upper bound on every submodular formal complexity measure (`RealFormalComplexityMeasure.measure_le_four_mul` and `FormalComplexityMeasure.measure_le_four_mul`), and in [RankLowerBound.lean](../CslibFrontier/Computability/Circuit/SpanProgram/RankLowerBound.lean).
 
 <a id="razborovrudich1997"></a>
 ## razborovrudich1997
@@ -7993,3 +7993,71 @@ Michael Sipser and Daniel A. Spielman.
 *IEEE Transactions on Information Theory* 42(6):1710-1722, 1996.
 Section VI (Lemma 15, pp. 1715-1716) provides the local-to-global distance formula.
 The formalization marks two-code, asymmetric, arbitrary-alphabet, and finite-ring extensions as original adaptations.
+
+<a id="amanomaruoka2005"></a>
+## amanomaruoka2005
+
+Kazuyuki Amano and Akira Maruoka.
+"A Superpolynomial Lower Bound for a Circuit Computing the CLIQUE Function with At Most (1/6) log log n Negation Gates."
+*SIAM Journal on Computing* 35(1), 201–216, 2005 (preliminary version in MFCS 1998, LNCS 1450, pp. 399–408; bibliography key `AmanoMaruoka2005`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [SparseNegationFusion.lean](../CslibFrontier/Computability/Circuit/Fusion/SparseNegationFusion.lean).
+
+<a id="dixonmortimer1996"></a>
+## dixonmortimer1996
+
+John D. Dixon and Brian Mortimer.
+*Permutation Groups*.
+Graduate Texts in Mathematics 163, Springer, New York, 1996 (bibliography key `DixonMortimer1996`). https://doi.org/10.1007/978-1-4612-0731-3 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [SupportTheorem.lean](../CslibFrontier/Computability/Circuit/Boolean/SymmetricCircuit/SupportTheorem.lean) for Bochert's bound and small-index subgroup structure in symmetric groups.
+
+<a id="gal2001"></a>
+## gal2001
+
+Anna Gál.
+"A Characterization of Span Program Size and Improved Lower Bounds for Monotone Span Programs."
+*Computational Complexity* 10(4), 277–296, 2001 (bibliography key `Gal2001`). https://doi.org/10.1007/s000370100001 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [RankLowerBound.lean](../CslibFrontier/Computability/Circuit/SpanProgram/RankLowerBound.lean) and [EqualityLifting.lean](../CslibFrontier/Computability/Circuit/SpanProgram/EqualityLifting.lean).
+
+<a id="guomalkinoliveirarosen2015"></a>
+## guomalkinoliveirarosen2015
+
+Siyao Guo, Tal Malkin, Igor C. Oliveira and Alon Rosen.
+"The Power of Negations in Cryptography."
+*Theory of Cryptography (TCC 2015), Part I*, Lecture Notes in Computer Science 9014, 36–65, 2015 (bibliography key `GuoMalkinOliveiraRosen2015`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [SparseNegationFusion.lean](../CslibFrontier/Computability/Circuit/Fusion/SparseNegationFusion.lean).
+
+<a id="karchmerwigderson1993"></a>
+## karchmerwigderson1993
+
+Mauricio Karchmer and Avi Wigderson.
+"On Span Programs."
+*Proceedings of the Eighth Annual Structure in Complexity Theory Conference*, 102–111, IEEE Computer Society, 1993 (bibliography key `KarchmerWigderson1993`). https://doi.org/10.1109/SCT.1993.336536 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [RankLowerBound.lean](../CslibFrontier/Computability/Circuit/SpanProgram/RankLowerBound.lean).
+
+<a id="korothsarma2017"></a>
+## korothsarma2017
+
+Sajin Koroth and Jayalal Sarma.
+"Depth Lower Bounds against Circuits with Sparse Orientation."
+*Fundamenta Informaticae* 152(2), 123–144, 2017 (preliminary version in COCOON 2014; bibliography key `KorothSarma2017`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [SparseNegationFusion.lean](../CslibFrontier/Computability/Circuit/Fusion/SparseNegationFusion.lean).
+
+<a id="razborov1990"></a>
+## razborov1990
+
+Alexander A. Razborov.
+"Applications of Matrix Methods to the Theory of Lower Bounds in Computational Complexity."
+*Combinatorica* 10(1), 81–93, 1990 (bibliography key `Razborov1990`). https://doi.org/10.1007/BF02122698 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [RankLowerBound.lean](../CslibFrontier/Computability/Circuit/SpanProgram/RankLowerBound.lean).
+
+<a id="sungtanaka2003"></a>
+## sungtanaka2003
+
+Shao Chin Sung and Keisuke Tanaka.
+"Limiting Negations in Bounded-Depth Circuits: An Extension of Markov's Theorem."
+*Algorithms and Computation (ISAAC 2003)*, Lecture Notes in Computer Science 2906, 108–116, 2003 (journal version in Information Processing Letters, 2004; bibliography key `SungTanaka2003`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [SparseNegationFusion.lean](../CslibFrontier/Computability/Circuit/Fusion/SparseNegationFusion.lean).
