@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.Collapse
+import CslibFrontier.Computability.Complexity.Classes.Oracle.Diagonal
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Lowness
 import CslibFrontier.Computability.Complexity.Classes.Oracle.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.Space.Closure
@@ -283,45 +284,10 @@ private theorem exists_oracle :
     ∃ B : Set (List Bool), ∀ cand : Candidate, ∃ n,
       ¬((∃ w : List Bool, w.length = cand.certPoly.eval n ∧
           OracleComp.interpret (m := Id) (languageOracle B) (cand.acceptProg n w) = true) ↔
-        ¬∃ v ∈ B, v.length = n) := by
-  classical
-  rcases isEmpty_or_nonempty Candidate with _ | _
-  · exact ⟨∅, isEmptyElim⟩
-  obtain ⟨e, he⟩ := exists_surjective_nat Candidate
-  let Data := { p : ℕ × Set (List Bool) // ∀ w ∈ p.2, w.length ≤ p.1 }
-  have hstep (k : ℕ) (p : Data) := stage (e k) p.val.2 p.val.1 p.property
-  let seq : ℕ → Data := Nat.rec ⟨(0, ∅), fun _ hw => False.elim hw⟩ fun k p =>
-    ⟨((hstep k p).choose, (hstep k p).choose_spec.choose),
-      (hstep k p).choose_spec.choose_spec.2.2.1⟩
-  have hmono (k : ℕ) : (seq k).val.1 < (seq (k + 1)).val.1 ∧
-      (seq k).val.2 ⊆ (seq (k + 1)).val.2 ∧
-      (∀ w ∈ (seq (k + 1)).val.2, w.length ≤ (seq k).val.1 → w ∈ (seq k).val.2) := by
-    obtain ⟨h₁, h₂, -, h₄, -⟩ := (hstep k (seq k)).choose_spec.choose_spec
-    exact ⟨h₁, h₂, h₄⟩
-  have hbound_mono : StrictMono fun k => (seq k).val.1 :=
-    strictMono_nat_of_lt_succ fun k => (hmono k).1
-  have hsub (k j : ℕ) (hkj : k ≤ j) : (seq k).val.2 ⊆ (seq j).val.2 := by
-    induction j, hkj using Nat.le_induction with
-    | base => exact Set.Subset.rfl
-    | succ j _ ih => exact ih.trans (hmono j).2.1
-  have hpres (k j : ℕ) (hkj : k ≤ j) (w : List Bool) (hwj : w ∈ (seq j).val.2)
-      (hwm : w.length ≤ (seq k).val.1) : w ∈ (seq k).val.2 := by
-    induction j, hkj using Nat.le_induction with
-    | base => exact hwj
-    | succ j hkj ih =>
-      exact ih ((hmono j).2.2 w hwj (hwm.trans (hbound_mono.monotone hkj)))
-  let B : Set (List Bool) := { w | ∃ k, w ∈ (seq k).val.2 }
-  refine ⟨B, fun cand => ?_⟩
-  obtain ⟨k, rfl⟩ := he cand
-  obtain ⟨-, -, -, -, n, hn⟩ := (hstep k (seq k)).choose_spec.choose_spec
-  refine ⟨n, hn B fun w hwm => ?_⟩
-  constructor
-  · rintro ⟨j, hwj⟩
-    rcases le_total j (k + 1) with hjk | hkj
-    · exact hsub j (k + 1) hjk hwj
-    · exact hpres (k + 1) j hkj w hwj hwm
-  · intro hw
-    exact ⟨k + 1, hw⟩
+        ¬∃ v ∈ B, v.length = n) :=
+  exists_oracle_of_stage _ fun cand S m hS => by
+    obtain ⟨m', S', h1, h2, h3, h4, n, hn⟩ := stage cand S m hS
+    exact ⟨m', S', h1, h2, h3, h4, fun B hB => ⟨n, hn B hB⟩⟩
 
 end CoNPDiagonal
 

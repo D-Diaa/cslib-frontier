@@ -44,6 +44,7 @@ result uses `Cslib.BitString.exists_length_eq_notMem` from the binary-word API.
 
 * `Cslib.Complexity.exists_oracle_diagonal_of_blocks`: one assembly of blocks defeats every family
   that an adversary can defeat one length at a time.
+* `Cslib.Complexity.exists_oracle_of_stage`: stage-by-stage monotone length-bounded diagonalization.
 * `Cslib.Complexity.exists_oracle_diagonal`: one oracle defeats every query-bounded family.
 
 ## References
@@ -189,5 +190,51 @@ theorem exists_oracle_diagonal {ι : Type} [Countable ι]
   refine ⟨oracle b, fun i => (hb i).imp fun n hn h => hn (h.trans ?_)⟩
   exact ⟨fun ⟨w, hw, hl⟩ => ⟨w, hl ▸ hw, hl⟩,
     fun ⟨w, hw, hl⟩ => ⟨w, show w ∈ b w.length from hl.symm ▸ hw, hl⟩⟩
+
+/-- **Stage-by-stage oracle diagonalization.** Given a countable family of properties `P i` on
+oracle languages, if every length-bounded stage `(m, S)` extends to `(m', S')` with `m < m'`,
+`S ⊆ S'`, no new words of length `≤ m`, and `P i B` forced whenever `B` agrees with `S'` up to
+length `m'`, then there exists an oracle language `A` satisfying `P i A` for every `i`. -/
+theorem exists_oracle_of_stage {ι : Type*} [Countable ι]
+    (P : ι → Set (List Bool) → Prop)
+    (hstage : ∀ (i : ι) (S : Set (List Bool)) (m : ℕ), (∀ w ∈ S, w.length ≤ m) →
+      ∃ (m' : ℕ) (S' : Set (List Bool)), m < m' ∧ S ⊆ S' ∧ (∀ w ∈ S', w.length ≤ m') ∧
+        (∀ w ∈ S', w.length ≤ m → w ∈ S) ∧
+        ∀ B : Set (List Bool), (∀ w, w.length ≤ m' → (w ∈ B ↔ w ∈ S')) → P i B) :
+    ∃ A : Set (List Bool), ∀ i : ι, P i A := by
+  classical
+  rcases isEmpty_or_nonempty ι with _ | _
+  · exact ⟨∅, isEmptyElim⟩
+  obtain ⟨e, he⟩ := exists_surjective_nat ι
+  let Data := {p : ℕ × Set (List Bool) // ∀ w ∈ p.2, w.length ≤ p.1}
+  have hstep (k : ℕ) (p : Data) := hstage (e k) p.val.2 p.val.1 p.property
+  let seq : ℕ → Data := Nat.rec ⟨(0, ∅), fun _ hw => False.elim hw⟩ fun k p =>
+    ⟨((hstep k p).choose, (hstep k p).choose_spec.choose),
+      (hstep k p).choose_spec.choose_spec.2.2.1⟩
+  have hmono (k : ℕ) : (seq k).val.1 < (seq (k + 1)).val.1 ∧
+      (seq k).val.2 ⊆ (seq (k + 1)).val.2 ∧
+      (∀ w ∈ (seq (k + 1)).val.2, w.length ≤ (seq k).val.1 → w ∈ (seq k).val.2) := by
+    obtain ⟨h₁, h₂, -, h₄, -⟩ := (hstep k (seq k)).choose_spec.choose_spec
+    exact ⟨h₁, h₂, h₄⟩
+  have hbound_mono : StrictMono fun k => (seq k).val.1 :=
+    strictMono_nat_of_lt_succ fun k => (hmono k).1
+  have hsub (k j : ℕ) (hkj : k ≤ j) : (seq k).val.2 ⊆ (seq j).val.2 := by
+    induction j, hkj using Nat.le_induction with
+    | base => exact Set.Subset.rfl
+    | succ j _ ih => exact ih.trans (hmono j).2.1
+  have hpres (k j : ℕ) (hkj : k ≤ j) (w : List Bool) (hwj : w ∈ (seq j).val.2)
+      (hwm : w.length ≤ (seq k).val.1) : w ∈ (seq k).val.2 := by
+    induction j, hkj using Nat.le_induction with
+    | base => exact hwj
+    | succ j hkj ih =>
+      exact ih ((hmono j).2.2 w hwj (hwm.trans (hbound_mono.monotone hkj)))
+  refine ⟨{w | ∃ k, w ∈ (seq k).val.2}, fun i => ?_⟩
+  obtain ⟨k, rfl⟩ := he i
+  obtain ⟨-, -, -, -, hP⟩ := (hstep k (seq k)).choose_spec.choose_spec
+  refine hP _ fun w hwm => ⟨?_, fun hw => ⟨k + 1, hw⟩⟩
+  rintro ⟨j, hwj⟩
+  rcases le_total j (k + 1) with hjk | hkj
+  · exact hsub j (k + 1) hjk hwj
+  · exact hpres (k + 1) j hkj w hwj hwm
 
 end Cslib.Complexity
