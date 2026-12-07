@@ -9756,6 +9756,7 @@ public import CslibFrontier.Algorithms.WordRAM.AKS.PerfectPower
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.ShannonCapacity
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Gaussian.PairBound.CertData7
 public import CslibFrontier.Crypto.Computational.OneWay.LengthPreserving
+public import CslibFrontier.Languages.Electrical.DeviceModels.Discharge
 public import CslibFrontier.Computability.Complexity.Classes.ZPP
 public import CslibFrontier.GameTheory.Strategic.RegretMatching
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Text
