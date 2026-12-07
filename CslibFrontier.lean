@@ -10992,6 +10992,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Wo
 public import CslibFrontier.Crypto.Protocols.SecretSharing.BenalohLeichter
 public import CslibFrontier.Algorithms.WordRAM.Hungarian.Instance
 public import CslibFrontier.Computability.PropertyTesting.Distribution.ClosenessFlattening
+public import CslibFrontier.Logics.Propositional.Algebraic.SumOfSquares.SheraliAdams
 public import CslibFrontier.Computability.CostedIR.Widths
 public import CslibFrontier.Logics.SecondOrder.Horn.BoundedTreewidth
 public import CslibFrontier.Computability.Complexity.Problems.QuantifiedSAT.Evaluation
