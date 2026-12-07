@@ -749,7 +749,7 @@ theorem re_inner_realAcceptOp_realEncode (V : UniformUnitaryOracleVerifierFamily
     RCLike.re (inner ℂ (realEncode ψ) (realAcceptOp V U x (realEncode ψ))) =
       V.acceptProb U x ψ := by
   rw [re_inner_realAcceptOp, embedState_realWitnessEmb_realEncode,
-    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval _,
+    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval_realEncode _,
     show accepting ((V.description x.length).width + 1) =
       univ.filter (fun z : Fin ((V.description x.length).width + 1) → Bool =>
         Fin.init z ∈ accepting (V.description x.length).width) from
@@ -852,8 +852,8 @@ theorem re_inner_realAcceptOp_le (V : UniformUnitaryOracleVerifierFamily)
     ring
   rw [re_inner_realAcceptOp, hΦ_eq, map_add, map_smul, map_add, map_smul,
     embedState_realWitnessEmb_realEncode, embedState_realWitnessEmb_realEncode,
-    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval _,
-    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval _,
+    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval_realEncode _,
+    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval_realEncode _,
     show accepting (w + 1) =
       univ.filter (fun z : Fin (w + 1) → Bool => Fin.init z ∈ accepting w) from
       onesAt_succ (by simpa using (V.wellFormed x.length).width_pos),
