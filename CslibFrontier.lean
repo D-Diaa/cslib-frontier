@@ -6304,6 +6304,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Space.GeneralizedGe
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Recovery
 public import CslibFrontier.Foundations.Data.Finset.CoordinateSelection
 public import CslibFrontier.Computability.Languages.DeterministicContextFree
+public import CslibFrontier.Computability.Circuit.Quantum.Synthesis.EulerSU2
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.CoinTape
 public import CslibFrontier.Foundations.Data.BitString.SignWord
 public import CslibFrontier.Computability.BranchingProgram.AlgebraicArithmetic
@@ -6909,6 +6910,7 @@ public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.
 public import CslibFrontier.Crypto.Computational.MAC.Concrete
 public import CslibFrontier.Foundations.Data.MvPolynomial.DividedDifferences
 public import CslibFrontier.Computability.Complexity.Classes.PH.OracleTranscript
+public import CslibFrontier.Computability.Circuit.Quantum.FiniteField.KetBraCompilation
 public import CslibFrontier.Foundations.Data.BiTape
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Cost
 public import CslibFrontier.Computability.Complexity.Problems.SelfClosingDoor.RegisterEncoding
@@ -12626,6 +12628,7 @@ public import CslibFrontier.Foundations.Data.Nat.InverseAckermann
 public import CslibFrontier.Foundations.Analysis.Kakutani
 public import CslibFrontier.Computability.BlumComplexity.Speedup
 public import CslibFrontier.MachineLearning.OnlineLearning.SwapReduction
+public import CslibFrontier.Computability.Circuit.Quantum.SingleQubitLayer
 public import CslibFrontier.Computability.WordRAM.Realization.Reindex
 public import CslibFrontier.Algorithms.Lean.CYK.Basic
 public import CslibFrontier.Foundations.Data.List.FilterMap
