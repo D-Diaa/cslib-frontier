@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.LogarithmicTimeHierarchy
 public import CslibFrontier.Foundations.Data.BitString.Counter
-public import CslibFrontier.Logics.FirstOrder.Ordered.BitSum
-public import CslibFrontier.Logics.FirstOrder.Ordered.Division
 public import Mathlib.Basic.Sign.Defs
+import CslibFrontier.Logics.FirstOrder.Ordered.BitSum
+import CslibFrontier.Logics.FirstOrder.Ordered.Division
 import CslibFrontier.Logics.FirstOrder.Ordered.Packing
 import CslibFrontier.Tactic.FirstOrder
 import Mathlib.Data.Fintype.Card
@@ -26,7 +26,7 @@ import Mathlib.Tactic.Ring
 
 This module formalizes random-access alternating Turing machines with bounded alternations and
 logarithmic time (`Cslib.Complexity.RandomAccessAltMachine`, `Cslib.Complexity.BoundedAltLogTime`),
-matching [BarringtonImmermanStraubing1990, Section 2] and [Immerman1999, Definition 5.26], and
+matching [BarringtonImmermanStraubing1990] and [Immerman1999, Theorem 5.30], and
 proves the complete Barrington–Immerman–Straubing machine characterization of the logarithmic-time
 hierarchy `BoundedAltLogTime enc = LH enc` (`Cslib.Complexity.BoundedAltLogTime_eq_LH`).
 
@@ -45,13 +45,11 @@ decides it within time `c₁ * (Nat.log2 |enc a| + 1) + c₂` and at most `alt` 
 
 ## Proof outline
 
-1. **Shared `FO(≤, BIT)` packed-stream engine (`Cslib.Complexity.LogTimeFO`)**:
+1. **Internal `FO(≤, BIT)` packed-stream engine**:
    in a canonical ordered universe `Fin n` with `h = Nat.log2 (n - 1)`, a fixed tuple of `B`
    universe elements stores `B * h = Ω(log n)` bits via `Ordered.packedBit`. Using `Ordered.bitSum`
-   on per-word masked prefixes, `packedPrefixCount` counts set bits in `[0, t)`, which computes
+   on per-word masked prefixes, prefix-counting formulas count set bits in `[0, t)`, which computes
    exact tape head positions `R(t) - L(t)` and last-write cell contents in plain `FO(≤, BIT)`.
-   This engine is structured as reusable `FO(≤, BIT)` infrastructure for simulating logarithmic-time
-   random-access computations.
 2. **`BoundedAltLogTime ⊆ LH`**:
    decompose an `alt`-alternation `O(log n)`-step computation into `alt + 1` single-mode phases.
    Each phase existentially or universally quantifies a packed trace `tr` on `[0, t_next]`
@@ -77,9 +75,6 @@ decides it within time `c₁ * (Nat.log2 |enc a| + 1) + c₂` and at most `alt` 
   configurations.
 * `Cslib.Complexity.BoundedAltLogTime`: languages decided in `O(1)` alternations and `O(log n)`
   random-access time.
-* `Cslib.Complexity.LogTimeFO.packedPrefixCount`, `Cslib.Complexity.LogTimeFO.lastTapeWrite`,
-  `Cslib.Complexity.LogTimeFO.smallWordFormula`: reusable `FO(≤, BIT)` packed-stream
-  prefix-counting, tape-position, and small-word formulas.
 
 ## Main results
 
@@ -89,9 +84,9 @@ decides it within time `c₁ * (Nat.log2 |enc a| + 1) + c₂` and at most `alt` 
 ## References
 
 * [D. A. M. Barrington, N. Immerman, H. Straubing, *On Uniformity within NC¹*]
-  [BarringtonImmermanStraubing1990], Section 2.
-* [N. Immerman, *Descriptive Complexity*][Immerman1999], Definition 5.26 and Theorem 5.30.
-* [H. Vollmer, *Introduction to Circuit Complexity*][Vollmer1999], Section 2.3.
+  [BarringtonImmermanStraubing1990].
+* [N. Immerman, *Descriptive Complexity*][Immerman1999], Theorem 5.30 (p. 112).
+* [H. Vollmer, *Introduction to Circuit Complexity*][Vollmer1999].
 -/
 
 public section
@@ -131,8 +126,8 @@ structure RandomAccessAltAction (k : ℕ) (State : Type) where
   workDir : Fin k → SignType
 
 /-- A finite-state random-access alternating Turing machine with `k` binary work tapes and one
-binary index (address) tape [BarringtonImmermanStraubing1990, Section 2],
-[Immerman1999, Definition 5.26]. -/
+binary index (address) tape [BarringtonImmermanStraubing1990],
+[Immerman1999, Theorem 5.30]. -/
 structure RandomAccessAltMachine (k : ℕ) (State : Type) where
   /-- Initial control state. -/
   q₀ : State
@@ -254,7 +249,7 @@ configurations remain fixed. -/
 end RandomAccessAltMachine
 
 /-- **Bounded-alternation logarithmic random-access time (`ATIME_{O(1)}(O(log n))`)**
-[BarringtonImmermanStraubing1990, Section 2], [Immerman1999, Definition 5.26]:
+[BarringtonImmermanStraubing1990], [Immerman1999, Theorem 5.30]:
 languages decided by a finite-state random-access alternating machine in `O(log n)` steps and
 `O(1)` alternations along every computation path. -/
 @[expose] def BoundedAltLogTime {α : Type} (enc : α ↪ List Bool) : Set (Set α) :=
@@ -485,12 +480,12 @@ theorem acceptsWithin_of_halted_stepCoins {k : ℕ} {State : Type}
         intro b
         exact ih (fun bs hbs => hhalt (b :: bs) (by simp only [List.length_cons, hbs])) (h b)
 
-/-! ### Reusable `FO(≤, BIT)` packed-stream prefix counting and tape-tracking helpers -/
+/-! ### Internal `FO(≤, BIT)` packed-stream prefix counting and tape-tracking helpers -/
 
 namespace LogTimeFO
 
 /-- Realization of `packedBit` in terms of `readPackedBit`. -/
-theorem realize_packedBit_iff {L : Language} {n B : ℕ} [Fact (2 ≤ n)]
+private theorem realize_packedBit_iff {L : Language} {n B : ℕ} [Fact (2 ≤ n)]
     [L.Structure (Fin n)] {α : Type*} (h : (language L).Term α)
     (w : Fin B → (language L).Term α) (a : (language L).Term α) (v : α → Fin n) :
     (packedBit L h w a).Realize v ↔
@@ -533,7 +528,7 @@ private theorem realize_sumFinEq {L : Language} {n : ℕ} [Fact (2 ≤ n)] [L.St
 
 /-- Count set bits strictly below index `t` across `B` packed words `w : Fin B → Term α` of width
 `h`, using `Ordered.bitSum` on each per-word masked prefix. -/
-noncomputable def packedPrefixCount (L : Language) (B : ℕ) {α : Type*}
+private noncomputable def packedPrefixCount (L : Language) (B : ℕ) {α : Type*}
     (h : (language L).Term α) (w : Fin B → (language L).Term α)
     (t z : (language L).Term α) : (language L).Formula α :=
   Formula.iExs (Fin B ⊕ Fin B) (
@@ -552,7 +547,7 @@ noncomputable def packedPrefixCount (L : Language) (B : ℕ) {α : Type*}
     sumFinEq L B c (z.relabel Sum.inl))
 
 /-- Exact prefix popcount of a `B`-word packed bit stream up to index `t`. -/
-@[expose] def packedPrefixCountVal {B : ℕ} (h : ℕ) (w : Fin B → ℕ) (t : ℕ) : ℕ :=
+private def packedPrefixCountVal {B : ℕ} (h : ℕ) (w : Fin B → ℕ) (t : ℕ) : ℕ :=
   ∑ s ∈ Finset.range t, (readPackedBit h w s).toNat
 
 private theorem packedPrefixCount_mask_iff {B n hv tv : ℕ} (hhv_lt : hv < n)
@@ -660,7 +655,8 @@ private theorem packedPrefixCount_sum_eq {B hv tv : ℕ} (hhpos : 0 < hv) (ht : 
 
 /-- Realization of `packedPrefixCount` whenever `0 < h`, `2 ^ h < n`, `B * h < n`, and
 `t ≤ B * h`. -/
-theorem realize_packedPrefixCount {L : Language} {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin n)]
+private theorem realize_packedPrefixCount {L : Language} {n : ℕ} [Fact (2 ≤ n)]
+    [L.Structure (Fin n)]
     {B : ℕ} {α : Type*} (h : (language L).Term α) (w : Fin B → (language L).Term α)
     (t z : (language L).Term α) (v : α → Fin n)
     (hhpos : 0 < (h.realize v).val)
@@ -729,11 +725,11 @@ private noncomputable def sameTapePos (L : Language) (B : ℕ) {α : Type*}
     addEq L (.var (.inr 0)) (.var (.inr 3)) (.var (.inr 4)) ⊓
     addEq L (.var (.inr 2)) (.var (.inr 1)) (.var (.inr 4)))
 
-theorem packedPrefixCountVal_succ {B : ℕ} (h : ℕ) (w : Fin B → ℕ) (t : ℕ) :
+private theorem packedPrefixCountVal_succ {B : ℕ} (h : ℕ) (w : Fin B → ℕ) (t : ℕ) :
     packedPrefixCountVal h w (t + 1) = packedPrefixCountVal h w t + (readPackedBit h w t).toNat :=
   Finset.sum_range_succ _ t
 
-theorem packedPrefixCountVal_le {B : ℕ} (h : ℕ) (w : Fin B → ℕ) (t : ℕ) :
+private theorem packedPrefixCountVal_le {B : ℕ} (h : ℕ) (w : Fin B → ℕ) (t : ℕ) :
     packedPrefixCountVal h w t ≤ t := by
   unfold packedPrefixCountVal
   calc ∑ s ∈ Finset.range t, (readPackedBit h w s).toNat
@@ -856,7 +852,7 @@ private theorem realize_tapePosEqNat {L : Language} {n : ℕ} [Fact (2 ≤ n)] [
     omega
 
 /-- Test that a 2-bit `(present, bit)` channel at step `s` equals a concrete `sym : Option Bool`. -/
-noncomputable def optBoolAt (L : Language) {B : ℕ} {α : Type*}
+private noncomputable def optBoolAt (L : Language) {B : ℕ} {α : Type*}
     (h : (language L).Term α) (pres bitW : Fin B → (language L).Term α)
     (s : (language L).Term α) : Option Bool → (language L).Formula α
   | none => (packedBit L h pres s).not
@@ -864,11 +860,11 @@ noncomputable def optBoolAt (L : Language) {B : ℕ} {α : Type*}
   | some true => packedBit L h pres s ⊓ packedBit L h bitW s
 
 /-- Decode a 2-bit `(present, bit)` packed stream at step `s` to `Option Bool`. -/
-@[expose] def readOptBool {B : ℕ} (h : ℕ) (pres bitW : Fin B → ℕ) (s : ℕ) : Option Bool :=
+private def readOptBool {B : ℕ} (h : ℕ) (pres bitW : Fin B → ℕ) (s : ℕ) : Option Bool :=
   if readPackedBit h pres s then some (readPackedBit h bitW s) else none
 
 /-- Realization of `optBoolAt`. -/
-theorem realize_optBoolAt {L : Language} {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin n)]
+private theorem realize_optBoolAt {L : Language} {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin n)]
     {B : ℕ} {α : Type*} (h : (language L).Term α)
     (pres bitW : Fin B → (language L).Term α) (s : (language L).Term α)
     (sym : Option Bool) (v : α → Fin n) :
@@ -902,7 +898,7 @@ theorem realize_optBoolAt {L : Language} {n : ℕ} [Fact (2 ≤ n)] [L.Structure
 
 /-- The symbol under the tape head at step `t` (determined by the last previous step `s < t` at
 the same head position, or `none` if never previously visited) equals `sym`. -/
-noncomputable def lastTapeWrite (L : Language) (B : ℕ) {α : Type*}
+private noncomputable def lastTapeWrite (L : Language) (B : ℕ) {α : Type*}
     (h : (language L).Term α)
     (moveR moveL cellPres cellBit : Fin B → (language L).Term α)
     (t : (language L).Term α) (sym : Option Bool) : (language L).Formula α :=
@@ -960,7 +956,7 @@ private noncomputable def cellAtNat (L : Language) (B : ℕ) {α : Type*}
    | some _ => ⊥)
 
 /-- Reconstruct the tape contents at step `t` from a sequence of positions and writes. -/
-@[expose] def replayTape (pos : ℕ → ℤ) (write : ℕ → Option Bool) : ℕ → ℤ → Option Bool
+private def replayTape (pos : ℕ → ℤ) (write : ℕ → Option Bool) : ℕ → ℤ → Option Bool
   | 0 => fun _ => none
   | t + 1 => Function.update (replayTape pos write t) (pos t) (write t)
 
@@ -1007,7 +1003,7 @@ private theorem replayTape_eq_iff (pos : ℕ → ℤ) (write : ℕ → Option Bo
         · exact Or.inr ⟨fun s hs => hnone s (Nat.lt_succ_of_lt hs), hsym⟩
 
 /-- Head position at step `s` decoded from packed `moveR`/`moveL` streams. -/
-@[expose] def tapePosOf {B : ℕ} (h : ℕ) (moveR moveL : Fin B → ℕ) (s : ℕ) : ℤ :=
+private def tapePosOf {B : ℕ} (h : ℕ) (moveR moveL : Fin B → ℕ) (s : ℕ) : ℤ :=
   (packedPrefixCountVal h moveR s : ℤ) - (packedPrefixCountVal h moveL s : ℤ)
 
 /-- Generic realization lemma unifying `lastTapeWrite` and `cellAtNat`: given a 1-step predicate
@@ -1076,7 +1072,7 @@ private theorem realize_lastWriteFormula {L : Language} {n : ℕ} [Fact (2 ≤ n
         exact hall (s ()).val hst
 
 /-- Realization of `lastTapeWrite` equals `replayTape` at `(t, pos t)`. -/
-theorem realize_lastTapeWrite {L : Language} {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin n)]
+private theorem realize_lastTapeWrite {L : Language} {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin n)]
     {B : ℕ} {α : Type*} (h : (language L).Term α)
     (moveR moveL cellPres cellBit : Fin B → (language L).Term α)
     (t : (language L).Term α) (sym : Option Bool) (v : α → Fin n)
@@ -1128,7 +1124,7 @@ private theorem realize_cellAtNat {L : Language} {n : ℕ} [Fact (2 ≤ n)] [L.S
     fo_simp [tapePosOf]
 
 /-- Finite disjunction sentence over all words of length `2 ≤ n < N₀` belonging to `A`. -/
-noncomputable def smallWordFormula (A : Set (List Bool)) (N₀ : ℕ) :
+private noncomputable def smallWordFormula (A : Set (List Bool)) (N₀ : ℕ) :
     (language (wordLanguage Bool)).Sentence :=
   letI := Classical.propDecidable
   Formula.iSup fun n : Fin N₀ =>
@@ -1147,7 +1143,7 @@ noncomputable def smallWordFormula (A : Set (List Bool)) (N₀ : ℕ) :
     else ⊥
 
 /-- `smallWordFormula A N₀` holds on `ofWord w hw` iff `w.length < N₀` and `w ∈ A`. -/
-theorem realize_smallWordFormula (A : Set (List Bool)) (N₀ : ℕ) (w : List Bool)
+private theorem realize_smallWordFormula (A : Set (List Bool)) (N₀ : ℕ) (w : List Bool)
     (hw : 2 ≤ w.length) :
     (smallWordFormula A N₀).Realize (ofWord w hw) ↔ w.length < N₀ ∧ w ∈ A := by
   classical
@@ -1191,11 +1187,12 @@ theorem realize_smallWordFormula (A : Set (List Bool)) (N₀ : ℕ) (w : List Bo
     exact (wordStructure.relMap_letterSymb w (f i) _).mpr rfl
 
 /-- Sentence asserting `N₀ ≤ w.length` on `ofWord w hw`. -/
-noncomputable def largeLengthSentence (N₀ : ℕ) : (language (wordLanguage Bool)).Sentence :=
+private noncomputable def largeLengthSentence (N₀ : ℕ) : (language (wordLanguage Bool)).Sentence :=
   (ltNat (wordLanguage Bool) (N₀ - 1) (max (wordLanguage Bool))).not
 
 /-- `largeLengthSentence N₀` holds on `ofWord w hw` iff `N₀ ≤ w.length` (for `1 ≤ N₀`). -/
-theorem realize_largeLengthSentence {N₀ : ℕ} (hN : 1 ≤ N₀) (w : List Bool) (hw : 2 ≤ w.length) :
+private theorem realize_largeLengthSentence {N₀ : ℕ} (hN : 1 ≤ N₀) (w : List Bool)
+    (hw : 2 ≤ w.length) :
     (largeLengthSentence N₀).Realize (ofWord w hw) ↔ N₀ ≤ w.length := by
   let : (wordLanguage Bool).Structure (Fin w.length) := wordStructure w
   have : Fact (2 ≤ w.length) := ⟨hw⟩
@@ -1226,7 +1223,7 @@ private theorem two_mul_add_two_lt_two_pow (B m : ℕ) (hm : 2 * B + 4 ≤ m) :
 
 /-- Explicit threshold `N₀ ≥ 5` such that for all `n ≥ N₀`, letting `h = Nat.log2 (n - 1)`,
 we have `2 ≤ h`, `2 ^ h < n`, `Nat.log2 n + 1 ≤ 2 * h`, and `2 * (B * h) + 2 < n`. -/
-theorem exists_large_threshold (B : ℕ) :
+private theorem exists_large_threshold (B : ℕ) :
     ∃ N₀ : ℕ, 5 ≤ N₀ ∧ ∀ n ≥ N₀,
       let h := Nat.log2 (n - 1)
       2 ≤ h ∧ 2 ^ h < n ∧ Nat.log2 n + 1 ≤ 2 * h ∧ 2 * (B * h) + 2 < n := by
@@ -6133,7 +6130,7 @@ private theorem LH_subset_BoundedAltLogTime {α : Type} (enc : α ↪ List Bool)
 end FOToMachine
 
 /-- **Barrington–Immerman–Straubing (1990) Machine Characterization of `LH`**
-[BarringtonImmermanStraubing1990, Section 2], [Immerman1999, Theorem 5.30]:
+[BarringtonImmermanStraubing1990], [Immerman1999, Theorem 5.30]:
 for every binary encoding `enc : α ↪ List Bool`, constant-alternation logarithmic random-access
 time (`BoundedAltLogTime enc`) equals ordered first-order logic with `BIT` (`LH enc`). -/
 theorem BoundedAltLogTime_eq_LH {α : Type} (enc : α ↪ List Bool) :

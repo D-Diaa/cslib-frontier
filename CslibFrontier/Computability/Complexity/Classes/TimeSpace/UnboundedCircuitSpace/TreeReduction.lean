@@ -110,13 +110,6 @@ input of their arity whose output is `true`. -/
     Set (Σ n, Circuit Unbounded.extSignature n 1 × BitString n) :=
   {p | let ⟨_, c, x⟩ := p; c.eval (Unbounded.extInterpretation (modGate 2)) x 0 = true}
 
-theorem mem_UnboundedXorCircuitValue {n : ℕ} {c : Circuit Unbounded.extSignature n 1}
-    {x : BitString n} :
-    (⟨n, c, x⟩ : Σ n, Circuit Unbounded.extSignature n 1 × BitString n) ∈
-      UnboundedXorCircuitValue ↔
-      c.eval (Unbounded.extInterpretation (modGate 2)) x 0 = true :=
-  Iff.rfl
-
 /-- Canonical binary encoding of `UnboundedXorCircuitValue` instances: the framed binary circuit
 encoding `Unbounded.encExtCircuit 1` followed by the raw input bit string. -/
 @[expose] def encUnboundedXorCircuitValue :
@@ -887,31 +880,5 @@ theorem unpackBits_counterAssignment_eq_testBit {b r m : ℕ}
   have hexp : t.val % m + m * (c.val * r + t.val / m) =
       c.val * r * m + (t.val / m * m + t.val % m) := by ring
   rw [hexp, hdm]
-
-/-- Setting bit `len` of a natural number `< 2 ^ len` sets precisely bit `len` and preserves all
-lower bits. -/
-theorem testBit_add_two_pow_of_lt {prev len j : ℕ} (hlt : prev < 2 ^ len) :
-    (prev + 2 ^ len).testBit j = (prev.testBit j || decide (j = len)) := by
-  by_cases hj : j < len
-  · have hne : j ≠ len := by omega
-    simp only [hne, decide_false, Bool.or_false]
-    rw [Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq]
-    have hpow : 2 ^ len = 2 ^ j * (2 * 2 ^ (len - j - 1)) := by
-      have : len = j + (1 + (len - j - 1)) := by omega
-      conv_lhs => rw [this]
-      rw [pow_add, pow_add, pow_one]
-    rw [hpow, Nat.add_mul_div_left _ _ (Nat.two_pow_pos j), Nat.add_mul_mod_self_left]
-  · by_cases heq : j = len
-    · subst heq
-      simp only [decide_true, Bool.or_true]
-      rw [Nat.testBit_eq_decide_div_mod_eq, decide_eq_true_iff]
-      have hdiv : (prev + 2 ^ j) / 2 ^ j = 1 := by
-        rw [Nat.add_div_right _ (Nat.two_pow_pos j), Nat.div_eq_of_lt hlt]
-      rw [hdiv]
-    · have hgt : len + 1 ≤ j := by omega
-      have hpow : 2 ^ (len + 1) ≤ 2 ^ j := Nat.pow_le_pow_right Nat.one_lt_two.le hgt
-      have hsum : prev + 2 ^ len < 2 ^ j := by rw [pow_succ'] at hpow; omega
-      have hprev : prev < 2 ^ j := by omega
-      simp [heq, Nat.testBit_lt_two_pow hsum, Nat.testBit_lt_two_pow hprev]
 
 end Cslib.Complexity.UnboundedCircuitSpace

@@ -8,13 +8,14 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Complexity.Classes.TimeSpace.UnboundedCircuitSpace.TreeReduction
+import CslibFrontier.Foundations.Data.Nat.Bitwise.Mask
 
 /-!
 # Tests for `UnboundedCircuitSpace.TreeReduction`
 
 Concrete witnesses exercising `UnboundedXorCircuitValue`, `embedDeMorganInstance_eval`,
 `eval_circuitSubtree_output`, `nodeCoords_bounds`, `unpackBits_counterAssignment_eq_testBit`,
-and `testBit_add_two_pow_of_lt`.
+and `Nat.testBit_add_two_pow_of_lt`.
 -/
 
 namespace CslibFrontierTests.Computability.Complexity.Classes.TimeSpace.UnboundedCircuitSpace
@@ -30,7 +31,7 @@ example :
     (⟨2, c, ![true, true]⟩ :
       Σ n, Circuit Unbounded.extSignature n 1 × BitString n) ∈ UnboundedXorCircuitValue := by
   intro g0 g1 c
-  rw [mem_UnboundedXorCircuitValue]
+  change c.eval (Unbounded.extInterpretation (modGate 2)) ![true, true] 0 = true
   decide
 
 example :
@@ -69,7 +70,7 @@ example :
     11 ⟨1, by decide⟩ ⟨0, by decide⟩
 
 example : (5 + 2 ^ 3).testBit 3 = true := by
-  rw [testBit_add_two_pow_of_lt (prev := 5) (len := 3) (j := 3) (by decide)]
+  rw [Nat.testBit_add_two_pow_of_lt (prev := 5) (len := 3) (j := 3) (by decide)]
   decide
 
 end CslibFrontierTests.Computability.Complexity.Classes.TimeSpace.UnboundedCircuitSpace

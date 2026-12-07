@@ -33,6 +33,7 @@ import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerOutput
 import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerPoint
 import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerQuery
 import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerZero
+import CslibFrontier.Foundations.Data.Nat.Log2
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Space
 import Mathlib.Data.List.GetD
@@ -2033,11 +2034,12 @@ theorem unboundedXorCircuitValue_mem_DSPACE_sqrt :
       circ.eval (Unbounded.extInterpretation (modGate 2)) x 0 := by
     by_cases h : (⟨n, circ, x⟩ :
         Σ n, Circuit Unbounded.extSignature n 1 × BitString n) ∈ UnboundedXorCircuitValue
-    · simp [indicator, h, mem_UnboundedXorCircuitValue.mp h]
+    · have hv : circ.eval (Unbounded.extInterpretation (modGate 2)) x 0 = true := h
+      simp [indicator, h, hv]
     · simp only [indicator, h]
       cases hv : circ.eval (Unbounded.extInterpretation (modGate 2)) x 0
       · rfl
-      · exact absurd (mem_UnboundedXorCircuitValue.mpr hv) h
+      · exact absurd hv h
   refine ⟨by rw [hout]; exact hx.1, hx.2.1, hx.2.2.mono ?_⟩
   set L := (encUnboundedXorCircuitValue ⟨n, circ, x⟩).length
   have hg_le : circ.size ≤ L := by
@@ -2615,7 +2617,7 @@ theorem computableInSpace_eval_circuitValue :
     have h2 : Nat.log2 M ≤ Nat.log2 (24 * (L + 1)) := by
       simpa only [Nat.log2_eq_log_two] using Nat.log_mono_right h1
     have h3 : 24 * (L + 1) < 2 ^ (Nat.log2 L + 6) :=
-      lt_two_pow_log2_add (k := 5) (by omega)
+      Nat.lt_two_pow_log2_add (k := 5) (by omega)
     have h4 : Nat.log2 (24 * (L + 1)) < Nat.log2 L + 6 :=
       (Nat.log2_lt (by omega)).mpr h3
     omega

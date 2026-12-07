@@ -17,7 +17,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.FunPropFinite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Composition.Recompute
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame.Lookup
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Foundations.Data.BitString.Binary
+import CslibFrontier.Foundations.Data.Nat.Bitwise.Mask
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Space
 import Mathlib.Data.List.GetD
@@ -30,7 +32,7 @@ This module builds two streaming random-access `QueryMachine` engines following
 [SibgatullinWilliams2026] and [Shalunov2025], operating directly on the read-only encoded instance
 `w = encUnboundedXorCircuitValue ⟨n, c, x⟩`:
 
-1. **`headerQM` (`HeaderInfo`, `computableInLogSpace_headerInfo`)**: scans `w` in `O(log |w|)`
+1. **`headerQM` (`HeaderInfo`, `computableInSpace_headerInfo`)**: scans `w` in `O(log |w|)`
    workspace to extract
    `⟨n, c.size, (c.outputs 0).toNat, (Unbounded.encExtCircuit 1 ⟨n, c⟩).length⟩`.
 2. **`blockEvalQM` (`BlockEvalParams`, `BlockEvalState`)**: unified single-pass `QueryMachine`
@@ -43,8 +45,8 @@ This module builds two streaming random-access `QueryMachine` engines following
 
 ## Source → Lean mapping
 
-* **Read-only instance header scan**: `HeaderInfo`, `headerInfoOf`,
-  `computableInLogSpace_headerInfo`, and `computableInSpace_headerInfo` parse input arity, gate
+* **Read-only instance header scan**: `HeaderInfo`, `headerInfoOf`, and
+  `computableInSpace_headerInfo` parse input arity, gate
   count, output wire, and circuit encoding length in `O(log |w|)` space on `MultiTapeTM`.
 * **Streaming single-pass block evaluation**: `BlockEvalParams`, `BlockEvalState`, `blockEvalQM`,
   `blockEvalQM_runs`, and `maskChunk_eq_packBits` implement the local `TreeEval` node
@@ -578,19 +580,6 @@ private theorem encGate_extOp_layout (g : Unbounded.ExtOp × List ℕ) :
   rw [hlay, length_delimit_append, List.length_replicate]
   omega
 
-/-- Any `m < 2 ^ k * (L + 1)` satisfies `m < 2 ^ (Nat.log2 L + 1 + k)`. -/
-theorem lt_two_pow_log2_add {m L k : ℕ} (hm : m < 2 ^ k * (L + 1)) :
-    m < 2 ^ (Nat.log2 L + 1 + k) := by
-  calc m < 2 ^ k * (L + 1) := hm
-    _ ≤ 2 ^ k * 2 ^ (Nat.log2 L + 1) := Nat.mul_le_mul_left _ Nat.lt_log2_self
-    _ = 2 ^ (Nat.log2 L + 1 + k) := by rw [Nat.mul_comm, ← pow_add]
-
-/-- Any `m < 2 ^ k * (L + 1)` has binary encoding length at most `Nat.log2 L + 1 + k`. -/
-theorem length_encNat_le_log2_add {m L k : ℕ} (hm : m < 2 ^ k * (L + 1)) :
-    (encNat m).length ≤ Nat.log2 L + 1 + k := by
-  rw [length_encNat_eq_size]
-  exact Nat.size_le.mpr (lt_two_pow_log2_add hm)
-
 private theorem headerState_enc_le (L : ℕ) {ph pos n g cl ow p2 : ℕ}
     (hph : ph ≤ 6) (hpos : pos ≤ 2 * L + 2) (hn : n ≤ L)
     (hg : g ≤ L) (hc : cl ≤ L) (ho : ow ≤ L) (hp2 : p2 ≤ 2 * L + 1) :
@@ -855,7 +844,7 @@ private theorem headerQM_runs (x : Σ n, Circuit Unbounded.extSignature n 1 × B
 
 /-- **Logspace header extraction**: `headerInfoOf` is computable in deterministic logarithmic space
 directly from `encUnboundedXorCircuitValue`. -/
-theorem computableInLogSpace_headerInfo :
+private theorem computableInLogSpace_headerInfo :
     ComputableInLogSpace headerInfoOf encUnboundedXorCircuitValue encHeaderInfo := by
   classical
   choose time hrun using headerQM_runs
@@ -1069,12 +1058,6 @@ theorem blockEvalInit_inSpace :
     ComputableInSpace blockEvalInit encBlockEvalParams encBlockEvalState
       fun p => (encBlockEvalParams p).length := by
   space [blockEvalInit]
-
-/-- Linear-space specialization of `ComputableInSpace.natTestBit`. -/
-theorem natTestBit_linear :
-    ComputableInSpace (fun q : ℕ × ℕ => q.1.testBit q.2) (encProd encNat encNat) encBool
-      fun q => (encProd encNat encNat q).length :=
-  natTestBit.weaken (.of_le_linear 32 32 fun _ => le_rfl)
 
 attribute [local fun_prop] natTestBit_linear
 
@@ -1748,7 +1731,7 @@ private theorem testBit_append_mask {mask len : ℕ} {pref : List Bool} {b : Boo
       simp [hu, hu1]
     · by_cases heq : u = len <;> simp [hu, heq]
   | true =>
-    simp only [↓reduceIte, testBit_add_two_pow_of_lt hmask_lt, hmask_tb u]
+    simp only [↓reduceIte, Nat.testBit_add_two_pow_of_lt hmask_lt, hmask_tb u]
     by_cases hu : u < len
     · have hu1 : u < len + 1 := by omega
       have hne : u ≠ len := by omega

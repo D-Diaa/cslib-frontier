@@ -35,9 +35,8 @@ import Mathlib.Data.List.GetD
 # Time-bounded symmetric and oblivious alternation (`S₂TIME`, `O₂TIME`)
 
 This module mirrors `Cslib.Complexity.SigmaTwoTIME` for symmetric alternation (`S₂TIME`) and
-oblivious symmetric alternation (`O₂TIME`), defining the linear-exponential classes `S₂E` and `O₂E`,
-the exponential class `S₂EXP`, and the quasipolynomial classes `S₂QP` and `O₂QP`
-[Canetti1996], [ChakaravarthyRoy2006], [Li2024], [GajulapalliLiVolkovich2024].
+oblivious symmetric alternation (`O₂TIME`), and defines the linear-exponential classes `S₂E` and
+`O₂E` [Canetti1996], [ChakaravarthyRoy2006], [Li2024], [GajulapalliLiVolkovich2024].
 
 A problem `A` lies in `S2TIME enc t` (respectively `O2TIME enc t`) when a verifier `V`, computable
 within linear time and space on the encoded triples `(a, (y, z))`, decides membership for every
@@ -48,9 +47,8 @@ certificate length `L ≥ c * t |enc a| + c` via irrefutable YES/NO witnesses `y
 
 * `Cslib.Complexity.S2TIME`, `Cslib.Complexity.O2TIME`: time-bounded symmetric and oblivious
   alternation.
-* `Cslib.Complexity.S2E`, `Cslib.Complexity.O2E`, `Cslib.Complexity.S2EXP`,
-  `Cslib.Complexity.S2QP`, `Cslib.Complexity.O2QP`: standard exponential and quasipolynomial
-  unions.
+* `Cslib.Complexity.S2E`, `Cslib.Complexity.O2E`: linear-exponential symmetric and oblivious
+  alternation.
 
 ## Main results
 
@@ -63,9 +61,6 @@ certificate length `L ≥ c * t |enc a| + c` via irrefutable YES/NO witnesses `y
 * `Cslib.Complexity.mem_S2P_iff_exists_mem_S2TIME`,
   `Cslib.Complexity.mem_O2P_iff_exists_mem_O2TIME`: `S₂P = ⋃ₖ S₂TIME(n ^ k)` and
   `O₂P = ⋃ₖ O₂TIME(n ^ k)`.
-* `Cslib.Complexity.exists_padded_O2TIME_exp`: padding bridge turning a polynomial-time oblivious
-  verifier on `((x, 2 ^ ν |x|), (y, z))` into an `O₂TIME` bound whose exponential factor depends
-  only on the core verifier.
 * `Cslib.Complexity.O2E_eq_S2E`: `O₂E = S₂E` on bitstrings by packing all `2 ^ n` witnesses at
   input length `n` into a single oblivious witness.
 * `Cslib.Complexity.O2TIME_subset_SIZE_sq`: `O₂TIME(t) ⊆ SIZE(O((t(n) + n + 1) ^ 2))`, used for
@@ -91,7 +86,7 @@ variable {α : Type} {enc : α ↪ List Bool}
 
 /-- Encoding of a padded bit-string pair `(x, N)` (with `N` in unary) paired with two bit-string
 certificate blocks `(y, z)`. -/
-abbrev encPaddedCertTriple : (List Bool × ℕ) × (List Bool × List Bool) ↪ List Bool :=
+private abbrev encPaddedCertTriple : (List Bool × ℕ) × (List Bool × List Bool) ↪ List Bool :=
   encProd (encProd encBits encUnary) (encProd encBits encBits)
 
 /-- **Time-bounded symmetric alternation `S₂TIME(t)`**: problems `A` with a verifier `V`,
@@ -130,19 +125,6 @@ verifier `V` and constant `c` such that for every input length `n` and every cer
 /-- Linear-exponential oblivious symmetric alternation `O₂E = ⋃_c O₂TIME(2 ^ (c * n))` [Li2024]. -/
 @[expose] def O2E (enc : α ↪ List Bool) : Set (Set α) :=
   ⋃ c : ℕ, O2TIME enc (fun n => 2 ^ (c * n))
-
-/-- Exponential symmetric alternation `S₂EXP = ⋃_k S₂TIME(2 ^ (n ^ k))`. -/
-@[expose] def S2EXP (enc : α ↪ List Bool) : Set (Set α) :=
-  ⋃ k : ℕ, S2TIME enc (fun n => 2 ^ n ^ k)
-
-/-- Quasipolynomial symmetric alternation `S₂QP = ⋃_{c, k} S₂TIME(2 ^ (c * (log₂ (n + 2)) ^ k))`. -/
-@[expose] def S2QP (enc : α ↪ List Bool) : Set (Set α) :=
-  ⋃ (c : ℕ) (k : ℕ), S2TIME enc (fun n => 2 ^ (c * (Nat.log 2 (n + 2)) ^ k))
-
-/-- Quasipolynomial oblivious symmetric alternation
-`O₂QP = ⋃_{c, k} O₂TIME(2 ^ (c * (log₂ (n + 2)) ^ k))` [GajulapalliLiVolkovich2024]. -/
-@[expose] def O2QP (enc : α ↪ List Bool) : Set (Set α) :=
-  ⋃ (c : ℕ) (k : ℕ), O2TIME enc (fun n => 2 ^ (c * (Nat.log 2 (n + 2)) ^ k))
 
 /-! ### Clocking, monotonicity, inclusions, and complement closure -/
 
@@ -447,7 +429,7 @@ core verifier `V_core ((x, N), (y, z))` with witness length `W(|x| + N)`, there 
 exponent `D` (depending **only** on `W` and `V_core`) such that instantiating `N = 2 ^ ν |x|` for
 any polynomial-time unary exponent function `ν` places the decided language in
 `O₂TIME((n + 1) ^ d_poly + (n + 1) ^ D * 2 ^ (D * ν n))`. -/
-theorem exists_padded_O2TIME_exp
+private theorem exists_padded_O2TIME_exp
     {W : Polynomial ℕ} {V_core : (List Bool × ℕ) × (List Bool × List Bool) → Bool}
     (hV : ComputableInPolyTime V_core encPaddedCertTriple encBool) :
     ∃ D : ℕ, ∀ {A : Set (List Bool)} {ν : ℕ → ℕ},

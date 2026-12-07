@@ -54,10 +54,8 @@ multiquadratic extension oracle `E : ExtensionOracle A 2` such that under every 
 * `Cslib.Complexity.exists_NEXPWithOracle_extension_singleQuery_circuits`: single-query-layer
   circuit witness underlying AW09 Theorem 5.6.
 * `Cslib.Complexity.exists_NEXPWithOracle_extension_subset_PPolyOracle`: AW09 Theorem 5.6
-  (pp. 26–27).
-* `Cslib.Complexity.exists_EXPWithOracle_extension_subset_PPolyOracle`,
-  `Cslib.Complexity.exists_EWithOracle_extension_subset_PPolyOracle`: immediate corollaries of
-  `exists_NEXPWithOracle_extension_subset_PPolyOracle` via `EXP^A ⊆ NEXP^A` and `E^A ⊆ EXP^A`.
+  (pp. 26–27); `EXPWithOracle_subset_NEXPWithOracle` and `EWithOracle_subset_EXPWithOracle`
+  immediately specialize it to `EXP` and `E`.
 
 ## References
 
@@ -1072,35 +1070,5 @@ theorem exists_NEXPWithOracle_extension_subset_PPolyOracle :
   exact ⟨hPPolyA, E_inf.PPolyOracle_subset_language ν hPPolyA⟩
 
 end HellerCollapse
-
-/-- **`EXP ⊄ P/poly` fails to algebrize**
-(after [Aaronson and Wigderson, Theorem 5.6, pp. 26–27][AaronsonWigderson2009]): immediate corollary
-of `exists_NEXPWithOracle_extension_subset_PPolyOracle` via `EXPWithOracle_subset_NEXPWithOracle`
-showing that under every naming `ν : FieldNaming`, every language in
-`EXPWithOracle (E.language ν) encBits` belongs to `PPolyOracle A` and
-`PPolyOracle (E.language ν)`. -/
-theorem exists_EXPWithOracle_extension_subset_PPolyOracle :
-    ∃ (A : Language Bool) (E : ExtensionOracle A 2), ∀ ν : FieldNaming,
-      ∀ L : Language Bool,
-        (L : Set (List Bool)) ∈ EXPWithOracle (E.language ν) encBits →
-          L ∈ PPolyOracle A ∧ L ∈ PPolyOracle (E.language ν) := by
-  obtain ⟨A, E, hNEXP⟩ := exists_NEXPWithOracle_extension_subset_PPolyOracle
-  exact ⟨A, E, fun ν L hL =>
-    hNEXP ν L (EXPWithOracle_subset_NEXPWithOracle (E.language ν) encBits hL)⟩
-
-/-- **`E ⊄ P/poly` fails to algebrize**
-(after [Aaronson and Wigderson, Theorem 5.6, pp. 26–27][AaronsonWigderson2009]): immediate corollary
-of `exists_EXPWithOracle_extension_subset_PPolyOracle` via `EWithOracle_subset_EXPWithOracle`
-showing that under every naming `ν : FieldNaming`, every language in
-`EWithOracle (E.language ν) encBits` belongs to `PPolyOracle A` and
-`PPolyOracle (E.language ν)`. -/
-theorem exists_EWithOracle_extension_subset_PPolyOracle :
-    ∃ (A : Language Bool) (E : ExtensionOracle A 2), ∀ ν : FieldNaming,
-      ∀ L : Language Bool,
-        (L : Set (List Bool)) ∈ EWithOracle (E.language ν) encBits →
-          L ∈ PPolyOracle A ∧ L ∈ PPolyOracle (E.language ν) := by
-  obtain ⟨A, E, hEXP⟩ := exists_EXPWithOracle_extension_subset_PPolyOracle
-  exact ⟨A, E, fun ν L hL =>
-    hEXP ν L (EWithOracle_subset_EXPWithOracle (E.language ν) encBits hL)⟩
 
 end Cslib.Complexity

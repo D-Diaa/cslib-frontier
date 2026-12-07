@@ -182,15 +182,11 @@ theorem splitVarToNat_natToSplitVar (m : ℕ) :
 theorem splitVarToNat_injective : Function.Injective splitVarToNat :=
   Function.LeftInverse.injective natToSplitVar_splitVarToNat
 
-theorem natToSplitVar_injective : Function.Injective natToSplitVar :=
-  Function.LeftInverse.injective splitVarToNat_natToSplitVar
-
 /-- Encoding of a split-variable type `ℕ ⊕ (ℕ ⊕ ℕ)`. -/
 abbrev encSplitVar : (ℕ ⊕ (ℕ ⊕ ℕ)) ↪ List Bool :=
   encSum encNat (encSum encNat encNat)
 
-@[fun_prop]
-theorem computableInPolyTime_splitVarToNat :
+private theorem computableInPolyTime_splitVarToNat :
     ComputableInPolyTime splitVarToNat encSplitVar encNat := by
   have heq : splitVarToNat = fun v : ℕ ⊕ (ℕ ⊕ ℕ) =>
       v.elim (fun i => 2 * i) (fun yz => yz.elim (fun j => 4 * j + 1) (fun k => 4 * k + 3)) := by
@@ -216,16 +212,16 @@ theorem computableInPolyTime_natToSplitVar :
   (I.left.appendShared I.right).relabel splitVarToNat
 
 /-- Embedding of left-formula variables `ℕ ⊕ ℕ` into `ℕ`. -/
-@[expose] def leftVarToNat : ℕ ⊕ ℕ → ℕ :=
+private abbrev leftVarToNat : ℕ ⊕ ℕ → ℕ :=
   splitVarToNat ∘ Sum.map id Sum.inl
 
 /-- The left formula `I.left` restricted on its shared variables by `a : ℕ → Bool` and relabelled
-into `CNF ℕ` via `leftVarToNat`. -/
+into `CNF ℕ` via `splitVarToNat ∘ Sum.map id Sum.inl`. -/
 @[expose] def restrictLeft (I : SplitCNFInstance) (a : ℕ → Bool) : CNF ℕ :=
-  (I.left.restrictBy (Sum.elim (some ∘ a) fun _ => none)).relabel leftVarToNat
+  (I.left.restrictBy (Sum.elim (some ∘ a) fun _ => none)).relabel
+    (splitVarToNat ∘ Sum.map id Sum.inl)
 
-@[fun_prop]
-theorem computableInPolyTime_toCNF :
+private theorem computableInPolyTime_toCNF :
     ComputableInPolyTime toCNF encSplitCNF encCNF := by
   have hmap (g : ℕ → ℕ ⊕ ℕ) (hg : ComputableInPolyTime g encNat (encSum encNat encNat)) :
       ComputableInPolyTime (Sum.map id g : ℕ ⊕ ℕ → ℕ ⊕ (ℕ ⊕ ℕ))
@@ -296,7 +292,7 @@ theorem restrictLeft_mem_SAT_iff (I : SplitCNFInstance) (a : ℕ → Bool) :
 
 /-- Computing `I.restrictLeft (fun i => w.getD i false)` from `(I, w)` runs in polynomial time,
 capping binary shared-variable indices `i` by `w.length` in unary. -/
-theorem computableInPolyTime_restrictLeft_bits :
+private theorem computableInPolyTime_restrictLeft_bits :
     ComputableInPolyTime
       (fun p : SplitCNFInstance × List Bool => p.1.restrictLeft fun i => p.2.getD i false)
       (encProd encSplitCNF encBits) encCNF := by
@@ -316,7 +312,8 @@ theorem computableInPolyTime_restrictLeft_bits :
                   (fun _ => true)).map
             (List.filter fun l => l.1.elim (fun _ => false) (fun _ => true))) := by
     intro p
-    have hf_eq : leftVarToNat = fun v : ℕ ⊕ ℕ => v.elim (fun i => 2 * i) (fun j => 4 * j + 1) := by
+    have hf_eq : (splitVarToNat ∘ Sum.map id Sum.inl : ℕ ⊕ ℕ → ℕ) =
+        fun v : ℕ ⊕ ℕ => v.elim (fun i => 2 * i) (fun j => 4 * j + 1) := by
       funext v
       rcases v with i | j <;> rfl
     have hinner : p.1.left.restrictBy

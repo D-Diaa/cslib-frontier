@@ -28,6 +28,8 @@ numeric algorithms can reuse it without depending on tree evaluation.
 
 * `Turing.MultiTapeTM.ComputableInSpace.natTestBit`: binary digit access in work space
   linear in the binary encodings of both the value and the index.
+* `Turing.MultiTapeTM.ComputableInSpace.natTestBit_linear`: linear-space specialization of
+  `natTestBit` against `(encProd encNat encNat q).length`.
 * `Turing.MultiTapeTM.ComputableInSpace.lowBits_inSpace`: a fixed-width word in space linear in the
   width and the encoded input.
 
@@ -73,6 +75,12 @@ theorem natTestBit :
     congr 1
     rw [List.headD_eq_head?_getD, List.head?_drop, List.getI_eq_getElem?_getD]
     rfl
+
+/-- Linear-space specialization of `ComputableInSpace.natTestBit`. -/
+theorem natTestBit_linear :
+    ComputableInSpace (fun q : ℕ × ℕ => q.1.testBit q.2) (encProd encNat encNat) encBool
+      fun q => (encProd encNat encNat q).length :=
+  natTestBit.weaken (.of_le_linear 32 32 fun _ => le_rfl)
 
 private structure LowBitsState where
   value : ℕ

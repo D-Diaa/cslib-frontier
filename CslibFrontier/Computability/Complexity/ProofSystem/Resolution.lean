@@ -501,10 +501,10 @@ theorem proofSystem_hasFeasibleInterpolation : proofSystem.HasFeasibleInterpolat
 
 /-- Fold state for restricting a `ProofCert`: accumulated restricted lines (in forward order) and,
 for each original line index, the optional index of a restricted line that is a sublist of it. -/
-abbrev ResRestrictState : Type := List ResLine × List (Option ℕ)
+private abbrev ResRestrictState : Type := List ResLine × List (Option ℕ)
 
 /-- Encoding of `ResRestrictState`. -/
-abbrev encResRestrictState : ResRestrictState ↪ List Bool :=
+private abbrev encResRestrictState : ResRestrictState ↪ List Bool :=
   encProd (encList encResLine) (encList (encOption encUnary))
 
 private def restrictResBoth (st : ResRestrictState) (j₁ j₂ v : ℕ) : ResRestrictState :=

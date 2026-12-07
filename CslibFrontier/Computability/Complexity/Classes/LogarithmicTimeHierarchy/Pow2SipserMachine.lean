@@ -59,12 +59,6 @@ namespace Cslib.Complexity
 
 /-! ### Part 1: Uniform power-of-two Sipser languages and top-down evaluation -/
 
-/-- A list of `D` copies of fan-in `b` has `b ^ D` leaves. -/
-theorem treeLeaves_replicate (D b : ℕ) : treeLeaves (List.replicate D b) = b ^ D := by
-  induction D with
-  | zero => rfl
-  | succ D ih => simp only [List.replicate_succ, treeLeaves_cons, ih, pow_succ]
-
 /-- Slice function of the uniform power-of-two depth-`D` Sipser language (`D ≥ 1`):
 when `n = 2 ^ (D * k)` for some `k ≥ 1`, evaluates
 `altTree (decide (Even D)) (List.replicate D (2 ^ k))` (whose top gate is `OR` for every `D ≥ 1`),
@@ -1340,7 +1334,7 @@ theorem exists_machine_pow2SipserLang {D : ℕ} (hD : 1 ≤ D) :
   set Ttot := 6 * (Nat.log2 n + 1) + (2 * D + 5)
   by_cases hn0 : n = 0
   · refine sipser_finish_rej hD w (by omega) (DetRun.refl M w M.initCfg) rfl
-      (fun ⟨_, k, _, hk⟩ => by have := Nat.one_le_pow (D * k) 2 (by decide); omega)
+      (fun ⟨_, k, _, hk⟩ => absurd (hk.trans hn0) (Nat.two_pow_pos _).ne')
       (cfg' := sCfg .rej (fun _ => none) 0 (fun _ => none) 0 1)
       (fun b => by
         unfold RandomAccessAltMachine.next
@@ -1398,28 +1392,29 @@ theorem exists_machine_pow2SipserLang {D : ℕ} (hD : 1 ≤ D) :
   have hcfg0_eq : sCfg (.guess ⟨D - D, by omega⟩) (partTape m (D * k) 0) ((D * k : ℕ) - 1)
       (onesTape k) ((k : ℤ) - 1) (4 * m + 5) = cfgGuess0 := by
     rw [show (⟨D - D, by omega⟩ : Fin D) = ⟨0, hD⟩ from Fin.ext (Nat.sub_self D), ← hm_eq_Dk,
-      show partTape m m 0 = onesTape m by
-        funext z
+      show partTape m m 0 = onesTape m from funext fun z => by
         simp only [partTape, onesTape]
         split_ifs <;> first | rfl | omega]
   rw [hcfg0_eq] at hlevRun hlevAcc
   have hT_le : 4 * m + 5 + (2 * D - 1) * (k + 1) ≤ Ttot := by
-    have : (2 * D - 1) * (k + 1) ≤ (2 * D) * (k + 1) := Nat.mul_le_mul_right _ (by omega)
+    have := Nat.mul_le_mul_right (k + 1) (show 2 * D - 1 ≤ 2 * D by omega)
     dsimp only [Ttot]
     nlinarith [hm_eq_Dk]
   refine sipser_finish_of_run hD w hT_le (fun coins hlen => ?_) ?_
-  · obtain ⟨h1, h2⟩ := hprefGuess.1 (coins.take (4 * m + 5)) (by rw [List.length_take]; omega)
-    obtain ⟨h3, h4⟩ := hlevRun (coins.drop (4 * m + 5)) (by rw [List.length_drop]; omega)
+  · obtain ⟨h1, h2⟩ := hprefGuess.1 (coins.take (4 * m + 5))
+      (List.length_take_of_le (by omega))
+    obtain ⟨h3, h4⟩ := hlevRun (coins.drop (4 * m + 5))
+      (List.length_drop.trans (by omega))
     rw [← List.take_append_drop (4 * m + 5) coins, stepCoins_append, h1, altCount_append, h1, h2,
       zero_add]
     exact ⟨h3, h4⟩
   · rw [hprefGuess.2, hlevAcc]
     simp only [Nat.sub_self, Even.zero, decide_true, zero_mul, zero_add]
     let xw : BitString (2 ^ (D * k)) := fun i => w.getD i.val false
-    have hx_eq : w = List.ofFn xw := by
-      refine List.ext_getElem (by rw [List.length_ofFn]; exact hn_eq.trans (by rw [hm_eq_Dk]))
-        fun i hi _ => ?_
-      simp only [List.getElem_ofFn, xw, List.getD_eq_getElem _ _ hi]
+    have hx_eq : w = List.ofFn xw :=
+      List.ext_getElem ((hn_eq.trans (congrArg (2 ^ ·) hm_eq_Dk)).trans List.length_ofFn.symm)
+        fun i hi _ => by
+          simp only [List.getElem_ofFn, xw, List.getD_eq_getElem _ _ hi]
     conv_lhs => rw [hx_eq]
     rw [← Language.slice_eq_true_iff, pow2SipserLang, Language.slice_ofSlices,
       pow2SipserSlice_pow_iff hD hk_pos]

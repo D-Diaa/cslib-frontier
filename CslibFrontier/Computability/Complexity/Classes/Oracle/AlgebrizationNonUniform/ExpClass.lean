@@ -182,11 +182,6 @@ def EXPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) 
   {L | ∃ f : α → Bool, ComputableInPolyExpTimeWithOracle A f enc encBool ∧
     ∀ a, a ∈ L ↔ f a = true}
 
-theorem mem_EXPWithOracle {A : Set (List Bool)} {enc : α ↪ List Bool} {L : Set α} :
-    L ∈ EXPWithOracle A enc ↔ ∃ f : α → Bool,
-      ComputableInPolyExpTimeWithOracle A f enc encBool ∧ ∀ a, a ∈ L ↔ f a = true :=
-  Iff.rfl
-
 /-- `E` relative to `A` lies inside `EXP` relative to `A`. -/
 theorem EWithOracle_subset_EXPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) :
     EWithOracle A enc ⊆ EXPWithOracle A enc := fun _ ⟨f, hf, h⟩ =>
