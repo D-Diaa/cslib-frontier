@@ -8,9 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.RISCV.RV64I.Register
-import CslibFrontier.Computability.Machines.RISCV.RV64I.StraightLine
-import CslibFrontier.Foundations.Semantics.LTS.PartialStep
-import Mathlib.Tactic.IntervalCases
+import CslibFrontier.Computability.Machines.RISCV.RV64I.SymbolicExec
 
 /-!
 # An RV64I conditional selector and its architectural trace
@@ -18,8 +16,6 @@ import Mathlib.Tactic.IntervalCases
 A secret bit in `a0` selects the word in `a1` or `a2`. The five linked instructions compute
 `right XOR ((left XOR right) AND -bit)` and return through `ra`. The machine fetches and
 decodes the actual 20 instruction bytes at address `0x10000`.
-The four data instructions use the general encoded straight-line execution theorem;
-the final JALR step checks the return target separately.
 
 `execution` proves the selected result and exact retirement trace for arbitrary secret
 bits and words and arbitrary other initial registers. `trace_eq` says every five-step
@@ -71,42 +67,31 @@ namespace Cslib.RISCV.RV64I.Select
    ⟨0x1000c, 0x00664533, 0x10010⟩,
    ⟨0x10010, 0x00008067, returnAddress &&& ~~~(1 : BitVec 64)⟩]
 
-private theorem fetch_4 : fetch32 memory 0x10010#64 = some 0x00008067#32 := by decide
-private theorem decode_4 : decodeRegister 0x00008067#32 = some (.jalr 0 1 0) := rfl
-
-private def bodyWords : List (BitVec 32) :=
-  [0x40a002b3, 0x00c5c333, 0x00537333, 0x00664533]
+private theorem select_left_word (left right : BitVec 64) :
+    right ^^^ ((left ^^^ right) &&& 0xffffffffffffffff#64) = left := by
+  change right ^^^ ((left ^^^ right) &&& BitVec.allOnes 64) = left
+  rw [BitVec.and_allOnes, BitVec.xor_comm left right, ← BitVec.xor_assoc]
+  simp
 
 private theorem body_execution (selectLeft : Bool) (left right returnAddress : BitVec 64)
     (initial : BitVec 5 → BitVec 64) :
-    ∃ body, (registerLTS memory).MTr (start selectLeft left right returnAddress initial)
-      (straightLineTrace 0x10000 bodyWords) body ∧
-      body.read 10 = (if selectLeft then left else right) ∧
-      body.read 1#5 = returnAddress ∧ body.pc = 0x10010#64 := by
-  let instructions : List RegisterInstruction :=
-    [.register .sub 5 0 10, .register .xor 6 11 12,
-      .register .and 6 6 5, .register .xor 10 12 6]
-  have encoded : instructions.mapM RegisterInstruction.encodeData = some bodyWords := rfl
-  have loaded (i : Nat) (byte : BitVec 8)
-      (atIndex : (instructionBytes bodyWords)[i]? = some byte) :
-      memory (0x10000 + BitVec.ofNat 64 i) = some byte := by
-    have bound : i < 16 := List.getElem?_eq_some_iff.mp atIndex |>.1
-    interval_cases i <;> simpa [instructionBytes, Program.compileBlocks, bodyWords,
-      memory, bytes] using atIndex
-  have selectWord : right ^^^ ((left ^^^ right) &&& 0xffffffffffffffff#64) = left := by
-    change right ^^^ ((left ^^^ right) &&& BitVec.allOnes 64) = left
-    rw [BitVec.and_allOnes, BitVec.xor_comm left right, ← BitVec.xor_assoc]
-    simp
-  have sourceRun : ∃ body, instructions.foldlM executeRegister
-      (start selectLeft left right returnAddress initial) = some body ∧
-      body.read 10 = (if selectLeft then left else right) ∧
-      body.read 1#5 = returnAddress ∧ body.pc = 0x10010#64 := by
-    cases selectLeft <;>
-      simp [instructions, List.foldlM_cons, executeRegister, start, State.write,
-        State.read, selectWord]
-  obtain ⟨body, executed, result⟩ := sourceRun
-  exact ⟨body, execute_encodedData encoded loaded (by change 0x10000 % 4 = 0; decide)
-    executed, result⟩
+    LTS.AngelicWP (registerLTS memory) (start selectLeft left right returnAddress initial)
+      fun body obs =>
+        obs = (trace returnAddress).take 4 ∧
+        body.read 10 = (if selectLeft then left else right) ∧
+        body.read 1#5 = returnAddress ∧
+        body.pc = 0x10010#64 := by
+  have h1 : (start selectLeft left right returnAddress initial).read 1 = returnAddress := rfl
+  have h10 : (start selectLeft left right returnAddress initial).read 10 =
+      if selectLeft then 1 else 0 := rfl
+  have h11 : (start selectLeft left right returnAddress initial).read 11 = left := rfl
+  have h12 : (start selectLeft left right returnAddress initial).read 12 = right := rfl
+  have hpc : (start selectLeft left right returnAddress initial).pc = 0x10000 := rfl
+  cases selectLeft <;> (
+    rv64_exec 4 [hpc, h1, h10, h11, h12]
+    refine .refl ⟨rfl, ?_, by rv64_simp [h1], by rv64_simp⟩
+    rv64_simp [h10, h11, h12, select_left_word, BitVec.and_zero, BitVec.xor_zero,
+      Bool.false_eq_true, ite_true, ite_false])
 
 /-- The five fetched instructions select the secret word and return at the cleared target. -/
 theorem execution (selectLeft : Bool) (left right returnAddress : BitVec 64)
@@ -116,16 +101,17 @@ theorem execution (selectLeft : Bool) (left right returnAddress : BitVec 64)
       (trace returnAddress) finish ∧
       finish.read 10 = (if selectLeft then left else right) ∧
       finish.pc = returnAddress &&& ~~~(1 : BitVec 64) := by
-  obtain ⟨body, bodySteps, result, returnValue, bodyPc⟩ :=
+  obtain ⟨bodyObs, body, bodySteps, hobs, hres, hret, hpc⟩ :=
     body_execution selectLeft left right returnAddress initial
-  refine ⟨body.write 0 (body.pc + 4) (returnAddress &&& ~~~1), ?_, ?_, rfl⟩
-  · apply bodySteps.stepR
-    change registerStep memory body = some _
-    simp only [BitVec.toNat_and] at aligned
-    change (returnAddress.toNat &&& 0xfffffffffffffffe) % 4 = 0 at aligned
-    simp [registerStep, bodyPc, fetch_4, decode_4, executeRegister, returnValue,
-      bind, pure, Option.bind, guard, aligned, State.write, Nat.mod_eq_of_lt returnAddress.isLt]
-  · simpa [State.read, State.write] using result
+  have hlast : ∃ finish, (registerLTS memory).MTr body
+      [⟨0x10010, 0x00008067, returnAddress &&& ~~~(1 : BitVec 64)⟩] finish ∧
+      finish.read 10 = (if selectLeft then left else right) ∧
+      finish.pc = returnAddress &&& ~~~(1 : BitVec 64) := by
+    rv64_exec 1 [hpc, hret]
+    exact .refl ⟨rfl, by rv64_simp [hres], by rv64_simp⟩
+  obtain ⟨finish, lastSteps, hres', hpc'⟩ := hlast
+  refine ⟨finish, ?_, hres', hpc'⟩
+  simpa [hobs, trace] using bodySteps.comp _ lastSteps
 
 /-- Every successful five-step execution has the same public architectural trace, whatever
 the secrets. Its successful JALR retirement already entails return-target alignment. -/
@@ -138,22 +124,16 @@ theorem trace_eq (selectLeft : Bool) (left right returnAddress : BitVec 64)
   obtain ⟨a, b, c, d, e, rfl⟩ : ∃ a b c d e, [a, b, c, d, e] = observations := by
     simpa [List.length_eq_succ_iff] using length
   obtain ⟨middle, firstFour, last⟩ := steps.split (μs := [a, b, c, d]) (μs' := [e])
-  obtain ⟨body, bodySteps, _, returnValue, bodyPc⟩ :=
+  obtain ⟨bodyObs, body, bodySteps, hobs, _, hret, hpc⟩ :=
     body_execution selectLeft left right returnAddress initial
-  have same := firstFour.eq_of_length_eq_of_unique_step ?_ bodySteps rfl
-  · obtain ⟨prefixEq, rfl⟩ := same
-    have lastStep := last.single_invert _ _ _ _
-    change registerStep memory middle = some ⟨finish, e⟩ at lastStep
-    simp only [registerStep, bodyPc, fetch_4, bind, Option.bind, decode_4,
-      executeRegister] at lastStep
-    simp only [BitVec.ofNat_eq_ofNat, returnValue, guard] at lastStep
-    split_ifs at lastStep
-    simp_all [trace, straightLineTrace, bodyWords, State.write]
-  · intro state firstEvent secondEvent firstState secondState firstStep secondStep
-    change registerStep memory state = some ⟨firstState, firstEvent⟩ at firstStep
-    change registerStep memory state = some ⟨secondState, secondEvent⟩ at secondStep
-    have equal := Option.some.inj (firstStep.symm.trans secondStep)
-    cases equal
-    exact ⟨rfl, rfl⟩
+  obtain ⟨prefixEq, rfl⟩ := firstFour.eq_of_length_eq_of_unique_step
+    (registerLTS_uniqueStep memory) bodySteps (by simp [hobs, trace])
+  have lastStep := last.single_invert _ _ _ _
+  change registerStep memory middle = some ⟨finish, e⟩ at lastStep
+  have hf4 : fetch32 memory 0x10010#64 = some 0x00008067#32 := by decide
+  simp only [registerStep, hpc, hf4, bind, Option.bind, executeRegister,
+    guard, rv64_simps] at lastStep
+  split_ifs at lastStep
+  simp_all [trace, State.write_pc]
 
 end Cslib.RISCV.RV64I.Select

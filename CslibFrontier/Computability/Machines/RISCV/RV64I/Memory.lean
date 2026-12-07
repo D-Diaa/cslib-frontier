@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.RISCV.RV64I.Register
+public import Mathlib.Data.Set.Function
 import Mathlib.Data.BitVec
 
 /-!
@@ -32,10 +33,12 @@ proves architectural trace independence for this projection; physical timing is 
 
 ## Main results
 
-* `read64_write64`: storing and reloading the eight little-endian bytes recovers the word.
-* `write64_frame`: all other bytes are preserved.
-* `WordsAt.congr`: a consecutive aligned word array survives changes outside its bytes.
-* `memoryStep_of_registerStep`: register-slice execution lifts with unchanged bytes.
+* `read64_write64`, `read64_write64_of_disjoint`, `read64_write64_offset`: storing and reloading
+  or bypassing disjoint aligned little-endian doublewords.
+* `write64_frame`, `write64_eqOn`: pointwise and `Set.EqOn` frame rules over `byteRange`.
+* `BytesAt.eqOn`, `WordsAt.congr`, `WordsAt.eqOn`: byte and word views survive changes outside
+  their support, preserving overlapping read-only views.
+* `memoryStep_of_registerStep`, `memoryLTS_uniqueStep`, `memoryStep_ld`, and `memoryStep_sd`.
 * `memoryStep_memory`: a successful store changes exactly its reported eight bytes;
   other successful instructions preserve memory.
 
@@ -120,18 +123,158 @@ theorem write64_frame_offset (memory : ByteMemory) (base value position : BitVec
   simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt offsetBound]
   lia
 
-/-- A doubleword store below a disjoint doubleword read preserves that read. -/
-theorem read64_write64_before (memory : ByteMemory) (base value : BitVec 64)
-    (low high : Nat) (separate : low + 8 ≤ high) (bounded : high + 8 ≤ 2 ^ 64) :
-    read64 (write64 memory (base + BitVec.ofNat 64 low) value) (base + BitVec.ofNat 64 high) =
-      read64 memory (base + BitVec.ofNat 64 high) := by
+/-- Modular half-open byte range `[base, base + len)` in the 64-bit address space. -/
+@[expose] def byteRange (base : BitVec 64) (len : ℕ) : Set (BitVec 64) :=
+  {position | (position - base).toNat < len}
+
+private theorem modular_add_ge {d : BitVec 64} {lo hi i : ℕ}
+    (hpos : 0 < lo) (hlo : lo ≤ d.toNat) (hhi : hi ≤ (-d).toNat) (hlt : i < hi) :
+    lo ≤ (d + BitVec.ofNat 64 i).toNat := by
+  have hd : d.toNat ≠ 0 := by omega
+  have hneg : (-d).toNat = 2 ^ 64 - d.toNat := by
+    rw [BitVec.toNat_neg]
+    have := d.isLt
+    exact Nat.mod_eq_of_lt (by omega)
+  have hiBound : i < 2 ^ 64 := by have := d.isLt; omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hiBound,
+    Nat.mod_eq_of_lt (by omega)]
+  omega
+
+private theorem write64_frame_add_of_disjoint (memory : ByteMemory)
+    (writeAddr base value : BitVec 64) {hi i : ℕ}
+    (h1 : 8 ≤ (base - writeAddr).toNat) (h2 : hi ≤ (writeAddr - base).toNat) (hlt : i < hi) :
+    write64 memory writeAddr value (base + BitVec.ofNat 64 i) =
+      memory (base + BitVec.ofNat 64 i) := by
+  apply write64_frame
+  have hsub : base + BitVec.ofNat 64 i - writeAddr =
+      (base - writeAddr) + BitVec.ofNat 64 i := by
+    rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg]
+    ac_rfl
+  rw [hsub]
+  have hneg : -(base - writeAddr) = writeAddr - base := neg_sub _ _
+  exact modular_add_ge (by decide) h1 (hneg ▸ h2) hlt
+
+/-- A doubleword store disjoint from a doubleword read in modular arithmetic preserves that read. -/
+theorem read64_write64_of_disjoint (memory : ByteMemory) (writeAddr readAddr value : BitVec 64)
+    (h1 : 8 ≤ (readAddr - writeAddr).toNat) (h2 : 8 ≤ (writeAddr - readAddr).toNat) :
+    read64 (write64 memory writeAddr value) readAddr = read64 memory readAddr :=
+  read64_congr readAddr fun _ hi =>
+    write64_frame_add_of_disjoint memory writeAddr readAddr value h1 h2 hi
+
+/-- A doubleword store at a disjoint offset from `base` preserves a doubleword read at `base`. -/
+theorem read64_write64_offset (memory : ByteMemory) (base value : BitVec 64)
+    (writeOff readOff : ℕ)
+    (separate : writeOff + 8 ≤ readOff ∨ readOff + 8 ≤ writeOff)
+    (writeBound : writeOff + 8 ≤ 2 ^ 64) (readBound : readOff + 8 ≤ 2 ^ 64) :
+    read64 (write64 memory (base + BitVec.ofNat 64 writeOff) value)
+        (base + BitVec.ofNat 64 readOff) =
+      read64 memory (base + BitVec.ofNat 64 readOff) := by
+  apply read64_write64_of_disjoint
+  all_goals
+    rw [add_sub_add_left_eq_sub]
+    rcases separate with h | h <;> first
+      | (rw [BitVec.ofNat_sub_ofNat_of_le _ _ (by omega) (by omega), BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by omega)]; omega)
+      | (rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+          Nat.mod_eq_of_lt (by omega)]; omega)
+
+/-- A doubleword store disjoint from a four-byte instruction fetch preserves that fetch. -/
+theorem fetch32_write64_of_disjoint (memory : ByteMemory) (writeAddr value pc : BitVec 64)
+    (h1 : 8 ≤ (pc - writeAddr).toNat) (h2 : 4 ≤ (writeAddr - pc).toNat) :
+    fetch32 (write64 memory writeAddr value) pc = fetch32 memory pc :=
+  fetch32_congr pc fun _ hi =>
+    write64_frame_add_of_disjoint memory writeAddr pc value h1 h2 hi
+
+/-- A doubleword store agrees with the prior memory outside its eight bytes. -/
+theorem write64_eqOn (memory : ByteMemory) (address value : BitVec 64) :
+    Set.EqOn (write64 memory address value) memory (byteRange address 8)ᶜ :=
+  fun _ h => write64_frame memory address value _ (Nat.le_of_not_lt h)
+
+private theorem write64_eqOn_offset (memory : ByteMemory) (base value : BitVec 64)
+    (offset len : ℕ) (inside : offset + 8 ≤ len) :
+    Set.EqOn (write64 memory (base + BitVec.ofNat 64 offset) value) memory
+      (byteRange base len)ᶜ := by
+  intro pos hpos
+  exact write64_frame_offset memory base value pos offset
+    (Nat.le_trans inside (Nat.le_of_not_lt hpos))
+
+/-- `read64` is preserved by any `Set.EqOn` frame covering its eight bytes. -/
+theorem read64_eqOn {first second : ByteMemory} {address : BitVec 64} {region : Set (BitVec 64)}
+    (frame : Set.EqOn first second region) (span : byteRange address 8 ⊆ region) :
+    read64 first address = read64 second address := by
   apply read64_congr
   intro i hi
-  apply write64_frame
-  rw [add_assoc, add_sub_add_left_eq_sub, ← BitVec.ofNat_add,
-    BitVec.ofNat_sub_ofNat_of_le _ _ (by lia) (by lia), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by lia)]
-  lia
+  apply frame
+  apply span
+  change (address + BitVec.ofNat 64 i - address).toNat < 8
+  rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  exact hi
+
+/-- `fetch32` is preserved by any `Set.EqOn` frame covering its four bytes. -/
+theorem fetch32_eqOn {first second : ByteMemory} {pc : BitVec 64} {region : Set (BitVec 64)}
+    (frame : Set.EqOn first second region) (span : byteRange pc 4 ⊆ region) :
+    fetch32 first pc = fetch32 second pc := by
+  apply fetch32_congr
+  intro i hi
+  apply frame
+  apply span
+  change (pc + BitVec.ofNat 64 i - pc).toNat < 4
+  rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  exact hi
+
+/-- `BytesAt` is preserved by any `Set.EqOn` frame covering its offsets. -/
+theorem BytesAt.eqOn {first second : ByteMemory} {base : BitVec 64} {bytes : List (BitVec 8)}
+    {region : Set (BitVec 64)} (h : BytesAt second base bytes)
+    (frame : Set.EqOn first second region)
+    (span : ∀ i < bytes.length, base + BitVec.ofNat 64 i ∈ region) :
+    BytesAt first base bytes :=
+  (BytesAt.congr (fun i hi => frame (span i hi))).mpr h
+
+/-- `BytesAt` survives a `write64` disjoint from all of its byte offsets. -/
+theorem BytesAt.of_write64 {memory : ByteMemory} {base writeAddr value : BitVec 64}
+    {bytes : List (BitVec 8)} (h : BytesAt memory base bytes)
+    (disjoint : ∀ i < bytes.length, 8 ≤ (base + BitVec.ofNat 64 i - writeAddr).toNat) :
+    BytesAt (write64 memory writeAddr value) base bytes :=
+  h.eqOn (write64_eqOn memory writeAddr value) (fun i hi => Nat.not_lt.mpr (disjoint i hi))
+
+/-- `BytesAt` survives a `write64` inside a disjoint modular range
+`[frameBase, frameBase + len)`. -/
+theorem BytesAt.of_write64_offset {memory : ByteMemory} {base frameBase value : BitVec 64}
+    {bytes : List (BitVec 8)} {offset len : ℕ} (h : BytesAt memory base bytes)
+    (inside : offset + 8 ≤ len)
+    (disjoint : ∀ i < bytes.length, len ≤ (base + BitVec.ofNat 64 i - frameBase).toNat) :
+    BytesAt (write64 memory (frameBase + BitVec.ofNat 64 offset) value) base bytes :=
+  h.eqOn (write64_eqOn_offset memory frameBase value offset len inside)
+    (fun i hi => Nat.not_lt.mpr (disjoint i hi))
+
+/-- Any doubleword write preserves the mapped-and-writable guard of a store. -/
+theorem storeAccess_write64 {memory : ByteMemory} {writable : BitVec 64 → Bool}
+    {writeAddr value address : BitVec 64}
+    (ok : (List.range 8).all (fun i =>
+      (memory (address + BitVec.ofNat 64 i)).isSome &&
+        writable (address + BitVec.ofNat 64 i)) = true) :
+    (List.range 8).all (fun i =>
+      (write64 memory writeAddr value (address + BitVec.ofNat 64 i)).isSome &&
+        writable (address + BitVec.ofNat 64 i)) = true := by
+  simp only [List.all_eq_true, List.mem_range, Bool.and_eq_true] at ok ⊢
+  intro i hi
+  exact ⟨write64_isSome _ _ _ (ok i hi).1, (ok i hi).2⟩
+
+/-- Discharge the mapped-and-writable guard of a store at `base + offset` from mapped and
+writable ranges `[base, base + lenM)` and `[base, base + lenW)`. -/
+theorem storeAccess_of_range {memory : ByteMemory} {writable : BitVec 64 → Bool}
+    {base : BitVec 64} {lenM lenW offset : ℕ}
+    (mapped : ∀ i < lenM, (memory (base + BitVec.ofNat 64 i)).isSome = true)
+    (allowed : ∀ i < lenW, writable (base + BitVec.ofNat 64 i) = true)
+    (insideM : offset + 8 ≤ lenM) (insideW : offset + 8 ≤ lenW) :
+    (List.range 8).all (fun i =>
+      (memory (base + BitVec.ofNat 64 offset + BitVec.ofNat 64 i)).isSome &&
+        writable (base + BitVec.ofNat 64 offset + BitVec.ofNat 64 i)) = true := by
+  simp only [List.all_eq_true, List.mem_range, Bool.and_eq_true]
+  intro i hi
+  simpa only [BitVec.ofNat_add, BitVec.add_assoc] using
+    And.intro (mapped (offset + i) (by omega)) (allowed (offset + i) (by omega))
 
 /-- Consecutive aligned doublewords in memory, advancing by eight modulo `2^64`.
 An empty list does not dereference or require alignment of its address. -/
@@ -155,6 +298,31 @@ theorem WordsAt.congr {first second : ByteMemory} (address : BitVec 64)
       simpa only [BitVec.ofNat_add, BitVec.ofNat_eq_ofNat, BitVec.add_assoc] using
         same (8 + i) (by simp only [List.length_cons]; lia))
     simp only [WordsAt, wordEq, restEq]
+
+/-- `WordsAt` is preserved by any `Set.EqOn` frame covering its `8 * values.length` bytes. -/
+theorem WordsAt.eqOn {first second : ByteMemory} {address : BitVec 64}
+    {values : List (BitVec 64)} {region : Set (BitVec 64)}
+    (h : WordsAt second address values) (frame : Set.EqOn first second region)
+    (span : ∀ i < 8 * values.length, address + BitVec.ofNat 64 i ∈ region) :
+    WordsAt first address values :=
+  (WordsAt.congr address values (fun i hi => frame (span i hi))).mpr h
+
+/-- `WordsAt` survives a `write64` disjoint from its bytes. -/
+theorem WordsAt.of_write64 {memory : ByteMemory} {address writeAddr value : BitVec 64}
+    {values : List (BitVec 64)} (h : WordsAt memory address values)
+    (disjoint : ∀ i < 8 * values.length, 8 ≤ (address + BitVec.ofNat 64 i - writeAddr).toNat) :
+    WordsAt (write64 memory writeAddr value) address values :=
+  h.eqOn (write64_eqOn memory writeAddr value) (fun i hi => Nat.not_lt.mpr (disjoint i hi))
+
+/-- `WordsAt` survives a `write64` inside a disjoint modular range
+`[frameBase, frameBase + len)`. -/
+theorem WordsAt.of_write64_offset {memory : ByteMemory} {address frameBase value : BitVec 64}
+    {values : List (BitVec 64)} {offset len : ℕ} (h : WordsAt memory address values)
+    (inside : offset + 8 ≤ len)
+    (disjoint : ∀ i < 8 * values.length, len ≤ (address + BitVec.ofNat 64 i - frameBase).toNat) :
+    WordsAt (write64 memory (frameBase + BitVec.ofNat 64 offset) value) address values :=
+  h.eqOn (write64_eqOn_offset memory frameBase value offset len inside)
+    (fun i hi => Nat.not_lt.mpr (disjoint i hi))
 
 /-- Local reasons why the selected execution environment cannot retire an instruction. -/
 inductive MemoryFault where
@@ -352,5 +520,69 @@ theorem memoryStep_memory {writable : BitVec 64 → Bool} {start : MemoryState}
             simp_all
     · contradiction
   · contradiction
+
+/-- `memoryLTS` is deterministic in both label and successor state. -/
+theorem memoryLTS_uniqueStep (writable : BitVec 64 → Bool) :
+    LTS.UniqueStep (memoryLTS writable) := by
+  intro s a b t u h1 h2
+  change memoryStep writable s = .ok ⟨t, a⟩ at h1
+  change memoryStep writable s = .ok ⟨u, b⟩ at h2
+  cases Except.ok.inj (h1.symm.trans h2)
+  exact ⟨rfl, rfl⟩
+
+/-- `decodeMemory` extends `decodeRegister`. -/
+theorem decodeMemory_of_decodeRegister {word : BitVec 32} {instruction : RegisterInstruction}
+    (hd : decodeRegister word = some instruction) :
+    decodeMemory word = some (.register instruction) := by
+  simp only [decodeMemory, hd]
+
+/-- Every `.register` result of `decodeMemory` comes directly from `decodeRegister`. -/
+theorem decodeRegister_of_decodeMemory {word : BitVec 32} {instruction : RegisterInstruction}
+    (hd : decodeMemory word = some (.register instruction)) :
+    decodeRegister word = some instruction := by
+  unfold decodeMemory at hd
+  cases h : decodeRegister word with
+  | some instr =>
+    simp only [h, Option.some.injEq, MemoryInstruction.register.injEq] at hd
+    exact congrArg some hd
+  | none =>
+    simp only [h] at hd
+    split_ifs at hd <;> cases hd
+
+/-! ## Load and store `memoryStep` rules -/
+
+/-- Step rule for `LD` in `memoryStep`. -/
+theorem memoryStep_ld {writable : BitVec 64 → Bool} {state : MemoryState}
+    {word : BitVec 32} {dst base : BitVec 5} {imm : BitVec 12} {value : BitVec 64}
+    (hf : fetch32 state.memory state.registers.pc = some word)
+    (hd : decodeMemory word = some (.ld dst base imm))
+    (halign : (state.registers.read base + imm.signExtend 64).toNat % 8 = 0)
+    (hread : read64 state.memory (state.registers.read base + imm.signExtend 64) = some value) :
+    memoryStep writable state =
+      .ok ⟨{ state with
+          registers := state.registers.write dst value (state.registers.pc + 4) },
+        ⟨⟨state.registers.pc, word, state.registers.pc + 4⟩,
+          some (.load64 (state.registers.read base + imm.signExtend 64) value)⟩⟩ := by
+  simp only [memoryStep, hf, hd, executeMemory, halign, bne_self_eq_false, Bool.false_eq_true,
+    ↓reduceIte, hread, bind, Except.bind, pure, Except.pure, State.write_pc]
+
+/-- Step rule for `SD` in `memoryStep`. -/
+theorem memoryStep_sd {writable : BitVec 64 → Bool} {state : MemoryState}
+    {word : BitVec 32} {src base : BitVec 5} {imm : BitVec 12}
+    (hf : fetch32 state.memory state.registers.pc = some word)
+    (hd : decodeMemory word = some (.sd src base imm))
+    (halign : (state.registers.read base + imm.signExtend 64).toNat % 8 = 0)
+    (haccess : (List.range 8).all (fun i =>
+      (state.memory (state.registers.read base + imm.signExtend 64 + BitVec.ofNat 64 i)).isSome &&
+        writable (state.registers.read base + imm.signExtend 64 + BitVec.ofNat 64 i)) = true) :
+    memoryStep writable state =
+      .ok ⟨{ registers := { state.registers with pc := state.registers.pc + 4 }
+             memory := write64 state.memory (state.registers.read base + imm.signExtend 64)
+               (state.registers.read src) },
+        ⟨⟨state.registers.pc, word, state.registers.pc + 4⟩,
+          some (.store64 (state.registers.read base + imm.signExtend 64)
+            (state.registers.read src))⟩⟩ := by
+  simp only [memoryStep, hf, hd, executeMemory, halign, bne_self_eq_false, Bool.false_eq_true,
+    ↓reduceIte, haccess, Bool.not_true, bind, Except.bind, pure, Except.pure]
 
 end Cslib.RISCV.RV64I

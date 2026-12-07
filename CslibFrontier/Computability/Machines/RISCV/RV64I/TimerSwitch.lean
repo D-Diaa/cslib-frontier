@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Machines.RISCV.RV64I.StaticTranslation
 public import Mathlib.Data.PNat.Defs
 public import Mathlib.Data.Set.Function
+import CslibFrontier.Foundations.Control.Except
 
 /-!
 # An abstract two-process timer switch over RV64I
@@ -117,15 +118,10 @@ theorem Config.user_step_view {config : Config} {start finish : State}
   unfold Config.step at step
   split at step
   · simp [Except.ok.injEq, Retired.mk.injEq] at step
-  · cases executed : (config.maps start.active).step
-        ⟨start.contexts start.active, start.memory⟩ with
-    | error fault => simp [executed, bind, Except.bind] at step
-    | ok retired =>
-      simp only [executed, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
-        Retired.mk.injEq, Event.user.injEq] at step
-      rcases step with ⟨rfl, rfl, rfl⟩
-      exact ⟨rfl, by simpa using
-        ((config.maps start.active).step_view injective executed)⟩
+  · simp only [Except.bind_eq_ok, pure, Except.pure, Except.ok.injEq, Retired.mk.injEq,
+      Event.user.injEq] at step
+    obtain ⟨retired, executed, rfl, rfl, rfl⟩ := step
+    exact ⟨rfl, by simpa using ((config.maps start.active).step_view injective executed)⟩
 
 private theorem step_changed {config : Config} {start finish : State} {event : Event}
     {position : BitVec 64} (step : config.lts.Tr start event finish)
@@ -142,36 +138,32 @@ private theorem step_changed {config : Config} {start finish : State} {event : E
   split at step
   · cases step
     exact (changed rfl).elim
-  · cases executed : (config.maps start.active).step
-        ⟨start.contexts start.active, start.memory⟩ with
-    | error fault => simp [executed, bind, Except.bind] at step
-    | ok retired =>
-      simp only [executed, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
-        Retired.mk.injEq] at step
-      rcases step with ⟨rfl, rfl⟩
-      have effect := StaticPageMap.step_memory executed
-      cases access : retired.observation.access with
-      | none =>
+  · simp only [Except.bind_eq_ok, pure, Except.pure, Except.ok.injEq,
+      Retired.mk.injEq] at step
+    obtain ⟨retired, executed, rfl, rfl⟩ := step
+    have effect := StaticPageMap.step_memory executed
+    cases access : retired.observation.access with
+    | none =>
+      simp only [access] at effect
+      exact (changed (congrFun effect position)).elim
+    | some memoryAccess =>
+      cases memoryAccess with
+      | load64 address value =>
         simp only [access] at effect
         exact (changed (congrFun effect position)).elim
-      | some memoryAccess =>
-        cases memoryAccess with
-        | load64 address value =>
-          simp only [access] at effect
-          exact (changed (congrFun effect position)).elim
-        | store64 address value =>
-          rw [access] at effect
-          obtain ⟨physical, translated, written, aligned, permitted⟩ := effect
-          have inside : (position - physical).toNat < 8 := by
-            by_contra outside
-            exact changed (congrFun written position |>.trans
-              (write64_frame _ _ _ _ (Nat.le_of_not_gt outside)))
-          have target := StaticPageMap.translate_add_byte translated aligned inside
-          rw [BitVec.add_comm physical, BitVec.sub_add_cancel] at target
-          have permission := permitted (position - physical).toNat (List.mem_range.mpr inside)
-          simp only [BitVec.ofNat_toNat] at permission
-          exact ⟨retired.observation, address, value, physical, rfl, access, translated,
-            inside, target, permission⟩
+      | store64 address value =>
+        rw [access] at effect
+        obtain ⟨physical, translated, written, aligned, permitted⟩ := effect
+        have inside : (position - physical).toNat < 8 := by
+          by_contra outside
+          exact changed (congrFun written position |>.trans
+            (write64_frame _ _ _ _ (Nat.le_of_not_gt outside)))
+        have target := StaticPageMap.translate_add_byte translated aligned inside
+        rw [BitVec.add_comm physical, BitVec.sub_add_cancel] at target
+        have permission := permitted (position - physical).toNat (List.mem_range.mpr inside)
+        simp only [BitVec.ofNat_toNat] at permission
+        exact ⟨retired.observation, address, value, physical, rfl, access, translated,
+          inside, target, permission⟩
 
 /-- Every changed physical byte has an owner's successful store in the finite scheduler trace.
 The witness records the virtual store and its translated eight-byte physical footprint;

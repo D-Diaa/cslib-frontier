@@ -67,8 +67,7 @@ modulo `2^64`; no nonwrapping or final-target-mapping assumption is needed. -/
 theorem execute_encodedData {instructions : List RegisterInstruction} {words : List (BitVec 32)}
     (encoded : instructions.mapM RegisterInstruction.encodeData = some words)
     {memory : ByteMemory} {start finish : State}
-    (loaded : ∀ i byte, (instructionBytes words)[i]? = some byte →
-      memory (start.pc + BitVec.ofNat 64 i) = some byte)
+    (loaded : BytesAt memory start.pc (instructionBytes words))
     (aligned : start.pc.toNat % 4 = 0)
     (executed : instructions.foldlM executeRegister start = some finish) :
     (registerLTS memory).MTr start (straightLineTrace start.pc words) finish := by

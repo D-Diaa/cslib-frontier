@@ -27,6 +27,7 @@ no privileged trap-state transitions and no asserted correspondence to generated
 ## Main results
 
 * `StaticPageMap.view_write64`: aligned stores commute with injective user translation.
+* `StaticPageMap.view_eqOn`: lifts physical `Set.EqOn` frames to virtual user views.
 * `StaticPageMap.isSimulationMap`: successful instruction execution projects to the shared
   RV64I LTS, transferring finite traces by the upstream `sim_trace` theorem.
 * `StaticPageMap.step_error_iff`: the adapter preserves the shared semantics' fault reasons.
@@ -282,6 +283,20 @@ theorem StaticPageMap.step_error_iff (map : StaticPageMap) (state : MemoryState)
 Faults are represented separately by `step`, not as successful retirements. -/
 @[expose] def StaticPageMap.lts (map : StaticPageMap) : LTS MemoryState MemoryRetirement :=
   ⟨fun start observation finish => map.step start = .ok ⟨finish, observation⟩⟩
+
+/-- Agreeing on physical memory at every translated byte of a virtual region implies agreeing on
+`map.view` across that virtual region (bridges physical-memory frame lemmas such as
+`TimerSwitch.Config.memory_eqOn_of_no_store` to virtual-view framing for `#11883`/`#11889`). -/
+theorem StaticPageMap.view_eqOn {map : StaticPageMap} {first second : ByteMemory}
+    {virtualRegion physicalRegion : Set (BitVec 64)}
+    (frame : Set.EqOn first second physicalRegion)
+    (mapsInto : ∀ v ∈ virtualRegion, ∀ p, map.translate v = some p → p ∈ physicalRegion) :
+    Set.EqOn (map.view first) (map.view second) virtualRegion := by
+  intro v hv
+  simp only [StaticPageMap.view, bind, Option.bind]
+  cases ht : map.translate v with
+  | none => rfl
+  | some p => exact frame (mapsInto v hv p ht)
 
 /-- Projecting physical states to their user views is a simulation map to the shared RV64I LTS.
 Its `sim_trace` method transfers every finite successful execution with the same observations. -/

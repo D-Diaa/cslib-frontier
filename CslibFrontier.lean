@@ -1853,6 +1853,7 @@ public import CslibFrontier.Computability.BranchingProgram.Algebraic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.AlternatingQueryMachine
 public import CslibFrontier.DataStructure.PrefixSums.CellProbe.LowerBound
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Frontend.Scan
+public import CslibFrontier.Computability.Machines.RISCV.RV64I.SymbolicExec.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Extension
 public import CslibFrontier.Crypto.Protocols.MPC.DDHOT.Family
 public import CslibFrontier.Computability.Communication.Discrepancy.Spectral
@@ -7198,6 +7199,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cutting.
 public import CslibFrontier.Probability.KinserSubspaceInequality
 public import CslibFrontier.Crypto.Protocols.MPC.SPDZ
 public import CslibFrontier.Computability.PCP.Encoded.Constraints
+public import CslibFrontier.Computability.Machines.RISCV.RV64I.SymbolicExec
 public import CslibFrontier.Foundations.Quantum.DensityMatrix.FidelityTraceDistance
 public import CslibFrontier.Crypto.Primitives.HQC.SupportCircuit.Collision.PolyTime
 public import CslibFrontier.Tactic.FirstOrder.Simp
