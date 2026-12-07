@@ -13,6 +13,7 @@ public import Mathlib.Analysis.Normed.Algebra.Exponential
 public import Mathlib.LinearAlgebra.UnitaryGroup
 public import Mathlib.Topology.Instances.Matrix
 
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.Exponential
 import Mathlib.Analysis.CStarAlgebra.Matrix
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Slope
@@ -28,10 +29,10 @@ complex unitary group `Matrix.unitaryGroup ι ℂ`:
 * the real subspaces of skew-Hermitian and Hermitian matrices;
 * closedness and compactness of `Matrix.unitaryGroup ι ℂ`;
 * continuity and differentiability of the matrix exponential;
-* the Lie–Trotter product formula `tendsto_lie_trotter`;
 * the Lie algebra `lieAlgebra G hG` of a closed subgroup `G ≤ Matrix.unitaryGroup ι ℂ`, proved to
-  be a real subspace of skew-Hermitian matrices closed under `G`-conjugation and the matrix
-  commutator `[A, B] = A * B - B * A`.
+  be a real subspace of skew-Hermitian matrices (using `Matrix.tendsto_lieTrotter` from
+  `CslibFrontier.Foundations.LinearAlgebra.Matrix.Exponential` for additivity) closed under
+  `G`-conjugation and the matrix commutator `[A, B] = A * B - B * A`.
 
 ## Main definitions
 
@@ -45,8 +46,6 @@ complex unitary group `Matrix.unitaryGroup ι ℂ`:
 
 * `Cslib.Matrix.ClosedSubgroup.isCompact_unitaryGroup` and
   `Cslib.Matrix.ClosedSubgroup.compactSpace_unitaryGroup`: compactness of the unitary group.
-* `Cslib.Matrix.ClosedSubgroup.tendsto_lie_trotter`: the Lie–Trotter product formula for complex
-  square matrices.
 * `Cslib.Matrix.ClosedSubgroup.lieAlgebra_le_skewHermitian`: every generator in `lieAlgebra G hG`
   is skew-Hermitian.
 * `Cslib.Matrix.ClosedSubgroup.conj_mem_lieAlgebra` and
@@ -68,7 +67,9 @@ namespace Cslib.Matrix.ClosedSubgroup
 
 /-! ### Skew-Hermitian and Hermitian real subspaces -/
 
-/-- The real subspace of skew-Hermitian complex matrices `{A | Aᴴ = -A}` [Hall2015]. -/
+/-- The real subspace of skew-Hermitian complex matrices `{A | Aᴴ = -A}` [Hall2015], promoting
+Mathlib's `AddSubgroup` `skewAdjoint (Matrix ι ι ℂ)` to a `Submodule ℝ` for orthogonal
+decomposition. -/
 def skewHermitianSubspace (ι : Type*) :
     Submodule ℝ (Matrix ι ι ℂ) where
   carrier := {A | Aᴴ = -A}
@@ -85,7 +86,8 @@ theorem mem_skewHermitianSubspace {ι : Type*}
     {A : Matrix ι ι ℂ} : A ∈ skewHermitianSubspace ι ↔ Aᴴ = -A :=
   Iff.rfl
 
-/-- The real subspace of Hermitian complex matrices `{H | Hᴴ = H}` [Hall2015]. -/
+/-- The real subspace of Hermitian complex matrices `{H | Hᴴ = H}` [Hall2015], promoting Mathlib's
+`AddSubgroup` `selfAdjoint (Matrix ι ι ℂ)` to a `Submodule ℝ`. -/
 def hermitianSubspace (ι : Type*) :
     Submodule ℝ (Matrix ι ι ℂ) where
   carrier := {H | Hᴴ = H}
@@ -149,7 +151,7 @@ theorem continuous_matrix_exp (ι : Type*) [Fintype ι] [DecidableEq ι] :
   let _ : NormedAlgebra ℚ (Matrix ι ι ℂ) := NormedAlgebra.restrictScalars ℚ ℂ (Matrix ι ι ℂ)
   exact NormedSpace.exp_continuous
 
-/-- The exponential of a skew-Hermitian matrix is unitary ([Hall2015], Proposition 2.2). -/
+/-- The exponential of a skew-Hermitian matrix is unitary [Hall2015]. -/
 theorem exp_mem_unitaryGroup_of_skewHermitian {ι : Type*} [Fintype ι] [DecidableEq ι]
     {A : Matrix ι ι ℂ} (hA : A ∈ skewHermitianSubspace ι) :
     NormedSpace.exp A ∈ Matrix.unitaryGroup ι ℂ := by
@@ -159,8 +161,7 @@ theorem exp_mem_unitaryGroup_of_skewHermitian {ι : Type*} [Fintype ι] [Decidab
     rw [skewAdjoint.mem_iff, Matrix.star_eq_conjTranspose]
     exact mem_skewHermitianSubspace.mp hA)
 
-/-- Entrywise derivative of the one-parameter curve `s ↦ exp (s • A)`
-([Hall2015], Proposition 2.4). -/
+/-- Entrywise derivative of the one-parameter curve `s ↦ exp (s • A)` [Hall2015]. -/
 theorem hasDerivAt_exp_smul_entry {ι : Type*} [Fintype ι] [DecidableEq ι]
     (A : Matrix ι ι ℂ) (t : ℝ) (a b : ι) :
     HasDerivAt (fun s : ℝ => NormedSpace.exp (s • A) a b)
@@ -185,238 +186,6 @@ theorem hasDerivAt_exp_smul_entry {ι : Type*} [Fintype ι] [DecidableEq ι]
     one_apply_eq_self, one_smul, smul_eq_mul, eval, ContinuousLinearMap.coe_mk',
     LinearMap.coe_mk]
   rfl
-
-/-! ### Lie–Trotter product formula -/
-
-section LieTrotter
-
-open scoped Matrix.Norms.L2Operator
-
-variable {ι : Type*} [Fintype ι] [DecidableEq ι]
-
-private theorem l2OpNorm_one_le : ‖(1 : Matrix ι ι ℂ)‖ ≤ 1 := by
-  have h1 : (1 : Matrix ι ι ℂ) = Matrix.diagonal (fun _ : ι => (1 : ℂ)) :=
-    (Matrix.diagonal_one).symm
-  rw [h1, Matrix.l2_opNorm_diagonal]
-  exact (pi_norm_le_iff_of_nonneg zero_le_one).mpr (fun _ => by simp only [norm_one, le_refl])
-
-private theorem l2OpNorm_pow_le (X : Matrix ι ι ℂ) (n : ℕ) : ‖X ^ n‖ ≤ ‖X‖ ^ n := by
-  induction n with
-  | zero => simpa only [pow_zero] using l2OpNorm_one_le (ι := ι)
-  | succ k ih =>
-    rw [pow_succ, pow_succ]
-    exact (norm_mul_le (X ^ k) X).trans (mul_le_mul_of_nonneg_right ih (norm_nonneg X))
-
-private theorem l2OpNorm_pow_sub_pow_le (X Y : Matrix ι ι ℂ) (k : ℕ) :
-    ‖X ^ (k + 1) - Y ^ (k + 1)‖ ≤
-      ((k + 1 : ℕ) : ℝ) * (max ‖X‖ ‖Y‖) ^ k * ‖X - Y‖ := by
-  set M := max ‖X‖ ‖Y‖
-  have hX : ‖X‖ ≤ M := le_max_left _ _
-  have hY : ‖Y‖ ≤ M := le_max_right _ _
-  have hM : 0 ≤ M := le_trans (norm_nonneg X) hX
-  induction k with
-  | zero =>
-    simp only [Nat.zero_add, pow_one, Nat.cast_one, pow_zero, mul_one, one_mul, le_refl]
-  | succ m ih =>
-    have hsplit : X ^ (m + 2) - Y ^ (m + 2) =
-        (X ^ (m + 1) - Y ^ (m + 1)) * X + Y ^ (m + 1) * (X - Y) := by
-      rw [pow_succ X (m + 1), pow_succ Y (m + 1), sub_mul, mul_sub, sub_add_sub_cancel]
-    have h1 : ‖(X ^ (m + 1) - Y ^ (m + 1)) * X‖ ≤
-        ((m + 1 : ℕ) : ℝ) * M ^ (m + 1) * ‖X - Y‖ :=
-      (norm_mul_le _ _).trans <|
-        (mul_le_mul ih hX (norm_nonneg X) (by positivity)).trans_eq (by ring)
-    have h2 : ‖Y ^ (m + 1) * (X - Y)‖ ≤ M ^ (m + 1) * ‖X - Y‖ :=
-      (norm_mul_le _ _).trans <|
-        mul_le_mul_of_nonneg_right
-          ((l2OpNorm_pow_le Y (m + 1)).trans (pow_le_pow_left₀ (norm_nonneg Y) hY _))
-          (norm_nonneg _)
-    rw [hsplit]
-    calc ‖(X ^ (m + 1) - Y ^ (m + 1)) * X + Y ^ (m + 1) * (X - Y)‖
-        ≤ ‖(X ^ (m + 1) - Y ^ (m + 1)) * X‖ + ‖Y ^ (m + 1) * (X - Y)‖ := norm_add_le _ _
-      _ ≤ ((m + 1 : ℕ) : ℝ) * M ^ (m + 1) * ‖X - Y‖ + M ^ (m + 1) * ‖X - Y‖ := add_le_add h1 h2
-      _ = ((m + 2 : ℕ) : ℝ) * M ^ (m + 1) * ‖X - Y‖ := by push_cast; ring
-
-private theorem l2OpNorm_exp_le (X : Matrix ι ι ℂ) :
-    ‖NormedSpace.exp X‖ ≤ Real.exp ‖X‖ := by
-  let _ : NormedSpace ℝ (Matrix ι ι ℂ) := NormedSpace.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
-  let _ : NormedAlgebra ℝ (Matrix ι ι ℂ) := NormedAlgebra.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
-  rw [NormedSpace.exp_eq_tsum ℝ]
-  have hsum_norm : Summable (fun n : ℕ => ‖((n.factorial : ℝ)⁻¹) • X ^ n‖) :=
-    NormedSpace.norm_expSeries_summable' (𝕂 := ℝ) X
-  calc ‖∑' n : ℕ, ((n.factorial : ℝ)⁻¹) • X ^ n‖
-      ≤ ∑' n : ℕ, ‖((n.factorial : ℝ)⁻¹) • X ^ n‖ := norm_tsum_le_tsum_norm hsum_norm
-    _ ≤ ∑' n : ℕ, ‖X‖ ^ n / (n.factorial : ℝ) := by
-        refine hsum_norm.tsum_le_tsum (fun n => ?_) (Real.summable_pow_div_factorial ‖X‖)
-        rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg (by positivity), div_eq_inv_mul]
-        exact mul_le_mul_of_nonneg_left (l2OpNorm_pow_le X n) (by positivity)
-    _ = Real.exp ‖X‖ := by rw [Real.exp_eq_exp_ℝ, NormedSpace.exp_eq_tsum_div]
-
-private theorem l2OpNorm_exp_sub_one_sub_le (X : Matrix ι ι ℂ) :
-    ‖NormedSpace.exp X - 1 - X‖ ≤ ‖X‖ ^ 2 * Real.exp ‖X‖ := by
-  let _ : NormedSpace ℝ (Matrix ι ι ℂ) := NormedSpace.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
-  let _ : NormedAlgebra ℝ (Matrix ι ι ℂ) := NormedAlgebra.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
-  set f : ℕ → Matrix ι ι ℂ := fun n => ((n.factorial : ℝ)⁻¹) • X ^ n
-  have hsum : Summable f := NormedSpace.expSeries_summable' (𝕂 := ℝ) X
-  have hsplit := hsum.sum_add_tsum_nat_add 2
-  have hsum2 : ∑ i ∈ Finset.range 2, f i = 1 + X := by
-    simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add, f, Nat.factorial_zero,
-      Nat.cast_one, inv_one, pow_zero, one_smul, Nat.factorial_one, pow_one]
-  have hexp : NormedSpace.exp X = ∑' n : ℕ, f n := by rw [NormedSpace.exp_eq_tsum ℝ]
-  have hrem : NormedSpace.exp X - 1 - X = ∑' n : ℕ, f (n + 2) := by
-    rw [hexp, ← hsplit, hsum2]
-    abel
-  rw [hrem]
-  have hsum_norm : Summable (fun n : ℕ => ‖f (n + 2)‖) :=
-    (NormedSpace.norm_expSeries_summable' (𝕂 := ℝ) X).comp_injective (add_left_injective 2)
-  calc ‖∑' n : ℕ, f (n + 2)‖
-      ≤ ∑' n : ℕ, ‖f (n + 2)‖ := norm_tsum_le_tsum_norm hsum_norm
-    _ ≤ ∑' n : ℕ, ‖X‖ ^ 2 * (‖X‖ ^ n / (n.factorial : ℝ)) := by
-        refine hsum_norm.tsum_le_tsum (fun n => ?_)
-          ((Real.summable_pow_div_factorial ‖X‖).mul_left (‖X‖ ^ 2))
-        change ‖(((n + 2).factorial : ℝ)⁻¹) • X ^ (n + 2)‖ ≤ _
-        rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-        have hfac : ((n + 2).factorial : ℝ)⁻¹ ≤ (n.factorial : ℝ)⁻¹ := by
-          gcongr; exact Nat.le_add_right n 2
-        calc (((n + 2).factorial : ℝ)⁻¹) * ‖X ^ (n + 2)‖
-            ≤ (((n + 2).factorial : ℝ)⁻¹) * ‖X‖ ^ (n + 2) :=
-              mul_le_mul_of_nonneg_left (l2OpNorm_pow_le X (n + 2)) (by positivity)
-          _ ≤ (n.factorial : ℝ)⁻¹ * ‖X‖ ^ (n + 2) :=
-              mul_le_mul_of_nonneg_right hfac (by positivity)
-          _ = ‖X‖ ^ 2 * (‖X‖ ^ n / (n.factorial : ℝ)) := by
-              rw [pow_add, div_eq_inv_mul]; ring
-    _ = ‖X‖ ^ 2 * Real.exp ‖X‖ := by
-        rw [tsum_mul_left, Real.exp_eq_exp_ℝ, NormedSpace.exp_eq_tsum_div]
-
-private theorem l2OpNorm_exp_mul_exp_sub_exp_add_le
-    (A B : Matrix ι ι ℂ) {t : ℝ} (ht0 : 0 ≤ t) (ht1 : t ≤ 1) :
-    ‖NormedSpace.exp (t • A) * NormedSpace.exp (t • B) - NormedSpace.exp (t • (A + B))‖ ≤
-      ((4 + (‖A‖ + ‖B‖)) * (‖A‖ + ‖B‖) ^ 2 * Real.exp (‖A‖ + ‖B‖)) * t ^ 2 := by
-  let _ : NormedSpace ℝ (Matrix ι ι ℂ) := NormedSpace.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
-  set M := ‖A‖ + ‖B‖
-  have hM : 0 ≤ M := add_nonneg (norm_nonneg A) (norm_nonneg B)
-  have hnorm_smul (X : Matrix ι ι ℂ) : ‖t • X‖ = t * ‖X‖ := by
-    rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg ht0]
-  have htA : ‖t • A‖ ≤ t * M :=
-    (hnorm_smul A).le.trans (mul_le_mul_of_nonneg_left (le_add_of_nonneg_right (norm_nonneg B)) ht0)
-  have htB : ‖t • B‖ ≤ t * M :=
-    (hnorm_smul B).le.trans (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left (norm_nonneg A)) ht0)
-  have htAB : ‖t • (A + B)‖ ≤ t * M :=
-    (hnorm_smul (A + B)).le.trans (mul_le_mul_of_nonneg_left (norm_add_le A B) ht0)
-  have htM : t * M ≤ M := mul_le_of_le_one_left hM ht1
-  have hRem (X : Matrix ι ι ℂ) (hX : ‖X‖ ≤ t * M) :
-      ‖NormedSpace.exp X - 1 - X‖ ≤ t ^ 2 * M ^ 2 * Real.exp M :=
-    (l2OpNorm_exp_sub_one_sub_le X).trans <| by
-      have hXle : ‖X‖ ≤ M := hX.trans htM
-      calc ‖X‖ ^ 2 * Real.exp ‖X‖ ≤ (t * M) ^ 2 * Real.exp M := by gcongr
-        _ = t ^ 2 * M ^ 2 * Real.exp M := by ring
-  set RA := NormedSpace.exp (t • A) - 1 - t • A
-  set RB := NormedSpace.exp (t • B) - 1 - t • B
-  set RAB := NormedSpace.exp (t • (A + B)) - 1 - t • (A + B)
-  have hdecomp : NormedSpace.exp (t • A) * NormedSpace.exp (t • B) -
-      NormedSpace.exp (t • (A + B)) =
-      RA * NormedSpace.exp (t • B) + (1 + t • A) * RB + (t • A) * (t • B) - RAB := by
-    simp only [RA, RB, RAB, smul_add, sub_mul, mul_sub, add_mul, one_mul, mul_one]
-    abel
-  rw [hdecomp]
-  have hRA : ‖RA‖ ≤ t ^ 2 * M ^ 2 * Real.exp (t * ‖A‖) :=
-    (l2OpNorm_exp_sub_one_sub_le (t • A)).trans <| by
-      rw [hnorm_smul A]
-      have hAM : ‖A‖ ≤ M := le_add_of_nonneg_right (norm_nonneg B)
-      calc (t * ‖A‖) ^ 2 * Real.exp (t * ‖A‖) ≤ (t * M) ^ 2 * Real.exp (t * ‖A‖) := by gcongr
-        _ = t ^ 2 * M ^ 2 * Real.exp (t * ‖A‖) := by ring
-  have hTerm1 : ‖RA * NormedSpace.exp (t • B)‖ ≤ t ^ 2 * M ^ 2 * Real.exp M := by
-    have hexpB : ‖NormedSpace.exp (t • B)‖ ≤ Real.exp (t * ‖B‖) := by
-      simpa only [hnorm_smul] using l2OpNorm_exp_le (t • B)
-    calc ‖RA * NormedSpace.exp (t • B)‖
-        ≤ ‖RA‖ * ‖NormedSpace.exp (t • B)‖ := norm_mul_le _ _
-      _ ≤ (t ^ 2 * M ^ 2 * Real.exp (t * ‖A‖)) * Real.exp (t * ‖B‖) :=
-          mul_le_mul hRA hexpB (norm_nonneg _) (by positivity)
-      _ = t ^ 2 * M ^ 2 * Real.exp (t * M) := by rw [mul_assoc, ← Real.exp_add, ← mul_add]
-      _ ≤ t ^ 2 * M ^ 2 * Real.exp M := by gcongr
-  have hTerm2 : ‖(1 + t • A) * RB‖ ≤ (1 + M) * (t ^ 2 * M ^ 2 * Real.exp M) :=
-    (norm_mul_le _ _).trans <|
-      mul_le_mul ((norm_add_le _ _).trans (add_le_add l2OpNorm_one_le (htA.trans htM)))
-        (hRem _ htB) (norm_nonneg _) (by positivity)
-  have hTerm3 : ‖(t • A) * (t • B)‖ ≤ t ^ 2 * M ^ 2 * Real.exp M :=
-    (norm_mul_le _ _).trans <|
-      (mul_le_mul htA htB (norm_nonneg _) (by positivity)).trans <| by
-        calc (t * M) * (t * M) = (t ^ 2 * M ^ 2) * 1 := by ring
-          _ ≤ (t ^ 2 * M ^ 2) * Real.exp M :=
-              mul_le_mul_of_nonneg_left (Real.one_le_exp hM) (by positivity)
-  have htri : ‖RA * NormedSpace.exp (t • B) + (1 + t • A) * RB + (t • A) * (t • B) - RAB‖ ≤
-      ‖RA * NormedSpace.exp (t • B)‖ + ‖(1 + t • A) * RB‖ + ‖(t • A) * (t • B)‖ + ‖RAB‖ := by
-    have h1 := norm_sub_le
-      (RA * NormedSpace.exp (t • B) + (1 + t • A) * RB + (t • A) * (t • B)) RAB
-    have h2 := norm_add_le (RA * NormedSpace.exp (t • B) + (1 + t • A) * RB) ((t • A) * (t • B))
-    have h3 := norm_add_le (RA * NormedSpace.exp (t • B)) ((1 + t • A) * RB)
-    linarith
-  have hRAB := hRem _ htAB
-  linarith [show ((4 + M) * M ^ 2 * Real.exp M) * t ^ 2 =
-      t ^ 2 * M ^ 2 * Real.exp M + (1 + M) * (t ^ 2 * M ^ 2 * Real.exp M) +
-        t ^ 2 * M ^ 2 * Real.exp M + t ^ 2 * M ^ 2 * Real.exp M by ring]
-
-end LieTrotter
-
-/-- **Lie–Trotter product formula** for complex square matrices ([Hall2015], Theorem 2.10). -/
-theorem tendsto_lie_trotter {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (A B : Matrix ι ι ℂ) :
-    Filter.Tendsto
-      (fun k : ℕ =>
-        (NormedSpace.exp (((k : ℝ)⁻¹) • A) * NormedSpace.exp (((k : ℝ)⁻¹) • B)) ^ k)
-      Filter.atTop (nhds (NormedSpace.exp (A + B))) := by
-  open scoped Matrix.Norms.L2Operator in
-  let _ : NormedSpace ℝ (Matrix ι ι ℂ) := NormedSpace.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
-  rw [tendsto_iff_norm_sub_tendsto_zero]
-  set M := ‖A‖ + ‖B‖
-  set C := Real.exp M * ((4 + M) * M ^ 2 * Real.exp M)
-  have hM : 0 ≤ M := add_nonneg (norm_nonneg A) (norm_nonneg B)
-  have hlim : Filter.Tendsto (fun k : ℕ => C * ((k : ℝ)⁻¹)) Filter.atTop (nhds 0) := by
-    have h0 : Filter.Tendsto (fun k : ℕ => ((k : ℝ)⁻¹)) Filter.atTop (nhds 0) :=
-      tendsto_inv_atTop_zero.comp tendsto_natCast_atTop_atTop
-    simpa only [mul_zero] using h0.const_mul C
-  refine squeeze_zero_norm' ?_ hlim
-  filter_upwards [Filter.eventually_ge_atTop 1] with k hk
-  obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.one_le_iff_ne_zero.mp hk)
-  set t : ℝ := ((m + 1 : ℕ) : ℝ)⁻¹
-  have ht0 : 0 ≤ t := by positivity
-  have ht1 : t ≤ 1 := inv_le_one_of_one_le₀ (by exact_mod_cast hk)
-  set X := NormedSpace.exp (t • A) * NormedSpace.exp (t • B)
-  set Y := NormedSpace.exp (t • (A + B))
-  have hYk : Y ^ (m + 1) = NormedSpace.exp (A + B) := by
-    rw [← Matrix.exp_nsmul, ← Nat.cast_smul_eq_nsmul ℝ, smul_smul,
-      mul_inv_cancel₀ (by positivity), one_smul]
-  have hX : ‖X‖ ≤ Real.exp (t * M) := by
-    have hnormA : ‖t • A‖ = t * ‖A‖ := by rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg ht0]
-    have hnormB : ‖t • B‖ = t * ‖B‖ := by rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg ht0]
-    calc ‖X‖ ≤ ‖NormedSpace.exp (t • A)‖ * ‖NormedSpace.exp (t • B)‖ := norm_mul_le _ _
-      _ ≤ Real.exp (t * ‖A‖) * Real.exp (t * ‖B‖) :=
-          mul_le_mul (by simpa only [hnormA] using l2OpNorm_exp_le (t • A))
-            (by simpa only [hnormB] using l2OpNorm_exp_le (t • B))
-            (norm_nonneg _) (Real.exp_nonneg _)
-      _ = Real.exp (t * M) := by rw [← Real.exp_add, ← mul_add]
-  have hY : ‖Y‖ ≤ Real.exp (t * M) := by
-    calc ‖Y‖ ≤ Real.exp ‖t • (A + B)‖ := l2OpNorm_exp_le (t • (A + B))
-      _ ≤ Real.exp (t * M) := by
-          gcongr
-          rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg ht0]
-          exact mul_le_mul_of_nonneg_left (norm_add_le A B) ht0
-  have hpow : (max ‖X‖ ‖Y‖) ^ m ≤ Real.exp M := by
-    calc (max ‖X‖ ‖Y‖) ^ m
-        ≤ (Real.exp (t * M)) ^ m :=
-          pow_le_pow_left₀ (le_trans (norm_nonneg X) (le_max_left _ _)) (max_le hX hY) m
-      _ ≤ (Real.exp (t * M)) ^ (m + 1) :=
-          pow_le_pow_right₀ (Real.one_le_exp (mul_nonneg ht0 hM)) (Nat.le_succ m)
-      _ = Real.exp (((m + 1 : ℕ) : ℝ) * (t * M)) :=
-          (Real.exp_natCast_mul (m + 1) (t * M)).symm
-      _ = Real.exp M := by rw [← mul_assoc, mul_inv_cancel₀ (by positivity), one_mul]
-  have hdiff : ‖X - Y‖ ≤ ((4 + M) * M ^ 2 * Real.exp M) * t ^ 2 :=
-    l2OpNorm_exp_mul_exp_sub_exp_add_le A B ht0 ht1
-  rw [Real.norm_of_nonneg (norm_nonneg _), ← hYk]
-  calc ‖X ^ (m + 1) - Y ^ (m + 1)‖
-      ≤ ((m + 1 : ℕ) : ℝ) * (max ‖X‖ ‖Y‖) ^ m * ‖X - Y‖ := l2OpNorm_pow_sub_pow_le X Y m
-    _ ≤ ((m + 1 : ℕ) : ℝ) * Real.exp M * (((4 + M) * M ^ 2 * Real.exp M) * t ^ 2) := by gcongr
-    _ = C * ((((m + 1 : ℕ) : ℝ) * t) * t) := by simp only [C]; ring
-    _ = C * t := by rw [mul_inv_cancel₀ (by positivity), one_mul]
 
 /-! ### Lie algebra of a closed subgroup of the unitary group -/
 
@@ -464,7 +233,7 @@ theorem mem_skewHermitian_of_mem_lieAlgebraSet {ι : Type*} [Fintype ι] [Decida
   exact hd1.unique hd0
 
 /-- The real Lie algebra of a closed subgroup `G ≤ Matrix.unitaryGroup ι ℂ`
-([Hall2015], Theorem 3.20; [vonNeumann1929], §II). -/
+[Hall2015, vonNeumann1929]. -/
 noncomputable def lieAlgebra {ι : Type*} [Fintype ι] [DecidableEq ι]
     (G : Subgroup (Matrix.unitaryGroup ι ℂ))
     (hG : IsClosed (G : Set (Matrix.unitaryGroup ι ℂ))) :
@@ -481,7 +250,7 @@ noncomputable def lieAlgebra {ι : Type*} [Fintype ι] [DecidableEq ι]
           (NormedSpace.exp (((k : ℝ)⁻¹) • (t • A)) *
             NormedSpace.exp (((k : ℝ)⁻¹) • (t • B))) ^ k)
         Filter.atTop (nhds (NormedSpace.exp (t • (A + B)))) := by
-      simpa only [smul_add] using tendsto_lie_trotter (t • A) (t • B)
+      simpa only [smul_add] using Matrix.tendsto_lieTrotter (t • A) (t • B)
     have hmem : ∀ k : ℕ,
         (NormedSpace.exp (((k : ℝ)⁻¹) • (t • A)) *
           NormedSpace.exp (((k : ℝ)⁻¹) • (t • B))) ^ k ∈
@@ -536,7 +305,7 @@ theorem conj_mem_lieAlgebra {ι : Type*} [Fintype ι] [DecidableEq ι]
   rfl
 
 /-- The Lie algebra `lieAlgebra G hG` is closed under the matrix commutator `A * B - B * A`
-([Hall2015], Theorem 3.20; [vonNeumann1929], §II). -/
+[Hall2015, vonNeumann1929]. -/
 theorem commutator_mem_lieAlgebra {ι : Type*} [Fintype ι] [DecidableEq ι]
     {G : Subgroup (Matrix.unitaryGroup ι ℂ)}
     {hG : IsClosed (G : Set (Matrix.unitaryGroup ι ℂ))}

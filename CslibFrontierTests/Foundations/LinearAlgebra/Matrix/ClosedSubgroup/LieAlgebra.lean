@@ -7,14 +7,14 @@ Authors: Johannes Bausch
 module
 -- upstream: local-only (tests)
 
-public import CslibFrontier.Foundations.LinearAlgebra.Matrix.ClosedSubgroup.LieAlgebra
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.ClosedSubgroup.LieAlgebra
 
 /-!
 # Tests for `CslibFrontier.Foundations.LinearAlgebra.Matrix.ClosedSubgroup.LieAlgebra`
 
 Concrete checks on `skewHermitianSubspace`, `hermitianSubspace`,
-`exp_mem_unitaryGroup_of_skewHermitian`, `tendsto_lie_trotter`, and `commutator_mem_lieAlgebra`
-using non-commuting `2 × 2` skew-Hermitian matrices.
+`exp_mem_unitaryGroup_of_skewHermitian`, `lieAlgebra` closure under addition, and
+`commutator_mem_lieAlgebra` using non-commuting `2 × 2` skew-Hermitian matrices.
 -/
 
 open Cslib.Matrix.ClosedSubgroup
@@ -45,7 +45,8 @@ example :
   · rw [mem_hermitianSubspace, Matrix.conjTranspose_one]
 
 /-- Non-commuting `2 × 2` skew-Hermitian generators witness `exp_mem_unitaryGroup_of_skewHermitian`,
-`tendsto_lie_trotter`, and `commutator_mem_lieAlgebra` with a nonzero commutator. -/
+additive closure of `lieAlgebra` (via `Matrix.tendsto_lieTrotter`), and `commutator_mem_lieAlgebra`
+with a nonzero commutator. -/
 example :
     let A : Matrix (Fin 2) (Fin 2) ℂ := !![Complex.I, 0; 0, -Complex.I]
     let B : Matrix (Fin 2) (Fin 2) ℂ := !![(0 : ℂ), 1; -1, 0]
@@ -54,10 +55,7 @@ example :
     NormedSpace.exp A ∈ Matrix.unitaryGroup (Fin 2) ℂ ∧
       A * B - B * A ≠ 0 ∧
       A * B - B * A ∈ lieAlgebra G hG ∧
-      Filter.Tendsto
-        (fun k : ℕ =>
-          (NormedSpace.exp (((k : ℝ)⁻¹) • A) * NormedSpace.exp (((k : ℝ)⁻¹) • B)) ^ k)
-        Filter.atTop (nhds (NormedSpace.exp (A + B))) := by
+      A + B ∈ lieAlgebra G hG := by
   intro A B G hG
   have hA : A ∈ skewHermitianSubspace (Fin 2) := by
     rw [mem_skewHermitianSubspace]
@@ -84,6 +82,6 @@ example :
     have him := congrArg Complex.im h01
     norm_num at him
   exact ⟨exp_mem_unitaryGroup_of_skewHermitian hA, hcomm_ne,
-    commutator_mem_lieAlgebra hAlie hBlie, tendsto_lie_trotter A B⟩
+    commutator_mem_lieAlgebra hAlie hBlie, (lieAlgebra G hG).add_mem hAlie hBlie⟩
 
 end CslibFrontierTests.MatrixClosedSubgroupLieAlgebra

@@ -3355,8 +3355,8 @@ The Lean exact-one derivations use PCR twin variables and bound both the total n
 
 Brian C. Hall.
 *Lie Groups, Lie Algebras, and Representations: An Elementary Introduction* (2nd edition).
-Graduate Texts in Mathematics 222, Springer, 2015 (bibliography key `Hall2015`). https://doi.org/10.1007/978-3-319-13467-3 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and locators reported in docstrings are unverified.
-Cited in [LieAlgebra.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/ClosedSubgroup/LieAlgebra.lean) and [ClosedSubgroup.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/ClosedSubgroup.lean) for the Lie–Trotter product formula, matrix Lie algebras, and Cartan's closed-subgroup theorem for `U(n)`.
+Graduate Texts in Mathematics 222, Springer, 2015 (bibliography key `Hall2015`). https://doi.org/10.1007/978-3-319-13467-3 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [LieAlgebra.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/ClosedSubgroup/LieAlgebra.lean) and [ClosedSubgroup.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/ClosedSubgroup.lean) for matrix Lie algebras and Cartan's closed-subgroup theorem for `U(n)`.
 
 <a id="halpernteague2004"></a>
 ## halpernteague2004
@@ -4597,7 +4597,7 @@ Cited in [DescartesWronskianSPS.lean](../CslibFrontier/Foundations/Data/Polynomi
 
 Pascal Koiran, Natacha Portier and Sébastien Tavenas.
 "A Wronskian Approach to the Real $\tau$-Conjecture."
-*Journal of Symbolic Computation* 68, 195–214, 2015; arXiv:1205.1015 (bibliography key `KoiranPortierTavenas2015`). https://doi.org/10.1016/j.jsc.2014.09.036 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass (Theorem 8 statement checked against secondary summary only).
+*Journal of Symbolic Computation* 68, 195–214, 2015; arXiv:1205.1015 (bibliography key `KoiranPortierTavenas2015`). https://doi.org/10.1016/j.jsc.2014.09.036 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 Cited in [DescartesWronskianSPS.lean](../CslibFrontier/Foundations/Data/Polynomial/DescartesWronskianSPS.lean) for the Wronskian–Rolle real-root bound and bounded distinct sparse factors theorem.
 
 <a id="kollarronyaiszabo1996"></a>
@@ -7921,7 +7921,7 @@ The lower bound (Theorem 1.2) is not formalized.
 
 John von Neumann.
 "Über die analytischen Eigenschaften von Gruppen linearer Transformationen und ihrer Darstellungen."
-*Mathematische Zeitschrift* 30, 3–42, 1929 (bibliography key `vonNeumann1929`). https://doi.org/10.1007/BF01187749 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and locators reported in docstrings are unverified.
+*Mathematische Zeitschrift* 30, 3–42, 1929 (bibliography key `vonNeumann1929`). https://doi.org/10.1007/BF01187749 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 Cited in [LieAlgebra.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/ClosedSubgroup/LieAlgebra.lean) and [ClosedSubgroup.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/ClosedSubgroup.lean) for the closed-subgroup theorem for matrix groups.
 
 <a id="vonstengel07"></a>

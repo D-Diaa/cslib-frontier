@@ -250,7 +250,7 @@ theorem macwilliams_and_pless_identities_concrete :
   have hmw := macwilliams_weightCount_krawtchouk tetracode4 3
   rw [hcard3, hdim] at hmw
   norm_num at hmw
-  refine ⟨?_, pless_binomial_moment (by decide : 1 ≤ 4) tetracode4, pless_power_moment tetracode4 2⟩
+  refine ⟨?_, pless_binomial_moment (r := 1) tetracode4, pless_power_moment tetracode4 2⟩
   linarith
 
 end CslibFrontierTests.Foundations.Data.Code.MacWilliamsGleasonAndMDS

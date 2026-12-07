@@ -9,17 +9,18 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.BranchingProgram.ReadOnce
-public import CslibFrontier.Crypto.Primitives.PRG.Nisan.Bits
 public import CslibFrontier.Foundations.Combinatorics.Expander.Cayley
 public import CslibFrontier.Foundations.Data.BitString.Basic
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Richardson
 public import Mathlib.Analysis.SpecialFunctions.Sqrt
 public import Mathlib.Data.Nat.Log
+import CslibFrontier.Crypto.Primitives.PRG.Nisan.Bits
 import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Probability.SmallBias.Powering
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Order.BigOperators.Expect
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Fintype.Pi
 import Mathlib.Data.Fintype.Prod
@@ -45,26 +46,20 @@ embed with constant weight `1` (`WeightedPRG.ofGenerator`).
    Any `W : WeightedPRG Ω X L` that `δ`-fools all `ReadOnceProgram L S X` fools every subinterval
    transition matrix `[a, b)` (`a ≤ b ≤ L`) in row-`ℓ₁` (`∞`-operator) norm within `2 * δ` (with
    no width factor `|S|`), via splitting target states by the sign of the entrywise discrepancy.
-2. **Signed matrix-product expander mixing (`sum_abs_expanderMatrixProd_sub_le`,
-   `sum_abs_cayleyTowerProd_sub_le`):**
-   Given a `D`-regular rotation map `G` with spectral expansion `λ` and two matrix families
-   `A, B : V → Matrix S S ℝ` with row-`ℓ₁` bounds `α, β`, the expander-coupled product differs
-   from `(𝔼 A) * (𝔼 B)` in row-`ℓ₁` norm by at most `λ * √|S| * α * β`. Iterating through a
-   `d`-level Boolean-cube Cayley expander tower `CayleyTower n₀ m d` (`cubeCayley`) fools a
-   `2 ^ d`-fold product of bounded-norm matrix families within
-   `(2 ^ d - 1) * λ * √|S| * ∏ q, α q`.
-3. **Preconditioned Richardson WPRG error reduction (`WeightedPRG.richardsonINW`,
+2. **Preconditioned Richardson WPRG error reduction (`WeightedPRG.richardsonINW`,
+   `WeightedPRG.sum_abs_intervalMatrix_richardsonINW_sub_le`,
    `exists_richardsonINW_error_reduction`):**
    Combining the sharp layered Richardson contraction
    (`Matrix.sum_abs_intervalProd_sub_richardson_le`), the cutpoint-configuration expansion
-   (`Matrix.richardsonRight_layered_zero_last_eq_sum`), and `CayleyTower` derandomization
-   transforms any base `WeightedPRG (BitString s₀) Bool L` with error `δ₀` satisfying
-   `4 * L * δ₀ ≤ (2 * (L + 1))⁻¹` and weight bound `W_∞ ≥ 1` into a concrete
-   `WeightedPRG.richardsonINW` fooling all width-`w` length-`L` read-once branching programs within
-   `2 ^ (-t)` (in full row-`ℓ₁` norm and acceptance probability), with `L₁` weight at most
-   `(2 * (L + 1)) ^ k * W_∞ ^ k` (`poly(L, 2 ^ t)` for `W_∞ = 1`) and additive seed overhead
-   `O((t + log(L w) + log(s₀ + 1)) * log(k + 1))` where `k = ⌈(t + 1) / log₂(2(L + 1))⌉`.
-4. **Unconditional Nisan + Richardson–INW WPRG (`nisanBaseWPRG`, `exists_nisanRichardson_wprg`):**
+   (`Matrix.richardsonRight_layered_zero_last_eq_sum`), and a `d`-level Boolean-cube Cayley
+   expander tower `CayleyTower n₀ m d` (`cubeCayley`) transforms any base
+   `WeightedPRG (BitString s₀) Bool L` with error `δ₀` satisfying `4 * L * δ₀ ≤ (2 * (L + 1))⁻¹`
+   and weight bound `W_∞ ≥ 1` into a concrete `WeightedPRG.richardsonINW` fooling all width-`w`
+   length-`L` read-once branching programs within `2 ^ (-t)` (in full row-`ℓ₁` norm and acceptance
+   probability), with `L₁` weight at most `(2 * (L + 1)) ^ k * W_∞ ^ k` (`poly(L, 2 ^ t)` for
+   `W_∞ = 1`) and additive seed overhead `O((t + log(L w) + log(s₀ + 1)) * log(k + 1))` where
+   `k = ⌈(t + 1) / log₂(2(L + 1))⌉`.
+3. **Unconditional Nisan + Richardson–INW WPRG (`nisanBaseWPRG`, `exists_nisanRichardson_wprg`):**
    Instantiating the base generator with `nisanBaseWPRG` (truncated
    `Cslib.Crypto.PRG.Nisan.bitGenerator`) and a small-bias `CayleyTower` yields an unconditional
    concrete `WeightedPRG.richardsonINW` for all length-`L` width-`w` Boolean ROBPs with error
@@ -73,16 +68,15 @@ embed with constant weight `1` (`WeightedPRG.ofGenerator`).
    `O(log L * log(L w) + (t + log(L w)) * log(k + 1))`, breaking Nisan's multiplicative
    `log L * t` error term in the small-error regime. This formalizes the Richardson-iteration
    WPRG error-reduction paradigm of [BravermanCohenGarg2020], [ChattopadhyayLiao2020],
-   [CohenDoronRenardSberloTaShma2021], [PyneVadhan2021], [Hoza2021], and [Hoza2022, Section 5]
-   with AGHP small-bias Cayley expanders ([AlonGoldreichHastadPeralta1992], via
-   `exists_cayleyTower`; deterministic space-bounded `MultiTapeTM` evaluation of the expander tower
-   and WPRG weights is not formalized here).
+   [CohenDoronRenardSberloTaShma2021], [PyneVadhan2021], [Hoza2021], and [Hoza2022]
+   with AGHP small-bias Cayley expanders ([AlonGoldreichHastadPeralta1992]; deterministic
+   space-bounded `MultiTapeTM` evaluation of the expander tower and WPRG weights is not formalized
+   here).
 
 ## Main definitions
 
 * `Cslib.Crypto.PRG.WeightedPRG`: a weighted pseudorandom generator `(gen, weight)`.
-* `Cslib.Crypto.PRG.CayleyTower`, `Cslib.Crypto.PRG.cayleyTowerEval`: `d`-level Boolean-cube
-  Cayley expander tower and its `2 ^ d`-block evaluation.
+* `Cslib.Crypto.PRG.CayleyTower`: `d`-level Boolean-cube Cayley expander tower.
 * `Cslib.Crypto.PRG.WeightedPRG.richardsonINW`: expander-derandomized Richardson error-reduction
   WPRG.
 * `Cslib.Crypto.PRG.nisanBaseWPRG`: truncated unit-weight Nisan base WPRG on `BitString s₀`.
@@ -91,8 +85,6 @@ embed with constant weight `1` (`WeightedPRG.ofGenerator`).
 
 * `Cslib.Crypto.PRG.WeightedPRG.sum_abs_intervalMatrix_sub_le`: sharp `2 * δ` row-`ℓ₁` fooling
   of all subinterval transition matrices.
-* `Cslib.Crypto.PRG.sum_abs_expanderMatrixProd_sub_le`,
-  `Cslib.Crypto.PRG.sum_abs_cayleyTowerProd_sub_le`: signed matrix-product INW mixing bounds.
 * `Cslib.Crypto.PRG.WeightedPRG.sum_abs_intervalMatrix_richardsonINW_sub_le`: exact combined
   Richardson-truncation + INW-mixing error bound and `L₁`-weight bound.
 * `Cslib.Crypto.PRG.exists_richardsonINW_error_reduction`: black-box Richardson–INW WPRG error
@@ -112,7 +104,7 @@ embed with constant weight `1` (`WeightedPRG.ofGenerator`).
   Against Read Once Branching Programs*][CohenDoronRenardSberloTaShma2021]
 * [W. M. Hoza, *Better Pseudodistributions and Derandomization for Space-Bounded
   Computation*][Hoza2021]
-* [W. M. Hoza, *Recent Progress on Derandomizing Space-Bounded Computation*][Hoza2022], Section 5
+* [W. M. Hoza, *Recent Progress on Derandomizing Space-Bounded Computation*][Hoza2022]
 * [N. Nisan, *Pseudorandom generators for space-bounded computation*][Nisan1992]
 * [E. Pyne and S. Vadhan, *Pseudodistributions That Beat All Pseudorandom
   Generators*][PyneVadhan2021]
@@ -184,23 +176,18 @@ theorem evalExpect_ofGenerator {Ω S X : Type*} [Fintype Ω] {L : ℕ}
 
 /-- Reindexing the seed space of a `WeightedPRG` along an equivalence preserves expectations and
 `L₁` weight norm. -/
-@[expose] def reindex {Ω Ω' X : Type*} {L : ℕ} (W : WeightedPRG Ω X L) (e : Ω' ≃ Ω) :
+private def reindex {Ω Ω' X : Type*} {L : ℕ} (W : WeightedPRG Ω X L) (e : Ω' ≃ Ω) :
     WeightedPRG Ω' X L where
   gen z := W.gen (e z)
   weight z := W.weight (e z)
 
-theorem expect_reindex {Ω Ω' X : Type*} [Fintype Ω] [Fintype Ω'] {L : ℕ}
+private theorem expect_reindex {Ω Ω' X : Type*} [Fintype Ω] [Fintype Ω'] {L : ℕ}
     (W : WeightedPRG Ω X L) (e : Ω' ≃ Ω) (f : (Fin L → X) → ℝ) :
     (W.reindex e).expect f = W.expect f :=
   Fintype.expect_equiv e (fun z => W.weight (e z) * f (W.gen (e z)))
     (fun z => W.weight z * f (W.gen z)) fun _ => rfl
 
-theorem l1Weight_reindex {Ω Ω' X : Type*} [Fintype Ω] [Fintype Ω'] {L : ℕ}
-    (W : WeightedPRG Ω X L) (e : Ω' ≃ Ω) :
-    (W.reindex e).l1Weight = W.l1Weight :=
-  Fintype.expect_equiv e (fun z => |W.weight (e z)|) (fun z => |W.weight z|) fun _ => rfl
-
-theorem foolsProgram_reindex {Ω Ω' S X : Type*} [Fintype Ω] [Fintype Ω'] [Fintype X] {L : ℕ}
+private theorem foolsProgram_reindex {Ω Ω' S X : Type*} [Fintype Ω] [Fintype Ω'] [Fintype X] {L : ℕ}
     (W : WeightedPRG Ω X L) (e : Ω' ≃ Ω) (P : ReadOnceProgram L S X) (ε : ℝ) :
     (W.reindex e).FoolsProgram P ε ↔ W.FoolsProgram P ε := by
   simp only [FoolsProgram, evalExpect, expect_reindex]
@@ -423,6 +410,52 @@ theorem expect_runInterval_eq_intervalProd [Fintype S] [DecidableEq S] [Fintype 
     (W : WeightedPRG Ω X L) (P : ReadOnceProgram L S X) (a b : ℕ) : Matrix S S ℝ :=
   fun s t => W.expect fun x => if runInterval P a b s x = t then 1 else 0
 
+/-- Indicator decomposition over accepting states: `1_{acc u}` equals `∑_{t : acc t} 1_{u = t}`. -/
+private theorem indicator_eq_sum_filter_ite [Fintype S] [DecidableEq S]
+    (acc : S → Bool) (u : S) :
+    (if acc u = true then (1 : ℝ) else 0) =
+      ∑ t ∈ Finset.univ.filter (fun t => acc t = true), if u = t then (1 : ℝ) else 0 := by
+  by_cases hacc : acc u = true
+  · rw [ite_eq_left hacc]
+    symm
+    rw [Finset.sum_eq_single u]
+    · simp only [↓reduceIte]
+    · intro t _ ht; exact ite_eq_right (Ne.symm ht)
+    · intro hmem; exact absurd (mem_filter.mpr ⟨mem_univ u, hacc⟩) hmem
+  · rw [ite_eq_right hacc]
+    symm
+    refine Finset.sum_eq_zero fun t ht => ?_
+    have hne : u ≠ t := fun heq => hacc (heq ▸ (mem_filter.mp ht).2)
+    exact ite_eq_right hne
+
+/-- Express `W.evalExpect Q` as a sum of `W.intervalMatrix P a b s t` over accepting states `t`
+whenever `Q.eval x = acc (runInterval P a b s x)`. -/
+private theorem WeightedPRG.evalExpect_eq_sum_filter_intervalMatrix {Ω : Type*} [Fintype Ω]
+    [Fintype S] [DecidableEq S] (W : WeightedPRG Ω X L) (P Q : ReadOnceProgram L S X)
+    {a b : ℕ} (s : S) (acc : S → Bool) (hQ : ∀ x, Q.eval x = acc (runInterval P a b s x)) :
+    W.evalExpect Q =
+      ∑ t ∈ Finset.univ.filter (fun t => acc t = true), W.intervalMatrix P a b s t := by
+  simp only [WeightedPRG.evalExpect, WeightedPRG.expect, WeightedPRG.intervalMatrix]
+  rw [← Finset.expect_sum_comm]
+  refine Finset.expect_congr rfl fun z _ => ?_
+  rw [← Finset.mul_sum, hQ (W.gen z), indicator_eq_sum_filter_ite]
+
+/-- Express the uniform acceptance probability of `Q` as a sum of
+`intervalProd (stepMatrix P) a b s t` over accepting states `t` whenever
+`Q.eval x = acc (runInterval P a b s x)`. -/
+private theorem expect_eval_eq_sum_filter_intervalProd [Fintype S] [DecidableEq S]
+    [Fintype X] [Nonempty X] (P Q : ReadOnceProgram L S X) {a b : ℕ} (hab : a ≤ b) (hb : b ≤ L)
+    (s : S) (acc : S → Bool) (hQ : ∀ x, Q.eval x = acc (runInterval P a b s x)) :
+    (𝔼 x : Fin L → X, if Q.eval x = true then (1 : ℝ) else 0) =
+      ∑ t ∈ Finset.univ.filter (fun t => acc t = true), intervalProd (stepMatrix P) a b s t := by
+  have hrew : ∀ t, intervalProd (stepMatrix P) a b s t =
+      𝔼 x : Fin L → X, (if runInterval P a b s x = t then (1 : ℝ) else 0) :=
+    fun t => (expect_runInterval_eq_intervalProd P hab hb s t).symm
+  simp_rw [hrew]
+  rw [← Finset.expect_sum_comm]
+  refine Finset.expect_congr rfl fun x _ => ?_
+  rw [hQ x, indicator_eq_sum_filter_ite]
+
 /-- **Sharp `2 * δ` row-`ℓ₁` fooling of all subinterval transition matrices**: if `W` `δ`-fools
 every `ReadOnceProgram L S X`, then for every `P : ReadOnceProgram L S X`, every `a ≤ b ≤ L`, and
 every `s : S`, the row-`ℓ₁` error between `W.intervalMatrix P a b` and
@@ -442,57 +475,10 @@ theorem WeightedPRG.sum_abs_intervalMatrix_sub_le {Ω : Type*} [Fintype Ω] [Fin
         W.evalExpect (subProgram P a b s acc) -
           𝔼 x : Fin L → X, (if (subProgram P a b s acc).eval x = true then (1 : ℝ) else 0) := by
     intro acc
-    have hWacc : W.evalExpect (subProgram P a b s acc) =
-        ∑ t ∈ Finset.univ.filter (fun t => acc t = true), W.intervalMatrix P a b s t := by
-      simp only [WeightedPRG.evalExpect, WeightedPRG.expect, WeightedPRG.intervalMatrix]
-      rw [← Finset.expect_sum_comm]
-      refine Finset.expect_congr rfl fun z _ => ?_
-      rw [← Finset.mul_sum]
-      congr 1
-      rw [ReadOnceProgram.eval, finalState_subProgram P hab hb]
-      dsimp only [subProgram]
-      by_cases hacc : acc (runInterval P a b s (W.gen z)) = true
-      · simp only [hacc, ↓reduceIte]
-        symm
-        rw [Finset.sum_eq_single (runInterval P a b s (W.gen z))]
-        · simp only [↓reduceIte]
-        · intro t _ ht; exact ite_eq_right (Ne.symm ht)
-        · intro hmem
-          exact absurd (mem_filter.mpr ⟨mem_univ (runInterval P a b s (W.gen z)), hacc⟩) hmem
-      · have hf : acc (runInterval P a b s (W.gen z)) = false := Bool.eq_false_iff.mpr hacc
-        simp only [hf, Bool.false_eq_true, ↓reduceIte]
-        symm
-        refine Finset.sum_eq_zero fun t ht => ?_
-        have hne : runInterval P a b s (W.gen z) ≠ t := fun h =>
-          hacc (h ▸ (mem_filter.mp ht).2)
-        exact ite_eq_right hne
-    have hUacc :
-        𝔼 x : Fin L → X, (if (subProgram P a b s acc).eval x = true then (1 : ℝ) else 0) =
-        ∑ t ∈ Finset.univ.filter (fun t => acc t = true), intervalProd (stepMatrix P) a b s t := by
-      have hrew : ∀ t, intervalProd (stepMatrix P) a b s t =
-          𝔼 x : Fin L → X, (if runInterval P a b s x = t then (1 : ℝ) else 0) :=
-        fun t => (expect_runInterval_eq_intervalProd P hab hb s t).symm
-      simp_rw [hrew]
-      rw [← Finset.expect_sum_comm]
-      refine Finset.expect_congr rfl fun x _ => ?_
-      rw [ReadOnceProgram.eval, finalState_subProgram P hab hb]
-      dsimp only [subProgram]
-      by_cases hacc : acc (runInterval P a b s x) = true
-      · simp only [hacc, ↓reduceIte]
-        symm
-        rw [Finset.sum_eq_single (runInterval P a b s x)]
-        · simp only [↓reduceIte]
-        · intro t _ ht; exact ite_eq_right (Ne.symm ht)
-        · intro hmem
-          exact absurd (mem_filter.mpr ⟨mem_univ (runInterval P a b s x), hacc⟩) hmem
-      · have hf : acc (runInterval P a b s x) = false := Bool.eq_false_iff.mpr hacc
-        simp only [hf, Bool.false_eq_true, ↓reduceIte]
-        symm
-        refine Finset.sum_eq_zero fun t ht => ?_
-        have hne : runInterval P a b s x ≠ t := fun h =>
-          hacc (h ▸ (mem_filter.mp ht).2)
-        exact ite_eq_right hne
-    rw [hWacc, hUacc, Finset.sum_sub_distrib]
+    have hQ : ∀ x, (subProgram P a b s acc).eval x = acc (runInterval P a b s x) := fun x => by
+      rw [ReadOnceProgram.eval, finalState_subProgram P hab hb]; rfl
+    rw [W.evalExpect_eq_sum_filter_intervalMatrix P _ s acc hQ,
+      expect_eval_eq_sum_filter_intervalProd P _ hab hb s acc hQ, Finset.sum_sub_distrib]
   have hpos : ∑ t ∈ Finset.univ.filter (fun t => posAcc t = true), diff t ≤ δ := by
     rw [hsum_acc posAcc]
     exact (le_abs_self _).trans (hW (subProgram P a b s posAcc))
@@ -599,7 +585,7 @@ private theorem sum_sqrt_expect_sq_le {V S : Type*} [Fintype V] [Nonempty V] [Fi
 and matrix families `A, B : V → Matrix S S ℝ` with uniform row-`ℓ₁` bounds `α, β ≥ 0`, the
 expander-coupled product `𝔼 v, 𝔼 i, A v * B (G.neighbor v i)` differs from
 `(𝔼 v, A v) * (𝔼 u, B u)` in row-`ℓ₁` norm by at most `G.spectralExpansion * √|S| * α * β`. -/
-theorem sum_abs_expanderMatrixProd_sub_le {V D S : Type*} [Fintype V] [Nonempty V]
+private theorem sum_abs_expanderMatrixProd_sub_le {V D S : Type*} [Fintype V] [Nonempty V]
     [Fintype D] [Nonempty D] [Fintype S] (G : RotationMap V D) (A B : V → Matrix S S ℝ)
     {α β : ℝ} (hα : 0 ≤ α) (hβ : 0 ≤ β)
     (hA : ∀ v s, ∑ m, |A v s m| ≤ α) (hB : ∀ u m, ∑ t, |B u m t| ≤ β) (s : S) :
@@ -672,12 +658,12 @@ theorem sum_abs_expanderMatrixProd_sub_le {V D S : Type*} [Fintype V] [Nonempty 
     _ = G.spectralExpansion * √(Fintype.card S) * α * β := by ring
 
 /-- Equivalence splitting a `BitString (a + b)` into `(BitString a, BitString b)`. -/
-@[expose] def bitSplitEquiv (a b : ℕ) : BitString (a + b) ≃ BitString a × BitString b :=
+private def bitSplitEquiv (a b : ℕ) : BitString (a + b) ≃ BitString a × BitString b :=
   (Equiv.arrowCongr finSumFinEquiv.symm (Equiv.refl Bool)).trans
     (Equiv.sumArrowEquivProdArrow (Fin a) (Fin b) Bool)
 
 /-- Equivalence splitting `BitString (a + 2 * m)` into `BitString a × Fin (2 ^ (2 * m))`. -/
-@[expose] def bitStepEquiv (a m : ℕ) : BitString (a + 2 * m) ≃ BitString a × Fin (2 ^ (2 * m)) :=
+private def bitStepEquiv (a m : ℕ) : BitString (a + 2 * m) ≃ BitString a × Fin (2 ^ (2 * m)) :=
   (bitSplitEquiv a (2 * m)).trans (Equiv.prodCongr (Equiv.refl _) (BitString.equivFin (2 * m)))
 
 /-- A `d`-level tower of Boolean-cube Cayley expanders starting at `n₀` bits, adding `2 * m`
@@ -686,13 +672,13 @@ abbrev CayleyTower (n₀ m d : ℕ) : Type :=
   (r : Fin d) → Fin (2 ^ (2 * m)) → BitString (n₀ + 2 * m * r.val)
 
 /-- Drop the top level of a `(d + 1)`-level Cayley tower. -/
-@[expose] def cayleyTowerInit {n₀ m d : ℕ} (T : CayleyTower n₀ m (d + 1)) :
+private def cayleyTowerInit {n₀ m d : ℕ} (T : CayleyTower n₀ m (d + 1)) :
     CayleyTower n₀ m d :=
   fun r => T r.castSucc
 
 /-- Evaluate a `d`-level Cayley expander tower on a seed `v : BitString (n₀ + 2 * m * d)` to
 produce `2 ^ d` seeds in `BitString n₀`, using the INW recursive splitting. -/
-@[expose] def cayleyTowerEval {n₀ m : ℕ} :
+private def cayleyTowerEval {n₀ m : ℕ} :
     ∀ {d : ℕ}, CayleyTower n₀ m d → BitString (n₀ + 2 * m * d) → Fin (2 ^ d) → BitString n₀
   | 0, _, v, _ => v
   | d + 1, T, v, q =>
@@ -709,26 +695,26 @@ produce `2 ^ d` seeds in `BitString n₀`, using the INW recursive splitting. -/
           omega⟩
 
 /-- Ordered matrix product `∏ q < n, F q` over `Fin n`, defined left-to-right by recursion. -/
-@[expose] def finMatProd {S : Type*} [Fintype S] [DecidableEq S] :
+private def finMatProd {S : Type*} [Fintype S] [DecidableEq S] :
     ∀ {n : ℕ}, (Fin n → Matrix S S ℝ) → Matrix S S ℝ
   | 0, _ => 1
   | _ + 1, F => finMatProd (fun i => F i.castSucc) * F (Fin.last _)
 
-theorem finMatProd_zero {S : Type*} [Fintype S] [DecidableEq S]
+private theorem finMatProd_zero {S : Type*} [Fintype S] [DecidableEq S]
     (F : Fin 0 → Matrix S S ℝ) : finMatProd F = 1 := rfl
 
-theorem finMatProd_succ {S : Type*} [Fintype S] [DecidableEq S] {n : ℕ}
+private theorem finMatProd_succ {S : Type*} [Fintype S] [DecidableEq S] {n : ℕ}
     (F : Fin (n + 1) → Matrix S S ℝ) :
     finMatProd F = finMatProd (fun i : Fin n => F i.castSucc) * F (Fin.last n) := rfl
 
-theorem finMatProd_congr {S : Type*} [Fintype S] [DecidableEq S] {a b : ℕ} (h : a = b)
+private theorem finMatProd_congr {S : Type*} [Fintype S] [DecidableEq S] {a b : ℕ} (h : a = b)
     (F : Fin a → Matrix S S ℝ) (G : Fin b → Matrix S S ℝ)
     (hFG : ∀ i : Fin a, F i = G ⟨i.val, h ▸ i.isLt⟩) :
     finMatProd F = finMatProd G := by
   subst h
   congr 1; funext i; exact hFG i
 
-theorem finMatProd_append {S : Type*} [Fintype S] [DecidableEq S] {a b : ℕ}
+private theorem finMatProd_append {S : Type*} [Fintype S] [DecidableEq S] {a b : ℕ}
     (F : Fin (a + b) → Matrix S S ℝ) :
     finMatProd F =
       finMatProd (fun i : Fin a => F ⟨i.val, by omega⟩) *
@@ -749,31 +735,15 @@ private theorem abs_expect_le {Ω : Type*} [Fintype Ω] (f : Ω → ℝ) :
     show |(Fintype.card Ω : ℝ)| = Fintype.card Ω from abs_of_nonneg (Nat.cast_nonneg _)]
   exact div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) (Nat.cast_nonneg _)
 
-private theorem prod_le_prod_nonneg {ι : Type*} (s : Finset ι) (f g : ι → ℝ)
-    (hf : ∀ i ∈ s, 0 ≤ f i) (hfg : ∀ i ∈ s, f i ≤ g i) :
-    ∏ i ∈ s, f i ≤ ∏ i ∈ s, g i := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp only [Finset.prod_empty, le_refl]
-  | insert a s ha ih =>
-    rw [Finset.prod_insert ha, Finset.prod_insert ha]
-    have hfa : 0 ≤ f a := hf a (mem_insert_self a s)
-    have hga : f a ≤ g a := hfg a (mem_insert_self a s)
-    have hfs : 0 ≤ ∏ i ∈ s, f i :=
-      Finset.prod_nonneg fun i hi => hf i (mem_insert_of_mem hi)
-    have hprod := ih (fun i hi => hf i (mem_insert_of_mem hi))
-      (fun i hi => hfg i (mem_insert_of_mem hi))
-    exact mul_le_mul hga hprod hfs (hfa.trans hga)
-
 /-- Entrywise uniform expectation of a matrix family. -/
-@[expose] noncomputable def expectMatrix {Ω S : Type*} [Fintype Ω]
+private noncomputable def expectMatrix {Ω S : Type*} [Fintype Ω]
     (M : Ω → Matrix S S ℝ) : Matrix S S ℝ :=
   Matrix.of fun x y => 𝔼 z : Ω, M z x y
 
-theorem expectMatrix_apply {Ω S : Type*} [Fintype Ω] (M : Ω → Matrix S S ℝ) (x y : S) :
+private theorem expectMatrix_apply {Ω S : Type*} [Fintype Ω] (M : Ω → Matrix S S ℝ) (x y : S) :
     expectMatrix M x y = 𝔼 z : Ω, M z x y := rfl
 
-theorem sum_abs_finMatProd_le {S : Type*} [Fintype S] [DecidableEq S] {n : ℕ}
+private theorem sum_abs_finMatProd_le {S : Type*} [Fintype S] [DecidableEq S] {n : ℕ}
     (F : Fin n → Matrix S S ℝ) (α : Fin n → ℝ)
     (hα : ∀ i, 0 ≤ α i) (hF : ∀ i s, ∑ t, |F i s t| ≤ α i) (s : S) :
     ∑ t, |finMatProd F s t| ≤ ∏ i : Fin n, α i := by
@@ -885,7 +855,7 @@ private theorem expect_cayleyTowerEval_prod {S : Type*} [Fintype S] [DecidableEq
 `F : Fin (2 ^ d) → BitString n₀ → Matrix S S ℝ` satisfies row-`ℓ₁` norm `≤ α q` pointwise, then
 the average over `v` of `∏ q, F q (cayleyTowerEval T v q)` differs from `∏ q, 𝔼 u, F q u` in
 row-`ℓ₁` norm by at most `(2 ^ d - 1) * lam * √|S| * ∏ q, α q`. -/
-theorem sum_abs_cayleyTowerProd_sub_le {S : Type*} [Fintype S] [DecidableEq S]
+private theorem sum_abs_cayleyTowerProd_sub_le {S : Type*} [Fintype S] [DecidableEq S]
     {n₀ m d : ℕ} (T : CayleyTower n₀ m d) {lam : ℝ} (hlam_nn : 0 ≤ lam)
     (hT : ∀ r : Fin d, (cubeCayley (T r)).spectralExpansion ≤ lam)
     (F : Fin (2 ^ d) → BitString n₀ → Matrix S S ℝ) (α : Fin (2 ^ d) → ℝ)
@@ -983,7 +953,7 @@ theorem sum_abs_cayleyTowerProd_sub_le {S : Type*} [Fintype S] [DecidableEq S]
 /-- **Unconditional existence of a small-bias `CayleyTower`**: for any `n₀, d` and `m ≥ 1`, there
 exists a `d`-level Boolean-cube Cayley expander tower with `2 * m` edge bits per level whose
 spectral expansion at every level is at most `(n₀ + 2 * m * d : ℝ) / 2 ^ m`. -/
-theorem exists_cayleyTower (n₀ d : ℕ) {m : ℕ} (hm : m ≠ 0) :
+private theorem exists_cayleyTower (n₀ d : ℕ) {m : ℕ} (hm : m ≠ 0) :
     ∃ T : CayleyTower n₀ m d,
       ∀ r : Fin d, (cubeCayley (T r)).spectralExpansion ≤ (n₀ + 2 * m * d : ℝ) / 2 ^ m := by
   have hex : ∀ r : Fin d, ∃ s : Fin (2 ^ (2 * m)) → BitString (n₀ + 2 * m * r.val),
@@ -1018,7 +988,7 @@ section RichardsonWPRG
 
 /-- Unpack a single-interval block seed `z : BitString (s₀ + 2)` into
 `(baseSeed : BitString s₀, coin : Bool, sign : Bool)`. -/
-@[expose] def blockSeedEquiv (s₀ : ℕ) : BitString (s₀ + 2) ≃ BitString s₀ × Bool × Bool :=
+private def blockSeedEquiv (s₀ : ℕ) : BitString (s₀ + 2) ≃ BitString s₀ × Bool × Bool :=
   (bitSplitEquiv s₀ 2).trans
     (Equiv.prodCongr (Equiv.refl _)
       { toFun := fun b => (b 0, b 1)
@@ -1030,7 +1000,7 @@ section RichardsonWPRG
 
 /-- Left and right endpoints of the `j + 1` contiguous intervals defined by `f : CutTuple L j`.
 Index `0` is `0`, index `r + 1` (`r < j`) is `f r`, and index `j + 1` is `L`. -/
-@[expose] def cutEndpoint {L j : ℕ} (f : CutTuple L j) (r : Fin (j + 2)) : Fin (L + 1) :=
+private def cutEndpoint {L j : ℕ} (f : CutTuple L j) (r : Fin (j + 2)) : Fin (L + 1) :=
   if h0 : r.val = 0 then 0
   else if hj : r.val ≤ j then
     ⟨(f.val ⟨r.val - 1, by omega⟩).val,
@@ -1064,7 +1034,7 @@ private theorem cutEndpoint_succ_le_succ {L j : ℕ} (f : CutTuple L j) (r : Fin
 
 /-- Unique interval index `r ∈ Fin (j + 1)` containing coordinate `i : Fin L`: the count of
 cutpoints `f q ≤ i`. -/
-@[expose] def cutIntervalIdx {L j : ℕ} (f : CutTuple L j) (i : Fin L) : Fin (j + 1) :=
+private def cutIntervalIdx {L j : ℕ} (f : CutTuple L j) (i : Fin L) : Fin (j + 1) :=
   ⟨#(Finset.univ.filter fun q : Fin j => f.val q ≤ i),
     Nat.lt_succ_of_le
       ((Finset.card_filter_le _ _).trans (by rw [Finset.card_univ, Fintype.card_fin]))⟩
@@ -1137,7 +1107,7 @@ private theorem cutIntervalIdx_eq_of_mem {L j : ℕ} (f : CutTuple L j) (r : Fin
 /-- Single-interval bit output of the Richardson block generator on `[a, b)` for block seed `z`.
 At `r = 0`, outputs `base.gen y`. At `r > 0` (so `a < b`), if `sign = true` outputs `coin` at
 position `a` and `base.gen y` on `(a, b)`; if `sign = false`, outputs `base.gen y` on `[a, b)`. -/
-@[expose] def richardsonBlockWord {s₀ L : ℕ} (base : WeightedPRG (BitString s₀) Bool L)
+private def richardsonBlockWord {s₀ L : ℕ} (base : WeightedPRG (BitString s₀) Bool L)
     (isResidual : Bool) (a : ℕ) (z : BitString (s₀ + 2)) : Fin L → Bool :=
   let (baseSeed, coin, sign) := blockSeedEquiv s₀ z
   if isResidual then
@@ -1149,7 +1119,7 @@ position `a` and `base.gen y` on `(a, b)`; if `sign = false`, outputs `base.gen 
     base.gen baseSeed
 
 /-- Single-interval signed weight factor of the Richardson block generator on `[a, b)`. -/
-@[expose] def richardsonBlockWeight {s₀ L : ℕ} (base : WeightedPRG (BitString s₀) Bool L)
+private def richardsonBlockWeight {s₀ L : ℕ} (base : WeightedPRG (BitString s₀) Bool L)
     (isResidual : Bool) (a b : ℕ) (z : BitString (s₀ + 2)) : ℝ :=
   let (baseSeed, _, sign) := blockSeedEquiv s₀ z
   if isResidual then
@@ -1350,7 +1320,7 @@ private theorem expect_richardsonBlockMatrix_residual {s₀ L : ℕ} {S : Type*}
 
 /-- Combined length-`L` output word assembled from a cutpoint configuration `cfg = ⟨j, f⟩` and a
 tuple of `2 ^ d` block seeds `zs` (with `k ≤ 2 ^ d`). -/
-@[expose] def richardsonCombinedWord {s₀ L k d : ℕ} (hk : k ≤ 2 ^ d)
+private def richardsonCombinedWord {s₀ L k d : ℕ} (hk : k ≤ 2 ^ d)
     (base : WeightedPRG (BitString s₀) Bool L) (cfg : CutConfig L k)
     (zs : Fin (2 ^ d) → BitString (s₀ + 2)) : Fin L → Bool :=
   fun i =>
@@ -1362,7 +1332,7 @@ tuple of `2 ^ d` block seeds `zs` (with `k ≤ 2 ^ d`). -/
 /-- Combined scalar weight for a cutpoint configuration `cfg = ⟨j, f⟩` and `2 ^ d` block seeds `zs`,
 scaled by `Fintype.card (CutConfig L k)` so averaging over `cfg` realizes the sum over all
 cutpoint configurations. -/
-@[expose] def richardsonCombinedWeight {s₀ L k d : ℕ} (hk : k ≤ 2 ^ d)
+private def richardsonCombinedWeight {s₀ L k d : ℕ} (hk : k ≤ 2 ^ d)
     (base : WeightedPRG (BitString s₀) Bool L) (cfg : CutConfig L k)
     (zs : Fin (2 ^ d) → BitString (s₀ + 2)) : ℝ :=
   (Fintype.card (CutConfig L k) : ℝ) *
@@ -1374,7 +1344,7 @@ cutpoint configurations. -/
 /-- **The Richardson–INW weighted pseudorandom generator**: combines a base `WeightedPRG` on
 `BitString s₀` with a `d`-level `CayleyTower` on `BitString (s₀ + 2)` and cutpoint configurations
 of size `< k ≤ 2 ^ d`. -/
-@[expose] def WeightedPRG.richardsonINW {s₀ L k m d : ℕ} (hk : k ≤ 2 ^ d)
+def WeightedPRG.richardsonINW {s₀ L k m d : ℕ} (hk : k ≤ 2 ^ d)
     (base : WeightedPRG (BitString s₀) Bool L) (T : CayleyTower (s₀ + 2) m d) :
     WeightedPRG (CutConfig L k × BitString (s₀ + 2 + 2 * m * d)) Bool L where
   gen p := richardsonCombinedWord hk base p.fst (cayleyTowerEval T p.snd)
@@ -1628,7 +1598,7 @@ private theorem sum_abs_richardsonSlotMatrix_sub_le {s₀ L k m d : ℕ}
     let α' : Fin (2 ^ d) → ℝ := fun q =>
       if q.val = 0 then Winf else if q.val < k then 2 * Winf else 1
     have hprod1 : ∏ q : Fin (2 ^ d), α q ≤ ∏ q : Fin (2 ^ d), α' q :=
-      prod_le_prod_nonneg Finset.univ α α' (fun q _ => hα_nn q) fun q _ => by
+      Finset.prod_le_prod₀ (fun q _ => hα_nn q) fun q _ => by
         dsimp only [α, α']
         have hj : cfg.fst.val < k := cfg.fst.isLt
         split_ifs <;> linarith
@@ -1793,53 +1763,12 @@ theorem WeightedPRG.foolsProgram_of_sum_abs_intervalMatrix_le {Ω S X : Type*} [
     (W : WeightedPRG Ω X L) (P : ReadOnceProgram L S X) {ε : ℝ}
     (h : ∑ t, |W.intervalMatrix P 0 L P.start t - intervalProd (stepMatrix P) 0 L P.start t| ≤ ε) :
     W.FoolsProgram P ε := by
-  have hW : W.evalExpect P =
-      ∑ t ∈ Finset.univ.filter (fun t => P.accept t = true), W.intervalMatrix P 0 L P.start t := by
-    simp only [WeightedPRG.evalExpect, WeightedPRG.expect, WeightedPRG.intervalMatrix]
-    rw [← Finset.expect_sum_comm]
-    refine Finset.expect_congr rfl fun z _ => ?_
-    rw [← Finset.mul_sum]
-    congr 1
-    simp only [ReadOnceProgram.eval, ← runInterval_zero_length]
-    by_cases hacc : P.accept (runInterval P 0 L P.start (W.gen z)) = true
-    · rw [ite_eq_left hacc]
-      symm
-      rw [Finset.sum_eq_single (runInterval P 0 L P.start (W.gen z))]
-      · simp only [↓reduceIte]
-      · intro t _ ht; exact ite_eq_right (Ne.symm ht)
-      · intro hmem
-        exact absurd (mem_filter.mpr ⟨mem_univ (runInterval P 0 L P.start (W.gen z)), hacc⟩) hmem
-    · rw [ite_eq_right hacc]
-      symm
-      refine Finset.sum_eq_zero fun t ht => ?_
-      have hne : runInterval P 0 L P.start (W.gen z) ≠ t := fun heq =>
-        hacc (heq ▸ (mem_filter.mp ht).2)
-      exact ite_eq_right hne
-  have hU : (𝔼 x : Fin L → X, (if P.eval x = true then (1 : ℝ) else 0)) =
-      ∑ t ∈ Finset.univ.filter (fun t => P.accept t = true),
-        intervalProd (stepMatrix P) 0 L P.start t := by
-    have hrew : ∀ t, intervalProd (stepMatrix P) 0 L P.start t =
-        𝔼 x : Fin L → X, (if runInterval P 0 L P.start x = t then (1 : ℝ) else 0) :=
-      fun t => (expect_runInterval_eq_intervalProd P (Nat.zero_le L) le_rfl P.start t).symm
-    simp_rw [hrew]
-    rw [← Finset.expect_sum_comm]
-    refine Finset.expect_congr rfl fun x _ => ?_
-    simp only [ReadOnceProgram.eval, ← runInterval_zero_length]
-    by_cases hacc : P.accept (runInterval P 0 L P.start x) = true
-    · rw [ite_eq_left hacc]
-      symm
-      rw [Finset.sum_eq_single (runInterval P 0 L P.start x)]
-      · simp only [↓reduceIte]
-      · intro t _ ht; exact ite_eq_right (Ne.symm ht)
-      · intro hmem
-        exact absurd (mem_filter.mpr ⟨mem_univ (runInterval P 0 L P.start x), hacc⟩) hmem
-    · rw [ite_eq_right hacc]
-      symm
-      refine Finset.sum_eq_zero fun t ht => ?_
-      have hne : runInterval P 0 L P.start x ≠ t := fun heq =>
-        hacc (heq ▸ (mem_filter.mp ht).2)
-      exact ite_eq_right hne
-  rw [WeightedPRG.FoolsProgram, hW, hU, ← Finset.sum_sub_distrib]
+  have hQ : ∀ x, P.eval x = P.accept (runInterval P 0 L P.start x) := fun x => by
+    rw [ReadOnceProgram.eval, ← runInterval_zero_length]
+  rw [WeightedPRG.FoolsProgram,
+    W.evalExpect_eq_sum_filter_intervalMatrix P P P.start P.accept hQ,
+    expect_eval_eq_sum_filter_intervalProd P P (Nat.zero_le L) le_rfl P.start P.accept hQ,
+    ← Finset.sum_sub_distrib]
   calc |∑ t ∈ Finset.univ.filter (fun t => P.accept t = true),
           (W.intervalMatrix P 0 L P.start t - intervalProd (stepMatrix P) 0 L P.start t)|
       ≤ ∑ t ∈ Finset.univ.filter (fun t => P.accept t = true),
@@ -1887,7 +1816,7 @@ theorem WeightedPRG.l1Weight_richardsonINW_le {s₀ L k m d : ℕ}
           (cayleyTowerEval T v ⟨r.val,
             lt_of_lt_of_le r.isLt (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk))⟩)| ≤
         (2 : ℝ) ^ cfg.fst.val * Winf ^ (cfg.fst.val + 1) := by
-      refine (prod_le_prod_nonneg Finset.univ _ _ (fun _ _ => abs_nonneg _)
+      refine (Finset.prod_le_prod₀ (fun _ _ => abs_nonneg _)
         fun r _ => hfactor r).trans_eq ?_
       rw [Fin.prod_univ_succ]
       simp only [Fin.val_zero, ↓reduceIte, Fin.val_succ, Nat.succ_ne_zero, Finset.prod_const,
@@ -2051,7 +1980,7 @@ there exists a small-bias `CayleyTower` `τ` such that the concrete Richardson�
    explicitly bounded `m = 2 * (t + k * (Nat.clog 2 (L + 1) + bW + 1) + d + Nat.clog 2 (w + 1) +
    Nat.clog 2 (s₀ + 4) + 6)` — additive in `t` up to the `log(k + 1)` factor.
 
-Existence of `τ` uses AGHP powering fields (`exists_cayleyTower`); deterministic space-bounded
+Existence of `τ` uses AGHP powering fields; deterministic space-bounded
 `MultiTapeTM` evaluation of `τ` and `W` is not formalized here. -/
 theorem exists_richardsonINW_error_reduction {s₀ L w t bW : ℕ}
     (hL : 1 ≤ L) (ht : 1 ≤ t)
@@ -2114,9 +2043,9 @@ theorem exists_richardsonINW_error_reduction {s₀ L w t bW : ℕ}
           push_cast
           ring
 
-/-- Pad a length-`L` read-once branching program to length `L' ≥ L` with identity transitions past
+/-- Pad a length-`L` read-once branching program to length `L'` with identity transitions past
 `L`. -/
-@[expose] def padProgram {S X : Type*} {L L' : ℕ} (_hLL' : L ≤ L') (P : ReadOnceProgram L S X) :
+@[expose] def padProgram {S X : Type*} {L : ℕ} (L' : ℕ) (P : ReadOnceProgram L S X) :
     ReadOnceProgram L' S X where
   start := P.start
   step i s c := if h : i.val < L then P.step ⟨i.val, h⟩ s c else s
@@ -2124,8 +2053,8 @@ theorem exists_richardsonINW_error_reduction {s₀ L w t bW : ℕ}
 
 theorem eval_padProgram {S X : Type*} {L L' : ℕ} (hLL' : L ≤ L') (P : ReadOnceProgram L S X)
     (x : Fin L' → X) :
-    (padProgram hLL' P).eval x = P.eval (fun i => x (Fin.castLE hLL' i)) := by
-  have hpref : ∀ m ≤ L', runInterval (padProgram hLL' P) 0 m P.start x =
+    (padProgram L' P).eval x = P.eval (fun i => x (Fin.castLE hLL' i)) := by
+  have hpref : ∀ m ≤ L', runInterval (padProgram L' P) 0 m P.start x =
       if m ≤ L then runInterval P 0 m P.start (fun i => x (Fin.castLE hLL' i))
       else runInterval P 0 L P.start (fun i => x (Fin.castLE hLL' i)) := by
     intro m hm
@@ -2146,7 +2075,7 @@ theorem eval_padProgram {S X : Type*} {L L' : ℕ} (hLL' : L ≤ L') (P : ReadOn
         · rw [ite_eq_right (not_le.mpr hgt)]
   rw [ReadOnceProgram.eval, ReadOnceProgram.eval, ← runInterval_zero_length,
     ← runInterval_zero_length]
-  change P.accept (runInterval (padProgram hLL' P) 0 L' P.start x) = _
+  change P.accept (runInterval (padProgram L' P) 0 L' P.start x) = _
   rw [hpref L' le_rfl]
   rcases Nat.eq_or_lt_of_le hLL' with rfl | hlt
   · rw [ite_eq_left le_rfl]
@@ -2156,17 +2085,18 @@ theorem eval_padProgram {S X : Type*} {L L' : ℕ} (hLL' : L ≤ L') (P : ReadOn
 error. -/
 theorem foolsProgram_truncate {Ω S X : Type*} [Fintype Ω] [Fintype X] [Nonempty X] {L L' : ℕ}
     (hLL' : L ≤ L') (G : Ω → (Fin L' → X)) (P : ReadOnceProgram L S X) {ε : ℝ}
-    (hG : (WeightedPRG.ofGenerator G).FoolsProgram (padProgram hLL' P) ε) :
+    (hG : (WeightedPRG.ofGenerator G).FoolsProgram (padProgram L' P) ε) :
     (WeightedPRG.ofGenerator fun z i => G z (Fin.castLE hLL' i)).FoolsProgram P ε := by
   classical
   have h1 : (WeightedPRG.ofGenerator fun z i => G z (Fin.castLE hLL' i)).evalExpect P =
-      (WeightedPRG.ofGenerator G).evalExpect (padProgram hLL' P) := by
-    simp only [WeightedPRG.evalExpect, WeightedPRG.expect, WeightedPRG.ofGenerator, eval_padProgram]
+      (WeightedPRG.ofGenerator G).evalExpect (padProgram L' P) := by
+    simp only [WeightedPRG.evalExpect, WeightedPRG.expect, WeightedPRG.ofGenerator,
+      eval_padProgram hLL']
     rfl
   have h2 :
       (𝔼 x : Fin L → X, (if P.eval x = true then (1 : ℝ) else 0)) =
-      (𝔼 x : Fin L' → X, (if (padProgram hLL' P).eval x = true then (1 : ℝ) else 0)) := by
-    simp_rw [eval_padProgram]
+      (𝔼 x : Fin L' → X, (if (padProgram L' P).eval x = true then (1 : ℝ) else 0)) := by
+    simp_rw [eval_padProgram hLL']
     let e : (Fin L' → X) ≃ (Fin L → X) × (Fin (L' - L) → X) :=
       (Equiv.arrowCongr (finCongr (Nat.add_sub_of_le hLL').symm) (Equiv.refl X)).trans
         ((Equiv.arrowCongr finSumFinEquiv.symm (Equiv.refl X)).trans
@@ -2197,7 +2127,7 @@ theorem foolsProgram_truncate {Ω S X : Type*} [Fintype Ω] [Fintype X] [Nonempt
 `n₀ = 2 * (3 * Nat.clog 2 L + Nat.clog 2 w + 4)` and `r = Nat.clog 2 L` hash seeds (independent of
 the Richardson error exponent `t`), with an explicit computable seed packing from `BitString s₀`
 into `Nisan.BitSeed n₀ r`. -/
-@[expose] def nisanBaseWPRG (L w : ℕ) :
+def nisanBaseWPRG (L w : ℕ) :
     WeightedPRG
       (BitString
         (2 * (3 * Nat.clog 2 L + Nat.clog 2 w + 4) +
@@ -2233,7 +2163,7 @@ probability and full `[0, L)` row-`ℓ₁` transition-matrix norm), with:
   `d = Nat.clog 2 k` and `m = O(t + log(L w) + log(s₀ + 1))`.
 
 In the small-error regime `t ≫ log L`, this strictly beats Nisan's multiplicative `log L * t`
-seed-length term. Existence of `τ` uses `exists_cayleyTower`; deterministic space-bounded
+seed-length term. Existence of `τ` uses AGHP powering fields; deterministic space-bounded
 `MultiTapeTM` evaluation of `τ` and `W` is not formalized here. -/
 theorem exists_nisanRichardson_wprg {L w t : ℕ} (hL : 1 ≤ L) (ht : 1 ≤ t) :
     let r := Nat.clog 2 L
@@ -2274,10 +2204,11 @@ theorem exists_nisanRichardson_wprg {L w t : ℕ} (hL : 1 ≤ L) (ht : 1 ≤ t) 
     refine foolsProgram_truncate hLL' (Nisan.bitGenerator n₀ r) P ?_
     rw [WeightedPRG.FoolsProgram, WeightedPRG.evalExpect_ofGenerator,
       show (𝔼 x : Fin (2 ^ r * n₀) → Bool,
-        if (padProgram hLL' P).eval x = true then (1 : ℝ) else 0) =
-        (Finset.dens {x : BitString (2 ^ r * n₀) | (padProgram hLL' P).eval x = true} : ℝ) from
+        if (padProgram (2 ^ r * n₀) P).eval x = true then (1 : ℝ) else 0) =
+        (Finset.dens {x : BitString (2 ^ r * n₀) |
+          (padProgram (2 ^ r * n₀) P).eval x = true} : ℝ) from
         Fintype.expect_boole _]
-    refine (Nisan.abs_dens_eval_bitGenerator_sub_le n₀ r (padProgram hLL' P)).trans ?_
+    refine (Nisan.abs_dens_eval_bitGenerator_sub_le n₀ r (padProgram (2 ^ r * n₀) P)).trans ?_
     have hsqrt : √((2 : ℝ) ^ n₀) = (2 : ℝ) ^ (3 * r + a + 4) := by
       rw [show (2 : ℝ) ^ n₀ = ((2 : ℝ) ^ (3 * r + a + 4)) ^ 2 by
         dsimp only [n₀]; rw [mul_comm, pow_mul]]

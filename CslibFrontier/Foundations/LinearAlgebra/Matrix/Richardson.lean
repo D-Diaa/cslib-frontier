@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.LinearAlgebra.Matrix.StrictUpperTriangular
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Data.Matrix.Mul
 public import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
@@ -58,7 +57,14 @@ ambient `(L + 1)` factor on every individual block:
 (`Matrix.sum_abs_intervalProd_sub_richardson_le`). Expanding the `(0, L)`-block over strictly
 increasing cutpoint tuples `CutTuple L j` (`Matrix.richardsonRight_layered_zero_last_eq_sum`)
 drives the weighted pseudorandom generator error-reduction construction of
-[ChattopadhyayLiao2020], [Hoza2021], and [Hoza2022, Section 5].
+[ChattopadhyayLiao2020], [Hoza2021], and [Hoza2022].
+
+Cross-reference: `CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.HittingSet`
+defines a specialized real-matrix right-only Richardson iterate (`richardsonApprox`) and a
+`Finset.sup'` row-`ℓ₁` norm (`matrixRowL1Norm`, requiring `[Nonempty ι]`) coupled to Cheng–Hoza
+local consistency. This foundational module works over an arbitrary `Ring` with both right- and
+left-preconditioned iterates, avoids `[Nonempty ι]` via explicit universal row-sum hypotheses, and
+develops the layered block-upper-triangular cutpoint expansion needed for weighted PRGs.
 
 ## Main definitions
 
@@ -88,7 +94,7 @@ drives the weighted pseudorandom generator error-reduction construction of
   Programs*][ChattopadhyayLiao2020]
 * [W. M. Hoza, *Better Pseudodistributions and Derandomization for Space-Bounded
   Computation*][Hoza2021]
-* [W. M. Hoza, *Recent Progress on Derandomizing Space-Bounded Computation*][Hoza2022], Section 5
+* [W. M. Hoza, *Recent Progress on Derandomizing Space-Bounded Computation*][Hoza2022]
 -/
 
 public section

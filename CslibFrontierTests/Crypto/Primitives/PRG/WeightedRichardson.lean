@@ -47,7 +47,7 @@ theorem runInterval_twoBitParity_eval :
     runInterval twoBitParity 0 1 0 (fun _ => true) = 1 ∧
       runInterval twoBitParity 0 2 0 (fun _ => true) = 0 ∧
       (subProgram twoBitParity 0 1 0 twoBitParity.accept).finalState (fun _ => true) = 1 ∧
-      (padProgram (by decide : 2 ≤ 3) twoBitParity).eval (fun _ => true) = false :=
+      (padProgram 3 twoBitParity).eval (fun _ => true) = false :=
   ⟨rfl, rfl, rfl, rfl⟩
 
 example (s : Fin 2) :
@@ -81,8 +81,9 @@ example :
     exists_nisanRichardson_wprg (L := 2) (w := 2) (t := 1) (by decide) (by decide)
   exact ⟨τ, hfool⟩
 
-/-- Concrete signed-weight WPRG on 2 seeds demonstrating negative weights (`l1Weight = 3/2`)
-that still achieves exact zero expectation error on `twoBitParity`. -/
+/-- Concrete signed-weight WPRG on 2 seeds demonstrating negative weights (`l1Weight = 3 / 2`)
+and expectation `evalExpect twoBitParity = 1` (error `1 / 2` against the uniform acceptance
+probability `1 / 2` of `twoBitParity`). -/
 @[expose] def signedWPRG2 : WeightedPRG Bool Bool 2 where
   gen b := fun i => if i = 0 then b else false
   weight b := if b then 2 else -1

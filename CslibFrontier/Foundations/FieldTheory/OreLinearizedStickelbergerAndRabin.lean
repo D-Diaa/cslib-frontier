@@ -103,7 +103,8 @@ pure-Mathlib formalization of five pillars of finite-field polynomial algebra:
 4. **C. F. Gauss (1801) and R. Dedekind's (1857) Möbius irreducible-polynomial formula (reusing
    Mathlib's `ArithmeticFunction.moebius`) and M. O. Rabin's (1980) irreducibility criterion
    (`iff`)** (`monicIrredOfDeg`, `X_pow_card_pow_sub_X_eq_prod`,
-   `mul_card_monicIrredOfDeg_eq_sum_moebius`, `rabin_irreducible_iff`) [LidlNiederreiter1997].
+   `mul_card_monicIrredOfDeg_eq_sum_moebius`, `rabin_irreducible_iff`) [Rabin1980b],
+   [LidlNiederreiter1997].
 5. **L. Stickelberger's (1897) odd-`q` discriminant parity `iff`, L. Carlitz's (1953) elementary
    `mod 8` discriminant parity over `ZMod 2`, and R. G. Swan's (1962) all-`CommRing` trinomial
    discriminant and `ZMod 2` parity / `8 ∣ n` reducibility theorems** (reusing Mathlib's
@@ -168,7 +169,10 @@ universe u v
 
 /-! ### 1. E. H. Moore's (1896) general all-`q` determinant and `F`-linear independence -/
 
-/-- General all-`q` Moore matrix `(v j ^ (|F| ^ i))_{i, j}` over a commutative ring `L`. -/
+/-- General all-`q` Moore matrix `(v j ^ (|F| ^ i))_{i, j}` over a commutative ring `L`.
+Generalizes the characteristic-`2` matrix `Cslib.mooreMatrix` in
+`CslibFrontier.Foundations.LinearAlgebra.Matrix.Moore` (which uses transposed indexing
+`(u l ^ 2 ^ m)` for `q = 2` permanent identities) to arbitrary finite base fields `F`. -/
 @[expose] def oreMooreMatrix (F : Type u) [Fintype F] {L : Type v} [CommRing L]
     {n : ℕ} (v : Fin n → L) : Matrix (Fin n) (Fin n) L :=
   Matrix.of fun i j => (v j) ^ (Fintype.card F ^ i.val)
@@ -565,7 +569,10 @@ end FrobeniusAndMoore
 /-! ### 2. Ø. Ore's (1933) `q`-linearized subspace and affine-coset vanishing polynomials -/
 
 /-- Ore's (1933) subspace-vanishing polynomial `∏ u : U, (X - C u.val)` of a finite
-`F`-subspace `U ≤ L`. -/
+`F`-subspace `U ≤ L` [Ore1933]. Generalizes the characteristic-`2` family-indexed
+`Cslib.subspacePoly` / `Cslib.IsLinearized` in
+`CslibFrontier.Foundations.FieldTheory.Finite.LinearizedPolynomial` to arbitrary finite base
+fields `F` and arbitrary `F`-submodules `U ≤ L`. -/
 @[expose] noncomputable def subspaceVanishingPoly (F : Type u) {L : Type v} [Field F]
     [Field L] [Algebra F L] (U : Submodule F L) [Fintype U] : Polynomial L :=
   ∏ u : U, (Polynomial.X - Polynomial.C u.val)
@@ -1010,10 +1017,8 @@ private theorem crt_poly_modByMonic {F : Type u} [Field F] {P Q : Polynomial F}
   · rw [(modByMonic_eq_iff_dvd_sub hP).mpr hdivP, hmod_self hP c₁]
   · rw [(modByMonic_eq_iff_dvd_sub hQ).mpr hdivQ, hmod_self hQ c₂]
 
-/-- Multiplicativity of `polyEulerTotient` on coprime monic polynomials:
-`Φ_q(P * Q) = Φ_q(P) * Φ_q(Q)`. -/
-theorem polyEulerTotient_mul_coprime (F : Type u) [Field F] [Fintype F] [DecidableEq F]
-    {P Q : Polynomial F} (hP : P.Monic) (hQ : Q.Monic) (hcop : IsCoprime P Q) :
+private theorem polyEulerTotient_mul_coprime_of_monic (F : Type u) [Field F] [Fintype F]
+    [DecidableEq F] {P Q : Polynomial F} (hP : P.Monic) (hQ : Q.Monic) (hcop : IsCoprime P Q) :
     polyEulerTotient F (P * Q) = polyEulerTotient F P * polyEulerTotient F Q := by
   classical
   unfold polyEulerTotient
@@ -1084,6 +1089,95 @@ theorem polyEulerTotient_mul_coprime (F : Type u) [Field F] [Fintype F] [Decidab
       · funext j
         dsimp only
         rw [hcg, hmodQ, coeff_coeffVecToPoly, dite_eq_left j.isLt]
+
+private theorem polyEulerTotient_zero (F : Type u) [Field F] [Fintype F] [DecidableEq F] :
+    polyEulerTotient F 0 = 0 := by
+  unfold polyEulerTotient
+  rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
+  intro c _
+  have hg : (∑ i : Fin (0 : Polynomial F).natDegree, Polynomial.monomial i.val (c i)) = 0 :=
+    Finset.sum_eq_zero fun i _ => by
+      have hi := i.isLt
+      simp only [Polynomial.natDegree_zero, Nat.not_lt_zero] at hi
+  simp only [hg, EuclideanDomain.gcd_zero_left, Polynomial.coeff_zero, ne_eq, not_true_eq_false,
+    and_false, not_false_eq_true]
+
+private theorem polyEulerTotient_C_mul (F : Type u) [Field F] [Fintype F] [DecidableEq F]
+    {a : F} (ha : a ≠ 0) (P : Polynomial F) :
+    polyEulerTotient F (Polynomial.C a * P) = polyEulerTotient F P := by
+  classical
+  have hdeg : (Polynomial.C a * P).natDegree = P.natDegree := Polynomial.natDegree_C_mul ha
+  have hcop_iff : ∀ g : Polynomial F, IsCoprime g (Polynomial.C a * P) ↔ IsCoprime g P := fun g =>
+    ⟨IsCoprime.of_mul_right_right, fun h =>
+      IsCoprime.mul_right
+        ⟨0, Polynomial.C a⁻¹, by rw [zero_mul, zero_add, ← map_mul, inv_mul_cancel₀ ha, map_one]⟩
+        h⟩
+  have hpoly : ∀ c : Fin (Polynomial.C a * P).natDegree → F,
+      coeffVecToPoly (c ∘ (finCongr hdeg).symm) = coeffVecToPoly c := fun c => by
+    unfold coeffVecToPoly
+    exact Fintype.sum_equiv (finCongr hdeg).symm _ _ fun _ => rfl
+  unfold polyEulerTotient
+  refine Finset.card_bij
+    (fun (c : Fin (Polynomial.C a * P).natDegree → F) _ => c ∘ (finCongr hdeg).symm)
+    (fun c hc => ?_)
+    (fun c₁ _ c₂ _ h => ?_)
+    (fun c hc => ?_)
+  · refine Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩
+    have hc' : IsCoprime (coeffVecToPoly c) (Polynomial.C a * P) :=
+      (isCoprime_iff_gcd_isUnit _ _).mpr (Finset.mem_filter.mp hc).right
+    change (EuclideanDomain.gcd (coeffVecToPoly _) P).natDegree = 0 ∧
+      (EuclideanDomain.gcd (coeffVecToPoly _) P).coeff 0 ≠ 0
+    rw [hpoly c]
+    exact (isCoprime_iff_gcd_isUnit _ P).mp ((hcop_iff _).mp hc')
+  · funext i
+    have hi := congrFun h (finCongr hdeg i)
+    simpa only [Function.comp_apply, Equiv.symm_apply_apply] using hi
+  · refine ⟨c ∘ finCongr hdeg, Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩, ?_⟩
+    · have hc' : IsCoprime (coeffVecToPoly c) P :=
+        (isCoprime_iff_gcd_isUnit _ P).mpr (Finset.mem_filter.mp hc).right
+      have hpoly' : coeffVecToPoly (c ∘ finCongr hdeg) = coeffVecToPoly c := by
+        unfold coeffVecToPoly
+        exact Fintype.sum_equiv (finCongr hdeg) _ _ fun _ => rfl
+      change (EuclideanDomain.gcd (coeffVecToPoly _) (Polynomial.C a * P)).natDegree = 0 ∧
+        (EuclideanDomain.gcd (coeffVecToPoly _) (Polynomial.C a * P)).coeff 0 ≠ 0
+      rw [hpoly']
+      exact (isCoprime_iff_gcd_isUnit _ _).mp ((hcop_iff _).mpr hc')
+    · funext i
+      simp only [Function.comp_apply, Equiv.apply_symm_apply]
+
+/-- Multiplicativity of `polyEulerTotient` on coprime polynomials:
+`Φ_q(P * Q) = Φ_q(P) * Φ_q(Q)`. -/
+theorem polyEulerTotient_mul_coprime (F : Type u) [Field F] [Fintype F] [DecidableEq F]
+    {P Q : Polynomial F} (hcop : IsCoprime P Q) :
+    polyEulerTotient F (P * Q) = polyEulerTotient F P * polyEulerTotient F Q := by
+  by_cases hP0 : P = 0
+  · simp [hP0, polyEulerTotient_zero]
+  by_cases hQ0 : Q = 0
+  · simp [hQ0, polyEulerTotient_zero]
+  set a := P.leadingCoeff
+  set b := Q.leadingCoeff
+  have ha : a ≠ 0 := Polynomial.leadingCoeff_ne_zero.mpr hP0
+  have hb : b ≠ 0 := Polynomial.leadingCoeff_ne_zero.mpr hQ0
+  set P' : Polynomial F := Polynomial.C a⁻¹ * P
+  set Q' : Polynomial F := Polynomial.C b⁻¹ * Q
+  have hP'_mon : P'.Monic := by
+    rw [Polynomial.Monic.def, Polynomial.leadingCoeff_mul, Polynomial.leadingCoeff_C,
+      inv_mul_cancel₀ ha]
+  have hQ'_mon : Q'.Monic := by
+    rw [Polynomial.Monic.def, Polynomial.leadingCoeff_mul, Polynomial.leadingCoeff_C,
+      inv_mul_cancel₀ hb]
+  have hP_eq : P = Polynomial.C a * P' := by
+    simp only [P', ← mul_assoc, ← map_mul, mul_inv_cancel₀ ha, map_one, one_mul]
+  have hQ_eq : Q = Polynomial.C b * Q' := by
+    simp only [Q', ← mul_assoc, ← map_mul, mul_inv_cancel₀ hb, map_one, one_mul]
+  have hPQ_eq : P * Q = Polynomial.C (a * b) * (P' * Q') := by
+    rw [hP_eq, hQ_eq, map_mul]; ring
+  have hcop' : IsCoprime P' Q' := by
+    rw [hP_eq, hQ_eq] at hcop
+    exact hcop.of_mul_left_right.of_mul_right_right
+  rw [hPQ_eq, polyEulerTotient_C_mul F (mul_ne_zero ha hb),
+    polyEulerTotient_mul_coprime_of_monic F hP'_mon hQ'_mon hcop',
+    hP_eq, hQ_eq, polyEulerTotient_C_mul F ha, polyEulerTotient_C_mul F hb]
 
 /-- Predicate asserting that the `n`-step `|F|`-Frobenius orbit
 `{α, α^q, …, α^(q^(n-1))}` of `α : E` is `F`-linearly independent. When `E / F` is
@@ -2032,12 +2126,11 @@ theorem mul_card_monicIrredOfDeg_eq_sum_moebius (F : Type u) [Field F] [Fintype 
     exact lt_irrefl 0 hpos_int
   exact ⟨hmoeb, hpos⟩
 
-/-- M. O. Rabin's (1980) deterministic irreducibility criterion over finite fields:
-a monic polynomial `f ∈ F[X]` is irreducible if and only if `1 ≤ f.natDegree`,
+/-- M. O. Rabin's (1980) deterministic irreducibility criterion over finite fields [Rabin1980b]:
+a polynomial `f ∈ F[X]` is irreducible if and only if `1 ≤ f.natDegree`,
 `f ∣ X ^ (|F| ^ deg f) - X`, and `IsCoprime f (X ^ (|F| ^ (deg f / p)) - X)` for every prime
 divisor `p` of `f.natDegree`. -/
-theorem rabin_irreducible_iff (F : Type u) [Field F] [Fintype F] {f : Polynomial F}
-    (_hf : f.Monic) :
+theorem rabin_irreducible_iff (F : Type u) [Field F] [Fintype F] {f : Polynomial F} :
     Irreducible f ↔
       1 ≤ f.natDegree ∧
       f ∣ ((Polynomial.X : Polynomial F) ^ (Fintype.card F ^ f.natDegree) - Polynomial.X) ∧
@@ -2143,21 +2236,7 @@ private theorem resultant_prod_X_sub_C_derivative {K : Type v} [Field K] {n : �
     Polynomial.resultant_X_sub_C_left f.derivative (n - 1) (α i) hderiv_le]
   have hderiv_f : f.derivative =
       ∑ k : Fin n, ∏ j ∈ Finset.univ.erase k, (Polynomial.X - Polynomial.C (α j)) := by
-    have hderiv_finset : ∀ s : Finset (Fin n),
-        (∏ j ∈ s, (Polynomial.X - Polynomial.C (α j))).derivative =
-          ∑ k ∈ s, ∏ j ∈ s.erase k, (Polynomial.X - Polynomial.C (α j)) := by
-      intro s
-      induction s using Finset.induction_on with
-      | empty => simp
-      | @insert a s ha ih =>
-        rw [Finset.prod_insert ha, Polynomial.derivative_mul, Polynomial.derivative_X_sub_C,
-          one_mul, ih, Finset.mul_sum, Finset.sum_insert ha, Finset.erase_insert ha]
-        congr 1
-        refine Finset.sum_congr rfl fun k hk => ?_
-        have hka : a ≠ k := fun h => ha (h ▸ hk)
-        rw [Finset.erase_insert_of_ne hka, Finset.prod_insert (fun h =>
-          ha (Finset.mem_erase.mp h).right)]
-    exact hderiv_finset Finset.univ
+    simp only [f, Polynomial.derivative_prod_finset, Polynomial.derivative_X_sub_C, mul_one]
   rw [hderiv_f]
   change (Polynomial.evalRingHom (α i)) _ = _
   rw [map_sum, Finset.sum_eq_single i]
@@ -2654,6 +2733,29 @@ theorem monicIrredFactorCount_of_irreducible (F : Type u) [Field F] [Fintype F]
           rw [Polynomial.modByMonic_self hf, Polynomial.coeff_zero]⟩⟩
   rw [hcard, hS_eq, Finset.card_singleton]
 
+private theorem finRotate_val_eq {d : ℕ} (hd : 1 ≤ d) (i : Fin d) :
+    (finRotate d i).val = if i.val + 1 < d then i.val + 1 else 0 := by
+  have : NeZero d := ⟨by omega⟩
+  by_cases hd1 : d = 1
+  · have hi0 : i.val = 0 := by
+      have := i.isLt
+      omega
+    have hfin0 : (finRotate d i).val = 0 := by
+      have := (finRotate d i).isLt
+      omega
+    rw [hfin0, hi0, ite_eq_right (by omega)]
+  · rw [finRotate_apply, Fin.val_add]
+    have h1 : (1 : Fin d).val = 1 := by
+      rw [Fin.val_one']
+      exact Nat.mod_eq_of_lt (by omega)
+    rw [h1]
+    split_ifs with hlt
+    · exact Nat.mod_eq_of_lt hlt
+    · have heq : i.val + 1 = d := by
+        have := i.isLt
+        omega
+      rw [heq, Nat.mod_self]
+
 private theorem irred_frobenius_roots_in_algClosure (F : Type u) [Field F] [Fintype F]
     {g : Polynomial F} (hg_mon : g.Monic) (hg_irr : Irreducible g) :
     ∃ α : AlgebraicClosure F,
@@ -2669,21 +2771,22 @@ private theorem irred_frobenius_roots_in_algClosure (F : Type u) [Field F] [Fint
   have hd_pos : 1 ≤ d := by
     by_contra hlt
     have h0 : d = 0 := by omega
-    exact hg_irr.not_isUnit
-      (by rw [Polynomial.eq_one_of_monic_natDegree_zero hg_mon h0]; exact isUnit_one)
+    refine hg_irr.not_isUnit ?_
+    rw [Polynomial.eq_one_of_monic_natDegree_zero hg_mon h0]
+    exact isUnit_one
   have hdeg_ne : (g.map (algebraMap F K)).degree ≠ 0 := by
     rw [Polynomial.degree_eq_natDegree (hg_mon.map (algebraMap F K)).ne_zero,
       hg_mon.natDegree_map (algebraMap F K)]
     exact_mod_cast (by omega : d ≠ 0)
   obtain ⟨α, hα⟩ := IsAlgClosed.exists_root (g.map (algebraMap F K)) hdeg_ne
   let β : Fin d → K := fun i => α ^ (q ^ i.val)
-  have hmin : minpoly F α = g := by
-    have haeval : Polynomial.aeval α g = 0 := by
-      rw [Polynomial.aeval_def, ← Polynomial.eval_map]; exact hα
-    exact (minpoly.eq_of_irreducible_of_monic hg_irr haeval hg_mon).symm
+  have haeval : Polynomial.aeval α g = 0 := by
+    rw [Polynomial.aeval_def, ← Polynomial.eval_map]
+    exact hα
+  have hmin : minpoly F α = g :=
+    (minpoly.eq_of_irreducible_of_monic hg_irr haeval hg_mon).symm
   have hroot_all : ∀ i : Fin d, (g.map (algebraMap F K)).eval (β i) = 0 := fun i => by
-    have hα0 : (g.map (algebraMap F K)).eval α = 0 := hα
-    have hpow := congrArg (fun x : K => x ^ (q ^ i.val)) hα0
+    have hpow := congrArg (fun x : K => x ^ (q ^ i.val)) hα
     have hpos : 0 < q ^ i.val := Nat.pow_pos Fintype.card_pos
     rw [Polynomial.eval_eq_sum_range, frobPow_sum F, zero_pow hpos.ne'] at hpow
     rw [Polynomial.eval_eq_sum_range]
@@ -2697,9 +2800,7 @@ private theorem irred_frobenius_roots_in_algClosure (F : Type u) [Field F] [Fint
       rwa [Nat.card_eq_fintype_card] at h
     obtain ⟨h, hh⟩ := hdvd
     have hev := congrArg (Polynomial.aeval α) hh
-    rw [map_sub, map_pow, Polynomial.aeval_X, map_mul,
-      show Polynomial.aeval α g = 0 by rw [Polynomial.aeval_def, ← Polynomial.eval_map]; exact hα,
-      zero_mul] at hev
+    rw [map_sub, map_pow, Polynomial.aeval_X, map_mul, haeval, zero_mul] at hev
     exact sub_eq_zero.mp hev
   have hinj : Function.Injective β := by
     have hlt_ne : ∀ i j : Fin d, i.val < j.val → β i ≠ β j := fun i j hlt hij => by
@@ -2733,23 +2834,8 @@ private theorem irred_frobenius_roots_in_algClosure (F : Type u) [Field F] [Fint
     rwa [hgK_mon.leadingCoeff, map_one, one_mul] at hmain
   have hrot : ∀ i : Fin d, (β i) ^ q = β (finRotate d i) := by
     intro i
-    have : NeZero d := ⟨by omega⟩
-    have hfin : (finRotate d i).val = if i.val + 1 < d then i.val + 1 else 0 := by
-      by_cases hd1 : d = 1
-      · have hi0 : i.val = 0 := by have := i.isLt; omega
-        have hfin0 : (finRotate d i).val = 0 := by have := (finRotate d i).isLt; omega
-        rw [hfin0, hi0, ite_eq_right (by omega)]
-      · rw [finRotate_apply, Fin.val_add]
-        have h1 : (1 : Fin d).val = 1 := by
-          rw [Fin.val_one']
-          exact Nat.mod_eq_of_lt (by omega)
-        rw [h1]
-        split_ifs with hlt
-        · exact Nat.mod_eq_of_lt hlt
-        · have heq : i.val + 1 = d := by have := i.isLt; omega
-          rw [heq, Nat.mod_self]
     dsimp only [β]
-    rw [← pow_mul, ← pow_succ, hfin]
+    rw [← pow_mul, ← pow_succ, finRotate_val_eq hd_pos i]
     split_ifs with hlt
     · rfl
     · have hlast : i.val + 1 = d := by have := i.isLt; omega
@@ -2848,15 +2934,13 @@ private theorem isSquare_iff_pow_half_eq_one {F : Type u} [Field F] [Fintype F]
     have hv := congrArg Units.val hsq_u
     simpa using hv.symm
 
-/-- L. Stickelberger's (1897) odd-`q` parity theorem: for a monic squarefree polynomial `f` of
-positive degree over a finite field `F` of odd cardinality, the parity of `f.natDegree - r`
+/-- L. Stickelberger's (1897) odd-`q` parity theorem: for a monic squarefree polynomial `f`
+over a finite field `F` of odd cardinality, the parity of `f.natDegree - r`
 (where `r = monicIrredFactorCount F f`) is even if and only if `f.discr` is a square in `F`. -/
 theorem stickelberger_parity_iff (F : Type u) [Field F] [Fintype F] [DecidableEq F]
-    (hodd : Fintype.card F % 2 = 1) {f : Polynomial F} (hf : f.Monic) (hn : 1 ≤ f.natDegree)
+    (hodd : Fintype.card F % 2 = 1) {f : Polynomial F} (hf : f.Monic)
     (hsq : Squarefree f) :
     (monicIrredFactorCount F f % 2 = f.natDegree % 2) ↔ IsSquare f.discr := by
-  rcases Nat.eq_zero_or_pos f.natDegree with h0 | _
-  · exact absurd h0 (by omega)
   classical
   set q := Fintype.card F
   obtain ⟨hprod, hcard, hmem⟩ := squarefree_eq_prod_monicIrredFactors F hf hsq
@@ -3374,16 +3458,14 @@ private theorem exists_delta_esymm_polys (n : ℕ) :
     rwa [MvPolynomial.esymmAlgHom_apply] at this
 
 /-- L. Carlitz's (1953) characteristic-`2` Stickelberger `mod 8` discriminant parity theorem:
-for any monic `f ∈ ℤ[X]` of positive degree whose reduction `f̄ ∈ (ZMod 2)[X]` is squarefree,
+for any monic `f ∈ ℤ[X]` whose reduction `f̄ ∈ (ZMod 2)[X]` is squarefree,
 `f.discr` is odd (`∈ {1, 5} mod 8`) and `r % 2 = deg f % 2 ↔ f.discr % 8 = 1`. -/
 theorem carlitz_stickelberger_mod_eight {f : Polynomial ℤ} (hf : f.Monic)
-    (hn : 1 ≤ f.natDegree) (hsq : Squarefree (f.map (Int.castRingHom (ZMod 2)))) :
+    (hsq : Squarefree (f.map (Int.castRingHom (ZMod 2)))) :
     Odd f.discr ∧
     f.discr % 8 ∈ ({1, 5} : Set ℤ) ∧
     ((monicIrredFactorCount (ZMod 2) (f.map (Int.castRingHom (ZMod 2))) % 2 =
         f.natDegree % 2) ↔ f.discr % 8 = 1) := by
-  rcases Nat.eq_zero_or_pos f.natDegree with h0 | _
-  · exact absurd h0 (by omega)
   classical
   set n := f.natDegree
   set f2 : Polynomial (ZMod 2) := f.map (Int.castRingHom (ZMod 2))
@@ -4524,7 +4606,7 @@ theorem swan_zmod_two_trinomial_iff {n k : ℕ} (hk : 1 ≤ k) (hkn : k < n) :
       (Polynomial.X : Polynomial (ZMod 2)) ^ n + Polynomial.X ^ k + 1 := by simp [fZ]
   have hfZ_mon : fZ.Monic := trinomial_monic hkn (1 : ℤ) 1
   have hfZ_deg : fZ.natDegree = n := trinomial_natDegree hkn (1 : ℤ) 1
-  have hcar_all := carlitz_stickelberger_mod_eight hfZ_mon (by rw [hfZ_deg]; omega)
+  have hcar_all := carlitz_stickelberger_mod_eight hfZ_mon
     (hmap ▸ (swan_trinomial_squarefree_iff hk hkn).mpr hnot)
   have hcar := hcar_all.right.right
   rw [hmap, hfZ_deg] at hcar

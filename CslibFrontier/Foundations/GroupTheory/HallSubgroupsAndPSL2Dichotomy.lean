@@ -13,6 +13,7 @@ public import Mathlib.GroupTheory.SpecificGroups.Alternating
 public import Mathlib.LinearAlgebra.Matrix.ProjectiveSpecialLinearGroup
 
 import Mathlib.Data.ZMod.Units
+import Mathlib.GroupTheory.SchurZassenhaus
 import Mathlib.GroupTheory.SpecificGroups.Alternating.Simple
 import Mathlib.GroupTheory.Sylow
 import Mathlib.LinearAlgebra.Matrix.GeneralLinearGroup.Card
@@ -35,10 +36,11 @@ with zero `Real` or `Complex` dependencies and zero use of the Feit–Thompson o
    any two Hall `π`-subgroups are conjugate (`isHallSubgroup_conjugate`), and every `π`-subgroup
    conjugates into any fixed Hall `π`-subgroup (`exists_conj_le_isHallSubgroup`). Complement
    existence and `N`-conjugacy over elementary abelian normal `p`-subgroups
-   (`exists_and_conj_complement_of_normal_elemAbelian`, extending Mathlib's complement-existence
-   theorem in `Mathlib.GroupTheory.SchurZassenhaus` with the `N`-conjugacy half required for Hall
-   conjugacy and domination) are proved directly by coprime 2-cocycle and 1-cocycle averaging over
-   `G ⧸ N`, contrasted with the non-existence of Hall `{3, 5}`- and `{2, 5}`-subgroups alongside an
+   (`exists_and_conj_complement_of_normal_elemAbelian`, reusing
+   `Subgroup.exists_left_complement'_of_coprime` from `Mathlib.GroupTheory.SchurZassenhaus` for
+   complement existence and proving the `N`-conjugacy half required for Hall conjugacy and
+   domination directly by coprime 1-cocycle averaging over `G ⧸ N`), contrasted with the
+   non-existence of Hall `{3, 5}`- and `{2, 5}`-subgroups alongside an
    order-`12` Hall `{2, 3}`-subgroup in `alternatingGroup (Fin 5)`
    (`alternatingGroup_fin5_hall_failure_and_witness`).
 2. **Exact `Z(SL₂(F))` and `PSL₂(F)` finite-field cardinalities and 5-way simplicity/solvability
@@ -231,74 +233,29 @@ private def conjNormalHom {G : Type*} [Group G] (N : Subgroup G) [hN : N.Normal]
   map_one' := Subtype.ext (by simp only [Subgroup.coe_one, mul_one, mul_inv_cancel])
   map_mul' a b := Subtype.ext (by simp only [Subgroup.coe_mul, mul_assoc, inv_mul_cancel_left])
 
-/-- Complement existence for a normal elementary abelian subgroup via 2-cocycle averaging. -/
+/-- Complement existence for a normal elementary abelian subgroup via Mathlib's
+`Subgroup.exists_left_complement'_of_coprime` (`Mathlib.GroupTheory.SchurZassenhaus`). -/
 private theorem exists_complement_of_normal_elemAbelian {G : Type*} [Group G] [Finite G]
     {N : Subgroup G} [hN : N.Normal] {p : ℕ} (hp : p.Prime)
-    (hcomm : ∀ x ∈ N, ∀ y ∈ N, x * y = y * x) (hexp : ∀ x ∈ N, x ^ p = 1)
-    (hcop : Nat.Coprime p N.index) :
+    (hexp : ∀ x ∈ N, x ^ p = 1) (hcop : Nat.Coprime p N.index) :
     ∃ H : Subgroup G, Disjoint H N ∧ H ⊔ N = ⊤ ∧ Nat.card H = N.index := by
-  let : CommGroup N := commGroupSubgroup hcomm
-  let : Fintype (G ⧸ N) := Fintype.ofFinite (G ⧸ N)
-  obtain ⟨m, hpow_qm⟩ := exists_pow_index_inv hp hexp hcop
-  have hq_card : Fintype.card (G ⧸ N) = N.index :=
-    Nat.card_eq_fintype_card.symm.trans (Subgroup.index_eq_card N).symm
-  let conjN := conjNormalHom N
-  let s : G ⧸ N → G := Quotient.out
-  have hs : ∀ x : G ⧸ N, QuotientGroup.mk' N (s x) = x := QuotientGroup.out_eq'
-  have hf_mem (x y : G ⧸ N) : s x * s y * (s (x * y))⁻¹ ∈ N :=
-    (mem_normal_iff_mk'_eq_one N _).mpr (by
-      rw [map_mul, map_mul, map_inv, hs x, hs y, hs (x * y), mul_inv_cancel])
-  let f : G ⧸ N → G ⧸ N → N := fun x y => ⟨s x * s y * (s (x * y))⁻¹, hf_mem x y⟩
-  have hcoc (x y z : G ⧸ N) : f x y * f (x * y) z = conjN (s x) (f y z) * f x (y * z) := by
-    ext
-    simp only [f, conjN, conjNormalHom, Subgroup.coe_mul, MonoidHom.coe_mk, OneHom.coe_mk,
-      mul_assoc, inv_mul_cancel_left]
-  let c : G ⧸ N → N := fun u => ∏ z : G ⧸ N, f u z
-  have hc_eq (x y : G ⧸ N) : f x y ^ N.index * c (x * y) = conjN (s x) (c y) * c x := by
-    have hprod := Finset.prod_congr (rfl : (Finset.univ : Finset (G ⧸ N)) = Finset.univ)
-      fun z _ => hcoc x y z
-    rw [Finset.prod_mul_distrib, Finset.prod_mul_distrib, Finset.prod_const,
-      Finset.card_univ, hq_card, ← map_prod (conjN (s x))] at hprod
-    have hre : (∏ z : G ⧸ N, f x (y * z)) = c x :=
-      Equiv.prod_comp (Equiv.mulLeft y) (fun z => f x z)
-    rwa [hre] at hprod
-  let b : G ⧸ N → N := fun u => c u ^ m
-  have hb_eq (x y : G ⧸ N) : f x y * b (x * y) = b x * conjN (s x) (b y) := by
-    have hp1 := congrArg (· ^ m) (hc_eq x y)
-    rwa [mul_pow, mul_pow, hpow_qm, ← map_pow (conjN (s x)), mul_comm (conjN (s x) (b y))] at hp1
-  let t : G ⧸ N → G := fun x => ((b x).val)⁻¹ * s x
-  have ht_mul (x y : G ⧸ N) : t (x * y) = t x * t y := by
-    have hN_eq : (b x)⁻¹ * (conjN (s x) (b y))⁻¹ * f x y = (b (x * y))⁻¹ := by
-      rw [eq_inv_iff_mul_eq_one, mul_assoc _ _ (b (x * y)), hb_eq x y,
-        mul_comm (b x), ← mul_assoc, mul_assoc (b x)⁻¹, inv_mul_cancel, mul_one, inv_mul_cancel]
-    have hG_eq := congrArg Subtype.val hN_eq
-    simp only [f, conjN, conjNormalHom, Subgroup.coe_mul, Subgroup.coe_inv, MonoidHom.coe_mk,
-      OneHom.coe_mk, mul_inv_rev, inv_inv, mul_assoc, inv_mul_cancel_left] at hG_eq
-    calc t (x * y) = ((b (x * y)).val)⁻¹ * s (x * y) := rfl
-      _ = ((b x).val)⁻¹ * (s x * (((b y).val)⁻¹ * (s y * (s (x * y))⁻¹))) * s (x * y) := by
-          rw [← hG_eq]
-      _ = t x * t y := by simp only [t, mul_assoc, inv_mul_cancel, mul_one]
-  let tHom : (G ⧸ N) →* G :=
-    { toFun := t
-      map_one' := mul_left_cancel ((ht_mul 1 1).symm.trans (by rw [one_mul, mul_one]))
-      map_mul' := ht_mul }
-  have hmk_t (x : G ⧸ N) : QuotientGroup.mk' N (tHom x) = x := by
-    have hb0 : QuotientGroup.mk' N (b x).val = 1 :=
-      (mem_normal_iff_mk'_eq_one N _).mp (b x).property
-    change QuotientGroup.mk' N (((b x).val)⁻¹ * s x) = x
-    rw [map_mul, map_inv, hb0, inv_one, one_mul, hs x]
-  refine ⟨tHom.range, Subgroup.disjoint_def.mpr ?_, eq_top_iff.mpr ?_, ?_⟩
-  · rintro g ⟨x, rfl⟩ hgN
-    rw [show x = 1 from by rw [← hmk_t x]; exact (mem_normal_iff_mk'_eq_one N _).mp hgN, map_one]
-  · intro g _
-    let x := QuotientGroup.mk' N g
-    have hn : (tHom x)⁻¹ * g ∈ N :=
-      (mem_normal_iff_mk'_eq_one N _).mpr (by rw [map_mul, map_inv, hmk_t x, inv_mul_cancel])
-    exact (mul_inv_cancel_left (tHom x) g) ▸ Subgroup.mul_mem_sup ⟨x, rfl⟩ hn
-  · have hinj : Function.Injective tHom := fun x y hxy => by rw [← hmk_t x, hxy, hmk_t y]
-    have hbij : Function.Bijective tHom.rangeRestrict :=
-      ⟨fun x y hxy => hinj (congrArg Subtype.val hxy), tHom.rangeRestrict_surjective⟩
-    exact (Nat.card_congr (Equiv.ofBijective _ hbij).symm).trans (Subgroup.index_eq_card N).symm
+  have hNcop : Nat.Coprime (Nat.card N) N.index := by
+    rw [Nat.coprime_iff_gcd_eq_one]
+    by_contra hne
+    let q := (Nat.gcd (Nat.card N) N.index).minFac
+    have hq : q.Prime := Nat.minFac_prime hne
+    have hqdvd : q ∣ Nat.gcd (Nat.card N) N.index := Nat.minFac_dvd _
+    have hqN : q ∣ Nat.card N := hqdvd.trans (Nat.gcd_dvd_left _ _)
+    have hqI : q ∣ N.index := hqdvd.trans (Nat.gcd_dvd_right _ _)
+    have : Fact q.Prime := ⟨hq⟩
+    obtain ⟨z, hz⟩ := exists_prime_orderOf_dvd_card' (G := N) q hqN
+    have hzp : orderOf z ∣ p :=
+      orderOf_dvd_of_pow_eq_one (Subtype.ext (hexp z.val z.property))
+    rw [hz] at hzp
+    have hqp : q = p := (Nat.prime_dvd_prime_iff_eq hq hp).mp hzp
+    exact hq.not_dvd_one (hcop ▸ Nat.dvd_gcd (hqp ▸ dvd_rfl) hqI)
+  obtain ⟨H, hH⟩ := Subgroup.exists_left_complement'_of_coprime hNcop
+  exact ⟨H, hH.disjoint, hH.sup_eq_top, hH.index_eq_card.symm⟩
 
 /-- `N`-conjugacy of complements to a normal elementary abelian subgroup via 1-cocycle averaging. -/
 private theorem conj_complement_of_normal_elemAbelian {G : Type*} [Group G] [Finite G]
@@ -381,7 +338,7 @@ theorem exists_and_conj_complement_of_normal_elemAbelian {G : Type*} [Group G] [
     (∀ H₁ H₂ : Subgroup G,
       Disjoint H₁ N → H₁ ⊔ N = ⊤ → Disjoint H₂ N → H₂ ⊔ N = ⊤ →
       ∃ a ∈ N, H₂ = H₁.map (MulAut.conj a).toMonoidHom) :=
-  ⟨exists_complement_of_normal_elemAbelian hp hcomm hexp hcop,
+  ⟨exists_complement_of_normal_elemAbelian hp hexp hcop,
    fun _ _ hD₁ hS₁ hD₂ hS₂ =>
      conj_complement_of_normal_elemAbelian hp hcomm hexp hcop hD₁ hS₁ hD₂ hS₂⟩
 

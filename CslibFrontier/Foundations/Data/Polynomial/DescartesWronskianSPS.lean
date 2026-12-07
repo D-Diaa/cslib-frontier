@@ -30,7 +30,7 @@ This module formalizes the Wronskian–Rolle real-root method of Koiran, Portier
    specializing `Derivation.wronskian_ne_zero`
    (`CslibFrontier.Foundations.RingTheory.Derivation.Wronskian`) to `Polynomial.derivative'` over
    `ℝ[X]` via the fraction-free constant-field property.
-2. **Koiran–Portier–Tavenas Theorem 8 (`posRootsCard_linearComb_le_of_wronskian`,
+2. **Koiran–Portier–Tavenas Wronskian–Rolle bound (`posRootsCard_linearComb_le_of_wronskian`,
    `posRootsCard_linearComb_le_of_linearIndependent`):**
    if every leading prefix Wronskian `W_s = W(F_0, ..., F_s)` of `F : Fin k → ℝ[X]` is nonzero,
    then every nontrivial real linear combination `∑ c_i F_i` has at most
@@ -38,9 +38,9 @@ This module formalizes the Wronskian–Rolle real-root method of Koiran, Portier
 3. **Bounded distinct sparse factors real-root bound
    (`posRootsCard_le_of_boundedDistinctSparseFactors`,
    `realRoots_le_of_boundedDistinctSparseFactors`):**
-   combining Theorem 8 with Leibniz power factoring of the Wronskian and Descartes' support bound
-   (reused from `CslibFrontier.Foundations.Data.Polynomial.SparseRealRoots`) yields an
-   unconditional, exponent-independent bound on the number of distinct real roots of any nonzero
+   combining the Wronskian–Rolle bound with Leibniz power factoring of the Wronskian and Descartes'
+   support bound (reused from `CslibFrontier.Foundations.Data.Polynomial.SparseRealRoots`) yields
+   an unconditional, exponent-independent bound on the number of distinct real roots of any nonzero
    sum of `k` power products `∑ i, c_i ∏ ν, h_ν ^ α_{i,ν}` of `u` distinct `r`-sparse base
    polynomials (polynomial in `r` for every fixed `(k, u)`).
 
@@ -59,7 +59,7 @@ This module formalizes the Wronskian–Rolle real-root method of Koiran, Portier
   Wronskians for `ℝ`-linearly independent polynomial families.
 * `Polynomial.SPS.posRootsCard_linearComb_le_of_wronskian`,
   `Polynomial.SPS.posRootsCard_linearComb_le_of_linearIndependent`: Koiran–Portier–Tavenas
-  Theorem 8 Wronskian–Rolle positive-root bound.
+  Wronskian–Rolle positive-root bound.
 * `Polynomial.SPS.posRootsCard_le_of_boundedDistinctSparseFactors`,
   `Polynomial.SPS.realRoots_le_of_boundedDistinctSparseFactors`: unconditional exponent-free
   positive- and real-root bounds for sums of `k` power products of `u` distinct `r`-sparse base
@@ -69,10 +69,10 @@ This module formalizes the Wronskian–Rolle real-root method of Koiran, Portier
 
 * [P. Koiran, *Shallow Circuits with High-Powered Inputs*][Koiran2011]
 * [P. Koiran, N. Portier, S. Tavenas, *A Wronskian Approach to the Real
-  $\tau$-Conjecture*][KoiranPortierTavenas2015] (Theorem 8 and bounded distinct sparse factors)
+  $\tau$-Conjecture*][KoiranPortierTavenas2015]
 -/
 
-@[expose] public section
+public section
 
 namespace Polynomial.SPS
 
@@ -144,29 +144,6 @@ private theorem support_C_mul_card_le {R : Type*} [Semiring R] (c : R) (p : R[X]
   rw [Polynomial.mem_support_iff, Polynomial.coeff_C_mul] at hn
   exact Polynomial.mem_support_iff.2 (right_ne_zero_of_mul hn)
 
-/-- Coefficient of `p.comp (C a * X)` at degree `n`. -/
-private lemma coeff_comp_C_mul_X {R : Type*} [CommSemiring R] (a : R) (p : R[X]) (n : ℕ) :
-    (p.comp (C a * X)).coeff n = p.coeff n * a ^ n := by
-  rw [Polynomial.comp_eq_sum_left, Polynomial.sum_def]
-  change (Polynomial.lcoeff R n) (∑ k ∈ p.support, C (p.coeff k) * (C a * X) ^ k) =
-    p.coeff n * a ^ n
-  rw [map_sum]
-  simp only [Polynomial.lcoeff_apply, mul_pow, ← C_pow, ← mul_assoc, ← C_mul,
-    Polynomial.coeff_C_mul_X_pow]
-  rw [Finset.sum_ite_eq]
-  split_ifs with h
-  · rfl
-  · rw [Polynomial.notMem_support_iff.1 h, zero_mul]
-
-/-- Substituting `-X` into a polynomial cannot increase its support cardinality. -/
-private theorem support_comp_neg_X_card_le {R : Type*} [CommRing R] (p : R[X]) :
-    (p.comp (-X)).support.card ≤ p.support.card := by
-  have h : (-X : R[X]) = C (-1) * X := by simp
-  rw [h]
-  refine Finset.card_le_card fun n hn => ?_
-  rw [Polynomial.mem_support_iff, coeff_comp_C_mul_X] at hn
-  exact Polynomial.mem_support_iff.2 (left_ne_zero_of_mul hn)
-
 /-- Differentiating a polynomial cannot increase its support cardinality. -/
 private theorem support_derivative_card_le {R : Type*} [Semiring R] (p : R[X]) :
     p.derivative.support.card ≤ p.support.card := by
@@ -189,7 +166,7 @@ noncomputable def posRoots (f : ℝ[X]) : Finset ℝ :=
   f.roots.toFinset.filter (0 < ·)
 
 /-- The number of distinct strictly positive real roots of `f : ℝ[X]`. -/
-noncomputable def posRootsCard (f : ℝ[X]) : ℕ :=
+@[expose] noncomputable def posRootsCard (f : ℝ[X]) : ℕ :=
   (posRoots f).card
 
 /-- The number of distinct real roots of `f : ℝ[X]`. -/
@@ -264,11 +241,11 @@ section WronskianRolle
 
 /-- The polynomial Wronskian of `F : Fin k → ℝ[X]` via `Derivation.wronskian` on
 `Polynomial.derivative'`. -/
-noncomputable def polyWronskian {k : ℕ} (F : Fin k → ℝ[X]) : ℝ[X] :=
+@[expose] noncomputable def polyWronskian {k : ℕ} (F : Fin k → ℝ[X]) : ℝ[X] :=
   (Polynomial.derivative' (R := ℝ)).wronskian F
 
 /-- The `s`-th leading prefix Wronskian `W(F_0, ..., F_s)` of order `s.val + 1`. -/
-noncomputable def prefixWronskian {k : ℕ} (F : Fin k → ℝ[X]) (s : Fin k) : ℝ[X] :=
+@[expose] noncomputable def prefixWronskian {k : ℕ} (F : Fin k → ℝ[X]) (s : Fin k) : ℝ[X] :=
   polyWronskian (fun i : Fin (s.val + 1) => F ⟨i.val, by omega⟩)
 
 /-- Fraction-free constant-field characterization for `Polynomial.derivative'` over `ℝ[X]`. -/
@@ -798,8 +775,8 @@ private lemma posRootsCard_le_of_interval_bound {f : ℝ[X]} (hf : f ≠ 0)
   exact ((Finset.card_le_card hsplit).trans (Finset.card_union_le R S)).trans
     (Nat.add_le_add_right hR_le S.card)
 
-/-- Internal form of KPT Theorem 8 parameterized directly by a finite set `S` covering all positive
-roots of the prefix Wronskians. -/
+/-- Internal form of the KPT Wronskian–Rolle bound parameterized directly by a finite set `S`
+covering all positive roots of the prefix Wronskians. -/
 private lemma posRootsCard_linearComb_le_of_wronskian_cover {k : ℕ} (hk : 1 ≤ k)
     (F : Fin k → ℝ[X]) (c : Fin k → ℝ)
     (hW : ∀ s : Fin k, prefixWronskian F s ≠ 0)
@@ -839,16 +816,19 @@ private lemma posRootsCard_linearComb_le_of_wronskian_cover {k : ℕ} (hk : 1 �
       simpa using this
   exact hbound.trans_eq hident
 
-/-- Koiran–Portier–Tavenas Theorem 8 (Wronskian–Rolle positive root bound):
+/-- Koiran–Portier–Tavenas Wronskian–Rolle positive root bound [KoiranPortierTavenas2015]:
 if every leading prefix Wronskian `W_s = prefixWronskian F s` is nonzero, then every nontrivial
 linear combination `∑ c_i F_i` satisfies
 `posRootsCard (∑ i, C (c i) * F i) ≤ k * (1 + ∑ s, posRootsCard (prefixWronskian F s)) - 1`. -/
-theorem posRootsCard_linearComb_le_of_wronskian {k : ℕ} (hk : 1 ≤ k)
+theorem posRootsCard_linearComb_le_of_wronskian {k : ℕ}
     (F : Fin k → ℝ[X]) (c : Fin k → ℝ)
     (hW : ∀ s : Fin k, prefixWronskian F s ≠ 0)
     (hc : ∃ i, c i ≠ 0) :
     posRootsCard (∑ i, C (c i) * F i) ≤
       k * (1 + ∑ s : Fin k, posRootsCard (prefixWronskian F s)) - 1 := by
+  have hk : 1 ≤ k := by
+    obtain ⟨i, _⟩ := hc
+    exact Nat.pos_of_ne_zero (by rintro rfl; exact i.elim0)
   let S : Finset ℝ := Finset.univ.biUnion fun s : Fin k => posRoots (prefixWronskian F s)
   have hSpos : ∀ y ∈ S, 0 < y := fun y hy => by
     obtain ⟨s, _, hys⟩ := Finset.mem_biUnion.1 hy
@@ -861,30 +841,16 @@ theorem posRootsCard_linearComb_le_of_wronskian {k : ℕ} (hk : 1 ≤ k)
   have hcore := posRootsCard_linearComb_le_of_wronskian_cover hk F c hW hc S hSpos hScover
   exact hcore.trans (Nat.sub_le_sub_right (Nat.mul_le_mul_left k (Nat.add_le_add_left hScard 1)) 1)
 
-/-- Corollary of KPT Theorem 8 for `ℝ`-linearly independent families, obtaining nonvanishing prefix
-Wronskians directly from `Derivation.wronskian_ne_zero`. -/
-theorem posRootsCard_linearComb_le_of_linearIndependent {k : ℕ} (hk : 1 ≤ k)
+/-- Corollary of the KPT Wronskian–Rolle bound [KoiranPortierTavenas2015] for `ℝ`-linearly
+independent families, obtaining nonvanishing prefix Wronskians directly from
+`Derivation.wronskian_ne_zero`. -/
+theorem posRootsCard_linearComb_le_of_linearIndependent {k : ℕ}
     {F : Fin k → ℝ[X]} (hF : LinearIndependent ℝ F) (c : Fin k → ℝ) (hc : ∃ i, c i ≠ 0) :
     posRootsCard (∑ i, C (c i) * F i) ≤
       k * (1 + ∑ s : Fin k, posRootsCard (prefixWronskian F s)) - 1 :=
-  posRootsCard_linearComb_le_of_wronskian hk F c (prefixWronskian_ne_zero hF) hc
+  posRootsCard_linearComb_le_of_wronskian F c (prefixWronskian_ne_zero hF) hc
 
 /-! ### Bounded Distinct Sparse Factors Real-`τ` Bound -/
-
-/-- Derivative of a finite product of polynomials (Leibniz product rule). -/
-private lemma derivative_finset_prod {ι : Type*} [DecidableEq ι] (s : Finset ι) (g : ι → ℝ[X]) :
-    (∏ i ∈ s, g i).derivative = ∑ j ∈ s, (∏ i ∈ s.erase j, g i) * (g j).derivative := by
-  induction s using Finset.induction_on with
-  | empty => simp
-  | insert a s ha ih =>
-    rw [Finset.prod_insert ha, Polynomial.derivative_mul, ih, Finset.sum_insert ha,
-      Finset.erase_insert ha, Finset.mul_sum, mul_comm (g a).derivative]
-    congr 1
-    refine Finset.sum_congr rfl fun j hj => ?_
-    have haj : a ≠ j := fun h => ha (h ▸ hj)
-    rw [Finset.erase_insert_of_ne haj,
-      Finset.prod_insert (fun h => ha (Finset.mem_of_mem_erase h))]
-    ring
 
 /-- Factoring powers out of the `i`-th derivative of a power product `∏ ν, h ν ^ α ν`,
 with explicit exponent-independent support bound `≤ ((u + 1) * r ^ u) ^ i`. -/
@@ -924,7 +890,7 @@ private lemma iterate_derivative_prod_pow_factor {u r : ℕ} (hr : 1 ≤ r)
     · rw [Function.iterate_succ_apply', Polynomial.derivative'_apply, hQ_eq,
         Polynomial.derivative_mul, mul_add]
       congr 1
-      · rw [derivative_finset_prod, Finset.sum_mul, Finset.mul_sum]
+      · rw [Polynomial.derivative_prod_finset, Finset.sum_mul, Finset.mul_sum]
         refine Finset.sum_congr rfl fun μ _ => ?_
         by_cases hμ : i < α μ
         · rw [Polynomial.derivative_pow, show α μ - i - 1 = α μ - (i + 1) by omega,
@@ -1034,14 +1000,14 @@ private lemma polyWronskian_prod_pow_factor {s u r : ℕ} (hr : 1 ≤ r)
 
 /-- Explicit exponent-independent upper bound on positive roots of a `k`-term linear combination of
 power products of `u` distinct `r`-sparse polynomials. -/
-def boundedFactorPosBound (k u r : ℕ) : ℕ :=
+@[expose] def boundedFactorPosBound (k u r : ℕ) : ℕ :=
   k * (1 + u * (r - 1) +
     ∑ s ∈ Finset.Icc 1 k,
       (s.factorial * (u + 1) ^ (s * (s - 1) / 2) * r ^ (u * s * (s - 1)) - 1)) - 1
 
 /-- Explicit exponent-independent upper bound on distinct real roots of a `k`-term linear
 combination of power products of `u` distinct `r`-sparse polynomials. -/
-def boundedFactorRealBound (k u r : ℕ) : ℕ :=
+@[expose] def boundedFactorRealBound (k u r : ℕ) : ℕ :=
   2 * boundedFactorPosBound k u r + 1
 
 /-- `boundedFactorPosBound` is monotone in the top fan-in `k`. -/
@@ -1126,22 +1092,80 @@ private lemma exists_linearIndependent_subcomb {k : ℕ} (F : Fin k → ℝ[X]) 
     exact hf (hf_eq.trans (Finset.sum_eq_zero fun j _ => by simp [hall j]))
   exact ⟨m, ι, c', hm_pos, hm_le, hli, hc'_ne, hf_eq⟩
 
-/-- Koiran–Portier–Tavenas positive-root bound for bounded distinct sparse factors:
-any nonzero linear combination `∑_{i=1}^k c_i ∏_{ν=1}^u h_ν^{α_{i,ν}}` with `r`-sparse base
-factors `h_ν` has at most `boundedFactorPosBound k u r` distinct positive real roots,
-**completely independent of the exponents `α`**. -/
-theorem posRootsCard_le_of_boundedDistinctSparseFactors {k u r : ℕ} (hr : 1 ≤ r)
+/-- Degenerate `r = 0` case: when every base polynomial `h ν = 0`, any linear combination of
+power products is a constant polynomial, hence has `0` positive roots. -/
+private lemma posRootsCard_eq_zero_of_support_zero {k u : ℕ}
+    (h : Fin u → ℝ[X]) (hh : ∀ ν, (h ν).support.card ≤ 0)
+    (α : Fin k → Fin u → ℕ) (c : Fin k → ℝ) :
+    posRootsCard (∑ i : Fin k, C (c i) * ∏ ν : Fin u, h ν ^ α i ν) = 0 := by
+  have hh0 : ∀ ν, h ν = 0 := fun ν =>
+    Polynomial.support_eq_empty.1 (Finset.card_eq_zero.1 (Nat.eq_zero_of_le_zero (hh ν)))
+  have hprod_C : ∀ i : Fin k, ∃ a : ℝ, (∏ ν : Fin u, h ν ^ α i ν) = C a := fun i => by
+    by_cases hall : ∀ ν : Fin u, α i ν = 0
+    · exact ⟨1, by simp [hall]⟩
+    · push Not at hall
+      obtain ⟨ν, hν⟩ := hall
+      refine ⟨0, ?_⟩
+      rw [map_zero]
+      exact Finset.prod_eq_zero (Finset.mem_univ ν) (by rw [hh0 ν, zero_pow hν])
+  choose a ha using hprod_C
+  have hf_C : (∑ i : Fin k, C (c i) * ∏ ν : Fin u, h ν ^ α i ν) = C (∑ i : Fin k, c i * a i) := by
+    simp_rw [ha, ← map_mul, ← map_sum]
+  rw [hf_C, posRootsCard, posRoots, Polynomial.roots_C]
+  simp
+
+/-- Positive-root covering bound for factored prefix Wronskians `W_s = base_powers * R_s`. -/
+private lemma posRoots_prefixWronskian_subset_union {k' u : ℕ}
+    (h : Fin u → ℝ[X]) (α' : Fin k' → Fin u → ℕ) (R : Fin k' → ℝ[X])
+    (hW_ne : ∀ s : Fin k',
+      prefixWronskian (fun j : Fin k' => ∏ ν : Fin u, h ν ^ α' j ν) s ≠ 0)
+    (hR_eq : ∀ s : Fin k',
+      prefixWronskian (fun j : Fin k' => ∏ ν : Fin u, h ν ^ α' j ν) s =
+        (∏ j : Fin (s.val + 1), ∏ ν : Fin u, h ν ^ (α' ⟨j.val, by omega⟩ ν - s.val)) * R s)
+    (s : Fin k') :
+    posRoots (prefixWronskian (fun j : Fin k' => ∏ ν : Fin u, h ν ^ α' j ν) s) ⊆
+      (Finset.univ.biUnion fun ν : Fin u => posRoots (h ν)) ∪
+        (Finset.univ.biUnion fun t : Fin k' => posRoots (R t)) := by
+  intro x hx
+  obtain ⟨hxpos, hxeval⟩ := (mem_posRoots (hW_ne s)).1 hx
+  have hRs_ne : R s ≠ 0 := right_ne_zero_of_mul (hR_eq s ▸ hW_ne s)
+  rw [hR_eq s, Polynomial.eval_mul, mul_eq_zero] at hxeval
+  rcases hxeval with hbase | hR0
+  · refine Finset.mem_union_left _ ?_
+    rw [Polynomial.eval_prod, Finset.prod_eq_zero_iff] at hbase
+    obtain ⟨j, _, hj0⟩ := hbase
+    rw [Polynomial.eval_prod, Finset.prod_eq_zero_iff] at hj0
+    obtain ⟨ν, _, hν0⟩ := hj0
+    rw [Polynomial.eval_pow, pow_eq_zero_iff'] at hν0
+    have hν_ne : h ν ≠ 0 := fun h0 => hW_ne s <| by
+      rw [hR_eq s]
+      refine mul_eq_zero_of_left ?_ _
+      refine Finset.prod_eq_zero (Finset.mem_univ j) ?_
+      refine Finset.prod_eq_zero (Finset.mem_univ ν) ?_
+      rw [h0, zero_pow hν0.2]
+    exact Finset.mem_biUnion.2 ⟨ν, Finset.mem_univ ν, (mem_posRoots hν_ne).2 ⟨hxpos, hν0.1⟩⟩
+  · exact Finset.mem_union_right _
+      (Finset.mem_biUnion.2 ⟨s, Finset.mem_univ s, (mem_posRoots hRs_ne).2 ⟨hxpos, hR0⟩⟩)
+
+/-- Koiran–Portier–Tavenas positive-root bound for bounded distinct sparse factors
+[KoiranPortierTavenas2015]: any nonzero linear combination
+`∑_{i=1}^k c_i ∏_{ν=1}^u h_ν^{α_{i,ν}}` with `r`-sparse base factors `h_ν` has at most
+`boundedFactorPosBound k u r` distinct positive real roots, **completely independent of the
+exponents `α`**. -/
+theorem posRootsCard_le_of_boundedDistinctSparseFactors {k u r : ℕ}
     (h : Fin u → ℝ[X]) (hh : ∀ ν, (h ν).support.card ≤ r)
     (α : Fin k → Fin u → ℕ) (c : Fin k → ℝ)
     (hf : ∑ i : Fin k, C (c i) * ∏ ν : Fin u, h ν ^ α i ν ≠ 0) :
     posRootsCard (∑ i : Fin k, C (c i) * ∏ ν : Fin u, h ν ^ α i ν) ≤
       boundedFactorPosBound k u r := by
+  rcases Nat.eq_zero_or_pos r with rfl | hr
+  · rw [posRootsCard_eq_zero_of_support_zero h hh α c]
+    exact Nat.zero_le _
   let F : Fin k → ℝ[X] := fun i => ∏ ν : Fin u, h ν ^ α i ν
   obtain ⟨k', ι, c', hk'_pos, hk'_le, hli, hc'_ne, hf_eq⟩ :=
     exists_linearIndependent_subcomb F c hf
   let F' : Fin k' → ℝ[X] := F ∘ ι
   have hW_ne : ∀ s : Fin k', prefixWronskian F' s ≠ 0 := prefixWronskian_ne_zero hli
-  -- For each s : Fin k', factor prefixWronskian F' s = base powers * R_s
   have hfac : ∀ s : Fin k', ∃ R : ℝ[X],
       prefixWronskian F' s =
         (∏ j : Fin (s.val + 1), ∏ ν : Fin u, h ν ^ (α (ι ⟨j.val, by omega⟩) ν - s.val)) * R ∧
@@ -1160,49 +1184,19 @@ theorem posRootsCard_le_of_boundedDistinctSparseFactors {k u r : ℕ} (hr : 1 �
       exact (Finset.mem_filter.1 hyν).2
     · obtain ⟨s, _, hys⟩ := Finset.mem_biUnion.1 hyR
       exact (Finset.mem_filter.1 hys).2
-  have hScover : ∀ s : Fin k', posRoots (prefixWronskian F' s) ⊆ S := by
-    intro s x hx
-    obtain ⟨hxpos, hxeval⟩ := (mem_posRoots (hW_ne s)).1 hx
-    have hRs_ne : R s ≠ 0 := right_ne_zero_of_mul (hR_eq s ▸ hW_ne s)
-    rw [hR_eq s, Polynomial.eval_mul, mul_eq_zero] at hxeval
-    rcases hxeval with hbase | hR0
-    · refine Finset.mem_union_left _ ?_
-      rw [Polynomial.eval_prod, Finset.prod_eq_zero_iff] at hbase
-      obtain ⟨j, _, hj0⟩ := hbase
-      rw [Polynomial.eval_prod, Finset.prod_eq_zero_iff] at hj0
-      obtain ⟨ν, _, hν0⟩ := hj0
-      rw [Polynomial.eval_pow, pow_eq_zero_iff'] at hν0
-      have hν_ne : h ν ≠ 0 := by
-        intro h0
-        have hW0 : prefixWronskian F' s = 0 := by
-          rw [hR_eq s]
-          refine mul_eq_zero_of_left ?_ _
-          refine Finset.prod_eq_zero (Finset.mem_univ j) ?_
-          refine Finset.prod_eq_zero (Finset.mem_univ ν) ?_
-          rw [h0, zero_pow hν0.2]
-        exact hW_ne s hW0
-      exact Finset.mem_biUnion.2 ⟨ν, Finset.mem_univ ν, (mem_posRoots hν_ne).2 ⟨hxpos, hν0.1⟩⟩
-    · exact Finset.mem_union_right _
-        (Finset.mem_biUnion.2 ⟨s, Finset.mem_univ s, (mem_posRoots hRs_ne).2 ⟨hxpos, hR0⟩⟩)
+  have hScover : ∀ s : Fin k', posRoots (prefixWronskian F' s) ⊆ S :=
+    posRoots_prefixWronskian_subset_union h (fun j => α (ι j)) R hW_ne hR_eq
   have hSh_card : S_h.card ≤ u * (r - 1) := by
-    calc
-      S_h.card ≤ ∑ ν : Fin u, posRootsCard (h ν) := Finset.card_biUnion_le
-      _ ≤ ∑ _ν : Fin u, (r - 1) := by
-        refine Finset.sum_le_sum fun ν _ => ?_
-        by_cases h0 : h ν = 0
-        · simp [h0]
-        · exact (posRootsCard_le_support_card_sub_one (h ν)).trans (Nat.sub_le_sub_right (hh ν) 1)
+    calc S_h.card ≤ ∑ ν : Fin u, posRootsCard (h ν) := Finset.card_biUnion_le
+      _ ≤ ∑ _ν : Fin u, (r - 1) := Finset.sum_le_sum fun ν _ =>
+          (posRootsCard_le_support_card_sub_one (h ν)).trans (Nat.sub_le_sub_right (hh ν) 1)
       _ = u * (r - 1) := by simp
   have hSR_card : S_R.card ≤ ∑ s ∈ Finset.Icc 1 k',
       (s.factorial * (u + 1) ^ (s * (s - 1) / 2) * r ^ (u * s * (s - 1)) - 1) := by
-    calc
-      S_R.card ≤ ∑ s : Fin k', posRootsCard (R s) := Finset.card_biUnion_le
+    calc S_R.card ≤ ∑ s : Fin k', posRootsCard (R s) := Finset.card_biUnion_le
       _ ≤ ∑ s : Fin k', ((s.val + 1).factorial * (u + 1) ^ ((s.val + 1) * s.val / 2) *
-            r ^ (u * (s.val + 1) * s.val) - 1) := by
-        refine Finset.sum_le_sum fun s _ => ?_
-        have hRs_ne : R s ≠ 0 := right_ne_zero_of_mul (hR_eq s ▸ hW_ne s)
-        exact (posRootsCard_le_support_card_sub_one (R s)).trans
-          (Nat.sub_le_sub_right (hR_supp s) 1)
+            r ^ (u * (s.val + 1) * s.val) - 1) := Finset.sum_le_sum fun s _ =>
+          (posRootsCard_le_support_card_sub_one (R s)).trans (Nat.sub_le_sub_right (hR_supp s) 1)
       _ = ∑ s ∈ Finset.Icc 1 k',
             (s.factorial * (u + 1) ^ (s * (s - 1) / 2) * r ^ (u * s * (s - 1)) - 1) := by
         refine Finset.sum_bij (fun s _ => s.val + 1) ?_ ?_ ?_ ?_
@@ -1229,13 +1223,14 @@ theorem posRootsCard_le_of_boundedDistinctSparseFactors {k u r : ℕ} (hr : 1 �
     exact Nat.sub_le_sub_right hmul 1
   exact hle_k'.trans (boundedFactorPosBound_mono_k hk'_le)
 
-/-- Koiran–Portier–Tavenas real-root bound for bounded distinct sparse factors:
-any nonzero linear combination `∑_{i=1}^k c_i ∏_{ν=1}^u h_ν^{α_{i,ν}}` with `r`-sparse base
-factors `h_ν` has at most `boundedFactorRealBound k u r` distinct real roots,
-**independent of the exponents `α`**. For every fixed `(k, u)`, this gives a polynomial-in-`r`
-real-root bound independent of the exponents `α` (the bounded-`(k, u)` case of Koiran's real
-`τ`-conjecture; dependence on `(k, u)` is superpolynomial). -/
-theorem realRoots_le_of_boundedDistinctSparseFactors {k u r : ℕ} (hr : 1 ≤ r)
+/-- Koiran–Portier–Tavenas real-root bound for bounded distinct sparse factors
+[KoiranPortierTavenas2015]: any nonzero linear combination
+`∑_{i=1}^k c_i ∏_{ν=1}^u h_ν^{α_{i,ν}}` with `r`-sparse base factors `h_ν` has at most
+`boundedFactorRealBound k u r` distinct real roots, **independent of the exponents `α`**.
+For every fixed `(k, u)`, this gives a polynomial-in-`r` real-root bound independent of the
+exponents `α` (the bounded-`(k, u)` case of Koiran's real `τ`-conjecture; dependence on `(k, u)`
+is superpolynomial). -/
+theorem realRoots_le_of_boundedDistinctSparseFactors {k u r : ℕ}
     (h : Fin u → ℝ[X]) (hh : ∀ ν, (h ν).support.card ≤ r)
     (α : Fin k → Fin u → ℕ) (c : Fin k → ℝ)
     (hf : ∑ i : Fin k, C (c i) * ∏ ν : Fin u, h ν ^ α i ν ≠ 0) :
@@ -1247,11 +1242,12 @@ theorem realRoots_le_of_boundedDistinctSparseFactors {k u r : ℕ} (hr : 1 ≤ r
       ∑ i : Fin k, C (c i) * ∏ ν : Fin u, ((h ν).comp (-X)) ^ α i ν := by
     simp [f, Polynomial.sum_comp, Polynomial.prod_comp, Polynomial.mul_comp, Polynomial.pow_comp]
   have hpos1 : posRootsCard f ≤ boundedFactorPosBound k u r :=
-    posRootsCard_le_of_boundedDistinctSparseFactors hr h hh α c hf
+    posRootsCard_le_of_boundedDistinctSparseFactors h hh α c hf
   have hpos2 : posRootsCard (f.comp (-X)) ≤ boundedFactorPosBound k u r := by
     rw [hcomp_eq] at hfneg ⊢
-    exact posRootsCard_le_of_boundedDistinctSparseFactors hr
-      (fun ν => (h ν).comp (-X)) (fun ν => (support_comp_neg_X_card_le (h ν)).trans (hh ν))
+    exact posRootsCard_le_of_boundedDistinctSparseFactors
+      (fun ν => (h ν).comp (-X))
+      (fun ν => (Polynomial.card_support_comp_neg_X (h ν)).le.trans (hh ν))
       α c hfneg
   have htot : realRootsCard f ≤ posRootsCard f + posRootsCard (f.comp (-X)) + 1 :=
     realRootsCard_le_pos_add_neg_add_one hf

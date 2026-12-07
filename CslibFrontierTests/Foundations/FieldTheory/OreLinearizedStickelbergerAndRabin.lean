@@ -239,8 +239,6 @@ example :
 example :
     polyEulerTotient (ZMod 2)
       (((Polynomial.X : Polynomial (ZMod 2)) - 1) * (Polynomial.X ^ 2 + Polynomial.X + 1)) = 3 := by
-  have hm1 : ((Polynomial.X : Polynomial (ZMod 2)) - 1).Monic := Polynomial.monic_X_sub_C 1
-  have hm2 : ((Polynomial.X : Polynomial (ZMod 2)) ^ 2 + Polynomial.X + 1).Monic := by monicity!
   have hirr2 : Irreducible ((Polynomial.X : Polynomial (ZMod 2)) ^ 2 + Polynomial.X + 1) := by
     refine Polynomial.irreducible_of_degree_le_three_of_not_isRoot ?_ ?_
     · have hdeg : ((Polynomial.X : Polynomial (ZMod 2)) ^ 2 + Polynomial.X + 1).natDegree = 2 := by
@@ -259,7 +257,7 @@ example :
     rw [Polynomial.IsRoot.def, Polynomial.eval_add, Polynomial.eval_add, Polynomial.eval_pow,
       Polynomial.eval_X, Polynomial.eval_one] at hroot
     revert hroot; decide
-  rw [polyEulerTotient_mul_coprime (ZMod 2) hm1 hm2 hcop]
+  rw [polyEulerTotient_mul_coprime (ZMod 2) hcop]
   have h1 : polyEulerTotient (ZMod 2) ((Polynomial.X : Polynomial (ZMod 2)) - 1) = 1 := by
     rw [show ((Polynomial.X : Polynomial (ZMod 2)) - 1) =
       (Polynomial.X - Polynomial.C 1) ^ 1 by simp,
@@ -437,8 +435,6 @@ example :
   have hfac : ((Polynomial.X : Polynomial (ZMod 2)) ^ 3 - 1) =
       (Polynomial.X - 1) * (Polynomial.X ^ 2 + Polynomial.X + 1) := by ring
   rw [hfac]
-  have hm1 : ((Polynomial.X : Polynomial (ZMod 2)) - 1).Monic := Polynomial.monic_X_sub_C 1
-  have hm2 : ((Polynomial.X : Polynomial (ZMod 2)) ^ 2 + Polynomial.X + 1).Monic := by monicity!
   have hirr2 : Irreducible ((Polynomial.X : Polynomial (ZMod 2)) ^ 2 + Polynomial.X + 1) := by
     refine Polynomial.irreducible_of_degree_le_three_of_not_isRoot ?_ ?_
     · have hdeg : ((Polynomial.X : Polynomial (ZMod 2)) ^ 2 + Polynomial.X + 1).natDegree = 2 := by
@@ -457,7 +453,7 @@ example :
     rw [Polynomial.IsRoot.def, Polynomial.eval_add, Polynomial.eval_add, Polynomial.eval_pow,
       Polynomial.eval_X, Polynomial.eval_one] at hroot
     revert hroot; decide
-  rw [polyEulerTotient_mul_coprime (ZMod 2) hm1 hm2 hcop]
+  rw [polyEulerTotient_mul_coprime (ZMod 2) hcop]
   have h1 : polyEulerTotient (ZMod 2) ((Polynomial.X : Polynomial (ZMod 2)) - 1) = 1 := by
     rw [show ((Polynomial.X : Polynomial (ZMod 2)) - 1) =
       (Polynomial.X - Polynomial.C 1) ^ 1 by simp,
@@ -534,10 +530,9 @@ example : Irreducible ((Polynomial.X : Polynomial (ZMod 2)) ^ 3 + Polynomial.X +
   have h2 : (2 : Polynomial (ZMod 2)) = 0 := by
     rw [← map_ofNat Polynomial.C 2, show (2 : ZMod 2) = 0 by decide, map_zero]
   constructor
-  · have hm : ((Polynomial.X : Polynomial (ZMod 2)) ^ 3 + Polynomial.X + 1).Monic := by monicity!
-    have hdeg : ((Polynomial.X : Polynomial (ZMod 2)) ^ 3 + Polynomial.X + 1).natDegree = 3 := by
+  · have hdeg : ((Polynomial.X : Polynomial (ZMod 2)) ^ 3 + Polynomial.X + 1).natDegree = 3 := by
       compute_degree!
-    rw [rabin_irreducible_iff (ZMod 2) hm, hdeg, ZMod.card]
+    rw [rabin_irreducible_iff (ZMod 2), hdeg, ZMod.card]
     refine ⟨by decide, ?_, ?_⟩
     · refine ⟨Polynomial.X ^ 5 + Polynomial.X ^ 3 + Polynomial.X ^ 2 + Polynomial.X, ?_⟩
       have hid : ((Polynomial.X : Polynomial (ZMod 2)) ^ 3 + Polynomial.X + 1) *
@@ -631,7 +626,7 @@ example :
       dsimp only [f] at hx
       rw [Polynomial.eval_add, Polynomial.eval_pow, Polynomial.eval_X, Polynomial.eval_C] at hx
       exact hnoRoot x hx
-  have hst := stickelberger_parity_iff (ZMod 5) (by decide) hf_mon (by omega) hf_irr.squarefree
+  have hst := stickelberger_parity_iff (ZMod 5) (by decide) hf_mon hf_irr.squarefree
   have hdisc : f.discr = 2 := by
     have hdeg2 : f.degree = 2 := by rw [Polynomial.degree_eq_natDegree hf_mon.ne_zero, hf_deg]; rfl
     rw [Polynomial.discr_of_degree_eq_two hdeg2]
@@ -672,7 +667,7 @@ example :
       (Polynomial.irreducible_X_sub_C (1 : ZMod 5)).squarefree,
       (show Irreducible ((Polynomial.X : Polynomial (ZMod 5)) + 1) by
         simpa [sub_neg_eq_add] using Polynomial.irreducible_X_sub_C (-1 : ZMod 5)).squarefree⟩
-  have hst := stickelberger_parity_iff (ZMod 5) (by decide) hf_mon (by omega) hsq
+  have hst := stickelberger_parity_iff (ZMod 5) (by decide) hf_mon hsq
   have hdisc : f.discr = 4 := by
     have hdeg2 : f.degree = 2 := by rw [Polynomial.degree_eq_natDegree hf_mon.ne_zero, hf_deg]; rfl
     rw [Polynomial.discr_of_degree_eq_two hdeg2]
@@ -718,7 +713,7 @@ example :
       (show Irreducible ((Polynomial.X : Polynomial (GaloisField 3 2)) + 1) by
         simpa [sub_neg_eq_add] using
           Polynomial.irreducible_X_sub_C (-1 : GaloisField 3 2)).squarefree⟩
-  have hst := stickelberger_parity_iff (GaloisField 3 2) (by rw [hcard]) hf_mon (by omega) hsq
+  have hst := stickelberger_parity_iff (GaloisField 3 2) (by rw [hcard]) hf_mon hsq
   have hdisc : f.discr = 4 := by
     have hdeg2 : f.degree = 2 := by rw [Polynomial.degree_eq_natDegree hf_mon.ne_zero, hf_deg]; rfl
     rw [Polynomial.discr_of_degree_eq_two hdeg2]
@@ -745,7 +740,7 @@ example :
     rw [hmap]
     exact (swan_zmod_two_trinomial_iff (n := 3) (k := 1) (by decide) (by decide)).left.mpr
       (by decide)
-  have hc := carlitz_stickelberger_mod_eight hf_mon (by omega) hsq
+  have hc := carlitz_stickelberger_mod_eight hf_mon hsq
   have hdisc : f.discr = -31 := by
     rw [show f = Polynomial.X ^ 3 + Polynomial.C 1 * Polynomial.X ^ 1 + Polynomial.C 1 by simp [f],
       discr_trinomial (n := 3) (k := 1) (by decide) (by decide) (by decide) 1 1]
@@ -772,7 +767,7 @@ example :
     rw [hmap]
     exact (swan_zmod_two_trinomial_iff (n := 4) (k := 1) (by decide) (by decide)).left.mpr
       (by decide)
-  have hc := carlitz_stickelberger_mod_eight hf_mon (by omega) hsq
+  have hc := carlitz_stickelberger_mod_eight hf_mon hsq
   have hdisc : f.discr = 229 := by
     rw [hfeq, discr_trinomial (n := 4) (k := 1) (by decide) (by decide) (by decide) 1 1]
     norm_num

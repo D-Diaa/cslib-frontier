@@ -45,6 +45,7 @@ import Mathlib.Algebra.Polynomial.Derivative
 import Mathlib.Algebra.Polynomial.Div
 import Mathlib.Algebra.Polynomial.Eval.Defs
 import Mathlib.Algebra.Polynomial.Eval.SMul
+import Mathlib.Algebra.Ring.GeomSum
 import Mathlib.Data.Finset.Powerset
 import Mathlib.Data.Finset.Sigma
 import Mathlib.Data.Nat.Choose.Sum
@@ -56,6 +57,7 @@ import Mathlib.LinearAlgebra.Dimension.LinearMap
 import Mathlib.LinearAlgebra.Dual.Lemmas
 import Mathlib.LinearAlgebra.FiniteDimensional.Defs
 import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import Mathlib.LinearAlgebra.Finsupp.LinearCombination
 import Mathlib.LinearAlgebra.LinearIndependent.Defs
 import Mathlib.LinearAlgebra.Span.Basic
 import Mathlib.RingTheory.AdjoinRoot
@@ -79,7 +81,7 @@ distance bounds over finite fields and finite alphabets without importing `Real`
    `C : Submodule F (Fin n → F)` with orthogonal dual `orthoDualCode C`, the homogeneous weight
    enumerator `homWeightEnum C ∈ ℤ[X, Y]` satisfies
    `|C| · W_{C^⊥}(X, Y) = W_C(X + (q - 1) Y, X - Y)` and Krawtchouk duality
-   `|C| · A_k(C^⊥) = ∑_{w=0}^n A_w(C) K_k(w; n, q)` (F. J. MacWilliams, 1963), proved
+   `|C| · A_k(C^⊥) = ∑_{w=0}^n A_w(C) K_k(w; n, q)` ([MacWilliams1963]), proved
    algebraically via the cyclotomic ring `AdjoinRoot (∑_{a < p} X^a : ℤ[X])`.
 2. **Pless moments, all-alphabet `ℚ`-Delsarte LP bound, and MDS / Singleton theory
    (`pless_binomial_moment`, `pless_power_moment`, `sum_krawtchoukInt_vecHammingDist_nonneg`,
@@ -170,8 +172,8 @@ distance bounds over finite fields and finite alphabets without importing `Real`
 
 ## References
 
-* F. J. MacWilliams, *A theorem on the distribution of weights in a systematic code*, Bell Syst.
-  Tech. J. 42 (1963).
+* [F. J. MacWilliams, *A theorem on the distribution of weights in a systematic code*]
+  [MacWilliams1963].
 * V. Pless, *Power moment identities on weight distributions in error correcting codes*, Inform.
   and Control 6 (1963).
 * [R. C. Singleton, *Maximum distance q-nary codes*][Singleton1964].
@@ -329,14 +331,6 @@ theorem finrank_add_finrank_orthoDualCode_and_bidual {F : Type u} [Field F] {n :
 
 /-! ### MacWilliams (1963) exact duality over every finite field `F` (`|F| = q = p^f`) -/
 
-private theorem poly_coeff_sum {ι R : Type*} [Semiring R] (s : Finset ι)
-    (f : ι → Polynomial R) (k : ℕ) :
-    (∑ x ∈ s, f x).coeff k = ∑ x ∈ s, (f x).coeff k := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp
-  | insert a s ha ih => rw [sum_insert ha, Polynomial.coeff_add, ih, sum_insert ha]
-
 private theorem poly_eval_sum {ι R : Type*} [CommSemiring R] (s : Finset ι)
     (f : ι → Polynomial R) (x : R) :
     (∑ i ∈ s, f i).eval x = ∑ i ∈ s, (f i).eval x :=
@@ -357,7 +351,7 @@ private noncomputable def cycPoly (p : ℕ) : Polynomial ℤ :=
 private theorem cycPoly_coeff (p m : ℕ) :
     (cycPoly p).coeff m = if m < p then 1 else 0 := by
   unfold cycPoly
-  rw [poly_coeff_sum]
+  rw [Polynomial.finsetSum_coeff]
   simp only [Polynomial.coeff_X_pow]
   rw [Finset.sum_ite_eq (range p) m (fun _ => (1 : ℤ))]
   simp only [Finset.mem_range]
@@ -382,14 +376,6 @@ private theorem cycPoly_monic_and_natDegree {p : ℕ} (hp : 2 ≤ p) :
   refine ⟨?_, hdeg⟩
   rw [Polynomial.Monic.def, Polynomial.leadingCoeff, hdeg, hpm1]
 
-private theorem sub_one_mul_geom_sum {R : Type*} [CommRing R] (z : R) (m : ℕ) :
-    (z - 1) * ∑ a ∈ range m, z ^ a = z ^ m - 1 := by
-  induction m with
-  | zero => simp
-  | succ m ih =>
-      rw [Finset.sum_range_succ, mul_add, ih]
-      ring
-
 private theorem cycRoot_sum_zero (p : ℕ) :
     ∑ a ∈ range p, (AdjoinRoot.root (cycPoly p)) ^ a = 0 := by
   have hr := AdjoinRoot.eval₂_root (cycPoly p)
@@ -400,7 +386,7 @@ private theorem cycRoot_sum_zero (p : ℕ) :
 
 private theorem cycRoot_pow_eq_one (p : ℕ) :
     (AdjoinRoot.root (cycPoly p)) ^ p = 1 := by
-  have h := sub_one_mul_geom_sum (AdjoinRoot.root (cycPoly p)) p
+  have h := mul_geom_sum (AdjoinRoot.root (cycPoly p)) p
   rw [cycRoot_sum_zero p, mul_zero] at h
   exact sub_eq_zero.mp h.symm
 
@@ -862,7 +848,7 @@ theorem macwilliams_homWeightEnum {F : Type u} [Field F] [Fintype F] [DecidableE
 private theorem coeff_one_add_C_mul_X_pow (c : ℤ) (m i : ℕ) :
     ((1 + Polynomial.C c * Polynomial.X : Polynomial ℤ) ^ m).coeff i =
       c ^ i * (m.choose i : ℤ) := by
-  rw [add_comm, add_pow, poly_coeff_sum]
+  rw [add_comm, add_pow, Polynomial.finsetSum_coeff]
   have hterm : ∀ j : ℕ,
       (((Polynomial.C c * Polynomial.X : Polynomial ℤ) ^ j * 1 ^ (m - j) *
           (m.choose j : Polynomial ℤ)).coeff i) =
@@ -925,7 +911,8 @@ theorem macwilliams_weightCount_krawtchouk {F : Type u} [Field F] [Fintype F] [D
       rw [MvPolynomial.eval₂_mul, MvPolynomial.eval₂_mul, MvPolynomial.eval₂_C]
       simp only [MvPolynomial.eval₂_pow, MvPolynomial.eval₂_X, Matrix.cons_val_zero,
         Matrix.cons_val_one, Matrix.cons_val_fin_one, one_pow, mul_one, eq_intCast]
-    rw [hsum_eq, eq_intCast, ← Polynomial.C_eq_intCast, Polynomial.coeff_C_mul, poly_coeff_sum]
+    rw [hsum_eq, eq_intCast, ← Polynomial.C_eq_intCast, Polynomial.coeff_C_mul,
+    Polynomial.finsetSum_coeff]
     congr 1
     simp only [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow, mul_ite, mul_one, mul_zero]
     rw [Finset.sum_ite_eq (range (n + 1)) k]
@@ -951,7 +938,7 @@ theorem macwilliams_weightCount_krawtchouk {F : Type u} [Field F] [Fintype F] [D
             (homWeightEnum C))).coeff k =
         ∑ w ∈ range (n + 1), (weightCount C w : ℤ) * krawtchoukInt (Fintype.card F) n k w := by
     unfold homWeightEnum
-    rw [map_sum, MvPolynomial.eval₂_sum, poly_coeff_sum]
+    rw [map_sum, MvPolynomial.eval₂_sum, Polynomial.finsetSum_coeff]
     refine Finset.sum_congr rfl fun w _ => ?_
     rw [map_mul, map_mul, MvPolynomial.aeval_C, MvPolynomial.algebraMap_eq,
       MvPolynomial.eval₂_mul, MvPolynomial.eval₂_mul, MvPolynomial.eval₂_C]
@@ -1028,7 +1015,7 @@ private theorem poly_coeff_mul_X_pow_of_lt {R : Type*} [Semiring R] (p : Polynom
 
 private theorem coeff_C_add_X_pow (a : ℤ) (m r : ℕ) :
     ((Polynomial.C a + Polynomial.X) ^ m).coeff r = a ^ (m - r) * (m.choose r : ℤ) := by
-  rw [add_comm, add_pow, poly_coeff_sum]
+  rw [add_comm, add_pow, Polynomial.finsetSum_coeff]
   have hterm : ∀ x : ℕ,
       (Polynomial.X ^ x * Polynomial.C a ^ (m - x) * (m.choose x : Polynomial ℤ)).coeff r =
         if r = x then a ^ (m - x) * (m.choose x : ℤ) else 0 := by
@@ -1080,10 +1067,8 @@ private theorem sum_range_ite_le {R : Type*} [AddCommMonoid R] {r n : ℕ} (hr :
   · exact Finset.sum_congr rfl fun j hj => ite_eq_left (Nat.lt_succ_iff.mp (mem_range.mp hj))
   · exact fun j _ hnot => ite_eq_right fun hle => hnot (mem_range.mpr (Nat.lt_succ_of_le hle))
 
-/-- Pless binomial-moment identity (Pless 1963): for `r ≤ n`,
-`q^r ∑_{w=0}^n A_w(C) C(n - w, r) = |C| ∑_{j=0}^r A_j(C^⊥) C(n - j, r - j)`. -/
-theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n r : ℕ}
-    (hr : r ≤ n) (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)]
+private theorem pless_binomial_moment_of_le {F : Type u} [Field F] [Fintype F] [DecidableEq F]
+    {n r : ℕ} (hr : r ≤ n) (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)]
     [DecidablePred (· ∈ orthoDualCode C)] :
     Fintype.card F ^ r * ∑ w ∈ range (n + 1), weightCount C w * (n - w).choose r =
       Fintype.card F ^ Module.finrank F C *
@@ -1103,7 +1088,7 @@ theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F]
     unfold homWeightEnum
     simp only [φ, map_mul, map_sum, map_pow, aeval_C_polyInt, MvPolynomial.aeval_X,
       Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_fin_one, one_pow, mul_one]
-    rw [Polynomial.coeff_C_mul, poly_coeff_sum]
+    rw [Polynomial.coeff_C_mul, Polynomial.finsetSum_coeff]
     have h1 : (1 : Polynomial ℤ) + Polynomial.X = Polynomial.C 1 + Polynomial.X := by simp
     simp only [Polynomial.coeff_C_mul, h1, coeff_C_add_X_pow, one_pow, one_mul, Nat.cast_mul,
       Nat.cast_pow, Nat.cast_sum]
@@ -1121,7 +1106,7 @@ theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F]
     have hX0 : (1 : Polynomial ℤ) + Polynomial.X + (Polynomial.C (q : ℤ) - Polynomial.C 1) * 1 =
         Polynomial.C (q : ℤ) + Polynomial.X := by rw [mul_one, Polynomial.C_1]; ring
     have hX1 : (1 : Polynomial ℤ) + Polynomial.X - 1 = Polynomial.X := by ring
-    simp only [hX0, hX1, mul_assoc, poly_coeff_sum, Polynomial.coeff_C_mul,
+    simp only [hX0, hX1, mul_assoc, Polynomial.finsetSum_coeff, Polynomial.coeff_C_mul,
       coeff_C_add_X_pow_mul_X_pow _ hr]
     simp_rw [mul_ite, mul_zero]
     rw [sum_range_ite_le hr]
@@ -1155,6 +1140,40 @@ theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F]
           rw [pow_add]
           ring
   exact Nat.mul_left_cancel (pow_pos Fintype.card_pos _) hmul
+
+private theorem pless_binomial_moment_of_lt {F : Type u} [Field F] [Fintype F] [DecidableEq F]
+    {n r : ℕ} (hr : n < r) (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)]
+    [DecidablePred (· ∈ orthoDualCode C)] :
+    Fintype.card F ^ r * ∑ w ∈ range (n + 1), weightCount C w * (n - w).choose r =
+      Fintype.card F ^ Module.finrank F C *
+        ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) := by
+  have hlhs : ∑ w ∈ range (n + 1), weightCount C w * (n - w).choose r = 0 :=
+    Finset.sum_eq_zero fun w _ => by rw [Nat.choose_eq_zero_of_lt (by omega), mul_zero]
+  have hrhs :
+      ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) = 0 := by
+    refine Finset.sum_eq_zero fun j _ => ?_
+    by_cases hjn : j ≤ n
+    · rw [Nat.choose_eq_zero_of_lt (by omega), mul_zero]
+    · have hwc : weightCount (orthoDualCode C) j = 0 := by
+        rw [weightCount, Finset.card_eq_zero, Finset.filter_eq_empty_iff]
+        rintro c - ⟨_, hcw⟩
+        have hle : vecHammingWeight c ≤ n :=
+          (Finset.card_le_univ _).trans_eq (Fintype.card_fin n)
+        omega
+      rw [hwc, zero_mul]
+  rw [hlhs, hrhs, mul_zero, mul_zero]
+
+/-- Pless binomial-moment identity (Pless 1963): for every `r : ℕ`,
+`q^r ∑_{w=0}^n A_w(C) C(n - w, r) = |C| ∑_{j=0}^r A_j(C^⊥) C(n - j, r - j)`. -/
+theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n r : ℕ}
+    (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)]
+    [DecidablePred (· ∈ orthoDualCode C)] :
+    Fintype.card F ^ r * ∑ w ∈ range (n + 1), weightCount C w * (n - w).choose r =
+      Fintype.card F ^ Module.finrank F C *
+        ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) := by
+  rcases le_or_gt r n with hr | hr
+  · exact pless_binomial_moment_of_le hr C
+  · exact pless_binomial_moment_of_lt hr C
 
 private theorem stirlingSnd_eq_zero_of_lt : ∀ {m r : ℕ}, m < r → stirlingSnd m r = 0
   | 0, _ + 1, _ => rfl
@@ -1262,9 +1281,8 @@ theorem pless_power_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n
           r.factorial * stirlingSnd m r * q ^ (m - r) *
             ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) := by
     rw [mul_sum]
-    refine sum_congr rfl fun r hr => ?_
-    have hrn : r ≤ n := le_trans (Nat.lt_succ_iff.mp (mem_range.mp hr)) (Nat.min_le_right m n)
-    rw [pless_binomial_moment hrn C]
+    refine sum_congr rfl fun r _ => ?_
+    rw [pless_binomial_moment C]
     ring
   rw [hstep]
   congr 1
@@ -1865,7 +1883,7 @@ private theorem mds_binomial_moment {F : Type u} [Field F] [Fintype F] [Decidabl
   set q := Fintype.card F
   have hdim := (finrank_add_finrank_orthoDualCode_and_bidual C).left
   have hmds_dual : IsMDSCode (orthoDualCode C) := (isMDSCode_orthoDualCode_iff C).mpr hmds
-  have hpless := pless_binomial_moment (by omega : r ≤ n) C
+  have hpless := pless_binomial_moment (r := r) C
   have hrhs_dual :
       ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) =
         n.choose r := by
@@ -2054,7 +2072,7 @@ private theorem rsPoly_eval {F : Type u} [Field F] {k : ℕ} (c : Fin k → F) (
 private theorem rsPoly_coeff {F : Type u} [Field F] {k : ℕ} (c : Fin k → F) (m : ℕ) :
     (rsPoly c).coeff m = ∑ j : Fin k, if m = j.val then c j else 0 := by
   unfold rsPoly
-  rw [poly_coeff_sum]
+  rw [Polynomial.finsetSum_coeff]
   refine sum_congr rfl fun j _ => ?_
   rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
   split_ifs <;> ring
@@ -2096,32 +2114,6 @@ private theorem card_roots_rsPoly_le {F : Type u} [Field F] [DecidableEq F] {n k
   obtain ⟨i, hi, rfl⟩ := mem_image.mp (Finset.mem_def.mpr ha)
   exact (Polynomial.mem_roots hp0).mpr (mem_filter.mp hi).right
 
-private theorem exists_fin_sum_eq_of_mem_span_range {F : Type u} [Field F] {V : Type*}
-    [AddCommGroup V] [Module F V] {k : ℕ} (v : Fin k → V) {w : V}
-    (hw : w ∈ Submodule.span F (Set.range v)) :
-    ∃ c : Fin k → F, ∑ j : Fin k, c j • v j = w := by
-  refine Submodule.span_induction ?_ ?_ ?_ ?_ hw
-  · rintro _ ⟨j₀, rfl⟩
-    refine ⟨fun j => if j = j₀ then 1 else 0, ?_⟩
-    rw [sum_eq_single j₀]
-    · simp
-    · intro j _ hjj₀
-      dsimp only
-      rw [ite_eq_right hjj₀, zero_smul]
-    · intro hj₀
-      exact absurd (mem_univ j₀) hj₀
-  · exact ⟨0, by simp⟩
-  · rintro x y _ _ ⟨c₁, rfl⟩ ⟨c₂, rfl⟩
-    refine ⟨c₁ + c₂, ?_⟩
-    rw [← sum_add_distrib]
-    refine sum_congr rfl fun j _ => ?_
-    exact add_smul (c₁ j) (c₂ j) (v j)
-  · rintro a x _ ⟨c₁, rfl⟩
-    refine ⟨a • c₁, ?_⟩
-    rw [smul_sum]
-    refine sum_congr rfl fun j _ => ?_
-    exact mul_smul a (c₁ j) (v j)
-
 /-- For `k ≤ n`, `reedSolomonSubmodule pts k` has dimension `k` and is MDS. -/
 theorem finrank_and_isMDSCode_reedSolomonSubmodule {F : Type u} [Field F] [DecidableEq F]
     {n k : ℕ} (pts : Fin n ↪ F) (hk : k ≤ n) :
@@ -2154,7 +2146,8 @@ theorem finrank_and_isMDSCode_reedSolomonSubmodule {F : Type u} [Field F] [Decid
   refine ⟨hfinrank, ?_⟩
   intro w hw hw0
   rw [hfinrank]
-  obtain ⟨c, rfl⟩ := exists_fin_sum_eq_of_mem_span_range v hw
+  change w ∈ Submodule.span F (Set.range v) at hw
+  obtain ⟨c, rfl⟩ := (Submodule.mem_span_range_iff_exists_fun F).mp hw
   have hc_ne : c ≠ 0 := by
     rintro rfl
     exact hw0 (by simp)
@@ -2259,7 +2252,7 @@ private theorem coeff_weightPoly_le {F : Type*} [CommRing F] [Fintype F] [Decida
     {n : ℕ} (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)] {w : ℕ} (hw : w ≤ n) :
     (weightPoly C).coeff w = (weightCount C w : ℤ) := by
   unfold weightPoly
-  rw [poly_coeff_sum, sum_eq_single w]
+  rw [Polynomial.finsetSum_coeff, sum_eq_single w]
   · rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow_self, mul_one]
   · intro j _ hjw
     rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
@@ -2273,7 +2266,7 @@ private theorem coeff_weightPoly_gt {F : Type*} [CommRing F] [Fintype F] [Decida
     {n : ℕ} (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)] (w : ℕ) (hw : w > n) :
     (weightPoly C).coeff w = 0 := by
   unfold weightPoly
-  rw [poly_coeff_sum]
+  rw [Polynomial.finsetSum_coeff]
   refine sum_eq_zero fun j hj => ?_
   have hj' : j ≤ n := Nat.lt_succ_iff.mp (mem_range.mp hj)
   rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
@@ -2291,7 +2284,7 @@ private theorem homWeightEnum_eq_homog {F : Type*} [CommRing F] [Fintype F] [Dec
 private theorem poly_eq_sum_range {N : ℕ} {p : Polynomial ℤ} (hp : ∀ w > N, p.coeff w = 0) :
     p = ∑ w ∈ range (N + 1), Polynomial.C (p.coeff w) * Polynomial.X ^ w := by
   ext w
-  rw [poly_coeff_sum]
+  rw [Polynomial.finsetSum_coeff]
   by_cases hw : w ≤ N
   · rw [sum_eq_single w]
     · rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow_self, mul_one]
@@ -2410,7 +2403,7 @@ private theorem coeff_linear_pow_gt (a b : ℤ) (k : ℕ) (w : ℕ) (hw : w > k)
 private theorem coeff_macwPoly_gt (q : ℤ) (N : ℕ) (p : Polynomial ℤ) (w : ℕ) (hw : w > N) :
     (macwPoly q N p).coeff w = 0 := by
   unfold macwPoly
-  rw [poly_coeff_sum]
+  rw [Polynomial.finsetSum_coeff]
   refine sum_eq_zero fun j hj => ?_
   have hj' : j ≤ N := Nat.lt_succ_iff.mp (mem_range.mp hj)
   rw [mul_assoc, Polynomial.coeff_C_mul]
@@ -2668,11 +2661,9 @@ private theorem dvd_selfDual_macw_diff {F : Type*} [Field F] [Fintype F] [Decida
       Polynomial.C M * (B ^ k - Polynomial.C M) := by ring
   rwa [hsimp] at hdiff
 
-private theorem eight_dvd_of_typeII {n : ℕ} (C : Submodule (ZMod 2) (Fin n → ZMod 2))
-    (hC : IsTypeIICode C) :
-    8 ∣ n := by
-  set k := Module.finrank (ZMod 2) C
-  have hn : 2 * k = n := finrank_selfDual_two_mul C hC.left
+private theorem four_dvd_of_X_sq_add_one_dvd {k : ℕ} {m : ℤ} (hm_ne : m ≠ 0)
+    (hdvd_comb : (Polynomial.X ^ 2 + 1 : Polynomial ℤ) ∣ Polynomial.C m * (Polynomial.X ^ k - 1)) :
+    4 ∣ k := by
   let Φ : Polynomial ℤ := Polynomial.X ^ 2 + 1
   have hΦ_mon : Φ.Monic := by
     change (Polynomial.X ^ 2 + Polynomial.C 1 : Polynomial ℤ).Monic
@@ -2680,35 +2671,12 @@ private theorem eight_dvd_of_typeII {n : ℕ} (C : Submodule (ZMod 2) (Fin n →
   have hΦ_deg : Φ.natDegree = 2 := by
     change (Polynomial.X ^ 2 + Polynomial.C 1 : Polynomial ℤ).natDegree = 2
     exact Polynomial.natDegree_X_pow_add_C
-  have hcard2 : (Fintype.card (ZMod 2) : ℤ) = 2 := by decide
-  have hdvd_raw := dvd_selfDual_macw_diff C hC.left hC.right Φ (2 * Polynomial.X)
-    ⟨Polynomial.X ^ 2 - 1, by dsimp [Φ]; ring⟩
-    (by rw [hcard2]; exact ⟨-8 * Polynomial.X, by dsimp [Φ]; simp; ring⟩)
-    (by rw [hcard2]; exact ⟨1, by dsimp [Φ]; simp; ring⟩)
-  rw [ZMod.card 2] at hdvd_raw
-  have hdvd_comb : Φ ∣ Polynomial.C ((2 ^ (2 * k) : ℕ) : ℤ) * (Polynomial.X ^ k - 1) := by
-    have hsimp :
-        Polynomial.C ((2 ^ k : ℕ) : ℤ) *
-          ((2 * Polynomial.X) ^ k - Polynomial.C ((2 ^ k : ℕ) : ℤ)) =
-        Polynomial.C ((2 ^ (2 * k) : ℕ) : ℤ) * (Polynomial.X ^ k - 1) := by
-      have hp2 : ((2 ^ (2 * k) : ℕ) : ℤ) = ((2 ^ k : ℕ) : ℤ) * ((2 ^ k : ℕ) : ℤ) := by
-        rw [← Nat.cast_mul, ← pow_add, two_mul]
-      have h2X : (2 * Polynomial.X : Polynomial ℤ) ^ k =
-          Polynomial.C ((2 ^ k : ℕ) : ℤ) * Polynomial.X ^ k := by
-        rw [mul_pow]
-        push_cast
-        simp only [map_pow, map_ofNat]
-      rw [hp2, map_mul, h2X]
-      ring
-    rwa [hsimp] at hdvd_raw
   have hdvd_X4 : ∀ r : ℕ, Φ ∣ Polynomial.X ^ (4 * r) - 1 := by
     intro r
     have h1 : Φ ∣ (Polynomial.X : Polynomial ℤ) ^ 4 - 1 := ⟨Polynomial.X ^ 2 - 1, by ring⟩
     have h2 := sub_dvd_pow_sub_pow ((Polynomial.X : Polynomial ℤ) ^ 4) 1 r
     rw [← pow_mul, one_pow] at h2
     exact dvd_trans h1 h2
-  set m := ((2 ^ (2 * k) : ℕ) : ℤ)
-  have hm_ne : m ≠ 0 := by positivity
   have hk_div : k = 4 * (k / 4) + k % 4 := (Nat.div_add_mod k 4).symm
   have hdvd_rem : Φ ∣ Polynomial.C m * (Polynomial.X ^ (k % 4) - 1) := by
     have hsplit : (Polynomial.X : Polynomial ℤ) ^ k - 1 =
@@ -2751,7 +2719,9 @@ private theorem eight_dvd_of_typeII {n : ℕ} (C : Submodule (ZMod 2) (Fin n →
       have hdvd3 : Φ ∣ Polynomial.C (-m) * (Polynomial.X + 1) := by
         have hsp : Polynomial.C m * (Polynomial.X ^ 3 - 1) =
             Φ * (Polynomial.C m * Polynomial.X) + Polynomial.C (-m) * (Polynomial.X + 1) := by
-          dsimp [Φ]; rw [map_neg]; ring
+          dsimp [Φ]
+          rw [map_neg]
+          ring
         rw [hsp] at hdvd_rem
         exact (dvd_add_right (dvd_mul_right Φ _)).mp hdvd_rem
       have h0 := eq_zero_of_monic_deg_two_dvd_deg_le_one hΦ_mon hΦ_deg (fun i hi => by
@@ -2762,6 +2732,48 @@ private theorem eight_dvd_of_typeII {n : ℕ} (C : Submodule (ZMod 2) (Fin n →
       simp only [Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_add,
         Polynomial.eval_X, Polynomial.eval_one, Polynomial.eval_zero] at hev
       exact absurd (by linarith : m = 0) hm_ne
+  omega
+
+private theorem eight_dvd_of_typeII {n : ℕ} (C : Submodule (ZMod 2) (Fin n → ZMod 2))
+    (hC : IsTypeIICode C) :
+    8 ∣ n := by
+  set k := Module.finrank (ZMod 2) C
+  have hn : 2 * k = n := finrank_selfDual_two_mul C hC.left
+  let Φ : Polynomial ℤ := Polynomial.X ^ 2 + 1
+  have hcard2 : (Fintype.card (ZMod 2) : ℤ) = 2 := by decide
+  have hdvd_raw := dvd_selfDual_macw_diff C hC.left hC.right Φ (2 * Polynomial.X)
+    ⟨Polynomial.X ^ 2 - 1, by
+      dsimp [Φ]
+      ring⟩
+    (by
+      rw [hcard2]
+      refine ⟨-8 * Polynomial.X, ?_⟩
+      dsimp [Φ]
+      simp
+      ring)
+    (by
+      rw [hcard2]
+      refine ⟨1, ?_⟩
+      dsimp [Φ]
+      simp
+      ring)
+  rw [ZMod.card 2] at hdvd_raw
+  have hdvd_comb : Φ ∣ Polynomial.C ((2 ^ (2 * k) : ℕ) : ℤ) * (Polynomial.X ^ k - 1) := by
+    have hsimp :
+        Polynomial.C ((2 ^ k : ℕ) : ℤ) *
+          ((2 * Polynomial.X) ^ k - Polynomial.C ((2 ^ k : ℕ) : ℤ)) =
+        Polynomial.C ((2 ^ (2 * k) : ℕ) : ℤ) * (Polynomial.X ^ k - 1) := by
+      have hp2 : ((2 ^ (2 * k) : ℕ) : ℤ) = ((2 ^ k : ℕ) : ℤ) * ((2 ^ k : ℕ) : ℤ) := by
+        rw [← Nat.cast_mul, ← pow_add, two_mul]
+      have h2X : (2 * Polynomial.X : Polynomial ℤ) ^ k =
+          Polynomial.C ((2 ^ k : ℕ) : ℤ) * Polynomial.X ^ k := by
+        rw [mul_pow]
+        push_cast
+        simp only [map_pow, map_ofNat]
+      rw [hp2, map_mul, h2X]
+      ring
+    rwa [hsimp] at hdvd_raw
+  have hk4 : 4 ∣ k := four_dvd_of_X_sq_add_one_dvd (by positivity) hdvd_comb
   omega
 
 private theorem four_dvd_of_typeIII {n : ℕ} (C : Submodule (ZMod 3) (Fin n → ZMod 3))
@@ -2847,7 +2859,7 @@ private theorem dvd_of_pow_dvd_comp_pow {s : ℕ} (hs : 1 ≤ s) (h : Polynomial
         simp only [Polynomial.map_mul, Polynomial.map_pow, Polynomial.map_sub,
           Polynomial.map_X, Polynomial.map_one, Polynomial.mul_comp, Polynomial.pow_comp,
           Polynomial.sub_comp, Polynomial.X_comp, Polynomial.one_comp]
-        rw [← sub_one_mul_geom_sum (Polynomial.X : Polynomial ℚ) s, mul_pow, mul_assoc]
+        rw [← mul_geom_sum (Polynomial.X : Polynomial ℚ) s, mul_pow, mul_assoc]
       rw [hcomp, pow_succ] at hdvd
       have hne : (Polynomial.X - 1 : Polynomial ℚ) ^ r ≠ 0 := by
         have h1 : (Polynomial.X - 1 : Polynomial ℚ) = Polynomial.X - Polynomial.C 1 := by simp
@@ -2944,7 +2956,7 @@ private theorem gleason_factor_phi {q : ℤ} {N s c : ℕ} (hs : 1 ≤ s) (hc : 
     rw [coeff_comp_X_pow h hs w]
     split_ifs with hsw
     · dsimp [h]
-      rw [poly_coeff_sum]
+      rw [Polynomial.finsetSum_coeff]
       by_cases hle : w ≤ N
       · rw [sum_eq_single (w / s)]
         · rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow_self, mul_one, Nat.mul_div_cancel' hsw]
@@ -3008,7 +3020,7 @@ private theorem gleason_factor_phi {q : ℤ} {N s c : ℕ} (hs : 1 ≤ s) (hc : 
     have hh0 : h.eval 0 = 0 := by
       rw [← Polynomial.coeff_zero_eq_eval_zero]
       dsimp [h]
-      rw [poly_coeff_sum, sum_eq_single 0]
+      rw [Polynomial.finsetSum_coeff, sum_eq_single 0]
       · rw [Nat.mul_zero, hg_zero, Polynomial.C_0, zero_mul, Polynomial.coeff_zero]
       · intro j _ hj0
         rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow, ite_eq_right hj0.symm, mul_zero]
@@ -3056,7 +3068,7 @@ private theorem macwPoly_two_top_coeff_eq_eval_one {N s : ℕ} (heven_s : Even s
     (hg_supp : ∀ w, g.coeff w ≠ 0 → s ∣ w) :
     (macwPoly 2 N g).coeff N = g.eval 1 := by
   unfold macwPoly
-  rw [poly_coeff_sum]
+  rw [Polynomial.finsetSum_coeff]
   have h21 : (1 + Polynomial.C ((2 : ℤ) - 1) * Polynomial.X : Polynomial ℤ) =
       Polynomial.X + Polynomial.C 1 := by
     simp only [show (2 : ℤ) - 1 = 1 by decide, map_one, one_mul]
@@ -3330,7 +3342,7 @@ private theorem gleason_aeval_rat_injective (d_ψ d_φ s : ℕ) (hd_ψ : 1 ≤ d
     ⟨m_min, hm_min_SD, hm_min_le⟩
   rw [evST_aeval_expand ψ φ ψ_T g_T Δ hψ_ev hφ_ev] at hev0
   have hcoeffD := congrArg (fun P => P.coeff D) hev0
-  rw [Polynomial.coeff_zero, poly_coeff_sum] at hcoeffD
+  rw [Polynomial.coeff_zero, Polynomial.finsetSum_coeff] at hcoeffD
   have hcoeffD' :
       (∑ m ∈ S_D,
         Polynomial.C (Δ.coeff m) * ψ_T ^ m 0 * (Polynomial.X ^ s * g_T) ^ m 1) = 0 := by
@@ -3343,7 +3355,7 @@ private theorem gleason_aeval_rat_injective (d_ψ d_φ s : ℕ) (hd_ψ : 1 ≤ d
     · exact absurd h3.symm h1
     · rw [mul_zero]
   have hcoeff_sb := congrArg (fun p => p.coeff (s * m_min 1)) hcoeffD'
-  rw [Polynomial.coeff_zero, poly_coeff_sum, sum_eq_single m_min] at hcoeff_sb
+  rw [Polynomial.coeff_zero, Polynomial.finsetSum_coeff, sum_eq_single m_min] at hcoeff_sb
   · have hrew : Polynomial.C (Δ.coeff m_min) * ψ_T ^ m_min 0 * (Polynomial.X ^ s * g_T) ^ m_min 1 =
         Polynomial.X ^ (s * m_min 1) *
           (Polynomial.C (Δ.coeff m_min) * (ψ_T ^ m_min 0 * g_T ^ m_min 1)) := by
@@ -4089,7 +4101,7 @@ private theorem congMod_mul_pInv (N : ℕ) {p : Polynomial ℚ} (hp : p.coeff 0 
       = -(((-Polynomial.X * p.divX) - 1) *
           (∑ j ∈ range N, (-Polynomial.X * p.divX) ^ j)) - 1 := by
         rw [← neg_mul, ← hp_eq, pInv]
-    _ = -((-Polynomial.X * p.divX) ^ N - 1) - 1 := by rw [sub_one_mul_geom_sum]
+    _ = -((-Polynomial.X * p.divX) ^ N - 1) - 1 := by rw [mul_geom_sum]
     _ = Polynomial.X ^ N * (-((-p.divX) ^ N)) := by ring
 
 private theorem pInv_coeff_zero {N : ℕ} (hN : 1 ≤ N) {p : Polynomial ℚ} (hp : p.coeff 0 = 1) :
@@ -4235,7 +4247,7 @@ private theorem lagrange_lhs_coeff_zero {μ : ℕ} {g h : Polynomial ℚ}
     (hgh : CongMod (μ + 1) (g * h) 1) (c : ℕ → ℚ) :
     (Polynomial.derivative (∑ b ∈ range (μ + 1), Polynomial.C (c b) * (Polynomial.X * g) ^ b) *
       h ^ (μ + 1)).coeff μ = 0 := by
-  rw [Polynomial.derivative_sum, Finset.sum_mul, poly_coeff_sum]
+  rw [Polynomial.derivative_sum, Finset.sum_mul, Polynomial.finsetSum_coeff]
   refine Finset.sum_eq_zero fun b hb => ?_
   rcases eq_or_ne b 0 with rfl | hb0
   · simp
@@ -4323,10 +4335,10 @@ private theorem extremal_pos_term_pos {μ e K : ℕ} (hK : 1 ≤ K) {ψ : Polyno
       (∑ i ∈ range (μ + 1), (Polynomial.X : Polynomial ℚ) ^ i) ^ K)).coeff μ := by
   set S : Polynomial ℚ := ∑ i ∈ range (μ + 1), (Polynomial.X : Polynomial ℚ) ^ i
   have hS_nonneg (i : ℕ) : 0 ≤ S.coeff i := by
-    simp only [S, poly_coeff_sum]
+    simp only [S, Polynomial.finsetSum_coeff]
     exact Finset.sum_nonneg fun _ _ => by rw [Polynomial.coeff_X_pow]; split_ifs <;> norm_num
   have hS_coeff (t : ℕ) (ht : t ≤ μ) : S.coeff t = 1 := by
-    simp only [S, poly_coeff_sum]
+    simp only [S, Polynomial.finsetSum_coeff]
     rw [Finset.sum_eq_single t]
     · simp
     · intro b _ hbt; rw [Polynomial.coeff_X_pow, ite_eq_right hbt.symm]
@@ -4462,7 +4474,7 @@ private theorem extremal_coeff_pos {m r α : ℕ} (hm : 1 ≤ m) (hr : 1 ≤ r) 
     (congMod_refl (μ + 1) (h ^ (μ + 1)))
   have hS_inv : CongMod (μ + 1) ((1 - Polynomial.X) * S) 1 := ⟨-1, by
     calc (1 - Polynomial.X) * S - 1 = -((Polynomial.X - 1) * S) - 1 := by ring
-      _ = -(Polynomial.X ^ (μ + 1) - 1) - 1 := by simp only [S]; rw [sub_one_mul_geom_sum]
+      _ = -(Polynomial.X ^ (μ + 1) - 1) - 1 := by simp only [S]; rw [mul_geom_sum]
       _ = Polynomial.X ^ (μ + 1) * (-1) := by ring⟩
   have hgh : CongMod (μ + 1) (g * h) 1 := by
     rw [show g * h = ((1 - Polynomial.X) * S) ^ α * (ψ * invΨ) ^ r by
@@ -4547,7 +4559,7 @@ private noncomputable def substPow (s : ℕ) : Polynomial ℚ →+* Polynomial �
 private theorem coeff_substPow_mul {s : ℕ} (hs : 1 ≤ s) (p : Polynomial ℚ) (j : ℕ) :
     (substPow s p).coeff (s * j) = p.coeff j := by
   conv_lhs => rw [Polynomial.as_sum_range p]
-  rw [map_sum, poly_coeff_sum]
+  rw [map_sum, Polynomial.finsetSum_coeff]
   simp only [substPow, Polynomial.coe_eval₂RingHom, Polynomial.eval₂_monomial, ← pow_mul,
     Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
   rcases le_or_gt j p.natDegree with hj | hj
@@ -4584,7 +4596,7 @@ private theorem coeff_homEv_homWeightEnum {F : Type u} [CommRing F] [Fintype F] 
     {n : ℕ} (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)] :
     (homEv (homWeightEnum C)).coeff n =
       ∑ w ∈ range (n + 1), Polynomial.C (weightCount C w : ℚ) * Polynomial.X ^ w := by
-  rw [homWeightEnum, map_sum, poly_coeff_sum]
+  rw [homWeightEnum, map_sum, Polynomial.finsetSum_coeff]
   refine Finset.sum_congr rfl fun w hw => ?_
   have hw_le : w ≤ n := Nat.lt_succ_iff.mp (Finset.mem_range.mp hw)
   have hnw : n - w + w = n := Nat.sub_add_cancel hw_le
@@ -4655,7 +4667,7 @@ private theorem coeff_homEv_aeval_gleason {d m r s : ℕ} (hd : 1 ≤ d) (hr : 1
             ψ_t ^ (m - r * b) * φ_t ^ b) := by
   classical
   conv_lhs => rw [MvPolynomial.as_sum P]
-  rw [map_sum, map_sum, poly_coeff_sum,
+  rw [map_sum, map_sum, Polynomial.finsetSum_coeff,
     Finset.sum_congr rfl fun v _ =>
       homEv_aeval_monomial_coeff ψ_mv φ_mv ψ_t φ_t v (P.coeff v) (d * m) hψ_ev hφ_ev,
     ← Finset.sum_filter]
@@ -4729,7 +4741,8 @@ private theorem minWeight_le_of_gleason {F : Type u} [CommRing F] [Fintype F] [D
     rw [h1, hn, coeff_homEv_aeval_gleason hd hr ψ_mv φ_mv P ψ_t φ_t hψ_ev hφ_ev]
   have hWt_coeff : ∀ j, s * j ≤ n → W_t.coeff j = (weightCount C (s * j) : ℚ) := by
     intro j hsj
-    rw [← coeff_substPow_mul hs W_t j, ← hpoly_eq, poly_coeff_sum, Finset.sum_eq_single (s * j)]
+    rw [← coeff_substPow_mul hs W_t j, ← hpoly_eq, Polynomial.finsetSum_coeff,
+    Finset.sum_eq_single (s * j)]
     · rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
       simp
     · intro w _ hws

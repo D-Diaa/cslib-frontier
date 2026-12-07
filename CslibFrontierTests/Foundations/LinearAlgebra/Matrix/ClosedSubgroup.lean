@@ -7,7 +7,7 @@ Authors: Johannes Bausch
 module
 -- upstream: local-only (tests)
 
-public import CslibFrontier.Foundations.LinearAlgebra.Matrix.ClosedSubgroup
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.ClosedSubgroup
 
 /-!
 # Tests for `CslibFrontier.Foundations.LinearAlgebra.Matrix.ClosedSubgroup`

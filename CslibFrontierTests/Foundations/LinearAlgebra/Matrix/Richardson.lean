@@ -7,7 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Richardson
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.Richardson
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum
 
