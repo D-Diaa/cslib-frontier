@@ -60,7 +60,6 @@ Khrapchenko1971, Jukna2012, AroraBarak09].
   invariance `FormulaPolyB2 = FormulaPoly = NC 1`.
 * `Cslib.Circuits.Boolean.b2FormulaSize_parity`,
   `Cslib.Circuits.Boolean.b2FormulaDepth_parity_two_pow`,
-  `Cslib.Circuits.Boolean.two_mul_b2FormulaDepth_parity_two_pow`,
   `Cslib.Circuits.Boolean.sq_b2FormulaSize_parity_le_formulaSize`: exact `n` leaf-size and `k` depth
   for `parity` over `B₂`, proving sharpness of the factor-`2` depth bound and quadratic `n` vs.
   `n ^ 2` leaf-size separation against De Morgan formulas.
@@ -86,7 +85,7 @@ variable {n : ℕ}
 /-! ### Section 1: Basic `B₂` formula constructors and De Morgan translations -/
 
 /-- Every operation in the full binary basis `fullSignature 2 Bool` has arity at most `2`. -/
-theorem fullSignature_two_arity_le_two (op : (fullSignature 2 Bool).Op) :
+private theorem fullSignature_two_arity_le_two (op : (fullSignature 2 Bool).Op) :
     (fullSignature 2 Bool).Arity op ≤ 2 := by
   cases op <;> simp [fullSignature]
 
@@ -784,12 +783,6 @@ theorem b2FormulaDepth_parity_two_pow (k : ℕ) : b2FormulaDepth (parity (2 ^ k)
   · have h := b2FormulaSize_le_two_pow_b2FormulaDepth (parity (2 ^ k))
     rw [b2FormulaSize_parity] at h
     exact (Nat.pow_le_pow_iff_right one_lt_two).mp h
-
-/-- **Sharpness of the factor-2 depth bound**: on `parity (2 ^ k)`, De Morgan formula depth is
-exactly `2 * b2FormulaDepth (parity (2 ^ k))`. -/
-theorem two_mul_b2FormulaDepth_parity_two_pow (k : ℕ) :
-    formulaDepth (parity (2 ^ k)) = 2 * b2FormulaDepth (parity (2 ^ k)) := by
-  rw [formulaDepth_parity_two_pow, b2FormulaDepth_parity_two_pow]
 
 /-- **Quadratic leaf-size separation between `B₂` and De Morgan**:
 `(b2FormulaSize (parity n)) ^ 2 ≤ formulaSize (parity n)`. -/

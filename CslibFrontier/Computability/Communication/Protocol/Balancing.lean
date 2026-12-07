@@ -30,7 +30,8 @@ search relations `R : X → Y → Z → Prop` on `A × B`, not only Boolean form
 
 1. **Protocol-tree `(1 + ε)`-leaf, `O_ε(log L)`-depth balancing (`Protocol.exists_balanced`):**
    using one-hole protocol contexts and two-bit Alice/Bob reachability jumps along a heavy spine
-   (the communication-tree analogue of Bonet–Buss / Bshouty–Cleve–Eberly balancing), for every
+   (the communication-tree analogue of Bonet–Buss [BonetBuss1994] / Bshouty–Cleve–Eberly
+   balancing), for every
    `ε > 0` and integer `K ≥ 2` with `2 * (1 / K) ^ ε ≤ 1`, every deterministic protocol
    `p : Protocol X Y Z` has an input-by-input equivalent protocol `p'`
    (`∀ x y, p'.run x y = p.run x y`) with `(p'.leafCount : ℝ) ≤ (p.leafCount : ℝ) ^ (1 + ε)` and
@@ -51,8 +52,7 @@ search relations `R : X → Y → Z → Prop` on `A × B`, not only Boolean form
 
 ## References
 
-* [M. L. Bonet and S. R. Buss, *Size-Depth Tradeoffs for Boolean Formulae*, Inform. Process.
-  Lett. 49(3):151–155, 1994]
+* [M. L. Bonet and S. R. Buss, *Size-Depth Tradeoffs for Boolean Formulae*][BonetBuss1994]
 * [E. Kushilevitz and N. Nisan, *Communication Complexity*, Chapter 2][KushilevitzNisan1997]
 * [P. M. Spira, *On time-hardware complexity tradeoffs for Boolean functions*][Spira1971]
 -/
@@ -474,14 +474,14 @@ private theorem balance_spine_split_node {K L : ℕ} (hK : 2 ≤ K)
   by_cases h01 : u₀.leafCount ≤ u₁.leafCount
   · by_cases hstep : K * (C.sideLeafCount + u₀.leafCount) ≤ L
     · obtain ⟨C', a, b, isBob', sA, sB, heq, h1, h2, h3, h4⟩ :=
-        ih₁ (C.comp stepR) (by omega) (by omega)
+        ih₁ (C.comp stepR) (by omega) (by rw [hR_side]; exact hstep)
       exact ⟨C', a, b, isBob', sA, sB, hR_plug.symm.trans heq, h1, h2, h3, h4⟩
     · exact ⟨C, u₀, u₁, isBob, sendA, sendB, rfl, hKC,
         mul_le_pred_mul_of_two_mul_le hK (by omega),
         mul_le_pred_mul_of_gt hK (by omega) hstep, by omega⟩
   · by_cases hstep : K * (C.sideLeafCount + u₁.leafCount) ≤ L
     · obtain ⟨C', a, b, isBob', sA, sB, heq, h1, h2, h3, h4⟩ :=
-        ih₀ (C.comp stepL) (by omega) (by omega)
+        ih₀ (C.comp stepL) (by omega) (by rw [hL_side]; exact hstep)
       exact ⟨C', a, b, isBob', sA, sB, hL_plug.symm.trans heq, h1, h2, h3, h4⟩
     · exact ⟨C, u₀, u₁, isBob, sendA, sendB, rfl, hKC,
         mul_le_pred_mul_of_gt hK (by omega) hstep,

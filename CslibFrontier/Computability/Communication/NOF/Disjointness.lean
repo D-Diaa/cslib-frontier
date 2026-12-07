@@ -12,8 +12,6 @@ public import CslibFrontier.Computability.Communication.NOF.Discrepancy
 public import CslibFrontier.Computability.QueryComplexity.NisanSzegedy
 public import CslibFrontier.Foundations.BooleanAnalysis.Degree
 public import CslibFrontier.Foundations.BooleanAnalysis.Fourier
--- `import all` only to unfold `ViewProtocol.PublicCoin.{errorProb, Solves}` (not `@[expose]`).
-import all CslibFrontier.Computability.Communication.ViewProtocol
 import CslibFrontier.Computability.Communication.PatternMatrix
 import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Foundations.Data.Finset.ExpectPi
@@ -41,20 +39,17 @@ This module proves unconditional `Ω_k(N ^ (1 / (k + 1)))` randomized NOF commun
 lower bounds for `NOF.disjointness k N` for every `k ≥ 2`, breaking the classical `O(log N)`
 barrier for `k ≥ 3` players:
 
-1. **NOF generalized discrepancy method (`NOF.absPMF`, `NOF.Protocol.generalized_discrepancy_bound`,
-   `NOF.PublicCoin.generalized_discrepancy_bound`):** extends `NOF.discrepancy` to arbitrary
-   signed dual weight functions `Ψ : (∀ i, X i) → ℝ`.
-2. **Nisan–Szegedy dual polynomial for `OR_n` (`exists_dualPoly_orBool`):** chains
+1. **Nisan–Szegedy dual polynomial for `OR_n` (`exists_dualPoly_orBool`):** chains
    `QueryComplexity.one_sub_two_mul_mul_blockSensitivity_le_of_mem_lowDegree` (`NisanSzegedy.lean`)
    on `orBool n` (`blockSensitivity ≥ n`) with Hahn–Banach separation on
    `BitString.lowDegree ℝ (Fin n) d` to obtain a pure high-degree (`> d`) dual polynomial `ψ` with
    `∑ z, |ψ z| = 1` and correlation `> 2 / 3` whenever `6 * d ^ 2 < n`.
-3. **The `(r + 1)`-party disjointness pattern tensor (`NOF.DisjInput`, `NOF.disjExtract`):**
+2. **The `(r + 1)`-party disjointness pattern tensor (`NOF.DisjInput`, `NOF.disjExtract`):**
    embeds `orBool n ∘ disjExtract` as an exact subfunction of
    `NOF.intersect (r + 1) (n * m ^ r)` (`exists_embed_intersect_eq_orBool`), where player `0` holds
    `n` blocks of `m ^ r` bits and each of the remaining `r` players holds one coordinate in `Fin m`
    per block, encoded as a coordinate hyperplane indicator.
-4. **Multiparty cube-norm & Chernoff bound (`NOF.cubeExpectation_disjPattern_le`):** lifts any
+3. **Multiparty cube-norm & Chernoff bound (`NOF.cubeExpectation_disjPattern_le`):** lifts any
    degree-`d` dual polynomial `ψ` to `Φ x = 2 ^ n * ψ (disjExtract x)` and evaluates the
    `2 ^ (r + 1)`-corner BNS–Chung–Raz cube expectation (`NOF.pow_expect_mul_prod_le`):
    - Whenever fewer than `d` blocks have a pointer collision between `a` and `b`, the expectation
@@ -63,7 +58,9 @@ barrier for `k ≥ 3` players:
      the `2 ^ r` distinct pointers on the good blocks, giving `≤ (2 ^ (2 ^ (r + 1))) ^ B`.
    - An exponential moment (Chernoff) bound over the `n` independent blocks yields cube expectation
      at most `(1 / 4) ^ d` whenever `n * r * 12 * 2 ^ (2 ^ (r + 1)) ≤ d * m`.
-5. **Unconditional `Ω_k(N ^ (1 / (k + 1)))` NOF disjointness lower bounds:**
+4. **Unconditional `Ω_k(N ^ (1 / (k + 1)))` NOF disjointness lower bounds:**
+   via `ViewProtocol.PublicCoin.generalized_discrepancy_bound` (`ViewProtocol.Discrepancy`) and
+   `NOF.PublicCoin.ecomplexityFun_comap_le` (`NOF.Protocol`):
    - `NOF.PublicCoin.disjPattern_lower_bound`: general dual-to-NOF lifting theorem.
    - `NOF.PublicCoin.disjointness_lower_bound_quarter`: explicit `1 / 4`-error bound
      `d / 2 ^ r - 3 ≤ ecomplexityFun (1 / 4) (disjointness (r + 1) (n * m ^ r))` for
@@ -79,21 +76,14 @@ barrier for `k ≥ 3` players:
 
 * `Cslib.Communication.NOF.intersect`, `Cslib.Communication.NOF.disjointness`: `k`-party NOF set
   intersection and set disjointness on `Fin N`.
-* `Cslib.Communication.NOF.absPMF`: `ℓ¹`-normalized distribution `|Ψ x| / ‖Ψ‖₁` of a nonzero NOF
-  dual weight function.
 * `Cslib.Communication.NOF.DisjInput`, `Cslib.Communication.NOF.disjExtract`: the `(r + 1)`-party
   disjointness pattern-tensor input space and projection map.
 
 ## Main results
 
-* `Cslib.Communication.NOF.PublicCoin.ecomplexityFun_comap_le`,
-  `Cslib.Communication.NOF.PublicCoin.ecomplexityFun_not`,
-  `Cslib.Communication.NOF.PublicCoin.ecomplexityFun_disjointness_eq_intersect`,
-  `Cslib.Communication.NOF.PublicCoin.ecomplexityFun_disjointness_mono`: restriction, negation
-  invariance, and universe monotonicity for NOF complexity.
-* `Cslib.Communication.NOF.Protocol.generalized_discrepancy_bound`,
-  `Cslib.Communication.NOF.PublicCoin.generalized_discrepancy_bound`: multiparty NOF generalized
-  discrepancy method.
+* `Cslib.Communication.NOF.PublicCoin.ecomplexityFun_disjointness_eq_intersect`,
+  `Cslib.Communication.NOF.PublicCoin.ecomplexityFun_disjointness_mono`: negation invariance and
+  universe monotonicity for NOF disjointness.
 * `Cslib.Communication.NOF.PublicCoin.disjPattern_lower_bound`: general dual-to-NOF lifting on the
   disjointness pattern tensor.
 * `Cslib.Communication.NOF.PublicCoin.disjointness_lower_bound_quarter`,
@@ -138,123 +128,11 @@ players. -/
 def disjointness (k N : ℕ) (x : Fin k → Fin N → Bool) : Bool :=
   !(intersect k N x)
 
-/-- Pull back a deterministic NOF protocol along per-player input maps `emb : ∀ i, Y i → X i`. -/
-private def Protocol.comap {ι : Type*} {X Y : ι → Type*} {Z : Type*}
-    (emb : ∀ i, Y i → X i) : Protocol X Z → Protocol Y Z
-  | .output z => .output z
-  | .speak i send p₀ p₁ =>
-      .speak i (fun v => send fun j => emb j.val (v j))
-        (Protocol.comap emb p₀) (Protocol.comap emb p₁)
-
-private theorem Protocol.run_comap {ι : Type*} {X Y : ι → Type*} {Z : Type*}
-    (emb : ∀ i, Y i → X i) (p : Protocol X Z) (y : ∀ i, Y i) :
-    (Protocol.comap emb p).run y = p.run (fun i => emb i (y i)) := by
-  induction p with
-  | output z => rfl
-  | speak i send p₀ p₁ ih₀ ih₁ =>
-      simp only [comap, Protocol.run, ViewProtocol.run_speak]
-      have hv : (fun j : {j // j ≠ i} => emb j.val (view i y j)) =
-          view i (fun j => emb j (y j)) := rfl
-      rw [hv]
-      cases send (view i fun j => emb j (y j))
-      · exact ih₀
-      · exact ih₁
-
-private theorem Protocol.depth_comap {ι : Type*} {X Y : ι → Type*} {Z : Type*}
-    (emb : ∀ i, Y i → X i) (p : Protocol X Z) : (Protocol.comap emb p).depth = p.depth := by
-  induction p with
-  | output z => rfl
-  | speak i send p₀ p₁ ih₀ ih₁ => simp [comap, ih₀, ih₁]
-
-/-- Post-compose the output of a deterministic NOF protocol with `g : Z → Z'`. -/
-private def Protocol.mapOutput {ι : Type*} {X : ι → Type*} {Z Z' : Type*}
-    (g : Z → Z') : Protocol X Z → Protocol X Z'
-  | .output z => .output (g z)
-  | .speak i send p₀ p₁ =>
-      .speak i send (Protocol.mapOutput g p₀) (Protocol.mapOutput g p₁)
-
-private theorem Protocol.run_mapOutput {ι : Type*} {X : ι → Type*} {Z Z' : Type*}
-    (g : Z → Z') (p : Protocol X Z) (x : ∀ i, X i) :
-    (Protocol.mapOutput g p).run x = g (p.run x) := by
-  induction p with
-  | output z => rfl
-  | speak i send p₀ p₁ ih₀ ih₁ =>
-      simp only [mapOutput, Protocol.run, ViewProtocol.run_speak]
-      cases send (view i x)
-      · exact ih₀
-      · exact ih₁
-
-private theorem Protocol.depth_mapOutput {ι : Type*} {X : ι → Type*} {Z Z' : Type*}
-    (g : Z → Z') (p : Protocol X Z) : (Protocol.mapOutput g p).depth = p.depth := by
-  induction p with
-  | output z => rfl
-  | speak i send p₀ p₁ ih₀ ih₁ => simp [mapOutput, ih₀, ih₁]
-
-private theorem PublicCoin.ecomplexityFun_le_of_map {ι : Type*} {X Y : ι → Type*} {Z Z' : Type*}
-    (ε : ℝ) (f : (∀ i, X i) → Z) (g : (∀ i, Y i) → Z')
-    (F : Protocol X Z → Protocol Y Z') (hdepth : ∀ p, (F p).depth = p.depth)
-    (herr : ∀ (μ : PublicCoin X Z) (y : ∀ i, Y i),
-      ∃ x : ∀ i, X i,
-        ViewProtocol.PublicCoin.errorProb view (μ.map F : PublicCoin Y Z')
-            (fun y' z' => g y' = z') y =
-          μ.errorProb view (fun x' z => f x' = z) x) :
-    PublicCoin.ecomplexityFun ε g ≤ PublicCoin.ecomplexityFun ε f := by
-  change PublicCoin.ecomplexity ε (fun y z => g y = z) Set.univ ≤
-    PublicCoin.ecomplexity ε (fun x z => f x = z) Set.univ
-  rw [ViewProtocol.PublicCoin.le_ecomplexity_iff]
-  intro μ hsol
-  let μ' : PublicCoin Y Z' := μ.map F
-  have hsol' : μ'.Solves ε (fun y z => g y = z) Set.univ := fun y _ => by
-    obtain ⟨x, hx⟩ := herr μ y
-    change ViewProtocol.PublicCoin.errorProb view μ' (fun y' z' => g y' = z') y ≤ ε
-    rw [hx]
-    exact hsol x trivial
-  have hd : μ'.depth ≤ μ.depth := by
-    rw [ViewProtocol.PublicCoin.depth_le_iff]
-    intro p' hp'
-    rw [PMF.mem_support_map_iff] at hp'
-    obtain ⟨p, hp, rfl⟩ := hp'
-    rw [hdepth]
-    exact ViewProtocol.PublicCoin.depth_le_depth hp
-  exact (ViewProtocol.PublicCoin.ecomplexity_le_depth hsol').trans hd
-
-/-- **Restriction monotonicity for public-coin NOF complexity**: pulling a function back along
-per-player input maps `emb : ∀ i, Y i → X i` does not increase its public-coin NOF complexity. -/
-theorem PublicCoin.ecomplexityFun_comap_le {ι : Type*} {X Y : ι → Type*} {Z : Type*}
-    (ε : ℝ) (f : (∀ i, X i) → Z) (emb : ∀ i, Y i → X i) :
-    PublicCoin.ecomplexityFun ε (fun y => f (fun i => emb i (y i))) ≤
-      PublicCoin.ecomplexityFun ε f :=
-  PublicCoin.ecomplexityFun_le_of_map ε f _ (Protocol.comap emb) (Protocol.depth_comap emb)
-    fun μ y => ⟨fun i => emb i (y i), by
-      simp only [ViewProtocol.PublicCoin.errorProb, RandomizedCost.errorProb,
-        ViewProtocol.randomizedCost, PMF.errorProb, PMF.toOuterMeasure_map_apply]
-      congr 2; ext p
-      simp only [Set.mem_preimage, Set.mem_ofPred_eq,
-        show ViewProtocol.run view (Protocol.comap emb p) y =
-            ViewProtocol.run view p (fun i => emb i (y i)) from Protocol.run_comap emb p y]⟩
-
-/-- Negating a Boolean function leaves its public-coin NOF communication complexity unchanged. -/
-theorem PublicCoin.ecomplexityFun_not {ι : Type*} {X : ι → Type*} (ε : ℝ)
-    (f : (∀ i, X i) → Bool) :
-    PublicCoin.ecomplexityFun ε (fun x => !(f x)) = PublicCoin.ecomplexityFun ε f := by
-  have hle (g : (∀ i, X i) → Bool) :
-      PublicCoin.ecomplexityFun ε (fun x => !(g x)) ≤ PublicCoin.ecomplexityFun ε g :=
-    PublicCoin.ecomplexityFun_le_of_map ε g _ (Protocol.mapOutput (!·))
-      (Protocol.depth_mapOutput (!·)) fun μ x => ⟨x, by
-        simp only [ViewProtocol.PublicCoin.errorProb, RandomizedCost.errorProb,
-          ViewProtocol.randomizedCost, PMF.errorProb, PMF.toOuterMeasure_map_apply]
-        congr 2; ext p
-        simp only [Set.mem_preimage, Set.mem_ofPred_eq,
-          show ViewProtocol.run view (Protocol.mapOutput (!·) p) x =
-              !(ViewProtocol.run view p x) from Protocol.run_mapOutput (!·) p x]
-        cases g x <;> cases ViewProtocol.run view p x <;> decide⟩
-  exact le_antisymm (hle f) (by simpa only [Bool.not_not] using hle (fun x => !(f x)))
-
 /-- `disjointness k N` and `intersect k N` have identical public-coin NOF complexity. -/
 theorem PublicCoin.ecomplexityFun_disjointness_eq_intersect (ε : ℝ) (k N : ℕ) :
     PublicCoin.ecomplexityFun ε (disjointness k N) =
       PublicCoin.ecomplexityFun ε (intersect k N) :=
-  PublicCoin.ecomplexityFun_not ε (intersect k N)
+  ViewProtocol.PublicCoin.ecomplexityFun_not view ε (intersect k N)
 
 /-- Universe monotonicity: for `1 ≤ k` and `N₁ ≤ N₂`, `disjointness k N₁` reduces to
 `disjointness k N₂`. -/
@@ -281,106 +159,6 @@ theorem PublicCoin.ecomplexityFun_disjointness_mono (ε : ℝ) {k N₁ N₂ : �
       simp [emb, t.isLt, ht i]
   rw [← heq]
   exact PublicCoin.ecomplexityFun_comap_le ε (disjointness k N₂) emb
-
-/-! ### Multiparty NOF generalized discrepancy method -/
-
-/-- Normalize a nonzero NOF real weight function `Ψ : (∀ i, X i) → ℝ` to the probability mass
-function `|Ψ x| / ‖Ψ‖₁`. -/
-@[expose]
-noncomputable def absPMF {ι : Type*} {X : ι → Type*} [Fintype ι] [DecidableEq ι]
-    [∀ i, Fintype (X i)] (Ψ : (∀ i, X i) → ℝ) (hnorm : 0 < ∑ x, |Ψ x|) : PMF (∀ i, X i) :=
-  PMF.ofFintype (fun x => ENNReal.ofReal (|Ψ x| / ∑ a, |Ψ a|)) <| by
-    rw [← ENNReal.ofReal_sum_of_nonneg (fun x _ => div_nonneg (abs_nonneg _) hnorm.le),
-      ← Finset.sum_div, div_self hnorm.ne', ENNReal.ofReal_one]
-
-private theorem absPMF_toReal {ι : Type*} {X : ι → Type*} [Fintype ι] [DecidableEq ι]
-    [∀ i, Fintype (X i)] (Ψ : (∀ i, X i) → ℝ) (hnorm : 0 < ∑ x, |Ψ x|) (x : ∀ i, X i) :
-    (absPMF Ψ hnorm x).toReal = |Ψ x| / ∑ a, |Ψ a| := by
-  simp only [absPMF, PMF.ofFintype_apply]
-  exact ENNReal.toReal_ofReal (div_nonneg (abs_nonneg _) hnorm.le)
-
-/-- **Multiparty NOF generalized discrepancy bound (deterministic)**: if `Ψ` has positive `ℓ¹`
-norm, correlation at least `γ * ‖Ψ‖₁` with `f`, and cylinder-intersection sums bounded by
-`D * ‖Ψ‖₁`, then any deterministic NOF protocol `p` erring with probability at most `ε` under
-`absPMF Ψ hnorm` satisfies `γ - 2 * ε ≤ 2 ^ p.depth * D`. -/
-theorem Protocol.generalized_discrepancy_bound {ι : Type*} {X : ι → Type*}
-    [Fintype ι] [DecidableEq ι] [∀ i, Fintype (X i)]
-    (p : Protocol X Bool) (f : (∀ i, X i) → Bool) (Ψ : (∀ i, X i) → ℝ)
-    (hnorm : 0 < ∑ x, |Ψ x|) {γ D ε : ℝ}
-    (hcorr : γ * (∑ x, |Ψ x|) ≤ ∑ x, Ψ x * signVal (f x))
-    (hcyl : ∀ φ : ∀ i, View X i → Bool,
-      |∑ x with x ∈ cylinderIntersection φ, Ψ x| ≤ D * (∑ x, |Ψ x|))
-    (herr : p.distributionalError (absPMF Ψ hnorm) (fun x b => f x = b) ≤ ε) :
-    γ - 2 * ε ≤ (2 : ℝ) ^ p.depth * D := by
-  classical
-  set Z : ℝ := ∑ x, |Ψ x|
-  let ν := absPMF Ψ hnorm
-  let g : (∀ i, X i) → Bool := fun x => decide (Ψ x < 0)
-  have hνg (x : ∀ i, X i) : (ν x).toReal * signVal (g x) = Ψ x / Z := by
-    rw [absPMF_toReal]
-    by_cases h : Ψ x < 0
-    · simp only [g, decide_eq_true h, signVal_true, abs_of_neg h, Z]; ring
-    · simp only [g, decide_eq_false h, signVal_false, abs_of_nonneg (not_lt.mp h), mul_one, Z]
-  have hdisc : discrepancy ν g ≤ D := ciSup_le fun φ => by
-    simp_rw [hνg, ← Finset.sum_div, abs_div, abs_of_pos hnorm]
-    exact (div_le_iff₀ hnorm).mpr (hcyl φ)
-  have hupper : |∑ x, (Ψ x / Z) * signVal (p.run x)| ≤ (2 : ℝ) ^ p.depth * D := by
-    have h1 := p.abs_sum_mul_signVal_le view ν g (fun _ _ => true)
-    simp only [ViewProtocol.viewCylinder_true, Set.mem_univ, Finset.filter_true, hνg] at h1
-    exact h1.trans (mul_le_mul_of_nonneg_left hdisc (by positivity))
-  have herr_sum : ∑ x, (if f x ≠ p.run x then |Ψ x| / Z else 0) ≤ ε := by
-    rw [Protocol.distributionalError, ViewProtocol.distributionalError_eq,
-      PMF.errorProb_eq_sum] at herr
-    refine le_trans (le_of_eq ?_) herr
-    refine Finset.sum_congr rfl fun x _ => ?_
-    by_cases h : f x = p.run x <;> simp [h, absPMF_toReal, Z]
-  have hpt (x : ∀ i, X i) :
-      Ψ x / Z * signVal (f x) - 2 * (if f x ≠ p.run x then |Ψ x| / Z else 0) ≤
-        Ψ x / Z * signVal (p.run x) := by
-    by_cases h : f x = p.run x
-    · simp [h]
-    · simp only [h, ne_eq, not_false_eq_true, ↓reduceIte]
-      have hneg : signVal (p.run x) = -signVal (f x) := by
-        cases hf : f x <;> cases hp : p.run x <;> simp_all
-      rw [hneg, mul_neg]
-      have h1 : Ψ x / Z * signVal (f x) ≤ |Ψ x| / Z := by
-        calc Ψ x / Z * signVal (f x) ≤ |Ψ x / Z * signVal (f x)| := le_abs_self _
-          _ = |Ψ x| / Z := by rw [abs_mul, abs_signVal, mul_one, abs_div, abs_of_pos hnorm]
-      linarith
-  have hsum_pt :
-      (∑ x, Ψ x / Z * signVal (f x)) - 2 * ∑ x, (if f x ≠ p.run x then |Ψ x| / Z else 0) ≤
-        ∑ x, Ψ x / Z * signVal (p.run x) := by
-    simpa only [Finset.sum_sub_distrib, ← Finset.mul_sum] using Finset.sum_le_sum fun x _ => hpt x
-  have hcorr' : γ ≤ ∑ x, Ψ x / Z * signVal (f x) := by
-    have : ∑ x, Ψ x / Z * signVal (f x) = (∑ x, Ψ x * signVal (f x)) / Z := by
-      simp_rw [div_mul_eq_mul_div, ← Finset.sum_div]
-    rw [this, le_div_iff₀ hnorm]
-    exact hcorr
-  exact (by linarith : γ - 2 * ε ≤ ∑ x, Ψ x / Z * signVal (p.run x)).trans
-    ((le_abs_self _).trans hupper)
-
-/-- **Multiparty NOF generalized discrepancy bound (public-coin)**: if `μ` solves `f` with error at
-most `ε` and depth at most `c`, then `γ - 2 * ε ≤ 2 ^ c * D`. -/
-theorem PublicCoin.generalized_discrepancy_bound {ι : Type*} {X : ι → Type*}
-    [Fintype ι] [DecidableEq ι] [∀ i, Fintype (X i)]
-    {μ : PublicCoin X Bool} {c : ℕ} {f : (∀ i, X i) → Bool} (Ψ : (∀ i, X i) → ℝ)
-    (hnorm : 0 < ∑ x, |Ψ x|) {γ D ε : ℝ}
-    (hcorr : γ * (∑ x, |Ψ x|) ≤ ∑ x, Ψ x * signVal (f x))
-    (hcyl : ∀ φ : ∀ i, View X i → Bool,
-      |∑ x with x ∈ cylinderIntersection φ, Ψ x| ≤ D * (∑ x, |Ψ x|))
-    (hsol : μ.Solves ε (fun x b => f x = b) Set.univ)
-    (hdepth : μ.depth ≤ c) :
-    γ - 2 * ε ≤ (2 : ℝ) ^ c * D := by
-  obtain ⟨p, hp_mem, hp_err⟩ := hsol.exists_distributionalError_le (absPMF Ψ hnorm) (by simp)
-  have hp_depth : p.depth ≤ c :=
-    Nat.cast_le.mp ((ViewProtocol.PublicCoin.depth_le_depth hp_mem).trans hdepth)
-  have hD_nn : 0 ≤ D := by
-    have := le_trans (abs_nonneg _) (hcyl fun _ _ => false)
-    nlinarith
-  calc γ - 2 * ε ≤ (2 : ℝ) ^ p.depth * D :=
-        Protocol.generalized_discrepancy_bound p f Ψ hnorm hcorr hcyl hp_err
-    _ ≤ (2 : ℝ) ^ c * D :=
-        mul_le_mul_of_nonneg_right (pow_le_pow_right₀ one_le_two hp_depth) hD_nn
 
 /-! ### Nisan–Szegedy dual polynomial for `OR_n` -/
 
@@ -477,6 +255,14 @@ private def disjSplitEquiv (r n m : ℕ) :
   invFun p := Fin.cases p.1 (fun j => p.2 j)
   left_inv x := funext fun i => by induction i using Fin.cases <;> rfl
   right_inv p := rfl
+
+private theorem disjSplitEquiv_symm_zero {r n m : ℕ} (a₀ : Fin n → (Fin r → Fin m) → Bool)
+    (a' : Fin r → Fin n → Fin m) :
+    (disjSplitEquiv r n m).symm (a₀, a') 0 = a₀ := rfl
+
+private theorem disjSplitEquiv_symm_succ {r n m : ℕ} (a₀ : Fin n → (Fin r → Fin m) → Bool)
+    (a' : Fin r → Fin n → Fin m) (p : Fin r) :
+    (disjSplitEquiv r n m).symm (a₀, a') p.succ = a' p := rfl
 
 /-- Exact embedding of `orBool n ∘ disjExtract` into `intersect (r + 1) (n * m ^ r)`. -/
 private theorem exists_embed_intersect_eq_orBool (r n m : ℕ) :
@@ -663,7 +449,8 @@ private theorem expect_player0_eq_expect_prod {r n m : ℕ} (ψ : (Fin n → Boo
               ((eU.symm ⟨(b, v), hq⟩).2.val,
                 corner (eU.symm ⟨(b, v), hq⟩).1 (eU.symm ⟨(b, v), hq⟩).2.val) = (b, v) :=
             congrArg Subtype.val (eU.apply_symm_apply ⟨(b, v), hq⟩)
-          rw [congrArg Prod.snd heq, congrArg Prod.fst heq]
+          have ⟨h1, h2⟩ := Prod.mk.inj heq
+          rw [h1, h2]
         · simp [hq]
       right_inv := fun ⟨y, rest⟩ => by
         refine Prod.ext (funext fun T => funext fun b => ?_) (funext fun ⟨⟨b, v⟩, hq⟩ => ?_)
@@ -701,16 +488,16 @@ private theorem sq_expect_player0_le {r n m d : ℕ} (ψ : (Fin n → Bool) → 
   let U : Finset (Fin n × (Fin r → Fin m)) :=
     Finset.univ.filter fun q => q.1 ∉ Bad ∧ ∃ T : Finset (Fin r), corner T q.1 = q.2
   rw [expect_player0_eq_expect_prod ψ a' b']
+  change (𝔼 rest : ↥Uᶜ → Bool, ∏ T : Finset (Fin r),
+      𝔼 yT : ↥Badᶜ → Bool, (2 : ℝ) ^ n *
+        ψ (glueBad Bad
+          (fun b => rest ⟨(b.val, corner T b.val),
+            mem_compl.mpr fun hU => (mem_filter.mp hU).2.1 b.property⟩) yT)) ^ 2 ≤ _
   split_ifs with hlt
-  · have hzero (rest : ↥Uᶜ → Bool) :
-        ∏ T : Finset (Fin r),
-          𝔼 yT : ↥Badᶜ → Bool, (2 : ℝ) ^ n *
-            ψ (glueBad Bad
-              (fun b => rest ⟨(b.val, corner T b.val),
-                mem_compl.mpr fun hU => (mem_filter.mp hU).2.1 b.property⟩) yT) = 0 :=
+  · rw [Finset.expect_eq_zero fun rest _ =>
       Finset.prod_eq_zero (mem_univ (∅ : Finset (Fin r)))
-        ((expect_good_slice_props ψ horth Bad _).1 hlt)
-    simp [hzero]
+        ((expect_good_slice_props ψ horth Bad _).1 hlt)]
+    simp
   · have hbound (rest : ↥Uᶜ → Bool) :
         |∏ T : Finset (Fin r),
           𝔼 yT : ↥Badᶜ → Bool, (2 : ℝ) ^ n *
@@ -721,11 +508,11 @@ private theorem sq_expect_player0_le {r n m d : ℕ} (ψ : (Fin n → Bool) → 
       rw [Finset.abs_prod]
       calc _ ≤ ∏ _T : Finset (Fin r), (2 : ℝ) ^ #Bad := by
             gcongr with T _
-            have h1 := (expect_good_slice_props ψ horth Bad _).2
-            rwa [hl1, mul_one] at h1
-        _ = ((2 : ℝ) ^ #Bad) ^ (2 ^ r) := by simp [Finset.prod_const, Fintype.card_finset]
+            simpa only [hl1, mul_one] using (expect_good_slice_props ψ horth Bad _).2
+        _ = ((2 : ℝ) ^ #Bad) ^ (2 ^ r) := by
+          simp only [Finset.prod_const, Finset.card_univ, Fintype.card_finset, Fintype.card_fin]
     have havg :
-        |𝔼 rest, ∏ T : Finset (Fin r),
+        |𝔼 rest : ↥Uᶜ → Bool, ∏ T : Finset (Fin r),
           𝔼 yT : ↥Badᶜ → Bool, (2 : ℝ) ^ n *
             ψ (glueBad Bad
               (fun b => rest ⟨(b.val, corner T b.val),
@@ -789,14 +576,14 @@ private theorem prod_cube_split_player0 {r n m : ℕ} (ψ : (Fin n → Bool) →
         simp only [disjExtract, Finset.piecewise]
         cases flag
         · have h0' : (0 : Fin (r + 1)) ∉ S := of_decide_eq_false h0
-          simp only [h0', ↓reduceIte, Bool.false_eq_true, disjSplitEquiv,
-            Equiv.coe_fn_symm_mk, Fin.cases_zero, Fin.cases_succ]
+          simp only [h0', ↓reduceIte, Bool.false_eq_true,
+            disjSplitEquiv_symm_zero, disjSplitEquiv_symm_succ]
           congr 1
           funext p
           by_cases hp : p.succ ∈ S <;> simp [hp]
         · have h0' : (0 : Fin (r + 1)) ∈ S := of_decide_eq_true h0
-          simp only [h0', ↓reduceIte, disjSplitEquiv,
-            Equiv.coe_fn_symm_mk, Fin.cases_zero, Fin.cases_succ]
+          simp only [h0', ↓reduceIte,
+            disjSplitEquiv_symm_zero, disjSplitEquiv_symm_succ]
           congr 1
           funext p
           by_cases hp : p.succ ∈ S <;> simp [hp]
@@ -1190,7 +977,8 @@ theorem PublicCoin.disjPattern_lower_bound {r n m d c : ℕ}
     rw [abs_div, abs_of_pos hcard_pos, div_le_iff₀ hcard_pos] at habs_le
     rwa [hnorm_eq]
   have hpow_gd := pow_le_pow_left₀ (by linarith : 0 ≤ γ - 2 * ε)
-    (PublicCoin.generalized_discrepancy_bound Φ hnorm_pos hcorr hcyl hsol hdepth) (2 ^ (r + 1))
+    (ViewProtocol.PublicCoin.generalized_discrepancy_bound Φ hnorm_pos hcorr hcyl hsol hdepth)
+    (2 ^ (r + 1))
   rw [mul_pow, hD_pow, ← pow_mul] at hpow_gd
   have hmul := mul_le_mul_of_nonneg_right hpow_gd (by positivity : (0 : ℝ) ≤ (4 : ℝ) ^ d)
   have hcancel : (1 / 4 : ℝ) ^ d * (4 : ℝ) ^ d = 1 := by rw [← mul_pow]; norm_num
@@ -1282,7 +1070,7 @@ theorem PublicCoin.disjointness_lower_bound_quarter (r d : ℕ) (hr : 1 ≤ r) (
     omega
 
 /-- **Explicit `1 / 3`-error multiparty NOF set disjointness lower bound** (amplified via
-`NOF.PublicCoin.ecomplexityFun_le_two_mul_mul_one_third` with `24` repetitions):
+`ViewProtocol.PublicCoin.ecomplexity_le_two_mul_mul` with `24` repetitions):
 `d / 2 ^ r - 3 ≤ 24 * ecomplexityFun (1 / 3) (disjointness (r + 1) (n * m ^ r))`. -/
 theorem PublicCoin.disjointness_lower_bound_one_third (r d : ℕ) (hr : 1 ≤ r) (hd : 1 ≤ d) :
     let n := 6 * d ^ 2 + 1

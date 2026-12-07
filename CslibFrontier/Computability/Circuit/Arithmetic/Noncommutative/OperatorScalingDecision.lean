@@ -69,11 +69,13 @@ of the Garg–Gurvits–Oliveira–Wigderson deterministic `ncRANK` algorithm
 
 ## Conditional steps (not the cited unconditional theorems)
 
-* `exists_exactIter_dsDist_lt_of_blowup` and `exists_exactIter_dsDist_lt_iff`: conditional
-  completeness and decision-equivalence steps for exact Algorithm G (not the unconditional
-  [GargGurvitsOliveiraWigderson2020, Sec. 2.2, Theorem 2.14, p. 24]), parameterized over an
-  explicit small-norm blow-up witness (or a hypothesis producing one), matching the conditional
-  capacity lower bound in `OperatorScaling.lean`.
+* `exists_exactIter_dsDist_lt_of_blowup` and `exists_exactIter_dsDist_lt_iff_of_blowup`:
+  conditional completeness and decision-equivalence steps for exact Algorithm G (not the
+  unconditional [GargGurvitsOliveiraWigderson2020, Sec. 2.2, Theorem 2.14, p. 24]), parameterized
+  over an explicit small-norm blow-up witness (or a hypothesis producing one), matching the
+  conditional capacity lower bound in `OperatorScaling.lean`. Unconditional blow-up witness
+  construction and capacity lower bounds (Theorems 2.18 and 2.20) remain open on
+  [#11594](https://github.com/cslib-community/cslib-frontier/issues/11594).
 
 ## Design note
 
@@ -140,29 +142,29 @@ private theorem natAdd_eq_castAdd_iff (i : Fin n) (j : Fin k) :
 @[simp] theorem padBot_apply (i : Fin k) (j : Fin (n + k)) :
     padBot R n k i j = if Fin.natAdd n i = j then 1 else 0 := rfl
 
-theorem padTop_mul_transpose : padTop R n k * (padTop R n k)ᵀ = 1 := by
+private theorem padTop_mul_transpose : padTop R n k * (padTop R n k)ᵀ = 1 := by
   ext i j
   by_cases h : i = j
   · subst h
     simp [Matrix.mul_apply]
   · simp [Matrix.mul_apply, h]
 
-theorem padBot_mul_transpose : padBot R n k * (padBot R n k)ᵀ = 1 := by
+private theorem padBot_mul_transpose : padBot R n k * (padBot R n k)ᵀ = 1 := by
   ext i j
   by_cases h : i = j
   · subst h
     simp [Matrix.mul_apply]
   · simp [Matrix.mul_apply, h]
 
-theorem padTop_mul_padBot_transpose : padTop R n k * (padBot R n k)ᵀ = 0 := by
+private theorem padTop_mul_padBot_transpose : padTop R n k * (padBot R n k)ᵀ = 0 := by
   ext i j
   simp [Matrix.mul_apply, castAdd_eq_natAdd_iff]
 
-theorem padBot_mul_padTop_transpose : padBot R n k * (padTop R n k)ᵀ = 0 := by
+private theorem padBot_mul_padTop_transpose : padBot R n k * (padTop R n k)ᵀ = 0 := by
   rw [← transpose_transpose (padBot R n k * _), transpose_mul, transpose_transpose,
     padTop_mul_padBot_transpose, transpose_zero]
 
-theorem padTop_transpose_mul_add :
+private theorem padTop_transpose_mul_add :
     (padTop R n k)ᵀ * padTop R n k + (padBot R n k)ᵀ * padBot R n k = 1 := by
   ext a b
   induction a using Fin.addCases with
@@ -488,7 +490,7 @@ theorem isRankDecreasing_barKraus_one_iff {m n : ℕ} (A : Fin m → Matrix (Fin
       omega
 
 /-- `barKraus` commutes with coefficientwise ring homomorphisms. -/
-theorem barKraus_map {R S : Type*} [CommRing R] [CommRing S] (f : R →+* S) {m n : ℕ}
+private theorem barKraus_map {R S : Type*} [CommRing R] [CommRing S] (f : R →+* S) {m n : ℕ}
     (A : Fin m → Matrix (Fin n) (Fin n) R) (k : ℕ) :
     (fun l => (barKraus A k l).map f) = barKraus (fun l => (A l).map f) k := by
   have hE : (padTop R n k).map f = padTop S n k := by
@@ -703,11 +705,13 @@ private theorem exp_neg_ggowIterBound_lt {n m M : ℕ} (hn : 1 ≤ n) (hm : 1 �
   rw [hneg, key]
   linarith
 
-/-- Conditional completeness step for Algorithm G (not the unconditional
+/-- Conditional completeness step for exact Algorithm G (not the unconditional
 [GargGurvitsOliveiraWigderson2020, Sec. 2.2, Theorem 2.14, p. 24]; after [Gurvits2004] and
-[GargGurvitsOliveiraWigderson2020, Sec. 2.2, Theorem 2.14, p. 24; Sec. 2.3, Theorem 2.20, p. 28]):
-for an integer rank non-decreasing Kraus tuple with entries bounded by `M` and an explicit
-small-norm blow-up witness, some iterate `j ≤ ggowIterBound n m M` has
+[GargGurvitsOliveiraWigderson2020, Sec. 2.2, Theorem 2.14, p. 24; Sec. 2.3, Theorem 2.20, p. 28];
+unconditional capacity lower bounds and blow-up witness construction remain open on
+[#11594](https://github.com/cslib-community/cslib-frontier/issues/11594)): for an integer rank
+non-decreasing Kraus tuple with entries bounded by `M` and an explicit caller-supplied small-norm
+blow-up witness `D`, some iterate `j ≤ ggowIterBound n m M` has
 `dsDist (exactIter A j) < 1 / (12 n)`. -/
 theorem exists_exactIter_dsDist_lt_of_blowup {m n d M : ℕ} (hn : 1 ≤ n) (hm : 1 ≤ m)
     (hd : 1 ≤ d) (hM : 1 ≤ M) (A : Fin m → Matrix (Fin n) (Fin n) ℤ)
@@ -724,12 +728,14 @@ theorem exists_exactIter_dsDist_lt_of_blowup {m n d M : ℕ} (hn : 1 ≤ n) (hm 
   · exact (exp_neg_ggowIterBound_lt hn hm hM).trans_le
       (inv_pow_le_capacity_rightNorm_of_blowup hn hd A hA D hdet_ne hnorm)
 
-/-- Conditional decision equivalence for exact Algorithm G (not the unconditional
-[GargGurvitsOliveiraWigderson2020, Sec. 2.2, Theorem 2.14, p. 24]): given a hypothesis supplying a
-small-norm blow-up witness for rank non-decreasing inputs, an integer Kraus tuple is rank
-non-decreasing if and only if one of the first `ggowIterBound n m M + 1` iterates has
+/-- Conditional decision-equivalence step for exact Algorithm G (not the unconditional
+[GargGurvitsOliveiraWigderson2020, Sec. 2.2, Theorem 2.14, p. 24]; unconditional capacity lower
+bounds and blow-up witness construction remain open on
+[#11594](https://github.com/cslib-community/cslib-frontier/issues/11594)): given a caller-supplied
+hypothesis producing a small-norm blow-up witness for rank non-decreasing inputs, an integer Kraus
+tuple is rank non-decreasing if and only if one of the first `ggowIterBound n m M + 1` iterates has
 `dsDist < 1 / (12 n)`. -/
-theorem exists_exactIter_dsDist_lt_iff {m n M : ℕ} (hn : 1 ≤ n) (hm : 1 ≤ m) (hM : 1 ≤ M)
+theorem exists_exactIter_dsDist_lt_iff_of_blowup {m n M : ℕ} (hn : 1 ≤ n) (hm : 1 ≤ m) (hM : 1 ≤ M)
     (A : Fin m → Matrix (Fin n) (Fin n) ℤ) (hA : ∀ i r c, |A i r c| ≤ (M : ℤ))
     (hwit : ¬ IsRankDecreasing (fun i => (A i).map (Int.cast : ℤ → ℝ)) 1 →
       ∃ d, 1 ≤ d ∧ ∃ D : Fin m → Matrix (Fin d) (Fin d) ℕ,

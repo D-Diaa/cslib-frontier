@@ -26,7 +26,7 @@ unrestricted-pole-order, unrestricted-layer-degree border read-once oblivious al
 programs (`IsBorderROABPInOrder`, `IsBorderROABP`, `IsAnyOrderBorderROABP` over `K⸨X⸩`):
 
 1. **Hankel-rank reconstruction and zero-blowup debordering (`roabpHankel`,
-   `rank_roabpHankel_le_of_isBorderROABPInOrder`, `rank_roabpHankel_le_of_coeff_smul`,
+   `rank_roabpHankel_le_of_isBorderROABPInOrder`,
    `exists_exact_roabp_of_rank_roabpHankel_le`, `isBorderROABPInOrder_of_eq_roabpProd`,
    `exists_exact_roabp_of_isBorderROABPInOrder`, `isBorderROABP_iff_isROABP`,
    `isAnyOrderBorderROABP_iff_isAnyOrderROABP`):**
@@ -43,11 +43,10 @@ programs (`IsBorderROABPInOrder`, `IsBorderROABP`, `IsAnyOrderBorderROABP` over 
    `roabpHittingSet F n w δ` hits every nonzero `f` with `∀ i, f.degreeOf i ≤ δ` and
    `IsBorderROABP w f`.
 3. **Characteristic-free `2 ^ (n / 2)` any-order border lower bound
-   (`two_pow_le_width_of_aeval_roabpProd_eq_prod_one_add_mul`,
-   `two_pow_half_le_width_of_isBorderROABP`):** Any split of an exact `ROABP` whose specialization
+   (`two_pow_half_le_width_of_isBorderROABP`):** Any split of an exact `ROABP` whose specialization
    projects onto a `k`-edge matching polynomial `∏ r : Fin k, (1 + X (a r) * X (b r))` across the
    split forces width at least `2 ^ k`; in particular, for every field `K` (including
-   `𝔽₂ = ZMod 2`) and `n ≥ 2`, the `N(n) = n + n * (n - 1) / 2`-variable polynomial
+   `𝔽₂ = ZMod 2`) and every `n : ℕ`, the `N(n) = n + n * (n - 1) / 2`-variable polynomial
    `borderROABPHardPoly K n = ∏_{i < j} (1 + Y_{i, j} * X_i * X_j)` requires border `ROABP` width
    at least `2 ^ (n / 2)` in **every** variable order, **every** pole order, and **every**
    approximating layer degree.
@@ -245,34 +244,6 @@ theorem rank_roabpHankel_le_of_isBorderROABPInOrder {K : Type u} [Field K] {n w 
   exact (rank_roabpHankel_le_of_approximates hk δ happrox).trans
     (rank_roabpHankel_roabpProd_le M hl hk δ s t)
 
-/-- If `φ : K →+* L` is a ring homomorphism between fields and `g.coeff (q • μ) = φ (f.coeff μ)`
-for every monomial `μ`, then every split Hankel matrix of `f` at cutoff `δ` has rank at most the
-split Hankel matrix of `g` at cutoff `q * δ`. -/
-theorem rank_roabpHankel_le_of_coeff_smul {K L : Type*} [Field K] [Field L] {n : ℕ}
-    (φ : K →+* L) (q : ℕ) {l : List (Fin n)} {k : ℕ} (hk : k ≤ l.length) (δ : ℕ)
-    {f : MvPolynomial (Fin n) K} {g : MvPolynomial (Fin n) L}
-    (hcoeff : ∀ μ : Fin n →₀ ℕ, g.coeff (q • μ) = φ (f.coeff μ)) :
-    (roabpHankel l hk δ f).rank ≤ (roabpHankel l hk (q * δ) g).rank := by
-  let scale : Fin (δ + 1) → Fin (q * δ + 1) := fun x =>
-    ⟨q * x.val, Nat.lt_succ_of_le (Nat.mul_le_mul_left q (Nat.le_of_lt_succ x.isLt))⟩
-  let rowMap : (Fin k → Fin (δ + 1)) → (Fin k → Fin (q * δ + 1)) := fun u => scale ∘ u
-  let colMap : (Fin (l.length - k) → Fin (δ + 1)) → (Fin (l.length - k) → Fin (q * δ + 1)) :=
-    fun v => scale ∘ v
-  have hsub : (roabpHankel l hk δ f).map φ =
-      (roabpHankel l hk (q * δ) g).submatrix rowMap colMap := by
-    ext u v
-    rw [Matrix.map_apply, Matrix.submatrix_apply, roabpHankel, roabpHankel,
-      Matrix.of_apply, Matrix.of_apply, ← hcoeff]
-    congr 1
-    ext i
-    simp only [tupleMonom, Finsupp.smul_apply, Finsupp.coe_finsetSum, Finset.sum_apply,
-      smul_eq_mul, Finset.mul_sum, Finsupp.single_apply, mul_ite, mul_zero]
-    refine Finset.sum_congr rfl fun r _ => ?_
-    dsimp only [joinExps, rowMap, colMap, Function.comp_apply, scale]
-    split_ifs <;> rfl
-  rw [← Matrix.rank_map_of_field φ, hsub]
-  exact Matrix.rank_submatrix_le _ rowMap colMap
-
 private theorem joinExps_ofFn {L k δ : ℕ} (hk : k ≤ L) (u : Fin k → Fin (δ + 1))
     (v : Fin (L - k) → Fin (δ + 1)) :
     FreeMonoid.ofFn u * FreeMonoid.ofFn v =
@@ -439,17 +410,8 @@ private theorem prefixProd_roabpMatricesOfNoncommABP {K : Type u} [Field K] {n w
     split_ifs with hc
     · conv_rhs => rw [← Fin.snoc_init_self u, FreeMonoid.ofFn_snoc, A₀.coeff_pre_succ]
       rw [← Finset.sum_filter_add_sum_filter_not Finset.univ (fun b : Fin w => b.val < A₀.width k)]
-      have hzero :
-          (∑ x ∈ Finset.univ.filter (fun b : Fin w => ¬ b.val < A₀.width k),
-            (if hc : x.val < A₀.width k then
-              (coeff (FreeMonoid.ofFn (Fin.init u))) (A₀.pre k ⟨x.val, hc⟩) else 0) *
-            if hr : x.val < A₀.width k then
-              if hc : c.val < A₀.width (k + 1) then
-                A₀.weight k (u (Fin.last k)) ⟨x.val, hr⟩ ⟨c.val, hc⟩
-              else 0
-            else 0) = 0 :=
-        Finset.sum_eq_zero fun b hb => by simp [(Finset.mem_filter.1 hb).2]
-      rw [hzero, add_zero]
+      conv_lhs => arg 2; rw [Finset.sum_eq_zero fun b hb => by simp [(Finset.mem_filter.1 hb).2]]
+      rw [add_zero]
       refine (Finset.sum_bij (fun (i : Fin (A₀.width k)) _ =>
           Fin.castLE (hA₀_le k (by omega)) i)
         (fun i _ => Finset.mem_filter.2 ⟨Finset.mem_univ _, i.isLt⟩)
@@ -917,7 +879,7 @@ algebra specialization `σ : Fin N → MvPolynomial (Fin n) K` into `supported K
 and `supported K SLᶜ` on `l.drop m`, while `aeval σ (roabpProd M l s₀ t₀)` equals the multilinear
 `k`-edge matching polynomial `∏ r : Fin k, (1 + X (a r) * X (b r))` for injective
 `a : Fin k → Fin n` in `SL` and injective `b : Fin k → Fin n` outside `SL`, then `2 ^ k ≤ w`. -/
-theorem two_pow_le_width_of_aeval_roabpProd_eq_prod_one_add_mul {K : Type u} [Field K]
+private theorem two_pow_le_width_of_aeval_roabpProd_eq_prod_one_add_mul {K : Type u} [Field K]
     {N n w k : ℕ} (M : Fin N → Matrix (Fin w) (Fin w) K[X]) (l : List (Fin N)) (m : ℕ)
     (s₀ t₀ : Fin w) (σ : Fin N → MvPolynomial (Fin n) K) (SL : Set (Fin n))
     (a b : Fin k → Fin n) (ha_inj : Function.Injective a) (hb_inj : Function.Injective b)
@@ -1180,42 +1142,47 @@ private theorem exists_matching_specialization (K : Type u) [Field K] {n k : ℕ
       · simp [mul_comm])).symm
 
 /-- **Characteristic-free `2 ^ (n / 2)` (`2 ^ Ω(√N)`) any-order border `ROABP` lower bound:**
-over **every field `K`** (including `ZMod 2`), for every `n ≥ 2` and every `w : ℕ`, any
+over **every field `K`** (including `ZMod 2`), for every `n : ℕ` and every `w : ℕ`, any
 unrestricted-pole-order, unrestricted-layer-degree border `ROABP` computing
 `borderROABPHardPoly K n` must have width at least `2 ^ (n / 2)`. -/
 theorem two_pow_half_le_width_of_isBorderROABP {K : Type u} [Field K] {n w : ℕ}
-    (hn : 2 ≤ n) (hborder : IsBorderROABP w (borderROABPHardPoly K n)) :
+    (hborder : IsBorderROABP w (borderROABPHardPoly K n)) :
     2 ^ (n / 2) ≤ w := by
   classical
-  obtain ⟨l, hl_border⟩ := hborder
-  obtain ⟨M₀, s₀, t₀, -, hP_eq⟩ := exists_exact_roabp_of_isBorderROABPInOrder
-    (fun i => MvPolynomial.degreeOf_le_totalDegree _ i) hl_border
-  have hl : l.Nodup := hl_border.1
-  have hx_mem : ∀ i : Fin n, borderROABPXVar n i ∈ l :=
-    borderROABPXVar_mem_of_eq_roabpProd hn M₀ l s₀ t₀ hP_eq
-  obtain ⟨m, a, b, ha_inj, hb_inj, hab_ne, ha_take, hb_drop⟩ :=
-    exists_balanced_matching_of_nodup_contains_X hl hx_mem
-  obtain ⟨σ, hσ_x, hσ_y, hspec_LHS⟩ :=
-    exists_matching_specialization K a b ha_inj hb_inj hab_ne
-  have hl_disj : (l.take m).Disjoint (l.drop m) := by
-    have hl' := hl
-    rw [← List.take_append_drop m l] at hl'
-    exact List.disjoint_iff_ne.2 (List.nodup_append.1 hl').2.2
-  let SL : Set (Fin n) := {i : Fin n | borderROABPXVar n i ∈ l.take m}
-  have hσ_supp (sub : List (Fin (borderROABPVarCount n))) (U : Set (Fin n))
-      (hU : ∀ i : Fin n, borderROABPXVar n i ∈ sub → i ∈ U) (v : Fin (borderROABPVarCount n))
-      (hv : v ∈ sub) : σ v ∈ supported K U := by
-    by_cases hvlt : v.val < n
-    · have hveq : v = borderROABPXVar n ⟨v.val, hvlt⟩ := Fin.ext rfl
-      rw [hveq, hσ_x]
-      exact Algebra.subset_adjoin ⟨⟨v.val, hvlt⟩, hU ⟨v.val, hvlt⟩ (hveq ▸ hv), rfl⟩
-    · rcases hσ_y v hvlt with h1 | h0
-      · rw [h1]; exact one_mem _
-      · rw [h0]; exact zero_mem _
-  exact two_pow_le_width_of_aeval_roabpProd_eq_prod_one_add_mul M₀ l m s₀ t₀ σ SL a b
-    ha_inj hb_inj ha_take (fun r hr => hl_disj hr (hb_drop r))
-    (hσ_supp (l.take m) SL fun _ hi => hi)
-    (hσ_supp (l.drop m) SLᶜ fun _ hi hmem => hl_disj hmem hi)
-    (hP_eq ▸ hspec_LHS)
+  by_cases hn : 2 ≤ n
+  · obtain ⟨l, hl_border⟩ := hborder
+    obtain ⟨M₀, s₀, t₀, -, hP_eq⟩ := exists_exact_roabp_of_isBorderROABPInOrder
+      (fun i => MvPolynomial.degreeOf_le_totalDegree _ i) hl_border
+    have hl : l.Nodup := hl_border.1
+    have hx_mem : ∀ i : Fin n, borderROABPXVar n i ∈ l :=
+      borderROABPXVar_mem_of_eq_roabpProd hn M₀ l s₀ t₀ hP_eq
+    obtain ⟨m, a, b, ha_inj, hb_inj, hab_ne, ha_take, hb_drop⟩ :=
+      exists_balanced_matching_of_nodup_contains_X hl hx_mem
+    obtain ⟨σ, hσ_x, hσ_y, hspec_LHS⟩ :=
+      exists_matching_specialization K a b ha_inj hb_inj hab_ne
+    have hl_disj : (l.take m).Disjoint (l.drop m) := by
+      have hl' := hl
+      rw [← List.take_append_drop m l] at hl'
+      exact List.disjoint_iff_ne.2 (List.nodup_append.1 hl').2.2
+    let SL : Set (Fin n) := {i : Fin n | borderROABPXVar n i ∈ l.take m}
+    have hσ_supp (sub : List (Fin (borderROABPVarCount n))) (U : Set (Fin n))
+        (hU : ∀ i : Fin n, borderROABPXVar n i ∈ sub → i ∈ U) (v : Fin (borderROABPVarCount n))
+        (hv : v ∈ sub) : σ v ∈ supported K U := by
+      by_cases hvlt : v.val < n
+      · have hveq : v = borderROABPXVar n ⟨v.val, hvlt⟩ := Fin.ext rfl
+        rw [hveq, hσ_x]
+        exact Algebra.subset_adjoin ⟨⟨v.val, hvlt⟩, hU ⟨v.val, hvlt⟩ (hveq ▸ hv), rfl⟩
+      · rcases hσ_y v hvlt with h1 | h0
+        · rw [h1]; exact one_mem _
+        · rw [h0]; exact zero_mem _
+    exact two_pow_le_width_of_aeval_roabpProd_eq_prod_one_add_mul M₀ l m s₀ t₀ σ SL a b
+      ha_inj hb_inj ha_take (fun r hr => hl_disj hr (hb_drop r))
+      (hσ_supp (l.take m) SL fun _ hi => hi)
+      (hσ_supp (l.drop m) SLᶜ fun _ hi hmem => hl_disj hmem hi)
+      (hP_eq ▸ hspec_LHS)
+  · obtain ⟨_, _, _, s, _, _⟩ := hborder
+    have hdiv : n / 2 = 0 := by omega
+    rw [hdiv, pow_zero]
+    exact s.pos
 
 end Cslib.Circuits.Arithmetic

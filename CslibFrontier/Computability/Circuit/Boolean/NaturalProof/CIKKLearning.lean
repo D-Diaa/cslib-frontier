@@ -21,6 +21,7 @@ import CslibFrontier.Computability.Circuit.Boolean.AC0
 import CslibFrontier.Computability.Circuit.Boolean.NaturalProof.ConstDepth
 import CslibFrontier.Computability.Circuit.Boolean.Razborov.Useful
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
+import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Log
 import CslibFrontier.MachineLearning.UniformLearning.CIKK.Complexity
 import CslibFrontier.MachineLearning.UniformLearning.CIKK.DenseTest
 import CslibFrontier.MachineLearning.UniformLearning.CIKK.PPoly
@@ -35,7 +36,11 @@ This module proves asymptotic query-count and De Morgan hypothesis-size bounds (
 `cikkLearner` from arbitrary `P/poly`-natural properties
 (`Cslib.Circuits.Boolean.NaturalProof.IsNatural PPoly C`), closing the asymptotic
 parameter-selection step on top of `CIKK.DenseTest`, `CIKK.PPoly`, `NaturalProof.ConstDepth`, and
-`Razborov.Useful`. Turing-machine running time and proper learning are not formalized here.
+`Razborov.Useful`. Turing-machine running time (`IsOraclePPTOn`) and odd primes `p` remain open on
+[#798](https://github.com/cslib-community/cslib-frontier/issues/798), and the abstract
+property-to-learner form of Theorem 5.1 remains open on
+[#4635](https://github.com/cslib-community/cslib-frontier/issues/4635). Proper learning is not
+formalized here.
 
 Reusing the repository's canonical `Cslib.MachineLearning.UniformLearning.cikkLearner`,
 `learns_cikkLearner_of_hom`, `learns_cikkLearner_of_lt_complexity`,
@@ -51,8 +56,7 @@ both usefulness regimes:
      polynomially bounded inverse error `1 / invErr n` and confidence `1 - 1 / invConf n`, making
      at most `2 ^ ⌊n ^ ε⌋₊` membership queries and outputting De Morgan hypotheses of circuit
      complexity at most `2 ^ ⌊n ^ ε⌋₊` for every `ε > 0`
-     (`exists_subexp_cikkLearner_constDepth_of_isNatural`, specialized to `AC⁰[2]` in
-     `exists_subexp_cikkLearner_ac0Mod_two_of_isNatural`).
+     (`exists_subexp_cikkLearner_constDepth_of_isNatural`).
    - For fan-in-two De Morgan circuits (`P/poly`), any `P/poly`-natural property useful against
      `PPoly` yields the same subexponential `2 ^ ⌊n ^ ε⌋₊` query-count and De Morgan
      hypothesis-size bounds for `cikkLearner` on size-`s n` De Morgan circuits
@@ -77,27 +81,28 @@ both usefulness regimes:
 **Scope and labels.** As in `CIKK.Learner`, `CIKK.DenseTest`, `CIKK.PPoly`, and `CIKK.AC0Mod`,
 these theorems certify accuracy (`.Learns`), query count (`QueryLearner.QueriesAtMost`), and De
 Morgan circuit size of every output hypothesis (`Cslib.Circuits.complexity`), not Turing-machine
-running time or proper learning. In these proofs, `QueriesAtMost` holds for `cikkLearner` with any
-truth-table test (depending only on the parameter schedule), and output hypothesis circuit size
-uses only `P/poly` constructivity of `D`, while largeness and usefulness drive the `.Learns`
-accuracy guarantee of `cikkLearner`.
+running time or proper learning (gaps tracked on
+[#798](https://github.com/cslib-community/cslib-frontier/issues/798) and
+[#4635](https://github.com/cslib-community/cslib-frontier/issues/4635)). In these proofs,
+`QueriesAtMost` holds for `cikkLearner` with any truth-table test (depending only on the parameter
+schedule), and output hypothesis circuit size uses only `P/poly` constructivity of `D`, while
+largeness and usefulness drive the `.Learns` accuracy guarantee of `cikkLearner`.
 
 ## Main results
 
 * `Cslib.Circuits.Boolean.NaturalProof.exists_subexp_cikkLearner_constDepth_of_isNatural`:
   subexponential query-count and De Morgan hypothesis-size analysis of `cikkLearner` (a step of
-  CIKK Theorem 5.1; no running-time bound) for any constant-depth basis extending `AC⁰[2]`.
-* `Cslib.Circuits.Boolean.NaturalProof.exists_subexp_cikkLearner_ac0Mod_two_of_isNatural`:
-  specialization to `AC⁰[2]` (`AC0Mod 2`).
+  CIKK Theorem 5.1; no running-time bound; tracked on `#798` and `#4635`) for any constant-depth
+  basis extending `AC⁰[2]`.
 * `Cslib.Circuits.Boolean.NaturalProof.exists_quasipoly_cikkLearner_constDepth_of_isNatural`:
   quasipolynomial query-count and De Morgan hypothesis-size analysis of `cikkLearner` (a step of
-  CIKK Theorem 5.1; no running-time bound) from depth-parametric subexponential usefulness against
-  a constant-depth basis extending `AC⁰[2]`.
+  CIKK Theorem 5.1; no running-time bound; tracked on `#798` and `#4635`) from depth-parametric
+  subexponential usefulness against a constant-depth basis extending `AC⁰[2]`.
 * `Cslib.Circuits.Boolean.NaturalProof.exists_subexp_cikkLearner_PPoly_of_isNatural`,
   `Cslib.Circuits.Boolean.NaturalProof.exists_quasipoly_cikkLearner_PPoly_of_isNatural`:
   subexponential and quasipolynomial query-count and De Morgan hypothesis-size analysis of
-  `cikkLearner` (a step of CIKK Theorem 5.1; no running-time bound) for fan-in-two De Morgan
-  circuits (`P/poly`) under polynomial and subexponential usefulness.
+  `cikkLearner` (a step of CIKK Theorem 5.1; no running-time bound; tracked on `#798` and `#4635`)
+  for fan-in-two De Morgan circuits (`P/poly`) under polynomial and subexponential usefulness.
 * `Cslib.Circuits.Boolean.NaturalProof.subexpUseful_AC0Mod_two_rankProperty`: unconditional
   depth-parametric subexponential usefulness of `Razborov.rankProperty sliceLevel` against
   `AC⁰[2]`.
@@ -129,72 +134,25 @@ private theorem two_pow_clog_le_two_mul {m : ℕ} (hm : 1 ≤ m) :
     rw [hk, pow_succ']
     omega
 
-theorem one_div_two_pow_clog_le {m : ℕ} (hm : 1 ≤ m) :
+private theorem one_div_two_pow_clog_le {m : ℕ} (hm : 1 ≤ m) :
     (1 : ℝ) / (2 : ℝ) ^ Nat.clog 2 m ≤ 1 / (m : ℝ) := by
   have hle : (m : ℝ) ≤ (2 : ℝ) ^ Nat.clog 2 m := by
     exact_mod_cast Nat.le_pow_clog (by norm_num : 1 < 2) m
   have hm_pos : (0 : ℝ) < (m : ℝ) := by exact_mod_cast hm
   exact one_div_le_one_div_of_le hm_pos hle
 
-private theorem clog_le_log_add_one (m : ℕ) : Nat.clog 2 m ≤ Nat.log 2 m + 1 :=
-  Nat.clog_le_of_le_pow (Nat.lt_pow_succ_log_self (by norm_num) m).le
-
-private theorem log_mul_le (a b : ℕ) : Nat.log 2 (a * b) ≤ Nat.log 2 a + Nat.log 2 b + 1 := by
-  rcases Nat.eq_zero_or_pos a with rfl | ha
-  · simp
-  rcases Nat.eq_zero_or_pos b with rfl | hb
-  · simp
-  refine Nat.le_of_lt_succ ((Nat.log_lt_iff_lt_pow (by norm_num) (Nat.mul_pos ha hb).ne').2 ?_)
-  rw [Nat.succ_eq_add_one,
-    show Nat.log 2 a + Nat.log 2 b + 1 + 1 = (Nat.log 2 a + 1) + (Nat.log 2 b + 1) by omega,
-    Nat.pow_add]
-  exact Nat.mul_lt_mul'' (Nat.lt_pow_succ_log_self (by norm_num) a)
-    (Nat.lt_pow_succ_log_self (by norm_num) b)
-
-private theorem log_pow_le (m d : ℕ) : Nat.log 2 (m ^ d) ≤ d * (Nat.log 2 m + 1) := by
-  rcases Nat.eq_zero_or_pos d with rfl | hd
-  · simp
-  rcases Nat.eq_zero_or_pos m with rfl | hm
-  · rw [Nat.zero_pow (by omega)]
-    simp
-  have hlt : m ^ d < 2 ^ (d * (Nat.log 2 m + 1)) := by
-    have hm' : m < 2 ^ (Nat.log 2 m + 1) := Nat.lt_pow_succ_log_self (by norm_num) m
-    calc m ^ d < (2 ^ (Nat.log 2 m + 1)) ^ d := Nat.pow_lt_pow_left hm' (by omega)
-      _ = 2 ^ (d * (Nat.log 2 m + 1)) := by rw [← Nat.pow_mul, mul_comm]
-  have hlog : Nat.log 2 (m ^ d) < d * (Nat.log 2 m + 1) :=
-    (Nat.log_lt_iff_lt_pow (by norm_num) (Nat.pow_pos hm).ne').2 hlt
-  omega
-
-theorem clog_poly_le {f : ℕ → ℕ} (hf : PolynomiallyBounded f) :
+private theorem clog_poly_le {f : ℕ → ℕ} (hf : PolynomiallyBounded f) :
     ∃ C : ℕ, ∀ n : ℕ, Nat.clog 2 (f n) ≤ C * (Nat.log 2 (n + 2) + 1) := by
-  obtain ⟨A, d, hAd⟩ := polynomiallyBounded_iff_le.1 hf
-  refine ⟨Nat.log 2 A + 2 + d, fun n => ?_⟩
-  have h1 : Nat.clog 2 (f n) ≤ Nat.log 2 (f n) + 1 := clog_le_log_add_one (f n)
-  have h2 : Nat.log 2 (f n) ≤ Nat.log 2 (A * (n + 1) ^ d) := Nat.log_mono_right (hAd n)
-  have h3 := log_mul_le A ((n + 1) ^ d)
-  have h4 := log_pow_le (n + 1) d
-  have h5 : Nat.log 2 (n + 1) ≤ Nat.log 2 (n + 2) := Nat.log_mono_right (by omega)
-  have hconst : Nat.log 2 A + 2 ≤ (Nat.log 2 A + 2) * (Nat.log 2 (n + 2) + 1) :=
-    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
-  have hd : d * (Nat.log 2 (n + 1) + 1) ≤ d * (Nat.log 2 (n + 2) + 1) :=
-    Nat.mul_le_mul_left d (by omega)
-  calc Nat.clog 2 (f n)
-      ≤ (Nat.log 2 A + 2) + d * (Nat.log 2 (n + 1) + 1) := by omega
-    _ ≤ (Nat.log 2 A + 2) * (Nat.log 2 (n + 2) + 1) + d * (Nat.log 2 (n + 2) + 1) :=
-        Nat.add_le_add hconst hd
-    _ = (Nat.log 2 A + 2 + d) * (Nat.log 2 (n + 2) + 1) := by ring
-
-theorem polynomiallyBounded_two_pow_clog {f : ℕ → ℕ} (hf : PolynomiallyBounded f)
-    (hpos : ∀ n, 1 ≤ f n) : PolynomiallyBounded fun n => 2 ^ Nat.clog 2 (f n) :=
-  (show PolynomiallyBounded fun n => 2 * f n by fun_prop).mono_of_le
-    fun n => two_pow_clog_le_two_mul (hpos n)
+  obtain ⟨C, hC⟩ := hf.exists_clog_le_mul_log
+  exact ⟨C, fun n => (hC n).trans (Nat.mul_le_mul_left C
+    (Nat.add_le_add_right (Nat.log_mono_right (by omega)) 1))⟩
 
 /-! ### Shared CIKK query, hypothesis, and density-gap helpers -/
 
 /-- Advantage exponent `g(ℓ) = (a₀ + 1) * ℓ + 1` matching largeness exponent `a₀`. -/
-@[expose] def natGap (a₀ ℓ : ℕ) : ℕ := (a₀ + 1) * ℓ + 1
+private def natGap (a₀ ℓ : ℕ) : ℕ := (a₀ + 1) * ℓ + 1
 
-theorem natGap_density {a₀ ℓ : ℕ} {D : Set (BooleanFunction ℓ)}
+private theorem natGap_density {a₀ ℓ : ℕ} {D : Set (BooleanFunction ℓ)}
     (hlarge : 2 ^ 2 ^ ℓ ≤ 2 ^ (a₀ * ℓ) * D.ncard) :
     2 ^ 2 ^ ℓ * 2 ^ (ℓ + 1) ≤ 2 ^ natGap a₀ ℓ * D.ncard := by
   calc 2 ^ 2 ^ ℓ * 2 ^ (ℓ + 1)
@@ -205,7 +163,7 @@ theorem natGap_density {a₀ ℓ : ℕ} {D : Set (BooleanFunction ℓ)}
         congr 2
         ring
 
-theorem queriesAtMost_cikkLearner_of_natGap (n ℓ e h a₀ : ℕ)
+private theorem queriesAtMost_cikkLearner_of_natGap (n ℓ e h a₀ : ℕ)
     (test : BitString (2 ^ ℓ) → Bool) :
     (cikkLearner n ℓ e (natGap a₀ ℓ) h test).QueriesAtMost
       (2 ^ ((10 * a₀ + 12) * ℓ + 6 * e + h + 69)) := by
@@ -220,7 +178,7 @@ theorem queriesAtMost_cikkLearner_of_natGap (n ℓ e h a₀ : ℕ)
         congr 1
         ring
 
-theorem complexity_eval_cikkLearner_of_natGap {n ℓ e h a₀ b₀ : ℕ}
+private theorem complexity_eval_cikkLearner_of_natGap {n ℓ e h a₀ b₀ : ℕ}
     {test : BitString (2 ^ ℓ) → Bool}
     (htest : complexity interpretation (single test) ≤ 2 ^ (b₀ * ℓ))
     (f : BooleanFunction n) (ω) :
@@ -243,7 +201,7 @@ theorem complexity_eval_cikkLearner_of_natGap {n ℓ e h a₀ b₀ : ℕ}
         ring
 
 /-- Closed-form polynomial upper bound on `cikkK (Nat.clog 2 (invErr n)) (natGap a₀ ℓ)`. -/
-theorem cikkK_clog_natGap_le {invErr : ℕ → ℕ} (hErrPos : ∀ n, 1 ≤ invErr n)
+private theorem cikkK_clog_natGap_le {invErr : ℕ → ℕ} (hErrPos : ∀ n, 1 ≤ invErr n)
     (a₀ n ℓ : ℕ) :
     cikkK (Nat.clog 2 (invErr n)) (natGap a₀ ℓ) ≤
       2 ^ 11 * invErr n * (6 * (a₀ + 1) * ℓ + 6 * invErr n + 42) := by
@@ -377,7 +335,7 @@ private theorem nonempty_constDepth_of_hom {σ : Signature} {I : Interpretation 
 
 /-- Comparing a polynomial `A * (n + 2) ^ d` with `(2 : ℝ) ^ ((ℓ n : ℝ) ^ γ)` where
 `ℓ n = (Nat.log 2 (n + 2) + 1) ^ K₀` and `2 ≤ K₀ * γ`. -/
-theorem eventually_poly_le_two_rpow_polylog {S : ℕ → ℕ} (hS : PolynomiallyBounded S)
+private theorem eventually_poly_le_two_rpow_polylog {S : ℕ → ℕ} (hS : PolynomiallyBounded S)
     {γ : ℝ} (hγ : 0 < γ) :
     ∀ᶠ n in atTop,
       (S n : ℝ) ≤ (2 : ℝ) ^ ((((Nat.log 2 (n + 2) + 1) ^ (⌈2 / γ⌉₊) : ℕ) : ℝ) ^ γ) := by
@@ -648,7 +606,8 @@ private theorem exists_quasipoly_cikkLearner_of_isNatural_aux
     (one_div_two_pow_clog_le (hConfPos n)), (hK n).1, (hK n).2⟩
 
 /-- **Query and hypothesis-size analysis of `cikkLearner` for `ConstDepth I` (subexponential
-regime, a step of [CarmosinoImpagliazzoKabanetsKolokolova2016, Theorem 5.1, p. 10:19])**:
+regime, a step of [CarmosinoImpagliazzoKabanetsKolokolova2016, Theorem 5.1, p. 10:19]; machine
+running time and abstract Theorem 5.1 remain open on `#798` and `#4635`)**:
 certifies accuracy (`.Learns`), query count (`QueriesAtMost`), and De Morgan hypothesis circuit
 size (`complexity`), not Turing-machine running time or proper learning. Let `(σ, I)` be any
 constant-depth Boolean basis containing `AC⁰[2]` via `φ` (such as `AC⁰[2]`, `AC⁰[2q]`, or `TC⁰`),
@@ -694,37 +653,9 @@ theorem exists_subexp_cikkLearner_constDepth_of_isNatural {σ : Signature}
   exact learns_cikkLearner_of_hom φ d (s n) _ _ _ (natGap_density hlarge)
     (fun G hGd hGs F hFD => huse G hGd (hGs.trans (hSL₀_le n)) F (hDC _ hFD))
 
-/-- **Subexponential query and hypothesis-size analysis of `cikkLearner` for `AC⁰[2]`** (`AC0Mod 2`,
-a step of CIKK Theorem 5.1; no running-time bound), specializing
-`exists_subexp_cikkLearner_constDepth_of_isNatural` to `φ = Signature.Hom.id _`. -/
-theorem exists_subexp_cikkLearner_ac0Mod_two_of_isNatural
-    {C : ∀ n, Set (BooleanFunction n)}
-    (hNat : IsNatural PPoly C) (hUse : IsUseful (AC0Mod 2) C)
-    (d : ℕ) {s invErr invConf : ℕ → ℕ}
-    (hs : PolynomiallyBounded s)
-    (hErr : PolynomiallyBounded invErr) (hErrPos : ∀ n, 1 ≤ invErr n)
-    (hConf : PolynomiallyBounded invConf) (hConfPos : ∀ n, 1 ≤ invConf n)
-    {ε : ℝ} (hε : 0 < ε) :
-    ∃ (D : ∀ ℓ, Set (BooleanFunction ℓ)) (ℓ g e h : ℕ → ℕ),
-      (∀ m, D m ⊆ C m) ∧
-      ∀ᶠ n in atTop,
-        (cikkLearner n (ℓ n) (e n) (g n) (h n) (truthTableTest (D (ℓ n)))).Learns
-          (cikkSeed n (ℓ n) (e n) (g n) (h n))
-          {f | ∃ Cn : Circuit Unbounded.extSignature n 1,
-            Cn.Computes (Unbounded.extInterpretation (modGate 2)) (single f) ∧
-              Cn.depth ≤ d ∧ Cn.size ≤ s n}
-          (1 / (invErr n : ℝ)) (1 / (invConf n : ℝ)) ∧
-        (cikkLearner n (ℓ n) (e n) (g n) (h n) (truthTableTest (D (ℓ n)))).QueriesAtMost
-          (2 ^ ⌊(n : ℝ) ^ ε⌋₊) ∧
-        ∀ (f : BooleanFunction n) (ω),
-          complexity interpretation (single
-            ((cikkLearner n (ℓ n) (e n) (g n) (h n) (truthTableTest (D (ℓ n))) ω).eval f)) ≤
-            2 ^ ⌊(n : ℝ) ^ ε⌋₊ :=
-  exists_subexp_cikkLearner_constDepth_of_isNatural (Signature.Hom.id _) hNat hUse d hs hErr
-    hErrPos hConf hConfPos hε
-
 /-- **Query and hypothesis-size analysis of `cikkLearner` for `ConstDepth I` (quasipolynomial
-regime, a step of [CarmosinoImpagliazzoKabanetsKolokolova2016, Theorem 5.1, p. 10:19])**:
+regime, a step of [CarmosinoImpagliazzoKabanetsKolokolova2016, Theorem 5.1, p. 10:19]; machine
+running time and abstract Theorem 5.1 remain open on `#798` and `#4635`)**:
 certifies accuracy (`.Learns`), query count (`QueriesAtMost`), and De Morgan hypothesis circuit
 size (`complexity`), not Turing-machine running time or proper learning. If a `P/poly`-natural
 property `C` further has depth-parametric subexponential usefulness against `σ`-circuits
@@ -774,7 +705,8 @@ theorem exists_quasipoly_cikkLearner_constDepth_of_isNatural {σ : Signature}
 /-! ### Query and hypothesis-size analysis of `cikkLearner` for `P/poly` -/
 
 /-- **Query and hypothesis-size analysis of `cikkLearner` for `P/poly` (subexponential regime, a
-step of [CarmosinoImpagliazzoKabanetsKolokolova2016, Theorem 5.1, p. 10:19])**: certifies
+step of [CarmosinoImpagliazzoKabanetsKolokolova2016, Theorem 5.1, p. 10:19]; machine running time
+and abstract Theorem 5.1 remain open on `#798` and `#4635`)**: certifies
 accuracy (`.Learns`), query count (`QueriesAtMost`), and De Morgan hypothesis circuit size
 (`complexity`), not Turing-machine running time. If a `P/poly`-natural property `C` is useful
 against `PPoly`, then for every polynomially bounded target size `s`, inverse error `invErr`,
@@ -821,7 +753,8 @@ theorem exists_subexp_cikkLearner_PPoly_of_isNatural
     (fun F hFD => hP_le.trans_lt (huse F (hDC _ hFD)))
 
 /-- **Query and hypothesis-size analysis of `cikkLearner` for `P/poly` (quasipolynomial regime, a
-step of [CarmosinoImpagliazzoKabanetsKolokolova2016, Theorem 5.1, p. 10:19])**: certifies
+step of [CarmosinoImpagliazzoKabanetsKolokolova2016, Theorem 5.1, p. 10:19]; machine running time
+and abstract Theorem 5.1 remain open on `#798` and `#4635`)**: certifies
 accuracy (`.Learns`), query count (`QueriesAtMost`), and De Morgan hypothesis circuit size
 (`complexity`), not Turing-machine running time. If a `P/poly`-natural property `C` rules out De
 Morgan circuits of subexponential size `2 ^ (ℓ ^ γ)` (`γ > 0`), then `cikkLearner` learns

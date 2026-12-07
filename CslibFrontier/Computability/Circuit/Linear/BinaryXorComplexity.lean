@@ -84,10 +84,6 @@ private theorem card_multiaryGates_gate_of_le {σ : Signature} {n g : ℕ}
     simp only [Finset.mem_map, Fin.castSuccEmb_apply, Fin.castSucc_ne_last, and_false,
       exists_false, not_false_eq_true]), Finset.card_map]
 
-/-- Inner product of a standard basis vector `Pi.single i 1` with `x` over `ZMod 2`. -/
-theorem single_dotProduct_eq {n : ℕ} (i : Fin n) (x : Fin n → ZMod 2) :
-    Pi.single i (1 : ZMod 2) ⬝ᵥ x = x i := by rw [dotProduct_comm, dotProduct_single, mul_one]
-
 /-! ### Section 1: Pure Binary XOR Chains over `ZMod 2` -/
 
 /-- A straight-line sequence of `s` pure 2-input XOR gates on `n` binary inputs. -/
@@ -166,7 +162,7 @@ private theorem trace_toProgram {n s : ℕ} (c : XorChain n s) (x : Fin n → ZM
     c.toProgram.trace (affineInterpretation (ZMod 2)) x w = c.wireVec w ⬝ᵥ x := by
   induction c with
   | empty => cases w with
-    | input i => rw [toProgram, Program.trace_input, wireVec, single_dotProduct_eq]
+    | input i => rw [toProgram, Program.trace_input, wireVec, single_dotProduct, one_mul]
     | gate k => exact k.elim0
   | xor prev lhs rhs ih =>
     refine Wire.lastCases ?_ (fun w' => by
@@ -207,26 +203,6 @@ theorem wireVec_append {n k s₁ s₂ : ℕ} (c₁ : XorChain n s₁) (feed : Fi
           | gate g => simp only [Wire.castSucc, Program.appendedWire, Wire.gate.injEq, Fin.ext_iff,
               Fin.val_castSucc, Fin.val_natAdd],
         append, wireVec_xor_castSucc, wireVec_xor_castSucc]; exact ih w'
-/-- Prefix of an `XorChain` retaining only its first `t ≤ s` gates. -/
-def take : ∀ {n s : ℕ}, XorChain n s → (t : ℕ) → t ≤ s → XorChain n t
-  | _, 0, .empty, t, ht => (Nat.le_zero.mp ht).symm ▸ .empty
-  | _, s + 1, .xor prev lhs rhs, t, ht =>
-      if hEq : t = s + 1 then hEq ▸ prev.xor lhs rhs else prev.take t (by omega)
-/-- Evaluating any gate `k : Fin t` on a prefix `c.take t ht` matches gate `k` in `c`. -/
-theorem wireVec_take_gate {n s t : ℕ} (c : XorChain n s) (ht : t ≤ s) (k : Fin t) :
-    (c.take t ht).wireVec (.gate k) = c.wireVec (.gate ⟨k.val, lt_of_lt_of_le k.isLt ht⟩) := by
-  induction c with
-  | empty => have ht0 : t = 0 := Nat.le_zero.mp ht; subst ht0; exact k.elim0
-  | @xor s prev lhs rhs ih =>
-    by_cases hEq : t = s + 1
-    · subst hEq; rw [show (prev.xor lhs rhs).take (s + 1) ht = prev.xor lhs rhs by
-        rw [take]; simp only [↓reduceDIte]]
-    · have hle : t ≤ s := by omega
-      rw [show (prev.xor lhs rhs).take t ht = prev.take t hle by
-        rw [take]; simp only [hEq, ↓reduceDIte], ih hle,
-        show Wire.gate (⟨k.val, lt_of_lt_of_le k.isLt ht⟩ : Fin (s + 1)) =
-          (Wire.gate ⟨k.val, lt_of_lt_of_le k.isLt hle⟩ : Wire n s).castSucc from
-            congrArg Wire.gate (Fin.ext rfl), wireVec_xor_castSucc]
 
 private def NovelProj {n s : ℕ} (iStar : Fin (n + 1)) (c : XorChain (n + 1) s) (k : Fin s) : Prop :=
   let π := fun v : Fin (n + 1) → ZMod 2 => fun j : Fin n => v (iStar.succAbove j)
@@ -1034,7 +1010,7 @@ private theorem computes_transpose_of_reverse_trace {m n s g : ℕ}
       Finset.sum_image (fun _ _ _ _ h => Wire.gate.inj h)]
     congr 1
     exact Finset.sum_congr rfl fun j _ => by
-      simp only [z, XorChain.wireVec_input, single_dotProduct_eq]
+      simp only [z, XorChain.wireVec_input, single_dotProduct, one_mul]
   have hsum2 : ∑ v : Wire n s, q v * z v =
       (∑ i : Fin m, y i * (M *ᵥ x) i) + ∑ t : Fin s, q (.gate t) * z (.gate t) := by
     calc ∑ v : Wire n s, q v * z v
@@ -1044,7 +1020,6 @@ private theorem computes_transpose_of_reverse_trace {m n s g : ℕ}
           rw [← Finset.sum_add_distrib]
           exact Finset.sum_congr rfl fun v _ => by
             rw [show q v = _ from hspec y v, add_mul]
-            rfl
       _ = (∑ i : Fin m, y i * (M *ᵥ x) i) +
           ∑ e : Bool × Fin s, q (.gate e.2) * z (ch.gateArg e.1 e.2) := by
           congr 1
@@ -1090,6 +1065,11 @@ private theorem xorChainComplexity_transpose_le {m n : ℕ} (M : Matrix (Fin m) 
     Finset.univ.filter fun p : Bool × Fin s => ch.gateArg p.1 p.2 = v
   let deg (v : Wire n s) : ℕ := (outSet v).card + (argSet v).card
   obtain ⟨g, p, rep, hfan, hmult, hspec⟩ := exists_transpose_program ch ω
+  change p.multiaryGates.card = ∑ v : Wire n s, (deg v - 1) at hmult
+  change ∀ (y : Fin m → ZMod 2) (v : Wire n s),
+    p.trace (affineInterpretation (ZMod 2)) y (rep v) =
+      (∑ i ∈ outSet v, y i.val) +
+      ∑ e ∈ argSet v, p.trace (affineInterpretation (ZMod 2)) y (rep (.gate e.2)) at hspec
   let cT : Circuit (affineSignature (ZMod 2)) m n := ⟨p, fun j => rep (.input j)⟩
   have hcompT : cT.Computes (affineInterpretation (ZMod 2)) fun y => Mᵀ *ᵥ y :=
     computes_transpose_of_reverse_trace ch ω hω p rep hspec
@@ -1150,6 +1130,7 @@ private theorem xorChainComplexity_transpose_le {m n : ℕ} (M : Matrix (Fin m) 
     rfl
   have hpos_ge : s + nonzeroColCount M ≤ (Finset.univ.filter fun v : Wire n s => 1 ≤ deg v).card :=
     hGI_card.trans_le (Finset.card_le_card (Finset.union_subset hG hI))
+  change xorChainComplexity Mᵀ + nonzeroColCount M ≤ s + nonzeroRowCount M
   omega
 
 /-- **Exact transposition duality over `ZMod 2`:** for every `m × n` binary matrix `M`,

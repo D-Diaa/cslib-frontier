@@ -20,7 +20,7 @@ Concrete checks exercising `orderOf_mem_sl2GF4`, `exists_commutator_eq_sl2GF4`,
 
 namespace CslibFrontierTests.Computability.Circuit.Boolean.SL2F4OreCommutator
 
-open Cslib.Circuits.Boolean Cslib.Circuits.Boolean.SL2F4
+open Cslib Cslib.BranchingPrograms Cslib.Circuits.Boolean Cslib.Circuits.Boolean.SL2F4
 
 /-- Concrete involution `T₀ = !![1, 1; 0, 1]` in `SL₂(𝔽₄)` has order `2`, is a commutator
 (Ore's theorem), is NOT a self-conjugate commutator, admits a length-`4` positive-literal `AND₂`
@@ -34,8 +34,8 @@ example :
         P.toList.length = 4 ∧ (∀ I ∈ P.toList, I.select false = 1) ∧
         P.Computes t0 (fun x => x 0 && x 1)) ∧
       ¬ (∃ P : MonoidProgram (Fin 2) Bool GF4.SL2,
-        P.toList.length ≤ 5 ∧ (∀ I ∈ P.toList, I.select false = 1) ∧
-        (∀ I ∈ P.toList, (I.select true) ^ 2 = 1) ∧
+        P.toList.length ≤ 5 ∧
+        (∀ I ∈ P.toList, I.select false = 1 ∧ (I.select true) ^ 2 = 1) ∧
         P.Computes t0 (fun x => x 0 && x 1)) := by
   intro t0
   have ht0 : orderOf t0 = 2 := by

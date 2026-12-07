@@ -8,39 +8,79 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.RankCondenser
+import Mathlib.Algebra.Polynomial.Degree.Lemmas
 import Mathlib.Data.ZMod.Basic
 import Mathlib.FieldTheory.Finite.Basic
+import Mathlib.FieldTheory.RatFunc.AsPolynomial
+import Mathlib.LinearAlgebra.LinearIndependent.Defs
 
 /-!
 # Tests for Folded Wronskian Lossless Rank Condensers
 
 Concrete checks in characteristic zero (`ℚ`) and positive characteristic (`ZMod 5`) exercising
-`foldedWronskianMatrix`, `isLosslessRankCondenser_foldedWronskianMatrix`,
+`foldedWronskianMatrix`, `foldedWronskianPolyMatrix`, `det_foldedWronskianPolyMatrix_ne_zero`,
+`isLosslessRankCondenser_foldedWronskianMatrix`, `span_eval_foldedWronskian_eq`,
 `injective_two_pow_of_charZero`, and `exists_injective_pow_of_finite`.
 -/
 
 namespace CslibFrontierTests.Computability.Circuit.Arithmetic.HittingSet.RankCondenser
 
 open Cslib.Circuits.Arithmetic
+open scoped Polynomial
 
 /-- Over `ℚ` (`CharZero`), `ω = 2` yields a lossless rank condenser `foldedWronskianMatrix 2 3 4`
 for all subspaces of dimension at most `3`. -/
 example : IsLosslessRankCondenser (foldedWronskianMatrix (2 : ℚ) 3 4) :=
   isLosslessRankCondenser_foldedWronskianMatrix (injective_two_pow_of_charZero 4)
 
-local instance : Fact (Nat.Prime 5) := ⟨by decide⟩
-
 /-- Over `ZMod 5` (characteristic `5`, `N = 4 < 5`), there exists `ω : ZMod 5` whose folded
 Wronskian matrix `foldedWronskianMatrix ω 2 4` is a lossless rank condenser. -/
 example : ∃ ω : ZMod 5, IsLosslessRankCondenser (foldedWronskianMatrix ω 2 4) := by
+  haveI : Fact (Nat.Prime 5) := ⟨by decide⟩
   obtain ⟨ω, hω⟩ := exists_injective_pow_of_finite (F := ZMod 5) (N := 4) (by decide)
   exact ⟨ω, isLosslessRankCondenser_foldedWronskianMatrix hω⟩
 
 /-- Concrete evaluation of `foldedWronskianMatrix (2 : ℚ) 2 3` at entry `(1, 2)`:
 `(2 ^ 1 * X) ^ 2 = 4 * X ^ 2`. -/
-example :
-    foldedWronskianMatrix (2 : ℚ) 2 3 1 2 = Polynomial.C 4 * Polynomial.X ^ 2 := by
-  simp only [foldedWronskianMatrix, Matrix.of_apply, Fin.val_one, Fin.val_two, ← Polynomial.C_pow]
+example : foldedWronskianMatrix (2 : ℚ) 2 3 1 2 = Polynomial.C 4 * Polynomial.X ^ 2 := by
+  simp only [foldedWronskianMatrix, Matrix.of_apply, Fin.val_one, Fin.val_two]
   norm_num
+
+/-- Non-vanishing folded Wronskian determinant for the linearly independent family `(1, X)` over
+`ℚ`. -/
+example : (foldedWronskianPolyMatrix (2 : ℚ) ![1, Polynomial.X]).det ≠ 0 := by
+  have hli : LinearIndependent ℚ (![1, Polynomial.X] : Fin 2 → ℚ[X]) := by
+    rw [Fintype.linearIndependent_iff]
+    intro g hg i
+    have h0 := congrArg (fun p : ℚ[X] => p.coeff 0) hg
+    have h1 := congrArg (fun p : ℚ[X] => p.coeff 1) hg
+    simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one, Polynomial.coeff_add,
+      Polynomial.coeff_smul, smul_eq_mul, Polynomial.coeff_one_zero, Polynomial.coeff_X_zero,
+      Polynomial.coeff_X_one, Polynomial.coeff_zero, mul_one, mul_zero, add_zero, zero_add] at h0 h1
+    fin_cases i
+    · exact h0
+    · simpa [Polynomial.coeff_one] using h1
+  refine det_foldedWronskianPolyMatrix_ne_zero (N := 2) (injective_two_pow_of_charZero 2) hli ?_
+  intro k
+  fin_cases k <;> simp
+
+/-- Span preservation under transcendental folded-Wronskian evaluations in `RatFunc ℚ`. -/
+example :
+    let P : Fin 2 → ℚ[X] := ![1, Polynomial.X]
+    Submodule.span (RatFunc ℚ) (Set.range fun j : Fin 2 =>
+        fun a : Fin 2 => Polynomial.eval₂ RatFunc.C (RatFunc.C ((2 : ℚ) ^ (j : ℕ)) * RatFunc.X)
+          (P a)) =
+      Submodule.span (RatFunc ℚ)
+        (Set.range fun e : ℕ => fun a : Fin 2 => RatFunc.C ((P a).coeff e)) := by
+  intro P
+  refine span_eval_foldedWronskian_eq (K := RatFunc ℚ) RatFunc.C (t := RatFunc.X) ?_
+    (r := 2) (N := 2) (by decide) (injective_two_pow_of_charZero 2) P ?_
+  · intro p hp hev
+    have haev : p.aeval (RatFunc.X : RatFunc ℚ) = 0 := by
+      simpa [Polynomial.aeval_def, RatFunc.algebraMap_eq_C] using hev
+    rw [RatFunc.aeval_X_left_eq_algebraMap] at haev
+    exact hp (RatFunc.algebraMap_injective ℚ (haev.trans (map_zero _).symm))
+  · intro a
+    fin_cases a <;> simp [P]
 
 end CslibFrontierTests.Computability.Circuit.Arithmetic.HittingSet.RankCondenser

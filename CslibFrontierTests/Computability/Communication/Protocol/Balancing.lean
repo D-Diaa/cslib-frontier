@@ -13,35 +13,42 @@ import CslibFrontier.Computability.Communication.Protocol.Balancing
 # Tests for Protocol Tree Balancing and Depth-vs-Leaf-Count Equivalence
 
 Concrete checks exercising `Protocol.exists_balanced` and
-`ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount`.
+`Protocol.ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount`.
 -/
 
 namespace CslibFrontierTests.Computability.Communication.Protocol.Balancing
 
 open Cslib Cslib.Communication
 
-private def sampleProtocol : Protocol Bool Bool (Fin 3) :=
-  .alice id (.output 0) (.bob id (.output 1) (.output 2))
-
-example : sampleProtocol.leafCount = 3 ∧ sampleProtocol.depth = 2 := ⟨rfl, rfl⟩
-
-example : ∃ p' : Protocol Bool Bool (Fin 3),
-    (∀ x y, p'.run x y = sampleProtocol.run x y) ∧
-    (p'.leafCount : ℝ) ≤ (sampleProtocol.leafCount : ℝ) ^ (1 + (1 : ℝ)) ∧
-    (p'.depth : ℝ) ≤ 2 + 3 * 2 * Real.log (sampleProtocol.leafCount : ℝ) :=
-  sampleProtocol.exists_balanced le_rfl zero_lt_one (by norm_num)
-
-/-- Concrete instantiation of `ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount` on the
-equality relation of `sampleProtocol`. -/
 example :
+    let sampleProtocol : Protocol Bool Bool (Fin 3) :=
+      .alice id (.output 0) (.bob id (.output 1) (.output 2))
+    sampleProtocol.leafCount = 3 ∧ sampleProtocol.depth = 2 :=
+  ⟨rfl, rfl⟩
+
+example :
+    let sampleProtocol : Protocol Bool Bool (Fin 3) :=
+      .alice id (.output 0) (.bob id (.output 1) (.output 2))
+    ∃ p' : Protocol Bool Bool (Fin 3),
+      (∀ x y, p'.run x y = sampleProtocol.run x y) ∧
+      (p'.leafCount : ℝ) ≤ (sampleProtocol.leafCount : ℝ) ^ (1 + (1 : ℝ)) ∧
+      (p'.depth : ℝ) ≤ 2 + 3 * 2 * Real.log (sampleProtocol.leafCount : ℝ) :=
+  (Protocol.alice id (.output 0) (.bob id (.output 1) (.output 2))).exists_balanced
+    le_rfl zero_lt_one (by norm_num)
+
+/-- Concrete instantiation of `Protocol.ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount` on
+the equality relation of a 3-leaf protocol. -/
+example :
+    let sampleProtocol : Protocol Bool Bool (Fin 3) :=
+      .alice id (.output 0) (.bob id (.output 1) (.output 2))
     let R : Bool → Bool → Fin 3 → Prop := fun x y z => sampleProtocol.run x y = z
-    (ecomplexity R Set.univ Set.univ).toNat ≤
-      2 + 6 * Real.log ((minLeafCount R Set.univ Set.univ).toNat : ℝ) := by
-  intro R
-  have hle : minLeafCount R Set.univ Set.univ ≤ (sampleProtocol.leafCount : ℕ∞) :=
-    sInf_le ⟨sampleProtocol, fun _ _ _ _ => rfl, rfl⟩
-  have hfin : minLeafCount R Set.univ Set.univ ≠ ⊤ :=
+    (Protocol.ecomplexity R Set.univ Set.univ).toNat ≤
+      2 + 6 * Real.log ((Protocol.minLeafCount R Set.univ Set.univ).toNat : ℝ) := by
+  intro sampleProtocol R
+  have hle : Protocol.minLeafCount R Set.univ Set.univ ≤ (sampleProtocol.leafCount : ℕ∞) :=
+    Protocol.minLeafCount_le_leafCount (fun _ _ _ _ => rfl)
+  have hfin : Protocol.minLeafCount R Set.univ Set.univ ≠ ⊤ :=
     ne_top_of_le_ne_top (ENat.coe_ne_top _) hle
-  exact ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount hfin
+  exact Protocol.ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount hfin
 
 end CslibFrontierTests.Computability.Communication.Protocol.Balancing

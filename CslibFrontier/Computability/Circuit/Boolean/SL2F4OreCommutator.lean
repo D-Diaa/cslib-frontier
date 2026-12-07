@@ -31,8 +31,8 @@ Barrington-style monoid programs (`MonoidProgram`):
    `sigmaSL2 = !![0, 1; 1, ω]` (order `5`, trace `ω`, class `5A`), or `!![0, 1; 1, ω²]` (order `5`,
    trace `ω²`, class `5B`). Consequently every element has order in `{1, 2, 3, 5}`
    (`orderOf_mem_sl2GF4`) and is a single commutator `a * b * a⁻¹ * b⁻¹`
-   (`exists_commutator_eq_sl2GF4`, the `SL₂(𝔽₄) ≅ A₅` case of Ore's theorem, *Proc. Amer. Math.
-   Soc.* 2 (1951), 307–314, strengthening perfectness `⁅⊤, ⊤⁆ = ⊤`). Hence every target
+   (`exists_commutator_eq_sl2GF4`, the `SL₂(𝔽₄) ≅ A₅` case of Ore's theorem [Ore1951],
+   strengthening perfectness `⁅⊤, ⊤⁆ = ⊤`). Hence every target
    `g : GF4.SL2`—including all `59` non-identity targets (which genuinely decide `AND₂` via
    `MonoidProgram.Computes.decides`), and in particular all `15` involutions—admits a length-`4`
    positive-literal (`I.select false = 1`) program `g`-computing `fun x => x 0 && x 1`
@@ -40,7 +40,7 @@ Barrington-style monoid programs (`MonoidProgram`):
 2. **Exact self-conjugate commutator dichotomy (`g ∈ [cl(g), cl(g)] ↔ orderOf g ≠ 2`):**
    * In any group `G`, two elements with `a ^ 2 = 1` and `b ^ 2 = 1` satisfy
      `a * b * a⁻¹ * b⁻¹ = (a * b) ^ 2`, so if their commutator has order `2` then `a * b` has
-     order `4` (`orderOf_mul_eq_four_of_commutator_orderOf_two`).
+     order `4`.
    * Because `SL₂(𝔽₄)` has no element of order `4`, no commutator of two elements squaring to `1`
      has order `2` (`orderOf_commutator_ne_two_of_involution_sl2GF4`).
    * Conversely, every element of order `3` and every element of order `5` across both `5A` and `5B`
@@ -71,11 +71,9 @@ Barrington-style monoid programs (`MonoidProgram`):
 * `Cslib.Circuits.Boolean.SL2F4.orderOf_mem_sl2GF4`: every element of `SL₂(𝔽₄)` has order in
   `{1, 2, 3, 5}`.
 * `Cslib.Circuits.Boolean.SL2F4.exists_commutator_eq_sl2GF4`: Ore's theorem (`commutatorWidth = 1`)
-  for `SL₂(𝔽₄)`.
+  for `SL₂(𝔽₄)` [Ore1951].
 * `Cslib.Circuits.Boolean.SL2F4.exists_sl2GF4_computes_and2_length_four`: every `g : GF4.SL2`
   admits a length-`4` positive-literal program `g`-computing `AND₂`.
-* `Cslib.Circuits.Boolean.SL2F4.orderOf_mul_eq_four_of_commutator_orderOf_two`: general group
-  order-`4` obstruction for commutators of elements squaring to `1`.
 * `Cslib.Circuits.Boolean.SL2F4.orderOf_commutator_ne_two_of_involution_sl2GF4`: no commutator of
   elements squaring to `1` in `SL₂(𝔽₄)` has order `2`.
 * `Cslib.Circuits.Boolean.SL2F4.exists_isConj_commutator_iff_sl2GF4`: exact self-conjugate
@@ -90,6 +88,7 @@ Barrington-style monoid programs (`MonoidProgram`):
 
 * [D. A. Barrington, *Bounded-width polynomial-size branching programs recognize exactly those
   languages in NC¹*][Barrington1989]
+* [Ø. Ore, *Some remarks on commutators*][Ore1951]
 -/
 
 public section
@@ -286,7 +285,7 @@ private theorem commutator_eq_mul_sq_of_sq_eq_one {G : Type*} [Group G] {a b : G
 
 /-- In any group, if `a ^ 2 = 1`, `b ^ 2 = 1`, and `orderOf (a * b * a⁻¹ * b⁻¹) = 2`, then
 `orderOf (a * b) = 4`. -/
-theorem orderOf_mul_eq_four_of_commutator_orderOf_two {G : Type*} [Group G] {a b : G}
+private theorem orderOf_mul_eq_four_of_commutator_orderOf_two {G : Type*} [Group G] {a b : G}
     (ha : a ^ 2 = 1) (hb : b ^ 2 = 1) (hcomm : orderOf (a * b * a⁻¹ * b⁻¹) = 2) :
     orderOf (a * b) = 4 := by
   rw [commutator_eq_mul_sq_of_sq_eq_one ha hb] at hcomm

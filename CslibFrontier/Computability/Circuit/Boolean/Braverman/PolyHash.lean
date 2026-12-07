@@ -39,8 +39,8 @@ import Mathlib.Tactic.Ring
 
 This module provides a shared, polynomial-time computable bit-level implementation of the
 `k`-wise independent polynomial hash generator over `BinaryField w` for Braverman's `AC⁰` fooling
-theorem [Braverman2010], usable by deterministic `AC⁰`-`CAPP` and `AC⁰` pseudorandom generator
-constructions:
+theorem [Braverman2010], supporting explicit `AC⁰` pseudorandom generator constructions (tracked
+under [#895](https://github.com/cslib-community/cslib-frontier/issues/895), M3):
 
 * `hornerPolyBits`: Horner evaluation of a polynomial over `BinaryField w` using an explicit
   multiplication table `tab`.

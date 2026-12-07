@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.B2Equivalence
+import CslibFrontier.Computability.Circuit.Boolean.KhrapchenkoDepth
 
 /-!
 # Client tests for `CslibFrontier.Computability.Circuit.Boolean.Formula.B2Equivalence`
@@ -87,9 +88,7 @@ theorem test_parity_separations :
       formulaSize (parity 4) ≤ 2 ^ 16 := by
   refine ⟨b2FormulaSize_parity 0, b2FormulaSize_parity 1, b2FormulaSize_parity 4,
     b2FormulaDepth_parity_two_pow 0, b2FormulaDepth_parity_two_pow 2, ?_, ?_, ?_⟩
-  · have h := two_mul_b2FormulaDepth_parity_two_pow 2
-    rw [b2FormulaDepth_parity_two_pow] at h
-    exact h
+  · exact formulaDepth_parity_two_pow 2
   · have h := sq_b2FormulaSize_parity_le_formulaSize 4
     rw [b2FormulaSize_parity] at h
     exact h

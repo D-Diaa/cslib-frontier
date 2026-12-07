@@ -142,9 +142,12 @@ private theorem concrete_debordering_and_hittingSet :
 /-! ### 2. Characteristic-free `2 ^ (n / 2)` lower bounds over `ZMod 2` and `ℚ` -/
 
 example (w : ℕ) (h : IsBorderROABP w (borderROABPHardPoly (ZMod 2) 4)) : 4 ≤ w := by
-  simpa using two_pow_half_le_width_of_isBorderROABP (by decide : 2 ≤ 4) h
+  simpa using two_pow_half_le_width_of_isBorderROABP h
 
 example (w : ℕ) (h : IsBorderROABP w (borderROABPHardPoly ℚ 4)) : 4 ≤ w := by
-  simpa using two_pow_half_le_width_of_isBorderROABP (by decide : 2 ≤ 4) h
+  simpa using two_pow_half_le_width_of_isBorderROABP h
+
+example (w : ℕ) (h : IsBorderROABP w (borderROABPHardPoly ℚ 1)) : 1 ≤ w := by
+  simpa using two_pow_half_le_width_of_isBorderROABP h
 
 end CslibFrontierTests.Computability.Circuit.Arithmetic.BorderROABP

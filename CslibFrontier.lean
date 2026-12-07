@@ -1467,7 +1467,6 @@ public import CslibFrontier.Computability.Complexity.Classes.EXPSPACE.CircuitLow
 public import CslibFrontier.Computability.Circuit.Boolean.ElementDistinctness.PermutationWires
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 public import CslibFrontier.Crypto.Game.AttackResources
-public import CslibFrontier.Computability.Communication.SignRankIntersection.SphericalMeasure
 public import CslibFrontier.Computability.Complexity.Problems.Coloring
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.PortGraph
 public import CslibFrontier.Computability.Complexity.Classes.PH.Meyer
@@ -10244,7 +10243,6 @@ public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.StreamingFixedPrime
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Sum
 public import CslibFrontier.Computability.Complexity.Classes.A0PP.Oracle
 public import CslibFrontier.Computability.Communication.CliqueIndependentSet
-public import CslibFrontier.Computability.Circuit.Monotone.STConnectivity.Search
 public import CslibFrontier.Computability.Communication.Nondeterministic.Ambiguity
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Switched.Planar
 public import CslibFrontier.Probability.Product.MapMeasure
