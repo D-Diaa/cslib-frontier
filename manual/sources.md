@@ -7063,14 +7063,6 @@ Hans Samelson, Robert M. Thrall and Oscar Wesler.
 *Proceedings of the American Mathematical Society* 9(5), 805–807, 1958 (bibliography key `SamelsonThrallWesler1958`). https://doi.org/10.2307/2033091 . Bibliographic metadata checked via DOI/search records on 2026-12-07 UTC; the full text was not inspected on disk, so no internal theorem or page locator is asserted.
 Cited as background in [MurtyLemkeTrap.lean](../CslibFrontier/Algorithms/Lean/LCP/MurtyLemkeTrap.lean) for unique solvability of P-matrix LCPs (the module proves uniqueness directly for unit upper-triangular matrices over any ordered commutative ring in `lcp_unique_of_unitUpperTriangular`).
 
-<a id="santha1989"></a>
-## santha1989
-
-Miklos Santha.
-"Relativized Arthur–Merlin versus Merlin–Arthur Games."
-*Information and Computation* 80(1), 44–49, 1989 (bibliography key `Santha1989`). https://doi.org/10.1016/0890-5401(89)90022-9 . Bibliographic metadata checked via DOI and secondary records on 2026-12-07; the journal full text was not inspected firsthand, so only paper-level citations are used.
-Cited at paper level in [Oracle/ArthurMerlin.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/ArthurMerlin.lean) for the relativized separation `coNP^A ⊄ AM^A`.
-
 <a id="sapir2014"></a>
 ## sapir2014
 

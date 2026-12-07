@@ -20,6 +20,7 @@ import CslibFrontier.Foundations.Algebra.Polynomial.DyadicSignProduct
 import CslibFrontier.Foundations.Analysis.BernoulliInequality
 import CslibFrontier.Foundations.BooleanAnalysis.Degree
 import CslibFrontier.Foundations.BooleanAnalysis.Symmetrization
+import CslibFrontier.Foundations.Data.Nat.BigOperators
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -1670,18 +1671,6 @@ theorem abs_dyadicBlockWeights_le (L d : ℕ) (idx : DyadicBlockIdx L d) :
 private def dyadicSum (L d : ℕ) (x : Fin L × Fin (d + 1) → Bool) : ℕ :=
   ∑ t : Fin L, 2 ^ (t : ℕ) * ∑ i : Fin (d + 1), (x (t, i)).toNat
 
-/-- Sum of powers of two `∑ t : Fin L, 2 ^ t = 2 ^ L - 1`. -/
-private theorem sum_two_pow_fin (L : ℕ) : ∑ t : Fin L, 2 ^ (t : ℕ) = 2 ^ L - 1 := by
-  induction L with
-  | zero => simp
-  | succ L ih =>
-    rw [Fin.sum_univ_castSucc, Fin.val_last]
-    have hcast : ∑ t : Fin L, 2 ^ ((t.castSucc : Fin (L + 1)) : ℕ) = ∑ t : Fin L, 2 ^ (t : ℕ) :=
-      Finset.sum_congr rfl fun t _ => rfl
-    rw [hcast, ih, pow_succ]
-    have h1 : 1 ≤ 2 ^ L := Nat.one_le_two_pow
-    omega
-
 /-- Upper bound `dyadicSum L d x ≤ (d + 1) * (2 ^ L - 1)`. -/
 private theorem dyadicSum_le (L d : ℕ) (x : Fin L × Fin (d + 1) → Bool) :
     dyadicSum L d x ≤ (d + 1) * (2 ^ L - 1) := by
@@ -1692,7 +1681,7 @@ private theorem dyadicSum_le (L d : ℕ) (x : Fin L × Fin (d + 1) → Bool) :
             ≤ ∑ _i : Fin (d + 1), 1 := Finset.sum_le_sum fun i _ => by cases x (t, i) <;> simp
           _ = d + 1 := by simp
     _ = (∑ t : Fin L, 2 ^ (t : ℕ)) * (d + 1) := (Finset.sum_mul ..).symm
-    _ = (d + 1) * (2 ^ L - 1) := by rw [sum_two_pow_fin, mul_comm]
+    _ = (d + 1) * (2 ^ L - 1) := by rw [Nat.sum_fin_two_pow, mul_comm]
 
 /-- Linear-form identity for `dyadicBlockWeights` on `Sum.elim x y`. -/
 private theorem sum_dyadicBlockWeights_eq (L d : ℕ) (x : Fin L × Fin (d + 1) → Bool)

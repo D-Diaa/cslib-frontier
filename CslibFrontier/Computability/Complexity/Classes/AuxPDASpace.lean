@@ -31,6 +31,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.SpaceNormalForm
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Tactic.Step
 import CslibFrontier.Foundations.Data.Fin.Embedding
+import CslibFrontier.Foundations.Data.Nat.BinarySize
 import CslibFrontier.Tactic.EncLen
 import Mathlib.Data.Nat.Size
 
@@ -3895,16 +3896,6 @@ private theorem dfsNext_inSpace (top : Option (Option Bool)) :
 
 end TableauDFS
 
-private theorem size_pow_le (n : ℕ) {D : ℕ} (hD : D ≠ 0) :
-    Nat.size ((n + 2) ^ D) ≤ (Nat.log2 n + 2) * D := by
-  rw [Nat.size_le, pow_mul]
-  refine Nat.pow_lt_pow_left ?_ hD
-  have h := Nat.lt_log2_self (n := n)
-  have hX : 1 ≤ 2 ^ Nat.log2 n := Nat.one_le_two_pow
-  rw [pow_succ] at h
-  rw [pow_succ, pow_succ]
-  omega
-
 /-- Complete halting DFS run deciding the `((x.length + 2) ^ D)`-step tableau of `tm` on `x`. -/
 private theorem dfsRun_decides_tableau {k : ℕ} {State : Type} [Fintype State] [DecidableEq State]
     (tm : MultiTapeTM k Bool State) {D : ℕ} (hD : D ≠ 0) (x : List Bool) :
@@ -3978,25 +3969,31 @@ private theorem exists_encDfsState_length_le {k : ℕ} {State : Type} [Fintype S
   obtain ⟨hsn, hsT, hsw_lt, hssw_lt⟩ := hbounds
   set L := Nat.log2 x.length + 1
   have hL : 1 ≤ L := Nat.succ_pos _
-  have hT_sz : Nat.size ((x.length + 2) ^ D) ≤ 2 * D * L :=
-    (size_pow_le x.length hD).trans
-      (by calc (Nat.log2 x.length + 2) * D ≤ (2 * L) * D := Nat.mul_le_mul_right D (by omega)
-            _ = 2 * D * L := by ring)
+  have hT_sz : Nat.size ((x.length + 2) ^ D) ≤ 3 * D * L := by
+    have hbase : Nat.size (x.length + 2) ≤ L + 1 := Nat.size_le.mpr (by
+      have hlt : x.length < 2 ^ L := Nat.lt_log2_self
+      have h2 : 2 ≤ 2 ^ L := by
+        simpa only [pow_one] using Nat.pow_le_pow_right (by omega : 0 < 2) hL
+      rw [pow_succ]
+      omega)
+    have hpow := Nat.size_pow_le (x.length + 2) D
+    have hD1 : 1 ≤ D := Nat.pos_of_ne_zero hD
+    nlinarith
   have hsz_n : (encNat s.n).length ≤ L := by
     rw [hsn, encNat_apply, Nat.size_eq_bits_len, Nat.size_le]
     exact Nat.lt_log2_self
-  have hsz_T : (encNat s.T).length ≤ 2 * D * L := by
+  have hsz_T : (encNat s.T).length ≤ 3 * D * L := by
     rw [hsT, encNat_apply, Nat.size_eq_bits_len]
     exact hT_sz
   have hx_sz : Nat.size x.length ≤ L := Nat.size_le.mpr Nat.lt_log2_self
   have hcL_L : cL ≤ cL * L := Nat.le_mul_of_pos_right cL hL
-  have hsz_w : (encNat s.w).length ≤ (8 + 24 * D + cL) * L := by
+  have hsz_w : (encNat s.w).length ≤ (8 + 36 * D + cL) * L := by
     rw [encNat_apply, Nat.size_eq_bits_len,
-      show (8 + 24 * D + cL) * L = 8 * L + 12 * (2 * D * L) + cL * L by ring]
+      show (8 + 36 * D + cL) * L = 8 * L + 12 * (3 * D * L) + cL * L by ring]
     linarith only [hwire_sz x _ s.w hsw_lt, hx_sz, hT_sz, hcL_L]
-  have hsz_sw : (encNat s.savedW).length ≤ (8 + 24 * D + cL) * L := by
+  have hsz_sw : (encNat s.savedW).length ≤ (8 + 36 * D + cL) * L := by
     rw [encNat_apply, Nat.size_eq_bits_len,
-      show (8 + 24 * D + cL) * L = 8 * L + 12 * (2 * D * L) + cL * L by ring]
+      show (8 + 36 * D + cL) * L = 8 * L + 12 * (3 * D * L) + cL * L by ring]
     linarith only [hwire_sz x _ s.savedW hssw_lt, hx_sz, hT_sz, hcL_L]
   have ho_len : (encSilentOption encBool s.o).length ≤ 2 := by
     cases s.o <;> simp [encSilentOption_none, encSilentOption_some, encBool_apply]
@@ -4004,15 +4001,15 @@ private theorem exists_encDfsState_length_le {k : ℕ} {State : Type} [Fintype S
     Finset.le_sup (f := fun m : DfsMode => (encFinite DfsMode m).length) (Finset.mem_univ s.mode)
   have hop_len : (encFinite DetPdaOp s.op).length ≤ cOp :=
     Finset.le_sup (f := fun o : DetPdaOp => (encFinite DetPdaOp o).length) (Finset.mem_univ s.op)
-  have hlin : 2 * L + 2 * (2 * D * L) + 4 * ((8 + 24 * D + cL) * L) +
+  have hlin : 2 * L + 2 * (3 * D * L) + 4 * ((8 + 36 * D + cL) * L) +
       2 * cMode + 2 * cOp + 32 ≤ 200 * (D + cL + cMode + cOp + 8) * L := by
     have hcM : cMode ≤ cMode * L := Nat.le_mul_of_pos_right _ hL
     have hcO : cOp ≤ cOp * L := Nat.le_mul_of_pos_right _ hL
     have h32 : 32 ≤ 32 * L := Nat.le_mul_of_pos_right _ hL
-    have heq : 2 * L + 2 * (2 * D * L) + 4 * ((8 + 24 * D + cL) * L) +
+    have heq : 2 * L + 2 * (3 * D * L) + 4 * ((8 + 36 * D + cL) * L) +
         2 * (cMode * L) + 2 * (cOp * L) + 32 * L =
-        (100 * D + 4 * cL + 2 * cMode + 2 * cOp + 66) * L := by ring
-    have hmul := Nat.mul_le_mul_right L (show 100 * D + 4 * cL + 2 * cMode + 2 * cOp + 66 ≤
+        (150 * D + 4 * cL + 2 * cMode + 2 * cOp + 66) * L := by ring
+    have hmul := Nat.mul_le_mul_right L (show 150 * D + 4 * cL + 2 * cMode + 2 * cOp + 66 ≤
       200 * (D + cL + cMode + cOp + 8) by omega)
     omega
   enc_len [encDfsState_apply, encBool_apply, List.length_singleton]

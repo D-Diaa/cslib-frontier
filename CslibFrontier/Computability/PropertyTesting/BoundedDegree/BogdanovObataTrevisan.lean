@@ -23,6 +23,7 @@ public import Mathlib.Data.Fintype.Pi
 public import Mathlib.Data.Fintype.Prod
 public import Mathlib.Data.ZMod.Defs
 public import Mathlib.LinearAlgebra.LinearIndependent.Defs
+import CslibFrontier.Foundations.GroupTheory.Perm.Fixing
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Field.ZMod
@@ -685,78 +686,26 @@ private lemma card_perm_mapsTo {α : Type*} [Fintype α] [DecidableEq α] (A B :
       (#B).descFactorial (#A) * (Fintype.card α - #A).factorial := by
   classical
   let P := {π : Equiv.Perm α // ∀ x ∈ A, π x ∈ B}
-  have hcardP : #{π : Equiv.Perm α | ∀ x ∈ A, π x ∈ B} = Fintype.card P := by
-    rw [Fintype.card_subtype]
-  rw [hcardP]
   let restrict : P → (A ↪ B) := fun π =>
     ⟨fun x => ⟨π.val x.val, π.property x.val x.property⟩, fun x y h =>
       Subtype.ext (π.val.injective (congrArg Subtype.val h))⟩
   have hfib : ∀ f : A ↪ B, Fintype.card {π : P // restrict π = f} =
       (Fintype.card α - #A).factorial := by
     intro f
-    let img : Finset α := univ.image fun x : A => (f x).val
-    have himg_card : #img = #A := by
-      rw [card_image_of_injective _ fun x y h => f.injective (Subtype.ext h), card_univ,
-        Fintype.card_coe]
-    have hcomp_card : Fintype.card {y : α // y ∉ A} = Fintype.card α - #A := by
-      rw [Fintype.card_subtype_compl, Fintype.card_coe]
-    have hcomp_img : Fintype.card {z : α // z ∉ img} = Fintype.card α - #A := by
-      rw [Fintype.card_subtype_compl, Fintype.card_coe, himg_card]
-    let e : {π : P // restrict π = f} ≃ ({y : α // y ∉ A} ≃ {z : α // z ∉ img}) :=
-      { toFun := fun ⟨⟨π, hπB⟩, hres⟩ =>
-          { toFun := fun ⟨y, hy⟩ => ⟨π y, by
-              simp only [img, mem_image, mem_univ, true_and, not_exists]
-              intro x hx
-              have hfx : π x.val = (f x).val := congrArg (fun g : A ↪ B => (g x).val) hres
-              exact hy (π.injective (hfx.trans hx) ▸ x.property)⟩
-            invFun := fun ⟨z, hz⟩ => ⟨π.symm z, fun hmem => by
-              have hfx : π (π.symm z) = (f ⟨π.symm z, hmem⟩).val :=
-                congrArg (fun g : A ↪ B => (g ⟨π.symm z, hmem⟩).val) hres
-              rw [Equiv.apply_symm_apply] at hfx
-              exact hz (mem_image.2 ⟨⟨π.symm z, hmem⟩, mem_univ _, hfx.symm⟩)⟩
-            left_inv := fun ⟨y, _⟩ => Subtype.ext (π.symm_apply_apply y)
-            right_inv := fun ⟨z, _⟩ => Subtype.ext (π.apply_symm_apply z) }
-        invFun := fun σ =>
-          let toF : α → α := fun y =>
-            if hy : y ∈ A then (f ⟨y, hy⟩).val else (σ ⟨y, hy⟩).val
-          have hinj : Function.Injective toF := by
-            intro y₁ y₂ heq
-            dsimp only [toF] at heq
-            by_cases h1 : y₁ ∈ A <;> by_cases h2 : y₂ ∈ A <;>
-              simp only [h1, h2, ↓reduceDIte] at heq
-            · exact congrArg Subtype.val (f.injective (Subtype.ext heq))
-            · exfalso
-              exact (σ ⟨y₂, h2⟩).property (mem_image.2 ⟨⟨y₁, h1⟩, mem_univ _, heq⟩)
-            · exfalso
-              exact (σ ⟨y₁, h1⟩).property (mem_image.2 ⟨⟨y₂, h2⟩, mem_univ _, heq.symm⟩)
-            · exact congrArg Subtype.val (σ.injective (Subtype.ext heq))
-          let π : Equiv.Perm α := Equiv.ofBijective toF (Finite.injective_iff_bijective.1 hinj)
-          ⟨⟨π, fun x hx => by
-              simp only [π, Equiv.ofBijective_apply, toF, hx, ↓reduceDIte]
-              exact (f ⟨x, hx⟩).property⟩,
-            by
-              ext x
-              simp only [restrict, Function.Embedding.coeFn_mk, π, Equiv.ofBijective_apply, toF,
-                x.property, ↓reduceDIte]⟩
-        left_inv := fun ⟨⟨π, hπB⟩, hres⟩ => by
-          apply Subtype.ext; apply Subtype.ext; ext y
-          change (if hy : y ∈ A then (f ⟨y, hy⟩).val else π y) = π y
-          by_cases hy : y ∈ A
-          · simp only [hy, ↓reduceDIte]
-            exact (congrArg (fun g : A ↪ B => (g ⟨y, hy⟩).val) hres).symm
-          · simp only [hy, ↓reduceDIte]
-        right_inv := fun σ => by
-          ext ⟨y, hy⟩
-          change (if hy' : y ∈ A then (f ⟨y, hy'⟩).val else (σ ⟨y, hy'⟩).val) = (σ ⟨y, hy⟩).val
-          simp only [hy, ↓reduceDIte] }
-    rw [Fintype.card_congr e]
-    obtain ⟨e1⟩ := Fintype.card_eq.1 (hcomp_card.trans hcomp_img.symm)
-    have he2 : ({y : α // y ∉ A} ≃ {z : α // z ∉ img}) ≃ Equiv.Perm {y : α // y ∉ A} :=
-      { toFun := fun g => g.trans e1.symm
-        invFun := fun g => g.trans e1
-        left_inv := fun g => by ext y; simp
-        right_inv := fun g => by ext y; simp }
-    rw [Fintype.card_congr he2, Fintype.card_perm, hcomp_card]
+    have hcard := Equiv.Perm.card_filter_forall_embedding_eq
+      (Function.Embedding.subtype (· ∈ A)) (f.trans (Function.Embedding.subtype (· ∈ B)))
+    rw [Fintype.card_coe] at hcard
+    rw [← hcard, ← Fintype.card_subtype]
+    exact Fintype.card_congr
+      { toFun := fun ⟨⟨π, _⟩, hres⟩ =>
+          ⟨π, fun x => congrArg (fun g : A ↪ B => (g x).val) hres⟩
+        invFun := fun ⟨π, hπ⟩ =>
+          ⟨⟨π, fun x hx =>
+            have hfx : π x = (f ⟨x, hx⟩).val := hπ ⟨x, hx⟩
+            hfx.symm ▸ (f ⟨x, hx⟩).property⟩,
+            by ext x; exact hπ x⟩
+        left_inv := fun ⟨⟨_, _⟩, _⟩ => rfl
+        right_inv := fun ⟨_, _⟩ => rfl }
   have htot : Fintype.card P = ∑ f : A ↪ B, Fintype.card {π : P // restrict π = f} := by
     rw [← Fintype.card_sigma]
     exact Fintype.card_congr
@@ -764,7 +713,7 @@ private lemma card_perm_mapsTo {α : Type*} [Fintype α] [DecidableEq α] (A B :
         invFun := fun p => p.2.val
         left_inv := fun _ => rfl
         right_inv := fun ⟨f, ⟨π, h⟩⟩ => by subst h; rfl }
-  rw [htot]
+  rw [(Fintype.card_subtype (fun π : Equiv.Perm α => ∀ x ∈ A, π x ∈ B)).symm, htot]
   simp only [hfib, sum_const, card_univ, Fintype.card_embedding_eq, Fintype.card_coe, smul_eq_mul]
 
 /-- Exact cardinality of the Boolean Hamming ball of radius `k₀` in `{0, 1}^m`. -/

@@ -32,8 +32,10 @@ register_result "cook-auxpda-logspace-eq-p" where
   ]
   review := .recorded
   scope := "Arbitrary instance encodings enc : α ↪ List Bool on Turing.AuxPDA and multi-tape \
-    Turing machines. Proves AuxPDASpace(log₂ n) ⊆ AL ⊆ P via realizable surface-configuration \
-    pairs and P ⊆ DetAuxPDASpace(log₂ n) via deterministic stack-driven DFS over polynomial-size \
-    circuit evaluations, yielding DetAuxPDASpace(log₂ n) = AuxPDASpace(log₂ n) = P without \
-    imposing a polynomial-time clock on the AuxPDA. Paper-level citation only; awaits independent \
+    Turing machines. Formalizes the s(n) = log₂ n case P of Cook (1971)'s general \
+    AuxPDASpace(s(n)) = DTIME(2^{O(s(n))}) characterization for space-constructible s(n) ≥ log n: \
+    proves AuxPDASpace(log₂ n) ⊆ AL ⊆ P via realizable surface-configuration pairs and \
+    P ⊆ DetAuxPDASpace(log₂ n) via deterministic stack-driven DFS over polynomial-size circuit \
+    evaluations, yielding DetAuxPDASpace(log₂ n) = AuxPDASpace(log₂ n) = P without imposing a \
+    polynomial-time clock on the AuxPDA. Paper-level citation only; awaits independent \
     statement-to-source check."

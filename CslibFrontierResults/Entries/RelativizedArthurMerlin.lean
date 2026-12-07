@@ -16,8 +16,7 @@ register_result "relativized-conp-not-subset-am" where
   title := "There exists an oracle A relative to which coNP^A is not contained in AM^A"
   topic := "interactive proofs"
   sources := [
-    { paper := FortnowSipser1988, theorem := unverified, locator := unverified },
-    { paper := Santha1989, theorem := unverified, locator := unverified }
+    { paper := FortnowSipser1988, theorem := unverified, locator := unverified }
   ]
   theorems := [
     Cslib.Complexity.exists_compl_unaryLengthLanguage_notMem_AMWithOracle,

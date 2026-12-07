@@ -20,7 +20,7 @@ import Mathlib.Algebra.MonoidAlgebra.Cardinal
 /-!
 # Relativized Arthur–Merlin games and `coNP` outside `AM`
 
-[Fortnow and Sipser][FortnowSipser1988] and [Santha][Santha1989] show that bounded-round
+[Fortnow and Sipser][FortnowSipser1988] show that bounded-round
 interactive proofs (and public-coin Arthur–Merlin games in particular) cannot certify `coNP`
 languages relative to every oracle: there exists an oracle `A` such that `coNP^A ⊄ AM^A`
 (`Cslib.Complexity.exists_coNPWithOracle_not_subset_AMWithOracle`), demonstrating why the
@@ -62,7 +62,7 @@ candidate `AM` verifiers:
   `Cslib.Complexity.BPPWithOracle_subset_AMWithOracle`: `NP^A ⊆ AM^A` and `BPP^A ⊆ AM^A`.
 * `Cslib.Complexity.exists_compl_unaryLengthLanguage_notMem_AMWithOracle`,
   `Cslib.Complexity.exists_coNPWithOracle_not_subset_AMWithOracle`: for some oracle `A`,
-  `coNP^A ⊄ AM^A` ([Fortnow and Sipser][FortnowSipser1988]; [Santha][Santha1989]).
+  `coNP^A ⊄ AM^A` ([Fortnow and Sipser][FortnowSipser1988]).
 
 ## References
 
@@ -70,7 +70,6 @@ candidate `AM` verifiers:
 * [L. Babai, S. Moran, *Arthur–Merlin games: a randomized proof system, and a hierarchy of
   complexity classes*][BabaiMoran1988]
 * [L. Fortnow, M. Sipser, *Are There Interactive Protocols for co-NP Languages?*][FortnowSipser1988]
-* [M. Santha, *Relativized Arthur–Merlin versus Merlin–Arthur Games*][Santha1989]
 -/
 
 public section
@@ -155,7 +154,7 @@ theorem BPPWithOracle_subset_AMWithOracle (A : Set (List Bool)) (enc : α ↪ Li
     intro y
     simpa only [hnil, List.append_nil] using hr
 
-/-! ### Fortnow–Sipser / Santha diagonalization (`coNP^A ⊄ AM^A`) -/
+/-! ### Fortnow–Sipser diagonalization (`coNP^A ⊄ AM^A`) -/
 
 namespace FortnowSipser
 
@@ -384,7 +383,7 @@ private theorem exists_oracle :
 end FortnowSipser
 
 open Classical FortnowSipser in
-/-- **Fortnow–Sipser / Santha lower bound** [FortnowSipser1988] [Santha1989]: for some oracle
+/-- **Fortnow–Sipser lower bound** [FortnowSipser1988]: for some oracle
 language `A`, `(unaryLengthLanguage A)ᶜ` does not belong to `AM` relative to `A`. -/
 theorem exists_compl_unaryLengthLanguage_notMem_AMWithOracle :
     ∃ A : Set (List Bool), (unaryLengthLanguage A)ᶜ ∉ AMWithOracle A encBits := by
@@ -413,7 +412,7 @@ theorem exists_compl_unaryLengthLanguage_notMem_AMWithOracle :
   simp_rw [hprog_eq]
   exact hspec
 
-/-- **Fortnow–Sipser / Santha** [FortnowSipser1988] [Santha1989]: relative to some oracle language
+/-- **Fortnow–Sipser** [FortnowSipser1988]: relative to some oracle language
 `A`, `coNP` is not contained in `AM`. -/
 theorem exists_coNPWithOracle_not_subset_AMWithOracle :
     ∃ A : Set (List Bool), ¬coNPWithOracle A encBits ⊆ AMWithOracle A encBits := by
