@@ -1639,6 +1639,7 @@ public import CslibFrontier.Algorithms.WordRAM.AhoCorasick.Layout
 public import CslibFrontier.Computability.Complexity.Problems.HittingSet
 public import CslibFrontier.Computability.Machines.Turing.SingleTape.PostTuringMachine
 public import CslibFrontier.Crypto.Protocols.UC.SFE
+public import CslibFrontier.Crypto.Protocols.SecretSharing.WeakSecretSharing.Concrete
 public import CslibFrontier.Computability.Complexity.FineGrained.Reduction
 public import CslibFrontier.Foundations.Data.Code.CosetWeight
 public import CslibFrontier.MachineLearning.OnlineLearning.OCOLowerBound
@@ -5214,6 +5215,7 @@ public import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.Cl
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Curve.AffineReduce
 public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.Cutoff
 public import CslibFrontier.Probability.Divergence.Pi
+public import CslibFrontier.Crypto.Protocols.PartiallyBlindSig.Concrete
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.DrawingRoutes
 public import CslibFrontier.Computability.Circuit.Boolean.SemiCircuit.Gate
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.PrefixPartition
