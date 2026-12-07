@@ -243,7 +243,8 @@ private theorem neimanSolomonCharge_sparse_n_independent (sS : DynamicMatchingHa
     neimanSolomonCharge sS (.deleteEdge eid) = neimanSolomonCharge sH (.deleteEdge eid) := by
   simp [neimanSolomonCharge, hC]
 private theorem ns_single_e01_mate (s₁ : DynamicMatchingHandleState 6 5)
-    (hH : s₁.handles = Function.update (DynamicMatchingHandleState.empty 6 5).handles 0 (some e01)) :
+    (hH : s₁.handles =
+      Function.update (DynamicMatchingHandleState.empty 6 5).handles 0 (some e01)) :
     s₁.mate 0 = some 1 ∧
       (Finset.univ.filter fun v : Fin 6 => (s₁.mate v).isSome).card / 2 = 1 := by
   have hmem_e01 : ∀ e, e ∈ s₁.edgeSet ↔ e = e01 := fun e => by

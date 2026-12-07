@@ -1366,14 +1366,6 @@ private theorem OnlyModNodes.preserves_tree_single {base n ℓ x : ℕ} {m₁ m�
   hmod.preserves_tree (fun _ hi => (List.mem_singleton.mp hi) ▸ hxN)
     (fun _ hi h => hnot (List.mem_singleton.mp h ▸ hi)) hm
 
-private theorem boundedWhile_stop {δ σ : Type} {guard : δ → σ → Prop}
-    [∀ d a, Decidable (guard d a)] {body : δ × σ → Memory.Prog σ}
-    {d : δ} {fuel : ℕ} {st : σ} (hg : ¬guard d st) :
-    boundedWhile guard body d fuel st = pure st := by
-  cases fuel with
-  | zero => rfl
-  | succ k => exact boundedWhile_of_not guard body d (k + 1) st hg
-
 private theorem boundedWhile_unfold_pos {δ σ : Type} {guard : δ → σ → Prop}
     [∀ d a, Decidable (guard d a)] {body : δ × σ → Memory.Prog σ}
     {d : δ} {fuel : ℕ} {st : σ} (hg : guard d st) :
@@ -1786,7 +1778,9 @@ private theorem recomputeNodeP_spec {w base n ℓ par id : ℕ} {l r : NodeTree}
       s'.frontier = s.frontier ∧
       OnlyModNodes base n ℓ [id] s.mem s'.mem ∧
       (NodeTree.node id l r).Matches n (LevelMem.ofMem n base ℓ s'.mem) par := by
-  have hidN : id < nodeCount n := by unfold nodeCount; omega
+  have hidN : id < nodeCount n := by
+    unfold nodeCount
+    omega
   have hlt := field_addr_lt_frontier hfr
   have hHl := mem_height_of_matches hnil hml
   have hHr := mem_height_of_matches hnil hmr
@@ -1860,16 +1854,15 @@ private theorem recomputeNodeP_spec {w base n ℓ par id : ℕ} {l r : NodeTree}
         LevelMem.ofMem_update_field (by decide) hidN]
   refine ⟨rfl, hmod, hid1, hid2, ?_, ?_, ?_, ?_, ?_, ?_,
     hmod.preserves_tree_single hidN hnotl hml, hmod.preserves_tree_single hidN hnotr hmr⟩
-  · rw [hM']; simp [LevelMem.setF, hL]
-  · rw [hM']; simp [LevelMem.setF, hR]
-  · rw [hM']; simp [LevelMem.setF, hP]
-  · rw [hM']; simp only [LevelMem.setF, and_self, ↓reduceIte, NodeTree.ht]; split_ifs <;> omega
-  · rw [hM']; simp only [LevelMem.setF, and_self, ↓reduceIte, NodeTree.vertCount]
+  all_goals rw [hM']
+  · simp [LevelMem.setF, hL]
+  · simp [LevelMem.setF, hR]
+  · simp [LevelMem.setF, hP]
+  · simp only [LevelMem.setF, and_self, ↓reduceIte, NodeTree.ht]
     split_ifs <;> omega
-  · have hown_eq : (LevelMem.ofMem n base ℓ m').ownMask =
-        (LevelMem.ofMem n base ℓ s.mem).ownMask := by rw [hM']; rfl
-    rw [hown_eq, hM']
-    simp only [LevelMem.setF, and_self, ↓reduceIte, NodeTree.aggMask]
+  · simp only [LevelMem.setF, and_self, ↓reduceIte, NodeTree.vertCount]
+    split_ifs <;> omega
+  · simp only [LevelMem.setF, and_self, ↓reduceIte, NodeTree.aggMask, Nat.reduceEqDiff, false_and]
     rw [Nat.or_assoc, Nat.or_comm (r.aggMask _), ← Nat.or_assoc]
 
 private theorem recomputeNodeP_spec_mkPair {w base n ℓ par id : ℕ} {dir : Side} {a b : NodeTree}
@@ -1988,7 +1981,9 @@ private theorem rotPreP_spec {w base n ℓ aF bF id yid bid par : ℕ} {isLeft :
       OnlyModNodes base n ℓ ([id, yid, bid, par].filter (· ≠ 0)) s.mem s₁.mem ∧
       LevelMem.ofMem n base ℓ s₁.mem =
         (if par = 0 then M2 else if isLeft then M2.setF 0 par yid else M2.setF 1 par yid) := by
-  have hidN : id < nodeCount n := by unfold nodeCount; omega
+  have hidN : id < nodeCount n := by
+    unfold nodeCount
+    omega
   have hyN : yid < nodeCount n := by unfold nodeCount; omega
   have hbN : bid < nodeCount n := by unfold nodeCount; omega
   have hparN : par < nodeCount n := by unfold nodeCount; omega
@@ -2128,7 +2123,9 @@ private theorem rotP_pre_matches {w base n ℓ id yid par : ℕ} {dir : Side} {i
   have hin_mem : ∀ x, x ∈ (mkPair dir id a (mkPair dir yid b c)).inorder ↔
       x ∈ a.inorder ∨ x = id ∨ x ∈ b.inorder ∨ x = yid ∨ x ∈ c.inorder := fun x => by
     rw [mkPair_mem_inorder_iff, mkPair_mem_inorder_iff]
-  have hidN : id < nodeCount n := by unfold nodeCount; omega
+  have hidN : id < nodeCount n := by
+    unfold nodeCount
+    omega
   have hyN : yid < nodeCount n := by unfold nodeCount; omega
   have hbN := hmb.root_lt_nodeCount
   have hb3 : b.root ≤ 3 * n := by unfold nodeCount at hbN; omega
@@ -2321,7 +2318,9 @@ private theorem rotP_spec {w base n ℓ id yid par : ℕ} {dir : Side} {isLeft :
         (mkPair dir yid (mkPair dir id a b) c) isLeft ∧
       ParPreserved (LevelMem.ofMem n base ℓ s.mem) (LevelMem.ofMem n base ℓ s'.mem) par isLeft := by
   obtain ⟨hid_ne_y, hni_a, hni_b, hni_c, hny_a, hny_b, hny_c, _, _, _⟩ := mkPair_rot_nodup hnd
-  have hidN : id < nodeCount n := by unfold nodeCount; omega
+  have hidN : id < nodeCount n := by
+    unfold nodeCount
+    omega
   have hyN : yid < nodeCount n := by unfold nodeCount; omega
   obtain ⟨hpar_ne_id, hpar_ne_y, hpar_nb, hpre⟩ :=
     rotP_pre_matches hfr hwords hnil hown hnd hpl hid1 hid2 hy1 hy2 hBx hPx hAy hma hmb hmc
@@ -2456,7 +2455,7 @@ private theorem findRootLoop_spec {w base n ℓ : ℕ} {s : Memory.State}
       have hxN : x < nodeCount n := by have := hm.2.1; unfold nodeCount; omega
       have hp0 := mem_parent_of_ofMem hxN hm.2.2.2.2.1
       dsimp only [NodeTree.root]
-      rw [hp0, boundedWhile_stop (guard := fun _ (st : ℕ × ℕ) => 0 < st.2) (by simp)]
+      rw [hp0, boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
       exact ProgSpec.pure ⟨rfl, rfl⟩
   | cons f ctx' ih =>
     intro fuel x0 sub hle hne hm
@@ -2603,7 +2602,7 @@ private theorem findFlaggedLoop_spec {w base n ℓ bit : ℕ} {s : Memory.State}
       · simp only [hLpos, ↓reduceIte] at hq
         by_cases hOwpos : 0 < ((LevelMem.ofMem n base ℓ s.mem).ownMask x &&& bit)
         · simp only [hOwpos, ↓reduceIte] at hq
-          rw [hq, boundedWhile_stop (guard := fun _ (st : ℕ × ℕ) => 0 < st.2) (by simp)]
+          rw [hq, boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
           exact ⟨0, by simp only [NodeTree.ht]; omega,
             ProgSpec.pure ⟨rfl, by simp [NodeTree.inorder], hOwpos, rfl⟩⟩
         · simp only [hOwpos, ↓reduceIte] at hq
@@ -2814,7 +2813,7 @@ private theorem updateAncestorsLoop_spec {w base n ℓ x0 : ℕ} (hwords : Fits 
       refine ProgSpec.bind (updateAncStepP_spec hfr hwords hnil hown hx1 hx2 hnl hnr
         hLx hRx hPx hHx hSx hml hmr) ?_
       rintro res s₁ ⟨hres, hfr1, hmod1, _, hm1⟩
-      rw [hres, boundedWhile_stop (guard := fun _ cur => 0 < cur) (by decide)]
+      rw [hres, boundedWhile_of_not (fun _ cur => 0 < cur) _ _ _ _ (by decide)]
       exact ProgSpec.pure ⟨hfr1, hmod1, hm1⟩
   | cons f ctx' ih =>
     intro fuel x l r s hle hfr hnil hown hnd hx1 hx2 hLx hRx hPx hHx hSx hml hmr hsp
@@ -3169,7 +3168,9 @@ private theorem rebalanceDouble_spec {w base n ℓ id par cid zid : ℕ} {dir : 
   obtain ⟨_, _, _, hnd_c, _⟩ := (mkPair_nodup_iff dir id outer _).mp hnd
   obtain ⟨hc1, hc2, hAc, hBc, hPc, _, _, _, hmMid, hmFar⟩ := mkPair_matches_iff.mp hmHv1
   obtain ⟨hz1, hz2, hAz, hBz, _, _, _, _, hm1, hm2⟩ := mkPair_matches_iff.mp hmMid
-  have hidN : id < nodeCount n := by unfold nodeCount; omega
+  have hidN : id < nodeCount n := by
+    unfold nodeCount
+    omega
   have hcidN : cid < nodeCount n := by unfold nodeCount; omega
   have hzidN : zid < nodeCount n := by unfold nodeCount; omega
   have hpl_c := mkPair_child_parentLink hnd hid1 hid2 hOut1
@@ -3418,7 +3419,9 @@ private theorem rebalanceP_spec {w base n ℓ id par : ℕ} {isLeft : Bool} {l r
     ProgSpec w (rebalanceP ![levelBase base n ℓ, nodeCount n, n, id]) s 96
       (RebalancePost base n ℓ par isLeft (.node id l r) l.ht r.ht s) := by
   obtain ⟨hni_l, hni_r, _, _, _⟩ := NodeTree.nodup_node_iff.mp hnd
-  have hidN : id < nodeCount n := by unfold nodeCount; omega
+  have hidN : id < nodeCount n := by
+    unfold nodeCount
+    omega
   have hpar_ne_id : par ≠ id := by
     rcases hpl with rfl | ⟨_, _, hnot, _⟩
     · omega
@@ -3775,7 +3778,7 @@ private theorem joinAscLoop_spec {w base n ℓ : ℕ} (hwords : Fits w (4 * n + 
   | nil =>
     intro fuel sub oh lastR s _ _ _ _ hsb hlo hhi _ _ _ hm _
     dsimp only [ctxParent]
-    rw [boundedWhile_stop (guard := fun _ (st : ℕ × ℕ) => 0 < st.1) (by simp)]
+    rw [boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.1) _ _ _ _ (by simp)]
     exact ProgSpec.pure ⟨rfl, rfl, OnlyModNodes.refl s.mem, sub, hsb, rfl, ⟨rfl, rfl⟩, hlo, hhi, hm⟩
   | cons f ctx' ih =>
     intro fuel sub oh lastR s hle hfr hnil hown hsb hlo hhi hnd hht_lim hsz_lim hm hinv
@@ -3935,8 +3938,8 @@ private theorem joinDescLoop_spec {w base n ℓ hT : ℕ} {s : Memory.State} (si
           c.Matches n (LevelMem.ofMem n base ℓ s.mem) (ctxParent ctx') ∧
           JoinAscInv n (LevelMem.ofMem n base ℓ s.mem) ctx' c.root c.ht := by
     intro u f c0 hng hub hum huinv huhall hulow
-    rw [boundedWhile_stop
-      (guard := fun (e : ℕ × ℕ × ℕ × ℕ) (st : ℕ × ℕ × ℕ) => e.2.2.2 < st.2.2) hng]
+    rw [boundedWhile_of_not
+      (fun (e : ℕ × ℕ × ℕ × ℕ) (st : ℕ × ℕ × ℕ) => e.2.2.2 < st.2.2) _ _ _ _ hng]
     exact ProgSpec.weaken (C₁ := 0) (Nat.zero_le _) (fun _ _ h => h)
       (ProgSpec.pure ⟨rfl, u, c0, hub, by omega, huhall,
         fun h => by
@@ -4828,7 +4831,7 @@ private theorem splitAtLoop_spec {w base n ℓ : ℕ} (hwords : Fits w (4 * n + 
   | nil =>
     intro fuel tL tR orig xMid s _ _ _ _ _ _ hbL hbR hLle hRle _ hin hmL hmR _
     dsimp only [ctxParent]
-    rw [boundedWhile_stop (guard := fun _ (st : ℕ × ℕ × ℕ × ℕ) => 0 < st.2.2.2) (by simp)]
+    rw [boundedWhile_of_not (fun _ (st : ℕ × ℕ × ℕ × ℕ) => 0 < st.2.2.2) _ _ _ _ (by simp)]
     exact ProgSpec.weaken (C₁ := 0) (Nat.zero_le _) (fun _ _ h => h)
       (ProgSpec.pure ⟨rfl, OnlyModNodes.refl s.mem, tL, tR, hbL, hbR, rfl, rfl,
         hLle, hRle, hin, hmL, hmR⟩)
@@ -5035,7 +5038,7 @@ private theorem rightmostLoop_spec {w base n ℓ : ℕ} {s : Memory.State}
     | nil =>
       dsimp only [NodeTree.root]
       rw [hRx', show NodeTree.nil.root = 0 from rfl,
-        boundedWhile_stop (guard := fun _ (st : ℕ × ℕ) => 0 < st.2) (by simp)]
+        boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
       exact ProgSpec.weaken (C₁ := 0) (Nat.zero_le _) (fun _ _ h => h)
         (ProgSpec.pure ⟨rfl, rfl, by simp [NodeTree.inorder], l.inorder,
           by simp [NodeTree.inorder]⟩)
