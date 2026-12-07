@@ -548,22 +548,6 @@ private theorem evalDesc_eq_of_histreeAction_eq {C : List Bool → List Bool} {N
         (length_of_evalDesc_eq_some hD₂ he2)).1 (HistreeNodeAction.label.inj h)
       rw [hv]
 
-private theorem exists_index_count_true_eq (l : List Bool) (j : ℕ) (hj : j < l.count true) :
-    ∃ k < l.length, l.getD k false = true ∧ (l.take k).count true = j := by
-  induction l generalizing j with
-  | nil => simp at hj
-  | cons b rest ih =>
-    cases b
-    · simp only [List.count_cons_of_ne (by decide : false ≠ true)] at hj
-      obtain ⟨k, hk, hgk, hck⟩ := ih j hj
-      exact ⟨k + 1, by simp; omega, by simpa using hgk, by simp [hck]⟩
-    · simp only [List.count_cons_self] at hj
-      cases j with
-      | zero => exact ⟨0, by simp, rfl, by simp⟩
-      | succ j =>
-        obtain ⟨k, hk, hgk, hck⟩ := ih j (by omega)
-        exact ⟨k + 1, by simp; omega, by simpa using hgk, by simp [hck]⟩
-
 /-- `histreeAction` is injective on well-formed `HistreeDesc`s of height `d`. -/
 private theorem histreeAction_injective {C : List Bool → List Bool} {N d : ℕ}
     {D₁ D₂ : HistreeDesc} (hD₁ : D₁.wellFormed N d = true) (hD₂ : D₂.wellFormed N d = true)
@@ -834,22 +818,6 @@ private theorem histreeDiffStep_iterate_spec (C : List Bool → List Bool) (N : 
       rw [hres]
       exact Or.inr ⟨hf, k, Nat.lt_succ_of_lt hk, hgk, hrp, hae, hal, hne, hprev⟩
 
-private theorem isSome_evalDesc_of_descStopLt_false {C : List Bool → List Bool} {N : ℕ}
-    {De Dl : HistreeDesc} (hle : descStopLt Dl De = false) {u : List Bool}
-    (hs : (evalDesc C N De u).isSome = true) :
-    (evalDesc C N Dl u).isSome = true := by
-  rw [isSome_evalDesc_iff] at hs ⊢
-  unfold descStopLt at hle
-  cases hfe : De.isFailed <;> cases hfl : Dl.isFailed
-  · left; rfl
-  · simp [hfe, hfl] at hle
-  · left; rfl
-  · simp only [hfe, hfl, Bool.true_and, Bool.true_eq_false, false_or] at hle hs ⊢
-    rcases postOrderLt_trichotomy De.uPath Dl.uPath with heq | hlt | hgt
-    · exact heq ▸ hs
-    · exact postOrderLt_trans hs hlt
-    · exact absurd (hgt.symm.trans hle) Bool.noConfusion
-
 private theorem descStopLt_swap_false (D₁ D₂ : HistreeDesc) :
     let swapped := descStopLt D₂ D₁
     let De := if swapped then D₂ else D₁
@@ -862,16 +830,6 @@ private theorem descStopLt_swap_false (D₁ D₂ : HistreeDesc) :
     cases h1 : D₁.isFailed <;> cases h2 : D₂.isFailed <;> simp_all [postOrderLt_asymm]
   · have hswf : descStopLt D₂ D₁ = false := Bool.eq_false_iff.2 hsw
     simp [hswf]
-
-private theorem exists_root_prefix_of_isSome {C : List Bool → List Bool} {N : ℕ} {De : HistreeDesc}
-    {u : List Bool} (hs : (evalDesc C N De u).isSome = true) :
-    (De.isFailed = false ∧ [] <+: u) ∨
-    (De.isFailed = true ∧
-      ((∃ k < De.uPath.length, De.uPath.getD k false = true ∧
-          (De.uPath.take k ++ [false]) <+: u) ∨
-       (De.uPath ++ [false]) <+: u ∨
-       (De.uPath ++ [true]) <+: u)) :=
-  evalDesc_isSome_root_prefix hs
 
 private theorem prefix_take_append_false_of_diff {u v : List Bool} {k : ℕ}
     (hku : k < u.length) (hkv : k < v.length)
@@ -1135,7 +1093,7 @@ private theorem histreeFindFirstDiff_not_found_spec {C : List Bool → List Bool
   have hagree : ∀ u : List Bool, (evalDesc C N De u).isSome = true →
       evalDesc C N De u = evalDesc C N Dl u := by
     intro u hs
-    rcases exists_root_prefix_of_isSome hs with ⟨hfe, _⟩ | ⟨hfe, hroot⟩
+    rcases evalDesc_isSome_root_prefix hs with ⟨hfe, _⟩ | ⟨hfe, hroot⟩
     · unfold histreeFindFirstDiff at hfound
       simp only [hfe, Bool.not_false, ↓reduceIte] at hfound
       have hroot_eq : De.rootSeed = (evalDesc C N Dl []).getD [] := by
@@ -1245,7 +1203,7 @@ private theorem evalDesc_eq_before_leftSibling {C : List Bool → List Bool} {N 
     obtain ⟨π, rfl⟩ := hr
     exact Bool.noConfusion
       ((postOrderLt_asymm (postOrderLt_append_false_true (De.uPath.take k) π)).symm.trans hru)
-  rcases exists_root_prefix_of_isSome hs with ⟨hbad, _⟩ | ⟨_, hroot⟩
+  rcases evalDesc_isSome_root_prefix hs with ⟨hbad, _⟩ | ⟨_, hroot⟩
   · exact absurd (hfe.symm.trans hbad) Bool.noConfusion
   · rcases hroot with ⟨k', hk', hgk', ⟨π, rfl⟩⟩ | hpreL | hpreR
     · by_cases hlt' : k' < k
@@ -1330,7 +1288,7 @@ private theorem histreeFindFirstDiff_found_spec {C : List Bool → List Bool} {N
           omega
         refine ⟨hlenL, by simpa using he0, by simp [hal0], by simpa [hal0] using hvL,
           fun u hs hnp hlt => ?_⟩
-        rcases exists_root_prefix_of_isSome hs with ⟨hbad, _⟩ | ⟨_, hroot⟩
+        rcases evalDesc_isSome_root_prefix hs with ⟨hbad, _⟩ | ⟨_, hroot⟩
         · exact absurd (hfe.symm.trans hbad) Bool.noConfusion
         · rcases hroot with ⟨k, hk, hgk, ⟨π, rfl⟩⟩ | hpreL | ⟨π, rfl⟩
           · exact hagree_ls k hk hgk π
@@ -1352,7 +1310,7 @@ private theorem histreeFindFirstDiff_found_spec {C : List Bool → List Bool} {N
           omega
         refine ⟨hlenR, by simpa using he0, by simp [hal0], by simpa [hal0] using hvR,
           fun u hs hnp _ => ?_⟩
-        rcases exists_root_prefix_of_isSome hs with ⟨hbad, _⟩ | ⟨_, hroot⟩
+        rcases evalDesc_isSome_root_prefix hs with ⟨hbad, _⟩ | ⟨_, hroot⟩
         · exact absurd (hfe.symm.trans hbad) Bool.noConfusion
         · rcases hroot with ⟨k, hk, hgk, ⟨π, rfl⟩⟩ | ⟨π, rfl⟩ | hpreR
           · exact hagree_ls k hk hgk π
@@ -1814,7 +1772,7 @@ private theorem exists_improved_desc_of_append_false {C : List Bool → List Boo
     simpa [D', HistreeDesc.failed] using evalDesc_failed_child (C := C) (N := N) (D := D') rfl false
   refine ⟨D', hD', hD'_u, fun u hlt => ?_⟩
   have hs_star : (evalDesc C N Dstar u).isSome = true := (isSome_evalDesc_iff u).2 (Or.inr hlt)
-  rcases exists_root_prefix_of_isSome hs_star with ⟨hbad, _⟩ | ⟨_, hroot⟩
+  rcases evalDesc_isSome_root_prefix hs_star with ⟨hbad, _⟩ | ⟨_, hroot⟩
   · exact absurd (hfail.symm.trans hbad) Bool.noConfusion
   · rcases hroot with ⟨k, hk, hgk, ⟨π, rfl⟩⟩ | ⟨π, rfl⟩ | ⟨π, rfl⟩
     · have hk_p : k < p.length := by
@@ -1888,7 +1846,7 @@ private theorem exists_improved_desc_of_append_true {C : List Bool → List Bool
     simpa [D', HistreeDesc.failed] using evalDesc_failed_child (C := C) (N := N) (D := D') rfl true
   refine ⟨D', hD', hD'_u, fun u hlt => ?_⟩
   have hs_star : (evalDesc C N Dstar u).isSome = true := (isSome_evalDesc_iff u).2 (Or.inr hlt)
-  rcases exists_root_prefix_of_isSome hs_star with ⟨hbad, _⟩ | ⟨_, hroot⟩
+  rcases evalDesc_isSome_root_prefix hs_star with ⟨hbad, _⟩ | ⟨_, hroot⟩
   · exact absurd (hfail.symm.trans hbad) Bool.noConfusion
   · rcases hroot with ⟨k, hk, hgk, ⟨π, rfl⟩⟩ | ⟨π, rfl⟩ | ⟨π, rfl⟩
     · rw [hu] at hk

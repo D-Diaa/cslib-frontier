@@ -1808,9 +1808,9 @@ private theorem rootDiffStep_iterate_spec (C : List Bool → List Bool) (N : ℕ
       · rw [hst]
         exact hne
 
-/-- If `De, Dl` are well-formed with `¬ descStopLt Dl De`, every maximal root of `De` is in the
+/-- If `descStopLt Dl De = false`, every node in the domain of `evalDesc C N De` is also in the
 domain of `evalDesc C N Dl`. -/
-private theorem isSome_evalDesc_late_of_early {C : List Bool → List Bool} {N : ℕ}
+theorem isSome_evalDesc_of_descStopLt_false {C : List Bool → List Bool} {N : ℕ}
     {De Dl : HistreeDesc} (hle : descStopLt Dl De = false) {q : List Bool}
     (hq : (evalDesc C N De q).isSome = true) :
     (evalDesc C N Dl q).isSome = true := by
@@ -1829,7 +1829,9 @@ private theorem isSome_evalDesc_late_of_early {C : List Bool → List Bool} {N :
         · exact postOrderLt_trans hlt hlt'
         · rw [hgt'] at hle; exact Bool.noConfusion hle
 
-private theorem exists_index_count_true_eq (u : List Bool) (i : ℕ) (hi : i < u.count true) :
+/-- Every index `i < u.count true` corresponds to a position `k < u.length` where `u` has `true`
+with exactly `i` preceding `true` entries. -/
+theorem exists_index_count_true_eq (u : List Bool) (i : ℕ) (hi : i < u.count true) :
     ∃ k < u.length, u.getD k false = true ∧ (u.take k).count true = i := by
   induction u generalizing i with
   | nil => simp at hi
@@ -2044,7 +2046,7 @@ private theorem evalDesc_eq_left_of_first_diff {C : List Bool → List Bool} {N 
     · rfl
   have hev_dl (p s : List Bool) (he : evalDesc C N De p = some s)
       (hget : s = (evalDesc C N Dl p).getD []) : evalDesc C N Dl p = some s := by
-    have hsome := isSome_evalDesc_late_of_early hle (by rw [he]; rfl)
+    have hsome := isSome_evalDesc_of_descStopLt_false hle (by rw [he]; rfl)
     obtain ⟨s', hs'⟩ := Option.isSome_iff_exists.1 hsome
     rw [hs', Option.getD_some] at hget
     exact hget ▸ hs'
@@ -2126,7 +2128,7 @@ private theorem findFirstDiff_found_spec {C : List Bool → List Bool} {N d : �
     diff.ae ≠ diff.al ∧ diff.rp.length ≤ d := by
   have hdom_l (p : List Bool) (he : (evalDesc C N De p).isSome = true) :
       ∃ al, evalDesc C N Dl p = some al :=
-    Option.isSome_iff_exists.1 (isSome_evalDesc_late_of_early hle he)
+    Option.isSome_iff_exists.1 (isSome_evalDesc_of_descStopLt_false hle he)
   dsimp only
   unfold findFirstDiff at hfound ⊢
   cases hfe : De.isFailed

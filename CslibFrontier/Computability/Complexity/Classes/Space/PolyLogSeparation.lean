@@ -46,6 +46,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinaryNormalization
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.DecoderPrimitives
+import CslibFrontier.Foundations.Data.Nat.Log2
 import Mathlib.Data.Nat.Size
 import Mathlib.Tactic.Ring
 
@@ -154,11 +155,6 @@ private theorem length_encNat_succ_le_mul_log2 {m n C d : ℕ} (h : m ≤ C * (n
 private theorem log2_le_of_le_mul_pow {m n C d : ℕ} (h : m ≤ C * (n + 1) ^ d) :
     Nat.log2 m ≤ (Nat.size (C + 1) + d) * (Nat.log2 n + 1) :=
   (Nat.le_succ _).trans ((log2_succ_le_length_encNat m).trans (length_encNat_succ_le_mul_log2 h))
-
-private theorem log2_two_mul_le (n : ℕ) : Nat.log2 (2 * n) ≤ Nat.log2 n + 1 := by
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · simp only [mul_zero, Nat.log2_zero, zero_add, Nat.zero_le]
-  · rw [Nat.log2_eq_log_two, Nat.log2_eq_log_two, mul_comm, Nat.log_mul_base one_lt_two hn.ne']
 
 /-! ### `NL ⊂ PolyL`, complement closure, and logspace reduction closure -/
 
@@ -1504,7 +1500,7 @@ private theorem length_encGate_le_of_rewriteInput (p : RewriteInput) {g : Op × 
   have hwire_len (w : Wire N c.size) :
       (encNat w.toNat).length ≤ Nat.log2 (encRewriteInput p).length + 2 := by
     have := length_encNat_le_log2 (hwire w).le
-    have := log2_two_mul_le (encRewriteInput p).length
+    have := Nat.log2_two_mul_le (encRewriteInput p).length
     omega
   have hargs : (encList encNat line.code.2).length ≤
       2 * (2 * (Nat.log2 (encRewriteInput p).length + 2) + 1) := by
