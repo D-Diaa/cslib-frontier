@@ -6447,6 +6447,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.GF2Rank
 public import CslibFrontier.Logics.Propositional.CNF.Planar.PairedWire
 public import CslibFrontier.Languages.Probabilistic.RejectionSampling
 public import CslibFrontier.Computability.PostCorrespondence.Substitution
+public import CslibFrontier.Languages.Electrical.PolarEnclosure
 public import CslibFrontier.Computability.TreeEval.Ary.IterativeEncoding
 public import CslibFrontier.Computability.WangTile.Robinson.Tiles
 public import CslibFrontier.Computability.PolyTime.CSP.SortMetadataGroup
@@ -6471,6 +6472,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.SetParti
 public import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson
 public import CslibFrontier.Algorithms.WordRAM.Arborescence.Internal.OptBranchingEntry
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.SC
+public import CslibFrontier.Languages.Electrical.ScatteringMargins
 public import CslibFrontier.Foundations.FieldTheory.Finite.ArtinSchreierCount
 public import CslibFrontier.Computability.Automata.NA.OmegaHierarchy
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.SourceParity
