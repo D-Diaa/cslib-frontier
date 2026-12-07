@@ -7045,6 +7045,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Promise.Time.Verifi
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Uni.Alpha
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Derivation
 public import CslibFrontier.Computability.LogSpaceDerandomization.PolynomialAtomCutoffs
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.CRSConcrete
 public import CslibFrontier.Foundations.Data.BitString.Weight
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.SingleEquationCounting
 public import CslibFrontier.GameTheory.Cooperative.SpanningTreeCore
