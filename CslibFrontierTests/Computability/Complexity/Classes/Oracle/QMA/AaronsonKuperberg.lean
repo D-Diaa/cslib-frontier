@@ -23,17 +23,29 @@ open Cslib.Quantum
 open Cslib.Complexity
 open Turing.MultiTapeTM
 
-/-- Concrete sanity check on the barrier components. -/
+/-- The two sides of the Aaronson–Kuperberg barrier witness strictly distinct unitary oracles:
+one collapsing `QMA^U₁ = BQP^U₁ = PSPACE` (containing `encQBF '' TQBF`) and another supporting a
+language in `QMA^U₂ \ QCMA^U₂`. -/
 example :
-    (∃ U : UnitaryOracle,
-      QMAWithUnitaryOracle U encBits = QCMAWithUnitaryOracle U encBits ∧
-      QCMAWithUnitaryOracle U encBits = BQPWithUnitaryOracle U encBits ∧
-      BQPWithUnitaryOracle U encBits = PSPACE encBits) :=
-  aaronson_kuperberg_unitary_oracle_barrier.1
-
-example :
-    (∃ U : UnitaryOracle,
-      QCMAWithUnitaryOracle U encBits ⊂ QMAWithUnitaryOracle U encBits) :=
-  aaronson_kuperberg_unitary_oracle_barrier.2
+    ∃ (U₁ U₂ : UnitaryOracle) (L : Set (List Bool)),
+      U₁ ≠ U₂ ∧
+      encQBF '' TQBF ∈ QMAWithUnitaryOracle U₁ encBits ∧
+      encQBF '' TQBF ∈ BQPWithUnitaryOracle U₁ encBits ∧
+      L ∈ QMAWithUnitaryOracle U₂ encBits ∧
+      L ∉ QCMAWithUnitaryOracle U₂ encBits := by
+  obtain ⟨⟨U₁, hQeq, hCeq, hBeq⟩, ⟨U₂, hsub, hnot⟩⟩ := aaronson_kuperberg_unitary_oracle_barrier
+  have hne : U₁ ≠ U₂ := by
+    rintro rfl
+    exact hnot hQeq.subset
+  have hL : ∃ L, L ∈ QMAWithUnitaryOracle U₂ encBits ∧ L ∉ QCMAWithUnitaryOracle U₂ encBits := by
+    by_contra hall
+    push Not at hall
+    exact hnot hall
+  obtain ⟨L, hLq, hLc⟩ := hL
+  refine ⟨U₁, U₂, L, hne, ?_, ?_, hLq, hLc⟩
+  · rw [hQeq, hCeq, hBeq]
+    exact image_TQBF_mem_PSPACE
+  · rw [hBeq]
+    exact image_TQBF_mem_PSPACE
 
 end CslibFrontierTests.Computability.Complexity.Classes.Oracle.QMA.AaronsonKuperberg

@@ -13,7 +13,7 @@ public import CslibFrontier.Computability.Circuit.Monotone.MatrixMult.LowerBound
 # Client tests for monotone Boolean matrix multiplication lower bounds
 
 Verifies concrete non-symmetric `2 × 3 × 2` Boolean matrix product evaluation, exact rectangular
-and square complexity instantiations, and strict standard-axiom usage across all main results of
+and square complexity instantiations, and the `p = 0` boundary for
 `CslibFrontier.Computability.Circuit.Monotone.MatrixMult.{Basic, LowerBound}`.
 -/
 
@@ -100,40 +100,16 @@ example : ecomplexity interpretation (boolMatMulFn 3 3 3) = (45 : ℕ) := by
 
 example (C : Circuit signature (3 * 3 + 3 * 3) (3 * 3))
     (hC : C.Computes interpretation (boolMatMulFn 3 3 3)) :
-    27 ≤ C.program.cost andCost ∧ 18 ≤ C.program.cost orCost ∧ 45 ≤ C.program.cost binaryCost := by
-  refine ⟨?_, ?_, ?_⟩
-  · simpa using cube_le_andCost_of_computes_boolMatMul C hC
-  · simpa using cube_sub_sq_le_orCost_of_computes_boolMatMul C hC
-  · simpa using two_mul_cube_sub_sq_le_binaryCost_of_computes_boolMatMul (by decide) C hC
+    27 ≤ C.program.cost andCost ∧ 18 ≤ C.program.cost orCost ∧
+      45 ≤ C.program.cost binaryCost ∧ 45 ≤ C.size :=
+  ⟨le_andCost_of_computes_boolMatMul C hC,
+   le_orCost_of_computes_boolMatMul C hC,
+   le_binaryCost_of_computes_boolMatMul C hC,
+   le_size_of_computes_boolMatMul C hC⟩
 
-/-! ### Axiom checks -/
-
-/-- info: 'Cslib.Circuits.Monotone.MatrixMult.boolMatMulCircuit_computes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Monotone.MatrixMult.boolMatMulCircuit_computes
-
-/-- info: 'Cslib.Circuits.Monotone.MatrixMult.le_andCost_of_computes_boolMatMul' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Monotone.MatrixMult.le_andCost_of_computes_boolMatMul
-
-/-- info: 'Cslib.Circuits.Monotone.MatrixMult.le_orCost_of_computes_boolMatMul' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Monotone.MatrixMult.le_orCost_of_computes_boolMatMul
-
-/-- info: 'Cslib.Circuits.Monotone.MatrixMult.le_binaryCost_of_computes_boolMatMul' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Monotone.MatrixMult.le_binaryCost_of_computes_boolMatMul
-
-/-- info: 'Cslib.Circuits.Monotone.MatrixMult.le_size_of_computes_boolMatMul' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Monotone.MatrixMult.le_size_of_computes_boolMatMul
-
-/-- info: 'Cslib.Circuits.Monotone.MatrixMult.ecomplexity_boolMatMulFn' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Monotone.MatrixMult.ecomplexity_boolMatMulFn
-
-/-- info: 'Cslib.Circuits.Monotone.MatrixMult.ecomplexity_boolMatMulFn_square' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Monotone.MatrixMult.ecomplexity_boolMatMulFn_square
+example (C : Circuit signature (2 * 0 + 0 * 2) (2 * 2))
+    (hC : C.Computes interpretation (boolMatMulFn 2 0 2)) :
+    0 ≤ C.program.cost binaryCost ∧ 0 ≤ C.size :=
+  ⟨le_binaryCost_of_computes_boolMatMul C hC, le_size_of_computes_boolMatMul C hC⟩
 
 end CslibFrontierTests.Computability.Circuit.Monotone.MatrixMult

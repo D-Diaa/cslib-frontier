@@ -14,7 +14,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 # Tests for `RealifiedTrace`
 
 Concrete checks for `realHadamardCount`, positivity and completeness of `realAcceptOp`,
-trace-of-powers bounds for `realTraceGap`, `two_pow_mul_pow_le`, and
+trace-of-powers bounds for `realTraceGap`, and
 `QMAWithUnitaryOracle_subset_A0PPWithOracle_of_realMonomial` on the identity unitary oracle.
 -/
 
@@ -95,8 +95,9 @@ example (x : List Bool) (d : ℕ) :
   realTraceGap_nonneg trivialVerifier idOracle idOracle_im_eq_zero
     (fun _ s => (s, false)) (fun _ _ => rfl) idOracle_eval x d
 
-example : (2 : ℝ) ^ (3 + 1) * (2 : ℝ) ^ (2 * (3 + 1)) ≤ ((2 : ℝ) + 1) ^ (2 * (3 + 1)) :=
-  two_pow_mul_pow_le (B := 2) (by omega) 3
+example :
+    realHadamardCount [.query ⟨true, some 1, [0]⟩, .gate (true, (true, 0, [1]))] = 2 := by
+  decide
 
 example (A : Set (List Bool)) (enc : ℕ ↪ List Bool) :
     QMAWithUnitaryOracle idOracle enc ⊆ A0PPWithOracle A enc := by

@@ -12,8 +12,6 @@ public import CslibFrontier.Computability.Circuit.Boolean.Sipser.DepthHierarchy
 public import CslibFrontier.Computability.Communication.TopDown.RoundEquiv
 import CslibFrontier.Computability.Circuit.Boolean.TopDown
 import CslibFrontier.Computability.Circuit.Simulation
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
 
 /-!
 # Exponential `(d + 1)`-vs-`d` Round Karchmer–Wigderson Hierarchy and `RoundKWPoly d = AC0Depth d`
@@ -219,16 +217,40 @@ theorem exists_kwRoundProtocol_sipser_succ (d s : ℕ) (hd : 1 ≤ d) (hs : 2 �
   dsimp only [w] at hsz ⊢
   omega
 
+/-- Any `1`-round Karchmer–Wigderson protocol over an arbitrary alphabet `M` computes the exact same
+output as a `1`-round protocol whose message alphabet is the finite input space `ι → Bool`. -/
+private def compressOneRound {ι M : Type*} :
+    KWRoundProtocol ι M 1 → KWRoundProtocol ι (ι → Bool) 1
+  | .output z => .output z
+  | .alice send next => .alice id fun x => match next (send x) with | .output z => .output z
+  | .bob send next => .bob id fun y => match next (send y) with | .output z => .output z
+
+private theorem run_compressOneRound {ι M : Type*} (P : KWRoundProtocol ι M 1)
+    (x y : ι → Bool) : (compressOneRound P).run x y = P.run x y := by
+  cases P with
+  | output _ => rfl
+  | alice send next =>
+    simp only [compressOneRound, RoundProtocol.run_alice, id_eq]
+    cases next (send x) with
+    | output _ => rfl
+  | bob send next =>
+    simp only [compressOneRound, RoundProtocol.run_bob, id_eq]
+    cases next (send y) with
+    | output _ => rfl
+
 /-- **Impossibility at `d = 1`**: for every `s ≥ 2`, no `1`-round Karchmer–Wigderson protocol over
-any finite alphabet `M` solves the depth-`2` Sipser tree `OR_s ∘ AND_s` (since any `1`-round
-protocol compiles to a single-gate depth-`1` alternating formula of size `1`, whereas `OR_s ∘ AND_s`
-requires at least `2 ^ s ≥ 4` AND/OR gates at depth `1`). -/
-theorem not_solvesKW_sipser_one {s : ℕ} (hs : 2 ≤ s) {M : Type*} [Finite M]
+any alphabet `M` solves the depth-`2` Sipser tree `OR_s ∘ AND_s` (since any `1`-round protocol
+compresses to the finite input alphabet and compiles to a single-gate depth-`1` alternating
+formula of size `1`, whereas `OR_s ∘ AND_s` requires at least `2 ^ s ≥ 4` AND/OR gates at depth
+`1`). -/
+theorem not_solvesKW_sipser_one {s : ℕ} (hs : 2 ≤ s) {M : Type*}
     (P : KWRoundProtocol (Fin (treeLeaves (sipserWidths s 0))) M 1) :
     ¬ P.SolvesKW (altTree true (sipserWidths s 0)) := by
-  have : Fintype M := Fintype.ofFinite M
   intro hP
-  obtain ⟨op, F, hev, -⟩ := exists_altFormula_of_kwRoundProtocol le_rfl hP
+  have hP' : (compressOneRound P).SolvesKW (altTree true (sipserWidths s 0)) := fun x y hx hy => by
+    rw [run_compressOneRound]
+    exact hP x y hx hy
+  obtain ⟨op, F, hev, -⟩ := exists_altFormula_of_kwRoundProtocol le_rfl hP'
   obtain ⟨C, hC, hdep, handOr⟩ := exists_circuit_card_andOr_le op F
   have hcomp : C.Computes Unbounded.interpretation (single (altTree true (sipserWidths s 0))) :=
     fun x => funext fun j => by
@@ -275,23 +297,10 @@ theorem two_rpow_le_card_alphabet_of_solvesKW_sipser {d s : ℕ} (hd : 2 ≤ d) 
         sipserConst (d - 1)) ≤
       (d : ℝ) * ((Fintype.card M + 1 : ℕ) : ℝ) ^ d := by
   have hsz := two_pow_le_card_alphabet_of_solvesKW_sipser hd hs P hP
-  let h := d - 1
-  let N := treeLeaves (sipserWidths s h)
-  let E := sipserExp h
-  let A := sipserConst h
-  have hE0 : E ≠ 0 := by have := two_le_sipserExp h; omega
-  have hApos : (0 : ℝ) < (A : ℝ) := Nat.cast_pos.2 (one_le_sipserConst h)
-  have hN_le : (N : ℝ) ≤ ((A * s : ℕ) : ℝ) ^ E := by
-    exact_mod_cast treeLeaves_sipserWidths_le s h
-  have hroot : (N : ℝ) ^ ((E : ℝ)⁻¹) ≤ (A : ℝ) * (s : ℝ) := by
-    have hpow := Real.rpow_le_rpow (Nat.cast_nonneg N) hN_le (by positivity : (0 : ℝ) ≤ (E : ℝ)⁻¹)
-    rw [Real.pow_rpow_inv_natCast (Nat.cast_nonneg (A * s)) hE0] at hpow
-    simpa [Nat.cast_mul] using hpow
-  have hexp : (N : ℝ) ^ ((E : ℝ)⁻¹) / (A : ℝ) ≤ (s : ℝ) :=
-    (div_le_iff₀ hApos).2 (by linarith)
-  calc (2 : ℝ) ^ ((N : ℝ) ^ ((E : ℝ)⁻¹) / (A : ℝ))
-      ≤ (2 : ℝ) ^ (s : ℝ) := Real.rpow_le_rpow_of_exponent_le (by norm_num) hexp
-    _ = ((2 ^ s : ℕ) : ℝ) := by rw [Real.rpow_natCast]; norm_cast
+  calc (2 : ℝ) ^
+        ((treeLeaves (sipserWidths s (d - 1)) : ℝ) ^ ((sipserExp (d - 1) : ℝ)⁻¹) /
+          sipserConst (d - 1))
+      ≤ ((2 ^ s : ℕ) : ℝ) := two_rpow_treeLeaves_le_two_pow s (d - 1)
     _ ≤ ((d * (Fintype.card M + 1) ^ d : ℕ) : ℝ) := by exact_mod_cast hsz
     _ = (d : ℝ) * ((Fintype.card M + 1 : ℕ) : ℝ) ^ d := by push_cast; rfl
 

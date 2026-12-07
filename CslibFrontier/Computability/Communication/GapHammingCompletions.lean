@@ -14,6 +14,7 @@ import CslibFrontier.Foundations.BooleanAnalysis.Fourier
 import CslibFrontier.Foundations.Combinatorics.BinomialTail
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
 import CslibFrontier.Foundations.Quantum.DensityMatrix.TraceDistanceDataProcessing
+import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.ContDiff.Deriv
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
@@ -30,7 +31,6 @@ import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -325,151 +325,55 @@ private theorem contDiff_poly_eval_exp (Q : Polynomial ℂ) :
   rw [hsum]
   exact ContDiff.sum fun j _ => contDiff_const.mul (hexp_sm.pow j)
 
-/-- **Complex-analytic Jensen–Taylor coefficient-`ℓ₁` lower bound**: if a complex polynomial
-`P(w) = ∑_{j ≤ n} c_j w^j` of degree at most `n ≥ 1` satisfies `1 ≤ ‖P(0)‖`,
-`∑_{j ≤ n} ‖c_j‖ ≤ B`, and `(X + 1) ^ m ∣ P` (`1 ≤ m ≤ n`), then
-`exp (m ^ 2 / (π * e ^ 2 * n)) ≤ B`. -/
-theorem exp_le_l1Coeff_of_X_add_one_pow_dvd {n m : ℕ} (hn : 1 ≤ n) (hm : 1 ≤ m) (hmn : m ≤ n)
-    {c : ℕ → ℂ} {B : ℝ}
+private theorem norm_iteratedDeriv_poly_exp_le {n m : ℕ} {c : ℕ → ℂ} {B : ℝ}
     (P : Polynomial ℂ)
     (hP_eq : P = ∑ j ∈ range (n + 1), Polynomial.C (c j) * Polynomial.X ^ j)
-    (hP0 : 1 ≤ ‖P.eval 0‖)
-    (hB : ∑ j ∈ range (n + 1), ‖c j‖ ≤ B)
-    (hdvd : (Polynomial.X + 1) ^ m ∣ P) :
-    Real.exp ((m : ℝ) ^ 2 / (Real.pi * Real.exp 1 ^ 2 * (n : ℝ))) ≤ B := by
-  have hB1 : 1 ≤ B := by
-    have hc0 : P.eval 0 = c 0 := by
-      rw [hP_eq, Polynomial.eval_finsetSum]
-      rw [Finset.sum_eq_single 0]
-      · simp
-      · intro j _ hj; simp [zero_pow hj]
-      · intro h; exact absurd (mem_range.mpr (Nat.succ_pos n)) h
-    have hle : ‖c 0‖ ≤ ∑ j ∈ range (n + 1), ‖c j‖ :=
-      single_le_sum (fun _ _ => norm_nonneg _) (mem_range.mpr (Nat.succ_pos n))
-    rw [← hc0] at hle
-    linarith
-  have hB_pos : 0 < B := lt_of_lt_of_le zero_lt_one hB1
-  have hP0_ne : P.eval 0 ≠ 0 := norm_pos_iff.mp (lt_of_lt_of_le zero_lt_one hP0)
-  have hP_ne : P ≠ 0 := fun h0 => hP0_ne (by rw [h0, Polynomial.eval_zero])
-  -- Step 1: Smoothness, vanishing of derivatives `< m` at `π`, and `m`-th derivative bound.
-  let g : ℝ → ℂ := fun θ => P.eval (Complex.exp ((θ : ℂ) * Complex.I))
-  have hg_smooth : ContDiff ℝ ⊤ g := contDiff_poly_eval_exp P
-  have hg_zero : ∀ k < m, iteratedDeriv k g Real.pi = 0 := fun k hk => by
-    obtain ⟨Q, hQ⟩ := hdvd
-    have hg_fac : g = fun θ : ℝ =>
-        (Complex.exp ((θ : ℂ) * Complex.I) + 1) ^ m *
-          Q.eval (Complex.exp ((θ : ℂ) * Complex.I)) := by
-      funext θ
-      simp only [g, hQ, Polynomial.eval_mul, Polynomial.eval_pow, Polynomial.eval_add,
-        Polynomial.eval_X, Polynomial.eval_one]
-    rw [hg_fac]
-    exact iteratedDeriv_mul_exp_add_one_pow_eq_zero k hk (contDiff_poly_eval_exp Q)
-  have hg_deriv_le : ∀ θ : ℝ, ‖iteratedDeriv m g θ‖ ≤ (n : ℝ) ^ m * B := fun θ => by
-    have hg_sum : g = fun t : ℝ => ∑ j ∈ range (n + 1),
+    (hB : ∑ j ∈ range (n + 1), ‖c j‖ ≤ B) (θ : ℝ) :
+    ‖iteratedDeriv m (fun t : ℝ => P.eval (Complex.exp ((t : ℂ) * Complex.I))) θ‖ ≤
+      (n : ℝ) ^ m * B := by
+  have hg_sum : (fun t : ℝ => P.eval (Complex.exp ((t : ℂ) * Complex.I))) =
+      fun t : ℝ => ∑ j ∈ range (n + 1),
         c j * Complex.exp (((j : ℂ) * Complex.I) * (t : ℂ)) := by
-      funext t
-      simp only [g, hP_eq, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
-        Polynomial.eval_pow, Polynomial.eval_X, ← Complex.exp_natCast_mul]
-      refine sum_congr rfl fun j _ => ?_
-      congr 2; ring
-    have hcd : ∀ j ∈ range (n + 1), ContDiffAt ℝ m
-        (fun t : ℝ => c j * Complex.exp (((j : ℂ) * Complex.I) * (t : ℂ))) θ := fun j _ =>
-      (contDiff_const.mul (contDiff_exp_ofReal_mul_I ((j : ℂ) * Complex.I))).contDiffAt.of_le
-        le_top
-    rw [hg_sum, iteratedDeriv_fun_sum hcd]
-    calc ‖∑ j ∈ range (n + 1), iteratedDeriv m
-            (fun t : ℝ => c j * Complex.exp (((j : ℂ) * Complex.I) * (t : ℂ))) θ‖
-        ≤ ∑ j ∈ range (n + 1), ‖iteratedDeriv m
-            (fun t : ℝ => c j * Complex.exp (((j : ℂ) * Complex.I) * (t : ℂ))) θ‖ :=
-          norm_sum_le _ _
-      _ ≤ ∑ j ∈ range (n + 1), ‖c j‖ * (n : ℝ) ^ m := by
-          refine sum_le_sum fun j hj => ?_
-          rw [iteratedDeriv_const_mul (c j)
-            ((contDiff_exp_ofReal_mul_I ((j : ℂ) * Complex.I)).contDiffAt.of_le le_top),
-            iteratedDeriv_exp_mul_ofReal]
-          have hnorm_exp : ‖Complex.exp (((j : ℂ) * Complex.I) * (θ : ℂ))‖ = 1 := by
-            have harg : ((j : ℂ) * Complex.I) * (θ : ℂ) = (((j : ℝ) * θ : ℝ) : ℂ) * Complex.I := by
-              push_cast; ring
-            rw [harg, Complex.norm_exp_ofReal_mul_I]
-          rw [norm_mul, norm_mul, norm_pow, norm_mul, Complex.norm_natCast, Complex.norm_I,
-            mul_one, hnorm_exp, mul_one]
-          have hjn : (j : ℝ) ≤ (n : ℝ) := Nat.cast_le.mpr (Nat.lt_succ_iff.mp (mem_range.mp hj))
-          exact mul_le_mul_of_nonneg_left
-            (pow_le_pow_left₀ (Nat.cast_nonneg j) hjn m) (norm_nonneg _)
-      _ = (∑ j ∈ range (n + 1), ‖c j‖) * (n : ℝ) ^ m := (sum_mul _ _ _).symm
-      _ ≤ B * (n : ℝ) ^ m := mul_le_mul_of_nonneg_right hB (by positivity)
-      _ = (n : ℝ) ^ m * B := mul_comm _ _
-  have hg_global_le : ∀ θ : ℝ, ‖g θ‖ ≤ B := fun θ => by
-    have h0 : g θ = ∑ j ∈ range (n + 1),
-        c j * Complex.exp (((j : ℂ) * Complex.I) * (θ : ℂ)) := by
-      simp only [g, hP_eq, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
-        Polynomial.eval_pow, Polynomial.eval_X, ← Complex.exp_natCast_mul]
-      refine sum_congr rfl fun j _ => ?_
-      congr 2; ring
-    rw [h0]
-    calc ‖∑ j ∈ range (n + 1), c j * Complex.exp (((j : ℂ) * Complex.I) * (θ : ℂ))‖
-        ≤ ∑ j ∈ range (n + 1), ‖c j * Complex.exp (((j : ℂ) * Complex.I) * (θ : ℂ))‖ :=
-          norm_sum_le _ _
-      _ = ∑ j ∈ range (n + 1), ‖c j‖ := sum_congr rfl fun j _ => by
+    funext t
+    simp only [hP_eq, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
+      Polynomial.eval_pow, Polynomial.eval_X, ← Complex.exp_natCast_mul]
+    refine sum_congr rfl fun j _ => ?_
+    congr 2
+    ring
+  have hcd : ∀ j ∈ range (n + 1), ContDiffAt ℝ m
+      (fun t : ℝ => c j * Complex.exp (((j : ℂ) * Complex.I) * (t : ℂ))) θ := fun j _ =>
+    (contDiff_const.mul (contDiff_exp_ofReal_mul_I ((j : ℂ) * Complex.I))).contDiffAt.of_le le_top
+  rw [hg_sum, iteratedDeriv_fun_sum hcd]
+  calc ‖∑ j ∈ range (n + 1), iteratedDeriv m
+          (fun t : ℝ => c j * Complex.exp (((j : ℂ) * Complex.I) * (t : ℂ))) θ‖
+      ≤ ∑ j ∈ range (n + 1), ‖iteratedDeriv m
+          (fun t : ℝ => c j * Complex.exp (((j : ℂ) * Complex.I) * (t : ℂ))) θ‖ :=
+        norm_sum_le _ _
+    _ ≤ ∑ j ∈ range (n + 1), ‖c j‖ * (n : ℝ) ^ m := by
+        refine sum_le_sum fun j hj => ?_
+        rw [iteratedDeriv_const_mul (c j)
+          ((contDiff_exp_ofReal_mul_I ((j : ℂ) * Complex.I)).contDiffAt.of_le le_top),
+          iteratedDeriv_exp_mul_ofReal]
+        have hnorm_exp : ‖Complex.exp (((j : ℂ) * Complex.I) * (θ : ℂ))‖ = 1 := by
           have harg : ((j : ℂ) * Complex.I) * (θ : ℂ) = (((j : ℝ) * θ : ℝ) : ℂ) * Complex.I := by
-            push_cast; ring
-          rw [norm_mul, harg, Complex.norm_exp_ofReal_mul_I, mul_one]
-      _ ≤ B := hB
-  -- Step 2: Arc bound on `[π - δ, π + δ]` with `δ = m / (e ^ 2 * n)`.
-  have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  have hm_pos : (0 : ℝ) < m := Nat.cast_pos.mpr hm
-  have he_pos : (0 : ℝ) < Real.exp 1 := Real.exp_pos 1
-  set δ : ℝ := (m : ℝ) / (Real.exp 1 ^ 2 * (n : ℝ))
-  have hδ_pos : 0 < δ := by dsimp only [δ]; positivity
-  have hδ_lt_pi : δ < Real.pi := by
-    have hmn_r : (m : ℝ) ≤ n := Nat.cast_le.mpr hmn
-    have he2 : (4 : ℝ) < Real.exp 1 ^ 2 := by
-      have h1 : (2 : ℝ) < Real.exp 1 := by
-        have := Real.add_one_lt_exp (one_ne_zero : (1 : ℝ) ≠ 0)
-        linarith
-      nlinarith
-    have hδ1 : δ ≤ 1 := by
-      dsimp only [δ]
-      rw [div_le_one (by positivity)]
-      nlinarith
-    linarith [Real.pi_gt_three]
-  have hg_arc_le : ∀ θ ∈ Set.Icc (Real.pi - δ) (Real.pi + δ),
-      ‖g θ‖ ≤ Real.exp (-(m : ℝ)) * B := fun θ hθ => by
-    have hdist : |θ - Real.pi| ≤ δ := abs_sub_le_iff.mpr ⟨by linarith [hθ.2], by linarith [hθ.1]⟩
-    have htaylor := norm_le_of_iteratedDeriv_eq_zero m hg_smooth hg_zero
-      (by positivity : 0 ≤ (n : ℝ) ^ m * B) hg_deriv_le θ
-    have hfac : (m : ℝ) ^ m / (m.factorial : ℝ) ≤ Real.exp (m : ℝ) :=
-      Real.pow_div_factorial_le_exp (x := (m : ℝ)) (Nat.cast_nonneg m) m
-    have hpow : (n : ℝ) ^ m * |θ - Real.pi| ^ m / (m.factorial : ℝ) ≤ Real.exp (-(m : ℝ)) := by
-      have h1 : (n : ℝ) ^ m * |θ - Real.pi| ^ m ≤ (n : ℝ) ^ m * δ ^ m :=
-        mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (abs_nonneg _) hdist m) (by positivity)
-      have h2 : (n : ℝ) ^ m * δ ^ m = ((m : ℝ) / Real.exp 1 ^ 2) ^ m := by
-        rw [← mul_pow]
-        congr 1
-        dsimp only [δ]
-        field_simp [hn_pos.ne', he_pos.ne']
-      have h3 : ((m : ℝ) / Real.exp 1 ^ 2) ^ m / (m.factorial : ℝ) =
-          (Real.exp 1 ^ 2)⁻¹ ^ m * ((m : ℝ) ^ m / (m.factorial : ℝ)) := by
-        rw [div_pow, inv_pow]; ring
-      have h4 : (Real.exp 1 ^ 2)⁻¹ ^ m * Real.exp (m : ℝ) = Real.exp (-(m : ℝ)) := by
-        rw [inv_pow, ← pow_mul, ← Real.exp_natCast_mul, ← Real.exp_neg, ← Real.exp_add]
-        congr 1
-        push_cast
-        ring
-      calc (n : ℝ) ^ m * |θ - Real.pi| ^ m / (m.factorial : ℝ)
-          ≤ (n : ℝ) ^ m * δ ^ m / (m.factorial : ℝ) :=
-            div_le_div_of_nonneg_right h1 (Nat.cast_nonneg _)
-        _ = (Real.exp 1 ^ 2)⁻¹ ^ m * ((m : ℝ) ^ m / (m.factorial : ℝ)) := by rw [h2, h3]
-        _ ≤ (Real.exp 1 ^ 2)⁻¹ ^ m * Real.exp (m : ℝ) :=
-            mul_le_mul_of_nonneg_left hfac (by positivity)
-        _ = Real.exp (-(m : ℝ)) := h4
-    calc ‖g θ‖ ≤ (n : ℝ) ^ m * B * |θ - Real.pi| ^ m / (m.factorial : ℝ) := htaylor
-      _ = ((n : ℝ) ^ m * |θ - Real.pi| ^ m / (m.factorial : ℝ)) * B := by ring
-      _ ≤ Real.exp (-(m : ℝ)) * B := mul_le_mul_of_nonneg_right hpow hB_pos.le
-  -- Step 3: Jensen's formula on the closed unit disk `|z| ≤ 1`.
+            push_cast
+            ring
+          rw [harg, Complex.norm_exp_ofReal_mul_I]
+        rw [norm_mul, norm_mul, norm_pow, norm_mul, Complex.norm_natCast, Complex.norm_I,
+          mul_one, hnorm_exp, mul_one]
+        have hjn : (j : ℝ) ≤ (n : ℝ) := Nat.cast_le.mpr (Nat.lt_succ_iff.mp (mem_range.mp hj))
+        exact mul_le_mul_of_nonneg_left
+          (pow_le_pow_left₀ (Nat.cast_nonneg j) hjn m) (norm_nonneg _)
+    _ = (∑ j ∈ range (n + 1), ‖c j‖) * (n : ℝ) ^ m := (sum_mul _ _ _).symm
+    _ ≤ B * (n : ℝ) ^ m := mul_le_mul_of_nonneg_right hB (by positivity)
+    _ = (n : ℝ) ^ m * B := mul_comm _ _
+
+private theorem integral_log_norm_poly_exp_nonneg (P : Polynomial ℂ) (hP0 : 1 ≤ ‖P.eval 0‖) :
+    0 ≤ ∫ θ in (0 : ℝ)..(2 * Real.pi),
+      Real.log ‖P.eval (Complex.exp ((θ : ℂ) * Complex.I))‖ := by
+  have hP0_ne : P.eval 0 ≠ 0 := norm_pos_iff.mp (lt_of_lt_of_le zero_lt_one hP0)
   have h_an : AnalyticOnNhd ℂ (fun z : ℂ => P.eval z) (Metric.closedBall (0 : ℂ) |(1 : ℝ)|) :=
     (P.differentiable.differentiableOn.analyticOnNhd isOpen_univ).mono (Set.subset_univ _)
-  have hjensen := h_an.circleAverage_log_norm hP0_ne
   have hdiv_nonneg :
       0 ≤ ∑ᶠ u : ℂ,
         (MeromorphicOn.divisor (fun z : ℂ => P.eval z)
@@ -488,21 +392,155 @@ theorem exp_le_l1Coeff_of_X_add_one_pow_dvd {n m : ℕ} (hn : 1 ≤ n) (hm : 1 �
           simpa only [Metric.mem_closedBall, dist_zero_right, abs_one] using hu
         have hinv : 1 ≤ (1 : ℝ) * ‖(0 : ℂ) - u‖⁻¹ := by
           rw [one_mul, zero_sub, norm_neg]
-          exact one_le_inv₀ hu_pos |>.mpr hu_le
+          exact (one_le_inv₀ hu_pos).mpr hu_le
         exact Real.log_nonneg hinv
     · rw [Function.locallyFinsuppWithin.apply_eq_zero_of_notMem _ hu]
       simp
   have havg_nonneg : 0 ≤ Real.circleAverage (fun z : ℂ => Real.log ‖P.eval z‖) 0 1 := by
-    rw [hjensen]
+    rw [h_an.circleAverage_log_norm hP0_ne]
     exact add_nonneg hdiv_nonneg (Real.log_nonneg hP0)
-  have hint_nonneg : 0 ≤ ∫ θ in (0 : ℝ)..(2 * Real.pi), Real.log ‖g θ‖ := by
-    rw [Real.circleAverage_def, smul_eq_mul] at havg_nonneg
-    have hmap : ∀ θ : ℝ, P.eval (circleMap (0 : ℂ) 1 θ) = g θ := fun θ => by
-      simp [g, circleMap]
-    simp_rw [hmap] at havg_nonneg
-    have h2pi : (0 : ℝ) < (2 * Real.pi)⁻¹ := by positivity
-    exact nonneg_of_mul_nonneg_right havg_nonneg h2pi
-  -- Step 4: Integrate the pointwise a.e. upper bound `log B - m · 1_{[π - δ, π + δ]}`.
+  rw [Real.circleAverage_def, smul_eq_mul] at havg_nonneg
+  have hmap : ∀ θ : ℝ, P.eval (circleMap (0 : ℂ) 1 θ) =
+      P.eval (Complex.exp ((θ : ℂ) * Complex.I)) := fun θ => by
+    simp [circleMap]
+  simp_rw [hmap] at havg_nonneg
+  exact nonneg_of_mul_nonneg_right havg_nonneg (by positivity : (0 : ℝ) < (2 * Real.pi)⁻¹)
+
+private theorem ae_poly_eval_exp_ne_zero {P : Polynomial ℂ} (hP : P ≠ 0) :
+    ∀ᵐ (θ : ℝ) ∂(volume.restrict (Set.Icc (0 : ℝ) (2 * Real.pi))),
+      P.eval (Complex.exp ((θ : ℂ) * Complex.I)) ≠ 0 := by
+  let Z : Set ℝ :=
+    {θ ∈ Set.Icc (0 : ℝ) (2 * Real.pi) | P.eval (Complex.exp ((θ : ℂ) * Complex.I)) = 0}
+  have hinj : Set.InjOn (fun θ : ℝ => Complex.exp ((θ : ℂ) * Complex.I))
+      (Set.Ioc (0 : ℝ) (2 * Real.pi)) := by
+    intro θ₁ h₁ θ₂ h₂ heq
+    rw [Complex.exp_eq_exp_iff_exists_int] at heq
+    obtain ⟨k, hk⟩ := heq
+    have hdiff : ((θ₁ - θ₂ : ℝ) : ℂ) = ((k : ℝ) * (2 * Real.pi) : ℝ) := by
+      apply mul_right_cancel₀ Complex.I_ne_zero
+      push_cast
+      linear_combination hk
+    have hreal : θ₁ - θ₂ = (k : ℝ) * (2 * Real.pi) := Complex.ofReal_injective hdiff
+    have hk0 : k = 0 := by
+      by_contra hne
+      have h1 : (1 : ℝ) ≤ |(k : ℝ)| := by exact_mod_cast Int.one_le_abs hne
+      have h2 : |θ₁ - θ₂| < 2 * Real.pi := by
+        rw [abs_lt]
+        exact ⟨by linarith [h₁.1, h₂.2], by linarith [h₁.2, h₂.1]⟩
+      have h3 : 2 * Real.pi ≤ |θ₁ - θ₂| := by
+        rw [hreal, abs_mul, abs_of_pos (by positivity : (0 : ℝ) < 2 * Real.pi)]
+        nlinarith [Real.pi_pos]
+      linarith
+    subst hk0
+    simp only [Int.cast_zero, zero_mul, sub_eq_zero] at hreal
+    exact hreal
+  have hZ₁_fin : {θ ∈ Set.Ioc (0 : ℝ) (2 * Real.pi) |
+      P.eval (Complex.exp ((θ : ℂ) * Complex.I)) = 0}.Finite :=
+    Set.Finite.of_finite_image
+      ((P.roots.toFinset.finite_toSet).subset fun z hz => by
+        rcases hz with ⟨θ, hθ, rfl⟩
+        rw [Finset.mem_coe, Multiset.mem_toFinset, Polynomial.mem_roots hP]
+        exact hθ.2)
+      (hinj.mono fun _ h => h.1)
+  have hZ_fin : Z.Finite :=
+    (hZ₁_fin.union (Set.finite_singleton (0 : ℝ))).subset fun θ hθ => by
+      rcases eq_or_lt_of_le hθ.1.1 with rfl | hpos
+      · exact Or.inr rfl
+      · exact Or.inl ⟨⟨hpos, hθ.1.2⟩, hθ.2⟩
+  rw [ae_iff, Measure.restrict_apply' measurableSet_Icc]
+  exact measure_mono_null (t := Z) (fun θ hθ => ⟨hθ.2, not_not.mp hθ.1⟩)
+    (hZ_fin.measure_zero volume)
+
+private theorem norm_poly_exp_le_on_arc {n m : ℕ} (hn : 1 ≤ n)
+    {c : ℕ → ℂ} {B : ℝ} (hB0 : 0 ≤ B) (P : Polynomial ℂ)
+    (hP_eq : P = ∑ j ∈ range (n + 1), Polynomial.C (c j) * Polynomial.X ^ j)
+    (hB : ∑ j ∈ range (n + 1), ‖c j‖ ≤ B) (hdvd : (Polynomial.X + 1) ^ m ∣ P)
+    {θ : ℝ} (hθ : |θ - Real.pi| ≤ (m : ℝ) / (Real.exp 1 ^ 2 * (n : ℝ))) :
+    ‖P.eval (Complex.exp ((θ : ℂ) * Complex.I))‖ ≤ Real.exp (-(m : ℝ)) * B := by
+  let g : ℝ → ℂ := fun t => P.eval (Complex.exp ((t : ℂ) * Complex.I))
+  have hg_zero : ∀ k < m, iteratedDeriv k g Real.pi = 0 := fun k hk => by
+    obtain ⟨Q, hQ⟩ := hdvd
+    have hg_fac : g = fun t : ℝ =>
+        (Complex.exp ((t : ℂ) * Complex.I) + 1) ^ m *
+          Q.eval (Complex.exp ((t : ℂ) * Complex.I)) :=
+      funext fun t => by
+        simp only [g, hQ, Polynomial.eval_mul, Polynomial.eval_pow, Polynomial.eval_add,
+          Polynomial.eval_X, Polynomial.eval_one]
+    rw [hg_fac]
+    exact iteratedDeriv_mul_exp_add_one_pow_eq_zero k hk (contDiff_poly_eval_exp Q)
+  have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have he_pos : (0 : ℝ) < Real.exp 1 := Real.exp_pos 1
+  set δ : ℝ := (m : ℝ) / (Real.exp 1 ^ 2 * (n : ℝ))
+  have htaylor := norm_le_of_iteratedDeriv_eq_zero m (contDiff_poly_eval_exp P) hg_zero
+    (by positivity : 0 ≤ (n : ℝ) ^ m * B) (norm_iteratedDeriv_poly_exp_le P hP_eq hB) θ
+  have hfac : (m : ℝ) ^ m / (m.factorial : ℝ) ≤ Real.exp (m : ℝ) :=
+    Real.pow_div_factorial_le_exp (x := (m : ℝ)) (Nat.cast_nonneg m) m
+  have h2 : (n : ℝ) ^ m * δ ^ m = ((m : ℝ) / Real.exp 1 ^ 2) ^ m := by
+    rw [← mul_pow]
+    congr 1
+    dsimp only [δ]
+    field_simp [hn_pos.ne', he_pos.ne']
+  have h4 : (Real.exp 1 ^ 2)⁻¹ ^ m * Real.exp (m : ℝ) = Real.exp (-(m : ℝ)) := by
+    rw [inv_pow, ← pow_mul, ← Real.exp_natCast_mul, ← Real.exp_neg, ← Real.exp_add]
+    congr 1
+    push_cast
+    ring
+  have hpow : (n : ℝ) ^ m * |θ - Real.pi| ^ m / (m.factorial : ℝ) ≤ Real.exp (-(m : ℝ)) :=
+    calc (n : ℝ) ^ m * |θ - Real.pi| ^ m / (m.factorial : ℝ)
+        ≤ (n : ℝ) ^ m * δ ^ m / (m.factorial : ℝ) :=
+          div_le_div_of_nonneg_right
+            (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (abs_nonneg _) hθ m) (by positivity))
+            (Nat.cast_nonneg _)
+      _ = (Real.exp 1 ^ 2)⁻¹ ^ m * ((m : ℝ) ^ m / (m.factorial : ℝ)) := by
+          rw [h2, div_pow, inv_pow]
+          ring
+      _ ≤ (Real.exp 1 ^ 2)⁻¹ ^ m * Real.exp (m : ℝ) :=
+          mul_le_mul_of_nonneg_left hfac (by positivity)
+      _ = Real.exp (-(m : ℝ)) := h4
+  calc ‖g θ‖ ≤ (n : ℝ) ^ m * B * |θ - Real.pi| ^ m / (m.factorial : ℝ) := htaylor
+    _ = ((n : ℝ) ^ m * |θ - Real.pi| ^ m / (m.factorial : ℝ)) * B := by ring
+    _ ≤ Real.exp (-(m : ℝ)) * B := mul_le_mul_of_nonneg_right hpow hB0
+
+/-- **Complex-analytic Jensen–Taylor coefficient-`ℓ₁` lower bound**: if a complex polynomial
+`P(w) = ∑_{j ≤ n} c_j w^j` of degree at most `n ≥ 1` satisfies `1 ≤ ‖P(0)‖`,
+`∑_{j ≤ n} ‖c_j‖ ≤ B`, and `(X + 1) ^ m ∣ P` (`1 ≤ m ≤ n`), then
+`exp (m ^ 2 / (π * e ^ 2 * n)) ≤ B`. -/
+theorem exp_le_l1Coeff_of_X_add_one_pow_dvd {n m : ℕ} (hn : 1 ≤ n) (hm : 1 ≤ m) (hmn : m ≤ n)
+    {c : ℕ → ℂ} {B : ℝ}
+    (P : Polynomial ℂ)
+    (hP_eq : P = ∑ j ∈ range (n + 1), Polynomial.C (c j) * Polynomial.X ^ j)
+    (hP0 : 1 ≤ ‖P.eval 0‖)
+    (hB : ∑ j ∈ range (n + 1), ‖c j‖ ≤ B)
+    (hdvd : (Polynomial.X + 1) ^ m ∣ P) :
+    Real.exp ((m : ℝ) ^ 2 / (Real.pi * Real.exp 1 ^ 2 * (n : ℝ))) ≤ B := by
+  have hB1 : 1 ≤ B := by
+    have hc0 : P.eval 0 = c 0 := by
+      rw [hP_eq, Polynomial.eval_finsetSum, Finset.sum_eq_single 0]
+      · simp
+      · intro j _ hj
+        simp [zero_pow hj]
+      · intro h
+        exact absurd (mem_range.mpr (Nat.succ_pos n)) h
+    have hle : ‖c 0‖ ≤ ∑ j ∈ range (n + 1), ‖c j‖ :=
+      single_le_sum (fun _ _ => norm_nonneg _) (mem_range.mpr (Nat.succ_pos n))
+    rw [← hc0] at hle
+    linarith
+  have hB_pos : 0 < B := lt_of_lt_of_le zero_lt_one hB1
+  have hP_ne : P ≠ 0 := fun h0 =>
+    (norm_pos_iff.mp (lt_of_lt_of_le zero_lt_one hP0)) (by rw [h0, Polynomial.eval_zero])
+  let g : ℝ → ℂ := fun θ => P.eval (Complex.exp ((θ : ℂ) * Complex.I))
+  have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have he_pos : (0 : ℝ) < Real.exp 1 := Real.exp_pos 1
+  set δ : ℝ := (m : ℝ) / (Real.exp 1 ^ 2 * (n : ℝ))
+  have hδ_lt_pi : δ < Real.pi := by
+    have hmn_r : (m : ℝ) ≤ n := Nat.cast_le.mpr hmn
+    have h1 : (2 : ℝ) < Real.exp 1 := by linarith [Real.add_one_lt_exp (one_ne_zero : (1 : ℝ) ≠ 0)]
+    have hesq : (1 : ℝ) ≤ Real.exp 1 ^ 2 := by nlinarith
+    have hnum : (m : ℝ) ≤ Real.exp 1 ^ 2 * (n : ℝ) := by nlinarith
+    have hδ1 : δ ≤ 1 := (div_le_one (by positivity)).mpr hnum
+    linarith [Real.pi_gt_three]
+  have h_an : AnalyticOnNhd ℂ (fun z : ℂ => P.eval z) (Metric.closedBall (0 : ℂ) |(1 : ℝ)|) :=
+    (P.differentiable.differentiableOn.analyticOnNhd isOpen_univ).mono (Set.subset_univ _)
   have hint_log : IntervalIntegrable (fun θ : ℝ => Real.log ‖g θ‖) volume 0 (2 * Real.pi) := by
     have hc := (h_an.mono Metric.sphere_subset_closedBall).meromorphicOn.circleIntegrable_log_norm
     simpa only [CircleIntegrable, circleMap, zero_add, Complex.ofReal_one, one_mul] using hc
@@ -513,99 +551,49 @@ theorem exp_le_l1Coeff_of_X_add_one_pow_dvd {n m : ℕ} (hn : 1 ≤ n) (hm : 1 �
       volume 0 (2 * Real.pi) :=
     (intervalIntegrable_iff_integrableOn_Ioc_of_le (by positivity)).mpr
       (integrableOn_const (hs := measure_Ioc_lt_top.ne) |>.indicator measurableSet_Icc)
-  have hint_φ : IntervalIntegrable φ volume 0 (2 * Real.pi) :=
-    intervalIntegrable_const.sub hint_ind
   have hae_le : ∀ᵐ θ ∂(volume.restrict (Set.Icc (0 : ℝ) (2 * Real.pi))), Real.log ‖g θ‖ ≤ φ θ := by
-    let Z : Set ℝ := {θ ∈ Set.Icc (0 : ℝ) (2 * Real.pi) | g θ = 0}
-    have hZ_fin : Z.Finite := by
-      let Z₁ : Set ℝ := {θ ∈ Set.Ioc (0 : ℝ) (2 * Real.pi) | g θ = 0}
-      have hinj : Set.InjOn (fun θ : ℝ => Complex.exp ((θ : ℂ) * Complex.I))
-          (Set.Ioc (0 : ℝ) (2 * Real.pi)) := by
-        intro θ₁ h₁ θ₂ h₂ heq
-        rw [Complex.exp_eq_exp_iff_exists_int] at heq
-        obtain ⟨k, hk⟩ := heq
-        have hI : (Complex.I : ℂ) ≠ 0 := Complex.I_ne_zero
-        have hdiff : ((θ₁ - θ₂ : ℝ) : ℂ) = ((k : ℝ) * (2 * Real.pi) : ℝ) := by
-          apply mul_right_cancel₀ hI
-          push_cast
-          linear_combination hk
-        have hreal : θ₁ - θ₂ = (k : ℝ) * (2 * Real.pi) := Complex.ofReal_injective hdiff
-        have hk0 : k = 0 := by
-          by_contra hne
-          have h1 : (1 : ℝ) ≤ |(k : ℝ)| := by exact_mod_cast Int.one_le_abs hne
-          have h2 : |θ₁ - θ₂| < 2 * Real.pi := by
-            rw [abs_lt]; constructor <;> linarith [h₁.1, h₁.2, h₂.1, h₂.2]
-          have h3 : 2 * Real.pi ≤ |θ₁ - θ₂| := by
-            rw [hreal, abs_mul, abs_of_pos (by positivity : (0 : ℝ) < 2 * Real.pi)]
-            nlinarith [Real.pi_pos]
-          linarith
-        subst hk0
-        simp only [Int.cast_zero, zero_mul, sub_eq_zero] at hreal
-        exact hreal
-      have hZ₁_fin : Z₁.Finite :=
-        Set.Finite.of_finite_image
-          ((P.roots.toFinset.finite_toSet).subset fun z hz => by
-            rcases hz with ⟨θ, hθ, rfl⟩
-            rw [Finset.mem_coe, Multiset.mem_toFinset, Polynomial.mem_roots hP_ne]
-            exact hθ.2)
-          (hinj.mono fun _ h => h.1)
-      refine (hZ₁_fin.union (Set.finite_singleton (0 : ℝ))).subset fun θ hθ => ?_
-      rcases eq_or_lt_of_le hθ.1.1 with rfl | hpos
-      · exact Or.inr rfl
-      · exact Or.inl ⟨⟨hpos, hθ.1.2⟩, hθ.2⟩
-    have hae_ne : ∀ᵐ θ ∂(volume.restrict (Set.Icc (0 : ℝ) (2 * Real.pi))), g θ ≠ 0 := by
-      rw [ae_iff]
-      have hsub : {θ | ¬ g θ ≠ 0} ∩ Set.Icc (0 : ℝ) (2 * Real.pi) ⊆ Z := fun θ hθ =>
-        ⟨hθ.2, not_not.mp hθ.1⟩
-      rw [Measure.restrict_apply' measurableSet_Icc]
-      exact measure_mono_null hsub (hZ_fin.measure_zero volume)
-    filter_upwards [hae_ne] with θ hne
+    filter_upwards [ae_poly_eval_exp_ne_zero hP_ne] with θ hne
     have hpos : 0 < ‖g θ‖ := norm_pos_iff.mpr hne
     dsimp only [φ]
     by_cases hθ : θ ∈ Set.Icc (Real.pi - δ) (Real.pi + δ)
     · rw [Set.indicator_of_mem hθ]
-      calc Real.log ‖g θ‖ ≤ Real.log (Real.exp (-(m : ℝ)) * B) :=
-            Real.log_le_log hpos (hg_arc_le θ hθ)
-        _ = Real.log (Real.exp (-(m : ℝ))) + Real.log B :=
-            Real.log_mul (Real.exp_pos _).ne' hB_pos.ne'
-        _ = Real.log B - (m : ℝ) := by rw [Real.log_exp]; ring
+      have hθ_abs : |θ - Real.pi| ≤ (m : ℝ) / (Real.exp 1 ^ 2 * (n : ℝ)) := by
+        dsimp only [δ] at hθ
+        exact abs_sub_le_iff.mpr ⟨by linarith [hθ.2], by linarith [hθ.1]⟩
+      have harc := norm_poly_exp_le_on_arc hn hB_pos.le P hP_eq hB hdvd hθ_abs
+      calc Real.log ‖g θ‖ ≤ Real.log (Real.exp (-(m : ℝ)) * B) := Real.log_le_log hpos harc
+        _ = Real.log B - (m : ℝ) := by
+            rw [Real.log_mul (Real.exp_pos _).ne' hB_pos.ne', Real.log_exp]
+            ring
     · rw [Set.indicator_of_notMem hθ, sub_zero]
-      exact Real.log_le_log hpos (hg_global_le θ)
-  have hint_le : ∫ θ in (0 : ℝ)..(2 * Real.pi), Real.log ‖g θ‖ ≤
-      ∫ θ in (0 : ℝ)..(2 * Real.pi), φ θ :=
-    intervalIntegral.integral_mono_ae_restrict (by positivity) hint_log hint_φ hae_le
+      have h0 := norm_iteratedDeriv_poly_exp_le (m := 0) P hP_eq hB θ
+      simp only [iteratedDeriv_zero, pow_zero, one_mul] at h0
+      exact Real.log_le_log hpos h0
+  have hint_le : 0 ≤ ∫ θ in (0 : ℝ)..(2 * Real.pi), φ θ :=
+    (integral_log_norm_poly_exp_nonneg P hP0).trans
+      (intervalIntegral.integral_mono_ae_restrict (by positivity) hint_log
+        (intervalIntegrable_const.sub hint_ind) hae_le)
   have hφ_eval : ∫ θ in (0 : ℝ)..(2 * Real.pi), φ θ =
       2 * Real.pi * Real.log B - 2 * δ * (m : ℝ) := by
-    have hsub : ∫ θ in (0 : ℝ)..(2 * Real.pi), φ θ =
-        (∫ _ in (0 : ℝ)..(2 * Real.pi), Real.log B) -
-        ∫ θ in (0 : ℝ)..(2 * Real.pi),
-          Set.indicator (Set.Icc (Real.pi - δ) (Real.pi + δ)) (fun _ => (m : ℝ)) θ :=
-      intervalIntegral.integral_sub intervalIntegrable_const hint_ind
-    have hind_eq : ∫ θ in (0 : ℝ)..(2 * Real.pi),
-        Set.indicator (Set.Icc (Real.pi - δ) (Real.pi + δ)) (fun _ => (m : ℝ)) θ =
-        2 * δ * (m : ℝ) := by
-      rw [intervalIntegral.integral_of_le (by positivity : (0 : ℝ) ≤ 2 * Real.pi),
-        MeasureTheory.integral_indicator measurableSet_Icc,
-        MeasureTheory.setIntegral_const, smul_eq_mul]
-      have hsub_icc : Set.Icc (Real.pi - δ) (Real.pi + δ) ⊆ Set.Ioc (0 : ℝ) (2 * Real.pi) :=
-        fun t ht => ⟨by linarith [ht.1, hδ_lt_pi], by linarith [ht.2, hδ_lt_pi]⟩
-      rw [Measure.real_def, Measure.restrict_apply measurableSet_Icc,
-        Set.inter_eq_left.mpr hsub_icc, Real.volume_Icc,
-        ENNReal.toReal_ofReal (by linarith : 0 ≤ (Real.pi + δ) - (Real.pi - δ))]
-      ring
-    rw [hsub, intervalIntegral.integral_const, sub_zero, smul_eq_mul, hind_eq]
+    have hsub : Set.Icc (Real.pi - δ) (Real.pi + δ) ⊆ Set.Ioc (0 : ℝ) (2 * Real.pi) :=
+      fun t ht => ⟨by linarith [ht.1], by linarith [ht.2]⟩
+    rw [intervalIntegral.integral_sub intervalIntegrable_const hint_ind,
+      intervalIntegral.integral_const, sub_zero, smul_eq_mul,
+      intervalIntegral.integral_of_le (by positivity : (0 : ℝ) ≤ 2 * Real.pi),
+      MeasureTheory.integral_indicator measurableSet_Icc, MeasureTheory.setIntegral_const,
+      smul_eq_mul, Measure.real_def, Measure.restrict_apply measurableSet_Icc,
+      Set.inter_eq_left.mpr hsub,
+      Real.volume_Icc,
+      ENNReal.toReal_ofReal (by linarith [show 0 ≤ δ by positivity] :
+        0 ≤ (Real.pi + δ) - (Real.pi - δ))]
+    ring
   have hlog_ge : (m : ℝ) ^ 2 / (Real.pi * Real.exp 1 ^ 2 * (n : ℝ)) ≤ Real.log B := by
-    have h1 : 2 * δ * (m : ℝ) ≤ 2 * Real.pi * Real.log B := by linarith
-    have h2 : δ * (m : ℝ) / Real.pi ≤ Real.log B := by
-      rw [div_le_iff₀ Real.pi_pos]
-      linarith
+    have h2 : δ * (m : ℝ) / Real.pi ≤ Real.log B := (div_le_iff₀ Real.pi_pos).mpr (by linarith)
     have heq : δ * (m : ℝ) / Real.pi = (m : ℝ) ^ 2 / (Real.pi * Real.exp 1 ^ 2 * (n : ℝ)) := by
       dsimp only [δ]
       field_simp [Real.pi_pos.ne', he_pos.ne', hn_pos.ne']
     rwa [heq] at h2
-  calc Real.exp ((m : ℝ) ^ 2 / (Real.pi * Real.exp 1 ^ 2 * (n : ℝ)))
-      ≤ Real.exp (Real.log B) := Real.exp_le_exp.mpr hlog_ge
-    _ = B := Real.exp_log hB_pos
+  exact (Real.exp_le_exp.mpr hlog_ge).trans_eq (Real.exp_log hB_pos)
 
 end ComplexPolynomialLowerBound
 
@@ -826,6 +814,143 @@ private theorem traceNorm_symmetrizeMatrix_le (M : Matrix (BitString n) (BitStri
     _ = (M.map Complex.ofReal).traceNorm := by
         rw [← mul_assoc, inv_mul_cancel₀ hpos.ne', one_mul]
 
+/-- Walsh–Hadamard multiplier matrix `V_{x,y} = 2^{-n} ∑_S sgn(S) χ_S(x) χ_S(y)`. -/
+private noncomputable def walshSignMatrix (sgn : Finset (Fin n) → ℂ) :
+    Matrix (BitString n) (BitString n) ℂ :=
+  Matrix.of fun x y => ((2 ^ n : ℂ)⁻¹) * ∑ S : Finset (Fin n), sgn S * chi ℂ S x * chi ℂ S y
+
+private theorem chi_real_cast (S : Finset (Fin n)) (x : BitString n) :
+    ((chi ℝ S x : ℝ) : ℂ) = chi ℂ S x := by
+  simp only [chi, Complex.ofReal_prod, Complex.ofReal_pow, Complex.ofReal_neg, Complex.ofReal_one]
+
+private theorem walshSignMatrix_isHermitian {sgn : Finset (Fin n) → ℂ}
+    (hconj : ∀ S, starRingEnd ℂ (sgn S) = sgn S) : (walshSignMatrix sgn).IsHermitian := by
+  ext x y
+  simp only [Matrix.conjTranspose_apply, walshSignMatrix, Matrix.of_apply, Complex.star_def,
+    map_mul, map_inv₀, map_pow, map_ofNat, map_sum]
+  congr 1
+  refine sum_congr rfl fun S _ => ?_
+  have hchi : ∀ z : BitString n, starRingEnd ℂ (chi ℂ S z) = chi ℂ S z := fun z => by
+    rw [← chi_real_cast S z, Complex.conj_ofReal]
+  rw [hconj, hchi, hchi]
+  ring
+
+private theorem walshSignMatrix_mem_unitaryGroup {sgn : Finset (Fin n) → ℂ}
+    (hconj : ∀ S, starRingEnd ℂ (sgn S) = sgn S) (hsq : ∀ S, sgn S * sgn S = 1) :
+    walshSignMatrix sgn ∈ unitaryGroup (BitString n) ℂ := by
+  refine (walshSignMatrix_isHermitian hconj).mem_unitaryGroup_of_mul_self ?_
+  ext x z
+  simp only [Matrix.mul_apply, walshSignMatrix, Matrix.of_apply, Matrix.one_apply]
+  have hexp :
+      ∑ y : BitString n,
+        ((2 ^ n : ℂ)⁻¹ * ∑ S : Finset (Fin n), sgn S * chi ℂ S x * chi ℂ S y) *
+        ((2 ^ n : ℂ)⁻¹ * ∑ T : Finset (Fin n), sgn T * chi ℂ T y * chi ℂ T z) =
+      ((2 ^ n : ℂ)⁻¹ * (2 ^ n : ℂ)⁻¹) *
+        ∑ S : Finset (Fin n), ∑ T : Finset (Fin n),
+          (sgn S * sgn T * chi ℂ S x * chi ℂ T z) * ∑ y : BitString n, chi ℂ S y * chi ℂ T y := by
+    trans ∑ y : BitString n, ((2 ^ n : ℂ)⁻¹ * (2 ^ n : ℂ)⁻¹) *
+        ∑ S : Finset (Fin n), ∑ T : Finset (Fin n),
+          (sgn S * sgn T * chi ℂ S x * chi ℂ T z) * (chi ℂ S y * chi ℂ T y)
+    · refine sum_congr rfl fun y _ => ?_
+      rw [show ((2 ^ n : ℂ)⁻¹ * ∑ S, sgn S * chi ℂ S x * chi ℂ S y) *
+            ((2 ^ n : ℂ)⁻¹ * ∑ T, sgn T * chi ℂ T y * chi ℂ T z) =
+          ((2 ^ n : ℂ)⁻¹ * (2 ^ n : ℂ)⁻¹) *
+            ((∑ S, sgn S * chi ℂ S x * chi ℂ S y) * (∑ T, sgn T * chi ℂ T y * chi ℂ T z)) by ring]
+      congr 1
+      rw [sum_mul]
+      refine sum_congr rfl fun S _ => ?_
+      rw [mul_sum]
+      exact sum_congr rfl fun T _ => by ring
+    · rw [← mul_sum]
+      congr 1
+      rw [sum_comm]
+      refine sum_congr rfl fun S _ => ?_
+      rw [sum_comm]
+      exact sum_congr rfl fun T _ => (mul_sum _ _ _).symm
+  rw [hexp]
+  have horth : ∀ S T : Finset (Fin n),
+      ∑ y : BitString n, chi ℂ S y * chi ℂ T y = if S = T then (2 : ℂ) ^ n else 0 := fun S T => by
+    have hR := expect_chi_mul_chi S T
+    rw [expect_eq_sum_div_card, card_univ, Fintype.card_fun, Fintype.card_bool,
+      Fintype.card_fin] at hR
+    have h2n : ((2 : ℝ) ^ n) ≠ 0 := pow_ne_zero n two_ne_zero
+    have hsumR : ∑ y : BitString n, chi ℝ S y * chi ℝ T y =
+        if S = T then (2 : ℝ) ^ n else 0 := by
+      split_ifs at hR ⊢ with hST
+      · exact (div_eq_one_iff_eq h2n).mp (by simpa using hR)
+      · exact (div_eq_zero_iff.mp (by simpa using hR)).resolve_right h2n
+    have hcast := congrArg Complex.ofReal hsumR
+    simpa only [Complex.ofReal_sum, Complex.ofReal_mul, chi_real_cast, apply_ite Complex.ofReal,
+      Complex.ofReal_pow, Complex.ofReal_ofNat, Complex.ofReal_zero] using hcast
+  simp only [horth, mul_ite, mul_zero, sum_ite_eq, mem_univ, ↓reduceIte]
+  have hsum_chi : ∑ S : Finset (Fin n), chi ℂ S x * chi ℂ S z =
+      if x = z then (2 : ℂ) ^ n else 0 := by
+    have hR := sum_chi_mul_chi x z
+    rw [Fintype.card_fin] at hR
+    have hcast := congrArg Complex.ofReal hR
+    simpa only [Complex.ofReal_sum, Complex.ofReal_mul, chi_real_cast, apply_ite Complex.ofReal,
+      Complex.ofReal_pow, Complex.ofReal_ofNat, Complex.ofReal_zero] using hcast
+  have hsimp :
+      ∑ S : Finset (Fin n), sgn S * sgn S * chi ℂ S x * chi ℂ S z * (2 : ℂ) ^ n =
+      (2 : ℂ) ^ n * ∑ S : Finset (Fin n), chi ℂ S x * chi ℂ S z := by
+    rw [mul_sum]
+    exact sum_congr rfl fun S _ => by rw [hsq S, one_mul]; ring
+  rw [hsimp, hsum_chi]
+  have h2nc : (2 : ℂ) ^ n ≠ 0 := pow_ne_zero n two_ne_zero
+  split_ifs with hxz
+  · field_simp [h2nc]
+  · simp
+
+private theorem trace_walshSignMatrix_mul_xor (sgn : Finset (Fin n) → ℂ) (f : BitString n → ℝ) :
+    (walshSignMatrix sgn *
+      (Matrix.of fun x y : BitString n => f (x + y)).map Complex.ofReal).trace =
+      (2 : ℂ) ^ n * ∑ S : Finset (Fin n), sgn S * (fourierCoeff f S : ℂ) := by
+  rw [Matrix.trace]
+  simp only [Matrix.diag_apply, Matrix.mul_apply, walshSignMatrix, Matrix.of_apply,
+    Matrix.map_apply]
+  have hcomm : ∀ x y : BitString n, f (y + x) = f (x + y) := fun x y => by rw [add_comm]
+  simp_rw [hcomm]
+  have hstep1 :
+      ∑ x : BitString n, ∑ y : BitString n,
+        ((2 ^ n : ℂ)⁻¹ * ∑ S : Finset (Fin n), sgn S * chi ℂ S x * chi ℂ S y) * (f (x + y) : ℂ) =
+      (2 ^ n : ℂ)⁻¹ * ∑ S : Finset (Fin n), sgn S *
+        ∑ x : BitString n, ∑ y : BitString n, (f (x + y) : ℂ) * (chi ℂ S x * chi ℂ S y) := by
+    trans ∑ x : BitString n, ∑ y : BitString n,
+        (2 ^ n : ℂ)⁻¹ * ∑ S : Finset (Fin n), sgn S * ((f (x + y) : ℂ) * (chi ℂ S x * chi ℂ S y))
+    · refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
+      rw [mul_assoc, sum_mul]
+      exact congrArg _ (sum_congr rfl fun S _ => by ring)
+    · simp_rw [← mul_sum]
+      congr 1
+      conv_lhs => arg 2; ext x; rw [sum_comm]
+      rw [sum_comm]
+      exact sum_congr rfl fun S _ => by simp_rw [← mul_sum]
+  rw [hstep1]
+  have hinner : ∀ S : Finset (Fin n),
+      ∑ x : BitString n, ∑ y : BitString n, (f (x + y) : ℂ) * (chi ℂ S x * chi ℂ S y) =
+        (2 : ℂ) ^ n * ((2 : ℂ) ^ n * (fourierCoeff f S : ℂ)) := fun S => by
+    have hxy : ∀ x : BitString n,
+        ∑ y : BitString n, (f (x + y) : ℂ) * (chi ℂ S x * chi ℂ S y) =
+          ∑ w : BitString n, (f w : ℂ) * chi ℂ S w := fun x =>
+      Fintype.sum_equiv (Equiv.addLeft x) _ _ fun y => by simp only [Equiv.coe_addLeft, chi_add]
+    simp_rw [hxy, sum_const, card_univ, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
+      nsmul_eq_mul, Nat.cast_pow, Nat.cast_ofNat]
+    congr 1
+    have hfS := fourierCoeff_eq_sum f S
+    rw [Fintype.card_fin] at hfS
+    have hsumR : ∑ w : BitString n, f w * chi ℝ S w = (2 : ℝ) ^ n * fourierCoeff f S := by
+      rw [hfS, mul_div_cancel₀ _ (pow_ne_zero n two_ne_zero)]
+    have hcast := congrArg Complex.ofReal hsumR
+    simpa only [Complex.ofReal_sum, Complex.ofReal_mul, chi_real_cast, Complex.ofReal_pow,
+      Complex.ofReal_ofNat] using hcast
+  simp_rw [hinner]
+  have h2nc : (2 : ℂ) ^ n ≠ 0 := pow_ne_zero n two_ne_zero
+  rw [mul_sum, mul_sum]
+  refine sum_congr rfl fun S _ => ?_
+  calc (2 ^ n : ℂ)⁻¹ * (sgn S * ((2 : ℂ) ^ n * ((2 : ℂ) ^ n * (fourierCoeff f S : ℂ))))
+      = ((2 ^ n : ℂ)⁻¹ * (2 : ℂ) ^ n) * ((2 : ℂ) ^ n * (sgn S * (fourierCoeff f S : ℂ))) := by ring
+    _ = (2 : ℂ) ^ n * (sgn S * (fourierCoeff f S : ℂ)) := by rw [inv_mul_cancel₀ h2nc, one_mul]
+
 /-- **Walsh–Hadamard trace-norm formula for XOR-invariant matrices**: if `A x y = f (x + y)`, then
 `2 ^ n * ∑ S, |fourierCoeff f S| ≤ (A.map Complex.ofReal).traceNorm`. -/
 private theorem two_pow_mul_sum_abs_fourierCoeff_le_traceNorm
@@ -833,167 +958,25 @@ private theorem two_pow_mul_sum_abs_fourierCoeff_le_traceNorm
     (2 : ℝ) ^ n * ∑ S : Finset (Fin n), |fourierCoeff f S| ≤
       ((Matrix.of fun x y : BitString n => f (x + y)).map Complex.ofReal).traceNorm := by
   let sgn : Finset (Fin n) → ℂ := fun S => if 0 ≤ fourierCoeff f S then 1 else -1
-  let V : Matrix (BitString n) (BitString n) ℂ :=
-    Matrix.of fun x y => ((2 ^ n : ℂ)⁻¹) * ∑ S : Finset (Fin n), sgn S * chi ℂ S x * chi ℂ S y
-  have hchi_cast : ∀ (S : Finset (Fin n)) (x : BitString n),
-      ((chi ℝ S x : ℝ) : ℂ) = chi ℂ S x := fun S x => by
-    simp only [chi, Complex.ofReal_prod, Complex.ofReal_pow, Complex.ofReal_neg, Complex.ofReal_one]
-  have hchi_conj : ∀ (S : Finset (Fin n)) (x : BitString n),
-      starRingEnd ℂ (chi ℂ S x) = chi ℂ S x := fun S x => by
-    rw [← hchi_cast S x, Complex.conj_ofReal]
-  have hsgn_conj : ∀ S, starRingEnd ℂ (sgn S) = sgn S := fun S => by
+  have hconj : ∀ S, starRingEnd ℂ (sgn S) = sgn S := fun S => by
     dsimp only [sgn]; split_ifs <;> simp
-  have hsgn_sq : ∀ S, sgn S * sgn S = 1 := fun S => by
-    dsimp only [sgn]; split_ifs <;> norm_num
-  have hV_herm : V.IsHermitian := by
-    ext x y
-    simp only [Matrix.conjTranspose_apply, V, Matrix.of_apply, Complex.star_def,
-      map_mul, map_inv₀, map_pow, map_ofNat, map_sum]
-    congr 1
-    refine sum_congr rfl fun S _ => ?_
-    rw [hsgn_conj, hchi_conj, hchi_conj]
-    ring
-  have hV_sq : V * V = 1 := by
-    ext x z
-    simp only [Matrix.mul_apply, V, Matrix.of_apply, Matrix.one_apply]
-    have hexp :
-        ∑ y : BitString n,
-          ((2 ^ n : ℂ)⁻¹ * ∑ S : Finset (Fin n), sgn S * chi ℂ S x * chi ℂ S y) *
-          ((2 ^ n : ℂ)⁻¹ * ∑ T : Finset (Fin n), sgn T * chi ℂ T y * chi ℂ T z) =
-        ((2 ^ n : ℂ)⁻¹ * (2 ^ n : ℂ)⁻¹) *
-          ∑ S : Finset (Fin n), ∑ T : Finset (Fin n),
-            (sgn S * sgn T * chi ℂ S x * chi ℂ T z) *
-              ∑ y : BitString n, chi ℂ S y * chi ℂ T y := by
-      trans ∑ y : BitString n, ((2 ^ n : ℂ)⁻¹ * (2 ^ n : ℂ)⁻¹) *
-          ∑ S : Finset (Fin n), ∑ T : Finset (Fin n),
-            (sgn S * sgn T * chi ℂ S x * chi ℂ T z) * (chi ℂ S y * chi ℂ T y)
-      · refine sum_congr rfl fun y _ => ?_
-        rw [show ((2 ^ n : ℂ)⁻¹ * ∑ S, sgn S * chi ℂ S x * chi ℂ S y) *
-              ((2 ^ n : ℂ)⁻¹ * ∑ T, sgn T * chi ℂ T y * chi ℂ T z) =
-            ((2 ^ n : ℂ)⁻¹ * (2 ^ n : ℂ)⁻¹) *
-              ((∑ S, sgn S * chi ℂ S x * chi ℂ S y) *
-                (∑ T, sgn T * chi ℂ T y * chi ℂ T z)) by ring]
-        congr 1
-        rw [sum_mul]
-        refine sum_congr rfl fun S _ => ?_
-        rw [mul_sum]
-        refine sum_congr rfl fun T _ => ?_
-        ring
-      · rw [← mul_sum]
-        congr 1
-        rw [sum_comm]
-        refine sum_congr rfl fun S _ => ?_
-        rw [sum_comm]
-        refine sum_congr rfl fun T _ => ?_
-        rw [mul_sum]
-    rw [hexp]
-    have horth : ∀ S T : Finset (Fin n),
-        ∑ y : BitString n, chi ℂ S y * chi ℂ T y = if S = T then (2 : ℂ) ^ n else 0 := fun S T => by
-      have hR := expect_chi_mul_chi S T
-      rw [expect_eq_sum_div_card, card_univ, Fintype.card_fun, Fintype.card_bool,
-        Fintype.card_fin] at hR
-      have h2n : ((2 : ℝ) ^ n) ≠ 0 := pow_ne_zero n two_ne_zero
-      have hsumR : ∑ y : BitString n, chi ℝ S y * chi ℝ T y =
-          if S = T then (2 : ℝ) ^ n else 0 := by
-        split_ifs at hR ⊢ with hST
-        · exact (div_eq_one_iff_eq h2n).mp (by simpa using hR)
-        · exact (div_eq_zero_iff.mp (by simpa using hR)).resolve_right h2n
-      have hcast := congrArg Complex.ofReal hsumR
-      simp only [Complex.ofReal_sum, Complex.ofReal_mul, hchi_cast, apply_ite Complex.ofReal,
-        Complex.ofReal_pow, Complex.ofReal_ofNat, Complex.ofReal_zero] at hcast
-      exact hcast
-    simp only [horth, mul_ite, mul_zero, sum_ite_eq, mem_univ, ↓reduceIte]
-    have hsum_chi : ∑ S : Finset (Fin n), chi ℂ S x * chi ℂ S z =
-        if x = z then (2 : ℂ) ^ n else 0 := by
-      have hR := sum_chi_mul_chi x z
-      rw [Fintype.card_fin] at hR
-      have hcast := congrArg Complex.ofReal hR
-      simp only [Complex.ofReal_sum, Complex.ofReal_mul, hchi_cast, apply_ite Complex.ofReal,
-        Complex.ofReal_pow, Complex.ofReal_ofNat, Complex.ofReal_zero] at hcast
-      exact hcast
-    have hsimp :
-        ∑ S : Finset (Fin n), sgn S * sgn S * chi ℂ S x * chi ℂ S z * (2 : ℂ) ^ n =
-        (2 : ℂ) ^ n * ∑ S : Finset (Fin n), chi ℂ S x * chi ℂ S z := by
-      rw [mul_sum]
-      refine sum_congr rfl fun S _ => ?_
-      rw [hsgn_sq S, one_mul]; ring
-    rw [hsimp, hsum_chi]
-    have h2nc : (2 : ℂ) ^ n ≠ 0 := pow_ne_zero n two_ne_zero
-    split_ifs with hxz
-    · field_simp [h2nc]
-    · simp
-  have hV_unit : V ∈ unitaryGroup (BitString n) ℂ :=
-    hV_herm.mem_unitaryGroup_of_mul_self hV_sq
+  have hsq : ∀ S, sgn S * sgn S = 1 := fun S => by dsimp only [sgn]; split_ifs <;> norm_num
   have hbound := Matrix.re_trace_conjTranspose_mul_le_traceNorm
-    ((Matrix.of fun x y : BitString n => f (x + y)).map Complex.ofReal) V hV_unit
-  -- Compute `(Vᴴ * A).trace = 2 ^ n * ∑ S, |f̂(S)|`.
-  have htrace : (Vᴴ * (Matrix.of fun x y : BitString n => f (x + y)).map Complex.ofReal).trace =
+    ((Matrix.of fun x y : BitString n => f (x + y)).map Complex.ofReal) (walshSignMatrix sgn)
+    (walshSignMatrix_mem_unitaryGroup hconj hsq)
+  rw [(walshSignMatrix_isHermitian hconj).eq, trace_walshSignMatrix_mul_xor] at hbound
+  have hsgn_abs : ∀ S, sgn S * (fourierCoeff f S : ℂ) = ((|fourierCoeff f S| : ℝ) : ℂ) :=
+    fun S => by
+    dsimp only [sgn]
+    split_ifs with h
+    · rw [one_mul, abs_of_nonneg h]
+    · rw [neg_one_mul, abs_of_neg (lt_of_not_ge h), Complex.ofReal_neg]
+  simp_rw [hsgn_abs] at hbound
+  have hcast : (2 : ℂ) ^ n * ∑ S : Finset (Fin n), ((|fourierCoeff f S| : ℝ) : ℂ) =
       (((2 : ℝ) ^ n * ∑ S : Finset (Fin n), |fourierCoeff f S| : ℝ) : ℂ) := by
-    rw [hV_herm.eq, Matrix.trace]
-    simp only [Matrix.diag_apply, Matrix.mul_apply, V, Matrix.of_apply, Matrix.map_apply]
-    have hcomm : ∀ x y : BitString n, f (y + x) = f (x + y) := fun x y => by rw [add_comm]
-    simp_rw [hcomm]
-    have hstep1 :
-        ∑ x : BitString n, ∑ y : BitString n,
-          ((2 ^ n : ℂ)⁻¹ * ∑ S : Finset (Fin n), sgn S * chi ℂ S x * chi ℂ S y) *
-            (f (x + y) : ℂ) =
-        (2 ^ n : ℂ)⁻¹ * ∑ S : Finset (Fin n), sgn S *
-          ∑ x : BitString n, ∑ y : BitString n,
-            (f (x + y) : ℂ) * (chi ℂ S x * chi ℂ S y) := by
-      trans ∑ x : BitString n, ∑ y : BitString n,
-          (2 ^ n : ℂ)⁻¹ * ∑ S : Finset (Fin n),
-            sgn S * ((f (x + y) : ℂ) * (chi ℂ S x * chi ℂ S y))
-      · refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
-        rw [mul_assoc, sum_mul]
-        congr 1
-        refine sum_congr rfl fun S _ => by ring
-      · simp_rw [← mul_sum]
-        congr 1
-        conv_lhs =>
-          arg 2
-          ext x
-          rw [sum_comm]
-        rw [sum_comm]
-        refine sum_congr rfl fun S _ => ?_
-        simp_rw [← mul_sum]
-    rw [hstep1]
-    have hinner : ∀ S : Finset (Fin n),
-        ∑ x : BitString n, ∑ y : BitString n, (f (x + y) : ℂ) * (chi ℂ S x * chi ℂ S y) =
-          (2 : ℂ) ^ n * ((2 : ℂ) ^ n * (fourierCoeff f S : ℂ)) := fun S => by
-      have hxy : ∀ x : BitString n,
-          ∑ y : BitString n, (f (x + y) : ℂ) * (chi ℂ S x * chi ℂ S y) =
-            ∑ w : BitString n, (f w : ℂ) * chi ℂ S w := fun x => by
-        refine Fintype.sum_equiv (Equiv.addLeft x) _ _ fun y => ?_
-        simp only [Equiv.coe_addLeft, chi_add]
-      simp_rw [hxy, sum_const, card_univ, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
-        nsmul_eq_mul, Nat.cast_pow, Nat.cast_ofNat]
-      congr 1
-      have hfS := fourierCoeff_eq_sum f S
-      rw [Fintype.card_fin] at hfS
-      have h2n : (2 : ℝ) ^ n ≠ 0 := pow_ne_zero n two_ne_zero
-      have hsumR : ∑ w : BitString n, f w * chi ℝ S w = (2 : ℝ) ^ n * fourierCoeff f S := by
-        rw [hfS, mul_div_cancel₀ _ h2n]
-      have hcast := congrArg Complex.ofReal hsumR
-      simp only [Complex.ofReal_sum, Complex.ofReal_mul, hchi_cast, Complex.ofReal_pow,
-        Complex.ofReal_ofNat] at hcast
-      exact hcast
-    simp_rw [hinner]
-    have h2nc : (2 : ℂ) ^ n ≠ 0 := pow_ne_zero n two_ne_zero
     push_cast
-    rw [mul_sum, mul_sum]
-    refine sum_congr rfl fun S _ => ?_
-    have hsgn_abs : sgn S * (fourierCoeff f S : ℂ) = ((|fourierCoeff f S| : ℝ) : ℂ) := by
-      dsimp only [sgn]
-      split_ifs with h
-      · rw [one_mul, abs_of_nonneg h]
-      · rw [neg_one_mul, abs_of_neg (lt_of_not_ge h), Complex.ofReal_neg]
-    calc (2 ^ n : ℂ)⁻¹ * (sgn S * ((2 : ℂ) ^ n * ((2 : ℂ) ^ n * (fourierCoeff f S : ℂ))))
-        = ((2 ^ n : ℂ)⁻¹ * (2 : ℂ) ^ n) * ((2 : ℂ) ^ n * (sgn S * (fourierCoeff f S : ℂ))) := by
-          ring
-      _ = (2 : ℂ) ^ n * ((|fourierCoeff f S| : ℝ) : ℂ) := by
-          rw [inv_mul_cancel₀ h2nc, one_mul, hsgn_abs]
-  rw [htrace, Complex.ofReal_re] at hbound
-  exact hbound
+    rfl
+  rwa [hcast, Complex.ofReal_re] at hbound
 
 end HypercubeSymmetrization
 
@@ -1143,6 +1126,206 @@ private theorem sum_fourierCoeff_pow_eq_bernstein {n : ℕ} (f : BitString n →
   rw [sum_congr rfl hterm, sum_const, card_bitString_hammingDist_zero hkn, nsmul_eq_mul]
   ring
 
+/-- Degree-`j` radial Fourier coefficient `∑_{|S| = j} f̂(S)`. -/
+private noncomputable def radialFourierCoeff {n : ℕ} (f : BitString n → ℝ) (j : ℕ) : ℝ :=
+  ∑ S ∈ (univ : Finset (Fin n)).powersetCard j, fourierCoeff f S
+
+private theorem sum_abs_radialFourierCoeff_le {n : ℕ} (f : BitString n → ℝ) :
+    ∑ j ∈ range (n + 1), |radialFourierCoeff f j| ≤ ∑ S : Finset (Fin n), |fourierCoeff f S| := by
+  calc ∑ j ∈ range (n + 1), |radialFourierCoeff f j|
+      ≤ ∑ j ∈ range (n + 1),
+          ∑ S ∈ (univ : Finset (Fin n)).powersetCard j, |fourierCoeff f S| :=
+        sum_le_sum fun j _ => abs_sum_le_sum_abs _ _
+    _ = ∑ j ∈ range (n + 1),
+          ∑ S ∈ univ.filter (fun S : Finset (Fin n) => S.card = j), |fourierCoeff f S| := by
+        refine sum_congr rfl fun j _ => ?_
+        have hset : (univ : Finset (Fin n)).powersetCard j =
+            univ.filter (fun S : Finset (Fin n) => S.card = j) := by
+          ext S
+          simp [mem_powersetCard]
+        rw [hset]
+    _ = ∑ S : Finset (Fin n), |fourierCoeff f S| :=
+        Finset.sum_fiberwise_of_maps_to (fun S _ =>
+          mem_range.mpr (Nat.lt_succ_of_le (by
+            simpa only [card_univ, Fintype.card_fin] using card_le_univ S))) _
+
+private theorem eval_radialFourierPoly {n : ℕ} (f : BitString n → ℝ)
+    (hf_sym : ∀ x y : BitString n, hammingDist x 0 = hammingDist y 0 → f x = f y) (w : ℂ) :
+    (∑ j ∈ range (n + 1), Polynomial.C (radialFourierCoeff f j : ℂ) * Polynomial.X ^ j).eval w =
+      ∑ k ∈ range (n + 1),
+        ((n.choose k : ℂ) * (f (prefixBitString n k) : ℂ)) *
+          ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) := by
+  rw [← sum_fourierCoeff_pow_eq_bernstein f hf_sym w]
+  simp only [radialFourierCoeff, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
+    Polynomial.eval_pow, Polynomial.eval_X, Complex.ofReal_sum, sum_mul]
+  rw [← Finset.sum_fiberwise_of_maps_to (s := (univ : Finset (Finset (Fin n))))
+    (g := fun S : Finset (Fin n) => S.card) (t := range (n + 1)) (fun S _ =>
+      mem_range.mpr (Nat.lt_succ_of_le (by
+        simpa only [card_univ, Fintype.card_fin] using card_le_univ S)))]
+  refine sum_congr rfl fun j _ => ?_
+  have hset : univ.filter (fun S : Finset (Fin n) => S.card = j) =
+      (univ : Finset (Fin n)).powersetCard j := by
+    ext S
+    simp [mem_powersetCard]
+  rw [hset]
+  exact sum_congr rfl fun S hS => by rw [(mem_powersetCard.mp hS).2]
+
+private theorem sum_radialFourierCoeff_mul_pow_eq_bernstein {n : ℕ} (f : BitString n → ℝ)
+    (hf_sym : ∀ x y : BitString n, hammingDist x 0 = hammingDist y 0 → f x = f y) (w : ℝ) :
+    ∑ j ∈ range (n + 1), radialFourierCoeff f j * w ^ j =
+      ∑ k ∈ range (n + 1),
+        (n.choose k : ℝ) * ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) *
+          f (prefixBitString n k) := by
+  have hre := congrArg Complex.re (eval_radialFourierPoly f hf_sym (w : ℂ))
+  have hLHS :
+      ((∑ j ∈ range (n + 1), Polynomial.C (radialFourierCoeff f j : ℂ) * Polynomial.X ^ j).eval
+          (w : ℂ)).re =
+        ∑ j ∈ range (n + 1), radialFourierCoeff f j * w ^ j := by
+    simp only [Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
+      Polynomial.eval_pow, Polynomial.eval_X, Complex.re_sum]
+    exact sum_congr rfl fun j _ => by
+      rw [← Complex.ofReal_pow, ← Complex.ofReal_mul, Complex.ofReal_re]
+  have hRHS :
+      (∑ k ∈ range (n + 1),
+        ((n.choose k : ℂ) * (f (prefixBitString n k) : ℂ)) *
+          ((1 - (w : ℂ)) / 2) ^ k * ((1 + (w : ℂ)) / 2) ^ (n - k)).re =
+      ∑ k ∈ range (n + 1),
+        (n.choose k : ℝ) * ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) *
+          f (prefixBitString n k) := by
+    rw [Complex.re_sum]
+    refine sum_congr rfl fun k _ => ?_
+    have hcast : ((n.choose k : ℂ) * (f (prefixBitString n k) : ℂ)) *
+        ((1 - (w : ℂ)) / 2) ^ k * ((1 + (w : ℂ)) / 2) ^ (n - k) =
+        (((n.choose k : ℝ) * ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) *
+          f (prefixBitString n k) : ℝ) : ℂ) := by
+      push_cast
+      ring
+    rw [hcast, Complex.ofReal_re]
+  rwa [hLHS, hRHS] at hre
+
+private theorem dvd_bernstein_add_one {n t₂ m : ℕ} (ht₂ : t₂ ≤ n) (hm : m ≤ n - t₂ + 1)
+    {f : BitString n → ℝ} (h2 : ∀ x : BitString n, t₂ ≤ hammingDist x 0 → f x = -1) :
+    (Polynomial.X + 1) ^ m ∣ ∑ k ∈ range (n + 1),
+      Polynomial.C ((n.choose k : ℂ) * ((f (prefixBitString n k) + 1 : ℝ) : ℂ)) *
+        (Polynomial.C (2⁻¹ : ℂ) * (1 - Polynomial.X)) ^ k *
+        (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ (n - k) := by
+  refine Finset.dvd_sum fun k hk => ?_
+  have hkn : k ≤ n := Nat.lt_succ_iff.mp (mem_range.mp hk)
+  by_cases hkt : t₂ ≤ k
+  · rw [h2 _ (by rw [hammingDist_prefixBitString_zero hkn]; exact hkt)]
+    simp
+  · have hmk : m ≤ n - k := by omega
+    refine dvd_mul_of_dvd_right ⟨Polynomial.C (2⁻¹ : ℂ) ^ (n - k) *
+      (Polynomial.X + 1) ^ (n - k - m), ?_⟩ _
+    rw [mul_pow, add_comm (1 : Polynomial ℂ)]
+    calc Polynomial.C (2⁻¹ : ℂ) ^ (n - k) * (Polynomial.X + 1) ^ (n - k)
+        = Polynomial.C (2⁻¹ : ℂ) ^ (n - k) *
+            ((Polynomial.X + 1) ^ m * (Polynomial.X + 1) ^ (n - k - m)) := by
+          rw [← pow_add, Nat.add_sub_of_le hmk]
+      _ = (Polynomial.X + 1) ^ m *
+            (Polynomial.C (2⁻¹ : ℂ) ^ (n - k) * (Polynomial.X + 1) ^ (n - k - m)) := by ring
+
+private theorem exp_sub_one_le_sum_abs_fourierCoeff_of_radial_nonneg {n t₁ t₂ : ℕ}
+    (hn : 1 ≤ n) (ht₂ : t₂ ≤ n)
+    (f : BitString n → ℝ)
+    (hf_sym : ∀ x y : BitString n, hammingDist x 0 = hammingDist y 0 → f x = f y)
+    (h1 : ∀ x : BitString n, hammingDist x 0 ≤ t₁ → f x = 1)
+    (h2 : ∀ x : BitString n, t₂ ≤ hammingDist x 0 → f x = -1)
+    (hsign : 0 ≤ fourierCoeff f ∅) :
+    let m := min (t₁ + 1) (n - t₂ + 1)
+    Real.exp ((m : ℝ) ^ 2 / (Real.pi * Real.exp 1 ^ 2 * (n : ℝ))) - 1 ≤
+      ∑ S : Finset (Fin n), |fourierCoeff f S| := by
+  intro m
+  set L : ℝ := ∑ S : Finset (Fin n), |fourierCoeff f S|
+  let cP : ℕ → ℂ := fun j =>
+    if j = 0 then (radialFourierCoeff f 0 : ℂ) + 1 else (radialFourierCoeff f j : ℂ)
+  let P : Polynomial ℂ := ∑ j ∈ range (n + 1), Polynomial.C (cP j) * Polynomial.X ^ j
+  have hm1 : 1 ≤ m := by
+    dsimp only [m]
+    omega
+  have hmn : m ≤ n := by
+    by_cases ht₁n : t₁ < n
+    · dsimp only [m]
+      omega
+    · have h1' := h1 (prefixBitString n t₂) (by
+        rw [hammingDist_prefixBitString_zero ht₂]
+        omega)
+      have h2' := h2 (prefixBitString n t₂) (by rw [hammingDist_prefixBitString_zero ht₂])
+      linarith
+  have hP_eval : ∀ w : ℂ, P.eval w =
+      (∑ j ∈ range (n + 1), Polynomial.C (radialFourierCoeff f j : ℂ) * Polynomial.X ^ j).eval w +
+        1 := fun w => by
+    simp only [P, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
+      Polynomial.eval_pow, Polynomial.eval_X]
+    have h1 : (1 : ℂ) = ∑ j ∈ range (n + 1), if j = 0 then (1 : ℂ) else 0 := by
+      rw [Finset.sum_ite_eq',
+        ite_eq_left_iff.mpr fun h => absurd (mem_range.mpr (Nat.succ_pos n)) h]
+    conv_rhs => rw [h1, ← sum_add_distrib]
+    refine sum_congr rfl fun j _ => ?_
+    dsimp only [cP]
+    split_ifs with hj
+    · subst hj
+      simp
+    · simp
+  have hP0 : 1 ≤ ‖P.eval 0‖ := by
+    have hF0 : (∑ j ∈ range (n + 1),
+        Polynomial.C (radialFourierCoeff f j : ℂ) * Polynomial.X ^ j).eval 0 =
+        (fourierCoeff f ∅ : ℂ) := by
+      simp only [Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
+        Polynomial.eval_pow, Polynomial.eval_X]
+      rw [Finset.sum_eq_single 0]
+      · simp [radialFourierCoeff, powersetCard_zero]
+      · intro j _ hj
+        simp [zero_pow hj]
+      · intro h
+        exact absurd (mem_range.mpr (Nat.succ_pos n)) h
+    rw [hP_eval 0, hF0,
+      show (fourierCoeff f ∅ : ℂ) + 1 = ((fourierCoeff f ∅ + 1 : ℝ) : ℂ) by
+        push_cast
+        rfl,
+      Complex.norm_real, Real.norm_of_nonneg (by linarith)]
+    linarith
+  have hPB : ∑ j ∈ range (n + 1), ‖cP j‖ ≤ L + 1 := by
+    calc ∑ j ∈ range (n + 1), ‖cP j‖
+        ≤ ∑ j ∈ range (n + 1), (|radialFourierCoeff f j| + if j = 0 then (1 : ℝ) else 0) := by
+          refine sum_le_sum fun j _ => ?_
+          dsimp only [cP]
+          split_ifs with hj
+          · subst hj
+            simpa only [Complex.norm_real, Real.norm_eq_abs, norm_one] using
+              norm_add_le (radialFourierCoeff f 0 : ℂ) 1
+          · simp [Complex.norm_real]
+      _ = (∑ j ∈ range (n + 1), |radialFourierCoeff f j|) + 1 := by
+          rw [sum_add_distrib, Finset.sum_ite_eq',
+            ite_eq_left_iff.mpr fun h => absurd (mem_range.mpr (Nat.succ_pos n)) h]
+      _ ≤ L + 1 := by linarith [sum_abs_radialFourierCoeff_le f]
+  have hP_bern : P = ∑ k ∈ range (n + 1),
+      Polynomial.C ((n.choose k : ℂ) * ((f (prefixBitString n k) + 1 : ℝ) : ℂ)) *
+        (Polynomial.C (2⁻¹ : ℂ) * (1 - Polynomial.X)) ^ k *
+        (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ (n - k) := by
+    apply Polynomial.funext
+    intro w
+    rw [hP_eval w, eval_radialFourierPoly f hf_sym w]
+    simp only [Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
+      Polynomial.eval_pow, Polynomial.eval_sub, Polynomial.eval_add, Polynomial.eval_one,
+      Polynomial.eval_X]
+    have h1w : (1 : ℂ) = ∑ k ∈ range (n + 1),
+        (n.choose k : ℂ) * ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) := by
+      have h := add_pow ((1 - w) / 2) ((1 + w) / 2) n
+      rw [show (1 - w) / 2 + (1 + w) / 2 = (1 : ℂ) by ring, one_pow] at h
+      conv_lhs => rw [h]
+      exact sum_congr rfl fun k _ => by ring
+    conv_lhs =>
+      arg 2
+      rw [h1w]
+    rw [← sum_add_distrib]
+    refine sum_congr rfl fun k _ => ?_
+    push_cast
+    ring
+  have hPdvd : (Polynomial.X + 1) ^ m ∣ P :=
+    hP_bern ▸ dvd_bernstein_add_one ht₂ (min_le_right _ _) h2
+  linarith [exp_le_l1Coeff_of_X_add_one_pow_dvd hn hm1 hmn P rfl hP0 hPB hPdvd]
+
 /-- Core exponential Fourier-`ℓ₁` lower bound for any symmetric function `f : BitString n → ℝ`
 taking value `1` on weights `≤ t₁` and `-1` on weights `≥ t₂` (`1 ≤ n`, `t₂ ≤ n`). -/
 private theorem exp_sub_one_le_sum_abs_fourierCoeff_of_radial {n t₁ t₂ : ℕ}
@@ -1154,241 +1337,78 @@ private theorem exp_sub_one_le_sum_abs_fourierCoeff_of_radial {n t₁ t₂ : ℕ
     let m := min (t₁ + 1) (n - t₂ + 1)
     Real.exp ((m : ℝ) ^ 2 / (Real.pi * Real.exp 1 ^ 2 * (n : ℝ))) - 1 ≤
       ∑ S : Finset (Fin n), |fourierCoeff f S| := by
-  intro m
-  set L : ℝ := ∑ S : Finset (Fin n), |fourierCoeff f S|
-  -- Define the radial polynomial `F(w) = ∑_{j ≤ n} (∑_{|S|=j} f̂(S)) w^j`.
-  let coeffF : ℕ → ℂ := fun j =>
-    ∑ S ∈ (univ : Finset (Fin n)).powersetCard j, (fourierCoeff f S : ℂ)
-  let F : Polynomial ℂ := ∑ j ∈ range (n + 1), Polynomial.C (coeffF j) * Polynomial.X ^ j
-  have hF_eval : ∀ w : ℂ, F.eval w =
-      ∑ k ∈ range (n + 1),
-        ((n.choose k : ℂ) * (f (prefixBitString n k) : ℂ)) *
-          ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) := fun w => by
-    rw [← sum_fourierCoeff_pow_eq_bernstein f hf_sym w]
-    simp only [F, coeffF, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
-      Polynomial.eval_pow, Polynomial.eval_X, sum_mul]
-    rw [← Finset.sum_fiberwise_of_maps_to (s := (univ : Finset (Finset (Fin n))))
-      (g := fun S : Finset (Fin n) => S.card) (t := range (n + 1)) (fun S _ =>
-        mem_range.mpr (Nat.lt_succ_of_le (by
-          simpa only [card_univ, Fintype.card_fin] using card_le_univ S)))]
-    refine sum_congr rfl fun j _ => ?_
-    have hset : univ.filter (fun S : Finset (Fin n) => S.card = j) =
-        (univ : Finset (Fin n)).powersetCard j := by
-      ext S; simp [mem_powersetCard]
-    rw [hset]
-    refine sum_congr rfl fun S hS => ?_
-    rw [(mem_powersetCard.mp hS).2]
-  have hF_poly_eq : F = ∑ k ∈ range (n + 1),
-      Polynomial.C ((n.choose k : ℂ) * (f (prefixBitString n k) : ℂ)) *
-        (Polynomial.C (2⁻¹ : ℂ) * (1 - Polynomial.X)) ^ k *
-        (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ (n - k) := by
-    apply Polynomial.funext
-    intro w
-    rw [hF_eval w]
-    simp only [Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
-      Polynomial.eval_pow, Polynomial.eval_sub, Polynomial.eval_add,
-      Polynomial.eval_one, Polynomial.eval_X]
-    refine sum_congr rfl fun k _ => by ring
-  have hbinom_poly : (1 : Polynomial ℂ) = ∑ k ∈ range (n + 1),
-      Polynomial.C (n.choose k : ℂ) *
-        (Polynomial.C (2⁻¹ : ℂ) * (1 - Polynomial.X)) ^ k *
-        (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ (n - k) := by
-    apply Polynomial.funext
-    intro w
-    simp only [Polynomial.eval_one, Polynomial.eval_finsetSum, Polynomial.eval_mul,
-      Polynomial.eval_C, Polynomial.eval_pow, Polynomial.eval_sub, Polynomial.eval_add,
-      Polynomial.eval_X]
-    have h := add_pow ((1 - w) / 2) ((1 + w) / 2) n
-    have hsum1 : (1 - w) / 2 + (1 + w) / 2 = (1 : ℂ) := by ring
-    rw [hsum1, one_pow] at h
-    conv_lhs => rw [h]
-    refine sum_congr rfl fun k _ => by ring
-  have hcoeff_sum_le : ∑ j ∈ range (n + 1), ‖coeffF j‖ ≤ L := by
-    calc ∑ j ∈ range (n + 1), ‖coeffF j‖
-        ≤ ∑ j ∈ range (n + 1),
-            ∑ S ∈ (univ : Finset (Fin n)).powersetCard j, ‖(fourierCoeff f S : ℂ)‖ :=
-          sum_le_sum fun j _ => norm_sum_le _ _
-      _ = ∑ j ∈ range (n + 1),
-            ∑ S ∈ univ.filter (fun S : Finset (Fin n) => S.card = j), |fourierCoeff f S| := by
-          refine sum_congr rfl fun j _ => ?_
-          have hset : (univ : Finset (Fin n)).powersetCard j =
-              univ.filter (fun S : Finset (Fin n) => S.card = j) := by
-            ext S; simp [mem_powersetCard]
-          rw [hset]
-          exact sum_congr rfl fun S _ => Complex.norm_real _
-      _ = L := Finset.sum_fiberwise_of_maps_to (fun S _ =>
-          mem_range.mpr (Nat.lt_succ_of_le (by
-            simpa only [card_univ, Fintype.card_fin] using card_le_univ S))) _
-  have hm1 : 1 ≤ m := by dsimp only [m]; omega
-  have hmn : m ≤ n := by
-    -- If `t₁ ≥ n`, then `f = 1` everywhere, contradicting `t₂ ≤ n` (`f = -1` at weight `t₂`).
-    by_cases ht₁n : t₁ < n
-    · dsimp only [m]; omega
-    · have hcontra : (1 : ℝ) = -1 := by
-        have h1' := h1 (prefixBitString n t₂) (by
-          rw [hammingDist_prefixBitString_zero ht₂]; omega)
-        have h2' := h2 (prefixBitString n t₂) (by
-          rw [hammingDist_prefixBitString_zero ht₂])
-        linarith
-      norm_num at hcontra
-  have hF0_eq : F.eval 0 = (fourierCoeff f ∅ : ℂ) := by
-    simp only [F, coeffF, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
-      Polynomial.eval_pow, Polynomial.eval_X]
-    rw [Finset.sum_eq_single 0]
-    · simp [powersetCard_zero]
-    · intro j _ hj; simp [zero_pow hj]
-    · intro h; exact absurd (mem_range.mpr (Nat.succ_pos n)) h
-  -- Split on the sign of `fourierCoeff f ∅`: pick `P = F + 1` or `P = 1 - F(-X)`.
   by_cases hsign : 0 ≤ fourierCoeff f ∅
-  · let cP : ℕ → ℂ := fun j => if j = 0 then coeffF 0 + 1 else coeffF j
-    let P : Polynomial ℂ := ∑ j ∈ range (n + 1), Polynomial.C (cP j) * Polynomial.X ^ j
-    have hP_eq : P = F + 1 := by
-      dsimp only [P, F]
-      have h1 : (1 : Polynomial ℂ) = ∑ j ∈ range (n + 1), if j = 0 then 1 else 0 := by
-        rw [Finset.sum_ite_eq',
-          ite_eq_left_iff.mpr fun h => absurd (mem_range.mpr (Nat.succ_pos n)) h]
-      conv_rhs => rw [h1, ← sum_add_distrib]
-      refine sum_congr rfl fun j _ => ?_
-      dsimp only [cP]
-      split_ifs with hj
-      · subst hj; simp [map_add]
-      · simp
-    have hP0 : 1 ≤ ‖P.eval 0‖ := by
-      rw [hP_eq, Polynomial.eval_add, Polynomial.eval_one, hF0_eq]
-      rw [show (fourierCoeff f ∅ : ℂ) + 1 = ((fourierCoeff f ∅ + 1 : ℝ) : ℂ) by push_cast; rfl,
-        Complex.norm_real, Real.norm_of_nonneg (by linarith)]
+  · exact exp_sub_one_le_sum_abs_fourierCoeff_of_radial_nonneg hn ht₂ f hf_sym h1 h2 hsign
+  · -- Flip all input bits and negate `f` to flip the sign of `fourierCoeff f ∅`.
+    have ht₁n : t₁ ≤ n := by
+      by_contra hlt
+      have ha := h1 (prefixBitString n t₂) (by rw [hammingDist_prefixBitString_zero ht₂]; omega)
+      have hb := h2 (prefixBitString n t₂) (by rw [hammingDist_prefixBitString_zero ht₂])
       linarith
-    have hPB : ∑ j ∈ range (n + 1), ‖cP j‖ ≤ L + 1 := by
-      calc ∑ j ∈ range (n + 1), ‖cP j‖
-          ≤ ∑ j ∈ range (n + 1), (‖coeffF j‖ + if j = 0 then (1 : ℝ) else 0) := by
-            refine sum_le_sum fun j _ => ?_
-            dsimp only [cP]
-            split_ifs with hj
-            · subst hj; simpa only [norm_one] using norm_add_le (coeffF 0) 1
-            · simp
-        _ = (∑ j ∈ range (n + 1), ‖coeffF j‖) + 1 := by
-            rw [sum_add_distrib, Finset.sum_ite_eq',
-              ite_eq_left_iff.mpr fun h => absurd (mem_range.mpr (Nat.succ_pos n)) h]
-        _ ≤ L + 1 := by linarith
-    have hPdvd : (Polynomial.X + 1) ^ m ∣ P := by
-      rw [hP_eq, hF_poly_eq]
-      have hsum_eq :
-          (∑ k ∈ range (n + 1),
-              Polynomial.C ((n.choose k : ℂ) * (f (prefixBitString n k) : ℂ)) *
-                (Polynomial.C (2⁻¹ : ℂ) * (1 - Polynomial.X)) ^ k *
-                (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ (n - k)) + 1 =
-          ∑ k ∈ range (n + 1),
-            Polynomial.C ((n.choose k : ℂ) * ((f (prefixBitString n k) + 1 : ℝ) : ℂ)) *
-              (Polynomial.C (2⁻¹ : ℂ) * (1 - Polynomial.X)) ^ k *
-              (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ (n - k) := by
-        conv_lhs => arg 2; rw [hbinom_poly]
-        rw [← sum_add_distrib]
-        refine sum_congr rfl fun k _ => ?_
-        push_cast
-        simp only [map_add, map_mul, map_one]
-        ring
-      rw [hsum_eq]
-      refine Finset.dvd_sum fun k hk => ?_
-      have hkn : k ≤ n := Nat.lt_succ_iff.mp (mem_range.mp hk)
-      by_cases hkt : t₂ ≤ k
-      · have hfval : f (prefixBitString n k) = -1 :=
-          h2 _ (by rw [hammingDist_prefixBitString_zero hkn]; exact hkt)
-        rw [hfval]
-        simp
-      · have hmk : m ≤ n - k := by dsimp only [m]; omega
-        have hfac : (Polynomial.X + 1) ^ m ∣
-            (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ (n - k) := by
-          refine ⟨Polynomial.C (2⁻¹ : ℂ) ^ (n - k) * (Polynomial.X + 1) ^ (n - k - m), ?_⟩
-          rw [mul_pow, add_comm (1 : Polynomial ℂ)]
-          calc Polynomial.C (2⁻¹ : ℂ) ^ (n - k) * (Polynomial.X + 1) ^ (n - k)
-              = Polynomial.C (2⁻¹ : ℂ) ^ (n - k) *
-                  ((Polynomial.X + 1) ^ m * (Polynomial.X + 1) ^ (n - k - m)) := by
-                rw [← pow_add, Nat.add_sub_of_le hmk]
-            _ = (Polynomial.X + 1) ^ m *
-                  (Polynomial.C (2⁻¹ : ℂ) ^ (n - k) * (Polynomial.X + 1) ^ (n - k - m)) := by ring
-        exact dvd_mul_of_dvd_right hfac _
-    have hexp := exp_le_l1Coeff_of_X_add_one_pow_dvd hn hm1 hmn P rfl hP0 hPB hPdvd
-    linarith
-  · have hneg : fourierCoeff f ∅ < 0 := lt_of_not_ge hsign
-    let cP : ℕ → ℂ := fun j =>
-      if j = 0 then 1 - coeffF 0 else -((-1 : ℂ) ^ j * coeffF j)
-    let P : Polynomial ℂ := ∑ j ∈ range (n + 1), Polynomial.C (cP j) * Polynomial.X ^ j
-    have hP_eval : ∀ w : ℂ, P.eval w = 1 - F.eval (-w) := fun w => by
-      simp only [P, F, Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
-        Polynomial.eval_pow, Polynomial.eval_X]
-      have h1 : (1 : ℂ) = ∑ j ∈ range (n + 1), if j = 0 then (1 : ℂ) else 0 := by
-        rw [Finset.sum_ite_eq',
-          ite_eq_left_iff.mpr fun h => absurd (mem_range.mpr (Nat.succ_pos n)) h]
-      conv_rhs => rw [h1, ← sum_sub_distrib]
-      refine sum_congr rfl fun j _ => ?_
-      dsimp only [cP]
-      split_ifs with hj
-      · subst hj; simp
-      · rw [neg_eq_neg_one_mul w, mul_pow]; ring
-    have hP0 : 1 ≤ ‖P.eval 0‖ := by
-      rw [hP_eval 0, neg_zero, hF0_eq]
-      rw [show (1 : ℂ) - (fourierCoeff f ∅ : ℂ) = ((1 - fourierCoeff f ∅ : ℝ) : ℂ) by
-          push_cast; rfl,
-        Complex.norm_real, Real.norm_of_nonneg (by linarith)]
-      linarith
-    have hPB : ∑ j ∈ range (n + 1), ‖cP j‖ ≤ L + 1 := by
-      calc ∑ j ∈ range (n + 1), ‖cP j‖
-          ≤ ∑ j ∈ range (n + 1), (‖coeffF j‖ + if j = 0 then (1 : ℝ) else 0) := by
-            refine sum_le_sum fun j _ => ?_
-            dsimp only [cP]
-            split_ifs with hj
-            · subst hj
-              calc ‖1 - coeffF 0‖ ≤ ‖(1 : ℂ)‖ + ‖coeffF 0‖ := norm_sub_le _ _
-                _ = ‖coeffF 0‖ + 1 := by rw [norm_one, add_comm]
-            · rw [norm_neg, norm_mul, norm_pow, norm_neg, norm_one, one_pow, one_mul, add_zero]
-        _ = (∑ j ∈ range (n + 1), ‖coeffF j‖) + 1 := by
-            rw [sum_add_distrib, Finset.sum_ite_eq',
-              ite_eq_left_iff.mpr fun h => absurd (mem_range.mpr (Nat.succ_pos n)) h]
-        _ ≤ L + 1 := by linarith
-    have hPdvd : (Polynomial.X + 1) ^ m ∣ P := by
-      have hP_bern : P = ∑ k ∈ range (n + 1),
-          Polynomial.C ((n.choose k : ℂ) * ((1 - f (prefixBitString n k) : ℝ) : ℂ)) *
-            (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ k *
-            (Polynomial.C (2⁻¹ : ℂ) * (1 - Polynomial.X)) ^ (n - k) := by
-        apply Polynomial.funext
-        intro w
-        rw [hP_eval w, hF_eval (-w)]
-        simp only [Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_C,
-          Polynomial.eval_pow, Polynomial.eval_sub, Polynomial.eval_add,
-          Polynomial.eval_one, Polynomial.eval_X, sub_neg_eq_add]
-        have h1w : (1 : ℂ) = ∑ k ∈ range (n + 1),
-            (n.choose k : ℂ) * ((1 + w) / 2) ^ k * ((1 - w) / 2) ^ (n - k) := by
-          have h := add_pow ((1 + w) / 2) ((1 - w) / 2) n
-          have hsum1 : (1 + w) / 2 + (1 - w) / 2 = (1 : ℂ) := by ring
-          rw [hsum1, one_pow] at h
-          conv_lhs => rw [h]
-          refine sum_congr rfl fun k _ => by ring
-        conv_lhs => arg 1; rw [h1w]
-        rw [← sum_sub_distrib]
-        refine sum_congr rfl fun k _ => ?_
-        push_cast; ring
-      rw [hP_bern]
-      refine Finset.dvd_sum fun k hk => ?_
-      have hkn : k ≤ n := Nat.lt_succ_iff.mp (mem_range.mp hk)
-      by_cases hkt : k ≤ t₁
-      · have hfval : f (prefixBitString n k) = 1 :=
-          h1 _ (by rw [hammingDist_prefixBitString_zero hkn]; exact hkt)
-        rw [hfval]
-        simp
-      · have hmk : m ≤ k := by dsimp only [m]; omega
-        have hfac : (Polynomial.X + 1) ^ m ∣
-            (Polynomial.C (2⁻¹ : ℂ) * (1 + Polynomial.X)) ^ k := by
-          refine ⟨Polynomial.C (2⁻¹ : ℂ) ^ k * (Polynomial.X + 1) ^ (k - m), ?_⟩
-          rw [mul_pow, add_comm (1 : Polynomial ℂ)]
-          calc Polynomial.C (2⁻¹ : ℂ) ^ k * (Polynomial.X + 1) ^ k
-              = Polynomial.C (2⁻¹ : ℂ) ^ k *
-                  ((Polynomial.X + 1) ^ m * (Polynomial.X + 1) ^ (k - m)) := by
-                rw [← pow_add, Nat.add_sub_of_le hmk]
-            _ = (Polynomial.X + 1) ^ m *
-                  (Polynomial.C (2⁻¹ : ℂ) ^ k * (Polynomial.X + 1) ^ (k - m)) := by ring
-        exact dvd_mul_of_dvd_left (dvd_mul_of_dvd_right hfac _) _
-    have hexp := exp_le_l1Coeff_of_X_add_one_pow_dvd hn hm1 hmn P rfl hP0 hPB hPdvd
-    linarith
+    let flip : BitString n ≃ BitString n :=
+      { toFun := fun x i => !x i
+        invFun := fun x i => !x i
+        left_inv := fun x => funext fun i => Bool.not_not (x i)
+        right_inv := fun x => funext fun i => Bool.not_not (x i) }
+    have hhd_flip : ∀ x : BitString n, hammingDist (flip x) 0 = n - hammingDist x 0 := fun x => by
+      have hcomp : (univ.filter fun i : Fin n => x i ≠ false)ᶜ =
+          univ.filter fun i : Fin n => !x i ≠ false := by
+        ext i
+        cases x i <;> simp
+      have hcard := card_add_card_compl (univ.filter fun i : Fin n => x i ≠ false)
+      rw [hcomp, Fintype.card_fin] at hcard
+      change (univ.filter fun i : Fin n => !x i ≠ false).card =
+        n - (univ.filter fun i : Fin n => x i ≠ false).card
+      omega
+    let f' : BitString n → ℝ := fun x => -f (flip x)
+    have hf'_coeff : ∀ S : Finset (Fin n),
+        fourierCoeff f' S = -((-1 : ℝ) ^ S.card * fourierCoeff f S) := fun S => by
+      rw [fourierCoeff_eq_sum, fourierCoeff_eq_sum]
+      have hsum : ∑ x : BitString n, f' x * chi ℝ S x =
+          -((-1 : ℝ) ^ S.card * ∑ y : BitString n, f y * chi ℝ S y) := by
+        have heq : ∑ x : BitString n, f' x * chi ℝ S x =
+            ∑ y : BitString n, -((-1 : ℝ) ^ S.card * (f y * chi ℝ S y)) :=
+          Fintype.sum_equiv flip _ _ fun x => by
+            have hchi : chi ℝ S (flip x) = (-1 : ℝ) ^ S.card * chi ℝ S x := by
+              simp only [chi, flip, Equiv.coe_fn_mk, ← prod_const, ← prod_mul_distrib]
+              refine prod_congr rfl fun i _ => ?_
+              cases x i <;> norm_num
+            have hsq : (-1 : ℝ) ^ S.card * (-1 : ℝ) ^ S.card = 1 := by
+              rw [← mul_pow]
+              norm_num
+            dsimp only [f']
+            rw [hchi]
+            calc -f (flip x) * chi ℝ S x = -(((-1 : ℝ) ^ S.card * (-1 : ℝ) ^ S.card) *
+                  (f (flip x) * chi ℝ S x)) := by rw [hsq, one_mul, neg_mul]
+              _ = -((-1 : ℝ) ^ S.card * (f (flip x) * ((-1 : ℝ) ^ S.card * chi ℝ S x))) := by ring
+        rw [heq, sum_neg_distrib, ← mul_sum]
+      rw [hsum]
+      ring
+    have hm_eq : min (n - t₂ + 1) (n - (n - t₁) + 1) = min (t₁ + 1) (n - t₂ + 1) := by omega
+    have hbound := exp_sub_one_le_sum_abs_fourierCoeff_of_radial_nonneg (t₁ := n - t₂)
+      (t₂ := n - t₁) hn (Nat.sub_le n t₁) f'
+      (fun x y hxy => by
+        dsimp only [f']
+        congr 1
+        exact hf_sym _ _ (by rw [hhd_flip, hhd_flip, hxy]))
+      (fun x hx => by
+        dsimp only [f']
+        have hfx := h2 (flip x) (by rw [hhd_flip]; omega)
+        linarith)
+      (fun x hx => by
+        dsimp only [f']
+        have hfx := h1 (flip x) (by rw [hhd_flip]; omega)
+        linarith)
+      (by
+        rw [hf'_coeff ∅, card_empty, pow_zero, one_mul]
+        linarith)
+    dsimp only at hbound ⊢
+    rw [hm_eq] at hbound
+    have hsum_eq : ∑ S : Finset (Fin n), |fourierCoeff f' S| =
+        ∑ S : Finset (Fin n), |fourierCoeff f S| :=
+      sum_congr rfl fun S _ => by
+        rw [hf'_coeff S, abs_neg, abs_mul, abs_pow, abs_neg, abs_one, one_pow, one_mul]
+    rwa [hsum_eq] at hbound
 
 private theorem traceNorm_allOnes_eq (n : ℕ) :
     ((Matrix.of fun _ _ : BitString n => (1 : ℝ)).map Complex.ofReal).traceNorm = (2 : ℝ) ^ n := by
@@ -1426,7 +1446,7 @@ and every real matrix `M` equal to `1` on `hammingDist x y ≤ t₁` and `-1` on
 `t₂ ≤ hammingDist x y` (with completely arbitrary real values on the gap), setting
 `m := min (t₁ + 1) (n - t₂ + 1)`:
 `exp (m ^ 2 / (π * e ^ 2 * n)) - 1 ≤ ‖M‖_tr / 2 ^ n`. -/
-theorem traceNorm_div_two_pow_ge_of_isGapHammingCompletion_pmOne {n t₁ t₂ : ℕ}
+private theorem traceNorm_div_two_pow_ge_of_isGapHammingCompletion_pmOne {n t₁ t₂ : ℕ}
     (hn : 1 ≤ n) (ht₂ : t₂ ≤ n)
     {M : Matrix (BitString n) (BitString n) ℝ}
     (hM : IsGapHammingCompletion t₁ t₂ 1 (-1) M) :
@@ -1588,7 +1608,7 @@ theorem gamma2Norm_ge_of_isGapHammingCompletion {n t₁ t₂ : ℕ}
 
 /-- Normalized trace-norm lower bound for canonical `GapHammingRel n g` `±1` real completions
 (`a = -1, b = 1`, matching `signMatrix ℝ f`). -/
-theorem traceNorm_div_two_pow_ge_of_gapHammingRel_pmOne {n : ℕ} {g : ℝ}
+private theorem traceNorm_div_two_pow_ge_of_gapHammingRel_pmOne {n : ℕ} {g : ℝ}
     (hn : 1 ≤ n) (hg0 : 0 ≤ g) (hgn : g < (n : ℝ) / 2)
     {M : Matrix (BitString n) (BitString n) ℝ}
     (hM1 : ∀ x y, (hammingDist x y : ℝ) ≤ (n : ℝ) / 2 - g → M x y = -1)
@@ -1655,7 +1675,7 @@ theorem two_rpow_le_traceNorm_div_of_gapHamming_pmOne {n : ℕ} {g : ℝ}
   have hbase := traceNorm_div_two_pow_ge_of_gapHammingRel_pmOne hn1 hg0 (by linarith) hM1 hM2
   have h2pow_ge1 : 1 ≤ (2 : ℝ) ^ ((n : ℝ) / 400) := Real.one_le_rpow one_le_two (by positivity)
   have hdouble := two_pow_mul_rpow_le_exp_gap (k := 1) (D := 400) (t := (n : ℝ) / 2 - g) hn1
-    (by norm_num) (by linarith) (by push_cast; linarith)
+    (by norm_num) (by linarith) (by cast_linarith)
   rw [pow_one] at hdouble
   linarith
 
@@ -1693,13 +1713,13 @@ theorem two_rpow_le_traceNorm_div_of_gapHamming_zeroOne {n : ℕ} {g : ℝ}
   have hm_ge : (n : ℝ) / 4 ≤ (min (t₁ + 1) (n - t₂ + 1) : ℕ) := by
     rw [Nat.cast_min, le_min_iff]
     constructor
-    · push_cast; linarith [Nat.lt_floor_add_one ((n : ℝ) / 2 - g)]
+    · cast_linarith [Nat.lt_floor_add_one ((n : ℝ) / 2 - g)]
     · have hceil_lt : (t₂ : ℝ) < (n : ℝ) / 2 + g + 1 := Nat.ceil_lt_add_one (by linarith)
       rw [Nat.cast_add, Nat.cast_sub ht₂_le, Nat.cast_one]
       linarith
   have h2pow_ge1 : 1 ≤ (2 : ℝ) ^ ((n : ℝ) / 500) := Real.one_le_rpow one_le_two (by positivity)
   have hquad := two_pow_mul_rpow_le_exp_gap (k := 2) (D := 500) hn1 (by norm_num) hm_ge
-    (by push_cast; linarith)
+    (by cast_linarith)
   have h2sq : (2 : ℝ) ^ (2 : ℕ) = 4 := by norm_num
   rw [h2sq] at hquad
   dsimp only at h
@@ -1787,8 +1807,7 @@ theorem Protocol.depth_ge_of_solves_gapHammingRel {n : ℕ} {g : ℝ}
   have hrpow : (2 : ℝ) ^ ((n : ℝ) / 400) ≤ (2 : ℝ) ^ ((p.depth : ℝ) / 2) := hlb.trans hub
   have hexp : (n : ℝ) / 400 ≤ (p.depth : ℝ) / 2 :=
     (Real.rpow_le_rpow_left_iff one_lt_two).mp hrpow
-  have hnat : (n : ℝ) ≤ ((200 * p.depth : ℕ) : ℝ) := by
-    push_cast; linarith
+  have hnat : (n : ℝ) ≤ ((200 * p.depth : ℕ) : ℝ) := by cast_linarith
   exact Nat.cast_le.mp hnat
 
 /-- **Cauchy–Schwarz trace-norm–rank–Frobenius inequality**: for any real square matrix
@@ -2018,6 +2037,93 @@ private theorem binom_expect_le_neg_half {n : ℕ} {p α : ℝ} (hp0 : 0 ≤ p) 
           linarith
         linarith
 
+/-- Mean-value derivative lower bound: a degree-`≤ n` real polynomial `F(w) = ∑_{j ≤ n} c_j w^j`
+jumping from `≥ 1 / 2` at `-w₀` to `≤ -1 / 2` at `w₀` (`0 < w₀ ≤ 1 / 2`) satisfies
+`1 / (2 * w₀) ≤ ∑_{j ≤ n} |c_j|`. -/
+private theorem inv_two_mul_le_sum_abs_of_jump {n : ℕ} {c : ℕ → ℝ} {w₀ : ℝ}
+    (hw₀ : 0 < w₀) (hw_half : w₀ ≤ 1 / 2)
+    (hpos : 1 / 2 ≤ ∑ j ∈ range (n + 1), c j * (-w₀) ^ j)
+    (hneg : ∑ j ∈ range (n + 1), c j * w₀ ^ j ≤ -(1 / 2)) :
+    1 / (2 * w₀) ≤ ∑ j ∈ range (n + 1), |c j| := by
+  let F : ℝ → ℝ := fun w => ∑ j ∈ range (n + 1), c j * w ^ j
+  have hF_deriv : ∀ w : ℝ, HasDerivAt F
+      (∑ j ∈ range (n + 1), c j * ((j : ℝ) * w ^ (j - 1))) w := fun w =>
+    HasDerivAt.fun_sum fun j _ => by
+      simpa only [mul_one] using ((hasDerivAt_id' w).fun_pow j).const_mul (c j)
+  have hF_diff : Differentiable ℝ F := fun w => (hF_deriv w).differentiableAt
+  obtain ⟨w₁, hw₁, hslope⟩ := exists_deriv_eq_slope F (by linarith : -w₀ < w₀)
+    hF_diff.continuous.continuousOn hF_diff.differentiableOn
+  have hw₁_abs : |w₁| ≤ 1 / 2 := abs_le.mpr ⟨by linarith [hw₁.1], by linarith [hw₁.2]⟩
+  have hderiv_lb : 1 / (2 * w₀) ≤ |deriv F w₁| := by
+    rw [hslope, show w₀ - -w₀ = 2 * w₀ by ring, abs_div, abs_of_pos (by linarith : 0 < 2 * w₀)]
+    have hnum : 1 ≤ |F w₀ - F (-w₀)| := by
+      rw [abs_of_neg (by linarith)]
+      linarith
+    exact div_le_div_of_nonneg_right hnum (by linarith)
+  have hderiv_ub : |deriv F w₁| ≤ ∑ j ∈ range (n + 1), |c j| := by
+    rw [(hF_deriv w₁).deriv]
+    refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => ?_)
+    cases j with
+    | zero => simp
+    | succ k =>
+      rw [Nat.add_sub_cancel, abs_mul, abs_mul,
+        abs_of_nonneg (Nat.cast_nonneg (α := ℝ) (k + 1)), abs_pow]
+      have hfac : ((k + 1 : ℕ) : ℝ) * |w₁| ^ k ≤ 1 :=
+        calc ((k + 1 : ℕ) : ℝ) * |w₁| ^ k
+            ≤ (2 : ℝ) ^ k * (1 / 2 : ℝ) ^ k :=
+              mul_le_mul (by exact_mod_cast Nat.succ_le_of_lt k.lt_two_pow_self)
+                (pow_le_pow_left₀ (abs_nonneg _) hw₁_abs k) (by positivity) (by positivity)
+          _ = (2 * (1 / 2 : ℝ)) ^ k := (mul_pow _ _ _).symm
+          _ = 1 := by norm_num
+      exact mul_le_of_le_one_right (abs_nonneg _) hfac
+  exact hderiv_lb.trans hderiv_ub
+
+/-- Symmetrizing an `α`-approximating matrix of a `GapHammingRel n g` completion yields a radial
+function `h : BitString n → ℝ` bounded in `[-α, α]`, `≤ -1` on weights `≤ n / 2 - g`, `≥ 1` on
+weights `≥ n / 2 + g`, and with Fourier `ℓ₁` norm at most `B`. -/
+private theorem exists_radial_of_gamma2Approx_gapHamming {n : ℕ} {g α B : ℝ}
+    {f : BitString n → BitString n → Bool} (hf : ∀ x y, GapHammingRel n g x y (f x y))
+    {M : Matrix (BitString n) (BitString n) ℝ} (hM : HasFactorNorm B M)
+    (hbd : ∀ x y, 1 ≤ signMatrix ℝ f x y * M x y ∧ signMatrix ℝ f x y * M x y ≤ α) :
+    ∃ h : BitString n → ℝ,
+      (∀ x y : BitString n, hammingDist x 0 = hammingDist y 0 → h x = h y) ∧
+      (∀ w, (hammingDist w 0 : ℝ) ≤ (n : ℝ) / 2 - g → h w ≤ -1) ∧
+      (∀ w, (n : ℝ) / 2 + g ≤ (hammingDist w 0 : ℝ) → 1 ≤ h w) ∧
+      (∀ w, -α ≤ h w ∧ h w ≤ α) ∧
+      ∑ S : Finset (Fin n), |fourierCoeff h S| ≤ B := by
+  let Msym := symmetrizeMatrix M
+  let h : BitString n → ℝ := fun w => Msym w 0
+  have hMsym_eq : Msym = Matrix.of fun x y : BitString n => h (x + y) :=
+    Matrix.ext fun x y => symmetrizeMatrix_eq_of_hammingDist_eq M
+      (hammingDist_eq_hammingDist_add_zero x y)
+  have hM_abs : ∀ x y, |M x y| ≤ α := fun x y => by
+    have h1 := hbd x y
+    rw [signMatrix_apply] at h1
+    cases hfxy : f x y <;> rw [hfxy] at h1
+    · simp only [Bool.false_eq_true, ↓reduceIte, one_mul] at h1
+      exact abs_le.mpr ⟨by linarith, h1.2⟩
+    · simp only [↓reduceIte, neg_one_mul] at h1
+      exact abs_le.mpr ⟨by linarith, by linarith⟩
+  refine ⟨h, fun x y hxy => symmetrizeMatrix_eq_of_hammingDist_eq M hxy, fun w hw => ?_,
+    fun w hw => ?_, fun w => ⟨?_, ?_⟩, ?_⟩
+  · refine symmetrizeMatrix_le_of_forall_le fun x' y' hd => ?_
+    have h1 := (hbd x' y').1
+    rw [signMatrix_apply, (hf x' y').1 (hd ▸ hw)] at h1
+    simp only [↓reduceIte, neg_one_mul] at h1
+    linarith
+  · refine le_symmetrizeMatrix_of_forall_le fun x' y' hd => ?_
+    have h1 := (hbd x' y').1
+    rw [signMatrix_apply, (hf x' y').2 (hd ▸ hw)] at h1
+    simpa only [Bool.false_eq_true, ↓reduceIte, one_mul] using h1
+  · exact le_symmetrizeMatrix_of_forall_le fun x' y' _ => (abs_le.mp (hM_abs x' y')).1
+  · exact symmetrizeMatrix_le_of_forall_le fun x' y' _ => (abs_le.mp (hM_abs x' y')).2
+  · have htr1 := two_pow_mul_sum_abs_fourierCoeff_le_traceNorm h
+    rw [← hMsym_eq] at htr1
+    have hdiv : ∑ S : Finset (Fin n), |fourierCoeff h S| ≤
+        (M.map Complex.ofReal).traceNorm / (2 : ℝ) ^ n :=
+      (le_div_iff₀ (by positivity)).mpr (by linarith [htr1.trans (traceNorm_symmetrizeMatrix_le M)])
+    exact hdiv.trans ((traceNorm_div_two_pow_le_gamma2Norm M).trans (gamma2Norm_le hM))
+
 /-- **Approximate factorization norm `γ₂^α` lower bound for total Boolean completions of
 `GapHammingRel n g`**: for every `n ≥ 1`, `g ≥ 0`, `α ≥ 1`, and every total Boolean function
 `f : BitString n → BitString n → Bool` completing `GapHammingRel n g`, whenever
@@ -2031,229 +2137,87 @@ theorem gamma2Approx_ge_of_gapHammingRel {n : ℕ} {g α : ℝ}
     1 / (4 * g / (n : ℝ) + 2 * Real.sqrt (2 * Real.log (4 * α) / (n : ℝ))) ≤
       gamma2Approx α (signMatrix ℝ f) := by
   have hsq : ∀ x y, signMatrix ℝ f x y ^ 2 = 1 := fun x y => by
-    simp only [signMatrix_apply]; split_ifs <;> norm_num
+    simp only [signMatrix_apply]
+    split_ifs <;> norm_num
   refine le_gamma2Approx (exists_isGamma2Approx_of_sq_eq_one hα hsq) fun B ⟨M, hM, hbd⟩ => ?_
-  -- Symmetrize `M` to a radial XOR-invariant matrix `Msym x y = h (x + y)`.
-  let Msym := symmetrizeMatrix M
-  let h : BitString n → ℝ := fun w => Msym w 0
-  have hh_sym : ∀ x y : BitString n, hammingDist x 0 = hammingDist y 0 → h x = h y :=
-    fun x y hxy => symmetrizeMatrix_eq_of_hammingDist_eq M hxy
-  have hMsym_eq : Msym = Matrix.of fun x y : BitString n => h (x + y) := by
-    ext x y
-    exact symmetrizeMatrix_eq_of_hammingDist_eq M (hammingDist_eq_hammingDist_add_zero x y)
-  -- Entrywise bounds on `M` transfer to `h`.
-  have hM_le_neg1 : ∀ x y, (hammingDist x y : ℝ) ≤ (n : ℝ) / 2 - g → M x y ≤ -1 := fun x y hd => by
-    have h1 := (hbd x y).1
-    rw [signMatrix_apply, (hf x y).1 hd] at h1
-    simp only [↓reduceIte, neg_one_mul] at h1
-    linarith
-  have hM_ge_one : ∀ x y, (n : ℝ) / 2 + g ≤ (hammingDist x y : ℝ) → 1 ≤ M x y := fun x y hd => by
-    have h1 := (hbd x y).1
-    rw [signMatrix_apply, (hf x y).2 hd] at h1
-    simp only [Bool.false_eq_true, ↓reduceIte, one_mul] at h1
-    exact h1
-  have hM_abs : ∀ x y, |M x y| ≤ α := fun x y => by
-    have h1 := hbd x y
-    rw [signMatrix_apply] at h1
-    cases hfxy : f x y
-    · rw [hfxy] at h1
-      simp only [Bool.false_eq_true, ↓reduceIte, one_mul] at h1
-      exact abs_le.mpr ⟨by linarith, h1.2⟩
-    · rw [hfxy] at h1
-      simp only [↓reduceIte, neg_one_mul] at h1
-      exact abs_le.mpr ⟨by linarith, by linarith⟩
-  have hh_le_neg1 : ∀ w, (hammingDist w 0 : ℝ) ≤ (n : ℝ) / 2 - g → h w ≤ -1 := fun w hw =>
-    symmetrizeMatrix_le_of_forall_le fun x' y' hd => hM_le_neg1 x' y' (by rwa [hd])
-  have hh_ge_one : ∀ w, (n : ℝ) / 2 + g ≤ (hammingDist w 0 : ℝ) → 1 ≤ h w := fun w hw =>
-    le_symmetrizeMatrix_of_forall_le fun x' y' hd => hM_ge_one x' y' (by rwa [hd])
-  have hh_le_α : ∀ w, h w ≤ α := fun w =>
-    symmetrizeMatrix_le_of_forall_le fun x' y' _ => (abs_le.mp (hM_abs x' y')).2
-  have hh_ge_neg_α : ∀ w, -α ≤ h w := fun w =>
-    le_symmetrizeMatrix_of_forall_le fun x' y' _ => (abs_le.mp (hM_abs x' y')).1
-  -- Fourier `ℓ₁` norm is bounded by `B`.
-  have hL_le_B : ∑ S : Finset (Fin n), |fourierCoeff h S| ≤ B := by
-    have htr1 := two_pow_mul_sum_abs_fourierCoeff_le_traceNorm h
-    rw [← hMsym_eq] at htr1
-    have htr2 := htr1.trans (traceNorm_symmetrizeMatrix_le M)
-    have h2n_pos : (0 : ℝ) < (2 : ℝ) ^ n := by positivity
-    have hdiv : ∑ S : Finset (Fin n), |fourierCoeff h S| ≤
-        (M.map Complex.ofReal).traceNorm / (2 : ℝ) ^ n := by
-      rw [le_div_iff₀ h2n_pos, mul_comm]
-      exact htr2
-    exact hdiv.trans ((traceNorm_div_two_pow_le_gamma2Norm M).trans (gamma2Norm_le hM))
-  -- Radial polynomial `F(w) = ∑_{j ≤ n} c_j w^j` and its real Bernstein representation.
-  let c : ℕ → ℝ := fun j => ∑ S ∈ (univ : Finset (Fin n)).powersetCard j, fourierCoeff h S
-  let F : ℝ → ℝ := fun w => ∑ j ∈ range (n + 1), c j * w ^ j
-  have hF_bern : ∀ w : ℝ, F w =
-      ∑ k ∈ range (n + 1),
-        (n.choose k : ℝ) * ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) *
-          h (prefixBitString n k) := fun w => by
-    have hC := sum_fourierCoeff_pow_eq_bernstein h hh_sym (w : ℂ)
-    have hre := congrArg Complex.re hC
-    have hLHS : (∑ S : Finset (Fin n), (fourierCoeff h S : ℂ) * (w : ℂ) ^ S.card).re = F w := by
-      rw [Complex.re_sum]
-      have hterm : ∀ S : Finset (Fin n),
-          ((fourierCoeff h S : ℂ) * (w : ℂ) ^ S.card).re = fourierCoeff h S * w ^ S.card :=
-        fun S => by rw [← Complex.ofReal_pow, ← Complex.ofReal_mul, Complex.ofReal_re]
-      simp_rw [hterm]
-      rw [← Finset.sum_fiberwise_of_maps_to (s := (univ : Finset (Finset (Fin n))))
-        (g := fun S : Finset (Fin n) => S.card) (t := range (n + 1)) (fun S _ =>
-          mem_range.mpr (Nat.lt_succ_of_le (by
-            simpa only [card_univ, Fintype.card_fin] using card_le_univ S)))]
-      refine sum_congr rfl fun j _ => ?_
-      have hset : univ.filter (fun S : Finset (Fin n) => S.card = j) =
-          (univ : Finset (Fin n)).powersetCard j := by
-        ext S; simp [mem_powersetCard]
-      rw [hset, sum_mul]
-      refine sum_congr rfl fun S hS => by rw [(mem_powersetCard.mp hS).2]
-    have hRHS :
-        (∑ k ∈ range (n + 1),
-          ((n.choose k : ℂ) * (h (prefixBitString n k) : ℂ)) *
-            ((1 - (w : ℂ)) / 2) ^ k * ((1 + (w : ℂ)) / 2) ^ (n - k)).re =
-        ∑ k ∈ range (n + 1),
-          (n.choose k : ℝ) * ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) *
-            h (prefixBitString n k) := by
-      rw [Complex.re_sum]
-      refine sum_congr rfl fun k _ => ?_
-      have hcast : ((n.choose k : ℂ) * (h (prefixBitString n k) : ℂ)) *
-          ((1 - (w : ℂ)) / 2) ^ k * ((1 + (w : ℂ)) / 2) ^ (n - k) =
-          (((n.choose k : ℝ) * ((1 - w) / 2) ^ k * ((1 + w) / 2) ^ (n - k) *
-            h (prefixBitString n k) : ℝ) : ℂ) := by
-        push_cast; ring
-      rw [hcast, Complex.ofReal_re]
-    rw [hLHS, hRHS] at hre
-    exact hre
-  -- Choose `w₀ := 2 g / n + √(2 log (4 α) / n)` and tail radius `t := √(n log (4 α) / 2)`.
+  obtain ⟨h, hh_sym, hh_le_neg1, hh_ge_one, hh_bd, hL_le_B⟩ :=
+    exists_radial_of_gamma2Approx_gapHamming hf hM hbd
   have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
   have hlog_pos : 0 < Real.log (4 * α) := Real.log_pos (by linarith)
   set w₀ : ℝ := 2 * g / (n : ℝ) + Real.sqrt (2 * Real.log (4 * α) / (n : ℝ))
-  have hw₀_pos : 0 < w₀ := by
-    have h1 : 0 ≤ 2 * g / (n : ℝ) := by positivity
-    have h2 : 0 < Real.sqrt (2 * Real.log (4 * α) / (n : ℝ)) := Real.sqrt_pos.mpr (by positivity)
-    linarith
+  have hw₀_pos : 0 < w₀ :=
+    add_pos_of_nonneg_of_pos (by positivity) (Real.sqrt_pos.mpr (by positivity))
   set t : ℝ := Real.sqrt ((n : ℝ) * Real.log (4 * α) / 2)
   have ht_nonneg : 0 ≤ t := Real.sqrt_nonneg _
   have ht_eq : (n : ℝ) * w₀ / 2 - g = t := by
     have h1 : (n : ℝ) * Real.sqrt (2 * Real.log (4 * α) / (n : ℝ)) / 2 = t := by
-      have h2 : (n : ℝ) / 2 = Real.sqrt (((n : ℝ) / 2) ^ 2) :=
-        (Real.sqrt_sq (by positivity)).symm
       rw [show (n : ℝ) * Real.sqrt (2 * Real.log (4 * α) / (n : ℝ)) / 2 =
-          ((n : ℝ) / 2) * Real.sqrt (2 * Real.log (4 * α) / (n : ℝ)) by ring, h2,
-        ← Real.sqrt_mul (by positivity)]
+          ((n : ℝ) / 2) * Real.sqrt (2 * Real.log (4 * α) / (n : ℝ)) by ring,
+        ← Real.sqrt_sq (by positivity : (0 : ℝ) ≤ (n : ℝ) / 2), ← Real.sqrt_mul (by positivity)]
       congr 1
       field_simp [hn_pos.ne']
     dsimp only [w₀]
-    rw [mul_add, add_div, show (n : ℝ) * (2 * g / (n : ℝ)) / 2 = g by
-      field_simp [hn_pos.ne']]
+    rw [mul_add, add_div, show (n : ℝ) * (2 * g / (n : ℝ)) / 2 = g by field_simp [hn_pos.ne']]
     linarith
   have hexp_t : Real.exp (-2 * t ^ 2 / (n : ℝ)) = (4 * α)⁻¹ := by
-    have htsq : t ^ 2 = (n : ℝ) * Real.log (4 * α) / 2 := Real.sq_sqrt (by positivity)
-    rw [htsq]
-    have harg : -2 * ((n : ℝ) * Real.log (4 * α) / 2) / (n : ℝ) = -Real.log (4 * α) := by
-      field_simp [hn_pos.ne']
-    rw [harg, Real.exp_neg, Real.exp_log (by linarith)]
-  -- Upper bound `F w₀ ≤ -1 / 2` via upper-tail Hoeffding on `Bin(n, (1 - w₀) / 2)`.
-  have hFw₀ : F w₀ ≤ -(1 / 2) := by
+    rw [Real.sq_sqrt (by positivity),
+      show -2 * ((n : ℝ) * Real.log (4 * α) / 2) / (n : ℝ) = -Real.log (4 * α) by
+        field_simp [hn_pos.ne'],
+      Real.exp_neg, Real.exp_log (by linarith)]
+  have hFw₀ : ∑ j ∈ range (n + 1), radialFourierCoeff h j * w₀ ^ j ≤ -(1 / 2) := by
     set p : ℝ := (1 - w₀) / 2
     have hp0 : 0 ≤ p := by dsimp only [p]; linarith
     have hp1 : p ≤ 1 := by dsimp only [p]; linarith
-    have h1mp : 1 - p = (1 + w₀) / 2 := by dsimp only [p]; ring
-    have hF_rew : F w₀ = ∑ k ∈ range (n + 1),
-        (n.choose k : ℝ) * p ^ k * (1 - p) ^ (n - k) * h (prefixBitString n k) := by
-      rw [hF_bern w₀]; exact sum_congr rfl fun k _ => by rw [← h1mp]
-    rw [hF_rew]
+    have h1mp : 1 - p = (1 + w₀) / 2 := by
+      dsimp only [p]
+      ring
+    rw [sum_radialFourierCoeff_mul_pow_eq_bernstein h hh_sym w₀]
+    simp_rw [← h1mp]
     refine binom_expect_le_neg_half hp0 hp1 hα (filter_subset _ _)
-      (by rw [← hexp_t]; exact Cslib.sum_filter_le_sub_choose_mul_pow_le n hp0 hp1 ht_nonneg)
-      (fun k _ => hh_le_α _) fun k hk hkb => ?_
-    have hkn : k ≤ n := Nat.lt_succ_iff.mp (mem_range.mp hk)
+      (by
+        rw [← hexp_t]
+        exact Cslib.sum_filter_le_sub_choose_mul_pow_le n hp0 hp1 ht_nonneg)
+      (fun k _ => (hh_bd _).2) fun k hk hkb => ?_
     have hnot : ¬ t ≤ (k : ℝ) - (n : ℝ) * p := fun hc => hkb (mem_filter.mpr ⟨hk, hc⟩)
-    have hkle : (k : ℝ) ≤ (n : ℝ) / 2 - g := by
-      have hnp : (n : ℝ) * p = (n : ℝ) / 2 - (n : ℝ) * w₀ / 2 := by dsimp only [p]; ring
-      linarith
-    exact hh_le_neg1 _ (by rw [hammingDist_prefixBitString_zero hkn]; exact hkle)
-  -- Lower bound `1 / 2 ≤ F (-w₀)` via lower-tail Hoeffding on `Bin(n, (1 + w₀) / 2)`.
-  have hFnegw₀ : 1 / 2 ≤ F (-w₀) := by
+    have hnp : (n : ℝ) * p = (n : ℝ) / 2 - (n : ℝ) * w₀ / 2 := by
+      dsimp only [p]
+      ring
+    exact hh_le_neg1 _ (by
+      rw [hammingDist_prefixBitString_zero (Nat.lt_succ_iff.mp (mem_range.mp hk))]
+      linarith)
+  have hFnegw₀ : 1 / 2 ≤ ∑ j ∈ range (n + 1), radialFourierCoeff h j * (-w₀) ^ j := by
     set p : ℝ := (1 + w₀) / 2
     have hp0 : 0 ≤ p := by dsimp only [p]; linarith
     have hp1 : p ≤ 1 := by dsimp only [p]; linarith
-    have hneg : -F (-w₀) ≤ -(1 / 2) := by
-      have hF_rew : -F (-w₀) = ∑ k ∈ range (n + 1),
-          (n.choose k : ℝ) * p ^ k * (1 - p) ^ (n - k) * (-h (prefixBitString n k)) := by
-        rw [hF_bern (-w₀), ← sum_neg_distrib]
+    have hneg : -(∑ j ∈ range (n + 1), radialFourierCoeff h j * (-w₀) ^ j) ≤ -(1 / 2) := by
+      have hrew : -(∑ j ∈ range (n + 1), radialFourierCoeff h j * (-w₀) ^ j) =
+          ∑ k ∈ range (n + 1), (n.choose k : ℝ) * p ^ k * (1 - p) ^ (n - k) *
+            (-h (prefixBitString n k)) := by
+        rw [sum_radialFourierCoeff_mul_pow_eq_bernstein h hh_sym (-w₀), ← sum_neg_distrib]
         refine sum_congr rfl fun k _ => ?_
-        have h1 : (1 - -w₀) / 2 = p := by dsimp only [p]; ring
-        have h2 : (1 + -w₀) / 2 = 1 - p := by dsimp only [p]; ring
-        rw [h1, h2]; ring
-      rw [hF_rew]
+        rw [show (1 - -w₀) / 2 = p by dsimp only [p]; ring,
+          show (1 + -w₀) / 2 = 1 - p by dsimp only [p]; ring]
+        ring
+      rw [hrew]
       refine binom_expect_le_neg_half hp0 hp1 hα (filter_subset _ _)
-        (by rw [← hexp_t]; exact Cslib.sum_filter_le_mul_sub_choose_mul_pow_le n hp0 hp1 ht_nonneg)
-        (fun k _ => by linarith [hh_ge_neg_α (prefixBitString n k)]) fun k hk hkb => ?_
-      have hkn : k ≤ n := Nat.lt_succ_iff.mp (mem_range.mp hk)
+        (by
+          rw [← hexp_t]
+          exact Cslib.sum_filter_le_mul_sub_choose_mul_pow_le n hp0 hp1 ht_nonneg)
+        (fun k _ => by linarith [(hh_bd (prefixBitString n k)).1]) fun k hk hkb => ?_
       have hnot : ¬ t ≤ (n : ℝ) * p - (k : ℝ) := fun hc => hkb (mem_filter.mpr ⟨hk, hc⟩)
-      have hkge : (n : ℝ) / 2 + g ≤ (k : ℝ) := by
-        have hnp : (n : ℝ) * p = (n : ℝ) / 2 + (n : ℝ) * w₀ / 2 := by dsimp only [p]; ring
-        linarith
-      linarith [hh_ge_one _ (by rw [hammingDist_prefixBitString_zero hkn]; exact hkge)]
+      have hnp : (n : ℝ) * p = (n : ℝ) / 2 + (n : ℝ) * w₀ / 2 := by
+        dsimp only [p]
+        ring
+      linarith [hh_ge_one _ (by
+        rw [hammingDist_prefixBitString_zero (Nat.lt_succ_iff.mp (mem_range.mp hk))]
+        linarith)]
     linarith
-  -- Apply the Mean Value Theorem to `F` on `[-w₀, w₀] ⊆ [-1/2, 1/2]`.
-  have hF_deriv : ∀ w : ℝ, HasDerivAt F
-      (∑ j ∈ range (n + 1), c j * ((j : ℝ) * w ^ (j - 1))) w := fun w => by
-    have hterm : ∀ j ∈ range (n + 1),
-        HasDerivAt (fun s : ℝ => c j * s ^ j) (c j * ((j : ℝ) * w ^ (j - 1))) w := fun j _ => by
-      have hp : HasDerivAt (fun s : ℝ => s ^ j) ((j : ℝ) * w ^ (j - 1)) w := by
-        simpa only [mul_one] using (hasDerivAt_id' w).fun_pow j
-      exact hp.const_mul (c j)
-    simpa only [F] using HasDerivAt.fun_sum hterm
-  have hF_diff : Differentiable ℝ F := fun w => (hF_deriv w).differentiableAt
-  obtain ⟨w₁, hw₁, hslope⟩ := exists_deriv_eq_slope F (by linarith : -w₀ < w₀)
-    hF_diff.continuous.continuousOn hF_diff.differentiableOn
-  have hw₁_abs : |w₁| ≤ 1 / 2 := by
-    rw [abs_le]
-    exact ⟨by linarith [hw₁.1, hw_half], by linarith [hw₁.2, hw_half]⟩
-  have hderiv_lb : 1 / (2 * w₀) ≤ |deriv F w₁| := by
-    rw [hslope]
-    have hden : w₀ - -w₀ = 2 * w₀ := by ring
-    rw [hden, abs_div, abs_of_pos (by linarith : 0 < 2 * w₀)]
-    have hnum : 1 ≤ |F w₀ - F (-w₀)| := by
-      rw [abs_of_neg (by linarith)]
-      linarith
-    exact div_le_div_of_nonneg_right hnum (by linarith)
-  have hderiv_ub : |deriv F w₁| ≤ ∑ j ∈ range (n + 1), |c j| := by
-    rw [(hF_deriv w₁).deriv]
-    refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => ?_)
-    cases j with
-    | zero => simp
-    | succ k =>
-        rw [Nat.add_sub_cancel, abs_mul, abs_mul,
-          abs_of_nonneg (Nat.cast_nonneg (α := ℝ) (k + 1)), abs_pow]
-        have hfac : ((k + 1 : ℕ) : ℝ) * |w₁| ^ k ≤ 1 :=
-          calc ((k + 1 : ℕ) : ℝ) * |w₁| ^ k
-              ≤ (2 : ℝ) ^ k * (1 / 2 : ℝ) ^ k :=
-                mul_le_mul (by exact_mod_cast Nat.succ_le_of_lt k.lt_two_pow_self)
-                  (pow_le_pow_left₀ (abs_nonneg _) hw₁_abs k) (by positivity) (by positivity)
-            _ = (2 * (1 / 2 : ℝ)) ^ k := (mul_pow _ _ _).symm
-            _ = 1 := by norm_num
-        exact mul_le_of_le_one_right (abs_nonneg _) hfac
-  have hc_sum_le : ∑ j ∈ range (n + 1), |c j| ≤ ∑ S : Finset (Fin n), |fourierCoeff h S| := by
-    calc ∑ j ∈ range (n + 1), |c j|
-        ≤ ∑ j ∈ range (n + 1),
-            ∑ S ∈ (univ : Finset (Fin n)).powersetCard j, |fourierCoeff h S| :=
-          sum_le_sum fun j _ => abs_sum_le_sum_abs _ _
-      _ = ∑ j ∈ range (n + 1),
-            ∑ S ∈ univ.filter (fun S : Finset (Fin n) => S.card = j), |fourierCoeff h S| := by
-          refine sum_congr rfl fun j _ => ?_
-          have hset : (univ : Finset (Fin n)).powersetCard j =
-              univ.filter (fun S : Finset (Fin n) => S.card = j) := by
-            ext S; simp [mem_powersetCard]
-          rw [hset]
-      _ = ∑ S : Finset (Fin n), |fourierCoeff h S| :=
-          Finset.sum_fiberwise_of_maps_to (fun S _ =>
-            mem_range.mpr (Nat.lt_succ_of_le (by
-              simpa only [card_univ, Fintype.card_fin] using card_le_univ S))) _
+  have hjump := inv_two_mul_le_sum_abs_of_jump hw₀_pos hw_half hFnegw₀ hFw₀
   have h2w₀ : 2 * w₀ = 4 * g / (n : ℝ) + 2 * Real.sqrt (2 * Real.log (4 * α) / (n : ℝ)) := by
-    dsimp only [w₀]; ring
+    dsimp only [w₀]
+    ring
   rw [← h2w₀]
-  exact hderiv_lb.trans (hderiv_ub.trans (hc_sum_le.trans hL_le_B))
+  exact hjump.trans ((sum_abs_radialFourierCoeff_le h).trans hL_le_B)
 
 /-- **Concrete `Ω(√n)` lower bound on `γ₂^3` for Gap Hamming at gap `g = √n`**: for every
 `n ≥ 100` and every total Boolean completion `f` of `GapHammingRel n (Real.sqrt n)`,

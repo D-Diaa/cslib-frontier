@@ -19,7 +19,7 @@ Combines the unconditional quantum (unitary) oracle separation
 `Cslib.Complexity.exists_QMAWithUnitaryOracle_eq_QCMAWithUnitaryOracle`
 (`∃ U, QMA^U = QCMA^U = BQP^U = PSPACE`, in `Collapse.lean`) to establish the two-sided
 quantum-oracle relativization barrier for `QMA` versus `QCMA`
-[Aaronson and Kuperberg][AaronsonKuperberg2007], Theorems 1.1 and 3.3.
+[Aaronson and Kuperberg][AaronsonKuperberg2007].
 
 ## Model and scientific scope
 
@@ -49,8 +49,7 @@ quantum-oracle relativization barrier for `QMA` versus `QCMA`
 
 ## References
 
-* [S. Aaronson, G. Kuperberg, *Quantum Versus Classical Proofs and Advice*][AaronsonKuperberg2007],
-  Theorems 1.1 and 3.3
+* [S. Aaronson, G. Kuperberg, *Quantum Versus Classical Proofs and Advice*][AaronsonKuperberg2007]
 * [C. H. Bennett, E. Bernstein, G. Brassard, U. Vazirani, *Strengths and Weaknesses of Quantum
   Computing*][BBBV1997]
 * [A. Kitaev, A. Shen, M. Vyalyi, *Classical and Quantum Computation*][KitaevShenVyalyi2002]
@@ -64,7 +63,7 @@ namespace Cslib.Complexity
 open Quantum Turing.MultiTapeTM
 
 /-- **Two-Sided Aaronson–Kuperberg Quantum-Oracle Relativization Barrier for `QMA` vs `QCMA`**
-[Aaronson and Kuperberg][AaronsonKuperberg2007], Theorem 1.1: relative to the `TQBF` unitary
+[Aaronson and Kuperberg][AaronsonKuperberg2007]: relative to the `TQBF` unitary
 oracle `languageUnitaryOracle (encQBF '' TQBF)`, `QMA^U = QCMA^U = BQP^U = PSPACE`, whereas
 relative to the diagonalized phase-state reflection oracle `U`, `QCMA^U ⊂ QMA^U`. -/
 theorem aaronson_kuperberg_unitary_oracle_barrier :

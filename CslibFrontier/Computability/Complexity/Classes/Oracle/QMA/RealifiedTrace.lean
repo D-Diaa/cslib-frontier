@@ -14,8 +14,8 @@ public import Mathlib.Analysis.InnerProductSpace.Positive
 public import Mathlib.LinearAlgebra.Trace
 import Cslib.Foundations.Data.Polynomial.Monotone
 import CslibFrontier.Computability.Circuit.Quantum.AcceptOperator
--- `import all`: unfolds `Circuit.RealSimulates`.
-import all CslibFrontier.Computability.Circuit.Quantum.RealEncoding
+import CslibFrontier.Computability.Circuit.Quantum.RealEncoding
+import CslibFrontier.Computability.Complexity.Classes.BQP.Counting
 import CslibFrontier.Computability.Complexity.Classes.Oracle.BQP.Counting
 import CslibFrontier.Computability.Complexity.Classes.Oracle.QueryBit
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Closure
@@ -28,9 +28,11 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
 import CslibFrontier.Computability.Probabilistic.Oracle.Traverse
+import CslibFrontier.Foundations.Analysis.BernoulliInequality
 import CslibFrontier.Foundations.Data.BitString.Block
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.LinearAlgebra.CubeSum
+import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -43,8 +45,10 @@ simulated on one extra qubit by Aharonov's real translation
 (`Cslib.Quantum.PhaseGateCode.realCodes`, [Aharonov][Aharonov2003]) while oracle queries remain
 real and leave the encoding qubit untouched.
 
-This module factors the common oracle-independent machinery shared by both coherent permutation
-oracles (`Cslib.Quantum.languageUnitaryOracle A`) and diagonal phase oracles
+This module provides an **intermediate oracle-independent step** (not a standalone cited endpoint;
+instantiated for concrete phase and permutation oracles in `A0PPContainment.lean` and
+`Collapse.lean`), factoring the shared machinery for coherent permutation oracles
+(`Cslib.Quantum.languageUnitaryOracle A`) and diagonal phase oracles
 (`Cslib.Quantum.languagePhaseOracle A`):
 
 1. Realification of unitary-oracle circuits (`toRealUCodes`, `realHadamardCount`,
@@ -54,8 +58,8 @@ oracles (`Cslib.Quantum.languageUnitaryOracle A`) and diagonal phase oracles
 3. The closed-path integer trace gap `Cslib.Quantum.realTraceGap` satisfying
    `Re Tr(Q_x^d) = realTraceGap / 2^{hd}` and `c^d ≤ Re Tr(Q_x^d) ≤ 2^{m + 1} s^d`.
 4. `FP^A` path-loop certification, `GapPWithOracle A` membership of `realTraceGap`, and the
-   Vyalyi / Marriott–Watrous containment `QMAWithUnitaryOracle U enc ⊆ A0PPWithOracle A enc`
-   ([Vyalyi][Vyalyi2003], [Marriott and Watrous][MarriottWatrous2005],
+   conditional containment step `QMAWithUnitaryOracle_subset_A0PPWithOracle_of_realMonomial`
+   (after [Vyalyi][Vyalyi2003], [Marriott and Watrous][MarriottWatrous2005], and
    [Aaronson and Kuperberg][AaronsonKuperberg2007]).
 
 ## Main definitions
@@ -73,7 +77,6 @@ oracles (`Cslib.Quantum.languageUnitaryOracle A`) and diagonal phase oracles
   `Cslib.Quantum.realTraceGap_le`, `Cslib.Quantum.realTraceGap_nonneg`,
   `Cslib.Quantum.re_trace_realAcceptOp_pow_bounds`: trace-of-powers eigenvalue gap bounds.
 * `Cslib.Complexity.realTraceGap_mem_GapPWithOracle`: `realTraceGap ∈ GapPWithOracle A`.
-* `Cslib.Complexity.two_pow_mul_pow_le`: Bernoulli's inequality in exponential form.
 * `Cslib.Complexity.QMAWithUnitaryOracle_subset_A0PPWithOracle_of_realMonomial`:
   `QMA^U ⊆ A₀PP^A` for any `FP^A`-simulable real monomial unitary oracle `U`.
 
@@ -746,7 +749,7 @@ theorem re_inner_realAcceptOp_realEncode (V : UniformUnitaryOracleVerifierFamily
     RCLike.re (inner ℂ (realEncode ψ) (realAcceptOp V U x (realEncode ψ))) =
       V.acceptProb U x ψ := by
   rw [re_inner_realAcceptOp, embedState_realWitnessEmb_realEncode,
-    realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions _,
+    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval _,
     show accepting ((V.description x.length).width + 1) =
       univ.filter (fun z : Fin ((V.description x.length).width + 1) → Bool =>
         Fin.init z ∈ accepting (V.description x.length).width) from
@@ -849,8 +852,8 @@ theorem re_inner_realAcceptOp_le (V : UniformUnitaryOracleVerifierFamily)
     ring
   rw [re_inner_realAcceptOp, hΦ_eq, map_add, map_smul, map_add, map_smul,
     embedState_realWitnessEmb_realEncode, embedState_realWitnessEmb_realEncode,
-    realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions _,
-    realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions _,
+    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval _,
+    (realSimulates_toRealUCodes U hU (V.wellFormed x.length).instructions).eval _,
     show accepting (w + 1) =
       univ.filter (fun z : Fin (w + 1) → Bool => Fin.init z ∈ accepting w) from
       onesAt_succ (by simpa using (V.wellFormed x.length).width_pos),
@@ -1490,7 +1493,7 @@ theorem realTraceGap_mem_GapPWithOracle {α : Type} {enc : α ↪ List Bool}
       (fun p : (((α × List Bool) × ℕ) × List Bool) × List Bool => p.1.1) encProd2 encIdx :=
     (ComputableInPolyTime.fst encIdx encBits).comp (ComputableInPolyTime.fst _ _)
   have ha2 : ComputableInPolyTime
-      (fun p : (((α × List Bool) × ℕ) × List Bool) × List Bool => p.1.1.1.1) encProd2 enc :=
+      (fun p : (((α × List Bool) × ℕ) × List Bool) × List Bool => p.fst.fst.fst.fst) encProd2 enc :=
     (ComputableInPolyTime.fst enc encBits).comp
       ((ComputableInPolyTime.fst (encProd enc encBits) encUnary).comp hx2)
   have hπ1 : ComputableInPolyTime
@@ -1508,10 +1511,11 @@ theorem realTraceGap_mem_GapPWithOracle {α : Type} {enc : α ↪ List Bool}
       (if rr.1.2 ^^ rr.2.2 then -1 else 1) else 0
   have hpairTerm_pt : ComputableInPolyTime pairTerm
       (encProd (encProd encBits encBool) (encProd encBits encBool)) encIntBin := by
-    dsimp only [pairTerm]; fun_prop
+    dsimp only [pairTerm]
+    fun_prop
   have hT_gap : (fun p : (((α × List Bool) × ℕ) × List Bool) × List Bool =>
-      pairTerm (realPathRun qAction (gs p.1.1.1.1) (reg p.1.1) p.1.2,
-                realPathRun qAction (gs p.1.1.1.1) (reg' p.1.1) p.2)) ∈
+      pairTerm (realPathRun qAction (gs p.fst.fst.fst.fst) (reg p.1.1) p.1.2,
+                realPathRun qAction (gs p.fst.fst.fst.fst) (reg' p.1.1) p.2)) ∈
       GapPWithOracle A encProd2 :=
     mem_GapPWithOracle_of_polyTime ((hrun₁.prod hrun₂).map hpairTerm_pt)
   have hpairGap : (fun x : (α × List Bool) × ℕ => realPairGap qAction (gs x.1.1) (reg x) (reg' x)) ∈
@@ -1555,23 +1559,12 @@ theorem realTraceGap_mem_GapPWithOracle {α : Type} {enc : α ↪ List Bool}
 
 /-! ### Bernoulli separation and `QMA^U ⊆ A₀PP^A` -/
 
-/-- Bernoulli's inequality in exponential form:
-`2^{k + 1} B^{B (k + 1)} ≤ (B + 1)^{B (k + 1)}` for every `1 ≤ B`. -/
-theorem two_pow_mul_pow_le {B : ℕ} (hB : 1 ≤ B) (k : ℕ) :
-    (2 : ℝ) ^ (k + 1) * (B : ℝ) ^ (B * (k + 1)) ≤ ((B : ℝ) + 1) ^ (B * (k + 1)) := by
-  have hBpos : (0 : ℝ) < B := by exact_mod_cast hB
-  have h1 : 2 * (B : ℝ) ^ B ≤ ((B : ℝ) + 1) ^ B := by
-    have := one_add_mul_le_pow (a := (1 / B : ℝ)) (by linarith [one_div_pos.mpr hBpos]) B
-    rwa [mul_one_div_cancel hBpos.ne', one_add_one_eq_two, one_add_div hBpos.ne', div_pow,
-      le_div_iff₀ (by positivity)] at this
-  rw [pow_mul, pow_mul, ← mul_pow]
-  exact pow_le_pow_left₀ (by positivity) h1 _
-
-/-- **`QMA^U ⊆ A₀PP^A` for any `FP^A`-simulable real monomial unitary oracle `U`**:
-with realified witness width `m + 1` and trace exponent `J = 2 (m + 2)`, setting
-`g₀ = 6^J · realTraceGap` and `T₀ = (3 · 2^h)^J` gives `T₀ < g₀` on yes-instances (`c = 2 / 3`)
-and `0 ≤ g₀ ∧ 2 g₀ ≤ T₀` on no-instances (`s = 1 / 3`). Doubling to `g = g₀ + g₀` and
-`T = 2 T₀ + 1` satisfies both strict inequalities of `A0PPWithOracle A`. -/
+/-- Intermediate oracle-independent step (not a standalone cited endpoint; instantiated in
+`A0PPContainment.lean` and `Collapse.lean`): **`QMA^U ⊆ A₀PP^A`** for any caller-supplied
+`FP^A`-simulable real monomial unitary oracle `U`. With realified witness width `m + 1` and trace
+exponent `J = 2 (m + 2)`, setting `g₀ = 6^J · realTraceGap` and `T₀ = (3 · 2^h)^J` gives `T₀ < g₀`
+on yes-instances (`c = 2 / 3`) and `0 ≤ g₀ ∧ 2 g₀ ≤ T₀` on no-instances (`s = 1 / 3`). Doubling to
+`g = g₀ + g₀` and `T = 2 T₀ + 1` satisfies both strict inequalities of `A0PPWithOracle A`. -/
 theorem QMAWithUnitaryOracle_subset_A0PPWithOracle_of_realMonomial {α : Type}
     (A : Set (List Bool)) (U : UnitaryOracle)
     (hU : ∀ k y x, ((U k : Matrix (Fin k → Bool) (Fin k → Bool) ℂ) y x).im = 0)
@@ -1642,7 +1635,7 @@ theorem QMAWithUnitaryOracle_subset_A0PPWithOracle_of_realMonomial {α : Type}
     have hup := realTraceGap_le V U hU qAction hqLen hqEval (enc a) ((hV a).2 hna) (J a)
     have hbern : (2 : ℝ) ^ (m a + 1 + 1) * (2 : ℝ) ^ (2 * (m a + 1 + 1)) ≤
         ((2 : ℝ) + 1) ^ (2 * (m a + 1 + 1)) :=
-      two_pow_mul_pow_le (B := 2) (by omega) (m a + 1)
+      Real.two_pow_mul_pow_le (B := 2) (by omega) (m a + 1)
     have hreal : 2 * (6 : ℝ) ^ J a * realTraceGap qAction V (enc a) (J a) ≤ (T₀ a : ℝ) := by
       rw [hTr]
       calc 2 * (6 : ℝ) ^ J a * realTraceGap qAction V (enc a) (J a)
@@ -1659,8 +1652,7 @@ theorem QMAWithUnitaryOracle_subset_A0PPWithOracle_of_realMonomial {α : Type}
     have hle : 2 * g₀ a ≤ T₀ a := by
       have hreal' :
           (2 * ((6 : ℤ) ^ J a * realTraceGap qAction V (enc a) (J a)) : ℝ) ≤ (T₀ a : ℝ) := by
-        push_cast
-        linarith
+        cast_linarith
       exact_mod_cast hreal'
     have hg₀_nonneg : 0 ≤ g₀ a :=
       mul_nonneg (pow_nonneg (by decide) _)

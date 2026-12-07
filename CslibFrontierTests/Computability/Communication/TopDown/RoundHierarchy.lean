@@ -55,14 +55,14 @@ example :
   exact ⟨hmem, (RoundKWPoly_eq_AC0Depth le_rfl).subset hmem⟩
 
 /-- At `d = 1, s = 2`, the depth-2 Sipser tree `OR_2 ∘ AND_2` on `4` leaves has a 2-round KW
-protocol over an alphabet of size at most `8`, whereas no 1-round protocol over `Fin 100` solves
-it. -/
+protocol over an alphabet of size at most `8`, whereas no 1-round protocol over an arbitrary
+(even infinite, e.g. `ℕ`) alphabet solves it. -/
 example :
     treeLeaves (sipserWidths 2 0) = 4 ∧
     (∃ (M : Type) (_ : Fintype M), Fintype.card M ≤ 8 ∧
       ∃ P : KWRoundProtocol (Fin (treeLeaves (sipserWidths 2 0))) M 2,
         P.SolvesKW (altTree true (sipserWidths 2 0))) ∧
-    (∀ P : KWRoundProtocol (Fin (treeLeaves (sipserWidths 2 0))) (Fin 100) 1,
+    (∀ P : KWRoundProtocol (Fin (treeLeaves (sipserWidths 2 0))) ℕ 1,
       ¬ P.SolvesKW (altTree true (sipserWidths 2 0))) := by
   have hleaves : treeLeaves (sipserWidths 2 0) = 4 := by decide
   obtain ⟨M, inst, hcard, P, hP⟩ := exists_kwRoundProtocol_sipser_succ 1 2 le_rfl le_rfl

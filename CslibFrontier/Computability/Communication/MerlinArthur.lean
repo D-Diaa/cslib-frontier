@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Contributors to cslib-frontier. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Contributors to cslib-frontier
+Authors: Samuel Schlesinger
 -/
 
 module
@@ -25,7 +25,6 @@ import CslibFrontier.Probability.PMF.Event
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Algebra.Polynomial.Degree.Operations
 import Mathlib.NumberTheory.Bertrand
-import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -60,7 +59,7 @@ Basic bridges connect `MAProtocol` to existing canonical models:
 ## Klauck's corruption lower bound (`m · c = Ω(n)` and `MA = Ω(√n)`)
 
 1. **General corruption lower bound (`Corrupted.ma_lower_bound`,
-   `Corrupted.ma_amplified_lower_bound`, [Klauck, Theorem 2][Klauck2003]):**
+   `Corrupted.ma_amplified_lower_bound`, [Klauck][Klauck2003]):**
    If `f` is `(α, δ)`-corrupted on `true` under `ν` (`Corrupted ν f true α δ`, `0 ≤ α`), then any
    `MAProtocol` solving `f` with error `ε ≤ 1 / 2`, proof length `m`, and communication cost `≤ c`
    satisfies, for every repetition count `r : ℕ` with `η = (4 * ε * (1 - ε)) ^ r`,
@@ -90,7 +89,7 @@ for a prime `p > max (n + 1) (6 * a)` (obtained by Bertrand's postulate), the co
 (`(2 * a - 1) * ⌈log₂ p⌉` bits); Alice and Bob verify `H(r) = ∑_j P_j(r) Q_j(r)` at a public
 random `r ∈ ZMod p` in `b * ⌈log₂ p⌉ + 1` bits, with perfect completeness `1` and soundness
 `≤ (2 * a - 2) / p ≤ 1 / 3` via `Cslib.Code.card_filter_eval_eq_eval_le`
-[Aaronson and Wigderson, Section 6][AaronsonWigderson2009].
+[Aaronson and Wigderson][AaronsonWigderson2009].
 
 This single parametric construction (`awInnerCountMA`) yields:
 * Parametric tradeoffs `proofBits = O(a log n)`, `commCost = O(b log n)` for any `n ≤ a * b`
@@ -242,8 +241,8 @@ theorem acceptProb_le_one (M : MAProtocol X Y) (w : BitString M.proofBits) (x : 
   rw [acceptProb, ← ENNReal.toReal_one]
   exact ENNReal.toReal_mono ENNReal.one_ne_top (PMF.toOuterMeasure_le_one _ _)
 
-theorem acceptProb_eq_one_sub_errorProb_true (M : MAProtocol X Y) (w : BitString M.proofBits)
-    (x : X) (y : Y) :
+private theorem acceptProb_eq_one_sub_errorProb_true (M : MAProtocol X Y)
+    (w : BitString M.proofBits) (x : X) (y : Y) :
     M.acceptProb w x y =
       1 - PublicCoin.errorProb (M.verifier w) (fun _ _ z => true = z) x y := by
   have hcompl : ({p : Protocol X Y Bool | ¬true = p.run x y}) =
@@ -256,7 +255,7 @@ theorem acceptProb_eq_one_sub_errorProb_true (M : MAProtocol X Y) (w : BitString
   rw [acceptProb, PublicCoin.errorProb, PMF.errorProb, hcompl]
   linarith
 
-theorem acceptProb_eq_errorProb_false (M : MAProtocol X Y) (w : BitString M.proofBits)
+private theorem acceptProb_eq_errorProb_false (M : MAProtocol X Y) (w : BitString M.proofBits)
     (x : X) (y : Y) :
     M.acceptProb w x y = PublicCoin.errorProb (M.verifier w) (fun _ _ z => false = z) x y := by
   rw [acceptProb, PublicCoin.errorProb, PMF.errorProb]
@@ -485,6 +484,83 @@ private theorem ennreal_tsum_finset_sum {α β : Type*}
 
 variable {X Y : Type*}
 
+/-- Deterministic `ENNReal` corruption inequality for a single protocol `p` of depth at most `c`. -/
+private theorem Corrupted.protocol_le_ennreal [Fintype X] [Fintype Y]
+    {ν : PMF (X × Y)} {f : X → Y → Bool} {α δ : ℝ}
+    (hcorr : Corrupted ν f true α δ) (hα : 0 ≤ α)
+    {p : Protocol X Y Bool} {c : ℕ} (hdepth : p.depth ≤ c)
+    (S : Finset (X × Y)) (hS : ∀ q ∈ S, f q.fst q.snd = true) :
+    ENNReal.ofReal α * (∑ q ∈ S, if p.run q.1 q.2 = true then ν q else 0) ≤
+      (∑ q : X × Y, if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then ν q else 0) +
+      ENNReal.ofReal ((2 : ℝ) ^ c * δ) := by
+  classical
+  have hδ : 0 ≤ δ := hcorr.nonneg
+  set w : X → Y → ℝ := fun x y =>
+    α * (if f x y = true then (ν (x, y)).toReal else 0) -
+      (if f x y = true then 0 else (ν (x, y)).toReal)
+  have hsum := p.sum_filter_run_le_mul true w (K := δ) fun i _ => by
+    have := hcorr {x | x ∈ p.leafAlice i} {y | y ∈ p.leafBob i}
+    simp only [w, sum_sub_distrib, ← mul_sum]
+    linarith
+  have hleaves : (#{i | p.leafOutput i = true} : ℝ) * δ ≤ (2 : ℝ) ^ c * δ := by
+    have hleaf : p.leafCount ≤ 2 ^ c :=
+      p.leafCount_le_two_pow_depth.trans (Nat.pow_le_pow_right two_pos hdepth)
+    have hcnt : (#{i | p.leafOutput i = true} : ℝ) ≤ (2 : ℝ) ^ c := by
+      have h1 : #{i | p.leafOutput i = true} ≤ 2 ^ c :=
+        (card_le_univ _).trans (by simpa using hleaf)
+      exact_mod_cast h1
+    exact mul_le_mul_of_nonneg_right hcnt hδ
+  have hS_le :
+      ∑ q ∈ S, (if p.run q.1 q.2 = true then (ν q).toReal else 0) ≤
+      ∑ q : X × Y, (if p.run q.1 q.2 = true ∧ f q.1 q.2 = true then (ν q).toReal else 0) := by
+    have h1 :
+        ∑ q ∈ S, (if p.run q.1 q.2 = true then (ν q).toReal else 0) =
+        ∑ q ∈ S, (if p.run q.1 q.2 = true ∧ f q.1 q.2 = true then (ν q).toReal else 0) :=
+      sum_congr rfl fun q hq => by simp only [hS q hq, and_true]
+    rw [h1]
+    refine Finset.sum_le_sum_of_subset_of_nonneg (subset_univ S) fun q _ _ => ?_
+    split_ifs
+    · exact ENNReal.toReal_nonneg
+    · exact le_rfl
+  have hreal :
+      α * (∑ q ∈ S, if p.run q.1 q.2 = true then (ν q).toReal else 0) ≤
+        (∑ q : X × Y, if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then (ν q).toReal else 0) +
+        (2 : ℝ) ^ c * δ := by
+    have hw_eq : ∑ q : X × Y with p.run q.1 q.2 = true, w q.1 q.2 =
+        α * (∑ q : X × Y, if p.run q.1 q.2 = true ∧ f q.1 q.2 = true then (ν q).toReal else 0) -
+        (∑ q : X × Y,
+          if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then (ν q).toReal else 0) := by
+      rw [sum_filter, mul_sum, ← sum_sub_distrib]
+      refine sum_congr rfl fun q _ => ?_
+      simp only [w]
+      cases hfq : f q.1 q.2 <;> by_cases hpr : p.run q.1 q.2 = true <;> simp [hpr]
+    have hα_mono := mul_le_mul_of_nonneg_left hS_le hα
+    linarith
+  have hof := ENNReal.ofReal_le_ofReal hreal
+  have hnn1 : ∀ q ∈ S, 0 ≤ if p.run q.1 q.2 = true then (ν q).toReal else 0 := fun q _ => by
+    split_ifs
+    · exact ENNReal.toReal_nonneg
+    · exact le_rfl
+  have hnn2 : ∀ q ∈ (univ : Finset (X × Y)),
+      0 ≤ if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then (ν q).toReal else 0 := fun q _ => by
+    split_ifs
+    · exact ENNReal.toReal_nonneg
+    · exact le_rfl
+  rw [ENNReal.ofReal_mul hα, ENNReal.ofReal_sum_of_nonneg hnn1,
+    ENNReal.ofReal_add (sum_nonneg hnn2) (by positivity),
+    ENNReal.ofReal_sum_of_nonneg hnn2] at hof
+  have hconv1 : (∑ q ∈ S, ENNReal.ofReal (if p.run q.1 q.2 = true then (ν q).toReal else 0)) =
+      ∑ q ∈ S, if p.run q.1 q.2 = true then ν q else 0 :=
+    sum_congr rfl fun q _ => by
+      by_cases h : p.run q.1 q.2 = true <;> simp [h, ENNReal.ofReal_toReal (PMF.apply_ne_top ν q)]
+  have hconv2 : (∑ q : X × Y,
+        ENNReal.ofReal (if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then (ν q).toReal else 0)) =
+      ∑ q : X × Y, if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then ν q else 0 :=
+    sum_congr rfl fun q _ => by
+      by_cases h : f q.1 q.2 = false ∧ p.run q.1 q.2 = true <;>
+        simp [h, ENNReal.ofReal_toReal (PMF.apply_ne_top ν q)]
+  rwa [hconv1, hconv2] at hof
+
 /-- Averaging `Corrupted` over an arbitrary (possibly infinite-support) public-coin protocol `μ`
 of depth at most `c`: for every subset `S ⊆ f⁻¹(true)`,
 `α * ∑_{q ∈ S} ν(q) · Pr[p(q) = 1] ≤ ∑_{f(q) = 0} ν(q) · Pr[p(q) = 1] + 2 ^ c · δ`. -/
@@ -499,87 +575,16 @@ theorem Corrupted.publicCoin_le [Fintype X] [Fintype Y]
       (2 : ℝ) ^ c * δ := by
   classical
   have hδ : 0 ≤ δ := hcorr.nonneg
-  -- Step 1: Deterministic corruption inequality in `ENNReal` for every `p ∈ μ.support`.
-  have hdet_enn (p : Protocol X Y Bool) (hp : p ∈ μ.support) :
-      ENNReal.ofReal α * (∑ q ∈ S, if p.run q.1 q.2 = true then ν q else 0) ≤
-        (∑ q : X × Y, if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then ν q else 0) +
-        ENNReal.ofReal ((2 : ℝ) ^ c * δ) := by
-    have hdepth : p.depth ≤ c := Nat.cast_le.mp ((PublicCoin.depth_le_iff.mp hμ) p hp)
-    set w : X → Y → ℝ := fun x y =>
-      α * (if f x y = true then (ν (x, y)).toReal else 0) -
-        (if f x y = true then 0 else (ν (x, y)).toReal)
-    have hsum := p.sum_filter_run_le_mul true w (K := δ) fun i _ => by
-      have := hcorr {x | x ∈ p.leafAlice i} {y | y ∈ p.leafBob i}
-      simp only [w, sum_sub_distrib, ← mul_sum]
-      linarith
-    have hleaves : (#{i | p.leafOutput i = true} : ℝ) * δ ≤ (2 : ℝ) ^ c * δ := by
-      have hleaf : p.leafCount ≤ 2 ^ c :=
-        p.leafCount_le_two_pow_depth.trans (Nat.pow_le_pow_right two_pos hdepth)
-      have hcnt : (#{i | p.leafOutput i = true} : ℝ) ≤ (2 : ℝ) ^ c := by
-        have h1 : #{i | p.leafOutput i = true} ≤ 2 ^ c :=
-          (card_le_univ _).trans (by simpa using hleaf)
-        exact_mod_cast h1
-      exact mul_le_mul_of_nonneg_right hcnt hδ
-    have hS_le :
-        ∑ q ∈ S, (if p.run q.1 q.2 = true then (ν q).toReal else 0) ≤
-        ∑ q : X × Y, (if p.run q.1 q.2 = true ∧ f q.1 q.2 = true then (ν q).toReal else 0) := by
-      have h1 :
-          ∑ q ∈ S, (if p.run q.1 q.2 = true then (ν q).toReal else 0) =
-          ∑ q ∈ S, (if p.run q.1 q.2 = true ∧ f q.1 q.2 = true then (ν q).toReal else 0) :=
-        sum_congr rfl fun q hq => by simp only [hS q hq, and_true]
-      rw [h1]
-      refine Finset.sum_le_sum_of_subset_of_nonneg (subset_univ S) fun q _ _ => ?_
-      split_ifs
-      · exact ENNReal.toReal_nonneg
-      · exact le_rfl
-    have hreal :
-        α * (∑ q ∈ S, if p.run q.1 q.2 = true then (ν q).toReal else 0) ≤
-          (∑ q : X × Y, if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then (ν q).toReal else 0) +
-          (2 : ℝ) ^ c * δ := by
-      have hw_eq : ∑ q : X × Y with p.run q.1 q.2 = true, w q.1 q.2 =
-          α * (∑ q : X × Y, if p.run q.1 q.2 = true ∧ f q.1 q.2 = true then (ν q).toReal else 0) -
-          (∑ q : X × Y,
-            if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then (ν q).toReal else 0) := by
-        rw [sum_filter, mul_sum, ← sum_sub_distrib]
-        refine sum_congr rfl fun q _ => ?_
-        simp only [w]
-        cases hfq : f q.1 q.2 <;> by_cases hpr : p.run q.1 q.2 = true <;> simp [hpr]
-      have hα_mono := mul_le_mul_of_nonneg_left hS_le hα
-      linarith
-    have hof := ENNReal.ofReal_le_ofReal hreal
-    have hnn1 : ∀ q ∈ S, 0 ≤ if p.run q.1 q.2 = true then (ν q).toReal else 0 := fun q _ => by
-      split_ifs
-      · exact ENNReal.toReal_nonneg
-      · exact le_rfl
-    have hnn2 : ∀ q ∈ (univ : Finset (X × Y)),
-        0 ≤ if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then (ν q).toReal else 0 := fun q _ => by
-      split_ifs
-      · exact ENNReal.toReal_nonneg
-      · exact le_rfl
-    rw [ENNReal.ofReal_mul hα, ENNReal.ofReal_sum_of_nonneg hnn1,
-      ENNReal.ofReal_add (sum_nonneg hnn2) (by positivity),
-      ENNReal.ofReal_sum_of_nonneg hnn2] at hof
-    have hconv1 : (∑ q ∈ S, ENNReal.ofReal (if p.run q.1 q.2 = true then (ν q).toReal else 0)) =
-        ∑ q ∈ S, if p.run q.1 q.2 = true then ν q else 0 :=
-      sum_congr rfl fun q _ => by
-        by_cases h : p.run q.1 q.2 = true <;> simp [h, ENNReal.ofReal_toReal (PMF.apply_ne_top ν q)]
-    have hconv2 : (∑ q : X × Y,
-          ENNReal.ofReal (if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then (ν q).toReal else 0)) =
-        ∑ q : X × Y, if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then ν q else 0 :=
-      sum_congr rfl fun q _ => by
-        by_cases h : f q.1 q.2 = false ∧ p.run q.1 q.2 = true <;>
-          simp [h, ENNReal.ofReal_toReal (PMF.apply_ne_top ν q)]
-    rwa [hconv1, hconv2] at hof
-  -- Step 2: Multiply by `μ p` and sum over all `p : Protocol X Y Bool` in `ENNReal`.
   have htsum :
       ∑' p : Protocol X Y Bool,
         μ p * (ENNReal.ofReal α * ∑ q ∈ S, if p.run q.1 q.2 = true then ν q else 0) ≤
       ∑' p : Protocol X Y Bool,
         μ p * ((∑ q : X × Y, if f q.1 q.2 = false ∧ p.run q.1 q.2 = true then ν q else 0) +
           ENNReal.ofReal ((2 : ℝ) ^ c * δ)) := by
-    refine tsum_le_tsum (fun p => ?_)
+    refine tsum_le_tsum fun p => ?_
     by_cases hp : p ∈ μ.support
-    · exact mul_le_mul_right (hdet_enn p hp) (μ p)
+    · have hdepth : p.depth ≤ c := Nat.cast_le.mp ((PublicCoin.depth_le_iff.mp hμ) p hp)
+      exact mul_le_mul_right (hcorr.protocol_le_ennreal hα hdepth S hS) (μ p)
     · have h0 : μ p = 0 := by simpa [PMF.mem_support_iff] using hp
       simp [h0]
   have hmeas_eq (q : X × Y) :
@@ -618,29 +623,19 @@ theorem Corrupted.publicCoin_le [Fintype X] [Fintype Y]
       exact hmeas_eq q
     · simp [hfq]
   rw [hlhs, hrhs] at htsum
-  -- Step 3: Convert back to `ℝ` via `ENNReal.toReal_mono`.
-  have hrhs_ne_top :
-      (∑ q : X × Y, if f q.1 q.2 = false then
-        ν q * μ.toOuterMeasure {p | p.run q.1 q.2 = true} else 0) +
-      ENNReal.ofReal ((2 : ℝ) ^ c * δ) ≠ ⊤ := by
-    refine ENNReal.add_ne_top.mpr ⟨ENNReal.sum_ne_top.mpr fun q _ => ?_, ENNReal.ofReal_ne_top⟩
+  have hne_term (q : X × Y) :
+      (if f q.1 q.2 = false then ν q * μ.toOuterMeasure {p | p.run q.1 q.2 = true} else 0) ≠ ⊤ := by
     split_ifs
     · exact ENNReal.mul_ne_top (PMF.apply_ne_top ν q) (PMF.toOuterMeasure_ne_top μ _)
     · exact ENNReal.zero_ne_top
-  have hreal_final := ENNReal.toReal_mono hrhs_ne_top htsum
+  have hreal_final := ENNReal.toReal_mono
+    (ENNReal.add_ne_top.mpr ⟨ENNReal.sum_ne_top.mpr fun q _ => hne_term q, ENNReal.ofReal_ne_top⟩)
+    htsum
   rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal hα,
     ENNReal.toReal_sum fun q _ =>
       ENNReal.mul_ne_top (PMF.apply_ne_top ν q) (PMF.toOuterMeasure_ne_top μ _),
-    ENNReal.toReal_add
-      (ENNReal.sum_ne_top.mpr fun q _ => by
-        split_ifs
-        · exact ENNReal.mul_ne_top (PMF.apply_ne_top ν q) (PMF.toOuterMeasure_ne_top μ _)
-        · exact ENNReal.zero_ne_top)
-      ENNReal.ofReal_ne_top,
-    ENNReal.toReal_sum fun q _ => by
-      split_ifs
-      · exact ENNReal.mul_ne_top (PMF.apply_ne_top ν q) (PMF.toOuterMeasure_ne_top μ _)
-      · exact ENNReal.zero_ne_top,
+    ENNReal.toReal_add (ENNReal.sum_ne_top.mpr fun q _ => hne_term q) ENNReal.ofReal_ne_top,
+    ENNReal.toReal_sum fun q _ => hne_term q,
     ENNReal.toReal_ofReal (by positivity)] at hreal_final
   have hterm1 : (∑ q ∈ S, (ν q * μ.toOuterMeasure {p | p.run q.1 q.2 = true}).toReal) =
       ∑ q ∈ S, (ν q).toReal * (μ.toOuterMeasure {p | p.run q.1 q.2 = true}).toReal :=
@@ -654,7 +649,7 @@ theorem Corrupted.publicCoin_le [Fintype X] [Fintype Y]
     sum_congr rfl fun q _ => by split_ifs <;> simp [ENNReal.toReal_mul]
   rwa [hterm1, hterm2] at hreal_final
 
-/-- **Klauck's corruption lower bound for `MA` protocols** [Klauck, Theorem 2][Klauck2003]: if `f`
+/-- **Klauck's corruption lower bound for `MA` protocols** [Klauck][Klauck2003]: if `f`
 is `(α, δ)`-corrupted on `true` under `ν` (`0 ≤ α`), then any `MAProtocol` solving `f` with error
 `η`, proof length `m = M.proofBits`, and communication cost `≤ c` satisfies
 `α * (1 - η) * ν(f⁻¹(true)) ≤ 2 ^ m * η * ν(f⁻¹(false)) + 2 ^ (m + c) * δ`. -/
@@ -796,44 +791,7 @@ private theorem le_mul_sq_ecomplexity_add_of_tradeoff {X Y : Type*} {f : X → Y
           _ ≤ A * (t + 1) ^ 2 + B := Nat.add_le_add_right (Nat.mul_le_mul_left A hsq) B
       exact_mod_cast hfin
 
-/-- Power arithmetic for Klauck's disjointness bound: since `(32 / 27) ^ 5 > 2` and
-`2304 < 109 * 2 ^ 5`, `109 * 32 ^ k ≤ 2304 * 2 ^ B * 27 ^ k` forces `k ≤ 5 * B + 24`. -/
-private theorem le_of_mul_pow_le_disj {k B : ℕ}
-    (h : 109 * 32 ^ k ≤ 2304 * 2 ^ B * 27 ^ k) : k ≤ 5 * B + 24 := by
-  set q := k / 5
-  set rem := k % 5
-  have hk : k = 5 * q + rem := (Nat.div_add_mod k 5).symm
-  have h1 : 2 ^ q * 27 ^ (5 * q) ≤ 32 ^ (5 * q) := by
-    rw [pow_mul, pow_mul, ← mul_pow]
-    exact Nat.pow_le_pow_left (by norm_num) q
-  have h2 : 27 ^ rem ≤ 32 ^ rem := Nat.pow_le_pow_left (by norm_num) rem
-  have h3 : 109 * 2 ^ q * 27 ^ k ≤ 2304 * 2 ^ B * 27 ^ k :=
-    calc 109 * 2 ^ q * 27 ^ k = 109 * (2 ^ q * 27 ^ (5 * q)) * 27 ^ rem := by
-            rw [hk, pow_add]; ring
-      _ ≤ 109 * 32 ^ (5 * q) * 32 ^ rem := by gcongr
-      _ = 109 * 32 ^ k := by rw [hk, pow_add]; ring
-      _ ≤ 2304 * 2 ^ B * 27 ^ k := h
-  have h4 : 109 * 2 ^ q ≤ 2304 * 2 ^ B := Nat.le_of_mul_le_mul_right h3 (by positivity)
-  have h5 : q < B + 5 := by
-    by_contra hq
-    have h6 : 2 ^ B * 2 ^ 5 ≤ 2 ^ q :=
-      (pow_add 2 B 5).symm.trans_le (Nat.pow_le_pow_right two_pos (by omega))
-    have : 0 < 2 ^ B := by positivity
-    omega
-  omega
-
-/-- Disjointness of subsets of `Fin k` embeds into `disjointness` on `BitString n` for `k ≤ n`. -/
-private theorem disjointness_indicator_embed {k n : ℕ} (hkn : k ≤ n) (x y : Finset (Fin k)) :
-    disjointness (fun i : Fin n => decide (i ∈ x.map (Fin.castLEEmb hkn)))
-      (fun i : Fin n => decide (i ∈ y.map (Fin.castLEEmb hkn))) =
-      decide (Disjoint x y) := by
-  unfold disjointness
-  refine decide_eq_decide.mpr ?_
-  rw [← disjoint_map (Fin.castLEEmb hkn), disjoint_left]
-  simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
-  exact forall_congr' fun i => by tauto
-
-/-- **Klauck's `MA` tradeoff for Set Disjointness** [Klauck, Theorem 2][Klauck2003]: every
+/-- **Klauck's `MA` tradeoff for Set Disjointness** [Klauck][Klauck2003]: every
 `MAProtocol` solving `disjointness` on `n`-bit strings with error `1 / 3`, proof length
 `m = M.proofBits`, and verifier communication cost `≤ c` satisfies
 `n ≤ 40320 * (m + 1) * (c + 1) + 2400`. -/
@@ -857,7 +815,7 @@ theorem MAProtocol.disjointness_tradeoff {n c : ℕ}
     have h := hsol.comap emb emb
     have hfun : (fun x y : Finset U => disjointness (emb x) (emb y)) =
         (fun x y : Finset U => decide (Disjoint x y)) :=
-      funext₂ fun x y => disjointness_indicator_embed hmn x y
+      funext₂ fun x y => disjointness_indicator (Fin.castLEEmb hmn) x y
     rwa [hfun] at h
   have hM' : M'.commCost ≤ c := (M.commCost_comap_le emb emb).trans hM
   -- Amplify Arthur's verifier by `r = 6 * (M.proofBits + 7)` so `2 ^ m * η ≤ 1 / 128`.
@@ -888,7 +846,9 @@ theorem MAProtocol.disjointness_tradeoff {n c : ℕ}
       rw [div_pow, ← mul_div_assoc, le_div_iff₀ (by positivity)] at h109
       linarith
     exact_mod_cast hreal
-  have hk_le : k ≤ 5 * B + 24 := le_of_mul_pow_le_disj hnat
+  have hk_le : k ≤ 5 * B + 24 :=
+    (Disjointness.le_of_mul_pow_le (a := 109) (b := 2304) (d := 5) (by decide) hnat).trans
+      (by omega)
   have hB_le : B ≤ 84 * (M.proofBits + 1) * (c + 1) := by
     have hr_eq : 2 * r = 12 * M.proofBits + 84 := by omega
     have hB_eq : B = M.proofBits + (12 * M.proofBits + 84) * c := by
@@ -897,7 +857,7 @@ theorem MAProtocol.disjointness_tradeoff {n c : ℕ}
   have hn_le : n ≤ 96 * k + 94 := by omega
   nlinarith
 
-/-- **Klauck's `MA_{1/3}(DISJ_n) = Ω(√n)` lower bound** [Klauck, Theorem 2][Klauck2003]. -/
+/-- **Klauck's `MA_{1/3}(DISJ_n) = Ω(√n)` lower bound** [Klauck][Klauck2003]. -/
 theorem MAProtocol.le_mul_sq_ecomplexity_disjointness_add (n : ℕ) :
     (n : ℕ∞) ≤
       40320 * (MAProtocol.ecomplexity (1 / 3)
@@ -1333,7 +1293,7 @@ private theorem depth_awDetVerifier_le {n a b p : ℕ} [NeZero p] (pred : ℕ �
       b * Nat.clog 2 p + 1 :=
   Protocol.depth_aliceSend_le fun _ => by simp
 
-/-- **Parametric Aaronson–Wigderson `MA₁` protocol** [Aaronson and Wigderson, Section 6]
+/-- **Parametric Aaronson–Wigderson `MA₁` protocol** [Aaronson and Wigderson]
 [AaronsonWigderson2009] deciding `fun x y => pred (innerCount x y)` for any `n ≤ a * b` over a
 prime field `ZMod p` with `n < p` and `6 * a ≤ p`. -/
 private noncomputable def awInnerCountMA {n a b p : ℕ} [NeZero p] (pred : ℕ → Bool) :
@@ -1492,7 +1452,7 @@ private theorem ecomplexityOneSided_innerCount_le (n : ℕ) (pred : ℕ → Bool
         norm_cast; ring
 
 /-- **Aaronson–Wigderson parametric `MA₁` tradeoff for Set Disjointness**
-[Aaronson and Wigderson, Section 6][AaronsonWigderson2009]: for any `1 ≤ a` with
+[Aaronson and Wigderson][AaronsonWigderson2009]: for any `1 ≤ a` with
 `n ≤ a * b`, there is a perfect-completeness `MA` protocol for `disjointness` with soundness error
 `≤ 1 / 3`, proof length `≤ 2 * a * (⌈log₂ (max (n + 1) (6 * a))⌉ + 1)`, and communication cost
 `≤ b * (⌈log₂ (max (n + 1) (6 * a))⌉ + 1) + 1`. -/
@@ -1506,7 +1466,7 @@ theorem MAProtocol.disjointness_upper_bound_tradeoff {n a b : ℕ} (ha : 1 ≤ a
   simpa only [hfun] using exists_awInnerCountMA_tradeoff ha hnab (fun k => decide (k = 0))
 
 /-- **Aaronson–Wigderson `O(√n log n)` `MA₁` upper bound for Set Disjointness**
-[Aaronson and Wigderson, Section 6][AaronsonWigderson2009]. -/
+[Aaronson and Wigderson][AaronsonWigderson2009]. -/
 theorem MAProtocol.ecomplexityOneSided_disjointness_le (n : ℕ) :
     MAProtocol.ecomplexityOneSided (1 / 3) (disjointness : BitString n → BitString n → Bool) ≤
       ((3 * (Nat.sqrt n + 1) * (Nat.clog 2 (n + 1) + 4) + 1 : ℕ) : ℕ∞) := by
@@ -1522,7 +1482,7 @@ theorem MAProtocol.ecomplexity_disjointness_le (n : ℕ) :
     (MAProtocol.ecomplexityOneSided_disjointness_le n)
 
 /-- **Aaronson–Wigderson parametric `MA₁` tradeoff for Inner Product mod 2**
-[Aaronson and Wigderson, Section 6][AaronsonWigderson2009]. -/
+[Aaronson and Wigderson][AaronsonWigderson2009]. -/
 theorem MAProtocol.dotProduct_upper_bound_tradeoff {n a b : ℕ} (ha : 1 ≤ a) (hnab : n ≤ a * b) :
     ∃ M : MAProtocol (BitString n) (BitString n),
       M.SolvesOneSided (1 / 3) (fun x y : BitString n => x ⬝ᵥ y) ∧
@@ -1705,6 +1665,58 @@ private theorem linear_mul_aw_bound_lt {A B C n : ℕ}
     omega
   exact lt_of_le_of_lt htot hD_lt
 
+/-- For sufficiently large `n` (`log₂ n > 161280 * K^2 + 2400`), `C * coMA_{1/3}(DISJ_n) <
+MA_{1/3}(DISJ_n)`. -/
+private theorem mul_coEcomplexity_lt_ecomplexity_disjointness {C n : ℕ}
+    (hn10 : 2 ^ 10 ≤ n) (hlog : 161280 * (max (C + 1) 1) ^ 2 + 2400 < Nat.log 2 n) :
+    (C : ℕ∞) * MAProtocol.coEcomplexity (1 / 3)
+      (disjointness : BitString n → BitString n → Bool) <
+      MAProtocol.ecomplexity (1 / 3) (disjointness : BitString n → BitString n → Bool) := by
+  set m := Nat.log 2 n
+  set K := max (C + 1) 1
+  have hm_cube : m ^ 3 ≤ n := log_cube_le_self hn10
+  have hclog_n_le : Nat.clog 2 n ≤ m + 2 := by
+    refine Nat.clog_le_of_le_pow ?_
+    have hlt : n < 2 ^ (m + 1) := Nat.lt_pow_succ_log_self one_lt_two n
+    rw [pow_succ']
+    omega
+  have hco : MAProtocol.coEcomplexity (1 / 3) (disjointness : BitString n → BitString n → Bool) ≤
+      ((m + 4 : ℕ) : ℕ∞) :=
+    (MAProtocol.coEcomplexity_disjointness_le (by norm_num) n).trans (Nat.cast_le.mpr (by omega))
+  have hmul_co : (C : ℕ∞) * MAProtocol.coEcomplexity (1 / 3)
+      (disjointness : BitString n → BitString n → Bool) ≤ ((C * (m + 4) : ℕ) : ℕ∞) := by
+    calc (C : ℕ∞) * _ ≤ (C : ℕ∞) * ((m + 4 : ℕ) : ℕ∞) := mul_le_mul_right hco _
+      _ = ((C * (m + 4) : ℕ) : ℕ∞) := by norm_cast
+  refine lt_of_le_of_lt hmul_co ?_
+  by_contra hnot
+  push Not at hnot
+  have hlb := MAProtocol.le_mul_sq_ecomplexity_disjointness_add n
+  have hle_n : (n : ℕ∞) ≤ ((40320 * (C * (m + 4) + 1) ^ 2 + 2400 : ℕ) : ℕ∞) := by
+    refine hlb.trans ?_
+    have hadd1 : MAProtocol.ecomplexity (1 / 3)
+        (disjointness : BitString n → BitString n → Bool) + 1 ≤
+        ((C * (m + 4) + 1 : ℕ) : ℕ∞) := by
+      simpa only [Nat.cast_add, Nat.cast_one] using add_le_add_left hnot (1 : ℕ∞)
+    have hstep : (MAProtocol.ecomplexity (1 / 3)
+        (disjointness : BitString n → BitString n → Bool) + 1) ^ 2 ≤
+        ((C * (m + 4) + 1 : ℕ) : ℕ∞) ^ 2 := by
+      rw [sq, sq]
+      exact mul_le_mul' hadd1 hadd1
+    exact_mod_cast add_le_add_left (mul_le_mul_right hstep (40320 : ℕ∞)) (2400 : ℕ∞)
+  have hnat : n ≤ 40320 * (C * (m + 4) + 1) ^ 2 + 2400 := Nat.cast_le.mp hle_n
+  have hcm : C * (m + 4) + 1 ≤ 2 * K * m := by
+    have h1 : C * (m + 4) ≤ K * (m + 4) := Nat.mul_le_mul_right _ (by omega)
+    have h2 : 5 * K ≤ K * m := (mul_comm 5 K).trans_le (Nat.mul_le_mul_left K (by omega))
+    have hK1 : 1 ≤ K := by omega
+    linarith
+  have hsq : (C * (m + 4) + 1) ^ 2 ≤ 4 * K ^ 2 * m ^ 2 :=
+    (Nat.pow_le_pow_left hcm 2).trans_eq (by ring)
+  have hm2_pos : 0 < m ^ 2 := Nat.pow_pos (by omega)
+  have h2 : (161280 * K ^ 2 + 2400) * m ^ 2 < m * m ^ 2 :=
+    Nat.mul_lt_mul_of_pos_right hlog hm2_pos
+  have h3 : m * m ^ 2 = m ^ 3 := by ring
+  nlinarith
+
 /-- **Four-way strict separation on Set Disjointness** (`coMA^{cc} ≪ MA^{cc} ≪ R^{pub}` and
 `MA^{cc} ≪ NP^{cc}`): for every multiplicative gap `C : ℕ`, there exists `N : ℕ` such that for all
 `n ≥ N`, on `disjointness : BitString n → BitString n → Bool`:
@@ -1727,80 +1739,21 @@ theorem exists_mul_fourWay_disjointness_separation (C : ℕ) :
   let D : ℕ := (8 * 2 ^ 16 + 2 ^ 12 + 1) * K
   let M : ℕ := 4 * D ^ 2 + 100
   refine ⟨2 ^ M, fun n hn => ?_⟩
-  set m := Nat.log 2 n
-  have hm_ge : M ≤ m := by
+  have hm_ge : M ≤ Nat.log 2 n := by
     have h1 := Nat.log_mono_right (b := 2) hn
     rwa [Nat.log_pow one_lt_two] at h1
   have hn10 : 2 ^ 10 ≤ n := (Nat.pow_le_pow_right two_pos (by omega)).trans hn
-  have hm_cube : m ^ 3 ≤ n := log_cube_le_self hn10
-  have hclog_n_le : Nat.clog 2 n ≤ m + 2 := by
-    refine Nat.clog_le_of_le_pow ?_
-    have hlt : n < 2 ^ (m + 1) := Nat.lt_pow_succ_log_self one_lt_two n
-    rw [pow_succ']
+  have hlog_big : 161280 * K ^ 2 + 2400 < Nat.log 2 n := by
+    have hD : 4 * D ^ 2 = 4 * (8 * 2 ^ 16 + 2 ^ 12 + 1) ^ 2 * K ^ 2 := by dsimp only [D]; ring
+    have hM : M = 4 * (8 * 2 ^ 16 + 2 ^ 12 + 1) ^ 2 * K ^ 2 + 100 := by dsimp only [M]; rw [hD]
+    have hK1 : 1 ≤ K ^ 2 := Nat.pow_pos (by omega)
     omega
-  -- Bound 1: `C * coMA(DISJ_n) < MA(DISJ_n)` via Klauck's `Ω(√n)` lower bound.
-  have h1 : (C : ℕ∞) * MAProtocol.coEcomplexity (1 / 3)
-        (disjointness : BitString n → BitString n → Bool) <
-      MAProtocol.ecomplexity (1 / 3) (disjointness : BitString n → BitString n → Bool) := by
-    have hco : MAProtocol.coEcomplexity (1 / 3) (disjointness : BitString n → BitString n → Bool) ≤
-        ((m + 4 : ℕ) : ℕ∞) :=
-      (MAProtocol.coEcomplexity_disjointness_le (by norm_num) n).trans
-        (Nat.cast_le.mpr (by omega))
-    have hmul_co : (C : ℕ∞) * MAProtocol.coEcomplexity (1 / 3)
-        (disjointness : BitString n → BitString n → Bool) ≤ ((C * (m + 4) : ℕ) : ℕ∞) := by
-      calc (C : ℕ∞) * _ ≤ (C : ℕ∞) * ((m + 4 : ℕ) : ℕ∞) := mul_le_mul_right hco _
-        _ = ((C * (m + 4) : ℕ) : ℕ∞) := by norm_cast
-    refine lt_of_le_of_lt hmul_co ?_
-    by_contra hnot
-    push Not at hnot
-    have hlb := MAProtocol.le_mul_sq_ecomplexity_disjointness_add n
-    have hle_n : (n : ℕ∞) ≤ ((40320 * (C * (m + 4) + 1) ^ 2 + 2400 : ℕ) : ℕ∞) := by
-      refine hlb.trans ?_
-      have hstep : (MAProtocol.ecomplexity (1 / 3)
-          (disjointness : BitString n → BitString n → Bool) + 1) ^ 2 ≤
-          ((C * (m + 4) + 1 : ℕ) : ℕ∞) ^ 2 := by
-        have hadd1 : MAProtocol.ecomplexity (1 / 3)
-            (disjointness : BitString n → BitString n → Bool) + 1 ≤
-            ((C * (m + 4) + 1 : ℕ) : ℕ∞) := by
-          simpa only [Nat.cast_add, Nat.cast_one] using add_le_add_left hnot (1 : ℕ∞)
-        rw [sq, sq]
-        exact mul_le_mul' hadd1 hadd1
-      have hmul := mul_le_mul_right hstep (40320 : ℕ∞)
-      have hadd := add_le_add_left hmul (2400 : ℕ∞)
-      exact_mod_cast hadd
-    have hnat : n ≤ 40320 * (C * (m + 4) + 1) ^ 2 + 2400 := Nat.cast_le.mp hle_n
-    have hC : C ≤ K := by omega
-    have hcm : C * (m + 4) + 1 ≤ 2 * K * m := by
-      have h1 : C * (m + 4) ≤ K * (m + 4) := Nat.mul_le_mul_right _ hC
-      have h2 : 5 * K ≤ K * m := by
-        calc 5 * K = K * 5 := mul_comm 5 K
-          _ ≤ K * m := Nat.mul_le_mul_left K (by omega)
-      have hK1 : 1 ≤ K := by omega
-      linarith
-    have hsq : (C * (m + 4) + 1) ^ 2 ≤ 4 * K ^ 2 * m ^ 2 := by
-      calc (C * (m + 4) + 1) ^ 2 ≤ (2 * K * m) ^ 2 := Nat.pow_le_pow_left hcm 2
-        _ = 4 * K ^ 2 * m ^ 2 := by ring
-    have hbig : 40320 * (4 * K ^ 2 * m ^ 2) + 2400 < m ^ 3 := by
-      have hK2 : 161280 * K ^ 2 + 2400 < m := by
-        have hD : 4 * D ^ 2 = 4 * (8 * 2 ^ 16 + 2 ^ 12 + 1) ^ 2 * K ^ 2 := by dsimp only [D]; ring
-        have hM : M = 4 * (8 * 2 ^ 16 + 2 ^ 12 + 1) ^ 2 * K ^ 2 + 100 := by
-          dsimp only [M]; rw [hD]
-        have hK1 : 1 ≤ K ^ 2 := Nat.pow_pos (by omega)
-        omega
-      have hm2_pos : 0 < m ^ 2 := Nat.pow_pos (by omega)
-      have h2 : (161280 * K ^ 2 + 2400) * m ^ 2 < m * m ^ 2 :=
-        Nat.mul_lt_mul_of_pos_right hK2 hm2_pos
-      have hm2 : 1 ≤ m ^ 2 := hm2_pos
-      have h3 : m * m ^ 2 = m ^ 3 := by ring
-      nlinarith
-    omega
-  -- Common Aaronson–Wigderson `O(√n log n)` upper bound `U`.
+  have h1 := mul_coEcomplexity_lt_ecomplexity_disjointness hn10 hlog_big
   set U := 3 * (Nat.sqrt n + 1) * (Nat.clog 2 (n + 1) + 4) + 1
   have hma_le : MAProtocol.ecomplexity (1 / 3) (disjointness : BitString n → BitString n → Bool) ≤
       (U : ℕ∞) := MAProtocol.ecomplexity_disjointness_le n
   have hCU_small : 2 ^ 16 * (C * U) + 2 ^ 12 < n :=
     linear_mul_aw_bound_lt (A := 2 ^ 16) (B := 2 ^ 12) (C := C) hn
-  -- Bound 2: `C * MA(DISJ_n) < R^{pub}_{1/3}(DISJ_n)`.
   have h2 : (C : ℕ∞) * MAProtocol.ecomplexity (1 / 3)
         (disjointness : BitString n → BitString n → Bool) <
       PublicCoin.ecomplexityFun (1 / 3) (disjointness : BitString n → BitString n → Bool) := by
@@ -1814,11 +1767,9 @@ theorem exists_mul_fourWay_disjointness_separation (C : ℕ) :
     have hpub := PublicCoin.le_mul_ecomplexityFun_disjointness_add n
     have hle : (n : ℕ∞) ≤ ((2 ^ 16 * (C * U) + 2 ^ 12 : ℕ) : ℕ∞) := by
       refine hpub.trans ?_
-      have hstep := add_le_add_left (mul_le_mul_right hnot (2 ^ 16 : ℕ∞)) (2 ^ 12 : ℕ∞)
-      exact_mod_cast hstep
+      exact_mod_cast add_le_add_left (mul_le_mul_right hnot (2 ^ 16 : ℕ∞)) (2 ^ 12 : ℕ∞)
     have : n ≤ 2 ^ 16 * (C * U) + 2 ^ 12 := Nat.cast_le.mp hle
     omega
-  -- Bound 3: `C * MA(DISJ_n) < N¹(DISJ_n) = n`.
   have h3 : (C : ℕ∞) * MAProtocol.ecomplexity (1 / 3)
         (disjointness : BitString n → BitString n → Bool) <
       Nondeterministic.ecomplexityFun true (disjointness : BitString n → BitString n → Bool)

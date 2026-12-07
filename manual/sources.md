@@ -27,6 +27,24 @@ Both are stated for Turing machines; Section 2 notes that they hold in any unive
 Section 1 defines `BB_L` for a programming language `L` with bit-string programs (and a variant through Kolmogorov complexity), the closest analogue of the library's code-size version.
 Journal pagination was taken from the bibliographic record.
 
+<a id="aaronsonkuperberg2007"></a>
+## aaronsonkuperberg2007
+
+Scott Aaronson and Greg Kuperberg.
+"Quantum Versus Classical Proofs and Advice."
+*Theory of Computing* 3(7), 129–157, 2007. https://doi.org/10.4086/toc.2007.v003a007 ; arXiv:quant-ph/0604056 (bibliography key `AaronsonKuperberg2007`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [QMA/RealifiedTrace.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/RealifiedTrace.lean), [QMA/A0PPContainment.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/A0PPContainment.lean), [QMA/Collapse.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/Collapse.lean), [QMA/Separation.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/Separation.lean), and [QMA/AaronsonKuperberg.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/AaronsonKuperberg.lean) for the quantum-oracle `QMA` vs `QCMA` separation and collapse barrier.
+
+<a id="aaronsonwigderson2009"></a>
+## aaronsonwigderson2009
+
+Scott Aaronson and Avi Wigderson.
+"Algebrization: A New Barrier in Complexity Theory."
+*ACM Transactions on Computation Theory* 1(1), 2:1–2:54, 2009. https://doi.org/10.1145/1490270.1490272 (bibliography key `AaronsonWigderson2009`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal section or theorem numbers are attributed here.
+Cited in [MerlinArthur.lean](../CslibFrontier/Computability/Communication/MerlinArthur.lean) for the `O(√n log n)` one-sided-error Merlin–Arthur communication protocols for Disjointness and Inner Product.
+
 <a id="abboudcensorhillelkhourypaz21"></a>
 ## abboudcensorhillelkhourypaz21
 
@@ -117,6 +135,15 @@ Alok Aggarwal, Maria M. Klawe, Shlomo Moran, Peter Shor and Robert Wilber.
 *Algorithmica* 2, 195–208, 1987. https://doi.org/10.1007/BF01840359 . Key `AggarwalKlaweMoranShorWilber1987`.
 Cited by [Matrix/SMAWK.lean](../CslibFrontier/Algorithms/Lean/Matrix/SMAWK.lean) for the SMAWK row-minima algorithm on totally monotone matrices and its linear comparison-query bound (`O(m + n)` comparisons in `FreeM (LEQuery (ℕ × ℕ))`; no Word-RAM running-time claim).
 The published article text was not inspected directly, so primary-source locators remain unverified.
+
+<a id="aharonov2003"></a>
+## aharonov2003
+
+Dorit Aharonov.
+"A Simple Proof that Toffoli and Hadamard are Quantum Universal."
+Preprint arXiv:quant-ph/0301040, 2003 (bibliography key `Aharonov2003`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [QMA/RealifiedTrace.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/RealifiedTrace.lean), [QMA/A0PPContainment.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/A0PPContainment.lean), and [QMA/Collapse.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/Collapse.lean) for realified quantum circuit simulation.
 
 <a id="aharonovaradlandauvazirani2009"></a>
 ## aharonovaradlandauvazirani2009
@@ -549,6 +576,15 @@ László Babai.
 *Combinatorica* 6(1), 1–13, 1986. https://doi.org/10.1007/BF02579403 . Not inspected (no open version was used); cited bibliographically as the origin of the nearest-plane algorithm.
 The formalization follows [regev04](#regev04).
 
+<a id="babaifranklsimon1986"></a>
+## babaifranklsimon1986
+
+László Babai, Peter Frankl and János Simon.
+"Complexity Classes in Communication Complexity Theory."
+*Proceedings of the 27th Annual Symposium on Foundations of Computer Science (FOCS '86)*, 337–347, IEEE Computer Society, 1986. https://doi.org/10.1109/SFCS.1986.15 (bibliography key `BabaiFranklSimon1986`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [MerlinArthur.lean](../CslibFrontier/Computability/Communication/MerlinArthur.lean) for Merlin–Arthur communication complexity classes.
+
 <a id="babaioffchuangfeldman07"></a>
 ## babaioffchuangfeldman07
 
@@ -674,6 +710,15 @@ The flat analogue does not formalize Lemma 32's full oracle reduction or its con
 Eric T. Bax.
 “Inclusion and Exclusion Algorithm for the Hamiltonian Path Problem.”
 *Information Processing Letters* 47(4), 203–207, 1993. https://doi.org/10.1016/0020-0190(93)90033-6 . Bibliographic metadata checked via DOI/DBLP on 2026-11-11; the article body (paywalled) was not inspected, so the manual cites it for the inclusion–exclusion walk-counting algorithm without a theorem or page locator.
+
+<a id="bbbv1997"></a>
+## bbbv1997
+
+Charles H. Bennett, Ethan Bernstein, Gilles Brassard and Umesh Vazirani.
+"Strengths and Weaknesses of Quantum Computing."
+*SIAM Journal on Computing* 26(5), 1510–1523, 1997. https://doi.org/10.1137/S0097539796300933 (bibliography key `BBBV1997`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [QMA/AaronsonKuperberg.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/AaronsonKuperberg.lean) for quantum query lower bounds.
 
 <a id="bbhr18"></a>
 ## bbhr18
@@ -2721,6 +2766,15 @@ DOI: [10.4086/toc.2021.v017a010](https://doi.org/10.4086/toc.2021.v017a010); pre
 In [SubsetSum.lean](../CslibFrontier/Logics/Propositional/Algebraic/SubsetSum.lean), `Algebraic.card_le_totalDegree_of_eval_mul_subsetSumPoly_one` formalizes Corollary 5.4 (§5.2, p. 43 of [ECCC TR16-098](https://eccc.weizmann.ac.il/report/2016/098/download/) / [arXiv:1606.05050v1](https://arxiv.org/pdf/1606.05050v1#page=43)) via the top subset Möbius coefficient `n! / (m)_{n + 1}` of the unique multilinear inverse of `m - ∑ Xᵢ` on the Boolean cube (the opposite-sign counterpart of the Appendix B proof via Proposition B.1 and Subclaim B.2, pp. 76–78; sparsity in Corollary B.3 is not formalized).
 As static Nullstellensatz consequences for `n ≥ 1` and `n! ≠ 0`, `NS.not_refutableInDegree_subsetSumPoly_one` rules out refutations of degree at most `n` for every `m`, and pairing this with degree-`n + 1` Nullstellensatz completeness yields the exact threshold `NS.refutableInDegree_subsetSumPoly_one_iff` when `∀ j ≤ n, (j : F) ≠ m`.
 
+<a id="fortnowrogers1999"></a>
+## fortnowrogers1999
+
+Lance Fortnow and John Rogers.
+"Complexity Limitations on Quantum Computation."
+*Journal of Computer and System Sciences* 59(2), 240–252, 1999. https://doi.org/10.1006/jcss.1999.1651 ; arXiv:cs/9811023 (bibliography key `FortnowRogers1999`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or lemma numbers are attributed here.
+Cited in [QMA/A0PPContainment.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/A0PPContainment.lean) for Feynman path-sum phase-oracle simulation in `GapP^A`.
+
 <a id="fortnowsanthanam2011"></a>
 ## fortnowsanthanam2011
 
@@ -3344,6 +3398,15 @@ Sergiu Hart and Andreu Mas-Colell.
 "A Simple Adaptive Procedure Leading to Correlated Equilibrium."
 *Econometrica* 68(5), 1127–1150, September 2000. https://doi.org/10.1111/1468-0262.00153 . Inspected on 2026-11-24 against the published *Econometrica* PDF: checked §2 (pp. 1129–1131: correlated equilibrium and correlated `ε`-equilibrium definitions, Chicken non-convex-hull-of-Nash remark on p. 1129, pairwise regret `(2.1a)–(2.1c)`, inertial transition probabilities `(2.2)` with footnote 5 normalization, empirical distribution `(2.3)`, and Main Theorem), §3 (pp. 1133–1138: stationary regret-matching balance equation `(3.1)`, Theorem A, the Proposition on pp. 1133–1134 characterizing empirical convergence to correlated `ε`-equilibria via pairwise regrets, the Corollary on p. 1134, Blackwell's Approachability Theorem `(3.2)` with Euclidean projection `F(x) = [x]_-` onto `ℝ_-^L` in Figure 2 on p. 1137, proof `(3.3)–(3.5)` of Theorem A, and the `1/√t` rate remark on p. 1138), §4(c) (p. 1139: unconditional/external regret-matching `(4.2a)–(4.2b)` and Theorem B, attributing Blackwell's approachability construction to [Blackwell 1956]), and Appendix Step M1 (p. 1146: quadratic nonpositive-orthant potential recursion), formalized in [OnlineLearning/RegretMatching.lean](../CslibFrontier/MachineLearning/OnlineLearning/RegretMatching.lean) and [Strategic/RegretMatching.lean](../CslibFrontier/GameTheory/Strategic/RegretMatching.lean).
 
+<a id="hastad1986"></a>
+## hastad1986
+
+Johan Håstad.
+"Almost Optimal Lower Bounds for Small Depth Circuits."
+*Proceedings of the 18th Annual ACM Symposium on Theory of Computing (STOC 1986)*, 6–20, 1986. https://doi.org/10.1145/12130.12132 (bibliography key `Hastad1986`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [TopDown/RoundHierarchy.lean](../CslibFrontier/Computability/Communication/TopDown/RoundHierarchy.lean) for the constant-depth Sipser circuit hierarchy.
+
 <a id="hastadwigderson1993"></a>
 ## hastadwigderson1993
 
@@ -3646,6 +3709,15 @@ The library does not formalize Theorem 6.2.
 It proves an original information-theoretic bound in a restricted model (plain model, one online round, deterministic online client, perfect notions as identical view laws) by the counting argument in the proof of Theorem 6.2 (`Scheme.correct_le_card_div_two_pow`; `Scheme.correct_le_two_pow_sub` gives `ε ≤ 2 ^ (s - k)`, matching the v3 threshold; `Scheme.batchSPIR_limitation` uses the v1 threshold; all with a `2 ≤ n` guard that the zero-storage scheme at `n = k = 1, s = 0` shows is needed), using the transcript-independence step of that proof (`Scheme.eval_onlineTranscript_eq`).
 It also has an online-randomized variant with an explicit `Fintype.card Ω` factor (`RandomizedScheme.correct_le_card_mul_card_div_two_pow`, not in the source), the first Section 6.3 toy with an ideal setup (`toyScheme`: `2 ^ n * n!` client states, perfect correctness and data privacy, privacy on injective batches only, and the repeated-query counterexample for `2 ≤ k` and `2 ≤ n`), and a coordinate-wise variant `parallelToyScheme`, not in the source, which shows the hypotheses are jointly satisfiable for every `n` and `k`.
 Not formalized: Theorem 6.2 itself, Lemma 6.3, Theorem 6.4, the PRF inner-product toy and Sections 6.4–6.5 (Theorem 6.5).
+
+<a id="hosseini2026gaphamming"></a>
+## hosseini2026gaphamming
+
+Kaave Hosseini.
+"Complex-Analytic Lower Bounds for Completions of Gap Hamming."
+Electronic Colloquium on Computational Complexity, TR26-344, 2026 (bibliography key `Hosseini2026GapHamming`).
+Bibliographic metadata and public ECCC abstract only; the full PDF was not inspected locally in this pass and no internal theorem or lemma numbers are attributed here.
+Cited in [GapHammingCompletions.lean](../CslibFrontier/Computability/Communication/GapHammingCompletions.lean) for exponential normalized trace-norm, `γ₂`, and approximate `γ₂^α` lower bounds for completions of Gap Hamming.
 
 <a id="howardmalkhispiegelman17"></a>
 ## howardmalkhispiegelman17
@@ -4328,6 +4400,25 @@ Section 1, p. 557, defines the worst-case comparison count on distinct keys and 
 The corollary concluding §2, p. 562, gives the exact count for rank two as `n − 1 + ⌊log₂(n − 1)⌋`, equal to `n + ⌈log₂ n⌉ − 2` for `n ≥ 2`.
 [Original article](https://www.mathnet.ru/eng/smj5024)
 
+<a id="kitaevshenvyalyi2002"></a>
+## kitaevshenvyalyi2002
+
+A. Yu.
+Kitaev, A. H. Shen and M. N. Vyalyi.
+*Classical and Quantum Computation*.
+Graduate Studies in Mathematics 47, American Mathematical Society, 2002. https://doi.org/10.1090/gsm/047 (bibliography key `KitaevShenVyalyi2002`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [QMA/AaronsonKuperberg.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/AaronsonKuperberg.lean) for quantum Merlin–Arthur verification.
+
+<a id="klauck2003"></a>
+## klauck2003
+
+Hartmut Klauck.
+"Rectangle Size Bounds and Threshold Covers in Communication Complexity."
+*Proceedings of the 18th IEEE Annual Conference on Computational Complexity (CCC '03)*, 118–134, IEEE Computer Society, 2003. https://doi.org/10.1109/CCC.2003.1214415 (bibliography key `Klauck2003`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [MerlinArthur.lean](../CslibFrontier/Computability/Communication/MerlinArthur.lean) for the `m · c = Ω(n)` and `MA(DISJ_n) = Ω(√n)` corruption lower bounds.
+
 <a id="kleeminty72"></a>
 ## kleeminty72
 
@@ -4839,6 +4930,15 @@ Yehuda Lindell.
 *How To Simulate It – A Tutorial on the Simulation Proof Technique*.
 Electronic Colloquium on Computational Complexity, Report TR17-112, 2017. https://eccc.weizmann.ac.il/report/2017/112/ . The ECCC PDF dated June 27, 2017 was read for Section 2 (computational indistinguishability against non-uniform polynomial-time distinguishers with one negligible function for all inputs, p. 3), Section 4.2 (Definition 4.1, security against static semi-honest adversaries for two parties, p. 7) and the remark on auxiliary information (p. 9); page numbers are those printed in the report.
 
+<a id="linialshraibman2009"></a>
+## linialshraibman2009
+
+Nati Linial and Adi Shraibman.
+"Lower Bounds in Communication Complexity Based on Factorization Norms."
+*Random Structures & Algorithms* 34(3), 368–394, 2009. https://doi.org/10.1002/rsa.20232 (bibliography key `LinialShraibman2009`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [GapHammingCompletions.lean](../CslibFrontier/Computability/Communication/GapHammingCompletions.lean) for `γ₂` and approximate `γ₂^α` factorization norms.
+
 <a id="liptonyoung1994"></a>
 ## liptonyoung1994
 
@@ -5108,6 +5208,15 @@ Andrei A. Markov.
 *Doklady Akademii Nauk SSSR* 150(3), 477–479, 1963 (English translation: *Soviet Mathematics – Doklady* 4, 694–696, 1963). https://www.mathnet.ru/eng/dan27973 . Bibliographic metadata only; internal theorem, lemma, section and page locators were not independently verified at the Russian original or English translation in separate-context review (`mathnet.ru` unreachable).
 The library's key is `Markov1963`; verified source locators for the multi-output inversion-complexity theorem are given against [jukna2012](#jukna2012) (§10.2, Theorem 10.5 and Remark 10.6).
 
+<a id="marriottwatrous2005"></a>
+## marriottwatrous2005
+
+Chris Marriott and John Watrous.
+"Quantum Arthur–Merlin Games."
+*Computational Complexity* 14(2), 122–152, 2005. https://doi.org/10.1007/s00037-005-0194-z ; arXiv:cs/0506068 (bibliography key `MarriottWatrous2005`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [QMA/RealifiedTrace.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/RealifiedTrace.lean), [QMA/A0PPContainment.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/A0PPContainment.lean), [QMA/Collapse.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/Collapse.lean), and [QMA/AaronsonKuperberg.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/AaronsonKuperberg.lean) for `QMA ⊆ PP` and witness-preserving amplification.
+
 <a id="masseyomura1986"></a>
 ## masseyomura1986
 
@@ -5193,6 +5302,15 @@ Cited in [Partition.lean](../CslibFrontier/DataStructure/Paging/Partition.lean) 
 Dylan McKay, Cody D. Murray and R. Ryan Williams.
 *Weak Lower Bounds on Resource-Bounded Compression Imply Strong Separations of Complexity Classes*.
 STOC 2019, 1215–1225. https://doi.org/10.1145/3313276.3316396 . Bibliographic data comes from the repository bibliography; the paper was not inspected for this chapter.
+
+<a id="mehlhorngalil1976"></a>
+## mehlhorngalil1976
+
+Kurt Mehlhorn and Zvi Galil.
+"Monotone Switching Circuits and Boolean Matrix Product."
+*Computing* 16(1–2), 99–111, 1976. https://doi.org/10.1007/BF02241983 (bibliography key `MehlhornGalil1976`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [MatrixMult/LowerBound.lean](../CslibFrontier/Computability/Circuit/Monotone/MatrixMult/LowerBound.lean) for the exact `m * p * q` AND-gate and `m * q * (p - 1)` OR-gate lower bounds for monotone Boolean matrix multiplication.
 
 <a id="meir2017"></a>
 ## meir2017
@@ -6363,6 +6481,15 @@ The library's key is `Parkes2007`.
 Checked firsthand on 2026-11-29 UTC against the 2007 CUP book PDF (printed pp. 411–439 = PDF pp. 432–460): Section 16.3.3 (pp. 424–427: random-ordering adversarial model matching a set of `N` values with `N` arrival–departure intervals, offline Vickrey revenue benchmark `R*(θ)`, Example 16.20 naive `⌊6/e⌋ = 2` cutoff delayed-arrival manipulation on p. 426, adaptive limited-supply `Auction 3` and Theorem 16.21 strong truthfulness under no early-arrival and arbitrary departure misreports on p. 426, Example 16.22 six-agent trace on p. 427, and Theorem 16.23 `(e + o(1))`-efficiency and `(e² + o(1))`-revenue competitive bounds as `N → ∞` on p. 427).
 Formalized in [SecretaryAuction.lean](../CslibFrontier/GameTheory/Mechanism/Online/SecretaryAuction.lean).
 
+<a id="paterson1975"></a>
+## paterson1975
+
+Michael S. Paterson.
+"Complexity of Monotone Networks for Boolean Matrix Product."
+*Theoretical Computer Science* 1(1), 13–20, 1975. https://doi.org/10.1016/0304-3975(75)90009-2 (bibliography key `Paterson1975`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [MatrixMult/LowerBound.lean](../CslibFrontier/Computability/Circuit/Monotone/MatrixMult/LowerBound.lean) for the exact `2 n³ - n²` monotone circuit lower bound for Boolean matrix multiplication.
+
 <a id="pedersen1991"></a>
 ## pedersen1991
 
@@ -6520,6 +6647,15 @@ Dijen K. Ray-Chaudhuri and Richard M. Wilson.
 *Osaka Journal of Mathematics* 12(3), 737–744, 1975.
 Bibliographic metadata from search summaries on 2026-11-08; the full text was not inspected in this pass.
 The manual attributes only the uniform bound `C(n, s)` for `s` allowed intersection sizes to this paper.
+
+<a id="razborov1992"></a>
+## razborov1992
+
+Alexander A. Razborov.
+"On the Distributional Complexity of Disjointness."
+*Theoretical Computer Science* 106(2), 385–390, 1992. https://doi.org/10.1016/0304-3975(92)90260-M (bibliography key `Razborov1992`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [MerlinArthur.lean](../CslibFrontier/Computability/Communication/MerlinArthur.lean) for the distributional corruption lower bound for Set Disjointness.
 
 <a id="razborov1992submodular"></a>
 ## razborov1992submodular
@@ -7161,6 +7297,15 @@ Both locators were checked against secondary course material, not the printed bo
 Also cited for §5.2 and Theorem 5.15 (Post's correspondence problem is undecidable, proved through the modified problem MPCP by a reduction from `A_TM`).
 That locator was checked against secondary summaries, not the printed book.
 
+<a id="sipser1983borel"></a>
+## sipser1983borel
+
+Michael Sipser.
+"Borel Sets and Circuit Complexity."
+*Proceedings of the 15th Annual ACM Symposium on Theory of Computing (STOC 1983)*, 61–69, 1983. https://doi.org/10.1145/800061.808733 (bibliography key `Sipser1983Borel`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [TopDown/RoundHierarchy.lean](../CslibFrontier/Computability/Communication/TopDown/RoundHierarchy.lean) for the Sipser constant-depth hierarchy.
+
 <a id="skeen1981"></a>
 ## skeen1981
 
@@ -7674,6 +7819,15 @@ Virginia Vassilevska Williams and R. Ryan Williams.
 *Journal of the ACM* 65(5), 27:1–27:38, 2018; preliminary version in FOCS 2010. https://doi.org/10.1145/3186893 . Bibliographic metadata checked on 2026-11-07.
 The authors' journal manuscript https://people.csail.mit.edu/virgi/tria-mmult-jv.pdf was consulted on 2026-11-08 for the negative triangle problem over a structure (Section 2), Theorem 4.1, Theorem 4.2, Lemma 4.1 and Lemma 4.2 (and its proof with parts of size `n^{1−a}`).
 Theorem and lemma numbers follow that manuscript.
+
+<a id="vyalyi2003"></a>
+## vyalyi2003
+
+Mikhail N. Vyalyi.
+"QMA = PP Implies that PP Contains PH."
+Electronic Colloquium on Computational Complexity, TR03-021, 2003. https://eccc.weizmann.ac.il/report/2003/021/ (bibliography key `Vyalyi2003`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited in [QMA/RealifiedTrace.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/RealifiedTrace.lean), [QMA/A0PPContainment.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/A0PPContainment.lean), and [QMA/Collapse.lean](../CslibFrontier/Computability/Complexity/Classes/Oracle/QMA/Collapse.lean) for `QMA ⊆ A₀PP`.
 
 <a id="vzg13"></a>
 ## vzg13

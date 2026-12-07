@@ -194,6 +194,12 @@ real encoding**: it maps the encoding of every state to the encoding of its imag
 def RealSimulates (C' : Circuit (m + 1)) (C : Circuit m) : Prop :=
   ∀ ψ, C'.eval (realEncode ψ) = realEncode (C.eval ψ)
 
+/-- Apply a real-encoding simulation to a state. -/
+theorem RealSimulates.eval {C' : Circuit (m + 1)} {C : Circuit m}
+    (h : C'.RealSimulates C) (ψ : Qubits m) :
+    C'.eval (realEncode ψ) = realEncode (C.eval ψ) :=
+  h ψ
+
 /-- **A circuit whose unitary consists of the real blocks of another's simulates it.** -/
 theorem realSimulates_of_matrix {C' : Circuit (m + 1)} {C : Circuit m}
     (h : ∀ z z' : Fin (m + 1) → Bool, (C'.matrix : Matrix _ _ ℂ) z z' =

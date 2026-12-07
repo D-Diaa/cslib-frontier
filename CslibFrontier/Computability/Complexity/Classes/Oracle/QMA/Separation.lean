@@ -19,7 +19,7 @@ families (`Cslib.Quantum.UniformUnitaryOracleVerifierFamily`) to construct an ex
 oracle `U : UnitaryOracle` (`Cslib.Quantum.IsReflectionOracle U`) whose unary marked-state language
 `unitaryMarkedLanguage U` lies in `QMAWithUnitaryOracle U encBits` (by
 `Cslib.Complexity.unitaryMarkedLanguage_mem_QMAWithUnitaryOracle`) but outside
-`QCMAWithUnitaryOracle U encBits` [Aaronson and Kuperberg][AaronsonKuperberg2007], Theorem 1.1.
+`QCMAWithUnitaryOracle U encBits` [Aaronson and Kuperberg][AaronsonKuperberg2007].
 
 ## Proof outline
 
@@ -52,7 +52,7 @@ preserves `IsReflectionOracle U` and defeats every `QCMA^U` verifier simultaneou
 
 This establishes the unconditional **quantum (unitary) oracle** separation
 `∃ U : UnitaryOracle, QCMAWithUnitaryOracle U encBits ⊂ QMAWithUnitaryOracle U encBits`
-[Aaronson and Kuperberg][AaronsonKuperberg2007], Theorem 1.1. Whether `QMA` and `QCMA` can be
+[Aaronson and Kuperberg][AaronsonKuperberg2007]. Whether `QMA` and `QCMA` can be
 separated relative to a standard **classical** Boolean language oracle remains an open problem.
 
 ## Main results
@@ -62,12 +62,11 @@ separated relative to a standard **classical** Boolean language oracle remains a
   `unitaryMarkedLanguage U ∉ QCMAWithUnitaryOracle U encBits`.
 * `Cslib.Complexity.exists_QCMAWithUnitaryOracle_ssubset_QMAWithUnitaryOracle`:
   `∃ U : UnitaryOracle, QCMAWithUnitaryOracle U encBits ⊂ QMAWithUnitaryOracle U encBits`
-  [Aaronson and Kuperberg][AaronsonKuperberg2007], Theorem 1.1.
+  [Aaronson and Kuperberg][AaronsonKuperberg2007].
 
 ## References
 
-* [S. Aaronson, G. Kuperberg, *Quantum Versus Classical Proofs and Advice*][AaronsonKuperberg2007],
-  Theorems 1.1 and 3.3
+* [S. Aaronson, G. Kuperberg, *Quantum Versus Classical Proofs and Advice*][AaronsonKuperberg2007]
 -/
 
 public section
@@ -336,7 +335,7 @@ theorem exists_isReflectionOracle_unitaryMarkedLanguage_notMem_QCMAWithUnitaryOr
     linarith
 
 /-- **Aaronson–Kuperberg Unconditional Quantum-Oracle Separation (`QCMA^U ⊂ QMA^U`)**
-[Aaronson and Kuperberg][AaronsonKuperberg2007], Theorem 1.1: there exists a unitary oracle `U`
+[Aaronson and Kuperberg][AaronsonKuperberg2007]: there exists a unitary oracle `U`
 relative to which `QCMAWithUnitaryOracle U encBits` is strictly contained in
 `QMAWithUnitaryOracle U encBits`. -/
 theorem exists_QCMAWithUnitaryOracle_ssubset_QMAWithUnitaryOracle :

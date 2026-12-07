@@ -26,7 +26,7 @@ For any classical Boolean oracle `A : Set (List Bool)`, the canonical **diagonal
 `Cslib.Quantum.languagePhaseOracle A : UnitaryOracle` acts on each `k`-qubit basis state `|x⟩` as
 `(-1)^{[List.ofFn x ∈ A]} |x⟩`. Because every arity `languagePhaseOracle A k` is real, diagonal,
 and self-inverse, every well-formed phase-oracle query flips only the path sign bit in the signed
-Feynman path sum ([Fortnow and Rogers][FortnowRogers1999], Lemma 3.2).
+Feynman path sum ([Fortnow and Rogers][FortnowRogers1999]).
 
 Instantiating the shared realification and trace-of-powers engine in
 `CslibFrontier.Computability.Complexity.Classes.Oracle.QMA.RealifiedTrace` yields:
@@ -491,8 +491,8 @@ theorem phaseTraceGap_mem_GapPWithOracle (A : Set (List Bool))
   realTraceGap_mem_GapPWithOracle A V (phaseQueryAction A) phaseQueryProg
     isOraclePPTOn_phaseQueryProg length_phaseQueryProg_le (interpret_phaseQueryProg A) hd
 
-/-- **`QMA^{languagePhaseOracle A} ⊆ A₀PP^A`** [Vyalyi][Vyalyi2003], Theorem 1;
-[Marriott and Watrous][MarriottWatrous2005], Theorem 3.4;
+/-- **`QMA^{languagePhaseOracle A} ⊆ A₀PP^A`** [Vyalyi][Vyalyi2003],
+[Marriott and Watrous][MarriottWatrous2005],
 [Aaronson and Kuperberg][AaronsonKuperberg2007]: for every classical Boolean oracle
 `A : Set (List Bool)` encoded as the canonical diagonal phase oracle `languagePhaseOracle A`, every
 language in `QMAWithUnitaryOracle (languagePhaseOracle A) enc` lies in `A0PPWithOracle A enc`. -/

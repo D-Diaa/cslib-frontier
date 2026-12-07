@@ -39,8 +39,19 @@ example (n : ℕ) (hn : 1 ≤ n) (b : Bool) :
       fun _ => b := by
     funext x
     exact eval_constCircuit (φ := Signature.Hom.id Unbounded.signature) b x 0
-  rw [hev]
-  exact agreement_parity_const hn b
+  rw [hev, agreement]
+  have hset : {x : BitString n | x ∈ {x | parity n x = true} ↔ x ∈ {x | b = true}} =
+      {x : BitString n | parity n x = b} := by
+    ext x
+    simp only [Set.mem_ofPred_eq]
+    cases parity n x <;> cases b <;> simp
+  rw [hset, Set.ncard_eq_toFinset_card', Set.toFinset_ofPred, parity,
+    card_filter_parityOn_eq ⟨⟨0, hn⟩, mem_univ _⟩ b, Fintype.card_fin,
+    Nat.card_eq_fintype_card, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
+    Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat]
+  have hpow : (2 : ℝ) ^ n = (2 : ℝ) ^ (n - 1) * 2 := by
+    rw [← pow_succ, Nat.sub_add_cancel hn]
+  rw [hpow, ← div_div, div_self (pow_ne_zero (n - 1) two_ne_zero)]
 
 example (n : ℕ) (hn : 1 ≤ n) (b : Bool) :
     correlation {x | parity n x = true}
@@ -50,8 +61,20 @@ example (n : ℕ) (hn : 1 ≤ n) (b : Bool) :
       fun _ => b := by
     funext x
     exact eval_constCircuit (φ := Signature.Hom.id Unbounded.signature) b x 0
-  rw [hev]
-  exact correlation_parity_const hn b
+  rw [correlation_eq_two_mul_agreement_sub_one, hev, agreement]
+  have hset : {x : BitString n | x ∈ {x | parity n x = true} ↔ x ∈ {x | b = true}} =
+      {x : BitString n | parity n x = b} := by
+    ext x
+    simp only [Set.mem_ofPred_eq]
+    cases parity n x <;> cases b <;> simp
+  rw [hset, Set.ncard_eq_toFinset_card', Set.toFinset_ofPred, parity,
+    card_filter_parityOn_eq ⟨⟨0, hn⟩, mem_univ _⟩ b, Fintype.card_fin,
+    Nat.card_eq_fintype_card, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
+    Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat]
+  have hpow : (2 : ℝ) ^ n = (2 : ℝ) ^ (n - 1) * 2 := by
+    rw [← pow_succ, Nat.sub_add_cancel hn]
+  rw [hpow, ← div_div, div_self (pow_ne_zero (n - 1) two_ne_zero)]
+  norm_num
 
 /-! ### Depth-0 dictator correlates with `majority 3` (sharp contrast with parity) -/
 
@@ -62,9 +85,15 @@ example :
       correlation {x | majority 3 x = true} {x | evalBit C x = true} = 1 / 2 := by
   intro C
   have hag : agreement {x | majority 3 x = true} {x | evalBit C x = true} = 3 / 4 := by
-    rw [agreement_eq_card_div]
+    rw [agreement]
+    have hset : {x : BitString 3 | x ∈ {x | majority 3 x = true} ↔ x ∈ {x | evalBit C x = true}} =
+        {x : BitString 3 | evalBit C x = majority 3 x} := by
+      ext x
+      simp only [Set.mem_ofPred_eq]
+      cases majority 3 x <;> cases evalBit C x <;> simp
     have hcard : #{x : BitString 3 | evalBit C x = majority 3 x} = 6 := by decide
-    rw [hcard]
+    rw [hset, Set.ncard_eq_toFinset_card', Set.toFinset_ofPred, hcard, Nat.card_eq_fintype_card,
+      Fintype.card_fun, Fintype.card_bool, Fintype.card_fin]
     norm_num
   refine ⟨hag, ?_⟩
   rw [correlation_eq_two_mul_agreement_sub_one, hag]
@@ -91,8 +120,12 @@ example :
     fin_cases x <;> decide
   have hd : C.depthWith andOrCost ≤ 2 := by decide
   have hag : agreement {x | parity 2 x = true} {x | evalBit C x = true} = 1 := by
-    rw [hev, agreement_eq_expect]
-    simp
+    rw [hev, agreement]
+    have hset : {x : BitString 2 | x ∈ {x | parity 2 x = true} ↔ x ∈ {x | parity 2 x = true}} =
+        Set.univ := by
+      ext x
+      simp
+    rw [hset, Set.ncard_univ, div_self (Nat.cast_ne_zero.mpr Nat.card_pos.ne')]
   refine ⟨hev, hd, hag, ?_⟩
   rw [correlation_eq_two_mul_agreement_sub_one, hag]
   norm_num

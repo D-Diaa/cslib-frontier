@@ -11,7 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.A0PP.Oracle
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.QMA.UnitaryOracle
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.TQBF
-public import CslibFrontier.Computability.Complexity.Classes.PP.Oracle.Space
+import CslibFrontier.Computability.Complexity.Classes.PP.Oracle.Space
 import CslibFrontier.Computability.Complexity.Classes.Oracle.BQP.Counting
 import CslibFrontier.Computability.Complexity.Classes.Oracle.QMA.RealifiedTrace
 import CslibFrontier.Computability.Complexity.Classes.Oracle.QueryBit
@@ -153,6 +153,76 @@ private theorem eval_controlled_ofPerm_ket {m k : ℕ} (σ : Equiv.Perm (Fin k �
         · exact ite_eq_left hy0
       · exact ite_eq_right hagree
 
+private theorem eval_placedGate_one_ket {m k : ℕ} (e : Fin k ↪ Fin m) (x : Fin m → Bool) :
+    (⟨k, 1, e⟩ : PlacedGate m).eval (ket x) = ket x := by
+  ext y
+  rw [PlacedGate.eval_ket_apply, PlacedGate.matrix_apply, Submonoid.coe_one,
+    Matrix.one_apply, ket_apply]
+  by_cases hyx : y = x
+  · subst hyx
+    simp
+  · rw [ite_eq_right hyx]
+    by_cases hagree : ∀ j, (¬∃ i, e i = j) → y j = x j
+    · rw [ite_eq_left hagree]
+      have hne : y ∘ e ≠ x ∘ e := fun h => hyx (funext fun j => by
+        by_cases hj : ∃ i, e i = j
+        · obtain ⟨i, rfl⟩ := hj
+          exact congrFun h i
+        · exact hagree j hj)
+      exact ite_eq_right hne
+    · exact ite_eq_right hagree
+
+private theorem languageUnitaryOracle_eq_one_of_lt_two (A : Set (List Bool)) {k : ℕ} (hk : k < 2) :
+    languageUnitaryOracle A k = 1 := by
+  rw [languageUnitaryOracle_apply]
+  match k, hk with
+  | 0, _ | 1, _ =>
+    exact Subtype.ext (by
+      ext y x'
+      simp only [Submonoid.coe_one, Matrix.one_apply, languageUnitaryPerm, Gate.ofPerm_apply,
+        Equiv.refl_apply]
+      by_cases h : y = x' <;> simp [h])
+
+private theorem languageUnitaryPerm_apply_emb {m a : ℕ} (A : Set (List Bool))
+    {q : UnitaryOracleQueryCode} (hq : q.WellFormed m) (hlen : q.wires.length = a + 2)
+    (x : Fin m → Bool) (e : Fin (a + 2) ↪ Fin m)
+    (he : ∀ i, e i = UnitaryOracleQueryCode.targetEmb hq ((Fin.castOrderIso hlen.symm).toEquiv i)) :
+    let t := q.wires.getD (q.wires.length - 1) 0
+    have ht : t < m := by
+      have hlt : q.wires.length - 1 < q.wires.length := by omega
+      rw [show t = q.wires[q.wires.length - 1] from List.getD_eq_getElem q.wires 0 hlt]
+      exact hq.2.1 _ (List.getElem_mem hlt)
+    let qBits := (q.wires.take (q.wires.length - 1)).map fun w => (List.ofFn x).getD w false
+    let ans := open Classical in (decodeQueryWord qBits).elim false fun w => decide (w ∈ A)
+    e (Fin.last (a + 1)) = ⟨t, ht⟩ ∧
+    languageUnitaryPerm A (a + 2) (x ∘ e) =
+      Function.update (x ∘ e) (Fin.last (a + 1)) (x ⟨t, ht⟩ ^^ ans) := by
+  intro t ht qBits ans
+  have hlast : e (Fin.last (a + 1)) = ⟨t, ht⟩ := by
+    apply Fin.ext
+    have hlt : q.wires.length - 1 < q.wires.length := by omega
+    rw [he, UnitaryOracleQueryCode.targetEmb, wiresToEmb_apply_val]
+    dsimp only [t]
+    rw [List.getD_eq_getElem q.wires 0 hlt]
+    congr 1
+    simp only [RelIso.coe_fn_toEquiv, Fin.castOrderIso_apply, Fin.val_cast, Fin.val_last]
+    omega
+  have hqBits_eq : qBits = List.ofFn (Fin.init (x ∘ e)) := by
+    apply List.ext_getElem
+    · simp only [qBits, List.length_map, List.length_take, List.length_ofFn, hlen]
+      omega
+    · intro i hi₁ hi₂
+      simp only [List.length_ofFn] at hi₂
+      have hiw : i < q.wires.length := by omega
+      have hwi : q.wires[i] < m := hq.2.1 _ (List.getElem_mem hiw)
+      simp only [qBits, List.getElem_map, List.getElem_take, List.getElem_ofFn, Fin.init,
+        Function.comp_apply, List.getD_ofFn_of_lt x hwi false, he]
+      rfl
+  refine ⟨hlast, ?_⟩
+  simp only [languageUnitaryPerm, Equiv.coe_fn_mk, Function.comp_apply, hlast]
+  congr 2
+  rw [languageOracleBit, ← hqBits_eq]
+
 private theorem eval_query_languageUnitaryOracle_ket {m : ℕ} (A : Set (List Bool))
     (q : UnitaryOracleQueryCode) (hq : q.WellFormed m) (x : Fin m → Bool) :
     (q.toPlacedGate (languageUnitaryOracle A) hq).eval (ket x) =
@@ -160,131 +230,40 @@ private theorem eval_query_languageUnitaryOracle_ket {m : ℕ} (A : Set (List Bo
         let t := q.wires.getD (q.wires.length - 1) 0
         have ht : t < m := by
           have hlt : q.wires.length - 1 < q.wires.length := by omega
-          have heq : t = q.wires[q.wires.length - 1] := List.getD_eq_getElem q.wires 0 hlt
-          rw [heq]
+          rw [show t = q.wires[q.wires.length - 1] from List.getD_eq_getElem q.wires 0 hlt]
           exact hq.2.1 _ (List.getElem_mem hlt)
         let qBits := (q.wires.take (q.wires.length - 1)).map fun w => (List.ofFn x).getD w false
         let ans := open Classical in (decodeQueryWord qBits).elim false fun w => decide (w ∈ A)
         Function.update x ⟨t, ht⟩ (x ⟨t, ht⟩ ^^ ans)
       else x) := by
-  have hqBits_eq (a : ℕ) (hlen : q.wires.length = a + 2) :
-      (q.wires.take (q.wires.length - 1)).map (fun w => (List.ofFn x).getD w false) =
-        List.ofFn (Fin.init (x ∘ (UnitaryOracleQueryCode.targetEmb hq ∘
-          (Fin.castOrderIso hlen.symm).toEquiv))) := by
-    apply List.ext_getElem
-    · simp only [List.length_map, List.length_take, List.length_ofFn, hlen]; omega
-    · intro i hi₁ hi₂
-      simp only [List.length_ofFn] at hi₂
-      have hiw : i < q.wires.length := by omega
-      have hwi : q.wires[i] < m := hq.2.1 _ (List.getElem_mem hiw)
-      simp only [List.getElem_map, List.getElem_take, List.getElem_ofFn, Fin.init,
-        Function.comp_apply, List.getD_ofFn_of_lt x hwi false]
-      rfl
-  have hlast_eq (a : ℕ) (hlen : q.wires.length = a + 2) :
-      q.wires.getD (q.wires.length - 1) 0 =
-        (UnitaryOracleQueryCode.targetEmb hq
-          ((Fin.castOrderIso hlen.symm).toEquiv (Fin.last (a + 1)))).val := by
-    have hlt : q.wires.length - 1 < q.wires.length := by omega
-    rw [List.getD_eq_getElem q.wires 0 hlt]
-    simp only [UnitaryOracleQueryCode.targetEmb, wiresToEmb_apply_val]
-    congr 1
-    simp only [RelIso.coe_fn_toEquiv, Fin.castOrderIso_apply, Fin.val_cast, Fin.val_last]
-    omega
-  have hperm_action (a : ℕ) (hlen : q.wires.length = a + 2)
-      (e : Fin (a + 2) ↪ Fin m) (he : ∀ i, e i = UnitaryOracleQueryCode.targetEmb hq
-        ((Fin.castOrderIso hlen.symm).toEquiv i)) :
-      let t := q.wires.getD (q.wires.length - 1) 0
-      have ht : t < m := by
-        have hlt : q.wires.length - 1 < q.wires.length := by omega
-        rw [show t = q.wires[q.wires.length - 1] from List.getD_eq_getElem q.wires 0 hlt]
-        exact hq.2.1 _ (List.getElem_mem hlt)
-      let qBits := (q.wires.take (q.wires.length - 1)).map fun w => (List.ofFn x).getD w false
-      let ans := open Classical in (decodeQueryWord qBits).elim false fun w => decide (w ∈ A)
-      languageUnitaryPerm A (a + 2) (x ∘ e) =
-        Function.update (x ∘ e) (Fin.last (a + 1)) (x ⟨t, ht⟩ ^^ ans) := by
-    intro t ht qBits ans
-    have hlast : e (Fin.last (a + 1)) = ⟨t, ht⟩ := by
-      apply Fin.ext
-      rw [he, ← hlast_eq a hlen]
-    have hcomp : x ∘ e = x ∘ (UnitaryOracleQueryCode.targetEmb hq ∘
-        (Fin.castOrderIso hlen.symm).toEquiv) := by
-      funext i; exact congrArg x (he i)
-    simp only [languageUnitaryPerm, Equiv.coe_fn_mk, Function.comp_apply, hlast]
-    congr 2
-    rw [hcomp, languageOracleBit, ← hqBits_eq a hlen]
-  have hshort (h : q.wires.length < 2) :
-      languageUnitaryOracle A q.wires.length = 1 := by
-    rw [languageUnitaryOracle_apply]
-    match hk : q.wires.length, h with
-    | 0, _ =>
-      exact Subtype.ext (by
-        ext y x'
-        simp only [Submonoid.coe_one, Matrix.one_apply, languageUnitaryPerm, Gate.ofPerm_apply,
-          Equiv.refl_apply]
-        by_cases h : y = x' <;> simp [h])
-    | 1, _ =>
-      exact Subtype.ext (by
-        ext y x'
-        simp only [Submonoid.coe_one, Matrix.one_apply, languageUnitaryPerm, Gate.ofPerm_apply,
-          Equiv.refl_apply]
-        by_cases h : y = x' <;> simp [h])
   rcases q with ⟨inv, ctrl, wires⟩
   cases ctrl with
   | none =>
     simp only [UnitaryOracleQueryCode.toPlacedGate, Option.elim_none, and_true]
     rw [languageUnitaryOracle_inv, Bool.cond_self]
     by_cases hlen : 2 ≤ wires.length
-    · rw [dite_eq_left hlen]
-      obtain ⟨a, ha⟩ : ∃ a, wires.length = a + 2 := ⟨wires.length - 2, by omega⟩
-      rw [languageUnitaryOracle_apply, PlacedGate.eval_ofPerm_ket]
+    · rw [dite_eq_left hlen, languageUnitaryOracle_apply, PlacedGate.eval_ofPerm_ket]
       congr 1
-      have hgen : ∀ (k : ℕ) (hk : k = a + 2) (e : Fin k ↪ Fin m)
-          (he : ∀ i : Fin (a + 2), e (Fin.cast hk.symm i) =
-            UnitaryOracleQueryCode.targetEmb hq ((Fin.castOrderIso ha.symm).toEquiv i)),
+      obtain ⟨a, ha⟩ : ∃ a, wires.length = a + 2 := ⟨wires.length - 2, by omega⟩
+      let t := wires.getD (wires.length - 1) 0
+      have ht : t < m := by
+        have hlt : wires.length - 1 < wires.length := by omega
+        rw [show t = wires[wires.length - 1] from List.getD_eq_getElem wires 0 hlt]
+        exact hq.2.1 _ (List.getElem_mem hlt)
+      let qBits := (wires.take (wires.length - 1)).map fun w => (List.ofFn x).getD w false
+      let ans := open Classical in (decodeQueryWord qBits).elim false fun w => decide (w ∈ A)
+      have hgen : ∀ (k : ℕ) (hk : k = a + 2) (e : Fin k ↪ Fin m),
+          (∀ i : Fin (a + 2), e (Fin.cast hk.symm i) =
+            UnitaryOracleQueryCode.targetEmb hq ((Fin.castOrderIso ha.symm).toEquiv i)) →
           (splitEquiv e).symm (languageUnitaryPerm A k (x ∘ e), (splitEquiv e x).2) =
-            Function.update x ⟨wires.getD (wires.length - 1) 0, by
-              have hlt : wires.length - 1 < wires.length := by omega
-              rw [List.getD_eq_getElem wires 0 hlt]
-              exact hq.2.1 _ (List.getElem_mem hlt)⟩
-              (x ⟨wires.getD (wires.length - 1) 0, by
-                have hlt : wires.length - 1 < wires.length := by omega
-                rw [List.getD_eq_getElem wires 0 hlt]
-                exact hq.2.1 _ (List.getElem_mem hlt)⟩ ^^
-                open Classical in
-                (decodeQueryWord ((wires.take (wires.length - 1)).map
-                  fun w => (List.ofFn x).getD w false)).elim false fun w => decide (w ∈ A)) := by
+            Function.update x ⟨t, ht⟩ (x ⟨t, ht⟩ ^^ ans) := by
         intro k hk e he
         subst hk
-        have he' : ∀ i : Fin (a + 2), e i =
-            UnitaryOracleQueryCode.targetEmb hq ((Fin.castOrderIso ha.symm).toEquiv i) :=
-          fun i => he i
-        have hpa := hperm_action a ha e he'
-        dsimp only at hpa
-        rw [hpa, splitEquiv_symm_update]
-        have hlast : e (Fin.last (a + 1)) = ⟨wires.getD (wires.length - 1) 0, by
-            have hlt : wires.length - 1 < wires.length := by omega
-            rw [List.getD_eq_getElem wires 0 hlt]
-            exact hq.2.1 _ (List.getElem_mem hlt)⟩ := by
-          apply Fin.ext
-          rw [he' (Fin.last (a + 1)), ← hlast_eq a ha]
-        rw [hlast]
+        obtain ⟨hlast, hpa⟩ := languageUnitaryPerm_apply_emb A hq ha x e he
+        rw [hpa, splitEquiv_symm_update, hlast]
       exact hgen wires.length ha (UnitaryOracleQueryCode.targetEmb hq) fun _ => rfl
-    · rw [dite_eq_right hlen, hshort (not_le.mp hlen)]
-      ext y
-      rw [PlacedGate.eval_ket_apply, PlacedGate.matrix_apply, Submonoid.coe_one,
-        Matrix.one_apply, ket_apply]
-      by_cases hyx : y = x
-      · subst hyx; simp
-      · rw [ite_eq_right hyx]
-        by_cases hagree : ∀ j, (¬∃ i, UnitaryOracleQueryCode.targetEmb hq i = j) → y j = x j
-        · rw [ite_eq_left hagree]
-          have hne : y ∘ UnitaryOracleQueryCode.targetEmb hq ≠
-              x ∘ UnitaryOracleQueryCode.targetEmb hq := fun h => hyx (funext fun j => by
-            by_cases hj : ∃ i, UnitaryOracleQueryCode.targetEmb hq i = j
-            · obtain ⟨i, rfl⟩ := hj; exact congrFun h i
-            · exact hagree j hj)
-          exact ite_eq_right hne
-        · exact ite_eq_right hagree
+    · rw [dite_eq_right hlen, languageUnitaryOracle_eq_one_of_lt_two A (not_le.mp hlen)]
+      exact eval_placedGate_one_ket _ x
   | some c =>
     have hcm : c < m := (hq.2.2 c rfl).1
     have hget_c : (List.ofFn x).getD c false = x ⟨c, hcm⟩ := List.getD_ofFn_of_lt x hcm false
@@ -298,88 +277,44 @@ private theorem eval_query_languageUnitaryOracle_ket {m : ℕ} (A : Set (List Bo
       · rw [ite_eq_left hxc, dite_eq_left ⟨hlen, hxc⟩]
         congr 1
         obtain ⟨a, ha⟩ : ∃ a, wires.length = a + 2 := ⟨wires.length - 2, by omega⟩
-        have hgen : ∀ (k : ℕ) (hk : k = a + 2) (e : Fin (k + 1) ↪ Fin m)
-            (he0' : e 0 = ⟨c, hcm⟩)
-            (he : ∀ i : Fin (a + 2), e (Fin.cast hk.symm i).succ =
-              UnitaryOracleQueryCode.targetEmb hq ((Fin.castOrderIso ha.symm).toEquiv i)),
+        let t := wires.getD (wires.length - 1) 0
+        have ht : t < m := by
+          have hlt : wires.length - 1 < wires.length := by omega
+          rw [show t = wires[wires.length - 1] from List.getD_eq_getElem wires 0 hlt]
+          exact hq.2.1 _ (List.getElem_mem hlt)
+        let qBits := (wires.take (wires.length - 1)).map fun w => (List.ofFn x).getD w false
+        let ans := open Classical in (decodeQueryWord qBits).elim false fun w => decide (w ∈ A)
+        have hgen : ∀ (k : ℕ) (hk : k = a + 2) (e : Fin (k + 1) ↪ Fin m),
+            e 0 = ⟨c, hcm⟩ →
+            (∀ i : Fin (a + 2), e (Fin.cast hk.symm i).succ =
+              UnitaryOracleQueryCode.targetEmb hq ((Fin.castOrderIso ha.symm).toEquiv i)) →
             (splitEquiv e).symm (Fin.cons true (languageUnitaryPerm A k (Fin.tail (x ∘ e))),
               (splitEquiv e x).2) =
-            Function.update x ⟨wires.getD (wires.length - 1) 0, by
-              have hlt : wires.length - 1 < wires.length := by omega
-              rw [List.getD_eq_getElem wires 0 hlt]
-              exact hq.2.1 _ (List.getElem_mem hlt)⟩
-              (x ⟨wires.getD (wires.length - 1) 0, by
-                have hlt : wires.length - 1 < wires.length := by omega
-                rw [List.getD_eq_getElem wires 0 hlt]
-                exact hq.2.1 _ (List.getElem_mem hlt)⟩ ^^
-                open Classical in
-                (decodeQueryWord ((wires.take (wires.length - 1)).map
-                  fun w => (List.ofFn x).getD w false)).elim false fun w => decide (w ∈ A)) := by
+              Function.update x ⟨t, ht⟩ (x ⟨t, ht⟩ ^^ ans) := by
           intro k hk e he0' he
           subst hk
-          have he' : ∀ i : Fin (a + 2), e i.succ =
-              UnitaryOracleQueryCode.targetEmb hq ((Fin.castOrderIso ha.symm).toEquiv i) :=
-            fun i => he i
           let eTail : Fin (a + 2) ↪ Fin m :=
             ⟨fun i => e i.succ, fun _ _ hij => Fin.succ_injective _ (e.injective hij)⟩
-          have htail_eq : Fin.tail (x ∘ e) = x ∘ eTail := rfl
-          have hpa := hperm_action a ha eTail he'
-          dsimp only at hpa
-          rw [htail_eq, hpa]
-          have hcons : Fin.cons true
-              (Function.update (x ∘ eTail) (Fin.last (a + 1))
-                (x ⟨wires.getD (wires.length - 1) 0, by
-                  have hlt : wires.length - 1 < wires.length := by omega
-                  rw [List.getD_eq_getElem wires 0 hlt]
-                  exact hq.2.1 _ (List.getElem_mem hlt)⟩ ^^
-                  open Classical in
-                  (decodeQueryWord ((wires.take (wires.length - 1)).map
-                    fun w => (List.ofFn x).getD w false)).elim false fun w => decide (w ∈ A))) =
-              Function.update (x ∘ e) (Fin.last (a + 1)).succ
-                (x ⟨wires.getD (wires.length - 1) 0, by
-                  have hlt : wires.length - 1 < wires.length := by omega
-                  rw [List.getD_eq_getElem wires 0 hlt]
-                  exact hq.2.1 _ (List.getElem_mem hlt)⟩ ^^
-                  open Classical in
-                  (decodeQueryWord ((wires.take (wires.length - 1)).map
-                    fun w => (List.ofFn x).getD w false)).elim false fun w => decide (w ∈ A)) := by
+          obtain ⟨hlast, hpa⟩ := languageUnitaryPerm_apply_emb A hq ha x eTail he
+          have hcons : Fin.cons true (languageUnitaryPerm A (a + 2) (Fin.tail (x ∘ e))) =
+              Function.update (x ∘ e) (Fin.last (a + 1)).succ (x ⟨t, ht⟩ ^^ ans) := by
+            have htail : Fin.tail (x ∘ e) = x ∘ eTail := rfl
+            rw [htail, hpa]
             funext i
-            refine Fin.cases ?_ (fun j => ?_) i
-            · simp [he0', hxc]
-            · by_cases hj : j = Fin.last (a + 1)
-              · subst hj; simp
-              · have hsne : j.succ ≠ (Fin.last (a + 1)).succ := fun h => hj (Fin.succ_injective _ h)
-                rw [Fin.cons_succ, Function.update_of_ne hj, Function.update_of_ne hsne]
-                rfl
+            refine Fin.cases (by simp [he0', hxc]) (fun j => ?_) i
+            by_cases hj : j = Fin.last (a + 1)
+            · subst hj
+              rw [Fin.cons_succ, Function.update_self, Function.update_self]
+            · have hsne : j.succ ≠ (Fin.last (a + 1)).succ := fun h => hj (Fin.succ_injective _ h)
+              rw [Fin.cons_succ, Function.update_of_ne hj, Function.update_of_ne hsne]
+              rfl
           rw [hcons, splitEquiv_symm_update]
-          have hlast : e (Fin.last (a + 1)).succ = ⟨wires.getD (wires.length - 1) 0, by
-              have hlt : wires.length - 1 < wires.length := by omega
-              rw [List.getD_eq_getElem wires 0 hlt]
-              exact hq.2.1 _ (List.getElem_mem hlt)⟩ := by
-            apply Fin.ext
-            rw [he' (Fin.last (a + 1)), ← hlast_eq a ha]
-          rw [hlast]
+          exact congrArg (fun idx => Function.update x idx _) hlast
         exact hgen wires.length ha (UnitaryOracleQueryCode.controlledEmb hq rfl) he0 fun _ => rfl
-      · have hnot : ¬(2 ≤ wires.length ∧ x ⟨c, hcm⟩ = true) := fun h => hxc h.2
-        rw [ite_eq_right hxc, dite_eq_right hnot]
-    · have hnot : ¬(2 ≤ wires.length ∧ x ⟨c, hcm⟩ = true) := fun h => hlen h.1
-      rw [dite_eq_right hnot, hshort (not_le.mp hlen), Gate.controlledGate_one]
-      ext y
-      rw [PlacedGate.eval_ket_apply, PlacedGate.matrix_apply, Submonoid.coe_one,
-        Matrix.one_apply, ket_apply]
-      by_cases hyx : y = x
-      · subst hyx; simp
-      · rw [ite_eq_right hyx]
-        by_cases hagree : ∀ j,
-            (¬∃ i, UnitaryOracleQueryCode.controlledEmb hq rfl i = j) → y j = x j
-        · rw [ite_eq_left hagree]
-          have hne : y ∘ UnitaryOracleQueryCode.controlledEmb hq rfl ≠
-              x ∘ UnitaryOracleQueryCode.controlledEmb hq rfl := fun h => hyx (funext fun j => by
-            by_cases hj : ∃ i, UnitaryOracleQueryCode.controlledEmb hq rfl i = j
-            · obtain ⟨i, rfl⟩ := hj; exact congrFun h i
-            · exact hagree j hj)
-          exact ite_eq_right hne
-        · exact ite_eq_right hagree
+      · rw [ite_eq_right hxc, dite_eq_right fun h => hxc h.2]
+    · rw [dite_eq_right fun h => hlen h.1,
+        languageUnitaryOracle_eq_one_of_lt_two A (not_le.mp hlen), Gate.controlledGate_one]
+      exact eval_placedGate_one_ket _ x
 
 private theorem eval_query_languageUnitaryOracle_monomial (A : Set (List Bool)) {k : ℕ}
     (q : UnitaryOracleQueryCode) (hq : q.WellFormed k) (x : Fin k → Bool) :
@@ -481,6 +416,36 @@ private theorem length_uQueryProg_le (q : UnitaryOracleQueryCode) (s : List Bool
     obtain rfl := OracleComp.eq_of_mem_supportWith_pure hres
     exact le_rfl
 
+private theorem computableInPolyTime_uQueryUpdate :
+    ComputableInPolyTime
+      (fun pa : (UnitaryOracleQueryCode × List Bool) × Bool =>
+        let t := pa.1.1.wires.getD (pa.1.1.wires.length - 1) 0
+        (if t < pa.1.2.length then
+          pa.1.2.take t ++ (pa.1.2.getD t false ^^ pa.2) :: pa.1.2.drop (t + 1)
+        else pa.1.2, false))
+      (encProd (encProd encUnitaryOracleQueryCode encBits) encBool) (encProd encBits encBool) := by
+  open scoped UnitaryOracleQueryCode in
+  have hp0 := ComputableInPolyTime.fst (encProd encUnitaryOracleQueryCode encBits) encBool
+  have hans := ComputableInPolyTime.snd (encProd encUnitaryOracleQueryCode encBits) encBool
+  have hs0 : ComputableInPolyTime (fun pa : (UnitaryOracleQueryCode × List Bool) × Bool => pa.1.2)
+      (encProd (encProd encUnitaryOracleQueryCode encBits) encBool) encBits := by fun_prop
+  have ht0 : ComputableInPolyTime
+      (fun pa : (UnitaryOracleQueryCode × List Bool) × Bool =>
+        pa.1.1.wires.getD (pa.1.1.wires.length - 1) 0)
+      (encProd (encProd encUnitaryOracleQueryCode encBits) encBool) encUnary := by fun_prop
+  have hin := ComputableInPolyTime.unary_lt.comp
+    (ht0.prod (ComputableInPolyTime.length_bits.comp hs0))
+  have hbit := ComputableInPolyTime.bitsGetDWithInput hs0 ht0 false
+  have htk := ComputableInPolyTime.bitsTakeWithInput hs0 ht0
+  have hdr := ComputableInPolyTime.bitsDropWithInput hs0
+    (ComputableInPolyTime.unary_add.comp (ht0.prod (.const 1)))
+  have hnewS := ComputableInPolyTime.ite_decide hin
+    (ComputableInPolyTime.bitsAppend htk
+      (ComputableInPolyTime.bitsCons
+        (ComputableInPolyTime.bool_xor.comp (hbit.prod hans)) hdr))
+    hs0
+  exact hnewS.prod (.const false)
+
 private theorem isOraclePPTOn_uQueryProg :
     IsOraclePPTOn (encProd encUnitaryOracleQueryCode encBits) (encProd encBits encBool)
       (fun p => OracleComp.interpret ProbOracleComp.query (uQueryProg p)) := by
@@ -515,18 +480,9 @@ private theorem isOraclePPTOn_uQueryProg :
   have hp : ComputableInPolyTime (id : UnitaryOracleQueryCode × List Bool → _)
       (encProd encUnitaryOracleQueryCode encBits) (encProd encUnitaryOracleQueryCode encBits) :=
     ComputableInPolyTime.id'
-  have hq := hp.fst'
   have hs := hp.snd'
-  have hwires : ComputableInPolyTime (fun p : UnitaryOracleQueryCode × List Bool => p.1.wires)
-      (encProd encUnitaryOracleQueryCode encBits) (encList encUnary) := by fun_prop
   have hctrl : ComputableInPolyTime (fun p : UnitaryOracleQueryCode × List Bool => p.1.ctrl)
       (encProd encUnitaryOracleQueryCode encBits) (encOption encUnary) := by fun_prop
-  have hlenM1 : ComputableInPolyTime
-      (fun p : UnitaryOracleQueryCode × List Bool => p.1.wires.length - 1)
-      (encProd encUnitaryOracleQueryCode encBits) encUnary := by fun_prop
-  have ht : ComputableInPolyTime
-      (fun p : UnitaryOracleQueryCode × List Bool => p.1.wires.getD (p.1.wires.length - 1) 0)
-      (encProd encUnitaryOracleQueryCode encBits) encUnary := by fun_prop
   have hqBits : ComputableInPolyTime
       (fun p : UnitaryOracleQueryCode × List Bool =>
         (p.1.wires.take (p.1.wires.length - 1)).map fun w => p.2.getD w false)
@@ -554,32 +510,9 @@ private theorem isOraclePPTOn_uQueryProg :
       (encProd encUnitaryOracleQueryCode encBits) encBool :=
     ComputableInPolyTime.bool_and' (ComputableInPolyTime.bool_and' hge2 hctrlBit)
       (ComputableInPolyTime.optionIsSome hdecQ)
-  have hupd : ComputableInPolyTime
-      (fun pa : (UnitaryOracleQueryCode × List Bool) × Bool =>
-        let t := pa.1.1.wires.getD (pa.1.1.wires.length - 1) 0
-        (if t < pa.1.2.length then
-          pa.1.2.take t ++ (pa.1.2.getD t false ^^ pa.2) :: pa.1.2.drop (t + 1)
-        else pa.1.2, false))
-      (encProd (encProd encUnitaryOracleQueryCode encBits) encBool) (encProd encBits encBool) := by
-    have hp0 := ComputableInPolyTime.fst (encProd encUnitaryOracleQueryCode encBits) encBool
-    have hans := ComputableInPolyTime.snd (encProd encUnitaryOracleQueryCode encBits) encBool
-    have hs0 := hs.comp hp0
-    have ht0 := ht.comp hp0
-    have hin := ComputableInPolyTime.unary_lt.comp
-      (ht0.prod (ComputableInPolyTime.length_bits.comp hs0))
-    have hbit := ComputableInPolyTime.bitsGetDWithInput hs0 ht0 false
-    have htk := ComputableInPolyTime.bitsTakeWithInput hs0 ht0
-    have hdr := ComputableInPolyTime.bitsDropWithInput hs0
-      (ComputableInPolyTime.unary_add.comp (ht0.prod (.const 1)))
-    have hnewS := ComputableInPolyTime.ite_decide hin
-      (ComputableInPolyTime.bitsAppend htk
-        (ComputableInPolyTime.bitsCons
-          (ComputableInPolyTime.bool_xor.comp (hbit.prod hans)) hdr))
-      hs0
-    exact hnewS.prod (.const false)
   simp only [hstep_eq]
   refine IsOraclePPTOn.cond hcond ?_ (hs.prod (.const false)).isOraclePPTOn
-  exact (isOraclePPTOn_queryBit hreq).map_with hupd
+  exact (isOraclePPTOn_queryBit hreq).map_with computableInPolyTime_uQueryUpdate
 
 /-! ### `QMA^{U_A} ⊆ A₀PP^A ⊆ PP^A`, `PSPACE` containment, and `TQBF` collapse -/
 
