@@ -1249,6 +1249,7 @@ public import CslibFrontier.DataStructure.FenwickTree.Lowbit
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.MultivariateCoefficients
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Prices.BitLaw
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Acyclic
+public import CslibFrontier.Probability.KWiseIndependent.SaltSearch
 public import CslibFrontier.Computability.Complexity.Classes.BQP.Sampling.Seeded
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Exponential
 public import CslibFrontier.Crypto.Protocols.OT.Tetrahedral
