@@ -42,7 +42,7 @@ standard Anderson–Dawar symmetry definition `C.IsSymmetric` (`∀ π, ∃ φ, 
 Combining this invariance theorem with `exists_altSupport_of_index_lt_choose` from
 `SupportTheorem.lean` yields `eval_eq_of_size_lt_choose`: no symmetric threshold circuit
 (`C.IsSymmetric`) of size strictly less than `Nat.choose n (k + 1)` can separate two structures
-that are equivalent in the infinite `w`-pebble bijective game (`2 * k ≤ w`, `13 ≤ n`,
+that are equivalent in the infinite `w`-pebble bijective game (`2 * k ≤ w`,
 `13 * (k + 1) ≤ n`).
 
 ## Main results
@@ -54,7 +54,7 @@ that are equivalent in the infinite `w`-pebble bijective game (`2 * k ≤ w`, `1
   the infinite `w`-pebble bijective game (`2 * k ≤ w`, `2 * k + 3 ≤ n`).
 * `Cslib.Circuits.Boolean.SymmetricCircuit.eval_eq_of_size_lt_choose`: symmetric circuits
   (`C.IsSymmetric`) of size `< Nat.choose n (k + 1)` cannot distinguish structures equivalent in
-  the infinite `w`-pebble bijective game (`2 * k ≤ w`, `13 ≤ n`, `13 * (k + 1) ≤ n`).
+  the infinite `w`-pebble bijective game (`2 * k ≤ w`, `13 * (k + 1) ≤ n`).
 -/
 
 public section

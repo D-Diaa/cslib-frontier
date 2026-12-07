@@ -12,9 +12,8 @@ public import CslibFrontier.Computability.QueryComplexity.Quantum.SpectralAdvers
 public import CslibFrontier.Foundations.Data.BitString.Threshold
 import CslibFrontier.Foundations.Data.BitString.Weight
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.EuclideanOpNorm
-import Mathlib.Analysis.Calculus.Deriv.Pow
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
+import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -62,54 +61,6 @@ open Finset Function Matrix Cslib.BitString
 open scoped RealInnerProductSpace
 
 section Helpers
-
-private theorem integral_pow_zero_one (r : ℕ) :
-    ∫ s in (0 : ℝ)..1, s ^ r = 1 / ((r : ℝ) + 1) := by
-  have h1 := intervalIntegral.integral_eq_sub_of_hasDerivAt
-    (f := fun t : ℝ => t ^ (r + 1)) (f' := fun t : ℝ => ((r + 1 : ℕ) : ℝ) * t ^ r)
-    (fun s _ => by simpa [Nat.add_sub_cancel] using hasDerivAt_pow (r + 1) s)
-    (Continuous.intervalIntegrable (by fun_prop) 0 1)
-  rw [intervalIntegral.integral_const_mul, one_pow, zero_pow (Nat.succ_ne_zero r), sub_zero,
-    Nat.cast_add, Nat.cast_one] at h1
-  exact eq_div_of_mul_eq (by positivity) (by linarith)
-
-private theorem integral_finset_sum_cont {ι : Type*} (s : Finset ι)
-    (f : ι → ℝ → ℝ) (hf : ∀ i ∈ s, Continuous (f i)) :
-    (∫ t in (0 : ℝ)..1, ∑ i ∈ s, f i t) = ∑ i ∈ s, ∫ t in (0 : ℝ)..1, f i t := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp
-  | insert a t hat ih =>
-    have hfa := hf a (mem_insert_self a t)
-    have hft : Continuous (fun x => ∑ i ∈ t, f i x) := by
-      have : ∀ i ∈ t, Continuous (f i) := fun i hi => hf i (mem_insert_of_mem hi)
-      fun_prop
-    simp only [Finset.sum_insert hat]
-    rw [intervalIntegral.integral_add (hfa.intervalIntegrable 0 1) (hft.intervalIntegrable 0 1),
-      ih fun i hi => hf i (mem_insert_of_mem hi)]
-
-/-- Row-column masking does not increase Euclidean operator norm. -/
-private theorem opNorm_mask_le {κ : Type*} [Fintype κ] [DecidableEq κ]
-    (p q : κ → Prop) [DecidablePred p] [DecidablePred q] (A : Matrix κ κ ℝ) :
-    ‖Matrix.toEuclideanCLM (𝕜 := ℝ) (Matrix.of fun x y => if p x ∧ q y then A x y else 0)‖ ≤
-      ‖Matrix.toEuclideanCLM (𝕜 := ℝ) A‖ := by
-  refine Matrix.opNorm_toEuclideanCLM_le_of_inner _ (norm_nonneg _) fun u v hu hv => ?_
-  let u' : EuclideanSpace ℝ κ := WithLp.toLp 2 fun x => if p x then u.ofLp x else 0
-  let v' : EuclideanSpace ℝ κ := WithLp.toLp 2 fun y => if q y then v.ofLp y else 0
-  have hu' : ‖u'‖ ≤ 1 := by
-    rw [EuclideanSpace.norm_le_one_iff_sum_sq_le_one] at hu ⊢
-    exact (Finset.sum_le_sum fun x _ => by by_cases hx : p x <;> simp [u', hx, sq_nonneg]).trans hu
-  have hv' : ‖v'‖ ≤ 1 := by
-    rw [EuclideanSpace.norm_le_one_iff_sum_sq_le_one] at hv ⊢
-    exact (Finset.sum_le_sum fun y _ => by by_cases hy : q y <;> simp [v', hy, sq_nonneg]).trans hv
-  have heq : inner ℝ u (Matrix.toEuclideanCLM (𝕜 := ℝ)
-        (Matrix.of fun x y => if p x ∧ q y then A x y else 0) v) =
-      inner ℝ u' (Matrix.toEuclideanCLM (𝕜 := ℝ) A v') := by
-    simp only [Matrix.inner_toEuclideanCLM, dotProduct, Matrix.mulVec, Matrix.of_apply, mul_sum,
-      u', v']
-    exact Finset.sum_congr rfl fun x _ => Finset.sum_congr rfl fun y _ => by
-      by_cases hx : p x <;> by_cases hy : q y <;> simp [hx, hy]
-  rw [heq]; exact (le_abs_self _).trans (Matrix.abs_inner_toEuclideanCLM_le_opNorm A hu' hv')
 
 private theorem norm_uniform_indicator_le_one {κ : Type*} [Fintype κ] [DecidableEq κ]
     (S : Finset κ) (hS : S.Nonempty) :
@@ -201,8 +152,13 @@ private theorem integral_weighted_pow_le {n : ℕ} (S : Finset (BitString n))
     (hratio : ∀ z ∈ S, (wFn z : ℝ) / ((eFn z : ℝ) + 1) ≤ B) :
     (∫ s in (0 : ℝ)..1, ∑ z ∈ S, v.ofLp z ^ 2 * (wFn z : ℝ) * (2 * s ^ (2 * eFn z + 1))) ≤ B := by
   have hpow2 (r : ℕ) : ∫ s in (0 : ℝ)..1, (2 : ℝ) * s ^ (2 * r + 1) = 1 / ((r : ℝ) + 1) := by
-    rw [intervalIntegral.integral_const_mul, integral_pow_zero_one]; push_cast; field_simp; ring
-  rw [integral_finset_sum_cont S _ fun z _ => by fun_prop]
+    rw [intervalIntegral.integral_const_mul, integral_pow, one_pow, zero_pow (Nat.succ_ne_zero _),
+      sub_zero]
+    push_cast
+    field_simp
+    ring
+  rw [intervalIntegral.integral_finsetSum fun z _ =>
+    (by fun_prop : Continuous _).intervalIntegrable 0 1]
   calc ∑ z ∈ S, ∫ s in (0 : ℝ)..1, v.ofLp z ^ 2 * (wFn z : ℝ) * (2 * s ^ (2 * eFn z + 1))
       = ∑ z ∈ S, v.ofLp z ^ 2 * ((wFn z : ℝ) / ((eFn z : ℝ) + 1)) :=
         Finset.sum_congr rfl fun z _ => by rw [intervalIntegral.integral_const_mul, hpow2]; ring
@@ -416,7 +372,8 @@ private theorem threshold_tensorKernel_le {n k : ℕ}
         by_cases hx : x i = true <;> by_cases hy : y i = false <;>
           simp [Mi, Matrix.hadamard_apply, diffMatrix_apply, hx, hy]
       rw [heq]
-      exact (opNorm_mask_le _ _ _).trans (norm_toEuclideanCLM_hadamard_le_maxDiffNorm M i)
+      exact (Matrix.opNorm_toEuclideanCLM_mask_le _ _ _).trans
+        (norm_toEuclideanCLM_hadamard_le_maxDiffNorm M i)
     have hamgm := sqrt_mul_le_weighted_amgm hlam
       (a := ∑ x, px i ω x ^ 2) (b := ∑ y, qy i ω y ^ 2)
       (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Finset.sum_nonneg fun _ _ => sq_nonneg _)
@@ -459,11 +416,13 @@ private theorem integral_threshold_tensorKernel_lhs {n k : ℕ}
         a.ofLp x * M x y * b.ofLp y * (2 * (dFn x y : ℝ) * s ^ (2 * dFn x y - 1))) =
       inner ℝ a (Matrix.toEuclideanCLM (𝕜 := ℝ) M b) := by
   intro U V dFn
-  rw [integral_finset_sum_cont U _ fun x _ => by fun_prop]
+  rw [intervalIntegral.integral_finsetSum fun x _ =>
+    (by fun_prop : Continuous _).intervalIntegrable 0 1]
   have hinner : ∀ x ∈ U, (∫ s in (0 : ℝ)..1, ∑ y ∈ V, a.ofLp x * M x y * b.ofLp y *
       (2 * (dFn x y : ℝ) * s ^ (2 * dFn x y - 1))) = ∑ y ∈ V, a.ofLp x * (M x y * b.ofLp y) := by
     intro x hx
-    rw [integral_finset_sum_cont V _ fun y _ => by fun_prop]
+    rw [intervalIntegral.integral_finsetSum fun y _ =>
+      (by fun_prop : Continuous _).intervalIntegrable 0 1]
     refine Finset.sum_congr rfl fun y hy => ?_
     have hxU : k ≤ weight x := threshold_eq_true_iff.1 (mem_filter.1 hx).2
     have hyV : weight y < k := by
@@ -479,7 +438,7 @@ private theorem integral_threshold_tensorKernel_lhs {n k : ℕ}
       congr 1
       funext s
       ring
-    rw [hterm, integral_pow_zero_one]
+    rw [hterm, integral_pow, one_pow, zero_pow (Nat.succ_ne_zero _), sub_zero]
     have hd_cast : ((2 * dFn x y - 1 : ℕ) : ℝ) + 1 = 2 * (dFn x y : ℝ) := by
       have : 2 * dFn x y - 1 + 1 = 2 * dFn x y := by
         dsimp only [dFn] at hd1 ⊢
@@ -689,7 +648,8 @@ private theorem generalAdversary_threshold_le {n k : ℕ} (hk1 : 1 ≤ k) (hkn :
       ext x y
       by_cases h : f x = true ∧ f y = false <;> simp [M, Matrix.hadamard_apply, h]
     rw [heq]
-    exact (opNorm_mask_le _ _ _).trans (norm_toEuclideanCLM_hadamard_le_maxDiffNorm Γ i)
+    exact (Matrix.opNorm_toEuclideanCLM_mask_le _ _ _).trans
+      (norm_toEuclideanCLM_hadamard_le_maxDiffNorm Γ i)
   exact hΓ_le_M.trans ((opNorm_le_sqrt_mul_maxDiffNorm_of_threshold hk1 hkn M hsupp).trans
     (mul_le_mul_of_nonneg_left hmd (Real.sqrt_nonneg _)))
 

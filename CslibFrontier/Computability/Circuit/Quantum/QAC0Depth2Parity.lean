@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Circuit.Quantum.Basic
 public import CslibFrontier.Foundations.Data.BitString.Parity
+import CslibFrontier.Computability.Circuit.Quantum.Parallel
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -86,11 +87,6 @@ namespace Cslib.Quantum
 open Matrix Finset
 
 /-! ### 1. Multi-qubit `CZ` gates, single-qubit layers, and depth-2 `QAC⁰` circuits -/
-
-private def wire1 {N : ℕ} (q : Fin N) : Fin 1 ↪ Fin N :=
-  ⟨fun _ => q, fun a b _ => Subsingleton.elim a b⟩
-
-@[simp] private lemma wire1_apply {N : ℕ} (q : Fin N) (i : Fin 1) : wire1 q i = q := rfl
 
 private lemma star_mul_self_eq_norm_sq (z : ℂ) : star z * z = ((‖z‖ : ℂ) ^ 2) := by
   rw [RCLike.star_def, mul_comm, Complex.mul_conj, Complex.normSq_eq_norm_sq, Complex.ofReal_pow]

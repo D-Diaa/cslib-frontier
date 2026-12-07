@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Quantum.Basic
+public import CslibFrontier.Computability.Circuit.Quantum.Parallel
 public import CslibFrontier.Computability.Circuit.Quantum.PhaseGates
 public import CslibFrontier.Computability.Circuit.Quantum.GottesmanKnill.Tableau
 public import CslibFrontier.Foundations.Quantum.Clifford
@@ -28,10 +29,10 @@ quantum circuit model `Cslib.Quantum.Circuit` and `Cslib.Quantum.PauliGroup`, es
 Heisenberg soundness for exact CHP stabilizer–destabilizer tableau simulation (the unitary part of
 the algebraic/simulation half of Gottesman–Knill, [Gottesman1998]; [AaronsonGottesman2004]).
 
-We extend `Cslib.Quantum.Gate` with the remaining Clifford register gates (`Gate.phaseS`,
-`Gate.pauliY`, `Gate.cz`, `Gate.swap`) reusing `Gate.phaseT`, `Gate.pauliZ`, `Gate.controlled`,
-`Gate.ofInvolutive`, and `Cslib.Quantum.pauliY`, define the canonical `cliffordGateSet`, and prove
-exact lossless compilation between `List (CliffordOp n)` and Clifford circuits.
+Using the canonical Clifford register gates (`Gate.hadamard`, `Gate.phaseS`, `Gate.cnot`,
+`Gate.not`, `Gate.pauliY`, `Gate.pauliZ`, `Gate.cz`, `Gate.swap`) and wire embeddings (`wire1`,
+`wire2`), we define the canonical `cliffordGateSet` and prove exact lossless compilation between
+`List (CliffordOp n)` and Clifford circuits.
 
 We embed both `PauliGroup (Fin n)` and `PauliRow n` into `Matrix (Fin n → Bool) (Fin n → Bool) ℂ`,
 proving the exact `i`-phase relation `PauliRow.toMatrix_eq_smul_pauliGroupMatrix`, exact `rowsum`
@@ -41,10 +42,8 @@ structural stabilizer induction over canonical `Circuit n`.
 
 ## Main definitions
 
-* `Cslib.Quantum.Gate.phaseS`, `Cslib.Quantum.Gate.pauliY`, `Cslib.Quantum.Gate.cz`,
-  `Cslib.Quantum.Gate.swap`: canonical Clifford register gates.
-* `Cslib.Quantum.GottesmanKnill.cliffordGateSet`, `Cslib.Quantum.GottesmanKnill.wire1`,
-  `Cslib.Quantum.GottesmanKnill.wire2`, `Cslib.Quantum.GottesmanKnill.CliffordOp.toPlacedGate`,
+* `Cslib.Quantum.GottesmanKnill.cliffordGateSet`,
+  `Cslib.Quantum.GottesmanKnill.CliffordOp.toPlacedGate`,
   `Cslib.Quantum.GottesmanKnill.opsToCircuit`: Clifford gate set and lossless circuit compiler.
 * `Cslib.Quantum.GottesmanKnill.singlePauli`, `Cslib.Quantum.GottesmanKnill.pauliGroupMatrix`,
   `Cslib.Quantum.GottesmanKnill.PauliRow.toMatrix`: exact unitary matrix embeddings of
@@ -82,77 +81,6 @@ public section
 open Matrix
 open scoped Kronecker
 
-/-! ### Canonical Clifford register gates -/
-
-namespace Cslib.Quantum.Gate
-
-/-- The single-qubit phase gate `S = T^2 = diag(1, i)`. -/
-noncomputable def phaseS : Gate 1 := Gate.phaseT * Gate.phaseT
-
-@[simp] theorem phaseS_apply (y x : Fin 1 → Bool) :
-    (phaseS : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y x =
-      if y 0 = x 0 then (if x 0 then Complex.I else 1) else 0 := by
-  let T : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ := Gate.phaseT
-  change (T * T) y x = _
-  rw [Matrix.mul_apply]
-  have hsum :
-      (∑ z : Fin 1 → Bool, T y z * T z x) =
-        ∑ b : Bool,
-          (if y 0 = b then (if b then Complex.exp (Complex.I * (Real.pi / 4)) else 1) else 0) *
-            (if b = x 0 then
-              (if x 0 then Complex.exp (Complex.I * (Real.pi / 4)) else 1) else 0) :=
-    Fintype.sum_equiv (Equiv.funUnique (Fin 1) Bool) _ _ fun _ => by
-      simp only [T, Gate.phaseT_apply, Equiv.funUnique_apply]
-      rfl
-  rw [hsum, Fintype.sum_bool]
-  have hexp :
-      Complex.exp (Complex.I * (Real.pi / 4)) * Complex.exp (Complex.I * (Real.pi / 4)) =
-        Complex.I := by
-    rw [← Complex.exp_add]
-    have harg :
-        Complex.I * ((Real.pi : ℂ) / 4) + Complex.I * ((Real.pi : ℂ) / 4) =
-          (Real.pi / 2 : ℂ) * Complex.I := by ring
-    rw [harg, Complex.exp_pi_div_two_mul_I]
-  cases hy : y 0 <;> cases hx : x 0 <;>
-    simp only [Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false,
-      mul_zero, zero_mul, add_zero, zero_add, mul_one, hexp]
-
-/-- Single-qubit Pauli-`Y` register gate, reindexing `Cslib.Quantum.pauliY` along
-`Fin 1 → Bool ≃ Bool`. -/
-noncomputable def pauliY : Gate 1 :=
-  ⟨Cslib.Quantum.pauliY.submatrix (Equiv.funUnique (Fin 1) Bool) (Equiv.funUnique (Fin 1) Bool),
-    Matrix.submatrix_equiv_mem_unitary.mpr pauliY_mem_unitaryGroup⟩
-
-@[simp] theorem pauliY_apply (y x : Fin 1 → Bool) :
-    (pauliY : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y x =
-      if y 0 = x 0 then 0 else if y 0 then Complex.I else -Complex.I := by
-  rfl
-
-/-- The two-qubit controlled-`Z` gate `CZ = controlled Z`. -/
-noncomputable def cz : Gate 2 := Gate.controlled Gate.pauliZ
-
-@[simp] theorem cz_apply (y x : Fin 2 → Bool) :
-    (cz : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) y x =
-      if y = x then (if x 0 && x 1 then -1 else 1) else 0 := by
-  have hyx : (y = x) ↔ (y 0 = x 0 ∧ y 1 = x 1) := by
-    simp only [funext_iff, Fin.forall_fin_two, Fin.isValue]
-  rw [cz, Gate.controlled_apply, if_congr hyx rfl rfl]
-  cases hy0 : y 0 <;> cases hx0 : x 0 <;> cases hy1 : y 1 <;> cases hx1 : x 1 <;>
-    simp only [Gate.pauliZ_apply, Bool.false_eq_true, Bool.true_eq_false,
-      Bool.and_false, Bool.and_true, and_self, and_false, false_and, ite_true, ite_false]
-
-/-- The two-qubit `SWAP` gate exchanging qubits `0` and `1`. -/
-noncomputable def swap : Gate 2 :=
-  Gate.ofInvolutive (fun x => ![x 1, x 0]) fun x => by
-    funext i; fin_cases i <;> rfl
-
-@[simp] theorem swap_apply (y x : Fin 2 → Bool) :
-    (swap : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) y x =
-      if y = ![x 1, x 0] then 1 else 0 :=
-  Gate.ofPerm_apply _ y x
-
-end Cslib.Quantum.Gate
-
 namespace Cslib.Quantum.GottesmanKnill
 
 variable {n : ℕ}
@@ -163,23 +91,6 @@ variable {n : ℕ}
 @[expose] noncomputable def cliffordGateSet : Set (Σ k, Gate k) :=
   {⟨1, Gate.hadamard⟩, ⟨1, Gate.phaseS⟩, ⟨2, Gate.cnot⟩, ⟨1, Gate.not⟩,
    ⟨1, Gate.pauliY⟩, ⟨1, Gate.pauliZ⟩, ⟨2, Gate.cz⟩, ⟨2, Gate.swap⟩}
-
-/-- Single-qubit wire embedding selecting qubit `a`. -/
-@[expose] def wire1 (a : Fin n) : Fin 1 ↪ Fin n :=
-  ⟨fun _ => a, fun i j _ => Subsingleton.elim i j⟩
-
-/-- Two-qubit wire embedding selecting distinct qubits `a` and `b`. -/
-@[expose] def wire2 (a b : Fin n) (hab : a ≠ b) : Fin 2 ↪ Fin n :=
-  ⟨fun i => if i = 0 then a else b, fun i j h => by
-    fin_cases i <;> fin_cases j
-    · rfl
-    · exact absurd h hab
-    · exact absurd h.symm hab
-    · rfl⟩
-
-@[simp] theorem wire1_apply (a : Fin n) (i : Fin 1) : wire1 a i = a := by rfl
-@[simp] theorem wire2_zero (a b : Fin n) (hab : a ≠ b) : wire2 a b hab 0 = a := by rfl
-@[simp] theorem wire2_one (a b : Fin n) (hab : a ≠ b) : wire2 a b hab 1 = b := by rfl
 
 private theorem wire1_eq (w : Fin 1 ↪ Fin n) : wire1 (w 0) = w := by
   ext i; rw [Fin.eq_zero i]; rfl
@@ -1052,7 +963,8 @@ theorem conj_toMatrix_eq_applyOpRow (op : CliffordOp n) (p : PauliRow n) :
     · simpa only [applyOpRow, Bool.true_and, Bool.false_and, Bool.xor_false] using
         pauli_conj_singlePauli true false (p.x a) (p.z a)
   | y a =>
-    refine conj_wire1_toMatrix Gate.pauliY (singlePauli true true) (fun _ _ => rfl) a p
+    refine conj_wire1_toMatrix Gate.pauliY (singlePauli true true)
+      (fun y x => Gate.pauliY_apply y x) a p
       (applyOpRow (.y a) p) (p.x a ^^ p.z a) (fun _ _ => ⟨rfl, rfl⟩) rfl ?_
     simpa only [applyOpRow, Bool.true_and, Bool.xor_comm (p.x a) (p.z a)] using
       pauli_conj_singlePauli true true (p.x a) (p.z a)

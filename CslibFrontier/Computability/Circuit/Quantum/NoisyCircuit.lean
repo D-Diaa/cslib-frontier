@@ -34,7 +34,7 @@ readout (`t = D + 1`)—with zero noiseless wires.
 ## Main definitions
 
 * `Cslib.Quantum.PauliError`, `Cslib.Quantum.pauliErrorGate`, `Cslib.Quantum.depolWeight`:
-  single-qubit Pauli errors `X^{e.1} Z^{e.2}` and their depolarizing probability weights
+  single-qubit Pauli errors `X^{e.x} Z^{e.z}` and their depolarizing probability weights
   `(1 - λ)` on identity and `λ / 3` on each of `{X, Z, XZ}`.
 * `Cslib.Quantum.FaultTrajectory`, `Cslib.Quantum.pauliLayer`,
   `Cslib.Quantum.faultTrajectoryProb`, `Cslib.Quantum.noisyCircuit`,
@@ -67,7 +67,7 @@ readout (`t = D + 1`)—with zero noiseless wires.
   execution agrees with some ideal-support outcome on all fault-free qubit pairs.
 * `Cslib.Quantum.bernoulliProb_nonneg`, `Cslib.Quantum.sum_bernoulliProb_eq_one`,
   `Cslib.Quantum.sum_faultTrajectoryProb_pairCoordFaulty`,
-  `Cslib.Quantum.one_sub_one_sub_pow_le`, `Cslib.Quantum.bernoulliProb_split`:
+  `Cslib.Quantum.bernoulliProb_split`:
   exact i.i.d. Bernoulli pushforward of per-pair fault indicators with rate
   `1 - (1 - λ) ^ (2 * (D + 2))` and block product factorization.
 -/
@@ -81,15 +81,31 @@ open scoped ComplexOrder
 
 /-! ### Section 1: Single-qubit Pauli errors and depolarizing weights -/
 
-/-- A single-qubit Pauli error `X^{e.1} Z^{e.2}`: `(false, false) = I`, `(true, false) = X`,
-`(false, true) = Z`, and `(true, true) = XZ = -i Y`. -/
-abbrev PauliError := Bool × Bool
+/-- A single-qubit Pauli error `X^{e.x} Z^{e.z}`: `⟨false, false⟩ = I`, `⟨true, false⟩ = X`,
+`⟨false, true⟩ = Z`, and `⟨true, true⟩ = XZ = -i Y`. -/
+@[ext]
+structure PauliError where
+  /-- Whether an `X` bit-flip component is present. -/
+  x : Bool
+  /-- Whether a `Z` phase-flip component is present. -/
+  z : Bool
 
-/-- The single-qubit unitary gate `X^{e.1} Z^{e.2}` corresponding to a Pauli error `e`. -/
+instance : DecidableEq PauliError := fun a b =>
+  decidable_of_iff (a.x = b.x ∧ a.z = b.z)
+    ⟨fun ⟨hx, hz⟩ => PauliError.ext hx hz, fun h => h ▸ ⟨rfl, rfl⟩⟩
+
+instance : Fintype PauliError :=
+  Fintype.ofEquiv (Bool × Bool)
+    { toFun := fun p => ⟨p.1, p.2⟩
+      invFun := fun e => (e.x, e.z)
+      left_inv := fun _ => rfl
+      right_inv := fun _ => rfl }
+
+/-- The single-qubit unitary gate `X^{e.x} Z^{e.z}` corresponding to a Pauli error `e`. -/
 @[expose] noncomputable def pauliErrorGate (e : PauliError) : Gate 1 :=
-  (if e.1 then Gate.not else 1) * (if e.2 then Gate.pauliZ else 1)
+  (if e.x then Gate.not else 1) * (if e.z then Gate.pauliZ else 1)
 
-@[simp] theorem pauliErrorGate_id : pauliErrorGate (false, false) = 1 := by
+@[simp] theorem pauliErrorGate_id : pauliErrorGate ⟨false, false⟩ = 1 := by
   simp only [pauliErrorGate, Bool.false_eq_true, ↓reduceIte, mul_one]
 
 private theorem gate_not_apply (y x : Fin 1 → Bool) :
@@ -103,7 +119,7 @@ private theorem gate_not_apply (y x : Fin 1 → Bool) :
 
 @[simp] theorem pauliErrorGate_apply (e : PauliError) (y x : Fin 1 → Bool) :
     (pauliErrorGate e : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y x =
-      if y 0 = (x 0 ^^ e.1) then (if e.2 && x 0 then (-1 : ℂ) else 1) else 0 := by
+      if y 0 = (x 0 ^^ e.x) then (if e.z && x 0 then (-1 : ℂ) else 1) else 0 := by
   rcases e with ⟨bx, bz⟩
   simp only [pauliErrorGate, Submonoid.coe_mul, Matrix.mul_apply]
   have hZ : ∀ w : Fin 1 → Bool,
@@ -136,10 +152,10 @@ private theorem gate_not_apply (y x : Fin 1 → Bool) :
   · intro h
     exact absurd (Finset.mem_univ x) h
 
-/-- Single-qubit depolarizing probability weight: `1 - lam` for the identity error `(false, false)`,
-and `lam / 3` for each of the three non-identity Pauli errors `X, Z, XZ`. -/
+/-- Single-qubit depolarizing probability weight: `1 - lam` for the identity error
+`⟨false, false⟩`, and `lam / 3` for each of the three non-identity Pauli errors `X, Z, XZ`. -/
 @[expose] noncomputable def depolWeight (lam : ℝ) (e : PauliError) : ℝ :=
-  if e = (false, false) then 1 - lam else lam / 3
+  if e = ⟨false, false⟩ then 1 - lam else lam / 3
 
 theorem depolWeight_nonneg {lam : ℝ} (h0 : 0 ≤ lam) (h1 : lam ≤ 1) (e : PauliError) :
     0 ≤ depolWeight lam e := by
@@ -147,18 +163,17 @@ theorem depolWeight_nonneg {lam : ℝ} (h0 : 0 ≤ lam) (h1 : lam ≤ 1) (e : Pa
   split_ifs <;> linarith
 
 theorem sum_depolWeight {lam : ℝ} : ∑ e : PauliError, depolWeight lam e = 1 := by
-  rw [Fintype.sum_prod_type]
-  simp only [Fintype.sum_bool, depolWeight, Prod.mk.injEq, Bool.true_eq_false, and_false,
-    false_and, and_self, ↓reduceIte]
+  let eqv : Bool × Bool ≃ PauliError :=
+    { toFun := fun p => ⟨p.1, p.2⟩
+      invFun := fun e => (e.x, e.z)
+      left_inv := fun _ => rfl
+      right_inv := fun _ => rfl }
+  rw [← Fintype.sum_equiv eqv _ _ fun _ => rfl, Fintype.sum_prod_type]
+  simp only [eqv, Equiv.coe_fn_mk, Fintype.sum_bool, depolWeight, PauliError.mk.injEq,
+    Bool.true_eq_false, and_false, false_and, and_self, ↓reduceIte]
   ring
 
 /-! ### Section 2: Indexed disjoint-wire tensor products and Pauli noise layers -/
-
-/-- The single-qubit wire embedding `0 ↦ q` inside an `n`-qubit register. -/
-@[expose] def wireEmb {n : ℕ} (q : Fin n) : Fin 1 ↪ Fin n :=
-  ⟨fun _ => q, fun i j _ => Subsingleton.elim i j⟩
-
-@[simp] theorem wireEmb_apply {n : ℕ} (q : Fin n) (i : Fin 1) : wireEmb q i = q := rfl
 
 /-- Indexed generalization of `Circuit.matrix_flatMap_mapWires`: placing arbitrary circuits `C a`
 on pairwise disjoint embeddings `e a` yields the tensor-product matrix entry. -/
@@ -313,31 +328,31 @@ abbrev FaultTrajectory (D n : ℕ) := Fin (D + 2) → Fin n → PauliError
 
 /-- A full-register Pauli noise layer placing `pauliErrorGate (p q)` on every qubit `q : Fin n`. -/
 @[expose] noncomputable def pauliLayer {n : ℕ} (p : Fin n → PauliError) : Circuit n :=
-  (List.finRange n).map fun q => PlacedGate.mk 1 (pauliErrorGate (p q)) (wireEmb q)
+  (List.finRange n).map fun q => PlacedGate.mk 1 (pauliErrorGate (p q)) (wire1 q)
 
 theorem pauliLayer_matrix_apply {n : ℕ} (p : Fin n → PauliError) (y x : Fin n → Bool) :
     (Circuit.matrix (pauliLayer p) : Matrix (Fin n → Bool) (Fin n → Bool) ℂ) y x =
-      if y = (fun q => x q ^^ (p q).1) then
-        ∏ q : Fin n, (if (p q).2 && x q then (-1 : ℂ) else 1)
+      if y = (fun q => x q ^^ (p q).x) then
+        ∏ q : Fin n, (if (p q).z && x q then (-1 : ℂ) else 1)
       else 0 := by
   let C : Fin n → Circuit 1 := fun q =>
     [PlacedGate.mk 1 (pauliErrorGate (p q)) (Function.Embedding.refl _)]
   have hcirc :
-      pauliLayer p = (List.finRange n).flatMap fun q => Circuit.mapWires (wireEmb q) (C q) := by
+      pauliLayer p = (List.finRange n).flatMap fun q => Circuit.mapWires (wire1 q) (C q) := by
     simp only [pauliLayer, C, Circuit.mapWires_cons, Circuit.mapWires_nil, PlacedGate.mapWires,
       Function.Embedding.refl_trans]
     exact List.map_eq_flatMap
-  have hpair : (List.finRange n).Pairwise fun a b => ∀ i j, wireEmb a i ≠ wireEmb b j :=
+  have hpair : (List.finRange n).Pairwise fun a b => ∀ i j, wire1 a i ≠ wire1 b j :=
     (List.nodup_finRange n).imp fun hne _ _ h => hne h
-  rw [hcirc, Circuit.matrix_flatMap_mapWires_indexed _ wireEmb C hpair]
-  have htriv : ∀ q : Fin n, (∀ a ∈ List.finRange n, ∀ i, wireEmb a i ≠ q) → y q = x q :=
+  rw [hcirc, Circuit.matrix_flatMap_mapWires_indexed _ wire1 C hpair]
+  have htriv : ∀ q : Fin n, (∀ a ∈ List.finRange n, ∀ i, wire1 a i ≠ q) → y q = x q :=
     fun q hq => absurd rfl (hq q (List.mem_finRange q) 0)
   rw [ite_eq_left htriv]
   have hprod :
       ((List.finRange n).map fun q =>
-        (Circuit.matrix (C q) : Matrix _ _ ℂ) (y ∘ wireEmb q) (x ∘ wireEmb q)).prod =
+        (Circuit.matrix (C q) : Matrix _ _ ℂ) (y ∘ wire1 q) (x ∘ wire1 q)).prod =
       ∏ q : Fin n,
-        if y q = (x q ^^ (p q).1) then (if (p q).2 && x q then (-1 : ℂ) else 1) else 0 := by
+        if y q = (x q ^^ (p q).x) then (if (p q).z && x q then (-1 : ℂ) else 1) else 0 := by
     rw [← Fin.prod_ofFn]
     congr 1
     rw [List.ofFn_eq_map]
@@ -345,15 +360,15 @@ theorem pauliLayer_matrix_apply {n : ℕ} (p : Fin n → PauliError) (y x : Fin 
     simp only [C, Circuit.matrix_cons, Circuit.matrix_nil, one_mul, PlacedGate.matrix_apply,
       Function.Embedding.refl_apply, exists_eq, not_true_eq_false, IsEmpty.forall_iff,
       implies_true, ↓reduceIte, Function.Embedding.coe_refl, Function.comp_id,
-      pauliErrorGate_apply, Function.comp_apply, wireEmb_apply]
+      pauliErrorGate_apply, Function.comp_apply, wire1_apply]
     rfl
   rw [hprod]
-  by_cases hy : y = fun q => x q ^^ (p q).1
+  by_cases hy : y = fun q => x q ^^ (p q).x
   · rw [ite_eq_left hy]
     refine Finset.prod_congr rfl fun q _ => ?_
     rw [ite_eq_left (congrFun hy q)]
   · rw [ite_eq_right hy]
-    have hne : ∃ q : Fin n, y q ≠ (x q ^^ (p q).1) := by
+    have hne : ∃ q : Fin n, y q ≠ (x q ^^ (p q).x) := by
       by_contra hall
       push Not at hall
       exact hy (funext hall)
@@ -361,7 +376,7 @@ theorem pauliLayer_matrix_apply {n : ℕ} (p : Fin n → PauliError) (y x : Fin 
     exact Finset.prod_eq_zero (Finset.mem_univ q) (ite_eq_right hq)
 
 private theorem pauliLayer_id_matrix {n : ℕ} :
-    Circuit.matrix (pauliLayer (fun _ : Fin n => (false, false))) = 1 := by
+    Circuit.matrix (pauliLayer (fun _ : Fin n => ⟨false, false⟩)) = 1 := by
   apply Subtype.ext
   ext y x
   rw [pauliLayer_matrix_apply]
@@ -413,9 +428,9 @@ post-layer noise `E 1, …, E D`), before the final measurement readout noise. -
   noisyCircuitBody L (fun t => E t.castSucc) ++ pauliLayer (E (Fin.last (L.length + 1)))
 
 private theorem noisyCircuit_matrix_id {n : ℕ} (L : List (List (PlacedGate n))) :
-    Circuit.matrix (noisyCircuit L (fun _ _ => (false, false))) = Circuit.matrix L.flatten := by
+    Circuit.matrix (noisyCircuit L (fun _ _ => ⟨false, false⟩)) = Circuit.matrix L.flatten := by
   have hbody : ∀ (L : List (List (PlacedGate n))),
-      Circuit.matrix (noisyCircuitBody L (fun _ _ => (false, false))) =
+      Circuit.matrix (noisyCircuitBody L (fun _ _ => ⟨false, false⟩)) =
         Circuit.matrix L.flatten := by
     intro L
     induction L with
@@ -460,7 +475,7 @@ theorem noisyMeasureProb_ge_of_good {n : ℕ} (L : List (List (PlacedGate n))) (
 theorem noisyMeasureProb_zero {n : ℕ} (L : List (List (PlacedGate n))) (ψ : Qubits n)
     (S : Finset (Fin n → Bool)) :
     noisyMeasureProb L ψ 0 S = measureProb (Circuit.eval L.flatten ψ) S := by
-  let E₀ : FaultTrajectory L.length n := fun _ _ => (false, false)
+  let E₀ : FaultTrajectory L.length n := fun _ _ => ⟨false, false⟩
   have hprob : ∀ E : FaultTrajectory L.length n,
       faultTrajectoryProb 0 E = if E = E₀ then 1 else 0 := by
     intro E
@@ -471,7 +486,7 @@ theorem noisyMeasureProb_zero {n : ℕ} (L : List (List (PlacedGate n))) (ψ : Q
       refine Finset.prod_eq_one fun t _ => Finset.prod_eq_one fun q _ => ?_
       simp only [E₀, depolWeight, ↓reduceIte, sub_zero]
     · rw [ite_eq_right hE]
-      have hne : ∃ t q, E t q ≠ (false, false) := by
+      have hne : ∃ t q, E t q ≠ ⟨false, false⟩ := by
         by_contra hall
         push Not at hall
         exact hE (funext fun t => funext fun q => hall t q)
@@ -798,7 +813,7 @@ private theorem pairEmb_surj (M : ℕ) (q : Fin (M + M)) :
 
 /-- The single-qubit embedding of the `r`-th data wire `M + r` inside `M + M` qubits. -/
 @[expose] def pairDataWireEmb (M : ℕ) (r : Fin M) : Fin 1 ↪ Fin (M + M) :=
-  wireEmb ⟨M + r.val, by omega⟩
+  wire1 ⟨M + r.val, by omega⟩
 
 /-- Layer 1 of a pair-disjoint depth-2 circuit on `M + M` qubits: places a 2-qubit gate `G₁ r`
 on `(inWire r, dataWire r)` for each `r : Fin M`. -/
@@ -857,19 +872,19 @@ theorem pairDisjointLayeredCircuit_arity {M : ℕ} (G₁ : Fin M → Gate 2) (G�
 steps of a fault trajectory `E` on `M + M` qubits. -/
 @[expose] def pairCoordFaulty {D M : ℕ} (E : FaultTrajectory D (M + M)) (r : Fin M) : Bool :=
   decide (∃ t : Fin (D + 2),
-    E t ⟨r.val, by omega⟩ ≠ (false, false) ∨ E t ⟨M + r.val, by omega⟩ ≠ (false, false))
+    E t ⟨r.val, by omega⟩ ≠ ⟨false, false⟩ ∨ E t ⟨M + r.val, by omega⟩ ≠ ⟨false, false⟩)
 
 private noncomputable def pairPauliCircuit {M : ℕ} (p : Fin (M + M) → PauliError) (r : Fin M) :
     Circuit 2 :=
-  [PlacedGate.mk 1 (pauliErrorGate (p ⟨r.val, by omega⟩)) (wireEmb 0),
-   PlacedGate.mk 1 (pauliErrorGate (p ⟨M + r.val, by omega⟩)) (wireEmb 1)]
+  [PlacedGate.mk 1 (pauliErrorGate (p ⟨r.val, by omega⟩)) (wire1 0),
+   PlacedGate.mk 1 (pauliErrorGate (p ⟨M + r.val, by omega⟩)) (wire1 1)]
 
 private theorem pairPauliCircuit_matrix_apply {M : ℕ} (p : Fin (M + M) → PauliError) (r : Fin M)
     (y x : Fin 2 → Bool) :
     (Circuit.matrix (pairPauliCircuit p r) : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) y x =
-      if y 0 = (x 0 ^^ (p ⟨r.val, by omega⟩).1) ∧ y 1 = (x 1 ^^ (p ⟨M + r.val, by omega⟩).1) then
-        (if (p ⟨r.val, by omega⟩).2 && x 0 then (-1 : ℂ) else 1) *
-          (if (p ⟨M + r.val, by omega⟩).2 && x 1 then (-1 : ℂ) else 1)
+      if y 0 = (x 0 ^^ (p ⟨r.val, by omega⟩).x) ∧ y 1 = (x 1 ^^ (p ⟨M + r.val, by omega⟩).x) then
+        (if (p ⟨r.val, by omega⟩).z && x 0 then (-1 : ℂ) else 1) *
+          (if (p ⟨M + r.val, by omega⟩).z && x 1 then (-1 : ℂ) else 1)
       else 0 := by
   let pLocal : Fin 2 → PauliError := fun b =>
     if b = 0 then p ⟨r.val, by omega⟩ else p ⟨M + r.val, by omega⟩
@@ -878,15 +893,15 @@ private theorem pairPauliCircuit_matrix_apply {M : ℕ} (p : Fin (M + M) → Pau
     rfl
   rw [hEq, pauliLayer_matrix_apply]
   have h10 : (1 : Fin 2) ≠ 0 := by decide
-  have hiff : (y = fun b : Fin 2 => x b ^^ (pLocal b).1) ↔
-      y 0 = (x 0 ^^ (p ⟨r.val, by omega⟩).1) ∧ y 1 = (x 1 ^^ (p ⟨M + r.val, by omega⟩).1) := by
+  have hiff : (y = fun b : Fin 2 => x b ^^ (pLocal b).x) ↔
+      y 0 = (x 0 ^^ (p ⟨r.val, by omega⟩).x) ∧ y 1 = (x 1 ^^ (p ⟨M + r.val, by omega⟩).x) := by
     simp only [funext_iff, Fin.forall_fin_two, pLocal, ↓reduceIte, h10]
   rw [if_congr hiff rfl rfl, Fin.prod_univ_two]
   simp only [pLocal, ↓reduceIte, h10]
 
 private theorem pairPauliCircuit_matrix_id {M : ℕ} (p : Fin (M + M) → PauliError) (r : Fin M)
-    (h0 : p ⟨r.val, by omega⟩ = (false, false))
-    (h1 : p ⟨M + r.val, by omega⟩ = (false, false)) :
+    (h0 : p ⟨r.val, by omega⟩ = ⟨false, false⟩)
+    (h1 : p ⟨M + r.val, by omega⟩ = ⟨false, false⟩) :
     Circuit.matrix (pairPauliCircuit p r) = 1 := by
   simp only [pairPauliCircuit, h0, h1, pauliErrorGate_id, Circuit.matrix_cons, Circuit.matrix_nil,
     PlacedGate.matrix, map_one, mul_one]
@@ -911,10 +926,10 @@ private theorem pauliLayer_matrix_eq_pairFlatMap {M : ℕ} (p : Fin (M + M) → 
         (Circuit.matrix (pairPauliCircuit p r) : Matrix _ _ ℂ)
           (y ∘ pairEmb M r) (x ∘ pairEmb M r)).prod =
       ∏ r : Fin M,
-        if y ⟨r.val, by omega⟩ = (x ⟨r.val, by omega⟩ ^^ (p ⟨r.val, by omega⟩).1) ∧
-            y ⟨M + r.val, by omega⟩ = (x ⟨M + r.val, by omega⟩ ^^ (p ⟨M + r.val, by omega⟩).1) then
-          (if (p ⟨r.val, by omega⟩).2 && x ⟨r.val, by omega⟩ then (-1 : ℂ) else 1) *
-            (if (p ⟨M + r.val, by omega⟩).2 && x ⟨M + r.val, by omega⟩ then (-1 : ℂ) else 1)
+        if y ⟨r.val, by omega⟩ = (x ⟨r.val, by omega⟩ ^^ (p ⟨r.val, by omega⟩).x) ∧
+            y ⟨M + r.val, by omega⟩ = (x ⟨M + r.val, by omega⟩ ^^ (p ⟨M + r.val, by omega⟩).x) then
+          (if (p ⟨r.val, by omega⟩).z && x ⟨r.val, by omega⟩ then (-1 : ℂ) else 1) *
+            (if (p ⟨M + r.val, by omega⟩).z && x ⟨M + r.val, by omega⟩ then (-1 : ℂ) else 1)
         else 0 := by
     rw [← Fin.prod_ofFn]
     congr 1
@@ -923,27 +938,27 @@ private theorem pauliLayer_matrix_eq_pairFlatMap {M : ℕ} (p : Fin (M + M) → 
     rw [pairPauliCircuit_matrix_apply]
     rfl
   rw [hprod]
-  by_cases hy : y = fun q => x q ^^ (p q).1
+  by_cases hy : y = fun q => x q ^^ (p q).x
   · rw [ite_eq_left hy]
     have hRHS :
         (∏ r : Fin M,
-          if y ⟨r.val, by omega⟩ = (x ⟨r.val, by omega⟩ ^^ (p ⟨r.val, by omega⟩).1) ∧
+          if y ⟨r.val, by omega⟩ = (x ⟨r.val, by omega⟩ ^^ (p ⟨r.val, by omega⟩).x) ∧
               y ⟨M + r.val, by omega⟩ =
-                (x ⟨M + r.val, by omega⟩ ^^ (p ⟨M + r.val, by omega⟩).1) then
-            (if (p ⟨r.val, by omega⟩).2 && x ⟨r.val, by omega⟩ then (-1 : ℂ) else 1) *
-              (if (p ⟨M + r.val, by omega⟩).2 && x ⟨M + r.val, by omega⟩ then (-1 : ℂ) else 1)
+                (x ⟨M + r.val, by omega⟩ ^^ (p ⟨M + r.val, by omega⟩).x) then
+            (if (p ⟨r.val, by omega⟩).z && x ⟨r.val, by omega⟩ then (-1 : ℂ) else 1) *
+              (if (p ⟨M + r.val, by omega⟩).z && x ⟨M + r.val, by omega⟩ then (-1 : ℂ) else 1)
           else 0) =
         (∏ r : Fin M,
-            if (p ⟨r.val, by omega⟩).2 && x ⟨r.val, by omega⟩ then (-1 : ℂ) else 1) *
+            if (p ⟨r.val, by omega⟩).z && x ⟨r.val, by omega⟩ then (-1 : ℂ) else 1) *
           (∏ r : Fin M,
-            if (p ⟨M + r.val, by omega⟩).2 && x ⟨M + r.val, by omega⟩ then (-1 : ℂ) else 1) := by
+            if (p ⟨M + r.val, by omega⟩).z && x ⟨M + r.val, by omega⟩ then (-1 : ℂ) else 1) := by
       rw [← Finset.prod_mul_distrib]
       refine Finset.prod_congr rfl fun r _ => ?_
       rw [ite_eq_left ⟨congrFun hy ⟨r.val, by omega⟩, congrFun hy ⟨M + r.val, by omega⟩⟩]
     rw [hRHS, Fin.prod_univ_add]
     congr 1
   · rw [ite_eq_right hy]
-    have hne : ∃ q : Fin (M + M), y q ≠ (x q ^^ (p q).1) := by
+    have hne : ∃ q : Fin (M + M), y q ≠ (x q ^^ (p q).x) := by
       by_contra hall
       push Not at hall
       exact hy (funext hall)
@@ -977,7 +992,7 @@ private theorem pairFactor_noisyCircuitBody {M : ℕ}
           Circuit.mapWires (pairEmb M r) (C_noisy r)) ∧
       ∀ r : Fin M,
         (∀ t : Fin (L.length + 1),
-          E t ⟨r.val, by omega⟩ = (false, false) ∧ E t ⟨M + r.val, by omega⟩ = (false, false)) →
+          E t ⟨r.val, by omega⟩ = ⟨false, false⟩ ∧ E t ⟨M + r.val, by omega⟩ = ⟨false, false⟩) →
         Circuit.matrix (C_noisy r) = Circuit.matrix (C_ideal r) := by
   have hpair : (List.finRange M).Pairwise fun r₁ r₂ => ∀ q₁ q₂, pairEmb M r₁ q₁ ≠ pairEmb M r₂ q₂ :=
     (List.nodup_finRange M).imp fun hne q₁ q₂ => pairEmb_disjoint hne q₁ q₂
@@ -1134,13 +1149,13 @@ theorem pairDisjoint_noisyEval_support_agreeOff {M : ℕ}
       simp only [pairDisjointLayer1, Circuit.mapWires_cons, Circuit.mapWires_nil,
         PlacedGate.mapWires, Function.Embedding.refl_trans]
       exact List.map_eq_flatMap
-    · refine ⟨fun r => [PlacedGate.mk 1 (G₂ r) (wireEmb 1)], ?_⟩
+    · refine ⟨fun r => [PlacedGate.mk 1 (G₂ r) (wire1 1)], ?_⟩
       congr 1
       simp only [pairDisjointLayer2, Circuit.mapWires_cons, Circuit.mapWires_nil,
         PlacedGate.mapWires]
       rw [List.map_eq_flatMap]
       refine List.flatMap_congr fun r _ => ?_
-      have hw : (wireEmb 1).trans (pairEmb M r) = pairDataWireEmb M r :=
+      have hw : (wire1 1).trans (pairEmb M r) = pairDataWireEmb M r :=
         Function.Embedding.ext fun _ => rfl
       rw [hw]
   obtain ⟨v, hv, hagree⟩ :=
@@ -1188,7 +1203,7 @@ private def pairTrajEquiv (D M : ℕ) :
     rw [hfin]
 
 private def localPairFaulty {D : ℕ} (g : Fin (D + 2) → PauliError × PauliError) : Bool :=
-  decide (∃ t : Fin (D + 2), (g t).1 ≠ (false, false) ∨ (g t).2 ≠ (false, false))
+  decide (∃ t : Fin (D + 2), (g t).1 ≠ ⟨false, false⟩ ∨ (g t).2 ≠ ⟨false, false⟩)
 
 private noncomputable def localPairWeight {D : ℕ} (lam : ℝ)
     (g : Fin (D + 2) → PauliError × PauliError) : ℝ :=
@@ -1209,7 +1224,7 @@ private theorem sum_localPairWeight_eq_bool {D : ℕ} (lam : ℝ) (b : Bool) :
     (∑ g : Fin (D + 2) → PauliError × PauliError,
       if localPairFaulty g = b then localPairWeight lam g else 0) =
     if b then 1 - (1 - lam) ^ (2 * (D + 2)) else 1 - (1 - (1 - lam) ^ (2 * (D + 2))) := by
-  let g₀ : Fin (D + 2) → PauliError × PauliError := fun _ => ((false, false), (false, false))
+  let g₀ : Fin (D + 2) → PauliError × PauliError := fun _ => (⟨false, false⟩, ⟨false, false⟩)
   have hfalse :
       (∑ g : Fin (D + 2) → PauliError × PauliError,
         if localPairFaulty g = false then localPairWeight lam g else 0) =
@@ -1348,19 +1363,6 @@ theorem sum_faultTrajectoryProb_pairCoordFaulty {D M : ℕ} (lam : ℝ)
     exact (Finset.mem_filter.mp hf).2
   rw [hfilt]
   exact sum_faultTrajectoryProb_pairCoordFaulty_eq lam f
-
-/-- Bernoulli union-bound inequality: `1 - (1 - lam) ^ k ≤ k * lam` for `0 ≤ lam ≤ 1`. -/
-theorem one_sub_one_sub_pow_le {lam : ℝ} (h0 : 0 ≤ lam) (h1 : lam ≤ 1) (k : ℕ) :
-    1 - (1 - lam) ^ k ≤ (k : ℝ) * lam := by
-  induction k with
-  | zero =>
-    simp only [pow_zero, sub_self, Nat.cast_zero, zero_mul, le_refl]
-  | succ k ih =>
-    have hpow : (1 - lam) ^ k ≤ 1 := pow_le_one₀ (by linarith) (by linarith)
-    have hmul : lam * (1 - lam) ^ k ≤ lam := by nlinarith
-    push_cast
-    rw [pow_succ]
-    linarith
 
 /-- **Block factorization of `bernoulliProb`**: splitting `Fin (a * b) → Bool` into `a` blocks of
 size `b` along `finProdFinEquiv` factors `bernoulliProb q (a * b) f` into the product of the `a`

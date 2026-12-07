@@ -14,19 +14,18 @@ public import CslibFrontier.Foundations.BooleanAnalysis.Fourier
 public import CslibFrontier.Foundations.BooleanAnalysis.LowDegreePart
 public import CslibFrontier.Foundations.BooleanAnalysis.Noise
 public import CslibFrontier.Foundations.Data.Finset.Expect
+public import CslibFrontier.Probability.PMF.Simplex
 public import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import CslibFrontier.Foundations.BooleanAnalysis.Bernoulli
 import CslibFrontier.Foundations.Data.BitString.Basic
 import CslibFrontier.Foundations.Data.BitString.Weight
-import CslibFrontier.Probability.PMF
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Expect
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Fintype.Pi
-import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -48,10 +47,11 @@ incurs an `ℓ₂` tail bounded via Parseval (`Cslib.BitString.expect_sq_eq_sum_
 `(1 - γ) ^ (2 * (k + 1))` times the ideal second moment (`noiseOp_lowDegree_l2_tail_le`), and an
 `ℓ₁` error bounded by `√B · (1 - γ) ^ (k + 1)` whenever the ideal distribution satisfies the
 collision-probability bound `∑_x p(x)² ≤ B · 2⁻ⁿ` (`noiseOp_lowDegree_l1_le`). Projecting the
-unit-sum low-degree truncation onto the probability simplex (`projectToPMF`) incurs zero factor-of-2
-loss (`dist_projectToPMF_le_half_of_sum_eq_one`), yielding genuine `PMF (BitString n)` statistical
-distance and `Cslib.Probability.CloseTo` ceilings at degree `k ≥ ln(1 / ε) / γ` in the
-anti-concentrated regime `B ≤ 4` ([BremnerMontanaroShepherd2017]).
+unit-sum low-degree truncation onto the probability simplex via `Cslib.Probability.PMF.projectToPMF`
+incurs zero factor-of-2 loss (`Cslib.Probability.PMF.dist_projectToPMF_le_half_of_sum_eq_one`),
+yielding genuine `PMF (BitString n)` statistical distance and `Cslib.Probability.CloseTo` ceilings
+at degree `k ≥ ln(1 / ε) / γ` in the anti-concentrated regime `B ≤ 4`
+([BremnerMontanaroShepherd2017]).
 
 ## Main definitions
 
@@ -60,10 +60,8 @@ anti-concentrated regime `B ≤ 4` ([BremnerMontanaroShepherd2017]).
   computational-basis diagonal probabilities of density matrices, ideal circuit output
   probabilities, single-layer depolarized readout probabilities, and all-layer noisy circuit
   output probabilities from `Cslib.Quantum.NoisyCircuit`.
-* `Cslib.Quantum.IQP.projectToPMF`, `Cslib.Quantum.IQP.noisyReadoutPMF`,
-  `Cslib.Quantum.IQP.fullNoisyOutputPMF`:
-  simplex projection from real quasi-distributions to genuine `PMF`s, and the noisy circuit output
-  `PMF`s.
+* `Cslib.Quantum.IQP.noisyReadoutPMF`, `Cslib.Quantum.IQP.fullNoisyOutputPMF`:
+  the noisy circuit output `PMF`s constructed via `Cslib.Probability.PMF.ofRealWeights`.
 
 ## Main results
 
@@ -79,9 +77,6 @@ anti-concentrated regime `B ≤ 4` ([BremnerMontanaroShepherd2017]).
   `Cslib.Quantum.IQP.noiseOp_lowDegree_l1_le`:
   general `ℓ₂` and `ℓ₁` degree-`k` truncation bounds for `Cslib.BitString.noiseOp (1 - γ)`
   ([BremnerMontanaroShepherd2017]; [ODonnell2014], Chapters 1–2).
-* `Cslib.Quantum.IQP.dist_projectToPMF_le`,
-  `Cslib.Quantum.IQP.dist_projectToPMF_le_half_of_sum_eq_one`:
-  general and zero-slack unit-sum simplex-projection bounds into `PMF`.
 * `Cslib.Quantum.IQP.noisyIQP_lowDegree_pmf_dist_le`,
   `Cslib.Quantum.IQP.noisyIQP_lowDegree_pmf_closeTo`,
   `Cslib.Quantum.IQP.noisyIQP_ensemble_lowDegree_pmf_dist_le`,
@@ -90,14 +85,15 @@ anti-concentrated regime `B ≤ 4` ([BremnerMontanaroShepherd2017]).
   single-circuit, ensemble-averaged, and full all-layer genuine `PMF` low-degree truncation
   ceilings ([BremnerMontanaroShepherd2017]).
 
-## Limitations
+## Scope
 
-* The truncation bounds are analytic approximation theorems paired with the canonical Fourier
-  support cardinality `Cslib.BitString.card_filter_weight_le`; a machine-checked `MultiTapeTM`
-  classical low-degree Fourier sampler and its runtime bound are deferred to future work.
-* All-layer noisy bounds (`noisyCircuit_lowDegree_pmf_closeTo`) take the pre-readout
-  `noisyCircuitBodyDensity` collision probability as input; proving noise monotonicity of
-  collision probability through intermediate IQP gate layers is tracked as future work.
+* This module formalizes the analytic Walsh–Fourier damping and statistical-distance approximation
+  bounds paired with the low-degree Fourier support cardinality
+  `Cslib.BitString.card_filter_weight_le`; algorithmic realization by a concrete classical Turing
+  machine sampler is outside the scope of this file.
+* The all-layer bound `noisyCircuit_lowDegree_pmf_closeTo` is parameterized directly by the
+  pre-readout `noisyCircuitBodyDensity` collision probability, keeping it valid for arbitrary
+  layered circuits without assuming noise monotonicity through intermediate gates.
 
 ## References
 
@@ -142,47 +138,47 @@ private theorem pauliLayer_conj_diag {n : ℕ} (p : Fin n → PauliError)
     (ρ : Matrix (Fin n → Bool) (Fin n → Bool) ℂ) (y : BitString n) :
     ((Circuit.matrix (pauliLayer p) : Matrix (Fin n → Bool) (Fin n → Bool) ℂ) * ρ *
       (Circuit.matrix (pauliLayer p) : Matrix (Fin n → Bool) (Fin n → Bool) ℂ)ᴴ) y y =
-      ρ (y + fun q => (p q).1) (y + fun q => (p q).1) := by
+      ρ (y + fun q => (p q).x) (y + fun q => (p q).x) := by
   let U : Matrix (Fin n → Bool) (Fin n → Bool) ℂ := Circuit.matrix (pauliLayer p)
-  let z₀ : BitString n := y + fun q => (p q).1
+  let z₀ : BitString n := y + fun q => (p q).x
   have hU_entry : ∀ a : BitString n,
       U y a = if a = z₀ then
-          ∏ q : Fin n, (if (p q).2 && a q then (-1 : ℂ) else 1)
+          ∏ q : Fin n, (if (p q).z && a q then (-1 : ℂ) else 1)
         else 0 := by
     intro a
     change (Circuit.matrix (pauliLayer p) : Matrix (Fin n → Bool) (Fin n → Bool) ℂ) y a = _
     rw [pauliLayer_matrix_apply]
-    have hiff : (y = fun q => a q ^^ (p q).1) ↔ a = z₀ := by
+    have hiff : (y = fun q => a q ^^ (p q).x) ↔ a = z₀ := by
       constructor
       · intro h
         funext q
         have hq := congrFun h q
-        change a q = (y q ^^ (p q).1)
+        change a q = (y q ^^ (p q).x)
         rw [hq]
-        cases a q <;> cases (p q).1 <;> rfl
+        cases a q <;> cases (p q).x <;> rfl
       · intro h
         funext q
         have hq := congrFun h q
-        change a q = (y q ^^ (p q).1) at hq
+        change a q = (y q ^^ (p q).x) at hq
         rw [hq]
-        cases y q <;> cases (p q).1 <;> rfl
+        cases y q <;> cases (p q).x <;> rfl
     exact if_congr hiff rfl rfl
   have hphase :
-      (∏ q : Fin n, (if (p q).2 && z₀ q then (-1 : ℂ) else 1)) *
-        star (∏ q : Fin n, (if (p q).2 && z₀ q then (-1 : ℂ) else 1)) = 1 := by
+      (∏ q : Fin n, (if (p q).z && z₀ q then (-1 : ℂ) else 1)) *
+        star (∏ q : Fin n, (if (p q).z && z₀ q then (-1 : ℂ) else 1)) = 1 := by
     rw [star_prod, ← Finset.prod_mul_distrib]
     refine Finset.prod_eq_one fun q _ => ?_
-    cases (p q).2 && z₀ q <;> simp only [Bool.false_eq_true, ↓reduceIte, star_one, mul_one,
+    cases (p q).z && z₀ q <;> simp only [Bool.false_eq_true, ↓reduceIte, star_one, mul_one,
       star_neg, mul_neg, neg_neg]
   change (U * ρ * Uᴴ) y y = ρ z₀ z₀
   simp only [Matrix.mul_apply, Matrix.conjTranspose_apply]
   rw [Finset.sum_eq_single z₀]
   · rw [Finset.sum_eq_single z₀]
     · rw [hU_entry z₀, ite_eq_left rfl]
-      calc (∏ q : Fin n, if (p q).2 && z₀ q then (-1 : ℂ) else 1) * ρ z₀ z₀ *
-            star (∏ q : Fin n, if (p q).2 && z₀ q then (-1 : ℂ) else 1)
-          = ((∏ q : Fin n, if (p q).2 && z₀ q then (-1 : ℂ) else 1) *
-              star (∏ q : Fin n, if (p q).2 && z₀ q then (-1 : ℂ) else 1)) * ρ z₀ z₀ := by ring
+      calc (∏ q : Fin n, if (p q).z && z₀ q then (-1 : ℂ) else 1) * ρ z₀ z₀ *
+            star (∏ q : Fin n, if (p q).z && z₀ q then (-1 : ℂ) else 1)
+          = ((∏ q : Fin n, if (p q).z && z₀ q then (-1 : ℂ) else 1) *
+              star (∏ q : Fin n, if (p q).z && z₀ q then (-1 : ℂ) else 1)) * ρ z₀ z₀ := by ring
         _ = ρ z₀ z₀ := by rw [hphase, one_mul]
     · intro a _ ha
       rw [hU_entry a, ite_eq_right ha, zero_mul]
@@ -194,10 +190,10 @@ private theorem pauliLayer_conj_diag {n : ℕ} (p : Fin n → PauliError)
     exact absurd (Finset.mem_univ z₀) h
 
 private theorem sum_depolWeight_snd (γ : ℝ) (bx : Bool) :
-    ∑ bz : Bool, depolWeight (3 * γ / 4) (bx, bz) = if bx then γ / 2 else 1 - γ / 2 := by
+    ∑ bz : Bool, depolWeight (3 * γ / 4) ⟨bx, bz⟩ = if bx then γ / 2 else 1 - γ / 2 := by
   rw [Fintype.sum_bool]
   cases bx <;>
-    simp only [depolWeight, Prod.mk.injEq, Bool.true_eq_false, Bool.false_eq_true,
+    simp only [depolWeight, PauliError.mk.injEq, Bool.true_eq_false, Bool.false_eq_true,
       and_false, false_and, and_self, ↓reduceIte] <;>
     ring
 
@@ -218,19 +214,19 @@ theorem depolLayerDensity_diagProb_eq_noiseOp {n : ℕ} (γ : ℝ)
   have hdiag : ∀ p : Fin n → PauliError,
       (((Circuit.matrix (pauliLayer p) : Matrix (Fin n → Bool) (Fin n → Bool) ℂ) * ρ *
           (Circuit.matrix (pauliLayer p) : Matrix (Fin n → Bool) (Fin n → Bool) ℂ)ᴴ) y y).re =
-        diagProb ρ (y + fun q => (p q).1) := fun p =>
+        diagProb ρ (y + fun q => (p q).x) := fun p =>
     congrArg Complex.re (pauliLayer_conj_diag p ρ y)
   simp_rw [hdiag]
   let eqv : (BitString n × BitString n) ≃ (Fin n → PauliError) :=
-    { toFun := fun ez q => (ez.1 q, ez.2 q)
-      invFun := fun p => (fun q => (p q).1, fun q => (p q).2)
+    { toFun := fun ez q => ⟨ez.1 q, ez.2 q⟩
+      invFun := fun p => (fun q => (p q).x, fun q => (p q).z)
       left_inv := fun ⟨_, _⟩ => Prod.ext rfl rfl
       right_inv := fun _ => funext fun _ => rfl }
   rw [← Fintype.sum_equiv eqv _ _ (fun _ => rfl), Fintype.sum_prod_type]
   refine Finset.sum_congr rfl fun e _ => ?_
   simp only [eqv, Equiv.coe_fn_mk, ← Finset.sum_mul]
   congr 1
-  rw [← Fintype.prod_sum (fun (q : Fin n) (bz : Bool) => depolWeight (3 * γ / 4) (e q, bz))]
+  rw [← Fintype.prod_sum (fun (q : Fin n) (bz : Bool) => depolWeight (3 * γ / 4) ⟨e q, bz⟩)]
   exact Finset.prod_congr rfl fun q _ => sum_depolWeight_snd γ (e q)
 
 /-- **Exact single-qubit depolarizing channel identity**: on a single qubit (`n = 1`), setting
@@ -245,27 +241,27 @@ theorem depolLayerDensity_one_eq_standard (γ : ℝ)
   unfold depolLayerDensity
   simp only [Matrix.sum_apply, Matrix.add_apply, Matrix.smul_apply, Matrix.one_apply, smul_eq_mul]
   let eqv : (Bool × Bool) ≃ (Fin 1 → PauliError) :=
-    { toFun := fun e _ => e
-      invFun := fun p => p 0
+    { toFun := fun e _ => ⟨e.1, e.2⟩
+      invFun := fun p => ((p 0).x, (p 0).z)
       left_inv := fun _ => rfl
       right_inv := fun p => funext fun q => by rw [Fin.eq_zero q] }
   rw [← Fintype.sum_equiv eqv _ _ (fun _ => rfl), Fintype.sum_prod_type]
   have hentry : ∀ (bx bz : Bool),
-      ((Circuit.matrix (pauliLayer (fun _ : Fin 1 => (bx, bz))) :
+      ((Circuit.matrix (pauliLayer (fun _ : Fin 1 => ⟨bx, bz⟩)) :
           Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) * ρ *
-        (Circuit.matrix (pauliLayer (fun _ : Fin 1 => (bx, bz))) :
+        (Circuit.matrix (pauliLayer (fun _ : Fin 1 => ⟨bx, bz⟩)) :
           Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ)ᴴ) y z =
         (if bz && (y 0 ^^ bx) then (-1 : ℂ) else 1) *
           (if bz && (z 0 ^^ bx) then (-1 : ℂ) else 1) *
           ρ (fun _ => y 0 ^^ bx) (fun _ => z 0 ^^ bx) := by
     intro bx bz
     let U : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ :=
-      Circuit.matrix (pauliLayer (fun _ : Fin 1 => (bx, bz)))
+      Circuit.matrix (pauliLayer (fun _ : Fin 1 => ⟨bx, bz⟩))
     have hU : ∀ w a : Fin 1 → Bool,
         U w a = if a = (fun _ => w 0 ^^ bx) then
             (if bz && a 0 then (-1 : ℂ) else 1) else 0 := by
       intro w a
-      change (Circuit.matrix (pauliLayer (fun _ : Fin 1 => (bx, bz))) :
+      change (Circuit.matrix (pauliLayer (fun _ : Fin 1 => ⟨bx, bz⟩)) :
         Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) w a = _
       rw [pauliLayer_matrix_apply, Fin.prod_univ_one]
       have hiff : (w = fun q => a q ^^ bx) ↔ a = fun _ => w 0 ^^ bx := by
@@ -306,7 +302,7 @@ theorem depolLayerDensity_one_eq_standard (γ : ℝ)
     rw [← Fintype.sum_equiv eqb _ _ (fun _ => rfl), Fintype.sum_bool]
     rfl
   simp only [eqv, Equiv.coe_fn_mk, Fin.prod_univ_one, Fintype.sum_bool, hentry, depolWeight,
-    htrace, Prod.mk.injEq, Bool.true_eq_false, and_false, false_and, and_self, ↓reduceIte]
+    htrace, PauliError.mk.injEq, Bool.true_eq_false, and_false, false_and, and_self, ↓reduceIte]
   have hyz : y = z ↔ y 0 = z 0 :=
     ⟨fun h => congrFun h 0, fun h => funext fun q => by rw [Fin.eq_zero q]; exact h⟩
   rw [if_congr hyz rfl rfl]
@@ -571,160 +567,32 @@ private theorem half_sqrt_mul_pow_le_eps_of_le_four {B γ ε : ℝ} {k : ℕ}
     _ = (1 - γ) ^ (k + 1) := one_mul _
     _ ≤ ε := pow_le_eps_of_log_le hγ0 hγ1 hε hk
 
-/-! ### Section 3: Simplex projection and genuine `PMF` low-degree ceilings -/
-
-/-- Simplex projection of a real-valued quasi-distribution `q : α → ℝ` onto a genuine `PMF α`:
-clamps negative entries to `0` and normalizes by `Z = ∑ y, max (q y) 0` when `Z > 0`, falling back
-to the uniform distribution when `Z = 0`. -/
-@[expose] noncomputable def projectToPMF {α : Type*} [Fintype α] [Nonempty α]
-    (q : α → ℝ) : PMF α :=
-  if hZ : 0 < ∑ y : α, max (q y) 0 then
-    PMF.ofFintype (fun x => ENNReal.ofReal (max (q x) 0 / ∑ y : α, max (q y) 0)) <| by
-      rw [← ENNReal.ofReal_sum_of_nonneg fun x _ => div_nonneg (le_max_right _ _) hZ.le,
-        ← Finset.sum_div, div_self hZ.ne', ENNReal.ofReal_one]
-  else
-    PMF.ofFintype (fun _ => (Fintype.card α : ENNReal)⁻¹) <| by
-      rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul,
-        ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)
-          (ENNReal.natCast_ne_top _)]
-
-private theorem projectToPMF_apply_toReal_of_pos {α : Type*} [Fintype α] [Nonempty α]
-    (q : α → ℝ) (hZ : 0 < ∑ y : α, max (q y) 0) (x : α) :
-    (projectToPMF q x).toReal = max (q x) 0 / ∑ y : α, max (q y) 0 := by
-  unfold projectToPMF
-  rw [dite_eq_left hZ]
-  exact ENNReal.toReal_ofReal (div_nonneg (le_max_right _ _) hZ.le)
-
-private theorem abs_sub_max_zero_add_neg_part {a b : ℝ} (ha : 0 ≤ a) :
-    |a - max b 0| + max (-b) 0 = |a - b| := by
-  by_cases hb : 0 ≤ b
-  · rw [max_eq_left hb, max_eq_right (by linarith : -b ≤ 0), add_zero]
-  · push Not at hb
-    rw [max_eq_right hb.le, max_eq_left (by linarith : 0 ≤ -b), sub_zero,
-      abs_of_nonneg ha, abs_of_nonneg (by linarith : 0 ≤ a - b)]
-    ring
-
-private theorem abs_sub_max_zero_le {a b : ℝ} (ha : 0 ≤ a) :
-    |a - max b 0| ≤ |a - b| := by
-  have h := abs_sub_max_zero_add_neg_part (b := b) ha
-  have hneg : 0 ≤ max (-b) 0 := le_max_right _ _
-  linarith
-
-private theorem sum_abs_sub_normalized_pos {α : Type*} [Fintype α] (p : PMF α) (q : α → ℝ)
-    (hZ : 0 < ∑ y : α, max (q y) 0) :
-    ∑ x : α, |(p x).toReal - max (q x) 0 / ∑ y : α, max (q y) 0| ≤
-      (∑ x : α, |(p x).toReal - max (q x) 0|) + |(∑ y : α, max (q y) 0) - 1| := by
-  set Z := ∑ y : α, max (q y) 0
-  calc ∑ x : α, |(p x).toReal - max (q x) 0 / Z|
-      ≤ ∑ x : α, (|(p x).toReal - max (q x) 0| + |max (q x) 0 - max (q x) 0 / Z|) := by
-        refine Finset.sum_le_sum fun x _ => abs_sub_le _ (max (q x) 0) _
-    _ = (∑ x : α, |(p x).toReal - max (q x) 0|) +
-          ∑ x : α, |max (q x) 0 - max (q x) 0 / Z| := Finset.sum_add_distrib
-    _ = (∑ x : α, |(p x).toReal - max (q x) 0|) + |Z - 1| := by
-        congr 1
-        have hterm : ∀ x : α,
-            |max (q x) 0 - max (q x) 0 / Z| = (max (q x) 0 / Z) * |Z - 1| := by
-          intro x
-          have heq : max (q x) 0 - max (q x) 0 / Z = (max (q x) 0 / Z) * (Z - 1) := by
-            field_simp [hZ.ne']
-          rw [heq, abs_mul, abs_of_nonneg (div_nonneg (le_max_right _ _) hZ.le)]
-        simp_rw [hterm]
-        rw [← Finset.sum_mul, ← Finset.sum_div, div_self hZ.ne', one_mul]
-
-/-- **General simplex-projection `ℓ₁` bound**: projecting any real-valued quasi-distribution `q`
-onto `projectToPMF q` has statistical distance at most the full `ℓ₁` error `∑_x |p(x) - q(x)|`. -/
-theorem dist_projectToPMF_le {α : Type*} [Fintype α] [Nonempty α] (p : PMF α) (q : α → ℝ) :
-    dist p (projectToPMF q) ≤ ∑ x : α, |(p x).toReal - q x| := by
-  by_cases hZ : 0 < ∑ y : α, max (q y) 0
-  · rw [Cslib.Probability.PMF.dist_eq]
-    simp_rw [projectToPMF_apply_toReal_of_pos q hZ]
-    have h1 := sum_abs_sub_normalized_pos p q hZ
-    have h2 : ∑ x : α, |(p x).toReal - max (q x) 0| ≤ ∑ x : α, |(p x).toReal - q x| :=
-      Finset.sum_le_sum fun x _ => abs_sub_max_zero_le ENNReal.toReal_nonneg
-    have h3 : |(∑ y : α, max (q y) 0) - 1| ≤ ∑ x : α, |(p x).toReal - max (q x) 0| := by
-      have hsub : (∑ y : α, max (q y) 0) - 1 = ∑ x : α, (max (q x) 0 - (p x).toReal) := by
-        rw [Finset.sum_sub_distrib, Cslib.Probability.PMF.sum_toReal]
-      rw [hsub]
-      calc |∑ x : α, (max (q x) 0 - (p x).toReal)|
-          ≤ ∑ x : α, |max (q x) 0 - (p x).toReal| := Finset.abs_sum_le_sum_abs _ _
-        _ = ∑ x : α, |(p x).toReal - max (q x) 0| :=
-            Finset.sum_congr rfl fun x _ => abs_sub_comm _ _
-    linarith
-  · have hZ0 : ∑ y : α, max (q y) 0 = 0 :=
-      le_antisymm (not_lt.mp hZ) (Finset.sum_nonneg fun y _ => le_max_right _ _)
-    have hq_nonpos : ∀ x : α, q x ≤ 0 := by
-      intro x
-      have hx0 : max (q x) 0 = 0 :=
-        (Finset.sum_eq_zero_iff_of_nonneg fun y _ => le_max_right (q y) 0).mp hZ0 x
-          (Finset.mem_univ x)
-      exact (le_max_left (q x) 0).trans_eq hx0
-    have hge1 : 1 ≤ ∑ x : α, |(p x).toReal - q x| := by
-      calc (1 : ℝ) = ∑ x : α, (p x).toReal := (Cslib.Probability.PMF.sum_toReal p).symm
-        _ ≤ ∑ x : α, |(p x).toReal - q x| := by
-          refine Finset.sum_le_sum fun x _ => ?_
-          have hp0 : 0 ≤ (p x).toReal := ENNReal.toReal_nonneg
-          have hq0 : q x ≤ 0 := hq_nonpos x
-          rw [abs_of_nonneg (by linarith)]
-          linarith
-    exact (Cslib.Probability.PMF.dist_le_one p (projectToPMF q)).trans hge1
-
-/-- **Sharp simplex-projection bound for unit-sum quasi-distributions**: when `∑_x q(x) = 1`
-(which holds automatically for every `BitString.lowDegreePart k` truncation of a probability
-distribution), simplex projection incurs zero factor-of-2 loss:
-`dist p (projectToPMF q) ≤ (1 / 2) * ∑_x |p(x) - q(x)|`. -/
-theorem dist_projectToPMF_le_half_of_sum_eq_one {α : Type*} [Fintype α] [Nonempty α]
-    (p : PMF α) (q : α → ℝ) (hsum : ∑ x : α, q x = 1) :
-    dist p (projectToPMF q) ≤ (1 / 2 : ℝ) * ∑ x : α, |(p x).toReal - q x| := by
-  have hsplit : ∀ x : α, max (q x) 0 - max (-q x) 0 = q x := by
-    intro x
-    by_cases hx : 0 ≤ q x
-    · rw [max_eq_left hx, max_eq_right (by linarith), sub_zero]
-    · push Not at hx
-      rw [max_eq_right hx.le, max_eq_left (by linarith), zero_sub, neg_neg]
-  have hZN : (∑ x : α, max (q x) 0) - (∑ x : α, max (-q x) 0) = 1 := by
-    rw [← Finset.sum_sub_distrib]
-    simp_rw [hsplit]
-    exact hsum
-  have hN_nonneg : 0 ≤ ∑ x : α, max (-q x) 0 := Finset.sum_nonneg fun x _ => le_max_right _ _
-  have hZ : 0 < ∑ x : α, max (q x) 0 := by linarith
-  have hZsub : |(∑ x : α, max (q x) 0) - 1| = ∑ x : α, max (-q x) 0 := by
-    rw [show (∑ x : α, max (q x) 0) - 1 = ∑ x : α, max (-q x) 0 by linarith,
-      abs_of_nonneg hN_nonneg]
-  rw [Cslib.Probability.PMF.dist_eq]
-  simp_rw [projectToPMF_apply_toReal_of_pos q hZ]
-  have h1 := sum_abs_sub_normalized_pos p q hZ
-  rw [hZsub, ← Finset.sum_add_distrib] at h1
-  have h2 : ∑ x : α, (|(p x).toReal - max (q x) 0| + max (-q x) 0) =
-      ∑ x : α, |(p x).toReal - q x| :=
-    Finset.sum_congr rfl fun x _ => abs_sub_max_zero_add_neg_part ENNReal.toReal_nonneg
-  rw [h2] at h1
-  linarith
+/-! ### Section 3: Genuine `PMF` low-degree ceilings via `Cslib.Probability.PMF.projectToPMF` -/
 
 /-- The noisy readout output distribution of a circuit `C` at depolarizing rate `γ ∈ [0, 1]`,
-packaged as a genuine `PMF (BitString n)`. -/
-@[expose] noncomputable def noisyReadoutPMF {n : ℕ} (C : Circuit n) (γ : ℝ)
+packaged as a genuine `PMF (BitString n)` via `Cslib.Probability.PMF.ofRealWeights`. -/
+noncomputable def noisyReadoutPMF {n : ℕ} (C : Circuit n) (γ : ℝ)
     (hγ0 : 0 ≤ γ) (hγ1 : γ ≤ 1) : PMF (BitString n) :=
-  PMF.ofFintype (fun x => ENNReal.ofReal (noisyReadoutProb C γ x)) <| by
-    rw [← ENNReal.ofReal_sum_of_nonneg fun x _ => noisyReadoutProb_nonneg C hγ0 hγ1 x,
-      sum_noisyReadoutProb, ENNReal.ofReal_one]
+  Cslib.Probability.PMF.ofRealWeights
+    ⟨noisyReadoutProb_nonneg C hγ0 hγ1, sum_noisyReadoutProb C γ⟩
 
 @[simp] theorem noisyReadoutPMF_apply_toReal {n : ℕ} (C : Circuit n) (γ : ℝ)
     (hγ0 : 0 ≤ γ) (hγ1 : γ ≤ 1) (x : BitString n) :
     (noisyReadoutPMF C γ hγ0 hγ1 x).toReal = noisyReadoutProb C γ x :=
-  ENNReal.toReal_ofReal (noisyReadoutProb_nonneg C hγ0 hγ1 x)
+  Cslib.Probability.PMF.ofRealWeights_toReal _ x
 
 /-- The full all-layer noisy circuit output distribution of a layered circuit `L` on unit state `ψ`
-at depolarizing rate `γ ∈ [0, 1]`, packaged as a genuine `PMF (BitString n)`. -/
-@[expose] noncomputable def fullNoisyOutputPMF {n : ℕ} (L : List (List (PlacedGate n)))
+at depolarizing rate `γ ∈ [0, 1]`, packaged as a genuine `PMF (BitString n)` via
+`Cslib.Probability.PMF.ofRealWeights`. -/
+noncomputable def fullNoisyOutputPMF {n : ℕ} (L : List (List (PlacedGate n)))
     (ψ : Qubits n) (hψ : ‖ψ‖ = 1) (γ : ℝ) (hγ0 : 0 ≤ γ) (hγ1 : γ ≤ 1) : PMF (BitString n) :=
-  PMF.ofFintype (fun x => ENNReal.ofReal (fullNoisyOutputProb L ψ γ x)) <| by
-    rw [← ENNReal.ofReal_sum_of_nonneg fun x _ => fullNoisyOutputProb_nonneg L ψ hγ0 hγ1 x,
-      sum_fullNoisyOutputProb L ψ hψ hγ0 hγ1, ENNReal.ofReal_one]
+  Cslib.Probability.PMF.ofRealWeights
+    ⟨fullNoisyOutputProb_nonneg L ψ hγ0 hγ1, sum_fullNoisyOutputProb L ψ hψ hγ0 hγ1⟩
 
 @[simp] theorem fullNoisyOutputPMF_apply_toReal {n : ℕ} (L : List (List (PlacedGate n)))
     (ψ : Qubits n) (hψ : ‖ψ‖ = 1) (γ : ℝ) (hγ0 : 0 ≤ γ) (hγ1 : γ ≤ 1) (x : BitString n) :
     (fullNoisyOutputPMF L ψ hψ γ hγ0 hγ1 x).toReal = fullNoisyOutputProb L ψ γ x :=
-  ENNReal.toReal_ofReal (fullNoisyOutputProb_nonneg L ψ hγ0 hγ1 x)
+  Cslib.Probability.PMF.ofRealWeights_toReal _ x
 
 /-- **Single-circuit `PMF` statistical-distance ceiling** ([BremnerMontanaroShepherd2017]):
 under collision bound `∑_x idealOutputProb C x ^ 2 ≤ B · 2⁻ⁿ`, the simplex-projected
@@ -734,12 +602,12 @@ theorem noisyIQP_lowDegree_pmf_dist_le {n : ℕ} (C : Circuit n) {γ B : ℝ}
     (hγ0 : 0 ≤ γ) (hγ1 : γ ≤ 1)
     (hcoll : ∑ x : BitString n, idealOutputProb C x ^ 2 ≤ B * (2 : ℝ)⁻¹ ^ n) (k : ℕ) :
     dist (noisyReadoutPMF C γ hγ0 hγ1)
-      (projectToPMF (BitString.lowDegreePart k (noisyReadoutProb C γ))) ≤
+      (Cslib.Probability.PMF.projectToPMF (BitString.lowDegreePart k (noisyReadoutProb C γ))) ≤
       (Real.sqrt B / 2) * (1 - γ) ^ (k + 1) := by
   have hsum : ∑ x : BitString n, BitString.lowDegreePart k (noisyReadoutProb C γ) x = 1 := by
     rw [sum_lowDegreePart, sum_noisyReadoutProb]
-  have hproj := dist_projectToPMF_le_half_of_sum_eq_one (noisyReadoutPMF C γ hγ0 hγ1)
-    (BitString.lowDegreePart k (noisyReadoutProb C γ)) hsum
+  have hproj := Cslib.Probability.PMF.dist_projectToPMF_le_half_of_sum_eq_one
+    (noisyReadoutPMF C γ hγ0 hγ1) (BitString.lowDegreePart k (noisyReadoutProb C γ)) hsum
   simp_rw [noisyReadoutPMF_apply_toReal] at hproj
   have hl1 := noiseOp_lowDegree_l1_le (idealOutputProb C) hγ0 hγ1 hcoll k
   rw [← noisyReadoutProb_eq_noiseOp C γ] at hl1
@@ -755,7 +623,7 @@ theorem noisyIQP_lowDegree_pmf_closeTo {n : ℕ} (C : Circuit n) {γ B ε : ℝ}
     (hk : Real.log (1 / ε) / γ ≤ (k : ℝ)) :
     Cslib.Probability.CloseTo
       (noisyReadoutPMF C γ hγ0.le hγ1)
-      (projectToPMF (BitString.lowDegreePart k (noisyReadoutProb C γ)))
+      (Cslib.Probability.PMF.projectToPMF (BitString.lowDegreePart k (noisyReadoutProb C γ)))
       (ENNReal.ofReal ε) :=
   Cslib.Probability.closeTo_of_dist_le_ofReal <|
     (noisyIQP_lowDegree_pmf_dist_le C hγ0.le hγ1 hcoll k).trans
@@ -771,14 +639,16 @@ theorem noisyIQP_ensemble_lowDegree_pmf_dist_le {Ω : Type*} [Fintype Ω] {n : �
     (hcoll : 𝔼 ω : Ω, ∑ x : BitString n, idealOutputProb (C ω) x ^ 2 ≤ B * (2 : ℝ)⁻¹ ^ n)
     (k : ℕ) :
     𝔼 ω : Ω, dist (noisyReadoutPMF (C ω) γ hγ0 hγ1)
-      (projectToPMF (BitString.lowDegreePart k (noisyReadoutProb (C ω) γ))) ≤
+      (Cslib.Probability.PMF.projectToPMF
+        (BitString.lowDegreePart k (noisyReadoutProb (C ω) γ))) ≤
       (Real.sqrt B / 2) * (1 - γ) ^ (k + 1) := by
   let Bω : Ω → ℝ := fun ω => (2 : ℝ) ^ n * ∑ x : BitString n, idealOutputProb (C ω) x ^ 2
   have hBω_nonneg : ∀ ω, 0 ≤ Bω ω := fun ω =>
     mul_nonneg (by positivity) (Finset.sum_nonneg fun x _ => sq_nonneg _)
   have hpt : ∀ ω : Ω,
       dist (noisyReadoutPMF (C ω) γ hγ0 hγ1)
-        (projectToPMF (BitString.lowDegreePart k (noisyReadoutProb (C ω) γ))) ≤
+        (Cslib.Probability.PMF.projectToPMF
+          (BitString.lowDegreePart k (noisyReadoutProb (C ω) γ))) ≤
         ((1 - γ) ^ (k + 1) / 2) * Real.sqrt (Bω ω) := by
     intro ω
     have hω : ∑ x : BitString n, idealOutputProb (C ω) x ^ 2 ≤ Bω ω * (2 : ℝ)⁻¹ ^ n := by
@@ -796,7 +666,8 @@ theorem noisyIQP_ensemble_lowDegree_pmf_dist_le {Ω : Type*} [Fintype Ω] {n : �
       _ = B * ((2 : ℝ) ^ n * (2 : ℝ)⁻¹ ^ n) := by ring
       _ = B := by rw [← mul_pow, mul_inv_cancel₀ two_ne_zero, one_pow, mul_one]
   calc 𝔼 ω : Ω, dist (noisyReadoutPMF (C ω) γ hγ0 hγ1)
-        (projectToPMF (BitString.lowDegreePart k (noisyReadoutProb (C ω) γ)))
+        (Cslib.Probability.PMF.projectToPMF
+          (BitString.lowDegreePart k (noisyReadoutProb (C ω) γ)))
       ≤ 𝔼 ω : Ω, ((1 - γ) ^ (k + 1) / 2) * Real.sqrt (Bω ω) :=
         Finset.expect_le_expect fun ω _ => hpt ω
     _ = ((1 - γ) ^ (k + 1) / 2) * 𝔼 ω : Ω, Real.sqrt (Bω ω) :=
@@ -818,7 +689,8 @@ theorem noisyIQP_ensemble_lowDegree_pmf_dist_le_eps {Ω : Type*} [Fintype Ω] {n
     (hcoll : 𝔼 ω : Ω, ∑ x : BitString n, idealOutputProb (C ω) x ^ 2 ≤ B * (2 : ℝ)⁻¹ ^ n)
     (hk : Real.log (1 / ε) / γ ≤ (k : ℝ)) :
     𝔼 ω : Ω, dist (noisyReadoutPMF (C ω) γ hγ0.le hγ1)
-      (projectToPMF (BitString.lowDegreePart k (noisyReadoutProb (C ω) γ))) ≤ ε :=
+      (Cslib.Probability.PMF.projectToPMF
+        (BitString.lowDegreePart k (noisyReadoutProb (C ω) γ))) ≤ ε :=
   (noisyIQP_ensemble_lowDegree_pmf_dist_le C hγ0.le hγ1 hcoll k).trans
     (half_sqrt_mul_pow_le_eps_of_le_four hγ0 hγ1 hB4 hε hk)
 
@@ -834,12 +706,12 @@ theorem noisyCircuit_lowDegree_pmf_closeTo {n : ℕ} (L : List (List (PlacedGate
     (hk : Real.log (1 / ε) / γ ≤ (k : ℝ)) :
     Cslib.Probability.CloseTo
       (fullNoisyOutputPMF L ψ hψ γ hγ0.le hγ1)
-      (projectToPMF (BitString.lowDegreePart k (fullNoisyOutputProb L ψ γ)))
+      (Cslib.Probability.PMF.projectToPMF (BitString.lowDegreePart k (fullNoisyOutputProb L ψ γ)))
       (ENNReal.ofReal ε) := by
   refine Cslib.Probability.closeTo_of_dist_le_ofReal ?_
   have hsum : ∑ x : BitString n, BitString.lowDegreePart k (fullNoisyOutputProb L ψ γ) x = 1 := by
     rw [sum_lowDegreePart, sum_fullNoisyOutputProb L ψ hψ hγ0.le hγ1]
-  have hproj := dist_projectToPMF_le_half_of_sum_eq_one
+  have hproj := Cslib.Probability.PMF.dist_projectToPMF_le_half_of_sum_eq_one
     (fullNoisyOutputPMF L ψ hψ γ hγ0.le hγ1)
     (BitString.lowDegreePart k (fullNoisyOutputProb L ψ γ)) hsum
   simp_rw [fullNoisyOutputPMF_apply_toReal] at hproj

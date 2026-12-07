@@ -59,10 +59,11 @@ covers:
 
 As an immediate upper-bound application, the `k`-clique sentence `cliqueFormula k` in `FO^k`
 compiles to constant-depth circuits with `n ^ k` variable-exponent size scaling
-(`exists_circuit_computes_clique`). The `FO^v[arb]` graph compilation theorem
-(`exists_circuit_graphExpansion_computes`) is designed to supply the variable-exponent circuit
-upper-bound side for future downstream separation work (combining with a future
-`AC⁰` lower bound for `k`-clique to separate `k`-clique from `FO^{⌊k/4⌋}[arb]`).
+(`exists_circuit_computes_clique`). Combining `exists_circuit_graphExpansion_computes` with the
+`AC⁰` lower bound for `k`-clique in
+`CslibFrontier/Computability/Circuit/Boolean/RossmanClique/LowerBound.lean` yields the strict
+`FO^v[arb]` hierarchy separation in
+`CslibFrontier/Computability/Circuit/Boolean/RossmanClique/FirstOrderHierarchy.lean`.
 
 ## Main definitions
 
@@ -70,9 +71,6 @@ upper-bound side for future downstream separation work (combining with a future
   `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.formulaDepth`,
   `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.andOrDepth`: syntax size, circuit depth,
   and AND/OR depth measures for `GenFormula`.
-* `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.assignEquiv`: computable encoding of
-  variable assignments `(Fin v → Fin n) ≃ Fin (n ^ v)` (abbreviating Mathlib's
-  `finFunctionFinEquiv`).
 * `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.SpecMatches`: agreement between an atom
   specification `Atom L n → Fin N ⊕ Bool`, an input word, and an `L.Structure (Fin n)`.
 * `Cslib.Circuits.Boolean.ModelChecking.FiniteVariable.toCircuitAll`,
@@ -197,13 +195,6 @@ negations are free, so both implications and quantifiers add `1`. -/
     andOrDepth (GenFormula.quant q i φ) = andOrDepth φ + 1 := rfl
 
 end Measures
-
-/-! ### Constructive encoding of variable assignments -/
-
-/-- Computable bijection between `v`-variable assignments on `Fin n` and `Fin (n ^ v)`,
-abbreviating Mathlib's `finFunctionFinEquiv`. -/
-abbrev assignEquiv (v n : ℕ) : (Fin v → Fin n) ≃ Fin (n ^ v) :=
-  finFunctionFinEquiv
 
 /-! ### Basic unbounded-fan-in DAG building blocks -/
 
@@ -359,7 +350,7 @@ updates of variable `i` to elements `c : Fin n`. -/
 private def exOne (v n : ℕ) (i : Fin v) (idx : Fin (n ^ v)) :
     Circuit Unbounded.signature (n ^ v) 1 :=
   Circuit.oneGate (σ := Unbounded.signature) (.or n) fun c : Fin n =>
-    assignEquiv v n (Function.update ((assignEquiv v n).symm idx) i c)
+    finFunctionFinEquiv (Function.update (finFunctionFinEquiv.symm idx) i c)
 
 /-- Parallel layer computing existential quantification of variable `i` simultaneously for all
 `n ^ v` assignments, sharing the subformula's `n ^ v` output wires. -/
@@ -370,7 +361,7 @@ private theorem eval_exLayer_eq_true_iff (v n : ℕ) (i : Fin v) (x : Fin (n ^ v
     (idx : Fin (n ^ v)) :
     (exLayer v n i).eval Unbounded.interpretation x idx = true ↔
       ∃ c : Fin n,
-        x (assignEquiv v n (Function.update ((assignEquiv v n).symm idx) i c)) = true := by
+        x (finFunctionFinEquiv (Function.update (finFunctionFinEquiv.symm idx) i c)) = true := by
   simp only [exLayer, exOne, Circuit.eval_pi, Circuit.eval_oneGate, Unbounded.interpretation_or,
     decide_eq_true_iff]
 
@@ -408,30 +399,30 @@ structure iff its wire reads `true` (for input atoms `.inl i`) or its constant i
     Structure.RelMap R t ↔ (match spec ⟨⟨l, R⟩, t⟩ with | .inl i => x i | .inr b => b) = true
 
 /-- Compile a `v`-variable formula into an unbounded fan-in DAG circuit with `n ^ v` outputs,
-one for every assignment `a : Fin v → Fin n` (indexed through `assignEquiv v n`). Repeated
+one for every assignment `a : Fin v → Fin n` (indexed through `finFunctionFinEquiv`). Repeated
 subformulas and quantified bodies are evaluated once and shared across all assignments. -/
 def toCircuitAll (spec : Atom L n → Fin N ⊕ Bool) :
     Cslib.Logic.FO.FiniteVariable.Formula L v → Circuit Unbounded.signature N (n ^ v)
   | .falsum => Circuit.pi fun _ : Fin (n ^ v) => constGate N false
   | .equal i j => Circuit.pi fun idx : Fin (n ^ v) =>
-      constGate N (decide ((assignEquiv v n).symm idx i = (assignEquiv v n).symm idx j))
+      constGate N (decide (finFunctionFinEquiv.symm idx i = finFunctionFinEquiv.symm idx j))
   | .rel R f => Circuit.pi fun idx : Fin (n ^ v) =>
-      atomGate N (spec ⟨⟨_, R⟩, (assignEquiv v n).symm idx ∘ f⟩)
+      atomGate N (spec ⟨⟨_, R⟩, finFunctionFinEquiv.symm idx ∘ f⟩)
   | .imp φ ψ => (impLayer (n ^ v)).comp ((toCircuitAll spec φ).append (toCircuitAll spec ψ))
   | .quant .ex i φ => (exLayer v n i).comp (toCircuitAll spec φ)
 
 /-- Compile a `v`-variable formula at a chosen assignment `a : Fin v → Fin n` into a single-output
-unbounded fan-in DAG circuit by selecting coordinate `assignEquiv v n a` of `toCircuitAll`. -/
+unbounded fan-in DAG circuit by selecting coordinate `finFunctionFinEquiv a` of `toCircuitAll`. -/
 def toCircuit (spec : Atom L n → Fin N ⊕ Bool) (φ : Cslib.Logic.FO.FiniteVariable.Formula L v)
     (a : Fin v → Fin n) : Circuit Unbounded.signature N 1 :=
-  (toCircuitAll spec φ).comapOutputs fun _ => assignEquiv v n a
+  (toCircuitAll spec φ).comapOutputs fun _ => finFunctionFinEquiv a
 
 /-- Multi-assignment correctness indexed by `Fin (n ^ v)`. -/
 private theorem eval_toCircuitAll_symm [L.Structure (Fin n)] {spec : Atom L n → Fin N ⊕ Bool}
     {x : Fin N → Bool} (hspec : SpecMatches spec x)
     (φ : Cslib.Logic.FO.FiniteVariable.Formula L v) (idx : Fin (n ^ v)) :
     (toCircuitAll spec φ).eval Unbounded.interpretation x idx = true ↔
-      φ.Realize ((assignEquiv v n).symm idx) := by
+      φ.Realize (finFunctionFinEquiv.symm idx) := by
   induction φ generalizing idx with
   | falsum =>
     simp only [toCircuitAll, Circuit.eval_pi, eval_constGate, Bool.false_eq_true,
@@ -441,7 +432,7 @@ private theorem eval_toCircuitAll_symm [L.Structure (Fin n)] {spec : Atom L n �
       GenFormula.realize_equal]
   | rel R f =>
     simp only [toCircuitAll, Circuit.eval_pi, eval_atomGate, GenFormula.realize_rel]
-    exact (hspec R ((assignEquiv v n).symm idx ∘ f)).symm
+    exact (hspec R (finFunctionFinEquiv.symm idx ∘ f)).symm
   | imp φ ψ ihφ ihψ =>
     simp only [toCircuitAll, Circuit.eval_comp, Circuit.eval_append, GenFormula.realize_imp]
     rw [eval_impLayer_eq_true_iff, ihφ, ihψ]
@@ -457,9 +448,9 @@ private theorem eval_toCircuitAll_symm [L.Structure (Fin n)] {spec : Atom L n �
 theorem eval_toCircuitAll [L.Structure (Fin n)] {spec : Atom L n → Fin N ⊕ Bool}
     {x : Fin N → Bool} (hspec : SpecMatches spec x)
     (φ : Cslib.Logic.FO.FiniteVariable.Formula L v) (a : Fin v → Fin n) :
-    (toCircuitAll spec φ).eval Unbounded.interpretation x (assignEquiv v n a) = true ↔
+    (toCircuitAll spec φ).eval Unbounded.interpretation x (finFunctionFinEquiv a) = true ↔
       φ.Realize a := by
-  simpa only [Equiv.symm_apply_apply] using eval_toCircuitAll_symm hspec φ (assignEquiv v n a)
+  simpa only [Equiv.symm_apply_apply] using eval_toCircuitAll_symm hspec φ (finFunctionFinEquiv a)
 
 /-- **Correctness of the single-output DAG compiler**: `toCircuit spec φ a` decides `φ.Realize a`
 on every `L`-structure on `Fin n` matching `spec` at `x`. -/
@@ -487,7 +478,7 @@ theorem size_toCircuitAll_le (spec : Atom L n → Fin N ⊕ Bool)
   | rel R f =>
     simp only [toCircuitAll, Circuit.size_pi, formulaSize_rel, mul_one]
     have hsum : (∑ idx : Fin (n ^ v),
-        (atomGate N (spec ⟨⟨_, R⟩, (assignEquiv v n).symm idx ∘ f⟩)).size) ≤
+        (atomGate N (spec ⟨⟨_, R⟩, finFunctionFinEquiv.symm idx ∘ f⟩)).size) ≤
         ∑ _idx : Fin (n ^ v), 1 :=
       Finset.sum_le_sum fun idx _ => size_atomGate_le N _
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul, mul_one] at hsum
@@ -529,7 +520,7 @@ theorem cost_andOrCost_toCircuitAll_le (spec : Atom L n → Fin N ⊕ Bool)
   | rel R f =>
     simp only [toCircuitAll, Circuit.cost_program_pi, formulaSize_rel, one_mul]
     calc ∑ idx : Fin (n ^ v),
-          (atomGate N (spec ⟨⟨_, R⟩, (assignEquiv v n).symm idx ∘ f⟩)).program.cost
+          (atomGate N (spec ⟨⟨_, R⟩, finFunctionFinEquiv.symm idx ∘ f⟩)).program.cost
             Unbounded.andOrCost
         ≤ ∑ _idx : Fin (n ^ v), 1 :=
           Finset.sum_le_sum fun idx _ => cost_program_atomGate_andOrCost_le N _

@@ -41,7 +41,7 @@ theorem cliffordToF17_values :
   ⟩
 
 /-- Ket–bra unitarity preservation over `𝔽₁₇` for `Gate.hadamard`, `Gate.phaseT`, and
-`gateSqrtSWAP`, together with `gateSqrtSWAP * gateSqrtSWAP = gateSWAP`. -/
+`gateSqrtSWAP`, together with `gateSqrtSWAP * gateSqrtSWAP = Gate.swap`. -/
 theorem clifford_ket_bra_unitary_f17 :
     mapUnitaryBra cliffordToF17 star_mem_cliffordRing
         (Gate.hadamard : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ)
@@ -58,7 +58,7 @@ theorem clifford_ket_bra_unitary_f17 :
         hasEntriesIn_cliffordRing_gateSqrtSWAP *
       mapUnitaryKet cliffordToF17 (gateSqrtSWAP : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ)
         hasEntriesIn_cliffordRing_gateSqrtSWAP = 1 ∧
-    gateSqrtSWAP * gateSqrtSWAP = gateSWAP :=
+    gateSqrtSWAP * gateSqrtSWAP = Gate.swap :=
   ⟨ mapUnitaryBra_mul_mapUnitaryKet cliffordToF17 star_mem_cliffordRing Gate.hadamard
       hasEntriesIn_cliffordRing_hadamard
   , mapUnitaryKet_mul_mapUnitaryBra cliffordToF17 star_mem_cliffordRing Gate.phaseT

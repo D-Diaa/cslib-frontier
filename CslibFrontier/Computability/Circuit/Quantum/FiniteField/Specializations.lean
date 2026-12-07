@@ -58,13 +58,11 @@ doubled ket–bra unitarity `U† U = I`:
   `Cslib.Quantum.FiniteField.mapUnitaryKet`,
   `Cslib.Quantum.FiniteField.mapUnitaryBra`: entrywise ket and bra images of a matrix
   over a conjugate-closed subring `R ⊆ ℂ`.
-* `Cslib.Quantum.FiniteField.phaseS`,
-  `Cslib.Quantum.FiniteField.gateCZ`,
-  `Cslib.Quantum.FiniteField.gateSWAP`,
-  `Cslib.Quantum.FiniteField.gateCCZ`,
+* `Cslib.Quantum.FiniteField.gateCCZ`,
   `Cslib.Quantum.FiniteField.gateCS`,
-  `Cslib.Quantum.FiniteField.gateSqrtSWAP`: Clifford+T family gates extending
-  `Cslib.Quantum.Gate`.
+  `Cslib.Quantum.FiniteField.gateSqrtSWAP`: additional Clifford+T family gates extending
+  `Cslib.Quantum.Gate` (alongside `Gate.phaseS`, `Gate.cz`, and `Gate.swap` from
+  `PhaseGates.lean`).
 * `Cslib.Quantum.FiniteField.zeta10`,
   `Cslib.Quantum.FiniteField.tau`,
   `Cslib.Quantum.FiniteField.sqrtTau`,
@@ -746,65 +744,13 @@ theorem mapUnitaryKet_mul_mapUnitaryBra {ι K : Type*} [Fintype ι] [DecidableEq
 
 /-! ### Clifford+T+Toffoli+CCZ+CS+√SWAP gates in `cliffordRing` -/
 
-/-- The single-qubit phase gate `S = T² = diag(1, i)`. Defined directly from `Gate.phaseT` rather
-than importing `CslibFrontier/Computability/Circuit/Quantum/PhaseCode.lean` so this algebraic
-module stays independent of the uniform Turing-machine complexity stack. -/
-noncomputable def phaseS : Gate 1 :=
-  Gate.phaseT * Gate.phaseT
-
-theorem phaseS_def : phaseS = Gate.phaseT * Gate.phaseT := by rfl
-
-theorem phaseS_apply (y x : Fin 1 → Bool) :
-    (phaseS : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y x =
-      if y 0 = x 0 then (if x 0 then Complex.I else 1) else 0 := by
-  change ((Gate.phaseT : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) *
-      (Gate.phaseT : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ)) y x = _
-  rw [Matrix.mul_apply]
-  have hsum :
-      (∑ z : Fin 1 → Bool,
-        (Gate.phaseT : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y z *
-          (Gate.phaseT : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) z x) =
-      ∑ b : Bool,
-        (Gate.phaseT : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y (fun _ => b) *
-          (Gate.phaseT : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) (fun _ => b) x :=
-    Fintype.sum_equiv (Equiv.funUnique (Fin 1) Bool) _ _ fun z => by
-      have hz : (fun _ : Fin 1 => z 0) = z := funext fun i => by rw [Fin.eq_zero i]
-      simp only [Equiv.funUnique_apply, Fin.default_eq_zero, hz]
-  rw [hsum, Fintype.sum_bool]
-  have hzeta : Complex.exp (Complex.I * (Real.pi / 4)) *
-      Complex.exp (Complex.I * (Real.pi / 4)) = Complex.I := by
-    rw [← sq]
-    exact zeta8_sq
-  cases hy : y 0 <;> cases hx : x 0 <;>
-    simp [Gate.phaseT_apply, hy, hx, hzeta]
-
-/-- The two-qubit controlled-`Z` gate `CZ`. -/
-noncomputable def gateCZ : Gate 2 :=
-  Gate.controlled Gate.pauliZ
-
-theorem gateCZ_def : gateCZ = Gate.controlled Gate.pauliZ := by rfl
-
-/-- The two-qubit controlled-`S` gate `CS`. Defined directly via `Gate.controlled phaseS` rather
-than importing `CslibFrontier/Computability/Circuit/Quantum/PhaseCode.lean` to avoid pulling in
-Turing-machine uniformity dependencies. -/
+/-- The two-qubit controlled-`S` gate `CS`. Defined directly via `Gate.controlled Gate.phaseS`
+rather than importing `CslibFrontier/Computability/Circuit/Quantum/PhaseCode.lean` to avoid
+pulling in Turing-machine uniformity dependencies. -/
 noncomputable def gateCS : Gate 2 :=
-  Gate.controlled phaseS
+  Gate.controlled Gate.phaseS
 
-theorem gateCS_def : gateCS = Gate.controlled phaseS := by rfl
-
-/-- The two-qubit `SWAP` gate `|a, b⟩ ↦ |b, a⟩`. -/
-noncomputable def gateSWAP : Gate 2 :=
-  Gate.ofInvolutive (fun x i => if i = 0 then x 1 else x 0) fun x => by
-    funext i; fin_cases i <;> simp
-
-theorem gateSWAP_apply (y x : Fin 2 → Bool) :
-    (gateSWAP : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) y x =
-      if y 0 = x 1 ∧ y 1 = x 0 then 1 else 0 := by
-  dsimp only [gateSWAP, Gate.ofInvolutive]
-  rw [Gate.ofPerm_apply]
-  refine if_congr ?_ rfl rfl
-  simp only [funext_iff, Fin.forall_fin_two]
-  rfl
+theorem gateCS_def : gateCS = Gate.controlled Gate.phaseS := by rfl
 
 /-- The three-qubit `CCZ` gate `diag(1, 1, 1, 1, 1, 1, 1, -1)`. -/
 noncomputable def gateCCZ : Gate 3 :=
@@ -843,7 +789,7 @@ private lemma sum_fin2_bool (f : (Fin 2 → Bool) → ℂ) :
       ext i
       fin_cases i <;> rfl).trans (Fintype.sum_prod_type _)
 
-/-- The two-qubit `√SWAP` gate, satisfying `gateSqrtSWAP * gateSqrtSWAP = gateSWAP`. -/
+/-- The two-qubit `√SWAP` gate, satisfying `gateSqrtSWAP * gateSqrtSWAP = Gate.swap`. -/
 noncomputable def gateSqrtSWAP : Gate 2 :=
   ⟨Matrix.of sqrtSwapEntry, by
     rw [Matrix.mem_unitaryGroup_iff]
@@ -883,14 +829,14 @@ theorem gateSqrtSWAP_apply (y x : Fin 2 → Bool) :
       else
         (2 : ℂ)⁻¹ * (1 - Complex.I) := by rfl
 
-/-- `gateSqrtSWAP` squares to `gateSWAP`. -/
-theorem gateSqrtSWAP_mul_self : gateSqrtSWAP * gateSqrtSWAP = gateSWAP := by
+/-- `gateSqrtSWAP` squares to `Gate.swap`. -/
+theorem gateSqrtSWAP_mul_self : gateSqrtSWAP * gateSqrtSWAP = Gate.swap := by
   apply Subtype.ext
   change (gateSqrtSWAP : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) *
       (gateSqrtSWAP : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) =
-    (gateSWAP : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ)
+    (Gate.swap : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ)
   ext y x
-  rw [Matrix.mul_apply, gateSWAP_apply]
+  rw [Matrix.mul_apply, Gate.swap_apply]
   change (∑ z : Fin 2 → Bool, sqrtSwapEntry y z * sqrtSwapEntry z x) = _
   rw [sum_fin2_bool]
   have hy : y = fun i => if i = 0 then y 0 else y 1 := by ext i; fin_cases i <;> rfl
@@ -905,7 +851,8 @@ theorem gateSqrtSWAP_mul_self : gateSqrtSWAP * gateSqrtSWAP = gateSWAP := by
   cases y 0 <;> cases y 1 <;> cases x 0 <;> cases x 1
   all_goals
     simp only [Fintype.sum_bool, sqrtSwapEntry, Fin.isValue, ↓reduceIte, Bool.false_eq_true,
-      Bool.true_eq_false, one_ne_zero, funext_iff, Fin.forall_fin_two, and_self, and_false,
+      Bool.true_eq_false, one_ne_zero, funext_iff, Fin.forall_fin_two, Matrix.cons_val_zero,
+      Matrix.cons_val_one, Matrix.cons_val_fin_one, and_self, and_false,
       false_and, zero_mul, mul_zero, add_zero, zero_add, mul_one]
   all_goals first
     | exact h1 | exact h0 | (rw [add_comm]; exact h1) | (rw [add_comm]; exact h0)
@@ -941,12 +888,21 @@ theorem hasEntriesIn_cnot (R : Subring ℂ) :
   hasEntriesIn_ofPerm R _
 
 theorem hasEntriesIn_gateCZ (R : Subring ℂ) :
-    HasEntriesIn R (gateCZ : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) :=
-  hasEntriesIn_controlled (hasEntriesIn_pauliZ R)
+    HasEntriesIn R (Gate.cz : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) := by
+  intro y x
+  rw [Gate.cz_apply]
+  split_ifs
+  · exact neg_mem (one_mem R)
+  · exact one_mem R
+  · exact zero_mem R
 
 theorem hasEntriesIn_gateSWAP (R : Subring ℂ) :
-    HasEntriesIn R (gateSWAP : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) :=
-  hasEntriesIn_ofPerm R _
+    HasEntriesIn R (Gate.swap : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) := by
+  intro y x
+  rw [Gate.swap_apply]
+  split_ifs
+  · exact one_mem R
+  · exact zero_mem R
 
 theorem hasEntriesIn_toffoli (R : Subring ℂ) :
     HasEntriesIn R (Gate.toffoli : Matrix (Fin 3 → Bool) (Fin 3 → Bool) ℂ) :=
@@ -971,9 +927,9 @@ theorem hasEntriesIn_cyclotomic8Ring_phaseT :
   · exact zero_mem _
 
 theorem hasEntriesIn_cyclotomic8Ring_phaseS :
-    HasEntriesIn cyclotomic8Ring (phaseS : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) := by
+    HasEntriesIn cyclotomic8Ring (Gate.phaseS : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) := by
   intro y x
-  rw [phaseS_apply]
+  rw [Gate.phaseS_apply]
   split_ifs
   · exact I_mem_cyclotomic8Ring
   · exact one_mem _
@@ -992,7 +948,7 @@ theorem hasEntriesIn_cliffordRing_phaseT :
   hasEntriesIn_cyclotomic8Ring_phaseT.mono cyclotomic8Ring_le_cliffordRing
 
 theorem hasEntriesIn_cliffordRing_phaseS :
-    HasEntriesIn cliffordRing (phaseS : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) :=
+    HasEntriesIn cliffordRing (Gate.phaseS : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) :=
   hasEntriesIn_cyclotomic8Ring_phaseS.mono cyclotomic8Ring_le_cliffordRing
 
 theorem hasEntriesIn_cliffordRing_gateCS :

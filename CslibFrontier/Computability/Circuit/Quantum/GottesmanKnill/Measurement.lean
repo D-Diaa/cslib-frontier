@@ -13,8 +13,8 @@ public import CslibFrontier.Computability.Circuit.Quantum.PhaseGates
 public import CslibFrontier.Computability.Circuit.Quantum.GottesmanKnill.Tableau
 public import CslibFrontier.Computability.Circuit.Quantum.GottesmanKnill.Soundness
 public import CslibFrontier.Foundations.Quantum.Measurement
-public import Mathlib.NumberTheory.Real.Irrational
 import CslibFrontier.Tactic.LinarithCast
+import Mathlib.NumberTheory.Real.Irrational
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -78,11 +78,10 @@ computational-basis measurement; single-step post-measurement state updates are 
   `Cslib.Quantum.GottesmanKnill.gottesman_knill_circuit_measure_eq`:
   headline CHP Born-rule simulation theorems on `Cslib.Quantum.Circuit`.
 * `Cslib.Quantum.GottesmanKnill.measureProb_hadamard_tPlus_zero`,
-  `Cslib.Quantum.GottesmanKnill.two_add_sqrt_two_div_four_irrational`,
-  `Cslib.Quantum.GottesmanKnill.two_add_sqrt_two_div_four_not_dyadic`,
   `Cslib.Quantum.GottesmanKnill.tPlus_not_clifford_preparable`,
   `Cslib.Quantum.GottesmanKnill.tPlus_marginal_not_clifford_preparable`:
-  irrationality of `(2 + √2) / 4` and impossibility of preparing `T |+⟩` with Clifford circuits.
+  exact `H (T |+⟩)` outcome probability `(2 + √2) / 4` and impossibility of preparing `T |+⟩` with
+  Clifford circuits.
 
 ## References
 
@@ -829,14 +828,14 @@ theorem measureProb_hadamard_tPlus_zero :
   nlinarith [hsq2]
 
 /-- `(2 + √2) / 4` is irrational. -/
-theorem two_add_sqrt_two_div_four_irrational : Irrational ((2 + Real.sqrt 2) / 4) := by
+private theorem two_add_sqrt_two_div_four_irrational : Irrational ((2 + Real.sqrt 2) / 4) := by
   rintro ⟨q, hq⟩
   exact irrational_sqrt_two ⟨4 * q - 2, by
     rw [Rat.cast_sub, Rat.cast_mul, Rat.cast_ofNat, Rat.cast_ofNat, hq]
     ring⟩
 
 /-- `(2 + √2) / 4` is never a negative power of `2`. -/
-theorem two_add_sqrt_two_div_four_not_dyadic (r : ℕ) :
+private theorem two_add_sqrt_two_div_four_not_dyadic (r : ℕ) :
     (2 + Real.sqrt 2) / 4 ≠ ((2 : ℝ)⁻¹) ^ r := by
   intro h
   refine two_add_sqrt_two_div_four_irrational ⟨((2 : ℚ)⁻¹) ^ r, ?_⟩

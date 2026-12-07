@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Circuit.Quantum.Basic
 public import CslibFrontier.Foundations.Quantum.Pauli
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
+import CslibFrontier.Foundations.Quantum.Clifford
 import Mathlib.Data.Fintype.Sum
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -31,14 +32,19 @@ together with its magic `ℓ₁` weight `cos (π / 8) + sin (π / 8) = √(1 + 1
 
 * `Cslib.Quantum.Gate.controlled`: the two-qubit controlled-`V` gate (`|0, b⟩ ↦ |0, b⟩`,
   `|1, b⟩ ↦ |1⟩ ⊗ V |b⟩`) for any `V : Gate 1`.
-* `Cslib.Quantum.Gate.pauliZ`: the single-qubit Pauli-`Z` gate (`diag(1, -1)`), reindexing
-  `Cslib.Quantum.pauliZ` along `Fin 1 → Bool ≃ Bool`.
-* `Cslib.Quantum.Gate.phaseT`: the single-qubit `π / 4` phase (`T`) gate (`diag(1, e^{i π / 4})`).
+* `Cslib.Quantum.Gate.pauliZ`, `Cslib.Quantum.Gate.pauliY`: single-qubit Pauli-`Z` and Pauli-`Y`
+  register gates, reindexing `Cslib.Quantum.pauliZ` and `Cslib.Quantum.pauliY` along
+  `Fin 1 → Bool ≃ Bool`.
+* `Cslib.Quantum.Gate.phaseT`, `Cslib.Quantum.Gate.phaseS`: single-qubit `π / 4` (`T`) and
+  `π / 2` (`S = T²`) phase gates.
+* `Cslib.Quantum.Gate.cz`, `Cslib.Quantum.Gate.swap`: two-qubit controlled-`Z` and `SWAP` gates.
 
 ## Main results
 
 * `Cslib.Quantum.Gate.controlled_apply`, `Cslib.Quantum.Gate.pauliZ_apply`,
-  `Cslib.Quantum.Gate.phaseT_apply`: matrix-entry characterizations of the three register gates.
+  `Cslib.Quantum.Gate.pauliY_apply`, `Cslib.Quantum.Gate.phaseT_apply`,
+  `Cslib.Quantum.Gate.phaseS_apply`, `Cslib.Quantum.Gate.cz_apply`,
+  `Cslib.Quantum.Gate.swap_apply`: matrix-entry characterizations of the register gates.
 * `Cslib.Quantum.Gate.cos_add_sin_pi_div_eight`: `cos (π / 8) + sin (π / 8) = √(1 + 1 / √2)`.
 * `Cslib.Quantum.Gate.phaseT_eq_comb_pauliZ`: exact `2`-term Clifford linear combination for
   `Gate.phaseT` in `{1, Gate.pauliZ}`.
@@ -194,6 +200,74 @@ theorem phaseT_apply (y x : Fin 1 → Bool) :
     (phaseT : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y x =
       if y 0 = x 0 then (if x 0 then Complex.exp (Complex.I * (π / 4)) else 1) else 0 := by
   rfl
+
+/-- The single-qubit phase gate `S = T² = diag(1, i)`. -/
+noncomputable def phaseS : Gate 1 := phaseT * phaseT
+
+@[simp]
+theorem phaseS_apply (y x : Fin 1 → Bool) :
+    (phaseS : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y x =
+      if y 0 = x 0 then (if x 0 then Complex.I else 1) else 0 := by
+  let T : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ := phaseT
+  change (T * T) y x = _
+  rw [Matrix.mul_apply]
+  have hsum :
+      (∑ z : Fin 1 → Bool, T y z * T z x) =
+        ∑ b : Bool,
+          (if y 0 = b then (if b then Complex.exp (Complex.I * (π / 4)) else 1) else 0) *
+            (if b = x 0 then
+              (if x 0 then Complex.exp (Complex.I * (π / 4)) else 1) else 0) :=
+    Fintype.sum_equiv (Equiv.funUnique (Fin 1) Bool) _ _ fun _ => by
+      simp only [T, phaseT_apply, Equiv.funUnique_apply]
+      rfl
+  rw [hsum, Fintype.sum_bool]
+  have hexp :
+      Complex.exp (Complex.I * (π / 4)) * Complex.exp (Complex.I * (π / 4)) = Complex.I := by
+    rw [← Complex.exp_add]
+    have harg :
+        Complex.I * ((π : ℂ) / 4) + Complex.I * ((π : ℂ) / 4) =
+          (π / 2 : ℂ) * Complex.I := by ring
+    rw [harg, Complex.exp_pi_div_two_mul_I]
+  cases hy : y 0 <;> cases hx : x 0 <;>
+    simp only [Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false,
+      mul_zero, zero_mul, add_zero, zero_add, mul_one, hexp]
+
+/-- Single-qubit Pauli-`Y` register gate, reindexing `Cslib.Quantum.pauliY` along
+`Fin 1 → Bool ≃ Bool`. -/
+noncomputable def pauliY : Gate 1 :=
+  ⟨Cslib.Quantum.pauliY.submatrix (Equiv.funUnique (Fin 1) Bool) (Equiv.funUnique (Fin 1) Bool),
+    Matrix.submatrix_equiv_mem_unitary.mpr pauliY_mem_unitaryGroup⟩
+
+@[simp]
+theorem pauliY_apply (y x : Fin 1 → Bool) :
+    (pauliY : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) y x =
+      if y 0 = x 0 then 0 else if y 0 then Complex.I else -Complex.I := by
+  rfl
+
+/-- The two-qubit controlled-`Z` gate `CZ = controlled Z`. -/
+noncomputable def cz : Gate 2 := controlled pauliZ
+
+@[simp]
+theorem cz_apply (y x : Fin 2 → Bool) :
+    (cz : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) y x =
+      if y = x then (if x 0 && x 1 then -1 else 1) else 0 := by
+  have hyx : (y = x) ↔ (y 0 = x 0 ∧ y 1 = x 1) := by
+    simp only [funext_iff, Fin.forall_fin_two, Fin.isValue]
+  rw [cz, controlled_apply, if_congr hyx rfl rfl]
+  cases hy0 : y 0 <;> cases hx0 : x 0 <;> cases hy1 : y 1 <;> cases hx1 : x 1 <;>
+    simp only [pauliZ_apply, Bool.false_eq_true, Bool.true_eq_false,
+      Bool.and_false, Bool.and_true, and_self, and_false, false_and, ite_true, ite_false]
+
+/-- The two-qubit `SWAP` gate exchanging qubits `0` and `1`. -/
+noncomputable def swap : Gate 2 :=
+  Gate.ofInvolutive (fun x => ![x 1, x 0]) fun x => by
+    funext i; fin_cases i <;> rfl
+
+@[simp]
+theorem swap_apply (y x : Fin 2 → Bool) :
+    (swap : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ) y x =
+      if y = ![x 1, x 0] then 1 else 0 :=
+  Gate.ofPerm_apply _ y x
 
 /-- Exact `Clifford + T` magic norm identity: `cos (π / 8) + sin (π / 8) = √(1 + 1 / √2)`. -/
 theorem cos_add_sin_pi_div_eight : cos (π / 8) + sin (π / 8) = √(1 + 1 / √2) := by

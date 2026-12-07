@@ -19,8 +19,8 @@ Strict-`module` client tests exercising:
   `noisyMeasureProb_eq_density_trace` on concrete circuits;
 * `pairDisjointLayeredCircuit` depth, pairwise disjointness, arity bounds, positive and negative
   instances of `pairCoordFaulty`, and `pairDisjoint_noisyEval_support_agreeOff`;
-* `bernoulliProb`, `sum_bernoulliProb_eq_one`, `bernoulliProb_split`,
-  `sum_faultTrajectoryProb_pairCoordFaulty`, and `one_sub_one_sub_pow_le`.
+* `bernoulliProb`, `sum_bernoulliProb_eq_one`, `bernoulliProb_split`, and
+  `sum_faultTrajectoryProb_pairCoordFaulty`.
 -/
 
 public section
@@ -31,20 +31,20 @@ open Cslib.Quantum
 
 /-- Concrete single-qubit depolarizing weights and Pauli gate matrix entries. -/
 example :
-    depolWeight (3 / 10 : ℝ) (false, false) = 7 / 10 ∧
-    depolWeight (3 / 10 : ℝ) (true, false) = 1 / 10 ∧
+    depolWeight (3 / 10 : ℝ) ⟨false, false⟩ = 7 / 10 ∧
+    depolWeight (3 / 10 : ℝ) ⟨true, false⟩ = 1 / 10 ∧
     (∑ e : PauliError, depolWeight (3 / 10 : ℝ) e) = 1 ∧
-    (pauliErrorGate (true, true) : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ)
+    (pauliErrorGate ⟨true, true⟩ : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ)
       (fun _ => false) (fun _ => true) = -1 := by
   refine ⟨?_, ?_, sum_depolWeight, ?_⟩
   · simp only [depolWeight, ↓reduceIte]; norm_num
-  · simp only [depolWeight, Prod.mk.injEq, Bool.true_eq_false, and_true, ↓reduceIte]; norm_num
+  · simp only [depolWeight, PauliError.mk.injEq, Bool.true_eq_false, and_true, ↓reduceIte]; norm_num
   · simp only [pauliErrorGate_apply, Bool.true_xor, Bool.not_true, Bool.and_self, ↓reduceIte]
 
 /-- Zero-noise recovery, CPTP density-matrix preservation, and trajectory/density equivalence on a
 single-qubit NOT layer applied to `|0⟩`. -/
 example :
-    let L : List (List (PlacedGate 1)) := [[PlacedGate.mk 1 Gate.not (wireEmb 0)]]
+    let L : List (List (PlacedGate 1)) := [[PlacedGate.mk 1 Gate.not (wire1 0)]]
     let ψ : Qubits 1 := ket (fun _ => false)
     let S : Finset (Fin 1 → Bool) := {fun _ => true}
     IsDensityMatrix (noisyCircuitDensity L (pureState ψ) (1 / 10)) ∧
@@ -63,7 +63,7 @@ example :
     let G₁ : Fin 2 → Gate 2 := fun _ => Gate.cnot
     let G₂ : Fin 2 → Gate 1 := fun _ => Gate.not
     let E : FaultTrajectory 2 (2 + 2) := fun t q =>
-      if t = 0 ∧ q = 3 then (true, false) else (false, false)
+      if t = 0 ∧ q = 3 then ⟨true, false⟩ else ⟨false, false⟩
     (pairDisjointLayeredCircuit G₁ G₂).length = 2 ∧
     (∀ L ∈ pairDisjointLayeredCircuit G₁ G₂,
       L.Pairwise fun g₁ g₂ => ∀ (i : Fin g₁.arity) (j : Fin g₂.arity), g₁.wires i ≠ g₂.wires j) ∧
@@ -81,30 +81,28 @@ every outcome in the noisy support agrees on pair `0`'s data wire with an ideal-
 example (u : Fin (2 + 2) → Bool)
     (hu : (noisyEval (pairDisjointLayeredCircuit (fun _ : Fin 2 => Gate.cnot)
       (fun _ : Fin 2 => Gate.not)) (ket (fun _ => false))
-      (fun t q => if t = 0 ∧ q = 3 then (true, false) else (false, false))).ofLp u ≠ 0) :
+      (fun t q => if t = 0 ∧ q = 3 then ⟨true, false⟩ else ⟨false, false⟩)).ofLp u ≠ 0) :
     ∃ v : Fin (2 + 2) → Bool,
       (Circuit.eval (pairDisjointLayeredCircuit (fun _ : Fin 2 => Gate.cnot)
         (fun _ : Fin 2 => Gate.not)).flatten (ket (fun _ => false))).ofLp v ≠ 0 ∧
       u ⟨2, by decide⟩ = v ⟨2, by decide⟩ := by
   obtain ⟨v, hv, hagree⟩ := pairDisjoint_noisyEval_support_agreeOff
     (fun _ : Fin 2 => Gate.cnot) (fun _ : Fin 2 => Gate.not) (ket (fun _ => false))
-    (fun t q => if t = 0 ∧ q = 3 then (true, false) else (false, false)) u hu
+    (fun t q => if t = 0 ∧ q = 3 then ⟨true, false⟩ else ⟨false, false⟩) u hu
   exact ⟨v, hv, hagree 0 (by decide)⟩
 
-/-- Concrete `bernoulliProb` evaluation, block split, union bound, and exact Bernoulli pushforward
-of `pairCoordFaulty`. -/
+/-- Concrete `bernoulliProb` evaluation, block split, and exact Bernoulli pushforward of
+`pairCoordFaulty`. -/
 example :
     bernoulliProb (1 / 4 : ℝ) 2 (fun i => decide (i = 0)) = 3 / 16 ∧
     (∑ f : Fin 2 → Bool, bernoulliProb (1 / 4 : ℝ) 2 f) = 1 ∧
     bernoulliProb (1 / 4 : ℝ) (2 * 2) (fun _ => false) =
       ∏ _i : Fin 2, bernoulliProb (1 / 4 : ℝ) 2 (fun _ => false) ∧
-    1 - (1 - (1 / 10 : ℝ)) ^ 4 ≤ (4 : ℝ) * (1 / 10 : ℝ) ∧
     (∑ E ∈ Finset.univ.filter (fun E : FaultTrajectory 0 (1 + 1) => pairCoordFaulty E 0 = false),
       faultTrajectoryProb (1 / 10 : ℝ) E) =
     ∑ f ∈ Finset.univ.filter (fun f : Fin 1 → Bool => f 0 = false),
       bernoulliProb (1 - (1 - (1 / 10 : ℝ)) ^ (2 * (0 + 2))) 1 f := by
   refine ⟨?_, sum_bernoulliProb_eq_one _ 2, bernoulliProb_split (1 / 4 : ℝ) 2 2 (fun _ => false),
-    one_sub_one_sub_pow_le (by norm_num) (by norm_num) 4,
     sum_faultTrajectoryProb_pairCoordFaulty (1 / 10 : ℝ) (fun f : Fin 1 → Bool => f 0 = false)⟩
   unfold bernoulliProb
   rw [Fin.prod_univ_two]

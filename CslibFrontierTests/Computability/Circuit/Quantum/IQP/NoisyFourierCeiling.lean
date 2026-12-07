@@ -73,11 +73,13 @@ example :
 example :
     let C : Circuit 1 := []
     dist (noisyReadoutPMF C (1 / 2) (by norm_num) (by norm_num))
-        (projectToPMF (BitString.lowDegreePart 1 (noisyReadoutProb C (1 / 2)))) ≤
+        (Cslib.Probability.PMF.projectToPMF
+          (BitString.lowDegreePart 1 (noisyReadoutProb C (1 / 2)))) ≤
         (Real.sqrt 2 / 2) * (1 - 1 / 2 : ℝ) ^ 2 ∧
       Cslib.Probability.CloseTo
         (noisyReadoutPMF C (1 / 2) (by norm_num) (by norm_num))
-        (projectToPMF (BitString.lowDegreePart 2 (noisyReadoutProb C (1 / 2))))
+        (Cslib.Probability.PMF.projectToPMF
+          (BitString.lowDegreePart 2 (noisyReadoutProb C (1 / 2))))
         (ENNReal.ofReal (1 / 2)) := by
   intro C
   have hcoll : ∑ x : BitString 1, idealOutputProb C x ^ 2 ≤ 2 * (2 : ℝ)⁻¹ ^ 1 := by
