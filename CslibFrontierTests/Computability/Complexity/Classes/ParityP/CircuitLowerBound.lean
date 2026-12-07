@@ -13,7 +13,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.B
 /-!
 # Client checks for `⊕P` circuit lower bounds (`ParityP.CircuitLowerBound`)
 
-Strict `module` client witnesses exercising all seven public theorems of
+Strict `module` client witnesses exercising all six public theorems of
 `CslibFrontier.Computability.Complexity.Classes.ParityP.CircuitLowerBound` on concrete encodings
 (`encUnary`, `encBits`), concrete bounded-error relations, and fixed exponents.
 -/
@@ -77,14 +77,5 @@ theorem fixed_poly_lower_bound_checks {L₁ L₂ : Language Bool}
       ∀ c' : ℕ, L ∉ SIZE fun n => c' * (n + 1) ^ 4) :=
   ⟨exists_mem_ParityP_notMem_SIZE_of_isAverageCaseHard hE₁ (by decide) hAvg 3,
     exists_mem_ParityP_notMem_SIZE_of_eventually_two_pow_le_complexity hE₂ (by norm_num) hWorst 4⟩
-
-/-- Unconditional win-win instantiation specialized to quadratic circuits (`k = 2`). -/
-theorem win_win_quadratic :
-    (¬ ∃ (L_E : Language Bool) (γ : ℝ),
-      (L_E : Set (List Bool)) ∈ E encBits ∧ 0 < γ ∧
-        ∀ᶠ n : ℕ in atTop, (2 : ℝ) ^ (γ * n) ≤ complexity interpretation (single (L_E.slice n))) ∨
-    (∃ L : Language Bool, (L : Set (List Bool)) ∈ ParityP encBits ∧
-      ∀ c' : ℕ, L ∉ SIZE fun n => c' * (n + 1) ^ 2) :=
-  not_exists_E_two_pow_hard_or_forall_exists_mem_ParityP_notMem_SIZE.imp_right (fun h => h 2)
 
 end CslibFrontierTests.Computability.Complexity.Classes.ParityP.CircuitLowerBound

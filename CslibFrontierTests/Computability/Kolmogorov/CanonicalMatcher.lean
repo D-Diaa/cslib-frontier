@@ -58,7 +58,7 @@ example :
   · intro p hp
     rw [heq1] at hp; rw [heq2]
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
-    exact List.mem_map_of_mem (onlineLayeredMatch_mem_of_prefix G hpre hnd hlen e he)
+    exact List.mem_map_of_mem (onlineLayeredMatch_mem_of_prefix G hpre e he)
   · intro x hx
     rw [← h2] at hx
     obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hx

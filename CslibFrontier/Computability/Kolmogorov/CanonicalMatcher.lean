@@ -520,8 +520,8 @@ theorem computable₂_canonicalLayerTable : Computable₂ canonicalLayerTable :=
   exact hdec.to₂
 
 /-- The canonical computable `k`-layer online bipartite matcher on `Fin (2 ^ n)` (realizing the
-layered online matching of [Muchnik][Muchnik2002] and [Musatov, Romashchenko, and Shen, Sections
-2.1 and 2.3][MusatovRomashchenkoShen2011] with computable halving tables). -/
+layered online matching of [Muchnik][Muchnik2002] and
+[Musatov, Romashchenko, and Shen][MusatovRomashchenkoShen2011] with computable halving tables). -/
 noncomputable def canonicalLayeredMatcher (n k : ℕ) : LayeredMatcher n k where
   layer j := layerOfTable n j.val (canonicalLayerTable n j.val) (validLayerTable_canonical n j.val)
   isHalving j := isHalvingExpander_layerOfTable (validLayerTable_canonical n j.val)

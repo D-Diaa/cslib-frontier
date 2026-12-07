@@ -8,9 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses.Completeness
+public import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PowMod
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol
+import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses.Completeness
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Iteration
@@ -36,60 +38,64 @@ This module places modular exponentiation order-finding (or factoring) and its d
 refinement in Papadimitriou's pigeonhole search class `PPP` ([Papadimitriou1994PPAD]), and derives
 deterministic `PPP` factoring witnesses for odd integers `N` where `-1` is a quadratic nonresidue
 modulo `N` (including all Blum semiprimes) following Buresh-Oppenheim ([BureshOppenheim2006]) and
-Jeřábek ([Jerabek2016], Section 1, p. 380):
+Jeřábek ([Jerabek2016]):
 
 * **Order multiples or factoring in `PPP`** (`OrderMultipleOrFactor`,
   `OrderMultipleOrFactor_mem_FNP`,
-  `OrderMultipleOrFactor_mem_PPP`): on input `(N, g)` with `1 < N` and `0 < g < N`, mapping
-  `e ∈ {0, 1}^{|N|}` to `g ^ e mod N` yields either `g ^ e ≡ 1 [MOD N]` (`e > 0`, hitting the zero
-  codeword `g ^ 0 = 1`) or a collision `g ^ u ≡ g ^ v [MOD N]` (`0 ≤ u < v`), from which
-  `gcd(g ^ u, N)` extracts a proper factor or `g ^ (v - u) ≡ 1 [MOD N]`.
+  `OrderMultipleOrFactor_mem_PPP`): on input `⟨N, g⟩ : FactoringInstance` with `1 < N` and
+  `0 < g < N`, mapping `e ∈ {0, 1}^{|N|}` to `g ^ e mod N` yields either `g ^ e ≡ 1 [MOD N]`
+  (`e > 0`, hitting the zero codeword `g ^ 0 = 1`) or a collision `g ^ u ≡ g ^ v [MOD N]`
+  (`0 ≤ u < v`), from which `gcd(g ^ u, N)` extracts a proper factor or `g ^ (v - u) ≡ 1 [MOD N]`.
 * **Dyadic order halving in `PPP`** (`FactorOrOrderWitness`, `FactorOrOrderWitness_mem_FNP`,
   `FactorOrOrderWitness_searchReducible_OrderMultipleOrFactor`, `FactorOrOrderWitness_mem_PPP`):
   writing `e = 2 ^ s * t` with `t` odd and repeatedly squaring `g ^ t mod N` reduces
-  `FactorOrOrderWitness` in polynomial time to `OrderMultipleOrFactor`, returning either a proper
-  factor of `N` (from a nontrivial square root of `1 mod N`), an odd `t > 0` with
-  `g ^ t ≡ 1 [MOD N]`, or an exponent `r > 0` with `g ^ r ≡ -1 [MOD N]`.
+  `FactorOrOrderWitness` in polynomial time to `OrderMultipleOrFactor`, returning a
+  `FactorOrderWitness` encoding either a proper factor of `N` (from a nontrivial square root of
+  `1 mod N`), an odd `t > 0` with `g ^ t ≡ 1 [MOD N]`, or an exponent `r > 0` with
+  `g ^ r ≡ -1 [MOD N]`.
 * **Factoring when `-1` is a non-square modulo `N`**
   (`FactorOrOrderWitness_factor_of_not_isSquare_neg_one`,
   `FactorOrOrderWitness_factor_of_dvd_prime_mod_four_eq_three`,
-  `FactorOrOrderWitness_factor_of_blum_jacobi`; [BureshOppenheim2006]; [Jerabek2016], Section 1,
-  p. 380): for any odd `N > 1` with `¬ IsSquare (-1 : ZMod N)` (in particular whenever some prime
-  `q ≡ 3 [MOD 4]` divides `N`) and any base `0 < g < N` with `¬ IsSquare (g : ZMod N)` and
-  `jacobiSym (g : ℤ) N ≠ jacobiSym (-1) N`, every solution of `FactorOrOrderWitness (N, g)` is a
+  `FactorOrOrderWitness_factor_of_blum_jacobi`; [BureshOppenheim2006]; [Jerabek2016]): for any odd
+  `N` with `¬ IsSquare (-1 : ZMod N)` (in particular whenever some prime `q ≡ 3 [MOD 4]` divides
+  `N`) and any base `0 < g < N` with `¬ IsSquare (g : ZMod N)` and
+  `jacobiSym (g : ℤ) N ≠ jacobiSym (-1) N`, every solution of `FactorOrOrderWitness ⟨N, g⟩` is a
   proper factor of `N`; in particular, for any Blum modulus `N = p * q` (`p, q` prime,
   `p ≡ q ≡ 3 [MOD 4]`) and `0 < g < p * q` with `jacobiSym (g : ℤ) (p * q) = -1`, every solution
-  encodes `(true, p)` or `(true, q)`.
+  encodes `⟨true, p⟩` or `⟨true, q⟩`.
 
 *Scope relative to [BureshOppenheim2006] and [Jerabek2016]*: this module proves `PPP` membership of
 the order-witness search problem and deterministic factor extraction given a base `g` meeting the
 quadratic-character hypothesis (covering both `N ≡ 1 [MOD 4]` via `jacobiSym g N = -1` and
 `N ≡ 3 [MOD 4]` via `jacobiSym g N = 1` with `g` a quadratic nonresidue); it does not formalize the
 randomized base-sampling reduction or Jeřábek's `PWPP` reduction for arbitrary composite integers
-([Jerabek2016], Section 3, Theorem 3.7).
+([Jerabek2016]).
 
 ## Main definitions
 
-* `Cslib.Complexity.encOrderWitness`: bit-string encoding `encProd encBool encNat` of tagged
-  `(Bool × ℕ)` witnesses.
+* `Cslib.Complexity.FactoringInstance`, `Cslib.Complexity.encFactoringInstance`: structured
+  `(modulus, base)` instance and its framed binary encoding.
+* `Cslib.Complexity.FactorOrderWitness`, `Cslib.Complexity.encFactorOrderWitness`: structured
+  tagged `(isFactor, value)` witness and its framed encoding.
 * `Cslib.Complexity.OrderMultipleOrFactor`: total search problem returning either a proper divisor
-  of `N` or `0 < x < 2 ^ N.bits.length` with `powMod N g x = 1`.
-* `Cslib.Complexity.FactorOrOrderWitness`: total search problem returning either `(true, d)` for a
-  proper divisor `d` of `N` or `(false, r)` with `0 < r < 2 ^ N.bits.length` and either `r` odd and
-  `powMod N g r = 1`, or `(powMod N g r + 1) % N = 0`.
+  of `modulus` or `0 < x < 2 ^ modulus.bits.length` with `powMod modulus base x = 1`.
+* `Cslib.Complexity.FactorOrOrderWitness`: total search problem returning either
+  `encFactorOrderWitness ⟨true, d⟩` for a proper divisor `d` of `modulus` or
+  `encFactorOrderWitness ⟨false, r⟩` with `0 < r < 2 ^ modulus.bits.length` and either `r` odd and
+  `powMod modulus base r = 1`, or `(powMod modulus base r + 1) % modulus = 0`.
 
 ## Main statements
 
 * `Cslib.Complexity.OrderMultipleOrFactor_mem_PPP`:
-  `OrderMultipleOrFactor ∈ PPP (encProd encNat encNat)`.
+  `OrderMultipleOrFactor ∈ PPP encFactoringInstance`.
 * `Cslib.Complexity.FactorOrOrderWitness_searchReducible_OrderMultipleOrFactor`,
   `Cslib.Complexity.FactorOrOrderWitness_mem_PPP`: Levin reduction from `FactorOrOrderWitness` to
-  `OrderMultipleOrFactor` and `FactorOrOrderWitness ∈ PPP (encProd encNat encNat)`.
+  `OrderMultipleOrFactor` and `FactorOrOrderWitness ∈ PPP encFactoringInstance`.
 * `Cslib.Complexity.FactorOrOrderWitness_factor_of_not_isSquare_neg_one`,
   `Cslib.Complexity.FactorOrOrderWitness_factor_of_dvd_prime_mod_four_eq_three`,
   `Cslib.Complexity.FactorOrOrderWitness_factor_of_blum_jacobi`: deterministic `PPP` factor
   extraction for odd integers with `-1` a quadratic nonresidue modulo `N` and Blum semiprimes
-  ([BureshOppenheim2006]; [Jerabek2016], Section 1, p. 380).
+  ([BureshOppenheim2006]; [Jerabek2016]).
 
 ## References
 
@@ -99,21 +105,49 @@ randomized base-sampling reduction or Jeřábek's `PWPP` reduction for arbitrary
   Existence*][Papadimitriou1994PPAD]
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.Complexity
 
 open Cslib.BitString Turing.MultiTapeTM ComputableInPolyTime
 
+/-- An instance `(modulus, base)` for modular order-finding and special-form factoring search
+problems (`OrderMultipleOrFactor`, `FactorOrOrderWitness`). -/
+@[ext]
+structure FactoringInstance where
+  /-- The target modulus `N`. -/
+  modulus : ℕ
+  /-- The multiplicative base `g`. -/
+  base : ℕ
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Framed binary encoding of `FactoringInstance` as `(encNat modulus, encNat base)`. -/
+enc_structure encFactoringInstance : FactoringInstance where
+  modulus : encNat,
+  base : encNat
+
+/-- A tagged witness for `FactorOrOrderWitness`: when `isFactor = true`, `value` is a proper
+divisor of the modulus; when `isFactor = false`, `value` is a positive exponent witnessing an odd
+order multiple or a modular square root of `-1`. -/
+@[ext]
+structure FactorOrderWitness where
+  /-- Whether `value` is a proper factor (`true`) or an exponent witness (`false`). -/
+  isFactor : Bool
+  /-- The proper divisor (if `isFactor = true`) or positive exponent (if `isFactor = false`). -/
+  value : ℕ
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Framed encoding of `FactorOrderWitness` as `(encBool isFactor, encNat value)`. -/
+enc_structure encFactorOrderWitness : FactorOrderWitness where
+  isFactor : encBool,
+  value : encNat
+
 private abbrev encNatPair : (ℕ × ℕ) ↪ List Bool := encProd encNat encNat
 
-private theorem length_encNat_le_of_lt {a b : ℕ} (h : a < b) :
-    (encNat a).length ≤ (encNat b).length := by
-  simpa only [encNat_apply, Nat.size_eq_bits_len] using Nat.size_le_size h.le
-
-private theorem computableInPolyTime_enc {α : Type} (enc : α ↪ List Bool) :
-    ComputableInPolyTime (fun a => enc a) enc encBits :=
-  ComputableInPolyTime.of_eq fun _ => rfl
+private def factorOrderWitnessDecoder : Decoder encFactorOrderWitness :=
+  (Decoder.pair Decoder.bool Decoder.nat).map
+    (fun p => ⟨p.1, p.2⟩) (fun w => (w.isFactor, w.value))
+    (fun ⟨_, _⟩ => rfl) (fun ⟨_, _⟩ => rfl)
 
 private theorem computableInPolyTime_bitsLen {α : Type} {encIn : α ↪ List Bool} {f : α → ℕ}
     (hf : ComputableInPolyTime f encIn encNat) :
@@ -138,13 +172,15 @@ private theorem computableInPolyTime_binaryWord {α : Type} {encIn : α ↪ List
 
 private theorem computableInPolyTime_decide_validBase :
     ComputableInPolyTime
-      (fun q : (ℕ × ℕ) × List Bool => decide (1 < q.1.1 ∧ 0 < q.1.2 ∧ q.1.2 < q.1.1))
-      (encProd encNatPair encBits) encBool :=
-  let hP := fst encNatPair encBits
-  (bool_and' (binary_lt' (const 1) hP.fst')
-    (bool_and' (binary_lt' (const 0) hP.snd') (binary_lt' hP.snd' hP.fst'))).of_enc_eq fun q => by
-      by_cases h1 : 1 < q.1.1 <;> by_cases h2 : 0 < q.1.2 <;> by_cases h3 : q.1.2 < q.1.1 <;>
-        simp [h1, h2, h3]
+      (fun q : FactoringInstance × List Bool =>
+        decide (1 < q.1.modulus ∧ 0 < q.1.base ∧ q.1.base < q.1.modulus))
+      (encProd encFactoringInstance encBits) encBool :=
+  let hN := encFactoringInstance_modulus_polyTime (fst encFactoringInstance encBits)
+  let hg := encFactoringInstance_base_polyTime (fst encFactoringInstance encBits)
+  (bool_and' (binary_lt' (const 1) hN)
+    (bool_and' (binary_lt' (const 0) hg) (binary_lt' hg hN))).of_enc_eq fun q => by
+      by_cases h1 : 1 < q.1.modulus <;> by_cases h2 : 0 < q.1.base <;>
+        by_cases h3 : q.1.base < q.1.modulus <;> simp [h1, h2, h3]
 
 private theorem bits_length_le_iff_lt_two_pow {x N : ℕ} :
     x.bits.length ≤ N.bits.length ↔ x < 2 ^ N.bits.length := by
@@ -155,46 +191,44 @@ private theorem binaryValue_zeroVertex (k : ℕ) : binaryValue (zeroVertex k) = 
 
 section OrderFactorPPP
 
-/-- Encoding of a tagged witness `(isFactor, value)` for `FactorOrOrderWitness`. -/
-abbrev encOrderWitness : (Bool × ℕ) ↪ List Bool := encProd encBool encNat
-
-/-- Bit-width `N.bits.length` of the pigeonhole map for modular exponentiation modulo `N`. -/
-private def powModPigeonWidth (p : ℕ × ℕ) : ℕ := p.1.bits.length
+/-- Bit-width `inst.modulus.bits.length` of the pigeonhole map for modular exponentiation. -/
+private def powModPigeonWidth (inst : FactoringInstance) : ℕ := inst.modulus.bits.length
 
 /-- Pigeonhole map on `{0, 1} ^ (N.bits.length)` mapping `u` to `g ^ (binaryValue u) % N`. -/
-private def powModPigeonMap : (ℕ × ℕ) × List Bool → List Bool
-  | ((N, g), u) =>
+private def powModPigeonMap : FactoringInstance × List Bool → List Bool
+  | (⟨N, g⟩, u) =>
     if 1 < N then binaryWord N.bits.length (powMod N g (binaryValue u)) else u
 
-/-- Total search problem `OrderMultipleOrFactor`: given `(N, g)` with `1 < N` and `0 < g < N`,
-find a binary natural `x` that is either a proper factor of `N` or a positive exponent
-`0 < x < 2 ^ N.bits.length` with `g ^ x % N = 1`; for other pairs, accept `[]`. -/
-def OrderMultipleOrFactor (p : ℕ × ℕ) (w : List Bool) : Prop :=
-  if 1 < p.1 ∧ 0 < p.2 ∧ p.2 < p.1 then
+/-- Total search problem `OrderMultipleOrFactor`: given `⟨N, g⟩ : FactoringInstance` with `1 < N`
+and `0 < g < N`, find a binary natural `x` that is either a proper factor of `N` or a positive
+exponent `0 < x < 2 ^ N.bits.length` with `g ^ x % N = 1`; for other instances, accept `[]`. -/
+@[expose] def OrderMultipleOrFactor (inst : FactoringInstance) (w : List Bool) : Prop :=
+  if 1 < inst.modulus ∧ 0 < inst.base ∧ inst.base < inst.modulus then
     ∃ x : ℕ, w = encNat x ∧
-      ((1 < x ∧ x < p.1 ∧ x ∣ p.1) ∨
-        (0 < x ∧ x < 2 ^ p.1.bits.length ∧ powMod p.1 p.2 x = 1))
+      ((1 < x ∧ x < inst.modulus ∧ x ∣ inst.modulus) ∨
+        (0 < x ∧ x < 2 ^ inst.modulus.bits.length ∧ powMod inst.modulus inst.base x = 1))
   else
     w = []
 
-private theorem length_powModPigeonMap {p : ℕ × ℕ} {u : List Bool}
-    (hu : u.length = powModPigeonWidth p) :
-    (powModPigeonMap (p, u)).length = powModPigeonWidth p := by
+private theorem length_powModPigeonMap {inst : FactoringInstance} {u : List Bool}
+    (hu : u.length = powModPigeonWidth inst) :
+    (powModPigeonMap (inst, u)).length = powModPigeonWidth inst := by
+  obtain ⟨N, g⟩ := inst
   unfold powModPigeonWidth at hu ⊢
   unfold powModPigeonMap
   dsimp only
   split_ifs with hN
-  · have hlt : powMod p.1 p.2 (binaryValue u) < 2 ^ p.1.bits.length := by
+  · have hlt : powMod N g (binaryValue u) < 2 ^ N.bits.length := by
       rw [powMod_of_ne_zero (by omega)]
       exact lt_trans (Nat.mod_lt _ (by omega))
-        (by rw [Nat.size_eq_bits_len]; exact Nat.lt_size_self p.1)
+        (by rw [Nat.size_eq_bits_len]; exact Nat.lt_size_self N)
     exact length_binaryWord hlt
   · exact hu
 
 /-- Recovery map extracting a proper factor or a positive order multiple from a `pigeonRel`
 collision of `powModPigeonMap`. -/
-private def orderMultipleRecover : (ℕ × ℕ) × List Bool → List Bool
-  | ((N, g), w) =>
+private def orderMultipleRecover : FactoringInstance × List Bool → List Bool
+  | (⟨N, g⟩, w) =>
     if 1 < N ∧ 0 < g ∧ g < N then
       if Nat.gcd g N ≠ 1 then
         encNat (Nat.gcd g N)
@@ -207,10 +241,10 @@ private def orderMultipleRecover : (ℕ × ℕ) × List Bool → List Bool
       []
 
 /-- Soundness of the pigeonhole collision reduction for `OrderMultipleOrFactor`. -/
-private theorem orderMultipleOrFactor_of_pigeonRel {p : ℕ × ℕ} {w : List Bool}
-    (hw : pigeonRel powModPigeonWidth powModPigeonMap p w) :
-    OrderMultipleOrFactor p (orderMultipleRecover (p, w)) := by
-  obtain ⟨N, g⟩ := p
+private theorem orderMultipleOrFactor_of_pigeonRel {inst : FactoringInstance} {w : List Bool}
+    (hw : pigeonRel powModPigeonWidth powModPigeonMap inst w) :
+    OrderMultipleOrFactor inst (orderMultipleRecover (inst, w)) := by
+  obtain ⟨N, g⟩ := inst
   unfold OrderMultipleOrFactor orderMultipleRecover
   dsimp only
   by_cases hvalid : 1 < N ∧ 0 < g ∧ g < N
@@ -272,12 +306,12 @@ private theorem orderMultipleOrFactor_of_pigeonRel {p : ℕ × ℕ} {w : List Bo
         exact ⟨e, rfl, Or.inr ⟨he_pos, he_lt, hpow_one⟩⟩
   · simp [hvalid]
 
-/-- `OrderMultipleOrFactor` belongs to `FNP encNatPair`. -/
-theorem OrderMultipleOrFactor_mem_FNP : OrderMultipleOrFactor ∈ FNP (encProd encNat encNat) := by
-  refine mem_FNP.mpr ⟨⟨Polynomial.X, fun p w h => ?_⟩,
+/-- `OrderMultipleOrFactor` belongs to `FNP encFactoringInstance`. -/
+theorem OrderMultipleOrFactor_mem_FNP : OrderMultipleOrFactor ∈ FNP encFactoringInstance := by
+  refine mem_FNP.mpr ⟨⟨Polynomial.X, fun inst w h => ?_⟩,
     fun q =>
-      let N := q.1.1
-      let g := q.1.2
+      let N := q.1.modulus
+      let g := q.1.base
       if 1 < N ∧ 0 < g ∧ g < N then
         let x := Decoder.nat.decode q.2
         decide (encNat x = q.2) &&
@@ -286,52 +320,38 @@ theorem OrderMultipleOrFactor_mem_FNP : OrderMultipleOrFactor ∈ FNP (encProd e
               decide (powMod N g x = 1)))
       else
         decide (q.2 = []),
-    ?_, fun p w => ?_⟩
+    ?_, fun inst w => ?_⟩
   · unfold OrderMultipleOrFactor at h
     split_ifs at h with hv
-    · rcases h with ⟨x, rfl, ⟨-, hlt, -⟩ | ⟨-, hlt, -⟩⟩
-      · have h1 := length_encNat_le_of_lt hlt
-        simp only [Polynomial.eval_X, length_encProd]
+    · have hNlen : (encNat inst.modulus).length ≤ (encFactoringInstance inst).length :=
+        encFactoringInstance_modulus_length_le inst
+      rcases h with ⟨x, rfl, ⟨-, hlt, -⟩ | ⟨-, hlt, -⟩⟩
+      · have h1 := length_encNat_mono hlt.le
+        simp only [Polynomial.eval_X]
         omega
-      · have h1 : (encNat x).length ≤ p.1.bits.length := by
+      · have h1 : (encNat x).length ≤ inst.modulus.bits.length := by
           simp only [encNat_apply]
           rw [Nat.size_eq_bits_len]
           exact Nat.size_le.2 hlt
-        simp only [Polynomial.eval_X, length_encProd, encNat_apply] at h1 ⊢
+        simp only [Polynomial.eval_X, encNat_apply] at h1 hNlen ⊢
         omega
     · simp [h]
-  · have hP := fst encNatPair encBits
-    have hN := hP.fst'
-    have hg := hP.snd'
-    have hw := snd encNatPair encBits
+  · have hN := encFactoringInstance_modulus_polyTime (fst encFactoringInstance encBits)
+    have hg := encFactoringInstance_base_polyTime (fst encFactoringInstance encBits)
+    have hw := snd encFactoringInstance encBits
     have hx := Decoder.nat.computableInPolyTime.comp hw
-    have hcond := computableInPolyTime_decide_validBase
-    have henc : ComputableInPolyTime
-        (fun q : (ℕ × ℕ) × List Bool => encNat (Decoder.nat.decode q.2))
-        (encProd encNatPair encBits) encBits := (computableInPolyTime_enc encNat).comp hx
     have hpow := computableInPolyTime_powMod hN hg hx
-    have hbl_le : ComputableInPolyTime
-        (fun q : (ℕ × ℕ) × List Bool =>
-          decide ((Decoder.nat.decode q.2).bits.length ≤ q.1.1.bits.length))
-        (encProd encNatPair encBits) encBool :=
-      unary_le.comp ((computableInPolyTime_bitsLen hx).prod (computableInPolyTime_bitsLen hN))
-    have hbranch : ComputableInPolyTime
-        (fun q : (ℕ × ℕ) × List Bool =>
-          decide (encNat (Decoder.nat.decode q.2) = q.2) &&
-            ((decide (1 < Decoder.nat.decode q.2) && decide (Decoder.nat.decode q.2 < q.1.1) &&
-                decide (q.1.1 % Decoder.nat.decode q.2 = 0)) ||
-              (decide (0 < Decoder.nat.decode q.2) &&
-                decide ((Decoder.nat.decode q.2).bits.length ≤ q.1.1.bits.length) &&
-                decide (powMod q.1.1 q.1.2 (Decoder.nat.decode q.2) = 1))))
-        (encProd encNatPair encBits) encBool :=
-      bool_and' (decide_eq' henc hw)
+    have hbl_le := unary_le.comp
+      ((computableInPolyTime_bitsLen hx).prod (computableInPolyTime_bitsLen hN))
+    exact computableInPolyTime_decide_validBase.ite_decide
+      (bool_and' (decide_eq' hx.encoding_comp hw)
         (bool_or'
           (bool_and' (bool_and' (binary_lt' (const 1) hx) (binary_lt' hx hN))
             (decide_eq' (binary_mod' hN hx) (const 0)))
           (bool_and' (bool_and' (binary_lt' (const 0) hx) hbl_le)
-            (decide_eq' hpow (const 1))))
-    exact hcond.ite_decide hbranch (decide_eq' hw (const []))
-  · obtain ⟨N, g⟩ := p
+            (decide_eq' hpow (const 1)))))
+      (decide_eq' hw (const []))
+  · obtain ⟨N, g⟩ := inst
     dsimp only
     by_cases hv : 1 < N ∧ 0 < g ∧ g < N
     · rw [OrderMultipleOrFactor, ite_eq_left hv, ite_eq_left hv]
@@ -352,39 +372,39 @@ theorem OrderMultipleOrFactor_mem_FNP : OrderMultipleOrFactor ∈ FNP (encProd e
 
 /-- **`OrderMultipleOrFactor ∈ PPP`**: finding either a proper factor of `N` or a positive
 multiple of the multiplicative order of `g` modulo `N` is in `PPP`. -/
-theorem OrderMultipleOrFactor_mem_PPP : OrderMultipleOrFactor ∈ PPP (encProd encNat encNat) := by
-  have hw_pt : ComputableInPolyTime powModPigeonWidth encNatPair encUnary :=
-    computableInPolyTime_bitsLen (fst encNat encNat)
-  have hP := fst encNatPair encBits
-  have hN := hP.fst'
-  have hg := hP.snd'
-  have hu := snd encNatPair encBits
-  have hmap_pt : ComputableInPolyTime powModPigeonMap (encProd encNatPair encBits) encBits := by
+theorem OrderMultipleOrFactor_mem_PPP : OrderMultipleOrFactor ∈ PPP encFactoringInstance := by
+  have hw_pt : ComputableInPolyTime powModPigeonWidth encFactoringInstance encUnary :=
+    computableInPolyTime_bitsLen (encFactoringInstance_modulus_polyTime id')
+  have hN := encFactoringInstance_modulus_polyTime (fst encFactoringInstance encBits)
+  have hg := encFactoringInstance_base_polyTime (fst encFactoringInstance encBits)
+  have hu := snd encFactoringInstance encBits
+  have hmap_pt :
+      ComputableInPolyTime powModPigeonMap (encProd encFactoringInstance encBits) encBits := by
     refine ((binary_lt' (const 1) hN).ite_decide
       (computableInPolyTime_binaryWord (computableInPolyTime_bitsLen hN)
         (computableInPolyTime_powMod hN hg (bitsBinaryValue.comp hu))) hu).of_enc_eq ?_
     rintro ⟨⟨N, g⟩, u⟩
     rfl
   have hrec_pt :
-      ComputableInPolyTime orderMultipleRecover (encProd encNatPair encBits) encBits := by
-    have hcond := computableInPolyTime_decide_validBase
+      ComputableInPolyTime orderMultipleRecover (encProd encFactoringInstance encBits) encBits := by
     have hgcd := binary_gcd' hg hN
     have hne1 : ComputableInPolyTime
-        (fun q : (ℕ × ℕ) × List Bool => decide (Nat.gcd q.1.2 q.1.1 ≠ 1))
-        (encProd encNatPair encBits) encBool :=
+        (fun q : FactoringInstance × List Bool => decide (Nat.gcd q.1.base q.1.modulus ≠ 1))
+        (encProd encFactoringInstance encBits) encBool :=
       (bool_not.comp (decide_eq' hgcd (const 1))).of_enc_eq fun q => by
-        by_cases h : Nat.gcd q.1.2 q.1.1 = 1 <;> simp [h]
+        by_cases h : Nat.gcd q.1.base q.1.modulus = 1 <;> simp [h]
     have hk := computableInPolyTime_bitsLen hN
-    have htake : ComputableInPolyTime (fun q : (ℕ × ℕ) × List Bool => q.2.take q.1.1.bits.length)
-        (encProd encNatPair encBits) encBits := by fun_prop
-    have hdrop : ComputableInPolyTime (fun q : (ℕ × ℕ) × List Bool => q.2.drop q.1.1.bits.length)
-        (encProd encNatPair encBits) encBits := by fun_prop
+    have htake : ComputableInPolyTime
+        (fun q : FactoringInstance × List Bool => q.2.take q.1.modulus.bits.length)
+        (encProd encFactoringInstance encBits) encBits := by fun_prop
+    have hdrop : ComputableInPolyTime
+        (fun q : FactoringInstance × List Bool => q.2.drop q.1.modulus.bits.length)
+        (encProd encFactoringInstance encBits) encBits := by fun_prop
     have hx := bitsBinaryValue.comp htake
     have hy := bitsBinaryValue.comp hdrop
     have hdiff := (binary_lt' hx hy).ite_decide (binary_sub' hy hx) (binary_sub' hx hy)
-    refine (hcond.ite_decide
-      (hne1.ite_decide ((computableInPolyTime_enc encNat).comp hgcd)
-        ((computableInPolyTime_enc encNat).comp hdiff))
+    refine (computableInPolyTime_decide_validBase.ite_decide
+      (hne1.ite_decide hgcd.encoding_comp hdiff.encoding_comp)
       (const [])).of_enc_eq ?_
     rintro ⟨⟨N, g⟩, w⟩
     rfl
@@ -657,71 +677,73 @@ private theorem computableInPolyTime_orderHalving {α : Type} {encIn : α ↪ Li
     omega
   exact htriple.comp ((hN.prod hg).prod he)
 
-/-- Total search problem `FactorOrOrderWitness`: given `(N, g)` with `1 < N` and `0 < g < N`,
-find a tagged binary natural `(tag, val)` (encoded by `encOrderWitness`) such that:
-* if `tag = true`, then `val` is a proper factor of `N` (`1 < val < N ∧ val ∣ N`);
-* if `tag = false`, then `0 < val < 2 ^ N.bits.length` and either `val` is odd with
-  `g ^ val % N = 1` or `g ^ val + 1 ≡ 0 [MOD N]`.
-For all other pairs, accept `[]`. -/
-def FactorOrOrderWitness (p : ℕ × ℕ) (w : List Bool) : Prop :=
-  if 1 < p.1 ∧ 0 < p.2 ∧ p.2 < p.1 then
-    ∃ (tag : Bool) (val : ℕ), w = encOrderWitness (tag, val) ∧
-      if tag then
-        1 < val ∧ val < p.1 ∧ val ∣ p.1
+/-- Total search problem `FactorOrOrderWitness`: given `⟨N, g⟩ : FactoringInstance` with `1 < N`
+and `0 < g < N`, find a `FactorOrderWitness` `wit` (encoded by `encFactorOrderWitness`) such that:
+* if `wit.isFactor = true`, then `wit.value` is a proper factor of `N`;
+* if `wit.isFactor = false`, then `0 < wit.value < 2 ^ N.bits.length` and either `wit.value` is
+  odd with `g ^ wit.value % N = 1` or `g ^ wit.value + 1 ≡ 0 [MOD N]`.
+For all other instances, accept `[]`. -/
+@[expose] def FactorOrOrderWitness (inst : FactoringInstance) (w : List Bool) : Prop :=
+  if 1 < inst.modulus ∧ 0 < inst.base ∧ inst.base < inst.modulus then
+    ∃ wit : FactorOrderWitness, w = encFactorOrderWitness wit ∧
+      if wit.isFactor then
+        1 < wit.value ∧ wit.value < inst.modulus ∧ wit.value ∣ inst.modulus
       else
-        0 < val ∧ val < 2 ^ p.1.bits.length ∧
-          ((val % 2 = 1 ∧ powMod p.1 p.2 val = 1) ∨ (powMod p.1 p.2 val + 1) % p.1 = 0)
+        0 < wit.value ∧ wit.value < 2 ^ inst.modulus.bits.length ∧
+          ((wit.value % 2 = 1 ∧ powMod inst.modulus inst.base wit.value = 1) ∨
+            (powMod inst.modulus inst.base wit.value + 1) % inst.modulus = 0)
   else
     w = []
 
-/-- `FactorOrOrderWitness` belongs to `FNP encNatPair`. -/
-theorem FactorOrOrderWitness_mem_FNP : FactorOrOrderWitness ∈ FNP (encProd encNat encNat) := by
-  let D := Decoder.pair Decoder.bool Decoder.nat
-  refine mem_FNP.mpr ⟨⟨Polynomial.X + Polynomial.C 4, fun p w h => ?_⟩,
+/-- `FactorOrOrderWitness` belongs to `FNP encFactoringInstance`. -/
+theorem FactorOrOrderWitness_mem_FNP : FactorOrOrderWitness ∈ FNP encFactoringInstance := by
+  let D := factorOrderWitnessDecoder
+  refine mem_FNP.mpr ⟨⟨Polynomial.X + Polynomial.C 4, fun inst w h => ?_⟩,
     fun q =>
-      let N := q.1.1
-      let g := q.1.2
+      let N := q.1.modulus
+      let g := q.1.base
       if 1 < N ∧ 0 < g ∧ g < N then
-        let tv := D.decode q.2
-        decide (encOrderWitness tv = q.2) &&
-          if tv.1 then
-            decide (1 < tv.2) && decide (tv.2 < N) && decide (N % tv.2 = 0)
+        let wit := D.decode q.2
+        decide (encFactorOrderWitness wit = q.2) &&
+          if wit.isFactor then
+            decide (1 < wit.value) && decide (wit.value < N) && decide (N % wit.value = 0)
           else
-            decide (0 < tv.2) && decide (tv.2.bits.length ≤ N.bits.length) &&
-              ((decide (tv.2 % 2 = 1) && decide (powMod N g tv.2 = 1)) ||
-                decide ((powMod N g tv.2 + 1) % N = 0))
+            decide (0 < wit.value) && decide (wit.value.bits.length ≤ N.bits.length) &&
+              ((decide (wit.value % 2 = 1) && decide (powMod N g wit.value = 1)) ||
+                decide ((powMod N g wit.value + 1) % N = 0))
       else
         decide (q.2 = []),
-    ?_, fun p w => ?_⟩
+    ?_, fun inst w => ?_⟩
   · unfold FactorOrOrderWitness at h
     split_ifs at h with hv
-    · rcases h with ⟨tag, val, rfl, hval⟩
+    · rcases h with ⟨⟨tag, val⟩, rfl, hval⟩
+      have hNlen : (encNat inst.modulus).length ≤ (encFactoringInstance inst).length :=
+        encFactoringInstance_modulus_length_le inst
       have hbt : (encBool tag).length = 1 := by cases tag <;> rfl
-      simp only [Polynomial.eval_add, Polynomial.eval_X, Polynomial.eval_C, encOrderWitness,
-        length_encProd, hbt]
+      rw [encFactorOrderWitness_apply]
+      simp only [Polynomial.eval_add, Polynomial.eval_X, Polynomial.eval_C,
+        encFactorOrderWitnessFields, length_encProd, hbt]
       cases tag
       · simp only [Bool.false_eq_true, ↓reduceIte] at hval
-        have hlen : (encNat val).length ≤ p.1.bits.length := by
+        have hlen : (encNat val).length ≤ inst.modulus.bits.length := by
           simp only [encNat_apply]
           rw [Nat.size_eq_bits_len]
           exact Nat.size_le.2 hval.2.1
-        simp only [encNat_apply] at hlen ⊢
+        simp only [encNat_apply] at hlen hNlen ⊢
         omega
       · simp only [↓reduceIte] at hval
-        have hlen := length_encNat_le_of_lt hval.2.1
+        have hlen := length_encNat_mono hval.2.1.le
         omega
     · simp [h]
-  · have hN := (fst encNatPair encBits).fst'
-    have hg := (fst encNatPair encBits).snd'
-    have hw := snd encNatPair encBits
-    have hD : ComputableInPolyTime (fun q : (ℕ × ℕ) × List Bool => D.decode q.2)
-        (encProd encNatPair encBits) encOrderWitness := D.computableInPolyTime.comp hw
-    have hval := hD.snd'
+  · have hN := encFactoringInstance_modulus_polyTime (fst encFactoringInstance encBits)
+    have hg := encFactoringInstance_base_polyTime (fst encFactoringInstance encBits)
+    have hw := snd encFactoringInstance encBits
+    have hD := D.computableInPolyTime.comp hw
+    have htag := encFactorOrderWitness_isFactor_polyTime hD
+    have hval := encFactorOrderWitness_value_polyTime hD
     have hpow := computableInPolyTime_powMod hN hg hval
-    have hbl_le : ComputableInPolyTime
-        (fun q : (ℕ × ℕ) × List Bool => decide ((D.decode q.2).2.bits.length ≤ q.1.1.bits.length))
-        (encProd encNatPair encBits) encBool :=
-      unary_le.comp ((computableInPolyTime_bitsLen hval).prod (computableInPolyTime_bitsLen hN))
+    have hbl_le := unary_le.comp
+      ((computableInPolyTime_bitsLen hval).prod (computableInPolyTime_bitsLen hN))
     have htrue_br := bool_and' (bool_and' (binary_lt' (const 1) hval) (binary_lt' hval hN))
       (decide_eq' (binary_mod' hN hval) (const 0))
     have hfalse_br := bool_and' (bool_and' (binary_lt' (const 0) hval) hbl_le)
@@ -729,17 +751,15 @@ theorem FactorOrOrderWitness_mem_FNP : FactorOrOrderWitness ∈ FNP (encProd enc
         (bool_and' (decide_eq' (binary_mod' hval (const 2)) (const 1)) (decide_eq' hpow (const 1)))
         (decide_eq' (binary_mod' (binary_add' hpow (const 1)) hN) (const 0)))
     exact computableInPolyTime_decide_validBase.ite_decide
-      (bool_and' (decide_eq' ((computableInPolyTime_enc encOrderWitness).comp hD) hw)
-        (hD.fst'.ite htrue_br hfalse_br))
+      (bool_and' (decide_eq' hD.encoding_comp hw) (htag.ite htrue_br hfalse_br))
       (decide_eq' hw (const []))
-  · obtain ⟨N, g⟩ := p
+  · obtain ⟨N, g⟩ := inst
     dsimp only
     by_cases hv : 1 < N ∧ 0 < g ∧ g < N
     · rw [FactorOrOrderWitness, ite_eq_left hv, ite_eq_left hv]
       constructor
-      · rintro ⟨tag, val, rfl, hval⟩
-        rw [show encOrderWitness (tag, val) = encProd encBool encNat (tag, val) from rfl,
-          D.decode_enc]
+      · rintro ⟨⟨tag, val⟩, rfl, hval⟩
+        rw [D.decode_enc]
         cases tag
         · simp only [Bool.false_eq_true, ↓reduceIte] at hval ⊢
           obtain ⟨h0, hlt, hor⟩ := hval
@@ -750,8 +770,8 @@ theorem FactorOrOrderWitness_mem_FNP : FactorOrOrderWitness ∈ FNP (encProd enc
       · intro h
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨heq, hbr⟩ := h
-        refine ⟨(D.decode w).1, (D.decode w).2, heq.symm, ?_⟩
-        cases htag : (D.decode w).1
+        refine ⟨D.decode w, heq.symm, ?_⟩
+        cases htag : (D.decode w).isFactor
         · simp only [htag, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.or_eq_true,
             decide_eq_true_eq] at hbr ⊢
           exact ⟨hbr.1.1, bits_length_le_iff_lt_two_pow.1 hbr.1.2, hbr.2⟩
@@ -762,66 +782,61 @@ theorem FactorOrOrderWitness_mem_FNP : FactorOrOrderWitness ∈ FNP (encProd enc
 
 /-- Recovery map translating an `OrderMultipleOrFactor` solution into a `FactorOrOrderWitness`
 solution via dyadic order halving and `gcd`. -/
-private def factorOrOrderRecover : (ℕ × ℕ) × List Bool → List Bool
-  | ((N, g), w) =>
+private def factorOrOrderRecover : FactoringInstance × List Bool → List Bool
+  | (⟨N, g⟩, w) =>
     if 1 < N ∧ 0 < g ∧ g < N then
       let x := Decoder.nat.decode w
       if 1 < x ∧ x < N ∧ N % x = 0 then
-        encOrderWitness (true, x)
+        encFactorOrderWitness ⟨true, x⟩
       else
         let res := orderHalving N g x
         if res.1 = 1 ∨ (res.1 + 1) % N = 0 then
-          encOrderWitness (false, res.2)
+          encFactorOrderWitness ⟨false, res.2⟩
         else
-          encOrderWitness (true, Nat.gcd (res.1 + 1) N)
+          encFactorOrderWitness ⟨true, Nat.gcd (res.1 + 1) N⟩
     else
       []
 
 /-- `FactorOrOrderWitness` search-reduces to `OrderMultipleOrFactor` via dyadic order halving. -/
 theorem FactorOrOrderWitness_searchReducible_OrderMultipleOrFactor :
-    SearchReducible (encProd encNat encNat) (encProd encNat encNat)
+    SearchReducible encFactoringInstance encFactoringInstance
       FactorOrOrderWitness OrderMultipleOrFactor := by
-  have hP := fst encNatPair encBits
-  have hN := hP.fst'
-  have hg := hP.snd'
-  have hw := snd encNatPair encBits
-  have hcond := computableInPolyTime_decide_validBase
-  have hx : ComputableInPolyTime (fun q : (ℕ × ℕ) × List Bool => Decoder.nat.decode q.2)
-      (encProd encNatPair encBits) encNat := Decoder.nat.computableInPolyTime.comp hw
+  have hN := encFactoringInstance_modulus_polyTime (fst encFactoringInstance encBits)
+  have hg := encFactoringInstance_base_polyTime (fst encFactoringInstance encBits)
+  have hw := snd encFactoringInstance encBits
+  have hx := Decoder.nat.computableInPolyTime.comp hw
   have hfac_cond : ComputableInPolyTime
-      (fun q : (ℕ × ℕ) × List Bool =>
-        decide (1 < Decoder.nat.decode q.2 ∧ Decoder.nat.decode q.2 < q.1.1 ∧
-          q.1.1 % Decoder.nat.decode q.2 = 0))
-      (encProd encNatPair encBits) encBool :=
+      (fun q : FactoringInstance × List Bool =>
+        decide (1 < Decoder.nat.decode q.2 ∧ Decoder.nat.decode q.2 < q.1.modulus ∧
+          q.1.modulus % Decoder.nat.decode q.2 = 0))
+      (encProd encFactoringInstance encBits) encBool :=
     (bool_and' (binary_lt' (const 1) hx)
       (bool_and' (binary_lt' hx hN)
         (decide_eq' (binary_mod' hN hx) (const 0)))).of_enc_eq fun q => by
         by_cases h1 : 1 < Decoder.nat.decode q.2 <;>
-          by_cases h2 : Decoder.nat.decode q.2 < q.1.1 <;>
-          by_cases h3 : q.1.1 % Decoder.nat.decode q.2 = 0 <;>
+          by_cases h2 : Decoder.nat.decode q.2 < q.1.modulus <;>
+          by_cases h3 : q.1.modulus % Decoder.nat.decode q.2 = 0 <;>
           simp [h1, h2, h3]
   have hhalv := computableInPolyTime_orderHalving hN hg hx
   have hy := hhalv.fst'
   have hd := hhalv.snd'
   have htriv_root : ComputableInPolyTime
-      (fun q : (ℕ × ℕ) × List Bool =>
-        decide ((orderHalving q.1.1 q.1.2 (Decoder.nat.decode q.2)).1 = 1 ∨
-          ((orderHalving q.1.1 q.1.2 (Decoder.nat.decode q.2)).1 + 1) % q.1.1 = 0))
-      (encProd encNatPair encBits) encBool :=
+      (fun q : FactoringInstance × List Bool =>
+        decide ((orderHalving q.1.modulus q.1.base (Decoder.nat.decode q.2)).1 = 1 ∨
+          ((orderHalving q.1.modulus q.1.base (Decoder.nat.decode q.2)).1 + 1) % q.1.modulus = 0))
+      (encProd encFactoringInstance encBits) encBool :=
     (bool_or' (decide_eq' hy (const 1))
       (decide_eq' (binary_mod' (binary_add' hy (const 1)) hN) (const 0))).of_enc_eq fun q => by
-        by_cases h1 : (orderHalving q.1.1 q.1.2 (Decoder.nat.decode q.2)).1 = 1 <;>
-          by_cases h2 : ((orderHalving q.1.1 q.1.2 (Decoder.nat.decode q.2)).1 + 1) % q.1.1 = 0 <;>
-          simp [h1, h2]
-  have henc_w := computableInPolyTime_enc encOrderWitness
+        simp only [Bool.decide_or, Function.comp_def]
   have hrec_pt :
-      ComputableInPolyTime factorOrOrderRecover (encProd encNatPair encBits) encBits := by
-    refine (hcond.ite_decide
+      ComputableInPolyTime factorOrOrderRecover (encProd encFactoringInstance encBits) encBits := by
+    refine (computableInPolyTime_decide_validBase.ite_decide
       (hfac_cond.ite_decide
-        (henc_w.comp ((const true).prod hx))
+        (encFactorOrderWitness_mk_polyTime (const true) hx).encoding_comp
         (htriv_root.ite_decide
-          (henc_w.comp ((const false).prod hd))
-          (henc_w.comp ((const true).prod (binary_gcd' (binary_add' hy (const 1)) hN)))))
+          (encFactorOrderWitness_mk_polyTime (const false) hd).encoding_comp
+          (encFactorOrderWitness_mk_polyTime (const true)
+            (binary_gcd' (binary_add' hy (const 1)) hN)).encoding_comp))
       (const [])).of_enc_eq ?_
     rintro ⟨⟨N, g⟩, w⟩
     rfl
@@ -837,7 +852,7 @@ theorem FactorOrOrderWitness_searchReducible_OrderMultipleOrFactor :
     rw [Decoder.nat.decode_enc]
     by_cases hfac : 1 < x ∧ x < N ∧ N % x = 0
     · simp only [hfac]
-      exact ⟨true, x, rfl, hfac.1, hfac.2.1, Nat.dvd_of_mod_eq_zero hfac.2.2⟩
+      exact ⟨⟨true, x⟩, rfl, hfac.1, hfac.2.1, Nat.dvd_of_mod_eq_zero hfac.2.2⟩
     · simp only [hfac, ↓reduceIte]
       have hord : 0 < x ∧ x < 2 ^ N.bits.length ∧ powMod N g x = 1 :=
         hsol.resolve_left fun ⟨h1, hlt, hdvd⟩ => hfac ⟨h1, hlt, Nat.dvd_iff_mod_eq_zero.1 hdvd⟩
@@ -848,7 +863,7 @@ theorem FactorOrOrderWitness_searchReducible_OrderMultipleOrFactor :
       set res := orderHalving N g x
       by_cases htriv : res.1 = 1 ∨ (res.1 + 1) % N = 0
       · simp only [htriv, ↓reduceIte]
-        refine ⟨false, res.2, rfl, hd0, lt_of_le_of_lt hd_le hx_lt, ?_⟩
+        refine ⟨⟨false, res.2⟩, rfl, hd0, lt_of_le_of_lt hd_le hx_lt, ?_⟩
         rcases htriv with hy1 | hyneg
         · exact Or.inl ⟨hy1_odd hy1, hy_val.symm.trans hy1⟩
         · exact Or.inr (hy_val ▸ hyneg)
@@ -866,36 +881,38 @@ theorem FactorOrOrderWitness_searchReducible_OrderMultipleOrFactor :
           rw [Nat.ModEq, Nat.zero_mod]
           exact htriv.2
         obtain ⟨h1, hlt⟩ := Cslib.Crypto.gcd_add_one_proper_of_sq_modEq_one hsq_mod hone hneg
-        exact ⟨true, Nat.gcd (res.1 + 1) N, rfl, h1, hlt, Nat.gcd_dvd_right (res.1 + 1) N⟩
+        exact ⟨⟨true, Nat.gcd (res.1 + 1) N⟩, rfl, h1, hlt, Nat.gcd_dvd_right (res.1 + 1) N⟩
   · simp [hvalid]
 
 /-- **`FactorOrOrderWitness ∈ PPP`**: finding either a proper factor of `N`, an odd positive
 exponent `t` with `g ^ t ≡ 1 [MOD N]`, or a positive exponent `e` with `g ^ e ≡ -1 [MOD N]`
 belongs to `PPP`. -/
-theorem FactorOrOrderWitness_mem_PPP : FactorOrOrderWitness ∈ PPP (encProd encNat encNat) :=
+theorem FactorOrOrderWitness_mem_PPP : FactorOrOrderWitness ∈ PPP encFactoringInstance :=
   FactorOrOrderWitness_searchReducible_OrderMultipleOrFactor.mem_PPP
     FactorOrOrderWitness_mem_FNP OrderMultipleOrFactor_mem_PPP
 
 
 /-- **Deterministic `PPP` factor extraction when `-1` is a quadratic nonresidue modulo `N`**
-([BureshOppenheim2006]; [Jerabek2016], Section 1, p. 380): for any odd `N > 1` such that `-1` is
-not a square in `ZMod N` and any `0 < g < N` such that `g` is not a square in `ZMod N` and
+([BureshOppenheim2006]; [Jerabek2016]): for any odd `N` such that `-1` is not a square in `ZMod N`
+and any `0 < g < N` such that `g` is not a square in `ZMod N` and
 `jacobiSym (g : ℤ) N ≠ jacobiSym (-1) N` (covering both `N ≡ 1 [MOD 4]` with `jacobiSym g N = -1`
-and `N ≡ 3 [MOD 4]` with `jacobiSym g N = 1`), every solution of `FactorOrOrderWitness (N, g)`
-encodes `(true, d)` for a proper divisor `1 < d < N` of `N`. -/
+and `N ≡ 3 [MOD 4]` with `jacobiSym g N = 1`), every solution of `FactorOrOrderWitness ⟨N, g⟩`
+encodes `⟨true, d⟩` for a proper divisor `1 < d < N` of `N`. -/
 theorem FactorOrOrderWitness_factor_of_not_isSquare_neg_one {N g : ℕ} {w : List Bool}
-    (hN1 : 1 < N) (hg0 : 0 < g) (hgN : g < N)
+    (hg0 : 0 < g) (hgN : g < N)
     (hnsq_neg : ¬ IsSquare (-1 : ZMod N)) (hnsq_g : ¬ IsSquare (g : ZMod N))
     (hJ : jacobiSym (g : ℤ) N ≠ jacobiSym (-1) N)
-    (hw : FactorOrOrderWitness (N, g) w) :
-    ∃ d : ℕ, w = encOrderWitness (true, d) ∧ 1 < d ∧ d < N ∧ d ∣ N := by
+    (hw : FactorOrOrderWitness ⟨N, g⟩ w) :
+    ∃ d : ℕ, w = encFactorOrderWitness ⟨true, d⟩ ∧ 1 < d ∧ d < N ∧ d ∣ N := by
+  have hN1 : 1 < N := by omega
   have hvalid : 1 < N ∧ 0 < g ∧ g < N := ⟨hN1, hg0, hgN⟩
   simp only [FactorOrOrderWitness, hvalid, and_self, ↓reduceIte] at hw
-  obtain ⟨tag, val, rfl, hval⟩ := hw
+  obtain ⟨⟨tag, val⟩, rfl, hval⟩ := hw
   cases tag with
   | true => exact ⟨val, rfl, hval⟩
   | false =>
     exfalso
+    simp only [Bool.false_eq_true, ↓reduceIte] at hval
     rcases hval with ⟨-, -, ⟨hodd, hpow1⟩ | hneg1⟩
     · rw [powMod_of_ne_zero (by omega)] at hpow1
       have hgZ : (g : ZMod N) ^ val = 1 := by
@@ -929,12 +946,12 @@ theorem FactorOrOrderWitness_factor_of_not_isSquare_neg_one {N g : ℕ} {w : Lis
 
 /-- Specialization of `FactorOrOrderWitness_factor_of_not_isSquare_neg_one` to integers
 `N ≡ 1 [MOD 4]` divisible by a prime `q ≡ 3 [MOD 4]` and bases `0 < g < N` with
-`jacobiSym (g : ℤ) N = -1` ([BureshOppenheim2006]; [Jerabek2016], Section 1, p. 380). -/
+`jacobiSym (g : ℤ) N = -1` ([BureshOppenheim2006]; [Jerabek2016]). -/
 theorem FactorOrOrderWitness_factor_of_dvd_prime_mod_four_eq_three {N q g : ℕ} {w : List Bool}
-    (hN4 : N % 4 = 1) (hN1 : 1 < N) (hq : q.Prime) (hq3 : q % 4 = 3) (hqN : q ∣ N)
+    (hN4 : N % 4 = 1) (hq : q.Prime) (hq3 : q % 4 = 3) (hqN : q ∣ N)
     (hg0 : 0 < g) (hgN : g < N) (hJ : jacobiSym (g : ℤ) N = -1)
-    (hw : FactorOrOrderWitness (N, g) w) :
-    ∃ d : ℕ, w = encOrderWitness (true, d) ∧ 1 < d ∧ d < N ∧ d ∣ N := by
+    (hw : FactorOrOrderWitness ⟨N, g⟩ w) :
+    ∃ d : ℕ, w = encFactorOrderWitness ⟨true, d⟩ ∧ 1 < d ∧ d < N ∧ d ∣ N := by
   have hodd : Odd N := Nat.odd_iff.mpr (by omega)
   have hnsq_neg : ¬ IsSquare (-1 : ZMod N) := fun ⟨r, hr⟩ => by
     have : Fact q.Prime := ⟨hq⟩
@@ -956,27 +973,28 @@ theorem FactorOrOrderWitness_factor_of_dvd_prime_mod_four_eq_three {N q g : ℕ}
     omega
   have hJneg1 : jacobiSym (-1) N = 1 := by
     rw [jacobiSym.at_neg_one hodd, ZMod.χ₄_nat_mod_four, hN4]; decide
-  exact FactorOrOrderWitness_factor_of_not_isSquare_neg_one hN1 hg0 hgN hnsq_neg hnsq_g
+  exact FactorOrOrderWitness_factor_of_not_isSquare_neg_one hg0 hgN hnsq_neg hnsq_g
     (by omega) hw
 
 /-- **Deterministic `PPP` witness for Blum integer factoring with a Jacobi-`-1` base**
-([BureshOppenheim2006]; [Jerabek2016], Section 1, p. 380): for any Blum modulus `N = p * q`
-(`p, q` primes with `p ≡ q ≡ 3 [MOD 4]`) and any base `0 < g < p * q` with
-`jacobiSym (g : ℤ) (p * q) = -1`, every solution of `FactorOrOrderWitness (p * q, g)` encodes
-`(true, p)` or `(true, q)`. -/
+([BureshOppenheim2006]; [Jerabek2016]): for any Blum modulus `N = p * q` (`p, q` primes with
+`p ≡ q ≡ 3 [MOD 4]`) and any base `0 < g < p * q` with `jacobiSym (g : ℤ) (p * q) = -1`, every
+solution of `FactorOrOrderWitness ⟨p * q, g⟩` encodes `⟨true, p⟩` or `⟨true, q⟩`. -/
 theorem FactorOrOrderWitness_factor_of_blum_jacobi {p q g : ℕ} {w : List Bool}
     (hp : p.Prime) (hq : q.Prime) (hp3 : p % 4 = 3) (hq3 : q % 4 = 3)
     (hg0 : 0 < g) (hgN : g < p * q) (hJ : jacobiSym (g : ℤ) (p * q) = -1)
-    (hw : FactorOrOrderWitness (p * q, g) w) :
-    w = encOrderWitness (true, p) ∨ w = encOrderWitness (true, q) := by
+    (hw : FactorOrOrderWitness ⟨p * q, g⟩ w) :
+    w = encFactorOrderWitness ⟨true, p⟩ ∨ w = encFactorOrderWitness ⟨true, q⟩ := by
   have hN4 : p * q % 4 = 1 := by rw [Nat.mul_mod, hp3, hq3]
-  have hN1 : 1 < p * q := by have := hp.two_le; have := hq.two_le; nlinarith
   obtain ⟨d, rfl, hd1, hdN, k, hk⟩ :=
-    FactorOrOrderWitness_factor_of_dvd_prime_mod_four_eq_three hN4 hN1 hp hp3 (dvd_mul_right p q)
+    FactorOrOrderWitness_factor_of_dvd_prime_mod_four_eq_three hN4 hp hp3 (dvd_mul_right p q)
       hg0 hgN hJ hw
   have hk1 : 1 < k := by
     by_contra hle
-    rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl <;> [omega; (rw [mul_one] at hk; omega)]
+    rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl
+    · omega
+    · rw [mul_one] at hk
+      omega
   rcases Cslib.Crypto.mul_eq_mul_primes_cases hp hq hd1 hk1 hk.symm with ⟨rfl, _⟩ | ⟨rfl, _⟩
   · exact Or.inl rfl
   · exact Or.inr rfl

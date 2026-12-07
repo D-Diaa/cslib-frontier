@@ -9,15 +9,15 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.QMA
-public import CslibFrontier.Computability.Circuit.Quantum.Counter
-public import CslibFrontier.Computability.Circuit.Quantum.Parallel
-public import CslibFrontier.Foundations.Quantum.JordanProjectors
-public import CslibFrontier.Foundations.Quantum.Measurement.Restrict
 import CslibFrontier.Computability.Circuit.Quantum.Controlled
+import CslibFrontier.Computability.Circuit.Quantum.Counter
+import CslibFrontier.Computability.Circuit.Quantum.Parallel
 import CslibFrontier.Computability.Complexity.Classes.BQP.Amplification
 import CslibFrontier.Computability.Complexity.Classes.QMA.Amplification
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
+import CslibFrontier.Foundations.Quantum.JordanProjectors
+import CslibFrontier.Foundations.Quantum.Measurement.Restrict
 import Mathlib.Data.List.GetD
 
 /-!
@@ -33,19 +33,19 @@ witness length by `2 r(n)`, `UniformVerifierFamily.strongAmplify` keeps the **ex
 length** (`(V.strongAmplify r hr).witnessLength = V.witnessLength`) while driving both completeness
 and soundness errors down to `(8 / 9) ^ r(n)` (and hence `2^{-q(n)}` for `r = 6 q`):
 
-1. **Uniform-in-`n` input snapshot (`copyInCodes`):** before running the verifier, `CNOT` copies
-   the classical input `|x⟩` on qubits `0, …, n - 1` into `n` read-only copy ancillas
-   `m, …, m + n - 1` (producing no entanglement since `|x⟩` is a computational basis state).
-2. **Alternating coherent measurements (`altCodes`):** for `t = 0, …, 2 r(n) - 1`:
+1. **Uniform-in-`n` input snapshot:** before running the verifier, `CNOT` copies the classical
+   input `|x⟩` on qubits `0, …, n - 1` into `n` read-only copy ancillas `m, …, m + n - 1`
+   (producing no entanglement since `|x⟩` is a computational basis state).
+2. **Alternating coherent measurements:** for `t = 0, …, 2 r(n) - 1`:
    - on even `t`, run `gs`, `CNOT` acceptance qubit `0` into record qubit `rec t`, and uncompute
      `gs.reverse` (implementing `Π₁ = U† Π_acc U`, since every `{H, NOT, CNOT, Toffoli}` gate in
      `GateCode` is self-inverse);
-   - on odd `t`, run the classical zero-test `evenStepCodes` using `m + 1` reusable scratch
-     ancillas to toggle `rec t` iff the `0, …, m - 1` block satisfies `in == copy ∧ work == 0`,
-     touching no witness qubits (implementing `Π₀` uniformly in `n`, with zero Hadamard gates).
-3. **In-place parity transitions and reversible majority vote (`parityCodes`, `Counter.codes`):**
-   convert the `2 r(n)` record qubits in place to `transitionBits a`, run `Counter.codes` to
-   compute the strict majority `r(n) < count`, and swap the answer into qubit `0`.
+   - on odd `t`, run a classical zero-test using `m + 1` reusable scratch ancillas to toggle
+     `rec t` iff the `0, …, m - 1` block satisfies `in == copy ∧ work == 0`, touching no witness
+     qubits (implementing `Π₀` uniformly in `n`, with zero Hadamard gates).
+3. **In-place parity transitions and reversible majority vote:** convert the `2 r(n)` record qubits
+   in place to `transitionBits a`, run `Counter.codes` to compute the strict majority
+   `r(n) < count`, and swap the answer into qubit `0`.
 4. **Spectral amplification via `JordanProjectors`:** by deferred measurement, the acceptance
    probability equals `∑_{r < weight(transitionBits a)} ‖π.altChain a (embed_m ψ)‖²`, and
    `ProjectorPair.sum_norm_sq_altChain_le_of_sound` /
@@ -61,8 +61,6 @@ from an arbitrary inverse-polynomial gap `c(n) - s(n) ≥ 1 / poly(n)` is not fo
 
 ## Main definitions
 
-* `Cslib.Quantum.QMAStrongAmplify.codes`, `Cslib.Quantum.QMAStrongAmplify.totalWidth`: gate codes
-  and register width of the Marriott–Watrous verifier.
 * `Cslib.Quantum.UniformVerifierFamily.strongAmplify`: witness-preserving amplified verifier
   family with `(V.strongAmplify r hr).witnessLength = V.witnessLength`.
 
@@ -70,8 +68,6 @@ from an arbitrary inverse-polynomial gap `c(n) - s(n) ≥ 1 / poly(n)` is not fo
 
 * `Cslib.Quantum.UniformVerifierFamily.witnessLength_strongAmplify`: the witness length is
   strictly preserved.
-* `Cslib.Quantum.UniformVerifierFamily.acceptProb_strongAmplify`: exact acceptance probability
-  in terms of `ProjectorPair.altChain`.
 * `Cslib.Quantum.UniformVerifierFamily.acceptProb_strongAmplify_le`,
   `Cslib.Quantum.UniformVerifierFamily.exists_one_sub_le_acceptProb_strongAmplify`: witness-
   preserving `(8 / 9) ^ r(n)` soundness and completeness amplification.
@@ -93,21 +89,25 @@ open scoped InnerProductSpace
 
 /-! ### Self-inverseness of `GateCode` circuits (via `Controlled.eval_ofCodes_reverse`) -/
 
-theorem eval_ofCodes_reverse_uncond {m : ℕ} (gs : List GateCode) (ψ : Qubits m) :
+private theorem eval_ofCodes_reverse_uncond {m : ℕ} (gs : List GateCode) (ψ : Qubits m) :
     Circuit.eval (Circuit.ofCodes m gs.reverse) (Circuit.eval (Circuit.ofCodes m gs) ψ) = ψ := by
   let gs' := gs.filter fun g => (toPlacedGate? m g).isSome
   have hwf : ∀ g ∈ gs', WellFormed m g := fun g hg =>
     isSome_toPlacedGate?_iff.mp (List.mem_filter.mp hg).2
   have h1 : Circuit.ofCodes m gs' = Circuit.ofCodes m gs := by
     simp only [gs', Circuit.ofCodes, List.filterMap_filter]
-    congr 1; funext g; cases toPlacedGate? m g <;> rfl
+    congr 1
+    funext g
+    cases toPlacedGate? m g <;> rfl
   have h2 : Circuit.ofCodes m gs'.reverse = Circuit.ofCodes m gs.reverse := by
     simp only [gs', ← List.filter_reverse, Circuit.ofCodes, List.filterMap_filter]
-    congr 1; funext g; cases toPlacedGate? m g <;> rfl
+    congr 1
+    funext g
+    cases toPlacedGate? m g <;> rfl
   rw [← h1, ← h2]
   exact Circuit.eval_ofCodes_reverse hwf ψ
 
-theorem eval_ofCodes_of_reverse_uncond {m : ℕ} (gs : List GateCode) (ψ : Qubits m) :
+private theorem eval_ofCodes_of_reverse_uncond {m : ℕ} (gs : List GateCode) (ψ : Qubits m) :
     Circuit.eval (Circuit.ofCodes m gs) (Circuit.eval (Circuit.ofCodes m gs.reverse) ψ) = ψ := by
   simpa using eval_ofCodes_reverse_uncond (m := m) gs.reverse ψ
 
@@ -116,18 +116,18 @@ theorem eval_ofCodes_of_reverse_uncond {m : ℕ} (gs : List GateCode) (ψ : Qubi
 namespace QMAStrongAmplify
 
 /-- Continuous-linear wrapper around canonical `Cslib.Quantum.projOutcomes` on `Qubits m`. -/
-@[expose] noncomputable def projOutcomesCLM {m : ℕ} (P : (Fin m → Bool) → Prop) [DecidablePred P] :
+private noncomputable def projOutcomesCLM {m : ℕ} (P : (Fin m → Bool) → Prop) [DecidablePred P] :
     Qubits m →L[ℂ] Qubits m :=
   (projOutcomes P).toContinuousLinearMap
 
-theorem projOutcomesCLM_mul_self {m : ℕ} (P : (Fin m → Bool) → Prop) [DecidablePred P] :
+private theorem projOutcomesCLM_mul_self {m : ℕ} (P : (Fin m → Bool) → Prop) [DecidablePred P] :
     projOutcomesCLM P * projOutcomesCLM P = projOutcomesCLM P := by
   ext φ u
   change (projOutcomes P (projOutcomes P φ)).ofLp u = (projOutcomes P φ).ofLp u
   rw [projOutcomes_projOutcomes]
   simp only [projOutcomes_apply, and_self]
 
-theorem isSelfAdjoint_projOutcomesCLM {m : ℕ} (P : (Fin m → Bool) → Prop)
+private theorem isSelfAdjoint_projOutcomesCLM {m : ℕ} (P : (Fin m → Bool) → Prop)
     [DecidablePred P] : IsSelfAdjoint (projOutcomesCLM P) := by
   rw [ContinuousLinearMap.isSelfAdjoint_iff_isSymmetric]
   intro φ₁ φ₂
@@ -138,39 +138,44 @@ theorem isSelfAdjoint_projOutcomesCLM {m : ℕ} (P : (Fin m → Bool) → Prop)
 
 /-- Initial-subspace predicate on the `m`-qubit verifier register for input word `x` of length `n`
 and witness length `p`: qubits `< n` match `x` and ancillas `≥ n + p` are `false`. -/
-@[expose] def isInitBasis (n p m : ℕ) (x : List Bool) (u : Fin m → Bool) : Prop :=
+private def isInitBasis (n p m : ℕ) (x : List Bool) (u : Fin m → Bool) : Prop :=
   ∀ j : Fin m, (j.val < n → u j = x.getD j.val false) ∧ (n + p ≤ j.val → u j = false)
 
-instance (n p m : ℕ) (x : List Bool) : DecidablePred (isInitBasis n p m x) := by
-  intro u; unfold isInitBasis; infer_instance
+private instance (n p m : ℕ) (x : List Bool) : DecidablePred (isInitBasis n p m x) := by
+  intro u
+  unfold isInitBasis
+  infer_instance
 
-/-- General two-projector pair `(Π₀, C† P_acc C)` on `Qubits m` for any pair of mutually inverse
-linear isometry equivalences `C, Crev : Qubits m ≃ₗᵢ[ℂ] Qubits m` (`C (Crev φ) = φ`). -/
-noncomputable def mkVerifierProjectorPair (n p m : ℕ) (x : List Bool)
-    (C Crev : Qubits m ≃ₗᵢ[ℂ] Qubits m) (hinv : ∀ φ, C (Crev φ) = φ) :
-    ProjectorPair (Qubits m) where
+/-- The two-projector pair `(Π₀, Π₁)` on `Qubits m` for a circuit `gs` on input `x`, where
+`Π₀` projects onto valid initial basis states and `Π₁ = U† P_acc U`. -/
+private noncomputable def verifierProjectorPair (n p m : ℕ) (gs : List GateCode)
+    (x : List Bool) : ProjectorPair (Qubits m) where
   P0 := projOutcomesCLM (isInitBasis n p m x)
-  P1 := Crev.toContinuousLinearMap *
+  P1 := (Circuit.eval (Circuit.ofCodes m gs.reverse)).toContinuousLinearMap *
     projOutcomesCLM (fun u : Fin m → Bool => u ∈ accepting m) *
-    C.toContinuousLinearMap
+    (Circuit.eval (Circuit.ofCodes m gs)).toContinuousLinearMap
   isIdemp_P0 := projOutcomesCLM_mul_self _
   isSelfAdjoint_P0 := isSelfAdjoint_projOutcomesCLM _
   isIdemp_P1 := by
+    let C := Circuit.eval (Circuit.ofCodes m gs)
+    let Crev := Circuit.eval (Circuit.ofCodes m gs.reverse)
     ext φ u
     change (Crev (projOutcomesCLM (fun v => v ∈ accepting m)
       (C (Crev (projOutcomesCLM (fun v => v ∈ accepting m) (C φ)))))).ofLp u =
       (Crev (projOutcomesCLM (fun v => v ∈ accepting m) (C φ))).ofLp u
-    rw [hinv]
+    rw [eval_ofCodes_of_reverse_uncond]
     have h := congrArg (fun f : Qubits m →L[ℂ] Qubits m => f (C φ))
       (projOutcomesCLM_mul_self (fun v : Fin m → Bool => v ∈ accepting m))
     change (projOutcomesCLM (fun v => v ∈ accepting m)
       (projOutcomesCLM (fun v => v ∈ accepting m) (C φ))) = _ at h
     rw [h]
   isSelfAdjoint_P1 := by
+    let C := Circuit.eval (Circuit.ofCodes m gs)
+    let Crev := Circuit.eval (Circuit.ofCodes m gs.reverse)
     rw [ContinuousLinearMap.isSelfAdjoint_iff_isSymmetric]
     intro φ₁ φ₂
     have hCrev_eq : ∀ v, Crev v = C.symm v := fun v =>
-      C.injective (by simp [hinv])
+      C.injective (by simp [C, Crev, eval_ofCodes_of_reverse_uncond])
     have hadj (u v : Qubits m) : ⟪Crev u, v⟫_ℂ = ⟪u, C v⟫_ℂ := by
       rw [hCrev_eq, ← C.inner_map_map (C.symm u) v, LinearIsometryEquiv.apply_symm_apply]
     have hadj' (u v : Qubits m) : ⟪C u, v⟫_ℂ = ⟪u, Crev v⟫_ℂ := by
@@ -185,31 +190,9 @@ noncomputable def mkVerifierProjectorPair (n p m : ℕ) (x : List Bool)
     rw [hsym]
     exact hadj' φ₁ _
 
-@[simp] theorem mkVerifierProjectorPair_P0 (n p m : ℕ) (x : List Bool)
-    (C Crev : Qubits m ≃ₗᵢ[ℂ] Qubits m) (hinv : ∀ φ, C (Crev φ) = φ) :
-    (mkVerifierProjectorPair n p m x C Crev hinv).P0 = projOutcomesCLM (isInitBasis n p m x) := by
-  rfl
-
-@[simp] theorem mkVerifierProjectorPair_P1 (n p m : ℕ) (x : List Bool)
-    (C Crev : Qubits m ≃ₗᵢ[ℂ] Qubits m) (hinv : ∀ φ, C (Crev φ) = φ) :
-    (mkVerifierProjectorPair n p m x C Crev hinv).P1 =
-      Crev.toContinuousLinearMap *
-        projOutcomesCLM (fun u : Fin m → Bool => u ∈ accepting m) *
-        C.toContinuousLinearMap := by
-  rfl
-
-/-- The two-projector pair `(Π₀, Π₁)` on `Qubits m` for a circuit `gs` on input `x`, where
-`Π₀` projects onto valid initial basis states and `Π₁ = U† P_acc U`. -/
-noncomputable def verifierProjectorPair (n p m : ℕ) (gs : List GateCode)
-    (x : List Bool) : ProjectorPair (Qubits m) :=
-  mkVerifierProjectorPair n p m x
-    (Circuit.eval (Circuit.ofCodes m gs))
-    (Circuit.eval (Circuit.ofCodes m gs.reverse))
-    (eval_ofCodes_of_reverse_uncond gs)
-
-theorem projOutcomesCLM_isInitBasis_embedState {n p m : ℕ} (hnp : n + p ≤ m)
+private theorem P0_embedState_witness {n p m : ℕ} (hnp : n + p ≤ m) {gs : List GateCode}
     {x : List Bool} (hx : x.length = n) (ψ : Qubits p) :
-    projOutcomesCLM (isInitBasis n p m x)
+    (verifierProjectorPair n p m gs x).P0
       (embedState (blockEmb n hnp) (inputState m x) ψ) =
     embedState (blockEmb n hnp) (inputState m x) ψ := by
   ext u
@@ -226,24 +209,21 @@ theorem projOutcomesCLM_isInitBasis_embedState {n p m : ℕ} (hnp : n + p ≤ m)
       constructor
       · intro hjn
         have hne : ∀ i : Fin p, blockEmb n hnp i ≠ j := fun i h => by
-          have := congrArg Fin.val h; simp at this; omega
-        rw [h2 j hne]; rfl
+          have hv : i.val + n = j.val := congrArg Fin.val h
+          omega
+        rw [h2 j hne]
+        rfl
       · intro hjhi
         have hne : ∀ i : Fin p, blockEmb n hnp i ≠ j := fun i h => by
-          have := congrArg Fin.val h; simp at this; have := i.isLt; omega
+          have hv : i.val + n = j.val := congrArg Fin.val h
+          have hi := i.isLt
+          omega
         rw [h2 j hne, inputState, List.getD_eq_default x false (by omega)]
     · simp [h2]
 
-theorem P0_embedState_witness {n p m : ℕ} (hnp : n + p ≤ m) {gs : List GateCode}
-    {x : List Bool} (hx : x.length = n) (ψ : Qubits p) :
-    (verifierProjectorPair n p m gs x).P0
-      (embedState (blockEmb n hnp) (inputState m x) ψ) =
-    embedState (blockEmb n hnp) (inputState m x) ψ :=
-  projOutcomesCLM_isInitBasis_embedState hnp hx ψ
-
-theorem exists_embedState_of_projOutcomesCLM_isInitBasis_eq {n p m : ℕ} (hnp : n + p ≤ m)
+private theorem exists_embedState_of_P0_eq {n p m : ℕ} (hnp : n + p ≤ m) {gs : List GateCode}
     {x : List Bool} (hx : x.length = n) {φ : Qubits m}
-    (hφ : projOutcomesCLM (isInitBasis n p m x) φ = φ) :
+    (hφ : (verifierProjectorPair n p m gs x).P0 φ = φ) :
     ∃ ψ : Qubits p, ‖ψ‖ = ‖φ‖ ∧
       embedState (blockEmb n hnp) (inputState m x) ψ = φ := by
   let ψ : Qubits p := WithLp.toLp 2 fun z => φ.ofLp (glue (blockEmb n hnp) z (inputState m x))
@@ -273,79 +253,54 @@ theorem exists_embedState_of_projOutcomesCLM_isInitBasis_eq {n p m : ℕ} (hnp :
   rw [hem] at hn
   exact hn.symm
 
-theorem exists_embedState_of_P0_eq {n p m : ℕ} (hnp : n + p ≤ m) {gs : List GateCode}
-    {x : List Bool} (hx : x.length = n) {φ : Qubits m}
-    (hφ : (verifierProjectorPair n p m gs x).P0 φ = φ) :
-    ∃ ψ : Qubits p, ‖ψ‖ = ‖φ‖ ∧
-      embedState (blockEmb n hnp) (inputState m x) ψ = φ :=
-  exists_embedState_of_projOutcomesCLM_isInitBasis_eq hnp hx hφ
-
-theorem norm_sq_mkVerifierProjectorPair_P1_embedState {n p m : ℕ} (hnp : n + p ≤ m)
-    {C Crev : Qubits m ≃ₗᵢ[ℂ] Qubits m} {hinv : ∀ φ, C (Crev φ) = φ}
-    (x : List Bool) (ψ : Qubits p) :
-    ‖(mkVerifierProjectorPair n p m x C Crev hinv).P1
-      (embedState (blockEmb n hnp) (inputState m x) ψ)‖ ^ 2 =
-    measureProb (C (embedState (blockEmb n hnp) (inputState m x) ψ)) (accepting m) := by
-  change ‖Crev (projOutcomes (· ∈ accepting m)
-    (C (embedState (blockEmb n hnp) (inputState m x) ψ)))‖ ^ 2 = _
-  rw [Crev.norm_map, norm_projOutcomes_sq_mem]
-
-theorem norm_sq_P1_embedState {n p m : ℕ} (hnp : n + p ≤ m) {gs : List GateCode}
+private theorem norm_sq_P1_embedState {n p m : ℕ} (hnp : n + p ≤ m) {gs : List GateCode}
     (x : List Bool) (ψ : Qubits p) :
     ‖(verifierProjectorPair n p m gs x).P1
       (embedState (blockEmb n hnp) (inputState m x) ψ)‖ ^ 2 =
     measureProb (Circuit.eval (Circuit.ofCodes m gs)
-      (embedState (blockEmb n hnp) (inputState m x) ψ)) (accepting m) :=
-  norm_sq_mkVerifierProjectorPair_P1_embedState hnp x ψ
+      (embedState (blockEmb n hnp) (inputState m x) ψ)) (accepting m) := by
+  change ‖Circuit.eval (Circuit.ofCodes m gs.reverse) (projOutcomes (· ∈ accepting m)
+    (Circuit.eval (Circuit.ofCodes m gs)
+      (embedState (blockEmb n hnp) (inputState m x) ψ)))‖ ^ 2 = _
+  rw [(Circuit.eval (Circuit.ofCodes m gs.reverse)).norm_map, norm_projOutcomes_sq_mem]
 
 /-! ### Uniform-in-`n` Marriott–Watrous circuit layout and gate codes -/
 
 /-- Start index of the `m + 1` scratch qubits for the uniform `Π₀` zero-test. -/
-@[expose] def scrStart (n m : ℕ) : ℕ := m + n
+private def scrStart (n m : ℕ) : ℕ := m + n
 
 /-- Start index of the `2 R` measurement record qubits. -/
-@[expose] def recStart (n m : ℕ) : ℕ := 2 * m + n + 1
+private def recStart (n m : ℕ) : ℕ := 2 * m + n + 1
 
 /-- Start index of the reversible threshold counter's ancillas. -/
-@[expose] def ctrBase (n m R : ℕ) : ℕ := recStart n m + 2 * R
-
-/-- Total register width of the general-threshold Marriott–Watrous amplified verifier. -/
-@[expose] def totalWidthGen (n m R thresh : ℕ) : ℕ :=
-  ctrBase n m R + 1 + (2 * R + 1) * (thresh + 1)
+private def ctrBase (n m R : ℕ) : ℕ := recStart n m + 2 * R
 
 /-- Total register width of the Marriott–Watrous amplified verifier. -/
-def totalWidth (n m R : ℕ) : ℕ := totalWidthGen n m R R
-
-/-- The counter output qubit holding whether strictly more than `thresh` transitions succeeded. -/
-@[expose] def answerQubitGen (n m R thresh : ℕ) : ℕ :=
-  Counter.level (ctrBase n m R) (thresh + 1) (2 * R) thresh
+private def totalWidth (n m R : ℕ) : ℕ :=
+  ctrBase n m R + 1 + (2 * R + 1) * (R + 1)
 
 /-- The counter output qubit holding whether strictly more than `R` transitions succeeded. -/
-private def answerQubit (n m R : ℕ) : ℕ := answerQubitGen n m R R
+private def answerQubit (n m R : ℕ) : ℕ :=
+  Counter.level (ctrBase n m R) (R + 1) (2 * R) R
 
 /-- Step 0: copy the `n` classical input bits `0, …, n - 1` into read-only copy ancillas
 `m, …, m + n - 1`. -/
-@[expose] def copyInCodes (n m : ℕ) : List GateCode :=
+private def copyInCodes (n m : ℕ) : List GateCode :=
   (List.range n).map fun i => (false, m + i, [i])
 
-/-- Parameterized forward pass of the uniform-in-`n` `Π₀` zero-test: computes into
-`scrStart n m + m` whether every qubit `j < n` matches `copy_j` (`m + j`) when `cmpCopy = true`
-(or `false` when `cmpCopy = false`) and every ancilla `n + p ≤ j < m` is `false`, restoring qubits
-`0, …, m - 1` immediately at each step `j` and never touching witness qubits `n, …, n + p - 1`. -/
-@[expose] def zeroTestFwdGen (cmpCopy : Bool) (n p m : ℕ) : List GateCode :=
+/-- Forward pass of the uniform-in-`n` `Π₀` zero-test: computes into `scrStart n m + m` whether
+every qubit `j < n` matches `copy_j` (`m + j`) and every ancilla `n + p ≤ j < m` is `false`,
+restoring qubits `0, …, m - 1` immediately at each step `j` and never touching witness qubits
+`n, …, n + p - 1`. -/
+private def zeroTestFwd (n p m : ℕ) : List GateCode :=
   (false, scrStart n m, []) ::
     (List.range m).flatMap fun j =>
       if j < n then
-        if cmpCopy then
-          [(false, j, [m + j]),
-           (false, j, []),
-           (false, scrStart n m + j + 1, [scrStart n m + j, j]),
-           (false, j, []),
-           (false, j, [m + j])]
-        else
-          [(false, j, []),
-           (false, scrStart n m + j + 1, [scrStart n m + j, j]),
-           (false, j, [])]
+        [(false, j, [m + j]),
+         (false, j, []),
+         (false, scrStart n m + j + 1, [scrStart n m + j, j]),
+         (false, j, []),
+         (false, j, [m + j])]
       else if j < n + p then
         [(false, scrStart n m + j + 1, [scrStart n m + j])]
       else
@@ -353,25 +308,15 @@ private def answerQubit (n m R : ℕ) : ℕ := answerQubitGen n m R R
          (false, scrStart n m + j + 1, [scrStart n m + j, j]),
          (false, j, [])]
 
-/-- Parameterized even-step coherent `Π₀` measurement circuit toggling `rec`. -/
-@[expose] def evenStepCodesGen (cmpCopy : Bool) (n p m rec : ℕ) : List GateCode :=
-  zeroTestFwdGen cmpCopy n p m ++ [(false, rec, [scrStart n m + m])] ++
-    (zeroTestFwdGen cmpCopy n p m).reverse
-
 /-- Even-step coherent `Π₀` measurement circuit: toggles record qubit `rec` iff the `0, …, m - 1`
 block lies in `Im(Π₀)`, leaving all other qubits (including the `m + 1` scratch qubits) restored. -/
 private def evenStepCodes (n p m rec : ℕ) : List GateCode :=
-  evenStepCodesGen true n p m rec
-
-/-- Parameterized odd-step coherent `Π₁` measurement circuit: runs `gs`, toggles `rec` on
-`outBit`, and uncomputes `gs.reverse`. -/
-@[expose] def oddStepCodesGen (gs : List GateCode) (outBit rec : ℕ) : List GateCode :=
-  gs ++ [(false, rec, [outBit])] ++ gs.reverse
+  zeroTestFwd n p m ++ [(false, rec, [scrStart n m + m])] ++ (zeroTestFwd n p m).reverse
 
 /-- Odd-step coherent `Π₁` measurement circuit: runs `gs`, toggles `rec` on acceptance qubit `0`,
 and uncomputes `gs.reverse`. -/
 private def oddStepCodes (gs : List GateCode) (rec : ℕ) : List GateCode :=
-  oddStepCodesGen gs 0 rec
+  gs ++ [(false, rec, [0])] ++ gs.reverse
 
 /-- All `2 R` alternating coherent measurements in `R` pairs
 `(oddStepCodes (2 j), evenStepCodes (2 j + 1))`. -/
@@ -381,25 +326,29 @@ private def altCodes (n p m R : ℕ) (gs : List GateCode) : List GateCode :=
 
 /-- In-place parity-transition conversion on record qubits `recBase, …, recBase + k - 1`:
 transforms `(a_0, …, a_{k-1})` into `(transitionBits a 0, …, transitionBits a (k - 1))`. -/
-@[expose] def parityCodes (recBase k : ℕ) : List GateCode :=
+private def parityCodes (recBase k : ℕ) : List GateCode :=
   ((List.range (k - 1)).reverse).flatMap fun t =>
     [(false, recBase + t + 1, [recBase + t]), (false, recBase + t + 1, [])]
 
-/-- **Full gate codes of the Marriott–Watrous witness-preserving amplified verifier.** -/
-def codes (n p m R : ℕ) (gs : List GateCode) : List GateCode :=
-  copyInCodes n m ++
-    (altCodes n p m R gs ++
-      (parityCodes (recStart n m) (2 * R) ++
-        (Counter.codes (ctrBase n m R) (R + 1) (fun s => recStart n m + s) (2 * R) ++
-          swapCodes (answerQubit n m R))))
+/-- Classical post-processing circuit (`parityCodes`, `Counter.codes`, and `swapCodes`) reading
+the `2 * R` record bits, testing whether strictly more than `R` transitions match, and swapping
+the result into qubit `0`. -/
+private def postCodes (n m R : ℕ) : List GateCode :=
+  parityCodes (recStart n m) (2 * R) ++
+    (Counter.codes (ctrBase n m R) (R + 1) (fun s => recStart n m + s) (2 * R) ++
+      swapCodes (answerQubit n m R))
+
+/-- Full gate codes of the Marriott–Watrous witness-preserving amplified verifier. -/
+private def codes (n p m R : ℕ) (gs : List GateCode) : List GateCode :=
+  copyInCodes n m ++ (altCodes n p m R gs ++ postCodes n m R)
 
 /-! ### Classical circuit correctness lemmas -/
 
-theorem classicalRun_reverse_self {W : ℕ} {gs : List GateCode} (hgs : IsClassical W gs)
+private theorem classicalRun_reverse_self {W : ℕ} {gs : List GateCode} (hgs : IsClassical W gs)
     (X : Fin W → Bool) : classicalRun gs.reverse (classicalRun gs X) = X :=
   (classicalUnrun_eq_classicalRun_reverse gs _).symm.trans (classicalUnrun_classicalRun hgs X)
 
-theorem classicalRun_update_of_avoid {W : ℕ} {gs : List GateCode} {q : Fin W}
+private theorem classicalRun_update_of_avoid {W : ℕ} {gs : List GateCode} {q : Fin W}
     (h : ∀ g ∈ gs, g.target ≠ q.val ∧ q.val ∉ g.controls) (X : Fin W → Bool) (b : Bool) :
     classicalRun gs (Function.update X q b) = Function.update (classicalRun gs X) q b := by
   induction gs generalizing X with
@@ -419,7 +368,9 @@ theorem classicalRun_update_of_avoid {W : ℕ} {gs : List GateCode} {q : Fin W}
           · simp [hkq]
           · have hfin : (⟨k, hk⟩ : Fin W) ≠ q := fun heq => hkq (congrArg Fin.val heq)
             simp [hfin, hkq]
-        · have hne : k ≠ q.val := by have := q.isLt; omega
+        · have hne : k ≠ q.val := by
+            have := q.isLt
+            omega
           simp [readBit_of_le _ (not_lt.mp hk), hne]
       have hall :
           g.controls.all (readBit (Function.update X q b)) = g.controls.all (readBit X) := by
@@ -431,14 +382,15 @@ theorem classicalRun_update_of_avoid {W : ℕ} {gs : List GateCode} {q : Fin W}
           simpa [hupd, hne] using h1 k hk
       rw [readBit_classicalStep, hall, hupd, hupd, readBit_classicalStep]
       by_cases hcq : c = q.val
-      · subst hcq; simp [hg.1.symm]
+      · subst hcq
+        simp [hg.1.symm]
       · simp [hcq]
     rw [hstep, ih fun g' hg' => h g' (List.mem_cons_of_mem _ hg')]
 
-/-- **Conjugated-CNOT lemma**: for any classical circuit `gs` that neither reads nor writes `rec`,
+/-- Conjugated-CNOT lemma: for any classical circuit `gs` that neither reads nor writes `rec`,
 `gs ++ [(false, rec, [ans])] ++ gs.reverse` leaves every qubit except `rec` unchanged and flips
 `rec` iff `readBit (classicalRun gs X) ans = true`. -/
-theorem classicalRun_conj_cnot {W : ℕ} {gs : List GateCode} {rec ans : ℕ}
+private theorem classicalRun_conj_cnot {W : ℕ} {gs : List GateCode} {rec ans : ℕ}
     (hgs : IsClassical W gs) (hrec : rec < W)
     (havoid : ∀ g ∈ gs, g.target ≠ rec ∧ rec ∉ g.controls) (X : Fin W → Bool) :
     classicalRun (gs ++ [(false, rec, [ans])] ++ gs.reverse) X =
@@ -454,62 +406,58 @@ theorem classicalRun_conj_cnot {W : ℕ} {gs : List GateCode} {rec ans : ℕ}
   rw [hstep, classicalRun_update_of_avoid
     (fun g hg => havoid g (List.mem_reverse.mp hg)), classicalRun_reverse_self hgs X]
 
-theorem isClassical_zeroTestFwdGen {cmpCopy : Bool} {n p m W : ℕ}
-    (hW : scrStart n m + m + 1 ≤ W) : IsClassical W (zeroTestFwdGen cmpCopy n p m) := by
-  unfold zeroTestFwdGen scrStart at *
+private theorem isClassical_zeroTestFwd {n p m W : ℕ} (hW : scrStart n m + m + 1 ≤ W) :
+    IsClassical W (zeroTestFwd n p m) := by
+  unfold zeroTestFwd scrStart at *
   intro g hg
   simp only [List.mem_cons, List.mem_flatMap, List.mem_range] at hg
   rcases hg with rfl | ⟨j, hj, hgj⟩
   · refine ⟨rfl, ?_⟩
-    simp [WellFormed]; omega
-  · split_ifs at hgj with h1 h2 h3
+    simp [WellFormed]
+    omega
+  · split_ifs at hgj with h1 h2
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hgj
       rcases hgj with rfl | rfl | rfl | rfl | rfl <;>
         refine ⟨rfl, ?_⟩ <;> simp [WellFormed] <;> omega
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hgj
-      rcases hgj with rfl | rfl | rfl <;>
-        refine ⟨rfl, ?_⟩ <;> simp [WellFormed] <;> omega
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hgj
       rcases hgj with rfl
-      refine ⟨rfl, ?_⟩; simp [WellFormed]; omega
+      refine ⟨rfl, ?_⟩
+      simp [WellFormed]
+      omega
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hgj
       rcases hgj with rfl | rfl | rfl <;>
         refine ⟨rfl, ?_⟩ <;> simp [WellFormed] <;> omega
 
-theorem zeroTestFwdGen_avoid {cmpCopy : Bool} {n p m rec : ℕ}
-    (hrec : scrStart n m + m + 1 ≤ rec) :
-    ∀ g ∈ zeroTestFwdGen cmpCopy n p m, g.target ≠ rec ∧ rec ∉ g.controls := by
+private theorem zeroTestFwd_avoid {n p m rec : ℕ} (hrec : scrStart n m + m + 1 ≤ rec) :
+    ∀ g ∈ zeroTestFwd n p m, g.target ≠ rec ∧ rec ∉ g.controls := by
   intro g hg
-  unfold zeroTestFwdGen at hg
+  unfold zeroTestFwd at hg
   unfold scrStart at hg hrec
   simp only [List.mem_cons, List.mem_flatMap, List.mem_range] at hg
   rcases hg with rfl | ⟨j, hj, hgj⟩
-  · simp; omega
-  · split_ifs at hgj with h1 h2 h3
+  · simp
+    omega
+  · split_ifs at hgj with h1 h2
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hgj
       rcases hgj with rfl | rfl | rfl | rfl | rfl <;> simp <;> omega
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hgj
-      rcases hgj with rfl | rfl | rfl <;> simp <;> omega
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hgj
-      rcases hgj with rfl; simp; omega
+      rcases hgj with rfl
+      simp
+      omega
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hgj
       rcases hgj with rfl | rfl | rfl <;> simp <;> omega
 
-theorem isClassical_evenStepCodesGen {cmpCopy : Bool} {n p m rec W : ℕ}
+private theorem isClassical_evenStepCodes {n p m rec W : ℕ}
     (hrec_lo : scrStart n m + m + 1 ≤ rec) (hrec_hi : rec < W) :
-    IsClassical W (evenStepCodesGen cmpCopy n p m rec) := by
-  have hfwd : IsClassical W (zeroTestFwdGen cmpCopy n p m) := isClassical_zeroTestFwdGen (by omega)
+    IsClassical W (evenStepCodes n p m rec) := by
+  have hfwd : IsClassical W (zeroTestFwd n p m) := isClassical_zeroTestFwd (by omega)
   refine IsClassical.append.mpr ⟨IsClassical.append.mpr ⟨hfwd, ?_⟩, hfwd.reverse⟩
   intro g hg
   simp only [List.mem_singleton] at hg
   subst hg
   refine ⟨rfl, ?_⟩
-  simp [WellFormed]; omega
-
-private theorem isClassical_evenStepCodes {n p m rec W : ℕ} (_hnp : n + p ≤ m)
-    (hrec_lo : scrStart n m + m + 1 ≤ rec) (hrec_hi : rec < W) :
-    IsClassical W (evenStepCodes n p m rec) :=
-  isClassical_evenStepCodesGen hrec_lo hrec_hi
+  simp [WellFormed]
+  omega
 
 private theorem readBit_classicalRun_zeroBitCheck {W k src dst : ℕ}
     (hk : k < W) (hdst : dst < W) (hk_ne_dst : k ≠ dst) (hsrc_ne_k : src ≠ k)
@@ -558,22 +506,20 @@ private theorem readBit_classicalRun_eqBitCheck {W k r src dst : ℕ}
       cases readBit Y q <;> cases readBit Y r <;> simp
     · simp [hqk]
 
-/-- Forward evaluation of `zeroTestFwdGen`: after running `zeroTestFwdGen cmpCopy n p m` on a
-basis state `X` whose scratch qubits `scrStart n m .. scrStart n m + m` are `false`, qubit
-`scrStart n m + m` reads `true` iff every `j < n` matches `copy_j` (`m + j`, when `cmpCopy = true`)
-or `false` (when `cmpCopy = false`), and every `n + p ≤ j < m` is `false`. -/
-theorem readBit_classicalRun_zeroTestFwdGen {cmpCopy : Bool} {n p m W : ℕ}
+/-- Forward evaluation of `zeroTestFwd`: after running `zeroTestFwd n p m` on a basis state `X`
+whose scratch qubits `scrStart n m .. scrStart n m + m` are `false`, qubit `scrStart n m + m`
+reads `true` iff every `j < n` matches `copy_j` (`m + j`) and every `n + p ≤ j < m` is `false`. -/
+private theorem readBit_classicalRun_zeroTestFwd {n p m W : ℕ}
     (hW : scrStart n m + m + 1 ≤ W) (X : Fin W → Bool)
     (hscr : ∀ k ≤ m, readBit X (scrStart n m + k) = false) :
-    readBit (classicalRun (zeroTestFwdGen cmpCopy n p m) X) (scrStart n m + m) =
+    readBit (classicalRun (zeroTestFwd n p m) X) (scrStart n m + m) =
       decide (∀ j < m,
-        (j < n → readBit X j = if cmpCopy then readBit X (m + j) else false) ∧
+        (j < n → readBit X j = readBit X (m + j)) ∧
         (n + p ≤ j → readBit X j = false)) := by
   let zGate (j : ℕ) : List GateCode :=
     [(false, j, []), (false, scrStart n m + j + 1, [scrStart n m + j, j]), (false, j, [])]
   let stepJ (j : ℕ) : List GateCode :=
-    if j < n then
-      if cmpCopy then [(false, j, [m + j])] ++ zGate j ++ [(false, j, [m + j])] else zGate j
+    if j < n then [(false, j, [m + j])] ++ zGate j ++ [(false, j, [m + j])]
     else if j < n + p then [(false, scrStart n m + j + 1, [scrStart n m + j])]
     else zGate j
   suffices hinv : ∀ k ≤ m,
@@ -583,7 +529,7 @@ theorem readBit_classicalRun_zeroTestFwdGen {cmpCopy : Bool} {n p m W : ℕ}
       (∀ t, k < t → t ≤ m → readBit Y (scrStart n m + t) = false) ∧
       readBit Y (scrStart n m + k) =
         decide (∀ j < k,
-          (j < n → readBit X j = if cmpCopy then readBit X (m + j) else false) ∧
+          (j < n → readBit X j = readBit X (m + j)) ∧
           (n + p ≤ j → readBit X j = false)) by
     exact (hinv m le_rfl).2.2
   intro k hk
@@ -611,13 +557,13 @@ theorem readBit_classicalRun_zeroTestFwdGen {cmpCopy : Bool} {n p m W : ℕ}
           if q = scrStart n m + k + 1 then
             readBit Y (scrStart n m + k + 1) ^^ (readBit Y (scrStart n m + k) && b)
           else readBit Y q)
-        (hb : b = decide ((k < n → readBit X k = if cmpCopy then readBit X (m + k) else false) ∧
+        (hb : b = decide ((k < n → readBit X k = readBit X (m + k)) ∧
           (n + p ≤ k → readBit X k = false))) :
         (∀ q < scrStart n m, readBit (classicalRun (stepJ k) Y) q = readBit X q) ∧
         (∀ t, k + 1 < t → t ≤ m → readBit (classicalRun (stepJ k) Y) (scrStart n m + t) = false) ∧
         readBit (classicalRun (stepJ k) Y) (scrStart n m + (k + 1)) =
           decide (∀ j < k + 1,
-            (j < n → readBit X j = if cmpCopy then readBit X (m + j) else false) ∧
+            (j < n → readBit X j = readBit X (m + j)) ∧
             (n + p ≤ j → readBit X j = false)) := by
       refine ⟨fun q hq => by rw [hread, ite_eq_right (by omega), hkeep q hq],
         fun t ht htm => by rw [hread, ite_eq_right (by omega), hzero t (by omega) htm], ?_⟩
@@ -627,22 +573,14 @@ theorem readBit_classicalRun_zeroTestFwdGen {cmpCopy : Bool} {n p m W : ℕ}
         ⟨fun ⟨h1, h2⟩ j hj => (Nat.lt_succ_iff_lt_or_eq.mp hj).elim (h1 j) fun h => h ▸ h2,
           fun h => ⟨fun j hj => h j (by omega), h k (by omega)⟩⟩
     by_cases h1 : k < n
-    · cases cmpCopy with
-      | false =>
-        refine hstep_of (!readBit X k) (fun q => ?_) (by
-          cases readBit X k <;> simp [h1, show ¬ (n + p ≤ k) by omega])
-        simp only [stepJ, zGate, h1, Bool.false_eq_true, ↓reduceIte]
-        rw [readBit_classicalRun_zeroBitCheck hk_lt_W hscrk1_lt (by omega) (by omega),
-          hkeep k hk_lt_scr]
-      | true =>
-        have hmk_lt_scr : m + k < scrStart n m := by
-          unfold scrStart
-          omega
-        refine hstep_of (!(readBit X k ^^ readBit X (m + k))) (fun q => ?_) (by
-          cases readBit X k <;> cases readBit X (m + k) <;> simp [h1, show ¬ (n + p ≤ k) by omega])
-        simp only [stepJ, zGate, h1, ↓reduceIte, List.cons_append, List.nil_append]
-        rw [readBit_classicalRun_eqBitCheck hk_lt_W hscrk1_lt (by omega) (by omega)
-          (by omega) (by omega), hkeep k hk_lt_scr, hkeep (m + k) hmk_lt_scr]
+    · have hmk_lt_scr : m + k < scrStart n m := by
+        unfold scrStart
+        omega
+      refine hstep_of (!(readBit X k ^^ readBit X (m + k))) (fun q => ?_) (by
+        cases readBit X k <;> cases readBit X (m + k) <;> simp [h1, show ¬ (n + p ≤ k) by omega])
+      simp only [stepJ, zGate, h1, ↓reduceIte, List.cons_append, List.nil_append]
+      rw [readBit_classicalRun_eqBitCheck hk_lt_W hscrk1_lt (by omega) (by omega)
+        (by omega) (by omega), hkeep k hk_lt_scr, hkeep (m + k) hmk_lt_scr]
     · by_cases h2 : k < n + p
       · refine hstep_of true (fun q => ?_) (by simp [h1, show ¬ (n + p ≤ k) by omega])
         simp only [stepJ, h1, h2, ↓reduceIte, classicalRun_cons, classicalRun_nil,
@@ -658,25 +596,23 @@ theorem readBit_classicalRun_zeroTestFwdGen {cmpCopy : Bool} {n p m W : ℕ}
         rw [readBit_classicalRun_zeroBitCheck hk_lt_W hscrk1_lt (by omega) (by omega),
           hkeep k hk_lt_scr]
 
-/-- Parameterized evaluation of `evenStepCodesGen`: leaves every qubit except `rec` unchanged and
-flips `rec` iff the first `m` qubits satisfy the `cmpCopy`-parameterized initial-basis predicate. -/
-theorem classicalRun_evenStepCodesGen {cmpCopy : Bool} {n p m rec W : ℕ}
+private theorem classicalRun_evenStepCodes {n p m rec W : ℕ}
     (hrec_lo : scrStart n m + m + 1 ≤ rec) (hrec_hi : rec < W) (X : Fin W → Bool)
     (hscr : ∀ k ≤ m, readBit X (scrStart n m + k) = false) :
-    classicalRun (evenStepCodesGen cmpCopy n p m rec) X =
+    classicalRun (evenStepCodes n p m rec) X =
       Function.update X ⟨rec, hrec_hi⟩
         (X ⟨rec, hrec_hi⟩ ^^ decide (∀ j < m,
-          (j < n → readBit X j = if cmpCopy then readBit X (m + j) else false) ∧
+          (j < n → readBit X j = readBit X (m + j)) ∧
           (n + p ≤ j → readBit X j = false))) := by
   have hW : scrStart n m + m + 1 ≤ W := by omega
-  rw [evenStepCodesGen, classicalRun_conj_cnot (isClassical_zeroTestFwdGen hW) hrec_hi
-    (zeroTestFwdGen_avoid hrec_lo) X, readBit_classicalRun_zeroTestFwdGen hW X hscr]
+  rw [evenStepCodes, classicalRun_conj_cnot (isClassical_zeroTestFwd hW) hrec_hi
+    (zeroTestFwd_avoid hrec_lo) X, readBit_classicalRun_zeroTestFwd hW X hscr]
 
 /-! ### Exact alternating-step evolution on the full `W`-qubit register -/
 
 /-- State of the tail qubits `m, …, W - 1` after Step 0 and `k` alternating steps with outcome
 record `a : Fin k → Bool`. -/
-@[expose] def tailWithRecordGen (n m W : ℕ) (x : List Bool) {k : ℕ}
+private def tailWithRecord (n m W : ℕ) (x : List Bool) {k : ℕ}
     (a : Fin k → Bool) : Fin W → Bool :=
   fun q =>
     if h1 : m ≤ q.val ∧ q.val < m + n then x.getD (q.val - m) false
@@ -684,61 +620,70 @@ record `a : Fin k → Bool`. -/
       a ⟨q.val - recStart n m, by omega⟩
     else false
 
-theorem readBit_tailWithRecordGen_copy {n m W : ℕ} (hW : m + n ≤ W) {x : List Bool} {k : ℕ}
+private theorem readBit_tailWithRecord_copy {n m W : ℕ} (hW : m + n ≤ W) {x : List Bool} {k : ℕ}
     (a : Fin k → Bool) {i : ℕ} (hi : i < n) :
-    readBit (tailWithRecordGen n m W x a) (m + i) = x.getD i false := by
+    readBit (tailWithRecord n m W x a) (m + i) = x.getD i false := by
   have hlt : m + i < W := by omega
   rw [readBit_of_lt _ hlt]
-  simp [tailWithRecordGen, hi]
+  simp [tailWithRecord, hi]
 
-theorem readBit_tailWithRecordGen_scr {n m W : ℕ} (hW : scrStart n m + m < W) {x : List Bool}
+private theorem readBit_tailWithRecord_scr {n m W : ℕ} (hW : scrStart n m + m < W) {x : List Bool}
     {k : ℕ} (a : Fin k → Bool) {j : ℕ} (hj : j ≤ m) :
-    readBit (tailWithRecordGen n m W x a) (scrStart n m + j) = false := by
+    readBit (tailWithRecord n m W x a) (scrStart n m + j) = false := by
   have hlt : scrStart n m + j < W := by omega
-  have hnot1 : ¬ (m ≤ scrStart n m + j ∧ scrStart n m + j < m + n) := by unfold scrStart; omega
+  have hnot1 : ¬ (m ≤ scrStart n m + j ∧ scrStart n m + j < m + n) := by
+    unfold scrStart
+    omega
   have hnot2 : ¬ (recStart n m ≤ scrStart n m + j ∧ scrStart n m + j < recStart n m + k) := by
-    unfold scrStart recStart; omega
+    unfold scrStart recStart
+    omega
   rw [readBit_of_lt _ hlt]
-  simp [tailWithRecordGen, hnot1, hnot2]
+  simp [tailWithRecord, hnot1, hnot2]
 
-theorem readBit_tailWithRecordGen_rec_ge {n m W : ℕ} {x : List Bool} {k : ℕ}
+private theorem readBit_tailWithRecord_rec_ge {n m W : ℕ} {x : List Bool} {k : ℕ}
     (a : Fin k → Bool) {t : ℕ} (ht : k ≤ t) :
-    readBit (tailWithRecordGen n m W x a) (recStart n m + t) = false := by
+    readBit (tailWithRecord n m W x a) (recStart n m + t) = false := by
   by_cases hlt : recStart n m + t < W
-  · have hnot1 : ¬ (m ≤ recStart n m + t ∧ recStart n m + t < m + n) := by unfold recStart; omega
+  · have hnot1 : ¬ (m ≤ recStart n m + t ∧ recStart n m + t < m + n) := by
+      unfold recStart
+      omega
     have hnot2 : ¬ t < k := by omega
     rw [readBit_of_lt _ hlt]
-    simp [tailWithRecordGen, hnot1, hnot2]
+    simp [tailWithRecord, hnot1, hnot2]
   · exact readBit_of_le _ (not_lt.mp hlt)
 
-theorem tailWithRecordGen_snoc {n m W : ℕ} {x : List Bool} {k : ℕ}
+private theorem tailWithRecord_snoc {n m W : ℕ} {x : List Bool} {k : ℕ}
     (hrec : recStart n m + k < W) (a : Fin k → Bool) (b : Bool) :
-    Function.update (tailWithRecordGen n m W x a) ⟨recStart n m + k, hrec⟩ b =
-      tailWithRecordGen n m W x (Fin.snoc a b) := by
+    Function.update (tailWithRecord n m W x a) ⟨recStart n m + k, hrec⟩ b =
+      tailWithRecord n m W x (Fin.snoc a b) := by
   funext q
-  simp only [Function.update_apply, tailWithRecordGen]
+  simp only [Function.update_apply, tailWithRecord]
   by_cases hq : q = ⟨recStart n m + k, hrec⟩
   · subst hq
     have hnot1 : ¬ (m ≤ recStart n m + k ∧ recStart n m + k < m + n) := by
-      unfold recStart; omega
+      unfold recStart
+      omega
     have h2 : recStart n m ≤ recStart n m + k ∧ recStart n m + k < recStart n m + (k + 1) := by
       omega
     simp only [↓reduceIte, hnot1, h2, and_self, ↓reduceDIte]
     have hsub : (⟨recStart n m + k - recStart n m, by omega⟩ : Fin (k + 1)) = Fin.last k := by
-      ext; simp [Fin.last]
+      ext
+      simp [Fin.last]
     rw [hsub, Fin.snoc_last]
   · have hqne : q.val ≠ recStart n m + k := fun h => hq (Fin.ext h)
     simp only [hq, ↓reduceIte]
     split_ifs with h1 h2 h3
     · rfl
     · have hsub : (⟨q.val - recStart n m, by omega⟩ : Fin (k + 1)) =
-          Fin.castSucc ⟨q.val - recStart n m, by omega⟩ := by ext; rfl
+          Fin.castSucc ⟨q.val - recStart n m, by omega⟩ := by
+        ext
+        rfl
       rw [hsub, Fin.snoc_castSucc]
     · omega
     · omega
     · rfl
 
-theorem circuit_ofCodes_le {m W : ℕ} (hm : m ≤ W) {gs : List GateCode}
+private theorem circuit_ofCodes_le {m W : ℕ} (hm : m ≤ W) {gs : List GateCode}
     (hgs : ∀ g ∈ gs, WellFormed m g) :
     Circuit.ofCodes W gs =
       Circuit.mapWires (blockEmb 0 (by omega : 0 + m ≤ W)) (Circuit.ofCodes m gs) := by
@@ -747,7 +692,7 @@ theorem circuit_ofCodes_le {m W : ℕ} (hm : m ≤ W) {gs : List GateCode}
   have h := Circuit.ofCodes_map_shift (o := 0) (by omega : 0 + m ≤ W) hgs
   rwa [h0] at h
 
-theorem eval_classical_embedState_of_forall {m W : ℕ} {e : Fin m ↪ Fin W}
+private theorem eval_classical_embedState_of_forall {m W : ℕ} {e : Fin m ↪ Fin W}
     {gs : List GateCode} (hcl : IsClassical W gs) (Y Y' : Fin W → Bool) (v : Qubits m)
     (h : ∀ u : Fin m → Bool, v.ofLp u ≠ 0 → classicalRun gs (glue e u Y) = glue e u Y') :
     Circuit.eval (Circuit.ofCodes W gs) (embedState e Y v) = embedState e Y' v := by
@@ -790,45 +735,50 @@ private theorem one_sub_projOutcomesCLM_ofLp_ne_zero {m : ℕ} {P : (Fin m → B
   intro h
   simp [h] at hu
 
-/-- Generic odd-step coherent `Π₁` evolution for any pair of mutually inverse `m`-qubit circuits
-`C, Crev` (`Crev.eval (C.eval v) = v`), toggling record qubit `rec` (`m ≤ rec < W`, initialized
-to `false`) controlled on `outBit < m`. -/
-theorem eval_oddStepCircuit_embedState {m W outBit rec : ℕ} (hm : 0 + m ≤ W) (hout : outBit < m)
-    (hm_rec : m ≤ rec) (hrec : rec < W) (C Crev : Circuit m)
-    (hrev : ∀ v : Qubits m, Circuit.eval Crev (Circuit.eval C v) = v)
-    (Y : Fin W → Bool) (hYrec : Y ⟨rec, hrec⟩ = false) (φ : Qubits m) :
-    let P1 : Qubits m →L[ℂ] Qubits m :=
-      (Circuit.eval Crev).toContinuousLinearMap *
-        projOutcomesCLM (fun u : Fin m → Bool => u ⟨outBit, hout⟩ = true) *
-        (Circuit.eval C).toContinuousLinearMap
-    Circuit.eval
-        (Circuit.mapWires (blockEmb 0 hm) C ++ Circuit.ofCodes W [(false, rec, [outBit])] ++
-          Circuit.mapWires (blockEmb 0 hm) Crev)
-        (embedState (blockEmb 0 hm) Y φ) =
-      embedState (blockEmb 0 hm) (Function.update Y ⟨rec, hrec⟩ true) (P1 φ) +
-        embedState (blockEmb 0 hm) (Function.update Y ⟨rec, hrec⟩ false) ((1 - P1) φ) := by
-  intro P1
-  have hcnot_cl : IsClassical W [(false, rec, [outBit])] := by
+/-- Single odd-step coherent `Π₁` evolution on `embedState (blockEmb 0 hm) (tailWithRecord …) φ`. -/
+private theorem eval_oddStepCodes_embedState {n p m R : ℕ} (hm0 : 0 < m)
+    {gs : List GateCode} (hgs : ∀ g ∈ gs, WellFormed m g)
+    (x : List Bool) {k : ℕ} (hk : k + 1 ≤ 2 * R) (a : Fin k → Bool) (φ : Qubits m) :
+    let W := totalWidth n m R
+    have hm : 0 + m ≤ W := by unfold W totalWidth ctrBase recStart; omega
+    Circuit.eval (Circuit.ofCodes W (oddStepCodes gs (recStart n m + k)))
+      (embedState (blockEmb 0 hm) (tailWithRecord n m W x a) φ) =
+    embedState (blockEmb 0 hm) (tailWithRecord n m W x (Fin.snoc a true))
+        ((verifierProjectorPair n p m gs x).P1 φ) +
+      embedState (blockEmb 0 hm) (tailWithRecord n m W x (Fin.snoc a false))
+        ((1 - (verifierProjectorPair n p m gs x).P1) φ) := by
+  intro W hm
+  set rec := recStart n m + k
+  set Y := tailWithRecord n m W x a
+  have hm_rec : m ≤ rec := by unfold rec recStart; omega
+  have hrec : rec < W := by unfold rec W totalWidth ctrBase recStart; omega
+  have hYrec : Y ⟨rec, hrec⟩ = false := by
+    have := readBit_tailWithRecord_rec_ge (n := n) (m := m) (W := W) (x := x) a le_rfl
+    simpa [Y, rec, readBit_of_lt _ hrec] using this
+  have hgs_rev : ∀ g ∈ gs.reverse, WellFormed m g := fun g hg => hgs g (List.mem_reverse.mp hg)
+  have hcnot_cl : IsClassical W [(false, rec, [0])] := by
     intro g hg
     obtain rfl := List.mem_singleton.mp hg
     refine ⟨rfl, ?_⟩
     simp [WellFormed]
     omega
-  rw [Circuit.eval_append, Circuit.eval_append, Circuit.eval_mapWires_embedState]
-  set ψ := Circuit.eval C φ
-  let Q : (Fin m → Bool) → Prop := fun u => u ⟨outBit, hout⟩ = true
+  rw [oddStepCodes, Circuit.ofCodes_append, Circuit.ofCodes_append,
+    circuit_ofCodes_le (W := W) (by omega) hgs, circuit_ofCodes_le (W := W) (by omega) hgs_rev,
+    Circuit.eval_append, Circuit.eval_append, Circuit.eval_mapWires_embedState]
+  set ψ := Circuit.eval (Circuit.ofCodes m gs) φ
+  let Q : (Fin m → Bool) → Prop := fun u => u ∈ accepting m
   have hsplit : ψ = projOutcomesCLM Q ψ + (1 - projOutcomesCLM Q) ψ := by
     simp only [sub_apply, one_apply_eq_self, add_sub_cancel]
   have hcnot_action (v : Qubits m) (b : Bool)
-      (hv : ∀ u : Fin m → Bool, v.ofLp u ≠ 0 → u ⟨outBit, hout⟩ = b) :
-      Circuit.eval (Circuit.ofCodes W [(false, rec, [outBit])])
+      (hv : ∀ u : Fin m → Bool, v.ofLp u ≠ 0 → u ⟨0, hm0⟩ = b) :
+      Circuit.eval (Circuit.ofCodes W [(false, rec, [0])])
         (embedState (blockEmb 0 hm) Y v) =
       embedState (blockEmb 0 hm) (Function.update Y ⟨rec, hrec⟩ b) v := by
     refine eval_classical_embedState_of_forall hcnot_cl Y _ v fun u hvu => ?_
     rw [classicalRun_cons, classicalRun_nil]
-    have hout_bit : readBit (glue (blockEmb 0 hm) u Y) outBit = b := by
-      rw [readBit_glue_blockEmb_zero hm hout u Y, hv u hvu]
-    change classicalStep (false, rec, [outBit]) (glue (blockEmb 0 hm) u Y) =
+    have hout_bit : readBit (glue (blockEmb 0 hm) u Y) 0 = b := by
+      rw [readBit_glue_blockEmb_zero hm hm0 u Y, hv u hvu]
+    change classicalStep (false, rec, [0]) (glue (blockEmb 0 hm) u Y) =
       glue (blockEmb 0 hm) u (Function.update Y ⟨rec, hrec⟩ b)
     apply funext_readBit
     intro c
@@ -849,116 +799,80 @@ theorem eval_oddStepCircuit_embedState {m W outBit rec : ℕ} (hm : 0 + m ≤ W)
           simp [hc]
         · simp [readBit_of_le _ (not_lt.mp hcW), hc]
   conv_lhs => rw [hsplit, map_add, map_add]
-  rw [hcnot_action _ true fun u hu => projOutcomesCLM_ofLp_ne_zero hu,
+  rw [hcnot_action _ true fun u hu => (mem_accepting hm0).mp (projOutcomesCLM_ofLp_ne_zero hu),
     hcnot_action _ false fun u hu =>
-      Bool.eq_false_iff.mpr (one_sub_projOutcomesCLM_ofLp_ne_zero hu),
-    map_add, Circuit.eval_mapWires_embedState, Circuit.eval_mapWires_embedState]
-  have h1 : Circuit.eval Crev (projOutcomesCLM Q ψ) = P1 φ := rfl
-  have h2 : Circuit.eval Crev ((1 - projOutcomesCLM Q) ψ) = (1 - P1) φ := by
-    simp only [sub_apply, one_apply_eq_self, map_sub, hrev, h1, ψ]
+      Bool.eq_false_iff.mpr (mt (mem_accepting hm0).mpr (one_sub_projOutcomesCLM_ofLp_ne_zero hu)),
+    map_add, Circuit.eval_mapWires_embedState, Circuit.eval_mapWires_embedState,
+    tailWithRecord_snoc hrec a true, tailWithRecord_snoc hrec a false]
+  have h1 : Circuit.eval (Circuit.ofCodes m gs.reverse) (projOutcomesCLM Q ψ) =
+      (verifierProjectorPair n p m gs x).P1 φ := rfl
+  have h2 : Circuit.eval (Circuit.ofCodes m gs.reverse) ((1 - projOutcomesCLM Q) ψ) =
+      (1 - (verifierProjectorPair n p m gs x).P1) φ := by
+    simp only [sub_apply, one_apply_eq_self, map_sub, eval_ofCodes_reverse_uncond, h1, ψ]
   rw [h1, h2]
 
-/-- Generic odd-step coherent `Π₁` evolution on `embedState (blockEmb 0 hm) Y φ` for an arbitrary
-output bit `outBit < m` and record qubit `rec` (`m ≤ rec < W`) initialized to `false`. -/
-theorem eval_oddStepCodesGen_embedState {m W outBit rec : ℕ} (hm : 0 + m ≤ W) (hout : outBit < m)
-    (hm_rec : m ≤ rec) (hrec : rec < W) {gs : List GateCode} (hgs : ∀ g ∈ gs, WellFormed m g)
-    (Y : Fin W → Bool) (hYrec : Y ⟨rec, hrec⟩ = false) (φ : Qubits m) :
-    let P1 : Qubits m →L[ℂ] Qubits m :=
-      (Circuit.eval (Circuit.ofCodes m gs.reverse)).toContinuousLinearMap *
-        projOutcomesCLM (fun u : Fin m → Bool => u ⟨outBit, hout⟩ = true) *
-        (Circuit.eval (Circuit.ofCodes m gs)).toContinuousLinearMap
-    Circuit.eval (Circuit.ofCodes W (oddStepCodesGen gs outBit rec))
-      (embedState (blockEmb 0 hm) Y φ) =
-    embedState (blockEmb 0 hm) (Function.update Y ⟨rec, hrec⟩ true) (P1 φ) +
-      embedState (blockEmb 0 hm) (Function.update Y ⟨rec, hrec⟩ false) ((1 - P1) φ) := by
-  have hgs_rev : ∀ g ∈ gs.reverse, WellFormed m g := fun g hg => hgs g (List.mem_reverse.mp hg)
-  rw [oddStepCodesGen, Circuit.ofCodes_append, Circuit.ofCodes_append,
-    circuit_ofCodes_le (W := W) (by omega) hgs, circuit_ofCodes_le (W := W) (by omega) hgs_rev]
-  exact eval_oddStepCircuit_embedState hm hout hm_rec hrec (Circuit.ofCodes m gs)
-    (Circuit.ofCodes m gs.reverse) (eval_ofCodes_reverse_uncond gs) Y hYrec φ
-
-/-- Single odd-step coherent `Π₁` evolution on `embedState (blockEmb 0 hm) Y φ`. -/
-private theorem eval_oddStepCodes_embedState {n p m R : ℕ} (hm0 : 0 < m)
-    {gs : List GateCode} (hgs : ∀ g ∈ gs, WellFormed m g)
-    (x : List Bool) {k : ℕ} (hk : k + 1 ≤ 2 * R) (a : Fin k → Bool) (φ : Qubits m) :
+/-- Single even-step coherent `Π₀` evolution on `embedState (blockEmb 0 hm) (tailWithRecord …) φ`.
+-/
+private theorem eval_evenStepCodes_embedState {n p m R : ℕ} (x : List Bool) {k : ℕ}
+    (hk : k + 1 ≤ 2 * R) (a : Fin k → Bool) (φ : Qubits m) :
     let W := totalWidth n m R
-    have hm : 0 + m ≤ W := by unfold W totalWidth totalWidthGen ctrBase recStart; omega
-    Circuit.eval (Circuit.ofCodes W (oddStepCodes gs (recStart n m + k)))
-      (embedState (blockEmb 0 hm) (tailWithRecordGen n m W x a) φ) =
-    embedState (blockEmb 0 hm) (tailWithRecordGen n m W x (Fin.snoc a true))
-        ((verifierProjectorPair n p m gs x).P1 φ) +
-      embedState (blockEmb 0 hm) (tailWithRecordGen n m W x (Fin.snoc a false))
-        ((1 - (verifierProjectorPair n p m gs x).P1) φ) := by
+    have hm : 0 + m ≤ W := by unfold W totalWidth ctrBase recStart; omega
+    Circuit.eval (Circuit.ofCodes W (evenStepCodes n p m (recStart n m + k)))
+      (embedState (blockEmb 0 hm) (tailWithRecord n m W x a) φ) =
+    embedState (blockEmb 0 hm) (tailWithRecord n m W x (Fin.snoc a true))
+        (projOutcomesCLM (isInitBasis n p m x) φ) +
+      embedState (blockEmb 0 hm) (tailWithRecord n m W x (Fin.snoc a false))
+        ((1 - projOutcomesCLM (isInitBasis n p m x)) φ) := by
   intro W hm
-  have hrec : recStart n m + k < W := by unfold W totalWidth totalWidthGen ctrBase recStart; omega
-  have hYrec : tailWithRecordGen n m W x a ⟨recStart n m + k, hrec⟩ = false := by
-    have := readBit_tailWithRecordGen_rec_ge (n := n) (m := m) (W := W) (x := x) a le_rfl
-    simpa [readBit_of_lt _ hrec] using this
-  have h := eval_oddStepCodesGen_embedState hm hm0 (by unfold recStart; omega) hrec hgs
-    (tailWithRecordGen n m W x a) hYrec φ
-  have hP1 :
-      ((Circuit.eval (Circuit.ofCodes m gs.reverse)).toContinuousLinearMap *
-        projOutcomesCLM (fun u : Fin m → Bool => u ⟨0, hm0⟩ = true) *
-        (Circuit.eval (Circuit.ofCodes m gs)).toContinuousLinearMap) =
-      (verifierProjectorPair n p m gs x).P1 := by
-    congr 2; ext v u
-    change (projOutcomes (fun w : Fin m → Bool => w ⟨0, hm0⟩ = true) v).ofLp u =
-      (projOutcomes (fun w : Fin m → Bool => w ∈ accepting m) v).ofLp u
-    simp only [projOutcomes_apply, mem_accepting hm0]
-  rw [oddStepCodes, h, hP1, tailWithRecordGen_snoc hrec a true,
-    tailWithRecordGen_snoc hrec a false]
-
-/-- Generic even-step coherent `Π₀` evolution on `embedState (blockEmb 0 hm) Y φ` for
-`evenStepCodesGen cmpCopy n p m rec` and any predicate `P` matching the zero-test condition. -/
-theorem eval_evenStepCodesGen_embedState {cmpCopy : Bool} {n p m rec W : ℕ}
-    (hrec_lo : scrStart n m + m + 1 ≤ rec) (hrec_hi : rec < W) (hm : 0 + m ≤ W)
-    (Y : Fin W → Bool) (hscr : ∀ j ≤ m, readBit Y (scrStart n m + j) = false)
-    (hYrec : Y ⟨rec, hrec_hi⟩ = false)
-    (P : (Fin m → Bool) → Prop) [DecidablePred P]
-    (hP : ∀ u : Fin m → Bool, P u ↔
-      ∀ j (hj : j < m),
-        (j < n → u ⟨j, hj⟩ = if cmpCopy then readBit Y (m + j) else false) ∧
-        (n + p ≤ j → u ⟨j, hj⟩ = false))
-    (φ : Qubits m) :
-    Circuit.eval (Circuit.ofCodes W (evenStepCodesGen cmpCopy n p m rec))
-      (embedState (blockEmb 0 hm) Y φ) =
-    embedState (blockEmb 0 hm) (Function.update Y ⟨rec, hrec_hi⟩ true) (projOutcomesCLM P φ) +
-      embedState (blockEmb 0 hm) (Function.update Y ⟨rec, hrec_hi⟩ false)
-        ((1 - projOutcomesCLM P) φ) := by
-  have hev_cl : IsClassical W (evenStepCodesGen cmpCopy n p m rec) :=
-    isClassical_evenStepCodesGen hrec_lo hrec_hi
-  have hm_rec : m ≤ rec := by
-    unfold scrStart at hrec_lo
-    omega
+  set rec := recStart n m + k
+  set Y := tailWithRecord n m W x a
+  have hrec_lo : scrStart n m + m + 1 ≤ rec := by unfold rec scrStart recStart; omega
+  have hrec_hi : rec < W := by unfold rec W totalWidth ctrBase recStart; omega
+  have hm_rec : m ≤ rec := by unfold rec recStart; omega
+  have hev_cl : IsClassical W (evenStepCodes n p m rec) :=
+    isClassical_evenStepCodes hrec_lo hrec_hi
+  have hYrec : Y ⟨rec, hrec_hi⟩ = false := by
+    have := readBit_tailWithRecord_rec_ge (n := n) (m := m) (W := W) (x := x) a le_rfl
+    simpa [Y, rec, readBit_of_lt _ hrec_hi] using this
+  let P := isInitBasis n p m x
   have hsplit : φ = projOutcomesCLM P φ + (1 - projOutcomesCLM P) φ := by
     simp only [sub_apply, one_apply_eq_self, add_sub_cancel]
   have hev_action (v : Qubits m) (b : Bool)
       (hv : ∀ u : Fin m → Bool, v.ofLp u ≠ 0 → decide (P u) = b) :
-      Circuit.eval (Circuit.ofCodes W (evenStepCodesGen cmpCopy n p m rec))
+      Circuit.eval (Circuit.ofCodes W (evenStepCodes n p m rec))
         (embedState (blockEmb 0 hm) Y v) =
       embedState (blockEmb 0 hm) (Function.update Y ⟨rec, hrec_hi⟩ b) v := by
     refine eval_classical_embedState_of_forall hev_cl Y _ v fun u hvu => ?_
     have hscr' (j : ℕ) (hj : j ≤ m) :
         readBit (glue (blockEmb 0 hm) u Y) (scrStart n m + j) = false := by
-      have hmj : m ≤ scrStart n m + j := by
-        unfold scrStart
-        omega
-      rw [readBit_glue_of_forall_ne _ _ _ (blockEmb_zero_val_ne hm hmj)]
-      exact hscr j hj
+      rw [readBit_glue_of_forall_ne _ _ _ (blockEmb_zero_val_ne hm (by unfold scrStart; omega))]
+      exact readBit_tailWithRecord_scr (by unfold W totalWidth ctrBase scrStart recStart; omega)
+        a hj
     have hYrec' : glue (blockEmb 0 hm) u Y ⟨rec, hrec_hi⟩ = false := by
       rw [glue_of_not _ _ _ (blockEmb_zero_ne hm hm_rec)]
       exact hYrec
-    have hrun := classicalRun_evenStepCodesGen (cmpCopy := cmpCopy) (n := n) (p := p) (m := m)
+    have hrun := classicalRun_evenStepCodes (n := n) (p := p) (m := m)
       hrec_lo hrec_hi (glue (blockEmb 0 hm) u Y) hscr'
     have hdec :
         decide (∀ j < m,
           (j < n → readBit (glue (blockEmb 0 hm) u Y) j =
-            if cmpCopy then readBit (glue (blockEmb 0 hm) u Y) (m + j) else false) ∧
+            readBit (glue (blockEmb 0 hm) u Y) (m + j)) ∧
           (n + p ≤ j → readBit (glue (blockEmb 0 hm) u Y) j = false)) = decide (P u) := by
-      refine decide_eq_decide.mpr
-        ((forall_congr' fun j => forall_congr' fun hj => ?_).trans (hP u).symm)
-      rw [readBit_glue_blockEmb_zero hm hj,
-        readBit_glue_of_forall_ne _ _ _ (blockEmb_zero_val_ne hm (Nat.le_add_right m j))]
+      refine decide_eq_decide.mpr ⟨fun h j => ⟨fun hjn => ?_, fun hjhi => ?_⟩,
+        fun h j hj => ⟨fun hjn => ?_, fun hjhi => ?_⟩⟩
+      · have h1 := (h j.val j.isLt).1 hjn
+        rw [readBit_glue_blockEmb_zero hm j.isLt,
+          readBit_glue_of_forall_ne _ _ _ (blockEmb_zero_val_ne hm (Nat.le_add_right m j.val)),
+          readBit_tailWithRecord_copy (by unfold W totalWidth ctrBase recStart; omega) a hjn] at h1
+        exact h1
+      · have h2 := (h j.val j.isLt).2 hjhi
+        rwa [readBit_glue_blockEmb_zero hm j.isLt] at h2
+      · rw [readBit_glue_blockEmb_zero hm hj,
+          readBit_glue_of_forall_ne _ _ _ (blockEmb_zero_val_ne hm (Nat.le_add_right m j)),
+          readBit_tailWithRecord_copy (by unfold W totalWidth ctrBase recStart; omega) a hjn]
+        exact (h ⟨j, hj⟩).1 hjn
+      · rw [readBit_glue_blockEmb_zero hm hj]
+        exact (h ⟨j, hj⟩).2 hjhi
     rw [hYrec', Bool.false_xor, hdec, hv u hvu] at hrun
     rw [hrun]
     funext q
@@ -974,44 +888,15 @@ theorem eval_evenStepCodesGen_embedState {cmpCopy : Bool} {n p m rec W : ℕ}
           Function.update_of_ne hq]
   conv_lhs => rw [hsplit, map_add, map_add]
   rw [hev_action _ true fun u hu => decide_eq_true (projOutcomesCLM_ofLp_ne_zero hu),
-    hev_action _ false fun u hu => decide_eq_false (one_sub_projOutcomesCLM_ofLp_ne_zero hu)]
+    hev_action _ false fun u hu => decide_eq_false (one_sub_projOutcomesCLM_ofLp_ne_zero hu),
+    tailWithRecord_snoc hrec_hi a true, tailWithRecord_snoc hrec_hi a false]
 
-/-- Single even-step coherent `Π₀` evolution on `embedState (blockEmb 0 hm) (tailWithRecordGen …) φ`
-for any register width `W` with `recStart n m + k < W`. -/
-theorem eval_evenStepCodes_tailWithRecordGen {n p m W : ℕ} (x : List Bool) {k : ℕ}
-    (hrec_hi : recStart n m + k < W) (a : Fin k → Bool) (φ : Qubits m) :
-    have hm : 0 + m ≤ W := by unfold recStart at hrec_hi; omega
-    Circuit.eval (Circuit.ofCodes W (evenStepCodesGen true n p m (recStart n m + k)))
-      (embedState (blockEmb 0 hm) (tailWithRecordGen n m W x a) φ) =
-    embedState (blockEmb 0 hm) (tailWithRecordGen n m W x (Fin.snoc a true))
-        (projOutcomesCLM (isInitBasis n p m x) φ) +
-      embedState (blockEmb 0 hm) (tailWithRecordGen n m W x (Fin.snoc a false))
-        ((1 - projOutcomesCLM (isInitBasis n p m x)) φ) := by
-  intro hm
-  have hrec_lo : scrStart n m + m + 1 ≤ recStart n m + k := by unfold scrStart recStart; omega
-  have hYrec : tailWithRecordGen n m W x a ⟨recStart n m + k, hrec_hi⟩ = false := by
-    have := readBit_tailWithRecordGen_rec_ge (n := n) (m := m) (W := W) (x := x) a le_rfl
-    simpa [readBit_of_lt _ hrec_hi] using this
-  have h := eval_evenStepCodesGen_embedState (cmpCopy := true) (n := n) (p := p) (m := m)
-    hrec_lo hrec_hi hm (tailWithRecordGen n m W x a)
-    (fun j hj => readBit_tailWithRecordGen_scr (by unfold scrStart recStart at *; omega) a hj)
-    hYrec (isInitBasis n p m x)
-    (fun u => ⟨fun h j hj => ⟨fun hjn => by
-        rw [readBit_tailWithRecordGen_copy (by unfold recStart at hrec_hi; omega) a hjn]
-        exact (h ⟨j, hj⟩).1 hjn,
-      fun hjhi => (h ⟨j, hj⟩).2 hjhi⟩,
-      fun h j => ⟨fun hjn => by
-        have h1 := (h j.val j.isLt).1 hjn
-        rw [ite_eq_left rfl,
-          readBit_tailWithRecordGen_copy (by unfold recStart at hrec_hi; omega) a hjn] at h1
-        exact h1,
-      fun hjhi => (h j.val j.isLt).2 hjhi⟩⟩) φ
-  rw [h, tailWithRecordGen_snoc hrec_hi a true, tailWithRecordGen_snoc hrec_hi a false]
-
-/-- Flattening `R` pairs `(odd (2 j) ++ even (2 j + 1))` into `2 * R` parity-switched steps. -/
-theorem altCodes_flatMap_pairs {α : Type*} (odd even : ℕ → List α) (R : ℕ) :
-    ((List.range R).flatMap fun j => odd (2 * j) ++ even (2 * j + 1)) =
-      (List.range (2 * R)).flatMap fun t => if t % 2 = 0 then odd t else even t := by
+private theorem altCodes_eq_flatMap (n p m R : ℕ) (gs : List GateCode) :
+    altCodes n p m R gs =
+      (List.range (2 * R)).flatMap fun t =>
+        if t % 2 = 0 then oddStepCodes gs (recStart n m + t)
+        else evenStepCodes n p m (recStart n m + t) := by
+  unfold altCodes
   induction R with
   | zero => rfl
   | succ R ih =>
@@ -1024,44 +909,34 @@ theorem altCodes_flatMap_pairs {α : Type*} (odd even : ℕ → List α) (R : �
     have hodd : (2 * R + 1) % 2 ≠ 0 := by omega
     simp only [hev, hodd, ↓reduceIte]
 
-private theorem altCodes_eq_flatMap (n p m R : ℕ) (gs : List GateCode) :
-    altCodes n p m R gs =
-      (List.range (2 * R)).flatMap fun t =>
+/-- Inductive Marriott–Watrous evolution over `k ≤ 2 R` alternating steps: running the first `k`
+steps of `altCodes` on `embedState (blockEmb 0 hm) Y₀ φ` yields the exact superposition
+`∑ a : Fin k → Bool, embedState (blockEmb 0 hm) (tailWithRecord a) (altChain a φ)`. -/
+private theorem eval_altCodes_prefix {n p m R : ℕ} (hm0 : 0 < m)
+    {gs : List GateCode} (hgs : ∀ g ∈ gs, WellFormed m g) (x : List Bool) (φ : Qubits m) :
+    ∀ (k : ℕ), k ≤ 2 * R →
+      let W := totalWidth n m R
+      have hm : 0 + m ≤ W := by unfold W totalWidth ctrBase recStart; omega
+      let stepT (t : ℕ) : List GateCode :=
         if t % 2 = 0 then oddStepCodes gs (recStart n m + t)
-        else evenStepCodes n p m (recStart n m + t) :=
-  altCodes_flatMap_pairs (fun t => oddStepCodes gs (recStart n m + t))
-    (fun t => evenStepCodes n p m (recStart n m + t)) R
-
-/-- Generic inductive Marriott–Watrous evolution over `k ≤ K` alternating coherent circuit steps. -/
-theorem eval_altCircuits_prefix_gen {m W K : ℕ} (hm : 0 + m ≤ W)
-    (π : ProjectorPair (Qubits m)) (stepC : ℕ → Circuit W)
-    (tail : ∀ {k : ℕ}, k ≤ K → (Fin k → Bool) → Fin W → Bool)
-    (hodd : ∀ (k : ℕ) (hk : k + 1 ≤ K), k % 2 = 0 →
-      ∀ (a : Fin k → Bool) (v : Qubits m),
-        Circuit.eval (stepC k)
-            (embedState (blockEmb 0 hm) (tail (by omega) a) v) =
-          embedState (blockEmb 0 hm) (tail hk (Fin.snoc a true)) (π.P1 v) +
-            embedState (blockEmb 0 hm) (tail hk (Fin.snoc a false)) ((1 - π.P1) v))
-    (heven : ∀ (k : ℕ) (hk : k + 1 ≤ K), k % 2 ≠ 0 →
-      ∀ (a : Fin k → Bool) (v : Qubits m),
-        Circuit.eval (stepC k)
-            (embedState (blockEmb 0 hm) (tail (by omega) a) v) =
-          embedState (blockEmb 0 hm) (tail hk (Fin.snoc a true)) (π.P0 v) +
-            embedState (blockEmb 0 hm) (tail hk (Fin.snoc a false)) ((1 - π.P0) v))
-    (φ : Qubits m) (k : ℕ) (hk : k ≤ K) :
-    Circuit.eval ((List.range k).flatMap stepC)
-      (embedState (blockEmb 0 hm) (tail (Nat.zero_le K) Fin.elim0) φ) =
-    ∑ a : Fin k → Bool,
-      embedState (blockEmb 0 hm) (tail hk a) (π.altChain a φ) := by
+        else evenStepCodes n p m (recStart n m + t)
+      Circuit.eval (Circuit.ofCodes W ((List.range k).flatMap stepT))
+        (embedState (blockEmb 0 hm) (tailWithRecord n m W x Fin.elim0) φ) =
+      ∑ a : Fin k → Bool,
+        embedState (blockEmb 0 hm) (tailWithRecord n m W x a)
+          ((verifierProjectorPair n p m gs x).altChain a φ) := by
+  intro k hk W hm stepT
+  let π := verifierProjectorPair n p m gs x
   induction k with
   | zero =>
-    simp only [List.range_zero, List.flatMap_nil, Circuit.eval, Circuit.matrix, unitaryEquiv_one]
+    simp only [List.range_zero, List.flatMap_nil, Circuit.ofCodes, List.filterMap_nil,
+      Circuit.eval, Circuit.matrix, unitaryEquiv_one]
     rw [Finset.sum_eq_single Fin.elim0
       (fun b _ hb => absurd (Subsingleton.elim b Fin.elim0) hb)
       (fun h => absurd (mem_univ _) h)]
     rfl
   | succ k ih =>
-    rw [List.range_succ, List.flatMap_append, List.flatMap_singleton,
+    rw [List.range_succ, List.flatMap_append, List.flatMap_singleton, Circuit.ofCodes_append,
       Circuit.eval_append, ih (by omega), map_sum]
     have hsplit_sum (f : (Fin (k + 1) → Bool) → Qubits W) :
         ∑ a : Fin (k + 1) → Bool, f a =
@@ -1086,79 +961,25 @@ theorem eval_altCircuits_prefix_gen {m W K : ℕ} (hm : 0 + m ≤ W)
       rw [hcast]
       rfl
     by_cases hpar : k % 2 = 0
-    · rw [hodd k hk hpar a, hcast_eq true, hcast_eq false]
-      simp [ProjectorPair.stepOp, hpar]
-    · rw [heven k hk hpar a, hcast_eq true, hcast_eq false]
-      simp [ProjectorPair.stepOp, hpar]
-
-/-- Generic inductive Marriott–Watrous evolution over `k ≤ K` alternating coherent steps. -/
-theorem eval_altCodes_prefix_gen {m W K : ℕ} (hm : 0 + m ≤ W)
-    (π : ProjectorPair (Qubits m)) (stepT : ℕ → List GateCode)
-    (tail : ∀ {k : ℕ}, k ≤ K → (Fin k → Bool) → Fin W → Bool)
-    (hodd : ∀ (k : ℕ) (hk : k + 1 ≤ K), k % 2 = 0 →
-      ∀ (a : Fin k → Bool) (v : Qubits m),
-        Circuit.eval (Circuit.ofCodes W (stepT k))
-            (embedState (blockEmb 0 hm) (tail (by omega) a) v) =
-          embedState (blockEmb 0 hm) (tail hk (Fin.snoc a true)) (π.P1 v) +
-            embedState (blockEmb 0 hm) (tail hk (Fin.snoc a false)) ((1 - π.P1) v))
-    (heven : ∀ (k : ℕ) (hk : k + 1 ≤ K), k % 2 ≠ 0 →
-      ∀ (a : Fin k → Bool) (v : Qubits m),
-        Circuit.eval (Circuit.ofCodes W (stepT k))
-            (embedState (blockEmb 0 hm) (tail (by omega) a) v) =
-          embedState (blockEmb 0 hm) (tail hk (Fin.snoc a true)) (π.P0 v) +
-            embedState (blockEmb 0 hm) (tail hk (Fin.snoc a false)) ((1 - π.P0) v))
-    (φ : Qubits m) (k : ℕ) (hk : k ≤ K) :
-    Circuit.eval (Circuit.ofCodes W ((List.range k).flatMap stepT))
-      (embedState (blockEmb 0 hm) (tail (Nat.zero_le K) Fin.elim0) φ) =
-    ∑ a : Fin k → Bool,
-      embedState (blockEmb 0 hm) (tail hk a) (π.altChain a φ) := by
-  have hflat : Circuit.ofCodes W ((List.range k).flatMap stepT) =
-      (List.range k).flatMap (fun t => Circuit.ofCodes W (stepT t)) := by
-    simp only [Circuit.ofCodes, List.filterMap_flatMap]
-  rw [hflat]
-  exact eval_altCircuits_prefix_gen hm π (fun t => Circuit.ofCodes W (stepT t)) tail hodd heven
-    φ k hk
-
-/-- **Inductive Marriott–Watrous evolution over `k ≤ 2 R` alternating steps**:
-running the first `k` steps of `altCodes` on `embedState (blockEmb 0 hm) Y₀ φ` yields the exact
-superposition `∑ a : Fin k → Bool, embedState (blockEmb 0 hm) (tailWithRecord a) (altChain a φ)`. -/
-private theorem eval_altCodes_prefix {n p m R : ℕ} (hm0 : 0 < m)
-    {gs : List GateCode} (hgs : ∀ g ∈ gs, WellFormed m g) (x : List Bool) (φ : Qubits m) :
-    ∀ (k : ℕ), k ≤ 2 * R →
-      let W := totalWidth n m R
-      have hm : 0 + m ≤ W := by unfold W totalWidth totalWidthGen ctrBase recStart; omega
-      let stepT (t : ℕ) : List GateCode :=
-        if t % 2 = 0 then oddStepCodes gs (recStart n m + t)
-        else evenStepCodes n p m (recStart n m + t)
-      Circuit.eval (Circuit.ofCodes W ((List.range k).flatMap stepT))
-        (embedState (blockEmb 0 hm) (tailWithRecordGen n m W x Fin.elim0) φ) =
-      ∑ a : Fin k → Bool,
-        embedState (blockEmb 0 hm) (tailWithRecordGen n m W x a)
-          ((verifierProjectorPair n p m gs x).altChain a φ) := fun k hk =>
-  eval_altCodes_prefix_gen
-    (by unfold totalWidth totalWidthGen ctrBase recStart; omega : 0 + m ≤ totalWidth n m R)
-    (verifierProjectorPair n p m gs x)
-    (fun t => if t % 2 = 0 then oddStepCodes gs (recStart n m + t)
-      else evenStepCodes n p m (recStart n m + t))
-    (fun _ a => tailWithRecordGen n m (totalWidth n m R) x a)
-    (fun j hj hpar a v => by
-      simp only [hpar, ↓reduceIte]
-      exact eval_oddStepCodes_embedState (p := p) hm0 hgs x hj a v)
-    (fun j hj hpar a v => by
-      simp only [hpar, ↓reduceIte]
-      exact eval_evenStepCodes_tailWithRecordGen x
-        (by unfold totalWidth totalWidthGen ctrBase recStart; omega) a v)
-    φ k hk
+    · simp only [stepT, hpar, ↓reduceIte]
+      rw [eval_oddStepCodes_embedState (p := p) hm0 hgs x hk a, hcast_eq true, hcast_eq false]
+      simp only [ProjectorPair.stepOp, hpar, ↓reduceIte]
+      rfl
+    · simp only [stepT, hpar, ↓reduceIte]
+      rw [eval_evenStepCodes_embedState x hk a, hcast_eq true, hcast_eq false]
+      simp only [ProjectorPair.stepOp, hpar, ↓reduceIte]
+      rfl
 
 /-! ### Step 0 (`copyInCodes`), `parityCodes`, and final `Counter` + `swapCodes` -/
 
-theorem isClassical_copyInCodes {n m W : ℕ} (hnm : n ≤ m) (hW : m + n ≤ W) :
+private theorem isClassical_copyInCodes {n m W : ℕ} (hnm : n ≤ m) (hW : m + n ≤ W) :
     IsClassical W (copyInCodes n m) := by
   intro g hg
   simp only [copyInCodes, List.mem_map, List.mem_range] at hg
   obtain ⟨i, hi, rfl⟩ := hg
   refine ⟨rfl, ?_⟩
-  simp [WellFormed]; omega
+  simp [WellFormed]
+  omega
 
 private theorem blockEmb_val_ne_of_not_mem {a b W c : ℕ} (h : a + b ≤ W)
     (hc : ¬ (a ≤ c ∧ c < a + b)) (i : Fin b) : (blockEmb a h i).val ≠ c := by
@@ -1166,13 +987,13 @@ private theorem blockEmb_val_ne_of_not_mem {a b W c : ℕ} (h : a + b ≤ W)
   change i.val + a ≠ c
   omega
 
-theorem classicalRun_copyInCodes_gen {n p m W : ℕ} (hnp : n + p ≤ m) (hW : m + n ≤ W)
+private theorem classicalRun_copyInCodes {n p m W : ℕ} (hnp : n + p ≤ m) (hW : m + n ≤ W)
     (x : List Bool) (hx : x.length = n) (z : Fin p → Bool) :
     have hm : 0 + m ≤ W := by omega
     have hnpW : n + p ≤ W := by omega
     classicalRun (copyInCodes n m) (glue (blockEmb n hnpW) z (inputState W x)) =
       glue (blockEmb 0 hm) (glue (blockEmb n hnp) z (inputState m x))
-        (tailWithRecordGen n m W x Fin.elim0) := by
+        (tailWithRecord n m W x Fin.elim0) := by
   intro hm hnpW
   have hnodup : ((copyInCodes n m).map fun g => g.target).Nodup := by
     simp only [copyInCodes, List.map_map, Function.comp_def, GateCode.target_mk]
@@ -1232,7 +1053,7 @@ theorem classicalRun_copyInCodes_gen {n p m W : ℕ} (hnp : n + p ≤ m) (hW : m
         readBit_glue_of_forall_ne _ _ _ (blockEmb_val_ne_of_not_mem hnpW (by omega)),
         readBit_glue_of_forall_ne _ _ _ (blockEmb_val_ne_of_not_mem hnpW (by omega)),
         readBit_inputState_of_le (by omega), readBit_inputState (by omega), Bool.false_xor]
-      have hcopy := readBit_tailWithRecordGen_copy hW (x := x) Fin.elim0 hi
+      have hcopy := readBit_tailWithRecord_copy hW (x := x) Fin.elim0 hi
       rw [hcm] at hcopy
       exact hcopy.symm
     · rw [readBit_classicalRun_of_forall_ne (hnot_target c (.inr (not_lt.mp hcp))),
@@ -1241,16 +1062,16 @@ theorem classicalRun_copyInCodes_gen {n p m W : ℕ} (hnp : n + p ≤ m) (hW : m
       by_cases hcW : c < W
       · have hnot1 : ¬ (m ≤ c ∧ c < m + n) := by omega
         rw [readBit_of_lt _ hcW]
-        simp [tailWithRecordGen, hnot1]
+        simp [tailWithRecord, hnot1]
       · rw [readBit_of_le _ (not_lt.mp hcW)]
 
-theorem eval_copyInCodes_embedState_gen {n p m W : ℕ} (hnp : n + p ≤ m) (hW : m + n ≤ W)
+private theorem eval_copyInCodes_embedState {n p m W : ℕ} (hnp : n + p ≤ m) (hW : m + n ≤ W)
     (x : List Bool) (hx : x.length = n) (ψ : Qubits p) :
     have hm : 0 + m ≤ W := by omega
     have hnpW : n + p ≤ W := by omega
     Circuit.eval (Circuit.ofCodes W (copyInCodes n m))
       (embedState (blockEmb n hnpW) (inputState W x) ψ) =
-    embedState (blockEmb 0 hm) (tailWithRecordGen n m W x Fin.elim0)
+    embedState (blockEmb 0 hm) (tailWithRecord n m W x Fin.elim0)
       (embedState (blockEmb n hnp) (inputState m x) ψ) := by
   intro hm hnpW
   have hcopy_cl : IsClassical W (copyInCodes n m) := isClassical_copyInCodes (by omega) hW
@@ -1261,16 +1082,16 @@ theorem eval_copyInCodes_embedState_gen {n p m W : ℕ} (hnp : n + p ≤ m) (hW 
   rw [hphi, map_sum]
   refine Finset.sum_congr rfl fun z _ => ?_
   rw [map_smul, map_smul, Circuit.eval_ofCodes_ket hcopy_cl,
-    classicalRun_copyInCodes_gen hnp hW x hx z, embedState_ket]
+    classicalRun_copyInCodes hnp hW x hx z, embedState_ket]
 
-theorem isClassical_parityCodes {recBase k W : ℕ} (hW : recBase + k ≤ W) :
+private theorem isClassical_parityCodes {recBase k W : ℕ} (hW : recBase + k ≤ W) :
     IsClassical W (parityCodes recBase k) := by
   intro g hg
   simp only [parityCodes, List.mem_flatMap, List.mem_reverse, List.mem_range, List.mem_cons,
     List.not_mem_nil, or_false] at hg
   obtain ⟨t, ht, rfl | rfl⟩ := hg <;> refine ⟨rfl, ?_⟩ <;> simp [WellFormed] <;> omega
 
-theorem readBit_classicalRun_parityCodes {recBase k W : ℕ} (hW : recBase + k ≤ W)
+private theorem readBit_classicalRun_parityCodes {recBase k W : ℕ} (hW : recBase + k ≤ W)
     (X : Fin W → Bool) :
     (∀ q, (q < recBase ∨ recBase + k ≤ q) → readBit (classicalRun (parityCodes recBase k) X) q =
       readBit X q) ∧
@@ -1293,19 +1114,14 @@ theorem readBit_classicalRun_parityCodes {recBase k W : ℕ} (hW : recBase + k �
     | succ j =>
       have hjne : j + 1 ≠ 0 := Nat.succ_ne_zero j
       simp only [transitionBits, hjne, ↓reduceDIte, Nat.add_sub_cancel]
-      have h1 := hconv j (by omega)
-      simpa only [parityCodes, pairG, Nat.add_assoc] using h1
+      simpa only [parityCodes, pairG, Nat.add_assoc] using hconv j (by omega)
   intro s hs
   induction s with
   | zero => exact ⟨fun _ _ => rfl, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
   | succ s ih =>
     obtain ⟨hkeep, hconv⟩ := ih (by omega)
-    have hstep :
-        classicalRun (((List.range (s + 1)).reverse).flatMap pairG) X =
-          classicalRun (((List.range s).reverse).flatMap pairG) (classicalRun (pairG s) X) := by
-      rw [List.range_succ, List.reverse_append, List.reverse_singleton, List.flatMap_append,
-        List.flatMap_singleton, classicalRun_append]
-    rw [hstep]
+    rw [List.range_succ, List.reverse_append, List.reverse_singleton, List.flatMap_append,
+      List.flatMap_singleton, classicalRun_append]
     set X1 := classicalRun (pairG s) X
     have hX1_ne (q : ℕ) (hq : q ≠ recBase + s + 1) : readBit X1 q = readBit X q := by
       simp only [X1, pairG, classicalRun_cons, classicalRun_nil, readBit_classicalStep,
@@ -1324,58 +1140,43 @@ theorem readBit_classicalRun_parityCodes {recBase k W : ℕ} (hW : recBase + k �
       simp only [List.mem_flatMap, List.mem_reverse, List.mem_range, pairG, List.mem_cons,
         List.not_mem_nil, or_false] at hg
       obtain ⟨t, ht, rfl | rfl⟩ := hg <;> simp <;> omega
-    refine ⟨fun q hq => ?_, fun j hj => ?_⟩
-    · rw [hkeep_s q (by omega), hX1_ne q (by omega)]
-    · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj' | hjeq
-      · set idx : Fin W := ⟨recBase + s + 1, by omega⟩
-        set b1 : Bool := readBit X1 (recBase + s + 1)
-        have heq : classicalRun (((List.range s).reverse).flatMap pairG) X1 =
-            Function.update (classicalRun (((List.range s).reverse).flatMap pairG) X)
-              idx b1 := by
-          have hX1_upd : X1 = Function.update X idx b1 := by
-            apply funext_readBit
-            intro q
-            by_cases hq : q = recBase + s + 1
-            · subst hq
-              rw [readBit_of_lt (Function.update X idx b1) (by omega : recBase + s + 1 < W)]
-              exact (Function.update_self idx b1 X).symm
-            · rw [hX1_ne q hq]
-              by_cases hqW : q < W
-              · rw [readBit_of_lt _ hqW, readBit_of_lt _ hqW,
-                  Function.update_of_ne (fun h => hq (congrArg Fin.val h))]
-              · rw [readBit_of_le _ (not_lt.mp hqW), readBit_of_le _ (not_lt.mp hqW)]
-          rw [hX1_upd]
-          refine classicalRun_update_of_avoid (fun g hg => ?_) X b1
-          simp only [List.mem_flatMap, List.mem_reverse, List.mem_range, pairG, List.mem_cons,
-            List.not_mem_nil, or_false] at hg
-          obtain ⟨t, ht, rfl | rfl⟩ := hg <;> simp [idx] <;> omega
-        have hlt_j : recBase + j + 1 < W := by omega
-        have hne_js : (⟨recBase + j + 1, hlt_j⟩ : Fin W) ≠ idx := by
-          intro h; have := congrArg Fin.val h; simp [idx] at this; omega
-        rw [heq, readBit_of_lt _ hlt_j, Function.update_of_ne hne_js,
-          ← readBit_of_lt (classicalRun (((List.range s).reverse).flatMap pairG) X) hlt_j,
-          hconv j hj']
-      · subst hjeq
-        rw [hkeep_s (recBase + j + 1) (Or.inr le_rfl), hX1_eq]
+    refine ⟨fun q hq => by rw [hkeep_s q (by omega), hX1_ne q (by omega)], fun j hj => ?_⟩
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj' | rfl
+    · set idx : Fin W := ⟨recBase + s + 1, by omega⟩
+      set b1 : Bool := readBit X1 (recBase + s + 1)
+      have hX1_upd : X1 = Function.update X idx b1 := by
+        funext q
+        by_cases hq : q = idx
+        · subst hq
+          simpa [idx, b1] using (readBit_of_lt X1 idx.isLt).symm
+        · have hne : q.val ≠ recBase + s + 1 := fun h => hq (Fin.ext h)
+          simpa [Function.update_of_ne hq, readBit_of_lt _ q.isLt] using hX1_ne q.val hne
+      have heq : classicalRun (((List.range s).reverse).flatMap pairG) X1 =
+          Function.update (classicalRun (((List.range s).reverse).flatMap pairG) X) idx b1 := by
+        rw [hX1_upd]
+        refine classicalRun_update_of_avoid (fun g hg => ?_) X b1
+        simp only [List.mem_flatMap, List.mem_reverse, List.mem_range, pairG, List.mem_cons,
+          List.not_mem_nil, or_false] at hg
+        obtain ⟨t, ht, rfl | rfl⟩ := hg <;> simp [idx] <;> omega
+      have hlt_j : recBase + j + 1 < W := by omega
+      have hne_js : (⟨recBase + j + 1, hlt_j⟩ : Fin W) ≠ idx := fun h => by
+        have := congrArg Fin.val h
+        simp [idx] at this
+        omega
+      rw [heq, readBit_of_lt _ hlt_j, Function.update_of_ne hne_js,
+        ← readBit_of_lt (classicalRun (((List.range s).reverse).flatMap pairG) X) hlt_j,
+        hconv j hj']
+    · rw [hkeep_s (recBase + j + 1) (Or.inr le_rfl), hX1_eq]
 
-/-- General-threshold classical post-processing circuit (`parityCodes`, `Counter.codes`, and
-`swapCodes`) reading the `2 * R` record bits, testing whether strictly more than `thresh`
-transitions match, and swapping the result into qubit `0`. -/
-@[expose] def postCodesGen (n m R thresh : ℕ) : List GateCode :=
-  parityCodes (recStart n m) (2 * R) ++
-    (Counter.codes (ctrBase n m R) (thresh + 1) (fun s => recStart n m + s) (2 * R) ++
-      swapCodes (answerQubitGen n m R thresh))
-
-private theorem readBit_tailWithRecordGen_rec {n m R thresh : ℕ} (x : List Bool)
+private theorem readBit_tailWithRecord_rec {n m R : ℕ} (x : List Bool)
     (a : Fin (2 * R) → Bool) (t : Fin (2 * R)) :
-    readBit (tailWithRecordGen n m (totalWidthGen n m R thresh) x a) (recStart n m + t.val) =
-      a t := by
-  have hlt : recStart n m + t.val < totalWidthGen n m R thresh := by
+    readBit (tailWithRecord n m (totalWidth n m R) x a) (recStart n m + t.val) = a t := by
+  have hlt : recStart n m + t.val < totalWidth n m R := by
     have ht := t.isLt
-    unfold totalWidthGen ctrBase recStart
+    unfold totalWidth ctrBase recStart
     omega
   rw [readBit_of_lt _ hlt]
-  simp only [tailWithRecordGen]
+  simp only [tailWithRecord]
   have hnot1 : ¬ (m ≤ recStart n m + t.val ∧ recStart n m + t.val < m + n) := by
     unfold recStart
     omega
@@ -1384,10 +1185,10 @@ private theorem readBit_tailWithRecordGen_rec {n m R thresh : ℕ} (x : List Boo
     omega
   simp [hnot1, h2]
 
-private theorem readBit_tailWithRecordGen_ctr {n m R thresh : ℕ} (x : List Bool)
+private theorem readBit_tailWithRecord_ctr {n m R : ℕ} (x : List Bool)
     (a : Fin (2 * R) → Bool) {q : ℕ} (hq : ctrBase n m R ≤ q) :
-    readBit (tailWithRecordGen n m (totalWidthGen n m R thresh) x a) q = false := by
-  by_cases hqW : q < totalWidthGen n m R thresh
+    readBit (tailWithRecord n m (totalWidth n m R) x a) q = false := by
+  by_cases hqW : q < totalWidth n m R
   · have hnot1 : ¬ (m ≤ q ∧ q < m + n) := by
       unfold ctrBase recStart at hq
       omega
@@ -1395,19 +1196,19 @@ private theorem readBit_tailWithRecordGen_ctr {n m R thresh : ℕ} (x : List Boo
       unfold ctrBase at hq
       omega
     rw [readBit_of_lt _ hqW]
-    simp [tailWithRecordGen, hnot1, hnot2]
+    simp [tailWithRecord, hnot1, hnot2]
   · exact readBit_of_le _ (not_lt.mp hqW)
 
-private theorem tailWithRecordGen_eq_of_agreeOff {n m R thresh : ℕ} (x : List Bool)
-    (hm : 0 + m ≤ totalWidthGen n m R thresh) {Y : Fin (totalWidthGen n m R thresh) → Bool}
+private theorem tailWithRecord_eq_of_agreeOff {n m R : ℕ} (x : List Bool)
+    (hm : 0 + m ≤ totalWidth n m R) {Y : Fin (totalWidth n m R) → Bool}
     {a₁ a₂ : Fin (2 * R) → Bool}
-    (h1 : AgreeOff (blockEmb 0 hm) Y (tailWithRecordGen n m (totalWidthGen n m R thresh) x a₁))
-    (h2 : AgreeOff (blockEmb 0 hm) Y (tailWithRecordGen n m (totalWidthGen n m R thresh) x a₂)) :
+    (h1 : AgreeOff (blockEmb 0 hm) Y (tailWithRecord n m (totalWidth n m R) x a₁))
+    (h2 : AgreeOff (blockEmb 0 hm) Y (tailWithRecord n m (totalWidth n m R) x a₂)) :
     a₁ = a₂ := by
   funext t
-  have hlt : recStart n m + t.val < totalWidthGen n m R thresh := by
+  have hlt : recStart n m + t.val < totalWidth n m R := by
     have ht := t.isLt
-    unfold totalWidthGen ctrBase recStart
+    unfold totalWidth ctrBase recStart
     omega
   have hm_rec : m ≤ recStart n m + t.val := by
     unfold recStart
@@ -1415,34 +1216,34 @@ private theorem tailWithRecordGen_eq_of_agreeOff {n m R thresh : ℕ} (x : List 
   have heq :=
     (h1 ⟨recStart n m + t.val, hlt⟩ (blockEmb_zero_ne hm hm_rec)).symm.trans
       (h2 ⟨recStart n m + t.val, hlt⟩ (blockEmb_zero_ne hm hm_rec))
-  simpa only [← readBit_of_lt _ hlt, readBit_tailWithRecordGen_rec] using heq
+  simpa only [← readBit_of_lt _ hlt, readBit_tailWithRecord_rec] using heq
 
-private theorem classicalRun_postCodesGen_mem_accepting_iff {n m R thresh : ℕ} (x : List Bool)
-    (hm : 0 + m ≤ totalWidthGen n m R thresh) (u : Fin m → Bool) (a : Fin (2 * R) → Bool) :
-    let W := totalWidthGen n m R thresh
-    classicalRun (postCodesGen n m R thresh)
-        (glue (blockEmb 0 hm) u (tailWithRecordGen n m W x a)) ∈ accepting W ↔
-      thresh < (univ.filter fun t => transitionBits a t = true).card := by
+private theorem classicalRun_postCodes_mem_accepting_iff {n m R : ℕ} (x : List Bool)
+    (hm : 0 + m ≤ totalWidth n m R) (u : Fin m → Bool) (a : Fin (2 * R) → Bool) :
+    let W := totalWidth n m R
+    classicalRun (postCodes n m R)
+        (glue (blockEmb 0 hm) u (tailWithRecord n m W x a)) ∈ accepting W ↔
+      R < (univ.filter fun t => transitionBits a t = true).card := by
   intro W
-  have ha_lt : answerQubitGen n m R thresh < W := by
-    unfold answerQubitGen Counter.level W totalWidthGen ctrBase recStart
-    have hmul : 2 * R * (thresh + 1) + thresh < (2 * R + 1) * (thresh + 1) := by
+  have ha_lt : answerQubit n m R < W := by
+    unfold answerQubit Counter.level W totalWidth ctrBase recStart
+    have hmul : 2 * R * (R + 1) + R < (2 * R + 1) * (R + 1) := by
       rw [Nat.add_mul, Nat.one_mul]
       omega
     omega
-  have ha_pos : 0 < answerQubitGen n m R thresh := by
-    unfold answerQubitGen Counter.level ctrBase recStart
+  have ha_pos : 0 < answerQubit n m R := by
+    unfold answerQubit Counter.level ctrBase recStart
     omega
   have hrecW : recStart n m + 2 * R ≤ W := by
-    unfold W totalWidthGen ctrBase recStart
+    unfold W totalWidth ctrBase recStart
     omega
   have hWpos : 0 < W := by omega
-  set X0 := glue (blockEmb 0 hm) u (tailWithRecordGen n m W x a)
+  set X0 := glue (blockEmb 0 hm) u (tailWithRecord n m W x a)
   set X1 := classicalRun (parityCodes (recStart n m) (2 * R)) X0
-  set X2 := classicalRun (Counter.codes (ctrBase n m R) (thresh + 1)
+  set X2 := classicalRun (Counter.codes (ctrBase n m R) (R + 1)
     (fun s => recStart n m + s) (2 * R)) X1
-  rw [postCodesGen, classicalRun_append, classicalRun_append, mem_accepting hWpos,
-    ← readBit_of_lt (classicalRun (swapCodes (answerQubitGen n m R thresh)) X2) hWpos,
+  rw [postCodes, classicalRun_append, classicalRun_append, mem_accepting hWpos,
+    ← readBit_of_lt (classicalRun (swapCodes (answerQubit n m R)) X2) hWpos,
     readBit_classicalRun_swapCodes ha_pos ha_lt X2]
   have hX1_hi (q : ℕ) (hq : ctrBase n m R ≤ q) : readBit X1 q = false := by
     have hq_rec : recStart n m + 2 * R ≤ q := by
@@ -1453,21 +1254,21 @@ private theorem classicalRun_postCodesGen_mem_accepting_iff {n m R thresh : ℕ}
       omega
     rw [(readBit_classicalRun_parityCodes hrecW X0).1 q (Or.inr hq_rec),
       readBit_glue_of_forall_ne _ _ _ (blockEmb_zero_val_ne hm hq_m)]
-    exact readBit_tailWithRecordGen_ctr x a hq
+    exact readBit_tailWithRecord_ctr x a hq
   have hctr := (Counter.readBit_classicalRun_codes
-    (base := ctrBase n m R) (T := thresh + 1) (k := 2 * R)
+    (base := ctrBase n m R) (T := R + 1) (k := 2 * R)
     (src := fun s => recStart n m + s)
     (hsrc := fun s hs => by unfold ctrBase; omega)
-    (hN := by unfold totalWidthGen; omega) X1 hX1_hi).2 thresh (by omega)
-  rw [show answerQubitGen n m R thresh = Counter.level (ctrBase n m R) (thresh + 1) (2 * R) thresh
-    from rfl, hctr, decide_eq_true_iff]
+    (hN := by unfold totalWidth; omega) X1 hX1_hi).2 R (by omega)
+  rw [show answerQubit n m R = Counter.level (ctrBase n m R) (R + 1) (2 * R) R from rfl, hctr,
+    decide_eq_true_iff]
   have hX0_rec : (fun i : Fin (2 * R) => readBit X0 (recStart n m + i.val)) = a := by
     funext i
     have hm_rec : m ≤ recStart n m + i.val := by
       unfold recStart
       omega
     rw [readBit_glue_of_forall_ne _ _ _ (blockEmb_zero_val_ne hm hm_rec)]
-    exact readBit_tailWithRecordGen_rec x a i
+    exact readBit_tailWithRecord_rec x a i
   have hcnt : Counter.count X1 (fun s => recStart n m + s) (2 * R) =
       (univ.filter fun t : Fin (2 * R) => transitionBits a t = true).card := by
     unfold Counter.count
@@ -1477,79 +1278,77 @@ private theorem classicalRun_postCodesGen_mem_accepting_iff {n m R thresh : ℕ}
     simp only [X1, (readBit_classicalRun_parityCodes hrecW X0).2 t, hX0_rec]
   rw [hcnt]
 
-private theorem altSum_ofLp_eq {n m R thresh : ℕ} (x : List Bool)
+private theorem altSum_ofLp_eq {n m R : ℕ} (x : List Bool)
     (π : ProjectorPair (Qubits m)) (φ0 : Qubits m)
-    (hm : 0 + m ≤ totalWidthGen n m R thresh) (Y : Fin (totalWidthGen n m R thresh) → Bool) :
-    let W := totalWidthGen n m R thresh
+    (hm : 0 + m ≤ totalWidth n m R) (Y : Fin (totalWidth n m R) → Bool) :
+    let W := totalWidth n m R
     (∑ a : Fin (2 * R) → Bool,
-        embedState (blockEmb 0 hm) (tailWithRecordGen n m W x a) (π.altChain a φ0)).ofLp Y =
-      if h : ∃ a : Fin (2 * R) → Bool, AgreeOff (blockEmb 0 hm) Y (tailWithRecordGen n m W x a)
+        embedState (blockEmb 0 hm) (tailWithRecord n m W x a) (π.altChain a φ0)).ofLp Y =
+      if h : ∃ a : Fin (2 * R) → Bool, AgreeOff (blockEmb 0 hm) Y (tailWithRecord n m W x a)
       then (π.altChain h.choose φ0).ofLp (Y ∘ blockEmb 0 hm)
       else 0 := by
   intro W
   simp only [WithLp.ofLp_sum, Finset.sum_apply, embedState_apply]
-  by_cases h : ∃ a : Fin (2 * R) → Bool, AgreeOff (blockEmb 0 hm) Y (tailWithRecordGen n m W x a)
+  by_cases h : ∃ a : Fin (2 * R) → Bool, AgreeOff (blockEmb 0 hm) Y (tailWithRecord n m W x a)
   · simp only [h, ↓reduceDIte]
     rw [Finset.sum_eq_single h.choose]
     · simp [h.choose_spec]
     · intro a _ hane
-      have hnot : ¬ AgreeOff (blockEmb 0 hm) Y (tailWithRecordGen n m W x a) :=
-        fun ha => hane (tailWithRecordGen_eq_of_agreeOff x hm ha h.choose_spec)
+      have hnot : ¬ AgreeOff (blockEmb 0 hm) Y (tailWithRecord n m W x a) :=
+        fun ha => hane (tailWithRecord_eq_of_agreeOff x hm ha h.choose_spec)
       simp [hnot]
     · intro hm'
       exact absurd (mem_univ _) hm'
   · simp only [h, ↓reduceDIte]
     refine Finset.sum_eq_zero fun a _ => ?_
-    have hnot : ¬ AgreeOff (blockEmb 0 hm) Y (tailWithRecordGen n m W x a) := fun ha => h ⟨a, ha⟩
+    have hnot : ¬ AgreeOff (blockEmb 0 hm) Y (tailWithRecord n m W x a) := fun ha => h ⟨a, ha⟩
     simp [hnot]
 
-/-- **Shared post-processing acceptance-probability identity**: for any `ProjectorPair` `π` on
-`Qubits m` and any initial state `φ0 : Qubits m`, applying `postCodesGen n m R thresh` to the
-alternating-chain record superposition `∑ a, embedState (blockEmb 0 hm) (tailWithRecordGen … a)
-(π.altChain a φ0)` yields the exact acceptance probability
-`∑ a with thresh < weight(transitionBits a), ‖π.altChain a φ0‖²`. -/
-theorem measureProb_postCodesGen_altSum {n m R thresh : ℕ} (x : List Bool)
+/-- Post-processing acceptance-probability identity: applying `postCodes n m R` to the
+alternating-chain record superposition yields
+`∑ a with R < weight(transitionBits a), ‖π.altChain a φ0‖²`. -/
+private theorem measureProb_postCodes_altSum {n m R : ℕ} (x : List Bool)
     (π : ProjectorPair (Qubits m)) (φ0 : Qubits m) :
-    let W := totalWidthGen n m R thresh
-    have hm : 0 + m ≤ W := by unfold W totalWidthGen ctrBase recStart; omega
+    let W := totalWidth n m R
+    have hm : 0 + m ≤ W := by unfold W totalWidth ctrBase recStart; omega
     measureProb
-      (Circuit.eval (Circuit.ofCodes W (postCodesGen n m R thresh))
+      (Circuit.eval (Circuit.ofCodes W (postCodes n m R))
         (∑ a : Fin (2 * R) → Bool,
-          embedState (blockEmb 0 hm) (tailWithRecordGen n m W x a) (π.altChain a φ0)))
+          embedState (blockEmb 0 hm) (tailWithRecord n m W x a) (π.altChain a φ0)))
       (accepting W) =
     ∑ a : Fin (2 * R) → Bool with
-        thresh < (univ.filter fun t => transitionBits a t = true).card,
+        R < (univ.filter fun t => transitionBits a t = true).card,
       ‖π.altChain a φ0‖ ^ 2 := by
   intro W hm
   have hpar_cl : IsClassical W (parityCodes (recStart n m) (2 * R)) :=
-    isClassical_parityCodes (by unfold W totalWidthGen ctrBase recStart; omega)
+    isClassical_parityCodes (by unfold W totalWidth ctrBase recStart; omega)
   have hctr_cl : IsClassical W
-      (Counter.codes (ctrBase n m R) (thresh + 1) (fun s => recStart n m + s) (2 * R)) :=
+      (Counter.codes (ctrBase n m R) (R + 1) (fun s => recStart n m + s) (2 * R)) :=
     Counter.isClassical_codes (fun s hs => by unfold ctrBase; omega)
-      (by unfold W totalWidthGen; omega)
-  have ha_lt : answerQubitGen n m R thresh < W := by
-    unfold answerQubitGen Counter.level W totalWidthGen ctrBase recStart
-    have hmul : 2 * R * (thresh + 1) + thresh < (2 * R + 1) * (thresh + 1) := by
+      (by unfold W totalWidth; omega)
+  have ha_lt : answerQubit n m R < W := by
+    unfold answerQubit Counter.level W totalWidth ctrBase recStart
+    have hmul : 2 * R * (R + 1) + R < (2 * R + 1) * (R + 1) := by
       rw [Nat.add_mul, Nat.one_mul]
       omega
     omega
-  have ha_pos : 0 < answerQubitGen n m R thresh := by
-    unfold answerQubitGen Counter.level ctrBase recStart
+  have ha_pos : 0 < answerQubit n m R := by
+    unfold answerQubit Counter.level ctrBase recStart
     omega
-  have hpost_cl : IsClassical W (postCodesGen n m R thresh) :=
+  have hpost_cl : IsClassical W (postCodes n m R) :=
     IsClassical.append.mpr
       ⟨hpar_cl, IsClassical.append.mpr ⟨hctr_cl, isClassical_swapCodes ha_pos ha_lt⟩⟩
   let Ψmid : Qubits W := ∑ a : Fin (2 * R) → Bool,
-    embedState (blockEmb 0 hm) (tailWithRecordGen n m W x a) (π.altChain a φ0)
+    embedState (blockEmb 0 hm) (tailWithRecord n m W x a) (π.altChain a φ0)
   rw [Circuit.measureProb_eval_ofCodes hpost_cl, ← Finset.sum_filter]
   let embAU : (Fin (2 * R) → Bool) × (Fin m → Bool) → (Fin W → Bool) :=
-    fun p => glue (blockEmb 0 hm) p.2 (tailWithRecordGen n m W x p.1)
+    fun p => glue (blockEmb 0 hm) p.2 (tailWithRecord n m W x p.1)
   have hembAU_inj : Function.Injective embAU := by
     rintro ⟨a₁, u₁⟩ ⟨a₂, u₂⟩ h
-    have h2 : AgreeOff (blockEmb 0 hm) (embAU (a₁, u₁)) (tailWithRecordGen n m W x a₂) := by
+    have h2 : AgreeOff (blockEmb 0 hm) (embAU (a₁, u₁)) (tailWithRecord n m W x a₂) := by
       rw [h]
       exact agreeOff_glue (blockEmb 0 hm) u₂ _
-    have ha : a₁ = a₂ := tailWithRecordGen_eq_of_agreeOff x hm
+    have ha : a₁ = a₂ := tailWithRecord_eq_of_agreeOff x hm
       (agreeOff_glue (blockEmb 0 hm) u₁ _) h2
     subst ha
     have hu : u₁ = u₂ := by
@@ -1557,22 +1356,22 @@ theorem measureProb_postCodesGen_altSum {n m R thresh : ℕ} (x : List Bool)
     exact Prod.ext rfl hu
   have hsupp_eq :
       (∑ Y ∈ univ.filter fun Y : Fin W → Bool =>
-          classicalRun (postCodesGen n m R thresh) Y ∈ accepting W,
+          classicalRun (postCodes n m R) Y ∈ accepting W,
         ‖Ψmid.ofLp Y‖ ^ 2) =
       ∑ au ∈ (univ.filter fun a : Fin (2 * R) → Bool =>
-          thresh < (univ.filter fun t => transitionBits a t = true).card) ×ˢ
+          R < (univ.filter fun t => transitionBits a t = true).card) ×ˢ
           (univ : Finset (Fin m → Bool)),
         ‖(π.altChain au.1 φ0).ofLp au.2‖ ^ 2 := by
     refine (Finset.sum_subset_zero_on_sdiff
       (s₁ := ((univ.filter fun a : Fin (2 * R) → Bool =>
-        thresh < (univ.filter fun t => transitionBits a t = true).card) ×ˢ
+        R < (univ.filter fun t => transitionBits a t = true).card) ×ˢ
         (univ : Finset (Fin m → Bool))).image embAU)
       (f := fun Y => ‖Ψmid.ofLp Y‖ ^ 2) ?_ ?_ fun _ _ => rfl).symm.trans ?_
     · intro Y hY
       obtain ⟨⟨a, u⟩, hau, rfl⟩ := mem_image.mp hY
       rw [mem_product, mem_filter] at hau
       exact mem_filter.mpr
-        ⟨mem_univ _, (classicalRun_postCodesGen_mem_accepting_iff x hm u a).mpr hau.1.2⟩
+        ⟨mem_univ _, (classicalRun_postCodes_mem_accepting_iff x hm u a).mpr hau.1.2⟩
     · intro Y hY
       rw [mem_sdiff, mem_filter, mem_image] at hY
       rw [altSum_ofLp_eq x π φ0 hm Y]
@@ -1582,26 +1381,26 @@ theorem measureProb_postCodesGen_altSum {n m R thresh : ℕ} (x : List Bool)
         refine hY.2 ⟨(h.choose, Y ∘ blockEmb 0 hm), ?_, hYeq⟩
         rw [mem_product, mem_filter]
         exact ⟨⟨mem_univ _,
-          (classicalRun_postCodesGen_mem_accepting_iff x hm _ _).mp (hYeq.symm ▸ hY.1.2)⟩,
+          (classicalRun_postCodes_mem_accepting_iff x hm _ _).mp (hYeq.symm ▸ hY.1.2)⟩,
           mem_univ _⟩
       · simp
     · rw [Finset.sum_image fun _ _ _ _ h => hembAU_inj h]
       refine Finset.sum_congr rfl fun ⟨a, u⟩ _ => ?_
       rw [altSum_ofLp_eq x π φ0 hm (embAU (a, u))]
       have hag : ∃ a', AgreeOff (blockEmb 0 hm) (embAU (a, u))
-          (tailWithRecordGen n m (totalWidthGen n m R thresh) x a') :=
+          (tailWithRecord n m (totalWidth n m R) x a') :=
         ⟨a, agreeOff_glue _ _ _⟩
       rw [dite_eq_left hag]
       simp only [embAU, glue_comp]
-      rw [tailWithRecordGen_eq_of_agreeOff x hm hag.choose_spec (agreeOff_glue _ _ _)]
+      rw [tailWithRecord_eq_of_agreeOff x hm hag.choose_spec (agreeOff_glue _ _ _)]
   rw [hsupp_eq, Finset.sum_product]
   refine Finset.sum_congr rfl fun a _ => ?_
   rw [EuclideanSpace.norm_sq_eq]
 
-/-- **Exact acceptance probability of the Marriott–Watrous circuit `codes n p m R gs`** on any
-`p`-qubit witness `ψ` (zero extra witness qubits!): equals the sum of `‖altChain a (embed_m ψ)‖²`
-over all `2 R`-bit outcome sequences with strictly more than `R` parity-transition matches. -/
-theorem measureProb_codes {n p m R : ℕ} (hnp : n + p ≤ m) (hnpW : n + p ≤ totalWidth n m R)
+/-- Exact acceptance probability of the Marriott–Watrous circuit `codes n p m R gs` on any
+`p`-qubit witness `ψ`: equals the sum of `‖altChain a (embed_m ψ)‖²` over all `2 R`-bit outcome
+sequences with strictly more than `R` parity-transition matches. -/
+private theorem measureProb_codes {n p m R : ℕ} (hnp : n + p ≤ m) (hnpW : n + p ≤ totalWidth n m R)
     (hm0 : 0 < m) {gs : List GateCode} (hgs : ∀ g ∈ gs, WellFormed m g)
     (x : List Bool) (hx : x.length = n) (ψ : Qubits p) :
     measureProb (Circuit.eval (Circuit.ofCodes (totalWidth n m R) (codes n p m R gs))
@@ -1612,21 +1411,21 @@ theorem measureProb_codes {n p m R : ℕ} (hnp : n + p ≤ m) (hnpW : n + p ≤ 
         ‖(verifierProjectorPair n p m gs x).altChain a
           (embedState (blockEmb n hnp) (inputState m x) ψ)‖ ^ 2 := by
   set W := totalWidth n m R
-  have hm : 0 + m ≤ W := by unfold W totalWidth totalWidthGen ctrBase recStart; omega
+  have hm : 0 + m ≤ W := by unfold W totalWidth ctrBase recStart; omega
   let φ0 : Qubits m := embedState (blockEmb n hnp) (inputState m x) ψ
   have hmid :
       Circuit.eval (Circuit.ofCodes W (copyInCodes n m ++ altCodes n p m R gs))
         (embedState (blockEmb n hnpW) (inputState W x) ψ) =
       ∑ a : Fin (2 * R) → Bool,
-        embedState (blockEmb 0 hm) (tailWithRecordGen n m W x a)
+        embedState (blockEmb 0 hm) (tailWithRecord n m W x a)
           ((verifierProjectorPair n p m gs x).altChain a φ0) := by
     rw [Circuit.ofCodes_append, Circuit.eval_append,
-      eval_copyInCodes_embedState_gen hnp
-        (by unfold W totalWidth totalWidthGen ctrBase recStart; omega) x hx ψ,
+      eval_copyInCodes_embedState hnp
+        (by unfold W totalWidth ctrBase recStart; omega) x hx ψ,
       altCodes_eq_flatMap]
     exact eval_altCodes_prefix hm0 hgs x φ0 (2 * R) le_rfl
   rw [codes, ← List.append_assoc, Circuit.ofCodes_append, Circuit.eval_append, hmid]
-  exact measureProb_postCodesGen_altSum (n := n) (m := m) (R := R) (thresh := R) x
+  exact measureProb_postCodes_altSum (n := n) (m := m) (R := R) x
     (verifierProjectorPair n p m gs x) φ0
 
 /-! ### Polynomial-time computability of the Marriott–Watrous gate codes -/
@@ -1635,32 +1434,34 @@ section PolyTime
 
 variable {γ : Type} {enc : γ ↪ List Bool}
 
-theorem computableInPolyTime_zeroTestFwdGen (cmpCopy : Bool) {n p m : γ → ℕ}
+private theorem computableInPolyTime_zeroTestFwd {n p m : γ → ℕ}
     (hn : ComputableInPolyTime n enc encUnary) (hp : ComputableInPolyTime p enc encUnary)
     (hm : ComputableInPolyTime m enc encUnary) :
-    ComputableInPolyTime (fun c => zeroTestFwdGen cmpCopy (n c) (p c) (m c)) enc
+    ComputableInPolyTime (fun c => zeroTestFwd (n c) (p c) (m c)) enc
       (encList encGateCode) := by
-  unfold zeroTestFwdGen scrStart
-  cases cmpCopy <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> fun_prop
+  unfold zeroTestFwd scrStart
+  fun_prop
 
-theorem computableInPolyTime_codes {n p m R : γ → ℕ} {gs : γ → List GateCode}
+private theorem computableInPolyTime_codes {n p m R : γ → ℕ} {gs : γ → List GateCode}
     (hn : ComputableInPolyTime n enc encUnary) (hp : ComputableInPolyTime p enc encUnary)
     (hm : ComputableInPolyTime m enc encUnary) (hR : ComputableInPolyTime R enc encUnary)
     (hgs : ComputableInPolyTime gs enc (encList encGateCode)) :
     ComputableInPolyTime (fun c => codes (n c) (p c) (m c) (R c) (gs c)) enc
       (encList encGateCode) := by
   have h1 : ComputableInPolyTime (fun c => copyInCodes (n c) (m c)) enc (encList encGateCode) := by
-    unfold copyInCodes; fun_prop
+    unfold copyInCodes
+    fun_prop
   have h2 : ComputableInPolyTime (fun c => altCodes (n c) (p c) (m c) (R c) (gs c)) enc
       (encList encGateCode) := by
-    have hzf := computableInPolyTime_zeroTestFwdGen true (enc := encProd enc encUnary)
+    have hzf := computableInPolyTime_zeroTestFwd (enc := encProd enc encUnary)
       (n := fun q => n q.1) (p := fun q => p q.1) (m := fun q => m q.1)
       (by fun_prop) (by fun_prop) (by fun_prop)
-    unfold altCodes oddStepCodes oddStepCodesGen evenStepCodes evenStepCodesGen recStart scrStart
+    unfold altCodes oddStepCodes evenStepCodes recStart scrStart
     fun_prop
   have h3 : ComputableInPolyTime (fun c => parityCodes (recStart (n c) (m c)) (2 * R c)) enc
       (encList encGateCode) := by
-    unfold parityCodes recStart; fun_prop
+    unfold parityCodes recStart
+    fun_prop
   have h4 : ComputableInPolyTime
       (fun c => Counter.codes (ctrBase (n c) (m c) (R c)) (R c + 1)
         (fun s => recStart (n c) (m c) + s) (2 * R c)) enc (encList encGateCode) := by
@@ -1672,15 +1473,15 @@ theorem computableInPolyTime_codes {n p m R : γ → ℕ} {gs : γ → List Gate
       (by unfold ctrBase recStart; fun_prop) (by fun_prop)
       (by unfold recStart; fun_prop) (by fun_prop)
     have hbase : ComputableInPolyTime (fun c => ctrBase (n c) (m c) (R c)) enc encUnary := by
-      unfold ctrBase recStart; fun_prop
+      unfold ctrBase recStart
+      fun_prop
     unfold Counter.codes
     fun_prop
   have h5 : ComputableInPolyTime (fun c => swapCodes (answerQubit (n c) (m c) (R c))) enc
       (encList encGateCode) := by
-    simp only [swapCodes, swapWireCodes, answerQubit, answerQubitGen, Counter.level, ctrBase,
-      recStart]
+    simp only [swapCodes, swapWireCodes, answerQubit, Counter.level, ctrBase, recStart]
     fun_prop
-  unfold codes
+  unfold codes postCodes
   fun_prop
 
 end PolyTime
@@ -1693,7 +1494,7 @@ open QMAStrongAmplify
 
 variable (V : UniformVerifierFamily)
 
-theorem wellFormed_mono {m W : ℕ} (hmW : m ≤ W) {g : GateCode} (hg : WellFormed m g) :
+private theorem wellFormed_mono {m W : ℕ} (hmW : m ≤ W) {g : GateCode} (hg : WellFormed m g) :
     WellFormed W g := by
   rcases g with ⟨_ | _, t, cs⟩
   · exact ⟨hg.1, hg.2.1, fun i hi => lt_of_lt_of_le (hg.2.2 i hi) hmW⟩
@@ -1709,44 +1510,48 @@ def strongAmplify (r : ℕ → ℕ) (hr : ComputableInPolyTime r encUnary encUna
   gates n := codes n (V.witnessLength n) (V.width n) (r n) (V.gates n)
   le_width n := by
     have := V.le_width n
-    unfold totalWidth totalWidthGen ctrBase recStart; omega
+    unfold totalWidth ctrBase recStart
+    omega
   width_pos n := by
-    unfold totalWidth totalWidthGen ctrBase recStart; omega
+    unfold totalWidth ctrBase recStart
+    omega
   wellFormed n g hg := by
     have hnp := V.add_witnessLength_le n
-    unfold codes at hg
+    unfold codes postCodes at hg
     simp only [List.mem_append] at hg
     rcases hg with hcopy | halt | hpar | hctr | hswap
     · exact (isClassical_copyInCodes (by omega)
-        (by unfold totalWidth totalWidthGen ctrBase recStart; omega) g hcopy).2
+        (by unfold totalWidth ctrBase recStart; omega) g hcopy).2
     · unfold altCodes at halt
       simp only [List.mem_flatMap, List.mem_range, List.mem_append] at halt
       obtain ⟨j, hj, hodd | hev⟩ := halt
-      · unfold oddStepCodes oddStepCodesGen at hodd
+      · unfold oddStepCodes at hodd
         simp only [List.mem_append, List.mem_singleton, List.mem_reverse] at hodd
         rcases hodd with (hg1 | rfl) | hg2
-        · exact wellFormed_mono (by unfold totalWidth totalWidthGen ctrBase recStart; omega)
+        · exact wellFormed_mono (by unfold totalWidth ctrBase recStart; omega)
             (V.wellFormed n g hg1)
-        · simp [WellFormed, recStart, totalWidth, totalWidthGen, ctrBase]; omega
-        · exact wellFormed_mono (by unfold totalWidth totalWidthGen ctrBase recStart; omega)
+        · simp [WellFormed, recStart, totalWidth, ctrBase]
+          omega
+        · exact wellFormed_mono (by unfold totalWidth ctrBase recStart; omega)
             (V.wellFormed n g hg2)
-      · exact (isClassical_evenStepCodes hnp (by unfold scrStart recStart; omega)
-          (by unfold totalWidth totalWidthGen ctrBase recStart; omega) g hev).2
-    · exact (isClassical_parityCodes (by unfold totalWidth totalWidthGen ctrBase recStart; omega)
-        g hpar).2
+      · exact (isClassical_evenStepCodes (by unfold scrStart recStart; omega)
+          (by unfold totalWidth ctrBase recStart; omega) g hev).2
+    · exact (isClassical_parityCodes (by unfold totalWidth ctrBase recStart; omega) g hpar).2
     · exact (Counter.isClassical_codes (fun s hs => by unfold ctrBase; omega)
-        (by unfold totalWidth totalWidthGen; omega) g hctr).2
+        (by unfold totalWidth; omega) g hctr).2
     · have ha_lt : answerQubit n (V.width n) (r n) < totalWidth n (V.width n) (r n) := by
-        unfold answerQubit answerQubitGen Counter.level totalWidth totalWidthGen ctrBase recStart
+        unfold answerQubit Counter.level totalWidth ctrBase recStart
         have : 2 * r n * (r n + 1) + r n < (2 * r n + 1) * (r n + 1) := by
-          rw [Nat.add_mul, Nat.one_mul]; omega
+          rw [Nat.add_mul, Nat.one_mul]
+          omega
         omega
       have ha_pos : 0 < answerQubit n (V.width n) (r n) := by
-        unfold answerQubit answerQubitGen Counter.level ctrBase recStart; omega
+        unfold answerQubit Counter.level ctrBase recStart
+        omega
       exact (isClassical_swapCodes ha_pos ha_lt g hswap).2
   computableInPolyTime_width := by
     have hw := V.computableInPolyTime_width
-    unfold totalWidth totalWidthGen ctrBase recStart
+    unfold totalWidth ctrBase recStart
     fun_prop
   computableInPolyTime_gates :=
     computableInPolyTime_codes (by fun_prop) V.computableInPolyTime_witnessLength
@@ -1754,7 +1559,8 @@ def strongAmplify (r : ℕ → ℕ) (hr : ComputableInPolyTime r encUnary encUna
   witnessLength := V.witnessLength
   add_witnessLength_le n := by
     have := V.add_witnessLength_le n
-    unfold totalWidth totalWidthGen ctrBase recStart; omega
+    unfold totalWidth ctrBase recStart
+    omega
   computableInPolyTime_witnessLength := V.computableInPolyTime_witnessLength
 
 /-- **Witness-length preservation**: `V.strongAmplify r hr` has the exact same witness length as
@@ -1764,7 +1570,7 @@ def strongAmplify (r : ℕ → ℕ) (hr : ComputableInPolyTime r encUnary encUna
     (V.strongAmplify r hr).witnessLength = V.witnessLength := by rfl
 
 /-- Exact acceptance probability of `V.strongAmplify r hr` in terms of `ProjectorPair.altChain`. -/
-theorem acceptProb_strongAmplify (r : ℕ → ℕ) (hr : ComputableInPolyTime r encUnary encUnary)
+private theorem acceptProb_strongAmplify (r : ℕ → ℕ) (hr : ComputableInPolyTime r encUnary encUnary)
     (x : List Bool) (ψ : Qubits ((V.strongAmplify r hr).witnessLength x.length)) :
     (V.strongAmplify r hr).acceptProb x ψ =
       ∑ a : Fin (2 * r x.length) → Bool with

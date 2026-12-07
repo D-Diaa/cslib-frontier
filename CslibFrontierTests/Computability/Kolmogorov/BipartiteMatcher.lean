@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Kolmogorov.BipartiteMatcher
+public import CslibFrontier.Probability.BitString.LinearHash
 
 /-! # Tests for `CslibFrontier.Computability.Kolmogorov.BipartiteMatcher` -/
 
@@ -46,16 +47,19 @@ example :
   have hlen : ([1, 5, 3, 7] : List (Fin 8)).length ≤ 2 ^ 2 := by decide
   have hpre : ([1, 5] : List (Fin 8)) <+: [1, 5, 3, 7] := ⟨[3, 7], rfl⟩
   obtain ⟨hcov, _, hnodup⟩ := onlineLayeredMatch_spec G hnd hlen
-  refine ⟨G, onlineLayeredMatch_mem_of_prefix G hpre hnd hlen, hcov, ?_,
+  refine ⟨G, onlineLayeredMatch_mem_of_prefix G hpre, hcov, ?_,
     fun _ _ lbl _ => encodeMatchedLabel_lt lbl⟩
   simpa only [List.map_map, Function.comp_def] using hnodup.map encodeMatchedLabel_injective
 
-/-- End-to-end collision avoidance and Toeplitz target-set isolation on `4`-bit strings. -/
+/-- End-to-end collision avoidance and two-universal linear-hash target-set isolation on `4`-bit
+strings. -/
 example (T : Finset (BitString 4)) (hT : T.Nonempty) (hcard : T.card ≤ 4) :
     (∃ h : Fin 16 → BitString 4 → Fin 32, HasUniqueWitness h T) ∧
-      ∀ x ∈ T, ∃ seed : (Fin 5 → Bool) × BitString 2,
-        IsIsolatedIn Cslib.Probability.toeplitzHash T x seed := by
+      ∀ x ∈ T, ∃ rows : Fin 2 → BitString 4,
+        IsIsolatedIn Cslib.BitString.LinearHash.hash T x rows := by
   obtain ⟨h, hh⟩ := exists_isCollisionAvoiding 4 2
-  exact ⟨⟨h, hh T hT hcard⟩, fun x hx => toeplitzHash_exists_isolatedIn 4 2 hx hcard⟩
+  refine ⟨⟨h, hh T hT hcard⟩, fun x hx =>
+    IsTwoUniversal.exists_isolatedIn (Cslib.BitString.LinearHash.isTwoUniversal 4 2) hx ?_⟩
+  simpa using hcard
 
 end CslibFrontierTests.Computability.Kolmogorov.BipartiteMatcher

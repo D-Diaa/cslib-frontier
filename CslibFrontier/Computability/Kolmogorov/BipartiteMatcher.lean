@@ -9,10 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Cslib.Foundations.Data.BitString
-public import CslibFrontier.Probability.BitString.LinearHash
-public import CslibFrontier.Probability.BitString.ToeplitzHash
 public import CslibFrontier.Probability.UniversalHash
-import CslibFrontier.Probability.PairwiseIndependentHash.Universal
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.MeanInequalities
@@ -26,8 +23,7 @@ import Mathlib.Data.Nat.Choose.Bounds
 This module formalizes logarithmic-seed bipartite vertex-expansion, hash-family collision avoidance,
 and online layered bipartite matching tools used to prove Muchnik's conditional Kolmogorov
 compression theorem [Muchnik][Muchnik2002] (in the combinatorial online-matching formulation of
-[Musatov, Romashchenko, and Shen, Section 1, Theorem 1 and Sections 2.1 and
-2.3][MusatovRomashchenkoShen2011]):
+[Musatov, Romashchenko, and Shen][MusatovRomashchenkoShen2011]):
 
 1. **Collision-avoidance hash families and unique-neighbor bipartite expanders:** Given a hash
    family `h : Seed → U → W`, a seed `s` isolates `x` within a target set `T` (`IsIsolatedIn`) when
@@ -35,25 +31,25 @@ compression theorem [Muchnik][Muchnik2002] (in the combinatorial online-matching
    bipartite graph (`IsUniqueNeighborExpander`) implies collision avoidance (`IsCollisionAvoiding`)
    by double counting (`two_mul_card_hashNeighborhood_le`), guaranteeing an isolated element in
    every nonempty `T` with `|T| ≤ K` (unlike statistical-distance `(K, ε)`-extractors such as
-   `Cslib.Probability.IsExtractor` or [Musatov, Romashchenko, and Shen, Section 3.1,
-   Theorem 2][MusatovRomashchenkoShen2011], which instead bound output distance to uniform for sets
-   of size at least `K`). We prove by the probabilistic method that unique-neighbor bipartite
-   expanders on `BitString n` with `2 * (n + 4)` seeds and output space `Fin (8 * 2 ^ k)` exist for
-   all `n, k` (`exists_isUniqueNeighborExpander`, `exists_isCollisionAvoiding`), and bridge
-   two-universal hash families — including explicit Boolean linear and Toeplitz hashes — to
-   per-element target-set isolation (`IsTwoUniversal.exists_isolatedIn`).
+   `Cslib.Probability.IsExtractor` or
+   [Musatov, Romashchenko, and Shen][MusatovRomashchenkoShen2011],
+   which instead bound output distance to uniform for sets of size at least `K`). We prove by the
+   probabilistic method that unique-neighbor bipartite expanders on `BitString n` with `2 * (n + 4)`
+   seeds and output space `Fin (8 * 2 ^ k)` exist for all `n, k` (`exists_isUniqueNeighborExpander`,
+   `exists_isCollisionAvoiding`), and bridge two-universal hash families to per-element target-set
+   isolation (`IsTwoUniversal.exists_isolatedIn`).
 2. **Halving bipartite expanders and online layered bipartite matchers:** A `(K, L)`-halving
    expander (`IsHalvingExpander`) ensures that at most `L` left vertices can have all `D` of their
    neighbors trapped in any right-side set of size at most `K`. Indexing `n`-bit inputs by
    `Fin (2 ^ n)` for computable finite-table manipulation, we establish by elementary finite
    counting that `(2 ^ j, 2 ^ (j - 1))`-halving expanders of left degree `n + 5` and right size
    `4 * 2 ^ j` exist for all `n` and `j ≥ 1` (`exists_isHalvingExpander_fin`), sharpening the
-   polynomial-degree layers of [Musatov, Romashchenko, and Shen, Section
-   2.3][MusatovRomashchenkoShen2011] to degree `n + 5` and constant blowup `4`. Stacking `k` layers
-   yields a `LayeredMatcher n k` whose deterministic greedy online algorithm `onlineLayeredMatch`
-   assigns every element of any duplicate-free online stream of length at most `2 ^ k` a unique
-   `(k + 3)`-bit label (`encodeMatchedLabel`) and an `O(log n)`-bit edge hint, with online prefix
-   monotonicity (`onlineLayeredMatch_mem_of_prefix`, `onlineLayeredMatch_spec`).
+   polynomial-degree layers of [Musatov, Romashchenko, and Shen][MusatovRomashchenkoShen2011] to
+   degree `n + 5` and constant blowup `4`. Stacking `k` layers yields a `LayeredMatcher n k` whose
+   deterministic greedy online algorithm `onlineLayeredMatch` assigns every element of any
+   duplicate-free online stream of length at most `2 ^ k` a unique `(k + 3)`-bit label
+   (`encodeMatchedLabel`) and an `O(log n)`-bit edge hint, with online prefix monotonicity
+   (`onlineLayeredMatch_mem_of_prefix`, `onlineLayeredMatch_spec`).
 
 ## Main definitions
 
@@ -76,10 +72,8 @@ compression theorem [Muchnik][Muchnik2002] (in the combinatorial online-matching
 * `Cslib.Kolmogorov.exists_isUniqueNeighborExpander`,
   `Cslib.Kolmogorov.exists_isCollisionAvoiding`: probabilistic existence of logarithmic-seed
   unique-neighbor bipartite expanders and collision-avoidance hash families.
-* `Cslib.Kolmogorov.IsTwoUniversal.exists_isolatedIn`,
-  `Cslib.Kolmogorov.linearHash_exists_isolatedIn`,
-  `Cslib.Kolmogorov.toeplitzHash_exists_isolatedIn`: isolation for two-universal, linear, and
-  Toeplitz hash families.
+* `Cslib.Kolmogorov.IsTwoUniversal.exists_isolatedIn`: target-set isolation for two-universal hash
+  families.
 * `Cslib.Kolmogorov.exists_isHalvingExpander_fin`, `Cslib.Kolmogorov.exists_layeredMatcher`:
   existence of halving bipartite expanders and layered online bipartite matchers.
 * `Cslib.Kolmogorov.greedyLayerMatch_prefix`,
@@ -99,8 +93,6 @@ compression theorem [Muchnik][Muchnik2002] (in the combinatorial online-matching
 @[expose] public section
 
 namespace Cslib.Kolmogorov
-
-open Cslib.BitString
 
 /-! ### Collision-avoidance hash families and unique-neighbor bipartite expanders -/
 
@@ -243,26 +235,6 @@ theorem IsTwoUniversal.exists_isolatedIn {Seed Input Output : Type*} [Finite See
   have hlt : ((T.erase x).card : ℝ) / Fintype.card Output < 1 :=
     (div_lt_one hout_pos).mpr (by cast_linarith)
   linarith
-
-/-- Explicit Boolean linear hashing (`Cslib.BitString.LinearHash.hash`) isolates every element of
-any target set `T ⊆ BitString n` of size at most `2 ^ m`. -/
-theorem linearHash_exists_isolatedIn (n m : ℕ) {T : Finset (BitString n)} {x : BitString n}
-    (hx : x ∈ T) (hcard : T.card ≤ 2 ^ m) :
-    ∃ rows : Fin m → BitString n, IsIsolatedIn Cslib.BitString.LinearHash.hash T x rows := by
-  refine IsTwoUniversal.exists_isolatedIn (Cslib.BitString.LinearHash.isTwoUniversal n m) hx ?_
-  simpa using hcard
-
-/-- Explicit Boolean Toeplitz hashing (`Cslib.Probability.toeplitzHash`) isolates every element of
-any target set `T ⊆ BitString n` of size at most `2 ^ m`. -/
-theorem toeplitzHash_exists_isolatedIn (n m : ℕ) {T : Finset (BitString n)} {x : BitString n}
-    (hx : x ∈ T) (hcard : T.card ≤ 2 ^ m) :
-    ∃ seed : (Fin (m + n - 1) → Bool) × BitString m,
-      IsIsolatedIn (Cslib.Probability.toeplitzHash :
-        (Fin (m + n - 1) → Bool) × BitString m → BitString n → BitString m) T x seed := by
-  refine IsTwoUniversal.exists_isolatedIn
-    (Cslib.Probability.IsPairwiseIndependentHash.isTwoUniversal
-      (Cslib.BitString.isPairwiseIndependentHash_toeplitzHash_bool (m := m) (n := n))) hx ?_
-  simpa using hcard
 
 /-! ### Probabilistic existence of logarithmic-seed unique-neighbor bipartite expanders -/
 
@@ -462,8 +434,8 @@ there exists a hash family `h : Fin (2 * (n + 4)) → BitString n → Fin (8 * 2
 `IsUniqueNeighborExpander h (2 ^ k)`, and hence `IsCollisionAvoiding h (2 ^ k)`. Proved by a
 first-moment counting and AM–GM bound over all `D`-regular bipartite families with `D = 2 * (n + 4)`
 and `M = 8 * 2 ^ k` (this establishes small-set unique-neighbor vertex expansion for `|T| ≤ 2 ^ k`,
-not a statistical-distance `(K, ε)`-extractor as in [Musatov, Romashchenko, and Shen, Section 3.1,
-Theorem 2][MusatovRomashchenkoShen2011]). -/
+not a statistical-distance `(K, ε)`-extractor as in
+[Musatov, Romashchenko, and Shen][MusatovRomashchenkoShen2011]). -/
 theorem exists_isUniqueNeighborExpander (n k : ℕ) :
     ∃ h : Fin (2 * (n + 4)) → BitString n → Fin (8 * 2 ^ k),
       IsUniqueNeighborExpander h (2 ^ k) := by
@@ -581,8 +553,8 @@ private theorem card_filter_maps_trapped_eq {D N M a K : ℕ}
 /-- **Elementary counting existence of halving bipartite expanders:** for all `n` and `j ≥ 1`, there
 exists a `(2 ^ j, 2 ^ (j - 1))`-halving expander from `Fin (2 ^ n)` to `Fin (4 * 2 ^ j)` of left
 degree `n + 5` (sharpening the single-layer online-matching graph of [Muchnik][Muchnik2002] and
-[Musatov, Romashchenko, and Shen, Sections 2.1 and 2.3][MusatovRomashchenkoShen2011] to logarithmic-
-seed degree `n + 5` and constant blowup `4` per layer). -/
+[Musatov, Romashchenko, and Shen][MusatovRomashchenkoShen2011] to logarithmic-seed degree `n + 5`
+and constant blowup `4` per layer). -/
 theorem exists_isHalvingExpander_fin (n j : ℕ) (hj : 1 ≤ j) :
     ∃ h : Fin (n + 5) → Fin (2 ^ n) → Fin (4 * 2 ^ j),
       IsHalvingExpander h (2 ^ j) (2 ^ (j - 1)) := by
@@ -948,25 +920,24 @@ def onlineLayeredMatch {n : ℕ} :
       (x, hint.map fun (j, s) => (j.castSucc, s), lbl.castSucc)
     top ++ lower
 
-/-- **Online monotonicity of `onlineLayeredMatch`:** for duplicate-free streams of length at most
-`2 ^ k`, every assignment made on a prefix `xs` persists unchanged on any extension `ys`. -/
+/-- **Online monotonicity of `onlineLayeredMatch`:** every assignment made on a prefix `xs`
+persists unchanged on any extension `ys`. -/
 theorem onlineLayeredMatch_mem_of_prefix {n : ℕ} :
     ∀ {k : ℕ} (G : LayeredMatcher n k) {xs ys : List (Fin (2 ^ n))},
-      xs <+: ys → ys.Nodup → ys.length ≤ 2 ^ k →
+      xs <+: ys →
         ∀ entry ∈ onlineLayeredMatch G xs, entry ∈ onlineLayeredMatch G ys
-  | 0, G, xs, ys, hpre, _, hylen, entry, hentry => by
+  | 0, _, xs, _, hpre, _, hentry => by
     cases xs with
     | nil => simp [onlineLayeredMatch] at hentry
     | cons x xs' =>
       obtain ⟨zs, rfl⟩ := hpre
       simpa [onlineLayeredMatch] using hentry
-  | k + 1, G, xs, ys, hpre, hynd, hylen, entry, hentry => by
+  | k + 1, G, xs, ys, hpre, entry, hentry => by
     simp only [onlineLayeredMatch, List.mem_append, List.mem_map] at hentry ⊢
     have hgp := greedyLayerMatch_prefix (G.layer (Fin.last k)) hpre
-    have hovf := greedyLayerMatch_overflow_length_le (G.isHalving (Fin.last k)) hynd hylen
     rcases hentry with ⟨t, ht, rfl⟩ | ⟨t, ht, rfl⟩
     · exact .inl ⟨t, hgp.1.subset ht, rfl⟩
-    · exact .inr ⟨t, onlineLayeredMatch_mem_of_prefix G.tail hgp.2 hovf.1 hovf.2 t ht, rfl⟩
+    · exact .inr ⟨t, onlineLayeredMatch_mem_of_prefix G.tail hgp.2 t ht, rfl⟩
 
 /-- **Complete specification of `onlineLayeredMatch`:** on any duplicate-free online stream `xs`
 of length at most `2 ^ k`:

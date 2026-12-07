@@ -14,9 +14,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 /-!
 # Tests for Marriott–Watrous witness-preserving `QMA` strong error reduction
 
-Strict `module` client exercising `Cslib.Quantum.QMAStrongAmplify.totalWidthGen`,
-`Cslib.Quantum.UniformVerifierFamily.strongAmplify`, `witnessLength_strongAmplify`,
-`acceptProb_strongAmplify_le`, `exists_one_sub_le_acceptProb_strongAmplify`, and
+Strict `module` client exercising `Cslib.Quantum.UniformVerifierFamily.strongAmplify`,
+`witnessLength_strongAmplify`, `acceptProb_strongAmplify_le`,
+`exists_one_sub_le_acceptProb_strongAmplify`, and
 `Cslib.Complexity.exists_strongAmplify_of_isQMAVerifier` on a concrete 1-witness-qubit verifier.
 -/
 
@@ -71,9 +71,6 @@ private theorem headBitVerifier_acceptProb_false (x : List Bool) (hx : x.head? =
     subst hx
     simp only [headBitVerifier_acceptProb_ket, List.cons_append, List.getD_cons_zero,
       Bool.false_eq_true, ↓reduceIte]
-
-/-- Concrete check of `totalWidthGen` layout arithmetic. -/
-theorem totalWidthGen_concrete : QMAStrongAmplify.totalWidthGen 1 3 1 1 = 17 := by decide
 
 /-- Concrete witness-length preservation check on `headBitVerifier`. -/
 theorem witnessLength_strongAmplify_concrete :

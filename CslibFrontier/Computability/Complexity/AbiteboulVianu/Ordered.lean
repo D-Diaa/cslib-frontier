@@ -9,9 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.PSPACE.FirstOrder
-public import CslibFrontier.Computability.Complexity.ImmermanVardi
-public import CslibFrontier.Logics.FirstOrder.Operator.Definability
-public import CslibFrontier.Logics.FirstOrder.Operator.PartialFixedPoint
+import CslibFrontier.Computability.Complexity.ImmermanVardi
 import CslibFrontier.Computability.Complexity.ImmermanVardi.Tableau.FixedPoint
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.Plain
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
@@ -19,7 +17,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Space
 import CslibFrontier.Logics.FirstOrder.Encoding.PolyTime
 import CslibFrontier.Logics.FirstOrder.Encoding.PowerBound
+import CslibFrontier.Logics.FirstOrder.Operator.Definability
 import CslibFrontier.Logics.FirstOrder.Operator.Definability.Finite
+import CslibFrontier.Logics.FirstOrder.Operator.PartialFixedPoint
 import CslibFrontier.Logics.FirstOrder.Ordered.BitArithmetic
 import CslibFrontier.Tactic.FOOperator
 import CslibFrontier.Tactic.FirstOrder.Simp
@@ -76,7 +76,7 @@ open FirstOrder Language Turing Turing.MultiTapeTM
 namespace Cslib.Logic.FO.PFP
 
 /-- Push a `PFP.Formula` forward along a language homomorphism `g : L₁ →ᴸ L₂`. -/
-@[expose] def mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Language.{u₂, v₂}} (g : L₁ →ᴸ L₂) :
+private def mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Language.{u₂, v₂}} (g : L₁ →ᴸ L₂) :
     {Γ : List ℕ} → {α : Type w} → Formula L₁ Γ α → Formula L₂ Γ α
   | _, _, .ofFO φ => .ofFO (g.onFormula φ)
   | _, _, .rel r ts => .rel r fun i => g.onTerm (ts i)
@@ -99,7 +99,7 @@ private theorem checkPolarity_mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Lan
 
 /-- Pushing a formula forward along a language homomorphism preserves `LFP.policy`
 well-formedness. -/
-theorem wellFormed_lfp_mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Language.{u₂, v₂}}
+private theorem wellFormed_lfp_mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Language.{u₂, v₂}}
     (g : L₁ →ᴸ L₂) {Γ : List ℕ} {α : Type w} (φ : Formula L₁ Γ α) :
     (mapLHom g φ).wellFormed LFP.policy = φ.wellFormed LFP.policy := by
   induction φ with
@@ -113,7 +113,7 @@ theorem wellFormed_lfp_mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Language.{
 
 /-- Realization of `mapLHom g φ` in an `L₂`-structure `M` agrees with realization of `φ` in the
 reduct `L₁`-structure `g.reduct (M := M)`. -/
-theorem realize_mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Language.{u₂, v₂}} (g : L₁ →ᴸ L₂)
+private theorem realize_mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Language.{u₂, v₂}} (g : L₁ →ᴸ L₂)
     {M : Type z} [L₂.Structure M] (I : Operator.Interpretation LFP.shape M)
     {Γ : List ℕ} {α : Type w} (φ : Formula L₁ Γ α) (ρ : Operator.RelEnv Γ M) (v : α → M) :
     (mapLHom g φ).Realize I ρ v ↔
@@ -144,7 +144,7 @@ theorem realize_mapLHom {L₁ : Language.{u₁, v₁}} {L₂ : Language.{u₂, v
 
 /-- A body definability certificate synthesizes a PFP formula defining the partial fixed point of
 an arbitrary (possibly non-monotone) family of relation transformers. -/
-theorem definable_pfp {L : Language.{u₁, v₁}} {ι : Type t} {N : ι → Type z}
+private theorem definable_pfp {L : Language.{u₁, v₁}} {ι : Type t} {N : ι → Type z}
     [∀ i, L.Structure (N i)] {Γ : List ℕ} {ρ : ∀ i, Operator.RelEnv Γ (N i)} {α : Type w} {k : ℕ}
     (F : ∀ i, (α → N i) → Set (Fin k → N i) → Set (Fin k → N i))
     (args : Fin k → L.Term α)
@@ -167,23 +167,23 @@ namespace Cslib.Logic.FO
 /-! ### Shared finite relational sublanguage lifting -/
 
 /-- Finite relational language indexed by a list of `(arity, relation)` symbols from `L`. -/
-@[expose] def SubLang {L : Language.{0, 0}} (syms : List (Σ n, L.Relations n)) :
+private def SubLang {L : Language.{0, 0}} (syms : List (Σ n, L.Relations n)) :
     Language.{0, 0} where
   Functions _ := PEmpty
   Relations r := {i : Fin syms.length // syms[i].1 = r}
 
 /-- `SubLang syms` has no function symbols. -/
-instance {L : Language.{0, 0}} (syms : List (Σ n, L.Relations n)) :
+private instance {L : Language.{0, 0}} (syms : List (Σ n, L.Relations n)) :
     (SubLang syms).IsRelational := fun _ => ⟨PEmpty.elim⟩
 
 /-- Canonical language homomorphism injecting `SubLang syms` back into `L`. -/
-@[expose] def subLangHom {L : Language.{0, 0}} (syms : List (Σ n, L.Relations n)) :
+private def subLangHom {L : Language.{0, 0}} (syms : List (Σ n, L.Relations n)) :
     SubLang syms →ᴸ L where
   onFunction {_} f := PEmpty.elim f
   onRelation {_} i := i.property ▸ syms[i.val].2
 
 /-- Finite enumeration of the relation symbols of `SubLang syms`. -/
-@[expose] def subLangVocab {L : Language.{0, 0}} (syms : List (Σ n, L.Relations n)) :
+private def subLangVocab {L : Language.{0, 0}} (syms : List (Σ n, L.Relations n)) :
     Vocabulary (SubLang syms) where
   count := syms.length
   symbol :=
@@ -213,7 +213,7 @@ private theorem onRelation_subLangLookup {L : Language.{0, 0}}
   exact eq_of_heq ((eqRec_heq _ _).trans (by rw [hget]))
 
 /-- Collect `(arity, relation)` symbols of `L` occurring in a `BoundedFormula` over `L₂`. -/
-@[expose] def bFormRels {L L₂ : Language.{0, 0}}
+private def bFormRels {L L₂ : Language.{0, 0}}
     (relOf : ∀ {r}, L₂.Relations r → Option (L.Relations r)) {α : Type} :
     {n : ℕ} → L₂.BoundedFormula α n → List (Σ r, L.Relations r)
   | _, .falsum => []
@@ -223,7 +223,7 @@ private theorem onRelation_subLangLookup {L : Language.{0, 0}}
   | _, .all φ => bFormRels relOf φ
 
 /-- Collect `(arity, relation)` symbols of `L` occurring in a `PFP.Formula` over `L₂`. -/
-@[expose] def pfpFormRels {L L₂ : Language.{0, 0}}
+private def pfpFormRels {L L₂ : Language.{0, 0}}
     (relOf : ∀ {r}, L₂.Relations r → Option (L.Relations r)) :
     {Γ : List ℕ} → {α : Type} → PFP.Formula L₂ Γ α → List (Σ r, L.Relations r)
   | _, _, .ofFO φ => bFormRels relOf φ
@@ -311,7 +311,7 @@ private theorem onBoundedFormula_liftBForm {L L₁ L₂ : Language.{0, 0}}
 
 /-- Lift a `PFP.Formula L₂ Γ α` into `L₁` when all `L`-relations extracted by `relOf` belong
 to `syms`. -/
-noncomputable def liftPFP {L L₁ L₂ : Language.{0, 0}} {syms : List (Σ r, L.Relations r)}
+private noncomputable def liftPFP {L L₁ L₂ : Language.{0, 0}} {syms : List (Σ r, L.Relations r)}
     (invF : ∀ {n}, L₂.Functions n → L₁.Functions n)
     (relOf : ∀ {r}, L₂.Relations r → Option (L.Relations r))
     (relSplit : ∀ {r}, L₂.Relations r → L.Relations r ⊕ L₁.Relations r)
@@ -334,7 +334,7 @@ noncomputable def liftPFP {L L₁ L₂ : Language.{0, 0}} {syms : List (Σ r, L.
 
 /-- `PFP.mapLHom g` inverts `liftPFP` whenever `g` inverts `invF`, extends `subLangHom syms`
 along `injR`, and fixes the right branch of `relSplit`. -/
-theorem mapLHom_liftPFP {L L₁ L₂ : Language.{0, 0}} {syms : List (Σ r, L.Relations r)}
+private theorem mapLHom_liftPFP {L L₁ L₂ : Language.{0, 0}} {syms : List (Σ r, L.Relations r)}
     (g : L₁ →ᴸ L₂)
     (invF : ∀ {n}, L₂.Functions n → L₁.Functions n)
     (relOf : ∀ {r}, L₂.Relations r → Option (L.Relations r))

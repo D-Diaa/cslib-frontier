@@ -62,8 +62,6 @@ Nisan–Wigderson / Impagliazzo–Wigderson / Sudan–Trevisan–Vadhan hardness
      exponential worst-case (or average-case) circuit lower bounds in `E` imply that for every
      fixed exponent `k`, some language in `⊕P` escapes `SIZE (fun n => c * (n + 1) ^ k)` for all
      `c` [ImpagliazzoWigderson1997], [KlivansVanMelkebeek2002], [Kannan1982], [Toda1991].
-   * `Cslib.Complexity.not_exists_E_two_pow_hard_or_forall_exists_mem_ParityP_notMem_SIZE`:
-     unconditional win-win disjunction.
 
 ## Main results
 
@@ -72,8 +70,7 @@ Nisan–Wigderson / Impagliazzo–Wigderson / Sudan–Trevisan–Vadhan hardness
 * `Cslib.Complexity.mem_PWithOracle_of_boundedError_of_mem_PPolyOn_of_isAverageCaseHard`,
   `Cslib.Complexity.PH_subset_ParityP_of_isAverageCaseHard_of_ParityP_subset_PPolyOn`.
 * `Cslib.Complexity.exists_mem_ParityP_notMem_SIZE_of_isAverageCaseHard`,
-  `Cslib.Complexity.exists_mem_ParityP_notMem_SIZE_of_eventually_two_pow_le_complexity`,
-  `Cslib.Complexity.not_exists_E_two_pow_hard_or_forall_exists_mem_ParityP_notMem_SIZE`.
+  `Cslib.Complexity.exists_mem_ParityP_notMem_SIZE_of_eventually_two_pow_le_complexity`.
 
 ## References
 
@@ -278,10 +275,9 @@ theorem mem_PWithOracle_of_boundedError_of_mem_PPolyOn_of_isAverageCaseHard
   let t : ℕ → ℕ := fun N => n₀ + 3 + e * (Nat.log 2 N + 1)
   let b := 2 ^ (8 * c + 1)
   let seedFn : α → ℕ := fun x => (b + 1) * t (enc x).length
-  let blockFn : α → ℕ := fun x => c * (4 * t (enc x).length)
-  let overlapFn : α → ℕ := fun x => t (enc x).length - 1
-  let outFn : α → ℕ := fun x => p.eval (enc x).length
-  let gen : α → List Bool → List Bool := nwOracleGen g seedFn blockFn overlapFn outFn
+  let gen : α → List Bool → List Bool :=
+    nwOracleGen g seedFn (fun x => c * (4 * t (enc x).length)) (fun x => t (enc x).length - 1)
+      (fun x => p.eval (enc x).length)
   have hlog2 : ComputableInPolyTime (fun x => Nat.log 2 (enc x).length) enc encUnary :=
     ComputableInPolyTime.binary_log_two.comp
       (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.encoding_length enc))
@@ -291,20 +287,13 @@ theorem mem_PWithOracle_of_boundedError_of_mem_PPolyOn_of_isAverageCaseHard
   have hseed_pt : ComputableInPolyTime seedFn enc encUnary := by
     dsimp only [seedFn]
     fun_prop
-  have hblock_pt : ComputableInPolyTime blockFn enc encUnary := by
-    dsimp only [blockFn]
-    fun_prop
-  have hoverlap_pt : ComputableInPolyTime overlapFn enc encUnary := by
-    dsimp only [overlapFn]
-    fun_prop
-  have hout_pt : ComputableInPolyTime outFn enc encUnary := by
-    dsimp only [outFn]
-    fun_prop
   have hgen_pt : ComputableInPolyTime (fun q : α × List Bool => gen q.1 q.2)
       (encProd enc encBits) encBits :=
     computableInPolyTime_listGenerator_greedyMasks
-      (fun _ _ h => Nat.pow_le_pow_right two_pos (Nat.mul_le_mul_left k h)) hg
-      hseed_pt hblock_pt hoverlap_pt hout_pt (by growth_poly) (by growth_poly)
+      (fun _ _ h => Nat.pow_le_pow_right two_pos (Nat.mul_le_mul_left k h)) hg hseed_pt
+      (block := fun x => c * (4 * t (enc x).length)) (by fun_prop)
+      (overlap := fun x => t (enc x).length - 1) (by fun_prop)
+      (out := fun x => p.eval (enc x).length) (by fun_prop) (by growth_poly) (by growth_poly)
   have henum_pt : ComputableInPolyTime (fun x => BitString.enumList (seedFn x)) enc
       (encList encBits) :=
     ComputableInPolyTime.bitsEnumList_of_polyBounded hseed_pt (by growth_poly)
@@ -396,19 +385,5 @@ theorem exists_mem_ParityP_notMem_SIZE_of_eventually_two_pow_le_complexity
     (c := hardnessDivisor γ) (by unfold hardnessDivisor; positivity)
     (by simpa only [slice_encodedLanguage] using eventually_isAverageCaseHard_encodedSlice hγ hard)
     k
-
-/-- **Unconditional Impagliazzo–Wigderson / Klivans–van Melkebeek win-win**: either no language in
-`E` has eventual `2 ^ (γ * n)` De Morgan circuit complexity for any `γ > 0`, or for every fixed
-exponent `k : ℕ`, `ParityP encBits` contains a language escaping `SIZE (c' * (n + 1) ^ k)` for all
-`c' : ℕ`. -/
-theorem not_exists_E_two_pow_hard_or_forall_exists_mem_ParityP_notMem_SIZE :
-    (¬ ∃ (L_E : Language Bool) (γ : ℝ),
-      (L_E : Set (List Bool)) ∈ E encBits ∧ 0 < γ ∧
-        ∀ᶠ n : ℕ in atTop, (2 : ℝ) ^ (γ * n) ≤ complexity interpretation (single (L_E.slice n))) ∨
-    (∀ k : ℕ, ∃ L : Language Bool, (L : Set (List Bool)) ∈ ParityP encBits ∧
-      ∀ c' : ℕ, L ∉ SIZE fun n => c' * (n + 1) ^ k) := by
-  rw [Classical.or_iff_not_imp_left, Classical.not_not]
-  rintro ⟨L_E, γ, hE, hγ, hard⟩ k
-  exact exists_mem_ParityP_notMem_SIZE_of_eventually_two_pow_le_complexity hE hγ hard k
 
 end Cslib.Complexity

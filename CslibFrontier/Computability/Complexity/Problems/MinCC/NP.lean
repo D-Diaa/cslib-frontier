@@ -9,8 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Communication.Operations
-public import CslibFrontier.Computability.Complexity.Classes.NP.Witness
+public import CslibFrontier.Computability.Complexity.Classes.NP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
+import CslibFrontier.Computability.Complexity.Classes.NP.Witness
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Iteration
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
@@ -19,6 +20,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Log
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Size
 import CslibFrontier.Foundations.Data.Nat.Log
 import CslibFrontier.Tactic.EncLen
 import Mathlib.Data.List.GetD
@@ -655,18 +657,6 @@ private theorem length_encProtoNode_le (nd : ProtoNode) :
     List.length_replicate, List.length_cons, List.length_nil]
   omega
 
-private theorem length_encList_le_mul {α : Type*} (enc : α ↪ List Bool) {B : ℕ}
-    (l : List α) (hB : ∀ a ∈ l, (enc a).length ≤ B) :
-    (encList enc l).length ≤ l.length * (2 * B + 1) := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    simp only [encList_cons, List.length_append, length_delimit, List.length_cons]
-    have ha := hB a (by simp)
-    have hl := ih fun x hx => hB x (by simp [hx])
-    have : (l.length + 1) * (2 * B + 1) = (2 * B + 1) + l.length * (2 * B + 1) := by ring
-    omega
-
 private theorem numRows_le_enc (x : MinCCInstance) :
     x.numRows ≤ (encMinCCInstance x).length := by
   have h1 : x.rows.length ≤ (encBoolMatrix x.rows).length :=
@@ -740,7 +730,7 @@ theorem mem_NP : MinCC ∈ NP encMinCCInstance := by
       have hlen := length_encProtoNode_le nd
       have hmax : max x.numRows x.numCols ≤ L := max_le hmL hnL
       omega
-    have henc_le := length_encList_le_mul encProtoNode nodes hnode_bound
+    have henc_le := length_encList_le encProtoNode nodes hnode_bound
     have hpoly : poly.eval L = 5000 * L ^ 2 + 5000 * L + 5000 := by
       simp [poly]
     rw [hpoly]

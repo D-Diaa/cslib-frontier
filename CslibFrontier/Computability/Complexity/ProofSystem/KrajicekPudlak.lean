@@ -9,12 +9,12 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.EXP
-public import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
+public import CslibFrontier.Computability.Complexity.Problems.SAT
 public import CslibFrontier.Computability.Complexity.ProofSystem
 public import CslibFrontier.Computability.Complexity.ProofSystem.Optimal
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Clocked
 import Cslib.Foundations.Data.Polynomial.Monotone
 import CslibFrontier.Computability.Complexity.Classes.Time.Verifier
+import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Computability.Complexity.ProofSystem.Automatability
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.TwoPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
@@ -24,24 +24,25 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Clocked
 
 /-!
 # Krajíček–Pudlák (1989): optimal and p-optimal proof systems from exponential collapses
 
-This module proves the sufficiency theorems of Krajíček and Pudlák [KrajicekPudlak1989]:
+This module proves the sufficiency theorems of Krajíček and Pudlák [KrajicekPudlak1989] for
+propositional proof systems of `UNSAT` (matching
+`CslibFrontier/Computability/Complexity/ProofSystem/Optimal.lean`; whereas [KrajicekPudlak1989]
+states the results for propositional tautologies `TAUT`, the formalization works with unsatisfiable
+CNF formulas `UNSAT` encoded via `encCNF`):
 
 * If `NE` is closed under complement (`NE = coNE`), then `UNSAT` has an **optimal** Cook–Reckhow
   proof system (`Cslib.Complexity.ProofSystem.exists_isOptimal_UNSAT_of_NE_eq_coNE`).
 * If `E = NE`, then `UNSAT` has a **p-optimal** Cook–Reckhow proof system
   (`Cslib.Complexity.ProofSystem.exists_isPOptimal_UNSAT_of_E_eq_NE`).
 
-Equivalently, the open proof-complexity conjectures `NoOptimalProofSystem` and
-`NoPOptimalProofSystem` imply the exponential separations `NE ≠ coNE` and `E ≠ NE`
-(`NoOptimalProofSystem.NE_ne_coNE`, `NoPOptimalProofSystem.E_ne_NE`).
-
 ## Construction overview
 
-We define a binary-budget soundness language `GoodDesc := BadDescᶜ` over pairs
+Internally, we define a binary-budget soundness language `GoodDesc := BadDescᶜ` over pairs
 `⟨d : Universal.Desc, b : ℕ⟩` encoded with binary `b : encNat` (`encDescBudget`). A word `z`
 decoding to `(d, b)` belongs to `BadDesc` when some certificate `w` of length `3 * b + 1` encodes
 a proof `π = unframe w` (`|π| ≤ b`) and satisfying assignment `α = dropFrame w` such that
@@ -64,31 +65,18 @@ Because `b < 2 ^ |z|`, the certificate length `3 * b + 1` is computable in unary
   any fixed `Q`, the required unary `clock` is bounded by a fixed polynomial in `|π|`, yielding a
   polynomial-time translation `t_Q`.
 
-## Main definitions
-
-* `Cslib.Complexity.ProofSystem.DescBudget`, `encDescBudget`, `descBudgetDecoder`: machine
-  description paired with a binary step/length budget.
-* `Cslib.Complexity.ProofSystem.badCheck`, `BadDesc`, `GoodDesc`: bounded-budget soundness
-  language in `coNE`.
-* `Cslib.Complexity.ProofSystem.NoOptimalProofSystem`,
-  `Cslib.Complexity.ProofSystem.NoPOptimalProofSystem`: the open conjectures that `UNSAT` has no
-  optimal (respectively, no p-optimal) Cook–Reckhow proof system.
-
 ## Main results
 
-* `Cslib.Complexity.ProofSystem.BadDesc_mem_NE`: `BadDesc ∈ NE encBits`.
 * `Cslib.Complexity.ProofSystem.exists_isOptimal_UNSAT_of_NE_eq_coNE`:
   `NE = coNE → ∃ P : ProofSystem encCNF UNSAT, P.IsOptimal` [KrajicekPudlak1989].
 * `Cslib.Complexity.ProofSystem.exists_isPOptimal_UNSAT_of_E_eq_NE`:
   `E = NE → ∃ P : ProofSystem encCNF UNSAT, P.IsPOptimal` [KrajicekPudlak1989].
-* `Cslib.Complexity.ProofSystem.NoOptimalProofSystem.NE_ne_coNE`,
-  `Cslib.Complexity.ProofSystem.NoPOptimalProofSystem.E_ne_NE`: exponential separation barriers.
 
 ## References
 
 * [J. Krajíček, P. Pudlák, *Propositional proof systems, the consistency of first order theories
   and the complexity of computations*][KrajicekPudlak1989].
-* [J. Krajíček, *The Cook-Reckhow definition*][Krajicek2019], Problem 2.3.
+* [J. Krajíček, *The Cook-Reckhow definition*][Krajicek2019].
 -/
 
 public section
@@ -101,22 +89,19 @@ open Cslib.Logic.PL _root_.Turing _root_.Turing.MultiTapeTM _root_.Turing.MultiT
 /-! ### Part 1: Structured encodings and decoders -/
 
 /-- A machine description paired with a step and proof-length budget (encoded in binary). -/
-structure DescBudget where
+private structure DescBudget where
   /-- Universal description of a deterministic multi-tape machine. -/
   desc : Desc
   /-- Upper bound on both proof length and simulation steps (binary encoded). -/
   budget : ℕ
 
 /-- Framed `eDesc` followed by binary `encNat`, encoding `DescBudget`. -/
-enc_structure encDescBudget : DescBudget where
+private enc_structure encDescBudget : DescBudget where
   desc : eDesc,
   budget : encNat
 
-attribute [fun_prop] encDescBudget_desc_polyTime encDescBudget_budget_polyTime
-  encDescBudget_mk_polyTime
-
 /-- Total polynomial-time decoder for `encDescBudget`. -/
-def descBudgetDecoder : Decoder encDescBudget :=
+private def descBudgetDecoder : Decoder encDescBudget :=
   (Decoder.pair descDecoder Decoder.nat).map
     (fun p => ⟨p.1, p.2⟩) (fun x => (x.desc, x.budget))
     (fun ⟨_, _⟩ => rfl) (fun ⟨_, _⟩ => rfl)
@@ -208,7 +193,7 @@ private theorem two_pow_mul_length_encDescBudget_le (k : ℕ) (d : Desc) (b : �
 
 /-- Polynomial-time check on `(z, w)` testing whether `w` witnesses that `(d, b)` decoded from `z`
 outputs a satisfiable canonical CNF formula within `min |w| b` steps. -/
-@[expose] def badCheck (p : List Bool × List Bool) : Bool :=
+private def badCheck (p : List Bool × List Bool) : Bool :=
   let db := descBudgetDecoder.decode p.1
   let bu := min p.2.length db.budget
   let π := undelimit p.2
@@ -220,12 +205,12 @@ outputs a satisfiable canonical CNF formula within `min |w| b` steps. -/
 
 /-- Bounded-budget unsoundness language: words `z` decoding to `(d, b)` admitting a certificate
 `w` of length `3 * b + 1` accepted by `badCheck`. -/
-@[expose] def BadDesc : Set (List Bool) :=
+private def BadDesc : Set (List Bool) :=
   {z | ∃ w : List Bool, w.length = 3 * (descBudgetDecoder.decode z).budget + 1 ∧
     badCheck (z, w) = true}
 
 /-- Bounded-budget soundness language `BadDescᶜ`. -/
-@[expose] def GoodDesc : Set (List Bool) := BadDescᶜ
+private def GoodDesc : Set (List Bool) := BadDescᶜ
 
 private theorem computableInPolyTime_badCheck :
     ComputableInPolyTime badCheck (encProd encBits encBits) encBool := by
@@ -325,7 +310,7 @@ private theorem exists_computableInO_certLen :
   exact h2.trans (Nat.mul_le_mul (Nat.le_succ _) (Nat.le_succ _))
 
 /-- The bounded-budget unsoundness language lies in `NE`. -/
-theorem BadDesc_mem_NE : BadDesc ∈ NE encBits := by
+private theorem BadDesc_mem_NE : BadDesc ∈ NE encBits := by
   obtain ⟨K₁, S₁, hℓ⟩ := exists_computableInO_certLen
   obtain ⟨T_v, S_v, hT_v, -, hV⟩ := computableInPolyTime_badCheck.exists_computableInO
   obtain ⟨c_v, d_v, hle_v⟩ := hT_v.exists_le
@@ -556,7 +541,9 @@ private theorem range_eq_UNSAT_of_sound_of_sim {f : List Bool → CNF ℕ}
 
 /-- **Krajíček–Pudlák (1989) optimal proof system sufficiency** [KrajicekPudlak1989]: if `NE` is
 closed under complement (`NE = coNE`), then there exists an optimal Cook–Reckhow proof system for
-`UNSAT`. -/
+`UNSAT` (formalized for unsatisfiable CNF formulas `UNSAT` matching
+`CslibFrontier/Computability/Complexity/ProofSystem/Optimal.lean`, rather than `TAUT` as in
+[KrajicekPudlak1989]). -/
 theorem exists_isOptimal_UNSAT_of_NE_eq_coNE
     (h : ∀ A : Set (List Bool), A ∈ NE encBits → Aᶜ ∈ NE encBits) :
     ∃ P : ProofSystem encCNF UNSAT, P.IsOptimal := by
@@ -717,7 +704,10 @@ private theorem exists_desc_decider_of_mem_E {A : Set (List Bool)} (hA : A ∈ E
     rfl
 
 /-- **Krajíček–Pudlák (1989) p-optimal proof system sufficiency** [KrajicekPudlak1989]: if
-`E = NE`, then there exists a p-optimal Cook–Reckhow proof system for `UNSAT`. -/
+`E = NE`, then there exists a p-optimal Cook–Reckhow proof system for `UNSAT` (formalized for
+unsatisfiable CNF formulas `UNSAT` matching
+`CslibFrontier/Computability/Complexity/ProofSystem/Optimal.lean`, rather than `TAUT` as in
+[KrajicekPudlak1989]). -/
 theorem exists_isPOptimal_UNSAT_of_E_eq_NE (h : E encBits = NE encBits) :
     ∃ P : ProofSystem encCNF UNSAT, P.IsPOptimal := by
   have hGood_E : GoodDesc ∈ E encBits := compl_mem_E (h.symm ▸ BadDesc_mem_NE)
@@ -765,29 +755,5 @@ theorem exists_isPOptimal_UNSAT_of_E_eq_NE (h : E encBits = NE encBits) :
     range_eq_UNSAT_of_sound_of_sim hsound fun π => ?_⟩, hpsim⟩
   obtain ⟨t, -, ht⟩ := hpsim unsatExhaustive
   exact ⟨t π, ht π⟩
-
-/-! ### Part 5: Contrapositive exponential-separation barriers -/
-
-/-- **No optimal proof system for `UNSAT`**, as a hypothesis [KrajicekPudlak1989],
-[Krajicek2019, Problem 2.3]. -/
-@[expose] def NoOptimalProofSystem : Prop :=
-  ¬∃ P : ProofSystem encCNF UNSAT, P.IsOptimal
-
-/-- **No p-optimal proof system for `UNSAT`**, as a hypothesis [KrajicekPudlak1989],
-[Krajicek2019, Problem 2.3]. -/
-@[expose] def NoPOptimalProofSystem : Prop :=
-  ¬∃ P : ProofSystem encCNF UNSAT, P.IsPOptimal
-
-/-- **No optimal proof system for `UNSAT` implies `NE ≠ coNE`** [KrajicekPudlak1989]. -/
-theorem NoOptimalProofSystem.NE_ne_coNE (h : NoOptimalProofSystem) :
-    ∃ A : Set (List Bool), A ∈ NE encBits ∧ Aᶜ ∉ NE encBits := by
-  by_contra hall
-  push Not at hall
-  exact h (exists_isOptimal_UNSAT_of_NE_eq_coNE hall)
-
-/-- **No p-optimal proof system for `UNSAT` implies `E ≠ NE`** [KrajicekPudlak1989]. -/
-theorem NoPOptimalProofSystem.E_ne_NE (h : NoPOptimalProofSystem) :
-    E encBits ≠ NE encBits :=
-  fun heq => h (exists_isPOptimal_UNSAT_of_E_eq_NE heq)
 
 end Cslib.Complexity.ProofSystem
