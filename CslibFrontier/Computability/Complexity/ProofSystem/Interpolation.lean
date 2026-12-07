@@ -48,8 +48,9 @@ A proof system `S` has *polynomial-time restriction*
 polynomial time under any partial literal assignment `assign : Clause ℕ` to an `S`-proof of
 `(S π).restrictBy (partialAssignOf assign)`. **Weak automatability implies feasible interpolation**
 (`Cslib.Complexity.ProofSystem.IsWeaklyAutomatable.hasPolyTimeInterpolation`,
-[Bonet, Pitassi and Raz, Section 2 and Theorem 1.1][BonetPitassiRaz2000],
-[Pudlák, Section 4][Pudlak2003], [Atserias and Bonet, Section 2 and Theorem 1][AtseriasBonet2004]):
+extending the automatizable case of
+[Bonet, Pitassi and Raz, Section 1.1, Theorem 1.1 (p. 1941)][BonetPitassiRaz2000] via
+[Pudlák][Pudlak2003] and [Atserias and Bonet][AtseriasBonet2004]):
 every weakly automatable proof system closed under polynomial-time restriction admits
 polynomial-time (and hence feasible) interpolation. Fixing `x := a` and `z := z₀` in
 `A(x, y) ∧ B(x, z)` when `B(a, z₀) = true` eliminates all clauses of `B` and leaves `A(a, y)`
@@ -82,20 +83,20 @@ into a polynomial-size De Morgan circuit via
 * `Cslib.Complexity.ProofSystem.IsWeaklyAutomatable.hasPolyTimeInterpolation`,
   `Cslib.Complexity.ProofSystem.IsWeaklyAutomatable.hasFeasibleInterpolation`: reducing
   polynomial-time and feasible interpolation to weak automatability under `HasPolyTimeRestriction`
-  [BonetPitassiRaz2000, Section 2 and Theorem 1.1], [Pudlak2003, Section 4],
-  [AtseriasBonet2004, Section 2 and Theorem 1].
+  (extending the automatizable case [BonetPitassiRaz2000, Section 1.1, Theorem 1.1 (p. 1941)] via
+  [Pudlak2003] and [AtseriasBonet2004]).
 
 ## References
 
 * [A. Atserias, M. L. Bonet, *On the automatizability of resolution and related propositional
-  proof systems*, Section 2 and Theorem 1][AtseriasBonet2004]
+  proof systems*][AtseriasBonet2004]
 * [M. L. Bonet, T. Pitassi, R. Raz, *On interpolation and automatization for Frege
-  systems*, Section 2 and Theorem 1.1][BonetPitassiRaz2000]
+  systems*, Section 1.1, Theorem 1.1 (p. 1941)][BonetPitassiRaz2000]
 * [J. Krajíček, *Interpolation theorems, lower bounds for proof systems, and independence results
   for bounded arithmetic*][Krajicek1997]
 * [P. Pudlák, *Lower bounds for resolution and cutting plane proofs and monotone
   computations*][Pudlak1997]
-* [P. Pudlák, *On reducibility and symmetry of disjoint NP pairs*, Section 4][Pudlak2003]
+* [P. Pudlák, *On reducibility and symmetry of disjoint NP pairs*][Pudlak2003]
 -/
 
 public section
@@ -685,10 +686,11 @@ private theorem eval_truncShared_eq_true {n : ℕ} {φ : CNF (ℕ ⊕ ℕ)} {a y
   · exact hev
 
 /-- **Weak automatability plus polynomial-time restriction implies polynomial-time interpolation**
-([Bonet, Pitassi and Raz, Section 2 and Theorem 1.1][BonetPitassiRaz2000],
-[Pudlák, Section 4][Pudlak2003], [Atserias and Bonet, Section 2 and Theorem 1][AtseriasBonet2004]):
-any weakly automatable Cook–Reckhow refutation system `S` closed under polynomial-time restriction
-admits polynomial-time interpolation. -/
+(extending the automatizable case of
+[Bonet, Pitassi and Raz, Section 1.1, Theorem 1.1 (p. 1941)][BonetPitassiRaz2000] via
+[Pudlák][Pudlak2003] and [Atserias and Bonet][AtseriasBonet2004]): any weakly automatable
+Cook–Reckhow refutation system `S` closed under polynomial-time restriction admits polynomial-time
+interpolation. -/
 theorem IsWeaklyAutomatable.hasPolyTimeInterpolation {S : ProofSystem encCNF UNSAT}
     (hrest : S.HasPolyTimeRestriction) (hwa : S.IsWeaklyAutomatable) :
     S.HasPolyTimeInterpolation := by
@@ -757,9 +759,9 @@ theorem IsWeaklyAutomatable.hasPolyTimeInterpolation {S : ProofSystem encCNF UNS
     dsimp only; rw [hC_formula a, hyes _ hmem_yes, Bool.not_true]
 
 /-- **Weak automatability plus polynomial-time restriction implies feasible interpolation**
-([Bonet, Pitassi and Raz, Section 2 and Theorem 1.1][BonetPitassiRaz2000],
-[Pudlák, Section 4][Pudlak2003],
-[Atserias and Bonet, Section 2 and Theorem 1][AtseriasBonet2004]). -/
+(extending the automatizable case of
+[Bonet, Pitassi and Raz, Section 1.1, Theorem 1.1 (p. 1941)][BonetPitassiRaz2000] via
+[Pudlák][Pudlak2003] and [Atserias and Bonet][AtseriasBonet2004]). -/
 theorem IsWeaklyAutomatable.hasFeasibleInterpolation {S : ProofSystem encCNF UNSAT}
     (hrest : S.HasPolyTimeRestriction) (hwa : S.IsWeaklyAutomatable) :
     S.HasFeasibleInterpolation :=

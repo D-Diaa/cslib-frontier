@@ -213,23 +213,12 @@ def IsExpVerifier (enc : α ↪ List Bool) (p : Polynomial ℕ) (V : α × List 
     (L : Set α) : Prop :=
   ∀ a, a ∈ L ↔ ∃ w : List Bool, w.length = 2 ^ p.eval (enc a).length ∧ V (a, w) = true
 
-theorem isExpVerifier_iff {enc : α ↪ List Bool} {p : Polynomial ℕ}
-    {V : α × List Bool → Bool} {L : Set α} :
-    IsExpVerifier enc p V L ↔
-      ∀ a, a ∈ L ↔ ∃ w : List Bool, w.length = 2 ^ p.eval (enc a).length ∧ V (a, w) = true :=
-  Iff.rfl
-
 /-- **`NEXP` relative to an oracle language `A`**: the problems with verifiers computable in
 polynomial time relative to `A` (which is exponential time in `|enc a|` when combined with an
 exponentially long certificate) and certificates of length `2 ^ (p.eval |enc a|)`. -/
 def NEXPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) : Set (Set α) :=
   {L | ∃ (p : Polynomial ℕ) (V : α × List Bool → Bool),
     ComputableInPolyTimeWithOracle A V (encProd enc encBits) encBool ∧ IsExpVerifier enc p V L}
-
-theorem mem_NEXPWithOracle {A : Set (List Bool)} {enc : α ↪ List Bool} {L : Set α} :
-    L ∈ NEXPWithOracle A enc ↔ ∃ (p : Polynomial ℕ) (V : α × List Bool → Bool),
-      ComputableInPolyTimeWithOracle A V (encProd enc encBits) encBool ∧ IsExpVerifier enc p V L :=
-  Iff.rfl
 
 /-- Running an oracle machine for a polynomial-time unary step count bounded by the padding length
 `aw.2.length` is computable in polynomial time with oracle `A`. -/

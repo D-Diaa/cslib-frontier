@@ -18,9 +18,10 @@ register_result "bonet-pitassi-raz-weak-automatability-interpolation" where
     closed under polynomial-time restriction have polynomial-time and feasible interpolation"
   topic := "proof complexity"
   sources := [
-    { paper := BonetPitassiRaz2000, theorem := "Theorem 1.1", locator := unverified },
+    { paper := BonetPitassiRaz2000, theorem := "Theorem 1.1",
+      locator := "SIAM J. Comput. 29(6), Section 1.1, p. 1941" },
     { paper := Pudlak2003, theorem := unverified, locator := unverified },
-    { paper := AtseriasBonet2004, theorem := "Theorem 1", locator := unverified }
+    { paper := AtseriasBonet2004, theorem := unverified, locator := unverified }
   ]
   theorems := [
     Cslib.Complexity.ProofSystem.IsWeaklyAutomatable.hasPolyTimeInterpolation,
@@ -36,12 +37,15 @@ register_result "bonet-pitassi-raz-weak-automatability-interpolation" where
     under partial literal assignments Clause ℕ), proves S.HasPolyTimeInterpolation and \
     S.HasFeasibleInterpolation over SplitCNFInstance with De Morgan Boolean circuit interpolants \
     (CNF.IsInterpolant: true on left-satisfiable shared assignments, false on right-satisfiable \
-    shared assignments), compiled uniformly via Ladner's tableau construction."
+    shared assignments), compiled uniformly via Ladner's tableau construction. Bonet–Pitassi–Raz \
+    Theorem 1.1 states the automatizable case; weak automatizability extends it via Pudlák (2003) \
+    and Atserias–Bonet (2004)."
   review := .recorded
-  reviewNote := "Primary PDFs for BonetPitassiRaz2000, Pudlak2003, and AtseriasBonet2004 were not \
-    inspected locally; exact section/page locators remain to be verified before raising review \
-    status. Six-point statement check in \
-    https://github.com/cslib-community/cslib-frontier/pull/12251#issuecomment-7494534349."
+  reviewNote := "BonetPitassiRaz2000 Theorem 1.1 (SIAM J. Comput. 29(6), Section 1.1, p. 1941) was \
+    verified firsthand in the R2 review \
+    https://github.com/cslib-community/cslib-frontier/pull/12251#issuecomment-7497675754; primary \
+    PDFs for Pudlak2003 and AtseriasBonet2004 were not inspected locally, so their theorem/page \
+    locators remain unverified before raising review status."
 
 register_result "krajicek-pudlak-resolution-feasible-interpolation" where
   title := "Krajíček / Pudlák: canonical Cook–Reckhow Resolution has polynomial-time \

@@ -29,7 +29,6 @@ import CslibFrontier.Foundations.Data.BitString.List.Binary
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Data.List.GetD
 
 /-!
 # Time-bounded symmetric and oblivious alternation (`S₂TIME`, `O₂TIME`)
@@ -603,36 +602,27 @@ theorem O2E_eq_S2E : O2E encBits = S2E encBits := by
 
 /-! ### Nonuniform circuit upper bound for `O₂TIME(t)` -/
 
-/-- The substitution wiring `x : Fin n → Bool` into `frame (List.ofFn x) ++ tail`. -/
+/-- The substitution wiring `x : Fin n → Bool` into `delimit (List.ofFn x) ++ tail`, obtained by
+specializing `frameWiring` on the constant tail bits. -/
 private def frameTailWiring (n : ℕ) (tail : List Bool)
     (j : Fin (2 * n + 1 + tail.length)) : Fin n ⊕ Bool :=
-  if h : j.val < 2 * n then
-    if j.val % 2 = 0 then .inr true else .inl ⟨j.val / 2, by omega⟩
-  else if j.val = 2 * n then
-    .inr false
-  else
-    .inr (tail.getD (j.val - (2 * n + 1)) false)
+  match frameWiring n tail.length j with
+  | .inl i => Fin.addCases Sum.inl (fun k => .inr tail[k.val]) i
+  | .inr b => .inr b
 
 private theorem ofFn_substitute_frameTailWiring {n : ℕ} (tail : List Bool) (x : Fin n → Bool) :
     List.ofFn (substitute (frameTailWiring n tail) x) = delimit (List.ofFn x) ++ tail := by
-  refine List.ext_getElem (by simp) fun j h₁ h₂ => ?_
-  simp only [List.getElem_ofFn, List.length_ofFn] at h₁ ⊢
-  by_cases hj : j < 2 * n + 1
-  · rw [List.getElem_append_left (by simpa using hj), getElem_delimit]
-    simp only [substitute, frameTailWiring, List.length_ofFn]
-    by_cases h : j < 2 * n
-    · simp only [h, dite_true]
-      split_ifs
-      · simp [*]
-      · simp [*]
-    · obtain rfl : j = 2 * n := by omega
-      simp
-  · rw [List.getElem_append_right (by simpa using hj)]
-    simp only [substitute, frameTailWiring, show ¬j < 2 * n by omega, dite_false,
-      show j ≠ 2 * n by omega, ↓reduceIte, length_delimit, List.length_ofFn, Sum.elim_inr]
-    have hlt : j - (2 * n + 1) < tail.length := by omega
-    rw [List.getD_eq_getElem _ _ hlt]
-    rfl
+  have hsub : substitute (frameTailWiring n tail) x =
+      substitute (frameWiring n tail.length) (Fin.append x fun k => tail[k.val]) := by
+    funext j
+    simp only [substitute, frameTailWiring]
+    cases frameWiring n tail.length j with
+    | inr b => rfl
+    | inl i =>
+      refine Fin.addCases (fun a => ?_) (fun k => ?_) i
+      · simp [Fin.append_left]
+      · simp [Fin.append_right]
+  rw [hsub, ofFn_substitute_frameWiring, List.ofFn_getElem]
 
 /-- **`O₂TIME(t) ⊆ SIZE(O((t(n) + n + 1) ^ 2))`**: hardwiring the oblivious witnesses `(y_n, z_n)`
 of length `L = c * t n + c` into the quadratic-size circuits simulating the linear-time verifier

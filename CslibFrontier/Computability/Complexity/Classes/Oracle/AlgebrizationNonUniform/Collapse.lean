@@ -16,16 +16,18 @@ import CslibFrontier.Computability.Complexity.Classes.Oracle.Deterministic
 import CslibFrontier.Foundations.BooleanAnalysis.MultiquadraticExtension
 
 /-!
-# Collapse of `NEXP`, `EXP`, and `E` into `P/poly` under algebrization (AW09 Theorem 5.6)
+# Collapse of `NEXP`, `EXP`, and `E` into `P/poly` under algebrization
 
-We formalize Theorem 5.6 (p. 26) and its padding consequence on p. 27 of
-[Aaronson and Wigderson][AaronsonWigderson2009] (adapting the monotone witness-locking technique of
-[Heller][Heller1984] via Lemma 4.5): there exist a Boolean oracle `A : Language Bool` and a
-multiquadratic extension oracle `E : ExtensionOracle A 2` such that under every naming
-`ν : FieldNaming` of the finite fields, every language in `NEXPWithOracle (E.language ν) encBits`
-(and hence, as immediate corollaries, every language in `EXPWithOracle (E.language ν) encBits` and
-`EWithOracle (E.language ν) encBits`) belongs to `PPolyOracle A` and to
-`PPolyOracle (E.language ν)`.
+We directly formalize the polynomial-size `NEXP^{Ã} ⊆ P^A/poly` consequence on p. 27 following
+Theorem 5.6 (Section 5.3, pp. 26–27) of [Aaronson and Wigderson][AaronsonWigderson2009] (adapting
+the monotone witness-locking technique of [Heller][Heller1984] via Lemma 4.5): there exist a
+Boolean oracle `A : Language Bool` and a multiquadratic extension oracle `E : ExtensionOracle A 2`
+such that under every naming `ν : FieldNaming` of the finite fields, every language in
+`NEXPWithOracle (E.language ν) encBits` (and hence, as immediate corollaries, every language in
+`EXPWithOracle (E.language ν) encBits` and `EWithOracle (E.language ν) encBits`) belongs to
+`PPolyOracle A` and to `PPolyOracle (E.language ν)`. The sharper linear-size
+`NTIME^{Ã}(2^n) ⊂ SIZE^A(n)` statement of Theorem 5.6 (p. 26) itself is not formalized here; our
+single-query-layer circuit witness uses polynomially bounded query arity (`PolynomiallyBounded s`).
 
 ## Proof overview
 
@@ -52,10 +54,11 @@ multiquadratic extension oracle `E : ExtensionOracle A 2` such that under every 
 ## Main results
 
 * `Cslib.Complexity.exists_NEXPWithOracle_extension_singleQuery_circuits`: single-query-layer
-  circuit witness underlying AW09 Theorem 5.6.
-* `Cslib.Complexity.exists_NEXPWithOracle_extension_subset_PPolyOracle`: AW09 Theorem 5.6
-  (pp. 26–27); `EXPWithOracle_subset_NEXPWithOracle` and `EWithOracle_subset_EXPWithOracle`
-  immediately specialize it to `EXP` and `E`.
+  polynomial-fan-in circuit witness underlying the `NEXP^{Ã} ⊆ P^A/poly` collapse.
+* `Cslib.Complexity.exists_NEXPWithOracle_extension_subset_PPolyOracle`: the polynomial-size
+  `NEXP^{Ã} ⊆ P^A/poly` consequence on p. 27 following AW09 Theorem 5.6 (Section 5.3, pp. 26–27);
+  `EXPWithOracle_subset_NEXPWithOracle` and `EWithOracle_subset_EXPWithOracle` immediately
+  specialize it to `EXP` and `E`.
 
 ## References
 
@@ -993,7 +996,7 @@ theorem exists_NEXPWithOracle_extension_singleQuery_circuits :
   obtain ⟨A_inf, E_inf, hinv_inf, hcode_inf⟩ := exists_heller_limit_oracle ν₀ enum
   refine ⟨A_inf, E_inf, fun ν L hL => ?_⟩
   rw [language_eq_of_autInvariant hinv_inf ν ν₀] at hL
-  obtain ⟨p, V, ⟨progV, hcertV, hprogV⟩, hVer⟩ := mem_NEXPWithOracle.mp hL
+  obtain ⟨p, V, ⟨progV, hcertV, hprogV⟩, hVer⟩ := hL
   obtain ⟨km, st, machine, c, d, hrunV⟩ := hcertV.exists_fin_run_pure_false
   obtain ⟨idx, hidx⟩ := henum ⟨km, st, machine, c, d, p⟩
   let sBound (n : ℕ) : ℕ := codeArity (stageOf enum idx n)
@@ -1027,7 +1030,7 @@ theorem exists_NEXPWithOracle_extension_singleQuery_circuits :
   apply Bool.eq_iff_iff.mpr
   rw [← hz_spec x, Language.slice_eq_true_iff]
   change (AcceptsCand (enum idx) (E_inf.language ν₀) (List.ofFn x) ↔ List.ofFn x ∈ L)
-  refine Iff.trans ?_ (isExpVerifier_iff.mp hVer (List.ofFn x)).symm
+  refine Iff.trans ?_ (hVer (List.ofFn x)).symm
   rw [hidx]
   simp only [AcceptsCand, List.length_ofFn, encBits_apply]
   refine exists_congr fun w => and_congr_right fun _ => ?_
@@ -1043,9 +1046,11 @@ theorem exists_NEXPWithOracle_extension_singleQuery_circuits :
     simp
   rw [hout_eq]
 
-/-- **Aaronson–Wigderson Theorem 5.6 (`NEXP ⊄ P/poly` fails to algebrize)**
-[Aaronson and Wigderson, Theorem 5.6, pp. 26–27][AaronsonWigderson2009],
-[Heller][Heller1984]: there exist a Boolean oracle `A : Language Bool` and a multiquadratic
+/-- **Aaronson–Wigderson `NEXP ⊄ P/poly` algebrization barrier**
+(the polynomial-size `NEXP^{Ã} ⊆ P^A/poly` consequence on p. 27 following
+[Aaronson and Wigderson, Section 5.3, Theorem 5.6 (pp. 26–27)][AaronsonWigderson2009], adapting
+[Heller][Heller1984]; does not formalize the linear-size `NTIME^{Ã}(2^n) ⊂ SIZE^A(n)` bound of
+Theorem 5.6 itself): there exist a Boolean oracle `A : Language Bool` and a multiquadratic
 extension oracle `E : ExtensionOracle A 2` such that under every naming `ν : FieldNaming` of the
 finite fields, every language in `NEXPWithOracle (E.language ν) encBits` belongs to
 `PPolyOracle A` (and hence also to `PPolyOracle (E.language ν)`). -/

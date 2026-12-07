@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.Classes.LogarithmicTimeHier
 public import CslibFrontier.Computability.Circuit.Boolean.Sipser.DepthHierarchy
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List
 import CslibFrontier.Computability.Languages.Slice
+import CslibFrontier.Foundations.Data.BitString.Binary
 import Mathlib.Data.Nat.Bitwise
 import Mathlib.Data.Nat.Log
 import Mathlib.Tactic.Linarith
@@ -846,7 +847,8 @@ private theorem sipser_leaf_step {D : ℕ} (hD : 1 ≤ D) (w : List Bool) (m k :
       addr := by
     unfold RandomAccessAltCfg.indexAddr
     simp only [sCfg, hpart0]
-    rw [readIndexBits_valTape m addr (st + 1) (by omega), lsbValue_ofFn_testBit haddr_lt]
+    rw [readIndexBits_valTape m addr (st + 1) (by omega), ← lowBits_eq_ofFn,
+      lsbValue_lowBits haddr_lt]
   have hws : onesTape k (-1 : ℤ) = none := by simp [onesTape]
   have hupd : Function.update (onesTape k) (-1 : ℤ) none = onesTape k := by
     rw [← hws, Function.update_eq_self]

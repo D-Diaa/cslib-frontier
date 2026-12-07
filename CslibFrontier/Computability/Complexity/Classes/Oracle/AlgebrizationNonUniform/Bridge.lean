@@ -36,8 +36,8 @@ Replacing oracle gates of `C` with `PPolyOracle B` circuits for `A` via `Circuit
 proves oracle transitivity (`PPolyOracle_subset_PPolyOracle_of_mem`), which lifts to the language
 of any `ExtensionOracle A d` (`ExtensionOracle.PPolyOracle_subset_language`). Combining
 `PWithOracle_subset_PPolyOracle` with the multilinear `TQBF` collapse
-([AaronsonWigderson2009], Theorem 5.1) immediately shows that `NP ⊄ P/poly` fails to algebrize
-(`exists_NPWithOracle_extension_subset_PPolyOracle`).
+([AaronsonWigderson2009], Theorem 5.1, Section 5.1, p. 23) immediately shows that `NP ⊄ P/poly`
+fails to algebrize (`exists_NPWithOracle_extension_subset_PPolyOracle`).
 
 ## Main results
 
@@ -608,11 +608,11 @@ theorem ExtensionOracle.PPolyOracle_subset_language {A : Language Bool} {d : ℕ
       ((E.polyTimeReducible_language ν).mem_PWithOracle (mem_PWithOracle_self _)))
 
 /-- **Non-uniform `NP` collapse via `TQBF` (`NP ⊄ P/poly` fails to algebrize)**
-([Aaronson and Wigderson][AaronsonWigderson2009], Theorem 5.1 and Section 5.3): there are an
-oracle language `A` and an extension oracle `E` of `A`, of degree at most one in each variable,
-such that under every naming of the finite fields every language in
-`NPWithOracle (E.language ν) encBits` lies in `PPolyOracle A` (and hence in
-`PPolyOracle (E.language ν)`). -/
+(immediate `P/poly` corollary of [Aaronson and Wigderson][AaronsonWigderson2009], Theorem 5.1
+(Section 5.1, p. 23), via `PWithOracle_subset_PPolyOracle`): there are an oracle language `A` and
+an extension oracle `E` of `A`, of degree at most one in each variable, such that under every
+naming of the finite fields every language in `NPWithOracle (E.language ν) encBits` lies in
+`PPolyOracle A` (and hence in `PPolyOracle (E.language ν)`). -/
 theorem exists_NPWithOracle_extension_subset_PPolyOracle :
     ∃ (A : Language Bool) (E : ExtensionOracle A 1), ∀ ν : FieldNaming,
       ∀ L : Language Bool,

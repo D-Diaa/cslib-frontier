@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.LogarithmicTimeHierarchy
 public import CslibFrontier.Foundations.Data.BitString.Counter
 public import Mathlib.Basic.Sign.Defs
+import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Logics.FirstOrder.Ordered.BitSum
 import CslibFrontier.Logics.FirstOrder.Ordered.Division
 import CslibFrontier.Logics.FirstOrder.Ordered.Packing
@@ -3282,17 +3283,6 @@ private theorem readIndexBits_tapeBits (L v fuel : ℕ) (hf : L < fuel) :
   rw [List.getElem_ofFn]
   exact hg.symm
 
-/-- Little-endian decoding of the `L`-bit binary representation of `v < 2 ^ L` recovers `v`. -/
-theorem lsbValue_ofFn_testBit {L v : ℕ} (hv : v < 2 ^ L) :
-    lsbValue (List.ofFn (fun i : Fin L => v.testBit i.val)) = v := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [testBit_lsbValue]
-  by_cases hi : i < L
-  · rw [List.getD_eq_getElem _ _ (by simp only [List.length_ofFn]; exact hi), List.getElem_ofFn]
-  · rw [List.getD_eq_default _ _ (by simp only [List.length_ofFn]; omega)]
-    exact (Nat.testBit_lt_two_pow (hv.trans_le (Nat.pow_le_pow_right (by decide) (by omega)))).symm
-
 private theorem tapeBits_zero (v : ℕ) : tapeBits 0 v = fun _ => none := by
   funext z; simp only [tapeBits]; rw [ite_eq_right_iff]; intro h; omega
 
@@ -3307,7 +3297,7 @@ private theorem tapeBits_none {L v : ℕ} {z : ℤ} (hz : ¬ (0 ≤ z ∧ z < L)
 
 private theorem lsbValue_readIndexBits_tapeBits {L v fuel : ℕ} (hf : L < fuel) (hv : v < 2 ^ L) :
     lsbValue (readIndexBits (tapeBits L v) fuel 0) = v := by
-  rw [readIndexBits_tapeBits L v fuel hf, lsbValue_ofFn_testBit hv]
+  rw [readIndexBits_tapeBits L v fuel hf, ← lowBits_eq_ofFn, lsbValue_lowBits hv]
 
 private theorem tapeBits_eq_of_mod_eq {L u v : ℕ} (h : u % 2 ^ L = v % 2 ^ L) :
     tapeBits L u = tapeBits L v := by
@@ -4652,10 +4642,10 @@ private def compileQuant {K m : ℕ} {ψ : NNF (m + 1)} (isUniv : Bool) (hm : m 
             exact ⟨⟨lsbValue bs, hv⟩, ha⟩
           · simp only [hv, ↓reduceDIte, Bool.false_eq_true] at ha
         · rintro ⟨j, hj⟩
-          let bs : List Bool := List.ofFn fun i : Fin L => j.val.testBit i.val
-          have hbs : bs.length = L := List.length_ofFn
+          let bs : List Bool := lowBits L j.val
+          have hbs : bs.length = L := length_lowBits L j.val
           have hbits : lsbValue bs = j.val :=
-            lsbValue_ofFn_testBit (lt_of_le_of_lt (Nat.le_sub_one_of_lt j.isLt) hn_lt)
+            lsbValue_lowBits (lt_of_le_of_lt (Nat.le_sub_one_of_lt j.isLt) hn_lt)
           refine ⟨bs, hbs, ?_⟩
           rw [hleaf_acc bs hbs]
           simp only [hbits, j.isLt, ↓reduceDIte, Fin.eta]
@@ -4664,10 +4654,10 @@ private def compileQuant {K m : ℕ} {ψ : NNF (m + 1)} (isUniv : Bool) (hm : m 
         simp only [↓reduceIte, NNF.eval]
         constructor
         · intro hall j
-          let bs : List Bool := List.ofFn fun i : Fin L => j.val.testBit i.val
-          have hbs : bs.length = L := List.length_ofFn
+          let bs : List Bool := lowBits L j.val
+          have hbs : bs.length = L := length_lowBits L j.val
           have hbits : lsbValue bs = j.val :=
-            lsbValue_ofFn_testBit (lt_of_le_of_lt (Nat.le_sub_one_of_lt j.isLt) hn_lt)
+            lsbValue_lowBits (lt_of_le_of_lt (Nat.le_sub_one_of_lt j.isLt) hn_lt)
           have h1 := hall bs hbs
           rw [hleaf_acc bs hbs] at h1
           simpa only [hbits, j.isLt, ↓reduceDIte, Fin.eta] using h1
