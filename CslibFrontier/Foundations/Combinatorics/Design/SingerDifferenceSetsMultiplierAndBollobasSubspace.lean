@@ -7,12 +7,14 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Combinatorics.Additive.DiffRep
 public import CslibFrontier.Foundations.Combinatorics.Design.BruckRyserChowlaAndDeBruijnErdos
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.LinearAlgebra.Dimension.Finrank
 public import Mathlib.RingTheory.Finiteness.Defs
 
+import CslibFrontier.Foundations.Data.Fin.CardFilter
 import Mathlib.Data.Nat.Choose.Dvd
 import Mathlib.FieldTheory.Finite.GaloisField
 import Mathlib.LinearAlgebra.ExteriorPower.Basis
@@ -56,8 +58,8 @@ design theory and linear-algebraic extremal combinatorics:
 
 ## Main definitions
 
-* `Cslib.Combinatorics.SingerAndSubspaceExtremal.diffRepCount`, `IsAbelianDiffSet`: difference
-  representation multiplicity and abelian `(v, k, λ)`-difference sets.
+* `Cslib.Combinatorics.SingerAndSubspaceExtremal.IsAbelianDiffSet`: abelian
+  `(v, k, λ)`-difference sets (defined via `Cslib.diffRep`).
 * `Cslib.Combinatorics.SingerAndSubspaceExtremal.paleyQRSet`: computable set of nonzero quadratic
   residues in `ZMod p` (excluding `0` for every modulus `p`).
 * `Cslib.Combinatorics.SingerAndSubspaceExtremal.projGeomSum`: projective point count
@@ -112,22 +114,17 @@ universe u v
 
 /-! ### 1. Abelian `(v, k, λ)`-difference sets, Paley (1933), and J. Singer (1938) -/
 
-/-- Number of ordered pairs `(x, y) ∈ D × D` with difference `x - y = g`. -/
-@[expose] def diffRepCount {G : Type u} [AddCommGroup G] [DecidableEq G]
-    (D : Finset G) (g : G) : ℕ :=
-  ((D ×ˢ D).filter fun p => p.fst - p.snd = g).card
-
 /-- `D : Finset G` is an abelian `(v, k, λ)`-difference set in an additive abelian group `G`
 if `D.card = k` and every nonzero `g : G` has exactly `lam` representations as `x - y` with
 `x, y ∈ D`. -/
 @[expose] def IsAbelianDiffSet {G : Type u} [AddCommGroup G] [DecidableEq G]
     (D : Finset G) (k lam : ℕ) : Prop :=
-  D.card = k ∧ ∀ g : G, g ≠ 0 → diffRepCount D g = lam
+  D.card = k ∧ ∀ g : G, g ≠ 0 → Cslib.diffRep D g = lam
 
-private theorem diffRepCount_eq_card_filter {G : Type u} [AddCommGroup G] [Fintype G]
+private theorem diffRep_eq_card_filter {G : Type u} [AddCommGroup G] [Fintype G]
     [DecidableEq G] (D : Finset G) (g : G) :
-    diffRepCount D g = (Finset.univ.filter fun y : G => y ∈ D ∧ g + y ∈ D).card := by
-  unfold diffRepCount
+    Cslib.diffRep D g = (Finset.univ.filter fun y : G => y ∈ D ∧ g + y ∈ D).card := by
+  unfold Cslib.diffRep
   refine Finset.card_bij (fun p _ => p.snd) ?_ ?_ ?_
   · intro p hp
     simp only [Finset.mem_filter, Finset.mem_product, Finset.mem_univ, true_and] at hp ⊢
@@ -148,32 +145,19 @@ private theorem diffRepCount_eq_card_filter {G : Type u} [AddCommGroup G] [Finty
     simp only [Finset.mem_filter, Finset.mem_product]
     exact ⟨⟨hy.right, hy.left⟩, add_sub_cancel_right g y⟩
 
-private theorem diffRepCount_zero {G : Type u} [AddCommGroup G] [DecidableEq G]
-    (D : Finset G) : diffRepCount D 0 = D.card := by
-  unfold diffRepCount
-  refine Finset.card_bij (fun p _ => p.fst) ?_ ?_ ?_
-  · intro p hp
-    exact (Finset.mem_product.mp (Finset.mem_filter.mp hp).left).left
-  · intro p₁ hp₁ p₂ hp₂ h
-    have h1 : p₁.fst = p₁.snd := sub_eq_zero.mp (Finset.mem_filter.mp hp₁).right
-    have h2 : p₂.fst = p₂.snd := sub_eq_zero.mp (Finset.mem_filter.mp hp₂).right
-    exact Prod.ext h (h1.symm.trans (h.trans h2))
-  · intro x hx
-    exact ⟨(x, x), Finset.mem_filter.mpr ⟨Finset.mem_product.mpr ⟨hx, hx⟩, sub_self x⟩, rfl⟩
-
-private theorem sum_diffRepCount {G : Type u} [AddCommGroup G] [Fintype G] [DecidableEq G]
-    (D : Finset G) : ∑ g : G, diffRepCount D g = D.card * D.card := by
+private theorem sum_diffRep {G : Type u} [AddCommGroup G] [Fintype G] [DecidableEq G]
+    (D : Finset G) : ∑ g : G, Cslib.diffRep D g = D.card * D.card := by
   have h := Finset.card_eq_sum_card_fiberwise
     (s := D ×ˢ D) (t := (Finset.univ : Finset G)) (f := fun p : G × G => p.fst - p.snd)
     (fun _ _ => Finset.mem_univ _)
   rw [Finset.card_product] at h
   exact h.symm
 
-private theorem diffRepCount_image_equiv {G H : Type u} [AddCommGroup G] [DecidableEq G]
+private theorem diffRep_image_equiv {G H : Type u} [AddCommGroup G] [DecidableEq G]
     [AddCommGroup H] [DecidableEq H] (D : Finset G) (e : G ≃ H) (g : H) (g' : G)
     (hsub : ∀ x y : G, e x - e y = g ↔ x - y = g') :
-    diffRepCount (D.image e) g = diffRepCount D g' := by
-  unfold diffRepCount
+    Cslib.diffRep (D.image e) g = Cslib.diffRep D g' := by
+  unfold Cslib.diffRep
   refine Finset.card_bij (fun p _ => (e.symm p.fst, e.symm p.snd)) ?_ ?_ ?_
   · intro p hp
     simp only [Finset.mem_filter, Finset.mem_product, Finset.mem_image] at hp ⊢
@@ -194,24 +178,24 @@ private theorem diffRepCount_image_equiv {G H : Type u} [AddCommGroup G] [Decida
     exact ⟨⟨⟨p.fst, hp.left.left, rfl⟩, ⟨p.snd, hp.left.right, rfl⟩⟩,
       (hsub p.fst p.snd).mpr hp.right⟩
 
-private theorem diffRepCount_image_add {G : Type u} [AddCommGroup G] [DecidableEq G]
+private theorem diffRep_image_add {G : Type u} [AddCommGroup G] [DecidableEq G]
     (D : Finset G) (a g : G) :
-    diffRepCount (D.image fun x => a + x) g = diffRepCount D g :=
-  diffRepCount_image_equiv D (Equiv.addLeft a) g g fun x y => by
+    Cslib.diffRep (D.image fun x => a + x) g = Cslib.diffRep D g :=
+  diffRep_image_equiv D (Equiv.addLeft a) g g fun x y => by
     change a + x - (a + y) = g ↔ x - y = g
     rw [add_sub_add_left_eq_sub]
 
-private theorem diffRepCount_image_addEquiv {G H : Type u} [AddCommGroup G] [DecidableEq G]
+private theorem diffRep_image_addEquiv {G H : Type u} [AddCommGroup G] [DecidableEq G]
     [AddCommGroup H] [DecidableEq H] (D : Finset G) (σ : G ≃+ H) (g : H) :
-    diffRepCount (D.image σ) g = diffRepCount D (σ.symm g) :=
-  diffRepCount_image_equiv D σ.toEquiv g (σ.symm g) fun x y => by
+    Cslib.diffRep (D.image σ) g = Cslib.diffRep D (σ.symm g) :=
+  diffRep_image_equiv D σ.toEquiv g (σ.symm g) fun x y => by
     change σ x - σ y = g ↔ x - y = σ.symm g
     rw [← map_sub, ← σ.eq_symm_apply]
 
 private theorem card_inter_translate {G : Type u} [AddCommGroup G] [DecidableEq G]
     (D : Finset G) (a b : G) :
-    ((D.image fun x => a + x) ∩ (D.image fun x => b + x)).card = diffRepCount D (b - a) := by
-  unfold diffRepCount
+    ((D.image fun x => a + x) ∩ (D.image fun x => b + x)).card = Cslib.diffRep D (b - a) := by
+  unfold Cslib.diffRep
   refine Finset.card_bij (fun z _ => (z - a, z - b)) ?_ ?_ ?_
   · intro z hz
     simp only [Finset.mem_inter, Finset.mem_image, Finset.mem_filter, Finset.mem_product] at hz ⊢
@@ -295,19 +279,19 @@ private theorem IsAbelianDiffSet.param_eq {G : Type u}
     (hD : IsAbelianDiffSet D k lam) :
     k * (k - 1) = lam * (Fintype.card G - 1) := by
   let v := Fintype.card G
-  have hsum : ∑ g : G, diffRepCount D g = k * k := by
-    rw [sum_diffRepCount, hD.left]
-  have hsplit : ∑ g : G, diffRepCount D g =
-      diffRepCount D 0 + ∑ g ∈ Finset.univ.erase (0 : G), diffRepCount D g := by
+  have hsum : ∑ g : G, Cslib.diffRep D g = k * k := by
+    rw [sum_diffRep, hD.left]
+  have hsplit : ∑ g : G, Cslib.diffRep D g =
+      Cslib.diffRep D 0 + ∑ g ∈ Finset.univ.erase (0 : G), Cslib.diffRep D g := by
     rw [Finset.add_sum_erase _ _ (Finset.mem_univ (0 : G))]
-  have hrest : ∑ g ∈ Finset.univ.erase (0 : G), diffRepCount D g = (v - 1) * lam := by
-    calc ∑ g ∈ Finset.univ.erase (0 : G), diffRepCount D g
+  have hrest : ∑ g ∈ Finset.univ.erase (0 : G), Cslib.diffRep D g = (v - 1) * lam := by
+    calc ∑ g ∈ Finset.univ.erase (0 : G), Cslib.diffRep D g
         = ∑ _g ∈ Finset.univ.erase (0 : G), lam :=
           Finset.sum_congr rfl fun g hg => hD.right g (Finset.mem_erase.mp hg).left
       _ = (Finset.univ.erase (0 : G)).card * lam := by simp
       _ = (v - 1) * lam := by
           rw [Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ]
-  rw [hsplit, diffRepCount_zero, hD.left, hrest] at hsum
+  rw [hsplit, Cslib.diffRep_zero, hD.left, hrest] at hsum
   rcases k with _ | k'
   · simp only [zero_mul, zero_add] at hsum ⊢
     rw [mul_comm]
@@ -319,11 +303,11 @@ private theorem IsAbelianDiffSet.param_eq {G : Type u}
     dsimp only [v] at hsum
     omega
 
-private theorem IsAbelianDiffSet.compl_diffRepCount {G : Type u}
+private theorem IsAbelianDiffSet.compl_diffRep {G : Type u}
     [AddCommGroup G] [Fintype G] [DecidableEq G] {D : Finset G} {k lam : ℕ}
     (hD : IsAbelianDiffSet D k lam) {g : G} (hg : g ≠ 0) :
     2 * k ≤ Fintype.card G + lam ∧
-      diffRepCount (Finset.univ \ D) g = Fintype.card G + lam - 2 * k := by
+      Cslib.diffRep (Finset.univ \ D) g = Fintype.card G + lam - 2 * k := by
   let v := Fintype.card G
   let B : Finset G := D.image fun x => x - g
   have hB_card : B.card = k := by
@@ -340,14 +324,14 @@ private theorem IsAbelianDiffSet.compl_diffRepCount {G : Type u}
     have hEq : D ∩ B = Finset.univ.filter fun y : G => y ∈ D ∧ g + y ∈ D := by
       ext y
       simp only [Finset.mem_inter, Finset.mem_filter, Finset.mem_univ, true_and, hB_mem]
-    rw [hEq, ← diffRepCount_eq_card_filter, hD.right g hg]
+    rw [hEq, ← diffRep_eq_card_filter, hD.right g hg]
   have hunion : (D ∪ B).card + lam = 2 * k := by
     have h := Finset.card_union_add_card_inter D B
     rw [hD.left, hB_card, hinter] at h
     omega
   have hunion_le : (D ∪ B).card ≤ v := by simpa [v] using Finset.card_le_univ (D ∪ B)
-  have hdiff : diffRepCount (Finset.univ \ D) g = (Finset.univ \ (D ∪ B)).card := by
-    rw [diffRepCount_eq_card_filter]
+  have hdiff : Cslib.diffRep (Finset.univ \ D) g = (Finset.univ \ (D ∪ B)).card := by
+    rw [diffRep_eq_card_filter]
     congr 1
     ext y
     simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_sdiff, Finset.mem_union,
@@ -360,8 +344,8 @@ private theorem card_filter_mem_translate_pair {G : Type u}
     [AddCommGroup G] [Fintype G] [DecidableEq G] (D : Finset G) (x y : G) :
     (Finset.univ.filter fun a : G =>
       x ∈ (D.image fun u => a + u) ∧ y ∈ (D.image fun u => a + u)).card =
-      diffRepCount D (x - y) := by
-  unfold diffRepCount
+      Cslib.diffRep D (x - y) := by
+  unfold Cslib.diffRep
   refine Finset.card_bij (fun a _ => (x - a, y - a)) ?_ ?_ ?_
   · intro a ha
     simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_image,
@@ -412,17 +396,17 @@ theorem IsAbelianDiffSet.params_compl_and_design {G : Type u}
   have h2k_of_v : 2 ≤ v → 2 * k ≤ v + lam := fun hv => by
     obtain ⟨g, hg⟩ := Finset.card_pos.mp (by
       rw [Finset.card_erase_of_mem (Finset.mem_univ (0 : G)), Finset.card_univ]; omega)
-    exact (hD.compl_diffRepCount (Finset.mem_erase.mp hg).left).left
+    exact (hD.compl_diffRep (Finset.mem_erase.mp hg).left).left
   have hcompl : IsAbelianDiffSet (Finset.univ \ D) (v - k) (v + lam - 2 * k) :=
     ⟨by rw [Finset.card_sdiff, Finset.inter_univ, Finset.card_univ, hD.left],
-      fun g hg => (hD.compl_diffRepCount hg).right⟩
+      fun g hg => (hD.compl_diffRep hg).right⟩
   have hblock_card : ∀ a : G, (block a).card = k := fun a => by
     rw [Finset.card_image_of_injective _ (add_right_injective a), hD.left]
   have hblock_ds : ∀ a : G, IsAbelianDiffSet (block a) k lam := fun a =>
-    ⟨hblock_card a, fun g hg => by rw [diffRepCount_image_add]; exact hD.right g hg⟩
+    ⟨hblock_card a, fun g hg => by rw [diffRep_image_add]; exact hD.right g hg⟩
   have haut_ds : ∀ σ : G ≃+ G, IsAbelianDiffSet (D.image σ) k lam := fun σ =>
     ⟨by rw [Finset.card_image_of_injective _ σ.injective, hD.left], fun g hg => by
-      rw [diffRepCount_image_addEquiv]
+      rw [diffRep_image_addEquiv]
       exact hD.right (σ.symm g) (fun h0 => hg (by simpa using congrArg σ h0))⟩
   have hinter_blocks : ∀ a b : G, a ≠ b → (block a ∩ block b).card = lam := fun a b hab => by
     rw [card_inter_translate]
@@ -928,7 +912,7 @@ theorem singer_exists_cyclic_diffSet (F : Type u) [Field F] [Fintype F]
     have hsum := Submodule.finrank_sup_add_finrank_inf_eq H Ht
     rw [hsup_top, finrank_top, hL_finrank, hH_finrank, hHt_finrank] at hsum
     omega
-  rw [diffRepCount_eq_card_filter, singer_translate_filter_eq E₀ H hmem_E₀_iff t]
+  rw [diffRep_eq_card_filter, singer_translate_filter_eq E₀ H hmem_E₀_iff t]
   have hres := singer_proj_card hq2 hv_pos E₀ hE₀_card hg hord_g hmem_E₀_iff (H ⊓ Ht) (by omega)
   rw [hinf_finrank, show d - 1 - 1 = d - 2 by omega] at hres
   exact hres
@@ -950,7 +934,7 @@ theorem singer_exists_cyclic_projective_plane (F : Type u) [Field F] [Fintype F]
     (ZMod.ringEquivCongr h2).toAddEquiv
   refine ⟨D.image e, ?_⟩
   refine ⟨by rw [Finset.card_image_of_injective _ e.injective, hD.left], fun g hg => ?_⟩
-  rw [diffRepCount_image_addEquiv D e g]
+  rw [diffRep_image_addEquiv D e g]
   exact hD.right (e.symm g) (fun h0 => hg (by simpa using congrArg e h0))
 
 /-! ### 2. Hall–Bruck (1947/1955) multiplier theorem & non-existence of orders 6, 10, 12, 18 -/
@@ -1247,7 +1231,7 @@ private theorem gConv_gInd_gRev {G : Type u} [AddCommGroup G] [Fintype G] [Decid
 
 private theorem gConv_gInd_gRev_self {G : Type u} [AddCommGroup G] [Fintype G] [DecidableEq G]
     (D : Finset G) (g : G) :
-    gConv (gInd D) (gRev (gInd D)) g = (diffRepCount D g : ℤ) := by
+    gConv (gInd D) (gRev (gInd D)) g = (Cslib.diffRep D g : ℤ) := by
   rw [gConv_gInd_gRev]
   congr 1
   have h0 : D = D.image (fun x => (0 : G) + x) := by simp
@@ -1302,7 +1286,7 @@ private theorem gConv_gInd_gRev_of_diffSet {G : Type u} [AddCommGroup G] [Fintyp
   rw [gConv_gInd_gRev_self]
   by_cases hg : g = 0
   · subst hg
-    rw [diffRepCount_zero, hD.left]
+    rw [Cslib.diffRep_zero, hD.left]
     simp only [gDelta, ↓reduceIte, mul_one]
     omega
   · rw [hD.right g hg]
@@ -1454,83 +1438,111 @@ private theorem exists_eq_sum_of_sum_sq_eq_sq {G : Type u} [Fintype G]
 
 end GroupConv
 
+private theorem isNumericalMultiplier_of_le {G : Type u} [AddCommGroup G] [Fintype G]
+    [DecidableEq G] {D : Finset G} {k lam t : ℕ} (hD : IsAbelianDiffSet D k lam)
+    (hcop : Nat.Coprime t (Fintype.card G)) (hkle : k ≤ lam) :
+    IsNumericalMultiplier D t := by
+  obtain ⟨σ, hσ⟩ := nsmul_addEquiv_of_coprime (G := G) hcop
+  refine ⟨0, ?_⟩
+  by_cases hv1 : Fintype.card G ≤ 1
+  · have : Subsingleton G := Fintype.card_le_one_iff_subsingleton.mp hv1
+    exact Finset.image_congr fun x _ => Subsingleton.elim _ _
+  · have : Nontrivial G := Fintype.one_lt_card_iff_nontrivial.mp (by omega)
+    obtain ⟨g, hg⟩ := exists_ne (0 : G)
+    have hlam_le_k : lam ≤ k := by
+      rw [← hD.right g hg, ← hD.left]
+      exact Cslib.diffRep_le_card D g
+    have hparam := hD.param_eq
+    rw [show lam = k by omega] at hparam
+    rcases Nat.eq_zero_or_pos k with rfl | hkpos
+    · simp [Finset.card_eq_zero.mp hD.left]
+    · have hk_eq_v : k = Fintype.card G := by
+        have hsub : k - 1 = Fintype.card G - 1 := Nat.eq_of_mul_eq_mul_left hkpos hparam
+        omega
+      rw [Finset.eq_univ_of_card D (hD.left.trans hk_eq_v)]
+      ext y
+      simp only [Finset.mem_image, Finset.mem_univ, true_and, zero_add, exists_eq, iff_true]
+      exact ⟨σ.symm y, (hσ _).symm.trans (σ.apply_symm_apply y)⟩
+
 /-- First abelian multiplier theorem [Hall1947], [HallRyser1951], [Bruck1955]: for every abelian
 `(v, k, lam)`-difference set `D ⊆ G` of order `n = k - lam` and every prime `p` with `p ∣ n`,
-`Nat.Coprime p v`, `lam < p`, and `lam < k`, scalar multiplication by `p` is a numerical multiplier
+`Nat.Coprime p v`, and `lam < p`, scalar multiplication by `p` is a numerical multiplier
 of `D`. -/
 theorem hall_bruck_abelian_multiplier {G : Type u} [AddCommGroup G] [Fintype G] [DecidableEq G]
     {D : Finset G} {k lam p : ℕ} (hD : IsAbelianDiffSet D k lam)
     (hp : p.Prime) (hdvd : p ∣ k - lam) (hcop : Nat.Coprime p (Fintype.card G))
-    (hlp : lam < p) (hlk : lam < k) :
+    (hlp : lam < p) :
     IsNumericalMultiplier D p := by
-  let v := Fintype.card G
-  let n : ℕ := k - lam
-  have hparam : k * (k - 1) = lam * (v - 1) := hD.param_eq
-  have hk_sq : (k : ℤ) ^ 2 - (lam : ℤ) * (v : ℤ) = (n : ℤ) := by
-    have hv_pos : 1 ≤ v := Fintype.card_pos_iff.mpr ⟨0⟩
-    have h1 : k * (k - 1) + k = k * k := by
-      rcases k with _ | k'
-      · omega
-      · simp only [Nat.add_sub_cancel]; ring
-    have h2 : lam * (v - 1) + lam = lam * v := by
-      rw [Nat.mul_sub_one]
-      have : lam ≤ lam * v := Nat.le_mul_of_pos_right lam hv_pos
-      omega
-    have hz : (k : ℤ) * (k : ℤ) + (lam : ℤ) = (k : ℤ) + (lam : ℤ) * (v : ℤ) := by
-      exact_mod_cast (by omega : k * k + lam = k + lam * v)
-    have hn_z : (n : ℤ) = (k : ℤ) - (lam : ℤ) := by omega
-    linarith
-  obtain ⟨σ, hσ⟩ := nsmul_addEquiv_of_coprime (G := G) hcop
-  let pD : Finset G := D.image fun x => p • x
-  have hpD_ds : IsAbelianDiffSet pD k lam := by
-    rw [show pD = D.image σ from Finset.image_congr fun x _ => (hσ x).symm]
-    exact (hD.params_compl_and_design).right.right.right.right.left σ
-  let f : G → ℤ := gInd D
-  let fp : G → ℤ := gInd pD
-  have hsum_f : ∑ y : G, f y = (k : ℤ) := by simp [f, gInd, hD.left]
-  have hsum_fp : ∑ y : G, fp y = (k : ℤ) := by simp [fp, gInd, hpD_ds.left]
-  let S : G → ℤ := fun g => gConv fp (gRev f) g - (lam : ℤ)
-  have hS_nonneg : ∀ g : G, 0 ≤ S g := fun g => by
-    have hnonneg : (0 : ℤ) ≤ gConv fp (gRev f) g := by
-      rw [gConv_gInd_gRev]
-      exact Nat.cast_nonneg _
-    have hinj : Set.InjOn (fun x : G => p • x) (D : Set G) := fun x _ y _ h =>
-      σ.injective (by simpa [hσ] using h)
-    rcases hall_bruck_S_dvd_prime hD hp hdvd hlk hinj g with ⟨q, hq⟩
-    have hq' : S g = (p : ℤ) * q := hq
-    have hlt : -(p : ℤ) < S g := by dsimp only [S]; omega
-    rw [hq'] at hlt ⊢
-    exact mul_nonneg (Int.natCast_nonneg p) (by nlinarith [hp.pos])
-  have hS_sum : ∑ g : G, S g = (n : ℤ) := by
-    have hsum_f_rev : ∑ y : G, gRev f y = (k : ℤ) :=
-      (Fintype.sum_equiv (Equiv.neg G) _ _ fun _ => rfl).trans hsum_f
-    have h1 : ∑ g : G, gConv fp (gRev f) g = (k : ℤ) ^ 2 := by
-      have h2 := congrFun (gConv_const_right (gConv fp (gRev f)) 1) 0
-      rw [gConv_assoc, gConv_const_right, hsum_f_rev, gConv_const_right, hsum_fp] at h2
-      simpa [sq] using h2.symm
-    calc ∑ g : G, S g = (∑ g : G, gConv fp (gRev f) g) - ∑ _g : G, (lam : ℤ) := by
-            simp [S, Finset.sum_sub_distrib]
-      _ = (k : ℤ) ^ 2 - (v : ℤ) * (lam : ℤ) := by
-            rw [h1, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
-      _ = (n : ℤ) := by linarith [hk_sq]
-  have hS_sq_sum : ∑ g : G, S g ^ 2 = (n : ℤ) ^ 2 := by
-    have h0 := congrFun (hall_bruck_S_conv_rev hk_sq hsum_f hsum_fp
-      (gConv_gInd_gRev_of_diffSet hD hlk.le) (gConv_gInd_gRev_of_diffSet hpD_ds hlk.le)) 0
-    simp only [gConv, gRev, zero_sub, neg_neg, gDelta, ↓reduceIte, mul_one] at h0
-    change ∑ g : G, S g * S g = (n : ℤ) ^ 2 at h0
-    simpa [sq] using h0
-  obtain ⟨a, hSa⟩ := exists_eq_sum_of_sum_sq_eq_sq S (by omega : (0 : ℤ) < (n : ℤ))
-    hS_nonneg hS_sum hS_sq_sum
-  have hinter_card : (pD ∩ D.image fun x => a + x).card = k := by
-    have h1 : gConv fp (gRev f) a = (k : ℤ) := by dsimp only [S] at hSa; omega
-    rw [gConv_gInd_gRev] at h1
-    exact_mod_cast h1
-  have heq_inter : pD ∩ (D.image fun x => a + x) = pD :=
-    Finset.eq_of_subset_of_card_le Finset.inter_subset_left (by rw [hinter_card, hpD_ds.left])
-  have hsub : pD ⊆ D.image fun x => a + x := heq_inter ▸ Finset.inter_subset_right
-  have hcard_trans : (D.image fun x => a + x).card = k := by
-    rw [Finset.card_image_of_injective _ (add_right_injective a), hD.left]
-  exact ⟨a, Finset.eq_of_subset_of_card_le hsub (by rw [hcard_trans, hpD_ds.left])⟩
+  by_cases hlk : lam < k
+  · let v := Fintype.card G
+    let n : ℕ := k - lam
+    have hparam : k * (k - 1) = lam * (v - 1) := hD.param_eq
+    have hk_sq : (k : ℤ) ^ 2 - (lam : ℤ) * (v : ℤ) = (n : ℤ) := by
+      have hv_pos : 1 ≤ v := Fintype.card_pos_iff.mpr ⟨0⟩
+      have h1 : k * (k - 1) + k = k * k := by
+        rcases k with _ | k'
+        · omega
+        · simp only [Nat.add_sub_cancel]; ring
+      have h2 : lam * (v - 1) + lam = lam * v := by
+        rw [Nat.mul_sub_one]
+        have : lam ≤ lam * v := Nat.le_mul_of_pos_right lam hv_pos
+        omega
+      have hz : (k : ℤ) * (k : ℤ) + (lam : ℤ) = (k : ℤ) + (lam : ℤ) * (v : ℤ) := by
+        exact_mod_cast (by omega : k * k + lam = k + lam * v)
+      have hn_z : (n : ℤ) = (k : ℤ) - (lam : ℤ) := by omega
+      linarith
+    obtain ⟨σ, hσ⟩ := nsmul_addEquiv_of_coprime (G := G) hcop
+    let pD : Finset G := D.image fun x => p • x
+    have hpD_ds : IsAbelianDiffSet pD k lam := by
+      rw [show pD = D.image σ from Finset.image_congr fun x _ => (hσ x).symm]
+      exact (hD.params_compl_and_design).right.right.right.right.left σ
+    let f : G → ℤ := gInd D
+    let fp : G → ℤ := gInd pD
+    have hsum_f : ∑ y : G, f y = (k : ℤ) := by simp [f, gInd, hD.left]
+    have hsum_fp : ∑ y : G, fp y = (k : ℤ) := by simp [fp, gInd, hpD_ds.left]
+    let S : G → ℤ := fun g => gConv fp (gRev f) g - (lam : ℤ)
+    have hS_nonneg : ∀ g : G, 0 ≤ S g := fun g => by
+      have hnonneg : (0 : ℤ) ≤ gConv fp (gRev f) g := by
+        rw [gConv_gInd_gRev]
+        exact Nat.cast_nonneg _
+      have hinj : Set.InjOn (fun x : G => p • x) (D : Set G) := fun x _ y _ h =>
+        σ.injective (by simpa [hσ] using h)
+      rcases hall_bruck_S_dvd_prime hD hp hdvd hlk hinj g with ⟨q, hq⟩
+      have hq' : S g = (p : ℤ) * q := hq
+      have hlt : -(p : ℤ) < S g := by dsimp only [S]; omega
+      rw [hq'] at hlt ⊢
+      exact mul_nonneg (Int.natCast_nonneg p) (by nlinarith [hp.pos])
+    have hS_sum : ∑ g : G, S g = (n : ℤ) := by
+      have hsum_f_rev : ∑ y : G, gRev f y = (k : ℤ) :=
+        (Fintype.sum_equiv (Equiv.neg G) _ _ fun _ => rfl).trans hsum_f
+      have h1 : ∑ g : G, gConv fp (gRev f) g = (k : ℤ) ^ 2 := by
+        have h2 := congrFun (gConv_const_right (gConv fp (gRev f)) 1) 0
+        rw [gConv_assoc, gConv_const_right, hsum_f_rev, gConv_const_right, hsum_fp] at h2
+        simpa [sq] using h2.symm
+      calc ∑ g : G, S g = (∑ g : G, gConv fp (gRev f) g) - ∑ _g : G, (lam : ℤ) := by
+              simp [S, Finset.sum_sub_distrib]
+        _ = (k : ℤ) ^ 2 - (v : ℤ) * (lam : ℤ) := by
+              rw [h1, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+        _ = (n : ℤ) := by linarith [hk_sq]
+    have hS_sq_sum : ∑ g : G, S g ^ 2 = (n : ℤ) ^ 2 := by
+      have h0 := congrFun (hall_bruck_S_conv_rev hk_sq hsum_f hsum_fp
+        (gConv_gInd_gRev_of_diffSet hD hlk.le) (gConv_gInd_gRev_of_diffSet hpD_ds hlk.le)) 0
+      simp only [gConv, gRev, zero_sub, neg_neg, gDelta, ↓reduceIte, mul_one] at h0
+      change ∑ g : G, S g * S g = (n : ℤ) ^ 2 at h0
+      simpa [sq] using h0
+    obtain ⟨a, hSa⟩ := exists_eq_sum_of_sum_sq_eq_sq S (by omega : (0 : ℤ) < (n : ℤ))
+      hS_nonneg hS_sum hS_sq_sum
+    have hinter_card : (pD ∩ D.image fun x => a + x).card = k := by
+      have h1 : gConv fp (gRev f) a = (k : ℤ) := by dsimp only [S] at hSa; omega
+      rw [gConv_gInd_gRev] at h1
+      exact_mod_cast h1
+    have heq_inter : pD ∩ (D.image fun x => a + x) = pD :=
+      Finset.eq_of_subset_of_card_le Finset.inter_subset_left (by rw [hinter_card, hpD_ds.left])
+    have hsub : pD ⊆ D.image fun x => a + x := heq_inter ▸ Finset.inter_subset_right
+    have hcard_trans : (D.image fun x => a + x).card = k := by
+      rw [Finset.card_image_of_injective _ (add_right_injective a), hD.left]
+    exact ⟨a, Finset.eq_of_subset_of_card_le hsub (by rw [hcard_trans, hpD_ds.left])⟩
+  · exact isNumericalMultiplier_of_le hD hcop (Nat.le_of_not_lt hlk)
 
 /-- Universal zero-sum multiplier-fixed translate: whenever `Nat.Coprime k (Fintype.card G)`, every
 abelian `(v, k, lam)`-difference set `D ⊆ G` admits a translate `D₀` simultaneously fixed
@@ -1594,13 +1606,28 @@ theorem exists_translate_fixed_by_all_multipliers {G : Type u}
   rfl
 
 /-- M. Hall Jr.'s (1947) planar multiplier theorem: for every abelian projective-plane
-`(n^2 + n + 1, n + 1, 1)`-difference set (`n ≥ 2`), there exists a translate `D₀` simultaneously
+`(n^2 + n + 1, n + 1, 1)`-difference set, there exists a translate `D₀` simultaneously
 fixed by `x ↦ p • x` for EVERY prime divisor `p` of `n`. -/
 theorem hall_planar_diffSet_fixed_by_prime_divisors {G : Type u}
-    [AddCommGroup G] [Fintype G] [DecidableEq G] {D : Finset G} {n : ℕ}
-    (hn : 2 ≤ n) (hv : Fintype.card G = n ^ 2 + n + 1) (hD : IsAbelianDiffSet D (n + 1) 1) :
+    [AddCommGroup G] [DecidableEq G] {D : Finset G} {n : ℕ}
+    (hD : IsAbelianDiffSet D (n + 1) 1) :
     ∃ D₀ : Finset G, IsAbelianDiffSet D₀ (n + 1) 1 ∧
       ∀ p : ℕ, p.Prime → p ∣ n → (D₀.image fun x => p • x) = D₀ := by
+  let allG : Finset G := insert 0 ((D ×ˢ D).image fun p => p.1 - p.2)
+  have hcomplete : ∀ g : G, g ∈ allG := fun g => by
+    by_cases hg : g = 0
+    · exact hg ▸ Finset.mem_insert_self 0 _
+    · have hpos : 0 < Cslib.diffRep D g := by rw [hD.right g hg]; omega
+      obtain ⟨p, hp⟩ := Finset.card_pos.mp hpos
+      exact Finset.mem_insert_of_mem
+        (Finset.mem_image.mpr ⟨p, (Finset.mem_filter.mp hp).1, (Finset.mem_filter.mp hp).2⟩)
+  let _ : Fintype G := ⟨allG, hcomplete⟩
+  have hv : Fintype.card G = n ^ 2 + n + 1 := by
+    have hparam := hD.param_eq
+    have hv_pos : 1 ≤ Fintype.card G := Fintype.card_pos_iff.mpr ⟨0⟩
+    have hmul : (n + 1) * n = n ^ 2 + n := by ring
+    simp only [Nat.add_sub_cancel, one_mul] at hparam
+    omega
   have hkv : Nat.Coprime (n + 1) (Fintype.card G) := by
     rw [hv]
     have hid : n ^ 2 + n + 1 = (n + 1) * n + 1 := by ring
@@ -1616,7 +1643,7 @@ theorem hall_planar_diffSet_fixed_by_prime_divisors {G : Type u}
     rw [hid, Nat.coprime_mul_left_add_right]
     exact Nat.coprime_one_right _
   have hmult : IsNumericalMultiplier D p :=
-    hall_bruck_abelian_multiplier hD hp (by simpa using hpn) hcop_p hp.one_lt (by omega)
+    hall_bruck_abelian_multiplier hD hp (by simpa using hpn) hcop_p hp.one_lt
   exact hfix p hmult
 
 private theorem card_zmod_filter_dvd {v q m : ℕ} [NeZero v] (hq_mul : q * m = v) (hq_pos : 0 < q) :
@@ -1689,14 +1716,13 @@ private theorem dvd_val_of_pow_two_orbit_subset {v m n : ℕ} [NeZero v]
   exact hq_dvd_vg.trans hvg_x
 
 private theorem not_exists_planar_zmod_of_gcd_bound {n v m : ℕ} [NeZero v]
-    (hn : 2 ≤ n) (hv : v = n ^ 2 + n + 1) (h2n : 2 ∣ n)
+    (hv : v = n ^ 2 + n + 1) (h2n : 2 ∣ n)
     (hm_dvd : m ∣ v) (hm_lt : m < n + 1)
     (hgcd : ∀ d ∈ Finset.Icc 1 (n + 1), Nat.gcd (2 ^ d - 1) v ∣ m) :
     ¬ ∃ D : Finset (ZMod v), IsAbelianDiffSet D (n + 1) 1 := by
   have hv_pos : 0 < v := Nat.pos_of_ne_zero (NeZero.ne v)
   rintro ⟨D, hD⟩
-  obtain ⟨D₀, hD₀_ds, hfix⟩ := hall_planar_diffSet_fixed_by_prime_divisors hn
-    (by rw [ZMod.card, hv]) hD
+  obtain ⟨D₀, hD₀_ds, hfix⟩ := hall_planar_diffSet_fixed_by_prime_divisors hD
   have hfix2 : D₀.image (fun x : ZMod v => (2 : ℕ) • x) = D₀ := hfix 2 Nat.prime_two h2n
   have hpow_mem : ∀ x ∈ D₀, ∀ i : ℕ, (2 : ZMod v) ^ i * x ∈ D₀ := fun x hx i => by
     induction i with
@@ -1733,13 +1759,13 @@ theorem not_exists_cyclic_projective_plane_orders_6_10_12_18 :
     (¬ ∃ D : Finset (ZMod 343), IsAbelianDiffSet D 19 1) := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · exact not_exists_planar_zmod_of_gcd_bound (n := 6) (v := 43) (m := 1)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
   · exact not_exists_planar_zmod_of_gcd_bound (n := 10) (v := 111) (m := 3)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
   · exact not_exists_planar_zmod_of_gcd_bound (n := 12) (v := 157) (m := 1)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
   · exact not_exists_planar_zmod_of_gcd_bound (n := 18) (v := 343) (m := 7)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
 
 /-! ### 3. Lovász (1977) & Frankl (1982) all-field exterior-algebra skew subspace Bollobás -/
 
@@ -2033,23 +2059,6 @@ private theorem lovasz_fin_exact {K : Type u} [Field K] {ι : Type*} [Fintype ι
     _ = (a + b).choose b := by simp [M, t]
     _ = (a + b).choose a := Nat.choose_symm_add.symm
 
-private theorem card_fin_filter_range {n lo len : ℕ} (hle : lo + len ≤ n) :
-    (Finset.univ.filter fun k : Fin n => lo ≤ k.val ∧ k.val < lo + len).card = len := by
-  have hlen : (Finset.univ : Finset (Fin len)).card = len := by simp
-  rw [← hlen]
-  symm
-  refine Finset.card_bij (fun k _ => ⟨lo + k.val, by have := k.isLt; omega⟩) ?_ ?_ ?_
-  · intro k _
-    simp only [Finset.mem_filter, Finset.mem_univ, true_and]
-    have := k.isLt
-    omega
-  · intro k₁ _ k₂ _ h
-    have hval : lo + k₁.val = lo + k₂.val := congrArg (fun x : Fin n => x.val) h
-    exact Fin.ext (by omega)
-  · intro k hk
-    simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hk
-    exact ⟨⟨k.val - lo, by omega⟩, Finset.mem_univ _, Fin.ext (by dsimp only; omega)⟩
-
 private theorem lovasz_pad_to_exact_dims {K : Type u} [Field K] {V : Type v}
     [AddCommGroup V] [Module K V] {ι : Type*} [LinearOrder ι] {a b : ℕ}
     (U W : ι → Submodule K V)
@@ -2101,8 +2110,8 @@ private theorem lovasz_pad_to_exact_dims {K : Type u} [Field K] {V : Type v}
     have := finite_coordSubspace K (padU i)
     have := finite_coordSubspace K (padW i)
     exact ⟨Submodule.finite_sup _ _, Submodule.finite_sup _ _⟩
-  · exact ⟨hrank_pad (U i) (padU i) a (hUfin i) (hUa i) (card_fin_filter_range (by omega)),
-      hrank_pad (W i) (padW i) b (hWfin i) (hWb i) (card_fin_filter_range (by omega))⟩
+  · exact ⟨hrank_pad (U i) (padU i) a (hUfin i) (hUa i) (Fin.card_filter_le_val_lt (by omega)),
+      hrank_pad (W i) (padW i) b (hWfin i) (hWb i) (Fin.card_filter_le_val_lt (by omega))⟩
   · rw [Submodule.eq_bot_iff]
     rintro ⟨v, w⟩ ⟨hU, hW⟩
     obtain ⟨hU1, hU2⟩ := (hmem_pad (U i) (padU i) (v, w)).mp hU

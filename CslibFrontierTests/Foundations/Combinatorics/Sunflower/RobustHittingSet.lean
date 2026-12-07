@@ -7,7 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-public import CslibFrontier.Foundations.Combinatorics.Sunflower.RobustHittingSet
+import CslibFrontier.Foundations.Combinatorics.Sunflower.RobustHittingSet
 import Mathlib.Tactic.NormNum
 
 /-!
@@ -27,7 +27,7 @@ client (`import`, never `import all`):
 4. Symbolic non-vacuity witnesses for both spread-lemma bridges (`Fin 20` and `Fin 512`).
 -/
 
-public section
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.Foundations.Combinatorics.Sunflower.RobustHittingSet
 
@@ -127,7 +127,7 @@ private theorem ratBernProb_eq_sum_card {n : ℕ} (p : ℚ) (U : Finset (Finset 
     exact hne ((Finset.mem_filter.mp h₁).2.symm.trans (Finset.mem_filter.mp h₂).2)
 
 /-- Exact rational Bernoulli hitting-set polynomial on the `2`-subsets of `Fin 4`. -/
-theorem ratBernProb_F4_eval (p : ℚ) :
+private theorem ratBernProb_F4_eval (p : ℚ) :
     SetFamily.ratBernProb p (Finset.univ.filter (IsHittingSet (Finset.univ.powersetCard 2 :
         Finset (Finset (Fin 4))))) = 4 * p ^ 3 * (1 - p) + p ^ 4 := by
   rw [ratBernProb_eq_sum_card]
@@ -146,7 +146,7 @@ theorem ratBernProb_F4_eval (p : ℚ) :
   norm_num
 
 /-- Exact rational Bernoulli hitting-set polynomial on the `{0}`-link of `3`-subsets of `Fin 5`. -/
-theorem ratBernProb_F5_eval (p : ℚ) :
+private theorem ratBernProb_F5_eval (p : ℚ) :
     SetFamily.ratBernProb p (Finset.univ.filter (IsHittingSet (sunflowerLink
         ((Finset.univ.powersetCard 3).filter fun S : Finset (Fin 5) => {0} ⊆ S) {0}))) =
       4 * p ^ 3 * (1 - p) ^ 2 + 5 * p ^ 4 * (1 - p) + p ^ 5 := by

@@ -20,7 +20,7 @@ open Cslib.Combinatorics.SingerAndSubspaceExtremal
 
 /-! ### 1. Concrete difference sets, Paley (1933), and Singer (1938) witnesses -/
 
-example : diffRepCount ({1, 2, 4} : Finset (ZMod 7)) 0 = 3 := by decide
+example : Cslib.diffRep ({1, 2, 4} : Finset (ZMod 7)) 0 = 3 := by decide
 
 example : IsAbelianDiffSet ({1, 2, 4} : Finset (ZMod 7)) 3 1 := by
   refine ⟨by decide, fun g hg => ?_⟩
@@ -137,13 +137,13 @@ example : ∃ D : Finset (ZMod 21), IsAbelianDiffSet D 5 1 := by
 example : IsNumericalMultiplier ({1, 2, 4} : Finset (ZMod 7)) 2 := by
   have hD : IsAbelianDiffSet ({1, 2, 4} : Finset (ZMod 7)) 3 1 :=
     ⟨by decide, fun g hg => by revert g hg; decide⟩
-  exact hall_bruck_abelian_multiplier hD (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact hall_bruck_abelian_multiplier hD (by decide) (by decide) (by decide) (by decide)
 
 -- Non-planar (λ = 2 ≥ 2) Hall–Bruck multiplier witness: Paley (11, 5, 2) with prime p = 3.
 example : IsNumericalMultiplier (paleyQRSet 11) 3 := by
   have hD : IsAbelianDiffSet (paleyQRSet 11) 5 2 :=
     paley_qr_isAbelianDiffSet 11 (by decide) (by decide)
-  exact hall_bruck_abelian_multiplier hD (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact hall_bruck_abelian_multiplier hD (by decide) (by decide) (by decide) (by decide)
 
 example : ∃ c : ZMod 7,
     let D₀ := ({0, 1, 3} : Finset (ZMod 7)).image fun x => c + x
@@ -158,7 +158,7 @@ example : ∃ D₀ : Finset (ZMod 7), IsAbelianDiffSet D₀ 3 1 ∧
     ∀ p : ℕ, p.Prime → p ∣ 2 → (D₀.image fun x => p • x) = D₀ := by
   have hD : IsAbelianDiffSet ({0, 1, 3} : Finset (ZMod 7)) 3 1 :=
     ⟨by decide, fun g hg => by revert g hg; decide⟩
-  exact hall_planar_diffSet_fixed_by_prime_divisors (n := 2) (by decide) (by decide) hD
+  exact hall_planar_diffSet_fixed_by_prime_divisors (n := 2) hD
 
 example : ¬ ∃ D : Finset (ZMod 43), IsAbelianDiffSet D 7 1 :=
   not_exists_cyclic_projective_plane_orders_6_10_12_18.left

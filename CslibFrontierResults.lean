@@ -59,6 +59,7 @@ import CslibFrontierResults.Entries.SubspaceRankEntropy
 import CslibFrontierResults.Entries.LinearMinimumSpanningForest
 import CslibFrontierResults.Entries.BoundedSimultaneousMessages
 import CslibFrontierResults.Entries.HadamardRigidity
+import CslibFrontierResults.Entries.BruckRyserChowlaAndDeBruijnErdos
 import CslibFrontierResults.Entries.ODonnellLargeCoefficient
 import CslibFrontierResults.Entries.HasseBound
 import CslibFrontierResults.Entries.BallCubeSlicing
@@ -146,6 +147,7 @@ import CslibFrontierResults.Entries.ODonnellTribes
 import CslibFrontierResults.Entries.NonCooperativeComputation
 import CslibFrontierResults.Entries.DigitalGoodsBoundsCEPE
 import CslibFrontierResults.Entries.ParityPTF
+import CslibFrontierResults.Entries.RaoRobustSunflower
 import CslibFrontierResults.Entries.CountingContainments
 import CslibFrontierResults.Entries.NNFDeterministicPartition
 import CslibFrontierResults.Entries.FGLSS
@@ -234,6 +236,7 @@ import CslibFrontierResults.Entries.MarkovChainConductance
 import CslibFrontierResults.Entries.DHKEM
 import CslibFrontierResults.Entries.ACC0Simulation
 import CslibFrontierResults.Entries.KleeneTree
+import CslibFrontierResults.Entries.SingerDifferenceSetsMultiplierAndBollobasSubspace
 import CslibFrontierResults.Entries.PerfectHashGraphCovering
 import CslibFrontierResults.Entries.SecondSmallest
 import CslibFrontierResults.Entries.KellyMarketClearing
@@ -298,6 +301,7 @@ import CslibFrontierResults.Entries.CuttingPlanesCliqueColoring
 import CslibFrontierResults.Entries.MillerRabin
 import CslibFrontierResults.Entries.VinodchandranPP
 import CslibFrontierResults.Entries.DDNNFNegation
+import CslibFrontierResults.Entries.WreathLowerBound
 import CslibFrontierResults.Entries.SetFamily
 import CslibFrontierResults.Entries.MatrixRigidity
 import CslibFrontierResults.Entries.BoppanaPippengerFischer

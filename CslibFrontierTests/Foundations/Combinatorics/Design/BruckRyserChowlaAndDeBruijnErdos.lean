@@ -48,7 +48,7 @@ example :
   have hD : IsProjectivePlaneDesign (pg2Inc (ZMod 2)) 2 := by
     simpa [ZMod.card] using hpg.left
   refine ⟨hD, ?_⟩
-  have hdet := hD.det_designIncMatrix_sq (by decide) (by decide) (by decide)
+  have hdet := hD.det_designIncMatrix_sq (by decide) (by decide)
   simpa using hdet
 
 /-- Concrete Paley `(3, 1, 0)` and `(7, 3, 1)` Hadamard designs and `4 × 4` / `8 × 8` Type-I
@@ -120,7 +120,7 @@ example :
       pg2Inc (ZMod 2) pb.fst pb.snd = true).card := by decide
   refine ⟨⟨hreim.left, (hreim.right ⟨by decide, hEpos⟩).mpr ⟨2, le_rfl, rfl, hD⟩⟩, ?_, ?_⟩
   · simpa using bruck_ryser_chowla_odd hD (by decide) ⟨3, rfl⟩
-  · exact bruck_ryser_projective_plane (by decide) hD (Or.inr rfl)
+  · exact bruck_ryser_projective_plane hD (Or.inr rfl)
 
 /-- Concrete Majumdar nonuniform Fisher witness on `3` pairwise `1`-intersecting subsets of `Fin 3`,
 and non-symmetric `(4, 6, 3, 2, 1)` `K₄` BIBD witness for Fisher's inequality `4 ≤ 6`. -/
@@ -129,7 +129,7 @@ example :
     (4 * 3 = 6 * 2 ∧ 3 * (2 - 1) = 1 * (4 - 1) ∧ 4 ≤ 6) := by
   let A : Fin 3 → Finset (Fin 3) := ![{0, 1}, {0, 2}, {1, 2}]
   have hmaj : Fintype.card (Fin 3) ≤ Fintype.card (Fin 3) :=
-    majumdar_card_le_of_card_inter_eq A (lam := 1) le_rfl
+    majumdar_card_le_of_card_inter_eq A (lam := 1)
       (by intro i j h; fin_cases i <;> fin_cases j <;> first | rfl | exact absurd h (by decide))
       (by intro i; fin_cases i <;> decide)
       (by intro i j h; fin_cases i <;> fin_cases j <;> first | exact absurd rfl h | decide)

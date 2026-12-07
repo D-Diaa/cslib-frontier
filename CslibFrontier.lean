@@ -8161,6 +8161,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.MajorityNonlinear
 public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.ParityTime
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Host.ExecuteAt
 public import CslibFrontier.Algorithms.PlantedClique.PowerSearch
+public import CslibFrontier.Foundations.Combinatorics.Additive.DiffRep
 public import CslibFrontier.Computability.Complexity.Problems.Graph.OrthogonalDrawing.PolygonalGerms
 public import CslibFrontier.Computability.Complexity.Classes.Time.TwoPow
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Memory

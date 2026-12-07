@@ -73,7 +73,7 @@ over `ℕ`, `ℤ`, `ℚ`, and finite fields `F` (strictly without `Real`):
    Quotient-free `pg2Inc F` over every finite field `F` (`isProjectivePlaneDesign_pg2Inc`),
    pure-`ℕ` Reiman inequality with exact projective-plane equality characterization
    (`reiman_sq_card_inc_le_and_eq_iff`), and Paley `(p, (p - 1)/2, (p - 3)/4)` symmetric designs
-   and Type-I Hadamard matrices for all primes `p ≥ 7` with `p % 4 = 3`
+   and Type-I Hadamard matrices for all primes `p` with `p % 4 = 3`
    (`isSymmetricDesign_paleyDesignInc`).
 4. **Fisher (1940), Majumdar (1953) nonuniform Fisher, and de Bruijn–Erdős (1948):**
    Majumdar's nonuniform Fisher inequality (`majumdar_card_le_of_card_inter_eq`), Fisher's BIBD
@@ -449,14 +449,10 @@ private theorem ryser_rowSum_and_gram {B : Type u} [Fintype B] [DecidableEq B]
 
 end MatrixHelpers
 
-/-- **Ryser's Duality & Parameter Law:** for `1 ≤ v`, `1 ≤ lam`, and `lam < k`, block regularity
-plus constant block intersection force `k * (k - 1) = lam * (v - 1)`, `k < v`, and the full dual
-symmetric design. -/
-theorem IsSymmetricDesign.mul_pred_and_dual {P B : Type u} [Fintype P] [Fintype B]
+private theorem IsSymmetricDesign.param_and_dual {P B : Type u} [Fintype P] [Fintype B]
     {inc : P → B → Bool} {v k lam : ℕ} (hD : IsSymmetricDesign inc v k lam)
-    (hv : 1 ≤ v) (hlam : 1 ≤ lam) (hlt : lam < k) :
-    k * (k - 1) = lam * (v - 1) ∧ k < v ∧
-      IsSymmetricDesign (fun b p => inc p b) v k lam := by
+    (hv : 1 ≤ v) (hlt : lam < k) :
+    k * (k - 1) = lam * (v - 1) ∧ IsSymmetricDesign (fun b p => inc p b) v k lam := by
   classical
   let e : P ≃ B := Fintype.equivOfCardEq (hD.card_points.trans hD.card_blocks.symm)
   let A : Matrix B B ℚ := (designIncMatrix ℚ inc).submatrix e.symm id
@@ -492,16 +488,7 @@ theorem IsSymmetricDesign.mul_pred_and_dual {P B : Type u} [Fintype P] [Fintype 
       rw [hk1, hv1]
       exact hZ
     exact Nat.cast_injective hQ
-  have hkv : k < v := by
-    rcases Nat.eq_or_lt_of_le hv with rfl | hv2
-    · rw [Nat.sub_self, mul_zero] at hparam
-      have : 0 < k * (k - 1) := Nat.mul_pos (by omega) (by omega)
-      omega
-    · have hlt_mul : lam * (v - 1) < k * (v - 1) := Nat.mul_lt_mul_of_pos_right hlt (by omega)
-      rw [← hparam] at hlt_mul
-      have : k - 1 < v - 1 := Nat.lt_of_mul_lt_mul_left hlt_mul
-      omega
-  refine ⟨hparam, hkv, ⟨hD.card_blocks, hD.card_points, ?_, ?_⟩⟩
+  refine ⟨hparam, ⟨hD.card_blocks, hD.card_points, ?_, ?_⟩⟩
   · intro p
     have heq := congrArg (fun M : Matrix B B ℚ => M (e p) (e p)) hAAt
     simp only [Matrix.mul_apply, Matrix.transpose_apply, A, Matrix.submatrix_apply, id_eq,
@@ -520,14 +507,34 @@ theorem IsSymmetricDesign.mul_pred_and_dual {P B : Type u} [Fintype P] [Fintype 
     rw [sum_inc_mul_inc (fun b => inc p₁ b) (fun b => inc p₂ b)] at heq
     exact Nat.cast_injective heq
 
+/-- **Ryser's Duality & Parameter Law:** for `1 ≤ v`, `1 ≤ lam`, and `lam < k`, block regularity
+plus constant block intersection force `k * (k - 1) = lam * (v - 1)`, `k < v`, and the full dual
+symmetric design. -/
+theorem IsSymmetricDesign.mul_pred_and_dual {P B : Type u} [Fintype P] [Fintype B]
+    {inc : P → B → Bool} {v k lam : ℕ} (hD : IsSymmetricDesign inc v k lam)
+    (hv : 1 ≤ v) (hlam : 1 ≤ lam) (hlt : lam < k) :
+    k * (k - 1) = lam * (v - 1) ∧ k < v ∧
+      IsSymmetricDesign (fun b p => inc p b) v k lam := by
+  obtain ⟨hparam, hdual⟩ := hD.param_and_dual hv hlt
+  have hkv : k < v := by
+    rcases Nat.eq_or_lt_of_le hv with rfl | hv2
+    · rw [Nat.sub_self, mul_zero] at hparam
+      have : 0 < k * (k - 1) := Nat.mul_pos (by omega) (by omega)
+      omega
+    · have hlt_mul : lam * (v - 1) < k * (v - 1) := Nat.mul_lt_mul_of_pos_right hlt (by omega)
+      rw [← hparam] at hlt_mul
+      have : k - 1 < v - 1 := Nat.lt_of_mul_lt_mul_left hlt_mul
+      omega
+  exact ⟨hparam, hkv, hdual⟩
+
 /-- **Exact Gram Incidence Determinant Law:** `(A * Aᵀ).det = k² * (k - lam)^(v - 1)` for arbitrary
 finite point and block index types `P, B`. -/
 theorem IsSymmetricDesign.det_designIncMatrix_mul_transpose {P B : Type u} [Fintype P] [Fintype B]
     [DecidableEq P] {inc : P → B → Bool} {v k lam : ℕ}
-    (hD : IsSymmetricDesign inc v k lam) (hv : 1 ≤ v) (hlam : 1 ≤ lam) (hlt : lam < k) :
+    (hD : IsSymmetricDesign inc v k lam) (hv : 1 ≤ v) (hlt : lam < k) :
     (designIncMatrix ℤ inc * (designIncMatrix ℤ inc).transpose).det =
       (k : ℤ) ^ 2 * ((k : ℤ) - (lam : ℤ)) ^ (v - 1) := by
-  obtain ⟨hparam, _, hdual⟩ := hD.mul_pred_and_dual hv hlam hlt
+  obtain ⟨hparam, hdual⟩ := hD.param_and_dual hv hlt
   have hAAt : designIncMatrix ℤ inc * (designIncMatrix ℤ inc).transpose =
       ((k : ℤ) - (lam : ℤ)) • (1 : Matrix P P ℤ) + (lam : ℤ) • allOnes P ℤ := by
     have h0 := designIncMatrix_transpose_mul (R := ℤ) hdual
@@ -547,20 +554,19 @@ theorem IsSymmetricDesign.det_designIncMatrix_mul_transpose {P B : Type u} [Fint
 /-- **Square Incidence Determinant Law:** `(det A)² = k² * (k - lam)^(v - 1)` when `P = B`. -/
 theorem IsSymmetricDesign.det_designIncMatrix_sq {P : Type u} [Fintype P] [DecidableEq P]
     {inc : P → P → Bool} {v k lam : ℕ}
-    (hD : IsSymmetricDesign inc v k lam) (hv : 1 ≤ v) (hlam : 1 ≤ lam) (hlt : lam < k) :
+    (hD : IsSymmetricDesign inc v k lam) (hv : 1 ≤ v) (hlt : lam < k) :
     (designIncMatrix ℤ inc).det ^ 2 = (k : ℤ) ^ 2 * ((k : ℤ) - (lam : ℤ)) ^ (v - 1) := by
-  have h := hD.det_designIncMatrix_mul_transpose hv hlam hlt
+  have h := hD.det_designIncMatrix_mul_transpose hv hlt
   rwa [Matrix.det_mul, Matrix.det_transpose, ← sq] at h
 
 /-- **Schützenberger's (1949) Even-`v` Theorem:** if a symmetric `(v, k, lam)` design exists with
-`Even v`, `1 ≤ lam`, and `k < v`, then `k - lam` is a perfect square. -/
+`1 ≤ v` and `Even v`, then `k - lam` is a perfect square. -/
 theorem schutzenberger_isSquare_sub_of_even {P B : Type u} [Fintype P] [Fintype B]
     {inc : P → B → Bool} {v k lam : ℕ} (hD : IsSymmetricDesign inc v k lam)
-    (hlam : 1 ≤ lam) (hkv : k < v) (heven : Even v) :
+    (hv : 1 ≤ v) (heven : Even v) :
     IsSquare (k - lam) := by
   by_cases hlt : lam < k
   · classical
-    have hv1 : 1 ≤ v := Nat.le_trans hlam (Nat.le_trans hlt.le hkv.le)
     let e : P ≃ B := Fintype.equivOfCardEq (hD.card_points.trans hD.card_blocks.symm)
     let inc' : P → P → Bool := fun p₁ p₂ => inc p₁ (e p₂)
     have hD' : IsSymmetricDesign inc' v k lam :=
@@ -568,7 +574,7 @@ theorem schutzenberger_isSquare_sub_of_even {P B : Type u} [Fintype P] [Fintype 
         card_blocks := hD.card_points
         card_block := fun p₂ => hD.card_block (e p₂)
         card_inter := fun p₁ p₂ hne => hD.card_inter (e p₁) (e p₂) (fun h => hne (e.injective h)) }
-    have hdet := hD'.det_designIncMatrix_sq hv1 hlam hlt
+    have hdet := hD'.det_designIncMatrix_sq hv hlt
     obtain ⟨m, hm⟩ := heven
     have hm1 : 1 ≤ m := by omega
     have hv_sub : v - 1 = 2 * (m - 1) + 1 := by omega
@@ -619,13 +625,13 @@ theorem not_exists_isSymmetricDesign_schutzenberger_triples :
     (∀ (P B : Type u) [Fintype P] [Fintype B] (inc : P → B → Bool),
       ¬ IsSymmetricDesign inc 46 10 2) := by
   refine ⟨fun P B _ _ inc hD => ?_, fun P B _ _ inc hD => ?_, fun P B _ _ inc hD => ?_⟩
-  · obtain ⟨r, hr⟩ := schutzenberger_isSquare_sub_of_even hD (by decide) (by decide) ⟨11, rfl⟩
+  · obtain ⟨r, hr⟩ := schutzenberger_isSquare_sub_of_even hD (by decide) ⟨11, rfl⟩
     have hr3 : r < 3 := by nlinarith
     interval_cases r <;> omega
-  · obtain ⟨r, hr⟩ := schutzenberger_isSquare_sub_of_even hD (by decide) (by decide) ⟨17, rfl⟩
+  · obtain ⟨r, hr⟩ := schutzenberger_isSquare_sub_of_even hD (by decide) ⟨17, rfl⟩
     have hr3 : r < 3 := by nlinarith
     interval_cases r <;> omega
-  · obtain ⟨r, hr⟩ := schutzenberger_isSquare_sub_of_even hD (by decide) (by decide) ⟨23, rfl⟩
+  · obtain ⟨r, hr⟩ := schutzenberger_isSquare_sub_of_even hD (by decide) ⟨23, rfl⟩
     have hr3 : r < 3 := by nlinarith
     interval_cases r <;> omega
 
@@ -1170,10 +1176,10 @@ theorem exists_nat_sq_add_sq_of_int_sq_eq {n : ℕ} {a b c : ℤ} (hc : c ≠ 0)
             _ = c' ^ 2 * (n : ℤ) := by ring
         exact ih c'.natAbs hc'_lt (ne_of_gt hc'_pos) hnew rfl
 
-/-- **Bruck–Ryser (1949) Finite Projective Plane Theorem:** if a projective plane of order `n ≥ 2`
+/-- **Bruck–Ryser (1949) Finite Projective Plane Theorem:** if a projective plane of order `n`
 exists and `n % 4 = 1 ∨ n % 4 = 2`, then `n` is a sum of two squares in `ℕ`. -/
 theorem bruck_ryser_projective_plane {P B : Type u} [Fintype P] [Fintype B]
-    {inc : P → B → Bool} {n : ℕ} (hn : 2 ≤ n) (hP : IsProjectivePlaneDesign inc n)
+    {inc : P → B → Bool} {n : ℕ} (hP : IsProjectivePlaneDesign inc n)
     (hmod : n % 4 = 1 ∨ n % 4 = 2) :
     ∃ a b : ℕ, n = a ^ 2 + b ^ 2 := by
   have hodd : Odd (n ^ 2 + n + 1) := by
@@ -1253,15 +1259,15 @@ private theorem dvd_and_dvd_of_prime_three_mod_four_dvd_sq_add_sq {p a b : ℕ}
     exact (Nat.dvd_add_right ha2).mp hdvd
   exact ⟨hp.dvd_of_dvd_pow hb2, ha⟩
 
-/-- Infinite Bruck–Ryser nonexistence family: no projective plane of order `n ≥ 2` exists when
+/-- Infinite Bruck–Ryser nonexistence family: no projective plane of order `n` exists when
 `n % 4 = 1 ∨ n % 4 = 2` and a prime `p ≡ 3 (mod 4)` divides `n` to an odd multiplicity `e`. -/
 theorem not_isProjectivePlaneDesign_of_prime_three_mod_four {P B : Type u} [Fintype P] [Fintype B]
-    (inc : P → B → Bool) {n p e : ℕ} (hn : 2 ≤ n) (hmod : n % 4 = 1 ∨ n % 4 = 2)
+    (inc : P → B → Bool) {n p e : ℕ} (hmod : n % 4 = 1 ∨ n % 4 = 2)
     (hp : p.Prime) (hp4 : p % 4 = 3) (he : Odd e) (hdvd : p ^ e ∣ n)
     (hndvd : ¬ p ^ (e + 1) ∣ n) :
     ¬ IsProjectivePlaneDesign inc n := by
   intro hP
-  obtain ⟨a, b, hab⟩ := bruck_ryser_projective_plane hn hP hmod
+  obtain ⟨a, b, hab⟩ := bruck_ryser_projective_plane hP hmod
   have haux : ∀ (m : ℕ) (n' a' b' : ℕ), n' = a' ^ 2 + b' ^ 2 →
       p ^ (2 * m + 1) ∣ n' → ¬ p ^ (2 * m + 2) ∣ n' → False := by
     intro m
@@ -1310,13 +1316,13 @@ theorem not_isProjectivePlaneDesign_small_orders {P B : Type u} [Fintype P] [Fin
     ¬ IsProjectivePlaneDesign inc n := by
   rcases hn with rfl | rfl | rfl | rfl
   · exact not_isProjectivePlaneDesign_of_prime_three_mod_four inc (p := 3) (e := 1)
-      (by decide) (Or.inr rfl) (by decide) rfl ⟨0, rfl⟩ (by decide) (by decide)
+      (Or.inr rfl) (by decide) rfl ⟨0, rfl⟩ (by decide) (by decide)
   · exact not_isProjectivePlaneDesign_of_prime_three_mod_four inc (p := 7) (e := 1)
-      (by decide) (Or.inr rfl) (by decide) rfl ⟨0, rfl⟩ (by decide) (by decide)
+      (Or.inr rfl) (by decide) rfl ⟨0, rfl⟩ (by decide) (by decide)
   · exact not_isProjectivePlaneDesign_of_prime_three_mod_four inc (p := 3) (e := 1)
-      (by decide) (Or.inl rfl) (by decide) rfl ⟨0, rfl⟩ (by decide) (by decide)
+      (Or.inl rfl) (by decide) rfl ⟨0, rfl⟩ (by decide) (by decide)
   · exact not_isProjectivePlaneDesign_of_prime_three_mod_four inc (p := 11) (e := 1)
-      (by decide) (Or.inr rfl) (by decide) rfl ⟨0, rfl⟩ (by decide) (by decide)
+      (Or.inr rfl) (by decide) rfl ⟨0, rfl⟩ (by decide) (by decide)
 
 /-! ### 3. Desarguesian `PG(2, F)`, Reiman `K_{2,2}`-free `iff`, & Paley Hadamard designs -/
 
@@ -2630,9 +2636,9 @@ private theorem majumdar_card_le_of_lam_lt {ι κ : Type u} [Fintype ι] [Fintyp
 end MajumdarHelpers
 
 /-- **Majumdar's Nonuniform Fisher Theorem** [Majumdar1953]: any injective family of nonempty
-subsets of `κ` whose distinct members pairwise meet in `lam ≥ 1` points has size `|ι| ≤ |κ|`. -/
+subsets of `κ` whose distinct members pairwise meet in `lam` points has size `|ι| ≤ |κ|`. -/
 theorem majumdar_card_le_of_card_inter_eq {ι κ : Type u} [Fintype ι] [Fintype κ] [DecidableEq κ]
-    (A : ι → Finset κ) {lam : ℕ} (hlam : 1 ≤ lam) (hInj : Function.Injective A)
+    (A : ι → Finset κ) {lam : ℕ} (hInj : Function.Injective A)
     (hNe : ∀ i : ι, (A i).Nonempty) (hInter : ∀ i j : ι, i ≠ j → (A i ∩ A j).card = lam) :
     Fintype.card ι ≤ Fintype.card κ := by
   by_cases hle1 : Fintype.card ι ≤ 1
@@ -2648,6 +2654,7 @@ theorem majumdar_card_le_of_card_inter_eq {ι κ : Type u} [Fintype ι] [Fintype
         _ ≤ (A i).card := Finset.card_le_card Finset.inter_subset_left
     by_cases hex : ∃ i₀ : ι, (A i₀).card = lam
     · obtain ⟨i₀, hi₀⟩ := hex
+      have hlam : 1 ≤ lam := hi₀ ▸ Finset.card_pos.mpr (hNe i₀)
       exact majumdar_card_le_of_eq_lam A hlam hInj hInter hi₀
     · push Not at hex
       exact majumdar_card_le_of_lam_lt A (fun i => lt_of_le_of_ne (hge_lam i) (Ne.symm (hex i)))
@@ -2736,7 +2743,7 @@ theorem IsBIBD.params_and_fisher_le {P B : Type u} [Fintype P] [Fintype B]
         have : 0 < v * r := Nat.mul_pos (by omega) (by omega)
         omega
       omega
-    have hmaj := majumdar_card_le_of_card_inter_eq A hlam hInj hNe hInter
+    have hmaj := majumdar_card_le_of_card_inter_eq A hInj hNe hInter
     rwa [hD.card_points, hD.card_blocks] at hmaj
   exact ⟨hvr, hrk, hvb⟩
 
@@ -2904,7 +2911,7 @@ private theorem linearSpace_card_points_le {P : Type u} [Fintype P] [DecidableEq
     have hcard_eq : ℓ₀.card = Fintype.card P := by
       rw [Finset.eq_univ_iff_forall.mpr hall, Finset.card_univ]
     exact (lt_irrefl _) (hcard_eq ▸ hL.card_lt_univ ℓ₀ hℓ₀L)
-  simpa only [Fintype.card_coe] using majumdar_card_le_of_card_inter_eq A' le_rfl hInj hNe hInter
+  simpa only [Fintype.card_coe] using majumdar_card_le_of_card_inter_eq A' hInj hNe hInter
 
 private theorem linearSpace_inter_nonempty_of_deg_eq_card {P : Type u} [Fintype P] [DecidableEq P]
     {L : Finset (Finset P)} (hL : IsFiniteLinearSpace L)

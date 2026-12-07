@@ -75,8 +75,6 @@ bounds (`Cslib.SetFamily.ratBernProb`), and real-valued `PMF` bounds (`Cslib.ber
 * `Cslib.containsSunflower_of_link_ratHittingSet_prob_lt`: core-lifted pure-`ℚ` extraction.
 * `Cslib.ratHittingSet_prob_lt_of_isRatSpread`: bridge from `Cslib.SetFamily.IsRatSpread`.
 * `Cslib.bernoulliSubsetPMF_isHittingSet_eq`: exact `bernoulliSubsetPMF` hitting-set duality.
-* `Cslib.bernoulliSubsetPMF_toOuterMeasure_coe_eq_ratBernProb`: identification of rational-rate
-  `bernoulliSubsetPMF` event probabilities with `Cslib.SetFamily.ratBernProb`.
 * `Cslib.exists_pairwiseDisjoint_of_robustHittingSet_prob_inv`: general `m`-color
   `bernoulliSubsetPMF` robust hitting-set extraction.
 * `Cslib.exists_pairwiseDisjoint_of_robustHittingSet_prob`: `m = r` (`< 1 / r`)
@@ -458,28 +456,6 @@ theorem ratHittingSet_prob_lt_of_isRatSpread {k : ℕ} {F : Finset (Finset α)}
   have h := SetFamily.rat_spread_lemma hFne hFk hα1 hε0 hκ hsp hthresh
   linarith
 
-/-- Complementing a `p`-Bernoulli random subset produces a `(1 - p)`-Bernoulli random subset. -/
-theorem bernoulliSubsetPMF_map_compl (p : Set.Icc (0 : ℝ) 1) :
-    (bernoulliSubsetPMF (α := α) p).map (fun W => Finset.univ \ W) =
-      bernoulliSubsetPMF (α := α) ⟨1 - (p : ℝ),
-        ⟨sub_nonneg.mpr p.property.2, sub_le_self 1 p.property.1⟩⟩ := by
-  ext Z
-  apply (ENNReal.toReal_eq_toReal_iff' (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp
-  have hinj : Function.Injective (fun W : Finset α => Finset.univ \ W) := by
-    intro W₁ W₂ heq
-    simpa only [Finset.sdiff_sdiff_eq_self (Finset.subset_univ _)] using
-      congrArg (fun S => Finset.univ \ S) heq
-  conv_lhs => rw [← Finset.sdiff_sdiff_eq_self (Finset.subset_univ Z)]
-  simp only [PMF.map_apply, hinj.eq_iff, tsum_ite_eq']
-  have hcard : (Finset.univ \ Z).card = Fintype.card α - Z.card := by
-    rw [Finset.card_sdiff_of_subset (Finset.subset_univ Z), Finset.card_univ]
-  have hcard2 : Fintype.card α - (Fintype.card α - Z.card) = Z.card := by
-    have : Z.card ≤ Fintype.card α := Finset.card_le_univ Z
-    omega
-  rw [bernoulliSubsetPMF_apply, bernoulliSubsetPMF_apply]
-  simp only [hcard, hcard2, sub_sub_cancel]
-  ring
-
 /-- Exact duality between the probability that a `(1 - p)`-random subset is a hitting set of `F`
 and the probability that a `p`-random subset misses every member of `F`. -/
 theorem bernoulliSubsetPMF_isHittingSet_eq (p : Set.Icc (0 : ℝ) 1) (F : Finset (Finset α)) :
@@ -494,29 +470,6 @@ theorem bernoulliSubsetPMF_isHittingSet_eq (p : Set.Icc (0 : ℝ) 1) (F : Finset
   simp only [Set.mem_preimage, Set.mem_ofPred_eq]
   rw [isHittingSet_iff_not_subset_sdiff (fun S _ => Finset.subset_univ S),
     Finset.sdiff_sdiff_eq_self (Finset.subset_univ W)]
-
-omit [DecidableEq α] in
-/-- Exact agreement between `bernoulliSubsetPMF` at rational parameter `q ∈ [0, 1]` and
-`Cslib.SetFamily.ratBernProb q` on every finite event `U`. -/
-theorem bernoulliSubsetPMF_toOuterMeasure_coe_eq_ratBernProb (q : ℚ) (hq0 : 0 ≤ q) (hq1 : q ≤ 1)
-    (U : Finset (Finset α)) :
-    ((bernoulliSubsetPMF (α := α) ⟨(q : ℝ),
-        ⟨by exact_mod_cast hq0, by exact_mod_cast hq1⟩⟩).toOuterMeasure
-        (U : Set (Finset α))).toReal = (SetFamily.ratBernProb q U : ℝ) := by
-  classical
-  rw [PMF.toOuterMeasure_apply_toReal]
-  have hsum : ∑ W : Finset α, (if W ∈ U then
-      (bernoulliSubsetPMF (α := α) ⟨(q : ℝ),
-        ⟨by exact_mod_cast hq0, by exact_mod_cast hq1⟩⟩ W).toReal
-      else 0) = (SetFamily.ratBernProb q U : ℝ) := by
-    rw [Finset.sum_ite_mem, Finset.univ_inter, SetFamily.ratBernProb, Rat.cast_sum]
-    refine Finset.sum_congr rfl fun W _ => ?_
-    rw [bernoulliSubsetPMF_apply]
-    push_cast
-    rfl
-  rw [← hsum]
-  refine Finset.sum_congr rfl fun W _ => ?_
-  by_cases h : W ∈ U <;> simp only [Finset.mem_coe, h, ↓reduceIte]
 
 /-- **General `m`-color `bernoulliSubsetPMF` robust hitting-set extraction:** if `F` consists of
 nonempty sets on a finite ground type `α` and a `(1 - 1 / m)`-random subset (`1 ≤ m`) hits `F`

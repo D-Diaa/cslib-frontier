@@ -637,17 +637,26 @@ theorem mem_wreath_iff {A : Finset (Finset α)} {B : Finset (Finset β)}
     · rw [slice_wreathBlock_of_notMem ha, slice_eq_empty_of_notMem_outer ha]
 
 /-- Every member of `wreath A B` has cardinality `wA * wB` when `A` is `wA`-uniform and `B` is
-`wB`-uniform with `1 ≤ wB`. -/
+`wB`-uniform. -/
 theorem card_of_mem_wreath {A : Finset (Finset α)} {B : Finset (Finset β)} {wA wB : ℕ}
-    (hA : ∀ S ∈ A, #S = wA) (hB : ∀ b ∈ B, #b = wB) (hwB : 1 ≤ wB)
+    (hA : ∀ S ∈ A, #S = wA) (hB : ∀ b ∈ B, #b = wB)
     {E : Finset (α × β)} (hE : E ∈ wreath A B) : #E = wA * wB := by
-  have hBne : ∀ b ∈ B, b.Nonempty := fun b hb => card_pos.1 (by rw [hB b hb]; omega)
-  obtain ⟨houter, hslice⟩ := (mem_wreath_iff hBne).1 hE
-  rw [card_eq_sum_card_slice]
-  calc ∑ a ∈ outer E, #(slice E a)
-      = ∑ _a ∈ outer E, wB := sum_congr rfl fun a ha => hB _ (hslice a ha)
-    _ = #(outer E) * wB := by simp
-    _ = wA * wB := by rw [hA _ houter]
+  rcases Nat.eq_zero_or_pos wB with rfl | hwB
+  · simp only [wreath, wreathFiber, mem_biUnion, mem_image, mem_pi] at hE
+    obtain ⟨S, -, f, hfB, rfl⟩ := hE
+    have hemp : wreathBlock S f = ∅ := by
+      rw [eq_empty_iff_forall_notMem]
+      intro p hp
+      obtain ⟨ha, hb⟩ := mem_wreathBlock.1 hp
+      exact absurd (card_eq_zero.1 (hB _ (hfB p.1 ha)) ▸ hb) (notMem_empty _)
+    simp [hemp]
+  · have hBne : ∀ b ∈ B, b.Nonempty := fun b hb => card_pos.1 (by rw [hB b hb]; omega)
+    obtain ⟨houter, hslice⟩ := (mem_wreath_iff hBne).1 hE
+    rw [card_eq_sum_card_slice]
+    calc ∑ a ∈ outer E, #(slice E a)
+        = ∑ _a ∈ outer E, wB := sum_congr rfl fun a ha => hB _ (hslice a ha)
+      _ = #(outer E) * wB := by simp
+      _ = wA * wB := by rw [hA _ houter]
 
 /-- Cardinality of `wreath A B`: `#A * (#B) ^ wA` when `A` is `wA`-uniform and every member of `B`
 is nonempty. -/
@@ -1039,7 +1048,7 @@ theorem card_of_mem_hemiWreath10 :
   | k + 1, s, hs => by
       change s ∈ wreath hemiIcosahedron (hemiWreath10 k) at hs
       have hcard := card_of_mem_wreath card_of_mem_hemiIcosahedron
-        (fun b hb => card_of_mem_hemiWreath10 k hb) (Nat.one_le_pow k 3 (by decide)) hs
+        (fun b hb => card_of_mem_hemiWreath10 k hb) hs
       rw [pow_succ']
       exact hcard
 
@@ -1082,7 +1091,7 @@ theorem not_containsSunflower_three_hemiWreath10 :
 theorem card_of_mem_hemiWreath20 {k : ℕ} (hk : 1 ≤ k) {s : Finset (DoubleHemiVert k)}
     (hs : s ∈ hemiWreath20 k) : #s = 3 ^ k := by
   have hcard := card_of_mem_wreath (fun _ hb => card_of_mem_doubleHemi hb)
-    (fun _ hb => card_of_mem_hemiWreath10 (k - 1) hb) (Nat.one_le_pow (k - 1) 3 (by decide)) hs
+    (fun _ hb => card_of_mem_hemiWreath10 (k - 1) hb) hs
   obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' hk
   simpa only [Nat.add_sub_cancel, pow_succ'] using hcard
 
