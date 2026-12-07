@@ -271,6 +271,7 @@ import CslibFrontierResults.Entries.LearningDistinguishers
 import CslibFrontierResults.Entries.StringTableConversions
 import CslibFrontierResults.Entries.ExternalRegret
 import CslibFrontierResults.Entries.PalindromicFactors
+import CslibFrontierResults.Entries.BarendregtBetaConfluence
 import CslibFrontierResults.Entries.UtilityGame
 import CslibFrontierResults.Entries.BlackWhitePebbling
 import CslibFrontierResults.Entries.GoldenThompson

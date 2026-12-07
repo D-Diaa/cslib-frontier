@@ -6434,6 +6434,7 @@ public import CslibFrontier.Logics.Propositional.CSP.FactorTable
 public import CslibFrontier.Computability.WordRAM.Power
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Degree
 public import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson.MXCircuit
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Confluence
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Input
 public import CslibFrontier.Crypto.Computational.GoldreichLevin.WordListDecoder
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Elaborate.Version2
@@ -6828,6 +6829,7 @@ public import CslibFrontier.Computability.Complexity.Classes.FPAUS.SelfReducible
 public import CslibFrontier.Computability.LogSpaceDerandomization.DetectedStage
 public import CslibFrontier.Foundations.Combinatorics.Matroid.NashWilliamsAndRadoTransversal
 public import CslibFrontier.GameTheory.ResourceAllocation.DivisibleVCG
+public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Conversion
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSAT.Tractable
 public import CslibFrontier.Computability.WangTile.Undecidable
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.StepFacts
