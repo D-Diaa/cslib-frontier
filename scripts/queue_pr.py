@@ -2,7 +2,7 @@
 """Add a pull request to the merge queue at exactly the approved head.
 
 Usage: python3 scripts/queue_pr.py PR SHA [--wait MINUTES] [--hold-hubs | --allow-hub]
-                                   [--reviewer ID] [--repo OWNER/NAME]
+                                   [--reviewer ID] [--jump] [--repo OWNER/NAME]
 
 This is the queueing half of approve-and-queue (AGENTS.md, "Approve and queue"). It refuses
 unless the pull request is open, not a draft, based on `main`, has head SHA, and merges cleanly
@@ -57,6 +57,14 @@ without these lines. The `Proofs:` answers along that way must also name every p
 `proof_lengths.long_proofs` lists for the PR (read over REST at its merge base and head), unless the
 verdict with `Scope: whole` was posted before `PROOFS_NAMED_SINCE`.
 Free-text holds cannot be parsed: comments since the approval that say "hold" or "holding" outside a record are listed as an advisory.
+
+It also refuses while the merge queue is frozen for another landing: an open pull request or
+issue labelled `queue-freeze` with a `FREEZE` line in force (`scripts/queue_freeze.py`), unless
+this PR holds that freeze or a `FREEZE-ADMIT` line there names it. The freeze is read before the
+queue prefix is replayed and again just before enqueueing. `--jump` enqueues at the front of the
+queue, and only for the PR that holds a freeze. Nothing is ahead of such an entry, so the prefix
+replay and hub pacing are skipped; every entry it passes is rebuilt on top of it, and one that
+then conflicts or fails leaves the queue for its author to repair.
 
 It does not judge the approval itself or a free-text hold; the reviewer checks those before
 running it. The discussion read is not atomic with enqueue and does not inspect linked issues. Its
@@ -169,6 +177,7 @@ mutation($id: ID!, $sha: GitObjectID!) {
     mergeQueueEntry { position state }
   }
 }"""
+ENQUEUE_JUMP = ENQUEUE.replace("expectedHeadOid: $sha", "expectedHeadOid: $sha, jump: true")
 
 
 class GhError(Exception):
@@ -1314,6 +1323,25 @@ def check_queue_prefix(
             "then rerun.")
 
 
+def freeze_check(owner: str, name: str, number: int) -> tuple[str | None, bool]:
+    """`(refusal, holds)`: why a queue freeze keeps `number` out, if one does, and whether
+    `number` itself holds a freeze in force (`scripts/queue_freeze.py`). Leases are judged at
+    the time the freeze records have been read, not at an earlier one."""
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import queue_freeze
+    # Run as a script or loaded under another name, this module is not the `queue_pr` that
+    # `queue_freeze` imports, and neither is its `GhError`.
+    try:
+        freezes = queue_freeze.active_freezes(owner, name)
+    except GhError:
+        raise
+    except queue_freeze.GhError as error:
+        raise GhError(str(error)) from error
+    return queue_freeze.refusal(freezes, number), queue_freeze.holds(freezes, number)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("pr", type=int, help="pull request number")
@@ -1329,6 +1357,9 @@ def main(argv: list[str] | None = None) -> int:
     hubs.add_argument("--allow-hub", action="store_true",
                       help=f"enqueue a hub PR even when more than {HUB_PACING_DEPTH} entries are "
                            "ahead (default: refuse when it adds >= 500 modules to their rebuilds)")
+    parser.add_argument("--jump", action="store_true",
+                        help="enqueue at the front of the queue; only for the PR that holds a "
+                             "queue freeze (scripts/queue_freeze.py)")
     parser.add_argument("--repo", default=REPO, help=f"OWNER/NAME (default {REPO})")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9a-f]{40}", args.sha):
@@ -1363,6 +1394,9 @@ def main(argv: list[str] | None = None) -> int:
             entry = pr["mergeQueueEntry"]
             print(f"#{args.pr} is already queued at {args.sha[:12]} "
                   f"(position {entry['position']}, {entry['state'].lower()}).")
+            if args.jump and entry["position"] != 1:
+                print("--jump does not move an entry that is already queued; remove it from the "
+                      "queue and rerun to enqueue it at the front.")
             return 0
         if status != "ready":
             verb = "not queued yet" if status == "pending" else "not queued"
@@ -1374,12 +1408,20 @@ def main(argv: list[str] | None = None) -> int:
             if discussion is None:
                 discussion = fetch_discussion(pr["id"])
 
+        frozen, holds_freeze = freeze_check(owner, name, args.pr)
+        if frozen is None and args.jump and not holds_freeze:
+            frozen = ("`--jump` is only for the pull request that holds a queue freeze "
+                      "(scripts/queue_freeze.py); queue it without `--jump`")
+        if frozen is not None:
+            print(f"#{args.pr} not queued: {frozen}.")
+            return 1
         notices: list[str] = []
-        conflict = check_queue_prefix(owner, name, args.pr, args.sha,
-                                      before_replay=snapshot_before_replay,
-                                      hold_hubs=args.hold_hubs,
-                                      on_hub_notice=notices.append,
-                                      allow_hub=args.allow_hub)
+        # With `--jump` nothing is ahead of the new entry, so there is no prefix to replay and
+        # no hub pacing: the entries it passes are rebuilt behind it, and GitHub removes any that
+        # no longer merge or build (policy/review.md, "Queue freeze").
+        conflict = None if args.jump else check_queue_prefix(
+            owner, name, args.pr, args.sha, before_replay=snapshot_before_replay,
+            hold_hubs=args.hold_hubs, on_hub_notice=notices.append, allow_hub=args.allow_hub)
         if conflict is not None:
             print(f"#{args.pr} not queued: {conflict}")
             return 1
@@ -1411,11 +1453,19 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {line}")
             if len(ignored) > IGNORED_SHOWN:
                 print(f"  ... and {len(ignored) - IGNORED_SHOWN} earlier")
+        # Read again: a freeze can start, end, lapse or change hands while the prefix is replayed
+        # and the review records are read. This is the last read before the mutation.
+        frozen, holds_freeze = freeze_check(owner, name, args.pr)
+        if frozen is not None:
+            refusals.append(frozen)
+        if args.jump and not holds_freeze:
+            refusals.append("this pull request no longer holds a queue freeze, which `--jump` "
+                            "requires")
         if refusals:
             print(f"#{args.pr} not queued: " + "; ".join(refusals) + ".")
             return 1
-        entry = (gh_graphql(ENQUEUE, id=pr["id"], sha=args.sha).get("enqueuePullRequest")
-                 or {}).get("mergeQueueEntry")
+        entry = (gh_graphql(ENQUEUE_JUMP if args.jump else ENQUEUE, id=pr["id"],
+                            sha=args.sha).get("enqueuePullRequest") or {}).get("mergeQueueEntry")
     except GhError as error:
         print(f"queue_pr: {error}", file=sys.stderr)
         return 2

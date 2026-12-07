@@ -463,6 +463,45 @@ or `gh pr merge --admin`. With admin rights such a call skips the queue: it land
 that the queue never built, and every queued build restarts on the new `main`. The only exception
 is a human maintainer's explicit request for that PR, recorded in the PR.
 
+### Queue freeze
+
+A landing that invalidates every build cache, such as a pin bump, needs one cold build of its
+head on current `main`, and any PR that enters the queue meanwhile is written for the old `main`
+and can break that build. A maintainer, or a coordinator acting on a maintainer's decision
+recorded in the PR, freezes the queue for such a landing instead of asking in a comment:
+
+```bash
+python3 scripts/queue_freeze.py start <PR> --owner <id> --until <time> --reason "<text>"
+```
+
+This labels the PR `queue-freeze` and posts `FREEZE owner=<id> until=<time> reason=<text>`. While
+that line is in force, `scripts/queue_pr.py` refuses every other PR. A line binds for at most 12
+hours after it is posted and is renewed with a fresh one. The freeze ends when `until` passes,
+when its owner posts `FREEZE-RELEASED by=<id> reason=<text>` (`queue_freeze.py release`; from the
+maintainer's own account, `by=maintainer` ends any freeze), or when the holder is closed or
+merged. `release` posts nothing for an id that is neither the owner nor the maintainer. The
+label only makes the holder discoverable and stays until the holder closes: without a line in
+force it freezes nothing, and removing it could hide a freeze started at the same moment. An issue can hold a freeze for a reason that has no PR, such as a CI outage. These lines
+follow the [record conventions](#verdicts-claims-and-holds) and count only from accounts with
+write access.
+
+- **Review continues.** A freeze stops enqueueing, not review or approval. Approve as usual and
+  queue when it ends; `python3 scripts/queue_freeze.py status` says whether one is in force.
+- **Admissions.** A fix that the landing needs on `main` first is admitted by
+  `FREEZE-ADMIT #<N> by=<id> reason=<text>` on the holder (`queue_freeze.py admit`). Admit only
+  such fixes, with the freeze owner's id as `by=`. An admission lasts for that owner's freeze
+  and its renewals, not for a later freeze on the same holder.
+- **Two owners.** Each owner's freeze on a holder is its own: a release ends only its owner's,
+  and while two are in force a PR is admitted only when both owners admit it.
+- **Entries already queued** keep building. The holder may pass them with `queue_pr.py --jump`,
+  which puts it at the front and is refused for any PR that does not hold a freeze. Nothing is
+  ahead of the holder then, so its queue-prefix replay and hub pacing are skipped. Every entry it
+  passes is rebuilt on top of it; one that then conflicts with it or fails under it leaves the
+  queue, and its author repairs and requeues it after the landing. That cost to the displaced
+  entries is the accepted price of the landing.
+- **Keep it short.** Freeze when the head is approved and ready to land, not while it is still
+  in review, and release it as soon as the landing succeeds or is abandoned.
+
 ### Restacks
 
 Merge `main` into a PR only when it conflicts with `main`, needs a change on `main` to pass CI, or a

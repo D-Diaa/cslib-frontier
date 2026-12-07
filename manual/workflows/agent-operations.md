@@ -109,6 +109,20 @@ script looks up the permission of each account in the discussion, prints the lin
 from other accounts as an advisory, and refuses while the only `**APPROVE**` at the head is one of
 them. These refusals are a backstop, not the reviewer's check of the discussion.
 
+`queue_pr.py` also refuses while the merge queue is
+[frozen](../../policy/review.md#queue-freeze) for another landing: an open PR or issue labelled
+`queue-freeze` with a `FREEZE owner=<id> until=<time> reason=<text>` line in force, unless a
+`FREEZE-ADMIT #<PR> by=<id> reason=<text>` line there admits this PR. Check before starting a
+waiting helper:
+
+```bash
+python3 scripts/queue_freeze.py status
+```
+
+It exits 0 when nothing is frozen and 1 when a freeze is in force, naming the holder, its expiry
+and the PRs that may still be queued. The PR that holds a freeze may be queued with `--jump`,
+which puts it at the front of the queue.
+
 For a PR that changes modules under `CslibFrontier/`, the approval must also lead to a
 [review record](../../policy/review.md#review-record): an `**APPROVE**` at the head with
 `Scope: whole` and all five answers, or with `Scope: delta from <sha>` or `Scope: restack of <sha>`
