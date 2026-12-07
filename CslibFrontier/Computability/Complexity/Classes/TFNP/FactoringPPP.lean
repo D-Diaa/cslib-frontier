@@ -14,6 +14,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.St
 public import Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol
 import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses.Completeness
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.BinaryWord
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Iteration
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
@@ -155,20 +156,6 @@ private theorem computableInPolyTime_bitsLen {α : Type} {encIn : α ↪ List Bo
   ComputableInPolyTime.length_bits.comp
     ((ComputableInPolyTime.of_eq (f := Nat.bits) (encIn := encNat) (encOut := encBits)
       fun _ => rfl).comp hf)
-
-private theorem computableInPolyTime_binaryWord {α : Type} {encIn : α ↪ List Bool}
-    {w : α → ℕ} {val : α → ℕ}
-    (hw : ComputableInPolyTime w encIn encUnary)
-    (hval : ComputableInPolyTime val encIn encNat) :
-    ComputableInPolyTime (fun a => binaryWord (w a) (val a)) encIn encBits := by
-  have hbits : ComputableInPolyTime (fun a => (val a).bits) encIn encBits :=
-    (ComputableInPolyTime.of_eq (f := Nat.bits) (encIn := encNat) (encOut := encBits)
-      fun _ => rfl).comp hval
-  have hpad : ComputableInPolyTime (fun a => w a - (val a).bits.length) encIn encUnary :=
-    ComputableInPolyTime.unary_sub.comp (hw.prod (ComputableInPolyTime.length_bits.comp hbits))
-  simpa only [binaryWord, Function.comp_def] using
-    ComputableInPolyTime.bitsAppend ((ComputableInPolyTime.bitsReplicate false).comp hpad)
-      (ComputableInPolyTime.bitsReverse.comp hbits)
 
 private theorem computableInPolyTime_decide_validBase :
     ComputableInPolyTime
@@ -381,7 +368,7 @@ theorem OrderMultipleOrFactor_mem_PPP : OrderMultipleOrFactor ∈ PPP encFactori
   have hmap_pt :
       ComputableInPolyTime powModPigeonMap (encProd encFactoringInstance encBits) encBits := by
     refine ((binary_lt' (const 1) hN).ite_decide
-      (computableInPolyTime_binaryWord (computableInPolyTime_bitsLen hN)
+      (binaryWord_polyTime (computableInPolyTime_bitsLen hN)
         (computableInPolyTime_powMod hN hg (bitsBinaryValue.comp hu))) hu).of_enc_eq ?_
     rintro ⟨⟨N, g⟩, u⟩
     rfl
@@ -893,7 +880,7 @@ theorem FactorOrOrderWitness_mem_PPP : FactorOrOrderWitness ∈ PPP encFactoring
 
 
 /-- **Deterministic `PPP` factor extraction when `-1` is a quadratic nonresidue modulo `N`**
-([BureshOppenheim2006]; [Jerabek2016]): for any odd `N` such that `-1` is not a square in `ZMod N`
+([BureshOppenheim2006]; [Jerabek2016]): for any `N` such that `-1` is not a square in `ZMod N`
 and any `0 < g < N` such that `g` is not a square in `ZMod N` and
 `jacobiSym (g : ℤ) N ≠ jacobiSym (-1) N` (covering both `N ≡ 1 [MOD 4]` with `jacobiSym g N = -1`
 and `N ≡ 3 [MOD 4]` with `jacobiSym g N = 1`), every solution of `FactorOrOrderWitness ⟨N, g⟩`

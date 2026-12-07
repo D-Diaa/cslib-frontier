@@ -30,9 +30,9 @@ import Mathlib.Tactic.Linarith
 # Explicit Polynomial Nisan–Wigderson Designs and Generators
 
 Explicit prime-field Nisan–Wigderson designs provide blocks computable in time polynomial in the
-hard function's input length `nIn` (rather than exponential in the seed length as in greedy
-constructions), with pairwise overlap at most `a` [NisanWigderson1994],
-[ImpagliazzoWigderson2001].
+unary parameters `(p, nIn, a, j)` (and full generator outputs in time polynomial in unary
+`(p, nIn, a, mOut)`, avoiding the `2 ^ (p ^ 2)` greedy enumeration cost when `mOut` is polynomial),
+with pairwise overlap at most `a` [NisanWigderson1994], [ImpagliazzoWigderson2001].
 
 This module constructs the explicit polynomial design over `ZMod p` for any prime `p ≥ nIn`,
 reducing the pairwise overlap bound directly to `Cslib.card_polynomialBlock_inter_le`, and equips
@@ -339,7 +339,7 @@ theorem computableInPolyTime_evalPolyMod {p a j x : α → ℕ}
       simp [stepFn, hp0]
     rw [hfeq]
 
-/-- `polyRestrict` is polynomial-time. -/
+/-- `polyRestrict` is computable in time polynomial in unary `(p, nIn, a, j)` and the seed `z`. -/
 @[fun_prop]
 theorem computableInPolyTime_polyRestrict {p nIn a j : α → ℕ} {z : α → List Bool}
     (hp : ComputableInPolyTime p input encUnary)
@@ -352,7 +352,8 @@ theorem computableInPolyTime_polyRestrict {p nIn a j : α → ℕ} {z : α → L
   refine mapToBitsWithInput (unary_range' hnIn) ?_
   fun_prop
 
-/-- `polyNWGen` is polynomial-time uniformly in any oracle `f` certified jointly with the input. -/
+/-- `polyNWGen` is computable in time polynomial in unary `(p, nIn, a, mOut)` and the seed `z`,
+uniformly in any oracle `f` certified jointly with the input. -/
 theorem computableInPolyTime_polyNWGen {p nIn a mOut : α → ℕ} {f : α → List Bool → Bool}
     {z : α → List Bool}
     (hp : ComputableInPolyTime p input encUnary)
