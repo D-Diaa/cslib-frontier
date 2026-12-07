@@ -13392,6 +13392,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.Gadgets.Ends
 public import CslibFrontier.Probability.PairwiseIndependentHash
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Open
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.Interpolation
+public import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.Concrete
 public import CslibFrontier.Foundations.Data.Int.LogBounds
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Poincare.Poincare
 public import CslibFrontier.Foundations.BooleanAnalysis.ParityPTF
