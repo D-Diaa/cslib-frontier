@@ -2080,6 +2080,7 @@ public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.AGMAsymptotics
 public import CslibFrontier.Logics.Propositional.CNF.PolynomialTests
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.DyadicParameters
+public import CslibFrontier.Probability.EntropicConeNonClosure
 public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy.DyadicFirstFlag
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Wanted.PrefixStep
 public import CslibFrontier.MachineLearning.OnlineLearning.DoublingTrick
@@ -7430,6 +7431,7 @@ public import CslibFrontier.Computability.Complexity.RealAlgebraic.FormulaGateCo
 public import CslibFrontier.Probability.OptimalStopping.ProphetSecretary
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.CSP.Radix
 public import CslibFrontier.Logics.Propositional.CSP.HardCore
+public import CslibFrontier.Probability.MethodOfTypes
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.PowerAmplification
 public import CslibFrontier.Computability.Circuit.Quantum.PhaseGates
 public import CslibFrontier.Tactic.Space
