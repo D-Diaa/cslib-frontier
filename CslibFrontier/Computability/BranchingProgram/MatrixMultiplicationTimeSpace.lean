@@ -153,7 +153,7 @@ theorem rowMajorList_eq {n p : ℕ} {α : Type*} (C : Matrix (Fin n) (Fin p) α)
 theorem length_rowMajorList {n p : ℕ} {α : Type*} (C : Matrix (Fin n) (Fin p) α) :
     (rowMajorList C).length = n * p := by
   simp [rowMajorList, List.length_flatMap, List.length_map, List.length_finRange,
-    List.map_const', List.sum_replicate, smul_eq_mul]
+    List.map_const', List.sum_replicate]
 
 /-- Entrywise lookup of `rowMajorList` at flat index `idx < n * p`. -/
 theorem getElem_rowMajorList {n p : ℕ} {α : Type*} (C : Matrix (Fin n) (Fin p) α)
@@ -165,7 +165,7 @@ theorem getElem_rowMajorList {n p : ℕ} {α : Type*} (C : Matrix (Fin n) (Fin p
   have haux : ∀ (l : List (Fin n)) (k : ℕ) (hk : k < l.length * p),
       (l.flatMap fun i => (List.finRange p).map fun j => C i j)[k]'(by
           simp [List.length_flatMap, List.length_map, List.length_finRange,
-            List.map_const', List.sum_replicate, smul_eq_mul, hk]) =
+            List.map_const', List.sum_replicate, hk]) =
         C (l[k / p]'(Nat.div_lt_of_lt_mul (by rw [mul_comm]; exact hk)))
           ⟨k % p, Nat.mod_lt k hp⟩ := by
     intro l
