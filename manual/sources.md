@@ -1305,6 +1305,15 @@ Mark Bun and Thomas Steinke.
 *Theory of Cryptography (TCC 2016-B, Part I)*, Lecture Notes in Computer Science 9985, 635–658, Springer, 2016. https://doi.org/10.1007/978-3-662-53641-4_24 ; preprint arXiv:1605.02065v1, https://arxiv.org/abs/1605.02065v1 . Checked against the arXiv:1605.02065v1 LaTeX source (`main.tex`, SHA-256 `5bf5affdf21fa0b5fe2bdd6c1056220c58ceed1cf8ea18b3234eb271c9728dcc`) on 2026-11-22: §1.2.1 Proposition 1.4 (`prop:PDPtoCDP-intro`), §2 Definition of Rényi divergence `D_α(P ‖ Q)` and Lemma `lem:Renyi`, and §3.1 Proposition 3.3 (`prop:EpsSquared`: if `D_∞(P ‖ Q) ≤ ε` and `D_∞(Q ‖ P) ≤ ε`, then `D_α(P ‖ Q) ≤ α ε² / 2` for all `α > 1`).
 LNCS volume, page numbers, and DOI were taken from the bibliographic record.
 
+<a id="bureshoppenheim2006"></a>
+## bureshoppenheim2006
+
+Joshua Buresh-Oppenheim.
+"On the TFNP Complexity of Factoring."
+Unpublished manuscript, 2006 (bibliography key `BureshOppenheim2006`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [FactoringPPP.lean](../CslibFrontier/Computability/Complexity/Classes/TFNP/FactoringPPP.lean) alongside [Jerabek2016](#jerabek2016) for placing order-finding and factoring of odd integers with `-1` a quadratic nonresidue (including Blum semiprimes) in `PPP`.
+
 <a id="burnslynch1993"></a>
 ## burnslynch1993
 
@@ -2598,6 +2607,14 @@ Lance Fortnow and Rahul Santhanam.
 *Journal of Computer and System Sciences* 77(1), 91–106, 2011. https://doi.org/10.1016/j.jcss.2010.06.007 . Bibliographic data from the DOI record.
 The paper was not inspected in this pass; the manual cites the statement of its distillation theorem through [Bodlaender, Jansen and Kratsch](#bodlaenderjansenkratsch2014), Theorem 2.
 
+<a id="fortnowvanmelkebeek2000"></a>
+## fortnowvanmelkebeek2000
+
+Lance Fortnow and Dieter van Melkebeek.
+"Time-Space Tradeoffs for Nondeterministic Computation."
+*Proceedings of the 15th Annual IEEE Conference on Computational Complexity (CCC 2000)*, 2–13, 2000 (bibliography key `FortnowVanMelkebeek2000`). https://doi.org/10.1109/CCC.2000.856730 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [NondeterministicTISP.lean](../CslibFrontier/Computability/Complexity/Classes/TimeSpace/NondeterministicTISP.lean) for the simultaneous nondeterministic time-space class `NTISP(t, s)` and `coNTISP(t, s)`.
+
 <a id="franklwilson1981"></a>
 ## franklwilson1981
 
@@ -3754,6 +3771,14 @@ The assembly authoring helper checked this manuscript's §1.1, Theorem 1, p. 2 a
 Berger's memoir internal locator remains unverified, as recorded under [Berger1966](#berger1966).
 No aperiodicity theorem or co-RE completeness is claimed.
 
+<a id="jerabek2016"></a>
+## jerabek2016
+
+Emil Jeřábek.
+"Integer Factoring and Modular Square Roots."
+*Journal of Computer and System Sciences* 82(2), 380–394, 2016 (bibliography key `Jerabek2016`). https://doi.org/10.1016/j.jcss.2015.08.001 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [FactoringPPP.lean](../CslibFrontier/Computability/Complexity/Classes/TFNP/FactoringPPP.lean) for the deterministic `PPP` reductions for order-finding and factoring of Blum semiprimes and odd integers where `-1` is a quadratic nonresidue.
+
 <a id="jnvwy2020lowindividualdegree"></a>
 ## jnvwy2020lowindividualdegree
 
@@ -4151,6 +4176,14 @@ Robert Kleinberg and S. Matthew Weinberg.
 Bibliographic metadata only (`references.bib` and secondary search records); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
 Cited in [Prophet.lean](../CslibFrontier/Probability/OptimalStopping/Prophet.lean) and [MatroidProphet.lean](../CslibFrontier/Probability/OptimalStopping/MatroidProphet.lean) for the `1/2`-approximation matroid prophet inequality via balanced thresholds.
 
+<a id="klivansvanmelkebeek2002"></a>
+## klivansvanmelkebeek2002
+
+Adam R. Klivans and Dieter van Melkebeek.
+"Graph Nonisomorphism Has Subexponential Size Proofs Unless the Polynomial-Time Hierarchy Collapses."
+*SIAM Journal on Computing* 31(5), 1501–1526, 2002 (bibliography key `KlivansVanMelkebeek2002`). https://doi.org/10.1137/S0097539700389652 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [CircuitLowerBound.lean](../CslibFrontier/Computability/Complexity/Classes/ParityP/CircuitLowerBound.lean) for relativized Nisan–Wigderson derandomization of `BP·⊕P` and fixed-polynomial circuit lower bounds for `⊕P`.
+
 <a id="kmb81"></a>
 ## kmb81
 
@@ -4282,6 +4315,13 @@ Peter Kairouz, Sewoong Oh and Pramod Viswanath.
 *The Composition Theorem for Differential Privacy*.
 IEEE Transactions on Information Theory 63(6), 4037–4049, 2017. https://doi.org/10.1109/TIT.2017.2685505 ; theorem numbering cited from arXiv:1311.0776v4, 2015.
 Theorem 3.4 (equation (7)) was checked against the arXiv v4 PDF on 2026-11-07; the journal metadata was checked against Crossref.
+
+<a id="krajicek2019"></a>
+## krajicek2019
+
+Jan Krajíček.
+"The Cook-Reckhow Definition." arXiv:1909.03691, 2019 (bibliography key `Krajicek2019`). https://arxiv.org/abs/1909.03691 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [KrajicekPudlak.lean](../CslibFrontier/Computability/Complexity/ProofSystem/KrajicekPudlak.lean) for the Cook–Reckhow formulation of optimal and p-optimal propositional proof systems for `UNSAT`.
 
 <a id="krivulin2014"></a>
 ## krivulin2014
@@ -5142,6 +5182,14 @@ Hervé Moulin and Scott Shenker.
 *Economic Theory* 18(3), 511–533, 2001. https://doi.org/10.1007/PL00004200 . Bibliographic metadata checked via DOI and secondary search summaries on 2026-11-24; the published PDF was not inspected directly, so internal page and theorem numbers are not claimed.
 Cited by [MulticastCostSharing.lean](../CslibFrontier/GameTheory/Cooperative/MulticastCostSharing.lean) for the per-link Shapley cost-sharing mechanism on submodular multicast games, impossibility of combining strategyproofness, voluntary participation, no positive transfers, exact budget balance, and social-welfare maximization on excludable public goods, and the tight `(H_n - 1) C` minimax worst-case additive welfare-loss bound for `1`-budget-balanced cross-monotonic Moulin mechanisms.
 
+<a id="muchnik2002"></a>
+## muchnik2002
+
+Andrej A. Muchnik.
+"Conditional Complexity and Codes."
+*Theoretical Computer Science* 271(1–2), 97–109, 2002 (bibliography key `Muchnik2002`). https://doi.org/10.1016/S0304-3975(01)00033-0 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [BipartiteMatcher.lean](../CslibFrontier/Computability/Kolmogorov/BipartiteMatcher.lean) and [CanonicalMatcher.lean](../CslibFrontier/Computability/Kolmogorov/CanonicalMatcher.lean) for conditional Kolmogorov compression via bipartite expanders and online matchers.
+
 <a id="mullersatterthwaite77"></a>
 ## mullersatterthwaite77
 
@@ -5166,6 +5214,14 @@ Katta G. Murty and Santosh N. Kabadi.
 "Some NP-Complete Problems in Quadratic and Nonlinear Programming."
 *Mathematical Programming* 39(2), 117–129, 1987. https://doi.org/10.1007/BF02592948 . Bibliographic metadata checked via DOI and secondary search summaries on 2026-11-10; the published text is uninspected.
 The manual cites it for the `coNP`-completeness of testing matrix copositivity (and `NP`-completeness of non-copositivity), noting that secondary summaries describe [Murty–Kabadi] as reducing from subset sum whereas this library proves completeness via `Clique` and Motzkin–Straus; no internal theorem or section numbers are cited.
+
+<a id="musatovromashchenkoshen2011"></a>
+## musatovromashchenkoshen2011
+
+Daniil Musatov, Andrei Romashchenko and Alexander Shen.
+"Variations on Muchnik's Conditional Complexity Theorem."
+*Theory of Computing Systems* 49(2), 227–245, 2011 (bibliography key `MusatovRomashchenkoShen2011`). https://doi.org/10.1007/s00224-011-9321-z . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [BipartiteMatcher.lean](../CslibFrontier/Computability/Kolmogorov/BipartiteMatcher.lean) and [CanonicalMatcher.lean](../CslibFrontier/Computability/Kolmogorov/CanonicalMatcher.lean) for the combinatorial online-matching formulation of Muchnik's conditional complexity theorem using unique-neighbor and halving expanders.
 
 <a id="myerson81"></a>
 ## myerson81
@@ -7434,6 +7490,14 @@ Mihalis Yannakakis.
 Journal of Computer and System Sciences 43(3), 441–466, 1991. https://doi.org/10.1016/0022-0000(91)90024-Y . Bibliographic metadata checked against the Crossref record on 2026-11-08 UTC.
 The publisher page returned HTTP 403 and the primary text was not inspected.
 No theorem number is claimed; the factorization theorem and the rectangle covering bound are attributed to this paper as reported by [fmptw15](#fmptw15), Section 1 and Theorems 3 and 4.
+
+<a id="yao1979"></a>
+## yao1979
+
+Andrew Chi-Chih Yao.
+"Some Complexity Questions Related to Distributive Computing."
+*Proceedings of the 11th Annual ACM Symposium on Theory of Computing (STOC 1979)*, 209–213, 1979 (bibliography key `Yao1979`). https://doi.org/10.1145/800135.804414 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [NP.lean](../CslibFrontier/Computability/Complexity/Problems/MinCC/NP.lean) for deterministic two-party communication complexity.
 
 <a id="yao77"></a>
 ## yao77
