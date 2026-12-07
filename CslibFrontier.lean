@@ -8195,6 +8195,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Constructible.Space
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.GameCoinTape.Parameters
 public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.FastLeaves
 public import CslibFrontier.Foundations.Data.Code.Plotkin
+public import CslibFrontier.Computability.BranchingProgram.ExtractorLearningLowerBound
 public import CslibFrontier.Computability.Circuit.Frontier.Basis.U2
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.CollisionTest
 public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.Time
