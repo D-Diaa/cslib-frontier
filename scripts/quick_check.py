@@ -475,7 +475,8 @@ def make_plan(root: Path, base_ref: str = "origin/main", parser=None, *,
                if path not in DATA_CHECKS and path not in prose
                and path not in lint_ignored and path not in changed_inputs]
     hygiene = sorted(path for _, path in changes if path.startswith(HYGIENE_ROOTS))
-    metadata = any(p in {"references.bib", "ROADMAP.md"} or p.startswith("roadmap/") for p in prose)
+    metadata = any(p in {"references.bib", "ROADMAP.md", "AGENTS.md"} or p.startswith("roadmap/")
+                   or p.endswith("/AGENTS.md") for p in prose)
     if hygiene or metadata:
         label = "source hygiene and bibliography/roadmap checks" if metadata else "source hygiene (changed files)"
         checks.insert(0, (label,

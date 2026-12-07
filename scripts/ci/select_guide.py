@@ -432,8 +432,11 @@ def is_render_trigger(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in RENDER_DIRS)
 
 
+_SUBTREE_AGENTS_RE = re.compile(r"CslibFrontier/(?:[A-Za-z_][A-Za-z0-9_]*/)+AGENTS\.md")
+
+
 def is_safe_non_library(path: str) -> bool:
-    if path in SAFE_NON_LIBRARY_PATHS:
+    if path in SAFE_NON_LIBRARY_PATHS or _SUBTREE_AGENTS_RE.fullmatch(path) is not None:
         return True
     return any(path.startswith(prefix) for prefix in SAFE_NON_LIBRARY_DIRS)
 
