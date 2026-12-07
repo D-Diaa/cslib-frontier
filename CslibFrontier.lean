@@ -2983,6 +2983,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.
 public import CslibFrontier.Logics.Propositional.CSP.PrimitivePositive.Replacement
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.Prog
 public import CslibFrontier.Crypto.Primitives.Garbling.Arithmetic.BitComposition
+public import CslibFrontier.Crypto.Computational.GGM.Concrete
 public import CslibFrontier.Computability.Probabilistic.CoinTape.Bounds
 public import CslibFrontier.Foundations.Data.Rat.Approximation
 public import CslibFrontier.Foundations.BooleanAnalysis.LinearityRejection
@@ -9591,6 +9592,7 @@ public import CslibFrontier.Foundations.Quantum.ErrorCorrection.KnillLaflamme
 public import CslibFrontier.Crypto.Computational.SIS.Polynomial
 public import CslibFrontier.Crypto.Computational.MLDSA.FIPS204NTT
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.BoxRecordWitness.Width
+public import CslibFrontier.Crypto.Computational.PseudorandomFunction.MultiKeyConcrete
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InductiveCounting.Graph
 public import CslibFrontier.Computability.Circuit.Boolean.NonconstantCost
 public import CslibFrontier.Computability.Complexity.Classes.ModP.Time
