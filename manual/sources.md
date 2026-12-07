@@ -1476,6 +1476,13 @@ Journal of the ACM 21(3), 403–424, 1974. https://doi.org/10.1145/321832.321839
 The manual attributes the incompleteness theorem for program-size complexity to it, following the customary attribution; its theorem numbers and the exact form of its bound are unverified.
 The Lean docstrings also cite the textbook treatment in Li and Vitányi, *An Introduction to Kolmogorov Complexity and Its Applications*, 4th edition (Springer, 2019), Chapter 2; the section and theorem locator within that chapter was not checked.
 
+<a id="chakaravarthyroy2006"></a>
+## chakaravarthyroy2006
+
+Venkatesan T. Chakaravarthy and Sambuddha Roy.
+"Oblivious Symmetric Alternation."
+*STACS 2006, 23rd Annual Symposium on Theoretical Aspects of Computer Science*, Lecture Notes in Computer Science 3884, 230–241, Springer, 2006. https://doi.org/10.1007/11672142_18 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+
 <a id="chakrabarti25"></a>
 ## chakrabarti25
 
@@ -2663,6 +2670,13 @@ Frank Fussenegger and Harold N. Gabow.
 The primary text was not inspected.
 [Algorithms/Lean/Query/Select/LowerBound.lean](../CslibFrontier/Algorithms/Lean/Query/Select/LowerBound.lean) formalizes the counting and crucial-comparison selection lower bound `max (k + ⌈log₂ C(n, k + 1)⌉) (n - 1 - k + ⌈log₂ C(n, k)⌉)` (`SelectsRankOn.exists_fusseneggerGabow_le_countQueries`), following the customary attribution; exact theorem numbering in the paper is unverified.
 
+<a id="gajulapallilivolkovich2024"></a>
+## gajulapallilivolkovich2024
+
+Karthik Gajulapalli, Zeyong Li, and Ilya Volkovich.
+"Oblivious Complexity Classes Revisited: Lower Bounds and Hierarchies."
+*44th IARCS Annual Conference on Foundations of Software Technology and Theoretical Computer Science (FSTTCS 2024)*, LIPIcs 323, 23:1–23:19, 2024. https://doi.org/10.4230/LIPIcs.FSTTCS.2024.23 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+
 <a id="gallagerhumbletspira1983"></a>
 ## gallagerhumbletspira1983
 
@@ -3220,6 +3234,13 @@ David Heath.
 Michael Held and Richard M. Karp.
 “A Dynamic Programming Approach to Sequencing Problems.”
 *Journal of the Society for Industrial and Applied Mathematics* 10(1), 196–210, 1962. https://doi.org/10.1137/0110015 . Bibliographic metadata checked on 2026-11-07; the article body was not inspected in this pass, so the manual cites it for the subset dynamic program and not for a numbered statement.
+
+<a id="heller1984"></a>
+## heller1984
+
+Hans Heller.
+"On Relativized Polynomial and Exponential Computations."
+*SIAM Journal on Computing* 13(4), 717–725, 1984. https://doi.org/10.1137/0213045 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 
 <a id="hellerstein2010"></a>
 ## hellerstein2010
@@ -4518,6 +4539,13 @@ FOCS 2023, 1271–1281. https://doi.org/10.1109/FOCS57990.2023.00075 . `SumsetBr
 Formalizing that construction remains the [explicit frontier extractor objective](../roadmap/circuits.md).
 The fixed-error statement alone does not provide one family with vanishing error.
 Other numbered locators in `AffineSource.lean`, previously taken from secondary descriptions, remain unverified against the typeset FOCS version.
+
+<a id="li2024"></a>
+## li2024
+
+Zeyong Li.
+"Symmetric Exponential Time Requires Near-Maximum Circuit Size: Simplified, Truly Uniform."
+*Proceedings of the 56th Annual ACM Symposium on Theory of Computing (STOC 2024)*, 2000–2007, 2024. https://doi.org/10.1145/3618260.3649615 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 
 <a id="libkin2004"></a>
 ## libkin2004
@@ -6685,6 +6713,12 @@ Checked firsthand against that PDF on 2026-11-13 for Section 10.2 (AdaBoost, The
 [Boosting/AdaBoost](../CslibFrontier/MachineLearning/Boosting/AdaBoost.lean) records its differences from Theorem 10.2: early stopping at `ε_t = 0` and ties predicting `false`.
 The primary-source audit also records two source corrections (Corollary 13.11 on p. 180, whose stated parameters require the sharper `5 β / (r m)` stability factor of [LossMinimization/Smooth](../CslibFrontier/MachineLearning/LossMinimization/Smooth.lean) in place of the printed `48 β / (λ m)`, and Corollary 15.7 on p. 208, which prints `X × {0, 1}` in place of `X × {-1, +1}` for the hinge loss) and notes that Conjecture 29.10 (p. 408) was refuted by Brukhim–Carmon–Dinur–Moran–Yehudayoff (2022).
 
+<a id="shalunov2025"></a>
+## shalunov2025
+
+Yakov Shalunov.
+"Improved Bounds on the Space Complexity of Circuit Evaluation." arXiv:2504.20950 [cs.CC], 2025. https://arxiv.org/abs/2504.20950 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+
 <a id="shamir1979"></a>
 ## shamir1979
 
@@ -6785,6 +6819,13 @@ Bibliographic metadata checked on 2026-11-14 UTC; the full primary 2000 text was
 Victor Shoup.
 "New Algorithms for Finding Irreducible Polynomials over Finite Fields."
 *Mathematics of Computation* 54(189), 435–447, 1990. https://doi.org/10.1090/s0025-5718-1990-0993933-0 . Bibliographic metadata checked on 2026-11-11 UTC; the full primary PDF was not read directly, so the library relies on the standard deterministic Frobenius/trace construction and deterministic Berlekamp splitting verified directly in Lean without claiming section/theorem locators from the paper.
+
+<a id="sibgatullinwilliams2026"></a>
+## sibgatullinwilliams2026
+
+Danil Sibgatullin and Ryan Williams.
+"Space-Efficient Simulations Beyond Multitape Turing Machines."
+Electronic Colloquium on Computational Complexity, Report TR26-223, posted 2 October 2026. https://eccc.weizmann.ac.il/report/2026/223/ . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 
 <a id="siegenthaler84"></a>
 ## siegenthaler84
