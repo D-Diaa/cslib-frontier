@@ -1263,6 +1263,7 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Ramsey.Nagy
 public import CslibFrontier.Foundations.Data.BitString.Primrec
 public import CslibFrontier.Probability.PairwiseIndependentHash.Universal
 public import CslibFrontier.MachineLearning.PACLearning.SampleComplexityLower.InvolutionPairing
+public import CslibFrontier.Crypto.Computational.RSALeastSignificantBit.Concrete
 public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw.BernoulliStructure
 public import CslibFrontier.Probability.StochasticDomination.BernoulliAzuma
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.ClosedSubmatrix
