@@ -8527,6 +8527,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Median
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Johnson.Params
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.Hypergraph.Gaussian.WalkKernel
 public import CslibFrontier.Foundations.BooleanAnalysis.IndicatorComponent
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.OutputSummary
 public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Internal
 public import CslibFrontier.Foundations.LinearAlgebra.FreeAlgebra
 public import CslibFrontier.MachineLearning.Rademacher.UniformMargin
