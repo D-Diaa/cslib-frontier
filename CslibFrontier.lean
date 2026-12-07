@@ -9644,6 +9644,7 @@ public import CslibFrontier.GameTheory.Congestion.Pricing.ParallelSerial
 public import CslibFrontier.Logics.Propositional.CNF.ModelCount.DenseRelabel
 public import CslibFrontier.Foundations.Combinatorics.MinIsolation.BaseSix
 public import CslibFrontier.GameTheory.RandomAssignment.ProbabilisticSerial
+public import CslibFrontier.Crypto.Protocols.UC.TypedPush.BurstExit
 public import CslibFrontier.Computability.Complexity.Classes.MIP.SumcheckVerifier
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Defs
 public import CslibFrontier.Foundations.Computability.RecursiveInUniversalPartial
