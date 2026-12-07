@@ -201,7 +201,7 @@ private theorem bijective_mk'_comp_subtype {G : Type*} [Group G] {K N : Subgroup
       simp only [MonoidHom.comp_apply, Subgroup.coe_subtype, map_mul, hn0, mul_one]⟩
 
 /-- Modular inverse exponent `m` inverting `N.index` on an exponent-`p` subgroup `N`. -/
-private theorem exists_pow_index_inv {G : Type*} [Group G] [Finite G]
+private theorem exists_pow_index_inv {G : Type*} [Group G]
     {N : Subgroup G} {p : ℕ} (hp : p.Prime)
     (hexp : ∀ x ∈ N, x ^ p = 1) (hcop : Nat.Coprime p N.index) :
     ∃ m : ℕ, ∀ a : N, (a ^ N.index) ^ m = a := by
