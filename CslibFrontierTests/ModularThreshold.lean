@@ -24,7 +24,7 @@ example : (game 2).toCostGame.HasFourCycleBound (fun _ _ => 1) ∧
     (game 2).toCostGame.IsApproxPotential (fun _ => (7 / 12 : ℝ)) (potential 2) ∧
     ¬ ∃ Φ, (game 2).toCostGame.IsApproxPotential (fun _ => (1 / 2 : ℝ)) Φ := by
   refine ⟨hasFourCycleBound 2, ?_, ?_⟩
-  · convert isApproxPotential (m := 2) (by decide) using 1
+  · convert isApproxPotential (m := 2) using 1
     norm_num
   · rw [exists_isApproxPotential_iff (by decide)]
     norm_num

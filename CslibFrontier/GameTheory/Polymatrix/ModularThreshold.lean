@@ -244,16 +244,20 @@ theorem hasFourCycleBound (m : ℕ) :
     ring
 
 /-- The displayed potential attains uniform unilateral error `(4 * m - 1) / (6 * m)`,
-including deviations between nonconsecutive actions. -/
-theorem isApproxPotential {m : ℕ} (hm : 0 < m) :
+including deviations between nonconsecutive actions. At `m = 0`, no strategy profile exists,
+so the bound is vacuous. -/
+theorem isApproxPotential {m : ℕ} :
     (game m).toCostGame.IsApproxPotential (fun _ => (4 * (m : ℝ) - 1) / (6 * m))
       (potential m) := by
+  intro s i a
+  have hm : 0 < m := by
+    have h := (s (some false)).isLt
+    omega
   let C := (4 * (m : ℝ) - 1) / (6 * m)
   have hm1 : (1 : ℝ) ≤ m := by exact_mod_cast hm
   have hm0 : (0 : ℝ) < m := by positivity
   have hC0 : 0 ≤ C := div_nonneg (by linarith) (by positivity)
   have hC1 : C ≤ 1 := (div_le_iff₀ (by positivity)).2 (by linarith)
-  intro s i a
   rcases i with _ | (_ | _)
   · simp only [cost_none]
     have h₁ := thresholdPotential_first_error (α := 1 - C) (by linarith)
@@ -371,6 +375,6 @@ theorem exists_isApproxPotential_iff {m : ℕ} (hm : 0 < m) (ε : ℝ) :
   · rintro ⟨Φ, hΦ⟩
     exact error_ge_of_isApproxPotential hm hΦ
   · intro hε
-    exact ⟨potential m, fun s i a => (isApproxPotential hm s i a).trans hε⟩
+    exact ⟨potential m, fun s i a => (isApproxPotential s i a).trans hε⟩
 
 end Cslib.GameTheory.PolymatrixGame.ModularThreshold
