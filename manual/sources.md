@@ -1151,6 +1151,14 @@ Hans L. Bodlaender, Bart M. P. Jansen and Stefan Kratsch.
 *SIAM Journal on Discrete Mathematics* 28(1), 277–305, 2014. https://doi.org/10.1137/120880240 . Inspected the arXiv version [1206.5941v1](https://arxiv.org/abs/1206.5941v1) on 2026-11-08: Definition 1 (kernelization, generalized kernelization, p. 4), Definition 2 (compression, p. 5), Proposition 1 (p. 5), Definition 4 (weak OR-distillation, p. 5), Theorem 2 (Fortnow–Santhanam, p. 6), Lemma 1 (complementary witness lemma, attributed to Dell and van Melkebeek, p. 7), Definition 8 (polynomial equivalence relation, p. 8), Definition 9 (and/or-cross-composition, p. 8), Theorem 5 and Corollary 2 (p. 9), Theorem 6 with its proof (pp. 10–11), the attribution of the k-Path kernel lower bound in Section 1 (p. 2) and the equivalence relation in the proof of Theorem 7 (p. 13).
 Locators follow that arXiv numbering; the journal numbering was not checked.
 
+<a id="book1976"></a>
+## book1976
+
+Ronald V. Book.
+*Translational Lemmas, Polynomial Time, and $(\log n)^j$-Space*.
+*Theoretical Computer Science* 1(3), 215–226, 1976 (bibliography key `Book1976`). https://doi.org/10.1016/0304-3975(76)90057-8 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [PolyLogSeparation.lean](../CslibFrontier/Computability/Complexity/Classes/Space/PolyLogSeparation.lean) for polylogarithmic space separations and padding equivalences.
+
 <a id="borodin72"></a>
 ## borodin72
 
@@ -4348,6 +4356,13 @@ Electronic Colloquium on Computational Complexity, TR26-221, 2026 (bibliography 
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem numbers are attributed here.
 Cited in [TopDown/RoundEquiv.lean](../CslibFrontier/Computability/Communication/TopDown/RoundEquiv.lean) and [TopDown/Correlation.lean](../CslibFrontier/Computability/Communication/TopDown/Correlation.lean) for bounded-alternation KW round protocols and top-down parity/majority correlation bounds.
 
+<a id="kortenpitassi2024"></a>
+## kortenpitassi2024
+
+Oliver Korten and Toniann Pitassi.
+*Strong vs. Weak Range Avoidance and the Linear Ordering Principle*. 2024 IEEE 65th Annual Symposium on Foundations of Computer Science (FOCS), 1388–1407, 2024; ECCC Report TR24-076 (bibliography key `KortenPitassi2024`). https://doi.org/10.1109/FOCS61266.2024.00089 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [HistreeOrder.lean](../CslibFrontier/Computability/Complexity/Classes/L2P/HistreeOrder.lean) for upgrading the two-tree `Histree` selector into a polynomial-time strict linear ordering for range avoidance.
+
 <a id="kortevygen18"></a>
 ## kortevygen18
 
@@ -4648,6 +4663,14 @@ FOCS 2023, 1271–1281. https://doi.org/10.1109/FOCS57990.2023.00075 . `SumsetBr
 Formalizing that construction remains the [explicit frontier extractor objective](../roadmap/circuits.md).
 The fixed-error statement alone does not provide one family with vanishing error.
 Other numbered locators in `AffineSource.lean`, previously taken from secondary descriptions, remain unverified against the typeset FOCS version.
+
+<a id="li2024"></a>
+## li2024
+
+Zeyong Li.
+*Symmetric Exponential Time Requires Near-Maximum Circuit Size: Simplified, Truly Uniform*.
+Proceedings of the 56th Annual ACM Symposium on Theory of Computing (STOC 2024), 2000–2007, 2024; preprint arXiv:2310.17762 (bibliography key `Li2024`). https://doi.org/10.1145/3618260.3649615 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [Histree.lean](../CslibFrontier/Computability/Complexity/Classes/S2P/Histree.lean), [RangeAvoidance.lean](../CslibFrontier/Computability/Complexity/Classes/S2P/RangeAvoidance.lean), and [HistreeOrder.lean](../CslibFrontier/Computability/Complexity/Classes/L2P/HistreeOrder.lean) for the succinct GGM `Histree` description, deterministic symmetric selector, and single-valued `FS₂P` range avoidance.
 
 <a id="libkin2004"></a>
 ## libkin2004
