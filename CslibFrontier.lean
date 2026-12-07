@@ -12903,6 +12903,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Truncat
 public import CslibFrontier.Foundations.Data.Option
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpTickHealProg.StepDispatch
 public import CslibFrontier.Algorithms.PlantedClique.Encoding
+public import CslibFrontier.Crypto.Protocols.Quantum.Concrete
 public import CslibFrontier.Languages.Electrical.Port
 public import CslibFrontier.Computability.Complexity.Classes.Advice
 public import CslibFrontier.Computability.WordRAM.ExactNotation
