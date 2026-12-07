@@ -522,6 +522,79 @@ end ROBPIntervals
 
 section SignedINW
 
+/-- Rewriting the `φ`-weighted row discrepancy of an expander-coupled matrix product as a sum
+over intermediate states `m` of single-step walk discrepancies. -/
+private theorem sum_expanderMatrixProd_mul {V D S : Type*} [Fintype V] [Fintype D] [Fintype S]
+    (G : RotationMap V D) (A B : V → Matrix S S ℝ) (s : S) (φ : S → ℝ) :
+    let f : S → V → ℝ := fun m v => A v s m
+    let g : S → V → ℝ := fun m u => ∑ t : S, B u m t * φ t
+    ∑ t : S, ((𝔼 v : V, 𝔼 i : D, (A v * B (G.neighbor v i)) s t) -
+        ∑ m : S, (𝔼 v : V, A v s m) * (𝔼 u : V, B u m t)) * φ t =
+      ∑ m : S, ((𝔼 v : V, f m v * (G.walk ^ 1) (g m) v) - (𝔼 v : V, f m v) * (𝔼 u : V, g m u)) := by
+  intro f g
+  have h1 : ∑ t : S, (𝔼 v : V, 𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t =
+      ∑ m : S, 𝔼 v : V, f m v * (G.walk ^ 1) (g m) v := by
+    have hstep (v : V) (i : D) :
+        ∑ t : S, (A v * B (G.neighbor v i)) s t * φ t = ∑ m : S, f m v * g m (G.neighbor v i) := by
+      simp_rw [Matrix.mul_apply, Finset.sum_mul]
+      rw [Finset.sum_comm]
+      refine Finset.sum_congr rfl fun m _ => by
+        dsimp only [f, g]
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun t _ => mul_assoc _ _ _
+    simp_rw [Finset.expect_mul]
+    rw [← Finset.expect_sum_comm]
+    refine (Finset.expect_congr rfl fun v _ => ?_).trans (Finset.expect_sum_comm _ _ _)
+    rw [← Finset.expect_sum_comm]
+    refine (Finset.expect_congr rfl fun i _ => hstep v i).trans ?_
+    rw [Finset.expect_sum_comm]
+    exact Finset.sum_congr rfl fun m _ => by rw [← Finset.mul_expect, pow_one, G.walk_apply]
+  have h2 : ∑ t : S, (∑ m : S, (𝔼 v : V, A v s m) * (𝔼 u : V, B u m t)) * φ t =
+      ∑ m : S, (𝔼 v : V, f m v) * (𝔼 u : V, g m u) := by
+    simp_rw [Finset.sum_mul]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun m _ => ?_
+    simp_rw [mul_assoc, ← Finset.mul_sum, Finset.expect_mul, ← Finset.expect_sum_comm]
+    rfl
+  simp_rw [sub_mul]
+  rw [Finset.sum_sub_distrib, h1, h2, ← Finset.sum_sub_distrib]
+
+/-- Cauchy–Schwarz bound: `∑ m : S, √(𝔼 v, f m v ^ 2) ≤ √|S| * α` when `∑ m, |f m v| ≤ α`
+for every `v : V`. -/
+private theorem sum_sqrt_expect_sq_le {V S : Type*} [Fintype V] [Nonempty V] [Fintype S]
+    (f : S → V → ℝ) {α : ℝ} (hα : 0 ≤ α) (hf : ∀ v, ∑ m, |f m v| ≤ α) :
+    ∑ m : S, √(𝔼 v : V, f m v ^ 2) ≤ √(Fintype.card S) * α := by
+  have hsum_sq : ∑ m : S, 𝔼 v : V, f m v ^ 2 ≤ α ^ 2 := by
+    rw [← Finset.expect_sum_comm]
+    refine (Finset.expect_le_expect fun v _ => ?_).trans (by rw [Fintype.expect_const])
+    calc ∑ m : S, f m v ^ 2
+        = ∑ m : S, |f m v| ^ 2 := Finset.sum_congr rfl fun m _ => (sq_abs _).symm
+      _ ≤ (∑ m : S, |f m v|) ^ 2 :=
+          Finset.sum_sq_le_sq_sum_of_nonneg fun m _ => abs_nonneg _
+      _ ≤ α ^ 2 := sq_le_sq.mpr (by
+          rw [abs_of_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _), abs_of_nonneg hα]
+          exact hf v)
+  by_cases hS : IsEmpty S
+  · simp only [Fintype.card_eq_zero, Nat.cast_zero, Real.sqrt_zero, zero_mul,
+      Finset.univ_eq_empty, Finset.sum_empty, le_refl]
+  · have hne : Nonempty S := not_isEmpty_iff.mp hS
+    have hcardS_pos : (0 : ℝ) < Fintype.card S := Nat.cast_pos.mpr Fintype.card_pos
+    have hcs_exp := Finset.sq_expect_le_expect_sq (Finset.univ : Finset S)
+      (fun m => √(𝔼 v : V, f m v ^ 2))
+    rw [Fintype.expect_eq_sum_div_card, Fintype.expect_eq_sum_div_card, div_pow,
+      div_le_div_iff₀ (sq_pos_of_pos hcardS_pos) hcardS_pos] at hcs_exp
+    have hsq_sum : (∑ m : S, √(𝔼 v : V, f m v ^ 2)) ^ 2 ≤ (√(Fintype.card S) * α) ^ 2 := by
+      calc (∑ m : S, √(𝔼 v : V, f m v ^ 2)) ^ 2
+          ≤ (Fintype.card S : ℝ) * ∑ m : S, (√(𝔼 v : V, f m v ^ 2)) ^ 2 :=
+            le_of_mul_le_mul_right (by linarith [hcs_exp]) hcardS_pos
+        _ = (Fintype.card S : ℝ) * ∑ m : S, 𝔼 v : V, f m v ^ 2 := by
+            congr 1
+            exact Finset.sum_congr rfl fun m _ =>
+              Real.sq_sqrt (Finset.expect_nonneg fun _ _ => sq_nonneg _)
+        _ ≤ (Fintype.card S : ℝ) * α ^ 2 := by gcongr
+        _ = (√(Fintype.card S) * α) ^ 2 := by rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg _)]
+    exact le_of_sq_le_sq hsq_sum (by positivity)
+
 /-- **Single-step signed matrix expander mixing**: for a `D`-regular rotation map `G` on `V`
 and matrix families `A, B : V → Matrix S S ℝ` with uniform row-`ℓ₁` bounds `α, β ≥ 0`, the
 expander-coupled product `𝔼 v, 𝔼 i, A v * B (G.neighbor v i)` differs from
@@ -539,7 +612,8 @@ theorem sum_abs_expanderMatrixProd_sub_le {V D S : Type*} [Fintype V] [Nonempty 
       ∑ m : S, (𝔼 v : V, A v s m) * (𝔼 u : V, B u m t)
   let φ : S → ℝ := fun t => if 0 ≤ diff t then 1 else -1
   have hφabs : ∀ t, |φ t| ≤ 1 := fun t => by
-    dsimp only [φ]; split_ifs <;> norm_num
+    dsimp only [φ]
+    split_ifs <;> norm_num
   have hsum_eq : ∑ t : S, |diff t| = ∑ t : S, diff t * φ t :=
     Finset.sum_congr rfl fun t _ => by
       dsimp only [φ]
@@ -548,90 +622,20 @@ theorem sum_abs_expanderMatrixProd_sub_le {V D S : Type*} [Fintype V] [Nonempty 
       · rw [mul_neg_one, abs_of_neg (lt_of_not_ge h)]
   let f : S → V → ℝ := fun m v => A v s m
   let g : S → V → ℝ := fun m u => ∑ t : S, B u m t * φ t
-  have hrewrite : ∑ t : S, diff t * φ t =
-      ∑ m : S, ((𝔼 v : V, f m v * (G.walk ^ 1) (g m) v) - (𝔼 v : V, f m v) * (𝔼 u : V, g m u)) := by
-    have h1 : ∑ t : S, (𝔼 v : V, 𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t =
-        ∑ m : S, 𝔼 v : V, f m v * (G.walk ^ 1) (g m) v := by
-      have houter : ∀ t : S, (𝔼 v : V, 𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t =
-          𝔼 v : V, (𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t := fun t =>
-        Finset.expect_mul _ _ _
-      have hinner : ∀ v : V,
-          ∑ t : S, (𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t =
-            ∑ m : S, f m v * (G.walk ^ 1) (g m) v := fun v => by
-        have hin : ∀ t : S, (𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t =
-            𝔼 i : D, (A v * B (G.neighbor v i)) s t * φ t := fun t =>
-          Finset.expect_mul _ _ _
-        have hstep : ∀ i : D,
-            ∑ t : S, (A v * B (G.neighbor v i)) s t * φ t =
-              ∑ m : S, f m v * g m (G.neighbor v i) := fun i => by
-          have hm : ∀ t : S, (A v * B (G.neighbor v i)) s t * φ t =
-              ∑ m : S, (A v s m * B (G.neighbor v i) m t) * φ t := fun t => by
-            rw [Matrix.mul_apply, Finset.sum_mul]
-          calc ∑ t : S, (A v * B (G.neighbor v i)) s t * φ t
-              = ∑ t : S, ∑ m : S, (A v s m * B (G.neighbor v i) m t) * φ t :=
-                Finset.sum_congr rfl fun t _ => hm t
-            _ = ∑ m : S, ∑ t : S, (A v s m * B (G.neighbor v i) m t) * φ t := Finset.sum_comm
-            _ = ∑ m : S, f m v * g m (G.neighbor v i) :=
-                Finset.sum_congr rfl fun m _ => by
-                  dsimp only [f, g]
-                  rw [Finset.mul_sum]
-                  exact Finset.sum_congr rfl fun t _ => mul_assoc _ _ _
-        calc ∑ t : S, (𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t
-            = ∑ t : S, 𝔼 i : D, (A v * B (G.neighbor v i)) s t * φ t :=
-              Finset.sum_congr rfl fun t _ => hin t
-          _ = 𝔼 i : D, ∑ t : S, (A v * B (G.neighbor v i)) s t * φ t :=
-              (Finset.expect_sum_comm _ _ _).symm
-          _ = 𝔼 i : D, ∑ m : S, f m v * g m (G.neighbor v i) :=
-              Finset.expect_congr rfl fun i _ => hstep i
-          _ = ∑ m : S, 𝔼 i : D, f m v * g m (G.neighbor v i) := Finset.expect_sum_comm _ _ _
-          _ = ∑ m : S, f m v * (G.walk ^ 1) (g m) v :=
-              Finset.sum_congr rfl fun m _ => by
-                rw [← Finset.mul_expect, pow_one, G.walk_apply]
-      calc ∑ t : S, (𝔼 v : V, 𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t
-          = ∑ t : S, 𝔼 v : V, (𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t :=
-            Finset.sum_congr rfl fun t _ => houter t
-        _ = 𝔼 v : V, ∑ t : S, (𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t :=
-            (Finset.expect_sum_comm _ _ _).symm
-        _ = 𝔼 v : V, ∑ m : S, f m v * (G.walk ^ 1) (g m) v :=
-            Finset.expect_congr rfl fun v _ => hinner v
-        _ = ∑ m : S, 𝔼 v : V, f m v * (G.walk ^ 1) (g m) v := Finset.expect_sum_comm _ _ _
-    have h2 : ∑ t : S, (∑ m : S, (𝔼 v : V, A v s m) * (𝔼 u : V, B u m t)) * φ t =
-        ∑ m : S, (𝔼 v : V, f m v) * (𝔼 u : V, g m u) := by
-      simp_rw [Finset.sum_mul]
-      rw [Finset.sum_comm]
-      refine Finset.sum_congr rfl fun m _ => ?_
-      calc ∑ t : S, (𝔼 v : V, A v s m) * (𝔼 u : V, B u m t) * φ t
-          = ∑ t : S, (𝔼 v : V, A v s m) * ((𝔼 u : V, B u m t) * φ t) :=
-            Finset.sum_congr rfl fun t _ => mul_assoc _ _ _
-        _ = (𝔼 v : V, A v s m) * ∑ t : S, (𝔼 u : V, B u m t) * φ t := (Finset.mul_sum ..).symm
-        _ = (𝔼 v : V, f m v) * (𝔼 u : V, g m u) := by
-            congr 1
-            calc ∑ t : S, (𝔼 u : V, B u m t) * φ t
-                = ∑ t : S, 𝔼 u : V, B u m t * φ t :=
-                  Finset.sum_congr rfl fun t _ => Finset.expect_mul _ _ _
-              _ = 𝔼 u : V, g m u := (Finset.expect_sum_comm _ _ _).symm
-    have hsub : ∀ t : S, diff t * φ t =
-        (𝔼 v : V, 𝔼 i : D, (A v * B (G.neighbor v i)) s t) * φ t -
-          (∑ m : S, (𝔼 v : V, A v s m) * (𝔼 u : V, B u m t)) * φ t := fun t => sub_mul _ _ _
-    simp_rw [hsub]
-    rw [Finset.sum_sub_distrib, h1, h2, ← Finset.sum_sub_distrib]
   have hmix : ∀ m : S,
       |(𝔼 v : V, f m v * (G.walk ^ 1) (g m) v) - (𝔼 v : V, f m v) * (𝔼 u : V, g m u)| ≤
         G.spectralExpansion * √(𝔼 v : V, f m v ^ 2) * β := by
     intro m
-    have hsq := G.sq_expect_mul_walk_pow_sub_le 1 (f m) (g m)
     have hvarf : 𝔼 v : V, f m v ^ 2 - (𝔼 v : V, f m v) ^ 2 ≤ 𝔼 v : V, f m v ^ 2 :=
       sub_le_self _ (sq_nonneg _)
     have hvarg : 𝔼 u : V, g m u ^ 2 - (𝔼 u : V, g m u) ^ 2 ≤ β ^ 2 := by
       refine (sub_le_self _ (sq_nonneg _)).trans ?_
       refine (Finset.expect_le_expect fun u _ => ?_).trans (by rw [Fintype.expect_const])
-      have hg : |g m u| ≤ β := by
-        calc |g m u|
-            = |∑ t : S, B u m t * φ t| := rfl
-          _ ≤ ∑ t : S, |B u m t * φ t| := abs_sum_le_sum_abs _ _
-          _ ≤ ∑ t : S, |B u m t| := Finset.sum_le_sum fun t _ => by
-              rw [abs_mul]; exact mul_le_of_le_one_right (abs_nonneg _) (hφabs t)
-          _ ≤ β := hB u m
+      have hg : |g m u| ≤ β :=
+        (abs_sum_le_sum_abs _ _).trans <|
+          (Finset.sum_le_sum fun t _ => by
+            rw [abs_mul]
+            exact mul_le_of_le_one_right (abs_nonneg _) (hφabs t)).trans (hB u m)
       exact sq_le_sq.mpr (by rw [abs_of_nonneg hβ]; exact hg)
     have hvarf_nn : 0 ≤ 𝔼 v : V, f m v ^ 2 - (𝔼 v : V, f m v) ^ 2 :=
       sub_nonneg.mpr (Finset.sq_expect_le_expect_sq Finset.univ (f m))
@@ -642,57 +646,22 @@ theorem sum_abs_expanderMatrixProd_sub_le {V D S : Type*} [Fintype V] [Nonempty 
           (G.spectralExpansion * √(𝔼 v : V, f m v ^ 2) * β) ^ 2 := by
       calc ((𝔼 v : V, f m v * (G.walk ^ 1) (g m) v) - (𝔼 v : V, f m v) * (𝔼 u : V, g m u)) ^ 2
           ≤ G.spectralExpansion ^ (2 * 1) * (𝔼 v : V, f m v ^ 2 - (𝔼 v : V, f m v) ^ 2) *
-              (𝔼 u : V, g m u ^ 2 - (𝔼 u : V, g m u) ^ 2) := hsq
+              (𝔼 u : V, g m u ^ 2 - (𝔼 u : V, g m u) ^ 2) :=
+            G.sq_expect_mul_walk_pow_sub_le 1 (f m) (g m)
         _ ≤ G.spectralExpansion ^ 2 * (𝔼 v : V, f m v ^ 2) * β ^ 2 := by
             have h1 := mul_le_mul_of_nonneg_left hvarf (sq_nonneg G.spectralExpansion)
             have h2 := mul_le_mul_of_nonneg_left hvarg
               (mul_nonneg (sq_nonneg G.spectralExpansion) hvarf_nn)
-            have h3 := mul_le_mul_of_nonneg_right h1 (sq_nonneg β)
-            simpa only [mul_one] using h2.trans h3
+            simpa only [mul_one] using h2.trans (mul_le_mul_of_nonneg_right h1 (sq_nonneg β))
         _ = (G.spectralExpansion * √(𝔼 v : V, f m v ^ 2) * β) ^ 2 := by
             rw [mul_pow, mul_pow, Real.sq_sqrt hfsq_nn]
     exact abs_le_of_sq_le_sq hbound_sq (by positivity)
-  have hcs : ∑ m : S, √(𝔼 v : V, f m v ^ 2) ≤ √(Fintype.card S) * α := by
-    have hsum_sq : ∑ m : S, (𝔼 v : V, f m v ^ 2) ≤ α ^ 2 := by
-      rw [← Finset.expect_sum_comm]
-      refine (Finset.expect_le_expect fun v _ => ?_).trans (by rw [Fintype.expect_const])
-      calc ∑ m : S, f m v ^ 2
-          = ∑ m : S, |A v s m| ^ 2 := Finset.sum_congr rfl fun m _ => (sq_abs _).symm
-        _ ≤ (∑ m : S, |A v s m|) ^ 2 :=
-            Finset.sum_sq_le_sq_sum_of_nonneg fun m _ => abs_nonneg _
-        _ ≤ α ^ 2 := sq_le_sq.mpr (by
-            rw [abs_of_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _), abs_of_nonneg hα]
-            exact hA v s)
-    have hcardS_pos : (0 : ℝ) < Fintype.card S := Nat.cast_pos.mpr (Fintype.card_pos_iff.mpr ⟨s⟩)
-    have hcs_exp := Finset.sq_expect_le_expect_sq (Finset.univ : Finset S)
-      (fun m => √(𝔼 v : V, f m v ^ 2))
-    rw [Fintype.expect_eq_sum_div_card, Fintype.expect_eq_sum_div_card, div_pow] at hcs_exp
-    have hsq_sum : (∑ m : S, √(𝔼 v : V, f m v ^ 2)) ^ 2 ≤
-        (√(Fintype.card S) * α) ^ 2 := by
-      have h1 : (∑ m : S, √(𝔼 v : V, f m v ^ 2)) ^ 2 ≤
-          (Fintype.card S : ℝ) * ∑ m : S, (√(𝔼 v : V, f m v ^ 2)) ^ 2 := by
-        rw [div_le_div_iff₀ (sq_pos_of_pos hcardS_pos) hcardS_pos] at hcs_exp
-        have hmul : (∑ m : S, √(𝔼 v : V, f m v ^ 2)) ^ 2 * (Fintype.card S : ℝ) ≤
-            (Fintype.card S : ℝ) * (∑ m : S, (√(𝔼 v : V, f m v ^ 2)) ^ 2) *
-              (Fintype.card S : ℝ) := by
-          linarith [show (∑ m : S, (√(𝔼 v : V, f m v ^ 2)) ^ 2) * (Fintype.card S : ℝ) ^ 2 =
-            (Fintype.card S : ℝ) * (∑ m : S, (√(𝔼 v : V, f m v ^ 2)) ^ 2) *
-              (Fintype.card S : ℝ) by ring]
-        exact le_of_mul_le_mul_right hmul hcardS_pos
-      calc (∑ m : S, √(𝔼 v : V, f m v ^ 2)) ^ 2
-          ≤ (Fintype.card S : ℝ) * ∑ m : S, (√(𝔼 v : V, f m v ^ 2)) ^ 2 := h1
-        _ = (Fintype.card S : ℝ) * ∑ m : S, 𝔼 v : V, f m v ^ 2 := by
-            congr 1
-            exact Finset.sum_congr rfl fun m _ =>
-              Real.sq_sqrt (Finset.expect_nonneg fun _ _ => sq_nonneg _)
-        _ ≤ (Fintype.card S : ℝ) * α ^ 2 := by gcongr
-        _ = (√(Fintype.card S) * α) ^ 2 := by
-            rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg _)]
-    exact le_of_sq_le_sq hsq_sum (by positivity)
+  have hcs : ∑ m : S, √(𝔼 v : V, f m v ^ 2) ≤ √(Fintype.card S) * α :=
+    sum_sqrt_expect_sq_le f hα fun v => hA v s
   have hlam_nn : 0 ≤ G.spectralExpansion := G.spectralExpansion_nonneg
   calc ∑ t : S, |diff t|
       = ∑ m : S, ((𝔼 v : V, f m v * (G.walk ^ 1) (g m) v) - (𝔼 v : V, f m v) * (𝔼 u : V, g m u)) :=
-        hsum_eq.trans hrewrite
+        hsum_eq.trans (sum_expanderMatrixProd_mul G A B s φ)
     _ ≤ ∑ m : S, |(𝔼 v : V, f m v * (G.walk ^ 1) (g m) v) - (𝔼 v : V, f m v) * (𝔼 u : V, g m u)| :=
         Finset.sum_le_sum fun m _ => le_abs_self _
     _ ≤ ∑ m : S, G.spectralExpansion * √(𝔼 v : V, f m v ^ 2) * β :=
@@ -823,6 +792,94 @@ theorem sum_abs_finMatProd_le {S : Type*} [Fintype S] [DecidableEq S] {n : ℕ}
         (fun i => hα i.castSucc) (fun i => hF i.castSucc))
       (hF (Fin.last n)) s
 
+/-- Trailing identity factors in `finMatProd` can be dropped. -/
+private theorem finMatProd_eq_take_of_eq_one {S : Type*} [Fintype S] [DecidableEq S] {m n : ℕ}
+    (hmn : m ≤ n) (F : Fin n → Matrix S S ℝ) (h1 : ∀ i : Fin n, m ≤ i.val → F i = 1) :
+    finMatProd F = finMatProd (fun i : Fin m => F ⟨i.val, i.isLt.trans_le hmn⟩) := by
+  induction n with
+  | zero =>
+    obtain rfl : m = 0 := Nat.eq_zero_of_le_zero hmn
+    rfl
+  | succ n ih =>
+    rcases Nat.eq_or_lt_of_le hmn with rfl | hlt
+    · exact finMatProd_congr rfl _ _ fun _ => rfl
+    · rw [finMatProd_succ, h1 (Fin.last n) (Nat.le_of_lt_succ hlt), mul_one]
+      exact ih (Nat.le_of_lt_succ hlt) (fun i => F i.castSucc) fun i hi => h1 i.castSucc hi
+
+private lemma lt_two_pow_succ_of_lt {d n : ℕ} (h : n < 2 ^ d) : n < 2 ^ (d + 1) :=
+  h.trans (Nat.pow_lt_pow_right (by decide) (Nat.lt_succ_self d))
+
+private lemma add_lt_two_pow_succ {d n : ℕ} (h : n < 2 ^ d) : 2 ^ d + n < 2 ^ (d + 1) := by
+  rw [pow_succ', two_mul]
+  exact Nat.add_lt_add_left h _
+
+private theorem finMatProd_two_pow_succ {S : Type*} [Fintype S] [DecidableEq S] {d : ℕ}
+    (H : Fin (2 ^ (d + 1)) → Matrix S S ℝ) :
+    finMatProd H =
+      finMatProd (fun q : Fin (2 ^ d) => H ⟨q.val, lt_two_pow_succ_of_lt q.isLt⟩) *
+        finMatProd (fun q : Fin (2 ^ d) => H ⟨2 ^ d + q.val, add_lt_two_pow_succ q.isLt⟩) := by
+  have h2 : 2 ^ (d + 1) = 2 ^ d + 2 ^ d := by rw [pow_succ', two_mul]
+  let H' : Fin (2 ^ d + 2 ^ d) → Matrix S S ℝ := fun i => H (finCongr h2.symm i)
+  rw [finMatProd_congr h2 H H' fun _ => rfl, finMatProd_append H']
+  rfl
+
+private theorem sum_abs_expectMatrix_le {Ω S : Type*} [Fintype Ω] [Nonempty Ω] [Fintype S]
+    (M : Ω → Matrix S S ℝ) {α : ℝ} (hM : ∀ u x, ∑ y, |M u x y| ≤ α) (x : S) :
+    ∑ y, |expectMatrix M x y| ≤ α :=
+  calc ∑ y, |𝔼 u, M u x y|
+      ≤ ∑ y, 𝔼 u, |M u x y| := Finset.sum_le_sum fun _ _ => abs_expect_le _
+    _ = 𝔼 u, ∑ y, |M u x y| := (Finset.expect_sum_comm _ _ _).symm
+    _ ≤ 𝔼 _u, α := Finset.expect_le_expect fun u _ => hM u x
+    _ = α := Fintype.expect_const _
+
+private theorem expect_cayleyTowerEval_prod {S : Type*} [Fintype S] [DecidableEq S]
+    {n₀ m d : ℕ} (T : CayleyTower n₀ m (d + 1))
+    (F : Fin (2 ^ (d + 1)) → BitString n₀ → Matrix S S ℝ) (s t : S) :
+    let T' := cayleyTowerInit T
+    let G := cubeCayley (T (Fin.last d))
+    let A : BitString (n₀ + 2 * m * d) → Matrix S S ℝ := fun u =>
+      finMatProd fun q : Fin (2 ^ d) =>
+        F ⟨q.val, lt_two_pow_succ_of_lt q.isLt⟩ (cayleyTowerEval T' u q)
+    let B : BitString (n₀ + 2 * m * d) → Matrix S S ℝ := fun u =>
+      finMatProd fun q : Fin (2 ^ d) =>
+        F ⟨2 ^ d + q.val, add_lt_two_pow_succ q.isLt⟩ (cayleyTowerEval T' u q)
+    (𝔼 v : BitString (n₀ + 2 * m * (d + 1)),
+        finMatProd (fun q => F q (cayleyTowerEval T v q)) s t) =
+      𝔼 u : BitString (n₀ + 2 * m * d), 𝔼 i : Fin (2 ^ (2 * m)),
+        (A u * B (G.neighbor u i)) s t := by
+  intro T' G A B
+  let eShift : BitString (n₀ + 2 * m * (d + 1)) ≃
+      BitString (n₀ + 2 * m * d) × Fin (2 ^ (2 * m)) :=
+    (Equiv.arrowCongr (finCongr (show n₀ + 2 * m * d + 2 * m = n₀ + 2 * m * (d + 1) by ring)).symm
+      (Equiv.refl Bool)).trans (bitStepEquiv (n₀ + 2 * m * d) m)
+  rw [Fintype.expect_equiv eShift
+    (fun v => finMatProd (fun q => F q (cayleyTowerEval T v q)) s t)
+    (fun p => (A p.fst * B (G.neighbor p.fst p.snd)) s t)
+    (fun v => by
+      rw [finMatProd_two_pow_succ]
+      have hL : finMatProd (fun q : Fin (2 ^ d) =>
+            F ⟨q.val, lt_two_pow_succ_of_lt q.isLt⟩
+              (cayleyTowerEval T v ⟨q.val, lt_two_pow_succ_of_lt q.isLt⟩)) = A (eShift v).fst := by
+        refine finMatProd_congr rfl _ _ fun q => ?_
+        dsimp only [cayleyTowerEval, eShift, T']
+        rw [dite_eq_left q.isLt]
+        rfl
+      have hR : finMatProd (fun q : Fin (2 ^ d) =>
+            F ⟨2 ^ d + q.val, add_lt_two_pow_succ q.isLt⟩
+              (cayleyTowerEval T v ⟨2 ^ d + q.val, add_lt_two_pow_succ q.isLt⟩)) =
+          B (G.neighbor (eShift v).fst (eShift v).snd) := by
+        refine finMatProd_congr rfl _ _ fun q => ?_
+        dsimp only [cayleyTowerEval, eShift, T', G]
+        rw [dite_eq_right (by omega : ¬ 2 ^ d + q.val < 2 ^ d)]
+        have hsub : (⟨2 ^ d + q.val - 2 ^ d, by
+            have := add_lt_two_pow_succ q.isLt
+            have := pow_succ' 2 d
+            omega⟩ : Fin (2 ^ d)) = q := Fin.ext (Nat.add_sub_cancel_left _ _)
+        rw [hsub]
+        rfl
+      rw [hL, hR])]
+  exact Fintype.expect_prod_type _
+
 /-- **Recursive `d`-level signed matrix-product INW bound**: if every level of
 `T : CayleyTower n₀ m d` has `cubeCayley` spectral expansion at most `lam` (`0 ≤ lam`), and
 `F : Fin (2 ^ d) → BitString n₀ → Matrix S S ℝ` satisfies row-`ℓ₁` norm `≤ α q` pointwise, then
@@ -839,166 +896,79 @@ theorem sum_abs_cayleyTowerProd_sub_le {S : Type*} [Fintype S] [DecidableEq S]
       ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * ∏ q : Fin (2 ^ d), α q := by
   induction d generalizing s with
   | zero =>
-    have hzero : ∀ t : S,
+    have hzero (t : S) :
         (𝔼 v : BitString (n₀ + 2 * m * 0),
           finMatProd (fun q : Fin (2 ^ 0) => F q (cayleyTowerEval T v q)) s t) =
         finMatProd (fun q : Fin (2 ^ 0) => expectMatrix (F q)) s t := by
-      intro t
-      have h1 : ∀ v : BitString n₀,
-          finMatProd (fun q : Fin 1 => F q v) s t = F 0 v s t := fun v => by
-        rw [finMatProd_succ, finMatProd_zero, Matrix.one_mul]; rfl
-      have h2 : finMatProd (fun q : Fin 1 => expectMatrix (F q)) s t =
-          𝔼 u : BitString n₀, F 0 u s t := by
-        rw [finMatProd_succ, finMatProd_zero, Matrix.one_mul]; rfl
       change (𝔼 v : BitString n₀, finMatProd (fun q : Fin 1 => F q v) s t) =
         finMatProd (fun q : Fin 1 => expectMatrix (F q)) s t
-      rw [h2]
-      exact Finset.expect_congr rfl fun v _ => h1 v
+      rw [finMatProd_succ, finMatProd_zero, Matrix.one_mul]
+      exact Finset.expect_congr rfl fun v _ => by
+        rw [finMatProd_succ, finMatProd_zero, Matrix.one_mul]
     simp only [hzero, sub_self, abs_zero, sum_const_zero, pow_zero, zero_mul, le_refl]
   | succ d ih =>
-    let eShift : BitString (n₀ + 2 * m * (d + 1)) ≃
-        BitString (n₀ + 2 * m * d) × Fin (2 ^ (2 * m)) :=
-      (Equiv.arrowCongr (finCongr (show n₀ + 2 * m * d + 2 * m = n₀ + 2 * m * (d + 1) by ring)).symm
-        (Equiv.refl Bool)).trans (bitStepEquiv (n₀ + 2 * m * d) m)
     let T' := cayleyTowerInit T
     let G := cubeCayley (T (Fin.last d))
-    let FL : Fin (2 ^ d) → BitString n₀ → Matrix S S ℝ :=
-      fun q => F ⟨q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩
-    let FR : Fin (2 ^ d) → BitString n₀ → Matrix S S ℝ :=
-      fun q => F ⟨2 ^ d + q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩
-    let αL : Fin (2 ^ d) → ℝ := fun q => α ⟨q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩
-    let αR : Fin (2 ^ d) → ℝ :=
-      fun q => α ⟨2 ^ d + q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩
-    let A : BitString (n₀ + 2 * m * d) → Matrix S S ℝ :=
-      fun u => finMatProd fun q => FL q (cayleyTowerEval T' u q)
-    let B : BitString (n₀ + 2 * m * d) → Matrix S S ℝ :=
-      fun u => finMatProd fun q => FR q (cayleyTowerEval T' u q)
-    let MA : Matrix S S ℝ := expectMatrix A
-    let MB : Matrix S S ℝ := expectMatrix B
-    let PL : Matrix S S ℝ := finMatProd fun q => expectMatrix (FL q)
-    let PR : Matrix S S ℝ := finMatProd fun q => expectMatrix (FR q)
-    have hprod_split : ∀ (H : Fin (2 ^ (d + 1)) → Matrix S S ℝ),
-        finMatProd H =
-          finMatProd (fun q : Fin (2 ^ d) =>
-              H ⟨q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩) *
-            finMatProd (fun q : Fin (2 ^ d) =>
-              H ⟨2 ^ d + q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩) := by
-      intro H
+    let FL (q : Fin (2 ^ d)) := F ⟨q.val, lt_two_pow_succ_of_lt q.isLt⟩
+    let FR (q : Fin (2 ^ d)) := F ⟨2 ^ d + q.val, add_lt_two_pow_succ q.isLt⟩
+    let αL (q : Fin (2 ^ d)) := α ⟨q.val, lt_two_pow_succ_of_lt q.isLt⟩
+    let αR (q : Fin (2 ^ d)) := α ⟨2 ^ d + q.val, add_lt_two_pow_succ q.isLt⟩
+    let A (u : BitString (n₀ + 2 * m * d)) := finMatProd fun q => FL q (cayleyTowerEval T' u q)
+    let B (u : BitString (n₀ + 2 * m * d)) := finMatProd fun q => FR q (cayleyTowerEval T' u q)
+    let MA := expectMatrix A
+    let MB := expectMatrix B
+    let PL := finMatProd fun q => expectMatrix (FL q)
+    let PR := finMatProd fun q => expectMatrix (FR q)
+    have hprod_α : ∏ q : Fin (2 ^ (d + 1)), α q = (∏ q, αL q) * ∏ q, αR q := by
       have h2 : 2 ^ (d + 1) = 2 ^ d + 2 ^ d := by rw [pow_succ', two_mul]
-      let H' : Fin (2 ^ d + 2 ^ d) → Matrix S S ℝ := fun i => H (finCongr h2.symm i)
-      rw [finMatProd_congr h2 H H' fun _ => rfl, finMatProd_append H']
+      rw [Fintype.prod_equiv (finCongr h2) α (fun q => α ((finCongr h2).symm q))
+        (fun q => congrArg α (Equiv.symm_apply_apply _ q).symm), Fin.prod_univ_add]
       rfl
-    have hprod_α : ∏ q : Fin (2 ^ (d + 1)), α q =
-        (∏ q : Fin (2 ^ d), αL q) * (∏ q : Fin (2 ^ d), αR q) := by
-      have h2 : 2 ^ (d + 1) = 2 ^ d + 2 ^ d := by rw [pow_succ', two_mul]
-      rw [Fintype.prod_equiv (finCongr h2) (fun q => α q)
-        (fun q => α ((finCongr h2).symm q)) (fun q => congrArg α (Equiv.symm_apply_apply _ q).symm),
-        Fin.prod_univ_add]
-      rfl
-    have hPA : ∀ u x, ∑ y, |A u x y| ≤ ∏ q, αL q := fun u x =>
+    have hPA (u x) : ∑ y, |A u x y| ≤ ∏ q, αL q :=
       sum_abs_finMatProd_le _ αL (fun q => hα _) (fun q => hF _ _) x
-    have hPB : ∀ u x, ∑ y, |B u x y| ≤ ∏ q, αR q := fun u x =>
+    have hPB (u x) : ∑ y, |B u x y| ≤ ∏ q, αR q :=
       sum_abs_finMatProd_le _ αR (fun q => hα _) (fun q => hF _ _) x
     have hαL_nn : 0 ≤ ∏ q, αL q := Finset.prod_nonneg fun q _ => hα _
     have hαR_nn : 0 ≤ ∏ q, αR q := Finset.prod_nonneg fun q _ => hα _
-    have hMB_norm : ∀ x, ∑ y, |MB x y| ≤ ∏ q, αR q := fun x =>
-      calc ∑ y, |𝔼 u, B u x y|
-          ≤ ∑ y, 𝔼 u, |B u x y| := Finset.sum_le_sum fun y _ => abs_expect_le _
-        _ = 𝔼 u, ∑ y, |B u x y| := (Finset.expect_sum_comm _ _ _).symm
-        _ ≤ 𝔼 _u, ∏ q, αR q := Finset.expect_le_expect fun u _ => hPB u x
-        _ = ∏ q, αR q := Fintype.expect_const _
-    have hPL_norm : ∀ x, ∑ y, |PL x y| ≤ ∏ q, αL q := fun x =>
-      sum_abs_finMatProd_le _ αL (fun q => hα _) (fun q x' =>
-        calc ∑ y, |𝔼 u, FL q u x' y|
-            ≤ ∑ y, 𝔼 u, |FL q u x' y| := Finset.sum_le_sum fun y _ => abs_expect_le _
-          _ = 𝔼 u, ∑ y, |FL q u x' y| := (Finset.expect_sum_comm _ _ _).symm
-          _ ≤ 𝔼 _u, αL q := Finset.expect_le_expect fun u _ => hF _ u x'
-          _ = αL q := Fintype.expect_const _) x
-    have hihL : ∀ x, ∑ y, |(MA - PL) x y| ≤
-        ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * ∏ q, αL q := fun x =>
+    have hMB_norm (x) : ∑ y, |MB x y| ≤ ∏ q, αR q := sum_abs_expectMatrix_le B hPB x
+    have hPL_norm (x) : ∑ y, |PL x y| ≤ ∏ q, αL q :=
+      sum_abs_finMatProd_le _ αL (fun q => hα _) (fun q => sum_abs_expectMatrix_le (FL q) (hF _)) x
+    have hihL (x) :
+        ∑ y, |(MA - PL) x y| ≤ ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * ∏ q, αL q :=
       ih T' (fun r => hT r.castSucc) FL αL (fun q => hα _) (fun q => hF _) x
-    have hihR : ∀ x, ∑ y, |(MB - PR) x y| ≤
-        ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * ∏ q, αR q := fun x =>
+    have hihR (x) :
+        ∑ y, |(MB - PR) x y| ≤ ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * ∏ q, αR q :=
       ih T' (fun r => hT r.castSucc) FR αR (fun q => hα _) (fun q => hF _) x
-    have hexp_eq : ∀ t : S,
-        (𝔼 v : BitString (n₀ + 2 * m * (d + 1)),
-          finMatProd (fun q => F q (cayleyTowerEval T v q)) s t) =
-        𝔼 u : BitString (n₀ + 2 * m * d), 𝔼 i : Fin (2 ^ (2 * m)),
-          (A u * B (G.neighbor u i)) s t := by
-      intro t
-      rw [Fintype.expect_equiv eShift
-        (fun v => finMatProd (fun q => F q (cayleyTowerEval T v q)) s t)
-        (fun p => (A p.fst * B (G.neighbor p.fst p.snd)) s t)
-        (fun v => by
-          rw [hprod_split]
-          have hL_eq :
-              finMatProd (fun q : Fin (2 ^ d) =>
-                F ⟨q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩
-                  (cayleyTowerEval T v ⟨q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩)) =
-              A (eShift v).fst := by
-            refine finMatProd_congr rfl _ _ fun q => ?_
-            dsimp only [FL, cayleyTowerEval, eShift, T', G]
-            rw [dite_eq_left q.isLt]
-            rfl
-          have hR_eq :
-              finMatProd (fun q : Fin (2 ^ d) =>
-                F ⟨2 ^ d + q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩
-                  (cayleyTowerEval T v
-                    ⟨2 ^ d + q.val, by have := q.isLt; have := pow_succ' 2 d; omega⟩)) =
-              B (G.neighbor (eShift v).fst (eShift v).snd) := by
-            refine finMatProd_congr rfl _ _ fun q => ?_
-            dsimp only [FR, cayleyTowerEval, eShift, T', G]
-            have hnot : ¬ (2 ^ d + q.val < 2 ^ d) := by omega
-            rw [dite_eq_right hnot]
-            have hsub : (⟨2 ^ d + q.val - 2 ^ d, by
-              have hqlt : 2 ^ d + q.val < 2 ^ (d + 1) := by
-                have := q.isLt; have := pow_succ' 2 d; omega
-              have h2 : 2 ^ (d + 1) = 2 * 2 ^ d := pow_succ' 2 d
-              omega⟩ : Fin (2 ^ d)) = q := Fin.ext (by dsimp only; omega)
-            rw [hsub]
-            rfl
-          rw [hL_eq, hR_eq])]
-      exact Fintype.expect_prod_type _
-    have htrue_eq : ∀ t : S,
-        finMatProd (fun q => expectMatrix (F q)) s t =
-          (PL * PR) s t := fun t => by
-      rw [hprod_split]
-    have hmix_step :
-        ∑ t : S, |(𝔼 u : BitString (n₀ + 2 * m * d), 𝔼 i : Fin (2 ^ (2 * m)),
-          (A u * B (G.neighbor u i)) s t) - (MA * MB) s t| ≤
+    have hmix_step : ∑ t : S, |(𝔼 u, 𝔼 i, (A u * B (G.neighbor u i)) s t) - (MA * MB) s t| ≤
         lam * √(Fintype.card S) * (∏ q, αL q) * (∏ q, αR q) := by
       refine (sum_abs_expanderMatrixProd_sub_le G A B hαL_nn hαR_nn hPA hPB s).trans ?_
       have hG : G.spectralExpansion ≤ lam := hT (Fin.last d)
       gcongr
-    have hterm2 : ∑ t : S, |((MA - PL) * MB) s t| ≤
-        ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * (∏ q, αL q) * (∏ q, αR q) :=
-      sum_abs_mul_le hαR_nn hihL hMB_norm s
+    have hterm2 := sum_abs_mul_le hαR_nn hihL hMB_norm s
     have hterm3 : ∑ t : S, |(PL * (MB - PR)) s t| ≤
         (∏ q, αL q) * (((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * ∏ q, αR q) := by
-      have hnn : 0 ≤ ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * ∏ q, αR q := by
-        have h1 : (1 : ℝ) ≤ 2 ^ d := one_le_pow₀ one_le_two
-        have h2 : 0 ≤ (2 : ℝ) ^ d - 1 := sub_nonneg.mpr h1
-        positivity
-      exact sum_abs_mul_le hnn hPL_norm hihR s
+      have hnn : 0 ≤ (2 : ℝ) ^ d - 1 := sub_nonneg.mpr (one_le_pow₀ one_le_two)
+      exact sum_abs_mul_le (by positivity) hPL_norm hihR s
     calc ∑ t : S, |(𝔼 v : BitString (n₀ + 2 * m * (d + 1)),
             finMatProd (fun q => F q (cayleyTowerEval T v q)) s t) -
             finMatProd (fun q => expectMatrix (F q)) s t|
         = ∑ t : S, |(𝔼 u, 𝔼 i, (A u * B (G.neighbor u i)) s t) - (PL * PR) s t| :=
-          Finset.sum_congr rfl fun t _ => by rw [hexp_eq t, htrue_eq t]
+          Finset.sum_congr rfl fun t _ => by
+            rw [expect_cayleyTowerEval_prod T F s t, finMatProd_two_pow_succ]
       _ ≤ ∑ t : S, (|(𝔼 u, 𝔼 i, (A u * B (G.neighbor u i)) s t) - (MA * MB) s t| +
             |((MA - PL) * MB) s t| + |(PL * (MB - PR)) s t|) :=
           Finset.sum_le_sum fun t _ => by
+            have hmat : MA * MB - PL * PR = (MA - PL) * MB + PL * (MB - PR) := by
+              rw [sub_mul, mul_sub]
+              abel
+            have hval := congrArg (fun X : Matrix S S ℝ => X s t) hmat
+            simp only [Matrix.sub_apply, Matrix.add_apply] at hval
             have hdecomp :
                 (𝔼 u, 𝔼 i, (A u * B (G.neighbor u i)) s t) - (PL * PR) s t =
                 ((𝔼 u, 𝔼 i, (A u * B (G.neighbor u i)) s t) - (MA * MB) s t) +
-                  ((MA - PL) * MB) s t + (PL * (MB - PR)) s t := by
-              have hmat : MA * MB - PL * PR = (MA - PL) * MB + PL * (MB - PR) := by
-                rw [sub_mul, mul_sub]; abel
-              have hval := congrArg (fun X : Matrix S S ℝ => X s t) hmat
-              simp only [Matrix.sub_apply, Matrix.add_apply] at hval
-              linarith
+                  ((MA - PL) * MB) s t + (PL * (MB - PR)) s t := by linarith
             rw [hdecomp]
-            exact (abs_add_le _ _).trans (by gcongr; exact abs_add_le _ _)
+            exact (abs_add_le _ _).trans (add_le_add (abs_add_le _ _) le_rfl)
       _ = (∑ t : S, |(𝔼 u, 𝔼 i, (A u * B (G.neighbor u i)) s t) - (MA * MB) s t|) +
             (∑ t : S, |((MA - PL) * MB) s t|) + (∑ t : S, |(PL * (MB - PR)) s t|) := by
           simp only [Finset.sum_add_distrib]
@@ -1007,7 +977,8 @@ theorem sum_abs_cayleyTowerProd_sub_le {S : Type*} [Fintype S] [DecidableEq S]
             (∏ q, αL q) * (((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * ∏ q, αR q) :=
           add_le_add (add_le_add hmix_step hterm2) hterm3
       _ = ((2 : ℝ) ^ (d + 1) - 1) * lam * √(Fintype.card S) * ∏ q : Fin (2 ^ (d + 1)), α q := by
-          rw [hprod_α, pow_succ']; ring
+          rw [hprod_α, pow_succ']
+          ring
 
 /-- **Unconditional existence of a small-bias `CayleyTower`**: for any `n₀, d` and `m ≥ 1`, there
 exists a `d`-level Boolean-cube Cayley expander tower with `2 * m` edge bits per level whose
@@ -1066,15 +1037,15 @@ Index `0` is `0`, index `r + 1` (`r < j`) is `f r`, and index `j + 1` is `L`. -/
       (f.val ⟨r.val - 1, by omega⟩).isLt.trans (Nat.lt_succ_self L)⟩
   else Fin.last L
 
-theorem cutEndpoint_zero {L j : ℕ} (f : CutTuple L j) : cutEndpoint f 0 = 0 := by
+private theorem cutEndpoint_zero {L j : ℕ} (f : CutTuple L j) : cutEndpoint f 0 = 0 := by
   simp only [cutEndpoint, Fin.val_zero, ↓reduceDIte]
 
-theorem cutEndpoint_last {L j : ℕ} (f : CutTuple L j) :
+private theorem cutEndpoint_last {L j : ℕ} (f : CutTuple L j) :
     cutEndpoint f (Fin.last (j + 1)) = Fin.last L := by
   simp only [cutEndpoint, Fin.val_last]
   rw [dite_eq_right (by omega), dite_eq_right (by omega)]
 
-theorem cutEndpoint_succ_le_succ {L j : ℕ} (f : CutTuple L j) (r : Fin (j + 1)) :
+private theorem cutEndpoint_succ_le_succ {L j : ℕ} (f : CutTuple L j) (r : Fin (j + 1)) :
     (cutEndpoint f r.castSucc).val ≤ (cutEndpoint f r.succ).val := by
   unfold cutEndpoint
   simp only [Fin.val_castSucc, Fin.val_succ]
@@ -1091,21 +1062,6 @@ theorem cutEndpoint_succ_le_succ {L j : ℕ} (f : CutTuple L j) (r : Fin (j + 1)
     · rw [dite_eq_right hlt]
       exact (f.val ⟨r.val - 1, by omega⟩).isLt.le
 
-theorem cutEndpoint_lt_of_pos {L j : ℕ} (f : CutTuple L j) (r : Fin (j + 1)) (hr : 0 < r.val) :
-    (cutEndpoint f r.castSucc).val < (cutEndpoint f r.succ).val := by
-  unfold cutEndpoint
-  simp only [Fin.val_castSucc, Fin.val_succ]
-  have h0 : r.val ≠ 0 := by omega
-  have hr1 : r.val + 1 ≠ 0 := by omega
-  have hle : r.val ≤ j := Nat.lt_succ_iff.mp r.isLt
-  rw [dite_eq_right h0, dite_eq_right hr1, dite_eq_left hle]
-  by_cases hlt : r.val + 1 ≤ j
-  · rw [dite_eq_left hlt]
-    exact f.property (show (⟨r.val - 1, by omega⟩ : Fin j) < ⟨r.val, by omega⟩ by
-      simp only [Fin.lt_def]; omega)
-  · rw [dite_eq_right hlt]
-    exact (f.val ⟨r.val - 1, by omega⟩).isLt
-
 /-- Unique interval index `r ∈ Fin (j + 1)` containing coordinate `i : Fin L`: the count of
 cutpoints `f q ≤ i`. -/
 @[expose] def cutIntervalIdx {L j : ℕ} (f : CutTuple L j) (i : Fin L) : Fin (j + 1) :=
@@ -1113,7 +1069,7 @@ cutpoints `f q ≤ i`. -/
     Nat.lt_succ_of_le
       ((Finset.card_filter_le _ _).trans (by rw [Finset.card_univ, Fintype.card_fin]))⟩
 
-theorem cutIntervalIdx_eq_of_mem {L j : ℕ} (f : CutTuple L j) (r : Fin (j + 1)) (i : Fin L)
+private theorem cutIntervalIdx_eq_of_mem {L j : ℕ} (f : CutTuple L j) (r : Fin (j + 1)) (i : Fin L)
     (hlo : (cutEndpoint f r.castSucc).val ≤ i.val) (hhi : i.val < (cutEndpoint f r.succ).val) :
     cutIntervalIdx f i = r := by
   apply Fin.ext
@@ -1205,16 +1161,37 @@ position `a` and `base.gen y` on `(a, b)`; if `sign = false`, outputs `base.gen 
     if a = b then 1 else base.weight baseSeed
 
 /-- Single-interval random transition matrix on `[a, b)` driven by block seed `z`. -/
-@[expose] noncomputable def richardsonBlockMatrix {s₀ L : ℕ} {S : Type*} [DecidableEq S]
+private noncomputable def richardsonBlockMatrix {s₀ L : ℕ} {S : Type*} [DecidableEq S]
     (base : WeightedPRG (BitString s₀) Bool L) (P : ReadOnceProgram L S Bool)
     (isResidual : Bool) (a b : ℕ) (z : BitString (s₀ + 2)) : Matrix S S ℝ :=
   fun s t =>
     richardsonBlockWeight base isResidual a b z *
       if runInterval P a b s (richardsonBlockWord base isResidual a z) = t then 1 else 0
 
+/-- Magnitude bound on a single-interval Richardson block weight. -/
+private theorem abs_richardsonBlockWeight_le {s₀ L : ℕ}
+    (base : WeightedPRG (BitString s₀) Bool L) {Winf : ℝ} (hWinf1 : 1 ≤ Winf)
+    (hbaseW : ∀ y, |base.weight y| ≤ Winf) (isResidual : Bool) (a b : ℕ)
+    (z : BitString (s₀ + 2)) :
+    |richardsonBlockWeight base isResidual a b z| ≤ if isResidual then 2 * Winf else Winf := by
+  simp only [richardsonBlockWeight]
+  cases isResidual
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    split_ifs
+    · simpa only [abs_one] using hWinf1
+    · exact hbaseW _
+  · simp only [↓reduceIte]
+    split_ifs
+    · rw [abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]
+      linarith
+    · rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]
+      linarith [hbaseW (blockSeedEquiv s₀ z).fst]
+    · rw [abs_mul, abs_neg, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]
+      linarith [hbaseW (blockSeedEquiv s₀ z).fst]
+
 /-- Row-`ℓ₁` norm of a single-interval random transition matrix is bounded by the magnitude of
 its scalar weight. -/
-theorem sum_abs_richardsonBlockMatrix_le {s₀ L : ℕ} {S : Type*} [Fintype S] [DecidableEq S]
+private theorem sum_abs_richardsonBlockMatrix_le {s₀ L : ℕ} {S : Type*} [Fintype S] [DecidableEq S]
     (base : WeightedPRG (BitString s₀) Bool L) (P : ReadOnceProgram L S Bool)
     (isResidual : Bool) (a b : ℕ) (z : BitString (s₀ + 2)) (s : S) :
     ∑ t, |richardsonBlockMatrix base P isResidual a b z s t| ≤
@@ -1228,7 +1205,7 @@ theorem sum_abs_richardsonBlockMatrix_le {s₀ L : ℕ} {S : Type*} [Fintype S] 
 
 /-- Expectation of the interval-`0` block matrix (`isResidual = false`) equals the preconditioner
 block `blockUpperBlock (base.intervalMatrix P) a b`. -/
-theorem expect_richardsonBlockMatrix_base {s₀ L : ℕ} {S : Type*} [DecidableEq S]
+private theorem expect_richardsonBlockMatrix_base {s₀ L : ℕ} {S : Type*} [DecidableEq S]
     (base : WeightedPRG (BitString s₀) Bool L) (P : ReadOnceProgram L S Bool)
     {a b : Fin (L + 1)} (hab : a.val ≤ b.val) (s t : S) :
     𝔼 z : BitString (s₀ + 2), richardsonBlockMatrix base P false a.val b.val z s t =
@@ -1270,7 +1247,8 @@ theorem expect_richardsonBlockMatrix_base {s₀ L : ℕ} {S : Type*} [DecidableE
 
 /-- Expectation of a residual block matrix (`isResidual = true`, `a < b`) equals the exact
 right-residual block `M_a * B_{a + 1, b} - B_{a, b}`. -/
-theorem expect_richardsonBlockMatrix_residual {s₀ L : ℕ} {S : Type*} [Fintype S] [DecidableEq S]
+private theorem expect_richardsonBlockMatrix_residual {s₀ L : ℕ} {S : Type*}
+    [Fintype S] [DecidableEq S]
     (base : WeightedPRG (BitString s₀) Bool L) (P : ReadOnceProgram L S Bool)
     {a b : Fin (L + 1)} (hab : a.val < b.val) (s t : S) :
     let Bblk := blockUpperBlock (L := L) (fun x y => base.intervalMatrix P x.val y.val)
@@ -1404,7 +1382,7 @@ of size `< k ≤ 2 ^ d`. -/
 
 /-- Slot-`q` matrix factor of a cutpoint configuration `cfg` on `P`: active intervals `q ≤ j` use
 `richardsonBlockMatrix`, and padding slots `q > j` use the identity matrix `1`. -/
-@[expose] noncomputable def richardsonSlotMatrix {s₀ L k d : ℕ} {S : Type*} [DecidableEq S]
+private noncomputable def richardsonSlotMatrix {s₀ L k d : ℕ} {S : Type*} [DecidableEq S]
     (base : WeightedPRG (BitString s₀) Bool L) (P : ReadOnceProgram L S Bool)
     (cfg : CutConfig L k) (q : Fin (2 ^ d)) (z : BitString (s₀ + 2)) : Matrix S S ℝ :=
   if hq : q.val < cfg.fst.val + 1 then
@@ -1413,182 +1391,107 @@ of size `< k ≤ 2 ^ d`. -/
       (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val z
   else 1
 
+/-- Active-prefix factorization of the Richardson slot-matrix product for `n ≤ cfg.fst + 1`. -/
+private theorem finMatProd_richardsonSlotMatrix_prefix {s₀ L k d : ℕ} {S : Type*} [Fintype S]
+    [DecidableEq S] (hk : k ≤ 2 ^ d) (base : WeightedPRG (BitString s₀) Bool L)
+    (P : ReadOnceProgram L S Bool) (cfg : CutConfig L k) (zs : Fin (2 ^ d) → BitString (s₀ + 2))
+    (s : S) :
+    ∀ (n : ℕ) (hn : n ≤ cfg.fst.val + 1) (t : S),
+      finMatProd (fun q : Fin n =>
+          richardsonSlotMatrix base P cfg
+            ⟨q.val, q.isLt.trans_le (hn.trans (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk)))⟩
+            (zs ⟨q.val,
+              q.isLt.trans_le (hn.trans (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk)))⟩)) s t =
+        (∏ r : Fin n,
+          richardsonBlockWeight base (decide (0 < r.val))
+            (cutEndpoint cfg.snd ⟨r.val, by omega⟩).val
+            (cutEndpoint cfg.snd ⟨r.val + 1, by omega⟩).val
+            (zs ⟨r.val,
+              r.isLt.trans_le (hn.trans (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk)))⟩)) *
+          (if runInterval P 0 (cutEndpoint cfg.snd ⟨n, by omega⟩).val s
+              (richardsonCombinedWord hk base cfg zs) = t then (1 : ℝ) else 0)
+  | 0, _, t => by
+    rw [finMatProd_zero, Fintype.prod_empty, one_mul]
+    have h0 : (cutEndpoint cfg.snd ⟨0, by omega⟩).val = 0 := by
+      change (cutEndpoint cfg.snd 0).val = 0
+      rw [cutEndpoint_zero]
+      rfl
+    rw [h0, runInterval_self]
+    rfl
+  | n + 1, hn, t => by
+    have hle_n : n ≤ cfg.fst.val + 1 := Nat.le_of_succ_le hn
+    have hlt : n < cfg.fst.val + 1 := hn
+    have hn_lt : n < 2 ^ d := hlt.trans_le (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk))
+    let r : Fin (cfg.fst.val + 1) := ⟨n, hlt⟩
+    let u₀ := runInterval P 0 (cutEndpoint cfg.snd r.castSucc).val s
+      (richardsonCombinedWord hk base cfg zs)
+    have hlast : richardsonSlotMatrix base P cfg ⟨n, hn_lt⟩ (zs ⟨n, hn_lt⟩) =
+        richardsonBlockMatrix base P (decide (0 < r.val))
+          (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
+          (zs ⟨n, hn_lt⟩) := by
+      simp only [richardsonSlotMatrix, dite_eq_left hlt, r]
+    rw [finMatProd_succ, Matrix.mul_apply]
+    change ∑ u : S, finMatProd (fun q : Fin n =>
+          richardsonSlotMatrix base P cfg
+            ⟨q.val, q.isLt.trans_le (hle_n.trans (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk)))⟩
+            (zs ⟨q.val,
+              q.isLt.trans_le (hle_n.trans (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk)))⟩)) s u *
+        richardsonSlotMatrix base P cfg ⟨n, hn_lt⟩ (zs ⟨n, hn_lt⟩) u t = _
+    rw [Finset.sum_eq_single u₀]
+    · rw [finMatProd_richardsonSlotMatrix_prefix hk base P cfg zs s n hle_n u₀, hlast]
+      simp only [richardsonBlockMatrix, u₀, r, Fin.castSucc_mk, ↓reduceIte, mul_one]
+      have hcongr := runInterval_congr P
+        (a := (cutEndpoint cfg.snd r.castSucc).val) (b := (cutEndpoint cfg.snd r.succ).val) u₀
+        (x := richardsonBlockWord base (decide (0 < r.val))
+          (cutEndpoint cfg.snd r.castSucc).val (zs ⟨n, hn_lt⟩))
+        (y := richardsonCombinedWord hk base cfg zs) fun i hlo hhi => by
+          dsimp only [richardsonCombinedWord]
+          simp only [cutIntervalIdx_eq_of_mem cfg.snd r i hlo hhi]
+          rfl
+      have hword : runInterval P (cutEndpoint cfg.snd r.castSucc).val
+            (cutEndpoint cfg.snd r.succ).val u₀
+            (richardsonBlockWord base (decide (0 < r.val))
+              (cutEndpoint cfg.snd r.castSucc).val (zs ⟨n, hn_lt⟩)) =
+          runInterval P 0 (cutEndpoint cfg.snd r.succ).val s
+            (richardsonCombinedWord hk base cfg zs) :=
+        hcongr.trans (runInterval_comp P (Nat.zero_le _) (cutEndpoint_succ_le_succ cfg.snd r)
+          (Nat.lt_succ_iff.mp (cutEndpoint cfg.snd r.succ).isLt) s _)
+      dsimp only [u₀, r, Fin.castSucc_mk, Fin.succ_mk] at hword
+      simp only [Fin.succ_mk, Fin.prod_univ_castSucc, Fin.val_castSucc, Fin.val_last]
+      rw [← mul_assoc]
+      congr 1
+      simp only [hword]
+    · intro u _ hu
+      rw [finMatProd_richardsonSlotMatrix_prefix hk base P cfg zs s n hle_n u]
+      simp only [u₀, r, Fin.castSucc_mk] at hu
+      rw [ite_eq_right (Ne.symm hu), mul_zero, zero_mul]
+    · exact fun h => absurd (mem_univ _) h
+
 /-- Exact matrix-product factorization of the weighted indicator of `richardsonCombinedWord` across
 the `2 ^ d` slots. -/
-theorem richardsonCombined_eq_finMatProd {s₀ L k d : ℕ} {S : Type*} [Fintype S] [DecidableEq S]
-    (hk : k ≤ 2 ^ d) (base : WeightedPRG (BitString s₀) Bool L) (P : ReadOnceProgram L S Bool)
-    (cfg : CutConfig L k) (zs : Fin (2 ^ d) → BitString (s₀ + 2)) (s t : S) :
+private theorem richardsonCombined_eq_finMatProd {s₀ L k d : ℕ} {S : Type*} [Fintype S]
+    [DecidableEq S] (hk : k ≤ 2 ^ d) (base : WeightedPRG (BitString s₀) Bool L)
+    (P : ReadOnceProgram L S Bool) (cfg : CutConfig L k)
+    (zs : Fin (2 ^ d) → BitString (s₀ + 2)) (s t : S) :
     (∏ r : Fin (cfg.fst.val + 1),
         richardsonBlockWeight base (decide (0 < r.val))
           (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
           (zs ⟨r.val, lt_of_lt_of_le r.isLt (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk))⟩)) *
       (if runInterval P 0 L s (richardsonCombinedWord hk base cfg zs) = t then (1 : ℝ) else 0) =
       finMatProd (fun q : Fin (2 ^ d) => richardsonSlotMatrix base P cfg q (zs q)) s t := by
-  have hprefix : ∀ (n : ℕ) (hn : n ≤ 2 ^ d),
-      finMatProd (fun q : Fin n =>
-          richardsonSlotMatrix base P cfg ⟨q.val, q.isLt.trans_le hn⟩
-            (zs ⟨q.val, q.isLt.trans_le hn⟩)) s t =
-      if hle : n ≤ cfg.fst.val + 1 then
-        (∏ r : Fin n,
-          richardsonBlockWeight base (decide (0 < r.val))
-            (cutEndpoint cfg.snd ⟨r.val, by omega⟩).val
-            (cutEndpoint cfg.snd ⟨r.val + 1, by omega⟩).val
-            (zs ⟨r.val, r.isLt.trans_le hn⟩)) *
-          (if runInterval P 0 (cutEndpoint cfg.snd ⟨n, by omega⟩).val s
-              (richardsonCombinedWord hk base cfg zs) = t then (1 : ℝ) else 0)
-      else
-        (∏ r : Fin (cfg.fst.val + 1),
-          richardsonBlockWeight base (decide (0 < r.val))
-            (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
-            (zs ⟨r.val, lt_of_lt_of_le r.isLt (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk))⟩)) *
-          (if runInterval P 0 L s (richardsonCombinedWord hk base cfg zs) = t
-            then (1 : ℝ) else 0) := by
-    intro n hn
-    induction n generalizing t with
-    | zero =>
-      rw [finMatProd_zero, dite_eq_left (Nat.zero_le _), Fintype.prod_empty, one_mul]
-      have h0 : (cutEndpoint cfg.snd ⟨0, by omega⟩).val = 0 := by
-        change (cutEndpoint cfg.snd 0).val = 0
-        rw [cutEndpoint_zero]; rfl
-      rw [h0, runInterval_self]
-      rfl
-    | succ n ih =>
-      have hn_lt : n < 2 ^ d := Nat.lt_of_succ_le hn
-      have hn_le : n ≤ 2 ^ d := Nat.le_of_succ_le hn
-      rw [finMatProd_succ]
-      by_cases hlt : n < cfg.fst.val + 1
-      · have hle_succ : n + 1 ≤ cfg.fst.val + 1 := hlt
-        have hle_n : n ≤ cfg.fst.val + 1 := Nat.le_of_lt hlt
-        rw [dite_eq_left hle_succ]
-        let r : Fin (cfg.fst.val + 1) := ⟨n, hlt⟩
-        have hlast : richardsonSlotMatrix base P cfg ⟨n, hn_lt⟩ (zs ⟨n, hn_lt⟩) =
-            richardsonBlockMatrix base P (decide (0 < r.val))
-              (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
-              (zs ⟨n, hn_lt⟩) := by
-          simp only [richardsonSlotMatrix, dite_eq_left hlt, r]
-        rw [Matrix.mul_apply]
-        have hsum : ∑ u : S,
-            finMatProd (fun q : Fin n =>
-              richardsonSlotMatrix base P cfg ⟨q.val, q.isLt.trans_le hn_le⟩
-                (zs ⟨q.val, q.isLt.trans_le hn_le⟩)) s u *
-              richardsonSlotMatrix base P cfg ⟨n, hn_lt⟩ (zs ⟨n, hn_lt⟩) u t =
-            (∏ i : Fin n,
-              richardsonBlockWeight base (decide (0 < i.val))
-                (cutEndpoint cfg.snd ⟨i.val, by omega⟩).val
-                (cutEndpoint cfg.snd ⟨i.val + 1, by omega⟩).val
-                (zs ⟨i.val, i.isLt.trans_le hn_le⟩)) *
-              richardsonBlockWeight base (decide (0 < r.val))
-                (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
-                (zs ⟨n, hn_lt⟩) *
-              (if runInterval P (cutEndpoint cfg.snd r.castSucc).val
-                  (cutEndpoint cfg.snd r.succ).val
-                  (runInterval P 0 (cutEndpoint cfg.snd r.castSucc).val s
-                    (richardsonCombinedWord hk base cfg zs))
-                  (richardsonBlockWord base (decide (0 < r.val))
-                    (cutEndpoint cfg.snd r.castSucc).val (zs ⟨n, hn_lt⟩)) = t
-                then (1 : ℝ) else 0) := by
-          let u₀ := runInterval P 0 (cutEndpoint cfg.snd r.castSucc).val s
-            (richardsonCombinedWord hk base cfg zs)
-          rw [Finset.sum_eq_single u₀]
-          · rw [ih u₀ hn_le, dite_eq_left hle_n, hlast]
-            simp only [richardsonBlockMatrix, u₀, r, Fin.castSucc_mk, ↓reduceIte, mul_one]
-            ring
-          · intro u _ hu
-            rw [ih u hn_le, dite_eq_left hle_n]
-            simp only [u₀, r, Fin.castSucc_mk] at hu
-            rw [ite_eq_right (Ne.symm hu), mul_zero, zero_mul]
-          · intro h; exact absurd (mem_univ _) h
-        have hgoal_eq :
-            ∑ j : S,
-              finMatProd (fun i : Fin n =>
-                richardsonSlotMatrix base P cfg ⟨i.castSucc.val, i.castSucc.isLt.trans_le hn⟩
-                  (zs ⟨i.castSucc.val, i.castSucc.isLt.trans_le hn⟩)) s j *
-                richardsonSlotMatrix base P cfg ⟨(Fin.last n).val, (Fin.last n).isLt.trans_le hn⟩
-                  (zs ⟨(Fin.last n).val, (Fin.last n).isLt.trans_le hn⟩) j t =
-            ∑ u : S,
-              finMatProd (fun q : Fin n =>
-                richardsonSlotMatrix base P cfg ⟨q.val, q.isLt.trans_le hn_le⟩
-                  (zs ⟨q.val, q.isLt.trans_le hn_le⟩)) s u *
-                richardsonSlotMatrix base P cfg ⟨n, hn_lt⟩ (zs ⟨n, hn_lt⟩) u t := rfl
-        rw [hgoal_eq, hsum]
-        have hword_eq :
-            runInterval P (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
-              (runInterval P 0 (cutEndpoint cfg.snd r.castSucc).val s
-                (richardsonCombinedWord hk base cfg zs))
-              (richardsonBlockWord base (decide (0 < r.val))
-                (cutEndpoint cfg.snd r.castSucc).val (zs ⟨n, hn_lt⟩)) =
-            runInterval P 0 (cutEndpoint cfg.snd r.succ).val s
-              (richardsonCombinedWord hk base cfg zs) := by
-          have hcongr := runInterval_congr P
-            (a := (cutEndpoint cfg.snd r.castSucc).val)
-            (b := (cutEndpoint cfg.snd r.succ).val)
-            (runInterval P 0 (cutEndpoint cfg.snd r.castSucc).val s
-              (richardsonCombinedWord hk base cfg zs))
-            (x := richardsonBlockWord base (decide (0 < r.val))
-              (cutEndpoint cfg.snd r.castSucc).val (zs ⟨n, hn_lt⟩))
-            (y := richardsonCombinedWord hk base cfg zs)
-            fun i hlo hhi => by
-              dsimp only [richardsonCombinedWord]
-              simp only [cutIntervalIdx_eq_of_mem cfg.snd r i hlo hhi]
-              rfl
-          rw [hcongr]
-          exact runInterval_comp P (Nat.zero_le _) (cutEndpoint_succ_le_succ cfg.snd r)
-            (Nat.lt_succ_iff.mp (cutEndpoint cfg.snd r.succ).isLt) s _
-        rw [hword_eq, Fin.prod_univ_castSucc]
-        rfl
-      · have hnot_succ : ¬ (n + 1 ≤ cfg.fst.val + 1) := by omega
-        rw [dite_eq_right hnot_succ]
-        have hslot : richardsonSlotMatrix base P cfg ⟨n, hn_lt⟩ (zs ⟨n, hn_lt⟩) = 1 := by
-          simp only [richardsonSlotMatrix, dite_eq_right hlt]
-        have hmul1 :
-            (finMatProd (fun q : Fin n =>
-              richardsonSlotMatrix base P cfg ⟨q.castSucc.val, q.castSucc.isLt.trans_le hn⟩
-                (zs ⟨q.castSucc.val, q.castSucc.isLt.trans_le hn⟩)) *
-              richardsonSlotMatrix base P cfg ⟨(Fin.last n).val, (Fin.last n).isLt.trans_le hn⟩
-                (zs ⟨(Fin.last n).val, (Fin.last n).isLt.trans_le hn⟩)) s t =
-            finMatProd (fun q : Fin n =>
-              richardsonSlotMatrix base P cfg ⟨q.val, q.isLt.trans_le hn_le⟩
-                (zs ⟨q.val, q.isLt.trans_le hn_le⟩)) s t := by
-          change (finMatProd (fun q : Fin n =>
-              richardsonSlotMatrix base P cfg ⟨q.val, q.isLt.trans_le hn_le⟩
-                (zs ⟨q.val, q.isLt.trans_le hn_le⟩)) *
-              richardsonSlotMatrix base P cfg ⟨n, hn_lt⟩ (zs ⟨n, hn_lt⟩)) s t = _
-          rw [hslot, mul_one]
-        rw [hmul1, ih t hn_le]
-        by_cases heq : n = cfg.fst.val + 1
-        · subst heq
-          rw [dite_eq_left le_rfl]
-          have hlast_ep : (cutEndpoint cfg.snd ⟨cfg.fst.val + 1, by omega⟩).val = L := by
-            change (cutEndpoint cfg.snd (Fin.last (cfg.fst.val + 1))).val = L
-            rw [cutEndpoint_last]; rfl
-          rw [hlast_ep]
-          rfl
-        · rw [dite_eq_right (by omega : ¬ n ≤ cfg.fst.val + 1)]
-  have hfinal := hprefix (2 ^ d) le_rfl
-  by_cases heq : 2 ^ d = cfg.fst.val + 1
-  · rw [dite_eq_left (le_of_eq heq)] at hfinal
-    have hlast_ep : (cutEndpoint cfg.snd ⟨2 ^ d, by omega⟩).val = L := by
-      have : (⟨2 ^ d, by omega⟩ : Fin (cfg.fst.val + 2)) = Fin.last (cfg.fst.val + 1) :=
-        Fin.ext heq
-      rw [this, cutEndpoint_last]; rfl
-    rw [hlast_ep] at hfinal
-    rw [hfinal]
-    congr 1
-    exact Fintype.prod_equiv (finCongr heq.symm)
-      (fun r => richardsonBlockWeight base (decide (0 < r.val))
-        (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
-        (zs ⟨r.val, lt_of_lt_of_le r.isLt (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk))⟩))
-      (fun r => richardsonBlockWeight base (decide (0 < r.val))
-        (cutEndpoint cfg.snd ⟨r.val, by omega⟩).val
-        (cutEndpoint cfg.snd ⟨r.val + 1, by omega⟩).val (zs r))
-      (fun _ => rfl)
-  · have hnot : ¬ (2 ^ d ≤ cfg.fst.val + 1) := by
-      have := cfg.fst.isLt; omega
-    rw [dite_eq_right hnot] at hfinal
-    exact hfinal.symm
+  have hkn : cfg.fst.val + 1 ≤ 2 ^ d := Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk)
+  rw [finMatProd_eq_take_of_eq_one hkn _ fun q hq => by
+      simp only [richardsonSlotMatrix, dite_eq_right (not_lt.mpr hq)],
+    finMatProd_richardsonSlotMatrix_prefix hk base P cfg zs s (cfg.fst.val + 1) le_rfl t]
+  have hlast_ep : (cutEndpoint cfg.snd ⟨cfg.fst.val + 1, by omega⟩).val = L := by
+    change (cutEndpoint cfg.snd (Fin.last (cfg.fst.val + 1))).val = L
+    rw [cutEndpoint_last]
+    rfl
+  rw [hlast_ep]
+  rfl
 
 /-- The expected slot matrix product of `cfg = ⟨j, f⟩` equals `Matrix.cutBlockProd` along `f`. -/
-theorem expect_richardsonSlotMatrix_eq_cutBlockProd {s₀ L k d : ℕ} {S : Type*} [Fintype S]
+private theorem expect_richardsonSlotMatrix_eq_cutBlockProd {s₀ L k d : ℕ} {S : Type*} [Fintype S]
     [DecidableEq S] (hk : k ≤ 2 ^ d) (base : WeightedPRG (BitString s₀) Bool L)
     (P : ReadOnceProgram L S Bool) (cfg : CutConfig L k) :
     let Bblk := blockUpperBlock (L := L) (fun x y => base.intervalMatrix P x.val y.val)
@@ -1623,8 +1526,7 @@ theorem expect_richardsonSlotMatrix_eq_cutBlockProd {s₀ L k d : ℕ} {S : Type
       have h1 : ep (Fin.last 0).succ = b := by
         simp only [ep, Fin.val_succ, Fin.val_last]
         rw [dite_eq_right (by omega), dite_eq_right (by omega)]
-      have hdec : decide (0 < (Fin.last 0).val) = false := rfl
-      rw [expectMatrix_apply, h0, h1, hdec]
+      rw [expectMatrix_apply, h0, h1]
       exact expect_richardsonBlockMatrix_base base P (Nat.zero_le _) s t
     | succ j ih =>
       intro b f ep
@@ -1632,55 +1534,42 @@ theorem expect_richardsonSlotMatrix_eq_cutBlockProd {s₀ L k d : ℕ} {S : Type
       have hcb : c.val < b.val := (f.val (Fin.last j)).isLt
       rw [finMatProd_succ, cutBlockProd]
       congr 1
-      · have hsub : ∀ r : Fin (j + 2),
+      · have hsub (r : Fin (j + 2)) :
             ep r.castSucc =
               if h0 : r.val = 0 then 0
               else if hj : r.val ≤ j then
                 ⟨((cutInit f).val ⟨r.val - 1, by omega⟩).val,
                   ((cutInit f).val ⟨r.val - 1, by omega⟩).isLt.trans c.isLt⟩
               else c := by
-          intro r
           by_cases h0 : r.val = 0
           · simp only [ep, Fin.val_castSucc, h0, ↓reduceDIte]
           · simp only [ep, Fin.val_castSucc, dite_eq_right h0]
             by_cases hj : r.val ≤ j
             · rw [dite_eq_left (by omega : r.val ≤ j + 1), dite_eq_left hj]
-              ext; rfl
+              ext
+              rfl
             · have heq : r.val = j + 1 := by have := r.isLt; omega
               rw [dite_eq_left (by omega : r.val ≤ j + 1), dite_eq_right hj]
               ext
               simp only [heq, Nat.add_sub_cancel, c]
               rfl
-        have hrew : (fun r : Fin (j + 1) =>
-            expectMatrix fun z : BitString (s₀ + 2) =>
-              richardsonBlockMatrix base P (decide (0 < r.castSucc.val))
-                (ep r.castSucc.castSucc).val (ep r.castSucc.succ).val z) =
-          (fun r : Fin (j + 1) =>
-            expectMatrix fun z : BitString (s₀ + 2) =>
-              richardsonBlockMatrix base P (decide (0 < r.val))
-                ((if h0 : r.castSucc.val = 0 then (0 : Fin (L + 1))
-                  else if hj : r.castSucc.val ≤ j then
-                    ⟨((cutInit f).val ⟨r.castSucc.val - 1, by omega⟩).val,
-                      ((cutInit f).val ⟨r.castSucc.val - 1, by omega⟩).isLt.trans c.isLt⟩
-                  else c)).val
-                ((if h0 : r.succ.val = 0 then (0 : Fin (L + 1))
-                  else if hj : r.succ.val ≤ j then
-                    ⟨((cutInit f).val ⟨r.succ.val - 1, by omega⟩).val,
-                      ((cutInit f).val ⟨r.succ.val - 1, by omega⟩).isLt.trans c.isLt⟩
-                  else c)).val z) := by
-          funext r
+        rw [← ih c (cutInit f)]
+        refine finMatProd_congr rfl _ _ fun r => by
           ext x y
-          rw [← hsub r.castSucc, ← hsub r.succ]
+          simp only [expectMatrix_apply, Fin.val_castSucc]
+          have h1 : ep r.castSucc.succ = ep r.succ.castSucc := congrArg ep (Fin.ext rfl)
+          rw [h1, hsub r.castSucc, hsub r.succ]
           rfl
-        rw [hrew]
-        exact ih c (cutInit f)
       · ext s t
         have hlast_pos : decide (0 < (Fin.last (j + 1)).val) = true := by
-          simp only [Fin.val_last, decide_eq_true_eq]; omega
+          simp only [Fin.val_last, decide_eq_true_eq]
+          omega
         have hep_c : ep (Fin.last (j + 1)).castSucc = c := by
           simp only [ep, Fin.val_castSucc, Fin.val_last]
           rw [dite_eq_right (by omega), dite_eq_left le_rfl]
-          ext; simp only [Nat.add_sub_cancel, c]; rfl
+          ext
+          simp only [Nat.add_sub_cancel, c]
+          rfl
         have hep_b : ep (Fin.last (j + 1)).succ = b := by
           simp only [ep, Fin.val_succ, Fin.val_last]
           rw [dite_eq_right (by omega), dite_eq_right (by omega)]
@@ -1688,39 +1577,122 @@ theorem expect_richardsonSlotMatrix_eq_cutBlockProd {s₀ L k d : ℕ} {S : Type
           expect_richardsonBlockMatrix_residual base P hcb s t]
         dsimp only [Eblk, Bblk, c]
         rw [dite_eq_left hcb]
-  have hpad : ∀ (n : ℕ) (hn : cfg.fst.val + 1 ≤ n) (hn2 : n ≤ 2 ^ d),
-      finMatProd (fun q : Fin n =>
-        expectMatrix (richardsonSlotMatrix base P cfg ⟨q.val, q.isLt.trans_le hn2⟩)) =
-      finMatProd (fun r : Fin (cfg.fst.val + 1) =>
-        expectMatrix fun z : BitString (s₀ + 2) =>
-          richardsonBlockMatrix base P (decide (0 < r.val))
-            (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val z) := by
-    intro n hn hn2
-    induction n with
-    | zero => omega
-    | succ n ih =>
-      rcases Nat.eq_or_lt_of_le hn with heq | hlt
-      · refine finMatProd_congr heq.symm _ _ fun q => ?_
-        ext x y
-        have hqlt : q.val < cfg.fst.val + 1 := by have := q.isLt; omega
-        simp only [expectMatrix_apply, richardsonSlotMatrix, dite_eq_left hqlt]
-      · rw [finMatProd_succ]
-        have hnot : ¬ (n < cfg.fst.val + 1) := by omega
-        have hnlt : n < 2 ^ d := Nat.lt_of_succ_le hn2
-        have h1 : expectMatrix (richardsonSlotMatrix base P cfg ⟨n, hnlt⟩) =
-            (1 : Matrix S S ℝ) := by
-          ext x y
-          simp only [expectMatrix_apply, richardsonSlotMatrix, dite_eq_right hnot,
-            Fintype.expect_const]
-        change finMatProd (fun q : Fin n =>
-            expectMatrix (richardsonSlotMatrix base P cfg
-              ⟨q.val, q.isLt.trans_le (Nat.le_of_succ_le hn2)⟩)) *
-          expectMatrix (richardsonSlotMatrix base P cfg ⟨n, hnlt⟩) = _
-        rw [h1, mul_one]
-        exact ih (Nat.le_of_lt_succ hlt) (Nat.le_of_succ_le hn2)
   have hkn : cfg.fst.val + 1 ≤ 2 ^ d := Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk)
-  rw [hpad (2 ^ d) hkn le_rfl]
-  exact hprefix cfg.fst.val (Fin.last L) cfg.snd
+  rw [finMatProd_eq_take_of_eq_one hkn _ fun q hq => by
+      ext x y
+      simp only [expectMatrix_apply, richardsonSlotMatrix, dite_eq_right (not_lt.mpr hq),
+        Fintype.expect_const]]
+  rw [← hprefix cfg.fst.val (Fin.last L) cfg.snd]
+  refine finMatProd_congr rfl _ _ fun r => by
+    ext x y
+    simp only [expectMatrix_apply, richardsonSlotMatrix, dite_eq_left r.isLt]
+    rfl
+
+/-- Single-configuration INW mixing error bound for `richardsonSlotMatrix`. -/
+private theorem sum_abs_richardsonSlotMatrix_sub_le {s₀ L k m d : ℕ}
+    {S : Type*} [Fintype S] [DecidableEq S]
+    (hk1 : 1 ≤ k) (hk : k ≤ 2 ^ d)
+    (base : WeightedPRG (BitString s₀) Bool L) (T : CayleyTower (s₀ + 2) m d)
+    {Winf lam : ℝ} (hWinf1 : 1 ≤ Winf) (hlam : 0 ≤ lam)
+    (hbaseW : ∀ y, |base.weight y| ≤ Winf)
+    (hT : ∀ r : Fin d, (cubeCayley (T r)).spectralExpansion ≤ lam)
+    (P : ReadOnceProgram L S Bool) (cfg : CutConfig L k) (s : S) :
+    ∑ t : S, |(𝔼 v : BitString (s₀ + 2 + 2 * m * d),
+        finMatProd (fun q => richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t) -
+        finMatProd (fun q : Fin (2 ^ d) =>
+          expectMatrix (richardsonSlotMatrix base P cfg q)) s t| ≤
+      ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * (2 : ℝ) ^ (k - 1) * Winf ^ k := by
+  let α : Fin (2 ^ d) → ℝ := fun q =>
+    if q.val = 0 then Winf else if q.val < cfg.fst.val + 1 then 2 * Winf else 1
+  have hα_nn (q) : 0 ≤ α q := by
+    dsimp only [α]
+    split_ifs <;> linarith
+  have hF_bd (q z x) : ∑ y, |richardsonSlotMatrix base P cfg q z x y| ≤ α q := by
+    dsimp only [richardsonSlotMatrix, α]
+    split_ifs with hq hq0
+    · refine (sum_abs_richardsonBlockMatrix_le base P _ _ _ z x).trans ?_
+      simpa only [hq0, lt_self_iff_false, decide_false, Bool.false_eq_true, ↓reduceIte] using
+        abs_richardsonBlockWeight_le base hWinf1 hbaseW false _ _ z
+    · refine (sum_abs_richardsonBlockMatrix_le base P _ _ _ z x).trans ?_
+      have hpos : 0 < q.val := Nat.pos_of_ne_zero hq0
+      simpa only [hpos, decide_true, ↓reduceIte] using
+        abs_richardsonBlockWeight_le base hWinf1 hbaseW true _ _ z
+    · omega
+    · simp only [Matrix.one_apply]
+      rw [Finset.sum_eq_single x]
+      · simp only [↓reduceIte, abs_one, le_refl]
+      · intro y _ hyx
+        rw [ite_eq_right (Ne.symm hyx), abs_zero]
+      · exact fun hx => absurd (mem_univ x) hx
+  have hprod_le : ∏ q : Fin (2 ^ d), α q ≤ (2 : ℝ) ^ (k - 1) * Winf ^ k := by
+    let α' : Fin (2 ^ d) → ℝ := fun q =>
+      if q.val = 0 then Winf else if q.val < k then 2 * Winf else 1
+    have hprod1 : ∏ q : Fin (2 ^ d), α q ≤ ∏ q : Fin (2 ^ d), α' q :=
+      prod_le_prod_nonneg Finset.univ α α' (fun q _ => hα_nn q) fun q _ => by
+        dsimp only [α, α']
+        have hj : cfg.fst.val < k := cfg.fst.isLt
+        split_ifs <;> linarith
+    have hsub : ∏ q : Fin (2 ^ d), α' q =
+        ∏ q ∈ Finset.univ.filter (fun q : Fin (2 ^ d) => q.val < k), α' q := by
+      symm
+      refine Finset.prod_subset (Finset.filter_subset _ _) fun q _ hnot => ?_
+      have hge : ¬ q.val < k := fun h => hnot (mem_filter.mpr ⟨mem_univ _, h⟩)
+      have hne0 : q.val ≠ 0 := by omega
+      simp only [α', ite_eq_right hne0, ite_eq_right hge]
+    have heqv : ∏ q ∈ Finset.univ.filter (fun q : Fin (2 ^ d) => q.val < k), α' q =
+        ∏ i : Fin k, (if i.val = 0 then Winf else 2 * Winf) := by
+      symm
+      refine Finset.prod_bij (fun (i : Fin k) _ => (⟨i.val, i.isLt.trans_le hk⟩ : Fin (2 ^ d)))
+        (fun i _ => mem_filter.mpr ⟨mem_univ _, i.isLt⟩)
+        (fun _ _ _ _ h => Fin.ext (congrArg (fun x : Fin (2 ^ d) => x.val) h))
+        (fun q hq => ⟨⟨q.val, (mem_filter.mp hq).2⟩, mem_univ _, Fin.ext rfl⟩)
+        (fun i _ => by simp only [α', ite_eq_left i.isLt])
+    refine hprod1.trans_eq (hsub.trans (heqv.trans ?_))
+    obtain ⟨k', rfl⟩ := Nat.exists_eq_add_of_le' hk1
+    rw [Fin.prod_univ_succ]
+    simp only [Fin.val_zero, ↓reduceIte, Fin.val_succ, Nat.succ_ne_zero, Finset.prod_const,
+      Finset.card_univ, Fintype.card_fin, mul_pow, Nat.add_sub_cancel]
+    ring
+  refine (sum_abs_cayleyTowerProd_sub_le T hlam hT _ α hα_nn hF_bd s).trans ?_
+  have hpow_nn : 0 ≤ (2 : ℝ) ^ d - 1 := sub_nonneg.mpr (one_le_pow₀ one_le_two)
+  have hcoeff_nn : 0 ≤ ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) := by positivity
+  simpa only [mul_assoc] using mul_le_mul_of_nonneg_left hprod_le hcoeff_nn
+
+/-- Decomposing the `[0, L)` interval matrix of `base.richardsonINW hk T` as a sum over
+cutpoint configurations of Cayley-tower-averaged slot-matrix products. -/
+private theorem intervalMatrix_richardsonINW_eq_sum {s₀ L k m d : ℕ}
+    {S : Type*} [Fintype S] [DecidableEq S]
+    (hk1 : 1 ≤ k) (hk : k ≤ 2 ^ d)
+    (base : WeightedPRG (BitString s₀) Bool L) (T : CayleyTower (s₀ + 2) m d)
+    (P : ReadOnceProgram L S Bool) (s t : S) :
+    (base.richardsonINW hk T).intervalMatrix P 0 L s t =
+      ∑ cfg : CutConfig L k, 𝔼 v : BitString (s₀ + 2 + 2 * m * d),
+        finMatProd (fun q : Fin (2 ^ d) =>
+          richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t := by
+  have hcard_pos : (0 : ℝ) < Fintype.card (CutConfig L k) := by
+    have : Nonempty (CutConfig L k) := ⟨⟨⟨0, hk1⟩, ⟨Fin.elim0, fun i => i.elim0⟩⟩⟩
+    exact Nat.cast_pos.mpr Fintype.card_pos
+  change 𝔼 p : CutConfig L k × BitString (s₀ + 2 + 2 * m * d),
+      richardsonCombinedWeight hk base p.fst (cayleyTowerEval T p.snd) *
+        (if runInterval P 0 L s
+            (richardsonCombinedWord hk base p.fst (cayleyTowerEval T p.snd)) = t
+          then (1 : ℝ) else 0) = _
+  rw [Fintype.expect_prod_type]
+  have hscale (cfg : CutConfig L k) :
+      𝔼 v : BitString (s₀ + 2 + 2 * m * d),
+        richardsonCombinedWeight hk base cfg (cayleyTowerEval T v) *
+          (if runInterval P 0 L s (richardsonCombinedWord hk base cfg (cayleyTowerEval T v)) = t
+            then (1 : ℝ) else 0) =
+      (Fintype.card (CutConfig L k) : ℝ) *
+        𝔼 v : BitString (s₀ + 2 + 2 * m * d),
+          finMatProd (fun q : Fin (2 ^ d) =>
+            richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t := by
+    simp only [richardsonCombinedWeight, mul_assoc, ← Finset.mul_expect]
+    congr 1
+    exact Finset.expect_congr rfl fun v _ =>
+      richardsonCombined_eq_finMatProd hk base P cfg (cayleyTowerEval T v) s t
+  simp_rw [hscale]
+  rw [← Finset.mul_expect, Fintype.expect_eq_sum_div_card, mul_div_cancel₀ _ hcard_pos.ne']
 
 /-- **Exact error and `L₁`-weight theorem for `WeightedPRG.richardsonINW`**:
 for any base `WeightedPRG (BitString s₀) Bool L` with pointwise weight bound `Winf ≥ 1` and ROBP
@@ -1742,13 +1714,6 @@ theorem WeightedPRG.sum_abs_intervalMatrix_richardsonINW_sub_le {s₀ L k m d : 
       (4 * L * δ₀) ^ k +
         (Fintype.card (CutConfig L k) : ℝ) * ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) *
           (2 : ℝ) ^ (k - 1) * Winf ^ k := by
-  let Bblk := blockUpperBlock (L := L) (fun x y => base.intervalMatrix P x.val y.val)
-  let Eblk : Fin (L + 1) → Fin (L + 1) → Matrix S S ℝ := fun a b =>
-    if h : a.val < b.val then
-      stepMatrix P ⟨a.val, by have := b.isLt; omega⟩ *
-          Bblk ⟨a.val + 1, by have := b.isLt; omega⟩ b -
-        Bblk a b
-    else 0
   let Rk : Matrix S S ℝ := fun x y =>
     richardsonRight (1 - layeredStepMatrix (stepMatrix P))
       (blockUpperMatrix (L := L) (fun a b => base.intervalMatrix P a.val b.val))
@@ -1762,126 +1727,15 @@ theorem WeightedPRG.sum_abs_intervalMatrix_richardsonINW_sub_le {s₀ L k m d : 
       k (a := 0) (b := Fin.last L) (Nat.zero_le L) s
     simpa only [Fin.val_zero, Fin.val_last,
       show 2 * (L : ℝ) * (2 * δ₀) = 4 * L * δ₀ by ring] using h
-  have hcard_pos : (0 : ℝ) < Fintype.card (CutConfig L k) := by
-    have hne : Nonempty (CutConfig L k) :=
-      ⟨⟨⟨0, hk1⟩, ⟨Fin.elim0, fun i => i.elim0⟩⟩⟩
-    exact Nat.cast_pos.mpr Fintype.card_pos
-  have hwprg_eq : ∀ t : S,
-      (base.richardsonINW hk T).intervalMatrix P 0 L s t =
-      ∑ cfg : CutConfig L k, 𝔼 v : BitString (s₀ + 2 + 2 * m * d),
-        finMatProd (fun q : Fin (2 ^ d) =>
-          richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t := by
-    intro t
-    change 𝔼 p : CutConfig L k × BitString (s₀ + 2 + 2 * m * d),
-        richardsonCombinedWeight hk base p.fst (cayleyTowerEval T p.snd) *
-          (if runInterval P 0 L s
-              (richardsonCombinedWord hk base p.fst (cayleyTowerEval T p.snd)) = t
-            then (1 : ℝ) else 0) = _
-    rw [Fintype.expect_prod_type]
-    have hscale : ∀ cfg : CutConfig L k,
-        𝔼 v : BitString (s₀ + 2 + 2 * m * d),
-          richardsonCombinedWeight hk base cfg (cayleyTowerEval T v) *
-            (if runInterval P 0 L s (richardsonCombinedWord hk base cfg (cayleyTowerEval T v)) = t
-              then (1 : ℝ) else 0) =
-        (Fintype.card (CutConfig L k) : ℝ) *
-          𝔼 v : BitString (s₀ + 2 + 2 * m * d),
-            finMatProd (fun q : Fin (2 ^ d) =>
-              richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t := fun cfg => by
-      simp only [richardsonCombinedWeight, mul_assoc, ← Finset.mul_expect]
-      congr 1
-      refine Finset.expect_congr rfl fun v _ =>
-        richardsonCombined_eq_finMatProd hk base P cfg (cayleyTowerEval T v) s t
-    simp_rw [hscale]
-    rw [← Finset.mul_expect, Fintype.expect_eq_sum_div_card, mul_div_cancel₀ _ hcard_pos.ne']
-  have hrk_eq : ∀ t : S, Rk s t =
+  have hrk_eq (t : S) : Rk s t =
       ∑ cfg : CutConfig L k,
         finMatProd (fun q : Fin (2 ^ d) =>
           expectMatrix (richardsonSlotMatrix base P cfg q)) s t := by
-    intro t
-    have hsumRk : Rk s t =
-        ∑ cfg : CutConfig L k, (cutBlockProd L Bblk Eblk (Fin.last L) cfg.snd) s t :=
-      richardsonRight_layered_zero_last_eq_sum (stepMatrix P)
-        (fun a b => base.intervalMatrix P a.val b.val) k s t
-    rw [hsumRk]
+    dsimp only [Rk]
+    rw [richardsonRight_layered_zero_last_eq_sum (stepMatrix P)
+      (fun a b => base.intervalMatrix P a.val b.val) k s t]
     exact Finset.sum_congr rfl fun cfg _ => by
       rw [expect_richardsonSlotMatrix_eq_cutBlockProd hk base P cfg]
-  have hinw_cfg : ∀ cfg : CutConfig L k,
-      ∑ t : S, |(𝔼 v : BitString (s₀ + 2 + 2 * m * d),
-          finMatProd (fun q => richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t) -
-          finMatProd (fun q : Fin (2 ^ d) =>
-            expectMatrix (richardsonSlotMatrix base P cfg q)) s t| ≤
-        ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * (2 : ℝ) ^ (k - 1) * Winf ^ k := by
-    intro cfg
-    let α : Fin (2 ^ d) → ℝ := fun q =>
-      if q.val = 0 then Winf
-      else if q.val < cfg.fst.val + 1 then 2 * Winf
-      else 1
-    have hα_nn : ∀ q, 0 ≤ α q := fun q => by
-      dsimp only [α]; split_ifs <;> linarith
-    have hF_bd : ∀ q z x, ∑ y, |richardsonSlotMatrix base P cfg q z x y| ≤ α q := by
-      intro q z x
-      dsimp only [richardsonSlotMatrix, α]
-      split_ifs with hq hq0
-      · refine (sum_abs_richardsonBlockMatrix_le base P _ _ _ z x).trans ?_
-        simp only [richardsonBlockWeight, hq0, lt_self_iff_false, decide_false, Bool.false_eq_true,
-          ↓reduceIte]
-        split_ifs
-        · simpa only [abs_one] using hWinf1
-        · exact hbaseW _
-      · refine (sum_abs_richardsonBlockMatrix_le base P _ _ _ z x).trans ?_
-        have hpos : 0 < q.val := Nat.pos_of_ne_zero hq0
-        simp only [richardsonBlockWeight, hpos, decide_true, ↓reduceIte]
-        split_ifs
-        · rw [abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]; linarith
-        · rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]
-          linarith [hbaseW (blockSeedEquiv s₀ z).fst]
-        · rw [abs_mul, abs_neg, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]
-          linarith [hbaseW (blockSeedEquiv s₀ z).fst]
-      · omega
-      · simp only [Matrix.one_apply]
-        rw [Finset.sum_eq_single x]
-        · simp only [↓reduceIte, abs_one, le_refl]
-        · intro y _ hyx; rw [ite_eq_right (Ne.symm hyx), abs_zero]
-        · intro hx; exact absurd (mem_univ x) hx
-    have hprod_le : ∏ q : Fin (2 ^ d), α q ≤ (2 : ℝ) ^ (k - 1) * Winf ^ k := by
-      let α' : Fin (2 ^ d) → ℝ := fun q =>
-        if q.val = 0 then Winf
-        else if q.val < k then 2 * Winf
-        else 1
-      have hle_pt : ∀ q, α q ≤ α' q := fun q => by
-        dsimp only [α, α']
-        have hj : cfg.fst.val < k := cfg.fst.isLt
-        split_ifs <;> linarith
-      have hprod1 : ∏ q : Fin (2 ^ d), α q ≤ ∏ q : Fin (2 ^ d), α' q :=
-        prod_le_prod_nonneg Finset.univ α α' (fun q _ => hα_nn q) (fun q _ => hle_pt q)
-      have hprod2 : ∏ q : Fin (2 ^ d), α' q = (2 : ℝ) ^ (k - 1) * Winf ^ k := by
-        have hsub : ∏ q : Fin (2 ^ d), α' q =
-            ∏ q ∈ Finset.univ.filter (fun q : Fin (2 ^ d) => q.val < k), α' q := by
-          symm
-          refine Finset.prod_subset (Finset.filter_subset _ _) fun q _ hnot => ?_
-          have hge : ¬ q.val < k := fun h => hnot (mem_filter.mpr ⟨mem_univ _, h⟩)
-          have hne0 : q.val ≠ 0 := by omega
-          simp only [α', ite_eq_right hne0, ite_eq_right hge]
-        rw [hsub]
-        have heqv : ∏ q ∈ Finset.univ.filter (fun q : Fin (2 ^ d) => q.val < k), α' q =
-            ∏ i : Fin k, (if i.val = 0 then Winf else 2 * Winf) := by
-          symm
-          refine Finset.prod_bij (fun (i : Fin k) _ => (⟨i.val, i.isLt.trans_le hk⟩ : Fin (2 ^ d)))
-            (fun i _ => mem_filter.mpr ⟨mem_univ _, i.isLt⟩)
-            (fun i₁ _ i₂ _ h => Fin.ext (congrArg (fun x : Fin (2 ^ d) => x.val) h))
-            (fun q hq => ⟨⟨q.val, (mem_filter.mp hq).2⟩, mem_univ _, Fin.ext rfl⟩)
-            (fun i _ => by simp only [α', ite_eq_left i.isLt])
-        rw [heqv]
-        obtain ⟨k', rfl⟩ := Nat.exists_eq_add_of_le' hk1
-        rw [Fin.prod_univ_succ]
-        simp only [Fin.val_zero, ↓reduceIte, Fin.val_succ, Nat.succ_ne_zero, Finset.prod_const,
-          Finset.card_univ, Fintype.card_fin, mul_pow, Nat.add_sub_cancel]
-        ring
-      exact hprod1.trans_eq hprod2
-    refine (sum_abs_cayleyTowerProd_sub_le T hlam hT _ α hα_nn hF_bd s).trans ?_
-    have hpow_nn : 0 ≤ (2 : ℝ) ^ d - 1 := sub_nonneg.mpr (one_le_pow₀ one_le_two)
-    have hcoeff_nn : 0 ≤ ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) := by positivity
-    simpa only [mul_assoc] using mul_le_mul_of_nonneg_left hprod_le hcoeff_nn
   have hinw_total : ∑ t : S, |(base.richardsonINW hk T).intervalMatrix P 0 L s t - Rk s t| ≤
       (Fintype.card (CutConfig L k) : ℝ) * ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) *
         (2 : ℝ) ^ (k - 1) * Winf ^ k := by
@@ -1892,37 +1746,40 @@ theorem WeightedPRG.sum_abs_intervalMatrix_richardsonINW_sub_le {s₀ L k m d : 
                   richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t) -
               finMatProd (fun q : Fin (2 ^ d) =>
                 expectMatrix (richardsonSlotMatrix base P cfg q)) s t)| :=
-          Finset.sum_congr rfl fun t _ => by rw [hwprg_eq t, hrk_eq t, Finset.sum_sub_distrib]
+          Finset.sum_congr rfl fun t _ => by
+            rw [intervalMatrix_richardsonINW_eq_sum hk1 hk base T P s t, hrk_eq t,
+              Finset.sum_sub_distrib]
       _ ≤ ∑ t : S, ∑ cfg : CutConfig L k,
             |(𝔼 v : BitString (s₀ + 2 + 2 * m * d),
                 finMatProd (fun q =>
                   richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t) -
               finMatProd (fun q : Fin (2 ^ d) =>
                 expectMatrix (richardsonSlotMatrix base P cfg q)) s t| :=
-          Finset.sum_le_sum fun t _ => abs_sum_le_sum_abs _ _
+          Finset.sum_le_sum fun _ _ => abs_sum_le_sum_abs _ _
       _ = ∑ cfg : CutConfig L k, ∑ t : S,
             |(𝔼 v : BitString (s₀ + 2 + 2 * m * d),
                 finMatProd (fun q =>
                   richardsonSlotMatrix base P cfg q (cayleyTowerEval T v q)) s t) -
               finMatProd (fun q : Fin (2 ^ d) =>
-                expectMatrix (richardsonSlotMatrix base P cfg q)) s t| :=
-          Finset.sum_comm
+                expectMatrix (richardsonSlotMatrix base P cfg q)) s t| := Finset.sum_comm
       _ ≤ ∑ _cfg : CutConfig L k,
             (((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) * (2 : ℝ) ^ (k - 1) * Winf ^ k) :=
-          Finset.sum_le_sum fun cfg _ => hinw_cfg cfg
+          Finset.sum_le_sum fun cfg _ =>
+            sum_abs_richardsonSlotMatrix_sub_le hk1 hk base T hWinf1 hlam hbaseW hT P cfg s
       _ = (Fintype.card (CutConfig L k) : ℝ) * ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) *
             (2 : ℝ) ^ (k - 1) * Winf ^ k := by
-          simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]; ring
+          simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+          ring
   calc ∑ t : S, |(base.richardsonINW hk T).intervalMatrix P 0 L s t -
           intervalProd (stepMatrix P) 0 L s t|
       ≤ ∑ t : S, (|(base.richardsonINW hk T).intervalMatrix P 0 L s t - Rk s t| +
           |Rk s t - intervalProd (stepMatrix P) 0 L s t|) :=
-        Finset.sum_le_sum fun t _ => abs_sub_le _ _ _
+        Finset.sum_le_sum fun _ _ => abs_sub_le _ _ _
     _ = (∑ t : S, |(base.richardsonINW hk T).intervalMatrix P 0 L s t - Rk s t|) +
           (∑ t : S, |intervalProd (stepMatrix P) 0 L s t - Rk s t|) := by
         rw [Finset.sum_add_distrib]
         congr 1
-        exact Finset.sum_congr rfl fun t _ => abs_sub_comm _ _
+        exact Finset.sum_congr rfl fun _ _ => abs_sub_comm _ _
     _ ≤ (Fintype.card (CutConfig L k) : ℝ) * ((2 : ℝ) ^ d - 1) * lam * √(Fintype.card S) *
           (2 : ℝ) ^ (k - 1) * Winf ^ k + (4 * L * δ₀) ^ k :=
         add_le_add hinw_total hrich_err
@@ -2015,26 +1872,15 @@ theorem WeightedPRG.l1Weight_richardsonINW_le {s₀ L k m d : ℕ}
           (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
           (cayleyTowerEval T v ⟨r.val,
             lt_of_lt_of_le r.isLt (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk))⟩)| ≤
-          if r.val = 0 then Winf else 2 * Winf := by
-      intro r
-      let zr := cayleyTowerEval T v
-        ⟨r.val, lt_of_lt_of_le r.isLt (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk))⟩
-      change |richardsonBlockWeight base (decide (0 < r.val))
-        (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val zr| ≤ _
-      simp only [richardsonBlockWeight]
+          if r.val = 0 then Winf else 2 * Winf := fun r => by
+      have h := abs_richardsonBlockWeight_le base hWinf1 hbaseW (decide (0 < r.val))
+        (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
+        (cayleyTowerEval T v ⟨r.val,
+          lt_of_lt_of_le r.isLt (Nat.succ_le_of_lt (cfg.fst.isLt.trans_le hk))⟩)
       by_cases h0 : r.val = 0
-      · simp only [h0, lt_self_iff_false, decide_false, Bool.false_eq_true, ↓reduceIte]
-        split_ifs
-        · simpa only [abs_one] using hWinf1
-        · exact hbaseW (blockSeedEquiv s₀ zr).fst
+      · simpa only [h0, lt_self_iff_false, decide_false, Bool.false_eq_true, ↓reduceIte] using h
       · have hpos : 0 < r.val := Nat.pos_of_ne_zero h0
-        simp only [hpos, decide_true, ↓reduceIte, ite_eq_right h0]
-        split_ifs
-        · rw [abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]; linarith
-        · rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]
-          linarith [hbaseW (blockSeedEquiv s₀ zr).fst]
-        · rw [abs_mul, abs_neg, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2)]
-          linarith [hbaseW (blockSeedEquiv s₀ zr).fst]
+        simpa only [hpos, decide_true, ↓reduceIte, ite_eq_right h0] using h
     have hprod_le : ∏ r : Fin (cfg.fst.val + 1),
         |richardsonBlockWeight base (decide (0 < r.val))
           (cutEndpoint cfg.snd r.castSucc).val (cutEndpoint cfg.snd r.succ).val
@@ -2062,6 +1908,134 @@ section Headlines
 
 private theorem nat_le_two_pow_clog (n : ℕ) : n ≤ 2 ^ Nat.clog 2 n :=
   Nat.le_pow_clog (by decide : 1 < 2) n
+
+private theorem card_cutConfig_le_two_pow_clog (L k : ℕ) :
+    Fintype.card (CutConfig L k) ≤ 2 ^ (k * Nat.clog 2 (L + 1)) := by
+  calc Fintype.card (CutConfig L k)
+      ≤ (L + 1) ^ k := card_cutConfig_le_pow L k
+    _ ≤ (2 ^ Nat.clog 2 (L + 1)) ^ k := Nat.pow_le_pow_left (nat_le_two_pow_clog (L + 1)) k
+    _ = 2 ^ (k * Nat.clog 2 (L + 1)) := by rw [← pow_mul, Nat.mul_comm]
+
+private theorem richardson_truncation_le {L t : ℕ} {δ₀ : ℝ} (hL : 1 ≤ L) (hδ₀ : 0 ≤ δ₀)
+    (hsmall : 4 * (L : ℝ) * δ₀ ≤ ((2 * (L + 1) : ℕ) : ℝ)⁻¹) :
+    let k := (t + 1) / Nat.log2 (2 * (L + 1)) + 1
+    (4 * (L : ℝ) * δ₀) ^ k ≤ ((2 : ℝ) ^ (t + 1))⁻¹ := by
+  intro k
+  have hlog_pos : 1 ≤ Nat.log2 (2 * (L + 1)) := (Nat.le_log2 (by omega)).mpr (by omega)
+  have h2pow_le : 2 ^ Nat.log2 (2 * (L + 1)) ≤ 2 * (L + 1) := Nat.log2_self_le (by omega)
+  have hk_mul : t + 1 ≤ k * Nat.log2 (2 * (L + 1)) := by
+    dsimp only [k]
+    rw [Nat.add_mul, one_mul]
+    have hdiv := Nat.div_add_mod (t + 1) (Nat.log2 (2 * (L + 1)))
+    have hmod := Nat.mod_lt (t + 1) hlog_pos
+    rw [Nat.mul_comm] at hdiv
+    omega
+  have hden : (2 : ℝ) ^ (t + 1) ≤ ((2 * (L + 1) : ℕ) : ℝ) ^ k := by
+    calc (2 : ℝ) ^ (t + 1)
+        ≤ (2 : ℝ) ^ (k * Nat.log2 (2 * (L + 1))) := pow_le_pow_right₀ one_le_two hk_mul
+      _ = ((2 : ℝ) ^ Nat.log2 (2 * (L + 1))) ^ k := by rw [Nat.mul_comm, pow_mul]
+      _ ≤ ((2 * (L + 1) : ℕ) : ℝ) ^ k := by
+          gcongr
+          exact_mod_cast h2pow_le
+  calc (4 * (L : ℝ) * δ₀) ^ k
+      ≤ (((2 * (L + 1) : ℕ) : ℝ)⁻¹) ^ k := pow_le_pow_left₀ (by positivity) hsmall k
+    _ = (((2 * (L + 1) : ℕ) : ℝ) ^ k)⁻¹ := inv_pow _ k
+    _ ≤ ((2 : ℝ) ^ (t + 1))⁻¹ := inv_anti₀ (by positivity) hden
+
+private theorem cayley_tower_error_le {s₀ L w t bW k d : ℕ} {S : Type} [Fintype S]
+    (hL : 1 ≤ L) (ht : 1 ≤ t) (hk1 : 1 ≤ k) (hSw : Fintype.card S ≤ w) :
+    let M : ℕ := t + k * (Nat.clog 2 (L + 1) + bW + 1) + d +
+      Nat.clog 2 (w + 1) + Nat.clog 2 (s₀ + 4) + 6
+    let m : ℕ := 2 * M
+    (Fintype.card (CutConfig L k) : ℝ) * ((2 : ℝ) ^ d - 1) *
+      (((s₀ + 2 : ℕ) + 2 * (m : ℝ) * d) / 2 ^ m) * √(Fintype.card S) *
+      (2 : ℝ) ^ (k - 1) * ((2 : ℝ) ^ bW) ^ k ≤ ((2 : ℝ) ^ (t + 1))⁻¹ := by
+  intro M m
+  have hM11 : 11 ≤ M := by
+    have hclL : 1 ≤ Nat.clog 2 (L + 1) := by
+      by_contra h
+      have hle := nat_le_two_pow_clog (L + 1)
+      rw [show Nat.clog 2 (L + 1) = 0 by omega] at hle
+      omega
+    have hcls : 2 ≤ Nat.clog 2 (s₀ + 4) := by
+      by_contra h
+      have hle := (nat_le_two_pow_clog (s₀ + 4)).trans
+        (Nat.pow_le_pow_right (by decide) (by omega : Nat.clog 2 (s₀ + 4) ≤ 1))
+      omega
+    dsimp only [M]
+    have hkm : 2 ≤ k * (Nat.clog 2 (L + 1) + bW + 1) := by nlinarith
+    omega
+  have hnum_small : (((s₀ + 2 : ℕ) : ℝ) + 2 * (m : ℝ) * d) ≤ (2 : ℝ) ^ M := by
+    have hs0 : s₀ + 2 ≤ 2 ^ Nat.clog 2 (s₀ + 4) :=
+      (by omega : s₀ + 2 ≤ s₀ + 4).trans (nat_le_two_pow_clog (s₀ + 4))
+    have hd_le : d ≤ M := by dsimp only [M]; omega
+    have h2md : 2 * m * d ≤ 4 * M ^ 2 := by rw [show m = 2 * M from rfl]; nlinarith
+    have hquad : ∀ n, 11 ≤ n → 8 * n ^ 2 ≤ 2 ^ n := fun n hn => by
+      induction n with
+      | zero => omega
+      | succ n ih =>
+        by_cases hn11 : 11 ≤ n
+        · have hih := ih hn11
+          rw [pow_succ' 2 n]
+          nlinarith
+        · rw [show n + 1 = 11 by omega]
+          norm_num
+    have h8 := hquad M hM11
+    have hpow1 : 2 ^ M = 2 ^ (M - 2) * 4 := by
+      rw [show (4 : ℕ) = 2 ^ 2 by norm_num, ← pow_add, Nat.sub_add_cancel (by omega)]
+    have hs0_le : s₀ + 2 ≤ 2 ^ (M - 2) :=
+      hs0.trans (Nat.pow_le_pow_right (by decide) (by dsimp only [M]; omega))
+    exact_mod_cast (Nat.add_le_add hs0_le h2md).trans (by omega : 2 ^ (M - 2) + 4 * M ^ 2 ≤ 2 ^ M)
+  have hcut_le : (Fintype.card (CutConfig L k) : ℝ) ≤ (2 : ℝ) ^ (k * Nat.clog 2 (L + 1)) := by
+    exact_mod_cast card_cutConfig_le_two_pow_clog L k
+  have h2d_le : (2 : ℝ) ^ d - 1 ≤ (2 : ℝ) ^ d := sub_le_self _ zero_le_one
+  have hsqrt_le : √(Fintype.card S) ≤ (2 : ℝ) ^ Nat.clog 2 (w + 1) := by
+    have hSw' : (Fintype.card S : ℝ) ≤ (2 : ℝ) ^ Nat.clog 2 (w + 1) := by
+      exact_mod_cast (hSw.trans (Nat.le_succ w)).trans (nat_le_two_pow_clog (w + 1))
+    exact Real.sqrt_le_iff.mpr
+      ⟨by positivity, hSw'.trans (le_self_pow₀ (one_le_pow₀ one_le_two) (by decide))⟩
+  have h2k_le : (2 : ℝ) ^ (k - 1) ≤ (2 : ℝ) ^ k :=
+    pow_le_pow_right₀ one_le_two (Nat.sub_le k 1)
+  have h2d_nn : (0 : ℝ) ≤ (2 : ℝ) ^ d - 1 := sub_nonneg.mpr (one_le_pow₀ one_le_two)
+  have hstep :
+      (Fintype.card (CutConfig L k) : ℝ) * ((2 : ℝ) ^ d - 1) *
+        (((s₀ + 2 : ℕ) + 2 * (m : ℝ) * d) / 2 ^ m) * √(Fintype.card S) *
+        (2 : ℝ) ^ (k - 1) * ((2 : ℝ) ^ bW) ^ k ≤
+      (2 : ℝ) ^ (k * Nat.clog 2 (L + 1)) * (2 : ℝ) ^ d *
+        ((2 : ℝ) ^ M / 2 ^ (2 * M)) * (2 : ℝ) ^ Nat.clog 2 (w + 1) *
+        (2 : ℝ) ^ k * ((2 : ℝ) ^ bW) ^ k := by
+    change _ ≤ (2 : ℝ) ^ (k * Nat.clog 2 (L + 1)) * (2 : ℝ) ^ d *
+      ((2 : ℝ) ^ M / (2 : ℝ) ^ m) * (2 : ℝ) ^ Nat.clog 2 (w + 1) *
+      (2 : ℝ) ^ k * ((2 : ℝ) ^ bW) ^ k
+    gcongr
+  refine hstep.trans ?_
+  have hdivM : (2 : ℝ) ^ M / (2 : ℝ) ^ (2 * M) = ((2 : ℝ) ^ M)⁻¹ := by
+    have h2M : (2 : ℝ) ^ (2 * M) = (2 : ℝ) ^ M * (2 : ℝ) ^ M := by rw [two_mul, pow_add]
+    rw [h2M, div_mul_eq_div_div, div_self (by positivity), one_div]
+  rw [← pow_mul, Nat.mul_comm bW k, hdivM]
+  have hcomb :
+      (2 : ℝ) ^ (k * Nat.clog 2 (L + 1)) * (2 : ℝ) ^ d * ((2 : ℝ) ^ M)⁻¹ *
+        (2 : ℝ) ^ Nat.clog 2 (w + 1) * (2 : ℝ) ^ k * (2 : ℝ) ^ (k * bW) =
+      (2 : ℝ) ^ (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW) / (2 : ℝ) ^ M := by
+    rw [div_eq_mul_inv]
+    simp only [pow_add]
+    ring
+  rw [hcomb, div_le_iff₀ (by positivity)]
+  have hexp_sum : (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW) + (t + 1) ≤ M := by
+    dsimp only [M]
+    have hdist : k * (Nat.clog 2 (L + 1) + bW + 1) = k * Nat.clog 2 (L + 1) + k * bW + k := by ring
+    omega
+  have hle_M : (2 : ℝ) ^ (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW) *
+      (2 : ℝ) ^ (t + 1) ≤ (2 : ℝ) ^ M := by
+    rw [← pow_add]
+    exact pow_le_pow_right₀ one_le_two hexp_sum
+  calc (2 : ℝ) ^ (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW)
+      = ((2 : ℝ) ^ (t + 1))⁻¹ *
+          ((2 : ℝ) ^ (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW) *
+            (2 : ℝ) ^ (t + 1)) := by
+        rw [mul_comm _ ((2 : ℝ) ^ (t + 1)), ← mul_assoc,
+          inv_mul_cancel₀ (by positivity), one_mul]
+    _ ≤ ((2 : ℝ) ^ (t + 1))⁻¹ * (2 : ℝ) ^ M := mul_le_mul_of_nonneg_left hle_M (by positivity)
 
 /-- **Black-box Richardson–INW WPRG error reduction**:
 given any base `WeightedPRG (BitString s₀) Bool L` (`L ≥ 1`) with pointwise weight bound
@@ -2106,179 +2080,39 @@ theorem exists_richardsonINW_error_reduction {s₀ L w t bW : ℕ}
   have hkd : k ≤ 2 ^ d := nat_le_two_pow_clog k
   have hm_ne : m ≠ 0 := by dsimp only [m]; omega
   obtain ⟨T, hT⟩ := exists_cayleyTower (s₀ + 2) d hm_ne
-  have hT' : ∀ r : Fin d, (cubeCayley (T r)).spectralExpansion ≤
-      ((s₀ + 2 : ℕ) + 2 * (m : ℝ) * d) / 2 ^ m := hT
   let W := base.richardsonINW hkd T
   have hrow : ∀ (S : Type) [Fintype S] [DecidableEq S], Fintype.card S ≤ w →
       ∀ (P : ReadOnceProgram L S Bool) (s : S),
         ∑ u : S, |W.intervalMatrix P 0 L s u - intervalProd (stepMatrix P) 0 L s u| ≤
-          ((2 : ℝ) ^ t)⁻¹ := by
-    intro S _ _ hSw P s
-    have hW1 : (1 : ℝ) ≤ (2 : ℝ) ^ bW := one_le_pow₀ one_le_two
-    have hlam_nn : (0 : ℝ) ≤ ((s₀ + 2 : ℕ) + 2 * (m : ℝ) * d) / 2 ^ m := by positivity
-    have hmain := base.sum_abs_intervalMatrix_richardsonINW_sub_le hk1 hkd T hδ₀ hW1 hlam_nn
-      hbaseW hT' (fun Q => hbaseFool S hSw Q) P s
-    have hlog_pos : 1 ≤ Nat.log2 (2 * (L + 1)) :=
-      (Nat.le_log2 (by omega)).mpr (by omega)
-    have h2pow_le : 2 ^ Nat.log2 (2 * (L + 1)) ≤ 2 * (L + 1) := Nat.log2_self_le (by omega)
-    have hk_mul : t + 1 ≤ k * Nat.log2 (2 * (L + 1)) := by
-      dsimp only [k]
-      rw [Nat.add_mul, one_mul]
-      have hdiv := Nat.div_add_mod (t + 1) (Nat.log2 (2 * (L + 1)))
-      have hmod := Nat.mod_lt (t + 1) hlog_pos
-      rw [Nat.mul_comm] at hdiv
-      omega
-    have hterm1 : (4 * (L : ℝ) * δ₀) ^ k ≤ ((2 : ℝ) ^ (t + 1))⁻¹ := by
-      have hbase_le : (4 * (L : ℝ) * δ₀) ^ k ≤ (((2 * (L + 1) : ℕ) : ℝ)⁻¹) ^ k :=
-        pow_le_pow_left₀ (by positivity) hsmall k
-      have hden : (2 : ℝ) ^ (t + 1) ≤ ((2 * (L + 1) : ℕ) : ℝ) ^ k := by
-        calc (2 : ℝ) ^ (t + 1)
-            ≤ (2 : ℝ) ^ (k * Nat.log2 (2 * (L + 1))) := pow_le_pow_right₀ one_le_two hk_mul
-          _ = ((2 : ℝ) ^ Nat.log2 (2 * (L + 1))) ^ k := by rw [Nat.mul_comm, pow_mul]
-          _ ≤ ((2 * (L + 1) : ℕ) : ℝ) ^ k := by
-              gcongr
-              exact_mod_cast h2pow_le
-      calc (4 * (L : ℝ) * δ₀) ^ k
-          ≤ (((2 * (L + 1) : ℕ) : ℝ)⁻¹) ^ k := hbase_le
-        _ = (((2 * (L + 1) : ℕ) : ℝ) ^ k)⁻¹ := inv_pow _ k
-        _ ≤ ((2 : ℝ) ^ (t + 1))⁻¹ := inv_anti₀ (by positivity) hden
-    let M : ℕ := t + k * (Nat.clog 2 (L + 1) + bW + 1) + d +
-      Nat.clog 2 (w + 1) + Nat.clog 2 (s₀ + 4) + 6
-    have hm_eq : m = 2 * M := rfl
-    have hM11 : 11 ≤ M := by
-      have hclL : 1 ≤ Nat.clog 2 (L + 1) := by
-        by_contra h
-        have h0 : Nat.clog 2 (L + 1) = 0 := by omega
-        have hle := nat_le_two_pow_clog (L + 1)
-        rw [h0] at hle
-        omega
-      have hcls : 2 ≤ Nat.clog 2 (s₀ + 4) := by
-        by_contra h
-        have h1 : Nat.clog 2 (s₀ + 4) ≤ 1 := by omega
-        have hle := (nat_le_two_pow_clog (s₀ + 4)).trans (Nat.pow_le_pow_right (by decide) h1)
-        omega
-      dsimp only [M]
-      have hkm : 2 ≤ k * (Nat.clog 2 (L + 1) + bW + 1) := by nlinarith
-      omega
-    have hnum_small : (((s₀ + 2 : ℕ) : ℝ) + 2 * (m : ℝ) * d) ≤ (2 : ℝ) ^ M := by
-      have hs0 : s₀ + 2 ≤ 2 ^ Nat.clog 2 (s₀ + 4) :=
-        (by omega : s₀ + 2 ≤ s₀ + 4).trans (nat_le_two_pow_clog (s₀ + 4))
-      have hd_le : d ≤ M := by dsimp only [M]; omega
-      have h2md : 2 * m * d ≤ 4 * M ^ 2 := by
-        rw [hm_eq]; nlinarith
-      have hquad : ∀ n, 11 ≤ n → 8 * n ^ 2 ≤ 2 ^ n := by
-        intro n hn
-        induction n with
-        | zero => omega
-        | succ n ih =>
-          by_cases hn11 : 11 ≤ n
-          · have hih := ih hn11
-            rw [pow_succ' 2 n]
-            nlinarith
-          · have heq : n + 1 = 11 := by omega
-            rw [heq]; norm_num
-      have h8 := hquad M hM11
-      have hpow1 : 2 ^ M = 2 ^ (M - 2) * 4 := by
-        rw [show (4 : ℕ) = 2 ^ 2 by norm_num, ← pow_add, Nat.sub_add_cancel (by omega)]
-      have h4M : 4 * M ^ 2 + 2 ^ (M - 2) ≤ 2 ^ M := by omega
-      have hs0_le : s₀ + 2 ≤ 2 ^ (M - 2) :=
-        hs0.trans (Nat.pow_le_pow_right (by decide) (by dsimp only [M]; omega))
-      have hnat : (s₀ + 2) + 2 * m * d ≤ 2 ^ M := (Nat.add_le_add hs0_le h2md).trans (by omega)
-      exact_mod_cast hnat
-    have hcut_le : (Fintype.card (CutConfig L k) : ℝ) ≤ (2 : ℝ) ^ (k * Nat.clog 2 (L + 1)) := by
-      have hc : Fintype.card (CutConfig L k) ≤ 2 ^ (k * Nat.clog 2 (L + 1)) := by
-        calc Fintype.card (CutConfig L k)
-            ≤ (L + 1) ^ k := card_cutConfig_le_pow L k
-          _ ≤ (2 ^ Nat.clog 2 (L + 1)) ^ k := Nat.pow_le_pow_left (nat_le_two_pow_clog (L + 1)) k
-          _ = 2 ^ (k * Nat.clog 2 (L + 1)) := by rw [← pow_mul, Nat.mul_comm]
-      exact_mod_cast hc
-    have h2d_le : (2 : ℝ) ^ d - 1 ≤ (2 : ℝ) ^ d := sub_le_self _ zero_le_one
-    have hsqrt_le : √(Fintype.card S) ≤ (2 : ℝ) ^ Nat.clog 2 (w + 1) := by
-      have hSw' : (Fintype.card S : ℝ) ≤ (2 : ℝ) ^ Nat.clog 2 (w + 1) := by
-        exact_mod_cast (hSw.trans (Nat.le_succ w)).trans (nat_le_two_pow_clog (w + 1))
-      have h1 : (1 : ℝ) ≤ (2 : ℝ) ^ Nat.clog 2 (w + 1) := one_le_pow₀ one_le_two
-      refine Real.sqrt_le_iff.mpr ⟨by positivity, ?_⟩
-      nlinarith
-    have h2k_le : (2 : ℝ) ^ (k - 1) ≤ (2 : ℝ) ^ k :=
-      pow_le_pow_right₀ one_le_two (Nat.sub_le k 1)
-    have hbw_eq : ((2 : ℝ) ^ bW) ^ k = (2 : ℝ) ^ (k * bW) := by
-      rw [← pow_mul, Nat.mul_comm]
-    have hterm2 :
-        (Fintype.card (CutConfig L k) : ℝ) * ((2 : ℝ) ^ d - 1) *
-          (((s₀ + 2 : ℕ) + 2 * (m : ℝ) * d) / 2 ^ m) * √(Fintype.card S) *
-          (2 : ℝ) ^ (k - 1) * ((2 : ℝ) ^ bW) ^ k ≤ ((2 : ℝ) ^ (t + 1))⁻¹ := by
-      have h2d_nn : (0 : ℝ) ≤ (2 : ℝ) ^ d - 1 := sub_nonneg.mpr (one_le_pow₀ one_le_two)
-      have hstep :
-          (Fintype.card (CutConfig L k) : ℝ) * ((2 : ℝ) ^ d - 1) *
-            (((s₀ + 2 : ℕ) + 2 * (m : ℝ) * d) / 2 ^ m) * √(Fintype.card S) *
-            (2 : ℝ) ^ (k - 1) * ((2 : ℝ) ^ bW) ^ k ≤
-          (2 : ℝ) ^ (k * Nat.clog 2 (L + 1)) * (2 : ℝ) ^ d *
-            ((2 : ℝ) ^ M / 2 ^ (2 * M)) * (2 : ℝ) ^ Nat.clog 2 (w + 1) *
-            (2 : ℝ) ^ k * ((2 : ℝ) ^ bW) ^ k := by
-        rw [hm_eq]
-        have hnum' : (((s₀ + 2 : ℕ) : ℝ) + 2 * ((2 * M : ℕ) : ℝ) * d) ≤ (2 : ℝ) ^ M := by
-          simpa only [hm_eq] using hnum_small
-        gcongr
-      refine hstep.trans ?_
-      have hdivM : (2 : ℝ) ^ M / (2 : ℝ) ^ (2 * M) = ((2 : ℝ) ^ M)⁻¹ := by
-        have h2M : (2 : ℝ) ^ (2 * M) = (2 : ℝ) ^ M * (2 : ℝ) ^ M := by
-          rw [two_mul, pow_add]
-        rw [h2M, div_mul_eq_div_div, div_self (by positivity), one_div]
-      rw [hbw_eq, hdivM]
-      have hcomb :
-          (2 : ℝ) ^ (k * Nat.clog 2 (L + 1)) * (2 : ℝ) ^ d * ((2 : ℝ) ^ M)⁻¹ *
-            (2 : ℝ) ^ Nat.clog 2 (w + 1) * (2 : ℝ) ^ k * (2 : ℝ) ^ (k * bW) =
-          (2 : ℝ) ^ (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW) /
-            (2 : ℝ) ^ M := by
-        rw [div_eq_mul_inv]
-        simp only [pow_add]
-        ring
-      rw [hcomb, div_le_iff₀ (by positivity)]
-      have hexp_sum :
-          (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW) + (t + 1) ≤ M := by
-        dsimp only [M]
-        have hdist : k * (Nat.clog 2 (L + 1) + bW + 1) =
-            k * Nat.clog 2 (L + 1) + k * bW + k := by ring
-        omega
-      have hle_M :
-          (2 : ℝ) ^ (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW) *
-            (2 : ℝ) ^ (t + 1) ≤ (2 : ℝ) ^ M := by
-        rw [← pow_add]
-        exact pow_le_pow_right₀ one_le_two hexp_sum
-      calc (2 : ℝ) ^ (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW)
-          = ((2 : ℝ) ^ (t + 1))⁻¹ *
-              ((2 : ℝ) ^ (k * Nat.clog 2 (L + 1) + d + Nat.clog 2 (w + 1) + k + k * bW) *
-                (2 : ℝ) ^ (t + 1)) := by
-            rw [mul_comm _ ((2 : ℝ) ^ (t + 1)), ← mul_assoc,
-              inv_mul_cancel₀ (by positivity), one_mul]
-        _ ≤ ((2 : ℝ) ^ (t + 1))⁻¹ * (2 : ℝ) ^ M :=
-            mul_le_mul_of_nonneg_left hle_M (by positivity)
+          ((2 : ℝ) ^ t)⁻¹ := fun S _ _ hSw P s => by
+    have hmain := base.sum_abs_intervalMatrix_richardsonINW_sub_le hk1 hkd T hδ₀
+      (one_le_pow₀ one_le_two) (by positivity) hbaseW hT (fun Q => hbaseFool S hSw Q) P s
     have hhalf : ((2 : ℝ) ^ (t + 1))⁻¹ + ((2 : ℝ) ^ (t + 1))⁻¹ = ((2 : ℝ) ^ t)⁻¹ := by
-      rw [pow_succ', mul_inv]; ring
-    exact hmain.trans ((add_le_add hterm1 hterm2).trans_eq hhalf)
-  refine ⟨T, hT', ?_, ?_, hrow, fun S _ hSw P => by
+      rw [pow_succ', mul_inv]
+      ring
+    exact hmain.trans ((add_le_add (richardson_truncation_le hL hδ₀ hsmall)
+      (cayley_tower_error_le hL ht hk1 hSw)).trans_eq hhalf)
+  refine ⟨T, hT, ?_, ?_, hrow, fun S _ hSw P => by
       classical
       exact W.foolsProgram_of_sum_abs_intervalMatrix_le P (hrow S hSw P P.start)⟩
   · rw [Fintype.card_prod, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin]
-    have hcut : Fintype.card (CutConfig L k) ≤ 2 ^ (k * Nat.clog 2 (L + 1)) := by
-      calc Fintype.card (CutConfig L k)
-          ≤ (L + 1) ^ k := card_cutConfig_le_pow L k
-        _ ≤ (2 ^ Nat.clog 2 (L + 1)) ^ k := Nat.pow_le_pow_left (nat_le_two_pow_clog (L + 1)) k
-        _ = 2 ^ (k * Nat.clog 2 (L + 1)) := by rw [← pow_mul, Nat.mul_comm]
     calc Fintype.card (CutConfig L k) * 2 ^ (s₀ + 2 + 2 * m * d)
         ≤ 2 ^ (k * Nat.clog 2 (L + 1)) * 2 ^ (s₀ + 2 + 2 * m * d) :=
-          Nat.mul_le_mul_right _ hcut
+          Nat.mul_le_mul_right _ (card_cutConfig_le_two_pow_clog L k)
       _ = 2 ^ (s₀ + k * Nat.clog 2 (L + 1) + 2 + 2 * m * d) := by
-          rw [← pow_add]; congr 1; omega
-  · have hW1 : (1 : ℝ) ≤ (2 : ℝ) ^ bW := one_le_pow₀ one_le_two
-    refine (base.l1Weight_richardsonINW_le hk1 hkd T hW1 hbaseW).trans ?_
+          rw [← pow_add]
+          congr 1
+          omega
+  · refine (base.l1Weight_richardsonINW_le hk1 hkd T (one_le_pow₀ one_le_two) hbaseW).trans ?_
     have hcut : (Fintype.card (CutConfig L k) : ℝ) ≤ (L + 1 : ℝ) ^ k := by
       exact_mod_cast card_cutConfig_le_pow L k
     have h2 : (2 : ℝ) ^ (k - 1) ≤ (2 : ℝ) ^ k := pow_le_pow_right₀ one_le_two (Nat.sub_le k 1)
     calc (Fintype.card (CutConfig L k) : ℝ) * (2 : ℝ) ^ (k - 1) * ((2 : ℝ) ^ bW) ^ k
         ≤ (L + 1 : ℝ) ^ k * (2 : ℝ) ^ k * ((2 : ℝ) ^ bW) ^ k := by gcongr
       _ = ((2 * (L + 1) : ℕ) : ℝ) ^ k * ((2 : ℝ) ^ bW) ^ k := by
-          rw [← mul_pow]; push_cast; ring
+          rw [← mul_pow]
+          push_cast
+          ring
 
 /-- Pad a length-`L` read-once branching program to length `L' ≥ L` with identity transitions past
 `L`. -/

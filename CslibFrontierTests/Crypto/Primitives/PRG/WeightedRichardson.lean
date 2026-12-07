@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Crypto.Primitives.PRG.WeightedRichardson
+import CslibFrontier.Foundations.Data.Finset.Expect
 
 /-!
 # Tests for weighted pseudorandom generators and Richardson–INW error reduction
@@ -79,5 +80,23 @@ example :
   obtain ⟨τ, _, _, _, _, hfool⟩ :=
     exists_nisanRichardson_wprg (L := 2) (w := 2) (t := 1) (by decide) (by decide)
   exact ⟨τ, hfool⟩
+
+/-- Concrete signed-weight WPRG on 2 seeds demonstrating negative weights (`l1Weight = 3/2`)
+that still achieves exact zero expectation error on `twoBitParity`. -/
+@[expose] def signedWPRG2 : WeightedPRG Bool Bool 2 where
+  gen b := fun i => if i = 0 then b else false
+  weight b := if b then 2 else -1
+
+example : signedWPRG2.l1Weight = 3 / 2 ∧ signedWPRG2.evalExpect twoBitParity = 1 := by
+  constructor
+  · simp only [WeightedPRG.l1Weight, signedWPRG2, Fintype.expect_bool, ↓reduceIte,
+      Bool.false_eq_true]
+    norm_num
+  · simp only [WeightedPRG.evalExpect, WeightedPRG.expect, Fintype.expect_bool, signedWPRG2,
+      ↓reduceIte, Bool.false_eq_true]
+    have ht : twoBitParity.eval (fun i : Fin 2 => if i = 0 then true else false) = true := rfl
+    have hf : twoBitParity.eval (fun i : Fin 2 => if i = 0 then false else false) = false := rfl
+    simp only [ht, hf, ↓reduceIte, Bool.false_eq_true]
+    norm_num
 
 end CslibFrontierTests.Crypto.Primitives.PRG.WeightedRichardson

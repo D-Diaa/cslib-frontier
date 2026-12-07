@@ -90,9 +90,10 @@ distance bounds over finite fields and finite alphabets without importing `Real`
    nonempty finite alphabet `α` (including composite sizes such as `|α| = 6`; [Delsarte1973]),
    and R. C. Singleton's MDS duality ([Singleton1964]) together with the unique closed-form
    weight distribution of every `[n, k, n - k + 1]_q` MDS code ([MacWilliamsSloane1977]) and
-   explicit `reedSolomonSubmodule` witnesses. Unlike `Cslib.Code.delsarte_lp_bound` in
-   `CslibFrontier/Foundations/Data/Code/Krawtchouk.lean` (which treats binary `ι → Bool` codes
-   over `ℝ`) and `Cslib.Code.reedSolomon` in `CslibFrontier/Foundations/Data/Code/ReedSolomon.lean`
+   explicit `reedSolomonSubmodule` witnesses. Unlike
+   `Cslib.Code.sum_pow_hammingNorm_eq_card_mul_sum_orthogonal` in
+   `CslibFrontier/Foundations/Data/Code/MacWilliams.lean` (binary codes evaluated over `ℝ`) and
+   `Cslib.Code.reedSolomon` in `CslibFrontier/Foundations/Data/Code/ReedSolomon.lean`
    (which imports `Real` through `CslibFrontier/Foundations/Data/Code/Basic.lean`), all
    definitions and proofs here are purely algebraic over `ℕ`, `ℤ`, and `ℚ`.
 3. **Gleason's theorem for Type I, Type II, and Type III self-dual codes and Mallows–Sloane bounds
@@ -610,6 +611,163 @@ private theorem sum_code_monomials_eq_eval₂ {F : Type u} [Field F] [Fintype F]
           simp only [MvPolynomial.eval₂_pow, MvPolynomial.eval₂_X, Matrix.cons_val_zero,
             Matrix.cons_val_one, Matrix.cons_val_fin_one, eq_intCast, Int.cast_natCast]
 
+/-- Single-coordinate character sum over a finite field `F` in the cyclotomic polynomial ring
+`(AdjoinRoot (cycPoly p))[X, Y]`. -/
+private theorem macwilliams_coord_sum {F : Type u} [Field F] [Fintype F] [DecidableEq F]
+    {p : ℕ} [Fact (Nat.Prime p)] [NeZero p] (τ : F →+ ZMod p) (hτ1 : τ 1 ≠ 0) (x : F) :
+    let R := AdjoinRoot (cycPoly p)
+    let ζ : R := AdjoinRoot.root (cycPoly p)
+    let X0 : MvPolynomial (Fin 2) R := MvPolynomial.X 0
+    let X1 : MvPolynomial (Fin 2) R := MvPolynomial.X 1
+    (∑ b : F, (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1)) =
+      if x = 0 then X0 + MvPolynomial.C ((Fintype.card F : R) - 1) * X1 else X0 - X1 := by
+  intro R ζ X0 X1
+  have hf0 : (univ.filter fun b : F => b = 0) = {0} := by ext b; simp
+  by_cases hx : x = 0
+  · subst hx
+    simp only [zero_mul, map_zero, ZMod.val_zero, pow_zero, one_smul, ↓reduceIte]
+    rw [← Finset.sum_filter_add_sum_filter_not univ (fun b : F => b = 0)]
+    have h0 : (∑ b ∈ univ.filter (fun b : F => b = 0), if b = 0 then X0 else X1) = X0 := by
+      rw [hf0, Finset.sum_singleton]
+      simp only [↓reduceIte]
+    have h1 : (∑ b ∈ univ.filter (fun b : F => ¬ b = 0), if b = 0 then X0 else X1) =
+        MvPolynomial.C ((Fintype.card F : R) - 1) * X1 := by
+      have hconst : (∑ b ∈ univ.filter (fun b : F => ¬ b = 0), if b = 0 then X0 else X1) =
+          ((univ.filter (fun b : F => ¬ b = 0)).card : MvPolynomial (Fin 2) R) * X1 := by
+        rw [← nsmul_eq_mul, ← Finset.sum_const]
+        exact Finset.sum_congr rfl fun b hb => by
+          simp only [(Finset.mem_filter.mp hb).right, ↓reduceIte]
+      have hc := Finset.card_filter_add_card_filter_not (s := (univ : Finset F)) (· = 0)
+      rw [hf0, Finset.card_singleton, Finset.card_univ] at hc
+      have hcard_ne : (univ.filter (fun b : F => ¬ b = 0)).card = Fintype.card F - 1 := by omega
+      rw [hconst, hcard_ne, Nat.cast_sub Fintype.card_pos, Nat.cast_one]
+      simp only [MvPolynomial.C_sub, MvPolynomial.C_1, map_natCast]
+    rw [h0, h1]
+  · simp only [hx, ↓reduceIte]
+    let ψx : F →+ ZMod p :=
+      { toFun := fun b => τ (x * b)
+        map_zero' := by rw [mul_zero, map_zero]
+        map_add' := fun b₁ b₂ => by rw [mul_add, map_add] }
+    have hψx : ψx x⁻¹ ≠ 0 := by
+      change τ (x * x⁻¹) ≠ 0
+      rw [mul_inv_cancel₀ hx]
+      exact hτ1
+    have htot := sum_cycRoot_addMonoidHom_eq_zero ψx x⁻¹ hψx
+    rw [← Finset.sum_filter_add_sum_filter_not univ (fun b : F => b = 0)]
+    have h0 : (∑ b ∈ univ.filter (fun b : F => b = 0),
+        (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1)) = X0 := by
+      rw [hf0, Finset.sum_singleton, mul_zero, map_zero, ZMod.val_zero, pow_zero, one_smul]
+      simp only [↓reduceIte]
+    have h1 : (∑ b ∈ univ.filter (fun b : F => ¬ b = 0),
+        (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1)) = -X1 := by
+      rw [← Finset.sum_filter_add_sum_filter_not univ (fun b : F => b = 0), hf0,
+        Finset.sum_singleton] at htot
+      have hz0 : ζ ^ (ψx 0).val = 1 := by
+        change ζ ^ (τ (x * 0)).val = 1
+        rw [mul_zero, map_zero, ZMod.val_zero, pow_zero]
+      rw [hz0] at htot
+      have hrest : (∑ b ∈ univ.filter (fun b : F => ¬ b = 0), ζ ^ (τ (x * b)).val) = -1 :=
+        eq_neg_of_add_eq_zero_right htot
+      calc (∑ b ∈ univ.filter (fun b : F => ¬ b = 0),
+              (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1))
+          = (∑ b ∈ univ.filter (fun b : F => ¬ b = 0), ζ ^ (τ (x * b)).val) • X1 := by
+              rw [Finset.sum_smul]
+              exact Finset.sum_congr rfl fun b hb => by
+                simp only [(Finset.mem_filter.mp hb).right, ↓reduceIte]
+        _ = -X1 := by rw [hrest, neg_one_smul]
+    rw [h0, h1, sub_eq_add_neg]
+
+/-- Character orthogonality for a linear code `C`: `∑ c ∈ C, ζ^{τ(c · y)} = |C|` if `y ∈ C^⊥`,
+else `0`. -/
+private theorem macwilliams_char_dual {F : Type u} [Field F] [Fintype F] {n : ℕ}
+    (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)] [DecidablePred (· ∈ orthoDualCode C)]
+    {p : ℕ} [Fact (Nat.Prime p)] [NeZero p] (τ : F →+ ZMod p) (hτ1 : τ 1 ≠ 0) (y : Fin n → F) :
+    let R := AdjoinRoot (cycPoly p)
+    let ζ : R := AdjoinRoot.root (cycPoly p)
+    (∑ c : C, ζ ^ (τ (dotProduct c.val y)).val) =
+      if y ∈ orthoDualCode C then (Fintype.card C : R) else 0 := by
+  classical
+  intro R ζ
+  by_cases hy : y ∈ orthoDualCode C
+  · simp only [hy, ↓reduceIte]
+    calc (∑ c : C, ζ ^ (τ (dotProduct c.val y)).val)
+        = ∑ _c : C, (1 : R) := Finset.sum_congr rfl fun c _ => by
+            rw [hy c.val c.property, map_zero, ZMod.val_zero, pow_zero]
+      _ = (Fintype.card C : R) := by simp
+  · simp only [hy, ↓reduceIte]
+    have hex : ∃ c₀ : C, dotProduct c₀.val y ≠ 0 := by
+      by_contra! hall
+      exact hy fun c hc => hall ⟨c, hc⟩
+    obtain ⟨c₀, hc₀⟩ := hex
+    let ψy : C →+ ZMod p :=
+      { toFun := fun c => τ (dotProduct c.val y)
+        map_zero' := by simp only [Submodule.coe_zero, zero_dotProduct, map_zero]
+        map_add' := fun a b => by simp only [Submodule.coe_add, add_dotProduct, map_add] }
+    have hψy : ψy ((dotProduct c₀.val y)⁻¹ • c₀) ≠ 0 := by
+      change τ (dotProduct ((dotProduct c₀.val y)⁻¹ • c₀.val) y) ≠ 0
+      rw [smul_dotProduct, smul_eq_mul, inv_mul_cancel₀ hc₀]
+      exact hτ1
+    exact sum_cycRoot_addMonoidHom_eq_zero ψy _ hψy
+
+/-- `eval₂` of `homWeightEnum C` into `MvPolynomial (Fin 2) R` matches mapping `aeval` along
+`algebraMap ℤ R`. -/
+private theorem eval₂_homWeightEnum_eq_map_aeval {F : Type u} [CommRing F] [Fintype F]
+    [DecidableEq F] {n : ℕ} (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)]
+    {R : Type*} [CommRing R] [Algebra ℤ R] (a b : MvPolynomial (Fin 2) ℤ) :
+    MvPolynomial.eval₂ (Int.castRingHom (MvPolynomial (Fin 2) R))
+        ![MvPolynomial.map (algebraMap ℤ R) a, MvPolynomial.map (algebraMap ℤ R) b]
+        (homWeightEnum C) =
+      MvPolynomial.map (algebraMap ℤ R) (MvPolynomial.aeval ![a, b] (homWeightEnum C)) := by
+  unfold homWeightEnum
+  rw [MvPolynomial.eval₂_sum, map_sum, map_sum]
+  refine Finset.sum_congr rfl fun w _ => ?_
+  rw [MvPolynomial.eval₂_mul, MvPolynomial.eval₂_mul, MvPolynomial.eval₂_C,
+    map_mul (MvPolynomial.aeval _), map_mul (MvPolynomial.aeval _), MvPolynomial.aeval_C,
+    MvPolynomial.algebraMap_eq, map_mul, map_mul, MvPolynomial.map_C]
+  simp only [MvPolynomial.eval₂_pow, MvPolynomial.eval₂_X, MvPolynomial.aeval_X,
+    Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_fin_one, map_pow, map_natCast]
+
+/-- Single-codeword Fourier transform in `AdjoinRoot (cycPoly p)`: summing
+`ζ^{τ(c · y)} X^{n - wt(y)} Y^{wt(y)}` over all `y : Fin n → F` factors coordinatewise into
+`(X + (q - 1)Y)^{n - wt(c)} (X - Y)^{wt(c)}`. -/
+private theorem macwilliams_char_transform {F : Type u} [Field F] [Fintype F] [DecidableEq F]
+    {n : ℕ} {p : ℕ} [Fact (Nat.Prime p)] [NeZero p] (τ : F →+ ZMod p) (hτ1 : τ 1 ≠ 0)
+    (c : Fin n → F) :
+    let R := AdjoinRoot (cycPoly p)
+    let ζ : R := AdjoinRoot.root (cycPoly p)
+    let X0 : MvPolynomial (Fin 2) R := MvPolynomial.X 0
+    let X1 : MvPolynomial (Fin 2) R := MvPolynomial.X 1
+    (∑ y : Fin n → F, (ζ ^ (τ (dotProduct c y)).val) •
+      (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y)) =
+      (X0 + MvPolynomial.C ((Fintype.card F : R) - 1) * X1) ^ (n - vecHammingWeight c) *
+        (X0 - X1) ^ vecHammingWeight c := by
+  intro R ζ X0 X1
+  have hdot_pow (y : Fin n → F) :
+      ζ ^ (τ (dotProduct c y)).val = ∏ i : Fin n, ζ ^ (τ (c i * y i)).val := by
+    unfold dotProduct
+    rw [map_sum]
+    have hind : ∀ (s : Finset (Fin n)) (g : Fin n → ZMod p),
+        ζ ^ (∑ i ∈ s, g i).val = ∏ i ∈ s, ζ ^ (g i).val := fun s g =>
+      Finset.induction_on s (by simp) fun i s hi ih => by
+        rw [Finset.sum_insert hi, Finset.prod_insert hi, cycRoot_zmod_add, ih]
+    exact hind univ (fun i => τ (c i * y i))
+  calc (∑ y : Fin n → F, (ζ ^ (τ (dotProduct c y)).val) •
+          (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y))
+      = ∑ y : Fin n → F, ∏ i : Fin n,
+          (ζ ^ (τ (c i * y i)).val) • (if y i = 0 then X0 else X1) :=
+        Finset.sum_congr rfl fun y _ => by
+          rw [Finset.prod_smul, hdot_pow y, prod_ite_eq_pow_vecHammingWeight y X0 X1]
+    _ = ∏ i : Fin n, ∑ b : F,
+          (ζ ^ (τ (c i * b)).val) • (if b = 0 then X0 else X1) :=
+        (Fintype.prod_sum (fun (i : Fin n) (b : F) =>
+          (ζ ^ (τ (c i * b)).val) • (if b = 0 then X0 else X1))).symm
+    _ = ∏ i : Fin n,
+          if c i = 0 then X0 + MvPolynomial.C ((Fintype.card F : R) - 1) * X1 else X0 - X1 :=
+        Finset.prod_congr rfl fun i _ => macwilliams_coord_sum τ hτ1 (c i)
+    _ = (X0 + MvPolynomial.C ((Fintype.card F : R) - 1) * X1) ^ (n - vecHammingWeight c) *
+          (X0 - X1) ^ vecHammingWeight c :=
+        prod_ite_eq_pow_vecHammingWeight c _ _
+
 /-- MacWilliams homogeneous weight-enumerator identity (MacWilliams 1963): for every finite field
 `F` of cardinality `q = Fintype.card F` and every linear code `C : Submodule F (Fin n → F)`,
 `|C| · W_{C^⊥}(X, Y) = W_C(X + (q - 1) Y, X - Y)` in `ℤ[X, Y]`. -/
@@ -630,149 +788,41 @@ theorem macwilliams_homWeightEnum {F : Type u} [Field F] [Fintype F] [DecidableE
   obtain ⟨τ, hτ1⟩ := exists_addMonoidHom_one_ne_zero (F := F) p
   let R := AdjoinRoot (cycPoly p)
   let ζ : R := AdjoinRoot.root (cycPoly p)
-  let P := MvPolynomial (Fin 2) R
-  let X0 : P := MvPolynomial.X 0
-  let X1 : P := MvPolynomial.X 1
+  let X0 : MvPolynomial (Fin 2) R := MvPolynomial.X 0
+  let X1 : MvPolynomial (Fin 2) R := MvPolynomial.X 1
   let q : ℕ := Fintype.card F
-  have hcoord : ∀ x : F,
-      (∑ b : F, (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1)) =
-        if x = 0 then X0 + MvPolynomial.C ((q : R) - 1) * X1 else X0 - X1 := by
-    intro x
-    by_cases hx : x = 0
-    · subst hx
-      simp only [zero_mul, map_zero, ZMod.val_zero, pow_zero, one_smul, ↓reduceIte]
-      have hsp := (Finset.sum_filter_add_sum_filter_not univ (fun b : F => b = 0)
-        (fun b : F => if b = 0 then X0 else X1)).symm
-      rw [hsp]
-      have hf0 : univ.filter (fun b : F => b = 0) = {0} := by ext b; simp
-      have h0 : (∑ b ∈ univ.filter (fun b : F => b = 0), if b = 0 then X0 else X1) = X0 := by
-        rw [hf0, Finset.sum_singleton]
-        simp only [↓reduceIte]
-      have h1 : (∑ b ∈ univ.filter (fun b : F => ¬ b = 0), if b = 0 then X0 else X1) =
-          MvPolynomial.C ((q : R) - 1) * X1 := by
-        calc
-          (∑ b ∈ univ.filter (fun b : F => ¬ b = 0), if b = 0 then X0 else X1)
-            = ∑ _b ∈ univ.filter (fun b : F => ¬ b = 0), X1 := by
-                refine Finset.sum_congr rfl fun b hb => ?_
-                have hne : b ≠ 0 := (Finset.mem_filter.mp hb).right
-                simp only [hne, ↓reduceIte]
-          _ = ((univ.filter (fun b : F => ¬ b = 0)).card : P) * X1 := by
-                rw [Finset.sum_const, nsmul_eq_mul]
-          _ = MvPolynomial.C ((q : R) - 1) * X1 := by
-                have hc := Finset.card_filter_add_card_filter_not (s := (univ : Finset F))
-                  (fun b : F => b = 0)
-                rw [hf0, Finset.card_singleton, Finset.card_univ] at hc
-                have hcard_ne : (univ.filter (fun b : F => ¬ b = 0)).card = q - 1 := by omega
-                have hq1 : 1 ≤ q := Fintype.card_pos
-                rw [hcard_ne, Nat.cast_sub hq1, Nat.cast_one]
-                simp only [MvPolynomial.C_sub, MvPolynomial.C_1, map_natCast]
-      rw [h0, h1]
-    · simp only [hx, ↓reduceIte]
-      let ψx : F →+ ZMod p :=
-        { toFun := fun b => τ (x * b)
-          map_zero' := by rw [mul_zero, map_zero]
-          map_add' := fun b₁ b₂ => by rw [mul_add, map_add] }
-      have hψx : ψx x⁻¹ ≠ 0 := by
-        change τ (x * x⁻¹) ≠ 0
-        rw [mul_inv_cancel₀ hx]
-        exact hτ1
-      have htot := sum_cycRoot_addMonoidHom_eq_zero ψx x⁻¹ hψx
-      have hsp := (Finset.sum_filter_add_sum_filter_not univ (fun b : F => b = 0)
-        (fun b : F => (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1))).symm
-      rw [hsp]
-      have hf0 : univ.filter (fun b : F => b = 0) = {0} := by ext b; simp
-      have h0 : (∑ b ∈ univ.filter (fun b : F => b = 0),
-          (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1)) = X0 := by
-        rw [hf0, Finset.sum_singleton, mul_zero, map_zero, ZMod.val_zero, pow_zero, one_smul]
-        simp only [↓reduceIte]
-      have h1 : (∑ b ∈ univ.filter (fun b : F => ¬ b = 0),
-          (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1)) = -X1 := by
-        have htot_sp := (Finset.sum_filter_add_sum_filter_not univ (fun b : F => b = 0)
-          (fun b : F => ζ ^ (ψx b).val)).symm
-        rw [htot_sp, hf0, Finset.sum_singleton] at htot
-        have hz0 : ζ ^ (ψx 0).val = 1 := by
-          change ζ ^ (τ (x * 0)).val = 1
-          rw [mul_zero, map_zero, ZMod.val_zero, pow_zero]
-        rw [hz0] at htot
-        have hrest : (∑ b ∈ univ.filter (fun b : F => ¬ b = 0), ζ ^ (τ (x * b)).val) = -1 :=
-          eq_neg_of_add_eq_zero_right htot
-        calc
-          (∑ b ∈ univ.filter (fun b : F => ¬ b = 0),
-              (ζ ^ (τ (x * b)).val) • (if b = 0 then X0 else X1))
-            = ∑ b ∈ univ.filter (fun b : F => ¬ b = 0), (ζ ^ (τ (x * b)).val) • X1 := by
-                refine Finset.sum_congr rfl fun b hb => ?_
-                have hne : b ≠ 0 := (Finset.mem_filter.mp hb).right
-                simp only [hne, ↓reduceIte]
-          _ = (∑ b ∈ univ.filter (fun b : F => ¬ b = 0), ζ ^ (τ (x * b)).val) • X1 := by
-                rw [Finset.sum_smul]
-          _ = (-1 : R) • X1 := by rw [hrest]
-          _ = -X1 := neg_one_smul R X1
-      rw [h0, h1, sub_eq_add_neg]
-  have hprod_sum : ∀ c : C,
-      (∑ y : Fin n → F, (ζ ^ (τ (dotProduct c.val y)).val) •
-        (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y)) =
-        (X0 + MvPolynomial.C ((q : R) - 1) * X1) ^ (n - vecHammingWeight c.val) *
-          (X0 - X1) ^ vecHammingWeight c.val := by
-    intro c
-    have hdot_pow : ∀ y : Fin n → F,
-        ζ ^ (τ (dotProduct c.val y)).val = ∏ i : Fin n, ζ ^ (τ (c.val i * y i)).val := by
-      intro y
-      unfold dotProduct
-      rw [map_sum]
-      have hind : ∀ (s : Finset (Fin n)) (g : Fin n → ZMod p),
-          ζ ^ (∑ i ∈ s, g i).val = ∏ i ∈ s, ζ ^ (g i).val := by
-        intro s g
-        refine Finset.induction_on s ?_ ?_
-        · simp
-        · intro i s hi ih
-          rw [Finset.sum_insert hi, Finset.prod_insert hi, cycRoot_zmod_add, ih]
-      exact hind univ (fun i => τ (c.val i * y i))
-    calc
-      (∑ y : Fin n → F, (ζ ^ (τ (dotProduct c.val y)).val) •
-          (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y))
-        = ∑ y : Fin n → F, ∏ i : Fin n,
-            (ζ ^ (τ (c.val i * y i)).val) • (if y i = 0 then X0 else X1) := by
+  have hswap :
+      (∑ c : C,
+          (X0 + MvPolynomial.C ((q : R) - 1) * X1) ^ (n - vecHammingWeight c.val) *
+            (X0 - X1) ^ vecHammingWeight c.val) =
+        MvPolynomial.C (Fintype.card C : R) *
+          (∑ d : orthoDualCode C, X0 ^ (n - vecHammingWeight d.val) *
+            X1 ^ vecHammingWeight d.val) := by
+    calc (∑ c : C,
+            (X0 + MvPolynomial.C ((q : R) - 1) * X1) ^ (n - vecHammingWeight c.val) *
+              (X0 - X1) ^ vecHammingWeight c.val)
+        = ∑ y : Fin n → F, (∑ c : C, ζ ^ (τ (dotProduct c.val y)).val) •
+            (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y) := by
+            rw [Finset.sum_congr rfl fun c _ => (macwilliams_char_transform τ hτ1 c.val).symm,
+              Finset.sum_comm]
+            exact Finset.sum_congr rfl fun y _ => Finset.sum_smul.symm
+      _ = ∑ y ∈ univ.filter (· ∈ orthoDualCode C), (Fintype.card C : R) •
+            (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y) := by
+            rw [Finset.sum_filter]
             refine Finset.sum_congr rfl fun y _ => ?_
-            rw [Finset.prod_smul, hdot_pow y, prod_ite_eq_pow_vecHammingWeight y X0 X1]
-      _ = ∏ i : Fin n, ∑ b : F,
-            (ζ ^ (τ (c.val i * b)).val) • (if b = 0 then X0 else X1) := by
-            exact (Fintype.prod_sum (fun i b =>
-              (ζ ^ (τ (c.val i * b)).val) • (if b = 0 then X0 else X1))).symm
-      _ = ∏ i : Fin n,
-            if c.val i = 0 then X0 + MvPolynomial.C ((q : R) - 1) * X1 else X0 - X1 := by
-            refine Finset.prod_congr rfl fun i _ => hcoord (c.val i)
-      _ = (X0 + MvPolynomial.C ((q : R) - 1) * X1) ^ (n - vecHammingWeight c.val) *
-            (X0 - X1) ^ vecHammingWeight c.val :=
-            prod_ite_eq_pow_vecHammingWeight c.val (X0 + MvPolynomial.C ((q : R) - 1) * X1)
-              (X0 - X1)
-  have hchar_dual : ∀ y : Fin n → F,
-      (∑ c : C, ζ ^ (τ (dotProduct c.val y)).val) =
-        if y ∈ orthoDualCode C then (Fintype.card C : R) else 0 := by
-    classical
-    intro y
-    by_cases hy : y ∈ orthoDualCode C
-    · simp only [hy, ↓reduceIte]
-      calc
-        (∑ c : C, ζ ^ (τ (dotProduct c.val y)).val)
-          = ∑ _c : C, (1 : R) := by
-              refine Finset.sum_congr rfl fun c _ => ?_
-              rw [hy c.val c.property, map_zero, ZMod.val_zero, pow_zero]
-        _ = (Fintype.card C : R) := by simp
-    · simp only [hy, ↓reduceIte]
-      have hex : ∃ c₀ : C, dotProduct c₀.val y ≠ 0 := by
-        by_contra! hall
-        exact hy fun c hc => hall ⟨c, hc⟩
-      obtain ⟨c₀, hc₀⟩ := hex
-      let c₁ : C := (dotProduct c₀.val y)⁻¹ • c₀
-      let ψy : C →+ ZMod p :=
-        { toFun := fun c => τ (dotProduct c.val y)
-          map_zero' := by simp only [Submodule.coe_zero, zero_dotProduct, map_zero]
-          map_add' := fun a b => by simp only [Submodule.coe_add, add_dotProduct, map_add] }
-      have hψy : ψy c₁ ≠ 0 := by
-        change τ (dotProduct ((dotProduct c₀.val y)⁻¹ • c₀.val) y) ≠ 0
-        rw [smul_dotProduct, smul_eq_mul, inv_mul_cancel₀ hc₀]
-        exact hτ1
-      exact sum_cycRoot_addMonoidHom_eq_zero ψy c₁ hψy
+            rw [macwilliams_char_dual C τ hτ1 y]
+            split_ifs <;> simp
+      _ = ∑ d : orthoDualCode C, (Fintype.card C : R) •
+            (X0 ^ (n - vecHammingWeight d.val) * X1 ^ vecHammingWeight d.val) :=
+            (Finset.sum_bij (fun (d : orthoDualCode C) _ => d.val)
+              (fun d _ => Finset.mem_filter.mpr ⟨Finset.mem_univ _, d.property⟩)
+              (fun _ _ _ _ h => Subtype.ext h)
+              (fun y hy => ⟨⟨y, (Finset.mem_filter.mp hy).right⟩, Finset.mem_univ _, rfl⟩)
+              (fun _ _ => rfl)).symm
+      _ = MvPolynomial.C (Fintype.card C : R) *
+            (∑ d : orthoDualCode C, X0 ^ (n - vecHammingWeight d.val) *
+              X1 ^ vecHammingWeight d.val) := by
+            rw [← Finset.smul_sum, Algebra.smul_def, MvPolynomial.algebraMap_eq]
   have hR_eq :
       MvPolynomial.map (algebraMap ℤ R)
           (MvPolynomial.C ((Fintype.card F ^ Module.finrank F C : ℕ) : ℤ) *
@@ -782,85 +832,29 @@ theorem macwilliams_homWeightEnum {F : Type u} [Field F] [Fintype F] [DecidableE
             ![MvPolynomial.X 0 + MvPolynomial.C ((Fintype.card F : ℤ) - 1) * MvPolynomial.X 1,
               MvPolynomial.X 0 - MvPolynomial.X 1]
             (homWeightEnum C)) := by
-    have hrhs_sum := sum_code_monomials_eq_eval₂ C
-      (X0 + MvPolynomial.C ((q : R) - 1) * X1) (X0 - X1)
-    have hlhs_sum := sum_code_monomials_eq_eval₂ (orthoDualCode C) X0 X1
-    have hcardC : Fintype.card C = Fintype.card F ^ Module.finrank F C :=
-      Module.card_eq_pow_finrank
-    have hswap :
-        (∑ c : C,
-            (X0 + MvPolynomial.C ((q : R) - 1) * X1) ^ (n - vecHammingWeight c.val) *
-              (X0 - X1) ^ vecHammingWeight c.val) =
-          MvPolynomial.C (Fintype.card C : R) *
-            (∑ d : orthoDualCode C, X0 ^ (n - vecHammingWeight d.val) *
-              X1 ^ vecHammingWeight d.val) := by
-      calc
-        (∑ c : C,
-            (X0 + MvPolynomial.C ((q : R) - 1) * X1) ^ (n - vecHammingWeight c.val) *
-              (X0 - X1) ^ vecHammingWeight c.val)
-          = ∑ c : C, ∑ y : Fin n → F, (ζ ^ (τ (dotProduct c.val y)).val) •
-              (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y) := by
-              refine Finset.sum_congr rfl fun c _ => (hprod_sum c).symm
-        _ = ∑ y : Fin n → F, (∑ c : C, ζ ^ (τ (dotProduct c.val y)).val) •
-              (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y) := by
-              rw [Finset.sum_comm]
-              refine Finset.sum_congr rfl fun y _ => (Finset.sum_smul).symm
-        _ = ∑ y : Fin n → F,
-              if y ∈ orthoDualCode C then
-                (Fintype.card C : R) •
-                  (X0 ^ (n - vecHammingWeight y) * X1 ^ vecHammingWeight y)
-              else 0 := by
-              refine Finset.sum_congr rfl fun y _ => ?_
-              rw [hchar_dual y]
-              split_ifs <;> simp
-        _ = ∑ d : orthoDualCode C,
-              (Fintype.card C : R) •
-                (X0 ^ (n - vecHammingWeight d.val) * X1 ^ vecHammingWeight d.val) := by
-              rw [← Finset.sum_filter]
-              refine (Finset.sum_bij (fun (d : orthoDualCode C) _ => d.val) ?_ ?_ ?_ ?_).symm
-              · intro d _
-                exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, d.property⟩
-              · intro d₁ _ d₂ _ h
-                exact Subtype.ext h
-              · intro y hy
-                exact ⟨⟨y, (Finset.mem_filter.mp hy).right⟩, Finset.mem_univ _, rfl⟩
-              · intro _ _
-                rfl
-        _ = MvPolynomial.C (Fintype.card C : R) *
-              (∑ d : orthoDualCode C, X0 ^ (n - vecHammingWeight d.val) *
-                X1 ^ vecHammingWeight d.val) := by
-              rw [← Finset.smul_sum, Algebra.smul_def, MvPolynomial.algebraMap_eq]
-    have haeval_lhs :
-        MvPolynomial.eval₂ (Int.castRingHom P) ![X0, X1] (homWeightEnum (orthoDualCode C)) =
-          MvPolynomial.map (algebraMap ℤ R) (homWeightEnum (orthoDualCode C)) := by
-      unfold homWeightEnum
-      rw [MvPolynomial.eval₂_sum, map_sum]
-      refine Finset.sum_congr rfl fun w _ => ?_
-      rw [MvPolynomial.eval₂_mul, MvPolynomial.eval₂_mul, MvPolynomial.eval₂_C,
-        map_mul, map_mul, MvPolynomial.map_C]
-      simp only [MvPolynomial.eval₂_pow, MvPolynomial.eval₂_X, Matrix.cons_val_zero,
-        Matrix.cons_val_one, Matrix.cons_val_fin_one, map_pow, MvPolynomial.map_X,
-        eq_intCast, Int.cast_natCast, MvPolynomial.C_eq_natCast, X0, X1]
-    have haeval_rhs :
-        MvPolynomial.eval₂ (Int.castRingHom P)
-            ![X0 + MvPolynomial.C ((q : R) - 1) * X1, X0 - X1] (homWeightEnum C) =
-          MvPolynomial.map (algebraMap ℤ R)
-            (MvPolynomial.aeval
-              ![MvPolynomial.X 0 + MvPolynomial.C ((Fintype.card F : ℤ) - 1) * MvPolynomial.X 1,
-                MvPolynomial.X 0 - MvPolynomial.X 1]
-              (homWeightEnum C)) := by
-      unfold homWeightEnum
-      rw [MvPolynomial.eval₂_sum, map_sum, map_sum]
-      refine Finset.sum_congr rfl fun w _ => ?_
-      rw [MvPolynomial.eval₂_mul, MvPolynomial.eval₂_mul, MvPolynomial.eval₂_C]
-      rw [map_mul (MvPolynomial.aeval _), map_mul (MvPolynomial.aeval _), MvPolynomial.aeval_C,
-        MvPolynomial.algebraMap_eq]
-      rw [map_mul, map_mul, MvPolynomial.map_C]
-      simp only [MvPolynomial.eval₂_pow, MvPolynomial.eval₂_X, Matrix.cons_val_zero,
-        Matrix.cons_val_one, Matrix.cons_val_fin_one, MvPolynomial.aeval_X, map_pow,
-        MvPolynomial.map_X, map_add, map_sub, map_mul, map_natCast, map_one, X0, X1, q]
-    rw [hlhs_sum, haeval_lhs, hrhs_sum, haeval_rhs] at hswap
-    rw [map_mul, MvPolynomial.map_C, eq_intCast, Int.cast_natCast, ← hcardC, ← hswap]
+    have haeval_lhs := eval₂_homWeightEnum_eq_map_aeval (orthoDualCode C) (R := R)
+      (MvPolynomial.X 0) (MvPolynomial.X 1)
+    have haeval_id :
+        MvPolynomial.aeval ![MvPolynomial.X 0, MvPolynomial.X 1]
+          (homWeightEnum (orthoDualCode C)) = homWeightEnum (orthoDualCode C) := by
+      have hid : (![MvPolynomial.X 0, MvPolynomial.X 1] : Fin 2 → MvPolynomial (Fin 2) ℤ) =
+          MvPolynomial.X := funext (Fin.forall_fin_two.mpr ⟨rfl, rfl⟩)
+      rw [hid, MvPolynomial.aeval_X_left]
+      rfl
+    rw [haeval_id] at haeval_lhs
+    have haeval_rhs := eval₂_homWeightEnum_eq_map_aeval C (R := R)
+      (MvPolynomial.X 0 + MvPolynomial.C ((Fintype.card F : ℤ) - 1) * MvPolynomial.X 1)
+      (MvPolynomial.X 0 - MvPolynomial.X 1)
+    conv_lhs at haeval_lhs => simp only [MvPolynomial.map_X]
+    conv_lhs at haeval_rhs =>
+      simp only [map_add, map_sub, map_mul, MvPolynomial.map_C, MvPolynomial.map_X,
+        map_natCast, map_one]
+    rw [sum_code_monomials_eq_eval₂ C, sum_code_monomials_eq_eval₂ (orthoDualCode C)] at hswap
+    simp only [X0, X1, q, MvPolynomial.C_sub, MvPolynomial.C_1, map_natCast] at hswap
+    rw [haeval_lhs, haeval_rhs] at hswap
+    rw [map_mul, MvPolynomial.map_C, eq_intCast, Int.cast_natCast, map_natCast,
+      ← Module.card_eq_pow_finrank (K := F) (V := C)]
+    exact hswap.symm
   exact MvPolynomial.map_injective (algebraMap ℤ R) (cycAdjoin_intCast_injective hp.two_le) hR_eq
 
 /-! ### Krawtchouk coefficient extraction -/
@@ -1079,6 +1073,13 @@ private theorem aeval_C_mvPoly (v : Fin 2 → MvPolynomial (Fin 2) ℤ) (z : ℤ
     MvPolynomial.aeval v (MvPolynomial.C z) = MvPolynomial.C z := by
   rw [← MvPolynomial.algebraMap_eq, AlgHom.commutes]
 
+private theorem sum_range_ite_le {R : Type*} [AddCommMonoid R] {r n : ℕ} (hr : r ≤ n)
+    (f : ℕ → R) :
+    ∑ j ∈ range (n + 1), (if j ≤ r then f j else 0) = ∑ j ∈ range (r + 1), f j := by
+  rw [← Finset.sum_subset (Finset.range_mono (Nat.succ_le_succ hr))]
+  · exact Finset.sum_congr rfl fun j hj => ite_eq_left (Nat.lt_succ_iff.mp (mem_range.mp hj))
+  · exact fun j _ hnot => ite_eq_right fun hle => hnot (mem_range.mpr (Nat.lt_succ_of_le hle))
+
 /-- Pless binomial-moment identity (Pless 1963): for `r ≤ n`,
 `q^r ∑_{w=0}^n A_w(C) C(n - w, r) = |C| ∑_{j=0}^r A_j(C^⊥) C(n - j, r - j)`. -/
 theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n r : ℕ}
@@ -1090,11 +1091,9 @@ theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F]
   classical
   obtain ⟨hdim, hbidual_eq⟩ := finrank_add_finrank_orthoDualCode_and_bidual C
   set q := Fintype.card F
-  have hq : 0 < q := Fintype.card_pos
   have hm := macwilliams_homWeightEnum (orthoDualCode C)
   rw [homWeightEnum_congr hbidual_eq] at hm
-  let φ : MvPolynomial (Fin 2) ℤ →ₐ[ℤ] Polynomial ℤ :=
-    MvPolynomial.aeval ![1 + Polynomial.X, 1]
+  let φ : MvPolynomial (Fin 2) ℤ →ₐ[ℤ] Polynomial ℤ := MvPolynomial.aeval ![1 + Polynomial.X, 1]
   have hφ := congrArg (fun p => (φ p).coeff r) hm
   have hlhs :
       (φ (MvPolynomial.C ((q ^ Module.finrank F (orthoDualCode C) : ℕ) : ℤ) *
@@ -1105,8 +1104,7 @@ theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F]
     simp only [φ, map_mul, map_sum, map_pow, aeval_C_polyInt, MvPolynomial.aeval_X,
       Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_fin_one, one_pow, mul_one]
     rw [Polynomial.coeff_C_mul, poly_coeff_sum]
-    have h1 : (1 : Polynomial ℤ) + Polynomial.X = Polynomial.C 1 + Polynomial.X := by
-      simp only [map_one]
+    have h1 : (1 : Polynomial ℤ) + Polynomial.X = Polynomial.C 1 + Polynomial.X := by simp
     simp only [Polynomial.coeff_C_mul, h1, coeff_C_add_X_pow, one_pow, one_mul, Nat.cast_mul,
       Nat.cast_pow, Nat.cast_sum]
   have hrhs :
@@ -1120,48 +1118,15 @@ theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F]
     unfold homWeightEnum
     simp only [φ, map_sum, map_mul, map_pow, map_add, map_sub, aeval_C_mvPoly, aeval_C_polyInt,
       MvPolynomial.aeval_X, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_fin_one]
-    have hX0 :
-        (1 : Polynomial ℤ) + Polynomial.X +
-            (Polynomial.C (q : ℤ) - Polynomial.C 1) * 1 =
-          Polynomial.C (q : ℤ) + Polynomial.X := by
-      rw [mul_one, Polynomial.C_1]
-      ring
+    have hX0 : (1 : Polynomial ℤ) + Polynomial.X + (Polynomial.C (q : ℤ) - Polynomial.C 1) * 1 =
+        Polynomial.C (q : ℤ) + Polynomial.X := by rw [mul_one, Polynomial.C_1]; ring
     have hX1 : (1 : Polynomial ℤ) + Polynomial.X - 1 = Polynomial.X := by ring
     simp only [hX0, hX1, mul_assoc, poly_coeff_sum, Polynomial.coeff_C_mul,
       coeff_C_add_X_pow_mul_X_pow _ hr]
-    have hsplit : range (n + 1) = range (r + 1) ∪ Ico (r + 1) (n + 1) := by
-      ext j
-      simp only [mem_range, mem_union, mem_Ico]
-      omega
-    rw [hsplit, sum_union]
-    · have htail :
-          ∑ j ∈ Ico (r + 1) (n + 1),
-            (weightCount (orthoDualCode C) j : ℤ) *
-              (if j ≤ r then (q : ℤ) ^ (n - r) * ((n - j).choose (r - j) : ℤ) else 0) = 0 := by
-        refine sum_eq_zero fun j hj => ?_
-        obtain ⟨hj1, _⟩ := mem_Ico.mp hj
-        have hjr : ¬ j ≤ r := by omega
-        rw [ite_eq_right hjr, mul_zero]
-      rw [htail, add_zero]
-      have hhead :
-          ∑ j ∈ range (r + 1),
-            (weightCount (orthoDualCode C) j : ℤ) *
-              (if j ≤ r then (q : ℤ) ^ (n - r) * ((n - j).choose (r - j) : ℤ) else 0) =
-          (q : ℤ) ^ (n - r) *
-            ∑ j ∈ range (r + 1),
-              (weightCount (orthoDualCode C) j : ℤ) * ((n - j).choose (r - j) : ℤ) := by
-        rw [mul_sum]
-        refine sum_congr rfl fun j hj => ?_
-        have hjr : j ≤ r := Nat.lt_succ_iff.mp (mem_range.mp hj)
-        rw [ite_eq_left hjr]
-        ring
-      rw [hhead]
-      simp only [Nat.cast_mul, Nat.cast_pow, Nat.cast_sum]
-    · rw [disjoint_left]
-      intro j hj1 hj2
-      have h1 := mem_range.mp hj1
-      obtain ⟨h2, _⟩ := mem_Ico.mp hj2
-      omega
+    simp_rw [mul_ite, mul_zero]
+    rw [sum_range_ite_le hr]
+    simp only [Nat.cast_mul, Nat.cast_pow, Nat.cast_sum, mul_sum]
+    refine sum_congr rfl fun _ _ => by ring
   rw [hlhs, hrhs] at hφ
   have hnat :
       q ^ Module.finrank F (orthoDualCode C) *
@@ -1175,29 +1140,21 @@ theorem pless_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F]
         q ^ Module.finrank F (orthoDualCode C) *
           (q ^ Module.finrank F C *
             ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j)) := by
-    calc
-      q ^ Module.finrank F (orthoDualCode C) *
-          (q ^ r * ∑ w ∈ range (n + 1), weightCount C w * (n - w).choose r)
-        = q ^ r *
-            (q ^ Module.finrank F (orthoDualCode C) *
-              ∑ w ∈ range (n + 1), weightCount C w * (n - w).choose r) := by ring
-      _ = q ^ r *
-            (q ^ (n - r) *
-              ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j)) := by
-          rw [hnat]
-      _ = q ^ (r + (n - r)) *
-            ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) := by
-          rw [pow_add]
+    calc q ^ Module.finrank F (orthoDualCode C) *
+            (q ^ r * ∑ w ∈ range (n + 1), weightCount C w * (n - w).choose r)
+        = q ^ r * (q ^ (n - r) *
+            ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j)) := by
+          rw [← hnat]
           ring
       _ = q ^ (Module.finrank F C + Module.finrank F (orthoDualCode C)) *
             ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) := by
-          rw [Nat.add_sub_of_le hr, hdim]
+          rw [← mul_assoc, ← pow_add, Nat.add_sub_of_le hr, hdim]
       _ = q ^ Module.finrank F (orthoDualCode C) *
             (q ^ Module.finrank F C *
               ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j)) := by
           rw [pow_add]
           ring
-  exact Nat.mul_left_cancel (pow_pos hq _) hmul
+  exact Nat.mul_left_cancel (pow_pos Fintype.card_pos _) hmul
 
 private theorem stirlingSnd_eq_zero_of_lt : ∀ {m r : ℕ}, m < r → stirlingSnd m r = 0
   | 0, _ + 1, _ => rfl
@@ -1274,32 +1231,16 @@ theorem pless_power_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n
             r.factorial * stirlingSnd m r * Fintype.card F ^ (m - r) * (n - j).choose (r - j) := by
   set q := Fintype.card F
   set M := min m n
-  have hpow_trunc : ∀ w : ℕ,
+  have hpow_trunc (w : ℕ) :
       (n - w) ^ m = ∑ r ∈ range (M + 1), r.factorial * stirlingSnd m r * (n - w).choose r := by
-    intro w
     rw [pow_eq_sum_stirlingSnd (n - w) m]
-    by_cases hmn : m ≤ n
-    · have hM : M = m := Nat.min_eq_left hmn
-      rw [hM]
-    · have hM : M = n := Nat.min_eq_right (Nat.le_of_not_ge hmn)
-      rw [hM]
-      have hsub : range (m + 1) = range (n + 1) ∪ Ico (n + 1) (m + 1) := by
-        ext r
-        simp only [mem_range, mem_union, mem_Ico]
-        omega
-      rw [hsub, sum_union]
-      · have hzero :
-            ∑ r ∈ Ico (n + 1) (m + 1), r.factorial * stirlingSnd m r * (n - w).choose r = 0 := by
-          refine sum_eq_zero fun r hr => ?_
-          obtain ⟨hr1, _⟩ := mem_Ico.mp hr
-          have hlt : n - w < r := by omega
-          rw [Nat.choose_eq_zero_of_lt hlt, mul_zero]
-        rw [hzero, add_zero]
-      · rw [disjoint_left]
-        intro r hr1 hr2
-        have h1 := mem_range.mp hr1
-        obtain ⟨h2, _⟩ := mem_Ico.mp hr2
-        omega
+    symm
+    refine Finset.sum_subset (Finset.range_mono (Nat.succ_le_succ (Nat.min_le_left m n)))
+      fun r hr hnot => ?_
+    have hrm : r ≤ m := Nat.lt_succ_iff.mp (mem_range.mp hr)
+    have hMr : min m n < r := Nat.not_lt.mp (fun h => hnot (mem_range.mpr h))
+    have hlt : n - w < r := by omega
+    rw [Nat.choose_eq_zero_of_lt hlt, mul_zero]
   have hlhs :
       q ^ m * ∑ w ∈ range (n + 1), weightCount C w * (n - w) ^ m =
         ∑ r ∈ range (M + 1),
@@ -1308,13 +1249,9 @@ theorem pless_power_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n
     simp_rw [hpow_trunc, mul_sum]
     rw [sum_comm]
     refine sum_congr rfl fun r hr => ?_
-    have hrM : r ≤ M := Nat.lt_succ_iff.mp (mem_range.mp hr)
-    have hrm : r ≤ m := le_trans hrM (Nat.min_le_left m n)
-    have hqm : q ^ m = q ^ (m - r) * q ^ r := by
-      rw [← pow_add, Nat.sub_add_cancel hrm]
-    refine sum_congr rfl fun w _ => ?_
-    rw [hqm]
-    ring
+    have hrm : r ≤ m := le_trans (Nat.lt_succ_iff.mp (mem_range.mp hr)) (Nat.min_le_left m n)
+    have hqm : q ^ m = q ^ (m - r) * q ^ r := by rw [← pow_add, Nat.sub_add_cancel hrm]
+    exact sum_congr rfl fun _ _ => by rw [hqm]; ring
   rw [hlhs]
   have hstep :
       ∑ r ∈ range (M + 1),
@@ -1326,8 +1263,7 @@ theorem pless_power_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n
             ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) := by
     rw [mul_sum]
     refine sum_congr rfl fun r hr => ?_
-    have hrM : r ≤ M := Nat.lt_succ_iff.mp (mem_range.mp hr)
-    have hrn : r ≤ n := le_trans hrM (Nat.min_le_right m n)
+    have hrn : r ≤ n := le_trans (Nat.lt_succ_iff.mp (mem_range.mp hr)) (Nat.min_le_right m n)
     rw [pless_binomial_moment hrn C]
     ring
   rw [hstep]
@@ -1342,34 +1278,8 @@ theorem pless_power_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n
             (r.factorial * stirlingSnd m r * q ^ (m - r) * (n - j).choose (r - j))
         else 0 := by
     refine sum_congr rfl fun r hr => ?_
-    have hrM : r ≤ M := Nat.lt_succ_iff.mp (mem_range.mp hr)
-    rw [mul_sum]
-    have hsplit : range (M + 1) = range (r + 1) ∪ Ico (r + 1) (M + 1) := by
-      ext j
-      simp only [mem_range, mem_union, mem_Ico]
-      omega
-    have hdisj : Disjoint (range (r + 1)) (Ico (r + 1) (M + 1)) := by
-      rw [disjoint_left]
-      intro j hj1 hj2
-      have h1 := mem_range.mp hj1
-      obtain ⟨h2, _⟩ := mem_Ico.mp hj2
-      omega
-    conv_rhs => rw [hsplit, sum_union hdisj]
-    have hzero :
-        ∑ j ∈ Ico (r + 1) (M + 1),
-          (if j ≤ r then
-            weightCount (orthoDualCode C) j *
-              (r.factorial * stirlingSnd m r * q ^ (m - r) * (n - j).choose (r - j))
-          else 0) = 0 := by
-      refine sum_eq_zero fun j hj => ?_
-      obtain ⟨hj1, _⟩ := mem_Ico.mp hj
-      have hjr : ¬ j ≤ r := by omega
-      exact ite_eq_right hjr
-    rw [hzero, add_zero]
-    refine sum_congr rfl fun j hj => ?_
-    have hjr : j ≤ r := Nat.lt_succ_iff.mp (mem_range.mp hj)
-    rw [ite_eq_left hjr]
-    ring
+    rw [sum_range_ite_le (Nat.lt_succ_iff.mp (mem_range.mp hr)), mul_sum]
+    exact sum_congr rfl fun _ _ => by ring
   rw [hswap, sum_comm]
   refine sum_congr rfl fun j _ => ?_
   rw [mul_sum, ← sum_filter]
@@ -1483,57 +1393,34 @@ private theorem pow_mul_krawtchoukInt_eq_sum_powersetCard {α : Type u} [Fintype
       simp [D]
     rw [hfilt]
   rw [hrhs_step]
+  have hinterD {A B : Finset (Fin n)} (hA : A ⊆ D) (hB : B ⊆ E) : (A ∪ B) ∩ D = A := by
+    rw [union_inter_distrib_right, inter_eq_left.mpr hA,
+      disjoint_iff_inter_eq_empty.mp (Disjoint.mono_left hB hdisjDE.symm), union_empty]
+  have hinterE {A B : Finset (Fin n)} (hA : A ⊆ D) (hB : B ⊆ E) : (A ∪ B) ∩ E = B := by
+    rw [union_inter_distrib_right,
+      disjoint_iff_inter_eq_empty.mp (Disjoint.mono_left hA hdisjDE), empty_union,
+      inter_eq_left.mpr hB]
   let S := (range (k + 1)).sigma fun j => D.powersetCard j ×ˢ E.powersetCard (k - j)
   have hbij :
       ∑ p ∈ S, q ^ k * ((-1 : ℤ) ^ p.fst * (q - 1) ^ (k - p.fst)) =
         ∑ T ∈ (univ : Finset (Fin n)).powersetCard k,
           q ^ k * ((-1 : ℤ) ^ (T ∩ D).card * (q - 1) ^ (k - (T ∩ D).card)) := by
     refine sum_bij (fun p _ => p.snd.fst ∪ p.snd.snd) ?_ ?_ ?_ ?_
-    · intro p hp
-      rcases p with ⟨j, T₁, T₂⟩
+    · rintro ⟨j, T₁, T₂⟩ hp
       simp only [S, mem_sigma, mem_range, mem_product, mem_powersetCard] at hp
       rcases hp with ⟨hjk, ⟨hT₁D, hT₁c⟩, ⟨hT₂E, hT₂c⟩⟩
-      have hdisj : Disjoint T₁ T₂ := Disjoint.mono hT₁D hT₂E hdisjDE
       rw [mem_powersetCard]
       refine ⟨subset_univ _, ?_⟩
-      rw [card_union_of_disjoint hdisj, hT₁c, hT₂c]
+      rw [card_union_of_disjoint (Disjoint.mono hT₁D hT₂E hdisjDE), hT₁c, hT₂c]
       omega
-    · intro p₁ hp₁ p₂ hp₂ heq
-      rcases p₁ with ⟨j₁, T₁, T₂⟩
-      rcases p₂ with ⟨j₂, U₁, U₂⟩
+    · rintro ⟨j₁, T₁, T₂⟩ hp₁ ⟨j₂, U₁, U₂⟩ hp₂ heq
       simp only [S, mem_sigma, mem_range, mem_product, mem_powersetCard] at hp₁ hp₂
       rcases hp₁ with ⟨_, ⟨hT₁D, hT₁c⟩, ⟨hT₂E, _⟩⟩
       rcases hp₂ with ⟨_, ⟨hU₁D, hU₁c⟩, ⟨hU₂E, _⟩⟩
-      have hinterD : ∀ {A B : Finset (Fin n)}, A ⊆ D → B ⊆ E → (A ∪ B) ∩ D = A := by
-        intro A B hA hB
-        ext i
-        simp only [mem_inter, mem_union]
-        constructor
-        · rintro ⟨ha | hb, hiD⟩
-          · exact ha
-          · exact absurd hiD (disjoint_left.mp hdisjDE.symm (hB hb))
-        · intro ha
-          exact ⟨Or.inl ha, hA ha⟩
-      have hinterE : ∀ {A B : Finset (Fin n)}, A ⊆ D → B ⊆ E → (A ∪ B) ∩ E = B := by
-        intro A B hA hB
-        ext i
-        simp only [mem_inter, mem_union]
-        constructor
-        · rintro ⟨ha | hb, hiE⟩
-          · exact absurd hiE (disjoint_left.mp hdisjDE (hA ha))
-          · exact hb
-        · intro hb
-          exact ⟨Or.inr hb, hB hb⟩
       have hT₁ : T₁ = U₁ := by
-        calc
-          T₁ = (T₁ ∪ T₂) ∩ D := (hinterD hT₁D hT₂E).symm
-          _ = (U₁ ∪ U₂) ∩ D := by rw [heq]
-          _ = U₁ := hinterD hU₁D hU₂E
+        rw [← hinterD hT₁D hT₂E, heq, hinterD hU₁D hU₂E]
       have hT₂ : T₂ = U₂ := by
-        calc
-          T₂ = (T₁ ∪ T₂) ∩ E := (hinterE hT₁D hT₂E).symm
-          _ = (U₁ ∪ U₂) ∩ E := by rw [heq]
-          _ = U₂ := hinterE hU₁D hU₂E
+        rw [← hinterE hT₁D hT₂E, heq, hinterE hU₁D hU₂E]
       have hj : j₁ = j₂ := by rw [← hT₁c, hT₁, hU₁c]
       subst hj hT₁ hT₂
       rfl
@@ -1549,20 +1436,10 @@ private theorem pow_mul_krawtchoukInt_eq_sum_powersetCard {α : Type u} [Fintype
           rw [← card_union_of_disjoint hdisj, hunion, hTcard]
         refine ⟨by omega, ⟨inter_subset_right, trivial⟩, ⟨inter_subset_right, by omega⟩⟩
       · rw [← inter_union_distrib_left, hunionDE, inter_univ]
-    · intro p hp
-      rcases p with ⟨j, T₁, T₂⟩
+    · rintro ⟨j, T₁, T₂⟩ hp
       simp only [S, mem_sigma, mem_range, mem_product, mem_powersetCard] at hp
       rcases hp with ⟨_, ⟨hT₁D, hT₁c⟩, ⟨hT₂E, _⟩⟩
-      have hinter : (T₁ ∪ T₂) ∩ D = T₁ := by
-        ext i
-        simp only [mem_inter, mem_union]
-        constructor
-        · rintro ⟨ha | hb, hiD⟩
-          · exact ha
-          · exact absurd hiD (disjoint_left.mp hdisjDE.symm (hT₂E hb))
-        · intro ha
-          exact ⟨Or.inl ha, hT₁D ha⟩
-      rw [hinter, hT₁c]
+      rw [hinterD hT₁D hT₂E, hT₁c]
   rw [← hbij]
   simp only [S, sum_sigma, sum_const, card_product, card_powersetCard, hDcard, hEcard,
     nsmul_eq_mul, Nat.cast_mul]
@@ -1931,16 +1808,6 @@ private theorem sum_alternating_choose_mul_choose {s t : ℕ} (hts : t ≤ s) :
   · have hpos : s - t ≠ 0 := by omega
     rw [zero_pow hpos, mul_zero, ite_eq_right hne]
 
-private theorem sum_alternating_succ_choose (w' : ℕ) :
-    ∀ d : ℕ,
-      ∑ j ∈ range (d + 1), (-1 : ℤ) ^ j * ((w' + 1).choose j : ℤ) =
-        (-1 : ℤ) ^ d * (w'.choose d : ℤ)
-  | 0 => by simp
-  | d + 1 => by
-    rw [sum_range_succ, sum_alternating_succ_choose w' d, Nat.choose_succ_succ, Nat.cast_add,
-      pow_succ]
-    ring
-
 private theorem mds_pascal_telescope (q : ℤ) (w' : ℕ) :
     ∀ d : ℕ,
       ∑ j ∈ range (d + 1), (-1 : ℤ) ^ j * ((w' + 1).choose j : ℤ) * (q ^ (d + 1 - j) - 1) =
@@ -1972,7 +1839,7 @@ private theorem mds_pascal_telescope (q : ℤ) (w' : ℕ) :
         ring
       rw [hhead, sum_add_distrib]
       ring
-    rw [hlhs_rec, ih, sum_alternating_succ_choose w' (d + 1)]
+    rw [hlhs_rec, ih, Int.alternating_sum_range_choose_eq_choose]
     rw [sum_range_succ (fun j => (-1 : ℤ) ^ j * (w'.choose j : ℤ) * q ^ (d + 1 - j)) (d + 1)]
     simp only [tsub_self, pow_zero, mul_one, mul_add]
     have hrhs_scale :
@@ -1986,6 +1853,126 @@ private theorem mds_pascal_telescope (q : ℤ) (w' : ℕ) :
       ring
     rw [hrhs_scale]
     ring
+
+/-- Pless binomial moments specialized to an `[n, k]` MDS code. -/
+private theorem mds_binomial_moment {F : Type u} [Field F] [Fintype F] [DecidableEq F] {n r : ℕ}
+    (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)] (hmds : IsMDSCode C)
+    (hrk : r < Module.finrank F C) :
+    ∑ s ∈ range (Module.finrank F C), (weightCount C (n - s) : ℤ) * (s.choose r : ℤ) =
+      ((Fintype.card F : ℤ) ^ (Module.finrank F C - r) - 1) * (n.choose r : ℤ) := by
+  classical
+  set k := Module.finrank F C
+  set q := Fintype.card F
+  have hdim := (finrank_add_finrank_orthoDualCode_and_bidual C).left
+  have hmds_dual : IsMDSCode (orthoDualCode C) := (isMDSCode_orthoDualCode_iff C).mpr hmds
+  have hpless := pless_binomial_moment (by omega : r ≤ n) C
+  have hrhs_dual :
+      ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) =
+        n.choose r := by
+    rw [sum_range_succ']
+    have htail :
+        ∑ j ∈ range r,
+            weightCount (orthoDualCode C) (j + 1) * (n - (j + 1)).choose (r - (j + 1)) = 0 :=
+      sum_eq_zero fun j hj => by
+        have := mem_range.mp hj
+        rw [weightCount_eq_zero_of_isMDSCode (orthoDualCode C) hmds_dual (by omega)
+          (Or.inl (by omega)), zero_mul]
+    rw [htail, zero_add, weightCount_zero]
+    simp
+  have hlhs_split :
+      ∑ u ∈ range (n + 1), weightCount C u * (n - u).choose r =
+        n.choose r + ∑ s ∈ range k, weightCount C (n - s) * s.choose r := by
+    rw [sum_range_succ']
+    simp only [Nat.sub_zero, weightCount_zero, one_mul]
+    rw [add_comm]
+    congr 1
+    have hsplit : range n = range (n - k) ∪ Ico (n - k) n := by
+      ext u
+      simp only [mem_range, mem_union, mem_Ico]
+      omega
+    have hdisj : Disjoint (range (n - k)) (Ico (n - k) n) := disjoint_left.mpr fun u h1 h2 => by
+      have h1' := mem_range.mp h1
+      have h2' := (mem_Ico.mp h2).1
+      omega
+    rw [hsplit, sum_union hdisj,
+      sum_eq_zero fun u hu => by
+        have := mem_range.mp hu
+        rw [weightCount_eq_zero_of_isMDSCode C hmds (by omega) (Or.inl (by omega)), zero_mul],
+      zero_add]
+    refine sum_bij (fun u _ => n - (u + 1))
+      (fun u hu => mem_range.mpr (by
+        have := mem_Ico.mp hu
+        omega))
+      (fun u₁ hu₁ u₂ hu₂ heq => by
+        have := mem_Ico.mp hu₁
+        have := mem_Ico.mp hu₂
+        omega)
+      (fun s hs => ⟨n - 1 - s, mem_Ico.mpr ⟨by
+          have := mem_range.mp hs
+          omega,
+        by
+          have := mem_range.mp hs
+          omega⟩, by
+        have := mem_range.mp hs
+        omega⟩)
+      fun u hu => by
+        have := mem_Ico.mp hu
+        rw [show n - (n - (u + 1)) = u + 1 by omega]
+  rw [hrhs_dual, hlhs_split, show q ^ k = q ^ r * q ^ (k - r) by
+    rw [← pow_add, Nat.add_sub_of_le (by omega)], mul_assoc] at hpless
+  have hint :
+      ((n.choose r + ∑ s ∈ range k, weightCount C (n - s) * s.choose r : ℕ) : ℤ) =
+        ((q ^ (k - r) * n.choose r : ℕ) : ℤ) :=
+    congrArg Nat.cast (Nat.mul_left_cancel (pow_pos Fintype.card_pos r) hpless)
+  simp only [Nat.cast_add, Nat.cast_sum, Nat.cast_mul, Nat.cast_pow] at hint
+  linarith
+
+/-- Finite binomial inversion over `range k`: recovers `B t` from its binomial moments
+`∑ s < k, B s * s.choose r` for `t ≤ r < k`. -/
+private theorem binomial_inversion_range {k t : ℕ} (htk : t < k) (B M : ℕ → ℤ)
+    (hmoment : ∀ r ∈ range k, ∑ s ∈ range k, B s * (s.choose r : ℤ) = M r) :
+    B t = ∑ r ∈ Icc t (k - 1), (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * M r := by
+  have h1 :
+      ∑ r ∈ Icc t (k - 1),
+          (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * (∑ s ∈ range k, B s * (s.choose r : ℤ)) =
+        ∑ r ∈ Icc t (k - 1), (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * M r :=
+    sum_congr rfl fun r hr => by
+      have hr' := (mem_Icc.mp hr).2
+      rw [hmoment r (mem_range.mpr (by omega))]
+  rw [← h1]
+  simp_rw [mul_sum]
+  rw [sum_comm]
+  have hs_eval :
+      ∑ s ∈ range k,
+          ∑ r ∈ Icc t (k - 1), (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * (B s * (s.choose r : ℤ)) =
+        ∑ s ∈ range k, if s = t then B s else 0 := by
+    refine sum_congr rfl fun s hs => ?_
+    have hsk : s ≤ k - 1 := by
+      have := mem_range.mp hs
+      omega
+    by_cases hts : t ≤ s
+    · rw [← sum_subset (Icc_subset_Icc_right hsk) fun r hr hnot => by
+          have := mem_Icc.mp hr
+          have hrs : s < r := by
+            by_contra hle
+            exact hnot (mem_Icc.mpr ⟨this.1, Nat.not_lt.mp hle⟩)
+          rw [Nat.choose_eq_zero_of_lt hrs, Nat.cast_zero, mul_zero, mul_zero]]
+      have hpull :
+          ∑ r ∈ Icc t s, (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * (B s * (s.choose r : ℤ)) =
+            B s * ∑ r ∈ Icc t s, (-1 : ℤ) ^ (r - t) * (s.choose r : ℤ) * (r.choose t : ℤ) := by
+        rw [mul_sum]
+        exact sum_congr rfl fun _ _ => by ring
+      rw [hpull, sum_alternating_choose_mul_choose hts]
+      rcases eq_or_ne s t with rfl | hne
+      · simp
+      · simp [hne]
+    · have hlt : s < t := Nat.lt_of_not_ge hts
+      rw [ite_eq_right (ne_of_lt hlt)]
+      exact sum_eq_zero fun r hr => by
+        rw [Nat.choose_eq_zero_of_lt (lt_of_lt_of_le hlt (mem_Icc.mp hr).1),
+          Nat.cast_zero, mul_zero, mul_zero]
+  rw [hs_eval]
+  simp [htk]
 
 /-- Exact closed-form weight distribution of every `[n, k, n - k + 1]_q` MDS code
 [MacWilliamsSloane1977]. -/
@@ -2010,169 +1997,15 @@ theorem weightCount_of_isMDSCode {F : Type u} [Field F] [Fintype F] [DecidableEq
       rcases hw_out with ⟨hw_gt, hw_le_n⟩
       set k := Module.finrank F C
       set q := Fintype.card F
-      have hq : 0 < q := Fintype.card_pos
       have hdim := (finrank_add_finrank_orthoDualCode_and_bidual C).left
-      have hkn : k ≤ n := by omega
-      have hk_pos : 1 ≤ k := by omega
-      have hw_pos : 1 ≤ w := by omega
-      have hmds_dual : IsMDSCode (orthoDualCode C) :=
-        (isMDSCode_orthoDualCode_iff C).mpr hmds
-      let B : ℕ → ℤ := fun s => (weightCount C (n - s) : ℤ)
-      have hmoment : ∀ r ∈ range k,
-          ∑ s ∈ range k, B s * (s.choose r : ℤ) =
-            ((q : ℤ) ^ (k - r) - 1) * (n.choose r : ℤ) := by
-        intro r hr_mem
-        have hrk : r < k := mem_range.mp hr_mem
-        have hrn : r ≤ n := by omega
-        have hpless := pless_binomial_moment hrn C
-        have hrhs_dual :
-            ∑ j ∈ range (r + 1), weightCount (orthoDualCode C) j * (n - j).choose (r - j) =
-              n.choose r := by
-          rw [sum_range_succ']
-          have htail :
-              ∑ j ∈ range r,
-                  weightCount (orthoDualCode C) (j + 1) *
-                    (n - (j + 1)).choose (r - (j + 1)) = 0 := by
-            refine sum_eq_zero fun j hj => ?_
-            have hjr : j < r := mem_range.mp hj
-            have hout_dual : j + 1 ≤ n - Module.finrank F (orthoDualCode C) ∨ n < j + 1 :=
-              Or.inl (by omega)
-            rw [weightCount_eq_zero_of_isMDSCode (orthoDualCode C) hmds_dual (by omega) hout_dual,
-              zero_mul]
-          rw [htail, zero_add, weightCount_zero]
-          simp
-        rw [hrhs_dual] at hpless
-        have hlhs_split :
-            ∑ u ∈ range (n + 1), weightCount C u * (n - u).choose r =
-              n.choose r + ∑ s ∈ range k, weightCount C (n - s) * s.choose r := by
-          rw [sum_range_succ']
-          simp only [Nat.sub_zero, weightCount_zero, one_mul]
-          rw [add_comm]
-          congr 1
-          have hsplit : range n = range (n - k) ∪ Ico (n - k) n := by
-            ext u
-            simp only [mem_range, mem_union, mem_Ico]
-            omega
-          have hdisj : Disjoint (range (n - k)) (Ico (n - k) n) := by
-            rw [disjoint_left]
-            intro u hu1 hu2
-            have h1 := mem_range.mp hu1
-            obtain ⟨h2, _⟩ := mem_Ico.mp hu2
-            omega
-          rw [hsplit, sum_union hdisj]
-          have hzero :
-              ∑ u ∈ range (n - k), weightCount C (u + 1) * (n - (u + 1)).choose r = 0 := by
-            refine sum_eq_zero fun u hu => ?_
-            have hu' := mem_range.mp hu
-            rw [weightCount_eq_zero_of_isMDSCode C hmds (by omega) (Or.inl (by omega)), zero_mul]
-          rw [hzero, zero_add]
-          refine sum_bij (fun u _ => n - (u + 1)) ?_ ?_ ?_ ?_
-          · intro u hu
-            obtain ⟨hu1, hu2⟩ := mem_Ico.mp hu
-            exact mem_range.mpr (by omega)
-          · intro u₁ hu₁ u₂ hu₂ heq
-            obtain ⟨_, hu₁n⟩ := mem_Ico.mp hu₁
-            obtain ⟨_, hu₂n⟩ := mem_Ico.mp hu₂
-            omega
-          · intro s hs
-            have hsk := mem_range.mp hs
-            exact ⟨n - 1 - s, mem_Ico.mpr ⟨by omega, by omega⟩, by omega⟩
-          · intro u hu
-            obtain ⟨_, hun⟩ := mem_Ico.mp hu
-            have hsub : n - (n - (u + 1)) = u + 1 := by omega
-            rw [hsub]
-        rw [hlhs_split] at hpless
-        have hqk : q ^ k = q ^ r * q ^ (k - r) := by
-          rw [← pow_add]
-          congr 1
-          omega
-        rw [hqk, mul_assoc] at hpless
-        have hcancel := Nat.mul_left_cancel (pow_pos hq r) hpless
-        have hint :
-            ((n.choose r + ∑ s ∈ range k, weightCount C (n - s) * s.choose r : ℕ) : ℤ) =
-              ((q ^ (k - r) * n.choose r : ℕ) : ℤ) :=
-          congrArg Nat.cast hcancel
-        simp only [Nat.cast_add, Nat.cast_sum, Nat.cast_mul, Nat.cast_pow] at hint
-        change (n.choose r : ℤ) + ∑ s ∈ range k, B s * (s.choose r : ℤ) =
-          (q : ℤ) ^ (k - r) * (n.choose r : ℤ) at hint
-        linarith
       set t := n - w
       have htk : t < k := by omega
-      have hBt : B t = (weightCount C w : ℤ) := by
-        simp only [B]
-        have hnw : n - t = w := by omega
-        rw [hnw]
-      have hinv :
-          B t =
-            ∑ r ∈ Icc t (k - 1),
-              (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) *
-                (((q : ℤ) ^ (k - r) - 1) * (n.choose r : ℤ)) := by
-        have h1 :
-            ∑ r ∈ Icc t (k - 1),
-                (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * (∑ s ∈ range k, B s * (s.choose r : ℤ)) =
-              ∑ r ∈ Icc t (k - 1),
-                (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) *
-                  (((q : ℤ) ^ (k - r) - 1) * (n.choose r : ℤ)) := by
-          refine sum_congr rfl fun r hr => ?_
-          obtain ⟨_, hrk1⟩ := mem_Icc.mp hr
-          rw [hmoment r (mem_range.mpr (by omega))]
-        rw [← h1]
-        simp_rw [mul_sum]
-        rw [sum_comm]
-        have hs_eval :
-            ∑ s ∈ range k,
-                ∑ r ∈ Icc t (k - 1),
-                  (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * (B s * (s.choose r : ℤ)) =
-              ∑ s ∈ range k, if s = t then B s else 0 := by
-          refine sum_congr rfl fun s hs => ?_
-          have hsk : s ≤ k - 1 := by
-            have hs_lt := mem_range.mp hs
-            omega
-          by_cases hts : t ≤ s
-          · have hsplit : Icc t (k - 1) = Icc t s ∪ Ico (s + 1) (k - 1 + 1) := by
-              ext r
-              simp only [mem_Icc, mem_union, mem_Ico]
-              omega
-            have hdisj : Disjoint (Icc t s) (Ico (s + 1) (k - 1 + 1)) := by
-              rw [disjoint_left]
-              intro r hr1 hr2
-              obtain ⟨_, h1⟩ := mem_Icc.mp hr1
-              obtain ⟨h2, _⟩ := mem_Ico.mp hr2
-              omega
-            rw [hsplit, sum_union hdisj]
-            have htail :
-                ∑ r ∈ Ico (s + 1) (k - 1 + 1),
-                  (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * (B s * (s.choose r : ℤ)) = 0 := by
-              refine sum_eq_zero fun r hr => ?_
-              obtain ⟨hrs, _⟩ := mem_Ico.mp hr
-              rw [Nat.choose_eq_zero_of_lt hrs, Nat.cast_zero, mul_zero, mul_zero]
-            rw [htail, add_zero]
-            have hpull :
-                ∑ r ∈ Icc t s,
-                    (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) * (B s * (s.choose r : ℤ)) =
-                  B s *
-                    ∑ r ∈ Icc t s,
-                      (-1 : ℤ) ^ (r - t) * (s.choose r : ℤ) * (r.choose t : ℤ) := by
-              rw [mul_sum]
-              refine sum_congr rfl fun r _ => ?_
-              ring
-            rw [hpull, sum_alternating_choose_mul_choose hts]
-            rcases eq_or_ne s t with rfl | hne
-            · simp
-            · simp [ite_eq_right hne]
-          · have hlt : s < t := Nat.lt_of_not_ge hts
-            have hne : s ≠ t := ne_of_lt hlt
-            rw [ite_eq_right hne]
-            refine sum_eq_zero fun r hr => ?_
-            obtain ⟨hrt, _⟩ := mem_Icc.mp hr
-            have hsr : s < r := lt_of_lt_of_le hlt hrt
-            rw [Nat.choose_eq_zero_of_lt hsr, Nat.cast_zero, mul_zero, mul_zero]
-        rw [hs_eval]
-        simp [htk]
-      rw [← hBt, hinv]
+      have hBt : (weightCount C (n - t) : ℤ) = (weightCount C w : ℤ) := by
+        rw [show n - t = w by omega]
+      rw [← hBt, binomial_inversion_range htk (fun s => (weightCount C (n - s) : ℤ))
+        (fun r => ((q : ℤ) ^ (k - r) - 1) * (n.choose r : ℤ))
+        (fun r hr => mds_binomial_moment C hmds (mem_range.mp hr))]
       set m := w - (n - k)
-      have hm_pos : 1 ≤ m := by omega
-      have hm_eq : k - t = m := by omega
       have hreindex :
           ∑ r ∈ Icc t (k - 1),
               (-1 : ℤ) ^ (r - t) * (r.choose t : ℤ) *
@@ -2181,40 +2014,29 @@ theorem weightCount_of_isMDSCode {F : Type u} [Field F] [Fintype F] [DecidableEq
               ∑ j ∈ range m, (-1 : ℤ) ^ j * (w.choose j : ℤ) * ((q : ℤ) ^ (m - j) - 1) := by
         rw [mul_sum]
         symm
-        refine sum_bij (fun j _ => t + j) ?_ ?_ ?_ ?_
-        · intro j hj
-          have hjm := mem_range.mp hj
-          exact mem_Icc.mpr ⟨by omega, by omega⟩
-        · intro j₁ _ j₂ _ heq
-          omega
-        · intro r hr
-          obtain ⟨hrt, hrk1⟩ := mem_Icc.mp hr
-          exact ⟨r - t, mem_range.mpr (by omega), by omega⟩
-        · intro j hj
-          have hjm := mem_range.mp hj
-          have hrt : t ≤ t + j := by omega
-          have hrn : t + j ≤ n := by omega
-          have hsub : t + j - t = j := by omega
-          have hnw : n - t = w := by omega
-          have hcm := choose_mul_choose_eq hrn hrt
-          rw [hsub, hnw, Nat.choose_symm hw_le_n] at hcm
-          have hcm_int :
-              ((n.choose (t + j) : ℤ) * ((t + j).choose t : ℤ)) =
-                (n.choose w : ℤ) * (w.choose j : ℤ) := by exact_mod_cast hcm
-          have hkr : k - (t + j) = m - j := by omega
-          rw [hsub, hkr]
-          calc
-            (n.choose w : ℤ) * ((-1 : ℤ) ^ j * (w.choose j : ℤ) * ((q : ℤ) ^ (m - j) - 1))
-              = (-1 : ℤ) ^ j * ((n.choose w : ℤ) * (w.choose j : ℤ)) *
-                  ((q : ℤ) ^ (m - j) - 1) := by ring
-            _ = (-1 : ℤ) ^ j * ((n.choose (t + j) : ℤ) * ((t + j).choose t : ℤ)) *
-                  ((q : ℤ) ^ (m - j) - 1) := by rw [← hcm_int]
-            _ = (-1 : ℤ) ^ j * ((t + j).choose t : ℤ) *
-                  (((q : ℤ) ^ (m - j) - 1) * (n.choose (t + j) : ℤ)) := by ring
+        refine sum_bij (fun j _ => t + j)
+          (fun j hj => mem_Icc.mpr ⟨by omega, by have := mem_range.mp hj; omega⟩)
+          (fun _ _ _ _ heq => by omega)
+          (fun r hr => ⟨r - t, mem_range.mpr (by have := mem_Icc.mp hr; omega),
+            by have := mem_Icc.mp hr; omega⟩)
+          fun j hj => ?_
+        have hjm := mem_range.mp hj
+        have hcm := choose_mul_choose_eq (by omega : t + j ≤ n) (by omega : t ≤ t + j)
+        rw [show t + j - t = j by omega, show n - t = w by omega, Nat.choose_symm hw_le_n] at hcm
+        have hcm_int : ((n.choose (t + j) : ℤ) * ((t + j).choose t : ℤ)) =
+            (n.choose w : ℤ) * (w.choose j : ℤ) := by exact_mod_cast hcm
+        rw [show t + j - t = j by omega, show k - (t + j) = m - j by omega]
+        calc (n.choose w : ℤ) * ((-1 : ℤ) ^ j * (w.choose j : ℤ) * ((q : ℤ) ^ (m - j) - 1))
+            = (-1 : ℤ) ^ j * ((n.choose w : ℤ) * (w.choose j : ℤ)) * ((q : ℤ) ^ (m - j) - 1) := by
+              ring
+          _ = (-1 : ℤ) ^ j * ((n.choose (t + j) : ℤ) * ((t + j).choose t : ℤ)) *
+                ((q : ℤ) ^ (m - j) - 1) := by rw [← hcm_int]
+          _ = (-1 : ℤ) ^ j * ((t + j).choose t : ℤ) *
+                (((q : ℤ) ^ (m - j) - 1) * (n.choose (t + j) : ℤ)) := by ring
       rw [hreindex]
       set d := m - 1
-      have hd_succ : d + 1 = m := by omega
       set w' := w - 1
+      have hd_succ : d + 1 = m := by omega
       have hw'_succ : w' + 1 = w := by omega
       rw [← hd_succ, ← hw'_succ, mds_pascal_telescope (q : ℤ) w' d]
       simp only [d, w', m, q, mul_assoc]
@@ -3079,6 +2901,248 @@ private theorem coeff_comp_X_pow (p : Polynomial ℤ) {s : ℕ} (hs : 1 ≤ s) (
       · have h1 : ¬ w = s * n := fun h1 => hsw ⟨n, h1⟩
         simp only [hsw, h1, ↓reduceIte, mul_zero]
 
+private theorem coeff_pow_supp_dvd {s : ℕ} {ψ : Polynomial ℤ}
+    (hψ_supp : ∀ w, ψ.coeff w ≠ 0 → s ∣ w) : ∀ k w, (ψ ^ k).coeff w ≠ 0 → s ∣ w
+  | 0, w, hw => by
+    rw [pow_zero, Polynomial.coeff_one] at hw
+    split_ifs at hw with hw0
+    · exact hw0 ▸ dvd_zero s
+    · exact absurd rfl hw
+  | k + 1, w, hw => by
+    rw [pow_succ, Polynomial.coeff_mul] at hw
+    rcases exists_ne_zero_of_sum_ne_zero hw with ⟨x, hx_mem, hx_ne⟩
+    exact (mem_antidiagonal.mp hx_mem) ▸
+      dvd_add (coeff_pow_supp_dvd hψ_supp k x.fst (left_ne_zero_of_mul hx_ne))
+        (hψ_supp x.snd (right_ne_zero_of_mul hx_ne))
+
+private theorem macwPoly_pow_eq (q : ℤ) (d₀ eig : ℕ) {ψ : Polynomial ℤ}
+    (hψ_deg : ∀ w > d₀, ψ.coeff w = 0)
+    (hψ_macw : Polynomial.C (eig : ℤ) * ψ = macwPoly q d₀ ψ) :
+    ∀ m, Polynomial.C ((eig ^ m : ℕ) : ℤ) * ψ ^ m = macwPoly q (d₀ * m) (ψ ^ m)
+  | 0 => by
+    unfold macwPoly
+    simp only [pow_zero, Nat.cast_one, map_one, mul_one, Nat.mul_zero, Nat.zero_add,
+      range_one, sum_singleton, Nat.sub_zero, Polynomial.coeff_one, ↓reduceIte]
+  | k + 1 => by
+    rw [show d₀ * (k + 1) = d₀ * k + d₀ by ring, pow_succ ψ k,
+      macwPoly_mul q (coeff_pow_gt hψ_deg k) hψ_deg, ← macwPoly_pow_eq q d₀ eig hψ_deg hψ_macw k,
+      ← hψ_macw, pow_succ, Nat.cast_mul, map_mul]
+    ring
+
+/-- Factoring `X^s * (1 - X^s)^s` out of a MacWilliams eigenpolynomial `g` with `g(0) = 0` and
+support in `s ℕ`. -/
+private theorem gleason_factor_phi {q : ℤ} {N s c : ℕ} (hs : 1 ≤ s) (hc : 1 ≤ c)
+    {g : Polynomial ℤ} (hg_deg : ∀ w > N, g.coeff w = 0)
+    (hg_supp : ∀ w, g.coeff w ≠ 0 → s ∣ w) (hg_zero : g.coeff 0 = 0)
+    (hg_macw : Polynomial.C (c : ℤ) * g = macwPoly q N g) :
+    ∃ f₀ : Polynomial ℤ, g = (Polynomial.X ^ s * (1 - Polynomial.X ^ s) ^ s) *
+      f₀.comp (Polynomial.X ^ s) := by
+  let h : Polynomial ℤ :=
+    ∑ r ∈ range (N / s + 1), Polynomial.C (g.coeff (s * r)) * Polynomial.X ^ r
+  have hg_eq_comp : g = h.comp (Polynomial.X ^ s) := by
+    ext w
+    rw [coeff_comp_X_pow h hs w]
+    split_ifs with hsw
+    · dsimp [h]
+      rw [poly_coeff_sum]
+      by_cases hle : w ≤ N
+      · rw [sum_eq_single (w / s)]
+        · rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow_self, mul_one, Nat.mul_div_cancel' hsw]
+        · intro j _ hj
+          rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow, ite_eq_right hj.symm, mul_zero]
+        · exact fun hnot =>
+            absurd (mem_range.mpr (Nat.lt_succ_of_le (Nat.div_le_div_right hle))) hnot
+      · rw [hg_deg w (by omega), eq_comm]
+        refine sum_eq_zero fun j _ => ?_
+        rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
+        split_ifs with heq
+        · rw [← heq, Nat.mul_div_cancel' hsw, hg_deg w (by omega), mul_one]
+        · exact mul_zero _
+    · exact by_contra fun hne => hsw (hg_supp w hne)
+  have hdvd_1mX : (1 - Polynomial.X : Polynomial ℤ) ^ s ∣ Polynomial.C (c : ℤ) * g := by
+    rw [hg_macw]
+    unfold macwPoly
+    refine dvd_sum fun w _ => ?_
+    by_cases hw0 : g.coeff w = 0
+    · simp only [hw0, map_zero, zero_mul, dvd_zero]
+    · have hws : s ≤ w := by
+        rcases hg_supp w hw0 with ⟨r, rfl⟩
+        rcases eq_or_ne r 0 with rfl | hr0
+        · simp only [Nat.mul_zero, hg_zero, not_true_eq_false] at hw0
+        · exact le_mul_of_one_le_right (Nat.zero_le s) (Nat.pos_of_ne_zero hr0)
+      rw [show (1 - Polynomial.X : Polynomial ℤ) ^ w =
+          (1 - Polynomial.X) ^ s * (1 - Polynomial.X) ^ (w - s) by
+        rw [← pow_add, Nat.add_sub_of_le hws]]
+      exact ⟨Polynomial.C (g.coeff w) * (1 + Polynomial.C (q - 1) * Polynomial.X) ^ (N - w) *
+        (1 - Polynomial.X) ^ (w - s), by ring⟩
+  have hdvd_rat : (Polynomial.X - 1 : Polynomial ℚ) ^ s ∣
+      (h.map (Int.castRingHom ℚ)).comp (Polynomial.X ^ s) := by
+    rcases hdvd_1mX with ⟨u, hu⟩
+    rw [hg_eq_comp] at hu
+    have hmap := congrArg (Polynomial.map (Int.castRingHom ℚ)) hu
+    simp only [Polynomial.map_mul, Polynomial.map_C, Int.coe_castRingHom, Int.cast_natCast,
+      Polynomial.map_comp, Polynomial.map_pow, Polynomial.map_sub, Polynomial.map_one,
+      Polynomial.map_X] at hmap
+    rw [show (1 - Polynomial.X : Polynomial ℚ) ^ s = (-1) ^ s * (Polynomial.X - 1) ^ s by
+      rw [show (1 - Polynomial.X : Polynomial ℚ) = (-1) * (Polynomial.X - 1) by ring,
+        mul_pow]] at hmap
+    have hc_inv : (c : ℚ) ≠ 0 := by positivity
+    refine ⟨Polynomial.C (c : ℚ)⁻¹ * ((-1) ^ s * u.map (Int.castRingHom ℚ)), ?_⟩
+    calc (h.map (Int.castRingHom ℚ)).comp (Polynomial.X ^ s)
+        = Polynomial.C (c : ℚ)⁻¹ * (Polynomial.C (c : ℚ) *
+            (h.map (Int.castRingHom ℚ)).comp (Polynomial.X ^ s)) := by
+          rw [← mul_assoc, ← Polynomial.C_mul, inv_mul_cancel₀ hc_inv, Polynomial.C_1, one_mul]
+      _ = Polynomial.C (c : ℚ)⁻¹ *
+            ((-1) ^ s * (Polynomial.X - 1) ^ s * u.map (Int.castRingHom ℚ)) :=
+          congrArg (Polynomial.C (c : ℚ)⁻¹ * ·) hmap
+      _ = (Polynomial.X - 1) ^ s * (Polynomial.C (c : ℚ)⁻¹ *
+            ((-1) ^ s * u.map (Int.castRingHom ℚ))) := by ring
+  rcases dvd_of_pow_dvd_comp_pow hs h s hdvd_rat with ⟨u₀, hu₀⟩
+  let u : Polynomial ℤ := (-1) ^ s * u₀
+  have hu : h = (1 - Polynomial.X : Polynomial ℤ) ^ s * u := by
+    rw [hu₀, show (Polynomial.X - 1 : Polynomial ℤ) ^ s = (-1) ^ s * (1 - Polynomial.X) ^ s by
+      rw [show (Polynomial.X - 1 : Polynomial ℤ) = (-1) * (1 - Polynomial.X) by ring, mul_pow]]
+    dsimp [u]
+    ring
+  have hu0 : u.IsRoot 0 := by
+    have hh0 : h.eval 0 = 0 := by
+      rw [← Polynomial.coeff_zero_eq_eval_zero]
+      dsimp [h]
+      rw [poly_coeff_sum, sum_eq_single 0]
+      · rw [Nat.mul_zero, hg_zero, Polynomial.C_0, zero_mul, Polynomial.coeff_zero]
+      · intro j _ hj0
+        rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow, ite_eq_right hj0.symm, mul_zero]
+      · exact fun hnot => absurd (mem_range.mpr (Nat.zero_lt_succ _)) hnot
+    rw [Polynomial.IsRoot]
+    simpa only [hu, Polynomial.eval_mul, Polynomial.eval_pow, Polynomial.eval_sub,
+      Polynomial.eval_one, Polynomial.eval_X, sub_zero, one_pow, one_mul] using hh0
+  rcases Polynomial.dvd_iff_isRoot.mpr hu0 with ⟨f₀, hf₀⟩
+  rw [map_zero, sub_zero] at hf₀
+  refine ⟨f₀, ?_⟩
+  rw [hg_eq_comp, hu, hf₀]
+  simp only [Polynomial.mul_comp, Polynomial.pow_comp, Polynomial.sub_comp, Polynomial.one_comp,
+    Polynomial.X_comp]
+  ring
+
+private theorem gleason_phi_natDegree {s : ℕ} (hs : 1 ≤ s) :
+    (Polynomial.X ^ s * (1 - Polynomial.X ^ s) ^ s : Polynomial ℤ) ≠ 0 ∧
+      (Polynomial.X ^ s * (1 - Polynomial.X ^ s) ^ s : Polynomial ℤ).natDegree = s + s * s := by
+  have h1mXs : (1 - Polynomial.X ^ s : Polynomial ℤ) =
+      Polynomial.C (-1) * (Polynomial.X ^ s - Polynomial.C 1) := by simp
+  have hmon :
+      (Polynomial.X ^ s * (Polynomial.X ^ s - Polynomial.C 1) ^ s : Polynomial ℤ).Monic :=
+    (Polynomial.monic_X_pow s).mul ((Polynomial.monic_X_pow_sub_C 1 (by omega)).pow s)
+  have hnd_mon :
+      (Polynomial.X ^ s * (Polynomial.X ^ s - Polynomial.C 1) ^ s : Polynomial ℤ).natDegree =
+        s + s * s := by
+    rw [(Polynomial.monic_X_pow s).natDegree_mul
+      ((Polynomial.monic_X_pow_sub_C 1 (by omega)).pow s), Polynomial.natDegree_X_pow,
+      (Polynomial.monic_X_pow_sub_C 1 (by omega)).natDegree_pow,
+      Polynomial.natDegree_X_pow_sub_C 1, mul_comm]
+  have hφ_eq : (Polynomial.X ^ s * (1 - Polynomial.X ^ s) ^ s : Polynomial ℤ) =
+      Polynomial.C ((-1 : ℤ) ^ s) *
+        (Polynomial.X ^ s * (Polynomial.X ^ s - Polynomial.C 1) ^ s) := by
+    rw [h1mXs, mul_pow, ← map_pow]
+    ring
+  have hc_ne : ((-1 : ℤ) ^ s) ≠ 0 := pow_ne_zero s (by decide)
+  refine ⟨fun hz => ?_, by rw [hφ_eq, Polynomial.natDegree_C_mul hc_ne, hnd_mon]⟩
+  have hc_top := congrArg (fun u => u.coeff (s + s * s)) hz
+  rw [hφ_eq, Polynomial.coeff_C_mul, ← hnd_mon, ← Polynomial.leadingCoeff,
+    hmon.leadingCoeff, mul_one, Polynomial.coeff_zero] at hc_top
+  exact hc_ne hc_top
+
+private theorem macwPoly_two_top_coeff_eq_eval_one {N s : ℕ} (heven_s : Even s)
+    {g : Polynomial ℤ} (hg_deg : ∀ w > N, g.coeff w = 0)
+    (hg_supp : ∀ w, g.coeff w ≠ 0 → s ∣ w) :
+    (macwPoly 2 N g).coeff N = g.eval 1 := by
+  unfold macwPoly
+  rw [poly_coeff_sum]
+  have h21 : (1 + Polynomial.C ((2 : ℤ) - 1) * Polynomial.X : Polynomial ℤ) =
+      Polynomial.X + Polynomial.C 1 := by
+    simp only [show (2 : ℤ) - 1 = 1 by decide, map_one, one_mul]
+    ring
+  have h1m : (1 - Polynomial.X : Polynomial ℤ) =
+      Polynomial.C (-1) * (Polynomial.X - Polynomial.C 1) := by simp
+  have hev : g.eval 1 = ∑ w ∈ range (N + 1), g.coeff w := by
+    conv_lhs => rw [poly_eq_sum_range hg_deg]
+    rw [poly_eval_sum]
+    exact sum_congr rfl fun _ _ => by simp
+  rw [hev]
+  refine sum_congr rfl fun w hw => ?_
+  have hw' : w ≤ N := Nat.lt_succ_iff.mp (mem_range.mp hw)
+  rw [mul_assoc, Polynomial.coeff_C_mul]
+  by_cases hgw : g.coeff w = 0
+  · simp only [hgw, zero_mul]
+  · have hmon1 : ((Polynomial.X + Polynomial.C 1 : Polynomial ℤ) ^ (N - w)).Monic :=
+      (Polynomial.monic_X_add_C 1).pow _
+    have hmon2 : ((Polynomial.X - Polynomial.C 1 : Polynomial ℤ) ^ w).Monic :=
+      (Polynomial.monic_X_sub_C 1).pow _
+    have heven_w : Even w := even_iff_two_dvd.mpr
+      (dvd_trans (even_iff_two_dvd.mp heven_s) (hg_supp w hgw))
+    rw [h21, show (1 - Polynomial.X : Polynomial ℤ) ^ w = (Polynomial.X - Polynomial.C 1) ^ w by
+      rw [h1m, mul_pow, ← map_pow, heven_w.neg_one_pow, map_one, one_mul]]
+    have hprod_nd : (((Polynomial.X + Polynomial.C 1 : Polynomial ℤ) ^ (N - w) *
+        (Polynomial.X - Polynomial.C 1) ^ w)).natDegree = N := by
+      rw [hmon1.natDegree_mul hmon2, (Polynomial.monic_X_add_C 1).natDegree_pow,
+        Polynomial.natDegree_X_add_C, (Polynomial.monic_X_sub_C 1).natDegree_pow,
+        Polynomial.natDegree_X_sub_C, mul_one, mul_one, Nat.sub_add_cancel hw']
+    have hlc : (((Polynomial.X + Polynomial.C 1 : Polynomial ℤ) ^ (N - w) *
+        (Polynomial.X - Polynomial.C 1) ^ w)).coeff N = 1 := by
+      have h := (hmon1.mul hmon2).leadingCoeff
+      rwa [Polynomial.leadingCoeff, hprod_nd] at h
+    rw [hlc, mul_one]
+
+/-- Degree bound on the quotient `f` after factoring out `X^s (1 - X^s)^s` in Gleason's theorem. -/
+private theorem gleason_quotient_deg_bound {q : ℤ} {d₀ r_step s eig m : ℕ} (hs : 1 ≤ s)
+    (heig : 1 ≤ eig) (hm_pos : 1 ≤ m) {g f : Polynomial ℤ} (hf0 : f ≠ 0)
+    (hg_fact : g = Polynomial.X ^ s * (1 - Polynomial.X ^ s) ^ s * f)
+    (hg_deg : ∀ w > d₀ * m, g.coeff w = 0) (hg_supp : ∀ w, g.coeff w ≠ 0 → s ∣ w)
+    (hg_macw : Polynomial.C ((eig ^ m : ℕ) : ℤ) * g = macwPoly q (d₀ * m) g)
+    (h_gap : d₀ * r_step = s + s * s ∨
+      (q = 2 ∧ Even s ∧ s ∣ d₀ ∧ s ≤ d₀ ∧ d₀ * r_step ≤ s + s * s + s)) :
+    d₀ * r_step + f.natDegree ≤ d₀ * m := by
+  have hφ_props := gleason_phi_natDegree hs
+  have hg_nd : g.natDegree = (s + s * s) + f.natDegree := by
+    rw [hg_fact, Polynomial.natDegree_mul hφ_props.left hf0, hφ_props.right]
+  rcases h_gap with hgap_eq | ⟨hq2, heven_s, hsdvd, hs_le_d0, hgap_le⟩
+  · have hg_le := Polynomial.natDegree_le_iff_coeff_eq_zero.mpr hg_deg
+    omega
+  · have hg_eval1 : g.eval 1 = 0 := by
+      rw [hg_fact]
+      simp only [Polynomial.eval_mul, Polynomial.eval_pow, Polynomial.eval_sub,
+        Polynomial.eval_one, Polynomial.eval_X, one_pow, sub_self,
+        zero_pow (by omega : s ≠ 0), mul_zero, zero_mul]
+    have hg_top : g.coeff (d₀ * m) = 0 := by
+      have htop := congrArg (fun u => u.coeff (d₀ * m)) hg_macw
+      rw [hq2, Polynomial.coeff_C_mul,
+        macwPoly_two_top_coeff_eq_eval_one heven_s hg_deg hg_supp, hg_eval1] at htop
+      exact (mul_eq_zero.mp htop).resolve_left (Nat.cast_ne_zero.mpr (pow_ne_zero m (by omega)))
+    have hg_le : g.natDegree ≤ d₀ * m - s :=
+      Polynomial.natDegree_le_iff_coeff_eq_zero.mpr fun w hw => by
+        by_cases hw_lt : w < d₀ * m
+        · by_contra hne
+          rcases hg_supp w hne with ⟨r₁, rfl⟩
+          rcases dvd_mul_of_dvd_left hsdvd m with ⟨r₂, hr₂⟩
+          rw [hr₂] at hw_lt hw
+          have hr_lt : r₁ < r₂ := Nat.lt_of_mul_lt_mul_left hw_lt
+          have hmul : s * (r₁ + 1) ≤ s * r₂ := Nat.mul_le_mul_left s hr_lt
+          have hadd : s * (r₁ + 1) = s * r₁ + s := by ring
+          omega
+        · rcases eq_or_lt_of_le (Nat.not_lt.mp hw_lt) with rfl | hgt
+          · exact hg_top
+          · exact hg_deg w hgt
+    have hsd0m : s ≤ d₀ * m := le_trans hs_le_d0 (Nat.le_mul_of_pos_right d₀ hm_pos)
+    omega
+
+private theorem macwPoly_sub_C_mul (q : ℤ) (N : ℕ) (a : ℤ) (p r : Polynomial ℤ) :
+    macwPoly q N (p - Polynomial.C a * r) =
+      macwPoly q N p - Polynomial.C a * macwPoly q N r := by
+  unfold macwPoly
+  rw [mul_sum, ← sum_sub_distrib]
+  exact sum_congr rfl fun _ _ => by
+    simp only [Polynomial.coeff_sub, Polynomial.coeff_C_mul, map_sub, map_mul]
+    ring
+
 private theorem gleason_exists_unified (q : ℤ) (d₀ r_step s eig : ℕ)
     (hd₀ : 1 ≤ d₀) (hs : 1 ≤ s) (heig : 1 ≤ eig)
     (ψ_poly : Polynomial ℤ)
@@ -3117,373 +3181,117 @@ private theorem gleason_exists_unified (q : ℤ) (d₀ r_step s eig : ℕ)
     · have hm_pos : 1 ≤ m := Nat.pos_of_ne_zero hm_ne
       let φ_poly : Polynomial ℤ := Polynomial.X ^ s * (1 - Polynomial.X ^ s) ^ s
       have hψm_deg : ∀ w > d₀ * m, (ψ_poly ^ m).coeff w = 0 := coeff_pow_gt hψ_deg m
-      have hψm_supp : ∀ k : ℕ, ∀ w, (ψ_poly ^ k).coeff w ≠ 0 → s ∣ w := by
-        intro k
-        induction k with
-        | zero =>
-            intro w hw
-            rw [pow_zero, Polynomial.coeff_one] at hw
-            split_ifs at hw with hw0
-            · exact hw0 ▸ dvd_zero s
-            · exact absurd rfl hw
-        | succ k ihk =>
-            intro w hw
-            rw [pow_succ, Polynomial.coeff_mul] at hw
-            rcases exists_ne_zero_of_sum_ne_zero hw with ⟨x, hx_mem, hx_ne⟩
-            have h1 := ihk x.fst (left_ne_zero_of_mul hx_ne)
-            have h2 := hψ_supp x.snd (right_ne_zero_of_mul hx_ne)
-            exact (mem_antidiagonal.mp hx_mem) ▸ dvd_add h1 h2
-      have hψm_macw :
-          Polynomial.C ((eig ^ m : ℕ) : ℤ) * ψ_poly ^ m = macwPoly q (d₀ * m) (ψ_poly ^ m) := by
-        clear ih p hp_deg hp_supp hp_macw hm_ne hm_pos hψm_deg
-        induction m with
-        | zero =>
-            unfold macwPoly
-            simp only [pow_zero, Nat.cast_one, map_one, mul_one, Nat.mul_zero, Nat.zero_add,
-              range_one, sum_singleton, Nat.sub_zero]
-            have h10 : (1 : Polynomial ℤ).coeff 0 = 1 := by simp
-            rw [h10, map_one]
-        | succ k ihk =>
-            have hmul_d : d₀ * (k + 1) = d₀ * k + d₀ := by ring
-            rw [hmul_d, pow_succ ψ_poly k, macwPoly_mul q (coeff_pow_gt hψ_deg k) hψ_deg, ← ihk,
-              ← hψ_macw]
-            have hc : Polynomial.C ((eig ^ (k + 1) : ℕ) : ℤ) =
-                Polynomial.C ((eig ^ k : ℕ) : ℤ) * Polynomial.C (eig : ℤ) := by
-              rw [← map_mul, pow_succ, Nat.cast_mul]
-            rw [hc]
-            ring
+      have hψm_macw := macwPoly_pow_eq q d₀ eig hψ_deg hψ_macw m
       let g : Polynomial ℤ := p - Polynomial.C (p.coeff 0) * ψ_poly ^ m
-      have hg_deg : ∀ w > d₀ * m, g.coeff w = 0 := by
-        intro w hw
+      have hg_deg (w : ℕ) (hw : w > d₀ * m) : g.coeff w = 0 := by
         simp only [g, Polynomial.coeff_sub, Polynomial.coeff_C_mul, hp_deg w hw,
           hψm_deg w hw, mul_zero, sub_zero]
-      have hg_supp : ∀ w, g.coeff w ≠ 0 → s ∣ w := by
-        intro w hw
+      have hg_supp (w : ℕ) (hw : g.coeff w ≠ 0) : s ∣ w := by
         simp only [g, Polynomial.coeff_sub, Polynomial.coeff_C_mul] at hw
         by_cases hw1 : p.coeff w ≠ 0
         · exact hp_supp w hw1
-        · rw [not_not] at hw1
-          rw [hw1, zero_sub, neg_ne_zero] at hw
-          exact hψm_supp m w (right_ne_zero_of_mul hw)
+        · rw [not_not.mp hw1, zero_sub, neg_ne_zero] at hw
+          exact coeff_pow_supp_dvd hψ_supp m w (right_ne_zero_of_mul hw)
       have hg_zero : g.coeff 0 = 0 := by
         have hψm0 : (ψ_poly ^ m).coeff 0 = 1 := by
           rw [Polynomial.coeff_zero_eq_eval_zero, Polynomial.eval_pow,
             ← Polynomial.coeff_zero_eq_eval_zero, hψ_zero, one_pow]
         simp only [g, Polynomial.coeff_sub, Polynomial.coeff_C_mul, hψm0, mul_one, sub_self]
-      have hg_macw :
-          Polynomial.C ((eig ^ m : ℕ) : ℤ) * g = macwPoly q (d₀ * m) g := by
-        have hlin : macwPoly q (d₀ * m) g =
-            macwPoly q (d₀ * m) p -
-              Polynomial.C (p.coeff 0) * macwPoly q (d₀ * m) (ψ_poly ^ m) := by
-          unfold macwPoly
-          rw [mul_sum, ← sum_sub_distrib]
-          refine sum_congr rfl fun w _ => ?_
-          simp only [g, Polynomial.coeff_sub, Polynomial.coeff_C_mul, map_sub, map_mul]
-          ring
-        rw [hlin, ← hp_macw, ← hψm_macw]
-        dsimp [g]
+      have hg_macw : Polynomial.C ((eig ^ m : ℕ) : ℤ) * g = macwPoly q (d₀ * m) g := by
+        dsimp only [g]
+        rw [macwPoly_sub_C_mul, ← hp_macw, ← hψm_macw]
         ring
-      let h : Polynomial ℤ :=
-        ∑ r ∈ range (d₀ * m / s + 1), Polynomial.C (g.coeff (s * r)) * Polynomial.X ^ r
-      have hg_eq_comp : g = h.comp (Polynomial.X ^ s) := by
-        ext w
-        rw [coeff_comp_X_pow h hs w]
-        split_ifs with hsw
-        · dsimp [h]
-          rw [poly_coeff_sum]
-          by_cases hle : w ≤ d₀ * m
-          · rw [sum_eq_single (w / s)]
-            · rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow_self, mul_one,
-                Nat.mul_div_cancel' hsw]
-            · intro j _ hj
-              rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
-              split_ifs with heq
-              · exact absurd heq.symm hj
-              · exact mul_zero _
-            · intro hnot
-              exact absurd (mem_range.mpr
-                (Nat.lt_succ_of_le (Nat.div_le_div_right hle))) hnot
-          · rw [hg_deg w (by omega), eq_comm]
-            refine sum_eq_zero fun j _ => ?_
-            rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
-            split_ifs with heq
-            · rw [← heq, Nat.mul_div_cancel' hsw, hg_deg w (by omega), mul_one]
-            · exact mul_zero _
-        · exact by_contra fun hne => hsw (hg_supp w hne)
-      have hdvd_1mX : (1 - Polynomial.X : Polynomial ℤ) ^ s ∣
-          Polynomial.C ((eig ^ m : ℕ) : ℤ) * g := by
-        rw [hg_macw]
-        unfold macwPoly
-        refine dvd_sum fun w _ => ?_
-        by_cases hw0 : g.coeff w = 0
-        · simp only [hw0, map_zero, zero_mul, dvd_zero]
-        · have hws : s ≤ w := by
-            rcases hg_supp w hw0 with ⟨r, rfl⟩
-            rcases eq_or_ne r 0 with rfl | hr0
-            · simp only [Nat.mul_zero, hg_zero, not_true_eq_false] at hw0
-            · exact le_mul_of_one_le_right (Nat.zero_le s) (Nat.pos_of_ne_zero hr0)
-          have hpow : (1 - Polynomial.X : Polynomial ℤ) ^ w =
-              (1 - Polynomial.X) ^ s * (1 - Polynomial.X) ^ (w - s) := by
-            rw [← pow_add, Nat.add_sub_of_le hws]
-          rw [hpow]
-          exact ⟨Polynomial.C (g.coeff w) *
-            (1 + Polynomial.C (q - 1) * Polynomial.X) ^ (d₀ * m - w) *
-              (1 - Polynomial.X) ^ (w - s), by ring⟩
-      have hdvd_rat :
-          (Polynomial.X - 1 : Polynomial ℚ) ^ s ∣
-            (h.map (Int.castRingHom ℚ)).comp (Polynomial.X ^ s) := by
-        rcases hdvd_1mX with ⟨u, hu⟩
-        rw [hg_eq_comp] at hu
-        have hmap := congrArg (Polynomial.map (Int.castRingHom ℚ)) hu
-        simp only [Polynomial.map_mul, Polynomial.map_C, Int.coe_castRingHom,
-          Int.cast_natCast, Polynomial.map_comp, Polynomial.map_pow, Polynomial.map_sub,
-          Polynomial.map_one, Polynomial.map_X] at hmap
-        have hsign : (1 - Polynomial.X : Polynomial ℚ) ^ s =
-            (-1) ^ s * (Polynomial.X - 1) ^ s := by
-          have : (1 - Polynomial.X : Polynomial ℚ) = (-1) * (Polynomial.X - 1) := by ring
-          rw [this, mul_pow]
-        rw [hsign] at hmap
-        have hc_inv : (((eig ^ m : ℕ) : ℚ)) ≠ 0 := by positivity
-        refine ⟨Polynomial.C (((eig ^ m : ℕ) : ℚ))⁻¹ *
-          ((-1) ^ s * u.map (Int.castRingHom ℚ)), ?_⟩
-        calc (h.map (Int.castRingHom ℚ)).comp (Polynomial.X ^ s)
-            = Polynomial.C (((eig ^ m : ℕ) : ℚ))⁻¹ *
-                (Polynomial.C (((eig ^ m : ℕ) : ℚ)) *
-                  (h.map (Int.castRingHom ℚ)).comp (Polynomial.X ^ s)) := by
-              rw [← mul_assoc, ← Polynomial.C_mul, inv_mul_cancel₀ hc_inv,
-                Polynomial.C_1, one_mul]
-          _ = Polynomial.C (((eig ^ m : ℕ) : ℚ))⁻¹ *
-                ((-1) ^ s * (Polynomial.X - 1) ^ s * u.map (Int.castRingHom ℚ)) :=
-              congrArg (Polynomial.C (((eig ^ m : ℕ) : ℚ))⁻¹ * ·) hmap
-          _ = (Polynomial.X - 1) ^ s *
-                (Polynomial.C (((eig ^ m : ℕ) : ℚ))⁻¹ *
-                  ((-1) ^ s * u.map (Int.castRingHom ℚ))) := by ring
-      have hdvd_h : (1 - Polynomial.X : Polynomial ℤ) ^ s ∣ h := by
-        rcases dvd_of_pow_dvd_comp_pow hs h s hdvd_rat with ⟨u, hu⟩
-        refine ⟨(-1) ^ s * u, ?_⟩
-        have hsign : (Polynomial.X - 1 : Polynomial ℤ) ^ s =
-            (-1) ^ s * (1 - Polynomial.X) ^ s := by
-          have : (Polynomial.X - 1 : Polynomial ℤ) = (-1) * (1 - Polynomial.X) := by ring
-          rw [this, mul_pow]
-        rw [hu, hsign]
-        ring
-      rcases hdvd_h with ⟨u, hu⟩
-      have hu0 : u.IsRoot 0 := by
-        have hh0 : h.eval 0 = 0 := by
-          rw [← Polynomial.coeff_zero_eq_eval_zero]
-          dsimp [h]
-          rw [poly_coeff_sum, sum_eq_single 0]
-          · rw [Nat.mul_zero, hg_zero, Polynomial.C_0, zero_mul, Polynomial.coeff_zero]
-          · intro j _ hj0
-            rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
-            split_ifs with heq
-            · exact absurd heq.symm hj0
-            · exact mul_zero _
-          · intro hnot
-            exact absurd (mem_range.mpr (Nat.zero_lt_succ _)) hnot
-        rw [hu, Polynomial.eval_mul, Polynomial.eval_pow, Polynomial.eval_sub,
-          Polynomial.eval_one, Polynomial.eval_X, sub_zero, one_pow, one_mul] at hh0
-        exact hh0
-      have hdvd_u : Polynomial.X ∣ u := by
-        have hX0 : (Polynomial.X : Polynomial ℤ) = Polynomial.X - Polynomial.C 0 := by simp
-        rw [hX0]
-        exact Polynomial.dvd_iff_isRoot.mpr hu0
-      rcases hdvd_u with ⟨f₀, rfl⟩
+      obtain ⟨f₀, hg_fact⟩ := gleason_factor_phi hs (Nat.one_le_pow m eig heig) hg_deg hg_supp
+        hg_zero hg_macw
       let f : Polynomial ℤ := f₀.comp (Polynomial.X ^ s)
-      have hg_fact : g = φ_poly * f := by
-        rw [hg_eq_comp, hu]
-        simp only [φ_poly, f, Polynomial.mul_comp, Polynomial.pow_comp, Polynomial.sub_comp,
-          Polynomial.one_comp, Polynomial.X_comp]
-        ring
       by_cases hf0 : f = 0
-      · rw [hf0, mul_zero] at hg_fact
+      · rw [show f₀.comp (Polynomial.X ^ s) = 0 from hf0, mul_zero] at hg_fact
         have hp_eq : p = Polynomial.C (p.coeff 0) * ψ_poly ^ m := sub_eq_zero.mp hg_fact
         refine ⟨⟨MvPolynomial.C (p.coeff 0) * MvPolynomial.X 0 ^ m, ?_⟩, fun _ => hp_eq⟩
         conv_lhs => rw [hp_eq]
         rw [homog_C_mul, homog_pow hψ_deg m]
         simp only [map_mul, map_pow, MvPolynomial.aeval_C, MvPolynomial.aeval_X,
           Matrix.cons_val_zero, MvPolynomial.algebraMap_eq]
-      · have hφ_props : φ_poly ≠ 0 ∧ φ_poly.natDegree = s + s * s := by
-          have h1mXs : (1 - Polynomial.X ^ s : Polynomial ℤ) =
-              Polynomial.C (-1) * (Polynomial.X ^ s - Polynomial.C 1) := by simp
-          have hmon :
-              (Polynomial.X ^ s * (Polynomial.X ^ s - Polynomial.C 1) ^ s : Polynomial ℤ).Monic :=
-            (Polynomial.monic_X_pow s).mul ((Polynomial.monic_X_pow_sub_C 1 (by omega)).pow s)
-          have hnd_mon :
-              (Polynomial.X ^ s *
-                  (Polynomial.X ^ s - Polynomial.C 1) ^ s : Polynomial ℤ).natDegree =
-                s + s * s := by
-            rw [(Polynomial.monic_X_pow s).natDegree_mul
-              ((Polynomial.monic_X_pow_sub_C 1 (by omega)).pow s),
-              Polynomial.natDegree_X_pow,
-              (Polynomial.monic_X_pow_sub_C 1 (by omega)).natDegree_pow,
-              Polynomial.natDegree_X_pow_sub_C 1, mul_comm]
-          have hφ_eq : φ_poly = Polynomial.C ((-1 : ℤ) ^ s) *
-              (Polynomial.X ^ s * (Polynomial.X ^ s - Polynomial.C 1) ^ s) := by
-            dsimp [φ_poly]
-            rw [h1mXs, mul_pow, ← map_pow]
-            ring
-          have hc_ne : ((-1 : ℤ) ^ s) ≠ 0 := pow_ne_zero s (by decide)
-          have hφ_nd : φ_poly.natDegree = s + s * s := by
-            rw [hφ_eq, Polynomial.natDegree_C_mul hc_ne, hnd_mon]
-          have hφ_ne : φ_poly ≠ 0 := by
-            intro hz
-            have hc_top := congrArg (fun u => u.coeff (s + s * s)) hz
-            rw [hφ_eq, Polynomial.coeff_C_mul, ← hnd_mon, ← Polynomial.leadingCoeff,
-              hmon.leadingCoeff, mul_one, Polynomial.coeff_zero] at hc_top
-            exact hc_ne hc_top
-          exact ⟨hφ_ne, hφ_nd⟩
-        have hg_nd : g.natDegree = (s + s * s) + f.natDegree := by
-          rw [hg_fact, Polynomial.natDegree_mul hφ_props.left hf0, hφ_props.right]
-        have hdf_bound : d₀ * r_step + f.natDegree ≤ d₀ * m := by
-          rcases h_gap with hgap_eq | ⟨hq2, heven_s, hsdvd, hs_le_d0, hgap_le⟩
-          · have hg_le : g.natDegree ≤ d₀ * m :=
-              Polynomial.natDegree_le_iff_coeff_eq_zero.mpr hg_deg
-            omega
-          · have hg_eval1 : g.eval 1 = 0 := by
-              rw [hg_fact]
-              dsimp [φ_poly]
-              simp only [Polynomial.eval_mul, Polynomial.eval_pow, Polynomial.eval_sub,
-                Polynomial.eval_one, Polynomial.eval_X, one_pow, sub_self,
-                zero_pow (by omega : s ≠ 0), mul_zero, zero_mul]
-            have hg_top : g.coeff (d₀ * m) = 0 := by
-              have htop_macw := congrArg (fun u => u.coeff (d₀ * m)) hg_macw
-              rw [hq2, Polynomial.coeff_C_mul] at htop_macw
-              have hrhs : (macwPoly 2 (d₀ * m) g).coeff (d₀ * m) = g.eval 1 := by
-                unfold macwPoly
-                rw [poly_coeff_sum]
-                have h21 : (1 + Polynomial.C ((2 : ℤ) - 1) * Polynomial.X : Polynomial ℤ) =
-                    Polynomial.X + Polynomial.C 1 := by simp; ring
-                have h1m : (1 - Polynomial.X : Polynomial ℤ) =
-                    Polynomial.C (-1) * (Polynomial.X - Polynomial.C 1) := by simp
-                have hev : g.eval 1 = ∑ w ∈ range (d₀ * m + 1), g.coeff w := by
-                  conv_lhs => rw [poly_eq_sum_range hg_deg]
-                  rw [poly_eval_sum]
-                  refine sum_congr rfl fun w _ => ?_
-                  simp only [Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_pow,
-                    Polynomial.eval_X, one_pow, mul_one]
-                rw [hev]
-                refine sum_congr rfl fun w hw => ?_
-                have hw' : w ≤ d₀ * m := Nat.lt_succ_iff.mp (mem_range.mp hw)
-                rw [mul_assoc, Polynomial.coeff_C_mul]
-                by_cases hgw : g.coeff w = 0
-                · simp only [hgw, zero_mul]
-                · have hmon1 :
-                      ((Polynomial.X + Polynomial.C 1 : Polynomial ℤ) ^ (d₀ * m - w)).Monic :=
-                    (Polynomial.monic_X_add_C 1).pow _
-                  have hnd1 :
-                      ((Polynomial.X + Polynomial.C 1 : Polynomial ℤ) ^ (d₀ * m - w)).natDegree =
-                        d₀ * m - w := by
-                    rw [(Polynomial.monic_X_add_C 1).natDegree_pow, Polynomial.natDegree_X_add_C,
-                      mul_one]
-                  have hmon2 : ((Polynomial.X - Polynomial.C 1 : Polynomial ℤ) ^ w).Monic :=
-                    (Polynomial.monic_X_sub_C 1).pow _
-                  have hnd2 :
-                      ((Polynomial.X - Polynomial.C 1 : Polynomial ℤ) ^ w).natDegree = w := by
-                    rw [(Polynomial.monic_X_sub_C 1).natDegree_pow, Polynomial.natDegree_X_sub_C,
-                      mul_one]
-                  have heven_w : Even w := even_iff_two_dvd.mpr
-                    (dvd_trans (even_iff_two_dvd.mp heven_s) (hg_supp w hgw))
-                  have hsign : (1 - Polynomial.X : Polynomial ℤ) ^ w =
-                      (Polynomial.X - Polynomial.C 1) ^ w := by
-                    rw [h1m, mul_pow, ← map_pow, heven_w.neg_one_pow, map_one, one_mul]
-                  rw [h21, hsign]
-                  have hprod_mon := hmon1.mul hmon2
-                  have hprod_nd :
-                      (((Polynomial.X + Polynomial.C 1 : Polynomial ℤ) ^ (d₀ * m - w) *
-                        (Polynomial.X - Polynomial.C 1) ^ w)).natDegree = d₀ * m := by
-                    rw [hmon1.natDegree_mul hmon2, hnd1, hnd2, Nat.sub_add_cancel hw']
-                  have hlc :
-                      (((Polynomial.X + Polynomial.C 1 : Polynomial ℤ) ^ (d₀ * m - w) *
-                        (Polynomial.X - Polynomial.C 1) ^ w)).coeff (d₀ * m) = 1 := by
-                    conv_lhs =>
-                      arg 2
-                      rw [← hprod_nd]
-                    exact hprod_mon.leadingCoeff
-                  rw [hlc, mul_one]
-              rw [hrhs, hg_eval1] at htop_macw
-              have heig_ne : (((eig ^ m : ℕ) : ℤ)) ≠ 0 := by positivity
-              exact (mul_eq_zero.mp htop_macw).resolve_left heig_ne
-            have hg_deg_tight : ∀ w > d₀ * m - s, g.coeff w = 0 := by
-              intro w hw
-              by_cases hw_lt : w < d₀ * m
-              · by_contra hne
-                rcases hg_supp w hne with ⟨r₁, rfl⟩
-                rcases dvd_mul_of_dvd_left hsdvd m with ⟨r₂, hr₂⟩
-                rw [hr₂] at hw_lt hw
-                have hr_lt : r₁ < r₂ := Nat.lt_of_mul_lt_mul_left hw_lt
-                have hr_le : s * (r₁ + 1) ≤ s * r₂ := Nat.mul_le_mul_left s hr_lt
-                have hmul_add : s * (r₁ + 1) = s * r₁ + s := by ring
-                omega
-              · rcases eq_or_lt_of_le (Nat.not_lt.mp hw_lt) with rfl | hgt
-                · exact hg_top
-                · exact hg_deg w hgt
-            have hg_le : g.natDegree ≤ d₀ * m - s :=
-              Polynomial.natDegree_le_iff_coeff_eq_zero.mpr hg_deg_tight
-            have hsd0m : s ≤ d₀ * m := le_trans hs_le_d0 (Nat.le_mul_of_pos_right d₀ hm_pos)
-            omega
-        have hr_le_m : r_step ≤ m := by
-          have hle : d₀ * r_step ≤ d₀ * m := by omega
-          exact Nat.le_of_mul_le_mul_left hle hd₀
+      · have hφ_props := gleason_phi_natDegree hs
+        have hdf_bound : d₀ * r_step + f.natDegree ≤ d₀ * m :=
+          gleason_quotient_deg_bound hs heig hm_pos hf0 hg_fact hg_deg hg_supp hg_macw h_gap
+        have hr_le_m : r_step ≤ m := Nat.le_of_mul_le_mul_left (by omega) hd₀
         have hr_pos : 1 ≤ r_step := by nlinarith
-        have hm_sub_lt : m - r_step < m := Nat.sub_lt hm_pos hr_pos
-        have hf_deg : ∀ w > d₀ * (m - r_step), f.coeff w = 0 := by
-          have hf_le : f.natDegree ≤ d₀ * (m - r_step) := by
-            rw [Nat.mul_sub_left_distrib]
-            omega
-          exact Polynomial.natDegree_le_iff_coeff_eq_zero.mp hf_le
-        have hf_supp : ∀ w, f.coeff w ≠ 0 → s ∣ w := by
-          intro w hw
+        have hf_deg : ∀ w > d₀ * (m - r_step), f.coeff w = 0 :=
+          Polynomial.natDegree_le_iff_coeff_eq_zero.mp (by rw [Nat.mul_sub_left_distrib]; omega)
+        have hf_supp (w : ℕ) (hw : f.coeff w ≠ 0) : s ∣ w := by
           rw [coeff_comp_X_pow f₀ hs w] at hw
           split_ifs at hw with hsw
           · exact hsw
           · exact absurd rfl hw
         have hφ_deg' : ∀ w > d₀ * r_step, φ_poly.coeff w = 0 :=
           Polynomial.natDegree_le_iff_coeff_eq_zero.mp (hφ_props.right ▸ hφ_deg)
-        have hf_macw :
-            Polynomial.C ((eig ^ (m - r_step) : ℕ) : ℤ) * f =
-              macwPoly q (d₀ * (m - r_step)) f := by
-          have hdm : d₀ * m = d₀ * r_step + d₀ * (m - r_step) := by
-            rw [← Nat.mul_add, Nat.add_sub_of_le hr_le_m]
+        have hdm : d₀ * m = d₀ * r_step + d₀ * (m - r_step) := by
+          rw [← Nat.mul_add, Nat.add_sub_of_le hr_le_m]
+        have hf_macw : Polynomial.C ((eig ^ (m - r_step) : ℕ) : ℤ) * f =
+            macwPoly q (d₀ * (m - r_step)) f := by
           have hm1 : Polynomial.C ((eig ^ m : ℕ) : ℤ) * (φ_poly * f) =
               macwPoly q (d₀ * r_step + d₀ * (m - r_step)) (φ_poly * f) := by
             rwa [← hdm, ← hg_fact]
-          rw [macwPoly_mul q hφ_deg' hf_deg, ← hφ_macw] at hm1
-          have hc_split : Polynomial.C ((eig ^ m : ℕ) : ℤ) =
+          rw [macwPoly_mul q hφ_deg' hf_deg, ← hφ_macw,
+            show Polynomial.C ((eig ^ m : ℕ) : ℤ) =
               Polynomial.C ((eig ^ r_step : ℕ) : ℤ) *
-                Polynomial.C ((eig ^ (m - r_step) : ℕ) : ℤ) := by
-            rw [← map_mul, ← Nat.cast_mul, ← pow_add, Nat.add_sub_of_le hr_le_m]
-          rw [hc_split] at hm1
-          have hfactor :
-              (Polynomial.C ((eig ^ r_step : ℕ) : ℤ) * φ_poly) *
-                (Polynomial.C ((eig ^ (m - r_step) : ℕ) : ℤ) * f) =
-              (Polynomial.C ((eig ^ r_step : ℕ) : ℤ) * φ_poly) *
-                macwPoly q (d₀ * (m - r_step)) f := by
-            calc (Polynomial.C ((eig ^ r_step : ℕ) : ℤ) * φ_poly) *
+                Polynomial.C ((eig ^ (m - r_step) : ℕ) : ℤ) by
+              rw [← map_mul, ← Nat.cast_mul, ← pow_add, Nat.add_sub_of_le hr_le_m]] at hm1
+          have hne_eig : (Polynomial.C ((eig ^ r_step : ℕ) : ℤ) : Polynomial ℤ) ≠ 0 :=
+            Polynomial.C_ne_zero.mpr (Nat.cast_ne_zero.mpr (pow_ne_zero r_step (by omega)))
+          refine mul_left_cancel₀ (mul_ne_zero hne_eig hφ_props.left) ?_
+          calc Polynomial.C ((eig ^ r_step : ℕ) : ℤ) * φ_poly *
                   (Polynomial.C ((eig ^ (m - r_step) : ℕ) : ℤ) * f)
-                = Polynomial.C ((eig ^ r_step : ℕ) : ℤ) *
-                    Polynomial.C ((eig ^ (m - r_step) : ℕ) : ℤ) * (φ_poly * f) := by ring
-              _ = (Polynomial.C ((eig ^ r_step : ℕ) : ℤ) * φ_poly) *
-                    macwPoly q (d₀ * (m - r_step)) f := hm1
-          have hne_fac : Polynomial.C ((eig ^ r_step : ℕ) : ℤ) * φ_poly ≠ 0 :=
-            mul_ne_zero (Polynomial.C_ne_zero.mpr (by positivity)) hφ_props.left
-          exact mul_left_cancel₀ hne_fac hfactor
-        rcases (ih (m - r_step) hm_sub_lt f hf_deg hf_supp hf_macw).left with ⟨P₀, hP₀⟩
+              = Polynomial.C ((eig ^ r_step : ℕ) : ℤ) *
+                  Polynomial.C ((eig ^ (m - r_step) : ℕ) : ℤ) * (φ_poly * f) := by ring
+            _ = Polynomial.C ((eig ^ r_step : ℕ) : ℤ) * φ_poly *
+                  macwPoly q (d₀ * (m - r_step)) f := hm1
+        rcases (ih (m - r_step) (Nat.sub_lt hm_pos hr_pos) f hf_deg hf_supp hf_macw).left with
+          ⟨P₀, hP₀⟩
         refine ⟨⟨MvPolynomial.C (p.coeff 0) * MvPolynomial.X 0 ^ m +
           MvPolynomial.X 1 * P₀, ?_⟩, fun hlt => absurd hlt (not_lt_of_ge hr_le_m)⟩
-        have hdm : d₀ * m = d₀ * r_step + d₀ * (m - r_step) := by
-          rw [← Nat.mul_add, Nat.add_sub_of_le hr_le_m]
-        have hp_decomp : p = Polynomial.C (p.coeff 0) * ψ_poly ^ m + φ_poly * f := by
-          dsimp [g] at hg_fact
-          exact eq_add_of_sub_eq' hg_fact
-        conv_lhs => rw [hp_decomp]
+        conv_lhs => rw [show p = Polynomial.C (p.coeff 0) * ψ_poly ^ m + φ_poly * f from
+          eq_add_of_sub_eq' hg_fact]
         rw [homog_add, homog_C_mul, homog_pow hψ_deg m]
-        conv_lhs =>
-          rhs
-          rw [hdm, homog_mul hφ_deg' hf_deg, hP₀]
+        conv_lhs => rhs; rw [hdm, homog_mul hφ_deg' hf_deg, hP₀]
         simp only [map_add, map_mul, map_pow, MvPolynomial.aeval_C, MvPolynomial.aeval_X,
           Matrix.cons_val_zero, Matrix.cons_val_one, MvPolynomial.algebraMap_eq]
         rfl
+
+private theorem evST_aeval_expand {d_ψ d_φ s : ℕ} (ψ φ : MvPolynomial (Fin 2) ℤ)
+    (ψ_T g_T : Polynomial ℚ) (Δ : MvPolynomial (Fin 2) ℚ)
+    (hψ_ev : MvPolynomial.aeval (R := ℚ)
+        (![Polynomial.X, Polynomial.C Polynomial.X * Polynomial.X] :
+          Fin 2 → Polynomial (Polynomial ℚ))
+        (MvPolynomial.map (Int.castRingHom ℚ) ψ) =
+      Polynomial.C ψ_T * Polynomial.X ^ d_ψ)
+    (hφ_ev : MvPolynomial.aeval (R := ℚ)
+        (![Polynomial.X, Polynomial.C Polynomial.X * Polynomial.X] :
+          Fin 2 → Polynomial (Polynomial ℚ))
+        (MvPolynomial.map (Int.castRingHom ℚ) φ) =
+      Polynomial.C (Polynomial.X ^ s * g_T) * Polynomial.X ^ d_φ) :
+    MvPolynomial.aeval (R := ℚ)
+        (![Polynomial.X, Polynomial.C Polynomial.X * Polynomial.X] :
+          Fin 2 → Polynomial (Polynomial ℚ))
+        (MvPolynomial.aeval
+          ![MvPolynomial.map (Int.castRingHom ℚ) ψ, MvPolynomial.map (Int.castRingHom ℚ) φ] Δ) =
+      ∑ m ∈ Δ.support,
+        Polynomial.C (Polynomial.C (Δ.coeff m) * ψ_T ^ m 0 *
+          (Polynomial.X ^ s * g_T) ^ m 1) * Polynomial.X ^ (d_ψ * m 0 + d_φ * m 1) := by
+  classical
+  conv_lhs => rw [MvPolynomial.as_sum Δ]; simp only [map_sum]
+  refine sum_congr rfl fun m _ => ?_
+  conv_lhs =>
+    rw [MvPolynomial.monomial_eq, Finsupp.prod_fintype _ _ (fun _ => pow_zero _),
+      Fin.prod_univ_two]
+    simp only [map_mul, map_pow, MvPolynomial.aeval_C, MvPolynomial.aeval_X,
+      Matrix.cons_val_zero, Matrix.cons_val_one, MvPolynomial.algebraMap_eq]
+  have hc_ev : (algebraMap ℚ (Polynomial (Polynomial ℚ))) (Δ.coeff m) =
+      Polynomial.C (Polynomial.C (Δ.coeff m)) := rfl
+  rw [hc_ev, hψ_ev, hφ_ev, pow_add]
+  simp only [map_mul, map_pow, pow_mul]
+  ring
 
 private theorem gleason_aeval_rat_injective (d_ψ d_φ s : ℕ) (hd_ψ : 1 ≤ d_ψ) (hs : 1 ≤ s)
     (ψ φ : MvPolynomial (Fin 2) ℤ)
@@ -3507,47 +3315,20 @@ private theorem gleason_aeval_rat_injective (d_ψ d_φ s : ℕ) (hd_ψ : 1 ≤ d
   intro Q₁ Q₂ hQ
   by_contra hne
   let Δ : MvPolynomial (Fin 2) ℚ := Q₁ - Q₂
-  have hΔ_ne : Δ ≠ 0 := sub_ne_zero.mpr hne
-  have hΔ_aeval :
-      MvPolynomial.aeval
-        ![MvPolynomial.map (Int.castRingHom ℚ) ψ,
-          MvPolynomial.map (Int.castRingHom ℚ) φ] Δ = 0 := by
+  have hΔ_aeval : MvPolynomial.aeval
+      ![MvPolynomial.map (Int.castRingHom ℚ) ψ, MvPolynomial.map (Int.castRingHom ℚ) φ] Δ = 0 := by
     simp only [Δ, map_sub, hQ, sub_self]
   let evST : MvPolynomial (Fin 2) ℚ →ₐ[ℚ] Polynomial (Polynomial ℚ) :=
     MvPolynomial.aeval ![Polynomial.X, Polynomial.C Polynomial.X * Polynomial.X]
   have hev0 : evST (MvPolynomial.aeval
-      ![MvPolynomial.map (Int.castRingHom ℚ) ψ,
-        MvPolynomial.map (Int.castRingHom ℚ) φ] Δ) = 0 := by
+      ![MvPolynomial.map (Int.castRingHom ℚ) ψ, MvPolynomial.map (Int.castRingHom ℚ) φ] Δ) = 0 := by
     rw [hΔ_aeval, map_zero]
-  rcases MvPolynomial.support_nonempty.mpr hΔ_ne with ⟨m₀, hm₀⟩
+  rcases MvPolynomial.support_nonempty.mpr (sub_ne_zero.mpr hne) with ⟨m₀, hm₀⟩
   let D : ℕ := d_ψ * m₀ 0 + d_φ * m₀ 1
   let S_D := Δ.support.filter fun m => d_ψ * m 0 + d_φ * m 1 = D
-  have hm₀_SD : m₀ ∈ S_D := mem_filter.mpr ⟨hm₀, rfl⟩
-  rcases S_D.exists_min_image (fun m => m 1) ⟨m₀, hm₀_SD⟩ with ⟨m_min, hm_min_SD, hm_min_le⟩
-  have hexpand :
-      evST (MvPolynomial.aeval
-        ![MvPolynomial.map (Int.castRingHom ℚ) ψ,
-          MvPolynomial.map (Int.castRingHom ℚ) φ] Δ) =
-      ∑ m ∈ Δ.support,
-        Polynomial.C (Polynomial.C (Δ.coeff m) * ψ_T ^ m 0 *
-          (Polynomial.X ^ s * g_T) ^ m 1) * Polynomial.X ^ (d_ψ * m 0 + d_φ * m 1) := by
-    conv_lhs =>
-      rw [MvPolynomial.as_sum Δ]
-      simp only [map_sum]
-    refine sum_congr rfl fun m _ => ?_
-    conv_lhs =>
-      rw [MvPolynomial.monomial_eq, Finsupp.prod_fintype _ _ (fun _ => pow_zero _),
-        Fin.prod_univ_two]
-      simp only [map_mul, map_pow, MvPolynomial.aeval_C, MvPolynomial.aeval_X,
-        Matrix.cons_val_zero, Matrix.cons_val_one, MvPolynomial.algebraMap_eq]
-    have hc_ev : evST (MvPolynomial.C (Δ.coeff m)) =
-        Polynomial.C (Polynomial.C (Δ.coeff m)) := by
-      simp only [evST, MvPolynomial.aeval_C]
-      rfl
-    rw [hc_ev, hψ_ev, hφ_ev, pow_add]
-    simp only [map_mul, map_pow, pow_mul]
-    ring
-  rw [hexpand] at hev0
+  rcases S_D.exists_min_image (fun m => m 1) ⟨m₀, mem_filter.mpr ⟨hm₀, rfl⟩⟩ with
+    ⟨m_min, hm_min_SD, hm_min_le⟩
+  rw [evST_aeval_expand ψ φ ψ_T g_T Δ hψ_ev hφ_ev] at hev0
   have hcoeffD := congrArg (fun P => P.coeff D) hev0
   rw [Polynomial.coeff_zero, poly_coeff_sum] at hcoeffD
   have hcoeffD' :
@@ -3563,25 +3344,17 @@ private theorem gleason_aeval_rat_injective (d_ψ d_φ s : ℕ) (hd_ψ : 1 ≤ d
     · rw [mul_zero]
   have hcoeff_sb := congrArg (fun p => p.coeff (s * m_min 1)) hcoeffD'
   rw [Polynomial.coeff_zero, poly_coeff_sum, sum_eq_single m_min] at hcoeff_sb
-  · have hterm :
-        (Polynomial.C (Δ.coeff m_min) * ψ_T ^ m_min 0 *
-          (Polynomial.X ^ s * g_T) ^ m_min 1).coeff (s * m_min 1) = Δ.coeff m_min := by
-      have hrew :
-          Polynomial.C (Δ.coeff m_min) * ψ_T ^ m_min 0 * (Polynomial.X ^ s * g_T) ^ m_min 1 =
-            Polynomial.X ^ (s * m_min 1) *
-              (Polynomial.C (Δ.coeff m_min) * (ψ_T ^ m_min 0 * g_T ^ m_min 1)) := by
-        rw [mul_pow, ← pow_mul]
-        ring
-      rw [hrew]
-      conv_lhs =>
-        arg 2
-        rw [← zero_add (s * m_min 1)]
-      rw [Polynomial.coeff_X_pow_mul, Polynomial.coeff_C_mul,
-        Polynomial.coeff_zero_eq_eval_zero, Polynomial.eval_mul, Polynomial.eval_pow,
-        Polynomial.eval_pow, ← Polynomial.coeff_zero_eq_eval_zero,
-        ← Polynomial.coeff_zero_eq_eval_zero, hψ_zero, hg_zero, one_pow, one_pow,
-        mul_one, mul_one]
-    rw [hterm] at hcoeff_sb
+  · have hrew : Polynomial.C (Δ.coeff m_min) * ψ_T ^ m_min 0 * (Polynomial.X ^ s * g_T) ^ m_min 1 =
+        Polynomial.X ^ (s * m_min 1) *
+          (Polynomial.C (Δ.coeff m_min) * (ψ_T ^ m_min 0 * g_T ^ m_min 1)) := by
+      rw [mul_pow, ← pow_mul]
+      ring
+    rw [hrew, Polynomial.coeff_X_pow_mul'] at hcoeff_sb
+    simp only [le_refl, ↓reduceIte, Nat.sub_self, Polynomial.coeff_C_mul] at hcoeff_sb
+    rw [Polynomial.coeff_zero_eq_eval_zero, Polynomial.eval_mul, Polynomial.eval_pow,
+      Polynomial.eval_pow, ← Polynomial.coeff_zero_eq_eval_zero,
+      ← Polynomial.coeff_zero_eq_eval_zero, hψ_zero, hg_zero, one_pow, one_pow,
+      mul_one, mul_one] at hcoeff_sb
     exact (MvPolynomial.mem_support_iff.mp (mem_filter.mp hm_min_SD).left) hcoeff_sb
   · intro m hm_SD hm_ne
     have hle : m_min 1 ≤ m 1 := hm_min_le m hm_SD
@@ -3803,12 +3576,11 @@ private theorem typeII_gleason_step (m : ℕ) (C : Submodule (ZMod 2) (Fin (8 * 
     (∃ P : MvPolynomial (Fin 2) ℤ,
       homWeightEnum C = MvPolynomial.aeval ![gleasonPsi8, gleasonPhi24] P) ∧
     (m < 3 → weightPoly C = Polynomial.C ((weightPoly C).coeff 0) * psi8P ^ m) := by
-  have h2k : 2 * Module.finrank (ZMod 2) C = 8 * m := finrank_selfDual_two_mul C hC.left
-  have hfin : Module.finrank (ZMod 2) C = 4 * m := by omega
+  have hfin : Module.finrank (ZMod 2) C = 4 * m := by
+    have := finrank_selfDual_two_mul C hC.left
+    omega
   have hphi24_hom : homog (8 * 3) (Polynomial.X ^ 4 * (1 - Polynomial.X ^ 4) ^ 4) =
-      gleasonPhi24 := by
-    rw [homog_phi_gen (by decide)]
-    rfl
+      gleasonPhi24 := homog_phi_gen (by decide)
   have hpsi8_macw : Polynomial.C (16 : ℤ) * psi8P = macwPoly 2 8 psi8P := by
     refine macwPoly_of_bivariate 2 16 8 psi8P_deg ?_
     rw [psi8P_hom]
@@ -4141,6 +3913,16 @@ private def extHamming8Gen (r : Fin 4) : Fin 8 → ZMod 2 :=
     if c.val < 4 then (if c.val = r.val then 1 else 0)
     else (if c.val - 4 = r.val then 0 else 1)
 
+private theorem homWeightEnum_eq_of_weightPoly_eq_psi {F : Type*} [CommRing F] [Fintype F]
+    [DecidableEq F] {n : ℕ} (C : Submodule F (Fin n → F)) [DecidablePred (· ∈ C)]
+    {ψ : Polynomial ℤ} {G : MvPolynomial (Fin 2) ℤ}
+    (hwp : weightPoly C = Polynomial.C ((weightPoly C).coeff 0) * ψ ^ 1)
+    (hhom : homog n ψ = G) :
+    homWeightEnum C = G := by
+  rw [coeff_weightPoly_le C (Nat.zero_le n), weightCount_zero, Nat.cast_one, map_one,
+    one_mul, pow_one] at hwp
+  rw [homWeightEnum_eq_homog, hwp, hhom]
+
 /-- `extHamming8` is a Type II code with homogeneous weight enumerator `gleasonPsi8`. -/
 theorem isTypeII_and_weightEnum_extHamming8 [DecidablePred (· ∈ extHamming8)] :
     IsTypeIICode extHamming8 ∧ homWeightEnum extHamming8 = gleasonPsi8 := by
@@ -4181,15 +3963,8 @@ theorem isTypeII_and_weightEnum_extHamming8 [DecidablePred (· ∈ extHamming8)]
     isSelfDual_of_le_and_finrank_ge (by decide) extHamming8 hle
       (finrank_ge_of_surjective extHamming8 proj4 hsurj)
   have hII : IsTypeIICode extHamming8 := ⟨hself, hwt4⟩
-  refine ⟨hII, ?_⟩
-  have hsmall := (typeII_gleason_step 1 extHamming8 hII).right
-  have hwp : weightPoly extHamming8 = psi8P := by
-    have hs := hsmall (by decide)
-    rw [coeff_weightPoly_le extHamming8 (Nat.zero_le 8), weightCount_zero,
-      Nat.cast_one, map_one, one_mul, pow_one] at hs
-    exact hs
-  rw [homWeightEnum_eq_homog, hwp]
-  exact psi8P_hom
+  exact ⟨hII, homWeightEnum_eq_of_weightPoly_eq_psi extHamming8
+    ((typeII_gleason_step 1 extHamming8 hII).right (by decide)) psi8P_hom⟩
 
 /-- `tetracode4` is a self-dual ternary code with homogeneous weight enumerator `gleasonPsi4`. -/
 theorem isSelfDual_and_weightEnum_tetracode4 [DecidablePred (· ∈ tetracode4)] :
@@ -4219,15 +3994,8 @@ theorem isSelfDual_and_weightEnum_tetracode4 [DecidablePred (· ∈ tetracode4)]
   have hself : IsSelfDualCode tetracode4 :=
     isSelfDual_of_le_and_finrank_ge (by decide) tetracode4 hle
       (finrank_ge_of_surjective tetracode4 proj2 hsurj)
-  refine ⟨hself, ?_⟩
-  have hsmall := (typeIII_gleason_step 1 tetracode4 hself).right
-  have hwp : weightPoly tetracode4 = psi4P := by
-    have hs := hsmall (by decide)
-    rw [coeff_weightPoly_le tetracode4 (Nat.zero_le 4), weightCount_zero,
-      Nat.cast_one, map_one, one_mul, pow_one] at hs
-    exact hs
-  rw [homWeightEnum_eq_homog, hwp]
-  exact psi4P_hom
+  exact ⟨hself, homWeightEnum_eq_of_weightPoly_eq_psi tetracode4
+    ((typeIII_gleason_step 1 tetracode4 hself).right (by decide)) psi4P_hom⟩
 
 /-! ### Truncated polynomial Bürmann–Lagrange extremal coefficient lemma -/
 
@@ -4461,6 +4229,213 @@ private theorem coeff_mul_ge_coeff_zero_mul {P Q : Polynomial ℚ}
   have hmem : ((0 : ℕ), i) ∈ antidiagonal i := by simp
   exact Finset.single_le_sum (fun x _ => mul_nonneg (hP x.fst) (hQ x.snd)) hmem
 
+/-- Bürmann–Lagrange vanishing of the degree-`μ` coefficient of
+`derivative (∑_{b ≤ μ} c_b u^b) * h^(μ + 1)` when `u = X * g` and `g * h ≡ 1 (mod X^(μ + 1))`. -/
+private theorem lagrange_lhs_coeff_zero {μ : ℕ} {g h : Polynomial ℚ}
+    (hgh : CongMod (μ + 1) (g * h) 1) (c : ℕ → ℚ) :
+    (Polynomial.derivative (∑ b ∈ range (μ + 1), Polynomial.C (c b) * (Polynomial.X * g) ^ b) *
+      h ^ (μ + 1)).coeff μ = 0 := by
+  rw [Polynomial.derivative_sum, Finset.sum_mul, poly_coeff_sum]
+  refine Finset.sum_eq_zero fun b hb => ?_
+  rcases eq_or_ne b 0 with rfl | hb0
+  · simp
+  · have hb_le : b ≤ μ := Nat.lt_succ_iff.mp (Finset.mem_range.mp hb)
+    set d := μ + 1 - b
+    have hd : 1 ≤ d := by omega
+    have hbd : d + (b - 1) = μ := by omega
+    have hbd1 : (b - 1) + (d + 1) = μ + 1 := by omega
+    rw [Polynomial.derivative_C_mul, derivative_pow_eq]
+    have hu_deriv :
+        Polynomial.derivative (Polynomial.X * g) = g + Polynomial.X * Polynomial.derivative g := by
+      simp only [Polynomial.derivative_mul, Polynomial.derivative_X, one_mul]
+    have hterm :
+        Polynomial.C (c b) * (Polynomial.C (b : ℚ) * (Polynomial.X * g) ^ (b - 1) *
+            Polynomial.derivative (Polynomial.X * g)) * h ^ (μ + 1) =
+          Polynomial.C (c b * (b : ℚ)) *
+            (Polynomial.X ^ (b - 1) * (g * h) ^ (b - 1) *
+              ((g + Polynomial.X * Polynomial.derivative g) * h ^ (d + 1))) := by
+      rw [hu_deriv, ← hbd1, pow_add h (b - 1) (d + 1), Polynomial.C_mul]
+      ring
+    rw [hterm, Polynomial.coeff_C_mul]
+    have hc1 : CongMod (μ + 1) (Polynomial.X ^ (b - 1) * (g * h) ^ (b - 1))
+        (Polynomial.X ^ (b - 1)) := by
+      simpa using congMod_mul (congMod_refl (μ + 1) (Polynomial.X ^ (b - 1)))
+        (congMod_pow hgh (b - 1))
+    have hcong_b := congMod_mul hc1 (lagrange_vanish_step hd hgh)
+    rw [(congMod_iff_coeff (μ + 1) _ _).mp hcong_b μ (by omega), ← hbd,
+      Polynomial.coeff_X_pow_mul, coeff_lagrange_vanish hd h, mul_zero]
+
+/-- Derivative identity modulo `X^(μ + 1)` for `invΨ^m * (S^α * ψ^r)^(μ + 1)`. -/
+private theorem congMod_derivative_pInv_pow {m r α μ e : ℕ} {ψ invΨ S : Polynomial ℚ}
+    (hm : 1 ≤ m) (hψ_inv : CongMod (μ + 2) (ψ * invΨ) 1) (hexp_r : (m + 1) + e = r * (μ + 1)) :
+    CongMod (μ + 1)
+      (Polynomial.derivative (invΨ ^ m) * (S ^ α * ψ ^ r) ^ (μ + 1))
+      (-Polynomial.C (m : ℚ) * (Polynomial.derivative ψ * (ψ ^ e * S ^ (α * (μ + 1))))) := by
+  have hψ_inv_μ : CongMod (μ + 1) (ψ * invΨ) 1 := congMod_mono (by omega) hψ_inv
+  have hinv_deriv :
+      CongMod (μ + 1) (Polynomial.derivative invΨ) (-Polynomial.derivative ψ * invΨ ^ 2) := by
+    have hd := congMod_derivative hψ_inv
+    rw [Polynomial.derivative_one, Polynomial.derivative_mul] at hd
+    have hmul := congMod_mul (congMod_refl (μ + 1) invΨ) hd
+    have hstep1 : CongMod (μ + 1) (invΨ * ψ * Polynomial.derivative invΨ)
+        (-Polynomial.derivative ψ * invΨ ^ 2) :=
+      ⟨hmul.choose, by
+        calc invΨ * ψ * Polynomial.derivative invΨ - (-Polynomial.derivative ψ * invΨ ^ 2)
+            = invΨ * (Polynomial.derivative ψ * invΨ + ψ * Polynomial.derivative invΨ) -
+                invΨ * 0 := by ring
+          _ = Polynomial.X ^ (μ + 1) * hmul.choose := hmul.choose_spec⟩
+    have hstep0 : CongMod (μ + 1) (Polynomial.derivative invΨ)
+        (invΨ * ψ * Polynomial.derivative invΨ) := by
+      have hc : CongMod (μ + 1) 1 (invΨ * ψ) := by rw [mul_comm]; exact congMod_symm hψ_inv_μ
+      simpa using congMod_mul hc (congMod_refl (μ + 1) (Polynomial.derivative invΨ))
+    exact congMod_trans hstep0 hstep1
+  rw [derivative_pow_eq]
+  have hc_deriv := congMod_mul
+    (congMod_mul (congMod_refl (μ + 1) (Polynomial.C (m : ℚ) * invΨ ^ (m - 1))) hinv_deriv)
+    (congMod_refl (μ + 1) ((S ^ α * ψ ^ r) ^ (μ + 1)))
+  have hrewrite :
+      Polynomial.C (m : ℚ) * invΨ ^ (m - 1) * (-Polynomial.derivative ψ * invΨ ^ 2) *
+          (S ^ α * ψ ^ r) ^ (μ + 1) =
+        -Polynomial.C (m : ℚ) * Polynomial.derivative ψ * (ψ * invΨ) ^ (m + 1) *
+          (ψ ^ e * S ^ (α * (μ + 1))) := by
+    have hh_pow : (S ^ α * ψ ^ r) ^ (μ + 1) = S ^ (α * (μ + 1)) * ψ ^ ((m + 1) + e) := by
+      rw [hexp_r, mul_pow, ← pow_mul, ← pow_mul]
+    rw [hh_pow, pow_add ψ (m + 1) e]
+    calc Polynomial.C (m : ℚ) * invΨ ^ (m - 1) * (-Polynomial.derivative ψ * invΨ ^ 2) *
+            (S ^ (α * (μ + 1)) * (ψ ^ (m + 1) * ψ ^ e))
+        = -Polynomial.C (m : ℚ) * Polynomial.derivative ψ *
+            (invΨ ^ (m - 1) * invΨ ^ 2) * ψ ^ (m + 1) * (ψ ^ e * S ^ (α * (μ + 1))) := by ring
+      _ = -Polynomial.C (m : ℚ) * Polynomial.derivative ψ * (ψ * invΨ) ^ (m + 1) *
+            (ψ ^ e * S ^ (α * (μ + 1))) := by
+          rw [← pow_add invΨ (m - 1) 2, show m - 1 + 2 = m + 1 by omega, mul_pow]
+          ring
+  rw [hrewrite] at hc_deriv
+  refine congMod_trans hc_deriv ?_
+  simpa [mul_assoc] using congMod_mul
+    (congMod_mul (congMod_refl (μ + 1) (-Polynomial.C (m : ℚ) * Polynomial.derivative ψ))
+      (congMod_pow hψ_inv_μ (m + 1)))
+    (congMod_refl (μ + 1) (ψ ^ e * S ^ (α * (μ + 1))))
+
+/-- Positivity of the degree-`μ` coefficient of `ψ' * ψ^e * (∑_{i ≤ μ} X^i)^K` for `K ≥ 1`. -/
+private theorem extremal_pos_term_pos {μ e K : ℕ} (hK : 1 ≤ K) {ψ : Polynomial ℚ}
+    (hψ0 : ψ.coeff 0 = 1) (hψ_nonneg : ∀ j, 0 ≤ ψ.coeff j) (hψ1 : 0 < ψ.coeff 1) :
+    0 < (Polynomial.derivative ψ * (ψ ^ e *
+      (∑ i ∈ range (μ + 1), (Polynomial.X : Polynomial ℚ) ^ i) ^ K)).coeff μ := by
+  set S : Polynomial ℚ := ∑ i ∈ range (μ + 1), (Polynomial.X : Polynomial ℚ) ^ i
+  have hS_nonneg (i : ℕ) : 0 ≤ S.coeff i := by
+    simp only [S, poly_coeff_sum]
+    exact Finset.sum_nonneg fun _ _ => by rw [Polynomial.coeff_X_pow]; split_ifs <;> norm_num
+  have hS_coeff (t : ℕ) (ht : t ≤ μ) : S.coeff t = 1 := by
+    simp only [S, poly_coeff_sum]
+    rw [Finset.sum_eq_single t]
+    · simp
+    · intro b _ hbt; rw [Polynomial.coeff_X_pow, ite_eq_right hbt.symm]
+    · exact fun h => absurd (Finset.mem_range.mpr (by omega)) h
+  have hSK_ge_one : ∀ k : ℕ, 1 ≤ k → 1 ≤ (S ^ k).coeff μ := by
+    intro k hk
+    induction k with
+    | zero => omega
+    | succ k ih =>
+      rcases eq_or_ne k 0 with rfl | hk0
+      · simp [hS_coeff μ le_rfl]
+      · rw [pow_succ']
+        have hge := coeff_mul_ge_coeff_zero_mul hS_nonneg (coeff_pow_nonneg hS_nonneg k) μ
+        rw [hS_coeff 0 (Nat.zero_le μ), one_mul] at hge
+        exact le_trans (ih (by omega)) hge
+  have hψe_nonneg : ∀ i, 0 ≤ (ψ ^ e).coeff i := coeff_pow_nonneg hψ_nonneg e
+  have hψe_zero : (ψ ^ e).coeff 0 = 1 := by
+    rw [Polynomial.coeff_zero_eq_eval_zero, Polynomial.eval_pow,
+      ← Polynomial.coeff_zero_eq_eval_zero, hψ0, one_pow]
+  have hprod1_ge : 1 ≤ (ψ ^ e * S ^ K).coeff μ := by
+    have hge := coeff_mul_ge_coeff_zero_mul hψe_nonneg (coeff_pow_nonneg hS_nonneg K) μ
+    rw [hψe_zero, one_mul] at hge
+    exact le_trans (hSK_ge_one K hK) hge
+  have hderiv_nonneg (i : ℕ) : 0 ≤ (Polynomial.derivative ψ).coeff i := by
+    rw [Polynomial.coeff_derivative]
+    exact mul_nonneg (hψ_nonneg (i + 1)) (by positivity)
+  have hge := coeff_mul_ge_coeff_zero_mul hderiv_nonneg
+    (coeff_mul_nonneg hψe_nonneg (coeff_pow_nonneg hS_nonneg K)) μ
+  simp only [Polynomial.coeff_derivative, zero_add, Nat.cast_zero, mul_one] at hge
+  exact lt_of_lt_of_le (mul_pos hψ1 (lt_of_lt_of_le zero_lt_one hprod1_ge)) hge
+
+/-- Truncation congruence modulo `X^(m / r + 2)` relating the Lagrange-inversion expansion `W` to
+`invΨ^m + W_{μ + 1} X^{μ + 1}`. -/
+private theorem extremal_congMod_W {m r α : ℕ} (ψ : Polynomial ℚ) (hψ0 : ψ.coeff 0 = 1)
+    (c : ℕ → ℚ) (hc0 : c 0 = 1)
+    (hvanish : ∀ j ∈ Icc 1 (m / r),
+      (∑ b ∈ range (m / r + 1),
+        Polynomial.C (c b) * ψ ^ (m - r * b) *
+          (Polynomial.X * (1 - Polynomial.X) ^ α) ^ b).coeff j = 0) :
+    let μ := m / r
+    let invΨ := pInv (μ + 2) ψ
+    let u := Polynomial.X * ((1 - Polynomial.X) ^ α * invΨ ^ r)
+    let W := ∑ b ∈ range (μ + 1),
+      Polynomial.C (c b) * ψ ^ (m - r * b) * (Polynomial.X * (1 - Polynomial.X) ^ α) ^ b
+    CongMod (μ + 2) (∑ b ∈ range (μ + 1), Polynomial.C (c b) * u ^ b)
+      (invΨ ^ m + Polynomial.C (W.coeff (μ + 1)) * Polynomial.X ^ (μ + 1)) := by
+  intro μ invΨ u W
+  set N := μ + 2
+  set φ : Polynomial ℚ := Polynomial.X * (1 - Polynomial.X) ^ α
+  have hψ_inv : CongMod N (ψ * invΨ) 1 := congMod_mul_pInv N hψ0
+  have hinv0 : invΨ.coeff 0 = 1 := pInv_coeff_zero (Nat.succ_le_succ (Nat.zero_le (μ + 1))) hψ0
+  have hW_lhs : CongMod N (W * invΨ ^ m) (∑ b ∈ range (μ + 1), Polynomial.C (c b) * u ^ b) := by
+    rw [Finset.sum_mul]
+    refine congMod_sum (range (μ + 1)) fun b hb => ?_
+    have hrb : r * b ≤ m := le_trans
+      (Nat.mul_le_mul_left r (Nat.lt_succ_iff.mp (Finset.mem_range.mp hb))) (Nat.mul_div_le m r)
+    have hterm : Polynomial.C (c b) * ψ ^ (m - r * b) * φ ^ b * invΨ ^ m =
+        Polynomial.C (c b) * (ψ * invΨ) ^ (m - r * b) * u ^ b := by
+      rw [show invΨ ^ m = invΨ ^ (m - r * b) * (invΨ ^ r) ^ b by
+        rw [← pow_mul, ← pow_add, Nat.sub_add_cancel hrb],
+        show u = φ * invΨ ^ r by simp only [u, φ]; ring]
+      ring
+    rw [hterm]
+    simpa [mul_one] using congMod_mul
+      (congMod_mul (congMod_refl N (Polynomial.C (c b))) (congMod_pow hψ_inv (m - r * b)))
+      (congMod_refl N (u ^ b))
+  have hW0 : W.coeff 0 = 1 := by
+    rw [Polynomial.coeff_zero_eq_eval_zero]
+    dsimp only [W]
+    rw [poly_eval_sum, Finset.sum_range_succ']
+    have hφ0 : φ.eval 0 = 0 := by simp [φ]
+    have hψ_ev0 : ψ.eval 0 = 1 := by rw [← Polynomial.coeff_zero_eq_eval_zero, hψ0]
+    have htail :
+        ∑ k ∈ range μ,
+            (Polynomial.C (c (k + 1)) * ψ ^ (m - r * (k + 1)) * φ ^ (k + 1)).eval 0 = 0 :=
+      Finset.sum_eq_zero fun k _ => by
+        simp only [Polynomial.eval_mul, Polynomial.eval_pow, hφ0, zero_pow (Nat.succ_ne_zero k),
+          mul_zero]
+    rw [htail, zero_add]
+    simp [hc0, hψ_ev0]
+  have hW_trunc : CongMod N W (1 + Polynomial.C (W.coeff (μ + 1)) * Polynomial.X ^ (μ + 1)) := by
+    rw [congMod_iff_coeff]
+    intro j hj
+    rw [Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_C_mul, Polynomial.coeff_X_pow]
+    rcases eq_or_ne j 0 with rfl | hj0
+    · simp [hW0]
+    · rcases eq_or_ne j (μ + 1) with rfl | hjμ
+      · simp
+      · simp only [hj0, hjμ, ↓reduceIte, zero_add, mul_zero]
+        exact hvanish j (Finset.mem_Icc.mpr ⟨by omega, by omega⟩)
+  have hX_inv : CongMod N (Polynomial.X ^ (μ + 1) * invΨ ^ m) (Polynomial.X ^ (μ + 1)) := by
+    rw [congMod_iff_coeff]
+    intro j hj
+    rw [Polynomial.coeff_X_pow_mul' (invΨ ^ m) (μ + 1) j, Polynomial.coeff_X_pow]
+    rcases lt_or_ge j (μ + 1) with hj_lt | hj_ge
+    · split_ifs <;> first | rfl | omega
+    · have hj_eq : j = μ + 1 := by omega
+      subst hj_eq
+      simp only [le_refl, ↓reduceIte, Nat.sub_self]
+      rw [Polynomial.coeff_zero_eq_eval_zero, Polynomial.eval_pow,
+        ← Polynomial.coeff_zero_eq_eval_zero, hinv0, one_pow]
+  have hW_rhs : CongMod N (W * invΨ ^ m)
+      (invΨ ^ m + Polynomial.C (W.coeff (μ + 1)) * Polynomial.X ^ (μ + 1)) := by
+    have hmul := congMod_mul hW_trunc (congMod_refl N (invΨ ^ m))
+    rw [add_mul, one_mul, mul_assoc] at hmul
+    exact congMod_trans hmul
+      (congMod_add (congMod_refl N _) (congMod_mul (congMod_refl N _) hX_inv))
+  exact congMod_trans (congMod_symm hW_lhs) hW_rhs
+
 private theorem extremal_coeff_pos {m r α : ℕ} (hm : 1 ≤ m) (hr : 1 ≤ r) (hα : 1 ≤ α)
     (ψ : Polynomial ℚ) (hψ0 : ψ.coeff 0 = 1) (hψ_nonneg : ∀ j, 0 ≤ ψ.coeff j)
     (hψ1 : 0 < ψ.coeff 1) (c : ℕ → ℚ) (hc0 : c 0 = 1)
@@ -4474,164 +4449,31 @@ private theorem extremal_coeff_pos {m r α : ℕ} (hm : 1 ≤ m) (hr : 1 ≤ r) 
   set μ := m / r
   set N := μ + 2
   set φ : Polynomial ℚ := Polynomial.X * (1 - Polynomial.X) ^ α
-  set W : Polynomial ℚ :=
-    ∑ b ∈ range (μ + 1), Polynomial.C (c b) * ψ ^ (m - r * b) * φ ^ b
+  set W : Polynomial ℚ := ∑ b ∈ range (μ + 1), Polynomial.C (c b) * ψ ^ (m - r * b) * φ ^ b
   set invΨ : Polynomial ℚ := pInv N ψ
   set g : Polynomial ℚ := (1 - Polynomial.X) ^ α * invΨ ^ r
   set u : Polynomial ℚ := Polynomial.X * g
   set S : Polynomial ℚ := ∑ i ∈ range (μ + 1), (Polynomial.X : Polynomial ℚ) ^ i
   set h : Polynomial ℚ := S ^ α * ψ ^ r
   have hψ_inv : CongMod N (ψ * invΨ) 1 := congMod_mul_pInv N hψ0
-  have hinv0 : invΨ.coeff 0 = 1 :=
-    pInv_coeff_zero (Nat.succ_le_succ (Nat.zero_le (μ + 1))) hψ0
-  have hu_eq : u = φ * invΨ ^ r := by simp only [u, g, φ]; ring
-  have hW_lhs : CongMod N (W * invΨ ^ m) (∑ b ∈ range (μ + 1), Polynomial.C (c b) * u ^ b) := by
-    have hsum_mul :
-        W * invΨ ^ m =
-          ∑ b ∈ range (μ + 1), Polynomial.C (c b) * ψ ^ (m - r * b) * φ ^ b * invΨ ^ m :=
-      Finset.sum_mul _ _ _
-    rw [hsum_mul]
-    refine congMod_sum (range (μ + 1)) fun b hb => ?_
-    have hrb : r * b ≤ m := by
-      have hb_le : b ≤ m / r := Nat.lt_succ_iff.mp (Finset.mem_range.mp hb)
-      exact le_trans (Nat.mul_le_mul_left r hb_le) (Nat.mul_div_le m r)
-    have hm_split : m - r * b + r * b = m := Nat.sub_add_cancel hrb
-    have hinv_split : invΨ ^ m = invΨ ^ (m - r * b) * (invΨ ^ r) ^ b := by
-      rw [← pow_mul, ← pow_add, hm_split]
-    have hterm :
-        Polynomial.C (c b) * ψ ^ (m - r * b) * φ ^ b * invΨ ^ m =
-          Polynomial.C (c b) * (ψ * invΨ) ^ (m - r * b) * u ^ b := by
-      rw [hinv_split, hu_eq]
-      ring
-    rw [hterm]
-    simpa [mul_one] using
-      congMod_mul
-        (congMod_mul (congMod_refl N (Polynomial.C (c b))) (congMod_pow hψ_inv (m - r * b)))
-        (congMod_refl N (u ^ b))
-  have hW0 : W.coeff 0 = 1 := by
-    rw [Polynomial.coeff_zero_eq_eval_zero]
-    simp only [W]
-    rw [poly_eval_sum, Finset.sum_range_succ']
-    have hφ0 : φ.eval 0 = 0 := by simp [φ]
-    have hψ_ev0 : ψ.eval 0 = 1 := by rw [← Polynomial.coeff_zero_eq_eval_zero, hψ0]
-    have htail :
-        ∑ k ∈ range μ,
-            (Polynomial.C (c (k + 1)) * ψ ^ (m - r * (k + 1)) * φ ^ (k + 1)).eval 0 = 0 := by
-      refine Finset.sum_eq_zero fun k _ => ?_
-      simp [hφ0]
-    rw [htail, zero_add]
-    simp [hc0, hψ_ev0]
-  have hW_trunc : CongMod N W (1 + Polynomial.C (W.coeff (μ + 1)) * Polynomial.X ^ (μ + 1)) := by
-    rw [congMod_iff_coeff]
-    intro j hj
-    rw [Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_C_mul,
-      Polynomial.coeff_X_pow]
-    rcases eq_or_ne j 0 with rfl | hj0
-    · simp [hW0]
-    · rcases eq_or_ne j (μ + 1) with rfl | hjμ
-      · simp
-      · have hj_mem : j ∈ Icc 1 μ := Finset.mem_Icc.mpr ⟨by omega, by omega⟩
-        simp [hj0, hjμ, hvanish j hj_mem]
-  have hinv_pow0 : (invΨ ^ m).coeff 0 = 1 := by
-    rw [Polynomial.coeff_zero_eq_eval_zero, Polynomial.eval_pow,
-      ← Polynomial.coeff_zero_eq_eval_zero, hinv0, one_pow]
-  have hX_inv : CongMod N (Polynomial.X ^ (μ + 1) * invΨ ^ m) (Polynomial.X ^ (μ + 1)) := by
-    rw [congMod_iff_coeff]
-    intro j hj
-    rcases lt_or_ge j (μ + 1) with hj_lt | hj_ge
-    · rw [Polynomial.coeff_X_pow_mul' (invΨ ^ m) (μ + 1) j, Polynomial.coeff_X_pow]
-      split_ifs <;> first | rfl | omega
-    · have hj_eq : j = μ + 1 := by omega
-      subst hj_eq
-      rw [Polynomial.coeff_X_pow_mul' (invΨ ^ m) (μ + 1) (μ + 1)]
-      simp [hinv_pow0]
-  have hW_rhs :
-      CongMod N (W * invΨ ^ m)
-        (invΨ ^ m + Polynomial.C (W.coeff (μ + 1)) * Polynomial.X ^ (μ + 1)) := by
-    have hmul := congMod_mul hW_trunc (congMod_refl N (invΨ ^ m))
-    rw [add_mul, one_mul, mul_assoc] at hmul
-    exact congMod_trans hmul
-      (congMod_add (congMod_refl N _)
-        (congMod_mul (congMod_refl N _) hX_inv))
-  have hmain_N :
-      CongMod N (∑ b ∈ range (μ + 1), Polynomial.C (c b) * u ^ b)
-        (invΨ ^ m + Polynomial.C (W.coeff (μ + 1)) * Polynomial.X ^ (μ + 1)) :=
-    congMod_trans (congMod_symm hW_lhs) hW_rhs
-  have hderiv_eq :
-      CongMod (μ + 1)
-        (Polynomial.derivative (∑ b ∈ range (μ + 1), Polynomial.C (c b) * u ^ b) * h ^ (μ + 1))
-        ((Polynomial.derivative (invΨ ^ m) +
-            Polynomial.derivative (Polynomial.C (W.coeff (μ + 1)) * Polynomial.X ^ (μ + 1))) *
-          h ^ (μ + 1)) := by
-    have hd := congMod_derivative hmain_N
-    rw [Polynomial.derivative_add] at hd
-    exact congMod_mul hd (congMod_refl (μ + 1) (h ^ (μ + 1)))
-  have hS_inv : CongMod (μ + 1) ((1 - Polynomial.X) * S) 1 := by
-    refine ⟨-1, ?_⟩
-    calc (1 - Polynomial.X) * S - 1
-        = -((Polynomial.X - 1) * S) - 1 := by ring
-      _ = -(Polynomial.X ^ (μ + 1) - 1) - 1 := by
-          simp only [S]
-          rw [sub_one_mul_geom_sum]
-      _ = Polynomial.X ^ (μ + 1) * (-1) := by ring
-  have hψ_inv_μ : CongMod (μ + 1) (ψ * invΨ) 1 := congMod_mono (by omega) hψ_inv
+  have hderiv_eq := congMod_mul
+    (by have hd := congMod_derivative (extremal_congMod_W (α := α) ψ hψ0 c hc0 hvanish)
+        rwa [Polynomial.derivative_add] at hd)
+    (congMod_refl (μ + 1) (h ^ (μ + 1)))
+  have hS_inv : CongMod (μ + 1) ((1 - Polynomial.X) * S) 1 := ⟨-1, by
+    calc (1 - Polynomial.X) * S - 1 = -((Polynomial.X - 1) * S) - 1 := by ring
+      _ = -(Polynomial.X ^ (μ + 1) - 1) - 1 := by simp only [S]; rw [sub_one_mul_geom_sum]
+      _ = Polynomial.X ^ (μ + 1) * (-1) := by ring⟩
   have hgh : CongMod (μ + 1) (g * h) 1 := by
-    have hrewrite_gh : g * h = ((1 - Polynomial.X) * S) ^ α * (ψ * invΨ) ^ r := by
-      calc g * h
-          = ((1 - Polynomial.X) ^ α * S ^ α) * (ψ ^ r * invΨ ^ r) := by simp only [g, h]; ring
-        _ = ((1 - Polynomial.X) * S) ^ α * (ψ * invΨ) ^ r := by rw [← mul_pow, ← mul_pow]
-    rw [hrewrite_gh]
-    simpa using congMod_mul (congMod_pow hS_inv α) (congMod_pow hψ_inv_μ r)
-  have hlhs_zero :
-      (Polynomial.derivative (∑ b ∈ range (μ + 1), Polynomial.C (c b) * u ^ b) *
-        h ^ (μ + 1)).coeff μ = 0 := by
-    rw [Polynomial.derivative_sum, Finset.sum_mul, poly_coeff_sum]
-    refine Finset.sum_eq_zero fun b hb => ?_
-    rcases eq_or_ne b 0 with rfl | hb0
-    · simp
-    · have hb_le : b ≤ μ := Nat.lt_succ_iff.mp (Finset.mem_range.mp hb)
-      set d := μ + 1 - b
-      have hd : 1 ≤ d := by omega
-      have hbd : d + (b - 1) = μ := by omega
-      have hbd1 : (b - 1) + (d + 1) = μ + 1 := by omega
-      rw [Polynomial.derivative_C_mul, derivative_pow_eq]
-      have hu_deriv :
-          Polynomial.derivative u = g + Polynomial.X * Polynomial.derivative g := by
-        simp only [u, Polynomial.derivative_mul, Polynomial.derivative_X, one_mul]
-      have hterm_rewrite :
-          Polynomial.C (c b) *
-              (Polynomial.C (b : ℚ) * u ^ (b - 1) * Polynomial.derivative u) * h ^ (μ + 1) =
-            Polynomial.C (c b * (b : ℚ)) *
-              (Polynomial.X ^ (b - 1) * (g * h) ^ (b - 1) *
-                ((g + Polynomial.X * Polynomial.derivative g) * h ^ (d + 1))) := by
-        rw [hu_deriv, ← hbd1, pow_add h (b - 1) (d + 1), Polynomial.C_mul]
-        simp only [u]
-        ring
-      rw [hterm_rewrite, Polynomial.coeff_C_mul]
-      have hcong_b :
-          CongMod (μ + 1)
-            (Polynomial.X ^ (b - 1) * (g * h) ^ (b - 1) *
-              ((g + Polynomial.X * Polynomial.derivative g) * h ^ (d + 1)))
-            (Polynomial.X ^ (b - 1) *
-              (h ^ d - Polynomial.C ((d : ℚ)⁻¹) *
-                (Polynomial.X * Polynomial.derivative (h ^ d)))) := by
-        have hc1 :
-            CongMod (μ + 1) (Polynomial.X ^ (b - 1) * (g * h) ^ (b - 1))
-              (Polynomial.X ^ (b - 1)) := by
-          simpa using
-            congMod_mul (congMod_refl (μ + 1) (Polynomial.X ^ (b - 1)))
-              (congMod_pow hgh (b - 1))
-        exact congMod_mul hc1 (lagrange_vanish_step hd hgh)
-      have hcoeff_eq := (congMod_iff_coeff (μ + 1) _ _).mp hcong_b μ (by omega)
-      rw [hcoeff_eq, ← hbd, Polynomial.coeff_X_pow_mul, coeff_lagrange_vanish hd h, mul_zero]
+    rw [show g * h = ((1 - Polynomial.X) * S) ^ α * (ψ * invΨ) ^ r by
+      simp only [g, h, mul_pow]; ring]
+    simpa using congMod_mul (congMod_pow hS_inv α) (congMod_pow (congMod_mono (by omega) hψ_inv) r)
   have hh0 : (h ^ (μ + 1)).coeff 0 = 1 := by
     have hS0 : S.eval 0 = 1 := by
-      simp only [S]
-      rw [poly_eval_sum, Finset.sum_range_succ']
-      have htail0 : ∑ k ∈ range μ, ((Polynomial.X : Polynomial ℚ) ^ (k + 1)).eval 0 = 0 := by
-        refine Finset.sum_eq_zero fun k _ => ?_
-        simp
-      rw [htail0, zero_add]
+      dsimp only [S]
+      rw [poly_eval_sum, Finset.sum_range_succ',
+        Finset.sum_eq_zero fun k _ => by simp [Polynomial.eval_pow, zero_pow (Nat.succ_ne_zero k)],
+        zero_add]
       simp
     have hψ_ev0 : ψ.eval 0 = 1 := by rw [← Polynomial.coeff_zero_eq_eval_zero, hψ0]
     rw [Polynomial.coeff_zero_eq_eval_zero]
@@ -4639,179 +4481,36 @@ private theorem extremal_coeff_pos {m r α : ℕ} (hm : 1 ≤ m) (hr : 1 ≤ r) 
   have hrhs_second :
       (Polynomial.derivative (Polynomial.C (W.coeff (μ + 1)) * Polynomial.X ^ (μ + 1)) *
         h ^ (μ + 1)).coeff μ = W.coeff (μ + 1) * ((μ : ℚ) + 1) := by
-    rw [Polynomial.derivative_C_mul, derivative_pow_eq, Polynomial.derivative_X]
-    have hexp : μ + 1 - 1 = μ := Nat.add_sub_cancel μ 1
-    rw [hexp, mul_one, ← mul_assoc, ← Polynomial.C_mul]
-    have hcomm :
-        Polynomial.C (W.coeff (μ + 1) * ((μ + 1 : ℕ) : ℚ)) * Polynomial.X ^ μ * h ^ (μ + 1) =
-          Polynomial.X ^ μ *
-            (Polynomial.C (W.coeff (μ + 1) * ((μ + 1 : ℕ) : ℚ)) * h ^ (μ + 1)) := by
-      ring
-    rw [hcomm, Polynomial.coeff_X_pow_mul']
+    rw [Polynomial.derivative_C_mul, derivative_pow_eq, Polynomial.derivative_X,
+      Nat.add_sub_cancel, mul_one, ← mul_assoc, ← Polynomial.C_mul,
+      show Polynomial.C (W.coeff (μ + 1) * ((μ + 1 : ℕ) : ℚ)) * Polynomial.X ^ μ * h ^ (μ + 1) =
+        Polynomial.X ^ μ * (Polynomial.C (W.coeff (μ + 1) * ((μ + 1 : ℕ) : ℚ)) * h ^ (μ + 1)) by
+        ring, Polynomial.coeff_X_pow_mul']
     simp only [le_refl, ↓reduceIte, Nat.sub_self, Polynomial.coeff_C_mul, hh0, mul_one]
     push_cast
     ring
-  have hinv_deriv :
-      CongMod (μ + 1) (Polynomial.derivative invΨ) (-Polynomial.derivative ψ * invΨ ^ 2) := by
-    have hd := congMod_derivative hψ_inv
-    rw [Polynomial.derivative_one, Polynomial.derivative_mul] at hd
-    have hmul := congMod_mul (congMod_refl (μ + 1) invΨ) hd
-    have hstep1 :
-        CongMod (μ + 1)
-          (invΨ * ψ * Polynomial.derivative invΨ)
-          (-Polynomial.derivative ψ * invΨ ^ 2) := by
-      refine ⟨hmul.choose, ?_⟩
-      calc invΨ * ψ * Polynomial.derivative invΨ - (-Polynomial.derivative ψ * invΨ ^ 2)
-          = invΨ * (Polynomial.derivative ψ * invΨ + ψ * Polynomial.derivative invΨ) -
-              invΨ * 0 := by ring
-        _ = Polynomial.X ^ (μ + 1) * hmul.choose := hmul.choose_spec
-    have hstep0 :
-        CongMod (μ + 1) (Polynomial.derivative invΨ) (invΨ * ψ * Polynomial.derivative invΨ) := by
-      have hc : CongMod (μ + 1) 1 (invΨ * ψ) := by
-        rw [mul_comm]
-        exact congMod_symm hψ_inv_μ
-      simpa using congMod_mul hc (congMod_refl (μ + 1) (Polynomial.derivative invΨ))
-    exact congMod_trans hstep0 hstep1
   set e := r - 1 - m % r
   have hm_mod_lt : m % r < r := Nat.mod_lt m hr
   have hm_div_mod : r * μ + m % r = m := Nat.div_add_mod m r
   have hexp_r : (m + 1) + e = r * (μ + 1) := by
-    have he_add : (m % r + 1) + e = r := by dsimp [e]; omega
     have hr_mul : r * (μ + 1) = r * μ + r := by ring
-    calc (m + 1) + e = r * μ + ((m % r + 1) + e) := by omega
-      _ = r * μ + r := by rw [he_add]
-      _ = r * (μ + 1) := hr_mul.symm
-  have hrhs_first_cong :
-      CongMod (μ + 1)
-        (Polynomial.derivative (invΨ ^ m) * h ^ (μ + 1))
-        (-Polynomial.C (m : ℚ) *
-          (Polynomial.derivative ψ * (ψ ^ e * S ^ (α * (μ + 1))))) := by
-    rw [derivative_pow_eq]
-    have hc_deriv :
-        CongMod (μ + 1)
-          (Polynomial.C (m : ℚ) * invΨ ^ (m - 1) * Polynomial.derivative invΨ * h ^ (μ + 1))
-          (Polynomial.C (m : ℚ) * invΨ ^ (m - 1) *
-            (-Polynomial.derivative ψ * invΨ ^ 2) * h ^ (μ + 1)) :=
-      congMod_mul
-        (congMod_mul (congMod_refl _ _) hinv_deriv)
-        (congMod_refl _ _)
-    have hm_sub : (m - 1) + 2 = m + 1 := by omega
-    have hrewrite :
-        Polynomial.C (m : ℚ) * invΨ ^ (m - 1) *
-            (-Polynomial.derivative ψ * invΨ ^ 2) * h ^ (μ + 1) =
-          -Polynomial.C (m : ℚ) * Polynomial.derivative ψ *
-            (ψ * invΨ) ^ (m + 1) * (ψ ^ e * S ^ (α * (μ + 1))) := by
-      have hh_pow : h ^ (μ + 1) = S ^ (α * (μ + 1)) * ψ ^ ((m + 1) + e) := by
-        rw [hexp_r]
-        simp only [h, mul_pow, ← pow_mul]
-      rw [hh_pow, pow_add ψ (m + 1) e]
-      calc Polynomial.C (m : ℚ) * invΨ ^ (m - 1) *
-              (-Polynomial.derivative ψ * invΨ ^ 2) *
-              (S ^ (α * (μ + 1)) * (ψ ^ (m + 1) * ψ ^ e))
-          = -Polynomial.C (m : ℚ) * Polynomial.derivative ψ *
-              (invΨ ^ (m - 1) * invΨ ^ 2) * ψ ^ (m + 1) *
-              (ψ ^ e * S ^ (α * (μ + 1))) := by ring
-        _ = -Polynomial.C (m : ℚ) * Polynomial.derivative ψ *
-              (ψ * invΨ) ^ (m + 1) * (ψ ^ e * S ^ (α * (μ + 1))) := by
-            rw [← pow_add invΨ (m - 1) 2, hm_sub, mul_pow]
-            ring
-    rw [hrewrite] at hc_deriv
-    have hc_cancel :
-        CongMod (μ + 1)
-          (-Polynomial.C (m : ℚ) * Polynomial.derivative ψ *
-            (ψ * invΨ) ^ (m + 1) * (ψ ^ e * S ^ (α * (μ + 1))))
-          (-Polynomial.C (m : ℚ) *
-            (Polynomial.derivative ψ * (ψ ^ e * S ^ (α * (μ + 1))))) := by
-      have h1 :=
-        congMod_mul
-          (congMod_mul (congMod_refl (μ + 1) (-Polynomial.C (m : ℚ) * Polynomial.derivative ψ))
-            (congMod_pow hψ_inv_μ (m + 1)))
-          (congMod_refl (μ + 1) (ψ ^ e * S ^ (α * (μ + 1))))
-      simpa [mul_assoc] using h1
-    exact congMod_trans hc_deriv hc_cancel
-  have hrhs_first :
-      (Polynomial.derivative (invΨ ^ m) * h ^ (μ + 1)).coeff μ =
-        -(m : ℚ) * (Polynomial.derivative ψ * (ψ ^ e * S ^ (α * (μ + 1)))).coeff μ := by
-    have hcoeff := (congMod_iff_coeff (μ + 1) _ _).mp hrhs_first_cong μ (by omega)
-    rw [hcoeff, neg_mul, Polynomial.coeff_neg, Polynomial.coeff_C_mul, neg_mul]
-  have hbalance :
-      W.coeff (μ + 1) * ((μ : ℚ) + 1) =
-        (m : ℚ) * (Polynomial.derivative ψ * (ψ ^ e * S ^ (α * (μ + 1)))).coeff μ := by
+    dsimp [e]
+    omega
+  have hrhs_first : (Polynomial.derivative (invΨ ^ m) * h ^ (μ + 1)).coeff μ =
+      -(m : ℚ) * (Polynomial.derivative ψ * (ψ ^ e * S ^ (α * (μ + 1)))).coeff μ := by
+    rw [(congMod_iff_coeff (μ + 1) _ _).mp
+      (congMod_derivative_pInv_pow hm hψ_inv hexp_r) μ (by omega),
+      neg_mul, Polynomial.coeff_neg, Polynomial.coeff_C_mul, neg_mul]
+  have hbalance : W.coeff (μ + 1) * ((μ : ℚ) + 1) =
+      (m : ℚ) * (Polynomial.derivative ψ * (ψ ^ e * S ^ (α * (μ + 1)))).coeff μ := by
     have hcoeff := (congMod_iff_coeff (μ + 1) _ _).mp hderiv_eq μ (by omega)
-    rw [hlhs_zero, add_mul, Polynomial.coeff_add, hrhs_first, hrhs_second] at hcoeff
+    rw [lagrange_lhs_coeff_zero hgh c, add_mul, Polynomial.coeff_add, hrhs_first,
+      hrhs_second] at hcoeff
     linarith
-  have hS_nonneg : ∀ i, 0 ≤ S.coeff i := by
-    intro i
-    simp only [S]
-    rw [poly_coeff_sum]
-    refine Finset.sum_nonneg fun j _ => ?_
-    rw [Polynomial.coeff_X_pow]
-    split_ifs <;> norm_num
-  have hS_zero : S.coeff 0 = 1 := by
-    simp only [S]
-    rw [poly_coeff_sum, Finset.sum_eq_single 0]
-    · simp
-    · intro b _ hb0
-      rw [Polynomial.coeff_X_pow]
-      split_ifs with h0
-      · exact absurd h0.symm hb0
-      · rfl
-    · intro h0
-      exact absurd (Finset.mem_range.mpr (Nat.succ_pos μ)) h0
-  have hS_μ : S.coeff μ = 1 := by
-    simp only [S]
-    rw [poly_coeff_sum, Finset.sum_eq_single μ]
-    · simp
-    · intro b _ hbμ
-      rw [Polynomial.coeff_X_pow]
-      split_ifs with hμ
-      · exact absurd hμ.symm hbμ
-      · rfl
-    · intro hμ
-      exact absurd (Finset.mem_range.mpr (by omega)) hμ
-  have hSK_ge_one : ∀ K : ℕ, 1 ≤ K → 1 ≤ (S ^ K).coeff μ := by
-    intro K hK
-    induction K with
-    | zero => omega
-    | succ K ih =>
-      rcases eq_or_ne K 0 with rfl | hK0
-      · simp [hS_μ]
-      · rw [pow_succ']
-        have hge := coeff_mul_ge_coeff_zero_mul hS_nonneg (coeff_pow_nonneg hS_nonneg K) μ
-        rw [hS_zero, one_mul] at hge
-        exact le_trans (ih (by omega)) hge
-  have hK_ge : 1 ≤ α * (μ + 1) := Nat.mul_pos (by omega) (Nat.succ_pos μ)
-  have hψe_nonneg : ∀ i, 0 ≤ (ψ ^ e).coeff i := coeff_pow_nonneg hψ_nonneg e
-  have hψe_zero : (ψ ^ e).coeff 0 = 1 := by
-    rw [Polynomial.coeff_zero_eq_eval_zero, Polynomial.eval_pow,
-      ← Polynomial.coeff_zero_eq_eval_zero, hψ0, one_pow]
-  have hprod1_ge : 1 ≤ (ψ ^ e * S ^ (α * (μ + 1))).coeff μ := by
-    have hge :=
-      coeff_mul_ge_coeff_zero_mul hψe_nonneg (coeff_pow_nonneg hS_nonneg (α * (μ + 1))) μ
-    rw [hψe_zero, one_mul] at hge
-    exact le_trans (hSK_ge_one (α * (μ + 1)) hK_ge) hge
-  have hderiv_ψ_nonneg : ∀ i, 0 ≤ (Polynomial.derivative ψ).coeff i := by
-    intro i
-    rw [Polynomial.coeff_derivative]
-    exact mul_nonneg (hψ_nonneg (i + 1)) (by positivity)
-  have hderiv_ψ_zero : (Polynomial.derivative ψ).coeff 0 = ψ.coeff 1 := by
-    rw [Polynomial.coeff_derivative]
-    norm_num
-  have hprod2_pos :
-      0 < (Polynomial.derivative ψ * (ψ ^ e * S ^ (α * (μ + 1)))).coeff μ := by
-    have hge :=
-      coeff_mul_ge_coeff_zero_mul hderiv_ψ_nonneg
-        (coeff_mul_nonneg hψe_nonneg (coeff_pow_nonneg hS_nonneg (α * (μ + 1)))) μ
-    rw [hderiv_ψ_zero] at hge
-    have hpos : 0 < ψ.coeff 1 * (ψ ^ e * S ^ (α * (μ + 1))).coeff μ :=
-      mul_pos hψ1 (lt_of_lt_of_le zero_lt_one hprod1_ge)
-    exact lt_of_lt_of_le hpos hge
-  have hm_pos : (0 : ℚ) < (m : ℚ) := Nat.cast_pos.mpr (by omega)
-  have hμ1_pos : (0 : ℚ) < (μ : ℚ) + 1 := by positivity
-  have hrhs_pos : 0 < W.coeff (μ + 1) * ((μ : ℚ) + 1) := by
-    rw [hbalance]
-    exact mul_pos hm_pos hprod2_pos
-  exact (mul_pos_iff_of_pos_right hμ1_pos).mp hrhs_pos
+  have hK : 1 ≤ α * (μ + 1) := Nat.mul_pos hα (Nat.succ_pos μ)
+  have hpos := mul_pos (Nat.cast_pos.mpr (by omega : 0 < m))
+    (extremal_pos_term_pos (μ := μ) (e := e) hK hψ0 hψ_nonneg hψ1)
+  exact (mul_pos_iff_of_pos_right (by positivity : (0 : ℚ) < (μ : ℚ) + 1)).mp (hbalance ▸ hpos)
 
 /-! ### Mallows–Sloane extremal minimum-weight bounds -/
 
@@ -4913,6 +4612,38 @@ private theorem coeff_homEv_homWeightEnum {F : Type u} [CommRing F] [Fintype F] 
   rw [hterm, coeff_C_mul_X_pow_outer]
   simp
 
+private theorem homEv_aeval_monomial_coeff {d r s : ℕ} (ψ_mv φ_mv : MvPolynomial (Fin 2) ℤ)
+    (ψ_t φ_t : Polynomial ℚ) (v : Fin 2 →₀ ℕ) (a : ℤ) (N : ℕ)
+    (hψ_ev : homEv ψ_mv = Polynomial.C (substPow s ψ_t) * Polynomial.X ^ d)
+    (hφ_ev : homEv φ_mv = Polynomial.C (substPow s φ_t) * Polynomial.X ^ (d * r)) :
+    (homEv ((MvPolynomial.aeval ![ψ_mv, φ_mv]) (MvPolynomial.monomial v a))).coeff N =
+      if N = d * v 0 + d * r * v 1 then
+        Polynomial.C (a : ℚ) * (substPow s ψ_t) ^ v 0 * (substPow s φ_t) ^ v 1
+      else 0 := by
+  have hv_prod : (v.prod fun n e => MvPolynomial.X n ^ e : MvPolynomial (Fin 2) ℤ) =
+      MvPolynomial.X 0 ^ v 0 * MvPolynomial.X 1 ^ v 1 := by
+    rw [Finsupp.prod_of_support_subset v (Finset.subset_univ v.support) _ (fun _ _ => pow_zero _),
+      Fin.prod_univ_two]
+  conv_lhs =>
+    rw [MvPolynomial.monomial_eq, hv_prod]
+    simp only [map_mul, map_pow, MvPolynomial.aeval_X, Matrix.cons_val_zero,
+      Matrix.cons_val_one, eq_intCast, map_intCast, hψ_ev, hφ_ev]
+  have hcast : (a : Polynomial (Polynomial ℚ)) = Polynomial.C (Polynomial.C (a : ℚ)) := by simp
+  conv_lhs =>
+    rw [hcast, mul_pow, mul_pow, ← map_pow Polynomial.C, ← map_pow Polynomial.C,
+      ← pow_mul, ← pow_mul]
+  have hgather :
+      Polynomial.C (Polynomial.C (a : ℚ)) *
+          (Polynomial.C (substPow s ψ_t ^ v 0) * Polynomial.X ^ (d * v 0) *
+            (Polynomial.C (substPow s φ_t ^ v 1) * Polynomial.X ^ (d * r * v 1))) =
+        Polynomial.C (Polynomial.C (a : ℚ) * substPow s ψ_t ^ v 0 * substPow s φ_t ^ v 1) *
+          Polynomial.X ^ (d * v 0 + d * r * v 1) := by
+    calc _ = (Polynomial.C (Polynomial.C (a : ℚ)) * Polynomial.C (substPow s ψ_t ^ v 0) *
+              Polynomial.C (substPow s φ_t ^ v 1)) *
+              (Polynomial.X ^ (d * v 0) * Polynomial.X ^ (d * r * v 1)) := by ring
+      _ = _ := by rw [← map_mul Polynomial.C, ← map_mul Polynomial.C, ← pow_add]
+  rw [hgather, coeff_C_mul_X_pow_outer]
+
 private theorem coeff_homEv_aeval_gleason {d m r s : ℕ} (hd : 1 ≤ d) (hr : 1 ≤ r)
     (ψ_mv φ_mv P : MvPolynomial (Fin 2) ℤ) (ψ_t φ_t : Polynomial ℚ)
     (hψ_ev : homEv ψ_mv = Polynomial.C (substPow s ψ_t) * Polynomial.X ^ d)
@@ -4924,55 +4655,13 @@ private theorem coeff_homEv_aeval_gleason {d m r s : ℕ} (hd : 1 ≤ d) (hr : 1
             ψ_t ^ (m - r * b) * φ_t ^ b) := by
   classical
   conv_lhs => rw [MvPolynomial.as_sum P]
-  rw [map_sum, map_sum, poly_coeff_sum]
-  have hmonom :
-      ∀ v ∈ P.support,
-        (homEv ((MvPolynomial.aeval ![ψ_mv, φ_mv]) (MvPolynomial.monomial v (P.coeff v)))).coeff
-            (d * m) =
-          if d * m = d * v 0 + d * r * v 1 then
-            Polynomial.C (P.coeff v : ℚ) * (substPow s ψ_t) ^ v 0 * (substPow s φ_t) ^ v 1
-          else 0 := by
-    intro v _
-    have hv_prod :
-        (v.prod fun n e => MvPolynomial.X n ^ e : MvPolynomial (Fin 2) ℤ) =
-          MvPolynomial.X 0 ^ v 0 * MvPolynomial.X 1 ^ v 1 := by
-      rw [Finsupp.prod_of_support_subset v (Finset.subset_univ v.support) _
-          (fun _ _ => pow_zero _),
-        Fin.prod_univ_two]
-    conv_lhs =>
-      rw [MvPolynomial.monomial_eq, hv_prod]
-      simp only [map_mul, map_pow, MvPolynomial.aeval_X, Matrix.cons_val_zero,
-        Matrix.cons_val_one, eq_intCast, map_intCast, hψ_ev, hφ_ev]
-    have hcast :
-        ((P.coeff v : ℤ) : Polynomial (Polynomial ℚ)) =
-          Polynomial.C (Polynomial.C (P.coeff v : ℚ)) := by
-      simp
-    conv_lhs =>
-      rw [hcast, mul_pow, mul_pow, ← map_pow Polynomial.C, ← map_pow Polynomial.C,
-        ← pow_mul, ← pow_mul]
-    have hgather :
-        Polynomial.C (Polynomial.C (P.coeff v : ℚ)) *
-            (Polynomial.C (substPow s ψ_t ^ v 0) * Polynomial.X ^ (d * v 0) *
-              (Polynomial.C (substPow s φ_t ^ v 1) * Polynomial.X ^ (d * r * v 1))) =
-          Polynomial.C (Polynomial.C (P.coeff v : ℚ) *
-              substPow s ψ_t ^ v 0 * substPow s φ_t ^ v 1) *
-            Polynomial.X ^ (d * v 0 + d * r * v 1) := by
-      calc Polynomial.C (Polynomial.C (P.coeff v : ℚ)) *
-            (Polynomial.C (substPow s ψ_t ^ v 0) * Polynomial.X ^ (d * v 0) *
-              (Polynomial.C (substPow s φ_t ^ v 1) * Polynomial.X ^ (d * r * v 1)))
-          = (Polynomial.C (Polynomial.C (P.coeff v : ℚ)) *
-              Polynomial.C (substPow s ψ_t ^ v 0) *
-              Polynomial.C (substPow s φ_t ^ v 1)) *
-              (Polynomial.X ^ (d * v 0) * Polynomial.X ^ (d * r * v 1)) := by ring
-        _ = Polynomial.C (Polynomial.C (P.coeff v : ℚ) *
-              substPow s ψ_t ^ v 0 * substPow s φ_t ^ v 1) *
-              Polynomial.X ^ (d * v 0 + d * r * v 1) := by
-            rw [← map_mul Polynomial.C, ← map_mul Polynomial.C, ← pow_add]
-    rw [hgather, coeff_C_mul_X_pow_outer]
-  rw [Finset.sum_congr rfl hmonom, ← Finset.sum_filter]
+  rw [map_sum, map_sum, poly_coeff_sum,
+    Finset.sum_congr rfl fun v _ =>
+      homEv_aeval_monomial_coeff ψ_mv φ_mv ψ_t φ_t v (P.coeff v) (d * m) hψ_ev hφ_ev,
+    ← Finset.sum_filter]
   set idx : ℕ → Fin 2 →₀ ℕ := fun b => Finsupp.equivFunOnFinite.symm ![m - r * b, b]
-  have hidx0 : ∀ b, idx b 0 = m - r * b := fun b => rfl
-  have hidx1 : ∀ b, idx b 1 = b := fun b => rfl
+  have hidx0 (b) : idx b 0 = m - r * b := rfl
+  have hidx1 (b) : idx b 1 = b := rfl
   have hrhs_expand :
       substPow s
           (∑ b ∈ range (m / r + 1),
@@ -4986,31 +4675,24 @@ private theorem coeff_homEv_aeval_gleason {d m r s : ℕ} (hd : 1 ≤ d) (hr : 1
     refine Finset.sum_congr rfl fun b _ => ?_
     split_ifs with hmem
     · rfl
-    · have hzero : P.coeff (idx b) = 0 := MvPolynomial.notMem_support_iff.mp hmem
-      simp [hzero]
+    · simp [MvPolynomial.notMem_support_iff.mp hmem]
   rw [hrhs_expand]
-  refine (Finset.sum_bij (fun b _ => idx b) ?_ ?_ ?_ ?_).symm
+  refine (Finset.sum_bij (fun b _ => idx b) ?_ ?_ ?_ fun _ _ => by rw [hidx0, hidx1]).symm
   · intro b hb
-    rw [Finset.mem_filter] at hb ⊢
-    rcases hb with ⟨hb_range, hb_supp⟩
-    have hb_le : b ≤ m / r := Nat.lt_succ_iff.mp (Finset.mem_range.mp hb_range)
-    have hrb : r * b ≤ m := le_trans (Nat.mul_le_mul_left r hb_le) (Nat.mul_div_le m r)
-    refine ⟨hb_supp, ?_⟩
-    rw [hidx0, hidx1]
-    calc d * m = d * (m - r * b + r * b) := by rw [Nat.sub_add_cancel hrb]
-      _ = d * (m - r * b) + d * r * b := by ring
+    rcases Finset.mem_filter.mp hb with ⟨hb_range, hb_supp⟩
+    have hrb : r * b ≤ m := le_trans
+      (Nat.mul_le_mul_left r (Nat.lt_succ_iff.mp (Finset.mem_range.mp hb_range)))
+      (Nat.mul_div_le m r)
+    refine Finset.mem_filter.mpr ⟨hb_supp, ?_⟩
+    rw [hidx0, hidx1, mul_assoc d r b, ← Nat.mul_add, Nat.sub_add_cancel hrb]
   · intro b₁ _ b₂ _ heq
-    have h1 := congrArg (fun v : Fin 2 →₀ ℕ => v 1) heq
-    simpa [hidx1] using h1
+    simpa [hidx1] using congrArg (fun v : Fin 2 →₀ ℕ => v 1) heq
   · intro v hv
-    rw [Finset.mem_filter] at hv
-    rcases hv with ⟨hv_supp, hv_deg⟩
-    have hm_eq : v 0 + r * v 1 = m := by
-      apply Nat.mul_left_cancel (by omega : 0 < d)
+    rcases Finset.mem_filter.mp hv with ⟨hv_supp, hv_deg⟩
+    have hm_eq : v 0 + r * v 1 = m := Nat.mul_left_cancel (by omega : 0 < d) (by
       calc d * (v 0 + r * v 1) = d * v 0 + d * r * v 1 := by ring
-        _ = d * m := hv_deg.symm
-    have hv1_le : v 1 ≤ m / r :=
-      (Nat.le_div_iff_mul_le (by omega)).mpr (by rw [mul_comm]; omega)
+        _ = d * m := hv_deg.symm)
+    have hv1_le : v 1 ≤ m / r := (Nat.le_div_iff_mul_le (by omega)).mpr (by rw [mul_comm]; omega)
     have hidx_v : idx (v 1) = v := by
       ext i
       revert i
@@ -5019,8 +4701,6 @@ private theorem coeff_homEv_aeval_gleason {d m r s : ℕ} (hd : 1 ≤ d) (hr : 1
       omega
     refine ⟨v 1, Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (by omega), ?_⟩, hidx_v⟩
     rwa [hidx_v]
-  · intro b _
-    rw [hidx0, hidx1]
 
 private theorem minWeight_le_of_gleason {F : Type u} [CommRing F] [Fintype F] [DecidableEq F]
     {n d m r s α : ℕ} (hd : 1 ≤ d) (hm : 1 ≤ m) (hr : 1 ≤ r) (hs : 1 ≤ s) (hα : 1 ≤ α)
@@ -5101,6 +4781,33 @@ private theorem minWeight_le_of_gleason {F : Type u} [CommRing F] [Fintype F] [D
     rcases exists_codeword_of_weightCount_pos C hs_pos hpos_nat with ⟨c, hcC, hc0_ne, hcw⟩
     exact ⟨c, hcC, hc0_ne, le_of_eq hcw⟩
 
+private theorem mallows_sloane_from_quad {F : Type u} [CommRing F] [Fintype F] [DecidableEq F]
+    {d m r s α : ℕ} (hd : 1 ≤ d) (hm : 1 ≤ m) (hr : 1 ≤ r) (hs : 1 ≤ s) (hα : 1 ≤ α)
+    (hbound : s * (m / r + 1) ≤ d * m) (C : Submodule F (Fin (d * m) → F))
+    [DecidablePred (· ∈ C)] (ψ_mv φ_mv P : MvPolynomial (Fin 2) ℤ)
+    (hP : homWeightEnum C = MvPolynomial.aeval ![ψ_mv, φ_mv] P)
+    {a b : ℚ} (ha : 0 < a) (hb : 0 ≤ b)
+    (hψ_ev : homEv ψ_mv =
+      Polynomial.C (substPow s
+          (1 + Polynomial.C a * Polynomial.X + Polynomial.C b * Polynomial.X ^ 2)) *
+        Polynomial.X ^ d)
+    (hφ_ev : homEv φ_mv =
+      Polynomial.C (substPow s (Polynomial.X * (1 - Polynomial.X) ^ α)) *
+        Polynomial.X ^ (d * r)) :
+    ∃ c ∈ C, c ≠ 0 ∧ vecHammingWeight c ≤ s * (d * m / (d * r)) + s := by
+  have hdiv : d * m / (d * r) = m / r := Nat.mul_div_mul_left m r hd
+  rw [hdiv, show s * (m / r) + s = s * (m / r + 1) by ring]
+  set ψ_t : Polynomial ℚ := 1 + Polynomial.C a * Polynomial.X + Polynomial.C b * Polynomial.X ^ 2
+  have hψ0 : ψ_t.coeff 0 = 1 := by simp [ψ_t, Polynomial.coeff_X_pow]
+  have hψ_nonneg (j : ℕ) : 0 ≤ ψ_t.coeff j := by
+    simp only [ψ_t, Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_C_mul,
+      Polynomial.coeff_X, Polynomial.coeff_X_pow]
+    split_ifs <;> linarith
+  have hψ1 : 0 < ψ_t.coeff 1 := by
+    simpa [ψ_t, Polynomial.coeff_one, Polynomial.coeff_X_pow] using ha
+  exact minWeight_le_of_gleason hd hm hr hs hα rfl hbound C ψ_mv φ_mv P hP ψ_t hψ0 hψ_nonneg
+    hψ1 hψ_ev hφ_ev
+
 /-- Mallows–Sloane extremal minimum-weight bound for Type II codes (Mallows–Sloane 1973): if
 `8 ≤ n`, every Type II code has a nonzero codeword of weight at most `4 * (n / 24) + 4`. -/
 theorem mallows_sloane_typeII_minWeight_le {n : ℕ} (hn : 8 ≤ n)
@@ -5108,36 +4815,17 @@ theorem mallows_sloane_typeII_minWeight_le {n : ℕ} (hn : 8 ≤ n)
     ∃ c ∈ C, c ≠ 0 ∧ vecHammingWeight c ≤ 4 * (n / 24) + 4 := by
   classical
   obtain ⟨⟨m, rfl⟩, ⟨P, hP, -⟩, -⟩ := gleason_typeII C hC
-  have hm : 1 ≤ m := by omega
-  have hdiv : 8 * m / 24 = m / 3 := by omega
-  rw [hdiv, show 4 * (m / 3) + 4 = 4 * (m / 3 + 1) by ring]
-  set ψ_II : Polynomial ℚ := 1 + Polynomial.C 14 * Polynomial.X + Polynomial.X ^ 2
-  have hψ0 : ψ_II.coeff 0 = 1 := by
-    simp [ψ_II, Polynomial.coeff_X_pow]
-  have hψ_nonneg : ∀ j, 0 ≤ ψ_II.coeff j := by
-    intro j
-    simp only [ψ_II, Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_C_mul,
-      Polynomial.coeff_X, Polynomial.coeff_X_pow]
-    split_ifs <;> norm_num
-  have hψ1 : 0 < ψ_II.coeff 1 := by
-    simp only [ψ_II, Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_C_mul,
-      Polynomial.coeff_X, Polynomial.coeff_X_pow]
-    norm_num
-  have hψ_ev : homEv gleasonPsi8 = Polynomial.C (substPow 4 ψ_II) * Polynomial.X ^ 8 := by
-    simp only [homEv, gleasonPsi8, ψ_II, substPow, map_add, map_mul, map_pow, map_one,
+  refine mallows_sloane_from_quad (d := 8) (r := 3) (s := 4) (α := 4)
+    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) C gleasonPsi8 gleasonPhi24
+    P hP (a := 14) (b := 1) (by norm_num) (by norm_num) ?_ ?_
+  · simp only [homEv, gleasonPsi8, substPow, map_add, map_mul, map_pow, map_one,
       MvPolynomial.eval₂Hom_X', Matrix.cons_val_zero, Matrix.cons_val_one,
       Polynomial.coe_eval₂RingHom, Polynomial.eval₂_X, map_ofNat]
     ring
-  have hφ_ev :
-      homEv gleasonPhi24 =
-        Polynomial.C (substPow 4 (Polynomial.X * (1 - Polynomial.X) ^ 4)) *
-          Polynomial.X ^ (8 * 3) := by
-    simp only [homEv, gleasonPhi24, substPow, map_sub, map_mul, map_pow, map_one,
+  · simp only [homEv, gleasonPhi24, substPow, map_sub, map_mul, map_pow, map_one,
       MvPolynomial.eval₂Hom_X', Matrix.cons_val_zero, Matrix.cons_val_one,
       Polynomial.coe_eval₂RingHom, Polynomial.eval₂_X]
     ring
-  exact minWeight_le_of_gleason (by omega) hm (by omega) (by omega) (by omega) rfl (by omega)
-    C gleasonPsi8 gleasonPhi24 P hP ψ_II hψ0 hψ_nonneg hψ1 hψ_ev hφ_ev
 
 /-- Mallows–Sloane extremal minimum-weight bound for Type I binary self-dual codes
 (Mallows–Sloane 1973): if `2 ≤ n`, every binary self-dual code has a nonzero codeword of weight
@@ -5147,34 +4835,17 @@ theorem mallows_sloane_typeI_minWeight_le {n : ℕ} (hn : 2 ≤ n)
     ∃ c ∈ C, c ≠ 0 ∧ vecHammingWeight c ≤ 2 * (n / 8) + 2 := by
   classical
   obtain ⟨⟨m, rfl⟩, -, ⟨P, hP, -⟩, -⟩ := gleason_typeI C hC
-  have hm : 1 ≤ m := by omega
-  have hdiv : 2 * m / 8 = m / 4 := by omega
-  rw [hdiv, show 2 * (m / 4) + 2 = 2 * (m / 4 + 1) by ring]
-  set ψ_I : Polynomial ℚ := 1 + Polynomial.X
-  have hψ0 : ψ_I.coeff 0 = 1 := by
-    simp [ψ_I]
-  have hψ_nonneg : ∀ j, 0 ≤ ψ_I.coeff j := by
-    intro j
-    simp only [ψ_I, Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_X]
-    split_ifs <;> norm_num
-  have hψ1 : 0 < ψ_I.coeff 1 := by
-    simp only [ψ_I, Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_X]
-    norm_num
-  have hψ_ev : homEv gleasonPsi2 = Polynomial.C (substPow 2 ψ_I) * Polynomial.X ^ 2 := by
-    simp only [homEv, gleasonPsi2, ψ_I, substPow, map_add, map_pow, map_one,
+  refine mallows_sloane_from_quad (d := 2) (r := 4) (s := 2) (α := 2)
+    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) C gleasonPsi2 gleasonPhi8
+    P hP (a := 1) (b := 0) (by norm_num) (by norm_num) ?_ ?_
+  · simp only [homEv, gleasonPsi2, substPow, map_add, map_mul, map_pow, map_one, map_zero,
       MvPolynomial.eval₂Hom_X', Matrix.cons_val_zero, Matrix.cons_val_one,
       Polynomial.coe_eval₂RingHom, Polynomial.eval₂_X]
     ring
-  have hφ_ev :
-      homEv gleasonPhi8 =
-        Polynomial.C (substPow 2 (Polynomial.X * (1 - Polynomial.X) ^ 2)) *
-          Polynomial.X ^ (2 * 4) := by
-    simp only [homEv, gleasonPhi8, substPow, map_sub, map_mul, map_pow, map_one,
+  · simp only [homEv, gleasonPhi8, substPow, map_sub, map_mul, map_pow, map_one,
       MvPolynomial.eval₂Hom_X', Matrix.cons_val_zero, Matrix.cons_val_one,
       Polynomial.coe_eval₂RingHom, Polynomial.eval₂_X]
     ring
-  exact minWeight_le_of_gleason (by omega) hm (by omega) (by omega) (by omega) rfl (by omega)
-    C gleasonPsi2 gleasonPhi8 P hP ψ_I hψ0 hψ_nonneg hψ1 hψ_ev hφ_ev
 
 /-- Mallows–Sloane extremal minimum-weight bound for Type III ternary self-dual codes
 (Mallows–Sloane 1973): if `4 ≤ n`, every ternary self-dual code has a nonzero codeword of weight
@@ -5184,35 +4855,16 @@ theorem mallows_sloane_typeIII_minWeight_le {n : ℕ} (hn : 4 ≤ n)
     ∃ c ∈ C, c ≠ 0 ∧ vecHammingWeight c ≤ 3 * (n / 12) + 3 := by
   classical
   obtain ⟨⟨m, rfl⟩, -, ⟨P, hP, -⟩, -⟩ := gleason_typeIII C hC
-  have hm : 1 ≤ m := by omega
-  have hdiv : 4 * m / 12 = m / 3 := by omega
-  rw [hdiv, show 3 * (m / 3) + 3 = 3 * (m / 3 + 1) by ring]
-  set ψ_III : Polynomial ℚ := 1 + Polynomial.C 8 * Polynomial.X
-  have hψ0 : ψ_III.coeff 0 = 1 := by
-    simp [ψ_III]
-  have hψ_nonneg : ∀ j, 0 ≤ ψ_III.coeff j := by
-    intro j
-    simp only [ψ_III, Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_C_mul,
-      Polynomial.coeff_X]
-    split_ifs <;> norm_num
-  have hψ1 : 0 < ψ_III.coeff 1 := by
-    simp only [ψ_III, Polynomial.coeff_add, Polynomial.coeff_one, Polynomial.coeff_C_mul,
-      Polynomial.coeff_X]
-    norm_num
-  have hψ_ev : homEv gleasonPsi4 = Polynomial.C (substPow 3 ψ_III) * Polynomial.X ^ 4 := by
-    simp only [homEv, gleasonPsi4, ψ_III, substPow, map_add, map_mul, map_pow, map_one,
+  refine mallows_sloane_from_quad (d := 4) (r := 3) (s := 3) (α := 3)
+    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) C gleasonPsi4 gleasonPhi12
+    P hP (a := 8) (b := 0) (by norm_num) (by norm_num) ?_ ?_
+  · simp only [homEv, gleasonPsi4, substPow, map_add, map_mul, map_pow, map_one, map_zero,
       MvPolynomial.eval₂Hom_X', Matrix.cons_val_zero, Matrix.cons_val_one,
       Polynomial.coe_eval₂RingHom, Polynomial.eval₂_X, map_ofNat]
     ring
-  have hφ_ev :
-      homEv gleasonPhi12 =
-        Polynomial.C (substPow 3 (Polynomial.X * (1 - Polynomial.X) ^ 3)) *
-          Polynomial.X ^ (4 * 3) := by
-    simp only [homEv, gleasonPhi12, substPow, map_sub, map_mul, map_pow, map_one,
+  · simp only [homEv, gleasonPhi12, substPow, map_sub, map_mul, map_pow, map_one,
       MvPolynomial.eval₂Hom_X', Matrix.cons_val_zero, Matrix.cons_val_one,
       Polynomial.coe_eval₂RingHom, Polynomial.eval₂_X]
     ring
-  exact minWeight_le_of_gleason (by omega) hm (by omega) (by omega) (by omega) rfl (by omega)
-    C gleasonPsi4 gleasonPhi12 P hP ψ_III hψ0 hψ_nonneg hψ1 hψ_ev hφ_ev
 
 end Cslib.Code.MacWilliamsGleason

@@ -22,7 +22,6 @@ import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Fintype.Pi
 import Mathlib.Data.Fintype.Sigma
 import Mathlib.Data.Nat.Factorial.Basic
-import Mathlib.Tactic.GCongr
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -492,6 +491,12 @@ theorem blockUpperMatrix_apply [DecidableEq S] [Zero R] [One R] {L : ℕ}
   unfold blockUpperMatrix blockUpperBlock
   split_ifs <;> rfl
 
+private theorem blockUpperBlock_of_gt [DecidableEq S] [Zero R] [One R] {L : ℕ}
+    (P : Fin (L + 1) → Fin (L + 1) → Matrix S S R) {a b : Fin (L + 1)} (h : b.val < a.val) :
+    blockUpperBlock P a b = 0 := by
+  simp only [blockUpperBlock, Fin.ext_iff, Fin.lt_def]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+
 /-- Exact block formula for the left residual `1 - B * (1 - layeredStepMatrix M)`: it vanishes
 on and below the block diagonal (`b ≤ a`), and on `a < b` equals
 `B_{a, b - 1} * M_{b - 1} - B_{a, b}`. -/
@@ -510,56 +515,48 @@ theorem leftResidual_layered_apply [Fintype S] [DecidableEq S] [Ring R] {L : ℕ
           M ⟨b.val - 1, by have := b.isLt; omega⟩) s t
       else 0 := by
     rw [Matrix.mul_apply, Fintype.sum_prod_type]
-    by_cases hb : 0 < b.val
-    · rw [dite_eq_left hb]
-      let c : Fin (L + 1) := ⟨b.val - 1, by omega⟩
-      have hcL : c.val < L := by have := b.isLt; simp only [c]; omega
+    split_ifs with hb
+    · let c : Fin (L + 1) := ⟨b.val - 1, by omega⟩
       rw [Finset.sum_eq_single c]
-      · have hcond : c.val < L ∧ c.val + 1 = b.val := ⟨hcL, by simp only [c]; omega⟩
+      · have hcond : c.val < L ∧ c.val + 1 = b.val :=
+          ⟨by have := b.isLt; simp only [c]; omega, by simp only [c]; omega⟩
         simp only [blockUpperMatrix_apply, layeredStepMatrix, dite_eq_left hcond]
         rfl
-      · intro r _ hrc
-        refine Finset.sum_eq_zero fun u _ => ?_
-        have hnot : ¬ (r.val < L ∧ r.val + 1 = b.val) := fun h =>
-          hrc (Fin.ext (by simp only [c]; omega))
+      · exact fun r _ hrc => Finset.sum_eq_zero fun u _ => by
+          have hnot : ¬ (r.val < L ∧ r.val + 1 = b.val) := fun h =>
+            hrc (Fin.ext (by simp only [c]; omega))
+          simp only [layeredStepMatrix, dite_eq_right hnot, mul_zero]
+      · exact fun hc => absurd (mem_univ c) hc
+    · exact Finset.sum_eq_zero fun r _ => Finset.sum_eq_zero fun u _ => by
+        have hnot : ¬ (r.val < L ∧ r.val + 1 = b.val) := by omega
         simp only [layeredStepMatrix, dite_eq_right hnot, mul_zero]
-      · intro hc; exact absurd (mem_univ c) hc
-    · rw [dite_eq_right hb]
-      refine Finset.sum_eq_zero fun r _ => Finset.sum_eq_zero fun u _ => ?_
-      have hnot : ¬ (r.val < L ∧ r.val + 1 = b.val) := by omega
-      simp only [layeredStepMatrix, dite_eq_right hnot, mul_zero]
   rw [mul_sub, mul_one, sub_sub_eq_add_sub, Matrix.sub_apply, Matrix.add_apply, hmul,
     blockUpperMatrix_apply]
   by_cases hab : a.val < b.val
-  · rw [dite_eq_left hab, dite_eq_left (by omega : 0 < b.val)]
-    have hne : (a, s) ≠ (b, t) := fun h => by
-      have hv : a.val = b.val := congrArg (fun x : Fin (L + 1) × S => x.1.val) h
-      omega
-    rw [Matrix.one_apply, ite_eq_right hne, zero_add, Matrix.sub_apply]
+  · rw [dite_eq_left hab, dite_eq_left (by omega : 0 < b.val), Matrix.one_apply,
+      ite_eq_right (fun h => by
+        have hv : a.val = b.val := congrArg (fun x : Fin (L + 1) × S => x.1.val) h
+        omega),
+      zero_add, Matrix.sub_apply]
   · rw [dite_eq_right hab]
     rcases Nat.eq_or_lt_of_le (not_lt.mp hab) with heq | hba
     · obtain rfl : a = b := Fin.ext heq.symm
       have hblk : blockUpperBlock P a a = 1 := by simp only [blockUpperBlock, ↓reduceIte]
-      have hprev : ∀ hb : 0 < a.val, blockUpperBlock P a ⟨a.val - 1, by omega⟩ = 0 := fun hb => by
-        simp only [blockUpperBlock, Fin.ext_iff, Fin.lt_def]
-        rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-      by_cases ha0 : 0 < a.val
-      · rw [dite_eq_left ha0, hprev ha0, zero_mul, Matrix.zero_apply, hblk]
-        simp only [Matrix.one_apply, Prod.mk.injEq, true_and, add_zero, sub_self]
-      · rw [dite_eq_right ha0, hblk]
-        simp only [Matrix.one_apply, Prod.mk.injEq, true_and, add_zero, sub_self]
-    · have hne : (a, s) ≠ (b, t) := fun h => by
-        have hv : a.val = b.val := congrArg (fun x : Fin (L + 1) × S => x.1.val) h
-        omega
-      have hblk : blockUpperBlock P a b = 0 := by
-        simp only [blockUpperBlock, Fin.ext_iff, Fin.lt_def]
-        rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-      rw [Matrix.one_apply, ite_eq_right hne, hblk, Matrix.zero_apply, zero_add, sub_zero]
-      split_ifs with hb
-      · have hprev : blockUpperBlock P a ⟨b.val - 1, by omega⟩ = 0 := by
-          simp only [blockUpperBlock, Fin.ext_iff, Fin.lt_def]
-          rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-        rw [hprev, zero_mul, Matrix.zero_apply]
+      have hterm : (if h : 0 < a.val then
+          (blockUpperBlock P a ⟨a.val - 1, by omega⟩ *
+            M ⟨a.val - 1, by have := a.isLt; omega⟩) s t else 0) = 0 := by
+        split_ifs
+        · rw [blockUpperBlock_of_gt P (by dsimp only; omega), zero_mul, Matrix.zero_apply]
+        · rfl
+      rw [hterm, hblk]
+      simp only [Matrix.one_apply, Prod.mk.injEq, true_and, add_zero, sub_self]
+    · rw [Matrix.one_apply,
+        ite_eq_right (fun h => by
+          have hv : a.val = b.val := congrArg (fun x : Fin (L + 1) × S => x.1.val) h
+          omega),
+        blockUpperBlock_of_gt P hba, Matrix.zero_apply, zero_add, sub_zero]
+      split_ifs
+      · rw [blockUpperBlock_of_gt P (by dsimp only; omega), zero_mul, Matrix.zero_apply]
       · rfl
 
 /-- Exact block formula for the right residual `1 - (1 - layeredStepMatrix M) * B`: it vanishes
@@ -580,56 +577,43 @@ theorem rightResidual_layered_apply [Fintype S] [DecidableEq S] [Ring R] {L : �
       else 0 := by
     rw [Matrix.mul_apply, Fintype.sum_prod_type]
     by_cases ha : a.val < L
-    · rw [dite_eq_left ha]
-      let c : Fin (L + 1) := ⟨a.val + 1, by omega⟩
-      rw [Finset.sum_eq_single c]
-      · have hcond : a.val < L ∧ a.val + 1 = c.val := ⟨ha, rfl⟩
-        simp only [layeredStepMatrix, dite_eq_left hcond, blockUpperMatrix_apply]
+    · rw [dite_eq_left ha, Finset.sum_eq_single (⟨a.val + 1, by omega⟩ : Fin (L + 1))]
+      · simp only [layeredStepMatrix, blockUpperMatrix_apply, ha, and_self, ↓reduceDIte]
         rfl
       · intro r _ hrc
-        refine Finset.sum_eq_zero fun u _ => ?_
-        have hnot : ¬ (a.val < L ∧ a.val + 1 = r.val) := fun h =>
-          hrc (Fin.ext (by simp only [c]; omega))
-        simp only [layeredStepMatrix, dite_eq_right hnot, zero_mul]
-      · intro hc; exact absurd (mem_univ c) hc
+        exact Finset.sum_eq_zero fun u _ => by
+          have hnot : ¬ (a.val < L ∧ a.val + 1 = r.val) := fun h => hrc (Fin.ext h.2.symm)
+          simp only [layeredStepMatrix, dite_eq_right hnot, zero_mul]
+      · intro hc; exact absurd (mem_univ _) hc
     · rw [dite_eq_right ha]
-      refine Finset.sum_eq_zero fun r _ => Finset.sum_eq_zero fun u _ => ?_
-      have hnot : ¬ (a.val < L ∧ a.val + 1 = r.val) := by omega
-      simp only [layeredStepMatrix, dite_eq_right hnot, zero_mul]
+      exact Finset.sum_eq_zero fun r _ => Finset.sum_eq_zero fun u _ => by
+        have hnot : ¬ (a.val < L ∧ a.val + 1 = r.val) := fun h => ha h.1
+        simp only [layeredStepMatrix, dite_eq_right hnot, zero_mul]
   rw [sub_mul, one_mul, sub_sub_eq_add_sub, Matrix.sub_apply, Matrix.add_apply, hmul,
     blockUpperMatrix_apply]
   by_cases hab : a.val < b.val
   · have haL : a.val < L := by have := b.isLt; omega
-    rw [dite_eq_left hab, dite_eq_left haL]
     have hne : (a, s) ≠ (b, t) := fun h => by
       have hv : a.val = b.val := congrArg (fun x : Fin (L + 1) × S => x.1.val) h
       omega
-    rw [Matrix.one_apply, ite_eq_right hne, zero_add, Matrix.sub_apply]
+    rw [dite_eq_left hab, dite_eq_left haL, Matrix.one_apply, ite_eq_right hne, zero_add,
+      Matrix.sub_apply]
   · rw [dite_eq_right hab]
+    have hterm : (if h : a.val < L then
+        (M ⟨a.val, h⟩ * blockUpperBlock P ⟨a.val + 1, by omega⟩ b) s t else 0) = 0 := by
+      split_ifs with haL
+      · rw [blockUpperBlock_of_gt P (by dsimp only; omega), mul_zero, Matrix.zero_apply]
+      · rfl
+    rw [hterm, add_zero]
     rcases Nat.eq_or_lt_of_le (not_lt.mp hab) with heq | hba
     · obtain rfl : a = b := Fin.ext heq.symm
       have hblk : blockUpperBlock P a a = 1 := by simp only [blockUpperBlock, ↓reduceIte]
-      by_cases haL : a.val < L
-      · have hnext : blockUpperBlock P ⟨a.val + 1, by omega⟩ a = 0 := by
-          simp only [blockUpperBlock, Fin.ext_iff, Fin.lt_def]
-          rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-        rw [dite_eq_left haL, hnext, mul_zero, Matrix.zero_apply, hblk]
-        simp only [Matrix.one_apply, Prod.mk.injEq, true_and, add_zero, sub_self]
-      · rw [dite_eq_right haL, hblk]
-        simp only [Matrix.one_apply, Prod.mk.injEq, true_and, add_zero, sub_self]
+      simp only [hblk, Matrix.one_apply, Prod.mk.injEq, true_and, sub_self]
     · have hne : (a, s) ≠ (b, t) := fun h => by
         have hv : a.val = b.val := congrArg (fun x : Fin (L + 1) × S => x.1.val) h
         omega
-      have hblk : blockUpperBlock P a b = 0 := by
-        simp only [blockUpperBlock, Fin.ext_iff, Fin.lt_def]
-        rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-      rw [Matrix.one_apply, ite_eq_right hne, hblk, Matrix.zero_apply, zero_add, sub_zero]
-      split_ifs with haL
-      · have hnext : blockUpperBlock P ⟨a.val + 1, by omega⟩ b = 0 := by
-          simp only [blockUpperBlock, Fin.ext_iff, Fin.lt_def]
-          rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-        rw [hnext, mul_zero, Matrix.zero_apply]
-      · rfl
+      rw [Matrix.one_apply, ite_eq_right hne, blockUpperBlock_of_gt P hba, Matrix.zero_apply,
+        sub_zero]
 
 /-- Every interval product of nonnegative substochastic matrices is nonnegative and
 substochastic. -/
@@ -754,9 +738,9 @@ theorem sum_abs_leftResidual_layered_le [Fintype S] [DecidableEq S] {L : ℕ}
       intro h0b
       rw [h0b, Fin.val_zero] at hb
       omega
-    exact (Finset.card_le_card hsub).trans (by
-      rw [Finset.card_erase_of_mem (mem_univ _), Finset.card_univ, Fintype.card_fin]
-      omega)
+    exact (Finset.card_le_card hsub).trans_eq <| by
+      rw [Finset.card_erase_of_mem (mem_univ _), Finset.card_univ, Fintype.card_fin,
+        Nat.add_sub_cancel]
   calc ∑ b ∈ Finset.univ.filter (fun b : Fin (L + 1) => a.val < b.val),
         ∑ t : S, |(1 - blockUpperMatrix P * (1 - layeredStepMatrix M)) (a, s) (b, t)|
       ≤ ∑ _b ∈ Finset.univ.filter (fun b : Fin (L + 1) => a.val < b.val), (2 * ε₀) :=

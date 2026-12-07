@@ -294,14 +294,21 @@ private theorem l2OpNorm_exp_mul_exp_sub_exp_add_le
   let _ : NormedSpace ℝ (Matrix ι ι ℂ) := NormedSpace.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
   set M := ‖A‖ + ‖B‖
   have hM : 0 ≤ M := add_nonneg (norm_nonneg A) (norm_nonneg B)
-  have hnorm_smul : ∀ X : Matrix ι ι ℂ, ‖t • X‖ = t * ‖X‖ := fun X => by
+  have hnorm_smul (X : Matrix ι ι ℂ) : ‖t • X‖ = t * ‖X‖ := by
     rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg ht0]
-  have htA : ‖t • A‖ ≤ t * M := by
-    rw [hnorm_smul]; exact mul_le_mul_of_nonneg_left (le_add_of_nonneg_right (norm_nonneg B)) ht0
-  have htB : ‖t • B‖ ≤ t * M := by
-    rw [hnorm_smul]; exact mul_le_mul_of_nonneg_left (le_add_of_nonneg_left (norm_nonneg A)) ht0
-  have htAB : ‖t • (A + B)‖ ≤ t * M := by
-    rw [hnorm_smul]; exact mul_le_mul_of_nonneg_left (norm_add_le A B) ht0
+  have htA : ‖t • A‖ ≤ t * M :=
+    (hnorm_smul A).le.trans (mul_le_mul_of_nonneg_left (le_add_of_nonneg_right (norm_nonneg B)) ht0)
+  have htB : ‖t • B‖ ≤ t * M :=
+    (hnorm_smul B).le.trans (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left (norm_nonneg A)) ht0)
+  have htAB : ‖t • (A + B)‖ ≤ t * M :=
+    (hnorm_smul (A + B)).le.trans (mul_le_mul_of_nonneg_left (norm_add_le A B) ht0)
+  have htM : t * M ≤ M := mul_le_of_le_one_left hM ht1
+  have hRem (X : Matrix ι ι ℂ) (hX : ‖X‖ ≤ t * M) :
+      ‖NormedSpace.exp X - 1 - X‖ ≤ t ^ 2 * M ^ 2 * Real.exp M :=
+    (l2OpNorm_exp_sub_one_sub_le X).trans <| by
+      have hXle : ‖X‖ ≤ M := hX.trans htM
+      calc ‖X‖ ^ 2 * Real.exp ‖X‖ ≤ (t * M) ^ 2 * Real.exp M := by gcongr
+        _ = t ^ 2 * M ^ 2 * Real.exp M := by ring
   set RA := NormedSpace.exp (t • A) - 1 - t • A
   set RB := NormedSpace.exp (t • B) - 1 - t • B
   set RAB := NormedSpace.exp (t • (A + B)) - 1 - t • (A + B)
@@ -311,21 +318,12 @@ private theorem l2OpNorm_exp_mul_exp_sub_exp_add_le
     simp only [RA, RB, RAB, smul_add, sub_mul, mul_sub, add_mul, one_mul, mul_one]
     abel
   rw [hdecomp]
-  have htM : t * M ≤ M := mul_le_of_le_one_left hM ht1
-  have hRA : ‖RA‖ ≤ t ^ 2 * M ^ 2 * Real.exp (t * ‖A‖) := by
-    calc ‖RA‖ ≤ ‖t • A‖ ^ 2 * Real.exp ‖t • A‖ := l2OpNorm_exp_sub_one_sub_le (t • A)
-      _ ≤ (t * M) ^ 2 * Real.exp (t * ‖A‖) := by
-          rw [hnorm_smul]; gcongr; exact le_add_of_nonneg_right (norm_nonneg B)
-      _ = t ^ 2 * M ^ 2 * Real.exp (t * ‖A‖) := by ring
-  have hRB : ‖RB‖ ≤ t ^ 2 * M ^ 2 * Real.exp M := by
-    calc ‖RB‖ ≤ ‖t • B‖ ^ 2 * Real.exp ‖t • B‖ := l2OpNorm_exp_sub_one_sub_le (t • B)
-      _ ≤ (t * M) ^ 2 * Real.exp M := by gcongr; exact htB.trans htM
-      _ = t ^ 2 * M ^ 2 * Real.exp M := by ring
-  have hRAB : ‖RAB‖ ≤ t ^ 2 * M ^ 2 * Real.exp M := by
-    calc ‖RAB‖ ≤ ‖t • (A + B)‖ ^ 2 * Real.exp ‖t • (A + B)‖ :=
-          l2OpNorm_exp_sub_one_sub_le (t • (A + B))
-      _ ≤ (t * M) ^ 2 * Real.exp M := by gcongr; exact htAB.trans htM
-      _ = t ^ 2 * M ^ 2 * Real.exp M := by ring
+  have hRA : ‖RA‖ ≤ t ^ 2 * M ^ 2 * Real.exp (t * ‖A‖) :=
+    (l2OpNorm_exp_sub_one_sub_le (t • A)).trans <| by
+      rw [hnorm_smul A]
+      have hAM : ‖A‖ ≤ M := le_add_of_nonneg_right (norm_nonneg B)
+      calc (t * ‖A‖) ^ 2 * Real.exp (t * ‖A‖) ≤ (t * M) ^ 2 * Real.exp (t * ‖A‖) := by gcongr
+        _ = t ^ 2 * M ^ 2 * Real.exp (t * ‖A‖) := by ring
   have hTerm1 : ‖RA * NormedSpace.exp (t • B)‖ ≤ t ^ 2 * M ^ 2 * Real.exp M := by
     have hexpB : ‖NormedSpace.exp (t • B)‖ ≤ Real.exp (t * ‖B‖) := by
       simpa only [hnorm_smul] using l2OpNorm_exp_le (t • B)
@@ -338,24 +336,24 @@ private theorem l2OpNorm_exp_mul_exp_sub_exp_add_le
   have hTerm2 : ‖(1 + t • A) * RB‖ ≤ (1 + M) * (t ^ 2 * M ^ 2 * Real.exp M) :=
     (norm_mul_le _ _).trans <|
       mul_le_mul ((norm_add_le _ _).trans (add_le_add l2OpNorm_one_le (htA.trans htM)))
-        hRB (norm_nonneg _) (by positivity)
-  have hTerm3 : ‖(t • A) * (t • B)‖ ≤ t ^ 2 * M ^ 2 * Real.exp M := by
-    calc ‖(t • A) * (t • B)‖
-        ≤ ‖t • A‖ * ‖t • B‖ := norm_mul_le _ _
-      _ ≤ (t * M) * (t * M) := mul_le_mul htA htB (norm_nonneg _) (by positivity)
-      _ = (t ^ 2 * M ^ 2) * 1 := by ring
-      _ ≤ (t ^ 2 * M ^ 2) * Real.exp M :=
-          mul_le_mul_of_nonneg_left (Real.one_le_exp hM) (by positivity)
-  calc ‖RA * NormedSpace.exp (t • B) + (1 + t • A) * RB + (t • A) * (t • B) - RAB‖
-      ≤ ‖RA * NormedSpace.exp (t • B) + (1 + t • A) * RB + (t • A) * (t • B)‖ + ‖RAB‖ :=
-        norm_sub_le _ _
-    _ ≤ ‖RA * NormedSpace.exp (t • B) + (1 + t • A) * RB‖ + ‖(t • A) * (t • B)‖ + ‖RAB‖ := by
-        gcongr; exact norm_add_le _ _
-    _ ≤ ‖RA * NormedSpace.exp (t • B)‖ + ‖(1 + t • A) * RB‖ + ‖(t • A) * (t • B)‖ + ‖RAB‖ := by
-        gcongr; exact norm_add_le _ _
-    _ ≤ t ^ 2 * M ^ 2 * Real.exp M + (1 + M) * (t ^ 2 * M ^ 2 * Real.exp M) +
-          t ^ 2 * M ^ 2 * Real.exp M + t ^ 2 * M ^ 2 * Real.exp M := by linarith
-    _ = ((4 + M) * M ^ 2 * Real.exp M) * t ^ 2 := by ring
+        (hRem _ htB) (norm_nonneg _) (by positivity)
+  have hTerm3 : ‖(t • A) * (t • B)‖ ≤ t ^ 2 * M ^ 2 * Real.exp M :=
+    (norm_mul_le _ _).trans <|
+      (mul_le_mul htA htB (norm_nonneg _) (by positivity)).trans <| by
+        calc (t * M) * (t * M) = (t ^ 2 * M ^ 2) * 1 := by ring
+          _ ≤ (t ^ 2 * M ^ 2) * Real.exp M :=
+              mul_le_mul_of_nonneg_left (Real.one_le_exp hM) (by positivity)
+  have htri : ‖RA * NormedSpace.exp (t • B) + (1 + t • A) * RB + (t • A) * (t • B) - RAB‖ ≤
+      ‖RA * NormedSpace.exp (t • B)‖ + ‖(1 + t • A) * RB‖ + ‖(t • A) * (t • B)‖ + ‖RAB‖ := by
+    have h1 := norm_sub_le
+      (RA * NormedSpace.exp (t • B) + (1 + t • A) * RB + (t • A) * (t • B)) RAB
+    have h2 := norm_add_le (RA * NormedSpace.exp (t • B) + (1 + t • A) * RB) ((t • A) * (t • B))
+    have h3 := norm_add_le (RA * NormedSpace.exp (t • B)) ((1 + t • A) * RB)
+    linarith
+  have hRAB := hRem _ htAB
+  linarith [show ((4 + M) * M ^ 2 * Real.exp M) * t ^ 2 =
+      t ^ 2 * M ^ 2 * Real.exp M + (1 + M) * (t ^ 2 * M ^ 2 * Real.exp M) +
+        t ^ 2 * M ^ 2 * Real.exp M + t ^ 2 * M ^ 2 * Real.exp M by ring]
 
 end LieTrotter
 

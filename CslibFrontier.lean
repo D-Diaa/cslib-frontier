@@ -16,7 +16,6 @@ public import CslibFrontier.Computability.Complexity.CookLevin.Quasilinear.PolyT
 public import CslibFrontier.Computability.Complexity.Classes.ModP.GapP
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Chordal
 public import CslibFrontier.DataStructure.Linear.RangeQueries
-public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.Krawtchouk.Barriers
 public import CslibFrontier.Probability.Freedman
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.ZeroLocusExtension
 public import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
@@ -2716,7 +2715,6 @@ public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Host.Callee
 public import CslibFrontier.Algorithms.Lean.CDCL.VSIDS
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.ROABPWeights
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Initialize
-public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.Toeplitz
 public import CslibFrontier.Languages.Probabilistic.Iteration.Chain
 public import CslibFrontier.Crypto.Computational.Encryption.CCAToCPA
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.DeterministicTransitiveClosure.Compile
@@ -7446,7 +7444,6 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Ker
 public import CslibFrontier.Crypto.Primitives.BlockCipher.Modes
 public import CslibFrontier.MachineLearning.UniformLearning.AdaptiveCircuit
 public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy
-public import CslibFrontier.Foundations.Data.BitString.List.RankCode
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Wanted.Cost
 public import CslibFrontier.Computability.Circuit.Arithmetic.VNP
 public import CslibFrontier.Computability.PCP.LocalTest
@@ -7470,7 +7467,6 @@ public import CslibFrontier.Crypto.Protocols.LogUp
 public import CslibFrontier.Logics.Propositional.ClauseSet.SubcubeFree
 public import CslibFrontier.Foundations.Data.Nat.Doubling
 public import CslibFrontier.MachineLearning.PACLearning.Compression.Shattering
-public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.AllRankAndSubfieldCauchyRigidity
 public import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime.Logarithm
 public import CslibFrontier.Crypto.Primitives.HQC.SupportCircuit.Family

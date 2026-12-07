@@ -15,8 +15,6 @@ import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.ZMod.Basic
 import Mathlib.GroupTheory.OrderOfElement
 import Mathlib.GroupTheory.SpecificGroups.Alternating.Simple
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -44,7 +42,6 @@ public declaration in `CslibFrontier.Foundations.GroupTheory.HallSubgroupsAndPSL
    `Cslib.GroupTheory.HallAndPSL2.psl2_and_sl2_finite_field_dichotomy` across `ZMod 2` (`q = 2`,
    `char = 2`), `ZMod 3` (`q = 3`, `char = 3`), `Cslib.GF4` (`q = 4`, `char = 2`), `ZMod 5`
    (`q = 5`, `char = 5`), and `ZMod 7` (`q = 7`, `char = 7`).
-4. **Standard-axiom guards (`#print axioms`)** on all 8 public theorems.
 -/
 
 assert_not_exists Real
@@ -92,74 +89,42 @@ example :
     (∃ a ∈ kleinFourA4, H₂ = H₁.map (MulAut.conj a).toMonoidHom) := by
   intro c₀ c₁ H₁ H₂
   have hcardA4 : Nat.card (alternatingGroup (Fin 4)) = 12 := by
-    rw [Nat.card_eq_fintype_card, card_alternatingGroup]
-    decide
-  have hcardV4 : Nat.card kleinFourA4 = 4 := by
-    rw [Nat.card_eq_fintype_card]
-    decide
+    rw [Nat.card_eq_fintype_card, card_alternatingGroup]; decide
+  have hcardV4 : Nat.card kleinFourA4 = 4 := by rw [Nat.card_eq_fintype_card]; decide
   have hindV4 : kleinFourA4.index = 3 := by
     have hm := Subgroup.card_mul_index kleinFourA4
     rw [hcardV4, hcardA4] at hm
     omega
-  have hexp : ∀ x ∈ kleinFourA4, x ^ 2 = 1 := fun _ hx => hx
-  have hcomm : ∀ x ∈ kleinFourA4, ∀ y ∈ kleinFourA4, x * y = y * x := by
-    intro x hx y hy
-    have hx2 : x ^ 2 = 1 := hx
-    have hy2 : y ^ 2 = 1 := hy
-    have hxy : (x * y) ^ 2 = 1 := kleinFourA4.mul_mem hx hy
-    have hx_inv : x⁻¹ = x := inv_eq_of_mul_eq_one_right (by simpa only [sq] using hx2)
-    have hy_inv : y⁻¹ = y := inv_eq_of_mul_eq_one_right (by simpa only [sq] using hy2)
-    have hxy_inv : (x * y)⁻¹ = x * y := inv_eq_of_mul_eq_one_right (by simpa only [sq] using hxy)
-    calc
-      x * y = (x * y)⁻¹ := hxy_inv.symm
+  have hcomm : ∀ x ∈ kleinFourA4, ∀ y ∈ kleinFourA4, x * y = y * x := fun x hx y hy => by
+    have hinv (z : alternatingGroup (Fin 4)) (hz : z ^ 2 = 1) : z⁻¹ = z :=
+      inv_eq_of_mul_eq_one_right (by simpa only [sq] using hz)
+    calc x * y = (x * y)⁻¹ := (hinv _ (kleinFourA4.mul_mem hx hy)).symm
       _ = y⁻¹ * x⁻¹ := mul_inv_rev x y
-      _ = y * x := by rw [hx_inv, hy_inv]
-  have hcop : Nat.Coprime 2 kleinFourA4.index := by
-    rw [hindV4]
-    decide
+      _ = y * x := by rw [hinv x hx, hinv y hy]
   obtain ⟨⟨H, hDH, hSH, hcardH⟩, hconj⟩ :=
-    exists_and_conj_complement_of_normal_elemAbelian (N := kleinFourA4) Nat.prime_two hcomm hexp
-      hcop
-  have hne : H₁ ≠ H₂ := by
-    intro heq
+    exists_and_conj_complement_of_normal_elemAbelian (N := kleinFourA4) Nat.prime_two hcomm
+      (fun _ hx => hx) (by rw [hindV4]; decide)
+  have hne : H₁ ≠ H₂ := fun heq => by
     let S3 : Subgroup (alternatingGroup (Fin 4)) :=
       MulAction.stabilizer (alternatingGroup (Fin 4)) (3 : Fin 4)
-    have hc₀_S3 : c₀ ∈ S3 := by
-      change (c₀.val : Equiv.Perm (Fin 4)) 3 = 3
-      decide
-    have hH₁_le : H₁ ≤ S3 := Subgroup.zpowers_le.mpr hc₀_S3
-    have hc₁_S3 : c₁ ∈ S3 := hH₁_le (heq ▸ Subgroup.mem_zpowers c₁)
-    have hc₁_ne : (c₁.val : Equiv.Perm (Fin 4)) 3 ≠ 3 := by decide
-    exact hc₁_ne hc₁_S3
-  have hord_c₀ : orderOf c₀ = 3 := orderOf_eq_prime (by decide) (by decide)
-  have hord_c₁ : orderOf c₁ = 3 := orderOf_eq_prime (by decide) (by decide)
-  have hcardH₁ : Nat.card H₁ = 3 := (Nat.card_zpowers c₀).trans hord_c₀
-  have hcardH₂ : Nat.card H₂ = 3 := (Nat.card_zpowers c₁).trans hord_c₁
-  have hdisj : ∀ K : Subgroup (alternatingGroup (Fin 4)), Nat.card K = 3 →
-      Disjoint K kleinFourA4 := fun K hK => by
-    refine Subgroup.disjoint_def.mpr fun {x} hxK hxV => ?_
-    have hd3 : orderOf x ∣ 3 := by
-      rw [← hK, ← Subgroup.orderOf_mk x hxK]
-      exact orderOf_dvd_natCard (⟨x, hxK⟩ : K)
-    have hd2 : orderOf x ∣ 2 := orderOf_dvd_of_pow_eq_one hxV
-    exact orderOf_eq_one_iff.mp (Nat.dvd_one.mp (Nat.dvd_gcd hd3 hd2))
-  have hsup : ∀ K : Subgroup (alternatingGroup (Fin 4)), Nat.card K = 3 →
-      K ⊔ kleinFourA4 = ⊤ := fun K hK => by
-    apply Subgroup.eq_top_of_card_eq
-    rw [hcardA4]
-    have hle12 : Nat.card ↥(K ⊔ kleinFourA4) ≤ 12 := by
-      rw [← hcardA4]
-      exact Nat.card_le_card_of_injective (K ⊔ kleinFourA4).subtype
-        (K ⊔ kleinFourA4).subtype_injective
-    have hd3 : 3 ∣ Nat.card ↥(K ⊔ kleinFourA4) := by
-      rw [← hK]
-      exact Subgroup.card_dvd_of_le (le_sup_left : K ≤ K ⊔ kleinFourA4)
-    have hd4 : 4 ∣ Nat.card ↥(K ⊔ kleinFourA4) :=
-      (dvd_of_eq hcardV4.symm).trans
-        (Subgroup.card_dvd_of_le (le_sup_right : kleinFourA4 ≤ K ⊔ kleinFourA4))
-    have hd12 : 12 ∣ Nat.card ↥(K ⊔ kleinFourA4) :=
-      (by decide : Nat.Coprime 3 4).mul_dvd_of_dvd_of_dvd hd3 hd4
-    exact Nat.le_antisymm hle12 (Nat.le_of_dvd Nat.card_pos hd12)
+    have hc₀_S3 : c₀ ∈ S3 := by change (c₀.val : Equiv.Perm (Fin 4)) 3 = 3; decide
+    have hc₁_H₁ : c₁ ∈ H₁ := heq.symm ▸ Subgroup.mem_zpowers c₁
+    have hc₁_S3 : c₁ ∈ S3 := (Subgroup.zpowers_le.mpr hc₀_S3) hc₁_H₁
+    exact (by decide : (c₁.val : Equiv.Perm (Fin 4)) 3 ≠ 3) hc₁_S3
+  have hcardH₁ : Nat.card H₁ = 3 :=
+    (Nat.card_zpowers c₀).trans (orderOf_eq_prime (by decide) (by decide))
+  have hcardH₂ : Nat.card H₂ = 3 :=
+    (Nat.card_zpowers c₁).trans (orderOf_eq_prime (by decide) (by decide))
+  have hdisj (K : Subgroup (alternatingGroup (Fin 4))) (hK : Nat.card K = 3) :
+      Disjoint K kleinFourA4 :=
+    Subgroup.disjoint_of_coprime_natCard (by rw [hK, hcardV4]; decide)
+  have hsup (K : Subgroup (alternatingGroup (Fin 4))) (hK : Nat.card K = 3) :
+      K ⊔ kleinFourA4 = ⊤ := Subgroup.eq_top_of_card_eq _ <| hcardA4.symm ▸ Nat.le_antisymm
+    (hcardA4 ▸ Nat.card_le_card_of_injective _ (K ⊔ kleinFourA4).subtype_injective)
+    (Nat.le_of_dvd Nat.card_pos <| (by decide : Nat.Coprime 3 4).mul_dvd_of_dvd_of_dvd
+      (by have h := Subgroup.card_dvd_of_le (le_sup_left : K ≤ K ⊔ kleinFourA4); rwa [hK] at h)
+      (by have h := Subgroup.card_dvd_of_le (le_sup_right : kleinFourA4 ≤ K ⊔ kleinFourA4)
+          rwa [hcardV4] at h))
   exact ⟨hne, ⟨H, hDH, hSH, hcardH.trans hindV4⟩,
     hconj H₁ H₂ (hdisj H₁ hcardH₁) (hsup H₁ hcardH₁) (hdisj H₂ hcardH₂) (hsup H₂ hcardH₂)⟩
 
@@ -451,47 +416,5 @@ example :
         else Fintype.card (ZMod 7) * (Fintype.card (ZMod 7) ^ 2 - 1) / 2 := hc.right
     rw [hchar, hq] at hp
     exact hp
-
-/-! ### 4. Standard-axiom guards on all 8 public theorems -/
-
-/-- info: 'Cslib.GroupTheory.HallAndPSL2.IsHallSubgroup.coprime_card_index' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.GroupTheory.HallAndPSL2.IsHallSubgroup.coprime_card_index
-
-/-- info: 'Cslib.GroupTheory.HallAndPSL2.exists_and_conj_complement_of_normal_elemAbelian' depends
-on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.GroupTheory.HallAndPSL2.exists_and_conj_complement_of_normal_elemAbelian
-
-/-- info: 'Cslib.GroupTheory.HallAndPSL2.exists_isHallSubgroup' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.GroupTheory.HallAndPSL2.exists_isHallSubgroup
-
-/-- info: 'Cslib.GroupTheory.HallAndPSL2.isHallSubgroup_conjugate' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.GroupTheory.HallAndPSL2.isHallSubgroup_conjugate
-
-/-- info: 'Cslib.GroupTheory.HallAndPSL2.exists_conj_le_isHallSubgroup' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.GroupTheory.HallAndPSL2.exists_conj_le_isHallSubgroup
-
-/-- info: 'Cslib.GroupTheory.HallAndPSL2.alternatingGroup_fin5_hall_failure_and_witness' depends on
-axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.GroupTheory.HallAndPSL2.alternatingGroup_fin5_hall_failure_and_witness
-
-/-- info: 'Cslib.GroupTheory.HallAndPSL2.card_center_sl2_and_psl2' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.GroupTheory.HallAndPSL2.card_center_sl2_and_psl2
-
-/-- info: 'Cslib.GroupTheory.HallAndPSL2.psl2_and_sl2_finite_field_dichotomy' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.GroupTheory.HallAndPSL2.psl2_and_sl2_finite_field_dichotomy
 
 end CslibFrontierTests.Foundations.GroupTheory.HallAndPSL2

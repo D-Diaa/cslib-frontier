@@ -597,6 +597,53 @@ private theorem exp_zsmul_mem_val_image {ι : Type*} [Fintype ι] [DecidableEq �
     refine ⟨(u⁻¹) ^ (n + 1), G.pow_mem (G.inv_mem hu) (n + 1), ?_⟩
     rw [negSucc_zsmul, ← smul_neg, Matrix.exp_nsmul, SubmonoidClass.coe_pow, hinv_val]
 
+/-- **Cartan rescaling limit**: if a nonzero sequence `B k → 0` has `exp (B k) ∈ G` and unit
+directions `‖B k‖⁻¹ • B k → Y₀`, then `Y₀ ∈ lieAlgebra G hG` (integer multiples `⌊t / ‖B k‖⌋ • B k`
+converge to `t • Y₀` while their exponentials stay in the closed subgroup `G`). -/
+private theorem mem_lieAlgebra_of_tendsto_unit_dir {ι : Type*} [Fintype ι] [DecidableEq ι]
+    {G : Subgroup (Matrix.unitaryGroup ι ℂ)}
+    (hG : IsClosed (G : Set (Matrix.unitaryGroup ι ℂ)))
+    {B : ℕ → Matrix ι ι ℂ} {Y₀ : Matrix ι ι ℂ}
+    (hB_ne : ∀ k, B k ≠ 0)
+    (hB_tend : Filter.Tendsto B Filter.atTop (nhds 0))
+    (hexpB : ∀ k, NormedSpace.exp (B k) ∈ Subtype.val '' (G : Set (Matrix.unitaryGroup ι ℂ)))
+    (hdir : open scoped Matrix.Norms.L2Operator in
+      Filter.Tendsto (fun k => (‖B k‖⁻¹ : ℝ) • B k) Filter.atTop (nhds Y₀)) :
+    Y₀ ∈ lieAlgebra G hG := by
+  open scoped Matrix.Norms.L2Operator in
+  let _ : NormedSpace ℝ (Matrix ι ι ℂ) := NormedSpace.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
+  rw [mem_lieAlgebra]
+  intro t
+  let r : ℕ → ℝ := fun k => ‖B k‖
+  let m : ℕ → ℤ := fun k => ⌊t / r k⌋
+  have hr_pos (k : ℕ) : 0 < r k := norm_pos_iff.mpr (hB_ne k)
+  have hr_tend : Filter.Tendsto r Filter.atTop (nhds 0) := by
+    have h := continuous_norm.continuousAt.tendsto.comp hB_tend
+    rw [norm_zero] at h
+    exact h
+  have hmr_tend : Filter.Tendsto (fun k : ℕ => (m k : ℝ) * r k) Filter.atTop (nhds t) := by
+    rw [tendsto_iff_norm_sub_tendsto_zero]
+    refine squeeze_zero (fun _ => norm_nonneg _) (fun k => ?_) hr_tend
+    have hrk := hr_pos k
+    have hle : (m k : ℝ) * r k ≤ t := by
+      simpa only [div_mul_cancel₀ t hrk.ne'] using
+        mul_le_mul_of_nonneg_right (Int.floor_le (t / r k)) hrk.le
+    have hgt : t - r k < (m k : ℝ) * r k := by
+      have h1 : t / r k - 1 < (m k : ℝ) := by linarith [Int.lt_floor_add_one (t / r k)]
+      have h2 := mul_lt_mul_of_pos_right h1 hrk
+      rwa [sub_mul, div_mul_cancel₀ t hrk.ne', one_mul] at h2
+    rw [Real.norm_eq_abs, abs_le]
+    exact ⟨by linarith, by linarith⟩
+  have hmB_tend : Filter.Tendsto (fun k : ℕ => m k • B k) Filter.atTop (nhds (t • Y₀)) := by
+    have hmB_eq (k : ℕ) : m k • B k = ((m k : ℝ) * r k) • ((r k)⁻¹ • B k) := by
+      rw [← Int.cast_smul_eq_zsmul ℝ (m k) (B k), smul_smul, mul_assoc,
+        mul_inv_cancel₀ (hr_pos k).ne', mul_one]
+    simp_rw [hmB_eq]
+    exact hmr_tend.smul hdir
+  exact (isClosed_val_image_of_isClosed hG).mem_of_tendsto
+    ((continuous_matrix_exp ι).continuousAt.tendsto.comp hmB_tend)
+    (Filter.Eventually.of_forall fun k => exp_zsmul_mem_val_image (hexpB k) (m k))
+
 /-- **Cartan / von Neumann theorem** for closed subgroups of `Matrix.unitaryGroup ι ℂ`: the image
 of `lieAlgebra G hG` under `NormedSpace.exp` contains a neighborhood of `1` in `G`
 ([Hall2015], Theorem 3.42; [vonNeumann1929], §II). -/
@@ -606,130 +653,64 @@ theorem exp_lieAlgebra_mem_nhds_one {ι : Type*} [Fintype ι] [DecidableEq ι]
     {g : G | ∃ A ∈ lieAlgebra G hG, g.val.val = NormedSpace.exp A} ∈ nhds (1 : G) := by
   open scoped Matrix.Norms.L2Operator in
   let _ : NormedSpace ℝ (Matrix ι ι ℂ) := NormedSpace.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
-  let _ : NormedAlgebra ℝ (Matrix ι ι ℂ) := NormedAlgebra.restrictScalars ℝ ℂ (Matrix ι ι ℂ)
   let S : Set G := {g : G | ∃ A ∈ lieAlgebra G hG, g.val.val = NormedSpace.exp A}
   by_contra hnot
-  have hex : ∀ n : ℕ, ∃ g : G, dist g 1 < ((n + 1 : ℝ)⁻¹) ∧ g ∉ S := by
-    intro n
-    have hpos : (0 : ℝ) < ((n + 1 : ℝ)⁻¹) := by positivity
+  have hex (n : ℕ) : ∃ g : G, dist g 1 < ((n + 1 : ℝ)⁻¹) ∧ g ∉ S := by
     have hnsub : ¬ Metric.ball (1 : G) ((n + 1 : ℝ)⁻¹) ⊆ S := fun hsub =>
-      hnot (Filter.mem_of_superset (Metric.ball_mem_nhds (1 : G) hpos) hsub)
+      hnot (Filter.mem_of_superset (Metric.ball_mem_nhds (1 : G) (by positivity)) hsub)
     obtain ⟨g, hgball, hgnS⟩ := Set.not_subset.mp hnsub
     exact ⟨g, Metric.mem_ball.mp hgball, hgnS⟩
   choose g hgdist hgnS using hex
-  have hg_tend : Filter.Tendsto g Filter.atTop (nhds (1 : G)) := by
-    rw [tendsto_iff_dist_tendsto_zero]
-    have hlim : Filter.Tendsto (fun n : ℕ => ((n + 1 : ℝ)⁻¹)) Filter.atTop (nhds 0) :=
-      tendsto_inv_atTop_zero.comp
-        (Filter.tendsto_atTop_add_const_right _ 1 tendsto_natCast_atTop_atTop)
-    exact squeeze_zero (fun n => dist_nonneg) (fun n => le_of_lt (hgdist n)) hlim
-  have hg_val_tend : Filter.Tendsto (fun n : ℕ => (g n).val.val) Filter.atTop
-      (nhds (1 : Matrix ι ι ℂ)) :=
-    (continuous_subtypeVal.comp continuous_subtypeVal).continuousAt.tendsto.comp hg_tend
+  have hg_val_tend : Filter.Tendsto (fun n : ℕ => (g n).val.val) Filter.atTop (nhds 1) := by
+    have hg_tend : Filter.Tendsto g Filter.atTop (nhds (1 : G)) :=
+      tendsto_iff_dist_tendsto_zero.mpr <| squeeze_zero (fun _ => dist_nonneg)
+        (fun n => (hgdist n).le)
+        (tendsto_inv_atTop_zero.comp
+          (Filter.tendsto_atTop_add_const_right _ 1 tendsto_natCast_atTop_atTop))
+    exact (continuous_subtypeVal.comp continuous_subtypeVal).continuousAt.tendsto.comp hg_tend
   obtain ⟨W, φA, φB, hWnhds, _, hφB_cont, _, hφB1, hfactor⟩ :=
     exists_nhds_unitary_eq_exp_mul_exp G hG
-  have hevW : ∀ᶠ n : ℕ in Filter.atTop, (g n).val.val ∈ W := hg_val_tend.eventually hWnhds
-  obtain ⟨N, hN⟩ := Filter.eventually_atTop.mp hevW
-  let u : ℕ → G := fun k => g (k + N)
-  have hu_val_tend : Filter.Tendsto (fun k : ℕ => (u k).val.val) Filter.atTop
-      (nhds (1 : Matrix ι ι ℂ)) :=
-    hg_val_tend.comp (Filter.tendsto_add_atTop_nat N)
-  let A : ℕ → Matrix ι ι ℂ := fun k => φA (u k).val.val
-  let B : ℕ → Matrix ι ι ℂ := fun k => φB (u k).val.val
-  have hAB : ∀ k : ℕ, A k ∈ lieAlgebra G hG ∧ B k ∈ lieAlgebraOrthComplement G hG ∧
+  obtain ⟨N, hN⟩ := Filter.eventually_atTop.mp (hg_val_tend.eventually hWnhds)
+  let u (k : ℕ) : G := g (k + N)
+  let A (k : ℕ) : Matrix ι ι ℂ := φA (u k).val.val
+  let B (k : ℕ) : Matrix ι ι ℂ := φB (u k).val.val
+  have hAB (k : ℕ) : A k ∈ lieAlgebra G hG ∧ B k ∈ lieAlgebraOrthComplement G hG ∧
       (u k).val.val = NormedSpace.exp (A k) * NormedSpace.exp (B k) :=
-    fun k => hfactor (u k).val.val (hN (k + N) (Nat.le_add_left N k)) (u k).val.property
-  have hB_tend : Filter.Tendsto B Filter.atTop (nhds (0 : Matrix ι ι ℂ)) := by
-    have hcont : ContinuousAt φB (1 : Matrix ι ι ℂ) := hφB_cont.continuousAt hWnhds
-    have h := hcont.tendsto.comp hu_val_tend
+    hfactor (u k).val.val (hN (k + N) (Nat.le_add_left N k)) (u k).val.property
+  have hB_tend : Filter.Tendsto B Filter.atTop (nhds 0) := by
+    have h := (hφB_cont.continuousAt hWnhds).tendsto.comp
+      (hg_val_tend.comp (Filter.tendsto_add_atTop_nat N))
     rw [hφB1] at h
     exact h
-  have hB_ne : ∀ k : ℕ, B k ≠ 0 := by
-    intro k hBk
+  have hB_ne (k : ℕ) : B k ≠ 0 := fun hBk => by
     obtain ⟨hAk, _, hu_eq⟩ := hAB k
-    have hu_exp : (u k).val.val = NormedSpace.exp (A k) := by
-      rw [hu_eq, hBk, NormedSpace.exp_zero, mul_one]
-    exact hgnS (k + N) ⟨A k, hAk, hu_exp⟩
-  have hexpB_mem : ∀ k : ℕ,
+    exact hgnS (k + N) ⟨A k, hAk, by rw [hu_eq, hBk, NormedSpace.exp_zero, mul_one]⟩
+  have hexpB (k : ℕ) :
       NormedSpace.exp (B k) ∈ Subtype.val '' (G : Set (Matrix.unitaryGroup ι ℂ)) := by
-    intro k
     obtain ⟨hAk, _, hu_eq⟩ := hAB k
     obtain ⟨h, hh, hhv⟩ := (mem_lieAlgebra.mp hAk) (-1)
-    have hhv' : h.val = NormedSpace.exp (-A k) := by
-      simpa only [neg_one_smul] using hhv
     refine ⟨h * (u k).val, G.mul_mem hh (u k).property, ?_⟩
     change h.val * (u k).val.val = NormedSpace.exp (B k)
-    rw [hhv', hu_eq, ← Matrix.mul_assoc,
-      ← Matrix.exp_add_of_commute (-A k) (A k) (Commute.refl (A k)).neg_left,
+    rw [show h.val = NormedSpace.exp (-A k) by simpa only [neg_one_smul] using hhv, hu_eq,
+      ← Matrix.mul_assoc, ← Matrix.exp_add_of_commute (-A k) (A k) (Commute.refl (A k)).neg_left,
       neg_add_cancel, NormedSpace.exp_zero, one_mul]
-  let Y : ℕ → Matrix ι ι ℂ := fun k => (‖B k‖⁻¹) • B k
-  have hY_norm : ∀ k : ℕ, ‖Y k‖ = 1 := by
-    intro k
+  let Y (k : ℕ) : Matrix ι ι ℂ := (‖B k‖⁻¹) • B k
+  have hK_compact : IsCompact
+      (Metric.sphere (0 : Matrix ι ι ℂ) 1 ∩ (lieAlgebraOrthComplement G hG : Set _)) :=
+    (isCompact_sphere 0 1).inter_right (lieAlgebraOrthComplement G hG).isClosed_of_finiteDimensional
+  have hY_mem (k : ℕ) :
+      Y k ∈ Metric.sphere (0 : Matrix ι ι ℂ) 1 ∩ (lieAlgebraOrthComplement G hG : Set _) := by
     have hpos : 0 < ‖B k‖ := norm_pos_iff.mpr (hB_ne k)
-    rw [norm_smul, Real.norm_eq_abs, abs_of_pos (inv_pos.mpr hpos), inv_mul_cancel₀ (ne_of_gt hpos)]
-  have hY_orth : ∀ k : ℕ, Y k ∈ lieAlgebraOrthComplement G hG := by
-    intro k
-    obtain ⟨_, hBk, _⟩ := hAB k
-    exact (lieAlgebraOrthComplement G hG).smul_mem _ hBk
-  let K : Set (Matrix ι ι ℂ) :=
-    Metric.sphere (0 : Matrix ι ι ℂ) 1 ∩ (lieAlgebraOrthComplement G hG : Set (Matrix ι ι ℂ))
-  have hK_compact : IsCompact K := by
-    have hsp : IsCompact (Metric.sphere (0 : Matrix ι ι ℂ) 1) := isCompact_sphere 0 1
-    exact hsp.inter_right (lieAlgebraOrthComplement G hG).isClosed_of_finiteDimensional
-  have hY_memK : ∀ k : ℕ, Y k ∈ K := fun k =>
-    ⟨by rw [Metric.mem_sphere, dist_zero_right]; exact hY_norm k, hY_orth k⟩
-  obtain ⟨Y₀, hY₀K, φ, hφ_mono, hYφ_tend⟩ := hK_compact.tendsto_subseq hY_memK
-  have hY₀_norm : ‖Y₀‖ = 1 := by
-    have h := hY₀K.1
-    rw [Metric.mem_sphere, dist_zero_right] at h
-    exact h
-  have hY₀_lie : Y₀ ∈ lieAlgebra G hG := by
-    rw [mem_lieAlgebra]
-    intro t
-    let r : ℕ → ℝ := fun k => ‖B (φ k)‖
-    let m : ℕ → ℤ := fun k => ⌊t / r k⌋
-    have hr_pos : ∀ k : ℕ, 0 < r k := fun k => norm_pos_iff.mpr (hB_ne (φ k))
-    have hr_tend : Filter.Tendsto r Filter.atTop (nhds 0) := by
-      have h0 : Filter.Tendsto (fun k => B (φ k)) Filter.atTop (nhds (0 : Matrix ι ι ℂ)) :=
-        hB_tend.comp hφ_mono.tendsto_atTop
-      have h := continuous_norm.continuousAt.tendsto.comp h0
-      rw [norm_zero] at h
-      exact h
-    have hmr_tend : Filter.Tendsto (fun k : ℕ => (m k : ℝ) * r k) Filter.atTop (nhds t) := by
-      rw [tendsto_iff_norm_sub_tendsto_zero]
-      refine squeeze_zero (fun _ => norm_nonneg _) (fun k => ?_) hr_tend
-      have hrk : 0 < r k := hr_pos k
-      have hle : (m k : ℝ) ≤ t / r k := Int.floor_le (t / r k)
-      have hlt : t / r k - 1 < (m k : ℝ) := by
-        linarith [Int.lt_floor_add_one (t / r k)]
-      have hmul_le : (m k : ℝ) * r k ≤ t := by
-        calc (m k : ℝ) * r k ≤ (t / r k) * r k :=
-              mul_le_mul_of_nonneg_right hle (le_of_lt hrk)
-          _ = t := div_mul_cancel₀ t (ne_of_gt hrk)
-      have hmul_gt : t - r k < (m k : ℝ) * r k := by
-        calc t - r k = (t / r k - 1) * r k := by
-              rw [sub_mul, div_mul_cancel₀ t (ne_of_gt hrk), one_mul]
-          _ < (m k : ℝ) * r k := mul_lt_mul_of_pos_right hlt hrk
-      rw [Real.norm_eq_abs, abs_le]
-      exact ⟨by linarith, by linarith⟩
-    have hmB_eq : ∀ k : ℕ, m k • B (φ k) = ((m k : ℝ) * r k) • Y (φ k) := by
-      intro k
-      have hrne : r k ≠ 0 := ne_of_gt (hr_pos k)
-      rw [← Int.cast_smul_eq_zsmul ℝ (m k) (B (φ k))]
-      simp only [Y, r, smul_smul, mul_assoc, mul_inv_cancel₀ hrne, mul_one]
-    have hmB_tend : Filter.Tendsto (fun k : ℕ => m k • B (φ k)) Filter.atTop (nhds (t • Y₀)) := by
-      simp_rw [hmB_eq]
-      exact hmr_tend.smul hYφ_tend
-    have hexp_tend : Filter.Tendsto (fun k : ℕ => NormedSpace.exp (m k • B (φ k)))
-        Filter.atTop (nhds (NormedSpace.exp (t • Y₀))) :=
-      (continuous_matrix_exp ι).continuousAt.tendsto.comp hmB_tend
-    have hexp_mem : ∀ k : ℕ,
-        NormedSpace.exp (m k • B (φ k)) ∈ Subtype.val '' (G : Set (Matrix.unitaryGroup ι ℂ)) :=
-      fun k => exp_zsmul_mem_val_image (hexpB_mem (φ k)) (m k)
-    exact (isClosed_val_image_of_isClosed hG).mem_of_tendsto hexp_tend
-      (Filter.Eventually.of_forall hexp_mem)
+    refine ⟨?_, (lieAlgebraOrthComplement G hG).smul_mem _ (hAB k).2.1⟩
+    rw [Metric.mem_sphere, dist_zero_right, norm_smul, Real.norm_eq_abs,
+      abs_of_pos (inv_pos.mpr hpos), inv_mul_cancel₀ hpos.ne']
+  obtain ⟨Y₀, hY₀K, φ, hφ_mono, hYφ_tend⟩ := hK_compact.tendsto_subseq hY_mem
+  have hY₀_lie : Y₀ ∈ lieAlgebra G hG :=
+    mem_lieAlgebra_of_tendsto_unit_dir hG (fun k => hB_ne (φ k))
+      (hB_tend.comp hφ_mono.tendsto_atTop) (fun k => hexpB (φ k)) hYφ_tend
   have hY₀_bot : Y₀ ∈ lieAlgebra G hG ⊓ lieAlgebraOrthComplement G hG := ⟨hY₀_lie, hY₀K.2⟩
   rw [lieAlgebra_inf_orthComplement, Submodule.mem_bot] at hY₀_bot
+  have hY₀_norm : ‖Y₀‖ = 1 := by simpa only [Metric.mem_sphere, dist_zero_right] using hY₀K.1
   rw [hY₀_bot, norm_zero] at hY₀_norm
   exact zero_ne_one hY₀_norm
 
