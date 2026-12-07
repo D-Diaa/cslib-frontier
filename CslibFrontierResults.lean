@@ -178,6 +178,7 @@ import CslibFrontierResults.Entries.HittingSet
 import CslibFrontierResults.Entries.ODonnellLowDegreeGranularity
 import CslibFrontierResults.Entries.HananiTutte
 import CslibFrontierResults.Entries.ODonnellMonotoneCoefficient
+import CslibFrontierResults.Entries.QueryPebblingCrypto
 import CslibFrontierResults.Entries.VeriPBClique
 import CslibFrontierResults.Entries.SingleMinded
 import CslibFrontierResults.Entries.GraphicalGames
