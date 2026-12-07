@@ -9,9 +9,11 @@ sanitization). Keep this file under 8 KB (`scripts/check_hygiene.py`).
 
 ## Concrete UC and Core-Unification Conventions (#11047, #10823, #2205)
 
-- **Statistical machine replacement:** Reuse the concrete bounds in
-  [MachineClosenessConcrete.lean](MachineClosenessConcrete.lean),
-  [DistributedConcrete.lean](DistributedConcrete.lean), and [SFEConcrete.lean](SFEConcrete.lean).
+- **Statistical machine replacement and concrete `fsfe` bounds:** Reuse
+  [MachineClosenessConcrete.lean](MachineClosenessConcrete.lean) and
+  [DistributedConcrete.lean](DistributedConcrete.lean) for concrete statistical machine
+  replacement (and [SFEConcrete.lean](SFEConcrete.lean) for concrete `fsfe` honest-input privacy
+  and output-distinguishing separation).
 - **Concrete reduction beneath asymptotic `EmulatesOn`:** Alongside the asymptotic headline
   required first by [policy/statements.md](../../../../policy/statements.md#security-theorems),
   prefer proving an explicit concrete `(t, q, ε)` reduction lemma underneath and deriving the
@@ -28,4 +30,5 @@ sanitization). Keep this file under 8 KB (`scripts/check_hygiene.py`).
 - Name the security layer and any `Profile` restrictions upfront in declarations, docstrings, and
   PR descriptions (pairing restricted testers with a dummy-adversary witness where applicable), and
   verify every headline against
-  [uc-tcb-audit.md](../../../../manual/workflows/uc-tcb-audit.md) plus `#print axioms`.
+  [uc-tcb-audit.md](../../../../manual/workflows/uc-tcb-audit.md) (including its local
+  `#print axioms` check).
