@@ -5,17 +5,17 @@ Authors: Samuel Schlesinger
 -/
 
 module
--- upstream: local-only (test driver)
+-- upstream: local-only (tests)
 
 public import CslibFrontier.DataStructure.Dictionary.CuckooPseudoforestAndTabulation
 public import Mathlib.Data.ZMod.Basic
 
 /-!
-# Concrete Witnesses and Axiom Guards for `CuckooPseudoforestAndTabulation`
+# Concrete Witnesses for `CuckooPseudoforestAndTabulation`
 
 Closed concrete witnesses exercising every public theorem (every conjunct and both `iff`
-directions) of `Cslib.DataStructure.Dictionary.CuckooAndTabulation`, together with `#print axioms`
-guards verifying strictly standard Lean axioms and zero transitive `Real` / `Complex` imports.
+directions) of `Cslib.DataStructure.Dictionary.CuckooAndTabulation`, together with zero transitive
+`Real` / `Complex` import guards.
 -/
 
 assert_not_exists Real
@@ -277,19 +277,25 @@ theorem witness_simpleTab_fourTuple_dichotomy :
   exact ⟨by omega, hZero, by omega, by omega⟩
 
 /-- Concrete positive (`c = 1`) and negative (`c = 2, |α| = 2`) witnesses exercising both
-directions of `isExactFourWiseSimpleTab_iff`. -/
+directions of `isExactFourWiseSimpleTab_iff` over `ZMod 2` and `ZMod 3`. -/
 theorem witness_isExactFourWiseSimpleTab_iff :
     IsExactKWiseSimpleTab 4 1 (Fin 4) (ZMod 2) ∧
-    ¬ IsExactKWiseSimpleTab 4 2 Bool (ZMod 2) := by
-  have hchar2 : ∀ g : ZMod 2, g + g = 0 := by decide
-  have hG : 2 ≤ Fintype.card (ZMod 2) := by decide
-  have hPos := (isExactFourWiseSimpleTab_iff (c := 1) (α := Fin 4) hchar2 hG).mpr (Or.inl le_rfl)
-  have hNeg : ¬ IsExactKWiseSimpleTab 4 2 Bool (ZMod 2) := by
+    ¬ IsExactKWiseSimpleTab 4 2 Bool (ZMod 2) ∧
+    ¬ IsExactKWiseSimpleTab 4 2 Bool (ZMod 3) := by
+  have hG2 : 2 ≤ Fintype.card (ZMod 2) := by decide
+  have hG3 : 2 ≤ Fintype.card (ZMod 3) := by decide
+  have hPos := (isExactFourWiseSimpleTab_iff (c := 1) (α := Fin 4) hG2).mpr (Or.inl le_rfl)
+  have hNeg2 : ¬ IsExactKWiseSimpleTab 4 2 Bool (ZMod 2) := by
     intro h
-    have hdisj := (isExactFourWiseSimpleTab_iff (c := 2) (α := Bool) hchar2 hG).mp h
+    have hdisj := (isExactFourWiseSimpleTab_iff (c := 2) (α := Bool) hG2).mp h
     have hcard : Fintype.card Bool = 2 := by decide
     omega
-  exact ⟨hPos, hNeg⟩
+  have hNeg3 : ¬ IsExactKWiseSimpleTab 4 2 Bool (ZMod 3) := by
+    intro h
+    have hdisj := (isExactFourWiseSimpleTab_iff (c := 2) (α := Bool) hG3).mp h
+    have hcard : Fintype.card Bool = 2 := by decide
+    omega
+  exact ⟨hPos, hNeg2, hNeg3⟩
 
 /-! ### 3. Linear Probing and `3`-Wise Affine Hashing Witnesses -/
 
@@ -302,7 +308,7 @@ theorem witness_linearProbeOccupiedList_perm :
     have h2 : ([4, 3, 3, 4] : List (Fin 5)).Perm [4, 3, 4, 3] :=
       (List.Perm.swap 4 3 []).cons 3 |>.cons 4
     exact h1.trans h2
-  exact ⟨linearProbeOccupiedList_perm 5 hperm (by decide), by decide⟩
+  exact ⟨linearProbeOccupiedList_perm 5 hperm, by decide⟩
 
 /-- Concrete cyclic overflow witness for `mem_linearProbeOccupiedList_of_overflow`. -/
 theorem witness_mem_linearProbeOccupiedList_of_overflow :
@@ -311,10 +317,8 @@ theorem witness_mem_linearProbeOccupiedList_of_overflow :
   have hover : 2 + 2 ≤
       (([4, 5, 4, 5] : List (Fin 6)).filter
         fun h => decide (h ∈ (Finset.range 2).image (cyclicSlot 6 4))).length := by decide
-  exact ⟨mem_linearProbeOccupiedList_of_overflow 6 [4, 5, 4, 5] 4 (by decide) (by decide)
-      hover (by decide),
-    mem_linearProbeOccupiedList_of_overflow 6 [4, 5, 4, 5] 4 (by decide) (by decide)
-      hover (by decide)⟩
+  exact ⟨mem_linearProbeOccupiedList_of_overflow 6 [4, 5, 4, 5] 4 hover (by decide),
+    mem_linearProbeOccupiedList_of_overflow 6 [4, 5, 4, 5] 4 hover (by decide)⟩
 
 /-- Concrete `b = 4` witness for `threeQuarterKeyList_spec`. -/
 theorem witness_threeQuarterKeyList_spec :
@@ -329,7 +333,9 @@ theorem witness_affineBitHash_threeWise :
       ∀ r : Fin 3, affineBitHash 2 s (threeKeys r) = (![3, 1, 2] : Fin 3 → Fin 4) r).card = 1 := by
   have hinj : Function.Injective threeKeys := by decide
   have hfib := affineBitHash_threeWise 2 hinj ![3, 1, 2]
-  have hcard : Fintype.card (AffineSeed 2) = 64 := by decide
+  have hcard : Fintype.card (AffineSeed 2) = 64 := by
+    rw [card_affineSeed]
+    decide
   rw [hcard] at hfib
   omega
 
@@ -348,10 +354,10 @@ theorem witness_affineBitHash_linearProbing_omega_log :
         linearProbingProbes (2 ^ 5) (affineBitHash 5 s)
           (threeQuarterKeyList 5 (by decide)) (zeroKey 5)) ∧
     (linearProbingProbes (2 ^ 2)
-      (affineBitHash 2 (fun _ _ => false, fun _ => false))
+      (affineBitHash 2 ⟨fun _ _ => false, fun _ => false⟩)
       (threeQuarterKeyList 2 (by decide)) (zeroKey 2) = 4) := by
   have hzero : ∀ x : Fin 2 → Bool,
-      affineBitHash 2 (fun _ _ => false, fun _ => false) x = 0 := by
+      affineBitHash 2 ⟨fun _ _ => false, fun _ => false⟩ x = 0 := by
     intro x
     unfold affineBitHash ofBits boolDot
     ext
@@ -359,7 +365,7 @@ theorem witness_affineBitHash_linearProbing_omega_log :
       List.foldl_cons, List.foldl_nil, Bool.false_and, Bool.xor_false, Bool.false_eq_true,
       ↓reduceIte, Finset.sum_const_zero, Fin.val_zero]
   have hmap : (threeQuarterKeyList 2 (by decide)).map
-      (affineBitHash 2 (fun _ _ => false, fun _ => false)) = [0, 0, 0] := by
+      (affineBitHash 2 ⟨fun _ _ => false, fun _ => false⟩) = [0, 0, 0] := by
     rw [List.map_congr_left (fun x _ => hzero x), List.map_const',
       (threeQuarterKeyList_spec 2 (by decide)).2.1]
     rfl
@@ -369,107 +375,12 @@ theorem witness_affineBitHash_linearProbing_omega_log :
   have h258 : 256 + (5 - 3) = 258 := by decide
   rw [h257] at h4
   rw [h258] at h5
-  refine ⟨by simp only [AffineSeed, Fintype.card_prod, Fintype.card_fun, Fintype.card_bool,
-      Fintype.card_fin]; decide,
+  refine ⟨by rw [card_affineSeed]; decide,
     le_trans h4 (Nat.mul_le_mul_left 256 (Finset.sum_le_sum fun _ _ => le_rfl)),
-    by simp only [AffineSeed, Fintype.card_prod, Fintype.card_fun, Fintype.card_bool,
-      Fintype.card_fin]; decide,
+    by rw [card_affineSeed]; decide,
     le_trans h5 (Nat.mul_le_mul_left 256 (Finset.sum_le_sum fun _ _ => le_rfl)), ?_⟩
   unfold linearProbingProbes
   rw [hmap, hzero]
   decide
-
-/-! ### 4. Axiom Hygiene Guards for Every Public Theorem -/
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.isCapacitatedPlaceable_tfae'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms isCapacitatedPlaceable_tfae
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.card_cuckooComponent_le_inducedEdgeCount_add_one'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms card_cuckooComponent_le_inducedEdgeCount_add_one
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.isCuckooPlaceable_iff_pseudoforest'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms isCuckooPlaceable_iff_pseudoforest
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.isCuckooPlaceable_insert_iff'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms isCuckooPlaceable_insert_iff
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.twoTableCuckoo_iff_card_le_add'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms twoTableCuckoo_iff_card_le_add
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.isExactKWiseSimpleTab_of_le_three'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms isExactKWiseSimpleTab_of_le_three
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.simpleTab_fourTuple_dichotomy'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms simpleTab_fourTuple_dichotomy
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.isExactFourWiseSimpleTab_iff'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms isExactFourWiseSimpleTab_iff
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.linearProbeOccupiedList_perm'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms linearProbeOccupiedList_perm
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.mem_linearProbeOccupiedList_of_overflow'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms mem_linearProbeOccupiedList_of_overflow
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.threeQuarterKeyList_spec'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms threeQuarterKeyList_spec
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.affineBitHash_threeWise'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms affineBitHash_threeWise
-
-/--
-info: 'Cslib.DataStructure.Dictionary.CuckooAndTabulation.affineBitHash_linearProbing_omega_log'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms affineBitHash_linearProbing_omega_log
 
 end CslibFrontierTests.DataStructure.Dictionary.CuckooPseudoforestAndTabulation

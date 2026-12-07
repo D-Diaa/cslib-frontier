@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Google LLC. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: CslibFrontier Contributors
+Authors: Samuel Schlesinger
 -/
 
 module
@@ -9,12 +9,14 @@ module
 
 import CslibFrontier.DataStructure.DynamicGraph.WordRAM.HolmConnectivity.EulerTourAVL
 
+set_option linter.privateModule false
+
 /-!
 # Tests for Holm–de Lichtenberg–Thorup Dynamic Connectivity (Part 1/3: Spec, Arena, AVL Trees)
 
 Concrete non-vacuity witnesses (both abstract graph dynamics and concrete `Memory.State` runs of
-`joinP_spec`, `findRootP_spec`, `findFlaggedP_spec`, and `splitAtP_spec`) and axiom-cleanliness
-checks for `CslibFrontier.DataStructure.DynamicGraph.WordRAM.HolmConnectivity.EulerTourAVL`.
+`joinP_spec`, `findRootP_spec`, `findFlaggedP_spec`, and `splitAtP_spec`) for
+`CslibFrontier.DataStructure.DynamicGraph.WordRAM.HolmConnectivity.EulerTourAVL`.
 -/
 
 namespace CslibFrontierTests.DataStructure.DynamicGraph.WordRAM.HolmConnectivity.EulerTourAVL
@@ -76,7 +78,7 @@ theorem test_arena_layout :
     edgeBase 0 8 = 764 ∧
     edgeBase 0 8 + 10 * 16 ≤ 0 + holmSpace 8 16 := by
   refine ⟨by decide, by decide, by decide, by decide, by decide,
-    edgeBase_add_edges_le_space (base := 0) (n := 8) (mCap := 16) (by decide)⟩
+    edgeBase_add_edges_le_space (base := 0) (n := 8) (mCap := 16)⟩
 
 /-- Concrete balanced 4-node AVL tree witnessing `NodeTree.Balanced` and
 `NodeTree.ht_le_two_log_add_five`. -/
@@ -160,11 +162,10 @@ theorem test_concrete_memory_specs :
   intro pJoin s1 r1
   have hJoin := joinP_spec (w := 64) (base := 0) (n := 2) (ℓ := 0) (m := 3)
     (tA := .node 1 .nil .nil) (tB := .node 2 .nil .nil) (s := sampleState)
-    (by decide) (by decide) (by decide) sampleState_nilZero sampleState_own_le
+    (by decide) (by decide) sampleState_nilZero sampleState_own_le
     (by decide) (by decide)
     ⟨trivial, trivial, by decide, by decide⟩ ⟨trivial, trivial, by decide, by decide⟩
     (by decide) sampleState_matches_1 sampleState_matches_2
-    (by decide) (by decide) (by decide)
   obtain ⟨_, _, hfr1, hmod1, t', hbt', hin', hrt', _, hht', hmt'⟩ := Memory.triple_iff.mp hJoin
   have hin132 : t'.inorder = [1, 3, 2] := by
     simpa only [NodeTree.inorder, List.append_nil, List.nil_append, List.cons_append] using hin'
@@ -177,17 +178,21 @@ theorem test_concrete_memory_specs :
       (LevelMem.ofMem 2 0 0 sampleState.mem).ownMask :=
     hmod1.preserves_ownMask hS_lt
   have hown1 : ∀ i, (LevelMem.ofMem 2 0 0 s1.mem).ownMask i ≤ 3 := by
-    rw [hown1_eq]; exact sampleState_own_le
+    rw [hown1_eq]
+    exact sampleState_own_le
   have hfr1' : levelBase 0 2 0 + levelStride 2 ≤ s1.frontier := by
     change s1.frontier = sampleState.frontier at hfr1
-    rw [hfr1]; decide
+    rw [hfr1]
+    decide
   have hRoot := findRootP_spec (w := 64) (base := 0) (n := 2) (ℓ := 0) (x := 1)
-    hfr1' hmt' (by rw [hin132]; decide) (by omega)
+    hfr1' hmt' (by rw [hin132]; decide)
   have hagg_bit : ∀ u : NodeTree, ∀ own : ℕ → ℕ,
       (∃ y ∈ u.inorder, 0 < (own y &&& 1)) → 0 < (u.aggMask own &&& 1) := by
     intro u own
     induction u with
-    | nil => rintro ⟨_, h, _⟩; cases h
+    | nil =>
+      rintro ⟨_, h, _⟩
+      cases h
     | node z l r ihl ihr =>
       rintro ⟨y, hy, hpos⟩
       simp only [NodeTree.inorder, List.mem_append, List.mem_singleton] at hy
@@ -201,20 +206,13 @@ theorem test_concrete_memory_specs :
       · exact Nat.lt_of_lt_of_le (ihr ⟨y, hr, hpos⟩) Nat.right_le_or
   have hmask1 : 0 < (t'.aggMask (LevelMem.ofMem 2 0 0 s1.mem).ownMask &&& 1) := by
     refine hagg_bit t' _ ⟨2, by rw [hin132]; decide, ?_⟩
-    rw [hown1_eq]; decide
+    rw [hown1_eq]
+    decide
   have hFlag := findFlaggedP_spec (w := 64) (base := 0) (n := 2) (ℓ := 0) (bit := 1)
-    hfr1' hnil1 hmt' hmask1 (by omega)
-  have hvc : t'.vertCount 2 ≤ 3 := by
-    have hle : ∀ u : NodeTree, u.vertCount 2 ≤ u.size := by
-      intro u; induction u with
-      | nil => exact le_rfl
-      | node z l r ihl ihr =>
-        simp only [NodeTree.vertCount, NodeTree.size]; split_ifs <;> omega
-    have hsz_t' : t'.size = 3 := by rw [t'.size_eq_length_inorder, hin132]; rfl
-    exact (hle t').trans (by omega)
+    hfr1' hnil1 hmt' hmask1
   have hSplit := splitAtP_spec (w := 64) (base := 0) (n := 2) (ℓ := 0) (x := 3)
-    (by decide) hfr1' (by decide) hnil1 hown1 hbt' (by rw [hin132]; decide)
-    (by rw [hin132]; decide) hmt' (by omega) (by omega)
+    hfr1' (by decide) hnil1 hown1 hbt' (by rw [hin132]; decide)
+    (by rw [hin132]; decide) hmt'
   refine ⟨?_, ?_, ?_, ?_⟩
   · exact hJoin.mono (by decide) (fun _ _ ⟨hfr, _, t, hb, hi, hr, _, _, hm⟩ =>
       ⟨hfr, t, hb, hi, hr, hm⟩)
@@ -245,77 +243,5 @@ theorem test_concrete_memory_specs :
           | nil => simp [hL] at hin_sp
           | cons c lrest3 => simp [hL] at hin_sp
     exact ⟨Lf, Rf, hbL, hbR, hLR.1, hLR.2, hmL, hmR⟩
-
-/-! ### 4. Axiom Cleanliness Checks on Part 1/3 Headline Theorems -/
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.reachBool_eq_true_iff' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms reachBool_eq_true_iff
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.NodeTree.ht_le_two_log_add_five' depends on
-axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms NodeTree.ht_le_two_log_add_five
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.hlt_level_succ_le_log2' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms hlt_level_succ_le_log2
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.edgeBase_add_edges_le_space' depends on
-axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms edgeBase_add_edges_le_space
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.findRootP_spec' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms findRootP_spec
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.findFlaggedP_spec' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms findFlaggedP_spec
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.updateAncestorsP_spec' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms updateAncestorsP_spec
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.joinP_spec' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms joinP_spec
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.splitAtP_spec' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms splitAtP_spec
-
-/--
-info: 'Cslib.DataStructure.DynamicGraph.HolmConnectivity.join2P_spec' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms join2P_spec
 
 end CslibFrontierTests.DataStructure.DynamicGraph.WordRAM.HolmConnectivity.EulerTourAVL

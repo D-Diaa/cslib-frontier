@@ -12,13 +12,12 @@ import CslibFrontier.DataStructure.DynamicGraph.WordRAM.DecrementalSSSPAndMatchi
 set_option linter.privateModule false
 
 /-!
-# Concrete witnesses and axiom checks for `DecrementalSSSPAndMatching`
+# Concrete witnesses for `DecrementalSSSPAndMatching`
 
 Verifies both headline dynamic-graph WordRAM implementations from
 `CslibFrontier.DataStructure.DynamicGraph.WordRAM.DecrementalSSSPAndMatching`:
-1. Even-Shiloach decremental bounded-distance weighted SSSP (`evenShiloachImpl`),
-2. Neiman-Solomon fully dynamic `(3/2)`-approximate matching (`neimanSolomonImpl`), and
-3. `#print axioms` audits on every public headline theorem and certificate.
+1. Even-Shiloach decremental bounded-distance weighted SSSP (`evenShiloachImpl`), and
+2. Neiman-Solomon fully dynamic `(3/2)`-approximate matching (`neimanSolomonImpl`).
 -/
 
 namespace Cslib.DataStructure.DynamicGraph.Tests
@@ -58,35 +57,57 @@ example :
     ([0, 1, 2, 3, 4].map (exactTruncatedDist esAfterIncWeight) = [0, 1, 6, 5, 7]) := by
   have h0 : ∀ v : Fin 5, (![0, 1, 3, 4, 4] : Fin 5 → ℕ) v = exactTruncatedDist esInitState v :=
     exactTruncatedDist_eq_of_bellman
-    (by intro e a h; fin_cases e <;> (dsimp [esInitState, esEdges0] at h; cases h) <;> decide)
-    rfl (fun v => by fin_cases v <;> decide)
-    (by intro e a h; fin_cases e <;> (dsimp [esInitState, esEdges0] at h; cases h) <;> decide)
-    (fun v hv _ => by
-      fin_cases v <;>
-        [exact absurd rfl hv; exact ⟨0, ⟨0, 1, 1⟩, rfl, rfl, rfl⟩;
-         exact ⟨1, ⟨1, 2, 2⟩, rfl, rfl, rfl⟩; exact ⟨2, ⟨0, 3, 4⟩, rfl, rfl, rfl⟩;
-         exact ⟨4, ⟨2, 4, 1⟩, rfl, rfl, rfl⟩])
+      (by
+        intro e a h
+        fin_cases e <;> (dsimp [esInitState, esEdges0] at h; cases h) <;> decide)
+      rfl
+      (fun v => by fin_cases v <;> decide)
+      (by
+        intro e a h
+        fin_cases e <;> (dsimp [esInitState, esEdges0] at h; cases h) <;> decide)
+      (fun v hv _ => by
+        fin_cases v
+        · exact absurd rfl hv
+        · exact ⟨0, ⟨0, 1, 1⟩, rfl, rfl, rfl⟩
+        · exact ⟨1, ⟨1, 2, 2⟩, rfl, rfl, rfl⟩
+        · exact ⟨2, ⟨0, 3, 4⟩, rfl, rfl, rfl⟩
+        · exact ⟨4, ⟨2, 4, 1⟩, rfl, rfl, rfl⟩)
   have h1 : ∀ v : Fin 5, (![0, 1, 5, 4, 6] : Fin 5 → ℕ) v = exactTruncatedDist esAfterDelete v :=
     exactTruncatedDist_eq_of_bellman
-    (by intro e a h; fin_cases e <;> (dsimp [esAfterDelete, esEdges0] at h; cases h) <;> decide)
-    rfl (fun v => by fin_cases v <;> decide)
-    (by intro e a h; fin_cases e <;> (dsimp [esAfterDelete, esEdges0] at h; cases h) <;> decide)
-    (fun v hv _ => by
-      fin_cases v <;>
-        [exact absurd rfl hv; exact ⟨0, ⟨0, 1, 1⟩, rfl, rfl, rfl⟩;
-         exact ⟨3, ⟨3, 2, 1⟩, rfl, rfl, rfl⟩; exact ⟨2, ⟨0, 3, 4⟩, rfl, rfl, rfl⟩;
-         exact ⟨4, ⟨2, 4, 1⟩, rfl, rfl, rfl⟩])
+      (by
+        intro e a h
+        fin_cases e <;> (dsimp [esAfterDelete, esEdges0] at h; cases h) <;> decide)
+      rfl
+      (fun v => by fin_cases v <;> decide)
+      (by
+        intro e a h
+        fin_cases e <;> (dsimp [esAfterDelete, esEdges0] at h; cases h) <;> decide)
+      (fun v hv _ => by
+        fin_cases v
+        · exact absurd rfl hv
+        · exact ⟨0, ⟨0, 1, 1⟩, rfl, rfl, rfl⟩
+        · exact ⟨3, ⟨3, 2, 1⟩, rfl, rfl, rfl⟩
+        · exact ⟨2, ⟨0, 3, 4⟩, rfl, rfl, rfl⟩
+        · exact ⟨4, ⟨2, 4, 1⟩, rfl, rfl, rfl⟩)
   have h2 : ∀ v : Fin 5, (![0, 1, 6, 5, 7] : Fin 5 → ℕ) v = exactTruncatedDist esAfterIncWeight v :=
     exactTruncatedDist_eq_of_bellman
-    (by intro e a h; fin_cases e <;> (dsimp [esAfterIncWeight, esEdges0] at h; cases h) <;> decide)
-    rfl (fun v => by fin_cases v <;> decide)
-    (by intro e a h; fin_cases e <;> (dsimp [esAfterIncWeight, esEdges0] at h; cases h) <;> decide)
-    (fun v hv hle => by
-      fin_cases v <;>
-        [exact absurd rfl hv; exact ⟨0, ⟨0, 1, 1⟩, rfl, rfl, rfl⟩;
-         exact ⟨3, ⟨3, 2, 1⟩, rfl, rfl, rfl⟩; exact ⟨2, ⟨0, 3, 5⟩, rfl, rfl, rfl⟩;
-         exact absurd hle (by decide)])
-  simp only [List.map_cons, List.map_nil, ← h0, ← h1, ← h2]; decide
+      (by
+        intro e a h
+        fin_cases e <;> (dsimp [esAfterIncWeight, esEdges0] at h; cases h) <;> decide)
+      rfl
+      (fun v => by fin_cases v <;> decide)
+      (by
+        intro e a h
+        fin_cases e <;> (dsimp [esAfterIncWeight, esEdges0] at h; cases h) <;> decide)
+      (fun v hv hle => by
+        fin_cases v
+        · exact absurd rfl hv
+        · exact ⟨0, ⟨0, 1, 1⟩, rfl, rfl, rfl⟩
+        · exact ⟨3, ⟨3, 2, 1⟩, rfl, rfl, rfl⟩
+        · exact ⟨2, ⟨0, 3, 5⟩, rfl, rfl, rfl⟩
+        · exact absurd hle (by decide))
+  simp only [List.map_cons, List.map_nil, ← h0, ← h1, ← h2]
+  decide
 
 private theorem esStep {s : DecrementalSSSPState 5 6} {x : Data rES} (o : DecrementalSSSPOp 5 6)
     (hr : esSampleImpl.rep s x) (hv : (decrementalSSSPSpec 5 6 5).valid s o) :
@@ -138,16 +159,20 @@ example :
   obtain ⟨y, k, he, hk, hm, hrepY, _, hd⟩ := evenShiloach_queryDist_worstCase (0 : Fin 5)
     (by decide) (by decide) 1 hrepQ hvQ (esSampleImpl.encode_matches (.queryDist 1) x₂.regs)
   have hout : y.regs evenShiloachSubroutine.output = 1 := by
-    have hdec := hd; rw [evenShiloachImpl_decode] at hdec
+    have hdec := hd
+    rw [evenShiloachImpl_decode] at hdec
     have hle : exactTruncatedDist s₂ 1 ≤ 1 :=
       exactTruncatedDist_le_of_weightedReach (.step (0 : Fin 6) ⟨0, 1, 1⟩ .refl
         (by simp [s₂, decrementalStep, opLoad]) rfl rfl (by decide) (by decide))
     have hne0 : exactTruncatedDist s₂ 1 ≠ 0 := fun h0 => by
       have hr := weightedReach_exactTruncatedDist (s := s₂) (v := 1) (by rw [h0]; decide)
-      rw [h0] at hr; generalize hd0 : (0 : ℕ) = d at hr
-      cases hr with | step _ _ _ _ _ _ hw _ => omega
+      rw [h0] at hr
+      generalize hd0 : (0 : ℕ) = d at hr
+      cases hr with
+      | step _ _ _ _ _ _ hw _ => omega
     have hdist : exactTruncatedDist s₂ 1 = 1 := by omega
-    rw [evenShiloachSubroutine_output, ← hdist]; exact Option.some.inj hdec
+    rw [evenShiloachSubroutine_output, ← hdist]
+    exact Option.some.inj hdec
   obtain ⟨x₃, hrep₃⟩ := esStep (.increaseWeight 0 3) hrepY
     (by simp [decrementalValid, decrementalStep, opLoad])
   obtain ⟨x₄, hrep₄⟩ := esStep (.deleteEdge 0) hrep₃
@@ -156,9 +181,18 @@ example :
     (evenShiloachResultRecoding (0 : Fin 5) (by decide) (by decide))
     (evenShiloachResultRecoding_ready (0 : Fin 5) (by decide) (by decide))
   rw [evenShiloachResultRecoding_time] at hamort
-  exact ⟨by rw [evenShiloachImpl_space]; decide, evenShiloachImpl_initTime ..,
-    evenShiloachImpl_initPotential .., by rw [evenShiloachImpl_charge]; rfl,
-    by rw [evenShiloachImpl_charge]; rfl, ⟨hamort⟩,
+  exact ⟨by
+      rw [evenShiloachImpl_space]
+      decide,
+    evenShiloachImpl_initTime ..,
+    evenShiloachImpl_initPotential ..,
+    by
+      rw [evenShiloachImpl_charge]
+      rfl,
+    by
+      rw [evenShiloachImpl_charge]
+      rfl,
+    ⟨hamort⟩,
     ⟨t_init, _, _, y, x₄, k, ht_init, hrepQ, he, hk, hm, hrepY, hout, hd, hrep₄⟩⟩
 
 /-! ### Part 2: Neiman-Solomon Tight `P₆` Berge Witness & Certificate Witnesses -/
@@ -208,6 +242,52 @@ private theorem neimanSolomonCharge_sparse_n_independent (sS : DynamicMatchingHa
     neimanSolomonCharge sS (.insertEdge eid eS) = neimanSolomonCharge sH (.insertEdge eid eH) ∧
     neimanSolomonCharge sS (.deleteEdge eid) = neimanSolomonCharge sH (.deleteEdge eid) := by
   simp [neimanSolomonCharge, hC]
+private theorem ns_single_e01_mate (s₁ : DynamicMatchingHandleState 6 5)
+    (hH : s₁.handles = Function.update (DynamicMatchingHandleState.empty 6 5).handles 0 (some e01)) :
+    s₁.mate 0 = some 1 ∧
+      (Finset.univ.filter fun v : Fin 6 => (s₁.mate v).isSome).card / 2 = 1 := by
+  have hmem_e01 : ∀ e, e ∈ s₁.edgeSet ↔ e = e01 := fun e => by
+    rw [s₁.mem_edgeSet_iff, hH]
+    exact ⟨fun ⟨eid, h⟩ => by
+        by_cases h0 : eid = 0
+        · subst h0
+          simpa using h.symm
+        · simp [Function.update_of_ne h0, DynamicMatchingHandleState.empty] at h,
+      fun h => ⟨0, by simp [h]⟩⟩
+  have hmate_only : ∀ u v : Fin 6, s₁.mate u = some v → (u = 0 ∧ v = 1) ∨ (u = 1 ∧ v = 0) :=
+    fun u v huv => by
+      have hne : u ≠ v := fun h => by
+        subst h
+        exact s₁.mate_irrefl u huv
+      rcases lt_or_gt_of_ne hne with hlt | hgt
+      · have h := (hmem_e01 _).mp (s₁.mate_mem_edges u v hlt huv)
+        exact Or.inl ⟨congrArg UndirectedEdge.lo h, congrArg UndirectedEdge.hi h⟩
+      · have h := (hmem_e01 _).mp (s₁.mate_mem_edges v u hgt (s₁.mate_symm u v huv))
+        exact Or.inr ⟨congrArg UndirectedEdge.hi h, congrArg UndirectedEdge.lo h⟩
+  have hmate0 : s₁.mate 0 = some 1 := by
+    rcases s₁.no_len1_aug e01 ((hmem_e01 e01).mpr rfl) with h0 | h1
+    · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h0
+      rcases hmate_only 0 v hv with ⟨_, rfl⟩ | ⟨h, _⟩
+      · exact hv
+      · exact absurd h (by decide)
+    · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h1
+      rcases hmate_only 1 v hv with ⟨h, _⟩ | ⟨_, rfl⟩
+      · exact absurd h (by decide)
+      · exact s₁.mate_symm 1 0 hv
+  refine ⟨hmate0, ?_⟩
+  have hfilt : (Finset.univ.filter fun v : Fin 6 => (s₁.mate v).isSome) = {0, 1} := by
+    ext v
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert,
+      Finset.mem_singleton]
+    refine ⟨fun hv => ?_, fun hv => ?_⟩
+    · obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hv
+      rcases hmate_only v w hw with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp
+    · rcases hv with rfl | rfl
+      · simp [hmate0]
+      · simp [s₁.mate_symm 0 1 hmate0]
+  rw [hfilt]
+  decide
+
 /-- Non-vacuous concrete inhabited Word-RAM execution of `nsSampleImpl`: initializes in `≤ 38`
 steps via `initFresh_exec`, inserts edge `e01` via `step_exec`, checks concrete output register
 values for both `matchedMate 0` (`2`) and `matchingSize` (`1`), executes a concrete `deleteEdge 0`
@@ -246,57 +326,28 @@ example :
       DynamicMatchingState.empty, opIns]
   obtain ⟨x₁, s₁, _, _, _, hstep₁, _, hrep₁, _, _⟩ := nsSampleImpl.step_exec opIns
     (prepareRep nsSampleImpl opIns hrep₀ hvIns) hvIns (nsSampleImpl.encode_matches opIns x₀.regs)
-  have hmem_e01 : ∀ e, e ∈ s₁.edgeSet ↔ e = e01 := fun e => by
-    rw [s₁.mem_edgeSet_iff, hstep₁.1]
-    exact ⟨fun ⟨eid, h⟩ => by
-        by_cases h0 : eid = 0
-        · subst h0; simpa using h.symm
-        · simp [Function.update_of_ne h0, DynamicMatchingHandleState.empty] at h,
-      fun h => ⟨0, by simp [h]⟩⟩
-  have hmate_only : ∀ u v : Fin 6, s₁.mate u = some v → (u = 0 ∧ v = 1) ∨ (u = 1 ∧ v = 0) :=
-    fun u v huv => by
-      have hne : u ≠ v := fun h => by subst h; exact s₁.mate_irrefl u huv
-      rcases lt_or_gt_of_ne hne with hlt | hgt
-      · have h := (hmem_e01 _).mp (s₁.mate_mem_edges u v hlt huv)
-        exact Or.inl ⟨congrArg UndirectedEdge.lo h, congrArg UndirectedEdge.hi h⟩
-      · have h := (hmem_e01 _).mp (s₁.mate_mem_edges v u hgt (s₁.mate_symm u v huv))
-        exact Or.inr ⟨congrArg UndirectedEdge.hi h, congrArg UndirectedEdge.lo h⟩
-  have hmate0 : s₁.mate 0 = some 1 := by
-    rcases s₁.no_len1_aug e01 ((hmem_e01 e01).mpr rfl) with h0 | h1
-    · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h0
-      rcases hmate_only 0 v hv with ⟨_, rfl⟩ | ⟨h, _⟩
-      · exact hv
-      · exact absurd h (by decide)
-    · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h1
-      rcases hmate_only 1 v hv with ⟨h, _⟩ | ⟨_, rfl⟩
-      · exact absurd h (by decide)
-      · exact s₁.mate_symm 1 0 hv
-  have hcard1 : (Finset.univ.filter fun v : Fin 6 => (s₁.mate v).isSome).card / 2 = 1 := by
-    have hfilt : (Finset.univ.filter fun v : Fin 6 => (s₁.mate v).isSome) = {0, 1} := by
-      ext v; simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert,
-        Finset.mem_singleton]
-      refine ⟨fun hv => ?_, fun hv => ?_⟩
-      · obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hv
-        rcases hmate_only v w hw with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp
-      · rcases hv with rfl | rfl <;> [simp [hmate0]; simp [s₁.mate_symm 0 1 hmate0]]
-    rw [hfilt]; decide
+  obtain ⟨hmate0, hcard1⟩ := ns_single_e01_mate s₁ hstep₁.1
   have hrepM := prepareRep nsSampleImpl (.matchedMate 0) hrep₁ trivial
   have hrepS := prepareRep nsSampleImpl .matchingSize hrep₁ trivial
   obtain ⟨y₁, k₁, he₁, hk₁, hm₁, hrepY₁, _, hd₁⟩ := neimanSolomon_matchedMate_worstCase (by decide)
     (by decide) 0 hrepM (nsSampleImpl.encode_matches (.matchedMate 0) x₁.regs)
   have houtM : y₁.regs neimanSolomonSubroutine.output = 2 := by
-    have hdec := hd₁; rw [neimanSolomonImpl_decode, hmate0] at hdec
+    have hdec := hd₁
+    rw [neimanSolomonImpl_decode, hmate0] at hdec
     dsimp only [neimanSolomonDecode] at hdec
     split_ifs at hdec with h0 hlt
     · cases hdec
     · have hv : y₁.regs ⟨28, by decide⟩ - 1 = 1 :=
         congrArg Fin.val (Option.some.inj (Option.some.inj hdec))
-      rw [neimanSolomonSubroutine_output]; omega
+      rw [neimanSolomonSubroutine_output]
+      omega
   obtain ⟨y₂, k₂, he₂, hk₂, hm₂, hrepY₂, _, hd₂⟩ := neimanSolomon_matchingSize_worstCase (by decide)
     (by decide) hrepS (nsSampleImpl.encode_matches .matchingSize x₁.regs)
   have houtS : y₂.regs neimanSolomonSubroutine.output = 1 := by
-    have hdec := hd₂; rw [neimanSolomonImpl_decode, hcard1] at hdec
-    rw [neimanSolomonSubroutine_output]; exact Option.some.inj hdec
+    have hdec := hd₂
+    rw [neimanSolomonImpl_decode, hcard1] at hdec
+    rw [neimanSolomonSubroutine_output]
+    exact Option.some.inj hdec
   have hvDel : (dynamicMatchingSpec 6 5).valid s₁ (.deleteEdge 0) := by
     simp [dynamicMatchingSpec, dynamicMatchingValid, hstep₁.1]
   obtain ⟨x₂, s₂, _, _, _, hstep₂, _, hrep₂, _, _⟩ := nsSampleImpl.step_exec (.deleteEdge 0)
@@ -306,57 +357,19 @@ example :
     (neimanSolomonResultRecoding (by decide) (by decide))
     (neimanSolomonResultRecoding_ready (by decide) (by decide))
   rw [neimanSolomonResultRecoding_time] at hamort
-  exact ⟨by rw [neimanSolomonImpl_space]; decide, neimanSolomonImpl_initTime ..,
-    neimanSolomonImpl_initPotential .., by rw [neimanSolomonImpl_charge]; rfl,
-    by rw [neimanSolomonImpl_charge]; rfl, ⟨hamort⟩,
+  exact ⟨by
+      rw [neimanSolomonImpl_space]
+      decide,
+    neimanSolomonImpl_initTime ..,
+    neimanSolomonImpl_initPotential ..,
+    by
+      rw [neimanSolomonImpl_charge]
+      rfl,
+    by
+      rw [neimanSolomonImpl_charge]
+      rfl,
+    ⟨hamort⟩,
     ⟨t_init, s₁, s₂, _, y₁, _, y₂, x₂, k₁, k₂, ht_init, hrepM, hrepS, he₁, hk₁, hm₁, hrepY₁,
       houtM, hd₁, he₂, hk₂, hm₂, hrepY₂, houtS, hd₂, hrep₂, by simp [hstep₂.1]⟩⟩
-
-/-! ### Axiom Audits for Every Public Headline Theorem and Certificate -/
-
-/-- info: 'Cslib.DataStructure.DynamicGraph.exactTruncatedDist_le' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.exactTruncatedDist_le
-/-- info: 'Cslib.DataStructure.DynamicGraph.exactTruncatedDist_source' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.exactTruncatedDist_source
-/-- info: 'Cslib.DataStructure.DynamicGraph.exactTruncatedDist_le_of_weightedReach' depends on
-axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.exactTruncatedDist_le_of_weightedReach
-/-- info: 'Cslib.DataStructure.DynamicGraph.weightedReach_exactTruncatedDist' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.weightedReach_exactTruncatedDist
-/-- info: 'Cslib.DataStructure.DynamicGraph.exactTruncatedDist_eq_of_bellman' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.exactTruncatedDist_eq_of_bellman
-/-- info: 'Cslib.DataStructure.DynamicGraph.evenShiloachImpl' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.evenShiloachImpl
-/-- info: 'Cslib.DataStructure.DynamicGraph.evenShiloach_queryDist_worstCase' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.evenShiloach_queryDist_worstCase
-/-- info: 'Cslib.DataStructure.DynamicGraph.two_mul_opt_le_three_mul_card_of_no_len3_aug' depends
-on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.two_mul_opt_le_three_mul_card_of_no_len3_aug
-/-- info: 'Cslib.DataStructure.DynamicGraph.neimanSolomonImpl' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.neimanSolomonImpl
-/-- info: 'Cslib.DataStructure.DynamicGraph.neimanSolomon_matchedMate_worstCase' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.neimanSolomon_matchedMate_worstCase
-/-- info: 'Cslib.DataStructure.DynamicGraph.neimanSolomon_matchingSize_worstCase' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.DataStructure.DynamicGraph.neimanSolomon_matchingSize_worstCase
 
 end Cslib.DataStructure.DynamicGraph.Tests

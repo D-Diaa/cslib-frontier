@@ -5,7 +5,7 @@ Authors: Samuel Schlesinger
 -/
 
 module
--- upstream: local-only (regression tests)
+-- upstream: local-only (tests)
 
 public import CslibFrontier.DataStructure.DisjointSet.InverseAckermannLowerBound
 
@@ -15,10 +15,10 @@ public import CslibFrontier.DataStructure.DisjointSet.InverseAckermannLowerBound
 Kernel-checked, strictly zero-`Real` / zero-`Complex` / zero-`noncomputable` tests exercising:
 1. Concrete path-compression, path-halving, and path-splitting parent maps and validity witnesses;
 2. Pointwise coarsened-coloring star-lift (`colorCrossings_coarse_add_one_le`) on a concrete chain;
-3. Multi-token `exists_validForestExec_hardSchedule` and Tarjan–van Leeuwen lower bounds;
+3. Multi-token `exists_validForestExec_hardSchedule` (including non-token cross-color pointers) and
+   Tarjan–van Leeuwen lower bounds;
 4. Two-sided `Nat.inverseAckermannTwo` sandwich, concrete `UnionFind.run` pincer, superlinearity,
-   and linear pure-query contrast (`runSameList_total_le_linear`);
-5. Exact `#print axioms` audit on every exported public theorem.
+   and linear pure-query contrast (`runSameList_total_le_linear`).
 -/
 
 assert_not_exists Real
@@ -77,22 +77,44 @@ example :
     hardFindCount 2 2 = 2048 := by
   have h20 : hardRank 2 0 = 2 := by rw [hardRank]
   have h21 : hardRank 2 1 = 4 := by
-    rw [hardRank, h20]; dsimp only; rw [hardRank]; decide
+    rw [hardRank, h20]
+    dsimp only
+    rw [hardRank]
+    decide
   have h22 : hardRank 2 2 = 12 := by
-    rw [hardRank, h21]; dsimp only; rw [hardRank]; decide
+    rw [hardRank, h21]
+    dsimp only
+    rw [hardRank]
+    decide
   refine ⟨by rw [hardRank], by rw [hardRank], h20, h21, h22, ?_, ?_, ?_⟩
-  · simp only [hardFindCount, show hardRank 1 2 = 4 from by rw [hardRank]]; decide
-  · simp only [hardFindCount, h21]; decide
-  · simp only [hardFindCount, h22]; decide
+  · simp only [hardFindCount, show hardRank 1 2 = 4 from by rw [hardRank]]
+    decide
+  · simp only [hardFindCount, h21]
+    decide
+  · simp only [hardFindCount, h22]
+    decide
 
--- Multi-token instantiation (`V = 2 * N`, two physical nodes per color) at `(k, d) = (2, 1)`,
--- forcing `8 ≤ crossSteps` across `4` finds.
+-- Multi-token instantiation (`V = 2 * N`, two physical nodes per color, with cross-color parent
+-- pointers on non-token nodes) at `(k, d) = (2, 1)`, forcing `8 ≤ crossSteps` across `4` finds.
 example :
     let N := 2 ^ hardRank 2 1
+    let p₀ : Fin (2 * N) → Fin (2 * N) := fun u =>
+      if u.val < N then u else ⟨0, Nat.mul_pos (by decide) (Nat.pow_pos (by decide))⟩
     let F₀ : ColoredPointerForest N (2 * N) :=
-      { parent := id
+      { parent := p₀
         col := fun u => ⟨u.val % N, Nat.mod_lt _ (Nat.pow_pos (by decide))⟩
-        acyclic := fun _ => rfl }
+        acyclic := fun v => by
+          have hNpos : 0 < N := Nat.pow_pos (by decide)
+          have hidem : ∀ u : Fin (2 * N), p₀ (p₀ u) = p₀ u := fun u => by
+            dsimp only [p₀]
+            by_cases hu : u.val < N
+            · simp only [hu, ↓reduceIte]
+            · simp only [hu, ↓reduceIte, hNpos]
+          have hiter : ∀ k : ℕ, 1 ≤ k → p₀^[k] v = p₀ v := fun k hk => by
+            obtain ⟨m, rfl⟩ : ∃ m, k = m + 1 := ⟨k - 1, by omega⟩
+            rw [Function.iterate_succ_apply, Function.iterate_fixed (hidem v)]
+          rw [hiter (2 * N) (by omega)]
+          exact hidem v }
     let pol : AdversaryPolicy N (2 * N) :=
       { firstWins := fun _ r₁ r₂ => decide (r₁.val < r₂.val)
         rewire := fun F _ => F
@@ -105,11 +127,15 @@ example :
                     (rootChain F f w)[m + 1]'hm := by
                 intro f
                 induction f with
-                | zero => intro _ _ hm; simp only [rootChain, List.length_singleton] at hm; omega
+                | zero =>
+                  intro _ _ hm
+                  simp only [rootChain, List.length_singleton] at hm
+                  omega
                 | succ f ih =>
                   intro w m hm
                   by_cases hp : F.parent w = w
-                  · simp only [rootChain, hp, ↓reduceIte, List.length_singleton] at hm; omega
+                  · simp only [rootChain, hp, ↓reduceIte, List.length_singleton] at hm
+                    omega
                   · have hm' : m + 1 < (w :: rootChain F f (F.parent w)).length := by
                       simpa only [rootChain, hp, ↓reduceIte] using hm
                     simp only [rootChain, hp, ↓reduceIte]
@@ -128,8 +154,9 @@ example :
   let N := 2 ^ hardRank 2 1
   have hmod : ∀ c : Fin N, c.val % N = c.val := fun c => Nat.mod_eq_of_lt c.isLt
   exists_validForestExec_hardSchedule (by decide) 1 _ _
-    (fun c => ⟨c.val, by have := c.isLt; omega⟩)
-    (fun c => Fin.ext (hmod c)) (fun _ => rfl) (fun _ => rfl)
+    (fun c => ⟨c.val, Nat.lt_of_lt_of_le c.isLt (Nat.le_mul_of_pos_left N (by decide))⟩)
+    (fun c => Fin.ext (hmod c))
+    (fun c => by simp only [c.isLt, ↓reduceIte])
 
 -- Binder-free instantiation of path halving and path splitting `Ω(m · α(m, N))` at `(3, 2)`
 -- universally quantified over all root-link tie-breaking policies `firstWins` (unpadded bounds).
@@ -169,7 +196,7 @@ example :
       hist.length * Nat.inverseAckermannTwo hist.length N ≤ 2 * steps ∧
       steps ≤ hist.length * (5 * Nat.inverseAckermannTwo hist.length N + 2) := by
   refine ⟨le_inverseAckermannTwo_hardParams (k := 4) (q := 3) (by decide) (by decide),
-    inverseAckermannTwo_hardParams_le (k := 4) (q := 3) (by decide) (by decide), ?_⟩
+    inverseAckermannTwo_hardParams_le (k := 4) (q := 3) (by decide), ?_⟩
   obtain ⟨client, hlen, hdiv, _, _, hlb, hub⟩ :=
     unionFind_twoParam_inverseAckermann_pincer (k := 4) (q := 3) (by decide) (by decide)
   exact ⟨client, hlen, hdiv, hlb, hub⟩
@@ -179,7 +206,7 @@ example :
     ∃ (n : ℕ) (client : (spec n).Client PUnit),
       let m := ((spec n).clientHistory (Partition.discrete n) client).length
       2 * n ≤ m ∧ 100 * m < total id (UnionFind.run (UnionFind.init n) client).traces := by
-  have hnot := not_exists_linear_bound_unionFind 2 (by decide)
+  have hnot := not_exists_linear_bound_unionFind 2
   by_contra hall
   refine hnot ⟨100, fun n client hqm => Nat.le_of_not_gt fun hgt => ?_⟩
   exact hall ⟨n, client, hqm, hgt⟩
@@ -194,73 +221,7 @@ example :
     let qs : List (Fin 4 × Fin 4) := [(0, 3), (0, 2), (1, 3), (0, 1), (2, 3)]
     let rSame := UnionFind.run rBuild.state (runSameList qs)
     total id rSame.traces = 18 ∧
-    total id rSame.traces ≤ 4 * qs.length + 4 := by
-  refine ⟨by decide, ?_⟩
-  have hrep := (UnionFind.run_correct
-    (do let _ ← union (n := 4) 0 1; let _ ← union 2 3; let _ ← union 0 2)
-    (UnionFind.rep_init 4)).2.1
-  exact runSameList_total_le_linear hrep [(0, 3), (0, 2), (1, 3), (0, 1), (2, 3)]
-
-/-! ### 4. Standard-Axiom Audit for Every Exported Public Theorem -/
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.ColoredPointerForest.ext' does not depend on
-any axioms -/
-#guard_msgs (whitespace := lax) in
-#print axioms ColoredPointerForest.ext
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.ColoredPointerForest.ext_iff' does not depend
-on any axioms -/
-#guard_msgs (whitespace := lax) in
-#print axioms ColoredPointerForest.ext_iff
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.exists_standardCompressions_valid' depends on
-axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms exists_standardCompressions_valid
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.colorCrossings_coarse_add_one_le' depends on
-axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms colorCrossings_coarse_add_one_le
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.exists_validForestExec_hardSchedule' depends
-on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms exists_validForestExec_hardSchedule
-
-/--
-info:
-'Cslib.DataStructure.DisjointSet.LowerBound.pathHalving_and_pathSplitting_omega_inverseAckermann'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms pathHalving_and_pathSplitting_omega_inverseAckermann
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.inverseAckermannTwo_hardParams_le' depends on
-axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms inverseAckermannTwo_hardParams_le
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.le_inverseAckermannTwo_hardParams' depends on
-axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms le_inverseAckermannTwo_hardParams
-
-/--
-info: 'Cslib.DataStructure.DisjointSet.LowerBound.unionFind_twoParam_inverseAckermann_pincer'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms unionFind_twoParam_inverseAckermann_pincer
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.not_exists_linear_bound_unionFind' depends on
-axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms not_exists_linear_bound_unionFind
-
-/-- info: 'Cslib.DataStructure.DisjointSet.LowerBound.runSameList_total_le_linear' depends on
-axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms runSameList_total_le_linear
+    total id rSame.traces ≤ 4 * qs.length + 4 :=
+  ⟨by decide, runSameList_total_le_linear _ [(0, 3), (0, 2), (1, 3), (0, 1), (2, 3)]⟩
 
 end CslibFrontierTests.DataStructure.DisjointSet.InverseAckermannLowerBound

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.DataStructure.DisjointSet.UnionFind
 public import CslibFrontier.Foundations.Data.Nat.InverseAckermann
 import CslibFrontier.DataStructure.DisjointSet.Tarjan
+import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Data.Fintype.Pigeonhole
 import Mathlib.Order.Iterate
 
@@ -18,18 +19,17 @@ import Mathlib.Order.Iterate
 
 Strictly zero-`Real`, zero-`Complex`, zero-`noncomputable` matching inverse-Ackermann lower bound
 complementing the amortized upper bound of [Tarjan1975] and [CLRS2009] across separable
-ancestor-rewiring pointer forests ([Tarjan1979]; Tarjan and van Leeuwen, *J. ACM* 31:245–281, 1984;
-Seidel, 2006):
+ancestor-rewiring pointer forests ([Tarjan1979]; [TarjanVanLeeuwen1984]; [Seidel2006]):
 
 1. **Separable Ancestor-Rewiring Colored Pointer Forests:** explicit full path compression,
-   Tarjan–van Leeuwen path halving, and path splitting, the coarsened-color star-lift lemma, and
-   the primitive-recursive adversarial schedule forcing `k * hardFindCount k d` color-changing
-   pointer traversals under every adversarial tie-breaking and path-rewiring policy.
+   Tarjan–van Leeuwen path halving, and path splitting ([TarjanVanLeeuwen1984]), the
+   coarsened-color star-lift lemma, and the primitive-recursive adversarial schedule
+   ([Tarjan1979]; [Seidel2006]) forcing `k * hardFindCount k d` color-changing pointer traversals
+   under every adversarial tie-breaking and path-rewiring policy.
 2. **Exact Two-Parameter `Θ(m · Nat.inverseAckermannTwo m n)` Pincer and Pure-Query Contrast:**
    tight two-sided inverse-Ackermann sandwich `k + 1 ≤ α(m, N) ≤ k + 2`, matching lower bound
    `m * α(m, N) ≤ 2 * steps` on concrete `UnionFind.run (UnionFind.init N)`, superlinearity at
-   every density `q ≥ 1`, and linear `4 * qs.length + n` pure-query upper bound ([CLRS2009],
-   Exercise 21.4-6).
+   every density `q : ℕ`, and linear `4 * qs.length + n` pure-query upper bound ([CLRS2009]).
 
 ## Main definitions
 
@@ -54,19 +54,21 @@ Seidel, 2006):
 * `exists_validForestExec_hardSchedule`: universal `k * hardFindCount k d` crossing lower bound
   across every multi-token forest and `AdversaryPolicy`.
 * `pathHalving_and_pathSplitting_omega_inverseAckermann`: two-parameter `Ω(m · α(m, N))` lower
-  bound for exact path halving and exact path splitting.
+  bound for exact path halving and exact path splitting ([TarjanVanLeeuwen1984]).
 * `inverseAckermannTwo_hardParams_le`: upper sandwich bound `α(m, N) ≤ k + 2`.
 * `le_inverseAckermannTwo_hardParams`: lower sandwich bound `k + 1 ≤ α(m, N)` for `k ≥ 2`.
 * `unionFind_twoParam_inverseAckermann_pincer`: tight two-parameter `Θ(m · α(m, N))` pincer on
   concrete `UnionFind.run`.
-* `not_exists_linear_bound_unionFind`: superlinearity of `UnionFind.run` at every density `q ≥ 1`.
+* `not_exists_linear_bound_unionFind`: superlinearity of `UnionFind.run` at every density `q : ℕ`.
 * `runSameList_total_le_linear`: linear `4 * qs.length + n` step bound for pure `same` sequences.
 
 ## References
 
 * [CLRS2009]
+* [Seidel2006]
 * [Tarjan1975]
 * [Tarjan1979]
+* [TarjanVanLeeuwen1984]
 -/
 
 assert_not_exists Real
@@ -192,6 +194,15 @@ private theorem rootChain_length_pos {K V : ℕ} (F : ColoredPointerForest K V) 
     split
     · exact Nat.one_pos
     · exact Nat.succ_pos _
+
+private theorem rootChain_length_le {K V : ℕ} (F : ColoredPointerForest K V) :
+    ∀ (f : ℕ) (v : Fin V), (rootChain F f v).length ≤ f + 1
+  | 0, _ => Nat.le_refl 1
+  | f + 1, v => by
+    rw [rootChain]
+    split
+    · exact Nat.succ_le_succ (Nat.zero_le _)
+    · exact Nat.succ_le_succ (rootChain_length_le F f (F.parent v))
 
 private theorem rootChain_getElem_eq_iterate {K V : ℕ} (F : ColoredPointerForest K V) :
     ∀ (f : ℕ) (v : Fin V) (i : ℕ) (hi : i < (rootChain F f v).length),
@@ -521,6 +532,11 @@ theorem exists_standardCompressions_valid {K V : ℕ} (F : ColoredPointerForest 
    ⟨⟨pathSplitParent F v, F.col, pathSplitParent_acyclic F v⟩, rfl, rfl,
       pathSplitParent_valid_aux F v⟩⟩
 
+private theorem isValidPathRewire_refl {K V : ℕ} (F : ColoredPointerForest K V) (v : Fin V) :
+    IsValidPathRewire F F v :=
+  ⟨rfl, F.acyclic v, fun _ _ => rfl,
+    fun i hi => ⟨i + 1, hi, Nat.lt_succ_self i, (rootChain_step F V v i hi).1⟩⟩
+
 private theorem colorCrossings_map_le {K₁ K₂ V : ℕ} (col : Fin V → Fin K₁) (g : Fin K₁ → Fin K₂) :
     ∀ l : List (Fin V), colorCrossings (g ∘ col) l ≤ colorCrossings col l
   | [] => Nat.le_refl 0
@@ -610,7 +626,7 @@ theorem colorCrossings_coarse_add_one_le {numBlocks blockSize V : ℕ}
 /-- Memoryless-on-forest-state adversarial policy packaging a root-link tie-breaker (function of
 current parent pointers) and a strict-ancestor find-path rewirer (`IsValidPathRewire`). Compared
 with general separable pointer machines in [Tarjan1979], this restricts restructuring to ancestor
-rewiring without auxiliary state; note `hardSchedule_aux` only links equal-size, equal-rank
+rewiring without auxiliary state; note the adversarial schedule only links equal-size, equal-rank
 components so rank/size heuristics always encounter ties. -/
 structure AdversaryPolicy (K V : ℕ) where
   /-- Tie-breaker given current parent pointers and two distinct component roots. -/
@@ -917,16 +933,6 @@ private inductive ForestTrace {K V : ℕ} (pol : AdversaryPolicy K V) (R : Fin V
       ForestTrace pol R F grk F₂ grk₂ nl (v :: qs)
         (colorCrossings F.col (rootChain F V v) + c)
 
-private theorem ForestTrace.toExec {K V : ℕ} {pol : AdversaryPolicy K V} {R : Fin V → Prop}
-    {F₀ F₁ : ColoredPointerForest K V} {grk₀ grk₁ : Fin V → ℕ}
-    {nl : ℕ} {qs : List (Fin V)} {c : ℕ}
-    (ht : ForestTrace pol R F₀ grk₀ F₁ grk₁ nl qs c) :
-    IsValidForestExec pol F₀ F₁ qs.length c := by
-  induction ht with
-  | refl F => exact .refl F
-  | link _ _ hr₁ hr₂ hne _ hcol hpar _ ih => exact .link hr₁ hr₂ hne hcol hpar ih
-  | find v _ _ ih => exact .find v ih
-
 private theorem ForestTrace.col_eq {K V : ℕ} {pol : AdversaryPolicy K V} {R : Fin V → Prop}
     {F₀ F₁ : ColoredPointerForest K V} {grk₀ grk₁ : Fin V → ℕ}
     {nl : ℕ} {qs : List (Fin V)} {c : ℕ}
@@ -1224,6 +1230,76 @@ private theorem ForestTrace.parent_of_not_R_nil {K V : ℕ} {pol : AdversaryPoli
       exact Function.update_of_ne (fun h => hu (by rwa [h])) _ _
   | find _ _ _ _ => cases hqs
 
+private theorem update_no_enter {K V : ℕ} {p p' : Fin V → Fin V} {col : Fin V → Fin K}
+    {lose win : Fin V} {c : Fin K} (hp : p' = Function.update p lose win) (hwin : col win ≠ c)
+    (hno : ∀ u : Fin V, col u ≠ c → col (p u) ≠ c) :
+    ∀ u : Fin V, col u ≠ c → col (p' u) ≠ c := by
+  rw [hp]
+  intro u hu
+  by_cases hul : u = lose
+  · subst hul
+    simpa only [Function.update_self] using hwin
+  · rw [Function.update_of_ne hul]
+    exact hno u hu
+
+private theorem linkParent_both_root {K V : ℕ} (F F' : ColoredPointerForest K V)
+    {win lose : Fin V} (hwin : F.parent win = win) (hne : win ≠ lose)
+    (hpar : F'.parent = Function.update F.parent lose win) :
+    F'.parent win = win ∧ F'.parent^[V] win = win ∧ F'.parent^[V] lose = win := by
+  have hwin' : F'.parent win = win := by
+    rw [hpar, Function.update_of_ne hne, hwin]
+  have hwin_it : F'.parent^[V] win = win := Function.iterate_fixed hwin' V
+  have hlose_it : F'.parent^[V] lose = win := by
+    cases V with
+    | zero => exact Fin.elim0 lose
+    | succ f =>
+      have hl : F'.parent lose = win := by rw [hpar, Function.update_self]
+      rw [Function.iterate_succ_apply, hl, Function.iterate_fixed hwin']
+  exact ⟨hwin', hwin_it, hlose_it⟩
+
+private theorem linkTwoRoots {K V : ℕ} (pol : AdversaryPolicy K V)
+    (F₀ : ColoredPointerForest K V) (grk₀ : Fin V → ℕ) {r₁ r₂ : Fin V}
+    (hr₁ : F₀.parent r₁ = r₁) (hr₂ : F₀.parent r₂ = r₂) (hne : r₁ ≠ r₂)
+    (hgrk : grk₀ r₁ = grk₀ r₂) :
+    ∃ (F₁ : ColoredPointerForest K V) (grk₁ : Fin V → ℕ) (w l : Fin V),
+      ((w = r₁ ∧ l = r₂) ∨ (w = r₂ ∧ l = r₁)) ∧
+      ForestTrace pol (fun u => u = r₁ ∨ u = r₂) F₀ grk₀ F₁ grk₁ 1 [] 0 ∧
+      F₁.col = F₀.col ∧
+      F₁.parent = Function.update F₀.parent l w ∧
+      grk₁ = Function.update grk₀ w (grk₀ w + 1) ∧
+      F₁.parent w = w ∧
+      F₁.parent^[V] r₁ = w ∧ F₁.parent^[V] r₂ = w := by
+  let w : Fin V := if pol.firstWins F₀.parent r₁ r₂ then r₁ else r₂
+  let l : Fin V := if pol.firstWins F₀.parent r₁ r₂ then r₂ else r₁
+  have hwl : (w = r₁ ∧ l = r₂) ∨ (w = r₂ ∧ l = r₁) := by
+    by_cases hfw : pol.firstWins F₀.parent r₁ r₂ = true
+    · exact Or.inl ⟨ite_eq_left hfw, ite_eq_left hfw⟩
+    · exact Or.inr ⟨ite_eq_right hfw, ite_eq_right hfw⟩
+  have hpar_w : F₀.parent w = w := by
+    rcases hwl with ⟨h, _⟩ | ⟨h, _⟩ <;> rw [h] <;> assumption
+  have hpar_l : F₀.parent l = l := by
+    rcases hwl with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h] <;> assumption
+  have hne_wl : w ≠ l := by
+    rcases hwl with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact hne
+    · exact hne.symm
+  let F₁ : ColoredPointerForest K V :=
+    ⟨Function.update F₀.parent l w, F₀.col, linkParent_acyclic_of_roots F₀ hpar_w hpar_l hne_wl⟩
+  let grk₁ : Fin V → ℕ := Function.update grk₀ w (grk₀ w + 1)
+  have hpar_if : F₁.parent = if pol.firstWins F₀.parent r₁ r₂ then Function.update F₀.parent r₂ r₁
+      else Function.update F₀.parent r₁ r₂ := by
+    cases hfw : pol.firstWins F₀.parent r₁ r₂ <;> simp [F₁, w, l, hfw]
+  obtain ⟨hw', hw_it, hl_it⟩ := linkParent_both_root F₀ F₁ hpar_w hne_wl rfl
+  refine ⟨F₁, grk₁, w, l, hwl,
+    .link (F₁ := F₁) (Or.inl rfl) (Or.inr rfl) hr₁ hr₂ hne hgrk rfl hpar_if (.refl F₁ grk₁),
+    rfl, rfl, rfl, hw', ?_, ?_⟩
+  · rcases hwl with ⟨h1, _⟩ | ⟨_, h2⟩
+    · exact h1 ▸ hw_it
+    · exact h2 ▸ hl_it
+  · rcases hwl with ⟨_, h2⟩ | ⟨h1, _⟩
+    · exact h2 ▸ hl_it
+    · exact h1 ▸ hw_it
+
 private theorem pairRound {K V : ℕ} (pol : AdversaryPolicy K V) {r₀ : ℕ} :
     ∀ (M : ℕ) (F₀ : ColoredPointerForest K V) (grk₀ : Fin V → ℕ) (rt : Fin (2 * M) → Fin V),
       Function.Injective (F₀.col ∘ rt) →
@@ -1231,169 +1307,105 @@ private theorem pairRound {K V : ℕ} (pol : AdversaryPolicy K V) {r₀ : ℕ} :
       (∀ i, grk₀ (rt i) = r₀) →
       ∃ (F₁ : ColoredPointerForest K V) (grk₁ : Fin V → ℕ) (win lose : Fin M → Fin (2 * M)),
         ForestTrace pol (fun u => ∃ i, u = rt i) F₀ grk₀ F₁ grk₁ M [] 0 ∧
-        (∀ j : Fin M,
+        ∀ j : Fin M,
           let a : Fin (2 * M) := ⟨2 * j.val, by omega⟩
           let b : Fin (2 * M) := ⟨2 * j.val + 1, by omega⟩
-          (win j = a ∧ lose j = b) ∨ (win j = b ∧ lose j = a)) ∧
-        (∀ j : Fin M, F₁.parent (rt (win j)) = rt (win j)) ∧
-        (∀ j : Fin M, grk₁ (rt (win j)) = r₀ + 1) ∧
-        (∀ j : Fin M,
-          F₁.parent^[V] (rt ⟨2 * j.val, by omega⟩) = rt (win j) ∧
-          F₁.parent^[V] (rt ⟨2 * j.val + 1, by omega⟩) = rt (win j)) ∧
-        (∀ j : Fin M,
-          (∀ u : Fin V, F₀.col u ≠ F₀.col (rt (lose j)) →
-            F₀.col (F₀.parent u) ≠ F₀.col (rt (lose j))) →
-          ∀ u : Fin V, F₁.col u ≠ F₀.col (rt (lose j)) →
-            F₁.col (F₁.parent u) ≠ F₀.col (rt (lose j)))
+          ((win j = a ∧ lose j = b) ∨ (win j = b ∧ lose j = a)) ∧
+          F₁.parent (rt (win j)) = rt (win j) ∧
+          grk₁ (rt (win j)) = r₀ + 1 ∧
+          F₁.parent^[V] (rt a) = rt (win j) ∧
+          F₁.parent^[V] (rt b) = rt (win j) ∧
+          ((∀ u : Fin V, F₀.col u ≠ F₀.col (rt (lose j)) →
+              F₀.col (F₀.parent u) ≠ F₀.col (rt (lose j))) →
+            ∀ u : Fin V, F₁.col u ≠ F₀.col (rt (lose j)) →
+              F₁.col (F₁.parent u) ≠ F₀.col (rt (lose j)))
   | 0, F₀, grk₀, _, _, _, _ =>
-    ⟨F₀, grk₀, Fin.elim0, Fin.elim0, .refl F₀ grk₀, fun j => Fin.elim0 j, fun j => Fin.elim0 j,
-      fun j => Fin.elim0 j, fun j => Fin.elim0 j, fun j => Fin.elim0 j⟩
+    ⟨F₀, grk₀, Fin.elim0, Fin.elim0, .refl F₀ grk₀, fun j => Fin.elim0 j⟩
   | M + 1, F₀, grk₀, rt, hcol_inj, hpar, hgrk => by
     have hrt_inj : Function.Injective rt := fun _ _ h => hcol_inj (congrArg F₀.col h)
     let a₀ : Fin (2 * (M + 1)) := ⟨2 * M, by omega⟩
     let b₀ : Fin (2 * (M + 1)) := ⟨2 * M + 1, by omega⟩
     have hab : a₀ ≠ b₀ := by simp [a₀, b₀, Fin.ext_iff]
-    have hrab : rt a₀ ≠ rt b₀ := fun h => hab (hrt_inj h)
-    set fw := pol.firstWins F₀.parent (rt a₀) (rt b₀)
-    let w₀ : Fin (2 * (M + 1)) := if fw then a₀ else b₀
-    let l₀ : Fin (2 * (M + 1)) := if fw then b₀ else a₀
-    have hwl_idx : w₀ ≠ l₀ := by
-      simp only [w₀, l₀]
-      cases fw <;> [exact hab.symm; exact hab]
-    have hwl_ne : rt w₀ ≠ rt l₀ := fun h => hwl_idx (hrt_inj h)
-    let p₁ : Fin V → Fin V :=
-      if fw then Function.update F₀.parent (rt b₀) (rt a₀)
-      else Function.update F₀.parent (rt a₀) (rt b₀)
-    have hp₁_eq : p₁ = Function.update F₀.parent (rt l₀) (rt w₀) := by
-      simp only [p₁, w₀, l₀]
-      cases fw <;> rfl
-    let F_mid : ColoredPointerForest K V :=
-      ⟨p₁, F₀.col, hp₁_eq ▸ linkParent_acyclic_of_roots F₀ (hpar w₀) (hpar l₀) hwl_ne⟩
-    let grk_mid : Fin V → ℕ := Function.update grk₀ (rt w₀) (grk₀ (rt w₀) + 1)
+    obtain ⟨F_mid, grk_mid, rw₀, rl₀, hwl_v, htr_one, hcol_mid, hp₁_eq, hgrk_mid_eq,
+      hw₀_par_mid, ha_mid, hb_mid⟩ :=
+      linkTwoRoots pol F₀ grk₀ (hpar a₀) (hpar b₀) (fun h => hab (hrt_inj h))
+        ((hgrk a₀).trans (hgrk b₀).symm)
+    obtain ⟨w₀, l₀, hwl, rfl, rfl⟩ :
+        ∃ w₀ l₀, ((w₀ = a₀ ∧ l₀ = b₀) ∨ (w₀ = b₀ ∧ l₀ = a₀)) ∧ rt w₀ = rw₀ ∧ rt l₀ = rl₀ :=
+      hwl_v.elim (fun ⟨h1, h2⟩ => ⟨a₀, b₀, Or.inl ⟨rfl, rfl⟩, h1.symm, h2.symm⟩)
+        (fun ⟨h1, h2⟩ => ⟨b₀, a₀, Or.inr ⟨rfl, rfl⟩, h1.symm, h2.symm⟩)
     let castSub : Fin (2 * M) → Fin (2 * (M + 1)) := fun i => ⟨i.val, by omega⟩
     let rt' : Fin (2 * M) → Fin V := rt ∘ castSub
-    have hsub_ne_ge : ∀ (i : Fin (2 * M)) (x : Fin (2 * (M + 1))),
-        2 * M ≤ x.val → castSub i ≠ x := fun i x hx h =>
-      Nat.not_le_of_gt i.isLt (congrArg Fin.val h ▸ hx)
-    have hge_ite : ∀ (x y : Fin (2 * (M + 1))), 2 * M ≤ x.val → 2 * M ≤ y.val →
-        2 * M ≤ (if fw then x else y).val := fun x y hx hy => by
-      by_cases hfw : fw = true
-      · rwa [ite_eq_left hfw]
-      · rwa [ite_eq_right hfw]
-    have hsub_ne_l₀ : ∀ i : Fin (2 * M), castSub i ≠ l₀ := fun i =>
-      hsub_ne_ge i l₀ (hge_ite b₀ a₀ (Nat.le_succ _) (Nat.le_refl _))
+    have hsub_ne : ∀ (i : Fin (2 * M)) (x : Fin (2 * (M + 1))), 2 * M ≤ x.val → castSub i ≠ x :=
+      fun i x hx h => Nat.not_le_of_gt i.isLt (congrArg Fin.val h ▸ hx)
     have hsub_ne_w₀ : ∀ i : Fin (2 * M), castSub i ≠ w₀ := fun i =>
-      hsub_ne_ge i w₀ (hge_ite a₀ b₀ (Nat.le_refl _) (Nat.le_succ _))
+      hsub_ne i w₀ (by rcases hwl with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp [a₀, b₀])
+    have hsub_ne_l₀ : ∀ i : Fin (2 * M), castSub i ≠ l₀ := fun i =>
+      hsub_ne i l₀ (by rcases hwl with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> simp [a₀, b₀])
     have hne_l₀ : ∀ i : Fin (2 * M), rt' i ≠ rt l₀ := fun i h => hsub_ne_l₀ i (hrt_inj h)
     have hne_w₀ : ∀ i : Fin (2 * M), rt' i ≠ rt w₀ := fun i h => hsub_ne_w₀ i (hrt_inj h)
-    obtain ⟨F₁, grk₁, win', lose', htr', hpair', hpar', hgrk', hrt', hno'⟩ :=
+    have hwl_ne : w₀ ≠ l₀ := by
+      rcases hwl with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact hab
+      · exact hab.symm
+    obtain ⟨F₁, grk₁, win', lose', htr', hper'⟩ :=
       pairRound pol M F_mid grk_mid rt'
-        (fun i₁ i₂ h => Fin.ext (Fin.mk.inj (hcol_inj h)))
+        (fun _ _ h => Fin.ext (Fin.mk.inj
+          (hcol_inj (by simpa only [Function.comp_apply, rt', hcol_mid] using h))))
         (fun i => by
-          change p₁ (rt' i) = rt' i
           rw [hp₁_eq, Function.update_of_ne (hne_l₀ i)]
           exact hpar (castSub i))
         (fun i => by
-          simp only [grk_mid, Function.update_of_ne (hne_w₀ i)]
+          rw [hgrk_mid_eq, Function.update_of_ne (hne_w₀ i)]
           exact hgrk (castSub i))
     let win : Fin (M + 1) → Fin (2 * (M + 1)) := fun j =>
       if hj : j.val < M then castSub (win' ⟨j.val, hj⟩) else w₀
     let lose : Fin (M + 1) → Fin (2 * (M + 1)) := fun j =>
       if hj : j.val < M then castSub (lose' ⟨j.val, hj⟩) else l₀
-    have htr_sub : ForestTrace pol (fun u => ∃ i, u = rt i) F_mid grk_mid F₁ grk₁ M [] 0 :=
-      htr'.mono fun _ ⟨i, hi⟩ => ⟨castSub i, hi⟩
-    have hgrk_mid_eq :
-        Function.update grk₀ (if fw then rt a₀ else rt b₀)
-          (grk₀ (if fw then rt a₀ else rt b₀) + 1) = grk_mid := by
-      simp only [grk_mid, w₀]
-      cases fw <;> rfl
     have htr_full : ForestTrace pol (fun u => ∃ i, u = rt i) F₀ grk₀ F₁ grk₁ (M + 1) [] 0 := by
-      refine .link (F₁ := F_mid) ⟨a₀, rfl⟩ ⟨b₀, rfl⟩ (hpar a₀) (hpar b₀) hrab
-        ((hgrk a₀).trans (hgrk b₀).symm) rfl rfl ?_
-      change ForestTrace pol _ F_mid
-        (Function.update grk₀ (if fw then rt a₀ else rt b₀)
-          (grk₀ (if fw then rt a₀ else rt b₀) + 1)) F₁ grk₁ M [] 0
-      rwa [hgrk_mid_eq]
+      have hc := (htr_one.mono (R₂ := fun u => ∃ i, u = rt i) fun _ h =>
+          h.elim (fun h => ⟨a₀, h⟩) (fun h => ⟨b₀, h⟩)).trans
+        (htr'.mono (R₂ := fun u => ∃ i, u = rt i) fun _ ⟨i, hi⟩ => ⟨castSub i, hi⟩)
+      rwa [Nat.add_comm 1 M] at hc
     have hnotR_w₀ : ¬ (∃ i : Fin (2 * M), rt w₀ = rt' i) := fun ⟨i, hi⟩ => hne_w₀ i hi.symm
-    have hw₀_par_mid : F_mid.parent (rt w₀) = rt w₀ := by
-      change p₁ (rt w₀) = rt w₀
-      rw [hp₁_eq, Function.update_of_ne hwl_ne, hpar w₀]
     have hw₀_par₁ : F₁.parent (rt w₀) = rt w₀ :=
       (htr'.parent_of_not_R_nil hnotR_w₀).trans hw₀_par_mid
-    refine ⟨F₁, grk₁, win, lose, htr_full, fun j => ?_, fun j => ?_, fun j => ?_, fun j => ?_,
-      fun j hno₀ => ?_⟩
-    · by_cases hj : j.val < M
-      · simp only [win, lose, hj, ↓reduceDIte]
-        rcases hpair' ⟨j.val, hj⟩ with ⟨h1, h2⟩ | ⟨h1, h2⟩
-        · exact Or.inl ⟨Fin.ext (congrArg Fin.val h1 : (win' ⟨j.val, hj⟩).val = 2 * j.val),
-            Fin.ext (congrArg Fin.val h2 : (lose' ⟨j.val, hj⟩).val = 2 * j.val + 1)⟩
-        · exact Or.inr ⟨Fin.ext (congrArg Fin.val h1 : (win' ⟨j.val, hj⟩).val = 2 * j.val + 1),
-            Fin.ext (congrArg Fin.val h2 : (lose' ⟨j.val, hj⟩).val = 2 * j.val)⟩
-      · have hjM : j.val = M := by omega
-        have hwj : win j = w₀ := by simp only [win, hj, ↓reduceDIte]
-        have hlj : lose j = l₀ := by simp only [lose, hj, ↓reduceDIte]
-        have ha_eq : a₀ = ⟨2 * j.val, by omega⟩ := Fin.ext (by dsimp only [a₀]; omega)
-        have hb_eq : b₀ = ⟨2 * j.val + 1, by omega⟩ := Fin.ext (by dsimp only [b₀]; omega)
-        rw [hwj, hlj]
-        by_cases hfw : fw = true
-        · exact Or.inl ⟨(ite_eq_left hfw).trans ha_eq, (ite_eq_left hfw).trans hb_eq⟩
-        · exact Or.inr ⟨(ite_eq_right hfw).trans hb_eq, (ite_eq_right hfw).trans ha_eq⟩
-    · by_cases hj : j.val < M
-      · simp only [win, hj, ↓reduceDIte]; exact hpar' ⟨j.val, hj⟩
-      · simp only [win, hj, ↓reduceDIte]; exact hw₀_par₁
-    · by_cases hj : j.val < M
-      · simp only [win, hj, ↓reduceDIte]; exact hgrk' ⟨j.val, hj⟩
-      · simp only [win, hj, ↓reduceDIte]
-        rw [htr'.grk_of_not_R hnotR_w₀]
-        simp only [grk_mid, Function.update_self, hgrk w₀]
-    · by_cases hj : j.val < M
-      · simp only [win, hj, ↓reduceDIte]; exact hrt' ⟨j.val, hj⟩
-      · have hjM : j.val = M := by omega
-        have hwj : win j = w₀ := by simp only [win, hj, ↓reduceDIte]
-        have ha_eq : (⟨2 * j.val, by omega⟩ : Fin (2 * (M + 1))) = a₀ :=
-          Fin.ext (by dsimp only [a₀]; omega)
-        have hb_eq : (⟨2 * j.val + 1, by omega⟩ : Fin (2 * (M + 1))) = b₀ :=
-          Fin.ext (by dsimp only [b₀]; omega)
-        rw [hwj, ha_eq, hb_eq]
-        have hlink_rt := linkParent_iterate_root F₀ F_mid (hpar w₀) (hpar l₀) hwl_ne hp₁_eq
-        have ha_mid : F_mid.parent^[V] (rt a₀) = F_mid.parent^[V] (rt w₀) := by
-          rw [hlink_rt, Function.iterate_fixed hw₀_par_mid, Function.iterate_fixed (hpar a₀)]
-          by_cases hfw : fw = true
-          · rw [show w₀ = a₀ from ite_eq_left hfw, show l₀ = b₀ from ite_eq_left hfw,
-              ite_eq_right hrab]
-          · rw [show w₀ = b₀ from ite_eq_right hfw, show l₀ = a₀ from ite_eq_right hfw,
-              ite_eq_left rfl]
-        have hb_mid : F_mid.parent^[V] (rt b₀) = F_mid.parent^[V] (rt w₀) := by
-          rw [hlink_rt, Function.iterate_fixed hw₀_par_mid, Function.iterate_fixed (hpar b₀)]
-          by_cases hfw : fw = true
-          · rw [show w₀ = a₀ from ite_eq_left hfw, show l₀ = b₀ from ite_eq_left hfw,
-              ite_eq_left rfl]
-          · rw [show w₀ = b₀ from ite_eq_right hfw, show l₀ = a₀ from ite_eq_right hfw,
-              ite_eq_right hrab.symm]
-        rw [← Function.iterate_fixed hw₀_par₁ V]
-        exact ⟨htr'.same_root ha_mid, htr'.same_root hb_mid⟩
-    · by_cases hj : j.val < M
-      · simp only [lose, hj, ↓reduceDIte] at hno₀ ⊢
-        refine hno' ⟨j.val, hj⟩ fun u hu => ?_
-        change F₀.col (p₁ u) ≠ F₀.col (rt (castSub (lose' ⟨j.val, hj⟩)))
-        rw [hp₁_eq]
-        by_cases hul : u = rt l₀
-        · subst hul
-          rw [Function.update_self]
-          exact fun h => hsub_ne_w₀ _ (hcol_inj h.symm)
-        · rw [Function.update_of_ne hul]
-          exact hno₀ u hu
-      · simp only [lose, hj, ↓reduceDIte] at hno₀ ⊢
-        refine htr'.no_enter id (F₀.col (rt l₀))
-          (fun _ ⟨i, hi⟩ => by
-            subst hi
-            exact fun h => hsub_ne_l₀ i (hcol_inj h))
-          fun u hu => ?_
-        change F₀.col (p₁ u) ≠ F₀.col (rt l₀)
-        rw [hp₁_eq]
-        by_cases hul : u = rt l₀
-        · subst hul; rw [Function.update_self]; exact fun h => hwl_idx (hcol_inj h)
-        · rw [Function.update_of_ne hul]; exact hno₀ u hu
+    refine ⟨F₁, grk₁, win, lose, htr_full, fun j => ?_⟩
+    by_cases hj : j.val < M
+    · obtain ⟨hpair', hpar', hgrk', hrt₁', hrt₂', hno'⟩ := hper' ⟨j.val, hj⟩
+      simp only [win, lose, hj, ↓reduceDIte]
+      refine ⟨?_, hpar', hgrk', hrt₁', hrt₂', fun hno₀ => ?_⟩
+      · rcases hpair' with ⟨h1, h2⟩ | ⟨h1, h2⟩
+        · exact Or.inl ⟨Fin.ext (by simpa [castSub] using congrArg Fin.val h1),
+            Fin.ext (by simpa [castSub] using congrArg Fin.val h2)⟩
+        · exact Or.inr ⟨Fin.ext (by simpa [castSub] using congrArg Fin.val h1),
+            Fin.ext (by simpa [castSub] using congrArg Fin.val h2)⟩
+      · have hm := update_no_enter hp₁_eq (fun h => hsub_ne_w₀ _ (hcol_inj h.symm)) hno₀
+        rw [← hcol_mid] at hm
+        simpa only [hcol_mid, rt', Function.comp_apply] using hno' hm
+    · have hjM : j.val = M := by omega
+      have ha_eq : (⟨2 * j.val, by omega⟩ : Fin (2 * (M + 1))) = a₀ :=
+        Fin.ext (show 2 * j.val = 2 * M by omega)
+      have hb_eq : (⟨2 * j.val + 1, by omega⟩ : Fin (2 * (M + 1))) = b₀ :=
+        Fin.ext (show 2 * j.val + 1 = 2 * M + 1 by omega)
+      simp only [win, lose, hj, ↓reduceDIte]
+      refine ⟨?_, hw₀_par₁, by
+          rw [htr'.grk_of_not_R hnotR_w₀, hgrk_mid_eq, Function.update_self, hgrk w₀],
+        by rw [ha_eq, ← Function.iterate_fixed hw₀_par₁ V]
+           exact htr'.same_root (ha_mid.trans (Function.iterate_fixed hw₀_par_mid V).symm),
+        by rw [hb_eq, ← Function.iterate_fixed hw₀_par₁ V]
+           exact htr'.same_root (hb_mid.trans (Function.iterate_fixed hw₀_par_mid V).symm),
+        fun hno₀ => ?_⟩
+      · rcases hwl with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact Or.inl ⟨ha_eq.symm, hb_eq.symm⟩
+        · exact Or.inr ⟨hb_eq.symm, ha_eq.symm⟩
+      · have hm : ∀ u, F_mid.col u ≠ F₀.col (rt l₀) →
+            F_mid.col (F_mid.parent u) ≠ F₀.col (rt l₀) := by
+          rw [hcol_mid]
+          exact update_no_enter hp₁_eq (fun h => hwl_ne (hcol_inj h)) hno₀
+        refine htr'.no_enter id (F₀.col (rt l₀)) ?_ hm
+        rintro _ ⟨i, rfl⟩ h
+        exact hsub_ne_l₀ i (hcol_inj (hcol_mid ▸ h))
 
 private theorem tournament {K V : ℕ} (pol : AdversaryPolicy K V) :
     ∀ (m r₀ : ℕ) (F₀ : ColoredPointerForest K V) (grk₀ : Fin V → ℕ) (rt : Fin (2 ^ m) → Fin V),
@@ -1422,14 +1434,14 @@ private theorem tournament {K V : ℕ} (pol : AdversaryPolicy K V) :
       fun hm => absurd hm (by decide)⟩
   | m + 1, r₀, F₀, grk₀, rt, hcol_inj, hpar, hgrk => by
     let castIn : Fin (2 * 2 ^ m) → Fin (2 ^ (m + 1)) := Fin.cast Nat.pow_succ'.symm
-    obtain ⟨F_mid, grk_mid, win, lose, htr₁, hpair, hpar₁, hgrk₁, hrt₁, hno₁⟩ :=
+    obtain ⟨F_mid, grk_mid, win, lose, htr₁, hper₁⟩ :=
       pairRound pol (2 ^ m) F₀ grk₀ (rt ∘ castIn)
         (hcol_inj.comp (Fin.cast_injective _)) (fun i => hpar (castIn i))
         (fun i => hgrk (castIn i))
     have hwin_div : ∀ j : Fin (2 ^ m), (win j).val / 2 = j.val := fun j => by
-      rcases hpair j with ⟨hw, _⟩ | ⟨hw, _⟩ <;> simp only [hw] <;> omega
+      rcases (hper₁ j).1 with ⟨hw, _⟩ | ⟨hw, _⟩ <;> simp only [hw] <;> omega
     have hlose_div : ∀ j : Fin (2 ^ m), (lose j).val / 2 = j.val := fun j => by
-      rcases hpair j with ⟨_, hl⟩ | ⟨_, hl⟩ <;> simp only [hl] <;> omega
+      rcases (hper₁ j).1 with ⟨_, hl⟩ | ⟨_, hl⟩ <;> simp only [hl] <;> omega
     have hwin_inj : Function.Injective win := fun j₁ j₂ h =>
       Fin.ext (by rw [← hwin_div j₁, h, hwin_div j₂])
     have hlose_inj : Function.Injective lose := fun j₁ j₂ h =>
@@ -1438,13 +1450,14 @@ private theorem tournament {K V : ℕ} (pol : AdversaryPolicy K V) :
       intro j₁ j₂ h
       have hj : j₁ = j₂ := Fin.ext (by rw [← hwin_div j₁, h, hlose_div j₂])
       subst hj
-      rcases hpair j₁ with ⟨hw, hl⟩ | ⟨hw, hl⟩ <;> simp only [hw, hl, Fin.ext_iff] at h <;> omega
+      rcases (hper₁ j₁).1 with ⟨hw, hl⟩ | ⟨hw, hl⟩ <;>
+        simp only [hw, hl, Fin.ext_iff] at h <;> omega
     obtain ⟨F₁, grk₁, w', htr₂, hpar₂, hgrk₂, hrt₂, _⟩ :=
       tournament pol m (r₀ + 1) F_mid grk_mid (rt ∘ castIn ∘ win)
         (fun j₁ j₂ h => by
           simp only [Function.comp_apply, htr₁.col_eq] at h
           exact hwin_inj (Fin.cast_injective _ (hcol_inj h)))
-        hpar₁ hgrk₁
+        (fun j => (hper₁ j).2.1) (fun j => (hper₁ j).2.2.1)
     have hlinks : 2 ^ m + (2 ^ m - 1) = 2 ^ (m + 1) - 1 := by
       have hp : 1 ≤ 2 ^ m := Nat.one_le_pow m 2 (by decide)
       rw [Nat.pow_succ']
@@ -1463,13 +1476,15 @@ private theorem tournament {K V : ℕ} (pol : AdversaryPolicy K V) :
       let j : Fin (2 ^ m) := ⟨i.val / 2, by omega⟩
       have hmod : i.val = 2 * (i.val / 2) ∨ i.val = 2 * (i.val / 2) + 1 := by omega
       have hmid_eq : F_mid.parent^[V] (rt i) = F_mid.parent^[V] (rt (castIn (win j))) := by
-        have hpj : F_mid.parent (rt (castIn (win j))) = rt (castIn (win j)) := hpar₁ j
+        have hpj : F_mid.parent (rt (castIn (win j))) = rt (castIn (win j)) := (hper₁ j).2.1
         rw [Function.iterate_fixed hpj]
         rcases hmod with h0 | h1
-        · have hi_eq : i = castIn ⟨2 * j.val, by dsimp only [j]; omega⟩ := Fin.ext h0
-          rw [hi_eq]; exact (hrt₁ j).1
-        · have hi_eq : i = castIn ⟨2 * j.val + 1, by dsimp only [j]; omega⟩ := Fin.ext h1
-          rw [hi_eq]; exact (hrt₁ j).2
+        · have hi_eq : i = castIn ⟨2 * j.val, by omega⟩ := Fin.ext h0
+          rw [hi_eq]
+          exact (hper₁ j).2.2.2.1
+        · have hi_eq : i = castIn ⟨2 * j.val + 1, by omega⟩ := Fin.ext h1
+          rw [hi_eq]
+          exact (hper₁ j).2.2.2.2.1
       exact (htr₂.same_root hmid_eq).trans (hrt₂ j)
     · refine ⟨castIn ∘ lose, (Fin.cast_injective _).comp hlose_inj,
         fun j h => hwin_ne_lose w' j (Fin.cast_injective _ h.symm), fun j hno₀ => ?_⟩
@@ -1478,7 +1493,7 @@ private theorem tournament {K V : ℕ} (pol : AdversaryPolicy K V) :
           subst hj₁
           rw [htr₁.col_eq]
           exact fun h => hwin_ne_lose j₁ j (Fin.cast_injective _ (hcol_inj h)))
-        (hno₁ j hno₀)
+        ((hper₁ j).2.2.2.2.2 hno₀)
 
 private theorem colorCrossings_pos_of_ne {K V : ℕ} (col : Fin V → Fin K) :
     ∀ (l : List (Fin V)) (hpos : 0 < l.length),
@@ -1549,36 +1564,71 @@ private theorem pairProduct_length {α β : Type} (as : List α) (bs : List β) 
     simp only [List.flatMap_cons, List.length_append, List.length_map, ih, List.length_cons,
       Nat.succ_mul, Nat.add_comm]
 
+private structure ScheduleInit {N V D : ℕ} (r₀ : ℕ)
+    (F₀ : ColoredPointerForest N V) (grk₀ : Fin V → ℕ)
+    (rt : Fin N → Fin V) (supply : Fin N → Fin D → Fin V) : Prop where
+  rt_col : ∀ c, F₀.col (rt c) = c
+  rt_par : ∀ c, F₀.parent (rt c) = rt c
+  rt_grk : ∀ c, grk₀ (rt c) = r₀
+  sup_col : ∀ c t, F₀.col (supply c t) = c
+  sup_rt : ∀ c t, F₀.parent^[V] (supply c t) = rt c
+  local_col : ∀ u : Fin V, F₀.col (F₀.parent u) = F₀.col u
+
+private def HasSchedule (k rk M r₀ : ℕ) {N V D : ℕ} (pol : AdversaryPolicy N V)
+    (F₀ : ColoredPointerForest N V) (grk₀ : Fin V → ℕ)
+    (rt : Fin N → Fin V) (supply : Fin N → Fin D → Fin V) : Prop :=
+  ∃ (F₁ : ColoredPointerForest N V) (grk₁ : Fin V → ℕ)
+    (ps : List (Fin N × Fin D)) (crossSteps : ℕ) (w : Fin N),
+    ForestTrace pol (fun u => ∃ c, u = rt c) F₀ grk₀ F₁ grk₁
+      (N - 1) (ps.map fun p => supply p.1 p.2) crossSteps ∧
+    ps.Nodup ∧ ps.length = M ∧ k * M ≤ crossSteps ∧
+    F₁.parent (rt w) = rt w ∧ grk₁ (rt w) = r₀ + rk ∧
+    (∀ c : Fin N, F₁.parent^[V] (rt c) = rt w) ∧
+    (1 ≤ rk →
+      ∃ lose : Fin (N / 2) → Fin N,
+        Function.Injective lose ∧ (∀ j, lose j ≠ w) ∧
+        (∀ j (u : Fin V), F₁.col u ≠ lose j → F₁.col (F₁.parent u) ≠ lose j))
+
+private def castPolicy {N₁ N₂ V : ℕ} (pol : AdversaryPolicy N₂ V) (hN : N₁ = N₂) :
+    AdversaryPolicy N₁ V where
+  firstWins := pol.firstWins
+  rewire G v :=
+    let F' := pol.rewire ⟨G.parent, Fin.cast hN ∘ G.col, G.acyclic⟩ v
+    ⟨F'.parent, Fin.cast hN.symm ∘ F'.col, F'.acyclic⟩
+  valid_rewire G v := by
+    subst hN
+    exact pol.valid_rewire G v
+
+private theorem ScheduleInit.cast {N₁ N₂ V D : ℕ} (hN : N₁ = N₂) {r₀ : ℕ}
+    {F₀ : ColoredPointerForest N₂ V} {grk₀ : Fin V → ℕ}
+    {rt : Fin N₂ → Fin V} {supply : Fin N₂ → Fin D → Fin V}
+    (h : ScheduleInit r₀ F₀ grk₀ rt supply) :
+    ScheduleInit r₀ ⟨F₀.parent, Fin.cast hN.symm ∘ F₀.col, F₀.acyclic⟩ grk₀
+      (fun x => rt (Fin.cast hN x)) (fun x t => supply (Fin.cast hN x) t) := by
+  subst hN
+  exact h
+
+private theorem hardSchedule_cast {N₁ N₂ V D : ℕ} (hN : N₁ = N₂)
+    {pol : AdversaryPolicy N₂ V} {F₀ : ColoredPointerForest N₂ V} {grk₀ : Fin V → ℕ}
+    {rt : Fin N₂ → Fin V} {supply : Fin N₂ → Fin D → Fin V} {k rk M r₀ : ℕ}
+    (h : HasSchedule k rk M r₀ (castPolicy pol hN)
+      ⟨F₀.parent, Fin.cast hN.symm ∘ F₀.col, F₀.acyclic⟩ grk₀
+      (fun x => rt (Fin.cast hN x)) (fun x t => supply (Fin.cast hN x) t)) :
+    HasSchedule k rk M r₀ pol F₀ grk₀ rt supply := by
+  subst hN
+  exact h
+
 private theorem hardSchedule_level_one_core {V : ℕ} (d r₀ : ℕ)
     (pol : AdversaryPolicy (2 ^ (2 * d)) V)
     (F₀ : ColoredPointerForest (2 ^ (2 * d)) V) (grk₀ : Fin V → ℕ)
     (rt : Fin (2 ^ (2 * d)) → Fin V)
     (supply : Fin (2 ^ (2 * d)) → Fin (2 * d) → Fin V)
-    (hrt_col : ∀ c, F₀.col (rt c) = c)
-    (hrt_par : ∀ c, F₀.parent (rt c) = rt c)
-    (hrt_grk : ∀ c, grk₀ (rt c) = r₀)
-    (hsup_col : ∀ c t, F₀.col (supply c t) = c)
-    (hsup_rt : ∀ c t, F₀.parent^[V] (supply c t) = rt c)
-    (hlocal : ∀ u : Fin V, F₀.col (F₀.parent u) = F₀.col u) :
-    let N := 2 ^ (2 * d)
-    ∃ (F₁ : ColoredPointerForest N V) (grk₁ : Fin V → ℕ)
-      (ps : List (Fin N × Fin (2 * d))) (crossSteps : ℕ) (w : Fin N),
-      ForestTrace pol (fun u => ∃ c, u = rt c) F₀ grk₀ F₁ grk₁
-        (N - 1) (ps.map fun p => supply p.1 p.2) crossSteps ∧
-      ps.Nodup ∧
-      ps.length = hardFindCount 1 d ∧
-      1 * hardFindCount 1 d ≤ crossSteps ∧
-      F₁.parent (rt w) = rt w ∧
-      grk₁ (rt w) = r₀ + 2 * d ∧
-      (∀ c : Fin N, F₁.parent^[V] (rt c) = rt w) ∧
-      (1 ≤ 2 * d →
-        ∃ lose : Fin (N / 2) → Fin N,
-          Function.Injective lose ∧
-          (∀ j, lose j ≠ w) ∧
-          (∀ j (u : Fin V), F₁.col u ≠ lose j → F₁.col (F₁.parent u) ≠ lose j)) := by
+    (hinit : ScheduleInit r₀ F₀ grk₀ rt supply) :
+    HasSchedule 1 (2 * d) (hardFindCount 1 d) r₀ pol F₀ grk₀ rt supply := by
   obtain ⟨F_mid, grk₁, w, htr₁, hpar_w, hgrk_w, hrt_all, hlose_ex⟩ :=
     tournament pol (2 * d) r₀ F₀ grk₀ rt
-      (fun c₁ c₂ h => (hrt_col c₁).symm.trans (h.trans (hrt_col c₂))) hrt_par hrt_grk
+      (fun c₁ c₂ h => (hinit.rt_col c₁).symm.trans (h.trans (hinit.rt_col c₂)))
+      hinit.rt_par hinit.rt_grk
   cases d with
   | zero =>
     have hM0 : hardFindCount 1 0 = 0 := by simp [hardFindCount]
@@ -1606,12 +1656,12 @@ private theorem hardSchedule_level_one_core {V : ℕ} (d r₀ : ℕ)
       obtain ⟨t, _, rfl⟩ := List.mem_map.mp hm
       exact hlose_ne j
     have hsup_rt_mid : ∀ c t, F_mid.parent^[V] (supply c t) = rt w := fun c t =>
-      (htr₁.same_root ((hsup_rt c t).trans (Function.iterate_fixed (hrt_par c) V).symm)).trans
-        (hrt_all c)
+      (htr₁.same_root ((hinit.sup_rt c t).trans
+        (Function.iterate_fixed (hinit.rt_par c) V).symm)).trans (hrt_all c)
     obtain ⟨F₁, crossSteps, htr₂, hle⟩ :=
       queryList_exec pol supply w (rt w) ps F_mid grk₁ hps_ne
-        (fun c t => by rw [htr₁.col_eq]; exact hsup_col c t)
-        hsup_rt_mid (by rw [htr₁.col_eq]; exact hrt_col w)
+        (fun c t => (htr₁.col_eq ▸ hinit.sup_col c t))
+        hsup_rt_mid (htr₁.col_eq ▸ hinit.rt_col w)
     have htr_full := htr₁.trans (htr₂.mono fun _ h => False.elim h)
     simp only [List.nil_append, Nat.zero_add, Nat.add_zero] at htr_full
     have hrt_all₁ : ∀ c, F₁.parent^[V] (rt c) = rt w := fun c => by
@@ -1641,8 +1691,8 @@ private theorem hardSchedule_level_one_core {V : ℕ} (d r₀ : ℕ)
       by omega, hpar_w₁, hgrk_w, hrt_all₁, fun _ => ?_⟩
     refine ⟨ls ∘ Fin.cast hdiv, hlose_inj.comp (Fin.cast_injective _),
       fun j => hlose_ne _, fun j => ?_⟩
-    have hmid_no := hlose_no (Fin.cast hdiv j) fun u hu => by rwa [hlocal u]
-    rw [hrt_col] at hmid_no
+    have hmid_no := hlose_no (Fin.cast hdiv j) fun u hu => by rwa [hinit.local_col u]
+    rw [hinit.rt_col] at hmid_no
     exact htr₂.no_enter id (ls (Fin.cast hdiv j)) (fun _ h => False.elim h) hmid_no
 
 private theorem blockJoin_div_mod {K S : ℕ} (B : Fin K) (x : Fin S) :
@@ -1650,61 +1700,467 @@ private theorem blockJoin_div_mod {K S : ℕ} (B : Fin K) (x : Fin S) :
     (B.val * S + x.val) / S = B.val ∧
     (B.val * S + x.val) % S = x.val := by
   have hS : 0 < S := Nat.zero_lt_of_lt x.isLt
-  have hlt : B.val * S + x.val < K * S := by
-    have hle : (B.val + 1) * S ≤ K * S := Nat.mul_le_mul_right S (Nat.succ_le_of_lt B.isLt)
-    rw [Nat.add_mul, Nat.one_mul] at hle
-    omega
-  have hdiv : (B.val * S + x.val) / S = B.val := by
-    rw [Nat.mul_comm B.val S, Nat.mul_add_div hS, Nat.div_eq_of_lt x.isLt, Nat.add_zero]
-  have hmod : (B.val * S + x.val) % S = x.val := by
-    rw [Nat.mul_comm B.val S, Nat.mul_add_mod, Nat.mod_eq_of_lt x.isLt]
-  exact ⟨hlt, hdiv, hmod⟩
+  have hle : (B.val + 1) * S ≤ K * S := Nat.mul_le_mul_right S (Nat.succ_le_of_lt B.isLt)
+  rw [Nat.add_mul, Nat.one_mul] at hle
+  refine ⟨by omega,
+    by rw [Nat.add_comm, Nat.add_mul_div_right _ _ hS, Nat.div_eq_of_lt x.isLt, Nat.zero_add],
+    by rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt x.isLt]⟩
 
 private def blockJoin {K S : ℕ} (B : Fin K) (x : Fin S) : Fin (K * S) :=
   ⟨B.val * S + x.val, (blockJoin_div_mod B x).1⟩
+
+private theorem blockJoin_div {K S : ℕ} (B : Fin K) (x : Fin S) :
+    (blockJoin B x).val / S = B.val :=
+  (blockJoin_div_mod B x).2.1
+
+private theorem blockJoin_mod {K S : ℕ} (B : Fin K) (x : Fin S) :
+    (blockJoin B x).val % S = x.val :=
+  (blockJoin_div_mod B x).2.2
 
 private theorem blockJoin_injective {K S : ℕ} :
     ∀ {B₁ B₂ : Fin K} {x₁ x₂ : Fin S}, blockJoin B₁ x₁ = blockJoin B₂ x₂ → B₁ = B₂ ∧ x₁ = x₂ := by
   intro B₁ B₂ x₁ x₂ h
   have hv := congrArg Fin.val h
-  simp only [blockJoin] at hv
-  have h1 := blockJoin_div_mod B₁ x₁
-  have h2 := blockJoin_div_mod B₂ x₂
-  exact ⟨Fin.ext (by rw [← h1.2.1, hv, h2.2.1]), Fin.ext (by rw [← h1.2.2, hv, h2.2.2])⟩
+  exact ⟨Fin.ext (by rw [← blockJoin_div B₁ x₁, hv, blockJoin_div B₂ x₂]),
+    Fin.ext (by rw [← blockJoin_mod B₁ x₁, hv, blockJoin_mod B₂ x₂])⟩
 
-private theorem hardSchedule_cast {N₁ N₂ V D : ℕ} (hN : N₁ = N₂)
-    {pol : AdversaryPolicy N₂ V} {F₀ : ColoredPointerForest N₂ V} {grk₀ : Fin V → ℕ}
-    {rt : Fin N₂ → Fin V} {supply : Fin N₂ → Fin D → Fin V} {M k rk r₀ : ℕ}
-    (h : ∃ (G₁ : ColoredPointerForest N₁ V) (grk₁ : Fin V → ℕ)
-        (ps : List (Fin N₁ × Fin D)) (c : ℕ) (w : Fin N₁),
-        ForestTrace
-          ⟨pol.firstWins,
-           fun G v =>
-             let F' := pol.rewire ⟨G.parent, Fin.cast hN ∘ G.col, G.acyclic⟩ v
-             ⟨F'.parent, Fin.cast hN.symm ∘ F'.col, F'.acyclic⟩,
-           fun G v => by subst hN; exact pol.valid_rewire G v⟩
-          (fun u => ∃ x : Fin N₁, u = rt (Fin.cast hN x))
-          ⟨F₀.parent, Fin.cast hN.symm ∘ F₀.col, F₀.acyclic⟩ grk₀ G₁ grk₁
-          (N₁ - 1) (ps.map fun p => supply (Fin.cast hN p.1) p.2) c ∧
-        ps.Nodup ∧ ps.length = M ∧ k * M ≤ c ∧
-        G₁.parent (rt (Fin.cast hN w)) = rt (Fin.cast hN w) ∧
-        grk₁ (rt (Fin.cast hN w)) = r₀ + rk ∧
-        (∀ x : Fin N₁, G₁.parent^[V] (rt (Fin.cast hN x)) = rt (Fin.cast hN w)) ∧
-        (1 ≤ rk → ∃ lose : Fin (N₁ / 2) → Fin N₁,
-          Function.Injective lose ∧ (∀ j, lose j ≠ w) ∧
-          (∀ j u, G₁.col u ≠ lose j → G₁.col (G₁.parent u) ≠ lose j))) :
-    ∃ (F₁ : ColoredPointerForest N₂ V) (grk₁ : Fin V → ℕ)
-      (ps : List (Fin N₂ × Fin D)) (c : ℕ) (w : Fin N₂),
-      ForestTrace pol (fun u => ∃ x, u = rt x) F₀ grk₀ F₁ grk₁
-        (N₂ - 1) (ps.map fun p => supply p.1 p.2) c ∧
-      ps.Nodup ∧ ps.length = M ∧ k * M ≤ c ∧
-      F₁.parent (rt w) = rt w ∧ grk₁ (rt w) = r₀ + rk ∧
-      (∀ x : Fin N₂, F₁.parent^[V] (rt x) = rt w) ∧
-      (1 ≤ rk → ∃ lose : Fin (N₂ / 2) → Fin N₂,
-        Function.Injective lose ∧ (∀ j, lose j ≠ w) ∧
-        (∀ j u, F₁.col u ≠ lose j → F₁.col (F₁.parent u) ≠ lose j)) := by
-  subst hN
-  exact h
+private theorem blockJoin_eq_of_div_mod {K S : ℕ} (hS : 0 < S) (c : Fin (K * S)) :
+    c = blockJoin
+      ⟨c.val / S, Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq c.isLt (Nat.mul_comm K S))⟩
+      ⟨c.val % S, Nat.mod_lt _ hS⟩ := by
+  apply Fin.ext
+  change c.val = c.val / S * S + c.val % S
+  rw [Nat.mul_comm (c.val / S) S, Nat.div_add_mod]
+
+private structure BlockDone {K S V : ℕ} (r₀ s : ℕ) (col₀ : Fin V → Fin (K * S))
+    (rt : Fin (K * S) → Fin V) (G : ColoredPointerForest (K * S) V) (grk : Fin V → ℕ)
+    (B : Fin K) (w : Fin S) (lose : Fin (S / 2) → Fin S) : Prop where
+  win_par : G.parent (rt (blockJoin B w)) = rt (blockJoin B w)
+  win_grk : grk (rt (blockJoin B w)) = r₀ + s
+  all_root : ∀ x : Fin S, G.parent^[V] (rt (blockJoin B x)) = rt (blockJoin B w)
+  lose_inj : Function.Injective lose
+  lose_ne : ∀ j, lose j ≠ w
+  lose_no_enter : ∀ j (u : Fin V), col₀ u ≠ blockJoin B (lose j) →
+    col₀ (G.parent u) ≠ blockJoin B (lose j)
+
+private theorem BlockDone.preserve_outside {K S V : ℕ} {r₀ s : ℕ}
+    {pol : AdversaryPolicy (K * S) V} {col₀ : Fin V → Fin (K * S)}
+    {rt : Fin (K * S) → Fin V} {Gt G₁ : ColoredPointerForest (K * S) V}
+    {grkt grk₁ : Fin V → ℕ} {B B₀ : Fin K} {w : Fin S} {lose : Fin (S / 2) → Fin S}
+    {nl c : ℕ} {qs : List (Fin V)}
+    (hB : B ≠ B₀) (hrt_col : ∀ c, col₀ (rt c) = c)
+    (htr : ForestTrace pol (fun u => ∃ x : Fin S, u = rt (blockJoin B₀ x))
+      Gt grkt G₁ grk₁ nl qs c)
+    (hcl : ∀ u : Fin V, (col₀ u).val / S = B₀.val → (col₀ (G₁.parent u)).val / S = B₀.val)
+    (hout : ∀ u : Fin V, (col₀ u).val / S ≠ B₀.val → G₁.parent u = Gt.parent u)
+    (hprev : BlockDone r₀ s col₀ rt Gt grkt B w lose) :
+    BlockDone r₀ s col₀ rt G₁ grk₁ B w lose := by
+  have hB_ne : ∀ x : Fin S, (col₀ (rt (blockJoin B x))).val / S ≠ B₀.val := fun x => by
+    rw [hrt_col, blockJoin_div]
+    exact Fin.val_ne_of_ne hB
+  have hpar₁ : G₁.parent (rt (blockJoin B w)) = rt (blockJoin B w) :=
+    (hout _ (hB_ne w)).trans hprev.win_par
+  refine ⟨hpar₁, ?_, fun x => ?_, hprev.lose_inj, hprev.lose_ne, fun j u hu => ?_⟩
+  · rw [htr.grk_of_not_R fun ⟨x, hx⟩ =>
+      hB_ne w (by rw [hx, hrt_col, blockJoin_div])]
+    exact hprev.win_grk
+  · exact (htr.same_root ((hprev.all_root x).trans
+      (Function.iterate_fixed hprev.win_par V).symm)).trans (Function.iterate_fixed hpar₁ V)
+  · by_cases hut : (col₀ u).val / S = B₀.val
+    · intro heq
+      have hd := hcl u hut
+      rw [heq, blockJoin_div] at hd
+      exact Fin.val_ne_of_ne hB hd
+    · rw [hout u hut]
+      exact hprev.lose_no_enter j u hu
+
+private theorem BlockDone.ofBlockTrace {K S V : ℕ} {r₀ s : ℕ}
+    (hS : 0 < S) {col₀ : Fin V → Fin (K * S)} {rt : Fin (K * S) → Fin V}
+    {Fblk₁ : ColoredPointerForest S V} {grk₁ : Fin V → ℕ}
+    {B₀ : Fin K} {w₀ : Fin S} {lose₀ : Fin (S / 2) → Fin S}
+    (hblk_col : Fblk₁.col = fun u =>
+      if (col₀ u).val / S = B₀.val then ⟨(col₀ u).val % S, Nat.mod_lt _ hS⟩ else ⟨0, hS⟩)
+    (hblk_cl : ∀ u : Fin V, (col₀ (Fblk₁.parent u)).val / S = (col₀ u).val / S)
+    (hpar : Fblk₁.parent (rt (blockJoin B₀ w₀)) = rt (blockJoin B₀ w₀))
+    (hgrk : grk₁ (rt (blockJoin B₀ w₀)) = r₀ + s)
+    (hall : ∀ x : Fin S, Fblk₁.parent^[V] (rt (blockJoin B₀ x)) = rt (blockJoin B₀ w₀))
+    (hinj : Function.Injective lose₀) (hne : ∀ j, lose₀ j ≠ w₀)
+    (hno : ∀ j (u : Fin V), Fblk₁.col u ≠ lose₀ j → Fblk₁.col (Fblk₁.parent u) ≠ lose₀ j) :
+    BlockDone r₀ s col₀ rt ⟨Fblk₁.parent, col₀, Fblk₁.acyclic⟩ grk₁ B₀ w₀ lose₀ := by
+  refine ⟨hpar, hgrk, hall, hinj, hne, fun j u hu => ?_⟩
+  by_cases hut : (col₀ u).val / S = B₀.val
+  · have hblk_ne : Fblk₁.col u ≠ lose₀ j := by
+      rw [hblk_col]
+      intro hmod
+      have hmv : (col₀ u).val % S = (lose₀ j).val := by
+        simpa only [hut, ↓reduceIte] using congrArg Fin.val hmod
+      apply hu
+      apply Fin.ext
+      rw [← Nat.div_add_mod (col₀ u).val S, ← Nat.div_add_mod (blockJoin B₀ (lose₀ j)).val S,
+        hut, hmv, blockJoin_div, blockJoin_mod]
+    have hres := hno j u hblk_ne
+    intro heq
+    apply hres
+    rw [hblk_col]
+    exact Fin.ext (by simp only [heq, blockJoin_div, blockJoin_mod, ↓reduceIte])
+  · intro heq
+    have hd := hblk_cl u
+    rw [heq, blockJoin_div] at hd
+    exact hut hd.symm
+
+private def BlockPhaseState {K S V d : ℕ} (k_lvl s M r₀ : ℕ)
+    (pol : AdversaryPolicy (K * S) V) (G₀ : ColoredPointerForest (K * S) V)
+    (grk₀ : Fin V → ℕ) (rt : Fin (K * S) → Fin V)
+    (sup : Fin (K * S) → Fin (2 * (d + 1)) → Fin V) (t : ℕ) (ht : t ≤ K) : Prop :=
+  ∃ (Gt : ColoredPointerForest (K * S) V) (grkt : Fin V → ℕ)
+    (pst : List (Fin (K * S) × Fin (2 * (d + 1)))) (ct : ℕ)
+    (wB : Fin t → Fin S) (loseB : Fin t → Fin (S / 2) → Fin S),
+    Gt.col = G₀.col ∧
+    ForestTrace pol
+      (fun u => ∃ (B : Fin K) (x : Fin S), B.val < t ∧ u = rt (blockJoin B x))
+      G₀ grk₀ Gt grkt (t * (S - 1)) (pst.map fun p => sup p.1 p.2) ct ∧
+    pst.Nodup ∧
+    (∀ p ∈ pst, p.1.val / S < t ∧ p.2.val < 2 * d) ∧
+    pst.length = t * M ∧ k_lvl * pst.length ≤ ct ∧
+    (∀ u : Fin V, (G₀.col (Gt.parent u)).val / S = (G₀.col u).val / S) ∧
+    (∀ u : Fin V, t ≤ (G₀.col u).val / S → Gt.parent u = G₀.parent u) ∧
+    ∀ bIdx : Fin t,
+      BlockDone r₀ s G₀.col rt Gt grkt ⟨bIdx.val, Nat.lt_of_lt_of_le bIdx.isLt ht⟩
+        (wB bIdx) (loseB bIdx)
+
+private theorem ScheduleInit.onBlock {K S V d r₀ : ℕ} (hS : 0 < S) {t : ℕ} (ht : t < K)
+    {pol : AdversaryPolicy (K * S) V} {G₀ Gt : ColoredPointerForest (K * S) V}
+    {grk₀ grkt : Fin V → ℕ} {rt : Fin (K * S) → Fin V}
+    {sup : Fin (K * S) → Fin (2 * (d + 1)) → Fin V} {nl c : ℕ} {qs : List (Fin V)}
+    (hinit : ScheduleInit r₀ G₀ grk₀ rt sup)
+    (htr : ForestTrace pol
+      (fun u => ∃ (B : Fin K) (x : Fin S), B.val < t ∧ u = rt (blockJoin B x))
+      G₀ grk₀ Gt grkt nl qs c)
+    (hblk_cl : ∀ u : Fin V, (G₀.col (Gt.parent u)).val / S = (G₀.col u).val / S)
+    (hout : ∀ u : Fin V, t ≤ (G₀.col u).val / S → Gt.parent u = G₀.parent u) :
+    let B₀ : Fin K := ⟨t, ht⟩
+    let blkCol : Fin V → Fin S := fun u =>
+      if (G₀.col u).val / S = t then ⟨(G₀.col u).val % S, Nat.mod_lt _ hS⟩ else ⟨0, hS⟩
+    ScheduleInit r₀ ⟨Gt.parent, blkCol, Gt.acyclic⟩ grkt
+      (fun x => rt (blockJoin B₀ x))
+      (fun x (q : Fin (2 * d)) => sup (blockJoin B₀ x) ⟨q.val, by omega⟩) := by
+  intro B₀ blkCol
+  have hrt_par : ∀ x : Fin S, Gt.parent (rt (blockJoin B₀ x)) = rt (blockJoin B₀ x) := fun x =>
+    (hout _ (by rw [hinit.rt_col, blockJoin_div])).trans (hinit.rt_par _)
+  refine ⟨fun x => Fin.ext (by simp only [blkCol, hinit.rt_col, blockJoin_div, blockJoin_mod,
+      B₀, ↓reduceIte]),
+    hrt_par, fun x => ?_,
+    fun x q => Fin.ext (by simp only [blkCol, hinit.sup_col, blockJoin_div, blockJoin_mod,
+      B₀, ↓reduceIte]),
+    fun x q => (htr.same_root ((hinit.sup_rt _ _).trans
+      (Function.iterate_fixed (hinit.rt_par _) V).symm)).trans
+        (Function.iterate_fixed (hrt_par x) V),
+    fun u => by
+      simp only [blkCol, hblk_cl u]
+      by_cases hu : (G₀.col u).val / S = t
+      · simp only [hu, ↓reduceIte, hout u (Nat.le_of_eq hu.symm), hinit.local_col u]
+      · simp only [hu, ↓reduceIte]⟩
+  rw [htr.grk_of_not_R fun ⟨B, y, hBt, heq⟩ => by
+    have hB := (blockJoin_injective ((hinit.rt_col _).symm.trans
+      ((congrArg G₀.col heq).trans (hinit.rt_col _)))).1
+    simp only [B₀, Fin.ext_iff] at hB
+    omega]
+  exact hinit.rt_grk _
+
+private theorem ScheduleInit.onCoarse {K S V d b r₀ s : ℕ} {hS_half : S / 2 = 2 * b}
+    {pol : AdversaryPolicy (K * S) V} {G₀ GK : ColoredPointerForest (K * S) V}
+    {grk₀ grkK : Fin V → ℕ} {rt : Fin (K * S) → Fin V}
+    {sup : Fin (K * S) → Fin (2 * (d + 1)) → Fin V} {nl c : ℕ} {qs : List (Fin V)}
+    {R : Fin V → Prop} {wB : Fin K → Fin S} {loseB : Fin K → Fin (S / 2) → Fin S}
+    (hinit : ScheduleInit r₀ G₀ grk₀ rt sup)
+    (htr : ForestTrace pol R G₀ grk₀ GK grkK nl qs c)
+    (hblk : ∀ u : Fin V, (G₀.col (GK.parent u)).val / S = (G₀.col u).val / S)
+    (hblocks : ∀ B, BlockDone r₀ s G₀.col rt GK grkK B (wB B) (loseB B)) :
+    let coarseCol : Fin V → Fin K := fun u =>
+      ⟨(G₀.col u).val / S,
+        Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq (G₀.col u).isLt (Nat.mul_comm K S))⟩
+    let qSlot : Fin (2 * (d + 1)) := ⟨2 * d, by omega⟩
+    ScheduleInit (r₀ + s) ⟨GK.parent, coarseCol, GK.acyclic⟩ grkK
+      (fun B => rt (blockJoin B (wB B)))
+      (fun B j => sup (blockJoin B (loseB B (Fin.cast hS_half.symm j))) qSlot) :=
+  { rt_col := fun B => Fin.ext (by
+      change (G₀.col (rt (blockJoin B (wB B)))).val / S = B.val
+      rw [hinit.rt_col, blockJoin_div])
+    rt_par := fun B => (hblocks B).win_par
+    rt_grk := fun B => (hblocks B).win_grk
+    sup_col := fun B j => Fin.ext (by
+      change (G₀.col (sup (blockJoin B _) _)).val / S = B.val
+      rw [hinit.sup_col, blockJoin_div])
+    sup_rt := fun B j =>
+      (htr.same_root ((hinit.sup_rt _ _).trans
+        (Function.iterate_fixed (hinit.rt_par _) V).symm)).trans ((hblocks B).all_root _)
+    local_col := fun u => Fin.ext (hblk u) }
+
+private theorem blockPhase_step {K S V d : ℕ} {k_lvl s M r₀ t : ℕ}
+    (hS : 0 < S) (hs : 1 ≤ s) (ht : t + 1 ≤ K)
+    {pol : AdversaryPolicy (K * S) V} {G₀ : ColoredPointerForest (K * S) V}
+    {grk₀ : Fin V → ℕ} {rt : Fin (K * S) → Fin V}
+    {sup : Fin (K * S) → Fin (2 * (d + 1)) → Fin V}
+    (hinit : ScheduleInit r₀ G₀ grk₀ rt sup)
+    (hinner : ∀ (Fblk₀ : ColoredPointerForest S V) (grk : Fin V → ℕ)
+      (rtBlk : Fin S → Fin V) (supBlk : Fin S → Fin (2 * d) → Fin V),
+      ScheduleInit r₀ Fblk₀ grk rtBlk supBlk →
+      HasSchedule k_lvl s M r₀ (recolorPolicy pol G₀.col) Fblk₀ grk rtBlk supBlk)
+    (hprev : BlockPhaseState k_lvl s M r₀ pol G₀ grk₀ rt sup t (Nat.le_of_succ_le ht)) :
+    BlockPhaseState k_lvl s M r₀ pol G₀ grk₀ rt sup (t + 1) ht := by
+  obtain ⟨Gt, grkt, pst, ct, wB, loseB, hGt_col, htr_t, hpst_nd, hpst_mem, hpst_len,
+    hct_le, hblk_cl, hout_t, hblocks⟩ := hprev
+  let B₀ : Fin K := ⟨t, ht⟩
+  let blkCol : Fin V → Fin S := fun u =>
+    if (G₀.col u).val / S = t then ⟨(G₀.col u).val % S, Nat.mod_lt _ hS⟩ else ⟨0, hS⟩
+  let Fblk₀ : ColoredPointerForest S V := ⟨Gt.parent, blkCol, Gt.acyclic⟩
+  let rtBlk : Fin S → Fin V := fun x => rt (blockJoin B₀ x)
+  let supBlk : Fin S → Fin (2 * d) → Fin V := fun x q => sup (blockJoin B₀ x) ⟨q.val, by omega⟩
+  obtain ⟨Fblk₁, grk₁, psBlk, cBlk, w₀, htrBlk, hpsBlk_nd, hpsBlk_len, hcBlk_le,
+    hw₀_par, hw₀_grk, hw₀_rt, hlose₀_ex⟩ :=
+    hinner Fblk₀ grkt rtBlk supBlk (hinit.onBlock hS ht htr_t hblk_cl hout_t)
+  obtain ⟨lose₀, hlose₀_inj, hlose₀_ne, hlose₀_no⟩ := hlose₀_ex hs
+  let G₁ : ColoredPointerForest (K * S) V := ⟨Fblk₁.parent, G₀.col, Fblk₁.acyclic⟩
+  have hR_B₀ : ∀ u, (∃ x : Fin S, u = rtBlk x) → (G₀.col u).val / S = t := by
+    rintro _ ⟨x, rfl⟩
+    rw [hinit.rt_col, blockJoin_div]
+  have hqs_B₀ : ∀ v ∈ psBlk.map fun p => supBlk p.1 p.2, (G₀.col v).val / S = t := by
+    intro v hv
+    obtain ⟨p, _, rfl⟩ := List.mem_map.mp hv
+    rw [hinit.sup_col, blockJoin_div]
+  have htrLift : ForestTrace pol (fun u => ∃ x : Fin S, u = rtBlk x) Gt grkt G₁ grk₁
+      (S - 1) (psBlk.map fun p => supBlk p.1 p.2) cBlk := by
+    have hGt_eq : Gt = ⟨Fblk₀.parent, G₀.col, Fblk₀.acyclic⟩ := by
+      ext u <;> simp only [Fblk₀, hGt_col]
+    rw [hGt_eq]
+    exact ForestTrace.blockLift pol G₀.col B₀ hS htrBlk rfl
+      (fun u hu => (hblk_cl u).trans hu) hR_B₀ hqs_B₀
+  obtain ⟨hcl_B₀, hout_B₀⟩ := htrLift.closed_outside
+    (S := fun u => (G₀.col u).val / S = t) (fun u hu => (hblk_cl u).trans hu) hR_B₀ hqs_B₀
+  let liftPair : Fin S × Fin (2 * d) → Fin (K * S) × Fin (2 * (d + 1)) :=
+    fun p => (blockJoin B₀ p.1, ⟨p.2.val, by omega⟩)
+  let ps₁ := pst ++ psBlk.map liftPair
+  have htr_comb : ForestTrace pol
+      (fun u => ∃ (B : Fin K) (x : Fin S), B.val < t + 1 ∧ u = rt (blockJoin B x))
+      G₀ grk₀ G₁ grk₁ ((t + 1) * (S - 1)) (ps₁.map fun p => sup p.1 p.2) (ct + cBlk) := by
+    have hmap_eq : (ps₁.map fun p => sup p.1 p.2) =
+        (pst.map fun p => sup p.1 p.2) ++ (psBlk.map fun p => supBlk p.1 p.2) := by
+      simp only [ps₁, List.map_append, List.map_map]
+      rfl
+    rw [Nat.succ_mul, hmap_eq]
+    exact (htr_t.mono fun _ ⟨B, x, hB, hu⟩ => ⟨B, x, Nat.lt_succ_of_lt hB, hu⟩).trans
+      (htrLift.mono fun _ ⟨x, hu⟩ => ⟨B₀, x, Nat.lt_succ_self t, hu⟩)
+  have hps₁_nd : ps₁.Nodup := by
+    refine List.nodup_append.mpr
+      ⟨hpst_nd, hpsBlk_nd.map fun p₁ p₂ h => ?_, fun p₁ hp₁ p₂ hp₂ hpq => ?_⟩
+    · obtain ⟨h1, h2⟩ := Prod.mk.inj h
+      exact Prod.ext (blockJoin_injective h1).2 (Fin.ext (Fin.mk.inj h2))
+    · subst hpq
+      have hlt_t := (hpst_mem p₁ hp₁).1
+      obtain ⟨q, _, rfl⟩ := List.mem_map.mp hp₂
+      simp only [liftPair, blockJoin_div, B₀] at hlt_t
+      omega
+  have hps₁_mem : ∀ p ∈ ps₁, p.1.val / S < t + 1 ∧ p.2.val < 2 * d := by
+    intro p hp
+    rcases List.mem_append.mp hp with hp₁ | hp₂
+    · exact ⟨Nat.lt_succ_of_lt (hpst_mem p hp₁).1, (hpst_mem p hp₁).2⟩
+    · obtain ⟨q, _, rfl⟩ := List.mem_map.mp hp₂
+      exact ⟨Nat.lt_succ_of_le (Nat.le_of_eq (blockJoin_div B₀ q.1)), q.2.isLt⟩
+  have hblk_cl₁ : ∀ u : Fin V, (G₀.col (G₁.parent u)).val / S = (G₀.col u).val / S := fun u => by
+    by_cases hu : (G₀.col u).val / S = t
+    · exact (hcl_B₀ u hu).trans hu.symm
+    · rw [hout_B₀ u hu]
+      exact hblk_cl u
+  let wB' : Fin (t + 1) → Fin S := fun i => if hi : i.val < t then wB ⟨i.val, hi⟩ else w₀
+  let loseB' : Fin (t + 1) → Fin (S / 2) → Fin S :=
+    fun i => if hi : i.val < t then loseB ⟨i.val, hi⟩ else lose₀
+  refine ⟨G₁, grk₁, ps₁, ct + cBlk, wB', loseB', rfl, htr_comb, hps₁_nd, hps₁_mem,
+    by simp only [ps₁, List.length_append, List.length_map, hpst_len, hpsBlk_len, Nat.succ_mul],
+    by rw [List.length_append, List.length_map, Nat.mul_add, hpsBlk_len]
+       exact Nat.add_le_add hct_le hcBlk_le,
+    hblk_cl₁, fun u hu => (hout_B₀ u (by omega)).trans (hout_t u (by omega)), fun bIdx => ?_⟩
+  by_cases hi : bIdx.val < t
+  · simp only [wB', loseB', hi, ↓reduceDIte]
+    exact (hblocks ⟨bIdx.val, hi⟩).preserve_outside
+      (Fin.ne_of_val_ne (Nat.ne_of_lt hi)) hinit.rt_col htrLift hcl_B₀ hout_B₀
+  · have hB_eq : (⟨bIdx.val, Nat.lt_of_lt_of_le bIdx.isLt ht⟩ : Fin K) = B₀ :=
+      Fin.ext (show bIdx.val = t by omega)
+    simp only [wB', loseB', hi, ↓reduceDIte, hB_eq]
+    exact BlockDone.ofBlockTrace hS htrBlk.col_eq hblk_cl₁ hw₀_par hw₀_grk hw₀_rt
+      hlose₀_inj hlose₀_ne hlose₀_no
+
+private theorem runBlockPhase {K S V d : ℕ} {k_lvl s M r₀ : ℕ}
+    (hS : 0 < S) (hs : 1 ≤ s)
+    {pol : AdversaryPolicy (K * S) V} {G₀ : ColoredPointerForest (K * S) V}
+    {grk₀ : Fin V → ℕ} {rt : Fin (K * S) → Fin V}
+    {sup : Fin (K * S) → Fin (2 * (d + 1)) → Fin V}
+    (hinit : ScheduleInit r₀ G₀ grk₀ rt sup)
+    (hinner : ∀ (Fblk₀ : ColoredPointerForest S V) (grk : Fin V → ℕ)
+      (rtBlk : Fin S → Fin V) (supBlk : Fin S → Fin (2 * d) → Fin V),
+      ScheduleInit r₀ Fblk₀ grk rtBlk supBlk →
+      HasSchedule k_lvl s M r₀ (recolorPolicy pol G₀.col) Fblk₀ grk rtBlk supBlk) :
+    ∀ (t : ℕ) (ht : t ≤ K), BlockPhaseState k_lvl s M r₀ pol G₀ grk₀ rt sup t ht
+  | 0, _ => by
+    refine ⟨G₀, grk₀, [], 0, Fin.elim0, Fin.elim0, rfl, ?_,
+      List.nodup_nil, fun _ h => False.elim (List.not_mem_nil h),
+      (Nat.zero_mul _).symm, Nat.le_refl 0,
+      fun u => by rw [hinit.local_col u], fun _ _ => rfl, fun i => Fin.elim0 i⟩
+    rw [Nat.zero_mul, List.map_nil]
+    exact .refl G₀ grk₀
+  | t + 1, ht => blockPhase_step hS hs ht hinit hinner (runBlockPhase hS hs hinit hinner t _)
+
+private theorem combineBlockLosers {K S V b : ℕ} {r₀ s : ℕ}
+    {pol : AdversaryPolicy (K * S) V} {col₀ : Fin V → Fin (K * S)}
+    {rt : Fin (K * S) → Fin V} {GK G₂ : ColoredPointerForest (K * S) V}
+    {grkK grk₂ : Fin V → ℕ} {nl c : ℕ} {qs : List (Fin V)}
+    {wB : Fin K → Fin S} {loseB : Fin K → Fin (S / 2) → Fin S} (Bwin : Fin K)
+    (hS_eq : S = 4 * b) (hb_pos : 0 < b) (hrt_col : ∀ c, col₀ (rt c) = c)
+    (hGK_col : GK.col = col₀)
+    (hblocks : ∀ B, BlockDone r₀ s col₀ rt GK grkK B (wB B) (loseB B))
+    (htr : ForestTrace pol (fun u => ∃ B : Fin K, u = rt (blockJoin B (wB B)))
+      GK grkK G₂ grk₂ nl qs c) :
+    ∃ loseAll : Fin (K * S / 2) → Fin (K * S),
+      Function.Injective loseAll ∧
+      (∀ idx, loseAll idx ≠ blockJoin Bwin (wB Bwin)) ∧
+      (∀ idx (u : Fin V), G₂.col u ≠ loseAll idx → G₂.col (G₂.parent u) ≠ loseAll idx) := by
+  have hS_half : S / 2 = 2 * b := by omega
+  have hSh_pos : 0 < S / 2 := by omega
+  have hhalf_eq : K * (S / 2) = K * S / 2 := by
+    rw [hS_half, hS_eq, show 4 * b = 2 * b * 2 by omega, ← Nat.mul_assoc K (2 * b) 2,
+      Nat.mul_div_cancel _ (by decide)]
+  let idxB : Fin (K * S / 2) → Fin K := fun idx =>
+    ⟨idx.val / (S / 2),
+      Nat.div_lt_of_lt_mul (Nat.mul_comm (S / 2) K ▸ hhalf_eq.symm ▸ idx.isLt)⟩
+  let idxJ : Fin (K * S / 2) → Fin (S / 2) := fun idx => ⟨idx.val % (S / 2), Nat.mod_lt _ hSh_pos⟩
+  let loseAll : Fin (K * S / 2) → Fin (K * S) := fun idx =>
+    blockJoin (idxB idx) (loseB (idxB idx) (idxJ idx))
+  refine ⟨loseAll, ?_, ?_, ?_⟩
+  · intro i₁ i₂ heq
+    obtain ⟨hB, hl⟩ := blockJoin_injective heq
+    have hj_eq : idxJ i₁ = idxJ i₂ := by
+      have hl' : ∀ (a c : Fin K) (ja jc : Fin (S / 2)),
+          a = c → loseB a ja = loseB c jc → ja = jc := by
+        rintro a _ ja jc rfl h
+        exact (hblocks a).lose_inj h
+      exact hl' _ _ _ _ hB hl
+    have hBval : i₁.val / (S / 2) = i₂.val / (S / 2) := congrArg Fin.val hB
+    have hJval : i₁.val % (S / 2) = i₂.val % (S / 2) := congrArg Fin.val hj_eq
+    exact Fin.ext (by
+      rw [← Nat.div_add_mod i₁.val (S / 2), ← Nat.div_add_mod i₂.val (S / 2), hBval, hJval])
+  · intro idx heq
+    obtain ⟨hB, hl⟩ := blockJoin_injective heq
+    cases hB
+    exact (hblocks (idxB idx)).lose_ne (idxJ idx) hl
+  · intro idx
+    exact htr.no_enter id (loseAll idx)
+      (fun _ ⟨B', hB'⟩ => by
+        subst hB'
+        change GK.col (rt (blockJoin B' (wB B'))) ≠ loseAll idx
+        rw [hGK_col, hrt_col]
+        intro heq
+        obtain ⟨hBeq, hweq⟩ := blockJoin_injective heq
+        cases hBeq
+        exact (hblocks (idxB idx)).lose_ne (idxJ idx) hweq.symm)
+      (by simpa only [hGK_col, id_eq] using (hblocks (idxB idx)).lose_no_enter (idxJ idx))
+
+private theorem composeCoarsePhase {K S V d b k s rOut M_in M_out M_all r₀ : ℕ}
+    (hS_eq : S = 4 * b) (hb_pos : 0 < b) (hK_pos : 1 ≤ K)
+    (hM_eq : K * M_in + M_out = M_all)
+    {pol : AdversaryPolicy (K * S) V} {G₀ : ColoredPointerForest (K * S) V}
+    {grk₀ : Fin V → ℕ} {rt : Fin (K * S) → Fin V}
+    {sup : Fin (K * S) → Fin (2 * (d + 1)) → Fin V}
+    (hinit : ScheduleInit r₀ G₀ grk₀ rt sup)
+    (hphase1 : BlockPhaseState (k + 2) s M_in r₀ pol G₀ grk₀ rt sup K (Nat.le_refl K))
+    (houter : ∀ (Fout₀ : ColoredPointerForest K V) (grk : Fin V → ℕ)
+      (rtOut : Fin K → Fin V) (supOut : Fin K → Fin (2 * b) → Fin V),
+      ScheduleInit (r₀ + s) Fout₀ grk rtOut supOut →
+      HasSchedule (k + 1) rOut M_out (r₀ + s) (recolorPolicy pol G₀.col) Fout₀ grk rtOut supOut) :
+    HasSchedule (k + 2) (s + rOut) M_all r₀ pol G₀ grk₀ rt sup := by
+  have hS_pos : 0 < S := by omega
+  have hS_half : S / 2 = 2 * b := by omega
+  obtain ⟨GK, grkK, psK, cK, wB, loseB, hGK_col, htrK, hpsK_nd, hpsK_mem, hpsK_len, hcK_le,
+    hblkK, _, hblocks⟩ := hphase1
+  let coarseCol : Fin V → Fin K := fun u =>
+    ⟨(G₀.col u).val / S,
+      Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq (G₀.col u).isLt (Nat.mul_comm K S))⟩
+  let Fout₀ : ColoredPointerForest K V := ⟨GK.parent, coarseCol, GK.acyclic⟩
+  let rtOut : Fin K → Fin V := fun B => rt (blockJoin B (wB B))
+  let qSlot : Fin (2 * (d + 1)) := ⟨2 * d, by omega⟩
+  let liftOut : Fin K × Fin (2 * b) → Fin (K * S) × Fin (2 * (d + 1)) :=
+    fun p => (blockJoin p.1 (loseB p.1 (Fin.cast hS_half.symm p.2)), qSlot)
+  let supOut : Fin K → Fin (2 * b) → Fin V := fun B j => sup (liftOut (B, j)).1 qSlot
+  have hliftOut_fst_inj : Function.Injective (fun p : Fin K × Fin (2 * b) => (liftOut p).1) := by
+    rintro ⟨B₁, j₁⟩ ⟨B₂, j₂⟩ h
+    obtain ⟨hB, hl⟩ := blockJoin_injective h
+    subst hB
+    exact Prod.ext rfl (Fin.cast_injective _ ((hblocks B₁).lose_inj hl))
+  obtain ⟨Fout₁, grk₂, psOut, cCoarse, Bwin, htrOut, hpsOut_nd, hpsOut_len, hcOut_le,
+    hBwin_par, hBwin_grk, hBwin_rt, _⟩ :=
+    houter Fout₀ grkK rtOut supOut (hinit.onCoarse (hS_half := hS_half) htrK hblkK hblocks)
+  have hqsOut_nd : ((psOut.map fun p => supOut p.1 p.2).map G₀.col).Nodup := by
+    rw [List.map_map]
+    exact hpsOut_nd.map fun p₁ p₂ h =>
+      hliftOut_fst_inj (by simpa only [Function.comp_apply, supOut, hinit.sup_col] using h)
+  obtain ⟨cFine, htrStar, hcFine_le⟩ := ForestTrace.starLift pol G₀.col htrOut rfl hqsOut_nd
+    (fun v hv _ ⟨B', hB'⟩ => by
+      subst hB'
+      obtain ⟨⟨Bp, jp⟩, _, rfl⟩ := List.mem_map.mp hv
+      simp only [rtOut, supOut, hinit.rt_col, hinit.sup_col, liftOut]
+      intro heq
+      obtain ⟨hBeq, hweq⟩ := blockJoin_injective heq
+      subst hBeq
+      exact (hblocks B').lose_ne _ hweq.symm)
+    (fun v hv u hu => by
+      obtain ⟨p, _, rfl⟩ := List.mem_map.mp hv
+      simp only [supOut, hinit.sup_col, liftOut] at hu ⊢
+      exact (hblocks p.1).lose_no_enter _ u hu)
+    (fun _ _ u hu => by
+      change (G₀.col (GK.parent u)).val / S = _
+      rw [hblkK u, hu])
+  let G₂ : ColoredPointerForest (K * S) V := ⟨Fout₁.parent, G₀.col, Fout₁.acyclic⟩
+  have hGK_eq : GK = ⟨Fout₀.parent, G₀.col, Fout₀.acyclic⟩ := by
+    ext u <;> simp only [Fout₀, hGK_col]
+  let psAll := psK ++ psOut.map liftOut
+  have htrAll : ForestTrace pol (fun u => ∃ c, u = rt c) G₀ grk₀ G₂ grk₂
+      (K * S - 1) (psAll.map fun p => sup p.1 p.2) (cK + cFine) := by
+    have hlinks_eq : K * (S - 1) + (K - 1) = K * S - 1 := by
+      have hKS : K ≤ K * S := Nat.le_mul_of_pos_right K hS_pos
+      rw [Nat.mul_sub_left_distrib, Nat.mul_one]
+      omega
+    have hqs_eq : (psAll.map fun p => sup p.1 p.2) =
+        (psK.map fun p => sup p.1 p.2) ++ (psOut.map fun p => supOut p.1 p.2) := by
+      simp only [psAll, List.map_append, List.map_map]
+      rfl
+    rw [← hlinks_eq, hqs_eq]
+    exact (htrK.mono fun _ ⟨B, x, _, hu⟩ => ⟨blockJoin B x, hu⟩).trans
+      (hGK_eq.symm ▸ htrStar.mono fun _ ⟨B, hu⟩ => ⟨blockJoin B (wB B), hu⟩)
+  have hpsAll_nd : psAll.Nodup := by
+    refine List.nodup_append.mpr
+      ⟨hpsK_nd, hpsOut_nd.map fun p₁ p₂ h => hliftOut_fst_inj (Prod.mk.inj h).1,
+        fun p₁ hp₁ p₂ hp₂ hpq => ?_⟩
+    subst hpq
+    have h2 := (hpsK_mem p₁ hp₁).2
+    obtain ⟨q, _, rfl⟩ := List.mem_map.mp hp₂
+    simp only [liftOut, qSlot] at h2
+    omega
+  have hpsAll_len : psAll.length = M_all := by
+    simp only [psAll, List.length_append, List.length_map, hpsK_len, hpsOut_len, hM_eq]
+  have hcross_le : (k + 2) * M_all ≤ cK + cFine := by
+    rw [← hpsAll_len, List.length_append, List.length_map, Nat.mul_add]
+    have hfl : cCoarse + psOut.length ≤ cFine := by simpa only [List.length_map] using hcFine_le
+    have hol : (k + 1) * psOut.length ≤ cCoarse := hpsOut_len.symm ▸ hcOut_le
+    have h2 : (k + 2) * psOut.length ≤ cFine := by
+      rw [show k + 2 = (k + 1) + 1 by omega, Nat.add_mul, Nat.one_mul]
+      omega
+    exact Nat.add_le_add hcK_le h2
+  refine ⟨G₂, grk₂, psAll, cK + cFine, blockJoin Bwin (wB Bwin), htrAll, hpsAll_nd, hpsAll_len,
+    hcross_le, hBwin_par, hBwin_grk.trans (Nat.add_assoc r₀ s rOut), fun c => ?_, fun _ =>
+      combineBlockLosers Bwin hS_eq hb_pos hinit.rt_col hGK_col hblocks (hGK_eq.symm ▸ htrStar)⟩
+  let B : Fin K := ⟨c.val / S, Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq c.isLt (Nat.mul_comm K S))⟩
+  let x : Fin S := ⟨c.val % S, Nat.mod_lt _ hS_pos⟩
+  rw [blockJoin_eq_of_div_mod hS_pos c]
+  have hmid := ((hblocks B).all_root x).trans (Function.iterate_fixed (hblocks B).win_par V).symm
+  exact ((hGK_eq.symm ▸ htrStar).same_root hmid).trans (hBwin_rt B)
 
 private theorem hardSchedule_aux :
     ∀ (k : ℕ) (_ : 1 ≤ k) (d : ℕ) {V : ℕ} (r₀ : ℕ)
@@ -1712,504 +2168,265 @@ private theorem hardSchedule_aux :
       (F₀ : ColoredPointerForest (2 ^ hardRank k d) V) (grk₀ : Fin V → ℕ)
       (rt : Fin (2 ^ hardRank k d) → Fin V)
       (supply : Fin (2 ^ hardRank k d) → Fin (2 * d) → Fin V),
-      (∀ c, F₀.col (rt c) = c) →
-      (∀ c, F₀.parent (rt c) = rt c) →
-      (∀ c, grk₀ (rt c) = r₀) →
-      (∀ c t, F₀.col (supply c t) = c) →
-      (∀ c t, F₀.parent^[V] (supply c t) = rt c) →
-      (∀ u : Fin V, F₀.col (F₀.parent u) = F₀.col u) →
-      let N := 2 ^ hardRank k d
-      ∃ (F₁ : ColoredPointerForest N V) (grk₁ : Fin V → ℕ)
-        (ps : List (Fin N × Fin (2 * d))) (crossSteps : ℕ) (w : Fin N),
-        ForestTrace pol (fun u => ∃ c, u = rt c) F₀ grk₀ F₁ grk₁
-          (N - 1) (ps.map fun p => supply p.1 p.2) crossSteps ∧
-        ps.Nodup ∧
-        ps.length = hardFindCount k d ∧
-        k * hardFindCount k d ≤ crossSteps ∧
-        F₁.parent (rt w) = rt w ∧
-        grk₁ (rt w) = r₀ + hardRank k d ∧
-        (∀ c : Fin N, F₁.parent^[V] (rt c) = rt w) ∧
-        (1 ≤ hardRank k d →
-          ∃ lose : Fin (N / 2) → Fin N,
-            Function.Injective lose ∧
-            (∀ j, lose j ≠ w) ∧
-            (∀ j (u : Fin V), F₁.col u ≠ lose j → F₁.col (F₁.parent u) ≠ lose j))
-  | 0, hk, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => absurd hk (by decide)
-  | 1, _, d, V, r₀, pol, F₀, grk₀, rt, supply, hrt_col, hrt_par, hrt_grk, hsup_col, hsup_rt,
-      hlocal => by
+      ScheduleInit r₀ F₀ grk₀ rt supply →
+      HasSchedule k (hardRank k d) (hardFindCount k d) r₀ pol F₀ grk₀ rt supply
+  | 0, hk, _, _, _, _, _, _, _, _, _ => absurd hk (by decide)
+  | 1, _, d, V, r₀, pol, F₀, grk₀, rt, supply, hinit => by
     have hrk1 : hardRank 1 d = 2 * d := hardRank_one d
     have hN : 2 ^ (2 * d) = 2 ^ hardRank 1 d := by rw [hrk1]
     refine hardSchedule_cast hN ?_
-    obtain ⟨G₁, grk₁, ps, cs, w, htr, hnd, hlen, hle, hpw, hgw, hrtw, hl⟩ :=
-      hardSchedule_level_one_core d r₀ _
-        ⟨F₀.parent, Fin.cast hN.symm ∘ F₀.col, F₀.acyclic⟩ grk₀
-        (fun c => rt (Fin.cast hN c)) (fun c t => supply (Fin.cast hN c) t)
-        (fun c => Fin.ext (by
-          change (Fin.cast hN.symm (F₀.col (rt (Fin.cast hN c)))).val = c.val
-          rw [Fin.val_cast, hrt_col, Fin.val_cast]))
-        (fun c => hrt_par _) (fun c => hrt_grk _)
-        (fun c t => Fin.ext (by
-          change (Fin.cast hN.symm (F₀.col (supply (Fin.cast hN c) t))).val = c.val
-          rw [Fin.val_cast, hsup_col, Fin.val_cast]))
-        (fun c t => hsup_rt _ t)
-        (fun u => congrArg (Fin.cast hN.symm) (hlocal u))
-    exact ⟨G₁, grk₁, ps, cs, w, htr, hnd, hlen, hle, hpw,
-      hgw.trans (congrArg (r₀ + ·) hrk1.symm), hrtw, fun h1 => hl (hrk1 ▸ h1)⟩
-  | k + 2, _, 0, V, r₀, pol, F₀, grk₀, rt, _, hrt_col, hrt_par, hrt_grk, _, _, hlocal => by
+    simpa only [hrk1] using hardSchedule_level_one_core d r₀ (castPolicy pol hN) _ grk₀ _ _
+      (hinit.cast hN)
+  | k + 2, _, 0, V, r₀, pol, F₀, grk₀, rt, _, hinit => by
     have hrk0 : hardRank (k + 2) 0 = 2 := hardRank_succ_succ_zero k
     have hN : 2 ^ 2 = 2 ^ hardRank (k + 2) 0 := by rw [hrk0]
     refine hardSchedule_cast hN ?_
+    have hinit' := hinit.cast hN
     let G₀ : ColoredPointerForest (2 ^ 2) V := ⟨F₀.parent, Fin.cast hN.symm ∘ F₀.col, F₀.acyclic⟩
     obtain ⟨F₁, grk₁, w, htr, hpar_w, hgrk_w, hrt_all, hlose_ex⟩ :=
-      tournament _ 2 r₀ G₀ grk₀ (fun c => rt (Fin.cast hN c))
-        (fun c₁ c₂ h => Fin.ext (by
-          have hv : (Fin.cast hN.symm (F₀.col (rt (Fin.cast hN c₁)))).val =
-              (Fin.cast hN.symm (F₀.col (rt (Fin.cast hN c₂)))).val := congrArg Fin.val h
-          simp only [Fin.val_cast, hrt_col] at hv
-          exact hv))
-        (fun c => hrt_par _) (fun c => hrt_grk _)
+      tournament (castPolicy pol hN) 2 r₀ G₀ grk₀ (fun c => rt (Fin.cast hN c))
+        (fun c₁ c₂ h => (hinit'.rt_col c₁).symm.trans (h.trans (hinit'.rt_col c₂)))
+        hinit'.rt_par hinit'.rt_grk
     obtain ⟨ls, hlose_inj, hlose_ne, hlose_no⟩ := hlose_ex (by decide)
     have hM0 : hardFindCount (k + 2) 0 = 0 := by simp [hardFindCount]
     refine ⟨F₁, grk₁, [], 0, w, htr, List.nodup_nil, hM0.symm, by simp [hM0],
       hpar_w, hgrk_w.trans (congrArg (r₀ + ·) hrk0.symm), hrt_all,
       fun _ => ⟨ls, hlose_inj, hlose_ne, fun j u hu => ?_⟩⟩
-    have hc_lose : G₀.col (rt (Fin.cast hN (ls j))) = ls j := Fin.ext (by
-      change (Fin.cast hN.symm (F₀.col (rt (Fin.cast hN (ls j))))).val = (ls j).val
-      rw [Fin.val_cast, hrt_col, Fin.val_cast])
-    have h := hlose_no j
-      (fun x hx => by
-        change G₀.col (F₀.parent x) ≠ _
-        have hx' : G₀.col (F₀.parent x) = G₀.col x := congrArg (Fin.cast hN.symm) (hlocal x)
-        rwa [hx']) u (hc_lose.symm ▸ hu)
-    exact hc_lose ▸ h
-  | k + 2, _, d + 1, V, r₀, pol, F₀, grk₀, rt, supply, hrt_col, hrt_par, hrt_grk, hsup_col,
-      hsup_rt, hlocal => by
+    have h := hlose_no j (fun x hx => by rwa [hinit'.local_col x]) u ((hinit'.rt_col _).symm ▸ hu)
+    exact hinit'.rt_col (ls j) ▸ h
+  | k + 2, _, d + 1, V, r₀, pol, F₀, grk₀, rt, supply, hinit => by
     set s := hardRank (k + 2) d
     have hs : 2 ≤ s := two_le_hardRank_succ_succ k d
-    set S := 2 ^ s
-    have hS_pos : 0 < S := Nat.pow_pos (by decide)
     set b := 2 ^ (s - 2)
-    have hS_eq : S = 4 * b := by
-      calc S = 2 ^ (2 + (s - 2)) := congrArg (2 ^ ·) (by omega)
+    have hS_eq : 2 ^ s = 4 * b := by
+      calc 2 ^ s = 2 ^ (2 + (s - 2)) := congrArg (2 ^ ·) (by omega)
         _ = 4 * b := Nat.pow_add 2 2 (s - 2)
-    have hS_half : S / 2 = 2 * b := by omega
     set rOut := hardRank (k + 1) b
-    set K := 2 ^ rOut
-    have hK_pos : 1 ≤ K := Nat.one_le_pow rOut 2 (by decide)
     have hrk_eq : hardRank (k + 2) (d + 1) = s + rOut := hardRank_succ_succ_succ k d
-    have hN : K * S = 2 ^ hardRank (k + 2) (d + 1) := by
+    have hN : 2 ^ rOut * 2 ^ s = 2 ^ hardRank (k + 2) (d + 1) := by
       rw [hrk_eq, Nat.pow_add, Nat.mul_comm]
     refine hardSchedule_cast hN ?_
-    let pol' : AdversaryPolicy (K * S) V :=
-      ⟨pol.firstWins,
-       fun G v =>
-         let F' := pol.rewire ⟨G.parent, Fin.cast hN ∘ G.col, G.acyclic⟩ v
-         ⟨F'.parent, Fin.cast hN.symm ∘ F'.col, F'.acyclic⟩,
-       fun G v => by
-         let Fg : ColoredPointerForest (2 ^ hardRank (k + 2) (d + 1)) V :=
-           ⟨G.parent, Fin.cast hN ∘ G.col, G.acyclic⟩
-         obtain ⟨hc, hr, ho, hi⟩ := pol.valid_rewire Fg v
-         have hch := rootChain_parent_independent G Fg rfl V v
-         refine ⟨by ext u; simp only [Fg, Function.comp_apply, hc, Fin.val_cast],
-           hr, fun u hu => ho u (hch ▸ hu), fun i hil => ?_⟩
-         obtain ⟨j, hj, hij, hpij⟩ := hi i (hch ▸ hil)
-         exact ⟨j, hch.symm ▸ hj, hij, by simpa only [hch] using hpij⟩⟩
-    let col₀ : Fin V → Fin (K * S) := Fin.cast hN.symm ∘ F₀.col
-    let G₀ : ColoredPointerForest (K * S) V := ⟨F₀.parent, col₀, F₀.acyclic⟩
-    let rt' : Fin (K * S) → Fin V := fun c => rt (Fin.cast hN c)
-    let sup' : Fin (K * S) → Fin (2 * (d + 1)) → Fin V := fun c t => supply (Fin.cast hN c) t
-    have hrt'_col : ∀ c, col₀ (rt' c) = c := fun c =>
-      Fin.ext (by simp only [col₀, rt', Function.comp_apply, hrt_col, Fin.val_cast])
-    have hrt'_par : ∀ c, G₀.parent (rt' c) = rt' c := fun c => hrt_par (Fin.cast hN c)
-    have hrt'_grk : ∀ c, grk₀ (rt' c) = r₀ := fun c => hrt_grk (Fin.cast hN c)
-    have hsup'_col : ∀ c t, col₀ (sup' c t) = c := fun c t =>
-      Fin.ext (by simp only [col₀, sup', Function.comp_apply, hsup_col, Fin.val_cast])
-    have hsup'_rt : ∀ c t, G₀.parent^[V] (sup' c t) = rt' c := fun c t =>
-      hsup_rt (Fin.cast hN c) t
-    have hloc' : ∀ u : Fin V, col₀ (G₀.parent u) = col₀ u := fun u => by
-      simp only [col₀, G₀, Function.comp_apply, hlocal u]
-    -- Phase 1: run inner `(k + 2, d)` sequentially across blocks `0, ..., t - 1`.
-    have hphase1 : ∀ (t : ℕ) (ht : t ≤ K),
-        ∃ (Gt : ColoredPointerForest (K * S) V) (grkt : Fin V → ℕ)
-          (pst : List (Fin (K * S) × Fin (2 * (d + 1)))) (ct : ℕ)
-          (wB : Fin t → Fin S) (loseB : Fin t → Fin (S / 2) → Fin S),
-          Gt.col = col₀ ∧
-          ForestTrace pol'
-            (fun u => ∃ (B : Fin K) (x : Fin S), B.val < t ∧ u = rt' (blockJoin B x))
-            G₀ grk₀ Gt grkt (t * (S - 1)) (pst.map fun p => sup' p.1 p.2) ct ∧
-          pst.Nodup ∧
-          (∀ p ∈ pst, p.1.val / S < t ∧ p.2.val < 2 * d) ∧
-          pst.length = t * hardFindCount (k + 2) d ∧
-          (k + 2) * pst.length ≤ ct ∧
-          (∀ u : Fin V, (col₀ (Gt.parent u)).val / S = (col₀ u).val / S) ∧
-          (∀ u : Fin V, t ≤ (col₀ u).val / S → Gt.parent u = G₀.parent u) ∧
-          (∀ (bIdx : Fin t),
-            let B : Fin K := ⟨bIdx.val, Nat.lt_of_lt_of_le bIdx.isLt ht⟩
-            Gt.parent (rt' (blockJoin B (wB bIdx))) = rt' (blockJoin B (wB bIdx)) ∧
-            grkt (rt' (blockJoin B (wB bIdx))) = r₀ + s ∧
-            (∀ x : Fin S, Gt.parent^[V] (rt' (blockJoin B x)) = rt' (blockJoin B (wB bIdx))) ∧
-            Function.Injective (loseB bIdx) ∧
-            (∀ j, loseB bIdx j ≠ wB bIdx) ∧
-            (∀ j (u : Fin V), col₀ u ≠ blockJoin B (loseB bIdx j) →
-              col₀ (Gt.parent u) ≠ blockJoin B (loseB bIdx j))) := by
-      intro t ht
-      induction t with
-      | zero =>
-        refine ⟨G₀, grk₀, [], 0, Fin.elim0, Fin.elim0, rfl, ?_,
-          List.nodup_nil, (fun _ h => False.elim (List.not_mem_nil h)),
-          (Nat.zero_mul _).symm, Nat.le_refl 0,
-          (fun u => by rw [hloc' u]), (fun _ _ => rfl), fun i => Fin.elim0 i⟩
-        rw [Nat.zero_mul, List.map_nil]
-        exact .refl G₀ grk₀
-      | succ t iht =>
-        obtain ⟨Gt, grkt, pst, ct, wB, loseB, hGt_col, htr_t, hpst_nd, hpst_mem, hpst_len,
-          hct_le, hblk_cl, hout_t, hprev⟩ := iht (Nat.le_of_succ_le ht)
-        let B₀ : Fin K := ⟨t, ht⟩
-        let blkCol : Fin V → Fin S := fun u =>
-          if (col₀ u).val / S = t then ⟨(col₀ u).val % S, Nat.mod_lt _ hS_pos⟩ else ⟨0, hS_pos⟩
-        let Fblk₀ : ColoredPointerForest S V := ⟨Gt.parent, blkCol, Gt.acyclic⟩
-        let rtBlk : Fin S → Fin V := fun x => rt' (blockJoin B₀ x)
-        let supBlk : Fin S → Fin (2 * d) → Fin V := fun x q =>
-          sup' (blockJoin B₀ x) ⟨q.val, by omega⟩
-        have hB₀_div : ∀ x : Fin S, (blockJoin B₀ x).val / S = t :=
-          fun x => (blockJoin_div_mod B₀ x).2.1
-        have hB₀_mod : ∀ x : Fin S, (blockJoin B₀ x).val % S = x.val :=
-          fun x => (blockJoin_div_mod B₀ x).2.2
-        have hrtBlk_col : ∀ x, Fblk₀.col (rtBlk x) = x := fun x => by
-          simp only [Fblk₀, blkCol, rtBlk, hrt'_col, hB₀_div x, ↓reduceIte, hB₀_mod x]
-        have hrtBlk_par : ∀ x, Fblk₀.parent (rtBlk x) = rtBlk x := fun x => by
-          change Gt.parent (rtBlk x) = rtBlk x
-          rw [hout_t _ (by simp only [rtBlk, hrt'_col, hB₀_div x]; exact Nat.le_refl t)]
-          exact hrt'_par _
-        have hrtBlk_grk : ∀ x, grkt (rtBlk x) = r₀ := fun x => by
-          rw [htr_t.grk_of_not_R fun ⟨B, y, hBt, heq⟩ => by
-            have hB := (blockJoin_injective ((hrt'_col _).symm.trans
-              ((congrArg col₀ heq).trans (hrt'_col _)))).1
-            simp only [B₀, Fin.ext_iff] at hB
-            omega]
-          exact hrt'_grk _
-        have hsupBlk_col : ∀ x q, Fblk₀.col (supBlk x q) = x := fun x q => by
-          simp only [Fblk₀, blkCol, supBlk, hsup'_col, hB₀_div x, ↓reduceIte, hB₀_mod x]
-        have hsupBlk_rt : ∀ x q, Fblk₀.parent^[V] (supBlk x q) = rtBlk x := fun x q => by
-          have h0 : G₀.parent^[V] (supBlk x q) = G₀.parent^[V] (rtBlk x) :=
-            (hsup'_rt _ _).trans (Function.iterate_fixed (hrt'_par _) V).symm
-          exact (htr_t.same_root h0).trans (Function.iterate_fixed (hrtBlk_par x) V)
-        have hblk_local : ∀ u : Fin V, Fblk₀.col (Fblk₀.parent u) = Fblk₀.col u := fun u => by
-          simp only [Fblk₀, blkCol, hblk_cl u]
-          by_cases hu : (col₀ u).val / S = t
-          · simp only [hu, ↓reduceIte, hout_t u (Nat.le_of_eq hu.symm), hloc' u]
-          · simp only [hu, ↓reduceIte]
-        obtain ⟨Fblk₁, grk₁, psBlk, cBlk, w₀, htrBlk, hpsBlk_nd, hpsBlk_len, hcBlk_le,
-          hw₀_par, hw₀_grk, hw₀_rt, hlose₀_ex⟩ :=
-          hardSchedule_aux (k + 2) (by omega) d r₀ (recolorPolicy pol' col₀) Fblk₀ grkt
-            rtBlk supBlk hrtBlk_col hrtBlk_par hrtBlk_grk hsupBlk_col hsupBlk_rt hblk_local
-        obtain ⟨lose₀, hlose₀_inj, hlose₀_ne, hlose₀_no⟩ := hlose₀_ex (by omega)
-        let G₁ : ColoredPointerForest (K * S) V := ⟨Fblk₁.parent, col₀, Fblk₁.acyclic⟩
-        have htrLift : ForestTrace pol' (fun u => ∃ x : Fin S, u = rtBlk x) Gt grkt G₁ grk₁
-            (S - 1) (psBlk.map fun p => supBlk p.1 p.2) cBlk := by
-          have hGt_eq : Gt = ⟨Fblk₀.parent, col₀, Fblk₀.acyclic⟩ := by
-            ext u <;> simp only [Fblk₀, hGt_col]
-          rw [hGt_eq]
-          exact ForestTrace.blockLift pol' col₀ B₀ hS_pos htrBlk rfl
-            (fun u hu => (hblk_cl u).trans hu)
-            (fun _ ⟨x, hx⟩ => by subst hx; exact (hrt'_col _).symm ▸ hB₀_div x)
-            (fun v hv => by
-              obtain ⟨p, _, rfl⟩ := List.mem_map.mp hv
-              simp only [supBlk, hsup'_col]
-              exact hB₀_div p.1)
-        obtain ⟨hcl_B₀, hout_B₀⟩ := htrLift.closed_outside
-          (S := fun u => (col₀ u).val / S = t)
-          (fun u hu => (hblk_cl u).trans hu)
-          (fun _ ⟨x, hx⟩ => by subst hx; simp only [rtBlk, hrt'_col]; exact hB₀_div x)
-          (fun v hv => by
-            obtain ⟨p, _, rfl⟩ := List.mem_map.mp hv
-            simp only [supBlk, hsup'_col]
-            exact hB₀_div p.1)
-        let liftPair : Fin S × Fin (2 * d) → Fin (K * S) × Fin (2 * (d + 1)) :=
-          fun p => (blockJoin B₀ p.1, ⟨p.2.val, by omega⟩)
-        have hlift_inj : Function.Injective liftPair := fun p₁ p₂ h => by
-          obtain ⟨h1, h2⟩ := Prod.mk.inj h
-          exact Prod.ext (blockJoin_injective h1).2 (Fin.ext (Fin.mk.inj h2))
-        let ps₁ := pst ++ psBlk.map liftPair
-        have hmap_eq : (ps₁.map fun p => sup' p.1 p.2) =
-            (pst.map fun p => sup' p.1 p.2) ++ (psBlk.map fun p => supBlk p.1 p.2) := by
-          simp only [ps₁, List.map_append, List.map_map]
-          rfl
-        have htr_comb : ForestTrace pol'
-            (fun u => ∃ (B : Fin K) (x : Fin S), B.val < t + 1 ∧ u = rt' (blockJoin B x))
-            G₀ grk₀ G₁ grk₁ ((t + 1) * (S - 1)) (ps₁.map fun p => sup' p.1 p.2) (ct + cBlk) := by
-          rw [Nat.succ_mul, hmap_eq]
-          exact (htr_t.mono fun _ ⟨B, x, hB, hu⟩ => ⟨B, x, Nat.lt_succ_of_lt hB, hu⟩).trans
-            (htrLift.mono fun _ ⟨x, hu⟩ => ⟨B₀, x, Nat.lt_succ_self t, hu⟩)
-        have hps₁_nd : ps₁.Nodup := by
-          refine List.nodup_append.mpr
-            ⟨hpst_nd, hpsBlk_nd.map hlift_inj, fun p₁ hp₁ p₂ hp₂ hpq => ?_⟩
-          subst hpq
-          have hlt_t := (hpst_mem p₁ hp₁).1
-          obtain ⟨q, _, rfl⟩ := List.mem_map.mp hp₂
-          simp only [liftPair, hB₀_div q.1] at hlt_t
-          omega
-        have hps₁_mem : ∀ p ∈ ps₁, p.1.val / S < t + 1 ∧ p.2.val < 2 * d := by
-          intro p hp
-          rcases List.mem_append.mp hp with hp₁ | hp₂
-          · obtain ⟨h1, h2⟩ := hpst_mem p hp₁
-            exact ⟨Nat.lt_succ_of_lt h1, h2⟩
-          · obtain ⟨q, _, rfl⟩ := List.mem_map.mp hp₂
-            exact ⟨by simp only [liftPair, hB₀_div q.1]; omega, q.2.isLt⟩
-        have hps₁_len : ps₁.length = (t + 1) * hardFindCount (k + 2) d := by
-          simp only [ps₁, List.length_append, List.length_map, hpst_len, hpsBlk_len, Nat.succ_mul]
-        have hblk_cl₁ : ∀ u : Fin V, (col₀ (G₁.parent u)).val / S = (col₀ u).val / S := by
-          intro u
-          by_cases hu : (col₀ u).val / S = t
-          · exact (hcl_B₀ u hu).trans hu.symm
-          · rw [hout_B₀ u hu]; exact hblk_cl u
-        have hout₁ : ∀ u : Fin V, t + 1 ≤ (col₀ u).val / S → G₁.parent u = G₀.parent u := by
-          intro u hu
-          rw [hout_B₀ u (by omega)]
-          exact hout_t u (by omega)
-        let wB' : Fin (t + 1) → Fin S := fun i =>
-          if hi : i.val < t then wB ⟨i.val, hi⟩ else w₀
-        let loseB' : Fin (t + 1) → Fin (S / 2) → Fin S := fun i =>
-          if hi : i.val < t then loseB ⟨i.val, hi⟩ else lose₀
-        refine ⟨G₁, grk₁, ps₁, ct + cBlk, wB', loseB', rfl, htr_comb, hps₁_nd, hps₁_mem,
-          hps₁_len, ?_, hblk_cl₁, hout₁, fun bIdx => ?_⟩
-        · rw [List.length_append, List.length_map, Nat.mul_add, hpsBlk_len]
-          exact Nat.add_le_add hct_le hcBlk_le
-        · by_cases hi : bIdx.val < t
-          · simp only [wB', loseB', hi, ↓reduceDIte]
-            let B : Fin K := ⟨bIdx.val, Nat.lt_of_lt_of_le bIdx.isLt ht⟩
-            obtain ⟨hp_w, hg_w, hrt_w, hli, hln, hlno⟩ := hprev ⟨bIdx.val, hi⟩
-            have hB_ne : ∀ x : Fin S, (col₀ (rt' (blockJoin B x))).val / S ≠ t := fun x => by
-              rw [hrt'_col, show (blockJoin B x).val / S = B.val from (blockJoin_div_mod B x).2.1]
-              exact Nat.ne_of_lt hi
-            have hp_w' : G₁.parent (rt' (blockJoin B (wB ⟨bIdx.val, hi⟩))) =
-                rt' (blockJoin B (wB ⟨bIdx.val, hi⟩)) :=
-              (hout_B₀ _ (hB_ne _)).trans hp_w
-            have hg_w' : grk₁ (rt' (blockJoin B (wB ⟨bIdx.val, hi⟩))) = r₀ + s := by
-              rw [htrLift.grk_of_not_R fun ⟨x, hx⟩ =>
-                hB_ne _ (by rw [hx]; simp only [rtBlk, hrt'_col, hB₀_div x])]
-              exact hg_w
-            have hrt_w' : ∀ x : Fin S, G₁.parent^[V] (rt' (blockJoin B x)) =
-                rt' (blockJoin B (wB ⟨bIdx.val, hi⟩)) := fun x =>
-              (htrLift.same_root ((hrt_w x).trans (Function.iterate_fixed hp_w V).symm)).trans
-                (Function.iterate_fixed hp_w' V)
-            have hlno' : ∀ j u, col₀ u ≠ blockJoin B (loseB ⟨bIdx.val, hi⟩ j) →
-                col₀ (G₁.parent u) ≠ blockJoin B (loseB ⟨bIdx.val, hi⟩ j) := fun j u hu => by
-              by_cases hut : (col₀ u).val / S = t
-              · intro heq
-                have hd := hcl_B₀ u hut
-                rw [heq, show (blockJoin B _).val / S = B.val from
-                  (blockJoin_div_mod B _).2.1] at hd
-                exact Nat.ne_of_lt hi hd
-              · rw [hout_B₀ u hut]
-                exact hlno j u hu
-            exact ⟨hp_w', hg_w', hrt_w', hli, hln, hlno'⟩
-          · have hit : bIdx.val = t := by omega
-            have hB_eq : (⟨bIdx.val, Nat.lt_of_lt_of_le bIdx.isLt ht⟩ : Fin K) = B₀ := Fin.ext hit
-            simp only [wB', loseB', hi, ↓reduceDIte, hB_eq]
-            refine ⟨hw₀_par, hw₀_grk, hw₀_rt, hlose₀_inj, hlose₀_ne, fun j u hu => ?_⟩
-            by_cases hut : (col₀ u).val / S = t
-            · have hblk_ne : Fblk₁.col u ≠ lose₀ j := by
-                rw [htrBlk.col_eq]
-                intro hmod
-                have hmv : (col₀ u).val % S = (lose₀ j).val := by
-                  have hv := congrArg Fin.val hmod
-                  simpa only [Fblk₀, blkCol, hut, ↓reduceIte] using hv
-                apply hu
-                apply Fin.ext
-                rw [← Nat.div_add_mod (col₀ u).val S,
-                  ← Nat.div_add_mod (blockJoin B₀ (lose₀ j)).val S,
-                  hut, hmv, hB₀_div, hB₀_mod]
-              have hres := hlose₀_no j u hblk_ne
-              rw [htrBlk.col_eq] at hres
-              intro heq
-              apply hres
-              change blkCol (G₁.parent u) = lose₀ j
-              exact Fin.ext (by simp only [blkCol, heq, hB₀_div, hB₀_mod, ↓reduceIte])
-            · intro heq
-              have hd := hblk_cl₁ u
-              rw [heq, hB₀_div] at hd
-              exact hut hd.symm
-    obtain ⟨GK, grkK, psK, cK, wB, loseB, _, htrK, hpsK_nd, hpsK_mem, hpsK_len, hcK_le,
-      hblkK, _, hblocks⟩ := hphase1 K (Nat.le_refl K)
-    -- Phase 2: execute outer `(k + 1, b)` on the `K` coarsened blocks.
-    let coarseCol : Fin V → Fin K := fun u =>
-      ⟨(col₀ u).val / S,
-        Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm S K]; exact (col₀ u).isLt)⟩
-    let Fout₀ : ColoredPointerForest K V := ⟨GK.parent, coarseCol, GK.acyclic⟩
-    let rtOut : Fin K → Fin V := fun B => rt' (blockJoin B (wB B))
-    let qSlot : Fin (2 * (d + 1)) := ⟨2 * d, by omega⟩
-    let supOut : Fin K → Fin (2 * b) → Fin V := fun B j =>
-      sup' (blockJoin B (loseB B (Fin.cast hS_half.symm j))) qSlot
-    have hsupOut_rt : ∀ B j, Fout₀.parent^[V] (supOut B j) = rtOut B := fun B j => by
-      let c := blockJoin B (loseB B (Fin.cast hS_half.symm j))
-      have h0 : G₀.parent^[V] (sup' c qSlot) = G₀.parent^[V] (rt' c) :=
-        (hsup'_rt c qSlot).trans (Function.iterate_fixed (hrt'_par c) V).symm
-      exact (htrK.same_root h0).trans ((hblocks B).2.2.1 _)
-    obtain ⟨Fout₁, grk₂, psOut, cCoarse, Bwin, htrOut, hpsOut_nd, hpsOut_len, hcOut_le,
-      hBwin_par, hBwin_grk, hBwin_rt, _⟩ :=
-      hardSchedule_aux (k + 1) (Nat.succ_pos k) b (r₀ + s) (recolorPolicy pol' col₀)
-        Fout₀ grkK rtOut supOut
-        (fun B => Fin.ext (by
-          change (col₀ (rtOut B)).val / S = B.val
-          rw [show rtOut B = rt' (blockJoin B (wB B)) from rfl, hrt'_col]
-          exact (blockJoin_div_mod B _).2.1))
-        (fun B => (hblocks B).1)
-        (fun B => (hblocks B).2.1)
-        (fun B j => Fin.ext (by
-          change (col₀ (supOut B j)).val / S = B.val
-          simp only [supOut, hsup'_col]
-          exact (blockJoin_div_mod B _).2.1))
-        hsupOut_rt
-        (fun u => Fin.ext (hblkK u))
-    have hsupOut_col_inj : Function.Injective (fun p : Fin K × Fin (2 * b) =>
-        col₀ (supOut p.1 p.2)) := by
-      rintro ⟨B₁, j₁⟩ ⟨B₂, j₂⟩ h
-      simp only [supOut, hsup'_col] at h
-      obtain ⟨hB, hl⟩ := blockJoin_injective h
-      subst hB
-      exact Prod.ext rfl (Fin.cast_injective _ ((hblocks B₁).2.2.2.1 hl))
-    have hqsOut_nd : ((psOut.map fun p => supOut p.1 p.2).map col₀).Nodup := by
-      rw [List.map_map]
-      exact hpsOut_nd.map hsupOut_col_inj
-    obtain ⟨cFine, htrStar, hcFine_le⟩ := ForestTrace.starLift pol' col₀ htrOut rfl hqsOut_nd
-      (fun v hv _ ⟨B', hB'⟩ => by
-        subst hB'
-        obtain ⟨⟨Bp, jp⟩, _, rfl⟩ := List.mem_map.mp hv
-        simp only [rtOut, supOut, hrt'_col, hsup'_col]
-        intro heq
-        obtain ⟨hBeq, hweq⟩ := blockJoin_injective heq
-        subst hBeq
-        exact (hblocks B').2.2.2.2.1 _ hweq.symm)
-      (fun v hv u hu => by
-        obtain ⟨p, _, rfl⟩ := List.mem_map.mp hv
-        simp only [supOut, hsup'_col] at hu ⊢
-        exact (hblocks p.1).2.2.2.2.2 _ u hu)
-      (fun _ _ u hu => by
-        change (col₀ (GK.parent u)).val / S = _
-        rw [hblkK u, hu])
-    let G₂ : ColoredPointerForest (K * S) V := ⟨Fout₁.parent, col₀, Fout₁.acyclic⟩
-    have hGK_eq : GK = ⟨Fout₀.parent, col₀, Fout₀.acyclic⟩ := by
-      ext u <;> simp only [Fout₀, htrK.col_eq]; rfl
-    let liftOut : Fin K × Fin (2 * b) → Fin (K * S) × Fin (2 * (d + 1)) :=
-      fun p => (blockJoin p.1 (loseB p.1 (Fin.cast hS_half.symm p.2)), qSlot)
-    let psAll := psK ++ psOut.map liftOut
-    have hlinks_eq : K * (S - 1) + (K - 1) = K * S - 1 := by
-      have hKS : K ≤ K * S := Nat.le_mul_of_pos_right K hS_pos
-      rw [Nat.mul_sub_left_distrib, Nat.mul_one]
-      omega
-    have hqs_eq : (psAll.map fun p => sup' p.1 p.2) =
-        (psK.map fun p => sup' p.1 p.2) ++ (psOut.map fun p => supOut p.1 p.2) := by
-      simp only [psAll, List.map_append, List.map_map]
-      rfl
-    have htrAll : ForestTrace pol' (fun u => ∃ c, u = rt' c) G₀ grk₀ G₂ grk₂
-        (K * S - 1) (psAll.map fun p => sup' p.1 p.2) (cK + cFine) := by
-      rw [← hlinks_eq, hqs_eq]
-      refine (htrK.mono fun _ ⟨B, x, _, hu⟩ => ⟨blockJoin B x, hu⟩).trans ?_
-      rw [hGK_eq]
-      exact htrStar.mono fun _ ⟨B, hu⟩ => ⟨blockJoin B (wB B), hu⟩
-    have hpsAll_nd : psAll.Nodup := by
-      refine List.nodup_append.mpr ⟨hpsK_nd, hpsOut_nd.map ?_, fun p₁ hp₁ p₂ hp₂ hpq => ?_⟩
-      · rintro ⟨B₁, j₁⟩ ⟨B₂, j₂⟩ h
-        obtain ⟨hB, hl⟩ := blockJoin_injective (Prod.mk.inj h).1
-        subst hB
-        exact Prod.ext rfl (Fin.cast_injective _ ((hblocks B₁).2.2.2.1 hl))
-      · subst hpq
-        have h2 := (hpsK_mem p₁ hp₁).2
-        obtain ⟨q, _, rfl⟩ := List.mem_map.mp hp₂
-        simp only [liftOut, qSlot] at h2
+    have hinit' := hinit.cast hN
+    have hphase1 := runBlockPhase (pol := castPolicy pol hN) (Nat.pow_pos (by decide)) (by omega)
+      hinit'
+      (fun Fblk₀ grk rtBlk supBlk hbi =>
+        hardSchedule_aux (k + 2) (by omega) d r₀ _ Fblk₀ grk rtBlk supBlk hbi)
+      (2 ^ rOut) (Nat.le_refl _)
+    have hres := composeCoarsePhase hS_eq (Nat.pow_pos (by decide))
+      (Nat.one_le_pow rOut 2 (by decide)) (hardFindCount_succ_succ_succ k d) hinit' hphase1
+      fun Fout₀ grk rtOut supOut hoi =>
+        hardSchedule_aux (k + 1) (Nat.succ_pos k) b (r₀ + s) _ Fout₀ grk rtOut supOut hoi
+    rwa [← hrk_eq] at hres
+
+private def patchParent {N V : ℕ} (tok : Fin N → Fin V) (p₀ p : Fin V → Fin V) (u : Fin V) :
+    Fin V :=
+  if ∃ c, u = tok c then p u else p₀ u
+
+private theorem patchParent_acyclic {N V : ℕ} (tok : Fin N → Fin V)
+    (F₀ G : ColoredPointerForest N V)
+    (hcl : ∀ u, (∃ c, u = tok c) → ∃ c, G.parent u = tok c) :
+    ∀ u : Fin V,
+      patchParent tok F₀.parent G.parent ((patchParent tok F₀.parent G.parent)^[V] u) =
+        (patchParent tok F₀.parent G.parent)^[V] u := by
+  refine acyclic_of_measure (patchParent tok F₀.parent G.parent)
+    (fun u =>
+      if ∃ c, u = tok c then (rootChain G V u).length else (rootChain F₀ V u).length + V + 2)
+    fun u => ?_
+  by_cases hu : ∃ c, u = tok c
+  · have hpu : patchParent tok F₀.parent G.parent u = G.parent u := ite_eq_left hu
+    rw [hpu]
+    by_cases hfix : G.parent u = u
+    · exact Or.inl hfix
+    · refine Or.inr ?_
+      simp only [hu, hcl u hu, ↓reduceIte]
+      conv_rhs => rw [rootChain_eq_cons_of_ne G hfix]
+      exact Nat.lt_succ_self _
+  · have hpu : patchParent tok F₀.parent G.parent u = F₀.parent u := ite_eq_right hu
+    rw [hpu]
+    by_cases hfix : F₀.parent u = u
+    · exact Or.inl hfix
+    · refine Or.inr ?_
+      by_cases hnext : ∃ c, F₀.parent u = tok c
+      · simp only [hu, hnext, ↓reduceIte]
+        have hle := rootChain_length_le G V (F₀.parent u)
         omega
-    have hpsAll_len : psAll.length = hardFindCount (k + 2) (d + 1) := by
-      simp only [psAll, List.length_append, List.length_map, hpsK_len, hpsOut_len]
-      exact hardFindCount_succ_succ_succ k d
-    have hcross_le : (k + 2) * hardFindCount (k + 2) (d + 1) ≤ cK + cFine := by
-      rw [← hpsAll_len, List.length_append, List.length_map, Nat.mul_add]
-      have h2 : (k + 2) * psOut.length ≤ cFine := by
-        have hfl : cCoarse + psOut.length ≤ cFine := by simpa only [List.length_map] using hcFine_le
-        have hol : (k + 1) * psOut.length ≤ cCoarse := hpsOut_len.symm ▸ hcOut_le
-        rw [show k + 2 = (k + 1) + 1 by omega, Nat.add_mul, Nat.one_mul]
+      · simp only [hu, hnext, ↓reduceIte]
+        conv_rhs => rw [rootChain_eq_cons_of_ne F₀ hfix]
+        simp only [List.length_cons]
         omega
-      exact Nat.add_le_add hcK_le h2
-    let wFinal := blockJoin Bwin (wB Bwin)
-    have hrt_final : ∀ c : Fin (K * S), G₂.parent^[V] (rt' c) = rt' wFinal := fun c => by
-      let B : Fin K :=
-        ⟨c.val / S, Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm S K]; exact c.isLt)⟩
-      let x : Fin S := ⟨c.val % S, Nat.mod_lt _ hS_pos⟩
-      have hc_eq : c = blockJoin B x := Fin.ext (by
-        simp only [blockJoin, B, x]
-        rw [Nat.mul_comm (c.val / S) S, Nat.div_add_mod])
-      rw [hc_eq]
-      have hmid : GK.parent^[V] (rt' (blockJoin B x)) = GK.parent^[V] (rtOut B) :=
-        ((hblocks B).2.2.1 x).trans (Function.iterate_fixed (hblocks B).1 V).symm
-      rw [hGK_eq] at hmid
-      exact (htrStar.same_root hmid).trans (hBwin_rt B)
-    have hhalf_eq : K * (S / 2) = K * S / 2 := by
-      rw [hS_half, hS_eq, show 4 * b = 2 * b * 2 by omega, ← Nat.mul_assoc K (2 * b) 2,
-        Nat.mul_div_cancel _ (by decide)]
-    have hSh_pos : 0 < S / 2 := by omega
-    let idxB : Fin (K * S / 2) → Fin K := fun idx =>
-      ⟨idx.val / (S / 2),
-        Nat.div_lt_of_lt_mul (by
-          rw [Nat.mul_comm (S / 2) K, hhalf_eq]
-          exact idx.isLt)⟩
-    let idxJ : Fin (K * S / 2) → Fin (S / 2) := fun idx =>
-      ⟨idx.val % (S / 2), Nat.mod_lt _ hSh_pos⟩
-    let loseAll : Fin (K * S / 2) → Fin (K * S) := fun idx =>
-      blockJoin (idxB idx) (loseB (idxB idx) (idxJ idx))
-    refine ⟨G₂, grk₂, psAll, cK + cFine, wFinal, htrAll, hpsAll_nd, hpsAll_len, hcross_le,
-      hBwin_par, by
-        have hg : grk₂ (rtOut Bwin) = r₀ + s + rOut := hBwin_grk
-        change grk₂ (rtOut Bwin) = r₀ + hardRank (k + 2) (d + 1)
-        rw [hrk_eq]
-        omega,
-      hrt_final, fun _ => ⟨loseAll, ?_, ?_, ?_⟩⟩
-    · intro i₁ i₂ heq
-      obtain ⟨hB, hl⟩ := blockJoin_injective heq
-      have hBval : i₁.val / (S / 2) = i₂.val / (S / 2) := congrArg Fin.val hB
-      have hj_eq : idxJ i₁ = idxJ i₂ := by
-        have hl' : ∀ (a b : Fin K) (ja jb : Fin (S / 2)),
-            a = b → loseB a ja = loseB b jb → ja = jb := by
-          rintro a _ ja jb rfl h
-          exact (hblocks a).2.2.2.1 h
-        exact hl' _ _ _ _ hB hl
-      have hJval : i₁.val % (S / 2) = i₂.val % (S / 2) := congrArg Fin.val hj_eq
-      exact Fin.ext (by
-        rw [← Nat.div_add_mod i₁.val (S / 2), ← Nat.div_add_mod i₂.val (S / 2), hBval, hJval])
-    · intro idx heq
-      obtain ⟨hB, hl⟩ := blockJoin_injective heq
-      exact (hblocks (idxB idx)).2.2.2.2.1 (idxJ idx) (by cases hB; exact hl)
-    · intro idx
-      exact htrStar.no_enter id (loseAll idx)
-        (fun _ ⟨B', hB'⟩ => by
-          subst hB'
-          change col₀ (rt' (blockJoin B' (wB B'))) ≠ loseAll idx
-          rw [hrt'_col]
-          intro heq
-          obtain ⟨hBeq, hweq⟩ := blockJoin_injective heq
-          exact (hblocks (idxB idx)).2.2.2.2.1 (idxJ idx) (by cases hBeq; exact hweq.symm))
-        ((hblocks (idxB idx)).2.2.2.2.2 (idxJ idx))
+
+private def patchForest {N V : ℕ} (tok : Fin N → Fin V) (F₀ G : ColoredPointerForest N V)
+    (hcl : ∀ u, (∃ c, u = tok c) → ∃ c, G.parent u = tok c) : ColoredPointerForest N V :=
+  ⟨patchParent tok F₀.parent G.parent, G.col, patchParent_acyclic tok F₀ G hcl⟩
+
+private theorem patchForest_rootChain {N V : ℕ} (tok : Fin N → Fin V)
+    (F₀ G : ColoredPointerForest N V)
+    (hcl : ∀ u, (∃ c, u = tok c) → ∃ c, G.parent u = tok c) :
+    ∀ (f : ℕ) (v : Fin V), (∃ c, v = tok c) →
+      rootChain (patchForest tok F₀ G hcl) f v = rootChain G f v
+  | 0, _, _ => rfl
+  | f + 1, v, hv => by
+    have hp : (patchForest tok F₀ G hcl).parent v = G.parent v := ite_eq_left hv
+    rw [rootChain, rootChain, hp]
+    split
+    · rfl
+    · rw [patchForest_rootChain tok F₀ G hcl f (G.parent v) (hcl v hv)]
+
+private theorem patchRewire_spec {N V : ℕ} (pol : AdversaryPolicy N V) (tok : Fin N → Fin V)
+    (F₀ G : ColoredPointerForest N V)
+    (hcl : ∀ u, (∃ c, u = tok c) → ∃ c, G.parent u = tok c)
+    {v : Fin V} (hv : ∃ c, v = tok c) :
+    let PF := patchForest tok F₀ G hcl
+    let p := patchParent tok G.parent (pol.rewire PF v).parent
+    p (G.parent^[V] v) = G.parent^[V] v ∧
+    (∀ u : Fin V, u ∉ rootChain G V v → p u = G.parent u) ∧
+    ∀ (i : ℕ) (hi : i + 1 < (rootChain G V v).length),
+      ∃ (j : ℕ) (hj : j < (rootChain G V v).length), i < j ∧
+        p ((rootChain G V v)[i]'(Nat.lt_of_succ_lt hi)) = (rootChain G V v)[j]'hj := by
+  intro PF p
+  have hch : rootChain PF V v = rootChain G V v := patchForest_rootChain tok F₀ G hcl V v hv
+  have hrt : PF.parent^[V] v = G.parent^[V] v := by
+    rw [← rootChain_last_eq_iterate PF V v (PF.acyclic v),
+      ← rootChain_last_eq_iterate G V v (G.acyclic v)]
+    simp only [hch]
+  have hmem_act : ∀ u ∈ rootChain G V v, ∃ c, u = tok c := fun u hu =>
+    chain_mem_closed G hcl hv hu
+  have hrt_act : ∃ c, G.parent^[V] v = tok c :=
+    hmem_act _ (rootChain_last_eq_iterate G V v (G.acyclic v) ▸ List.getElem_mem _)
+  obtain ⟨_, hroot, hout, hin⟩ := pol.valid_rewire PF v
+  refine ⟨?_, fun u hu => ?_, fun i hi => ?_⟩
+  · change patchParent tok G.parent (pol.rewire PF v).parent (G.parent^[V] v) = G.parent^[V] v
+    rw [patchParent, ite_eq_left hrt_act, ← hrt]
+    exact hroot
+  · by_cases hu_act : ∃ c, u = tok c
+    · change patchParent tok G.parent (pol.rewire PF v).parent u = G.parent u
+      rw [patchParent, ite_eq_left hu_act, hout u (hch.symm ▸ hu)]
+      exact ite_eq_left hu_act
+    · exact ite_eq_right hu_act
+  · obtain ⟨j, hj, hij, hpij⟩ := hin i (hch.symm ▸ hi)
+    refine ⟨j, hch ▸ hj, hij, ?_⟩
+    change patchParent tok G.parent (pol.rewire PF v).parent _ = _
+    rw [patchParent, ite_eq_left (hmem_act _ (List.getElem_mem _))]
+    simpa only [hch] using hpij
+
+private def patchPolicy {N V : ℕ} (pol : AdversaryPolicy N V) (tok : Fin N → Fin V)
+    (F₀ : ColoredPointerForest N V) : AdversaryPolicy N V where
+  firstWins p r₁ r₂ := pol.firstWins (patchParent tok F₀.parent p) r₁ r₂
+  rewire G v :=
+    if h : (∀ u, (∃ c, u = tok c) → ∃ c, G.parent u = tok c) ∧ (∃ c, v = tok c) then
+      let p := patchParent tok G.parent (pol.rewire (patchForest tok F₀ G h.1) v).parent
+      let hs := patchRewire_spec pol tok F₀ G h.1 h.2
+      ⟨p, G.col, acyclic_of_rewire_spec G v p hs.1 hs.2.1 hs.2.2⟩
+    else G
+  valid_rewire G v := by
+    by_cases h : (∀ u, (∃ c, u = tok c) → ∃ c, G.parent u = tok c) ∧ (∃ c, v = tok c)
+    · rw [dite_eq_left h]
+      exact ⟨rfl, patchRewire_spec pol tok F₀ G h.1 h.2⟩
+    · rw [dite_eq_right h]
+      exact isValidPathRewire_refl G v
+
+private theorem patchParent_update {N V : ℕ} (tok : Fin N → Fin V) (p₀ p : Fin V → Fin V)
+    {x y : Fin V} (hx : ∃ c, x = tok c) :
+    patchParent tok p₀ (Function.update p x y) = Function.update (patchParent tok p₀ p) x y := by
+  funext u
+  by_cases hu : ∃ c, u = tok c
+  · by_cases hux : u = x
+    · subst hux
+      simp only [patchParent, hu, ↓reduceIte, Function.update_self]
+    · simp only [patchParent, hu, ↓reduceIte, Function.update_of_ne hux]
+  · have hux : u ≠ x := fun h => hu (h ▸ hx)
+    simp only [patchParent, hu, ↓reduceIte, Function.update_of_ne hux]
+
+private theorem ForestTrace.toExec_patch {N V : ℕ} {pol : AdversaryPolicy N V}
+    {tok : Fin N → Fin V} {F₀ G₀ G₁ : ColoredPointerForest N V}
+    {grk₀ grk₁ : Fin V → ℕ} {nl : ℕ} {qs : List (Fin V)} {c : ℕ}
+    (ht : ForestTrace (patchPolicy pol tok F₀) (fun u => ∃ c, u = tok c)
+      G₀ grk₀ G₁ grk₁ nl qs c)
+    (hcl : ∀ u, (∃ c, u = tok c) → ∃ c, G₀.parent u = tok c)
+    (hqs : ∀ v ∈ qs, ∃ c, v = tok c) :
+    ∃ F₁ : ColoredPointerForest N V,
+      IsValidForestExec pol (patchForest tok F₀ G₀ hcl) F₁ qs.length c := by
+  induction ht with
+  | refl G => exact ⟨patchForest tok F₀ G hcl, .refl _⟩
+  | @link G G_mid _ _ _ r₁ r₂ _ qsl _ hR₁ hR₂ hr₁ hr₂ hne _ hcol hpar _ ih =>
+    have hcl_mid : ∀ u, (∃ c, u = tok c) → ∃ c, G_mid.parent u = tok c :=
+      linkStep_preserve hpar hR₁ hR₂ hcl
+    obtain ⟨F₁, hex⟩ := ih hcl_mid hqs
+    refine ⟨F₁, .link (F₁ := patchForest tok F₀ G_mid hcl_mid)
+      ((ite_eq_left hR₁).trans hr₁) ((ite_eq_left hR₂).trans hr₂) hne hcol ?_ hex⟩
+    have hpar' : G_mid.parent =
+        if pol.firstWins (patchParent tok F₀.parent G.parent) r₁ r₂ then
+          Function.update G.parent r₂ r₁
+        else Function.update G.parent r₁ r₂ := hpar
+    change patchParent tok F₀.parent G_mid.parent =
+      if pol.firstWins (patchParent tok F₀.parent G.parent) r₁ r₂ then
+        Function.update (patchParent tok F₀.parent G.parent) r₂ r₁
+      else Function.update (patchParent tok F₀.parent G.parent) r₁ r₂
+    rw [hpar']
+    cases pol.firstWins (patchParent tok F₀.parent G.parent) r₁ r₂
+    · exact patchParent_update tok F₀.parent G.parent hR₁
+    · exact patchParent_update tok F₀.parent G.parent hR₂
+  | @find G _ _ _ v _ qs' _ _ _ ih =>
+    have hv : ∃ c, v = tok c := hqs v List.mem_cons_self
+    have hcl' : ∀ u, (∃ c, u = tok c) →
+        ∃ c, ((patchPolicy pol tok F₀).rewire G v).parent u = tok c :=
+      rewire_preserve ((patchPolicy pol tok F₀).valid_rewire G v) hcl hv
+    obtain ⟨F₁, hex⟩ := ih hcl' fun w hw => hqs w (List.mem_cons_of_mem v hw)
+    have hch := patchForest_rootChain tok F₀ G hcl V v hv
+    have hpf_eq : patchForest tok F₀ ((patchPolicy pol tok F₀).rewire G v) hcl' =
+        pol.rewire (patchForest tok F₀ G hcl) v := by
+      have hrw := pol.valid_rewire (patchForest tok F₀ G hcl) v
+      have hcond : (∀ u, (∃ c, u = tok c) → ∃ c, G.parent u = tok c) ∧ (∃ c, v = tok c) :=
+        ⟨hcl, hv⟩
+      apply ColoredPointerForest.ext
+      · funext u
+        change patchParent tok F₀.parent ((patchPolicy pol tok F₀).rewire G v).parent u = _
+        by_cases hu : ∃ c, u = tok c
+        · simp only [patchPolicy, dite_eq_left hcond, patchParent, hu, ↓reduceIte]
+        · simp only [patchParent, hu, ↓reduceIte]
+          have hnot : u ∉ rootChain (patchForest tok F₀ G hcl) V v := fun hm =>
+            hu (chain_mem_closed G hcl hv (hch ▸ hm))
+          rw [hrw.2.2.1 u hnot]
+          exact (ite_eq_right hu).symm
+      · exact ((patchPolicy pol tok F₀).valid_rewire G v).1.trans hrw.1.symm
+    rw [hpf_eq] at hex
+    exact ⟨F₁, hch ▸ .find v hex⟩
 
 /-- **Universal Separable Ancestor-Rewiring Lower Bound** (in the memoryless-on-forest-state
-strict-ancestor-rewiring model `AdversaryPolicy`, cf. [Tarjan1979]): for all `k ≥ 1`, `d : ℕ`,
-every valid multi-token forest `F₀`, and every `AdversaryPolicy`, there exists a valid execution
-(linking only equal-size, equal-rank components) issuing `hardFindCount k d` queries and
-traversing at least `k * hardFindCount k d` color-changing parent pointers. -/
+strict-ancestor-rewiring model `AdversaryPolicy`, cf. [Tarjan1979]; [Seidel2006]): for all `k ≥ 1`,
+`d : ℕ`, every valid multi-token forest `F₀` with one root token per color, and every
+`AdversaryPolicy`, there exists a valid execution (linking only equal-size, equal-rank components)
+issuing `hardFindCount k d` queries and traversing at least `k * hardFindCount k d` color-changing
+parent pointers. -/
 theorem exists_validForestExec_hardSchedule {k : ℕ} (hk : 1 ≤ k) (d : ℕ) {V : ℕ}
     (pol : AdversaryPolicy (2 ^ hardRank k d) V)
     (F₀ : ColoredPointerForest (2 ^ hardRank k d) V)
     (tok : Fin (2 ^ hardRank k d) → Fin V)
     (htok : ∀ c : Fin (2 ^ hardRank k d), F₀.col (tok c) = c)
-    (hinit : ∀ u : Fin V, F₀.col (F₀.parent u) = F₀.col u)
     (hroot : ∀ c : Fin (2 ^ hardRank k d), F₀.parent (tok c) = tok c) :
     ∃ (F₁ : ColoredPointerForest (2 ^ hardRank k d) V) (crossSteps : ℕ),
       IsValidForestExec pol F₀ F₁ (hardFindCount k d) crossSteps ∧
       k * hardFindCount k d ≤ crossSteps := by
-  obtain ⟨F₁, _, ps, crossSteps, _, htr, _, hlen, hle, _⟩ :=
-    hardSchedule_aux k hk d 0 pol F₀ (fun _ => 0) tok (fun c _ => tok c)
-      htok hroot (fun _ => rfl) (fun c _ => htok c)
-      (fun c _ => Function.iterate_fixed (hroot c) V) hinit
-  have hexec := htr.toExec
-  rw [List.length_map, hlen] at hexec
+  let G₀ : ColoredPointerForest (2 ^ hardRank k d) V := ⟨id, F₀.col, fun _ => rfl⟩
+  have hinit : ScheduleInit (D := 2 * d) 0 G₀ (fun _ => 0) tok (fun c _ => tok c) :=
+    ⟨htok, fun _ => rfl, fun _ => rfl, fun c _ => htok c,
+      fun _ _ => Function.iterate_id V ▸ rfl, fun _ => rfl⟩
+  obtain ⟨_, _, ps, crossSteps, _, htr, _, hlen, hle, _⟩ :=
+    hardSchedule_aux k hk d 0 (patchPolicy pol tok F₀) G₀ (fun _ => 0) tok (fun c _ => tok c) hinit
+  have hcl₀ : ∀ u, (∃ c, u = tok c) → ∃ c, G₀.parent u = tok c := fun _ h => h
+  have hpf₀ : patchForest tok F₀ G₀ hcl₀ = F₀ := by
+    apply ColoredPointerForest.ext
+    · funext u
+      change patchParent tok F₀.parent id u = F₀.parent u
+      by_cases hu : ∃ c, u = tok c
+      · obtain ⟨c, rfl⟩ := hu
+        rw [patchParent, ite_eq_left ⟨c, rfl⟩, id_eq, hroot c]
+      · exact ite_eq_right hu
+    · rfl
+  obtain ⟨F₁, hexec⟩ := htr.toExec_patch hcl₀ fun v hv => by
+    obtain ⟨p, _, rfl⟩ := List.mem_map.mp hv
+    exact ⟨p.1, rfl⟩
+  rw [hpf₀, List.length_map, hlen] at hexec
   exact ⟨F₁, crossSteps, hexec, hle⟩
 
 /-! ### 3. Two-Sided Inverse-Ackermann Sandwich, `UnionFind.run` Pincer & Pure-Query Contrast -/
@@ -2217,19 +2434,16 @@ theorem exists_validForestExec_hardSchedule {k : ℕ} (hk : 1 ≤ k) (d : ℕ) {
 private theorem two_mul_ackermann_lt_succ {k : ℕ} (hk : 2 ≤ k) (j : ℕ) :
     2 * Nat.ackermann k j + 2 < Nat.ackermann k (j + 1) := by
   obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 := ⟨k - 2, by omega⟩
-  set A := Nat.ackermann (k' + 2) j
-  have h1 : A + 1 ≤ (Nat.ackermann (k' + 1))^[j + 1] (j + 1) :=
-    (Nat.ackermann_strictMono_right (k' + 1)).iterate (j + 1) (Nat.lt_succ_self j)
-  have h2 : Nat.ackermann (k' + 1) (A + 1) ≤ Nat.ackermann (k' + 2) (j + 1) := by
-    calc Nat.ackermann (k' + 1) (A + 1)
-        ≤ Nat.ackermann (k' + 1) ((Nat.ackermann (k' + 1))^[j + 1] (j + 1)) :=
-          Nat.ackermann_monotone_right (k' + 1) h1
-      _ = Nat.ackermann (k' + 2) (j + 1) :=
-          (Function.iterate_succ_apply' (Nat.ackermann (k' + 1)) (j + 1) (j + 1)).symm
-  have h3 : 2 * (A + 1) + 1 ≤ Nat.ackermann (k' + 1) (A + 1) := by
-    have hm : Nat.ackermann 1 (A + 1) ≤ Nat.ackermann (k' + 1) (A + 1) :=
-      Nat.ackermann_monotone_left (A + 1) (Nat.succ_le_succ (Nat.zero_le k'))
-    rwa [Nat.ackermann_one] at hm
+  have hstep : Nat.ackermann (k' + 1) (Nat.ackermann (k' + 2) j + 1) ≤
+      Nat.ackermann (k' + 2) (j + 1) := by
+    conv_rhs => rw [Nat.ackermann_succ, Function.iterate_succ_apply']
+    exact Nat.ackermann_monotone_right (k' + 1)
+      ((Nat.ackermann_strictMono_right (k' + 1)).iterate (j + 1) (Nat.lt_succ_self j))
+  have h1 : 2 * (Nat.ackermann (k' + 2) j + 1) + 1 ≤
+      Nat.ackermann (k' + 1) (Nat.ackermann (k' + 2) j + 1) := by
+    simpa only [Nat.ackermann_one] using
+      Nat.ackermann_monotone_left (Nat.ackermann (k' + 2) j + 1)
+        (Nat.succ_le_succ (Nat.zero_le k'))
   omega
 
 private theorem self_le_two_pow_pred_add_two : ∀ s : ℕ, 2 ≤ s → s ≤ 2 ^ (s - 1) + 2
@@ -2307,38 +2521,30 @@ private theorem ackermann_apply_le_succ {k q x : ℕ} (hq : 1 ≤ q)
     (Function.monotone_iterate_of_id_le
       (fun y => Nat.le_of_lt (Nat.lt_ackermann k y)) (by omega : 2 ≤ q + 2) (q + 1))
 
+private theorem eight_mul_le_ackermann_two {x : ℕ} (hx : 2 ≤ x) :
+    8 * x + 7 ≤ Nat.ackermann 2 x := by
+  rw [Nat.ackermann_two]
+  have hpow : 2 ^ 3 ≤ 2 ^ (x + 1) := Nat.pow_le_pow_right (by decide) (by omega)
+  have hmul : 2 ^ 3 * (x + 1) ≤ 2 ^ (x + 1) * (x + 1) := Nat.mul_le_mul_right _ hpow
+  omega
+
 private theorem two_mul_four_pow_lt_ackermann {q : ℕ} (hq : 1 ≤ q) :
     ∀ k : ℕ, 2 * (4 ^ k * q) + 3 ≤ Nat.ackermann (k + 2) (q + 1)
   | 0 => by
-    rw [Nat.ackermann_two, Nat.pow_zero, Nat.one_mul]
-    have hpow : 8 ≤ 2 ^ (q + 2) := by
-      calc (8 : ℕ) = 2 ^ 3 := rfl
-        _ ≤ 2 ^ (q + 2) := Nat.pow_le_pow_right (by decide) (by omega)
-    have hmul : 8 * q + 16 ≤ 2 ^ (q + 2) * (q + 2) := by
-      calc 8 * q + 16 = 8 * (q + 2) := by omega
-        _ ≤ 2 ^ (q + 2) * (q + 2) := Nat.mul_le_mul_right _ hpow
-    change 2 * q + 3 ≤ 2 ^ (q + 2) * (q + 2) - 1
+    have h8 := eight_mul_le_ackermann_two (x := q + 1) (by omega)
+    simp only [Nat.pow_zero, Nat.one_mul, Nat.zero_add]
     omega
   | k + 1 => by
     set X := 2 * (4 ^ k * q) + 3
     have ih : X ≤ Nat.ackermann (k + 2) (q + 1) := two_mul_four_pow_lt_ackermann hq k
     have hX : 5 ≤ X := by
-      have hp : 1 ≤ 4 ^ k := Nat.one_le_pow k 4 (by decide)
-      have hm : 1 ≤ 4 ^ k * q := Nat.mul_le_mul hp hq
+      have hm : 1 ≤ 4 ^ k * q := Nat.mul_le_mul (Nat.one_le_pow k 4 (by decide)) hq
       omega
-    have hstep : 2 ^ (X + 1) * (X + 1) - 1 ≤ Nat.ackermann (k + 3) (q + 1) := by
-      rw [← Nat.ackermann_two]
-      exact (Nat.ackermann_monotone_left X (by omega)).trans (ackermann_apply_le_succ hq ih)
-    have hp6 : 64 ≤ 2 ^ (X + 1) := by
-      calc (64 : ℕ) = 2 ^ 6 := rfl
-        _ ≤ 2 ^ (X + 1) := Nat.pow_le_pow_right (by decide) (by omega)
-    have hmul : 64 * X + 64 ≤ 2 ^ (X + 1) * (X + 1) := by
-      calc 64 * X + 64 = 64 * (X + 1) := by omega
-        _ ≤ 2 ^ (X + 1) * (X + 1) := Nat.mul_le_mul_right _ hp6
-    have htarget : 2 * (4 ^ (k + 1) * q) + 3 ≤ 4 * X := by
-      have hexp : 4 ^ (k + 1) * q = 4 * (4 ^ k * q) := by rw [Nat.pow_succ', Nat.mul_assoc]
-      rw [hexp]
-      omega
+    have hstep : 8 * X + 7 ≤ Nat.ackermann (k + 3) (q + 1) :=
+      (eight_mul_le_ackermann_two (by omega)).trans
+        ((Nat.ackermann_monotone_left X (by omega)).trans (ackermann_apply_le_succ hq ih))
+    have hexp : 4 ^ (k + 1) * q = 4 * (4 ^ k * q) := by
+      rw [Nat.pow_succ', Nat.mul_assoc]
     change 2 * (4 ^ (k + 1) * q) + 3 ≤ Nat.ackermann (k + 3) (q + 1)
     omega
 
@@ -2355,37 +2561,54 @@ private theorem hardParams_div {k q : ℕ} (hk : 1 ≤ k) (hq : 1 ≤ q) :
       _ ≤ N := Nat.pow_le_pow_right (by decide) (by omega)
   rw [Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt (by omega), Nat.zero_add]
 
-/-- Upper bound `Nat.inverseAckermannTwo m N ≤ k + 2` for all `k, q ≥ 1`. -/
-theorem inverseAckermannTwo_hardParams_le {k q : ℕ} (hk : 1 ≤ k) (hq : 1 ≤ q) :
+/-- Upper bound `Nat.inverseAckermannTwo m N ≤ k + 2` for all `k ≥ 1` and `q : ℕ`. -/
+theorem inverseAckermannTwo_hardParams_le {k q : ℕ} (hk : 1 ≤ k) :
     let N := 2 ^ hardRank k (4 ^ (k - 1) * q)
     let m := (N - 1) + q * N
     Nat.inverseAckermannTwo m N ≤ k + 2 := by
   intro N m
-  rw [Nat.inverseAckermannTwo, Nat.inverseAckermannAt_le_iff (by omega),
-    show m / N = q from hardParams_div hk hq, max_eq_right (Nat.succ_pos q)]
-  have hlog : Nat.log 2 N = hardRank k (4 ^ (k - 1) * q) :=
-    Nat.log_pow (b := 2) (by decide) _
-  rw [hlog]
-  set d := 4 ^ (k - 1) * q
-  have hrk : hardRank k d < Nat.ackermann (k + 1) (2 * d + 2) :=
-    hardRank_lt_ackermann_upper k hk d
-  have hd_le : 2 * d + 3 ≤ Nat.ackermann (k + 1) (q + 1) := by
-    simpa only [show (k - 1) + 2 = k + 1 by omega] using
-      two_mul_four_pow_lt_ackermann hq (k - 1)
-  have hq_le : q + 1 < Nat.ackermann (k + 1) (2 * d + 2) := by
-    have hqd : q ≤ d := Nat.le_mul_of_pos_left q (Nat.pow_pos (by decide))
-    exact lt_of_le_of_lt (by omega) (Nat.lt_ackermann (k + 1) (2 * d + 2))
-  have hdouble : 2 * Nat.ackermann (k + 1) (2 * d + 2) + 2 < Nat.ackermann (k + 1) (2 * d + 3) :=
-    two_mul_ackermann_lt_succ (k := k + 1) (by omega) (2 * d + 2)
-  have hstep : Nat.ackermann (k + 1) (2 * d + 3) ≤ Nat.ackermann (k + 2) (q + 1) :=
-    ackermann_apply_le_succ hq hd_le
-  omega
+  rcases Nat.eq_zero_or_pos q with rfl | hq
+  · rw [Nat.inverseAckermannTwo, Nat.inverseAckermannAt_le_iff (by omega)]
+    have hN_pos : 0 < N := Nat.pow_pos (by decide)
+    have hdiv : m / N = 0 := Nat.div_eq_of_lt (by dsimp only [m]; omega)
+    have hrk0 : hardRank k 0 ≤ 2 := by
+      rcases k with _ | _ | k'
+      · omega
+      · simp [hardRank_one]
+      · simp [hardRank_succ_succ_zero]
+    have hlog : Nat.log 2 N = hardRank k 0 := by
+      simp only [N, Nat.mul_zero]
+      exact Nat.log_pow (b := 2) (by decide) _
+    have hack : 7 ≤ Nat.ackermann (k + 2) 1 :=
+      (by decide : 7 ≤ Nat.ackermann 2 1).trans (Nat.ackermann_monotone_left 1 (by omega))
+    rw [hdiv, max_eq_right (Nat.le_refl 1), hlog]
+    omega
+  · rw [Nat.inverseAckermannTwo, Nat.inverseAckermannAt_le_iff (by omega),
+      show m / N = q from hardParams_div hk hq, max_eq_right (Nat.succ_pos q)]
+    have hlog : Nat.log 2 N = hardRank k (4 ^ (k - 1) * q) :=
+      Nat.log_pow (b := 2) (by decide) _
+    rw [hlog]
+    set d := 4 ^ (k - 1) * q
+    have hrk : hardRank k d < Nat.ackermann (k + 1) (2 * d + 2) :=
+      hardRank_lt_ackermann_upper k hk d
+    have hd_le : 2 * d + 3 ≤ Nat.ackermann (k + 1) (q + 1) := by
+      simpa only [show (k - 1) + 2 = k + 1 by omega] using
+        two_mul_four_pow_lt_ackermann hq (k - 1)
+    have hq_le : q + 1 < Nat.ackermann (k + 1) (2 * d + 2) := by
+      have hqd : q ≤ d := Nat.le_mul_of_pos_left q (Nat.pow_pos (by decide))
+      exact lt_of_le_of_lt (by omega) (Nat.lt_ackermann (k + 1) (2 * d + 2))
+    have hdouble :
+        2 * Nat.ackermann (k + 1) (2 * d + 2) + 2 < Nat.ackermann (k + 1) (2 * d + 3) :=
+      two_mul_ackermann_lt_succ (k := k + 1) (by omega) (2 * d + 2)
+    have hstep : Nat.ackermann (k + 1) (2 * d + 3) ≤ Nat.ackermann (k + 2) (q + 1) :=
+      ackermann_apply_le_succ hq hd_le
+    omega
 
-/-- **Tarjan–van Leeuwen Path-Halving and Path-Splitting `Ω(m · α(m, N))` Lower Bound:** on the
-discrete forest of size `N = 2 ^ hardRank k (4 ^ (k - 1) * q)` (`k, q ≥ 1`), for **every**
-root-link tie-breaking rule `firstWins`, both exact path halving and exact path splitting give
-valid `AdversaryPolicy` instances and admit valid executions of `q * N` finds whose unpadded
-color-changing traversals satisfy `k * (q * N) ≤ crossSteps` and
+/-- **Tarjan–van Leeuwen Path-Halving and Path-Splitting `Ω(m · α(m, N))` Lower Bound**
+([TarjanVanLeeuwen1984]): on the discrete forest of size `N = 2 ^ hardRank k (4 ^ (k - 1) * q)`
+(`k, q ≥ 1`), for **every** root-link tie-breaking rule `firstWins`, both exact path halving and
+exact path splitting give valid `AdversaryPolicy` instances and admit valid executions of `q * N`
+finds whose unpadded color-changing traversals satisfy `k * (q * N) ≤ crossSteps` and
 `m * (Nat.inverseAckermannTwo m N - 2) ≤ 2 * crossSteps`. -/
 theorem pathHalving_and_pathSplitting_omega_inverseAckermann {k q : ℕ} (hk : 1 ≤ k) (hq : 1 ≤ q) :
     let d := 4 ^ (k - 1) * q
@@ -2410,7 +2633,7 @@ theorem pathHalving_and_pathSplitting_omega_inverseAckermann {k q : ℕ} (hk : 1
   have hM : hardFindCount k d = q * N := by
     simp only [hardFindCount, d, N]
     rw [Nat.mul_assoc, Nat.mul_div_cancel_left _ (Nat.pow_pos (by decide))]
-  have halpha0 : Nat.inverseAckermannTwo m N ≤ k + 2 := inverseAckermannTwo_hardParams_le hk hq
+  have halpha0 : Nat.inverseAckermannTwo m N ≤ k + 2 := inverseAckermannTwo_hardParams_le hk
   have halpha : Nat.inverseAckermannTwo m N - 2 ≤ k := by omega
   have hm_le : m ≤ 2 * (q * N) := by
     have hN_le : N ≤ q * N := Nat.le_mul_of_pos_left N hq
@@ -2429,7 +2652,7 @@ theorem pathHalving_and_pathSplitting_omega_inverseAckermann {k q : ℕ} (hk : 1
        fun F v => ⟨pathHalveChain F.parent (rootChain F N v), F.col, pathHalveChain_acyclic F v⟩,
        fun F v => ⟨rfl, pathHalveChain_valid_aux F v⟩⟩
     obtain ⟨F₁h, csh, hexh, hleh⟩ := exists_validForestExec_hardSchedule hk d polHalve F₀ id
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+      (fun _ => rfl) (fun _ => rfl)
     rw [hM] at hexh hleh
     exact ⟨polHalve, F₁h, csh, rfl, fun _ _ => rfl, hexh, hleh, hbound csh hleh⟩
   · let polSplit : AdversaryPolicy N N :=
@@ -2437,7 +2660,7 @@ theorem pathHalving_and_pathSplitting_omega_inverseAckermann {k q : ℕ} (hk : 1
        fun F v => ⟨pathSplitParent F v, F.col, pathSplitParent_acyclic F v⟩,
        fun F v => ⟨rfl, pathSplitParent_valid_aux F v⟩⟩
     obtain ⟨F₁s, css, hexs, hles⟩ := exists_validForestExec_hardSchedule hk d polSplit F₀ id
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+      (fun _ => rfl) (fun _ => rfl)
     rw [hM] at hexs hles
     exact ⟨polSplit, F₁s, css, rfl, fun _ _ => rfl, hexs, hles, hbound css hles⟩
 
@@ -2711,14 +2934,106 @@ private theorem prepend_op_client {N : ℕ} (o : Op N) (s : UnionFind.State N) (
       (UnionFind.step s o).trace + total id (UnionFind.run (UnionFind.step s o).state rc).traces
     exact Nat.add_le_add hstep hcost
 
+private def ufPolicy (N : ℕ) : AdversaryPolicy N N where
+  firstWins _ _ _ := false
+  rewire F v := ⟨fullCompressParent F v, F.col, fullCompressParent_acyclic F v⟩
+  valid_rewire F v := ⟨rfl, fullCompressParent_valid_aux F v⟩
+
+private theorem fullCompressParent_idempotent {K V : ℕ} (F : ColoredPointerForest K V)
+    (v u : Fin V) :
+    let F' : ColoredPointerForest K V :=
+      ⟨fullCompressParent F v, F.col, fullCompressParent_acyclic F v⟩
+    fullCompressParent F' v u = F'.parent u := by
+  intro F'
+  have hv_mem : v ∈ rootChain F V v :=
+    List.mem_of_getElem (rootChain_getElem_eq_iterate F V v 0 (rootChain_length_pos F V v))
+  have hrv : F'.parent v = F.parent^[V] v := by
+    simp only [F', fullCompressParent, hv_mem, ↓reduceIte]
+  have hrr : F'.parent (F.parent^[V] v) = F.parent^[V] v :=
+    (fullCompressParent_valid_aux F v).1
+  have hrt' : F'.parent^[V] v = F.parent^[V] v :=
+    rewire_iterate_root_eq (F := F) (F' := F') ⟨rfl, fullCompressParent_valid_aux F v⟩ v
+  simp only [fullCompressParent, hrt']
+  split
+  · next hm =>
+    have hch_sub : u = v ∨ u = F.parent^[V] v := by
+      by_cases hvr : F'.parent v = v
+      · rw [rootChain_eq_of_parent_eq F' hvr, List.mem_singleton] at hm
+        exact Or.inl hm
+      · rw [rootChain_eq_cons_of_ne F' hvr, hrv, rootChain_eq_of_parent_eq F' hrr,
+          List.mem_cons, List.mem_singleton] at hm
+        exact hm
+    rcases hch_sub with rfl | rfl
+    · exact hrv.symm
+    · exact hrr.symm
+  · rfl
+
+private theorem uf_step_union_coupled {N : ℕ} (s : UnionFind.State N)
+    (F : ColoredPointerForest N N) {grk : Fin N → ℕ} {r₁ r₂ : Fin N}
+    (hr₁ : F.parent r₁ = r₁) (hr₂ : F.parent r₂ = r₂) (hne : r₁ ≠ r₂)
+    (hgrk : grk r₁ = grk r₂)
+    (hpar_s : ∀ u : Fin N, s.uf.parent u.val = (F.parent u).val)
+    (hrank_s : ∀ u : Fin N, s.uf.rank u.val = grk u) :
+    let st := UnionFind.step s (.union r₁ r₂)
+    (∀ u : Fin N, st.state.uf.parent u.val = (Function.update F.parent r₁ r₂ u).val) ∧
+    (∀ u : Fin N, st.state.uf.rank u.val = Function.update grk r₂ (grk r₂ + 1) u) := by
+  dsimp only [UnionFind.step]
+  obtain ⟨hrt₁, hpar₁⟩ := uf_compress_of_root s.uf F s.size_eq hpar_s hr₁
+  obtain ⟨hrt₂, hpar₂⟩ := uf_compress_of_root _ F
+    ((UnionFind.compressWithSteps_size _ _).trans s.size_eq) hpar₁ hr₂
+  have hrank₂ : ∀ i : ℕ, (UnionFind.compressWithSteps
+      (UnionFind.compressWithSteps s.uf ⟨r₁.val, s.size_eq.symm ▸ r₁.isLt⟩).1
+      ⟨r₂.val, ((UnionFind.compressWithSteps_size _ _).trans s.size_eq).symm ▸ r₂.isLt⟩).1.rank i =
+      s.uf.rank i := fun i => by
+    simp only [UnionFind.compressWithSteps_fst, UnionFind.find_rank]
+  have hrk_eq : s.uf.rank r₁.val = s.uf.rank r₂.val := by
+    rw [hrank_s r₁, hrank_s r₂, hgrk]
+  have hne_val : r₁.val ≠ r₂.val := Fin.val_ne_of_ne hne
+  refine ⟨fun u => ?_, fun u => ?_⟩
+  · rw [Batteries.UnionFind.parent_link]
+    simp only [hrt₁, hrt₂, hne_val, hrank₂, hrk_eq, Nat.lt_irrefl, ↓reduceIte, hpar₂ u]
+    by_cases hu : u = r₁
+    · subst hu
+      simp only [↓reduceIte, Function.update_self]
+    · simp only [Ne.symm (Fin.val_ne_of_ne hu), ↓reduceIte, Function.update_of_ne hu]
+  · rw [UnionFind.rank_link]
+    simp only [hrt₁, hrt₂, ne_eq, hne_val, not_false_eq_true, hrank₂, hrk_eq, true_and, hrank_s]
+    by_cases hu : u = r₂
+    · subst hu
+      simp only [↓reduceIte, Function.update_self]
+    · simp only [Ne.symm (Fin.val_ne_of_ne hu), ↓reduceIte, Function.update_of_ne hu]
+
+private theorem uf_step_same_self_coupled {N : ℕ} (s : UnionFind.State N)
+    (F : ColoredPointerForest N N) {grk : Fin N → ℕ} (hFcol : F.col = id)
+    (hpar_s : ∀ u : Fin N, s.uf.parent u.val = (F.parent u).val)
+    (hrank_s : ∀ u : Fin N, s.uf.rank u.val = grk u) (v : Fin N) :
+    let st := UnionFind.step s (.same v v)
+    (∀ u : Fin N, st.state.uf.parent u.val = (fullCompressParent F v u).val) ∧
+    (∀ u : Fin N, st.state.uf.rank u.val = grk u) ∧
+    colorCrossings F.col (rootChain F N v) + 2 ≤ st.trace := by
+  dsimp only [UnionFind.step]
+  obtain ⟨hsteps₁, _, hpar₁⟩ := uf_compress_coupled s.uf F s.size_eq hpar_s v
+  have hsz₁ : (UnionFind.compressWithSteps s.uf ⟨v.val, s.size_eq.symm ▸ v.isLt⟩).1.size = N :=
+    (UnionFind.compressWithSteps_size _ _).trans s.size_eq
+  let F' : ColoredPointerForest N N :=
+    ⟨fullCompressParent F v, F.col, fullCompressParent_acyclic F v⟩
+  obtain ⟨_, _, hpar₂⟩ := uf_compress_coupled _ F' hsz₁ hpar₁ v
+  refine ⟨fun u => (hpar₂ u).trans (congrArg Fin.val (fullCompressParent_idempotent F v u)),
+    fun u => by simp only [UnionFind.compressWithSteps_fst, UnionFind.find_rank, hrank_s u], ?_⟩
+  have hcc : colorCrossings F.col (rootChain F N v) + 1 = (rootChain F N v).length := by
+    rw [hFcol, colorCrossings_id_nodup (rootChain_nodup F N v),
+      max_eq_right (rootChain_length_pos F N v)]
+  have hsteps₂ : 0 < UnionFind.findSteps
+      (UnionFind.compressWithSteps s.uf ⟨v.val, s.size_eq.symm ▸ v.isLt⟩).1
+      ⟨v.val, hsz₁.symm ▸ v.isLt⟩ := UnionFind.findSteps_pos _ _
+  change colorCrossings F.col (rootChain F N v) + 2 ≤
+    UnionFind.findSteps s.uf _ + UnionFind.findSteps _ _
+  omega
+
 private theorem trace_to_unionFind_client {N : ℕ} :
-    let polUF : AdversaryPolicy N N :=
-      ⟨fun _ _ _ => false,
-       fun F v => ⟨fullCompressParent F v, F.col, fullCompressParent_acyclic F v⟩,
-       fun F v => ⟨rfl, fullCompressParent_valid_aux F v⟩⟩
     ∀ {F₀ F₁ : ColoredPointerForest N N} {grk₀ grk₁ : Fin N → ℕ}
       {nl : ℕ} {qs : List (Fin N)} {c : ℕ},
-      ForestTrace polUF (fun _ => True) F₀ grk₀ F₁ grk₁ nl qs c →
+      ForestTrace (ufPolicy N) (fun _ => True) F₀ grk₀ F₁ grk₁ nl qs c →
       F₀.col = id →
       ∀ (s : UnionFind.State N) (p : Partition N),
         (∀ u : Fin N, s.uf.parent u.val = (F₀.parent u).val) →
@@ -2726,106 +3041,31 @@ private theorem trace_to_unionFind_client {N : ℕ} :
         ∃ client : (spec N).Client PUnit,
           ((spec N).clientHistory p client).length = nl + qs.length ∧
           2 * qs.length + c ≤ total id (UnionFind.run s client).traces := by
-  intro polUF F₀ F₁ grk₀ grk₁ nl qs c ht
+  intro F₀ F₁ grk₀ grk₁ nl qs c ht
   induction ht with
   | refl =>
     intro _ s p _ _
     exact ⟨pure PUnit.unit, rfl, Nat.le_refl 0⟩
   | @link F F_mid _ grk _ r₁ r₂ nl' qs' c' _ _ hr₁ hr₂ hne hgrk hcol hpar _ ih =>
     intro hFcol s p hpar_s hrank_s
-    simp only [polUF, Bool.false_eq_true, ↓reduceIte] at hpar ⊢
-    let st := UnionFind.step s (.union r₁ r₂)
-    have hsz := s.size_eq
-    let r₁' : Fin s.uf.size := ⟨r₁.val, hsz.symm ▸ r₁.isLt⟩
-    let c₁ := UnionFind.compressWithSteps s.uf r₁'
-    have hsz₁ : c₁.1.size = N := (UnionFind.compressWithSteps_size s.uf r₁').trans hsz
-    let r₂' : Fin c₁.1.size := ⟨r₂.val, hsz₁.symm ▸ r₂.isLt⟩
-    let c₂ := UnionFind.compressWithSteps c₁.1 r₂'
-    have hrt₁_val : c₁.2.1.val = r₁.val := (uf_compress_of_root s.uf F hsz hpar_s hr₁).1
-    have hpar_c₁ : ∀ u : Fin N, c₁.1.parent u.val = (F.parent u).val :=
-      (uf_compress_of_root s.uf F hsz hpar_s hr₁).2
-    have hrt₂_val : c₂.2.1.val = r₂.val := (uf_compress_of_root c₁.1 F hsz₁ hpar_c₁ hr₂).1
-    have hpar_c₂ : ∀ u : Fin N, c₂.1.parent u.val = (F.parent u).val :=
-      (uf_compress_of_root c₁.1 F hsz₁ hpar_c₁ hr₂).2
-    have hrank_c₂ : ∀ i : ℕ, c₂.1.rank i = s.uf.rank i := fun i => by
-      simp only [c₂, c₁, UnionFind.compressWithSteps_fst, UnionFind.find_rank]
-    have hrk_eq : c₂.1.rank r₁.val = c₂.1.rank r₂.val := by
-      rw [hrank_c₂, hrank_c₂, hrank_s r₁, hrank_s r₂, hgrk]
-    have hne_val : r₁.val ≠ r₂.val := Fin.val_ne_of_ne hne
-    have hsz₂ : c₂.1.size = N := (UnionFind.compressWithSteps_size c₁.1 r₂').trans hsz₁
-    let rx : Fin c₂.1.size := ⟨c₁.2.1.val, by rw [hrt₁_val, hsz₂]; exact r₁.isLt⟩
-    let ry : Fin c₂.1.size := ⟨c₂.2.1.val, by rw [hrt₂_val, hsz₂]; exact r₂.isLt⟩
-    have hyroot : c₂.1.parent ry.val = ry.val := by rw [hrt₂_val, hpar_c₂ r₂, hr₂]
-    have hpar_st : ∀ u : Fin N, st.state.uf.parent u.val = (F_mid.parent u).val := fun u => by
-      change (c₂.1.link rx ry hyroot).parent u.val = _
-      rw [Batteries.UnionFind.parent_link hyroot, hpar]
-      simp only [rx, ry, hrt₁_val, hrt₂_val, hne_val, hrk_eq, Nat.lt_irrefl, ↓reduceIte,
-        hpar_c₂ u]
-      by_cases hu : u = r₁
-      · subst hu; simp only [↓reduceIte, Function.update_self]
-      · simp only [Ne.symm (Fin.val_ne_of_ne hu), ↓reduceIte, Function.update_of_ne hu]
-    have hrank_st : ∀ u : Fin N, st.state.uf.rank u.val =
-        Function.update grk r₂ (grk r₂ + 1) u := fun u => by
-      change (c₂.1.link rx ry hyroot).rank u.val = _
-      rw [UnionFind.rank_link]
-      simp only [rx, ry, hrt₁_val, hrt₂_val, ne_eq, hne_val, not_false_eq_true, hrk_eq,
-        true_and, hrank_c₂, hrank_s]
-      by_cases hu : u = r₂
-      · subst hu; simp only [↓reduceIte, Function.update_self]
-      · simp only [Ne.symm (Fin.val_ne_of_ne hu), ↓reduceIte, Function.update_of_ne hu]
-    have ⟨client, hlen, hcost⟩ := prepend_op_client (.union r₁ r₂) s p (Nat.zero_le _)
-      (ih (hcol.trans hFcol) st.state _ hpar_st hrank_st)
+    simp only [ufPolicy, Bool.false_eq_true, ↓reduceIte] at hpar ⊢
+    obtain ⟨hpar_st, hrank_st⟩ :=
+      uf_step_union_coupled s F hr₁ hr₂ hne hgrk hpar_s hrank_s
+    obtain ⟨client, hlen, hcost⟩ := prepend_op_client (.union r₁ r₂) s p (Nat.zero_le _)
+      (ih (hcol.trans hFcol) _ _
+        (fun u => (hpar_st u).trans (congrArg (fun f => (f u).val) hpar.symm)) hrank_st)
     exact ⟨client, by omega, by simpa only [Nat.zero_add] using hcost⟩
   | @find F _ grk _ v nl' qs' c' _ _ ih =>
     intro hFcol s p hpar_s hrank_s
-    let st := UnionFind.step s (.same v v)
-    have hsz := s.size_eq
-    let v₁ : Fin s.uf.size := ⟨v.val, hsz.symm ▸ v.isLt⟩
-    let c₁ := UnionFind.compressWithSteps s.uf v₁
-    have hsz₁ : c₁.1.size = N := (UnionFind.compressWithSteps_size s.uf v₁).trans hsz
-    let v₂ : Fin c₁.1.size := ⟨v.val, hsz₁.symm ▸ v.isLt⟩
-    let c₂ := UnionFind.compressWithSteps c₁.1 v₂
-    let F' := polUF.rewire F v
-    obtain ⟨hsteps₁, _, hpar_c₁⟩ := uf_compress_coupled s.uf F hsz hpar_s v
-    have hpar_c₂ : ∀ u : Fin N, c₂.1.parent u.val = (F'.parent u).val := fun u => by
-      rw [(uf_compress_coupled c₁.1 F' hsz₁ hpar_c₁ v).2.2 u]
-      have hrv : F'.parent v = F.parent^[N] v := by
-        change fullCompressParent F v v = F.parent^[N] v
-        have hv_mem : v ∈ rootChain F N v :=
-          List.mem_of_getElem (rootChain_getElem_eq_iterate F N v 0 (rootChain_length_pos F N v))
-        simp only [fullCompressParent, hv_mem, ↓reduceIte]
-      have hrr : F'.parent (F.parent^[N] v) = F.parent^[N] v :=
-        (fullCompressParent_valid_aux F v).1
-      have hrt' : F'.parent^[N] v = F.parent^[N] v :=
-        rewire_iterate_root_eq (polUF.valid_rewire F v) v
-      simp only [fullCompressParent, hrt']
-      split
-      · next hm =>
-        have hch_sub : u = v ∨ u = F.parent^[N] v := by
-          by_cases hvr : F'.parent v = v
-          · rw [rootChain_eq_of_parent_eq F' hvr, List.mem_singleton] at hm
-            exact Or.inl hm
-          · rw [rootChain_eq_cons_of_ne F' hvr, hrv, rootChain_eq_of_parent_eq F' hrr,
-              List.mem_cons, List.mem_singleton] at hm
-            exact hm
-        rcases hch_sub with rfl | rfl
-        · exact congrArg Fin.val hrv.symm
-        · exact congrArg Fin.val hrr.symm
-      · rfl
-    have hrank_st : ∀ u : Fin N, st.state.uf.rank u.val = grk u := fun u => by
-      change c₂.1.rank u.val = grk u
-      simp only [c₂, c₁, UnionFind.compressWithSteps_fst, UnionFind.find_rank, hrank_s u]
-    have hcc : colorCrossings F.col (rootChain F N v) + 1 = (rootChain F N v).length := by
-      rw [hFcol, colorCrossings_id_nodup (rootChain_nodup F N v),
-        max_eq_right (rootChain_length_pos F N v)]
-    have htrace_ge : colorCrossings F.col (rootChain F N v) + 2 ≤ st.trace := by
-      have hc₁_steps : c₁.2.2 = (rootChain F N v).length := hsteps₁
-      have hc₂_steps : 0 < c₂.2.2 := UnionFind.findSteps_pos c₁.1 v₂
-      change colorCrossings F.col (rootChain F N v) + 2 ≤ c₁.2.2 + c₂.2.2
+    obtain ⟨hpar_st, hrank_st, htrace_ge⟩ :=
+      uf_step_same_self_coupled s F hFcol hpar_s hrank_s v
+    obtain ⟨client, hlen, hcost⟩ := prepend_op_client (.same v v) s p htrace_ge
+      (ih hFcol _ _ hpar_st hrank_st)
+    refine ⟨client, ?_, ?_⟩
+    · rw [List.length_cons]
       omega
-    have ⟨client, hlen, hcost⟩ := prepend_op_client (.same v v) s p htrace_ge
-      (ih hFcol st.state _ hpar_c₂ hrank_st)
-    exact ⟨client, by rw [List.length_cons]; omega, by rw [List.length_cons]; omega⟩
+    · rw [List.length_cons]
+      omega
 
 /-- **Exact Two-Parameter `Θ(m · Nat.inverseAckermannTwo m n)` Pincer on Live `UnionFind.run`**
 ([Tarjan1975]; [Tarjan1979]): for all `k ≥ 2, q ≥ 1`, some client of length `m = (N - 1) + q * N`
@@ -2844,15 +3084,11 @@ theorem unionFind_twoParam_inverseAckermann_pincer {k q : ℕ} (hk : 2 ≤ k) (h
       steps ≤ hist.length * (5 * Nat.inverseAckermannTwo hist.length N + 2) := by
   intro N
   set d := 4 ^ (k - 1) * q
-  let polUF : AdversaryPolicy N N :=
-    ⟨fun _ _ _ => false,
-     fun F v => ⟨fullCompressParent F v, F.col, fullCompressParent_acyclic F v⟩,
-     fun F v => ⟨rfl, fullCompressParent_valid_aux F v⟩⟩
   let F₀ : ColoredPointerForest N N := ⟨id, id, fun _ => rfl⟩
   obtain ⟨_, _, ps, crossSteps, _, htr, _, hps_len, hcross_le, _⟩ :=
-    hardSchedule_aux k (by omega) d 0 polUF F₀ (fun _ => 0) id (fun c _ => c)
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl)
-      (fun c _ => Function.iterate_id N ▸ rfl) (fun _ => rfl)
+    hardSchedule_aux k (by omega) d 0 (ufPolicy N) F₀ (fun _ => 0) id (fun c _ => c)
+      ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ => rfl,
+        fun _ _ => Function.iterate_id N ▸ rfl, fun _ => rfl⟩
   obtain ⟨client, hlen, hsteps_ge⟩ :=
     trace_to_unionFind_client (htr.mono fun _ _ => trivial) rfl
       (UnionFind.init N) (Partition.discrete N)
@@ -2866,7 +3102,7 @@ theorem unionFind_twoParam_inverseAckermann_pincer {k q : ℕ} (hk : 2 ≤ k) (h
   have hlo : k + 1 ≤ Nat.inverseAckermannTwo ((N - 1) + q * N) N :=
     le_inverseAckermannTwo_hardParams hk hq
   have hhi : Nat.inverseAckermannTwo ((N - 1) + q * N) N ≤ k + 2 :=
-    inverseAckermannTwo_hardParams_le (by omega) hq
+    inverseAckermannTwo_hardParams_le (by omega)
   have hm_le : (N - 1) + q * N ≤ 2 * (q * N) := by
     have hN_le : N ≤ q * N := Nat.le_mul_of_pos_left N hq
     omega
@@ -2883,29 +3119,33 @@ theorem unionFind_twoParam_inverseAckermann_pincer {k q : ℕ} (hk : 2 ≤ k) (h
           Nat.mul_le_mul_left 2 hsteps_ge
   have hub := (UnionFind.tarjan_run_two_param client).2.2
   refine ⟨client, hlen, ?_, ?_, ?_, ?_, hub⟩
-  · rw [hlen]; exact hardParams_div (by omega) hq
+  · rw [hlen]
+    exact hardParams_div (by omega) hq
   · rwa [hlen]
   · rwa [hlen]
   · rwa [hlen]
 
-/-- **Tarjan Superlinearity Theorem:** at every fixed density `q ≥ 1`, no linear bound `C * m`
+/-- **Tarjan Superlinearity Theorem:** at every fixed density `q : ℕ`, no linear bound `C * m`
 holds on the step cost of `UnionFind.run (UnionFind.init n)` across clients with `q * n ≤ m`. -/
-theorem not_exists_linear_bound_unionFind (q : ℕ) (hq : 1 ≤ q) :
+theorem not_exists_linear_bound_unionFind (q : ℕ) :
     ¬ ∃ C : ℕ, ∀ (n : ℕ) (client : (spec n).Client PUnit),
       let m := ((spec n).clientHistory (Partition.discrete n) client).length
       q * n ≤ m → total id (UnionFind.run (UnionFind.init n) client).traces ≤ C * m := by
   rintro ⟨C, hC⟩
+  let q' := max 1 q
+  have hq' : 1 ≤ q' := Nat.le_max_left 1 q
   let k := 2 * C + 2
-  let N := 2 ^ hardRank k (4 ^ (k - 1) * q)
+  let N := 2 ^ hardRank k (4 ^ (k - 1) * q')
   obtain ⟨client, hlen, _, hlo, _, hlb, _⟩ :=
-    unionFind_twoParam_inverseAckermann_pincer (k := k) (q := q) (by omega) hq
+    unionFind_twoParam_inverseAckermann_pincer (k := k) (q := q') (by omega) hq'
   let m := ((spec N).clientHistory (Partition.discrete N) client).length
   have hN_pos : 1 ≤ N := Nat.one_le_pow _ 2 (by decide)
-  have hqm : q * N ≤ m := by
-    change q * N ≤ ((spec N).clientHistory (Partition.discrete N) client).length
+  have hqm' : q' * N ≤ m := by
+    change q' * N ≤ ((spec N).clientHistory (Partition.discrete N) client).length
     rw [hlen]
     exact Nat.le_add_left _ _
-  have hm_pos : 1 ≤ m := (Nat.mul_le_mul hq hN_pos).trans hqm
+  have hqm : q * N ≤ m := (Nat.mul_le_mul_right N (Nat.le_max_right 1 q)).trans hqm'
+  have hm_pos : 1 ≤ m := (Nat.mul_le_mul hq' hN_pos).trans hqm'
   have hub := hC N client hqm
   have h1 : m * (2 * C + 3) ≤ 2 * total id (UnionFind.run (UnionFind.init N) client).traces :=
     (Nat.mul_le_mul_left m hlo).trans hlb
@@ -3017,20 +3257,19 @@ private theorem ufChain_parent_after (uf : Batteries.UnionFind) :
     split at hu
     · rw [List.mem_singleton.mp hu, Batteries.UnionFind.find_parent_1]
     · next hne =>
-      rw [UnionFind.find_parent_eq_parentD_findAux, Batteries.UnionFind.parentD_findAux]
-      rcases List.mem_cons.mp hu with rfl | ht
-      · simp only [↓reduceIte]
-      · by_cases hux : u = x.val
-        · subst hux; simp only [↓reduceIte]
-        · simp only [hux, ↓reduceIte, ← UnionFind.find_parent_eq_parentD_findAux]
-          let y : Fin uf.size := ⟨uf.arr[x.val].parent, uf.parent'_lt x.val x.isLt⟩
-          have hrank : uf.rank x.val < uf.rank y.val := uf.rank'_lt x.val x.isLt hne
-          have hmax := uf.lt_rankMax x.val
-          have hfy : uf.rankMax - uf.rank y.val ≤ f := by omega
-          have hy_rt : uf.rootD y.val = uf.rootD x.val := by
-            change uf.rootD uf.arr[x.val].parent = uf.rootD x.val
-            rw [← Batteries.UnionFind.parentD_eq x.isLt, Batteries.UnionFind.rootD_parent]
-          exact (ufChain_parent_after uf f y hfy u ht).trans hy_rt
+      rw [UnionFind.find_parent_eq, ite_eq_right hne]
+      by_cases hux : u = x.val
+      · simp only [hux, ↓reduceIte]
+      · simp only [hux, ↓reduceIte]
+        rcases List.mem_cons.mp hu with rfl | ht
+        · exact absurd rfl hux
+        · have hfy : uf.rankMax - uf.rank uf.arr[x.val].parent ≤ f := by
+            have := uf.rank'_lt x.val x.isLt hne
+            have := uf.lt_rankMax x.val
+            omega
+          rw [ufChain_parent_after uf f ⟨_, uf.parent'_lt x.val x.isLt⟩ hfy u ht]
+          change uf.rootD uf.arr[x.val].parent = uf.rootD x.val
+          rw [← Batteries.UnionFind.parentD_eq x.isLt, Batteries.UnionFind.rootD_parent]
 
 private theorem deepSet_find_subset (uf : Batteries.UnionFind) (x : Fin uf.size) :
     deepSet (uf.find x).1 ⊆ deepSet uf := by
@@ -3073,81 +3312,46 @@ private theorem findSteps_add_deepSet_card (uf : Batteries.UnionFind) (x : Fin u
       rcases Batteries.UnionFind.find_parent_or uf x (uf.rootD x.val) with ⟨h1, _⟩ | h1
       · rw [h1, Batteries.UnionFind.rootD_rootD]
       · exact h1.trans hr
-    exact (Finset.mem_filter.mp hd).2.2 (by rw [hpu]; exact hpr)
-  have hcard : pref.length + (deepSet (uf.find x).1).card ≤ (deepSet uf).card := by
-    rw [← List.toFinset_card_of_nodup hnd, ← Finset.card_union_of_disjoint hdisj]
-    exact Finset.card_le_card (Finset.union_subset hpref_sub (deepSet_find_subset uf x))
+    exact (Finset.mem_filter.mp hd).2.2 (hpu.symm ▸ hpr)
+  have hcard_eq : pref.toFinset.card = pref.length := List.toFinset_card_of_nodup hnd
   have hlen : pref.length = UnionFind.findSteps uf x - 2 := by
     simp only [pref, List.length_dropLast, ufChain_length, UnionFind.findSteps]
     omega
-  omega
+  finset_card [deepSet_find_subset uf x]
 
-private def pureSameCharge (n : ℕ) (_ : Partition n) : Op n → ℕ
-  | .same _ _ => 4
-  | .union _ _ => 2 * Nat.log 2 n + 3 + n
-  | .numComponents => 1
-
-private theorem pureSame_amortized (n : ℕ) :
-    Amortized (UnionFind.impl n) id (fun _ s => (deepSet s.uf).card) (pureSameCharge n) := by
-  refine Amortized.ofFn fun {p s o a s' trace} hr _ he => ?_
-  have heq : UnionFind.step s o = ⟨s', a, trace⟩ := he
-  cases o with
-  | same x y =>
-    let x' : Fin s.uf.size := ⟨x.val, s.size_eq.symm ▸ x.isLt⟩
-    set c₁ := UnionFind.compressWithSteps s.uf x'
-    let y' : Fin c₁.1.size :=
-      ⟨y.val, ((UnionFind.compressWithSteps_size s.uf x').trans s.size_eq).symm ▸ y.isLt⟩
-    set c₂ := UnionFind.compressWithSteps c₁.1 y'
-    have h1 : UnionFind.findSteps s.uf x' + (deepSet c₁.1).card ≤ 2 + (deepSet s.uf).card :=
-      findSteps_add_deepSet_card s.uf x'
-    have h2 : UnionFind.findSteps c₁.1 y' + (deepSet c₂.1).card ≤ 2 + (deepSet c₁.1).card :=
-      findSteps_add_deepSet_card c₁.1 y'
-    have htr : trace = UnionFind.findSteps s.uf x' + UnionFind.findSteps c₁.1 y' :=
-      (congrArg StepResult.trace heq).symm
-    have huf : s'.uf = c₂.1 := congrArg (fun r => r.state.uf) heq.symm
-    simp only [id_eq, pureSameCharge, htr, huf]
-    omega
-  | union x y =>
-    have hstep : trace ≤ UnionFind.charge n p (.union x y) :=
-      UnionFind.stepBound n hr trivial he
-    have hdeep : (deepSet s'.uf).card ≤ n :=
-      (Finset.card_filter_le _ _).trans (by rw [Finset.card_range, s'.size_eq])
-    simp only [id_eq, UnionFind.charge, pureSameCharge] at hstep ⊢
-    omega
-  | numComponents =>
-    have htr : trace = 1 := (congrArg StepResult.trace heq).symm
-    have huf : s' = s := (congrArg StepResult.state heq).symm
-    simp only [id_eq, pureSameCharge, htr, huf, le_refl]
-
-private theorem totalCost_runSameList {n : ℕ} :
-    ∀ (qs : List (Fin n × Fin n)) (p : Partition n),
-      (spec n).totalCost (pureSameCharge n) p ((spec n).clientHistory p (runSameList qs)) =
-        4 * qs.length
-  | [], _ => rfl
-  | (x, y) :: rest, p => by
-    simp only [runSameList, same, StateTransitionSpec.clientHistory,
-      StateTransitionSpec.runClient_lift_bind', StateTransitionSpec.totalCost_cons,
-      pureSameCharge, List.length_cons]
-    have ih := totalCost_runSameList rest ((spec n).stepFn p (.same x y)).1
-    simp only [StateTransitionSpec.clientHistory] at ih
-    rw [ih]
+private theorem runSameList_total_add_deepSet_le {n : ℕ} :
+    ∀ (qs : List (Fin n × Fin n)) (s : UnionFind.State n),
+      total id (UnionFind.run s (runSameList qs)).traces +
+          (deepSet (UnionFind.run s (runSameList qs)).state.uf).card ≤
+        4 * qs.length + (deepSet s.uf).card
+  | [], s => by
+    change 0 + (deepSet s.uf).card ≤ 4 * 0 + (deepSet s.uf).card
+    exact Nat.le_refl _
+  | (x, y) :: rest, s => by
+    let st := UnionFind.step s (.same x y)
+    have hstep : st.trace + (deepSet st.state.uf).card ≤ 4 + (deepSet s.uf).card := by
+      dsimp only [st, UnionFind.step]
+      have h1 := findSteps_add_deepSet_card s.uf ⟨x.val, s.size_eq.symm ▸ x.isLt⟩
+      have h2 := findSteps_add_deepSet_card
+        (UnionFind.compressWithSteps s.uf ⟨x.val, s.size_eq.symm ▸ x.isLt⟩).1
+        ⟨y.val, ((UnionFind.compressWithSteps_size _ _).trans s.size_eq).symm ▸ y.isLt⟩
+      change UnionFind.findSteps s.uf _ + UnionFind.findSteps _ _ + _ ≤ _
+      omega
+    have ih := runSameList_total_add_deepSet_le rest st.state
+    change st.trace + total id (UnionFind.run st.state (runSameList rest)).traces +
+        (deepSet (UnionFind.run st.state (runSameList rest)).state.uf).card ≤
+      4 * (rest.length + 1) + (deepSet s.uf).card
     omega
 
-/-- **Pure-Query Linear Cost Bound** ([CLRS2009], Exercise 21.4-6): from any valid
-`UnionFind.State n`, any sequence `qs` of `same` queries finishes in at most `4 * qs.length + n`
-steps, showing that union–find interleaving is necessary for superlinear cost. -/
-theorem runSameList_total_le_linear {n : ℕ} {p : Partition n} {s : UnionFind.State n}
-    (hrep : UnionFind.Rep p s) (qs : List (Fin n × Fin n)) :
+/-- **Pure-Query Linear Cost Bound** ([CLRS2009]): from any `UnionFind.State n`, any sequence `qs`
+of `same` queries finishes in at most `4 * qs.length + n` steps, showing that union–find
+interleaving is necessary for superlinear cost. -/
+theorem runSameList_total_le_linear {n : ℕ} (s : UnionFind.State n)
+    (qs : List (Fin n × Fin n)) :
     total id (UnionFind.run s (runSameList qs)).traces ≤ 4 * qs.length + n := by
-  have hr : (UnionFind.impl n).rep p s := by rwa [UnionFind.impl_rep]
-  have hv := (spec n).validHistory_of_forall_valid (fun _ _ => trivial) p
-    ((spec n).clientHistory p (runSameList qs))
-  have hcl := (pureSame_amortized n).client hr hv
-    (Execution.executes_run UnionFind.step (runSameList qs) s)
-  rw [totalCost_runSameList] at hcl
+  have hpot := runSameList_total_add_deepSet_le qs s
   have hdeep : (deepSet s.uf).card ≤ n :=
     (Finset.card_filter_le _ _).trans (by rw [Finset.card_range, s.size_eq])
-  change total id (Execution.run UnionFind.step s (runSameList qs)).traces ≤ 4 * qs.length + n
   omega
 
 end Cslib.DataStructure.DisjointSet.LowerBound
