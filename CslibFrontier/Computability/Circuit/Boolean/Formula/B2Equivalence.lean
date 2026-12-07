@@ -678,7 +678,7 @@ theorem mem_FormulaPolyB2_iff_exists_formulas_size {L : Language Bool} :
   · rintro ⟨F, p, hp, hF⟩
     refine (hp.add (.const 1)).mono_of_le fun n => ?_
     have hls : (F n).leafSize ≤ (F n).size + 1 := by
-      simpa using (F n).leafSize_le (fun op => by cases op <;> simp [fullSignature])
+      simpa using (F n).leafSize_le (r := 2) (fun op => by cases op <;> simp [fullSignature])
     exact (b2FormulaSize_le (hF n).2).trans (hls.trans (Nat.add_le_add_right (hF n).1 1))
 
 /-! ### Section 4: Exact `PARITY` separation (`n` vs. `n ^ 2` leaves, `k` vs. `2 * k` depth) -/
