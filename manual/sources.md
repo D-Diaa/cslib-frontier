@@ -516,6 +516,14 @@ Section 1 defines even and odd palindromes of radius `R` centered at a position 
 Section 1 also states that Manacher's algorithm computes the maximal radii at all positions in linear time.
 The journal text was not inspected.
 
+<a id="arorabarak07"></a>
+## arorabarak07
+
+Sanjeev Arora and Boaz Barak.
+*Computational Complexity: A Modern Approach*.
+Web draft dated 2007-01-08 (bibliography key `AroraBarak07`). https://theory.cs.princeton.edu/complexity/book.pdf . Checked firsthand against the web-draft PDF (SHA-256 `da0881782a35bde6a0779a2eb1a8d480f39fbddf70bbb92824d1dc5550a033b2`) on 2026-12-07 UTC: Theorem 3.2 (printed p. 66 / PDF p. 82, Space Hierarchy Theorem), §4.3.1 Theorem 4.12 (printed p. 82 / PDF p. 98, Savitch's Theorem), §6.1.1 Definition 6.9 and Theorem 6.11 (printed pp. 105–106 / PDF pp. 121–122, Turing machines taking advice and equivalence to non-uniform circuit families), Chapter 6 Exercise 1 (printed p. 113 / PDF p. 129, Kannan's theorem), Theorem 7.17 (printed p. 126 / PDF p. 142, Adleman's theorem), and Theorem 9.11 (printed p. 179 / PDF p. 195, Toda's theorem).
+Cited in [LogSpace.lean](../CslibFrontier/Computability/Complexity/Classes/Advice/LogSpace.lean) (alongside [Immerman1988](#immerman1988)), [CircuitLowerBound.lean](../CslibFrontier/Computability/Complexity/Classes/ParityP/CircuitLowerBound.lean), and [NondeterministicTISP.lean](../CslibFrontier/Computability/Complexity/Classes/TimeSpace/NondeterministicTISP.lean).
+
 <a id="arrow1951welfare"></a>
 ## arrow1951welfare
 
@@ -2807,8 +2815,8 @@ The paper was not inspected in this pass; the manual cites the statement of its 
 
 Lance Fortnow and Dieter van Melkebeek.
 "Time-Space Tradeoffs for Nondeterministic Computation."
-*Proceedings of the 15th Annual IEEE Conference on Computational Complexity (CCC 2000)*, 2–13, 2000 (bibliography key `FortnowVanMelkebeek2000`). https://doi.org/10.1109/CCC.2000.856730 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [NondeterministicTISP.lean](../CslibFrontier/Computability/Complexity/Classes/TimeSpace/NondeterministicTISP.lean) for the simultaneous nondeterministic time-space class `NTISP(t, s)` and `coNTISP(t, s)`.
+*Proceedings of the 15th Annual IEEE Conference on Computational Complexity (CCC 2000)*, 2–13, 2000 (bibliography key `FortnowVanMelkebeek2000`). https://doi.org/10.1109/CCC.2000.856730 ; open-access preprint: Electronic Colloquium on Computational Complexity (ECCC) TR00-028, https://eccc.weizmann.ac.il/report/2000/028/download . Checked firsthand against the ECCC TR00-028 PDF (SHA-256 `4e29dc65fd19777bc48be97ecc3f4ce65c92716d9cca0389dedea83c7658f6ad`) on 2026-12-07 UTC: §2.2 (printed p. 3 / PDF p. 4) defines simultaneous nondeterministic time-space classes `NTISP[t, s]` and `coNTISP[t, s]`.
+Cited in [NondeterministicTISP.lean](../CslibFrontier/Computability/Complexity/Classes/TimeSpace/NondeterministicTISP.lean) for `NTISP(t, s)` and `coNTISP(t, s)`, paired with the time-bounded Savitch middle-configuration simulation ([AroraBarak07](#arorabarak07), §4.3.1, Theorem 4.12).
 
 <a id="franklwilson1981"></a>
 ## franklwilson1981
@@ -3649,8 +3657,8 @@ The ECCC numbering was not checked.
 
 Shuichi Hirahara, Rahul Ilango and Bruno Loff.
 "Communication Complexity is NP-hard."
-Preprint, arXiv:2507.10426 and ECCC TR25-094, 2025 (bibliography key `HiraharaIlangoLoff2025`). https://arxiv.org/abs/2507.10426 . Bibliographic metadata and abstract checked via arXiv/ECCC search records on 2026-12-07 UTC; the full PDF was not inspected on disk, so no internal theorem or section locator is claimed.
-Cited in [OnePartitionBound.lean](../CslibFrontier/Computability/Communication/OnePartitionBound.lean) for the zero-padding `+1` bound on deterministic communication complexity versus 1-partition number (`Protocol.partitionCoverNumberFun_le_two_pow_pred_sub_one_of_zeroRowCol`, `ecomplexityFun_le_succ_imp_partitionCoverNumberFun_le_sub_one`), `blockDiagId`, and `zeroPad`.
+Preprint, arXiv:2507.10426 and ECCC TR25-094, 2025 (bibliography key `HiraharaIlangoLoff2025`). https://arxiv.org/abs/2507.10426 . Checked firsthand against the arXiv:2507.10426 PDF (SHA-256 `578cc4ece17825dd5c814692937c4030ff6204f721c7a24db4a0e2230b5f19c1`) on 2026-12-07 UTC: §§1–2 (p. 1) define deterministic communication complexity `CC(f)` and note that deciding `CC(f) ≤ k` given the communication matrix of `f` and `k` is in `NP`.
+Cited in [OnePartitionBound.lean](../CslibFrontier/Computability/Communication/OnePartitionBound.lean) for the zero-padding `+1` bound on deterministic communication complexity versus 1-partition number (`Protocol.partitionCoverNumberFun_le_two_pow_pred_sub_one_of_zeroRowCol`, `ecomplexityFun_le_succ_imp_partitionCoverNumberFun_le_sub_one`), `blockDiagId`, and `zeroPad`, and in [NP.lean](../CslibFrontier/Computability/Complexity/Problems/MinCC/NP.lean) for the `MinCC ∈ NP` membership theorem.
 
 <a id="hirschberg75"></a>
 ## hirschberg75
@@ -4061,8 +4069,8 @@ No aperiodicity theorem or co-RE completeness is claimed.
 
 Emil Jeřábek.
 "Integer Factoring and Modular Square Roots."
-*Journal of Computer and System Sciences* 82(2), 380–394, 2016 (bibliography key `Jerabek2016`). https://doi.org/10.1016/j.jcss.2015.08.001 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [FactoringPPP.lean](../CslibFrontier/Computability/Complexity/Classes/TFNP/FactoringPPP.lean) for the deterministic `PPP` reductions for order-finding and factoring of Blum semiprimes and odd integers where `-1` is a quadratic nonresidue.
+*Journal of Computer and System Sciences* 82(2), 380–394, 2016 (bibliography key `Jerabek2016`). https://doi.org/10.1016/j.jcss.2015.08.001 ; open-access preprint: arXiv:1207.5220, https://arxiv.org/pdf/1207.5220 . Checked firsthand against the arXiv:1207.5220 PDF (SHA-256 `83df89e189a4a2956221eae66647638cc105f39171cf667cf3924c74e4f3d01b`) on 2026-12-07 UTC: §1 (pp. 1–2) reviews Buresh-Oppenheim's deterministic `PPP` reduction for odd integers `n` where `-1` is a quadratic nonresidue (in particular Blum semiprimes) and contrasts it with the randomized `PWPP` reductions of §3 (Theorems 3.5 and 3.7, pp. 7–9); §2 (p. 3) defines `PPP` and `PWPP`.
+Cited in [FactoringPPP.lean](../CslibFrontier/Computability/Complexity/Classes/TFNP/FactoringPPP.lean) for the deterministic `PPP` reductions for order-finding and factoring of Blum semiprimes and odd integers where `-1` is a quadratic nonresidue; the randomized reductions of §3 (Theorems 3.5 and 3.7) are not formalized there.
 
 <a id="jnvwy2020lowindividualdegree"></a>
 ## jnvwy2020lowindividualdegree
@@ -4510,8 +4518,8 @@ Cited in [Prophet.lean](../CslibFrontier/Probability/OptimalStopping/Prophet.lea
 
 Adam R. Klivans and Dieter van Melkebeek.
 "Graph Nonisomorphism Has Subexponential Size Proofs Unless the Polynomial-Time Hierarchy Collapses."
-*SIAM Journal on Computing* 31(5), 1501–1526, 2002 (bibliography key `KlivansVanMelkebeek2002`). https://doi.org/10.1137/S0097539700389652 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [CircuitLowerBound.lean](../CslibFrontier/Computability/Complexity/Classes/ParityP/CircuitLowerBound.lean) for relativized Nisan–Wigderson derandomization of `BP·⊕P` and fixed-polynomial circuit lower bounds for `⊕P`.
+*SIAM Journal on Computing* 31(5), 1501–1526, 2002 (bibliography key `KlivansVanMelkebeek2002`). https://doi.org/10.1137/S0097539700389652 ; open-access preprint: Electronic Colloquium on Computational Complexity (ECCC) TR98-075, https://eccc.weizmann.ac.il/report/1998/075/download . Checked firsthand against the ECCC TR98-075 PDF (SHA-256 `905491fe7a6c7c7f48326259a126e152a57f34a2e08ed71d80e395791bb5f810`) on 2026-12-07 UTC: §3.2 Theorems 3.10–3.12 (printed p. 6 / PDF p. 7, relativized Nisan–Wigderson pseudorandom generators against `A`-oracle circuits), §4 Theorem 4.2 (printed p. 7 / PDF p. 8, `BP·C` derandomization under `E` hardness against `C`-oracle circuits), and §5.1 Theorem 5.8 (printed p. 9 / PDF p. 10, `PH ⊆ ⊕P` under an `E`-computable function requiring `2^{Ω(n)}`-size `⊕SAT`-oracle circuits).
+Cited in [CircuitLowerBound.lean](../CslibFrontier/Computability/Complexity/Classes/ParityP/CircuitLowerBound.lean) for the relativized Nisan–Wigderson derandomization of `BP·⊕P` and fixed-polynomial circuit lower bounds for `⊕P` under `P = ⊕P`.
 
 <a id="kmb81"></a>
 ## kmb81
@@ -4684,8 +4692,16 @@ Theorem 3.4 (equation (7)) was checked against the arXiv v4 PDF on 2026-11-07; t
 ## krajicek2019
 
 Jan Krajíček.
-"The Cook-Reckhow Definition." arXiv:1909.03691, 2019 (bibliography key `Krajicek2019`). https://arxiv.org/abs/1909.03691 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+"The Cook-Reckhow Definition." arXiv:1909.03691, 2019 (bibliography key `Krajicek2019`). https://arxiv.org/abs/1909.03691 . Checked firsthand against the arXiv:1909.03691 PDF (SHA-256 `6ed91e27b092107d1e7466b9206cba80002ff273a9683e1df9bc2f0f0f312dfc`) on 2026-12-07 UTC: §2 Problem 2.3 (pp. 7–8, the optimality problem for propositional proof systems).
 Cited in [KrajicekPudlak.lean](../CslibFrontier/Computability/Complexity/ProofSystem/KrajicekPudlak.lean) for the Cook–Reckhow formulation of optimal and p-optimal propositional proof systems for `UNSAT`.
+
+<a id="krajicekpudlak1989"></a>
+## krajicekpudlak1989
+
+Jan Krajíček and Pavel Pudlák.
+"Propositional Proof Systems, the Consistency of First Order Theories and the Complexity of Computations."
+*The Journal of Symbolic Logic* 54(3), 1063–1079, 1989 (bibliography key `KrajicekPudlak1989`). https://doi.org/10.2307/2274765 ; author-hosted scan: https://karlin.mff.cuni.cz/~krajicek/scan10.pdf . Checked firsthand against the author-hosted scan PDF (SHA-256 `b7139873a75ae2bd766447dbfd0b010d6bc6153ab7f628384835ac19e57781f0`) on 2026-12-07 UTC: §1 (p. 1066) defines `EXP` and `NEXP` as deterministic and nondeterministic time `2^{O(n)}` (standard `E` and `NE`); §2 Theorem 2.1(i)–(ii) (pp. 1066–1067) states that `NEXP = coNEXP` implies the existence of an optimal propositional proof system and `EXP = NEXP` implies the existence of a p-optimal propositional proof system; §3 Part 2 (pp. 1069–1072) gives the proofs.
+Cited in [KrajicekPudlak.lean](../CslibFrontier/Computability/Complexity/ProofSystem/KrajicekPudlak.lean), which formalizes the `UNSAT` (co-NP) formulation matching the repository's `PropProofSystem` API.
 
 <a id="krichevskii1964"></a>
 ## krichevskii1964
@@ -5268,6 +5284,14 @@ Andrei A. Markov.
 *Doklady Akademii Nauk SSSR* 150(3), 477–479, 1963 (English translation: *Soviet Mathematics – Doklady* 4, 694–696, 1963). https://www.mathnet.ru/eng/dan27973 . Bibliographic metadata only; internal theorem, lemma, section and page locators were not independently verified at the Russian original or English translation in separate-context review (`mathnet.ru` unreachable).
 The library's key is `Markov1963`; verified source locators for the multi-output inversion-complexity theorem are given against [jukna2012](#jukna2012) (§10.2, Theorem 10.5 and Remark 10.6).
 
+<a id="marriottwatrous2005"></a>
+## marriottwatrous2005
+
+Chris Marriott and John Watrous.
+"Quantum Arthur–Merlin Games."
+*Computational Complexity* 14(2), 122–152, 2005 (bibliography key `MarriottWatrous2005`). https://doi.org/10.1007/s00037-005-0194-z ; open-access preprint: arXiv:cs/0506068v1, https://arxiv.org/pdf/cs/0506068 . Checked firsthand against the arXiv:cs/0506068v1 PDF (SHA-256 `8c41b42e397c33de3d011528eaf21baa4766e7960710fb856bc3fc8eef1f2e2c`) on 2026-12-07 UTC: §3 Theorem 3.3 (p. 9, strong error reduction for `QMA` without increasing witness size, via alternating projection measurements and majority voting).
+Cited in [StrongAmplification.lean](../CslibFrontier/Computability/Complexity/Classes/QMA/StrongAmplification.lean) for witness-size-preserving strong amplification of `QMA` from `(2/3, 1/3)` to `(1 - 2^{-r}, 2^{-r})`.
+
 <a id="masseyomura1986"></a>
 ## masseyomura1986
 
@@ -5678,8 +5702,8 @@ The manual cites it for the `coNP`-completeness of testing matrix copositivity (
 
 Daniil Musatov, Andrei Romashchenko and Alexander Shen.
 "Variations on Muchnik's Conditional Complexity Theorem."
-*Theory of Computing Systems* 49(2), 227–245, 2011 (bibliography key `MusatovRomashchenkoShen2011`). https://doi.org/10.1007/s00224-011-9321-z . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [BipartiteMatcher.lean](../CslibFrontier/Computability/Kolmogorov/BipartiteMatcher.lean) and [CanonicalMatcher.lean](../CslibFrontier/Computability/Kolmogorov/CanonicalMatcher.lean) for the combinatorial online-matching formulation of Muchnik's conditional complexity theorem using unique-neighbor and halving expanders.
+*Theory of Computing Systems* 49(2), 227–245, 2011 (bibliography key `MusatovRomashchenkoShen2011`). https://doi.org/10.1007/s00224-011-9321-z ; open-access preprint: arXiv:0904.3116, https://arxiv.org/pdf/0904.3116 . Checked firsthand against the arXiv:0904.3116 PDF (SHA-256 `a612ed1713900bdb8c78e7b6d65988dbc28f44c23f8dac3c94264935cc0bb45d`) on 2026-12-07 UTC: §1 Theorem 1 (p. 1, Muchnik's conditional complexity theorem), §2.1 (p. 3, combinatorial online-matching statement `(OM)`), §2.2 (p. 4, computable exhaustive-search selection of a canonical online matcher), and §2.3 (pp. 4–6, layered halving-expander construction achieving `(OM)`).
+Cited in [BipartiteMatcher.lean](../CslibFrontier/Computability/Kolmogorov/BipartiteMatcher.lean) and [CanonicalMatcher.lean](../CslibFrontier/Computability/Kolmogorov/CanonicalMatcher.lean) for the combinatorial online-matching engine `(OM)` and its deterministic computable selector.
 
 <a id="myerson81"></a>
 ## myerson81
@@ -7737,6 +7761,14 @@ For the Figure 2 bounded-retry signing loop (Section 3.2.1--3.2.3 / Figure 2, pr
 As an idealization relative to Section 3.2.1--3.2.3 / Figure 2, `blockVinegarAttempt` models candidate vinegar draws as independent uniform samples rather than deterministic pseudorandom `Expand_v` expansion keyed on secret vinegar seed, message, salt, and retry counter `ctr` (modeled as a PRF in Section 3.2.2, p. 14), and `blockKeyGen` samples algebraic `BlockKeyMaterial` directly without key-seed XOF expansion or byte packing; replacing `Expand_v` with uniform sampling is not bridged here.
 Full seed-expanded XOF algorithms, byte encodings, pseudorandom-to-uniform vinegar/key-expansion bridges, and concrete end-to-end parameter security bounds remain open under [#4987](https://github.com/cslib-community/cslib-frontier/issues/4987).
 
+<a id="vadhan2012"></a>
+## vadhan2012
+
+Salil P. Vadhan.
+*Pseudorandomness*.
+*Foundations and Trends in Theoretical Computer Science* 7(1–3), 1–336, 2012 (bibliography key `Vadhan2012`). https://doi.org/10.1561/0400000010 ; author-hosted published PDF: https://people.seas.harvard.edu/~salil/pseudorandomness/pseudorandomness-published-Dec12.pdf . Checked firsthand against the author-hosted PDF (SHA-256 `bf2ce542208824ebf39ce132aae2d26a3b90bc04d3496a4ec05361f27e62118c`) on 2026-12-07 UTC: §7.2 Theorem 7.19 (printed p. 232 / PDF p. 235, Nisan–Wigderson PRG from a design and hard Boolean function), Definition 7.21 and Construction 7.23 (printed pp. 233–234 / PDF pp. 236–237, explicit polynomial-evaluation design over a finite field `𝔽_q`), and Theorems 7.62–7.63 (printed p. 259 / PDF p. 262, worst-case hardness to PRGs).
+Cited in [PolyDesignNW.lean](../CslibFrontier/Computability/Complexity/Classes/BPP/PolyDesignNW.lean) for the explicit polynomial-evaluation Nisan–Wigderson design and polynomial-time NW generator.
+
 <a id="valiant77"></a>
 ## valiant77
 
@@ -7983,6 +8015,14 @@ Zhikun Wang and Ling Ren.
 In [PIR/Preprocessing/Relocation.lean](../CslibFrontier/Crypto/Protocols/PIR/Preprocessing/Relocation.lean), Experiment 3.1's initial output is `(locate s₀ 0, …, locate s₀ (m - 1))` (correcting the p. 13 pseudocode typo "Output (DS.Access(0), DS.Access(1), . . . , DS.Access(m − 1))." to match Experiment 3.2, "Output the position of each element in [m] in A.", and the proof of Lemma 3.16 on p. 16), Experiment 3.2's output is read from the queried cell before the update (correcting the p. 13 pseudocode "Update A[c′] ← A[ci] and A[ci] ← ∅." followed by "If A[c′] ≠ ⊥, output c′.", which outputs `c′` when an empty queried cell selects itself, to match the proof of Lemma 3.16 on p. 16, "For the t-th position ct , no element resides in position ct , then the output of both Experiments 3.1 and 3.2 will be ⊥."), the relocation sequence `c : Fin Q → Fin m'` is fixed and injective with `Q ≤ m' - m` as required in Section 3.1 (p. 12), and the history is 0-indexed as in Definition 3.6 (`C[t] → P(m + t)`).
 The permutation is ideal (uniformly random), security is perfect (exact equality of output laws), and adaptively chosen positions are not modelled.
 The expected/amortized running-time bounds of Theorem 3.3 and Appendix A, the small-domain PRP instantiation (Section 2.2), the PIR scheme (Section 4, Theorem 4.1 and Construction 4.2), and the `ST = Ω(nw)` lower-bound sketches (Appendix B, Theorems B.1–B.2) are not formalized.
+
+<a id="watrous2008"></a>
+## watrous2008
+
+John Watrous.
+"Quantum Computational Complexity."
+Preprint, arXiv:0804.3401v1, 2008, survey for the *Encyclopedia of Complexity and Systems Science* (Springer, 2009; bibliography key `Watrous2008`). https://arxiv.org/pdf/0804.3401v1 . Checked firsthand against the arXiv:0804.3401v1 PDF (SHA-256 `a60cd89068df12aa8a823c238a43d9621ec51a26ce8524281fb702cb841051fe`) on 2026-12-07 UTC: §V.3 Theorem 10 (pp. 22–23, Marriott–Watrous strong error reduction for `QMA` without increasing witness length).
+Cited in [StrongAmplification.lean](../CslibFrontier/Computability/Complexity/Classes/QMA/StrongAmplification.lean).
 
 <a id="watrous2018"></a>
 ## watrous2018

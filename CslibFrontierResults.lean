@@ -16,6 +16,7 @@ import CslibFrontierResults.Entries.HastadFormula
 import CslibFrontierResults.Entries
 import CslibFrontierResults.Entries.PointerChasing
 import CslibFrontierResults.Entries.MinimumSpanningTree
+import CslibFrontierResults.Entries.FactoringPPP
 import CslibFrontierResults.Entries.SergeevORComplement
 import CslibFrontierResults.Entries.LocallyDecodable
 import CslibFrontierResults.Entries.ListDecodingCertificateBound
@@ -25,6 +26,7 @@ import CslibFrontierResults.Entries.QueryDegreeSeparation
 import CslibFrontierResults.Entries.PermanentXorGadget
 import CslibFrontierResults.Entries.ODonnellCorrelationImmunity
 import CslibFrontierResults.Entries.LinearRecurringSequences
+import CslibFrontierResults.Entries.LogSpaceAdvice
 import CslibFrontierResults.Entries.GraphicalMarkovCE
 import CslibFrontierResults.Entries.KnapsackSOS
 import CslibFrontierResults.Entries.CuttingPlanesInterpolation
@@ -61,6 +63,7 @@ import CslibFrontierResults.Entries.BoundedSimultaneousMessages
 import CslibFrontierResults.Entries.HadamardRigidity
 import CslibFrontierResults.Entries.ODonnellLargeCoefficient
 import CslibFrontierResults.Entries.HasseBound
+import CslibFrontierResults.Entries.ParityPCircuitLowerBound
 import CslibFrontierResults.Entries.BallCubeSlicing
 import CslibFrontierResults.Entries.DepthThreeLowerBounds
 import CslibFrontierResults.Entries.RiceManyOne
@@ -98,6 +101,7 @@ import CslibFrontierResults.Entries.YaoNextBit
 import CslibFrontierResults.Entries.ChvatalRank
 import CslibFrontierResults.Entries.MajorityApproximation
 import CslibFrontierResults.Entries.GapMCSPOracleLowerBound
+import CslibFrontierResults.Entries.QMAStrongAmplification
 import CslibFrontierResults.Entries.ODonnellHastadTest
 import CslibFrontierResults.Entries.ChenTellBootstrapping
 import CslibFrontierResults.Entries.IngletonConeFour
@@ -184,6 +188,7 @@ import CslibFrontierResults.Entries.LocalConnection
 import CslibFrontierResults.Entries.LovaszTheta
 import CslibFrontierResults.Entries.SpreadFamilies
 import CslibFrontierResults.Entries.OptimalProofSystems
+import CslibFrontierResults.Entries.MuchnikOnlineMatcher
 import CslibFrontierResults.Entries.SturmReduced
 import CslibFrontierResults.Entries.SmallBiasFooling
 import CslibFrontierResults.Entries.DominanceSymmetric
@@ -210,10 +215,12 @@ import CslibFrontierResults.Entries.BoundedDepthTreewidth
 import CslibFrontierResults.Entries.SergeevBkSequence
 import CslibFrontierResults.Entries.OperatorScaling
 import CslibFrontierResults.Entries.PredictionMarket
+import CslibFrontierResults.Entries.OrderedPFPCapturesPSPACE
 import CslibFrontierResults.Entries.LoRCPAFromSingle
 import CslibFrontierResults.Entries.KoiranSequence
 import CslibFrontierResults.Entries.NoncommutativeABP
 import CslibFrontierResults.Entries.WrapperMechanisms
+import CslibFrontierResults.Entries.ExplicitPolynomialNWDesign
 import CslibFrontierResults.Entries.ODonnellDNFWidth
 import CslibFrontierResults.Entries.UniformFanIn
 import CslibFrontierResults.Entries.ODonnellCondorcetLimits
@@ -234,6 +241,7 @@ import CslibFrontierResults.Entries.MarkovChainConductance
 import CslibFrontierResults.Entries.DHKEM
 import CslibFrontierResults.Entries.ACC0Simulation
 import CslibFrontierResults.Entries.KleeneTree
+import CslibFrontierResults.Entries.KrajicekPudlakSufficiency
 import CslibFrontierResults.Entries.PerfectHashGraphCovering
 import CslibFrontierResults.Entries.SecondSmallest
 import CslibFrontierResults.Entries.KellyMarketClearing
@@ -255,6 +263,7 @@ import CslibFrontierResults.Entries.SemanticPolynomialCalculus
 import CslibFrontierResults.Entries.LupanovRectifier
 import CslibFrontierResults.Entries.IrregularMooreBound
 import CslibFrontierResults.Entries.CBCMAC
+import CslibFrontierResults.Entries.NondeterministicTISP
 import CslibFrontierResults.Entries.CircuitPorts
 import CslibFrontierResults.Entries.MacWilliams
 import CslibFrontierResults.Entries.FaginMonadic
@@ -286,6 +295,7 @@ import CslibFrontierResults.Entries.BalancedFlow
 import CslibFrontierResults.Entries.PRFPrecomposition
 import CslibFrontierResults.Entries.AllenderPPNotInTC0
 import CslibFrontierResults.Entries.ENPLinearSize
+import CslibFrontierResults.Entries.MinCCInNP
 import CslibFrontierResults.Entries.MarketEquilibria
 import CslibFrontierResults.Entries.ExtensiveSequenceLP
 import CslibFrontierResults.Entries.BranchAndBound
