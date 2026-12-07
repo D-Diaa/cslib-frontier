@@ -17,9 +17,8 @@ register_result "karchmer-wigderson-round-hierarchy-ac0" where
   topic := "communication complexity"
   sources := [
     { paper := KarchmerWigderson1990, theorem := unverified, locator := unverified },
-    { paper := Sipser1983, theorem := unverified, locator := unverified },
+    { paper := Sipser1983Borel, theorem := unverified, locator := unverified },
     { paper := Hastad1986, theorem := unverified, locator := unverified },
-    { paper := RossmanSubquadratic2015, theorem := unverified, locator := unverified },
     { paper := Korten2026, theorem := unverified, locator := unverified }
   ]
   theorems := [
