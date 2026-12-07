@@ -287,6 +287,7 @@ import CslibFrontierResults.Entries.PRFPrecomposition
 import CslibFrontierResults.Entries.AllenderPPNotInTC0
 import CslibFrontierResults.Entries.ENPLinearSize
 import CslibFrontierResults.Entries.MarketEquilibria
+import CslibFrontierResults.Entries.HashingUnionFindDynamicGraph
 import CslibFrontierResults.Entries.ExtensiveSequenceLP
 import CslibFrontierResults.Entries.BranchAndBound
 import CslibFrontierResults.Entries.DigitalGoods
