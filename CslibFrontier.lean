@@ -9766,6 +9766,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.PairwiseIndepe
 public import CslibFrontier.Computability.MCSP.FormulaLowerBound
 public import CslibFrontier.Foundations.Geometry.CAT0.PtolemyAndTangentCone
 public import CslibFrontier.Algorithms.Lean.KCenter.KSupplier
+public import CslibFrontier.Foundations.Data.Fin.ProdGraph
 public import CslibFrontier.Foundations.Data.Fin.Third
 public import CslibFrontier.Probability.PMF.EmbeddingPerm
 public import CslibFrontier.Logics.Propositional.CNF.ThreeCNF.Exact.PolyTime
@@ -12831,6 +12832,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.DHKeyExchange.Cert
 public import CslibFrontier.Computability.Complexity.Classes.EXP.SelfSim
 public import CslibFrontier.Crypto.Computational.Encryption.PolyTime
 public import CslibFrontier.Foundations.Probability.Gaussian.OffCenterTail
+public import CslibFrontier.Computability.Circuit.Boolean.Formula.TalAndreev
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBufferTrieProg.Insert
 public import CslibFrontier.Crypto.Computational.MLDSA.SplitMatrix
 public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.PolySchedule
