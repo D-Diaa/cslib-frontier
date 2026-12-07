@@ -2048,6 +2048,7 @@ public import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 public import CslibFrontier.Computability.Circuit.Linear.ToeplitzIndexing
 public import CslibFrontier.Foundations.Combinatorics.LineCode.HighRate.Rate
 public import CslibFrontier.Computability.PCP.TwoProverGame
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Invariant
 public import CslibFrontier.Foundations.Control.Monad.StateT
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Boundary
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.Concentrating
@@ -7207,6 +7208,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.
 public import CslibFrontier.Foundations.Probability.Combinatorics.BinomialRandomGraph.Extension
 public import CslibFrontier.Algorithms.Reachability.DoubleCounting.Scan.BoundedWalk.Runtime
 public import CslibFrontier.Computability.Circuit.Quantum.Reversible.Sampling
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Security
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeLoops
 public import CslibFrontier.Logics.Propositional.CSP.Occurrence.AppendLast
 public import CslibFrontier.DataStructure.AVLTree.PointerMachine.Structured.Insert
