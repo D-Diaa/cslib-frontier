@@ -3324,6 +3324,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.ForestRecordQueries
 public import CslibFrontier.Foundations.Quantum.DensityMatrix.TraceDistanceDataProcessing
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Boolean
+public import CslibFrontier.Crypto.Primitives.IdealCipher.Concrete
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.FiberOrder
 public import CslibFrontier.Probability.PMF.Expect
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryWeightBounds
@@ -8174,6 +8175,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Mod6.Davenport
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.DegreeTwo
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Serial.Receiver
 public import CslibFrontier.Probability.BitString.Rademacher
+public import CslibFrontier.Crypto.Primitives.UHF.Concrete
 public import CslibFrontier.Computability.Complexity.Fagin.Ordered
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.SaltConc
 public import CslibFrontier.Foundations.Combinatorics.Digraph.Arborescence
