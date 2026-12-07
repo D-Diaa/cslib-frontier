@@ -210,6 +210,14 @@ Susanne Albers, Bernhard von Stengel and Ralph Werchner.
 Bibliographic metadata checked on 2026-11-29; the paywalled journal PDF was not inspected firsthand, so no internal theorem or section locators are asserted.
 Cited by [ListUpdate/Comb.lean](../CslibFrontier/DataStructure/ListUpdate/Comb.lean) for the `COMB` (`4/5 * BIT + 1/5 * Timestamp(0)`) strategy and its `8/5`-competitiveness against oblivious adversaries.
 
+<a id="allenderilangovafa2021"></a>
+## allenderilangovafa2021
+
+Eric Allender, Rahul Ilango and Neekon Vafa.
+"The Non-Hardness of Approximating Circuit Size."
+*Theory of Computing Systems* 65(3), 559–578, 2021 (bibliography key `AllenderIlangoVafa2021`; extended abstract in CSR 2019). https://doi.org/10.1007/s00224-020-10004-x . Bibliographic metadata checked on 2026-12-07 UTC; the published PDF was not inspected locally in this pass, so internal theorem and page locators are not asserted here.
+Cited by [AC0NonHardness.lean](../CslibFrontier/Computability/MCSP/AC0NonHardness.lean) for the non-hardness of `MCSP` under non-adaptive `AC⁰` truth-table reductions.
+
 <a id="almanwilliams2017"></a>
 ## almanwilliams2017
 
