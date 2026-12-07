@@ -85,7 +85,7 @@ theorem test_exactAlgorithmG_accepts_identity :
     decide
   have hnd : ¬ IsRankDecreasing (fun i => (AZ i).map (Int.cast : ℤ → ℝ)) 1 := by
     rw [hmap]; exact identity_not_isRankDecreasing
-  exact exists_exactIter_dsDist_lt_of_blowup (by decide) (by decide) (by decide) (by decide)
+  exact exists_exactIter_dsDist_lt_of_blowup (by decide) (by decide)
     AZ hA D hdet hnorm hnd
 
 /-- Soundness on the rank-decreasing zero tuple: no Algorithm G iterate has `dsDist < 1 / 2`. -/

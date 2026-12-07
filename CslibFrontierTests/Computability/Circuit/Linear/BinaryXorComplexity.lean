@@ -15,55 +15,56 @@ import Mathlib.Tactic.FinCases
 
 Client-level concrete witnesses for
 `CslibFrontier.Computability.Circuit.Linear.BinaryXorComplexity`:
-exact `1 × 2` complexity via transposition duality, zero-row penalty tightness, and coordinate
-projection deduplication.
+exact `1 × 2` complexity via transposition duality on `Cslib.Circuits.linearComplexity`,
+zero-row penalty tightness, and unconditional `linearComplexity_mul_le` with a zero row.
 -/
 
 namespace CslibFrontierTests.Computability.Circuit.Linear.BinaryXorComplexity
 
 open Matrix Cslib.Circuits Cslib.Circuits.Linear
 
-/-- Exact `1 × 2` XOR complexity (`1`) by transposition duality and explicit 1-gate witness. -/
+/-- Exact `1 × 2` linear complexity (`1`) by transposition duality on `linearComplexity`, with
+tight optimal affine circuit witness. -/
 example :
     let M : Matrix (Fin 1) (Fin 2) (ZMod 2) := Matrix.of fun _ _ => 1
-    let ch : XorChain 2 1 := XorChain.empty.xor (.input 0) (.input 1)
-    ch.ComputesRows M ∧ xorChainComplexity M = 1 ∧ zeroRowPenalty M = 0 ∧
+    linearComplexity M = 1 ∧ zeroRowPenalty M = 0 ∧
       ∃ c : Circuit (affineSignature (ZMod 2)) 2 1,
         c.FanInAtMost 2 ∧ c.Computes (affineInterpretation (ZMod 2)) (M *ᵥ ·) ∧
         c.multiarySize = 1 ∧ c.size = 1 := by
-  intro M ch
-  have hcomp : ch.ComputesRows M := fun i _ => ⟨.gate (Fin.last 0), funext fun j => by
-    dsimp only [ch]; rw [XorChain.wireVec_xor_last]; fin_cases i; fin_cases j <;> simp [M]⟩
-  have hrow : nonzeroRowCount M = 1 :=
-    nonzeroRowCount_eq_of_forall_ne_zero fun _ h => one_ne_zero (congrFun h 0)
-  have hcol : nonzeroColCount M = 2 :=
-    nonzeroColCount_eq_of_forall_ne_zero fun _ h => one_ne_zero (congrFun h 0)
-  have hT : xorChainComplexity Mᵀ = 0 := Nat.eq_zero_of_le_zero <|
-    xorChainComplexity_le_of_computesRows (c := .empty) fun i _ =>
-      ⟨.input 0, funext fun j => by fin_cases i <;> fin_cases j <;> simp [M]⟩
-  have hdual := xorChainComplexity_add_nonzeroRowCount_eq_transpose M
+  intro M
+  have hrow : nonzeroRowCount M = 1 := by
+    simpa using nonzeroRowCount_eq_of_forall_ne_zero (M := M) fun _ h =>
+      one_ne_zero (congrFun h 0)
+  have hcol : nonzeroColCount M = 2 := by
+    simpa using nonzeroColCount_eq_of_forall_ne_zero (M := M) fun _ h =>
+      one_ne_zero (congrFun h 0)
+  have hT : linearComplexity Mᵀ = 0 := Nat.eq_zero_of_le_zero <| by
+    let cT : Circuit (affineSignature (ZMod 2)) 1 2 :=
+      ⟨Program.empty, fun _ => Wire.input 0⟩
+    have hcompT : cT.Computes (affineInterpretation (ZMod 2)) (Mᵀ *ᵥ ·) := fun x =>
+      funext fun j => by
+        fin_cases j <;> simp [cT, Circuit.eval, Matrix.mulVec, dotProduct, M]
+    simpa [cT, Circuit.multiarySize, Program.multiaryGates] using
+      linearComplexity_le_multiarySize cT trivial hcompT
+  have hdual := linearComplexity_add_nonzeroRowCount_eq_transpose M
   rw [hrow, hcol, hT] at hdual
-  have hxc : xorChainComplexity M = 1 := by omega
+  have hlc : linearComplexity M = 1 := by omega
   have hzp : zeroRowPenalty M = 0 := zeroRowPenalty_eq_zero fun _ h => one_ne_zero (congrFun h 0)
-  obtain ⟨c, hfan, hc, hm, hs⟩ := exists_affineCircuit_eq_xorChainComplexity M
-  exact ⟨hcomp, hxc, hzp, c, hfan, hc, hm.trans hxc, by omega⟩
+  obtain ⟨c, hfan, hc, hm, hs⟩ := exists_affineCircuit_eq_linearComplexity M
+  exact ⟨hlc, hzp, c, hfan, hc, hm.trans hlc, by omega⟩
 
-/-- Adding a zero row keeps `multiarySize = 1` and raises tight total `size` to `2`, and
-dropping coordinate `0` from `x₀ + x₁` needs `0` gates under `XorChain.exists_project_coord`. -/
+/-- Adding a zero row keeps `linearComplexity = 1` and raises tight total `size` to `2`, and
+`linearComplexity_mul_le` applies unconditionally even when the right factor has a zero row. -/
 example :
     let M : Matrix (Fin 2) (Fin 2) (ZMod 2) := Matrix.of fun i _ => if i = 0 then 1 else 0
-    xorChainComplexity M = 1 ∧ zeroRowPenalty M = 1 ∧
+    linearComplexity M = 1 ∧ zeroRowPenalty M = 1 ∧
       (∀ c : Circuit (affineSignature (ZMod 2)) 2 2,
         c.FanInAtMost 2 → c.Computes (affineInterpretation (ZMod 2)) (M *ᵥ ·) →
         1 ≤ c.multiarySize ∧ 2 ≤ c.size) ∧
       (∃ c : Circuit (affineSignature (ZMod 2)) 2 2,
         c.FanInAtMost 2 ∧ c.Computes (affineInterpretation (ZMod 2)) (M *ᵥ ·) ∧
         c.multiarySize = 1 ∧ c.size = 2) ∧
-      ∃ c' : XorChain 1 0, ∀ w : Wire 2 1,
-        (fun j : Fin 1 => (XorChain.empty.xor (.input 0) (.input 1)).wireVec w
-          ((0 : Fin 2).succAbove j)) ≠ 0 →
-        ∃ u : Wire 1 0, c'.wireVec u = fun j : Fin 1 =>
-          (XorChain.empty.xor (.input 0) (.input 1)).wireVec w ((0 : Fin 2).succAbove j) := by
+      linearComplexity (M * M) ≤ 2 := by
   classical
   intro M
   have hrow : nonzeroRowCount M = 1 := by
@@ -74,30 +75,28 @@ example :
       · simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton]
         exact ⟨fun h => absurd (funext fun j => by fin_cases j <;> rfl) h, fun h => by cases h⟩
     simp only [nonzeroRowCount, hfilt, Finset.card_singleton]
-  have hcol : nonzeroColCount M = 2 :=
-    nonzeroColCount_eq_of_forall_ne_zero fun _ h => one_ne_zero (congrFun h 0)
-  have hT : xorChainComplexity Mᵀ = 0 := Nat.eq_zero_of_le_zero <|
-    xorChainComplexity_le_of_computesRows (c := .empty) fun i _ =>
-      ⟨.input 0, funext fun j => by fin_cases i <;> fin_cases j <;> simp [M]⟩
-  have hdual := xorChainComplexity_add_nonzeroRowCount_eq_transpose M
+  have hcol : nonzeroColCount M = 2 := by
+    simpa using nonzeroColCount_eq_of_forall_ne_zero (M := M) fun _ h =>
+      one_ne_zero (congrFun h 0)
+  have hT : linearComplexity Mᵀ = 0 := Nat.eq_zero_of_le_zero <| by
+    let cT : Circuit (affineSignature (ZMod 2)) 2 2 :=
+      ⟨Program.empty, fun _ => Wire.input 0⟩
+    have hcompT : cT.Computes (affineInterpretation (ZMod 2)) (Mᵀ *ᵥ ·) := fun x =>
+      funext fun j => by
+        fin_cases j <;> simp [cT, Circuit.eval, Matrix.mulVec, dotProduct, M]
+    simpa [cT, Circuit.multiarySize, Program.multiaryGates] using
+      linearComplexity_le_multiarySize cT trivial hcompT
+  have hdual := linearComplexity_add_nonzeroRowCount_eq_transpose M
   rw [hrow, hcol, hT] at hdual
-  have hxc : xorChainComplexity M = 1 := by omega
+  have hlc : linearComplexity M = 1 := by omega
   have hzp : zeroRowPenalty M = 1 :=
     zeroRowPenalty_eq_one ⟨1, funext fun j => by fin_cases j <;> rfl⟩
-  obtain ⟨c, hfan, hc, hm, hs⟩ := exists_affineCircuit_eq_xorChainComplexity M
-  obtain ⟨s', c', hs', hcov⟩ := (XorChain.empty.xor (.input 0) (.input 1)).exists_project_coord 0
-  have hcard : (Finset.univ.filter fun k : Fin 1 =>
-      let π := fun v : Fin 2 → ZMod 2 => fun j : Fin 1 => v ((0 : Fin 2).succAbove j)
-      let vk := π ((XorChain.empty.xor (.input 0) (.input 1)).wireVec (.gate k))
-      vk ≠ 0 ∧ (∀ j : Fin 1, vk ≠ Pi.single j 1) ∧ ∀ k' : Fin 1, k' < k →
-        vk ≠ π ((XorChain.empty.xor (.input 0) (.input 1)).wireVec (.gate k'))).card = 0 := by
-    refine Finset.card_eq_zero.mpr (Finset.filter_eq_empty_iff.mpr fun k _ h => ?_)
-    fin_cases k; refine h.2.1 0 (funext fun j => ?_); fin_cases j
-    change (XorChain.empty.xor (.input 0) (.input 1)).wireVec (.gate (Fin.last 0)) 1 = 1
-    rw [XorChain.wireVec_xor_last]; simp
-  rw [hcard] at hs'; obtain rfl : s' = 0 := Nat.le_zero.mp hs'
-  exact ⟨hxc, hzp, fun d hdf hdc => ⟨hxc ▸ xorChainComplexity_le_multiarySize hdf hdc, by
-    have := xorChainComplexity_add_zeroRowPenalty_le_size hdf hdc; omega⟩,
-    ⟨c, hfan, hc, hm.trans hxc, by omega⟩, ⟨c', hcov⟩⟩
+  obtain ⟨c, hfan, hc, hm, hs⟩ := exists_affineCircuit_eq_linearComplexity M
+  have hmul : linearComplexity (M * M) ≤ 2 := by
+    have := linearComplexity_mul_le M M
+    omega
+  exact ⟨hlc, hzp, fun d hdf hdc => ⟨hlc ▸ linearComplexity_le_multiarySize d hdf hdc, by
+    have := linearComplexity_add_zeroRowPenalty_le_size hdf hdc; omega⟩,
+    ⟨c, hfan, hc, hm.trans hlc, by omega⟩, hmul⟩
 
 end CslibFrontierTests.Computability.Circuit.Linear.BinaryXorComplexity

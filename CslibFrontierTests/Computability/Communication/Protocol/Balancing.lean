@@ -34,7 +34,7 @@ example :
       (p'.leafCount : ℝ) ≤ (sampleProtocol.leafCount : ℝ) ^ (1 + (1 : ℝ)) ∧
       (p'.depth : ℝ) ≤ 2 + 3 * 2 * Real.log (sampleProtocol.leafCount : ℝ) :=
   (Protocol.alice id (.output 0) (.bob id (.output 1) (.output 2))).exists_balanced
-    le_rfl zero_lt_one (by norm_num)
+    le_rfl (by norm_num)
 
 /-- Concrete instantiation of `Protocol.ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount` on
 the equality relation of a 3-leaf protocol. -/

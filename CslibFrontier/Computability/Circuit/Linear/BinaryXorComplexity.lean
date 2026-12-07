@@ -8,10 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Computability.Circuit.Arithmetic
-public import CslibFrontier.Computability.Circuit.InnerSize
-public import Cslib.Computability.Circuit.Composition
-public import Mathlib.Data.Matrix.Mul
+public import CslibFrontier.Computability.Circuit.Linear.AffineComplexity
 public import Mathlib.Data.ZMod.Basic
 import CslibFrontier.Computability.Circuit.Program
 import CslibFrontier.Computability.Circuit.WireNumber
@@ -21,17 +18,18 @@ import Mathlib.Data.Finset.Card
 import Mathlib.Data.Fintype.BigOperators
 
 /-!
-# Exact Affine-to-Pure-XOR Equivalence and Transposition Duality over `𝔽₂`
+# Exact Total-Size Tightness and Transposition Duality for `𝔽₂` Linear Complexity
 
-Exact structural theory for unrestricted-depth fan-in-2 affine circuits over `ZMod 2`:
-1. **Affine-to-pure-XOR equivalence** (`XorChain`, `xorChainComplexity`,
-   `xorChainComplexity_le_multiarySize`, `xorChainComplexity_add_zeroRowPenalty_le_size`,
-   `exists_affineCircuit_eq_xorChainComplexity`): `min multiarySize = xorChainComplexity M` and
-   `min size = xorChainComplexity M + zeroRowPenalty M`.
-2. **Exact transposition duality** (`xorChainComplexity_add_nonzeroRowCount_eq_transpose`):
-   `xorChainComplexity M + nonzeroRowCount M = xorChainComplexity Mᵀ + nonzeroColCount M`.
-3. **Composition, reindexing, and coordinate projection** (`xorChainComplexity_mul_le`,
-   `xorChainComplexity_reindex`, `XorChain.exists_project_coord`).
+Strengthens `Cslib.Circuits.linearComplexity` (from `AffineComplexity`) over `ZMod 2` via an
+internal pure 2-input XOR-chain normal form:
+1. **Tight total-size characterization** (`linearComplexity_add_zeroRowPenalty_le_size`,
+   `exists_affineCircuit_eq_linearComplexity`): every fan-in-2 affine circuit computing `x ↦ M *ᵥ x`
+   has `linearComplexity M + zeroRowPenalty M ≤ c.size`, and there exists an optimal circuit
+   attaining both `c.multiarySize = linearComplexity M` and
+   `c.size = linearComplexity M + zeroRowPenalty M`.
+2. **Exact transposition duality** (`linearComplexity_add_nonzeroRowCount_eq_transpose`): for every
+   finite matrix `M : Matrix O I (ZMod 2)`,
+   `linearComplexity M + nonzeroRowCount M = linearComplexity Mᵀ + nonzeroColCount M`.
 
 ## References
 * [P. Bürgisser, M. Clausen, M. A. Shokrollahi, *Algebraic Complexity
@@ -55,7 +53,7 @@ private theorem sum_toList_map {α : Type} (S : Finset α) (f : α → ZMod 2) :
 /-! ### Section 1: Pure Binary XOR Chains over `ZMod 2` -/
 
 /-- A straight-line sequence of `s` pure 2-input XOR gates on `n` binary inputs. -/
-inductive XorChain (n : ℕ) : ℕ → Type
+private inductive XorChain (n : ℕ) : ℕ → Type
   /-- The empty chain with zero gates. -/
   | empty : XorChain n 0
   /-- Append one binary XOR gate combining earlier wires `lhs` and `rhs`. -/
@@ -64,21 +62,18 @@ inductive XorChain (n : ℕ) : ℕ → Type
 namespace XorChain
 
 /-- Linear coefficient vector in `Fin n → ZMod 2` computed at wire `w` of an `XorChain`. -/
-def wireVec : ∀ {n s : ℕ}, XorChain n s → Wire n s → (Fin n → ZMod 2)
+private def wireVec : ∀ {n s : ℕ}, XorChain n s → Wire n s → (Fin n → ZMod 2)
   | _, _, .empty, .input i => Pi.single i 1
   | _, _, .empty, .gate k => k.elim0
   | _, _, .xor prev lhs rhs, w =>
       Wire.lastCases (prev.wireVec lhs + prev.wireVec rhs) prev.wireVec w
-/-- Evaluating an input wire returns the corresponding standard basis vector. -/
-@[simp] theorem wireVec_input {n s : ℕ} (c : XorChain n s) (i : Fin n) :
+private theorem wireVec_input {n s : ℕ} (c : XorChain n s) (i : Fin n) :
     c.wireVec (.input i) = Pi.single i 1 := by
   induction c with | empty => rfl | xor _ _ _ ih => exact ih
-/-- Evaluating the newly appended gate adds the vectors of its two operand wires. -/
-@[simp] theorem wireVec_xor_last {n s : ℕ} (c : XorChain n s) (lhs rhs : Wire n s) :
+private theorem wireVec_xor_last {n s : ℕ} (c : XorChain n s) (lhs rhs : Wire n s) :
     (c.xor lhs rhs).wireVec (.gate (Fin.last s)) = c.wireVec lhs + c.wireVec rhs :=
   wire_lastCases_last _ _
-/-- Evaluating an earlier wire after appending a gate preserves its linear form. -/
-@[simp] theorem wireVec_xor_castSucc {n s : ℕ} (c : XorChain n s) (lhs rhs : Wire n s)
+private theorem wireVec_xor_castSucc {n s : ℕ} (c : XorChain n s) (lhs rhs : Wire n s)
     (w : Wire n s) : (c.xor lhs rhs).wireVec w.castSucc = c.wireVec w :=
   wire_lastCases_castSucc _ _ w
 private def gateArg : ∀ {n s : ℕ}, XorChain n s → Bool → Fin s → Wire n s
@@ -112,8 +107,7 @@ private theorem wireVec_gate {n s : ℕ} (c : XorChain n s) (k : Fin s) :
         simp only [gateArg, Fin.lastCases_castSucc]
         rw [show Wire.gate k'.castSucc = (Wire.gate k' : Wire n s).castSucc from rfl,
           wireVec_xor_castSucc, wireVec_xor_castSucc, wireVec_xor_castSucc]; exact ih k') k
-/-- An `XorChain` realizes all nonzero rows of a binary matrix `M`. -/
-@[expose] def ComputesRows {n m s : ℕ} (c : XorChain n s)
+private def ComputesRows {n m s : ℕ} (c : XorChain n s)
     (M : Matrix (Fin m) (Fin n) (ZMod 2)) : Prop :=
   ∀ i : Fin m, M i ≠ 0 → ∃ w : Wire n s, c.wireVec w = M i
 private def toProgram : ∀ {n s : ℕ}, XorChain n s → Program (affineSignature (ZMod 2)) n s
@@ -138,278 +132,110 @@ private theorem trace_toProgram {n s : ℕ} (c : XorChain n s) (x : Fin n → ZM
     rw [toProgram, Program.trace_gate_last, wireVec_xor_last]
     simp only [affineInterpretation_apply, Fin.sum_univ_two, Matrix.cons_val_zero,
       Matrix.cons_val_one, one_mul, add_zero, ih, add_dotProduct]
-/-- Compose a second `XorChain` after a first one by wiring each input `j` to `feed j`. -/
-def append {n k s₁ : ℕ} (c₁ : XorChain n s₁) (feed : Fin k → Wire n s₁) :
-    ∀ {s₂ : ℕ}, XorChain k s₂ → XorChain n (s₁ + s₂)
-  | _, .empty => c₁
-  | _, .xor prev lhs rhs =>
-      (c₁.append feed prev).xor (Program.appendedWire feed lhs) (Program.appendedWire feed rhs)
-/-- Linear form computed at any appended wire of `c₁.append feed c₂`. -/
-theorem wireVec_append {n k s₁ s₂ : ℕ} (c₁ : XorChain n s₁) (feed : Fin k → Wire n s₁)
-    (c₂ : XorChain k s₂) (w : Wire k s₂) :
-    (c₁.append feed c₂).wireVec (Program.appendedWire feed w) =
-      ∑ j : Fin k, c₂.wireVec w j • c₁.wireVec (feed j) := by
-  induction c₂ with
-  | empty => cases w with
-    | input j =>
-      simp only [append, Program.appendedWire, show Wire.castAdd 0 (feed j) = feed j by
-        cases feed j <;> rfl, wireVec]
-      rw [Finset.sum_eq_single j (fun _ _ hb => by simp only [Pi.single_eq_of_ne hb, zero_smul])
-        (fun h => absurd (Finset.mem_univ j) h), Pi.single_eq_same, one_smul]
-    | gate g => exact g.elim0
-  | @xor s₂ prev lhs rhs ih =>
-    refine Wire.lastCases ?_ (fun w' => ?_) w
-    · rw [show Program.appendedWire feed (.gate (Fin.last s₂) : Wire k (s₂ + 1)) =
-            .gate (Fin.last (s₁ + s₂)) by
-          simp only [Program.appendedWire, Wire.gate.injEq, Fin.ext_iff, Fin.val_natAdd,
-            Fin.val_last], append, wireVec_xor_last, ih lhs, ih rhs, ← Finset.sum_add_distrib]
-      exact Finset.sum_congr rfl fun j _ => by rw [wireVec_xor_last, Pi.add_apply, add_smul]
-    · rw [show Program.appendedWire feed (w'.castSucc : Wire k (s₂ + 1)) =
-            (Program.appendedWire feed w').castSucc by
-          cases w' with
-          | input i => simp only [Wire.castSucc, Program.appendedWire]; cases feed i <;> rfl
-          | gate g => simp only [Wire.castSucc, Program.appendedWire, Wire.gate.injEq, Fin.ext_iff,
-              Fin.val_castSucc, Fin.val_natAdd],
-        append, wireVec_xor_castSucc, wireVec_xor_castSucc]; exact ih w'
-
-private def NovelProj {n s : ℕ} (iStar : Fin (n + 1)) (c : XorChain (n + 1) s) (k : Fin s) : Prop :=
-  let π := fun v : Fin (n + 1) → ZMod 2 => fun j : Fin n => v (iStar.succAbove j)
-  let vk := π (c.wireVec (.gate k))
-  vk ≠ 0 ∧ (∀ j : Fin n, vk ≠ Pi.single j 1) ∧ ∀ k' : Fin s, k' < k → vk ≠ π (c.wireVec (.gate k'))
-
-private theorem exists_project_coord_empty {n : ℕ} (iStar : Fin (n + 1)) :
-    let π := fun v : Fin (n + 1) → ZMod 2 => fun j : Fin n => v (iStar.succAbove j)
-    ∃ rep : Wire (n + 1) 0 → Option (Wire n 0),
-      (∀ w, rep w = none ↔ π ((XorChain.empty : XorChain (n + 1) 0).wireVec w) = 0) ∧
-      (∀ w u, rep w = some u → (XorChain.empty : XorChain n 0).wireVec u =
-        π ((XorChain.empty : XorChain (n + 1) 0).wireVec w)) := by
-  classical
-  intro π
-  let rep : Wire (n + 1) 0 → Option (Wire n 0)
-    | .input i => if h : i = iStar then none else
-        some (.input (Classical.choose (Fin.exists_succAbove_eq h)))
-    | .gate k => k.elim0
-  have hπ_in (i) (h : i ≠ iStar) :
-      π (Pi.single i 1) = Pi.single (Classical.choose (Fin.exists_succAbove_eq h)) 1 := by
-    funext j
-    simp only [π, Pi.single_apply]
-    have hj₀ := Classical.choose_spec (Fin.exists_succAbove_eq h)
-    simp only [show (iStar.succAbove j = i ↔ j = Classical.choose (Fin.exists_succAbove_eq h))
-      from ⟨fun h' => Fin.succAbove_right_inj.mp (h'.trans hj₀.symm), fun h' => h' ▸ hj₀⟩]
-  refine ⟨rep, ?_, ?_⟩
-  · intro w
-    cases w with
-    | gate k => exact k.elim0
-    | input i =>
-      dsimp only [rep]
-      rw [wireVec_input]
-      by_cases h : i = iStar
-      · subst h
-        simp only [↓reduceDIte, true_iff]
-        exact funext fun j => Pi.single_eq_of_ne (Fin.succAbove_ne i j) 1
-      · simp only [h, ↓reduceDIte, reduceCtorEq, false_iff, hπ_in i h]
-        intro h0
-        have h1 := congrFun h0 (Classical.choose (Fin.exists_succAbove_eq h))
-        simp only [Pi.single_eq_same, Pi.zero_apply, one_ne_zero] at h1
-  · intro w u hu
-    cases w with
-    | gate k => exact k.elim0
-    | input i =>
-      dsimp only [rep] at hu
-      by_cases h : i = iStar
-      · simp only [h, ↓reduceDIte, reduceCtorEq] at hu
-      · simp only [h, ↓reduceDIte, Option.some.injEq] at hu
-        subst hu
-        rw [wireVec_input, wireVec_input, hπ_in i h]
-
-private theorem novelProj_image_subset_xor {n g : ℕ} (iStar : Fin (n + 1))
-    (prev : XorChain (n + 1) g) (lhs rhs : Wire (n + 1) g) :
-    letI := Classical.decPred (NovelProj iStar prev)
-    letI := Classical.decPred (NovelProj iStar (prev.xor lhs rhs))
-    (Finset.univ.filter (NovelProj iStar prev)).image Fin.castSucc ⊆
-      Finset.univ.filter (NovelProj iStar (prev.xor lhs rhs)) := by
-  classical
-  intro k hk
-  obtain ⟨j, hj, rfl⟩ := Finset.mem_image.mp hk
-  have ht := (Finset.mem_filter.mp hj).2
-  have hgate : (prev.xor lhs rhs).wireVec (.gate j.castSucc) = prev.wireVec (.gate j) :=
-    wireVec_xor_castSucc prev lhs rhs (.gate j)
-  refine Finset.mem_filter.mpr ⟨Finset.mem_univ _, hgate ▸ ht.1, hgate ▸ ht.2.1, fun k' hk' => ?_⟩
-  refine Fin.lastCases (fun h => absurd h (not_lt_of_ge (Fin.le_last _))) (fun j' h => ?_) k' hk'
-  rw [hgate, show Wire.gate j'.castSucc = (Wire.gate j' : Wire (n + 1) g).castSucc from rfl,
-    wireVec_xor_castSucc]
-  exact ht.2.2 j' (Fin.castSucc_lt_castSucc_iff.mp h)
-
-/-- **Coordinate projection with deduplication:** dropping coordinate `iStar` from an
-`XorChain (n + 1) s` yields an `XorChain n s'` computing every nonzero projected wire vector,
-with `s'` bounded by the count of gates producing a genuinely new nonzero non-unit projection. -/
-theorem exists_project_coord {n s : ℕ} (c : XorChain (n + 1) s) (iStar : Fin (n + 1)) :
-    ∃ (s' : ℕ) (c' : XorChain n s'),
-      s' ≤ (Finset.univ.filter fun k : Fin s =>
-        let π := fun v : Fin (n + 1) → ZMod 2 => fun j : Fin n => v (iStar.succAbove j)
-        let vk := π (c.wireVec (.gate k))
-        vk ≠ 0 ∧ (∀ j : Fin n, vk ≠ Pi.single j 1) ∧
-          ∀ k' : Fin s, k' < k → vk ≠ π (c.wireVec (.gate k'))).card ∧
-      ∀ w : Wire (n + 1) s,
-        let π := fun v : Fin (n + 1) → ZMod 2 => fun j : Fin n => v (iStar.succAbove j)
-        π (c.wireVec w) ≠ 0 → ∃ u : Wire n s', c'.wireVec u = π (c.wireVec w) := by
-  classical
-  let π (v : Fin (n + 1) → ZMod 2) : Fin n → ZMod 2 := fun j => v (iStar.succAbove j)
-  suffices h : ∃ (s' : ℕ) (c' : XorChain n s') (rep : Wire (n + 1) s → Option (Wire n s')),
-      s' ≤ (Finset.univ.filter (NovelProj iStar c)).card ∧
-      (∀ w, rep w = none ↔ π (c.wireVec w) = 0) ∧
-      (∀ w u, rep w = some u → c'.wireVec u = π (c.wireVec w)) by
-    obtain ⟨s', c', rep, hs', hnone, hsome⟩ := h
-    refine ⟨s', c', hs'.trans_eq (congrArg Finset.card (by
-      ext k
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and, NovelProj])), fun w hw => ?_⟩
-    cases hr : rep w with
-    | none => exact absurd ((hnone w).mp hr) hw
-    | some u => exact ⟨u, hsome w u hr⟩
-  induction c with
-  | empty =>
-    obtain ⟨rep, hnone, hsome⟩ := exists_project_coord_empty iStar
-    exact ⟨0, .empty, rep, Nat.zero_le _, hnone, hsome⟩
-  | @xor g prev lhs rhs ih =>
-    obtain ⟨s', c', rep, hs', hnone, hsome⟩ := ih
-    let v := π ((prev.xor lhs rhs).wireVec (.gate (Fin.last g)))
-    have hv_sum : v = π (prev.wireVec lhs) + π (prev.wireVec rhs) :=
-      funext fun _ => by simp only [v, π, wireVec_xor_last, Pi.add_apply]
-    let prevSet := Finset.univ.filter (NovelProj iStar prev)
-    let curSet := Finset.univ.filter (NovelProj iStar (prev.xor lhs rhs))
-    have hsub : prevSet.image Fin.castSucc ⊆ curSet :=
-      novelProj_image_subset_xor iStar prev lhs rhs
-    by_cases hreuse : ∃ opt : Option (Wire n s'),
-        (opt = none ↔ v = 0) ∧ ∀ u, opt = some u → c'.wireVec u = v
-    · obtain ⟨opt, ho1, ho2⟩ := hreuse
-      exact ⟨s', c', Wire.lastCases opt rep,
-        hs'.trans ((Finset.card_image_of_injective _ (Fin.castSucc_injective g)).symm.trans_le
-          (Finset.card_le_card hsub)),
-        fun w => Wire.lastCases (by simp only [wire_lastCases_last]; exact ho1) (fun w' => by
-          simp only [wire_lastCases_castSucc, wireVec_xor_castSucc]
-          exact hnone w') w,
-        fun w u hu => Wire.lastCases (fun h => ho2 u (by simpa only [wire_lastCases_last] using h))
-          (fun w' h => by
-            simp only [wire_lastCases_castSucc] at h
-            rw [wireVec_xor_castSucc]
-            exact hsome w' u h) w hu⟩
-    · have hv0 : v ≠ 0 := fun h => hreuse ⟨none, iff_of_true rfl h, fun _ h' => by cases h'⟩
-      have hex (u : Wire n s') : c'.wireVec u ≠ v := fun hu => hreuse ⟨some u,
-        iff_of_false (by simp only [reduceCtorEq, not_false_eq_true]) hv0,
-        fun _ h => Option.some.inj h ▸ hu⟩
-      have hnot_rep (u : Wire (n + 1) g) (h : v = π (prev.wireVec u)) : False := by
-        cases hr : rep u with
-        | none => exact hv0 (h.trans ((hnone u).mp hr))
-        | some w => exact hex w ((hsome u w hr).trans h.symm)
-      cases hl : rep lhs with
-      | none => exact absurd (by rw [hv_sum, (hnone lhs).mp hl, zero_add]) (hnot_rep rhs)
-      | some u₀ =>
-        cases hr : rep rhs with
-        | none => exact absurd (by rw [hv_sum, (hnone rhs).mp hr, add_zero]) (hnot_rep lhs)
-        | some u₁ =>
-          have hcard : prevSet.card + 1 ≤ curSet.card := by
-            have h1 := Finset.card_le_card (Finset.insert_subset (Finset.mem_filter.mpr
-              ⟨mem_univ _, hv0, fun j h => hex (.input j) ((wireVec_input c' j).trans h.symm),
-                fun k' hk' => Fin.lastCases (fun h => absurd h (lt_irrefl _)) (fun j _ h =>
-                  hnot_rep (.gate j) (h.trans (congrArg π
-                    (wireVec_xor_castSucc prev lhs rhs (.gate j))))) k' hk'⟩) hsub)
-            rw [Finset.card_insert_of_notMem (fun hm => by
-                obtain ⟨_, _, hEq⟩ := Finset.mem_image.mp hm
-                exact Fin.castSucc_ne_last _ hEq),
-              Finset.card_image_of_injective _ (Fin.castSucc_injective g)] at h1
-            exact h1
-          exact ⟨s' + 1, c'.xor u₀ u₁,
-            Wire.lastCases (some (.gate (Fin.last s'))) (fun w' => (rep w').map Wire.castSucc),
-            (Nat.add_le_add_right hs' 1).trans hcard,
-            fun w => Wire.lastCases
-              (by simp only [wire_lastCases_last, reduceCtorEq, false_iff]; exact hv0)
-              (fun w' => by
-                simp only [wire_lastCases_castSucc, wireVec_xor_castSucc, Option.map_eq_none_iff]
-                exact hnone w') w,
-            fun w u hu => Wire.lastCases (fun h => by
-                simp only [wire_lastCases_last, Option.some.injEq] at h
-                subst h
-                rw [wireVec_xor_last, hsome lhs u₀ hl, hsome rhs u₁ hr]
-                exact hv_sum.symm)
-              (fun w' h => by
-                simp only [wire_lastCases_castSucc, Option.map_eq_some_iff] at h
-                obtain ⟨u', hu', rfl⟩ := h
-                rw [wireVec_xor_castSucc, wireVec_xor_castSucc]
-                exact hsome w' u' hu') w hu⟩
 
 end XorChain
 
 /-! ### Section 2: Complexity Measures and Exact Affine-to-Pure-XOR Equivalence -/
 
-/-- Minimum length of a pure 2-input XOR chain realizing all nonzero rows of `M`. -/
-noncomputable def xorChainComplexity {m n : ℕ} (M : Matrix (Fin m) (Fin n) (ZMod 2)) : ℕ :=
+private noncomputable def xorChainComplexity {m n : ℕ} (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
+    ℕ :=
   sInf {s : ℕ | ∃ c : XorChain n s, c.ComputesRows M}
+
+private theorem xorChainComplexity_le_of_computesRows {m n s : ℕ}
+    {M : Matrix (Fin m) (Fin n) (ZMod 2)} {c : XorChain n s} (hc : c.ComputesRows M) :
+    xorChainComplexity M ≤ s :=
+  Nat.sInf_le ⟨c, hc⟩
+
 open scoped Classical in
 /-- Additive zero-row gate penalty: `1` if `M` has an all-zero row, `0` otherwise. -/
-noncomputable def zeroRowPenalty {m n : ℕ} (M : Matrix (Fin m) (Fin n) (ZMod 2)) : ℕ :=
-  if ∃ i : Fin m, M i = 0 then 1 else 0
+noncomputable def zeroRowPenalty {O I : Type*} (M : Matrix O I (ZMod 2)) : ℕ :=
+  if ∃ i : O, M i = 0 then 1 else 0
 
 open scoped Classical in
 /-- Number of nonzero rows of `M`. -/
-@[expose] noncomputable def nonzeroRowCount {m n : ℕ}
-    (M : Matrix (Fin m) (Fin n) (ZMod 2)) : ℕ :=
-  (Finset.univ.filter fun i : Fin m => M i ≠ 0).card
+@[expose] noncomputable def nonzeroRowCount {O I : Type*} [Fintype O]
+    (M : Matrix O I (ZMod 2)) : ℕ :=
+  (Finset.univ.filter fun i : O => M i ≠ 0).card
 
 open scoped Classical in
 /-- Number of nonzero columns of `M`. -/
-@[expose] noncomputable def nonzeroColCount {m n : ℕ}
-    (M : Matrix (Fin m) (Fin n) (ZMod 2)) : ℕ :=
-  (Finset.univ.filter fun j : Fin n => (fun i : Fin m => M i j) ≠ 0).card
-/-- Upper bound on `xorChainComplexity` from any witness `XorChain`. -/
-theorem xorChainComplexity_le_of_computesRows {m n s : ℕ} {M : Matrix (Fin m) (Fin n) (ZMod 2)}
-    {c : XorChain n s} (hc : c.ComputesRows M) : xorChainComplexity M ≤ s := Nat.sInf_le ⟨c, hc⟩
-/-- A matrix whose rows are all nonzero has `nonzeroRowCount M = m`. -/
-theorem nonzeroRowCount_eq_of_forall_ne_zero {m n : ℕ} {M : Matrix (Fin m) (Fin n) (ZMod 2)}
-    (h : ∀ i : Fin m, M i ≠ 0) : nonzeroRowCount M = m := by
-  classical simp only [nonzeroRowCount, Finset.filter_true_of_mem fun i _ => h i, Finset.card_univ,
-    Fintype.card_fin]
-/-- A matrix whose columns are all nonzero has `nonzeroColCount M = n`. -/
-theorem nonzeroColCount_eq_of_forall_ne_zero {m n : ℕ} {M : Matrix (Fin m) (Fin n) (ZMod 2)}
-    (h : ∀ j : Fin n, (fun i : Fin m => M i j) ≠ 0) : nonzeroColCount M = n := by
-  classical simp only [nonzeroColCount, Finset.filter_true_of_mem fun j _ => h j, Finset.card_univ,
-    Fintype.card_fin]
+@[expose] noncomputable def nonzeroColCount {O I : Type*} [Fintype I]
+    (M : Matrix O I (ZMod 2)) : ℕ :=
+  (Finset.univ.filter fun j : I => (fun i : O => M i j) ≠ 0).card
+
+/-- A matrix whose rows are all nonzero has `nonzeroRowCount M = Fintype.card O`. -/
+theorem nonzeroRowCount_eq_of_forall_ne_zero {O I : Type*} [Fintype O]
+    {M : Matrix O I (ZMod 2)} (h : ∀ i : O, M i ≠ 0) :
+    nonzeroRowCount M = Fintype.card O := by
+  classical
+  simp only [nonzeroRowCount, Finset.filter_true_of_mem fun i _ => h i, Finset.card_univ]
+
+/-- A matrix whose columns are all nonzero has `nonzeroColCount M = Fintype.card I`. -/
+theorem nonzeroColCount_eq_of_forall_ne_zero {O I : Type*} [Fintype I]
+    {M : Matrix O I (ZMod 2)} (h : ∀ j : I, (fun i : O => M i j) ≠ 0) :
+    nonzeroColCount M = Fintype.card I := by
+  classical
+  simp only [nonzeroColCount, Finset.filter_true_of_mem fun j _ => h j, Finset.card_univ]
+
 /-- Transposing a matrix exchanges nonzero rows and nonzero columns. -/
-@[simp] theorem nonzeroRowCount_transpose {m n : ℕ} (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
-    nonzeroRowCount Mᵀ = nonzeroColCount M := by
+@[simp] theorem nonzeroRowCount_transpose {O I : Type*} [Fintype I]
+    (M : Matrix O I (ZMod 2)) : nonzeroRowCount Mᵀ = nonzeroColCount M := by
   classical exact congrArg Finset.card (Finset.filter_congr fun _ _ => Iff.rfl)
+
 /-- Transposing a matrix exchanges nonzero columns and nonzero rows. -/
-@[simp] theorem nonzeroColCount_transpose {m n : ℕ} (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
-    nonzeroColCount Mᵀ = nonzeroRowCount M := by
+@[simp] theorem nonzeroColCount_transpose {O I : Type*} [Fintype O]
+    (M : Matrix O I (ZMod 2)) : nonzeroColCount Mᵀ = nonzeroRowCount M := by
   rw [← nonzeroRowCount_transpose, Matrix.transpose_transpose]
+
 /-- The zero matrix has zero nonzero rows. -/
-@[simp] theorem nonzeroRowCount_zero {m n : ℕ} :
-    nonzeroRowCount (0 : Matrix (Fin m) (Fin n) (ZMod 2)) = 0 := by
+@[simp] theorem nonzeroRowCount_zero {O I : Type*} [Fintype O] :
+    nonzeroRowCount (0 : Matrix O I (ZMod 2)) = 0 := by
   classical
   exact Finset.card_eq_zero.mpr (Finset.filter_eq_empty_iff.mpr fun _ _ => not_not.mpr rfl)
+
 /-- The zero matrix has zero nonzero columns. -/
-@[simp] theorem nonzeroColCount_zero {m n : ℕ} :
-    nonzeroColCount (0 : Matrix (Fin m) (Fin n) (ZMod 2)) = 0 := by
+@[simp] theorem nonzeroColCount_zero {O I : Type*} [Fintype I] :
+    nonzeroColCount (0 : Matrix O I (ZMod 2)) = 0 := by
   rw [← nonzeroRowCount_transpose, Matrix.transpose_zero, nonzeroRowCount_zero]
-/-- The number of nonzero rows of an `m × n` matrix is at most `m`. -/
-theorem nonzeroRowCount_le {m n : ℕ} (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
-    nonzeroRowCount M ≤ m := by
+
+/-- The number of nonzero rows of `M` is at most `Fintype.card O`. -/
+theorem nonzeroRowCount_le {O I : Type*} [Fintype O] (M : Matrix O I (ZMod 2)) :
+    nonzeroRowCount M ≤ Fintype.card O := by
   classical
-  simpa only [nonzeroRowCount, Finset.card_univ, Fintype.card_fin] using
-    Finset.card_filter_le (s := (Finset.univ : Finset (Fin m))) (p := fun i => M i ≠ 0)
-/-- The number of nonzero columns of an `m × n` matrix is at most `n`. -/
-theorem nonzeroColCount_le {m n : ℕ} (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
-    nonzeroColCount M ≤ n := by
+  simpa only [nonzeroRowCount, Finset.card_univ] using
+    Finset.card_filter_le (s := (Finset.univ : Finset O)) (p := fun i => M i ≠ 0)
+
+/-- The number of nonzero columns of `M` is at most `Fintype.card I`. -/
+theorem nonzeroColCount_le {O I : Type*} [Fintype I] (M : Matrix O I (ZMod 2)) :
+    nonzeroColCount M ≤ Fintype.card I := by
   rw [← nonzeroRowCount_transpose]
   exact nonzeroRowCount_le Mᵀ
+
 /-- A matrix with no zero rows has `zeroRowPenalty = 0`. -/
-theorem zeroRowPenalty_eq_zero {m n : ℕ} {M : Matrix (Fin m) (Fin n) (ZMod 2)}
-    (h : ∀ i : Fin m, M i ≠ 0) : zeroRowPenalty M = 0 := by
-  classical simp only [zeroRowPenalty, show ¬ ∃ i : Fin m, M i = 0 from fun ⟨i, hi⟩ => h i hi,
-    ↓reduceIte]
+theorem zeroRowPenalty_eq_zero {O I : Type*} {M : Matrix O I (ZMod 2)}
+    (h : ∀ i : O, M i ≠ 0) : zeroRowPenalty M = 0 := by
+  classical
+  simp only [zeroRowPenalty, show ¬ ∃ i : O, M i = 0 from fun ⟨i, hi⟩ => h i hi, ↓reduceIte]
+
 /-- A matrix with at least one zero row has `zeroRowPenalty = 1`. -/
-theorem zeroRowPenalty_eq_one {m n : ℕ} {M : Matrix (Fin m) (Fin n) (ZMod 2)}
-    (h : ∃ i : Fin m, M i = 0) : zeroRowPenalty M = 1 := by
+theorem zeroRowPenalty_eq_one {O I : Type*} {M : Matrix O I (ZMod 2)}
+    (h : ∃ i : O, M i = 0) : zeroRowPenalty M = 1 := by
   classical simp only [zeroRowPenalty, h, ↓reduceIte]
+
+private theorem nonzeroRowCount_reindex {O I O' I' : Type*} [Fintype O] [Fintype O']
+    (M : Matrix O I (ZMod 2)) (eO : O ≃ O') (eI : I ≃ I') :
+    nonzeroRowCount (Matrix.reindex eO eI M) = nonzeroRowCount M := by
+  classical
+  refine Finset.card_bij (fun i _ => eO.symm i) (fun i hi => ?_)
+    (fun _ _ _ _ h => eO.symm.injective h) (fun i hi => ⟨eO i, ?_, eO.symm_apply_apply i⟩)
+  · simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hi ⊢
+    exact fun h0 => hi (funext fun j => by
+      simpa only [Matrix.reindex_apply, Matrix.submatrix_apply, Pi.zero_apply] using
+        congrFun h0 (eI.symm j))
+  · simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hi ⊢
+    exact fun h0 => hi (funext fun j => by
+      simpa only [Matrix.reindex_apply, Matrix.submatrix_apply, Equiv.symm_apply_apply,
+        Pi.zero_apply] using congrFun h0 (eI j))
 
 private def affineWireVec {n g : ℕ} (p : Program (affineSignature (ZMod 2)) n g)
     (w : Wire n g) : Fin n → ZMod 2 :=
@@ -607,74 +433,22 @@ private theorem computesRows_of_rep {m n s : ℕ} {M : Matrix (Fin m) (Fin n) (Z
   | none => exact absurd (hrow.symm.trans ((hnone (c.outputs i)).mp hrep)) hi
   | some u => exact ⟨u, (hsome (c.outputs i) u hrep).trans hrow⟩
 
-/-- Every matrix admits an optimal `XorChain` of exact length `xorChainComplexity M`. -/
-theorem exists_xorChain_eq_xorChainComplexity {m n : ℕ} (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
+private theorem exists_xorChain_eq_xorChainComplexity {m n : ℕ}
+    (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
     ∃ c : XorChain n (xorChainComplexity M), c.ComputesRows M := by
-  classical
-  have hprog : ∀ I : Finset (Fin m),
-      ∃ (g : ℕ) (p : Program (affineSignature (ZMod 2)) n g) (z : Wire n g),
-        p.FanInAtMost 2 ∧ (∀ x, p.trace (affineInterpretation (ZMod 2)) x z = 0) ∧
-        ∀ i ∈ I, ∃ w, ∀ x, p.trace (affineInterpretation (ZMod 2)) x w = (M *ᵥ x) i := by
-    intro I; induction I using Finset.induction_on with
-    | empty =>
-      let zl : Line (affineSignature (ZMod 2)) n 0 := ⟨⟨0, Fin.elim0, 0⟩, Fin.elim0⟩
-      exact ⟨1, Program.empty.gate zl, .gate (Fin.last 0), ⟨trivial, Nat.zero_le 2⟩,
-        fun _ => by simp only [Program.trace_gate_last, zl, affineInterpretation,
-          Fin.sum_univ_zero, add_zero], fun _ h => absurd h (Finset.notMem_empty _)⟩
-    | @insert i I _ ih =>
-      obtain ⟨g, p, z, hfan, hz, hrows⟩ := ih
-      let S := Finset.univ.filter fun j : Fin n => M i j ≠ 0
-      obtain ⟨d, p', out, hfan', _, hpres', hout'⟩ :=
-        exists_foldAdd_program p hfan z hz (S.toList.map Wire.input)
-      refine ⟨g + d, p', z.castAdd d, hfan', fun x => (hpres' x z).trans (hz x), fun j hj => ?_⟩
-      rcases Finset.mem_insert.mp hj with rfl | hjI
-      · exact ⟨out, fun x => by
-          rw [hout', List.map_map, show S.toList.map (p.trace (affineInterpretation (ZMod 2)) x ∘
-              Wire.input) = S.toList.map x from List.map_congr_left fun a _ =>
-              Program.trace_input p _ x a, sum_toList_map, Matrix.mulVec, dotProduct,
-            Finset.sum_filter]
-          exact Finset.sum_congr rfl fun a _ => by rcases ZMod.eq_zero_or_one (M j a) with h | h <;>
-            simp only [h, ne_eq, not_true_eq_false, one_ne_zero, not_false_eq_true, ↓reduceIte,
-              zero_mul, one_mul]⟩
-      · obtain ⟨w, hw⟩ := hrows j hjI; exact ⟨w.castAdd d, fun x => (hpres' x w).trans (hw x)⟩
-  obtain ⟨_, p, _, hfan, _, hrows⟩ := hprog Finset.univ
-  let circ : Circuit (affineSignature (ZMod 2)) n m :=
-    ⟨p, fun i => Classical.choose (hrows i (Finset.mem_univ i))⟩
-  obtain ⟨s, ch, _, _, _, hnone, hsome⟩ := exists_xorChain_of_affineProgram circ.program hfan
-  exact Nat.sInf_mem (⟨s, ch, computesRows_of_rep (c := circ) (M := M) (fun x => funext fun i =>
-    Classical.choose_spec (hrows i (Finset.mem_univ i)) x) hnone hsome⟩ :
+  obtain ⟨c, hfan, hcomp, _⟩ := (linearComplexity_le_iff M (linearComplexity M)).mp le_rfl
+  obtain ⟨s, ch, _, _, _, hnone, hsome⟩ := exists_xorChain_of_affineProgram c.program hfan
+  exact Nat.sInf_mem (⟨s, ch, computesRows_of_rep hcomp hnone hsome⟩ :
     ({s : ℕ | ∃ c : XorChain n s, c.ComputesRows M}).Nonempty)
-/-- **Affine-to-pure-XOR lower bound (multiary size):** `xorChainComplexity M ≤ c.multiarySize`. -/
-theorem xorChainComplexity_le_multiarySize {m n : ℕ} {M : Matrix (Fin m) (Fin n) (ZMod 2)}
+
+private theorem xorChainComplexity_le_multiarySize {m n : ℕ} {M : Matrix (Fin m) (Fin n) (ZMod 2)}
     {c : Circuit (affineSignature (ZMod 2)) n m} (hfan : c.FanInAtMost 2)
     (hcomp : c.Computes (affineInterpretation (ZMod 2)) fun x => M *ᵥ x) :
     xorChainComplexity M ≤ c.multiarySize := by
   obtain ⟨_, _, _, hmult, _, hnone, hsome⟩ := exists_xorChain_of_affineProgram c.program hfan
   exact (xorChainComplexity_le_of_computesRows (computesRows_of_rep hcomp hnone hsome)).trans hmult
-/-- **Affine-to-pure-XOR lower bound (total size):**
-`xorChainComplexity M + zeroRowPenalty M ≤ c.size`. -/
-theorem xorChainComplexity_add_zeroRowPenalty_le_size {m n : ℕ}
-    {M : Matrix (Fin m) (Fin n) (ZMod 2)} {c : Circuit (affineSignature (ZMod 2)) n m}
-    (hfan : c.FanInAtMost 2)
-    (hcomp : c.Computes (affineInterpretation (ZMod 2)) fun x => M *ᵥ x) :
-    xorChainComplexity M + zeroRowPenalty M ≤ c.size := by
-  classical
-  obtain ⟨s, _, _, _, hsize, hnone, hsome⟩ := exists_xorChain_of_affineProgram c.program hfan
-  have hle := xorChainComplexity_le_of_computesRows (computesRows_of_rep hcomp hnone hsome)
-  by_cases hz : ∃ i : Fin m, M i = 0
-  · obtain ⟨i, hi⟩ := hz; have hpen := zeroRowPenalty_eq_one ⟨i, hi⟩
-    have hgate : ∃ k : Fin c.size, affineWireVec c.program (.gate k) = 0 := by
-      have hrow := affineWireVec_outputs_eq hcomp i; cases hout : c.outputs i with
-      | input j =>
-        have h := congrFun ((hout ▸ hrow).trans hi) j
-        simp only [affineWireVec_input, Pi.single_eq_same, Pi.zero_apply, one_ne_zero] at h
-      | gate k => exact ⟨k, (hout ▸ hrow).trans hi⟩
-    simp only [hgate, ↓reduceIte] at hsize; omega
-  · rw [zeroRowPenalty_eq_zero fun i hi => hz ⟨i, hi⟩]; omega
-/-- **Matching optimal affine circuit construction:** every binary matrix `M` is computed by a
-fan-in-2 affine circuit with `multiarySize = xorChainComplexity M` and
-`size = xorChainComplexity M + zeroRowPenalty M`. -/
-theorem exists_affineCircuit_eq_xorChainComplexity {m n : ℕ}
+
+private theorem exists_affineCircuit_eq_xorChainComplexity {m n : ℕ}
     (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
     ∃ c : Circuit (affineSignature (ZMod 2)) n m,
       c.FanInAtMost 2 ∧ c.Computes (affineInterpretation (ZMod 2)) (fun x => M *ᵥ x) ∧
@@ -701,60 +475,52 @@ theorem exists_affineCircuit_eq_xorChainComplexity {m n : ℕ}
       ch.toProgram_multiaryGates_card,
       by simp only [zeroRowPenalty_eq_zero (fun i h0 => hz ⟨i, h0⟩), add_zero]⟩
 
-/-! ### Section 3: Invariance, Composition, and Exact Transposition Duality -/
-private def XorChain.mapInputWire {n₁ n₂ s : ℕ} (e : Fin n₁ ≃ Fin n₂) : Wire n₁ s → Wire n₂ s
-  | .input i => .input (e i) | .gate k => .gate k
-private def XorChain.mapInputs {n₁ n₂ : ℕ} (e : Fin n₁ ≃ Fin n₂) :
-    ∀ {s : ℕ}, XorChain n₁ s → XorChain n₂ s
-  | _, .empty => .empty
-  | _, .xor prev lhs rhs => (prev.mapInputs e).xor (mapInputWire e lhs) (mapInputWire e rhs)
-private theorem XorChain.wireVec_mapInputs {n₁ n₂ s : ℕ} (e : Fin n₁ ≃ Fin n₂)
-    (c : XorChain n₁ s) (w : Wire n₁ s) (j : Fin n₂) :
-    (c.mapInputs e).wireVec (XorChain.mapInputWire e w) j = c.wireVec w (e.symm j) := by
-  induction c with
-  | empty => cases w with
-    | input i => simp only [mapInputs, mapInputWire, wireVec, Pi.single_apply,
-        show (j = e i ↔ e.symm j = i) from ⟨fun h => by rw [h, Equiv.symm_apply_apply],
-          fun h => by rw [← h, Equiv.apply_symm_apply]⟩]
-    | gate k => exact k.elim0
-  | xor prev lhs rhs ih =>
-    refine Wire.lastCases (by rw [mapInputs, mapInputWire, wireVec_xor_last, wireVec_xor_last,
-        Pi.add_apply, Pi.add_apply, ih lhs, ih rhs])
-      (fun w' => by rw [show mapInputWire e w'.castSucc = (mapInputWire e w').castSucc by
-        cases w' <;> rfl, mapInputs, wireVec_xor_castSucc, wireVec_xor_castSucc]; exact ih w') w
-/-- Row and column permutations preserve `xorChainComplexity`. -/
-theorem xorChainComplexity_reindex {m₁ m₂ n₁ n₂ : ℕ}
-    (M : Matrix (Fin m₁) (Fin n₁) (ZMod 2)) (eRow : Fin m₁ ≃ Fin m₂) (eCol : Fin n₁ ≃ Fin n₂) :
-    xorChainComplexity (Matrix.reindex eRow eCol M) = xorChainComplexity M := by
-  have hle {a₁ a₂ b₁ b₂ : ℕ} (A : Matrix (Fin a₁) (Fin b₁) (ZMod 2)) (r : Fin a₁ ≃ Fin a₂)
-      (q : Fin b₁ ≃ Fin b₂) : xorChainComplexity (Matrix.reindex r q A) ≤ xorChainComplexity A := by
-    obtain ⟨ch, hch⟩ := exists_xorChain_eq_xorChainComplexity A
-    refine xorChainComplexity_le_of_computesRows (c := ch.mapInputs q) fun i₂ hi₂ => ?_
-    obtain ⟨w, hw⟩ := hch (r.symm i₂) fun h0 => hi₂ (funext fun j₂ => by
-      simpa only [Matrix.reindex_apply, Matrix.submatrix_apply, Pi.zero_apply] using
-        congrFun h0 (q.symm j₂))
-    exact ⟨XorChain.mapInputWire q w, funext fun j₂ => by rw [XorChain.wireVec_mapInputs, hw]; rfl⟩
-  refine le_antisymm (hle M eRow eCol) ?_
-  have hback := hle (Matrix.reindex eRow eCol M) eRow.symm eCol.symm
-  rwa [show Matrix.reindex eRow.symm eCol.symm (Matrix.reindex eRow eCol M) = M by
-    ext i j; simp only [Matrix.reindex_apply, Matrix.submatrix_apply, Equiv.symm_symm,
-      Equiv.symm_apply_apply]] at hback
-/-- Subadditivity under matrix multiplication when `B` has no zero rows. -/
-theorem xorChainComplexity_mul_le {m k n : ℕ} {A : Matrix (Fin m) (Fin k) (ZMod 2)}
-    {B : Matrix (Fin k) (Fin n) (ZMod 2)} (hB : ∀ j : Fin k, B j ≠ 0) :
-    xorChainComplexity (A * B) ≤ xorChainComplexity A + xorChainComplexity B := by
+private theorem xorChainComplexity_eq_linearComplexity {m n : ℕ}
+    (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
+    xorChainComplexity M = linearComplexity M :=
+  le_antisymm
+    (by
+      obtain ⟨c, hfan, hcomp, hmult⟩ := (linearComplexity_le_iff M (linearComplexity M)).mp le_rfl
+      exact (xorChainComplexity_le_multiarySize hfan hcomp).trans hmult)
+    (by
+      obtain ⟨c, hfan, hcomp, hmult, _⟩ := exists_affineCircuit_eq_xorChainComplexity M
+      exact hmult ▸ linearComplexity_le_multiarySize c hfan hcomp)
+
+/-- **Affine-to-pure-XOR lower bound (total size):**
+`linearComplexity M + zeroRowPenalty M ≤ c.size`. -/
+theorem linearComplexity_add_zeroRowPenalty_le_size {m n : ℕ}
+    {M : Matrix (Fin m) (Fin n) (ZMod 2)} {c : Circuit (affineSignature (ZMod 2)) n m}
+    (hfan : c.FanInAtMost 2)
+    (hcomp : c.Computes (affineInterpretation (ZMod 2)) fun x => M *ᵥ x) :
+    linearComplexity M + zeroRowPenalty M ≤ c.size := by
   classical
-  obtain ⟨chB, hchB⟩ := exists_xorChain_eq_xorChainComplexity B
-  obtain ⟨chA, hchA⟩ := exists_xorChain_eq_xorChainComplexity A
-  let feed : Fin k → Wire n (xorChainComplexity B) := fun j => Classical.choose (hchB j (hB j))
-  refine (xorChainComplexity_le_of_computesRows (c := chB.append feed chA) fun i hi => ?_).trans_eq
-    (Nat.add_comm _ _)
-  obtain ⟨w, hw⟩ := hchA i fun h0 => hi (funext fun j => by
-    simp only [Matrix.mul_apply, Pi.zero_apply]
-    exact Finset.sum_eq_zero fun t _ => by rw [congrFun h0 t, Pi.zero_apply, zero_mul])
-  refine ⟨Program.appendedWire feed w, ?_⟩; rw [XorChain.wireVec_append]; funext j
-  simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, hw, Matrix.mul_apply]
-  exact Finset.sum_congr rfl fun t _ => by rw [Classical.choose_spec (hchB t (hB t))]
+  rw [← xorChainComplexity_eq_linearComplexity]
+  obtain ⟨s, _, _, _, hsize, hnone, hsome⟩ := exists_xorChain_of_affineProgram c.program hfan
+  have hle := xorChainComplexity_le_of_computesRows (computesRows_of_rep hcomp hnone hsome)
+  by_cases hz : ∃ i : Fin m, M i = 0
+  · obtain ⟨i, hi⟩ := hz; have hpen := zeroRowPenalty_eq_one ⟨i, hi⟩
+    have hgate : ∃ k : Fin c.size, affineWireVec c.program (.gate k) = 0 := by
+      have hrow := affineWireVec_outputs_eq hcomp i; cases hout : c.outputs i with
+      | input j =>
+        have h := congrFun ((hout ▸ hrow).trans hi) j
+        simp only [affineWireVec_input, Pi.single_eq_same, Pi.zero_apply, one_ne_zero] at h
+      | gate k => exact ⟨k, (hout ▸ hrow).trans hi⟩
+    simp only [hgate, ↓reduceIte] at hsize; omega
+  · rw [zeroRowPenalty_eq_zero fun i hi => hz ⟨i, hi⟩]; omega
+
+/-- **Matching optimal affine circuit construction:** every binary matrix `M` is computed by a
+fan-in-2 affine circuit with `multiarySize = linearComplexity M` and
+`size = linearComplexity M + zeroRowPenalty M`. -/
+theorem exists_affineCircuit_eq_linearComplexity {m n : ℕ}
+    (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
+    ∃ c : Circuit (affineSignature (ZMod 2)) n m,
+      c.FanInAtMost 2 ∧ c.Computes (affineInterpretation (ZMod 2)) (fun x => M *ᵥ x) ∧
+      c.multiarySize = linearComplexity M ∧ c.size = linearComplexity M + zeroRowPenalty M := by
+  simpa only [xorChainComplexity_eq_linearComplexity] using
+    exists_affineCircuit_eq_xorChainComplexity M
+
+/-! ### Section 3: Exact Transposition Duality -/
+
 private def zeroGateProg : ∀ {n s : ℕ}, XorChain n s → Fin s →
     Program (affineSignature (ZMod 2)) n s
   | _, _, .empty, k => k.elim0
@@ -1095,18 +861,38 @@ private theorem xorChainComplexity_transpose_le {m n : ℕ} (M : Matrix (Fin m) 
         cases hb),
       Finset.card_image_of_injective _ (fun _ _ h => Wire.gate.inj h), Finset.card_univ,
       Fintype.card_fin, Finset.card_image_of_injective _ (fun _ _ h => Wire.input.inj h)]
-    rfl
+    congr 1
+    rw [nonzeroColCount]
+    exact congrArg Finset.card (Finset.filter_congr_decidable ..)
   have hpos_ge : s + nonzeroColCount M ≤ (Finset.univ.filter fun v : Wire n s => 1 ≤ deg v).card :=
     hGI_card.trans_le (Finset.card_le_card (Finset.union_subset hG hI))
   change xorChainComplexity Mᵀ + nonzeroColCount M ≤ s + nonzeroRowCount M
   omega
 
-/-- **Exact transposition duality over `ZMod 2`:** for every `m × n` binary matrix `M`,
-`xorChainComplexity M + nonzeroRowCount M = xorChainComplexity Mᵀ + nonzeroColCount M`. -/
-theorem xorChainComplexity_add_nonzeroRowCount_eq_transpose {m n : ℕ}
-    (M : Matrix (Fin m) (Fin n) (ZMod 2)) :
-    xorChainComplexity M + nonzeroRowCount M = xorChainComplexity Mᵀ + nonzeroColCount M := by
-  have h1 := xorChainComplexity_transpose_le M; have h2 := xorChainComplexity_transpose_le Mᵀ
+/-- **Exact transposition duality over `ZMod 2`:** for every finite binary matrix
+`M : Matrix O I (ZMod 2)`,
+`linearComplexity M + nonzeroRowCount M = linearComplexity Mᵀ + nonzeroColCount M`. -/
+theorem linearComplexity_add_nonzeroRowCount_eq_transpose {O I : Type*} [Fintype O] [Fintype I]
+    (M : Matrix O I (ZMod 2)) :
+    linearComplexity M + nonzeroRowCount M = linearComplexity Mᵀ + nonzeroColCount M := by
+  let eO := Fintype.equivFin O
+  let eI := Fintype.equivFin I
+  let M' : Matrix (Fin (Fintype.card O)) (Fin (Fintype.card I)) (ZMod 2) :=
+    Matrix.reindex eO eI M
+  have h1 := xorChainComplexity_transpose_le M'
+  have h2 := xorChainComplexity_transpose_le M'ᵀ
   rw [Matrix.transpose_transpose, nonzeroRowCount_transpose, nonzeroColCount_transpose] at h2
-  omega
+  have hfin : linearComplexity M' + nonzeroRowCount M' =
+      linearComplexity M'ᵀ + nonzeroColCount M' := by
+    simp only [← xorChainComplexity_eq_linearComplexity]
+    omega
+  have hT : M'ᵀ = Matrix.reindex eI eO Mᵀ := by
+    ext j i
+    rfl
+  rw [← nonzeroRowCount_transpose M', hT] at hfin
+  dsimp only [M'] at hfin
+  rw [linearComplexity_reindex, linearComplexity_reindex, nonzeroRowCount_reindex,
+    nonzeroRowCount_reindex, nonzeroRowCount_transpose] at hfin
+  exact hfin
+
 end Cslib.Circuits.Linear

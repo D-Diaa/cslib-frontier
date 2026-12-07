@@ -1963,7 +1963,7 @@ Cited through [Sergeev](#sergeev2020monotoneshift), pp. 1 and 4, for the real-va
 
 Arkadev Chattopadhyay and Anil Ada.
 "Multiparty Communication Complexity of Disjointness." arXiv:0801.3624 (cs.CC); ECCC Technical Report TR08-002, 2008 (bibliography key `ChattopadhyayAda2008`).
-Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Inspected firsthand on 2026-12-07 UTC against `arXiv:0801.3624` (15 pp., SHA-256 `892c11541b28`): Section 1.1 Theorem 1.1 (p. 2) and Corollary (p. 3, `R^k_ε(DISJ_k) = Ω(n^{1/(k+1)} / (2^{2^k} (k - 1) 2^{k-1}))`).
 Cited by [Disjointness.lean](../CslibFrontier/Computability/Communication/NOF/Disjointness.lean) alongside [leeshraibman2009](#leeshraibman2009) for the unconditional polynomial `Ω_k(N ^ (1 / (k + 1)))` lower bound on multiparty number-on-forehead set disjointness.
 
 <a id="chattopadhyayliao20"></a>
@@ -3040,7 +3040,7 @@ Michael A. Forbes and Venkatesan Guruswami.
 "Dimension Expanders via Rank Condensers."
 *Approximation, Randomization, and Combinatorial Optimization.
 Algorithms and Techniques (APPROX/RANDOM 2015)*, LIPIcs vol. 40, pp. 800–814, Schloss Dagstuhl, 2015 (bibliography key `ForbesGuruswami2015`). https://doi.org/10.4230/LIPIcs.APPROX-RANDOM.2015.800 ; arXiv:1411.7455.
-Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal section or theorem numbers are attributed here.
+Inspected firsthand on 2026-12-07 UTC against `arXiv:1411.7455` (46 pp., SHA-256 `210a98c2c07b`): Section 6.1 Proposition 6.2 (p. 14), Theorem 2.8, and Corollary 6.4 (p. 15, folded Wronskian lossless rank condenser over arbitrary characteristic).
 Cited by [RankCondenser.lean](../CslibFrontier/Computability/Circuit/Arithmetic/HittingSet/RankCondenser.lean) alongside [forbesshpilka2012](#forbesshpilka2012) and [forbesshpilka2013](#forbesshpilka2013) for lossless rank condensers via folded Wronskian matrices across arbitrary characteristics.
 
 <a id="forbesshpilka2012"></a>
@@ -3049,7 +3049,7 @@ Cited by [RankCondenser.lean](../CslibFrontier/Computability/Circuit/Arithmetic/
 Michael A. Forbes and Amir Shpilka.
 "On Identity Testing of Tensors, Low-Rank Recovery and Compressed Sensing."
 *Proceedings of the 44th Annual ACM Symposium on Theory of Computing (STOC 2012)*, pp. 163–172, 2012 (bibliography key `ForbesShpilka2012`). https://doi.org/10.1145/2213977.2213995 ; arXiv:1111.0663.
-Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal section or theorem numbers are attributed here.
+Inspected firsthand on 2026-12-07 UTC against `arXiv:1111.0663` (55 pp., SHA-256 `356409dbbc23`): Section 4 Theorem 4.1 and Lemma 4.2 (pp. 17–18, rank-preserving matrix `(A_α)_{i,j} = (g^i α)^j`).
 Cited by [RankCondenser.lean](../CslibFrontier/Computability/Circuit/Arithmetic/HittingSet/RankCondenser.lean) alongside [forbesshpilka2013](#forbesshpilka2013) and [forbesguruswami2015](#forbesguruswami2015) for the folded-Wronskian polynomial lossless rank condenser construction.
 
 <a id="forbesshpilka2013"></a>
@@ -5192,7 +5192,8 @@ In [SumOfSquares/Knapsack.lean](../CslibFrontier/Logics/Propositional/Algebraic/
 
 Troy Lee and Adi Shraibman.
 "Disjointness is Hard in the Multiparty Number-on-the-Forehead Model."
-*Computational Complexity* 18(2), 309–336, 2009 (bibliography key `LeeShraibman2009`). https://doi.org/10.1007/s00037-009-0276-2 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+*Computational Complexity* 18(2), 309–336, 2009 (bibliography key `LeeShraibman2009`). https://doi.org/10.1007/s00037-009-0276-2 ; arXiv:0712.4279.
+Inspected firsthand on 2026-12-07 UTC against `arXiv:0712.4279` (23 pp., SHA-256 `7421a5e1531e`): Section 5.2 Theorem 23 (p. 18, pattern-tensor approximate cylinder-intersection bound) and Section 6.1 Corollary 24 (pp. 19–20, `R_{1/4}(DISJ_{k,n}) = Ω((n / 2^{2^k})^{1/(k+1)})`).
 Cited by [Disjointness.lean](../CslibFrontier/Computability/Communication/NOF/Disjointness.lean) alongside [chattopadhyayada2008](#chattopadhyayada2008) for the generalized discrepancy and multiparty NOF set disjointness lower bound.
 
 <a id="leeshraibmanspalek2008"></a>

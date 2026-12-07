@@ -713,14 +713,34 @@ unconditional capacity lower bounds and blow-up witness construction remain open
 non-decreasing Kraus tuple with entries bounded by `M` and an explicit caller-supplied small-norm
 blow-up witness `D`, some iterate `j ≤ ggowIterBound n m M` has
 `dsDist (exactIter A j) < 1 / (12 n)`. -/
-theorem exists_exactIter_dsDist_lt_of_blowup {m n d M : ℕ} (hn : 1 ≤ n) (hm : 1 ≤ m)
-    (hd : 1 ≤ d) (hM : 1 ≤ M) (A : Fin m → Matrix (Fin n) (Fin n) ℤ)
+theorem exists_exactIter_dsDist_lt_of_blowup {m n d M : ℕ} (hn : 1 ≤ n)
+    (hd : 1 ≤ d) (A : Fin m → Matrix (Fin n) (Fin n) ℤ)
     (hA : ∀ i r c, |A i r c| ≤ (M : ℤ)) (D : Fin m → Matrix (Fin d) (Fin d) ℕ)
     (hdet_ne : (∑ i : Fin m, (D i).map (Nat.cast : ℕ → ℤ) ⊗ₖ A i).det ≠ 0)
     (hnorm : ∑ i : Fin m, ∑ k : Fin d, ∑ l : Fin d, (D i k l) ^ 2 ≤ n ^ 2 * d)
     (hnd : ¬ IsRankDecreasing (fun i => (A i).map (Int.cast : ℤ → ℝ)) 1) :
     ∃ j ≤ ggowIterBound n m M,
       dsDist (exactIter (fun i => (A i).map (Int.cast : ℤ → ℝ)) j) < 1 / (12 * (n : ℝ)) := by
+  have hm : 1 ≤ m := by
+    by_contra hm0
+    have hm' : m = 0 := by omega
+    subst hm'
+    refine hnd ⟨1, Matrix.PosSemidef.one, ?_⟩
+    have h0 : cpOp (fun i : Fin 0 => (A i).map (Int.cast : ℤ → ℝ)) 1 = 0 := by simp [cpOp]
+    rw [h0, Matrix.rank_zero, Matrix.rank_one, Fintype.card_fin]
+    omega
+  have hM : 1 ≤ M := by
+    by_contra hM0
+    have hM' : M = 0 := by omega
+    subst hM'
+    refine hnd ⟨1, Matrix.PosSemidef.one, ?_⟩
+    have hA0 : ∀ i, (A i).map (Int.cast : ℤ → ℝ) = 0 := fun i => by
+      ext r c
+      have hrc : |A i r c| ≤ 0 := by simpa using hA i r c
+      simp [abs_nonpos_iff.mp hrc]
+    have h0 : cpOp (fun i => (A i).map (Int.cast : ℤ → ℝ)) 1 = 0 := by simp [cpOp, hA0]
+    rw [h0, Matrix.rank_zero, Matrix.rank_one, Fintype.card_fin]
+    omega
   have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
   refine exists_exactIter_dsDist_lt hn hnd ?_ ?_
   · rw [div_le_one (by positivity)]
@@ -735,7 +755,7 @@ bounds and blow-up witness construction remain open on
 hypothesis producing a small-norm blow-up witness for rank non-decreasing inputs, an integer Kraus
 tuple is rank non-decreasing if and only if one of the first `ggowIterBound n m M + 1` iterates has
 `dsDist < 1 / (12 n)`. -/
-theorem exists_exactIter_dsDist_lt_iff_of_blowup {m n M : ℕ} (hn : 1 ≤ n) (hm : 1 ≤ m) (hM : 1 ≤ M)
+theorem exists_exactIter_dsDist_lt_iff_of_blowup {m n M : ℕ} (hn : 1 ≤ n)
     (A : Fin m → Matrix (Fin n) (Fin n) ℤ) (hA : ∀ i r c, |A i r c| ≤ (M : ℤ))
     (hwit : ¬ IsRankDecreasing (fun i => (A i).map (Int.cast : ℤ → ℝ)) 1 →
       ∃ d, 1 ≤ d ∧ ∃ D : Fin m → Matrix (Fin d) (Fin d) ℕ,
@@ -751,7 +771,7 @@ theorem exists_exactIter_dsDist_lt_iff_of_blowup {m n M : ℕ} (hn : 1 ≤ n) (h
     exact one_div_le_one_div_of_le hn0 (by linarith)
   · intro hnd
     obtain ⟨d, hd, D, hdet, hnorm⟩ := hwit hnd
-    exact exists_exactIter_dsDist_lt_of_blowup hn hm hd hM A hA D hdet hnorm hnd
+    exact exists_exactIter_dsDist_lt_of_blowup hn hd A hA D hdet hnorm hnd
 
 /-! ### Maximal rank decrease and the oracle scan -/
 

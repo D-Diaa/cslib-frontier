@@ -134,31 +134,57 @@ theorem PublicCoin.ecomplexityFun_disjointness_eq_intersect (ε : ℝ) (k N : �
       PublicCoin.ecomplexityFun ε (intersect k N) :=
   ViewProtocol.PublicCoin.ecomplexityFun_not view ε (intersect k N)
 
-/-- Universe monotonicity: for `1 ≤ k` and `N₁ ≤ N₂`, `disjointness k N₁` reduces to
+/-- Universe monotonicity: for every `k` and `N₁ ≤ N₂`, `disjointness k N₁` reduces to
 `disjointness k N₂`. -/
 theorem PublicCoin.ecomplexityFun_disjointness_mono (ε : ℝ) {k N₁ N₂ : ℕ}
-    (hk : 1 ≤ k) (hN : N₁ ≤ N₂) :
+    (hN : N₁ ≤ N₂) :
     PublicCoin.ecomplexityFun ε (disjointness k N₁) ≤
       PublicCoin.ecomplexityFun ε (disjointness k N₂) := by
-  let emb : ∀ _ : Fin k, (Fin N₁ → Bool) → (Fin N₂ → Bool) :=
-    fun _ v t => if ht : t.val < N₁ then v ⟨t.val, ht⟩ else false
-  have heq : (fun x : Fin k → Fin N₁ → Bool => disjointness k N₂ (fun i => emb i (x i))) =
-      disjointness k N₁ := by
-    funext x
-    simp only [disjointness, intersect]
-    congr 1
-    apply decide_eq_decide.mpr
-    constructor
-    · rintro ⟨t, ht⟩
-      by_cases hlt : t.val < N₁
-      · exact ⟨⟨t.val, hlt⟩, fun i => by simpa [emb, hlt] using ht i⟩
-      · have h0 := ht ⟨0, by omega⟩
-        simp [emb, hlt] at h0
-    · rintro ⟨t, ht⟩
-      refine ⟨⟨t.val, lt_of_lt_of_le t.isLt hN⟩, fun i => ?_⟩
-      simp [emb, t.isLt, ht i]
-  rw [← heq]
-  exact PublicCoin.ecomplexityFun_comap_le ε (disjointness k N₂) emb
+  rcases Nat.eq_zero_or_pos k with rfl | hk
+  · let f₂ : (Fin 0 → Fin N₂ → Bool) → Bool :=
+      fun x => if N₁ = 0 ∧ N₂ ≠ 0 then !(disjointness 0 N₂ x) else disjointness 0 N₂ x
+    have hf₂ :
+        PublicCoin.ecomplexityFun ε f₂ = PublicCoin.ecomplexityFun ε (disjointness 0 N₂) := by
+      by_cases h : N₁ = 0 ∧ N₂ ≠ 0
+      · simpa only [f₂, ite_eq_left h] using
+          ViewProtocol.PublicCoin.ecomplexityFun_not view ε (disjointness 0 N₂)
+      · simp only [f₂, ite_eq_right h]
+    let emb0 : ∀ _ : Fin 0, (Fin N₁ → Bool) → (Fin N₂ → Bool) := fun i => i.elim0
+    have heq :
+        (fun x : Fin 0 → Fin N₁ → Bool => f₂ (fun i => emb0 i (x i))) = disjointness 0 N₁ := by
+      funext x
+      have hf2eq : (fun i : Fin 0 => emb0 i (x i)) = fun i => i.elim0 := funext fun i => i.elim0
+      rw [hf2eq]
+      by_cases h1 : N₁ = 0
+      · subst h1
+        by_cases h2 : N₂ = 0
+        · subst h2; simp [f₂, disjointness, intersect]
+        · have h2e : ∃ _ : Fin N₂, True := ⟨⟨0, Nat.pos_of_ne_zero h2⟩, trivial⟩
+          simp [f₂, h2, disjointness, intersect, h2e]
+      · have h1e : ∃ _ : Fin N₁, True := ⟨⟨0, Nat.pos_of_ne_zero h1⟩, trivial⟩
+        have h2e : ∃ _ : Fin N₂, True := ⟨⟨0, by omega⟩, trivial⟩
+        simp [f₂, h1, disjointness, intersect, h1e, h2e]
+    rw [← hf₂, ← heq]
+    exact PublicCoin.ecomplexityFun_comap_le ε f₂ emb0
+  · let emb : ∀ _ : Fin k, (Fin N₁ → Bool) → (Fin N₂ → Bool) :=
+      fun _ v t => if ht : t.val < N₁ then v ⟨t.val, ht⟩ else false
+    have heq : (fun x : Fin k → Fin N₁ → Bool => disjointness k N₂ (fun i => emb i (x i))) =
+        disjointness k N₁ := by
+      funext x
+      simp only [disjointness, intersect]
+      congr 1
+      apply decide_eq_decide.mpr
+      constructor
+      · rintro ⟨t, ht⟩
+        by_cases hlt : t.val < N₁
+        · exact ⟨⟨t.val, hlt⟩, fun i => by simpa [emb, hlt] using ht i⟩
+        · have h0 := ht ⟨0, by omega⟩
+          simp [emb, hlt] at h0
+      · rintro ⟨t, ht⟩
+        refine ⟨⟨t.val, lt_of_lt_of_le t.isLt hN⟩, fun i => ?_⟩
+        simp [emb, t.isLt, ht i]
+    rw [← heq]
+    exact PublicCoin.ecomplexityFun_comap_le ε (disjointness k N₂) emb
 
 /-! ### Nisan–Szegedy dual polynomial for `OR_n` -/
 
@@ -987,16 +1013,18 @@ theorem PublicCoin.disjPattern_lower_bound {r n m d c : ℕ}
 
 /-- **Explicit `1 / 4`-error multiparty NOF set disjointness lower bound**
 [Chattopadhyay and Ada][ChattopadhyayAda2008], [Lee and Shraibman][LeeShraibman2009]:
-for every `r ≥ 1` (`k = r + 1 ≥ 2` players) and `d ≥ 1`, setting `n = 6 * d ^ 2 + 1` and
+for every `r ≥ 1` (`k = r + 1 ≥ 2` players) and `d : ℕ`, setting `n = 6 * d ^ 2 + 1` and
 `m = 12 * r * 2 ^ (2 ^ (r + 1)) * (6 * d + 1)`, every public-coin `(r + 1)`-party NOF protocol of
 depth at most `c` computing `disjointness (r + 1) (n * m ^ r)` with error at most `1 / 4` satisfies
 `d / 2 ^ r ≤ c + 3`. -/
-theorem PublicCoin.disjointness_lower_bound_quarter (r d : ℕ) (hr : 1 ≤ r) (hd : 1 ≤ d) :
+theorem PublicCoin.disjointness_lower_bound_quarter (r d : ℕ) (hr : 1 ≤ r) :
     let n := 6 * d ^ 2 + 1
     let m := 12 * r * 2 ^ (2 ^ (r + 1)) * (6 * d + 1)
     ((d / 2 ^ r - 3 : ℕ) : ℕ∞) ≤
       PublicCoin.ecomplexityFun (1 / 4) (disjointness (r + 1) (n * m ^ r)) := by
   intro n m
+  rcases Nat.eq_zero_or_pos d with rfl | hd
+  · simp
   rw [PublicCoin.ecomplexityFun_disjointness_eq_intersect]
   obtain ⟨emb, hemb⟩ := exists_embed_intersect_eq_orBool r n m
   have hred :
@@ -1073,13 +1101,13 @@ theorem PublicCoin.disjointness_lower_bound_quarter (r d : ℕ) (hr : 1 ≤ r) (
 /-- **Explicit `1 / 3`-error multiparty NOF set disjointness lower bound** (amplified via
 `ViewProtocol.PublicCoin.ecomplexity_le_two_mul_mul` with `24` repetitions):
 `d / 2 ^ r - 3 ≤ 24 * ecomplexityFun (1 / 3) (disjointness (r + 1) (n * m ^ r))`. -/
-theorem PublicCoin.disjointness_lower_bound_one_third (r d : ℕ) (hr : 1 ≤ r) (hd : 1 ≤ d) :
+theorem PublicCoin.disjointness_lower_bound_one_third (r d : ℕ) (hr : 1 ≤ r) :
     let n := 6 * d ^ 2 + 1
     let m := 12 * r * 2 ^ (2 ^ (r + 1)) * (6 * d + 1)
     ((d / 2 ^ r - 3 : ℕ) : ℕ∞) ≤
       24 * PublicCoin.ecomplexityFun (1 / 3) (disjointness (r + 1) (n * m ^ r)) := by
   intro n m
-  have h1 := PublicCoin.disjointness_lower_bound_quarter r d hr hd
+  have h1 := PublicCoin.disjointness_lower_bound_quarter r d hr
   have h2 : PublicCoin.ecomplexityFun (1 / 4) (disjointness (r + 1) (n * m ^ r)) ≤
       PublicCoin.ecomplexityFun ((8 / 9) ^ 12) (disjointness (r + 1) (n * m ^ r)) := by
     change PublicCoin.ecomplexity (1 / 4)
@@ -1151,23 +1179,18 @@ theorem PublicCoin.disjointness_poly_lower_bound (k : ℕ) (hk : 2 ≤ k) :
     have hN_lt : N < sz (d + 1) := by rwa [show d + 1 = t₀ by omega]
     -- Show `d + 1 ≤ 30 * 2 ^ r * (c + 1)`.
     have hd_bound : d + 1 ≤ 30 * 2 ^ r * (c + 1) := by
-      rcases Nat.eq_zero_or_pos d with hd0 | hd_pos
-      · rw [hd0]
-        have : 1 ≤ 2 ^ r := Nat.one_le_pow r 2 (by omega)
-        nlinarith
-      · have hlb := PublicCoin.disjointness_lower_bound_one_third r d hr hd_pos
-        have hmono :=
-          PublicCoin.ecomplexityFun_disjointness_mono (1 / 3) (by omega : 1 ≤ r + 1) hsz_d
-        have hcomb : ((d / 2 ^ r - 3 : ℕ) : ℕ∞) ≤ 24 * (c : ℕ∞) :=
-          hlb.trans (by gcongr; exact hmono.trans hc)
-        have hnat : d / 2 ^ r - 3 ≤ 24 * c := by
-          have : ((d / 2 ^ r - 3 : ℕ) : ℕ∞) ≤ ((24 * c : ℕ) : ℕ∞) := by
-            simpa only [Nat.cast_mul, Nat.cast_ofNat] using hcomb
-          exact Nat.cast_le.mp this
-        have hdiv_le : d / 2 ^ r ≤ 24 * c + 3 := by omega
-        have hlt_mul : d < 2 ^ r * (d / 2 ^ r + 1) := Nat.lt_mul_div_succ d (by positivity)
-        have h2r : 1 ≤ 2 ^ r := Nat.one_le_pow r 2 (by omega)
-        nlinarith
+      have hlb := PublicCoin.disjointness_lower_bound_one_third r d hr
+      have hmono := PublicCoin.ecomplexityFun_disjointness_mono (1 / 3) (k := r + 1) hsz_d
+      have hcomb : ((d / 2 ^ r - 3 : ℕ) : ℕ∞) ≤ 24 * (c : ℕ∞) :=
+        hlb.trans (by gcongr; exact hmono.trans hc)
+      have hnat : d / 2 ^ r - 3 ≤ 24 * c := by
+        have : ((d / 2 ^ r - 3 : ℕ) : ℕ∞) ≤ ((24 * c : ℕ) : ℕ∞) := by
+          simpa only [Nat.cast_mul, Nat.cast_ofNat] using hcomb
+        exact Nat.cast_le.mp this
+      have hdiv_le : d / 2 ^ r ≤ 24 * c + 3 := by omega
+      have hlt_mul : d < 2 ^ r * (d / 2 ^ r + 1) := Nat.lt_mul_div_succ d (by positivity)
+      have h2r : 1 ≤ 2 ^ r := Nat.one_le_pow r 2 (by omega)
+      nlinarith
     have hN_le : N ≤ 7 * (7 * K) ^ r * (d + 1) ^ (r + 2) := (le_of_lt hN_lt).trans (hsz_le d)
     have hpow_d : (d + 1) ^ (r + 2) ≤ (30 * 2 ^ r * (c + 1)) ^ (r + 2) :=
       Nat.pow_le_pow_left hd_bound (r + 2)

@@ -608,16 +608,29 @@ private theorem log_step_le {K : ℕ} (hK : 2 ≤ K) {m L : ℕ} (hm : 1 ≤ m) 
   have hcancel : 3 * (K : ℝ) * (-(1 / (K : ℝ))) = -3 := by field_simp
   linarith
 
-/-- **Protocol-tree `(1 + ε)`-leaf, `O_ε(log L)`-depth balancing**: for every `ε > 0` and integer
-`K ≥ 2` with `2 * (1 / K) ^ ε ≤ 1`, every deterministic two-party protocol `p : Protocol X Y Z`
-has an input-by-input equivalent protocol `p'` (`∀ x y, p'.run x y = p.run x y`) with
-`p'.leafCount ≤ p.leafCount ^ (1 + ε)` and `p'.depth ≤ K + 3 * K * Real.log p.leafCount`. -/
-theorem exists_balanced {K : ℕ} {ε : ℝ} (hK : 2 ≤ K) (hε : 0 < ε)
+private theorem pos_of_two_mul_rpow_le_one {K : ℕ} {ε : ℝ} (hK : 2 ≤ K)
+    (hKε : 2 * (1 / (K : ℝ)) ^ ε ≤ 1) : 0 < ε := by
+  by_contra hle
+  push Not at hle
+  have hK1 : (1 : ℝ) ≤ (K : ℝ) := by exact_mod_cast (by omega : 1 ≤ K)
+  have hinv_pos : 0 < 1 / (K : ℝ) := by positivity
+  have hinv_le : 1 / (K : ℝ) ≤ 1 := (div_le_one (by positivity)).mpr hK1
+  have hpow : (1 : ℝ) ≤ (1 / (K : ℝ)) ^ ε := by
+    simpa using Real.rpow_le_rpow_of_exponent_ge hinv_pos hinv_le hle
+  linarith
+
+/-- **Protocol-tree `(1 + ε)`-leaf, `O_ε(log L)`-depth balancing**: for every integer `K ≥ 2` and
+real `ε` with `2 * (1 / K) ^ ε ≤ 1` (which automatically forces `0 < ε`), every deterministic
+two-party protocol `p : Protocol X Y Z` has an input-by-input equivalent protocol `p'`
+(`∀ x y, p'.run x y = p.run x y`) with `p'.leafCount ≤ p.leafCount ^ (1 + ε)` and
+`p'.depth ≤ K + 3 * K * Real.log p.leafCount`. -/
+theorem exists_balanced {K : ℕ} {ε : ℝ} (hK : 2 ≤ K)
     (hKε : 2 * (1 / (K : ℝ)) ^ ε ≤ 1) (p : Protocol X Y Z) :
     ∃ p' : Protocol X Y Z,
       (∀ x y, p'.run x y = p.run x y) ∧
       (p'.leafCount : ℝ) ≤ (p.leafCount : ℝ) ^ (1 + ε) ∧
       (p'.depth : ℝ) ≤ (K : ℝ) + 3 * (K : ℝ) * Real.log (p.leafCount : ℝ) := by
+  have hε : 0 < ε := pos_of_two_mul_rpow_le_one hK hKε
   suffices hmain : ∀ N : ℕ, ∀ p : Protocol X Y Z, p.leafCount ≤ N →
       ∃ p' : Protocol X Y Z,
         (∀ x y, p'.run x y = p.run x y) ∧
@@ -733,7 +746,7 @@ theorem ecomplexity_toNat_le_two_add_six_mul_log_minLeafCount
     omega
   obtain ⟨p, hp, hple⟩ := hex
   have hKε : 2 * (1 / (2 : ℝ)) ^ (1 : ℝ) ≤ 1 := by norm_num
-  obtain ⟨p', hrun, _, hdep⟩ := p.exists_balanced (K := 2) (ε := 1) le_rfl one_pos hKε
+  obtain ⟨p', hrun, _, hdep⟩ := p.exists_balanced (K := 2) (ε := 1) le_rfl hKε
   have hp' : p'.Solves R A B := fun x hx y hy => by
     rw [hrun x y]
     exact hp x hx y hy

@@ -35,7 +35,13 @@ example :
     ((1 : ℕ) : ℕ∞) ≤
       PublicCoin.ecomplexityFun (1 / 4)
         (disjointness 3 ((6 * 16 ^ 2 + 1) * (12 * 2 * 2 ^ (2 ^ 3) * (6 * 16 + 1)) ^ 2)) := by
-  simpa using PublicCoin.disjointness_lower_bound_quarter 2 16 (by decide) (by decide)
+  simpa using PublicCoin.disjointness_lower_bound_quarter 2 16 (by decide)
+
+/-- Boundary checks: `k = 0` monotonicity and `d = 0` lower bound hold without side guards. -/
+example :
+    PublicCoin.ecomplexityFun (1 / 4) (disjointness 0 0) ≤
+      PublicCoin.ecomplexityFun (1 / 4) (disjointness 0 2) :=
+  PublicCoin.ecomplexityFun_disjointness_mono (1 / 4) (Nat.zero_le 2)
 
 /-- Non-vacuous check of `PublicCoin.disjointness_poly_lower_bound` and
 `PublicCoin.disjointness_superpolylog` for `3`-party NOF disjointness. -/
