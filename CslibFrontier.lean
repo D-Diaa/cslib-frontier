@@ -4150,6 +4150,7 @@ public import CslibFrontier.Probability.Distinguishing.LinearSystem
 public import CslibFrontier.Tactic.CommuteLeft
 public import CslibFrontier.Crypto.Protocols.UC.HybridFunctionalityConcrete
 public import CslibFrontier.Computability.Complexity.Classes.P.Slices
+public import CslibFrontier.Crypto.Protocols.DesignatedVerifierSig.Concrete
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Gadgets.Vnoc
 public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.ForestSegments
 public import CslibFrontier.Foundations.Quantum.LinearityRounding
@@ -4985,6 +4986,7 @@ public import CslibFrontier.Foundations.Combinatorics.Subsets.PermImageCount
 public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw.Rado
 public import CslibFrontier.Computability.PCP.ParallelRepetition
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctSlabBijection
+public import CslibFrontier.Crypto.Computational.CamenischLysyanskayaSig.Concrete
 public import CslibFrontier.DataStructure.PackedLane
 public import CslibFrontier.Computability.Circuit.Arithmetic.EvaluationTime
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.Stationary
@@ -12385,6 +12387,7 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.Efficiency
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.ConcentratingShift
 public import CslibFrontier.MachineLearning.PACBayes.Basic
 public import CslibFrontier.Foundations.Probability.Gaussian.Smoothing
+public import CslibFrontier.Crypto.Protocols.UndeniableSig.Concrete
 public import CslibFrontier.Computability.WordRAM.Multiword.BankScalar
 public import CslibFrontier.Crypto.Protocols.FRI.BatchJohnsonSoundness.BinaryUnique
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace
