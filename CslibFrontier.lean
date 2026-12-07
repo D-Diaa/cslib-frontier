@@ -10192,6 +10192,7 @@ public import CslibFrontier.Computability.QueryComplexity.Quantum.MeasuredPrefix
 public import CslibFrontier.DataStructure.SplayTree.PointerMachine.Splay
 public import CslibFrontier.Languages.Imp.Semantics
 public import CslibFrontier.Crypto.Computational.RSASignatureAttacks
+public import CslibFrontier.DataStructure.PrefixSums.CellProbe.FredmanSaksRandomized
 public import CslibFrontier.Computability.Circuit.Monotone.Clique.Closure.Positive
 public import CslibFrontier.Computability.PolyTime.CSP.Edge.Forest.Code
 public import CslibFrontier.Computability.Circuit.Frontier.Ledger.Aggregate
