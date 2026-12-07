@@ -3583,6 +3583,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.PCP.PoweringBound
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.StreamingFixedPrime.Cursor
 public import CslibFrontier.GameTheory.Strategic.IrrationalNash
+public import CslibFrontier.Computability.Distributed.ByzantineQuorum.RecoveryCapacity
 public import CslibFrontier.Computability.WordRAM.Allocation
 public import CslibFrontier.Algorithms.Reachability.MinIsolation.Generator.SeedDigits
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CoefficientCount
@@ -7131,6 +7132,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.OTCombiner
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeOracleProgram
 public import CslibFrontier.Computability.Circuit.Frontier.Quantum.WireNetwork.AcceptCutBounds
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Tidy.Basic
+public import CslibFrontier.Foundations.Combinatorics.UniformCapacity
 public import CslibFrontier.Logics.Propositional.CNF.Majority
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.AndreevWindowed
 public import CslibFrontier.Algorithms.Lean.GomoryHu.Existence
