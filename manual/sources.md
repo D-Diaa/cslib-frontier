@@ -2012,8 +2012,8 @@ Held for outside-authoring-fleet primary-source review.
 
 Gil Cohen, Dean Doron, Oren Renard, Ori Sberlo and Amnon Ta-Shma.
 "Error Reduction for Weighted PRGs Against Read Once Branching Programs."
-*36th Computational Complexity Conference (CCC 2021)*, LIPIcs 200, 22:1–22:17, 2021 (bibliography key `CohenDoronRenardSberloTaShma2021`). https://doi.org/10.4230/LIPIcs.CCC.2021.22 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [WeightedRichardson.lean](../CslibFrontier/Crypto/Primitives/PRG/WeightedRichardson.lean) for WPRG error reduction against read-once branching programs.
+*36th Computational Complexity Conference (CCC 2021)*, LIPIcs 200, 22:1–22:17, 2021 (bibliography key `CohenDoronRenardSberloTaShma2021`). https://doi.org/10.4230/LIPIcs.CCC.2021.22 . Checked firsthand on 2026-12-07 against the open-access LIPIcs PDF (17 pp., SHA-256 prefix `6b91852cdffdc007`): Section 1.5 Theorem 2 (p. 22:4), Section 3 Lemma 10, Claim 11, Claim 12, and Equations (7)–(8) (pp. 22:9–22:11), and Section 4 Lemma 13, Corollary 15, and Corollary 16 (pp. 22:11–22:13).
+Cited in [Richardson.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/Richardson.lean) and [WeightedRichardson.lean](../CslibFrontier/Crypto/Primitives/PRG/WeightedRichardson.lean) for layered Richardson contraction and algebraic WPRG error reduction against read-once branching programs (without Turing-machine space bounds).
 
 <a id="colevishkin1986"></a>
 ## colevishkin1986
@@ -4660,8 +4660,8 @@ Cited in [DescartesWronskianSPS.lean](../CslibFrontier/Foundations/Data/Polynomi
 
 Pascal Koiran, Natacha Portier and Sébastien Tavenas.
 "A Wronskian Approach to the Real $\tau$-Conjecture."
-*Journal of Symbolic Computation* 68, 195–214, 2015; arXiv:1205.1015 (bibliography key `KoiranPortierTavenas2015`). https://doi.org/10.1016/j.jsc.2014.09.036 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [DescartesWronskianSPS.lean](../CslibFrontier/Foundations/Data/Polynomial/DescartesWronskianSPS.lean) for the Wronskian–Rolle real-root bound and bounded distinct sparse factors theorem.
+*Journal of Symbolic Computation* 68, 195–214, 2015; arXiv:1205.1015 (bibliography key `KoiranPortierTavenas2015`). https://doi.org/10.1016/j.jsc.2014.09.036 . Checked firsthand on 2026-12-07 against open-access `arXiv:1205.1015v3` (27 pp., SHA-256 prefix `f5b411f4273334d2`): Section 2 Theorem 7 (p. 5), Theorem 8 and Equations (2)–(3) (pp. 5–6), Theorem 9 (p. 6), and Section 3.2 Theorem 12 (p. 8).
+Cited in [DescartesWronskianSPS.lean](../CslibFrontier/Foundations/Data/Polynomial/DescartesWronskianSPS.lean) for the Wronskian–Rolle real-root bound (matching Theorem 8 eq. (2)) and the bounded distinct sparse factors theorem (explicit Theorem-8 polynomial bound toward Theorem 12).
 
 <a id="kollarronyaiszabo1996"></a>
 ## kollarronyaiszabo1996
@@ -6777,8 +6777,8 @@ Cited in [the mechanism-design chapter](algorithms-and-memory/mechanism-design.m
 
 Edward Pyne and Salil Vadhan.
 "Pseudodistributions That Beat All Pseudorandom Generators (Extended Abstract)."
-*36th Computational Complexity Conference (CCC 2021)*, LIPIcs 200, 33:1–33:15, 2021 (bibliography key `PyneVadhan2021`). https://doi.org/10.4230/LIPIcs.CCC.2021.33 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [WeightedRichardson.lean](../CslibFrontier/Crypto/Primitives/PRG/WeightedRichardson.lean) for Richardson-based weighted pseudorandom generators.
+*36th Computational Complexity Conference (CCC 2021)*, LIPIcs 200, 33:1–33:15, 2021 (bibliography key `PyneVadhan2021`). https://doi.org/10.4230/LIPIcs.CCC.2021.33 . Checked firsthand on 2026-12-07 against the open-access LIPIcs PDF (15 pp., SHA-256 prefix `3fe1ac14d09fc358`): Section 3 Lemma 7 (preconditioned Richardson iteration, p. 33:7).
+Cited in [Richardson.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/Richardson.lean) and [WeightedRichardson.lean](../CslibFrontier/Crypto/Primitives/PRG/WeightedRichardson.lean) for preconditioned Richardson iteration and Richardson-based weighted pseudorandom generators.
 
 <a id="rabin1989"></a>
 ## rabin1989
@@ -8348,3 +8348,61 @@ P. 9: Figure 2, the garbling scheme, whose hash calls at AND gates are numbered 
 Pp. 12–14: the proof of Theorem 1, a chain of hybrids from the simulator to the real garbling; Fig. 3 (p. 13) gives the simulator `S` and the hybrid `G₁^O`, which knows the input, samples the labels the evaluator holds and, at each AND gate, asks its oracle `(W_a, j, v_b ⊕ lsb W_b)` and `(W_b, j', v_a)` on the labels `W_a`, `W_b` it holds.
 `Garbling/HalfGates/Reduction.lean` follows `G₁^O` (checked on 2026-11-15 against the same PDF, by the author of that module).
 The per-instance concrete reduction step of `Garbling/HalfGates/Privacy.lean` is still cited at paper level.
+
+<a id="dickson1901"></a>
+## dickson1901
+
+Leonard Eugene Dickson.
+*Linear Groups: With an Exposition of the Galois Field Theory*.
+B. G. Teubner, Leipzig, 1901 (bibliography key `Dickson1901`).
+Checked firsthand on 2026-12-07 against the public-domain Internet Archive OCR text (`lineargroupswith00dickuoft_djvu.txt`, SHA-256 prefix `3ce412ec7e6b9c1e`): Part II, Chapter I, §§103–106 (pp. 82–87) for the center order of `SL₂(F)`, the order of `PSL₂(F)`, and simplicity of `PSL₂(F)` for `|F| ≥ 4` versus solvability for `|F| = 2, 3`.
+Cited in [HallSubgroupsAndPSL2Dichotomy.lean](../CslibFrontier/Foundations/GroupTheory/HallSubgroupsAndPSL2Dichotomy.lean) for the Jordan–Dickson `PSL₂(F)` simplicity/solvability dichotomy.
+
+<a id="gleason1971"></a>
+## gleason1971
+
+Andrew M. Gleason.
+"Weight Polynomials of Self-Dual Codes and the MacWilliams Identities."
+*Actes du Congrès International des Mathématiciens (Nice, 1970)*, Vol. 3, pp. 211–215, Gauthier-Villars, Paris, 1971 (bibliography key `Gleason1971`).
+Checked firsthand on 2026-12-07 against the open-access IMU archive PDF (`ICM1970.3.ocr.pdf`, SHA-256 prefix `b83cbdf5e7613f45`): Section 1, Equation (1) (p. 211) for the homogeneous `q`-ary MacWilliams identity, and Section 1 (p. 212) for Gleason's weight-enumerator generator theorems for binary Type I, binary Type II, and ternary Type III self-dual codes.
+Cited in [MacWilliamsGleasonAndMDS.lean](../CslibFrontier/Foundations/Data/Code/MacWilliamsGleasonAndMDS.lean) for the homogeneous `q`-ary MacWilliams identity and Gleason's Type I/II/III theorems.
+
+<a id="hall1928"></a>
+## hall1928
+
+Philip Hall.
+"A Note on Soluble Groups."
+*Journal of the London Mathematical Society* s1-3(2), 98–105, 1928 (bibliography key `Hall1928`). https://doi.org/10.1112/jlms/s1-3.2.98 . Bibliographic metadata only (`references.bib`); the publisher copy was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [HallSubgroupsAndPSL2Dichotomy.lean](../CslibFrontier/Foundations/GroupTheory/HallSubgroupsAndPSL2Dichotomy.lean) for existence, conjugacy, and domination of Hall `π`-subgroups in finite solvable groups.
+
+<a id="hall2000"></a>
+## hall2000
+
+Brian C. Hall.
+"An Elementary Introduction to Groups and Representations." arXiv:math-ph/0005032v1, 2000 (bibliography key `Hall2000`).
+Checked firsthand on 2026-12-07 against the open-access arXiv PDF (128 pp., SHA-256 prefix `2be9f80ed20b18b3`): Chapter 3, Section 6 Proposition 3.15 and Theorem 3.16 (printed p. 40 / PDF p. 46) for real-subspace, conjugation, and commutator closure of the Lie algebra of a matrix Lie group, and Chapter 3, Section 7 Theorem 3.23 (printed pp. 44–45 / PDF pp. 50–51) for local surjectivity and homeomorphism of `exp` onto a neighborhood of the identity.
+Cited in [LieAlgebra.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/ClosedSubgroup/LieAlgebra.lean) and [ClosedSubgroup.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/ClosedSubgroup.lean) for Lie algebra closure and Cartan's closed-subgroup theorem for `U(n)`.
+
+<a id="mallowssloane1973"></a>
+## mallowssloane1973
+
+Colin L. Mallows and Neil J. A. Sloane.
+"An Upper Bound for Self-Dual Codes."
+*Information and Control* 22(2), 188–200, 1973 (bibliography key `MallowsSloane1973`). https://doi.org/10.1016/S0019-9958(73)90273-8 . Bibliographic metadata only (`references.bib`); the publisher copy was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [MacWilliamsGleasonAndMDS.lean](../CslibFrontier/Foundations/Data/Code/MacWilliamsGleasonAndMDS.lean) for minimum-weight upper bounds on binary Type I/II and ternary Type III self-dual codes.
+
+<a id="pless1963"></a>
+## pless1963
+
+Vera Pless.
+"Power Moment Identities on Weight Distributions in Error Correcting Codes."
+*Information and Control* 6(2), 147–152, 1963 (bibliography key `Pless1963`). https://doi.org/10.1016/S0019-9958(63)90312-3 . Bibliographic metadata only (`references.bib`); the publisher copy was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [MacWilliamsGleasonAndMDS.lean](../CslibFrontier/Foundations/Data/Code/MacWilliamsGleasonAndMDS.lean) for binomial and power moment identities relating a linear code and its orthogonal dual.
+
+<a id="swan1962"></a>
+## swan1962
+
+Richard G. Swan.
+"Factorization of Polynomials over Finite Fields."
+*Pacific Journal of Mathematics* 12(3), 1099–1106, 1962 (bibliography key `Swan1962`). https://doi.org/10.2140/pjm.1962.12.1099 . Checked firsthand on 2026-12-07 against the open-access MSP PDF (11 PDF pp. / printed pp. 1099–1106, SHA-256 prefix `db8a73496c10f2a3`): Section 2 Corollary 1 (p. 1101) for Stickelberger's parity theorem in odd characteristic, Section 2 Corollary 3 (p. 1102) for the Carlitz–Stickelberger mod-8 criterion over `GF(2)`, and Section 5 Theorem 2 and Corollary 5 (p. 1105; with the `x^{8k} + x^m + 1` remark in Section 2, pp. 1102–1103) for binary trinomial discriminant and parity/reducibility.
+Cited in [OreLinearizedStickelbergerAndRabin.lean](../CslibFrontier/Foundations/FieldTheory/OreLinearizedStickelbergerAndRabin.lean) for Stickelberger, Carlitz–Stickelberger, and Swan's binary trinomial theorems.
