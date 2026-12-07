@@ -2385,6 +2385,14 @@ Chapter 14 of Noam Nisan, Tim Roughgarden, Éva Tardos and Vijay V. Vazirani (ed
 Precision notes verified against the printed chapter: (a) under Footnote 6 (p. 374) allowing valuation ties on routes sharing the same next hop, Definition 14.3's relation condition `NoDisputeWheelRel` with strict preference `⊖₂` is exactly equivalent to `IsEmpty (DisputeWheel S)`; (b) in Case I of Lemma 14.8 (p. 379), suffix-closedness and preference-monotone extension closure (`IsSuffixClosed`, `IsExtensionMonotone`) are proved automatically from Gao–Rexford valley-freeness and prefer-customer (as well as for unrestricted simple paths), and in Case II peeling common prefixes to the first diverging hop discharges the strict inequality via `SPP.strict` without needing the global tie-free parenthetical on p. 379.
 Cited by [MulticastCostSharing.lean](../CslibFrontier/GameTheory/Cooperative/MulticastCostSharing.lean) alongside [FeigenbaumPapadimitriouShenker2001](#feigenbaumpapadimitrioushenker2001) and [MoulinShenker2001](#moulinshenker2001) (Ex. 14.2–14.4, Thm. 14.2 two-pass algorithm, deterministic Thm. 14.1), by [MulticastLowerBounds.lean](../CslibFrontier/GameTheory/Cooperative/MulticastLowerBounds.lean) (Theorems 14.1–14.2), by [StablePaths.lean](../CslibFrontier/GameTheory/InterdomainRouting/StablePaths.lean), [GaoRexford.lean](../CslibFrontier/GameTheory/InterdomainRouting/GaoRexford.lean), [WelfareHardness.lean](../CslibFrontier/GameTheory/InterdomainRouting/WelfareHardness.lean) (Exercise 14.8), and [PolicyConsistency.lean](../CslibFrontier/GameTheory/InterdomainRouting/PolicyConsistency.lean) (§14.2.1, Defs. 14.3–14.6, Fig. 14.5, Thm. 14.7, Lem. 14.8, Rems. 14.9–14.10, Ex. 14.6–14.7).
 
+<a id="feigeraghavanpelegupfal1994"></a>
+## feigeraghavanpelegupfal1994
+
+Uriel Feige, Prabhakar Raghavan, David Peleg and Eli Upfal.
+"Computing with Noisy Information."
+*SIAM Journal on Computing* 23(5), 1001–1018, 1994 (bibliography key `FeigeRaghavanPelegUpfal1994`). https://doi.org/10.1137/S0097539791195877 . Bibliographic metadata only; the full text was not inspected locally and no internal section or theorem numbers are attributed here.
+Cited at paper level by [NoisyUniversalRelationAndEIRS.lean](../CslibFrontier/Computability/Circuit/Boolean/NoisyUniversalRelationAndEIRS.lean).
+
 <a id="feldmangrigorescureyzinvempalaxiao2017"></a>
 ## feldmangrigorescureyzinvempalaxiao2017
 
@@ -3886,6 +3894,14 @@ Jake Januzelli, Mike Rosulek, Lawrence Roy.
 *Advances in Cryptology – CRYPTO 2025*, 2025.
 Full version: Cryptology ePrint Archive, Paper 2025/876, https://eprint.iacr.org/2025/876 . Bibliographic metadata from the ePrint record; the paper's numbered lemmas were not checked against the full text.
 Cited at topic level as motivation for the generic one-world conditional-entropy transfer and Fano size bound; the paper's multi-world gate-specific Shannon-type inequalities and single-gate random-oracle model are not formalized.
+
+<a id="jukna2006"></a>
+## jukna2006
+
+Stasys Jukna.
+"On Graph Complexity."
+*Combinatorics, Probability and Computing* 15(6), 855–876, 2006 (bibliography key `Jukna2006`). https://doi.org/10.1017/S0963548306007620 . Bibliographic metadata only; the full text was not inspected locally and no internal section or theorem numbers are attributed here.
+Cited at paper level by [BicliqueCoverAndProjectiveDim.lean](../CslibFrontier/Computability/Circuit/Boolean/BicliqueCoverAndProjectiveDim.lean).
 
 <a id="jukna2012"></a>
 ## jukna2012
@@ -6337,6 +6353,22 @@ Ariel D. Procaccia and Moshe Tennenholtz.
 Re-inspected on 2026-11-24 for Section 3.2 (pp. 18:8–18:11, Table I: maximum cost `mc`, midpoint `cen(x) = (lt(x) + rt(x)) / 2` optimality and non-strategyproofness, Theorem 3.1 leftmost `2`-approximation, Theorem 3.2 deterministic `2` lower bound for `n ≥ 2`, Mechanism 1 Left–Right–Midpoint returning `lt(x)`, `rt(x)`, `cen(x)` with probabilities `1/4, 1/4, 1/2`, Theorem 3.3 weak group strategyproofness and `3/2`-approximation together with the `n ≥ 3` failure of strong group strategyproofness noted in §3 on p. 18:7, and Lemmas 3.5–3.6 and Theorem 3.4 giving the `3/2` randomized lower bound for `n ≥ 2`), formalized in [FacilityLocation/MaxCost.lean](../CslibFrontier/GameTheory/Mechanism/FacilityLocation/MaxCost.lean).
 Cited in [the mechanism-design chapter](algorithms-and-memory/mechanism-design.md).
 
+<a id="pudlakrodl1992"></a>
+## pudlakrodl1992
+
+Pavel Pudlák and Vojtěch Rödl.
+"A Combinatorial Approach to Complexity."
+*Combinatorica* 12(2), 221–226, 1992 (bibliography key `PudlakRodl1992`). https://doi.org/10.1007/BF01204724 . Bibliographic metadata only; the full text was not inspected locally and no internal section or theorem numbers are attributed here.
+Cited at paper level by [BicliqueCoverAndProjectiveDim.lean](../CslibFrontier/Computability/Circuit/Boolean/BicliqueCoverAndProjectiveDim.lean).
+
+<a id="pudlakrodlsavicky1988"></a>
+## pudlakrodlsavicky1988
+
+Pavel Pudlák, Vojtěch Rödl and Petr Savický.
+"Graph Complexity."
+*Acta Informatica* 25(5), 515–535, 1988 (bibliography key `PudlakRodlSavicky1988`). https://doi.org/10.1007/BF00279952 . Bibliographic metadata only; the full text was not inspected locally and no internal section or theorem numbers are attributed here.
+Cited at paper level by [BicliqueCoverAndProjectiveDim.lean](../CslibFrontier/Computability/Circuit/Boolean/BicliqueCoverAndProjectiveDim.lean).
+
 <a id="rabin1989"></a>
 ## rabin1989
 
@@ -6378,6 +6410,14 @@ Alexander A. Razborov and Steven Rudich.
 Journal of Computer and System Sciences 55(1), 24–35, 1997. https://doi.org/10.1006/jcss.1997.1494 . Bibliographic data comes from the repository bibliography.
 The [journal text](https://www.cs.toronto.edu/tss/files/papers/1-s2.0-S002200009791494X-main.pdf) gives the generator conjecture on p. 26, defines hardness before Theorem 4.1 on p. 30, and uses a truth-table test on the constructed function family in equation (3) on p. 31.
 Section 3.2 (p. 27), which states Razborov's GF(2) rank property against AC⁰[2] abstractly and leaves its largeness as an exercise, was inspected for [#4451](https://github.com/cslib-community/cslib-frontier/issues/4451).
+
+<a id="razshpilka2005"></a>
+## razshpilka2005
+
+Ran Raz and Amir Shpilka.
+"Deterministic Polynomial Identity Testing in Non-Commutative Models."
+*Computational Complexity* 14(1), 1–19, 2005 (bibliography key `RazShpilka2005`). https://doi.org/10.1007/s00037-005-0188-8 . Bibliographic metadata only; the full text was not inspected locally and no internal section or theorem numbers are attributed here.
+Cited at paper level by [RazShpilkaPIT.lean](../CslibFrontier/Computability/Circuit/Arithmetic/Noncommutative/RazShpilkaPIT.lean).
 
 <a id="reedsmithvetta2004"></a>
 ## reedsmithvetta2004
@@ -6711,6 +6751,14 @@ The strict fair-coin multitape machine uses `2n + k + 3` bits per sampled step, 
 For fixed `k` and `c`, it has per-branch time bounded by the same exponential factor times a polynomial in the bit length of `encCNF`, and polynomial workspace.
 Here `n` counts occurring variables and the exponential base is `4/3` at `k = 3`.
 See [SchoeningMachine.lean](../CslibFrontier/Computability/Complexity/FineGrained/SchoeningMachine.lean).
+
+<a id="schonhagestrassen1971"></a>
+## schonhagestrassen1971
+
+Arnold Schönhage and Volker Strassen.
+"Schnelle Multiplikation großer Zahlen."
+*Computing* 7(3–4), 281–292, 1971 (bibliography key `SchonhageStrassen1971`). https://doi.org/10.1007/BF02242355 . Bibliographic metadata only; the full text was not inspected locally and no internal section or theorem numbers are attributed here.
+Cited at paper level by [FermatNegacyclicB2.lean](../CslibFrontier/Computability/Circuit/Boolean/FermatNegacyclicB2.lean).
 
 <a id="schreier32"></a>
 ## schreier32
