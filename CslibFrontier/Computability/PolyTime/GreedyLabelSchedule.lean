@@ -18,6 +18,7 @@ import Mathlib.Data.List.GetD
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -604,7 +605,7 @@ theorem length_encEdges_le_of_lt {n m : ℕ} {edges : List (ℕ × ℕ)}
     intro x hx; obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx; obtain ⟨hf, hv⟩ := h e he
     have h1 := length_encNat_mono (by omega : e.1 ≤ n + m)
     have h2 := length_encNat_mono (by omega : e.2 ≤ n + m)
-    rw [length_encProd]; omega
+    enc_len
   simpa only [List.length_map, smul_eq_mul] using
     List.sum_le_length_nsmul _ (6 * (encNat (n + m)).length + 3) hle
 
@@ -625,12 +626,11 @@ theorem length_encPartialSchedules_le {n m Q r : ℕ}
     have hle : ∀ x ∈ L.map (fun o => 2 * (encSilentOption (encList encNat) o).length + 1),
         x ≤ 2 * Q * (2 * (encNat r).length + 1) + 3 := by
       intro x hx; obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hx; cases o with
-      | none => simp only [encSilentOption_none, List.length_nil]; omega
+      | none => enc_len
       | some w =>
         obtain ⟨hlw, hmw⟩ := hw (some w) ho w rfl
         have hwl := length_encList_word_le hlw hmw
-        simp only [encSilentOption_some, List.length_cons]
-        rw [Nat.mul_assoc 2 Q]; omega
+        enc_len [Nat.mul_assoc 2 Q]
     simpa only [List.length_map, smul_eq_mul] using
       List.sum_le_length_nsmul _ (2 * Q * (2 * (encNat r).length + 1) + 3) hle
   rw [encPartialSchedules, length_encProd]
@@ -758,9 +758,7 @@ theorem length_encOuterState_run_le (p : ScheduleParams) {s : ℕ}
         (Nat.add_le_add_right (Nat.mul_le_mul_left 2 hparts.2.2.1) 1)) 3)).trans_eq (by ring)
   dsimp only [slotStateSchedules] at hsch ⊢
   rw [IndexFold.length_run]
-  simp only [encOuterAcc, length_encProd]
-  rw [hp, ← hL]
-  omega
+  enc_len [encOuterAcc, hp, ← hL]
 
 /-- `slotOfIndex` is computable in polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_slotOfIndex :
@@ -944,7 +942,7 @@ private theorem outerAccCert_factorTimePolySpace :
   · have h := length_encOuterState_run_le p hs
     change (encProd encNat encOuterAcc (IndexFold.run greedySlotStepBody s (outerInit p))).length ≤
       bOuter (encScheduleParams p).length at h
-    rw [length_encProd] at h; omega
+    enc_len at h ⊢
 
 /-- `greedySchedulePassCertificate` runs in `(r ^ Q + 1) * poly(|input|)` native time and
 polynomial workspace. -/
