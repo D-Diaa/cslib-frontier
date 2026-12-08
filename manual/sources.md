@@ -2469,6 +2469,14 @@ Jacques Crémer and Richard P. McLean.
 *Econometrica* 56(6), 1247–1257, 1988. https://doi.org/10.2307/1913096 . Bibliographic metadata and DOI only; the paywalled 1988 *Econometrica* PDF was not directly inspected firsthand, so internal page, equation, and numbered theorem locators are not claimed, and no `CslibFrontierResults/` entries are registered.
 Cited in [CremerMcLean.lean](../CslibFrontier/GameTheory/Mechanism/CremerMcLean.lean) for full surplus extraction in correlated finite-type quasilinear environments under row linear independence (`IsExPostDSIC`) and convex independence (`IsBIC`) of conditional belief matrices.
 
+<a id="crepeau1988"></a>
+## crepeau1988
+
+Claude Crépeau.
+"Equivalence Between Two Flavours of Oblivious Transfers."
+*Advances in Cryptology — CRYPTO '87*, LNCS 293, pp. 350–354, Springer, 1988 (bibliography key `Crepeau1988`). https://doi.org/10.1007/3-540-48184-2_30 . Bibliographic metadata and DOI were verified via Crossref on 2026-12-08 UTC; the SpringerLink PDF is paywalled and was not inspected locally, so internal theorem locators are not attributed here and no `CslibFrontierResults/` entry is registered.
+Cited as motivation for the standalone concrete semi-honest reductions between `rabinOTFunctionality` and 1-out-of-2 bit OT in [RabinOT.lean](../CslibFrontier/Crypto/Protocols/MPC/RabinOT.lean), [RabinOT/FromOT.lean](../CslibFrontier/Crypto/Protocols/MPC/RabinOT/FromOT.lean), and [RabinOT/ToOT.lean](../CslibFrontier/Crypto/Protocols/MPC/RabinOT/ToOT.lean).
+
 <a id="crootlevpach2017"></a>
 ## crootlevpach2017
 
@@ -7718,6 +7726,15 @@ Ariel D. Procaccia and Moshe Tennenholtz.
 *ACM Transactions on Economics and Computation* 1(4), Article 18 (18:1–18:26), 2013 (preliminary version in EC 2009). https://doi.org/10.1145/2542174.2542175 . Author-hosted TEAC copy inspected on 2026-11-11 at https://procaccia.info/wp-content/uploads/2020/03/facility.pdf : checked Section 3 (p. 18:7: randomized facility-location model, strategyproofness, group strategyproofness in the weak sense with strong group strategyproofness noted in passing, social cost, approximation ratio) and Section 3.1 (pp. 18:7–18:8: median optimality on `ℝ` with `med(x)` choosing `x_{(n-1)/2}` for even `n`, and weak group strategyproofness of fixed `k`-th order statistics attributed to [moulin80](#moulin80)).
 Re-inspected on 2026-11-24 for Section 3.2 (pp. 18:8–18:11, Table I: maximum cost `mc`, midpoint `cen(x) = (lt(x) + rt(x)) / 2` optimality and non-strategyproofness, Theorem 3.1 leftmost `2`-approximation, Theorem 3.2 deterministic `2` lower bound for `n ≥ 2`, Mechanism 1 Left–Right–Midpoint returning `lt(x)`, `rt(x)`, `cen(x)` with probabilities `1/4, 1/4, 1/2`, Theorem 3.3 weak group strategyproofness and `3/2`-approximation together with the `n ≥ 3` failure of strong group strategyproofness noted in §3 on p. 18:7, and Lemmas 3.5–3.6 and Theorem 3.4 giving the `3/2` randomized lower bound for `n ≥ 2`), formalized in [FacilityLocation/MaxCost.lean](../CslibFrontier/GameTheory/Mechanism/FacilityLocation/MaxCost.lean).
 Cited in [the mechanism-design chapter](algorithms-and-memory/mechanism-design.md).
+
+<a id="rabin1981"></a>
+## rabin1981
+
+Michael O. Rabin.
+"How to Exchange Secrets with Oblivious Transfer."
+Technical Report TR-81, Aiken Computation Laboratory, Harvard University, 1981 (bibliography key `Rabin1981`).
+Bibliographic citation only; the technical report PDF was not inspected locally in this pass, so internal section and page locators are not attributed here.
+Cited as motivation for the erasure oblivious transfer ideal functionality `rabinOTFunctionality` in [RabinOT.lean](../CslibFrontier/Crypto/Protocols/MPC/RabinOT.lean), [RabinOT/FromOT.lean](../CslibFrontier/Crypto/Protocols/MPC/RabinOT/FromOT.lean), and [RabinOT/ToOT.lean](../CslibFrontier/Crypto/Protocols/MPC/RabinOT/ToOT.lean).
 
 <a id="rabin1989"></a>
 ## rabin1989
