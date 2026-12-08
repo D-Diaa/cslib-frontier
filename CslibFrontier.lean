@@ -6055,6 +6055,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDr
 public import CslibFrontier.Computability.Circuit.Boolean.Routing
 public import CslibFrontier.MachineLearning.OnlineLearning.MistakeBound.AgnosticAnytime
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.AllFields
+public import CslibFrontier.Crypto.Protocols.SecretSharing.AMD
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Quantitative
 public import CslibFrontier.Languages.Probabilistic.IdealCipher.DomainSeparation
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.InstancePair
@@ -13925,6 +13926,7 @@ public import CslibFrontier.Computability.MCSP.FullBinaryLowerBound
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.TimeBound
 public import CslibFrontier.Foundations.LinearAlgebra.Interpolation
 public import CslibFrontier.Foundations.Data.ZMod.SquareModulus
+public import CslibFrontier.Crypto.Primitives.AMDCode
 public import CslibFrontier.Probability.BitString.Parity
 public import CslibFrontier.Crypto.Game.Experiment
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Sort.RunVal
