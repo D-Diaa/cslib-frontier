@@ -15,6 +15,7 @@ import CslibFrontier.DataStructure.StateTransition.SeedCoupled
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.SupportTsum
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Randomized Cell-Probe State-Transition Implementations
@@ -223,8 +224,7 @@ private theorem toRandomized_init_exec {cells w : ℕ} {D : StateTransitionSpec.
   refine ⟨PMF.pure ((), P.init), ?_, fun ⟨⟩ => by simp, ?_⟩
   · simp [Cslib.CellProbe.Randomized.Scheme.ofDeterministic]
   · intro p hp
-    rw [PMF.mem_support_pure_iff] at hp
-    subst hp
+    supp_cases hp
     exact ⟨C.init_rep, C.init_potential⟩
 
 private theorem toRandomized_step_exec {cells w : ℕ} {D : StateTransitionSpec.{u, v, 0}}
@@ -260,8 +260,7 @@ private theorem toRandomized_step_exec {cells w : ℕ} {D : StateTransitionSpec.
     refine ⟨by simp only [Cslib.CellProbe.Randomized.Scheme.ofDeterministic,
           RandProbeTree.run_ofProbeTree, PMF.pure_map, hμ, CoupledOutcome.resultMem],
         fun q hq => ?_⟩
-    rw [hμ, PMF.mem_support_pure_iff] at hq
-    subst hq
+    supp_cases hq [hμ]
     exact ⟨hst, hrep'⟩
   · refine (le_of_eq <| Probability.PMF.tsum_mul_congr_support ν fun t ht => ?_).trans hamort
     obtain ⟨_, _, _, _, _, hT, _, _, rfl, _, _⟩ := hstep t ht
@@ -482,8 +481,7 @@ private theorem padCells_init_exec (h : cells ≤ cells') (C : StateTransitionIm
     rw [PMF.map_comp]
     exact hseed θ
   · intro p' hp'
-    rw [PMF.mem_support_map_iff] at hp'
-    obtain ⟨p, hp, rfl⟩ := hp'
+    supp_cases hp' with ⟨p, hp, rfl⟩
     obtain ⟨hrep, hpot⟩ := hsupp p hp
     rw [hunpad]
     exact ⟨⟨p.2, rfl, hrep⟩, hpot⟩
@@ -539,8 +537,7 @@ private theorem padCells_step_exec (h : cells ≤ cells') (C : StateTransitionIm
     fun hs =>
       let ⟨s', hs'⟩ := hsingle₁ hs
       ⟨s', fun _ hq' => by
-        obtain ⟨t', ht', hq_m⟩ := (PMF.mem_support_bind_iff _ _ _).mp hq'
-        obtain ⟨q, hq, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hq_m
+        supp_cases hq' [μ_step'] with ⟨t', ht', q, hq, rfl⟩
         exact hs' q ((PMF.mem_support_bind_iff _ _ _).mpr
           ⟨unpadState t', (PMF.mem_support_map_iff _ _ _).mpr ⟨t', ht', rfl⟩, hq⟩)⟩, ?_⟩
   · obtain ⟨hmarg, hq_step⟩ :=
@@ -677,9 +674,9 @@ private theorem steps_trace_amortized (C : StateTransitionImpl D P s₀)
         CoupledOutcome.seed (fun _ _ => rfl)]
       exact hseed₁ θ
     have hmem₁ {u₁} (hu₁ : u₁ ∈ ν₁.support) :
-        ∃ u ∈ ν.support, ∃ q ∈ (μ_step (traceToCoupled u)).support, liftStep u q = u₁ :=
-      ((PMF.mem_support_bind_iff _ _ _).mp hu₁).imp fun _ ⟨hu, hm⟩ =>
-        ⟨hu, (PMF.mem_support_map_iff _ _ _).mp hm⟩
+        ∃ u ∈ ν.support, ∃ q ∈ (μ_step (traceToCoupled u)).support, liftStep u q = u₁ := by
+      supp_cases hu₁ [ν₁] with ⟨u, hu, q, hq, rfl⟩
+      exact ⟨u, hu, q, hq, rfl⟩
     have hsingle_ν₁ : C.singleState → ∃ s', ∀ u ∈ ν₁.support, u.state = s' := fun hs =>
       (hsingle₁ hs).imp fun s' hs' _ hu₁ => by
         obtain ⟨u, hu, q, hq, rfl⟩ := hmem₁ hu₁

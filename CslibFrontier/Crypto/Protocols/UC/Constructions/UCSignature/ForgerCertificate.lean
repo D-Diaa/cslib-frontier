@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Protocols.UC.PPT.Wrappers
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # A strict polynomial-time forger from an environment of the signature protocol
@@ -449,18 +450,16 @@ private theorem length_tickWord_le (S : WordSignatureScheme) (limit : ℕ) (s : 
     (h : result ∈ OracleComp.support (tickWord S limit s q)) :
     result.2.length ≤ (encForgeFull s).length + (4 * limit + 6) := by
   rcases q with _ | _ | _
-  · obtain rfl := OracleComp.eq_of_mem_supportWith_pure h
+  · supp_cases h [tickWord]
     exact (length_sigForgeTickKeyGen s).le.trans (Nat.le_add_right _ _)
   · simp only [tickWord] at h
     split_ifs at h with hn
-    · obtain ⟨sig, hsig, hrest⟩ := OracleComp.mem_supportWith_bind_iff.mp h
-      obtain ⟨reply, -, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hsig
-      obtain rfl := OracleComp.eq_of_mem_supportWith_pure hrest
+    · supp_cases h with ⟨_, ⟨reply, -, rfl⟩, rfl⟩
       have hcut := List.length_take_le limit reply
       exact (length_sigForgeAfterSign_le s _ hn).trans (by omega)
-    · obtain rfl := OracleComp.eq_of_mem_supportWith_pure h
+    · supp_cases h
       exact Nat.le_add_right _ _
-  · obtain rfl := OracleComp.eq_of_mem_supportWith_pure h
+  · supp_cases h [tickWord]
     exact (length_sigForgeTickVerify_le S s).trans (by omega)
 
 /-- Every supported word activation lengthens the state word by at most four times the encoded
@@ -471,8 +470,7 @@ private theorem length_sigForgeWord_le (S : WordSignatureScheme) (limit : ℕ)
     result.2.length ≤ (encForgeFull s).length +
       (4 * (sigPartyPort.query (sigPartyPort.queryDecoder.decode w)).length + 4 * limit + 6) := by
   rcases channel with _ | _
-  · simp only [sigForgeWord] at h
-    obtain rfl := OracleComp.eq_of_mem_supportWith_pure h
+  · supp_cases h [sigForgeWord]
     have hstep := length_sigForgeOnInput_le (sigPartyPort.queryDecoder.decode w).1
       (sigPartyPort.queryDecoder.decode w).2 s
     have hquery := length_inputSum_le_query (sigPartyPort.queryDecoder.decode w)

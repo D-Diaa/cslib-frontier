@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Migration.Exec.Registers
 import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Migration.Exec.Witness
+import CslibFrontier.Tactic.Fits
 import CslibFrontier.Tactic.UpdateSimp
 
 /-!
@@ -132,7 +133,7 @@ private theorem deleteLastReadCode_exec {U V w N n_init base : ℕ}
   have hf_2_3 : MigFrame _ x₂ x₃ := MigFrame.of_set.set_right
   obtain ⟨x₄, hex_iw, hx₄b, hx₄m, hx₄f, -, hx₄_iw, hf₄⟩ :=
     exec_wOldItemWords hx₃b hx₂f.le (by simp [x₃, RData.set]) hw hNU hU hV
-      (by change Fits w (4 + iw); fits)
+      (show Fits w (4 + iw) by fits)
       (fun i => (hf_2_3.oldCp rfl i).trans (hx₂_cp i)) (by simp [x₃, RData.set])
   have hf_2_4 := hf_2_3.trans hf₄
   have hx₄_base : x₄.regs mBase = base := ((hf₂.trans hf_2_4) _ rfl).trans hbase
