@@ -174,7 +174,7 @@ theorem fieldOfBits_eq_aeval_listRow_of_powers {A : Type*}
 and leading coefficient one. -/
 noncomputable def modulusBasis (l : List Bool) :
     Module.Basis (Fin l.length) (ZMod 2) (AdjoinRoot (polyOfBits (l ++ [true]))) :=
-  (AdjoinRoot.powerBasis' (monic_of_ne_zero (polyOfBits_ne_zero_of_mem (by simp)))).basis.reindex
+  (AdjoinRoot.powerBasis' (monic_polyOfBits_append_true l)).basis.reindex
     (finCongr (natDegree_polyOfBits_append_true l))
 
 /-- Basis vector `i` is the `i`-th power of the quotient generator. -/
