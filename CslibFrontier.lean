@@ -7423,6 +7423,7 @@ public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.
 public import CslibFrontier.Crypto.Computational.PRGToOneWay
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.ProjectiveChartJacobian
 public import CslibFrontier.Logics.Propositional.Resolution.BoundaryExpansion
+public import CslibFrontier.Crypto.Protocols.MPC.SPDZCircuit.Active
 public import CslibFrontier.Foundations.Relation.Transport
 public import CslibFrontier.Algorithms.WordRAM.Yates
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.PolyTime
