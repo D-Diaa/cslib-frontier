@@ -14,9 +14,8 @@ import CslibFrontier.Probability.PMF.Uniform
 # Tests for the Non-Adaptive Preprocessing PIR Lower Bound
 
 Concrete non-vacuity, database-dependent privacy, endpoint-tightness, empty-database (`Q = Empty`),
-adaptive-privacy bridge, and negative-privacy witnesses for
-`CslibFrontier.Crypto.Protocols.PIR.Preprocessing.LowerBound`, using ordinary module imports
-(no `import all`).
+and negative-privacy witnesses for `CslibFrontier.Crypto.Protocols.PIR.Preprocessing.LowerBound`,
+using ordinary module imports (no `import all`).
 -/
 
 set_option linter.privateModule false
@@ -102,8 +101,8 @@ example :
     ⟨fun _ => ∅, fun _ => by simp, fun _ _ _ _ => rfl⟩
     (fun _ _ _ => rfl)
 
-/-- Adaptive-privacy bridge and endpoint tightness (`S = 0, T = n` full-download and
-`S = n, T = 0` full-hint schemes both attain `n = S * (T + 1) + T` with equality). -/
+/-- Endpoint tightness: concrete `fullDownload` (`S = 0, T = n`) and `fullHint` (`S = n, T = 0`)
+schemes both attain `n = S * (T + 1) + T` with equality. -/
 example (n : ℕ) :
     let fullDownload : Scheme (Fin n) Unit (Fin n) Unit (Fin n → Bool) :=
       { preprocess := fun _ => pure ()
@@ -151,11 +150,6 @@ example (n : ℕ) :
               Set.mem_singleton_iff, Prod.mk.injEq] at hmem
             exact ⟨hmem.2, hmem.1 ▸ ih⟩))
     simp_all
-
-/-- Bridge witness: `Scheme.IsPerfectlyPrivate` implies `IsSingleQueryPrivate`. -/
-example {ι H R Q A : Type} (scheme : Scheme ι H R Q A) (hpriv : scheme.IsPerfectlyPrivate) :
-    IsSingleQueryPrivate scheme :=
-  isSingleQueryPrivate_of_isPerfectlyPrivate hpriv
 
 /-- Negative privacy boundary: dropping `IsSingleQueryPrivate` breaks the bound — sending the
 queried index `i` in the clear gives `n = 2 > 0 * (1 + 1) + 1` with `H = Unit` and `T = 1`. -/

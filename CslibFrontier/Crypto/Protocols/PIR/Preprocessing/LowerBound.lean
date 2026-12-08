@@ -18,6 +18,7 @@ import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.Shearer
+import CslibFrontier.Probability.UniformOrder
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Analysis.Convex.Jensen
 
@@ -106,66 +107,22 @@ private theorem entropy_eq_sum_condBit (μ : PMF (ι → Bool)) (σ : ι ≃ Fin
   rw [← entropy_map_restrict_univ μ, entropy_map_restrict_eq_sum μ univ]
   rfl
 
-omit [Fintype ι] in
-private theorem swap_mem_of_mem {S : Finset ι} {i j k : ι} (hi : i ∈ S) (hj : j ∈ S)
-    (hk : k ∈ S) : Equiv.swap i j k ∈ S := by
-  rcases eq_or_ne k i with rfl | hki
-  · simpa using hj
-  rcases eq_or_ne k j with rfl | hkj
-  · simpa using hi
-  · rwa [Equiv.swap_apply_of_ne_of_ne hki hkj]
-
-/-- Among the orderings of `ι`, at least a `1 / (|P| + 1)` fraction place every element of `P`
-before `i ∉ P`. -/
+/-- Among the orderings of `ι`, a `1 / (|P| + 1)` fraction place every element of `P` before
+`i ∉ P`, directly specializing `Cslib.Probability.card_filter_greatest_mul_card`. -/
 private theorem card_le_mul_card_good (P : Finset ι) (i : ι) (hi : i ∉ P) :
     Fintype.card (ι ≃ Fin (Fintype.card ι)) ≤
       (P.card + 1) * (univ.filter fun σ : ι ≃ Fin (Fintype.card ι) => P ⊆ before σ i).card := by
-  set S := insert i P
-  have hiS : i ∈ S := mem_insert_self i P
-  have hSne : ∀ σ : ι ≃ Fin (Fintype.card ι), (S.image σ).Nonempty := fun _ => by simp [S]
-  let f : (ι ≃ Fin (Fintype.card ι)) → ι := fun σ => σ.symm ((S.image σ).max' (hSne σ))
-  have hfS : ∀ σ, f σ ∈ S := fun σ => by
-    obtain ⟨k, hk, hkm⟩ := mem_image.mp ((S.image σ).max'_mem (hSne σ))
-    simpa only [f, ← hkm, Equiv.symm_apply_apply] using hk
-  have hfswap : ∀ σ : ι ≃ Fin (Fintype.card ι), ∀ j ∈ S,
-      f ((Equiv.swap i j).trans σ) = Equiv.swap i j (f σ) := by
-    intro σ j hj
-    have himg : S.image ((Equiv.swap i j).trans σ) = S.image σ := by
-      ext m
-      simp only [mem_image, Equiv.trans_apply]
-      exact ⟨fun ⟨k, hk, hm⟩ => ⟨Equiv.swap i j k, swap_mem_of_mem hiS hj hk, hm⟩,
-        fun ⟨k, hk, hm⟩ => ⟨Equiv.swap i j k, swap_mem_of_mem hiS hj hk, by simpa using hm⟩⟩
-    have hmax : (S.image ((Equiv.swap i j).trans σ)).max' (hSne _) =
-        (S.image σ).max' (hSne σ) := by simp only [himg]
-    simp only [f, hmax, Equiv.symm_trans_apply, Equiv.symm_swap]
-  have hfiber : ∀ j ∈ S, (univ.filter fun σ => f σ = j).card =
-      (univ.filter fun σ => f σ = i).card := fun j hj =>
-    Finset.card_nbij' (fun σ => (Equiv.swap i j).trans σ) (fun σ => (Equiv.swap i j).trans σ)
-      (fun σ hσ => by
-        simp only [coe_filter, mem_univ, true_and, Set.mem_ofPred_eq] at hσ ⊢
-        rw [hfswap σ j hj, hσ, Equiv.swap_apply_right])
-      (fun σ hσ => by
-        simp only [coe_filter, mem_univ, true_and, Set.mem_ofPred_eq] at hσ ⊢
-        rw [hfswap σ j hj, hσ, Equiv.swap_apply_left])
-      (fun σ _ => by
-        ext k
-        simp)
-      (fun σ _ => by
-        ext k
-        simp)
-  have hsum := card_eq_sum_card_fiberwise (s := (univ : Finset (ι ≃ Fin (Fintype.card ι))))
-    (t := S) (f := f) (fun σ _ => hfS σ)
-  rw [sum_congr rfl hfiber, sum_const, smul_eq_mul, card_insert_of_notMem hi] at hsum
-  rw [← card_univ, hsum]
-  refine Nat.mul_le_mul_left _ (card_le_card fun σ hσ => ?_)
-  simp only [mem_filter, mem_univ, true_and] at hσ ⊢
-  intro k hk
-  simp only [before, mem_filter, mem_univ, true_and]
-  have hle : σ k ≤ σ (f σ) := by
-    simpa only [f, Equiv.apply_symm_apply] using
-      (S.image σ).le_max' _ (mem_image_of_mem σ (mem_insert_of_mem hk))
-  rw [hσ] at hle
-  exact lt_of_le_of_ne hle fun h => hi (σ.injective h ▸ hk)
+  have h := Cslib.Probability.card_filter_greatest_mul_card (β := Fin (Fintype.card ι))
+    (S := insert i P) (mem_insert_self i P)
+  have hfilt : (univ.filter fun σ : ι ≃ Fin (Fintype.card ι) =>
+        ∀ w ∈ insert i P, w ≠ i → σ w < σ i) =
+      univ.filter fun σ : ι ≃ Fin (Fintype.card ι) => P ⊆ before σ i := by
+    ext σ
+    simp only [mem_filter, mem_univ, true_and, mem_insert, forall_eq_or_imp, ne_eq,
+      not_true_eq_false, IsEmpty.forall_iff, true_and, subset_iff, before]
+    exact ⟨fun h w hw => h w hw fun hwi => hi (hwi ▸ hw), fun h w hw _ => h hw⟩
+  rw [hfilt, card_insert_of_notMem hi, mul_comm] at h
+  exact h.ge
 
 /-- Binary entropy in bits. -/
 private noncomputable def h2 (e : ℝ) : ℝ := Real.binEntropy e / Real.log 2
