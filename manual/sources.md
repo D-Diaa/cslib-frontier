@@ -1016,7 +1016,7 @@ Numbering follows the author's version; the journal pagination is from the DOI r
 Amos Beimel, Yuval Ishai, and Tal Malkin.
 "Reducing the Servers Computation in Private Information Retrieval: PIR with Preprocessing."
 *Advances in Cryptology -- CRYPTO 2000*, LNCS 1880, pp. 55--73, Springer, 2000 (bibliography key `BeimelIshaiMalkin2000`). https://doi.org/10.1007/3-540-44598-6_4 . Bibliographic metadata and DOI were verified via Crossref on 2026-12-08 UTC; the SpringerLink PDF was not inspected locally, so internal theorem and page locators are not attributed here.
-Cited for historical context in [LowerBound.lean](../CslibFrontier/Crypto/Protocols/PIR/Preprocessing/LowerBound.lean).
+Cited for historical context (earlier server-side preprocessing bounds) in [LowerBound.lean](../CslibFrontier/Crypto/Protocols/PIR/Preprocessing/LowerBound.lean), which proves an original standalone non-adaptive bound rather than formalizing a theorem from this paper.
 
 <a id="bellman58"></a>
 ## bellman58
@@ -2462,7 +2462,7 @@ Following [roughgarden13cs364a](#roughgarden13cs364a), Lecture #11, Theorem 3.3,
 Henry Corrigan-Gibbs and Dmitry Kogan.
 "Private Information Retrieval with Sublinear Online Time."
 *Advances in Cryptology -- EUROCRYPT 2020*, LNCS 12105, pp. 44--75, Springer, 2020 (bibliography key `CorriganGibbsKogan2020`). https://doi.org/10.1007/978-3-030-45721-1_3 . Bibliographic metadata and DOI were verified via Crossref on 2026-12-08 UTC; the SpringerLink / ePrint PDF was not inspected locally, so internal theorem and page locators are not attributed here and no `CslibFrontierResults/` entry is registered yet.
-Cited in [LowerBound.lean](../CslibFrontier/Crypto/Protocols/PIR/Preprocessing/LowerBound.lean) for the non-adaptive space–time lower bound on client-preprocessing single-server PIR.
+Cited as motivation (the general adaptive-probing offline/online PIR space–time tradeoff problem) in [LowerBound.lean](../CslibFrontier/Crypto/Protocols/PIR/Preprocessing/LowerBound.lean), which proves an original standalone non-adaptive bound rather than formalizing a theorem from this paper.
 
 <a id="coverthomas06"></a>
 ## coverthomas06

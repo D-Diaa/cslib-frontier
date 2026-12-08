@@ -17,29 +17,36 @@ import CslibFrontier.Probability.Entropy.Fano
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Probability.Shearer
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Analysis.Convex.Jensen
 
 /-!
-# The Corrigan-Gibbs–Kogan Lower Bound for Preprocessing PIR
+# Non-Adaptive Space–Time Lower Bound for Preprocessing PIR
 
-For a client-preprocessing single-server PIR scheme
-(`Cslib.Crypto.Protocols.PIR.Preprocessing.Scheme`, following [ZhouParkZhengShi2024]) on databases
-`x : ι → Bool` with `n = |ι|`, whose client keeps a hint of `S = log₂ |H|` bits and whose server
-probes at most `T` database positions non-adaptively per online query, single-query privacy forces
-`S * (T + 1) + T ≥ ∑ i, (1 - h₂(δᵢ))`, where `δᵢ` is the single-query error probability at index
-`i` and `h₂(e) = Real.binEntropy e / Real.log 2` is the binary entropy in bits
-[CorriganGibbsKogan2020] (see also [BeimelIshaiMalkin2000] for earlier preprocessing lower bounds).
-For perfectly correct schemes this gives `n ≤ S * (T + 1) + T`, so `S * T = Ω(n)`.
+This module proves an **original standalone information-theoretic lower bound** on
+`Cslib.Crypto.Protocols.PIR.Preprocessing.Scheme` (the client-preprocessing single-server PIR model
+following [ZhouParkZhengShi2024]), restricted to **non-adaptive** server probing
+(`NonAdaptiveProbing`) and **exact index-hiding single-query privacy** (`IsSingleQueryPrivate`). It
+is motivated by the offline/online PIR space–time tradeoff problem of [CorriganGibbsKogan2020]
+(which treats general adaptive probing) and earlier server-side preprocessing bounds of
+[BeimelIshaiMalkin2000], and is **not** a formalization of a cited theorem from either paper.
+
+For databases `x : ι → Bool` with `n = |ι|`, hint space `H` (`S = log₂ |H|` bits), and server
+probing at most `T` database positions non-adaptively per online query, exact index-hiding
+single-query privacy forces `∑ i, (1 - h₂(δᵢ)) ≤ S * (T + 1) + T`, where `δᵢ` is the single-query
+error probability at index `i` and `h₂(e) = Real.binEntropy e / Real.log 2` is the binary entropy
+in bits. When every single-query error probability is zero, `n ≤ ⌈log₂ |H|⌉ * (T + 1) + T`.
 
 The proof is elementary and has no slack. Let `X` be a uniform database and `H` the hint. For a
-uniformly random ordering `σ` of `ι`, the chain rule gives
-`∑ i, (1 - H(Xᵢ | H, X_{<σ i})) ≤ n - H(X | H) ≤ S` for every `σ`. If the query for index `i`
-probes a set `P ∌ i`, then with probability `1 / (|P| + 1) ≥ 1 / (T + 1)` over `σ` every probed
-position precedes `i`; on that event, conditioning reduces entropy and Fano's inequality bounds
+uniformly random ordering `σ` of `ι`, the chain rule (`entropy_map_restrict_eq_sum` from
+`CslibFrontier.Probability.Shearer`) gives `∑ i, (1 - H(Xᵢ | H, X_{<σ i})) = n - H(X | H) ≤ S` for
+every `σ`. If the query for index `i` probes a set `P ∌ i`, then with probability
+`1 / (|P| + 1) ≥ 1 / (T + 1)` over `σ` every probed position precedes `i`; on that event,
+conditioning reduces entropy (`conditionalEntropy_map_restrict_le`) and Fano's inequality bounds
 `H(Xᵢ | H, X_{<σ i})` by `h₂` of the decoding error. Averaging, applying Jensen's inequality to
-`h₂`, and using single-query privacy to bound `∑ i, Pr[i ∈ probes] = E_sim |probes| ≤ T` yields the
-bound.
+`h₂`, and using index-hiding single-query privacy to equate each index's marginal probe law with a
+fixed reference index `i₀` (giving `∑ i, Pr[i ∈ probes] = E[|probes|] ≤ T`) yields the bound.
 
 ## Main definitions
 
@@ -47,32 +54,28 @@ bound.
   positions probed by the server per query.
 * `Cslib.Crypto.Protocols.PIR.Preprocessing.singleQueryErrorProb`: the error probability of a
   single online query on a uniformly random database.
-* `Cslib.Crypto.Protocols.PIR.Preprocessing.IsSingleQueryPrivateWith`: the first query message is
-  distributed as a fixed simulator, for every database and index.
+* `Cslib.Crypto.Protocols.PIR.Preprocessing.IsSingleQueryPrivate`: for every database `x`, the
+  first online query message has the same distribution for all queried indices `i, j`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.PIR.Preprocessing.singleQueryErrorProb_eq_zero_of_isCorrect`,
-  `Cslib.Crypto.Protocols.PIR.Preprocessing.isSingleQueryPrivateWith_of_isPerfectlyPrivateWith`:
-  perfect correctness and adaptive privacy specialize to the single-query notions.
+  `Cslib.Crypto.Protocols.PIR.Preprocessing.isSingleQueryPrivate_of_isPerfectlyPrivate`:
+  multi-query correctness and adaptive perfect privacy specialize to the single-query notions.
 * `Cslib.Crypto.Protocols.PIR.Preprocessing.preprocessingPIR_lowerBound_avg`:
   `∑ i, (1 - h₂(δᵢ)) ≤ log₂ |H| * (T + 1) + T`.
 * `Cslib.Crypto.Protocols.PIR.Preprocessing.preprocessingPIR_lowerBound`:
   `n * (1 - h₂(δ)) ≤ log₂ |H| * (T + 1) + T` for errors at most `δ ≤ 1 / 2`.
-* `Cslib.Crypto.Protocols.PIR.Preprocessing.preprocessingPIR_lowerBound_perfect_logb`,
-  `Cslib.Crypto.Protocols.PIR.Preprocessing.preprocessingPIR_lowerBound_perfect`:
-  `n ≤ S * (T + 1) + T` for perfectly correct schemes (real `logb 2 |H|` and integer
-  `Nat.clog 2 |H|`).
-* `Cslib.Crypto.Protocols.PIR.Preprocessing.preprocessingPIR_ST_lowerBound`,
-  `Cslib.Crypto.Protocols.PIR.Preprocessing.preprocessingPIR_max_lowerBound`:
-  `n ≤ 3 * S * T` (for `1 ≤ S`, `1 ≤ T`) and `n + 1 ≤ (max S T + 1) ^ 2`.
+* `Cslib.Crypto.Protocols.PIR.Preprocessing.preprocessingPIR_lowerBound_perfect`:
+  `n ≤ Nat.clog 2 |H| * (T + 1) + T` under zero single-query error at every index.
 
 ## References
 
 * [H. Corrigan-Gibbs and D. Kogan, *Private Information Retrieval with Sublinear Online
-  Time*][CorriganGibbsKogan2020].
+  Time*][CorriganGibbsKogan2020] (motivation: general adaptive-probing offline/online PIR).
 * [A. Beimel, Y. Ishai, and T. Malkin, *Reducing the Servers Computation in Private Information
-  Retrieval: PIR with Preprocessing*][BeimelIshaiMalkin2000].
+  Retrieval: PIR with Preprocessing*][BeimelIshaiMalkin2000] (historical context: server-side
+  preprocessing bounds).
 * [M. Zhou, A. Park, W. Zheng, and E. Shi, *Piano: Extremely Simple, Single-Server PIR with
   Sublinear Server Computation*][ZhouParkZhengShi2024].
 -/
@@ -81,15 +84,11 @@ public section
 
 namespace Cslib.Crypto.Protocols.PIR.Preprocessing
 
-open Finset Cslib Cslib.Probability.PMF
+open _root_.Finset Cslib Cslib.Probability.PMF
 
 section Core
 
 variable {ι : Type} [Fintype ι] [DecidableEq ι]
-
-/-- Restriction of a database to the coordinates in `s`, padded with `false`. -/
-private def restrictTo (s : Finset ι) (x : ι → Bool) : ι → Bool :=
-  fun j => if j ∈ s then x j else false
 
 /-- The coordinates strictly before `i` in the ordering `σ`. -/
 private def before (σ : ι ≃ Fin (Fintype.card ι)) (i : ι) : Finset ι :=
@@ -97,80 +96,15 @@ private def before (σ : ι ≃ Fin (Fintype.card ι)) (i : ι) : Finset ι :=
 
 /-- The conditional entropy of the bit `x i` given the restriction of `x` to `s`, under `μ`. -/
 private noncomputable def condBit (μ : PMF (ι → Bool)) (s : Finset ι) (i : ι) : ℝ :=
-  conditionalEntropy (μ.map fun x => (restrictTo s x, x i))
+  conditionalEntropy (μ.map fun x => (s.restrict x, x i))
 
-omit [Fintype ι] in
-private theorem restrictTo_restrictTo {s t : Finset ι} (hst : s ⊆ t) (x : ι → Bool) :
-    restrictTo s (restrictTo t x) = restrictTo s x := by
-  funext j
-  by_cases hj : j ∈ s
-  · simp [restrictTo, hj, hst hj]
-  · simp [restrictTo, hj]
-
-private theorem entropy_restrictTo_insert_le (μ : PMF (ι → Bool)) (s : Finset ι) (i : ι) :
-    entropy (μ.map (restrictTo (insert i s))) ≤
-      entropy (μ.map (restrictTo s)) + condBit μ s i := by
-  have hmap : μ.map (restrictTo (insert i s)) =
-      (μ.map fun x => (restrictTo s x, x i)).map (fun p => Function.update p.1 i p.2) := by
-    rw [PMF.map_comp]
-    congr 1
-    funext x j
-    by_cases hji : j = i
-    · subst hji
-      simp [restrictTo]
-    · simp [restrictTo, Function.update, hji]
-  have h1 := entropy_map_le (μ.map fun x => (restrictTo s x, x i))
-    (fun p => Function.update p.1 i p.2)
-  have h2 : entropy (μ.map fun x => (restrictTo s x, x i)) =
-      entropy (μ.map (restrictTo s)) + condBit μ s i := by
-    simp only [condBit, conditionalEntropy, PMF.map_comp, Function.comp_def]
-    ring
-  rw [hmap]
-  linarith
-
-/-- Chain-rule subadditivity along the ordering `σ`: `H(X) ≤ ∑ i, H(Xᵢ | X_{before σ i})`. -/
-private theorem entropy_le_sum_condBit (μ : PMF (ι → Bool)) (σ : ι ≃ Fin (Fintype.card ι)) :
-    entropy μ ≤ ∑ i, condBit μ (before σ i) i := by
-  have key : ∀ k ≤ Fintype.card ι,
-      entropy (μ.map (restrictTo (univ.filter fun j => (σ j : ℕ) < k))) ≤
-        ∑ i ∈ univ.filter (fun j => (σ j : ℕ) < k), condBit μ (before σ i) i := by
-    intro k
-    induction k with
-    | zero =>
-      intro _
-      have hconst : restrictTo (univ.filter fun j => (σ j : ℕ) < 0) =
-          Function.const (ι → Bool) (fun _ => false) := by
-        funext x j
-        simp [restrictTo]
-      rw [hconst, PMF.map_const]
-      simp
-    | succ k ih =>
-      intro hk
-      set s := univ.filter fun j => (σ j : ℕ) < k
-      set i := σ.symm ⟨k, hk⟩
-      have hσi : (σ i : ℕ) = k := by simp [i]
-      have hbefore : before σ i = s := by
-        ext j
-        simp [before, s, Fin.lt_def, hσi]
-      have hfilter : univ.filter (fun j => (σ j : ℕ) < k + 1) = insert i s := by
-        ext j
-        simp only [mem_filter, mem_univ, true_and, mem_insert, s]
-        constructor
-        · intro hj
-          rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | hj
-          · exact Or.inr hj
-          · exact Or.inl (σ.injective (Fin.ext (hj.trans hσi.symm)))
-        · rintro (rfl | hj) <;> omega
-      rw [hfilter, sum_insert (by simp [s, hσi]), hbefore]
-      linarith [entropy_restrictTo_insert_le μ s i, ih (by omega)]
-  have h := key _ le_rfl
-  have hfull : univ.filter (fun j => (σ j : ℕ) < Fintype.card ι) = univ := by
-    ext j
-    simp
-  have hid : restrictTo (univ : Finset ι) = id := by
-    funext x j
-    simp [restrictTo]
-  rwa [hfull, hid, PMF.map_id] at h
+omit [DecidableEq ι] in
+/-- Chain rule along the ordering `σ`: `H(X) = ∑ i, H(Xᵢ | X_{before σ i})`. -/
+private theorem entropy_eq_sum_condBit (μ : PMF (ι → Bool)) (σ : ι ≃ Fin (Fintype.card ι)) :
+    entropy μ = ∑ i, condBit μ (before σ i) i := by
+  let _ : LinearOrder ι := LinearOrder.lift' σ σ.injective
+  rw [← entropy_map_restrict_univ μ, entropy_map_restrict_eq_sum μ univ]
+  rfl
 
 omit [Fintype ι] in
 private theorem swap_mem_of_mem {S : Finset ι} {i j k : ι} (hi : i ∈ S) (hj : j ∈ S)
@@ -257,31 +191,29 @@ private theorem errProb_le_one (μ : PMF (ι → Bool)) (φ : ((ι → Bool) →
     (i : ι) : errProb μ φ i ≤ 1 := by
   simpa [errProb] using ENNReal.toReal_mono ENNReal.one_ne_top (toOuterMeasure_le_one μ _)
 
+omit [DecidableEq ι] in
 private theorem condBit_le_one (μ : PMF (ι → Bool)) (s : Finset ι) (i : ι) :
     condBit μ s i ≤ 1 :=
   conditionalEntropy_bool_le_one _
 
+omit [DecidableEq ι] in
 /-- Conditioning on more coordinates and Fano's inequality: if every coordinate probed by the
 decoder `φ.1` lies in `B`, then `H(Xᵢ | X_B) ≤ h₂(Pr[φ.1 X ≠ Xᵢ])`. -/
 private theorem condBit_le_h2 (μ : PMF (ι → Bool)) (φ : ((ι → Bool) → Bool) × Finset ι)
     (i : ι) {B : Finset ι} (hPB : φ.2 ⊆ B)
     (hdep : ∀ x x' : ι → Bool, (∀ j ∈ φ.2, x j = x' j) → φ.1 x = φ.1 x') :
     condBit μ B i ≤ h2 (errProb μ φ i) := by
-  have h1 : condBit μ B i ≤ condBit μ φ.2 i := by
-    have := conditionalEntropy_map_fst_ge (μ.map fun x => (restrictTo B x, x i))
-      (restrictTo φ.2)
-    rw [PMF.map_comp] at this
-    simpa only [condBit, Function.comp_def, restrictTo_restrictTo hPB] using this
-  have h2' := conditionalEntropy_map_le_binEntropy_add_mul_logb μ (fun x => x i)
-    (restrictTo φ.2) φ.1
-  have hset : {ω | φ.1 (restrictTo φ.2 ω) ≠ ω i} = {x | φ.1 x ≠ x i} := by
+  classical
+  let dec : (↥φ.2 → Bool) → Bool :=
+    fun y => φ.1 fun j => if hj : j ∈ φ.2 then y ⟨j, hj⟩ else false
+  have h2' := conditionalEntropy_map_le_binEntropy_add_mul_logb μ (fun x => x i) φ.2.restrict dec
+  have hset : {ω | dec (φ.2.restrict ω) ≠ ω i} = {x | φ.1 x ≠ x i} := by
     ext ω
-    simp only [Set.mem_ofPred_eq]
-    rw [hdep (restrictTo φ.2 ω) ω (fun j hj => by simp [restrictTo, hj])]
-  rw [hset] at h2'
+    simp only [Set.mem_ofPred_eq, dec]
+    rw [hdep _ ω fun j hj => by simp [hj]]
   have hlog : Real.logb 2 ((Fintype.card Bool : ℝ) - 1) = 0 := by norm_num
-  rw [hlog, mul_zero, add_zero] at h2'
-  exact h1.trans h2'
+  rw [hset, hlog, mul_zero, add_zero] at h2'
+  exact (conditionalEntropy_map_restrict_le μ hPB i).trans h2'
 
 /-- The per-hint core inequality: averaging over a uniformly random ordering `σ` of `ι`, the
 information `1 - H(Xᵢ | X_{before σ i})` is at least `1 / (T + 1)` times the decoding advantage
@@ -364,14 +296,18 @@ variable {ι H R Q A : Type}
       (ProbComp.eval (scheme.query h i)).map fun (r, q) =>
         decide (scheme.reconstruct r (scheme.answer x q) ≠ x i)) true).toReal
 
-/-- **Single-query privacy** with simulator `sim`: for every database `x` and index `i`, the first
-online query message (after `preprocess x`) is distributed exactly as `sim`. -/
-@[expose] def IsSingleQueryPrivateWith (scheme : Scheme ι H R Q A) (sim : ProbComp Q) : Prop :=
-  ∀ (x : ι → Bool) (i : ι),
+/-- **Index-hiding single-query privacy**: for every database `x`, the distribution of the first
+online query message (after `preprocess x`) does not depend on the queried index `i`. -/
+@[expose] def IsSingleQueryPrivate (scheme : Scheme ι H R Q A) : Prop :=
+  ∀ (x : ι → Bool) (i j : ι),
     ProbComp.eval (do
       let h ← scheme.preprocess x
       let (_, q) ← scheme.query h i
-      pure q) = ProbComp.eval sim
+      pure q) =
+    ProbComp.eval (do
+      let h ← scheme.preprocess x
+      let (_, q) ← scheme.query h j
+      pure q)
 
 /-- A perfectly correct scheme has zero single-query error at every index. -/
 theorem singleQueryErrorProb_eq_zero_of_isCorrect [Fintype ι] [DecidableEq ι]
@@ -392,20 +328,27 @@ theorem singleQueryErrorProb_eq_zero_of_isCorrect [Fintype ι] [DecidableEq ι]
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hrun
   simp [hrun] at herr
 
-/-- Adaptive perfect privacy implies single-query privacy. -/
-theorem isSingleQueryPrivateWith_of_isPerfectlyPrivateWith {scheme : Scheme ι H R Q A}
-    {sim : ProbComp Q} (hpriv : scheme.IsPerfectlyPrivateWith sim) :
-    IsSingleQueryPrivateWith scheme sim := by
-  intro x i
-  let adv : AdaptiveServer ι Q A (Option Q) :=
-    ⟨fun st => pure (st, i), fun _ q => pure (some q, scheme.answer x q)⟩
-  have hv := hpriv (Option Q) adv x 1 none
-  apply map_injective (Option.some_injective Q)
-  convert hv using 1
-  · simp only [Scheme.realAdaptiveView, Scheme.realAdaptiveFrom, Scheme.realAdaptiveStep, adv,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
-      PMF.bind_bind, PMF.bind_const, PMF.map, Function.comp_def]
-  · simp [idealAdaptiveView, idealAdaptiveStep, adv]
+/-- Adaptive perfect privacy (`Scheme.IsPerfectlyPrivate`, hence also
+`Scheme.IsPerfectlyPrivateWith` via `IsPerfectlyPrivateWith.isPerfectlyPrivate`) implies
+index-hiding single-query privacy. -/
+theorem isSingleQueryPrivate_of_isPerfectlyPrivate {scheme : Scheme ι H R Q A}
+    (hpriv : scheme.IsPerfectlyPrivate) : IsSingleQueryPrivate scheme := by
+  obtain ⟨sim, hsim⟩ := hpriv
+  have heq : ∀ (x : ι → Bool) (i : ι),
+      ProbComp.eval (do
+        let h ← scheme.preprocess x
+        let (_, q) ← scheme.query h i
+        pure q) = ProbComp.eval sim := fun x i => by
+    let adv : AdaptiveServer ι Q A (Option Q) :=
+      ⟨fun st => pure (st, i), fun _ q => pure (some q, scheme.answer x q)⟩
+    have hv := hsim (Option Q) adv x 1 none
+    apply map_injective (Option.some_injective Q)
+    convert hv using 1
+    · simp only [Scheme.realAdaptiveView, Scheme.realAdaptiveFrom, Scheme.realAdaptiveStep, adv,
+        ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
+        PMF.bind_bind, PMF.bind_const, PMF.map, Function.comp_def]
+    · simp [idealAdaptiveView, idealAdaptiveStep, adv]
+  exact fun x i j => (heq x i).trans (heq x j).symm
 
 section Assembly
 
@@ -494,53 +437,57 @@ private theorem singleQueryErrorProb_eq (scheme : Scheme ι H R Q A) {T : ℕ}
   refine sum_congr rfl fun φ _ => sum_congr rfl fun x _ => ?_
   by_cases hx : φ.1 x = x i <;> simp [hx, mul_comm]
 
-/-- The probability that the simulated query probes `i`, as an average over hints. -/
-private theorem simProb_eq (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q)
-    (hpriv : IsSingleQueryPrivateWith scheme sim) (i : ι) :
-    ∑ s, (((ProbComp.eval sim).map probing.probes) s).toReal * (if i ∈ s then (1 : ℝ) else 0) =
+/-- Marginal first-query distribution at a reference index `i₀` over a uniform database. -/
+private noncomputable def refQueryLaw (scheme : Scheme ι H R Q A) (i₀ : ι) : PMF Q :=
+  (uniformOfFintype (ι → Bool)).bind fun x =>
+    ProbComp.eval (do
+      let h ← scheme.preprocess x
+      let (_, q) ← scheme.query h i₀
+      pure q)
+
+/-- Under index-hiding privacy, the probability that the reference query probes `i` equals the
+hint-averaged probability that querying `i` probes `i`. -/
+private theorem refProb_eq (scheme : Scheme ι H R Q A) {T : ℕ}
+    (probing : NonAdaptiveProbing scheme T) (hpriv : IsSingleQueryPrivate scheme) (i₀ i : ι) :
+    ∑ s, (((refQueryLaw scheme i₀).map probing.probes) s).toReal *
+        (if i ∈ s then (1 : ℝ) else 0) =
       ∑ h, (((hintJoint scheme).map Prod.fst) h).toReal *
         ∑ φ, (probeKernel scheme probing i h φ).toReal * (if i ∈ φ.2 then (1 : ℝ) else 0) := by
-  have hlaw : ∀ x, (ProbComp.eval sim).map probing.probes =
-      (ProbComp.eval (scheme.preprocess x)).bind fun h =>
-        (probeKernel scheme probing i h).map Prod.snd := by
-    intro x
-    rw [← hpriv x i, ProbComp.eval_bind, PMF.map_bind]
+  have hlaw : (refQueryLaw scheme i₀).map probing.probes =
+      (uniformOfFintype (ι → Bool)).bind fun x =>
+        (ProbComp.eval (scheme.preprocess x)).bind fun h =>
+          (probeKernel scheme probing i h).map Prod.snd := by
+    rw [refQueryLaw, PMF.map_bind]
+    refine congrArg _ (funext fun x => ?_)
+    rw [hpriv x i₀ i, ProbComp.eval_bind, PMF.map_bind]
     refine congrArg _ (funext fun h => ?_)
     simp only [ProbComp.eval_bind, ProbComp.eval_pure, probeKernel,
       PMF.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind]
-  set F : H → ℝ := fun h =>
-    ∑ φ, (probeKernel scheme probing i h φ).toReal * (if i ∈ φ.2 then (1 : ℝ) else 0)
-  set L := ∑ s, (((ProbComp.eval sim).map probing.probes) s).toReal *
-    (if i ∈ s then (1 : ℝ) else 0) with hL
-  have hx : ∀ x, L = ∑ h, (ProbComp.eval (scheme.preprocess x) h).toReal * F h := fun x => by
-    rw [hL, hlaw x, sum_bind_mul]
-    exact sum_congr rfl fun h _ => congrArg _ (sum_map_mul _ _ _)
-  calc L = ∑ x, (uniformOfFintype (ι → Bool) x).toReal * L := by
-        rw [← sum_mul, sum_toReal, one_mul]
-    _ = ∑ x, (uniformOfFintype (ι → Bool) x).toReal *
-          ∑ h, (ProbComp.eval (scheme.preprocess x) h).toReal * F h :=
-        sum_congr rfl fun x _ => by rw [← hx x]
-    _ = ∑ h, (((hintJoint scheme).map Prod.fst) h).toReal *
-          ∑ x, (conditionalSnd (hintJoint scheme) h x).toReal * F h :=
-        (sum_hintJoint scheme fun h _ => F h).symm
-    _ = ∑ h, (((hintJoint scheme).map Prod.fst) h).toReal * F h := by
-        simp only [← sum_mul, sum_toReal, one_mul]
+  rw [hlaw, sum_bind_mul]
+  have hx : ∀ x, ∑ s, (((ProbComp.eval (scheme.preprocess x)).bind fun h =>
+        (probeKernel scheme probing i h).map Prod.snd) s).toReal * (if i ∈ s then (1 : ℝ) else 0) =
+      ∑ h, (ProbComp.eval (scheme.preprocess x) h).toReal *
+        ∑ φ, (probeKernel scheme probing i h φ).toReal * (if i ∈ φ.2 then (1 : ℝ) else 0) :=
+    fun x => by
+      rw [sum_bind_mul]
+      exact sum_congr rfl fun h _ => congrArg _ (sum_map_mul _ _ _)
+  simp_rw [hx]
+  rw [← sum_hintJoint]
+  simp only [← sum_mul, sum_toReal, one_mul]
 
 omit [Fintype H] in
-/-- The expected number of probes of the simulated query is at most `T`. -/
-private theorem sum_simProb_le (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q) :
-    ∑ i, ∑ s, (((ProbComp.eval sim).map probing.probes) s).toReal *
-      (if i ∈ s then (1 : ℝ) else 0) ≤ T := by
+/-- The expected number of probes of any query distribution is at most `T`. -/
+private theorem sum_queryProb_le (scheme : Scheme ι H R Q A) {T : ℕ}
+    (probing : NonAdaptiveProbing scheme T) (μ : PMF Q) :
+    ∑ i, ∑ s, ((μ.map probing.probes) s).toReal * (if i ∈ s then (1 : ℝ) else 0) ≤ T := by
   rw [sum_comm]
-  calc _ = ∑ s, (((ProbComp.eval sim).map probing.probes) s).toReal * (s.card : ℝ) :=
+  calc _ = ∑ s, ((μ.map probing.probes) s).toReal * (s.card : ℝ) :=
         sum_congr rfl fun s _ => by
           rw [← mul_sum]
           simp
-    _ ≤ ∑ s, (((ProbComp.eval sim).map probing.probes) s).toReal * T := by
+    _ ≤ ∑ s, ((μ.map probing.probes) s).toReal * T := by
         refine sum_le_sum fun s _ => ?_
-        by_cases hs : ((ProbComp.eval sim).map probing.probes) s = 0
+        by_cases hs : (μ.map probing.probes) s = 0
         · simp [hs]
         obtain ⟨q, -, rfl⟩ :=
           (PMF.mem_support_map_iff _ _ _).mp ((PMF.mem_support_iff _ _).mpr hs)
@@ -567,10 +514,9 @@ private theorem card_sub_logb_le (scheme : Scheme ι H R Q A) :
 
 /-- Per-index decoding advantage minus probing probability, reduced to a hint average via Jensen. -/
 private theorem index_advantage_sub_probe_le (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q)
-    (hpriv : IsSingleQueryPrivateWith scheme sim) (i : ι) :
+    (probing : NonAdaptiveProbing scheme T) (hpriv : IsSingleQueryPrivate scheme) (i₀ i : ι) :
     (1 - h2 (singleQueryErrorProb scheme i)) -
-        ∑ s, (((ProbComp.eval sim).map probing.probes) s).toReal *
+        ∑ s, (((refQueryLaw scheme i₀).map probing.probes) s).toReal *
           (if i ∈ s then (1 : ℝ) else 0) ≤
       ∑ h, (((hintJoint scheme).map Prod.fst) h).toReal *
         ∑ φ, (probeKernel scheme probing i h φ).toReal *
@@ -590,11 +536,11 @@ private theorem index_advantage_sub_probe_le (scheme : Scheme ι H R Q A) {T : �
         (p a.1).toReal * (K a.1 a.2).toReal) (fun a => errProb (μ a.1) a.2 i)
       (fun a => by positivity) hw1 (fun a => ⟨errProb_nonneg _ _ _, errProb_le_one _ _ _⟩)
     simpa only [Fintype.sum_prod_type, mul_sum, mul_assoc] using this
-  have hPri := simProb_eq scheme probing sim hpriv i
+  have hPri := refProb_eq scheme probing hpriv i₀ i
   have hexpand : ∑ h, (p h).toReal * ∑ φ, (K h φ).toReal *
       ((1 - h2 (errProb (μ h) φ i)) - if i ∈ φ.2 then 1 else 0) =
       1 - ∑ h, (p h).toReal * ∑ φ, (K h φ).toReal * h2 (errProb (μ h) φ i) -
-        ∑ s, (((ProbComp.eval sim).map probing.probes) s).toReal *
+        ∑ s, (((refQueryLaw scheme i₀).map probing.probes) s).toReal *
           (if i ∈ s then (1 : ℝ) else 0) := by
     rw [hPri]
     simp only [mul_sub, sum_sub_distrib, mul_one, sum_toReal, p, K]
@@ -618,7 +564,7 @@ private theorem sum_condBit_budget_le (scheme : Scheme ι H R Q A) (T : ℕ) :
     calc _ ≤ ∑ h, (p h).toReal * ((Fintype.card ι : ℝ) - entropy (μ h)) := by
           refine sum_le_sum fun h _ => mul_le_mul_of_nonneg_left ?_ ENNReal.toReal_nonneg
           simp only [sum_sub_distrib, sum_const, card_univ, nsmul_eq_mul, mul_one]
-          linarith [entropy_le_sum_condBit (μ h) σ]
+          linarith [entropy_eq_sum_condBit (μ h) σ]
       _ = (Fintype.card ι : ℝ) - ∑ h, (p h).toReal * entropy (μ h) := by
           simp only [mul_sub, sum_sub_distrib, ← sum_mul, sum_toReal, one_mul]
       _ ≤ S := by linarith [card_sub_logb_le scheme]
@@ -644,19 +590,26 @@ section LowerBound
 
 variable [Fintype ι] [DecidableEq ι] [Fintype H]
 
-/-- Average-error space–time lower bound for client-preprocessing single-server PIR (motivated by
-[CorriganGibbsKogan2020], formalized here as a standalone entropy/Fano bound for single-query
-private schemes with non-adaptive probing): if a scheme with `S = log₂ |H|` bits of hint is
-single-query private and its online server probes at most `T` database positions non-adaptively per
-query, then `∑ i, (1 - h₂(δᵢ)) ≤ S * (T + 1) + T`, where `δᵢ` is the single-query error probability
-at index `i` and `h₂ = Real.binEntropy / Real.log 2` is the binary entropy in bits. -/
+/-- Original standalone average-error space–time lower bound for client-preprocessing single-server
+PIR with non-adaptive probing and exact index-hiding single-query privacy (motivated by
+[CorriganGibbsKogan2020] and [BeimelIshaiMalkin2000], and not a formalization of a cited theorem
+from either paper): if a scheme with `S = log₂ |H|` bits of hint satisfies `IsSingleQueryPrivate`
+and its online server probes at most `T` database positions non-adaptively per query, then
+`∑ i, (1 - h₂(δᵢ)) ≤ S * (T + 1) + T`, where `δᵢ` is the single-query error probability at index
+`i` and `h₂ = Real.binEntropy / Real.log 2` is the binary entropy in bits. -/
 theorem preprocessingPIR_lowerBound_avg (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q)
-    (hpriv : IsSingleQueryPrivateWith scheme sim) :
+    (probing : NonAdaptiveProbing scheme T) (hpriv : IsSingleQueryPrivate scheme) :
     ∑ i : ι, (1 - Real.binEntropy (singleQueryErrorProb scheme i) / Real.log 2) ≤
       Real.logb 2 (Fintype.card H) * ((T : ℝ) + 1) + T := by
+  rcases isEmpty_or_nonempty ι with _ | ⟨⟨i₀⟩⟩
+  · have ⟨h₀, _⟩ := (ProbComp.eval (scheme.preprocess isEmptyElim)).support_nonempty
+    have hcard : (1 : ℝ) ≤ Fintype.card H := by
+      exact_mod_cast Fintype.card_pos_iff.mpr ⟨h₀⟩
+    have hlog : 0 ≤ Real.logb 2 (Fintype.card H) := Real.logb_nonneg one_lt_two hcard
+    simp only [univ_eq_empty, sum_empty]
+    positivity
   change ∑ i : ι, (1 - h2 (singleQueryErrorProb scheme i)) ≤ _
-  set Pr : ι → ℝ := fun i => ∑ s, (((ProbComp.eval sim).map probing.probes) s).toReal *
+  set Pr : ι → ℝ := fun i => ∑ s, (((refQueryLaw scheme i₀).map probing.probes) s).toReal *
     (if i ∈ s then (1 : ℝ) else 0)
   calc ∑ i, (1 - h2 (singleQueryErrorProb scheme i)) =
         ∑ i, ((1 - h2 (singleQueryErrorProb scheme i)) - Pr i) + ∑ i, Pr i := by
@@ -667,8 +620,8 @@ theorem preprocessingPIR_lowerBound_avg (scheme : Scheme ι H R Q A) {T : ℕ}
               (1 - condBit (conditionalSnd (hintJoint scheme) h) (before σ i) i)) /
             Fintype.card (ι ≃ Fin (Fintype.card ι)))) + T := by
         refine add_le_add (sum_le_sum fun i _ =>
-          (index_advantage_sub_probe_le scheme probing sim hpriv i).trans ?_)
-          (sum_simProb_le scheme probing sim)
+          (index_advantage_sub_probe_le scheme probing hpriv i₀ i).trans ?_)
+          (sum_queryProb_le scheme probing (refQueryLaw scheme i₀))
         exact sum_le_sum fun h _ => mul_le_mul_of_nonneg_left
           (perHint_bound _ _ T i (probeKernel_support scheme probing i h))
           ENNReal.toReal_nonneg
@@ -681,12 +634,11 @@ single-query error probability is at most `δ ≤ 1 / 2`, then `n * (1 - h₂(δ
 with `S = log₂ |H|` and `n = |ι|`. Nonnegativity `0 ≤ δ` is derived when `ι` is nonempty and
 irrelevant when `ι` is empty. -/
 theorem preprocessingPIR_lowerBound (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q)
-    (hpriv : IsSingleQueryPrivateWith scheme sim) {δ : ℝ} (hδ : δ ≤ 1 / 2)
-    (herr : ∀ i, singleQueryErrorProb scheme i ≤ δ) :
+    (probing : NonAdaptiveProbing scheme T) (hpriv : IsSingleQueryPrivate scheme)
+    {δ : ℝ} (hδ : δ ≤ 1 / 2) (herr : ∀ i, singleQueryErrorProb scheme i ≤ δ) :
     (Fintype.card ι : ℝ) * (1 - Real.binEntropy δ / Real.log 2) ≤
       Real.logb 2 (Fintype.card H) * ((T : ℝ) + 1) + T := by
-  refine le_trans ?_ (preprocessingPIR_lowerBound_avg scheme probing sim hpriv)
+  refine le_trans ?_ (preprocessingPIR_lowerBound_avg scheme probing hpriv)
   rcases isEmpty_or_nonempty ι with _ | ⟨⟨i₀⟩⟩
   · simp
   · have hδ0 : 0 ≤ δ := ENNReal.toReal_nonneg.trans (herr i₀)
@@ -705,63 +657,24 @@ private theorem logb_card_le_clog :
     Real.logb 2 (Fintype.card H) ≤ Nat.clog 2 (Fintype.card H) := by
   rcases Nat.eq_zero_or_pos (Fintype.card H) with h0 | hpos
   · simp [h0]
-  have hle : (Fintype.card H : ℝ) ≤ (2 : ℝ) ^ Nat.clog 2 (Fintype.card H) := by
-    exact_mod_cast Nat.le_pow_clog one_lt_two _
-  calc Real.logb 2 (Fintype.card H) ≤ Real.logb 2 ((2 : ℝ) ^ Nat.clog 2 (Fintype.card H)) :=
-        Real.logb_le_logb_of_le one_lt_two (by exact_mod_cast hpos) hle
-    _ = Nat.clog 2 (Fintype.card H) := by simp [Real.logb_pow]
+  rw [Real.logb_le_iff_le_rpow one_lt_two (by exact_mod_cast hpos), Real.rpow_natCast]
+  exact_mod_cast Nat.le_pow_clog one_lt_two _
 
-omit [DecidableEq ι] in
-/-- Real-valued perfect-correctness space–time lower bound for preprocessing PIR: a perfectly
-correct, single-query private scheme with `T` non-adaptive probes satisfies
-`n ≤ log₂ |H| * (T + 1) + T`. -/
-theorem preprocessingPIR_lowerBound_perfect_logb (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q)
-    (hpriv : IsSingleQueryPrivateWith scheme sim) (hc : scheme.IsCorrect) :
-    (Fintype.card ι : ℝ) ≤ Real.logb 2 (Fintype.card H) * ((T : ℝ) + 1) + T := by
-  classical
-  simpa using preprocessingPIR_lowerBound scheme probing sim hpriv (δ := 0) (by norm_num)
-    (fun i => (singleQueryErrorProb_eq_zero_of_isCorrect hc i).le)
-
-omit [DecidableEq ι] in
-/-- Integer perfect-correctness space–time lower bound for preprocessing PIR: with
-`S = ⌈log₂ |H|⌉` hint bits, `n ≤ S * (T + 1) + T`. -/
+/-- Integer zero-error space–time lower bound for preprocessing PIR: if every index has zero
+single-query error (`singleQueryErrorProb scheme i = 0`, implied by `scheme.IsCorrect` via
+`singleQueryErrorProb_eq_zero_of_isCorrect`), then with `S = ⌈log₂ |H|⌉` hint bits,
+`n ≤ S * (T + 1) + T`. -/
 theorem preprocessingPIR_lowerBound_perfect (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q)
-    (hpriv : IsSingleQueryPrivateWith scheme sim) (hc : scheme.IsCorrect) :
+    (probing : NonAdaptiveProbing scheme T) (hpriv : IsSingleQueryPrivate scheme)
+    (herr : ∀ i, singleQueryErrorProb scheme i = 0) :
     Fintype.card ι ≤ Nat.clog 2 (Fintype.card H) * (T + 1) + T := by
-  have h := preprocessingPIR_lowerBound_perfect_logb scheme probing sim hpriv hc
+  have h : (Fintype.card ι : ℝ) ≤ Real.logb 2 (Fintype.card H) * ((T : ℝ) + 1) + T := by
+    simpa using preprocessingPIR_lowerBound scheme probing hpriv (δ := 0) (by norm_num)
+      fun i => (herr i).le
   have hlog : Real.logb 2 (Fintype.card H) ≤ Nat.clog 2 (Fintype.card H) := logb_card_le_clog
   have : (Fintype.card ι : ℝ) ≤ (Nat.clog 2 (Fintype.card H) : ℝ) * ((T : ℝ) + 1) + T := by
     nlinarith [show (0 : ℝ) ≤ (T : ℝ) + 1 by positivity]
   exact_mod_cast this
-
-omit [DecidableEq ι] in
-/-- The multiplicative `S * T` form of the preprocessing PIR lower bound: for `S = ⌈log₂ |H|⌉ ≥ 1`
-and `T ≥ 1`, `n ≤ 3 * S * T`. -/
-theorem preprocessingPIR_ST_lowerBound (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q)
-    (hpriv : IsSingleQueryPrivateWith scheme sim) (hc : scheme.IsCorrect)
-    (hS : 1 ≤ Nat.clog 2 (Fintype.card H)) (hT : 1 ≤ T) :
-    Fintype.card ι ≤ 3 * Nat.clog 2 (Fintype.card H) * T := by
-  have h := preprocessingPIR_lowerBound_perfect scheme probing sim hpriv hc
-  nlinarith [Nat.mul_succ (Nat.clog 2 (Fintype.card H)) T]
-
-omit [DecidableEq ι] in
-/-- The square-root form of the preprocessing PIR lower bound: `n + 1 ≤ (max S T + 1) ^ 2`, where
-`S = ⌈log₂ |H|⌉`. -/
-theorem preprocessingPIR_max_lowerBound (scheme : Scheme ι H R Q A) {T : ℕ}
-    (probing : NonAdaptiveProbing scheme T) (sim : ProbComp Q)
-    (hpriv : IsSingleQueryPrivateWith scheme sim) (hc : scheme.IsCorrect) :
-    Fintype.card ι + 1 ≤ (max (Nat.clog 2 (Fintype.card H)) T + 1) ^ 2 := by
-  have h := preprocessingPIR_lowerBound_perfect scheme probing sim hpriv hc
-  have hS := le_max_left (Nat.clog 2 (Fintype.card H)) T
-  have hT := le_max_right (Nat.clog 2 (Fintype.card H)) T
-  have hmul : (Nat.clog 2 (Fintype.card H) + 1) * (T + 1) ≤
-      (max (Nat.clog 2 (Fintype.card H)) T + 1) * (max (Nat.clog 2 (Fintype.card H)) T + 1) :=
-    Nat.mul_le_mul (by omega) (by omega)
-  rw [sq]
-  nlinarith
 
 end LowerBound
 
