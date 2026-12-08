@@ -9561,6 +9561,14 @@ Michael Sipser and Daniel A. Spielman.
 Section VI (Lemma 15, pp. 1715-1716) provides the local-to-global distance formula.
 The formalization marks two-code, asymmetric, arbitrary-alphabet, and finite-ring extensions as original adaptations.
 
+<a id="cayley1849"></a>
+## cayley1849
+
+Arthur Cayley.
+"Sur les déterminants gauches."
+*Journal für die reine und angewandte Mathematik* 38:93–96, 1849 (bibliography key `Cayley1849`). https://doi.org/10.1515/crll.1849.38.93 . Bibliographic metadata checked via catalogue/DOI records on 2026-12-07 UTC; the full journal scan was not inspected locally, so citations remain paper-level.
+Cited in [Pfaffian.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/Pfaffian.lean) for the Pfaffian of an alternating matrix and Cayley's identity `Pf(A)² = det(A)`.
+
 <a id="diekertgastin2008"></a>
 ## diekertgastin2008
 
