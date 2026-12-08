@@ -14,21 +14,13 @@ public import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Interpolation
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Pedersen.Concrete
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Crypto.Computational.PedersenCommitment
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Foundations.Data.Polynomial.LagrangeEval
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PolyTime
-import Mathlib.LinearAlgebra.Lagrange
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Pedersen VSS: word-level asymptotic discrete-logarithm binding reduction
@@ -94,10 +86,18 @@ Every valid typed `Pedersen.Equivocation` from `Shamir.Pedersen.Concrete` encode
 
 ## References
 
+This word-level asymptotic binding game (`bindingGame`, drawing `α` uniformly via
+`PMF.uniformOfFintype (ZMod (F.order d))` over an arbitrary `setup`, rather than fair-coin
+`sampleExp` as in `PedersenCommitment.ProbComp`) and strict-PPT reduction are an **original**
+asymptotic formulation extending `Shamir.Pedersen.Concrete` (relates to #5684), not a registered
+formalization of a cited theorem from [Pedersen1991], Sections 4–6.
+
+* [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], Section 10.5
+  (Attack Game 10.4 / Definition 10.6, p. 409; Section 10.5.2, pp. 413–414) for `DiscreteLog`, and
+  Section 10.6.1, Fact 10.3 (pp. 414–415) for Pedersen commitment extraction.
 * [T. P. Pedersen, *Non-Interactive and Information-Theoretic Secure Verifiable Secret
-  Sharing*][Pedersen1991]. The asymptotic word-level game and strict-PPT reduction extend the
-  concrete binding game in `Shamir.Pedersen.Concrete` using `DiscreteLog` and
-  `extractNat_eq_of_pedersenCommit_eq` ([BonehShoup2023], Section 10.5 and Fact 10.3).
+  Sharing*][Pedersen1991], Section 3, Theorem 3.1 (via `extractNat_eq_of_pedersenCommit_eq`);
+  Sections 4–6 are cited only as historical context for threshold VSS.
 -/
 
 public section
@@ -120,7 +120,9 @@ structure WordShare where
   blinding : ℕ
   deriving DecidableEq
 
-/-- Multi-tape encoding of `WordShare` as `(node, value, blinding)`. -/
+/-- Multi-tape encoding of `WordShare` in field order `(node, value, blinding)`, with all three
+natural numbers encoded in binary (`encNat`); `enc_structure` frames `node` and `value` and leaves
+the trailing `blinding` field unframed. -/
 enc_structure encWordShare : WordShare where
   node : encNat, value : encNat, blinding : encNat
 
@@ -135,7 +137,10 @@ structure WordEquivocation where
   second : List WordShare
   deriving DecidableEq
 
-/-- Multi-tape encoding of `WordEquivocation` as `(commitments, first, second)`. -/
+/-- Multi-tape encoding of `WordEquivocation` in field order `(commitments, first, second)`, using
+`encList encBits` for `commitments` and `encList encWordShare` (binary `encNat` fields) for `first`
+and `second`; `enc_structure` frames `commitments` and `first` and leaves the trailing `second`
+field unframed. -/
 enc_structure encWordEquivocation : WordEquivocation where
   commitments : (encList encBits),
   first : (encList encWordShare),
@@ -175,6 +180,7 @@ theorem lagrangeReconstructNat_cast {q : ℕ} [Fact q.Prime] (pts : List (ℕ ×
           (p.2 : ZMod q)).sum := by
   rw [lagrangeReconstructNat, foldl_lagrangeReconstruct_cast, Nat.cast_zero, zero_add]
 
+@[local fun_prop]
 private theorem computableInPolyTime_lagrangeReconstructNat (F : PrimeOrderGroupFamily)
     {α : Type} {input : α ↪ List Bool}
     {d : α → F.Desc} {pts : α → List (ℕ × ℕ)}
@@ -185,7 +191,7 @@ private theorem computableInPolyTime_lagrangeReconstructNat (F : PrimeOrderGroup
   have hq : ComputableInPolyTime (fun a => F.order (d a)) input encNat :=
     F.computableInPolyTime_order.comp hd
   have hnodes : ComputableInPolyTime (fun a => (pts a).map Prod.fst) input (encList encNat) := by
-    polytime
+    realize_ppt
   unfold lagrangeReconstructNat
   refine ComputableInPolyTime.foldlWith_of_bounded_growth
     (encA := encProd encNat encNat) (encL := encList (encProd encNat encNat)) (encB := encNat)
@@ -197,26 +203,8 @@ private theorem computableInPolyTime_lagrangeReconstructNat (F : PrimeOrderGroup
     (hd.prod hnodes) hpts (.const 0) ?_
     (growth := fun a => (encNat (F.order (d a))).length)
     hq.polyBounded_length ?_
-  · let E := encProd (encProd (encProd F.encDesc (encList encNat)) encNat) (encProd encNat encNat)
-    have hd' : ComputableInPolyTime
-        (fun p : ((F.Desc × List ℕ) × ℕ) × ℕ × ℕ => (Prod.fst (Prod.fst (Prod.fst p))))
-        E F.encDesc := by polytime
-    have hnodes' : ComputableInPolyTime
-        (fun p : ((F.Desc × List ℕ) × ℕ) × ℕ × ℕ => (Prod.snd (Prod.fst (Prod.fst p))))
-        E (encList encNat) := by polytime
-    have hacc : ComputableInPolyTime
-        (fun p : ((F.Desc × List ℕ) × ℕ) × ℕ × ℕ => (Prod.snd (Prod.fst p))) E encNat := by
-      polytime
-    have hx' : ComputableInPolyTime
-        (fun p : ((F.Desc × List ℕ) × ℕ) × ℕ × ℕ => (Prod.fst (Prod.snd p))) E encNat := by
-      polytime
-    have hy' : ComputableInPolyTime
-        (fun p : ((F.Desc × List ℕ) × ℕ) × ℕ × ℕ => (Prod.snd (Prod.snd p))) E encNat := by
-      polytime
-    have hq' := F.computableInPolyTime_order.comp hd'
-    have hw := PrimeOrderGroupFamily.computableInPolyTime_lagrangeWeightNat
-      hd' hnodes' hx' (.const 0)
-    exact (hacc.binary_add' (hw.binary_mul' (hy'.binary_mod' hq'))).binary_mod' hq'
+  · have _ := F.computableInPolyTime_order
+    realize_ppt
   · intro a state entry _
     have hlt := Nat.mod_lt
       (state + PrimeOrderGroupFamily.lagrangeWeightNat (F.order (d a))
@@ -224,19 +212,6 @@ private theorem computableInPolyTime_lagrangeReconstructNat (F : PrimeOrderGroup
       (F.prime_order (d a)).pos
     simp only [encNat_apply, Nat.size_eq_bits_len] at *
     exact (Nat.size_le_size hlt.le).trans (Nat.le_add_left _ _)
-
-private theorem list_sum_smul {R M : Type*} [Semiring R] [AddCommMonoid M] [Module R M]
-    (l : List R) (x : M) : l.sum • x = (l.map (· • x)).sum := by
-  induction l with
-  | nil => simp
-  | cons a tl ih => simp [add_smul, ih]
-
-private theorem list_map_sum_add {α M : Type*} [AddCommMonoid M] (l : List α) (f₁ f₂ : α → M) :
-    (l.map f₁).sum + (l.map f₂).sum = (l.map fun a => f₁ a + f₂ a).sum := by
-  induction l with
-  | nil => simp
-  | cons a tl ih =>
-    simp only [List.map_cons, List.sum_cons, ← ih, add_assoc, add_left_comm]
 
 private theorem list_map_finset_sum {α ι M : Type*} [Fintype ι] [AddCommMonoid M]
     (l : List α) (f : α → ι → M) :
@@ -263,7 +238,7 @@ private theorem lagrangeReconstructNat_coeff_basis {q : ℕ} [Fact q.Prime] {t :
         (PrimeOrderGroupFamily.lagrangeWeightNat q nodes x 0 : ZMod q) *
           (x : ZMod q) ^ (j : ℕ)).map (· • c) := by
     simp [nodes, List.map_map, Function.comp_def]
-  rw [hmap, ← list_sum_smul]
+  rw [hmap, ← List.sum_smul]
   have hnodes_nodup : (nodes.map (Nat.cast : ℕ → ZMod q)).Nodup := by
     simpa [nodes, List.map_map, Function.comp_def] using hnodup
   have hdeg : ((_root_.Polynomial.X : _root_.Polynomial (ZMod q)) ^ (j : ℕ)).degree <
@@ -298,8 +273,8 @@ private theorem lagrangeReconstructNat_pedersen_eq_commit_zero (F : PrimeOrderGr
   have hnodes_b : (shares.map fun s => (s.node, s.blinding)).map Prod.fst = nodes := by
     simp [nodes, List.map_map, Function.comp_def]
   rw [lagrangeReconstructNat_cast, lagrangeReconstructNat_cast, hnodes_v, hnodes_b,
-    list_sum_smul, list_sum_smul, List.map_map, List.map_map, List.map_map, List.map_map,
-    list_map_sum_add shares]
+    List.sum_smul, List.sum_smul, List.map_map, List.map_map, List.map_map, List.map_map,
+    ← List.sum_map_add]
   have hstep :
       (shares.map fun s =>
         ((PrimeOrderGroupFamily.lagrangeWeightNat q nodes s.node 0 : ZMod q) *
@@ -390,29 +365,13 @@ private theorem lagrangeBasis_nodes_eq_finset {q : ℕ} [Fact q.Prime] [NeZero q
     List.mem_map.mpr ⟨i.val, Finset.mem_toList.mpr i.property, rfl⟩
   rw [PrimeOrderGroupFamily.lagrangeWeightNat_cast_eq_eval_basis hnodes_nodup hi_mem 0]
   simp only [Nat.cast_zero, Lagrange.eval_basis, @Lagrange.eval_basis _ _ _ (Classical.decEq S)]
-  have htoFinset :
-      nodes.toFinset = (Finset.univ : Finset S).image (fun j => (params.point j.val).val) := by
-    ext x
-    simp [nodes]
-  rw [htoFinset]
-  symm
-  refine Finset.prod_bij (fun (j : S) _ => (params.point j.val).val) ?_ ?_ ?_ ?_
-  · intro j hj
-    simp only [Finset.mem_erase, Finset.mem_image, Finset.mem_univ, true_and, and_true] at hj ⊢
-    exact ⟨fun hval => hj (Subtype.ext (params.point_injective
-      (by simpa [ZMod.natCast_zmod_val] using congrArg (Nat.cast : ℕ → ZMod q) hval))),
-      ⟨j, rfl⟩⟩
-  · intro j₁ _ j₂ _ hval
-    exact Subtype.ext (params.point_injective
-      (by simpa [ZMod.natCast_zmod_val] using congrArg (Nat.cast : ℕ → ZMod q) hval))
-  · intro x hx
-    simp only [Finset.mem_erase, Finset.mem_image, Finset.mem_univ, true_and] at hx
-    rcases hx with ⟨hne, j, rfl⟩
-    refine ⟨j, (@Finset.mem_erase _ (Classical.decEq S)).mpr
-      ⟨fun hji => hne (congrArg (fun k : S => (params.point k.val).val) hji),
-        Finset.mem_univ _⟩, rfl⟩
-  · intro j _
-    simp
+  let f : S → ℕ := fun j => (params.point j.val).val
+  have hfinj : Function.Injective f := fun j₁ j₂ h => Subtype.ext (params.point_injective
+    (by simpa [f, ZMod.natCast_zmod_val] using congrArg (Nat.cast : ℕ → ZMod q) h))
+  have htoFinset : nodes.toFinset = (Finset.univ : Finset S).image f := by ext x; simp [nodes, f]
+  classical
+  rw [htoFinset, ← Finset.image_erase hfinj, Finset.prod_image (fun _ _ _ _ h => hfinj h)]
+  exact Finset.prod_congr (by ext; simp) fun j _ => by simp [f]
 
 private theorem lagrangeReconstructNat_encodeOpening_eq_secret (F : PrimeOrderGroupFamily)
     (d : F.Desc) {Party : Type*} [Fintype Party]
@@ -519,40 +478,9 @@ theorem isPPTOn_vssToDLWord (F : PrimeOrderGroupFamily)
     {A : ℕ → F.Desc × List Bool → ProbComp WordEquivocation}
     (hA : IsPPTOn F.encDiscreteLogInput encWordEquivocation (fun input => A input.1 input.2)) :
     IsPPTOn F.encDiscreteLogInput encBits (fun input => vssToDLWord F A input.1 input.2) := by
-  unfold vssToDLWord
-  refine hA.bind_with ?_
-  let E := encProd F.encDiscreteLogInput encWordEquivocation
-  have hd : ComputableInPolyTime
-      (fun p : (ℕ × F.Desc × List Bool) × WordEquivocation => Prod.fst (Prod.snd (Prod.fst p)))
-      E F.encDesc := by polytime
-  have hfirst : ComputableInPolyTime
-      (fun p : (ℕ × F.Desc × List Bool) × WordEquivocation => p.2.first)
-      E (encList encWordShare) := by polytime
-  have hsecond : ComputableInPolyTime
-      (fun p : (ℕ × F.Desc × List Bool) × WordEquivocation => p.2.second)
-      E (encList encWordShare) := by polytime
-  have hval : ComputableInPolyTime (fun s : WordShare => (s.node, s.value))
-      encWordShare (encProd encNat encNat) := by polytime
-  have hblind : ComputableInPolyTime (fun s : WordShare => (s.node, s.blinding))
-      encWordShare (encProd encNat encNat) := by polytime
-  have hs₁ := computableInPolyTime_lagrangeReconstructNat F hd
-    ((ComputableInPolyTime.map hval).comp hfirst)
-  have hr₁ := computableInPolyTime_lagrangeReconstructNat F hd
-    ((ComputableInPolyTime.map hblind).comp hfirst)
-  have hs₂ := computableInPolyTime_lagrangeReconstructNat F hd
-    ((ComputableInPolyTime.map hval).comp hsecond)
-  have hr₂ := computableInPolyTime_lagrangeReconstructNat F hd
-    ((ComputableInPolyTime.map hblind).comp hsecond)
-  have hextract := PrimeOrderGroupFamily.computableInPolyTime_extractNat hd hr₂ hs₁ hr₁ hs₂
-  exact (by polytime : ComputableInPolyTime
-      (fun p : (ℕ × F.Desc × List Bool) × WordEquivocation =>
-        let q := F.order (Prod.fst (Prod.snd (Prod.fst p)))
-        (PrimeOrderGroupFamily.extractNat q
-          (lagrangeReconstructNat q (p.2.second.map fun s => (s.node, s.blinding)))
-          (lagrangeReconstructNat q (p.2.first.map fun s => (s.node, s.value)))
-          (lagrangeReconstructNat q (p.2.first.map fun s => (s.node, s.blinding)))
-          (lagrangeReconstructNat q (p.2.second.map fun s => (s.node, s.value)))).bits)
-      E encBits).isPPTOn
+  dsimp only [vssToDLWord]
+  unfold PrimeOrderGroupFamily.encDiscreteLogInput at hA ⊢
+  realize_ppt
 
 /-- Tight per-parameter binding reduction for Pedersen VSS: at every security parameter `n`, the
 success probability of `A` in `bindingGame` is at most the discrete-logarithm success probability
@@ -590,9 +518,12 @@ theorem succProbability_bindingGame_le_discreteLogGame (F : PrimeOrderGroupFamil
     exact PMF.coe_le_one _ _
   · simp [he]
 
-/-- Asymptotic computational binding of Pedersen VSS under `PrimeOrderGroupFamily.DiscreteLog`:
-every uniform strict-PPT word-level equivocator `A` succeeds in `bindingGame` with negligible
-probability. -/
+/-- Original word-level asymptotic computational binding formulation for Pedersen VSS extending
+`Shamir.Pedersen.Concrete` (relates to #5684; not a registered formalization of a cited theorem
+from [Pedersen1991], Sections 4–6): under `PrimeOrderGroupFamily.DiscreteLog` ([BonehShoup2023],
+Section 10.5), every uniform strict-PPT word-level equivocator `A` succeeds in `bindingGame`
+(which draws `α` uniformly via `PMF.uniformOfFintype (ZMod (F.order d))` over an arbitrary `setup`)
+with negligible probability. -/
 theorem negligible_bindingGame_of_discreteLog (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (hDL : F.DiscreteLog setup)
     (threshold : F.Desc → ℕ)
