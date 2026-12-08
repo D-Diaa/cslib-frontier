@@ -125,7 +125,6 @@ private theorem realizes_ftInitTrStep : Realizes .exact
   realize
   all_goals
     rcases h with ⟨h16, haux, hn, hs1, hfr⟩
-    have hfront := hmem.frontier_fits
     fits
 
 private def ftTreeStep (d : FTCtx × FTPhaseIterAcc) : Memory.Prog FTPhaseIterAcc := do
@@ -149,7 +148,6 @@ private theorem realizes_ftTreeStep : Realizes .exact
   realize [realizes_ftRunTree]
   all_goals
     rcases h with ⟨h16, haux, hs1, hs, haux_fr, hrun⟩
-    have hfront := hmem.frontier_fits
     first
     | exact hrun (by assumption)
     | fits
@@ -171,7 +169,6 @@ private theorem realizes_ftWriteCompStep : Realizes .exact
   realize
   all_goals
     rcases h with ⟨h16, haux, hv1, hv, hfr, htr⟩
-    have hfront := hmem.frontier_fits
     fits
 
 private def ftPhaseBody (d : FTPhaseBodyArgs) : Memory.Prog FTPhaseOut := do
@@ -575,10 +572,7 @@ theorem ftPhaseProg_spec {w n mRef : ℕ} {es : List (IndexedEdge n)}
       obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp he
       rw [← hweight, ← (hin i hi).2.2.1]
       exact hwf.mem_fits _
-  have hfit_2m : Fits w (2 * es.length + 1) := by
-    by_cases hm0 : es.length = 0
-    · rw [hm0]; exact h16.of_le (by omega)
-    · exact hwf.frontier_fits.of_le (by omega)
+  have hfit_2m : Fits w (2 * es.length + 1) := by fits
   have hfit_sel : Fits w (selLen0 + n + 1) := hfit_fr.of_le (by omega)
   have hn : Fits w n := hfit_fr.of_le (by omega)
   have hmul_div : n * ((2 * mRef) / n) ≤ 2 * mRef := Nat.mul_div_le (2 * mRef) n

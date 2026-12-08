@@ -43,9 +43,10 @@ subexpressions actually appearing in the goal and arithmetic context, then runs 
 * `k < 2 ^ k` (`Nat.lt_two_pow_self`);
 * power-of-two monotonicity `(2 ^ d) * 2 ^ i ≤ 2 ^ j` when `d + i ≤ j` (`d ∈ {0, 1, 2, 3}`),
   bridging `(2 : ℤ) ^ k` to `((2 ^ k : ℕ) : ℤ)` via `Int.natCast_pow`;
-* `i.val < n` (`Fin.isLt`) for `Fin.val` reads;
-* `x.regs i < 2 ^ w` and `x.mem a < 2 ^ w` for concrete reads of data with a `Data.Bounded w x`
-  hypothesis, and `s.mem a < 2 ^ w` for `Memory.WellFormed w s` hypotheses in context.
+* `i.val < n` (`Fin.isLt`) for `Fin.val` reads, and `b.toNat ≤ 1` (`Bool.toNat_le`);
+* `x.regs i < 2 ^ w` and `x.mem a < 2 ^ w` for concrete reads of data with `Data.Bounded w x`,
+  `x.frontier < 2 ^ w` for `RData.Bounded w x`, and `s.frontier < 2 ^ w` / `s.mem a < 2 ^ w`
+  for `Memory.WellFormed w s` hypotheses in context.
 
 When multiplication or small powers (`^ 2`..`^ 4`) appear and Stage 2 still cannot close the bound,
 a third stage injects `ℕ` product-monotonicity facts (`Nat.le_mul_self`, positive-factor projections
@@ -88,12 +89,17 @@ open Cslib.Tactic.WramOmega (isPowerOfTwo proveOmega?)
 /-- Name of `Cslib.GenericRAM.Signed.Fits`, checked without importing `GenericRAM.Signed`. -/
 private def signedFitsName : Name := `Cslib.GenericRAM.Signed.Fits
 
-/-- Names for `Memory.WellFormed.mem_fits` and `Memory.State.mem` (field `0` of `Memory.State`),
-checked without importing `DataStructure.Memory`. -/
+/-- Names for `Memory.WellFormed` and `RData.Bounded` hooks, checked without importing
+`DataStructure.Memory` or `WordRAM.Resizable`. -/
 private def wellFormedName : Name := `Cslib.DataStructure.Memory.WellFormed
+private def wellFormedFrontierFitsName : Name :=
+  `Cslib.DataStructure.Memory.WellFormed.frontier_fits
 private def wellFormedMemFitsName : Name := `Cslib.DataStructure.Memory.WellFormed.mem_fits
 private def memStateName : Name := `Cslib.DataStructure.Memory.State
 private def memStateMemName : Name := `Cslib.DataStructure.Memory.State.mem
+private def rdataBoundedName : Name := `Cslib.WordRAM.Resizable.RData.Bounded
+private def rdataBoundedFrontierFitsName : Name :=
+  `Cslib.WordRAM.Resizable.RData.Bounded.frontier_fits
 
 /-- Whether `e` is a power of two `(2 : ℤ) ^ k` on integers. -/
 private def isIntPowerOfTwo (e : Expr) : Bool :=
@@ -427,6 +433,8 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
   let mut linProofs : Array Expr := #[]
   let mut expProofs : Array Expr := #[]
   let mut wellFormed : Array (Expr × Expr × Expr) := #[]
+  let mut frontierHyps : Array (Expr × Expr) := #[]
+  let env ← getEnv
   for h in baseHyps do
     roots := roots.push h.type
     if !h.type.isForall then
@@ -445,7 +453,16 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
     let ty ← instantiateMVars d.type
     let tyClean := ty.cleanupAnnotations
     if tyClean.isAppOfArity wellFormedName 2 then
-      wellFormed := wellFormed.push (d.toExpr, tyClean.getArg! 0, tyClean.getArg! 1)
+      let (w, s) := (tyClean.getArg! 0, tyClean.getArg! 1)
+      wellFormed := wellFormed.push (d.toExpr, w, s)
+      if env.contains wellFormedFrontierFitsName then
+        frontierHyps := frontierHyps.push
+          (mkApp3 (mkConst wellFormedFrontierFitsName) w s d.toExpr, w)
+    else if tyClean.isAppOfArity rdataBoundedName 3 &&
+        env.contains rdataBoundedFrontierFitsName then
+      let w := tyClean.getArg! 1
+      frontierHyps := frontierHyps.push (mkApp4 (mkConst rdataBoundedFrontierFitsName)
+        (tyClean.getArg! 0) w (tyClean.getArg! 2) d.toExpr, w)
     if let some v := d.value? then
       let v ← instantiateMVars v
       if (target.find? (· == d.toExpr)).isSome && exprSmall v 128 then
@@ -464,12 +481,17 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
     let cur ← natExps.get
     if cur.size < maxPowExps && !cur.contains k then
       natExps.modify (·.push k)
-  let pushFits (prf w : Expr) : MetaM Unit := do
+  let pushFits (prf w : Expr) : MetaM (Option Expr) := do
     try
       let ty ← unfoldFits (← inferType prf)
-      pushFact pool (← mkExpectedTypeHint prf ty) (some ty)
+      let h ← mkExpectedTypeHint prf ty
+      pushFact pool h (some ty)
       pushExp w
-    catch _ => pure ()
+      return some h
+    catch _ => return none
+  for (prf, w) in frontierHyps do
+    if let some h ← pushFits prf w then
+      linProofs := linProofs.push h
   let rec visit (inTarget : Bool) (t : Expr) (visited : IO.Ref (Std.HashSet Expr)) :
       MetaM Unit := do
     if t.hasLooseBVars then return
@@ -514,6 +536,11 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
             pushFact pool (mkApp (mkConst ``Nat.one_shiftLeft) k)
             pushExp k
           catch _ => pure ()
+    if t.isAppOfArity ``Bool.toNat 1 then
+      try
+        pushFact pool (mkApp (mkConst ``Bool.toNat_le) (t.getArg! 0))
+        if inTarget then pushExp (mkNatLit 1)
+      catch _ => pure ()
     if t.isAppOfArity ``Fin.val 2 then
       let n := t.getArg! 0
       let i := t.getArg! 1
@@ -539,11 +566,11 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
       | Cslib.WordRAM.Data.regs _ x i =>
         for (hb, w, xb) in bounded do
           if x == xb then
-            try pushFits (mkApp (← mkAppM ``And.left #[hb]) i) w catch _ => pure ()
+            try discard <| pushFits (mkApp (← mkAppM ``And.left #[hb]) i) w catch _ => pure ()
       | Cslib.WordRAM.Data.mem _ x a =>
         for (hb, w, xb) in bounded do
           if x == xb then
-            try pushFits (mkApp (← mkAppM ``And.right #[hb]) a) w catch _ => pure ()
+            try discard <| pushFits (mkApp (← mkAppM ``And.right #[hb]) a) w catch _ => pure ()
       | _ => pure ()
     unless wellFormed.isEmpty do
       let memRead? :=
@@ -552,8 +579,9 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
           | .app (.proj n 0 s) a => if n == memStateName then some (s, a) else none
           | _ => none
       if let some (s, a) := memRead? then
-        for (hb, w, sb) in wellFormed do
-          if s == sb then pushFits (mkApp4 (mkConst wellFormedMemFitsName) w s hb a) w
+        if env.contains wellFormedMemFitsName then
+          for (hb, w, sb) in wellFormed do
+            if s == sb then discard <| pushFits (mkApp4 (mkConst wellFormedMemFitsName) w s hb a) w
   let visited ← IO.mkRef ({} : Std.HashSet Expr)
   visit true target visited
   for r in roots.extract 1 roots.size do
@@ -986,6 +1014,8 @@ private def quickTargetFacts (target : Expr) : MetaM (Array Expr) := do
       try acc.modify (·.push (← mkAppM ``Nat.shiftRight_le #[a, k])) catch _ => pure ()
   if v == w then
     try acc.modify (·.push (← mkAppOptM ``Nat.lt_two_pow_self #[some w])) catch _ => pure ()
+  if v.isAppOfArity ``Bool.toNat 1 then
+    try acc.modify (·.push (mkApp (mkConst ``Bool.toNat_le) (v.getArg! 0))) catch _ => pure ()
   acc.get
 
 /-- The most hypotheses that mention `Fits` for which `prove?` tries `omega`. Beyond it, as in
@@ -1047,11 +1077,12 @@ When the direct linear attempt cannot close the bound, `fits` injects bounded do
 subexpressions present in the goal and arithmetic context (`Nat.div_le_self`, `Nat.mod_le`,
 `Nat.mod_lt`, `Nat.and_le_left`/`right`, `Nat.shiftRight_le`, `Nat.one_shiftLeft`, bottom-up
 `^^^`/`|||`/`<<<`/`*` bounds including `a <<< s + 2 ^ s ≤ 2 ^ w`, `Nat.lt_two_pow_self`,
-power-of-two monotonicity, `Fin.isLt`, and `Data.Bounded` / `Memory.WellFormed` reads), then
-retries `omega`. When multiplication or small powers (`^ 2`..`^ 4`) appear and Stage 2 still cannot
-close the bound, a third stage adds `ℕ` product-monotonicity facts (`Nat.le_mul_self`,
-positive-factor projections, and pairwise factor-list bounds with strict-stride tightening), retries
-`omega`, and finally tries a heartbeat-bounded `grind only` on the cleaned arithmetic context.
+power-of-two monotonicity, `Bool.toNat_le`, `Fin.isLt`, `Data.Bounded` reads, `Memory.WellFormed`
+frontier/read bounds, and `RData.Bounded` frontier bounds), then retries `omega`. When
+multiplication or small powers (`^ 2`..`^ 4`) appear and Stage 2 still cannot close the bound, a
+third stage adds `ℕ` product-monotonicity facts (`Nat.le_mul_self`, positive-factor projections,
+and pairwise factor-list bounds with strict-stride tightening), retries `omega`, and finally tries
+a heartbeat-bounded `grind only` on the cleaned arithmetic context.
 
 * `fits [h₁, h₂]` also uses the statements of the terms `h₁` and `h₂`, unfolded likewise, for
   facts `omega` cannot derive, such as bounds on products.

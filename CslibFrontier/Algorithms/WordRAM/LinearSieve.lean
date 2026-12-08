@@ -320,11 +320,7 @@ private theorem realizes_markStep :
   all_goals
     dsimp only [markStepSafe] at h
     obtain ⟨h1, h2, h3⟩ := h
-    have hfront := hmem.frontier_fits
-    first
-    | exact h2
-    | exact hfront.of_le h1.le
-    | exact hfront.of_le (h3 (Nat.le_of_not_lt hc)).le
+    first | exact h2 | fits
 
 private def markLoopSafe (w : ℕ) (e : ℕ × ℕ × ℕ × ℕ × ℕ) (s : Memory.State) : Prop :=
   whileSafe (fun (_, _, _, _, c) j => j < c) markStep markStepSafe w e e.2.2.2.2 0 s
@@ -360,15 +356,13 @@ private theorem realizes_sieveStep :
   all_goals
     dsimp only [sieveStepSafe] at h
     obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
-    have hfront := hmem.frontier_fits
     first
     | exact h4
     | exact h5
     | exact Nat.ne_of_gt h3
-    | exact hfront.of_le h1.le
-    | exact hfront.of_le h2.le
     | exact h6 ‹_›
     | exact h7 ‹_›
+    | fits
 
 /-! ## Specification -/
 
@@ -390,7 +384,7 @@ private theorem markStep_triple {w n lpf primes i m cnt j : ℕ} {S : Set ℕ} {
     (Nat.mul_comm _ _).trans_le (Nat.mul_le_of_le_div i p n (hle.trans hm))
   refine ⟨?_, ?_⟩
   · dsimp only [markStepSafe]
-    refine ⟨by omega, hfit.of_le (by omega), fun hle => ?_⟩
+    refine ⟨by omega, by fits, fun hle => ?_⟩
     have := hip hle
     omega
   · dsimp only [markStep]
@@ -514,8 +508,7 @@ private theorem sieveStep_spec {w n lpf primes F i cnt : ℕ} {u : Memory.State}
       fun r u' => r.1 = i + 1 ∧ SieveInv w n lpf primes F (i + 1) r.2 u' := by
   obtain ⟨hcnt, hufr, huwf, hlp, hpr⟩ := hI
   rw [card_cofactor_eq hi]
-  have hfit := huwf.frontier_fits
-  have hfi : Fits w i := hfit.of_le (by omega)
+  have hfi : Fits w i := by fits
   have hcn : cnt ≤ n := hcnt ▸ (Nat.count_le (p := Nat.Prime)).trans hin
   have hS : Set.Ico lpf (lpf + (n + 1)) ⊆ Set.Ico lpf (primes + (n + 1)) :=
     Set.Ico_subset_Ico_right (by omega)
@@ -547,7 +540,7 @@ private theorem sieveStep_spec {w n lpf primes F i cnt : ℕ} {u : Memory.State}
     have hmin : min i (n / i) = min i.minFac (n / i) := by rw [hp.minFac_eq]
     refine ⟨?_, ?_⟩
     · dsimp only [sieveStepSafe]
-      exact ⟨by omega, by omega, by omega, hfit.of_le (by omega), hfit.of_le (by omega),
+      exact ⟨by omega, by omega, by omega, by fits, by fits,
         fun _ => hmin ▸ hsafeM, fun h => absurd hl0 h⟩
     · dsimp only [sieveStep]
       framed_triple [hl0, hmin]
@@ -566,7 +559,7 @@ private theorem sieveStep_spec {w n lpf primes F i cnt : ℕ} {u : Memory.State}
     obtain ⟨r, t, -, -, hftM', -, htfr, htwf, htout, htmarks⟩ := hftM.exists_eq
     refine ⟨?_, ?_⟩
     · dsimp only [sieveStepSafe]
-      exact ⟨by omega, by omega, by omega, hfit.of_le (by omega), hfit.of_le (by omega),
+      exact ⟨by omega, by omega, by omega, by fits, by fits,
         fun h => absurd (hl ▸ h) hl0, fun _ => hl ▸ hsafeM⟩
     · dsimp only [sieveStep]
       framed_triple [hl, hl0]

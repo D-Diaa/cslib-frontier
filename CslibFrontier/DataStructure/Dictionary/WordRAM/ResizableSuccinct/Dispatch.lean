@@ -491,7 +491,7 @@ private theorem activeKeyHash_exec {U V w N n n_init base L_peak : ℕ}
           (45208 * inEpochFactor + 178 + T) (· = y)) ∧
       ActiveKeyCtx V w N n n_init base θ s_abs u x x₄ := by
   have h8 : 8 ≤ compactedEpochWords U V w N n := eight_le_compactedEpochWords U V w N n
-  obtain ⟨hx₂b, -, hhead⟩ := countHead_exec hx hL hbase (hx.frontier_fits.of_le (by omega))
+  obtain ⟨hx₂b, -, hhead⟩ := countHead_exec hx hL hbase (by fits)
     (by omega) hsplit.root_hdr.hdr_n
   obtain ⟨x₄, hctx, hc⟩ :=
     loadActiveKeyHash_exec u hx₂b hn hev hfr hL hsplit (by simp [RData.set, hbase])
@@ -725,10 +725,8 @@ private theorem inEpochInsertCode_active_exec {U V w N n n_init base L_peak : �
     rw [hfr]
     exact (Nat.add_le_add_left (compactedEpochWords_mono (le_max_left n n')) base).trans hL_peak
   have h8 : 8 ≤ compactedEpochWords U V w N n := eight_le_compactedEpochWords U V w N n
-  have hfit1 : Fits w 1 := hx.frontier_fits.of_le (by omega)
-  have hfit6 : Fits w 6 := hx.frontier_fits.of_le (by omega)
-  obtain ⟨hex_ld, hx₁b⟩ := loadAtOffCode_exec (rAddr := rBase) (rDst := rCnt) (rTmp := rCur) hx hL
-    (eReg_ne (by decide)) hbase hfit6 (by omega)
+  obtain ⟨hex_ld, hx₁b⟩ := loadAtOffCode_exec (off := 6) (rAddr := rBase) (rDst := rCnt)
+    (rTmp := rCur) hx hL (eReg_ne (by decide)) hbase (by fits) (by omega)
   have hcnt : x.mem (base + 6) = n := hsplit.root_hdr.hdr_n
   rw [hcnt] at hex_ld hx₁b
   obtain ⟨x₃, hctx, c⟩ :=
@@ -768,9 +766,9 @@ private theorem inEpochInsertCode_active_exec {U V w N n n_init base L_peak : �
       reg ≠ rFound → reg ≠ rPhys → reg ≠ rBucket → reg ≠ rMicro → x₄.regs reg = x₃.regs reg :=
     fun reg h1 h88 hf hp hb hm => hframe_sr reg h1 (tmpInsSearch_ne_reg h88 hf hp hb hm)
   set x₅ := x₄.set rOne 1
-  have hex_o := RDemonicExec.const (B := .exact) (d := rOne) (x := x₄)
-    ((hx₄f.trans c.ff).le.trans (hfr ▸ hL)) hfit1
-  have hr₅ : EpochRegs U V w N n base x₅ := hr₄.set_eReg hfit1 (by decide)
+  have hex_o := RDemonicExec.const (B := .exact) (w := w) (d := rOne) (v := 1) (x := x₄)
+    ((hx₄f.trans c.ff).le.trans (hfr ▸ hL)) (by fits)
+  have hr₅ : EpochRegs U V w N n base x₅ := hr₄.set_eReg (by fits) (by decide)
   have hx₅_ff : x₅.frontier = base + compactedEpochWords U V w N n := hx₄f.trans c.ff
   have hx₅_u : x₅.regs rArgU = u.val := by simp [x₅, RData.set, hx₄_pres, c.u_reg]
   have hx₅_v : x₅.regs rArgV = v := by simp [x₅, RData.set, hx₄_pres, hx₃_v]
@@ -979,7 +977,6 @@ private theorem inEpochDeleteCode_active_exec {U V w N n n_init base L_peak : �
   have hvals' : Dictionary.ValuesBounded V s_abs' :=
     Dynamic.valuesBounded_delete hsplit.vals_lt u
   have h8 : 8 ≤ compactedEpochWords U V w N n := eight_le_compactedEpochWords U V w N n
-  have hfit1 : Fits w 1 := hx.frontier_fits.of_le (by omega)
   obtain ⟨x₄, hpre, c⟩ := activeKeyHash_exec u hx hn hev hfr hL hsplit hbase hu_reg
   set x₅ := x₄.set rHq (x₄.regs rHashOut)
   have hex_cp_hq := RDemonicExec.copy (B := .exact) (w := w) (d := rHq) (s := rHashOut) (x := x₄)
@@ -1069,9 +1066,9 @@ private theorem inEpochDeleteCode_active_exec {U V w N n n_init base L_peak : �
     fun reg h1 h88 => hframe_fin reg h1 (tmpDelFin_ne_reg h88)
   have hx₈_ff : x₈.frontier = base + compactedEpochWords U V w N n := hx₈f.trans hx₇_ff
   set x₉ := x₈.set rOne 1
-  have hex_o := RDemonicExec.const (B := .exact) (d := rOne) (x := x₈)
-    (hx₈_ff.le.trans (hfr ▸ hL)) hfit1
-  have hr₉ : EpochRegs U V w N n base x₉ := hr₈.set_eReg hfit1 (by decide)
+  have hex_o := RDemonicExec.const (B := .exact) (w := w) (d := rOne) (v := 1) (x := x₈)
+    (hx₈_ff.le.trans (hfr ▸ hL)) (by fits)
+  have hr₉ : EpochRegs U V w N n base x₉ := hr₈.set_eReg (by fits) (by decide)
   have hbelow_x₈ : ∀ addr < base, x₈.mem addr = x.mem addr := fun addr haddr =>
     (hbelow8 addr haddr).trans
       ((hx₇_out_mem addr (Or.inl (Nat.lt_add_right offScratch haddr))).trans
@@ -1204,7 +1201,7 @@ theorem inEpochOpCode_active_demonicExec {U V w N n n_init base : ℕ}
     rw [hfr]; exact Nat.add_le_add_left (compactedEpochWords_mono (le_max_left n n')) base
   have h8 : 8 ≤ compactedEpochWords U V w N n := eight_le_compactedEpochWords U V w N n
   obtain ⟨hx₁b, hx₁_base, harg₁, hdisp⟩ :=
-    opDispatch_exec hx hL (hx.frontier_fits.of_le (by omega)) hbase harg
+    opDispatch_exec hx hL (by fits) hbase harg
   have hpost : ActiveOpPost V w N n_init base (base + inEpochPeakWords V w N n s_abs o) θ s_abs o
       (opCodeOf o) ((x.set rZero 0).set rOne 1) := by
     cases o with
