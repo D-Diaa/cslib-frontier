@@ -7,17 +7,18 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-import Cslib.Foundations.Data.BitString
 import CslibFrontier.Crypto.Protocols.MPC.OT1N
+import CslibFrontier.Crypto.Protocols.MPC.SharedMul
 import Mathlib.Algebra.Ring.BooleanRing
 import Mathlib.Data.ZMod.Basic
 
 /-!
 # Tests for 1-out-of-`N` Oblivious Transfer from 1-out-of-2 OT
 
-Non-vacuity, definitional `ot14Spec` compatibility, arbitrary-group, and `k = 0` boundary
-witnesses for `CslibFrontier.Crypto.Protocols.MPC.OT1N`, using ordinary module imports (no
-`import all`).
+Definitional `ot14Spec` / `ot14World` compatibility (including zero-cast typechecking of
+`perfectSemiHonestPrivate_bcrOT1N 2 Bool`) and concrete boundary evaluations of `bcrSenderQuery`,
+`bcrReceiverRealAns`, and `bcrReceiverOutput` across the `idx ≤ k` vs. `idx = k + 1` branch split
+(`k = 1` over `ZMod 5` and `k = 0` over `Bool`), using ordinary module imports (no `import all`).
 -/
 
 set_option linter.privateModule false
@@ -32,33 +33,37 @@ example :
       ot1NFunctionality 4 Bool = ot14World () :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-/-- Zero-cast `OT_1^4` over `Bool` (`k = 2`, 3 calls to `otSpec Bool`, zero advantage). -/
-example (I : Finset (Fin 2)) (x : (i : Fin 2) → ot14Spec.Query () i) (D : _ → ProbComp Bool) :
-    PerfectSemiHonestPrivate bcrOT14Protocol (otWorld Bool) (ot14World ()) bcrOT14Sim ∧
-      semiHonestAdvantage bcrOT14Protocol (otWorld Bool) (ot14World ()) I (bcrOT14Sim I) x D = 0 ∧
-      (seqBatchOTSchedule 3 Bool).oracleRounds = 3 :=
-  ⟨perfectSemiHonestPrivate_bcrOT14,
-    perfectSemiHonestPrivate_bcrOT14.semiHonestAdvantage_eq_zero I x D,
-    oracleRounds_seqBatchOTSchedule 3 Bool⟩
-
-/-- Non-binary group witness: `OT_1^5` over `ZMod 5` (`k = 3`, 4 calls). -/
+/-- `bcrOT1NProtocol 2 Bool` realizes `ot14World ()` in `otWorld Bool` directly with zero casts. -/
 example :
-    PerfectSemiHonestPrivate (bcrOT1NProtocol 3 (ZMod 5)) (otWorld (ZMod 5))
-        (ot1NFunctionality 5 (ZMod 5)) (bcrOT1NSim 3 (ZMod 5)) ∧
-      (seqBatchOTSchedule 4 (ZMod 5)).oracleRounds = 4 :=
-  ⟨perfectSemiHonestPrivate_bcrOT1N 3 (ZMod 5), oracleRounds_seqBatchOTSchedule 4 (ZMod 5)⟩
+    PerfectSemiHonestPrivate (bcrOT1NProtocol 2 Bool) (otWorld Bool) (ot14World ())
+      (bcrOT1NSim 2 Bool) :=
+  perfectSemiHonestPrivate_bcrOT1N 2 Bool
 
-/-- Multi-bit string witness: `OT_1^3` over `BitString 4` (`k = 1`, 2 calls). -/
+/-- Concrete branch-split evaluation for `k = 1` (`OT_1^3` over `ZMod 5`): sender queries,
+receiver answers, and reconstructed outputs for `idx = 0, 1` (`idx ≤ k`) and `idx = 2`
+(`idx = k + 1`). -/
 example :
-    PerfectSemiHonestPrivate (bcrOT1NProtocol 1 (BitString 4)) (otWorld (BitString 4))
-        (ot1NFunctionality 3 (BitString 4)) (bcrOT1NSim 1 (BitString 4)) ∧
-      (seqBatchOTSchedule 2 (BitString 4)).oracleRounds = 2 :=
-  ⟨perfectSemiHonestPrivate_bcrOT1N 1 (BitString 4),
-    oracleRounds_seqBatchOTSchedule 2 (BitString 4)⟩
+    let m : Fin 3 → ZMod 5 := ![2, 4, 1]
+    let r : Fin 1 → ZMod 5 := ![3]
+    bcrSenderQuery 0 m r = (2, 3) ∧
+      bcrSenderQuery 1 m r = (2, 4) ∧
+      bcrReceiverRealAns m 0 r 0 = 2 ∧
+      bcrReceiverRealAns m 0 r 1 = 2 ∧
+      bcrReceiverOutput 0 (bcrReceiverRealAns m 0 r) = 2 ∧
+      bcrReceiverRealAns m 1 r 0 = 3 ∧
+      bcrReceiverRealAns m 1 r 1 = 2 ∧
+      bcrReceiverOutput 1 (bcrReceiverRealAns m 1 r) = 4 ∧
+      bcrReceiverRealAns m 2 r 0 = 3 ∧
+      bcrReceiverRealAns m 2 r 1 = 4 ∧
+      bcrReceiverOutput 2 (bcrReceiverRealAns m 2 r) = 1 := by
+  decide
 
-/-- Boundary `k = 0`: `OT_1^2` over `Bool` uses zero masks and `1` call to `otSpec Bool`. -/
+/-- Degenerate `k = 0` boundary (`OT_1^2` over `Bool`, zero masks, `1` OT call): both `idx = 0`
+and `idx = 1` recover the sender's bit directly. -/
 example :
-    PerfectSemiHonestPrivate (bcrOT1NProtocol 0 Bool) (otWorld Bool)
-        (ot1NFunctionality 2 Bool) (bcrOT1NSim 0 Bool) ∧
-      (seqBatchOTSchedule 1 Bool).oracleRounds = 1 :=
-  ⟨perfectSemiHonestPrivate_bcrOT1N 0 Bool, oracleRounds_seqBatchOTSchedule 1 Bool⟩
+    let m : Fin 2 → Bool := ![true, false]
+    let r : Fin 0 → Bool := Fin.elim0
+    bcrSenderQuery 0 m r = (true, false) ∧
+      bcrReceiverOutput 0 (bcrReceiverRealAns m 0 r) = true ∧
+      bcrReceiverOutput 1 (bcrReceiverRealAns m 1 r) = false := by
+  decide

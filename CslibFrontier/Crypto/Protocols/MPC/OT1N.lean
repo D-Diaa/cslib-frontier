@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.MPC.BatchOT.Sequential
-public import CslibFrontier.Crypto.Protocols.MPC.Composition
-public import CslibFrontier.Crypto.Protocols.MPC.SharedMul
 
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.UniformRelabel
@@ -28,17 +26,16 @@ and unrestricted `ProbComp` simulators (no `IsPPTOn` witness).
 
 At `N = 4` and `M = Bool`, `ot1NSpec 4 Bool`, `ot1NAnswer`, `ot1NWorld 4 Bool`, and
 `ot1NFunctionality 4 Bool` are definitionally equal to `ot14Spec`, `ot14Answer`, `ot14World`, and
-`ot14World ()` from `CslibFrontier.Crypto.Protocols.MPC.SharedMul`, giving a zero-cast plug-in
-realization (`bcrOT14Protocol`, `bcrOT14Sim`, `perfectSemiHonestPrivate_bcrOT14`) using `3` calls
-to `otSpec Bool`.
+`ot14World ()` from `CslibFrontier.Crypto.Protocols.MPC.SharedMul`, so `bcrOT1NProtocol 2 Bool`,
+`bcrOT1NSim 2 Bool`, and `perfectSemiHonestPrivate_bcrOT1N 2 Bool` plug in directly with zero casts
+(verified in `CslibFrontierTests.Crypto.MPCOT1N`).
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.MPC.ot1NSpec`, `Cslib.Crypto.Protocols.MPC.ot1NAnswer`,
   `Cslib.Crypto.Protocols.MPC.ot1NWorld`, `Cslib.Crypto.Protocols.MPC.ot1NFunctionality`
 * `Cslib.Crypto.Protocols.MPC.BCRCoins`, `Cslib.Crypto.Protocols.MPC.bcrOT1NProtocol`,
-  `Cslib.Crypto.Protocols.MPC.bcrOT1NSim`
-* `Cslib.Crypto.Protocols.MPC.bcrOT14Protocol`, `Cslib.Crypto.Protocols.MPC.bcrOT14Sim`
+  `Cslib.Crypto.Protocols.MPC.bcrView`, `Cslib.Crypto.Protocols.MPC.bcrOT1NSim`
 
 ## Main results
 
@@ -46,8 +43,6 @@ to `otSpec Bool`.
 * `Cslib.Crypto.Protocols.MPC.perfectSemiHonestPrivate_bcrOT1N`: exact zero-error semi-honest
   privacy for all four static coalitions `I : Finset (Fin 2)` (use `.semiHonestAdvantage_eq_zero`
   for distinguishing advantage, and `oracleRounds_seqBatchOTSchedule` for the round count `k + 1`).
-* `Cslib.Crypto.Protocols.MPC.perfectSemiHonestPrivate_bcrOT14`: zero-cast `ot14World ()`
-  specialization.
 
 ## References
 
@@ -102,7 +97,8 @@ private def bcrCoins {k : ℕ} {M : Type} (r : Fin k → M) (i : Fin 2) : BCRCoi
 `()`. -/
 @[expose] noncomputable def bcrSampleCoins (k : ℕ) (M : Type) [Fintype M] [Nonempty M]
     (i : Fin 2) : ProbComp (BCRCoins k M i) :=
-  Fin.cases (ProbComp.uniform (Fin k → M)) (fun _ => pure ()) i
+  Fin.cases (motive := fun i => ProbComp (BCRCoins k M i))
+    (ProbComp.uniform (Fin k → M)) (fun _ => pure ()) i
 
 /-- Cumulative sum of the first `j` sender masks: `∑_{u < j} r u`. -/
 @[expose] def bcrPrefixMask {k : ℕ} {M : Type} [AddCommGroup M]
@@ -134,7 +130,7 @@ from `ans j*`. -/
 @[expose] def bcrReceiverOutput {k : ℕ} {M : Type} [AddCommGroup M]
     (idx : Fin (k + 2)) (ans : Fin (k + 1) → M) : M :=
   let jStar : Fin (k + 1) := ⟨min idx.val k, by omega⟩
-  ans jStar - ∑ u : Fin (k + 1) with u.val < jStar.val, ans u
+  ans jStar - ∑ u : Fin k with u.val < jStar.val, ans u.castSucc
 
 /-- Combined per-party output extraction. -/
 @[expose] def bcrOutput {k : ℕ} {M : Type} [AddCommGroup M] (s : Fin 2) :
@@ -198,21 +194,11 @@ private theorem bcrReceiverOutput_realAns {k : ℕ} {M : Type} [AddCommGroup M]
   unfold bcrReceiverOutput
   dsimp only
   rw [bcrReceiverRealAns_at_jStar]
-  have hsum : (∑ u : Fin (k + 1) with u.val < min idx.val k, bcrReceiverRealAns m idx r u) =
-      bcrPrefixMask r ⟨min idx.val k, by omega⟩ := by
-    unfold bcrPrefixMask
-    refine Finset.sum_bij (fun u hu => ⟨u.val, by
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hu; omega⟩) ?_ ?_ ?_ ?_
-    · intro u hu
-      simpa only [Finset.mem_filter, Finset.mem_univ, true_and] using hu
-    · intro u₁ _ u₂ _ h
-      exact Fin.ext (congrArg (Fin.val : Fin k → ℕ) h)
-    · intro v hv
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hv
-      exact ⟨⟨v.val, by omega⟩, by simpa only [Finset.mem_filter, Finset.mem_univ, true_and], rfl⟩
-    · intro u hu
+  have hsum : (∑ u : Fin k with u.val < min idx.val k, bcrReceiverRealAns m idx r u.castSucc) =
+      bcrPrefixMask r ⟨min idx.val k, by omega⟩ :=
+    Finset.sum_congr rfl fun u hu => by
       simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hu
-      exact bcrReceiverRealAns_of_lt m idx r u hu
+      exact bcrReceiverRealAns_of_lt m idx r u.castSucc hu
   rw [hsum, add_sub_cancel_right]
 
 /-- Honest view of party `i` in `bcrOT1NProtocol k M` on inputs `x` and sender masks `r`. -/
@@ -230,25 +216,17 @@ private theorem bcrReceiverOutput_realAns {k : ℕ} {M : Type} [AddCommGroup M]
 private theorem eval_pi_bcrSampleCoins (k : ℕ) (M : Type) [Fintype M] [Nonempty M] :
     ProbComp.eval (OracleComp.pi (bcrSampleCoins k M)) =
       (PMF.uniformOfFintype (Fin k → M)).map bcrCoins := by
-  have : ∀ i : Fin 2, Fintype (BCRCoins k M i) := fun i =>
-    Fin.cases (inferInstanceAs (Fintype (Fin k → M))) (fun _ => inferInstanceAs (Fintype Unit)) i
-  ext c
-  rw [ProbComp.eval_pi, PMF.pi_apply, Fin.prod_univ_two, PMF.map_apply]
-  let r0 : Fin k → M := c 0
-  have hc : c = bcrCoins r0 := by
-    ext i
-    fin_cases i <;> rfl
-  rw [tsum_eq_single r0]
-  · have h0 : ProbComp.eval (bcrSampleCoins k M 0) (c 0) =
-        PMF.uniformOfFintype (Fin k → M) r0 :=
-      congrFun (congrArg DFunLike.coe (ProbComp.eval_uniform (α := Fin k → M))) r0
-    have h1 : ProbComp.eval (bcrSampleCoins k M 1) (c 1) = 1 :=
-      PMF.pure_apply_self ()
-    rw [h0, h1, mul_one]
-    simp [hc]
-  · intro r hr
-    have hne : c ≠ bcrCoins r := fun h => hr (congrFun h 0).symm
-    simp [hne]
+  rw [OracleComp.pi_succ, ProbComp.eval_bind, PMF.map]
+  refine congr (congrArg PMF.bind (ProbComp.eval_uniform (Fin k → M))) (funext fun r => ?_)
+  have h1 : ProbComp.eval (OracleComp.pi fun i : Fin 1 => bcrSampleCoins k M i.succ) =
+      PMF.pure (Fin.cons (α := fun j : Fin 1 => BCRCoins k M j.succ) () fun i => i.elim0) := by
+    rw [OracleComp.pi_succ, ProbComp.eval_bind, OracleComp.pi_zero]
+    change (ProbComp.eval (pure ())).bind (fun a : Unit =>
+      ProbComp.eval (Fin.cons (α := fun j : Fin 1 => BCRCoins k M j.succ) a <$>
+        pure (fun i : Fin 0 => i.elim0))) = _
+    simp only [pmf_norm]
+  rw [ProbComp.eval_map, h1, PMF.pure_map]
+  exact congrArg PMF.pure (funext (β := BCRCoins k M) fun i => by fin_cases i <;> rfl)
 
 /-- Exact characterization of `bcrOT1NProtocol k M` in `otWorld M`: sampling `r : Fin k → M`
 uniformly determines both parties' views (`bcrView k M x r`) and yields `ot1NAnswer x`. -/
@@ -297,16 +275,6 @@ private def bcrMaskForward {k : ℕ} {M : Type} [AddCommGroup M]
   else
     m ⟨t.val + 1, by omega⟩ + ∑ u : Fin k with u.val ≤ t.val, r u
 
-private def bcrMaskInv {k : ℕ} {M : Type} [AddCommGroup M]
-    (m : Fin (k + 2) → M) (idx : Fin (k + 2)) (z : Fin k → M) (t : Fin k) : M :=
-  let jStar := min idx.val k
-  if t.val < jStar then
-    z t
-  else if t.val = jStar then
-    z t - m ⟨t.val + 1, by omega⟩ - ∑ u : Fin k with u.val < jStar, z u
-  else
-    (z t - m ⟨t.val + 1, by omega⟩) - (z ⟨t.val - 1, by omega⟩ - m ⟨t.val, by omega⟩)
-
 private theorem sum_le_eq_add_sum_lt {k : ℕ} {M : Type} [AddCommGroup M]
     (f : Fin k → M) (t : Fin k) :
     (∑ u : Fin k with u.val ≤ t.val, f u) = f t + ∑ u : Fin k with u.val < t.val, f u := by
@@ -318,101 +286,30 @@ private theorem sum_le_eq_add_sum_lt {k : ℕ} {M : Type} [AddCommGroup M]
   rw [hfilter, Finset.sum_insert]
   simp
 
-private theorem sum_le_sub_one_eq_sum_lt {k : ℕ} {M : Type} [AddCommGroup M]
-    (f : Fin k → M) (t : Fin k) (ht : 0 < t.val) :
-    (∑ u : Fin k with u.val ≤ t.val - 1, f u) = ∑ u : Fin k with u.val < t.val, f u := by
-  refine Finset.sum_congr ?_ fun _ _ => rfl
-  ext u
-  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
-  omega
-
-private theorem bcrMaskInv_leftInverse {k : ℕ} {M : Type} [AddCommGroup M]
+private theorem bcrMaskForward_injective {k : ℕ} {M : Type} [AddCommGroup M]
     (m : Fin (k + 2) → M) (idx : Fin (k + 2)) :
-    Function.LeftInverse (bcrMaskInv m idx) (bcrMaskForward m idx) := by
-  intro r
-  funext t
-  unfold bcrMaskInv
-  dsimp only
-  split_ifs with hlt heq
-  · simp [bcrMaskForward, hlt]
-  · have hsum : (∑ u : Fin k with u.val < min idx.val k, bcrMaskForward m idx r u) =
-        ∑ u : Fin k with u.val < t.val, r u := by
-      rw [← heq]
-      refine Finset.sum_congr rfl fun u hu => ?_
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hu
-      have hu' : u.val < min idx.val k := by omega
-      simp [bcrMaskForward, hu']
-    have hnot : ¬ t.val < min idx.val k := by omega
-    rw [hsum]
-    simp only [bcrMaskForward, hnot, ↓reduceIte, add_sub_cancel_left]
-    rw [sum_le_eq_add_sum_lt, add_sub_cancel_right]
-  · have hnot1 : ¬ t.val < min idx.val k := by omega
-    have hnot2 : ¬ (t.val - 1) < min idx.val k := by omega
-    have hprev : (⟨(t.val - 1) + 1, by omega⟩ : Fin (k + 2)) = ⟨t.val, by omega⟩ := by
-      ext; dsimp; omega
-    simp only [bcrMaskForward, hnot1, hnot2, ↓reduceIte, hprev, add_sub_cancel_left]
-    rw [sum_le_eq_add_sum_lt, sum_le_sub_one_eq_sum_lt r t (by omega), add_sub_cancel_right]
-
-private theorem sum_bcrMaskInv_le {k : ℕ} {M : Type} [AddCommGroup M]
-    (m : Fin (k + 2) → M) (idx : Fin (k + 2)) (z : Fin k → M) :
-    ∀ n : ℕ, (hn1 : min idx.val k ≤ n) → (hn2 : n < k) →
-      (∑ u : Fin k with u.val ≤ n, bcrMaskInv m idx z u) =
-        z ⟨n, hn2⟩ - m ⟨n + 1, by omega⟩ := by
+    Function.Injective (bcrMaskForward m idx) := by
+  intro r₁ r₂ h
+  suffices ∀ n (hn : n < k), r₁ ⟨n, hn⟩ = r₂ ⟨n, hn⟩ from funext fun t => this t.val t.isLt
   intro n
-  induction n with
-  | zero =>
-    intro hn1 hn2
-    have hj0 : min idx.val k = 0 := by omega
-    have hsum : (∑ u : Fin k with u.val ≤ 0, bcrMaskInv m idx z u) =
-        bcrMaskInv m idx z ⟨0, hn2⟩ := by
-      rw [sum_le_eq_add_sum_lt (t := ⟨0, hn2⟩)]
-      simp
-    rw [hsum]
-    simp [bcrMaskInv, hj0]
-  | succ n ih =>
-    intro hn1 hn2
-    by_cases hbase : n + 1 = min idx.val k
-    · rw [sum_le_eq_add_sum_lt (t := ⟨n + 1, hn2⟩)]
-      have hlt_sum : (∑ u : Fin k with u.val < n + 1, bcrMaskInv m idx z u) =
-          ∑ u : Fin k with u.val < min idx.val k, z u := by
-        rw [← hbase]
-        refine Finset.sum_congr rfl fun u hu => ?_
-        simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hu
-        have hu' : u.val < min idx.val k := by omega
-        simp [bcrMaskInv, hu']
-      rw [hlt_sum]
-      simp only [bcrMaskInv, hbase, lt_self_iff_false, ↓reduceIte]
-      abel
-    · have hstep := ih (by omega) (by omega)
-      rw [sum_le_eq_add_sum_lt (t := ⟨n + 1, hn2⟩)]
-      have hlt_eq : (∑ u : Fin k with u.val < n + 1, bcrMaskInv m idx z u) =
-          ∑ u : Fin k with u.val ≤ n, bcrMaskInv m idx z u := by
-        refine Finset.sum_congr ?_ fun _ _ => rfl
-        ext u
-        simp only [Finset.mem_filter, Finset.mem_univ, true_and]
-        omega
-      rw [hlt_eq, hstep]
-      have hnot1 : ¬ (n + 1 < min idx.val k) := by omega
-      simp only [bcrMaskInv, hnot1, hbase, ↓reduceIte, Nat.add_sub_cancel]
-      abel
+  induction n using Nat.strong_induction_on with
+  | ind n ih =>
+    intro hn
+    have ht := congrFun h ⟨n, hn⟩
+    unfold bcrMaskForward at ht
+    by_cases hlt : n < min idx.val k
+    · simpa [hlt] using ht
+    · simp only [hlt, ↓reduceIte, add_right_inj] at ht
+      rw [sum_le_eq_add_sum_lt r₁ ⟨n, hn⟩, sum_le_eq_add_sum_lt r₂ ⟨n, hn⟩] at ht
+      have hpre : (∑ u : Fin k with u.val < n, r₁ u) = ∑ u : Fin k with u.val < n, r₂ u :=
+        Finset.sum_congr rfl fun u hu =>
+          ih u.val (Finset.mem_filter.mp hu).2 u.isLt
+      exact add_right_cancel (hpre ▸ ht)
 
-private theorem bcrMaskInv_rightInverse {k : ℕ} {M : Type} [AddCommGroup M]
-    (m : Fin (k + 2) → M) (idx : Fin (k + 2)) :
-    Function.RightInverse (bcrMaskInv m idx) (bcrMaskForward m idx) := by
-  intro z
-  funext t
-  unfold bcrMaskForward
-  split_ifs with hlt
-  · simp [bcrMaskInv, hlt]
-  · rw [sum_bcrMaskInv_le m idx z t.val (by omega) t.isLt]
-    simp
-
-private def bcrMaskEquiv {k : ℕ} {M : Type} [AddCommGroup M]
-    (m : Fin (k + 2) → M) (idx : Fin (k + 2)) : (Fin k → M) ≃ (Fin k → M) where
-  toFun := bcrMaskForward m idx
-  invFun := bcrMaskInv m idx
-  left_inv := bcrMaskInv_leftInverse m idx
-  right_inv := bcrMaskInv_rightInverse m idx
+private noncomputable def bcrMaskEquiv {k : ℕ} {M : Type} [AddCommGroup M] [Fintype M]
+    (m : Fin (k + 2) → M) (idx : Fin (k + 2)) : (Fin k → M) ≃ (Fin k → M) :=
+  Equiv.ofBijective (bcrMaskForward m idx)
+    (Finite.injective_iff_bijective.mp (bcrMaskForward_injective m idx))
 
 /-! ### All-Coalition Simulator and Perfect Semi-Honest Privacy -/
 
@@ -454,19 +351,6 @@ private theorem bcrReceiverSimAns_bcrMaskForward {k : ℕ} {M : Type} [AddCommGr
     simp only [Finset.mem_filter, Finset.mem_univ, true_and]
     omega
 
-/-- Sender-only view constructed from sender input `m` and masks `r`. -/
-@[expose] def bcrSenderView (k : ℕ) (M : Type)
-    (m : Fin (k + 2) → M) (r : Fin k → M) :
-    PartyView ((ot1NSpec (k + 2) M).Query ()) (BCRCoins k M) (seqBatchOTSchedule (k + 1) M) 0 :=
-  ⟨m, r, seqOTReceived (k + 1) 0 (fun _ => ())⟩
-
-/-- Simulated receiver-only view constructed from receiver input `idx`, ideal output `y`, and
-uniform vector `z : Fin k → M`. -/
-@[expose] def bcrReceiverSimView (k : ℕ) (M : Type) [AddCommGroup M]
-    (idx : Fin (k + 2)) (y : M) (z : Fin k → M) :
-    PartyView ((ot1NSpec (k + 2) M).Query ()) (BCRCoins k M) (seqBatchOTSchedule (k + 1) M) 1 :=
-  ⟨idx, (), seqOTReceived (k + 1) 1 (bcrReceiverSimAns (M := M) idx y z)⟩
-
 /-- All-coalition simulator for `bcrOT1NProtocol k M` covering every static `I : Finset (Fin 2)`. -/
 @[expose] noncomputable def bcrOT1NSim (k : ℕ) (M : Type) [AddCommGroup M] [Fintype M]
     (I : Finset (Fin 2)) :
@@ -484,7 +368,9 @@ uniform vector `z : Fin k → M`. -/
             fin_cases i
             · rfl
             · exact absurd hi h1
-          h ▸ bcrSenderView k M (xI ⟨0, h0⟩) r
+          h ▸ (⟨xI ⟨0, h0⟩, r, seqOTReceived (k + 1) 0 (fun _ => ())⟩ :
+            PartyView ((ot1NSpec (k + 2) M).Query ()) (BCRCoins k M)
+              (seqBatchOTSchedule (k + 1) M) 0)
     else if h1 : (1 : Fin 2) ∈ I then do
       let z ← ProbComp.uniform (Fin k → M)
       return fun ⟨i, hi⟩ =>
@@ -492,7 +378,10 @@ uniform vector `z : Fin k → M`. -/
           fin_cases i
           · exact absurd hi h0
           · rfl
-        h ▸ bcrReceiverSimView k M (xI ⟨1, h1⟩) (yI ⟨1, h1⟩) z
+        h ▸ (⟨xI ⟨1, h1⟩, (), seqOTReceived (k + 1) 1
+          (bcrReceiverSimAns (M := M) (xI ⟨1, h1⟩) (yI ⟨1, h1⟩) z)⟩ :
+          PartyView ((ot1NSpec (k + 2) M).Query ()) (BCRCoins k M)
+            (seqBatchOTSchedule (k + 1) M) 1)
     else
       pure fun ⟨i, hi⟩ => False.elim (by
         fin_cases i
@@ -529,9 +418,10 @@ theorem perfectSemiHonestPrivate_bcrOT1N (k : ℕ) (M : Type) [AddCommGroup M] [
             PartyView ((ot1NSpec (k + 2) M).Query ()) (BCRCoins k M)
               (seqBatchOTSchedule (k + 1) M) 1))
           (by
-            have h := bcrReceiverSimAns_bcrMaskForward (x 0) (x 1) (bcrMaskInv (x 0) (x 1) r)
-            rw [bcrMaskInv_rightInverse (x 0) (x 1) r] at h
-            exact h)
+            have h := bcrReceiverSimAns_bcrMaskForward (x 0) (x 1)
+              ((bcrMaskEquiv (x 0) (x 1)).symm r)
+            rwa [show bcrMaskForward (x 0) (x 1) ((bcrMaskEquiv (x 0) (x 1)).symm r) = r from
+              (bcrMaskEquiv (x 0) (x 1)).apply_symm_apply r] at h)
     · simp only [h0, h1, ↓reduceDIte, ProbComp.eval_pure]
       refine (PMF.map_const (PMF.uniformOfFintype (Fin k → M)) _).symm.trans ?_
       refine congrArg (fun f => PMF.map f _) (funext fun _ => funext fun ⟨i, hi⟩ => ?_)
@@ -542,26 +432,5 @@ theorem perfectSemiHonestPrivate_bcrOT1N (k : ℕ) (M : Type) [AddCommGroup M] [
     rw [evalWith_bcrOT1NProtocol] at hr
     rcases (PMF.mem_support_map_iff _ _ _).mp hr with ⟨_, _, hEq⟩
     exact (congrArg Prod.snd hEq).symm
-
-/-! ### Zero-Cast Specialization to `ot14Spec` / `ot14World` -/
-
-/-- Zero-cast BCR protocol realizing `ot14Spec` / `ot14World ()` using `3` sequential calls to
-`otSpec Bool` and `2` uniform sender mask bits. -/
-@[expose] noncomputable def bcrOT14Protocol :
-    Protocol 2 (otSpec Bool) (seqBatchOTSchedule 3 Bool)
-      (ot14Spec.Query ()) (BCRCoins 2 Bool) (ot14Spec.Answer ()) :=
-  bcrOT1NProtocol 2 Bool
-
-/-- All-coalition simulator for `bcrOT14Protocol`. -/
-@[expose] noncomputable def bcrOT14Sim (I : Finset (Fin 2)) :
-    CoalitionSimulator (seqBatchOTSchedule 3 Bool)
-      (ot14Spec.Query ()) (BCRCoins 2 Bool) (ot14Spec.Answer ()) I :=
-  bcrOT1NSim 2 Bool I
-
-/-- Zero-cast perfect semi-honest privacy of `bcrOT14Protocol` for `ot14World ()` in the
-`otWorld Bool` hybrid model. -/
-theorem perfectSemiHonestPrivate_bcrOT14 :
-    PerfectSemiHonestPrivate bcrOT14Protocol (otWorld Bool) (ot14World ()) bcrOT14Sim :=
-  perfectSemiHonestPrivate_bcrOT1N 2 Bool
 
 end Cslib.Crypto.Protocols.MPC
