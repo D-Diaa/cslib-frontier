@@ -12517,6 +12517,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Inciden
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.InductiveCounting.Bounds
 public import CslibFrontier.Computability.WordRAM.Defs
 public import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
+public import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.LowerBound
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.RamanujanGammaProduct
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.OPRF
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.SharpSAT
