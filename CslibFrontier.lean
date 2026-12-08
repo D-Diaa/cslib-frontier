@@ -7666,6 +7666,7 @@ public import CslibFrontier.Foundations.NumberTheory.CRTSign
 public import CslibFrontier.Crypto.Computational.Encryption.CCA.NonAdaptive
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.PigeonholeSeparation
 public import CslibFrontier.Foundations.RingTheory.Specialization
+public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Feldman.Asymptotic
 public import CslibFrontier.Computability.Circuit.Arithmetic.DepthFive.LowerBound
 public import CslibFrontier.Algorithms.LinearAlgebra.BareissElimination
 public import CslibFrontier.Algorithms.Lean.Query.Submodular.ApproxMatroidGreedy
