@@ -7760,6 +7760,7 @@ public import CslibFrontier.Computability.Circuit.MinPlus.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Step.Init
 public import CslibFrontier.MachineLearning.OnlineLearning.SequentialShattering
 public import CslibFrontier.Computability.RelationAlgebra.Undecidable
+public import CslibFrontier.Foundations.Data.Fin.NeZero
 public import CslibFrontier.Computability.MCSP.NTIME
 public import CslibFrontier.Foundations.Quantum.PauliGroup
 public import CslibFrontier.Computability.PropertyTesting.Linearity

@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic
 public import CslibFrontier.Computability.Circuit.Program
 public import CslibFrontier.Crypto.Protocols.MPC.SPDZ
 public import CslibFrontier.Languages.Probabilistic.SampleEach
+import CslibFrontier.Foundations.Data.Fin.NeZero
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.Product.Reindex
 import CslibFrontier.Probability.Product.Split
@@ -1895,9 +1896,7 @@ theorem map_authCircuitOnlineTraceOf_eq_simWith {q m inCount outCount : ℕ} [Ne
         (fun triples => authCircuitOnlineTraceOf C I inputs triples mulShifts) =
       ProbComp.eval (spdzOnlineTraceSimWith C I
         (fun i => CorruptAuthShare.ofAuthShare I (inputs i)) mulShifts) := by
-  have : NeZero m := ⟨by
-    rintro rfl
-    exact hI (Finset.eq_univ_of_forall fun i => i.elim0)⟩
+  have : NeZero m := Fin.neZero_of_ne_univ hI
   let corruptIn := fun i => CorruptAuthShare.ofAuthShare I (inputs i)
   let project (st : (ProgramMulGate C.program → CorruptAuthTriple I q) ×
         (ProgramMulGate C.program → Fin m → ZMod q × ZMod q) ×

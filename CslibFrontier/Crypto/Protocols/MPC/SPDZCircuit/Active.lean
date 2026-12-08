@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.MPC.SPDZCircuit
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
+import CslibFrontier.Foundations.Data.Fin.NeZero
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.Product
@@ -172,10 +173,6 @@ theorem mem_support_sampleAuthShare {q m : ℕ} [NeZero q] [NeZero m]
     ⟨v, hv, g, hg, rfl⟩
   refine ⟨?_, hv, rfl⟩
   simp [AuthShare.Valid, AuthShare.macSum, AuthShare.secret, hv, hg]
-
-private theorem neZero_of_ne_univ {m : ℕ} {I : Finset (Fin m)} (hI : I ≠ Finset.univ) :
-    NeZero m :=
-  ⟨by rintro rfl; exact hI (Finset.eq_univ_of_forall fun i => i.elim0)⟩
 
 private theorem bind_restrict_sampleAdditiveShares {q m : ℕ} [NeZero q] [NeZero m]
     (I : Finset (Fin m)) (hI : I ≠ Finset.univ) (t : ZMod q) {α : Type}
@@ -446,7 +443,7 @@ theorem eval_spdzStaticShiftSingleBatchReal_eq_sim_of_zero_shifts
     ProbComp.eval (spdzStaticShiftSingleBatchReal C I x adv) =
       ProbComp.eval (spdzStaticShiftSingleBatchSim C I
         (C.eval (arithInterpretation (ZMod q)) x) adv) := by
-  have : NeZero m := neZero_of_ne_univ hI
+  have : NeZero m := Fin.neZero_of_ne_univ hI
   have herr0 : shiftBatchError (m := m) C adv.mulShifts adv.outShifts = 0 :=
     (shiftBatchError_eq_zero_iff C adv.mulShifts adv.outShifts).mpr ⟨hmul, hout⟩
   simp only [spdzStaticShiftSingleBatchReal, spdzStaticShiftSingleBatchSim, ProbComp.eval_bind,
@@ -506,7 +503,7 @@ private theorem eval_spdzStaticShiftSingleBatchSim_eq_map_abort_of_ne_zero
     ProbComp.eval (spdzStaticShiftSingleBatchSim C I y adv) =
       (ProbComp.eval (spdzStaticShiftSingleBatchReal C I x adv)).map
         AuthCircuitStaticShiftView.abort := by
-  have : NeZero m := neZero_of_ne_univ hI
+  have : NeZero m := Fin.neZero_of_ne_univ hI
   have herr : shiftBatchError (m := m) C adv.mulShifts adv.outShifts ≠ 0 := fun h0 => by
     rcases (shiftBatchError_eq_zero_iff C adv.mulShifts adv.outShifts).mp h0 with ⟨hm, ho⟩
     exact hne.elim (fun h => h hm) (fun h => h ho)
@@ -586,7 +583,7 @@ theorem toOuterMeasure_spdzStaticShiftSingleBatchReal_accept_le {q m inCount out
     (ProbComp.eval (spdzStaticShiftSingleBatchReal C I x adv)).toOuterMeasure
         {v | v.outcome.isSome} ≤
       2 / (q : ℝ≥0∞) := by
-  have : NeZero m := neZero_of_ne_univ hI
+  have : NeZero m := Fin.neZero_of_ne_univ hI
   have herr : shiftBatchError (m := m) C adv.mulShifts adv.outShifts ≠ 0 := fun h0 => by
     rcases (shiftBatchError_eq_zero_iff C adv.mulShifts adv.outShifts).mp h0 with ⟨hm, ho⟩
     exact hne.elim (fun h => h hm) (fun h => h ho)
