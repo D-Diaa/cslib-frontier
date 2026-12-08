@@ -18,6 +18,7 @@ import CslibFrontier.Foundations.Data.Finset.Sampling
 import CslibFrontier.Foundations.Data.Finset.Variance
 import CslibFrontier.Foundations.Probability.CoordinateExpectation
 import CslibFrontier.Probability.MedianOfMeans
+import CslibFrontier.Tactic.StrideOmega
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Algebra.Order.BigOperators.Expect
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -134,8 +135,7 @@ open Finset Matrix
 open scoped BigOperators
 
 private theorem nat_mul_add_div_right {a b c : ℕ} (hc : c < b) : (a * b + c) / b = a := by
-  have hb : 0 < b := Nat.zero_lt_of_lt hc
-  rw [Nat.mul_comm a b, Nat.mul_add_div hb, Nat.div_eq_of_lt hc, Nat.add_zero]
+  stride_omega
 
 /-! ### 1. Acceptance probability, padding, and sequential-OR error reduction -/
 
@@ -1460,22 +1460,16 @@ private theorem partialWalk_eq_runBetween (P : ReadOnceProgram L S Bool)
 
 private theorem blockIndexEquiv_symm_flat {N m L : ℕ} (hN : 0 < N) (hm : 0 < m) (hL : 0 < L)
     (pIdx : Fin (N * N)) (r : Fin m) (k : Fin L) :
-    (blockIndexEquiv hN hm hL).symm ⟨(pIdx.val * m + r.val) * L + k.val, by
-      have hp := pIdx.isLt; have hr := r.isLt; have hk := k.isLt
-      have h2 : pIdx.val * m + r.val < N * N * m := by nlinarith
-      nlinarith⟩ =
+    (blockIndexEquiv hN hm hL).symm ⟨(pIdx.val * m + r.val) * L + k.val, by stride_omega⟩ =
       ((⟨pIdx.val / N, Nat.div_lt_of_lt_mul pIdx.isLt⟩,
         ⟨pIdx.val % N, Nat.mod_lt _ hN⟩), (r, k)) := by
-  have hflat : (⟨(pIdx.val * m + r.val) * L + k.val, by
-      have hp := pIdx.isLt; have hr := r.isLt; have hk := k.isLt
-      have h2 : pIdx.val * m + r.val < N * N * m := by nlinarith
-      nlinarith⟩ : Fin (N * N * m * L)) =
+  have hflat : (⟨(pIdx.val * m + r.val) * L + k.val, by stride_omega⟩ : Fin (N * N * m * L)) =
       blockIndexEquiv hN hm hL
         ((⟨pIdx.val / N, Nat.div_lt_of_lt_mul pIdx.isLt⟩, ⟨pIdx.val % N, Nat.mod_lt _ hN⟩),
           (r, k)) := by
     apply Fin.ext
     simp only [blockIndexEquiv, blockIndex, Equiv.coe_fn_mk]
-    rw [Nat.div_add_mod' pIdx.val N]
+    stride_omega
   rw [hflat, Equiv.symm_apply_apply]
 
 /-- Inner sample invariant for `accuracyVerifierROBP`: after `0 < t < L` steps of sample `r`

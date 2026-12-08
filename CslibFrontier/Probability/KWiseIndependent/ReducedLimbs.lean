@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Probability.KWiseIndependent.Reduced
 import CslibFrontier.Foundations.Data.Nat.Bitwise.Mask
+import CslibFrontier.Tactic.StrideOmega
 import Mathlib.Data.Nat.Bitwise
 
 /-!
@@ -350,12 +351,10 @@ theorem reducedTableWords_le {t w : ℕ} (hc : 2 * reducedChunkBits t ≤ w) :
   · have hp : reducedPackShift t w = Nat.log 2 (w / c2) := Nat.min_eq_right (not_le.mp hle).le
     have hlt_pow : w / c2 < 2 * 2 ^ reducedPackShift t w := by
       simpa only [hp, pow_succ'] using Nat.lt_pow_succ_log_self one_lt_two (w / c2)
-    have hw_le : w ≤ 2 * c2 * 2 ^ reducedPackShift t w :=
-      calc w = c2 * (w / c2) + w % c2 := (Nat.div_add_mod w c2).symm
-        _ ≤ c2 * (w / c2) + c2 := Nat.add_le_add_left (Nat.mod_lt w hc2_pos).le _
-        _ = c2 * (w / c2 + 1) := by ring
-        _ ≤ c2 * (2 * 2 ^ reducedPackShift t w) := Nat.mul_le_mul_left c2 hlt_pow
-        _ = 2 * c2 * 2 ^ reducedPackShift t w := by ring
+    have hw_le : w ≤ 2 * c2 * 2 ^ reducedPackShift t w := by
+      have := Nat.mul_comm c2 (2 * 2 ^ reducedPackShift t w)
+      stride_omega [show 2 * c2 * 2 ^ reducedPackShift t w =
+        (2 * 2 ^ reducedPackShift t w) * c2 by ring]
     have hmul : w * reducedTableWords t w ≤ 2 * reducedTableBits t := by
       calc w * 2 ^ (c2 - reducedPackShift t w)
           ≤ (2 * c2 * 2 ^ reducedPackShift t w) * 2 ^ (c2 - reducedPackShift t w) := by gcongr
