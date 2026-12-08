@@ -7,63 +7,55 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.DiscreteLog
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Feldman
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
-import CslibFrontier.Computability.Interactive.Security.Repeat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
-import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Computability.Probabilistic.PPT.Capture
-import CslibFrontier.Computability.Probabilistic.Repeat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Polynomial.Modular
 import CslibFrontier.Computability.Probabilistic.UniformNat
+import CslibFrontier.Crypto.Computational.DiffieHellman.ModPoly
 import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Crypto.Negligible.Dyadic
-import CslibFrontier.Foundations.Data.Polynomial.CoeffList
-import CslibFrontier.Languages.Probabilistic.Repeat
-import CslibFrontier.Languages.Probabilistic.UniformNat
+import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Languages.Probabilistic.Vector
-import CslibFrontier.Probability.IID
-import CslibFrontier.Probability.Product
+import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PolyTime
-import Mathlib.Algebra.Polynomial.CoeffList
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 
 /-!
 # Feldman VSS: computable strict-PPT view simulator and asymptotic DL reduction
 
 This module complements the algebraic completeness and polynomial-soundness core in
-`CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Feldman` with a word-level, uniform strict
-probabilistic polynomial-time (`IsPPTOn`) view simulator and computational secrecy (one-wayness)
-reduction to `PrimeOrderGroupFamily.DiscreteLog setup`, formalizing Feldman's discrete-logarithm
-argument that a Feldman dealing reveals nothing about the secret beyond `s • g` (see
-[BonehShoup2023], Section 10.5 for the discrete-logarithm assumption and Lemma 22.1 /
-Corollary 22.2, pp. 928–929 for interpolation in the exponent).
+`CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Feldman` with an **original** word-level,
+uniform strict probabilistic polynomial-time (`IsPPTOn`) view simulator and asymptotic computational
+secrecy (one-wayness) reduction to `PrimeOrderGroupFamily.DiscreteLog setup` (relates to #5684).
+It expresses Feldman's discrete-logarithm argument that a Feldman dealing reveals nothing about the
+secret beyond `s • g` using normalized vanishing polynomials modulo `q` (whereas
+`Shamir.Feldman` covers the algebraic core and [BonehShoup2023], Lemma 22.1 / Corollary 22.2,
+pp. 928–929 treat interpolation in the exponent).
 
 ## Simulation strategy
 
 For a coalition with nodes `xs` (`|xs| ≤ t`, all nonzero modulo the group order `q`) let
-`L(X) = ∏_{x ∈ xs} (X - x)` and `L̂ = L(0)⁻¹ · L`, so `L̂(0) = 1`, `L̂(x) = 0` on `xs`, and
-`deg L̂ ≤ t`. For a uniform blinding polynomial `K` with `K(0) = 0`, the polynomial
-`f = s · L̂ + K` is a uniformly random degree-`≤ t` sharing polynomial of `s` (a translation of the
-tail coefficients), its coefficient commitments are `C_0 = s • g` and
-`C_j = ℓ̂_j • (s • g) + k_j • g`,
-and the coalition's shares are `f(x) = K(x)`. Hence the whole view is computable from `s • g` and
+`L(X) = ∏_{x ∈ xs} (X - x)` (computed via `PrimeOrderGroupFamily.polyMulLinear`) and
+`L̂ = L(0)⁻¹ · L`, so `L̂(0) = 1`, `L̂(x) = 0` on `xs`, and `deg L̂ ≤ t`. For a uniform blinding
+polynomial `K` with `K(0) = 0`, the polynomial `f = s · L̂ + K` is a uniformly random degree-`≤ t`
+sharing polynomial of `s` (a translation of the tail coefficients), its coefficient commitments are
+`C_0 = s • g` and `C_j = ℓ̂_j • (s • g) + k_j • g`, and the coalition's shares are `f(x) = K(x)`
+(evaluated via `Polynomial.evalCoeffListMod`). Hence the whole view is computable from `s • g` and
 `K` alone. A strict PPT machine samples `K` with `n + t + q.size` fair bits per coefficient
 (`ProbComp.sampleModNat`), which costs total-variation distance at most `2⁻ⁿ`.
 
 ## Main definitions
 
-- `WordView`, `encWordView`, `encAdvInput`, `encSimInput`: word-level views and encodings.
+- `WordShare`, `encWordShare`, `WordView`, `encWordView`, `encAdvInput`: labeled word-level share
+  and view records and their encodings (reusing `PrimeOrderGroupFamily.encDiscreteLogInput` for
+  simulator inputs).
 - `realWordView`, `realWordViewDist`: the real word-level Feldman view of a coalition.
 - `simViewWord`: the uniform strict-PPT view simulator.
 - `secretRecoveryGame`, `recoveryToDLWord`: the asymptotic secret-recovery game and the
@@ -71,8 +63,8 @@ and the coalition's shares are `f(x) = K(x)`. Hence the whole view is computable
 
 ## Main results
 
-- `realWordView_eq_commit_share`, `coalition_valid_of_params`: bridge from typed `Feldman.commit`
-  and `Shamir.share` to `realWordView`.
+- `realWordView_eq_commit_share`: bridge from typed `Feldman.commit` and `Shamir.share` to
+  `realWordView`.
 - `isPPTOn_simViewWord`, `closeTo_realWordViewDist_simViewWord`: the simulator is uniformly
   strict PPT and `2⁻ⁿ`-close to the real view, given only `(n, d, s • g)`.
 - `isPPTOn_recoveryToDLWord`, `succProbability_secretRecoveryGame_le`,
@@ -90,12 +82,17 @@ and the coalition's shares are `f(x) = K(x)`. Hence the whole view is computable
 
 ## References
 
+This module provides an **original** word-level asymptotic formulation extending `Shamir.Feldman`
+(using normalized vanishing polynomials and `PrimeOrderGroupFamily.DiscreteLog`), not a registered
+formalization of a cited theorem from Feldman (1987).
+
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*, Version 0.6][BonehShoup2023],
-  Section 10.5 (the discrete-logarithm assumption) and Lemma 22.1 / Corollary 22.2 (pp. 928–929,
-  interpolation in the exponent).
-* P. Feldman, *A Practical Scheme for Non-interactive Verifiable Secret Sharing*,
-  28th Annual Symposium on Foundations of Computer Science (SFCS 1987), IEEE, pp. 427–438,
-  doi:10.1109/sfcs.1987.4.
+  Section 10.5 (Attack Game 10.4 / Definitions 10.6 and 10.9) for
+  `PrimeOrderGroupFamily.DiscreteLog` (Lemma 22.1 / Corollary 22.2, pp. 928–929 cover interpolation
+  in the exponent as background to `Shamir.Feldman`).
+* Historical context: P. Feldman, *A Practical Scheme for Non-interactive Verifiable Secret
+  Sharing*, 28th Annual Symposium on Foundations of Computer Science (SFCS 1987), IEEE,
+  pp. 427–438, doi:10.1109/sfcs.1987.4.
 -/
 
 public section
@@ -105,220 +102,75 @@ namespace Cslib.Crypto.Protocols.SecretSharing.Shamir.Feldman
 open Cslib Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
 open Cslib.Crypto.Protocols.SecretSharing
 
-/-! ### Coefficient-list arithmetic modulo `q` -/
-
-/-- Multiply the coefficient list `p` (constant coefficient first) by `X - x`, reducing every
-coefficient modulo `q`. -/
-private def mulLinearNat (q x : ℕ) (p : List ℕ) : List ℕ :=
-  ((0 :: p).zip (p ++ [0])).map fun uv => (uv.1 + (q - x % q) * uv.2) % q
+/-! ### Vanishing polynomial modulo `q` via `PrimeOrderGroupFamily.polyMulLinear` -/
 
 /-- Coefficients (constant coefficient first, reduced modulo `q`) of the vanishing polynomial
-`∏_{x ∈ xs} (X - x)` of the node list `xs`. -/
+`∏_{x ∈ xs} (X - x)` of the node list `xs`, built using `PrimeOrderGroupFamily.polyMulLinear`. -/
 private def vanishingCoeffsNat (q : ℕ) (xs : List ℕ) : List ℕ :=
-  xs.foldl (fun p x => mulLinearNat q x p) [1 % q]
+  (xs.map fun x => q - x % q).foldl (fun acc c => PrimeOrderGroupFamily.polyMulLinear q c acc)
+    [1 % q]
 
-/-- Horner evaluation modulo `q` of the coefficient list `l` (constant coefficient first) at
-`x`. -/
-private def hornerModNat (q x : ℕ) (l : List ℕ) : ℕ :=
-  l.reverse.foldl (fun acc c => (c + x * acc) % q) 0
+private theorem eval_vanishingCoeffsNat {q : ℕ} [NeZero q] (xs : List ℕ) (α : ZMod q) :
+    Polynomial.evalCoeffList α ((vanishingCoeffsNat q xs).map (Nat.cast : ℕ → ZMod q)) =
+      (xs.map fun x : ℕ => α - (x : ZMod q)).prod := by
+  rw [vanishingCoeffsNat, PrimeOrderGroupFamily.evalCoeffList_foldl_polyMulLinear]
+  simp [List.map_map, Function.comp_def, ZMod.natCast_sub_mod_eq_neg, sub_eq_add_neg,
+    ZMod.natCast_mod]
 
-section Semantics
-
-variable {q : ℕ}
-
-private theorem ofCoeffList_map_zip_aux (b : ℕ) (a : ℕ) (p : List ℕ) :
-    Polynomial.ofCoeffList
-        ((((a :: p).zip (p ++ [0])).map fun uv => (uv.1 + b * uv.2) % q).map
-          (Nat.cast : ℕ → ZMod q)) =
-      Polynomial.C (a : ZMod q) +
-        (Polynomial.X + Polynomial.C (b : ZMod q)) *
-          Polynomial.ofCoeffList (p.map (Nat.cast : ℕ → ZMod q)) := by
-  induction p generalizing a with
-  | nil =>
-    simp [Polynomial.ofCoeffList_cons]
-  | cons c p ih =>
-    simp only [List.cons_append, List.zip_cons_cons, List.map_cons, Polynomial.ofCoeffList_cons]
-    rw [ih c]
-    push_cast [ZMod.natCast_mod]
-    simp only [map_add, map_mul]
-    ring
-
-/-- `mulLinearNat q x p` represents `(X - x) * p` modulo `q`. -/
-private theorem ofCoeffList_mulLinearNat [NeZero q] (x : ℕ) (p : List ℕ) :
-    Polynomial.ofCoeffList ((mulLinearNat q x p).map (Nat.cast : ℕ → ZMod q)) =
-      (Polynomial.X - Polynomial.C (x : ZMod q)) *
-        Polynomial.ofCoeffList (p.map (Nat.cast : ℕ → ZMod q)) := by
-  rw [mulLinearNat, ofCoeffList_map_zip_aux]
-  have hb : (((q - x % q : ℕ)) : ZMod q) = -(x : ZMod q) := by
-    rw [Nat.cast_sub (Nat.mod_lt _ (NeZero.pos q)).le, ZMod.natCast_self, ZMod.natCast_mod,
-      zero_sub]
-  rw [hb, map_neg, ← sub_eq_add_neg]
-  simp
-
-/-- `vanishingCoeffsNat q xs` represents the vanishing polynomial `∏_{x ∈ xs} (X - x)`
-modulo `q`. -/
-private theorem ofCoeffList_vanishingCoeffsNat [NeZero q] (xs : List ℕ) :
-    Polynomial.ofCoeffList ((vanishingCoeffsNat q xs).map (Nat.cast : ℕ → ZMod q)) =
-      (xs.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod := by
-  have key : ∀ (ys : List ℕ) (p : List ℕ),
-      Polynomial.ofCoeffList
-          ((ys.foldl (fun p x => mulLinearNat q x p) p).map (Nat.cast : ℕ → ZMod q)) =
-        (ys.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod *
-          Polynomial.ofCoeffList (p.map (Nat.cast : ℕ → ZMod q)) := by
-    intro ys
-    induction ys with
-    | nil => intro p; simp
-    | cons y ys ih =>
-      intro p
-      rw [List.foldl_cons, ih, ofCoeffList_mulLinearNat, List.map_cons, List.prod_cons]
-      ring
-  rw [vanishingCoeffsNat, key]
-  simp [Polynomial.ofCoeffList_cons, ZMod.natCast_mod]
-
-private theorem length_mulLinearNat (q x : ℕ) (p : List ℕ) :
-    (mulLinearNat q x p).length = p.length + 1 := by
-  simp [mulLinearNat]
-
-private theorem length_vanishingCoeffsNat (q : ℕ) (xs : List ℕ) :
-    (vanishingCoeffsNat q xs).length = xs.length + 1 := by
-  have key : ∀ (ys p : List ℕ),
-      (ys.foldl (fun p x => mulLinearNat q x p) p).length = p.length + ys.length := by
-    intro ys
-    induction ys with
-    | nil => simp
-    | cons y ys ih => intro p; rw [List.foldl_cons, ih, length_mulLinearNat]; simp; omega
-  rw [vanishingCoeffsNat, key]
-  simp [Nat.add_comm]
-
-private theorem lt_of_mem_mulLinearNat {q x a : ℕ} (hq : 0 < q) {p : List ℕ}
-    (ha : a ∈ mulLinearNat q x p) : a < q := by
-  simp only [mulLinearNat, List.mem_map] at ha
-  obtain ⟨uv, -, rfl⟩ := ha
-  exact Nat.mod_lt _ hq
-
-/-- `hornerModNat q x l` is the evaluation at `x` of the polynomial with coefficient list `l`,
-modulo `q`. -/
-private theorem hornerModNat_cast (x : ℕ) (l : List ℕ) :
-    (hornerModNat q x l : ZMod q) =
-      (Polynomial.ofCoeffList (l.map (Nat.cast : ℕ → ZMod q))).eval (x : ZMod q) := by
-  rw [Polynomial.eval_ofCoeffList, hornerModNat, List.foldl_reverse]
-  induction l with
-  | nil => simp
-  | cons c l ih =>
-    simp only [List.foldr_cons, List.map_cons, Polynomial.evalCoeffList_cons, ← ih,
-      ZMod.natCast_mod]
-    push_cast
-    ring
-
-end Semantics
-
-/-! ### Polynomial-time certificates for the coefficient-list arithmetic -/
-
-section Computability
-
-/-- One multiplication by a linear factor is polynomial-time. -/
-private theorem computableInPolyTime_mulLinearNat :
-    ComputableInPolyTime (fun a : (ℕ × List ℕ) × ℕ => mulLinearNat a.1.1 a.2 a.1.2)
-      (encProd (encProd encNat (encList encNat)) encNat) (encList encNat) := by
-  unfold mulLinearNat
-  refine ComputableInPolyTime.mapWith (encP := encProd encNat encNat)
-    (encA := encProd encNat encNat)
-    (f := fun p : (ℕ × ℕ) × (ℕ × ℕ) => (p.2.1 + (p.1.1 - p.1.2 % p.1.1) * p.2.2) % p.1.1)
-    (par := fun a : (ℕ × List ℕ) × ℕ => (a.1.1, a.2))
-    (list := fun a : (ℕ × List ℕ) × ℕ => (0 :: a.1.2).zip (a.1.2 ++ [0])) ?_ ?_ ?_
-  · refine .binary_mod' ?_ (by polytime)
-    refine .binary_add' (by polytime) (.binary_mul' (.binary_sub' (by polytime)
-      (.binary_mod' (by polytime) (by polytime))) (by polytime))
-  · polytime
-  · polytime
-
-private theorem length_encList_le_of_forall_lt {q : ℕ} (l : List ℕ) (hl : ∀ c ∈ l, c < q) :
-    (encList encNat l).length ≤ l.length * (2 * (encNat q).length + 1) := by
-  rw [length_encList]
-  induction l with
-  | nil => simp
-  | cons c l ih =>
-    have hc := Nat.size_le_size (hl c (by simp)).le
-    have ih' := ih fun c' hc' => hl c' (by simp [hc'])
-    simp only [encNat_apply, Nat.size_eq_bits_len, List.map_cons, List.sum_cons,
-      List.length_cons] at hc ih' ⊢
-    nlinarith
-
-/-- The coefficients of the vanishing polynomial of a computed node list modulo a computed
-positive modulus are computable in polynomial time. -/
-private theorem computableInPolyTime_vanishingCoeffsNat {α : Type} {input : α ↪ List Bool}
-    {q : α → ℕ} {xs : α → List ℕ} (hpos : ∀ a, 0 < q a)
-    (hq : ComputableInPolyTime q input encNat)
-    (hxs : ComputableInPolyTime xs input (encList encNat)) :
-    ComputableInPolyTime (fun a => vanishingCoeffsNat (q a) (xs a)) input (encList encNat) := by
-  unfold vanishingCoeffsNat
-  have h1 : ComputableInPolyTime (fun a => 1 % q a) input encNat :=
-    (ComputableInPolyTime.const 1).binary_mod' hq
-  have hinit : ComputableInPolyTime (fun a => [1 % q a]) input (encList encNat) := by
-    polytime
-  refine (ComputableInPolyTime.foldlWith_spec (step := fun q p x => mulLinearNat q x p)
-    hq hxs hinit computableInPolyTime_mulLinearNat
-    (fun a consumed state => state.length = consumed.length + 1 ∧ ∀ c ∈ state, c < q a)
-    ?_ ?_
-    (size := fun a => ((encList encNat (xs a)).length + 1) * (2 * (encNat (q a)).length + 1))
-    ?_ ?_).1
-  · intro a
-    exact ⟨rfl, by simpa using Nat.mod_lt 1 (hpos a)⟩
-  · intro a consumed state value _ ⟨hlen, _⟩
-    refine ⟨?_, fun c hc => lt_of_mem_mulLinearNat (hpos a) hc⟩
-    simp [length_mulLinearNat, hlen]
-  · growth_poly [hxs.polyBounded_length, hq.polyBounded_length]
-  · intro a consumed state hpre ⟨hlen, hlt⟩
-    refine (length_encList_le_of_forall_lt state hlt).trans (Nat.mul_le_mul_right _ ?_)
-    have h₁ := hpre.length_le
-    have h₂ := length_le_length_encList encNat (xs a)
-    omega
-
-/-- Horner evaluation modulo a computed positive modulus is computable in polynomial time. -/
-private theorem computableInPolyTime_hornerModNat {α : Type} {input : α ↪ List Bool}
-    {q x : α → ℕ} {l : α → List ℕ} (hpos : ∀ a, 0 < q a)
-    (hq : ComputableInPolyTime q input encNat) (hx : ComputableInPolyTime x input encNat)
-    (hl : ComputableInPolyTime l input (encList encNat)) :
-    ComputableInPolyTime (fun a => hornerModNat (q a) (x a) (l a)) input encNat := by
-  unfold hornerModNat
-  refine ComputableInPolyTime.foldlWith_of_bounded_growth (encA := encNat)
-    (encL := encList encNat) (encB := encNat) (encP := encProd encNat encNat)
-    (par := fun a => (q a, x a)) (list := fun a => (l a).reverse) (init := fun _ => 0)
-    (step := fun p acc c => (c + p.2 * acc) % p.1) (by polytime) (by polytime) (.const 0)
-    (.binary_mod' (.binary_add' (by polytime) (.binary_mul' (by polytime) (by polytime)))
-      (by polytime)) (growth := fun a => (encNat (q a)).length) hq.polyBounded_length ?_
-  · intro a state c _
-    have hlt := Nat.mod_lt (c + x a * state) (hpos a)
-    have h := (Nat.size_le_size hlt.le).trans (Nat.le_add_left (q a).size state.size)
-    simpa only [encNat_apply, Nat.size_eq_bits_len] using h
-
-end Computability
+private theorem eval_zero_vanishing_ne_zero {q : ℕ} [Fact q.Prime] {xs : List ℕ}
+    (hxs : ∀ x ∈ xs, (x : ZMod q) ≠ 0) :
+    (xs.map fun x : ℕ => (0 : ZMod q) - (x : ZMod q)).prod ≠ 0 := by
+  refine List.prod_ne_zero ?_
+  simp only [List.mem_map, not_exists, not_and, zero_sub, neg_eq_zero]
+  exact fun x hx h => hxs x hx h
 
 /-! ### Word-level Feldman views and the view simulator -/
 
 section WordViews
 
+/-- A labeled Feldman VSS share on the wire: evaluation node and secret share, represented as
+natural numbers (read modulo the group order `F.order d`). -/
+structure WordShare where
+  /-- The party's evaluation point modulo the group order. -/
+  node : ℕ
+  /-- The share of the secret polynomial. -/
+  value : ℕ
+  deriving DecidableEq
+
+/-- Multi-tape encoding of `WordShare` in field order `(node, value)`, with both natural numbers
+encoded in binary (`encNat`); `enc_structure` frames `node` and leaves the trailing `value` field
+unframed. -/
+enc_structure encWordShare : WordShare where
+  node : encNat, value : encNat
+
 /-- A word-level Feldman view: the encoded commitment vector `[C_0, …, C_t]` together with the
-coalition's `(node, share)` pairs. -/
-abbrev WordView := List (List Bool) × List (ℕ × ℕ)
+coalition's labeled `WordShare` entries. -/
+structure WordView where
+  /-- Encoded group commitments `C_0, …, C_t`. -/
+  commitments : List (List Bool)
+  /-- Coalition's labeled shares. -/
+  shares : List WordShare
+  deriving DecidableEq
 
-/-- Canonical binary encoding of a `WordView`. -/
-abbrev encWordView : WordView ↪ List Bool :=
-  encProd (encList encBits) (encList (encProd encNat encNat))
+/-- Multi-tape encoding of `WordView` in field order `(commitments, shares)`, using
+`encList encBits` for `commitments` and `encList encWordShare` (binary `encNat` fields) for
+`shares`; `enc_structure` frames `commitments` and leaves the trailing `shares` field unframed. -/
+enc_structure encWordView : WordView where
+  commitments : (encList encBits),
+  shares : (encList encWordShare)
 
-/-- Encoding of a secret-recovery adversary's input `(n, d, view)`. -/
+/-- Encoding of a secret-recovery adversary's input `(n, (d, view))` in field order
+`(n, d, view)`, with the security parameter `n` encoded in **unary** (`encUnary`, matching
+`PrimeOrderGroupFamily.encDiscreteLogInput`), `d` via `F.encDesc`, and `view` via `encWordView`;
+nested `encProd` frames `n` and `d` and leaves the trailing `view` unframed. -/
 abbrev encAdvInput (F : PrimeOrderGroupFamily) : ℕ × F.Desc × WordView ↪ List Bool :=
   encProd encUnary (encProd F.encDesc encWordView)
-
-/-- Encoding of the simulator's input `(n, d, S)` with `S` the encoded group element `s • g`. -/
-abbrev encSimInput (F : PrimeOrderGroupFamily) : ℕ × F.Desc × List Bool ↪ List Bool :=
-  encProd encUnary (encProd F.encDesc encBits)
 
 /-- Coefficients `ℓ̂_0, …, ℓ̂_t` (reduced modulo `q`) of the normalized vanishing polynomial
 `L̂(X) = L(0)⁻¹ · ∏_{x ∈ xs} (X - x)`, zero-padded or truncated to length `t + 1`. The inverse of
 `L(0)` is computed by `PrimeOrderGroupFamily.extractNat`. -/
 private def normVanishingCoeffsNat (q t : ℕ) (xs : List ℕ) : List ℕ :=
-  ((vanishingCoeffsNat q xs ++ List.replicate t 0).take (t + 1)).map fun a =>
+  ((vanishingCoeffsNat q xs ++ List.replicate (t + 1) 0).take (t + 1)).map fun a =>
     PrimeOrderGroupFamily.extractNat q ((vanishingCoeffsNat q xs).headD 0) a 0 0
 
 variable (F : PrimeOrderGroupFamily)
@@ -327,11 +179,13 @@ variable (F : PrimeOrderGroupFamily)
 coefficients `r`: commitments `C_j = c_j • g` to the coefficients `c = (s, r_0, …, r_{t-1})` and
 shares `f(x) = ∑_j c_j x^j` (as canonical residues). -/
 @[expose] def realWordView (d : F.Desc) (t : ℕ) (xs : List ℕ) (s : ZMod (F.order d))
-    (r : Fin t → ZMod (F.order d)) : WordView :=
-  (List.ofFn fun j : Fin (t + 1) =>
-      F.encode d ((Fin.cons s r : Fin (t + 1) → ZMod (F.order d)) j • F.generator d),
-    xs.map fun x => (x, (∑ j : Fin (t + 1),
-      (Fin.cons s r : Fin (t + 1) → ZMod (F.order d)) j * (x : ZMod (F.order d)) ^ (j : ℕ)).val))
+    (r : Fin t → ZMod (F.order d)) : WordView where
+  commitments := List.ofFn fun j : Fin (t + 1) =>
+    F.encode d ((Fin.cons s r : Fin (t + 1) → ZMod (F.order d)) j • F.generator d)
+  shares := xs.map fun x =>
+    { node := x
+      value := (∑ j : Fin (t + 1),
+        (Fin.cons s r : Fin (t + 1) → ZMod (F.order d)) j * (x : ZMod (F.order d)) ^ (j : ℕ)).val }
 
 /-- The real word-level Feldman view distribution under uniform tail coefficients. -/
 @[expose] noncomputable def realWordViewDist (d : F.Desc) (t : ℕ) (xs : List ℕ)
@@ -342,10 +196,11 @@ shares `f(x) = ∑_j c_j x^j` (as canonical residues). -/
 residues `ks = (k_1, …, k_t)`, output `C_0 = Sw`, `C_j = ℓ̂_j • Sw + k_j • g`, and the shares
 `K(x)` of `K(X) = ∑_j k_j X^j`. -/
 private def simWordViewOf (d : F.Desc) (t : ℕ) (xs : List ℕ) (Sw : List Bool) (ks : List ℕ) :
-    WordView :=
-  (Sw :: ((normVanishingCoeffsNat (F.order d) t xs).tail.zip ks).map (fun p =>
-      F.add (d, F.smul (d, p.1, Sw), F.smul (d, p.2, F.encode d (F.generator d)))),
-    xs.map fun x => (x, hornerModNat (F.order d) x (0 :: ks)))
+    WordView where
+  commitments := Sw :: ((normVanishingCoeffsNat (F.order d) t xs).tail.zip ks).map fun p =>
+    F.add (d, F.smul (d, p.1, Sw), F.smul (d, p.2, F.encode d (F.generator d)))
+  shares := xs.map fun x =>
+    { node := x, value := Polynomial.evalCoeffListMod (F.order d) x (0 :: ks) }
 
 /-- The computable uniform strict-PPT Feldman view simulator: on `(n, d, Sw)` sample `t` residues
 with `n + t + q.size` fair bits each and run `simWordViewOf`. -/
@@ -381,77 +236,42 @@ end WordViews
 
 section ViewSemantics
 
-private theorem getD_cast_eq {q : ℕ} (l : List ℕ) (j : ℕ) :
-    ((l.getD j 0 : ℕ) : ZMod q) = (l.map (Nat.cast : ℕ → ZMod q)).getD j 0 := by
-  have h := List.getD_map (l := l) (n := j) (d := 0) (Nat.cast : ℕ → ZMod q)
-  rw [Nat.cast_zero] at h
-  exact h.symm
-
-/-- The coefficients computed by `vanishingCoeffsNat` are those of `∏_{x ∈ xs} (X - x)`. -/
-private theorem vanishingCoeffsNat_getD_cast {q : ℕ} [NeZero q] (xs : List ℕ) (j : ℕ) :
-    (((vanishingCoeffsNat q xs).getD j 0 : ℕ) : ZMod q) =
-      (xs.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod.coeff j := by
-  rw [getD_cast_eq, ← ofCoeffList_vanishingCoeffsNat, Polynomial.coeff_ofCoeffList]
-
-private theorem natDegree_vanishing_le {q : ℕ} [NeZero q] (xs : List ℕ) :
-    (xs.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod.natDegree ≤
-      xs.length := by
-  rw [← ofCoeffList_vanishingCoeffsNat]
-  have h := Polynomial.natDegree_ofCoeffList_le
-    ((vanishingCoeffsNat q xs).map (Nat.cast : ℕ → ZMod q))
-  rw [List.length_map, length_vanishingCoeffsNat] at h
-  omega
-
-private theorem eval_vanishing_of_mem {q : ℕ} {xs : List ℕ} {x : ℕ} (hx : x ∈ xs) :
-    (xs.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod.eval (x : ZMod q) =
-      0 := by
-  rw [Polynomial.eval_list_prod]
-  refine List.prod_eq_zero ?_
-  simp only [List.map_map, List.mem_map, Function.comp_apply, Polynomial.eval_sub,
-    Polynomial.eval_X, Polynomial.eval_C]
-  exact ⟨x, hx, sub_self _⟩
-
-private theorem eval_zero_vanishing_ne_zero {q : ℕ} [Fact q.Prime] {xs : List ℕ}
-    (hxs : ∀ x ∈ xs, (x : ZMod q) ≠ 0) :
-    (xs.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod.eval 0 ≠ 0 := by
-  rw [Polynomial.eval_list_prod]
-  refine List.prod_ne_zero ?_
-  simp only [List.map_map, List.mem_map, Function.comp_apply, Polynomial.eval_sub,
-    Polynomial.eval_X, Polynomial.eval_C, not_exists, not_and]
-  intro x hx h
-  exact hxs x hx (by simpa using h.symm)
-
 private theorem length_normVanishingCoeffsNat (q t : ℕ) (xs : List ℕ) :
     (normVanishingCoeffsNat q t xs).length = t + 1 := by
   simp only [normVanishingCoeffsNat, List.length_map, List.length_take, List.length_append,
-    length_vanishingCoeffsNat, List.length_replicate]
+    List.length_replicate]
   omega
 
 private theorem getD_map_take_append_replicate (f : ℕ → ℕ) (hf : f 0 = 0) (ℓ : List ℕ)
     {t j : ℕ} (hj : j < t + 1) :
-    (((ℓ ++ List.replicate t 0).take (t + 1)).map f).getD j 0 = f (ℓ.getD j 0) := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_take, hj,
-    ↓reduceIte]
+    (((ℓ ++ List.replicate (t + 1) 0).take (t + 1)).map f).getD j 0 = f (ℓ.getD j 0) := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_take, hj, ↓reduceIte]
   by_cases hjl : j < ℓ.length
   · simp [List.getElem?_append_left hjl, List.getElem?_eq_getElem hjl]
   · rw [List.getElem?_append_right (by omega), List.getElem?_eq_none (l := ℓ) (by omega)]
-    by_cases h' : j - ℓ.length < t
-    · simp [h', hf]
-    · simp [h', hf]
+    by_cases h' : j - ℓ.length < t + 1 <;> simp [h', hf]
 
-/-- Modulo a prime `q`, for nonzero nodes, the normalized coefficient `ℓ̂_j` is
-`L(0)⁻¹ · L.coeff j` with `L = ∏_{x ∈ xs} (X - x)`. -/
+private theorem vanishingCoeffsNat_headD_cast {q : ℕ} [NeZero q] (xs : List ℕ) :
+    (((vanishingCoeffsNat q xs).headD 0 : ℕ) : ZMod q) =
+      (xs.map fun x : ℕ => (0 : ZMod q) - (x : ZMod q)).prod := by
+  have h := Polynomial.evalCoeffList_headD_add_tail (0 : ZMod q)
+    ((vanishingCoeffsNat q xs).map (Nat.cast : ℕ → ZMod q))
+  rw [eval_vanishingCoeffsNat, zero_mul, add_zero] at h
+  rw [h]
+  cases vanishingCoeffsNat q xs <;> simp
+
+/-- Modulo a prime `q`, for nonzero nodes, the normalized coefficient `ℓ̂_j` scales the `j`-th
+coefficient of `vanishingCoeffsNat q xs` by `L(0)⁻¹`. -/
 private theorem normVanishingCoeffsNat_getD_cast {q : ℕ} [Fact q.Prime] {t : ℕ} {xs : List ℕ}
     (hxs : ∀ x ∈ xs, (x : ZMod q) ≠ 0) {j : ℕ} (hj : j < t + 1) :
     (((normVanishingCoeffsNat q t xs).getD j 0 : ℕ) : ZMod q) =
-      ((xs.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod.eval 0)⁻¹ *
-        (xs.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod.coeff j := by
-  have hq : NeZero q := ⟨(Fact.out : q.Prime).ne_zero⟩
+      ((xs.map fun x : ℕ => (0 : ZMod q) - (x : ZMod q)).prod)⁻¹ *
+        (((vanishingCoeffsNat q xs).getD j 0 : ℕ) : ZMod q) := by
+  have : NeZero q := ⟨(Fact.out : q.Prime).ne_zero⟩
   set ℓ := vanishingCoeffsNat q xs with hℓ
   have hhead : ((ℓ.headD 0 : ℕ) : ZMod q) =
-      (xs.map fun x : ℕ => Polynomial.X - Polynomial.C (x : ZMod q)).prod.eval 0 := by
-    have : ℓ.headD 0 = ℓ.getD 0 0 := by cases ℓ <;> rfl
-    rw [this, hℓ, vanishingCoeffsNat_getD_cast, Polynomial.coeff_zero_eq_eval_zero]
+      (xs.map fun x : ℕ => (0 : ZMod q) - (x : ZMod q)).prod :=
+    vanishingCoeffsNat_headD_cast xs
   have hc : ((ℓ.headD 0 : ℕ) : ZMod q) ≠ ((0 : ℕ) : ZMod q) := by
     rw [hhead, Nat.cast_zero]
     exact eval_zero_vanishing_ne_zero hxs
@@ -460,8 +280,7 @@ private theorem normVanishingCoeffsNat_getD_cast {q : ℕ} [Fact q.Prime] {t : �
   rw [normVanishingCoeffsNat, ← hℓ,
     getD_map_take_append_replicate (fun a => PrimeOrderGroupFamily.extractNat q (ℓ.headD 0) a 0 0)
       hf0 ℓ hj,
-    PrimeOrderGroupFamily.extractNat_cast hc, hhead, Nat.cast_zero, sub_zero, sub_zero, hℓ,
-    vanishingCoeffsNat_getD_cast]
+    PrimeOrderGroupFamily.extractNat_cast hc, hhead, Nat.cast_zero, sub_zero, sub_zero]
 
 /-- Horner evaluation of an explicit coefficient vector. -/
 private theorem evalCoeffList_ofFn {R : Type*} [CommSemiring R] (z : R) :
@@ -476,37 +295,47 @@ private theorem evalCoeffList_ofFn {R : Type*} [CommSemiring R] (z : R) :
     refine Finset.sum_congr rfl fun i _ => ?_
     ring
 
-private theorem foldl_horner_lt {q x : ℕ} (hq : 0 < q) :
-    ∀ (l : List ℕ) (acc : ℕ), acc < q → l.foldl (fun acc c => (c + x * acc) % q) acc < q
-  | [], _, h => h
-  | _ :: l, _, _ => foldl_horner_lt hq l _ (Nat.mod_lt _ hq)
-
-private theorem hornerModNat_lt {q : ℕ} (hq : 0 < q) (x : ℕ) (l : List ℕ) :
-    hornerModNat q x l < q :=
-  foldl_horner_lt hq _ 0 hq
-
-variable (F : PrimeOrderGroupFamily)
-
 private theorem normVanishingCoeffsNat_eval_zero_of_mem {q : ℕ} [Fact q.Prime] {t : ℕ}
     {xs : List ℕ} (hlen : xs.length ≤ t) (hxs : ∀ x ∈ xs, (x : ZMod q) ≠ 0) {x : ℕ}
     (hx : x ∈ xs) :
     ∑ j : Fin (t + 1),
       (((normVanishingCoeffsNat q t xs).getD (j : ℕ) 0 : ℕ) : ZMod q) *
         (x : ZMod q) ^ (j : ℕ) = 0 := by
-  set L := (xs.map fun y : ℕ => Polynomial.X - Polynomial.C (y : ZMod q)).prod with hL
-  have hdeg : L.natDegree < t + 1 := lt_of_le_of_lt (natDegree_vanishing_le (q := q) xs) (by omega)
-  have heval : ∑ j : Fin (t + 1), L.coeff j * (x : ZMod q) ^ (j : ℕ) = L.eval (x : ZMod q) := by
-    rw [Polynomial.eval_eq_sum_range' hdeg (x : ZMod q),
-      ← Fin.sum_univ_eq_sum_range (fun j => L.coeff j * (x : ZMod q) ^ j)]
+  have : NeZero q := ⟨(Fact.out : q.Prime).ne_zero⟩
+  set L := Polynomial.ofCoeffList ((vanishingCoeffsNat q xs).map (Nat.cast : ℕ → ZMod q))
+  have hℓlen : (vanishingCoeffsNat q xs).length ≤ xs.length + 1 := by
+    have h := PrimeOrderGroupFamily.length_foldl_polyMulLinear_le q
+      (xs.map fun y => q - y % q) [1 % q]
+    simp only [List.length_singleton, List.length_map] at h
+    simpa only [vanishingCoeffsNat, Nat.add_comm] using h
+  have hdeg : L.natDegree < t + 1 := by
+    have h := Polynomial.natDegree_ofCoeffList_le
+      ((vanishingCoeffsNat q xs).map (Nat.cast : ℕ → ZMod q))
+    rw [List.length_map] at h
+    exact lt_of_le_of_lt h (by omega)
+  have hcoeff : ∀ j : ℕ, (((vanishingCoeffsNat q xs).getD j 0 : ℕ) : ZMod q) = L.coeff j := by
+    intro j
+    rw [Polynomial.coeff_ofCoeffList]
+    simpa [Nat.cast_zero] using
+      (List.getD_map (l := vanishingCoeffsNat q xs) (n := j) (d := 0)
+        (Nat.cast : ℕ → ZMod q)).symm
+  have heval0 : L.eval (x : ZMod q) = 0 := by
+    rw [Polynomial.eval_ofCoeffList, eval_vanishingCoeffsNat]
+    exact List.prod_eq_zero (List.mem_map.mpr ⟨x, hx, sub_self _⟩)
   calc ∑ j : Fin (t + 1),
         (((normVanishingCoeffsNat q t xs).getD (j : ℕ) 0 : ℕ) : ZMod q) *
           (x : ZMod q) ^ (j : ℕ)
-      = (L.eval 0)⁻¹ * ∑ j : Fin (t + 1), L.coeff j * (x : ZMod q) ^ (j : ℕ) := by
+      = ((xs.map fun y : ℕ => (0 : ZMod q) - (y : ZMod q)).prod)⁻¹ *
+          ∑ j : Fin (t + 1), L.coeff j * (x : ZMod q) ^ (j : ℕ) := by
         rw [Finset.mul_sum]
         refine Finset.sum_congr rfl fun j _ => ?_
-        rw [normVanishingCoeffsNat_getD_cast hxs j.isLt, mul_assoc]
-    _ = (L.eval 0)⁻¹ * L.eval (x : ZMod q) := by rw [heval]
-    _ = 0 := by rw [hL, eval_vanishing_of_mem hx, mul_zero]
+        rw [normVanishingCoeffsNat_getD_cast hxs j.isLt, hcoeff, mul_assoc]
+    _ = ((xs.map fun y : ℕ => (0 : ZMod q) - (y : ZMod q)).prod)⁻¹ * L.eval (x : ZMod q) := by
+        rw [Polynomial.eval_eq_sum_range' hdeg (x : ZMod q),
+          ← Fin.sum_univ_eq_sum_range (fun j => L.coeff j * (x : ZMod q) ^ j)]
+    _ = 0 := by rw [heval0, mul_zero]
+
+variable (F : PrimeOrderGroupFamily)
 
 /-- Pointwise simulation identity: shifting the tail coefficients by `s • ℓ̂_tail`, the real
 view for secret `s` coincides with the simulator's output computed only from `s • g`. -/
@@ -517,9 +346,13 @@ private theorem realWordView_shift_eq_simWordViewOf (d : F.Desc) {t : ℕ} {xs :
         (((normVanishingCoeffsNat (F.order d) t xs).getD ((i : ℕ) + 1) 0 : ℕ) :
           ZMod (F.order d)) + k i) =
       simWordViewOf F d t xs (F.encode d (s • F.generator d)) (List.ofFn fun i => (k i).val) := by
+  have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
   set N := normVanishingCoeffsNat (F.order d) t xs with hN
   have hℓ0 : ((N.getD 0 0 : ℕ) : ZMod (F.order d)) = 1 := by
-    rw [normVanishingCoeffsNat_getD_cast hxs (by omega), Polynomial.coeff_zero_eq_eval_zero,
+    have h0 : (vanishingCoeffsNat (F.order d) xs).getD 0 0 =
+        (vanishingCoeffsNat (F.order d) xs).headD 0 := by
+      cases vanishingCoeffsNat (F.order d) xs <;> rfl
+    rw [normVanishingCoeffsNat_getD_cast hxs (by omega), h0, vanishingCoeffsNat_headD_cast,
       inv_mul_cancel₀ (eval_zero_vanishing_ne_zero hxs)]
   have hcoef : ∀ j : Fin (t + 1),
       (Fin.cons s (fun i => s * ((N.getD ((i : ℕ) + 1) 0 : ℕ) : ZMod (F.order d)) + k i) :
@@ -529,9 +362,11 @@ private theorem realWordView_shift_eq_simWordViewOf (d : F.Desc) {t : ℕ} {xs :
     Fin.cases (by simp only [Fin.cons_zero, Fin.val_zero, hℓ0, mul_one, add_zero])
       (fun i => by simp only [Fin.cons_succ, Fin.val_succ]) j
   have hNlen : N.length = t + 1 := length_normVanishingCoeffsNat (F.order d) t xs
-  refine Prod.ext ?_ ?_
-  · simp only [realWordView, simWordViewOf]
-    rw [List.ofFn_succ, Fin.cons_zero]
+  cases h : realWordView F d t xs s _
+  simp only [realWordView, simWordViewOf, WordView.mk.injEq] at h ⊢
+  obtain ⟨rfl, rfl⟩ := h
+  refine ⟨?_, ?_⟩
+  · rw [List.ofFn_succ, Fin.cons_zero]
     congr 1
     apply List.ext_getElem
     · simp [length_normVanishingCoeffsNat]
@@ -542,13 +377,13 @@ private theorem realWordView_shift_eq_simWordViewOf (d : F.Desc) {t : ℕ} {xs :
       congr 1
       rw [List.getD_eq_getElem (l := N) (d := 0) (n := i + 1) (by omega), smul_smul,
         ← add_smul, mul_comm]
-  · simp only [realWordView, simWordViewOf]
-    refine List.map_congr_left fun x hx => Prod.ext rfl ?_
-    have hK : ((hornerModNat (F.order d) x (0 :: List.ofFn fun i => (k i).val) : ℕ) :
-          ZMod (F.order d)) =
+  · refine List.map_congr_left fun x hx => ?_
+    congr 1
+    have hK : ((Polynomial.evalCoeffListMod (F.order d) x
+          (0 :: List.ofFn fun i => (k i).val) : ℕ) : ZMod (F.order d)) =
         ∑ j : Fin (t + 1),
           (Fin.cons 0 k : Fin (t + 1) → ZMod (F.order d)) j * (x : ZMod (F.order d)) ^ (j : ℕ) := by
-      rw [hornerModNat_cast, Polynomial.eval_ofCoeffList]
+      rw [Polynomial.natCast_evalCoeffListMod, Polynomial.eval_ofCoeffList]
       have hmap : (0 :: List.ofFn fun i => (k i).val).map (Nat.cast : ℕ → ZMod (F.order d)) =
           List.ofFn (Fin.cons 0 k : Fin (t + 1) → ZMod (F.order d)) := by
         rw [List.ofFn_succ]
@@ -561,8 +396,7 @@ private theorem realWordView_shift_eq_simWordViewOf (d : F.Desc) {t : ℕ} {xs :
           (Fin.cons 0 k : Fin (t + 1) → ZMod (F.order d)) j * (x : ZMod (F.order d)) ^ (j : ℕ) := by
       simp_rw [hcoef, add_mul, Finset.sum_add_distrib, mul_assoc, ← Finset.mul_sum, hN,
         normVanishingCoeffsNat_eval_zero_of_mem hlen hxs hx, mul_zero, zero_add]
-    dsimp only
-    rw [hreal, ← hK, ZMod.val_natCast_of_lt (hornerModNat_lt (F.prime_order d).pos _ _)]
+    rw [hreal, ← hK, ZMod.val_natCast_of_lt (Polynomial.evalCoeffListMod_lt_modulus _ _)]
 
 /-- **Exact simulation under ideal uniform residues.** For a coalition of at most `t` nonzero
 nodes, the real view distribution for secret `s` is the image of uniform `k` under the
@@ -594,13 +428,15 @@ theorem realWordView_eq_commit_share (d : F.Desc) {Party : Type*} [Fintype Party
     (params : Shamir.Params (ZMod (F.order d)) Party) (l : List Party)
     (s : ZMod (F.order d)) (r : Shamir.Randomness params) :
     realWordView F d params.threshold (l.map fun i => (params.point i).val) s r =
-      (List.ofFn fun j => F.encode d (commit params (F.generator d) r s j),
-        l.map fun i => ((params.point i).val, (Shamir.share params r s i).val)) := by
-  refine Prod.ext ?_ ?_
-  · simp only [realWordView, List.ofFn_inj]
+      { commitments := List.ofFn fun j => F.encode d (commit params (F.generator d) r s j)
+        shares := l.map fun i =>
+          { node := (params.point i).val, value := (Shamir.share params r s i).val } } := by
+  simp only [realWordView, WordView.mk.injEq]
+  refine ⟨?_, ?_⟩
+  · rw [List.ofFn_inj]
     funext j
     cases j using Fin.cases <;> simp [commit]
-  · simp only [realWordView, List.map_map]
+  · rw [List.map_map]
     refine List.map_congr_left fun i _ => ?_
     simp only [Function.comp_apply, ZMod.natCast_zmod_val, Fin.sum_univ_succ, Fin.cons_zero,
       Fin.cons_succ, Fin.val_zero, pow_zero, mul_one, Fin.val_succ, Shamir.share,
@@ -629,17 +465,6 @@ theorem realWordView_eq_commit_share (d : F.Desc) {Party : Type*} [Fintype Party
       rw [hc, pow_succ]
       ring
 
-/-- The coalition nodes `(params.point i).val` of an unauthorized coalition `I` satisfy the
-validity hypothesis of the asymptotic reduction. -/
-theorem coalition_valid_of_params (d : F.Desc) {Party : Type*} [Fintype Party]
-    (params : Shamir.Params (ZMod (F.order d)) Party) {I : Finset Party}
-    (hI : I.card ≤ params.threshold) :
-    (I.toList.map fun i => (params.point i).val).length ≤ params.threshold ∧
-      ∀ x ∈ I.toList.map (fun i => (params.point i).val), (x : ZMod (F.order d)) ≠ 0 := by
-  refine ⟨by simpa using hI, fun x hx => ?_⟩
-  obtain ⟨i, -, rfl⟩ := List.mem_map.mp hx
-  simpa only [ZMod.natCast_zmod_val] using params.point_nonzero i
-
 end ViewSemantics
 
 /-! ### Uniform strict-PPT certificates -/
@@ -648,103 +473,37 @@ section Efficiency
 
 variable (F : PrimeOrderGroupFamily)
 
-/-- The normalized vanishing coefficients over computed group parameters are computable in
-polynomial time. -/
+@[local fun_prop]
 private theorem computableInPolyTime_normVanishingCoeffsNat {α : Type} {input : α ↪ List Bool}
     {d : α → F.Desc} {t : α → ℕ} {xs : α → List ℕ}
     (hd : ComputableInPolyTime d input F.encDesc) (ht : ComputableInPolyTime t input encUnary)
     (hxs : ComputableInPolyTime xs input (encList encNat)) :
     ComputableInPolyTime (fun a => normVanishingCoeffsNat (F.order (d a)) (t a) (xs a))
       input (encList encNat) := by
-  have hq : ComputableInPolyTime (fun a => F.order (d a)) input encNat :=
-    F.computableInPolyTime_order.comp hd
-  have hℓ := computableInPolyTime_vanishingCoeffsNat (fun a => (F.prime_order (d a)).pos) hq hxs
-  have hc : ComputableInPolyTime
-      (fun a => (vanishingCoeffsNat (F.order (d a)) (xs a)).headD 0) input encNat := by polytime
-  have htake : ComputableInPolyTime
-      (fun a => (vanishingCoeffsNat (F.order (d a)) (xs a) ++ List.replicate (t a) 0).take
-        (t a + 1))
-      input (encList encNat) := by polytime
-  unfold normVanishingCoeffsNat
-  refine ComputableInPolyTime.mapWith (encP := encProd F.encDesc encNat) (encA := encNat)
-    (f := fun p : (F.Desc × ℕ) × ℕ =>
-      PrimeOrderGroupFamily.extractNat (F.order p.1.1) p.1.2 p.2 0 0)
-    (par := fun a => (d a, (vanishingCoeffsNat (F.order (d a)) (xs a)).headD 0)) ?_
-    (by polytime) htake
-  exact PrimeOrderGroupFamily.computableInPolyTime_extractNat
-    (by polytime) (by polytime) (by polytime) (.const 0) (.const 0)
-
-/-- The deterministic simulator `simWordViewOf` is computable in polynomial time. -/
-private theorem computableInPolyTime_simWordViewOf {α : Type} {input : α ↪ List Bool}
-    {d : α → F.Desc} {t : α → ℕ} {xs : α → List ℕ} {Sw : α → List Bool} {ks : α → List ℕ}
-    (hd : ComputableInPolyTime d input F.encDesc) (ht : ComputableInPolyTime t input encUnary)
-    (hxs : ComputableInPolyTime xs input (encList encNat))
-    (hSw : ComputableInPolyTime Sw input encBits)
-    (hks : ComputableInPolyTime ks input (encList encNat)) :
-    ComputableInPolyTime (fun a => simWordViewOf F (d a) (t a) (xs a) (Sw a) (ks a))
-      input encWordView := by
-  have hN := computableInPolyTime_normVanishingCoeffsNat F hd ht hxs
-  have hzip : ComputableInPolyTime
-      (fun a => (normVanishingCoeffsNat (F.order (d a)) (t a) (xs a)).tail.zip (ks a))
-      input (encList (encProd encNat encNat)) := by polytime
-  have hg : ComputableInPolyTime (fun a => F.encode (d a) (F.generator (d a))) input encBits :=
-    PrimeOrderGroupFamily.computableInPolyTime_encode_generator hd
-  let EC := encProd (encProd F.encDesc (encProd encBits encBits)) (encProd encNat encNat)
-  have hcom : ComputableInPolyTime
-      (fun p : (F.Desc × List Bool × List Bool) × ℕ × ℕ =>
-        F.add (p.1.1, F.smul (p.1.1, p.2.1, p.1.2.1), F.smul (p.1.1, p.2.2, p.1.2.2)))
-      EC encBits :=
-    PrimeOrderGroupFamily.computableInPolyTime_add_comp (by polytime)
-      (PrimeOrderGroupFamily.computableInPolyTime_smul_comp (by polytime) (by polytime)
-        (by polytime))
-      (PrimeOrderGroupFamily.computableInPolyTime_smul_comp (by polytime) (by polytime)
-        (by polytime))
-  have hcoms := ComputableInPolyTime.mapWith (encP := encProd F.encDesc (encProd encBits encBits))
-    (encA := encProd encNat encNat) hcom (hd.prod (hSw.prod hg)) hzip
-  have hcommits : ComputableInPolyTime
-      (fun a => Sw a :: ((normVanishingCoeffsNat (F.order (d a)) (t a) (xs a)).tail.zip
-        (ks a)).map (fun p => F.add (d a, F.smul (d a, p.1, Sw a),
-          F.smul (d a, p.2, F.encode (d a) (F.generator (d a))))))
-      input (encList encBits) := by polytime
-  let ES := encProd (encProd F.encDesc (encList encNat)) encNat
-  have hsh : ComputableInPolyTime
-      (fun p : (F.Desc × List ℕ) × ℕ => (p.2, hornerModNat (F.order p.1.1) p.2 (0 :: p.1.2)))
-      ES (encProd encNat encNat) :=
-    (by polytime : ComputableInPolyTime (fun p : (F.Desc × List ℕ) × ℕ => p.2) ES encNat).prod
-      (computableInPolyTime_hornerModNat (fun p => (F.prime_order p.1.1).pos)
-        (F.computableInPolyTime_order.comp (by polytime)) (by polytime) (by polytime))
-  have hshares := ComputableInPolyTime.mapWith (encP := encProd F.encDesc (encList encNat))
-    (encA := encNat) hsh (hd.prod hks) hxs
-  exact hcommits.prod hshares
+  have _ := F.computableInPolyTime_order
+  have hℓ : ComputableInPolyTime (fun a => vanishingCoeffsNat (F.order (d a)) (xs a))
+      input (encList encNat) :=
+    PrimeOrderGroupFamily.computableInPolyTime_foldl_polyMulLinear
+      (by realize_ppt) (by realize_ppt) (by realize_ppt)
+  realize_ppt [normVanishingCoeffsNat]
 
 /-- Uniform strict-PPT Feldman view simulator: for polynomial-time threshold and coalition maps,
 `simViewWord` is uniformly strict PPT on inputs `(n, d, S)`. -/
 theorem isPPTOn_simViewWord {threshold : F.Desc → ℕ} {coalition : F.Desc → List ℕ}
     (hthreshold : ComputableInPolyTime threshold F.encDesc encUnary)
     (hcoalition : ComputableInPolyTime coalition F.encDesc (encList encNat)) :
-    IsPPTOn (encSimInput F) encWordView
+    IsPPTOn F.encDiscreteLogInput encWordView
       (fun inp => simViewWord F threshold coalition inp.1 inp.2.1 inp.2.2) := by
-  have hd : ComputableInPolyTime (fun inp : ℕ × F.Desc × List Bool => inp.2.1)
-      (encSimInput F) F.encDesc := by polytime
-  have hq : ComputableInPolyTime (fun inp : ℕ × F.Desc × List Bool => F.order inp.2.1)
-      (encSimInput F) encNat := F.computableInPolyTime_order.comp hd
-  have ht : ComputableInPolyTime (fun inp : ℕ × F.Desc × List Bool => threshold inp.2.1)
-      (encSimInput F) encUnary := hthreshold.comp hd
-  have hwidth : ComputableInPolyTime
-      (fun inp : ℕ × F.Desc × List Bool => inp.1 + threshold inp.2.1 + (F.order inp.2.1).size)
-      (encSimInput F) encUnary := by polytime
-  have hsample := (isPPTOn_sampleModNat hwidth hq).replicate ht
-  unfold simViewWord
+  have _ := F.computableInPolyTime_order
+  unfold PrimeOrderGroupFamily.encDiscreteLogInput simViewWord
+  have hsample :
+      IsPPTOn (encProd encUnary (encProd F.encDesc encBits)) (encList encNat)
+        (fun inp => OracleComp.replicate (threshold inp.2.1)
+          (ProbComp.sampleModNat (inp.1 + threshold inp.2.1 + (F.order inp.2.1).size)
+            (F.order inp.2.1))) :=
+    (isPPTOn_sampleModNat (by realize_ppt) (by realize_ppt)).replicate (by realize_ppt)
   refine hsample.map_with ?_
-  let E := encProd (encSimInput F) (encList encNat)
-  have hd' : ComputableInPolyTime (fun p : (ℕ × F.Desc × List Bool) × List ℕ => p.1.2.1)
-      E F.encDesc := by polytime
-  have hSw : ComputableInPolyTime (fun p : (ℕ × F.Desc × List Bool) × List ℕ => p.1.2.2)
-      E encBits := by polytime
-  have hks : ComputableInPolyTime (fun p : (ℕ × F.Desc × List Bool) × List ℕ => p.2)
-      E (encList encNat) := by polytime
-  exact computableInPolyTime_simWordViewOf F hd' (hthreshold.comp hd') (hcoalition.comp hd')
-    hSw hks
+  realize_ppt [simWordViewOf]
 
 /-- The discrete-logarithm adversary `recoveryToDLWord` is uniformly strict PPT whenever the
 secret-recovery adversary is. -/
@@ -753,14 +512,12 @@ theorem isPPTOn_recoveryToDLWord {threshold : F.Desc → ℕ} {coalition : F.Des
     (hcoalition : ComputableInPolyTime coalition F.encDesc (encList encNat))
     {A : ℕ → F.Desc × WordView → ProbComp (List Bool)}
     (hA : IsPPTOn (encAdvInput F) encBits (fun inp => A inp.1 inp.2)) :
-    IsPPTOn (encSimInput F) encBits
+    IsPPTOn F.encDiscreteLogInput encBits
       (fun inp => recoveryToDLWord F threshold coalition A inp.1 inp.2) := by
-  unfold recoveryToDLWord
-  refine (isPPTOn_simViewWord F hthreshold hcoalition).bind_with ?_
-  refine hA.preprocess
-    (prepare := fun pair : (ℕ × F.Desc × List Bool) × WordView =>
-      (pair.1.1, pair.1.2.1, pair.2)) ?_
-  fun_prop
+  have hsim := isPPTOn_simViewWord F hthreshold hcoalition
+  unfold PrimeOrderGroupFamily.encDiscreteLogInput at hsim ⊢
+  unfold encAdvInput at hA
+  realize_ppt [recoveryToDLWord]
 
 end Efficiency
 
@@ -808,9 +565,10 @@ private theorem natCast_mul_div_two_pow_le (n t q : ℕ) :
     _ = 1 / 2 ^ n := ENNReal.mul_div_mul_right _ _ hX hXt
     _ = (2 : ℝ≥0∞)⁻¹ ^ n := by rw [one_div, ENNReal.inv_pow]
 
-/-- **Statistical simulation of Feldman views** (Feldman 1987): for a coalition of at most `t`
-nonzero nodes and every secret `s`, the computable simulator fed only `(n, d, s • g)` outputs a
-view within total-variation distance `2⁻ⁿ` of the real Feldman view. -/
+/-- Word-level statistical simulation of Feldman views (this module's asymptotic formulation of
+Feldman's discrete-logarithm secrecy argument): for a coalition of at most `t` nonzero nodes and
+every secret `s`, the computable simulator fed only `(n, d, s • g)` outputs a view within
+total-variation distance `2⁻ⁿ` of the real Feldman view. -/
 theorem closeTo_realWordViewDist_simViewWord (threshold : F.Desc → ℕ)
     (coalition : F.Desc → List ℕ) (n : ℕ) (d : F.Desc)
     (hlen : (coalition d).length ≤ threshold d)
@@ -824,9 +582,10 @@ theorem closeTo_realWordViewDist_simViewWord (threshold : F.Desc → ℕ)
     (F.order d)).iid (threshold d)
   simpa only [Probability.PMF.iid_eq_pi, Probability.PMF.pi_uniformOfFintype] using h
 
-/-- **Concrete family-level secret-recovery reduction** (Feldman 1987): at every security
-parameter `n`, the probability that `A` recovers the secret from the real view is at most the
-discrete-logarithm success probability of `recoveryToDLWord` plus `2⁻ⁿ`. -/
+/-- Per-parameter word-level secret-recovery reduction (this module's asymptotic formulation of
+Feldman's discrete-logarithm secrecy argument): at every security parameter `n`, the probability
+that `A` recovers the secret from the real view is at most the discrete-logarithm success
+probability of `recoveryToDLWord` plus `2⁻ⁿ`. -/
 theorem succProbability_secretRecoveryGame_le (setup : ℕ → PMF F.Desc)
     (threshold : F.Desc → ℕ) (coalition : F.Desc → List ℕ)
     (A : ℕ → F.Desc × WordView → ProbComp (List Bool)) (n : ℕ)
@@ -853,11 +612,11 @@ theorem succProbability_secretRecoveryGame_le (setup : ℕ → PMF F.Desc)
     Game.coe_succProbability_ennreal]
   simpa [ENNReal.inv_pow] using h
 
-/-- Asymptotic computational secrecy (secret recovery / one-wayness) of Feldman VSS under
-`PrimeOrderGroupFamily.DiscreteLog`: for polynomial-time threshold and coalition maps whose
-coalitions have at most `threshold d` nonzero nodes modulo `q`, every uniform strict-PPT adversary
-recovers a uniformly random dealer secret from the real Feldman view with negligible probability.
--/
+/-- Original word-level asymptotic computational secrecy (secret recovery / one-wayness)
+formulation for Feldman VSS extending `Shamir.Feldman` under `PrimeOrderGroupFamily.DiscreteLog`
+([BonehShoup2023], Section 10.5): for polynomial-time threshold and coalition maps whose coalitions
+have at most `threshold d` nonzero nodes modulo `q`, every uniform strict-PPT adversary recovers a
+uniformly random dealer secret from the real Feldman view with negligible probability. -/
 theorem negligible_secretRecoveryGame_of_discreteLog (setup : ℕ → PMF F.Desc)
     (hDL : F.DiscreteLog setup) {threshold : F.Desc → ℕ} {coalition : F.Desc → List ℕ}
     (hthreshold : ComputableInPolyTime threshold F.encDesc encUnary)
@@ -873,6 +632,5 @@ theorem negligible_secretRecoveryGame_of_discreteLog (setup : ℕ → PMF F.Desc
     succProbability_secretRecoveryGame_le F setup threshold coalition A n (hvalid n)
 
 end Reduction
-
 
 end Cslib.Crypto.Protocols.SecretSharing.Shamir.Feldman
