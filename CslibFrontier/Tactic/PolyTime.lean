@@ -91,10 +91,20 @@ attribute [aesop unsafe 95% apply (rule_sets := [PolyTime])] ComputableInPolyTim
 attribute [program_certificate hlist]
   ComputableInPolyTime.anyWithInput ComputableInPolyTime.allWithInput
   ComputableInPolyTime.findWithInput
+  ComputableInPolyTime.mapWithInput ComputableInPolyTime.flatMapWithInput
+  ComputableInPolyTime.countPWithInput
   ComputableInPolyTime.bitsGetElem?
   ComputableInPolyTime.mapToBitsWithInput
   ComputableInPolyTime.bitsFoldlWithInput
 attribute [program_certificate] ComputableInPolyTime.bitsStrictMajorityWithInput
+
+-- Conjunction, binary multiplication, and equality combinators allow Aesop to decompose compound
+-- expressions when a subterm requires loops, conditionals, unary-to-binary coercion, or local
+-- certificates.
+attribute [program_certificate]
+  ComputableInPolyTime.bool_and'
+  ComputableInPolyTime.binary_mul'
+attribute [program_certificate hleft] ComputableInPolyTime.decide_eq'
 
 -- Option eliminators, defaults, and maps hide the payload encoding in their result. Resolve the
 -- option subterm first so Aesop can handle conditionals, loops, or nested eliminators inside their
@@ -146,6 +156,33 @@ private meta def polytimeListInstance : TacticM Unit := withMainContext do
 -- be registered as a `fun_prop` theorem, so Aesop supplies this closure step.
 attribute [aesop unsafe 75% apply (rule_sets := [PolyTime])]
   ComputableInPolyTime.pi_apply'
+
+/-- Convert a unary natural certificate into a binary `encNat` certificate via `unary_to_binary`. -/
+theorem Internal.plain_unary_to_binary {γ : Type} {encIn : γ ↪ List Bool} {f : γ → ℕ}
+    (hf : ComputableInPolyTime f encIn encUnary) :
+    ComputableInPolyTime f encIn encNat :=
+  ComputableInPolyTime.unary_to_binary.comp hf
+
+open Lean Meta Elab Tactic in
+/-- Fall back from concrete binary `encNat` output to `encUnary` through `unary_to_binary`, never
+guessing `encNat` on an unassigned encoding metavariable. -/
+@[aesop unsafe 30% tactic (rule_sets := [PolyTime])
+  (index := [target ComputableInPolyTime _ _ _])]
+private meta def polytimeUnaryToBinary : TacticM Unit := withMainContext do
+  let target := (← instantiateMVars (← getMainTarget)).consumeMData
+  unless target.isAppOfArity ``ComputableInPolyTime 5 do
+    throwError "expected a polynomial-time goal"
+  let encOut := (← instantiateMVars target.getAppArgs[4]!).consumeMData
+  let isBinaryNat ←
+    if encOut.isConstOf ``encNat then
+      pure true
+    else if encOut.isConst && !encOut.isConstOf ``encUnary && !encOut.isConstOf ``encBool &&
+        !encOut.isConstOf ``encBits then
+      pure ((← whnfR encOut).isConstOf ``encNat)
+    else
+      pure false
+  unless isBinaryNat do throwError "expected a binary natural output encoding"
+  liftMetaTactic fun goal => goal.applyConst ``Internal.plain_unary_to_binary
 
 open Lean Meta in
 /-- Select the certificate family before searching, keeping plain goals in the plain calculus. -/
@@ -987,6 +1024,12 @@ private meta def polytimeSimpAll (preserveDefinitions : Bool) : TacticM Unit := 
         `bind_map_left, `LawfulMonad.bind_pure_comp,
         `Functor.map_map, `LawfulMonad.map_map, `map_bind,
         `PFunctor.FreeM.bind_pure_comp, `PFunctor.FreeM.map_bind]
+    let goalType ← instantiateMVars (← goal.getType)
+    if isEfficiencyGoal goalType then
+      if (goalType.find? (·.isConstOf ``List.headD)).isSome then
+        erased := erased.push `List.headD_eq_head?_getD
+      if (goalType.find? (·.isConstOf ``List.all)).isSome then
+        erased := erased.push `List.all_eq_true
     if preserveDefinitions then
       erased := erased ++ #[`List.isEmpty_iff] ++
         (← Cslib.Tactic.foldedEncodingSimpLemmas goal)

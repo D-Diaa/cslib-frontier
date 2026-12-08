@@ -624,6 +624,34 @@ example (p : List Bool × ℕ → Bool)
       (encProd (encProd encBits (encList encUnary)) encUnary) encUnary := by
   polytime
 
+-- Wave 2: `List.headD` and `List.all` guards survive `polytimeNormSimp`, guarded `unary_to_binary`
+-- coerces unary subterms into `encNat`, and `map`/`flatMap`/`countP`/`&&`/`*`/`=` compose inside
+-- Aesop goals without manual wrapper plumbing.
+example (f : ℕ → ℕ) (hf : ComputableInPolyTime f encUnary encUnary) :
+    ComputableInPolyTime
+      (fun l : List ℕ =>
+        if l.all (fun n => decide (f n = l.headD 0)) then
+          l.flatMap fun n => (List.range n).map fun k => 2 * (f k)
+        else
+          [l.countP fun n => decide (f n = l.headD 0) && decide (n = 0)])
+      (encList encUnary) (encList encNat) := by
+  polytime
+
+-- Negative tests: `polytimeUnaryToBinary` terminates cleanly on uncertified binary functions and
+-- does not speculatively bind an unassigned output encoding metavariable to `encNat`.
+example (_opaqueFn : ℕ → ℕ) : True := by
+  fail_if_success
+    have : ComputableInPolyTime _opaqueFn encNat encNat := by polytime
+  trivial
+
+example : True := by
+  fail_if_success
+    have : ∃ encOut : ℕ ↪ List Bool,
+        ComputableInPolyTime (fun n : ℕ => n) encUnary encOut := by
+      refine ⟨?encOut, ?hcomp⟩
+      case hcomp => polytime
+  trivial
+
 end
 
 end CslibFrontierTests.PolyTimeTactic
