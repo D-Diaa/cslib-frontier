@@ -257,15 +257,14 @@ def restrictModelsEquiv (φ : CNF V) (declared : Finset V) {v : V} (hv : v ∈ d
       simpa [extendAt] using τ.property.2.symm
     · simp [extendAt, huv]
 
+private abbrev DeclaredModels (φ : CNF V) (declared : Finset V) :=
+  {τ : ↥declared → Bool //
+    φ.eval (fun u => if h : u ∈ declared then τ ⟨u, h⟩ else false) = true}
+
 private abbrev modelsSplitToFun (φ : CNF V) (declared : Finset V) {v : V} (hv : v ∈ declared) :
-    {σ : ↥(declared.erase v) → Bool //
-      (φ.restrict v false).eval
-        (fun u => if h : u ∈ declared.erase v then σ ⟨u, h⟩ else false) = true} ⊕
-    {σ : ↥(declared.erase v) → Bool //
-      (φ.restrict v true).eval
-        (fun u => if h : u ∈ declared.erase v then σ ⟨u, h⟩ else false) = true} →
-    {τ : ↥declared → Bool //
-      φ.eval (fun u => if h : u ∈ declared then τ ⟨u, h⟩ else false) = true}
+    DeclaredModels (φ.restrict v false) (declared.erase v) ⊕
+      DeclaredModels (φ.restrict v true) (declared.erase v) →
+    DeclaredModels φ declared
   | Sum.inl σ =>
     match restrictModelsEquiv φ declared hv false σ with
     | ⟨val, hval, _⟩ => ⟨val, hval⟩
@@ -274,14 +273,9 @@ private abbrev modelsSplitToFun (φ : CNF V) (declared : Finset V) {v : V} (hv :
     | ⟨val, hval, _⟩ => ⟨val, hval⟩
 
 private abbrev modelsSplitInvFun (φ : CNF V) (declared : Finset V) {v : V} (hv : v ∈ declared)
-    (τ : {τ : ↥declared → Bool //
-      φ.eval (fun u => if h : u ∈ declared then τ ⟨u, h⟩ else false) = true}) :
-    {σ : ↥(declared.erase v) → Bool //
-      (φ.restrict v false).eval
-        (fun u => if h : u ∈ declared.erase v then σ ⟨u, h⟩ else false) = true} ⊕
-    {σ : ↥(declared.erase v) → Bool //
-      (φ.restrict v true).eval
-        (fun u => if h : u ∈ declared.erase v then σ ⟨u, h⟩ else false) = true} :=
+    (τ : DeclaredModels φ declared) :
+    DeclaredModels (φ.restrict v false) (declared.erase v) ⊕
+      DeclaredModels (φ.restrict v true) (declared.erase v) :=
   if h : τ.val ⟨v, hv⟩ = false then
     Sum.inl ((restrictModelsEquiv φ declared hv false).symm ⟨τ.val, τ.property, h⟩)
   else
@@ -290,12 +284,8 @@ private abbrev modelsSplitInvFun (φ : CNF V) (declared : Finset V) {v : V} (hv 
 
 private theorem modelsSplitEquiv_left_inv (φ : CNF V) (declared : Finset V) {v : V}
     (hv : v ∈ declared)
-    (s : {σ : ↥(declared.erase v) → Bool //
-        (φ.restrict v false).eval
-          (fun u => if h : u ∈ declared.erase v then σ ⟨u, h⟩ else false) = true} ⊕
-      {σ : ↥(declared.erase v) → Bool //
-        (φ.restrict v true).eval
-          (fun u => if h : u ∈ declared.erase v then σ ⟨u, h⟩ else false) = true}) :
+    (s : DeclaredModels (φ.restrict v false) (declared.erase v) ⊕
+      DeclaredModels (φ.restrict v true) (declared.erase v)) :
     modelsSplitInvFun φ declared hv (modelsSplitToFun φ declared hv s) = s := by
   rcases s with σ | σ
   · have hself : (restrictModelsEquiv φ declared hv false σ).val ⟨v, hv⟩ = false :=
@@ -314,9 +304,7 @@ private theorem modelsSplitEquiv_left_inv (φ : CNF V) (declared : Finset V) {v 
     exact (restrictModelsEquiv φ declared hv true).left_inv σ
 
 private theorem modelsSplitEquiv_right_inv (φ : CNF V) (declared : Finset V) {v : V}
-    (hv : v ∈ declared)
-    (τ : {τ : ↥declared → Bool //
-      φ.eval (fun u => if h : u ∈ declared then τ ⟨u, h⟩ else false) = true}) :
+    (hv : v ∈ declared) (τ : DeclaredModels φ declared) :
     modelsSplitToFun φ declared hv (modelsSplitInvFun φ declared hv τ) = τ := by
   by_cases h : τ.val ⟨v, hv⟩ = false
   · dsimp only [modelsSplitInvFun]

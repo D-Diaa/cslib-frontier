@@ -974,17 +974,20 @@ private abbrev decohereWitnessDesc (V : UniformUnitaryOracleVerifierFamily) (ℓ
       copyWitnessCodes ℓ (V.description ℓ).width (V.description ℓ).witnessLength ++
         (V.description ℓ).instructions }
 
-private theorem decohereWitness_computableInPolyTime (V : UniformUnitaryOracleVerifierFamily) :
-    ComputableInPolyTime (decohereWitnessDesc V) encUnary encUnitaryOracleCircuitDescription := by
-  open scoped UnitaryOracleCircuitDescription in
-  have hd := V.computableInPolyTime_description
+private theorem computableInPolyTime_unphasedGate :
+    ComputableInPolyTime (fun g : GateCode => UnitaryOracleGateCode.gate (false, g))
+      encGateCode encUnitaryOracleGateCode := by
   have hphase : ComputableInPolyTime (fun g : GateCode => (false, g))
       encGateCode encPhaseGateCode := by
     unfold encPhaseGateCode
     fun_prop
-  have hgate : ComputableInPolyTime (fun g : GateCode => UnitaryOracleGateCode.gate (false, g))
-      encGateCode encUnitaryOracleGateCode := by
-    fun_prop
+  fun_prop
+
+private theorem decohereWitness_computableInPolyTime (V : UniformUnitaryOracleVerifierFamily) :
+    ComputableInPolyTime (decohereWitnessDesc V) encUnary encUnitaryOracleCircuitDescription := by
+  open scoped UnitaryOracleCircuitDescription in
+  have hd := V.computableInPolyTime_description
+  have hgate := computableInPolyTime_unphasedGate
   have hcopy_gc : ComputableInPolyTime
       (fun ℓ => copyWitnessGateCodes ℓ (V.description ℓ).width (V.description ℓ).witnessLength)
       encUnary (encList encGateCode) := by
@@ -1527,13 +1530,7 @@ private theorem ofOracleCircuitFamily_computableInPolyTime (F : UniformOracleCir
       encUnary encOracleInputSize := by fun_prop
   have hD : ComputableInPolyTime (fun ℓ => F.description 0 ℓ)
       encUnary encOracleCircuitDescription := hd.comp hin
-  have hphase : ComputableInPolyTime (fun g : GateCode => (false, g))
-      encGateCode encPhaseGateCode := by
-    unfold encPhaseGateCode
-    fun_prop
-  have hgate : ComputableInPolyTime (fun g : GateCode => UnitaryOracleGateCode.gate (false, g))
-      encGateCode encUnitaryOracleGateCode := by
-    fun_prop
+  have hgate := UniformUnitaryOracleVerifierFamily.computableInPolyTime_unphasedGate
   have htrans : ComputableInPolyTime
       (fun ℓ => translateOracleInstructions (F.description 0 ℓ).queryWidth
         (F.description 0 ℓ).responseWidth (F.description 0 ℓ).instructions)

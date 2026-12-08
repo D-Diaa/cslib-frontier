@@ -1473,39 +1473,6 @@ private theorem impl_arguments_fit {U V n_max w : ℕ}
     dsimp only [encodeOp]
     split_ifs <;> fits
 
-private theorem impl_encode_matches {U n_max : ℕ} (o : Dictionary.Op U) (regs : Fin rLP → ℕ) :
-    argMatchOp o (fun i => if (subroutineCode U n_max).input i then encodeOp o i else regs i) := by
-  cases o with
-  | query _ => exact ⟨rfl, rfl⟩
-  | insert _ _ => exact ⟨rfl, rfl, rfl⟩
-
-private theorem impl_clear_nodup {U n_max : ℕ} :
-    [(subroutineCode U n_max).curReg, (subroutineCode U n_max).zeroReg,
-      (subroutineCode U n_max).oneReg, (subroutineCode U n_max).baseReg,
-      (subroutineCode U n_max).frontierReg].Nodup := by
-  dsimp only [subroutineCode]
-  decide
-
-private theorem impl_incCur_eval {U n_max w : ℕ} {x : Data rLP}
-    (h20 : x.regs (subroutineCode U n_max).oneReg = 1)
-    (hfit : Fits w (x.regs (subroutineCode U n_max).curReg + 1)) :
-    (subroutineCode U n_max).incCur.eval w x =
-      some (x.set (subroutineCode U n_max).curReg
-        (x.regs (subroutineCode U n_max).curReg + 1)) := by
-  dsimp only [subroutineCode] at h20 hfit ⊢
-  simp [Op.exactBin, Op.eval, StandardOp.evalExact, Data.put, h20, hfit]
-
-private theorem impl_span_exec {U n_max w base : ℕ}
-    (hfit_space : Fits w (base + space n_max)) {x₀ : Data rLP}
-    (hfr : x₀.regs (subroutineCode U n_max).frontierReg = base) :
-    ∃ x₁, ExecWithin w (subroutineCode U n_max).allocSpan x₀ x₁ 3 ∧
-      x₁.mem = x₀.mem ∧
-      x₁.regs (subroutineCode U n_max).baseReg = base ∧
-      x₁.regs (subroutineCode U n_max).frontierReg = base + space n_max ∧
-      ∀ j : Fin 0, x₁.regs ((subroutineCode U n_max).initParams j) = Fin.elim0 j := by
-  obtain ⟨x₁, hex, hmem, hb, hfr'⟩ := allocSpan_execWithin hfr hfit_space
-  exact ⟨x₁, hex, hmem, hb, hfr', fun j => j.elim0⟩
-
 private theorem impl_step_exec {U V n_max w base : ℕ}
     (hw : 2 * trinomialDeg U (tableLog n_max) ≤ w)
     (hfit_space : Fits w (base + space n_max)) (hfit_V : Fits w V)
@@ -1604,13 +1571,22 @@ over `Cslib.WordRAM.Basis.exact`:
     (decode := decodeOp)
     (bounded := fun h => h.bounded)
     (arguments_fit := by exact fun _ hvalid i _ => impl_arguments_fit hw hfit_V hvalid i)
-    (encode_matches := by exact fun o regs => impl_encode_matches o regs)
+    (encode_matches := fun o _ => by
+      cases o with
+      | query _ => exact ⟨rfl, rfl⟩
+      | insert _ _ => exact ⟨rfl, rfl, rfl⟩)
     (rep_supported := fun hregs hmem hbdd hrep => hrep.supported hregs hmem hbdd)
     (potential_supported := fun _ _ _ => rfl)
-    (clear_nodup := by exact impl_clear_nodup)
+    (clear_nodup := by
+      dsimp only [subroutineCode]
+      decide)
     (params_not_clear := fun j => j.elim0)
-    (incCur_eval := by exact fun h20 hfit => impl_incCur_eval h20 hfit)
-    (span_exec := by exact fun _ hfr _ => impl_span_exec hfit_space hfr)
+    (incCur_eval := fun h20 hfit => by
+      dsimp only [subroutineCode] at h20 hfit ⊢
+      simp [Op.exactBin, Op.eval, StandardOp.evalExact, Data.put, h20, hfit])
+    (span_exec := fun _ hfr _ => by
+      obtain ⟨x₁, hex, hmem, hb, hfr'⟩ := allocSpan_execWithin hfr hfit_space
+      exact ⟨x₁, hex, hmem, hb, hfr', fun j => j.elim0⟩)
     (setup_exec := fun hx₁ hb hfr _ hz => initSetup_exec hw hfit_space hx₁ hb hfr hz)
     (step_exec := by
       exact fun _ _ hvalid hseed hsupp => impl_step_exec hw hfit_space hfit_V hvalid hseed hsupp)

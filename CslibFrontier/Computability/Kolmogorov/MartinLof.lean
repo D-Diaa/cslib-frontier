@@ -934,7 +934,6 @@ open scoped Classical in
 private theorem solovayToMLLevel_card_le (e : Code) (K m n : ℕ) {x : ℕ → Bool}
     (hx : x ∈ solovayToMLLevel e K m n) :
     K * 2 ^ m ≤ ((reWords e n).toFinset.filter fun w => x ∈ prefixCylinderList w).card := by
-  classical
   obtain ⟨v, ⟨hv_enum, hv_cnt⟩, hxv⟩ := Set.mem_iUnion₂.mp hx
   have hv_len := Cslib.BitString.length_of_mem_enumList hv_enum
   have hle : ∀ w ∈ reWords e n, w.length ≤ v.length := fun w hw => by

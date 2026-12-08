@@ -1846,11 +1846,11 @@ private def embedSuccInv {k n : ℕ} (f : Fin k ↪ Fin n) (j : Fin n)
       have h2' : t₂.val = k := by omega
       exact h1'.trans h2'.symm⟩
 
+private abbrev embedSuccRestrict {k n : ℕ} (g : Fin (k + 1) ↪ Fin n) : Fin k ↪ Fin n :=
+  ⟨fun i => g i.castSucc, g.injective.comp (Fin.castSucc_injective k)⟩
+
 private theorem embedSuccToFun_last_notMem {k n : ℕ} (g : Fin (k + 1) ↪ Fin n) :
-    g (Fin.last k) ∉ Finset.univ.image
-      (⟨fun i => g i.castSucc, fun _ _ h =>
-        Fin.ext (congrArg (Fin.val : Fin (k + 1) → ℕ) ((EmbeddingLike.apply_eq_iff_eq g).1 h))⟩ :
-        Fin k ↪ Fin n) := by
+    g (Fin.last k) ∉ Finset.univ.image (embedSuccRestrict g) := by
   intro h
   rw [mem_image] at h
   obtain ⟨i, _, hi⟩ := h
@@ -1858,9 +1858,7 @@ private theorem embedSuccToFun_last_notMem {k n : ℕ} (g : Fin (k + 1) ↪ Fin 
 
 private abbrev embedSuccToFun (k n : ℕ) (g : Fin (k + 1) ↪ Fin n) :
     Σ f : Fin k ↪ Fin n, {j : Fin n // j ∉ Finset.univ.image f} :=
-  ⟨⟨fun i => g i.castSucc, fun _ _ h =>
-      Fin.ext (congrArg (Fin.val : Fin (k + 1) → ℕ) ((EmbeddingLike.apply_eq_iff_eq g).1 h))⟩,
-    ⟨g (Fin.last k), embedSuccToFun_last_notMem g⟩⟩
+  ⟨embedSuccRestrict g, ⟨g (Fin.last k), embedSuccToFun_last_notMem g⟩⟩
 
 private theorem embedSuccEquiv_left_inv (k n : ℕ) (g : Fin (k + 1) ↪ Fin n) :
     embedSuccInv (embedSuccToFun k n g).1 (embedSuccToFun k n g).2.val
@@ -1877,11 +1875,7 @@ private theorem embedSuccEquiv_right_inv (k n : ℕ)
     (p : Σ f : Fin k ↪ Fin n, {j : Fin n // j ∉ Finset.univ.image f}) :
     embedSuccToFun k n (embedSuccInv p.1 p.2.val p.2.property) = p := by
   rcases p with ⟨f, ⟨j, hj⟩⟩
-  have hfst :
-      (⟨fun i : Fin k => (embedSuccInv f j hj) i.castSucc, fun _ _ h =>
-        Fin.ext (congrArg (Fin.val : Fin (k + 1) → ℕ)
-          ((EmbeddingLike.apply_eq_iff_eq (embedSuccInv f j hj)).1 h))⟩ :
-        Fin k ↪ Fin n) = f :=
+  have hfst : embedSuccRestrict (embedSuccInv f j hj) = f :=
     Function.Embedding.ext fun x => by
       change (if h : (x.castSucc : Fin (k + 1)).val < k then f ⟨_, h⟩ else j) = f x
       simp

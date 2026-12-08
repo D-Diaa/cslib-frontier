@@ -1201,14 +1201,6 @@ private theorem impl_arguments_fit {c U V w n_max base : ℕ}
     dsimp only [encode]
     split_ifs <;> fits
 
-private theorem impl_encode_matches {c U V w n_max : ℕ} (o : Dynamic.Op U)
-    (regs : Fin rWhp → ℕ) :
-    argMatch o (fun i =>
-      if (subroutineCode c U V w n_max).input i then encode o i else regs i) := by
-  cases o <;>
-    simp only [argMatch, encode, encodeOpWhp, input_tagReg, input_argUReg, input_argVReg,
-      sReg_inj, Fin.reduceEq, ↓reduceIte]
-
 private theorem impl_rep_supported {c U V w n_max base : ℕ} (hw : 0 < w)
     {ops : List (Dynamic.Op U)} {θ : SeedWhp c U n_max} {s : Dictionary.State U}
     {x x' : Data rWhp}
@@ -1222,13 +1214,6 @@ private theorem impl_rep_supported {c U V w n_max base : ℕ} (hw : 0 < w)
   have hfr' : x'.regs frontierReg = base + whpSpace c U V w n_max :=
     (hregs frontierReg (input_sReg_eq_false (by decide) (by decide) (by decide))).trans hfr
   exact ⟨hx'_bdd, hbase', hfr', WhpMemRep.congr_footprint hw hmem hrep_mem, hv_st, hs_eq, hvh⟩
-
-private theorem impl_clear_nodup {c U V w n_max : ℕ} :
-    [(subroutineCode c U V w n_max).curReg, (subroutineCode c U V w n_max).zeroReg,
-      (subroutineCode c U V w n_max).oneReg, (subroutineCode c U V w n_max).baseReg,
-      (subroutineCode c U V w n_max).frontierReg].Nodup := by
-  change (List.map sReg [18, 19, 20, 16, 17]).Nodup
-  exact (List.nodup_map_iff sReg_injective).mpr (by decide)
 
 private theorem impl_incCur_eval {c U V w n_max : ℕ} {x : Data rWhp}
     (h1 : x.regs (subroutineCode c U V w n_max).oneReg = 1)
@@ -1376,10 +1361,15 @@ succinct dynamic dictionary (`Dynamic.spec U V n_max`). -/
     (decode := decode)
     (bounded := by exact fun h => h.1)
     (arguments_fit := by exact fun _ hval _ hi => impl_arguments_fit hU hV hfit hval hi)
-    (encode_matches := by exact fun o regs => impl_encode_matches o regs)
+    (encode_matches := fun o _ => by
+      cases o <;>
+        simp only [argMatch, encode, encodeOpWhp, input_tagReg, input_argUReg, input_argVReg,
+          sReg_inj, Fin.reduceEq, ↓reduceIte])
     (rep_supported := by
       exact fun hregs hmem hx'_bdd hrep => impl_rep_supported hw hregs hmem hx'_bdd hrep)
-    (clear_nodup := by exact impl_clear_nodup)
+    (clear_nodup := by
+      change (List.map sReg [18, 19, 20, 16, 17]).Nodup
+      exact (List.nodup_map_iff sReg_injective).mpr (by decide))
     (params_not_clear := fun j => Fin.elim0 j)
     (incCur_eval := by exact fun h1 hfit_inc => impl_incCur_eval h1 hfit_inc)
     (span_exec := by exact fun _ hfr _ => span_exec_whp hfit hfr)

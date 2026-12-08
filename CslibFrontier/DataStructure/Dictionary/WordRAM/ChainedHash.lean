@@ -1161,13 +1161,6 @@ def charge (U V n_max : ℕ) :
     (Dictionary.spec U V n_max).State → (Dictionary.spec U V n_max).Op → ℕ :=
   fun _ _ => chargeVal
 
-private theorem impl_clear_nodup {U n_max : ℕ} :
-    [(subroutineCode U n_max).curReg, (subroutineCode U n_max).zeroReg,
-      (subroutineCode U n_max).oneReg, (subroutineCode U n_max).baseReg,
-      (subroutineCode U n_max).frontierReg].Nodup := by
-  dsimp only [subroutineCode]
-  decide
-
 private theorem impl_incCur_eval {U n_max w : ℕ} {x : Data rHash}
     (hone : x.regs (subroutineCode U n_max).oneReg = 1)
     (hfit : Fits w (x.regs (subroutineCode U n_max).curReg + 1)) :
@@ -1179,34 +1172,6 @@ private theorem impl_incCur_eval {U n_max w : ℕ} {x : Data rHash}
   change x.regs one = 1 at hone
   rw [hone]
   exact Data.put_of_fits hfit
-
-private theorem impl_span_exec {U n_max w base : ℕ} (hS : Fits w (base + space n_max))
-    {x : Data rHash} (hfr : x.regs (subroutineCode U n_max).frontierReg = base) :
-    ∃ x₁, ExecWithin w (subroutineCode U n_max).allocSpan x x₁ 3 ∧
-      x₁.mem = x.mem ∧
-      x₁.regs (subroutineCode U n_max).baseReg = base ∧
-      x₁.regs (subroutineCode U n_max).frontierReg = base + space n_max ∧
-      ∀ j : Fin 0, x₁.regs ((subroutineCode U n_max).initParams j) = Fin.elim0 j := by
-  obtain ⟨x₁, he, hm, hb, hf⟩ := allocSpan_spec hS hfr
-  exact ⟨x₁, he, hm, hb, hf, fun j => Fin.elim0 j⟩
-
-private theorem impl_setup_exec {U V n_max w base : ℕ}
-    (hw : 2 * hashBits U n_max ≤ w) (hS : Fits w (base + space n_max))
-    {x₁ : Data rHash} (hx₁ : x₁.Bounded w)
-    (hbase : x₁.regs (subroutineCode U n_max).baseReg = base)
-    (hfr : x₁.regs (subroutineCode U n_max).frontierReg = base + space n_max)
-    (hz : ∀ a ∈ (Block.mk base (space n_max)).footprint, x₁.mem a = 0) :
-    ∃ ν₀ : PMF (Fin (2 ^ (hashBits U n_max - 1)) × Data rHash),
-      ExecCodeDist w (subroutineCode U n_max).initSetup x₁ (ν₀.map Prod.snd) 13 ∧
-      (∀ θ, (ν₀.map Prod.fst) θ ≤ 1 * PMF.uniformOfFintype (Fin (2 ^ (hashBits U n_max - 1))) θ) ∧
-      ∀ p ∈ ν₀.support,
-        p.2.regs (subroutineCode U n_max).frontierReg = base + space n_max ∧
-        Rep U V n_max w base p.1 (Dictionary.empty U) p.2 ∧
-        (0 : ℕ) ≤ 0 ∧
-        Modifies (Block.mk base (space n_max)).footprint x₁.mem p.2.mem := by
-  obtain ⟨ν₀, he, hseed, hsupp⟩ := initSetup_spec (V := V) hw hS hx₁ hbase hfr hz
-  exact ⟨ν₀, he, hseed, fun p hp =>
-    ⟨(hsupp p hp).1, (hsupp p hp).2.1, le_rfl, (hsupp p hp).2.2⟩⟩
 
 private theorem impl_step_exec {U V n_max w base : ℕ}
     (hw : 2 * hashBits U n_max ≤ w) (hS : Fits w (base + space n_max)) (hV : Fits w V)
@@ -1307,11 +1272,18 @@ noncomputable def impl (U V n_max w base : ℕ)
     (encode_matches := encode_matches)
     (rep_supported := fun hreg hmem hbx hr => hr.supported hreg hmem hbx)
     (potential_supported := fun _ _ _ => rfl)
-    (clear_nodup := by exact impl_clear_nodup)
+    (clear_nodup := by
+      dsimp only [subroutineCode]
+      decide)
     (params_not_clear := fun j => Fin.elim0 j)
     (incCur_eval := by exact fun hone hfit => impl_incCur_eval hone hfit)
-    (span_exec := by exact fun _ hfr _ => impl_span_exec hS hfr)
-    (setup_exec := by exact fun hx₁ hbase hfr _ hz => impl_setup_exec hw hS hx₁ hbase hfr hz)
+    (span_exec := fun _ hfr _ => by
+      obtain ⟨x₁, he, hm, hb, hf⟩ := allocSpan_spec hS hfr
+      exact ⟨x₁, he, hm, hb, hf, fun j => Fin.elim0 j⟩)
+    (setup_exec := fun hx₁ hbase hfr _ hz => by
+      obtain ⟨ν₀, he, hseed, hsupp⟩ := initSetup_spec (V := V) hw hS hx₁ hbase hfr hz
+      exact ⟨ν₀, he, hseed, fun p hp =>
+        ⟨(hsupp p hp).1, (hsupp p hp).2.1, le_rfl, (hsupp p hp).2.2⟩⟩)
     (step_exec := by exact fun _ _ hv hseed hsupp => impl_step_exec hw hS hV hv hseed hsupp)
 
 /-- **Chained hash table `Randomized.StateTransitionImpl` certificate over `Basis.standard`.**
