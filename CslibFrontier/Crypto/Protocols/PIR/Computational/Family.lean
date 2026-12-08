@@ -9,7 +9,9 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Sigma
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
+public import Mathlib.Logic.Equiv.Fin.Basic
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.PMFSwap
@@ -369,5 +371,81 @@ structure IsEfficient (P : SingleServerCPIRFamily ι β) (encIdx : ∀ n, ι n �
       (encSigma encUnary (fun n => encProd (encIdx n) (encProd encBits encBits))) encBits
 
 end SingleServerCPIRFamily
+
+/-! ### Row-Major Square-Matrix Family Helpers -/
+
+/-- Binary encoding of `Fin N` via its natural value (`encNat i.val`). -/
+@[expose] def encFinNat (N : ℕ) : Fin N ↪ List Bool :=
+  ⟨fun i => encNat i.val, fun _ _ h => Fin.ext (encNat.injective h)⟩
+
+@[simp] theorem encFinNat_apply (N : ℕ) (i : Fin N) : encFinNat N i = encNat i.val := rfl
+
+/-- One-hot Boolean list of length `len` with `true` at position `j`. -/
+@[expose] def oneHotNat (len j : ℕ) : List Bool :=
+  (List.range len).map fun t => decide (t = j)
+
+/-- Length of `oneHotNat len j` is `len`. -/
+@[simp] theorem length_oneHotNat (len j : ℕ) : (oneHotNat len j).length = len := by
+  simp [oneHotNat]
+
+/-- `oneHotBits len idx` equals `oneHotNat len idx.val`. -/
+theorem oneHotBits_eq_oneHotNat (len : ℕ) (idx : Fin len) :
+    oneHotBits len idx = oneHotNat len idx.val := by
+  apply List.ext_getElem (by simp)
+  intro j h₁ h₂
+  simp [oneHotNat]
+
+/-- `oneHotNat` is polynomial-time for unary `len` and binary `j`. -/
+@[fun_prop]
+theorem computableInPolyTime_oneHotNat {γ : Type} {encIn : γ ↪ List Bool} {len j : γ → ℕ}
+    (hlen : ComputableInPolyTime len encIn encUnary) (hj : ComputableInPolyTime j encIn encNat) :
+    ComputableInPolyTime (fun x => oneHotNat (len x) (j x)) encIn encBits := by
+  have hf : ComputableInPolyTime (fun q : ℕ × ℕ => decide (q.2 = q.1))
+      (encProd encNat encUnary) encBool := by
+    have _ : ComputableInPolyTime (fun q : ℕ × ℕ => q.2) (encProd encNat encUnary) encNat :=
+      ComputableInPolyTime.unary_to_binary.comp (by realize_ppt)
+    realize_ppt
+  exact (bits_encList_polyTime encBool).2.comp
+    (ComputableInPolyTime.mapWith hf hj (by realize_ppt))
+
+/-- Row-major reindexing of a flat index `Fin (s ^ 2)` into a 2D `s × s` matrix index. -/
+@[expose] def flatToMatrixIdx (s : ℕ) (i : Fin (s ^ 2)) : Fin s × Fin s :=
+  finProdFinEquiv.symm (i.cast (sq s))
+
+/-- Row-major view of a flat database `Fin (s ^ 2) → α` as an `s × s` matrix. -/
+@[expose] def flatToMatrixDb {α : Type} (s : ℕ) (x : Fin (s ^ 2) → α) : Fin s × Fin s → α :=
+  fun p => x ((finProdFinEquiv p).cast (sq s).symm)
+
+@[simp] theorem flatToMatrixDb_flatToMatrixIdx {α : Type} (s : ℕ) (x : Fin (s ^ 2) → α)
+    (i : Fin (s ^ 2)) :
+    flatToMatrixDb s x (flatToMatrixIdx s i) = x i := by
+  rw [flatToMatrixDb, flatToMatrixIdx, Equiv.apply_symm_apply, Fin.cast_cast, Fin.cast_refl]; rfl
+
+/-- Row coordinate of `flatToMatrixIdx s i` is `i.val / s`. -/
+theorem val_flatToMatrixIdx_fst (s : ℕ) (i : Fin (s ^ 2)) :
+    (flatToMatrixIdx s i).1.val = i.val / s := by
+  simp [flatToMatrixIdx, finProdFinEquiv_symm_apply, Fin.divNat]
+
+/-- Column coordinate of `flatToMatrixIdx s i` is `i.val % s`. -/
+theorem val_flatToMatrixIdx_snd (s : ℕ) (i : Fin (s ^ 2)) :
+    (flatToMatrixIdx s i).2.val = i.val % s := by
+  simp [flatToMatrixIdx, finProdFinEquiv_symm_apply, Fin.modNat]
+
+/-- Row `a` of `flatToMatrixDb s x` is the length-`s` slice of `List.ofFn x` at offset `a * s`. -/
+theorem ofFn_flatToMatrixDb_row {α : Type} (s : ℕ) (x : Fin (s ^ 2) → α) (a : Fin s) :
+    List.ofFn (fun j : Fin s => flatToMatrixDb s x (a, j)) =
+      ((List.ofFn x).drop (a.val * s)).take s := by
+  apply List.ext_getElem
+  · have ha := a.isLt
+    have : a.val * s + s ≤ s ^ 2 := by rw [sq]; nlinarith
+    simp only [List.length_ofFn, List.length_take, List.length_drop]
+    omega
+  · intro j h₁ h₂
+    have hj : j < s := by simpa only [List.length_ofFn] using h₁
+    simp only [List.getElem_ofFn, List.getElem_take, List.getElem_drop, flatToMatrixDb]
+    congr 1
+    ext
+    simp [finProdFinEquiv_apply_val]
+    ring
 
 end Cslib.Crypto.Protocols.PIR.Computational

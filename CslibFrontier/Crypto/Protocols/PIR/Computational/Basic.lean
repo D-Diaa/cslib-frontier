@@ -218,6 +218,21 @@ section Comap
 variable {ι' β' : Type} {P : SingleServerCPIR ι' β'} {e : ι → ι'}
   {embed : (ι → β) → ι' → β'} {proj : β' → β}
 
+/-- The query of `P.comap e embed proj` for `i` is the query of `P` for `e i`. -/
+@[simp] theorem query_comap (n : ℕ) (i : ι) :
+    (P.comap e embed proj).query n i = P.query n (e i) := by
+  rw [comap]
+
+/-- The answer of `P.comap e embed proj` on `x` is the answer of `P` on `embed x`. -/
+@[simp] theorem answer_comap (n : ℕ) (x : ι → β) (q : List Bool) :
+    (P.comap e embed proj).answer n x q = P.answer n (embed x) q := by
+  rw [comap]
+
+/-- Reconstruction of `P.comap e embed proj` projects `P`'s reconstruction along `proj`. -/
+@[simp] theorem reconstruct_comap (n : ℕ) (i : ι) (st ans : List Bool) :
+    (P.comap e embed proj).reconstruct n i st ans = proj (P.reconstruct n (e i) st ans) := by
+  rw [comap]
+
 /-- The server query of `P.comap e embed proj` for `i` is the server query of `P` for `e i`. -/
 @[simp] theorem serverQuery_comap (n : ℕ) (i : ι) :
     (P.comap e embed proj).serverQuery n i = P.serverQuery n (e i) := by
@@ -503,5 +518,23 @@ theorem SingleServerCPIR.IsChosenIndexPrivate.isCompPrivate {ι β : Type}
       realize_ppt
   simpa only [A, SingleServerCPIR.chosenIndexGame, distinguishingGame_eq_bind,
     Bool.false_eq_true, ↓reduceIte, pmf_norm] using h A hA
+
+/-! ### 3. Indicator-Vector Helpers -/
+
+/-- One-hot Boolean indicator list of length `len` with `true` at position `idx` and `false`
+elsewhere. -/
+@[expose] def oneHotBits (len : ℕ) (idx : Fin len) : List Bool :=
+  (List.finRange len).map (fun j => decide (j = idx))
+
+/-- Length of `oneHotBits len idx` is `len`. -/
+@[simp] theorem length_oneHotBits (len : ℕ) (idx : Fin len) :
+    (oneHotBits len idx).length = len := by
+  simp [oneHotBits]
+
+/-- Entry `j` of `oneHotBits len idx` is `decide (j = idx.val)`. -/
+@[simp] theorem getElem_oneHotBits {len : ℕ} (idx : Fin len) (j : ℕ)
+    (hj : j < (oneHotBits len idx).length) :
+    (oneHotBits len idx)[j] = decide (j = idx.val) := by
+  simp [oneHotBits, Fin.ext_iff]
 
 end Cslib.Crypto.Protocols.PIR.Computational

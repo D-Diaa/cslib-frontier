@@ -4014,6 +4014,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.PolyTime.I
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.AnonymousCreditToken.PPT
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.BandwidthTransport
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.DeterministicTransitiveClosure.Converse
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.PaillierFamily
 public import CslibFrontier.Computability.WordRAM.Multiword.BankOps
 public import CslibFrontier.Crypto.Computational.PartiallyBlindSig.Scheme
 public import CslibFrontier.Computability.Complexity.Classes.Space.LangeMcKenzieTapp
@@ -10745,6 +10746,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.L
 public import CslibFrontier.Languages.Probabilistic.UniformNat.Support
 public import CslibFrontier.Foundations.Combinatorics.StagedTree
 public import CslibFrontier.Algorithms.WordRAM.Auction.SumCost
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.Paillier
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxBatch.Program
 public import CslibFrontier.Computability.Machines.RISCV.RV64I.ArraySum
 public import CslibFrontier.Computability.Circuit.Fusion.Conondeterministic
