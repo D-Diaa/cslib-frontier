@@ -9,14 +9,12 @@ module
 
 public import CslibFrontier.Init
 public import Cslib.Probability.PMF
-public import Mathlib.Data.Fintype.Pi
 
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.PolynomialAgreement
 import CslibFrontier.Probability.PMF.Subsingleton
 import Mathlib.Algebra.Polynomial.Basic
-import Mathlib.Algebra.Polynomial.BigOperators
 import Mathlib.Algebra.Polynomial.Coeff
 import Mathlib.Algebra.Polynomial.Degree.Lemmas
 
@@ -28,9 +26,7 @@ Cramer–Dodis–Fehr–Padró–Wichs [CramerDodisFehrPadroWichs2008] generaliz
 AMD code construction over finite integral domains (in particular finite fields).
 
 This module models randomized encodings semantically as `PMF G` distributions over an additive
-commutative group `G`; no machine execution or running-time claim is made. Internal theorem and
-definition numbers from [CramerDodisFehrPadroWichs2008] are omitted pending primary-source review
-of the full text.
+commutative group `G`; no machine execution or running-time claim is made.
 
 ## Main definitions
 
@@ -50,9 +46,7 @@ of the full text.
   `f(s, x) = x ^ (d + 2) + ∑ i, s i * x ^ (i + 1)` and its cubic (`d = 1`) specialization valid
   in characteristic `≠ 3` (including all binary fields `GF(2^k)`).
 * `Cslib.Crypto.Primitives.AMDCode.cdfpwCoordEquiv`,
-  `Cslib.Crypto.Primitives.AMDCode.cdfpwVecAMD`,
-  `Cslib.Crypto.Primitives.AMDCode.cubicCoordEquiv`,
-  `Cslib.Crypto.Primitives.AMDCode.cdfpwCubicVecAMD`: coordinatewise additive group packings for
+  `Cslib.Crypto.Primitives.AMDCode.cdfpwVecAMD`: coordinatewise additive group packing for
   composition with linear secret sharing.
 
 ## Main results
@@ -67,14 +61,9 @@ of the full text.
 * `Cslib.Crypto.Primitives.AMDCode.weakQuadraticAMD_isWeakAMD`,
   `Cslib.Crypto.Primitives.AMDCode.not_isStrongAMD_weakQuadraticAMD`: weak-vs-strong separation.
 * `Cslib.Crypto.Primitives.AMDCode.cdfpwAMD_isStrongAMDNonBot`,
-  `Cslib.Crypto.Primitives.AMDCode.cdfpwAMD_isStrongAMD`,
   `Cslib.Crypto.Primitives.AMDCode.cdfpwCubicAMD_isStrongAMDNonBot`,
-  `Cslib.Crypto.Primitives.AMDCode.cdfpwCubicAMD_isStrongAMD`,
-  `Cslib.Crypto.Primitives.AMDCode.cdfpwVecAMD_isStrongAMDNonBot`,
-  `Cslib.Crypto.Primitives.AMDCode.cdfpwVecAMD_isStrongAMD`,
-  `Cslib.Crypto.Primitives.AMDCode.cdfpwCubicVecAMD_isStrongAMDNonBot`,
-  `Cslib.Crypto.Primitives.AMDCode.cdfpwCubicVecAMD_isStrongAMD`: `(d + 1) / |F|` (resp. `2 / |F|`)
-  strong AMD security bounds when `((d + 2 : ℕ) : F) ≠ 0` (resp. `(3 : F) ≠ 0`).
+  `Cslib.Crypto.Primitives.AMDCode.cdfpwVecAMD_isStrongAMDNonBot`: `(d + 1) / |F|` (resp. `2 / |F|`)
+  strict non-`⊥` strong AMD security bounds when `((d + 2 : ℕ) : F) ≠ 0` (resp. `(3 : F) ≠ 0`).
 
 ## References
 
@@ -235,7 +224,7 @@ theorem IsStrongAMD.mapGroup {S G G' : Type*} [AddCommGroup G] [AddCommGroup G']
 namespace SystematicAMDCode
 
 /-- Encoding of a systematic AMD code: sample `x ← U(X)` and return `(s, x, tag s x)`. -/
-noncomputable def encode {S X T : Type*} [Fintype X] [Nonempty X]
+private noncomputable def encode {S X T : Type*} [Fintype X] [Nonempty X]
     (C : SystematicAMDCode S X T) (s : S) : PMF (S × X × T) :=
   (uniformOfFintype X).map fun x => (s, x, C.tag s x)
 
@@ -402,29 +391,15 @@ private theorem eval_cdfpwTamperPoly {F : Type*} [CommRing F] {d : ℕ}
     (s Δs : Fin d → F) (Δx Δt x : F) :
     (cdfpwTamperPoly s Δs Δx Δt).eval x =
       cdfpwTag (s + Δs) (x + Δx) - (cdfpwTag s x + Δt) := by
-  have hevalSum :
-      (∑ i : Fin d,
-          (Polynomial.C (s i + Δs i) * (Polynomial.X + Polynomial.C Δx) ^ (i.val + 1) -
-            Polynomial.C (s i) * Polynomial.X ^ (i.val + 1))).eval x =
-        ∑ i : Fin d, ((s i + Δs i) * (x + Δx) ^ (i.val + 1) - s i * x ^ (i.val + 1)) := by
-    change Polynomial.evalRingHom x (∑ i : Fin d, _) = _
-    rw [map_sum]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    simp
   simp only [cdfpwTamperPoly, cdfpwTag, Polynomial.eval_sub, Polynomial.eval_add,
-    Polynomial.eval_pow, Polynomial.eval_X, Polynomial.eval_C, Pi.add_apply]
-  rw [hevalSum, Finset.sum_sub_distrib]
+    Polynomial.eval_finsetSum, Polynomial.eval_mul, Polynomial.eval_pow, Polynomial.eval_X,
+    Polynomial.eval_C, Pi.add_apply, Finset.sum_sub_distrib]
   ring
 
 private theorem coeff_X_add_C_pow_eq_zero_of_lt {F : Type*} [CommRing F]
     {n m : ℕ} (hnm : n < m) (a : F) :
     ((Polynomial.X + Polynomial.C a) ^ n).coeff m = 0 := by
   rw [Polynomial.coeff_X_add_C_pow, Nat.choose_eq_zero_of_lt hnm, Nat.cast_zero, mul_zero]
-
-private theorem coeff_finset_sum {F ι : Type*} [CommRing F] (s : Finset ι)
-    (f : ι → F[X]) (m : ℕ) :
-    (∑ i ∈ s, f i).coeff m = ∑ i ∈ s, (f i).coeff m :=
-  map_sum (Polynomial.lcoeff F m) f s
 
 private theorem coeff_tamperSum_eq_zero_of_gt {F : Type*} [CommRing F] {d m : ℕ}
     (s Δs : Fin d → F) (Δx : F) (hm : d < m) :
@@ -442,7 +417,8 @@ private theorem natDegree_cdfpwTamperPoly_le {F : Type*} [CommRing F] {d : ℕ}
     (s Δs : Fin d → F) (Δx Δt : F) :
     (cdfpwTamperPoly s Δs Δx Δt).natDegree ≤ d + 1 := by
   refine Polynomial.natDegree_le_iff_coeff_eq_zero.mpr fun m hm => ?_
-  simp only [cdfpwTamperPoly, Polynomial.coeff_sub, Polynomial.coeff_add, coeff_finset_sum]
+  simp only [cdfpwTamperPoly, Polynomial.coeff_sub, Polynomial.coeff_add,
+    Polynomial.finsetSum_coeff]
   have hsum := coeff_tamperSum_eq_zero_of_gt s Δs Δx (by omega : d < m)
   have hC : (Polynomial.C Δt).coeff m = 0 := by
     rw [Polynomial.coeff_C, ite_eq_right (fun h => absurd h (by omega))]
@@ -461,7 +437,8 @@ private theorem natDegree_cdfpwTamperPoly_le {F : Type*} [CommRing F] {d : ℕ}
 private theorem coeff_cdfpwTamperPoly_succ {F : Type*} [CommRing F] {d : ℕ}
     (s Δs : Fin d → F) (Δx Δt : F) :
     (cdfpwTamperPoly s Δs Δx Δt).coeff (d + 1) = ((d + 2 : ℕ) : F) * Δx := by
-  simp only [cdfpwTamperPoly, Polynomial.coeff_sub, Polynomial.coeff_add, coeff_finset_sum]
+  simp only [cdfpwTamperPoly, Polynomial.coeff_sub, Polynomial.coeff_add,
+    Polynomial.finsetSum_coeff]
   have hsum := coeff_tamperSum_eq_zero_of_gt s Δs Δx (by omega : d < d + 1)
   have hC : (Polynomial.C Δt).coeff (d + 1) = 0 := by
     rw [Polynomial.coeff_C, ite_eq_right (fun h => absurd h (Nat.succ_ne_zero d))]
@@ -491,7 +468,7 @@ private theorem cdfpwTamperPoly_ne_zero {F : Type*} [CommRing F] [IsDomain F] {d
         add_sub_cancel_left] using hp
     by_cases hdt : Δt ≠ 0
     · have h0 := congrArg (fun q : F[X] => q.coeff 0) hp'
-      rw [Polynomial.coeff_zero, Polynomial.coeff_sub, coeff_finset_sum,
+      rw [Polynomial.coeff_zero, Polynomial.coeff_sub, Polynomial.finsetSum_coeff,
         Polynomial.coeff_C_zero,
         Finset.sum_eq_zero (fun i _ => by simp), zero_sub, neg_eq_zero] at h0
       exact hdt h0
@@ -503,7 +480,7 @@ private theorem cdfpwTamperPoly_ne_zero {F : Type*} [CommRing F] [IsDomain F] {d
         push Not at hall
         exact hds (funext hall)
       have hcoeff := congrArg (fun q : F[X] => q.coeff (j.val + 1)) hp'
-      rw [Polynomial.coeff_zero, map_zero, sub_zero, coeff_finset_sum,
+      rw [Polynomial.coeff_zero, map_zero, sub_zero, Polynomial.finsetSum_coeff,
         Finset.sum_eq_single j] at hcoeff
       · exact hj (by simpa using hcoeff)
       · intro i _ hij
@@ -528,15 +505,7 @@ theorem cdfpwAMD_isStrongAMDNonBot {F : Type*} [CommRing F] [IsDomain F] [Fintyp
   rw [Polynomial.eval_zero, eval_cdfpwTamperPoly, sub_eq_zero]
   exact hx
 
-/-- **Strong AMD security of `cdfpwAMD`** [CramerDodisFehrPadroWichs2008]: forgery probability of
-`cdfpwAMD F d` is at most `(d + 1) / |F|`. -/
-theorem cdfpwAMD_isStrongAMD {F : Type*} [CommRing F] [IsDomain F] [Fintype F]
-    [DecidableEq F] (d : ℕ) (hchar : ((d + 2 : ℕ) : F) ≠ 0) :
-    (cdfpwAMD F d).toAMDCode.IsStrongAMD
-      (((d + 1 : ℕ) : ℝ≥0∞) / Fintype.card F) :=
-  (cdfpwAMD_isStrongAMDNonBot d hchar).isStrongAMD
-
-/-! ### 4. Cubic Specialization (`d = 1`, Valid in Characteristic 2) and Vector Packings -/
+/-! ### 4. Cubic Specialization (`d = 1`, Valid in Characteristic 2) and Vector Packing -/
 
 /-- Scalar cubic systematic AMD code `f(s, x) = x ^ 3 + s * x` [CramerDodisFehrPadroWichs2008],
 valid over every finite integral domain of characteristic `≠ 3` (including all binary fields
@@ -569,12 +538,6 @@ theorem cdfpwCubicAMD_isStrongAMDNonBot {F : Type*} [CommRing F] [IsDomain F] [F
   rw [hset]
   simpa using h1
 
-/-- Strong AMD security of `cdfpwCubicAMD F` (error at most `2 / |F|`). -/
-theorem cdfpwCubicAMD_isStrongAMD {F : Type*} [CommRing F] [IsDomain F] [Fintype F]
-    [DecidableEq F] (hchar : (3 : F) ≠ 0) :
-    (cdfpwCubicAMD F).toAMDCode.IsStrongAMD ((2 : ℝ≥0∞) / Fintype.card F) :=
-  (cdfpwCubicAMD_isStrongAMDNonBot hchar).isStrongAMD
-
 /-- Coordinatewise additive group equivalence
 `((Fin d → F) × F × F) ≃+ ((Fin d ⊕ Unit ⊕ Unit) → F)` for plugging `cdfpwAMD` directly into
 coordinatewise linear secret sharing. -/
@@ -590,28 +553,16 @@ def cdfpwCoordEquiv (F : Type*) [AddCommGroup F] (d : ℕ) :
     ext k
     rcases k with i | (⟨⟩ | ⟨⟩) <;> rfl
 
-/-- Coordinatewise additive group equivalence `(F × F × F) ≃+ ((Unit ⊕ Unit ⊕ Unit) → F)`. -/
-def cubicCoordEquiv (F : Type*) [AddCommGroup F] :
-    (F × F × F) ≃+ ((Unit ⊕ Unit ⊕ Unit) → F) where
-  toFun := fun (s, x, t) => Sum.elim (fun _ => s) (Sum.elim (fun _ => x) (fun _ => t))
-  invFun v := (v (Sum.inl ()), v (Sum.inr (Sum.inl ())), v (Sum.inr (Sum.inr ())))
-  left_inv := fun (_, _, _) => rfl
-  right_inv v := by
-    ext k
-    rcases k with ⟨⟩ | (⟨⟩ | ⟨⟩) <;> rfl
-  map_add' := fun (_, _, _) (_, _, _) => by
-    ext k
-    rcases k with ⟨⟩ | (⟨⟩ | ⟨⟩) <;> rfl
-
 @[simp]
 theorem cdfpwCoordEquiv_apply {F : Type*} [AddCommGroup F] (d : ℕ)
     (s : Fin d → F) (x t : F) :
     cdfpwCoordEquiv F d (s, x, t) = Sum.elim s (Sum.elim (fun _ => x) (fun _ => t)) := by rfl
 
 @[simp]
-theorem cubicCoordEquiv_apply {F : Type*} [AddCommGroup F] (s x t : F) :
-    cubicCoordEquiv F (s, x, t) =
-      Sum.elim (fun _ => s) (Sum.elim (fun _ => x) (fun _ => t)) := by rfl
+theorem cdfpwCoordEquiv_symm_apply {F : Type*} [AddCommGroup F] (d : ℕ)
+    (v : (Fin d ⊕ Unit ⊕ Unit) → F) :
+    (cdfpwCoordEquiv F d).symm v =
+      (fun i => v (Sum.inl i), v (Sum.inr (Sum.inl ())), v (Sum.inr (Sum.inr ()))) := by rfl
 
 /-- Vector-valued `cdfpwAMD` with codeword group `(Fin d ⊕ Unit ⊕ Unit) → F`. -/
 noncomputable def cdfpwVecAMD (F : Type*) [CommRing F] [Fintype F] [Nonempty F] [DecidableEq F]
@@ -634,40 +585,6 @@ theorem cdfpwVecAMD_isStrongAMDNonBot {F : Type*} [CommRing F] [IsDomain F] [Fin
     [DecidableEq F] (d : ℕ) (hchar : ((d + 2 : ℕ) : F) ≠ 0) :
     (cdfpwVecAMD F d).IsStrongAMDNonBot (((d + 1 : ℕ) : ℝ≥0∞) / Fintype.card F) :=
   (cdfpwAMD_isStrongAMDNonBot d hchar).mapGroup (cdfpwCoordEquiv F d)
-
-/-- `cdfpwVecAMD F d` inherits strong `(d + 1) / |F|`-AMD security. -/
-theorem cdfpwVecAMD_isStrongAMD {F : Type*} [CommRing F] [IsDomain F] [Fintype F]
-    [DecidableEq F] (d : ℕ) (hchar : ((d + 2 : ℕ) : F) ≠ 0) :
-    (cdfpwVecAMD F d).IsStrongAMD (((d + 1 : ℕ) : ℝ≥0∞) / Fintype.card F) :=
-  (cdfpwAMD_isStrongAMD d hchar).mapGroup (cdfpwCoordEquiv F d)
-
-/-- Vector-valued cubic AMD code with codeword group `(Unit ⊕ Unit ⊕ Unit) → F`. -/
-noncomputable def cdfpwCubicVecAMD (F : Type*) [CommRing F] [Fintype F] [Nonempty F]
-    [DecidableEq F] : AMDCode F ((Unit ⊕ Unit ⊕ Unit) → F) :=
-  (cdfpwCubicAMD F).toAMDCode.mapGroup (cubicCoordEquiv F)
-
-@[simp]
-theorem cdfpwCubicVecAMD_encode {F : Type*} [CommRing F] [Fintype F] [Nonempty F]
-    [DecidableEq F] (s : F) :
-    (cdfpwCubicVecAMD F).encode s =
-      ((cdfpwCubicAMD F).toAMDCode.encode s).map (cubicCoordEquiv F) := by rfl
-
-@[simp]
-theorem cdfpwCubicVecAMD_decode {F : Type*} [CommRing F] [Fintype F] [Nonempty F]
-    [DecidableEq F] (v : (Unit ⊕ Unit ⊕ Unit) → F) :
-    (cdfpwCubicVecAMD F).decode v = (cdfpwCubicAMD F).decode ((cubicCoordEquiv F).symm v) := by rfl
-
-/-- `cdfpwCubicVecAMD F` inherits strong non-`⊥` `2 / |F|`-AMD security. -/
-theorem cdfpwCubicVecAMD_isStrongAMDNonBot {F : Type*} [CommRing F] [IsDomain F] [Fintype F]
-    [DecidableEq F] (hchar : (3 : F) ≠ 0) :
-    (cdfpwCubicVecAMD F).IsStrongAMDNonBot ((2 : ℝ≥0∞) / Fintype.card F) :=
-  (cdfpwCubicAMD_isStrongAMDNonBot hchar).mapGroup (cubicCoordEquiv F)
-
-/-- `cdfpwCubicVecAMD F` inherits strong `2 / |F|`-AMD security. -/
-theorem cdfpwCubicVecAMD_isStrongAMD {F : Type*} [CommRing F] [IsDomain F] [Fintype F]
-    [DecidableEq F] (hchar : (3 : F) ≠ 0) :
-    (cdfpwCubicVecAMD F).IsStrongAMD ((2 : ℝ≥0∞) / Fintype.card F) :=
-  (cdfpwCubicAMD_isStrongAMD hchar).mapGroup (cubicCoordEquiv F)
 
 end AMDCode
 

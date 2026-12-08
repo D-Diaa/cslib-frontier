@@ -34,9 +34,8 @@ In the adversary model here, a fixed coalition `I` is chosen before sharing (sta
 observes only `I`'s shares, and outputs replacement shares for `I` as a randomized function of them
 (share-dependent), without seeing any honest party's share first (non-rushing); honest parties'
 shares are left unchanged. All randomized distributions are modeled semantically via `PMF`, and
-`robustShamirReconstructUnique` uses `Classical.choose` to extract the unique candidate secret; no
-executable algorithm or running-time bound is claimed. Internal theorem numbers from
-[CramerDodisFehrPadroWichs2008] are omitted pending primary-source review of the full text.
+`robustShamirReconstructUnique` extracts the unique candidate secret via `Function.extend` over
+`Set.singleton`; no executable algorithm or running-time bound is claimed.
 
 ## Main definitions
 
@@ -422,7 +421,8 @@ theorem shamirCdfpwAMD_cheaterDetecting {F Party : Type*}
             tamperShares I (shamirVecShare params r c) v' i.val)).toOuterMeasure
       {o | o ≠ none ∧ o ≠ some s} ≤
       (((d + 1 : ℕ) : ℝ≥0∞) / Fintype.card F) :=
-  shamirAMD_cheaterDetecting params (cdfpwVecAMD F d) (cdfpwVecAMD_isStrongAMD d hchar) hA hI s adv
+  shamirAMD_cheaterDetecting params (cdfpwVecAMD F d)
+    (cdfpwVecAMD_isStrongAMDNonBot d hchar).isStrongAMD hA hI s adv
 
 /-! ### 3. General LSSS (`MonotoneSpanProgram`) + AMD Cheater-Detecting Secret Sharing -/
 
@@ -705,13 +705,12 @@ private theorem shamirAMDReconstruct_honest_subset_on_support {S F Party κ : Ty
   rw [hagree]
   exact shamirAMD_correct params C (by rw [Shamir.authorized, hBcard]) s hc r
 
-/-- On the support of `tamperedShamirAMDDist`, every purely honest `(t + 1)`-subset decodes to
-`some s`, hence `s ∈ candidateSecrets`. -/
+/-- On the support of `tamperedShamirAMDDist` under `|I| + t < n`, there exists a purely honest
+`(t + 1)`-subset decoding to `some s`, hence `s ∈ candidateSecrets`. -/
 theorem robustShamir_mem_candidateSecrets_on_support {S F Party κ : Type*}
     [Field F] [Fintype F] [Fintype Party] [DecidableEq Party] [Fintype κ] [DecidableEq κ]
     (params : Shamir.Params F Party) (C : AMDCode S (κ → F))
-    (h2t : 2 * params.threshold < Fintype.card Party)
-    {I : Finset Party} (hI : I.card ≤ params.threshold) (s : S)
+    {I : Finset Party} (hHon : I.card + params.threshold < Fintype.card Party) (s : S)
     (adv : (I → κ → F) → PMF (I → κ → F))
     {σ : Party → κ → F} (hσ : σ ∈ (tamperedShamirAMDDist params C I s adv).support) :
     s ∈ candidateSecrets params C σ := by
@@ -724,12 +723,11 @@ theorem robustShamir_mem_candidateSecrets_on_support {S F Party κ : Type*}
       (Finset.mem_powersetCard.mpr ⟨hBsub, hBcard⟩)⟩
 
 /-- **Deterministic Wrong-Secret Immunity:** on the support of `tamperedShamirAMDDist` under
-`2t < n`, `robustShamirReconstructUnique` never outputs a wrong secret `s' ≠ s`. -/
+`|I| + t < n`, `robustShamirReconstructUnique` never outputs a wrong secret `s' ≠ s`. -/
 theorem robustShamir_wrong_secret_immune {S F Party κ : Type*}
     [Field F] [Fintype F] [Fintype Party] [DecidableEq Party] [Fintype κ] [DecidableEq κ]
     (params : Shamir.Params F Party) (C : AMDCode S (κ → F))
-    (h2t : 2 * params.threshold < Fintype.card Party)
-    {I : Finset Party} (hI : I.card ≤ params.threshold) (s : S)
+    {I : Finset Party} (hHon : I.card + params.threshold < Fintype.card Party) (s : S)
     (adv : (I → κ → F) → PMF (I → κ → F))
     {σ : Party → κ → F} (hσ : σ ∈ (tamperedShamirAMDDist params C I s adv).support) :
     robustShamirReconstructUnique params C σ = none ∨
@@ -740,18 +738,18 @@ theorem robustShamir_wrong_secret_immune {S F Party κ : Type*}
     right
     have hsing := (robustShamirReconstructUnique_eq_some_iff _ _ _ _).mp hrec
     have hs : s ∈ ({s'} : Set S) :=
-      hsing ▸ robustShamir_mem_candidateSecrets_on_support params C h2t hI s adv hσ
+      hsing ▸ robustShamir_mem_candidateSecrets_on_support params C hHon s adv hσ
     exact congrArg some (Set.mem_singleton_iff.mp hs).symm
 
 /-- **Exact Coalition-Size Honest-Majority Robustness** [CramerDodisFehrPadroWichs2008]: under
-`2t < n` and `|I| ≤ t`, `robustShamirReconstructUnique` fails to recover `some s` with probability
-at most `(n.choose (t + 1) - (n - |I|).choose (t + 1)) * δ`. -/
+`|I| ≤ t` and `|I| + t < n`, `robustShamirReconstructUnique` fails to recover `some s` with
+probability at most `(n.choose (t + 1) - (n - |I|).choose (t + 1)) * δ`. -/
 theorem robustShamir_security_exact {S F Party κ : Type*}
     [Field F] [Fintype F] [Fintype Party] [DecidableEq Party] [Fintype κ] [DecidableEq κ]
     (params : Shamir.Params F Party) (C : AMDCode S (κ → F)) {δ : ℝ≥0∞}
     (hC : C.IsStrongAMD δ)
-    (h2t : 2 * params.threshold < Fintype.card Party)
-    {I : Finset Party} (hI : I.card ≤ params.threshold) (s : S)
+    {I : Finset Party} (hI : I.card ≤ params.threshold)
+    (hHon : I.card + params.threshold < Fintype.card Party) (s : S)
     (adv : (I → κ → F) → PMF (I → κ → F)) :
     (tamperedShamirAMDDist params C I s adv).toOuterMeasure
       {σ | robustShamirReconstructUnique params C σ ≠ some s} ≤
@@ -767,7 +765,7 @@ theorem robustShamir_security_exact {S F Party κ : Type*}
   have hsub : {σ | robustShamirReconstructUnique params C σ ≠ some s} ∩ μ.support ⊆
       ⋃ B ∈ corSub, bad B := by
     rintro σ ⟨hne, hσ⟩
-    have hs_mem := robustShamir_mem_candidateSecrets_on_support params C h2t hI s adv hσ
+    have hs_mem := robustShamir_mem_candidateSecrets_on_support params C hHon s adv hσ
     obtain ⟨s', ⟨B, hBall, hBdec⟩, hs'ne⟩ : ∃ s' ∈ candidateSecrets params C σ, s' ≠ s := by
       by_contra hall
       push Not at hall
@@ -830,7 +828,7 @@ theorem robustShamir_security_sharp {S F Party κ : Type*}
       {σ | robustShamirReconstructUnique params C σ ≠ some s} ≤
       (((Fintype.card Party).choose (params.threshold + 1) -
         (Fintype.card Party - params.threshold).choose (params.threshold + 1) : ℕ) : ℝ≥0∞) * δ := by
-  refine (robustShamir_security_exact params C hC h2t hI s adv).trans ?_
+  refine (robustShamir_security_exact params C hC hI (by omega) s adv).trans ?_
   gcongr
 
 /-- End-to-end specialization: robust Shamir + `cdfpwVecAMD` under `2t < n` has failure probability
@@ -846,7 +844,7 @@ theorem robustShamirCdfpw_security_sharp {F Party : Type*}
       (((Fintype.card Party).choose (params.threshold + 1) -
         (Fintype.card Party - params.threshold).choose (params.threshold + 1) : ℕ) : ℝ≥0∞) *
         (((d + 1 : ℕ) : ℝ≥0∞) / Fintype.card F) :=
-  robustShamir_security_sharp params (cdfpwVecAMD F d) (cdfpwVecAMD_isStrongAMD d hchar)
-    h2t hI s adv
+  robustShamir_security_sharp params (cdfpwVecAMD F d)
+    (cdfpwVecAMD_isStrongAMDNonBot d hchar).isStrongAMD h2t hI s adv
 
 end Cslib.Crypto.Protocols.SecretSharing.AMD

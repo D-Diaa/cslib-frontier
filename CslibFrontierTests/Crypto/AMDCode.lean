@@ -7,24 +7,23 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-public import CslibFrontier.Crypto.Primitives.AMDCode
-public import CslibFrontier.Crypto.Protocols.SecretSharing.AMD
-public import Mathlib.Data.ZMod.Basic
-public import Mathlib.FieldTheory.Finite.GaloisField
-
+import CslibFrontier.Crypto.Primitives.AMDCode
+import CslibFrontier.Crypto.Protocols.SecretSharing.AMD
 import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Additive
 import CslibFrontier.Probability.PMF.Subsingleton
+import Mathlib.Data.ZMod.Basic
 import Mathlib.FieldTheory.Finite.Basic
+import Mathlib.FieldTheory.Finite.GaloisField
 
 /-!
 # Tests for AMD Codes and Cheater-Detecting / Robust Secret Sharing
 
-Concrete non-vacuity, regime (`δ < 1`), tightness, and negative boundary witnesses for
-`CslibFrontier.Crypto.Primitives.AMDCode` and `CslibFrontier.Crypto.Protocols.SecretSharing.AMD`,
-using ordinary module imports (no `import all`).
+Concrete non-vacuity, regime (`δ < 1`), tightness, weakened-hypothesis (`|I| + t < n`), and negative
+boundary witnesses for `CslibFrontier.Crypto.Primitives.AMDCode` and
+`CslibFrontier.Crypto.Protocols.SecretSharing.AMD`, using ordinary module imports (no `import all`).
 -/
 
-public section
+set_option linter.privateModule false
 
 open scoped ENNReal
 open Cslib.Probability.PMF
@@ -40,11 +39,12 @@ private lemma div_lt_one_nat {a b : ℕ} (hb : 0 < b) (hab : a < b) :
 
 /-- Non-vacuity and non-trivial regime: over `ZMod 5`, `cdfpwCubicAMD` achieves strong AMD error
 at most `2 / 5 < 1`. -/
-theorem cdfpwCubicAMD_zmod5_nontrivial :
+example :
     (cdfpwCubicAMD (ZMod 5)).toAMDCode.IsStrongAMD ((2 : ℝ≥0∞) / 5) ∧
       ((2 : ℝ≥0∞) / 5) < 1 := by
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
-  exact ⟨by simpa [ZMod.card] using cdfpwCubicAMD_isStrongAMD (F := ZMod 5) (by decide),
+  have h := (cdfpwCubicAMD_isStrongAMDNonBot (F := ZMod 5) (by decide)).isStrongAMD
+  exact ⟨by simpa [ZMod.card] using h,
     div_lt_one_nat (a := 2) (b := 5) (by decide) (by decide)⟩
 
 /-- Exact tightness over `ZMod 5`: for `s = 1` and `Δ = (1, 1, 2)`, exactly `2` of the `5`
@@ -139,23 +139,43 @@ private def zmod5ThreePartyParams : Shamir.Params (ZMod 5) (Fin 3) :=
     point_injective := by decide
     point_nonzero := by decide }
 
-/-- Honest-majority robust Shamir over `ZMod 5` (`n = 3, t = 1, d = 1`): sharp bound yields
-strictly non-trivial failure probability `≤ (3 - 1) * (2 / 5) = 4 / 5 < 1`. -/
-example (I : Finset (Fin 3)) (hI : I.card ≤ 1) (s : ZMod 5)
-    (adv : (I → (Unit ⊕ Unit ⊕ Unit) → ZMod 5) → PMF (I → (Unit ⊕ Unit ⊕ Unit) → ZMod 5)) :
+/-- Cheater-detecting Shamir + `cdfpwVecAMD` over `ZMod 5` (`n = 3, t = 1, d = 1`): forgery
+probability at most `2 / 5 < 1`. -/
+example (I : Finset (Fin 3)) (hI : I.card ≤ 1) (s : Fin 1 → ZMod 5)
+    (adv : (I → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5) → PMF (I → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5)) :
     letI : Fact (Nat.Prime 5) := ⟨by decide⟩
-    (tamperedShamirAMDDist zmod5ThreePartyParams (cdfpwCubicVecAMD (ZMod 5)) I s adv).toOuterMeasure
+    ((cdfpwVecAMD (ZMod 5) 1 |>.encode s).bind fun c =>
+      (uniformOfFintype ((Fin 1 ⊕ Unit ⊕ Unit) →
+        Shamir.Randomness zmod5ThreePartyParams)).bind fun r =>
+          (adv (fun j : I => shamirVecShare zmod5ThreePartyParams r c j.val)).map fun v' =>
+            shamirAMDReconstruct zmod5ThreePartyParams (cdfpwVecAMD (ZMod 5) 1) Finset.univ
+              (fun i => tamperShares I (shamirVecShare zmod5ThreePartyParams r c) v'
+                i.val)).toOuterMeasure
+      {o | o ≠ none ∧ o ≠ some s} ≤ (2 : ℝ≥0∞) / 5 := by
+  have hchar : ((1 + 2 : ℕ) : ZMod 5) ≠ 0 := by decide
+  have : Fact (Nat.Prime 5) := ⟨by decide⟩
+  have hA : Shamir.authorized zmod5ThreePartyParams Finset.univ := by
+    simp [Shamir.authorized, zmod5ThreePartyParams]
+  have h := shamirCdfpwAMD_cheaterDetecting zmod5ThreePartyParams 1 hchar hA hI s adv
+  simpa [ZMod.card] using h
+
+/-- Honest-majority robust Shamir + `cdfpwVecAMD` over `ZMod 5` (`n = 3, t = 1, d = 1`):
+`robustShamirCdfpw_security_sharp` yields failure probability `≤ (3 - 1) * (2 / 5) = 4 / 5 < 1`. -/
+example (I : Finset (Fin 3)) (hI : I.card ≤ 1) (s : Fin 1 → ZMod 5)
+    (adv : (I → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5) → PMF (I → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5)) :
+    letI : Fact (Nat.Prime 5) := ⟨by decide⟩
+    (tamperedShamirAMDDist zmod5ThreePartyParams (cdfpwVecAMD (ZMod 5) 1) I s adv).toOuterMeasure
       {σ | robustShamirReconstructUnique zmod5ThreePartyParams
-        (cdfpwCubicVecAMD (ZMod 5)) σ ≠ some s} ≤ (4 : ℝ≥0∞) / 5 := by
+        (cdfpwVecAMD (ZMod 5) 1) σ ≠ some s} ≤ (4 : ℝ≥0∞) / 5 := by
+  have hchar : ((1 + 2 : ℕ) : ZMod 5) ≠ 0 := by decide
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
   have h2t : 2 * zmod5ThreePartyParams.threshold < Fintype.card (Fin 3) := by decide
-  have h := robustShamir_security_sharp zmod5ThreePartyParams (cdfpwCubicVecAMD (ZMod 5))
-    (cdfpwCubicVecAMD_isStrongAMD (by decide)) h2t hI s adv
+  have h := robustShamirCdfpw_security_sharp zmod5ThreePartyParams 1 hchar h2t hI s adv
   have hcalc :
       (((Fintype.card (Fin 3)).choose (zmod5ThreePartyParams.threshold + 1) -
         (Fintype.card (Fin 3) - zmod5ThreePartyParams.threshold).choose
           (zmod5ThreePartyParams.threshold + 1) : ℕ) : ℝ≥0∞) *
-        ((2 : ℝ≥0∞) / Fintype.card (ZMod 5)) = (4 : ℝ≥0∞) / 5 := by
+        (((1 + 1 : ℕ) : ℝ≥0∞) / Fintype.card (ZMod 5)) = (4 : ℝ≥0∞) / 5 := by
     have hc : (Fintype.card (Fin 3)).choose (zmod5ThreePartyParams.threshold + 1) -
         (Fintype.card (Fin 3) - zmod5ThreePartyParams.threshold).choose
           (zmod5ThreePartyParams.threshold + 1) = 2 := by decide
@@ -166,19 +186,47 @@ example (I : Finset (Fin 3)) (hI : I.card ≤ 1) (s : ZMod 5)
   exact h.trans_eq hcalc
 
 /-- Empty-coalition boundary (`I = ∅`): `robustShamir_security_exact` collapses to `0`. -/
-example (s : ZMod 5)
-    (adv : ((∅ : Finset (Fin 3)) → (Unit ⊕ Unit ⊕ Unit) → ZMod 5) →
-      PMF ((∅ : Finset (Fin 3)) → (Unit ⊕ Unit ⊕ Unit) → ZMod 5)) :
+example (s : Fin 1 → ZMod 5)
+    (adv : ((∅ : Finset (Fin 3)) → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5) →
+      PMF ((∅ : Finset (Fin 3)) → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5)) :
     letI : Fact (Nat.Prime 5) := ⟨by decide⟩
-    (tamperedShamirAMDDist zmod5ThreePartyParams (cdfpwCubicVecAMD (ZMod 5)) ∅ s adv).toOuterMeasure
+    (tamperedShamirAMDDist zmod5ThreePartyParams (cdfpwVecAMD (ZMod 5) 1) ∅ s adv).toOuterMeasure
       {σ | robustShamirReconstructUnique zmod5ThreePartyParams
-        (cdfpwCubicVecAMD (ZMod 5)) σ ≠ some s} = 0 := by
+        (cdfpwVecAMD (ZMod 5) 1) σ ≠ some s} = 0 := by
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
-  have h2t : 2 * zmod5ThreePartyParams.threshold < Fintype.card (Fin 3) := by decide
   have hI : (∅ : Finset (Fin 3)).card ≤ zmod5ThreePartyParams.threshold := by decide
-  have h := robustShamir_security_exact zmod5ThreePartyParams (cdfpwCubicVecAMD (ZMod 5))
-    (cdfpwCubicVecAMD_isStrongAMD (by decide)) h2t hI s adv
+  have hHon : (∅ : Finset (Fin 3)).card + zmod5ThreePartyParams.threshold <
+      Fintype.card (Fin 3) := by decide
+  have h := robustShamir_security_exact zmod5ThreePartyParams (cdfpwVecAMD (ZMod 5) 1)
+    (cdfpwVecAMD_isStrongAMDNonBot 1 (by decide)).isStrongAMD hI hHon s adv
   simpa using h
+
+private def zmod5FourPartyParams : Shamir.Params (ZMod 5) (Fin 4) :=
+  letI : Fact (Nat.Prime 5) := ⟨by decide⟩
+  { threshold := 2
+    threshold_lt_card := by decide
+    point := fun i => ((i.val + 1 : ℕ) : ZMod 5)
+    point_injective := by decide
+    point_nonzero := by decide }
+
+/-- Beyond `2t < n` (`n = 4, t = 2, |I| = 1`): `|I| + t = 3 < 4` suffices for both
+`robustShamir_wrong_secret_immune` and `robustShamir_security_exact`. -/
+example (s : Fin 1 → ZMod 5)
+    (adv : (({0} : Finset (Fin 4)) → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5) →
+      PMF (({0} : Finset (Fin 4)) → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5)) :
+    letI : Fact (Nat.Prime 5) := ⟨by decide⟩
+    ¬ 2 * zmod5FourPartyParams.threshold < Fintype.card (Fin 4) ∧
+      (∀ σ ∈ (tamperedShamirAMDDist zmod5FourPartyParams (cdfpwVecAMD (ZMod 5) 1)
+          {0} s adv).support,
+        robustShamirReconstructUnique zmod5FourPartyParams (cdfpwVecAMD (ZMod 5) 1) σ = none ∨
+          robustShamirReconstructUnique zmod5FourPartyParams
+            (cdfpwVecAMD (ZMod 5) 1) σ = some s) := by
+  have : Fact (Nat.Prime 5) := ⟨by decide⟩
+  have hHon : ({0} : Finset (Fin 4)).card + zmod5FourPartyParams.threshold <
+      Fintype.card (Fin 4) := by decide
+  exact ⟨by decide, fun σ hσ =>
+    robustShamir_wrong_secret_immune zmod5FourPartyParams (cdfpwVecAMD (ZMod 5) 1)
+      hHon s adv hσ⟩
 
 private def zmod5TwoPartyParams : Shamir.Params (ZMod 5) (Fin 2) :=
   letI : Fact (Nat.Prime 5) := ⟨by decide⟩
@@ -188,26 +236,26 @@ private def zmod5TwoPartyParams : Shamir.Params (ZMod 5) (Fin 2) :=
     point_injective := by decide
     point_nonzero := by decide }
 
-/-- Negative honest-majority boundary (`n = 2, t = 1`, where `¬ 2 * t < n`): tampering party `0`'s
-tag coordinate in the all-zero sharing causes the unique `2`-subset to reject, so
-`robustShamirReconstructUnique` returns `none`. -/
-private theorem robustShamir_twoParty_tamper_none :
+/-- Negative honest-majority boundary (`n = 2, t = 1`, where `¬ |I| + t < n` for `I = {0}`):
+tampering party `0`'s tag coordinate in the all-zero sharing causes the unique `2`-subset to reject,
+so `robustShamirReconstructUnique` returns `none`. -/
+example :
     letI : Fact (Nat.Prime 5) := ⟨by decide⟩
-    let c := cubicCoordEquiv (ZMod 5) (0, 0, 0)
-    let r : (Unit ⊕ Unit ⊕ Unit) → Shamir.Randomness zmod5TwoPartyParams := 0
-    let forged : ({0} : Finset (Fin 2)) → (Unit ⊕ Unit ⊕ Unit) → ZMod 5 :=
+    let c := cdfpwCoordEquiv (ZMod 5) 1 (0, 0, 0)
+    let r : (Fin 1 ⊕ Unit ⊕ Unit) → Shamir.Randomness zmod5TwoPartyParams := 0
+    let forged : ({0} : Finset (Fin 2)) → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5 :=
       fun _ k => match k with | .inr (.inr ()) => 1 | _ => 0
     ¬ 2 * zmod5TwoPartyParams.threshold < Fintype.card (Fin 2) ∧
-      robustShamirReconstructUnique zmod5TwoPartyParams (cdfpwCubicVecAMD (ZMod 5))
+      robustShamirReconstructUnique zmod5TwoPartyParams (cdfpwVecAMD (ZMod 5) 1)
         (tamperShares {0} (shamirVecShare zmod5TwoPartyParams r c) forged) = none := by
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
   refine ⟨by decide, ?_⟩
-  let c := cubicCoordEquiv (ZMod 5) (0, 0, 0)
-  let r : (Unit ⊕ Unit ⊕ Unit) → Shamir.Randomness zmod5TwoPartyParams := 0
-  let forged : ({0} : Finset (Fin 2)) → (Unit ⊕ Unit ⊕ Unit) → ZMod 5 :=
+  let c := cdfpwCoordEquiv (ZMod 5) 1 (0, 0, 0)
+  let r : (Fin 1 ⊕ Unit ⊕ Unit) → Shamir.Randomness zmod5TwoPartyParams := 0
+  let forged : ({0} : Finset (Fin 2)) → (Fin 1 ⊕ Unit ⊕ Unit) → ZMod 5 :=
     fun _ k => match k with | .inr (.inr ()) => 1 | _ => 0
   let σ := tamperShares {0} (shamirVecShare zmod5TwoPartyParams r c) forged
-  cases hrec : robustShamirReconstructUnique zmod5TwoPartyParams (cdfpwCubicVecAMD (ZMod 5)) σ with
+  cases hrec : robustShamirReconstructUnique zmod5TwoPartyParams (cdfpwVecAMD (ZMod 5) 1) σ with
   | none => rfl
   | some s' =>
     exfalso
@@ -216,13 +264,13 @@ private theorem robustShamir_twoParty_tamper_none :
     obtain rfl : B = Finset.univ :=
       Finset.eq_univ_of_card B
         (by simpa [zmod5TwoPartyParams] using (Finset.mem_powersetCard.mp hB).2)
-    have hcoord0 : ∀ k : Unit ⊕ Unit ⊕ Unit, k ≠ .inr (.inr ()) →
+    have hcoord0 : ∀ k : Fin 1 ⊕ Unit ⊕ Unit, k ≠ .inr (.inr ()) →
         shamirVecReconstruct zmod5TwoPartyParams Finset.univ (fun i => σ i.val) k = 0 := by
       intro k hk
       have hfun : (fun i : (Finset.univ : Finset (Fin 2)) => σ i.val k) =
           fun i => Shamir.share zmod5TwoPartyParams 0 0 i.val := by
         ext i
-        rcases k with ⟨⟩ | (⟨⟩ | ⟨⟩)
+        rcases k with j | (⟨⟩ | ⟨⟩)
         · fin_cases i <;> simp [σ, tamperShares, shamirVecShare, forged, c, r]
         · fin_cases i <;> simp [σ, tamperShares, shamirVecShare, forged, c, r]
         · exact (hk rfl).elim
@@ -242,20 +290,9 @@ private theorem robustShamir_twoParty_tamper_none :
         (fun i j hij => Subtype.ext (zmod5TwoPartyParams.point_injective hij))
         (fun i => zmod5TwoPartyParams.point_nonzero i.val)
         ⟨0, Finset.mem_univ 0⟩
-    have hsymm : (cubicCoordEquiv (ZMod 5)).symm
-        (shamirVecReconstruct zmod5TwoPartyParams Finset.univ (fun i => σ i.val)) =
-        (0, 0, shamirVecReconstruct zmod5TwoPartyParams Finset.univ
-          (fun i => σ i.val) (.inr (.inr ()))) := by
-      apply (cubicCoordEquiv (ZMod 5)).injective
-      rw [AddEquiv.apply_symm_apply, cubicCoordEquiv_apply]
-      ext k
-      rcases k with ⟨⟩ | (⟨⟩ | ⟨⟩)
-      · exact hcoord0 _ (by simp)
-      · exact hcoord0 _ (by simp)
-      · rfl
-    simp only [shamirAMDReconstruct, cdfpwCubicVecAMD_decode, hsymm,
-      SystematicAMDCode.decode, cdfpwCubicAMD] at hdec
-    simp [htag] at hdec
+    simp only [shamirAMDReconstruct, cdfpwVecAMD_decode, cdfpwCoordEquiv_symm_apply,
+      SystematicAMDCode.decode, cdfpwAMD, cdfpwTag] at hdec
+    simp [hcoord0 (.inr (.inl ())) (by simp), htag] at hdec
 
 /-- `2`-out-of-`2` monotone span program over `ZMod 5` with rows `(1, 1)` and `(0, -1)`. -/
 private def zmod5TwoOfTwoMSP : MonotoneSpanProgram (ZMod 5) (Fin 2) where
@@ -282,23 +319,23 @@ private theorem zmod5TwoOfTwoMSP_not_accepts_zero : ¬ zmod5TwoOfTwoMSP.Accepts 
 
 /-- Non-vacuity of `mspAMD_cheaterDetecting` (`2`-of-`2` MSP over `ZMod 5`, deterministic
 adversary wrapped via `PMF.pure`): forgery probability at most `2 / 5 < 1`. -/
-example (s : ZMod 5)
-    (adv : ((i : ({0} : Finset (Fin 2))) → (Unit ⊕ Unit ⊕ Unit) →
+example (s : Fin 1 → ZMod 5)
+    (adv : ((i : ({0} : Finset (Fin 2))) → (Fin 1 ⊕ Unit ⊕ Unit) →
         LinearShare zmod5TwoOfTwoMSP i.val) →
-      ((i : ({0} : Finset (Fin 2))) → (Unit ⊕ Unit ⊕ Unit) →
+      ((i : ({0} : Finset (Fin 2))) → (Fin 1 ⊕ Unit ⊕ Unit) →
         LinearShare zmod5TwoOfTwoMSP i.val)) :
-    (((cdfpwCubicVecAMD (ZMod 5)).encode s).bind fun c =>
-      (uniformOfFintype ((Unit ⊕ Unit ⊕ Unit) → LinearKey zmod5TwoOfTwoMSP)).map fun r =>
-        mspAMDReconstruct zmod5TwoOfTwoMSP (cdfpwCubicVecAMD (ZMod 5)) Finset.univ
+    (((cdfpwVecAMD (ZMod 5) 1).encode s).bind fun c =>
+      (uniformOfFintype ((Fin 1 ⊕ Unit ⊕ Unit) → LinearKey zmod5TwoOfTwoMSP)).map fun r =>
+        mspAMDReconstruct zmod5TwoOfTwoMSP (cdfpwVecAMD (ZMod 5) 1) Finset.univ
           (fun i => tamperShares {0} (mspVecShare zmod5TwoOfTwoMSP r c)
             (adv (fun j => mspVecShare zmod5TwoOfTwoMSP r c j.val)) i.val)).toOuterMeasure
       {o | o ≠ none ∧ o ≠ some s} ≤ (2 : ℝ≥0∞) / 5 := by
-  have h := mspAMD_cheaterDetecting zmod5TwoOfTwoMSP (cdfpwCubicVecAMD (ZMod 5))
-    (cdfpwCubicVecAMD_isStrongAMD (by decide))
+  have h := mspAMD_cheaterDetecting zmod5TwoOfTwoMSP (cdfpwVecAMD (ZMod 5) 1)
+    (cdfpwVecAMD_isStrongAMDNonBot 1 (by decide)).isStrongAMD
     zmod5TwoOfTwoMSP_accepts_univ zmod5TwoOfTwoMSP_not_accepts_zero s
     (fun v => PMF.pure (adv v))
   rw [ZMod.card 5] at h
-  simpa only [PMF.map, Function.comp_def, PMF.pure_bind, Nat.cast_ofNat] using h
+  simpa only [PMF.map, Function.comp_def, PMF.pure_bind, Nat.reduceAdd, Nat.cast_ofNat] using h
 
 end MSPTest
 
@@ -331,6 +368,6 @@ example (s : ZMod 5)
       additiveReconstruct, Finset.mem_univ, implies_true, ↓reduceDIte, Pi.add_apply,
       Finset.sum_add_distrib]
   have h := accessSchemeAMD_cheaterDetecting sch (cdfpwCubicAMD (ZMod 5)).toAMDCode
-    (cdfpwCubicAMD_isStrongAMD (by decide))
+    (cdfpwCubicAMD_isStrongAMDNonBot (by decide)).isStrongAMD
     (P := uniformOfFintype (Fin 1 → ZMod 5 × ZMod 5 × ZMod 5)) rfl hA hI hadd s adv
   rwa [ZMod.card 5] at h
