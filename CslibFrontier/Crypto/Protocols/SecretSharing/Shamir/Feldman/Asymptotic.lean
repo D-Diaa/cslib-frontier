@@ -17,18 +17,16 @@ import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.DiffieHellman.ModPoly
 import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Foundations.Data.ZMod.NatCast
-import CslibFrontier.Languages.Probabilistic.Vector
-import CslibFrontier.Probability.StatisticalDistance.Product
+import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 
 /-!
-# Feldman VSS: computable strict-PPT view simulator and asymptotic DL reduction
+# Feldman VSS: uniform strict-PPT view simulator and asymptotic DL reduction
 
 This module complements the algebraic completeness and polynomial-soundness core in
 `CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Feldman` with an **original** word-level,
@@ -202,7 +200,7 @@ private def simWordViewOf (d : F.Desc) (t : ℕ) (xs : List ℕ) (Sw : List Bool
   shares := xs.map fun x =>
     { node := x, value := Polynomial.evalCoeffListMod (F.order d) x (0 :: ks) }
 
-/-- The computable uniform strict-PPT Feldman view simulator: on `(n, d, Sw)` sample `t` residues
+/-- The uniform strict-PPT Feldman view simulator: on `(n, d, Sw)` sample `t` residues
 with `n + t + q.size` fair bits each and run `simWordViewOf`. -/
 noncomputable def simViewWord (threshold : F.Desc → ℕ) (coalition : F.Desc → List ℕ) (n : ℕ)
     (d : F.Desc) (Sw : List Bool) : ProbComp WordView :=
@@ -249,7 +247,7 @@ private theorem getD_map_take_append_replicate (f : ℕ → ℕ) (hf : f 0 = 0) 
   by_cases hjl : j < ℓ.length
   · simp [List.getElem?_append_left hjl, List.getElem?_eq_getElem hjl]
   · rw [List.getElem?_append_right (by omega), List.getElem?_eq_none (l := ℓ) (by omega)]
-    by_cases h' : j - ℓ.length < t + 1 <;> simp [h', hf]
+    simp [show j - ℓ.length < t + 1 by omega, hf]
 
 private theorem vanishingCoeffsNat_headD_cast {q : ℕ} [NeZero q] (xs : List ℕ) :
     (((vanishingCoeffsNat q xs).headD 0 : ℕ) : ZMod q) =
@@ -362,9 +360,7 @@ private theorem realWordView_shift_eq_simWordViewOf (d : F.Desc) {t : ℕ} {xs :
     Fin.cases (by simp only [Fin.cons_zero, Fin.val_zero, hℓ0, mul_one, add_zero])
       (fun i => by simp only [Fin.cons_succ, Fin.val_succ]) j
   have hNlen : N.length = t + 1 := length_normVanishingCoeffsNat (F.order d) t xs
-  cases h : realWordView F d t xs s _
-  simp only [realWordView, simWordViewOf, WordView.mk.injEq] at h ⊢
-  obtain ⟨rfl, rfl⟩ := h
+  simp only [realWordView, simWordViewOf, WordView.mk.injEq]
   refine ⟨?_, ?_⟩
   · rw [List.ofFn_succ, Fin.cons_zero]
     congr 1
@@ -529,37 +525,14 @@ open scoped ENNReal NNReal
 
 variable (F : PrimeOrderGroupFamily)
 
-private theorem eval_sampleModNat_residue (width q : ℕ) :
-    ProbComp.eval (ProbComp.sampleModNat width q) =
-      (ProbComp.eval ((Nat.cast : ℕ → ZMod q) <$> ProbComp.sampleModNat width q)).map
-        ZMod.val := by
-  rw [ProbComp.eval_map, ProbComp.eval_sampleModNat, PMF.map_comp, PMF.map_comp]
-  congr 1 with i : 1
-  simp only [Function.comp_apply, ZMod.val_natCast, Nat.mod_mod]
-
-/-- The law of `simViewWord`: the deterministic simulator applied to independent residues
-drawn by `sampleModNat`. -/
-private theorem eval_simViewWord (threshold : F.Desc → ℕ) (coalition : F.Desc → List ℕ) (n : ℕ)
-    (d : F.Desc) (Sw : List Bool) :
-    ProbComp.eval (simViewWord F threshold coalition n d Sw) =
-      (Probability.PMF.pi fun _ : Fin (threshold d) =>
-          (ProbComp.eval (ProbComp.sampleModNat (n + threshold d + (F.order d).size)
-            (F.order d))).map (Nat.cast : ℕ → ZMod (F.order d))).map fun k =>
-        simWordViewOf F d (threshold d) (coalition d) Sw (List.ofFn fun i => (k i).val) := by
-  rw [simViewWord, ProbComp.eval_map,
-    ProbComp.eval_replicateFin_map (eval_sampleModNat_residue _ _), ProbComp.eval_replicateFin,
-    PMF.map_comp]
-  simp only [ProbComp.eval_map, Function.comp_def]
-
 private theorem natCast_mul_div_two_pow_le (n t q : ℕ) :
-    (t : ℝ≥0∞) * ((q : ℝ≥0∞) / 2 ^ (n + t + q.size)) ≤ (2 : ℝ≥0∞)⁻¹ ^ n := by
+    (t : ℝ≥0∞) * (q : ℝ≥0∞) / 2 ^ (n + t + q.size) ≤ (2 : ℝ≥0∞)⁻¹ ^ n := by
   have hq : (q : ℝ≥0∞) ≤ 2 ^ q.size := by exact_mod_cast (Nat.lt_size_self q).le
   have ht : (t : ℝ≥0∞) ≤ 2 ^ t := by exact_mod_cast (Nat.lt_two_pow_self).le
   have hX : (2 : ℝ≥0∞) ^ t * 2 ^ q.size ≠ 0 := by positivity
   have hXt : (2 : ℝ≥0∞) ^ t * 2 ^ q.size ≠ ⊤ := by finiteness
-  calc (t : ℝ≥0∞) * ((q : ℝ≥0∞) / 2 ^ (n + t + q.size))
-      = (t * q) / 2 ^ (n + t + q.size) := (mul_div_assoc _ _ _).symm
-    _ ≤ (2 ^ t * 2 ^ q.size) / 2 ^ (n + t + q.size) := by gcongr
+  calc (t : ℝ≥0∞) * q / 2 ^ (n + t + q.size)
+      ≤ (2 ^ t * 2 ^ q.size) / 2 ^ (n + t + q.size) := by gcongr
     _ = 1 * (2 ^ t * 2 ^ q.size) / (2 ^ n * (2 ^ t * 2 ^ q.size)) := by
         rw [one_mul, pow_add, pow_add, mul_assoc]
     _ = 1 / 2 ^ n := ENNReal.mul_div_mul_right _ _ hX hXt
@@ -567,7 +540,7 @@ private theorem natCast_mul_div_two_pow_le (n t q : ℕ) :
 
 /-- Word-level statistical simulation of Feldman views (this module's asymptotic formulation of
 Feldman's discrete-logarithm secrecy argument): for a coalition of at most `t` nonzero nodes and
-every secret `s`, the computable simulator fed only `(n, d, s • g)` outputs a view within
+every secret `s`, the uniform strict-PPT simulator fed only `(n, d, s • g)` outputs a view within
 total-variation distance `2⁻ⁿ` of the real Feldman view. -/
 theorem closeTo_realWordViewDist_simViewWord (threshold : F.Desc → ℕ)
     (coalition : F.Desc → List ℕ) (n : ℕ) (d : F.Desc)
@@ -576,11 +549,14 @@ theorem closeTo_realWordViewDist_simViewWord (threshold : F.Desc → ℕ)
     CloseTo (realWordViewDist F d (threshold d) (coalition d) s)
       (ProbComp.eval (simViewWord F threshold coalition n d (F.encode d (s • F.generator d))))
       ((2 : ℝ≥0∞)⁻¹ ^ n) := by
-  rw [realWordViewDist_eq_map_simWordViewOf F d hlen hxs s, eval_simViewWord]
-  refine CloseTo.map (CloseTo.mono ?_ (natCast_mul_div_two_pow_le n (threshold d) (F.order d))) _
-  have h := (closeTo_uniform_sampleModNat (n + threshold d + (F.order d).size)
-    (F.order d)).iid (threshold d)
-  simpa only [Probability.PMF.iid_eq_pi, Probability.PMF.pi_uniformOfFintype] using h
+  have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
+  rw [realWordViewDist_eq_map_simWordViewOf F d hlen hxs s, simViewWord, ProbComp.eval_map]
+  have h := ProbComp.closeTo_replicate_sampleModIndex (threshold d)
+    (n + threshold d + (F.order d).size) (F.order d)
+  rw [ProbComp.sampleModIndex_eq_sampleModNat _ (F.prime_order d).pos] at h
+  simpa only [PMF.map_comp, Function.comp_def] using
+    (h.mono (natCast_mul_div_two_pow_le n (threshold d) (F.order d))).map
+      (simWordViewOf F d (threshold d) (coalition d) (F.encode d (s • F.generator d)))
 
 /-- Per-parameter word-level secret-recovery reduction (this module's asymptotic formulation of
 Feldman's discrete-logarithm secrecy argument): at every security parameter `n`, the probability

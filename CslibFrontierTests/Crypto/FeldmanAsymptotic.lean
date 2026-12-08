@@ -38,8 +38,9 @@ private def schnorr23 : schnorrGroups.Desc :=
       generator_pow := by decide }⟩
 
 /-- Unconditional non-vacuity witness on `schnorrGroups` (`p = 23, q = 11, g = 2`, threshold `2`,
-coalition `[1, 2]`, secret `7`), including `realWordView_eq_commit_share`, `isPPTOn_simViewWord`,
-`isPPTOn_recoveryToDLWord`, and `succProbability_secretRecoveryGame_le`. -/
+coalition `[1, 2]`, secret `7`), including `isPPTOn_simViewWord`,
+`closeTo_realWordViewDist_simViewWord`, `isPPTOn_recoveryToDLWord`, and
+`succProbability_secretRecoveryGame_le`. -/
 example :
     schnorrGroups.order schnorr23 = 11 ∧
     ComputableInPolyTime (fun _ : schnorrGroups.Desc => 2) schnorrGroups.encDesc encUnary ∧
