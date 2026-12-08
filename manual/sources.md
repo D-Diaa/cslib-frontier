@@ -1593,6 +1593,14 @@ The converse in Lemma 2.1(2) assumes an ordering of the entire vertex set and al
 The recognition theorem concerns the finite subgraph induced by a distinct input list, with adjacency agreement required only between listed vertices.
 No partition-refinement time or space bound is asserted.
 
+<a id="brassardcrepeaurobert1987"></a>
+## brassardcrepeaurobert1987
+
+Gilles Brassard, Claude Crépeau, and Jean-Marc Robert.
+"All-or-Nothing Disclosure of Secrets."
+*Advances in Cryptology — CRYPTO '86*, LNCS 263, pp. 234–238, Springer, 1987 (bibliography key `BrassardCrepeauRobert1987`). https://doi.org/10.1007/3-540-47721-7_17 . Bibliographic metadata and DOI were verified via Crossref on 2026-12-08 UTC; the SpringerLink PDF is paywalled and was not inspected locally, so internal theorem locators are not attributed here and no `CslibFrontierResults/` entry is registered.
+Cited as motivation for the standalone linear-masking reduction from 1-out-of-2 to 1-out-of-`N` oblivious transfer in [OT1N.lean](../CslibFrontier/Crypto/Protocols/MPC/OT1N.lean).
+
 <a id="bravyi2011"></a>
 ## bravyi2011
 
