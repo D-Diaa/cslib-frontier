@@ -2561,6 +2561,7 @@ public import CslibFrontier.Crypto.Protocols.UC.HetMultiSession
 public import CslibFrontier.Computability.Complexity.Classes.CeqP
 public import CslibFrontier.Computability.Circuit.Monotone.Clique.Approximator
 public import CslibFrontier.Algorithms.Lean.EditDistance.PatternMatching
+public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Lyubashevsky.Concrete
 public import CslibFrontier.Computability.Automata.SeparatingWords.HornerUpperBound
 public import CslibFrontier.Algorithms.WordRAM.DPLL.Steps
 public import CslibFrontier.Crypto.Computational.MLDSA.PrivateMaskExpansion
@@ -10191,6 +10192,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.L
 public import CslibFrontier.Crypto.Primitives.PRF.RandPrefixFreeEncoding
 public import CslibFrontier.Computability.Complexity.Classes.FunctionTime.WordRAM
 public import CslibFrontier.Crypto.Protocols.ObliviousPolyEval
+public import CslibFrontier.Crypto.Computational.GUOAccumulator.Concrete
 public import CslibFrontier.Crypto.Computational.SIS.MLKEM.Security
 public import CslibFrontier.Crypto.Protocols.VOLE.CircuitSound
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.SharedDictionary
