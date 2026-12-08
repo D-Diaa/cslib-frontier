@@ -8080,6 +8080,7 @@ public import CslibFrontier.Crypto.Computational.GGM.Security
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Matrix
 public import CslibFrontier.Computability.MCSP.PartialHardness.Evaluator
 public import CslibFrontier.DataStructure.BTree.NodeAccess.Query
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthenticatedEncryptionConcrete
 public import CslibFrontier.Crypto.Computational.HigherResiduosity
 public import CslibFrontier.Computability.MCSP.SharpMagnification.HighGirthDetector
 public import CslibFrontier.Foundations.Quantum.LocalOrthogonalization
