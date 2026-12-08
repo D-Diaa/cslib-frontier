@@ -1999,6 +1999,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.Protocol
 public import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.SpreadLemma
 public import CslibFrontier.DataStructure.Dictionary.CellProbe.LowerBound.PoolSymmetry
 public import CslibFrontier.Foundations.Data.Code.SelfCorrection
+public import CslibFrontier.Algorithms.Lean.MaxFlow.EDCS
 public import CslibFrontier.Crypto.Primitives.SLHDSA.WOTS.Chain
 public import CslibFrontier.Computability.Complexity.Classes.Alternation.Space
 public import CslibFrontier.Crypto.Computational.Encryption.CCA
@@ -4458,6 +4459,7 @@ public import CslibFrontier.GameTheory.Bimatrix.NashHardness
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification.CountingTree
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Tape.LetterSubst
 public import CslibFrontier.DataStructure.BPlusTree.NodeAccess.Query
+public import CslibFrontier.Foundations.Data.List.RowMajorFinRange
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.PaddedClock
 public import CslibFrontier.Logics.Propositional.Frege
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cuts.Initial
@@ -8820,6 +8822,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Ba
 public import CslibFrontier.Computability.PolyTime.CSP.CyclicDifference.Native
 public import CslibFrontier.Computability.Circuit.Quantum.Oracle.Controller.Resources
 public import CslibFrontier.Computability.PCP.Amplifier
+public import CslibFrontier.Algorithms.WordRAM.SparseLinearAlgebra.KrylovWiedemann
 public import CslibFrontier.Foundations.Data.Int.Radix
 public import CslibFrontier.Logics.FirstOrder.DefinitionalExpansion
 public import CslibFrontier.Crypto.Primitives.PRP.StrongSwitching
@@ -12725,6 +12728,7 @@ public import CslibFrontier.Computability.BlumComplexity.Speedup
 public import CslibFrontier.MachineLearning.OnlineLearning.SwapReduction
 public import CslibFrontier.Computability.Circuit.Quantum.SingleQubitLayer
 public import CslibFrontier.Computability.WordRAM.Realization.Reindex
+public import CslibFrontier.Algorithms.WordRAM.CostScalingMinCostFlow
 public import CslibFrontier.Algorithms.Lean.CYK.Basic
 public import CslibFrontier.Foundations.Data.List.FilterMap
 public import CslibFrontier.Computability.PropertyTesting.Monotonicity.UnateDistance
