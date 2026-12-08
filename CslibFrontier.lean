@@ -1633,6 +1633,7 @@ public import CslibFrontier.DataStructure.NearNeighbor.LSH
 public import CslibFrontier.Foundations.GroupTheory.SLTower.Chain
 public import CslibFrontier.Computability.Complexity.Classes.RP.Amplification
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Basic
+public import CslibFrontier.Computability.WordRAM.Realization.RandomCost
 public import CslibFrontier.Logics.Propositional.Resolution.TreeLikePigeonhole
 public import CslibFrontier.Foundations.Data.Matrix.Permanent.TwoEntrySelector
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.CornerFaces
@@ -7126,6 +7127,7 @@ public import CslibFrontier.Foundations.Algebra.Group.StraightLineProgram
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.SpreadNecessity
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Adversary
 public import CslibFrontier.Computability.Circuit.Boolean.Rectifier
+public import CslibFrontier.Computability.WordRAM.Realization.RandomRules
 public import CslibFrontier.Computability.Circuit.Monotone.Set
 public import CslibFrontier.Computability.PropertyTesting.Majority.DirectAccess
 public import CslibFrontier.Computability.Kolmogorov.TimeBounded.Counting
@@ -11379,6 +11381,7 @@ public import CslibFrontier.Computability.Automata.MPDA.Basic
 public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.ForestIntervals
 public import CslibFrontier.Computability.Communication.Lifting.Simulation
 public import CslibFrontier.Logics.Propositional.CSP.Edge.Walk
+public import CslibFrontier.Tactic.RealizeRand
 public import CslibFrontier.Computability.Complexity.Problems.STCON.JustesenSourceContext.Scheduler
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.FrameMachines
 public import CslibFrontier.Logics.FirstOrder.Operator.Definability.Polarity
