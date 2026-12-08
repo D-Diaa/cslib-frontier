@@ -1134,6 +1134,7 @@ public import CslibFrontier.Crypto.Computational.MerkleTree.ROMExtract
 public import CslibFrontier.Crypto.Protocols.MPC.MaskedOT.DDHProb
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.AnonymousCreditToken.Relation
 public import CslibFrontier.Computability.Circuit.Arithmetic.GridSum
+public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Concrete
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.Exec
 public import CslibFrontier.Crypto.Protocols.MPC.ProductRelation.AuthenticatedTriple
 public import CslibFrontier.Computability.TreeEval.Reader.Defs
@@ -3306,6 +3307,7 @@ public import CslibFrontier.Algorithms.WordRAM.Arborescence.Input
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.RewriteEncoding
 public import CslibFrontier.Computability.LogSpaceDerandomization.HierarchyTasks
 public import CslibFrontier.Computability.Complexity.Classes.Toda.FormulaAmplification
+public import CslibFrontier.Crypto.Computational.ChaumPedersenProtocol.Concrete
 public import CslibFrontier.Foundations.LinearAlgebra.ExteriorPower.SplitWedge
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.Cut
 public import CslibFrontier.Tactic.FinIndex.Init
