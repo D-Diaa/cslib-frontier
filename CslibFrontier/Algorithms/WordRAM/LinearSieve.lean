@@ -320,7 +320,7 @@ private theorem realizes_markStep :
   all_goals
     dsimp only [markStepSafe] at h
     obtain ⟨h1, h2, h3⟩ := h
-    fits
+    fits [hmem.frontier_fits]
 
 private def markLoopSafe (w : ℕ) (e : ℕ × ℕ × ℕ × ℕ × ℕ) (s : Memory.State) : Prop :=
   whileSafe (fun (_, _, _, _, c) j => j < c) markStep markStepSafe w e e.2.2.2.2 0 s
@@ -384,7 +384,7 @@ private theorem markStep_triple {w n lpf primes i m cnt j : ℕ} {S : Set ℕ} {
     (Nat.mul_comm _ _).trans_le (Nat.mul_le_of_le_div i p n (hle.trans hm))
   refine ⟨?_, ?_⟩
   · dsimp only [markStepSafe]
-    refine ⟨by omega, by fits, fun hle => ?_⟩
+    refine ⟨by omega, hfit.of_le (by omega), fun hle => ?_⟩
     have := hip hle
     omega
   · dsimp only [markStep]
@@ -508,6 +508,7 @@ private theorem sieveStep_spec {w n lpf primes F i cnt : ℕ} {u : Memory.State}
       fun r u' => r.1 = i + 1 ∧ SieveInv w n lpf primes F (i + 1) r.2 u' := by
   obtain ⟨hcnt, hufr, huwf, hlp, hpr⟩ := hI
   rw [card_cofactor_eq hi]
+  have hfit := huwf.frontier_fits
   have hcn : cnt ≤ n := hcnt ▸ (Nat.count_le (p := Nat.Prime)).trans hin
   have hS : Set.Ico lpf (lpf + (n + 1)) ⊆ Set.Ico lpf (primes + (n + 1)) :=
     Set.Ico_subset_Ico_right (by omega)
