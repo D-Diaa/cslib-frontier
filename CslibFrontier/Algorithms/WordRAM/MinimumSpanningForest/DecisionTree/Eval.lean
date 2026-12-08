@@ -932,7 +932,7 @@ private theorem evalDTSetupWithSlotMap_spec {w r0 tableFrontier : ℕ} {d : DTSe
   have hsafe : evalDTSetupWithSlotMapSafe w d s := by
     dsimp only [evalDTSetupWithSlotMapSafe]
     rw [hm_eq, hscan_eq, hs1_eq]
-    exact ⟨h16, hnv, hfit_mul, by fits, hfit_e,
+    exact ⟨h16, hnv, hfit_mul, by fits [hwf.frontier_fits], hfit_e,
       by omega, hep_lt_tab.trans_le (by omega), hsafe_loop⟩
   unfold evalDTSetupWithSlotMap
   rw [hm_eq]
@@ -984,7 +984,7 @@ private theorem iterate_dtFillOrigStep_spec {w e pairsBase slotMap origSlot : �
         by_cases hjk : j = k
         · subst j; simp [horig_val k hk]
         · rw [Function.update_of_ne (by omega)]; exact hpref j (by omega) hje
-      exact hft.safe_and fun hv => ⟨h16, by fits, hv⟩)
+      exact hft.safe_and fun hv => ⟨h16, by fits [hwf.frontier_fits], hv⟩)
     fun _ _ ⟨⟨_, hfr, hvals⟩, hwf'⟩ _ => ⟨hfr, hwf', fun j hj => hvals j hj hj⟩
 
 private theorem iterate_dtWalkStep_spec {w v dInit intBase leafBase edgeBase origSlot : ℕ}
@@ -1121,7 +1121,7 @@ private theorem iterate_dtEmitStep_spec {w v e ansMask origSlot edgeBase outBase
         simp
       refine ⟨?_, ?_⟩
       · dsimp only [dtEmitStepSafe, env]
-        exact ⟨h16, by fits, by fits, by omega,
+        exact ⟨h16, by fits [hwf.frontier_fits], by fits [hwf.frontier_fits], by omega,
           fun _ => ⟨by rw [horig_eq]; omega, by omega⟩⟩
       obtain ⟨_, t', _, _, hcp_eq, hcp_mod, ht'_fr, hwt', hnew⟩ :=
         (copy4_edge_spec hwt hslot_lt hin_t (by rcases hout_disj_in with h | h <;> omega)
@@ -1262,8 +1262,8 @@ private theorem evalDTRunTree_spec {w r0 v tableBase tableFrontier : ℕ} {d : D
   have hsafe_run : evalDTRunTreeSafe w d s := by
     dsimp only [evalDTRunTreeSafe]
     rw [hec_e, hs1_eq, hdDepth_s1, hnode_eq, hs2_eq, Nat.shiftLeft_eq, one_mul]
-    exact ⟨h16, by fits, hbounds.1, by fits,
-      by fits, hwf2.mem_fits leafAddr, by fits,
+    exact ⟨h16, by fits [hwf.frontier_fits], hbounds.1, by fits [hwf.frontier_fits],
+      by fits [hwf.frontier_fits], hwf2.mem_fits leafAddr, by fits [hwf.frontier_fits],
       by omega, by omega, hsafe_f, hsafe_w, hsafe_e⟩
   have hmsf := dt_eval_msf_correct hT_corr hT_hold_s1 σ hσ_ends
   dsimp only at hmsf; rw [← hnode_walk, ← hs2_s1] at hmsf

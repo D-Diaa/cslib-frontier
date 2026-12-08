@@ -68,8 +68,8 @@ follows from hypotheses `Fits w v`.
 
 The simplification procedure `Cslib.WordRAM.reduceFits` rewrites `Fits w v` to `True` when `omega`
 proves it from the hypotheses that mention `Fits` and target-only dominance facts (`div`, `mod`,
-`and`, `shiftRight`), so that `ram_eval` and `ram_exact_eval` decide whether written values fit a
-word without named `Fits` lemmas while keeping cost independent of context length.
+`and`, `shiftRight`, `Bool.toNat`), so that `ram_eval` and `ram_exact_eval` decide whether written
+values fit a word without named `Fits` lemmas while keeping cost independent of context length.
 
 ## Main definitions
 
@@ -467,18 +467,15 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
     let cur ← natExps.get
     if cur.size < maxPowExps && !cur.contains k then
       natExps.modify (·.push k)
-  let pushFits (prf w : Expr) : MetaM (Option Expr) := do
+  let pushFits (prf w : Expr) : MetaM Unit := do
     try
       let ty ← unfoldFits (← inferType prf)
-      let h ← mkExpectedTypeHint prf ty
-      pushFact pool h (some ty)
+      pushFact pool (← mkExpectedTypeHint prf ty) (some ty)
       pushExp w
-      return some h
-    catch _ => return none
+    catch _ => pure ()
   if env.contains wellFormedFrontierFitsName then
     for (hb, w, sb) in wellFormed do
-      if let some h ← pushFits (mkApp3 (mkConst wellFormedFrontierFitsName) w sb hb) w then
-        linProofs := linProofs.push h
+      pushFits (mkApp3 (mkConst wellFormedFrontierFitsName) w sb hb) w
   let rec visit (inTarget : Bool) (t : Expr) (visited : IO.Ref (Std.HashSet Expr)) :
       MetaM Unit := do
     if t.hasLooseBVars then return
@@ -553,11 +550,11 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
       | Cslib.WordRAM.Data.regs _ x i =>
         for (hb, w, xb) in bounded do
           if x == xb then
-            try discard <| pushFits (mkApp (← mkAppM ``And.left #[hb]) i) w catch _ => pure ()
+            try pushFits (mkApp (← mkAppM ``And.left #[hb]) i) w catch _ => pure ()
       | Cslib.WordRAM.Data.mem _ x a =>
         for (hb, w, xb) in bounded do
           if x == xb then
-            try discard <| pushFits (mkApp (← mkAppM ``And.right #[hb]) a) w catch _ => pure ()
+            try pushFits (mkApp (← mkAppM ``And.right #[hb]) a) w catch _ => pure ()
       | _ => pure ()
     unless wellFormed.isEmpty do
       let memRead? :=
@@ -568,7 +565,7 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
       if let some (s, a) := memRead? then
         if env.contains wellFormedMemFitsName then
           for (hb, w, sb) in wellFormed do
-            if s == sb then discard <| pushFits (mkApp4 (mkConst wellFormedMemFitsName) w s hb a) w
+            if s == sb then pushFits (mkApp4 (mkConst wellFormedMemFitsName) w s hb a) w
   let visited ← IO.mkRef ({} : Std.HashSet Expr)
   visit true target visited
   for r in roots.extract 1 roots.size do

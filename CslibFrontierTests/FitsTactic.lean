@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Tactic.Fits
 public import CslibFrontier.Computability.WordRAM.ExactNotation
-public import CslibFrontier.Computability.WordRAM.Resizable.Basic
 public import CslibFrontier.Computability.GenericRAM.Signed
 public import CslibFrontier.DataStructure.Memory.Spec
 

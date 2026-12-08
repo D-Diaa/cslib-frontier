@@ -294,7 +294,7 @@ private def searchBody : Code .standard 14 := ram[
 private theorem exec_searchBody {w : ℕ} (y : Data 14) (v : ℕ)
     (hone : y.regs rOne = 1) (hzero : y.regs rZero = 0)
     (ha : Fits w (y.regs rBase + y.regs rK)) (hk : Fits w (y.regs rK + 1))
-    (hv : y.mem (y.regs rBase + y.regs rK) = v) (hvf : Fits w v) (_h1 : Fits w 1) :
+    (hv : y.mem (y.regs rBase + y.regs rK) = v) (hvf : Fits w v) :
     ∃ z, ExecWithin w searchBody y z 12 ∧ z.mem = y.mem ∧
       (∀ i : Fin 14, i.val < 6 → z.regs i = y.regs i) ∧
       z.regs rK = y.regs rK + 1 ∧
@@ -516,7 +516,7 @@ private def checkBody : Code .standard 14 := ram[
 private theorem exec_checkBody {w : ℕ} (y : Data 14) (v : ℕ)
     (hone : y.regs rOne = 1) (hzero : y.regs rZero = 0)
     (ha : Fits w (y.regs rBase + y.regs rK)) (hk : Fits w (y.regs rK + 1))
-    (hv : y.mem (y.regs rBase + y.regs rK) = v) (hvf : Fits w v) (_h1 : Fits w 1) :
+    (hv : y.mem (y.regs rBase + y.regs rK) = v) (hvf : Fits w v) :
     ∃ z, ExecWithin w checkBody y z 12 ∧ z.mem = y.mem ∧
       (∀ i : Fin 14, i.val < 6 → z.regs i = y.regs i) ∧
       z.regs rK = y.regs rK + 1 ∧
@@ -551,7 +551,7 @@ private theorem exec_check {w b : ℕ} (W : List ℕ) (y : Data 14)
     (by wram_simp; exact Nat.zero_le _) ⟨by wram_simp, by wram_simp; simp⟩ ?_ ?_
   · intro k hlt v m hk ⟨hzm, hok⟩
     wram_call (exec_checkBody _ (W.getD k 0) ..)
-      [hone, hzero, hbase, hk, hmfit, hzm, hmem _ hlt, hWfit _ (List.getD_mem 0 hlt), h1]
+      [hone, hzero, hbase, hk, hmfit, hzm, hmem _ hlt, hWfit _ (List.getD_mem 0 hlt)]
       with z' ⟨hm', -, hk', hok'⟩
     refine ⟨le_rfl, by wram_simp [hk', hk], hm'.trans hzm, ?_⟩
     wram_simp [hok', hok, take_succ_eq hlt, List.all_append, ← hn]

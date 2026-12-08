@@ -962,7 +962,7 @@ private theorem iterate_dtLiftOutStep_spec {w n v activeVerts outBase : ℕ}
   replace hmu := (hrest _ (by omega)).trans hmu; replace hmv := (hrest _ (by omega)).trans hmv
   replace hw := (hrest _ (by omega)).trans hw; replace hid := (hrest _ (by omega)).trans hid
   refine Memory.FramedTriple.safe_and (.wellFormed hwt ?_) fun hv =>
-    ⟨h16, by fits, hv⟩
+    ⟨h16, by fits [hwf.frontier_fits], hv⟩
   dsimp only [dtLiftOutStep, env]
   framed_walk
   · exact hwt.mem_fits _
