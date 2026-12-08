@@ -45,8 +45,7 @@ subexpressions actually appearing in the goal and arithmetic context, then runs 
   bridging `(2 : ℤ) ^ k` to `((2 ^ k : ℕ) : ℤ)` via `Int.natCast_pow`;
 * `i.val < n` (`Fin.isLt`) for `Fin.val` reads, and `b.toNat ≤ 1` (`Bool.toNat_le`);
 * `x.regs i < 2 ^ w` and `x.mem a < 2 ^ w` for concrete reads of data with `Data.Bounded w x`,
-  `x.frontier < 2 ^ w` for `RData.Bounded w x`, and `s.frontier < 2 ^ w` / `s.mem a < 2 ^ w`
-  for `Memory.WellFormed w s` hypotheses in context.
+  and `s.frontier < 2 ^ w` / `s.mem a < 2 ^ w` for `Memory.WellFormed w s` hypotheses in context.
 
 When multiplication or small powers (`^ 2`..`^ 4`) appear and Stage 2 still cannot close the bound,
 a third stage injects `ℕ` product-monotonicity facts (`Nat.le_mul_self`, positive-factor projections
@@ -89,17 +88,14 @@ open Cslib.Tactic.WramOmega (isPowerOfTwo proveOmega?)
 /-- Name of `Cslib.GenericRAM.Signed.Fits`, checked without importing `GenericRAM.Signed`. -/
 private def signedFitsName : Name := `Cslib.GenericRAM.Signed.Fits
 
-/-- Names for `Memory.WellFormed` and `RData.Bounded` hooks, checked without importing
-`DataStructure.Memory` or `WordRAM.Resizable`. -/
+/-- Names for `Memory.WellFormed` and `Memory.State.mem` (field `0` of `Memory.State`),
+checked without importing `DataStructure.Memory`. -/
 private def wellFormedName : Name := `Cslib.DataStructure.Memory.WellFormed
 private def wellFormedFrontierFitsName : Name :=
   `Cslib.DataStructure.Memory.WellFormed.frontier_fits
 private def wellFormedMemFitsName : Name := `Cslib.DataStructure.Memory.WellFormed.mem_fits
 private def memStateName : Name := `Cslib.DataStructure.Memory.State
 private def memStateMemName : Name := `Cslib.DataStructure.Memory.State.mem
-private def rdataBoundedName : Name := `Cslib.WordRAM.Resizable.RData.Bounded
-private def rdataBoundedFrontierFitsName : Name :=
-  `Cslib.WordRAM.Resizable.RData.Bounded.frontier_fits
 
 /-- Whether `e` is a power of two `(2 : ℤ) ^ k` on integers. -/
 private def isIntPowerOfTwo (e : Expr) : Bool :=
@@ -433,7 +429,6 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
   let mut linProofs : Array Expr := #[]
   let mut expProofs : Array Expr := #[]
   let mut wellFormed : Array (Expr × Expr × Expr) := #[]
-  let mut frontierHyps : Array (Expr × Expr) := #[]
   let env ← getEnv
   for h in baseHyps do
     roots := roots.push h.type
@@ -453,16 +448,7 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
     let ty ← instantiateMVars d.type
     let tyClean := ty.cleanupAnnotations
     if tyClean.isAppOfArity wellFormedName 2 then
-      let (w, s) := (tyClean.getArg! 0, tyClean.getArg! 1)
-      wellFormed := wellFormed.push (d.toExpr, w, s)
-      if env.contains wellFormedFrontierFitsName then
-        frontierHyps := frontierHyps.push
-          (mkApp3 (mkConst wellFormedFrontierFitsName) w s d.toExpr, w)
-    else if tyClean.isAppOfArity rdataBoundedName 3 &&
-        env.contains rdataBoundedFrontierFitsName then
-      let w := tyClean.getArg! 1
-      frontierHyps := frontierHyps.push (mkApp4 (mkConst rdataBoundedFrontierFitsName)
-        (tyClean.getArg! 0) w (tyClean.getArg! 2) d.toExpr, w)
+      wellFormed := wellFormed.push (d.toExpr, tyClean.getArg! 0, tyClean.getArg! 1)
     if let some v := d.value? then
       let v ← instantiateMVars v
       if (target.find? (· == d.toExpr)).isSome && exprSmall v 128 then
@@ -489,9 +475,10 @@ private def dominanceFacts (baseHyps : Array Hypothesis) (target : Expr) :
       pushExp w
       return some h
     catch _ => return none
-  for (prf, w) in frontierHyps do
-    if let some h ← pushFits prf w then
-      linProofs := linProofs.push h
+  if env.contains wellFormedFrontierFitsName then
+    for (hb, w, sb) in wellFormed do
+      if let some h ← pushFits (mkApp3 (mkConst wellFormedFrontierFitsName) w sb hb) w then
+        linProofs := linProofs.push h
   let rec visit (inTarget : Bool) (t : Expr) (visited : IO.Ref (Std.HashSet Expr)) :
       MetaM Unit := do
     if t.hasLooseBVars then return
@@ -1077,12 +1064,12 @@ When the direct linear attempt cannot close the bound, `fits` injects bounded do
 subexpressions present in the goal and arithmetic context (`Nat.div_le_self`, `Nat.mod_le`,
 `Nat.mod_lt`, `Nat.and_le_left`/`right`, `Nat.shiftRight_le`, `Nat.one_shiftLeft`, bottom-up
 `^^^`/`|||`/`<<<`/`*` bounds including `a <<< s + 2 ^ s ≤ 2 ^ w`, `Nat.lt_two_pow_self`,
-power-of-two monotonicity, `Bool.toNat_le`, `Fin.isLt`, `Data.Bounded` reads, `Memory.WellFormed`
-frontier/read bounds, and `RData.Bounded` frontier bounds), then retries `omega`. When
-multiplication or small powers (`^ 2`..`^ 4`) appear and Stage 2 still cannot close the bound, a
-third stage adds `ℕ` product-monotonicity facts (`Nat.le_mul_self`, positive-factor projections,
-and pairwise factor-list bounds with strict-stride tightening), retries `omega`, and finally tries
-a heartbeat-bounded `grind only` on the cleaned arithmetic context.
+power-of-two monotonicity, `Bool.toNat_le`, `Fin.isLt`, `Data.Bounded` reads, and
+`Memory.WellFormed` frontier/read bounds), then retries `omega`. When multiplication or small powers
+(`^ 2`..`^ 4`) appear and Stage 2 still cannot close the bound, a third stage adds `ℕ`
+product-monotonicity facts (`Nat.le_mul_self`, positive-factor projections, and pairwise
+factor-list bounds with strict-stride tightening), retries `omega`, and finally tries a
+heartbeat-bounded `grind only` on the cleaned arithmetic context.
 
 * `fits [h₁, h₂]` also uses the statements of the terms `h₁` and `h₂`, unfolded likewise, for
   facts `omega` cannot derive, such as bounds on products.

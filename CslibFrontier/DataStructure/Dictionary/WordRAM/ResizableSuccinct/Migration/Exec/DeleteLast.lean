@@ -125,6 +125,7 @@ private theorem deleteLastReadCode_exec {U V w N n_init base : ℕ}
   have hfr_eq : x.frontier = base + off + iw := by
     simp [hfr, compactedEpochWords, off, iw, Nat.add_assoc]
   have h225 : 225 ≤ off := le_offCompItems_225 U w N
+  have hfit_fr : Fits w x.frontier := hx.frontier_fits
   obtain ⟨x₂, hcont_op, hx₂b, hx₂m, hx₂f, hx₂_hp, hx₂_cp, hf₂⟩ :=
     loadOldParams_exec hx le_rfl hbase hsplit.params_stored (by rw [hfr_eq]; omega)
   obtain ⟨hex_c1, hx₂ab⟩ := RDemonicExec.const_bdd mCnt 1 hx₂b hx₂f.le (by fits)
@@ -145,7 +146,7 @@ private theorem deleteLastReadCode_exec {U V w N n_init base : ℕ}
       exact congrArg (base + ·) (cpOffItems_mk U V w N)) (by fits)
   set x₅ := x₄.set mItemBase (base + off)
   obtain ⟨hex_fr, hx₆b⟩ := RDemonicExec.add_bdd mFr mItemBase mIwOld x.frontier hx₅b
-    (hx₄f.trans hx₂f).le (by simp [x₅, RData.set, hx₄_iw, hfr_eq, iw]) hx.frontier_fits
+    (hx₄f.trans hx₂f).le (by simp [x₅, RData.set, hx₄_iw, hfr_eq, iw]) hfit_fr
   set x₆ := x₅.set mFr x.frontier
   obtain ⟨hex_z, hx₇b⟩ := RDemonicExec.const_bdd mZero 0 hx₆b (hx₄f.trans hx₂f).le (fits_zero w)
   set x₇ := x₆.set mZero 0
@@ -168,8 +169,7 @@ private theorem deleteLastReadCode_exec {U V w N n_init base : ℕ}
   obtain ⟨hu₀_lt, _, _⟩ := hrec_val 0 zero_lt_one
   obtain ⟨hpre_ro, hvp_ro, hc_ro, hres_ro, hfr_ro, hout_ro⟩ :=
     readOldItemKeyValGenProg_spec (s₀ := ⟨x.mem, x.frontier⟩) hw h1N hNU hsplit.root_hdr.fits_U hV
-      le_rfl (by change base + off + iw ≤ x.frontier; rw [hfr_eq])
-      (by change Fits w (base + off); fits) hsplit.hash_rep
+      le_rfl (by change base + off + iw ≤ x.frontier; rw [hfr_eq]) (by fits) hsplit.hash_rep
       hslot hcpl.tailDenseInv htot zero_lt_one hu₀_lt
   obtain ⟨y, hex_ro, hyb, hyf_eq, hy_fr_reg, hym_ro, -, hout_reg_ro, hf_ro⟩ :=
     execWitness_mig wReadOldKV factor_wReadOldKV_le srcReadOldKV ![158, 159]
@@ -217,6 +217,7 @@ private theorem deleteLastHitTailCode_exec {U V w N n_init base : ℕ} {x y : RD
   have hfr_eq : x.frontier = base + off + iw := by
     simp [hfr, compactedEpochWords, off, iw, Nat.add_assoc]
   have h225 : 225 ≤ off := le_offCompItems_225 U w N
+  have hfit_fr : Fits w x.frontier := hyf ▸ hyb.frontier_fits
   obtain ⟨hex_z0, hy₁b⟩ := RDemonicExec.const_bdd mZero 0 hyb hyf.le (fits_zero w)
   set y₁ := y.set mZero 0
   obtain ⟨hex_st5, hy₂b⟩ := storeAtOffCode_exec (rAddr := mBase) (rSrc := mZero) (rTmp := mCur)

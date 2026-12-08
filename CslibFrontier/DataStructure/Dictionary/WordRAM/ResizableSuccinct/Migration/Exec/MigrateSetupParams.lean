@@ -114,6 +114,7 @@ private theorem migrateLoadOldCode_exec {U V w N_old n n_init base L_peak : ℕ}
       offCompItems U w N_old + compactedItemWords U V w N_old n := by
     unfold compactedEpochWords; rw [ite_eq_right (by omega)]
   have h225_old : 225 ≤ offCompItems U w N_old := le_offCompItems_225 U w N_old
+  have hfit_fr : Fits w x.frontier := hx.frontier_fits
   obtain ⟨hex_ldn, hx₁b⟩ := loadAtOffCode_exec (off := 6) (rAddr := mBase) (rDst := mCnt)
     (rTmp := mCur) hx hL (mReg_ne (by decide)) hbase (by fits) (by rw [hfr, hce_old]; omega)
   set x₁ := (x.set mCur (base + 6)).set mCnt (x.mem (base + 6))
@@ -127,17 +128,19 @@ private theorem migrateLoadOldCode_exec {U V w N_old n n_init base L_peak : ℕ}
   set x₄ := x₃.set mFr 0
   have hf₄ : MigFrame _ x₃ x₄ := MigFrame.of_set
   obtain ⟨x₅, hex_iw, hx₅b, hx₅m, hx₅f, -, hx₅_iw, hf₅⟩ :=
-    exec_wOldItemWords hx₄b (hx₃f.le.trans hL) (by simp [x₄, RData.set]) hw hNU_old hU hV (by fits)
+    exec_wOldItemWords hx₄b (hx₃f.le.trans hL) (by simp [x₄, RData.set]) hw hNU_old hU hV
+      (hfit_fr.of_le (by rw [hfr, hce_old]; omega))
       (fun i => (hf₄.oldCp rfl i).trans (hx₃_cp i)) ((hf₄ _ rfl).trans ((hf₃ _ rfl).trans hx₁_cnt))
   have hf_3_5 := hf₄.trans hf₅
   have hx₅_base : x₅.regs mBase = base := (((hf₁.trans hf₃).trans hf_3_5) _ rfl).trans hbase
   let idx34 : Fin 36 := ⟨34, by decide⟩
   obtain ⟨hex_nm, hx₆b⟩ := RDemonicExec.add_bdd mNewMeta mBase (mOldCp idx34)
     (base + offCompItems U w N_old) hx₅b ((hx₅f.trans hx₃f).le.trans hL)
-    (by rw [hx₅_base, (hf_3_5.oldCp rfl idx34).trans (hx₃_cp idx34)]; rfl) (by fits)
+    (by rw [hx₅_base, (hf_3_5.oldCp rfl idx34).trans (hx₃_cp idx34)]; rfl)
+    (hfit_fr.of_le (by rw [hfr, hce_old]; omega))
   set x₆ := x₅.set mNewMeta (base + offCompItems U w N_old)
   obtain ⟨hex_fr, hx₇b⟩ := RDemonicExec.add_bdd mFr mNewMeta mIwOld x.frontier hx₆b
-    ((hx₅f.trans hx₃f).le.trans hL) (by simp [x₆, RData.set, hx₅_iw, hfr, hce_old]; omega) (by fits)
+    ((hx₅f.trans hx₃f).le.trans hL) (by simp [x₆, RData.set, hx₅_iw, hfr, hce_old]; omega) hfit_fr
   set x₇ := x₆.set mFr x.frontier
   have hf_3_7 : MigFrame _ x₃ x₇ := hf_3_5.set_right.set_right
   have hx₅m_eq : x₅.mem = x.mem := hx₅m.trans hx₃m
