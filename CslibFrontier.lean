@@ -11570,6 +11570,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.CopyStage
 public import CslibFrontier.GameTheory.Strategic.Stability
 public import CslibFrontier.Foundations.LinearAlgebra.ImageSparsification
 public import CslibFrontier.Foundations.BooleanAnalysis.HammingFourier
+public import CslibFrontier.Computability.Complexity.Classes.TFNP.PropositionQ
 public import CslibFrontier.Foundations.Data.Nat.ChooseLog
 public import CslibFrontier.Computability.Complexity.Problems.GeneralIntegerProgramming
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RowStep
