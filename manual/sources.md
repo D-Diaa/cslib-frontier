@@ -9809,6 +9809,14 @@ Michael Sipser and Daniel A. Spielman.
 Section VI (Lemma 15, pp. 1715-1716) provides the local-to-global distance formula.
 The formalization marks two-code, asymmetric, arbitrary-alphabet, and finite-ring extensions as original adaptations.
 
+<a id="ajtai1999"></a>
+## ajtai1999
+
+Miklós Ajtai.
+"A Non-linear Time Lower Bound for Boolean Branching Programs."
+*Proceedings of the 40th Annual Symposium on Foundations of Computer Science (FOCS '99)*, 60–70, IEEE Computer Society, 1999 (bibliography key `Ajtai1999`; journal version in *Theory of Computing* 1, Article 8, 149–176, 2005). https://doi.org/10.1109/SFFCS.1999.814578 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or section locators are claimed.
+Cited in [TimeSpace.lean](../CslibFrontier/Computability/BranchingProgram/TimeSpace.lean) for unconditional time–space lower bounds for general deterministic branching programs.
+
 <a id="atseriasdalmau2008"></a>
 ## atseriasdalmau2008
 
@@ -9816,6 +9824,23 @@ Albert Atserias and Víctor Dalmau.
 "A Combinatorial Characterization of Resolution Width."
 *Journal of Computer and System Sciences* 74(3):323–334, 2008 (bibliography key `AtseriasDalmau2008`). https://doi.org/10.1016/j.jcss.2007.06.025 ; UPC submitted preprint https://www.cs.upc.edu/~atserias/papers/width/submitted.pdf (SHA-256 `67608688`, inspected 2026-12-07 UTC: §3 Definition 2 and Lemmas 2–3 and Theorem 2 pp. 5–6, §5 Lemma 6 pp. 7–8).
 Cited in [ExactWidth.lean](../CslibFrontier/Logics/Propositional/Resolution/ExactWidth.lean) for the strategy-to-width implication (§3 Definition 2 and Lemma 3) and the `EPHP` pebble-game lower bound (§5 Lemma 6, with complemented extension bits relative to Lean's encoding).
+
+<a id="beamesakssunvee2003"></a>
+## beamesakssunvee2003
+
+Paul Beame, Michael E. Saks, Xiaodong Sun and Erik Vee.
+"Time-Space Trade-Off Lower Bounds for Randomized Computation of Decision Problems."
+*Journal of the ACM* 50(2), 154–195, 2003 (bibliography key `BeameSaksSunVee2003`). https://doi.org/10.1145/636865.636867 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or section locators are claimed.
+Cited in [TimeSpace.lean](../CslibFrontier/Computability/BranchingProgram/TimeSpace.lean) for the epoch-trace and balanced-rectangle time–space tradeoff framework for general deterministic branching programs.
+
+<a id="blumshubsmale1989"></a>
+## blumshubsmale1989
+
+Lenore Blum, Michael Shub and Steve Smale.
+"On a Theory of Computation and Complexity over the Real Numbers: NP-Completeness, Recursive Functions and Universal Machines."
+*Bulletin of the American Mathematical Society* 21(1), 1–46, 1989 (bibliography key `BlumShubSmale1989`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or section locators are claimed.
+Cited in [AlgTree.lean](../CslibFrontier/Computability/BSS/AlgTree.lean) and [OrderedTree.lean](../CslibFrontier/Computability/BSS/OrderedTree.lean) for the BSS machine model over rings and ordered fields.
 
 <a id="bonetgalesi2001"></a>
 ## bonetgalesi2001
@@ -9850,6 +9875,14 @@ In Jörg Flum, Erich Grädel and Thomas Wilke, eds., *Logic and Automata: Histor
 Bibliographic metadata checked via catalogue records on 2026-12-07 UTC; the full chapter PDF was not inspected locally, so citations remain paper-level without internal section or theorem locators.
 Cited in [Schutzenberger.lean](../CslibFrontier/Logics/SecondOrder/WordMSO/Schutzenberger.lean) for the equivalence `FO[<] = star-free = aperiodic` and local divisors.
 
+<a id="forbeskelley2018"></a>
+## forbeskelley2018
+
+Michael A. Forbes and Zander Kelley.
+"Pseudorandom Generators for Read-Once Branching Programs, in Any Order."
+*2018 IEEE 59th Annual Symposium on Foundations of Computer Science (FOCS)*, 946–955, IEEE, 2018 (bibliography key `ForbesKelley2018`). https://doi.org/10.1109/focs.2018.00093 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or section locators are claimed.
+Cited in [ForbesKelleyPRG.lean](../CslibFrontier/Computability/BranchingProgram/ForbesKelleyPRG.lean) for the pseudorandom generator fooling unordered read-once branching programs.
+
 <a id="kufleitner2014"></a>
 ## kufleitner2014
 
@@ -9857,6 +9890,24 @@ Manfred Kufleitner.
 "Star-Free Languages and Local Divisors."
 *Descriptional Complexity of Formal Systems (DCFS 2014)*, Lecture Notes in Computer Science 8614, 23–28, Springer, 2014 (bibliography key `Kufleitner2014`). https://doi.org/10.1007/978-3-319-09704-6_3 ; preprint arXiv:1408.2842 (SHA-256 `3141ccb1`, inspected 2026-12-07 UTC: §2 Lemmas 1–3 pp. 2–3, §3 Proposition 1 pp. 3–4, Lemma 4 p. 5, Theorem 1 (Schützenberger) p. 5, decidability remark p. 6).
 Cited in [Schutzenberger.lean](../CslibFrontier/Logics/SecondOrder/WordMSO/Schutzenberger.lean) for the local-divisor proof that finite aperiodic monoids recognize only star-free languages.
+
+<a id="meer2000"></a>
+## meer2000
+
+Klaus Meer.
+"Counting Problems over the Reals."
+*Theoretical Computer Science* 242(1–2), 89–107, 2000 (bibliography key `Meer2000`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or section locators are claimed.
+Cited in [AlgTree.lean](../CslibFrontier/Computability/BSS/AlgTree.lean) and [OrderedTree.lean](../CslibFrontier/Computability/BSS/OrderedTree.lean) for BSS counting classes and permanent/Hamiltonian-cycle counting over fields.
+
+<a id="reingoldsteinkevadhan2013"></a>
+## reingoldsteinkevadhan2013
+
+Omer Reingold, Thomas Steinke and Salil Vadhan.
+"Pseudorandomness for Regular Branching Programs via Fourier Analysis."
+*Approximation, Randomization, and Combinatorial Optimization.
+Algorithms and Techniques (APPROX/RANDOM 2013)*, LNCS 8096, 655–670, Springer, 2013 (bibliography key `ReingoldSteinkeVadhan2013`). https://doi.org/10.1007/978-3-642-40328-6_45 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or section locators are claimed.
+Cited in [FourierGrowth.lean](../CslibFrontier/Computability/BranchingProgram/FourierGrowth.lean) for Fourier level-`1` and higher-level growth bounds on regular read-once branching programs.
 
 <a id="schutzenberger1965"></a>
 ## schutzenberger1965
