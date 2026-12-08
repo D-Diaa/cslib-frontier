@@ -161,12 +161,12 @@ theorem computableInPolyTime_reduceIntTable :
 
 theorem computableInPolyTime_recoverPermanent :
     ComputableInPolyTime recoverPermanent (encProd encIntTable encNat) encIntBin := by
-  have hres : ComputableInPolyTime (fun p : List (List ℤ) × ℕ => p.2 % permanentModulus p.1)
-      (encProd encIntTable encNat) encNat := by polytime
-  have _ := intBin_natCast.comp hres
-  have _ := intBin_sub.comp ((intBin_natCast.comp hres).prod
-    (intBin_natCast.comp (computableInPolyTime_permanentModulus.comp (fst _ _))))
-  polytime [recoverPermanent]
+  have hQ := computableInPolyTime_permanentModulus.comp (fst encIntTable encNat)
+  have hresidue := binary_mod' (snd encIntTable encNat) hQ
+  unfold recoverPermanent
+  exact ite_decide (binary_lt' (binary_mul' (const 2) hresidue) hQ)
+    (intBin_natCast.comp hresidue)
+    (intBin_sub.comp ((intBin_natCast.comp hresidue).prod (intBin_natCast.comp hQ)))
 
 /-- The permanent of a table of natural numbers. -/
 def NatPermanent (A : List (List ℕ)) : ℕ :=

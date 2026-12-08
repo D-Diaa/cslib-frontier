@@ -91,10 +91,11 @@ theorem computableInPolyTime_occurrences :
   rw [qubits_eq_proj]
   polytime
 
+attribute [local fun_prop] computableInPolyTime_occurrences
+
 theorem computableInPolyTime_base {i : α → ℕ} (hi : ComputableInPolyTime i inp encUnary) :
-    ComputableInPolyTime (fun a => base (gs a) (i a)) inp encUnary :=
-  (length_list _).comp (computableInPolyTime_occurrences (by polytime :
-    ComputableInPolyTime (fun a => (gs a).take (i a)) inp (encList encGateCode)))
+    ComputableInPolyTime (fun a => base (gs a) (i a)) inp encUnary := by
+  polytime [base]
 
 end Data
 

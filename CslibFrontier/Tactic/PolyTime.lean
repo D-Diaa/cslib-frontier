@@ -98,13 +98,9 @@ attribute [program_certificate hlist]
   ComputableInPolyTime.bitsFoldlWithInput
 attribute [program_certificate] ComputableInPolyTime.bitsStrictMajorityWithInput
 
--- Conjunction, binary multiplication, and equality combinators allow Aesop to decompose compound
--- expressions when a subterm requires loops, conditionals, unary-to-binary coercion, or local
--- certificates.
-attribute [program_certificate]
-  ComputableInPolyTime.bool_and'
-  ComputableInPolyTime.binary_mul'
-attribute [program_certificate hleft] ComputableInPolyTime.decide_eq'
+-- Binary combinators (`&&`, binary `*`, `decide (_ = _)`) are decomposed only by the low-priority
+-- `polytimeCombinator` fallback below so `fun_prop` and named certificates stay primary and the
+-- `@[fun_prop]` scopes of `PolyTime.Captured` and `PolyTime.Nat.Binary` are preserved.
 
 -- Option eliminators, defaults, and maps hide the payload encoding in their result. Resolve the
 -- option subterm first so Aesop can handle conditionals, loops, or nested eliminators inside their
@@ -163,6 +159,75 @@ theorem Internal.plain_unary_to_binary {γ : Type} {encIn : γ ↪ List Bool} {f
     ComputableInPolyTime f encIn encNat :=
   ComputableInPolyTime.unary_to_binary.comp hf
 
+open Lean Meta in
+/-- Whether `encOut` is concretely the encoding constant `expected` (or a reducible constant alias
+of it), without assigning encoding metavariables. -/
+private meta def isConcreteEncoding (encOut : Expr) (expected : Name) : MetaM Bool := do
+  let encOut := (← instantiateMVars encOut).consumeMData
+  if encOut.isConstOf expected then
+    return true
+  if encOut.isConst && !encOut.isConstOf ``encNat && !encOut.isConstOf ``encUnary &&
+      !encOut.isConstOf ``encBool && !encOut.isConstOf ``encBits then
+    return (← whnfR encOut).isConstOf expected
+  return false
+
+open Lean Meta Elab Tactic in
+/-- Low-priority fallback decomposing binary `*` and `decide (_ = _)` only after `fun_prop`
+(`90%`), `PPT`/`fstWithEncoding` (`80%`), and `pi_apply'` (`75%`) cannot close the compound
+expression directly, without altering global `@[fun_prop]` tables or intercepting unrelated
+`decide` predicates. -/
+@[aesop unsafe 70% tactic (rule_sets := [PolyTime])
+  (index := [target ComputableInPolyTime _ _ _])]
+private meta def polytimeCombinator : TacticM Unit := withMainContext <|
+    Term.withoutErrToSorry <| withoutRecover do
+  let goal ← getMainGoal
+  let target := (← instantiateMVars (← goal.getType)).consumeMData
+  unless target.isAppOfArity ``ComputableInPolyTime 5 do
+    throwError "expected a polynomial-time goal"
+  let encOut := target.getAppArgs[4]!
+  let program ← Core.betaReduce (← etaExpand target.getAppArgs[2]!)
+  let rule? ← lambdaTelescope program fun _ body => do
+    let body := body.consumeMData
+    if body.isAppOfArity ``HMul.hMul 6 then
+      if ← isConcreteEncoding encOut ``encNat then
+        return some (``ComputableInPolyTime.binary_mul', false)
+    else if body.isAppOfArity ``Decidable.decide 2 &&
+        (body.getAppArgs[0]!).consumeMData.isAppOfArity ``Eq 3 then
+      return some (``ComputableInPolyTime.decide_eq', true)
+    return none
+  let some (rule, eagerLeft) := rule? | throwError "not a supported binary combinator"
+  liftMetaTactic fun g => g.applyConst rule
+  if eagerLeft then
+    Cslib.Tactic.solveTagged `hleft
+  if ← Aesop.hasSorry (mkMVar goal) then
+    throwError "combinator decomposition admitted a premise"
+
+open Lean Meta Elab Tactic in
+/-- Fallback splitting a `&&` conjunction spine via `bool_and'` in one step, strictly below
+`polytimeSimpFallback` (`10%`) so `let`/`!=` normalization and `fun_prop` run once at the root
+before decomposing conjunctions that contain loops, conditionals, or `binary_mod'`. -/
+@[aesop unsafe 9% tactic (rule_sets := [PolyTime])
+  (index := [target ComputableInPolyTime _ _ _])]
+private meta def polytimeBoolAnd : TacticM Unit := withMainContext <|
+    Term.withoutErrToSorry <| withoutRecover do
+  let isBoolAnd (g : MVarId) : MetaM Bool := g.withContext do
+    let target := (← instantiateMVars (← g.getType)).consumeMData
+    unless target.isAppOfArity ``ComputableInPolyTime 5 do return false
+    let program ← Core.betaReduce (← etaExpand target.getAppArgs[2]!)
+    lambdaTelescope program fun _ body => pure (body.consumeMData.isAppOfArity ``Bool.and 2)
+  let root ← getMainGoal
+  unless ← isBoolAnd root do throwError "expected a Boolean conjunction"
+  let mut queue : List MVarId := [root]
+  let mut leaves : List MVarId := []
+  while let g :: rest := queue do
+    queue := rest
+    if ← isBoolAnd g then
+      let subgoals ← g.applyConst ``ComputableInPolyTime.bool_and'
+      queue := subgoals ++ queue
+    else
+      leaves := g :: leaves
+  replaceMainGoal leaves.reverse
+
 open Lean Meta Elab Tactic in
 /-- Fall back from concrete binary `encNat` output to `encUnary` through `unary_to_binary`, never
 guessing `encNat` on an unassigned encoding metavariable. -/
@@ -172,16 +237,8 @@ private meta def polytimeUnaryToBinary : TacticM Unit := withMainContext do
   let target := (← instantiateMVars (← getMainTarget)).consumeMData
   unless target.isAppOfArity ``ComputableInPolyTime 5 do
     throwError "expected a polynomial-time goal"
-  let encOut := (← instantiateMVars target.getAppArgs[4]!).consumeMData
-  let isBinaryNat ←
-    if encOut.isConstOf ``encNat then
-      pure true
-    else if encOut.isConst && !encOut.isConstOf ``encUnary && !encOut.isConstOf ``encBool &&
-        !encOut.isConstOf ``encBits then
-      pure ((← whnfR encOut).isConstOf ``encNat)
-    else
-      pure false
-  unless isBinaryNat do throwError "expected a binary natural output encoding"
+  unless ← isConcreteEncoding target.getAppArgs[4]! ``encNat do
+    throwError "expected a binary natural output encoding"
   liftMetaTactic fun goal => goal.applyConst ``Internal.plain_unary_to_binary
 
 open Lean Meta in

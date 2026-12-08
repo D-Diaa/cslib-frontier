@@ -272,6 +272,9 @@ theorem computableInPolyTime_seedSearch {α : Type} {enc : α ↪ List Bool}
     (h₃ : ComputableInPolyTime r₃ enc encNat) :
     ComputableInPolyTime (fun x => (P x).seedSearch (r₁ x) (r₂ x) (r₃ x)) enc encNat := by
   unfold seedSearch next
+  have _ : ComputableInPolyTime (fun p : α × ℕ => decide (r₁ p.1 * (P p.1).w + p.2 < (P p.1).q))
+      (encProd enc encUnary) encBool :=
+    ComputableInPolyTime.binary_lt' (by polytime) (by polytime)
   refine ComputableInPolyTime.binary_add' (by polytime)
     (ComputableInPolyTime.unary_to_binary.comp
       (ComputableInPolyTime.findGreatest (by polytime) (by polytime)))

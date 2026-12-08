@@ -637,6 +637,42 @@ example (f : ℕ → ℕ) (hf : ComputableInPolyTime f encUnary encUnary) :
       (encList encUnary) (encList encNat) := by
   polytime
 
+-- Regression: importing `Tactic.PolyTime` without `Nat.Binary` or `Captured` preserves unary `*`
+-- dispatch in `fun_prop` and `polytime` (the `PCP/Encoded/Iteration` pattern), discharges binary
+-- `*` and `&&` with unary subterms via `polytimeCombinator`/`polytimeBoolAnd` without leaking
+-- `binary_mul'`/`bool_and'` into global `fun_prop`, and leaves non-equality `decide` predicates
+-- (such as membership) untouched.
+example (n m : ℕ → ℕ)
+    (hn : ComputableInPolyTime n encUnary encUnary)
+    (hm : ComputableInPolyTime m encUnary encUnary) :
+    ComputableInPolyTime (fun x => 2 * (n x * m x) + 1) encUnary encUnary := by
+  fun_prop
+
+example (n m : ℕ → ℕ)
+    (hn : ComputableInPolyTime n encUnary encUnary)
+    (hm : ComputableInPolyTime m encUnary encUnary) :
+    ComputableInPolyTime (fun x => 2 * (n x * m x) + 1) encUnary encUnary := by
+  polytime
+
+example (f g : ℕ → ℕ)
+    (hf : ComputableInPolyTime f encUnary encUnary)
+    (hg : ComputableInPolyTime g encUnary encNat) :
+    ComputableInPolyTime (fun a => (if a = 0 then f a else g a) * g a) encUnary encNat := by
+  fail_if_success fun_prop (config := { maxTransitionDepth := 0 })
+  polytime
+
+example (f g : ℕ → ℕ)
+    (hf : ComputableInPolyTime f encUnary encUnary)
+    (hg : ComputableInPolyTime g encUnary encNat) :
+    ComputableInPolyTime (fun a => decide (g a = f a) && decide (a = 0)) encUnary encBool := by
+  fail_if_success fun_prop (config := { maxTransitionDepth := 0 })
+  polytime
+
+example :
+    ComputableInPolyTime (fun p : (List (List ℕ) × ℕ) × List ℕ => decide (p.1.2 ∈ p.2))
+      (encProd (encProd (encList (encList encUnary)) encUnary) (encList encUnary)) encBool := by
+  polytime
+
 -- Negative tests: `polytimeUnaryToBinary` terminates cleanly on uncertified binary functions and
 -- does not speculatively bind an unassigned output encoding metavariable to `encNat`.
 example (_opaqueFn : ℕ → ℕ) : True := by
