@@ -661,9 +661,6 @@ theorem length_encSlotSelectState_run_valid_le {n m Q r C : ℕ} {edges : List (
   have hsch := length_encPartialSchedules_le h1 h2 hw1 hw2
   have helen := length_encNat_le_self edges.length
   have hnlen := length_encNat_le_self n; have hQlen := length_encNat_le_self Q
-  refine (length_encSlotSelectState_run_le n Q r C edges scheds slot hj).trans ?_
-  simp only [encStreamSlotIn, encScoreParams, length_encProd, encUnary_apply, List.length_replicate,
-    encBool_apply, List.length_singleton]
   have hcub : 2 * (2 * (n + m) * (2 * Q * (2 * (encNat r).length + 1) + 3) + 1) +
       8 * Q * (encNat r).length + 22 * (n + m) + 14 * Q + 18 * (encNat r).length + 34 ≤
       36 * (n + m + 1) * (Q + 1) * ((encNat r).length + 1) := by
@@ -681,7 +678,8 @@ theorem length_encSlotSelectState_run_valid_le {n m Q r C : ℕ} {edges : List (
       (4 * (edges.length * (6 * (encNat (n + m)).length + 3)) + 2 * edges.length) +
       (4 * (edges.length * (encNat (n + m)).length) + 14 * edges.length) by ring]
     exact Nat.le_add_right _ _
-  omega
+  refine (length_encSlotSelectState_run_le n Q r C edges scheds slot hj).trans ?_
+  enc_len [encStreamSlotIn, encScoreParams]
 
 /-- All-prefix live-state bit-length bound for the outer `(n + m)`-slot `IndexFold.run` loop across
 every visited slot prefix `s ≤ n + m`, in terms of input parameters and valid edges. -/
@@ -692,18 +690,13 @@ theorem length_encOuterState_run_valid_le {n m Q r C : ℕ} {edges : List (ℕ �
         (((n, m, Q), (r, C), edges), (List.replicate n none, List.replicate m none)))).length ≤
       24 * (n + m + 1) * (Q + 1) * ((encNat r).length + 1) +
         28 * edges.length * ((encNat (n + m)).length + 1) + 8 * (encNat C).length + 40 := by
-  let init := (List.replicate n (none : Option (List ℕ)),
-    List.replicate m (none : Option (List ℕ)))
-  have hp := run_greedySlotStepBody_params ((n, m, Q), (r, C), edges) init s
+  have hp := run_greedySlotStepBody_params ((n, m, Q), (r, C), edges)
+    (List.replicate n none, List.replicate m none) s
   obtain ⟨h1, h2, hw1, hw2⟩ := run_greedySlotStepBody_wf n m Q r C edges s
   have hsch := length_encPartialSchedules_le h1 h2 hw1 hw2
+  dsimp only [slotStateSchedules] at hsch
   have hed := length_encEdges_le_of_lt hedges
   have hslen := (length_encNat_le_self s).trans hs
-  rw [IndexFold.length_run]
-  simp only [encOuterAcc, length_encProd]
-  rw [hp]
-  simp only [encScheduleParams, length_encProd, encUnary_apply, List.length_replicate]
-  dsimp only [slotStateSchedules] at hsch
   have hcub : (2 * (n + m) * (2 * Q * (2 * (encNat r).length + 1) + 3) + 1) +
       10 * (n + m) + 4 * Q + 8 * (encNat r).length + 23 ≤
       24 * (n + m + 1) * (Q + 1) * ((encNat r).length + 1) := by
@@ -723,7 +716,8 @@ theorem length_encOuterState_run_valid_le {n m Q r C : ℕ} {edges : List (ℕ �
         (16 * (edges.length * (encNat (n + m)).length) + 22 * edges.length) := by ring
     rw [hring]
     exact Nat.le_add_right _ _
-  omega
+  rw [IndexFold.length_run]
+  enc_len [encOuterAcc, hp, encScheduleParams]
 
 private theorem scheduleParams_parts_le (p : ScheduleParams) :
     p.1.1 + p.1.2.1 ≤ (encScheduleParams p).length ∧
