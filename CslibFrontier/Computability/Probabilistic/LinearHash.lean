@@ -10,9 +10,7 @@ module
 public import CslibFrontier.Languages.Probabilistic.LinearHash
 public import CslibFrontier.Computability.Probabilistic.PPT
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Primitives
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.Dot
 import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Tactic.PPT
@@ -62,14 +60,8 @@ theorem isPPTOn_extract {α : Type} {encode : α ↪ List Bool}
     (hcount : ComputableInPolyTime count encode encUnary)
     (hinput : ComputableInPolyTime input encode encBits) :
     IsPPTOn encode encBits (fun a => extract (count a) (input a)) := by
-  have hwidth := ComputableInPolyTime.unary_mul.comp
-    (hcount.prod (ComputableInPolyTime.length_bits.comp hinput))
-  have hsample := ComputableInPolyTime.sampleList hwidth
-  have hc := hcount.comp (ComputableInPolyTime.fst encode encBits)
-  have hi := hinput.comp (ComputableInPolyTime.fst encode encBits)
-  have hs := ComputableInPolyTime.snd encode encBits
-  have hcallback := ComputableInPolyTime.bitsAppend hs
-    (computableInPolyTime_wordHash hc hs hi)
-  simpa only [extract, bind_pure_comp, Function.comp_def] using hsample.map_with hcallback
+  simpa only [extract, bind_pure_comp, Function.comp_def] using
+    (ComputableInPolyTime.sampleList (by polytime : ComputableInPolyTime
+      (fun a => count a * (input a).length) encode encUnary)).map_with (by polytime)
 
 end Cslib.BitString.LinearHash
