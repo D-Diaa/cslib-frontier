@@ -269,28 +269,29 @@ private theorem exists_unpopular_word {R n K : ℕ} (Good : Finset (Fin R → Bo
 
 open Classical in
 /-- One stage defeats a candidate `AM` verifier claiming to decide `(unaryLengthLanguage B)ᶜ` on
-`1ⁿ`. -/
-private theorem stage (cand : Candidate) (S : Set (List Bool)) (m : ℕ)
-    (hS : ∀ w ∈ S, w.length ≤ m) :
-    ∃ (m' : ℕ) (S' : Set (List Bool)), m < m' ∧ S ⊆ S' ∧ (∀ w ∈ S', w.length ≤ m') ∧
-      (∀ w ∈ S', w.length ≤ m → w ∈ S) ∧
-      ∃ n, ∀ B : Set (List Bool), (∀ w, w.length ≤ m' → (w ∈ B ↔ w ∈ S')) →
-        ¬(((¬∃ v ∈ B, v.length = n) →
+`1ⁿ`. The oracle keeps from block `n` the words of length `n`. -/
+private theorem stage (cand : Candidate) (b : ℕ → Set (List Bool)) (m : ℕ)
+    (hb : ∀ k, m < k → b k = ∅) :
+    ∃ (m' : ℕ) (b' : ℕ → Set (List Bool)), (∀ k, m' < k → b' k = ∅) ∧
+      (∀ k ≤ m, b' k = b k) ∧
+      ∀ c : ℕ → Set (List Bool), (∀ k ≤ m', c k = b' k) → ∃ n,
+        ¬(((¬∃ v ∈ {v : List Bool | v ∈ c v.length}, v.length = n) →
             2 * 2 ^ cand.coinPoly.eval n ≤
               3 * (univ.filter fun r : Fin (cand.coinPoly.eval n) → Bool =>
                 ∃ y : Fin (cand.replyPoly.eval n) → Bool,
-                  OracleComp.interpret (m := Id) (languageOracle B)
+                  OracleComp.interpret (m := Id) (languageOracle {v | v ∈ c v.length})
                     (cand.acceptProg n r y) = true).card) ∧
-          ((∃ v ∈ B, v.length = n) →
+          ((∃ v ∈ {v : List Bool | v ∈ c v.length}, v.length = n) →
             2 * 2 ^ cand.coinPoly.eval n ≤
               3 * (univ.filter fun r : Fin (cand.coinPoly.eval n) → Bool =>
                 ∀ y : Fin (cand.replyPoly.eval n) → Bool,
-                  OracleComp.interpret (m := Id) (languageOracle B)
+                  OracleComp.interpret (m := Id) (languageOracle {v | v ∈ c v.length})
                     (cand.acceptProg n r y) = false).card)) := by
   obtain ⟨N, hN⟩ := Filter.eventually_atTop.mp cand.eventually_four_mul_clock_lt
   set n := max N (m + 1)
   have hmn : m < n := lt_of_lt_of_le (Nat.lt_succ_self m) (le_max_right _ _)
   have hclock : 4 * cand.clock n < 2 ^ n := hN n (le_max_left _ _)
+  let S : Set (List Bool) := {v | v ∈ b v.length}
   let R := cand.coinPoly.eval n
   let Q := cand.replyPoly.eval n
   let Good : Finset (Fin R → Bool) := univ.filter fun r : Fin R → Bool =>
@@ -309,11 +310,15 @@ private theorem stage (cand : Candidate) (S : Set (List Bool)) (m : ℕ)
       hclock
     set w₀ := List.ofFn u₀
     set m' := n + ∑ r : Fin R → Bool, ((qList r).map List.length).sum
-    refine ⟨m', insert w₀ S, by omega, Set.subset_insert _ _,
-      fun v hv => hv.elim (fun h => by simp [h, w₀, m']) fun hv => (hS v hv).trans (by omega),
-      fun v hv hvm => hv.resolve_left fun h => absurd (h ▸ hvm) (by simp [w₀]; omega),
-      n, fun B hB ⟨_, hsound⟩ => ?_⟩
-    have hrej := hsound ⟨w₀, (hB w₀ (by simp [w₀, m'])).mpr (Set.mem_insert w₀ S), List.length_ofFn⟩
+    refine ⟨m', Function.update b n {w₀}, fun k hk => ?_,
+      fun k hk => Function.update_of_ne (by omega) _ _, fun c hc => ⟨n, fun ⟨_, hsound⟩ => ?_⟩⟩
+    · rw [Function.update_of_ne (by omega), hb k (by omega)]
+    let B : Set (List Bool) := {v | v ∈ c v.length}
+    have hw₀ : w₀ ∈ B := by
+      change w₀ ∈ c w₀.length
+      rw [show w₀.length = n from List.length_ofFn, hc n (by omega), Function.update_self]
+      rfl
+    have hrej := hsound ⟨w₀, hw₀, List.length_ofFn⟩
     let Surv := Good.filter (fun r => w₀ ∉ qList r)
     let RejB := univ.filter fun r : Fin R → Bool =>
       ∀ y : Fin Q → Bool,
@@ -327,8 +332,13 @@ private theorem stage (cand : Candidate) (S : Set (List Bool)) (m : ℕ)
           (List.le_sum_of_mem (List.mem_map_of_mem hqr)).trans
             (single_le_sum (f := fun r' => ((qList r').map List.length).sum)
               (fun _ _ => Nat.zero_le _) (mem_univ r))
-        rw [hB q.2 (by omega)]
-        exact ⟨fun h => h.resolve_left fun h' => hnotq (h' ▸ hqr), Or.inr⟩
+        change q.2 ∈ c q.2.length ↔ q.2 ∈ b q.2.length
+        rw [hc _ (by omega)]
+        rcases eq_or_ne q.2.length n with hl | hl
+        · have hne : q.2 ≠ w₀ := fun h => hnotq (h ▸ hqr)
+          rw [hl, Function.update_self, hb n (by omega)]
+          simp [hne]
+        · rw [Function.update_of_ne hl]
       have haccB := (interpret_languageOracle_congr (cand.acceptProg n r (wit r)) hagree).1.trans
         (hwit r hrG)
       exact Bool.noConfusion (haccB.symm.trans ((mem_filter.mp hrR).2 (wit r)))
@@ -344,9 +354,15 @@ private theorem stage (cand : Candidate) (S : Set (List Bool)) (m : ℕ)
       (((OracleComp.queriesWith (languageOracle S) (cand.acceptProg n r y)).map
         Prod.snd).map List.length).sum
     set m' := n + ∑ r : Fin R → Bool, ∑ y : Fin Q → Bool, qSum r y
-    refine ⟨m', S, by omega, Set.Subset.rfl, fun v hv => (hS v hv).trans (by omega),
-      fun _ hv _ => hv, n, fun B hB ⟨hcomp, _⟩ => ?_⟩
-    have hacc := hcomp fun ⟨v, hvB, hvn⟩ => absurd (hS v ((hB v (by omega)).mp hvB)) (by omega)
+    refine ⟨m', b, fun k hk => hb k (by omega), fun _ _ => rfl,
+      fun c hc => ⟨n, fun ⟨hcomp, _⟩ => ?_⟩⟩
+    set B : Set (List Bool) := {v | v ∈ c v.length}
+    have hno : ¬∃ v ∈ B, v.length = n := by
+      rintro ⟨v, hvB, hvn⟩
+      change v ∈ c v.length at hvB
+      rw [hvn, hc n (by omega), hb n (by omega)] at hvB
+      exact hvB
+    have hacc := hcomp hno
     have hsame (r : Fin R → Bool) (y : Fin Q → Bool) :
         OracleComp.interpret (m := Id) (languageOracle B) (cand.acceptProg n r y) =
           OracleComp.interpret (m := Id) (languageOracle S) (cand.acceptProg n r y) :=
@@ -356,7 +372,8 @@ private theorem stage (cand : Candidate) (S : Set (List Bool)) (m : ℕ)
             (single_le_sum (f := fun y' => qSum r y') (fun _ _ => Nat.zero_le _) (mem_univ y)).trans
               (single_le_sum (f := fun r' => ∑ y' : Fin Q → Bool, qSum r' y')
                 (fun _ _ => Nat.zero_le _) (mem_univ r))
-        exact hB q.2 (by omega)).1
+        change q.2 ∈ c q.2.length ↔ q.2 ∈ b q.2.length
+        rw [hc _ (by omega)]).1
     simp_rw [hsame] at hacc
     exact hgood hacc
 
@@ -375,10 +392,10 @@ private theorem exists_oracle :
             3 * (univ.filter fun r : Fin (cand.coinPoly.eval n) → Bool =>
               ∀ y : Fin (cand.replyPoly.eval n) → Bool,
                 OracleComp.interpret (m := Id) (languageOracle A)
-                  (cand.acceptProg n r y) = false).card)) :=
-  exists_oracle_of_stage _ fun cand S m hS => by
-    obtain ⟨m', S', h1, h2, h3, h4, n, hn⟩ := stage cand S m hS
-    exact ⟨m', S', h1, h2, h3, h4, fun B hB => ⟨n, hn B hB⟩⟩
+                  (cand.acceptProg n r y) = false).card)) := by
+  obtain ⟨b, hb⟩ :=
+    exists_forall_of_blocks (Block := fun _ => Set (List Bool)) (fun _ => ∅) _ stage
+  exact ⟨{v | v ∈ b v.length}, hb⟩
 
 end FortnowSipser
 
