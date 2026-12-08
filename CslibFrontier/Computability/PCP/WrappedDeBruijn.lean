@@ -22,6 +22,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Eq
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Log
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Quantitative
 import CslibFrontier.Computability.PolyTime.BinaryField
 import CslibFrontier.Foundations.Data.BitString.Binary
 import Mathlib.Algebra.CharP.Two
@@ -65,6 +66,8 @@ endpoint is reached by exactly one bit sequence.
 * `Cslib.PCP.wrappedDeBruijnClockCode`: the binary polynomial code for the selected clock.
 * `Cslib.PCP.wrappedDeBruijnTargetCode`: the binary polynomial code for the ambient field.
 * `Cslib.PCP.wrappedDeBruijnVerifierFieldCode`: the modulus code for the verifier's ambient field.
+* `Cslib.PCP.wrappedDeBruijnVerifierModulusTail`: the same modulus as a coefficient word with an
+  implicit leading one.
 * `Cslib.PCP.wrappedDeBruijnVertexWord`: the packed coefficients of a vertex.
 * `Cslib.PCP.wrappedDeBruijnLayerIndex?`: recover the layer from the packed prefix.
 * `Cslib.PCP.wrappedDeBruijnShiftWord`: the coefficients of an affine shift.
@@ -88,6 +91,10 @@ endpoint is reached by exactly one bit sequence.
   check's interval and strictly exceeds the evaluation-domain size.
 * `Cslib.PCP.computableInPolyTime_wrappedDeBruijnVerifierFieldCode`: the verifier code is
   polynomial-time in its unary parameters.
+* `Cslib.PCP.wrappedDeBruijnVerifierModulusTail_spec`: appending the leading one gives the selected
+  modulus polynomial. Its field has strictly more elements than the domain.
+* `Cslib.PCP.computableInPolyTime_wrappedDeBruijnVerifierModulusTail`: writing the tail takes
+  polynomial time in the unary field parameters.
 * `Cslib.PCP.polyOfBits_wrappedDeBruijnVertexWord`: interpreting the packed word gives the
   wrapped vertex polynomial.
 * `Cslib.PCP.computableInPolyTime_wrappedDeBruijnVertexWord`: the packing is polynomial-time
@@ -217,6 +224,11 @@ domain `H`. Return the code zero for a domain with fewer than two points. -/
 def wrappedDeBruijnVerifierFieldCode (queries degree points : ℕ) : ℕ :=
   wrappedDeBruijnTargetCode (100 * (queries * degree + 1) * (points - 1))
 
+/-- The verifier modulus in constant-term-first binary order, omitting the leading one.
+For fewer than two domain points, the code is zero and the returned tail is empty. -/
+def wrappedDeBruijnVerifierModulusTail (queries degree points : ℕ) : List Bool :=
+  (wrappedDeBruijnVerifierFieldCode queries degree points).bits.dropLast
+
 /-- Field-size selection for [BenSassonSudan2008], Definition 3.6 and Theorem 3.7(2),
 pp. 563–564. Here `queries` bounds affine evaluation slots, `degree` bounds the individual
 degree of the constraint polynomial in each affine answer variable, and `points` is `|H|`.
@@ -236,6 +248,26 @@ theorem wrappedDeBruijnVerifierFieldCode_spec {queries degree points : ℕ} (hpo
   obtain ⟨hirr, _, hcard, hlt, hle⟩ := wrappedDeBruijnTargetCode_spec hpos
   exact ⟨hirr, hcard, hsize.trans_lt hlt, hlt, hle⟩
 
+/-- For a domain with at least two points, appending the monic bit reconstructs the selected
+verifier modulus. There are strictly more field-element words than domain points. -/
+theorem wrappedDeBruijnVerifierModulusTail_spec {queries degree points : ℕ}
+    (hpoints : 1 < points) :
+    let tail := wrappedDeBruijnVerifierModulusTail queries degree points
+    polyOfBits (tail ++ [true]) =
+      polyOfCode (wrappedDeBruijnVerifierFieldCode queries degree points) ∧
+      points < 2 ^ tail.length := by
+  intro tail
+  let code := wrappedDeBruijnVerifierFieldCode queries degree points
+  obtain ⟨hirr, hcard, hsize, _, _⟩ :=
+    wrappedDeBruijnVerifierFieldCode_spec (queries := queries) (degree := degree) hpoints
+  have hcode : code ≠ 0 := by
+    intro h
+    apply hirr.ne_zero
+    change polyOfCode code = 0
+    rw [h, polyOfCode_zero]
+  obtain ⟨_, hpoly, hdegree⟩ := bits_dropLast_polyOfCode_spec hcode
+  exact ⟨hpoly, hsize.trans_eq (hcard.trans (congrArg (2 ^ ·) hdegree.symm))⟩
+
 open Turing.MultiTapeTM ComputableInPolyTime in
 /-- The verifier modulus code is polynomial-time in all three unary parameters. -/
 @[fun_prop]
@@ -249,6 +281,20 @@ theorem computableInPolyTime_wrappedDeBruijnVerifierFieldCode {I : Type} {enc : 
       enc encUnary := by
   unfold wrappedDeBruijnVerifierFieldCode
   exact computableInPolyTime_wrappedDeBruijnTargetCode.comp (by fun_prop)
+
+open Turing.MultiTapeTM ComputableInPolyTime in
+/-- The verifier modulus tail is polynomial-time in the three unary field parameters. -/
+@[fun_prop]
+theorem computableInPolyTime_wrappedDeBruijnVerifierModulusTail {I : Type} {enc : I ↪ List Bool}
+    {queries degree points : I → ℕ}
+    (hqueries : ComputableInPolyTime queries enc encUnary)
+    (hdegree : ComputableInPolyTime degree enc encUnary)
+    (hpoints : ComputableInPolyTime points enc encUnary) :
+    ComputableInPolyTime (fun x => wrappedDeBruijnVerifierModulusTail (queries x) (degree x)
+      (points x)) enc encBits :=
+  ComputableInDegree.bitsDropLast.computableInPolyTime.comp
+    (BinaryField.computableInPolyTime_bits_unary.comp
+      (computableInPolyTime_wrappedDeBruijnVerifierFieldCode hqueries hdegree hpoints))
 
 private def layerCode {K : Type*} [Field K] (g : Kˣ) (i : Fin (orderOf g + 1)) : K :=
   if i.val = 0 then 0 else (g : K) ^ (i.val - 1)
