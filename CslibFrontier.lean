@@ -8129,6 +8129,7 @@ public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certific
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame.Lookup
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Hierarchical
 public import CslibFrontier.Crypto.Computational.PedersenCommitment.ProbComp
+public import CslibFrontier.Algorithms.LinearAlgebra.MinimumOrderCertificate
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime.Exec
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Replay
 public import CslibFrontier.Computability.Complexity.Problems.Knapsack.Unary
