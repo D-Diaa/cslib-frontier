@@ -8,10 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.PCP.Approximation.MaxThreeSAT
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Logics.Propositional.CNF.PolyTime
 import CslibFrontier.Foundations.Data.Rat.Approximation
+import CslibFrontier.Tactic.PolyTime
 
 /-!
 # No polynomial-time approximation of MAX-3SAT within some ratio below one unless `P = NP`
@@ -52,6 +52,8 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM ComputableInPolyTime
 
+attribute [local fun_prop] binary_mul'
+
 /-- **A MAX-3SAT approximation algorithm separates the gap problem.** Let `A` be a polynomial-time
 algorithm that, on every formula `φ` with at most three literals per clause, sets to `true` a list
 of variables satisfying at least `ρ · (1 - unsatVal φ) · |φ|` clauses. Then `A` decides
@@ -73,12 +75,8 @@ theorem GapThreeSAT_mem_PromiseP_of_approx {A : CNF ℕ → List ℕ} {ρ s : �
     Nat.mul_add_mul_le_mul_iff_div_mul_le_sub hb
   refine mem_PromiseP_iff.2
     ⟨fun φ => decide (a * φ.length + b * u φ ≤ b * φ.length), ?_, fun φ hφ => ?_, fun φ hφ => ?_⟩
-  · have hm : ComputableInPolyTime (fun φ : CNF ℕ => φ.length) encCNF encNat :=
-      length_list_binary _
-    have hu' : ComputableInPolyTime u encCNF encNat :=
-      unary_to_binary.comp ((computableInPolyTime_countUnsat_mem encNat).comp (id'.prod hA))
-    exact binary_le' (binary_add' (binary_mul' (const a) hm) (binary_mul' (const b) hu'))
-      (binary_mul' (const b) hm)
+  · have hu' : ComputableInPolyTime u encCNF encNat := unary_to_binary.comp (by polytime)
+    polytime
   · rw [yes_GapThreeSAT] at hφ
     have h := happrox φ hφ.1
     rw [(CNF.unsatVal_eq_zero_iff φ).2 hφ.2, sub_zero, mul_one] at h
