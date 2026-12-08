@@ -3444,6 +3444,7 @@ public import CslibFrontier.Crypto.Computational.CircularCorrelationRobust.Concr
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.MatrixSpec
 public import CslibFrontier.GameTheory.Reputation.RankingSystems
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.Andreev
+public import CslibFrontier.Foundations.Data.MvPolynomial.TranslatedMonomial
 public import CslibFrontier.Algorithms.WordRAM.LinearSieve
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.KnapsackTrick
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.Bounds
