@@ -151,12 +151,9 @@ theorem isOraclePPT_simulate_guardWordOracleQuery {result : Type} {output : resu
     IsOraclePPT output (fun n aux => ProbOracleComp.simulate
       (guardWordOracleQuery (valid n) (List.take (cap n))) (program n aux)) := by
   simp only [ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
-  refine hprogram.interpret_wordGuard hvalid hcap
+  exact hprogram.interpret_wordGuard hvalid
     (IsOraclePPTOn.query_take () (ComputableInPolyTime.snd encUnary encBits)
-      (hcap.comp (ComputableInPolyTime.fst encUnary encBits))) ?_ (fun _ _ => rfl)
-  intro n msg _ reply hreply
-  obtain ⟨raw, -, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hreply
-  exact List.length_take_le _ _
+      (hcap.comp (ComputableInPolyTime.fst encUnary encBits))) (fun _ _ => rfl)
 
 /-- Forgetting the query log gives the ordinary run against the deterministic oracle. -/
 theorem map_fst_wordQueryRunDist {α : Type} (oracle : List Bool → List Bool)

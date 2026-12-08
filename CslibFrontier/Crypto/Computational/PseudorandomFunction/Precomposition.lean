@@ -12,9 +12,8 @@ public import CslibFrontier.Crypto.Computational.PseudorandomFunction.PrefixFree
 public import CslibFrontier.Crypto.Primitives.PRF.PrefixFreeEncoding
 public import CslibFrontier.Foundations.Data.BitString.Pad10Star
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
-import CslibFrontier.Computability.Probabilistic.Oracle.Substitution
+import CslibFrontier.Computability.Probabilistic.Oracle.Guard
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
@@ -214,29 +213,11 @@ private theorem isOraclePPT_reduction {valid : ℕ → List Bool → Bool}
     (houtLen : ComputableInPolyTime outLen encUnary encUnary)
     {A : OracleDistinguisher} (hA : IsOraclePPT encBool A) :
     IsOraclePPT encBool (reduction valid encode outLen A) := by
-  let E := encProd encUnary encBits
-  let ERequest := encProd (encFinEnum Unit) encBits
-  let en := (ComputableInPolyTime.fst E ERequest).fst'
-  let emsg := (ComputableInPolyTime.snd E ERequest).snd'
-  have hhandler : IsOraclePPTOn (encProd E ERequest) encBits
-      (fun p => forward (valid p.1.1) (encode p.1.1) (outLen p.1.1) p.2) := by
-    unfold forward
-    exact IsOraclePPTOn.ite (hvalid.comp (en.prod emsg))
-      (IsOraclePPTOn.query_take () (hencode.comp (en.prod emsg)) (houtLen.comp en))
-      (ComputableInPolyTime.const ([] : List Bool)).isPPTOn.isOraclePPTOn
-  apply IsOraclePPTOn.isOraclePPT
-  simp only [reduction, ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
-  exact IsOraclePPTOn.interpret_preprocess_open' (operationEncoding := encFinEnum Unit)
-    (prepare := id) (resources := fun (p : ℕ × List Bool) _ => outLen p.1)
-    hA.on .id' hhandler
-    (houtLen.comp (ComputableInPolyTime.fst E encBits).fst') (by
-      intro p request reply hreply
-      unfold forward at hreply
-      split_ifs at hreply
-      · obtain ⟨raw, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hreply
-        exact List.length_take_le _ raw
-      · rw [OracleComp.support, OracleComp.supportWith_pure, Set.mem_singleton_iff] at hreply
-        simp [hreply])
+  unfold reduction
+  simp only [ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
+  exact hA.interpret_wordGuard hvalid
+    (IsOraclePPTOn.query_take () hencode (houtLen.comp (ComputableInPolyTime.fst encUnary encBits)))
+    (fun _ _ => rfl)
 
 private theorem precompose {Admissible : OracleDistinguisher → Prop}
     {valid targetValid : ℕ → List Bool → Bool}
