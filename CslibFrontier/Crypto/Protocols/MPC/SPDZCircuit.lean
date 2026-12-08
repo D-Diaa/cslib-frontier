@@ -106,10 +106,14 @@ Locators refer to the IACR ePrint full versions: [DamgardPastroSmartZakarias2012
   `Cslib.Crypto.Protocols.MPC.SPDZ.CorruptAuthShare.ofAuthShare`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.CorruptAuthTriple`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.AuthTriple.restrict`,
+  `Cslib.Crypto.Protocols.MPC.SPDZ.AuthCircuitOnlineTrace`,
+  `Cslib.Crypto.Protocols.MPC.SPDZ.authCircuitOnlineTraceOf`,
+  `Cslib.Crypto.Protocols.MPC.SPDZ.spdzOnlineTraceSimWith`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.AuthCircuitOnlineView`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.spdzOnlineReal`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.spdzOnlineSim`: online-phase preprocessing sampler, corrupt-view
-  projection types, real transcript experiment, and proper-coalition simulator.
+  projection types, pre-opening static-shift trace simulator, real transcript experiment, and
+  proper-coalition simulator.
 
 ## Main results
 
@@ -125,6 +129,8 @@ Locators refer to the IACR ePrint full versions: [DamgardPastroSmartZakarias2012
 * `Cslib.Crypto.Protocols.MPC.SPDZ.circuitPartyCheckInput_authenticFor`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.circuitPartyCheckInput_honest`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.eval_snd_macCheckProtocol_circuit_eq_pure_true`,
+  `Cslib.Crypto.Protocols.MPC.SPDZ.circuitBatchError_apply`,
+  `Cslib.Crypto.Protocols.MPC.SPDZ.circuitBatchError_congr`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.circuitBatchError_eq_zero_iff`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.circuitBatchError_ne_zero_of_output_ne`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.eval_macCheckSoundness_circuit_le`: honest `MACCheck`
@@ -132,6 +138,7 @@ Locators refer to the IACR ePrint full versions: [DamgardPastroSmartZakarias2012
   `SPDZ.macCheckSoundnessGame` under static shifts causing a false output opening.
 * `Cslib.Crypto.Protocols.MPC.SPDZ.mem_support_sampleAuthTriple_valid`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.map_toTripleShares_sampleAuthTriple`,
+  `Cslib.Crypto.Protocols.MPC.SPDZ.map_authCircuitOnlineTraceOf_eq_simWith`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.eval_spdzOnlineReal_eq_sim`,
   `Cslib.Crypto.Protocols.MPC.SPDZ.eval_openedMasks_eq_uniform`: triple-sampler validity and
   equivalence to `Beaver.beaverTripleFunctionality`, exact proper-coalition passive online
@@ -1879,7 +1886,7 @@ private theorem eval_realProgramState_eq_sim {q m inCount : ℕ} [NeZero q] [NeZ
 
 /-- Exact simulation of the pre-opening online trace `authCircuitOnlineTraceOf` for arbitrary
 static additive multiplication shifts `mulShifts` and any proper coalition `I ≠ Finset.univ`. -/
-theorem map_authCircuitOnlineTraceOf_eq_simWith {q m inCount outCount : ℕ} [NeZero q] [NeZero m]
+theorem map_authCircuitOnlineTraceOf_eq_simWith {q m inCount outCount : ℕ} [NeZero q]
     (C : Circuit (arithSignature (ZMod q)) inCount outCount)
     (I : Finset (Fin m)) (hI : I ≠ Finset.univ) (alpha : ZMod q)
     (inputs : Fin inCount → AuthShare q m)
@@ -1888,6 +1895,9 @@ theorem map_authCircuitOnlineTraceOf_eq_simWith {q m inCount outCount : ℕ} [Ne
         (fun triples => authCircuitOnlineTraceOf C I inputs triples mulShifts) =
       ProbComp.eval (spdzOnlineTraceSimWith C I
         (fun i => CorruptAuthShare.ofAuthShare I (inputs i)) mulShifts) := by
+  have : NeZero m := ⟨by
+    rintro rfl
+    exact hI (Finset.eq_univ_of_forall fun i => i.elim0)⟩
   let corruptIn := fun i => CorruptAuthShare.ofAuthShare I (inputs i)
   let project (st : (ProgramMulGate C.program → CorruptAuthTriple I q) ×
         (ProgramMulGate C.program → Fin m → ZMod q × ZMod q) ×
