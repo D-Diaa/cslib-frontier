@@ -10,8 +10,9 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Primitives.AMDCode
 public import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Linear
-public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
+public import Cslib.Crypto.Protocols.SecretSharing.Shamir
 
+import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
 import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Product
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Map
@@ -27,8 +28,10 @@ Generic compiler upgrading any additive linear secret sharing scheme — includi
 secret sharing, arbitrary `MonotoneSpanProgram` linear secret sharing schemes, and
 `Cslib.Crypto.Protocols.SecretSharing.AccessScheme`s with additive reconstruction — with a strong
 AMD code (`Cslib.Crypto.Primitives.AMDCode`) into a cheater-detecting secret sharing scheme against
-randomized static-corruption, share-dependent (non-rushing) adversaries, together with
-honest-majority (`2t < n`) robust Shamir reconstruction [CramerDodisFehrPadroWichs2008].
+randomized static-corruption, share-dependent (non-rushing) adversaries
+([CramerDodisFehrPadroWichs2008], Section 3, Definition 4 & Theorem 3, pp. 478–479), together with
+an original order-independent honest-majority (`2t < n`, and `|I| + t < n` for exact bounds) robust
+Shamir reconstruction motivated by the prose remark in Section 3 (p. 479).
 
 In the adversary model here, a fixed coalition `I` is chosen before sharing (static corruption),
 observes only `I`'s shares, and outputs replacement shares for `I` as a randomized function of them
@@ -231,12 +234,15 @@ theorem linearAMD_tamperedJointDist_eq
   simp only [PMF.map, Function.comp_def]
   pmf_swap
 
-/-- **Generic LSSS + Strong AMD Cheater Detection** [CramerDodisFehrPadroWichs2008]: for any
-additive reconstruction `reconstruct A`, unauthorized coalition `I` with codeword-independent view
-distribution (not necessarily uniform, and not requiring `I ⊆ A`), strong `δ`-AMD code `C`,
-secret `s`, and randomized static-corruption, share-dependent (non-rushing) adversary `adv`
-observing only `I`'s shares, the tampered reconstruction outputs a forged secret with probability
-at most `δ`. -/
+/-- **Generic LSSS + Strong AMD Cheater Detection** ([CramerDodisFehrPadroWichs2008], Section 3,
+Theorem 3 & Definition 4, pp. 478–479): for any additive reconstruction `reconstruct A`,
+unauthorized coalition `I` with codeword-independent view distribution (not necessarily uniform,
+and not requiring `I ⊆ A`), strong `δ`-AMD code `C`, secret `s`, and randomized static-corruption,
+share-dependent (non-rushing) adversary `adv` observing only `I`'s shares, the tampered
+reconstruction outputs a forged secret with probability at most `δ`. (The paper calls this
+property "`δ`-robust secret sharing" allowing absent honest shares `⊥` in `S̃`; here we fix a
+qualified reconstructing coalition `A`, matching §3 p. 478, and say "cheater-detecting" to
+distinguish it from non-`⊥` recovery in §5.) -/
 theorem linearAMD_cheaterDetecting_core
     {S G Rand Party : Type*} [AddCommGroup G] [DecidableEq Party]
     {Share : Party → Type*} [∀ i, AddCommGroup (Share i)]
@@ -384,10 +390,11 @@ theorem shamirAMD_view_indist {S F Party κ : Type*}
   exact linearAMD_view_indist_core C (uniformOfFintype (κ → Shamir.Randomness params))
     (shamirVecShare params) I (shamirVecShare_view_eq_zero params hI) s₀ s₁
 
-/-- **Shamir + AMD Cheater Detection** [CramerDodisFehrPadroWichs2008]: for any `δ`-strong AMD
-code `C`, authorized `A`, unauthorized `I` (`|I| ≤ t`), and randomized static-corruption,
-share-dependent (non-rushing) adversary `adv`, tampered reconstruction outputs a forged secret
-with probability at most `δ`. -/
+/-- **Shamir + AMD Cheater Detection** (instantiating [CramerDodisFehrPadroWichs2008], Theorem 3,
+pp. 478–479): for any `δ`-strong AMD code `C`, fixed qualified coalition `A`, unauthorized `I`
+(`|I| ≤ t`), and randomized static-corruption, share-dependent (non-rushing) adversary `adv`,
+tampered reconstruction outputs a forged secret with probability at most `δ` ("`δ`-robust" in
+Definition 4, p. 478, specialized to a fixed qualified subset `A` rather than absent `⊥` slots). -/
 theorem shamirAMD_cheaterDetecting {S F Party κ : Type*}
     [Field F] [Fintype F] [Fintype Party] [DecidableEq Party] [Fintype κ] [DecidableEq κ]
     (params : Shamir.Params F Party) (C : AMDCode S (κ → F)) {δ : ℝ≥0∞}
@@ -512,10 +519,12 @@ theorem mspAMD_view_indist {S F Party κ : Type*}
   linearAMD_view_indist_core C (uniformOfFintype (κ → LinearKey P)) (mspVecShare P) I
     (fun c => linearView_pi_eq_of_not_accepts P hI c 0) s₀ s₁
 
-/-- **General LSSS (`MonotoneSpanProgram`) + AMD Cheater Detection**
-[CramerDodisFehrPadroWichs2008]: for any monotone span program `P`, `δ`-strong AMD code `C`,
-accepted `A`, unauthorized `I`, and randomized static-corruption, share-dependent (non-rushing)
-adversary `adv`, tampered reconstruction outputs a forged secret with probability at most `δ`. -/
+/-- **General LSSS (`MonotoneSpanProgram`) + AMD Cheater Detection** (instantiating
+[CramerDodisFehrPadroWichs2008], Theorem 3, pp. 478–479): for any monotone span program `P`,
+`δ`-strong AMD code `C`, fixed accepted coalition `A`, unauthorized `I`, and randomized
+static-corruption, share-dependent (non-rushing) adversary `adv`, tampered reconstruction outputs a
+forged secret with probability at most `δ` ("`δ`-robust" in Definition 4, p. 478, for a fixed
+qualified subset `A`). -/
 theorem mspAMD_cheaterDetecting {S F Party κ : Type*}
     [Field F] [Fintype F] [DecidableEq Party] [Fintype κ] [DecidableEq κ]
     (P : MonotoneSpanProgram F Party) (C : AMDCode S (κ → F)) {δ : ℝ≥0∞}
@@ -548,11 +557,13 @@ theorem accessSchemeAMD_view_indist
   linearAMD_view_indist_core C P scheme.share I
     (fun c => scheme.view_indist P hP I hI c 0) s₀ s₁
 
-/-- **`AccessScheme` + Strong AMD Cheater Detection** [CramerDodisFehrPadroWichs2008]: for any
-`AccessScheme` over `G` whose reconstruction on the authorized coalition `A` is additive, any
-allowed key source `P`, unauthorized coalition `I`, strong `δ`-AMD code `C`, and randomized
-static-corruption, share-dependent (non-rushing) adversary `adv` on `I`, the tampered
-reconstruction outputs a forged secret with probability at most `δ`. -/
+/-- **`AccessScheme` + Strong AMD Cheater Detection** (instantiating
+[CramerDodisFehrPadroWichs2008], Theorem 3, pp. 478–479): for any `AccessScheme` over `G` whose
+reconstruction on the fixed authorized coalition `A` is additive, any allowed key source `P`,
+unauthorized coalition `I`, strong `δ`-AMD code `C`, and randomized static-corruption,
+share-dependent (non-rushing) adversary `adv` on `I`, tampered reconstruction outputs a forged
+secret with probability at most `δ` ("`δ`-robust" in Definition 4, p. 478, for a fixed qualified
+subset `A`). -/
 theorem accessSchemeAMD_cheaterDetecting
     {S G Key Party : Type*} [AddCommGroup G] [DecidableEq Party]
     {Share : Party → Type*} [∀ i, AddCommGroup (Share i)]
@@ -741,9 +752,11 @@ theorem robustShamir_wrong_secret_immune {S F Party κ : Type*}
       hsing ▸ robustShamir_mem_candidateSecrets_on_support params C hHon s adv hσ
     exact congrArg some (Set.mem_singleton_iff.mp hs).symm
 
-/-- **Exact Coalition-Size Honest-Majority Robustness** [CramerDodisFehrPadroWichs2008]: under
-`|I| ≤ t` and `|I| + t < n`, `robustShamirReconstructUnique` fails to recover `some s` with
-probability at most `(n.choose (t + 1) - (n - |I|).choose (t + 1)) * δ`. -/
+/-- **Exact Coalition-Size Robust Shamir Bound** (original order-independent sharpening motivated
+by the prose remark in [CramerDodisFehrPadroWichs2008], Section 3, p. 479, which notes a coarse
+`2 ^ n * δ` bound for trying every qualified subset): under `|I| ≤ t` and `|I| + t < n`,
+`robustShamirReconstructUnique` fails to recover `some s` with probability at most
+`(n.choose (t + 1) - (n - |I|).choose (t + 1)) * δ`. -/
 theorem robustShamir_security_exact {S F Party κ : Type*}
     [Field F] [Fintype F] [Fintype Party] [DecidableEq Party] [Fintype κ] [DecidableEq κ]
     (params : Shamir.Params F Party) (C : AMDCode S (κ → F)) {δ : ℝ≥0∞}
@@ -814,7 +827,8 @@ theorem robustShamir_security_exact {S F Party κ : Type*}
         simpa [nsmul_eq_mul] using Finset.sum_le_card_nsmul corSub _ δ hterm
     _ = _ := by rw [hcard]
 
-/-- **Uniform `t`-Threshold Sharp Honest-Majority Robustness** [CramerDodisFehrPadroWichs2008]:
+/-- **Uniform `t`-Threshold Sharp Honest-Majority Robustness** (original order-independent
+sharpening motivated by [CramerDodisFehrPadroWichs2008], Section 3, p. 479): under `2t < n`,
 failure probability is at most `(n.choose (t + 1) - (n - t).choose (t + 1)) * δ` uniformly over
 every coalition `I` of size at most `t`. -/
 theorem robustShamir_security_sharp {S F Party κ : Type*}

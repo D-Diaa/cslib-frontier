@@ -119,25 +119,27 @@ theorem mapGroup_decode {S G G' : Type*} [AddCommGroup G] [AddCommGroup G']
     (C : AMDCode S G) (e : G ≃+ G') (c' : G') :
     (C.mapGroup e).decode c' = C.decode (e.symm c') := by rfl
 
-/-- **Strong non-`⊥` AMD security** (strict tamper rejection) [CramerDodisFehrPadroWichs2008]:
-for every message `s` and every nonzero offset `Δ ≠ 0`, tampering `c ↦ c + Δ` fails to be rejected
-with probability at most `δ`. -/
+/-- **Strong non-`⊥` AMD security** (strict tamper rejection): for every message `s` and every
+nonzero offset `Δ ≠ 0`, tampering `c ↦ c + Δ` fails to be rejected with probability at most `δ`.
+This is a strict strengthening of [CramerDodisFehrPadroWichs2008] Definition 1 (p. 475), which
+defines only `IsStrongAMD` (`Pr[D(E(s) + Δ) ∉ {s, ⊥}] ≤ δ`). -/
 @[expose] def IsStrongAMDNonBot {S G : Type*} [AddCommGroup G]
     (C : AMDCode S G) (δ : ℝ≥0∞) : Prop :=
   ∀ (s : S) (Δ : G), Δ ≠ 0 →
     (C.encode s).toOuterMeasure {c | C.decode (c + Δ) ≠ none} ≤ δ
 
-/-- **Strong AMD security** (worst-case forgery resistance) [CramerDodisFehrPadroWichs2008]:
-for every message `s` and every offset `Δ`, tampering `c ↦ c + Δ` decodes to a distinct valid
-message with probability at most `δ`. -/
+/-- **Strong AMD security** (worst-case forgery resistance; [CramerDodisFehrPadroWichs2008],
+Definition 1, p. 475): for every message `s` and every offset `Δ`, tampering `c ↦ c + Δ` decodes to
+a distinct valid message with probability at most `δ`. -/
 @[expose] def IsStrongAMD {S G : Type*} [AddCommGroup G]
     (C : AMDCode S G) (δ : ℝ≥0∞) : Prop :=
   ∀ (s : S) (Δ : G),
     (C.encode s).toOuterMeasure
       {c | C.decode (c + Δ) ≠ none ∧ C.decode (c + Δ) ≠ some s} ≤ δ
 
-/-- **Weak AMD security** (uniform-message forgery resistance) [CramerDodisFehrPadroWichs2008]:
-for a uniformly random message `s ← U(S)` and any offset `Δ` chosen independently of `s`,
+/-- **Weak AMD security** (uniform-message forgery resistance; noted following Definition 1,
+p. 475 of [CramerDodisFehrPadroWichs2008]): for a uniformly random message `s ← U(S)` and any offset
+`Δ` chosen independently of `s`,
 tampering causes forgery with probability at most `δ`. -/
 @[expose] def IsWeakAMD {S G : Type*} [AddCommGroup G] [Fintype S] [Nonempty S]
     (C : AMDCode S G) (δ : ℝ≥0∞) : Prop :=
@@ -488,9 +490,11 @@ private theorem cdfpwTamperPoly_ne_zero {F : Type*} [CommRing F] [IsDomain F] {d
       · intro hjmem
         exact absurd (Finset.mem_univ j) hjmem
 
-/-- **Strong non-`⊥` security of `cdfpwAMD`** [CramerDodisFehrPadroWichs2008]: over any finite
-integral domain `F` with `((d + 2 : ℕ) : F) ≠ 0`, `cdfpwAMD F d` detects every nonzero additive
-tampering offset with failure probability at most `(d + 1) / |F|`. -/
+/-- **Strong non-`⊥` security of `cdfpwAMD`:** over any finite integral domain `F` with
+`((d + 2 : ℕ) : F) ≠ 0`, `cdfpwAMD F d` detects every nonzero additive tampering offset with
+failure probability at most `(d + 1) / |F|`. This proves the strict `IsStrongAMDNonBot`
+strengthening of [CramerDodisFehrPadroWichs2008] Theorem 2 (Section 2.1, pp. 476–477); Theorem 2's
+`IsStrongAMD` (Definition 1, p. 475) bound follows directly via `IsStrongAMDNonBot.isStrongAMD`. -/
 theorem cdfpwAMD_isStrongAMDNonBot {F : Type*} [CommRing F] [IsDomain F] [Fintype F]
     [DecidableEq F] (d : ℕ) (hchar : ((d + 2 : ℕ) : F) ≠ 0) :
     (cdfpwAMD F d).toAMDCode.IsStrongAMDNonBot
@@ -507,9 +511,10 @@ theorem cdfpwAMD_isStrongAMDNonBot {F : Type*} [CommRing F] [IsDomain F] [Fintyp
 
 /-! ### 4. Cubic Specialization (`d = 1`, Valid in Characteristic 2) and Vector Packing -/
 
-/-- Scalar cubic systematic AMD code `f(s, x) = x ^ 3 + s * x` [CramerDodisFehrPadroWichs2008],
-valid over every finite integral domain of characteristic `≠ 3` (including all binary fields
-`GF(2^k)`). -/
+/-- Scalar cubic systematic AMD code `f(s, x) = x ^ 3 + s * x`, the `d = 1` scalar specialization
+of the polynomial construction in [CramerDodisFehrPadroWichs2008] Theorem 2 (Section 2.1,
+pp. 476–477; not separately named in the paper), valid over every finite integral domain of
+characteristic `≠ 3` (including all binary fields `GF(2^k)`). -/
 @[expose] def cdfpwCubicAMD (F : Type*) [CommRing F] : SystematicAMDCode F F F where
   tag s x := x ^ 3 + s * x
 

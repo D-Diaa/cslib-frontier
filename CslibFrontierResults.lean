@@ -223,6 +223,7 @@ import CslibFrontierResults.Entries.LovaszTheta
 import CslibFrontierResults.Entries.SpreadFamilies
 import CslibFrontierResults.Entries.OptimalProofSystems
 import CslibFrontierResults.Entries.SplitZetaPartialMatch
+import CslibFrontierResults.Entries.AMDCode
 import CslibFrontierResults.Entries.SturmReduced
 import CslibFrontierResults.Entries.SmallBiasFooling
 import CslibFrontierResults.Entries.DominanceSymmetric

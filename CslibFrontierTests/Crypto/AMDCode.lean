@@ -10,6 +10,7 @@ module
 import CslibFrontier.Crypto.Primitives.AMDCode
 import CslibFrontier.Crypto.Protocols.SecretSharing.AMD
 import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Additive
+import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
 import CslibFrontier.Probability.PMF.Subsingleton
 import Mathlib.Data.ZMod.Basic
 import Mathlib.FieldTheory.Finite.Basic
