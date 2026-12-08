@@ -94,9 +94,6 @@ private theorem freshVariables_mem (d : DNF ℕ) (v : ℕ × ℕ) :
 @[local fun_prop]
 private theorem polytime_freshVariables : ComputableInPolyTime freshVariables (encCNFOver encNat)
     (encList (encProd encUnary encUnary)) := by
-  have := DNF.computableInPolyTime_negate encNat
-  have := CNF.isPolyTime_to3CNF encNat
-  have := CNF.computableInPolyTime_vars (encSum encNat (encProd encUnary encUnary))
   polytime [freshVariables]
 
 private def finiteWidthThree (d : DNF ℕ) : QBF (ℕ ⊕ (ℕ × ℕ)) :=
@@ -157,10 +154,6 @@ private def numberedWidthThree (d : DNF ℕ) : List ℕ × DNF ℕ :=
 @[local fun_prop]
 private theorem polytime_numberedWidthThree : ComputableInPolyTime numberedWidthThree
     (encCNFOver encNat) (encProd (encList encNat) (encCNFOver encNat)) := by
-  have := computableInPolyTime_splitVarToNat
-  have := DNF.computableInPolyTime_negate encNat
-  have := computableInPolyTime_toThreeSAT
-  have := CNF.computableInPolyTime_negate encNat
   polytime [numberedWidthThree]
 
 private theorem updates_numbered {V : Type} [DecidableEq V] (f : V → ℕ)
@@ -298,9 +291,6 @@ private theorem polytime_compileDNF :
     ComputableInPolyTime compileDNF encoding encoding := by
   unfold compileDNF
   simp only [QBF.appendLast_eq_reverse]
-  have hrev : ComputableInPolyTime
-      (fun p : Instance => (p.blocks.map (List.map (2 * ·))).reverse)
-      encoding (encList (encList encNat)) := by polytime
   exact encoding_mk_polyTime ((listReverse (encList encNat)).comp (by fun_prop)) (by polytime)
 
 private theorem compileDNF_wellFormed (p : Instance) {i : ℕ} (hi : 1 ≤ i)

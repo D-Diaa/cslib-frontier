@@ -351,8 +351,6 @@ theorem toTSP_mem_iff (G : Graph) : toTSP G ∈ TSP ↔ G ∈ HamCycle := by
 and the distances and the budget are written in binary. -/
 @[fun_prop]
 theorem computableInPolyTime_toTSP : ComputableInPolyTime toTSP encGraph encTSP := by
-  have : ComputableInPolyTime (fun G : Graph => G.distinctVertices.length) encGraph encNat :=
-    unary_to_binary.comp (by polytime)
   polytime [toTSP]
 
 end HamCycle

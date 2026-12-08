@@ -808,13 +808,6 @@ private lemma sumCheckStep_pt {γ : Type} {encIn : γ ↪ List Bool}
         ((r.1.1.1, r.1.1.2.prefixVals), r.2)) (by polytime)
     exact ComputableInPolyTime.unary_mod' hor
       (hpmq.comp (ComputableInPolyTime.fst encStep encUnary))
-  have hlag : ComputableInPolyTime
-      (fun q : (γ × SumCheckState) × ℕ =>
-        lagrangeEvalMod (p q.1.1) (φ q.1.1).vars.length (q.2 % posMod (p q.1.1))
-          ((List.range ((φ q.1.1).vars.length + 1)).map fun u =>
-            oracle q.1.1 q.1.2.prefixVals u % posMod (p q.1.1)))
-      encStep encUnary :=
-    computableInPolyTime_lagrangeEvalMod (hp.comp hfst) (by polytime) (by polytime) hys
   unfold sumCheckStep
   exact ComputableInPolyTime.ite' (by polytime) (by polytime)
     (ComputableInPolyTime.ite_decide (by polytime) (by polytime) (by polytime))

@@ -36,7 +36,7 @@ open MvPolynomial.PurePower (multiplicationMatrixCharpolyCoeffNormExponent)
 
 variable {α : Type} {enc : α ↪ List Bool}
 
-attribute [local fun_prop] binary_max' binary_sub'
+attribute [local fun_prop] binary_max'
 
 @[local fun_prop]
 private theorem binarySize_polyTime {f : α → ℕ} (hf : ComputableInPolyTime f enc encNat) :

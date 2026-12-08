@@ -250,11 +250,6 @@ theorem computableInPolyTime_levinStage {enc : α ↪ List Bool} {V : α × List
     (hV : ComputableInPolyTime V (encProd enc encBits) encBool) :
     ComputableInPolyTime (fun p : α × ℕ => levinStage enc V p.1 p.2)
       (encProd enc encUnary) (encSilentOption encBits) := by
-  have hrun : ComputableInPolyTime
-      (fun p : (α × ℕ) × ℕ =>
-        runWord (decodeDesc (undelimit (Ladner.word p.2))) (enc p.1.1) p.1.2)
-      (encProd (encProd enc encUnary) encUnary) (encSilentOption encBits) :=
-    computableInPolyTime_runWord (by polytime) (by polytime) (by polytime)
   polytime [levinStage]
 
 /-! ### Native dovetailed universal search machine -/

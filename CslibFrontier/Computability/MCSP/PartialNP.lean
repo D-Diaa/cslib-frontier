@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.MCSP.Partial
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 public import CslibFrontier.Foundations.Data.Option
 import CslibFrontier.Computability.Circuit.Boolean.Hierarchy
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.List.GetD
@@ -248,8 +247,6 @@ theorem computableInPolyTime_id_enc_encBinary :
     ComputableInPolyTime id enc encBinary := by
   have hraw : ComputableInPolyTime (fun x : Instance => (List.ofFn x.table, x.threshold))
       enc (encProd encTable encUnary) := .of_eq fun _ => rfl
-  have hthr : ComputableInPolyTime (fun r : List (Option Bool) × ℕ => r.2)
-      (encProd encTable encUnary) encNat := unary_to_binary.comp (by polytime)
   have hconv : ComputableInPolyTime (fun r : List (Option Bool) × ℕ => (r.1, r.2))
       (encProd encTable encUnary) (encProd encTable encNat) := by polytime
   exact (hconv.comp hraw).of_enc_eq fun _ => rfl
@@ -279,10 +276,7 @@ theorem computableInPolyTime_ofTotal_encBinary :
   have hraw : ComputableInPolyTime (fun x : MCSP.Instance => (List.ofFn x.table, x.threshold))
       MCSP.encInstance (encProd encBits encNat) := .of_eq fun _ => rfl
   have hmap : ComputableInPolyTime (fun p : List Bool × ℕ => (p.1.map some, p.2))
-      (encProd encBits encNat) (encProd encTable encNat) := by
-    have : ComputableInPolyTime (fun p : List Bool × ℕ => p.1)
-        (encProd encBits encNat) (encList encBool) := bitsToList.comp (fst encBits encNat)
-    polytime
+      (encProd encBits encNat) (encProd encTable encNat) := by polytime
   refine (hmap.comp hraw).of_enc_eq fun x => ?_
   have hofFn : (List.ofFn x.table).map some = List.ofFn (Instance.ofTotal x).table := by
     ext i b

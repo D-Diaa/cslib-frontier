@@ -198,12 +198,6 @@ private theorem computableInPolyTime_witnessInputAt {ι : Type} [Finite ι] {ari
     (hN : ComputableInPolyTime N encIn encUnary)
     (hw : ComputableInPolyTime w encIn encBits) :
     ComputableInPolyTime (fun x => witnessInputAt ℓ e (a x) (N x) (w x)) encIn encStructure := by
-  have htabs : ComputableInPolyTime
-      (fun x => List.ofFn fun j : Fin m => witnessTableAt ℓ (a x).1 (N x) (w x) (e j))
-      encIn (encList encBits) := by
-    simpa only [List.ofFn_eq_map] using
-      mapConst (List.finRange m) fun j _ =>
-        computableInPolyTime_witnessTableAt ℓ (e j) (by polytime) hN hw
   polytime [witnessInputAt]
 
 /-- Slice the leading certificate block of length `ℓ.polynomial.eval N`, materialize the expanded
@@ -1558,13 +1552,6 @@ private theorem computableInPolyTime_padVerifier (ps : List (Polynomial ℕ)) (D
     {V : EncodedStructure × List Bool → Bool}
     (hV : ComputableInPolyTime V (encProd encStructure encBits) encBool) :
     ComputableInPolyTime (padVerifier ps D V) (encProd encStructure encBits) encBool := by
-  have hblocks : ComputableInPolyTime
-      (fun p : EncodedStructure × List Bool =>
-        (List.finRange ps.length).map fun j =>
-          (p.2.drop (j.val * (2 * (encStructure p.1).length + 1) ^ D)).take
-            (ps[j].eval (encStructure p.1).length))
-      (encProd encStructure encBits) (encList encBits) :=
-    mapConst (List.finRange ps.length) fun j _ => by polytime
   polytime [padVerifier]
 
 private theorem padVerifier_packedWord {ps : List (Polynomial ℕ)} {D : ℕ}

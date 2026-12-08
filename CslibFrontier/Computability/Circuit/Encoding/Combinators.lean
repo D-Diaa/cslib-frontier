@@ -588,11 +588,6 @@ theorem computableInPolyTime_appendCodes {n : α → ℕ}
     (hn : ComputableInPolyTime n enc encNat)
     (hcodes : ComputableInPolyTime codes enc (encList (encCode encOp))) :
     ComputableInPolyTime (fun a => appendCodes (n a) (codes a)) enc (encCode encOp) := by
-  have hoffset : ComputableInPolyTime
-      (fun q : α × ((List (Op × List ℕ) × List ℕ) × ℕ) =>
-        (((codes q.1).take q.2.2).flatMap Prod.fst).length)
-      (encProd enc (encProd (encCode encOp) encUnary)) encNat :=
-    (length_list_binary (encGate encOp)).comp (by polytime)
   rw [show (fun a => appendCodes (n a) (codes a)) = fun a => appendCodesDirect (n a) (codes a) from
     funext fun a => (appendCodesDirect_eq_appendCodes (n a) (codes a)).symm]
   polytime [appendCodesDirect]
@@ -940,9 +935,8 @@ private theorem computedGetD {α β : Type} {encIn : α ↪ List Bool} {enc : β
     (hi : ComputableInPolyTime index encIn encUnary)
     (hf : ComputableInPolyTime fallback encIn enc) :
     ComputableInPolyTime (fun a => (values a).getD (index a) (fallback a)) encIn enc := by
-  simpa only [List.getD_eq_getElem?_getD] using
-    (by polytime : ComputableInPolyTime (fun a => ((values a)[index a]?).getD (fallback a))
-      encIn enc)
+  simp only [List.getD_eq_getElem?_getD]
+  polytime
 
 @[local fun_prop]
 private theorem computable_intervalRow {Op α : Type} {encOp : Op ↪ List Bool}

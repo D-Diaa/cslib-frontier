@@ -14,7 +14,6 @@ public import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import Cslib.Foundations.Data.Polynomial.Monotone
 import CslibFrontier.Computability.Complexity.Classes.P.Complement
 import CslibFrontier.Computability.Complexity.ProofSystem.Exhaustive
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
 
@@ -210,7 +209,6 @@ theorem isWeaklyAutomatable_of_canonicalPair_mem_PromiseP {S : ProofSystem encCN
   let validCert : List Bool → Bool := fun π =>
     let y := decoderCanonicalPairUnary.decode π
     decide (y.bound ≤ π.length) && monotoneSep sep y
-  have hdec := decoderCanonicalPairUnary.computableInPolyTime
   have hvalid : ComputableInPolyTime validCert encBits encBool := by
     polytime [validCert]
   let T : ProofSystem encCNF UNSAT :=

@@ -1269,17 +1269,6 @@ private theorem cliqueNum_addDisjointClique (G : Graph) (r : ℕ) :
 private theorem computableInPolyTime_addDisjointClique :
     ComputableInPolyTime (fun p : Graph × ℕ => addDisjointClique p.1 p.2)
       (encProd encGraph encUnary) encGraph := by
-  have hodd : ComputableInPolyTime (fun i : ℕ => 2 * i + 1) encUnary encNat :=
-    unary_to_binary.comp (by polytime)
-  have hfilt : ComputableInPolyTime
-      (fun q : (Graph × ℕ) × ℕ => (List.range q.1.2).filter fun j => !decide (q.2 = j))
-      (encProd (encProd encGraph encUnary) encUnary) (encList encUnary) :=
-    filterWithInput (by polytime) (by polytime)
-  have hKe : ComputableInPolyTime
-      (fun p : Graph × ℕ => (List.range p.2).flatMap fun i =>
-        ((List.range p.2).filter fun j => !decide (i = j)).map fun j => (2 * i + 1, 2 * j + 1))
-      (encProd encGraph encUnary) (encList (encProd encNat encNat)) := by
-    polytime
   unfold addDisjointClique
   simp only [ne_eq, _root_.decide_not]
   exact encGraph_mk_polyTime (by polytime) (by polytime)
@@ -1336,9 +1325,6 @@ private theorem cliqueToSymGameHasESS_mem_iff (x : CliqueInstance) :
 
 private theorem computableInPolyTime_cliqueToSymGameHasESS :
     ComputableInPolyTime cliqueToSymGameHasESS encCliqueInstance encBimatrix := by
-  have h1 : ComputableInPolyTime (fun x : CliqueInstance => x.graph.distinctVertices.length)
-      encCliqueInstance encNat :=
-    unary_to_binary.comp (by polytime)
   polytime [cliqueToSymGameHasESS]
 
 /-- Polynomial-time many-one reduction `Clique ≤ₚ SymGameHasESS`. -/

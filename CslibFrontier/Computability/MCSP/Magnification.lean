@@ -176,9 +176,6 @@ theorem computableInPolyTime_agreesOnPoint {γ : Type} {encIn : γ ↪ List Bool
   have hin : ComputableInPolyTime (fun a => (p a).isPrefixOf (x a)) encIn encBool := by
     simp only [isPrefixOf_eq_take_beq]
     polytime
-  have := computableInPolyTime_evalCertificate hn hs hw hx
-  have := computableInPolyTime_evalCertificate hn hs hw₀ hx
-  have := computableInPolyTime_evalCertificate hn hs hw₁ hx
   polytime [agreesOnPoint]
 
 /-- Whether the candidate circuit `w` agrees on the subcube `p` with the child certificates `w₀`

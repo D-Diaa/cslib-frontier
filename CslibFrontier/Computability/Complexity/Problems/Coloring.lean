@@ -501,11 +501,6 @@ private theorem computableInPolyTime_literalVertex {γ : Type} {enc : γ ↪ Lis
     (hφ : ComputableInPolyTime φ enc encCNF)
     (hl : ComputableInPolyTime l enc (encProd encNat encBool)) :
     ComputableInPolyTime (fun x => literalVertex (φ x) (l x)) enc encNat := by
-  have hvars : ComputableInPolyTime (fun x => (φ x).vars) enc (encList encNat) := by
-    have : ComputableInPolyTime (CNF.vars (V := ℕ)) encCNF (encList encNat) := by
-      unfold encCNF
-      polytime
-    exact this.comp hφ
   have hb : ComputableInPolyTime (fun x => (l x).2.toNat) enc encUnary :=
     (of_finite Bool.toNat).comp hl.snd'
   exact unary_to_binary.comp (by polytime)

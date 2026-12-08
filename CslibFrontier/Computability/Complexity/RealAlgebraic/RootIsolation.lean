@@ -14,8 +14,6 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Gcd
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.SturmBitBounds
@@ -283,9 +281,6 @@ private theorem coeffList_deriv_polyTime :
   have hmap : ComputableInPolyTime
       (fun p : List ℚ => (List.range (p.length - 1)).map
         fun i => p.getD (i + 1) 0 * ((i + 1 : ℕ) : ℚ)) encRatPoly encRatPoly := by
-    have : ComputableInPolyTime (fun q : List ℚ × ℕ => ((q.2 + 1 : ℕ) : ℚ))
-        (encProd encRatPoly encUnary) encRat :=
-      rat_natCast.comp (unary_to_binary.comp (by polytime))
     polytime
   refine (trim_computableInPolyTime.comp hmap).of_enc_eq fun p => congrArg encRatPoly ?_
   simp only [CoeffList.deriv, Function.comp_apply, Nat.cast_add, Nat.cast_one]
@@ -906,8 +901,6 @@ private theorem signVariations_rat_eq (l : List ℚ) :
 @[local fun_prop]
 private theorem signVariations_polyTime :
     ComputableInPolyTime (List.signVariations (α := ℚ)) encRatPoly encUnary := by
-  have htest : ComputableInPolyTime (fun p : Bool × Bool => p.1 != p.2)
-      (encProd encBool encBool) encBool := of_finite _
   exact (by polytime : ComputableInPolyTime (fun l : List ℚ =>
     let bs := (l.filter (fun q => !decide (q = 0))).map (fun q => decide (0 < q))
     (bs.zip bs.tail).countP (fun p => p.1 != p.2)) encRatPoly encUnary).of_enc_eq fun l =>
@@ -918,7 +911,6 @@ time from `encProd encSturmSeq encRat` to `encUnary`. -/
 theorem sturmVariationsList_computableInPolyTime :
     ComputableInPolyTime (fun sx : List (List ℚ) × ℚ => sturmVariationsList sx.1 sx.2)
       (encProd encSturmSeq encRat) encUnary := by
-  have := evalCoeffList_computableInPolyTime
   polytime [sturmVariationsList]
 
 @[local fun_prop]
@@ -937,8 +929,6 @@ private theorem maxAbsList_foldl_mem_or_zero (xs : List ℚ) (acc : ℚ) :
   have hm := List.max_mem
     (l := acc :: xs.map fun a => |a|) (List.cons_ne_nil _ _)
   simpa only [List.mem_cons, List.mem_map, List.max, List.foldl_map, eq_comm] using hm
-
-attribute [local fun_prop] binary_div'
 
 @[local fun_prop]
 private theorem rat_abs_polyTime : ComputableInPolyTime (fun q : ℚ => |q|) encRat encRat :=
@@ -1056,12 +1046,6 @@ private theorem mignotteSepSqInv_polyTime :
     ComputableInPolyTime mignotteSepSqInv encRatPoly encNat := by
   let ns (cs : List ℚ) := (CoeffList.trim cs).map fun q =>
     q.num * ((lcmDens (CoeffList.trim cs) / q.den : ℕ) : ℤ)
-  have hd_b : ComputableInPolyTime (fun cs : List ℚ => (CoeffList.trim cs).length - 1)
-      encRatPoly encNat := unary_to_binary.comp (by polytime)
-  have hns : ComputableInPolyTime ns encRatPoly (encList encIntBin) :=
-    mapWithInput (by polytime) (by fun_prop)
-  have hsn : ComputableInPolyTime (fun cs => ((ns cs).map fun a => a.natAbs * a.natAbs).sum)
-      encRatPoly encNat := by fun_prop
   refine (by fun_prop : ComputableInPolyTime (fun cs : List ℚ =>
     ((CoeffList.trim cs).length - 1) ^ ((CoeffList.trim cs).length - 1 + 2) *
       (((ns cs).map fun a => a.natAbs * a.natAbs).sum) ^ ((CoeffList.trim cs).length - 1 - 1))

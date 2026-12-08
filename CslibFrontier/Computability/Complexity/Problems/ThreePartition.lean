@@ -219,25 +219,14 @@ private theorem check_iff (inst : ThreePartitionInstance) (g : List ℕ) :
 private theorem computableInPolyTime_check :
     ComputableInPolyTime check (encProd encThreePartition (encList encUnary)) encBool := by
   let encIn := encProd encThreePartition (encList encUnary)
-  have hnlenBin : ComputableInPolyTime
-      (fun x : ThreePartitionInstance × List ℕ => x.1.numbers.length) encIn encNat :=
-    unary_to_binary.comp (by polytime)
   have h6 : ComputableInPolyTime (fun x : ThreePartitionInstance × List ℕ =>
-      x.2.all fun j => decide (j < x.1.numGroups)) encIn encBool := by
-    refine allWithInput (snd _ _) ?_
-    have : ComputableInPolyTime (fun q : (ThreePartitionInstance × List ℕ) × ℕ => q.2)
-        (encProd encIn encUnary) encNat := unary_to_binary.comp (snd _ _)
-    polytime
+      x.2.all fun j => decide (j < x.1.numGroups)) encIn encBool :=
+    allWithInput (snd _ _) (by polytime)
   have h7 : ComputableInPolyTime (fun x : ThreePartitionInstance × List ℕ =>
       (List.range (x.1.numbers.length / 3)).all fun j =>
         decide ((((List.range x.1.numbers.length).filter fun i => x.2.getD i 0 == j).map
-          fun i => x.1.numbers.getD i 0).sum = x.1.target)) encIn encBool := by
-    refine allWithInput (by polytime) ?_
-    have hfilt : ComputableInPolyTime (fun q : (ThreePartitionInstance × List ℕ) × ℕ =>
-        (List.range q.1.1.numbers.length).filter fun i => q.1.2.getD i 0 == q.2)
-        (encProd encIn encUnary) (encList encUnary) :=
-      filterWithInput (by polytime) (unary_beq (by polytime) (by polytime))
-    polytime
+          fun i => x.1.numbers.getD i 0).sum = x.1.target)) encIn encBool :=
+    allWithInput (by polytime) (by polytime)
   have h13 : ComputableInPolyTime (fun x : ThreePartitionInstance × List ℕ =>
       decide (0 < x.1.numGroups) && decide (x.1.numbers.length = 3 * x.1.numGroups) &&
         decide (x.1.numbers.sum = x.1.numGroups * x.1.target)) encIn encBool := by

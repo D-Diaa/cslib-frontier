@@ -10,8 +10,6 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.TSP
 import CslibFrontier.Computability.Complexity.Classes.NP.Witness
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.Undirected
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Eq
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.List.Rotate
 import Mathlib.Tactic.IntervalCases
