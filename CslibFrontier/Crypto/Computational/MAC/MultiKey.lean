@@ -37,7 +37,7 @@ import CslibFrontier.Probability.PMF.DensityBounds
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PMFSwap
-import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Multi-key MAC security with verification queries
@@ -630,33 +630,9 @@ theorem MACScheme.isOraclePPT_multiKeyVqWordReduction (M : MACScheme) {tagLimit 
     {adversary : ℕ → List Bool → WordOracleComp Bool Unit}
     (hadversary : IsOraclePPT (encFinEnum Unit) adversary) :
     IsOraclePPT (encFinEnum Unit) (M.multiKeyVqWordReduction tagLimit setup adversary) := by
-  let encChoice := encProd (encProd encUnary encBits) encMultiKeyVqWordSetup
-  let encGuess := encProd encChoice encUnary
-  let choice := ComputableInPolyTime.snd (encProd encUnary encBits) encMultiKeyVqWordSetup
-  let context := ComputableInPolyTime.fst encChoice encUnary
-  let count := encMultiKeyVqWordSetup_additionalKeys_polyTime choice
-  let parameter := context.fst'.fst'
-  have hguess := (isPPTOn_sampleDyadicIndex count).isOraclePPTOn (Operation := Bool)
-  have hkeys := ((M.isPPTOn_keyGen_comp parameter).replicate
-    (count.comp context)).isOraclePPTOn (Operation := Bool)
-  have hrun := (M.isOraclePPTOn_runMultiKeyVqWordForger hadversary).map
-    (ComputableInPolyTime.fst _ _)
-  let args := ComputableInPolyTime.fst encGuess (encList encBits)
-  let paramWithKeys := parameter.comp args
-  have hcaller := encMultiKeyVqCaller_mk_polyTime paramWithKeys args.snd'
-    (hlimit.comp paramWithKeys) (ComputableInPolyTime.snd encGuess (encList encBits))
-    (encMultiKeyVqWordSetup_aux_polyTime (choice.comp (context.comp args)))
-  have hcontinue : IsOraclePPTOn encGuess (encFinEnum Unit) (fun x =>
-      if x.2 ≤ x.1.2.additionalKeys then do
-        let keys ← ProbOracleComp.sample
-          (OracleComp.replicate x.1.2.additionalKeys (M.keyGen x.1.1.1))
-        Prod.fst <$> M.runMultiKeyVqWordForger adversary
-          ⟨x.1.1.1, x.2, tagLimit x.1.1.1, keys, x.1.2.aux⟩
-      else pure ()) := by
-    exact IsOraclePPTOn.ite (by fun_prop) (hkeys.bind_with (hrun.preprocess hcaller))
-      (ComputableInPolyTime.const ()).isPPTOn.isOraclePPTOn
-  exact ((hsetup.isOraclePPTOn (Operation := Bool)).bind_with
-    (hguess.bind_with hcontinue)).isOraclePPT
+  have _ := M.isOraclePPTOn_runMultiKeyVqWordForger hadversary
+  have _ := M.keyGen_ppt
+  exact IsOraclePPTOn.isOraclePPT (by realize_ppt [MACScheme.multiKeyVqWordReduction])
 
 /-- The security implication in [BonehShoup2023], Version 0.6, Exercise 6.3(b), printed
 pp. 246–247, in the strict word-oracle model. An efficient adversary chooses a positive number of

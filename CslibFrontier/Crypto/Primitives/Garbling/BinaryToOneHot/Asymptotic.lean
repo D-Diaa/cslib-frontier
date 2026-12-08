@@ -27,8 +27,7 @@ import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PPT
-import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -529,55 +528,10 @@ theorem isOraclePPT_oneHotReduction {σ : Type} {encσ : σ ↪ List Bool}
     {B : ℕ → OneHotAdversary σ}
     (hB : TwoStage.IsPPT encUnit encBits (encSilentOption encBits) encBool encσ B) :
     IsOraclePPT encBool (oneHotReduction hash width B) := by
-  have hchoose : IsOraclePPTOn (Operation := Unit) (encProd encUnary encBits) (encProd encBits encσ)
-      (fun p => ProbOracleComp.sample ((B p.1).choose ())) :=
-    (hB.choose.preprocess (by polytime : ComputableInPolyTime
-      (fun p : ℕ × List Bool => (p.1, ())) (encProd encUnary encBits)
-      (encProd encUnary encUnit))).isOraclePPTOn
-  have hk : ComputableInPolyTime (fun p : (ℕ × List Bool) × (List Bool × σ) => p.1.1)
-      (encProd (encProd encUnary encBits) (encProd encBits encσ)) encUnary := by polytime
-  have hw_k : ComputableInPolyTime (fun p : (ℕ × List Bool) × (List Bool × σ) => width p.1.1)
-      (encProd (encProd encUnary encBits) (encProd encBits encσ)) encUnary := hw.comp hk
-  have hguard : ComputableInPolyTime
-      (fun p : (ℕ × List Bool) × (List Bool × σ) =>
-        decide (p.2.1.length = width p.1.1 + 1 ∧ width p.1.1 ≤ 2 ^ p.1.1))
-      (encProd (encProd encUnary encBits) (encProd encBits encσ)) encBool :=
-    ComputableInPolyTime.decide_and
-      (ComputableInPolyTime.decide_eq' (encB := encUnary) (by polytime) (by polytime))
-      (ComputableInPolyTime.binary_le'
-        (ComputableInPolyTime.unary_to_binary.comp hw_k)
-        (ComputableInPolyTime.binary_two_pow.comp hk))
-  have hsample : IsPPTOn encUnary encBits BitString.sampleList := by ppt
-  have hcoins : IsOraclePPTOn (Operation := Unit)
-      (encProd (encProd encUnary encBits) (encProd encBits encσ)) encBits
-      (fun p => ProbOracleComp.sample (BitString.sampleList ((width p.1.1 + 1) * (p.1.1 + 2)))) :=
-    (hsample.preprocess (by polytime : ComputableInPolyTime
-      (fun p : (ℕ × List Bool) × (List Bool × σ) => (width p.1.1 + 1) * (p.1.1 + 2))
-      (encProd (encProd encUnary encBits) (encProd encBits encσ)) encUnary)).isOraclePPTOn
-  have hloop : IsOraclePPTOn (Operation := Unit)
-      (encProd (encProd (encProd encUnary encBits) (encProd encBits encσ)) encBits) encStepState
-      (fun q => OracleComp.iterate (width q.1.1.1) (wordStep hash ((q.1.1.1, q.1.2.1), q.2))
-        (wordInit ((q.1.1.1, q.1.2.1), q.2))) :=
-    (isOraclePPTOn_iterateWordStep hh hw hpow).preprocess (by polytime [encStepInput] :
-      ComputableInPolyTime (fun q : ((ℕ × List Bool) × (List Bool × σ)) × List Bool =>
-        ((q.1.1.1, q.1.2.1), q.2)) _ encStepInput)
-  have hguessSome : IsOraclePPTOn (Operation := Unit)
-      (encProd (encProd (encProd (encProd encUnary encBits) (encProd encBits encσ)) encBits)
-        encStepState) encBool
-      (fun r => ProbOracleComp.sample
-        ((B r.1.1.1.1).guess r.1.1.2.2 (some (r.1.2 ++ (stepCts r.2).flatten)))) :=
-    (hB.guess.preprocess (by polytime [encStepState, stepCts] : ComputableInPolyTime
-      (fun r : (((ℕ × List Bool) × (List Bool × σ)) × List Bool) × StepState =>
-        (r.1.1.1.1, (r.1.1.2.2, some (r.1.2 ++ (stepCts r.2).flatten))))
-      _ (encProd encUnary (encProd encσ (encSilentOption encBits))))).isOraclePPTOn
-  have hguessNone : IsOraclePPTOn (Operation := Unit)
-      (encProd (encProd encUnary encBits) (encProd encBits encσ))
-      encBool (fun p => ProbOracleComp.sample ((B p.1.1).guess p.2.2 none)) :=
-    (hB.guess.preprocess (by polytime : ComputableInPolyTime
-      (fun p : (ℕ × List Bool) × (List Bool × σ) => (p.1.1, (p.2.2, none)))
-      _ (encProd encUnary (encProd encσ (encSilentOption encBits))))).isOraclePPTOn
-  exact hchoose.bind_with (IsOraclePPTOn.ite hguard
-    (hcoins.bind_with (hloop.bind_with hguessSome)) hguessNone)
+  have _ := hB.choose
+  have _ := hB.guess
+  have _ := isOraclePPTOn_iterateWordStep hh hw hpow
+  exact IsOraclePPTOn.isOraclePPT (by realize_ppt [oneHotReduction, stepCts])
 
 end Efficiency
 

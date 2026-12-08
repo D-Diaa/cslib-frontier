@@ -14,8 +14,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.De
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
-import CslibFrontier.Tactic.PolyTime
-import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.SuppCases
 
@@ -199,16 +198,8 @@ theorem isPPTOn_run_indexedSigningOracle (S : IndexedSignatureScheme) {adversary
       (fun pair : (ℕ × (List Bool × List Bool)) ×
           ((Unit × List Bool) × List (ℕ × List Bool)) =>
         S.indexedSigningOracle pair.1.1 pair.1.2.2 pair.2.1 pair.2.2) := by
-    unfold indexedSigningOracle
-    apply IsPPTOn.ite
-    · polytime
-    · refine (S.sign_ppt.preprocess (prepare := fun pair :
-          (ℕ × (List Bool × List Bool)) × ((Unit × List Bool) × List (ℕ × List Bool)) =>
-          (pair.1.2.2, (requestDecoder.decode pair.2.1.2).1,
-            (requestDecoder.decode pair.2.1.2).2)) ?_).bind_with ?_
-      · polytime
-      · exact ComputableInPolyTime.isPPTOn (by polytime)
-    · ppt
+    have _ := requestDecoder.computableInPolyTime
+    realize_ppt [indexedSigningOracle]
   apply hadversary.run_interpret_preprocess
     (prepare := fun caller : ℕ × (List Bool × List Bool) => (caller.1, caller.2.1))
     (initial := fun _ => ([] : List (ℕ × List Bool)))

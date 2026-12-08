@@ -23,7 +23,7 @@ import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Oracle.Codec
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Word-level birthday attack on block ciphers
@@ -117,38 +117,13 @@ private theorem isOraclePPTOn_wordBirthdayStep {blockLen : ℕ → ℕ}
     (hblockLen : ComputableInPolyTime blockLen encUnary encUnary) :
     IsOraclePPTOn (encProd encUnary (encProd (encList encBits) encBool))
       (encProd (encList encBits) encBool)
-      (fun pair : ℕ × (List (List Bool) × Bool) => wordBirthdayStep blockLen pair.1 pair.2) := by
-  let inp : (ℕ × (List (List Bool) × Bool)) ↪ List Bool :=
-    encProd encUnary (encProd (encList encBits) encBool)
-  have hn : ComputableInPolyTime (fun p : ℕ × (List (List Bool) × Bool) => p.1) inp encUnary :=
-    .fst _ _
-  have hq : ComputableInPolyTime
-      (fun p : ℕ × (List (List Bool) × Bool) => BitString.lowBits (blockLen p.1) p.2.1.length)
-      inp encBits :=
-    ComputableInPolyTime.bitsLow (hblockLen.comp hn) (ComputableInPolyTime.unary_to_binary.comp
-      ((ComputableInPolyTime.length_list encBits).comp (.fst' (.snd _ _))))
-  have hquery : IsOraclePPTOn inp (encProd inp encBits)
-      (fun p => (fun r => (p, r)) <$>
-        (List.take (blockLen p.1) <$>
-          ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool)
-            ((), BitString.lowBits (blockLen p.1) p.2.1.length))) :=
-    (IsOraclePPTOn.query_take () hq (hblockLen.comp hn)).keep_input
-  have hmap : ComputableInPolyTime
-      (fun q : (ℕ × (List (List Bool) × Bool)) × List Bool =>
-        (q.2 :: q.1.2.1, q.1.2.2 || q.1.2.1.any fun prev => decide (prev = q.2)))
-      (encProd inp encBits) (encProd (encList encBits) encBool) := by
-    have hqseen : ComputableInPolyTime
-        (fun q : (ℕ × (List (List Bool) × Bool)) × List Bool => q.1.2.1)
-        (encProd inp encBits) (encList encBits) := by fun_prop
-    have hany : ComputableInPolyTime
-        (fun q : (ℕ × (List (List Bool) × Bool)) × List Bool =>
-          q.1.2.1.any fun prev => decide (prev = q.2))
-        (encProd inp encBits) encBool :=
-      hqseen.anyWithInput (by fun_prop)
-    fun_prop
-  convert hquery.map hmap using 1
-  funext pair
-  simp [wordBirthdayStep, bind_pure_comp]
+      (fun pair : ℕ × (List (List Bool) × Bool) => wordBirthdayStep blockLen pair.1 pair.2) :=
+  (by realize_ppt : IsOraclePPTOn (encProd encUnary (encProd (encList encBits) encBool))
+      (encProd (encList encBits) encBool) fun pair => do
+      let reply ← List.take (blockLen pair.1) <$>
+        ProbOracleComp.query ((), BitString.lowBits (blockLen pair.1) pair.2.1.length)
+      pure (reply :: pair.2.1, pair.2.2 || pair.2.1.any fun prev => decide (prev = reply))).of_eq
+    fun pair => by simp [wordBirthdayStep, map_eq_bind_pure_comp, bind_assoc]
 
 /-- `wordBirthdayDistinguisher blockLen Q` runs in probabilistic polynomial time when `blockLen`
 and `Q` are computable in polynomial time on unary inputs. -/
@@ -156,8 +131,8 @@ theorem isOraclePPT_wordBirthdayDistinguisher {blockLen Q : ℕ → ℕ}
     (hblockLen : ComputableInPolyTime blockLen encUnary encUnary)
     (hQ : ComputableInPolyTime Q encUnary encUnary) :
     IsOraclePPT encBool (wordBirthdayDistinguisher blockLen Q) := by
-  have hcount : ComputableInPolyTime (fun n => min (Q n) (2 ^ blockLen n)) encUnary encUnary :=
-    ComputableInPolyTime.binary_min_unary' hQ (ComputableInPolyTime.binary_two_pow.comp hblockLen)
+  have hcount : ComputableInPolyTime (fun n => min (Q n) (2 ^ blockLen n)) encUnary encUnary := by
+    realize_ppt
   have hgrowth : ∀ n (state next : List (List Bool) × Bool),
       next ∈ OracleComp.support (wordBirthdayStep blockLen n state) →
       (encProd (encList encBits) encBool next).length ≤

@@ -14,7 +14,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Iteration
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # No linear feedback shift register is a pseudorandom generator
@@ -158,14 +158,8 @@ private theorem computableInPolyTime_clock :
     ComputableInPolyTime
       (fun p : List Bool × (List Bool × List Bool) => clock p.1 p.2)
       (encProd encBits (encProd encBits encBits)) (encProd encBits encBits) := by
-  have hp := ComputableInPolyTime.id' (encIn := encProd encBits (encProd encBits encBits))
-  have hstate := hp.snd'.snd'
-  have hfeedback := ComputableInPolyTime.bitsListDot hp.fst' hstate
-  have hhead := (ComputableInPolyTime.headD (encA := encBool) (encL := encBits) false).comp hstate
-  have hnext := ComputableInPolyTime.bitsTail.comp
-    (ComputableInPolyTime.bitsAppend hstate (ComputableInPolyTime.bitsCons hfeedback (.const [])))
-  exact (ComputableInPolyTime.bitsAppend hp.snd'.fst'
-    (ComputableInPolyTime.bitsCons hhead (.const []))).prod hnext
+  have _ := ComputableInPolyTime.headD (encA := encBool) (encL := encBits) false
+  realize_ppt [clock, step]
 
 /-- The LFSR family is computable in polynomial time when its tap masks and its output length
 are. With `length_wordGenerator` this gives every condition of

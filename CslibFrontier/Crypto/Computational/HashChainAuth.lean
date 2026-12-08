@@ -25,7 +25,7 @@ import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Computational security of Lamport / S/KEY hash-chain authentication
@@ -148,13 +148,8 @@ theorem computableInPolyTime_otp :
 theorem computableInPolyTime_initState :
     ComputableInPolyTime (fun p : List Bool × ℕ => initState f p.1 p.2)
       (encProd encBits encUnary) encVerifierState := by
-  have hotp : ComputableInPolyTime (fun p : List Bool × ℕ => otp f p.1 p.2 0)
-      (encProd encBits encUnary) encBits :=
-    (computableInPolyTime_otp hf hlen).comp
-      ((ComputableInPolyTime.fst encBits encUnary).prod
-        ((ComputableInPolyTime.snd encBits encUnary).prod (ComputableInPolyTime.const 0)))
-  exact encVerifierState_mk_polyTime hotp (ComputableInPolyTime.const 0)
-    (ComputableInPolyTime.snd encBits encUnary)
+  have _ := computableInPolyTime_otp hf hlen
+  realize_ppt [initState]
 
 /-- Skip S/KEY verification `verifySkip` is deterministic polynomial time when `skip` is unary. -/
 theorem computableInPolyTime_verifySkip :
@@ -422,42 +417,18 @@ theorem isPPT_hashChainInverter {f : List Bool → List Bool} {d : ℕ → ℕ}
     hadversary (computableInPolyTime_chainPrepare hf hlen hd)
     (isPPTOn_chainHandler hf hlen hd) (ComputableInPolyTime.const ()) (fun _ _ => True)
     (fun _ => trivial) hres hpres
-  have hsample : IsPPTOn (encProd encUnary encBits) encUnary
-      (fun p : ℕ × List Bool => ProbComp.sampleDyadicIndex (d p.1)) :=
-    isPPTOn_sampleDyadicIndex (hd.comp (by polytime))
-  have hd' : ComputableInPolyTime (fun p : (ℕ × List Bool) × ℕ => d p.1.1)
-      (encProd (encProd encUnary encBits) encUnary) encUnary := hd.comp (by polytime)
-  have hlt : ComputableInPolyTime (fun p : (ℕ × List Bool) × ℕ => decide (p.2 < d p.1.1))
-      (encProd (encProd encUnary encBits) encUnary) encBool := by polytime
-  have hctx : ComputableInPolyTime (fun p : (ℕ × List Bool) × ℕ => (⟨p.1.1, p.1.2, p.2⟩ : ChainCtx))
-      (encProd (encProd encUnary encBits) encUnary) encChainCtx :=
-    encChainCtx_mk_polyTime (by polytime) (by polytime) (by polytime)
-  have hdo : IsPPTOn (encProd (encProd encUnary encBits) encUnary) encBits
-      (fun p : (ℕ × List Bool) × ℕ =>
-        let ctx : ChainCtx := ⟨p.1.1, p.1.2, p.2⟩
-        do
-          let out ← ((adversary (chainPrepare f d ctx).1 (chainPrepare f d ctx).2).runState
-            (fun req s => chainHandler f d ctx req s)).run ()
-          return chainPost f d (ctx, out)) := by
-    simpa only [bind_pure_comp] using (hrun.preprocess hctx).map_with
-      ((computableInPolyTime_chainPost hf hlen hd).comp
-        ((hctx.comp (ComputableInPolyTime.fst _ _)).prod (ComputableInPolyTime.snd _ _)))
+  have _ := computableInPolyTime_chainPost hf hlen hd
   let body : ℕ → List Bool → ProbComp (List Bool) := fun n c => do
     let g ← ProbComp.sampleDyadicIndex (d n)
-    if decide (g < d n) = true then
+    if g < d n then
       let ctx : ChainCtx := ⟨n, c, g⟩
       let out ← ((adversary (chainPrepare f d ctx).1 (chainPrepare f d ctx).2).runState
         (fun req s => chainHandler f d ctx req s)).run ()
       return chainPost f d (ctx, out)
-    else
-      return []
-  have hbody : IsPPTOn (encProd encUnary encBits) encBits (fun input => body input.1 input.2) :=
-    hsample.bind_with (IsPPTOn.ite hlt hdo
-      (ComputableInPolyTime.const (encIn := encProd (encProd encUnary encBits) encUnary)
-        (encOut := encBits) []).isPPTOn)
-  exact hbody.isPPT.congr fun n c => by
+    else return []
+  exact (IsPPTOn.isPPT (program := body) (by realize_ppt [body])).congr fun n c => by
     dsimp only [body, chainPrepare, chainHandler, chainPost, hashChainInverter]
-    simp only [decide_eq_true_eq, apply_ite pure]
+    simp only [apply_ite pure]
 
 private theorem chainIdx_verify_eq (f : List Bool → List Bool) {D : ℕ} (hD : 0 < D)
     (seed : List Bool) (q : Unit × List Bool) (tok : List Bool) :
@@ -827,35 +798,11 @@ theorem isPPT_hashChainStateInverter {f : List Bool → List Bool} {d s : ℕ �
     {adversary : HashChainStateForger}
     (hadversary : IsPPTOn encHashChainStateIn encHashChainOut (fun p => adversary p.1 p.2)) :
     IsPPT encBits (hashChainStateInverter f d s adversary) := by
-  have hcond : ComputableInPolyTime (fun p : ℕ × List Bool => decide (s p.1 < d p.1))
-      (encProd encUnary encBits) encBool := by
-    have hs' : ComputableInPolyTime (fun p : ℕ × List Bool => s p.1)
-        (encProd encUnary encBits) encUnary := hs.comp (by polytime)
-    have hd' : ComputableInPolyTime (fun p : ℕ × List Bool => d p.1)
-        (encProd encUnary encBits) encUnary := hd.comp (by polytime)
-    polytime
-  have hst : ComputableInPolyTime
-      (fun p : ℕ × List Bool => (p.1, (⟨p.2, s p.1, d p.1⟩ : VerifierState (List Bool))))
-      (encProd encUnary encBits) encHashChainStateIn := by
-    have hcur : ComputableInPolyTime (fun p : ℕ × List Bool => p.2)
-        (encProd encUnary encBits) encBits := by polytime
-    have hs' : ComputableInPolyTime (fun p : ℕ × List Bool => s p.1)
-        (encProd encUnary encBits) encUnary := hs.comp (by polytime)
-    have hd' : ComputableInPolyTime (fun p : ℕ × List Bool => d p.1)
-        (encProd encUnary encBits) encUnary := hd.comp (by polytime)
-    exact (ComputableInPolyTime.fst encUnary encBits).prod
-      (encVerifierState_mk_polyTime hcur hs' hd')
-  have hiter : ComputableInPolyTime (fun q : ℕ × List Bool => f^[q.1 - 1] q.2)
+  have _ : ComputableInPolyTime (fun q : ℕ × List Bool => f^[q.1 - 1] q.2)
       encHashChainOut encBits :=
-    ComputableInPolyTime.iterate_of_bounded_growth (growth := 0) (by polytime) (by polytime) hf
-      (fun _ => by simp [encBits, hlen])
-  have hthen : IsPPTOn (encProd encUnary encBits) encBits
-      (fun p : ℕ × List Bool => do
-        let q ← adversary p.1 ⟨p.2, s p.1, d p.1⟩
-        return f^[q.1 - 1] q.2) := by
-    simpa only [bind_pure_comp] using
-      (hadversary.preprocess hst).map_with (hiter.comp (ComputableInPolyTime.snd _ _))
-  exact (IsPPTOn.ite hcond hthen (ComputableInPolyTime.const []).isPPTOn).isPPT
+    ComputableInPolyTime.iterate_of_bounded_growth (growth := 0) (by realize_ppt) (by realize_ppt)
+      hf (fun _ => by simp [encBits, hlen])
+  exact IsPPTOn.isPPT (by realize_ppt [hashChainStateInverter])
 
 /-- Exact factor-`1` concrete bound connecting `hashChainStateGame` to `inversionGame` for any
 length-preserving bijection `f`, via
