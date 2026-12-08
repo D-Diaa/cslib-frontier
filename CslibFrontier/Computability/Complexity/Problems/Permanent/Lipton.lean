@@ -16,6 +16,7 @@ import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Lipton's permanent random self-reduction in the `ProbOracleComp` query-complexity model
@@ -225,10 +226,8 @@ theorem length_transcript_liptonPermanentTrial {State : Type}
       (ProbOracleComp.runWith (OracleComp.withTranscript oracle)
         (liptonPermanentTrial ν A) (s, [])).support) :
     transcript.length = n + 1 := by
-  simp only [liptonPermanentTrial, bind_pure_comp, ProbOracleComp.runWith_sample_bind,
-    ProbOracleComp.runWith_map, PMF.mem_support_bind_iff, PMF.mem_support_map_iff, Prod.map,
-    id_eq, Prod.mk.injEq] at hmem
-  obtain ⟨R, -, ⟨y, _, _⟩, hy, -, rfl, rfl⟩ := hmem
+  supp_cases hmem [liptonPermanentTrial, bind_pure_comp, ProbOracleComp.runWith_sample_bind,
+    ProbOracleComp.runWith_map, Prod.map] with ⟨R, ⟨y, _, _⟩, hy, -, rfl, rfl⟩
   exact length_transcript_pi_query oracle (fun i : Fin (n + 1) => A + ν i • R) hy
 
 /-- **Single-trial failure probability bound.** Against a deterministic oracle `O`, the probability
@@ -408,9 +407,8 @@ theorem length_transcript_liptonPermanentPlurality {State : Type}
       (ProbOracleComp.runWith (OracleComp.withTranscript oracle)
         (liptonPermanentPlurality k ν A) (s, [])).support) :
     transcript.length = k * (n + 1) := by
-  simp only [liptonPermanentPlurality, ProbOracleComp.runWith_map, PMF.mem_support_map_iff,
-    Prod.map, id_eq, Prod.mk.injEq] at hmem
-  obtain ⟨⟨xs, _, _⟩, hxs, -, rfl, rfl⟩ := hmem
+  supp_cases hmem [liptonPermanentPlurality, ProbOracleComp.runWith_map, Prod.map] with
+    ⟨⟨xs, _, _⟩, hxs, -, rfl, rfl⟩
   exact length_transcript_replicate oracle k (length_transcript_liptonPermanentTrial oracle ν A) hxs
 
 /-- **General plurality corollary for Lipton's algorithm.** Whenever the single-trial error bound
