@@ -7437,6 +7437,7 @@ public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.
 public import CslibFrontier.Crypto.Computational.PRGToOneWay
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.ProjectiveChartJacobian
 public import CslibFrontier.Logics.Propositional.Resolution.BoundaryExpansion
+public import CslibFrontier.Crypto.Protocols.MPC.SPDZCircuit.Active
 public import CslibFrontier.Foundations.Relation.Transport
 public import CslibFrontier.Algorithms.WordRAM.Yates
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.PolyTime
@@ -7774,6 +7775,7 @@ public import CslibFrontier.Computability.Circuit.MinPlus.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Step.Init
 public import CslibFrontier.MachineLearning.OnlineLearning.SequentialShattering
 public import CslibFrontier.Computability.RelationAlgebra.Undecidable
+public import CslibFrontier.Foundations.Data.Fin.NeZero
 public import CslibFrontier.Computability.MCSP.NTIME
 public import CslibFrontier.Foundations.Quantum.PauliGroup
 public import CslibFrontier.Computability.PropertyTesting.Linearity
