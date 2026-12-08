@@ -4702,6 +4702,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Seq
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.Realize
 public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Crypto.Computational.ProxyReEncryption.Concrete
+public import CslibFrontier.Crypto.Computational.ProgrammablePRF.Basic
 public import CslibFrontier.Computability.Complexity.Classes.Space.Time
 public import CslibFrontier.Computability.PCP.Approximation.SetCover.ApproxReduction
 public import CslibFrontier.Probability.StatisticalDistance.Event
@@ -9936,6 +9937,7 @@ public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.Drawi
 public import CslibFrontier.Computability.Communication.Protocol.AlternatingRounds
 public import CslibFrontier.Crypto.Computational.Nonuniform.Advice
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.RotationMap.Family
+public import CslibFrontier.Crypto.Computational.ProgrammablePRF.KeySize
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Input
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Fin
 public import CslibFrontier.Computability.WordRAM.Realization.ArrayFill
