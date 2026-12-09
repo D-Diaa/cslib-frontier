@@ -11488,6 +11488,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAdaptiveOTPChann
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.Initialize
 public import CslibFrontier.Computability.PCP.Encoded.Amplification.Arithmetic
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.RefuterCode
+public import CslibFrontier.Crypto.Computational.KurosawaDesmedt
 public import CslibFrontier.Computability.DecisionTree.Fourier
 public import CslibFrontier.Crypto.Computational.Encryption.LoRCPA.Concrete
 public import CslibFrontier.DataStructure.SearchTree.PointerMachine.Representation
