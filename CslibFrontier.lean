@@ -1987,6 +1987,7 @@ public import CslibFrontier.Computability.Complexity.Problems.JobSequencing
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkCell.Layout
 public import CslibFrontier.Computability.BranchingProgram.Algebraic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.AlternatingQueryMachine
+public import CslibFrontier.Foundations.RingTheory.VasconcelosKrullIntersectionAndArtinianStructure
 public import CslibFrontier.DataStructure.PrefixSums.CellProbe.LowerBound
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Frontend.Scan
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Extension
@@ -7344,6 +7345,7 @@ public import CslibFrontier.Computability.Circuit.Monotone.BipartiteMatching.App
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.CriticalParameterEvaluation
 public import CslibFrontier.Computability.MCSP.AdaptiveWitnesses
 public import CslibFrontier.Computability.Circuit.Quantum.Teleportation
+public import CslibFrontier.Foundations.FieldTheory.AbelRuffiniGaloisSolvabilityKummerAndArtinSchreier
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Interactive.Concrete
 public import CslibFrontier.Algorithms.LinearAlgebra.MarginCertificate
 public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Morphism
@@ -7724,6 +7726,7 @@ public import CslibFrontier.Computability.Complexity.Classes.SBP.Amplification
 public import CslibFrontier.Foundations.BooleanAnalysis.CoordinateOperators
 public import CslibFrontier.Computability.PolyTime.BinaryFieldInterpolation
 public import CslibFrontier.Algorithms.WordRAM.TwoSAT.EquivDFS
+public import CslibFrontier.Foundations.Order.KnasterTarskiMacNeilleCantorNormalFormAndGoodstein
 public import CslibFrontier.Foundations.BooleanAnalysis.RademacherBerryEsseen
 public import CslibFrontier.Logics.Propositional.LineProof
 public import CslibFrontier.Algorithms.WordRAM.XORSATDense
@@ -7859,6 +7862,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Permanent.VNPComple
 public import CslibFrontier.Logics.SecondOrder.Encoding
 public import CslibFrontier.GameTheory.Reputation.WhitewashingWelfare
 public import CslibFrontier.Algorithms.Lean.AhoCorasick.Basic
+public import CslibFrontier.Foundations.RingTheory.NoetherNormalizationCohenSeidenbergAndLaskerNoether
 public import CslibFrontier.Computability.Circuit.Prefix.OptimalDepth
 public import CslibFrontier.Algorithms.WordRAM.CSP.BinaryCSP
 public import CslibFrontier.Computability.Circuit.Boolean.Oracle
