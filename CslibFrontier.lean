@@ -756,6 +756,7 @@ public import CslibFrontier.Crypto.Computational.Stretch.Quantitative
 public import CslibFrontier.Computability.Complexity.Classes.PP.Oracle.Space
 public import CslibFrontier.Computability.PointerMachine.Basic
 public import CslibFrontier.GameTheory.LoadBalancing.Basic
+public import CslibFrontier.Crypto.Computational.RLWE.RGSW
 public import CslibFrontier.Computability.Communication.Lifting.RatioProbability
 public import CslibFrontier.Languages.Electrical.NetlistIsomorphism
 public import CslibFrontier.Foundations.Geometry.Polygonal.RayParityColors
