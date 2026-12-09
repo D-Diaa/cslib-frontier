@@ -60,10 +60,6 @@ size `N(n)` as `n → ∞` while privacy holds against uniform strict-PPT advers
 * `SingleServerCPIRFamily.wordINDCPA_chosenIndexPrivate_family`: `Encryption.WordINDCPA` implies
   adaptive chosen-index privacy for every family whose server query matches `pkCiphertextQuery` on
   a polynomial-time encoder with equal lengths on valid encoded indices `encIdx n i`.
-* `Cslib.Crypto.Protocols.PIR.Computational.flatToMatrixDb_flatToMatrixIdx`,
-  `Cslib.Crypto.Protocols.PIR.Computational.val_flatToMatrixIdx_fst`,
-  `Cslib.Crypto.Protocols.PIR.Computational.val_flatToMatrixIdx_snd`: lookup and coordinate
-  identities for row-major square-matrix views.
 
 ## Scope and modeling boundaries
 

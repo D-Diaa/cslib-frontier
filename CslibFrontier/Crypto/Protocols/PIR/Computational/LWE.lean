@@ -71,13 +71,10 @@ LWE assumption, and the 2D matrix paradigm of [KushilevitzOstrovsky1997], tracke
   chosen-index privacy (and hence `IsCompPrivate` via
   `SingleServerCPIR.IsChosenIndexPrivate.isCompPrivate`) from `DecisionLWE`.
 * `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_lweBlockMatrixCPIR`,
-  `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_lweBitMatrixCPIR`: exact unframed
+  `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_lweBitMatrixCPIR`: worst-case unframed
   one-round wire bound `(c + r) * (n κ + 1) * w κ`.
-* `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnline_correct`,
-  `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnline_comm_eq`,
-  `Cslib.Crypto.Protocols.PIR.Computational.simplePIRHint_comm_eq`: deterministic algebraic
-  correctness and exact `(r + c) * w` online / `r * n * w` hint bit lengths for the SimplePIR
-  offline-hint split.
+* `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnline_correct`: deterministic algebraic
+  correctness for the SimplePIR offline-hint split.
 
 ## Scope and modeling boundaries
 
@@ -91,8 +88,8 @@ LWE assumption, and the 2D matrix paradigm of [KushilevitzOstrovsky1997], tracke
 * **Stateless vs. offline-hint models**: `lweBlockMatrixCPIR` includes the fresh public matrix `A`
   in every one-round query (total wire `(c + r) * (n κ + 1) * w κ` bits), fitting
   `SingleServerCPIR`. Section 5 (`simplePIRHint`, `simplePIROnlineQuery`, `simplePIROnlineAnswer`,
-  `simplePIROnlineReconstruct`) formalizes **deterministic algebraic correctness and wire lengths
-  only** — computational privacy (including multi-query privacy under a reused public matrix `A`),
+  `simplePIROnlineReconstruct`) formalizes **deterministic algebraic correctness only** —
+  computational privacy (including multi-query privacy under a reused public matrix `A`),
   honest-party efficiency, and `PIR.Preprocessing.Scheme` integration remain open under `#12909`.
 * **Growing families**: Asymptotic families with growing matrix dimensions and honest-party
   efficiency (`SingleServerCPIRFamily.IsEfficient`) live in
@@ -140,12 +137,6 @@ theorem lweDecodeBlock_lt (w B val : ℕ) : lweDecodeBlock w B val < 2 ^ B := by
   unfold lweDecodeBlock
   split_ifs <;> exact Nat.mod_lt _ (Nat.two_pow_pos B)
 
-private theorem nat_div_eq_of_bounds {a b q : ℕ} (hb : 0 < b) (hlo : q * b ≤ a)
-    (hhi : a < (q + 1) * b) : a / b = q :=
-  le_antisymm
-    (Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul hb).mpr hhi))
-    ((Nat.le_div_iff_mul_le hb).mpr hlo)
-
 private theorem lweDecodeBlock_div_of_val {w B q val : ℕ} {err : ℤ}
     (hBw : B < w) (herr_nat : err.natAbs < 2 ^ (w - B - 1))
     (hval : (val : ℤ) = (q : ℤ) * ((2 ^ (w - B) : ℕ) : ℤ) + err) :
@@ -164,7 +155,7 @@ private theorem lweDecodeBlock_div_of_val {w B q val : ℕ} {err : ℤ}
     have : ((val + 2 ^ (w - B - 1) : ℕ) : ℤ) < (((q + 1) * 2 ^ (w - B) : ℕ) : ℤ) := by
       rw [Nat.cast_add, Nat.cast_mul, Nat.cast_add, Nat.cast_one, add_mul, one_mul]; linarith
     exact_mod_cast this
-  exact nat_div_eq_of_bounds (Nat.two_pow_pos _) hlo hhi
+  exact Nat.div_eq_of_lt_le hlo hhi
 
 /-- Exact block rounding recovery: for `B < w`, `m < 2 ^ B`, and additive integer error `err`
 satisfying `2 ^ (B + 1) * err.natAbs < 2 ^ w`, `lweDecodeBlock` recovers `m` from the canonical
@@ -241,9 +232,9 @@ theorem lweDecodeBlock_one_eq_decodeResidue {w val : ℕ} (hval : val < 2 ^ w) :
     · rw [Nat.div_eq_of_lt (by omega)]
       omega
     · by_cases hhi : val < 3 * 2 ^ k
-      · rw [nat_div_eq_of_bounds (q := 1) (by omega) (by omega) (by omega)]
+      · rw [Nat.div_eq_of_lt_le (k := 1) (by omega) (by omega)]
         omega
-      · rw [nat_div_eq_of_bounds (q := 2) (by omega) (by omega) (by omega)]
+      · rw [Nat.div_eq_of_lt_le (k := 2) (by omega) (by omega)]
         omega
 
 /-- `lweDecodeBlock` is computable in polynomial time from unary `w, B` and binary `val`. -/
@@ -618,9 +609,7 @@ theorem isChosenIndexPrivate_lweBitMatrixCPIR {n w η : ℕ → ℕ} {r c : ℕ}
 
 /-! ### 4. Communication Bounds -/
 
-/-- Exact total wire length (query plus answer) for every supported execution of
-`lweBlockMatrixCPIR`: zero framing overhead because `Matrix.toBinary` is fixed-width. -/
-theorem length_query_add_answer_lweBlockMatrixCPIR (n w η : ℕ → ℕ) (r c B κ : ℕ)
+private theorem length_query_add_answer_lweBlockMatrixCPIR (n w η : ℕ → ℕ) (r c B κ : ℕ)
     (D : Fin r × Fin c → Fin (2 ^ B)) (idx : Fin r × Fin c) (sWord qWord : List Bool)
     (hsupp : (sWord, qWord) ∈
       (ProbComp.eval ((lweBlockMatrixCPIR n w η r c B).query κ idx)).support) :
@@ -631,18 +620,20 @@ theorem length_query_add_answer_lweBlockMatrixCPIR (n w η : ℕ → ℕ) (r c B
   simp only [lweBlockMatrixCPIR, Cslib.Matrix.length_toBinary]
   ring
 
-/-- **Exact one-round wire bound for `lweBlockMatrixCPIR`**: `(c + r) * (n κ + 1) * w κ` bits. -/
+/-- **Worst-case one-round wire bound for `lweBlockMatrixCPIR`**: `(c + r) * (n κ + 1) * w κ` bits.
+-/
 theorem hasCommBound_lweBlockMatrixCPIR (n w η : ℕ → ℕ) (r c B : ℕ) :
     (lweBlockMatrixCPIR n w η r c B).HasCommBound (fun κ => (c + r) * (n κ + 1) * w κ) :=
   fun κ D idx sWord qWord hsupp =>
     (length_query_add_answer_lweBlockMatrixCPIR n w η r c B κ D idx sWord qWord hsupp).le
 
-/-- **Exact one-round wire bound for `lweBitMatrixCPIR`**: `(c + r) * (n κ + 1) * w κ` bits. -/
+/-- **Worst-case one-round wire bound for `lweBitMatrixCPIR`**: `(c + r) * (n κ + 1) * w κ` bits.
+-/
 theorem hasCommBound_lweBitMatrixCPIR (n w η : ℕ → ℕ) (r c : ℕ) :
     (lweBitMatrixCPIR n w η r c).HasCommBound (fun κ => (c + r) * (n κ + 1) * w κ) :=
   (hasCommBound_lweBlockMatrixCPIR n w η r c 1).comap
 
-/-! ### 5. SimplePIR Offline-Hint Preprocessing Model (Algebraic Correctness & Wire Lengths) -/
+/-! ### 5. SimplePIR Offline-Hint Preprocessing Model (Algebraic Correctness) -/
 
 /-- SimplePIR query-independent offline hint `H = D * A` (`r × n` matrix over `ZMod (2 ^ w)`),
 precomputed once from the database `D` and the shared public matrix `A`. -/
@@ -699,26 +690,5 @@ theorem simplePIROnline_correct {r c n w B η : ℕ} (D : Fin r × Fin c → Fin
   rw [hsub]
   exact lweDecodeBlock_eq_of_error hBw (D (i, j)).isLt
     (lt_of_le_of_lt (Nat.mul_le_mul_left _ (natAbs_rowError_le D e he i)) hnoise)
-
-/-- Serialized SimplePIR offline hint length is `r * n * w` bits (independent of the query
-index `(i, j)`). -/
-theorem simplePIRHint_comm_eq {r c n w B : ℕ} (D : Fin r × Fin c → Fin (2 ^ B))
-    (A : _root_.Matrix (Fin c) (Fin n) (ZMod (2 ^ w))) :
-    (Cslib.Matrix.toBinary (simplePIRHint D A)).length = r * n * w :=
-  Cslib.Matrix.length_toBinary _
-
-/-- **Exact SimplePIR online communication**: serialized online query (`c * w` bits) plus online
-answer (`r * w` bits) equals `(r + c) * w` bits, completely independent of the LWE dimension `n`. -/
-theorem simplePIROnline_comm_eq {r c n w B : ℕ} (D : Fin r × Fin c → Fin (2 ^ B))
-    (A : _root_.Matrix (Fin c) (Fin n) (ZMod (2 ^ w))) (s : Fin n → ZMod (2 ^ w))
-    (e : Fin c → ℤ) (j : Fin c) :
-    (Cslib.Matrix.toBinary
-        (_root_.Matrix.of fun _ : Fin 1 => simplePIROnlineQuery B A s e j)).length +
-      (Cslib.Matrix.toBinary
-        (_root_.Matrix.of fun _ : Fin 1 =>
-          simplePIROnlineAnswer D (simplePIROnlineQuery B A s e j))).length =
-      (r + c) * w := by
-  rw [Cslib.Matrix.length_toBinary, Cslib.Matrix.length_toBinary]
-  ring
 
 end Cslib.Crypto.Protocols.PIR.Computational

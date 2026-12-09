@@ -14,9 +14,9 @@ import CslibFrontier.Tactic.RealizePPT
 /-!
 # Tests for LWE / SimplePIR Single-Server Computational PIR
 
-External-module verification of `lweBlockMatrixCPIR`, `lweBitMatrixCPIR`, SimplePIR offline-hint
-algebraic correctness and online wire lengths, concrete IT-PIR communication comparisons, and the
-growing efficient `lweBlockFamily`.
+External-module verification of `lweBlockMatrixCPIR`, SimplePIR offline-hint algebraic correctness
+and online wire lengths, concrete IT-PIR communication comparisons, and the growing efficient
+`lweBlockFamily`.
 -/
 
 set_option linter.privateModule false
@@ -28,8 +28,8 @@ open Cslib Cslib.Crypto Cslib.Crypto.Protocols.PIR.Computational Cslib.Probabili
 
 /-- Concrete joint witness at `n = 2, w = 8, η = 1, r = 4, c = 4, B = 2`
 (`2 ^ 3 * (4 * 3 * 1) = 96 < 256 = 2 ^ 8`): jointly witnesses wrap-around rounding decoding
-(`m = 0, err = -12`), zero-error correctness and exact wire bound `192` of `lweBlockMatrixCPIR`,
-and zero-error correctness plus exact online wire length `64` of SimplePIR. -/
+(`m = 0, err = -12`), zero-error correctness and worst-case wire bound `192` of
+`lweBlockMatrixCPIR`, and zero-error correctness plus online wire length `64` of SimplePIR. -/
 example (D : Fin 4 × Fin 4 → Fin (2 ^ 2)) (A : _root_.Matrix (Fin 4) (Fin 2) (ZMod (2 ^ 8)))
     (s : Fin 2 → ZMod (2 ^ 8)) (i j : Fin 4) :
     lweDecodeBlock 8 2 (((0 : ℤ) * 2 ^ (8 - 2) + (-12 : ℤ) : ZMod (2 ^ 8)).val) = 0 ∧
@@ -50,7 +50,7 @@ example (D : Fin 4 × Fin 4 → Fin (2 ^ 2)) (A : _root_.Matrix (Fin 4) (Fin 2) 
   · exact (hasCommBound_lweBlockMatrixCPIR _ _ _ 4 4 2).mono fun _ => by decide
   · exact simplePIROnline_correct D A s (fun _ => -1) i j (η := 1) (by decide)
       (fun _ => by decide) (by decide)
-  · exact simplePIROnline_comm_eq D A s (fun _ => -1) j
+  · rw [Cslib.Matrix.length_toBinary, Cslib.Matrix.length_toBinary]
 
 /-- Concrete SimplePIR online-communication comparison at `r = c = 16, w = 12, B = 2, η = 1`:
 noise bound `2 ^ 3 * (16 * 3 * 1) = 384 < 4096 = 2 ^ 12` and online communication
@@ -86,7 +86,7 @@ example :
       (Protocols.PIR.isCorrect_download _) (Protocols.PIR.isPrivate_download _))
 
 /-- Unconditional joint non-vacuity witness for `lweBlockFamily` with `n κ = 1`, `w κ = κ + 8`,
-`η κ = 1`, `s κ = 3 * κ + 1`, and `B κ = 2`: zero-error correctness, exact wire bound
+`η κ = 1`, `s κ = 3 * κ + 1`, and `B κ = 2`: zero-error correctness, worst-case wire bound
 `2 * (3 * κ + 1) * 2 * (κ + 8)`, eventual strict sublinearity `< (3 * κ + 1) ^ 2 * 2` (for all
 `κ ≥ 16`), and full honest-party efficiency hold simultaneously. -/
 example :

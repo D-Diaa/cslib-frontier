@@ -54,10 +54,6 @@ live in `CslibFrontier.Crypto.Protocols.PIR.Computational.Family`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.query_comap`,
-  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.answer_comap`,
-  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.reconstruct_comap`: unfolding
-  equations for `SingleServerCPIR.comap`.
 * `Cslib.Crypto.Protocols.PIR.Computational.wordINDCPA_pkCiphertextQuery_indistinguishable`:
   `Encryption.WordINDCPA` implies computational indistinguishability of public-key ciphertext
   queries for equal-length messages.
