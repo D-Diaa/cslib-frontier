@@ -10384,6 +10384,7 @@ public import CslibFrontier.Computability.WordRAM.Procedure.Size
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BandEncode
 public import CslibFrontier.Crypto.Computational.PuncturablePRF.Security
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Replay.WithOracle
+public import CslibFrontier.Crypto.Protocols.Plookup
 public import CslibFrontier.Foundations.Data.Code.Concatenation
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxQuery.Width
 public import CslibFrontier.Computability.Complexity.Classes.IP.TQBF.Verifier
@@ -12865,6 +12866,7 @@ public import CslibFrontier.Foundations.Combinatorics.Sunflower.Implication
 public import CslibFrontier.DataStructure.PriorityQueue.BinaryHeap.Native.Encoding
 public import CslibFrontier.GameTheory.Mechanism.Randomized
 public import CslibFrontier.Computability.Kolmogorov.ChainRule
+public import CslibFrontier.Crypto.Protocols.Plookup.SubgroupIOP
 public import CslibFrontier.Computability.Complexity.Classes.BPP.Derandomization.GeneralTime
 public import CslibFrontier.Computability.Circuit.Monotone.Clique.Asymptotic
 public import CslibFrontier.Computability.MCSP.FormulaMagnification.StretchedExponential
