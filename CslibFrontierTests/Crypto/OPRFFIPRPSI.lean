@@ -57,14 +57,17 @@ example :
     let k : NRUnitKey 5 2 :=
       { base := (2 : ZMod 5)
         factors := Fin.cases (sampleUnit5 3 (by decide)) (fun _ => sampleUnit5 4 (by decide)) }
+    let kZero : NRUnitKey 5 2 := { base := 0, factors := k.factors }
     let Xset : Finset (BitString 2) := {b00, b11}
-    let y : Fin 2 → BitString 2 := Fin.cases b10 (fun _ => b11)
-    let x : (i : Fin 2) → PSIIn (BitString 2) 2 i := fun i => match i with
+    let y : Fin 3 → BitString 2 := ![b10, b11, b11]
+    let x : (i : Fin 2) → PSIIn (BitString 2) 3 i := fun i => match i with
       | ⟨0, _⟩ => Xset
       | ⟨1, _⟩ => y
     psiAnswer x 1 = ({b11}, 2) ∧
     ¬ HasPSICrossCollision (nrUnitEval (1 : ZMod 5) k) Xset y ∧
-    oprfPSIOutputs (nrUnitEval (1 : ZMod 5) k) x 1 = ({b11}, 2) := by
+    oprfPSIOutputs (nrUnitEval (1 : ZMod 5) k) x 1 = ({b11}, 2) ∧
+    HasPSICrossCollision (nrUnitEval (1 : ZMod 5) kZero) Xset y ∧
+    oprfPSIOutputs (nrUnitEval (1 : ZMod 5) kZero) x 1 = ({b10, b11}, 2) := by
   decide
 
 /-! ### External `module` unfolding checks (without `import all`) -/
@@ -131,30 +134,34 @@ example (x : (i : Fin 2) → PSIIn (BitString 2) 2 i) :
     oprfPSI_senderView_eq_sim (1 : ZMod 5) 5 2 _ _ x,
     fun I D => semiHonestAdvantage_rfPSI_le (1 : ZMod 5) 5 hinj I x D⟩
 
-example (x : (i : Fin 2) → PSIIn (BitString 2) 2 i)
-    (D : _ → ProbComp Bool) (test : (BitString 2 → ZMod 5) → PMF Bool)
-    (htest : ∀ f, test f = ProbComp.eval
-      (composeDistinguisher (oprfPSIProtocol (1 : ZMod 5) 5 2 2)
-        (fun _ => seqBatchOPRFSim 2 (NRUnitKey 5 2) (BitString 2) (ZMod 5)) {1} x
-        (composeDistinguisher (oprfPSISeqOPRFProtocol (1 : ZMod 5) 5 2 2)
-          (fun _ => fiprOPRFGroupOTSim (1 : ZMod 5) 5 2 3) {1} x
-          (composeDistinguisher (oprfPSIGroupOTProtocol (1 : ZMod 5) 5 2 3 2)
-            (fun _ => ddhOTSimAll (1 : ZMod 5) 5) {1} x D))
-        (oprfPSIReceiverJoint (K := NRUnitKey 5 2) f x))) :
+example (x : (i : Fin 2) → PSIIn (BitString 2) 2 i) (D : _ → ProbComp Bool) :
     semiHonestAdvantage (oprfPSIDDHOTProtocol (1 : ZMod 5) 5 2 3 2) noOracleWorld
         psiFunctionality {1} (oprfPSIDDHOTSim (1 : ZMod 5) 5 2 3 2 {1}) x D ≤
       Game.advantage
-        ((PMF.uniformOfFintype (NRUnitKey 5 2)).bind fun k => test (nrUnitEval (1 : ZMod 5) k))
-        ((PMF.uniformOfFintype (BitString 2 → ZMod 5)).bind fun R =>
-          test (fun a => R a • (1 : ZMod 5))) +
+        ((PMF.uniformOfFintype (NRUnitKey 5 2)).bind fun k => ProbComp.eval
+          (composeDistinguisher (oprfPSIProtocol (1 : ZMod 5) 5 2 2)
+            (fun _ => seqBatchOPRFSim 2 (NRUnitKey 5 2) (BitString 2) (ZMod 5)) {1} x
+            (composeDistinguisher (oprfPSISeqOPRFProtocol (1 : ZMod 5) 5 2 2)
+              (fun _ => fiprOPRFGroupOTSim (1 : ZMod 5) 5 2 3) {1} x
+              (composeDistinguisher (oprfPSIGroupOTProtocol (1 : ZMod 5) 5 2 3 2)
+                (fun _ => ddhOTSimAll (1 : ZMod 5) 5) {1} x D))
+            (oprfPSIReceiverJoint (K := NRUnitKey 5 2) (nrUnitEval (1 : ZMod 5) k) x)))
+        ((PMF.uniformOfFintype (BitString 2 → ZMod 5)).bind fun R => ProbComp.eval
+          (composeDistinguisher (oprfPSIProtocol (1 : ZMod 5) 5 2 2)
+            (fun _ => seqBatchOPRFSim 2 (NRUnitKey 5 2) (BitString 2) (ZMod 5)) {1} x
+            (composeDistinguisher (oprfPSISeqOPRFProtocol (1 : ZMod 5) 5 2 2)
+              (fun _ => fiprOPRFGroupOTSim (1 : ZMod 5) 5 2 3) {1} x
+              (composeDistinguisher (oprfPSIGroupOTProtocol (1 : ZMod 5) 5 2 3 2)
+                (fun _ => ddhOTSimAll (1 : ZMod 5) 5) {1} x D))
+            (oprfPSIReceiverJoint (K := NRUnitKey 5 2) (fun a => R a • (1 : ZMod 5)) x))) +
       ((2 * (x 0).card : ℕ) : ℝ≥0) / (5 : ℝ≥0) +
       ∑ j ∈ Finset.range (2 * (2 * 3)), ddhAdvantage 5 (1 : ZMod 5)
         (roundEnvToFixedDDHDistinguisher (1 : ZMod 5) 5
           (fixedDDHOTRoundEnvProg (1 : ZMod 5) 5
-            (oprfPSIGroupOTProtocol (1 : ZMod 5) 5 2 3 2) {1} x D j)) := by
-  have hg : (1 : ZMod 5) ≠ 0 := one_ne_zero
-  exact semiHonestAdvantage_oprfPSIDDHOT_receiver_le (1 : ZMod 5) 5 2 3 2
-    hg (by decide) (smul_left_injective (ZMod 5) hg) (fun y => ⟨y, by simp⟩) x D test htest
+            (oprfPSIGroupOTProtocol (1 : ZMod 5) 5 2 3 2) {1} x D j)) :=
+  semiHonestAdvantage_oprfPSIDDHOT_receiver_le (1 : ZMod 5) 5 2 3 2
+    (by decide) (smul_left_injective (ZMod 5) (one_ne_zero : (1 : ZMod 5) ≠ 0))
+    (fun y => ⟨y, by simp⟩) x D
 
 /-- Non-cyclic group witness (`G = ZMod 5 × ZMod 5`, `g = (1, 0)`): `g` does not generate `G`,
 yet `semiHonestAdvantage_oprfPSIDDHOT_ne_receiver_le_stat` still holds without `hgen`. -/
@@ -210,28 +217,44 @@ private def schnorrD0 : schnorrGroups.Desc :=
 example (nSec : ℕ)
     (x : (n : ℕ) → (d : schnorrGroups.Desc) → (i : Fin 2) → PSIIn (BitString 2) 2 i)
     (D : (n : ℕ) → (d : schnorrGroups.Desc) → _ → ProbComp Bool)
-    (test : (d : schnorrGroups.Desc) → (BitString 2 → schnorrGroups.Carrier d) → PMF Bool)
-    (htest : ∀ d ∈ (PMF.pure schnorrD0).support, ∀ f, test d f = ProbComp.eval
-      (composeDistinguisher
-        (oprfPSIProtocol (schnorrGroups.generator d) (schnorrGroups.order d) 2 2)
-        (fun _ => seqBatchOPRFSim 2 (NRUnitKey (schnorrGroups.order d) 2) (BitString 2)
-          (schnorrGroups.Carrier d)) {1} (x nSec d)
-        (composeDistinguisher
-          (oprfPSISeqOPRFProtocol (schnorrGroups.generator d) (schnorrGroups.order d) 2 2)
-          (fun _ => fiprOPRFGroupOTSim (schnorrGroups.generator d) (schnorrGroups.order d) 2 4)
-          {1} (x nSec d)
-          (composeDistinguisher
-            (oprfPSIGroupOTProtocol (schnorrGroups.generator d) (schnorrGroups.order d) 2 4 2)
-            (fun _ => schnorrGroups.ddhOTProbSimAll nSec d) {1} (x nSec d) (D nSec d)))
-        (oprfPSIReceiverJoint (K := NRUnitKey (schnorrGroups.order d) 2) f (x nSec d))))
     (hx : (x nSec schnorrD0 0).card ≤ 2) :
     setupSemiHonestAdvantage (PMF.pure schnorrD0)
         (fun d => oprfPSIDDHOTProbProtocol schnorrGroups nSec d 2 4 2) (fun _ => noOracleWorld)
         (fun _ => psiFunctionality) {1}
         (fun d => oprfPSIDDHOTProbSim schnorrGroups nSec d 2 4 2 {1}) (x nSec) (D nSec) ≤
       Game.advantage
-        ((PMF.pure schnorrD0).bind fun d => nrUnitFnRealGame schnorrGroups d 2 (test d))
-        ((PMF.pure schnorrD0).bind fun d => nrFnIdealGame schnorrGroups d 2 (test d)) +
+        ((PMF.pure schnorrD0).bind fun d => nrUnitFnRealGame schnorrGroups d 2 fun f =>
+          ProbComp.eval
+            (composeDistinguisher
+              (oprfPSIProtocol (schnorrGroups.generator d) (schnorrGroups.order d) 2 2)
+              (fun _ => seqBatchOPRFSim 2 (NRUnitKey (schnorrGroups.order d) 2) (BitString 2)
+                (schnorrGroups.Carrier d)) {1} (x nSec d)
+              (composeDistinguisher
+                (oprfPSISeqOPRFProtocol (schnorrGroups.generator d) (schnorrGroups.order d) 2 2)
+                (fun _ => fiprOPRFGroupOTSim (schnorrGroups.generator d)
+                  (schnorrGroups.order d) 2 4)
+                {1} (x nSec d)
+                (composeDistinguisher
+                  (oprfPSIGroupOTProtocol (schnorrGroups.generator d)
+                    (schnorrGroups.order d) 2 4 2)
+                  (fun _ => schnorrGroups.ddhOTProbSimAll nSec d) {1} (x nSec d) (D nSec d)))
+              (oprfPSIReceiverJoint (K := NRUnitKey (schnorrGroups.order d) 2) f (x nSec d))))
+        ((PMF.pure schnorrD0).bind fun d => nrFnIdealGame schnorrGroups d 2 fun f =>
+          ProbComp.eval
+            (composeDistinguisher
+              (oprfPSIProtocol (schnorrGroups.generator d) (schnorrGroups.order d) 2 2)
+              (fun _ => seqBatchOPRFSim 2 (NRUnitKey (schnorrGroups.order d) 2) (BitString 2)
+                (schnorrGroups.Carrier d)) {1} (x nSec d)
+              (composeDistinguisher
+                (oprfPSISeqOPRFProtocol (schnorrGroups.generator d) (schnorrGroups.order d) 2 2)
+                (fun _ => fiprOPRFGroupOTSim (schnorrGroups.generator d)
+                  (schnorrGroups.order d) 2 4)
+                {1} (x nSec d)
+                (composeDistinguisher
+                  (oprfPSIGroupOTProtocol (schnorrGroups.generator d)
+                    (schnorrGroups.order d) 2 4 2)
+                  (fun _ => schnorrGroups.ddhOTProbSimAll nSec d) {1} (x nSec d) (D nSec d)))
+              (oprfPSIReceiverJoint (K := NRUnitKey (schnorrGroups.order d) 2) f (x nSec d)))) +
       ((2 * 2 : ℕ) : ℝ≥0) *
         (∑' d, (PMF.pure schnorrD0) d * (schnorrGroups.order d : ℝ≥0∞)⁻¹).toNNReal +
       ((∑ j ∈ Finset.range (2 * (2 * 4)),
@@ -253,27 +276,6 @@ example (nSec : ℕ)
       exact hd ▸ (by decide : schnorrGroups.order schnorrD0 ≤ 2 ^ 4))
     (fun d hd => by
       rw [PMF.support_pure, Set.mem_singleton_iff] at hd
-      exact hd ▸ hx) D test htest
-
-example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
-    (inLen bitBound mY maxX : ℕ → ℕ) (hDDH : F.DDH setup)
-    (hB : ∀ n, ∀ d ∈ (setup n).support, F.order d ≤ 2 ^ bitBound n)
-    (hmY : PolynomiallyBounded mY) (hmaxX : PolynomiallyBounded maxX)
-    (hL : PolynomiallyBounded inLen) (hBpoly : PolynomiallyBounded bitBound)
-    {I : Finset (Fin 2)} (hI : I ≠ {1})
-    (x : (n : ℕ) → (d : F.Desc) → (i : Fin 2) → PSIIn (BitString (inLen n)) (mY n) i)
-    (hX : ∀ n, ∀ d ∈ (setup n).support, (x n d 0).card ≤ maxX n) :
-    Negligible (fun n => Game.succProbability ((setup n).bind fun d =>
-      ((oprfPSIProtocol (F.generator d) (F.order d) (inLen n) (mY n)).evalWith
-        (batchOPRFWorld (nrUnitEval (F.generator d))) (x n d)).map fun r =>
-        decide (r.2 1 ≠ psiAnswer (x n d) 1))) ∧
-    (∀ D : (n : ℕ) → (d : F.Desc) → _ → ProbComp Bool, Negligible fun n =>
-      setupSemiHonestAdvantage (setup n)
-        (fun d => oprfPSIDDHOTProbProtocol F n d (inLen n) (bitBound n) (mY n))
-        (fun _ => noOracleWorld) (fun _ => psiFunctionality) I
-        (fun d => oprfPSIDDHOTProbSim F n d (inLen n) (bitBound n) (mY n) I) (x n) (D n)) :=
-  ⟨negligible_nrUnitPSI_error_of_DDH hDDH hmY hmaxX x hX,
-    negligible_advantage_oprfPSIDDHOTProb_of_ne_receiver_of_DDH hDDH hL hBpoly hmY hmaxX
-      hB hI x hX⟩
+      exact hd ▸ hx) D
 
 end CslibFrontierTests.Crypto.OPRFFIPRPSI

@@ -12,6 +12,8 @@ public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.PSI
 import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Probability.PMF.Bool
+import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.Negligible
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Algebra.NoZeroSMulDivisors.Basic
@@ -63,8 +65,7 @@ Because this bound is purely statistical (no pseudorandomness assumption is need
 * `Cslib.Crypto.Protocols.OPRF.FIPR.nrUnitPSI_crossCollision_prob_le`,
   `Cslib.Crypto.Protocols.OPRF.FIPR.nrUnitPSI_error_prob_le_stat`: statistical cross-collision and
   OPRF-PSI correctness error bounds `≤ 2 * mY * |X| / q`.
-* `Cslib.Crypto.Protocols.OPRF.FIPR.succProbability_bind_le_mul_expected_inv_order`,
-  `Cslib.Crypto.Protocols.OPRF.FIPR.negligible_nrUnitPSI_error_of_DDH`: setup-averaged correctness
+* `Cslib.Crypto.Protocols.OPRF.FIPR.negligible_nrUnitPSI_error_of_DDH`: setup-averaged correctness
   error is negligible under `F.DDH setup` alone.
 * `Cslib.Crypto.Protocols.OPRF.FIPR.semiHonestAdvantage_oprfPSI_ne_receiver_le_stat`,
   `Cslib.Crypto.Protocols.OPRF.FIPR.semiHonestAdvantage_oprfPSIDDHOT_ne_receiver_le_stat`,
@@ -187,10 +188,9 @@ private theorem uniform_bind_decide_apply_true {α : Type} [Fintype α] [Nonempt
     (E : α → Prop) [DecidablePred E] :
     ((PMF.uniformOfFintype α).bind fun k => PMF.pure (decide (E k))) true =
       (Fintype.card {k // E k} : ℝ≥0∞) / Fintype.card α := by
-  simp only [PMF.bind_apply, PMF.uniformOfFintype_apply, PMF.pure_apply, tsum_fintype]
-  rw [← Finset.mul_sum, Fintype.card_subtype, ENNReal.div_eq_inv_mul]
-  congr 1
-  simp [Finset.sum_boole]
+  rw [PMF.bind_pure_decide_apply_true, PMF.toOuterMeasure_uniformOfFintype,
+    ENNReal.div_eq_inv_mul, mul_comm, Fintype.card_subtype]
+  rfl
 
 private theorem card_nrUnitCollision {a b : BitString L} (hab : a ≠ b) :
     Fintype.card {k : NRUnitKey q L //
@@ -317,17 +317,6 @@ end PSICorrectness
 
 /-! ### Asymptotic correctness and non-receiver security from `F.DDH setup` alone -/
 
-/-- A setup-averaged success probability whose per-description value is at most `c / q` is at most
-`c` times the expected inverse group order. -/
-theorem succProbability_bind_le_mul_expected_inv_order (F : PrimeOrderGroupFamily)
-    (setup : PMF F.Desc) (c : ℕ) (f : F.Desc → Game)
-    (h : ∀ d ∈ setup.support, Game.succProbability (f d) ≤ (c : ℝ≥0) / (F.order d : ℝ≥0)) :
-    Game.succProbability (setup.bind f) ≤
-      (c : ℝ≥0) * (∑' d, setup d * (F.order d : ℝ≥0∞)⁻¹).toNNReal := by
-  have hbind := advantage_bind_le_mul_expected_inv_order F setup c f (fun _ => PMF.pure false)
-    fun d hd => by simpa only [Game.advantage_pure_false] using h d hd
-  simpa only [PMF.bind_const, Game.advantage_pure_false] using hbind
-
 /-- OPRF-PSI correctness from `F.DDH setup` alone: for polynomially bounded receiver and sender set
 sizes, the setup-averaged probability that the `NRUnitKey` OPRF-PSI receiver output differs from
 `psiAnswer` is negligible, using only `PrimeOrderGroupFamily.DDH.negligible_expected_inv_order`. -/
@@ -347,7 +336,7 @@ theorem negligible_nrUnitPSI_error_of_DDH {F : PrimeOrderGroupFamily}
             decide (r.2 1 ≠ psiAnswer (x n d) 1)) ≤
       ((2 * (mY n * maxX n) : ℕ) : ℝ≥0) *
         (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal := fun n =>
-    succProbability_bind_le_mul_expected_inv_order F (setup n) (2 * (mY n * maxX n)) _
+    F.succProbability_bind_le_mul_expected_inv_order (setup n) ((2 * (mY n * maxX n) : ℕ) : ℝ≥0) _
       fun d hd => by
         have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
         refine (nrUnitPSI_error_prob_le_stat (F.generator_ne_zero d) (x n d)).trans ?_
@@ -371,16 +360,17 @@ theorem advantage_oprfPSIDDHOTProb_ne_receiver_le_stat (F : PrimeOrderGroupFamil
   intro D
   refine (advantage_oprfPSIDDHOTProb_ne_receiver_le_crossCollision F setup nSec L B mY hB hI x
     D).trans (add_le_add ?_ le_rfl)
-  refine succProbability_bind_le_mul_expected_inv_order F setup (2 * (mY * maxX)) _ fun d hd => ?_
+  refine F.succProbability_bind_le_mul_expected_inv_order setup ((2 * (mY * maxX) : ℕ) : ℝ≥0) _
+    fun d hd => ?_
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   refine (nrUnitPSI_crossCollision_prob_le (F.generator_ne_zero d) (x d 0) (x d 1)).trans ?_
   gcongr
   exact hX d hd
 
 /-- Asymptotic plain-model non-receiver (`I ≠ {1}`) semi-honest security of
-`oprfPSIDDHOTProbProtocol` from `F.DDH setup` alone (unbounded distinguishers, unrestricted
-`ProbComp` simulator, exact uniform outer blinding and key sampling over fair-coin inner
-`F.ddhOTProbProtocol`). -/
+`oprfPSIDDHOTProbProtocol` from `F.DDH setup` alone (unbounded distinguishers; unrestricted
+`ProbComp` simulator `oprfPSIDDHOTProbSim` and ideal exact-uniform outer blinding and key sampling
+over fair-coin inner `PrimeOrderGroupFamily.ddhOTProbProtocol`, tracked under #5293). -/
 theorem negligible_advantage_oprfPSIDDHOTProb_of_ne_receiver_of_DDH {F : PrimeOrderGroupFamily}
     {setup : ℕ → PMF F.Desc} (hDDH : F.DDH setup) {L B mY maxX : ℕ → ℕ}
     (hL : PolynomiallyBounded L) (hB_poly : PolynomiallyBounded B)
