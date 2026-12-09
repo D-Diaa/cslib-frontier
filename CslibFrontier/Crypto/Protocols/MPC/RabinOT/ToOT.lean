@@ -791,46 +791,42 @@ private theorem crepeau_coupling {k : ℕ} (hk : 0 < k) (I : Finset (Fin 2))
           otOutputs x) =
         (I.restrict (crepeauView k x (σ ω)), crepeauOutputs k x (σ ω)) := by
   by_cases h0 : (0 : Fin 2) ∈ I <;> by_cases h1 : (1 : Fin 2) ∈ I
-  · have hI : I = Finset.univ := by ext i; fin_cases i <;> simp [h0, h1]
-    subst hI
-    refine ⟨Equiv.refl _, fun ω hω => ?_⟩
+  · refine ⟨Equiv.refl _, fun ω hω => ?_⟩
     simp only [Set.mem_ofPred_eq, not_not] at hω
-    have hx : crepeauSimInput Finset.univ (Finset.univ.restrict x)
-        (Finset.univ.restrict (otOutputs x)) = x := by
+    have hx : crepeauSimInput I (I.restrict x) (I.restrict (otOutputs x)) = x := by
       funext i
-      fin_cases i <;>
-        (simp only [crepeauSimInput, Finset.mem_univ, ↓reduceDIte, Finset.restrict]; rfl)
+      fin_cases i
+      · exact dite_eq_left h0
+      · exact dite_eq_left h1
     rw [hx]
     exact Prod.ext rfl (crepeauOutputs_eq_of_good x ω hω).symm
-  · have hI : I = {0} := by ext i; fin_cases i <;> simp [h0, h1]
-    subst hI
-    refine ⟨crepeauSenderCoupling k (x 1), fun ω hω => ?_⟩
+  · refine ⟨crepeauSenderCoupling k (x 1), fun ω hω => ?_⟩
     simp only [Set.mem_ofPred_eq, not_not] at hω
     refine Prod.ext (funext fun ⟨i, hi⟩ => ?_)
       (crepeauOutputs_eq_of_good x _ (crepeauGood_senderCoupling (x 1) hω)).symm
-    obtain rfl : i = 0 := Finset.mem_singleton.mp hi
-    exact (crepeauView_zero_senderCoupling k x _ (by simp [crepeauSimInput]; rfl)
-      (by simp [crepeauSimInput]; rfl) ω).symm
-  · have hI : I = {1} := by ext i; fin_cases i <;> simp [h0, h1]
-    subst hI
-    refine ⟨crepeauShift k (crepeauFlipMask k
+    fin_cases i
+    · exact (crepeauView_zero_senderCoupling k x _ (dite_eq_left h0) (dite_eq_right h1) ω).symm
+    · exact absurd hi h1
+  · refine ⟨crepeauShift k (crepeauFlipMask k
       (if (show Bool from x 1) = true then (x 0).1 else (x 0).2)), fun ω hω => ?_⟩
     simp only [Set.mem_ofPred_eq, not_not] at hω
     refine Prod.ext (funext fun ⟨i, hi⟩ => ?_)
       (crepeauOutputs_eq_of_good x (crepeauShift k _ ω) hω).symm
-    obtain rfl : i = 1 := Finset.mem_singleton.mp hi
-    refine (crepeauView_one_flip hk x _ ?_ ?_ ω hω).symm
-    · simp only [crepeauSimInput, Finset.mem_singleton, Fin.isValue, zero_ne_one, ↓reduceDIte,
-        Finset.restrict, otOutputs]
-      split_ifs with h <;> (simp only [h, ↓reduceIte]; rfl)
-    · simp only [crepeauSimInput, Finset.mem_singleton, Fin.isValue, ↓reduceDIte, Finset.restrict]
-      rfl
-  · have hI : I = ∅ := by ext i; fin_cases i <;> simp [h0, h1]
-    subst hI
-    refine ⟨Equiv.refl _, fun ω hω => ?_⟩
+    fin_cases i
+    · exact absurd hi h0
+    · refine (crepeauView_one_flip hk x _ ?_ (dite_eq_left h1) ω hω).symm
+      simp only [crepeauSimInput, h0, h1, ↓reduceDIte, Finset.restrict, otOutputs]
+      split_ifs with h
+      · simp only [h, ↓reduceIte]
+        rfl
+      · simp only [h]
+        rfl
+  · refine ⟨Equiv.refl _, fun ω hω => ?_⟩
     simp only [Set.mem_ofPred_eq, not_not] at hω
-    exact Prod.ext (funext fun i => absurd i.property (Finset.notMem_empty _))
-      (crepeauOutputs_eq_of_good x ω hω).symm
+    refine Prod.ext (funext fun ⟨i, hi⟩ => ?_) (crepeauOutputs_eq_of_good x ω hω).symm
+    fin_cases i
+    · exact absurd hi h0
+    · exact absurd hi h1
 
 /-! ### Statistical semi-honest security, exact receiver privacy, and round count -/
 
