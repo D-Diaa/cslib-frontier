@@ -8,8 +8,8 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Reshare
 public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Truncation
+import CslibFrontier.Crypto.Protocols.MPC.ABY3.Reshare
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
 

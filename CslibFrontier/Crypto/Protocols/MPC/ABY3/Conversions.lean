@@ -737,13 +737,7 @@ theorem a2b_carryView_eq_uniform {k : ℕ} (x : RSS3Share (ZMod (2 ^ k))) (i : F
     funext m
     rw [PMF.map_comp, ← hmVis m]
     exact hrip m
-  · refine (PMF.uniformOfFintype_bind_equiv hmEquiv fun mv =>
-      (PMF.uniformOfFintype ((Fin k → Bool × Bool × Bool) × BitString k ×
-        (BitString k × BitString k))).map fun ⟨t, di, op⟩ =>
-        ((mv, t, di), shareOfPair (zmodToBits (reconstruct x)) op)).trans ?_
-    conv_rhs => rw [← PMF.uniformOfFintype_prod, PMF.map_bind]
-    simp only [PMF.map_comp]
-    rfl
+  · relabel_uniform (Equiv.prodCongr hmEquiv (Equiv.refl _))
 
 /-! ### 3. Yao ↔ Binary (`Y2B`, `B2Y`) and `A ↔ B ↔ Y` Round-Trips -/
 

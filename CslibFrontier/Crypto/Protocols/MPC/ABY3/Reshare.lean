@@ -61,8 +61,7 @@ without a trusted zero-sharing setup:
 
 * `Cslib.Crypto.Protocols.MPC.ABY3.rss3ViewFunctionality`: ideal 3-party functionality dealing
   uniform replicated share pairs `partyHold z i` via `ProbComp.sampleAdditiveShares 3`.
-* `Cslib.Crypto.Protocols.MPC.ABY3.mkSingletonView`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.singlePartySim`: generic 1-party coalition simulator.
+* `Cslib.Crypto.Protocols.MPC.ABY3.singlePartySim`: generic 1-party coalition simulator.
 * `Cslib.Crypto.Protocols.MPC.ABY3.reshareSchedule`,
   `Cslib.Crypto.Protocols.MPC.ABY3.reshareProtocol`,
   `Cslib.Crypto.Protocols.MPC.ABY3.reshareRecv`,
@@ -162,7 +161,7 @@ theorem eval_sampleAdditiveShares_three {R : Type} [AddCommGroup R] [Fintype R] 
     Functionality 3 In (fun _ => R × R) :=
   fun x => (fun z i => partyHold z i) <$> ProbComp.sampleAdditiveShares 3 (target x)
 
-theorem eval_rss3ViewFunctionality {R : Type} [AddCommGroup R] [Fintype R]
+private theorem eval_rss3ViewFunctionality {R : Type} [AddCommGroup R] [Fintype R]
     {In : Fin 3 → Type} (target : ((j : Fin 3) → In j) → R) (x : (j : Fin 3) → In j) :
     ProbComp.eval (rss3ViewFunctionality target x) =
       (PMF.uniformOfFintype (R × R)).map
@@ -184,7 +183,7 @@ theorem eval_idealJoint_rss3ViewFunctionality {R : Type} [AddCommGroup R] [Finty
     ProbComp.eval_uniform]
 
 /-- Cast a single-party view onto a singleton coalition `I = {i}`. -/
-@[expose] def mkSingletonView {sc : Schedule 3 noOracleSpec} {In Coins : Fin 3 → Type}
+private def mkSingletonView {sc : Schedule 3 noOracleSpec} {In Coins : Fin 3 → Type}
     {I : Finset (Fin 3)} {i : Fin 3} (hI : I = {i}) (v : PartyView In Coins sc i) :
     (k : I) → PartyView In Coins sc k.val :=
   fun k =>
