@@ -16,7 +16,7 @@ import CslibFrontier.Computability.Probabilistic.Repeat
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
-import CslibFrontier.Languages.Probabilistic.Vector
+import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
@@ -70,7 +70,7 @@ No primary-source internal theorem/section locators or `register_result` entries
   key-bundle and joint `(kb, queries)` distributions built on `Pack.encryptLWEQueries`.
 * `Cslib.Crypto.RLWE.InspiRING.encodeKeyBundle`, `Cslib.Crypto.RLWE.InspiRING.encodeLWEQueries`,
   `Cslib.Crypto.RLWE.InspiRING.encodeClientView`, `Cslib.Crypto.RLWE.InspiRING.encodeBase`:
-  injective prefix-free word encodings.
+  injective framed word encodings.
 * `Cslib.Crypto.RLWE.InspiRING.AutomorphCircularSecure`: explicit two-key RLWE automorphism
   key-decoupling assumption (novel to this library).
 
@@ -391,7 +391,7 @@ theorem keyBundle_and_queries_advantage_le {m Q q ℓ : ℕ} [NeZero q] (b : ℕ
 
 /-! ### Asymptotic PPT Encodings and Explicit Key-Decoupling Assumption -/
 
-/-- Canonical prefix-free word encoding of `KeyBundle d q ℓ`. -/
+/-- Canonical framed word encoding of `KeyBundle d q ℓ`. -/
 @[expose] def encodeKeyBundle {d q ℓ : ℕ} (kb : KeyBundle d q ℓ) : List Bool :=
   encList (encList (encList (encList encNat)))
     (List.ofFn fun k : Fin 2 => List.ofFn fun j : Fin ℓ =>
@@ -407,7 +407,7 @@ theorem encodeKeyBundle_injective {d q ℓ : ℕ} [NeZero q] :
   exact ZMod.val_injective q (congrFun (List.ofFn_injective (congrFun
     (List.ofFn_injective (congrFun (List.ofFn_injective (congrFun h1 k)) j)) c)) i)
 
-/-- Canonical prefix-free word encoding of `LWEQueries Q d q`. -/
+/-- Canonical framed word encoding of `LWEQueries Q d q`. -/
 @[expose] def encodeLWEQueries {Q d q : ℕ} (qs : LWEQueries Q d q) : List Bool :=
   encProd (encList (encList encNat)) (encList encNat)
     (List.ofFn fun r : Fin Q => List.ofFn fun j : Fin d => (qs.masks r j).val,
@@ -633,13 +633,6 @@ theorem clientView_indistinguishable_hybrid_of_automorphCircularSecure
     exact congrArg (PMF.map · _) (funext fun x => hpost_apply κ x.1 x.2)
   rwa [hL, hR] at hmap
 
-private theorem eval_modNat_residue_eq (width q : ℕ) :
-    ProbComp.eval (ProbComp.sampleModNat width q) =
-      (ProbComp.eval ((Nat.cast : ℕ → ZMod q) <$> ProbComp.sampleModNat width q)).map ZMod.val := by
-  rw [ProbComp.eval_map, ProbComp.eval_sampleModNat, PMF.map_comp, PMF.map_comp]
-  congr 1 with i : 1
-  simp only [Function.comp_apply, ZMod.val_natCast, Nat.mod_mod]
-
 private noncomputable def sampleApproxKeyBundleWord (d ℓ q prec : ℕ) : ProbComp (List Bool) :=
   encList (encList (encList (encList encNat))) <$>
     OracleComp.replicate 2 (OracleComp.replicate ℓ
@@ -660,10 +653,10 @@ private theorem closeTo_exact_approxKeyBundleWord (d ℓ q prec : ℕ) [NeZero q
       exact ENNReal.div_le_div_right (by exact_mod_cast (Nat.lt_size_self q).le) _
   have hpi := (((hcoeff.iid d).iid 2).iid ℓ).iid 2
   simp only [PMF.iid_eq_pi, PMF.pi_uniformOfFintype, Nat.cast_ofNat] at hpi
-  have hlaw := congrArg (PMF.map enc4)
+  have hlaw := congrArg (PMF.map enc4) (ProbComp.eval_replicateFin_map
     (ProbComp.eval_replicateFin_map (ProbComp.eval_replicateFin_map
-      (ProbComp.eval_replicateFin_map
-        (ProbComp.eval_replicateFin_map (eval_modNat_residue_eq (q.size + prec) q) d) 2) ℓ) 2)
+      (ProbComp.eval_replicateFin_map (ProbComp.eval_sampleModNat_eq_map_val (q.size + prec) q) d)
+        2) ℓ) 2)
   simp only [ProbComp.eval_replicateFin, ProbComp.eval_map, PMF.map_comp, Function.comp_def] at hlaw
   rw [sampleApproxKeyBundleWord, ProbComp.eval_map, hlaw,
     show (PMF.uniformOfFintype (KeyBundle d q ℓ)).map encodeKeyBundle =
