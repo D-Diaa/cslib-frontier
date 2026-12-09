@@ -65,7 +65,6 @@ strict-PPT co-CDH reductions and exact law equality are proved in
 * `Cslib.Crypto.PairingGroupFamily.blsCoreHandler`, `Cslib.Crypto.PairingGroupFamily.bankStep`,
   `Cslib.Crypto.PairingGroupFamily.bankStepIndexed`,
   `Cslib.Crypto.PairingGroupFamily.bankStepHandler`, `Cslib.Crypto.PairingGroupFamily.BankInv`,
-  `Cslib.Crypto.PairingGroupFamily.runBankedHandler`,
   `Cslib.Crypto.PairingGroupFamily.runBankedForge`,
   `Cslib.Crypto.PairingGroupFamily.blsBankedReduction`: shared presampled banked-oracle layer and
   Coron co-CDH reduction parameterized by coin law `coin` and exponent law `expLaw` (defaulting to
@@ -244,7 +243,7 @@ theorem sufCmaGame_blsTypedROMScheme_eq_eufCmaGame (d : P.G₀.Desc) [Fintype (P
 
 /-- Shared handler collapsing signing and hash calls in `blsRunCore` and aggregate-signature
 banked reductions. -/
-@[expose] def blsCoreHandler (d : P.G₀.Desc) (α : ZMod (P.G₀.order d)) :
+def blsCoreHandler (d : P.G₀.Desc) (α : ZMod (P.G₀.order d)) :
     (q : List Bool ⊕ List Bool) →
       StateT (List (List Bool)) (OracleComp (fun _ : List Bool => P.G₀.Carrier d))
         (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d) q)
@@ -512,7 +511,7 @@ theorem interpret_bankStepHandler_map {Val H γ : Type} (proj : Val → H)
 
 /-- Deterministic banked handler simulating BLS signing and hash queries over `vals` projected
 via `proj`. -/
-@[expose] def runBankedHandler {Val : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
+private def runBankedHandler {Val : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
     (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val) :
     (q : List Bool ⊕ List Bool) →
       StateT (List (List Bool)) (StateT (List (List Bool × (Val × ℕ)) × ℕ) Id)
@@ -526,7 +525,7 @@ via `proj`. -/
 
 /-- Run a typed BLS-oracle program `prog` with `bankStepIndexed` over `vals : List Val` projected
 via `proj : Val → P.G₀.Carrier d`. -/
-@[expose] def runBankedForge {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
+def runBankedForge {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
     (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val)
     (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ)
     (signed : List (List Bool)) (table : List (List Bool × (Val × ℕ))) (count : ℕ) :
@@ -803,7 +802,7 @@ output `red` whose pointwise extraction succeeds whenever `won = true`, `cs idx 
 probability of `red`. -/
 theorem coron_banked_succProbability_le {Coins : Type} (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
     (coinDist : PMF Coins) {K : ℕ} (coin : PMF Bool) {a : ℝ}
-    (hcoin : (coin true).toReal = a⁻¹) (ha_pos : 0 < a)
+    (hcoin : (coin true).toReal = a⁻¹)
     (won : ZMod (P.G₀.order d) → Coins → (Fin K → P.G₀.Carrier d) → Bool)
     (idx : ZMod (P.G₀.order d) → Coins → (Fin K → P.G₀.Carrier d) → Fin K)
     (avoid : ZMod (P.G₀.order d) → Coins → (Fin K → P.G₀.Carrier d) → Finset (Fin K))
@@ -826,6 +825,10 @@ theorem coron_banked_succProbability_le {Coins : Type} (d : P.G₀.Desc) [Fintyp
               (PMF.iid coin K).bind fun cs =>
                 (PMF.iid (PMF.uniformOfFintype (ZMod (P.G₀.order d))) K).map fun rhos =>
                   decide (red α β s cs rhos = (α * β) • P.G₀.generator d)) : ℝ) := by
+  rcases (inv_nonneg.mp (hcoin ▸ ENNReal.toReal_nonneg)).eq_or_lt with rfl | ha_pos
+  · have hfalse : ∀ α s hs, won α s hs = false := fun α s hs => Bool.eq_false_iff.mpr fun h =>
+      absurd (hmarked α s hs h).2 (not_le.mpr (by positivity))
+    simp [Game.coe_succProbability, hfalse]
   let good α s hs (cs : Fin K → Bool) : Bool :=
     won α s hs && decide (cs (idx α s hs) = true ∧ ∀ i ∈ avoid α s hs, cs i = false)
   let E_R : Game :=
@@ -901,7 +904,6 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
           (α • P.G₀.generator d) (α • P.G₁.generator d) (β • P.G₀.generator d)
         return decide (z = (α * β) • P.G₀.generator d)) : ℝ) := by
   let K := Qs + Qro + 1
-  have ha_pos : 0 < a := by linarith [Nat.cast_nonneg (α := ℝ) Qs]
   let resFn (α : ZMod (P.G₀.order d)) (s : A.Coins) (hs : Fin K → P.G₀.Carrier d) :=
     (OracleComp.interpret (bankStepHandler id 0 (List.ofFn hs))
       (P.blsRunCore d α (A.forge (α • P.G₁.generator d) s))).run ([], 0)
@@ -1043,7 +1045,7 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
       exact le_trans (by exact_mod_cast Nat.succ_le_succ hcard_le) ha
   rw [heuf_eq]
   simpa only [blsBankedReduction, pmf_norm, PMF.map] using
-    P.coron_banked_succProbability_le d A.coins coin hcoin ha_pos wonFn idxFn RFn redFn
+    P.coron_banked_succProbability_le d A.coins coin hcoin wonFn idxFn RFn redFn
       hmarked hpointwise
 
 /-- Helper generalizing the exponent law of

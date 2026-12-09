@@ -13,8 +13,8 @@ import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
+import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.LinarithCast
 
 /-!
 # BGLS distinct-message aggregate security: fixed-group typed ROM step
@@ -623,10 +623,9 @@ theorem succProbability_distinctGame_le_of_banked [Fintype (P.G₀.Carrier d)]
       ENNReal.toReal_zero]
     positivity
   · have hKpos : 0 < Qs + Qro + N := by omega
-    have ha_pos : 0 < a := by cast_linarith
     rw [distinctGame_eq_presampled P d A hA]
     simpa only [bankedReduction, bankedResult, pmf_norm, PMF.map, Function.comp_def] using
-      P.coron_banked_succProbability_le d A.coins coin hcoin ha_pos
+      P.coron_banked_succProbability_le d A.coins coin hcoin
         (fun α s hs => wonPred P d N α (distinctRes P d N (Qs + Qro + N) A α s hs).1)
         (distinctIdx P d N (Qs + Qro + N) hKpos A) (distinctAvoid P d N (Qs + Qro + N) A)
         (bankedResult P d ψ N (Qs + Qro + N) A)
@@ -659,13 +658,10 @@ theorem succProbability_distinctGame_le_coCdh [Fintype (P.G₀.Carrier d)]
   refine succProbability_distinctGame_le_of_banked P d ψ hψ A hA
     ((PMF.uniformOfFintype (Fin (Qs + N))).map fun i => decide (i.val = 0))
     (a := (Qs + N : ℝ)) ?_ le_rfl
-  rw [PMF.map_apply, tsum_eq_single (⟨0, by omega⟩ : Fin (Qs + N))]
-  · rw [PMF.uniformOfFintype_apply, Fintype.card_fin]
-    simp only [decide_true, ↓reduceIte, ENNReal.toReal_inv]
-    rw [ENNReal.toReal_natCast, Nat.cast_add]
-  · intro i hi
-    have hne : i.val ≠ 0 := fun h => hi (Fin.ext h)
-    simp [hne]
+  rw [Probability.PMF.map_apply_eq_of_unique _ (a₀ := ⟨0, by omega⟩) (b := true) rfl
+    fun _ _ h => Fin.ext (of_decide_eq_true h)]
+  rw [PMF.uniformOfFintype_apply, Fintype.card_fin, ENNReal.toReal_inv, ENNReal.toReal_natCast,
+    Nat.cast_add]
 
 end DistinctMessage
 
