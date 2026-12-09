@@ -2102,6 +2102,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.L
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.AnonymousCreditToken
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.Program
 public import CslibFrontier.Computability.Circuit.Boolean.BarringtonA6D8
+public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Smudging
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Transport
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Oracle.Search
 public import CslibFrontier.Computability.Complexity.Classes.Sparse.Fortune
@@ -11638,6 +11639,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Atom
 public import CslibFrontier.Computability.Complexity.Classes.AWPP.Amplification
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.FibonacciHeap.Program
 public import CslibFrontier.Computability.Circuit.Boolean.Word
+public import CslibFrontier.Crypto.Protocols.PKE.MicciancioPeikertCCA
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Space.Decode
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDrawing.SectorSamples
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.ProbeOccurrences
