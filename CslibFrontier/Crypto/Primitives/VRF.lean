@@ -396,17 +396,8 @@ private theorem eval_adaptive_at_eq_selective [DecidableEq X] [Fintype Y] [Nonem
     · simp only [bind_filter_ne_eq_pure_false hx]
   | true =>
     simp only [↓reduceIte]
-    rw [show ((ProbComp.eval (runLogged (vrf.eval sk) (A.phase1 pk) [])).bind
-        fun ⟨⟨xStar, st⟩, qs₁⟩ => (PMF.uniformOfFintype Y).bind fun yStar =>
-          (ProbComp.eval (runLogged (vrf.eval sk) (A.phase2 yStar st) qs₁)).bind
-            fun ⟨b, qs₂⟩ => PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs₂))) =
-        (PMF.uniformOfFintype Y).bind fun yStar =>
-          (ProbComp.eval (runLogged (vrf.eval sk) (A.phase1 pk) [])).bind
-            fun ⟨⟨xStar, st⟩, qs₁⟩ =>
-              (ProbComp.eval (runLogged (vrf.eval sk) (A.phase2 yStar st) qs₁)).bind
-                fun ⟨b, qs₂⟩ =>
-                  PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs₂)) by pmf_swap]
-    exact congrArg _ (funext fun yStar => eval_adaptive_at_fixedY vrf pk sk xGuess yStar A)
+    pmf_swap with yStar
+    exact eval_adaptive_at_fixedY vrf pk sk xGuess yStar A
 
 /-- Exact probability identity for the guessing reduction: the adaptive game acceptance probability
 equals `|X|` times the acceptance probability of the uniform-target selective game. -/

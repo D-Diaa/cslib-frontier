@@ -113,9 +113,12 @@ generator `base = r • g₀ ∈ G₀` and public key element `key = s • g₁ 
 /-- The randomized-base asymmetric Dodis–Yampolskiy VRF packaged as a canonical `Cslib.Crypto.VRF`
 over `ZMod q`, delegating `eval` and `verify` to `DodisYampolskiyVRF.Params`.
 
-At the forbidden point `sk.secret + x = 0`, `eval` returns `(0, 0)` (by `0⁻¹ = 0` in `ZMod q`),
-which `verify` rejects because `verify` explicitly checks `pk.base ≠ 0` (matching `dyWordVerify`
-and ensuring unconditional malicious-key uniqueness even for malformed public keys). -/
+A generated public key has `pk.base ≠ 0` and passes the nonzero-base guard. At the forbidden point
+`sk.secret + x = 0`, `eval` returns `(0, 0)` (by `0⁻¹ = 0` in `ZMod q`), and the pairing equation
+rejects because its left-hand side is `0` while `params.target ≠ 0` (proved by
+`Params.not_verify_of_add_eq_zero`). Separately, `verify` checks `pk.base ≠ 0` (matching
+`dyWordVerify`) to reject malformed zero-base public keys and yield unconditional strong uniqueness
+for arbitrary public keys. -/
 @[expose] noncomputable def dyVRF :
     VRF (DYPublicKey P d) (DYSecretKey P d) (ZMod (P.G₀.order d))
       (P.GT.Carrier d) (P.G₀.Carrier d) where
