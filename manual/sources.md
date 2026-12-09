@@ -3737,6 +3737,14 @@ Michael L. Fredman.
 *Theoretical Computer Science* 1(4), 355–361, 1976 (bibliography key `Fredman1976Sort`). https://doi.org/10.1016/0304-3975(76)90078-5 . Bibliographic metadata checked via DOI/search records on 2026-12-07 UTC; the full text was not inspected on disk, so no internal theorem or page locator is asserted.
 Cited in [LinearDecisionTree.lean](../CslibFrontier/Algorithms/Lean/Query/ThreeSum/LinearDecisionTree.lean) for sorting under a restricted family `Γ` of permutations in at most `⌊log₂ |Γ|⌋ + 2 (m - 1)` comparisons (`fredmanSort`, `eval_fredmanSort`, `countQueries_fredmanSort_le`).
 
+<a id="freedmanishaipinkasreingold2005"></a>
+## freedmanishaipinkasreingold2005
+
+Michael J. Freedman, Yuval Ishai, Benny Pinkas, and Omer Reingold.
+"Keyword Search and Oblivious Pseudorandom Functions."
+*Theory of Cryptography (TCC 2005)*, Lecture Notes in Computer Science 3378, 303–324, Springer, 2005 (bibliography key `FreedmanIshaiPinkasReingold2005`). https://doi.org/10.1007/978-3-540-30576-7_17 . Bibliographic metadata verified via Crossref DOI record on 2026-12-09 UTC; the full proceedings text was not inspected on disk, so no internal section or theorem locators are claimed.
+Cited in [Protocol.lean](../CslibFrontier/Crypto/Protocols/OPRF/FIPR/Protocol.lean), [DDHOT.lean](../CslibFrontier/Crypto/Protocols/OPRF/FIPR/DDHOT.lean), [PRF.lean](../CslibFrontier/Crypto/Protocols/OPRF/FIPR/PRF.lean), and [FIPR.lean](../CslibFrontier/Crypto/Protocols/OPRF/FIPR.lean) for the standard-model semi-honest Naor–Reingold oblivious pseudorandom function protocol and its OT-hybrid and DDH-OT instantiations.
+
 <a id="freivalds79"></a>
 ## freivalds79
 
