@@ -18,37 +18,44 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Probabilistic.Oracle.Traverse
 import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
+import CslibFrontier.Foundations.Data.BitString.List.Injectivity
 import CslibFrontier.Foundations.Data.List.EraseDupsBy
+import CslibFrontier.Foundations.Data.List.Finset
+import CslibFrontier.Foundations.Data.List.OfFnGetD
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
-# Word-Level PPT Receiver Security for OPRF-Based PSI from `F.DDH` Alone
+# Ideal-Sampling Word-Level PPT Receiver Reduction for OPRF-PSI from `F.DDH`
 
 Constructs an `IsOraclePPT` word adversary (`psiWordAdversary`) for arbitrary polynomial-time word
 inputs `xw` and uniform strict-PPT word distinguishers `Dw`, discharging `OraclePSITestMatch` in
-`negligible_oprfPSI_hybrid_of_DDH_of_oracle` (`PSIAsymptotic.lean`) so OPRF-hybrid receiver privacy
-follows from `F.DDH setup` with no unproved oracle-PPT or PRF-advantage hypotheses:
+`negligible_oprfPSI_hybrid_ideal_of_DDH_of_oracle` (`PSIAsymptotic.lean`) so the ideal-sampling,
+unrestricted-simulator OPRF-hybrid receiver bound follows from `F.DDH setup` alone (tracked under
+`#5293`):
 
 1. **Structured word view (`PSIWords`, `encPSIWords`, `psiReceiverWords`)**: documented record
-   capturing the receiver inputs, OPRF evaluations, sorted deduplicated tags, sender set size, and
-   sorted deduplicated intersection words, with an injective `enc_structure` bit encoding and
-   injective view map `psiReceiverWords_injective`.
-2. **Word adversary and test match (`psiWordsOf`, `psiQueryAll`, `psiWordAdversary`,
-   `oraclePSITestMatch_psiWordAdversary`)**: queries `F.naorReingoldWordOracle d fn` on receiver
-   and sender words (bounded by `psiEncodeBound F (F.encDesc d)` from
-   `PrimeOrderGroupFamily.exists_length_encode_le`), reconstructs `PSIWords` via
-   sorting/deduplication/filtering, and matches `D n d` on `oprfPSIReceiverJoint`.
-3. **Uniform PPT certificate & DDH security (`isOraclePPT_psiWordAdversary`,
-   `negligible_oprfPSI_hybrid_of_DDH`)**: certifies `psiWordAdversary` under `IsOraclePPT encBool`,
-   yielding asymptotic receiver privacy of `oprfPSIProtocol` from `F.DDH setup` alone.
+   capturing the receiver inputs, OPRF evaluations, sorted deduplicated tags, unary sender set size,
+   and sorted deduplicated intersection words with unary size, together with an injective
+   `enc_structure` bit encoding and injective view map `psiReceiverWords_injective`.
+2. **Word adversary and test match (`psiWordAdversary`, `oraclePSITestMatch_psiWordAdversary`)**:
+   queries `F.naorReingoldWordOracle d fn` on receiver and sender words (via private `psiQueryAll`
+   bounded from `PrimeOrderGroupFamily.exists_length_encode_le`), reconstructs `PSIWords`, and
+   matches `psiWordDistinguisher F L mY Dw n d` on `oprfPSIReceiverJoint`.
+3. **Uniform PPT certificate & DDH bound (`isOraclePPT_psiWordAdversary`,
+   `negligible_oprfPSI_hybrid_ideal_of_DDH`)**: certifies `psiWordAdversary` under
+   `IsOraclePPT encBool`, yielding the ideal-sampling, unrestricted-simulator `batchOPRFWorld` bound
+   at `I = {1}` from `F.DDH setup` alone.
 
 ## Scope and modeling boundaries
 
-* **Word-level receiver privacy (`I = {1}`).** Combined with
-  `negligible_oprfPSI_hybrid_of_DDH_of_oracle` for `I ≠ {1}` (`PSIAsymptotic.lean`), this
-  establishes full 4-coalition asymptotic security of `oprfPSIProtocol` in `batchOPRFWorld` from
-  `F.DDH setup` alone (ideal uniform `NRUnitKey` sampling tracked under #5293).
+* **Ideal-sampling, unrestricted-simulator step at `I = {1}` (`#5293`).** Reduces corrupted-receiver
+  (`I = {1}`) privacy in `batchOPRFWorld`—with ideal uniform `NRUnitKey` sampling and the
+  unrestricted `noncomputable` `ProbComp` simulator `oprfPSISim` (not
+  `ProtocolFamily.SemiHonestSecure`)—to `F.DDH setup` alone for word-level PPT inputs and
+  uniform strict-PPT distinguishers. Combined with
+  `negligible_oprfPSI_hybrid_ideal_of_DDH_of_oracle` for `I ≠ {1}` (`PSIAsymptotic.lean`), this
+  covers all four static coalitions in the ideal-sampling `batchOPRFWorld` model (`#5293`).
 * **No unverified internal PDF locators.** Background references cite already-registered
   bibliography keys without claiming internal section/theorem numbers.
 
@@ -58,17 +65,12 @@ follows from `F.DDH setup` with no unproved oracle-PPT or PRF-advantage hypothes
   `Cslib.Crypto.Protocols.OPRF.FIPR.encPSIWords`,
   `Cslib.Crypto.Protocols.OPRF.FIPR.encPSIWordInputs`: structured receiver view/output word
   record and framed bit encodings.
-* `Cslib.Crypto.Protocols.OPRF.FIPR.canonWords`: lexicographically sorted, duplicate-free word
-  listing.
-* `Cslib.Crypto.Protocols.OPRF.FIPR.PSIReceiverView`,
-  `Cslib.Crypto.Protocols.OPRF.FIPR.psiReceiverWords`: lossless encoding of the receiver coalition
-  view and outputs.
+* `Cslib.Crypto.Protocols.OPRF.FIPR.psiReceiverWords`: lossless encoding of the receiver coalition
+  view and outputs (`PSIReceiverView`).
 * `Cslib.Crypto.Protocols.OPRF.FIPR.psiWordInput`,
   `Cslib.Crypto.Protocols.OPRF.FIPR.psiWordDistinguisher`: decoded PSI inputs and induced
   receiver distinguisher.
-* `Cslib.Crypto.Protocols.OPRF.FIPR.psiWordsOf`,
-  `Cslib.Crypto.Protocols.OPRF.FIPR.psiQueryAll`,
-  `Cslib.Crypto.Protocols.OPRF.FIPR.psiWordAdversary`: word-oracle adversary simulating the
+* `Cslib.Crypto.Protocols.OPRF.FIPR.psiWordAdversary`: word-oracle adversary simulating the
   receiver view.
 
 ## Main results
@@ -78,8 +80,9 @@ follows from `F.DDH setup` with no unproved oracle-PPT or PRF-advantage hypothes
   match with the OPRF-PSI receiver test.
 * `Cslib.Crypto.Protocols.OPRF.FIPR.isOraclePPT_psiWordAdversary`: `IsOraclePPT encBool`
   certificate for `psiWordAdversary`.
-* `Cslib.Crypto.Protocols.OPRF.FIPR.negligible_oprfPSI_hybrid_of_DDH`: asymptotic OPRF-hybrid
-  receiver privacy from `F.DDH setup` alone for word-level PPT inputs and distinguishers.
+* `Cslib.Crypto.Protocols.OPRF.FIPR.negligible_oprfPSI_hybrid_ideal_of_DDH`: ideal-sampling,
+  unrestricted-simulator `batchOPRFWorld` receiver bound (`I = {1}`) from `F.DDH setup` alone
+  for word-level PPT inputs and distinguishers (`#5293`).
 
 ## References
 
@@ -104,21 +107,16 @@ variable (F : PrimeOrderGroupFamily)
 /-! ### Canonical word listings -/
 
 /-- Lexicographically sorted, duplicate-free listing of a list of words. -/
-@[expose] def canonWords (l : List (List Bool)) : List (List Bool) :=
+private def canonWords (l : List (List Bool)) : List (List Bool) :=
   (l.eraseDupsBy fun a b => decide (a = b)).insertionSort (· ≤ ·)
 
 /-- `canonWords l` is the sorted listing of the finite set of entries of `l`. -/
-theorem canonWords_eq_sort (l : List (List Bool)) : canonWords l = l.toFinset.sort (· ≤ ·) := by
+private theorem canonWords_eq_sort (l : List (List Bool)) :
+    canonWords l = l.toFinset.sort (· ≤ ·) := by
   refine List.Perm.eq_of_pairwise' (List.pairwise_insertionSort _ _) (Finset.pairwise_sort _ _)
     ((List.perm_insertionSort _ _).trans ((List.perm_ext_iff_of_nodup
       (List.nodup_eraseDupsBy_eq l) (Finset.sort_nodup _ _)).2 fun a => ?_))
   simp [List.mem_eraseDupsBy_eq, Finset.mem_sort]
-
-private theorem ofFn_getD_eq_map {β : Type} {k : ℕ} (l : List (List Bool)) (hl : l.length = k)
-    (g : List Bool → β) : List.ofFn (fun j : Fin k => g (l.getD j [])) = l.map g := by
-  subst hl
-  refine List.ext_getElem (by simp) fun i h₁ h₂ => ?_
-  simp [List.getD_eq_getElem?_getD]
 
 private theorem map_fst_filter_zip_map (l t : List (List Bool)) (e : List Bool → List Bool) :
     ((l.zip (l.map e)).filter fun p => decide (p.2 ∈ t)).map Prod.fst =
@@ -127,19 +125,9 @@ private theorem map_fst_filter_zip_map (l t : List (List Bool)) (e : List Bool �
   | nil => rfl
   | cons a l ih => by_cases h : e a ∈ t <;> simp [h, ih]
 
-private theorem length_eraseDupsBy_eq_card (l : List (List Bool)) :
-    (l.eraseDupsBy fun a b => decide (a = b)).length = l.toFinset.card := by
-  rw [← List.toFinset_card_of_nodup (List.nodup_eraseDupsBy_eq l)]
-  congr 1; ext a; simp [List.mem_eraseDupsBy_eq]
-
 private theorem singletonView_apply_self {m : ℕ} {spec : MultiOracleSpec}
     {sc : Schedule m spec} {In Coins : Fin m → Type} {i : Fin m}
     (v : PartyView In Coins sc i) : singletonView v ⟨i, Finset.mem_singleton_self i⟩ = v := rfl
-
-private theorem ofList_injOn {m : ℕ} (l : List (List Bool)) (hl : ∀ a ∈ l, a.length = m) :
-    Set.InjOn (BitString.ofList m) (l.toFinset : Set (List Bool)) := fun a ha b hb hab => by
-  simp only [Finset.mem_coe, List.mem_toFinset] at ha hb
-  rw [← BitString.ofFn_ofList (hl a ha), ← BitString.ofFn_ofList (hl b hb), hab]
 
 /-! ### Word encoding of the receiver view -/
 
@@ -159,11 +147,15 @@ structure PSIWords where
   outputSize : ℕ
   deriving DecidableEq
 
-/-- Framed bit encoding of the pair `(senderWords, receiverWords)` of word-list inputs. -/
+/-- Framed `encProd` bit encoding of `(senderWords, receiverWords)`: serializes both
+word lists with length-prefixed framing under `encList encBits`. -/
 abbrev encPSIWordInputs : (List (List Bool) × List (List Bool)) ↪ List Bool :=
   encProd (encList encBits) (encList encBits)
 
-/-- Framed bit encoding of `PSIWords`. -/
+/-- Framed `enc_structure` bit encoding of `PSIWords` with `senderSize` and `outputSize`
+encoded in unary (`encUnary`), and word-list fields `receiverWords`, `evalWords`, `tagWords`,
+and `outputWords` encoded via `encList encBits` in field declaration order under nested `encProd`
+framing. -/
 enc_structure encPSIWords : PSIWords where
   receiverWords : (encList encBits),
   evalWords : (encList encBits),
@@ -171,13 +163,6 @@ enc_structure encPSIWords : PSIWords where
   senderSize : encUnary,
   outputWords : (encList encBits),
   outputSize : encUnary
-
-/-- Receiver-coalition view and output tuple of `oprfPSIProtocol` over the group of `d`. -/
-@[expose, reducible] def PSIReceiverView (d : F.Desc) (L mY : ℕ) : Type :=
-  ((i : ({1} : Finset (Fin 2))) → PartyView (PSIIn (BitString L) mY)
-    (oprfPSICoins (NRUnitKey (F.order d) L))
-    (oprfPSISchedule mY (NRUnitKey (F.order d) L) (BitString L) (F.Carrier d)) i) ×
-  ((i : Fin 2) → PSIOut (BitString L) i)
 
 /-- Oracle evaluations received by the PSI receiver in round 1. -/
 abbrev psiRecvOracle {K X G : Type} {mY : ℕ}
@@ -191,7 +176,7 @@ abbrev psiRecvMsg {K X G : Type} {mY : ℕ}
 
 /-- **Lossless word encoding of the receiver view** (`psiReceiverWords_injective`): receiver words,
 encoded OPRF evaluations, sorted encoded tag set with size, and sorted output set with size. -/
-@[expose] def psiReceiverWords (d : F.Desc) {L mY : ℕ} (r : PSIReceiverView F d L mY) :
+@[expose] def psiReceiverWords (d : F.Desc) {L mY : ℕ} (r : PSIReceiverView F {1} d L mY) :
     PSIWords :=
   let v := r.1 ⟨1, Finset.mem_singleton_self 1⟩
   let msg := psiRecvMsg v rfl
@@ -252,18 +237,12 @@ finset of decoded sender words, and receiver slot `j` decodes the `j`-th receive
 /-- Typed receiver distinguisher running a word distinguisher `Dw` on the security parameter, the
 encoded group description, and the receiver-view words. -/
 @[expose] def psiWordDistinguisher (Dw : ℕ × List Bool × PSIWords → ProbComp Bool) (n : ℕ)
-    (d : F.Desc) :
-    ((i : ({1} : Finset (Fin 2))) →
-      PartyView (PSIIn (BitString (L n)) (mY n))
-        (oprfPSICoins (NRUnitKey (F.order d) (L n)))
-        (oprfPSISchedule (mY n) (NRUnitKey (F.order d) (L n))
-          (BitString (L n)) (F.Carrier d)) i) ×
-    ((i : Fin 2) → PSIOut (BitString (L n)) i) → ProbComp Bool :=
+    (d : F.Desc) : PSIReceiverView F {1} d (L n) (mY n) → ProbComp Bool :=
   fun r => Dw (n, F.encDesc d, psiReceiverWords F d r)
 
 /-- Receiver-view words computed from word inputs `xs`, receiver evaluation words `ev`, and sender
 tag words `tg`. -/
-@[expose] def psiWordsOf (xs : List (List Bool) × List (List Bool))
+private def psiWordsOf (xs : List (List Bool) × List (List Bool))
     (ev tg : List (List Bool)) : PSIWords :=
   let nX := (xs.1.eraseDupsBy fun a b => decide (a = b)).length
   { receiverWords := xs.2
@@ -275,19 +254,19 @@ tag words `tg`. -/
 
 /-- Polynomial bound on the encoding length of group elements from
 `PrimeOrderGroupFamily.exists_length_encode_le`. -/
-noncomputable def psiEncodeBound (w : List Bool) : ℕ :=
+private noncomputable def psiEncodeBound (w : List Bool) : ℕ :=
   F.exists_length_encode_le.choose *
     (w.length + 1) ^ F.exists_length_encode_le.choose_spec.choose
 
 /-- One oracle round on a list of words, keeping `psiEncodeBound F w` bits of each reply. -/
-@[expose] noncomputable def psiQueryAll (w : List Bool) (l : List (List Bool)) :
+private noncomputable def psiQueryAll (w : List Bool) (l : List (List Bool)) :
     WordOracleComp Unit (List (List Bool)) :=
   l.mapM fun a => List.take (psiEncodeBound F w) <$>
     ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool) ((), a)
 
 /-- **Word-level oracle adversary.** On `(n, w)`, queries the word oracle on receiver and sender
 words of `xw n w`, builds the receiver-view words with `psiWordsOf`, and runs `Dw`. -/
-@[expose] noncomputable def psiWordAdversary (Dw : ℕ × List Bool × PSIWords → ProbComp Bool) :
+noncomputable def psiWordAdversary (Dw : ℕ × List Bool × PSIWords → ProbComp Bool) :
     OracleDistinguisher := fun n w => do
   let ev ← psiQueryAll F w (xw n w).2
   let tg ← psiQueryAll F w (xw n w).1
@@ -295,7 +274,7 @@ words of `xw n w`, builds the receiver-view words with `psiWordsOf`, and runs `D
 
 /-- Against `F.naorReingoldWordOracle d fn`, querying words of declared width `m` returns the
 encoded evaluations of `fn` in full. -/
-theorem interpret_psiQueryAll (d : F.Desc) {m : ℕ} (fn : BitString m → F.Carrier d)
+private theorem interpret_psiQueryAll (d : F.Desc) {m : ℕ} (fn : BitString m → F.Carrier d)
     (l : List (List Bool)) (hl : ∀ a ∈ l, a.length = m) :
     OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle fun request =>
         PMF.pure (F.naorReingoldWordOracle d fn request.2)) (psiQueryAll F (F.encDesc d) l) =
@@ -335,18 +314,21 @@ theorem oraclePSITestMatch_psiWordAdversary (Dw : ℕ × List Bool × PSIWords �
   set e : List Bool → List Bool := fun a => F.encode d (fn (BitString.ofList (L n) a)) with he
   have hys : List.ofFn (fun j : Fin (mY n) => List.ofFn (psiWordInput F L mY xw n d 1 j)) =
       xs.2 := by
-    refine (ofFn_getD_eq_map xs.2 (hrecv n d)
-      (fun a => List.ofFn (BitString.ofList (L n) a))).trans ?_
+    refine (List.ofFn_getD_eq_map_of_length
+      (fun a => List.ofFn (BitString.ofList (L n) a)) [] (hrecv n d)).trans ?_
     exact (List.map_congr_left fun a ha => BitString.ofFn_ofList (h2 a ha)).trans (List.map_id _)
   have hcard : (xs.1.eraseDupsBy fun a b => decide (a = b)).length =
       (psiWordInput F L mY xw n d 0).card := by
-    simp only [length_eraseDupsBy_eq_card, psiWordInput, List.toFinset_map]
-    exact (Finset.card_image_of_injOn (ofList_injOn _ h1)).symm
+    have hinj : Set.InjOn (BitString.ofList (L n)) (xs.1.toFinset : Set (List Bool)) :=
+      (Cslib.BitString.ofList_injOn (L n)).mono fun a ha => h1 a (List.mem_toFinset.mp ha)
+    refine ((List.nodup_eraseDupsBy_eq xs.1).length_eq_card_of_mem_iff fun a =>
+      List.mem_eraseDupsBy_eq.trans List.mem_toFinset.symm).trans ?_
+    simpa only [psiWordInput, List.toFinset_map] using (Finset.card_image_of_injOn hinj).symm
   simp only [psiReceiverWords, psiWordsOf, PSIWords.mk.injEq, oprfPSIReceiverJoint,
     singletonView_apply_self, psiRecvOracle, psiRecvMsg, oprfPSIReceived, Round.deliverMessage,
     Round.deliverOracle, oprfPSIOutputs, oprfPSIReceiverOut]
   refine ⟨hys.symm, ?_, ?_, hcard, ?_, hcard⟩
-  · exact (ofFn_getD_eq_map _ (hrecv n d) e).symm
+  · exact (List.ofFn_getD_eq_map_of_length e [] (hrecv n d)).symm
   · rw [canonWords_eq_sort]
     congr 1
     simp only [psiWordInput, List.toFinset_map, Finset.image_image, Function.comp_def]
@@ -381,7 +363,7 @@ variable {γ : Type} {enc : γ ↪ List Bool}
 
 /-- `canonWords` of a polynomial-time list of words is polynomial-time. -/
 @[fun_prop]
-theorem computableInPolyTime_canonWords {l : γ → List (List Bool)}
+private theorem computableInPolyTime_canonWords {l : γ → List (List Bool)}
     (hl : ComputableInPolyTime l enc (encList encBits)) :
     ComputableInPolyTime (fun z => canonWords (l z)) enc (encList encBits) :=
   ComputableInPolyTime.insertionSortWithInput (r := fun _ a b => a ≤ b)
@@ -391,7 +373,7 @@ theorem computableInPolyTime_canonWords {l : γ → List (List Bool)}
 
 /-- `psiWordsOf` of polynomial-time arguments is polynomial-time. -/
 @[fun_prop]
-theorem computableInPolyTime_psiWordsOf {xs : γ → List (List Bool) × List (List Bool)}
+private theorem computableInPolyTime_psiWordsOf {xs : γ → List (List Bool) × List (List Bool)}
     {ev tg : γ → List (List Bool)}
     (hxs : ComputableInPolyTime xs enc encPSIWordInputs)
     (hev : ComputableInPolyTime ev enc (encList encBits))
@@ -403,7 +385,7 @@ end PolyTime
 
 /-- The encoding-length bound `psiEncodeBound F` is computable in unary in polynomial time. -/
 @[fun_prop]
-theorem computableInPolyTime_psiEncodeBound :
+private theorem computableInPolyTime_psiEncodeBound :
     ComputableInPolyTime (psiEncodeBound F) encBits encUnary := by
   realize_ppt [psiEncodeBound]
 
@@ -429,30 +411,43 @@ theorem isOraclePPT_psiWordAdversary (Dw : ℕ × List Bool × PSIWords → Prob
     (hDw.preprocess (by realize_ppt)).isOraclePPTOn
   exact IsOraclePPTOn.isOraclePPT (hq1.bind_with (hq2.bind_with hlast))
 
-/-- **OPRF-hybrid PSI receiver privacy from `F.DDH setup` alone for word-level PPT tests.** For a
-polynomial-time input length `L`, polynomially bounded receiver and sender sizes `mY` and `maxX`,
-polynomial-time word inputs `xw` (each word of length `L n`, `mY n` receiver words, at most
-`maxX n` sender words), and any uniform strict PPT word distinguisher `Dw` on `PSIWords`, the
-setup-averaged receiver advantage of `oprfPSIProtocol` is negligible. -/
-theorem negligible_oprfPSI_hybrid_of_DDH {setup : ℕ → PMF F.Desc} (hDDH : F.DDH setup)
+/-- Ideal-sampling, unrestricted-simulator `batchOPRFWorld` corrupted-receiver (`I = {1}`) bound
+from `F.DDH setup` alone for word-level PPT tests (tracked under #5293, not
+`ProtocolFamily.SemiHonestSecure`). Using ideal uniform `NRUnitKey` sampling and the unrestricted
+`noncomputable` `ProbComp` simulator `oprfPSISim`, for a polynomial-time input length `L`,
+polynomially bounded sender set bound `maxX`, polynomial-time word inputs `xw` (each word of length
+`L n`, `mY n` receiver words, at most `maxX n` distinct decoded sender words), and any uniform
+strict-PPT word distinguisher `Dw` on `PSIWords`, `setupSemiHonestAdvantage` is negligible. -/
+theorem negligible_oprfPSI_hybrid_ideal_of_DDH {setup : ℕ → PMF F.Desc} (hDDH : F.DDH setup)
     {maxX : ℕ → ℕ} (hL : ComputableInPolyTime L encUnary encUnary)
-    (hmY : PolynomiallyBounded mY) (hmaxX : PolynomiallyBounded maxX)
+    (hmaxX : PolynomiallyBounded maxX)
     (hxw : ComputableInPolyTime (fun p : ℕ × List Bool => xw p.1 p.2) (encProd encUnary encBits)
       encPSIWordInputs)
     (hlen : ∀ n d, ∀ a ∈ (xw n (F.encDesc d)).1 ++ (xw n (F.encDesc d)).2, a.length = L n)
     (hrecv : ∀ n d, (xw n (F.encDesc d)).2.length = mY n)
-    (hx : ∀ n, ∀ d ∈ (setup n).support, (xw n (F.encDesc d)).1.length ≤ maxX n)
+    (hx : ∀ n, ∀ d ∈ (setup n).support, (psiWordInput F L mY xw n d 0).card ≤ maxX n)
     (Dw : ℕ × List Bool × PSIWords → ProbComp Bool)
     (hDw : IsPPTOn (encProd encUnary (encProd encBits encPSIWords)) encBool Dw) :
     Negligible fun n => setupSemiHonestAdvantage (setup n)
       (fun d => oprfPSIProtocol (F.generator d) (F.order d) (L n) (mY n))
       (fun d => batchOPRFWorld (nrUnitEval (F.generator d))) (fun _ => psiFunctionality) {1}
       (fun d => oprfPSISim (F.generator d) (F.order d) (L n) (mY n) {1})
-      (psiWordInput F L mY xw n) (psiWordDistinguisher F L mY Dw n) :=
-  negligible_oprfPSI_hybrid_of_DDH_of_oracle F hDDH hL hmY hmaxX {1} (psiWordInput F L mY xw)
-    (fun n d hd => (List.toFinset_card_le _).trans ((List.length_map _).trans_le (hx n d hd)))
-    (psiWordDistinguisher F L mY Dw) fun _ => ⟨psiWordAdversary F xw Dw,
-      isOraclePPT_psiWordAdversary F xw Dw hxw hDw,
+      (psiWordInput F L mY xw n) (psiWordDistinguisher F L mY Dw n) := by
+  obtain ⟨d₀, _⟩ := (setup 0).support_nonempty
+  have hmY_comp : ComputableInPolyTime mY encUnary encUnary := by
+    have hlen_fn : (fun n => (xw n (F.encDesc d₀)).2.length) = mY :=
+      funext fun n => hrecv n d₀
+    rw [← hlen_fn]
+    realize_ppt
+  have hmY : PolynomiallyBounded mY := by
+    have hb : PolyBounded id mY := by
+      have hpb := hmY_comp.polyBounded_length
+      simp only [encUnary_apply, List.length_replicate] at hpb
+      exact hpb
+    exact hb.polynomiallyBounded
+  exact negligible_oprfPSI_hybrid_ideal_of_DDH_of_oracle F hDDH hL hmY hmaxX {1}
+    (psiWordInput F L mY xw) hx (psiWordDistinguisher F L mY Dw) fun _ =>
+    ⟨psiWordAdversary F xw Dw, isOraclePPT_psiWordAdversary F xw Dw hxw hDw,
       oraclePSITestMatch_psiWordAdversary F L mY xw Dw hlen hrecv⟩
 
 end Family

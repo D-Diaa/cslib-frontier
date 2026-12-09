@@ -8,19 +8,20 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.NRUnitCollision
+public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.PSI
 
 import CslibFrontier.Crypto.Computational.DiffieHellman.Order
+import CslibFrontier.Crypto.Protocols.OPRF.FIPR.NRUnitCollision
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 
 /-!
-# Asymptotic OPRF-Hybrid Security of FIPR OPRF-PSI from `F.DDH` Alone
+# Ideal-Sampling Asymptotic DDH Bounds for OPRF-Hybrid FIPR OPRF-PSI
 
-Derives asymptotic semi-honest security of `oprfPSIProtocol` (with `nrUnitEval`) in the
-batched-OPRF hybrid model `batchOPRFWorld` solely from `F.DDH setup` (no separate PRF-hop
-negligibility assumption):
+Derives ideal-sampling, unrestricted-simulator asymptotic bounds for `oprfPSIProtocol` (with
+`nrUnitEval`) in the batched-OPRF hybrid model `batchOPRFWorld` solely from `F.DDH setup` (no
+separate PRF-hop negligibility assumption; tracked under #5293):
 
 1. **Setup-averaged non-receiver bound (`advantage_oprfPSI_setup_ne_receiver_le`)**: for every
    coalition `I ≠ {1}`, `setupSemiHonestAdvantage` is bounded by `(2 * mY * maxX) * E[1 / q]` via
@@ -30,25 +31,29 @@ negligibility assumption):
    receiver `I = {1}`, any word-oracle adversary `A` satisfying `OraclePSITestMatch` induces a
    single `nrUnitWordRealGame` vs. `PrimeOrderGroupFamily.naorReingoldWordIdealGame` advantage
    term outside the `setup` expectation, plus `(mY n * maxX) * E[1 / q]`.
-3. **Asymptotic DDH theorem (`negligible_oprfPSI_hybrid_of_DDH_of_oracle`)**: for polynomial-time
-   `L`, polynomially bounded `mY` and `maxX`, and `F.DDH setup`, every coalition is secure if at
-   `I = {1}` some `IsOraclePPT encBool` word adversary realizes `OraclePSITestMatch`
-   (discharged unconditionally for word-level PPT distinguishers in
-   `CslibFrontier.Crypto.Protocols.OPRF.FIPR.PSIOraclePPT`).
+3. **Ideal-sampling reduction step (`negligible_oprfPSI_hybrid_ideal_of_DDH_of_oracle`)**:
+   for polynomial-time `L`, polynomially bounded `mY` and `maxX`, and `F.DDH setup`, every coalition
+   has negligible `setupSemiHonestAdvantage` against the unrestricted `noncomputable` `ProbComp`
+   simulator `oprfPSISim` whenever at `I = {1}` a caller-supplied `IsOraclePPT encBool` word
+   adversary realizes `OraclePSITestMatch` (discharged for word-level PPT inputs and distinguishers
+   in `CslibFrontier.Crypto.Protocols.OPRF.FIPR.PSIOraclePPT`).
 
 ## Scope and modeling boundaries
 
-* **OPRF-hybrid model with ideal uniform key sampling (`#5293`).** Protocol execution runs in
-  `batchOPRFWorld (nrUnitEval (F.generator d))` with ideal uniform `NRUnitKey` sampling
-  (`ProbComp.uniform`, matching `nrUnitWordRealGame`). Non-receiver coalitions `I ≠ {1}` hold
-  statistically over unbounded distinguishers and unrestricted `ProbComp` simulator `oprfPSISim`;
-  corrupted receiver `I = {1}` assumes an `IsOraclePPT` realization of `OraclePSITestMatch`
-  (constructed from word-level PPT inputs/distinguishers in `FIPR.PSIOraclePPT`).
+* **OPRF-hybrid model with ideal uniform key sampling and unrestricted simulator (`#5293`).**
+  Protocol execution runs in `batchOPRFWorld (nrUnitEval (F.generator d))` with ideal uniform
+  `NRUnitKey` sampling (`ProbComp.uniform`, matching `nrUnitWordRealGame`) and the unrestricted
+  `noncomputable` `ProbComp` simulator `oprfPSISim` (not `ProtocolFamily.SemiHonestSecure`).
+  Non-receiver coalitions `I ≠ {1}` hold statistically over unbounded distinguishers; corrupted
+  receiver `I = {1}` takes a caller-supplied `IsOraclePPT` realization of `OraclePSITestMatch`
+  (discharged for word-level PPT tests in `FIPR.PSIOraclePPT`).
 * **No unverified internal PDF locators.** Background references cite already-registered
   bibliography keys without claiming internal section/theorem numbers.
 
 ## Main definitions
 
+* `Cslib.Crypto.Protocols.OPRF.FIPR.PSIReceiverView`: receiver-coalition view and output tuple of
+  `oprfPSIProtocol`.
 * `Cslib.Crypto.Protocols.OPRF.FIPR.OraclePSITestMatch`: exact distributional match between a
   word-oracle adversary against `F.naorReingoldWordOracle d fn` and the receiver test `D` on
   `oprfPSIReceiverJoint`.
@@ -60,8 +65,9 @@ negligibility assumption):
 * `Cslib.Crypto.Protocols.OPRF.FIPR.advantage_oprfPSI_setup_receiver_le`: setup-averaged
   corrupted-receiver reduction to a single `nrUnitWordRealGame` vs. `naorReingoldWordIdealGame`
   pair.
-* `Cslib.Crypto.Protocols.OPRF.FIPR.negligible_oprfPSI_hybrid_of_DDH_of_oracle`: asymptotic
-  OPRF-hybrid security from `F.DDH setup` and an `IsOraclePPT` test realization at `I = {1}`.
+* `Cslib.Crypto.Protocols.OPRF.FIPR.negligible_oprfPSI_hybrid_ideal_of_DDH_of_oracle`:
+  ideal-sampling, unrestricted-simulator asymptotic reduction step from `F.DDH setup` and a
+  caller-supplied `IsOraclePPT` test realization at `I = {1}`.
 
 ## References
 
@@ -83,18 +89,19 @@ section Family
 
 variable (F : PrimeOrderGroupFamily)
 
+/-- Coalition `I` view and output tuple of `oprfPSIProtocol` over the group of `d`. -/
+@[expose, reducible] def PSIReceiverView (I : Finset (Fin 2)) (d : F.Desc) (L mY : ℕ) : Type :=
+  ((i : I) → PartyView (PSIIn (BitString L) mY)
+    (oprfPSICoins (NRUnitKey (F.order d) L))
+    (oprfPSISchedule mY (NRUnitKey (F.order d) L) (BitString L) (F.Carrier d)) i) ×
+  ((i : Fin 2) → PSIOut (BitString L) i)
+
 /-- A word-oracle adversary `A` satisfies `OraclePSITestMatch` when running `A n (F.encDesc d)`
 against `F.naorReingoldWordOracle d fn` induces the exact same `PMF Bool` as running the receiver
 distinguisher `D n d` on `oprfPSIReceiverJoint`. -/
 @[expose] def OraclePSITestMatch (L mY : ℕ → ℕ)
     (x : (n : ℕ) → (d : F.Desc) → (i : Fin 2) → PSIIn (BitString (L n)) (mY n) i)
-    (D : (n : ℕ) → (d : F.Desc) →
-      ((i : ({1} : Finset (Fin 2))) →
-        PartyView (PSIIn (BitString (L n)) (mY n))
-          (oprfPSICoins (NRUnitKey (F.order d) (L n)))
-          (oprfPSISchedule (mY n) (NRUnitKey (F.order d) (L n))
-            (BitString (L n)) (F.Carrier d)) i) ×
-      ((i : Fin 2) → PSIOut (BitString (L n)) i) → ProbComp Bool)
+    (D : (n : ℕ) → (d : F.Desc) → PSIReceiverView F {1} d (L n) (mY n) → ProbComp Bool)
     (A : OracleDistinguisher) : Prop :=
   ∀ (n : ℕ) (d : F.Desc) (fn : BitString (L n) → F.Carrier d),
     OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle fun request =>
@@ -129,13 +136,7 @@ adversary `A` satisfying `OraclePSITestMatch` between `nrUnitWordRealGame` and
 theorem advantage_oprfPSI_setup_receiver_le (setup : ℕ → PMF F.Desc) (L mY : ℕ → ℕ) (maxX n : ℕ)
     (x : (n : ℕ) → (d : F.Desc) → (i : Fin 2) → PSIIn (BitString (L n)) (mY n) i)
     (hx : ∀ d ∈ (setup n).support, (x n d 0).card ≤ maxX)
-    (D : (n : ℕ) → (d : F.Desc) →
-      ((i : ({1} : Finset (Fin 2))) →
-        PartyView (PSIIn (BitString (L n)) (mY n))
-          (oprfPSICoins (NRUnitKey (F.order d) (L n)))
-          (oprfPSISchedule (mY n) (NRUnitKey (F.order d) (L n))
-            (BitString (L n)) (F.Carrier d)) i) ×
-      ((i : Fin 2) → PSIOut (BitString (L n)) i) → ProbComp Bool)
+    (D : (n : ℕ) → (d : F.Desc) → PSIReceiverView F {1} d (L n) (mY n) → ProbComp Bool)
     (A : OracleDistinguisher) (hA : OraclePSITestMatch F L mY x D A) :
     setupSemiHonestAdvantage (setup n)
         (fun d => oprfPSIProtocol (F.generator d) (F.order d) (L n) (mY n))
@@ -175,21 +176,19 @@ theorem advantage_oprfPSI_setup_receiver_le (setup : ℕ → PMF F.Desc) (L mY :
   rw [hreal, ← hRF]
   game_trans RF using [hideal, (Game.advantage_comm _ _).le]
 
-/-- **Asymptotic OPRF-hybrid PSI security from `F.DDH setup` and an `IsOraclePPT` test.** For
-every coalition `I`, polynomial-time input length `L`, and polynomially bounded set sizes `mY` and
-`maxX`, if at `I = {1}` some `IsOraclePPT encBool` word adversary realizes `OraclePSITestMatch`,
-then `setupSemiHonestAdvantage` of `oprfPSIProtocol` is negligible under `F.DDH setup`. -/
-theorem negligible_oprfPSI_hybrid_of_DDH_of_oracle {setup : ℕ → PMF F.Desc} (hDDH : F.DDH setup)
-    {L mY maxX : ℕ → ℕ} (hL : ComputableInPolyTime L encUnary encUnary)
+/-- Ideal-sampling, unrestricted-simulator asymptotic reduction step for `oprfPSIProtocol` in
+`batchOPRFWorld` (tracked under #5293, not `ProtocolFamily.SemiHonestSecure`). Using ideal uniform
+`NRUnitKey` sampling and the unrestricted `noncomputable` `ProbComp` simulator `oprfPSISim`, for
+every coalition `I`, polynomial-time `L`, polynomially bounded `mY` and `maxX`, and `F.DDH setup`,
+if a caller-supplied `IsOraclePPT encBool` word adversary realizes `OraclePSITestMatch` at `I = {1}`
+(discharged for word-level PPT inputs and distinguishers in `FIPR.PSIOraclePPT`), then
+`setupSemiHonestAdvantage` is negligible. -/
+theorem negligible_oprfPSI_hybrid_ideal_of_DDH_of_oracle {setup : ℕ → PMF F.Desc}
+    (hDDH : F.DDH setup) {L mY maxX : ℕ → ℕ} (hL : ComputableInPolyTime L encUnary encUnary)
     (hmY : PolynomiallyBounded mY) (hmaxX : PolynomiallyBounded maxX) (I : Finset (Fin 2))
     (x : (n : ℕ) → (d : F.Desc) → (i : Fin 2) → PSIIn (BitString (L n)) (mY n) i)
     (hx : ∀ n, ∀ d ∈ (setup n).support, (x n d 0).card ≤ maxX n)
-    (D : (n : ℕ) → (d : F.Desc) →
-      ((i : I) → PartyView (PSIIn (BitString (L n)) (mY n))
-        (oprfPSICoins (NRUnitKey (F.order d) (L n)))
-        (oprfPSISchedule (mY n) (NRUnitKey (F.order d) (L n))
-          (BitString (L n)) (F.Carrier d)) i) ×
-      ((i : Fin 2) → PSIOut (BitString (L n)) i) → ProbComp Bool)
+    (D : (n : ℕ) → (d : F.Desc) → PSIReceiverView F I d (L n) (mY n) → ProbComp Bool)
     (hA : ∀ h1 : I = {1}, ∃ A : OracleDistinguisher, IsOraclePPT encBool A ∧
       OraclePSITestMatch F L mY x (h1 ▸ D) A) :
     Negligible fun n => setupSemiHonestAdvantage (setup n)
