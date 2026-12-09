@@ -14,7 +14,9 @@ import CslibFrontier.Crypto.Protocols.MPC.GMW.FixedDDH
 
 External-module non-vacuity witnesses for `CslibFrontier.Crypto.Protocols.MPC.GMW.FixedDDH`,
 instantiating `gmwDDHOTProtocol` and `gmwDDHOTRandomizedProtocol` over `G = ZMod 5`, `q = 5`,
-`g = 1` on concrete 2-party Boolean circuits, plus verifying exact empty-coalition zero advantage.
+`g = 1` on concrete 2-party Boolean circuits against corrupted-receiver coalition `I = {1}`
+(with explicit nonzero `receiverOracleRounds` counts `9` and `27`), plus verifying exact
+empty-coalition zero advantage.
 -/
 
 set_option linter.privateModule false
@@ -35,34 +37,35 @@ private def twoPartyMaskCircuit : Circuit Boolean.signature (2 * 1 + 1) (2 * 1) 
         (fun _ => Wire.input (⟨2, by decide⟩ : Fin (2 * 1 + 1)))⟩
   outputs := fun _ => Wire.gate 0
 
-/-- Deterministic 2-party AND circuit over `ZMod 5`: exact single-distinguisher DDH hybrid
-equality (`9 * ddhAdvantage`) and per-round sum bound. -/
-example (I : Finset (Fin 2)) (x : (i : Fin 2) → BitString 1) :
+/-- Deterministic 2-party AND circuit over `ZMod 5` for corrupted-receiver coalition `I = {1}`:
+explicit nonzero `receiverOracleRounds` count `9`, exact single-distinguisher DDH hybrid equality
+(`9 * ddhAdvantage`), and per-round sum bound. -/
+example (x : (i : Fin 2) → BitString 1) :
+    (receiverOracleRounds {1} (gmwGroupOTSchedule (ZMod 5) 2 1 1 twoPartyAndCircuit)).card = 9 ∧
     ∀ D,
       semiHonestAdvantage (gmwDDHOTProtocol (1 : ZMod 5) 5 2 1 1 twoPartyAndCircuit) noOracleWorld
-          (.ofDeterministic (circuitFunctionality 2 1 1 twoPartyAndCircuit)) I
-          (gmwDDHOTSim (1 : ZMod 5) 5 2 1 1 twoPartyAndCircuit I) x D =
+          (.ofDeterministic (circuitFunctionality 2 1 1 twoPartyAndCircuit)) {1}
+          (gmwDDHOTSim (1 : ZMod 5) 5 2 1 1 twoPartyAndCircuit {1}) x D =
         (9 : ℝ≥0) * ddhAdvantage 5 (1 : ZMod 5)
           (fixedDDHOTHybridDistinguisher (1 : ZMod 5) 5
-            (gmwGroupOTProtocol (1 : ZMod 5) 2 1 1 twoPartyAndCircuit) I x D) ∧
+            (gmwGroupOTProtocol (1 : ZMod 5) 2 1 1 twoPartyAndCircuit) {1} x D) ∧
         semiHonestAdvantage (gmwDDHOTProtocol (1 : ZMod 5) 5 2 1 1 twoPartyAndCircuit) noOracleWorld
-          (.ofDeterministic (circuitFunctionality 2 1 1 twoPartyAndCircuit)) I
-          (gmwDDHOTSim (1 : ZMod 5) 5 2 1 1 twoPartyAndCircuit I) x D ≤
-        ∑ j ∈ receiverOracleRounds I (gmwGroupOTSchedule (ZMod 5) 2 1 1 twoPartyAndCircuit),
+          (.ofDeterministic (circuitFunctionality 2 1 1 twoPartyAndCircuit)) {1}
+          (gmwDDHOTSim (1 : ZMod 5) 5 2 1 1 twoPartyAndCircuit {1}) x D ≤
+        ∑ j ∈ receiverOracleRounds {1} (gmwGroupOTSchedule (ZMod 5) 2 1 1 twoPartyAndCircuit),
           ddhAdvantage 5 (1 : ZMod 5) (roundEnvToFixedDDHDistinguisher (1 : ZMod 5) 5
             (fixedDDHOTRoundEnvProg (1 : ZMod 5) 5
-              (gmwGroupOTProtocol (1 : ZMod 5) 2 1 1 twoPartyAndCircuit) I x D j)) := by
-  intro D
+              (gmwGroupOTProtocol (1 : ZMod 5) 2 1 1 twoPartyAndCircuit) {1} x D j)) := by
   have hg : (1 : ZMod 5) ≠ 0 := by decide
   have hgen : ∀ y : ZMod 5, ∃ k : ZMod 5, k • (1 : ZMod 5) = y := fun y => ⟨y, by simp⟩
   have hrounds : (gmwOT12Schedule 2 1 1 twoPartyAndCircuit).oracleRounds = 9 := by
     rw [oracleRounds_gmwOT12Schedule]
     decide
-  refine ⟨?_, semiHonestAdvantage_gmwDDHOT_le_sum (1 : ZMod 5) 5 hg hgen 2 1 1
-    twoPartyAndCircuit I x D⟩
+  refine ⟨by decide, fun D => ⟨?_, semiHonestAdvantage_gmwDDHOT_le_sum (1 : ZMod 5) 5 hg hgen 2 1 1
+    twoPartyAndCircuit {1} x D⟩⟩
   simpa only [hrounds, Nat.cast_ofNat] using
     semiHonestAdvantage_gmwDDHOT_eq_mul_ddhAdvantage (1 : ZMod 5) 5 hg hgen 2 1 1
-      twoPartyAndCircuit I x D
+      twoPartyAndCircuit {1} x D
 
 /-- Boundary witness: for `I = ∅`, no OT round has sub-coalition `{1}`, so
 `semiHonestAdvantage_gmwDDHOT_le_sum` yields exact zero advantage for every distinguisher. -/
@@ -81,17 +84,19 @@ example (x : (i : Fin 2) → BitString 1) :
   rw [hempty, Finset.sum_empty] at hle
   exact nonpos_iff_eq_zero.mp hle
 
-/-- Randomized 2-party circuit over `ZMod 5` for proper coalition `I = {0}`: exact
-single-distinguisher DDH hybrid equality (`27 * ddhAdvantage`). -/
+/-- Randomized 2-party circuit over `ZMod 5` for corrupted-receiver proper coalition `I = {1}`:
+explicit nonzero `receiverOracleRounds` count `27` and exact single-distinguisher DDH hybrid
+equality (`27 * ddhAdvantage`). -/
 example (x : (i : Fin 2) → BitString 1) :
+    (receiverOracleRounds {1} (gmwGroupOTSchedule (ZMod 5) 2 (1 + 1) 1
+        (twoPartyMaskCircuit.comp (xorPreludeCircuit 2 1 1)))).card = 27 ∧
     ∀ D,
       semiHonestAdvantage (gmwDDHOTRandomizedProtocol (1 : ZMod 5) 5 2 1 1 1 twoPartyMaskCircuit)
-          noOracleWorld (randomizedCircuitFunctionality 2 1 1 1 twoPartyMaskCircuit) {0}
-          (gmwDDHOTRandomizedSim (1 : ZMod 5) 5 2 1 1 1 twoPartyMaskCircuit {0}) x D =
+          noOracleWorld (randomizedCircuitFunctionality 2 1 1 1 twoPartyMaskCircuit) {1}
+          (gmwDDHOTRandomizedSim (1 : ZMod 5) 5 2 1 1 1 twoPartyMaskCircuit {1}) x D =
         (27 : ℝ≥0) * ddhAdvantage 5 (1 : ZMod 5)
           (fixedDDHOTHybridDistinguisher (1 : ZMod 5) 5
-            (gmwGroupOTRandomizedProtocol (1 : ZMod 5) 2 1 1 1 twoPartyMaskCircuit) {0} x D) := by
-  intro D
+            (gmwGroupOTRandomizedProtocol (1 : ZMod 5) 2 1 1 1 twoPartyMaskCircuit) {1} x D) := by
   have hg : (1 : ZMod 5) ≠ 0 := by decide
   have hgen : ∀ y : ZMod 5, ∃ k : ZMod 5, k • (1 : ZMod 5) = y := fun y => ⟨y, by simp⟩
   have hrounds :
@@ -99,6 +104,7 @@ example (x : (i : Fin 2) → BitString 1) :
         (twoPartyMaskCircuit.comp (xorPreludeCircuit 2 1 1))).oracleRounds = 27 := by
     rw [oracleRounds_gmwOT12Schedule]
     decide
+  refine ⟨by decide, fun D => ?_⟩
   simpa only [hrounds, Nat.cast_ofNat] using
     semiHonestAdvantage_gmwDDHOTRandomized_eq_mul_ddhAdvantage (1 : ZMod 5) 5 hg hgen
       2 1 1 1 twoPartyMaskCircuit (by decide) x D
