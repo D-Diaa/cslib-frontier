@@ -1687,6 +1687,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Tableau.Layout
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.ArgumentPermutation
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.Ordered
 public import CslibFrontier.Computability.Circuit.Linear.ToeplitzPacking
+public import CslibFrontier.Crypto.Computational.Pairing.BDN
 public import CslibFrontier.DataStructure.Memory.Triple
 public import CslibFrontier.Computability.Complexity.Problems.CountingSAT
 public import CslibFrontier.Algorithms.ShortestPaths.Semiring
