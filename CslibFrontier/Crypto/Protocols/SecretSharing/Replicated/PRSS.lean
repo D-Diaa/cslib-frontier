@@ -10,11 +10,15 @@ module
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.MultiKey
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Replicated
+public import CslibFrontier.Foundations.Data.BitString.Basic
+public import CslibFrontier.Foundations.Data.BitString.List.Operations
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
@@ -24,9 +28,10 @@ import CslibFrontier.Tactic.UniformRelabel
 
 This module formalizes computational non-interactive Pseudorandom Secret Sharing (PRSS) and
 Pseudorandom Zero-Sharing (PRZS) (motivated by [CramerDamgardIshai2005]) over `n`-bit XOR shares
-and uniform `Cslib.Crypto.PseudorandomFunction` families, building on the maximal-unqualified
-combinatorics in `CslibFrontier.Crypto.Protocols.SecretSharing.Replicated` and the certified
-multi-key PRF hybrid theorem `Cslib.Crypto.PseudorandomFunction.multiKey_constantCount`.
+(`BitString.listXor`) and uniform `Cslib.Crypto.PseudorandomFunction` families, building on the
+maximal-unqualified combinatorics and zero-sum uniformity in
+`CslibFrontier.Crypto.Protocols.SecretSharing.Replicated` and the certified multi-key PRF hybrid
+theorem `Cslib.Crypto.PseudorandomFunction.multiKey_constantCount`.
 
 ## Scope
 
@@ -39,10 +44,16 @@ the party set `Party` and access structure `A` are fixed parameters of the game,
 is constant in the security parameter `n`, matching the constant-key-count hypothesis of
 `PseudorandomFunction.multiKey_constantCount`.
 
+For PRZS, the general multi-key hybrid `przsWordHiddenRandomGame` replaces hidden-key PRF
+evaluations with independent uniform random tables under any valid access structure and
+coalition. When `n = t + 2` and `|B| = t` (`przsThresholdBoolWeights`),
+`przsThresholdIdealGame` gives the genuine ideal PRZS game completely independent of `family` on
+the honest zero-sum completion: corrupted keys `keysVis` fix each corrupted party's share, while
+the honest completion is sampled from a single uniform random zero-sum table
+`BitString n → zeroSumSubgroup B (BitString n)` (`przsWord_threshold_indistinguishable`).
+
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.SecretSharing.xorWord`,
-  `Cslib.Crypto.Protocols.SecretSharing.xorWords`: bitwise XOR on bit-string words and lists.
 * `Cslib.Crypto.Protocols.SecretSharing.visibleSet`,
   `Cslib.Crypto.Protocols.SecretSharing.hiddenSet`,
   `Cslib.Crypto.Protocols.SecretSharing.visibleKeysWord`: key-partition indexing and packing of a
@@ -57,9 +68,11 @@ is constant in the security parameter `n`, matching the constant-key-count hypot
   `Cslib.Crypto.Protocols.SecretSharing.przsThresholdBoolWeights`,
   `Cslib.Crypto.Protocols.SecretSharing.przsWordShare`,
   `Cslib.Crypto.Protocols.SecretSharing.przsWordRealGame`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsWordIdealGame`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsWordToMultiKey`: word-level PRZS shares over even-weight
-  Boolean masks, real/ideal security games, and certified multi-key PRF reduction.
+  `Cslib.Crypto.Protocols.SecretSharing.przsWordHiddenRandomGame`,
+  `Cslib.Crypto.Protocols.SecretSharing.przsThresholdIdealGame`,
+  `Cslib.Crypto.Protocols.SecretSharing.przsWordToMultiKey`: word-level PRZS shares over
+  even-weight local Boolean masks, real/hybrid/ideal security games, and certified multi-key PRF
+  reduction.
 
 ## Main results
 
@@ -72,14 +85,15 @@ is constant in the security parameter `n`, matching the constant-key-count hypot
   `Cslib.Crypto.Protocols.SecretSharing.prssWord_indistinguishable`: quantitative, single-hop
   threshold, and asymptotic `Game.Indistinguishable` PRSS security from `PseudorandomFunction`.
 * `Cslib.Crypto.Protocols.SecretSharing.przsWord_xor_sum_eq_zero`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsWordIdeal_xor_sum_eq_zero`: exact per-query zero-XOR
-  identities in both real and ideal PRZS worlds.
+  `Cslib.Crypto.Protocols.SecretSharing.przsThresholdIdeal_xor_sum_eq_zero`: exact per-query
+  zero-XOR identities in both real and ideal threshold PRZS worlds.
 * `Cslib.Crypto.Protocols.SecretSharing.isOraclePPT_przsWordToMultiKey`: `przsWordToMultiKey` is
   oracle-PPT.
-* `Cslib.Crypto.Protocols.SecretSharing.przsWord_advantage_le`,
+* `Cslib.Crypto.Protocols.SecretSharing.przsWord_hiddenRandom_advantage_le`,
   `Cslib.Crypto.Protocols.SecretSharing.przsWord_threshold_advantage_le_single`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsWord_indistinguishable`: quantitative, single-hop
-  threshold, and asymptotic `Game.Indistinguishable` PRZS security from `PseudorandomFunction`.
+  `Cslib.Crypto.Protocols.SecretSharing.przsWord_threshold_indistinguishable`: quantitative,
+  single-hop threshold, and asymptotic `Game.Indistinguishable` PRZS security against ideal uniform
+  zero-sum completions.
 
 ## References
 
@@ -94,207 +108,71 @@ namespace Cslib.Crypto.Protocols.SecretSharing
 open Cslib Cslib.Crypto Cslib.Probability Cslib.Probability.PMF Turing.MultiTapeTM
 open scoped NNReal
 
-/-! ## Word-Level Bitwise XOR Algebra -/
+/-! ## Word-Level Bitwise XOR Algebra Bridges -/
 
 section XorWords
 
-/-- Bitwise XOR of two bit-string words. -/
-@[expose] def xorWord (a b : List Bool) : List Bool :=
-  List.zipWith Bool.xor a b
+private theorem listXor_eq_ofFn_sum_list {n : ℕ} (ws : List (List Bool)) :
+    BitString.listXor n ws = List.ofFn (ws.map (BitString.ofList n)).sum := by
+  have h1 := BitString.listXor_eq_ofFn_sum n (fun i : Fin ws.length => ws[i.val])
+  have hof : (List.ofFn fun i : Fin ws.length => ws[i.val]) = ws := List.ofFn_getElem
+  rw [hof, ← List.sum_ofFn] at h1
+  simpa [List.ofFn_getElem_eq_map] using h1
 
-/-- Right fold of `xorWord` over a list of `n`-bit words, starting from `List.replicate n false`. -/
-@[expose] def xorWords (n : ℕ) (ws : List (List Bool)) : List Bool :=
-  ws.foldr xorWord (List.replicate n false)
+private theorem ofList_listXor_eq_sum {n : ℕ} (ws : List (List Bool)) :
+    BitString.ofList n (BitString.listXor n ws) = (ws.map (BitString.ofList n)).sum := by
+  rw [listXor_eq_ofFn_sum_list, BitString.ofList_ofFn]
 
-@[simp] private theorem xorWords_nil (n : ℕ) : xorWords n [] = List.replicate n false := rfl
+@[simp] private theorem listXor_nil (n : ℕ) :
+    BitString.listXor n [] = List.replicate n false := by
+  rw [listXor_eq_ofFn_sum_list, List.map_nil, List.sum_nil]
+  change List.ofFn (fun _ : Fin n => false) = List.replicate n false
+  simp
 
-@[simp] private theorem xorWords_cons (n : ℕ) (w : List Bool) (ws : List (List Bool)) :
-    xorWords n (w :: ws) = xorWord w (xorWords n ws) := rfl
+private theorem listXor_cons_pair {n : ℕ} (w : List Bool) (ws : List (List Bool)) :
+    BitString.listXor n [w, BitString.listXor n ws] = BitString.listXor n (w :: ws) := by
+  rw [BitString.listXor_pair, ofList_listXor_eq_sum, listXor_eq_ofFn_sum_list,
+    List.map_cons, List.sum_cons]
 
-theorem length_xorWord {n : ℕ} {a b : List Bool} (ha : a.length = n) (hb : b.length = n) :
-    (xorWord a b).length = n := by
-  simp [xorWord, ha, hb]
+private theorem listXor_append {n : ℕ} (xs ys : List (List Bool)) :
+    BitString.listXor n (xs ++ ys) =
+      BitString.listXor n [BitString.listXor n xs, BitString.listXor n ys] := by
+  rw [listXor_eq_ofFn_sum_list, BitString.listXor_pair, List.map_append, List.sum_append,
+    ofList_listXor_eq_sum, ofList_listXor_eq_sum]
 
-theorem xorWord_comm (a b : List Bool) : xorWord a b = xorWord b a := by
-  apply List.ext_getElem
-  · simp [xorWord, Nat.min_comm]
-  · intro i h1 h2
-    simp only [xorWord, List.getElem_zipWith]
-    exact Bool.xor_comm _ _
+private theorem listXor_perm {n : ℕ} {xs ys : List (List Bool)} (hperm : xs.Perm ys) :
+    BitString.listXor n xs = BitString.listXor n ys := by
+  rw [listXor_eq_ofFn_sum_list, listXor_eq_ofFn_sum_list]
+  exact congrArg List.ofFn (hperm.map (BitString.ofList n)).sum_eq
 
-theorem xorWord_assoc (a b c : List Bool) :
-    xorWord (xorWord a b) c = xorWord a (xorWord b c) := by
-  apply List.ext_getElem
-  · simp [xorWord, Nat.min_assoc]
-  · intro i h1 h2
-    simp [xorWord]
+private theorem listXor_filter_eq_sum {α : Type*} [Fintype α] {m : ℕ} (n : ℕ)
+    (e : α ≃ Fin m) (p : α → Bool) (f : α → List Bool) :
+    BitString.listXor n (((List.ofFn e.symm).filter p).map f) =
+      List.ofFn (∑ a : α, if p a then BitString.ofList n (f a) else 0) := by
+  rw [listXor_eq_ofFn_sum_list, List.map_map, Function.comp_def]
+  have hsum :
+      (((List.ofFn e.symm).filter p).map fun a => BitString.ofList n (f a)).sum =
+        ((List.ofFn e.symm).map fun a =>
+          if p a then BitString.ofList n (f a) else 0).sum := by
+    have haux (l : List α) :
+        ((l.filter p).map fun a => BitString.ofList n (f a)).sum =
+          (l.map fun a => if p a then BitString.ofList n (f a) else 0).sum := by
+      induction l with
+      | nil => simp
+      | cons a l ih =>
+        cases hpa : p a <;> simp [hpa, ih]
+    exact haux _
+  rw [hsum, ← List.ofFn_comp', List.sum_ofFn,
+    Equiv.sum_comp e.symm fun a => if p a then BitString.ofList n (f a) else 0]
 
-theorem xorWord_replicate_false_left {n : ℕ} {a : List Bool} (ha : a.length = n) :
-    xorWord (List.replicate n false) a = a := by
-  apply List.ext_getElem
-  · simp [xorWord, ha]
-  · intro i h1 h2
-    simp [xorWord]
-
-theorem xorWord_replicate_false_right {n : ℕ} {a : List Bool} (ha : a.length = n) :
-    xorWord a (List.replicate n false) = a := by
-  rw [xorWord_comm, xorWord_replicate_false_left ha]
-
-theorem xorWord_self {n : ℕ} {a : List Bool} (ha : a.length = n) :
-    xorWord a a = List.replicate n false := by
-  apply List.ext_getElem
-  · simp [xorWord, ha]
-  · intro i h1 h2
-    simp [xorWord]
-
-theorem length_xorWords {n : ℕ} {ws : List (List Bool)} (hws : ∀ w ∈ ws, w.length = n) :
-    (xorWords n ws).length = n := by
-  induction ws with
-  | nil => simp
-  | cons w ws ih =>
-    exact length_xorWord (hws w List.mem_cons_self)
-      (ih fun u hu => hws u (List.mem_cons_of_mem w hu))
-
-private theorem xorWords_append {n : ℕ} {xs ys : List (List Bool)}
-    (hys : ∀ w ∈ ys, w.length = n) :
-    xorWords n (xs ++ ys) = xorWord (xorWords n xs) (xorWords n ys) := by
-  induction xs with
-  | nil =>
-    simp only [List.nil_append, xorWords_nil]
-    exact (xorWord_replicate_false_left (length_xorWords hys)).symm
-  | cons x xs ih =>
-    simp only [List.cons_append, xorWords_cons] at ih ⊢
-    rw [ih, xorWord_assoc]
-
-private theorem xorWords_perm {n : ℕ} {xs ys : List (List Bool)} (hperm : xs.Perm ys) :
-    xorWords n xs = xorWords n ys := by
-  induction hperm with
-  | nil => rfl
-  | cons x _ ih =>
-    simp only [xorWords_cons] at ih ⊢
-    rw [ih]
-  | swap x y l =>
-    simp only [xorWords_cons]
-    rw [← xorWord_assoc, xorWord_comm y x, xorWord_assoc]
-  | trans _ _ ih1 ih2 => exact ih1.trans ih2
-
-private theorem xorWords_map_xorWord {α : Type*} (n : ℕ) (xs : List α)
-    (f g : α → List Bool) :
-    xorWords n (xs.map fun a => xorWord (f a) (g a)) =
-      xorWord (xorWords n (xs.map f)) (xorWords n (xs.map g)) := by
-  induction xs with
-  | nil =>
-    simp only [List.map_nil, xorWords_nil]
-    exact (xorWord_replicate_false_left List.length_replicate).symm
-  | cons a xs ih =>
-    simp only [List.map_cons, xorWords_cons] at ih ⊢
-    rw [ih, xorWord_assoc, ← xorWord_assoc (g a), xorWord_comm (g a), xorWord_assoc,
-      ← xorWord_assoc]
-
-private theorem xorWords_replicate_false (n k : ℕ) :
-    xorWords n (List.replicate k (List.replicate n false)) = List.replicate n false := by
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    simp only [List.replicate_succ, xorWords_cons] at ih ⊢
-    rw [ih, xorWord_replicate_false_left List.length_replicate]
-
-private theorem xorWords_map_comm {α β : Type*} (n : ℕ) (xs : List α) (ys : List β)
-    (f : α → β → List Bool) :
-    xorWords n (xs.map fun a => xorWords n (ys.map fun b => f a b)) =
-      xorWords n (ys.map fun b => xorWords n (xs.map fun a => f a b)) := by
-  induction xs with
-  | nil =>
-    simp only [List.map_nil, xorWords_nil]
-    have hconst : (ys.map fun _ => List.replicate n false) =
-        List.replicate ys.length (List.replicate n false) := by
-      simp [List.map_const']
-    rw [hconst, xorWords_replicate_false]
-  | cons a xs ih =>
-    simp only [List.map_cons, xorWords_cons] at ih ⊢
-    rw [ih, ← xorWords_map_xorWord]
-
-private theorem xorWords_map_ite_even {α : Type*} [Fintype α]
-    (n : ℕ) (p : α → Bool) (w : List Bool) (hw : w.length = n)
+private theorem zmod2_sum_const_even {α : Type*} [Fintype α] {n : ℕ} (p : α → Bool)
+    (x : BitString n)
     (heven : ((Finset.univ : Finset α).filter fun a => p a = true).card % 2 = 0) :
-    xorWords n ((List.ofFn (Fintype.equivFin α).symm).map fun a =>
-        if p a then w else List.replicate n false) =
-      List.replicate n false := by
-  have haux : ∀ (l : List α),
-      xorWords n (l.map fun a => if p a then w else List.replicate n false) =
-        if l.countP p % 2 = 0 then List.replicate n false else w := by
-    intro l
-    induction l with
-    | nil => simp
-    | cons a l ih =>
-      simp only [List.map_cons, xorWords_cons, List.countP_cons] at ih ⊢
-      rw [ih]
-      cases hpa : p a with
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, add_zero]
-        split_ifs
-        · exact xorWord_replicate_false_left List.length_replicate
-        · exact xorWord_replicate_false_left hw
-      | true =>
-        simp only [↓reduceIte]
-        by_cases hmod : l.countP p % 2 = 0
-        · have hmod1 : (l.countP p + 1) % 2 ≠ 0 := by omega
-          simp only [hmod, hmod1, ↓reduceIte]
-          exact xorWord_replicate_false_right hw
-        · have hmod0 : (l.countP p + 1) % 2 = 0 := by omega
-          simp only [hmod, hmod0, ↓reduceIte]
-          exact xorWord_self hw
-  rw [haux]
-  have hcount : (List.ofFn (Fintype.equivFin α).symm).countP p =
-      ((Finset.univ : Finset α).filter fun a => p a = true).card := by
-    rw [List.countP_ofFn]
-    refine Finset.card_bij (fun i _ => (Fintype.equivFin α).symm i) ?_ ?_ ?_
-    · intro i hi
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hi ⊢
-      exact hi
-    · intro i₁ _ i₂ _ h
-      exact (Fintype.equivFin α).symm.injective h
-    · intro a ha
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at ha
-      refine ⟨Fintype.equivFin α a, ?_, by simp⟩
-      simp [ha]
-  rw [hcount, ite_eq_left heven]
-
-private theorem xorWords_filter_eq_map_ite {α : Type*} (n : ℕ) (l : List α)
-    (p : α → Bool) (f : α → List Bool) (hf : ∀ a, (f a).length = n) :
-    xorWords n ((l.filter p).map f) =
-      xorWords n (l.map fun a => if p a then f a else List.replicate n false) := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    simp only [List.filter_cons, List.map_cons, xorWords_cons] at ih ⊢
-    cases hpa : p a with
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [ih, xorWord_replicate_false_left (length_xorWords fun u hu => by
-        rcases List.mem_map.mp hu with ⟨b, _, rfl⟩
-        by_cases hpb : p b = true
-        · simp [hpb, hf b]
-        · simp [hpb])]
-    | true =>
-      simp only [↓reduceIte, List.map_cons, xorWords_cons]
-      rw [ih]
-
-private theorem xorWords_of_forall_even {α β : Type*} [Fintype α] (n : ℕ) (bs : List β)
-    (p : β → α → Bool) (val : β → List Bool)
-    (hlen : ∀ b, (val b).length = n)
-    (heven : ∀ b, ((Finset.univ : Finset α).filter fun a => p b a = true).card % 2 = 0) :
-    xorWords n (bs.map fun b =>
-        xorWords n ((List.ofFn (Fintype.equivFin α).symm).map fun a =>
-          if p b a then val b else List.replicate n false)) =
-      List.replicate n false := by
-  have hconst : (bs.map fun b =>
-      xorWords n ((List.ofFn (Fintype.equivFin α).symm).map fun a =>
-        if p b a then val b else List.replicate n false)) =
-      List.replicate bs.length (List.replicate n false) := by
-    simp_rw [fun b => xorWords_map_ite_even n (p b) (val b) (hlen b) (heven b)]
-    exact List.map_const'
-  rw [hconst, xorWords_replicate_false]
+    (∑ a : α, if p a then x else 0) = 0 := by
+  classical
+  rw [← Finset.sum_filter (p := fun a => p a = true), Finset.sum_const]
+  rcases Nat.dvd_of_mod_eq_zero heven with ⟨k, hk⟩
+  rw [hk, mul_comm 2 k, mul_smul, two_smul, BitString.add_self, smul_zero]
 
 end XorWords
 
@@ -302,74 +180,65 @@ end XorWords
 
 section OperationalHelpers
 
-/-- XOR `prfOracle family n (keyBlock n idx keysVis) query` (truncated to `n` bits) over a constant
-list `idxs` of visible-key block indices. -/
-@[expose] def xorVisiblePrf (family : List Bool → List Bool → List Bool) (n : ℕ)
+private def xorVisiblePrf (family : List Bool → List Bool → List Bool) (n : ℕ)
     (keysVis query : List Bool) : List ℕ → List Bool
   | [] => List.replicate n false
   | idx :: idxs =>
-      xorWord ((prfOracle family n (keyBlock n idx keysVis) query).take n)
-        (xorVisiblePrf family n keysVis query idxs)
+      BitString.listXor n
+        [(prfOracle family n (keyBlock n idx keysVis) query).take n,
+          xorVisiblePrf family n keysVis query idxs]
 
-/-- Query a constant list `chans` of hidden PRF channels on `query` (truncating each reply to `n`
-bits) and XOR the replies. -/
-@[expose] def xorQueryChannels {t : ℕ} (n : ℕ) (query : List Bool) :
+private def xorQueryChannels {t : ℕ} (n : ℕ) (query : List Bool) :
     List (Fin t) → WordOracleComp (Fin t) (List Bool)
   | [] => pure (List.replicate n false)
   | j :: js => do
       let reply ← List.take n <$> ProbOracleComp.query (j, query)
       let rest ← xorQueryChannels n query js
-      pure (xorWord reply rest)
+      pure (BitString.listXor n [reply, rest])
 
-private theorem xorVisiblePrf_eq_xorWords (family : List Bool → List Bool → List Bool) (n : ℕ)
+private theorem xorVisiblePrf_eq_listXor (family : List Bool → List Bool → List Bool) (n : ℕ)
     (keysVis query : List Bool) (idxs : List ℕ) :
     xorVisiblePrf family n keysVis query idxs =
-      xorWords n (idxs.map fun idx =>
+      BitString.listXor n (idxs.map fun idx =>
         (prfOracle family n (keyBlock n idx keysVis) query).take n) := by
   induction idxs with
-  | nil => rfl
+  | nil => simp [xorVisiblePrf]
   | cons idx idxs ih =>
-    simp only [xorVisiblePrf, List.map_cons, xorWords_cons] at ih ⊢
-    rw [ih]
+    simp only [xorVisiblePrf, List.map_cons, ih, listXor_cons_pair]
 
 private theorem interpret_xorQueryChannels {t : ℕ} (O : Fin t × List Bool → List Bool)
     (n : ℕ) (query : List Bool) (chans : List (Fin t)) :
     OracleComp.interpret
         (OracleComp.sumHandler ProbComp.unifOracle fun req => PMF.pure (O req))
         (xorQueryChannels n query chans) =
-      PMF.pure (xorWords n (chans.map fun j => (O (j, query)).take n)) := by
+      PMF.pure (BitString.listXor n (chans.map fun j => (O (j, query)).take n)) := by
   induction chans with
-  | nil => rfl
+  | nil => simp [xorQueryChannels]
   | cons j js ih =>
     simp only [xorQueryChannels, OracleComp.interpret_bind, OracleComp.interpret_map,
       ProbOracleComp.interpret_query, PMF.monad_map_eq_map, PMF.monad_bind_eq_bind,
-      PMF.pure_map, PMF.pure_bind, ih, OracleComp.interpret_pure, List.map_cons, xorWords_cons]
+      PMF.pure_map, PMF.pure_bind, ih, OracleComp.interpret_pure, List.map_cons, listXor_cons_pair]
     rfl
 
-private theorem computableInPolyTime_xorWord {α : Type} {enc : α ↪ List Bool}
-    {f g : α → List Bool}
-    (hf : ComputableInPolyTime f enc encBits) (hg : ComputableInPolyTime g enc encBits) :
-    ComputableInPolyTime (fun a => xorWord (f a) (g a)) enc encBits := by
-  realize_ppt [xorWord]
-
+@[fun_prop]
 private theorem computableInPolyTime_xorVisiblePrf
     {family : List Bool → List Bool → List Bool}
     (hfamily : ComputableInPolyTime (fun p : List Bool × List Bool => family p.1 p.2)
       (encProd encBits encBits) encBits)
+    {α : Type} {enc : α ↪ List Bool} {n : α → ℕ} {keysVis query : α → List Bool}
+    (hn : ComputableInPolyTime n enc encUnary)
+    (hkeys : ComputableInPolyTime keysVis enc encBits)
+    (hq : ComputableInPolyTime query enc encBits)
     (idxs : List ℕ) :
-    ComputableInPolyTime
-      (fun x : (ℕ × List Bool) × List Bool => xorVisiblePrf family x.1.1 x.1.2 x.2 idxs)
-      (encProd (encProd encUnary encBits) encBits) encBits := by
+    ComputableInPolyTime (fun a => xorVisiblePrf family (n a) (keysVis a) (query a) idxs)
+      enc encBits := by
   induction idxs with
   | nil => realize_ppt [xorVisiblePrf]
   | cons idx idxs ih =>
-    have hstep : ComputableInPolyTime
-        (fun x : (ℕ × List Bool) × List Bool =>
-          (prfOracle family x.1.1 (keyBlock x.1.1 idx x.1.2) x.2).take x.1.1)
-        (encProd (encProd encUnary encBits) encBits) encBits := by
-      realize_ppt [prfOracle, keyBlock]
-    exact computableInPolyTime_xorWord hstep ih
+    unfold xorVisiblePrf
+    realize_ppt [prfOracle, keyBlock]
 
+@[fun_prop]
 private theorem isOraclePPTOn_xorQueryChannels {t : ℕ} {α : Type} {enc : α ↪ List Bool}
     {n : α → ℕ} {query : α → List Bool}
     (hn : ComputableInPolyTime n enc encUnary)
@@ -379,17 +248,8 @@ private theorem isOraclePPTOn_xorQueryChannels {t : ℕ} {α : Type} {enc : α �
   induction chans with
   | nil => realize_ppt [xorQueryChannels]
   | cons j js ih =>
-    have hq : IsOraclePPTOn enc encBits
-        (fun a => List.take (n a) <$>
-          ProbOracleComp.query (spec := fun _ : Fin t × List Bool => List Bool) (j, query a)) := by
-      realize_ppt
-    have ih' : IsOraclePPTOn (encProd enc encBits) encBits
-        (fun p => xorQueryChannels (n p.1) (query p.1) js) :=
-      ih.preprocess (ComputableInPolyTime.fst enc encBits)
-    have hfin : IsOraclePPTOn (Operation := Fin t) (encProd (encProd enc encBits) encBits) encBits
-        (fun p : (α × List Bool) × List Bool => pure (xorWord p.1.2 p.2)) := by
-      realize_ppt [xorWord]
-    exact hq.bind_with (ih'.bind_with hfin)
+    unfold xorQueryChannels
+    realize_ppt
 
 private theorem isOraclePPTOn_xorBranch {Op : Type} {t : ℕ}
     {opEnc : Op ↪ List Bool} {family : List Bool → List Bool → List Bool}
@@ -401,57 +261,10 @@ private theorem isOraclePPTOn_xorBranch {Op : Type} {t : ℕ}
       (fun pair : ((ℕ × List Bool) × List Bool) × (Op × List Bool) =>
         if pair.2.2.length = pair.1.1.1 then do
           let hidXor ← xorQueryChannels pair.1.1.1 pair.2.2 chans
-          pure (xorWord (xorVisiblePrf family pair.1.1.1 pair.1.2 pair.2.2 idxs) hidXor)
+          pure (BitString.listXor pair.1.1.1
+            [xorVisiblePrf family pair.1.1.1 pair.1.2 pair.2.2 idxs, hidXor])
         else pure []) := by
-  let encCaller := encProd (encProd encUnary encBits) encBits
-  let encCall := encStatelessHandlerCall encCaller opEnc
-  have hn : ComputableInPolyTime
-      (fun pair : ((ℕ × List Bool) × List Bool) × (Op × List Bool) => pair.1.1.1)
-      encCall encUnary :=
-    (ComputableInPolyTime.fst encUnary encBits).comp
-      ((ComputableInPolyTime.fst (encProd encUnary encBits) encBits).comp
-        (ComputableInPolyTime.fst encCaller (encProd opEnc encBits)))
-  have hkeys : ComputableInPolyTime
-      (fun pair : ((ℕ × List Bool) × List Bool) × (Op × List Bool) => pair.1.2)
-      encCall encBits :=
-    (ComputableInPolyTime.snd (encProd encUnary encBits) encBits).comp
-      (ComputableInPolyTime.fst encCaller (encProd opEnc encBits))
-  have hq : ComputableInPolyTime
-      (fun pair : ((ℕ × List Bool) × List Bool) × (Op × List Bool) => pair.2.2)
-      encCall encBits :=
-    (ComputableInPolyTime.snd opEnc encBits).comp
-      (ComputableInPolyTime.snd encCaller (encProd opEnc encBits))
-  have hvis : ComputableInPolyTime
-      (fun pair : ((ℕ × List Bool) × List Bool) × (Op × List Bool) =>
-        xorVisiblePrf family pair.1.1.1 pair.1.2 pair.2.2 idxs)
-      encCall encBits :=
-    (computableInPolyTime_xorVisiblePrf hfamily idxs).comp ((hn.prod hkeys).prod hq)
-  have hhid : IsOraclePPTOn encCall encBits
-      (fun pair : ((ℕ × List Bool) × List Bool) × (Op × List Bool) =>
-        xorQueryChannels pair.1.1.1 pair.2.2 chans) :=
-    isOraclePPTOn_xorQueryChannels hn hq chans
-  have hcond : ComputableInPolyTime
-      (fun pair : ((ℕ × List Bool) × List Bool) × (Op × List Bool) =>
-        decide (pair.2.2.length = pair.1.1.1))
-      encCall encBool := by
-    have : ComputableInPolyTime (fun p : List Bool × ℕ => decide (p.1.length = p.2))
-        (encProd encBits encUnary) encBool := by
-      realize_ppt
-    exact this.comp (hq.prod hn)
-  have hpost : IsOraclePPTOn (Operation := Fin t) (encProd encCall encBits) encBits
-      (fun p : (((ℕ × List Bool) × List Bool) × (Op × List Bool)) × List Bool =>
-        pure (xorWord (xorVisiblePrf family p.1.1.1.1 p.1.1.2 p.1.2.2 idxs) p.2)) :=
-    ComputableInPolyTime.isOraclePPTOn
-      (computableInPolyTime_xorWord
-        (hvis.comp (ComputableInPolyTime.fst encCall encBits))
-        (ComputableInPolyTime.snd encCall encBits))
-  simpa only [decide_eq_true_eq] using
-    IsOraclePPTOn.cond hcond
-      (hhid.bind_with
-        (second := fun pair hidXor =>
-          pure (xorWord (xorVisiblePrf family pair.1.1.1 pair.1.2 pair.2.2 idxs) hidXor))
-        hpost)
-      (ComputableInPolyTime.isOraclePPTOn (ComputableInPolyTime.const []))
+  realize_ppt
 
 private theorem isOraclePPT_sampleSimulate {Op : Type} [DecidableEq Op]
     {opEnc : Op ↪ List Bool} {tVis tHid : ℕ}
@@ -589,27 +402,69 @@ private theorem uniformOfFintype_wordKeys_eq_bind (A : AccessStructure Party)
   congr 1
   exact ((wordKeysSplitEquiv A B n).right_inv keys).symm
 
-private theorem eval_wordRealGame_eq_prfMultiRealGame {Op : Type}
+private theorem perm_ofFn_maxUnqual_append (A : AccessStructure Party)
+    [DecidablePred A.authorized] (B : Finset Party) :
+    (List.ofFn (maxUnqual A).equivFin.symm).Perm
+      (List.ofFn (visibleSet A B) ++ List.ofFn (hiddenSet A B)) := by
+  have hinjV : Function.Injective (visibleSet A B) := fun _ _ h =>
+    (visibleShares A B).equivFin.symm.injective
+      (Subtype.ext (congrArg (Subtype.val : maxUnqual A → Finset Party) h))
+  have hinjH : Function.Injective (hiddenSet A B) := fun _ _ h =>
+    (hiddenShares A B).equivFin.symm.injective
+      (Subtype.ext (congrArg (Subtype.val : maxUnqual A → Finset Party) h))
+  have hdisj : ∀ T₁ ∈ List.ofFn (visibleSet A B), ∀ T₂ ∈ List.ofFn (hiddenSet A B), T₁ ≠ T₂ := by
+    rintro _ hV _ hH rfl
+    rcases List.mem_ofFn.mp hV with ⟨k, hk⟩
+    rcases List.mem_ofFn.mp hH with ⟨j, hj⟩
+    exact ((mem_visibleShares A B _).mp ((visibleShares A B).equivFin.symm k).property).2
+      (congrArg Subtype.val (hk.trans hj.symm) ▸
+        ((mem_hiddenShares A B _).mp ((hiddenShares A B).equivFin.symm j).property).2)
+  refine (List.perm_ext_iff_of_nodup (List.nodup_ofFn.mpr (maxUnqual A).equivFin.symm.injective)
+    (List.nodup_append.mpr ⟨List.nodup_ofFn.mpr hinjV, List.nodup_ofFn.mpr hinjH, hdisj⟩)).mpr
+    fun T => ?_
+  simp only [List.mem_ofFn, List.mem_append]
+  refine ⟨fun _ => ?_, fun _ => ⟨(maxUnqual A).equivFin T, by simp⟩⟩
+  by_cases h : B ⊆ T.val
+  · exact Or.inr ⟨(hiddenShares A B).equivFin
+      ⟨T.val, (mem_hiddenShares A B T.val).mpr ⟨T.property, h⟩⟩, by simp [hiddenSet]⟩
+  · exact Or.inl ⟨(visibleShares A B).equivFin
+      ⟨T.val, (mem_visibleShares A B T.val).mpr ⟨T.property, h⟩⟩, by simp [visibleSet]⟩
+
+private noncomputable def activeVisIndices (A : AccessStructure Party)
+    [DecidablePred A.authorized] (B : Finset Party) (pred : maxUnqual A → Bool) : List ℕ :=
+  ((List.finRange (visibleShares A B).card).filter fun k => pred (visibleSet A B k)).map Fin.val
+
+private noncomputable def activeHidChannels (A : AccessStructure Party)
+    [DecidablePred A.authorized] (B : Finset Party) (pred : maxUnqual A → Bool) :
+    List (Fin (hiddenShares A B).card) :=
+  (List.finRange (hiddenShares A B).card).filter fun j => pred (hiddenSet A B j)
+
+private theorem eval_selectedWordRealGame_eq_prfMultiRealGame {Op : Type}
     {family : List Bool → List Bool → List Bool} {n : ℕ}
+    (hlength : ∀ key query, query.length = key.length → (family key query).length = key.length)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
-    (realOracle : (maxUnqual A → BitString n) → Op × List Bool → List Bool)
-    (simHandler : List Bool → Op × List Bool →
-      WordOracleComp (Fin (hiddenShares A B).card) (List Bool))
+    (pred : Op → maxUnqual A → Bool)
     (adversary : ℕ → List Bool → WordOracleComp Op Bool)
-    (hstep : ∀ (keysHid : Fin (hiddenShares A B).card → BitString n)
-        (keysVis : Fin (visibleShares A B).card → BitString n) (req : Op × List Bool),
-      PMF.pure (realOracle (combineWordKeys A B keysVis keysHid) req) =
-        OracleComp.interpret
-          (OracleComp.sumHandler ProbComp.unifOracle fun q =>
-            PMF.pure (prfOracle family n
-              (keyBlock n q.1 (List.ofFn (BitString.blocksEquiv.symm keysHid))) q.2))
-          (simHandler (List.ofFn (BitString.blocksEquiv.symm keysVis)) req)) :
+    (simHandler : ℕ → List Bool → Op × List Bool →
+      WordOracleComp (Fin (hiddenShares A B).card) (List Bool))
+    (hsim : ∀ (keysVis : List Bool) (req : Op × List Bool),
+      simHandler n keysVis req =
+        if req.2.length = n then do
+          let hidXor ← xorQueryChannels n req.2 (activeHidChannels A B (pred req.1))
+          pure (BitString.listXor n
+            [xorVisiblePrf family n keysVis req.2 (activeVisIndices A B (pred req.1)), hidXor])
+        else pure []) :
     ProbComp.eval (do
         let keys ← ProbComp.uniform (maxUnqual A → BitString n)
-        (adversary n (visibleKeysWord A B n keys)).run fun req => pure (realOracle keys req)) =
+        (adversary n (visibleKeysWord A B n keys)).run fun req =>
+          pure (if req.2.length = n then
+            BitString.listXor n (((List.ofFn (maxUnqual A).equivFin.symm).filter
+              fun T => pred req.1 T).map fun T =>
+                prfOracle family n (List.ofFn (keys T)) req.2)
+          else [])) =
       ProbComp.eval (prfMultiRealGame family (hiddenShares A B).card (fun m _ => do
         let keysVis ← ProbOracleComp.sample (BitString.sampleList ((visibleShares A B).card * m))
-        ProbOracleComp.simulate (simHandler keysVis) (adversary m keysVis)) n) := by
+        ProbOracleComp.simulate (simHandler m keysVis) (adversary m keysVis)) n) := by
   simp only [prfMultiRealGame, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
     ProbOracleComp.run_simulate, ProbComp.eval_bind, ProbComp.eval_uniform,
     BitString.eval_sampleList, ProbOracleComp.eval_run, ProbComp.eval_pure]
@@ -620,52 +475,29 @@ private theorem eval_wordRealGame_eq_prfMultiRealGame {Op : Type}
   rw [uniformList_eq_map_blocksEquiv (visibleShares A B).card n, PMF.bind_map]
   congr 1 with keysVis : 1
   dsimp only [Function.comp_apply]
-  have hvisEq : visibleKeysWord A B n (combineWordKeys A B keysVis keysHid) =
-      List.ofFn (BitString.blocksEquiv.symm keysVis) := by
-    simp only [visibleKeysWord, combineWordKeys_visible]
-  rw [hvisEq]
+  simp only [visibleKeysWord, combineWordKeys_visible]
   congr 2
-  funext req
-  exact hstep keysHid keysVis req
-
-private theorem perm_ofFn_maxUnqual_append (A : AccessStructure Party)
-    [DecidablePred A.authorized] (B : Finset Party) :
-    (List.ofFn (maxUnqual A).equivFin.symm).Perm
-      (List.ofFn (visibleSet A B) ++ List.ofFn (hiddenSet A B)) := by
-  have hinjV : Function.Injective (visibleSet A B) := fun k₁ k₂ h => by
-    have hval : (visibleSet A B k₁).val = (visibleSet A B k₂).val := congrArg Subtype.val h
-    exact (visibleShares A B).equivFin.symm.injective (Subtype.ext hval)
-  have hinjH : Function.Injective (hiddenSet A B) := fun j₁ j₂ h => by
-    have hval : (hiddenSet A B j₁).val = (hiddenSet A B j₂).val := congrArg Subtype.val h
-    exact (hiddenShares A B).equivFin.symm.injective (Subtype.ext hval)
-  have hdisj : ∀ T₁ ∈ List.ofFn (visibleSet A B), ∀ T₂ ∈ List.ofFn (hiddenSet A B), T₁ ≠ T₂ := by
-    intro T₁ hV T₂ hH heq
-    subst heq
-    rcases List.mem_ofFn.mp hV with ⟨k, rfl⟩
-    rcases List.mem_ofFn.mp hH with ⟨j, hj⟩
-    have hnot : ¬ B ⊆ ((visibleShares A B).equivFin.symm k).val :=
-      ((mem_visibleShares A B _).mp ((visibleShares A B).equivFin.symm k).property).2
-    have hsub : B ⊆ ((hiddenShares A B).equivFin.symm j).val :=
-      ((mem_hiddenShares A B _).mp ((hiddenShares A B).equivFin.symm j).property).2
-    exact hnot (congrArg Subtype.val hj ▸ hsub)
-  refine (List.perm_ext_iff_of_nodup
-    (List.nodup_ofFn.mpr (maxUnqual A).equivFin.symm.injective)
-    (List.nodup_append.mpr ⟨List.nodup_ofFn.mpr hinjV, List.nodup_ofFn.mpr hinjH, hdisj⟩)).mpr ?_
-  intro T
-  simp only [List.mem_ofFn, List.mem_append]
-  constructor
-  · intro _
-    by_cases h : B ⊆ T.val
-    · right
-      refine ⟨(hiddenShares A B).equivFin
-        ⟨T.val, (mem_hiddenShares A B T.val).mpr ⟨T.property, h⟩⟩, ?_⟩
-      simp [hiddenSet]
-    · left
-      refine ⟨(visibleShares A B).equivFin
-        ⟨T.val, (mem_visibleShares A B T.val).mpr ⟨T.property, h⟩⟩, ?_⟩
-      simp [visibleSet]
-  · intro _
-    exact ⟨(maxUnqual A).equivFin T, by simp⟩
+  funext ⟨op, query⟩
+  rw [hsim]
+  by_cases hq : query.length = n
+  · simp only [hq, ↓reduceIte, OracleComp.interpret_bind, interpret_xorQueryChannels,
+      OracleComp.interpret_pure, PMF.monad_bind_eq_bind, PMF.pure_bind, xorVisiblePrf_eq_listXor,
+      activeVisIndices, activeHidChannels, List.map_map]
+    congr 1
+    refine Eq.trans (listXor_perm
+      (((perm_ofFn_maxUnqual_append A B).filter fun T => pred op T).map
+        fun T => prfOracle family n (List.ofFn (combineWordKeys A B keysVis keysHid T)) query)) ?_
+    simp only [List.filter_append, List.map_append, listXor_append,
+      List.ofFn_eq_map (f := visibleSet A B), List.ofFn_eq_map (f := hiddenSet A B),
+      List.filter_map, List.map_map]
+    refine congrArg₂ (fun x y => BitString.listXor n [x, y]) ?_ ?_
+    · exact congrArg (BitString.listXor n) (List.map_congr_left fun k _ => by
+        simp [Function.comp_apply, combineWordKeys_visible,
+          take_prfOracle_keyBlock_blocksEquiv hlength keysVis k hq])
+    · exact congrArg (BitString.listXor n) (List.map_congr_left fun j _ => by
+        simp [Function.comp_apply, combineWordKeys_hidden,
+          take_prfOracle_keyBlock_blocksEquiv hlength keysHid j hq])
+  · simp [hq]
 
 end KeyPacking
 
@@ -684,13 +516,13 @@ evaluates `prfOracle family n (List.ofFn (keys T)) query`. -/
   replicatedShareOfAdditive A
     (fun T => prfOracle family n (List.ofFn (keys T)) query) i
 
-/-- Word-level PRSS secret at identifier `query`: XOR of `prfOracle` evaluations across all
-`T ∈ maxUnqual A` (or `[]` on malformed queries `query.length ≠ n`). -/
+/-- Word-level PRSS secret at identifier `query`: XOR (`BitString.listXor`) of `prfOracle`
+evaluations across all `T ∈ maxUnqual A` (or `[]` on malformed queries `query.length ≠ n`). -/
 @[expose] noncomputable def prssWordSecret (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized] (n : ℕ)
     (keys : maxUnqual A → BitString n) (query : List Bool) : List Bool :=
   if query.length = n then
-    xorWords n (List.ofFn fun idx : Fin (maxUnqual A).card =>
+    BitString.listXor n (List.ofFn fun idx : Fin (maxUnqual A).card =>
       prfOracle family n (List.ofFn (keys ((maxUnqual A).equivFin.symm idx))) query)
   else []
 
@@ -702,7 +534,7 @@ theorem prssWord_reconstruct (family : List Bool → List Bool → List Bool)
     (keys : maxUnqual A → BitString n) (query : List Bool) {s : Finset Party}
     (hs : A.authorized s) :
     (if query.length = n then
-      xorWords n (List.ofFn fun idx : Fin (maxUnqual A).card =>
+      BitString.listXor n (List.ofFn fun idx : Fin (maxUnqual A).card =>
         let T := (maxUnqual A).equivFin.symm idx
         let hex := exists_not_mem_of_authorized A hs T.val T.property
         let i : Party := Classical.choose hex
@@ -736,7 +568,7 @@ independent uniform random function `table : BitString n → BitString n`, answe
 /-- Certified multi-key PRF reduction for word-level PRSS against coalition `B`: samples `B`'s
 visible keys locally and simulates each secret query by XORing the visible PRF evaluations with
 queries to all `|(hiddenShares A B)|` external PRF channels. -/
-@[expose] noncomputable def prssWordToMultiKey (family : List Bool → List Bool → List Bool)
+noncomputable def prssWordToMultiKey (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
     (adversary : OracleDistinguisher) :
     MultiKeyDistinguisher (hiddenShares A B).card := fun n _ => do
@@ -744,10 +576,9 @@ queries to all `|(hiddenShares A B)|` external PRF channels. -/
   ProbOracleComp.simulate
     (fun req : Unit × List Bool =>
       if req.2.length = n then do
-        let hidXor ← xorQueryChannels n req.2 (List.finRange (hiddenShares A B).card)
-        pure (xorWord
-          (xorVisiblePrf family n keysVis req.2 (List.range (visibleShares A B).card))
-          hidXor)
+        let hidXor ← xorQueryChannels n req.2 (activeHidChannels A B fun _ => true)
+        pure (BitString.listXor n
+          [xorVisiblePrf family n keysVis req.2 (activeVisIndices A B fun _ => true), hidXor])
       else pure [])
     (adversary n keysVis)
 
@@ -762,7 +593,7 @@ theorem isOraclePPT_prssWordToMultiKey {family : List Bool → List Bool → Lis
   isOraclePPT_sampleSimulate (Op := Unit) (opEnc := encFinEnum Unit)
     (tVis := (visibleShares A B).card) (tHid := (hiddenShares A B).card)
     (isOraclePPTOn_xorBranch (Op := Unit) (opEnc := encFinEnum Unit) hfamily
-      (List.range (visibleShares A B).card) (List.finRange (hiddenShares A B).card))
+      (activeVisIndices A B fun _ => true) (activeHidChannels A B fun _ => true))
     hadversary
 
 private theorem eval_prssWordRealGame_eq_prfMultiRealGame
@@ -773,108 +604,45 @@ private theorem eval_prssWordRealGame_eq_prfMultiRealGame
     ProbComp.eval (prssWordRealGame family A B adversary n) =
       ProbComp.eval (prfMultiRealGame family (hiddenShares A B).card
         (prssWordToMultiKey family A B adversary) n) := by
-  refine eval_wordRealGame_eq_prfMultiRealGame (n := n) A B
-    (fun keys req => prssWordSecret family A n keys req.2) _ adversary
-    fun keysHid keysVis ⟨_, query⟩ => ?_
-  by_cases hq : query.length = n
-  · simp only [hq, ↓reduceIte, prssWordSecret, OracleComp.interpret_bind,
-      interpret_xorQueryChannels, OracleComp.interpret_pure, PMF.monad_bind_eq_bind,
-      PMF.pure_bind, xorVisiblePrf_eq_xorWords]
-    congr 1
-    have hrange : List.range (visibleShares A B).card =
-        (List.finRange (visibleShares A B).card).map Fin.val := by
-      apply List.ext_getElem <;> simp
-    have hVlist : (List.range (visibleShares A B).card).map
-        (fun idx => (prfOracle family n
-          (keyBlock n idx (List.ofFn (BitString.blocksEquiv.symm keysVis))) query).take n) =
-        (List.ofFn (visibleSet A B)).map
-          (fun T =>
-            prfOracle family n (List.ofFn (combineWordKeys A B keysVis keysHid T)) query) := by
-      rw [hrange, List.map_map, List.ofFn_eq_map (f := visibleSet A B), List.map_map]
-      refine List.map_congr_left fun k _ => ?_
-      simp only [Function.comp_apply, combineWordKeys_visible,
-        take_prfOracle_keyBlock_blocksEquiv hlength keysVis k hq]
-    have hHlist : (List.finRange (hiddenShares A B).card).map
-        (fun j : Fin (hiddenShares A B).card =>
-          (prfOracle family n
-            (keyBlock n j.val (List.ofFn (BitString.blocksEquiv.symm keysHid))) query).take n) =
-        (List.ofFn (hiddenSet A B)).map
-          (fun T =>
-            prfOracle family n (List.ofFn (combineWordKeys A B keysVis keysHid T)) query) := by
-      rw [List.ofFn_eq_map (f := hiddenSet A B), List.map_map]
-      refine List.map_congr_left fun j _ => ?_
-      simp only [Function.comp_apply, combineWordKeys_hidden,
-        take_prfOracle_keyBlock_blocksEquiv hlength keysHid j hq]
-    rw [hVlist, hHlist, ← xorWords_append (fun w hw => by
-      rcases List.mem_map.mp hw with ⟨T, _, rfl⟩
-      rw [prfOracle, ite_eq_left hq]
-      exact (hlength _ _ (hq.trans List.length_ofFn.symm)).trans List.length_ofFn),
-      ← List.map_append]
-    have hperm := (perm_ofFn_maxUnqual_append A B).map
-      (fun T => prfOracle family n (List.ofFn (combineWordKeys A B keysVis keysHid T)) query)
-    simpa [List.map_ofFn, Function.comp_def] using xorWords_perm hperm
-  · simp [prssWordSecret, hq]
-
-private def xorBitString {n : ℕ} (a b : BitString n) : BitString n :=
-  fun r => xor (a r) (b r)
-
-private theorem ofFn_xorBitString {n : ℕ} (a b : BitString n) :
-    List.ofFn (xorBitString a b) = xorWord (List.ofFn a) (List.ofFn b) := by
-  apply List.ext_getElem
-  · simp [xorWord]
-  · intro i h1 h2
-    simp [xorWord, xorBitString]
-
-private def xorBitStringList {n : ℕ} : List (BitString n) → BitString n
-  | [] => fun _ => false
-  | x :: xs => xorBitString x (xorBitStringList xs)
-
-private theorem ofFn_xorBitStringList {n : ℕ} (xs : List (BitString n)) :
-    List.ofFn (xorBitStringList xs) = xorWords n (xs.map List.ofFn) := by
-  induction xs with
-  | nil =>
-    apply List.ext_getElem
-    · simp
-    · intro i h1 h2
-      simp [xorBitStringList]
-  | cons x xs ih =>
-    simp only [xorBitStringList, ofFn_xorBitString, ih, List.map_cons, xorWords_cons]
+  have hsec : prssWordRealGame family A B adversary n = (do
+      let keys ← ProbComp.uniform (maxUnqual A → BitString n)
+      (adversary n (visibleKeysWord A B n keys)).run fun req =>
+        pure (if req.2.length = n then
+          BitString.listXor n (((List.ofFn (maxUnqual A).equivFin.symm).filter
+            fun _ => true).map fun T => prfOracle family n (List.ofFn (keys T)) req.2)
+        else [])) := by
+    simp only [prssWordRealGame, prssWordSecret, List.filter_true, List.map_ofFn]
+    rfl
+  rw [hsec]
+  exact eval_selectedWordRealGame_eq_prfMultiRealGame (Op := Unit) (n := n)
+    hlength A B (fun _ _ => true) adversary
+    (fun m keysVis req =>
+      if req.2.length = m then do
+        let hidXor ← xorQueryChannels m req.2 (activeHidChannels A B fun _ => true)
+        pure (BitString.listXor m
+          [xorVisiblePrf family m keysVis req.2 (activeVisIndices A B fun _ => true),
+            hidXor])
+      else pure [])
+    (fun _ _ => rfl)
 
 private theorem uniformOfFintype_map_xorTables {m n : ℕ} (hm : 0 < m)
     (shift : BitString n → BitString n) :
     (PMF.uniformOfFintype (Fin m → BitString n → BitString n)).map
-        (fun tables x =>
-          xorBitString (shift x) (xorBitStringList (List.ofFn fun j : Fin m => tables j x))) =
+        (fun tables x => shift x + ∑ j : Fin m, tables j x) =
       PMF.uniformOfFintype (BitString n → BitString n) := by
-  obtain ⟨m', rfl⟩ := Nat.exists_eq_succ_of_ne_zero hm.ne'
-  let e := (Equiv.prodComm (Fin m' → BitString n → BitString n) (BitString n → BitString n)).trans
-    (Fin.consEquiv fun _ : Fin (m' + 1) => BitString n → BitString n)
-  let g (rest : Fin m' → BitString n → BitString n) (x : BitString n) :=
-    xorBitString (shift x) (xorBitStringList (List.ofFn fun j : Fin m' => rest j x))
-  calc (PMF.uniformOfFintype (Fin (m' + 1) → BitString n → BitString n)).map _
-      = (PMF.uniformOfFintype (Fin m' → BitString n → BitString n)).bind fun rest =>
-          (PMF.uniformOfFintype (BitString n → BitString n)).bind fun t0 =>
-            PMF.pure fun x => xorBitString (g rest x) (t0 x) := by
-        rw [PMF.map]
-        relabel_uniform e.symm with tables
-        congr 1
-        funext x r
-        simp only [e, g, Equiv.symm_trans_apply, Equiv.prodComm_symm, Equiv.prodComm_apply,
-          Fin.consEquiv_symm_apply, Prod.swap, Fin.tail, List.ofFn_succ, xorBitStringList,
-          xorBitString]
-        cases shift x r <;> cases tables 0 x r <;> cases xorBitStringList _ r <;> rfl
-    _ = (PMF.uniformOfFintype (Fin m' → BitString n → BitString n)).bind fun _ =>
-          PMF.uniformOfFintype (BitString n → BitString n) := by
-        congr 1 with rest : 1
-        let inv := Function.Involutive.toPerm (fun t0 x => xorBitString (g rest x) (t0 x))
-          fun t0 => funext fun x => funext fun r => by simp [xorBitString]
-        rw [← PMF.bind_pure (PMF.uniformOfFintype (BitString n → BitString n))]
-        relabel_uniform inv with t0
-    _ = PMF.uniformOfFintype (BitString n → BitString n) := PMF.bind_const _ _
+  have : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
+  have hmap :
+      (fun tables : Fin m → BitString n → BitString n =>
+          fun x => shift x + ∑ j : Fin m, tables j x) =
+        (fun f : BitString n → BitString n => shift + f) ∘
+          (fun tables : Fin m → BitString n → BitString n => ∑ j : Fin m, tables j) := by
+    funext tables x
+    simp [Finset.sum_apply]
+  rw [hmap, ← PMF.map_comp, uniformOfFintype_map_sum Finset.univ Finset.univ_nonempty,
+    uniformOfFintype_map_add_left shift]
 
 private theorem eval_prssWordIdealGame_eq_prfMultiIdealGame
-    {family : List Bool → List Bool → List Bool}
-    (hlength : ∀ key query, query.length = key.length → (family key query).length = key.length)
+    (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized] {B : Finset Party}
     (hB : ¬ A.authorized B) (adversary : OracleDistinguisher) (n : ℕ) :
     ProbComp.eval (prssWordIdealGame A B adversary n) =
@@ -886,9 +654,9 @@ private theorem eval_prssWordIdealGame_eq_prfMultiIdealGame
     ProbComp.eval_uniform, BitString.eval_sampleList, ProbOracleComp.eval_run, ProbComp.eval_pure]
   conv_rhs => rw [PMF.bind_comm]
   refine bind_congr_on_support (BitString.uniformList ((visibleShares A B).card * n)) _ _
-    fun keysVis hkeys => ?_
+    fun keysVis _ => ?_
   let shift (b : BitString n) := BitString.ofList n
-    (xorVisiblePrf family n keysVis (List.ofFn b) (List.range (visibleShares A B).card))
+    (xorVisiblePrf family n keysVis (List.ofFn b) (activeVisIndices A B fun _ => true))
   rw [← uniformOfFintype_map_xorTables hm shift, PMF.bind_map]
   congr 1 with tables : 1
   dsimp only [Function.comp_apply]
@@ -897,22 +665,21 @@ private theorem eval_prssWordIdealGame_eq_prfMultiIdealGame
   by_cases hq : query.length = n
   · simp only [hq, ↓reduceIte, randomFunctionOracle, OracleComp.interpret_bind,
       interpret_xorQueryChannels, OracleComp.interpret_pure, PMF.monad_bind_eq_bind,
-      PMF.pure_bind, ofFn_xorBitString, ofFn_xorBitStringList]
-    have hvisLen : (xorVisiblePrf family n keysVis query
-        (List.range (visibleShares A B).card)).length = n := by
-      rw [xorVisiblePrf_eq_xorWords]
-      refine length_xorWords fun w hw => ?_
-      rcases List.mem_map.mp hw with ⟨idx, hidx, rfl⟩
-      have hk := length_keyBlock (BitString.length_of_mem_support_uniformList hkeys)
-        (List.mem_range.mp hidx)
-      simp [prfOracle, hq, (hlength _ _ (hq.trans hk.symm)).trans hk]
-    rw [show List.ofFn (shift (BitString.ofList n query)) =
-        xorVisiblePrf family n keysVis query (List.range (visibleShares A B).card) by
-      simpa only [shift, BitString.ofFn_ofList hq] using BitString.ofFn_ofList hvisLen,
-      List.map_ofFn, List.ofFn_eq_map]
-    congr 2
-    exact congrArg (xorWords n) (List.map_congr_left fun j _ =>
-      by simp only [Function.comp_apply, List.take_of_length_le List.length_ofFn.le])
+      PMF.pure_bind, BitString.listXor_pair, ofList_listXor_eq_sum]
+    have hact : activeHidChannels A B (fun _ => true) = List.finRange (hiddenShares A B).card :=
+      List.filter_true _
+    have htake :
+        (List.finRange (hiddenShares A B).card).map
+            (fun j : Fin (hiddenShares A B).card =>
+              (List.ofFn (tables j (BitString.ofList n query))).take n) =
+          List.ofFn (fun j : Fin (hiddenShares A B).card =>
+            List.ofFn (tables j (BitString.ofList n query))) := by
+      rw [← List.ofFn_eq_map]
+      congr 1
+      funext j
+      exact List.take_of_length_le List.length_ofFn.le
+    rw [hact, htake, List.map_ofFn, ← List.sum_ofFn]
+    simp [shift, BitString.ofFn_ofList hq, Function.comp_def, BitString.ofList_ofFn]
   · simp [randomFunctionOracle, hq]
 
 /-- **Quantitative word-level PRSS security**: against any unauthorized coalition `B`, the
@@ -934,16 +701,16 @@ theorem prssWord_advantage_le {family : List Bool → List Bool → List Bool}
             (prfMultiReduction family (hiddenShares A B).card j
               (prssWordToMultiKey family A B adversary)) n)) := by
   rw [eval_prssWordRealGame_eq_prfMultiRealGame hlength A B adversary n,
-    eval_prssWordIdealGame_eq_prfMultiIdealGame hlength A hB adversary n]
+    eval_prssWordIdealGame_eq_prfMultiIdealGame family A hB adversary n]
   exact advantage_prfMultiRealGame_prfMultiIdealGame_le hlength
     (prssWordToMultiKey family A B adversary) n
 
 /-- **Single-hop threshold word-level PRSS bound**: for `(nParty, t)` threshold sharing and a
-maximally corrupted coalition `|B| = t` (`t < nParty`), PRSS security reduces to a single PRF
-advantage (`1` hop). -/
+maximally corrupted coalition `|B| = t`, PRSS security reduces to a single PRF advantage (`1`
+hop). -/
 theorem prssWord_threshold_advantage_le_single {family : List Bool → List Bool → List Bool}
     (hlength : ∀ key query, query.length = key.length → (family key query).length = key.length)
-    {nParty t : ℕ} (ht : t < nParty) {B : Finset (Fin nParty)} (hcard : B.card = t)
+    {nParty t : ℕ} {B : Finset (Fin nParty)} (hcard : B.card = t)
     (adversary : OracleDistinguisher) (n : ℕ) :
     Game.advantage
         (ProbComp.eval (prssWordRealGame family
@@ -966,7 +733,7 @@ theorem prssWord_threshold_advantage_le_single {family : List Bool → List Bool
     hB adversary n
   have hrange : Finset.range
       (hiddenShares (AccessStructure.threshold (Fin nParty) (t + 1)) B).card = {0} := by
-    rw [hiddenShares_threshold_card_eq_one (le_of_lt ht) hcard]
+    rw [hiddenShares_threshold_card_eq_one hcard]
     rfl
   rw [hrange, Finset.sum_singleton] at h1
   exact h1
@@ -989,7 +756,7 @@ theorem prssWord_indistinguishable {family : List Bool → List Bool → List Bo
   refine negligible_of_le hmulti fun n => le_of_eq ?_
   dsimp only
   rw [eval_prssWordRealGame_eq_prfMultiRealGame hfamily.length_eq A B adversary n,
-    eval_prssWordIdealGame_eq_prfMultiIdealGame hfamily.length_eq A hB adversary n]
+    eval_prssWordIdealGame_eq_prfMultiIdealGame family A hB adversary n]
 
 end WordPRSS
 
@@ -1004,148 +771,194 @@ visible keys, it queries `(i, x) : Party × List Bool` to receive party `i`'s `n
 identifier `x` and outputs a bit. -/
 abbrev PRZSWordAdversary (Party : Type) := ℕ → List Bool → WordOracleComp Party Bool
 
-/-- Canonical nonzero Boolean weights for `(nParty, t)` threshold XOR-PRZS when `t + 2 ≤ nParty`:
-assigns `true` to the two smallest parties outside `T`, and `false` everywhere else. -/
-@[expose] def przsThresholdBoolWeights {nParty t : ℕ} (ht : t + 2 ≤ nParty)
-    (T : maxUnqual (AccessStructure.threshold (Fin nParty) (t + 1))) (i : Fin nParty) : Bool :=
-  decide (i = przsThresholdP1 ht T ∨ i = przsThresholdP2 ht T)
+/-- Canonical nonzero Boolean weights for `(t + 2, t)` threshold XOR-PRZS: assigns `true` to the
+two parties outside `T`, and `false` on `T`. -/
+@[expose] def przsThresholdBoolWeights {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) (i : Fin (t + 2)) : Bool :=
+  decide (i = przsThresholdP1 T ∨ i = przsThresholdP2 T)
 
 /-- `przsThresholdBoolWeights` is `false` on every party in `T`. -/
-theorem przsThresholdBoolWeights_eq_false_of_mem {nParty t : ℕ} (ht : t + 2 ≤ nParty)
-    (T : maxUnqual (AccessStructure.threshold (Fin nParty) (t + 1))) {i : Fin nParty}
+theorem przsThresholdBoolWeights_eq_false_of_mem {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) {i : Fin (t + 2)}
     (hi : i ∈ T.val) :
-    przsThresholdBoolWeights ht T i = false := by
-  have h1 : i ≠ przsThresholdP1 ht T := fun h => przsThresholdP1_not_mem ht T (h ▸ hi)
-  have h2 : i ≠ przsThresholdP2 ht T := fun h => przsThresholdP2_not_mem ht T (h ▸ hi)
+    przsThresholdBoolWeights T i = false := by
+  have h1 : i ≠ przsThresholdP1 T := fun h => przsThresholdP1_not_mem T (h ▸ hi)
+  have h2 : i ≠ przsThresholdP2 T := fun h => przsThresholdP2_not_mem T (h ▸ hi)
   simp [przsThresholdBoolWeights, h1, h2]
 
 /-- `przsThresholdBoolWeights` activates an even number (`2`) of parties for every `T`. -/
-theorem przsThresholdBoolWeights_card_even {nParty t : ℕ} (ht : t + 2 ≤ nParty)
-    (T : maxUnqual (AccessStructure.threshold (Fin nParty) (t + 1))) :
-    ((Finset.univ : Finset (Fin nParty)).filter
-      fun i => przsThresholdBoolWeights ht T i = true).card % 2 = 0 := by
-  have hset : ((Finset.univ : Finset (Fin nParty)).filter
-      fun i => przsThresholdBoolWeights ht T i = true) =
-      {przsThresholdP1 ht T, przsThresholdP2 ht T} := by
+theorem przsThresholdBoolWeights_card_even {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) :
+    ((Finset.univ : Finset (Fin (t + 2))).filter
+      fun i => przsThresholdBoolWeights T i = true).card % 2 = 0 := by
+  have hset : ((Finset.univ : Finset (Fin (t + 2))).filter
+      fun i => przsThresholdBoolWeights T i = true) =
+      {przsThresholdP1 T, przsThresholdP2 T} := by
     ext i
     simp [przsThresholdBoolWeights]
-  rw [hset, Finset.card_pair (przsThresholdP2_ne_P1 ht T).symm]
+  rw [hset, Finset.card_pair (przsThresholdP2_ne_P1 T).symm]
 
-/-- Constant list of visible key-block indices active for party `i` under Boolean weights `c`. -/
-@[expose] noncomputable def przsVisIndices (A : AccessStructure Party)
-    [DecidablePred A.authorized] (B : Finset Party) (c : maxUnqual A → Party → Bool)
-    (i : Party) : List ℕ :=
-  ((List.finRange (visibleShares A B).card).filter fun k => c (visibleSet A B k) i).map Fin.val
-
-/-- Constant list of hidden PRF channel indices active for party `i` under Boolean weights `c`. -/
-@[expose] noncomputable def przsHidChannels (A : AccessStructure Party)
-    [DecidablePred A.authorized] (B : Finset Party) (c : maxUnqual A → Party → Bool)
-    (i : Party) : List (Fin (hiddenShares A B).card) :=
-  (List.finRange (hiddenShares A B).card).filter fun j => c (hiddenSet A B j) i
-
-/-- Word-level non-interactive PRZS share of party `i` at identifier `query`: XOR of `prfOracle`
-evaluations over all `T ∈ maxUnqual A` with `c T i = true` (or `[]` when `query.length ≠ n`).
-When `∀ T i, i ∈ T.val → c T i = false`, every active `T` lies in `maxUnqualNotMem A i`, so party
-`i` computes its share locally without interaction. -/
+/-- Word-level non-interactive PRZS share of party `i` at identifier `query`: XOR
+(`BitString.listXor`) of `prfOracle` evaluations over all `T ∈ maxUnqual A` with `c T i = true`
+(or `[]` when `query.length ≠ n`). When `∀ T i, i ∈ T.val → c T i = false`, every active `T` lies
+in `maxUnqualNotMem A i`, so party `i` computes its share locally without interaction. -/
 @[expose] noncomputable def przsWordShare (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized]
     (c : maxUnqual A → Party → Bool) (n : ℕ) (keys : maxUnqual A → BitString n)
     (i : Party) (query : List Bool) : List Bool :=
   if query.length = n then
-    xorWords n (((List.ofFn (maxUnqual A).equivFin.symm).filter fun T => c T i).map fun T =>
-      prfOracle family n (List.ofFn (keys T)) query)
+    BitString.listXor n (((List.ofFn (maxUnqual A).equivFin.symm).filter fun T => c T i).map
+      fun T => prfOracle family n (List.ofFn (keys T)) query)
   else []
 
 /-- **Exact zero-XOR identity for real word-level PRZS**: whenever `c T` activates an even number
 of parties for each `T ∈ maxUnqual A`, XORing `przsWordShare` across all parties yields the all-zero
 word `List.replicate n false` for every valid `n`-bit identifier `query`. -/
 theorem przsWord_xor_sum_eq_zero {family : List Bool → List Bool → List Bool}
-    (hlength : ∀ key query, query.length = key.length → (family key query).length = key.length)
     (A : AccessStructure Party) [DecidablePred A.authorized]
     (c : maxUnqual A → Party → Bool)
     (hc_even : ∀ T : maxUnqual A,
       ((Finset.univ : Finset Party).filter fun i => c T i = true).card % 2 = 0)
     (n : ℕ) (keys : maxUnqual A → BitString n) {query : List Bool} (hq : query.length = n) :
-    xorWords n ((List.ofFn (Fintype.equivFin Party).symm).map fun i =>
+    BitString.listXor n ((List.ofFn (Fintype.equivFin Party).symm).map fun i =>
         przsWordShare family A c n keys i query) =
       List.replicate n false := by
-  have hvalLen : ∀ T : maxUnqual A, (prfOracle family n (List.ofFn (keys T)) query).length = n := by
-    intro T
-    rw [prfOracle, ite_eq_left hq]
-    exact (hlength _ _ (hq.trans List.length_ofFn.symm)).trans List.length_ofFn
-  have hshare : ∀ i : Party, przsWordShare family A c n keys i query =
-      xorWords n ((List.ofFn (maxUnqual A).equivFin.symm).map fun T =>
-        if c T i then prfOracle family n (List.ofFn (keys T)) query
-        else List.replicate n false) := fun i => by
+  have hshare : ∀ i : Party,
+      BitString.ofList n (przsWordShare family A c n keys i query) =
+        ∑ T : maxUnqual A,
+          if c T i then BitString.ofList n (prfOracle family n (List.ofFn (keys T)) query)
+          else 0 := fun i => by
     simp only [przsWordShare, hq, ↓reduceIte]
-    exact xorWords_filter_eq_map_ite n _ (fun T => c T i) _ hvalLen
+    rw [listXor_filter_eq_sum n (maxUnqual A).equivFin (fun T => c T i), BitString.ofList_ofFn]
+  rw [← List.ofFn_comp', BitString.listXor_eq_ofFn_sum,
+    Equiv.sum_comp (Fintype.equivFin Party).symm
+      (fun i => BitString.ofList n (przsWordShare family A c n keys i query))]
   simp_rw [hshare]
-  rw [xorWords_map_comm]
-  exact xorWords_of_forall_even n _ c _ hvalLen hc_even
+  rw [Finset.sum_comm]
+  have h0 : (∑ T : maxUnqual A, ∑ i : Party,
+      if c T i then BitString.ofList n (prfOracle family n (List.ofFn (keys T)) query) else 0) =
+      (0 : BitString n) :=
+    Finset.sum_eq_zero fun T _ => zmod2_sum_const_even (c T) _ (hc_even T)
+  rw [h0]
+  change List.ofFn (fun _ : Fin n => false) = List.replicate n false
+  simp
 
-/-- Ideal word-level PRZS oracle: combines `B`'s visible PRF evaluations with independent uniform
+/-- Hybrid word-level PRZS oracle: combines `B`'s visible PRF evaluations with independent uniform
 random tables on the hidden sets. -/
-@[expose] noncomputable def przsWordIdealOracle (family : List Bool → List Bool → List Bool)
+private noncomputable def przsWordHiddenRandomOracle
+    (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
     (c : maxUnqual A → Party → Bool) (n : ℕ) (keysVis : List Bool)
     (tables : Fin (hiddenShares A B).card → BitString n → BitString n)
     (i : Party) (query : List Bool) : List Bool :=
   if query.length = n then
-    xorWord
-      (xorVisiblePrf family n keysVis query (przsVisIndices A B c i))
-      (xorWords n ((przsHidChannels A B c i).map fun j => randomFunctionOracle n (tables j) query))
+    BitString.listXor n
+      [xorVisiblePrf family n keysVis query (activeVisIndices A B (fun T => c T i)),
+        BitString.listXor n ((activeHidChannels A B (fun T => c T i)).map
+          fun j => randomFunctionOracle n (tables j) query)]
   else []
 
-/-- **Exact zero-XOR identity for ideal word-level PRZS**: whenever `c T` activates an even number
-of parties for each `T ∈ maxUnqual A`, XORing `przsWordIdealOracle` across all parties yields
-`List.replicate n false` for every valid `n`-bit identifier `query`. -/
-theorem przsWordIdeal_xor_sum_eq_zero {family : List Bool → List Bool → List Bool}
-    (hlength : ∀ key query, query.length = key.length → (family key query).length = key.length)
+/-- Intermediate hybrid game in which hidden PRF evaluations are replaced by independent uniform
+random tables. -/
+noncomputable def przsWordHiddenRandomGame (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
-    (c : maxUnqual A → Party → Bool)
-    (hc_even : ∀ T : maxUnqual A,
-      ((Finset.univ : Finset Party).filter fun i => c T i = true).card % 2 = 0)
-    (n : ℕ) {keysVis : List Bool} (hkeys : keysVis.length = (visibleShares A B).card * n)
-    (tables : Fin (hiddenShares A B).card → BitString n → BitString n)
+    (c : maxUnqual A → Party → Bool) (adversary : PRZSWordAdversary Party)
+    (n : ℕ) : ProbComp Bool := do
+  let keysVis ← BitString.sampleList ((visibleShares A B).card * n)
+  let tables ← ProbComp.uniform (Fin (hiddenShares A B).card → BitString n → BitString n)
+  (adversary n keysVis).run fun req =>
+    pure (przsWordHiddenRandomOracle family A B c n keysVis tables req.1 req.2)
+
+/-- Genuine ideal PRZS oracle for `(t + 2, t)` threshold sharing against a maximally corrupted
+coalition `|B| = t`: corrupted keys `keysVis` determine every corrupted party's visible-key share,
+and the honest parties' zero-sum completion is given directly by an independent uniform random
+zero-sum table `table : BitString n → zeroSumSubgroup B (BitString n)`. -/
+@[expose] noncomputable def przsThresholdIdealOracle
+    (family : List Bool → List Bool → List Bool)
+    {t : ℕ} (B : Finset (Fin (t + 2))) (n : ℕ) (keysVis : List Bool)
+    (table : BitString n → zeroSumSubgroup B (BitString n))
+    (i : Fin (t + 2)) (query : List Bool) : List Bool :=
+  if query.length = n then
+    let A := AccessStructure.threshold (Fin (t + 2)) (t + 1)
+    let vis : List Bool := BitString.listXor n
+      (((List.finRange (visibleShares A B).card).filter fun k =>
+          przsThresholdBoolWeights (visibleSet A B k) i).map fun k =>
+        (prfOracle family n (keyBlock n k.val keysVis) query).take n)
+    BitString.listXor n [vis, List.ofFn ((table (BitString.ofList n query)).val i)]
+  else []
+
+/-- **Exact zero-XOR identity for ideal `(t + 2, t)` threshold PRZS**: XORing
+`przsThresholdIdealOracle` across all `t + 2` parties yields `List.replicate n false` for every
+valid `n`-bit identifier `query`. -/
+theorem przsThresholdIdeal_xor_sum_eq_zero
+    (family : List Bool → List Bool → List Bool)
+    {t : ℕ} (B : Finset (Fin (t + 2))) (n : ℕ) (keysVis : List Bool)
+    (table : BitString n → zeroSumSubgroup B (BitString n))
     {query : List Bool} (hq : query.length = n) :
-    xorWords n ((List.ofFn (Fintype.equivFin Party).symm).map fun i =>
-        przsWordIdealOracle family A B c n keysVis tables i query) =
+    BitString.listXor n ((List.ofFn (Fintype.equivFin (Fin (t + 2))).symm).map fun i =>
+        przsThresholdIdealOracle family B n keysVis table i query) =
       List.replicate n false := by
-  let fVis : Fin (visibleShares A B).card → List Bool := fun k =>
-    (prfOracle family n (keyBlock n k keysVis) query).take n
-  let fHid : Fin (hiddenShares A B).card → List Bool := fun j =>
-    randomFunctionOracle n (tables j) query
-  have hfVisLen : ∀ k, (fVis k).length = n := fun k => by
-    have hkLen := length_keyBlock hkeys k.isLt
-    simp only [fVis, prfOracle, hq, ↓reduceIte]
-    have hfam := (hlength _ _ (hq.trans hkLen.symm)).trans hkLen
-    simp [hfam]
-  have hfHidLen : ∀ j, (fHid j).length = n := fun j => by
-    simp [fHid, randomFunctionOracle, hq]
-  have hrewrite : ∀ i : Party, przsWordIdealOracle family A B c n keysVis tables i query =
-      xorWord
-        (xorWords n ((List.finRange (visibleShares A B).card).map fun k =>
-          if c (visibleSet A B k) i then fVis k else List.replicate n false))
-        (xorWords n ((List.finRange (hiddenShares A B).card).map fun j =>
-          if c (hiddenSet A B j) i then fHid j else List.replicate n false)) := fun i => by
-    simp only [przsWordIdealOracle, hq, ↓reduceIte, xorVisiblePrf_eq_xorWords, przsVisIndices,
-      przsHidChannels, List.map_map]
-    congr 1
-    · exact xorWords_filter_eq_map_ite n _ (fun k => c (visibleSet A B k) i) fVis hfVisLen
-    · exact xorWords_filter_eq_map_ite n _ (fun j => c (hiddenSet A B j) i) fHid hfHidLen
-  simp_rw [hrewrite]
-  rw [xorWords_map_xorWord]
-  conv_lhs =>
-    arg 1
-    rw [xorWords_map_comm]
-  conv_lhs =>
-    arg 2
-    rw [xorWords_map_comm]
-  have hV0 := xorWords_of_forall_even n (List.finRange (visibleShares A B).card)
-    (fun k i => c (visibleSet A B k) i) fVis hfVisLen (fun k => hc_even (visibleSet A B k))
-  have hH0 := xorWords_of_forall_even n (List.finRange (hiddenShares A B).card)
-    (fun j i => c (hiddenSet A B j) i) fHid hfHidLen (fun j => hc_even (hiddenSet A B j))
-  rw [hV0, hH0, xorWord_replicate_false_left List.length_replicate]
+  let A := AccessStructure.threshold (Fin (t + 2)) (t + 1)
+  have hvis_sum : ∀ i : Fin (t + 2),
+      BitString.ofList n (BitString.listXor n
+        (((List.finRange (visibleShares A B).card).filter fun k =>
+            przsThresholdBoolWeights (visibleSet A B k) i).map fun k =>
+          (prfOracle family n (keyBlock n k.val keysVis) query).take n)) =
+        ∑ k : Fin (visibleShares A B).card,
+          if przsThresholdBoolWeights (visibleSet A B k) i then
+            BitString.ofList n ((prfOracle family n (keyBlock n k.val keysVis) query).take n)
+          else 0 := fun i => by
+    rw [ofList_listXor_eq_sum]
+    have haux (l : List (Fin (visibleShares A B).card)) :
+        ((l.filter fun k => przsThresholdBoolWeights (visibleSet A B k) i).map fun k =>
+            BitString.ofList n ((prfOracle family n (keyBlock n k.val keysVis) query).take n)).sum =
+          (l.map fun k =>
+            if przsThresholdBoolWeights (visibleSet A B k) i then
+              BitString.ofList n ((prfOracle family n (keyBlock n k.val keysVis) query).take n)
+            else 0).sum := by
+      induction l with
+      | nil => simp
+      | cons k l ih => cases h : przsThresholdBoolWeights (visibleSet A B k) i <;> simp [h, ih]
+    rw [List.map_map]
+    refine (haux _).trans ?_
+    rw [← List.ofFn_eq_map, ← List.sum_ofFn]
+  have hshare : ∀ i : Fin (t + 2),
+      BitString.ofList n (przsThresholdIdealOracle family B n keysVis table i query) =
+        (∑ k : Fin (visibleShares A B).card,
+          if przsThresholdBoolWeights (visibleSet A B k) i then
+            BitString.ofList n ((prfOracle family n (keyBlock n k.val keysVis) query).take n)
+          else 0) + (table (BitString.ofList n query)).val i := fun i => by
+    simp only [przsThresholdIdealOracle, hq, ↓reduceIte, BitString.listXor_pair,
+      BitString.ofList_ofFn]
+    rw [hvis_sum i]
+  rw [← List.ofFn_comp', BitString.listXor_eq_ofFn_sum,
+    Equiv.sum_comp (Fintype.equivFin (Fin (t + 2))).symm
+      (fun i => BitString.ofList n (przsThresholdIdealOracle family B n keysVis table i query))]
+  simp_rw [hshare, Finset.sum_add_distrib, (table (BitString.ofList n query)).property.2, add_zero]
+  rw [Finset.sum_comm]
+  have h0 : (∑ k : Fin (visibleShares A B).card, ∑ i : Fin (t + 2),
+      if przsThresholdBoolWeights (visibleSet A B k) i then
+        BitString.ofList n ((prfOracle family n (keyBlock n k.val keysVis) query).take n)
+      else 0) = (0 : BitString n) :=
+    Finset.sum_eq_zero fun k _ =>
+      zmod2_sum_const_even (przsThresholdBoolWeights (visibleSet A B k)) _
+        (przsThresholdBoolWeights_card_even _)
+  rw [h0]
+  change List.ofFn (fun _ : Fin n => false) = List.replicate n false
+  simp
+
+/-- Ideal `(t + 2, t)` threshold PRZS game against maximally corrupted coalition `B` (`|B| = t`):
+samples `B`'s corrupted keys `keysVis` and an independent uniform zero-sum completion table
+`table : BitString n → zeroSumSubgroup B (BitString n)`. -/
+@[expose] noncomputable def przsThresholdIdealGame
+    (family : List Bool → List Bool → List Bool)
+    {t : ℕ} (B : Finset (Fin (t + 2)))
+    (adversary : PRZSWordAdversary (Fin (t + 2))) (n : ℕ) : ProbComp Bool := do
+  let A := AccessStructure.threshold (Fin (t + 2)) (t + 1)
+  let keysVis ← BitString.sampleList ((visibleShares A B).card * n)
+  let table ← ProbComp.uniform (BitString n → zeroSumSubgroup B (BitString n))
+  (adversary n keysVis).run fun req =>
+    pure (przsThresholdIdealOracle family B n keysVis table req.1 req.2)
 
 /-- Real word-level PRZS experiment against coalition `B`. -/
 @[expose] noncomputable def przsWordRealGame (family : List Bool → List Bool → List Bool)
@@ -1156,20 +969,10 @@ theorem przsWordIdeal_xor_sum_eq_zero {family : List Bool → List Bool → List
   (adversary n (visibleKeysWord A B n keys)).run fun req =>
     pure (przsWordShare family A c n keys req.1 req.2)
 
-/-- Ideal word-level PRZS experiment against coalition `B`. -/
-@[expose] noncomputable def przsWordIdealGame (family : List Bool → List Bool → List Bool)
-    (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
-    (c : maxUnqual A → Party → Bool) (adversary : PRZSWordAdversary Party)
-    (n : ℕ) : ProbComp Bool := do
-  let keysVis ← BitString.sampleList ((visibleShares A B).card * n)
-  let tables ← ProbComp.uniform (Fin (hiddenShares A B).card → BitString n → BitString n)
-  (adversary n keysVis).run fun req =>
-    pure (przsWordIdealOracle family A B c n keysVis tables req.1 req.2)
-
 /-- Certified multi-key PRF reduction for word-level PRZS against coalition `B`: samples `B`'s
 visible keys locally and simulates each share query `(i, x)` by XORing party `i`'s active visible
 PRF evaluations with queries to party `i`'s active hidden PRF channels. -/
-@[expose] noncomputable def przsWordToMultiKey (family : List Bool → List Bool → List Bool)
+noncomputable def przsWordToMultiKey (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
     (c : maxUnqual A → Party → Bool) (adversary : PRZSWordAdversary Party) :
     MultiKeyDistinguisher (hiddenShares A B).card := fun n _ => do
@@ -1177,10 +980,9 @@ PRF evaluations with queries to party `i`'s active hidden PRF channels. -/
   ProbOracleComp.simulate
     (fun req : Party × List Bool =>
       if req.2.length = n then do
-        let hidXor ← xorQueryChannels n req.2 (przsHidChannels A B c req.1)
-        pure (xorWord
-          (xorVisiblePrf family n keysVis req.2 (przsVisIndices A B c req.1))
-          hidXor)
+        let hidXor ← xorQueryChannels n req.2 (activeHidChannels A B fun T => c T req.1)
+        pure (BitString.listXor n
+          [xorVisiblePrf family n keysVis req.2 (activeVisIndices A B fun T => c T req.1), hidXor])
       else pure [])
     (adversary n keysVis)
 
@@ -1197,23 +999,27 @@ theorem isOraclePPT_przsWordToMultiKey {family : List Bool → List Bool → Lis
   have hhandler : IsOraclePPTOn (encStatelessHandlerCall encCaller (encFinite Party)) encBits
       (fun pair : ((ℕ × List Bool) × List Bool) × (Party × List Bool) =>
         if pair.2.2.length = pair.1.1.1 then do
-          let hidXor ← xorQueryChannels pair.1.1.1 pair.2.2 (przsHidChannels A B c pair.2.1)
-          pure (xorWord
-            (xorVisiblePrf family pair.1.1.1 pair.1.2 pair.2.2 (przsVisIndices A B c pair.2.1))
-            hidXor)
+          let hidXor ← xorQueryChannels pair.1.1.1 pair.2.2
+            (activeHidChannels A B fun T => c T pair.2.1)
+          pure (BitString.listXor pair.1.1.1
+            [xorVisiblePrf family pair.1.1.1 pair.1.2 pair.2.2
+                (activeVisIndices A B fun T => c T pair.2.1),
+              hidXor])
         else pure []) :=
     IsOraclePPTOn.finite_cases (tagEncoding := encFinite Party)
       (tag := fun pair : ((ℕ × List Bool) × List Bool) × (Party × List Bool) => pair.2.1)
       (branch := fun i pair =>
         if pair.2.2.length = pair.1.1.1 then do
-          let hidXor ← xorQueryChannels pair.1.1.1 pair.2.2 (przsHidChannels A B c i)
-          pure (xorWord
-            (xorVisiblePrf family pair.1.1.1 pair.1.2 pair.2.2 (przsVisIndices A B c i))
-            hidXor)
+          let hidXor ← xorQueryChannels pair.1.1.1 pair.2.2
+            (activeHidChannels A B fun T => c T i)
+          pure (BitString.listXor pair.1.1.1
+            [xorVisiblePrf family pair.1.1.1 pair.1.2 pair.2.2
+                (activeVisIndices A B fun T => c T i),
+              hidXor])
         else pure [])
       (by realize_ppt)
       fun i => isOraclePPTOn_xorBranch (Op := Party) (opEnc := encFinite Party) hfamily
-        (przsVisIndices A B c i) (przsHidChannels A B c i)
+        (activeVisIndices A B fun T => c T i) (activeHidChannels A B fun T => c T i)
   exact isOraclePPT_sampleSimulate (Op := Party) (opEnc := encFinite Party)
     (tVis := (visibleShares A B).card) (tHid := (hiddenShares A B).card) hhandler hadversary
 
@@ -1224,55 +1030,26 @@ private theorem eval_przsWordRealGame_eq_prfMultiRealGame
     (c : maxUnqual A → Party → Bool) (adversary : PRZSWordAdversary Party) (n : ℕ) :
     ProbComp.eval (przsWordRealGame family A B c adversary n) =
       ProbComp.eval (prfMultiRealGame family (hiddenShares A B).card
-        (przsWordToMultiKey family A B c adversary) n) := by
-  refine eval_wordRealGame_eq_prfMultiRealGame (n := n) A B
-    (fun keys req => przsWordShare family A c n keys req.1 req.2) _ adversary
-    fun keysHid keysVis ⟨i, query⟩ => ?_
-  by_cases hq : query.length = n
-  · simp only [hq, ↓reduceIte, przsWordShare, OracleComp.interpret_bind,
-      interpret_xorQueryChannels, OracleComp.interpret_pure, PMF.monad_bind_eq_bind,
-      PMF.pure_bind, xorVisiblePrf_eq_xorWords, przsVisIndices, przsHidChannels, List.map_map]
-    congr 1
-    have hVlist :
-        ((List.finRange (visibleShares A B).card).filter fun k => c (visibleSet A B k) i).map
-          ((fun idx => (prfOracle family n
-            (keyBlock n idx (List.ofFn (BitString.blocksEquiv.symm keysVis))) query).take n)
-            ∘ Fin.val) =
-        ((List.ofFn (visibleSet A B)).filter fun T => c T i).map
-          (fun T =>
-            prfOracle family n (List.ofFn (combineWordKeys A B keysVis keysHid T)) query) := by
-      rw [List.ofFn_eq_map (f := visibleSet A B), List.filter_map, List.map_map]
-      refine List.map_congr_left fun k _ => ?_
-      simp only [Function.comp_apply, combineWordKeys_visible,
-        take_prfOracle_keyBlock_blocksEquiv hlength keysVis k hq]
-    have hHlist :
-        ((List.finRange (hiddenShares A B).card).filter fun j => c (hiddenSet A B j) i).map
-          (fun j : Fin (hiddenShares A B).card =>
-            (prfOracle family n
-              (keyBlock n j.val (List.ofFn (BitString.blocksEquiv.symm keysHid))) query).take n) =
-        ((List.ofFn (hiddenSet A B)).filter fun T => c T i).map
-          (fun T =>
-            prfOracle family n (List.ofFn (combineWordKeys A B keysVis keysHid T)) query) := by
-      rw [List.ofFn_eq_map (f := hiddenSet A B), List.filter_map, List.map_map]
-      refine List.map_congr_left fun j _ => ?_
-      simp only [Function.comp_apply, combineWordKeys_hidden,
-        take_prfOracle_keyBlock_blocksEquiv hlength keysHid j hq]
-    rw [hVlist, hHlist, ← xorWords_append (fun w hw => by
-      rcases List.mem_map.mp hw with ⟨T, _, rfl⟩
-      rw [prfOracle, ite_eq_left hq]
-      exact (hlength _ _ (hq.trans List.length_ofFn.symm)).trans List.length_ofFn),
-      ← List.map_append, ← List.filter_append]
-    exact xorWords_perm (((perm_ofFn_maxUnqual_append A B).filter (fun T => c T i)).map _)
-  · simp [przsWordShare, hq]
+        (przsWordToMultiKey family A B c adversary) n) :=
+  eval_selectedWordRealGame_eq_prfMultiRealGame (Op := Party) (n := n)
+    hlength A B (fun i T => c T i) adversary
+    (fun m keysVis req =>
+      if req.2.length = m then do
+        let hidXor ← xorQueryChannels m req.2 (activeHidChannels A B fun T => c T req.1)
+        pure (BitString.listXor m
+          [xorVisiblePrf family m keysVis req.2 (activeVisIndices A B fun T => c T req.1),
+            hidXor])
+      else pure [])
+    (fun _ _ => rfl)
 
-private theorem eval_przsWordIdealGame_eq_prfMultiIdealGame
+private theorem eval_przsWordHiddenRandomGame_eq_prfMultiIdealGame
     (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
     (c : maxUnqual A → Party → Bool) (adversary : PRZSWordAdversary Party) (n : ℕ) :
-    ProbComp.eval (przsWordIdealGame family A B c adversary n) =
+    ProbComp.eval (przsWordHiddenRandomGame family A B c adversary n) =
       ProbComp.eval (prfMultiIdealGame (hiddenShares A B).card
         (przsWordToMultiKey family A B c adversary) n) := by
-  simp only [przsWordIdealGame, prfMultiIdealGame, przsWordToMultiKey,
+  simp only [przsWordHiddenRandomGame, prfMultiIdealGame, przsWordToMultiKey,
     ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_simulate,
     ProbComp.eval_bind, ProbComp.eval_uniform, BitString.eval_sampleList,
     ProbOracleComp.eval_run, ProbComp.eval_pure]
@@ -1280,24 +1057,93 @@ private theorem eval_przsWordIdealGame_eq_prfMultiIdealGame
   congr 2
   funext ⟨i, query⟩
   by_cases hq : query.length = n
-  · simp only [hq, ↓reduceIte, przsWordIdealOracle, OracleComp.interpret_bind,
+  · simp only [hq, ↓reduceIte, przsWordHiddenRandomOracle, OracleComp.interpret_bind,
       interpret_xorQueryChannels, OracleComp.interpret_pure, PMF.monad_bind_eq_bind,
       PMF.pure_bind]
-    congr 2
-    refine congrArg (xorWords n) (List.map_congr_left fun j _ => ?_)
-    simp [randomFunctionOracle, hq]
-  · simp [przsWordIdealOracle, hq]
+    have hmap :
+        (activeHidChannels A B fun T => c T i).map
+            (fun j => randomFunctionOracle n (tables j) query) =
+          (activeHidChannels A B fun T => c T i).map
+            (fun j => (randomFunctionOracle n (tables j) query).take n) :=
+      List.map_congr_left fun j _ => by simp [randomFunctionOracle, hq]
+    rw [hmap]
+    rfl
+  · simp [przsWordHiddenRandomOracle, hq]
 
-/-- **Quantitative word-level PRZS security**: distinguishing `przsWordRealGame` from
-`przsWordIdealGame` against coalition `B` is bounded by the sum of `|(hiddenShares A B)|`
-single-key PRF advantages of the certified reduction
-`prfMultiReduction family _ j (przsWordToMultiKey family A B c adversary)`. -/
-theorem przsWord_advantage_le {family : List Bool → List Bool → List Bool}
+private theorem eval_przsThresholdIdealGame_eq_hiddenRandom
+    (family : List Bool → List Bool → List Bool)
+    {t : ℕ} {B : Finset (Fin (t + 2))} (hcard : B.card = t)
+    (adversary : PRZSWordAdversary (Fin (t + 2))) (n : ℕ) :
+    ProbComp.eval (przsThresholdIdealGame family B adversary n) =
+      ProbComp.eval (przsWordHiddenRandomGame family
+        (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B
+        przsThresholdBoolWeights adversary n) := by
+  let A := AccessStructure.threshold (Fin (t + 2)) (t + 1)
+  have hBmem : B ∈ hiddenShares A B :=
+    (mem_hiddenShares A B B).mpr ⟨mem_maxUnqual_threshold (by omega) hcard, Finset.Subset.rfl⟩
+  let j0 : Fin (hiddenShares A B).card := (hiddenShares A B).equivFin ⟨B, hBmem⟩
+  have hhidden : hiddenSet A B j0 = ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ :=
+    Subtype.ext (by simp [hiddenSet, j0])
+  have hfr : List.finRange (hiddenShares A B).card = [j0] :=
+    (show ∀ {m : ℕ}, m = 1 → ∀ x : Fin m, List.finRange m = [x] by
+      rintro m rfl x
+      rw [Fin.eq_zero x]
+      rfl) (hiddenShares_threshold_card_eq_one hcard) j0
+  have hchans (i : Fin (t + 2)) :
+      activeHidChannels A B (fun T => przsThresholdBoolWeights T i) =
+        if przsThresholdBoolWeights ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ i then [j0]
+        else [] := by
+    simp only [activeHidChannels, hfr, List.filter_cons, List.filter_nil, hhidden]
+  dsimp only [A] at hchans
+  simp only [przsThresholdIdealGame, przsWordHiddenRandomGame, ProbComp.eval_bind,
+    ProbComp.eval_uniform, BitString.eval_sampleList, ProbOracleComp.eval_run]
+  refine bind_congr_on_support (BitString.uniformList ((visibleShares A B).card * n)) _ _
+    fun keysVis _ => ?_
+  have hproj :
+      (PMF.uniformOfFintype (Fin (hiddenShares A B).card → BitString n → BitString n)).map
+          ({ toFun := fun tables => tables j0, map_zero' := rfl, map_add' := fun _ _ => rfl } :
+            (Fin (hiddenShares A B).card → BitString n → BitString n) →+
+              (BitString n → BitString n)) =
+        PMF.uniformOfFintype (BitString n → BitString n) :=
+    uniformOfFintype_map_addHom _ fun f => ⟨fun _ => f, rfl⟩
+  rw [← przsThreshold_ideal_tables_eq_uniformZeroSum (D := BitString n) (G := BitString n) hcard,
+    ← hproj, PMF.map_comp, PMF.bind_map]
+  refine bind_congr_on_support (PMF.uniformOfFintype _) _ _ fun tables _ => ?_
+  dsimp only [Function.comp_apply, AddMonoidHom.coe_mk, ZeroHom.coe_mk]
+  refine congrArg (fun f => OracleComp.interpret
+    (OracleComp.sumHandler ProbComp.unifOracle f) (adversary n keysVis))
+    (funext fun ⟨i, query⟩ => ?_)
+  by_cases hq : query.length = n
+  · simp only [przsThresholdIdealOracle, przsWordHiddenRandomOracle, hq, ↓reduceIte, hchans i,
+      xorVisiblePrf_eq_listXor, activeVisIndices]
+    by_cases hi : przsThresholdBoolWeights ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ i
+    · have hid : przsThresholdWeights ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ i •
+          tables j0 (BitString.ofList n query) = tables j0 (BitString.ofList n query) := by
+        simp only [przsThresholdBoolWeights, decide_eq_true_eq] at hi
+        rcases hi with rfl | rfl
+        · simp [przsThresholdWeights]
+        · simp [przsThresholdWeights, przsThresholdP2_ne_P1 _,
+            (eq_neg_of_add_eq_zero_right (BitString.add_self _)).symm]
+      rw [hid]
+      simp [hi, randomFunctionOracle, hq, listXor_eq_ofFn_sum_list, BitString.ofList_ofFn,
+        Function.comp_def]
+    · have hi0 : przsThresholdWeights ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ i = 0 := by
+        simp only [przsThresholdBoolWeights, Bool.not_eq_true, decide_eq_false_iff_not,
+          not_or] at hi
+        simp [przsThresholdWeights, hi.1, hi.2]
+      rw [hi0, zero_smul]
+      simp [hi, listXor_eq_ofFn_sum_list, Function.comp_def]
+  · simp [przsThresholdIdealOracle, przsWordHiddenRandomOracle, hq]
+
+/-- **Quantitative hidden-table hybrid bound for PRZS**: distinguishing `przsWordRealGame` from
+`przsWordHiddenRandomGame` against coalition `B` is bounded by the sum of `|(hiddenShares A B)|`
+single-key PRF advantages of `prfMultiReduction family _ j` applied to `przsWordToMultiKey`. -/
+theorem przsWord_hiddenRandom_advantage_le {family : List Bool → List Bool → List Bool}
     (hlength : ∀ key query, query.length = key.length → (family key query).length = key.length)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
     (c : maxUnqual A → Party → Bool) (adversary : PRZSWordAdversary Party) (n : ℕ) :
     Game.advantage (ProbComp.eval (przsWordRealGame family A B c adversary n))
-        (ProbComp.eval (przsWordIdealGame family A B c adversary n)) ≤
+        (ProbComp.eval (przsWordHiddenRandomGame family A B c adversary n)) ≤
       ∑ j ∈ Finset.range (hiddenShares A B).card,
         Game.advantage
           (ProbComp.eval (prfRealGame id family
@@ -1307,65 +1153,72 @@ theorem przsWord_advantage_le {family : List Bool → List Bool → List Bool}
             (prfMultiReduction family (hiddenShares A B).card j
               (przsWordToMultiKey family A B c adversary)) n)) := by
   rw [eval_przsWordRealGame_eq_prfMultiRealGame hlength A B c adversary n,
-    eval_przsWordIdealGame_eq_prfMultiIdealGame family A B c adversary n]
+    eval_przsWordHiddenRandomGame_eq_prfMultiIdealGame family A B c adversary n]
   exact advantage_prfMultiRealGame_prfMultiIdealGame_le hlength
     (przsWordToMultiKey family A B c adversary) n
 
-/-- **Single-hop threshold word-level PRZS bound**: for `(nParty, t)` threshold sharing with
-`t + 2 ≤ nParty` and a maximally corrupted coalition `|B| = t`, PRZS with
-`przsThresholdBoolWeights` reduces to a single PRF advantage (`1` hop). -/
+/-- **Single-hop threshold word-level PRZS bound**: for `(t + 2, t)` threshold sharing and any
+maximally corrupted coalition `|B| = t`, distinguishing real PRZS from the ideal zero-sum completion
+game `przsThresholdIdealGame` reduces to a single PRF advantage (`1` hop). -/
 theorem przsWord_threshold_advantage_le_single {family : List Bool → List Bool → List Bool}
     (hlength : ∀ key query, query.length = key.length → (family key query).length = key.length)
-    {nParty t : ℕ} (ht : t + 2 ≤ nParty) {B : Finset (Fin nParty)} (hcard : B.card = t)
-    (adversary : PRZSWordAdversary (Fin nParty)) (n : ℕ) :
+    {t : ℕ} {B : Finset (Fin (t + 2))} (hcard : B.card = t)
+    (adversary : PRZSWordAdversary (Fin (t + 2))) (n : ℕ) :
     Game.advantage
         (ProbComp.eval (przsWordRealGame family
-          (AccessStructure.threshold (Fin nParty) (t + 1)) B
-          (przsThresholdBoolWeights ht) adversary n))
-        (ProbComp.eval (przsWordIdealGame family
-          (AccessStructure.threshold (Fin nParty) (t + 1)) B
-          (przsThresholdBoolWeights ht) adversary n)) ≤
+          (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B
+          przsThresholdBoolWeights adversary n))
+        (ProbComp.eval (przsThresholdIdealGame family B adversary n)) ≤
       Game.advantage
         (ProbComp.eval (prfRealGame id family
           (prfMultiReduction family
-            (hiddenShares (AccessStructure.threshold (Fin nParty) (t + 1)) B).card 0
+            (hiddenShares (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B).card 0
             (przsWordToMultiKey family
-              (AccessStructure.threshold (Fin nParty) (t + 1)) B
-              (przsThresholdBoolWeights ht) adversary)) n))
+              (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B
+              przsThresholdBoolWeights adversary)) n))
         (ProbComp.eval (prfIdealGame id id
           (prfMultiReduction family
-            (hiddenShares (AccessStructure.threshold (Fin nParty) (t + 1)) B).card 0
+            (hiddenShares (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B).card 0
             (przsWordToMultiKey family
-              (AccessStructure.threshold (Fin nParty) (t + 1)) B
-              (przsThresholdBoolWeights ht) adversary)) n)) := by
-  have h1 := przsWord_advantage_le hlength (AccessStructure.threshold (Fin nParty) (t + 1)) B
-    (przsThresholdBoolWeights ht) adversary n
+              (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B
+              przsThresholdBoolWeights adversary)) n)) := by
+  rw [eval_przsThresholdIdealGame_eq_hiddenRandom family hcard adversary n]
+  have h1 := przsWord_hiddenRandom_advantage_le hlength
+    (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B przsThresholdBoolWeights adversary n
   have hrange : Finset.range
-      (hiddenShares (AccessStructure.threshold (Fin nParty) (t + 1)) B).card = {0} := by
-    rw [hiddenShares_threshold_card_eq_one (by omega) hcard]
+      (hiddenShares (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B).card = {0} := by
+    rw [hiddenShares_threshold_card_eq_one hcard]
     rfl
   rw [hrange, Finset.sum_singleton] at h1
   exact h1
 
-/-- **Asymptotic word-level PRZS security**: when `family` is a `PseudorandomFunction`, real
-word-level PRZS is computationally indistinguishable from ideal PRZS against all oracle-PPT
-distinguishers corrupting coalition `B`. -/
-theorem przsWord_indistinguishable {family : List Bool → List Bool → List Bool}
+/-- **Asymptotic word-level `(t + 2, t)` threshold PRZS security**: when `family` is a
+`PseudorandomFunction`, real `(t + 2, t)` threshold PRZS is computationally indistinguishable from
+`przsThresholdIdealGame` (independent uniform zero-sum completions outside corrupted coalition `B`
+with `|B| = t`) against all oracle-PPT distinguishers. -/
+theorem przsWord_threshold_indistinguishable {family : List Bool → List Bool → List Bool}
     (hfamily : PseudorandomFunction family)
-    (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
-    (c : maxUnqual A → Party → Bool) :
+    {t : ℕ} {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
     Game.Indistinguishable
-      (fun adversary n => ProbComp.eval (przsWordRealGame family A B c adversary n))
-      (fun adversary n => ProbComp.eval (przsWordIdealGame family A B c adversary n))
+      (fun adversary n =>
+        ProbComp.eval (przsWordRealGame family
+          (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B
+          przsThresholdBoolWeights adversary n))
+      (fun adversary n => ProbComp.eval (przsThresholdIdealGame family B adversary n))
       (IsOraclePPT encBool) := by
   intro adversary hadversary
-  have hmulti := hfamily.multiKey_constantCount (hiddenShares A B).card
-    (przsWordToMultiKey family A B c adversary)
-    (isOraclePPT_przsWordToMultiKey hfamily.polyTime A B c hadversary)
+  have hmulti := hfamily.multiKey_constantCount
+    (hiddenShares (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B).card
+    (przsWordToMultiKey family
+      (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B przsThresholdBoolWeights adversary)
+    (isOraclePPT_przsWordToMultiKey hfamily.polyTime _ B przsThresholdBoolWeights hadversary)
   refine negligible_of_le hmulti fun n => le_of_eq ?_
   dsimp only
-  rw [eval_przsWordRealGame_eq_prfMultiRealGame hfamily.length_eq A B c adversary n,
-    eval_przsWordIdealGame_eq_prfMultiIdealGame family A B c adversary n]
+  rw [eval_przsThresholdIdealGame_eq_hiddenRandom family hcard adversary n,
+    eval_przsWordRealGame_eq_prfMultiRealGame hfamily.length_eq
+      (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B przsThresholdBoolWeights adversary n,
+    eval_przsWordHiddenRandomGame_eq_prfMultiIdealGame family
+      (AccessStructure.threshold (Fin (t + 2)) (t + 1)) B przsThresholdBoolWeights adversary n]
 
 end WordPRZS
 

@@ -15,7 +15,6 @@ public import Mathlib.Data.Finset.Powerset
 public import Mathlib.Data.Nat.Choose.Basic
 
 import CslibFrontier.Languages.Probabilistic.Sharing
-import CslibFrontier.Probability.Uniform
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Data.Fintype.BigOperators
@@ -59,13 +58,11 @@ zero-sharing uniformity results.
   secret-sharing construction over any additive commutative group `G`.
 * `Cslib.Crypto.Protocols.SecretSharing.rssMulOwner`,
   `Cslib.Crypto.Protocols.SecretSharing.rssLocalMulShare`: canonical zero-communication local
-  multiplication of two `(n, t)` replicated sharings over a commutative ring `R` when `2 * t < n`.
-* `Cslib.Crypto.Protocols.SecretSharing.prssShare`,
-  `Cslib.Crypto.Protocols.SecretSharing.prssSecret`,
-  `Cslib.Crypto.Protocols.SecretSharing.zeroSumSubgroup`,
+  multiplication of two `(n, t)` replicated sharings over a semiring `R` when `2 * t < n`.
+* `Cslib.Crypto.Protocols.SecretSharing.zeroSumSubgroup`,
   `Cslib.Crypto.Protocols.SecretSharing.przsShare`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsThresholdWeights`: algebraic non-interactive PRSS and
-  PRZS share maps and canonical threshold zero-sum weights.
+  `Cslib.Crypto.Protocols.SecretSharing.przsThresholdWeights`: algebraic non-interactive PRZS share
+  maps, zero-sum subgroup, and `(t + 2, t)` threshold zero-sum weights.
 
 ## Main results
 
@@ -82,23 +79,21 @@ zero-sharing uniformity results.
   `Cslib.Crypto.Protocols.SecretSharing.replicatedUniform_viewDist_eq`,
   `Cslib.Crypto.Protocols.SecretSharing.replicatedUniform_singleParty_viewDist_eq`: exact
   unqualified perfect privacy and uniform visible-share distribution under uniform pads.
-* `Cslib.Crypto.Protocols.SecretSharing.replicated_shareSize_eq`,
-  `Cslib.Crypto.Protocols.SecretSharing.replicated_shareAlphabet_card`: exact total and per-party
-  share counts.
+* `Cslib.Crypto.Protocols.SecretSharing.replicated_shareAlphabet_card`: exact per-party share
+  alphabet cardinality.
 * `Cslib.Crypto.Protocols.SecretSharing.maxUnqual_threshold_eq_powersetCard`,
   `Cslib.Crypto.Protocols.SecretSharing.maxUnqual_threshold_card`,
   `Cslib.Crypto.Protocols.SecretSharing.replicated_threshold_partyShare_card`,
-  `Cslib.Crypto.Protocols.SecretSharing.hiddenShares_threshold_card`: threshold `(n, t)`
+  `Cslib.Crypto.Protocols.SecretSharing.hiddenShares_threshold_card`,
+  `Cslib.Crypto.Protocols.SecretSharing.hiddenShares_threshold_card_eq_one`: threshold `(n, t)`
   specialization yielding `Nat.choose n t` total shares, `Nat.choose (n - 1) t` shares per party,
   and `Nat.choose (n - B.card) (t - B.card)` hidden sets for `|B| ≤ t`.
 * `Cslib.Crypto.Protocols.SecretSharing.rss_local_mul_of_two_mul_lt`,
   `Cslib.Crypto.Protocols.SecretSharing.rss_local_mul_replicatedShare`: exact zero-communication
   `(n, n)` additive sharing of `x * y` when `2 * t < n`.
-* `Cslib.Crypto.Protocols.SecretSharing.prssReconstruct_share`,
-  `Cslib.Crypto.Protocols.SecretSharing.przs_sum_eq_zero`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsThreshold_ideal_eq_uniformZeroSum`: non-interactive
-  PRSS reconstruction, exact PRZS zero-sum identity, and exact uniformity on `zeroSumSubgroup B G`
-  when `n = t + 2` and `|B| = t`.
+* `Cslib.Crypto.Protocols.SecretSharing.przs_sum_eq_zero`,
+  `Cslib.Crypto.Protocols.SecretSharing.przsThreshold_ideal_eq_uniformZeroSum`: exact PRZS
+  zero-sum identity and exact uniformity on `zeroSumSubgroup B G` when `n = t + 2` and `|B| = t`.
 
 ## References
 
@@ -359,8 +354,9 @@ theorem replicatedShare_add (A : AccessStructure Party) [DecidablePred A.authori
   exact replicatedAllShares_add A r₁ r₂ secret₁ secret₂ _
 
 /-- Reconstruction map for CNF / replicated secret sharing: for an authorized coalition `s`, each
-`T ∈ maxUnqual A` misses at least one party `i ∈ s`, so `s` collects `r_T` from a canonical holder
-and sums over `T ∈ maxUnqual A`; unauthorized coalitions return `0`. -/
+`T ∈ maxUnqual A` misses at least one party `i ∈ s`, so `s` collects `r_T` from a noncomputable
+choice-selected holder (`Classical.choose`) and sums over `T ∈ maxUnqual A`; unauthorized coalitions
+return `0`. -/
 @[expose] noncomputable def replicatedReconstruct (A : AccessStructure Party)
     [DecidablePred A.authorized] {G : Type*} [AddCommGroup G]
     (s : Finset Party) (v : (i : s) → ReplicatedShare A G i.val) : G :=
@@ -472,7 +468,9 @@ private theorem replicatedView_eq_of_not_authorized (A : AccessStructure Party)
 
 /-- **CNF / Replicated Secret Sharing (`replicatedAccessScheme`)** ([ItoSaitoNishizeki1993]):
 implements any monotone access structure `A` with `¬ A.authorized ∅` over any additive commutative
-group `G` and translation-invariant key distributions. Use `replicatedUniformAccessScheme` for
+group `G` and translation-invariant key distributions. Over infinite groups `G` with
+`2 ≤ (maxUnqual A).card`, `SourceClass.translationInvariant (ReplicatedKey A G) = ∅`, so privacy
+holds vacuously there while correctness holds universally. Use `replicatedUniformAccessScheme` for
 finite groups. -/
 @[expose] noncomputable def replicatedAccessScheme (A : AccessStructure Party)
     [DecidablePred A.authorized] (G : Type*) [AddCommGroup G] (hempty : ¬ A.authorized ∅) :
@@ -555,13 +553,6 @@ theorem replicatedUniform_singleParty_viewDist_eq (A : AccessStructure Party)
   rw [hcomp, ← PMF.map_comp, replicatedUniform_visibleSharesDist_eq A G hi secret]
   exact uniformOfFintype_map_equiv e
 
-/-- **Share size identity**: CNF / replicated secret sharing creates exactly `(maxUnqual A).card`
-additive shares in total, and each party `i` holds `((maxUnqual A).filter (i ∉ ·)).card` shares. -/
-theorem replicated_shareSize_eq (A : AccessStructure Party) [DecidablePred A.authorized] :
-    Fintype.card (maxUnqual A) = (maxUnqual A).card ∧
-      ∀ i : Party, Fintype.card (maxUnqualNotMem A i) = ((maxUnqual A).filter (i ∉ ·)).card :=
-  ⟨Fintype.card_coe (maxUnqual A), fun i => Fintype.card_coe (maxUnqualNotMem A i)⟩
-
 /-- Cardinality of party `i`'s share alphabet: `|G|^{|{T ∈ maxUnqual A | i ∉ T}|}`. -/
 theorem replicated_shareAlphabet_card (A : AccessStructure Party) [DecidablePred A.authorized]
     (G : Type*) [Fintype G] (i : Party) :
@@ -574,11 +565,6 @@ end ReplicatedScheme
 /-! ## Threshold `(n, t)` Specialization and Local Multiplication -/
 
 section ThresholdReplicated
-
-/-- The empty coalition is never authorized in the `(t + 1)`-threshold access structure. -/
-theorem threshold_not_authorized_empty (Party : Type*) (t : ℕ) :
-    ¬ (AccessStructure.threshold Party (t + 1)).authorized ∅ := by
-  simp
 
 /-- For `t ≤ n`, the maximal unqualified coalitions of the `(t + 1)`-threshold access structure on
 `Fin n` are precisely all `t`-element subsets of `Fin n`. -/
@@ -611,19 +597,33 @@ theorem maxUnqual_threshold_card {n t : ℕ} (ht : t ≤ n) :
 
 /-- Each party in `(n, t)` threshold replicated secret sharing holds exactly `Nat.choose (n - 1) t`
 additive shares. -/
-theorem replicated_threshold_partyShare_card {n t : ℕ} (ht : t < n) (i : Fin n) :
+theorem replicated_threshold_partyShare_card {n t : ℕ} (i : Fin n) :
     ((maxUnqual (AccessStructure.threshold (Fin n) (t + 1))).filter (i ∉ ·)).card =
       Nat.choose (n - 1) t := by
-  have hfilt :
-      (maxUnqual (AccessStructure.threshold (Fin n) (t + 1))).filter (i ∉ ·) =
-        Finset.powersetCard t ((Finset.univ : Finset (Fin n)).erase i) := by
-    rw [maxUnqual_threshold_eq_powersetCard (le_of_lt ht)]
-    ext T
-    simp only [Finset.mem_filter, Finset.mem_powersetCard, Finset.subset_univ, true_and,
-      Finset.subset_erase]
-    tauto
-  rw [hfilt, Finset.card_powersetCard, Finset.card_erase_of_mem (Finset.mem_univ i),
-    Finset.card_univ, Fintype.card_fin]
+  by_cases htn : t ≤ n
+  · have hfilt :
+        (maxUnqual (AccessStructure.threshold (Fin n) (t + 1))).filter (i ∉ ·) =
+          Finset.powersetCard t ((Finset.univ : Finset (Fin n)).erase i) := by
+      rw [maxUnqual_threshold_eq_powersetCard htn]
+      ext T
+      simp only [Finset.mem_filter, Finset.mem_powersetCard, Finset.subset_univ, true_and,
+        Finset.subset_erase]
+      tauto
+    rw [hfilt, Finset.card_powersetCard, Finset.card_erase_of_mem (Finset.mem_univ i),
+      Finset.card_univ, Fintype.card_fin]
+  · have hpos : 0 < n := Fin.pos i
+    have hbig : n - 1 < t := by omega
+    have hemp : (maxUnqual (AccessStructure.threshold (Fin n) (t + 1))).filter (i ∉ ·) = ∅ := by
+      rw [Finset.filter_eq_empty_iff]
+      intro T hT
+      have hall : T = Finset.univ := by
+        by_contra hne
+        have hss : T ⊂ Finset.univ := Finset.ssubset_univ_iff.mpr hne
+        have hauth := ((mem_maxUnqual _ T).mp hT).2 Finset.univ hss
+        rw [AccessStructure.threshold_authorized_iff, Finset.card_univ, Fintype.card_fin] at hauth
+        omega
+      simp [hall]
+    rw [hemp, Finset.card_empty, Nat.choose_eq_zero_of_lt hbig]
 
 /-- For `(n, t)` threshold sharing and any coalition `B` with `|B| ≤ t`, the number of hidden
 maximal unqualified sets containing `B` is `Nat.choose (n - B.card) (t - B.card)`. -/
@@ -659,10 +659,10 @@ theorem hiddenShares_threshold_card {n t : ℕ} (ht : t ≤ n) {B : Finset (Fin 
 
 /-- When `|B| = t` in `(n, t)` threshold sharing, `B` itself is the unique hidden maximal
 unqualified set, so `(hiddenShares A B).card = 1`. -/
-theorem hiddenShares_threshold_card_eq_one {n t : ℕ} (ht : t ≤ n) {B : Finset (Fin n)}
-    (hB : B.card = t) :
+theorem hiddenShares_threshold_card_eq_one {n t : ℕ} {B : Finset (Fin n)} (hB : B.card = t) :
     (hiddenShares (AccessStructure.threshold (Fin n) (t + 1)) B).card = 1 := by
-  rw [hiddenShares_threshold_card ht (le_of_eq hB), hB, Nat.sub_self, Nat.choose_zero_right]
+  have htn : t ≤ n := hB ▸ (B.card_le_univ.trans_eq (Fintype.card_fin n))
+  rw [hiddenShares_threshold_card htn (le_of_eq hB), hB, Nat.sub_self, Nat.choose_zero_right]
 
 /-! ### Zero-Communication Local Multiplication (`2 * t < n`) -/
 
@@ -703,8 +703,8 @@ theorem rssMulOwner_not_mem_right {n t : ℕ} (h2t : 2 * t < n)
   exact fun h => (Finset.mem_sdiff.mp hmem).2 (Finset.mem_union_right T₁.val h)
 
 /-- Local zero-communication multiplication share computed by party `i : Fin n` solely from its own
-replicated shares `vx, vy` of two secrets over a commutative ring `R`. -/
-@[expose] def rssLocalMulShare {n t : ℕ} (h2t : 2 * t < n) {R : Type*} [CommRing R]
+replicated shares `vx, vy` of two secrets over a semiring `R`. -/
+@[expose] def rssLocalMulShare {n t : ℕ} (h2t : 2 * t < n) {R : Type*} [NonUnitalNonAssocSemiring R]
     (i : Fin n)
     (vx vy : ReplicatedShare (AccessStructure.threshold (Fin n) (t + 1)) R i) : R :=
   ∑ p : maxUnqual (AccessStructure.threshold (Fin n) (t + 1)) ×
@@ -719,7 +719,8 @@ replicated shares `vx, vy` of two secrets over a commutative ring `R`. -/
 /-- **Zero-communication local multiplication (`2 * t < n`)**: summing the local product shares
 `rssLocalMulShare` across all `n` parties yields an exact `(n, n)` additive sharing of the product
 `(∑ T, x T) * (∑ T, y T)`. -/
-theorem rss_local_mul_of_two_mul_lt {n t : ℕ} (h2t : 2 * t < n) {R : Type*} [CommRing R]
+theorem rss_local_mul_of_two_mul_lt {n t : ℕ} (h2t : 2 * t < n) {R : Type*}
+    [NonUnitalNonAssocSemiring R]
     (x y : maxUnqual (AccessStructure.threshold (Fin n) (t + 1)) → R) :
     ∑ i : Fin n,
         rssLocalMulShare h2t i
@@ -744,47 +745,19 @@ theorem rss_local_mul_of_two_mul_lt {n t : ℕ} (h2t : 2 * t < n) {R : Type*} [C
 
 /-- Corollary of `rss_local_mul_of_two_mul_lt` directly for `replicatedShare`: the local product
 shares of `replicatedShare _ rx sx` and `replicatedShare _ ry sy` sum to `sx * sy`. -/
-theorem rss_local_mul_replicatedShare {n t : ℕ} (h2t : 2 * t < n) {R : Type*} [CommRing R]
+theorem rss_local_mul_replicatedShare {n t : ℕ} (h2t : 2 * t < n) {R : Type*} [Ring R]
     (rx ry : ReplicatedKey (AccessStructure.threshold (Fin n) (t + 1)) R) (sx sy : R) :
     ∑ i : Fin n,
         rssLocalMulShare h2t i (replicatedShare _ rx sx i) (replicatedShare _ ry sy i) =
       sx * sy := by
   simp only [replicatedShare]
   rw [rss_local_mul_of_two_mul_lt h2t,
-    sum_replicatedAllShares _ (threshold_not_authorized_empty (Fin n) t) rx sx,
-    sum_replicatedAllShares _ (threshold_not_authorized_empty (Fin n) t) ry sy]
+    sum_replicatedAllShares _ (by simp) rx sx,
+    sum_replicatedAllShares _ (by simp) ry sy]
 
 end ThresholdReplicated
 
-/-! ## Algebraic Non-Interactive PRSS and PRZS -/
-
-section AlgebraicPRSS
-
-variable {Party Key Id G : Type*} [Fintype Party] [DecidableEq Party]
-
-/-- Non-interactive PRSS share of party `i` for identifier `a`: party `i` evaluates its PRF keys
-`keys T` for all `T ∈ maxUnqualNotMem A i`. -/
-@[expose] def prssShare (A : AccessStructure Party) [DecidablePred A.authorized]
-    (F : Key → Id → G) (keys : maxUnqual A → Key) (a : Id) (i : Party) :
-    ReplicatedShare A G i :=
-  fun T => F (keys ⟨T.val, ((mem_maxUnqualNotMem A i T.val).mp T.property).1⟩) a
-
-/-- The secret implicitly defined by non-interactive PRSS at identifier `a`: the sum of all
-maximal-unqualified PRF outputs `∑ T, F (keys T) a`. -/
-@[expose] def prssSecret (A : AccessStructure Party) [DecidablePred A.authorized]
-    [AddCommGroup G] (F : Key → Id → G) (keys : maxUnqual A → Key) (a : Id) : G :=
-  ∑ T : maxUnqual A, F (keys T) a
-
-/-- Any authorized coalition `s` reconstructs `prssSecret A F keys a` from `prssShare` without
-interaction. -/
-theorem prssReconstruct_share (A : AccessStructure Party) [DecidablePred A.authorized]
-    [AddCommGroup G] (F : Key → Id → G) (keys : maxUnqual A → Key) (a : Id)
-    {s : Finset Party} (hs : A.authorized s) :
-    replicatedReconstruct A s (fun i => prssShare A F keys a i.val) =
-      prssSecret A F keys a :=
-  replicatedReconstruct_ofAdditive A (fun T => F (keys T) a) hs
-
-end AlgebraicPRSS
+/-! ## Algebraic PRZS -/
 
 section AlgebraicPRZS
 
@@ -851,76 +824,78 @@ theorem przs_sum_eq_zero (A : AccessStructure Party) [DecidablePred A.authorized
   refine Finset.sum_eq_zero fun T _ => ?_
   rw [← Finset.sum_smul, hc_sum T, zero_smul]
 
-/-- For `(n, t)` threshold sharing with `t + 2 ≤ n`, every maximal unqualified set leaves at least
-two parties outside `T`. -/
-theorem threshold_compl_card_ge_two {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) :
-    2 ≤ ((Finset.univ : Finset (Fin n)) \ T.val).card := by
+/-- For `(n = t + 2, t)` threshold sharing, every maximal unqualified set leaves two parties outside
+`T`. -/
+theorem threshold_compl_card_eq_two {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) :
+    ((Finset.univ : Finset (Fin (t + 2))) \ T.val).card = 2 := by
   rcases T with ⟨T, hT⟩
   rw [maxUnqual_threshold_eq_powersetCard (by omega), Finset.mem_powersetCard] at hT
   rw [Finset.card_sdiff_of_subset (Finset.subset_univ T), Finset.card_univ, Fintype.card_fin, hT.2]
   omega
 
-/-- Smallest party outside `T` in `(n, t)` threshold PRZS (`t + 2 ≤ n`). -/
-@[expose] def przsThresholdP1 {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) : Fin n :=
-  ((Finset.univ : Finset (Fin n)) \ T.val).min'
-    (Finset.card_pos.mp (by have := threshold_compl_card_ge_two ht T; omega))
+/-- Smaller party outside `T` in `(t + 2, t)` threshold PRZS. -/
+@[expose] def przsThresholdP1 {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) : Fin (t + 2) :=
+  ((Finset.univ : Finset (Fin (t + 2))) \ T.val).min'
+    (Finset.card_pos.mp (by rw [threshold_compl_card_eq_two T]; omega))
 
-/-- Second smallest party outside `T` in `(n, t)` threshold PRZS (`t + 2 ≤ n`). -/
-@[expose] def przsThresholdP2 {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) : Fin n :=
-  (((Finset.univ : Finset (Fin n)) \ T.val).erase (przsThresholdP1 ht T)).min' (by
-    have h2 := threshold_compl_card_ge_two ht T
-    have hp1 : przsThresholdP1 ht T ∈ (Finset.univ : Finset (Fin n)) \ T.val := Finset.min'_mem _ _
+/-- Larger party outside `T` in `(t + 2, t)` threshold PRZS. -/
+@[expose] def przsThresholdP2 {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) : Fin (t + 2) :=
+  (((Finset.univ : Finset (Fin (t + 2))) \ T.val).erase (przsThresholdP1 T)).min' (by
+    have h2 := threshold_compl_card_eq_two T
+    have hp1 : przsThresholdP1 T ∈ (Finset.univ : Finset (Fin (t + 2))) \ T.val :=
+      Finset.min'_mem _ _
     rw [← Finset.card_pos, Finset.card_erase_of_mem hp1]
     omega)
 
-/-- `przsThresholdP1 ht T` lies outside `T`. -/
-theorem przsThresholdP1_not_mem {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) :
-    przsThresholdP1 ht T ∉ T.val :=
+/-- `przsThresholdP1 T` lies outside `T`. -/
+theorem przsThresholdP1_not_mem {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) :
+    przsThresholdP1 T ∉ T.val :=
   (Finset.mem_sdiff.mp (Finset.min'_mem _ _)).2
 
-/-- `przsThresholdP2 ht T` lies outside `T`. -/
-theorem przsThresholdP2_not_mem {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) :
-    przsThresholdP2 ht T ∉ T.val :=
+/-- `przsThresholdP2 T` lies outside `T`. -/
+theorem przsThresholdP2_not_mem {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) :
+    przsThresholdP2 T ∉ T.val :=
   (Finset.mem_sdiff.mp (Finset.erase_subset _ _ (Finset.min'_mem _ _))).2
 
-/-- `przsThresholdP2 ht T` is distinct from `przsThresholdP1 ht T`. -/
-theorem przsThresholdP2_ne_P1 {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) :
-    przsThresholdP2 ht T ≠ przsThresholdP1 ht T :=
+/-- `przsThresholdP2 T` is distinct from `przsThresholdP1 T`. -/
+theorem przsThresholdP2_ne_P1 {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) :
+    przsThresholdP2 T ≠ przsThresholdP1 T :=
   (Finset.mem_erase.mp (Finset.min'_mem _ _)).1
 
-/-- Canonical nonzero integer weights for `(n, t)` threshold PRZS when `t + 2 ≤ n`: assigns `+1`
-and `-1` to the two smallest parties outside `T`, and `0` everywhere else. -/
-@[expose] def przsThresholdWeights {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) (i : Fin n) : ℤ :=
-  if i = przsThresholdP1 ht T then 1 else if i = przsThresholdP2 ht T then -1 else 0
+/-- Canonical nonzero integer weights for `(t + 2, t)` threshold PRZS: assigns `+1` and `-1` to
+the two parties outside `T`, and `0` on `T`. -/
+@[expose] def przsThresholdWeights {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) (i : Fin (t + 2)) : ℤ :=
+  if i = przsThresholdP1 T then 1 else if i = przsThresholdP2 T then -1 else 0
 
 /-- `przsThresholdWeights` vanishes on `T`. -/
-theorem przsThresholdWeights_eq_zero_of_mem {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) {i : Fin n} (hi : i ∈ T.val) :
-    przsThresholdWeights ht T i = 0 := by
-  have h1 : i ≠ przsThresholdP1 ht T := fun h => przsThresholdP1_not_mem ht T (h ▸ hi)
-  have h2 : i ≠ przsThresholdP2 ht T := fun h => przsThresholdP2_not_mem ht T (h ▸ hi)
+theorem przsThresholdWeights_eq_zero_of_mem {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) {i : Fin (t + 2)}
+    (hi : i ∈ T.val) :
+    przsThresholdWeights T i = 0 := by
+  have h1 : i ≠ przsThresholdP1 T := fun h => przsThresholdP1_not_mem T (h ▸ hi)
+  have h2 : i ≠ przsThresholdP2 T := fun h => przsThresholdP2_not_mem T (h ▸ hi)
   simp [przsThresholdWeights, h1, h2]
 
-/-- `przsThresholdWeights` sums to `0` across all `n` parties. -/
-theorem przsThresholdWeights_sum_eq_zero {n t : ℕ} (ht : t + 2 ≤ n)
-    (T : maxUnqual (AccessStructure.threshold (Fin n) (t + 1))) :
-    ∑ i : Fin n, przsThresholdWeights ht T i = 0 := by
-  have hne : przsThresholdP2 ht T ≠ przsThresholdP1 ht T := przsThresholdP2_ne_P1 ht T
-  have hsplit : ∀ i : Fin n, przsThresholdWeights ht T i =
-      (if i = przsThresholdP1 ht T then (1 : ℤ) else 0) +
-        (if i = przsThresholdP2 ht T then (-1 : ℤ) else 0) := fun i => by
+/-- `przsThresholdWeights` sums to `0` across all `t + 2` parties. -/
+theorem przsThresholdWeights_sum_eq_zero {t : ℕ}
+    (T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1))) :
+    ∑ i : Fin (t + 2), przsThresholdWeights T i = 0 := by
+  have hne : przsThresholdP2 T ≠ przsThresholdP1 T := przsThresholdP2_ne_P1 T
+  have hsplit : ∀ i : Fin (t + 2), przsThresholdWeights T i =
+      (if i = przsThresholdP1 T then (1 : ℤ) else 0) +
+        (if i = przsThresholdP2 T then (-1 : ℤ) else 0) := fun i => by
     unfold przsThresholdWeights
-    by_cases h1 : i = przsThresholdP1 ht T
+    by_cases h1 : i = przsThresholdP1 T
     · subst h1
       simp [hne.symm]
-    · by_cases h2 : i = przsThresholdP2 ht T
+    · by_cases h2 : i = przsThresholdP2 T
       · subst h2
         simp [hne]
       · simp [h1, h2]
@@ -928,35 +903,37 @@ theorem przsThresholdWeights_sum_eq_zero {n t : ℕ} (ht : t + 2 ≤ n)
   rw [Finset.sum_add_distrib]
   simp
 
-/-- Membership helper: any `t`-subset of `Fin (t + 2)` lies in `maxUnqual`. -/
-theorem mem_maxUnqual_threshold_add_two {t : ℕ} {B : Finset (Fin (t + 2))}
+/-- Membership helper: any `t`-subset of `Fin n` (`t ≤ n`) lies in `maxUnqual`. -/
+theorem mem_maxUnqual_threshold {n t : ℕ} (ht : t ≤ n) {B : Finset (Fin n)}
     (hcard : B.card = t) :
-    B ∈ maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) := by
-  rw [maxUnqual_threshold_eq_powersetCard (by omega), Finset.mem_powersetCard]
+    B ∈ maxUnqual (AccessStructure.threshold (Fin n) (t + 1)) := by
+  rw [maxUnqual_threshold_eq_powersetCard ht, Finset.mem_powersetCard]
   exact ⟨Finset.subset_univ B, hcard⟩
 
-/-- Exact uniformity of the ideal hidden zero-sharing when `n = t + 2` and `|B| = t` (including
-`(n = 3, t = 1)`): the single hidden share `r : G` pushed through `przsThresholdWeights` is
-uniformly distributed on the entire subgroup `zeroSumSubgroup B G` of zero-sum completions outside
-`B`. -/
-theorem przsThreshold_ideal_eq_uniformZeroSum {t : ℕ} [AddCommGroup G] [Fintype G] [DecidableEq G]
-    {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
-    let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
-      ⟨B, mem_maxUnqual_threshold_add_two hcard⟩
-    (uniformOfFintype G).map (fun r =>
-        (⟨fun i => przsThresholdWeights (n := t + 2) (t := t) le_rfl T i • r,
-          ⟨fun i hi => by
-              dsimp only
-              rw [przsThresholdWeights_eq_zero_of_mem le_rfl T hi, zero_smul],
-            by rw [← Finset.sum_smul, przsThresholdWeights_sum_eq_zero le_rfl T,
-              zero_smul]⟩⟩ : zeroSumSubgroup B G)) =
-      uniformOfFintype (zeroSumSubgroup B G) := by
-  intro T
-  let p₁ : Fin (t + 2) := przsThresholdP1 le_rfl T
-  let p₂ : Fin (t + 2) := przsThresholdP2 le_rfl T
-  have hp₁B : p₁ ∉ B := przsThresholdP1_not_mem le_rfl T
-  have hp₂B : p₂ ∉ B := przsThresholdP2_not_mem le_rfl T
-  have hne : p₂ ≠ p₁ := przsThresholdP2_ne_P1 le_rfl T
+private noncomputable def przsThresholdWeightsHom {G : Type*} [AddCommGroup G]
+    {t : ℕ} {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
+    G →+ zeroSumSubgroup B G :=
+  let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
+    ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩
+  { toFun := fun r =>
+      ⟨fun i => przsThresholdWeights T i • r,
+        ⟨fun i hi => by
+          dsimp only
+          rw [przsThresholdWeights_eq_zero_of_mem T hi, zero_smul],
+          by rw [← Finset.sum_smul, przsThresholdWeights_sum_eq_zero T, zero_smul]⟩⟩
+    map_zero' := by ext i; simp
+    map_add' := fun r₁ r₂ => by ext i; simp [smul_add] }
+
+private theorem przsThresholdWeightsHom_surjective {G : Type*} [AddCommGroup G]
+    {t : ℕ} {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
+    Function.Surjective (przsThresholdWeightsHom (G := G) hcard) := by
+  let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
+    ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩
+  let p₁ : Fin (t + 2) := przsThresholdP1 T
+  let p₂ : Fin (t + 2) := przsThresholdP2 T
+  have hp₁B : p₁ ∉ B := przsThresholdP1_not_mem T
+  have hp₂B : p₂ ∉ B := przsThresholdP2_not_mem T
+  have hne : p₂ ≠ p₁ := przsThresholdP2_ne_P1 T
   have hcompl : (Finset.univ : Finset (Fin (t + 2))) \ B = {p₁, p₂} := by
     have hsub : {p₁, p₂} ⊆ (Finset.univ : Finset (Fin (t + 2))) \ B := by
       intro y hy
@@ -968,31 +945,19 @@ theorem przsThreshold_ideal_eq_uniformZeroSum {t : ℕ} [AddCommGroup G] [Fintyp
     rw [Finset.card_pair hne.symm, Finset.card_sdiff_of_subset (Finset.subset_univ B),
       Finset.card_univ, Fintype.card_fin, hcard]
     omega
-  let φ : G →+ zeroSumSubgroup B G :=
-    { toFun := fun r =>
-        ⟨fun i => przsThresholdWeights le_rfl T i • r,
-          ⟨fun i hi => by
-            dsimp only
-            rw [przsThresholdWeights_eq_zero_of_mem le_rfl T hi, zero_smul],
-            by rw [← Finset.sum_smul, przsThresholdWeights_sum_eq_zero le_rfl T, zero_smul]⟩⟩
-      map_zero' := by
-        ext i
-        simp
-      map_add' := fun r₁ r₂ => by
-        ext i
-        simp [smul_add] }
-  refine uniformOfFintype_map_addHom φ fun ⟨v, hvB, hvSum⟩ => ⟨v p₁, Subtype.ext ?_⟩
+  rintro ⟨v, hvB, hvSum⟩
+  refine ⟨v p₁, Subtype.ext ?_⟩
   ext i
   by_cases hiB : i ∈ B
-  · change przsThresholdWeights le_rfl T i • v p₁ = v i
-    rw [przsThresholdWeights_eq_zero_of_mem le_rfl T hiB, zero_smul, hvB i hiB]
+  · change przsThresholdWeights T i • v p₁ = v i
+    rw [przsThresholdWeights_eq_zero_of_mem T hiB, zero_smul, hvB i hiB]
   · have hiC : i ∈ ({p₁, p₂} : Finset (Fin (t + 2))) :=
       hcompl ▸ Finset.mem_sdiff.mpr ⟨Finset.mem_univ i, hiB⟩
     simp only [Finset.mem_insert, Finset.mem_singleton] at hiC
     rcases hiC with rfl | rfl
-    · change przsThresholdWeights le_rfl T p₁ • v p₁ = v p₁
+    · change przsThresholdWeights T p₁ • v p₁ = v p₁
       simp [przsThresholdWeights, p₁]
-    · change przsThresholdWeights le_rfl T p₂ • v p₁ = v p₂
+    · change przsThresholdWeights T p₂ • v p₁ = v p₂
       have hsumC : ∑ x ∈ (Finset.univ : Finset (Fin (t + 2))) \ B, v x = 0 := by
         rw [Finset.sum_subset (Finset.subset_univ _)]
         · exact hvSum
@@ -1001,6 +966,49 @@ theorem przsThreshold_ideal_eq_uniformZeroSum {t : ℕ} [AddCommGroup G] [Fintyp
       rw [hcompl, Finset.sum_pair hne.symm] at hsumC
       have hneg : - v p₁ = v p₂ := (eq_neg_of_add_eq_zero_right hsumC).symm
       simp [przsThresholdWeights, p₁, p₂, hne, hneg]
+
+/-- Exact uniformity of the ideal hidden zero-sharing when `n = t + 2` and `|B| = t` (including
+`(n = 3, t = 1)`): the single hidden share `r : G` pushed through `przsThresholdWeights` is
+uniformly distributed on the entire subgroup `zeroSumSubgroup B G` of zero-sum completions outside
+`B`. -/
+theorem przsThreshold_ideal_eq_uniformZeroSum {t : ℕ} [AddCommGroup G] [Fintype G] [DecidableEq G]
+    {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
+    let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
+      ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩
+    (uniformOfFintype G).map (fun r =>
+        (⟨fun i => przsThresholdWeights T i • r,
+          ⟨fun i hi => by
+              dsimp only
+              rw [przsThresholdWeights_eq_zero_of_mem T hi, zero_smul],
+            by rw [← Finset.sum_smul, przsThresholdWeights_sum_eq_zero T,
+              zero_smul]⟩⟩ : zeroSumSubgroup B G)) =
+      uniformOfFintype (zeroSumSubgroup B G) :=
+  uniformOfFintype_map_addHom (przsThresholdWeightsHom hcard)
+    (przsThresholdWeightsHom_surjective hcard)
+
+/-- For any finite type `D`, pushing uniform random functions `D → G` along `przsThresholdWeights`
+when `n = t + 2` and `|B| = t` produces uniform random zero-sum tables `D → zeroSumSubgroup B G`. -/
+theorem przsThreshold_ideal_tables_eq_uniformZeroSum {D : Type*} [Fintype D] [DecidableEq D]
+    {t : ℕ} [AddCommGroup G] [Fintype G] [DecidableEq G]
+    {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
+    let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
+      ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩
+    (uniformOfFintype (D → G)).map (fun f d =>
+        (⟨fun i => przsThresholdWeights T i • f d,
+          ⟨fun i hi => by
+              dsimp only
+              rw [przsThresholdWeights_eq_zero_of_mem T hi, zero_smul],
+            by rw [← Finset.sum_smul, przsThresholdWeights_sum_eq_zero T,
+              zero_smul]⟩⟩ : zeroSumSubgroup B G)) =
+      uniformOfFintype (D → zeroSumSubgroup B G) := by
+  let φ := przsThresholdWeightsHom (G := G) hcard
+  let Φ : (D → G) →+ (D → zeroSumSubgroup B G) :=
+    { toFun := fun f d => φ (f d)
+      map_zero' := funext fun _ => φ.map_zero
+      map_add' := fun f g => funext fun d => φ.map_add (f d) (g d) }
+  exact uniformOfFintype_map_addHom Φ fun F =>
+    ⟨fun d => (przsThresholdWeightsHom_surjective hcard (F d)).choose,
+      funext fun d => (przsThresholdWeightsHom_surjective hcard (F d)).choose_spec⟩
 
 end AlgebraicPRZS
 
