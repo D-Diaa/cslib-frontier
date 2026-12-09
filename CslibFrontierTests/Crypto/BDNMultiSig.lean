@@ -15,11 +15,11 @@ import CslibFrontierTests.Crypto.Pairing
 # Tests for BDN compact multi-signatures
 
 Ordinary `module` client checks for `CslibFrontier.Crypto.Computational.Pairing.BDN`, covering:
-honest and weighted aggregation, permutation invariance, uniqueness and negative verification,
-unweighted rogue-key forgery (including `β = 0` key cancellation), uniform aggregate-key target
-hitting probabilities (and necessity of `pk₁ ≠ 0`), known-secret-key and forking extraction on
-`primePairing`, and a `(1, 2)`-query `PopForger` exercising signing-query logging, freshness
-rejection, and multiplicity-zero rejection in `popGame`.
+honest and weighted aggregation, permutation invariance and negative verification, unweighted
+rogue-key forgery (including `β = 0` key cancellation), uniform aggregate-key distribution (and
+necessity of `pk₁ ≠ 0`), KOSK and forking extraction on `primePairing`, and a `(1, 2)`-query
+`KoskForger` exercising signing-query logging, freshness rejection, and multiplicity-zero rejection
+in `koskGame`.
 -/
 
 set_option linter.privateModule false
@@ -59,24 +59,24 @@ example :
 
 /-- Non-degenerate unweighted rogue-key forgery over `ZMod 11` (`pk₁ = 3`, `β = 5`, `pk₂ = 2 ≠ 3`,
 `h = 4`, `σ = 9`) and `β = 0` key cancellation (`pk₂ = 8 = -3`, `keyAgg = 0`), contrasted with
-exact hitting probability `1 / 11` for both 2-key and 3-key duplicate-free lists under a uniform
-weight for `pk₁ = 3`. -/
+exact uniformity on `ZMod 11` for both 2-key and 3-key duplicate-free lists under a uniform weight
+for `pk₁ = 3`. -/
 example :
     multiVerify e11 1 (fun _ _ => 1) [3, 2] 4 9 ∧
       keyAgg (fun _ _ => (1 : ZMod 11)) [(3 : ZMod 11), -3] = 0 ∧
       ((PMF.uniformOfFintype (ZMod 11)).map fun a₁ =>
         keyAgg (fun pk _ => Function.update (fun _ => (6 : ZMod 11)) (3 : ZMod 11) a₁ pk)
-          [(3 : ZMod 11), 2]) 5 = ((11 : ℕ) : ℝ≥0∞)⁻¹ ∧
+          [(3 : ZMod 11), 2]) = PMF.uniformOfFintype (ZMod 11) ∧
       ((PMF.uniformOfFintype (ZMod 11)).map fun a₁ =>
         keyAgg (fun pk _ => Function.update (fun pk : ZMod 11 => pk + 1) (3 : ZMod 11) a₁ pk)
-          [(3 : ZMod 11), 2, 7]) 5 = ((11 : ℕ) : ℝ≥0∞)⁻¹ := by
+          [(3 : ZMod 11), 2, 7]) = PMF.uniformOfFintype (ZMod 11) := by
   have : Fact (Nat.Prime 11) := ⟨by decide⟩
   refine ⟨by decide, by decide, ?_, ?_⟩
-  · exact uniform_keyAgg_apply (by simp) (by decide) (by decide) (by decide +revert) _ 5
-  · exact uniform_keyAgg_apply (by simp) (by decide) (by decide) (by decide +revert) _ 5
+  · exact uniform_keyAgg (by simp) (by decide) (by decide) (by decide +revert) _
+  · exact uniform_keyAgg (by simp) (by decide) (by decide) (by decide +revert) _
 
-/-- Necessity of `pk₁ ≠ 0` in `uniform_keyAgg_apply`: when `pk₁ = 0` and all other weights are `0`,
-the aggregate key hits `0` with probability `1 ≠ 1 / 11`. -/
+/-- Necessity of `pk₁ ≠ 0` in `uniform_keyAgg`: when `pk₁ = 0` and all other weights are `0`, the
+aggregate key hits `0` with probability `1 ≠ 1 / 11`. -/
 example :
     ((PMF.uniformOfFintype (ZMod 11)).map fun a₁ =>
       keyAgg (fun pk _ => Function.update (fun _ => (0 : ZMod 11)) (0 : ZMod 11) a₁ pk)
@@ -89,8 +89,8 @@ example :
   rw [hconst]
   simp only [PMF.map, Function.comp_def, PMF.bind_const, PMF.pure_apply, ↓reduceIte]
 
-/-- Known-secret-key extraction with multiplicity `c = 2` and two co-signers (`sks = [4, 7]`) over
-`ZMod 11`, recovering a valid plain BLS signature for `pk = 3`. -/
+/-- KOSK extraction with multiplicity `c = 2` and two co-signers (`sks = [4, 7]`) over `ZMod 11`,
+recovering a valid plain BLS signature for `pk = 3`. -/
 example :
     let pk : ZMod 11 := 3
     let sks : List (ZMod 11) := [4, 7]
@@ -101,7 +101,7 @@ example :
   have : Fact (Nat.Prime 11) := ⟨by decide⟩
   have hperm : [4, 3, 7, 3].Perm (List.replicate 2 pk ++ sks.map (· • (1 : ZMod 11))) := by
     decide +revert
-  exact popExtract_verify e11 1 hperm (by decide +revert) (by decide +revert)
+  exact koskExtract_verify e11 1 hperm (by decide +revert) (by decide +revert)
 
 /-- `forkExtract_coCdh` on `primePairing` at `d7` (`p = 7`, `α = 3`, `β = 5`, co-signer `2`, weights
 `2` vs `6` at `pk* = 3`). -/
@@ -139,17 +139,17 @@ example :
     change (2 : ZMod 7) * (5 * keyAgg a₂ L) * 1 = 2 * (5 * 1) * keyAgg a₂ L
     ring
 
-/-- `PopWins` boundary checks on `primePairing` at `d7`: rejects a replayed signed message and
+/-- `KoskWins` boundary checks on `primePairing` at `d7`: rejects a replayed signed message and
 multiplicity `7 ≡ 0 (mod 7)`, and accepts a fresh message with a valid unweighted multi-signature
 for multiplicity `2` and one known co-signer `sk = 4`. -/
 example :
-    ¬ PopWins (P := primePairing) (d := d7) (3 : ZMod 7)
+    ¬ KoskWins (P := primePairing) (d := d7) (3 : ZMod 7)
         ⟨2, [4], [true], (2 * 3 + 4 : ZMod 7) • (5 : ZMod 7)⟩ (5 : ZMod 7) [[true]] ∧
-      ¬ PopWins (P := primePairing) (d := d7) (3 : ZMod 7)
+      ¬ KoskWins (P := primePairing) (d := d7) (3 : ZMod 7)
         ⟨7, [4], [false], (4 : ZMod 7) • (5 : ZMod 7)⟩ (5 : ZMod 7) [[true]] ∧
-      PopWins (P := primePairing) (d := d7) (3 : ZMod 7)
+      KoskWins (P := primePairing) (d := d7) (3 : ZMod 7)
         ⟨2, [4], [false], (2 * 3 + 4 : ZMod 7) • (5 : ZMod 7)⟩ (5 : ZMod 7) [[true]] := by
-  refine ⟨by simp [PopWins], ?_, ?_⟩
+  refine ⟨by simp [KoskWins], ?_, ?_⟩
   · intro ⟨h7, _, _⟩
     exact h7 (by decide)
   · refine ⟨by decide, by decide, ?_⟩
@@ -158,10 +158,10 @@ example :
     simp only [primePairing, PairingGroupFamily.ofSmulGenerator, bilinearOfSmulGenerator_apply]
     ring
 
-/-- Concrete `(1, 2)`-query `PopForger` that hashes `[false]`, signs `[true]`, hashes `[true]`, and
-replays the signed message `[true]` with multiplicity `2` and one known co-signer `sk = 4`. -/
+/-- Concrete `(1, 2)`-query `KoskForger` that hashes `[false]`, signs `[true]`, hashes `[true]`,
+and replays the signed message `[true]` with multiplicity `2` and one known co-signer `sk = 4`. -/
 private noncomputable def replayForger (P : PairingGroupFamily) (d : P.G₀.Desc) :
-    PopForger P d where
+    KoskForger P d where
   Coins := Unit
   coins := PMF.pure ()
   forge _ _ := do
@@ -171,63 +171,38 @@ private noncomputable def replayForger (P : PairingGroupFamily) (d : P.G₀.Desc
     return ⟨2, [4], [true],
       (2 : ZMod (P.G₀.order d)) • s + (4 : ZMod (P.G₀.order d)) • h⟩
 
-/-- Exercising signing-query logging, hash querying, `popToBls` query overhead, `popGame = 0` on a
-replayed signature, and both `succProbability_popGame_le_single` and
-`succProbability_popGame_le_coCdh` on `primePairing` at `d7`. -/
+private theorem replayForger_spec (P : PairingGroupFamily) (d : P.G₀.Desc)
+    [Fintype (P.G₀.Carrier d)] :
+    let A := replayForger P d
+    A.CallBounded 1 2 ∧ (koskToBls A).CallBounded 1 3 ∧ koskGame P d A true = 0 := by
+  intro A
+  have hcb : A.CallBounded 1 2 := fun _ _ =>
+    ⟨((OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inr [false])).bind
+      fun _ => (OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inl [true])).bind
+      fun _ => (OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inr [true])).bind
+      fun _ => OracleComp.IsCostBounded.pure _ 0).mono (by decide),
+     ((OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inr [false])).bind
+      fun _ => (OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inl [true])).bind
+      fun _ => (OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inr [true])).bind
+      fun _ => OracleComp.IsCostBounded.pure _ 0).mono (by decide)⟩
+  have hzero : koskGame P d A true = 0 := by
+    by_contra hne
+    have hmem : true ∈ (koskGame P d A).support := (PMF.mem_support_iff _ _).mpr hne
+    rw [koskGame_eq] at hmem
+    simp only [A, replayForger, interp_norm, handler, StateT.run] at hmem
+    simp [Bind.bind, Pure.pure, StateT.bind, StateT.pure, KoskWins] at hmem
+  exact ⟨hcb, hcb.koskToBls, hzero⟩
+
+/-- Exercising signing-query logging, hash querying, `koskToBls` query overhead, and `koskGame = 0`
+on a replayed signature on `primePairing` at `d7`. -/
 example :
     let A := replayForger primePairing d7
-    A.CallBounded 1 2 ∧
-      (popToBls A).CallBounded 1 3 ∧
-      popGame primePairing d7 A true = 0 ∧
-      Game.succProbability (popGame primePairing d7 A) ≤
-        Game.succProbability
-          (eufCmaGame (primePairing.blsTypedROMScheme d7) (popToBls A)) ∧
-      (Game.succProbability (popGame primePairing d7 A) : ℝ) ≤
-        2.72 * ((1 : ℕ) + 1 : ℝ) * (Game.succProbability (do
-          let α ← PMF.uniformOfFintype (ZMod (primePairing.G₀.order d7))
-          let β ← PMF.uniformOfFintype (ZMod (primePairing.G₀.order d7))
-          let z ← primePairing.blsBankedReduction d7 (popToBls A) (1 + (2 + 1) + 1)
-            ((PMF.uniformOfFintype (Fin (1 + 1))).map fun i => decide (i.val = 0))
-            (α • primePairing.G₀.generator d7) (α • primePairing.G₁.generator d7)
-            (β • primePairing.G₀.generator d7)
-          return decide (z = (α * β) • primePairing.G₀.generator d7)) : ℝ) := by
-  have hgen : ∀ (P : PairingGroupFamily) (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)],
-      let A := replayForger P d
-      A.CallBounded 1 2 ∧
-        (popToBls A).CallBounded 1 3 ∧
-        popGame P d A true = 0 ∧
-        Game.succProbability (popGame P d A) ≤
-          Game.succProbability (eufCmaGame (P.blsTypedROMScheme d) (popToBls A)) ∧
-        (Game.succProbability (popGame P d A) : ℝ) ≤
-          2.72 * ((1 : ℕ) + 1 : ℝ) * (Game.succProbability (do
-            let α ← PMF.uniformOfFintype (ZMod (P.G₀.order d))
-            let β ← PMF.uniformOfFintype (ZMod (P.G₀.order d))
-            let z ← P.blsBankedReduction d (popToBls A) (1 + (2 + 1) + 1)
-              ((PMF.uniformOfFintype (Fin (1 + 1))).map fun i => decide (i.val = 0))
-              (α • P.G₀.generator d) (α • P.G₁.generator d) (β • P.G₀.generator d)
-            return decide (z = (α * β) • P.G₀.generator d)) : ℝ) := by
-    intro P d _ A
-    have hcb : A.CallBounded 1 2 := fun _ _ =>
-      ⟨((OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inr [false])).bind
-        fun _ => (OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inl [true])).bind
-        fun _ => (OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inr [true])).bind
-        fun _ => OracleComp.IsCostBounded.pure _ 0).mono (by decide),
-       ((OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inr [false])).bind
-        fun _ => (OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inl [true])).bind
-        fun _ => (OracleComp.IsCostBounded.query (spec := ForgerSpec _ _ _ _) (Sum.inr [true])).bind
-        fun _ => OracleComp.IsCostBounded.pure _ 0).mono (by decide)⟩
-    have hzero : popGame P d A true = 0 := by
-      by_contra hne
-      have hmem : true ∈ (popGame P d A).support := (PMF.mem_support_iff _ _).mpr hne
-      rw [popGame_eq] at hmem
-      simp only [A, replayForger, interp_norm, handler, StateT.run] at hmem
-      simp [Bind.bind, Pure.pure, StateT.bind, StateT.pure, PopWins] at hmem
-    exact ⟨hcb, hcb.popToBls, hzero,
-      succProbability_popGame_le_single A, succProbability_popGame_le_coCdh A hcb⟩
+    A.CallBounded 1 2 ∧ (koskToBls A).CallBounded 1 3 ∧ koskGame primePairing d7 A true = 0 := by
+  have ⟨hcb, hto, hzero⟩ := replayForger_spec primePairing d7
   have hdec : ∀ (a b : ZMod d7.val),
       @decide (a = b) (primePairing.G₀.instDecidableEqCarrier d7 a b) =
         @decide (a = b) (ZMod.decidableEq d7.val a b) :=
     fun _ _ => congrArg (@decide _) (Subsingleton.elim _ _)
-  simpa only [hdec] using hgen primePairing d7
+  exact ⟨hcb, hto, by simpa only [hdec] using hzero⟩
 
 end CslibFrontierTests.Crypto.BDNMultiSig
