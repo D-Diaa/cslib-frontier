@@ -7,15 +7,18 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.DPi
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
 public import CslibFrontier.Languages.Probabilistic.Vector
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
+import CslibFrontier.Computability.Probabilistic.Vector
 import CslibFrontier.Crypto.Computational.Hybrid.Sequence
 import CslibFrontier.Crypto.Game.Hybrid
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Algebra.BigOperators.Fin
@@ -33,13 +36,10 @@ color tables `ι c → β` queried in parallel via independent `SingleServerCPIR
 * Additive raw and prefix-free framed wire communication bounds.
 * Concrete `P`-fold parallel hybrid privacy (`≤ ∑ c, Adv_c`) with an explicit uniform strict-PPT
   certificate for the single-slot reduction `slotDistinguisher`, and asymptotic uniform strict-PPT
-  privacy of prefix-free framed batch queries (`encList encBits`).
+  privacy of prefix-free framed batch queries (`Turing.MultiTapeTM.encFinFn P encBits`).
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.PIR.Computational.encodeWordVec`,
-  `Cslib.Crypto.Protocols.PIR.Computational.decodeWordVec`: framed wire serialization and
-  totalized decoding between `Fin P → List Bool` and `List Bool` via `encList encBits`.
 * `Cslib.Crypto.Protocols.PIR.Computational.PartitionedDB`,
   `Cslib.Crypto.Protocols.PIR.Computational.PartitionedDB.toBatchFn`: `P`-color partitioned
   database type and its lifting to a separable batch-indexed function.
@@ -53,7 +53,7 @@ color tables `ι c → β` queried in parallel via independent `SingleServerCPIR
   `Cslib.Crypto.Protocols.PIR.Computational.batchServerQueryWord`: independent parallel batch
   algorithms built on `OracleComp.pi`.
 * `Cslib.Crypto.Protocols.PIR.Computational.PartitionedCPIR.toSingleServerCPIR`: wraps a
-  `PartitionedCPIR` into `SingleServerCPIR` via `encList encBits` framing.
+  `PartitionedCPIR` into `SingleServerCPIR` via `encFinFn P encBits` framing.
 * `Cslib.Crypto.Protocols.PIR.Computational.slotDistinguisher`: single-slot hybrid reduction for
   `P`-fold parallel composition.
 
@@ -110,47 +110,12 @@ namespace Cslib.Crypto.Protocols.PIR.Computational
 open Cslib Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
 open scoped BigOperators ENNReal NNReal
 
-/-! ### Framed Vector Encoding Helpers -/
-
-/-- Encode a fixed-length vector of bit strings `ws : Fin P → List Bool` by prefix-free framing
-via `encList encBits (List.ofFn ws)`. -/
-@[expose] def encodeWordVec {P : ℕ} (ws : Fin P → List Bool) : List Bool :=
-  encList encBits (List.ofFn ws)
-
-/-- Decode a fixed-length vector of `P` bit strings from a framed word by repeatedly applying
-`undelimit` and `dropDelimited`. Totalized by returning `[]` on truncated or malformed inputs. -/
-@[expose] def decodeWordVec : (P : ℕ) → List Bool → (Fin P → List Bool)
-  | 0, _ => Fin.elim0
-  | P + 1, w => Fin.cons (undelimit w) (decodeWordVec P (dropDelimited w))
-
-/-- Exact round-trip decoding for `encodeWordVec`. -/
-@[simp] theorem decodeWordVec_encodeWordVec {P : ℕ} (ws : Fin P → List Bool) :
-    decodeWordVec P (encodeWordVec ws) = ws := by
-  induction P with
-  | zero =>
-    funext c
-    exact c.elim0
-  | succ P ih =>
-    simp only [encodeWordVec, List.ofFn_succ, encList_cons, encBits_apply, decodeWordVec,
-      undelimit_delimit_append, dropDelimited_delimit_append]
-    have htail : decodeWordVec P (encList encBits (List.ofFn fun i : Fin P => ws i.succ)) =
-        fun i : Fin P => ws i.succ := ih (fun i => ws i.succ)
-    rw [htail]
-    exact Fin.cons_self_tail ws
-
-/-- Exact bit length of `encodeWordVec ws`: each coordinate `ws c` contributes `2 * |ws c| + 1`
-bits under `Turing.MultiTapeTM.delimit`. -/
-theorem length_encodeWordVec {P : ℕ} (ws : Fin P → List Bool) :
-    (encodeWordVec ws).length = ∑ c : Fin P, (2 * (ws c).length + 1) := by
-  induction P with
-  | zero => simp [encodeWordVec]
-  | succ P ih =>
-    simp only [encodeWordVec, List.ofFn_succ, encList_cons, encBits_apply, List.length_append,
-      length_delimit, Fin.sum_univ_succ]
-    congr 1
-    exact ih (fun i => ws i.succ)
-
 /-! ### `PartitionedCPIR` Interface -/
+
+private theorem frames_getD_encFinFn {P : ℕ} (ws : Fin P → List Bool) :
+    (fun c : Fin P => (frames (encFinFn P encBits ws)).getD c.val []) = ws :=
+  funext fun c => by
+    simp only [encFinFn_apply, frames_encList, List.map_id'' encBits_apply, List.getD_ofFn]
 
 /-- A `P`-color partitioned database storing an independent table `ι c → β` for each color
 `c : Fin P`. -/
@@ -203,15 +168,15 @@ def batchServerQuery (S : PartitionedCPIR P ι β) (n : ℕ) (idx : (c : Fin P) 
     ProbComp ((c : Fin P) → List Bool) :=
   Prod.snd <$> batchQuery S n idx
 
-/-- Prefix-free wire-encoded batch server query `encodeWordVec qs`. -/
+/-- Prefix-free wire-encoded batch server query `encFinFn P encBits qs`. -/
 def batchServerQueryWord (S : PartitionedCPIR P ι β) (n : ℕ)
     (idx : (c : Fin P) → ι c) : ProbComp (List Bool) :=
-  encodeWordVec <$> batchServerQuery S n idx
+  encFinFn P encBits <$> batchServerQuery S n idx
 
 /-- Equation lemma for `batchServerQueryWord`. -/
 theorem batchServerQueryWord_eq (S : PartitionedCPIR P ι β) (n : ℕ)
     (idx : (c : Fin P) → ι c) :
-    batchServerQueryWord S n idx = encodeWordVec <$> batchServerQuery S n idx := by rfl
+    batchServerQueryWord S n idx = encFinFn P encBits <$> batchServerQuery S n idx := by rfl
 
 /-- Evaluating `batchServerQuery` agrees with independent `OracleComp.pi` sampling of per-color
 `serverQuery` programs. -/
@@ -255,24 +220,27 @@ theorem mem_support_batchQuery_iff (S : PartitionedCPIR P ι β) (n : ℕ) (idx 
     exact ⟨fun c => (st c, qs c), h, rfl, rfl⟩
 
 open Classical in
-/-- Wrap a `PartitionedCPIR` into a `SingleServerCPIR` using prefix-free `encList encBits` framing
-for client state, queries, and answers. On a database `F : ((c : Fin P) → ι c) → (Fin P → β)`,
-`answer` extracts a separable `PartitionedDB` by fixing an arbitrary default index tuple on
-off-diagonal coordinates (and returns `[]` if `(c : Fin P) → ι c` is empty). On every lifted
-database `D.toBatchFn`, this recovers `batchAnswer S n D` identically. -/
+/-- Wrap a `PartitionedCPIR` into a `SingleServerCPIR` using prefix-free `encFinFn P encBits`
+framing for client state, queries, and answers (decoded via `frames` with `[]` default on
+truncated inputs). On a database `F : ((c : Fin P) → ι c) → (Fin P → β)`, `answer` extracts a
+separable `PartitionedDB` by fixing an arbitrary default index tuple on off-diagonal coordinates
+(and returns `[]` if `(c : Fin P) → ι c` is empty). On every lifted database `D.toBatchFn`, this
+recovers `batchAnswer S n D` identically. -/
 noncomputable def PartitionedCPIR.toSingleServerCPIR (S : PartitionedCPIR P ι β) :
     SingleServerCPIR ((c : Fin P) → ι c) (Fin P → β) where
   query n idx :=
-    (fun p => (encodeWordVec p.1, encodeWordVec p.2)) <$> batchQuery S n idx
+    (fun p => (encFinFn P encBits p.1, encFinFn P encBits p.2)) <$> batchQuery S n idx
   answer n F qWord :=
     if h : Nonempty ((c : Fin P) → ι c) then
       let dflt := Classical.choice h
       let D : PartitionedDB P ι β := fun c x => F (Function.update dflt c x) c
-      encodeWordVec (batchAnswer S n D (decodeWordVec P qWord))
+      encFinFn P encBits (batchAnswer S n D fun c => (frames qWord).getD c.val [])
     else
       []
   reconstruct n idx stWord ansWord :=
-    batchReconstruct S n idx (decodeWordVec P stWord) (decodeWordVec P ansWord)
+    batchReconstruct S n idx
+      (fun c => (frames stWord).getD c.val [])
+      (fun c => (frames ansWord).getD c.val [])
 
 /-- The server query marginal of `S.toSingleServerCPIR` is `batchServerQueryWord S`. -/
 theorem eval_serverQuery_toSingleServerCPIR (S : PartitionedCPIR P ι β) (n : ℕ)
@@ -297,7 +265,7 @@ theorem eval_run_toSingleServerCPIR (S : PartitionedCPIR P ι β) (n : ℕ)
       D.toBatchFn (Function.update (Classical.choice hne) c x) c) = D := by
     funext c x
     simp [PartitionedDB.toBatchFn]
-  simp only [decodeWordVec_encodeWordVec, hdb]
+  simp only [frames_getD_encFinFn, hdb]
 
 /-- Exact zero-error batch correctness: if every per-color protocol is perfectly correct,
 `batchRun` deterministically outputs `fun c => D c (idx c)` with zero placement or retrieval
@@ -366,8 +334,8 @@ theorem hasCommBound_toSingleServerCPIR (S : PartitionedCPIR P ι β) {B : Fin P
   simp only [PartitionedCPIR.toSingleServerCPIR, ProbComp.eval_map, PMF.mem_support_map_iff,
     Prod.mk.injEq] at hsupp
   obtain ⟨⟨st, qs⟩, hstq, rfl, rfl⟩ := hsupp
-  simp only [PartitionedCPIR.toSingleServerCPIR, hne, ↓reduceDIte, decodeWordVec_encodeWordVec,
-    length_encodeWordVec, ← Finset.sum_add_distrib]
+  simp only [PartitionedCPIR.toSingleServerCPIR, hne, ↓reduceDIte, frames_getD_encFinFn,
+    length_encFinFn, encBits_apply, ← Finset.sum_add_distrib]
   let D : PartitionedDB P ι β := fun c x => F (Function.update (Classical.choice hne) c x) c
   rw [mem_support_batchQuery_iff] at hstq
   refine Finset.sum_le_sum fun c _ => ?_
@@ -432,30 +400,6 @@ theorem partitionedCPIR_parallel_advantage_le_sum (S : PartitionedCPIR P ι β)
   rw [eval_slotDistinguisher_step, eval_slotDistinguisher_step,
     Game.update_hybridFamily_real real ideal c, Game.update_hybridFamily_ideal real ideal c]
 
-private theorem ofFn_update_eq_take_cons_drop {m : ℕ} {α : Type} (qs : Fin m → α) (c : Fin m)
-    (q : α) :
-    List.ofFn (Function.update qs c q) =
-      (List.ofFn qs).take c.val ++ q :: (List.ofFn qs).drop (c.val + 1) := by
-  refine List.ext_getElem ?_ fun i hi₁ hi₂ => ?_
-  · simp
-    omega
-  · simp only [List.getElem_ofFn, List.getElem_append, List.length_take, List.length_ofFn,
-      Nat.min_eq_left c.isLt.le]
-    by_cases hlt : i < c.val
-    · have hne : (⟨i, by simpa using hi₁⟩ : Fin m) ≠ c := fun h =>
-        (ne_of_lt hlt) (congrArg Fin.val h)
-      simp [hlt, hne]
-    · simp only [hlt, ↓reduceDIte]
-      by_cases heq : i = c.val
-      · subst heq
-        simp
-      · have hgt : c.val < i := by omega
-        obtain ⟨k, hk⟩ : ∃ k, i - c.val = k + 1 := ⟨i - c.val - 1, by omega⟩
-        have hne : (⟨i, by simpa using hi₁⟩ : Fin m) ≠ c := fun h =>
-          heq (congrArg Fin.val h)
-        have hidx : c.val + 1 + k = i := by omega
-        simp [hk, hne, hidx]
-
 /-- Uniform strict-PPT efficiency certificate for `slotDistinguisher` composed with a framed word
 distinguisher `D`. -/
 theorem isPPT_slotDistinguisher (S : PartitionedCPIR P ι β) (idx₀ idx₁ : (c : Fin P) → ι c)
@@ -463,7 +407,7 @@ theorem isPPT_slotDistinguisher (S : PartitionedCPIR P ι β) (idx₀ idx₁ : (
     (hppt₀ : ∀ j, IsPPTOn encUnary encBits (fun n => (S.proto j).serverQuery n (idx₀ j)))
     (hppt₁ : ∀ j, IsPPTOn encUnary encBits (fun n => (S.proto j).serverQuery n (idx₁ j))) :
     IsPPT encBool fun n q =>
-      slotDistinguisher S idx₀ idx₁ (fun qs => D n (encodeWordVec qs)) n c q := by
+      slotDistinguisher S idx₀ idx₁ (fun qs => D n (encFinFn P encBits qs)) n c q := by
   let f : Fin P → ℕ → ProbComp (List Bool) := fun j n =>
     if j.val < c.val then (S.proto j).serverQuery n (idx₁ j)
     else (S.proto j).serverQuery n (idx₀ j)
@@ -473,8 +417,11 @@ theorem isPPT_slotDistinguisher (S : PartitionedCPIR P ι β) (idx₀ idx₁ : (
     · exact hppt₁ j
     · exact hppt₀ j
   have hlist : IsPPTOn encUnary (encList encBits)
-      (fun n => List.ofFn <$> OracleComp.pi fun j => f j n) :=
-    isPPTOn_map_ofFn_pi hf
+      (fun n => List.ofFn <$> OracleComp.pi fun j => f j n) := by
+    rw [isPPTOn_iff_encoded]
+    refine (isPPTOn_iff_encoded.mp (IsPPTOn.pi hf)).congr fun n => ?_
+    simp only [ProbComp.eval_map, PMF.map_comp, Function.comp_def]
+    rfl
   have henc : ComputableInPolyTime (encList encBits) (encList encBits) encBits :=
     .of_eq fun _ => rfl
   let prog : ℕ → List Bool → Experiment := fun n q => do
@@ -484,8 +431,12 @@ theorem isPPT_slotDistinguisher (S : PartitionedCPIR P ι β) (idx₀ idx₁ : (
     have _ := hD.on
     realize_ppt [prog]
   refine hppt.congr fun n q => ?_
-  simp only [prog, slotDistinguisher, encodeWordVec, f, pmf_norm,
-    ofFn_update_eq_take_cons_drop]
+  have hupd : ∀ qs : Fin P → List Bool,
+      List.ofFn (Function.update qs c q) =
+        (List.ofFn qs).take c.val ++ q :: (List.ofFn qs).drop (c.val + 1) := fun qs => by
+    rw [← List.set_ofFn, List.set_eq_take_append_cons_drop]
+    simp [c.isLt]
+  simp only [prog, slotDistinguisher, encFinFn_apply, f, pmf_norm, hupd]
   rfl
 
 /-- If every per-color server query sampler `fun n => (S.proto c).serverQuery n (idx c)` is uniform
@@ -494,16 +445,8 @@ strict-PPT. -/
 theorem isPPTOn_batchServerQueryWord (S : PartitionedCPIR P ι β) (idx : (c : Fin P) → ι c)
     (hppt : ∀ c, IsPPTOn encUnary encBits (fun n => (S.proto c).serverQuery n (idx c))) :
     IsPPTOn encUnary encBits (fun n => batchServerQueryWord S n idx) := by
-  have hlist := isPPTOn_map_ofFn_pi hppt
-  have henc : ComputableInPolyTime (encList encBits) (encList encBits) encBits :=
-    .of_eq fun _ => rfl
-  have hword : IsPPTOn encUnary encBits fun n =>
-      encList encBits <$>
-        (List.ofFn <$> OracleComp.pi fun c => (S.proto c).serverQuery n (idx c)) := by
-    realize_ppt
-  refine hword.congr fun n => ?_
-  simp only [batchServerQueryWord, eval_batchServerQuery, pmf_norm]
-  rfl
+  refine (isPPTOn_iff_encoded.mp (IsPPTOn.pi hppt)).congr fun n => ?_
+  simp only [batchServerQueryWord, ProbComp.eval_map, eval_batchServerQuery]
 
 /-- Asymptotic uniform strict-PPT parallel privacy: if every per-color protocol is `IsCompPrivate`
 and the per-color query samplers for `idx₀` and `idx₁` are uniform strict-PPT, then the framed
@@ -518,9 +461,8 @@ theorem isCompPrivate_partitionedCPIR (S : PartitionedCPIR P ι β)
   have h := ComputationallyIndistinguishable.piFin (fun c => hpriv c (idx₀ c) (idx₁ c)) hppt₀ hppt₁
   have heq : ∀ idx, (fun n => ProbComp.eval (batchServerQueryWord S n idx)) =
       fun n => (ProbComp.eval (OracleComp.pi fun j => (S.proto j).serverQuery n (idx j))).map
-        (fun qs => encList encBits (List.ofFn qs)) := fun idx => funext fun n => by
+        (encFinFn P encBits) := fun idx => funext fun n => by
     simp only [batchServerQueryWord, ProbComp.eval_map, eval_batchServerQuery]
-    rfl
   rw [heq idx₀, heq idx₁]
   exact h
 

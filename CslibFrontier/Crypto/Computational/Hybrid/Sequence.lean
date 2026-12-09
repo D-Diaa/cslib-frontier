@@ -11,7 +11,9 @@ public import CslibFrontier.Crypto.Computational.Basic
 public import CslibFrontier.Crypto.Game.Hybrid
 public import CslibFrontier.Computability.Probabilistic.Repeat
 public import CslibFrontier.Computability.Probabilistic.UniformNat
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.DPi
 public import CslibFrontier.Languages.Probabilistic.Vector
+import CslibFrontier.Computability.Probabilistic.Vector
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
@@ -37,9 +39,8 @@ tuple-index bookkeeping, and apply to arbitrary discrete sample types.
 * `Cslib.Crypto.sequenceTest_advantage`: the corresponding exact unsigned loss,
   including count zero.
 * `Cslib.Crypto.isPPTOn_sequenceTest`: a uniform strict PPT certificate, including padding indices.
-* `Cslib.Crypto.isPPTOn_map_ofFn_pi`, `Cslib.Crypto.ComputationallyIndistinguishable.piFin`:
-  strict PPT sampling and parallel indistinguishability for fixed-length heterogeneous `Fin m`
-  tuples of independent PPT samplers.
+* `Cslib.Crypto.ComputationallyIndistinguishable.piFin`: parallel indistinguishability for
+  fixed-length heterogeneous `Fin m` tuples of independent PPT samplers under `encFinFn`.
 
 ## References
 
@@ -241,26 +242,8 @@ theorem ComputationallyIndistinguishable.replicate_bind {orig repl : ℕ → Pro
     simpa only [distinguishingGame_eq_bind, PMF.monad_bind_eq_bind, ← ProbComp.eval_bind,
       bind_assoc] using (sequenceTest_advantage (repl n) (orig n) (count n) (test n)).le
 
-/-- Independently sampling a fixed-length tuple of uniform strict-PPT programs and collecting
-the results with `List.ofFn` is uniform strict-PPT under `encList enc`. -/
-theorem isPPTOn_map_ofFn_pi {α : Type} {enc : α ↪ List Bool} :
-    ∀ {m : ℕ} {f : Fin m → ℕ → ProbComp α},
-      (∀ j, IsPPTOn encUnary enc (f j)) →
-      IsPPTOn encUnary (encList enc) (fun n => List.ofFn <$> OracleComp.pi fun j => f j n)
-  | 0, _, _ =>
-    IsPPTOn.congr (program := fun _ => pure []) (by realize_ppt) fun _ => by simp
-  | _ + 1, f, hf => by
-    have hhd := hf 0
-    have htl := isPPTOn_map_ofFn_pi fun j => hf j.succ
-    refine IsPPTOn.congr (program := fun n => do
-        let hd ← f 0 n
-        let tl ← List.ofFn <$> OracleComp.pi fun j => f j.succ n
-        return hd :: tl) (by realize_ppt) fun n => by
-      simp only [OracleComp.pi_succ, pmf_norm, List.ofFn_succ, Fin.cons_zero, Fin.cons_succ]
-      rfl
-
 /-- Parallel computational indistinguishability for fixed-length heterogeneous `Fin m` tuples of
-independent PPT bit-string samplers, framed via `encList encBits ∘ List.ofFn`. -/
+independent PPT bit-string samplers, framed via `encFinFn m encBits`. -/
 theorem ComputationallyIndistinguishable.piFin :
     ∀ {m : ℕ} {f₀ f₁ : Fin m → ℕ → ProbComp (List Bool)},
       (∀ j, ComputationallyIndistinguishable
@@ -268,27 +251,23 @@ theorem ComputationallyIndistinguishable.piFin :
       (∀ j, IsPPTOn encUnary encBits (f₀ j)) →
       (∀ j, IsPPTOn encUnary encBits (f₁ j)) →
       ComputationallyIndistinguishable
-        (fun n => (ProbComp.eval (OracleComp.pi fun j => f₀ j n)).map
-          (fun qs => encList encBits (List.ofFn qs)))
-        (fun n => (ProbComp.eval (OracleComp.pi fun j => f₁ j n)).map
-          (fun qs => encList encBits (List.ofFn qs)))
+        (fun n => (ProbComp.eval (OracleComp.pi fun j => f₀ j n)).map (encFinFn m encBits))
+        (fun n => (ProbComp.eval (OracleComp.pi fun j => f₁ j n)).map (encFinFn m encBits))
   | 0, _, _, _, _, _ => by
     have h0 : ∀ f : Fin 0 → ℕ → ProbComp (List Bool),
-        (fun n => (ProbComp.eval (OracleComp.pi fun j => f j n)).map
-          (fun qs => encList encBits (List.ofFn qs))) = fun _ => PMF.pure [] := fun f =>
-      funext fun n => by simp [OracleComp.pi_zero, encList_nil]
+        (fun n => (ProbComp.eval (OracleComp.pi fun j => f j n)).map (encFinFn 0 encBits)) =
+          fun _ => PMF.pure [] := fun f =>
+      funext fun n => by simp [OracleComp.pi_zero, encFinFn_apply, encList_nil]
     rw [h0, h0]
     exact ComputationallyIndistinguishable.refl _
   | m + 1, f₀, f₁, h, hp₀, hp₁ => by
-    have htl₀ : IsPPTOn encUnary (encList encBits)
-        (fun n => List.ofFn <$> OracleComp.pi fun j : Fin m => f₀ j.succ n) :=
-      isPPTOn_map_ofFn_pi fun j => hp₀ j.succ
+    have htl₀ : IsPPTOn encUnary encBits
+        (fun n => encFinFn m encBits <$> OracleComp.pi fun j : Fin m => f₀ j.succ n) :=
+      isPPTOn_iff_encoded.mp (IsPPTOn.pi fun j => hp₀ j.succ)
     have hhd₁ := hp₁ 0
-    have henc : ComputableInPolyTime (encList encBits) (encList encBits) encBits :=
-      .of_eq fun _ => rfl
     have hK₁ : IsPPT encBits fun n hd => do
-        let tl ← List.ofFn <$> OracleComp.pi fun j : Fin m => f₀ j.succ n
-        return delimit hd ++ encList encBits tl := by
+        let tlWord ← encFinFn m encBits <$> OracleComp.pi fun j : Fin m => f₀ j.succ n
+        return delimit hd ++ tlWord := by
       realize_ppt
     have hK₂ : IsPPT encBits fun n tlWord => do
         let hd ← f₁ 0 n
@@ -298,30 +277,30 @@ theorem ComputationallyIndistinguishable.piFin :
     have hhop₂ := (ComputationallyIndistinguishable.piFin (fun j => h j.succ)
       (fun j => hp₀ j.succ) (fun j => hp₁ j.succ)).bind hK₂
     have hL : (fun n => (ProbComp.eval (OracleComp.pi fun j => f₀ j n)).map
-          (fun qs => encList encBits (List.ofFn qs))) =
+          (encFinFn (m + 1) encBits)) =
         (fun n => (ProbComp.eval (f₀ 0 n)).bind fun hd => ProbComp.eval (do
-          let tl ← List.ofFn <$> OracleComp.pi fun j : Fin m => f₀ j.succ n
-          return delimit hd ++ encList encBits tl)) := funext fun n => by
-      simp only [OracleComp.pi_succ, pmf_norm, List.ofFn_succ, encList_cons, encBits_apply,
-        Fin.cons_zero, Fin.cons_succ]
+          let tlWord ← encFinFn m encBits <$> OracleComp.pi fun j : Fin m => f₀ j.succ n
+          return delimit hd ++ tlWord)) := funext fun n => by
+      simp only [OracleComp.pi_succ, pmf_norm, encFinFn_apply, List.ofFn_succ, encList_cons,
+        encBits_apply, Fin.cons_zero, Fin.cons_succ]
       rfl
     have hmid : (fun n => (ProbComp.eval (f₁ 0 n)).bind fun hd => ProbComp.eval (do
-          let tl ← List.ofFn <$> OracleComp.pi fun j : Fin m => f₀ j.succ n
-          return delimit hd ++ encList encBits tl)) =
+          let tlWord ← encFinFn m encBits <$> OracleComp.pi fun j : Fin m => f₀ j.succ n
+          return delimit hd ++ tlWord)) =
         (fun n => ((ProbComp.eval (OracleComp.pi fun j : Fin m => f₀ j.succ n)).map
-          (fun qs => encList encBits (List.ofFn qs))).bind fun tlWord => ProbComp.eval (do
+          (encFinFn m encBits)).bind fun tlWord => ProbComp.eval (do
             let hd ← f₁ 0 n
             return delimit hd ++ tlWord)) := funext fun n => by
       simp only [pmf_norm]
       pmf_swap
     have hR : (fun n => (ProbComp.eval (OracleComp.pi fun j => f₁ j n)).map
-          (fun qs => encList encBits (List.ofFn qs))) =
+          (encFinFn (m + 1) encBits)) =
         (fun n => ((ProbComp.eval (OracleComp.pi fun j : Fin m => f₁ j.succ n)).map
-          (fun qs => encList encBits (List.ofFn qs))).bind fun tlWord => ProbComp.eval (do
+          (encFinFn m encBits)).bind fun tlWord => ProbComp.eval (do
             let hd ← f₁ 0 n
             return delimit hd ++ tlWord)) := funext fun n => by
-      simp only [OracleComp.pi_succ, pmf_norm, List.ofFn_succ, encList_cons, encBits_apply,
-        Fin.cons_zero, Fin.cons_succ]
+      simp only [OracleComp.pi_succ, pmf_norm, encFinFn_apply, List.ofFn_succ, encList_cons,
+        encBits_apply, Fin.cons_zero, Fin.cons_succ]
       pmf_swap
     rw [hL, hR]
     exact hhop₁.trans (hmid ▸ hhop₂)

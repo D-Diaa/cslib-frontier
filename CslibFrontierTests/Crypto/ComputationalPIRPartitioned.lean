@@ -54,7 +54,7 @@ example (D : PartitionedDB 3 (fun _ => Fin 2) Bool) (idx₀ idx₁ : Fin 3 → F
           (ProbComp.eval ((testPartitionedCPIR.proto j).serverQuery n (idx₁ j) >>=
             slotDistinguisher testPartitionedCPIR idx₀ idx₁ dist n j))) ∧
     IsPPT encBool (fun m q =>
-      slotDistinguisher testPartitionedCPIR idx₀ idx₁ (fun qs => wordDist m (encodeWordVec qs))
+      slotDistinguisher testPartitionedCPIR idx₀ idx₁ (fun qs => wordDist m (encFinFn 3 encBits qs))
         m c q) ∧
     IsPPTOn encUnary encBits (fun m => batchServerQueryWord testPartitionedCPIR m idx₀) ∧
     testPartitionedCPIR.toSingleServerCPIR.IsCompPrivate := by
