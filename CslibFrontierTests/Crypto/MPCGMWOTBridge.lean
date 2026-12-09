@@ -55,7 +55,15 @@ example (I : Finset (Fin 2)) (x : (i : Fin 2) → OTIn (Fin 3) i)
   intro enc dec
   have hinv : Function.LeftInverse dec enc := fun a => by
     simp [enc, dec, a.isLt]
+  have _ := evalWith_mappedOT enc dec hinv x
   exact (perfectSemiHonestPrivate_mappedOT enc dec hinv).semiHonestAdvantage_eq_zero I x D
+
+/-- External-module transparency check: `bitOTOfGroupOT` and `bitOTOfGroupOTSim` unfold to
+`mappedOT (bitToGroup g) (groupToBit g)` and `mappedOTSim (bitToGroup g)` without `import all`. -/
+example (g : ZMod 5) (I : Finset (Fin 2)) :
+    bitOTOfGroupOT g = mappedOT (bitToGroup g) (groupToBit g) ∧
+      bitOTOfGroupOTSim g I = mappedOTSim (bitToGroup g) I :=
+  ⟨rfl, rfl⟩
 
 /-- Deterministic 2-party AND circuit: zero distinguishing advantage under both `gmwOT12Protocol`
 and `gmwGroupOTProtocol (2 : ZMod 5)`, with exact OT call count `9` (3 OT₁² calls for the AND gate
