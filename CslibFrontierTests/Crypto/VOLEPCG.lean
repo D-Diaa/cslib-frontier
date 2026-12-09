@@ -7,8 +7,6 @@ Authors: D-Diaa
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Crypto.Computational.DualLPN
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.VOLE.PCG
@@ -52,12 +50,7 @@ noncomputable def firstBitZero : Distinguisher :=
   fun _ w => pure !(w.headD true)
 
 theorem firstBitZero_isPPT : IsPPT encBool firstBitZero := by
-  have hbit : ComputableInPolyTime (fun p : ℕ × List Bool => !(p.2.headD true))
-      (encProd encUnary encBits) encBool :=
-    ComputableInPolyTime.bool_not.comp
-      ((ComputableInPolyTime.headD (encA := encBool) (encL := encBits) true).comp
-        (@ComputableInPolyTime.snd ℕ (List Bool) encUnary encBits))
-  exact hbit.isPPTOn.congr fun _ => rfl
+  realize_ppt [firstBitZero]
 
 theorem eval_zeroCode_syndromeSample (n : ℕ) :
     ProbComp.eval (zeroCode.syndromeSample n) = PMF.pure [false] := by

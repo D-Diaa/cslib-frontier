@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Computational.PseudorandomGenerator
 public import CslibFrontier.Foundations.Data.BitString.List
 import CslibFrontier.Crypto.Computational.Hybrid.Sequence
-import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
