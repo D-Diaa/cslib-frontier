@@ -2577,6 +2577,7 @@ public import CslibFrontier.DataStructure.StateTransition.EpochAmortized
 public import CslibFrontier.Computability.Communication.Nondeterministic.CoverNumber
 public import CslibFrontier.GameTheory.Mechanism.VickreyVCG
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpFallback
+public import CslibFrontier.Crypto.Protocols.PIR.Symmetric.GIKM.Basic
 public import CslibFrontier.Computability.WangTile.Robinson.Signals
 public import CslibFrontier.Logics.FirstOrder.Ordered.DeterministicTransitiveClosure
 public import CslibFrontier.Foundations.Data.BitString.List.BinaryOrder
@@ -12367,6 +12368,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Power
 public import CslibFrontier.Algorithms.Lean.EdgeCSP.Blossom.Reference
 public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.Sampling.Randomness
 public import CslibFrontier.Computability.Circuit.Prefix.Basic
+public import CslibFrontier.Crypto.Protocols.PIR.Symmetric.GIKM.Malicious
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Dispatch.TailSlabOps.PromoteStepRealize
 public import CslibFrontier.Crypto.Computational.NaorReingold
 public import CslibFrontier.Computability.Circuit.Boolean.ZModRank
@@ -12496,6 +12498,7 @@ public import CslibFrontier.Probability.Extractor.LeftoverHash
 public import CslibFrontier.Foundations.Combinatorics.Matroid.MatroidAtlas
 public import CslibFrontier.Logics.SecondOrder.WordMSO.OfRegular
 public import CslibFrontier.Probability.Uniform.Fiber
+public import CslibFrontier.Crypto.Protocols.PIR.Symmetric.GIKM
 public import CslibFrontier.Computability.Circuit.Boolean.FirstOrder.Ordered.Parity
 public import CslibFrontier.GameTheory.Strategic.Mixed
 public import CslibFrontier.Crypto.Primitives.Garbling.FreeXOR.Scheme
