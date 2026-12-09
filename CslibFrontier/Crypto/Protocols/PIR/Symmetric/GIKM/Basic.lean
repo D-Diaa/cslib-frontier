@@ -166,7 +166,7 @@ variable {ι S R Q A SRand : Type} (P : SPIRScheme ι S R Q A SRand)
   P.srLaw.map fun sr s => P.answer s x sr (q s)
 
 /-- The law of the answer of the single server `s` to the query `qs`. -/
-noncomputable def serverAnswerDist (s : S) (x : ι → Bool) (qs : Q) : PMF A :=
+@[expose] noncomputable def serverAnswerDist (s : S) (x : ι → Bool) (qs : Q) : PMF A :=
   P.srLaw.map fun sr => P.answer s x sr qs
 
 /-- The honest user's view: its state and queries together with all answers. -/
@@ -230,6 +230,10 @@ theorem map_answerDist_eval (x : ι → Bool) (q : S → Q) (s : S) :
     (P.answerDist x q).map (fun a => a s) = P.serverAnswerDist s x (q s) := by
   simp only [answerDist, serverAnswerDist, PMF.map_comp]
   rfl
+
+/-- Perfect correctness in terms of `SPIRScheme.run`. -/
+theorem isCorrect_iff_run : P.IsCorrect ↔ ∀ x i, P.run x i = PMF.pure (x i) :=
+  Iff.rfl
 
 /-- Correctness holds exactly when every possible query draw and every possible value of the
 shared randomness reconstruct the requested entry. -/
@@ -309,7 +313,7 @@ variable {ι S R Q A SRand : Type} (P : SPIRScheme ι S R Q A SRand)
 
 /-- The servers answer independently: on every database and query tuple, the joint law of the
 answers is the product of the single-server answer laws. -/
-def HasIndepAnswers [Fintype S] : Prop :=
+@[expose] def HasIndepAnswers [Fintype S] : Prop :=
   ∀ x q a, P.answerDist x q a = ∏ s, P.serverAnswerDist s x (q s) (a s)
 
 /-- The law of the joint query of the coalition `T`. -/
@@ -372,14 +376,15 @@ theorem not_exists_spir_of_hasIndepAnswers [Fintype S] [Nontrivial ι] (hind : P
     (hc.map_answerDist (fun _ => false) i₀ hrq) (by decide) heq
 
 /-- Independent local coins give independent answers: if the shared randomness is a tuple of
-independent local coins `sr s ∼ μ s` and server `s` reads only its own coin `sr s`, then the
-joint answer law is the product of the single-server answer laws. -/
-theorem hasIndepAnswers_of_pi [Fintype S] {L : Type} [Finite L]
-    (P : SPIRScheme ι S R Q A (S → L)) (μ : S → PMF L)
-    (hsr : P.srLaw = Probability.PMF.pi μ) (f : S → (ι → Bool) → L → Q → A)
+independent local coins `sr s ∼ μ s` (with possibly server-dependent coin types `L s`) and server
+`s` reads only its own coin `sr s`, then the joint answer law is the product of the single-server
+answer laws. -/
+theorem hasIndepAnswers_of_pi [Fintype S] {L : S → Type} [∀ s, Finite (L s)]
+    (P : SPIRScheme ι S R Q A (∀ s, L s)) (μ : ∀ s, PMF (L s))
+    (hsr : P.srLaw = Probability.PMF.pi μ) (f : ∀ s, (ι → Bool) → L s → Q → A)
     (hloc : ∀ s x sr q, P.answer s x sr q = f s x (sr s) q) : P.HasIndepAnswers := by
   classical
-  have := Fintype.ofFinite L
+  have : ∀ s, Fintype (L s) := fun s => Fintype.ofFinite (L s)
   intro x q a
   have hmarg : ∀ s, P.serverAnswerDist s x (q s) = (μ s).map fun l => f s x l (q s) := by
     intro s
@@ -404,9 +409,9 @@ theorem hasIndepAnswers_of_eq_pure [Fintype S] (sr₀ : SRand) (hsr : P.srLaw = 
 (after [GertnerIshaiKushilevitzMalkin2000]): if the servers hold only independent local coins
 `sr s ∼ μ s` (and server `s` reads only `sr s`), then no SPIR scheme for a nontrivial database
 index type is correct, user private and honest-data private. -/
-theorem not_exists_spir_of_indep_serverRand [Fintype S] [Nontrivial ι] {L : Type} [Finite L]
-    (P : SPIRScheme ι S R Q A (S → L)) (μ : S → PMF L)
-    (hsr : P.srLaw = Probability.PMF.pi μ) (f : S → (ι → Bool) → L → Q → A)
+theorem not_exists_spir_of_indep_serverRand [Fintype S] [Nontrivial ι] {L : S → Type}
+    [∀ s, Finite (L s)] (P : SPIRScheme ι S R Q A (∀ s, L s)) (μ : ∀ s, PMF (L s))
+    (hsr : P.srLaw = Probability.PMF.pi μ) (f : ∀ s, (ι → Bool) → L s → Q → A)
     (hloc : ∀ s x sr q, P.answer s x sr q = f s x (sr s) q) :
     ¬ (P.IsCorrect ∧ P.IsUserPrivate ∧ P.IsHonestDataPrivate) :=
   P.not_exists_spir_of_hasIndepAnswers (hasIndepAnswers_of_pi P μ hsr f hloc)
@@ -494,7 +499,7 @@ noncomputable def fixSumDist (s₀ : S) (c : G) : PMF (S → G) :=
   (Probability.PMF.uniformOfFintype (S → G)).map (fixSum s₀ c)
 
 /-- The shared zero-sum mask: uniform on the tuples summing to `0`. -/
-noncomputable def zeroSumMaskDist (s₀ : S) : PMF (S → G) :=
+noncomputable abbrev zeroSumMaskDist (s₀ : S) : PMF (S → G) :=
   fixSumDist s₀ 0
 
 /-- Every possible tuple of `fixSumDist s₀ c` sums to `c`. -/
@@ -612,26 +617,6 @@ theorem answerDist_linearPIRToSPIR (x : ι → Bool) (q : S → Q) :
   funext m s
   simp
 
-/-- Every possible answer tuple of the compiled scheme has the weighted sum of the honest
-answers. -/
-theorem sum_weight_eq_of_mem_support_answerDist {x : ι → Bool} {q : S → Q} {a : S → G}
-    (ha : a ∈ ((linearPIRToSPIR P L s₀).answerDist x q).support) :
-    ∑ s, L.weight s (a s) = ∑ s, L.weight s (P.answer s x (q s)) := by
-  rw [answerDist_linearPIRToSPIR] at ha
-  supp_cases ha with ⟨u, hu, rfl⟩
-  simpa using sum_eq_of_mem_support_fixSumDist hu
-
-/-- Answer laws with different weighted sums are different. -/
-theorem answerDist_linearPIRToSPIR_ne {x₀ x₁ : ι → Bool} {q : S → Q}
-    (h : ∑ s, L.weight s (P.answer s x₀ (q s)) ≠ ∑ s, L.weight s (P.answer s x₁ (q s))) :
-    (linearPIRToSPIR P L s₀).answerDist x₀ q ≠ (linearPIRToSPIR P L s₀).answerDist x₁ q := by
-  intro he
-  obtain ⟨a, ha⟩ := ((linearPIRToSPIR P L s₀).answerDist x₀ q).support_nonempty
-  have ha' := ha
-  rw [he] at ha'
-  exact h ((sum_weight_eq_of_mem_support_answerDist L s₀ ha).symm.trans
-    (sum_weight_eq_of_mem_support_answerDist L s₀ ha'))
-
 /-- **The zero-sum masking compiler gives honest-data privacy**: on an honest query for `i`, the
 answers are uniform on the tuples whose weighted sum is `value (x i)`. -/
 theorem isHonestDataPrivate_linearPIRToSPIR : (linearPIRToSPIR P L s₀).IsHonestDataPrivate := by
@@ -698,13 +683,20 @@ theorem not_isMaliciousDataPrivate_twoServerZeroSum [Nontrivial ι] :
   have hne' : ∀ k, (k = i₀ ∨ k = i₁) →
       (twoServerSPIR ι).answerDist (fun _ => false) (twoServerParityQuery i₀ i₁) ≠
         (twoServerSPIR ι).answerDist (Pi.single k true) (twoServerParityQuery i₀ i₁) := by
-    rintro k hk
-    refine answerDist_linearPIRToSPIR_ne _ _ ?_
-    rw [hval, hval]
+    rintro k hk he
+    obtain ⟨a, ha⟩ := ((twoServerSPIR ι).answerDist (fun _ => false)
+      (twoServerParityQuery i₀ i₁)).support_nonempty
+    have hsum : ∀ x, a ∈ ((twoServerSPIR ι).answerDist x (twoServerParityQuery i₀ i₁)).support →
+        ∑ s, a s = x i₀ + x i₁ := by
+      intro x hx
+      rw [twoServerSPIR, answerDist_linearPIRToSPIR] at hx
+      supp_cases hx with ⟨u, hu, rfl⟩
+      simpa [twoServerLinearRecon] using (sum_eq_of_mem_support_fixSumDist hu).trans (hval x)
+    have hsame := (hsum _ ha).symm.trans (hsum _ (he ▸ ha))
     have h0 : (0 : Bool) = false := rfl
     rcases hk with rfl | rfl
-    · simp [Pi.single_eq_of_ne hne.symm, h0]
-    · simp [Pi.single_eq_of_ne hne, h0]
+    · simp [Pi.single_eq_of_ne hne.symm, h0] at hsame
+    · simp [Pi.single_eq_of_ne hne, h0] at hsame
   rcases hm (twoServerParityQuery i₀ i₁) with ⟨j, hj⟩ | hc
   · by_cases hj₀ : j = i₀
     · subst hj₀

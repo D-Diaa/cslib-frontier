@@ -50,8 +50,7 @@ that an honest user could have sent. This module formalizes that compiler on top
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.truthTableMsg`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.truthTableCDS`.
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.HonestQuery`,
-  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.pirCDSCompiler`,
-  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.maskedAnswerDist`.
+  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.pirCDSCompiler`.
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.maliciousTwoServerSPIR`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.maliciousShamirSPIR`.
 
@@ -162,6 +161,17 @@ noncomputable def truthTableCDS (pred : (S → X) → Prop) [DecidablePred pred]
       · simp [Pi.single_eq_of_ne hjs]
     · simp [truthTableMsg, ha]
 
+/-- The message function of `truthTableCDS` is `truthTableMsg`. -/
+theorem msg_truthTableCDS (pred : (S → X) → Prop) [DecidablePred pred] (s₀ : S) :
+    (truthTableCDS (G := G) pred s₀).msg = truthTableMsg pred s₀ := by
+  rfl
+
+/-- The decoder of `truthTableCDS` sums all parties' entries at `x`. -/
+theorem decode_truthTableCDS (pred : (S → X) → Prop) [DecidablePred pred] (s₀ : S)
+    (x : S → X) (m : S → (S → X) → G) :
+    (truthTableCDS (G := G) pred s₀).decode x m = ∑ s, m s x := by
+  rfl
+
 end TruthTable
 
 /-! ### 3. From linear PIR and CDS to malicious-user SPIR -/
@@ -172,7 +182,7 @@ variable {ι S R Q G CRand Msg : Type} [Fintype S] [DecidableEq S] [AddCommGroup
 
 /-- A query tuple is *honest* for the PIR scheme `P` when an honest user can send it, for some
 index and some retained state. -/
-def HonestQuery (P : PIR.Scheme ι S R Q G) (q : S → Q) : Prop :=
+@[expose] def HonestQuery (P : PIR.Scheme ι S R Q G) (q : S → Q) : Prop :=
   ∃ i r, (r, q) ∈ (ProbComp.eval (P.query i)).support
 
 variable (P : PIR.Scheme ι S R Q G) (L : LinearRecon P)
@@ -199,7 +209,7 @@ theorem queryDist_pirCDSCompiler (i : ι) :
 
 /-- The answer law of the compiled scheme on the query tuple `q` when the weighted sum of the
 honest answers is `σ`: uniform masked answers, with the CDS disclosing `∑ u - σ`. -/
-noncomputable def maskedAnswerDist (q : S → Q) (σ : G) : PMF (S → G × Msg) :=
+private noncomputable def maskedAnswerDist (q : S → Q) (σ : G) : PMF (S → G × Msg) :=
   (Probability.PMF.uniformOfFintype (S → G)).bind fun u =>
     cds.srLaw.map fun c s => ((L.weight s).symm (u s), cds.msg s (q s) (∑ j, u j - σ) c)
 
@@ -232,7 +242,7 @@ theorem isTPrivate_pirCDSCompiler {t : ℕ} (hP : P.IsTPrivate t) :
 
 /-- The answer law of the compiled scheme depends on the database only through the weighted sum
 of the honest PIR answers. -/
-theorem answerDist_pirCDSCompiler (x : ι → Bool) (q : S → Q) :
+private theorem answerDist_pirCDSCompiler (x : ι → Bool) (q : S → Q) :
     (pirCDSCompiler P L cds).answerDist x q =
       maskedAnswerDist P L cds q (∑ s, L.weight s (P.answer s x (q s))) := by
   simp only [SPIRScheme.answerDist, pirCDSCompiler, maskedAnswerDist, PMF.map_bind, PMF.map_comp]
@@ -240,21 +250,6 @@ theorem answerDist_pirCDSCompiler (x : ι → Bool) (q : S → Q) :
   congr 1
   funext c s
   simp [Finset.sum_sub_distrib]
-
-/-- On a dishonest query tuple, the CDS hides the total mask, so the answer law does not depend on
-the weighted sum of the answers. -/
-theorem maskedAnswerDist_eq_of_not_honestQuery {q : S → Q} (hq : ¬ HonestQuery P q) (σ₀ σ₁ : G) :
-    maskedAnswerDist P L cds q σ₀ = maskedAnswerDist P L cds q σ₁ := by
-  unfold maskedAnswerDist
-  congr 1
-  funext u
-  have key : ∀ σ, cds.srLaw.map (fun c s => ((L.weight s).symm (u s),
-      cds.msg s (q s) (∑ j, u j - σ) c)) =
-      (cds.srLaw.map fun c j => cds.msg j (q j) (∑ j, u j - σ) c).map
-        (fun ms s => ((L.weight s).symm (u s), ms s)) := fun σ => by
-    rw [PMF.map_comp]
-    rfl
-  rw [key, key, cds.secure q hq]
 
 /-- **The PIR + CDS compiler is data private against malicious users**
 (after [GertnerIshaiKushilevitzMalkin2000]). On an honest query tuple for `i` the answers depend
@@ -269,7 +264,16 @@ theorem isMaliciousDataPrivate_pirCDSCompiler :
       L.sum_answer_eq x₁ i r q hrq, hx]
   · refine Or.inr fun x₀ x₁ => ?_
     rw [answerDist_pirCDSCompiler, answerDist_pirCDSCompiler]
-    exact maskedAnswerDist_eq_of_not_honestQuery L cds hq _ _
+    unfold maskedAnswerDist
+    congr 1
+    funext u
+    have key : ∀ σ, cds.srLaw.map (fun c s => ((L.weight s).symm (u s),
+        cds.msg s (q s) (∑ j, u j - σ) c)) =
+        (cds.srLaw.map fun c j => cds.msg j (q j) (∑ j, u j - σ) c).map
+          (fun ms s => ((L.weight s).symm (u s), ms s)) := fun σ => by
+      rw [PMF.map_comp]
+      rfl
+    rw [key, key, cds.secure q hq]
 
 /-- The PIR + CDS compiler is data private against honest users (directly from `LinearRecon`,
 without requiring `P.IsCorrect`). -/

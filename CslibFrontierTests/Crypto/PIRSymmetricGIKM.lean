@@ -63,6 +63,13 @@ example :
     ∑ s : Fin 2, truthTableMsg bitEqPred 0 s (x s) (1 : ZMod 2) c x = 1 := by
   decide
 
+/-- The public `truthTableCDS` interface connects directly to `truthTableMsg` and summation. -/
+example (x : Fin 2 → Bool) (c : (Fin 2 → Bool) → Fin 2 → ZMod 2) (σ : ZMod 2) :
+    (truthTableCDS (G := ZMod 2) bitEqPred 0).decode x
+        (fun s => (truthTableCDS (G := ZMod 2) bitEqPred 0).msg s (x s) σ c) =
+      ∑ s : Fin 2, truthTableMsg bitEqPred 0 s (x s) σ c x := by
+  rw [decode_truthTableCDS, msg_truthTableCDS]
+
 /-- Non-vacuity of `bitEqCDS`: `CDSScheme` is inhabited by a concrete two-party equality CDS. -/
 example : Nonempty (CDSScheme (Fin 2) Bool (Fin 1 → ZMod 2) (Fin 1 → ZMod 2) (Fin 1 → ZMod 2)
     bitEqPred) :=
