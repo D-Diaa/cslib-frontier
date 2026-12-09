@@ -9,10 +9,12 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.MPC.Advantage
+public import CslibFrontier.Crypto.Protocols.MPC.BatchOT.Sequential
 public import CslibFrontier.Crypto.Protocols.MPC.RabinOT
 public import Mathlib.Algebra.Ring.BooleanRing
 
 import CslibFrontier.Crypto.Game.CloseTo.UntilBad
+import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Probability.Concentration
 import CslibFrontier.Probability.PMF.Event
@@ -31,14 +33,13 @@ statistical semi-honest security against every static coalition `I : Finset (Fin
 (computationally unbounded) distinguisher, using unrestricted `ProbComp` simulators (no `IsPPTOn`
 witness):
 
-1. **Sequential Rabin transfers** (`rabinSeqSchedule`, `seqRabinSteps`, `seqRabinReceived`):
-   `n` sequential Rabin transfers whose erasure coins are independent and uniform.
+1. **Sequential Rabin transfers:** `3 * k` sequential Rabin transfers whose erasure coins are
+   independent and uniform (private helpers matching the pattern of `BatchOT.Sequential`).
 2. **Protocol** (`crepeauOTProtocol`): the sender `(m₀, m₁)` feeds `3 * k` uniform bits `xs` to
    the Rabin transfers; the receiver with choice bit `c` and uniform permutation `π` picks
-   `(I₀, I₁)` (`crepeauSelectSubsets`) so that on the good event (`CrepeauGood`: at least `k`
-   received and at least `k` erased transfers), `I_c` has `k` received indices and `I_{!c}` has
-   `k` erased ones; the sender replies `z_b = m_b ⊕ ⨁_{j ∈ I_b} xs j` and the receiver unmasks
-   `z_c`.
+   `(I₀, I₁)` so that on the good event (at least `k` received and at least `k` erased transfers),
+   `I_c` has `k` received indices and `I_{!c}` has `k` erased ones; the sender replies
+   `z_b = m_b ⊕ ⨁_{j ∈ I_b} xs j` (`crepeauMask`) and the receiver unmasks `z_c`.
 3. **Security** (`semiHonestAdvantage_crepeauOT_le`, `crepeauOT_receiverPrivacy_exact`,
    `crepeauOT_output_error_le`): statistical semi-honest advantage at most `2 * exp (-k / 6)` for
    all `k : ℕ` (trivial at `k = 0` since advantage `≤ 1 ≤ 2`; via Hoeffding [Hoeffding1963] and
@@ -50,16 +51,12 @@ The reverse direction (`otWorld` to `rabinOTFunctionality`) is in
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.MPC.rabinSeqSchedule`, `Cslib.Crypto.Protocols.MPC.seqRabinSteps`,
-  `Cslib.Crypto.Protocols.MPC.seqRabinReceived`
-* `Cslib.Crypto.Protocols.MPC.CrepeauCoins`, `Cslib.Crypto.Protocols.MPC.CrepeauGood`,
-  `Cslib.Crypto.Protocols.MPC.crepeauSelectSubsets`, `Cslib.Crypto.Protocols.MPC.crepeauMask`,
+* `Cslib.Crypto.Protocols.MPC.CrepeauCoins`, `Cslib.Crypto.Protocols.MPC.crepeauMask`,
   `Cslib.Crypto.Protocols.MPC.crepeauOTSchedule`, `Cslib.Crypto.Protocols.MPC.crepeauOTProtocol`,
   `Cslib.Crypto.Protocols.MPC.crepeauOTSim`
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.evalWith_crepeauOTProtocol`
 * `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_crepeauOT_le`
 * `Cslib.Crypto.Protocols.MPC.crepeauOT_receiverPrivacy_exact`
 * `Cslib.Crypto.Protocols.MPC.crepeauOT_output_error_le`
@@ -82,13 +79,13 @@ open Cslib Cslib.Probability
 
 /-- The schedule of `n` sequential Rabin oblivious transfers, with the sender in slot `0` and the
 receiver in slot `1` of every transfer. -/
-@[expose, reducible] def rabinSeqSchedule (n : ℕ) : Schedule 2 rabinOTSpec :=
+private abbrev rabinSeqSchedule (n : ℕ) : Schedule 2 rabinOTSpec :=
   List.replicate n (.oracle () (Function.Embedding.refl (Fin 2)))
 
 /-- `n` sequential Rabin transfers from the states `State`: in round `j` party `s` submits
 `query j s` of its initial state, and at the end party `s` outputs `output s` of its initial state
 and of its `n` answers, in the order of the rounds. -/
-@[expose] def seqRabinSteps {Out : Fin 2 → Type} : (n : ℕ) → {State : Fin 2 → Type} →
+private def seqRabinSteps {Out : Fin 2 → Type} : (n : ℕ) → {State : Fin 2 → Type} →
     (Fin n → (s : Fin 2) → State s → rabinOTSpec.Query () s) →
     ((s : Fin 2) → State s → (Fin n → rabinOTSpec.Answer () s) → Out s) →
     Steps State Out (rabinSeqSchedule n)
@@ -101,7 +98,7 @@ and of its `n` answers, in the order of the rounds. -/
 
 /-- The transcript that party `i` receives along `rabinSeqSchedule n` when its answer in round
 `j` is `ans j`. -/
-@[expose] def seqRabinReceived : (n : ℕ) → (i : Fin 2) → (Fin n → rabinOTSpec.Answer () i) →
+private def seqRabinReceived : (n : ℕ) → (i : Fin 2) → (Fin n → rabinOTSpec.Answer () i) →
     (rabinSeqSchedule n).Received i
   | 0, _, _ => ()
   | n + 1, i, ans =>
@@ -149,11 +146,6 @@ private theorem outputAt_seqRabinSteps {Out : Fin 2 → Type} (n : ℕ) {State :
     rw [seqRabinSteps, seqRabinReceived, Steps.outputAt, ih]
     exact congrArg (output i st) (Fin.cons_self_tail ans)
 
-private theorem oracleRounds_rabinSeqSchedule (n : ℕ) : (rabinSeqSchedule n).oracleRounds = n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => exact congrArg (· + 1) ih
-
 /-! ### Protocol definition -/
 
 /-- Private randomness of `crepeauOTProtocol k`: the sender (party `0`) draws `3 * k` uniform bits
@@ -162,40 +154,40 @@ abbrev CrepeauCoins (k : ℕ) : Fin 2 → Type :=
   Fin.cases (Fin (3 * k) → Bool) (fun _ => Equiv.Perm (Fin (3 * k)))
 
 /-- Package the sender's bits `xs` and the receiver's permutation `π` into a coin tuple. -/
-@[expose] def crepeauCoins {k : ℕ} (xs : Fin (3 * k) → Bool) (π : Equiv.Perm (Fin (3 * k)))
+private def crepeauCoins {k : ℕ} (xs : Fin (3 * k) → Bool) (π : Equiv.Perm (Fin (3 * k)))
     (i : Fin 2) : CrepeauCoins k i :=
   Fin.cases (motive := CrepeauCoins k) xs (fun _ => π) i
 
 /-- Independent local coin samplers of `crepeauOTProtocol k`. -/
-@[expose] noncomputable def crepeauSampleCoins (k : ℕ) (i : Fin 2) : ProbComp (CrepeauCoins k i) :=
+private noncomputable def crepeauSampleCoins (k : ℕ) (i : Fin 2) : ProbComp (CrepeauCoins k i) :=
   Fin.cases (motive := fun i => ProbComp (CrepeauCoins k i))
     (ProbComp.uniform (Fin (3 * k) → Bool))
     (fun _ => ProbComp.uniform (Equiv.Perm (Fin (3 * k)))) i
 
 /-- The first `k` elements of `s` in the natural order of `Fin n`. -/
-@[expose] def crepeauFirst {n : ℕ} (k : ℕ) (s : Finset (Fin n)) : Finset (Fin n) :=
+private def crepeauFirst {n : ℕ} (k : ℕ) (s : Finset (Fin n)) : Finset (Fin n) :=
   s.filter fun j => (s.filter (· < j)).card < k
 
 /-- The set of received (non-erased) transfer indices for the erasure pattern `u`. -/
-@[expose] def crepeauReceivedSet {n : ℕ} (u : Fin n → Bool) : Finset (Fin n) :=
+private def crepeauReceivedSet {n : ℕ} (u : Fin n → Bool) : Finset (Fin n) :=
   Finset.univ.filter fun j => u j = true
 
 /-- The set of erased transfer indices for the erasure pattern `u`. -/
-@[expose] def crepeauErasedSet {n : ℕ} (u : Fin n → Bool) : Finset (Fin n) :=
+private def crepeauErasedSet {n : ℕ} (u : Fin n → Bool) : Finset (Fin n) :=
   Finset.univ.filter fun j => u j = false
 
 /-- The good event of `crepeauOTProtocol k`: at least `k` received and at least `k` erased
 transfers among the `3 * k` Rabin calls. -/
-@[expose] def CrepeauGood (k : ℕ) (u : Fin (3 * k) → Bool) : Prop :=
+private def CrepeauGood (k : ℕ) (u : Fin (3 * k) → Bool) : Prop :=
   k ≤ (crepeauReceivedSet u).card ∧ k ≤ (crepeauErasedSet u).card
 
-instance (k : ℕ) (u : Fin (3 * k) → Bool) : Decidable (CrepeauGood k u) :=
+private instance (k : ℕ) (u : Fin (3 * k) → Bool) : Decidable (CrepeauGood k u) :=
   inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The receiver's pair `(A, B)` of index subsets before ordering by choice bit: on `CrepeauGood`,
 the first `k` received and first `k` erased indices in the order of `π`; otherwise the fallback
 blocks `{π j | j < k}` and `{π j | k ≤ j < 2 * k}`. -/
-@[expose] def crepeauPair (k : ℕ) (u : Fin (3 * k) → Bool) (π : Equiv.Perm (Fin (3 * k))) :
+private def crepeauPair (k : ℕ) (u : Fin (3 * k) → Bool) (π : Equiv.Perm (Fin (3 * k))) :
     Finset (Fin (3 * k)) × Finset (Fin (3 * k)) :=
   if CrepeauGood k u then
     ((crepeauFirst k (crepeauReceivedSet (u ∘ π))).map π.toEmbedding,
@@ -206,7 +198,7 @@ blocks `{π j | j < k}` and `{π j | k ≤ j < 2 * k}`. -/
 
 /-- Receiver subset selection: `(A, B)` if `c = false` and `(B, A)` if `c = true`, where
 `(A, B) = crepeauPair k u π`. -/
-@[expose] def crepeauSelectSubsets (k : ℕ) (c : Bool) (u : Fin (3 * k) → Bool)
+private def crepeauSelectSubsets (k : ℕ) (c : Bool) (u : Fin (3 * k) → Bool)
     (π : Equiv.Perm (Fin (3 * k))) : Finset (Fin (3 * k)) × Finset (Fin (3 * k)) :=
   if c then ((crepeauPair k u π).2, (crepeauPair k u π).1) else crepeauPair k u π
 
@@ -217,34 +209,30 @@ blocks `{π j | j < k}` and `{π j | k ≤ j < 2 * k}`. -/
   (m.1 + ∑ j ∈ I.1, xs j, m.2 + ∑ j ∈ I.2, xs j)
 
 /-- The receiver's output: unmask `z_c` with the received bits on `I_c` (erasures as `false`). -/
-@[expose] def crepeauReceiverOutput (k : ℕ) (c : Bool) (π : Equiv.Perm (Fin (3 * k)))
+private def crepeauReceiverOutput (k : ℕ) (c : Bool) (π : Equiv.Perm (Fin (3 * k)))
     (ans : Fin (3 * k) → Option Bool) (z : Bool × Bool) : Bool :=
   let I := crepeauSelectSubsets k c (fun j => (ans j).isSome) π
   (if c then z.2 else z.1) + ∑ j ∈ (if c then I.2 else I.1), (ans j).getD false
 
-/-- The two message rounds after the Rabin transfers: `(I₀, I₁)` from receiver to sender, then
-`(z₀, z₁)` from sender to receiver. -/
-@[expose, reducible] def crepeauMsgSchedule (k : ℕ) : Schedule 2 rabinOTSpec :=
-  [.message 1 0 (Finset (Fin (3 * k)) × Finset (Fin (3 * k))), .message 0 1 (Bool × Bool)]
-
 /-- The schedule of `crepeauOTProtocol k`: `3 * k` sequential Rabin transfers followed by
-`crepeauMsgSchedule k`. -/
+`(I₀, I₁)` from receiver to sender and `(z₀, z₁)` from sender to receiver. -/
 @[expose, reducible] def crepeauOTSchedule (k : ℕ) : Schedule 2 rabinOTSpec :=
-  rabinSeqSchedule (3 * k) ++ crepeauMsgSchedule k
+  List.replicate (3 * k) (.oracle () (Function.Embedding.refl (Fin 2))) ++
+    [.message 1 0 (Finset (Fin (3 * k)) × Finset (Fin (3 * k))), .message 0 1 (Bool × Bool)]
 
 /-- Party state after the `3 * k` Rabin transfers: input, coins, and `3 * k` answers. -/
-abbrev CrepeauMid (k : ℕ) (s : Fin 2) : Type :=
+private abbrev CrepeauMid (k : ℕ) (s : Fin 2) : Type :=
   ((otSpec Bool).Query () s × CrepeauCoins k s) × (Fin (3 * k) → rabinOTSpec.Answer () s)
 
 /-- Query of party `s` in Rabin transfer `j`: the sender submits `xs j`; receiver submits `()`. -/
-@[expose] def crepeauQuery {k : ℕ} (j : Fin (3 * k)) (s : Fin 2) :
+private def crepeauQuery {k : ℕ} (j : Fin (3 * k)) (s : Fin 2) :
     (otSpec Bool).Query () s × CrepeauCoins k s → rabinOTSpec.Query () s :=
   Fin.cases (motive := fun s => (otSpec Bool).Query () s × CrepeauCoins k s →
       rabinOTSpec.Query () s)
     (fun (_, xs) => xs j) (fun _ _ => ()) s
 
 /-- Final output extraction of `crepeauOTProtocol k`. -/
-@[expose] def crepeauOutput (k : ℕ) (s : Fin 2) :
+private def crepeauOutput (k : ℕ) (s : Fin 2) :
     ((CrepeauMid k s ×
       (Round.message (spec := rabinOTSpec) 1 0
         (Finset (Fin (3 * k)) × Finset (Fin (3 * k)))).Received s) ×
@@ -260,8 +248,9 @@ abbrev CrepeauMid (k : ℕ) (s : Fin 2) : Type :=
       crepeauReceiverOutput k c π ans (z (by rw [Subsingleton.elim j 0]; rfl))) s
 
 /-- The two message rounds of `crepeauOTProtocol k` after the Rabin transfers. -/
-@[expose] def crepeauTail (k : ℕ) :
-    Steps (CrepeauMid k) ((otSpec Bool).Answer ()) (crepeauMsgSchedule k) :=
+private def crepeauTail (k : ℕ) :
+    Steps (spec := rabinOTSpec) (CrepeauMid k) ((otSpec Bool).Answer ())
+      [.message 1 0 (Finset (Fin (3 * k)) × Finset (Fin (3 * k))), .message 0 1 (Bool × Bool)] :=
   Steps.message (sender := 1) (receiver := 0)
     (fun ((c, π), ans) => crepeauSelectSubsets k c (fun j => (ans j).isSome) π)
     (Steps.message (sender := 0) (receiver := 1)
@@ -271,7 +260,7 @@ abbrev CrepeauMid (k : ℕ) (s : Fin 2) : Type :=
 /-- Reduction realizing 1-out-of-2 bit oblivious transfer from `3 * k` sequential Rabin oblivious
 transfers of uniform sender bits, one receiver message `(I₀, I₁)`, and one sender message
 `(z₀, z₁)`. -/
-@[expose] noncomputable def crepeauOTProtocol (k : ℕ) :
+noncomputable def crepeauOTProtocol (k : ℕ) :
     Protocol 2 rabinOTSpec (crepeauOTSchedule k) ((otSpec Bool).Query ()) (CrepeauCoins k)
       ((otSpec Bool).Answer ()) where
   sampleCoins := crepeauSampleCoins k
@@ -281,39 +270,39 @@ transfers of uniform sender bits, one receiver message `(I₀, I₁)`, and one s
 
 /-- Joint randomness of `crepeauOTProtocol k`: sender bits `xs`, receiver permutation `π`, and
 the `3 * k` Rabin erasure coins `u`. -/
-abbrev CrepeauOmega (k : ℕ) : Type :=
+private abbrev CrepeauOmega (k : ℕ) : Type :=
   (Fin (3 * k) → Bool) × Equiv.Perm (Fin (3 * k)) × (Fin (3 * k) → Bool)
 
 /-- The answer of Rabin transfer `j` to party `i` on inputs `x` and randomness `(xs, π, u)`. -/
-@[expose] def crepeauRealAns (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
+private def crepeauRealAns (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
     CrepeauOmega k → (i : Fin 2) → Fin (3 * k) → rabinOTSpec.Answer () i
   | (xs, π, u), i, j =>
     rabinOTAnswer (fun s => crepeauQuery j s (x s, crepeauCoins xs π s)) (u j) i
 
 /-- The receiver's subsets `(I₀, I₁)` on inputs `x` and randomness `(xs, π, u)`. -/
-@[expose] def crepeauSets (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
+private def crepeauSets (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
     CrepeauOmega k → Finset (Fin (3 * k)) × Finset (Fin (3 * k))
   | (_, π, u) => crepeauSelectSubsets k (x 1) u π
 
 /-- The sender's masked messages `(z₀, z₁)` on inputs `x` and randomness `ω`. -/
-@[expose] def crepeauZ (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
+private def crepeauZ (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
     CrepeauOmega k → Bool × Bool
   | ω@(xs, _, _) => crepeauMask (x 0) xs (crepeauSets k x ω)
 
 /-- The transcript received by party `i` on inputs `x` and randomness `ω`. -/
-@[expose] def crepeauReceived (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i)
+private def crepeauReceived (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i)
     (ω : CrepeauOmega k) (i : Fin 2) : (crepeauOTSchedule k).Received i :=
   Schedule.Received.append (seqRabinReceived (3 * k) i (crepeauRealAns k x ω i))
     (Round.deliverMessage (crepeauSets k x ω) i, Round.deliverMessage (crepeauZ k x ω) i, ())
 
 /-- The view of party `i` on inputs `x` and randomness `ω`. -/
-@[expose] def crepeauView (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
+private def crepeauView (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
     CrepeauOmega k → (i : Fin 2) →
       PartyView ((otSpec Bool).Query ()) (CrepeauCoins k) (crepeauOTSchedule k) i
   | ω@(xs, π, _), i => ⟨x i, crepeauCoins xs π i, crepeauReceived k x ω i⟩
 
 /-- The outputs of both parties on inputs `x` and randomness `ω`. -/
-@[expose] def crepeauOutputs (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
+private def crepeauOutputs (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
     CrepeauOmega k → (i : Fin 2) → (otSpec Bool).Answer () i
   | ω@(_, π, _), i =>
     Fin.cases (motive := fun i => (otSpec Bool).Answer () i) ()
@@ -330,31 +319,20 @@ private theorem eval_pi_crepeauSampleCoins (k : ℕ) :
     ProbComp.eval (OracleComp.pi (crepeauSampleCoins k)) =
       (PMF.uniformOfFintype (Fin (3 * k) → Bool)).bind fun xs =>
         (PMF.uniformOfFintype (Equiv.Perm (Fin (3 * k)))).map (crepeauCoins xs) := by
-  have : ∀ i : Fin 2, Fintype (CrepeauCoins k i) := fun i =>
-    Fin.cases (inferInstanceAs (Fintype (Fin (3 * k) → Bool)))
-      (fun _ => inferInstanceAs (Fintype (Equiv.Perm (Fin (3 * k))))) i
-  ext c
-  have hc : c = crepeauCoins (c 0) (c 1) := by
-    funext i
-    fin_cases i <;> rfl
-  rw [ProbComp.eval_pi, PMF.pi_apply, Fin.prod_univ_two, PMF.bind_apply,
-    tsum_eq_single (show Fin (3 * k) → Bool from c 0)]
-  · rw [PMF.map_apply, tsum_eq_single (show Equiv.Perm (Fin (3 * k)) from c 1)]
-    · split_ifs with h
-      · change ProbComp.eval (ProbComp.uniform (Fin (3 * k) → Bool)) (c 0) *
-          ProbComp.eval (ProbComp.uniform (Equiv.Perm (Fin (3 * k)))) (c 1) = _
-        rw [ProbComp.eval_uniform, ProbComp.eval_uniform]
-      · exact absurd hc h
-    · intro π hπ
-      split_ifs with h
-      · exact absurd (by rw [h]; rfl) hπ
-      · rfl
-  · intro xs hxs
-    rw [PMF.map_apply, tsum_eq_zero_iff.mpr, mul_zero]
-    intro π
-    split_ifs with h
-    · exact absurd (by rw [h]; rfl) hxs
-    · rfl
+  rw [OracleComp.pi_succ, ProbComp.eval_bind]
+  refine congr (congrArg PMF.bind (ProbComp.eval_uniform (Fin (3 * k) → Bool)))
+    (funext fun xs => ?_)
+  have h1 : ProbComp.eval (OracleComp.pi fun i : Fin 1 => crepeauSampleCoins k i.succ) =
+      (PMF.uniformOfFintype (Equiv.Perm (Fin (3 * k)))).map
+        (fun π : Equiv.Perm (Fin (3 * k)) =>
+          Fin.cons (α := fun j : Fin 1 => CrepeauCoins k j.succ) π fun i => i.elim0) := by
+    rw [OracleComp.pi_succ, ProbComp.eval_bind, OracleComp.pi_zero, PMF.map]
+    refine congr (congrArg PMF.bind (ProbComp.eval_uniform (Equiv.Perm (Fin (3 * k)))))
+      (funext fun π => ?_)
+    simp only [pmf_norm, Function.comp_def]
+  rw [ProbComp.eval_map, h1, PMF.map_comp]
+  exact congrArg (fun f => PMF.map f _) (funext fun π =>
+    funext (β := CrepeauCoins k) fun i => by fin_cases i <;> rfl)
 
 private theorem evalWith_crepeauOTProtocol_steps (k : ℕ)
     (x : (i : Fin 2) → (otSpec Bool).Query () i)
@@ -375,7 +353,7 @@ private theorem evalWith_crepeauOTProtocol_steps (k : ℕ)
 /-- Exact execution of `crepeauOTProtocol k` in `rabinOTWorld`: views and outputs are the
 deterministic functions `crepeauView` and `crepeauOutputs` of the uniform joint randomness
 `ω = (xs, π, u)`. -/
-theorem evalWith_crepeauOTProtocol (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
+private theorem evalWith_crepeauOTProtocol (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Query () i) :
     (crepeauOTProtocol k).evalWith rabinOTWorld x =
       (PMF.uniformOfFintype (CrepeauOmega k)).map fun ω =>
         (crepeauView k x ω, crepeauOutputs k x ω) := by
@@ -392,7 +370,7 @@ theorem evalWith_crepeauOTProtocol (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).
 /-! ### Simulators -/
 
 /-- Replayed input tuple built solely from coalition inputs `xI` and ideal outputs `yI`. -/
-@[expose] def crepeauSimInput (I : Finset (Fin 2)) (xI : (i : I) → (otSpec Bool).Query () i)
+private def crepeauSimInput (I : Finset (Fin 2)) (xI : (i : I) → (otSpec Bool).Query () i)
     (yI : (i : I) → (otSpec Bool).Answer () i) : (i : Fin 2) → (otSpec Bool).Query () i :=
   Fin.cases (motive := fun i => (otSpec Bool).Query () i)
     (if h0 : (0 : Fin 2) ∈ I then xI ⟨0, h0⟩
@@ -404,7 +382,7 @@ theorem evalWith_crepeauOTProtocol (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).
 
 /-- Semi-honest coalition simulator for `crepeauOTProtocol k`: samples uniform `ω : CrepeauOmega k`
 and returns the coalition's views of an honest execution on `crepeauSimInput I xI yI`. -/
-@[expose] noncomputable def crepeauOTSim (k : ℕ) (I : Finset (Fin 2)) :
+noncomputable def crepeauOTSim (k : ℕ) (I : Finset (Fin 2)) :
     CoalitionSimulator (crepeauOTSchedule k) ((otSpec Bool).Query ()) (CrepeauCoins k)
       ((otSpec Bool).Answer ()) I :=
   fun xI yI => do
@@ -806,49 +784,16 @@ private theorem eval_idealJoint_crepeauOTSim (k : ℕ) (I : Finset (Fin 2))
     PMF.pure_map]
   rfl
 
-private theorem fin2_subset_cases (J : Finset (Fin 2)) :
-    J = ∅ ∨ J = {0} ∨ J = {1} ∨ J = Finset.univ := by
-  by_cases h0 : (0 : Fin 2) ∈ J <;> by_cases h1 : (1 : Fin 2) ∈ J
-  · right; right; right; ext i; fin_cases i <;> simp [h0, h1]
-  · right; left; ext i; fin_cases i <;> simp [h0, h1]
-  · right; right; left; ext i; fin_cases i <;> simp [h0, h1]
-  · left; ext i; fin_cases i <;> simp [h0, h1]
-
 private theorem crepeau_coupling {k : ℕ} (hk : 0 < k) (I : Finset (Fin 2))
     (x : (i : Fin 2) → (otSpec Bool).Query () i) :
     ∃ σ : Equiv.Perm (CrepeauOmega k), ∀ ω, ω ∉ {ω : CrepeauOmega k | ¬CrepeauGood k ω.2.2} →
       (I.restrict (crepeauView k (crepeauSimInput I (I.restrict x) (I.restrict (otOutputs x))) ω),
           otOutputs x) =
         (I.restrict (crepeauView k x (σ ω)), crepeauOutputs k x (σ ω)) := by
-  rcases fin2_subset_cases I with rfl | rfl | rfl | rfl
-  · refine ⟨Equiv.refl _, fun ω hω => ?_⟩
-    simp only [Set.mem_ofPred_eq, not_not] at hω
-    exact Prod.ext (funext fun i => absurd i.property (Finset.notMem_empty _))
-      (crepeauOutputs_eq_of_good x ω hω).symm
-  · refine ⟨crepeauSenderCoupling k (x 1), fun ω hω => ?_⟩
-    simp only [Set.mem_ofPred_eq, not_not] at hω
-    refine Prod.ext (funext fun ⟨i, hi⟩ => ?_)
-      (crepeauOutputs_eq_of_good x _ (crepeauGood_senderCoupling (x 1) hω)).symm
-    obtain rfl : i = 0 := Finset.mem_singleton.mp hi
-    exact (crepeauView_zero_senderCoupling k x _ (by simp [crepeauSimInput]; rfl)
-      (by simp [crepeauSimInput]; rfl) ω).symm
-  · refine ⟨crepeauShift k (crepeauFlipMask k
-      (if (show Bool from x 1) = true then (x 0).1 else (x 0).2)), fun ω hω => ?_⟩
-    simp only [Set.mem_ofPred_eq, not_not] at hω
-    refine Prod.ext (funext fun ⟨i, hi⟩ => ?_)
-      (crepeauOutputs_eq_of_good x (crepeauShift k _ ω) hω).symm
-    obtain rfl : i = 1 := Finset.mem_singleton.mp hi
-    refine (crepeauView_one_flip hk x _ ?_ ?_ ω hω).symm
-    · simp only [crepeauSimInput, Finset.mem_singleton, Fin.isValue, zero_ne_one, ↓reduceDIte,
-        Finset.restrict, otOutputs]
-      by_cases h : (show Bool from x 1) = true
-      · simp only [h, ↓reduceIte]
-        rfl
-      · simp only [h, ↓reduceIte, Bool.false_eq_true]
-        rfl
-    · simp only [crepeauSimInput, Finset.mem_singleton, Fin.isValue, ↓reduceDIte, Finset.restrict]
-      rfl
-  · refine ⟨Equiv.refl _, fun ω hω => ?_⟩
+  by_cases h0 : (0 : Fin 2) ∈ I <;> by_cases h1 : (1 : Fin 2) ∈ I
+  · have hI : I = Finset.univ := by ext i; fin_cases i <;> simp [h0, h1]
+    subst hI
+    refine ⟨Equiv.refl _, fun ω hω => ?_⟩
     simp only [Set.mem_ofPred_eq, not_not] at hω
     have hx : crepeauSimInput Finset.univ (Finset.univ.restrict x)
         (Finset.univ.restrict (otOutputs x)) = x := by
@@ -857,6 +802,35 @@ private theorem crepeau_coupling {k : ℕ} (hk : 0 < k) (I : Finset (Fin 2))
         (simp only [crepeauSimInput, Finset.mem_univ, ↓reduceDIte, Finset.restrict]; rfl)
     rw [hx]
     exact Prod.ext rfl (crepeauOutputs_eq_of_good x ω hω).symm
+  · have hI : I = {0} := by ext i; fin_cases i <;> simp [h0, h1]
+    subst hI
+    refine ⟨crepeauSenderCoupling k (x 1), fun ω hω => ?_⟩
+    simp only [Set.mem_ofPred_eq, not_not] at hω
+    refine Prod.ext (funext fun ⟨i, hi⟩ => ?_)
+      (crepeauOutputs_eq_of_good x _ (crepeauGood_senderCoupling (x 1) hω)).symm
+    obtain rfl : i = 0 := Finset.mem_singleton.mp hi
+    exact (crepeauView_zero_senderCoupling k x _ (by simp [crepeauSimInput]; rfl)
+      (by simp [crepeauSimInput]; rfl) ω).symm
+  · have hI : I = {1} := by ext i; fin_cases i <;> simp [h0, h1]
+    subst hI
+    refine ⟨crepeauShift k (crepeauFlipMask k
+      (if (show Bool from x 1) = true then (x 0).1 else (x 0).2)), fun ω hω => ?_⟩
+    simp only [Set.mem_ofPred_eq, not_not] at hω
+    refine Prod.ext (funext fun ⟨i, hi⟩ => ?_)
+      (crepeauOutputs_eq_of_good x (crepeauShift k _ ω) hω).symm
+    obtain rfl : i = 1 := Finset.mem_singleton.mp hi
+    refine (crepeauView_one_flip hk x _ ?_ ?_ ω hω).symm
+    · simp only [crepeauSimInput, Finset.mem_singleton, Fin.isValue, zero_ne_one, ↓reduceDIte,
+        Finset.restrict, otOutputs]
+      split_ifs with h <;> (simp only [h, ↓reduceIte]; rfl)
+    · simp only [crepeauSimInput, Finset.mem_singleton, Fin.isValue, ↓reduceDIte, Finset.restrict]
+      rfl
+  · have hI : I = ∅ := by ext i; fin_cases i <;> simp [h0, h1]
+    subst hI
+    refine ⟨Equiv.refl _, fun ω hω => ?_⟩
+    simp only [Set.mem_ofPred_eq, not_not] at hω
+    exact Prod.ext (funext fun i => absurd i.property (Finset.notMem_empty _))
+      (crepeauOutputs_eq_of_good x ω hω).symm
 
 /-! ### Statistical semi-honest security, exact receiver privacy, and round count -/
 
@@ -909,17 +883,14 @@ theorem crepeauOT_output_error_le (k : ℕ) (x : (i : Fin 2) → (otSpec Bool).Q
     (MeasureTheory.OuterMeasure.mono _ fun ω hω => ?_)) (crepeauOmega_bad_le k)
   exact fun hu => hω (crepeauOutputs_eq_of_good x ω hu)
 
-private theorem oracleRounds_append_crepeauMsgSchedule (k : ℕ) (sc : Schedule 2 rabinOTSpec) :
-    (sc ++ crepeauMsgSchedule k).oracleRounds = sc.oracleRounds := by
-  induction sc with
-  | nil => rfl
-  | cons r sc ih =>
-    cases r with
-    | message => exact ih
-    | oracle => exact congrArg (· + 1) ih
-
 /-- `crepeauOTProtocol k` makes exactly `3 * k` Rabin oblivious transfer calls. -/
 theorem oracleRounds_crepeauOTSchedule (k : ℕ) : (crepeauOTSchedule k).oracleRounds = 3 * k := by
-  rw [crepeauOTSchedule, oracleRounds_append_crepeauMsgSchedule, oracleRounds_rabinSeqSchedule]
+  have h : ∀ n, ((List.replicate n (Round.oracle () (Function.Embedding.refl (Fin 2))) ++
+      [.message 1 0 (Finset (Fin (3 * k)) × Finset (Fin (3 * k))),
+       .message 0 1 (Bool × Bool)] : Schedule 2 rabinOTSpec)).oracleRounds = n := fun n => by
+    induction n with
+    | zero => rfl
+    | succ n ih => exact congrArg (· + 1) ih
+  exact h (3 * k)
 
 end Cslib.Crypto.Protocols.MPC

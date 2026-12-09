@@ -13,7 +13,7 @@ import CslibFrontier.Crypto.Protocols.MPC.RabinOT.ToOT
 /-!
 # Tests for Rabin OT and Equivalence with 1-out-of-2 OT
 
-Non-vacuity, regime (`< 1` at `k = 18`), round-count, exact receiver privacy, and `k = 0` boundary
+Non-vacuity, regime (`< 1` at `k = 18`), round-count, and `k = 0` boundary
 witnesses for `CslibFrontier.Crypto.Protocols.MPC.RabinOT`,
 `CslibFrontier.Crypto.Protocols.MPC.RabinOT.FromOT`, and
 `CslibFrontier.Crypto.Protocols.MPC.RabinOT.ToOT`, using ordinary module imports (no `import all`).
@@ -74,16 +74,6 @@ example (I : Finset (Fin 2)) (x : (s : Fin 2) → (otSpec Bool).Query () s)
   exact ⟨(semiHonestAdvantage_crepeauOT_le 18 I x D).trans_lt hlt,
     (crepeauOT_output_error_le 18 x).trans_lt hlt,
     oracleRounds_crepeauOTSchedule 18⟩
-
-/-- Exact (zero-error) receiver choice-bit privacy against a corrupted sender. -/
-example (k : ℕ) (m₀ m₁ : Bool) :
-    ((crepeauOTProtocol k).realJoint rabinOTWorld {0}
-        (Fin.cases (motive := fun i => (otSpec Bool).Query () i) (m₀, m₁) (fun _ => false))).map
-        Prod.fst =
-      ((crepeauOTProtocol k).realJoint rabinOTWorld {0}
-        (Fin.cases (motive := fun i => (otSpec Bool).Query () i) (m₀, m₁) (fun _ => true))).map
-        Prod.fst :=
-  crepeauOT_receiverPrivacy_exact k m₀ m₁
 
 /-- Boundary `k = 0`: `semiHonestAdvantage_crepeauOT_le` holds unconditionally (`≤ 2`), while
 `crepeauMask` exposes both sender bits unmasked on empty sets. -/

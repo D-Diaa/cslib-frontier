@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Protocols.MPC.BatchOT.Sequential
+public import CslibFrontier.Crypto.Protocols.MPC.Basic
 
 /-!
 # Rabin Oblivious Transfer

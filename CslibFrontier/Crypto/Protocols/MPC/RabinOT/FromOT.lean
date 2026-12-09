@@ -8,10 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Protocols.MPC.Advantage
+public import CslibFrontier.Crypto.Protocols.MPC.BatchOT.Sequential
 public import CslibFrontier.Crypto.Protocols.MPC.RabinOT
 
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -35,9 +36,7 @@ witness):
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.MPC.RabinOTCoins`, `Cslib.Crypto.Protocols.MPC.rabinOTViews`,
-  `Cslib.Crypto.Protocols.MPC.rabinOTSim`: shared coin type, view shape, and all-coalition
-  simulator.
+* `Cslib.Crypto.Protocols.MPC.RabinOTCoins`: shared coin type (one fair bit per party).
 * `Cslib.Crypto.Protocols.MPC.otToRabinProtocol`, `Cslib.Crypto.Protocols.MPC.otToRabinSim`:
   one-call reduction over `Option Bool` and its simulator.
 * `Cslib.Crypto.Protocols.MPC.otBoolToRabinProtocol`,
@@ -45,11 +44,9 @@ witness):
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.evalWith_otToRabinProtocol`,
-  `Cslib.Crypto.Protocols.MPC.perfectSemiHonestPrivate_otToRabin`,
+* `Cslib.Crypto.Protocols.MPC.perfectSemiHonestPrivate_otToRabin`,
   `Cslib.Crypto.Protocols.MPC.map_snd_evalWith_otToRabin`: one-call reduction.
-* `Cslib.Crypto.Protocols.MPC.evalWith_otBoolToRabinProtocol`,
-  `Cslib.Crypto.Protocols.MPC.perfectSemiHonestPrivate_otBoolToRabin`,
+* `Cslib.Crypto.Protocols.MPC.perfectSemiHonestPrivate_otBoolToRabin`,
   `Cslib.Crypto.Protocols.MPC.map_snd_evalWith_otBoolToRabin`: two-call reduction.
 
 ## References
@@ -76,13 +73,13 @@ private def rabinOTCoins (p : Bool × Bool) (i : Fin 2) : RabinOTCoins i :=
   Fin.cases (motive := fun i => RabinOTCoins i) p.1 (fun _ => p.2) i
 
 /-- Independent local coin samplers: each party draws a fair bit. -/
-@[expose] noncomputable def rabinOTSampleCoins (i : Fin 2) : ProbComp (RabinOTCoins i) :=
+private noncomputable def rabinOTSampleCoins (i : Fin 2) : ProbComp (RabinOTCoins i) :=
   Fin.cases (motive := fun i => ProbComp (RabinOTCoins i)) (ProbComp.uniform Bool)
     (fun _ => ProbComp.uniform Bool) i
 
 /-- The views of a reduction of Rabin-OT to `k` sequential calls to `otSpec M`, on sender bit
 `b`, sender coin `s`, receiver coin `c` and receiver OT answers `r`. -/
-@[expose] def rabinOTViews (k : ℕ) (M : Type) (b s c : Bool) (r : Fin k → M) (i : Fin 2) :
+private def rabinOTViews (k : ℕ) (M : Type) (b s c : Bool) (r : Fin k → M) (i : Fin 2) :
     PartyView (rabinOTSpec.Query ()) RabinOTCoins (seqBatchOTSchedule k M) i :=
   Fin.cases
     (motive := fun i => PartyView (rabinOTSpec.Query ()) RabinOTCoins (seqBatchOTSchedule k M) i)
@@ -104,7 +101,7 @@ private theorem restrict_rabinOTViews_congr {k : ℕ} {M : Type} (I : Finset (Fi
 `otSpec M`, where `enc y` gives the receiver's OT answers from its Rabin output `y`. It draws a
 fair bit `v` as the sender's coin, and as the receiver's coin `v` if `y` is not an erasure and
 `!v` otherwise. -/
-@[expose] noncomputable def rabinOTSim (k : ℕ) (M : Type) (enc : Option Bool → Fin k → M)
+private noncomputable def rabinOTSim (k : ℕ) (M : Type) (enc : Option Bool → Fin k → M)
     (I : Finset (Fin 2)) :
     CoalitionSimulator (seqBatchOTSchedule k M) (rabinOTSpec.Query ()) RabinOTCoins
       (rabinOTSpec.Answer ()) I :=
@@ -123,29 +120,19 @@ private def rabinOTCoinEquiv : Bool × Bool ≃ Bool × Bool where
 private theorem eval_pi_rabinOTSampleCoins :
     ProbComp.eval (OracleComp.pi rabinOTSampleCoins) =
       (PMF.uniformOfFintype (Bool × Bool)).map rabinOTCoins := by
-  have : ∀ i : Fin 2, Fintype (RabinOTCoins i) := fun i =>
-    Fin.cases (inferInstanceAs (Fintype Bool)) (fun _ => inferInstanceAs (Fintype Bool)) i
-  ext c
-  rw [ProbComp.eval_pi, PMF.pi_apply, Fin.prod_univ_two, PMF.map_apply]
-  have hc : c = rabinOTCoins (c 0, c 1) := by
-    ext i
-    fin_cases i <;> rfl
-  rw [tsum_eq_single ((c 0, c 1) : Bool × Bool)]
-  · have h0 : ProbComp.eval (rabinOTSampleCoins 0) (c 0) = PMF.uniformOfFintype Bool (c 0) :=
-      congrFun (congrArg DFunLike.coe (ProbComp.eval_uniform (α := Bool))) (c 0)
-    have h1 : ProbComp.eval (rabinOTSampleCoins 1) (c 1) = PMF.uniformOfFintype Bool (c 1) :=
-      congrFun (congrArg DFunLike.coe (ProbComp.eval_uniform (α := Bool))) (c 1)
-    have hu : ∀ b : Bool, PMF.uniformOfFintype Bool b = 2⁻¹ := fun b => by
-      simp [PMF.uniformOfFintype_apply]
-    have hu2 : ∀ p : Bool × Bool, PMF.uniformOfFintype (Bool × Bool) p = 2⁻¹ * 2⁻¹ := fun p => by
-      simp only [PMF.uniformOfFintype_apply, Fintype.card_prod, Fintype.card_bool]
-      rw [← ENNReal.mul_inv (by simp) (by simp)]
-      norm_num
-    rw [h0, h1, ite_eq_left_of_eq_true _ _ (eq_true hc)]
-    exact (congrArg₂ (· * ·) (hu _) (hu _)).trans (hu2 _).symm
-  · intro p hp
-    have hne : c ≠ rabinOTCoins p := fun h => hp (by rw [h]; rfl)
-    simp [hne]
+  rw [OracleComp.pi_succ, ProbComp.eval_bind,
+    ← PMF.uniformOfFintype_bind_map (f := fun s c => rabinOTCoins (s, c))]
+  refine congr (congrArg PMF.bind (ProbComp.eval_uniform Bool)) (funext fun s => ?_)
+  have h1 : ProbComp.eval (OracleComp.pi fun i : Fin 1 => rabinOTSampleCoins i.succ) =
+      (PMF.uniformOfFintype Bool).map
+        (fun c : Bool => Fin.cons (α := fun j : Fin 1 => RabinOTCoins j.succ) c fun i =>
+          i.elim0) := by
+    rw [OracleComp.pi_succ, ProbComp.eval_bind, OracleComp.pi_zero, PMF.map]
+    refine congr (congrArg PMF.bind (ProbComp.eval_uniform Bool)) (funext fun c => ?_)
+    simp only [pmf_norm, Function.comp_def]
+  rw [ProbComp.eval_map, h1, PMF.map_comp]
+  exact congrArg (fun f => PMF.map f _) (funext fun c =>
+    funext (β := RabinOTCoins) fun i => by fin_cases i <;> rfl)
 
 private theorem perfectSemiHonestPrivate_rabinOT_of_evalWith {k : ℕ} {M : Type}
     (proto : Protocol 2 (otSpec M) (seqBatchOTSchedule k M) (rabinOTSpec.Query ())
@@ -197,7 +184,7 @@ private theorem map_snd_evalWith_rabinOT_of_evalWith {k : ℕ} {M : Type}
 /-- One-call reduction of Rabin-OT to `otSpec (Option Bool)`: the sender draws `s`, submitting
 `(some b, none)` if `s = false` and `(none, some b)` if `s = true`; the receiver draws `c` as its
 choice bit and outputs the received value (`some b` iff `c = s`). -/
-@[expose] noncomputable def otToRabinProtocol :
+noncomputable def otToRabinProtocol :
     Protocol 2 (otSpec (Option Bool)) (seqBatchOTSchedule 1 (Option Bool)) (rabinOTSpec.Query ())
       RabinOTCoins (rabinOTSpec.Answer ()) where
   sampleCoins := rabinOTSampleCoins
@@ -213,7 +200,7 @@ choice bit and outputs the received value (`some b` iff `c = s`). -/
 
 /-- Exact execution of `otToRabinProtocol`: the coins `(s, c)` are uniform, the views are
 `rabinOTViews`, and the outputs are `rabinOTAnswer x (c == s)`. -/
-theorem evalWith_otToRabinProtocol (x : (i : Fin 2) → rabinOTSpec.Query () i) :
+private theorem evalWith_otToRabinProtocol (x : (i : Fin 2) → rabinOTSpec.Query () i) :
     otToRabinProtocol.evalWith (otWorld (Option Bool)) x =
       (PMF.uniformOfFintype (Bool × Bool)).map fun p =>
         (rabinOTViews 1 (Option Bool) (x 0) p.1 p.2 (fun _ => rabinOTAnswer x (p.2 == p.1) 1),
@@ -239,7 +226,7 @@ theorem evalWith_otToRabinProtocol (x : (i : Fin 2) → rabinOTSpec.Query () i) 
     · cases s <;> cases c <;> rfl
 
 /-- All-coalition simulator for `otToRabinProtocol`. -/
-@[expose] noncomputable def otToRabinSim (I : Finset (Fin 2)) :
+noncomputable def otToRabinSim (I : Finset (Fin 2)) :
     CoalitionSimulator (seqBatchOTSchedule 1 (Option Bool)) (rabinOTSpec.Query ()) RabinOTCoins
       (rabinOTSpec.Answer ()) I :=
   rabinOTSim 1 (Option Bool) (fun y _ => y) I
@@ -264,7 +251,7 @@ theorem map_snd_evalWith_otToRabin (x : (i : Fin 2) → rabinOTSpec.Query () i) 
 /-- Two-call reduction of Rabin-OT to `otSpec Bool`, both with receiver choice bit `c`: the first
 call transfers `(!s, s)` (indicating `c = s`), and the second transfers `b` on side `s` and `false`
 on side `!s`. -/
-@[expose] noncomputable def otBoolToRabinProtocol :
+noncomputable def otBoolToRabinProtocol :
     Protocol 2 (otSpec Bool) (seqBatchOTSchedule 2 Bool) (rabinOTSpec.Query ())
       RabinOTCoins (rabinOTSpec.Answer ()) where
   sampleCoins := rabinOTSampleCoins
@@ -281,7 +268,7 @@ on side `!s`. -/
       (fun _ _ ans => (fun (ok val : Bool) => if ok then some val else none) (ans 0) (ans 1)) s)
 
 /-- Exact execution of `otBoolToRabinProtocol`. -/
-theorem evalWith_otBoolToRabinProtocol (x : (i : Fin 2) → rabinOTSpec.Query () i) :
+private theorem evalWith_otBoolToRabinProtocol (x : (i : Fin 2) → rabinOTSpec.Query () i) :
     otBoolToRabinProtocol.evalWith (otWorld Bool) x =
       (PMF.uniformOfFintype (Bool × Bool)).map fun p =>
         (rabinOTViews 2 Bool (x 0) p.1 p.2
@@ -312,7 +299,7 @@ theorem evalWith_otBoolToRabinProtocol (x : (i : Fin 2) → rabinOTSpec.Query ()
     · cases s <;> cases c <;> rfl
 
 /-- All-coalition simulator for `otBoolToRabinProtocol`. -/
-@[expose] noncomputable def otBoolToRabinSim (I : Finset (Fin 2)) :
+noncomputable def otBoolToRabinSim (I : Finset (Fin 2)) :
     CoalitionSimulator (seqBatchOTSchedule 2 Bool) (rabinOTSpec.Query ()) RabinOTCoins
       (rabinOTSpec.Answer ()) I :=
   rabinOTSim 2 Bool (fun y => ![y.isSome, y.getD false]) I
