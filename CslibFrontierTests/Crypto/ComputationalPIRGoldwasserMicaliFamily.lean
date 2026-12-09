@@ -113,19 +113,19 @@ example (m a : ℕ) (hm : 1 ≤ m) :
     omega
 
 /-- Unconditional joint non-vacuity witness for the asymptotic recursive Goldwasser–Micali family
-(`N = 77`, `m = 1`, `a = 1`, `C = 4`, database size `recursiveSide 1 1 n ^ 2 = (n + 1) ^ 6`):
-perfect correctness, the explicit communication bound, `O(N ^ (1 / m))` communication, eventual
-strict sublinearity, and full honest-party efficiency hold simultaneously. -/
+(`N = 77`, `m = 2`, `a = 1`, `C = 4`, database size `recursiveSide 2 1 n ^ 4`): perfect
+correctness, the explicit communication bound, strictly sublinear `O(N ^ (1 / 2))` communication,
+eventual strict sublinearity `B n < N n`, and full honest-party efficiency hold simultaneously. -/
 example :
     let gen : ℕ → ProbComp ModulusDesc := fun _ => pure blumModulus77
-    let P := gmRecursiveFamily (GoldwasserMicali.blumKeyGen gen) (2 * 1) (recursiveSide 1 1)
-    let B := fun n => gmRecursiveWireBound (2 * 1) (recursiveSide 1 1 n) (4 * (n + 1) ^ 1)
+    let P := gmRecursiveFamily (GoldwasserMicali.blumKeyGen gen) (2 * 2) (recursiveSide 2 1)
+    let B := fun n => gmRecursiveWireBound (2 * 2) (recursiveSide 2 1 n) (4 * (n + 1) ^ 1)
     P.IsCorrect ∧ P.HasCommBound B ∧
       (fun n => (B n : ℝ)) =O[Filter.atTop]
-        (fun n => (((recursiveSide 1 1 n ^ (2 * 1) : ℕ) : ℝ)) ^ (1 / ((1 : ℕ) : ℝ))) ∧
-      (∀ᶠ n in Filter.atTop, B n < recursiveSide 1 1 n ^ (2 * 1)) ∧
-      P.IsEfficient (fun n => encFinNat (recursiveSide 1 1 n ^ (2 * 1)))
-        (fun n => encFinFn (recursiveSide 1 1 n ^ (2 * 1)) encBool) (fun _ => encBool) := by
+        (fun n => (((recursiveSide 2 1 n ^ (2 * 2) : ℕ) : ℝ)) ^ (1 / ((2 : ℕ) : ℝ))) ∧
+      (∀ᶠ n in Filter.atTop, B n < recursiveSide 2 1 n ^ (2 * 2)) ∧
+      P.IsEfficient (fun n => encFinNat (recursiveSide 2 1 n ^ (2 * 2)))
+        (fun n => encFinFn (recursiveSide 2 1 n ^ (2 * 2)) encBool) (fun _ => encBool) := by
   intro gen P B
   have hsupp : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d = blumModulus77 := by
     intro n d hd
@@ -144,10 +144,10 @@ example :
     realize_ppt
   exact ⟨isCorrect_gmRecursiveFamily_blum hblum _ _,
     hasCommBound_gmRecursiveFamily_blum hupper _ _,
-    gmRecursiveWireBound_isBigO le_rfl fun _ => le_rfl,
-    eventually_gmRecursiveWireBound_lt le_rfl fun _ => le_rfl,
+    gmRecursiveWireBound_isBigO (by decide) fun _ => le_rfl,
+    eventually_gmRecursiveWireBound_lt (by decide) fun _ => le_rfl,
     isEfficient_gmRecursiveFamily (GoldwasserMicali.isPPTOn_blumKeyGen hgen) _
-      (computableInPolyTime_recursiveSide 1 1)⟩
+      (computableInPolyTime_recursiveSide 2 1)⟩
 
 /-- Concrete positive and negative word-level execution check on `N = 77 = 7 * 11` (`z = 76`,
 Blum non-residue) over a `2 × 2` database `[false, true, true, false]` with column-1 query

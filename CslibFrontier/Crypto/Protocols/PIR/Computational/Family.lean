@@ -397,7 +397,7 @@ structure IsEfficient (P : SingleServerCPIRFamily ι β) (encIdx : ∀ n, ι n �
 
 end SingleServerCPIRFamily
 
-/-! ### Row-Major Square-Matrix Family Helpers -/
+/-! ### Binary Index and One-Hot Encoding Helpers -/
 
 /-- Binary encoding of `Fin N` via its natural value (`encNat i.val`). -/
 @[expose] def encFinNat (N : ℕ) : Fin N ↪ List Bool :=

@@ -12,24 +12,20 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.Family
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicali
 public import CslibFrontier.Foundations.Data.BitString.Block
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sigma
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
-import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
-import Mathlib.Data.Nat.Size
 
 /-!
-# Growing Goldwasser–Micali Matrix cPIR Families
+# Growing Goldwasser–Micali Matrix cPIR Families (Step Toward Kushilevitz–Ostrovsky 1997)
 
-The [KushilevitzOstrovsky1997] 2D matrix single-server cPIR protocol over Goldwasser–Micali
-encryption ([KatzLindell2020], Section 15.4.4) as a growing family, tracked under #12909: at
-security parameter `n` the database is a flat bit string of `N n = s n ^ 2` bits, viewed as an
-`s n × s n` matrix in row-major order.
+Growing-database 2D matrix single-server computational Private Information Retrieval (cPIR) family
+over Goldwasser–Micali encryption, as a step toward [KushilevitzOstrovsky1997] Section 3.1
+(tracked under #12909; see also [KatzLindell2020], Section 15.4.4; not a verified/registered
+`CslibFrontierResults/` endpoint). At security parameter `n`, the database is a flat bit string of
+`N n = s n ^ 2` bits, viewed as an `s n × s n` row-major matrix via `Cslib.BitString.block`.
 
 ## Main definitions
 
@@ -37,37 +33,49 @@ security parameter `n` the database is a flat bit string of `N n = s n ^ 2` bits
   built from `gmMatrixCPIR`.
 * `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixEncodeWord`: the polynomial-time plaintext
   encoder (one-hot column selector of the encoded flat index).
-* `Cslib.Crypto.Protocols.PIR.Computational.gmHomDotFold`,
-  `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixAnswerWord`,
-  `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixReconstructWord`: word-level fold, server
-  answer, and client reconstruction algorithms.
+* `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixAnswerWord`,
+  `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixReconstructWord`: word-level server answer and
+  client reconstruction algorithms.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.PIR.Computational.isCorrect_gmMatrixFamily_keyGen`,
   `Cslib.Crypto.Protocols.PIR.Computational.isCorrect_gmMatrixFamily_blum`,
   `Cslib.Crypto.Protocols.PIR.Computational.isStatCorrect_gmMatrixFamily_textbook`: correctness.
-* `Cslib.Crypto.Protocols.PIR.Computational.indcpaOn_validBoundedWords_blumGoldwasserMicali`,
-  `Cslib.Crypto.Protocols.PIR.Computational.indcpaOn_validBoundedWords_textbookGoldwasserMicali`:
-  length-bounded bitwise Goldwasser–Micali `INDCPAOn` bridges without prime-size upper bounds.
 * `Cslib.Crypto.Protocols.PIR.Computational.isChosenIndexPrivate_gmMatrixFamily_blum`,
   `Cslib.Crypto.Protocols.PIR.Computational.isChosenIndexPrivate_gmMatrixFamily_textbook`:
   adaptive chosen-index privacy over the growing index types `Fin (s n ^ 2)` from
   `QuadraticResiduosityHard` without any prime-size upper bound.
 * `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_gmMatrixFamily_blum`,
   `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_gmMatrixFamily_textbook`,
-  `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixFamily_comm_lt_dbSize`: `O(√(N n) · K n)`
-  communication, strictly below `N n` once `8 * K n + 4 ≤ s n`.
-* `Cslib.Crypto.Protocols.PIR.Computational.isEfficient_gmMatrixFamily`: honest-party efficiency
+  `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixWireBound_le_sqrt_mul`: `O(√(N n) · K n)`
+  communication, strictly below `N n` once `8 * K n + 4 ≤ s n` (`gmMatrixWireBound_lt_sq`).
+* `Cslib.Crypto.Protocols.PIR.Computational.isPPTOn_query_gmMatrixFamily`,
+  `Cslib.Crypto.Protocols.PIR.Computational.computableInPolyTime_answer_gmMatrixFamily`,
+  `Cslib.Crypto.Protocols.PIR.Computational.computableInPolyTime_reconstruct_gmMatrixFamily`,
+  `Cslib.Crypto.Protocols.PIR.Computational.isEfficient_gmMatrixFamily`: honest-party efficiency
   (strict-PPT query generation, polynomial-time answer and reconstruction).
 * `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixFamily_blum_secure_sublinear_efficient`:
-  simultaneous correctness, privacy, sublinear communication, and honest-party efficiency.
+  simultaneous correctness, privacy, sublinear communication, and honest-party efficiency step.
+
+## Scope and modeling boundaries
+
+* **Modulus generator & QR assumption (#5293 §3, #5578)**: Correctness, privacy, and efficiency
+  theorems are parameterized by a caller-supplied modulus generator `gen : ℕ → ProbComp ModulusDesc`
+  (native prime-pair generation remains open under #5293 §3) under `QuadraticResiduosityHard`
+  (whose `[KatzLindell2020]` locator remains unverified under #5578).
+* **Uniform privacy model**: `SingleServerCPIRFamily.IsChosenIndexPrivate` quantifies over uniform
+  strict-PPT two-stage adversaries against the explicit binary index encoding `encFinNat`, rather
+  than [KushilevitzOstrovsky1997]'s non-uniform circuit privacy model.
+* **Source locators**: Full proceedings text of [KushilevitzOstrovsky1997] was not locally
+  inspected (`manual/sources.md#kushilevitzostrovsky1997`); exact internal theorem numbers are not
+  claimed verbatim.
 
 ## References
 
 * [E. Kushilevitz and R. Ostrovsky, *Replication is not needed: single database,
   computationally-private information retrieval*][KushilevitzOstrovsky1997], FOCS 1997,
-  pp. 364–373, Section 3.1.
+  pp. 364–373, Section 3.1 (exact internal theorem numbering not verified against proceedings PDF).
 * [J. Katz and Y. Lindell, *Introduction to Modern Cryptography*][KatzLindell2020], Section 15.4.4.
 -/
 
@@ -92,10 +100,7 @@ of the binary-encoded flat index `j`. -/
 @[expose] def gmMatrixEncodeWord (s : ℕ → ℕ) (n : ℕ) (w : List Bool) : List Bool :=
   oneHotNat (s n) (ofBits w % s n)
 
-/-- The plaintext encoder of `gmMatrixFamily` is polynomial-time whenever `s` is computable in
-unary polynomial time. -/
-@[fun_prop]
-theorem computableInPolyTime_gmMatrixEncodeWord {s : ℕ → ℕ}
+private theorem computableInPolyTime_gmMatrixEncodeWord {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
     ComputableInPolyTime (fun p : ℕ × List Bool => gmMatrixEncodeWord s p.1 p.2)
       (encProd encUnary encBits) encBits := by
@@ -115,13 +120,18 @@ theorem eval_serverQuery_gmMatrixFamily (keyGen : ℕ → ProbComp (List Bool ×
 
 /-! ### Correctness -/
 
+private theorem proj_matrix_embed (s : ℕ) (x : Fin (s ^ 2) → Bool) (i : Fin (s ^ 2)) :
+    id (BitString.block (x ∘ Fin.cast (sq s).symm)
+      (finProdFinEquiv.symm (i.cast (sq s))).1
+      (finProdFinEquiv.symm (i.cast (sq s))).2) = x i := by
+  simp only [BitString.block, Function.comp_apply, Prod.mk.eta, Equiv.apply_symm_apply,
+    Fin.cast_cast, Fin.cast_refl, id_eq]
+
 /-- **Perfect correctness of `gmMatrixFamily` under `GoldwasserMicali.keyGen`**. -/
 theorem isCorrect_gmMatrixFamily_keyGen (gen : ℕ → ProbComp GoldwasserMicali.KeyDesc)
     (s : ℕ → ℕ) : (gmMatrixFamily (GoldwasserMicali.keyGen gen) s).IsCorrect :=
   SingleServerCPIRFamily.isCorrect_ofSeq fun n =>
-    (isCorrect_gmMatrixCPIR_keyGen gen (s n) (s n)).comap fun x i => by
-      simp only [BitString.block, Function.comp_apply, Prod.mk.eta, Equiv.apply_symm_apply,
-        Fin.cast_cast, Fin.cast_refl, id_eq]
+    (isCorrect_gmMatrixCPIR_keyGen gen (s n) (s n)).comap (proj_matrix_embed (s n))
 
 /-- **Perfect correctness of `gmMatrixFamily` under `GoldwasserMicali.blumKeyGen`** whenever `gen`
 draws Blum moduli. -/
@@ -129,9 +139,7 @@ theorem isCorrect_gmMatrixFamily_blum {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q) (s : ℕ → ℕ) :
     (gmMatrixFamily (GoldwasserMicali.blumKeyGen gen) s).IsCorrect :=
   SingleServerCPIRFamily.isCorrect_ofSeq fun n =>
-    (isCorrect_gmMatrixCPIR_blum hblum (s n) (s n)).comap fun x i => by
-      simp only [BitString.block, Function.comp_apply, Prod.mk.eta, Equiv.apply_symm_apply,
-        Fin.cast_cast, Fin.cast_refl, id_eq]
+    (isCorrect_gmMatrixCPIR_blum hblum (s n) (s n)).comap (proj_matrix_embed (s n))
 
 /-- **`1 / 2 ^ n`-statistical correctness of `gmMatrixFamily` under
 `GoldwasserMicali.textbookKeyGen`**. -/
@@ -139,44 +147,14 @@ theorem isStatCorrect_gmMatrixFamily_textbook (gen : ℕ → ProbComp ModulusDes
     (gmMatrixFamily (GoldwasserMicali.textbookKeyGen gen) s).IsStatCorrect
       (fun n => 1 / 2 ^ n) :=
   SingleServerCPIRFamily.isStatCorrect_ofSeq (δs := fun _ n => 1 / 2 ^ n) fun n =>
-    (isStatCorrect_gmMatrixCPIR_textbook gen (s n) (s n)).comap fun x i => by
-      simp only [BitString.block, Function.comp_apply, Prod.mk.eta, Equiv.apply_symm_apply,
-        Fin.cast_cast, Fin.cast_refl, id_eq]
+    (isStatCorrect_gmMatrixCPIR_textbook gen (s n) (s n)).comap (proj_matrix_embed (s n))
 
 /-! ### Adaptive Chosen-Index Privacy over Growing Index Types -/
 
-/-- Length-bounded bitwise `INDCPAOn` for `GoldwasserMicali.blumKeyGen` for any unary
-polynomial-time length cap `maxLen`, without any prime-size upper bound. -/
-theorem indcpaOn_validBoundedWords_blumGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
-    (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
-    {maxLen : ℕ → ℕ} (hmax : ComputableInPolyTime maxLen encUnary encUnary) :
-    Encryption.INDCPAOn (Encryption.validBoundedWords maxLen) encBits
-      (GoldwasserMicali.blumKeyGen gen) GoldwasserMicali.encryptWord :=
-  (GoldwasserMicali.indcpa_blumGoldwasserMicali hblum hsize hQR).indcpaOn_bitwiseEncrypt
-    (Encryption.computableInPolyTime_validBoundedWords hmax)
-    GoldwasserMicali.isPPTOn_encrypt hmax fun _ _ _ _ _ hv => by
-      simpa only [Encryption.validBoundedWords, Bool.and_eq_true, beq_iff_eq,
-        decide_eq_true_eq] using hv
-
-/-- Length-bounded bitwise `INDCPAOn` for `GoldwasserMicali.textbookKeyGen` for any unary
-polynomial-time length cap `maxLen`, without any Blum restriction or prime-size upper bound. -/
-theorem indcpaOn_validBoundedWords_textbookGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
-    {maxLen : ℕ → ℕ} (hmax : ComputableInPolyTime maxLen encUnary encUnary) :
-    Encryption.INDCPAOn (Encryption.validBoundedWords maxLen) encBits
-      (GoldwasserMicali.textbookKeyGen gen) GoldwasserMicali.encryptWord := by
-  intro adversary hadversary
-  have hD := hQR (GoldwasserMicali.qrWordDistinguisher maxLen adversary)
-    (GoldwasserMicali.isPPTOn_qrWordDistinguisher hmax hadversary)
-  negligible using fun n =>
-    GoldwasserMicali.advantage_textbookWordGame_le_qr maxLen (hsize n) adversary
-
-/-- **Adaptive chosen-index privacy of `gmMatrixFamily` under `blumKeyGen`**: over the growing flat
-index types `Fin (s n ^ 2)` (binary-encoded), from `QuadraticResiduosityHard` on Blum moduli
-without any prime-size upper bound. -/
+/-- Growing-family adaptive chosen-index privacy step toward #12909 for `gmMatrixFamily` under
+`blumKeyGen` (after [KushilevitzOstrovsky1997], Section 3.1; parameterized by a modulus generator
+`gen` under `QuadraticResiduosityHard` without any prime-size upper bound, #5293 §3 / #5578;
+uniform strict-PPT privacy model). -/
 theorem isChosenIndexPrivate_gmMatrixFamily_blum {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
@@ -185,13 +163,15 @@ theorem isChosenIndexPrivate_gmMatrixFamily_blum {gen : ℕ → ProbComp Modulus
     (gmMatrixFamily (GoldwasserMicali.blumKeyGen gen) s).IsChosenIndexPrivate
       (fun n => encFinNat (s n ^ 2)) :=
   SingleServerCPIRFamily.indcpaOn_chosenIndexPrivate_family
-    (indcpaOn_validBoundedWords_blumGoldwasserMicali hblum hsize hQR hs)
+    (GoldwasserMicali.indcpaOn_validBoundedWords_blumGoldwasserMicali hblum hsize hQR hs)
     (computableInPolyTime_gmMatrixEncodeWord hs)
     (fun _ _ _ _ => by simp [Encryption.validBoundedWords, gmMatrixEncodeWord])
     (eval_serverQuery_gmMatrixFamily _ s)
 
-/-- **Adaptive chosen-index privacy of `gmMatrixFamily` under `textbookKeyGen`**: from
-`QuadraticResiduosityHard` without any Blum restriction or prime-size upper bound. -/
+/-- Growing-family adaptive chosen-index privacy step toward #12909 for `gmMatrixFamily` under
+`textbookKeyGen` (after [KushilevitzOstrovsky1997], Section 3.1; parameterized by a modulus
+generator `gen` under `QuadraticResiduosityHard` with no Blum restriction or prime-size upper
+bound, #5293 §3 / #5578; uniform strict-PPT privacy model). -/
 theorem isChosenIndexPrivate_gmMatrixFamily_textbook {gen : ℕ → ProbComp ModulusDesc}
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) {s : ℕ → ℕ}
@@ -199,7 +179,7 @@ theorem isChosenIndexPrivate_gmMatrixFamily_textbook {gen : ℕ → ProbComp Mod
     (gmMatrixFamily (GoldwasserMicali.textbookKeyGen gen) s).IsChosenIndexPrivate
       (fun n => encFinNat (s n ^ 2)) :=
   SingleServerCPIRFamily.indcpaOn_chosenIndexPrivate_family
-    (indcpaOn_validBoundedWords_textbookGoldwasserMicali hsize hQR hs)
+    (GoldwasserMicali.indcpaOn_validBoundedWords_textbookGoldwasserMicali hsize hQR hs)
     (computableInPolyTime_gmMatrixEncodeWord hs)
     (fun _ _ _ _ => by simp [Encryption.validBoundedWords, gmMatrixEncodeWord])
     (eval_serverQuery_gmMatrixFamily _ s)
@@ -236,13 +216,6 @@ theorem gmMatrixWireBound_le_sqrt_mul (s K : ℕ) (hs : 1 ≤ s) :
   simp only [gmMatrixWireBound]
   nlinarith
 
-/-- **Sublinear communication of `gmMatrixFamily`**: whenever `8 * K n + 4 ≤ s n`, the wire bound
-is strictly below the database size `N n = s n ^ 2`. -/
-theorem gmMatrixFamily_comm_lt_dbSize {s K : ℕ → ℕ} {n : ℕ} (h : 8 * K n + 4 ≤ s n) :
-    gmMatrixWireBound (s n) (s n) (K n) < s n ^ 2 := by
-  rw [sq]
-  exact gmMatrixWireBound_lt_sq h
-
 /-! ### Honest-Party Efficiency -/
 
 /-- **Strict-PPT query generation of `gmMatrixFamily`**, given strict-PPT key generation and a
@@ -252,6 +225,7 @@ theorem isPPTOn_query_gmMatrixFamily {keyGen : ℕ → ProbComp (List Bool × Li
     (hs : ComputableInPolyTime s encUnary encUnary) :
     IsPPTOn (encSigma encUnary fun n => encFinNat (s n ^ 2)) (encProd encBits encBits)
       (fun ⟨n, i⟩ => (gmMatrixFamily keyGen s).query n i) := by
+  have _ := computableInPolyTime_gmMatrixEncodeWord hs
   have hprog : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
       (fun (⟨n, w⟩ : ℕ × List Bool) => do
         let keys ← keyGen n
@@ -271,59 +245,12 @@ theorem isPPTOn_query_gmMatrixFamily {keyGen : ℕ → ProbComp (List Bool × Li
     gmMatrixEncodeWord, ofBits_encNat, oneHotBits_eq_oneHotNat, finProdFinEquiv_symm_apply,
     Fin.modNat, Fin.val_cast]
 
-/-- Left-fold form of the homomorphic XOR dot product over zipped `(bit, ciphertext)` pairs. -/
-@[expose] def gmHomDotFold (N : ℕ) (l : List (Bool × ℕ)) : ℕ :=
-  l.foldl (fun acc bc => if bc.1 then bc.2 * acc % N else acc) (1 % N)
-
-/-- `gmHomDotNat` is the left fold `gmHomDotFold` over the reversed zipped list. -/
-theorem gmHomDotNat_eq_gmHomDotFold (N : ℕ) (bits : List Bool) (cts : List ℕ) :
-    gmHomDotNat N bits cts = gmHomDotFold N (bits.zip cts).reverse := by
-  rw [gmHomDotFold, List.foldl_reverse]
-  induction bits generalizing cts with
-  | nil => rfl
-  | cons b bs ih =>
-    cases cts with
-    | nil => rfl
-    | cons c cs =>
-      simp only [gmHomDotNat, List.zip_cons_cons, List.foldr_cons, ih cs,
-        GoldwasserMicali.mulCiphertextsNat]
-
-/-- `gmHomDotFold` is polynomial-time. -/
-@[fun_prop]
-theorem computableInPolyTime_gmHomDotFold :
-    ComputableInPolyTime (fun p : ℕ × List (Bool × ℕ) => gmHomDotFold p.1 p.2)
-      (encProd encNat (encList (encProd encBool encNat))) encNat := by
-  let E := encProd encNat (encList (encProd encBool encNat))
-  have hstep : ComputableInPolyTime
-      (fun (((N, acc), (b, c)) : (ℕ × ℕ) × (Bool × ℕ)) => if b then c * acc % N else acc)
-      (encProd (encProd encNat encNat) (encProd encBool encNat)) encNat := by
-    realize_ppt
-  have h := ComputableInPolyTime.foldlWith_of_bounded_growth (encIn := E)
-    (encL := encList (encProd encBool encNat)) (encB := encNat)
-    (par := fun p : ℕ × List (Bool × ℕ) => p.1) (list := fun p => p.2)
-    (init := fun p => 1 % p.1)
-    (step := fun N acc bc => if bc.1 then bc.2 * acc % N else acc)
-    (by realize_ppt) (by realize_ppt) (by realize_ppt) hstep (growth := fun p => (E p).length) .self
-    (fun p acc bc hbc => by
-      have hmem := SizedListEncoding.length_elem_le (encA := encProd encBool encNat)
-        (encL := encList (encProd encBool encNat)) p.2 bc hbc
-      have hpair : (encNat bc.2).length ≤ (encProd encBool encNat bc).length := by enc_len
-      have hlist : (encList (encProd encBool encNat) p.2).length ≤ (E p).length := by enc_len [E]
-      split_ifs
-      · simp only [encNat_apply, Nat.size_eq_bits_len] at hpair ⊢
-        have h1 : (bc.2 * acc % p.1).size ≤ (bc.2 * acc).size :=
-          Nat.size_le_size (Nat.mod_le _ _)
-        have h2 := Nat.size_mul_le bc.2 acc
-        omega
-      · omega)
-  simpa only [gmHomDotFold] using h
-
 /-- Word-level server answer of `gmMatrixFamily` on side length `s`, flattened database `db`, and
 query `q`: for each row `a < s`, homomorphically select from the `s`-bit row slice of `db`. -/
 @[expose] def gmMatrixAnswerWord (s : ℕ) (db q : List Bool) : List Bool :=
   encList encBits ((List.range s).map fun a =>
-    encNat (gmHomDotFold (ofBits (undelimit (undelimit q)))
-      ((((db.drop (a * s)).take s).zip ((frames (dropDelimited q)).map ofBits)).reverse)))
+    encNat (gmHomDotNat (ofBits (undelimit (undelimit q)))
+      ((db.drop (a * s)).take s) ((frames (dropDelimited q)).map ofBits)))
 
 /-- The server answer of `gmMatrixFamily` is the word-level algorithm `gmMatrixAnswerWord` on the
 flattened database `List.ofFn x`. -/
@@ -341,54 +268,34 @@ theorem answer_gmMatrixFamily (keyGen : ℕ → ProbComp (List Bool × List Bool
   have hrow : List.ofFn (BitString.block (x ∘ Fin.cast (sq (s n)).symm) ⟨a, by simpa using h₁⟩) =
       ((List.ofFn x).drop (a * s n)).take (s n) := by
     rw [← BitString.listBlock_ofFn, BitString.listBlock, hof]
-  rw [hrow, gmHomDotNat_eq_gmHomDotFold]
+  rw [hrow]
 
-/-- `gmMatrixAnswerWord` is polynomial-time on `(1ⁿ, db, q)` whenever the side length `s` is
-unary polynomial-time. -/
-theorem computableInPolyTime_gmMatrixAnswerWord {s : ℕ → ℕ}
+private theorem computableInPolyTime_gmMatrixAnswerWord {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
     ComputableInPolyTime
       (fun (⟨n, db, q⟩ : ℕ × List Bool × List Bool) => gmMatrixAnswerWord (s n) db q)
       (encProd encUnary (encProd (encList encBool) encBits)) encBits := by
   let E := encProd encUnary (encProd (encList encBool) encBits)
-  have hframes : ComputableInPolyTime (fun w : List Bool => (frames (dropDelimited w)).map ofBits)
-      encBits (encList encNat) := by
-    realize_ppt
   have hN : ComputableInPolyTime
       (fun (⟨_, _, q⟩, _) => ofBits (undelimit (undelimit q))) (encProd E encUnary) encNat :=
     ComputableInPolyTime.bitsToNat.comp
       (ComputableInPolyTime.undelimit.comp (ComputableInPolyTime.undelimit.comp (by realize_ppt)))
   have hcts : ComputableInPolyTime
       (fun (⟨_, _, q⟩, _) => (frames (dropDelimited q)).map ofBits)
-      (encProd E encUnary) (encList encNat) :=
-    hframes.comp (by realize_ppt)
+      (encProd E encUnary) (encList encNat) := by
+    realize_ppt
   have hrow : ComputableInPolyTime
       (fun (⟨n, db, _⟩, a) => (db.drop (a * s n)).take (s n))
       (encProd E encUnary) (encList encBool) :=
     ComputableInPolyTime.listTakeWithInput
       (ComputableInPolyTime.listDropWithInput (by realize_ppt) (by realize_ppt)) (by realize_ppt)
-  have hzip : ComputableInPolyTime
-      (fun (⟨n, db, q⟩, a) =>
-        (((db.drop (a * s n)).take (s n)).zip ((frames (dropDelimited q)).map ofBits)).reverse)
-      (encProd E encUnary) (encList (encProd encBool encNat)) :=
-    (ComputableInPolyTime.listReverse _).comp
-      ((ComputableInPolyTime.zip encBool encNat).comp (hrow.prod hcts))
-  have hf : ComputableInPolyTime
-      (fun (⟨n, db, q⟩, a) =>
-        encNat (gmHomDotFold (ofBits (undelimit (undelimit q)))
-          ((((db.drop (a * s n)).take (s n)).zip
-            ((frames (dropDelimited q)).map ofBits)).reverse)))
-      (encProd E encUnary) encBits :=
-    (computableInPolyTime_gmHomDotFold.comp (hN.prod hzip)).encoding_comp
   have hrange : ComputableInPolyTime (fun ⟨n, _, _⟩ => List.range (s n)) E (encList encUnary) := by
     realize_ppt
-  have hmap := ComputableInPolyTime.mapWithInput
+  exact (ComputableInPolyTime.mapWithInput
     (f := fun (⟨n, db, q⟩ : ℕ × List Bool × List Bool) (a : ℕ) =>
-      encNat (gmHomDotFold (ofBits (undelimit (undelimit q)))
-        ((((db.drop (a * s n)).take (s n)).zip
-          ((frames (dropDelimited q)).map ofBits)).reverse)))
-    hrange hf
-  exact hmap.encoding_comp
+      encNat (gmHomDotNat (ofBits (undelimit (undelimit q)))
+        ((db.drop (a * s n)).take (s n)) ((frames (dropDelimited q)).map ofBits)))
+    hrange (computableInPolyTime_gmHomDotNat hN hrow hcts).encoding_comp).encoding_comp
 
 /-- **Polynomial-time server answer of `gmMatrixFamily`** on `(1ⁿ, database, query)`, with the
 database encoded in canonical index order by `encFinFn`. -/
@@ -410,8 +317,7 @@ theorem computableInPolyTime_answer_gmMatrixFamily
 @[expose] def gmMatrixReconstructWord (s j : ℕ) (sk ans : List Bool) : Bool :=
   GoldwasserMicali.decrypt sk ((frames ans).getD (j / s) [])
 
-/-- `gmMatrixReconstructWord` is polynomial-time on `(1ⁿ, j, sk, ans)`. -/
-theorem computableInPolyTime_gmMatrixReconstructWord {s : ℕ → ℕ}
+private theorem computableInPolyTime_gmMatrixReconstructWord {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
     ComputableInPolyTime
       (fun (⟨n, j, sk, ans⟩ : ℕ × ℕ × List Bool × List Bool) =>
@@ -457,13 +363,14 @@ theorem isEfficient_gmMatrixFamily {keyGen : ℕ → ProbComp (List Bool × List
   answer_polyTime := computableInPolyTime_answer_gmMatrixFamily keyGen hs
   reconstruct_polyTime := computableInPolyTime_reconstruct_gmMatrixFamily keyGen hs
 
-/-! ### Simultaneous Headline Theorem -/
+/-! ### Simultaneous Headline Step -/
 
-/-- **Simultaneous security, sublinearity, and efficiency of the growing Goldwasser–Micali matrix
-family** (Blum moduli): perfect correctness, adaptive chosen-index privacy over `Fin (s n ^ 2)`
-from `QuadraticResiduosityHard`, `O(√(N n) · K n)` communication (strictly below `N n` once
-`8 * K n + 4 ≤ s n`), and honest-party efficiency, for every unary polynomial-time side length
-`s` and strict-PPT modulus sampler `gen`. -/
+/-- Growing-family simultaneous security, sublinearity, and efficiency step toward #12909 for
+`gmMatrixFamily` under `blumKeyGen` (after [KushilevitzOstrovsky1997], Section 3.1; parameterized
+by a strict-PPT Blum-modulus sampler `gen` under `QuadraticResiduosityHard`, #5293 §3 / #5578;
+uniform strict-PPT privacy model): perfect correctness, adaptive chosen-index privacy over
+`Fin (s n ^ 2)`, `O(√(N n) · K n)` communication (strictly below `N n` once `8 * K n + 4 ≤ s n`),
+and honest-party efficiency, for every unary polynomial-time side length `s`. -/
 theorem gmMatrixFamily_blum_secure_sublinear_efficient {gen : ℕ → ProbComp ModulusDesc}
     {sizeBound : ℕ → ℕ}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
@@ -484,7 +391,7 @@ theorem gmMatrixFamily_blum_secure_sublinear_efficient {gen : ℕ → ProbComp M
     isChosenIndexPrivate_gmMatrixFamily_blum hblum hsize hQR hs,
     hasCommBound_gmMatrixFamily_blum hupper s,
     fun n hn => gmMatrixWireBound_le_sqrt_mul (s n) (sizeBound n) hn,
-    fun _ h => gmMatrixFamily_comm_lt_dbSize h,
+    fun n h => by rw [sq]; exact gmMatrixWireBound_lt_sq h,
     isEfficient_gmMatrixFamily (GoldwasserMicali.isPPTOn_blumKeyGen hgen) hs⟩
 
 end Cslib.Crypto.Protocols.PIR.Computational
