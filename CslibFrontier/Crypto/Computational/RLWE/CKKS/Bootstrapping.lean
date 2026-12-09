@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Eval
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 public import Mathlib.Data.Matrix.Mul
-public import Mathlib.RingTheory.Polynomial.Chebyshev
 
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 import Mathlib.Tactic.FieldSimp
@@ -31,23 +30,23 @@ negacyclic rings `Negacyclic ℝ (2 ^ m)` (`1 ≤ m`), reusing `canonicalEmbed`,
 
 1. **Diagonal homomorphic linear transforms (`diagMatVec`, `diagLinear`)**:
    - `diagMatVec_eq_mulVec`: diagonal decomposition `M *ᵥ v = ∑ k, fun j => M j (j + k) * v (j + k)`
-     over any commutative semiring `R`.
-   - `canonicalEmbed_diagTransform_eq_mulVec`: plaintext-level `CoeffToSlot` / `SlotToCoeff`
-     identity over `canonicalEmbed` for all `1 ≤ m`.
+     over any non-unital non-associative semiring `R`.
+   - `canonicalEmbed_diagTransform_eq_mulVec`: plaintext-level linear-transform identity over
+     `canonicalEmbed` for every `m : ℕ`.
    - `diagLinear_phase_and_error_le`: RLWE ciphertext-level diagonal transform using base-`2^b`
-     rotation keys for `τ_{5^k}` with sharp `(2 ^ b - 1)` key-switching noise.
-2. **Scaled-sine modular reduction & double-angle Chebyshev iteration (`scaledSin`,
-   `doubleAngleStep`)**:
+     rotation keys for `τ_{5^k}` with sharp `(2 ^ b - 1)` key-switching noise and row-`ℓ₁` error
+     amplification `∑ i, ‖M j i‖`.
+2. **Scaled-sine modular reduction & double-angle recurrence (`scaledSin`, `doubleAngleStep`)**:
    - `scaled_sine_mod_approx_le`: cubic remainder bound
      `|scaledSin q x - (x - k * q)| ≤ (2 * π^2 / (3 * q^2)) * |x - k * q|^3`.
    - `abs_scaledSin_sub_le`: global `1`-Lipschitzness of `scaledSin q` for every `q : ℝ`.
-   - `doubleAngleStep_eq_chebyshev_T_two`, `doubleAngleStep_iter_cos`,
-     `doubleAngleStep_iter_cos_shift_eq_sin`, `doubleAngleStep_step_error_le`,
-     `doubleAngleStep_iter_error_le`: `r`-fold cosine-to-sine double-angle recurrence and
-     error propagation `≤ 5^r * δ₀` under `5^r * δ₀ ≤ 1 / 4`.
+   - `doubleAngleStep_iter_cos`, `doubleAngleStep_iter_cos_shift_eq_sin`,
+     `doubleAngleStep_step_error_le`, `doubleAngleStep_iter_error_le`: `r`-fold cosine-to-sine
+     double-angle recurrence and error propagation `≤ 5^r * δ₀` under
+     `r ≠ 0 → 5^(r - 1) * δ₀ ≤ 1 / 2`.
 3. **Combined modular-reduction error bound (`bootstrap_modReduce_error_le`)**:
-   - End-to-end slotwise bound combining `CoeffToSlot` error (via `1`-Lipschitzness of `scaledSin`),
-     double-angle approximation error, `EvalMod` error, `SlotToCoeff` error, and the cubic
+   - Slotwise `EvalMod` error bound combining `CoeffToSlot` error (via `1`-Lipschitzness of
+     `scaledSin`), double-angle approximation error, `EvalMod` evaluation error, and the cubic
      scaled-sine remainder.
 
 ## Main definitions
@@ -98,18 +97,18 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE
 /-! ### Diagonal Homomorphic Linear Transform (`CoeffToSlot` / `SlotToCoeff`) -/
 
 /-- Diagonal-sum representation of `M *ᵥ v`:
-`∑ k, fun j => M j (j + k) * v (j + k)` over any commutative semiring `R`. -/
-def diagMatVec {R : Type*} [CommSemiring R] {n : ℕ} (M : Matrix (Fin n) (Fin n) R)
+`∑ k, fun j => M j (j + k) * v (j + k)` over any non-unital non-associative semiring `R`. -/
+def diagMatVec {R : Type*} [NonUnitalNonAssocSemiring R] {n : ℕ} (M : Matrix (Fin n) (Fin n) R)
     (v : Fin n → R) : Fin n → R :=
   ∑ k : Fin n, fun j => M j (j + k) * v (j + k)
 
-@[simp] theorem diagMatVec_apply {R : Type*} [CommSemiring R] {n : ℕ}
+@[simp] theorem diagMatVec_apply {R : Type*} [NonUnitalNonAssocSemiring R] {n : ℕ}
     (M : Matrix (Fin n) (Fin n) R) (v : Fin n → R) (j : Fin n) :
     diagMatVec M v j = ∑ k : Fin n, M j (j + k) * v (j + k) := by
   simp [diagMatVec]
 
 /-- Diagonal matrix-vector identity: `M *ᵥ v = diagMatVec M v` for every `n : ℕ`. -/
-theorem diagMatVec_eq_mulVec {R : Type*} [CommSemiring R] {n : ℕ}
+theorem diagMatVec_eq_mulVec {R : Type*} [NonUnitalNonAssocSemiring R] {n : ℕ}
     (M : Matrix (Fin n) (Fin n) R) (v : Fin n → R) :
     M.mulVec v = diagMatVec M v := by
   funext j
@@ -120,8 +119,8 @@ theorem diagMatVec_eq_mulVec {R : Type*} [CommSemiring R] {n : ℕ}
 
 /-- Plaintext-level `CoeffToSlot` / `SlotToCoeff` identity over `canonicalEmbed`: summing diagonal
 products `diag k * τ_{5^k}(p)` computes `M *ᵥ canonicalEmbed (2 ^ m) hd p` whenever
-`M j (j + k) = canonicalEmbed (2 ^ m) hd (diag k) j` (`1 ≤ m`). -/
-theorem canonicalEmbed_diagTransform_eq_mulVec {m : ℕ} (hm : 1 ≤ m)
+`M j (j + k) = canonicalEmbed (2 ^ m) hd (diag k) j`. -/
+theorem canonicalEmbed_diagTransform_eq_mulVec {m : ℕ}
     (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ)
     (diag : Fin (2 ^ m / 2) → Negacyclic ℂ (2 ^ m))
     (hdiag : ∀ j k : Fin (2 ^ m / 2),
@@ -133,6 +132,9 @@ theorem canonicalEmbed_diagTransform_eq_mulVec {m : ℕ} (hm : 1 ≤ m)
       M.mulVec (canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero) p) := by
   rw [diagMatVec_eq_mulVec]
   funext j
+  have hm : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr fun hm0 => by
+    subst hm0
+    exact Fin.elim0 j
   rw [map_sum, Finset.sum_apply, diagMatVec_apply]
   refine Finset.sum_congr rfl fun k _ => ?_
   rw [map_mul, Pi.mul_apply, hdiag j k]
@@ -170,8 +172,8 @@ theorem diagLinear_body {m q ℓ : ℕ} (b : ℕ)
 
 /-- Homomorphic diagonal linear transform phase and canonical-embedding error bound: given valid
 base-`2^b` rotation keys for `τ_{5^k}`, `diagLinear` evaluates `M *ᵥ embedInt hd msg` slotwise
-with error at most `∑ k, B_diag k * (B_err + d * ℓ * d * (2^b - 1) * B_ksk)`. -/
-theorem diagLinear_phase_and_error_le {m q : ℕ} [NeZero q] (hm : 1 ≤ m)
+with error at most `(∑ i, ‖M j i‖) * (B_err + d * ℓ * d * (2^b - 1) * B_ksk)`. -/
+theorem diagLinear_phase_and_error_le {m q : ℕ} [NeZero q]
     (b ℓ B_ksk : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
     (s : Negacyclic (ZMod q) (2 ^ m))
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
@@ -183,8 +185,6 @@ theorem diagLinear_phase_and_error_le {m q : ℕ} [NeZero q] (hm : 1 ≤ m)
     (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ)
     (hM : ∀ j k : Fin (2 ^ m / 2),
       embedInt (pow_ne_zero m two_ne_zero) (diagPt k) j = M j (j + k))
-    (B_diag : Fin (2 ^ m / 2) → ℝ)
-    (hBdiag : ∀ k j, ‖embedInt (pow_ne_zero m two_ne_zero) (diagPt k) j‖ ≤ B_diag k)
     (ct : Ciphertext (2 ^ m) q) (msg err : Negacyclic ℤ (2 ^ m)) {B_err : ℝ}
     (hph : ct.phase s = castPoly (msg + err))
     (hBerr : ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) err j‖ ≤ B_err) :
@@ -197,7 +197,7 @@ theorem diagLinear_phase_and_error_le {m q : ℕ} [NeZero q] (hm : 1 ≤ m)
     (diagLinear b rotPow diagPt ct).phase s = castPoly (msg_out + err_out) ∧
       embedInt hd msg_out = M.mulVec (embedInt hd msg) ∧
       ∀ j : Fin (2 ^ m / 2), ‖embedInt hd err_out j‖ ≤
-        ∑ k : Fin (2 ^ m / 2), B_diag k * (B_err +
+        (∑ i : Fin (2 ^ m / 2), ‖M j i‖) * (B_err +
           ((2 ^ m : ℕ) : ℝ) * (ℓ : ℝ) * ((2 ^ m : ℕ) : ℝ) *
             ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) := by
   let hd := pow_ne_zero m two_ne_zero
@@ -231,6 +231,8 @@ theorem diagLinear_phase_and_error_le {m q : ℕ} [NeZero q] (hm : 1 ≤ m)
         linarith
       have herr_rot : ‖embedInt hd (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) err) j‖ ≤
           B_err := by
+        have hm : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr fun h0 =>
+          Fin.elim0 (cast (congrArg (fun t => Fin (2 ^ t / 2)) h0) j)
         rw [embedInt_apply, mapPoly_galoisAutomorph, canonicalEmbed_automorph_five_pow hm,
           ← embedInt_apply]
         exact hBerr _
@@ -242,21 +244,23 @@ theorem diagLinear_phase_and_error_le {m q : ℕ} [NeZero q] (hm : 1 ≤ m)
           (castPoly (diagPt k))).phase s := by
       simp only [Ciphertext.phase, diagLinear, Finset.sum_mul, Finset.sum_sub_distrib]
     rw [hph_sum, Finset.sum_congr rfl fun k _ => (hterm k).1, ← map_sum, Finset.sum_add_distrib]
-  · rw [diagMatVec_eq_mulVec]
+  · have hmul := canonicalEmbed_diagTransform_eq_mulVec M
+      (fun k => mapPoly (Int.castRingHom ℂ) (diagPt k))
+      (fun j k => by rw [← embedInt_apply]; exact hM j k)
+      (mapPoly (Int.castRingHom ℂ) msg)
     funext j
-    rw [map_sum, Finset.sum_apply, diagMatVec_apply]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    rw [map_mul, Pi.mul_apply, hM j k, embedInt_apply, mapPoly_galoisAutomorph]
-    simpa only [Fin.add_def, ← embedInt_apply] using
-      congrArg (M j (j + k) * ·)
-        (canonicalEmbed_automorph_five_pow hm k.val (mapPoly (Int.castRingHom ℂ) msg) j)
-  · simp only [map_sum, Finset.sum_apply]
+    have hj := congrFun hmul j
+    simpa only [embedInt_apply, map_sum, map_mul, mapPoly_galoisAutomorph, Matrix.mulVec,
+      dotProduct] using hj
+  · have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt (Nat.zero_lt_of_lt j.isLt)⟩
+    rw [← Fintype.sum_equiv (Equiv.addLeft j) (fun k => ‖M j (j + k)‖)
+      (fun i => ‖M j i‖) fun _ => rfl, Finset.sum_mul]
+    simp only [map_sum, Finset.sum_apply]
     refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun k _ => ?_)
-    rw [map_mul, Pi.mul_apply, norm_mul]
-    exact mul_le_mul (hBdiag k j) ((hterm k).2 j) (norm_nonneg _)
-      ((norm_nonneg _).trans (hBdiag k j))
+    rw [map_mul, Pi.mul_apply, norm_mul, ← hM j k]
+    exact mul_le_mul_of_nonneg_left ((hterm k).2 j) (norm_nonneg _)
 
-/-! ### Scaled-Sine Modular Reduction & Double-Angle Chebyshev Approximation -/
+/-! ### Scaled-Sine Modular Reduction & Double-Angle Cosine Recurrence -/
 
 /-- Scaled sine approximation to modular reduction modulo `q`:
 `scaledSin q x = (q / (2 * π)) * sin (2 * π * x / q)`. -/
@@ -326,15 +330,10 @@ theorem abs_scaledSin_sub_le (q x₁ x₂ : ℝ) :
           mul_le_mul_of_nonneg_left (hsin.trans_eq harg) (by positivity)
       _ = |x₁ - x₂| := by field_simp [hqabs.ne', hpi.ne']
 
-/-- Double-angle cosine step `y ↦ 2 * y ^ 2 - 1`, equal to the Chebyshev polynomial `T₂(y)`. -/
+/-- Double-angle cosine step `y ↦ 2 * y ^ 2 - 1` (`cos (2 * θ) = doubleAngleStep (cos θ)`). -/
 noncomputable def doubleAngleStep (y : ℝ) : ℝ := 2 * y ^ 2 - 1
 
 @[simp] theorem doubleAngleStep_apply (y : ℝ) : doubleAngleStep y = 2 * y ^ 2 - 1 := by rfl
-
-theorem doubleAngleStep_eq_chebyshev_T_two (y : ℝ) :
-    doubleAngleStep y = (Polynomial.Chebyshev.T ℝ 2).eval y := by
-  rw [Polynomial.Chebyshev.T_two]
-  simp [doubleAngleStep_apply]
 
 /-- Iterated double-angle recurrence: `doubleAngleStep^[r] (cos θ) = cos (2 ^ r * θ)`. -/
 theorem doubleAngleStep_iter_cos (r : ℕ) (θ : ℝ) :
@@ -354,10 +353,10 @@ theorem doubleAngleStep_iter_cos_shift_eq_sin (q : ℝ) (r : ℕ) (x : ℝ) :
   have h2r : (2 : ℝ) ^ r ≠ 0 := by positivity
   rw [doubleAngleStep_iter_cos, mul_div_cancel₀ _ h2r, Real.cos_sub_pi_div_two]
 
-/-- Single-step error amplification for `doubleAngleStep`: if `|y - cos θ| ≤ δ ≤ 1 / 4`, then
+/-- Single-step error amplification for `doubleAngleStep`: if `|y - cos θ| ≤ δ ≤ 1 / 2`, then
 `|doubleAngleStep y - cos (2 * θ)| ≤ 5 * δ`. -/
 theorem doubleAngleStep_step_error_le {y θ δ : ℝ} (hy : |y - Real.cos θ| ≤ δ)
-    (hδ : δ ≤ 1 / 4) :
+    (hδ : δ ≤ 1 / 2) :
     |doubleAngleStep y - Real.cos (2 * θ)| ≤ 5 * δ := by
   let e : ℝ := y - Real.cos θ
   have hy_eq : y = Real.cos θ + e := by simp [e]
@@ -368,7 +367,7 @@ theorem doubleAngleStep_step_error_le {y θ δ : ℝ} (hy : |y - Real.cos θ| �
   have hfac : |4 * Real.cos θ + 2 * e| ≤ 5 := by
     have h1 := abs_add_le (4 * Real.cos θ) (2 * e)
     have hcos_bd : |Real.cos θ| ≤ 1 := Real.abs_cos_le_one θ
-    have he_bd : |e| ≤ 1 / 4 := hy.trans hδ
+    have he_bd : |e| ≤ 1 / 2 := hy.trans hδ
     rw [abs_mul, abs_mul, abs_of_pos (by norm_num : (0 : ℝ) < 4),
       abs_of_pos (by norm_num : (0 : ℝ) < 2)] at h1
     linarith
@@ -377,45 +376,45 @@ theorem doubleAngleStep_step_error_le {y θ δ : ℝ} (hy : |y - Real.cos θ| �
         mul_le_mul_of_nonneg_right hfac (abs_nonneg e)
     _ ≤ 5 * δ := mul_le_mul_of_nonneg_left hy (by norm_num)
 
-/-- Multi-step double-angle error propagation: if `|y₀ - cos θ₀| ≤ δ₀` and `5 ^ r * δ₀ ≤ 1 / 4`,
-then `|doubleAngleStep^[r] y₀ - cos (2 ^ r * θ₀)| ≤ 5 ^ r * δ₀`. -/
+/-- Multi-step double-angle error propagation: if `|y₀ - cos θ₀| ≤ δ₀` and
+`r ≠ 0 → 5 ^ (r - 1) * δ₀ ≤ 1 / 2`, then
+`|doubleAngleStep^[r] y₀ - cos (2 ^ r * θ₀)| ≤ 5 ^ r * δ₀`. -/
 theorem doubleAngleStep_iter_error_le :
     ∀ {r : ℕ} {y₀ θ₀ δ₀ : ℝ},
-      |y₀ - Real.cos θ₀| ≤ δ₀ → 5 ^ r * δ₀ ≤ 1 / 4 →
+      |y₀ - Real.cos θ₀| ≤ δ₀ → (r ≠ 0 → 5 ^ (r - 1) * δ₀ ≤ 1 / 2) →
       |doubleAngleStep^[r] y₀ - Real.cos (2 ^ r * θ₀)| ≤ 5 ^ r * δ₀
   | 0, y₀, θ₀, δ₀, hy, _ => by simpa using hy
   | r + 1, y₀, θ₀, δ₀, hy, hδ => by
       have hδ_nn : 0 ≤ δ₀ := (abs_nonneg _).trans hy
-      have h5r_le : (5 : ℝ) ^ r * δ₀ ≤ 5 ^ (r + 1) * δ₀ := by
-        rw [pow_succ']
-        have : (5 : ℝ) ^ r * δ₀ ≤ 5 * ((5 : ℝ) ^ r * δ₀) :=
-          le_mul_of_one_le_left (by positivity) (by norm_num)
-        linarith
-      have ih := doubleAngleStep_iter_error_le (r := r) hy (h5r_le.trans hδ)
+      have hδr_top : (5 : ℝ) ^ r * δ₀ ≤ 1 / 2 := by simpa using hδ (Nat.succ_ne_zero r)
+      have hδr_prev : r ≠ 0 → (5 : ℝ) ^ (r - 1) * δ₀ ≤ 1 / 2 := fun _ =>
+        (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) (Nat.sub_le r 1))
+          hδ_nn).trans hδr_top
+      have ih := doubleAngleStep_iter_error_le (r := r) hy hδr_prev
       rw [Function.iterate_succ_apply', pow_succ', mul_assoc (2 : ℝ) (2 ^ r) θ₀]
-      exact (doubleAngleStep_step_error_le ih (h5r_le.trans hδ)).trans_eq (by rw [pow_succ']; ring)
+      exact (doubleAngleStep_step_error_le ih hδr_top).trans_eq (by rw [pow_succ']; ring)
 
 /-! ### Combined CKKS Homomorphic-Sine Modular-Reduction Error Bound -/
 
 /-- Combined CKKS homomorphic-sine modular-reduction error bound: for any `x = m + k * q` with
 `|m| ≤ ε` (`0 < q`), `CoeffToSlot` slot value `x_c2s` with `|x_c2s - x| ≤ ε_c2s`, depth-`r`
 double-angle approximation `y₀` of `cos ((2 * π * x_c2s / q - π / 2) / 2 ^ r)` within `δ₀`
-(`5 ^ r * δ₀ ≤ 1 / 4`), `EvalMod` error `ε_eval`, and `SlotToCoeff` error `ε_s2c`, the final slot
-output satisfies:
-`‖out - m‖ ≤ (2 * π^2 / (3 * q^2)) * ε^3 + (q / (2 * π)) * (5^r * δ₀) + ε_c2s + ε_eval + ε_s2c`. -/
+(`r ≠ 0 → 5 ^ (r - 1) * δ₀ ≤ 1 / 2`), and `EvalMod` evaluation error `ε_eval` around the
+scaled double-angle output, the `EvalMod` slot output satisfies:
+`‖out_eval - m‖ ≤ (2 * π^2 / (3 * q^2)) * ε^3 + (q / (2 * π)) * (5^r * δ₀) + ε_c2s + ε_eval`.
+-/
 theorem bootstrap_modReduce_error_le
-    {q m ε x x_c2s ε_c2s y₀ δ₀ ε_eval ε_s2c : ℝ} {k : ℤ} {r : ℕ}
-    {out_eval out : ℂ}
+    {q m ε x x_c2s ε_c2s y₀ δ₀ ε_eval : ℝ} {k : ℤ} {r : ℕ}
+    {out_eval : ℂ}
     (hq : 0 < q) (hx : x = m + (k : ℝ) * q) (hm : |m| ≤ ε)
     (hc2s : |x_c2s - x| ≤ ε_c2s)
     (hy : |y₀ - Real.cos ((2 * Real.pi * x_c2s / q - Real.pi / 2) / 2 ^ r)| ≤ δ₀)
-    (hδ : 5 ^ r * δ₀ ≤ 1 / 4)
-    (heval : ‖out_eval - (((q / (2 * Real.pi)) * doubleAngleStep^[r] y₀ : ℝ) : ℂ)‖ ≤ ε_eval)
-    (hs2c : ‖out - out_eval‖ ≤ ε_s2c) :
-    ‖out - (m : ℂ)‖ ≤
+    (hδ : r ≠ 0 → 5 ^ (r - 1) * δ₀ ≤ 1 / 2)
+    (heval : ‖out_eval - (((q / (2 * Real.pi)) * doubleAngleStep^[r] y₀ : ℝ) : ℂ)‖ ≤ ε_eval) :
+    ‖out_eval - (m : ℂ)‖ ≤
       (2 * Real.pi ^ 2 / (3 * q ^ 2)) * ε ^ 3 +
       (q / (2 * Real.pi)) * (5 ^ r * δ₀) +
-      ε_c2s + ε_eval + ε_s2c := by
+      ε_c2s + ε_eval := by
   have hpi : 0 < Real.pi := Real.pi_pos
   have hqpi : 0 ≤ q / (2 * Real.pi) := by positivity
   let ideal_c2s : ℝ := (q / (2 * Real.pi)) * doubleAngleStep^[r] y₀
@@ -441,9 +440,8 @@ theorem bootstrap_modReduce_error_le
     have h1 := abs_sub_le ideal_c2s (scaledSin q x_c2s) m
     have h2 := abs_sub_le (scaledSin q x_c2s) (scaledSin q x) m
     linarith
-  have hA := norm_sub_le (out - out_eval) (-(out_eval - (m : ℂ)))
   have hB := norm_sub_le (out_eval - (ideal_c2s : ℂ)) (-((ideal_c2s : ℂ) - (m : ℂ)))
-  simp only [sub_neg_eq_add, norm_neg, sub_add_sub_cancel] at hA hB
+  simp only [sub_neg_eq_add, norm_neg, sub_add_sub_cancel] at hB
   linarith
 
 end Cslib.Crypto.RLWE.CKKS
