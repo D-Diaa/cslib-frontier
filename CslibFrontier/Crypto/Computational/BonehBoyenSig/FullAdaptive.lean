@@ -9,16 +9,13 @@ module
 
 public import CslibFrontier.Crypto.Computational.BonehBoyenSig.FullSim
 public import CslibFrontier.Crypto.Computational.Signature.Scheme
-import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
-import CslibFrontier.Languages.Probabilistic.Oracle.Lipschitz
 import CslibFrontier.Languages.Probabilistic.Oracle.RunLogAgree
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
+import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Languages.Probabilistic.Presample
 import CslibFrontier.Probability.IID
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformSubset
@@ -73,8 +70,6 @@ locally, so no internal theorem/section/page locators are asserted):
 ## Main results
 
 * `Cslib.Crypto.BonehBoyenSig.fullScheme_correct`: unconditional correctness of `fullScheme`.
-* `Cslib.Crypto.BonehBoyenSig.succProbability_fullEufCmaGame_le_fullSufCmaGame`: `sEUF-CMA`
-  dominates `EUF-CMA` (via `Signature.Scheme.succProbability_eufCmaExperiment_le`).
 * `Cslib.Crypto.BonehBoyenSig.succProbability_fullSufCmaGame_le_add`: Type-1 / Type-2 dichotomy
   `succProb(fullSufCmaGame) ≤ succProb(fullType1Game) + succProb(fullType2Game)`.
 * `Cslib.Crypto.BonehBoyenSig.succProbability_fullType1Game_le_sdh`: adaptive Type-1 reduction
@@ -439,9 +434,9 @@ private theorem fullGame_le_saltOracle {P : PairingGroupFamily} {desc : P.G₀.D
       PMF.bind_apply_le_add_const_on_support _ true fun y _ => ?_
   dsimp only
   rw [eval_runLog_eq_runLogPMF, eval_runLog_eq_runLogPMF]
-  have hcl := (ProbOracleComp.closeTo_runWith_of_isQueryBounded _ _ (hA (mkFullPK P desc γ x y))
-    (fun m l => (hclose (mkFullPK P desc γ x y).g₀' x y m).map fun r => (r, l ++ [(m, r)])) []).map
-    fun z => decide (win γ x y z.1 z.2)
+  have hcl := (ProbOracleComp.closeTo_runWith_of_isQueryBounded
+    (fun m l => (hclose (mkFullPK P desc γ x y).g₀' x y m).map fun r => (r, l ++ [(m, r)]))
+    (hA (mkFullPK P desc γ x y)) []).map fun z => decide (win γ x y z.1 z.2)
   simpa only [PMF.toOuterMeasure_apply_singleton, PMF.map, runLogPMF, Function.comp_def] using
     hcl {true}
 
@@ -903,16 +898,6 @@ section CombinedBounds
 
 variable (P : PairingGroupFamily) (desc : P.G₀.Desc)
 
-/-- Strong `sEUF-CMA` dominates existential `EUF-CMA` for `fullScheme P desc` (via
-`Signature.Scheme.succProbability_eufCmaExperiment_le`). -/
-theorem succProbability_fullEufCmaGame_le_fullSufCmaGame
-    (A : Signature.Forger (FullPublicKey P desc) (ZMod (P.G₀.order desc))
-      (FullSig (P.G₀.Carrier desc) (P.G₀.order desc))) :
-    Game.succProbability (fullEufCmaGame P desc A) ≤
-      Game.succProbability (fullSufCmaGame P desc A) := by
-  let _ : Inhabited (FullSig (P.G₀.Carrier desc) (P.G₀.order desc)) := ⟨⟨0, 0⟩⟩
-  exact (fullScheme P desc).succProbability_eufCmaExperiment_le A
-
 /-- **Type-1 / Type-2 dichotomy** for Full Boneh–Boyen: every valid fresh `sEUF-CMA` forgery
 triggers either the Type-1 collision event or the Type-2 fresh-exponent / root-hit event. -/
 theorem succProbability_fullSufCmaGame_le_add
@@ -991,8 +976,9 @@ theorem succProbability_fullEufCmaGame_le_sdh {d qₛ : ℕ} (hq : qₛ ≤ d)
       Game.succProbability (sdhGame P desc d (fullType1ToSDH P desc d qₛ A)) +
         Game.succProbability (sdhGame P desc d (fullType2ToSDH P desc d qₛ A)) +
         (qₛ : ℝ≥0) / ((P.G₀.order desc - 1 : ℕ) : ℝ≥0) +
-        ((2 * qₛ : ℕ) : ℝ≥0) / (P.G₀.order desc : ℝ≥0) :=
-  (succProbability_fullEufCmaGame_le_fullSufCmaGame P desc A).trans
+        ((2 * qₛ : ℕ) : ℝ≥0) / (P.G₀.order desc : ℝ≥0) := by
+  let _ : Inhabited (FullSig (P.G₀.Carrier desc) (P.G₀.order desc)) := ⟨⟨0, 0⟩⟩
+  exact ((fullScheme P desc).succProbability_eufCmaExperiment_le A).trans
     (succProbability_fullSufCmaGame_le_sdh P desc hq hA)
 
 end CombinedBounds

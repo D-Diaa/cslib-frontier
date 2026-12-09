@@ -397,8 +397,13 @@ theorem replayForger11_succProb_zero :
     rw [ProbOracleComp.runLogWith_some, eval_runLog_query_pure, PMF.bind_bind]
     refine bind_eq_zero_of_support _ _ fun s₁ _ => ?_
     simp [freshPair, PMF.pure_apply]
-  exact ⟨hsuf, le_antisymm
-    ((succProbability_fullEufCmaGame_le_fullSufCmaGame primePairing d11 replayForger11).trans
-      hsuf.le) zero_le⟩
+  have heuf : ∀ (P : PairingGroupFamily) (desc : P.G₀.Desc)
+      (A : Signature.Forger (FullPublicKey P desc) (ZMod (P.G₀.order desc))
+        (FullSig (P.G₀.Carrier desc) (P.G₀.order desc))),
+      Game.succProbability (fullEufCmaGame P desc A) ≤
+        Game.succProbability (fullSufCmaGame P desc A) := fun P desc A => by
+    let _ : Inhabited (FullSig (P.G₀.Carrier desc) (P.G₀.order desc)) := ⟨⟨0, 0⟩⟩
+    exact (fullScheme P desc).succProbability_eufCmaExperiment_le A
+  exact ⟨hsuf, le_antisymm ((heuf primePairing d11 replayForger11).trans hsuf.le) zero_le⟩
 
 end CslibFrontierTests.Crypto.BonehBoyenFullAdaptive

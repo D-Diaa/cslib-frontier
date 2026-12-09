@@ -46,8 +46,6 @@ first reply is `1`-Lipschitz.
   [BrownCohenIrvingPiliouras2024, Definition 6.1] on `Bool` replies and output.
 * `Cslib.ProbOracleComp.closeTo_run_of_isQueryBounded`: running a `Q`-query `ProbOracleComp`
   against `ε`-close probabilistic oracles stays within statistical distance `Q * ε`.
-* `Cslib.ProbOracleComp.closeTo_runWith_of_isQueryBounded`: running a `Q`-query `ProbOracleComp`
-  against `ε`-close stateful `PMF` oracles stays within statistical distance `Q * ε`.
 
 ## References
 
@@ -178,32 +176,5 @@ theorem closeTo_run_of_isQueryBounded {Query β : Type} {spec : Query → Type}
       (fun q => ProbComp.eval (oracle₂ q)) ε hclose
   simpa only [ProbOracleComp.eval_run, OracleComp.evalWith_eq_interpret, ENNReal.coe_natCast] using
     hLip
-
-/-- Replacing a stateful `PMF` oracle `oracle₁` by a stateful oracle `oracle₂` that is `ε`-close at
-every query and state moves the joint `(result, state)` law of any `Q`-query `ProbOracleComp`
-program by at most `Q * ε`. -/
-theorem closeTo_runWith_of_isQueryBounded {Query State β : Type} {spec : Query → Type}
-    (oracle₁ oracle₂ : (q : Query) → StateT State PMF (spec q))
-    {prog : ProbOracleComp spec β} {Q : ℕ} (hQ : prog.IsQueryBounded Q)
-    {ε : ℝ≥0∞} (hclose : ∀ q s, CloseTo (oracle₁ q s) (oracle₂ q s) ε) (s : State) :
-    CloseTo (ProbOracleComp.runWith oracle₁ prog s) (ProbOracleComp.runWith oracle₂ prog s)
-      ((Q : ℝ≥0∞) * ε) := by
-  have h := OracleComp.closeTo_run_interpret_simulation
-    (cost := Sum.elim (fun _ => 0) (fun _ => 1))
-    (oracle := sumHandler (fun k => StateT.lift (ProbComp.unifOracle k)) oracle₁)
-    (oracle' := sumHandler (fun k => StateT.lift (ProbComp.unifOracle k)) oracle₂)
-    (relate := PMF.pure) (ε := ε)
-    (fun q st => by
-      cases q with
-      | inl k =>
-        simp only [Sum.elim_inl, Nat.cast_zero, zero_mul, PMF.pure_bind, PMF.pure_map,
-          Prod.mk.eta, PMF.bind_pure]
-        exact CloseTo.refl _
-      | inr q =>
-        simpa only [Sum.elim_inr, Nat.cast_one, one_mul, PMF.pure_bind, PMF.pure_map, PMF.map_id,
-          Prod.mk.eta, PMF.bind_pure] using hclose q st)
-    prog hQ s
-  simpa only [ProbOracleComp.runWith_eq_run_interpret, PMF.pure_bind, PMF.pure_map, Prod.mk.eta,
-    PMF.bind_pure] using h
 
 end Cslib.ProbOracleComp
