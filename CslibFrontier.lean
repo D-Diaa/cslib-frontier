@@ -1496,6 +1496,7 @@ public import CslibFrontier.Computability.Streaming.Communication
 public import CslibFrontier.Crypto.Computational.OneWay.LiuPass
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.Guess
 public import CslibFrontier.Computability.Complexity.Classes.PCP.Oracle
+public import CslibFrontier.Crypto.Primitives.NonMalleableCode.Existence
 public import CslibFrontier.Foundations.Combinatorics.SymmetricFunctions.BenderKnuthPieriRulesAndKostkaSchurBasis
 public import CslibFrontier.Computability.Circuit.Arithmetic.Encoding
 public import CslibFrontier.Foundations.Computability.RecursiveInClockedJoin
@@ -10966,6 +10967,7 @@ public import CslibFrontier.Computability.WordRAM.Multiword.Workspace
 public import CslibFrontier.Crypto.Game.Linear
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.StreamingFixedPrime.Step
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Sum
+public import CslibFrontier.Crypto.Primitives.NonMalleableCode
 public import CslibFrontier.Computability.Complexity.Classes.A0PP.Oracle
 public import CslibFrontier.Computability.Communication.CliqueIndependentSet
 public import CslibFrontier.Computability.Communication.Nondeterministic.Ambiguity
