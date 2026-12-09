@@ -14,6 +14,7 @@ public import CslibFrontier.Languages.Probabilistic.Vector
 public import CslibFrontier.Probability.Product
 public import Mathlib.Algebra.Polynomial.BigOperators
 
+import CslibFrontier.Foundations.Data.Fintype.FiberEquiv
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.Product.Reindex
@@ -496,18 +497,6 @@ private theorem ProbComp.eval_pi_perm {nY : ℕ} (f g : Fin nY → ProbComp (ZMo
   congr 1 with resp : 1
   exact PMF.uniformOfFintype_bind_bijective (Equiv.mulLeft σ).bijective fun _ => rfl
 
-/-- Two label vectors with equal fibre sizes differ by a permutation. -/
-private theorem exists_perm_of_ofFn_perm {α : Type} {n : ℕ} {f g : Fin n → α}
-    (h : (List.ofFn f).Perm (List.ofFn g)) : ∃ σ : Equiv.Perm (Fin n), ∀ i, g (σ i) = f i := by
-  classical
-  have hcard : ∀ a, Fintype.card {i // f i = a} = Fintype.card {i // g i = a} := fun a => by
-    rw [Fintype.card_subtype, Fintype.card_subtype]
-    have := h.count_eq a
-    rw [List.count_ofFn, List.count_ofFn] at this
-    convert this
-  exact ⟨Equiv.ofFiberEquiv fun a => Fintype.equivOfCardEq (hcard a),
-    Equiv.ofFiberEquiv_map _⟩
-
 omit [NeZero N] in
 /-- The real labels (`some y` for `y ∈ X`, `none` otherwise) are a rearrangement of the simulator
 labels. -/
@@ -548,8 +537,7 @@ private theorem exists_perm_labels {nY : ℕ} (X : Finset (ZMod N)) {ys : Fin nY
         simp only [List.mem_filter, Bool.not_eq_true', decide_eq_false_iff_not] at hy
         simp [hy.2], List.map_const']
       have hlen' : (l.filter fun x => !decide (x ∈ X)).length = nY - L.length := by
-        have := hfilt.length_eq
-        omega
+        rw [← hfilt.length_eq, ← hlen, Nat.add_sub_cancel_left]
       exact hlen' ▸ List.Perm.refl _
   have hsim : List.ofFn (fun i : Fin nY => L[(i : ℕ)]?) =
       L.map some ++ List.replicate (nY - L.length) none := by
@@ -560,8 +548,9 @@ private theorem exists_perm_labels {nY : ℕ} (X : Finset (ZMod N)) {ys : Fin nY
       simp [hi]
     · rw [List.getElem_append_right (by simpa using hi)]
       simp [hi]
-  exact exists_perm_of_ofFn_perm (f := fun i : Fin nY => L[(i : ℕ)]?)
-    (g := fun j => if ys j ∈ X then some (ys j) else none) (by rw [hsim]; exact hreal.symm)
+  refine (Equiv.exists_apply_eq_iff_map_univ_eq (f := fun i : Fin nY => L[(i : ℕ)]?)
+    (g := fun j => if ys j ∈ X then some (ys j) else none)).2 ?_
+  simpa only [Fin.univ_val_map, hsim] using Multiset.coe_eq_coe.2 hreal.symm
 
 /-- Concrete fixed-modulus step toward server privacy in [FreedmanNissimPinkas2004] (not the cited
 result; the simulator has no efficiency claim, #5293): when the server elements are distinct and
