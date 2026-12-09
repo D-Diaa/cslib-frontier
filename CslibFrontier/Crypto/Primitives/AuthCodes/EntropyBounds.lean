@@ -237,12 +237,7 @@ theorem impersonationProb_ge_card_div [Fintype S] [Fintype M] [Nonempty M]
               Finset.card_univ, nsmul_eq_mul]
     simp_rw [hrow, ENNReal.tsum_mul_left, pK.tsum_coe, mul_one]
   have hsum : ∑ m : M, (pK.toOuterMeasure {k | c.valid k m}).toReal = (Fintype.card S : ℝ) := by
-    have huniv : pK.toOuterMeasure Set.univ = 1 := by
-      rw [PMF.toOuterMeasure_apply]
-      simp
-    have hfin (m : M) : pK.toOuterMeasure {k | c.valid k m} ≠ ⊤ :=
-      ne_top_of_le_ne_top ENNReal.one_ne_top (huniv ▸ pK.toOuterMeasure.mono (Set.subset_univ _))
-    rw [← ENNReal.toReal_sum fun m _ => hfin m, henn]
+    rw [← ENNReal.toReal_sum fun m _ => PMF.toOuterMeasure_ne_top pK _, henn]
     ennreal_to_real
   have hle : (Fintype.card S : ℝ) ≤ (Fintype.card M : ℝ) * impersonationProb c pK := by
     calc (Fintype.card S : ℝ)
@@ -389,10 +384,8 @@ theorem neg_mutualInfo_le_logb_impersonationProb [Fintype M] [Nonempty M] [Finit
         Set.indicator_apply, Set.mem_ofPred_eq, f, eq_comm (a := true), decide_eq_true_iff,
         Finset.mul_sum]
       exact Finset.sum_congr rfl fun k _ => by split_ifs <;> simp
-    have huniv : pK.toOuterMeasure Set.univ = 1 :=
-      (PMF.toOuterMeasure_apply _ _).trans (by simpa using pK.tsum_coe)
-    rw [heval, ENNReal.toReal_sum fun m _ => ENNReal.mul_ne_top (PMF.apply_ne_top _ _)
-      (ne_top_of_le_ne_top ENNReal.one_ne_top (huniv ▸ pK.toOuterMeasure.mono (Set.subset_univ _)))]
+    rw [heval, ENNReal.toReal_sum fun m _ =>
+      ENNReal.mul_ne_top (PMF.apply_ne_top _ _) (PMF.toOuterMeasure_ne_top pK _)]
     calc ∑ m : M, (pM m * pK.toOuterMeasure {k | c.valid k m}).toReal
         ≤ ∑ m : M, (pM m).toReal * impersonationProb c pK :=
           Finset.sum_le_sum fun m _ => by
@@ -621,8 +614,9 @@ theorem max_deceptionProb_of_isPairwiseIndependentHash [Fintype S] [Nontrivial S
 pairwise independent with `|K| = |T| ^ 2`, under uniform keys and any source prior `pS`,
 `H(K) = 2 log₂ |T|`, `H(K | M) = log₂ |T|`, and `I(M; K) = log₂ |T|`, witnessing individual
 equality in `impersonationProb_ge_rpow_neg_mutualInfo` and
-`substitutionProb_ge_rpow_neg_conditionalEntropy`. -/
-theorem entropies_of_isPairwiseIndependentHash [Finite S] [Nontrivial S] [Fintype T]
+`substitutionProb_ge_rpow_neg_conditionalEntropy` (the entropies themselves hold without
+`[Nontrivial S]`). -/
+theorem entropies_of_isPairwiseIndependentHash [Finite S] [Fintype T]
     [DecidableEq T] [Fintype K] [Nonempty K] (c : CartesianAuthCode S T K)
     (hh : IsPairwiseIndependentHash c.tag) (hcard : Fintype.card K = Fintype.card T ^ 2)
     (pS : PMF S) :
@@ -632,37 +626,74 @@ theorem entropies_of_isPairwiseIndependentHash [Finite S] [Nontrivial S] [Fintyp
       PMF.mutualInfo (authMsgKeyPMF c.toAuthCode pS (PMF.uniformOfFintype K)) =
         Real.logb 2 (Fintype.card T) := by
   classical
-  let := Fintype.ofFinite S
   have : Nonempty T := ⟨c.tag ‹Nonempty K›.some pS.support_nonempty.nonempty.some⟩
-  have hHK : PMF.entropy (PMF.uniformOfFintype K) = 2 * Real.logb 2 (Fintype.card T) := by
+  set pK := PMF.uniformOfFintype K
+  set ρ := authMsgKeyPMF c.toAuthCode pS pK
+  have hHK : PMF.entropy pK = 2 * Real.logb 2 (Fintype.card T) := by
     rw [PMF.entropy_uniform, hcard, Nat.cast_pow, Real.logb_pow]
     ring
-  have hMI_ge : Real.logb 2 (Fintype.card T) ≤
-      PMF.mutualInfo (authMsgKeyPMF c.toAuthCode pS (PMF.uniformOfFintype K)) := by
-    have h := neg_mutualInfo_le_logb_impersonationProb c.toAuthCode pS (PMF.uniformOfFintype K)
-    rw [impersonationProb_of_isPairwiseIndependentHash c hh, Real.logb_inv] at h
+  have hρ_eq : ρ = (pS.bind fun s => pK.map (s, ·)).map
+      (fun p : S × K => ((p.1, c.tag p.2 p.1), p.2)) := by
+    simp only [ρ, authMsgKeyPMF, CartesianAuthCode.toAuthCode, PMF.map_bind, PMF.map_comp,
+      Function.comp_def]
+  have hinj : Function.Injective (fun p : S × K => ((p.1, c.tag p.2 p.1), p.2)) := by
+    rintro ⟨s₁, k₁⟩ ⟨s₂, k₂⟩ h
+    obtain ⟨h1, rfl⟩ := Prod.mk.inj h
+    exact Prod.ext (Prod.mk.inj h1).1 rfl
+  have hHρ : PMF.entropy ρ = PMF.entropy pS + PMF.entropy pK := by
+    rw [hρ_eq, PMF.entropy_map_of_injective _ hinj, PMF.entropy_prod]
+  have hM_eq : ρ.map Prod.fst = pS.bind fun s => (PMF.uniformOfFintype T).map (s, ·) := by
+    ext ⟨s, t⟩
+    rw [PMF.bind_map_prodMk_apply, PMF.uniformOfFintype_apply,
+      show ρ.map Prod.fst = pS.bind fun s' => pK.map fun k => (s', c.tag k s') by
+        simp only [ρ, authMsgKeyPMF, CartesianAuthCode.toAuthCode, PMF.map_bind, PMF.map_comp,
+          Function.comp_def]]
+    rw [PMF.bind_apply, tsum_eq_single s fun s' hs' => by
+      simp [PMF.map_apply, Prod.mk.injEq, Ne.symm hs']]
+    congr 1
+    rw [PMF.map_apply, ← impProb_of_isPairwiseIndependentHash c hh s t, impProb,
+      PMF.toOuterMeasure_apply]
+    refine tsum_congr fun k => ?_
+    simp only [pK, Prod.mk.injEq, true_and, Set.indicator_apply, Set.mem_ofPred_eq,
+      CartesianAuthCode.valid_iff, eq_comm (a := t)]
+  have hHM : PMF.entropy (ρ.map Prod.fst) = PMF.entropy pS + Real.logb 2 (Fintype.card T) := by
+    rw [hM_eq, PMF.entropy_prod, PMF.entropy_uniform]
+  have hCond : PMF.conditionalEntropy ρ = Real.logb 2 (Fintype.card T) := by
+    rw [PMF.conditionalEntropy, hHρ, hHM, hHK]
+    ring
+  have hMI : PMF.mutualInfo ρ = Real.logb 2 (Fintype.card T) := by
+    have hsplit := PMF.mutualInfo_eq_entropy_map_snd_sub_conditionalEntropy ρ
+    rw [authMsgKeyPMF_map_snd, hHK, hCond] at hsplit
     linarith
-  have hCond_ge : Real.logb 2 (Fintype.card T) ≤
-      PMF.conditionalEntropy (authMsgKeyPMF c.toAuthCode pS (PMF.uniformOfFintype K)) := by
-    have h := neg_conditionalEntropy_le_logb_substitutionProb c.toAuthCode pS
-      (PMF.uniformOfFintype K)
-    rw [substitutionProb_of_isPairwiseIndependentHash c hh pS, Real.logb_inv] at h
-    linarith
-  have hsplit : PMF.mutualInfo (authMsgKeyPMF c.toAuthCode pS (PMF.uniformOfFintype K)) =
-      PMF.entropy (PMF.uniformOfFintype K) -
-        PMF.conditionalEntropy (authMsgKeyPMF c.toAuthCode pS (PMF.uniformOfFintype K)) := by
-    simpa only [authMsgKeyPMF_map_snd] using
-      PMF.mutualInfo_eq_entropy_map_snd_sub_conditionalEntropy
-        (authMsgKeyPMF c.toAuthCode pS (PMF.uniformOfFintype K))
-  exact ⟨hHK, by linarith, by linarith⟩
+  exact ⟨hHK, hCond, hMI⟩
 
-/-- Exact impersonation probability `|F|⁻¹` for `affineAuthCode F` under uniform keys. -/
-theorem affineAuthCode_impersonationProb (F : Type*) [Field F] [Fintype F] :
+/-- Exact impersonation probability `|F|⁻¹` for `affineAuthCode F` under uniform keys, for any
+finite `[AddGroup F] [Mul F]`. -/
+theorem affineAuthCode_impersonationProb (F : Type*) [AddGroup F] [Mul F] [Fintype F] :
     impersonationProb (affineAuthCode F).toAuthCode (PMF.uniformOfFintype (F × F)) =
       (Fintype.card F : ℝ)⁻¹ := by
   classical
-  exact impersonationProb_of_isPairwiseIndependentHash (affineAuthCode F)
-    (isPairwiseIndependentHash_affineAuthCode F)
+  have hval (m : F × F) :
+      ((PMF.uniformOfFintype (F × F)).toOuterMeasure
+        {k | (affineAuthCode F).toAuthCode.valid k m}).toReal = (Fintype.card F : ℝ)⁻¹ := by
+    rcases m with ⟨s, t⟩
+    have hset : Finset.univ.filter (fun k : F × F =>
+          k ∈ {k | (affineAuthCode F).toAuthCode.valid k (s, t)}) =
+        Finset.univ.image (fun a : F => (a, -(a * s) + t)) := by
+      ext ⟨a, b⟩
+      simp only [Finset.mem_filter, Finset.mem_univ, Set.mem_ofPred_eq, CartesianAuthCode.valid_iff,
+        affineAuthCode, true_and, Finset.mem_image, Prod.mk.injEq]
+      exact ⟨fun h => ⟨a, rfl, by rw [← h, neg_add_cancel_left]⟩,
+        fun ⟨_, ha, hb⟩ => by rw [← ha, ← hb, add_neg_cancel_left]⟩
+    have hcard : (Fintype.card F : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+    rw [PMF.toOuterMeasure_uniformOfFintype, hset,
+      Finset.card_image_of_injective _ (fun _ _ h => (Prod.ext_iff.mp h).1),
+      Finset.card_univ, Fintype.card_prod]
+    ennreal_to_real
+    rw [Nat.cast_mul]
+    field_simp [hcard]
+  simpa only [impersonationProb, hval] using
+    Finset.sup'_const (Finset.univ_nonempty (α := F × F)) (Fintype.card F : ℝ)⁻¹
 
 /-- Exact substitution probability `|F|⁻¹` for `affineAuthCode F` under uniform keys and any
 source distribution `pS`. -/

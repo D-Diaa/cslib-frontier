@@ -24,6 +24,10 @@ Concrete non-vacuity and sharpness witnesses for
 * `affineAuthCodeZMod5NonUniformKeyWitness`: non-uniform key distribution (`PMF.pure (0, 0)`)
   witnessing that the product entropy bound holds beyond uniform keys and collapses to
   `P_I = P_S = 1` when `H(K) = 0`.
+* `affineAuthCodeZMod4ImpersonationWitness`: non-field ring `ZMod 4` witnessing that
+  `affineAuthCode_impersonationProb` requires only `[AddGroup F] [Mul F]`.
+* `singletonSourceEntropiesWitness`: singleton source `S = Unit` witnessing that
+  `entropies_of_isPairwiseIndependentHash` holds without `[Nontrivial S]`.
 -/
 
 public section
@@ -124,5 +128,33 @@ theorem affineAuthCodeZMod5NonUniformKeyWitness :
   have hPI : impersonationProb c pK = 1 := le_antisymm hPI_le (by nlinarith)
   have hPS : substitutionProb c pS pK = 1 := le_antisymm hPS_le (by nlinarith)
   exact ⟨hH, hPI, hPS⟩
+
+/-- Non-field ring witness (`ZMod 4`): `affineAuthCode_impersonationProb` holds under
+`[AddGroup F] [Mul F]` without requiring `[Field F]`. -/
+theorem affineAuthCodeZMod4ImpersonationWitness :
+    impersonationProb (affineAuthCode (ZMod 4)).toAuthCode
+      (PMF.uniformOfFintype (ZMod 4 × ZMod 4)) = (1 : ℝ) / 4 := by
+  have h := affineAuthCode_impersonationProb (ZMod 4)
+  have hcard : (Fintype.card (ZMod 4) : ℝ) = 4 := by simp [ZMod.card]
+  simpa [hcard, one_div] using h
+
+/-- Singleton source witness (`S = Unit`): `entropies_of_isPairwiseIndependentHash` holds without
+`[Nontrivial S]`. -/
+theorem singletonSourceEntropiesWitness :
+    let c : CartesianAuthCode Unit (Fin 2) (Fin 2 × Fin 2) := ⟨fun k _ => k.2⟩
+    let pS : PMF Unit := PMF.pure ()
+    let pK := PMF.uniformOfFintype (Fin 2 × Fin 2)
+    PMF.entropy pK = 2 * Real.logb 2 2 ∧
+      PMF.conditionalEntropy (authMsgKeyPMF c.toAuthCode pS pK) = Real.logb 2 2 ∧
+      PMF.mutualInfo (authMsgKeyPMF c.toAuthCode pS pK) = Real.logb 2 2 := by
+  let c : CartesianAuthCode Unit (Fin 2) (Fin 2 × Fin 2) := ⟨fun k _ => k.2⟩
+  have hh : IsPairwiseIndependentHash c.tag := by
+    refine ⟨fun () y => ?_, fun hx _ _ => (hx (Subsingleton.elim _ _)).elim⟩
+    have hc : ({i : Fin 2 × Fin 2 | c.tag i () = y} : Finset (Fin 2 × Fin 2)).card = 2 := by
+      fin_cases y <;> decide
+    rw [Finset.dens, hc]
+    norm_num
+  have hent := entropies_of_isPairwiseIndependentHash c hh (by decide) (PMF.pure ())
+  simpa [Fintype.card_fin] using hent
 
 end CslibFrontierTests.Crypto.AuthCodesEntropyBounds
