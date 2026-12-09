@@ -131,6 +131,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.In
 public import CslibFrontier.Computability.WordRAM.Multiword.Transfer
 public import CslibFrontier.Crypto.Computational.MLDSA.KeySeedSearch
 public import CslibFrontier.Foundations.Data.BitString.List.Injectivity
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe
 public import CslibFrontier.Computability.PolyTime.CSP.MetadataRuns
 public import CslibFrontier.Algorithms.WordRAM.EditDistance.SubquadraticEditDistance
 public import CslibFrontier.Algorithms.Lean.DFS.Basic
