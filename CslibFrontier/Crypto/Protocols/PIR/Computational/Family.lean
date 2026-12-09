@@ -41,6 +41,10 @@ size `N(n)` as `n → ∞` while privacy holds against uniform strict-PPT advers
   chosen-index privacy over growing index types against uniform strict-PPT adversaries.
 * `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIRFamily.IsEfficient`: honest-party
   efficiency (strict-PPT query generation, polynomial-time answer and reconstruction).
+* `Cslib.Crypto.Protocols.PIR.Computational.encFinNat`: binary encoding of `Fin N` via `encNat`.
+* `Cslib.Crypto.Protocols.PIR.Computational.flatToMatrixIdx`,
+  `Cslib.Crypto.Protocols.PIR.Computational.flatToMatrixDb`: row-major flattening between
+  `Fin (s ^ 2)` and `Fin s × Fin s`.
 
 ## Main results
 
@@ -50,9 +54,16 @@ size `N(n)` as `n → ∞` while privacy holds against uniform strict-PPT advers
   pointwise guarantees.
 * `SingleServerCPIRFamily.IsChosenIndexPrivate.isCompPrivate`: adaptive chosen-index privacy
   implies query privacy along polynomial-time index sequences.
+* `SingleServerCPIRFamily.isChosenIndexPrivate_of_serverQuery`: transfers adaptive chosen-index
+  privacy from a fixed-type word-indexed protocol `Q` whose server query agrees in law on encoded
+  indices `encIdx n i`.
 * `SingleServerCPIRFamily.wordINDCPA_chosenIndexPrivate_family`: `Encryption.WordINDCPA` implies
   adaptive chosen-index privacy for every family whose server query matches `pkCiphertextQuery` on
   a polynomial-time encoder with equal lengths on valid encoded indices `encIdx n i`.
+* `Cslib.Crypto.Protocols.PIR.Computational.flatToMatrixDb_flatToMatrixIdx`,
+  `Cslib.Crypto.Protocols.PIR.Computational.val_flatToMatrixIdx_fst`,
+  `Cslib.Crypto.Protocols.PIR.Computational.val_flatToMatrixIdx_snd`: lookup and coordinate
+  identities for row-major square-matrix views.
 
 ## Scope and modeling boundaries
 

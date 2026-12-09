@@ -3,18 +3,23 @@ Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Abdulrahman Diaa
 -/
--- local-only (tests)
+
+module
+-- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Protocols.PIR.Computational.LWEFamily
+import CslibFrontier.Crypto.Protocols.PIR.SingleServer
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Tests for LWE / SimplePIR Single-Server Computational PIR
 
 External-module verification of `lweBlockMatrixCPIR`, `lweBitMatrixCPIR`, SimplePIR offline-hint
-preprocessing, IT-PIR separations, adaptive chosen-index / static query privacy, and the growing
-efficient `lweBlockFamily`.
+algebraic correctness and online wire lengths, concrete IT-PIR communication comparisons, and the
+growing efficient `lweBlockFamily`.
 -/
+
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.Crypto.ComputationalPIRLWE
 
@@ -47,22 +52,23 @@ example (D : Fin 4 × Fin 4 → Fin (2 ^ 2)) (A : _root_.Matrix (Fin 4) (Fin 2) 
       (fun _ => by decide) (by decide)
   · exact simplePIROnline_comm_eq D A s (fun _ => -1) j
 
-/-- Concrete SimplePIR online-communication separation witness at `r = c = 16, w = 12, B = 2,
-η = 1`: noise bound `2 ^ 3 * (16 * 3 * 1) = 384 < 4096 = 2 ^ 12` and online communication
-`(16 + 16) * 12 = 384 < 512 = 16 * 16 * 2`, strictly beating stateless single-server IT-PIR
+/-- Concrete SimplePIR online-communication comparison at `r = c = 16, w = 12, B = 2, η = 1`:
+noise bound `2 ^ 3 * (16 * 3 * 1) = 384 < 4096 = 2 ^ 12` and online communication
+`(16 + 16) * 12 = 384 < 512 = 16 * 16 * 2`, strictly below stateless single-server IT-PIR
 (independent of any LWE dimension `n`). -/
 example (n : ℕ) (D : Fin 16 × Fin 16 → Fin (2 ^ 2))
     (A : _root_.Matrix (Fin 16) (Fin n) (ZMod (2 ^ 12)))
     (s : Fin n → ZMod (2 ^ 12)) (i j : Fin 16) :
     simplePIROnlineReconstruct 2 (simplePIRHint D A) s
         (simplePIROnlineAnswer D (simplePIROnlineQuery 2 A s (fun _ => 1) j)) i = D (i, j) ∧
-      (16 + 16) * 12 < Protocols.PIR.communication Unit Unit (Fin 16 × Fin 16 × Fin 2 → Bool) :=
-  ⟨simplePIROnline_correct D A s (fun _ => 1) i j (η := 1) (by decide)
-      (fun _ => by decide) (by decide),
-    simplePIROnline_beats_itpir
-      (Protocols.PIR.isCorrect_download (Fin 16 × Fin 16 × Fin 2))
-      (Protocols.PIR.isPrivate_download (Fin 16 × Fin 16 × Fin 2))
-      (simplePIROnline_comm_lt_of_square (by decide))⟩
+      (16 + 16) * 12 < Protocols.PIR.communication Unit Unit (Fin 16 × Fin 16 × Fin 2 → Bool) := by
+  refine ⟨simplePIROnline_correct D A s (fun _ => 1) i j (η := 1) (by decide)
+      (fun _ => by decide) (by decide), ?_⟩
+  have hcard : Fintype.card (Fin 16 × Fin 16 × Fin 2) = 16 * 16 * 2 := by
+    simp [Fintype.card_prod, Fintype.card_fin]
+  exact (by decide : (16 + 16) * 12 < 16 * 16 * 2).trans_le
+    (hcard ▸ (Protocols.PIR.download (Fin 16 × Fin 16 × Fin 2)).card_le_communication
+      (Protocols.PIR.isCorrect_download _) (Protocols.PIR.isPrivate_download _))
 
 /-- Concrete stateless one-round `lweBlockMatrixCPIR` separation witness at `n = 1, w = 12, η = 1,
 r = c = 32, B = 2`: noise bound `2 ^ 3 * (32 * 3 * 1) = 768 < 4096 = 2 ^ 12` and total wire length
@@ -70,24 +76,14 @@ r = c = 32, B = 2`: noise bound `2 ^ 3 * (32 * 3 * 1) = 768 < 4096 = 2 ^ 12` and
 example :
     let P := lweBlockMatrixCPIR (fun _ => 1) (fun _ => 12) (fun _ => 1) 32 32 2
     P.IsCorrect ∧ P.HasCommBound (fun _ => 1536) ∧
-      1536 < Protocols.PIR.communication Unit Unit (Fin 32 × Fin 32 × Fin 2 → Bool) :=
-  ⟨isCorrect_lweBlockMatrixCPIR fun _ => ⟨by decide, by decide⟩,
-    (hasCommBound_lweBlockMatrixCPIR _ _ _ 32 32 2).mono fun _ => by decide,
-    lweBlockComm_lt_itpir_communication (r := 32) (c := 32) (B := 2) (n := 1) (w := 12)
-      (Protocols.PIR.isCorrect_download (Fin 32 × Fin 32 × Fin 2))
-      (Protocols.PIR.isPrivate_download (Fin 32 × Fin 32 × Fin 2))
-      (by decide)⟩
-
-/-- External-module check that `isChosenIndexPrivate_lweBlockMatrixCPIR` and
-`isChosenIndexPrivate_lweBlockFamily` imply `IsCompPrivate`. -/
-example {n w η s B : ℕ → ℕ}
-    (hLWE : DecisionLWE n s w (fun κ => LWE.noiseLaw (w κ) (η κ)))
-    (hn : ComputableInPolyTime n encUnary encUnary)
-    (hw : ComputableInPolyTime w encUnary encUnary)
-    (hs : ComputableInPolyTime s encUnary encUnary)
-    (hB : ComputableInPolyTime B encUnary encUnary) :
-    (lweBlockFamily n w η s B).IsCompPrivate (fun κ => encFinNat (s κ ^ 2)) :=
-  (isChosenIndexPrivate_lweBlockFamily hLWE hn hw hs hB).isCompPrivate
+      1536 < Protocols.PIR.communication Unit Unit (Fin 32 × Fin 32 × Fin 2 → Bool) := by
+  refine ⟨isCorrect_lweBlockMatrixCPIR fun _ => ⟨by decide, by decide⟩,
+    (hasCommBound_lweBlockMatrixCPIR _ _ _ 32 32 2).mono fun _ => by decide, ?_⟩
+  have hcard : Fintype.card (Fin 32 × Fin 32 × Fin 2) = 32 * 32 * 2 := by
+    simp [Fintype.card_prod, Fintype.card_fin]
+  exact (by decide : 1536 < 32 * 32 * 2).trans_le
+    (hcard ▸ (Protocols.PIR.download (Fin 32 × Fin 32 × Fin 2)).card_le_communication
+      (Protocols.PIR.isCorrect_download _) (Protocols.PIR.isPrivate_download _))
 
 /-- Unconditional joint non-vacuity witness for `lweBlockFamily` with `n κ = 1`, `w κ = κ + 8`,
 `η κ = 1`, `s κ = 3 * κ + 1`, and `B κ = 2`: zero-error correctness, exact wire bound

@@ -10,10 +10,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.LWE.Basic
 public import CslibFrontier.Crypto.Computational.LWE.Decoding
 public import CslibFrontier.Crypto.Computational.LWE.KeyGen
-public import CslibFrontier.Crypto.Protocols.PIR.Block
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
-public import CslibFrontier.Crypto.Protocols.PIR.Interactive
-public import CslibFrontier.Crypto.Protocols.PIR.SingleServer
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Finite
@@ -30,9 +27,9 @@ import CslibFrontier.Tactic.SuppCases
 # LWE / SimplePIR Single-Server Computational PIR
 
 Single-server computational Private Information Retrieval (cPIR) from the Decision Learning With
-Errors (`DecisionLWE`) assumption over power-of-two moduli `2 ^ w`, following the SimplePIR matrix
-construction of [HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023], built on the [Regev2009]
-LWE assumption and the 2D matrix paradigm of [KushilevitzOstrovsky1997], tracked under #12909.
+Errors (`DecisionLWE`) assumption over power-of-two moduli `2 ^ w`, motivated by the SimplePIR
+matrix construction of [HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023], the [Regev2009]
+LWE assumption, and the 2D matrix paradigm of [KushilevitzOstrovsky1997], tracked under #12909.
 
 ## Main definitions
 
@@ -49,16 +46,16 @@ LWE assumption and the 2D matrix paradigm of [KushilevitzOstrovsky1997], tracked
 * `Cslib.Crypto.Protocols.PIR.Computational.simplePIRHint`,
   `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnlineQuery`,
   `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnlineAnswer`,
-  `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnlineReconstruct`: the offline-hint SimplePIR
-  preprocessing split (`H = D * A` offline, `c * w` upload and `r * w` download online, independent
-  of the LWE dimension `n`).
+  `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnlineReconstruct`: deterministic algebraic
+  offline-hint SimplePIR preprocessing split (`H = D * A` offline, `c * w` upload and `r * w`
+  download online, independent of the LWE dimension `n`).
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.PIR.Computational.lweDecodeBlock_eq_of_error`: exact rounding recovery of
   `m < 2 ^ B` under `2 ^ (B + 1) * err.natAbs < 2 ^ w`, including wrap-around at `m = 0, err < 0`.
-* `Cslib.Crypto.Protocols.PIR.Computational.lweDecodeBlock_one_eq_decodeResidue`: at `B = 1` and
-  `1 < w`, `lweDecodeBlock` agrees with `LWE.decodeResidue` on all canonical residues.
+* `Cslib.Crypto.Protocols.PIR.Computational.lweDecodeBlock_one_eq_decodeResidue`: at `B = 1`,
+  `lweDecodeBlock` agrees with `LWE.decodeResidue` on all canonical residues `val < 2 ^ w`.
 * `Cslib.Crypto.Protocols.PIR.Computational.computableInPolyTime_lweDecodeBlock`,
   `Cslib.Crypto.Protocols.PIR.Computational.computableInPolyTime_addScaleToCol0`: uniform
   polynomial-time certificates.
@@ -76,33 +73,36 @@ LWE assumption and the 2D matrix paradigm of [KushilevitzOstrovsky1997], tracked
 * `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_lweBlockMatrixCPIR`,
   `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_lweBitMatrixCPIR`: exact unframed
   one-round wire bound `(c + r) * (n κ + 1) * w κ`.
-* `Cslib.Crypto.Protocols.PIR.Computational.lweBlockComm_lt_itpir_communication`,
-  `Cslib.Crypto.Protocols.PIR.Computational.lweBlockComm_lt_interactive_itpir_depth`,
-  `Cslib.Crypto.Protocols.PIR.Computational.lweBlockComm_lt_block_itpir_communication`,
-  `Cslib.Crypto.Protocols.PIR.Computational.lweBlockComm_lt_interactive_block_itpir_depth`:
-  concrete separations against one-round and interactive bit/block single-server IT-PIR lower
-  bounds ([ChorGoldreichKushilevitzSudan1998]).
 * `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnline_correct`,
   `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnline_comm_eq`,
-  `Cslib.Crypto.Protocols.PIR.Computational.simplePIRHint_comm_eq`,
-  `Cslib.Crypto.Protocols.PIR.Computational.simplePIROnline_beats_itpir`: correctness, exact
-  `(r + c) * w` online wire communication (independent of `n`), and IT-PIR separation for
-  SimplePIR with an offline hint.
+  `Cslib.Crypto.Protocols.PIR.Computational.simplePIRHint_comm_eq`: deterministic algebraic
+  correctness and exact `(r + c) * w` online / `r * n * w` hint bit lengths for the SimplePIR
+  offline-hint split.
 
 ## Scope and modeling boundaries
 
+* **Original formalization**: `lweBlockMatrixCPIR` and `lweBitMatrixCPIR` formalize an **original**
+  stateless one-round 2D block-matrix LWE cPIR construction motivated by SimplePIR, Regev, and
+  Kushilevitz–Ostrovsky (not a registered formalization of a cited theorem from
+  [HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023]).
 * **Modulus and noise law**: Inherits `Cslib.Crypto.DecisionLWE` at power-of-two modulus `2 ^ w κ`
   with independent centered-binomial noise `LWE.noiseLaw (w κ) (η κ)`, giving deterministic
   coordinatewise error bound `|e_k| ≤ η κ` and hence zero-error correctness.
 * **Stateless vs. offline-hint models**: `lweBlockMatrixCPIR` includes the fresh public matrix `A`
   in every one-round query (total wire `(c + r) * (n κ + 1) * w κ` bits), fitting
-  `SingleServerCPIR`; the SimplePIR preprocessing split separates the query-independent hint
-  `H = D * A` (`r * n * w` bits) from the `(r + c) * w`-bit online phase.
+  `SingleServerCPIR`. Section 5 (`simplePIRHint`, `simplePIROnlineQuery`, `simplePIROnlineAnswer`,
+  `simplePIROnlineReconstruct`) formalizes **deterministic algebraic correctness and wire lengths
+  only** — computational privacy (including multi-query privacy under a reused public matrix `A`),
+  honest-party efficiency, and `PIR.Preprocessing.Scheme` integration remain open under `#12909`.
 * **Growing families**: Asymptotic families with growing matrix dimensions and honest-party
   efficiency (`SingleServerCPIRFamily.IsEfficient`) live in
   `CslibFrontier.Crypto.Protocols.PIR.Computational.LWEFamily`.
 
 ## References
+
+This module is an **original** Lean formalization of stateless 2D block-matrix LWE cPIR and the
+deterministic algebraic SimplePIR offline-hint split (no internal theorem numbers from
+[HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023] are claimed).
 
 * [A. Henzinger, M. M. Hong, H. Corrigan-Gibbs, S. Meiklejohn, and V. Vaikuntanathan, *One Server
   for the Price of Two: Simple and Fast Single-Server Private Information
@@ -113,8 +113,6 @@ LWE assumption and the 2D matrix paradigm of [KushilevitzOstrovsky1997], tracked
 * [E. Kushilevitz and R. Ostrovsky, *Replication is not needed: single database,
   computationally-private information retrieval*][KushilevitzOstrovsky1997], FOCS 1997,
   pp. 364–373.
-* [B. Chor, E. Kushilevitz, O. Goldreich, and M. Sudan, *Private information
-  retrieval*][ChorGoldreichKushilevitzSudan1998], JACM 45(6) (1998), 965–982.
 -/
 
 public section
@@ -218,26 +216,35 @@ theorem lweDecodeBlock_eq_of_error {w B m : ℕ} {err : ℤ} (hBw : B < w) (hm :
       linarith
     rw [lweDecodeBlock_div_of_val hBw herr_nat hval, Nat.mod_self]
 
-/-- At block width `B = 1` and modulus width `1 < w`, `lweDecodeBlock` specializes to
-`LWE.decodeResidue` on every canonical residue `val < 2 ^ w` (including quarter-boundary ties). -/
-theorem lweDecodeBlock_one_eq_decodeResidue {w val : ℕ} (hw : 1 < w) (hval : val < 2 ^ w) :
+/-- At block width `B = 1`, `lweDecodeBlock` specializes to `LWE.decodeResidue` on every canonical
+residue `val < 2 ^ w` (including `w = 0, 1` and quarter-boundary ties). -/
+theorem lweDecodeBlock_one_eq_decodeResidue {w val : ℕ} (hval : val < 2 ^ w) :
     decide (lweDecodeBlock w 1 val = 1) = LWE.decodeResidue w val := by
-  obtain ⟨k, rfl⟩ : ∃ k, w = k + 2 := ⟨w - 2, by omega⟩
-  have hk : 0 < 2 ^ k := Nat.two_pow_pos k
-  have h1 : k + 2 - 1 - 1 = k := by omega
-  have h2 : k + 2 - 1 = k + 1 := by omega
-  have hpow2 : 2 ^ (k + 1) = 2 * 2 ^ k := by rw [pow_succ, mul_comm]
-  have hpow4 : 2 ^ (k + 2) = 4 * 2 ^ k := by
-    rw [show k + 2 = (k + 1) + 1 by omega, pow_succ, hpow2]; ring
-  simp only [lweDecodeBlock, hw, ↓reduceIte, pow_one, LWE.decodeResidue]
-  rw [h1, h2, hpow2, hpow4]
-  apply decide_eq_decide.mpr
-  rw [hpow4] at hval
-  by_cases hlo : val < 2 ^ k
-  · rw [Nat.div_eq_of_lt (by omega)]; omega
-  · by_cases hhi : val < 3 * 2 ^ k
-    · rw [nat_div_eq_of_bounds (q := 1) (by omega) (by omega) (by omega)]; omega
-    · rw [nat_div_eq_of_bounds (q := 2) (by omega) (by omega) (by omega)]; omega
+  rcases w with _ | _ | k
+  · have h0 : val = 0 := by omega
+    subst h0
+    rfl
+  · rcases (show val = 0 ∨ val = 1 by omega) with rfl | rfl <;> rfl
+  · have hk : 0 < 2 ^ k := Nat.two_pow_pos k
+    have h1 : k + 2 - 1 - 1 = k := by omega
+    have h2 : k + 2 - 1 = k + 1 := by omega
+    have hpow2 : 2 ^ (k + 1) = 2 * 2 ^ k := by rw [pow_succ, mul_comm]
+    have hpow4 : 2 ^ (k + 2) = 4 * 2 ^ k := by
+      rw [show k + 2 = (k + 1) + 1 by omega, pow_succ, hpow2]
+      ring
+    have hw : 1 < k + 2 := by omega
+    simp only [lweDecodeBlock, hw, ↓reduceIte, pow_one, LWE.decodeResidue]
+    rw [h1, h2, hpow2, hpow4]
+    apply decide_eq_decide.mpr
+    rw [hpow4] at hval
+    by_cases hlo : val < 2 ^ k
+    · rw [Nat.div_eq_of_lt (by omega)]
+      omega
+    · by_cases hhi : val < 3 * 2 ^ k
+      · rw [nat_div_eq_of_bounds (q := 1) (by omega) (by omega) (by omega)]
+        omega
+      · rw [nat_div_eq_of_bounds (q := 2) (by omega) (by omega) (by omega)]
+        omega
 
 /-- `lweDecodeBlock` is computable in polynomial time from unary `w, B` and binary `val`. -/
 @[fun_prop]
@@ -374,8 +381,7 @@ theorem isCorrect_lweBitMatrixCPIR {n w η : ℕ → ℕ} {r c : ℕ}
 
 /-! ### 3. Two-Hop `DecisionLWE` Privacy Reduction -/
 
-/-- Matrix-level column-0 shift adding `lweBlockScale w B` to entry `(j, 0)` (no-op if `c ≤ j`). -/
-@[expose] def shiftCol0Matrix {c n w : ℕ} (B j : ℕ)
+private def shiftCol0Matrix {c n w : ℕ} (B j : ℕ)
     (M : _root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w))) :
     _root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w)) :=
   M + _root_.Matrix.of fun (k : Fin c) (col : Fin (n + 1)) =>
@@ -391,8 +397,7 @@ entry, adds `2 ^ (w - B) mod 2 ^ w` to entry `(j, 0)`, and writes back the canon
       Cslib.BitString.lowBits w
         (if decide (k = j ∧ col = 0) then (entry + 2 ^ (w - B)) % 2 ^ w else entry)
 
-/-- `addScaleToCol0` implements `shiftCol0Matrix` on canonical encoded matrices. -/
-theorem addScaleToCol0_toBinary {c n w : ℕ} (B j : ℕ)
+private theorem addScaleToCol0_toBinary {c n w : ℕ} (B j : ℕ)
     (M : _root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w))) :
     addScaleToCol0 n c w B j (Cslib.Matrix.toBinary M) =
       Cslib.Matrix.toBinary (shiftCol0Matrix B j M) := by
@@ -418,9 +423,7 @@ theorem addScaleToCol0_toBinary {c n w : ℕ} (B j : ℕ)
     congr 2
     exact Cslib.Matrix.binaryEntry_toBinary M k col
 
-/-- On an augmented matrix `[b | A]`, `addScaleToCol0` shifts entry `j` of column `b` by
-`lweBlockScale w B`. -/
-theorem addScaleToCol0_toBinary_augmentedMatrix {c n w : ℕ} (B : ℕ) (j : Fin c)
+private theorem addScaleToCol0_toBinary_augmentedMatrix {c n w : ℕ} (B : ℕ) (j : Fin c)
     (A : _root_.Matrix (Fin c) (Fin n) (ZMod (2 ^ w))) (b : Fin c → ZMod (2 ^ w)) :
     addScaleToCol0 n c w B j.val (Cslib.Matrix.toBinary (LWE.augmentedMatrix A b)) =
       Cslib.Matrix.toBinary
@@ -613,7 +616,7 @@ theorem isChosenIndexPrivate_lweBitMatrixCPIR {n w η : ℕ → ℕ} {r c : ℕ}
   (isChosenIndexPrivate_lweBlockMatrixCPIR encIdx hLWE hn hw).comap
     ComputableInPolyTime.id' _ _
 
-/-! ### 4. Communication Bounds and IT-PIR Separations -/
+/-! ### 4. Communication Bounds -/
 
 /-- Exact total wire length (query plus answer) for every supported execution of
 `lweBlockMatrixCPIR`: zero framing overhead because `Matrix.toBinary` is fixed-width. -/
@@ -639,61 +642,7 @@ theorem hasCommBound_lweBitMatrixCPIR (n w η : ℕ → ℕ) (r c : ℕ) :
     (lweBitMatrixCPIR n w η r c).HasCommBound (fun κ => (c + r) * (n κ + 1) * w κ) :=
   (hasCommBound_lweBlockMatrixCPIR n w η r c 1).comap
 
-/-- **Concrete wire-bound separation against one-round single-server bit IT-PIR**: whenever
-`(c + r) * (n + 1) * w < r * c * B`, the exact wire length of `lweBlockMatrixCPIR` strictly beats
-every perfectly correct and perfectly private one-round single-server IT-PIR scheme over
-`Fin r × Fin c × Fin B`. -/
-theorem lweBlockComm_lt_itpir_communication {r c B n w : ℕ} {S R Q A : Type}
-    [Fintype S] [Unique S] [Fintype Q] [Fintype A]
-    {P : Protocols.PIR.Scheme (Fin r × Fin c × Fin B) S R Q A}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate)
-    (h : (c + r) * (n + 1) * w < r * c * B) :
-    (c + r) * (n + 1) * w < Protocols.PIR.communication S Q A := by
-  have hcard : Fintype.card (Fin r × Fin c × Fin B) = r * c * B := by
-    simp [Fintype.card_prod, Fintype.card_fin, mul_assoc]
-  exact h.trans_le (hcard ▸ P.card_le_communication hcorr hpriv)
-
-/-- **Concrete wire-bound separation against interactive single-server bit IT-PIR**: whenever
-`(c + r) * (n + 1) * w < r * c * B`, the exact wire length of `lweBlockMatrixCPIR` strictly beats
-the protocol-tree depth of every perfectly correct and perfectly private multi-round single-server
-IT-PIR scheme over `Fin r × Fin c × Fin B`. -/
-theorem lweBlockComm_lt_interactive_itpir_depth {r c B n w : ℕ} {C D : Type}
-    {P : Protocols.PIR.InteractiveScheme (Fin r × Fin c × Fin B) C D}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate)
-    (h : (c + r) * (n + 1) * w < r * c * B) :
-    (c + r) * (n + 1) * w < P.protocol.depth := by
-  have hcard : Fintype.card (Fin r × Fin c × Fin B) = r * c * B := by
-    simp [Fintype.card_prod, Fintype.card_fin, mul_assoc]
-  exact h.trans_le (hcard ▸ P.card_le_depth hcorr hpriv)
-
-/-- **Concrete wire-bound separation against one-round single-server block IT-PIR**: whenever
-`(c + r) * (n + 1) * w < r * c * B`, the exact wire length of `lweBlockMatrixCPIR` strictly beats
-every perfectly correct and perfectly private one-round single-server block IT-PIR scheme over
-`Fin r × Fin c` with `B`-bit blocks `Fin B → Bool`. -/
-theorem lweBlockComm_lt_block_itpir_communication {r c B n w : ℕ} {S R Q A : Type}
-    [Fintype S] [Unique S] [Fintype Q] [Fintype A]
-    {P : Protocols.PIR.Scheme (Fin r × Fin c) S R Q A (Fin B → Bool)}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate)
-    (h : (c + r) * (n + 1) * w < r * c * B) :
-    (c + r) * (n + 1) * w < Protocols.PIR.communication S Q A := by
-  have hcard : Fintype.card (Fin r × Fin c) * Fintype.card (Fin B) = r * c * B := by
-    simp [Fintype.card_prod, Fintype.card_fin]
-  exact h.trans_le (hcard ▸ P.card_mul_le_communication hcorr hpriv)
-
-/-- **Concrete wire-bound separation against interactive single-server block IT-PIR**: whenever
-`(c + r) * (n + 1) * w < r * c * B`, the exact wire length of `lweBlockMatrixCPIR` strictly beats
-the protocol-tree depth of every perfectly correct and perfectly private multi-round single-server
-block IT-PIR scheme over `Fin r × Fin c` with `B`-bit blocks `Fin B → Bool`. -/
-theorem lweBlockComm_lt_interactive_block_itpir_depth {r c B n w : ℕ} {C D : Type}
-    {P : Protocols.PIR.InteractiveScheme (Fin r × Fin c) C D (Fin B → Bool)}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate)
-    (h : (c + r) * (n + 1) * w < r * c * B) :
-    (c + r) * (n + 1) * w < P.protocol.depth := by
-  have hcard : Fintype.card (Fin r × Fin c) * Fintype.card (Fin B) = r * c * B := by
-    simp [Fintype.card_prod, Fintype.card_fin]
-  exact h.trans_le (hcard ▸ P.card_mul_le_depth hcorr hpriv)
-
-/-! ### 5. SimplePIR Offline-Hint Preprocessing Model -/
+/-! ### 5. SimplePIR Offline-Hint Preprocessing Model (Algebraic Correctness & Wire Lengths) -/
 
 /-- SimplePIR query-independent offline hint `H = D * A` (`r × n` matrix over `ZMod (2 ^ w)`),
 precomputed once from the database `D` and the shared public matrix `A`. -/
@@ -771,52 +720,5 @@ theorem simplePIROnline_comm_eq {r c n w B : ℕ} (D : Fin r × Fin c → Fin (2
       (r + c) * w := by
   rw [Cslib.Matrix.length_toBinary, Cslib.Matrix.length_toBinary]
   ring
-
-/-- Square-matrix threshold: for `r = c = s` with `2 * w < s * B` (i.e., `s > 2 * w / B`),
-SimplePIR online communication `(s + s) * w` is strictly less than the database bit size
-`s * s * B`. -/
-theorem simplePIROnline_comm_lt_of_square {s w B : ℕ} (h : 2 * w < s * B) :
-    (s + s) * w < s * s * B := by
-  have hs : 0 < s := by
-    by_contra hs0
-    have : s = 0 := by omega
-    subst this
-    simp at h
-  calc (s + s) * w = s * (2 * w) := by ring
-    _ < s * (s * B) := Nat.mul_lt_mul_of_pos_left h hs
-    _ = s * s * B := by ring
-
-/-- **SimplePIR online communication beats one-round single-server IT-PIR** whenever
-`(r + c) * w < r * c * B` (comparing online-phase communication against stateless IT-PIR without
-an offline hint). -/
-theorem simplePIROnline_beats_itpir {r c B w : ℕ} {S R Q A : Type}
-    [Fintype S] [Unique S] [Fintype Q] [Fintype A]
-    {P : Protocols.PIR.Scheme (Fin r × Fin c × Fin B) S R Q A}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate) (h : (r + c) * w < r * c * B) :
-    (r + c) * w < Protocols.PIR.communication S Q A := by
-  have hcard : Fintype.card (Fin r × Fin c × Fin B) = r * c * B := by
-    simp [Fintype.card_prod, Fintype.card_fin, mul_assoc]
-  exact h.trans_le (hcard ▸ P.card_le_communication hcorr hpriv)
-
-/-- **SimplePIR online communication beats one-round single-server block IT-PIR** whenever
-`(r + c) * w < r * c * B`. -/
-theorem simplePIROnline_beats_block_itpir {r c B w : ℕ} {S R Q A : Type}
-    [Fintype S] [Unique S] [Fintype Q] [Fintype A]
-    {P : Protocols.PIR.Scheme (Fin r × Fin c) S R Q A (Fin B → Bool)}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate) (h : (r + c) * w < r * c * B) :
-    (r + c) * w < Protocols.PIR.communication S Q A := by
-  have hcard : Fintype.card (Fin r × Fin c) * Fintype.card (Fin B) = r * c * B := by
-    simp [Fintype.card_prod, Fintype.card_fin]
-  exact h.trans_le (hcard ▸ P.card_mul_le_communication hcorr hpriv)
-
-/-- **SimplePIR online communication beats interactive single-server block IT-PIR** whenever
-`(r + c) * w < r * c * B`. -/
-theorem simplePIROnline_beats_interactive_block_itpir {r c B w : ℕ} {C D : Type}
-    {P : Protocols.PIR.InteractiveScheme (Fin r × Fin c) C D (Fin B → Bool)}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate) (h : (r + c) * w < r * c * B) :
-    (r + c) * w < P.protocol.depth := by
-  have hcard : Fintype.card (Fin r × Fin c) * Fintype.card (Fin B) = r * c * B := by
-    simp [Fintype.card_prod, Fintype.card_fin]
-  exact h.trans_le (hcard ▸ P.card_mul_le_depth hcorr hpriv)
 
 end Cslib.Crypto.Protocols.PIR.Computational

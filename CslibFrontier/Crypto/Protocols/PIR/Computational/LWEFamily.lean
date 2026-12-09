@@ -10,14 +10,14 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.DPi
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Family
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.LWE
-public import CslibFrontier.Foundations.Data.BitString.Binary
+public import CslibFrontier.Foundations.Data.BitString.Basic
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sigma
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -37,8 +37,6 @@ centered-binomial noise parameter `η κ`.
 
 * `Cslib.Crypto.Protocols.PIR.Computational.lweBlockFamily`: the growing LWE block-matrix family
   over flat indices `Fin (s κ ^ 2)` and `B κ`-bit blocks `Fin (B κ) → Bool`.
-* `Cslib.Crypto.Protocols.PIR.Computational.lweQuerySerialized`: executable strict-PPT query
-  program via `LWE.keyGenSerialized` and `addScaleToCol0`.
 
 ## Main results
 
@@ -64,6 +62,11 @@ centered-binomial noise parameter `η κ`.
 
 ## References
 
+This module is an **original** asymptotic growing-family formalization of stateless 2D block-matrix
+LWE cPIR extending `CslibFrontier.Crypto.Protocols.PIR.Computational.LWE` (motivated by SimplePIR,
+Regev, and Kushilevitz–Ostrovsky; no internal theorem numbers from
+[HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023] are claimed).
+
 * [A. Henzinger, M. M. Hong, H. Corrigan-Gibbs, S. Meiklejohn, and V. Vaikuntanathan, *One Server
   for the Price of Two: Simple and Fast Single-Server Private Information
   Retrieval*][HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023], USENIX Security 2023,
@@ -73,8 +76,6 @@ centered-binomial noise parameter `η κ`.
 * [E. Kushilevitz and R. Ostrovsky, *Replication is not needed: single database,
   computationally-private information retrieval*][KushilevitzOstrovsky1997], FOCS 1997,
   pp. 364–373.
-* [B. Chor, E. Kushilevitz, O. Goldreich, and M. Sudan, *Private information
-  retrieval*][ChorGoldreichKushilevitzSudan1998], JACM 45(6) (1998), 965–982.
 -/
 
 public section
@@ -95,10 +96,7 @@ database of `s κ ^ 2` blocks of `B κ` bits is viewed via `BitString.equivFin (
       (fun x p => BitString.equivFin (B κ) (flatToMatrixDb (s κ) x p))
       (BitString.equivFin (B κ)).symm
 
-/-- Executable serialized query sampler corresponding to `lweBlockMatrixCPIR.query` at column `j`:
-draws `(pk, sk) ← LWE.keyGenSerialized n c w η` and shifts entry `(j, 0)` of `pk` by
-`2 ^ (w - B) mod 2 ^ w`. -/
-@[expose] noncomputable def lweQuerySerialized (n c w η B j : ℕ) :
+private noncomputable def lweQuerySerialized (n c w η B j : ℕ) :
     ProbComp (List Bool × List Bool) := do
   let keys ← LWE.keyGenSerialized n c w η
   return (keys.2, addScaleToCol0 n c w B j keys.1)
@@ -126,10 +124,7 @@ theorem isCorrect_lweBlockFamily {n w η s B : ℕ → ℕ}
 
 /-! ### 2. Two-Hop `DecisionLWE` Privacy -/
 
-/-- The server query marginal of `lweBlockFamily` at `i : Fin (s κ ^ 2)` equals
-`LWE.realEnsemble n s w (fun k => LWE.noiseLaw (w k) (η k)) κ` shifted at column-0 row
-`ofBits (encFinNat (s κ ^ 2) i) % s κ`. -/
-theorem eval_serverQuery_lweBlockFamily (n w η s B : ℕ → ℕ) (κ : ℕ) (i : Fin (s κ ^ 2)) :
+private theorem eval_serverQuery_lweBlockFamily (n w η s B : ℕ → ℕ) (κ : ℕ) (i : Fin (s κ ^ 2)) :
     ProbComp.eval ((lweBlockFamily n w η s B).serverQuery κ i) =
       (LWE.realEnsemble n s w (fun k => LWE.noiseLaw (w k) (η k)) κ).map
         (addScaleToCol0 (n κ) (s κ) (w κ) (B κ) (ofBits (encFinNat (s κ ^ 2) i) % s κ)) := by
@@ -229,23 +224,6 @@ theorem isPPTOn_query_lweBlockFamily {n w η s B : ℕ → ℕ}
     eval_query_lweBlockMatrixCPIR_eq_keyGenSerialized, val_flatToMatrixIdx_snd]
   rfl
 
-private theorem lsbValue_eq_ofBits : ∀ w : List Bool, BitString.lsbValue w = ofBits w
-  | [] => rfl
-  | b :: w => by
-    simp only [BitString.lsbValue, ofBits, List.foldr_cons, Nat.bit_val, lsbValue_eq_ofBits w]
-    cases b <;> omega
-
-private theorem val_equivFin_eq_ofBits (L : ℕ) (v : Fin L → Bool) :
-    (BitString.equivFin L v).val = ofBits (List.ofFn v) := by
-  rw [← BitString.lsbValue_ofFn, lsbValue_eq_ofBits]
-
-private theorem encList_map_eq {α β : Type} {e : α ↪ List Bool} {e' : β ↪ List Bool}
-    {f : α → β} (hf : ∀ a, e' (f a) = e a) (l : List α) :
-    encList e' (l.map f) = encList e l := by
-  induction l with
-  | nil => simp
-  | cons a l ih => simp [encList_cons, ih, hf]
-
 private def lweAnswerWord (n s w : ℕ) (vals : List ℕ) (qWord : List Bool) : List Bool :=
   (List.range s).flatMap fun a =>
     (List.range (n + 1)).flatMap fun col =>
@@ -276,7 +254,7 @@ private theorem answer_lweBlockFamily_eq (n w η s B : ℕ → ℕ) (κ : ℕ)
   have hget : ((List.ofFn x).map fun v => ofBits (List.ofFn v)).getD (a.val * s κ + k.val) 0 =
       (BitString.equivFin (B κ) (flatToMatrixDb (s κ) x (a, k))).val := by
     simp only [List.map_ofFn, List.getD_eq_getElem?_getD, List.getElem?_ofFn, hlt, ↓reduceDIte,
-      Function.comp_apply, Option.getD_some, val_equivFin_eq_ofBits, flatToMatrixDb]
+      Function.comp_apply, Option.getD_some, ofBits_ofFn, flatToMatrixDb]
     congr 3
     ext
     simp [finProdFinEquiv_apply_val]
@@ -299,7 +277,9 @@ theorem computableInPolyTime_answer_lweBlockFamily {n w s : ℕ → ℕ} (η B :
     encBits) (enc := fun κ => encProd (encFinFn (s κ ^ 2) (encFinFn (B κ) encBool)) encBits)
     (fun _ xq => ((List.ofFn xq.1).map List.ofFn, xq.2)) fun _ _ => by
       simp only [encProd_apply, encFinFn_apply]
-      rw [encList_map_eq (e := encFinFn _ encBool) (fun _ => by simp)]
+      rw [encList_eq_encList_bits_map (encList encBool),
+        encList_eq_encList_bits_map (encFinFn _ encBool), List.map_map]
+      rfl
   have hvals : ComputableInPolyTime (fun ⟨_, dbs, _⟩ => dbs.map ofBits) E (encList encNat) :=
     ComputableInPolyTime.mapWith (par := id)
       (ComputableInPolyTime.bitsToNat.comp' ((bits_encList_polyTime encBool).2.comp' (.snd E _)))
