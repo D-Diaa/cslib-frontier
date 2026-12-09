@@ -150,7 +150,7 @@ example {generator : List Bool → List Bool}
         let r ← BitString.sampleList κ
         let key ← BitString.sampleList (κ + κ * (κ + 2) + κ)
         return key ++ r)) :=
-  treeDPF_word_indistinguishable_of_sampler hprg b (depth := fun κ => κ) (by realize_ppt)
+  treeDPF_word_indistinguishable_of_sampler hprg b (depth := fun κ => κ)
     (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
     (fun _ _ hr => BitString.length_of_mem_support_uniformList
       (by simpa only [BitString.eval_sampleList] using hr))

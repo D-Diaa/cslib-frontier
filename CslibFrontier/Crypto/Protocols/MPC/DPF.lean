@@ -13,7 +13,9 @@ public import CslibFrontier.Crypto.Game.Experiment
 public import CslibFrontier.Crypto.Protocols.PIR.Basic
 public import CslibFrontier.Foundations.Data.BitString.Basic
 public import CslibFrontier.Languages.Probabilistic.Basic
+public import CslibFrontier.Probability.UniformNat
 public import Mathlib.Data.ZMod.Basic
+import CslibFrontier.Computability.Probabilistic.CoinTape
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Crypto.Game.Linear
@@ -64,10 +66,11 @@ background context:
      pointwise (`eval_treeDPFWordReduction_eq_treeDPFReduction`).
    - `treeDPF_word_indistinguishable` and `treeDPF_pir_word_indistinguishable` prove
      `ComputationallyIndistinguishable` privacy steps against uniform bit strings.
+   - `treeDPF_word_gap` gives the signed concrete word-level hybrid identity for
+     `treeDPFWordReduction`.
    - `treeDPF_word_indistinguishable_of_sampler` draws the point and payload from a uniform
      strict-PPT sampler and appends an auxiliary word computed from the same coins, so the
-     distinguisher may know the point; `treeDPFSampledWordReduction` runs
-     `treeDPFWordReduction` on the sampled target (`isPPT_treeDPFSampledWordReduction`).
+     distinguisher may know the point.
 
 ## Scope
 
@@ -103,8 +106,7 @@ and [ChorGoldreichKushilevitzSudan1998] are cited only as background context.
   `Cslib.Crypto.Protocols.MPC.convBit0`, `Cslib.Crypto.Protocols.MPC.encodeDPFTreeKeyZMod2`,
   `Cslib.Crypto.Protocols.MPC.treeDPFKeyWord`, `Cslib.Crypto.Protocols.MPC.treeDPFPirZMod2KeyWord`,
   `Cslib.Crypto.Protocols.MPC.treeDPFWordReduction`,
-  `Cslib.Crypto.Protocols.MPC.treeDPFSampledKeyWord`,
-  `Cslib.Crypto.Protocols.MPC.treeDPFSampledWordReduction`
+  `Cslib.Crypto.Protocols.MPC.treeDPFSampledKeyWord`
 
 ## Main results
 
@@ -120,7 +122,7 @@ and [ChorGoldreichKushilevitzSudan1998] are cited only as background context.
 * `Cslib.Crypto.Protocols.MPC.eval_treeDPFKeyWord`,
   `Cslib.Crypto.Protocols.MPC.eval_treeDPFPirZMod2KeyWord`,
   `Cslib.Crypto.Protocols.MPC.isPPT_treeDPFWordReduction`,
-  `Cslib.Crypto.Protocols.MPC.isPPT_treeDPFSampledWordReduction`,
+  `Cslib.Crypto.Protocols.MPC.treeDPF_word_gap`,
   `Cslib.Crypto.Protocols.MPC.treeDPF_word_indistinguishable`,
   `Cslib.Crypto.Protocols.MPC.treeDPF_pir_word_indistinguishable`,
   `Cslib.Crypto.Protocols.MPC.treeDPF_word_indistinguishable_of_sampler`
@@ -1364,8 +1366,8 @@ payload `payload κ r` (`treeDPFKeyWord`), and append `aux κ r`. -/
 /-- Uniform strict-PPT word-level PRG distinguisher for sampled targets: draw `r ← sample κ` and
 run `treeDPFWordReduction` for the point `point κ r` and the payload `payload κ r`, appending
 `aux κ r` to every key word handed to `D`. -/
-noncomputable def treeDPFSampledWordReduction (generator : List Bool → List Bool) (b : Bool)
-    (depth : ℕ → ℕ) (sample : ℕ → ProbComp (List Bool))
+private noncomputable def treeDPFSampledWordReduction (generator : List Bool → List Bool)
+    (b : Bool) (depth : ℕ → ℕ) (sample : ℕ → ProbComp (List Bool))
     (point payload aux : ℕ → List Bool → List Bool) (D : Distinguisher) : Distinguisher :=
   fun κ prgOut => do
     let r ← sample κ
@@ -1494,7 +1496,7 @@ theorem isPPT_treeDPFWordReduction {generator : List Bool → List Bool} (b : Bo
 `isPPT_treeDPFWordReduction`, for a uniform strict-PPT target sampler and point, payload and
 auxiliary maps computable in deterministic polynomial time from the parameter and the sample. -/
 @[program_certificate]
-theorem isPPT_treeDPFSampledWordReduction {generator : List Bool → List Bool} (b : Bool)
+private theorem isPPT_treeDPFSampledWordReduction {generator : List Bool → List Bool} (b : Bool)
     {depth : ℕ → ℕ} {sample : ℕ → ProbComp (List Bool)}
     {point payload aux : ℕ → List Bool → List Bool} {D : Distinguisher}
     (hgen : ComputableInPolyTime generator encBits encBits)
@@ -1972,7 +1974,7 @@ private theorem eval_wordReduction_on_map {γ : Type} (κ : ℕ) (ν : PMF γ)
 /-- Signed word-level BGI GGM-tree hybrid for one fixed target: the success gap of `D` between
 party `b`'s encoded key and a uniform word is `dyadicSize (depth κ)` times the success gap of
 `treeDPFWordReduction` between a generated and a uniform PRG output. -/
-private theorem treeDPF_word_gap (generator : List Bool → List Bool)
+theorem treeDPF_word_gap (generator : List Bool → List Bool)
     (hlen : ∀ w, (generator w).length = 2 * w.length + 2)
     (b : Bool) (depth : ℕ → ℕ) (α β : ℕ → List Bool) (D : Distinguisher)
     (κ : ℕ) (hα : (α κ).length = depth κ) (hβ : (β κ).length = κ) :
@@ -2034,33 +2036,10 @@ private theorem treeDPF_word_gap (generator : List Bool → List Bool)
         distinguishingGame_eq_bind, distinguishingGame_eq_bind]
       simp only [PMF.monad_bind_eq_bind, PMF.bind_map]
       exact treeDPF_privacy_gap (wordPRG generator κ) id (PMF.map_id _) b _ _ D'
-    rw [htarget, Game.succProbability, Game.succProbability, Game.succProbability,
-      Game.succProbability, hreal_true, hideal_true]
-    simp only [show ∀ x : ENNReal, (x.toNNReal : ℝ) = x.toReal from fun _ => rfl,
-      NNReal.coe_natCast]
+    rw [htarget, Game.coe_succProbability, Game.coe_succProbability, Game.coe_succProbability,
+      Game.coe_succProbability, hreal_true, hideal_true, NNReal.coe_natCast]
     ennreal_to_real
     field_simp
-
-/-- Signed success gaps that hold, with a common factor, for every outcome of a first stage
-average to the same signed gap for the mixtures. -/
-private theorem succProbability_bind_gap {ι : Type} (μ : PMF ι) (g₀ g₁ h₀ h₁ : ι → Game)
-    (c : ℝ) (h : ∀ r ∈ μ.support, (Game.succProbability (g₀ r) : ℝ) -
-      Game.succProbability (g₁ r) =
-        c * ((Game.succProbability (h₀ r) : ℝ) - Game.succProbability (h₁ r))) :
-    (Game.succProbability (μ.bind g₀) : ℝ) - Game.succProbability (μ.bind g₁) =
-      c * ((Game.succProbability (μ.bind h₀) : ℝ) - Game.succProbability (μ.bind h₁)) := by
-  have hcoe (g : Game) : (Game.succProbability g : ℝ) = (g true).toReal := rfl
-  have hsum (g : ι → Game) : Summable fun r => (μ r).toReal * (g r true).toReal :=
-    (ENNReal.summable_toReal (by simp)).of_nonneg_of_le (fun _ => by positivity)
-      fun r => mul_le_of_le_one_right ENNReal.toReal_nonneg
-        (ENNReal.toReal_le_of_le_ofReal zero_le_one (by simpa using PMF.coe_le_one _ _))
-  simp only [hcoe, Probability.PMF.bind_apply_toReal_tsum] at h ⊢
-  rw [← (hsum g₀).tsum_sub (hsum g₁), ← (hsum h₀).tsum_sub (hsum h₁), ← tsum_mul_left]
-  refine tsum_congr fun r => ?_
-  by_cases hr : μ r = 0
-  · simp [hr]
-  · rw [← mul_sub, ← mul_sub, h r ((PMF.mem_support_iff μ r).mpr hr)]
-    ring
 
 /-- The sampled-target hybrid identity: the advantage of `D` between `treeDPFSampledKeyWord` and
 its uniform counterpart is `dyadicSize (depth κ)` times the PRG advantage of
@@ -2098,7 +2077,7 @@ private theorem treeDPF_sampled_word_advantage_eq (generator : List Bool → Lis
     ProbComp.eval_pure, PMF.monad_bind_eq_bind, PMF.bind_bind, PMF.pure_bind,
     BitString.eval_sampleList] at hswap ⊢
   rw [hswap, hswap]
-  refine succProbability_bind_gap _ _ _ _ _ _ fun r hr => ?_
+  refine Game.succProbability_bind_gap _ _ _ _ _ _ fun r hr => ?_
   simpa only [distinguishingGame_eq_bind, PMF.monad_bind_eq_bind, NNReal.coe_natCast] using
     treeDPF_word_gap generator hlen b depth (fun _ => point κ r) (fun _ => payload κ r)
       (fun κ' word => D κ' (word ++ aux κ r)) κ (hpoint r hr) (hpayload r hr)
@@ -2113,7 +2092,6 @@ computationally indistinguishable from a uniform word of the key length followed
 theorem treeDPF_word_indistinguishable_of_sampler {generator : List Bool → List Bool}
     (hprg : PseudorandomGenerator generator (fun κ => 2 * κ + 2)) (b : Bool) {depth : ℕ → ℕ}
     {sample : ℕ → ProbComp (List Bool)} {point payload aux : ℕ → List Bool → List Bool}
-    (hdepth : ComputableInPolyTime depth encUnary encUnary)
     (hsample : IsPPTOn encUnary encBits sample)
     (hpoint : ComputableInPolyTime (fun p : ℕ × List Bool => point p.1 p.2)
       (encProd encUnary encBits) encBits)
@@ -2130,6 +2108,17 @@ theorem treeDPF_word_indistinguishable_of_sampler {generator : List Bool → Lis
         let key ← BitString.sampleList (κ + depth κ * (κ + 2) + κ)
         return key ++ aux κ r)) := by
   intro D hD
+  obtain ⟨_, _, evaluate, heval_pt, heval_supp, _⟩ :=
+    IsPPTOn.exists_total_seeded_evaluator hsample
+  have hdepth : ComputableInPolyTime depth encUnary encUnary := by
+    have harg : ComputableInPolyTime (fun κ => (κ, ([] : List Bool)))
+        encUnary (encProd encUnary encBits) := by realize_ppt
+    have _ : ComputableInPolyTime (fun κ => evaluate κ []) encUnary encBits :=
+      heval_pt.comp harg
+    have heq : depth = fun κ => (point κ (evaluate κ [])).length :=
+      funext fun κ => (hpoint_len κ (evaluate κ []) (heval_supp κ [])).symm
+    rw [heq]
+    realize_ppt
   have hneg := hprg.indistinguishable
     (treeDPFSampledWordReduction generator b depth sample point payload aux D)
     (isPPT_treeDPFSampledWordReduction b hprg.polyTime hdepth hsample hpoint hpayload haux hD)
