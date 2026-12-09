@@ -73,6 +73,7 @@ public import CslibFrontier.Computability.Circuit.FullArithmetic
 public import CslibFrontier.Crypto.Computational.DiffieHellman.Finite
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.VisitorCost
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.SoftHeap.Program
+public import CslibFrontier.Crypto.Primitives.Garbling.WRK17.Soundness
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.SoftHeap.ExtractMin
 public import CslibFrontier.Computability.Circuit.Monotone.RealWPluck.WPluckCore
 public import CslibFrontier.Tactic.Degree
@@ -3392,6 +3393,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctSearch
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.ZPPNP
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.MetricGraph.Geodesic
 public import CslibFrontier.GameTheory.Cooperative.Scarf
+public import CslibFrontier.Crypto.Primitives.Garbling.WRK17.Protocol
 public import CslibFrontier.Probability.HashFamily.Uniform
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.KneserTucker
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ToSingleTape.Passes
@@ -5027,6 +5029,7 @@ public import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Defs
 public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.Count
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Handlers
 public import CslibFrontier.Computability.Distributed.OrientedCycle.Linial
+public import CslibFrontier.Crypto.Primitives.Garbling.WRK17
 public import CslibFrontier.Computability.Machines.RISCV.RV64I.Select
 public import CslibFrontier.Computability.WordRAM.Heap
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
@@ -12534,6 +12537,7 @@ public import CslibFrontier.Crypto.Protocols.SecretSharing.RampScheme
 public import CslibFrontier.Foundations.NumberTheory.FiniteField.Enumeration
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Spectrum
 public import CslibFrontier.Crypto.Protocols.FRI.Soundness.SymbolEncoding
+public import CslibFrontier.Crypto.Primitives.Garbling.WRK17.AuthBit
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Round
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Wanted.ScatterWrite
 public import CslibFrontier.Computability.Complexity.Classes.PP.KannanCore
