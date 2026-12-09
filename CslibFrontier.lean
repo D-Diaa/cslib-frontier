@@ -1923,6 +1923,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 public import CslibFrontier.Foundations.Data.Nat.Subexponential
 public import CslibFrontier.Computability.Communication.Operations
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Envelope
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.LWEFamily
 public import CslibFrontier.Computability.Complexity.Reduction.CountingTuring
 public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy.Space
 public import CslibFrontier.Algorithms.Lean.KCenter.DominatingSet
@@ -13725,6 +13726,7 @@ public import CslibFrontier.Computability.Probabilistic.Sampling.F4
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpFastOpProg.DelMoveReadCopy
 public import CslibFrontier.Logics.FirstOrder.FiniteVariable.CliqueThreshold
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Wanted.Width
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.LWE
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.Protocol
 public import CslibFrontier.Computability.Complexity.Problems.Permanent.Lipton
 public import CslibFrontier.Crypto.Computational.Quantum
