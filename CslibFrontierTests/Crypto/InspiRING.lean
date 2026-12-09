@@ -10,6 +10,7 @@ module
 import CslibFrontier.Crypto.Computational.RLWE.InspiRING
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.UniformRelabel
@@ -78,10 +79,12 @@ private def witnessKeyBundle (e5 eNeg : Fin 3 → Negacyclic ℤ (2 ^ 2)) :
 
 private theorem witnessInv4 : (2 ^ 2 : ZMod 17)⁻¹ = 13 := by
   have hmul : (2 ^ 2 : ZMod 17) * 13 = 1 := by decide
+  have hinv : (2 ^ 2 : ZMod 17) * (2 ^ 2 : ZMod 17)⁻¹ = 1 :=
+    ZMod.mul_inv_of_unit _ ⟨⟨2 ^ 2, 13, hmul, by decide⟩, rfl⟩
   calc (2 ^ 2 : ZMod 17)⁻¹ = (2 ^ 2 : ZMod 17)⁻¹ * ((2 ^ 2 : ZMod 17) * 13) := by
         rw [hmul, mul_one]
     _ = ((2 ^ 2 : ZMod 17) * (2 ^ 2 : ZMod 17)⁻¹) * 13 := by ring
-    _ = 13 := by rw [two_pow_mul_inv_eq_one_of_odd ⟨8, rfl⟩, one_mul]
+    _ = 13 := by rw [hinv, one_mul]
 
 /-- Direct computable checks (by `decide`, without theorem rewriting) of `negacyclicRev`
 inner-product embedding, `traceChain2KSK` slot isolation, and single-CRS `preprocessPack` reuse
@@ -212,24 +215,14 @@ private theorem distinguishingGame_zeroReal (κ : ℕ) :
         []).getD 1 []).headD 0) = false := by
     rw [firstKsk5BodyPos_decode]
     simp [keyBundleArray, hf]
-  have hsupp {α β : Type} (p : PMF α) (g : α → PMF β) (b : β)
-      (h : ∀ x, p x ≠ 0 → g x = PMF.pure b) : p.bind g = PMF.pure b := by
-    ext y
-    rw [PMF.bind_apply]
-    calc (∑' x, p x * g x y) = ∑' x, p x * (PMF.pure b) y := by
-          refine tsum_congr fun x => ?_
-          by_cases hx : p x = 0
-          · simp [hx]
-          · rw [h x hx]
-      _ = (∑' x, p x) * (PMF.pure b) y := by rw [ENNReal.tsum_mul_right]
-      _ = (PMF.pure b) y := by rw [p.tsum_coe, one_mul]
   rw [distinguishingGame_eq_bind]
   unfold circularRealEnsemble realBaseLaw keyBundleLaw kskLaw
     zeroSecret zeroKskErr zeroQueryErr firstKsk5BodyPos
   simp only [pmf_norm, Pi.zero_apply, h0, mul_zero, map_zero, smul_zero, add_zero]
-  refine hsupp _ _ false fun f hf => ?_
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun f hf => ?_).trans
+    (PMF.bind_const _ _)
   have hf0 : (f 0).2 = 0 := by
-    rw [PMF.pi_apply, Finset.prod_ne_zero_iff] at hf
+    rw [PMF.mem_support_iff, PMF.pi_apply, Finset.prod_ne_zero_iff] at hf
     have h0f := hf 0 (Finset.mem_univ 0)
     rw [PMF.bind_apply] at h0f
     obtain ⟨a, ha⟩ : ∃ a : Negacyclic (ZMod 2) (2 ^ 1),
@@ -255,26 +248,18 @@ private theorem eval_coord_uniform_keyBundle :
         (PMF.uniformOfFintype (Fin 2 → Fin 1 → Fin 2 → Fin (2 ^ 1) → ZMod 2)).map
           (fun arr => arr 0 0 1 0) := by
     relabel_uniform (keyBundleArrayEquiv (2 ^ 1) 2 1)
-  rw [hkb]
-  have heval {ι α : Type} [Fintype ι] [DecidableEq ι] [Fintype α] [Nonempty α]
-      (i₀ : ι) :
-      (PMF.uniformOfFintype (ι → α)).map (fun f => f i₀) = PMF.uniformOfFintype α := by
-    have hfst :
-        (PMF.uniformOfFintype (ι → α)).map (fun f => f i₀) =
-          (PMF.uniformOfFintype (α × ({j : ι // j ≠ i₀} → α))).map Prod.fst := by
-      relabel_uniform (Equiv.piSplitAt i₀ (fun _ : ι => α))
-    rw [hfst, ← PMF.uniformOfFintype_prod]
-    simp only [PMF.map, pmf_norm, PMF.bind_const]
-  have h1 := heval (ι := Fin 2) (α := Fin 1 → Fin 2 → Fin (2 ^ 1) → ZMod 2) 0
-  have h2 := heval (ι := Fin 1) (α := Fin 2 → Fin (2 ^ 1) → ZMod 2) 0
-  have h3 := heval (ι := Fin 2) (α := Fin (2 ^ 1) → ZMod 2) 1
-  have h4 := heval (ι := Fin (2 ^ 1)) (α := ZMod 2) 0
-  calc (PMF.uniformOfFintype (Fin 2 → Fin 1 → Fin 2 → Fin (2 ^ 1) → ZMod 2)).map
-        (fun arr => arr 0 0 1 0)
+  calc (PMF.uniformOfFintype (KeyBundle (2 ^ 1) 2 1)).map
+          (fun kb => keyBundleArray kb 0 0 1 0)
       = ((((PMF.uniformOfFintype (Fin 2 → Fin 1 → Fin 2 → Fin (2 ^ 1) → ZMod 2)).map
           (fun f => f 0)).map (fun f => f 0)).map (fun f => f 1)).map (fun f => f 0) := by
-            simp only [PMF.map_comp]; rfl
-    _ = PMF.uniformOfFintype (ZMod 2) := by rw [h1, h2, h3, h4]
+            rw [hkb]
+            simp only [PMF.map_comp]
+            rfl
+    _ = PMF.uniformOfFintype (ZMod 2) := by
+          rw [PMF.uniformOfFintype_pi_map_eval (0 : Fin 2),
+            PMF.uniformOfFintype_pi_map_eval (0 : Fin 1),
+            PMF.uniformOfFintype_pi_map_eval (1 : Fin 2),
+            PMF.uniformOfFintype_pi_map_eval (0 : Fin (2 ^ 1))]
 
 private theorem distinguishingGame_zeroHybrid_apply (κ : ℕ) :
     distinguishingGame

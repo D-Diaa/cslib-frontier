@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Computability.Probabilistic.Repeat
 import CslibFrontier.Computability.Probabilistic.UniformNat
+import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Probability.StatisticalDistance.Product
@@ -32,10 +33,10 @@ over `Negacyclic (ZMod q) (2 ^ m)`:
 
 1. **Shared query extraction & concrete two-hop bound** (`extractLWEQueries`,
    `extractLWEQueries_uniform_eq`, `clientViewLaw`, `clientViewLaw_eq_map`,
-   `keyBundle_and_queries_advantage_le`, `fixedQueries_advantage_le`): extracts `Q` scalar LWE
-   queries from a rank-1 `Q × 1` Module-LWE sample via `negacyclicRevInv` and constant-coefficient
-   projection, tying `clientViewLaw` directly to `Pack.encryptLWEQueries` and separating
-   evaluation-key decoupling from rank-1 `ModuleLWE.advantage`.
+   `keyBundle_and_queries_advantage_le`): extracts `Q` scalar LWE queries from a rank-1 `Q × 1`
+   Module-LWE sample via `negacyclicRevInv` and constant-coefficient projection, tying
+   `clientViewLaw` directly to `Pack.encryptLWEQueries` and separating evaluation-key decoupling
+   from rank-1 `ModuleLWE.advantage`.
 2. **Explicit key-decoupling assumption** (`AutomorphCircularSecure`, novel to this library):
    asserts that the 2-KSK key bundle `(ksk5, kskNeg)` encrypting `(τ_5(s), τ_{2d - 1}(s))` under
    `s` is computationally indistinguishable from an independent uniform key bundle in the presence
@@ -46,10 +47,10 @@ over `Negacyclic (ZMod q) (2 ^ m)`:
    (`clientView_indistinguishable_hybrid_of_automorphCircularSecure`,
    `hybridView_indistinguishable_uniform_of_moduleLWEWith`,
    `keyBundle_and_queries_indistinguishable_of_automorphCircularSecure`,
-   `keyBundle_and_queries_indistinguishable_of_automorphCircularSecure_moduleLWE`,
    `fixedQueries_indistinguishable_of_automorphCircularSecure`): modular four-hop hybrid for
-   arbitrary odd binary modulus families `q κ` using `ProbComp.sampleModNat` (statistical error
-   `4 * ℓ * d / 2 ^ κ`) and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE`.
+   arbitrary nonzero binary modulus families `q κ` (including odd moduli) using
+   `ProbComp.sampleModNat` (statistical error `4 * ℓ * d / 2 ^ κ`) and rank-1
+   `DecisionModuleLWEWith`.
 
 ## Scope
 
@@ -78,16 +79,14 @@ No primary-source internal theorem/section locators or `register_result` entries
 * `Cslib.Crypto.RLWE.InspiRING.extractLWEQueries_uniform_eq`,
   `Cslib.Crypto.RLWE.InspiRING.clientViewLaw_eq_map`: uniformity preservation and rank-1
   Module-LWE pushforward identity.
-* `Cslib.Crypto.RLWE.InspiRING.keyBundle_and_queries_advantage_le`,
-  `Cslib.Crypto.RLWE.InspiRING.fixedQueries_advantage_le`: concrete two-hop pseudorandomness and
-  fixed-query advantage bounds.
+* `Cslib.Crypto.RLWE.InspiRING.keyBundle_and_queries_advantage_le`: concrete two-hop
+  pseudorandomness advantage bound.
 * `Cslib.Crypto.RLWE.InspiRING.clientView_indistinguishable_hybrid_of_automorphCircularSecure`,
   `Cslib.Crypto.RLWE.InspiRING.hybridView_indistinguishable_uniform_of_moduleLWEWith`,
   `Cslib.Crypto.RLWE.InspiRING.keyBundle_and_queries_indistinguishable_of_automorphCircularSecure`,
-  `keyBundle_and_queries_indistinguishable_of_automorphCircularSecure_moduleLWE`,
   `Cslib.Crypto.RLWE.InspiRING.fixedQueries_indistinguishable_of_automorphCircularSecure`:
   modular asymptotic PPT reductions combining `AutomorphCircularSecure` with rank-1
-  `DecisionModuleLWEWith` / `DecisionModuleLWE`.
+  `DecisionModuleLWEWith`.
 
 ## References
 
@@ -165,50 +164,38 @@ and shifting by query plaintext vector `msg : Fin Q → ZMod q`. -/
 
 private def maskMatrixEquiv (Q d q : ℕ) :
     Matrix (Fin Q) (Fin 1) (Fin d → ZMod q) ≃ (Fin Q → Fin d → ZMod q) where
-  toFun A r := negacyclicRevInv (A r 0)
-  invFun a := Matrix.of fun r _ => (negacyclicRev (a r)).coeffs
+  toFun A r := (negacyclicRevEquiv (ZMod q) d).symm (Negacyclic.ofCoeffs (A r 0))
+  invFun a := Matrix.of fun r _ => (negacyclicRevEquiv (ZMod q) d (a r)).coeffs
   left_inv A := by
     ext r j i
     rw [Fin.eq_zero j]
-    simpa only [Matrix.of_apply, Negacyclic.coeffs_ofCoeffs] using
-      congrArg (fun p : Negacyclic (ZMod q) d => p.coeffs i)
-        (negacyclicRev_negacyclicRevInv (Negacyclic.ofCoeffs (A r 0)))
+    exact congrArg (fun p : Negacyclic (ZMod q) d => p.coeffs i)
+      ((negacyclicRevEquiv (ZMod q) d).apply_symm_apply (Negacyclic.ofCoeffs (A r 0)))
   right_inv a := by
-    funext r i
-    simpa only [Matrix.of_apply] using congrFun (negacyclicRevInv_coeffs_negacyclicRev (a r)) i
+    funext r
+    exact (negacyclicRevEquiv (ZMod q) d).left_inv (a r)
 
 private theorem uniform_map_eval_zero_add {d Q q : ℕ} [NeZero q] (hd : d ≠ 0)
     (msg : Fin Q → ZMod q) :
     (PMF.uniformOfFintype (Fin Q → Fin d → ZMod q)).map
         (fun u r => u r ⟨0, Nat.pos_of_ne_zero hd⟩ + msg r) =
       PMF.uniformOfFintype (Fin Q → ZMod q) := by
-  obtain ⟨d', rfl⟩ : ∃ d', d = d' + 1 := ⟨d - 1, by omega⟩
-  let splitVec : (Fin Q → Fin (d' + 1) → ZMod q) ≃
-      (Fin Q → ZMod q) × (Fin Q → Fin d' → ZMod q) :=
-    { toFun := fun u => (fun r => u r 0, fun r j => u r j.succ)
-      invFun := fun p r => Fin.cons (p.1 r) (p.2 r)
-      left_inv := fun u => funext fun r => funext fun i => Fin.cases rfl (fun _ => rfl) i
-      right_inv := fun ⟨_, _⟩ =>
-        Prod.ext (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl) }
-  have h1 : (PMF.uniformOfFintype (Fin Q → Fin (d' + 1) → ZMod q)).map splitVec =
-      PMF.uniformOfFintype ((Fin Q → ZMod q) × (Fin Q → Fin d' → ZMod q)) :=
-    PMF.uniformOfFintype_map_equiv splitVec
-  have h2 :
-      (PMF.uniformOfFintype ((Fin Q → ZMod q) × (Fin Q → Fin d' → ZMod q))).map
-          (fun p => p.1 + msg) =
+  have heval :
+      (PMF.uniformOfFintype (Fin Q → Fin d → ZMod q)).map
+          (fun u r => u r ⟨0, Nat.pos_of_ne_zero hd⟩) =
         PMF.uniformOfFintype (Fin Q → ZMod q) := by
-    rw [← PMF.uniformOfFintype_prod, PMF.map_bind]
-    have hinner :
-        ((PMF.uniformOfFintype (Fin Q → ZMod q)).bind fun v =>
-          ((PMF.uniformOfFintype (Fin Q → Fin d' → ZMod q)).map (fun w => (v, w))).map
-            (fun p => p.1 + msg)) =
-        (PMF.uniformOfFintype (Fin Q → ZMod q)).bind fun v => PMF.pure (v + msg) := by
-      refine congrArg (PMF.bind _) (funext fun v => ?_)
-      rw [PMF.map_comp]
-      exact PMF.map_const (PMF.uniformOfFintype _) (v + msg)
-    rw [hinner]
-    exact PMF.uniformOfFintype_map_equiv (Equiv.addRight msg)
-  rw [← h2, ← h1, PMF.map_comp]
+    calc (PMF.uniformOfFintype (Fin Q → Fin d → ZMod q)).map
+            (fun u r => u r ⟨0, Nat.pos_of_ne_zero hd⟩)
+        = (PMF.uniformOfFintype (Fin d → Fin Q → ZMod q)).map
+            (fun f => f ⟨0, Nat.pos_of_ne_zero hd⟩) := by
+              relabel_uniform (Equiv.piComm fun _ _ => ZMod q)
+      _ = PMF.uniformOfFintype (Fin Q → ZMod q) :=
+            PMF.uniformOfFintype_pi_map_eval (⟨0, Nat.pos_of_ne_zero hd⟩ : Fin d)
+  have hshift :
+      (PMF.uniformOfFintype (Fin Q → ZMod q)).map (Equiv.addRight msg) =
+        PMF.uniformOfFintype (Fin Q → ZMod q) := by
+    relabel_uniform (Equiv.addRight msg)
+  rw [← hshift, ← heval, PMF.map_comp]
   rfl
 
 /-- Pushing forward a uniform rank-1 `(A, B)` pair under `extractLWEQueries hd msg` produces the
@@ -305,7 +292,7 @@ private theorem sample_const_coeff_eq_dotProduct {d Q q : ℕ} (hd : d ≠ 0)
       a r ⬝ᵥ s 0 + e r ⟨0, Nat.pos_of_ne_zero hd⟩ := by
   have h1 : ModuleLWE.sample ((maskMatrixEquiv Q d q).symm a) s e r =
       negacyclicMul (negacyclicRev (a r)).coeffs (s 0) + e r := by
-    simp [ModuleLWE.sample, moduleSISMap, maskMatrixEquiv]
+    simp [ModuleLWE.sample, moduleSISMap, maskMatrixEquiv, negacyclicRevEquiv]
   rw [h1, Pi.add_apply]
   congr 1
   exact coeffs_zero_negacyclicRev_mul hd (a r) (Negacyclic.ofCoeffs (s 0))
@@ -402,24 +389,6 @@ theorem keyBundle_and_queries_advantage_le {m Q q ℓ : ℕ} [NeZero q] (b : ℕ
   game_trans ((hybridBaseLaw ℓ secretLaw queryErrorLaw).bind fun x =>
     ProbComp.eval (D (x.1, extractLWEQueries hd msg x.2))) using [le_rfl, hmid]
 
-/-- Concrete two-message fixed-query advantage bound comparing `clientViewLaw` on two preselected
-query plaintext vectors `msg₀, msg₁`. -/
-theorem fixedQueries_advantage_le {m Q q ℓ : ℕ} [NeZero q] (b : ℕ)
-    (secretLaw : PMF (Fin 1 → Fin (2 ^ m) → ZMod q))
-    (kskErrorLaw : PMF (Negacyclic (ZMod q) (2 ^ m)))
-    (queryErrorLaw : PMF (Fin Q → Fin (2 ^ m) → ZMod q))
-    (msg₀ msg₁ : Fin Q → ZMod q)
-    (D : KeyBundle (2 ^ m) q ℓ × LWEQueries Q (2 ^ m) q → ProbComp Bool) :
-    let evalD p := p.bind fun v => ProbComp.eval (D v)
-    Game.advantage (evalD (clientViewLaw b ℓ secretLaw kskErrorLaw queryErrorLaw msg₀))
-        (evalD (clientViewLaw b ℓ secretLaw kskErrorLaw queryErrorLaw msg₁)) ≤
-      Game.advantage (evalD (clientViewLaw b ℓ secretLaw kskErrorLaw queryErrorLaw msg₀))
-        (evalD (uniformViewLaw m Q q ℓ)) +
-      Game.advantage (evalD (clientViewLaw b ℓ secretLaw kskErrorLaw queryErrorLaw msg₁))
-        (evalD (uniformViewLaw m Q q ℓ)) := by
-  dsimp only
-  game_trans ((uniformViewLaw m Q q ℓ).bind fun v => ProbComp.eval (D v)) using [le_rfl, le_rfl]
-
 /-! ### Asymptotic PPT Encodings and Explicit Key-Decoupling Assumption -/
 
 /-- Canonical prefix-free word encoding of `KeyBundle d q ℓ`. -/
@@ -490,10 +459,13 @@ theorem encodeLWEQueries_injective {Q d q : ℕ} [NeZero q] :
 This assumption is novel to this library. It asserts that the InspiRING 2-KSK key bundle
 `(ksk5, kskNeg)` encrypting `(τ_5(s), τ_{2d - 1}(s))` under `s` is computationally
 indistinguishable from an independent uniform key bundle in the presence of real rank-1 `Q × 1`
-Module-LWE samples `(A, A · s + e)` under the same secret `s`. Because the Module-LWE samples
-remain real in both worlds, this hypothesis does not subsume `DecisionModuleLWEWith` (the two
-assumptions are kept distinct and combined in the hybrid reduction). Analogous in role to
-`Encryption.CircularSecure` for single-key RLWE automorphism keys. -/
+Module-LWE samples `(A, A · s + e)` under the same secret `s`. Neither `AutomorphCircularSecure`
+nor `DecisionModuleLWEWith` is proved to imply the other (the Module-LWE samples remain real in
+both worlds, so the two assumptions are kept distinct and combined in the hybrid reduction).
+Analogous in role to `Encryption.CircularSecure` for single-key RLWE automorphism keys, it is
+plausible under standard Ring-LWE circular-security assumptions for automorphism key-switching keys
+when the parameter families grow with `κ` and the secret, KSK, and query error distributions are
+appropriately chosen (and does not hold for fixed small parameters or zero-noise distributions). -/
 @[expose] def AutomorphCircularSecure (m Q q b ℓ : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ)))
     (kskError : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (2 ^ m κ)))
@@ -526,8 +498,7 @@ assumptions are kept distinct and combined in the hybrid reduction). Analogous i
 
 /-! ### Word-Level Extraction and Modular Four-Hop PPT Reductions -/
 
-/-- Word-level realization of `extractLWEQueries` on `ModuleLWE.encodeSample (A, B)`. -/
-@[expose] def extractLWEQueriesWord (Q d q : ℕ) (mCoeffs : List ℕ) (word : List Bool) :
+private def extractLWEQueriesWord (Q d q : ℕ) (mCoeffs : List ℕ) (word : List Bool) :
     List Bool :=
   let p := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode word
   let mat := (Decoder.list (Decoder.list Decoder.nat)).decode p.1
@@ -679,50 +650,28 @@ private theorem closeTo_exact_approxKeyBundleWord (d ℓ q prec : ℕ) [NeZero q
       ((PMF.uniformOfFintype (KeyBundle d q ℓ)).map encodeKeyBundle)
       (ProbComp.eval (sampleApproxKeyBundleWord d ℓ q prec))
       ((((4 * ℓ * d : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ prec : ℝ≥0) : ℝ≥0∞) := by
-  let coeffLaw : PMF (ZMod q) :=
-    (ProbComp.eval (ProbComp.sampleModNat (q.size + prec) q)).map (Nat.cast : ℕ → ZMod q)
-  have hcoeff : CloseTo (PMF.uniformOfFintype (ZMod q)) coeffLaw ((1 : ℝ≥0∞) / 2 ^ prec) := by
-    refine (closeTo_uniform_sampleModNat (q.size + prec) q).mono ?_
-    have hqle : (q : ℝ≥0∞) ≤ 2 ^ q.size := by exact_mod_cast (Nat.lt_size_self q).le
-    calc
-      (q : ℝ≥0∞) / 2 ^ (q.size + prec) ≤ 2 ^ q.size / 2 ^ (q.size + prec) := by gcongr
-      _ = 1 * 2 ^ q.size / (2 ^ prec * 2 ^ q.size) := by rw [one_mul, pow_add, mul_comm]
-      _ = 1 / 2 ^ prec := ENNReal.mul_div_mul_right _ _ (by positivity) (by finiteness)
-  have hpi :
-      CloseTo (PMF.uniformOfFintype (Fin 2 → Fin ℓ → Fin 2 → Fin d → ZMod q))
-        (PMF.pi fun _ : Fin 2 => PMF.pi fun _ : Fin ℓ => PMF.pi fun _ : Fin 2 =>
-          PMF.pi fun _ : Fin d => coeffLaw)
-        ((2 : ℝ≥0∞) * ((ℓ : ℝ≥0∞) * ((2 : ℝ≥0∞) * ((d : ℝ≥0∞) * (1 / 2 ^ prec))))) := by
-    simpa only [PMF.iid_eq_pi, PMF.pi_uniformOfFintype, Nat.cast_ofNat] using
-      (((hcoeff.iid d).iid 2).iid ℓ).iid 2
-  have hlaw :
-      ProbComp.eval (sampleApproxKeyBundleWord d ℓ q prec) =
-        (PMF.pi fun _ : Fin 2 => PMF.pi fun _ : Fin ℓ => PMF.pi fun _ : Fin 2 =>
-          PMF.pi fun _ : Fin d => coeffLaw).map
-          (fun arr => encList (encList (encList (encList encNat)))
-            (List.ofFn fun k => List.ofFn fun j => List.ofFn fun c =>
-              List.ofFn fun i => (arr k j c i).val)) := by
-    unfold sampleApproxKeyBundleWord
-    rw [ProbComp.eval_map]
-    have hrep := ProbComp.eval_replicateFin_map
+  let enc4 := encList (encList (encList (encList encNat)))
+  have hcoeff : CloseTo (PMF.uniformOfFintype (ZMod q))
+      ((ProbComp.eval (ProbComp.sampleModNat (q.size + prec) q)).map (Nat.cast : ℕ → ZMod q))
+      ((1 : ℝ≥0∞) / 2 ^ prec) :=
+    (closeTo_uniform_sampleModNat (q.size + prec) q).mono <| by
+      rw [pow_add, mul_comm (2 ^ q.size), ← ENNReal.mul_div_mul_right 1 (2 ^ prec)
+        (show (2 : ℝ≥0∞) ^ q.size ≠ 0 by positivity) (by finiteness), one_mul]
+      exact ENNReal.div_le_div_right (by exact_mod_cast (Nat.lt_size_self q).le) _
+  have hpi := (((hcoeff.iid d).iid 2).iid ℓ).iid 2
+  simp only [PMF.iid_eq_pi, PMF.pi_uniformOfFintype, Nat.cast_ofNat] at hpi
+  have hlaw := congrArg (PMF.map enc4)
+    (ProbComp.eval_replicateFin_map (ProbComp.eval_replicateFin_map
       (ProbComp.eval_replicateFin_map
-        (ProbComp.eval_replicateFin_map
-          (ProbComp.eval_replicateFin_map (eval_modNat_residue_eq (q.size + prec) q) d) 2) ℓ) 2
-    simpa only [ProbComp.eval_replicateFin, ProbComp.eval_map, coeffLaw, PMF.map_comp,
-      Function.comp_def] using
-      congrArg (PMF.map (encList (encList (encList (encList encNat))))) hrep
-  have hunif :
-      (PMF.uniformOfFintype (KeyBundle d q ℓ)).map encodeKeyBundle =
-        (PMF.uniformOfFintype (Fin 2 → Fin ℓ → Fin 2 → Fin d → ZMod q)).map
-          (fun arr => encList (encList (encList (encList encNat)))
-            (List.ofFn fun k => List.ofFn fun j => List.ofFn fun c =>
-              List.ofFn fun i => (arr k j c i).val)) := by
-    relabel_uniform (keyBundleArrayEquiv d q ℓ)
-  rw [hunif, hlaw]
+        (ProbComp.eval_replicateFin_map (eval_modNat_residue_eq (q.size + prec) q) d) 2) ℓ) 2)
+  simp only [ProbComp.eval_replicateFin, ProbComp.eval_map, PMF.map_comp, Function.comp_def] at hlaw
+  rw [sampleApproxKeyBundleWord, ProbComp.eval_map, hlaw,
+    show (PMF.uniformOfFintype (KeyBundle d q ℓ)).map encodeKeyBundle =
+      (PMF.uniformOfFintype (Fin 2 → Fin ℓ → Fin 2 → Fin d → ZMod q)).map (fun arr => enc4
+        (List.ofFn fun k => List.ofFn fun j => List.ofFn fun c =>
+          List.ofFn fun i => (arr k j c i).val)) by relabel_uniform (keyBundleArrayEquiv d q ℓ)]
   refine (hpi.map _).mono ?_
-  rw [ENNReal.coe_div (pow_ne_zero _ two_ne_zero), ENNReal.coe_natCast, ENNReal.coe_pow,
-    ENNReal.coe_ofNat]
-  push_cast
+  push_cast [ENNReal.coe_div (pow_ne_zero _ two_ne_zero)]
   simp only [← mul_assoc, div_eq_mul_inv, mul_one]
   rw [show (2 : ℝ≥0∞) * ℓ * 2 * d = 4 * ℓ * d by ring]
 
@@ -742,16 +691,11 @@ private theorem isPPTOn_sampleApproxKeyBundleWord {d ℓ q : ℕ → ℕ}
   exact hrep.map ((ComputableInPolyTime.id'
     (encIn := encList (encList (encList (encList encNat))))).of_enc_eq fun _ => rfl)
 
-private theorem compIndist_of_closeTo {X Y : ℕ → PMF (List Bool)} {ε : ℕ → ℝ≥0}
-    (hclose : ∀ κ, CloseTo (X κ) (Y κ) (ε κ)) (hε : Negligible ε) :
-    ComputationallyIndistinguishable X Y :=
-  fun _ _ => negligible_of_le hε fun κ => Game.advantage_bind_le_of_closeTo (hclose κ) _
-
 /-- Under standard rank-1 `DecisionModuleLWEWith`, `hybridViewEnsemble` (an independent uniform
 2-KSK key bundle paired with real extracted LWE queries for a preselected poly-time computable
-vector `msg`) is `ComputationallyIndistinguishable` from `uniformViewEnsemble` for arbitrary odd
-binary modulus families `q κ` (via `ProbComp.sampleModNat` with statistical closeness
-`4 * ℓ * d / 2 ^ κ`). -/
+vector `msg`) is `ComputationallyIndistinguishable` from `uniformViewEnsemble` for arbitrary nonzero
+binary modulus families `q κ` (including odd moduli, via `ProbComp.sampleModNat` with statistical
+closeness `4 * ℓ * d / 2 ^ κ`). -/
 theorem hybridView_indistinguishable_uniform_of_moduleLWEWith
     (m Q q ℓ : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ)))
@@ -766,58 +710,42 @@ theorem hybridView_indistinguishable_uniform_of_moduleLWEWith
     ComputationallyIndistinguishable
       (hybridViewEnsemble m Q q ℓ secret queryError msg)
       (uniformViewEnsemble m Q q ℓ) := by
-  let extW : ℕ → List Bool → List Bool := fun κ word =>
-    extractLWEQueriesWord (Q κ) (2 ^ m κ) (q κ) (msgCoeffs (msg κ)) word
-  let mkView (kbLaw : ℕ → PMF (List Bool)) (sampleLaw : ℕ → PMF (List Bool)) (κ : ℕ) :
-      PMF (List Bool) :=
-    (kbLaw κ).bind fun kbW => (sampleLaw κ).map fun sw => encProd encBits encBits (kbW, extW κ sw)
-  let exactKB : ℕ → PMF (List Bool) := fun κ =>
-    (PMF.uniformOfFintype (KeyBundle (2 ^ m κ) (q κ) (ℓ κ))).map encodeKeyBundle
-  let approxKB : ℕ → PMF (List Bool) := fun κ =>
-    ProbComp.eval (sampleApproxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ)
+  let extW κ := extractLWEQueriesWord (Q κ) (2 ^ m κ) (q κ) (msgCoeffs (msg κ))
+  let mkView (kbL sL : ℕ → PMF (List Bool)) (κ : ℕ) :=
+    (kbL κ).bind fun k => (sL κ).map fun w => encProd encBits encBits (k, extW κ w)
+  let exactKB κ := (PMF.uniformOfFintype (KeyBundle (2 ^ m κ) (q κ) (ℓ κ))).map encodeKeyBundle
+  let approxKB κ := ProbComp.eval (sampleApproxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ)
   let realS := ModuleLWE.realEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q secret queryError
   let unifS := ModuleLWE.uniformEnsemble Q (fun _ => 1) (fun κ => 2 ^ m κ) q
-  have hG1 : hybridViewEnsemble m Q q ℓ secret queryError msg = mkView exactKB realS := by
-    funext κ
-    simp only [hybridViewEnsemble, hybridBaseLaw, mkView, exactKB, realS, ModuleLWE.realEnsemble,
-      encodeClientView, extW, pmf_norm, PMF.map,
-      extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
-  have hG4 : uniformViewEnsemble m Q q ℓ = mkView exactKB unifS := by
-    funext κ
-    rw [uniformViewEnsemble, uniformViewLaw, ← PMF.uniformOfFintype_prod,
-      ← extractLWEQueries_uniform_eq (Q := Q κ) (q := q κ) (Nat.two_pow_pos (m κ)).ne' (msg κ)]
-    simp only [mkView, exactKB, unifS, ModuleLWE.uniformEnsemble, encodeClientView, extW, pmf_norm,
-      PMF.map, extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
-  have hε_neg : Negligible (fun κ => (((4 * ℓ κ * 2 ^ m κ : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ κ)) := by
-    negligible
-  have hHop2 : ComputationallyIndistinguishable (mkView exactKB realS) (mkView approxKB realS) :=
-    compIndist_of_closeTo (fun κ =>
-      (closeTo_exact_approxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ).bind_left _) hε_neg
-  have hHop3 :
-      ComputationallyIndistinguishable (mkView approxKB realS) (mkView approxKB unifS) := by
-    let proc : ℕ → List Bool → ProbComp (List Bool) := fun κ sw =>
-      (fun kbW => encProd encBits encBits (kbW, extW κ sw)) <$>
-        sampleApproxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ
-    have hextW := @computableInPolyTime_extractLWEQueriesWord Q (fun κ => 2 ^ m κ) q
-      (fun κ => msgCoeffs (msg κ)) hQ hd hq hmsg
-    have hproc_comb : ComputableInPolyTime
-        (fun x : (ℕ × List Bool) × List Bool => encProd encBits encBits (x.2, extW x.1.1 x.1.2))
-        (encProd (encProd encUnary encBits) encBits) encBits := by
-      polytime
-    have hproc : IsPPT encBits proc :=
-      ((isPPTOn_sampleApproxKeyBundleWord hd hℓ hq).preprocess (by polytime)).map_with hproc_comb
-    have hbind := hlwe.encoded.bind hproc
-    have hmap_eq (S : ℕ → PMF (List Bool)) :
-        (fun κ => (S κ).bind fun sw => ProbComp.eval (proc κ sw)) = mkView approxKB S := by
-      funext κ
+  have hG1 : hybridViewEnsemble m Q q ℓ secret queryError msg = mkView exactKB realS :=
+    funext fun κ => by
+      simp only [hybridViewEnsemble, hybridBaseLaw, mkView, exactKB, realS, ModuleLWE.realEnsemble,
+        encodeClientView, extW, pmf_norm, PMF.map,
+        extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
+  have hG4 : uniformViewEnsemble m Q q ℓ = mkView exactKB unifS :=
+    funext fun κ => by
+      rw [uniformViewEnsemble, uniformViewLaw, ← PMF.uniformOfFintype_prod,
+        ← extractLWEQueries_uniform_eq (Q := Q κ) (q := q κ) (Nat.two_pow_pos (m κ)).ne' (msg κ)]
+      simp only [mkView, exactKB, unifS, ModuleLWE.uniformEnsemble, encodeClientView, extW,
+        pmf_norm, PMF.map, extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
+  have hKB : StatisticallyIndistinguishable exactKB approxKB :=
+    ⟨_, by negligible, fun κ => closeTo_exact_approxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ⟩
+  let proc κ sw := (fun kbW => encProd encBits encBits (kbW, extW κ sw)) <$>
+    sampleApproxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ
+  have hextW := @computableInPolyTime_extractLWEQueriesWord Q (fun κ => 2 ^ m κ) q
+    (fun κ => msgCoeffs (msg κ)) hQ hd hq hmsg
+  have hproc : IsPPT encBits proc :=
+    ((isPPTOn_sampleApproxKeyBundleWord hd hℓ hq).preprocess (by polytime)).map_with (by polytime)
+  have hmap_eq (S : ℕ → PMF (List Bool)) :
+      (fun κ => (S κ).bind fun sw => ProbComp.eval (proc κ sw)) = mkView approxKB S :=
+    funext fun κ => by
       simp only [proc, mkView, approxKB, ProbComp.eval_map, PMF.map, Function.comp_def]
       pmf_swap
-    rwa [hmap_eq realS, hmap_eq unifS] at hbind
-  have hHop4 : ComputationallyIndistinguishable (mkView approxKB unifS) (mkView exactKB unifS) :=
-    compIndist_of_closeTo (fun κ =>
-      (closeTo_exact_approxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ).symm.bind_left _) hε_neg
+  have hHop3 := hlwe.encoded.bind hproc
+  rw [hmap_eq realS, hmap_eq unifS] at hHop3
   rw [hG1, hG4]
-  exact (hHop2.trans hHop3).trans hHop4
+  exact ((hKB.bind _).computationallyIndistinguishable.trans hHop3).trans
+    (hKB.symm.bind _).computationallyIndistinguishable
 
 /-- Fixed-query pseudorandomness step for InspiRING `(kb, queries)`: under the novel key-decoupling
 assumption `AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`, `clientViewEnsemble` for
@@ -843,30 +771,6 @@ theorem keyBundle_and_queries_indistinguishable_of_automorphCircularSecure
       queryError msg hd hQ hq hmsg hcirc).trans
     (hybridView_indistinguishable_uniform_of_moduleLWEWith m Q q ℓ secret queryError msg
       hd hQ hℓ hq hmsg hlwe)
-
-/-- Fixed-query pseudorandomness step specialized to standard rank-1 `DecisionModuleLWE` (uniform
-secret and independent polynomial errors). -/
-theorem keyBundle_and_queries_indistinguishable_of_automorphCircularSecure_moduleLWE
-    (m Q q b ℓ : ℕ → ℕ) [∀ κ, NeZero (q κ)]
-    (kskError : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (2 ^ m κ)))
-    (noise : (κ : ℕ) → PMF (Fin (2 ^ m κ) → ZMod (q κ)))
-    (msg : (κ : ℕ) → Fin (Q κ) → ZMod (q κ))
-    (hd : ComputableInPolyTime (fun κ => 2 ^ m κ) encUnary encUnary)
-    (hQ : ComputableInPolyTime Q encUnary encUnary)
-    (hℓ : ComputableInPolyTime ℓ encUnary encUnary)
-    (hq : ComputableInPolyTime q encUnary encNat)
-    (hmsg : ComputableInPolyTime (fun κ => msgCoeffs (msg κ)) encUnary (encList encNat))
-    (hcirc : AutomorphCircularSecure m Q q b ℓ
-      (fun κ => PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ)))
-      kskError (fun κ => PMF.pi fun _ : Fin (Q κ) => noise κ))
-    (hlwe : DecisionModuleLWE Q (fun _ => 1) (fun κ => 2 ^ m κ) q noise) :
-    ComputationallyIndistinguishable
-      (clientViewEnsemble m Q q b ℓ
-        (fun κ => PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m κ) → ZMod (q κ)))
-        kskError (fun κ => PMF.pi fun _ : Fin (Q κ) => noise κ) msg)
-      (uniformViewEnsemble m Q q ℓ) :=
-  keyBundle_and_queries_indistinguishable_of_automorphCircularSecure m Q q b ℓ _ kskError _ msg
-    hd hQ hℓ hq hmsg hcirc ((decisionModuleLWE_iff_decisionModuleLWEWith _ _ _ _ _).mp hlwe)
 
 /-- Fixed-query indistinguishability step for InspiRING: under `AutomorphCircularSecure` and rank-1
 `DecisionModuleLWEWith`, any two preselected poly-time computable query plaintext vectors

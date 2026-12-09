@@ -28,17 +28,15 @@ Hub module for the two-key-switching-key InspiRING LWE-to-RLWE ring-packing cons
   `encryptLWEQueries` ciphertext format, offline mask-only CRS preprocessing (`preprocessPack`),
   single-addition online packing (`pack`, `phase_pack`), exact packed-phase identity
   (`pack_phase`, `pack_phase_encryptLWEQueries`), and sharp `ℓ_∞` noise bound
-  (`abs_packNoise_le`, `pack_phase_and_noise_le`).
+  (`abs_packNoise_le`).
 * `CslibFrontier.Crypto.Computational.RLWE.InspiRING.Security`: rank-1 Module-LWE query
   extraction (`extractLWEQueries`, `extractLWEQueries_uniform_eq`, `clientViewLaw_eq_map`),
-  concrete two-hop advantage bounds (`keyBundle_and_queries_advantage_le`,
-  `fixedQueries_advantage_le`), explicit two-key RLWE automorphism key-decoupling assumption
-  (`AutomorphCircularSecure`, novel to this library), and modular asymptotic PPT reductions for
-  arbitrary odd binary modulus families `q κ`
-  (`clientView_indistinguishable_hybrid_of_automorphCircularSecure`,
+  concrete two-hop advantage bound (`keyBundle_and_queries_advantage_le`), explicit two-key RLWE
+  automorphism key-decoupling assumption (`AutomorphCircularSecure`, novel to this library), and
+  modular asymptotic PPT reductions for arbitrary nonzero binary modulus families `q κ` (including
+  odd moduli) (`clientView_indistinguishable_hybrid_of_automorphCircularSecure`,
   `hybridView_indistinguishable_uniform_of_moduleLWEWith`,
   `keyBundle_and_queries_indistinguishable_of_automorphCircularSecure`,
-  `keyBundle_and_queries_indistinguishable_of_automorphCircularSecure_moduleLWE`,
   `fixedQueries_indistinguishable_of_automorphCircularSecure`).
 
 ## Scope
@@ -47,10 +45,10 @@ Packing correctness proves deterministic algebraic phase recovery and worst-case
 for offline CRS `preprocessPack` and online `pack` given caller-supplied `IsKeyBundle` parameters
 (`1 ≤ m`, odd `q`, `q ≤ 2 ^ (ℓ * b)`). Security proves fixed-query pseudorandomness and two-message
 fixed-query indistinguishability of `(kb, queries)` for preselected query vectors independent of
-the sampled key bundle under rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` and the novel
-key-decoupling assumption `AutomorphCircularSecure`. It does not construct a full PIR protocol,
-adaptive chosen-query PIR privacy, sampled-noise decryption failure bounds, or machine runtime
-certificates; full PIR and FHE objectives are tracked in
+the sampled key bundle under rank-1 `DecisionModuleLWEWith` and the novel key-decoupling assumption
+`AutomorphCircularSecure`. It does not construct a full PIR protocol, adaptive chosen-query PIR
+privacy, sampled-noise decryption failure bounds, or machine runtime certificates; full PIR and FHE
+objectives are tracked in
 [roadmap/cryptography.md](https://github.com/cslib-community/cslib-frontier/blob/main/roadmap/cryptography.md).
 No primary-source internal theorem/section locators or `register_result` entries are claimed.
 

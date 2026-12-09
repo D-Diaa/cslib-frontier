@@ -28,7 +28,7 @@ LWE-to-RLWE ring packing over `Negacyclic (ZMod q) (2 ^ m)` (`1 ≤ m`, odd modu
    - `pack pre b_vec := ⟨pre.mask, Negacyclic.ofCoeffs b_vec + pre.body⟩` executes a single
      polynomial addition online (zero NTTs, zero polynomial multiplications, zero key-switches).
 3. **Exact phase identity & sharp `ℓ_∞` noise bound** (`pack_phase`, `pack_phase_encryptLWEQueries`,
-   `abs_packNoise_le`, `pack_phase_and_noise_le`): for `1 ≤ m`, odd `q`, and `q ≤ 2 ^ (ℓ * b)`,
+   `abs_packNoise_le`): for `1 ≤ m`, odd `q`, and `q ≤ 2 ^ (ℓ * b)`,
    `(pack (preprocessPack b a kb) b_vec).phase s = ofCoeffs (fun i => b_vec i - a i ⬝ᵥ s.coeffs) +
      castPoly (packNoise b a kb e5 eNeg)`
    with `‖packNoise‖_∞ ≤ 2^m * (2^m - 1) * ℓ * 2^m * (2^b - 1) * B_ksk`.
@@ -58,9 +58,7 @@ No primary-source internal theorem/section locators or `register_result` entries
 * `Cslib.Crypto.RLWE.InspiRING.pack_phase`,
   `Cslib.Crypto.RLWE.InspiRING.pack_phase_encryptLWEQueries`: exact packed-phase identity for
   arbitrary `(a, b_vec)` and for `encryptLWEQueries`.
-* `Cslib.Crypto.RLWE.InspiRING.abs_packNoise_le`,
-  `Cslib.Crypto.RLWE.InspiRING.pack_phase_and_noise_le`: sharp `ℓ_∞` packing noise bound and
-  combined phase-and-noise statement.
+* `Cslib.Crypto.RLWE.InspiRING.abs_packNoise_le`: sharp `ℓ_∞` packing noise bound.
 
 ## References
 
@@ -140,10 +138,17 @@ theorem phase_pack {d q : ℕ} (s : Negacyclic (ZMod q) d) (pre : Ciphertext d q
 @[expose] def packNoiseBound (m b ℓ B_ksk : ℕ) : ℕ :=
   2 ^ m * (2 ^ m - 1) * ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk
 
+private theorem two_pow_mul_inv_eq_one_of_odd {m q : ℕ} (hq : Odd q) :
+    (2 ^ m : ZMod q) * (2 ^ m : ZMod q)⁻¹ = 1 := by
+  have hunit : IsUnit (2 ^ m : ZMod q) := by
+    have hcop : Nat.Coprime (2 ^ m) q := (Nat.coprime_two_left.mpr hq).pow_left m
+    simpa only [Nat.cast_pow, Nat.cast_ofNat] using (ZMod.isUnit_iff_coprime (2 ^ m) q).mpr hcop
+  exact ZMod.mul_inv_of_unit (2 ^ m : ZMod q) hunit
+
 /-- Exact InspiRING packed-phase identity: for `d = 2^m` (`1 ≤ m`), odd modulus `q`, and
 `q ≤ 2 ^ (ℓ * b)`, packing `(a, b_vec)` via `preprocessPack` and `pack` yields decryption phase
 `Negacyclic.ofCoeffs (fun i => b_vec i - a i ⬝ᵥ s.coeffs) + castPoly (packNoise ...)`. -/
-theorem pack_phase {m q ℓ : ℕ} [NeZero q] (hm : 1 ≤ m) (hq_odd : Odd q) (b : ℕ)
+theorem pack_phase {m q ℓ : ℕ} (hm : 1 ≤ m) (hq_odd : Odd q) (b : ℕ)
     (hq_decomp : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic (ZMod q) (2 ^ m))
     (kb : KeyBundle (2 ^ m) q ℓ) (e5 eNeg : Fin ℓ → Negacyclic ℤ (2 ^ m))
     (hkb : IsKeyBundle b s kb e5 eNeg)
@@ -151,6 +156,7 @@ theorem pack_phase {m q ℓ : ℕ} [NeZero q] (hm : 1 ≤ m) (hq_odd : Odd q) (b
     (pack (preprocessPack b a kb) b_vec).phase s =
       Negacyclic.ofCoeffs (fun i => b_vec i - a i ⬝ᵥ s.coeffs) +
         castPoly (packNoise b a kb e5 eNeg) := by
+  have : NeZero q := ⟨by rcases hq_odd with ⟨k, rfl⟩; omega⟩
   have hd : (2 ^ m : ℕ) ≠ 0 := (Nat.two_pow_pos m).ne'
   have hinv : (2 ^ m : ZMod q) * (2 ^ m : ZMod q)⁻¹ = 1 := two_pow_mul_inv_eq_one_of_odd hq_odd
   have hpre :
@@ -198,7 +204,7 @@ theorem pack_phase {m q ℓ : ℕ} [NeZero q] (hm : 1 ≤ m) (hq_odd : Odd q) (b
 
 /-- Packing `qs := encryptLWEQueries s a e msg` recovers `Negacyclic.ofCoeffs (e + msg)` plus
 `castPoly (packNoise b a kb e5 eNeg)`. -/
-theorem pack_phase_encryptLWEQueries {m q ℓ : ℕ} [NeZero q] (hm : 1 ≤ m) (hq_odd : Odd q)
+theorem pack_phase_encryptLWEQueries {m q ℓ : ℕ} (hm : 1 ≤ m) (hq_odd : Odd q)
     (b : ℕ) (hq_decomp : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic (ZMod q) (2 ^ m))
     (kb : KeyBundle (2 ^ m) q ℓ) (e5 eNeg : Fin ℓ → Negacyclic ℤ (2 ^ m))
     (hkb : IsKeyBundle b s kb e5 eNeg)
@@ -230,19 +236,5 @@ theorem abs_packNoise_le {m q ℓ B_ksk : ℕ} (hm : 1 ≤ m) (b : ℕ)
   simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, packNoiseBound]
   push_cast
   exact le_of_eq (by ring)
-
-/-- Combined phase identity and sharp `ℓ_∞` noise bound for InspiRING packing. -/
-theorem pack_phase_and_noise_le {m q ℓ B_ksk : ℕ} [NeZero q] (hm : 1 ≤ m) (hq_odd : Odd q)
-    (b : ℕ) (hq_decomp : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic (ZMod q) (2 ^ m))
-    (kb : KeyBundle (2 ^ m) q ℓ) (e5 eNeg : Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hkb : IsKeyBundle b s kb e5 eNeg)
-    (he5 : ∀ j i, |(e5 j).coeffs i| ≤ B_ksk) (heNeg : ∀ j i, |(eNeg j).coeffs i| ≤ B_ksk)
-    (a : Fin (2 ^ m) → Fin (2 ^ m) → ZMod q) (b_vec : Fin (2 ^ m) → ZMod q) :
-    let e_pack := packNoise b a kb e5 eNeg
-    (pack (preprocessPack b a kb) b_vec).phase s =
-      Negacyclic.ofCoeffs (fun i => b_vec i - a i ⬝ᵥ s.coeffs) + castPoly e_pack ∧
-    ∀ i : Fin (2 ^ m), |e_pack.coeffs i| ≤ packNoiseBound m b ℓ B_ksk :=
-  ⟨pack_phase hm hq_odd b hq_decomp s kb e5 eNeg hkb a b_vec,
-    abs_packNoise_le hm b a kb e5 eNeg he5 heNeg⟩
 
 end Cslib.Crypto.RLWE.InspiRING

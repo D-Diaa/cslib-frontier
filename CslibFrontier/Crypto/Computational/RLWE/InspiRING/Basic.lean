@@ -79,42 +79,41 @@ open scoped Matrix
 
 /-! ### Negacyclic Reversal and LWE Inner-Product Embedding -/
 
-/-- Negacyclic reversal of a coefficient vector `a : Fin d → R` into `Negacyclic R d`:
-`coeffs 0 = a 0` and `coeffs j = -a (d - j)` for `1 ≤ j < d`. -/
-@[expose] def negacyclicRev {R : Type*} [Ring R] {d : ℕ} (a : Fin d → R) : Negacyclic R d :=
-  Negacyclic.ofCoeffs fun j =>
-    if h : j.val = 0 then a j else -a ⟨d - j.val, by omega⟩
-
-@[simp] theorem coeffs_negacyclicRev {R : Type*} [Ring R] {d : ℕ} (a : Fin d → R) (j : Fin d) :
-    (negacyclicRev a).coeffs j =
-      if h : j.val = 0 then a j else -a ⟨d - j.val, by omega⟩ := rfl
-
 /-- Inverse reversal on coefficient vectors `Fin d → R`: sends `p` to `0 ↦ p 0` and
 `j ↦ -p (d - j)` for `1 ≤ j < d`. Matches row `0` of `rotMatrix p`. -/
 @[expose] def negacyclicRevInv {R : Type*} [Ring R] {d : ℕ} (p : Fin d → R) : Fin d → R :=
   fun j => if h : j.val = 0 then p j else -p ⟨d - j.val, by omega⟩
 
-@[simp] theorem negacyclicRevInv_coeffs_negacyclicRev {R : Type*} [Ring R] {d : ℕ}
-    (a : Fin d → R) :
-    negacyclicRevInv (negacyclicRev a).coeffs = a := by
+/-- Negacyclic reversal of a coefficient vector `a : Fin d → R` into `Negacyclic R d`:
+`coeffs 0 = a 0` and `coeffs j = -a (d - j)` for `1 ≤ j < d`. -/
+@[expose] def negacyclicRev {R : Type*} [Ring R] {d : ℕ} (a : Fin d → R) : Negacyclic R d :=
+  Negacyclic.ofCoeffs (negacyclicRevInv a)
+
+@[simp] theorem coeffs_negacyclicRev {R : Type*} [Ring R] {d : ℕ} (a : Fin d → R) (j : Fin d) :
+    (negacyclicRev a).coeffs j =
+      if h : j.val = 0 then a j else -a ⟨d - j.val, by omega⟩ := rfl
+
+/-- `negacyclicRevInv` is an involution on coefficient vectors `Fin d → R`. -/
+theorem negacyclicRevInv_involutive {R : Type*} [Ring R] {d : ℕ} :
+    Function.Involutive (negacyclicRevInv (R := R) (d := d)) := by
+  intro a
   funext j
-  simp only [negacyclicRevInv, coeffs_negacyclicRev]
+  simp only [negacyclicRevInv]
   by_cases h0 : j.val = 0
   · simp [h0]
   · have hsub : d - j.val ≠ 0 := by omega
     simp only [dite_eq_right h0, dite_eq_right hsub, neg_neg]
     exact congrArg a (Fin.ext (by dsimp; omega))
 
+@[simp] theorem negacyclicRevInv_coeffs_negacyclicRev {R : Type*} [Ring R] {d : ℕ}
+    (a : Fin d → R) :
+    negacyclicRevInv (negacyclicRev a).coeffs = a :=
+  negacyclicRevInv_involutive a
+
 @[simp] theorem negacyclicRev_negacyclicRevInv {R : Type*} [Ring R] {d : ℕ}
     (p : Negacyclic R d) :
-    negacyclicRev (negacyclicRevInv p.coeffs) = p := by
-  ext j
-  simp only [coeffs_negacyclicRev, negacyclicRevInv]
-  by_cases h0 : j.val = 0
-  · simp [h0]
-  · have hsub : d - j.val ≠ 0 := by omega
-    simp only [dite_eq_right h0, dite_eq_right hsub, neg_neg]
-    exact congrArg p.coeffs (Fin.ext (by dsimp; omega))
+    negacyclicRev (negacyclicRevInv p.coeffs) = p :=
+  Negacyclic.ext_iff.mpr (negacyclicRevInv_involutive p.coeffs)
 
 /-- Bijection `(Fin d → R) ≃ Negacyclic R d` given by negacyclic reversal. -/
 @[expose] def negacyclicRevEquiv (R : Type*) [Ring R] (d : ℕ) :
@@ -127,7 +126,7 @@ open scoped Matrix
 @[simp] theorem negacyclicRev_zero {R : Type*} [Ring R] {d : ℕ} :
     negacyclicRev (0 : Fin d → R) = 0 := by
   ext j
-  simp [negacyclicRev]
+  simp [negacyclicRev, negacyclicRevInv]
 
 theorem negacyclicRev_add {R : Type*} [Ring R] {d : ℕ} (a b : Fin d → R) :
     negacyclicRev (a + b) = negacyclicRev a + negacyclicRev b := by
@@ -141,11 +140,11 @@ theorem negacyclicRev_neg {R : Type*} [Ring R] {d : ℕ} (a : Fin d → R) :
   simp only [coeffs_negacyclicRev, Negacyclic.coeffs_neg, Pi.neg_apply]
   split_ifs <;> abel
 
-theorem negacyclicRev_smul {R : Type*} [CommRing R] {d : ℕ} (c : R) (a : Fin d → R) :
+theorem negacyclicRev_smul {R : Type*} [Ring R] {d : ℕ} (c : R) (a : Fin d → R) :
     negacyclicRev (c • a) = c • negacyclicRev a := by
   ext j
   simp only [coeffs_negacyclicRev, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul]
-  split_ifs <;> ring
+  split_ifs <;> simp [mul_neg]
 
 /-- Row `0` of `rotMatrix p` equals `negacyclicRevInv p`. -/
 theorem rotMatrix_zero_eq_negacyclicRevInv {R : Type*} [Ring R] {d : ℕ} (hd : d ≠ 0)
@@ -176,14 +175,6 @@ theorem odd_five : Odd (5 : ℕ) := ⟨2, rfl⟩
 /-- `2 * 2^m - 1` is odd for every `m : ℕ`. -/
 theorem odd_two_mul_two_pow_sub_one (m : ℕ) : Odd (2 * 2 ^ m - 1) :=
   ⟨2 ^ m - 1, by have h : 1 ≤ 2 ^ m := Nat.one_le_two_pow; omega⟩
-
-/-- For any odd modulus `q`, `(2 ^ m : ZMod q) * (2 ^ m : ZMod q)⁻¹ = 1`. -/
-theorem two_pow_mul_inv_eq_one_of_odd {m q : ℕ} (hq : Odd q) :
-    (2 ^ m : ZMod q) * (2 ^ m : ZMod q)⁻¹ = 1 := by
-  have hunit : IsUnit (2 ^ m : ZMod q) := by
-    have hcop : Nat.Coprime (2 ^ m) q := (Nat.coprime_two_left.mpr hq).pow_left m
-    simpa only [Nat.cast_pow, Nat.cast_ofNat] using (ZMod.isUnit_iff_coprime (2 ^ m) q).mpr hcop
-  exact ZMod.mul_inv_of_unit (2 ^ m : ZMod q) hunit
 
 /-- Two-key-switching-key InspiRING key bundle: stores only `ksk5` (for `τ_5`) and `kskNeg`
 (for `τ_{2d - 1}`), which generate `(ZMod (2 * d))ˣ` for `d = 2^m` (`1 ≤ m`). -/
@@ -226,13 +217,13 @@ key-switching noise terms. -/
         polyDecomp b ℓ (galoisAutomorph 5 odd_five prevCt.mask) ⬝ᵥ e5
 
 /-- Exact decryption phase of `fiveChainSteps` after `steps` iterations. -/
-theorem fiveChainSteps_phase {m q ℓ : ℕ} [NeZero q] (b : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
-    (s : Negacyclic (ZMod q) (2 ^ m)) (ksk5 : KeySwitchKey (2 ^ m) q ℓ)
-    (e5 : Fin ℓ → Negacyclic ℤ (2 ^ m))
+theorem fiveChainSteps_phase {d q ℓ : ℕ} [NeZero q] (b : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
+    (s : Negacyclic (ZMod q) d) (ksk5 : KeySwitchKey d q ℓ)
+    (e5 : Fin ℓ → Negacyclic ℤ d)
     (hksk5 : ∀ j : Fin ℓ,
       (ksk5.entries j).phase s =
         (2 ^ (j.val * b) : ZMod q) • galoisAutomorph 5 odd_five s + castPoly (e5 j))
-    (ct : Ciphertext (2 ^ m) q) (steps : ℕ) :
+    (ct : Ciphertext d q) (steps : ℕ) :
     (fiveChainSteps b ℓ ksk5 ct steps).phase s =
       (∑ e : Fin (steps + 1),
         galoisAutomorph (5 ^ e.val) odd_five.pow (ct.phase s)) -
