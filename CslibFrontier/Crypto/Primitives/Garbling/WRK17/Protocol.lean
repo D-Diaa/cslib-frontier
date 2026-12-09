@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 D-Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -48,8 +48,9 @@ agrees with `evalAllWires` whenever all AND-gate IT-MAC checks pass (`evalAllWir
 * `Cslib.Crypto.Garbling.WRK17.Row.xor_involutive`: row masking is an involution in char `2`.
 * `Cslib.Crypto.Garbling.WRK17.Preproc.rekeyB_valid`, `.andRowAuthBit_valid`,
   `.andRowAuthBit_secret`, `.andRowAuthBit_rekeyB`, `.mkHonest_valid`: preprocessing invariants.
-* `Cslib.Crypto.Garbling.WRK17.isLocal_traceStep`, `.isLocal_evalStepOpt`: locality of evaluation
-  rounds on `Circuit HalfGates.signature n m`.
+* `Cslib.Crypto.Garbling.WRK17.trace_input`, `Cslib.Crypto.Garbling.WRK17.trace_gate`,
+  `Cslib.Crypto.Garbling.WRK17.isLocal_evalStepOpt`: wire-level equations for `trace` and
+  locality of verified evaluation on `Circuit HalfGates.signature n m`.
 * `Cslib.Crypto.Garbling.WRK17.evalAllWires_eq_some_iff`: exact characterization of non-aborting
   gate evaluation in terms of `trace` and `gateMacOk`.
 
@@ -259,7 +260,7 @@ def mkHonestMaskStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
       let m := baseMask (.gate g)
       AuthBit.mkValid ΔA ΔB m.rA m.rB m.macA m.keyA
 
-theorem isLocal_mkHonestL0Step {n m : ℕ} {F : Type*} [Add F]
+private theorem isLocal_mkHonestL0Step {n m : ℕ} {F : Type*} [Add F]
     (C : Circuit HalfGates.signature n m) (baseL0 : Wire n C.size → F) :
     IsLocal (mkHonestL0Step C baseL0) := by
   intro A B w h
@@ -273,7 +274,7 @@ theorem isLocal_mkHonestL0Step {n m : ℕ} {F : Type*} [Add F]
         h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_right_lt C g)]
     | and => rfl
 
-theorem isLocal_mkHonestMaskStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
+private theorem isLocal_mkHonestMaskStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (ΔA ΔB : F)
     (baseMask : Wire n C.size → MaskSeed F) :
     IsLocal (mkHonestMaskStep C ΔA ΔB baseMask) := by
@@ -426,7 +427,7 @@ def gateMacOk {n m : ℕ} {F : Type*} [Add F] [Zero F] [DecidableEq F]
       (table g wu.maskedBit wv.maskedBit)
     decide ((⟨dec.bit, dec.mac⟩ : Opening F).verifies rowBit P.ΔB)
 
-theorem gateEval_eq_ite {n m : ℕ} {F : Type*} [Add F] [Zero F] [DecidableEq F]
+private theorem gateEval_eq_ite {n m : ℕ} {F : Type*} [Add F] [Zero F] [DecidableEq F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F) (P : Preproc n C.size F)
     (table : Fin C.size → Bool → Bool → Row F)
     (g : Fin C.size) (wu wv : WireState F) :
@@ -456,7 +457,7 @@ def traceStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
   | .gate g => gateDet C H P G.table g (wires (HalfGates.left C g)) (wires (HalfGates.right C g))
 
 /-- Unverified evaluation is a local labelling round on `C`. -/
-theorem isLocal_traceStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
+private theorem isLocal_traceStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F)
     (P : Preproc n C.size F) (G : Garbled n m C.size F)
     (inLabels : Fin n → F) (x : Fin n → Bool) :

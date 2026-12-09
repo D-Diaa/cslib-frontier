@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 D-Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -222,8 +222,7 @@ theorem witnessForged_event_eq {F : Type*} [Ring F] [DecidableEq F] [CharP F 2]
     have hchk := hgates g0 rfl
     dsimp only at hchk
     rw [h0, h1, witnessTrace_gate0_dec] at hchk
-    have hvalid := P.andRowAuthBit_valid hP (g := g0) rfl z0 z1
-    exact ((Opening.verifies_rekeyB_forge_iff hvalid hflip0).mp hchk).trans
+    exact ((Opening.verifies_rekeyB_forge_iff hflip0).mp hchk).trans
       (CharTwo.add_self_eq_zero rowBit0.macA)
   · rintro rfl
     refine ⟨fun o => !(andXorC.eval HalfGates.interpretation x o), ?_, fun h => ?_⟩
@@ -239,8 +238,7 @@ theorem witnessForged_event_eq {F : Type*} [Ring F] [DecidableEq F] [CharP F 2]
         subst hg
         dsimp only
         rw [h0, h1, witnessTrace_gate0_dec]
-        simp [Opening.verifies, AuthBit.rekeyB]
-        rfl
+        simp [Opening.verifies, AuthBit.rekeyB, g0, z0, z1]
       · obtain rfl : o = 0 := Subsingleton.elim o 0
         rw [witnessTrace_output_flipped P hP x]
         simp [witnessForged, garble, AuthBit.openA, AuthBit.secret]

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 D-Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -10,11 +10,18 @@ module
 public import CslibFrontier.Crypto.Primitives.Garbling.WRK17.Protocol
 
 /-!
-# WRK '17 Correctness and Active Malicious-Garbler Soundness
+# WRK '17 Correctness and Information-Theoretic Online Output Soundness
 
-Correctness and active malicious-garbler soundness of the WRK '17 authenticated garbling protocol
-([WangRanellucciKatz2017]) over any `Cslib.Circuits.Circuit HalfGates.signature n m` and any
-characteristic-`2` ring `F`.
+This module proves honest evaluation correctness and the **information-theoretic online
+output-soundness (correctness-with-abort) step** after Wang, Ranellucci, and Katz
+[WangRanellucciKatz2017] over any `Cslib.Circuits.Circuit HalfGates.signature n m` and any
+characteristic-`2` ring `F`, in the valid-preprocessing (`Preproc.Valid C`), independent-`ΔB`
+(`Preproc.rekeyB`), single-message all-Evaluator-input (`x : Fin n → Bool`) model.
+
+This is **not** the full CCS 2017 active/malicious UC two-party computation security theorem:
+interactive preprocessing (`Π_Pre`), two-party Garbler-input opening, selective-failure and
+input-privacy resistance against a malicious garbler, computational circular-correlation-robustness
+evaluator privacy, and UC simulation are not formalized here.
 
 ## Correctness
 
@@ -23,7 +30,7 @@ evaluates without aborting to `(z_w, L_{w, z_w})` (`gate_honest_eval`, `evalAllW
 `eval C H P (garble C H P) (inputLabels P x) x = some (C.eval HalfGates.interpretation x)`
 (`eval_correct`).
 
-## Active Malicious-Garbler Soundness
+## Online Output Soundness (Correctness-with-Abort)
 
 For an arbitrary malicious garbled circuit `G` and input labels `inLabels` committed independently
 of Evaluator `B`'s secret global key `ΔB`, the unverified wire trace `trace` does not depend on
@@ -48,8 +55,8 @@ output `y ≠ C.eval HalfGates.interpretation x` is pinned to a single value `Δ
   characterization of accepting evaluations.
 * `Cslib.Crypto.Garbling.WRK17.trace_honest_or_first_flipped_gate`: first-flipped-gate dichotomy.
 * `Cslib.Crypto.Garbling.WRK17.eval_maliciousGarbler_unique_deltaB`,
-  `Cslib.Crypto.Garbling.WRK17.eval_maliciousGarbler_sound_le`: active malicious-garbler soundness
-  `≤ 1 / |F|` independent of circuit size and output count.
+  `Cslib.Crypto.Garbling.WRK17.eval_maliciousGarbler_sound_le`: information-theoretic online
+  output soundness `≤ 1 / |F|` independent of circuit size and output count.
 
 ## References
 
@@ -191,7 +198,7 @@ def traceGateDec {n m : ℕ} {F : Type*} [Add F] [Zero F]
   let wv := trace C H P G inLabels x (HalfGates.right C g)
   (H g wu.maskedBit wv.maskedBit wu.label wv.label).xor (G.table g wu.maskedBit wv.maskedBit)
 
-theorem gateDet_rekeyB {n m : ℕ} {F : Type*} [Ring F] [CharP F 2]
+private theorem gateDet_rekeyB {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F) (P : Preproc n C.size F)
     (table : Fin C.size → Bool → Bool → Row F)
     (g : Fin C.size) (wu wv : WireState F) (ΔB' : F) :
@@ -199,10 +206,10 @@ theorem gateDet_rekeyB {n m : ℕ} {F : Type*} [Ring F] [CharP F 2]
   unfold gateDet
   cases HalfGates.op C g with
   | xor => rfl
-  | and => simp only [Preproc.andRowAuthBit_rekeyB, AuthBit.rekeyB]
+  | and => cases wu.maskedBit <;> cases wv.maskedBit <;> rfl
 
 /-- The unverified trace `trace` is independent of Evaluator `B`'s secret global key `ΔB`. -/
-theorem trace_rekeyB {n m : ℕ} {F : Type*} [Ring F] [CharP F 2]
+theorem trace_rekeyB {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F)
     (P : Preproc n C.size F) (G : Garbled n m C.size F)
     (inLabels : Fin n → F) (x : Fin n → Bool) (ΔB' : F) :
@@ -348,26 +355,31 @@ theorem eval_maliciousGarbler_unique_deltaB
         refine ⟨(G.outOpen o₀).mac + (P.wireMask (C.outputs o₀)).macA,
           fun ΔB ⟨y, heval, _⟩ => ?_⟩
         obtain ⟨_, _, hout, _⟩ := (eval_rekeyB_eq_some_iff C H P G inLabels x ΔB y).mp heval
-        exact (Opening.verifies_rekeyB_forge_iff
-          (hP.wireMask_valid (C.outputs o₀)) ho₀).mp (hout o₀)
+        exact (Opening.verifies_rekeyB_forge_iff ho₀).mp (hout o₀)
     · set wu := trace C H P G inLabels x (HalfGates.left C g)
       set wv := trace C H P G inLabels x (HalfGates.right C g)
       set rowBit := P.andRowAuthBit C g wu.maskedBit wv.maskedBit
       set dec := traceGateDec C H P G inLabels x g
       refine ⟨dec.mac + rowBit.macA, fun ΔB ⟨y, heval, _⟩ => ?_⟩
       obtain ⟨_, hgates, _, _⟩ := (eval_rekeyB_eq_some_iff C H P G inLabels x ΔB y).mp heval
-      have hvalid := P.andRowAuthBit_valid hP hand wu.maskedBit wv.maskedBit
-      exact (Opening.verifies_rekeyB_forge_iff hvalid hflip).mp (hgates g hand)
+      exact (Opening.verifies_rekeyB_forge_iff hflip).mp (hgates g hand)
   · push Not at hIn
     obtain ⟨i₀, hi₀⟩ := hIn
     refine ⟨(G.inOpen i₀).mac + (P.wireMask (.input i₀)).macA, fun ΔB ⟨y, heval, _⟩ => ?_⟩
     obtain ⟨hin, _, _, _⟩ := (eval_rekeyB_eq_some_iff C H P G inLabels x ΔB y).mp heval
-    exact (Opening.verifies_rekeyB_forge_iff (hP.wireMask_valid (.input i₀)) hi₀).mp (hin i₀)
+    exact (Opening.verifies_rekeyB_forge_iff hi₀).mp (hin i₀)
 
-/-- **WRK '17 Active Malicious-Garbler Soundness (independent of circuit size)**: for any XOR/AND
-circuit `C`, hash `H`, valid preprocessing `P`, malicious garbled circuit `G`, input labels
-`inLabels` committed independently of uniform `ΔB : F`, and input `x`:
-`Pr_{ΔB}[∃ y, eval C H (P.rekeyB ΔB) G inLabels x = some y ∧ y ≠ C.eval x] ≤ 1 / |F|`. -/
+/-- **WRK '17 Information-Theoretic Online Output Soundness (correctness-with-abort step,
+independent of circuit size)**: in the valid-preprocessing (`P.Valid C`), independent-`ΔB`
+(`P.rekeyB ΔB`), single-message all-Evaluator-input (`x : Fin n → Bool`) model after
+[WangRanellucciKatz2017], for any XOR/AND circuit `C`, hash `H`, valid preprocessing `P`,
+arbitrary malicious garbled circuit `G`, input labels `inLabels`, and input `x`:
+`Pr_{ΔB}[∃ y, eval C H (P.rekeyB ΔB) G inLabels x = some y ∧ y ≠ C.eval x] ≤ 1 / |F|`.
+
+This is the online output-soundness step, not the full CCS 2017 UC 2PC security theorem (it does
+not formalize interactive preprocessing `Π_Pre`, two-party Garbler-input opening, selective-failure
+or input-privacy resistance against a malicious garbler, computational CCR evaluator privacy, or
+UC simulation). -/
 theorem eval_maliciousGarbler_sound_le
     {n m : ℕ} {F : Type*} [Ring F] [Fintype F] [DecidableEq F] [CharP F 2]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F)

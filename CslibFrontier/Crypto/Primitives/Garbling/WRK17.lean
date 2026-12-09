@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 D-Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -25,13 +25,15 @@ The information-theoretic authenticated garbling layer of Wang, Ranellucci, and 
   authenticated bits (`AuthBit`) and their linear algebra (`WRK17.AuthBit`), authenticated
   preprocessing (`Preproc`, `Preproc.Valid`, `Preproc.mkHonest`), garbling and evaluation with
   abort (`garble`, `eval` in `WRK17.Protocol`), honest evaluation correctness (`eval_correct`),
-  and active malicious-garbler soundness `≤ 1 / |F|` independent of circuit size and output count
-  (`eval_maliciousGarbler_sound_le` in `WRK17.Soundness`).
-* Preprocessing validity (`Preproc.Valid C`) and independence of the malicious garbler's message
-  `(G, inLabels)` from Evaluator `B`'s uniform global key `ΔB` (modeled via `Preproc.rekeyB`) are
-  assumed as preconditions. The interactive preprocessing protocol (`Π_Pre` / leaky AND
-  distillation), computational evaluator privacy under circular correlation robustness of `H`, and
-  full UC simulation are not formalized here.
+  and online output soundness (correctness-with-abort) `≤ 1 / |F|` independent of circuit size
+  and output count (`eval_maliciousGarbler_sound_le` in `WRK17.Soundness`).
+* Preprocessing validity (`Preproc.Valid C`), independence of the malicious garbler's message
+  `(G, inLabels)` from Evaluator `B`'s uniform global key `ΔB` (modeled via `Preproc.rekeyB`),
+  and single-message all-Evaluator input `x : Fin n → Bool` are assumed as preconditions. The
+  interactive preprocessing protocol (`Π_Pre` / leaky AND distillation), two-party Garbler-input
+  opening, selective-failure / input-privacy resistance against a malicious garbler, computational
+  evaluator privacy under circular correlation robustness of `H`, and full UC simulation are not
+  formalized here.
 
 ## Main definitions
 
@@ -45,9 +47,8 @@ The information-theoretic authenticated garbling layer of Wang, Ranellucci, and 
 
 ## Main results
 
-* `Cslib.Crypto.Garbling.WRK17.label_eq_freeXOR_label`,
-  `Cslib.Crypto.Garbling.WRK17.open_forge_prob_eq`,
-  `Cslib.Crypto.Garbling.WRK17.openB_forge_prob_eq`: Free-XOR agreement and exact `1 / |F|`
+* `Cslib.Crypto.Garbling.WRK17.label_add`,
+  `Cslib.Crypto.Garbling.WRK17.open_forge_prob_eq`: Free-XOR linearity and exact `1 / |F|`
   single-bit IT-MAC unforgeability.
 * `Cslib.Crypto.Garbling.WRK17.Preproc.mkHonest_valid`,
   `Cslib.Crypto.Garbling.WRK17.evalAllWires_eq_some_iff`: honest preprocessing validity and
@@ -56,7 +57,7 @@ The information-theoretic authenticated garbling layer of Wang, Ranellucci, and 
   `Cslib.Crypto.Garbling.WRK17.trace_honest_or_first_flipped_gate`,
   `Cslib.Crypto.Garbling.WRK17.eval_maliciousGarbler_unique_deltaB`,
   `Cslib.Crypto.Garbling.WRK17.eval_maliciousGarbler_sound_le`: full-circuit correctness and
-  active malicious-garbler soundness `≤ 1 / |F|`.
+  information-theoretic online output soundness `≤ 1 / |F|`.
 
 ## References
 

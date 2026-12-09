@@ -1,13 +1,14 @@
 /-
-Copyright (c) 2026 D-Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Primitives.Garbling.FreeXOR
+public import CslibFrontier.Init
+public import Cslib.Probability.PMF
 
 /-!
 # WRK '17 Authenticated Bits and IT-MAC Algebra
@@ -38,15 +39,13 @@ uniform `ΔB` hidden from a malicious garbler. Any forged opening `rA' ≠ rA` p
 
 ## Main results
 
-* `Cslib.Crypto.Garbling.WRK17.label_eq_freeXOR_label`,
-  `Cslib.Crypto.Garbling.WRK17.label_add`: agreement with `FreeXOR.label` and Free-XOR linearity.
+* `Cslib.Crypto.Garbling.WRK17.label_add`: Free-XOR linearity of wire labels.
 * `Cslib.Crypto.Garbling.WRK17.AuthBit.xor_valid`,
   `Cslib.Crypto.Garbling.WRK17.AuthBit.scale_valid`,
   `Cslib.Crypto.Garbling.WRK17.AuthBit.xorConst_valid`,
   `Cslib.Crypto.Garbling.WRK17.AuthBit.rekeyB_valid`: IT-MAC algebraic closure and re-keying.
 * `Cslib.Crypto.Garbling.WRK17.open_forge_iff`,
-  `Cslib.Crypto.Garbling.WRK17.open_forge_prob_eq`,
-  `Cslib.Crypto.Garbling.WRK17.openB_forge_prob_eq`: exact single-bit IT-MAC unforgeability
+  `Cslib.Crypto.Garbling.WRK17.open_forge_prob_eq`: exact single-bit IT-MAC unforgeability
   `1 / |F|`.
 
 ## References
@@ -76,11 +75,6 @@ theorem ite_xor {F : Type*} [Ring F] [CharP F 2] (Δ : F) (a b : Bool) :
 /-- Free-XOR wire label `L_{w, b} = L_{w, 0} + (if b then ΔA else 0)` in `F`. -/
 def label {F : Type*} [Add F] [Zero F] (L0 ΔA : F) (b : Bool) : F :=
   L0 + if b then ΔA else 0
-
-/-- `WRK17.label` coincides with the key component of `Cslib.Crypto.Garbling.FreeXOR.label`. -/
-theorem label_eq_freeXOR_label {F : Type} [AddCommGroup F] (L0 ΔA : F) (b : Bool) :
-    label L0 ΔA b = (FreeXOR.label ΔA (L0, false) b).1 := by
-  cases b <;> simp [label, FreeXOR.label, bitOffset]
 
 /-- **Free-XOR linearity**: adding two wire labels adds their zero-labels and XORs their bits. -/
 theorem label_add {F : Type*} [Ring F] [CharP F 2] (L0u L0v ΔA : F) (zu zv : Bool) :
@@ -206,7 +200,7 @@ theorem secret_mkValid {F : Type*} [Add F] [Zero F] (ΔA ΔB : F) (rA rB : Bool)
 theorem secret_rekeyB {F : Type*} [Add F] [Zero F] (x : AuthBit F) (ΔB' : F) :
     (x.rekeyB ΔB').secret = x.secret := rfl
 
-theorem zero_valid {F : Type*} [Ring F] (ΔA ΔB : F) : (zero (F := F)).Valid ΔA ΔB :=
+theorem zero_valid {F : Type*} [AddZeroClass F] (ΔA ΔB : F) : (zero (F := F)).Valid ΔA ΔB :=
   ⟨by simp [zero], by simp [zero]⟩
 
 theorem xor_valid {F : Type*} [Ring F] [CharP F 2] {ΔA ΔB : F} {x y : AuthBit F}
@@ -214,7 +208,7 @@ theorem xor_valid {F : Type*} [Ring F] [CharP F 2] {ΔA ΔB : F} {x y : AuthBit 
   ⟨by simp only [xor, ite_xor, hx.macA_eq, hy.macA_eq, add_add_add_comm],
    by simp only [xor, ite_xor, hx.macB_eq, hy.macB_eq, add_add_add_comm]⟩
 
-theorem scale_valid {F : Type*} [Ring F] {ΔA ΔB : F} (c : Bool) {x : AuthBit F}
+theorem scale_valid {F : Type*} [AddZeroClass F] {ΔA ΔB : F} (c : Bool) {x : AuthBit F}
     (hx : x.Valid ΔA ΔB) : (x.scale c).Valid ΔA ΔB := by
   cases c with
   | false => exact zero_valid ΔA ΔB
@@ -244,7 +238,7 @@ theorem rekeyB_xor {F : Type*} [Ring F] [CharP F 2] (x y : AuthBit F) (ΔB' : F)
     (x.macA + if x.rA then ΔB' else 0) + (y.macA + if y.rA then ΔB' else 0)
   rw [ite_xor, add_add_add_comm]
 
-theorem rekeyB_scale {F : Type*} [Ring F] (c : Bool) (x : AuthBit F) (ΔB' : F) :
+theorem rekeyB_scale {F : Type*} [AddZeroClass F] (c : Bool) (x : AuthBit F) (ΔB' : F) :
     (x.scale c).rekeyB ΔB' = (x.rekeyB ΔB').scale c := by
   cases c <;> simp [scale, rekeyB, zero]
 
@@ -276,16 +270,20 @@ theorem open_forge_iff {F : Type*} [Ring F] [CharP F 2]
       CharTwo.add_self_eq_zero, CharTwo.add_eq_zero]
   · exact absurd rfl hne
 
-/-- `Opening.verifies` form of `open_forge_iff` under `AuthBit.rekeyB`. -/
+/-- `Opening.verifies` form of `open_forge_iff` under `AuthBit.rekeyB`. Holds for any
+`x : AuthBit F` because `x.rekeyB ΔB'` directly satisfies the `A → B` MAC equation under `ΔB'`. -/
 theorem Opening.verifies_rekeyB_forge_iff {F : Type*} [Ring F] [CharP F 2]
-    {x : AuthBit F} {ΔA ΔB ΔB' : F} {o : Opening F}
-    (hx : x.Valid ΔA ΔB) (hne : o.bit ≠ x.rA) :
-    o.verifies (x.rekeyB ΔB') ΔB' ↔ ΔB' = o.mac + x.macA :=
-  open_forge_iff (AuthBit.rekeyB_valid hx ΔB').macA_eq hne
+    {x : AuthBit F} {ΔB' : F} {o : Opening F} (hne : o.bit ≠ x.rA) :
+    o.verifies (x.rekeyB ΔB') ΔB' ↔ ΔB' = o.mac + x.macA := by
+  have hvalid : (x.rekeyB ΔB').macA =
+      (x.rekeyB ΔB').keyB + if (x.rekeyB ΔB').rA then ΔB' else 0 := by
+    cases h : x.rA <;> simp [AuthBit.rekeyB, h, add_assoc, CharTwo.add_self_eq_zero]
+  exact open_forge_iff hvalid hne
 
-/-- **Exact IT-MAC forgery probability for `A → B`**: over any finite characteristic-`2` ring `F`,
-for a uniform global key `ΔB` with `keyB(ΔB)` satisfying the IT-MAC relation, any forged opening
-`rA' ≠ rA` is accepted with probability exactly `1 / |F|`. -/
+/-- **Exact single-bit IT-MAC forgery probability**: over any finite characteristic-`2` ring `F`,
+for a uniform global key `Δ` with `key(Δ)` satisfying the IT-MAC relation, any forged opening
+`r' ≠ r` is accepted with probability exactly `1 / |F|`. Applies symmetrically to both `A → B`
+openings (uniform `ΔB`) and `B → A` openings (uniform `ΔA`). -/
 theorem open_forge_prob_eq {F : Type*} [Ring F] [Fintype F] [CharP F 2]
     (rA : Bool) (macA : F) (keyB : F → F)
     (hvalid : ∀ ΔB : F, macA = keyB ΔB + if rA then ΔB else 0)
@@ -297,15 +295,5 @@ theorem open_forge_prob_eq {F : Type*} [Ring F] [Fintype F] [CharP F 2]
     ext ΔB
     exact open_forge_iff (hvalid ΔB) hne
   rw [heq, PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply, one_div]
-
-/-- **Exact IT-MAC forgery probability for `B → A`**: symmetric statement over uniform `ΔA`. -/
-theorem openB_forge_prob_eq {F : Type*} [Ring F] [Fintype F] [CharP F 2]
-    (rB : Bool) (macB : F) (keyA : F → F)
-    (hvalid : ∀ ΔA : F, macB = keyA ΔA + if rB then ΔA else 0)
-    (rB' : Bool) (macB' : F) (hne : rB' ≠ rB) :
-    (PMF.uniformOfFintype F).toOuterMeasure
-        {ΔA : F | macB' = keyA ΔA + if rB' then ΔA else 0} =
-      1 / (Fintype.card F : ℝ≥0∞) :=
-  open_forge_prob_eq rB macB keyA hvalid rB' macB' hne
 
 end Cslib.Crypto.Garbling.WRK17
