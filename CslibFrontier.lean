@@ -4811,6 +4811,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Bareiss
 public import CslibFrontier.Algorithms.WordRAM.VariableElimination.BuildEntries
 public import CslibFrontier.DataStructure.BPlusTree.NodeAccess.Range
 public import CslibFrontier.Probability.SmallBias.Fooling
+public import CslibFrontier.Crypto.Protocols.OPRF.FIPR
 public import CslibFrontier.Foundations.Analysis.SignedDigitStream.Multiplication
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.AnonymousCreditToken.Core
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.BoundaryAppendProgram
@@ -8878,6 +8879,7 @@ public import CslibFrontier.Foundations.Algebra.Tropical
 public import CslibFrontier.DataStructure.StateTransition.WP
 public import CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.UpperBound
 public import CslibFrontier.Crypto.Protocols.FRI.BatchProtocol
+public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.Ideal
 public import CslibFrontier.Computability.LogSpaceDerandomization.SourceRelease
 public import CslibFrontier.Crypto.Computational.MLDSA.SignedMatrix
 public import CslibFrontier.Foundations.Geometry.CAT0.Tables
@@ -11311,6 +11313,7 @@ public import CslibFrontier.DataStructure.SplayTree.PointerMachine.Splay
 public import CslibFrontier.Languages.Imp.Semantics
 public import CslibFrontier.Crypto.Computational.RSASignatureAttacks
 public import CslibFrontier.DataStructure.PrefixSums.CellProbe.FredmanSaksRandomized
+public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.PRF
 public import CslibFrontier.Computability.Circuit.Monotone.Clique.Closure.Positive
 public import CslibFrontier.Computability.PolyTime.CSP.Edge.Forest.Code
 public import CslibFrontier.Computability.PCP.ParallelRepetition.AnalyticalNorm
@@ -12437,6 +12440,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSyst
 public import CslibFrontier.Algorithms.Dijkstra.Invariant
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.Recognition
 public import CslibFrontier.Crypto.Computational.MLDSA.ChallengeRowProgramming
+public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.Protocol
 public import CslibFrontier.Foundations.Combinatorics.Expander.GodsilAndStrictRamanujan
 public import CslibFrontier.Foundations.BooleanAnalysis.HyperplaneParitySeparation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.Space
@@ -13095,6 +13099,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pr
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.GameCoinTape.OutputBounds
 public import CslibFrontier.Logics.FirstOrder.FiniteVariable.OperatorEmbedding
 public import CslibFrontier.Foundations.Geometry.SeparatedStarObstacles
+public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.DDHOT
 public import CslibFrontier.Computability.Complexity.FineGrained.PPSZ.Frozen
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.BranchGrowth
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.FlatSecurity
