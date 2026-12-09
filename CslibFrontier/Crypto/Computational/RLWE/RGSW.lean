@@ -27,9 +27,10 @@ using the base-`2^b` gadget decomposition and `Ciphertext` API from
    phase identities under `q ≤ 2 ^ (ℓ * b)` and sharp worst-case `ℓ_∞` noise bound
    `≤ 2 * ℓ * d * (2 ^ b - 1) * B_rgsw`.
 2. **Binary CMux tree** (`cmuxTree`, `phase_cmuxTree_bits`, `cmuxTree_correct_and_noise_le`):
-   depth-`k` binary selection over `2 ^ k` RLWE ciphertexts using `k` Boolean RGSW selector
-   ciphertexts indexed by `Cslib.BitString.equivFin`, with additive noise growth
-   `B_in + k * (2 * ℓ * d * (2 ^ b - 1) * B_rgsw)`.
+   depth-`k` binary selection over `2 ^ k` arbitrary RLWE ciphertexts using `k` Boolean RGSW
+   selector ciphertexts indexed by `Cslib.BitString.equivFin`, preserving the selected leaf's
+   phase up to additive integer noise `≤ k * (2 * ℓ * d * (2 ^ b - 1) * B_rgsw)` with no
+   hypotheses on unselected leaves.
 3. **Monomial folding** (`coeffs_negacyclicMonomial_shift_inv`,
    `rgswExternalProduct_monomialFold_correct`): extracting slot `rStar : Fin t` from a
    `t`-strided packed RLWE ciphertext into coefficients `0 .. (d / t - 1)` via a single RGSW
@@ -255,86 +256,80 @@ theorem phase_rgswCMux_bool {d q : ℕ} [NeZero q] (b ℓ B_rgsw : ℕ)
         (cts ⟨2 * j.val, by rw [pow_succ']; have := j.isLt; omega⟩)
         (cts ⟨2 * j.val + 1, by rw [pow_succ']; have := j.isLt; omega⟩)
 
-/-- Binary CMux tree phase and noise bound for arbitrary LSB-first selector bits `bits`: folding
-`2 ^ k` RLWE ciphertexts recovers plaintext `μ (BitString.equivFin k bits)` with additive `ℓ_∞`
-noise at most `B_in + k * (2 * ℓ * d * (2 ^ b - 1) * B_rgsw)`. -/
+/-- Binary CMux tree phase selection and noise bound for arbitrary LSB-first selector bits `bits`:
+folding `2 ^ k` arbitrary RLWE ciphertexts preserves `(cts (BitString.equivFin k bits)).phase s`
+up to additive integer noise at most `k * (2 * ℓ * d * (2 ^ b - 1) * B_rgsw)`, with no phase or
+noise hypotheses on unselected leaves. -/
 theorem phase_cmuxTree_bits {d q : ℕ} [NeZero q] (b ℓ B_rgsw : ℕ)
     (hq : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic (ZMod q) d) :
-    ∀ (k B_in : ℕ) (bits : BitString k) (sel : Fin k → RGSWCiphertext d q ℓ)
+    ∀ (k : ℕ) (bits : BitString k) (sel : Fin k → RGSWCiphertext d q ℓ)
       (e₀ e₁ : Fin k → Fin ℓ → Negacyclic ℤ d),
       (∀ lvl, IsRGSW b s (if bits lvl then 1 else 0) (sel lvl) (e₀ lvl) (e₁ lvl)) →
       (∀ lvl j i, |(e₀ lvl j).coeffs i| ≤ B_rgsw) →
       (∀ lvl j i, |(e₁ lvl j).coeffs i| ≤ B_rgsw) →
-      ∀ (cts : Fin (2 ^ k) → Ciphertext d q) (μ : Fin (2 ^ k) → Negacyclic (ZMod q) d)
-        (e_in : Fin (2 ^ k) → Negacyclic ℤ d),
-        (∀ j, (cts j).phase s = μ j + castPoly (e_in j)) →
-        (∀ j i, |(e_in j).coeffs i| ≤ B_in) →
-        ∃ e_out : Negacyclic ℤ d,
-          (cmuxTree b ℓ k sel cts).phase s = μ (BitString.equivFin k bits) + castPoly e_out ∧
+      ∀ (cts : Fin (2 ^ k) → Ciphertext d q),
+        ∃ e_tree : Negacyclic ℤ d,
+          (cmuxTree b ℓ k sel cts).phase s =
+            (cts (BitString.equivFin k bits)).phase s + castPoly e_tree ∧
           ∀ i : Fin d,
-            |e_out.coeffs i| ≤ B_in + k * (2 * ℓ * d * (2 ^ b - 1 : ℕ) * B_rgsw)
-  | 0, B_in, bits, _, _, _, _, _, _, cts, μ, e_in, hcts, hein => by
-      have h0 : BitString.equivFin 0 bits = ⟨0, Nat.zero_lt_one⟩ :=
-        Fin.ext (by have := (BitString.equivFin 0 bits).isLt; simp only [pow_zero] at this; omega)
-      refine ⟨e_in ⟨0, Nat.zero_lt_one⟩, ?_, fun i => (hein _ i).trans (by simp)⟩
-      simpa [cmuxTree, h0] using hcts ⟨0, Nat.zero_lt_one⟩
-  | k + 1, B_in, bits, sel, e₀, e₁, hsel, he₀, he₁, cts, μ, e_in, hcts, hein => by
+            |e_tree.coeffs i| ≤ k * (2 * ℓ * d * (2 ^ b - 1 : ℕ) * B_rgsw)
+  | 0, bits, _, _, _, _, _, _, cts => by
+      have h0 : BitString.equivFin 0 bits = ⟨0, Nat.zero_lt_one⟩ := by
+        apply Fin.ext
+        have hlt := (BitString.equivFin 0 bits).isLt
+        simp only [pow_zero] at hlt
+        omega
+      refine ⟨0, ?_, fun _ => by simp⟩
+      simp [cmuxTree, h0]
+  | k + 1, bits, sel, e₀, e₁, hsel, he₀, he₁, cts => by
       have hbound (j : Fin (2 ^ k)) (bit : Bool) : 2 * j.val + bit.toNat < 2 ^ (k + 1) := by
         have hj := j.isLt
         have hb : bit.toNat ≤ 1 := by cases bit <;> decide
         rw [pow_succ']
         omega
-      have hstep (j : Fin (2 ^ k)) :=
-        phase_rgswCMux_bool b ℓ B_rgsw hq s (bits 0) (sel 0)
-          (e₀ 0) (e₁ 0) (hsel 0) (he₀ 0) (he₁ 0)
-          (cts ⟨2 * j.val, hbound j false⟩) (cts ⟨2 * j.val + 1, hbound j true⟩)
       let nextCts : Fin (2 ^ k) → Ciphertext d q := fun j =>
         rgswCMux b ℓ (sel 0) (cts ⟨2 * j.val, hbound j false⟩) (cts ⟨2 * j.val + 1, hbound j true⟩)
-      let nextMu : Fin (2 ^ k) → Negacyclic (ZMod q) d := fun j =>
-        μ ⟨2 * j.val + (bits 0).toNat, hbound j (bits 0)⟩
-      let nextE : Fin (2 ^ k) → Negacyclic ℤ d := fun j =>
-        (if bits 0 then e_in ⟨2 * j.val + 1, hbound j true⟩
-          else e_in ⟨2 * j.val, hbound j false⟩) +
-          rgswExtNoise b ℓ
-            (cts ⟨2 * j.val + 1, hbound j true⟩ - cts ⟨2 * j.val, hbound j false⟩) (e₀ 0) (e₁ 0)
-      have hnextCts : ∀ j : Fin (2 ^ k), (nextCts j).phase s = nextMu j + castPoly (nextE j) :=
-        fun j => by
-          dsimp only [nextCts, nextMu, nextE]
-          rw [(hstep j).1]
-          cases bits 0 <;>
-            simp only [Bool.false_eq_true, ↓reduceIte, Bool.toNat_false, Bool.toNat_true,
-              add_zero, hcts, map_add, add_assoc]
-      have hnextE : ∀ (j : Fin (2 ^ k)) (i : Fin d),
-          |(nextE j).coeffs i| ≤ (B_in + 2 * ℓ * d * (2 ^ b - 1) * B_rgsw : ℕ) := fun j i => by
-        have hbase : |(if bits 0 then e_in ⟨2 * j.val + 1, hbound j true⟩
-            else e_in ⟨2 * j.val, hbound j false⟩).coeffs i| ≤ (B_in : ℤ) := by
-          cases bits 0 <;> simp [hein]
-        dsimp only [nextE]
-        rw [Negacyclic.coeffs_add, Pi.add_apply]
-        calc
-          |_ + _| ≤ |_| + |_| := abs_add_le _ _
-          _ ≤ (B_in : ℤ) + 2 * ℓ * d * (2 ^ b - 1 : ℕ) * B_rgsw :=
-                add_le_add hbase ((hstep j).2 i)
-          _ = ((B_in + 2 * ℓ * d * (2 ^ b - 1) * B_rgsw : ℕ) : ℤ) := by push_cast; ring
-      obtain ⟨e_out, hout_ph, hout_bd⟩ := phase_cmuxTree_bits b ℓ B_rgsw hq s
-        k (B_in + 2 * ℓ * d * (2 ^ b - 1) * B_rgsw) (Fin.tail bits)
-        (fun lvl => sel lvl.succ) (fun lvl => e₀ lvl.succ) (fun lvl => e₁ lvl.succ)
-        (fun lvl => hsel lvl.succ) (fun lvl => he₀ lvl.succ) (fun lvl => he₁ lvl.succ)
-        nextCts nextMu nextE hnextCts hnextE
-      have hidx : (⟨2 * (BitString.equivFin k (Fin.tail bits)).val + (bits 0).toNat,
-          hbound _ (bits 0)⟩ : Fin (2 ^ (k + 1))) = BitString.equivFin (k + 1) bits := by
+      obtain ⟨e_rec, hrec_ph, hrec_bd⟩ := phase_cmuxTree_bits b ℓ B_rgsw hq s
+        k (Fin.tail bits) (fun lvl => sel lvl.succ) (fun lvl => e₀ lvl.succ)
+        (fun lvl => e₁ lvl.succ) (fun lvl => hsel lvl.succ) (fun lvl => he₀ lvl.succ)
+        (fun lvl => he₁ lvl.succ) nextCts
+      let jStar : Fin (2 ^ k) := BitString.equivFin k (Fin.tail bits)
+      obtain ⟨hstep_ph, hstep_bd⟩ := phase_rgswCMux_bool b ℓ B_rgsw hq s (bits 0) (sel 0)
+        (e₀ 0) (e₁ 0) (hsel 0) (he₀ 0) (he₁ 0)
+        (cts ⟨2 * jStar.val, hbound jStar false⟩) (cts ⟨2 * jStar.val + 1, hbound jStar true⟩)
+      have hidx : (⟨2 * jStar.val + (bits 0).toNat, hbound jStar (bits 0)⟩ : Fin (2 ^ (k + 1))) =
+          BitString.equivFin (k + 1) bits := by
         apply Fin.ext
         have h := BitString.val_equivFin_cons (bits 0) (Fin.tail bits)
         rw [Fin.cons_self_tail] at h
         rw [h]
         exact Nat.add_comm _ _
-      refine ⟨e_out, ?_, fun i => (hout_bd i).trans_eq (by push_cast; ring)⟩
-      simpa only [cmuxTree, nextCts, nextMu, hidx] using hout_ph
+      let e_step := rgswExtNoise b ℓ
+        (cts ⟨2 * jStar.val + 1, hbound jStar true⟩ - cts ⟨2 * jStar.val, hbound jStar false⟩)
+        (e₀ 0) (e₁ 0)
+      refine ⟨e_step + e_rec, ?_, fun i => ?_⟩
+      · change (cmuxTree b ℓ k (fun lvl => sel lvl.succ) nextCts).phase s = _
+        rw [hrec_ph]
+        dsimp only [nextCts]
+        rw [hstep_ph, map_add, ← add_assoc, ← hidx]
+        cases bits 0 <;> simp [e_step]
+      · rw [Negacyclic.coeffs_add, Pi.add_apply]
+        calc
+          |e_step.coeffs i + e_rec.coeffs i| ≤ |e_step.coeffs i| + |e_rec.coeffs i| :=
+            abs_add_le _ _
+          _ ≤ 2 * ℓ * d * (2 ^ b - 1 : ℕ) * B_rgsw +
+                k * (2 * ℓ * d * (2 ^ b - 1 : ℕ) * B_rgsw) :=
+            add_le_add (hstep_bd i) (hrec_bd i)
+          _ = (k + 1 : ℕ) * (2 * ℓ * d * (2 ^ b - 1 : ℕ) * B_rgsw) := by
+            push_cast
+            ring
 
-/-- Binary CMux tree correctness and linear-in-`k` noise bound: folding `2 ^ k` RLWE ciphertexts
-along the `k` LSB-first bit-selectors of `rStar : Fin (2 ^ k)` recovers plaintext `μ rStar` with
-additive noise at most `B_in + k * (2 * ℓ * d * (2 ^ b - 1) * B_rgsw)`. -/
-theorem cmuxTree_correct_and_noise_le {d q : ℕ} [NeZero q] (b ℓ B_rgsw B_in k : ℕ)
+/-- Binary CMux tree correctness and linear-in-`k` noise bound: folding `2 ^ k` arbitrary RLWE
+ciphertexts along the `k` LSB-first bit-selectors of `rStar : Fin (2 ^ k)` preserves
+`(cts rStar).phase s` up to additive integer noise at most
+`k * (2 * ℓ * d * (2 ^ b - 1) * B_rgsw)`, with no phase or noise hypotheses on unselected
+leaves. -/
+theorem cmuxTree_correct_and_noise_le {d q : ℕ} [NeZero q] (b ℓ B_rgsw k : ℕ)
     (hq : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic (ZMod q) d)
     (rStar : Fin (2 ^ k)) (sel : Fin k → RGSWCiphertext d q ℓ)
     (e₀ e₁ : Fin k → Fin ℓ → Negacyclic ℤ d)
@@ -342,21 +337,18 @@ theorem cmuxTree_correct_and_noise_le {d q : ℕ} [NeZero q] (b ℓ B_rgsw B_in 
       IsRGSW b s (if rStar.val.testBit lvl.val then 1 else 0) (sel lvl) (e₀ lvl) (e₁ lvl))
     (he₀ : ∀ lvl j i, |(e₀ lvl j).coeffs i| ≤ B_rgsw)
     (he₁ : ∀ lvl j i, |(e₁ lvl j).coeffs i| ≤ B_rgsw)
-    (cts : Fin (2 ^ k) → Ciphertext d q) (μ : Fin (2 ^ k) → Negacyclic (ZMod q) d)
-    (e_in : Fin (2 ^ k) → Negacyclic ℤ d)
-    (hcts : ∀ j, (cts j).phase s = μ j + castPoly (e_in j))
-    (hein : ∀ j i, |(e_in j).coeffs i| ≤ B_in) :
-    ∃ e_out : Negacyclic ℤ d,
-      (cmuxTree b ℓ k sel cts).phase s = μ rStar + castPoly e_out ∧
+    (cts : Fin (2 ^ k) → Ciphertext d q) :
+    ∃ e_tree : Negacyclic ℤ d,
+      (cmuxTree b ℓ k sel cts).phase s = (cts rStar).phase s + castPoly e_tree ∧
       ∀ i : Fin d,
-        |e_out.coeffs i| ≤ B_in + k * (2 * ℓ * d * (2 ^ b - 1 : ℕ) * B_rgsw) := by
+        |e_tree.coeffs i| ≤ k * (2 * ℓ * d * (2 ^ b - 1 : ℕ) * B_rgsw) := by
   have hbits : (fun lvl : Fin k => rStar.val.testBit lvl.val) =
       (BitString.equivFin k).symm rStar :=
     funext fun lvl => (BitString.equivFin_symm_apply rStar lvl).symm
-  obtain ⟨e_out, hph, hbd⟩ := phase_cmuxTree_bits b ℓ B_rgsw hq s k B_in
-    (fun lvl => rStar.val.testBit lvl.val) sel e₀ e₁ hsel he₀ he₁ cts μ e_in hcts hein
+  obtain ⟨e_tree, hph, hbd⟩ := phase_cmuxTree_bits b ℓ B_rgsw hq s k
+    (fun lvl => rStar.val.testBit lvl.val) sel e₀ e₁ hsel he₀ he₁ cts
   rw [hbits, Equiv.apply_symm_apply] at hph
-  exact ⟨e_out, hph, hbd⟩
+  exact ⟨e_tree, hph, hbd⟩
 
 /-! ### Monomial Folding via RGSW External Product -/
 
