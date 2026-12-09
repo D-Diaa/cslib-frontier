@@ -805,6 +805,7 @@ public import CslibFrontier.Computability.WordRAM.Realization.Client.MemoryStack
 public import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.Reduction.PolyTime
 public import CslibFrontier.Foundations.Quantum.DetectabilityLemma
 public import CslibFrontier.Computability.PCP.Approximation.ThreeXOR
+public import CslibFrontier.Crypto.Computational.RLWE.InspiRING.Security
 public import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.Security
 public import CslibFrontier.Computability.Communication.Nondeterministic.UniqueDisjointnessUpper
 public import CslibFrontier.Crypto.Computational.Kilian.Extraction
@@ -3167,6 +3168,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Formula.ParityComposit
 public import CslibFrontier.DataStructure.Dictionary.PerfectHashing.WordRAM.Lookup
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.ExpansionProbe
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.AbsoluteError
+public import CslibFrontier.Crypto.Computational.RLWE.InspiRING.Basic
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.SymmDiff
 public import CslibFrontier.Foundations.Data.BitString.ZModTwo
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.AssignmentLabels
@@ -5840,6 +5842,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.PolyTime.RunEncoded
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Network
 public import CslibFrontier.Computability.GenericRAM.Native.ExhaustiveCountFallback
 public import CslibFrontier.Algorithms.Lean.Karger.Memory.Contract
+public import CslibFrontier.Crypto.Computational.RLWE.InspiRING.Pack
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.StreamingFixedPrime.Loop
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cuts.FinalTables
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.Hardwire
@@ -14410,6 +14413,7 @@ public import CslibFrontier.Computability.Complexity.Classes.NP.StrictVerifier
 public import CslibFrontier.Logics.FirstOrder.Projection.Graph
 public import CslibFrontier.Foundations.Data.List.FilterPos
 public import CslibFrontier.Computability.Circuit.Boolean.DuplicateFlags
+public import CslibFrontier.Crypto.Computational.RLWE.InspiRING
 public import CslibFrontier.Computability.Machines.Turing.SingleTape.TM0WindowEncoding
 public import CslibFrontier.Foundations.Quantum.RankOneKet
 public import CslibFrontier.Computability.Complexity.Classes.FPAUS.Counting
