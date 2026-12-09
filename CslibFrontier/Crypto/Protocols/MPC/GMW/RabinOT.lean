@@ -18,59 +18,71 @@ import CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete
 import CslibFrontier.Tactic.Negligible
 
 /-!
-# Rabin-OT Completeness for Semi-Honest Multi-Party Computation
+# Fixed-Circuit Statistical Semi-Honest GMW over Rabin OT
 
-Composes the $\mathrm{OT}_1^2$-hybrid Goldreich–Micali–Wigderson (GMW) Boolean-circuit protocols
-(`gmwOT12Protocol` and `gmwOT12RandomizedProtocol`,
+Fixed-circuit information-theoretic / statistical composition step toward #1212 (and #5293 for
+efficiency certification): composes the $\mathrm{OT}_1^2$-hybrid Goldreich–Micali–Wigderson (GMW)
+Boolean-circuit protocols (`gmwOT12Protocol` and `gmwOT12RandomizedProtocol`,
 `CslibFrontier.Crypto.Protocols.MPC.GMW.OTBridge`) with Crépeau's statistically private realization
 `crepeauOTProtocol k` of 1-out-of-2 bit oblivious transfer from `3 * k` Rabin oblivious transfers
 (`CslibFrontier.Crypto.Protocols.MPC.RabinOT.ToOT`) via the uniform-cost composition bound
-`semiHonestAdvantage_compose_le_add_mul` (`CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete`)
-(relates to #1212).
+`semiHonestAdvantage_compose_le_add_mul`
+(`CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete`),
+using unrestricted `ProbComp` simulators with **no `IsPPTOn` efficiency claim** and **no uniform
+polynomial-time circuit-family compilation** (not computational PPT completeness).
 
-The result is an `m`-party protocol in the Rabin-OT-hybrid model for every deterministic Boolean
-circuit (all static coalitions `I`) and every randomized Boolean circuit (all proper static
-coalitions `I ≠ Finset.univ`) whose semi-honest distinguishing advantage against every
-computationally unbounded distinguisher is at most
-`(gmwOT12Schedule m n out C).oracleRounds * (2 * Real.exp (-(k : ℝ) / 6))`, hence negligible in
-`k` for a fixed circuit.
+For a fixed Boolean circuit `C`, the resulting `m`-party protocol in `rabinOTWorld` has concrete
+joint view-and-output statistical semi-honest advantage at most
+`(gmwOT12Schedule m n out C).oracleRounds * (2 * Real.exp (-(k : ℝ) / 6))` against every
+computationally unbounded `ProbComp` distinguisher (for all static coalitions `I` on deterministic
+circuits, and all proper static coalitions `I ≠ Finset.univ` on randomized circuits), hence
+negligible in `k` for a fixed circuit.
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.MPC.gmwRabinOTSchedule`: schedule of GMW composed with
   `crepeauOTSchedule k`.
 * `Cslib.Crypto.Protocols.MPC.gmwRabinOTProtocol`, `Cslib.Crypto.Protocols.MPC.gmwRabinOTSim`:
-  deterministic `m`-party GMW protocol and coalition simulator in `rabinOTWorld`.
+  deterministic `m`-party GMW protocol and unrestricted `ProbComp` coalition simulator in
+  `rabinOTWorld`.
 * `Cslib.Crypto.Protocols.MPC.gmwRabinOTRandomizedProtocol`,
   `Cslib.Crypto.Protocols.MPC.gmwRabinOTRandomizedSim`: randomized `m`-party GMW protocol and
-  coalition simulator in `rabinOTWorld`.
+  unrestricted `ProbComp` coalition simulator in `rabinOTWorld`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.MPC.oracleRounds_gmwRabinOTSchedule`: exact Rabin-OT call count
   `3 * k * (gmwOT12Schedule m n out C).oracleRounds`.
 * `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_gmwRabinOT_le`,
-  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_gmwRabinOTRandomized_le`: concrete statistical
-  semi-honest security bounds for GMW over Crépeau's Rabin-OT construction for every `k : ℕ`.
+  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_gmwRabinOTRandomized_le`: fixed-circuit concrete
+  statistical semi-honest advantage bounds for GMW over `crepeauOTProtocol k` for every `k : ℕ`
+  (unrestricted `ProbComp` simulators, no `IsPPTOn` claim; #1212, #5293).
 * `Cslib.Crypto.Protocols.MPC.negligible_semiHonestAdvantage_gmwRabinOT`,
-  `Cslib.Crypto.Protocols.MPC.negligible_semiHonestAdvantage_gmwRabinOTRandomized`: asymptotic
-  negligibility in `k` uniformly over arbitrary input and distinguisher families.
+  `Cslib.Crypto.Protocols.MPC.negligible_semiHonestAdvantage_gmwRabinOTRandomized`: fixed-circuit
+  negligibility in `k` uniformly over arbitrary input and unbounded distinguisher families
+  (unrestricted `ProbComp` simulators, no `IsPPTOn` claim; #1212, #5293).
 
 ## Scope and modeling boundaries
 
-The security bounds are information-theoretic: they quantify over all computationally unbounded
-`ProbComp` distinguishers and construct an unrestricted `ProbComp` simulator with no `IsPPTOn`
-efficiency claim (tracked under #1212). For deterministic circuits the security holds against all
-static coalitions `I`; for randomized circuits it holds against all proper static coalitions
-`I ≠ Finset.univ`, inheriting the coalition quantifier from
+The security bounds are fixed-circuit information-theoretic steps: they quantify over all
+computationally unbounded `ProbComp` distinguishers and construct unrestricted `ProbComp`
+simulators with no `IsPPTOn` / `IsOraclePPTOn` efficiency claim and no uniform polynomial-time
+circuit-family compilation (tracked under #1212 and #5293). For deterministic circuits the bound
+holds against all static coalitions `I`; for randomized circuits it holds against all proper static
+coalitions `I ≠ Finset.univ`, inheriting the coalition quantifier from
 `perfectSemiHonestPrivateProper_gmwOT12Randomized`.
 
 ## References
 
+Motivating background references for the underlying $\mathrm{OT}_1^4$-hybrid GMW construction and
+Crépeau's Rabin-OT-to-$\mathrm{OT}_1^2$ reduction (this module is an unregistered fixed-circuit
+statistical composition step and does not claim computational PPT Goldreich Theorem 7.5.7 /
+Theorem 7.5.12 or primary-source-checked theorem locators from either work):
+
 * [C. Crépeau, *Equivalence Between Two Flavours of Oblivious Transfers*][Crepeau1988], CRYPTO '87,
   LNCS 293, Springer, 1988, pp. 350–354.
 * [O. Goldreich, *Foundations of Cryptography, Volume 2: Basic Applications*][Goldreich2004],
-  Cambridge University Press, 2004, Sections 7.3 and 7.5 (Theorem 7.5.7).
+  Cambridge University Press, 2004.
 -/
 
 public section
@@ -207,13 +219,15 @@ private theorem negligible_toNNReal_mul_exp_neg_div (c : ℝ) {a : ℝ} (ha : 0 
     exact mul_le_mul_of_nonneg_right (le_max_left _ _) (by positivity)
   negligible using hle
 
-/-- **Rabin-OT completeness for semi-honest MPC (deterministic circuits, concrete bound).** For
-every `k : ℕ`, Boolean circuit `C`, static coalition `I`, input tuple `x`, and computationally
-unbounded distinguisher `D`, the semi-honest advantage against `gmwRabinOTProtocol m n out k C` in
-`rabinOTWorld` is at most `(gmwOT12Schedule m n out C).oracleRounds * (2 * Real.exp (-k / 6))`.
-The simulator `gmwRabinOTSim` is an unrestricted `ProbComp` simulator (no `IsPPTOn` efficiency
-claim; tracked under #1212). At `k = 0` with `oracleRounds > 0` the bound is `≥ 2` and holds
-trivially (matching `semiHonestAdvantage_crepeauOT_le`). -/
+/-- Fixed-circuit concrete statistical semi-honest advantage bound (unrestricted `ProbComp`
+simulator `gmwRabinOTSim`, no `IsPPTOn` efficiency claim; step toward #1212 and #5293, not
+computational PPT completeness): for every `k : ℕ`, deterministic Boolean circuit `C`, static
+coalition `I`, input tuple `x`, and computationally unbounded distinguisher `D`, the semi-honest
+advantage against `gmwRabinOTProtocol m n out k C` in `rabinOTWorld` is at most
+`(gmwOT12Schedule m n out C).oracleRounds * (2 * Real.exp (-k / 6))`. At `k = 0` with
+`oracleRounds > 0` the bound is `≥ 2` and holds trivially (matching
+`semiHonestAdvantage_crepeauOT_le`).
+-/
 theorem semiHonestAdvantage_gmwRabinOT_le (m n out k : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n) (m * out)) (I : Finset (Fin m))
     (x : (i : Fin m) → BitString n)
@@ -230,11 +244,11 @@ theorem semiHonestAdvantage_gmwRabinOT_le (m n out k : ℕ) [NeZero m]
   simpa [gmwRabinOTProtocol, gmwRabinOTSim, Real.coe_toNNReal _ (by positivity :
     0 ≤ 2 * Real.exp (-(k : ℝ) / 6))] using NNReal.coe_le_coe.mpr h
 
-/-- **Rabin-OT completeness for semi-honest MPC (randomized circuits, concrete bound).** As
-`semiHonestAdvantage_gmwRabinOT_le` for randomized Boolean circuits and every proper static
-coalition `I ≠ Finset.univ`. The simulator `gmwRabinOTRandomizedSim` is an unrestricted `ProbComp`
-simulator (no `IsPPTOn` efficiency claim; tracked under #1212); at `k = 0` with `oracleRounds > 0`
-the bound is `≥ 2` and holds trivially. -/
+/-- Fixed-circuit concrete statistical semi-honest advantage bound for randomized Boolean circuits
+and every proper static coalition `I ≠ Finset.univ` (unrestricted `ProbComp` simulator
+`gmwRabinOTRandomizedSim`, no `IsPPTOn` efficiency claim; step toward #1212 and #5293, not
+computational PPT completeness). At `k = 0` with `oracleRounds > 0` the bound is `≥ 2` and holds
+trivially. -/
 theorem semiHonestAdvantage_gmwRabinOTRandomized_le (m coins n out k : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n + coins) (m * out)) (I : Finset (Fin m))
     (hI : I ≠ Finset.univ) (x : (i : Fin m) → BitString n)
@@ -256,10 +270,11 @@ theorem semiHonestAdvantage_gmwRabinOTRandomized_le (m coins n out k : ℕ) [NeZ
     Real.coe_toNNReal _ (by positivity : 0 ≤ 2 * Real.exp (-(k : ℝ) / 6))] using
     NNReal.coe_le_coe.mpr h
 
-/-- **Negligible security of deterministic GMW over Crépeau's Rabin-OT protocol.** For a fixed
-circuit `C` and coalition `I`, and arbitrary input tuples `x k` and unbounded distinguishers `D k`,
-the semi-honest advantage against `gmwRabinOTProtocol m n out k C` is negligible in `k` (with
-unrestricted `ProbComp` simulator `gmwRabinOTSim`; no `IsPPTOn` efficiency claim, #1212). -/
+/-- Fixed-circuit statistical negligibility step for deterministic GMW over `crepeauOTProtocol k`
+(unrestricted `ProbComp` simulator `gmwRabinOTSim`, no `IsPPTOn` efficiency claim; tracked under
+#1212 and #5293, not computational PPT completeness): for a fixed circuit `C` and coalition `I`,
+and arbitrary input tuples `x k` and unbounded distinguishers `D k`, the semi-honest advantage is
+negligible in `k`. -/
 theorem negligible_semiHonestAdvantage_gmwRabinOT (m n out : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n) (m * out)) (I : Finset (Fin m))
     (x : ℕ → (i : Fin m) → BitString n)
@@ -273,11 +288,11 @@ theorem negligible_semiHonestAdvantage_gmwRabinOT (m n out : ℕ) [NeZero m]
     rw [mul_assoc]
     exact semiHonestAdvantage_gmwRabinOT_le m n out k C I (x k) (D k)
 
-/-- **Negligible security of randomized GMW over Crépeau's Rabin-OT protocol.** For a fixed
-randomized circuit `C` and proper static coalition `I ≠ Finset.univ`, and arbitrary input tuples
-`x k` and unbounded distinguishers `D k`, the semi-honest advantage against
-`gmwRabinOTRandomizedProtocol m coins n out k C` is negligible in `k` (with unrestricted `ProbComp`
-simulator `gmwRabinOTRandomizedSim`; no `IsPPTOn` efficiency claim, #1212). -/
+/-- Fixed-circuit statistical negligibility step for randomized GMW over `crepeauOTProtocol k`
+(unrestricted `ProbComp` simulator `gmwRabinOTRandomizedSim`, no `IsPPTOn` efficiency claim;
+tracked under #1212 and #5293, not computational PPT completeness): for a fixed randomized circuit
+`C` and proper static coalition `I ≠ Finset.univ`, and arbitrary input tuples `x k` and unbounded
+distinguishers `D k`, the semi-honest advantage is negligible in `k`. -/
 theorem negligible_semiHonestAdvantage_gmwRabinOTRandomized (m coins n out : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n + coins) (m * out)) (I : Finset (Fin m))
     (hI : I ≠ Finset.univ) (x : ℕ → (i : Fin m) → BitString n)

@@ -10,7 +10,7 @@ module
 import CslibFrontier.Crypto.Protocols.MPC.GMW.RabinOT
 
 /-!
-# Tests for Rabin-OT Completeness of Semi-Honest GMW
+# Tests for Fixed-Circuit Statistical Semi-Honest GMW over Rabin OT
 
 External-module non-vacuity, concrete `< 1` regime, and exact Rabin-OT round-count witnesses for
 `CslibFrontier.Crypto.Protocols.MPC.GMW.RabinOT` on a deterministic 2-party AND circuit and a
