@@ -10140,6 +10140,7 @@ public import CslibFrontier.Crypto.Primitives.Garbling.Switch.Garble
 public import CslibFrontier.Crypto.Primitives.HQC.SupportDensity
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.DivConq
 public import CslibFrontier.Computability.Complexity.ImmermanVardi.Input
+public import CslibFrontier.Crypto.Protocols.NIZK.CRS
 public import CslibFrontier.Crypto.Computational.GoldreichLevin.Concrete
 public import CslibFrontier.Foundations.MeasureTheory.Integral.PiUpdate
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
@@ -10755,6 +10756,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputa
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.ThomSign
 public import CslibFrontier.Computability.Circuit.Arithmetic.Hessian
 public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.DirectProduct.Complexity
+public import CslibFrontier.Crypto.Protocols.PKE.NaorYung
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Correctness
 public import CslibFrontier.Crypto.Primitives.SLHDSA.XMSS.PublicKeyFromSignature
 public import CslibFrontier.Foundations.Data.BitString.Lex
@@ -10881,6 +10883,7 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.GameOverhea
 public import CslibFrontier.Crypto.Primitives.PRF.PMAC0.MaskReduction
 public import CslibFrontier.Computability.Complexity.Problems.ExactThreeSAT
 public import CslibFrontier.DataStructure.SearchTree.Basic
+public import CslibFrontier.Crypto.Protocols.PKE.NaorYung.Word
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Reduction.Game
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.VisitorForestInvariant
 public import CslibFrontier.GameTheory.Bimatrix.ZeroSum
