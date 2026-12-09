@@ -20,32 +20,28 @@ Ordinary `module` client checks for `CslibFrontier.Crypto.Primitives.VRF` and
 `CslibFrontier.Crypto.Computational.DodisYampolskiyVRF.TwoStage` on `primePairing` over `ZMod 11`
 (`d11`) and domain `D3 = {0, 1, 2}` (`Q = 2`):
 
-1. **Completeness and unconditional strong uniqueness (positive & negative)**:
-   - Positive completeness via `dyVRF_completeOn` / `dyVRFOn_completeOn` at valid `(r, s, x)`.
+1. **Completeness and malicious-key rejection (positive & negative)**:
+   - Positive completeness via `dyVRF_completeOn` and `dyVRFOn_completeOn` at valid `(r, s, x)`.
    - Negative completeness at the forbidden point `s + x = 0` (`verify = false`).
-   - Positive unconditional strong uniqueness via `dyVRF_stronglyUniqueOn` (arbitrary `pk.key`,
-     `pk.base ≠ 0`).
-   - Negative strong uniqueness when `pk.base = 0` (two distinct pairs `(0, 0)` and `(1, 1)` both
-     verify).
-2. **Degree-`Q` polynomial challenge identity**:
-   - Concrete check of `dy_challenge_identity` at `ZMod 11`, `D3 = {0, 1, 2}`, `x* = 2`, `α = 5`.
-3. **Non-vacuous two-stage adaptive & selective distinguishing witnesses**:
+   - Malicious zero-base key rejection (`pk.base = 0` rejected by `dyVRF.verify` for both `(0, 0)`
+     and `(1, 1)`, matching unconditional `dyVRF_stronglyUniqueOn`).
+2. **Non-vacuous two-stage adaptive & selective distinguishing witnesses**:
    - `winTwoStageAdv`: reads both `pk.base` and `pk.key`, queries the VRF oracle at `x₀ = 0` in
      `phase1` (before the challenge) and at `x₁ = 1` in `phase2` (after the challenge), verifies
      both oracle answers, and checks `yStar = (pk.key + 2)⁻¹ * pk.base` for `x* = 2`.
    - Proves exact `adaptiveGame false = 9 / 11`, `adaptiveGame true = 9 / 121`, and exact
      `adaptiveAdvantage = 90 / 121 > 0` (and identical `selectiveAdvantage = 90 / 121`).
    - Instantiates `VRF.adaptiveAdvantage_eq_card_mul_avg_selective`,
-     `dyVRF_selective_pr_of_qDBDHI` (yielding a strictly positive lower bound `24 / 121 > 0` on
-     the asymmetric `Q`-DBDHI distinguisher's advantage after subtracting `2 * 3 / 11`), and
-     `dyVRF_adaptive_pr_of_polyDomain` with positive LHS `90 / 121`.
-4. **Forbidden-query enforcement (pre- and post-challenge negative witnesses)**:
+     `selectiveAdvantage_dyVRFOn_le_qDbdhi` (yielding a strictly positive lower bound `24 / 121 > 0`
+     on the asymmetric `Q`-DBDHI distinguisher's advantage after subtracting `2 * 3 / 11`), and
+     `adaptiveAdvantage_dyVRFOn_le_qDbdhi` with positive LHS `90 / 121`.
+3. **Forbidden-query enforcement (pre- and post-challenge negative witnesses)**:
    - `cheatingPhase1Adv` (queries `x*` in `phase1`) and `cheatingPhase2Adv` (queries `x*` in
      `phase2` after receiving `y*`) both satisfy `adaptiveGame false = 0` and
      `adaptiveGame true = 0`.
-5. **Abstract `PairingGroupFamily` instantiation via `fintypeGT`**:
-   - Confirms `dyVRF_selective_pr_of_qDBDHI` and `dyVRF_adaptive_pr_of_polyDomain` also apply to
-     any abstract `P : PairingGroupFamily` using `fintypeGT P d`.
+4. **Abstract `PairingGroupFamily` instantiation via `PairingGroupFamily.fintypeGT`**:
+   - Confirms both `selectiveAdvantage_dyVRFOn_le_qDbdhi` and `adaptiveAdvantage_dyVRFOn_le_qDbdhi`
+     apply to any abstract `P : PairingGroupFamily` using `P.fintypeGT d`.
 -/
 
 set_option linter.privateModule false
@@ -79,7 +75,7 @@ private lemma primePairing_d11_eval (base s x : ZMod 11) :
 
 private lemma primePairing_d11_verify (base key x y π : ZMod 11) :
     (dyVRF primePairing d11).verify ⟨base, key⟩ x y π =
-      decide (π * (key + x) = base ∧ π = y) := by
+      (decide (base ≠ 0) && decide (π * (key + x) = base ∧ π = y)) := by
   simp [dyVRF, Params.verify, Params.target, primePairing,
     PairingGroupFamily.ofSmulGenerator, primeFields, PrimeOrderGroupFamily.self]
 
@@ -92,14 +88,15 @@ private lemma primePairing_d11_keyGen :
     primePairing, PairingGroupFamily.ofSmulGenerator, primeFields, PrimeOrderGroupFamily.self,
     smul_eq_mul, mul_one]
 
-/-! ### 1. Completeness and strong uniqueness (positive & negative) -/
+/-! ### 1. Completeness and malicious-key rejection (positive & negative) -/
 
 example :
     let sk : DYSecretKey primePairing d11 := ⟨(3 : ZMod 11), (5 : ZMod 11)⟩
     let pk : DYPublicKey primePairing d11 := ⟨(3 : ZMod 11), (5 : ZMod 11)⟩
     let ⟨y, π⟩ := (dyVRF primePairing d11).eval sk (2 : ZMod 11)
-    (dyVRF primePairing d11).verify pk (2 : ZMod 11) y π = true := by
-  have hcomp := dyVRF_completeOn primePairing d11
+    let ⟨yD, πD⟩ := (dyVRFOn primePairing d11 D3).eval sk x2
+    (dyVRF primePairing d11).verify pk (2 : ZMod 11) y π = true ∧
+      (dyVRFOn primePairing d11 D3).verify pk x2 yD πD = true := by
   have hsupp :
       ((⟨(3 : ZMod 11), (5 : ZMod 11)⟩ : DYPublicKey primePairing d11),
        (⟨(3 : ZMod 11), (5 : ZMod 11)⟩ : DYSecretKey primePairing d11)) ∈
@@ -114,10 +111,11 @@ example :
     rw [PMF.mem_support_bind_iff]
     refine ⟨(5 : ZMod 11), by simp, ?_⟩
     simp
-  exact hcomp _ _ hsupp (2 : ZMod 11) (by decide)
+  exact ⟨dyVRF_completeOn primePairing d11 _ _ hsupp (2 : ZMod 11) (by decide),
+    dyVRFOn_completeOn primePairing d11 D3 _ _ hsupp x2 (by decide)⟩
 
 /-- Negative completeness check: at the forbidden point `s + x = 0` (`s = 9`, `x = 2` in `ZMod 11`),
-verification rejects `eval` whenever `pk.base ≠ 0`. -/
+verification rejects `eval`. -/
 example :
     let sk : DYSecretKey primePairing d11 := ⟨(3 : ZMod 11), (9 : ZMod 11)⟩
     let pk : DYPublicKey primePairing d11 := ⟨(3 : ZMod 11), (9 : ZMod 11)⟩
@@ -127,33 +125,17 @@ example :
   rw [primePairing_d11_eval, primePairing_d11_verify]
   decide
 
-/-- Positive strong uniqueness check on `primePairing` for any malicious `pk.key` with
-`pk.base ≠ 0`. -/
-example (pk : DYPublicKey primePairing d11) (hpk : pk.base ≠ 0)
-    (x : D3) (y₁ y₂ π₁ π₂ : ZMod 11)
-    (h₁ : (dyVRFOn primePairing d11 D3).verify pk x y₁ π₁ = true)
-    (h₂ : (dyVRFOn primePairing d11 D3).verify pk x y₂ π₂ = true) :
-    y₁ = y₂ ∧ π₁ = π₂ :=
-  dyVRFOn_stronglyUniqueOn primePairing d11 D3 pk hpk x y₁ y₂ π₁ π₂ h₁ h₂
-
-/-- Negative strong uniqueness check: when `pk.base = 0` and `pk.key + x = 0`, two distinct pairs
-`(0, 0)` and `(1, 1)` both verify, demonstrating why `pk.base ≠ 0` is necessary. -/
+/-- Malicious-key rejection check: a malformed public key with `pk.base = 0` and `pk.key + x = 0`
+is rejected by `dyVRF.verify` for both `(0, 0)` and `(1, 1)`, enabling unconditional strong
+uniqueness (`dyVRF_stronglyUniqueOn`). -/
 example :
     let pk : DYPublicKey primePairing d11 := ⟨(0 : ZMod 11), (9 : ZMod 11)⟩
-    (dyVRF primePairing d11).verify pk (2 : ZMod 11) (0 : ZMod 11) (0 : ZMod 11) = true ∧
-    (dyVRF primePairing d11).verify pk (2 : ZMod 11) (1 : ZMod 11) (1 : ZMod 11) = true := by
+    (dyVRF primePairing d11).verify pk (2 : ZMod 11) (0 : ZMod 11) (0 : ZMod 11) = false ∧
+    (dyVRF primePairing d11).verify pk (2 : ZMod 11) (1 : ZMod 11) (1 : ZMod 11) = false := by
   simp only [primePairing_d11_verify]
   decide
 
-/-! ### 2. Concrete degree-`Q` polynomial challenge identity -/
-
-example :
-    (dyChallengeQuot D3 (2 : ZMod 11)).eval (5 : ZMod 11) +
-      (dyPoly D3 (2 : ZMod 11)).eval 0 * (5 : ZMod 11)⁻¹ =
-    (dyPoly D3 (2 : ZMod 11)).eval (5 : ZMod 11) * (5 : ZMod 11)⁻¹ :=
-  dy_challenge_identity D3 (2 : ZMod 11) (by decide)
-
-/-! ### 3. Positive-advantage two-stage adaptive & selective distinguishing witnesses -/
+/-! ### 2. Positive-advantage two-stage adaptive & selective distinguishing witnesses -/
 
 /-- Concrete two-stage adaptive distinguisher on `primePairing` at `d11` (`D3 = {0, 1, 2}`):
 queries `x₀ = 0` before the challenge (verifying the answer), chooses `x* = 2`, queries `x₁ = 1`
@@ -172,10 +154,11 @@ private noncomputable abbrev winTwoStageAdv :
     pure (ok₀ && ok₁ && decide (yStar = (pk.key + 2)⁻¹ * pk.base))
 
 private lemma verify_self_eq_ne_zero (r : (ZMod 11)ˣ) (t : ZMod 11) :
-    decide (t⁻¹ * (r : ZMod 11) * t = (r : ZMod 11) ∧
-      t⁻¹ * (r : ZMod 11) = t⁻¹ * (r : ZMod 11)) = decide (t ≠ 0) := by
+    (decide ((r : ZMod 11) ≠ 0) &&
+      decide (t⁻¹ * (r : ZMod 11) * t = (r : ZMod 11) ∧
+        t⁻¹ * (r : ZMod 11) = t⁻¹ * (r : ZMod 11))) = decide (t ≠ 0) := by
   have hr : (r : ZMod 11) ≠ 0 := r.ne_zero
-  simp only [and_true, decide_eq_decide]
+  simp only [decide_eq_true hr, Bool.true_and, and_true, decide_eq_decide]
   constructor
   · intro h ht
     rw [ht, mul_zero] at h
@@ -188,9 +171,8 @@ private lemma runLogged_winTwoStage_phase1 (r : (ZMod 11)ˣ) (s : ZMod 11) :
     let sk : DYSecretKey primePairing d11 := ⟨(r : ZMod 11), s⟩
     VRF.runLogged ((dyVRFOn primePairing d11 D3).eval sk) (winTwoStageAdv.phase1 pk) [] =
       pure ((x2, (pk, decide (s ≠ 0))), [x0]) := by
-  simp only [VRF.runLogged, ProbOracleComp.query, OracleComp.interpret_bind,
-    OracleComp.interpret_query, OracleComp.interpret_pure, OracleComp.sumHandler,
-    StateT.run_bind, StateT.run_pure]
+  simp only [VRF.runLogged, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
+    ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
   dsimp only [StateT.run, dyVRFOn]
   rw [pure_bind, primePairing_d11_eval, primePairing_d11_verify, add_zero,
     verify_self_eq_ne_zero r s]
@@ -202,9 +184,8 @@ private lemma runLogged_winTwoStage_phase2 (r : (ZMod 11)ˣ) (s yStar : ZMod 11)
     VRF.runLogged ((dyVRFOn primePairing d11 D3).eval sk) (winTwoStageAdv.phase2 yStar (pk, ok₀))
       qs =
       pure (ok₀ && decide (s + 1 ≠ 0) && decide (yStar = (s + 2)⁻¹ * (r : ZMod 11)), x1 :: qs) := by
-  simp only [VRF.runLogged, ProbOracleComp.query, OracleComp.interpret_bind,
-    OracleComp.interpret_query, OracleComp.interpret_pure, OracleComp.sumHandler,
-    StateT.run_bind, StateT.run_pure]
+  simp only [VRF.runLogged, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
+    ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
   dsimp only [StateT.run, dyVRFOn]
   rw [pure_bind, primePairing_d11_eval, primePairing_d11_verify,
     verify_self_eq_ne_zero r (s + 1)]
@@ -309,7 +290,8 @@ example :
   rw [← adaptiveAdvantage_winTwoStage]
   exact VRF.adaptiveAdvantage_eq_card_mul_avg_selective (dyVRFOn primePairing d11 D3) winTwoStageAdv
 
-/-- Non-vacuity check for `dyVRF_adaptive_pr_of_polyDomain` with exact positive LHS `90 / 121`. -/
+/-- Non-vacuity check for `adaptiveAdvantage_dyVRFOn_le_qDbdhi` with exact positive LHS
+`90 / 121`. -/
 example :
     (90 : ℝ≥0) / 121 ≤
       (D3.card : ℝ≥0) *
@@ -320,7 +302,7 @@ example :
             (dyAdaptiveToQDBDHI primePairing d11 D3 hD3_ne winTwoStageAdv) 0) +
           2 * (D3.card : ℝ≥0) / (primePairing.G₀.order d11 : ℝ≥0)) := by
   rw [← adaptiveAdvantage_winTwoStage]
-  exact dyVRF_adaptive_pr_of_polyDomain primePairing d11 D3 hD3_ne hD3_card winTwoStageAdv
+  exact adaptiveAdvantage_dyVRFOn_le_qDbdhi primePairing d11 D3 hD3_ne hD3_card winTwoStageAdv
 
 private lemma selectiveAdvantage_winTwoStage :
     (dyVRFOn primePairing d11 D3).selectiveAdvantage x2
@@ -354,12 +336,10 @@ private lemma selectiveAdvantage_winTwoStage :
         simp_rw [h0]
         simp [PMF.bind_const])
     rw [PMF.bind_apply, tsum_fintype, Finset.sum_eq_single x2] at havg
-    · simp only [PMF.uniformOfFintype_apply] at havg
+    · simp only [PMF.uniformOfFintype_apply, ← mul_assoc] at havg
       have hcard : (Fintype.card D3 : ℝ≥0∞) ≠ 0 := by simp
-      have htop : (Fintype.card D3 : ℝ≥0∞) ≠ ⊤ := ENNReal.natCast_ne_top _
-      have hmul := congrArg ((Fintype.card D3 : ℝ≥0∞) * ·) havg
-      rw [← mul_assoc, ← mul_assoc, ENNReal.mul_inv_cancel hcard htop, one_mul, one_mul] at hmul
-      exact hmul
+      rw [ENNReal.mul_inv_cancel hcard (ENNReal.natCast_ne_top _), one_mul] at havg
+      exact havg.symm
     · intro x _ hx
       simp [hother x hx]
     · intro h; exact absurd (Finset.mem_univ _) h
@@ -369,8 +349,8 @@ private lemma selectiveAdvantage_winTwoStage :
     adaptiveGame_winTwoStage_false, adaptiveGame_winTwoStage_true]
   norm_num
 
-/-- Non-vacuity check for `dyVRF_selective_pr_of_qDBDHI`: the selective LHS `90 / 121` exceeds the
-additive bad-event error `2 * 3 / 11 = 66 / 121`, forcing a strictly positive `Q`-DBDHI
+/-- Non-vacuity check for `selectiveAdvantage_dyVRFOn_le_qDbdhi`: the selective LHS `90 / 121`
+exceeds the additive bad-event error `2 * 3 / 11 = 66 / 121`, forcing a strictly positive `Q`-DBDHI
 distinguishing advantage `≥ 24 / 121` for `dySelectiveToQDBDHI`. -/
 example :
     (24 : ℝ≥0) / 121 ≤
@@ -388,7 +368,7 @@ example :
     (primePairing.qDbdhiRandomGame (fun _ => 2) (fun _ => PMF.pure d11)
       (dySelectiveToQDBDHI primePairing d11 D3 x2
         (VRF.adaptiveToSelective x2 winTwoStageAdv)) 0)
-  have h := dyVRF_selective_pr_of_qDBDHI primePairing d11 D3 x2 hD3_card
+  have h := selectiveAdvantage_dyVRFOn_le_qDbdhi primePairing d11 D3 x2 hD3_card
     (VRF.adaptiveToSelective x2 winTwoStageAdv)
   rw [selectiveAdvantage_winTwoStage] at h
   have herr : (2 * (D3.card : ℝ≥0) / (primePairing.G₀.order d11 : ℝ≥0)) = (66 : ℝ≥0) / 121 := by
@@ -402,7 +382,7 @@ example :
     linarith
   exact_mod_cast hreal
 
-/-! ### 4. Negative witnesses: pre- and post-challenge forbidden queries abort -/
+/-! ### 3. Negative witnesses: pre- and post-challenge forbidden queries abort -/
 
 private lemma adaptiveGame_eq_zero_of_forbidden
     (A : VRF.AdaptiveAdversary (DYPublicKey primePairing d11) D3 (ZMod 11) (ZMod 11))
@@ -441,9 +421,8 @@ example (isRandom : Bool) :
     (dyVRFOn primePairing d11 D3).adaptiveGame isRandom cheatingPhase1Adv true = 0 :=
   adaptiveGame_eq_zero_of_forbidden cheatingPhase1Adv isRandom x2 () [x2] [x2] true
     (fun _ _ => by
-      simp only [VRF.runLogged, ProbOracleComp.query, OracleComp.interpret_bind,
-        OracleComp.interpret_query, OracleComp.interpret_pure, OracleComp.sumHandler,
-        StateT.run_bind, StateT.run_pure]
+      simp only [VRF.runLogged, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
+        ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
       dsimp only [StateT.run]
       rw [pure_bind])
     (fun _ _ => rfl) (List.mem_singleton_self x2)
@@ -464,34 +443,42 @@ example (isRandom : Bool) :
     (dyVRFOn primePairing d11 D3).adaptiveGame isRandom cheatingPhase2Adv true = 0 :=
   adaptiveGame_eq_zero_of_forbidden cheatingPhase2Adv isRandom x2 () [x0] [x2, x0] true
     (fun _ _ => by
-      simp only [VRF.runLogged, ProbOracleComp.query, OracleComp.interpret_bind,
-        OracleComp.interpret_query, OracleComp.interpret_pure, OracleComp.sumHandler,
-        StateT.run_bind, StateT.run_pure]
+      simp only [VRF.runLogged, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
+        ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
       dsimp only [StateT.run]
       rw [pure_bind])
     (fun _ _ => by
-      simp only [VRF.runLogged, ProbOracleComp.query, OracleComp.interpret_bind,
-        OracleComp.interpret_query, OracleComp.interpret_pure, OracleComp.sumHandler,
-        StateT.run_bind, StateT.run_pure]
+      simp only [VRF.runLogged, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
+        ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
       dsimp only [StateT.run]
       rw [pure_bind])
     List.mem_cons_self
 
-/-! ### 5. Abstract `PairingGroupFamily` instantiation via `fintypeGT` -/
+/-! ### 4. Abstract `PairingGroupFamily` instantiation via `PairingGroupFamily.fintypeGT` -/
 
 example (P : PairingGroupFamily) (d : P.G₀.Desc) {Q : ℕ}
     (D : Finset (ZMod (P.G₀.order d))) (hDne : D.Nonempty) (hD : D.card ≤ Q + 1)
-    (A : VRF.AdaptiveAdversary (DYPublicKey P d) D (P.GT.Carrier d) (P.G₀.Carrier d)) :
-    letI := fintypeGT P d
-    (dyVRFOn P d D).adaptiveAdvantage A ≤
-      (D.card : ℝ≥0) *
-        (Game.advantage
+    (xStar : D)
+    (ASel : VRF.SelectiveAdversary (DYPublicKey P d) D (P.GT.Carrier d) (P.G₀.Carrier d))
+    (AAdp : VRF.AdaptiveAdversary (DYPublicKey P d) D (P.GT.Carrier d) (P.G₀.Carrier d)) :
+    letI := P.fintypeGT d
+    (dyVRFOn P d D).selectiveAdvantage xStar ASel ≤
+        Game.advantage
           (P.qDbdhiRealGame (fun _ => Q) (fun _ => PMF.pure d)
-            (dyAdaptiveToQDBDHI P d D hDne A) 0)
+            (dySelectiveToQDBDHI P d D xStar ASel) 0)
           (P.qDbdhiRandomGame (fun _ => Q) (fun _ => PMF.pure d)
-            (dyAdaptiveToQDBDHI P d D hDne A) 0) +
-          2 * (D.card : ℝ≥0) / (P.G₀.order d : ℝ≥0)) := by
-  let _ := fintypeGT P d
-  exact dyVRF_adaptive_pr_of_polyDomain P d D hDne hD A
+            (dySelectiveToQDBDHI P d D xStar ASel) 0) +
+          2 * (D.card : ℝ≥0) / (P.G₀.order d : ℝ≥0) ∧
+      (dyVRFOn P d D).adaptiveAdvantage AAdp ≤
+        (D.card : ℝ≥0) *
+          (Game.advantage
+            (P.qDbdhiRealGame (fun _ => Q) (fun _ => PMF.pure d)
+              (dyAdaptiveToQDBDHI P d D hDne AAdp) 0)
+            (P.qDbdhiRandomGame (fun _ => Q) (fun _ => PMF.pure d)
+              (dyAdaptiveToQDBDHI P d D hDne AAdp) 0) +
+            2 * (D.card : ℝ≥0) / (P.G₀.order d : ℝ≥0)) := by
+  let _ := P.fintypeGT d
+  exact ⟨selectiveAdvantage_dyVRFOn_le_qDbdhi P d D xStar hD ASel,
+    adaptiveAdvantage_dyVRFOn_le_qDbdhi P d D hDne hD AAdp⟩
 
 end CslibFrontierTests.Crypto.VRF
