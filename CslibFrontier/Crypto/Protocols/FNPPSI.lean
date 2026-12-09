@@ -9,12 +9,12 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.Paillier.Finite
-public import CslibFrontier.Crypto.Computational.Paillier.Security
+public import CslibFrontier.Crypto.Game.Hybrid
 public import CslibFrontier.Languages.Probabilistic.Vector
 public import CslibFrontier.Probability.Product
 public import Mathlib.Algebra.Polynomial.BigOperators
 
-import CslibFrontier.Crypto.Game.Hybrid
+import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.Product.Reindex
 import CslibFrontier.Probability.Product.Resample
@@ -147,9 +147,10 @@ private theorem isUnit_natCast_of_lt_min {p q d : ℕ} (hp : p.Prime) (hq : q.Pr
   exact Nat.Coprime.mul_right (cop hp (lt_of_lt_of_le hd (min_le_left _ _)))
     (cop hq (lt_of_lt_of_le hd (min_le_right _ _)))
 
-private theorem isUnit_sub_of_lt_min [NeZero N] {p q : ℕ} (hp : p.Prime) (hq : q.Prime)
+private theorem isUnit_sub_of_lt_min {p q : ℕ} (hp : p.Prime) (hq : q.Prime)
     (hN : N = p * q) {a b : ZMod N} (ha : a.val < min p q) (hb : b.val < min p q)
     (hab : a ≠ b) : IsUnit (a - b) := by
+  have : NeZero N := ⟨hN ▸ mul_ne_zero hp.ne_zero hq.ne_zero⟩
   have hval : a.val ≠ b.val := fun h => hab (ZMod.val_injective N h)
   rcases le_or_gt b.val a.val with h | h
   · have : a - b = ((a.val - b.val : ℕ) : ZMod N) := by
@@ -164,7 +165,7 @@ private theorem isUnit_sub_of_lt_min [NeZero N] {p q : ℕ} (hp : p.Prime) (hq :
 /-- The domain guard holds for small elements. For `N = p * q` with `p, q` prime, if every
 element of `insert y X` has least representative below `min p q` and `y ∉ X`, then `P_X(y)` is a
 unit of `ZMod N`. -/
-theorem fnpUnitGuard_of_lt_min_prime [NeZero N] {p q : ℕ} (hp : p.Prime) (hq : q.Prime)
+theorem fnpUnitGuard_of_lt_min_prime {p q : ℕ} (hp : p.Prime) (hq : q.Prime)
     (hN : N = p * q) {X : Finset (ZMod N)} {y : ZMod N}
     (hlt : ∀ z ∈ insert y X, z.val < min p q) (hy : y ∉ X) : fnpUnitGuard X y := by
   rw [fnpUnitGuard, fnpRootPoly_eval]
@@ -259,7 +260,7 @@ private theorem map_paillierDecrypt_paillierEncrypt (hcop : N.Coprime N.totient)
   return fnpClientOutput X resp
 
 /-- An honest client message encrypts each coefficient of `P_X`. -/
-theorem mem_support_fnpClientMsg {nX : ℕ} {X : Finset (ZMod N)}
+private theorem mem_support_fnpClientMsg {nX : ℕ} {X : Finset (ZMod N)}
     {c : Fin (nX + 1) → (ZMod (N ^ 2))ˣ} :
     c ∈ (ProbComp.eval (fnpClientMsg nX X)).support ↔
       ∀ i : Fin (nX + 1),
@@ -450,15 +451,9 @@ theorem toOuterMeasure_fnpRun_ne_inter_le (hcop : N.Coprime N.totient) {nX nY : 
             PMF.toOuterMeasure_map_apply]
           rfl
       _ = ε := by rw [Finset.sum_const, nsmul_eq_mul, ← mul_div_assoc, mul_comm]
-  rw [eval_fnpRun, PMF.toOuterMeasure_bind_apply]
-  calc ∑' c, (ProbComp.eval (fnpClientMsg nX X)) c *
-        ((PMF.pi fun j => ProbComp.eval (fnpServerRespOne c (ys j))).map
-          (fnpClientOutput X)).toOuterMeasure {out | out ≠ X ∩ Finset.univ.image ys}
-      ≤ ∑' c, (ProbComp.eval (fnpClientMsg nX X)) c * ε := tsum_le_tsum fun c => by
-        by_cases hc : c ∈ (ProbComp.eval (fnpClientMsg nX X)).support
-        · exact mul_le_mul_right (key c hc) _
-        · rw [PMF.apply_eq_zero_iff _ _ |>.2 hc, zero_mul, zero_mul]
-    _ = ε := by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+  rw [eval_fnpRun]
+  refine (PMF.toOuterMeasure_bind_failure_le _ _ Set.univ _ ε fun c hc _ => key c hc).trans ?_
+  simp
 
 /-! ### Exact server privacy -/
 
@@ -593,46 +588,33 @@ theorem eval_fnpServerResp_eq_eval_fnpSim {nX nY : ℕ} {X : Finset (ZMod N)}
 
 /-! ### Client privacy: the coefficient hybrid -/
 
-/-- The `k`-th hybrid plaintext vector: `a₁` below index `k` and `a₀` from index `k` on. -/
-@[expose] def fnpHybridVec {n : ℕ} (a₀ a₁ : Fin n → ZMod N) (k : ℕ) : Fin n → ZMod N :=
-  fun i => if (i : ℕ) < k then a₁ i else a₀ i
-
-/-- The `k`-th hybrid game of a distinguisher `D` on encrypted vectors. -/
+/-- The `k`-th hybrid game of a distinguisher `D` on encrypted vectors: the plaintext vector is
+`Game.hybridFamily a₀ a₁ k` (`a₁` below index `k`, `a₀` from index `k` on). -/
 private noncomputable def fnpHybridGame {n : ℕ} (a₀ a₁ : Fin n → ZMod N)
     (D : (Fin n → (ZMod (N ^ 2))ˣ) → ProbComp Bool) (k : ℕ) : PMF Bool :=
-  ProbComp.eval (paillierEncryptVec (fnpHybridVec a₀ a₁ k) >>= D)
+  ProbComp.eval (paillierEncryptVec (Game.hybridFamily a₀ a₁ k) >>= D)
 
 /-- The chosen-plaintext reduction that embeds its challenge in slot `k` of the `k`-th hybrid. -/
-@[expose] noncomputable def fnpSlotAdversary {n : ℕ} (a₀ a₁ : Fin n → ZMod N)
+private noncomputable def fnpSlotAdversary {n : ℕ} (a₀ a₁ : Fin n → ZMod N)
     (D : (Fin n → (ZMod (N ^ 2))ˣ) → ProbComp Bool) (k : Fin n) :
     TwoStage ℕ (MessagePair (ZMod N)) (ZMod (N ^ 2))ˣ Bool Unit where
   choose _ := pure (⟨a₀ k, a₁ k⟩, ())
   guess _ ct := do
-    let rest ← paillierEncryptVec (fnpHybridVec a₀ a₁ k)
+    let rest ← paillierEncryptVec (Game.hybridFamily a₀ a₁ k.val)
     D (Function.update rest k ct)
 
-/-- The single hybrid reduction: draw a uniform slot `k` and run `fnpSlotAdversary` at `k`. -/
+/-- The single hybrid reduction: draw a uniform slot `k`, ask for the pair `(a₀ k, a₁ k)`, and
+embed the challenge ciphertext in slot `k` of a fresh encryption of the `k`-th hybrid vector
+`Game.hybridFamily a₀ a₁ k`. -/
 @[expose] noncomputable def fnpHybridAdversary {n : ℕ} [NeZero n] (a₀ a₁ : Fin n → ZMod N)
     (D : (Fin n → (ZMod (N ^ 2))ˣ) → ProbComp Bool) :
     TwoStage ℕ (MessagePair (ZMod N)) (ZMod (N ^ 2))ˣ Bool (Fin n) where
   choose _ := do
     let k ← ProbComp.uniform (Fin n)
     return (⟨a₀ k, a₁ k⟩, k)
-  guess k ct := (fnpSlotAdversary a₀ a₁ D k).guess () ct
-
-/-- Hybrid `0` encrypts `a₀`. -/
-private theorem fnpHybridGame_zero {n : ℕ} (a₀ a₁ : Fin n → ZMod N)
-    (D : (Fin n → (ZMod (N ^ 2))ˣ) → ProbComp Bool) :
-    fnpHybridGame a₀ a₁ D 0 = ProbComp.eval (paillierEncryptVec a₀ >>= D) := by
-  have h : fnpHybridVec a₀ a₁ 0 = a₀ := funext fun i => by simp [fnpHybridVec]
-  rw [fnpHybridGame, h]
-
-/-- Hybrid `n` encrypts `a₁`. -/
-private theorem fnpHybridGame_last {n : ℕ} (a₀ a₁ : Fin n → ZMod N)
-    (D : (Fin n → (ZMod (N ^ 2))ˣ) → ProbComp Bool) :
-    fnpHybridGame a₀ a₁ D n = ProbComp.eval (paillierEncryptVec a₁ >>= D) := by
-  have h : fnpHybridVec a₀ a₁ n = a₁ := funext fun i => by simp [fnpHybridVec, i.isLt]
-  rw [fnpHybridGame, h]
+  guess k ct := do
+    let rest ← paillierEncryptVec (Game.hybridFamily a₀ a₁ k.val)
+    D (Function.update rest k ct)
 
 /-- The reduction at slot `k` plays hybrid `k` for challenge bit `false` and hybrid `k + 1` for
 challenge bit `true`. -/
@@ -644,20 +626,19 @@ private theorem eval_paillierCPAExperiment_fnpSlotAdversary {n : ℕ} (a₀ a₁
     PMF.pure_bind, ite_true, ProbComp.eval_bind, paillierEncryptVec, ProbComp.eval_pi,
     fnpHybridGame]
   refine (PMF.bind_pi_function_update
-    (fun i => ProbComp.eval (paillierEncrypt N (fnpHybridVec a₀ a₁ k i))) k _
+    (fun i => ProbComp.eval (paillierEncrypt N (Game.hybridFamily a₀ a₁ k.val i))) k _
     fun v => ProbComp.eval (D v)).trans ?_
   congr 2
-  funext i
-  by_cases hi : i = k
-  · subst hi
-    cases b <;> simp [fnpHybridVec]
-  · rw [Function.update_of_ne hi]
-    have hi' : (i : ℕ) ≠ k := fun h => hi (Fin.ext h)
-    simp only [fnpHybridVec]
-    cases b
-    · simp
-    · simp only [↓reduceIte]
-      simp only [show ((i : ℕ) < k + 1 ↔ (i : ℕ) < k) by omega]
+  cases b
+  · refine (Function.comp_update (fun m => ProbComp.eval (paillierEncrypt N m)) _ k
+      (a₀ k)).symm.trans ?_
+    rw [Game.update_hybridFamily_real]
+    simp only [Bool.false_eq_true, ↓reduceIte, add_zero]
+    rfl
+  · refine (Function.comp_update (fun m => ProbComp.eval (paillierEncrypt N m)) _ k
+      (a₁ k)).symm.trans ?_
+    rw [Game.update_hybridFamily_ideal]
+    rfl
 
 /-- Hybrid bound, exact form: the advantage of `D` is exactly `n` times the chosen-plaintext
 advantage of the single reduction `fnpHybridAdversary`. -/
@@ -666,8 +647,11 @@ theorem advantage_paillierEncryptVec_eq {n : ℕ} [NeZero n] (a₀ a₁ : Fin n 
     Game.advantage (ProbComp.eval (paillierEncryptVec a₀ >>= D))
         (ProbComp.eval (paillierEncryptVec a₁ >>= D)) =
       n * paillierCPAAdvantage N (fnpHybridAdversary a₀ a₁ D) := by
-  rw [← fnpHybridGame_zero a₀ a₁ D, ← fnpHybridGame_last a₀ a₁ D,
-    Game.advantage_hybrid_average _ n n le_rfl]
+  have h0 : ProbComp.eval (paillierEncryptVec a₀ >>= D) = fnpHybridGame a₀ a₁ D 0 := by
+    rw [fnpHybridGame, Game.hybridFamily_zero]
+  have hn : ProbComp.eval (paillierEncryptVec a₁ >>= D) = fnpHybridGame a₀ a₁ D n := by
+    rw [fnpHybridGame, Game.hybridFamily_self]
+  rw [h0, hn, Game.advantage_hybrid_average _ n n le_rfl]
   congr 1
   have hexp : ∀ b, ProbComp.eval (paillierCPAExperiment N (fnpHybridAdversary a₀ a₁ D) b) =
       (PMF.uniformOfFintype (Fin n)).bind fun k =>
@@ -679,8 +663,9 @@ theorem advantage_paillierEncryptVec_eq {n : ℕ} [NeZero n] (a₀ a₁ : Fin n 
     eval_paillierCPAExperiment_fnpSlotAdversary, Fin.is_lt, ↓reduceIte]
   simp
 
-/-- The client-privacy advantage of a distinguisher `D` (a malicious server) against the client
-messages for two sets `X₀` and `X₁`. -/
+/-- The client-privacy advantage of a distinguisher `D` on the client message (the server's only
+received message in the semi-honest protocol) between the client messages for two sets `X₀` and
+`X₁`. -/
 @[expose] noncomputable def fnpClientAdvantage (nX : ℕ) (X₀ X₁ : Finset (ZMod N))
     (D : (Fin (nX + 1) → (ZMod (N ^ 2))ˣ) → ProbComp Bool) : ℝ≥0 :=
   Game.advantage (ProbComp.eval (fnpClientMsg nX X₀ >>= D))
@@ -699,9 +684,11 @@ theorem fnpClientAdvantage_eq (nX : ℕ) (X₀ X₁ : Finset (ZMod N))
   push_cast
   rfl
 
-/-- Fixed-modulus client privacy from DCR (a concrete step, not the cited result): the
-client-message advantage is at most `nX + 1` times the sum of the DCR advantages of the two
-distinguishers `paillierToDCR` builds from `fnpHybridAdversary`. -/
+/-- Concrete fixed-modulus advantage step toward client privacy from DCR in
+[FreedmanNissimPinkas2004] (not the cited result; no DCR assumption is applied and no efficiency
+claim is made for the reductions, #5293): the client-message advantage is at most `nX + 1` times
+the sum of the DCR advantages of the two distinguishers `paillierToDCR` builds from
+`fnpHybridAdversary`. -/
 theorem fnpClientAdvantage_le_dcrAdvantage (nX : ℕ) (X₀ X₁ : Finset (ZMod N))
     (D : (Fin (nX + 1) → (ZMod (N ^ 2))ˣ) → ProbComp Bool) :
     fnpClientAdvantage nX X₀ X₁ D ≤ (nX + 1) *

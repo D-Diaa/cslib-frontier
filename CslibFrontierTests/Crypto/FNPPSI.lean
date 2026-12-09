@@ -21,7 +21,6 @@ import Mathlib.Tactic.NormNum.Prime
   results apply. The response to `2` always decrypts to `2`, and the response to `3` decrypts into
   `X` with probability exactly `2 / 35`. Every run outputs a superset of `X ∩ Y = {2}`, and the
   output differs from `{2}` with probability at most `2 / 35 < 1`.
-* The fixed-modulus client-privacy bound applies to a concrete distinguisher at `N = 35`.
 -/
 
 set_option linter.privateModule false
@@ -117,16 +116,3 @@ example :
         ({1, 2} : Finset (ZMod 35))).card = 1 := by decide
     rw [hS, card_35]
     norm_num
-
-/-- A distinguisher of client messages at `N = 35`: is the first ciphertext `1`? -/
-private def firstIsOne (c : Fin 3 → (ZMod (35 ^ 2))ˣ) : ProbComp Bool :=
-  pure (decide (c 0 = 1))
-
-/-- The fixed-modulus client-privacy bound applies at `N = 35` to `firstIsOne`. -/
-example (X₀ X₁ : Finset (ZMod 35)) :
-    fnpClientAdvantage 2 X₀ X₁ firstIsOne ≤ (2 + 1) *
-      (dcrAdvantage 35 (paillierToDCR 35 (fnpHybridAdversary (fun i => (fnpRootPoly X₀).coeff i)
-          (fun i => (fnpRootPoly X₁).coeff i) firstIsOne) false) +
-        dcrAdvantage 35 (paillierToDCR 35 (fnpHybridAdversary (fun i => (fnpRootPoly X₀).coeff i)
-          (fun i => (fnpRootPoly X₁).coeff i) firstIsOne) true)) :=
-  fnpClientAdvantage_le_dcrAdvantage 2 X₀ X₁ firstIsOne
