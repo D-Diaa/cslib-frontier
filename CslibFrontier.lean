@@ -4109,6 +4109,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.Malicious.Concrete
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.SentinelIteration
 public import CslibFrontier.Computability.Circuit.Boolean.AffineDisperserCore.Reduction
 public import CslibFrontier.Probability.StatisticalDistance.TotalVariation
+public import CslibFrontier.Computability.PCP.WrappedDeBruijnSwitchSchedule
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.NavigationSynthesis
 public import CslibFrontier.Foundations.Combinatorics.Multidigraph.Basic
 public import CslibFrontier.Computability.Circuit.ScalarTropical.Basic
