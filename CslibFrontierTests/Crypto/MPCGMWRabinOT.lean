@@ -4,7 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Abdulrahman Diaa
 -/
 
--- local-only (tests)
+module
+-- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Protocols.MPC.GMW.RabinOT
 
@@ -16,18 +17,20 @@ External-module non-vacuity, concrete `< 1` regime, and exact Rabin-OT round-cou
 randomized 2-party coin-AND circuit (no `import all`).
 -/
 
+set_option linter.privateModule false
+
 namespace CslibFrontierTests.Crypto.MPCGMWRabinOT
 
 open Cslib Cslib.Crypto Cslib.Crypto.Protocols.MPC Cslib.Probability Cslib.Circuits
 
 /-- Concrete 2-party Boolean AND circuit (`m = 2, n = 1, out = 1`). -/
-private def twoPartyAndCircuit : Circuit Boolean.signature (2 * 1) (2 * 1) where
+def twoPartyAndCircuit : Circuit Boolean.signature (2 * 1) (2 * 1) where
   size := 1
   program := Program.empty.gate ⟨Boolean.Op.and, fun j => Wire.input j⟩
   outputs := fun _ => Wire.gate 0
 
 /-- Concrete randomized 2-party circuit (`m = 2, coins = 1, n = 1, out = 1`): `x 0 0 && r`. -/
-private def twoPartyMaskCircuit : Circuit Boolean.signature (2 * 1 + 1) (2 * 1) where
+def twoPartyMaskCircuit : Circuit Boolean.signature (2 * 1 + 1) (2 * 1) where
   size := 1
   program := Program.empty.gate
     ⟨Boolean.Op.and,

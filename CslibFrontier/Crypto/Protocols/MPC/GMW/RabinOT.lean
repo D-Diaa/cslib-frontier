@@ -9,12 +9,12 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Negligible
-public import CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.GMW.OTBridge
 public import CslibFrontier.Crypto.Protocols.MPC.RabinOT.ToOT
 
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Negligible.Dyadic
+import CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete
 import CslibFrontier.Tactic.Negligible
 
 /-!
@@ -49,9 +49,6 @@ computationally unbounded distinguisher is at most
 
 * `Cslib.Crypto.Protocols.MPC.oracleRounds_gmwRabinOTSchedule`: exact Rabin-OT call count
   `3 * k * (gmwOT12Schedule m n out C).oracleRounds`.
-* `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_gmwOT12_compose_le`,
-  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_gmwOT12Randomized_compose_le`: composing GMW
-  with any statistically private 1-out-of-2 bit OT protocol.
 * `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_gmwRabinOT_le`,
   `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_gmwRabinOTRandomized_le`: concrete statistical
   semi-honest security bounds for GMW over Crépeau's Rabin-OT construction for every `k : ℕ`.
@@ -61,10 +58,11 @@ computationally unbounded distinguisher is at most
 
 ## Scope and modeling boundaries
 
-The security bounds are information-theoretic (unbounded `ProbComp` distinguishers and
-unrestricted `ProbComp` simulators, with no `IsPPTOn` efficiency claim). For deterministic circuits
-the security holds against all static coalitions `I`; for randomized circuits it holds against all
-proper static coalitions `I ≠ Finset.univ`, inheriting the coalition quantifier from
+The security bounds are information-theoretic: they quantify over all computationally unbounded
+`ProbComp` distinguishers and construct an unrestricted `ProbComp` simulator with no `IsPPTOn`
+efficiency claim (tracked under #1212). For deterministic circuits the security holds against all
+static coalitions `I`; for randomized circuits it holds against all proper static coalitions
+`I ≠ Finset.univ`, inheriting the coalition quantifier from
 `perfectSemiHonestPrivateProper_gmwOT12Randomized`.
 
 ## References
@@ -89,7 +87,7 @@ open scoped NNReal
 advantage against ideal bit OT is at most `ε` for every sub-coalition, input pair, and
 distinguisher yields semi-honest advantage at most `(gmwOT12Schedule m n out C).oracleRounds * ε`
 against every static coalition `I`. -/
-theorem semiHonestAdvantage_gmwOT12_compose_le (m n out : ℕ) [NeZero m]
+private theorem semiHonestAdvantage_gmwOT12_compose_le (m n out : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n) (m * out)) {spec₂ : MultiOracleSpec}
     {sc₂ : Schedule 2 spec₂} {Coins₂ : Fin 2 → Type} (W₂ : MultiOracleWorld spec₂)
     (Sub : Protocol 2 spec₂ sc₂ ((otSpec Bool).Query ()) Coins₂ ((otSpec Bool).Answer ()))
@@ -113,7 +111,7 @@ theorem semiHonestAdvantage_gmwOT12_compose_le (m n out : ℕ) [NeZero m]
 /-- **Randomized GMW over any statistically private 1-out-of-2 bit OT.** As
 `semiHonestAdvantage_gmwOT12_compose_le` for randomized Boolean circuits and every proper static
 coalition `I ≠ Finset.univ`. -/
-theorem semiHonestAdvantage_gmwOT12Randomized_compose_le (m coins n out : ℕ) [NeZero m]
+private theorem semiHonestAdvantage_gmwOT12Randomized_compose_le (m coins n out : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n + coins) (m * out)) {spec₂ : MultiOracleSpec}
     {sc₂ : Schedule 2 spec₂} {Coins₂ : Fin 2 → Type} (W₂ : MultiOracleWorld spec₂)
     (Sub : Protocol 2 spec₂ sc₂ ((otSpec Bool).Query ()) Coins₂ ((otSpec Bool).Answer ()))
@@ -212,7 +210,10 @@ private theorem negligible_toNNReal_mul_exp_neg_div (c : ℝ) {a : ℝ} (ha : 0 
 /-- **Rabin-OT completeness for semi-honest MPC (deterministic circuits, concrete bound).** For
 every `k : ℕ`, Boolean circuit `C`, static coalition `I`, input tuple `x`, and computationally
 unbounded distinguisher `D`, the semi-honest advantage against `gmwRabinOTProtocol m n out k C` in
-`rabinOTWorld` is at most `(gmwOT12Schedule m n out C).oracleRounds * (2 * Real.exp (-k / 6))`. -/
+`rabinOTWorld` is at most `(gmwOT12Schedule m n out C).oracleRounds * (2 * Real.exp (-k / 6))`.
+The simulator `gmwRabinOTSim` is an unrestricted `ProbComp` simulator (no `IsPPTOn` efficiency
+claim; tracked under #1212). At `k = 0` with `oracleRounds > 0` the bound is `≥ 2` and holds
+trivially (matching `semiHonestAdvantage_crepeauOT_le`). -/
 theorem semiHonestAdvantage_gmwRabinOT_le (m n out k : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n) (m * out)) (I : Finset (Fin m))
     (x : (i : Fin m) → BitString n)
@@ -231,7 +232,9 @@ theorem semiHonestAdvantage_gmwRabinOT_le (m n out k : ℕ) [NeZero m]
 
 /-- **Rabin-OT completeness for semi-honest MPC (randomized circuits, concrete bound).** As
 `semiHonestAdvantage_gmwRabinOT_le` for randomized Boolean circuits and every proper static
-coalition `I ≠ Finset.univ`. -/
+coalition `I ≠ Finset.univ`. The simulator `gmwRabinOTRandomizedSim` is an unrestricted `ProbComp`
+simulator (no `IsPPTOn` efficiency claim; tracked under #1212); at `k = 0` with `oracleRounds > 0`
+the bound is `≥ 2` and holds trivially. -/
 theorem semiHonestAdvantage_gmwRabinOTRandomized_le (m coins n out k : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n + coins) (m * out)) (I : Finset (Fin m))
     (hI : I ≠ Finset.univ) (x : (i : Fin m) → BitString n)
@@ -255,7 +258,8 @@ theorem semiHonestAdvantage_gmwRabinOTRandomized_le (m coins n out k : ℕ) [NeZ
 
 /-- **Negligible security of deterministic GMW over Crépeau's Rabin-OT protocol.** For a fixed
 circuit `C` and coalition `I`, and arbitrary input tuples `x k` and unbounded distinguishers `D k`,
-the semi-honest advantage against `gmwRabinOTProtocol m n out k C` is negligible in `k`. -/
+the semi-honest advantage against `gmwRabinOTProtocol m n out k C` is negligible in `k` (with
+unrestricted `ProbComp` simulator `gmwRabinOTSim`; no `IsPPTOn` efficiency claim, #1212). -/
 theorem negligible_semiHonestAdvantage_gmwRabinOT (m n out : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n) (m * out)) (I : Finset (Fin m))
     (x : ℕ → (i : Fin m) → BitString n)
@@ -264,19 +268,16 @@ theorem negligible_semiHonestAdvantage_gmwRabinOT (m n out : ℕ) [NeZero m]
       (gmwRabinOTSchedule m n out k C) i) × ((i : Fin m) → BitString out) → ProbComp Bool) :
     Negligible fun k => semiHonestAdvantage (gmwRabinOTProtocol m n out k C) rabinOTWorld
       (Functionality.ofDeterministic (circuitFunctionality m n out C)) I
-      (gmwRabinOTSim m n out k C I) (x k) (D k) := by
-  refine negligible_of_eventually_coe_le
-    (B := fun k : ℕ => ((gmwOT12Schedule m n out C).oracleRounds : ℝ) * 2 *
-      Real.exp (-(k : ℝ) / 6))
-    (negligible_toNNReal_mul_exp_neg_div _ (by norm_num))
-    (Filter.Eventually.of_forall fun k => ?_)
-  rw [mul_assoc]
-  exact semiHonestAdvantage_gmwRabinOT_le m n out k C I (x k) (D k)
+      (gmwRabinOTSim m n out k C I) (x k) (D k) :=
+  negligible_of_coe_le (negligible_toNNReal_mul_exp_neg_div _ (a := 6) (by norm_num)) fun k => by
+    rw [mul_assoc]
+    exact semiHonestAdvantage_gmwRabinOT_le m n out k C I (x k) (D k)
 
 /-- **Negligible security of randomized GMW over Crépeau's Rabin-OT protocol.** For a fixed
 randomized circuit `C` and proper static coalition `I ≠ Finset.univ`, and arbitrary input tuples
 `x k` and unbounded distinguishers `D k`, the semi-honest advantage against
-`gmwRabinOTRandomizedProtocol m coins n out k C` is negligible in `k`. -/
+`gmwRabinOTRandomizedProtocol m coins n out k C` is negligible in `k` (with unrestricted `ProbComp`
+simulator `gmwRabinOTRandomizedSim`; no `IsPPTOn` efficiency claim, #1212). -/
 theorem negligible_semiHonestAdvantage_gmwRabinOTRandomized (m coins n out : ℕ) [NeZero m]
     (C : Circuit Boolean.signature (m * n + coins) (m * out)) (I : Finset (Fin m))
     (hI : I ≠ Finset.univ) (x : ℕ → (i : Fin m) → BitString n)
@@ -287,14 +288,9 @@ theorem negligible_semiHonestAdvantage_gmwRabinOTRandomized (m coins n out : ℕ
       ((i : Fin m) → BitString out) → ProbComp Bool) :
     Negligible fun k => semiHonestAdvantage (gmwRabinOTRandomizedProtocol m coins n out k C)
       rabinOTWorld (randomizedCircuitFunctionality m coins n out C) I
-      (gmwRabinOTRandomizedSim m coins n out k C I) (x k) (D k) := by
-  refine negligible_of_eventually_coe_le
-    (B := fun k : ℕ => ((gmwOT12Schedule m (n + coins) out
-      (C.comp (xorPreludeCircuit m n coins))).oracleRounds : ℝ) * 2 *
-      Real.exp (-(k : ℝ) / 6))
-    (negligible_toNNReal_mul_exp_neg_div _ (by norm_num))
-    (Filter.Eventually.of_forall fun k => ?_)
-  rw [mul_assoc]
-  exact semiHonestAdvantage_gmwRabinOTRandomized_le m coins n out k C I hI (x k) (D k)
+      (gmwRabinOTRandomizedSim m coins n out k C I) (x k) (D k) :=
+  negligible_of_coe_le (negligible_toNNReal_mul_exp_neg_div _ (a := 6) (by norm_num)) fun k => by
+    rw [mul_assoc]
+    exact semiHonestAdvantage_gmwRabinOTRandomized_le m coins n out k C I hI (x k) (D k)
 
 end Cslib.Crypto.Protocols.MPC
