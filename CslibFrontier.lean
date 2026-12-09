@@ -2807,6 +2807,7 @@ public import CslibFrontier.Algorithms.Lean.Sort.Bitonic.ZeroOne
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.FrozenReference
 public import CslibFrontier.Computability.Probabilistic.BoundedUniform
 public import CslibFrontier.Foundations.Combinatorics.PartitionCount.Basic
+public import CslibFrontier.Probability.PMF.RealExpect
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.StrongProduct
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.RadixRounds
 public import CslibFrontier.Crypto.Computational.SakaiKasaharaIBE
@@ -12358,6 +12359,7 @@ public import CslibFrontier.Languages.Probabilistic.Simulation
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.Partition.OuterEmit
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.Cascade.ChildTables
 public import CslibFrontier.Computability.Communication.PaturiSimon
+public import CslibFrontier.Foundations.GroupTheory.Perm.Counting
 public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.DepthParameters
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Progress
 public import CslibFrontier.Algorithms.WordRAM.Hungarian.Extend
@@ -12433,6 +12435,7 @@ public import CslibFrontier.Computability.Complexity.Classes.TFSigma2P
 public import CslibFrontier.Computability.PolyTime.CSP.Edge.Augmenting
 public import CslibFrontier.Logics.FirstOrder.Interpretation.Rank
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Evaluate
+public import CslibFrontier.Computability.WordRAM.Realization.ForRange
 public import CslibFrontier.Foundations.Data.Fintype.UpdateInduction
 public import CslibFrontier.Computability.Complexity.Classes.TFNP.Uncheckable
 public import CslibFrontier.Logics.Propositional.OrderingPrinciple
