@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Crypto.Protocols.PIR.Computational.Paillier
 import CslibFrontier.Crypto.Protocols.PIR.Computational.PaillierFamily
+import CslibFrontier.Crypto.Protocols.PIR.SingleServer
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -55,10 +56,13 @@ example :
   refine ⟨by decide, isCorrect_paillierBitMatrixCPIR _ 13 13, ?_, ?_, by decide, ?_⟩
   · exact isCorrect_paillierBlockMatrixCPIR fun _ e he => by rw [hsup e he]; decide
   · have hcomm := hasCommBound_paillierBlockMatrixCPIR (gen := fun _ => pure paillierModulus35)
-      (K := fun _ => 3) 13 13 5 fun _ e he => by rw [hsup e he]; exact ⟨by decide, by decide⟩
+      (K := fun _ => 3) 13 13 5 fun _ e he => by rw [hsup e he]; decide
     exact hcomm.mono fun _ => by decide
-  · exact paillierBlockComm_lt_itpir_communication
-      (Protocols.PIR.isCorrect_download _) (Protocols.PIR.isPrivate_download _) (by decide)
+  · have hcard : Fintype.card (Fin 13 × Fin 13 × Fin 5) = 13 * 13 * 5 := by
+      simp [Fintype.card_prod, Fintype.card_fin]
+    exact (paillierBlockComm_lt_dbBits (by decide)).trans_le
+      (hcard ▸ (Protocols.PIR.download (Fin 13 × Fin 13 × Fin 5)).card_le_communication
+        (Protocols.PIR.isCorrect_download _) (Protocols.PIR.isPrivate_download _))
 
 /-- Growing-family witness (`N = 35`, `s n = n + 1`, `5`-bit blocks): simultaneous perfect
 correctness, explicit communication bound, and full `IsEfficient` certificate. -/
@@ -78,5 +82,5 @@ example :
     realize_ppt
   refine ⟨isCorrect_paillierBlockFamily fun n d hd => by rw [hsupp n d hd]; decide,
     hasCommBound_paillierBlockFamily (K := fun _ => 3) _ _ fun n d hd => by
-      rw [hsupp n d hd]; exact ⟨by decide, by decide⟩,
+      rw [hsupp n d hd]; decide,
     isEfficient_paillierBlockFamily hgen hs (.const 5)⟩

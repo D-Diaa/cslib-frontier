@@ -9,15 +9,13 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.Encryption.Bitwise
 public import CslibFrontier.Crypto.Computational.Paillier
-public import CslibFrontier.Crypto.Computational.Paillier.Security
-public import CslibFrontier.Crypto.Protocols.PIR.Block
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
-public import CslibFrontier.Crypto.Protocols.PIR.Interactive
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
+import CslibFrontier.Crypto.Computational.Paillier.Security
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Traverse
@@ -25,7 +23,6 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Data.Fintype.Prod
 import Mathlib.Data.Nat.Size
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -48,16 +45,12 @@ interactive IT-PIR scheme) whenever `20 * K + 3 < s * B`.
 * `Cslib.Crypto.Protocols.PIR.Computational.paillierEncryptBit`,
   `Cslib.Crypto.Protocols.PIR.Computational.paillierEncryptWord`: single-bit and bitwise multi-bit
   Paillier encryption wrappers.
-* `Cslib.Crypto.Protocols.PIR.Computational.paillierScaleNat`,
-  `Cslib.Crypto.Protocols.PIR.Computational.paillierAddNat`,
-  `Cslib.Crypto.Protocols.PIR.Computational.paillierInnerProdNat`,
-  `Cslib.Crypto.Protocols.PIR.Computational.natDot`: homomorphic scalar multiplication, ciphertext
-  addition, and inner product modulo `N ^ 2`.
+* `Cslib.Crypto.Protocols.PIR.Computational.paillierInnerProdNat`,
+  `Cslib.Crypto.Protocols.PIR.Computational.natDot`: homomorphic inner product modulo `N ^ 2` and
+  natural-number dot product.
 * `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockMatrixCPIR`: 2D `r × c` matrix
   single-server cPIR over `B`-bit blocks `Fin (2 ^ B)`.
-* `Cslib.Crypto.Protocols.PIR.Computational.boolToBlock`,
-  `Cslib.Crypto.Protocols.PIR.Computational.blockToBool`,
-  `Cslib.Crypto.Protocols.PIR.Computational.paillierBitMatrixCPIR`: 2D `r × c` single-bit matrix
+* `Cslib.Crypto.Protocols.PIR.Computational.paillierBitMatrixCPIR`: 2D `r × c` single-bit matrix
   cPIR obtained from `paillierBlockMatrixCPIR` (`B = 1`) via `SingleServerCPIR.comap`.
 
 ## Main results
@@ -76,12 +69,8 @@ interactive IT-PIR scheme) whenever `20 * K + 3 < s * B`.
   chosen-index computational privacy under `DCR` (implying `IsCompPrivate` via `.isCompPrivate`).
 * `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_paillierBlockMatrixCPIR`,
   `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_paillierBitMatrixCPIR`,
-  `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockComm_lt_dbBits`,
-  `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockComm_lt_itpir_communication`,
-  `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockComm_lt_block_itpir_communication`,
-  `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockComm_lt_interactive_block_itpir_depth`:
-  explicit full framed wire-length bounds, strict sublinearity against `s * s * B`, and strict
-  separation against every one-round and interactive single-server IT-PIR scheme.
+  `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockComm_lt_dbBits`:
+  explicit full framed wire-length bounds and strict sublinearity against `s * s * B`.
 
 ## Scope and modeling boundaries
 
@@ -182,9 +171,10 @@ theorem indcpa_paillierBit {gen : ℕ → ProbComp BalancedModulus.Desc}
   simpa only [← eval_game_bitToNatAdversary] using hred
 
 private theorem modulus_lt_two_pow {d : BalancedModulus.Desc} {K : ℕ}
-    (hp : d.p.size ≤ K) (hq : d.q.size ≤ K) : d.modulus < 2 ^ (2 * K) := by
+    (hp : d.p.size ≤ K) : d.modulus < 2 ^ (2 * K) := by
   have hp_lt : d.p < 2 ^ K := (Nat.lt_size_self d.p).trans_le (Nat.pow_le_pow_right (by omega) hp)
-  have hq_lt : d.q < 2 ^ K := (Nat.lt_size_self d.q).trans_le (Nat.pow_le_pow_right (by omega) hq)
+  have hq_lt : d.q < 2 ^ K :=
+    (Nat.lt_size_self d.q).trans_le (Nat.pow_le_pow_right (by omega) (d.property.size_eq ▸ hp))
   calc d.modulus = d.p * d.q := rfl
     _ < 2 ^ K * 2 ^ K := Nat.mul_lt_mul'' hp_lt hq_lt
     _ = 2 ^ (2 * K) := by rw [← pow_add, two_mul]
@@ -195,8 +185,7 @@ polynomially bounded function `sizeBound n`. -/
 theorem wordINDCPA_paillierBit {gen : ℕ → ProbComp BalancedModulus.Desc}
     {sizeBound : ℕ → ℕ} (hbound : Cslib.PolynomiallyBounded sizeBound)
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
-      d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ sizeBound n)
     (hDCR : DCR fun n => ProbComp.eval (gen n)) :
     Encryption.WordINDCPA (Paillier.keyGen gen) paillierEncryptWord := by
   have hpkBound : Cslib.PolynomiallyBounded (fun n => 2 * sizeBound n) :=
@@ -205,7 +194,7 @@ theorem wordINDCPA_paillierBit {gen : ℕ → ProbComp BalancedModulus.Desc}
       keys.1.length ≤ 2 * sizeBound n := by
     intro n keys hkeys
     supp_cases hkeys [Paillier.keyGen] with ⟨d, hd, rfl⟩
-    exact length_encNat_le_of_lt_two_pow (modulus_lt_two_pow (hupper n d hd).1 (hupper n d hd).2)
+    exact length_encNat_le_of_lt_two_pow (modulus_lt_two_pow (hupper n d hd))
   exact Encryption.INDCPA.wordINDCPA_bitwiseEncrypt_of_publicKey_length_le
     hpkBound hpkLen isPPTOn_paillierEncryptBit (indcpa_paillierBit hsize hDCR)
 
@@ -217,23 +206,12 @@ theorem wordINDCPA_paillierBit {gen : ℕ → ProbComp BalancedModulus.Desc}
   | _, [] => 0
   | v :: vals, e :: es => v * e + natDot vals es
 
-/-- Homomorphic scalar multiplication of a Paillier ciphertext `c` by a plaintext scalar `v`
-modulo `N ^ 2`: computes `c ^ v mod N ^ 2`. -/
-@[expose] def paillierScaleNat (N c v : ℕ) : ℕ :=
-  powMod (N ^ 2) c v
-
-/-- Homomorphic addition of two Paillier ciphertexts `c₁` and `c₂` modulo `N ^ 2`: computes
-`c₁ * c₂ mod N ^ 2`. -/
-@[expose] def paillierAddNat (N c₁ c₂ : ℕ) : ℕ :=
-  c₁ * c₂ % N ^ 2
-
 /-- Homomorphic inner product of plaintext coefficients `vals` against Paillier ciphertexts `cts`
 modulo `N ^ 2`: computes `∏ j, cts[j] ^ vals[j] mod N ^ 2`. -/
 @[expose] def paillierInnerProdNat (N : ℕ) : List ℕ → List ℕ → ℕ
   | [], _ => 1 % N ^ 2
   | _, [] => 1 % N ^ 2
-  | v :: vals, c :: cts =>
-    paillierAddNat N (paillierScaleNat N c v) (paillierInnerProdNat N vals cts)
+  | v :: vals, c :: cts => powMod (N ^ 2) c v * paillierInnerProdNat N vals cts % N ^ 2
 
 /-- Every `paillierInnerProdNat N vals cts` lies strictly below `N ^ 2` when `N ≠ 0`. -/
 theorem paillierInnerProdNat_lt {N : ℕ} (hN : N ≠ 0) (vals cts : List ℕ) :
@@ -280,8 +258,8 @@ theorem natCast_paillierInnerProdNat {N : ℕ} (hN : N ≠ 0)
           obtain ⟨r, hr, h⟩ := hcts (j + 1) (by simpa using hj)
           exact ⟨r, hr, h⟩
         refine ⟨r₀ ^ v * rT, (hr₀.pow_left v).mul_left hrT, ?_⟩
-        simp only [paillierInnerProdNat, natDot, paillierAddNat, paillierScaleNat,
-          powMod_of_ne_zero (pow_ne_zero 2 hN), ZMod.natCast_mod, Nat.cast_mul, Nat.cast_pow]
+        simp only [paillierInnerProdNat, natDot, powMod_of_ne_zero (pow_ne_zero 2 hN),
+          ZMod.natCast_mod, Nat.cast_mul, Nat.cast_pow]
         rw [hc₀, hcT]
         rw [pow_add, mul_pow, mul_pow, ← pow_mul, ← pow_mul, ← pow_mul,
           mul_comm e v, mul_comm N v]
@@ -377,22 +355,13 @@ row inner products modulo `N ^ 2`; the client decrypts row `i*`. -/
     let v := ofBits (Paillier.decrypt sk ((frames ans).getD idx.1.val []))
     if hv : v < 2 ^ B then ⟨v, hv⟩ else ⟨0, Nat.two_pow_pos B⟩
 
-/-- Encode a database bit as a `1`-bit block (`true ↦ 1`, `false ↦ 0`). -/
-@[expose] def boolToBlock (b : Bool) : Fin (2 ^ 1) := if b then 1 else 0
-
-/-- Decode a `1`-bit block as a database bit (`1 ↦ true`, `0 ↦ false`). -/
-@[expose] def blockToBool (v : Fin (2 ^ 1)) : Bool := decide (v.val = 1)
-
-/-- Decoding the `1`-bit block encoding of a bit recovers the bit. -/
-@[simp] theorem blockToBool_boolToBlock (b : Bool) : blockToBool (boolToBlock b) = b := by
-  cases b <;> rfl
-
 /-- Paillier 2D bit-matrix single-server cPIR: specialization of `paillierBlockMatrixCPIR` to
 single-bit database entries `Bool` on an `r × c` matrix via `SingleServerCPIR.comap`. -/
 @[expose] noncomputable def paillierBitMatrixCPIR
     (gen : ℕ → ProbComp BalancedModulus.Desc) (r c : ℕ) :
     SingleServerCPIR (Fin r × Fin c) Bool :=
-  (paillierBlockMatrixCPIR gen r c 1).comap id (fun x a => boolToBlock (x a)) blockToBool
+  (paillierBlockMatrixCPIR gen r c 1).comap id
+    (fun x a => if x a then (1 : Fin (2 ^ 1)) else 0) (fun v => decide (v.val = 1))
 
 private theorem exists_of_mem_support_paillierEncryptWord {n : ℕ} {d : BalancedModulus.Desc}
     {bits ct : List Bool}
@@ -409,12 +378,6 @@ private theorem exists_of_mem_support_paillierEncryptWord {n : ℕ} {d : Balance
   refine ⟨ctWords, hlen, rfl, fun j hj => ?_⟩
   exact Paillier.exists_of_mem_support_encrypt ((List.forall₂_iff_get.mp hmap).2 j hj
     (hlen.symm ▸ hj))
-
-private theorem decrypt_paillier_secretKey (d : BalancedModulus.Desc) (y : ℕ) :
-    Paillier.decrypt (encProd encNat encNat (d.modulus, d.totient)) (encNat y) =
-      encNat (Paillier.decryptNat d.modulus d.modulus.totient y) := by
-  simp only [Paillier.decrypt, undelimit_encProd, dropDelimited_encProd, ofBits_encNat,
-    d.totient_eq]
 
 /-- Perfect correctness of `paillierBlockMatrixCPIR`: whenever every modulus generated by `gen`
 satisfies `2 ^ B ≤ d.modulus`, every `B`-bit block query is recovered with probability `1`. -/
@@ -453,16 +416,16 @@ theorem isCorrect_paillierBlockMatrixCPIR {gen : ℕ → ProbComp BalancedModulu
     simp [List.getD, i.isLt, rowVals]
   have hmapBits : ∀ xs : List (List Bool), xs.map encBits = xs := by
     intro xs; induction xs <;> simp [*]
-  simp only [paillierBlockMatrixCPIR, undelimit_encProd_encBits, dropDelimited_encProd_encBits,
-    ofBits_encNat, frames_encList, hmapBits, hgetD, decrypt_paillier_secretKey, hdec,
+  simp only [paillierBlockMatrixCPIR, undelimit_encProd, dropDelimited_encProd, encBits_apply,
+    ofBits_encNat, frames_encList, hmapBits, hgetD, Paillier.decrypt, d.totient_eq, hdec,
     (x (i, jStar)).isLt, ↓reduceDIte, Fin.eta]
 
 /-- Perfect correctness of `paillierBitMatrixCPIR`: unconditional for every balanced-modulus
 generator `gen`, because `2 ^ 1 ≤ d.modulus` holds automatically from `1 < d.modulus`. -/
 theorem isCorrect_paillierBitMatrixCPIR (gen : ℕ → ProbComp BalancedModulus.Desc) (r c : ℕ) :
     (paillierBitMatrixCPIR gen r c).IsCorrect :=
-  (isCorrect_paillierBlockMatrixCPIR fun _ d _ => d.one_lt_modulus).comap fun _ _ =>
-    blockToBool_boolToBlock _
+  (isCorrect_paillierBlockMatrixCPIR fun _ d _ => d.one_lt_modulus).comap fun x a => by
+    cases h : x a <;> simp [h]
 
 /-- The server query of `paillierBlockMatrixCPIR` is `pkCiphertextQuery` on `oneHotBits c idx.2`. -/
 theorem eval_serverQuery_paillierBlockMatrixCPIR
@@ -478,8 +441,7 @@ theorem eval_serverQuery_paillierBlockMatrixCPIR
 theorem isChosenIndexPrivate_paillierBlockMatrixCPIR {gen : ℕ → ProbComp BalancedModulus.Desc}
     {sizeBound : ℕ → ℕ} (r c B : ℕ) (hbound : Cslib.PolynomiallyBounded sizeBound)
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
-      d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ sizeBound n)
     (hDCR : DCR fun n => ProbComp.eval (gen n))
     (encIdx : (Fin r × Fin c) ↪ List Bool) :
     (paillierBlockMatrixCPIR gen r c B).IsChosenIndexPrivate encIdx :=
@@ -492,8 +454,7 @@ theorem isChosenIndexPrivate_paillierBlockMatrixCPIR {gen : ℕ → ProbComp Bal
 theorem isChosenIndexPrivate_paillierBitMatrixCPIR {gen : ℕ → ProbComp BalancedModulus.Desc}
     {sizeBound : ℕ → ℕ} (r c : ℕ) (hbound : Cslib.PolynomiallyBounded sizeBound)
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
-      d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ sizeBound n)
     (hDCR : DCR fun n => ProbComp.eval (gen n))
     (encIdx : (Fin r × Fin c) ↪ List Bool) :
     (paillierBitMatrixCPIR gen r c).IsChosenIndexPrivate encIdx :=
@@ -503,9 +464,9 @@ theorem isChosenIndexPrivate_paillierBitMatrixCPIR {gen : ℕ → ProbComp Balan
 /-! #### Explicit Wire-Length Communication Bounds and Block-cPIR Sublinearity -/
 
 private theorem length_encNat_lt_sq_le {d : BalancedModulus.Desc} {K y : ℕ}
-    (hp : d.p.size ≤ K) (hq : d.q.size ≤ K) (hy : y < d.modulus ^ 2) :
+    (hp : d.p.size ≤ K) (hy : y < d.modulus ^ 2) :
     (encNat y).length ≤ 4 * K := by
-  have hN := modulus_lt_two_pow hp hq
+  have hN := modulus_lt_two_pow hp
   have hsq : d.modulus ^ 2 < 2 ^ (4 * K) := by
     calc d.modulus ^ 2 = d.modulus * d.modulus := sq d.modulus
       _ < 2 ^ (2 * K) * 2 ^ (2 * K) := Nat.mul_lt_mul'' hN hN
@@ -513,8 +474,7 @@ private theorem length_encNat_lt_sq_le {d : BalancedModulus.Desc} {K y : ℕ}
   exact length_encNat_le_of_lt_two_pow (hy.trans hsq)
 
 private theorem length_paillierCiphertext_query_le {n c K : ℕ} {d : BalancedModulus.Desc}
-    {jStar : Fin c} {ct : List Bool}
-    (hp : d.p.size ≤ K) (hq : d.q.size ≤ K)
+    {jStar : Fin c} {ct : List Bool} (hp : d.p.size ≤ K)
     (hct : ct ∈ (ProbComp.eval (paillierEncryptWord n (encNat d.modulus)
       (oneHotBits c jStar))).support) :
     (encProd encBits encBits (encNat d.modulus, ct)).length ≤
@@ -523,13 +483,13 @@ private theorem length_paillierCiphertext_query_le {n c K : ℕ} {d : BalancedMo
   have hlen_c : ctWords.length = c := by simpa using hlen
   have hpos : 0 < d.modulus ^ 2 := Nat.pow_pos (by have := d.one_lt_modulus; omega)
   have hpk : (encNat d.modulus).length ≤ 2 * K :=
-    length_encNat_le_of_lt_two_pow (modulus_lt_two_pow hp hq)
+    length_encNat_le_of_lt_two_pow (modulus_lt_two_pow hp)
   have hws : ∀ w ∈ ctWords, (encBits w).length ≤ 4 * K := by
     intro w hw
     obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hw
     obtain ⟨_, _, hctj⟩ := hword j (by simp [hlen_c ▸ hj])
     rw [hctj, encBits_apply]
-    exact length_encNat_lt_sq_le hp hq (Nat.mod_lt _ hpos)
+    exact length_encNat_lt_sq_le hp (Nat.mod_lt _ hpos)
   have hct_len : (encList encBits ctWords).length ≤ c * (8 * K + 1) := by
     have h1 := length_encList_le_mul encBits hlen_c.le hws
     rwa [show 2 * (4 * K) + 1 = 8 * K + 1 by ring] at h1
@@ -540,7 +500,7 @@ prime has bit-length at most `K n`, total query-plus-answer wire length is at mo
 `(4 * K n + 1) + (r + c) * (8 * K n + 1)`. -/
 theorem hasCommBound_paillierBlockMatrixCPIR {gen : ℕ → ProbComp BalancedModulus.Desc}
     {K : ℕ → ℕ} (r c B : ℕ)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ K n ∧ d.q.size ≤ K n) :
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ K n) :
     (paillierBlockMatrixCPIR gen r c B).HasCommBound
       (fun n => (4 * K n + 1) + (r + c) * (8 * K n + 1)) := by
   intro n x idx sk q hsupp
@@ -548,10 +508,9 @@ theorem hasCommBound_paillierBlockMatrixCPIR {gen : ℕ → ProbComp BalancedMod
   supp_cases hkeys [Paillier.keyGen] with ⟨d, hd, rfl⟩
   rcases hpair with ⟨rfl, rfl⟩
   dsimp only
-  have hp := (hupper n d hd).1
-  have hq := (hupper n d hd).2
+  have hp := hupper n d hd
   have hN : d.modulus ≠ 0 := by have := d.one_lt_modulus; omega
-  have hq_len := length_paillierCiphertext_query_le hp hq hct
+  have hq_len := length_paillierCiphertext_query_le hp hct
   have hans_ws :
       ∀ w ∈ (List.ofFn fun a : Fin r =>
           encNat (paillierInnerProdNat d.modulus
@@ -561,7 +520,7 @@ theorem hasCommBound_paillierBlockMatrixCPIR {gen : ℕ → ProbComp BalancedMod
     intro w hw
     rw [List.mem_ofFn] at hw
     obtain ⟨a, rfl⟩ := hw
-    exact length_encNat_lt_sq_le hp hq (paillierInnerProdNat_lt hN _ _)
+    exact length_encNat_lt_sq_le hp (paillierInnerProdNat_lt hN _ _)
   have hans_len :
       ((paillierBlockMatrixCPIR gen r c B).answer n x
         (encProd encBits encBits (encNat d.modulus, ct))).length ≤ r * (8 * K n + 1) := by
@@ -575,7 +534,7 @@ theorem hasCommBound_paillierBlockMatrixCPIR {gen : ℕ → ProbComp BalancedMod
 /-- Worst-case wire-length communication bound for `paillierBitMatrixCPIR`. -/
 theorem hasCommBound_paillierBitMatrixCPIR {gen : ℕ → ProbComp BalancedModulus.Desc}
     {K : ℕ → ℕ} (r c : ℕ)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ K n ∧ d.q.size ≤ K n) :
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ K n) :
     (paillierBitMatrixCPIR gen r c).HasCommBound
       (fun n => (4 * K n + 1) + (r + c) * (8 * K n + 1)) :=
   (hasCommBound_paillierBlockMatrixCPIR r c 1 hupper).comap
@@ -593,37 +552,5 @@ theorem paillierBlockComm_lt_dbBits {s B K : ℕ} (h : 20 * K + 3 < s * B) :
     omega
   have h1 : 4 * K + 1 ≤ s * (4 * K + 1) := Nat.le_mul_of_pos_left _ hs
   nlinarith [Nat.mul_lt_mul_of_pos_left h hs]
-
-/-- Concrete framed wire-bound separation against one-round bit-level single-server IT-PIR on
-`Fin s × Fin s × Fin B`. -/
-theorem paillierBlockComm_lt_itpir_communication {s B K : ℕ} {S R Q A : Type}
-    [Fintype S] [Unique S] [Fintype Q] [Fintype A]
-    {P : Protocols.PIR.Scheme (Fin s × Fin s × Fin B) S R Q A}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate) (h : 20 * K + 3 < s * B) :
-    (4 * K + 1) + (s + s) * (8 * K + 1) < Protocols.PIR.communication S Q A := by
-  have hcard : Fintype.card (Fin s × Fin s × Fin B) = s * s * B := by
-    simp [Fintype.card_prod, Fintype.card_fin, mul_assoc]
-  exact (paillierBlockComm_lt_dbBits h).trans_le (hcard ▸ P.card_le_communication hcorr hpriv)
-
-/-- Concrete framed wire-bound separation against one-round block-level single-server IT-PIR on
-`Fin s × Fin s` with `B`-bit blocks. -/
-theorem paillierBlockComm_lt_block_itpir_communication {s B K : ℕ} {S R Q A : Type}
-    [Fintype S] [Unique S] [Fintype Q] [Fintype A]
-    {P : Protocols.PIR.Scheme (Fin s × Fin s) S R Q A (Fin B → Bool)}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate) (h : 20 * K + 3 < s * B) :
-    (4 * K + 1) + (s + s) * (8 * K + 1) < Protocols.PIR.communication S Q A := by
-  have hcard : Fintype.card (Fin s × Fin s) * Fintype.card (Fin B) = s * s * B := by
-    simp [Fintype.card_prod, Fintype.card_fin]
-  exact (paillierBlockComm_lt_dbBits h).trans_le (hcard ▸ P.card_mul_le_communication hcorr hpriv)
-
-/-- Concrete framed wire-bound separation against multi-round interactive block-level single-server
-IT-PIR on `Fin s × Fin s` with `B`-bit blocks. -/
-theorem paillierBlockComm_lt_interactive_block_itpir_depth {s B K : ℕ} {C D : Type}
-    {P : Protocols.PIR.InteractiveScheme (Fin s × Fin s) C D (Fin B → Bool)}
-    (hcorr : P.IsCorrect) (hpriv : P.IsPrivate) (h : 20 * K + 3 < s * B) :
-    (4 * K + 1) + (s + s) * (8 * K + 1) < P.protocol.depth := by
-  have hcard : Fintype.card (Fin s × Fin s) * Fintype.card (Fin B) = s * s * B := by
-    simp [Fintype.card_prod, Fintype.card_fin]
-  exact (paillierBlockComm_lt_dbBits h).trans_le (hcard ▸ P.card_mul_le_depth hcorr hpriv)
 
 end Cslib.Crypto.Protocols.PIR.Computational

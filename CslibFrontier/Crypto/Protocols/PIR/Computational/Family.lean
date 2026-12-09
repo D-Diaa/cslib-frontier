@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Si
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
 public import Mathlib.Logic.Equiv.Fin.Basic
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.PMFSwap
@@ -42,6 +41,10 @@ size `N(n)` as `n → ∞` while privacy holds against uniform strict-PPT advers
   chosen-index privacy over growing index types against uniform strict-PPT adversaries.
 * `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIRFamily.IsEfficient`: honest-party
   efficiency (strict-PPT query generation, polynomial-time answer and reconstruction).
+* `Cslib.Crypto.Protocols.PIR.Computational.encFinNat`: binary encoding of `Fin N` via `encNat`.
+* `Cslib.Crypto.Protocols.PIR.Computational.flatToMatrixIdx`,
+  `Cslib.Crypto.Protocols.PIR.Computational.flatToMatrixDb`: row-major flattening between
+  `Fin (s ^ 2)` and `Fin s × Fin s`.
 
 ## Main results
 
@@ -54,6 +57,11 @@ size `N(n)` as `n → ∞` while privacy holds against uniform strict-PPT advers
 * `SingleServerCPIRFamily.wordINDCPA_chosenIndexPrivate_family`: `Encryption.WordINDCPA` implies
   adaptive chosen-index privacy for every family whose server query matches `pkCiphertextQuery` on
   a polynomial-time encoder with equal lengths on valid encoded indices `encIdx n i`.
+* `Cslib.Crypto.Protocols.PIR.Computational.flatToMatrixDb_flatToMatrixIdx`,
+  `Cslib.Crypto.Protocols.PIR.Computational.val_flatToMatrixIdx_fst`,
+  `Cslib.Crypto.Protocols.PIR.Computational.val_flatToMatrixIdx_snd`,
+  `Cslib.Crypto.Protocols.PIR.Computational.ofFn_flatToMatrixDb_row`: lookup, coordinate, and
+  row-slice identities for row-major square-matrix views.
 
 ## Scope and modeling boundaries
 
@@ -379,34 +387,6 @@ end SingleServerCPIRFamily
   ⟨fun i => encNat i.val, fun _ _ h => Fin.ext (encNat.injective h)⟩
 
 @[simp] theorem encFinNat_apply (N : ℕ) (i : Fin N) : encFinNat N i = encNat i.val := rfl
-
-/-- One-hot Boolean list of length `len` with `true` at position `j`. -/
-@[expose] def oneHotNat (len j : ℕ) : List Bool :=
-  (List.range len).map fun t => decide (t = j)
-
-/-- Length of `oneHotNat len j` is `len`. -/
-@[simp] theorem length_oneHotNat (len j : ℕ) : (oneHotNat len j).length = len := by
-  simp [oneHotNat]
-
-/-- `oneHotBits len idx` equals `oneHotNat len idx.val`. -/
-theorem oneHotBits_eq_oneHotNat (len : ℕ) (idx : Fin len) :
-    oneHotBits len idx = oneHotNat len idx.val := by
-  apply List.ext_getElem (by simp)
-  intro j h₁ h₂
-  simp [oneHotNat]
-
-/-- `oneHotNat` is polynomial-time for unary `len` and binary `j`. -/
-@[fun_prop]
-theorem computableInPolyTime_oneHotNat {γ : Type} {encIn : γ ↪ List Bool} {len j : γ → ℕ}
-    (hlen : ComputableInPolyTime len encIn encUnary) (hj : ComputableInPolyTime j encIn encNat) :
-    ComputableInPolyTime (fun x => oneHotNat (len x) (j x)) encIn encBits := by
-  have hf : ComputableInPolyTime (fun q : ℕ × ℕ => decide (q.2 = q.1))
-      (encProd encNat encUnary) encBool := by
-    have _ : ComputableInPolyTime (fun q : ℕ × ℕ => q.2) (encProd encNat encUnary) encNat :=
-      ComputableInPolyTime.unary_to_binary.comp (by realize_ppt)
-    realize_ppt
-  exact (bits_encList_polyTime encBool).2.comp
-    (ComputableInPolyTime.mapWith hf hj (by realize_ppt))
 
 /-- Row-major reindexing of a flat index `Fin (s ^ 2)` into a 2D `s × s` matrix index. -/
 @[expose] def flatToMatrixIdx (s : ℕ) (i : Fin (s ^ 2)) : Fin s × Fin s :=

@@ -10,11 +10,13 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.DPi
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Family
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Paillier
-public import CslibFrontier.Foundations.Data.BitString.Binary
+public import CslibFrontier.Foundations.Data.BitString.Basic
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PowMod
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sigma
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.RealizePPT
@@ -32,14 +34,11 @@ row-major order.
 
 * `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockFamily`: the growing Paillier
   block-matrix family over flat indices `Fin (s n ^ 2)` and `B n`-bit blocks `Fin (B n) → Bool`.
-* `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockEncodeWord`: polynomial-time column
-  selector of a binary-encoded flat index.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.PIR.Computational.isCorrect_paillierBlockFamily`,
-  `Cslib.Crypto.Protocols.PIR.Computational.two_pow_max_one_le_modulus`: perfect correctness
-  whenever `2 ^ B n ≤ d.modulus`, discharged for `B n = max 1 n` from `n`-bit primes.
+* `Cslib.Crypto.Protocols.PIR.Computational.isCorrect_paillierBlockFamily`: perfect correctness
+  whenever `2 ^ B n ≤ d.modulus`.
 * `Cslib.Crypto.Protocols.PIR.Computational.isChosenIndexPrivate_paillierBlockFamily`: adaptive
   chosen-index computational privacy under `DCR` (implying `IsCompPrivate` via `.isCompPrivate`).
 * `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_paillierBlockFamily`,
@@ -50,6 +49,14 @@ row-major order.
 * `Cslib.Crypto.Protocols.PIR.Computational.paillierBlockFamily_secure_sublinear_efficient`: joint
   correctness, adaptive chosen-index privacy, sublinear wire bound, and honest-party efficiency for
   `B n = max 1 n`.
+
+## Scope and modeling boundaries
+
+* **Modulus generator**: `gen : ℕ → ProbComp BalancedModulus.Desc` is an abstract zero-error
+  balanced-modulus generator parameter (matching `Cslib.Crypto.Paillier.isPPTOn_keyGen` and
+  `Paillier.DCR.indcpaOn_paillier`), whereas `Paillier.genBalancedModulus` in
+  `CslibFrontier.Crypto.Computational.Paillier.ModulusGeneration` has a negligible failure tail
+  `nativeModulusErr`.
 
 ## References
 
@@ -99,36 +106,48 @@ theorem isCorrect_paillierBlockFamily {gen : ℕ → ProbComp BalancedModulus.De
     SingleServerCPIR.answer_comap, SingleServerCPIR.reconstruct_comap,
     paillierBlockMatrixCPIR, Paillier.keyGen] using h n x i
 
-/-- `n`-bit primes give a modulus of at least `2 ^ max 1 n` (including `n = 0, 1`). -/
-theorem two_pow_max_one_le_modulus {n : ℕ} {d : BalancedModulus.Desc}
-    (hsize : n ≤ d.p.size ∧ n ≤ d.q.size) : 2 ^ max 1 n ≤ d.modulus := by
+private theorem two_pow_max_one_le_modulus {n : ℕ} {d : BalancedModulus.Desc}
+    (hp : n ≤ d.p.size) : 2 ^ max 1 n ≤ d.modulus := by
   rcases Nat.lt_or_ge n 2 with hn | hn
   · have : max 1 n = 1 := by omega
     rw [this, pow_one]
     exact d.one_lt_modulus
-  · have hp : 2 ^ (n - 1) ≤ d.p := by
-      by_contra h
-      have := Nat.size_le.mpr (not_le.mp h)
-      omega
-    have hq : 2 ^ (n - 1) ≤ d.q := by
-      by_contra h
-      have := Nat.size_le.mpr (not_le.mp h)
-      omega
+  · have hq_sz : n ≤ d.q.size := d.property.size_eq ▸ hp
+    have hp' : 2 ^ (n - 1) ≤ d.p := Nat.lt_size.mp (by omega)
+    have hq' : 2 ^ (n - 1) ≤ d.q := Nat.lt_size.mp (by omega)
     calc 2 ^ max 1 n ≤ 2 ^ (n - 1) * 2 ^ (n - 1) := by
           rw [show max 1 n = n by omega, ← pow_add]
           exact Nat.pow_le_pow_right (by omega) (by omega)
-      _ ≤ d.p * d.q := Nat.mul_le_mul hp hq
+      _ ≤ d.p * d.q := Nat.mul_le_mul hp' hq'
       _ = d.modulus := rfl
 
 /-! ### Computational Privacy -/
 
-/-- Plaintext encoder of `paillierBlockFamily`: the column selector `oneHotNat (s n) (i % s n)` of
-the binary-encoded flat index `i`. -/
-@[expose] def paillierBlockEncodeWord (s : ℕ → ℕ) (n : ℕ) (w : List Bool) : List Bool :=
+private def oneHotNat (len j : ℕ) : List Bool :=
+  (List.range len).map fun t => decide (t = j)
+
+private theorem oneHotBits_eq_oneHotNat (len : ℕ) (idx : Fin len) :
+    oneHotBits len idx = oneHotNat len idx.val := by
+  apply List.ext_getElem (by simp [oneHotNat])
+  intro j h₁ h₂
+  simp [oneHotNat]
+
+@[local fun_prop]
+private theorem computableInPolyTime_oneHotNat {γ : Type} {encIn : γ ↪ List Bool} {len j : γ → ℕ}
+    (hlen : ComputableInPolyTime len encIn encUnary) (hj : ComputableInPolyTime j encIn encNat) :
+    ComputableInPolyTime (fun x => oneHotNat (len x) (j x)) encIn encBits := by
+  have hf : ComputableInPolyTime (fun q : ℕ × ℕ => decide (q.2 = q.1))
+      (encProd encNat encUnary) encBool := by
+    have _ : ComputableInPolyTime (fun q : ℕ × ℕ => q.2) (encProd encNat encUnary) encNat :=
+      ComputableInPolyTime.unary_to_binary.comp (by realize_ppt)
+    realize_ppt
+  exact (bits_encList_polyTime encBool).2.comp
+    (ComputableInPolyTime.mapWith hf hj (by realize_ppt))
+
+private def paillierBlockEncodeWord (s : ℕ → ℕ) (n : ℕ) (w : List Bool) : List Bool :=
   oneHotNat (s n) (ofBits w % s n)
 
-/-- `paillierBlockEncodeWord` is computable in polynomial time whenever `s` is unary polytime. -/
-theorem computableInPolyTime_paillierBlockEncodeWord {s : ℕ → ℕ}
+private theorem computableInPolyTime_paillierBlockEncodeWord {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
     ComputableInPolyTime (fun p : ℕ × List Bool => paillierBlockEncodeWord s p.1 p.2)
       (encProd encUnary encBits) encBits := by
@@ -155,8 +174,7 @@ theorem isChosenIndexPrivate_paillierBlockFamily {gen : ℕ → ProbComp Balance
     {sizeBound : ℕ → ℕ} (s B : ℕ → ℕ) (hs : ComputableInPolyTime s encUnary encUnary)
     (hbound : Cslib.PolynomiallyBounded sizeBound)
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
-      d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ sizeBound n)
     (hDCR : DCR fun n => ProbComp.eval (gen n)) :
     (paillierBlockFamily gen s B).IsChosenIndexPrivate fun n => encFinNat (s n ^ 2) :=
   SingleServerCPIRFamily.wordINDCPA_chosenIndexPrivate_family
@@ -171,7 +189,7 @@ theorem isChosenIndexPrivate_paillierBlockFamily {gen : ℕ → ProbComp Balance
 bits, query plus answer take at most `(4 * K n + 1) + (s n + s n) * (8 * K n + 1)` bits. -/
 theorem hasCommBound_paillierBlockFamily {gen : ℕ → ProbComp BalancedModulus.Desc}
     {K : ℕ → ℕ} (s B : ℕ → ℕ)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ K n ∧ d.q.size ≤ K n) :
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ K n) :
     (paillierBlockFamily gen s B).HasCommBound
       (fun n => (4 * K n + 1) + (s n + s n) * (8 * K n + 1)) :=
   SingleServerCPIRFamily.hasCommBound_ofSeq
@@ -233,8 +251,7 @@ private theorem foldl_innerStep (N : ℕ) (vals cts : List ℕ) (acc : ℕ) :
     | cons c cs =>
       simp only [List.zip_cons_cons, List.foldl_cons, innerStep, Nat.mod_mul_mod]
       rw [ih]
-      simp only [paillierInnerProdNat, paillierAddNat, paillierScaleNat, Nat.mul_mod_mod,
-        mul_assoc]
+      simp only [paillierInnerProdNat, Nat.mul_mod_mod, mul_assoc]
 
 private theorem paillierInnerProdNat_eq_foldl (N : ℕ) (vals cts : List ℕ) :
     paillierInnerProdNat N vals cts = (List.zip vals cts).foldl (innerStep N) (1 % N ^ 2) := by
@@ -293,18 +310,6 @@ private def blockAnswerWord (s : ℕ) (vals : List ℕ) (q : List Bool) : List B
     encNat (paillierInnerProdNat (ofBits (undelimit q)) ((vals.drop (a * s)).take s)
       ((frames (dropDelimited q)).map ofBits)))
 
-private theorem lsbValue_eq_ofBits : ∀ w : List Bool, BitString.lsbValue w = ofBits w
-  | [] => rfl
-  | b :: w => by
-    simp only [BitString.lsbValue, lsbValue_eq_ofBits w, ofBits, List.foldr_cons, Nat.bit_val]
-    cases b
-    · simp
-    · simp; ring
-
-private theorem val_equivFin_eq_ofBits (L : ℕ) (v : Fin L → Bool) :
-    (BitString.equivFin L v : ℕ) = ofBits (List.ofFn v) := by
-  rw [← BitString.lsbValue_ofFn, lsbValue_eq_ofBits]
-
 private theorem answer_paillierBlockFamily_eq (gen : ℕ → ProbComp BalancedModulus.Desc)
     (s B : ℕ → ℕ) (n : ℕ) (x : Fin (s n ^ 2) → Fin (B n) → Bool) (q : List Bool) :
     (paillierBlockFamily gen s B).answer n x q =
@@ -318,13 +323,7 @@ private theorem answer_paillierBlockFamily_eq (gen : ℕ → ProbComp BalancedMo
   have hrow := ofFn_flatToMatrixDb_row (s n) (fun i => ofBits (List.ofFn (x i)))
     ⟨a, by simpa using h₁⟩
   rw [List.map_ofFn, Function.comp_def, ← hrow]
-  simp [flatToMatrixDb, val_equivFin_eq_ofBits]
-
-private theorem encList_map_eq {α β : Type} {e : α ↪ List Bool} {e' : β ↪ List Bool}
-    {f : α → β} (hf : ∀ a, e' (f a) = e a) (l : List α) : encList e' (l.map f) = encList e l := by
-  induction l with
-  | nil => simp
-  | cons a l ih => simp [encList_cons, ih, hf]
+  simp [flatToMatrixDb, ofBits_ofFn]
 
 /-- The server answer of `paillierBlockFamily` is polynomial-time on `(1ⁿ, database, query)`. -/
 theorem computableInPolyTime_answer_paillierBlockFamily
@@ -340,7 +339,9 @@ theorem computableInPolyTime_answer_paillierBlockFamily
     (fun n (xq : (Fin (s n ^ 2) → Fin (B n) → Bool) × List Bool) =>
       ((List.ofFn xq.1).map List.ofFn, xq.2)) fun n xq => by
       simp only [encProd_apply, encFinFn_apply]
-      rw [encList_map_eq (e := encFinFn (B n) encBool) (fun v => by simp)]
+      rw [encList_eq_encList_bits_map (encList encBool),
+        encList_eq_encList_bits_map (encFinFn (B n) encBool), List.map_map]
+      rfl
   have hG : ComputableInPolyTime (fun (n, db, q) =>
       blockAnswerWord (s n) (db.map fun bs => ofBits bs) q) E encBits := by
     have _ := ComputableInPolyTime.bitsToNat
@@ -437,10 +438,9 @@ theorem isEfficient_paillierBlockFamily {gen : ℕ → ProbComp BalancedModulus.
 /-- Secure, `O(√N · K)`-communication, honest-party-efficient growing Paillier block-matrix cPIR
 family with `B n = max 1 n`-bit blocks under `DCR`. -/
 theorem paillierBlockFamily_secure_sublinear_efficient {gen : ℕ → ProbComp BalancedModulus.Desc}
-    {sizeBound : ℕ → ℕ} (hbound : Cslib.PolynomiallyBounded sizeBound)
+    {sizeBound : ℕ → ℕ}
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
-      d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d.p.size ≤ sizeBound n)
     (hDCR : DCR fun n => ProbComp.eval (gen n))
     (hgen : IsPPTOn encUnary BalancedModulus.encDesc gen) {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
@@ -454,9 +454,16 @@ theorem paillierBlockFamily_secure_sublinear_efficient {gen : ℕ → ProbComp B
         (fun n => encFinFn (max 1 n) encBool) := by
   have hB : ComputableInPolyTime (fun n : ℕ => max 1 n) encUnary encUnary := by
     realize_ppt
-  exact ⟨isCorrect_paillierBlockFamily fun n d hd => two_pow_max_one_le_modulus (hsize n d hd),
-    isChosenIndexPrivate_paillierBlockFamily s _ hs hbound hsize hupper hDCR,
-    hasCommBound_paillierBlockFamily s _ hupper,
+  have hpriv : (paillierBlockFamily gen s fun n => max 1 n).IsChosenIndexPrivate
+      fun n => encFinNat (s n ^ 2) :=
+    SingleServerCPIRFamily.wordINDCPA_chosenIndexPrivate_family
+      (Encryption.INDCPA.wordINDCPA_bitwiseEncrypt (Paillier.isPPTOn_keyGen hgen)
+        isPPTOn_paillierEncryptBit (indcpa_paillierBit hsize hDCR))
+      (computableInPolyTime_paillierBlockEncodeWord hs)
+      (fun _ _ _ => by simp [paillierBlockEncodeWord, oneHotNat])
+      (eval_serverQuery_paillierBlockFamily gen s _)
+  exact ⟨isCorrect_paillierBlockFamily fun n d hd => two_pow_max_one_le_modulus (hsize n d hd).1,
+    hpriv, hasCommBound_paillierBlockFamily s _ hupper,
     fun _ hn => paillierBlockComm_le_sqrt hn,
     fun _ h => by rw [sq]; exact paillierBlockComm_lt_dbBits h,
     isEfficient_paillierBlockFamily hgen hs hB⟩
