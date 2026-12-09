@@ -4606,6 +4606,7 @@ public import CslibFrontier.Crypto.Computational.MLDSA.RandomXofMatrix
 public import CslibFrontier.Crypto.Computational.ElGamal.KDF
 public import CslibFrontier.Crypto.Protocols.UC.Emulation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Sqrt
+public import CslibFrontier.Foundations.Combinatorics.BitGateProduct
 public import CslibFrontier.Computability.Circuit.Boolean.Tableau.ValueGame
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.LabelCircuit
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.BitBounds
