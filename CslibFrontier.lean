@@ -5861,6 +5861,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Wo
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime.ScanReadback
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.Admission
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimePrimitives
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicaliRecursiveFamily
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.QMA.A0PPContainment
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Step
 public import CslibFrontier.Foundations.Algebra.Group.IteratedPowEqOne
@@ -10734,6 +10735,7 @@ public import CslibFrontier.Computability.LocallyDecodable.AdaptiveRelaxed.Subsp
 public import CslibFrontier.Languages.Probabilistic.BitString
 public import CslibFrontier.Foundations.Data.MvPolynomial.ShiftDerivatives
 public import CslibFrontier.Crypto.Computational.Encryption.Authenticated.ConstForgeExtension
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicaliFamily
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.WordReduction
 public import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.GrowthBounds
 public import CslibFrontier.Computability.Communication.PartitionJoin
