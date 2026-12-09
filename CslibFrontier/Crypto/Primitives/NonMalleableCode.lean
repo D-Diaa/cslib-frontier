@@ -60,11 +60,20 @@ machine execution or running-time claim is made.
   integral domain of admissible characteristic) is `ε`-non-malleable against all additive offsets
   `c ↦ c + Δ`.
 
+## Scope
+
+Information-theoretic (semantic `PMF`) non-malleable codes only; no machine execution, PPT
+encoding/decoding, or computational hardness assumptions are claimed. Standalone definitions and
+bounds following [DziembowskiPietrzakWichs2018] are formalized here without claiming unverified
+JACM 2018 section/theorem locators or a `register_result` entry pending direct primary-source
+verification.
+
 ## References
 
 * [S. Dziembowski, K. Pietrzak, and D. Wichs, *Non-Malleable Codes*][DziembowskiPietrzakWichs2018].
 * [R. Cramer, Y. Dodis, S. Fehr, C. Padró, and D. Wichs, *Detection of Algebraic Manipulation with
-  Applications to Robust Secret Sharing and Fuzzy Extractors*][CramerDodisFehrPadroWichs2008].
+  Applications to Robust Secret Sharing and Fuzzy Extractors*][CramerDodisFehrPadroWichs2008],
+  Section 2.1, Theorem 2, pp. 476–477.
 -/
 
 public section
@@ -262,9 +271,10 @@ theorem amdCode_isNonMalleableCode_additive {S G : Type*} [AddCommGroup G] [Fint
     rw [hnone, hcompl]
     ennreal_to_real using hC s Δ hΔ
 
-/-- Explicit additive non-malleable code from the CDFPW generalized polynomial AMD code
-`cdfpwAMD F d` over any finite integral domain `F` with `((d + 2 : ℕ) : F) ≠ 0`
-[CramerDodisFehrPadroWichs2008]. -/
+/-- Explicit additive non-malleable code obtained by combining the CDFPW generalized polynomial AMD
+code `cdfpwAMD F d` ([CramerDodisFehrPadroWichs2008], Section 2.1, Theorem 2, pp. 476–477) with the
+AMD-to-additive-NMC bridge `amdCode_isNonMalleableCode_additive` ([DziembowskiPietrzakWichs2018]),
+over any finite integral domain `F` with `((d + 2 : ℕ) : F) ≠ 0`. -/
 theorem cdfpwAMD_isNonMalleableCode_additive {F : Type*} [CommRing F] [IsDomain F] [Fintype F]
     [DecidableEq F] (d : ℕ) (hchar : ((d + 2 : ℕ) : F) ≠ 0) :
     IsNonMalleableCode (AMDCode.cdfpwAMD F d).toAMDCode.toCodingScheme
@@ -278,9 +288,11 @@ theorem cdfpwAMD_isNonMalleableCode_additive {F : Type*} [CommRing F] [IsDomain 
       ENNReal.ofReal_natCast, ENNReal.ofReal_natCast]
   rwa [← heq]
 
-/-- Explicit additive non-malleable code from the cubic CDFPW AMD code `cdfpwCubicAMD F`
-over any finite integral domain `F` of characteristic `≠ 3` (including all binary fields `GF(2^k)`)
-[CramerDodisFehrPadroWichs2008]. -/
+/-- Explicit additive non-malleable code obtained by combining the cubic CDFPW AMD code
+`cdfpwCubicAMD F` (the `d = 1` scalar specialization of [CramerDodisFehrPadroWichs2008],
+Section 2.1, Theorem 2, pp. 476–477) with `amdCode_isNonMalleableCode_additive`
+([DziembowskiPietrzakWichs2018]), over any finite integral domain `F` of characteristic `≠ 3`
+(including all binary fields `GF(2^k)`). -/
 theorem cdfpwCubicAMD_isNonMalleableCode_additive {F : Type*} [CommRing F] [IsDomain F]
     [Fintype F] [DecidableEq F] (hchar : (3 : F) ≠ 0) :
     IsNonMalleableCode (AMDCode.cdfpwCubicAMD F).toAMDCode.toCodingScheme
