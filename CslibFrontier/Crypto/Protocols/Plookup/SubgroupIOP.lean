@@ -700,7 +700,7 @@ theorem toOuterMeasure_plookupAgg_dvd_le [Fintype F] {d : ℕ} {ω β γ : F}
     simp only [Set.mem_ofPred_eq, heq]
   rw [hset]
   simpa only [Nat.cast_ofNat] using
-    PMF.toOuterMeasure_uniformOfFintype_dvd_sum_pow_le (monic_X_pow_sub_one d) p hbad'
+    PMF.toOuterMeasure_uniformOfFintype_dvd_sum_pow_le (g := X ^ (d + 2) - 1) p hbad'
 
 /-- **Subgroup quotient-check soundness at a random point `ζ : F`**: if `X ^ (d + 2) - 1` does not
 divide `plookupAggPoly`, then for any witness polynomials of degree at most `d + 1` and any

@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Protocols.Plookup.SubgroupIOP
+import CslibFrontier.Probability.PMF.PolynomialAgreement
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Algebra.Field.ZMod
 
@@ -226,3 +227,25 @@ example :
         (natDegree_plookupInterp_le _) (natDegree_plookupInterp_le _)
         (by simp [zPoly]) (by simp [qPoly])
   exact ⟨⟨hagg, lt_one_div13 (by decide)⟩, ⟨hquot, lt_one_div13 (by decide)⟩⟩
+
+/-- Exercises `PMF.toOuterMeasure_uniformOfFintype_dvd_sum_pow_le` at a non-monic divisor
+`g = C 2 * X` and at `g = 0` over `ZMod 13` (showing no `g.Monic` assumption is needed). -/
+example :
+    let p : Fin 2 → (ZMod 13)[X] := ![1, X]
+    ((PMF.uniformOfFintype (ZMod 13)).toOuterMeasure
+        {v : ZMod 13 | C (2 : ZMod 13) * X ∣ ∑ i : Fin 2, C (v ^ i.val) * p i} ≤
+      (1 : ℝ≥0∞) / 13) ∧
+    ((PMF.uniformOfFintype (ZMod 13)).toOuterMeasure
+        {v : ZMod 13 | (0 : (ZMod 13)[X]) ∣ ∑ i : Fin 2, C (v ^ i.val) * p i} ≤
+      (1 : ℝ≥0∞) / 13) := by
+  intro p
+  have h1 : ¬ (C (2 : ZMod 13) * X ∣ p 0) := by
+    rintro ⟨q, hq⟩
+    have h0 := congrArg (eval (0 : ZMod 13)) hq
+    simp [p] at h0
+  have h0 : ¬ ((0 : (ZMod 13)[X]) ∣ p 0) := by
+    simp [p]
+  exact ⟨by simpa only [ZMod.card, Nat.cast_one, Nat.cast_ofNat] using
+      Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_dvd_sum_pow_le (g := C 2 * X) p ⟨0, h1⟩,
+    by simpa only [ZMod.card, Nat.cast_one, Nat.cast_ofNat] using
+      Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_dvd_sum_pow_le (g := 0) p ⟨0, h0⟩⟩
