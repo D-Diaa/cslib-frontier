@@ -100,11 +100,14 @@ private def sparseExampleConfig : Fin 2 → Finset (Fin 3) :=
 private theorem sparseExampleConfig_matching : HasLeftPerfectMatching sparseExampleConfig :=
   ⟨![0, 2], by decide, by decide⟩
 
-/-- The rank-failure probability of `sparseExampleConfig` over `ZMod 11` is at most `2 / 11`. -/
-example : sparseFailProb (ZMod 11) sparseExampleConfig ≤ 2 / 11 := by
+/-- The rank-failure probability of `sparseExampleConfig` over `ZMod 11` is at most `2 / 11`
+(stated directly on `PMF.toOuterMeasure` from an external `module` client). -/
+example :
+    (PMF.uniformOfFintype (Fin 2 → Fin 3 → ZMod 11)).toOuterMeasure
+        {w | ¬ Function.Surjective (sparseMatrix sparseExampleConfig w).mulVec} ≤ 2 / 11 := by
   have h := sparseFailProb_le_of_hasLeftPerfectMatching (F := ZMod 11)
     sparseExampleConfig sparseExampleConfig_matching
-  simpa [ZMod.card] using h
+  simpa [sparseFailProb, ZMod.card] using h
 
 /-- The row matrix of `sparseOKVS` on two distinct keys fails full row rank with probability at
 most `2 / 11` over `ZMod 11`. -/
@@ -161,6 +164,13 @@ example :
   have h := volePSIReceiverOutput_ne_inter_prob_le_of_encodeDist psiO psiH psiO_mul_rightInv hmem
     (X := psiX) (by decide)
   simpa [ZMod.card] using h
+
+/-- External `module` accessibility check: `(voleWorld (ZMod 11) 3).eval
+(volePSISenderViewProgram psiP)` is directly usable and matches `PMF.uniformOfFintype` without
+`import all`. -/
+example : (voleWorld (ZMod 11) 3).eval (volePSISenderViewProgram psiP) =
+    PMF.uniformOfFintype ((ZMod 11 × (Fin 3 → ZMod 11)) × (Fin 3 → ZMod 11)) :=
+  volePSISenderViewWorld_eq_uniform psiP
 
 /-- Over `ZMod 101`, three-by-three non-member OPRF collisions occur with probability below
 `1 / 10` over uniform `Δ`. -/

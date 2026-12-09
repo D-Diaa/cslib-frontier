@@ -134,10 +134,6 @@ variable {K R : Type*} {m n : ℕ}
 theorem rowMatrix_apply (O : LinearOKVS K R m) (keys : Fin n → K) (i : Fin n) (j : Fin m) :
     O.rowMatrix keys i j = O.row (keys i) j := rfl
 
-/-- Multiplying the row matrix by a store decodes the store at every key. -/
-theorem rowMatrix_mulVec [Semiring R] (O : LinearOKVS K R m) (keys : Fin n → K) (P : Fin m → R) :
-    O.rowMatrix keys *ᵥ P = fun i => O.decode P (keys i) := rfl
-
 /-- Decoding is additive in the store. -/
 @[simp]
 theorem decode_add [Semiring R] (O : LinearOKVS K R m) (P Q : Fin m → R) (k : K) :
@@ -356,7 +352,7 @@ private theorem surjective_mulVec_of_det_submatrix_ne_zero (M : Matrix (Fin n) (
 
 /-- The probability (in `ℝ≥0∞`), over uniformly random field weights, that the weighted sparse
 matrix of `ω` fails to have full row rank. -/
-noncomputable def sparseFailProb (F : Type*) [Field F] [Fintype F]
+@[expose] noncomputable def sparseFailProb (F : Type*) [Field F] [Fintype F]
     (ω : Fin n → Finset (Fin m)) : ℝ≥0∞ :=
   (PMF.uniformOfFintype (Fin n → Fin m → F)).toOuterMeasure
     {w | ¬ Function.Surjective (sparseMatrix ω w).mulVec}

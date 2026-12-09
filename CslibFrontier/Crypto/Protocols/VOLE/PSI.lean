@@ -281,14 +281,31 @@ private theorem receiverOPRF_collision_prob {x y : K} (hrow : O.row x ≠ O.row 
     PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply]
 
 /-- **Pair collision probability under `voleIdealDist`**: for any pair `(x, y)` such that either
-`O.decode P x ≠ H x` (collision randomness from `Δ`) or `O.decode P x = H x` and
-`O.row x ≠ O.row y` (collision randomness from `v`), the sender's evaluation at `x` equals the
-receiver's evaluation at `y` with probability exactly `1 / |F|` under `voleIdealDist F m`. -/
+`O.decode P x ≠ H x` (collision randomness from `Δ`) or `O.row x ≠ O.row y` (collision randomness
+from `v` when `O.decode P x = H x`), the sender's evaluation at `x` equals the receiver's
+evaluation at `y` with probability exactly `1 / |F|` under `voleIdealDist F m`. -/
 theorem voleIdealDist_senderOPRF_eq_receiverOPRF_prob {P : Fin m → F} {x y : K}
-    (hxy : O.decode P x ≠ H x ∨ (O.decode P x = H x ∧ O.row x ≠ O.row y)) :
+    (hxy : O.decode P x ≠ H x ∨ O.row x ≠ O.row y) :
     (voleIdealDist F m).toOuterMeasure {c | senderOPRF O H c P x = receiverOPRF O c y} =
       (Fintype.card F : ℝ≥0∞)⁻¹ := by
-  rcases hxy with hx | ⟨hx, hrow⟩
+  by_cases hx : O.decode P x = H x
+  · have hrow : O.row x ≠ O.row y := hxy.resolve_left (not_not.mpr hx)
+    have hmapv : (voleIdealDist F m).map VOLECorrelation.v =
+        PMF.uniformOfFintype (Fin m → F) := by
+      simp only [pmf_norm, voleIdealDist, voleSample_v, PMF.bind_const]
+    have heq : (voleIdealDist F m).toOuterMeasure
+        {c | senderOPRF O H c P x = receiverOPRF O c y} =
+        (voleIdealDist F m).toOuterMeasure
+          (VOLECorrelation.v ⁻¹' {v | O.decode v x = O.decode v y}) := by
+      refine (voleIdealDist F m).toOuterMeasure_apply_eq_of_inter_support_eq ?_
+      ext c
+      simp only [Set.mem_inter_iff, Set.mem_ofPred_eq, Set.mem_preimage]
+      refine and_congr_left fun hc => ?_
+      rw [senderOPRF_eq O H (valid_of_mem_support_voleIdealDist hc), hx, sub_self, mul_zero,
+        add_zero]
+      rfl
+    rw [heq, ← PMF.toOuterMeasure_map_apply, hmapv]
+    exact receiverOPRF_collision_prob O hrow
   · have hΔ : ∀ u v : Fin m → F,
         ((PMF.uniformOfFintype F).bind fun Δ => PMF.pure (voleSample u v Δ)).toOuterMeasure
             {c | senderOPRF O H c P x = receiverOPRF O c y} =
@@ -298,27 +315,6 @@ theorem voleIdealDist_senderOPRF_eq_receiverOPRF_prob {P : Fin m → F} {x y : K
       exact senderOPRF_collision_prob O H u v P hx y
     simp only [voleIdealDist, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
       PMF.toOuterMeasure_bind_apply, hΔ, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
-  · have hmapv : (voleIdealDist F m).map VOLECorrelation.v =
-        PMF.uniformOfFintype (Fin m → F) := by
-      simp only [pmf_norm, voleIdealDist, voleSample_v, PMF.bind_const]
-    have heq : (voleIdealDist F m).toOuterMeasure
-        {c | senderOPRF O H c P x = receiverOPRF O c y} =
-        (voleIdealDist F m).toOuterMeasure
-          (VOLECorrelation.v ⁻¹' {v | O.decode v x = O.decode v y}) := by
-      simp only [PMF.toOuterMeasure_apply]
-      refine tsum_congr fun c => ?_
-      by_cases hc : c ∈ (voleIdealDist F m).support
-      · have hiff : senderOPRF O H c P x = receiverOPRF O c y ↔
-            O.decode c.v x = O.decode c.v y := by
-          rw [senderOPRF_eq O H (valid_of_mem_support_voleIdealDist hc), hx, sub_self, mul_zero,
-            add_zero]
-          rfl
-        by_cases h : O.decode c.v x = O.decode c.v y <;> simp [hiff, h]
-      · have h0 : voleIdealDist F m c = 0 := by simpa [PMF.mem_support_iff] using hc
-        by_cases h1 : senderOPRF O H c P x = receiverOPRF O c y <;>
-          by_cases h2 : O.decode c.v x = O.decode c.v y <;> simp [h1, h2, h0]
-    rw [heq, ← PMF.toOuterMeasure_map_apply, hmapv]
-    exact receiverOPRF_collision_prob O hrow
 
 /-- **Exact intersection recovery for the receiver-side PSI output**: under `voleIdealDist F m`,
 if `P` encodes `H` on `Y`, distinct receiver keys have distinct OKVS rows, and every sender key
@@ -333,28 +329,12 @@ theorem volePSIReceiverOutput_ne_inter_prob_le [DecidableEq K] [DecidableEq F] {
         {c | volePSIReceiverOutput O c (voleSenderMessage O H c P X) Y ≠
           Finset.univ.image X ∩ Finset.univ.image Y} ≤
       (nX * nY : ℝ≥0∞) / Fintype.card F := by
-  have hsupp : (voleIdealDist F m).toOuterMeasure
-      {c | volePSIReceiverOutput O c (voleSenderMessage O H c P X) Y ≠
-        Finset.univ.image X ∩ Finset.univ.image Y} =
-      (voleIdealDist F m).toOuterMeasure
-        {c | c.Valid ∧ volePSIReceiverOutput O c (voleSenderMessage O H c P X) Y ≠
-          Finset.univ.image X ∩ Finset.univ.image Y} := by
-    simp only [PMF.toOuterMeasure_apply]
-    refine tsum_congr fun c => ?_
-    by_cases hc : c ∈ (voleIdealDist F m).support
-    · have hv := valid_of_mem_support_voleIdealDist hc
-      by_cases h : volePSIReceiverOutput O c (voleSenderMessage O H c P X) Y ≠
-          Finset.univ.image X ∩ Finset.univ.image Y <;> simp [h, hv]
-    · have h0 : voleIdealDist F m c = 0 := by simpa [PMF.mem_support_iff] using hc
-      by_cases h : volePSIReceiverOutput O c (voleSenderMessage O H c P X) Y ≠
-          Finset.univ.image X ∩ Finset.univ.image Y <;>
-        by_cases hv : c.Valid <;> simp [h, hv, h0]
-  have hsub : {c | c.Valid ∧ volePSIReceiverOutput O c (voleSenderMessage O H c P X) Y ≠
-      Finset.univ.image X ∩ Finset.univ.image Y} ⊆
+  have hsub : {c | volePSIReceiverOutput O c (voleSenderMessage O H c P X) Y ≠
+      Finset.univ.image X ∩ Finset.univ.image Y} ∩ (voleIdealDist F m).support ⊆
       ⋃ p : Fin nX × Fin nY, {c | X p.1 ≠ Y p.2 ∧
         senderOPRF O H c P (X p.1) = receiverOPRF O c (Y p.2)} := by
-    rintro c ⟨hc, hne⟩
-    have hinc := inter_subset_volePSIReceiverOutput O H hc hP X
+    rintro c ⟨hne, hc⟩
+    have hinc := inter_subset_volePSIReceiverOutput O H (valid_of_mem_support_voleIdealDist hc) hP X
     obtain ⟨y, hy, hyinter⟩ := Finset.exists_of_ssubset (lt_of_le_of_ne hinc (Ne.symm hne))
     obtain ⟨hyY, a, ha⟩ := Finset.mem_filter.1 hy
     obtain ⟨b, -, rfl⟩ := Finset.mem_image.1 hyY
@@ -365,19 +345,17 @@ theorem volePSIReceiverOutput_ne_inter_prob_le [DecidableEq K] [DecidableEq F] {
       (Fintype.card F : ℝ≥0∞)⁻¹ := fun p => by
     by_cases hne : X p.1 = Y p.2
     · simp [hne]
-    · have hcond : O.decode P (X p.1) ≠ H (X p.1) ∨
-          (O.decode P (X p.1) = H (X p.1) ∧ O.row (X p.1) ≠ O.row (Y p.2)) := by
+    · have hcond : O.decode P (X p.1) ≠ H (X p.1) ∨ O.row (X p.1) ≠ O.row (Y p.2) := by
         by_cases hmem : X p.1 ∈ Finset.univ.image Y
         · obtain ⟨i, -, hi⟩ := Finset.mem_image.1 hmem
-          exact Or.inr ⟨hi ▸ hP i, hi ▸ hrow i p.2 (hi.symm ▸ hne)⟩
+          exact Or.inr (hi ▸ hrow i p.2 (hi.symm ▸ hne))
         · exact Or.inl (hXY p.1 hmem)
       rw [← voleIdealDist_senderOPRF_eq_receiverOPRF_prob O H hcond]
       exact (voleIdealDist F m).toOuterMeasure.mono fun _ h => h.2
-  rw [hsupp]
   calc _ ≤ (voleIdealDist F m).toOuterMeasure
           (⋃ p : Fin nX × Fin nY, {c | X p.1 ≠ Y p.2 ∧
             senderOPRF O H c P (X p.1) = receiverOPRF O c (Y p.2)}) :=
-        (voleIdealDist F m).toOuterMeasure.mono hsub
+        (voleIdealDist F m).toOuterMeasure_mono hsub
     _ ≤ ∑ p : Fin nX × Fin nY, (voleIdealDist F m).toOuterMeasure
           {c | X p.1 ≠ Y p.2 ∧ senderOPRF O H c P (X p.1) = receiverOPRF O c (Y p.2)} :=
         MeasureTheory.measure_iUnion_fintype_le _ _
@@ -464,7 +442,7 @@ variable {R : Type} [CommRing R] [Fintype R] {m : ℕ}
 view: the receiver reads its VOLE vectors `(u, v)` through the sender interface of the
 correlation and sends `A = P - u`, while the PSI sender reads its share `(Δ, w)` through the
 receiver interface. -/
-noncomputable def volePSISenderViewProgram (P : Fin m → R) :
+@[expose] noncomputable def volePSISenderViewProgram (P : Fin m → R) :
     ProbOracleComp (voleSenderSpec R m ⊕ₒ voleReceiverSpec R m)
       ((R × (Fin m → R)) × (Fin m → R)) := do
   let uv ← ProbOracleComp.query (Sum.inl ())
@@ -472,7 +450,7 @@ noncomputable def volePSISenderViewProgram (P : Fin m → R) :
   return (share, voleCommitWitness P uv.1)
 
 /-- The law of the PSI sender's view in one session of `voleWorld`. -/
-noncomputable def volePSISenderViewWorld (P : Fin m → R) :
+@[expose] noncomputable def volePSISenderViewWorld (P : Fin m → R) :
     PMF ((R × (Fin m → R)) × (Fin m → R)) :=
   (voleWorld R m).eval (volePSISenderViewProgram P)
 
