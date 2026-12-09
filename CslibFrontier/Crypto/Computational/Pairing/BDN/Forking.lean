@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.Pairing.BDN
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.LookupBEq
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Forking
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
@@ -20,6 +21,7 @@ import CslibFrontier.Probability.IID.Marked
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventCalculus
+import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
@@ -367,21 +369,35 @@ private theorem isCostBounded_coreStep (pk : P.G₁.Carrier d) (q : Query P d)
       · exact .pure _ _
     · exact .pure _ _
 
+private theorem bdnRun_bounds {A : Forger P d} {Qs Q₀ Q₁ : ℕ} (hA : A.CallBounded Qs Q₀ Q₁)
+    (pk : P.G₁.Carrier d) (c : A.Coins) :
+    (bdnRun A pk c).IsQueryBounded (Qs + Q₀ + Q₁ + 2) ∧
+      IsCostBounded signCost (bdnRun A pk c) Qs ∧
+      IsCostBounded hash₁Cost (bdnRun A pk c) (Q₁ + 1) := by
+  have htot : (A.forge pk c).IsQueryBounded (Qs + Q₀ + Q₁) :=
+    (((hA pk c).1.add (hA pk c).2.1).add (hA pk c).2.2).of_le fun q => by
+      rcases q with _ | _ | _ <;> simp [signCost, hash₀Cost, hash₁Cost]
+  have hfin : ∀ (cost : Query P d → ℕ) (k : ℕ),
+      (∀ forged : Forgery P d, cost (.inr (.inl forged.msg)) + cost (.inr (.inr forged.pks)) ≤ k) →
+      ∀ forged : Forgery P d, IsCostBounded cost (do
+        let h ← OracleComp.query (spec := Spec P d) (.inr (.inl forged.msg))
+        let w ← OracleComp.query (spec := Spec P d) (.inr (.inr forged.pks))
+        return (⟨forged, h, w⟩ : RunOutput P d)) k := fun cost k hk forged =>
+    ((IsCostBounded.query (cost := cost) (spec := Spec P d) (.inr (.inl forged.msg))).bind
+      fun _ => (IsCostBounded.query (cost := cost) (spec := Spec P d)
+        (.inr (.inr forged.pks))).bind fun _ => IsCostBounded.pure _ 0).mono
+      (by have := hk forged; omega)
+  exact ⟨(htot.bind (hfin _ 2 fun _ => le_rfl)).mono (by omega),
+    ((hA pk c).1.bind (hfin signCost 0 fun _ => by simp [signCost])).mono (by omega),
+    (hA pk c).2.2.bind (hfin hash₁Cost 1 fun _ => by simp [hash₁Cost])⟩
+
 private theorem isQueryBounded_forkProgram {A : Forger P d} {Qs Q₀ Q₁ : ℕ}
     (hA : A.CallBounded Qs Q₀ Q₁) (u₀ : P.G₀.Carrier d) (u₁ : P.G₁.Carrier d)
     (v₀ : P.G₀.Carrier d) {K : ℕ} (s : A.Coins × (Fin K → Raw P d)) :
     (forkProgram A u₀ u₁ v₀ s).IsQueryBounded (Q₁ + 1) := by
-  have hfin : ∀ forged : Forgery P d,
-      IsCostBounded hash₁Cost (do
-        let h ← OracleComp.query (spec := Spec P d) (.inr (.inl forged.msg))
-        let w ← OracleComp.query (spec := Spec P d) (.inr (.inr forged.pks))
-        return (⟨forged, h, w⟩ : RunOutput P d)) 1 := fun forged =>
-    ((IsCostBounded.query (cost := hash₁Cost) (spec := Spec P d) (.inr (.inl forged.msg))).bind
-      fun _ => (IsCostBounded.query (cost := hash₁Cost) (spec := Spec P d)
-        (.inr (.inr forged.pks))).bind fun _ => IsCostBounded.pure _ 0).mono (by simp [hash₁Cost])
-  have hrun : IsCostBounded hash₁Cost (bdnRun A u₁ s.1) (Q₁ + 1) := (hA u₁ s.1).2.2.bind hfin
   simp only [forkProgram, coreRun, IsQueryBounded, isCostBounded_map_iff]
-  exact IsCostBounded.run_interpret (fun q s => isCostBounded_coreStep u₁ q s) hrun _
+  exact IsCostBounded.run_interpret (fun q s => isCostBounded_coreStep u₁ q s)
+    (bdnRun_bounds hA u₁ s.1).2.2 _
 
 private theorem hdl_run (pk : P.G₁.Carrier d) (q : Query P d)
     (s : CoreState P d × List (Entry P d)) :
@@ -462,14 +478,7 @@ private def AbortWitness (tP : List (Entry P d)) (st : CoreState P d) : Prop :=
 
 private theorem headD_drop {α : Type} (l : List α) (n : ℕ) (x : α) :
     (l.drop n).headD x = l.getD n x := by
-  induction l generalizing n with
-  | nil => simp
-  | cons a l ih => cases n <;> simp
-
-private theorem forall₂_tail {α β : Type} {R : α → β → Prop} :
-    ∀ {l₁ : List α} {l₂ : List β}, List.Forall₂ R l₁ l₂ → List.Forall₂ R l₁.tail l₂.tail
-  | _, _, .nil => .nil
-  | _, _, .cons _ h => h
+  rw [List.getD_eq_getElem?_getD, List.headD_eq_head?_getD, List.head?_drop]
 
 private theorem lookup_rowRel {tP : List (Entry P d)} {l₁ l₂ : List (List Bool × (Entry P d × ℕ))}
     (h : List.Forall₂ (RowRel tP) l₁ l₂) (m : List Bool) :
@@ -541,7 +550,7 @@ private theorem step_agree (pk : P.G₁.Carrier d) {tP : List (Entry P d)} (q : 
   obtain ⟨hrem, hF, h1, h2, h3, h4, h5, h6, hT⟩ := h
   have hhd := headD_rel hF
   have htail : sP.2.tail = tP.drop (sP.1.count + 1) := by rw [hrem, List.tail_drop]
-  have hFt : List.Forall₂ ERel sP.2.tail sI.2.tail := forall₂_tail hF
+  have hFt : List.Forall₂ ERel sP.2.tail sI.2.tail := by simpa using List.forall₂_drop 1 hF
   simp only [runWithAnswers_hdl]
   rcases q with m | m | L
   · obtain ⟨hi, hE, hEt, hins, hmem⟩ := entryOf_agree hA m
@@ -668,12 +677,6 @@ private def LogInv (pk : P.G₁.Carrier d) (ans : List (Scalar P d))
     s.1.tab₁.lookup L = some (Function.update w pk (ans.getD j 0))) ∧
   (∀ L, pk ∈ L → (s.1.tab₁.lookup L).isSome → (s.1.log.lookup L).isSome)
 
-private theorem lookup_cons_list {β : Type} (L L' : List (P.G₁.Carrier d)) (x : β)
-    (t : List (List (P.G₁.Carrier d) × β)) :
-    ((L, x) :: t).lookup L' = if L' = L then some x else t.lookup L' := by
-  simp only [List.lookup_cons]
-  split <;> simp_all
-
 private theorem logInv_step_H₁_new (pk : P.G₁.Carrier d) (ans : List (Scalar P d))
     (L : List (P.G₁.Carrier d)) (s : CoreState P d × List (Entry P d))
     (queries : List (ForkQuery P d)) (h : LogInv pk ans s queries) (hL : s.1.tab₁.lookup L = none) :
@@ -694,7 +697,7 @@ private theorem logInv_step_H₁_new (pk : P.G₁.Carrier d) (ans : List (Scalar
   split_ifs with hpk
   · simp only [runWithAnswers_map_query]
     refine ⟨by simp [hnq], fun L' j hj => ?_, fun L' hpk' hs' => ?_⟩
-    · simp only [lookup_cons_list] at hj ⊢
+    · simp only [List.lookup_cons_eq_ite] at hj ⊢
       by_cases hLL : L' = L
       · subst hLL
         simp only [↓reduceIte, Option.some.injEq] at hj ⊢
@@ -702,12 +705,9 @@ private theorem logInv_step_H₁_new (pk : P.G₁.Carrier d) (ans : List (Scalar
         exact ⟨(s.2.headD defaultEntry).weights, by simp [hnq], by rw [headD_drop, hnq]⟩
       · simp only [hLL, ↓reduceIte] at hj ⊢
         obtain ⟨w, hq, hw⟩ := hlog L' j hj
-        have hjl : j < queries.length := by
-          by_contra hc
-          rw [List.getElem?_eq_none (by omega)] at hq
-          cases hq
+        have hjl : j < queries.length := (List.getElem?_eq_some_iff.mp hq).1
         exact ⟨w, by rw [List.getElem?_append_left hjl, hq], hw⟩
-    · simp only [lookup_cons_list] at hs' ⊢
+    · simp only [List.lookup_cons_eq_ite] at hs' ⊢
       by_cases hLL : L' = L
       · simp [hLL]
       · simp only [hLL, ↓reduceIte] at hs' ⊢
@@ -719,11 +719,11 @@ private theorem logInv_step_H₁_new (pk : P.G₁.Carrier d) (ans : List (Scalar
         rintro rfl
         rw [hnot] at hj
         cases hj
-      exact ⟨w, hq, by simp only [lookup_cons_list, hLL, ↓reduceIte]; exact hw⟩
+      exact ⟨w, hq, by simp only [List.lookup_cons_eq_ite, hLL, ↓reduceIte]; exact hw⟩
     · by_cases hLL : L' = L
       · subst hLL
         exact absurd hpk' hpk
-      · simp only [lookup_cons_list, hLL, ↓reduceIte] at hs'
+      · simp only [List.lookup_cons_eq_ite, hLL, ↓reduceIte] at hs'
         exact htab L' hpk' hs'
 
 private theorem logInv_step (pk : P.G₁.Carrier d) (ans : List (Scalar P d)) (q : Query P d)
@@ -920,7 +920,7 @@ private noncomputable abbrev cu : (q : ForkQuery P d) → StateT ℕ PMF (ForkSp
 private noncomputable def countStep (pk : P.G₁.Carrier d) (v : Entry P d) (q : Query P d) :
     StateT (CoreState P d × ℕ) PMF (Spec P d q) := fun s =>
   (fun r : (Spec P d q × CoreState P d) × ℕ => (r.1.1, (r.1.2, r.2))) <$>
-    (interpret cu ((coreStep pk v q).run s.1)).run s.2
+    (interpret cu (coreStep pk v q s.1)).run s.2
 
 private theorem countingUniform_run_hdl {β : Type} (pk : P.G₁.Carrier d)
     (prog : OracleComp (Spec P d) β) (st : CoreState P d) (tape : List (Entry P d)) :
@@ -948,35 +948,11 @@ private def represent (s : CoreState P d × ℕ) : GameState P d :=
 private def IdealRows (α : Scalar P d) (s : CoreState P d × ℕ) : Prop :=
   ∀ x ∈ s.1.tab₀, x.2.1.sig = α • x.2.1.hash
 
-private theorem lookup_instBEq {α β : Type} [DecidableEq α] [BEq α] [LawfulBEq α] (k : α)
-    (l : List (α × β)) : @List.lookup α β instBEqOfDecidableEq k l = l.lookup k := by
-  rw [lawful_beq_subsingleton instBEqOfDecidableEq ‹BEq α›]
-
-private theorem stateT_pure_apply {σ α : Type} (x : α) (s : σ) :
-    (pure x : StateT σ PMF α) s = PMF.pure (x, s) := rfl
-
-private theorem stateT_map_apply {σ α β : Type} (f : α → β) (x : StateT σ PMF α) (s : σ) :
-    (f <$> x) s = (x s).map fun r => (f r.1, r.2) := by
-  change (StateT.run (f <$> x) s) = _
-  rw [StateT.run_map, PMF.monad_map_eq_map]
-  rfl
-
 private theorem lookup_represent (s : CoreState P d × ℕ) (m : List Bool) :
     @List.lookup _ _ instBEqOfDecidableEq m (represent s).tab₀ =
       (s.1.tab₀.lookup m).map fun p => p.1.hash := by
-  rw [lookup_instBEq]
+  rw [List.lookup_beq_congr instBEqOfDecidableEq _]
   exact List.lookup_map_snd s.1.tab₀ (fun p : Entry P d × ℕ => p.1.hash) m
-
-private theorem uniform_update_bind [Fintype (P.G₁.Carrier d)] {γ : Type} (pk : P.G₁.Carrier d)
-    (f : Wt P d → PMF γ) :
-    ((PMF.uniformOfFintype (Wt P d)).bind fun w => (PMF.uniformOfFintype (Scalar P d)).bind
-      fun a => f (Function.update w pk a)) = (PMF.uniformOfFintype (Wt P d)).bind f := by
-  let e : Wt P d × Scalar P d ≃ Wt P d × Scalar P d :=
-    { toFun := fun x => (Function.update x.1 pk x.2, x.1 pk)
-      invFun := fun x => (Function.update x.1 pk x.2, x.1 pk)
-      left_inv := fun x => by simp
-      right_inv := fun x => by simp }
-  exact Cslib.Probability.PMF.uniformOfFintype_bind_bind_fst_equiv e f
 
 section IdealSimulation
 
@@ -991,8 +967,6 @@ private theorem lazyStep_represent_H₀ (α : Scalar P d) (isSign : Bool) (m : L
     (lazyStep (α • P.G₁.generator d) α (cond isSign (.inl m) (.inr (.inl m))) s).map
         (fun r => (r.1, represent r.2)) =
       gameHandler α (cond isSign (.inl m) (.inr (.inl m))) (represent s) := by
-  have hconst : ∀ {γ : Type} (x : γ), ((unifPair P d).map fun hw => idealEntry α hw.1 hw.2).bind
-      (fun _ => PMF.pure x) = PMF.pure x := fun x => PMF.bind_const _ _
   cases isSign <;>
     (simp only [cond, lazyStep, countStep, coreStep, gameHandler,
         PMF.monad_pure_eq_pure, PMF.monad_map_eq_map, PMF.monad_bind_eq_bind, PMF.map_bind]
@@ -1002,9 +976,8 @@ private theorem lazyStep_represent_H₀ (α : Scalar P d) (isSign : Bool) (m : L
          rw [lookup_represent, hl]
          rfl
        rw [ROMSignature.run_oracle_of_lookup_eq_some hr, PMF.pure_bind]
-       simp only [StateT.run, interpret_pure, stateT_pure_apply,
-         PMF.pure_map, entryOf, insert₀, hl, Option.getD_some]
-       rw [hconst]
+       simp only [interp_norm, pmf_norm, entryOf, insert₀, hl, Option.getD_some]
+       rw [PMF.bind_const]
        have he : e.1.sig = α • e.1.hash := hs _ (List.mem_of_lookup_eq_some hl)
        simp [represent, he]
      | none =>
@@ -1012,8 +985,7 @@ private theorem lazyStep_represent_H₀ (α : Scalar P d) (isSign : Bool) (m : L
          rw [lookup_represent, hl]
          rfl
        rw [ROMSignature.run_oracle_of_lookup_eq_none hr]
-       simp only [StateT.run, interpret_pure, stateT_pure_apply,
-         entryOf, insert₀, hl, Option.getD_none, unifPair, pmf_norm]
+       simp only [interp_norm, pmf_norm, entryOf, insert₀, hl, Option.getD_none, unifPair]
        refine congrArg _ (funext fun h => ?_)
        simp [represent, idealEntry, PMF.bind_const])
 
@@ -1029,25 +1001,25 @@ private theorem lazyStep_represent (α : Scalar P d) (q : Query P d) (s : CoreSt
     cases hl : s.1.tab₁.lookup L with
     | some w =>
       have hr : @List.lookup _ _ instBEqOfDecidableEq L (represent s).tab₁ = some w := by
-        rw [lookup_instBEq]
+        rw [List.lookup_beq_congr instBEqOfDecidableEq _]
         exact hl
       rw [ROMSignature.run_oracle_of_lookup_eq_some hr, PMF.pure_bind]
-      simp only [StateT.run, hl, interpret_pure, stateT_pure_apply, PMF.pure_map, PMF.bind_const]
+      simp only [interp_norm, pmf_norm, PMF.bind_const]
       simp [represent]
     | none =>
       have hr : @List.lookup _ _ instBEqOfDecidableEq L (represent s).tab₁ = none := by
-        rw [lookup_instBEq]
+        rw [List.lookup_beq_congr instBEqOfDecidableEq _]
         exact hl
       rw [ROMSignature.run_oracle_of_lookup_eq_none hr]
       by_cases hpk : α • P.G₁.generator d ∈ L
-      · simp only [StateT.run, hl, hpk, ↓reduceIte, interpret_map, interpret_query, unifPair,
-          idealEntry, pmf_norm]
+      · simp only [hpk, ↓reduceIte, interp_norm, pmf_norm, unifPair, idealEntry]
         rw [PMF.bind_const]
-        conv_rhs => rw [← uniform_update_bind (α • P.G₁.generator d)]
+        conv_rhs =>
+          rw [← Cslib.Probability.PMF.uniformOfFintype_bind_bind_adaptiveUpdate
+            (fun _ => α • P.G₁.generator d) (fun _ _ => rfl)]
         refine congrArg _ (funext fun w => ?_)
-        simp [stateT_map_apply, cu, countingUniform, Function.comp_def, represent, PMF.map]
-      · simp only [StateT.run, hl, hpk, ↓reduceIte, interpret_pure, stateT_pure_apply,
-          unifPair, idealEntry, pmf_norm]
+        simp [cu, countingUniform, StateT.run, pmf_norm, represent, PMF.map]
+      · simp only [hpk, ↓reduceIte, interp_norm, pmf_norm, unifPair, idealEntry]
         rw [PMF.bind_const]
         simp [represent]
 
@@ -1056,37 +1028,25 @@ private theorem idealRows_preserve (pk : P.G₁.Carrier d) (α : Scalar P d) (q 
     (h : (a, s') ∈ (lazyStep pk α q s).support) : IdealRows α s' := by
   simp only [lazyStep, PMF.mem_support_bind_iff, PMF.support_map, Set.mem_image] at h
   obtain ⟨v, ⟨hw, -, rfl⟩, hv⟩ := h
-  have hrow : ∀ m, ∀ x ∈ insert₀ s.1 m (idealEntry α hw.1 hw.2), x.2.1.sig = α • x.2.1.hash := by
-    intro m x hx
-    rcases mem_insert₀_iff hx with hx | rfl
-    · exact hs x hx
-    · rfl
+  have hrow : ∀ m, ∀ x ∈ insert₀ s.1 m (idealEntry α hw.1 hw.2), x.2.1.sig = α • x.2.1.hash :=
+    fun m x hx => (mem_insert₀_iff hx).elim (hs x) fun heq => heq ▸ rfl
   rcases q with m | m | L
-  · simp only [countStep, coreStep, StateT.run, interpret_pure, stateT_pure_apply,
-      PMF.monad_map_eq_map, PMF.pure_map, PMF.support_pure, Set.mem_singleton_iff] at hv
-    obtain ⟨-, rfl⟩ := Prod.mk.inj hv
-    exact hrow m
-  · simp only [countStep, coreStep, StateT.run, interpret_pure, stateT_pure_apply,
-      PMF.monad_map_eq_map, PMF.pure_map, PMF.support_pure, Set.mem_singleton_iff] at hv
-    obtain ⟨-, rfl⟩ := Prod.mk.inj hv
-    exact hrow m
-  · simp only [countStep, coreStep, StateT.run] at hv
+  · simp only [countStep, coreStep, interp_norm, pmf_norm, PMF.support_pure,
+      Set.mem_singleton_iff] at hv
+    exact (Prod.mk.inj hv).2 ▸ hrow m
+  · simp only [countStep, coreStep, interp_norm, pmf_norm, PMF.support_pure,
+      Set.mem_singleton_iff] at hv
+    exact (Prod.mk.inj hv).2 ▸ hrow m
+  · simp only [countStep, coreStep] at hv
     split at hv
-    · simp only [interpret_pure, stateT_pure_apply, PMF.monad_map_eq_map, PMF.pure_map,
-        PMF.support_pure, Set.mem_singleton_iff] at hv
-      obtain ⟨-, rfl⟩ := Prod.mk.inj hv
-      exact hs
+    · simp only [interp_norm, pmf_norm, PMF.support_pure, Set.mem_singleton_iff] at hv
+      exact (Prod.mk.inj hv).2 ▸ hs
     · split_ifs at hv
-      · simp only [interpret_map, interpret_query, stateT_map_apply, cu, countingUniform,
-          PMF.monad_map_eq_map, PMF.map_comp, PMF.support_map, Set.mem_image,
-          Function.comp_def] at hv
+      · simp only [interp_norm, pmf_norm, cu, PMF.support_map, Set.mem_image] at hv
         obtain ⟨_, -, hx⟩ := hv
-        obtain ⟨-, rfl⟩ := Prod.mk.inj hx
-        exact hs
-      · simp only [interpret_pure, stateT_pure_apply, PMF.monad_map_eq_map, PMF.pure_map,
-          PMF.support_pure, Set.mem_singleton_iff] at hv
-        obtain ⟨-, rfl⟩ := Prod.mk.inj hv
-        exact hs
+        exact (Prod.mk.inj hx).2 ▸ hs
+      · simp only [interp_norm, pmf_norm, PMF.support_pure, Set.mem_singleton_iff] at hv
+        exact (Prod.mk.inj hv).2 ▸ hs
 
 private theorem ideal_eq_game (α : Scalar P d) (A : Forger P d) (c : A.Coins) {K : ℕ}
     (hK : (bdnRun A (α • P.G₁.generator d) c).IsQueryBounded K) :
@@ -1249,28 +1209,6 @@ private theorem signed_step (pk : P.G₁.Carrier d) (q : Query P d)
       · rw [runWithAnswers_map_query]; simp
       · exact le_rfl
 
-private theorem bdnRun_bounds {A : Forger P d} {Qs Q₀ Q₁ : ℕ} (hA : A.CallBounded Qs Q₀ Q₁)
-    (pk : P.G₁.Carrier d) (c : A.Coins) :
-    (bdnRun A pk c).IsQueryBounded (Qs + Q₀ + Q₁ + 2) ∧
-      IsCostBounded signCost (bdnRun A pk c) Qs ∧
-      IsCostBounded hash₁Cost (bdnRun A pk c) (Q₁ + 1) := by
-  have htot : (A.forge pk c).IsQueryBounded (Qs + Q₀ + Q₁) :=
-    (((hA pk c).1.add (hA pk c).2.1).add (hA pk c).2.2).of_le fun q => by
-      rcases q with _ | _ | _ <;> simp [signCost, hash₀Cost, hash₁Cost]
-  have hfin : ∀ (cost : Query P d → ℕ) (k : ℕ),
-      (∀ forged : Forgery P d, cost (.inr (.inl forged.msg)) + cost (.inr (.inr forged.pks)) ≤ k) →
-      ∀ forged : Forgery P d, IsCostBounded cost (do
-        let h ← OracleComp.query (spec := Spec P d) (.inr (.inl forged.msg))
-        let w ← OracleComp.query (spec := Spec P d) (.inr (.inr forged.pks))
-        return (⟨forged, h, w⟩ : RunOutput P d)) k := fun cost k hk forged =>
-    ((IsCostBounded.query (cost := cost) (spec := Spec P d) (.inr (.inl forged.msg))).bind
-      fun _ => (IsCostBounded.query (cost := cost) (spec := Spec P d)
-        (.inr (.inr forged.pks))).bind fun _ => IsCostBounded.pure _ 0).mono
-      (by have := hk forged; omega)
-  exact ⟨(htot.bind (hfin _ 2 fun _ => le_rfl)).mono (by omega),
-    ((hA pk c).1.bind (hfin signCost 0 fun _ => by simp [signCost])).mono (by omega),
-    (hA pk c).2.2.bind (hfin hash₁Cost 1 fun _ => by simp [hash₁Cost])⟩
-
 private theorem forall₂_ofFn {α β : Type} {R : α → β → Prop} :
     ∀ {n : ℕ} (f : Fin n → α) (g : Fin n → β), (∀ i, R (f i) (g i)) →
       List.Forall₂ R (List.ofFn f) (List.ofFn g)
@@ -1341,20 +1279,16 @@ private theorem named_of_good (A : Forger P d) (α : Scalar P d) (v₀ : P.G₀.
   obtain ⟨-, -, -, -, h3, -, -, h6, hT⟩ := hAg'
   rw [← hout, ← h3] at hwin
   rw [← hout] at hlookI
-  have hrel := lookup_rowRel hT R.1.1.forged.msg
-  rw [hlookI] at hrel
   obtain ⟨eP, hlookP, hE, hEt⟩ : ∃ eP, R.1.2.1.tab₀.lookup R.1.1.forged.msg = some (eP, i) ∧
       ERel eP eI ∧ eP = tP.getD i defaultEntry := by
-    revert hrel
-    cases hP : R.1.2.1.tab₀.lookup R.1.1.forged.msg with
-    | none => intro hrel; cases hrel
-    | some a =>
-      intro hrel
-      cases hrel with
-      | some hab =>
-        obtain ⟨h1', h2', h3'⟩ := hab
-        dsimp only at h1' h2'
-        exact ⟨a.1, by rw [← h1'], h2', by rw [h3', h1']⟩
+    have hrel := lookup_rowRel hT R.1.1.forged.msg
+    rw [hlookI] at hrel
+    generalize hP : R.1.2.1.tab₀.lookup R.1.1.forged.msg = x at hrel
+    cases hrel with
+    | some hab =>
+      obtain ⟨h1, h2, h3⟩ := hab
+      dsimp only at h1
+      exact ⟨_, by rw [← h1], h2, by rwa [h1] at h3⟩
   have hr : eP.hash = eP.exp • v₀ := by rw [hEt]; exact (getD_progTape _ v₀ x i).2 hcs
   have hr0 : eP.exp ≠ 0 := fun h0 => hne (by rw [← hE.1, hr, h0, zero_smul])
   obtain ⟨-, htab⟩ := runAns_bdnRun_final A pk c (CoreState.init, tP) ans
@@ -1363,10 +1297,7 @@ private theorem named_of_good (A : Forger P d) (α : Scalar P d) (v₀ : P.G₀.
   obtain ⟨w, hqj, -⟩ := hlogI _ _ hj
   change R.1.2.1.log.lookup R.1.1.forged.pks = some j at hj
   change R.2[j]? = some (R.1.1.forged.pks, w) at hqj
-  have hjlt : j < R.2.length := by
-    by_contra hc
-    rw [List.getElem?_eq_none (by omega)] at hqj
-    cases hqj
+  have hjlt : j < R.2.length := (List.getElem?_eq_some_iff.mp hqj).1
   have hfin : (finish pk v₀ (R.1.1, R.1.2.1)).1 = some j := by
     simp only [finish, hlookP, hj]
     split_ifs with hc
@@ -1503,12 +1434,15 @@ private theorem acc_eq (A : Forger P d) (u₀ : P.G₀.Carrier d) (u₁ : P.G₁
   simp only [zero_add, Function.comp_def]
   rfl
 
-private theorem mul_bind_apply_le {α β : Type} (c : ℝ≥0∞) (p : PMF α) (f g : α → PMF β) (y : β)
-    (h : ∀ x, f x y ≤ c * g x y) : (p.bind f) y ≤ c * (p.bind g) y := by
+private theorem bind_le_mul_add {α β : Type} (μ : PMF α) (f g : α → PMF β) (b b' : β)
+    (c k : ℝ≥0∞) (h : ∀ a, f a b ≤ c * g a b' + k) : (μ.bind f) b ≤ c * (μ.bind g) b' + k := by
   rw [PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_mul_left]
-  refine tsum_le_tsum fun x => ?_
-  rw [mul_left_comm c]
-  exact mul_le_mul_of_nonneg_left (h x) zero_le
+  calc ∑' a, μ a * f a b ≤ ∑' a, (c * (μ a * g a b') + μ a * k) :=
+        tsum_le_tsum fun a => by
+          rw [mul_left_comm, ← mul_add]
+          exact mul_le_mul_of_nonneg_left (h a) zero_le
+    _ = _ := by
+        rw [tsum_add, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
 
 private theorem zero_h_le (K : ℕ) :
     ((PMF.iid (unifPair P d) K).map fun hw => decide (∃ t, (hw t).1 = 0)) true ≤
@@ -1617,9 +1551,11 @@ private theorem game_le_acc (A : Forger P d) {Qs Q₀ Q₁ : ℕ} (hA : A.CallBo
       c₀ * ((PMF.iid (unifPair P d) K).bind fun hw =>
         (PMF.uniformOfFintype (Fin (Q₁ + 1) → Scalar P d)).bind fun h =>
           (PMF.iid coin K).map fun cs => decide (Gd cs hw h)) true := by
-    refine mul_bind_apply_le c₀ _ _ _ true fun hw => ?_
-    rw [← PMF.bind_pure_comp]
-    refine mul_bind_apply_le c₀ _ _ _ true fun h => ?_
+    rw [← add_zero (c₀ * _)]
+    refine bind_le_mul_add _ _ _ true true c₀ 0 fun hw => ?_
+    rw [← PMF.bind_pure_comp, add_zero, ← add_zero (c₀ * _)]
+    refine bind_le_mul_add _ _ _ true true c₀ 0 fun h => ?_
+    rw [add_zero]
     by_cases hW : WinsNonzero A α c hw h
     · have ⟨hwin, e, i, hl, hne⟩ := hW
       obtain ⟨hinv, hcount, hsig⟩ := ideal_run_facts A hA α c hw h
@@ -1648,16 +1584,6 @@ private theorem game_le_acc (A : Forger P d) {Qs Q₀ Q₁ : ℕ} (hA : A.CallBo
     simp only [Function.comp_apply, decide_eq_true hG, PMF.pure_apply, pk, hn, ↓reduceIte, le_rfl]
   · simp [hG]
 
-private theorem bind_le_mul_add {α β : Type} (μ : PMF α) (f g : α → PMF β) (b b' : β)
-    (c k : ℝ≥0∞) (h : ∀ a, f a b ≤ c * g a b' + k) : (μ.bind f) b ≤ c * (μ.bind g) b' + k := by
-  rw [PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_mul_left]
-  calc ∑' a, μ a * f a b ≤ ∑' a, (c * (μ a * g a b') + μ a * k) :=
-        tsum_le_tsum fun a => by
-          rw [mul_left_comm, ← mul_add]
-          exact mul_le_mul_of_nonneg_left (h a) zero_le
-    _ = _ := by
-        rw [tsum_add, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
-
 omit [Fintype (P.G₀.Carrier d)] [Fintype (P.G₁.Carrier d)] in
 private theorem progS_zero_acc (A : Forger P d) {K Q : ℕ} (α : Scalar P d) (c : A.Coins)
     (x : Fin K → Raw P d) :
@@ -1672,13 +1598,9 @@ private theorem progS_zero_acc (A : Forger P d) {K Q : ℕ} (α : Scalar P d) (c
 private theorem coronCoin_true (Qs : ℕ) :
     (((PMF.uniformOfFintype (Fin (Qs + 1))).map fun i => decide (i.val = 0)) true).toReal =
       ((Qs : ℝ) + 1)⁻¹ := by
-  rw [PMF.map_apply, tsum_eq_single ⟨0, Nat.succ_pos _⟩]
-  · rw [PMF.uniformOfFintype_apply, Fintype.card_fin]
-    simp only [decide_true, ↓reduceIte, ENNReal.toReal_inv]
-    rw [ENNReal.toReal_natCast, Nat.cast_add, Nat.cast_one]
-  · intro i hi
-    have hne : i.val ≠ 0 := fun h => hi (Fin.ext h)
-    simp [hne]
+  rw [PMF.map_apply_eq_of_unique _ (a₀ := ⟨0, Nat.succ_pos _⟩) (b := true) rfl
+    fun _ _ h => Fin.ext (of_decide_eq_true h), PMF.uniformOfFintype_apply, Fintype.card_fin,
+    ENNReal.toReal_inv, ENNReal.toReal_natCast, Nat.cast_succ]
 
 private theorem game_le_accS (A : Forger P d) {Qs Q₀ Q₁ : ℕ} (hA : A.CallBounded Qs Q₀ Q₁) :
     let coin := (PMF.uniformOfFintype (Fin (Qs + 1))).map fun i => decide (i.val = 0)
@@ -1734,16 +1656,15 @@ theorem succProbability_eufCmaGame_le_coCdh (A : Forger P d) {Qs Q₀ Q₁ : ℕ
     · simp only [IsQueryBounded, isCostBounded_map_iff]
       exact (IsCostBounded.query _).mono (by omega)
     · exact isQueryBounded_forkProgram hA _ _ _ _
-  have hfork := le_add_sqrt_fork (H := Scalar P d) (Query := ForkQuery P d)
-    (firstS P d A (Qs + Q₀ + Q₁ + 2) coin) (progS A) (0 : Scalar P d) hq
-  have hfrk := ENNReal.toReal_mono (PMF.apply_ne_top _ _)
-    (fork_le_bdnCoCdhGame A (Qs + Q₀ + Q₁ + 2) (Q₁ + 1) coin)
-  simp only [Probability.PMF.monad_bind_eq_bind, Probability.PMF.monad_pure_eq_pure] at hfork
-  have hcard : (Fintype.card (Scalar P d) : ℝ) = P.G₀.order d := by simp [Scalar, ZMod.card]
-  rw [hcard] at hfork
   set accS := ((firstS P d A (Qs + Q₀ + Q₁ + 2) coin).bind fun s =>
     ((interpret cu (progS A s)).run 0).bind fun run =>
       PMF.pure (validIndex (Q₁ + 1) run.2 (forkNamedPosition run)).isSome) true
+  have hacc := toReal_le_add_sqrt_fork_of_le (H := Scalar P d) (Query := ForkQuery P d)
+    (firstS P d A (Qs + Q₀ + Q₁ + 2) coin) (progS A) (0 : Scalar P d) hq
+    (ε := 0) ENNReal.zero_ne_top (by simp only [add_zero]; exact le_rfl)
+    (fork_le_bdnCoCdhGame A (Qs + Q₀ + Q₁ + 2) (Q₁ + 1) coin) (PMF.apply_ne_top _ _)
+  have hcard : (Fintype.card (Scalar P d) : ℝ) = P.G₀.order d := by simp [Scalar, ZMod.card]
+  rw [hcard, ENNReal.toReal_zero, add_zero, Nat.cast_add, Nat.cast_one] at hacc
   have hqne : ((P.G₀.order d : ℕ) : ℝ≥0∞) ≠ 0 := by exact_mod_cast (P.G₀.prime_order d).ne_zero
   have hmain' : (eufCmaGame P d A true).toReal ≤
       2.72 * ((Qs : ℝ) + 1) * accS.toReal + (Qs + Q₀ + Q₁ + 2 : ℝ) / P.G₀.order d := by
@@ -1752,17 +1673,6 @@ theorem succProbability_eufCmaGame_le_coCdh (A : Forger P d) {Qs Q₀ Q₁ : ℕ
     ennreal_to_real at h
     simpa only [Nat.cast_add, Nat.cast_ofNat] using h
   simp only [Game.succProbability, ENNReal.coe_toNNReal_eq_toReal]
-  have hsq : Real.sqrt ((Q₁ + 1 : ℕ) * ((Forking.fork (firstS P d A (Qs + Q₀ + Q₁ + 2) coin)
-      (forkingAlgorithm (H := Scalar P d) 0 (Q₁ + 1) (progS A))).map
-        Option.isSome true).toReal) ≤ Real.sqrt ((Q₁ + 1 : ℝ) *
-          (bdnCoCdhGame P d A (Qs + Q₀ + Q₁ + 2) (Q₁ + 1) coin true).toReal) := by
-    apply Real.sqrt_le_sqrt
-    push_cast
-    exact mul_le_mul_of_nonneg_left hfrk (by positivity)
-  have hacc : accS.toReal ≤ (Q₁ + 1 : ℝ) / P.G₀.order d + Real.sqrt ((Q₁ + 1 : ℝ) *
-      (bdnCoCdhGame P d A (Qs + Q₀ + Q₁ + 2) (Q₁ + 1) coin true).toReal) := by
-    refine (le_trans (le_of_eq rfl) hfork).trans ?_
-    cast_linarith [hsq]
   change (eufCmaGame P d A true).toReal ≤
     2.72 * (Qs + 1 : ℝ) * (((Q₁ + 1 : ℝ) / P.G₀.order d) +
       Real.sqrt ((Q₁ + 1 : ℝ) * (bdnCoCdhGame P d A (Qs + Q₀ + Q₁ + 2) (Q₁ + 1) coin true).toReal))
