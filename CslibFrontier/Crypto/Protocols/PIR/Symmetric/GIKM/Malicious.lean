@@ -18,10 +18,10 @@ import CslibFrontier.Tactic.UniformRelabel
 
 Zero-sum masking (`Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.Basic`) protects the database only
 against honest users: a malicious user can send query tuples that no honest user sends and learn a
-function of several entries (`not_isMaliciousDataPrivate_twoServerZeroSum`). Gertner, Ishai,
-Kushilevitz and Malkin [GertnerIshaiKushilevitzMalkin2000] repair this with *conditional
-disclosure of secrets* (CDS): the masks are disclosed to the user only on query tuples that an
-honest user could have sent. This module formalizes that compiler on top of
+function of several entries (`not_isMaliciousDataPrivate_twoServerZeroSum`). Following Gertner,
+Ishai, Kushilevitz and Malkin [GertnerIshaiKushilevitzMalkin2000], this is repaired with
+*conditional disclosure of secrets* (CDS): the masks are disclosed to the user only on query tuples
+that an honest user could have sent. This module formalizes that compiler on top of
 `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.Basic`.
 
 1. **Multi-party CDS** (`CDSScheme`). Parties `s : S` hold inputs `x s`, a common secret and shared
@@ -30,8 +30,8 @@ honest user could have sent. This module formalizes that compiler on top of
    does not depend on the secret (`secure`).
 2. **The truth-table CDS** (`truthTableCDS`). For an arbitrary predicate on finite inputs: for
    every input tuple `a` the parties additively share the secret, and party `s` reveals its share
-   for `a` only if `a` satisfies the predicate and agrees with its input at `s`, sending fresh
-   randomness otherwise. Security is a measure-preserving shift of the share masks.
+   for `a` if `a` satisfies the predicate and agrees with its input at `s`, and sends `0`
+   otherwise. Security is a measure-preserving shift of the share masks.
 3. **The PIR + CDS compiler** (`pirCDSCompiler`). For a PIR scheme with linear reconstruction
    (`LinearRecon`) and a CDS for the predicate `HonestQuery P` (the query tuple is in the support
    of an honest query), the servers share a uniform mask tuple `m`; server `s` returns its masked
@@ -39,15 +39,14 @@ honest user could have sent. This module formalizes that compiler on top of
    `t`-privacy of the PIR scheme, and is data private against malicious users
    (`isMaliciousDataPrivate_pirCDSCompiler`): on an honest query tuple for `i` the answers depend
    only on `x i`, and on any other tuple not on the database at all.
-4. **Instances.** Malicious-user two-server SPIR from CGKS two-server PIR
-   (`maliciousTwoServerSPIR`; honest two-server query tuples are exactly the pairs adding up to a
-   unit vector, `honestQuery_twoServer_iff`) and malicious-user `t`-private SPIR from linear Shamir
-   PIR (`maliciousShamirSPIR`).
+4. **Instances.** Exponential-size truth-table instantiations of malicious-user two-server SPIR
+   from CGKS two-server PIR (`maliciousTwoServerSPIR`; honest two-server query tuples are exactly
+   the pairs adding up to a unit vector, `honestQuery_twoServer_iff`) and malicious-user
+   `t`-private SPIR from linear Shamir PIR (`maliciousShamirSPIR`).
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.CDSScheme`,
-  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.TruthTableRand`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.truthTableMsg`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.truthTableCDS`.
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.HonestQuery`,
@@ -66,7 +65,6 @@ honest user could have sent. This module formalizes that compiler on top of
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isCorrect_maliciousTwoServerSPIR`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isUserPrivate_maliciousTwoServerSPIR`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isMaliciousDataPrivate_maliciousTwoServerSPIR`,
-  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isHonestDataPrivate_maliciousTwoServerSPIR`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isCorrect_maliciousShamirSPIR`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isTPrivate_maliciousShamirSPIR`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isMaliciousDataPrivate_maliciousShamirSPIR`.
@@ -74,15 +72,15 @@ honest user could have sent. This module formalizes that compiler on top of
 ## Implementation notes
 
 * The CDS used in `maliciousTwoServerSPIR` and `maliciousShamirSPIR` is the generic truth-table
-  CDS, whose randomness and messages are indexed by all input tuples.
-  [GertnerIshaiKushilevitzMalkin2000] use communication-efficient linear CDS schemes for the
+  CDS, whose randomness and messages are indexed by all `|S → Q|` input tuples (exponential answer
+  size). [GertnerIshaiKushilevitzMalkin2000] use communication-efficient linear CDS schemes for the
   specific PIR query-validity predicates; correctness and malicious data privacy are formalized
-  here, but not communication complexity bounds.
+  here, not communication complexity bounds.
 * The CDS predicate is the support of the honest query generator itself (`HonestQuery`), so the
   compiler needs no separate description of valid queries; for the two-server scheme it is
   characterized explicitly by `honestQuery_twoServer_iff`.
-* Internal theorem/section numbering of [GertnerIshaiKushilevitzMalkin2000] is omitted because
-  the full journal text was not inspected directly.
+* Internal theorem/section numbering of [GertnerIshaiKushilevitzMalkin2000] is omitted and
+  result registration is deferred because the full journal text was not inspected directly.
 
 ## References
 
@@ -93,7 +91,7 @@ honest user could have sent. This module formalizes that compiler on top of
   Retrieval*][ChorGoldreichKushilevitzSudan1998], J. ACM 45(6), 1998
 -/
 
-@[expose] public section
+public section
 
 open Cslib Cslib.Crypto.Protocols
 open scoped ENNReal
@@ -125,24 +123,19 @@ section TruthTable
 variable {S X G : Type} [Fintype S] [DecidableEq S] [Fintype X] [DecidableEq X]
   [AddCommGroup G] [Fintype G]
 
-/-- The shared randomness of the truth-table CDS: share masks and fresh padding values, one per
-input tuple and party. -/
-abbrev TruthTableRand (S X G : Type) : Type :=
-  ((S → X) → S → G) × ((S → X) → S → G)
-
 /-- The message of party `s` with input `xs` in the truth-table CDS: for every input tuple `a`, its
-additive share `fixSum s₀ σ (c.1 a) s` of the secret if `pred a` holds and `a s = xs`, and the
-fresh value `c.2 a s` otherwise. -/
-def truthTableMsg (pred : (S → X) → Prop) [DecidablePred pred] (s₀ s : S) (xs : X) (σ : G)
-    (c : TruthTableRand S X G) (a : S → X) : G :=
-  if pred a ∧ a s = xs then fixSum s₀ σ (c.1 a) s else c.2 a s
+additive share `fixSum s₀ σ (c a) s` of the secret if `pred a` holds and `a s = xs`, and `0`
+otherwise. -/
+@[expose] def truthTableMsg (pred : (S → X) → Prop) [DecidablePred pred] (s₀ s : S) (xs : X) (σ : G)
+    (c : (S → X) → S → G) (a : S → X) : G :=
+  if pred a ∧ a s = xs then fixSum s₀ σ (c a) s else 0
 
 /-- **The truth-table CDS** for an arbitrary predicate `pred` on `S → X`: for every input tuple
-`a`, the parties additively share the secret with fresh shares `fixSum s₀ σ (z a)`; party `s` sends
-its share for `a` when `pred a` holds and `a s = x s`, and a fresh random value `r a s` otherwise.
-The referee adds the shares for `a = x`. -/
+`a`, the parties additively share the secret with fresh shares `fixSum s₀ σ (c a)`; party `s` sends
+its share for `a` when `pred a` holds and `a s = x s`, and `0` otherwise. The referee adds the
+shares for `a = x`. -/
 noncomputable def truthTableCDS (pred : (S → X) → Prop) [DecidablePred pred] (s₀ : S) :
-    CDSScheme S X G (TruthTableRand S X G) ((S → X) → G) pred where
+    CDSScheme S X G ((S → X) → S → G) ((S → X) → G) pred where
   srLaw := Probability.PMF.uniformOfFintype _
   msg := truthTableMsg pred s₀
   decode x m := ∑ s, m s x
@@ -151,18 +144,17 @@ noncomputable def truthTableCDS (pred : (S → X) → Prop) [DecidablePred pred]
     classical
     let δ : (S → X) → S → G := fun a =>
       if h : ∃ s, a s ≠ x s then Pi.single s₀ (σ₀ - σ₁) - Pi.single h.choose (σ₀ - σ₁) else 0
-    relabel_uniform ((Equiv.addRight δ).prodCongr (Equiv.refl _)) with c
-    rcases c with ⟨c₁, c₂⟩
+    relabel_uniform (Equiv.addRight δ) with c
     funext j a
     by_cases ha : pred a ∧ a j = x j
     · have hex : ∃ s, a s ≠ x s := by
         by_contra hno
         exact hx (funext (fun s => not_not.mp (fun h => hno ⟨s, h⟩)) ▸ ha.1)
       have hj : j ≠ hex.choose := fun hjc => hex.choose_spec (hjc ▸ ha.2)
-      simp only [truthTableMsg, ha, and_self, ite_true, Equiv.prodCongr_apply, Prod.map_apply,
-        Equiv.coe_addRight, Pi.add_apply, δ, hex, ↓reduceDIte, fixSum, Pi.sub_apply,
-        Finset.sum_add_distrib, Finset.sum_sub_distrib, Finset.sum_pi_single', Finset.mem_univ,
-        sub_self, add_zero, Pi.single_eq_of_ne hj, sub_zero]
+      simp only [truthTableMsg, ha, and_self, ite_true, Equiv.coe_addRight, Pi.add_apply, δ, hex,
+        ↓reduceDIte, fixSum, Pi.sub_apply, Finset.sum_add_distrib, Finset.sum_sub_distrib,
+        Finset.sum_pi_single', Finset.mem_univ, sub_self, add_zero, Pi.single_eq_of_ne hj,
+        sub_zero]
       by_cases hjs : j = s₀
       · subst hjs
         simp only [Pi.single_eq_same]
@@ -186,8 +178,8 @@ def HonestQuery (P : PIR.Scheme ι S R Q G) (q : S → Q) : Prop :=
 variable (P : PIR.Scheme ι S R Q G) (L : LinearRecon P)
   (cds : CDSScheme S Q G CRand Msg (HonestQuery P))
 
-/-- **The PIR + CDS compiler** ([GertnerIshaiKushilevitzMalkin2000]): the servers share a uniform
-mask tuple `m` and CDS randomness `c`; server `s` returns its masked PIR answer
+/-- **The PIR + CDS compiler** (after [GertnerIshaiKushilevitzMalkin2000]): the servers share a
+uniform mask tuple `m` and CDS randomness `c`; server `s` returns its masked PIR answer
 `answer s x (q s) + (weight s)⁻¹ (m s)` together with its CDS message disclosing the total mask
 `∑ m` under the condition that the query tuple is honest. The user recovers `∑ m` and unmasks the
 weighted sum of the answers. -/
@@ -205,13 +197,6 @@ theorem queryDist_pirCDSCompiler (i : ι) :
       (ProbComp.eval (P.query i)).map fun rq => (rq, rq.2) := by
   simp only [SPIRScheme.queryDist, pirCDSCompiler, ProbComp.eval_map]
 
-/-- The CDS part of every possible shared randomness is possible for the CDS. -/
-theorem mem_support_srLaw_pirCDSCompiler {sr : (S → G) × CRand}
-    (hsr : sr ∈ (pirCDSCompiler P L cds).srLaw.support) : sr.2 ∈ cds.srLaw.support := by
-  simp only [pirCDSCompiler] at hsr
-  supp_cases hsr with ⟨m, c, hc, rfl⟩
-  exact hc
-
 /-- The answer law of the compiled scheme on the query tuple `q` when the weighted sum of the
 honest answers is `σ`: uniform masked answers, with the CDS disclosing `∑ u - σ`. -/
 noncomputable def maskedAnswerDist (q : S → Q) (σ : G) : PMF (S → G × Msg) :=
@@ -227,8 +212,9 @@ theorem isCorrect_pirCDSCompiler (hP : P.IsCorrect) : (pirCDSCompiler P L cds).I
   intro x i st q' hst sr hsr
   rw [queryDist_pirCDSCompiler] at hst
   supp_cases hst with ⟨⟨r, q⟩, hrq, rfl, rfl⟩
-  have hdec := cds.correct q ⟨i, r, hrq⟩ (∑ j, sr.1 j) sr.2
-    (mem_support_srLaw_pirCDSCompiler P L cds hsr)
+  simp only [pirCDSCompiler] at hsr
+  supp_cases hsr with ⟨m, c, hc, rfl⟩
+  have hdec := cds.correct q ⟨i, r, hrq⟩ (∑ j, m j) c hc
   simp only [pirCDSCompiler, hdec, map_add, AddEquiv.apply_symm_apply, Finset.sum_add_distrib,
     add_sub_cancel_right]
   rw [← L.reconstruct_eq]
@@ -271,8 +257,8 @@ theorem maskedAnswerDist_eq_of_not_honestQuery {q : S → Q} (hq : ¬ HonestQuer
   rw [key, key, cds.secure q hq]
 
 /-- **The PIR + CDS compiler is data private against malicious users**
-([GertnerIshaiKushilevitzMalkin2000]). On an honest query tuple for `i` the answers depend only on
-`x i`; on any other query tuple they do not depend on the database at all. -/
+(after [GertnerIshaiKushilevitzMalkin2000]). On an honest query tuple for `i` the answers depend
+only on `x i`; on any other query tuple they do not depend on the database at all. -/
 theorem isMaliciousDataPrivate_pirCDSCompiler :
     (pirCDSCompiler P L cds).IsMaliciousDataPrivate := by
   intro q
@@ -285,11 +271,16 @@ theorem isMaliciousDataPrivate_pirCDSCompiler :
     rw [answerDist_pirCDSCompiler, answerDist_pirCDSCompiler]
     exact maskedAnswerDist_eq_of_not_honestQuery L cds hq _ _
 
-/-- The PIR + CDS compiler is data private against honest users. -/
-theorem isHonestDataPrivate_pirCDSCompiler (hP : P.IsCorrect) :
-    (pirCDSCompiler P L cds).IsHonestDataPrivate :=
-  (isMaliciousDataPrivate_pirCDSCompiler L cds).isHonestDataPrivate
-    (isCorrect_pirCDSCompiler L cds hP)
+/-- The PIR + CDS compiler is data private against honest users (directly from `LinearRecon`,
+without requiring `P.IsCorrect`). -/
+theorem isHonestDataPrivate_pirCDSCompiler :
+    (pirCDSCompiler P L cds).IsHonestDataPrivate := by
+  rw [SPIRScheme.isHonestDataPrivate_iff]
+  intro i x₀ x₁ hx st q' hst
+  rw [queryDist_pirCDSCompiler] at hst
+  supp_cases hst with ⟨⟨r, q⟩, hrq, rfl, rfl⟩
+  rw [answerDist_pirCDSCompiler, answerDist_pirCDSCompiler, L.sum_answer_eq x₀ i r q hrq,
+    L.sum_answer_eq x₁ i r q hrq, hx]
 
 end Compiler
 
@@ -324,11 +315,15 @@ theorem honestQuery_twoServer_iff (q : Bool → ι → Bool) :
     rwa [hq] at hrq'
 
 open Classical in
-/-- **Malicious-user two-server SPIR** ([GertnerIshaiKushilevitzMalkin2000]): CGKS two-server PIR,
-compiled with the truth-table CDS for honest query tuples. -/
+/-- **Exponential-size truth-table malicious-user two-server SPIR** (following
+[GertnerIshaiKushilevitzMalkin2000]): CGKS two-server PIR compiled via `pirCDSCompiler` with
+`truthTableCDS` for honest query tuples. Because `truthTableCDS` indexes messages by all
+`|Bool → ι → Bool|` query tuples, each server's answer has exponential size rather than GIKM's
+communication-efficient linear-CDS construction; this certifies correctness and malicious data
+privacy, not communication bounds. -/
 noncomputable def maliciousTwoServerSPIR :
     SPIRScheme ι Bool (Unit × (Bool → ι → Bool)) (ι → Bool) (Bool × ((Bool → ι → Bool) → Bool))
-      ((Bool → Bool) × TruthTableRand Bool (ι → Bool) Bool) :=
+      ((Bool → Bool) × ((Bool → ι → Bool) → Bool → Bool)) :=
   pirCDSCompiler (PIR.twoServer ι) (twoServerLinearRecon ι)
     (truthTableCDS (HonestQuery (PIR.twoServer ι)) false)
 
@@ -347,22 +342,20 @@ theorem isMaliciousDataPrivate_maliciousTwoServerSPIR :
     (maliciousTwoServerSPIR ι).IsMaliciousDataPrivate :=
   isMaliciousDataPrivate_pirCDSCompiler _ _
 
-/-- The malicious-user two-server scheme is data private against honest users. -/
-theorem isHonestDataPrivate_maliciousTwoServerSPIR :
-    (maliciousTwoServerSPIR ι).IsHonestDataPrivate :=
-  isHonestDataPrivate_pirCDSCompiler _ _ PIR.isCorrect_twoServer
-
 open Cslib.Crypto.Protocols.SecretSharing
 
 variable {F S : Type} [Field F] [Fintype F] [Fintype S] [DecidableEq S] (ι)
 
 open Classical in
-/-- **Malicious-user `t`-private SPIR** ([GertnerIshaiKushilevitzMalkin2000]): linear Shamir PIR,
-compiled with the truth-table CDS for honest query tuples (valid degree-`t` sharings of unit
-vectors). -/
+/-- **Exponential-size truth-table malicious-user `t`-private SPIR** (following
+[GertnerIshaiKushilevitzMalkin2000]): linear Shamir PIR compiled via `pirCDSCompiler` with
+`truthTableCDS` for honest query tuples (valid degree-`t` sharings of unit vectors). Because
+`truthTableCDS` indexes messages by all `|S → ι → F|` query tuples, each server's answer has
+exponential size rather than GIKM's communication-efficient linear-CDS construction; this certifies
+correctness and malicious data privacy, not communication bounds. -/
 noncomputable def maliciousShamirSPIR (params : Shamir.Params F S) (s₀ : S) :
     SPIRScheme ι S (Unit × (S → ι → F)) (ι → F) (F × ((S → ι → F) → F))
-      ((S → F) × TruthTableRand S (ι → F) F) :=
+      ((S → F) × ((S → ι → F) → S → F)) :=
   pirCDSCompiler (PIR.shamir ι params) (shamirLinearRecon ι params)
     (truthTableCDS (HonestQuery (PIR.shamir ι params)) s₀)
 

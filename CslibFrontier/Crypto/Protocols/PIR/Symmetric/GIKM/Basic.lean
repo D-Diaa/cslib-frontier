@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.PIR.Cube
 public import CslibFrontier.Crypto.Protocols.PIR.Shamir
-public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
 public import CslibFrontier.Probability.Product
 
+import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.SuppCases
@@ -21,8 +21,8 @@ import CslibFrontier.Tactic.UniformRelabel
 /-!
 # Multi-server symmetric PIR: impossibility without shared randomness and zero-sum masking
 
-Symmetric private information retrieval (SPIR) [Gertner, Ishai, Kushilevitz and
-Malkin][GertnerIshaiKushilevitzMalkin2000] strengthens multi-server private information retrieval
+Symmetric private information retrieval (SPIR) (following [Gertner, Ishai, Kushilevitz and
+Malkin][GertnerIshaiKushilevitzMalkin2000]) strengthens multi-server private information retrieval
 [Chor, Goldreich, Kushilevitz and Sudan][ChorGoldreichKushilevitzSudan1998] by also protecting the
 database: the user learns the requested bit `x i` and nothing else. This module formalizes
 one-round information-theoretic multi-server SPIR on top of `Cslib.Crypto.Protocols.PIR`.
@@ -36,15 +36,16 @@ one-round information-theoretic multi-server SPIR on top of `Cslib.Crypto.Protoc
    `IsMaliciousDataPrivate` (for every, possibly malicious, query tuple `q` the joint answer law
    `answerDist x q` depends on at most one entry `x i*`). For correct schemes malicious data
    privacy implies honest data privacy (`IsMaliciousDataPrivate.isHonestDataPrivate`).
-2. **Impossibility without shared randomness** ([GertnerIshaiKushilevitzMalkin2000]). If the
+2. **Impossibility without shared randomness** (after [GertnerIshaiKushilevitzMalkin2000]). If the
    servers answer independently (`HasIndepAnswers`: the joint answer law is the product of the
    single-server answer laws), no scheme for a database with at least two entries is correct, user
    private and honest-data private (`not_exists_spir_of_hasIndepAnswers`). This covers servers with
    independent local coins (`not_exists_spir_of_indep_serverRand`, via `Cslib.Probability.PMF.pi`)
-   and deterministic servers (`not_exists_spir_of_deterministic`); in particular every correct,
-   private PIR scheme leaks data to the honest user (`not_isHonestDataPrivate_ofPIR`).
-3. **Zero-sum masking** ([GertnerIshaiKushilevitzMalkin2000], semi-honest users). For a PIR scheme
-   whose user reconstructs from a weighted sum of answers in a finite abelian group
+   and deterministic servers for arbitrary server index types `S`
+   (`not_exists_spir_of_deterministic`); in particular every correct, private PIR scheme leaks data
+   to the honest user (`not_isHonestDataPrivate_ofPIR`).
+3. **Zero-sum masking** (after [GertnerIshaiKushilevitzMalkin2000], semi-honest users). For a PIR
+   scheme whose user reconstructs from a weighted sum of answers in a finite abelian group
    (`LinearRecon`), the servers share a uniformly random mask `m` with `∑ m = 0`
    (`zeroSumMaskDist`) and server `s` adds `(weight s)⁻¹ (m s)` to its answer (`linearPIRToSPIR`).
    The compiled scheme stays correct and `t`-private, and on honest queries its answers are exactly
@@ -110,8 +111,8 @@ one-round information-theoretic multi-server SPIR on top of `Cslib.Crypto.Protoc
   `HasIndepAnswers`, which is implied by independent local server coins and by deterministic
   servers.
 * Running times and communication complexities of the schemes are not modelled.
-* Internal theorem/section numbering of [GertnerIshaiKushilevitzMalkin2000] is omitted because
-  the full journal text was not inspected directly.
+* Internal theorem/section numbering of [GertnerIshaiKushilevitzMalkin2000] is omitted and
+  result registration is deferred because the full journal text was not inspected directly.
 
 ## References
 
@@ -122,7 +123,7 @@ one-round information-theoretic multi-server SPIR on top of `Cslib.Crypto.Protoc
   Retrieval*][ChorGoldreichKushilevitzSudan1998], J. ACM 45(6), 1998
 -/
 
-@[expose] public section
+public section
 
 open Cslib Cslib.Crypto.Protocols
 open scoped ENNReal
@@ -157,11 +158,11 @@ namespace SPIRScheme
 variable {ι S R Q A SRand : Type} (P : SPIRScheme ι S R Q A SRand)
 
 /-- The law of the user's state and queries for the index `i`. -/
-noncomputable def queryDist (i : ι) : PMF (R × (S → Q)) :=
+@[expose] noncomputable def queryDist (i : ι) : PMF (R × (S → Q)) :=
   ProbComp.eval (P.query i)
 
 /-- The joint law of the answers of all servers to the query tuple `q` on the database `x`. -/
-noncomputable def answerDist (x : ι → Bool) (q : S → Q) : PMF (S → A) :=
+@[expose] noncomputable def answerDist (x : ι → Bool) (q : S → Q) : PMF (S → A) :=
   P.srLaw.map fun sr s => P.answer s x sr (q s)
 
 /-- The law of the answer of the single server `s` to the query `qs`. -/
@@ -185,12 +186,12 @@ def IsCorrect : Prop :=
   ∀ x i, P.run x i = PMF.pure (x i)
 
 /-- Perfect `t`-privacy of the user against coalitions of at most `t` servers. -/
-def IsTPrivate (t : ℕ) : Prop :=
+@[expose] def IsTPrivate (t : ℕ) : Prop :=
   ∀ T : Finset S, T.card ≤ t → ∀ i₀ i₁,
     ProbComp.eval (P.coalitionQuery T i₀) = ProbComp.eval (P.coalitionQuery T i₁)
 
 /-- Perfect user privacy against every single server. -/
-def IsUserPrivate : Prop :=
+@[expose] def IsUserPrivate : Prop :=
   P.IsTPrivate 1
 
 /-- Perfect data privacy against an honest user. -/
@@ -198,7 +199,7 @@ def IsHonestDataPrivate : Prop :=
   ∀ i x₀ x₁, x₀ i = x₁ i → P.userView x₀ i = P.userView x₁ i
 
 /-- Perfect data privacy against a malicious user. -/
-def IsMaliciousDataPrivate : Prop :=
+@[expose] def IsMaliciousDataPrivate : Prop :=
   ∀ q : S → Q, (∃ i, ∀ x₀ x₁, x₀ i = x₁ i → P.answerDist x₀ q = P.answerDist x₁ q) ∨
     ∀ x₀ x₁, P.answerDist x₀ q = P.answerDist x₁ q
 
@@ -329,38 +330,44 @@ theorem IsUserPrivate.map_queryDist_eq {P : SPIRScheme ι S R Q A SRand} (h : P.
     (PMF.map fun f : ({s} : Finset S) → Q => f ⟨s, Finset.mem_singleton_self s⟩) h1
   simpa only [PMF.map_comp, Function.comp_def] using h2
 
+/-- Under user privacy and honest-data privacy on a nontrivial database, every single server's
+marginal answer law on any supported query is independent of the database. -/
+private theorem serverAnswerDist_eq_of_isUserPrivate_isHonestDataPrivate [Nontrivial ι]
+    (hp : P.IsUserPrivate) (hd : P.IsHonestDataPrivate) {i₀ : ι} {r : R} {q : S → Q}
+    (hrq : (r, q) ∈ (P.queryDist i₀).support) (s : S) (x₀ x₁ : ι → Bool) :
+    P.serverAnswerDist s x₀ (q s) = P.serverAnswerDist s x₁ (q s) := by
+  classical
+  obtain ⟨i₁, hne⟩ := exists_ne i₀
+  rw [isHonestDataPrivate_iff] at hd
+  have hsrv : ∀ i y₀ y₁, y₀ i = y₁ i → ∀ r' q', (r', q') ∈ (P.queryDist i).support →
+      P.serverAnswerDist s y₀ (q' s) = P.serverAnswerDist s y₁ (q' s) := by
+    intro i y₀ y₁ hy r' q' hrq'
+    rw [← map_answerDist_eval, ← map_answerDist_eval, hd i y₀ y₁ hy r' q' hrq']
+  have hmem : q s ∈ ((P.queryDist i₁).map fun rq => rq.2 s).support := by
+    rw [← hp.map_queryDist_eq s i₀ i₁]
+    exact (PMF.mem_support_map_iff _ _ _).2 ⟨(r, q), hrq, rfl⟩
+  supp_cases hmem with ⟨⟨r', q'⟩, hrq', hq'⟩
+  calc P.serverAnswerDist s x₀ (q s)
+      = P.serverAnswerDist s (Function.update x₀ i₁ (x₁ i₁)) (q s) :=
+        hsrv i₀ _ _ (by rw [Function.update_of_ne hne.symm]) r q hrq
+    _ = P.serverAnswerDist s x₁ (q s) := by
+        rw [← hq']
+        exact hsrv i₁ _ _ (by rw [Function.update_self]) r' q' hrq'
+
 /-- **Impossibility without shared server randomness, general form**
-([GertnerIshaiKushilevitzMalkin2000]). If the servers answer independently (for instance,
+(after [GertnerIshaiKushilevitzMalkin2000]). If the servers answer independently (for instance,
 deterministically, or from independent local coins), then no scheme with a nontrivial database
 index type is simultaneously correct, user private and honest-data private. -/
 theorem not_exists_spir_of_hasIndepAnswers [Fintype S] [Nontrivial ι] (hind : P.HasIndepAnswers) :
     ¬ (P.IsCorrect ∧ P.IsUserPrivate ∧ P.IsHonestDataPrivate) := by
-  classical
   rintro ⟨hc, hp, hd⟩
-  obtain ⟨i₀, i₁, hne⟩ := exists_pair_ne ι
-  rw [isHonestDataPrivate_iff] at hd
-  have hsrv : ∀ i x₀ x₁, x₀ i = x₁ i → ∀ r q, (r, q) ∈ (P.queryDist i).support → ∀ s,
-      P.serverAnswerDist s x₀ (q s) = P.serverAnswerDist s x₁ (q s) := by
-    intro i x₀ x₁ hx r q hrq s
-    rw [← map_answerDist_eval, ← map_answerDist_eval, hd i x₀ x₁ hx r q hrq]
-  have hconst : ∀ r q, (r, q) ∈ (P.queryDist i₀).support → ∀ s x₀ x₁,
-      P.serverAnswerDist s x₀ (q s) = P.serverAnswerDist s x₁ (q s) := by
-    intro r q hrq s x₀ x₁
-    have hmem : q s ∈ ((P.queryDist i₁).map fun rq => rq.2 s).support := by
-      rw [← hp.map_queryDist_eq s i₀ i₁]
-      exact (PMF.mem_support_map_iff _ _ _).2 ⟨(r, q), hrq, rfl⟩
-    supp_cases hmem with ⟨⟨r', q'⟩, hrq', hq'⟩
-    calc P.serverAnswerDist s x₀ (q s)
-        = P.serverAnswerDist s (Function.update x₀ i₁ (x₁ i₁)) (q s) :=
-          hsrv i₀ _ _ (by rw [Function.update_of_ne hne]) r q hrq s
-      _ = P.serverAnswerDist s x₁ (q s) := by
-          rw [← hq']
-          exact hsrv i₁ _ _ (by rw [Function.update_self]) r' q' hrq' s
+  obtain ⟨i₀⟩ := (inferInstance : Nonempty ι)
   obtain ⟨⟨r, q⟩, hrq⟩ := (P.queryDist i₀).support_nonempty
   have heq : P.answerDist (fun _ => true) q = P.answerDist (fun _ => false) q := by
     ext a
     rw [hind, hind]
-    exact Finset.prod_congr rfl fun s _ => by rw [hconst r q hrq s]
+    exact Finset.prod_congr rfl fun s _ => by
+      rw [P.serverAnswerDist_eq_of_isUserPrivate_isHonestDataPrivate hp hd hrq s]
   exact Probability.PMF.ne_of_map_eq_pure (hc.map_answerDist (fun _ => true) i₀ hrq)
     (hc.map_answerDist (fun _ => false) i₀ hrq) (by decide) heq
 
@@ -393,10 +400,10 @@ theorem hasIndepAnswers_of_eq_pure [Fintype S] (sr₀ : SRand) (hsr : P.srLaw = 
   rw [Fintype.prod_boole]
   simp only [funext_iff]
 
-/-- **Impossibility with independent local server coins** ([GertnerIshaiKushilevitzMalkin2000]):
-if the servers hold only independent local coins `sr s ∼ μ s` (and server `s` reads only `sr s`),
-then no SPIR scheme for a nontrivial database index type is correct, user private and honest-data
-private. -/
+/-- **Impossibility with independent local server coins**
+(after [GertnerIshaiKushilevitzMalkin2000]): if the servers hold only independent local coins
+`sr s ∼ μ s` (and server `s` reads only `sr s`), then no SPIR scheme for a nontrivial database
+index type is correct, user private and honest-data private. -/
 theorem not_exists_spir_of_indep_serverRand [Fintype S] [Nontrivial ι] {L : Type} [Finite L]
     (P : SPIRScheme ι S R Q A (S → L)) (μ : S → PMF L)
     (hsr : P.srLaw = Probability.PMF.pi μ) (f : S → (ι → Bool) → L → Q → A)
@@ -404,14 +411,27 @@ theorem not_exists_spir_of_indep_serverRand [Fintype S] [Nontrivial ι] {L : Typ
     ¬ (P.IsCorrect ∧ P.IsUserPrivate ∧ P.IsHonestDataPrivate) :=
   P.not_exists_spir_of_hasIndepAnswers (hasIndepAnswers_of_pi P μ hsr f hloc)
 
-/-- **Impossibility with deterministic servers** ([GertnerIshaiKushilevitzMalkin2000]): without
-randomness shared by the servers, no SPIR scheme for a nontrivial database index type is correct,
-user private and honest-data private. -/
-theorem not_exists_spir_of_deterministic [Finite S] [Nontrivial ι] (sr₀ : SRand)
+/-- **Impossibility with deterministic servers** (after [GertnerIshaiKushilevitzMalkin2000]):
+without randomness shared by the servers, no SPIR scheme (for any server index type `S`) on a
+nontrivial database index type is correct, user private and honest-data private. -/
+theorem not_exists_spir_of_deterministic [Nontrivial ι] (sr₀ : SRand)
     (hsr : P.srLaw = PMF.pure sr₀) :
-    ¬ (P.IsCorrect ∧ P.IsUserPrivate ∧ P.IsHonestDataPrivate) :=
-  have := Fintype.ofFinite S
-  P.not_exists_spir_of_hasIndepAnswers (P.hasIndepAnswers_of_eq_pure sr₀ hsr)
+    ¬ (P.IsCorrect ∧ P.IsUserPrivate ∧ P.IsHonestDataPrivate) := by
+  rintro ⟨hc, hp, hd⟩
+  obtain ⟨i₀⟩ := (inferInstance : Nonempty ι)
+  obtain ⟨⟨r, q⟩, hrq⟩ := (P.queryDist i₀).support_nonempty
+  have hans : (fun s => P.answer s (fun _ => true) sr₀ (q s)) =
+      (fun s => P.answer s (fun _ => false) sr₀ (q s)) := by
+    funext s
+    have hm := P.serverAnswerDist_eq_of_isUserPrivate_isHonestDataPrivate hp hd hrq s
+      (fun _ => true) (fun _ => false)
+    simp only [serverAnswerDist, hsr, PMF.pure_map] at hm
+    have hs := congrArg (fun μ => P.answer s (fun _ => true) sr₀ (q s) ∈ μ.support) hm
+    simpa using hs
+  have heq : P.answerDist (fun _ => true) q = P.answerDist (fun _ => false) q := by
+    simp only [answerDist, hsr, PMF.pure_map, hans]
+  exact Probability.PMF.ne_of_map_eq_pure (hc.map_answerDist (fun _ => true) i₀ hrq)
+    (hc.map_answerDist (fun _ => false) i₀ hrq) (by decide) heq
 
 /-- A PIR scheme viewed as a SPIR scheme whose servers use no randomness. -/
 noncomputable def ofPIR (P : PIR.Scheme ι S R Q A) : SPIRScheme ι S R Q A Unit where
@@ -435,9 +455,9 @@ theorem isTPrivate_ofPIR {P : PIR.Scheme ι S R Q A} {t : ℕ} (h : P.IsTPrivate
   exact h'
 
 /-- **Every correct and private PIR scheme leaks data to the honest user**
-([GertnerIshaiKushilevitzMalkin2000]): with at least two entries, the answers of a correct,
+(after [GertnerIshaiKushilevitzMalkin2000]): with at least two entries, the answers of a correct,
 private deterministic PIR scheme depend on entries other than the requested one. -/
-theorem not_isHonestDataPrivate_ofPIR [Finite S] [Nontrivial ι] {P : PIR.Scheme ι S R Q A}
+theorem not_isHonestDataPrivate_ofPIR [Nontrivial ι] {P : PIR.Scheme ι S R Q A}
     (hc : P.IsCorrect) (hp : P.IsPrivate) : ¬ (ofPIR P).IsHonestDataPrivate := fun hd =>
   (ofPIR P).not_exists_spir_of_deterministic () rfl
     ⟨isCorrect_ofPIR hc, isTPrivate_ofPIR (PIR.Scheme.isTPrivate_one_iff.mpr hp), hd⟩
@@ -451,7 +471,7 @@ section ZeroSum
 variable {S G : Type} [Fintype S] [DecidableEq S] [AddCommGroup G]
 
 /-- Correct the coordinate `s₀` of `m` so that all coordinates sum to `c`. -/
-def fixSum (s₀ : S) (c : G) (m : S → G) : S → G :=
+@[expose] def fixSum (s₀ : S) (c : G) (m : S → G) : S → G :=
   m + Pi.single s₀ (c - ∑ s, m s)
 
 /-- The coordinates of `fixSum s₀ c m` sum to `c`. -/
@@ -548,8 +568,8 @@ structure LinearRecon (P : PIR.Scheme ι S R Q G) where
 
 variable (P : PIR.Scheme ι S R Q G) (L : LinearRecon P)
 
-/-- **The zero-sum masking compiler** ([GertnerIshaiKushilevitzMalkin2000], semi-honest user):
-the servers share a uniformly random mask `m` with `∑ m = 0`, and server `s` adds
+/-- **The zero-sum masking compiler** (after [GertnerIshaiKushilevitzMalkin2000], semi-honest
+user): the servers share a uniformly random mask `m` with `∑ m = 0`, and server `s` adds
 `(weight s)⁻¹ (m s)` to its answer. -/
 noncomputable def linearPIRToSPIR (s₀ : S) : SPIRScheme ι S R Q G (S → G) where
   query := P.query
@@ -659,7 +679,7 @@ theorem isHonestDataPrivate_twoServerSPIR : (twoServerSPIR ι).IsHonestDataPriva
   isHonestDataPrivate_linearPIRToSPIR _ _
 
 /-- The query tuple `(0, e_{i₀} + e_{i₁})` of a malicious user of `twoServerSPIR`. -/
-def twoServerParityQuery (i₀ i₁ : ι) : Bool → ι → Bool :=
+private def twoServerParityQuery (i₀ i₁ : ι) : Bool → ι → Bool :=
   fun b => if b then Pi.single i₀ true + Pi.single i₁ true else 0
 
 /-- **Naive zero-sum masking is not secure against a malicious user**: on the query tuple

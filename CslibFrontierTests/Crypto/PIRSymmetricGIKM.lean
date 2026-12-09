@@ -59,7 +59,7 @@ example :
 /-- Executable check of `truthTableMsg` on `bitEqPred`: matching inputs decode the secret. -/
 example :
     let x : Fin 2 → Bool := fun _ => true
-    let c : TruthTableRand (Fin 2) Bool (ZMod 2) := (fun _ _ => 0, fun _ _ => 1)
+    let c : (Fin 2 → Bool) → Fin 2 → ZMod 2 := fun _ _ => 0
     ∑ s : Fin 2, truthTableMsg bitEqPred 0 s (x s) (1 : ZMod 2) c x = 1 := by
   decide
 
