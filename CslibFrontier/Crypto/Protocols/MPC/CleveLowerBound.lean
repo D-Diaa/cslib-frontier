@@ -36,7 +36,7 @@ and a bridge to two-party point-to-point protocols in `Cslib.Crypto.Protocols.MP
 Compared to the full results of [Cleve1986], this module proves the unconditional two-party
 `r`-message single-message fail-stop step: it does not certify Turing-machine / `IsPPT` running
 times for the aborting strategies, does not treat approximate honest agreement, and does not
-reduce multi-party `n = 2t` protocols to the two-party case.
+reduce multi-party `n = 2t` protocols to the two-party case (`#12939`).
 
 A `TwoPartyCoinFlip r` models `r` sequential single-message rounds over independent finite private
 coin distributions `coins₀ : PMF Coins₀` and `coins₁ : PMF Coins₁`, equipped with **abstract
