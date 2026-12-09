@@ -10189,6 +10189,7 @@ public import CslibFrontier.Probability.Product.Estimator
 public import CslibFrontier.Computability.PolyTime.Graph.OrthogonalRotation
 public import CslibFrontier.Computability.Communication.InformationDisjointness
 public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.TruncatedEntry
+public import CslibFrontier.Crypto.Protocols.Threshold.DKG.GJKR
 public import CslibFrontier.Computability.PolyTime.CNF.BranchedSparseCNFCounter
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.IterateWhile
 public import CslibFrontier.Foundations.Quantum.DensityMatrix.ClassicalQuantumMarginal
