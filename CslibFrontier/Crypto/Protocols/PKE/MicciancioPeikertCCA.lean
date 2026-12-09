@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.FRD
 public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Smudging
 public import CslibFrontier.Crypto.Protocols.PKE.TagCHK
 
+import CslibFrontier.Crypto.Game.HiddenBit
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.GameHop
@@ -23,13 +24,14 @@ import CslibFrontier.Tactic.UniformRelabel
 /-!
 # Micciancio–Peikert trapdoor encryption: IND-CCA1 / IND-CCA2 without Gaussians
 
-This module formalizes the chosen-ciphertext secure public-key encryption scheme of
-[MicciancioPeikert2012], Section 6.3 (numbering following IACR ePrint 2011/501) over the
-power-of-two modulus `q = 2 ^ w`, built on top of `CslibFrontier.Crypto.Computational.LWE.Trapdoor`
-(`taggedMatrix`, `trapdoorLWE`, `invertLWE`), the full-rank-difference tag encoding
-`CslibFrontier.Crypto.LWE.Trapdoor.frdMatrix`, interval smudging `sampleBox` / `smudging_closeTo`,
-and the Canetti–Halevi–Katz transform `TagPKE.cca2_of_selTag_and_strongOTS` (closing #13172). All
-error distributions are bounded on integer intervals; no Gaussians are used.
+This module formalizes concrete intermediate steps toward the chosen-ciphertext secure public-key
+encryption scheme of [MicciancioPeikert2012], Section 6.3, Theorem 6.3 (numbering following IACR
+ePrint 2011/501) over the power-of-two modulus `q = 2 ^ w`, built on top of
+`CslibFrontier.Crypto.Computational.LWE.Trapdoor` (`taggedMatrix`, `trapdoorLWE`, `invertLWE`),
+the unit-difference (FRD) tag encoding `CslibFrontier.Crypto.LWE.Trapdoor.frdMatrix`, interval
+smudging `sampleBox` / `smudging_closeTo`, and the Canetti–Halevi–Katz / Kiltz transform
+`TagPKE.cca2_of_selTag_and_strongOTS` (closing #13172). All error distributions are bounded on
+integer intervals; no Gaussians are used.
 
 * **The tag-based scheme (`mp12Scheme`):** The public key is `(A = [Abar | -Abar R], uvec)` and
   the secret key is the trapdoor `R`. A bit `μ` is encrypted under tag `u : Fin n → ZMod 2` as
@@ -46,26 +48,60 @@ error distributions are bounded on integer intervals; no Gaussians are used.
   real key → punctured key (leftover-hash closeness of `(Abar, Abar R)` to uniform, twice),
   `e₁ + e_bar R` → fresh `e₁` (interval smudging), and LWE sample → uniform.
 * **IND-CCA2 (`mp12_cca2_of_selectiveCCA1_and_strongOTS`):** Applying
-  `TagPKE.cca2_of_selTag_and_strongOTS` with a strong one-time signature and injective `encodeVK`
-  adds `OTS.sEUF1Adv ((mp12Scheme P).cca2ToForger encodeVK A)` to the selective-tag bound.
+  `TagPKE.cca2_of_selTag_and_strongOTS` with a `Signature.Scheme` and injective `encodeVK` adds
+  `(OTS.oneTimeSufCmaExperiment ((mp12Scheme P).cca2ToForger encodeVK A)).succProbability` to the
+  selective-tag bound for any full two-phase `BitCCA2Adversary`.
+
+## Main definitions
+
+* `Cslib.Crypto.Protocols.MP12.PublicKey`, `Cslib.Crypto.Protocols.MP12.CtBody`,
+  `Cslib.Crypto.Protocols.MP12.MP12Params`, `Cslib.Crypto.Protocols.MP12.MP12Params.Valid`:
+  public keys, ciphertext bodies, parameter record, and admissibility predicate.
+* `Cslib.Crypto.Protocols.MP12.tagMatrix`, `Cslib.Crypto.Protocols.MP12.encryptCore`,
+  `Cslib.Crypto.Protocols.MP12.sampleSecret`, `Cslib.Crypto.Protocols.MP12.IsShortErr`:
+  tag-shifted parity-check matrix, deterministic encryption core, secret sampler, and shortness
+  check.
+* `Cslib.Crypto.Protocols.MP12.mp12KeyGen`, `Cslib.Crypto.Protocols.MP12.mp12Encrypt`,
+  `Cslib.Crypto.Protocols.MP12.mp12DecryptWith`, `Cslib.Crypto.Protocols.MP12.mp12Decrypt`,
+  `Cslib.Crypto.Protocols.MP12.mp12IdealDecrypt`, `Cslib.Crypto.Protocols.MP12.mp12Scheme`:
+  key generation, encryption, trapdoor/ideal decryption, and the `TagPKE` instance.
+* `Cslib.Crypto.Protocols.MP12.lhlReal`, `Cslib.Crypto.Protocols.MP12.mp12ErrS`,
+  `Cslib.Crypto.Protocols.MP12.smudgingBound`, `Cslib.Crypto.Protocols.MP12.mp12Reduction`:
+  leftover-hash real distribution, LWE error sampler, interval-smudging error bound, and explicit
+  decision-LWE reduction.
+
+## Main results
+
+* `Cslib.Crypto.Protocols.MP12.mp12_punctured_decrypt_eq`: punctured trapdoor decryption agrees
+  with trapdoor-free ideal decryption on every ciphertext for every tag `u ≠ u*`.
+* `Cslib.Crypto.Protocols.MP12.mp12_correct`: exact decryption correctness for nonzero tags.
+* `Cslib.Crypto.Protocols.MP12.smudging_tv_le`: matrix-vector specialization of `smudging_closeTo`.
+* `Cslib.Crypto.Protocols.MP12.mp12_selectiveCCA1_advantage_le`: concrete intermediate step toward
+  [MicciancioPeikert2012], Section 6.3, Theorem 6.3 for selective-tag CCA security.
+* `Cslib.Crypto.Protocols.MP12.mp12_cca2_of_selectiveCCA1_and_strongOTS`: concrete intermediate
+  step combining `mp12_selectiveCCA1_advantage_le` with `TagPKE.cca2_of_selTag_and_strongOTS` for
+  full two-phase `BitCCA2Adversary`.
 
 ## Scope
 
-* All bounds are concrete over `ProbComp` and `Experiment`. Selective-tag adversaries receive the
-  restricted decryption oracle as a function in both phases; CCA2 adversaries receive the
-  challenge first and make `numQueries` adaptive post-challenge queries.
+* All bounds are concrete at fixed parameters over `ProbComp`, `ProbOracleComp`, and `Experiment`.
+  Both `TagPKE.SelTagAdversary` and `BitCCA2Adversary` make arbitrary adaptive `ProbOracleComp`
+  decryption queries before and after the challenge.
 * Leftover-hash regularity is taken as a hypothesis `CloseTo (lhlReal P) uniform lhl` on `P.trapS`,
   and the computational step bounds the concrete advantage of `mp12Reduction` against a uniform
   secret and `(e₀, e_bar)`. `mp12Reduction` (as well as CHK's `cca2ToSelTag` and `cca2ToForger`)
-  has no `IsPPT` / efficiency certificate (#5293), and no asymptotic family security theorem
+  has no `IsPPT` / efficiency certificate (#5293, #13172), and no asymptotic family security theorem
   is claimed.
 
 ## References
 
 * [D. Micciancio, C. Peikert, *Trapdoors for Lattices: Simpler, Tighter, Faster,
-  Smaller*][MicciancioPeikert2012], Sections 5 and 6 (IACR ePrint 2011/501).
+  Smaller*][MicciancioPeikert2012], Sections 5, 6.1, and 6.3, Theorem 6.3 (IACR ePrint 2011/501).
 * [R. Canetti, S. Halevi, J. Katz, *Chosen-Ciphertext Security from Identity-Based
-  Encryption*][CanettiHaleviKatz2004].
+  Encryption*][CanettiHaleviKatz2004], EUROCRYPT 2004, LNCS 3027, pp. 207–222, Section 3.1,
+  Theorem 1.
+* [E. Kiltz, *Chosen-Ciphertext Security from Tag-Based Encryption*][Kiltz2006], TCC 2006, LNCS
+  3876, pp. 581–600, Section 3, Theorem 1.
 -/
 
 public section
@@ -340,30 +376,30 @@ theorem mp12_correct (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
     (natAbs_le_of_mem_support_sampleBox he1) (hP.e0_le _ he0)
 
 /-- MP12 as a tag-based public-key encryption scheme. -/
-noncomputable abbrev mp12Scheme (P : MP12Params n mbar w) : TagPKE where
-  PK := PublicKey n mbar w
-  SK := Matrix (Fin mbar) (Fin n × Fin w) ℤ
-  Tag := Fin n → ZMod 2
-  Ct := CtBody n mbar w
+noncomputable abbrev mp12Scheme (P : MP12Params n mbar w) :
+    TagPKE (PublicKey n mbar w) (Matrix (Fin mbar) (Fin n × Fin w) ℤ) (Fin n → ZMod 2)
+      (CtBody n mbar w) where
   keyGen := mp12KeyGen P
   encrypt := mp12Encrypt P
   decrypt := mp12Decrypt P
 
-open Classical in
-private noncomputable def restrictTo {T C : Type} (tag : T) (O : T → C → Option Bool) :
-    T → C → Option Bool :=
-  fun u ct => if u = tag then none else O u ct
+private def restrictTo {T C : Type} [DecidableEq T] (tag : T) (O : T → C → Option Bool) :
+    T × C → Option Bool :=
+  fun q => if q.1 = tag then none else O q.1 q.2
 
-private noncomputable def selTail (P : MP12Params n mbar w) (A : (mp12Scheme P).SelTagAdversary)
+private noncomputable def selTail (P : MP12Params n mbar w)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
     (c : (Fin n → ZMod 2) × A.St) (pk : PublicKey n mbar w)
-    (O : (Fin n → ZMod 2) → CtBody n mbar w → Option Bool) : Experiment := do
-  let st ← A.attack c.2 pk O
+    (O : (Fin n → ZMod 2) × CtBody n mbar w → Option Bool) : Experiment := do
+  let decO := fun q => pure (O q)
+  let st ← (A.phase1 c.2 pk).run decO
   let μ ← ProbComp.uniform Bool
   let ct ← mp12Encrypt P pk c.1 μ
-  let μ' ← A.guess st ct O
+  let μ' ← (A.phase2 st ct).run decO
   return (μ' == μ)
 
-private theorem selTagGame_mp12 (P : MP12Params n mbar w) (A : (mp12Scheme P).SelTagAdversary) :
+private theorem selTagGame_mp12 (P : MP12Params n mbar w)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w)) :
     (mp12Scheme P).selTagGame A = A.commit >>= fun c => mp12KeyGen P >>= fun k =>
       selTail P A c k.1 (restrictTo c.1 (mp12Decrypt P k.2 k.1)) := rfl
 
@@ -379,7 +415,8 @@ private theorem selTagGame_mp12 (P : MP12Params n mbar w) (A : (mp12Scheme P).Se
     return (Abar, Abar * R.map (Int.cast : ℤ → ZMod (2 ^ w)))
 
 private noncomputable def idealTail (P : MP12Params n mbar w)
-    (A : (mp12Scheme P).SelTagAdversary) (c : (Fin n → ZMod 2) × A.St)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    (c : (Fin n → ZMod 2) × A.St)
     (x : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)) × Matrix (Fin n) (Fin n × Fin w) (ZMod (2 ^ w))) :
     Game :=
   (Cslib.Probability.PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).bind fun uvec =>
@@ -387,7 +424,8 @@ private noncomputable def idealTail (P : MP12Params n mbar w)
       (restrictTo c.1 (mp12IdealDecrypt P ⟨Matrix.fromCols x.1 (-x.2), uvec⟩)))
 
 private noncomputable def puncturedGame (P : MP12Params n mbar w)
-    (A : (mp12Scheme P).SelTagAdversary) : Experiment := do
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w)) :
+    Experiment := do
   let c ← A.commit
   let Abar ← ProbComp.uniform (Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
   let R ← P.trapS
@@ -396,7 +434,7 @@ private noncomputable def puncturedGame (P : MP12Params n mbar w)
   selTail P A c pk (restrictTo c.1 (mp12DecryptWith P (-frdMatrix w P.f c.1) R pk))
 
 private theorem eval_selTagGame_mp12 (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
-    (A : (mp12Scheme P).SelTagAdversary) :
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w)) :
     ProbComp.eval ((mp12Scheme P).selTagGame A) =
       (ProbComp.eval A.commit).bind fun c => (lhlReal P).bind (idealTail P A c) := by
   rw [selTagGame_mp12]
@@ -413,7 +451,7 @@ private theorem eval_selTagGame_mp12 (P : MP12Params n mbar w) {BR : ℕ} (hP : 
   rw [hO, hA]
 
 private theorem eval_puncturedGame (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
-    (A : (mp12Scheme P).SelTagAdversary) :
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w)) :
     ProbComp.eval (puncturedGame P A) =
       (ProbComp.eval A.commit).bind fun c => (lhlReal P).bind fun x =>
         idealTail P A c (x.1, x.2 + frdMatrix w P.f c.1 * gadgetMatrix w) := by
@@ -428,7 +466,7 @@ private theorem eval_puncturedGame (P : MP12Params n mbar w) {BR : ℕ} (hP : P.
   have hO : restrictTo c.1 (mp12DecryptWith P (-frdMatrix w P.f c.1) R
         ⟨taggedMatrix w Abar R (-frdMatrix w P.f c.1), uvec⟩) =
       restrictTo c.1 (mp12IdealDecrypt P ⟨taggedMatrix w Abar R (-frdMatrix w P.f c.1), uvec⟩) := by
-    funext u ct
+    funext ⟨u, ct⟩
     unfold restrictTo
     split_ifs with hu
     · rfl
@@ -436,7 +474,8 @@ private theorem eval_puncturedGame (P : MP12Params n mbar w) {BR : ℕ} (hP : P.
   rw [hO, hA]
 
 private theorem advantage_real_punctured_le (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
-    (A : (mp12Scheme P).SelTagAdversary) {lhl : ℝ≥0}
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    {lhl : ℝ≥0}
     (hlhl : Cslib.Probability.CloseTo (lhlReal P)
       (Cslib.Probability.PMF.uniformOfFintype _) lhl) :
     Game.advantage (ProbComp.eval ((mp12Scheme P).selTagGame A))
@@ -496,27 +535,37 @@ private noncomputable def smudgedCt (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ)
       (-((fun j => b j.succ) ᵥ* R.map Int.cast) + (Int.cast ∘ e1 : _ → ZMod (2 ^ w))),
     b 0 + LWE.encodeBit w μ)
 
-private noncomputable def redGuess (P : MP12Params n mbar w) (A : (mp12Scheme P).SelTagAdversary)
-    (st : A.St) (O : (Fin n → ZMod 2) → CtBody n mbar w → Option Bool)
+private noncomputable def redGuess (P : MP12Params n mbar w)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    (st : A.St) (O : (Fin n → ZMod 2) × CtBody n mbar w → Option Bool)
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ) (b : Fin (mbar + 1) → ZMod (2 ^ w)) (μ : Bool) :
     Experiment := do
   let e1 ← sampleBox (Fin n × Fin w) P.B1
-  let μ' ← A.guess st (smudgedCt R b μ e1) O
+  let μ' ← (A.phase2 st (smudgedCt R b μ e1)).run fun q => pure (O q)
   return (μ' == μ)
 
 /-- The decision-LWE distinguisher built from a selective-tag adversary: it samples its own
 trapdoor `R`, publishes the punctured key built from the LWE matrix, answers decryption queries
 through the trapdoor, and embeds the LWE sample in the challenge. -/
-noncomputable def mp12Reduction (P : MP12Params n mbar w) (A : (mp12Scheme P).SelTagAdversary)
+@[expose] noncomputable def mp12Reduction (P : MP12Params n mbar w)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
     (M : Matrix (Fin (mbar + 1)) (Fin n) (ZMod (2 ^ w))) (b : Fin (mbar + 1) → ZMod (2 ^ w)) :
     Experiment := do
-  let c ← A.commit
+  let (tag, st0) ← A.commit
   let R ← P.trapS
-  let pk : PublicKey n mbar w := ⟨taggedMatrix w (lweAbar M) R (-frdMatrix w P.f c.1), M 0⟩
-  let O := restrictTo c.1 (mp12DecryptWith P (-frdMatrix w P.f c.1) R pk)
-  let st ← A.attack c.2 pk O
+  let Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)) := Matrix.of fun i j => M j.succ i
+  let pk : PublicKey n mbar w := ⟨taggedMatrix w Abar R (-frdMatrix w P.f tag), M 0⟩
+  let decO : (Fin n → ZMod 2) × CtBody n mbar w → ProbComp (Option Bool) := fun q =>
+    pure (if q.1 = tag then none else mp12DecryptWith P (-frdMatrix w P.f tag) R pk q.1 q.2)
+  let st ← (A.phase1 st0 pk).run decO
   let μ ← ProbComp.uniform Bool
-  redGuess P A st O R b μ
+  let e1 ← sampleBox (Fin n × Fin w) P.B1
+  let ct : CtBody n mbar w :=
+    (Sum.elim (fun j => b j.succ)
+        (-((fun j => b j.succ) ᵥ* R.map Int.cast) + (Int.cast ∘ e1 : _ → ZMod (2 ^ w))),
+      b 0 + LWE.encodeBit w μ)
+  let μ' ← (A.phase2 st ct).run decO
+  return (μ' == μ)
 
 /-- The LWE error sampler `(e₀, e_bar)` of the reduction. -/
 @[expose] noncomputable def mp12ErrS (P : MP12Params n mbar w) :
@@ -571,33 +620,35 @@ private theorem natAbs_vecMul_le {Be BR : ℕ} {ebar : Fin mbar → ℤ}
   ((n * w * (mbar * BR * Be) : ℕ) : ℝ≥0) / (2 * B1 + 1)
 
 private noncomputable def redGuessShift (P : MP12Params n mbar w)
-    (A : (mp12Scheme P).SelTagAdversary) (st : A.St)
-    (O : (Fin n → ZMod 2) → CtBody n mbar w → Option Bool)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    (st : A.St) (O : (Fin n → ZMod 2) × CtBody n mbar w → Option Bool)
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ) (b : Fin (mbar + 1) → ZMod (2 ^ w)) (μ : Bool)
     (t : Fin n × Fin w → ℤ) : Experiment := do
   let e1 ← sampleBox (Fin n × Fin w) P.B1
-  let μ' ← A.guess st (smudgedCt R b μ (e1 + t)) O
+  let μ' ← (A.phase2 st (smudgedCt R b μ (e1 + t))).run fun q => pure (O q)
   return (μ' == μ)
 
-private theorem eval_redGuessShift (P : MP12Params n mbar w) (A : (mp12Scheme P).SelTagAdversary)
-    (st : A.St) (O : (Fin n → ZMod 2) → CtBody n mbar w → Option Bool)
+private theorem eval_redGuessShift (P : MP12Params n mbar w)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    (st : A.St) (O : (Fin n → ZMod 2) × CtBody n mbar w → Option Bool)
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ) (b : Fin (mbar + 1) → ZMod (2 ^ w)) (μ : Bool)
     (t : Fin n × Fin w → ℤ) :
     ProbComp.eval (redGuessShift P A st O R b μ t) =
       (ProbComp.eval (sampleBox (Fin n × Fin w) P.B1)).bind fun e1 =>
-        (ProbComp.eval (A.guess st (smudgedCt R b μ (e1 + t)) O)).bind fun a =>
-          PMF.pure (a == μ) := by
+        (ProbComp.eval ((A.phase2 st (smudgedCt R b μ (e1 + t))).run fun q => pure (O q))).bind
+          fun a => PMF.pure (a == μ) := by
   simp only [redGuessShift, ProbComp.eval_bind, ProbComp.eval_pure]
 
 private theorem advantage_redGuessShift_le (P : MP12Params n mbar w) {BR : ℕ}
-    (A : (mp12Scheme P).SelTagAdversary) (st : A.St)
-    (O : (Fin n → ZMod 2) → CtBody n mbar w → Option Bool)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    (st : A.St) (O : (Fin n → ZMod 2) × CtBody n mbar w → Option Bool)
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ) (b : Fin (mbar + 1) → ZMod (2 ^ w)) (μ : Bool)
     {t : Fin n × Fin w → ℤ} (ht : ∀ p, (t p).natAbs ≤ mbar * BR * P.Be) :
     Game.advantage (ProbComp.eval (redGuessShift P A st O R b μ t))
       (ProbComp.eval (redGuess P A st O R b μ)) ≤ smudgingBound n w mbar BR P.Be P.B1 := by
   have h := Game.advantage_bind_le_of_closeTo (smudging_closeTo P.B1 t ht) fun e1 =>
-    (ProbComp.eval (A.guess st (smudgedCt R b μ e1) O)).bind fun a => PMF.pure (a == μ)
+    (ProbComp.eval ((A.phase2 st (smudgedCt R b μ e1)).run fun q => pure (O q))).bind fun a =>
+      PMF.pure (a == μ)
   simp only [Fintype.card_prod, Fintype.card_fin, PMF.bind_map, Function.comp_def] at h
   simpa only [eval_redGuessShift, redGuess, smudgingBound, ProbComp.eval_bind,
     ProbComp.eval_pure] using h
@@ -613,13 +664,25 @@ theorem smudging_tv_le {Be BR B1 : ℕ} {ebar : Fin mbar → ℤ}
       (ProbComp.eval (sampleBox (Fin n × Fin w) B1)) (smudgingBound n w mbar BR Be B1) := by
   simpa [smudgingBound] using smudging_closeTo B1 (ebar ᵥ* R) (natAbs_vecMul_le he hR)
 
+private theorem mp12Reduction_eq (P : MP12Params n mbar w)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    (M : Matrix (Fin (mbar + 1)) (Fin n) (ZMod (2 ^ w))) (b : Fin (mbar + 1) → ZMod (2 ^ w)) :
+    mp12Reduction P A M b = (do
+      let c ← A.commit
+      let R ← P.trapS
+      let pk : PublicKey n mbar w := ⟨taggedMatrix w (lweAbar M) R (-frdMatrix w P.f c.1), M 0⟩
+      let O := restrictTo c.1 (mp12DecryptWith P (-frdMatrix w P.f c.1) R pk)
+      let st ← (A.phase1 c.2 pk).run fun q => pure (O q)
+      let μ ← ProbComp.uniform Bool
+      redGuess P A st O R b μ) := rfl
+
 private theorem advantage_punctured_lwe_le (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
-    (A : (mp12Scheme P).SelTagAdversary) :
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w)) :
     Game.advantage (ProbComp.eval (puncturedGame P A))
       (LWE.realGame (ProbComp.eval (sampleSecret n w)) (ProbComp.eval (mp12ErrS P))
         (mp12Reduction P A)) ≤ smudgingBound n w mbar BR P.Be P.B1 := by
   simp only [puncturedGame, selTail, mp12Encrypt, LWE.realGame, LWE.eval_realExperiment,
-    mp12Reduction, mp12ErrS, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
+    mp12Reduction_eq, mp12ErrS, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
     Cslib.Probability.PMF.monad_bind_eq_bind, PMF.bind_bind, PMF.pure_bind,
     bind_uniform_lweMatrix, lweAbar_lweMatrix, lweMatrix_zero]
   simp only [PMF.bind_comm _ (ProbComp.eval (sampleSecret n w))]
@@ -635,20 +698,22 @@ private theorem advantage_punctured_lwe_le (P : MP12Params n mbar w) {BR : ℕ} 
   exact advantage_redGuessShift_le P A st _ R _ _
     (natAbs_vecMul_le (hP.ebar_le _ hebar) (hP.trap_le _ hR))
 
-private noncomputable def redStage (P : MP12Params n mbar w) (A : (mp12Scheme P).SelTagAdversary)
-    (st : A.St) (O : (Fin n → ZMod 2) → CtBody n mbar w → Option Bool)
+private noncomputable def redStage (P : MP12Params n mbar w)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    (st : A.St) (O : (Fin n → ZMod 2) × CtBody n mbar w → Option Bool)
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ) (b : Fin (mbar + 1) → ZMod (2 ^ w)) :
     ProbComp Bool := do
   let e1 ← sampleBox (Fin n × Fin w) P.B1
-  A.guess st (smudgedCt R b false e1) O
+  (A.phase2 st (smudgedCt R b false e1)).run fun q => pure (O q)
 
 private theorem smudgedCt_sub_single (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ)
     (b : Fin (mbar + 1) → ZMod (2 ^ w)) (μ : Bool) (e1 : Fin n × Fin w → ℤ) :
     smudgedCt R (b - Pi.single 0 (LWE.encodeBit w μ)) μ e1 = smudgedCt R b false e1 := by
   simp [smudgedCt, LWE.encodeBit, Fin.succ_ne_zero]
 
-private theorem bind_uniform_redGuess (P : MP12Params n mbar w) (A : (mp12Scheme P).SelTagAdversary)
-    (st : A.St) (O : (Fin n → ZMod 2) → CtBody n mbar w → Option Bool)
+private theorem bind_uniform_redGuess (P : MP12Params n mbar w)
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    (st : A.St) (O : (Fin n → ZMod 2) × CtBody n mbar w → Option Bool)
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ) (μ : Bool) :
     (Cslib.Probability.PMF.uniformOfFintype (Fin (mbar + 1) → ZMod (2 ^ w))).bind
         (fun b => ProbComp.eval (redGuess P A st O R b μ)) =
@@ -661,29 +726,22 @@ private theorem bind_uniform_redGuess (P : MP12Params n mbar w) (A : (mp12Scheme
     smudgedCt_sub_single, PMF.map_bind]
   rfl
 
-private theorem bind_uniform_map_beq (X : PMF Bool) :
-    (Cslib.Probability.PMF.uniformOfFintype Bool).bind (fun μ => X.map (· == μ)) =
-      Cslib.Probability.PMF.uniformOfFintype Bool := by
-  ext b
-  simp only [PMF.bind_apply, PMF.map_apply, tsum_bool, Cslib.Probability.PMF.uniformOfFintype_apply,
-    Fintype.card_bool]
-  have hX : X true + X false = 1 := by simpa [tsum_bool] using X.tsum_coe
-  cases b <;> simp [← mul_add, hX, add_comm (X false)]
-
 private theorem randomGame_mp12Reduction (P : MP12Params n mbar w)
-    (A : (mp12Scheme P).SelTagAdversary) :
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w)) :
     LWE.randomGame (mp12Reduction P A) = Cslib.Probability.PMF.uniformOfFintype Bool := by
-  simp only [LWE.randomGame, LWE.eval_randomExperiment, mp12Reduction, ProbComp.eval_bind,
+  simp only [LWE.randomGame, LWE.eval_randomExperiment, mp12Reduction_eq, ProbComp.eval_bind,
     ProbComp.eval_uniform]
   simp only [PMF.bind_comm (Cslib.Probability.PMF.uniformOfFintype (Fin (mbar + 1) → ZMod (2 ^ w)))]
-  simp only [bind_uniform_redGuess, bind_uniform_map_beq, PMF.bind_const]
+  simp only [bind_uniform_redGuess, Game.uniform_bool_bind_map_beq_const, PMF.bind_const]
 
-/-- Concrete selective-tag CCA1 bound ([MicciancioPeikert2012], Theorem 6.3, IACR ePrint
-2011/501, with interval smudging in place of Gaussians; concrete step with uncertified reduction,
-#5293): the selective-tag advantage is at most
-`2 * lhl + smudgingBound + LWE.advantage (mp12Reduction P A)`. -/
+/-- Concrete intermediate step toward [MicciancioPeikert2012], Section 6.3, Theorem 6.3 (IACR
+ePrint 2011/501, with bounded interval smudging in place of Gaussians); this is not the full
+asymptotic cited theorem because `mp12Reduction` has no `IsPPT` certificate (#5293, #13172) and
+leftover-hash regularity `hlhl` is taken as a hypothesis. The selective-tag CCA advantage of `A` is
+at most `2 * lhl + smudgingBound + LWE.advantage (mp12Reduction P A)`. -/
 theorem mp12_selectiveCCA1_advantage_le (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
-    (A : (mp12Scheme P).SelTagAdversary) {lhl : ℝ≥0}
+    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) (Fin n → ZMod 2) (CtBody n mbar w))
+    {lhl : ℝ≥0}
     (hlhl : Cslib.Probability.CloseTo (lhlReal P)
       (Cslib.Probability.PMF.uniformOfFintype _) lhl) :
     (mp12Scheme P).selTagAdvantage A ≤ 2 * lhl + smudgingBound n w mbar BR P.Be P.B1 +
@@ -695,23 +753,31 @@ theorem mp12_selectiveCCA1_advantage_le (P : MP12Params n mbar w) {BR : ℕ} (hP
       (mp12Reduction P A))
     using [advantage_real_punctured_le P hP A hlhl, advantage_punctured_lwe_le P hP A, le_rfl]
 
-/-! ### IND-CCA2 via strong one-time signatures (Section 6.2) -/
+/-! ### Full two-phase IND-CCA2 via strong one-time signatures -/
 
-/-- Concrete IND-CCA2 bound for MP12 + strong one-time signatures ([MicciancioPeikert2012],
-Section 6.2, IACR ePrint 2011/501; concrete step with uncertified reductions, #5293): the
-post-challenge CCA2 advantage is at most the selective-tag bound of
-`mp12_selectiveCCA1_advantage_le` plus the strong one-time forging advantage of `cca2ToForger`. -/
-theorem mp12_cca2_of_selectiveCCA1_and_strongOTS (P : MP12Params n mbar w) {BR : ℕ}
-    (hP : P.Valid BR) {OTS : StrongOTS (CtBody n mbar w)} (encodeVK : OTS.VK → Fin n → ZMod 2)
-    (henc : Function.Injective encodeVK)
-    (A : CCA2Adversary (PublicKey n mbar w) (OTS.VK × CtBody n mbar w × OTS.Sig)) {lhl : ℝ≥0}
+/-- Concrete intermediate step toward [MicciancioPeikert2012], Section 6.3, Theorem 6.3 combined
+with the CHK / Kiltz transform ([CanettiHaleviKatz2004], Section 3.1, Theorem 1; [Kiltz2006],
+Section 3, Theorem 1); this is not the full asymptotic cited theorem because `mp12Reduction`,
+`TagPKE.cca2ToSelTag`, and `TagPKE.cca2ToForger` have no `IsPPT` certificates (#5293, #13172). For
+any full two-phase `BitCCA2Adversary` and injective `encodeVK`, the CHK IND-CCA2 advantage is at
+most the selective-tag bound of `mp12_selectiveCCA1_advantage_le` plus the one-time strong forging
+probability of `cca2ToForger`. -/
+theorem mp12_cca2_of_selectiveCCA1_and_strongOTS {VK OTSK Sig : Type}
+    [DecidableEq VK] [DecidableEq Sig] [Inhabited Sig]
+    (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
+    {OTS : Signature.Scheme VK OTSK (CtBody n mbar w) Sig}
+    (encodeVK : VK → Fin n → ZMod 2) (henc : Function.Injective encodeVK)
+    (A : BitCCA2Adversary (PublicKey n mbar w) (CHKCiphertext VK (CtBody n mbar w) Sig))
+    {lhl : ℝ≥0}
     (hlhl : Cslib.Probability.CloseTo (lhlReal P)
       (Cslib.Probability.PMF.uniformOfFintype _) lhl) :
-    (mp12Scheme P).cca2Advantage encodeVK A ≤ 2 * lhl + smudgingBound n w mbar BR P.Be P.B1 +
-      LWE.advantage (ProbComp.eval (sampleSecret n w)) (ProbComp.eval (mp12ErrS P))
-        (mp12Reduction P ((mp12Scheme P).cca2ToSelTag encodeVK A)) +
-      OTS.sEUF1Adv ((mp12Scheme P).cca2ToForger encodeVK A) :=
-  ((mp12Scheme P).cca2_of_selTag_and_strongOTS encodeVK henc A).trans
+    (mp12Scheme P).cca2Advantage (OTS := OTS) encodeVK A ≤
+      2 * lhl + smudgingBound n w mbar BR P.Be P.B1 +
+        LWE.advantage (ProbComp.eval (sampleSecret n w)) (ProbComp.eval (mp12ErrS P))
+          (mp12Reduction P (TagPKE.cca2ToSelTag (OTS := OTS) encodeVK A)) +
+        (OTS.oneTimeSufCmaExperiment
+          ((mp12Scheme P).cca2ToForger (OTS := OTS) encodeVK A)).succProbability :=
+  ((mp12Scheme P).cca2_of_selTag_and_strongOTS (OTS := OTS) encodeVK henc A).trans
     (add_le_add (mp12_selectiveCCA1_advantage_le P hP _ hlhl) le_rfl)
 
 end Cslib.Crypto.Protocols.MP12

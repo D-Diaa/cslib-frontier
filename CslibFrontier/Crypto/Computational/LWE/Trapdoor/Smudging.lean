@@ -34,9 +34,8 @@ uniform `x : ι → ZMod (2 * B + 1)`), so every supported outcome satisfies `(e
 
 * `Cslib.Crypto.LWE.Trapdoor.natAbs_le_of_mem_support_sampleBox`: every coordinate of a box
   sample has absolute value at most `B`.
-* `Cslib.Crypto.LWE.Trapdoor.smudging_closeTo`, `Cslib.Crypto.LWE.Trapdoor.smudging_closeTo_symm`:
-  shifting a box sample of radius `B` by `t` with `‖t‖∞ ≤ T` moves it by distance at most
-  `|ι| * T / (2 * B + 1)`.
+* `Cslib.Crypto.LWE.Trapdoor.smudging_closeTo`: shifting a box sample of radius `B` by `t` with
+  `‖t‖∞ ≤ T` moves it by distance at most `|ι| * T / (2 * B + 1)`.
 -/
 
 public section
@@ -47,7 +46,7 @@ open Cslib Cslib.Probability MeasureTheory
 open scoped NNReal ENNReal
 
 /-- Uniform integer vector with every coordinate in `[-B, B]`. -/
-noncomputable def sampleBox (ι : Type) [Fintype ι] [DecidableEq ι] (B : ℕ) :
+@[expose] noncomputable def sampleBox (ι : Type) [Fintype ι] [DecidableEq ι] (B : ℕ) :
     ProbComp (ι → ℤ) :=
   (fun x p => ((x p).val : ℤ) - B) <$> ProbComp.uniform (ι → ZMod (2 * B + 1))
 
@@ -137,12 +136,5 @@ theorem smudging_closeTo {ι : Type} [Fintype ι] [DecidableEq ι] (B : ℕ) (t 
   refine key.mono (hbad.trans_eq ?_)
   rw [ENNReal.coe_div (by positivity)]
   simp [Finset.sum_const, hN, mul_div_assoc]
-
-/-- Symmetric form of `smudging_closeTo`. -/
-theorem smudging_closeTo_symm {ι : Type} [Fintype ι] [DecidableEq ι] (B : ℕ) (t : ι → ℤ)
-    {T : ℕ} (ht : ∀ p, (t p).natAbs ≤ T) :
-    CloseTo (ProbComp.eval (sampleBox ι B)) ((ProbComp.eval (sampleBox ι B)).map (· + t))
-      (((Fintype.card ι * T : ℕ) : ℝ≥0) / (2 * B + 1) : ℝ≥0) :=
-  (smudging_closeTo B t ht).symm
 
 end Cslib.Crypto.LWE.Trapdoor

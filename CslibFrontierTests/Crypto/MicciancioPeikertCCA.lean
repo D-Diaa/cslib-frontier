@@ -18,8 +18,9 @@ import Mathlib.Tactic.FinCases
 
 Instantiates `MP12Params.Valid` at concrete parameters `n = 2`, `f = X ^ 2 + X + 1`, `w = 10`,
 `mbar = 1`, `B_R = 1`, `B_e = 1`, `B₁ = 100`, verifies `mp12_correct` (probability `1`
-encryption/decryption roundtrip), and checks that the smudging term `smudgingBound 2 10 1 1 1 100`
-equals `20 / 201 < 1`.
+encryption/decryption roundtrip), checks `mp12_punctured_decrypt_eq` at distinct tags
+`![1, 0] ≠ ![0, 1]`, and verifies that the smudging term `smudgingBound 2 10 1 1 1 100` equals
+`20 / 201 < 1`.
 -/
 
 set_option linter.privateModule false
@@ -67,6 +68,21 @@ example (Abar : Matrix (Fin 2) (Fin 1) (ZMod (2 ^ 10)))
     ProbComp.eval (mp12Decrypt exampleParams R ⟨taggedMatrix 10 Abar R 0, uvec⟩ u <$>
       mp12Encrypt exampleParams ⟨taggedMatrix 10 Abar R 0, uvec⟩ u μ) = PMF.pure (some μ) :=
   mp12_correct exampleParams exampleParams_valid Abar hR uvec hu μ
+
+/-- Concrete punctured-decryption witness: at `n = 2`, `f = X ^ 2 + X + 1`, `w = 10`, for distinct
+tags `u = ![1, 0] ≠ ![0, 1] = u*`, punctured trapdoor decryption agrees with ideal decryption on
+every ciphertext `ct` (valid or malformed). -/
+example (Abar : Matrix (Fin 2) (Fin 1) (ZMod (2 ^ 10)))
+    {R : Matrix (Fin 1) (Fin 2 × Fin 10) ℤ} (hR : R ∈ (ProbComp.eval exampleParams.trapS).support)
+    (uvec : Fin 2 → ZMod (2 ^ 10)) (ct : CtBody 2 1 10) :
+    let ustar : Fin 2 → ZMod 2 := ![0, 1]
+    let u : Fin 2 → ZMod 2 := ![1, 0]
+    mp12DecryptWith exampleParams (-frdMatrix 10 exampleParams.f ustar) R
+        ⟨taggedMatrix 10 Abar R (-frdMatrix 10 exampleParams.f ustar), uvec⟩ u ct =
+      mp12IdealDecrypt exampleParams
+        ⟨taggedMatrix 10 Abar R (-frdMatrix 10 exampleParams.f ustar), uvec⟩ u ct :=
+  mp12_punctured_decrypt_eq exampleParams exampleParams_valid Abar R uvec
+    (exampleParams_valid.trap_le R hR) (by decide : (![1, 0] : Fin 2 → ZMod 2) ≠ ![0, 1]) ct
 
 /-- Concrete regime check: at `n = 2`, `w = 10`, `mbar = 1`, `B_R = 1`, `B_e = 1`, `B₁ = 100`,
 the interval-smudging bound evaluates to `20 / 201 < 1`. -/
