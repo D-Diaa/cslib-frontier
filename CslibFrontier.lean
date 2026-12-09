@@ -13008,6 +13008,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.Bra
 public import CslibFrontier.Crypto.Primitives.Garbling.HalfGates.Scheme
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.DriverComputable
 public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.Batch
+public import CslibFrontier.Crypto.Protocols.SecretSharing.Replicated.PRSS
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.CycleSpaceConverse
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.LinearProbing.FiveWise
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.CrossoverLayoutData
@@ -14845,6 +14846,7 @@ public import CslibFrontier.Probability.Additive.RuzsaTriangle
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.InputCursor.Read
 public import CslibFrontier.Computability.Circuit.Boolean.CodeComposition
 public import CslibFrontier.Computability.Complexity.Classes.EasyWitness.HardTable
+public import CslibFrontier.Crypto.Protocols.SecretSharing.Replicated
 public import CslibFrontier.Computability.Circuit.Boolean.RepeatedSquaring
 public import CslibFrontier.Foundations.Data.Rat.ClearDenom
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Basic
