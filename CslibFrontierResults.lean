@@ -23,6 +23,7 @@ import CslibFrontierResults.Entries
 import CslibFrontierResults.Entries.PointerChasing
 import CslibFrontierResults.Entries.MinimumSpanningTree
 import CslibFrontierResults.Entries.SergeevORComplement
+import CslibFrontierResults.Entries.HistreeRangeAvoidance
 import CslibFrontierResults.Entries.QRACApplications
 import CslibFrontierResults.Entries.SymRes
 import CslibFrontierResults.Entries.LocallyDecodable
@@ -145,6 +146,7 @@ import CslibFrontierResults.Entries.PMAC0
 import CslibFrontierResults.Entries.TilesUPB
 import CslibFrontierResults.Entries.SequentialShattering
 import CslibFrontierResults.Entries.Nepomnjascii
+import CslibFrontierResults.Entries.OracleQMAAdvice
 import CslibFrontierResults.Entries.AsymmetricCommunication
 import CslibFrontierResults.Entries.HalfBlockPRPCCA
 import CslibFrontierResults.Entries.NoncommutativeDeterminant
@@ -251,6 +253,7 @@ import CslibFrontierResults.Entries.CAT0Quadrilateral
 import CslibFrontierResults.Entries.LinearNondeterministicTime
 import CslibFrontierResults.Entries.MatrixMultiplicationOverFields
 import CslibFrontierResults.Entries.RandomOracleSeparations
+import CslibFrontierResults.Entries.OracleBQP
 import CslibFrontierResults.Entries.CostScalingMinCostFlow
 import CslibFrontierResults.Entries.CombinatorialAuctionQueryComm
 import CslibFrontierResults.Entries.FregePigeonhole
@@ -305,6 +308,7 @@ import CslibFrontierResults.Entries.MasonLogConcavity
 import CslibFrontierResults.Entries.PureReductionMagnification
 import CslibFrontierResults.Entries.PotentialPolymatrix
 import CslibFrontierResults.Entries.SatTimeSpace
+import CslibFrontierResults.Entries.PolyLogSpaceSeparation
 import CslibFrontierResults.Entries.SemanticSetMultilinearIMM
 import CslibFrontierResults.Entries.Algebrization
 import CslibFrontierResults.Entries.ODonnellCondorcet
