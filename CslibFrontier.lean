@@ -5067,6 +5067,7 @@ public import CslibFrontier.DataStructure.SplayTree.Geometry.SnapshotBundleCount
 public import CslibFrontier.Computability.Circuit.Boolean.UniformNC.FormulaBalance
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalExec
 public import CslibFrontier.Foundations.Data.Finset.Lowest
+public import CslibFrontier.Crypto.Computational.ProgrammablePRF.SmallDomainPrivacy
 public import CslibFrontier.Foundations.Quantum.Algebra.Orthogonalization
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.DraftUOVBridge
 public import CslibFrontier.Crypto.Computational.DiscreteLog.PohligHellman
@@ -6991,6 +6992,7 @@ public import CslibFrontier.Foundations.Probability.Gaussian.CenteredTail
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.UniversalMap
 public import CslibFrontier.Computability.Circuit.Arithmetic.ConstantDepthAllFields
 public import CslibFrontier.Crypto.Computational.Kilian.Succinct
+public import CslibFrontier.Crypto.Computational.ProgrammablePRF.BinPunctureCertificates
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.Setup
 public import CslibFrontier.Computability.Complexity.Classes.QIP
 public import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.Strengthening
@@ -8021,6 +8023,7 @@ public import CslibFrontier.Computability.PCP.LocalTest
 public import CslibFrontier.Crypto.Protocols.MPC.PolyTime.Runner
 public import CslibFrontier.Foundations.Combinatorics.Expander.Chernoff
 public import CslibFrontier.Foundations.Algebra.Group.AddChar
+public import CslibFrontier.Crypto.Computational.ProgrammablePRF.BinPuncture
 public import CslibFrontier.Foundations.Data.MvPolynomial.SchwartzZippel
 public import CslibFrontier.Foundations.Data.Finset.CollisionInsert
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
@@ -9567,6 +9570,7 @@ public import CslibFrontier.Crypto.Computational.SecondPreimageResistant.XorTarg
 public import CslibFrontier.Probability.PMF
 public import CslibFrontier.Foundations.Data.BitString.Sign.CharTwo
 public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.Mobius
+public import CslibFrontier.Crypto.Computational.ProgrammablePRF.SmallDomainRandomSim
 public import CslibFrontier.Foundations.Data.Matrix.HamiltonianCycle.Grid
 public import CslibFrontier.Computability.Complexity.Classes.PH.Yap
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.SpectralPorts
@@ -12002,6 +12006,7 @@ public import CslibFrontier.Algorithms.Lean.ZFunction.FromPrefix
 public import CslibFrontier.Computability.Machines.RISCV.RV64I.StraightLine
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.OLoops
 public import CslibFrontier.Computability.Complexity.Problems.CSP.IncidenceRelabel
+public import CslibFrontier.Crypto.Computational.ProgrammablePRF.SmallDomainSecurity
 public import CslibFrontier.Crypto.Primitives.AllOrNothing
 public import CslibFrontier.Computability.Complexity.HigherType.Type2PolyTime
 public import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Compilation
