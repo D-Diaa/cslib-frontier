@@ -2398,6 +2398,7 @@ public import CslibFrontier.Computability.WangTile.Robinson.Realization
 public import CslibFrontier.Probability.PMF.DensityBounds
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.HessianPermanent
 public import CslibFrontier.Foundations.Analysis.Normed.Coercive
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Bootstrapping
 public import CslibFrontier.Foundations.Probability.Gaussian.Standard
 public import CslibFrontier.Foundations.BooleanAnalysis.PTFIntegerWeight.AntiHadamard
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Initialize
