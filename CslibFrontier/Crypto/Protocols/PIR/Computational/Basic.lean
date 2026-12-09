@@ -504,4 +504,22 @@ theorem SingleServerCPIR.IsChosenIndexPrivate.isCompPrivate {ι β : Type}
   simpa only [A, SingleServerCPIR.chosenIndexGame, distinguishingGame_eq_bind,
     Bool.false_eq_true, ↓reduceIte, pmf_norm] using h A hA
 
+/-! ### 3. Indicator-Vector Helpers -/
+
+/-- One-hot Boolean indicator list of length `len` with `true` at position `idx` and `false`
+elsewhere. -/
+@[expose] def oneHotBits (len : ℕ) (idx : Fin len) : List Bool :=
+  (List.finRange len).map (fun j => decide (j = idx))
+
+/-- Length of `oneHotBits len idx` is `len`. -/
+@[simp] theorem length_oneHotBits (len : ℕ) (idx : Fin len) :
+    (oneHotBits len idx).length = len := by
+  simp [oneHotBits]
+
+/-- Entry `j` of `oneHotBits len idx` is `decide (j = idx.val)`. -/
+@[simp] theorem getElem_oneHotBits {len : ℕ} (idx : Fin len) (j : ℕ)
+    (hj : j < (oneHotBits len idx).length) :
+    (oneHotBits len idx)[j] = decide (j = idx.val) := by
+  simp [oneHotBits, Fin.ext_iff]
+
 end Cslib.Crypto.Protocols.PIR.Computational
