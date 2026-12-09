@@ -1763,6 +1763,7 @@ public import CslibFrontier.Crypto.Computational.OneWay.Collision
 public import CslibFrontier.Crypto.Primitives.Garbling.Privacy
 public import CslibFrontier.Computability.Circuit.Arithmetic.FormulaOps
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelComp
+public import CslibFrontier.Crypto.Computational.BonehBoyenSig.FullAdaptive
 public import CslibFrontier.Crypto.Computational.Benaloh
 public import CslibFrontier.Computability.Circuit.Approximation
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Differences
@@ -11546,6 +11547,7 @@ public import CslibFrontier.Computability.RelationProgram.DNF
 public import CslibFrontier.Computability.Complexity.Classes.IP.Games.GoldwasserSipser
 public import CslibFrontier.Algorithms.WordRAM.RadixSort.Program
 public import CslibFrontier.Computability.Distributed.MutualExclusion.Bakery
+public import CslibFrontier.Crypto.Computational.BonehBoyenSig.FullSim
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBTreeProg.Update
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.Params
 public import CslibFrontier.Computability.Complexity.Problems.ModularSquareRoot
