@@ -3386,6 +3386,7 @@ public import CslibFrontier.Computability.PolyTime.LinearAlgebra.ReplacementDesi
 public import CslibFrontier.Logics.Propositional.Resolution.HypercubeTseitin
 public import CslibFrontier.Crypto.Protocols.MPC.CDM.Concrete
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.WordSpace
+public import CslibFrontier.Crypto.Protocols.ORAM.PathORAM.SubtreeCount
 public import CslibFrontier.Computability.Complexity.Problems.STCON.Completeness
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctSearch
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.ZPPNP
@@ -9498,6 +9499,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSyst
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedCase3Code
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.GeometryProfilesPrefix
 public import CslibFrontier.Foundations.Geometry.Polygonal.CoordinateOrder
+public import CslibFrontier.Crypto.Protocols.ORAM.PathORAM.MGF
 public import CslibFrontier.Crypto.Computational.Encryption.Nested
 public import CslibFrontier.Foundations.Probability.Gaussian.Quadrant
 public import CslibFrontier.Computability.TreeEval.Ary.Basic
@@ -12688,6 +12690,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.Probabilistic.DistributionalSearch
 public import CslibFrontier.Algorithms.Lean.Query.Matroid.Greedy
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WindowedParts
+public import CslibFrontier.Crypto.Protocols.ORAM.PathORAM
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelIterateWhile
 public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy.Generator
 public import CslibFrontier.Computability.Circuit.Quantum.Oracle.RandomOracle
