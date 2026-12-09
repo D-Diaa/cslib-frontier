@@ -22,15 +22,21 @@ Concrete non-vacuity and sharpness witnesses for
    * `zmod7_isLinearRampScheme`: exact `IsLinearRampScheme 1 3`.
    * `zmod7_equivocation_profile`: exact linear equivocation `2 log₂ 7 → log₂ 7 → 0` across
      coalition sizes `1, 2, 3`.
-   * `zmod7_yamamoto_sharp`: every party achieves `H(V_i) = log₂ 7 = H(S) / 2`, matching
-     `yamamoto_max_shareEntropy_ge` and `yamamoto_card_secret_le_pow` (`49 ≤ 7 ^ 2`) with equality.
-   * `zmod7_nonuniform_ramp`: arbitrary non-uniform secret prior `PMF.pure ![3, 5]` still
-     satisfies `IsRampScheme 1 3`.
+   * `zmod7_yamamoto_sharp`: every party achieves `H(V_i) = log₂ 7 = H(S) / 2`, together with
+     explicit witnesses of `yamamoto_max_shareEntropy_ge` and `yamamoto_card_secret_le_pow`
+     (`49 ≤ 7 ^ 2`).
+   * `zmod7_nonuniform_ramp`: genuinely non-uniform, positive-entropy secret prior `biasedPrior7`
+     (weights `1/3` on `![3, 5]` and `2/3` on `![1, 2]`) still satisfies `IsRampScheme 1 3` with
+     `0 < H(S | V_{0}) = H(S) < log₂ 49`.
+   * `zmod7_not_isRampScheme_boundaries`: failing boundary witnesses `¬ IsRampScheme 2 3` and
+     `¬ IsRampScheme 1 2`.
 2. **Nested Linear-Code Wiretap II witness over `ZMod 2`, `Fin 3`** (`C₂ = span {111} ≤ C₁ = ⊤`,
    so `C₂⊥` is the `[3, 2, 2]` single-parity-check code):
    * `wiretap3_isRampScheme`: `IsRampScheme 1 3` from `minDist (C₂⊥) ≥ 2` and `minDist ⊤ ≥ 1`.
    * `wiretap3_equivocation_profile`: exact Wiretap II equivocation and leakage
      `H(S) = 2`, `H(S | X_{0}) = 2`, `H(S | X_{0,1}) = 1`, `H(S | X_{0,1,2}) = 0`.
+   * `wiretap3_not_isRampScheme_boundaries`: failing boundary witnesses `¬ IsRampScheme 2 3` and
+     `¬ IsRampScheme 1 2`.
 -/
 
 public section
@@ -99,17 +105,134 @@ theorem zmod7_yamamoto_sharp (i : Fin 4) :
           fun p => packShare params7 p.1 p.2 i) =
       PMF.entropy
           ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map Prod.snd) /
-        2 := by
+        2 ∧
+    (∃ j : Fin 4,
+      PMF.entropy
+          ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map Prod.snd) /
+        2 ≤
+      PMF.entropy
+          ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map
+            fun p => packShare params7 p.1 p.2 j)) ∧
+    (∃ _j : Fin 4, Fintype.card (Fin 2 → ZMod 7) ≤ Fintype.card (ZMod 7) ^ 2) := by
   have h := packedShamir_yamamoto_sharp params7 (by decide) (by decide) i
-  simpa [params7, ZMod.card] using h
+  have hsharp :
+      PMF.entropy
+          ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map
+            fun p => packShare params7 p.1 p.2 i) = Real.logb 2 7 ∧
+      PMF.entropy
+          ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map
+            fun p => packShare params7 p.1 p.2 i) =
+        PMF.entropy
+            ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map Prod.snd) /
+          2 := by
+    simpa [params7, ZMod.card] using h
+  have hmax :
+      ∃ j : Fin 4,
+        PMF.entropy
+            ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map Prod.snd) /
+          2 ≤
+        PMF.entropy
+            ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map
+              fun p => packShare params7 p.1 p.2 j) := by
+    simpa using yamamoto_max_shareEntropy_ge (by decide) (by decide) zmod7_isLinearRampScheme.1
+  have hS_card :
+      PMF.entropy
+          ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map Prod.snd) =
+        Real.logb 2 (Fintype.card (Fin 2 → ZMod 7)) := by
+    rw [packedShamir_entropy_secret params7, Fintype.card_fun, Nat.cast_pow, Real.logb_pow]
+  have hcard : ∃ _j : Fin 4, Fintype.card (Fin 2 → ZMod 7) ≤ Fintype.card (ZMod 7) ^ 2 :=
+    yamamoto_card_secret_le_pow (by decide) (by decide) zmod7_isLinearRampScheme.1 hS_card
+  exact ⟨hsharp.1, hsharp.2, hmax, hcard⟩
+
+/-- Non-uniform, positive-entropy secret prior on `Fin 2 → ZMod 7`: puts probability `1/3` on
+`![3, 5]` and `2/3` on `![1, 2]`. -/
+@[expose] noncomputable def biasedPrior7 : PMF (Fin 2 → ZMod 7) :=
+  (PMF.uniformOfFintype (Fin 3)).map fun k =>
+    if k = 0 then (![3, 5] : Fin 2 → ZMod 7) else ![1, 2]
 
 theorem zmod7_nonuniform_ramp :
+    let P :=
+      (PMF.uniformOfFintype (PackedRandomness params7)).bind fun r => biasedPrior7.map (r, ·)
     IsRampScheme 1 3
-      (Prod.snd : PackedRandomness params7 × (Fin 2 → ZMod 7) → (Fin 2 → ZMod 7))
-      (fun i p => packShare params7 p.1 p.2 i)
-      ((PMF.uniformOfFintype (PackedRandomness params7)).bind fun r =>
-        (PMF.pure (![3, 5] : Fin 2 → ZMod 7)).map (r, ·)) :=
-  packedShamir_isRampScheme_of_prior params7 (PMF.pure ![3, 5])
+        (Prod.snd : PackedRandomness params7 × (Fin 2 → ZMod 7) → (Fin 2 → ZMod 7))
+        (fun i p => packShare params7 p.1 p.2 i) P ∧
+      0 < PMF.conditionalEntropy (P.map fun p =>
+        (fun i : ({0} : Finset (Fin 4)) => packShare params7 p.1 p.2 i, p.2)) ∧
+      PMF.conditionalEntropy (P.map fun p =>
+        (fun i : ({0} : Finset (Fin 4)) => packShare params7 p.1 p.2 i, p.2)) =
+        PMF.entropy (P.map Prod.snd) ∧
+      PMF.entropy (P.map Prod.snd) < Real.logb 2 49 ∧
+      biasedPrior7 ![3, 5] ≠ biasedPrior7 ![1, 2] := by
+  intro P
+  have hramp :
+      IsRampScheme 1 3
+        (Prod.snd : PackedRandomness params7 × (Fin 2 → ZMod 7) → (Fin 2 → ZMod 7))
+        (fun i p => packShare params7 p.1 p.2 i) P :=
+    packedShamir_isRampScheme_of_prior params7 biasedPrior7
+  have hS : P.map Prod.snd = biasedPrior7 := by
+    simp only [P, PMF.map_bind, PMF.map_comp, Function.comp_def, PMF.bind_const]
+    exact PMF.map_id biasedPrior7
+  have hpriv :
+      PMF.conditionalEntropy (P.map fun p =>
+        (fun i : ({0} : Finset (Fin 4)) => packShare params7 p.1 p.2 i, p.2)) =
+      PMF.entropy (P.map Prod.snd) :=
+    hramp.2 {0} (by decide)
+  have hne_sec : (![3, 5] : Fin 2 → ZMod 7) ≠ ![1, 2] := by decide
+  have hp1 : biasedPrior7 ![3, 5] = (3 : ENNReal)⁻¹ := by
+    simp [biasedPrior7, PMF.map_apply, tsum_fintype, PMF.uniformOfFintype_apply, hne_sec]
+  have hp2 : biasedPrior7 ![1, 2] = (3 : ENNReal)⁻¹ + (3 : ENNReal)⁻¹ := by
+    simp [biasedPrior7, PMF.map_apply, tsum_fintype, Fin.sum_univ_three,
+      PMF.uniformOfFintype_apply, hne_sec.symm]
+  have h3inv : (3 : ENNReal)⁻¹ ≠ ⊤ := ENNReal.inv_ne_top.mpr (by norm_num)
+  have hneq_mass : biasedPrior7 ![3, 5] ≠ biasedPrior7 ![1, 2] := by
+    rw [hp1, hp2]
+    intro heq
+    have hreal := congrArg ENNReal.toReal heq
+    rw [ENNReal.toReal_add h3inv h3inv, ENNReal.toReal_inv, ENNReal.toReal_ofNat] at hreal
+    linarith
+  have hpos : 0 < PMF.entropy biasedPrior7 := by
+    rw [PMF.entropy_eq_sum_surprisal]
+    have hterm_le :
+        (biasedPrior7 ![3, 5]).toReal * PMF.surprisal biasedPrior7 ![3, 5] ≤
+          ∑ a : Fin 2 → ZMod 7, (biasedPrior7 a).toReal * PMF.surprisal biasedPrior7 a :=
+      Finset.single_le_sum
+        (fun a _ => mul_nonneg ENNReal.toReal_nonneg (PMF.surprisal_nonneg biasedPrior7 a))
+        (Finset.mem_univ _)
+    have hterm_pos :
+        0 < (biasedPrior7 ![3, 5]).toReal * PMF.surprisal biasedPrior7 ![3, 5] := by
+      rw [PMF.surprisal, hp1, ENNReal.toReal_inv, ENNReal.toReal_ofNat, Real.logb_inv, neg_neg]
+      exact mul_pos (by positivity) (Real.logb_pos (by norm_num) (by norm_num))
+    linarith
+  have hlt : PMF.entropy biasedPrior7 < Real.logb 2 49 := by
+    have hle : PMF.entropy biasedPrior7 ≤ Real.logb 2 3 := by
+      have h := PMF.entropy_map_le (PMF.uniformOfFintype (Fin 3))
+        (fun k : Fin 3 => if k = 0 then (![3, 5] : Fin 2 → ZMod 7) else ![1, 2])
+      simpa [biasedPrior7] using h
+    exact lt_of_le_of_lt hle (Real.logb_lt_logb (by norm_num) (by norm_num) (by norm_num))
+  exact ⟨hramp, by rwa [hpriv, hS], hpriv, by rwa [hS], hneq_mass⟩
+
+theorem zmod7_not_isRampScheme_boundaries :
+    ¬ IsRampScheme 2 3
+        (Prod.snd : PackedRandomness params7 × (Fin 2 → ZMod 7) → (Fin 2 → ZMod 7))
+        (fun i p => packShare params7 p.1 p.2 i)
+        (PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))) ∧
+    ¬ IsRampScheme 1 2
+        (Prod.snd : PackedRandomness params7 × (Fin 2 → ZMod 7) → (Fin 2 → ZMod 7))
+        (fun i p => packShare params7 p.1 p.2 i)
+        (PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))) := by
+  have hlog : (0 : ℝ) < Real.logb 2 7 := Real.logb_pos (by norm_num) (by norm_num)
+  have hmid := zmod7_equivocation_profile.2.1
+  have hS : PMF.entropy
+      ((PMF.uniformOfFintype (PackedRandomness params7 × (Fin 2 → ZMod 7))).map Prod.snd) =
+      2 * Real.logb 2 7 := by
+    simpa [ZMod.card] using packedShamir_entropy_secret params7
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have h2 := h.2 {0, 1} (by decide)
+    rw [hmid, hS] at h2
+    linarith
+  · have h1 := h.1 {0, 1} (by decide)
+    rw [hmid] at h1
+    linarith
 
 /-! ### 2. Nested Linear-Code Wiretap II Witness over `ZMod 2`, `Fin 3` -/
 
@@ -238,5 +361,24 @@ theorem wiretap3_equivocation_profile :
       finrank_shorten_repCode3_pair, hlog]
     norm_num
   · exact hramp.1 {0, 1, 2} (by decide)
+
+theorem wiretap3_not_isRampScheme_boundaries :
+    ¬ IsRampScheme 2 3
+        (nestedCodeSecret repCode3 (⊤ : Submodule (ZMod 2) (Fin 3 → ZMod 2)))
+        (fun (i : Fin 3) (x : (⊤ : Submodule (ZMod 2) (Fin 3 → ZMod 2))) => (x : Fin 3 → ZMod 2) i)
+        (PMF.uniformOfFintype (⊤ : Submodule (ZMod 2) (Fin 3 → ZMod 2))) ∧
+    ¬ IsRampScheme 1 2
+        (nestedCodeSecret repCode3 (⊤ : Submodule (ZMod 2) (Fin 3 → ZMod 2)))
+        (fun (i : Fin 3) (x : (⊤ : Submodule (ZMod 2) (Fin 3 → ZMod 2))) => (x : Fin 3 → ZMod 2) i)
+        (PMF.uniformOfFintype (⊤ : Submodule (ZMod 2) (Fin 3 → ZMod 2))) := by
+  have hS := wiretap3_equivocation_profile.1
+  have hmid := wiretap3_equivocation_profile.2.2.1
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have h2 := h.2 {0, 1} (by decide)
+    rw [hmid, hS] at h2
+    norm_num at h2
+  · have h1 := h.1 {0, 1} (by decide)
+    rw [hmid] at h1
+    norm_num at h1
 
 end CslibFrontierTests.Crypto.RampScheme

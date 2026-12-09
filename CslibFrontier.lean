@@ -14676,6 +14676,7 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.Decodable
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.IssuerBridgePolyTime
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.SequentialSquaring
 public import CslibFrontier.Foundations.Geometry.Polygonal.SquareMove
+public import CslibFrontier.Probability.Entropy.LinearMap
 public import CslibFrontier.Foundations.BooleanAnalysis.UncertaintyPrinciple
 public import CslibFrontier.Algorithms.WordRAM.DPLL.Program
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.CallableBox.Pointer.Setup
@@ -14786,6 +14787,7 @@ public import CslibFrontier.Crypto.Primitives.Garbling.BMR16
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.RadixSort
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.ModularCoinTape
 public import CslibFrontier.Logics.BooleanClone.Affine
+public import CslibFrontier.Foundations.Data.Code.Duality
 public import CslibFrontier.Probability.Fooling
 public import CslibFrontier.Computability.Distributed.ChandyLamport.Correctness
 public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw
