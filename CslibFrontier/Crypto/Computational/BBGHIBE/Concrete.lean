@@ -10,9 +10,10 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.BBGHIBE
 public import CslibFrontier.Crypto.Game.Experiment
-public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
+public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.Ring
@@ -23,9 +24,9 @@ import Mathlib.Tactic.Ring
 This module defines the fixed-group asymmetric (Type-3) Decision `ℓ`-Bilinear Diffie–Hellman
 Exponent (`ℓ`-BDHE) experiments (`lbdheRealExperiment`, `lbdheRandomExperiment`,
 `lbdheAdvantage`), the fixed-group typed selective-ID IND-sID-CPA experiment
-(`bbgSelectiveExperiment`, `bbgSelectiveGame`, `bbgSelectiveAdv`), and the exact fixed-group
-selective-ID simulator and reduction step (`bbgSimDistinguisher`,
-`bbgSelectiveAdv_le_lbdheAdvantage`), after [BonehBoyenGoh2005].
+(`bbgSelectiveExperiment`, `bbgSelectiveAdv`), and the exact fixed-group selective-ID simulator
+and reduction step (`bbgSimDistinguisher`, `bbgSelectiveAdv_le_lbdheAdvantage`), after
+[BonehBoyenGoh2005].
 
 ## Scope and honest security caveats
 
@@ -35,8 +36,8 @@ EUROCRYPT 2005 PDF was not inspected locally, so no internal section, theorem, o
 are asserted):
 - `bbgSelectiveAdv_le_lbdheAdvantage` is a concrete fixed-group advantage bound over arbitrary
   unencoded `TargetState` and `GuessState` types with exact uniform exponent sampling in
-  `ZMod (P.G₀.order d)` (`#4088`, `#5285`, `#5293`). It makes no asymptotic `ℓ`-BDHE hardness
-  assumption and proves no word-level `IsPPT` certificate for `bbgSimDistinguisher`.
+  `ZMod (P.G₀.order d)` (`#4088`, `#5285`, `#5293`, `#5739`). It makes no asymptotic `ℓ`-BDHE
+  hardness assumption and proves no word-level `IsPPT` certificate for `bbgSimDistinguisher`.
 - Written additively over an asymmetric (Type-3) pairing `G₀ × G₁ → G_T`, using only `α¹, …, α^ℓ`
   in `G₁` and `α¹, …, α^ℓ, α^(ℓ + 2), …, α^(2ℓ)` in `G₀`.
 - Produces one distinguisher per challenge bit (`false` / `true`) instead of flipping an internal
@@ -50,15 +51,15 @@ are asserted):
 * `Cslib.Crypto.BBGHIBE.lbdheRealExperiment`, `.lbdheRandomExperiment`, `.lbdheAdvantage`:
   fixed-group asymmetric Decision `ℓ`-BDHE experiments and distinguishing advantage.
 * `Cslib.Crypto.BBGHIBE.bbgKeySpec`, `.BBGSelectiveChoice`, `.BBGSelectiveAdversary`,
-  `.bbgRealKeyOracle`, `.bbgSelectiveExperiment`, `.bbgSelectiveGame`, `.bbgSelectiveAdv`:
-  fixed-group typed selective-ID IND-sID-CPA game.
+  `.bbgRealKeyOracle`, `.bbgSelectiveExperiment`, `.bbgSelectiveAdv`: fixed-group typed
+  selective-ID IND-sID-CPA experiment and advantage.
 * `Cslib.Crypto.BBGHIBE.bbgSimDistinguisher`: fixed-group selective-ID-to-`ℓ`-BDHE distinguisher
   reduction.
 
 ## Main results
 
 * `Cslib.Crypto.BBGHIBE.eval_lbdheReal_bbgSimDistinguisher`: exact `PMF` equality between the real
-  `ℓ`-BDHE world and `bbgSelectiveGame`.
+  `ℓ`-BDHE world and `bbgSelectiveExperiment`.
 * `Cslib.Crypto.BBGHIBE.eval_lbdheRandom_bbgSimDistinguisher_eq`: exact `PMF` equality between
   `b = false` and `b = true` in the random `ℓ`-BDHE world.
 * `Cslib.Crypto.BBGHIBE.bbgSelectiveAdv_le_lbdheAdvantage`: fixed-group concrete bound
@@ -163,17 +164,14 @@ structure BBGSelectiveAdversary (d : P.G₀.Desc) (ℓ : ℕ) where
   guess bit `b'`. -/
   guess : GuessState → BBGCT P d → ProbOracleComp (bbgKeySpec P d) Bool
 
-/-- Honest logging key-extraction oracle in the selective-ID game: answers valid identities that
-are **not** prefixes of `targetID`, logs answered queries, and returns `none` otherwise. -/
+/-- Honest memoryless key-extraction oracle in the selective-ID game: answers valid identities that
+are **not** prefixes of `targetID`, and returns `none` otherwise. -/
 @[expose] noncomputable def bbgRealKeyOracle (d : P.G₀.Desc) (ℓ : ℕ) (msk : BBGMSK P d ℓ)
-    (targetID ID : List (ZMod (P.G₀.order d))) :
-    StateT (List (List (ZMod (P.G₀.order d)))) ProbComp (Option (BBGSK P d)) :=
-  fun log =>
-    if bbgValidIDBool ℓ ID && !decide (ID <+: targetID) then do
-      let sk ← (bbgTypedHIBE P d ℓ).keyGen msk ID
-      return (some sk, ID :: log)
-    else
-      return (none, log)
+    (targetID ID : List (ZMod (P.G₀.order d))) : ProbComp (Option (BBGSK P d)) :=
+  if bbgValidIDBool ℓ ID && !decide (ID <+: targetID) then
+    some <$> (bbgTypedHIBE P d ℓ).keyGen msk ID
+  else
+    return none
 
 /-- The fixed-group typed selective-ID IND-sID-CPA experiment for challenge bit `b`. Returns
 `false` if the adversary commits to an invalid target identity. -/
@@ -183,22 +181,17 @@ are **not** prefixes of `targetID`, logs answered queries, and returns `none` ot
   if bbgValidIDBool ℓ targetID then do
     let ⟨mpk, msk⟩ ← (bbgTypedHIBE P d ℓ).setup
     let oracle := bbgRealKeyOracle P d ℓ msk targetID
-    let ⟨choice, log₁⟩ ← (ProbOracleComp.runState (A.choose st₀ mpk) oracle).run []
+    let choice ← (A.choose st₀ mpk).run oracle
     let ct ← (bbgTypedHIBE P d ℓ).encrypt mpk targetID (if b then choice.m₁ else choice.m₀)
-    let ⟨b', _log₂⟩ ← (ProbOracleComp.runState (A.guess choice.state ct) oracle).run log₁
-    return b'
+    (A.guess choice.state ct).run oracle
   else
     return false
-
-/-- The law (`Game`) of `bbgSelectiveExperiment`. -/
-@[expose] noncomputable def bbgSelectiveGame (d : P.G₀.Desc) (ℓ : ℕ)
-    (A : BBGSelectiveAdversary P d ℓ) (b : Bool) : Game :=
-  ProbComp.eval (bbgSelectiveExperiment P d ℓ A b)
 
 /-- The selective-ID IND-sID-CPA distinguishing advantage of `A` over fixed group `d`. -/
 @[expose] noncomputable def bbgSelectiveAdv (d : P.G₀.Desc) (ℓ : ℕ)
     (A : BBGSelectiveAdversary P d ℓ) : ℝ≥0 :=
-  Game.advantage (bbgSelectiveGame P d ℓ A false) (bbgSelectiveGame P d ℓ A true)
+  Experiment.advantage (bbgSelectiveExperiment P d ℓ A false)
+    (bbgSelectiveExperiment P d ℓ A true)
 
 /-! ### Selective-ID simulator and exact fixed-group reduction to `ℓ`-BDHE -/
 
@@ -263,13 +256,13 @@ private def bbgSimMPK {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
     (β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d))
     (targetID : List (ZMod (P.G₀.order d))) : BBGMPK P d ℓ where
   u₁ := y₁Low ⟨0, hℓ⟩
+  g₂ := y₀Low ⟨ℓ - 1, by omega⟩ + β' • P.G₀.generator d
   h₀Zero := δ' • P.G₀.generator d -
     ∑ i : Fin ℓ, bbgPadID ℓ targetID i • y₀Low ⟨ℓ - 1 - i.val, by omega⟩
   hsZero i := γ i • P.G₀.generator d + y₀Low ⟨ℓ - 1 - i.val, by omega⟩
   h₀One := δ' • P.G₁.generator d -
     ∑ i : Fin ℓ, bbgPadID ℓ targetID i • y₁Low ⟨ℓ - 1 - i.val, by omega⟩
   hsOne i := γ i • P.G₁.generator d + y₁Low ⟨ℓ - 1 - i.val, by omega⟩
-  T := P.pair d (y₀Low ⟨ℓ - 1, by omega⟩ + β' • P.G₀.generator d) (y₁Low ⟨0, hℓ⟩)
 
 private def bbgSimCT {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
     (y₀Low : Fin ℓ → P.G₀.Carrier d) (sG₁ : P.G₁.Carrier d) (Z : P.GT.Carrier d)
@@ -315,14 +308,12 @@ private def bbgSimKey {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
 private noncomputable def bbgSimKeyOracle {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
     (y₀Low : Fin ℓ → P.G₀.Carrier d) (y₀High : Fin (ℓ - 1) → P.G₀.Carrier d)
     (mpk : BBGMPK P d ℓ) (β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d))
-    (targetID ID : List (ZMod (P.G₀.order d))) :
-    StateT (List (List (ZMod (P.G₀.order d)))) ProbComp (Option (BBGSK P d)) :=
-  fun log =>
-    if bbgValidIDBool ℓ ID && !decide (ID <+: targetID) then do
-      let r' ← ProbComp.uniform (ZMod (P.G₀.order d))
-      return (some (bbgSimKey P hℓ y₀Low y₀High mpk β' δ' γ targetID ID r'), ID :: log)
-    else
-      return (none, log)
+    (targetID ID : List (ZMod (P.G₀.order d))) : ProbComp (Option (BBGSK P d)) :=
+  if bbgValidIDBool ℓ ID && !decide (ID <+: targetID) then do
+    let r' ← ProbComp.uniform (ZMod (P.G₀.order d))
+    return some (bbgSimKey P hℓ y₀Low y₀High mpk β' δ' γ targetID ID r')
+  else
+    return none
 
 /-- The fixed-group Decision `ℓ`-BDHE distinguisher simulating `bbgSelectiveExperiment` for
 challenge bit `b`. -/
@@ -338,10 +329,9 @@ noncomputable def bbgSimDistinguisher (d : P.G₀.Desc) (ℓ : ℕ) (hℓ : 0 < 
     let γ ← ProbComp.uniform (Fin ℓ → ZMod (P.G₀.order d))
     let mpk := bbgSimMPK P hℓ y₀Low y₁Low β' δ' γ targetID
     let oracle := bbgSimKeyOracle P hℓ y₀Low y₀High mpk β' δ' γ targetID
-    let ⟨choice, log₁⟩ ← (ProbOracleComp.runState (A.choose st₀ mpk) oracle).run []
+    let choice ← (A.choose st₀ mpk).run oracle
     let ct := bbgSimCT P hℓ y₀Low sG₁ Z β' δ' γ targetID (if b then choice.m₁ else choice.m₀)
-    let ⟨b', _log₂⟩ ← (ProbOracleComp.runState (A.guess choice.state ct) oracle).run log₁
-    return b'
+    (A.guess choice.state ct).run oracle
   else
     return false
 
@@ -357,6 +347,7 @@ private theorem bbgSimMPK_eq {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
   unfold bbgSimMPK bbgMPKOf bbgImplicitMSK lbdheY0Low lbdheY1Low
   congr 1
   · simp
+  · simp only [hℓexp, add_smul]
   · rw [sub_smul, Finset.sum_smul]
     congr 1
     exact Finset.sum_congr rfl fun i _ => by simp [hexp i, smul_smul]
@@ -367,32 +358,29 @@ private theorem bbgSimMPK_eq {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
     exact Finset.sum_congr rfl fun i _ => by simp [hexp i, smul_smul]
   · funext i
     simp [hexp i, add_smul]
-  · simp only [hℓexp, zero_add, pow_one, ← add_smul, P.pair_smul_generator_smul_generator]
-    exact congrArg (· • P.GT.generator d) (by ring)
 
 private theorem bbgIdSum_implicit {d : P.G₀.Desc} {ℓ : ℕ}
     (α β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d))
-    (targetID ID : List (ZMod (P.G₀.order d))) (hID : ID.length ≤ ℓ) :
+    (targetID ID : List (ZMod (P.G₀.order d))) :
     let msk := bbgImplicitMSK P α β' δ' γ targetID
     bbgIdSum msk.δ msk.h ID =
       (δ' + ∑ i : Fin ℓ, bbgPadID ℓ ID i * γ i) +
         ∑ i : Fin ℓ, (bbgPadID ℓ ID i - bbgPadID ℓ targetID i) * α ^ (ℓ - i.val) := by
   dsimp only [bbgImplicitMSK]
-  rw [bbgIdSum_eq_sum_padID _ _ _ hID]
+  rw [bbgIdSum_eq_sum_padID]
   simp only [mul_add, sub_mul, Finset.sum_add_distrib, Finset.sum_sub_distrib]
   ring
 
 private theorem bbgSimCT_eq {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
     (α s β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d))
-    (targetID : List (ZMod (P.G₀.order d))) (ht : targetID.length ≤ ℓ)
-    (m : P.GT.Carrier d) :
+    (targetID : List (ZMod (P.G₀.order d))) (m : P.GT.Carrier d) :
     bbgSimCT P hℓ (lbdheY0Low P d ℓ α) (s • P.G₁.generator d)
         ((s * α ^ (ℓ + 1)) • P.GT.generator d) β' δ' γ targetID m =
       bbgCiphertext P (bbgMPKOf P (bbgImplicitMSK P α β' δ' γ targetID)) targetID s m := by
   have hsum : bbgIdSum (bbgImplicitMSK P α β' δ' γ targetID).δ
       (bbgImplicitMSK P α β' δ' γ targetID).h targetID =
       δ' + ∑ i : Fin ℓ, bbgPadID ℓ targetID i * γ i := by
-    rw [bbgIdSum_implicit P α β' δ' γ targetID targetID ht]
+    rw [bbgIdSum_implicit P α β' δ' γ targetID targetID]
     simp
   refine BBGCT.ext rfl ?_ ?_
   · simp only [bbgSimCT, bbgCiphertext, bbgHash₁_mpkOf, hsum, smul_smul, mul_comm]
@@ -447,7 +435,7 @@ private theorem bbgSimKeyAt_eq {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
     have hterm : inv * α ^ (j + 1) * bbgIdSum msk.δ msk.h ID =
         inv * (δ' + ∑ i : Fin ℓ, bbgPadID ℓ ID i * γ i) * α ^ (j + 1) + α ^ (ℓ + 1) +
           ∑ i ∈ Finset.univ.erase (⟨j, hjℓ⟩ : Fin ℓ), (inv * Δ i) * α ^ (ℓ - i.val + j + 1) := by
-      rw [bbgIdSum_implicit P α β' δ' γ targetID ID hID, mul_add]
+      rw [bbgIdSum_implicit P α β' δ' γ targetID ID, mul_add]
       exact (congrArg (_ + ·) hmulsum).trans (by ring)
     rw [show msk.α * msk.β + (r' - inv * α ^ (j + 1)) * bbgIdSum msk.δ msk.h ID =
         α ^ (ℓ + 1) + β' * α + r' * bbgIdSum msk.δ msk.h ID -
@@ -471,12 +459,11 @@ private theorem bbgSimKeyAt_eq {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
 
 private theorem eval_bbgSimKeyOracle_eq {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 < ℓ)
     (α β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d))
-    (targetID ID : List (ZMod (P.G₀.order d)))
-    (log : List (List (ZMod (P.G₀.order d)))) :
+    (targetID ID : List (ZMod (P.G₀.order d))) :
     ProbComp.eval (bbgSimKeyOracle P hℓ (lbdheY0Low P d ℓ α) (lbdheY0High P d ℓ α)
-        (bbgMPKOf P (bbgImplicitMSK P α β' δ' γ targetID)) β' δ' γ targetID ID log) =
+        (bbgMPKOf P (bbgImplicitMSK P α β' δ' γ targetID)) β' δ' γ targetID ID) =
       ProbComp.eval (bbgRealKeyOracle P d ℓ
-        (bbgImplicitMSK P α β' δ' γ targetID) targetID ID log) := by
+        (bbgImplicitMSK P α β' δ' γ targetID) targetID ID) := by
   unfold bbgSimKeyOracle bbgRealKeyOracle
   by_cases hcond : (bbgValidIDBool ℓ ID && !decide (ID <+: targetID)) = true
   · simp only [hcond, ↓reduceIte, bbgTypedHIBE, pmf_norm, ProbComp.eval_uniform]
@@ -489,70 +476,66 @@ private theorem eval_bbgSimKeyOracle_eq {d : P.G₀.Desc} {ℓ : ℕ} (hℓ : 0 
     relabel_uniform (Equiv.subRight shift) with r'
     simp only [bbgSimKey, hfind, hjℓ, ↓reduceDIte, Equiv.subRight_apply]
     rw [bbgSimKeyAt_eq P hℓ α β' δ' γ targetID ID hID.1 j hjlt hdiff r']
+    rfl
   · simp [hcond]
 
 /-- **Perfect simulation in the real `ℓ`-BDHE world**: `lbdheRealExperiment` on
-`bbgSimDistinguisher P d ℓ hℓ A b` has the **exact same `PMF`** as `bbgSelectiveGame P d ℓ A b`. -/
+`bbgSimDistinguisher P d ℓ hℓ A b` has the **exact same `PMF`** as
+`bbgSelectiveExperiment P d ℓ A b`. -/
 theorem eval_lbdheReal_bbgSimDistinguisher (d : P.G₀.Desc) (ℓ : ℕ) (hℓ : 0 < ℓ)
     (A : BBGSelectiveAdversary P d ℓ) (b : Bool) :
     ProbComp.eval (lbdheRealExperiment P d ℓ (bbgSimDistinguisher P d ℓ hℓ A b)) =
-      bbgSelectiveGame P d ℓ A b := by
-  unfold lbdheRealExperiment bbgSimDistinguisher bbgSelectiveGame bbgSelectiveExperiment
+      ProbComp.eval (bbgSelectiveExperiment P d ℓ A b) := by
+  unfold lbdheRealExperiment bbgSimDistinguisher bbgSelectiveExperiment
   simp only [pmf_norm, ProbComp.eval_uniform]
   pmf_hoist (ProbComp.eval A.target)
-  refine congrArg _ (funext fun ⟨targetID, st₀⟩ => ?_)
+  peel_binds target
+  rcases target with ⟨targetID, st₀⟩
   by_cases ht : bbgValidIDBool ℓ targetID = true
   · simp only [ht, ↓reduceIte, bbgTypedHIBE, pmf_norm, ProbComp.eval_uniform]
-    have htlen : targetID.length ≤ ℓ := (bbgValidIDBool_eq_true_iff.mp ht).1
-    refine congrArg _ (funext fun α => ?_)
+    peel_binds α
     let eβ : ZMod (P.G₀.order d) ≃ ZMod (P.G₀.order d) := Equiv.addLeft (α ^ ℓ)
     let eδ : ZMod (P.G₀.order d) ≃ ZMod (P.G₀.order d) :=
       Equiv.subRight (∑ i : Fin ℓ, bbgPadID ℓ targetID i * α ^ (ℓ - i.val))
     let eγ : (Fin ℓ → ZMod (P.G₀.order d)) ≃ (Fin ℓ → ZMod (P.G₀.order d)) :=
       Equiv.addRight (fun i => α ^ (ℓ - i.val))
-    let mpkSim (β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d)) :=
-      bbgSimMPK P hℓ (lbdheY0Low P d ℓ α) (lbdheY1Low P d ℓ α) β' δ' γ targetID
-    let orSim (β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d)) :=
-      bbgSimKeyOracle P hℓ (lbdheY0Low P d ℓ α) (lbdheY0High P d ℓ α) (mpkSim β' δ' γ)
-        β' δ' γ targetID
-    let realRun (s β δ : ZMod (P.G₀.order d)) (h : Fin ℓ → ZMod (P.G₀.order d)) : PMF Bool :=
-      let msk : BBGMSK P d ℓ := ⟨α, β, δ, h⟩
-      (ProbComp.eval ((ProbOracleComp.runState (A.choose st₀ (bbgMPKOf P msk))
-          (bbgRealKeyOracle P d ℓ msk targetID)).run [])).bind fun ⟨choice, log₁⟩ =>
-        (ProbComp.eval ((ProbOracleComp.runState
-            (A.guess choice.state (bbgCiphertext P (bbgMPKOf P msk) targetID s
-              (if b then choice.m₁ else choice.m₀)))
-            (bbgRealKeyOracle P d ℓ msk targetID)).run log₁)).bind fun ⟨b', _⟩ => PMF.pure b'
     have hinner (s β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d)) :
-        ((ProbComp.eval ((ProbOracleComp.runState (A.choose st₀ (mpkSim β' δ' γ))
-            (orSim β' δ' γ)).run [])).bind fun ⟨choice, log₁⟩ =>
-          (ProbComp.eval ((ProbOracleComp.runState
-              (A.guess choice.state (bbgSimCT P hℓ (lbdheY0Low P d ℓ α) (s • P.G₁.generator d)
-                ((s * α ^ (ℓ + 1)) • P.GT.generator d) β' δ' γ targetID
-                (if b then choice.m₁ else choice.m₀)))
-              (orSim β' δ' γ)).run log₁)).bind fun ⟨b', _⟩ => PMF.pure b') =
-        realRun s (eβ β') (eδ δ') (eγ γ) := by
-      have hor : (fun ID log => ProbComp.eval (orSim β' δ' γ ID log)) =
-          (fun ID log => ProbComp.eval (bbgRealKeyOracle P d ℓ
-            (bbgImplicitMSK P α β' δ' γ targetID) targetID ID log)) :=
-        funext₂ fun ID log => by
-          simpa only [orSim, mpkSim, bbgSimMPK_eq] using
-            eval_bbgSimKeyOracle_eq P hℓ α β' δ' γ targetID ID log
-      simp only [realRun, mpkSim, bbgSimMPK_eq P hℓ α β' δ' γ targetID,
-        bbgSimCT_eq P hℓ α s β' δ' γ targetID htlen, ProbOracleComp.eval_runState, hor]
+        let msk := bbgImplicitMSK P α β' δ' γ targetID
+        let mpk := bbgSimMPK P hℓ (lbdheY0Low P d ℓ α) (lbdheY1Low P d ℓ α) β' δ' γ targetID
+        let oracle := bbgSimKeyOracle P hℓ (lbdheY0Low P d ℓ α) (lbdheY0High P d ℓ α) mpk
+          β' δ' γ targetID
+        (ProbComp.eval ((A.choose st₀ mpk).run oracle)).bind (fun choice =>
+          ProbComp.eval ((A.guess choice.state (bbgSimCT P hℓ (lbdheY0Low P d ℓ α)
+            (s • P.G₁.generator d) ((s * α ^ (ℓ + 1)) • P.GT.generator d) β' δ' γ targetID
+            (if b then choice.m₁ else choice.m₀))).run oracle)) =
+        (ProbComp.eval ((A.choose st₀ (bbgMPKOf P msk)).run
+          (bbgRealKeyOracle P d ℓ msk targetID))).bind fun choice =>
+          ProbComp.eval ((A.guess choice.state (bbgCiphertext P (bbgMPKOf P msk) targetID s
+            (if b then choice.m₁ else choice.m₀))).run (bbgRealKeyOracle P d ℓ msk targetID)) := by
+      intro msk mpk oracle
+      have hmpk : mpk = bbgMPKOf P msk := bbgSimMPK_eq P hℓ α β' δ' γ targetID
+      have hor : (fun ID => ProbComp.eval (oracle ID)) =
+          fun ID => ProbComp.eval (bbgRealKeyOracle P d ℓ msk targetID ID) :=
+        funext fun ID => by
+          simpa only [oracle, hmpk] using eval_bbgSimKeyOracle_eq P hℓ α β' δ' γ targetID ID
+      simp only [hmpk, bbgSimCT_eq P hℓ α s β' δ' γ targetID, ProbOracleComp.eval_run, hor]
       rfl
-    refine (congrArg _ (funext fun s => congrArg _ (funext fun β' =>
-        congrArg _ (funext fun δ' => congrArg _ (funext fun γ => hinner s β' δ' γ))))).trans ?_
+    simp_rw [hinner]
     trans ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun s =>
         (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun β =>
           (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun δ =>
-            (PMF.uniformOfFintype (Fin ℓ → ZMod (P.G₀.order d))).bind fun h => realRun s β δ h)
-    · refine congrArg _ (funext fun s => ?_)
+            (PMF.uniformOfFintype (Fin ℓ → ZMod (P.G₀.order d))).bind fun h =>
+              let msk : BBGMSK P d ℓ := ⟨α, β, δ, h⟩
+              (ProbComp.eval ((A.choose st₀ (bbgMPKOf P msk)).run
+                (bbgRealKeyOracle P d ℓ msk targetID))).bind fun choice =>
+                ProbComp.eval ((A.guess choice.state (bbgCiphertext P (bbgMPKOf P msk) targetID s
+                  (if b then choice.m₁ else choice.m₀))).run
+                  (bbgRealKeyOracle P d ℓ msk targetID)))
+    · peel_binds s
       relabel_uniform eβ with β
       relabel_uniform eδ with δ
       relabel_uniform eγ with h
-    · dsimp only [realRun]
-      pmf_swap
+    · pmf_swap
   · simp only [ht, Bool.false_eq_true, ↓reduceIte, pmf_norm, PMF.bind_const]
 
 /-- **Perfect hiding in the random `ℓ`-BDHE world**: when `Z = z • g_T` is uniform, `Z + m_b` is
@@ -565,61 +548,43 @@ theorem eval_lbdheRandom_bbgSimDistinguisher_eq (d : P.G₀.Desc) (ℓ : ℕ) (h
   unfold lbdheRandomExperiment bbgSimDistinguisher
   simp only [pmf_norm, ProbComp.eval_uniform]
   pmf_hoist (ProbComp.eval A.target)
-  refine congrArg _ (funext fun ⟨targetID, st₀⟩ => ?_)
+  peel_binds target
+  rcases target with ⟨targetID, st₀⟩
   by_cases ht : bbgValidIDBool ℓ targetID = true
-  · simp only [ht, ↓reduceIte, pmf_norm, ProbComp.eval_uniform]
-    refine congrArg _ (funext fun α => congrArg _ (funext fun s => ?_))
-    let mpkOf (β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d)) :=
-      bbgSimMPK P hℓ (lbdheY0Low P d ℓ α) (lbdheY1Low P d ℓ α) β' δ' γ targetID
-    let orOf (β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d)) :=
-      bbgSimKeyOracle P hℓ (lbdheY0Low P d ℓ α) (lbdheY0High P d ℓ α) (mpkOf β' δ' γ)
-        β' δ' γ targetID
-    let runGuess (β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d))
-        (st₁ : A.GuessState) (log₁ : List (List (ZMod (P.G₀.order d)))) (c₂ : P.GT.Carrier d) :
-        PMF Bool :=
-      (ProbComp.eval ((ProbOracleComp.runState
-          (A.guess st₁ ⟨s • P.G₁.generator d,
-            (δ' + ∑ i : Fin ℓ, bbgPadID ℓ targetID i * γ i) • (s • P.G₁.generator d), c₂⟩)
-          (orOf β' δ' γ)).run log₁)).bind fun ⟨b', _⟩ => PMF.pure b'
-    have hmove (pick : BBGSelectiveChoice P d A.GuessState → P.GT.Carrier d) :
+  · simp only [ht, ↓reduceIte, pmf_norm, ProbComp.eval_uniform, bbgSimCT, Bool.false_eq_true]
+    peel_binds α s
+    have hshift (β' δ' : ZMod (P.G₀.order d)) (γ : Fin ℓ → ZMod (P.G₀.order d))
+        (choice : BBGSelectiveChoice P d A.GuessState) (m : P.GT.Carrier d) :
+        let oracle := bbgSimKeyOracle P hℓ (lbdheY0Low P d ℓ α) (lbdheY0High P d ℓ α)
+          (bbgSimMPK P hℓ (lbdheY0Low P d ℓ α) (lbdheY1Low P d ℓ α) β' δ' γ targetID)
+          β' δ' γ targetID
         ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun z =>
-          (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun β' =>
-            (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun δ' =>
-              (PMF.uniformOfFintype (Fin ℓ → ZMod (P.G₀.order d))).bind fun γ =>
-                (ProbComp.eval ((ProbOracleComp.runState
-                    (A.choose st₀ (mpkOf β' δ' γ)) (orOf β' δ' γ)).run [])).bind
-                  fun ⟨choice, log₁⟩ =>
-                  runGuess β' δ' γ choice.state log₁ (z • P.GT.generator d +
-                    β' • P.pair d (lbdheY0Low P d ℓ α ⟨0, hℓ⟩) (s • P.G₁.generator d) +
-                    pick choice)) =
-        ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun β' =>
-          (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun δ' =>
-            (PMF.uniformOfFintype (Fin ℓ → ZMod (P.G₀.order d))).bind fun γ =>
-              (ProbComp.eval ((ProbOracleComp.runState
-                  (A.choose st₀ (mpkOf β' δ' γ)) (orOf β' δ' γ)).run [])).bind
-                fun ⟨choice, log₁⟩ =>
-                (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun z =>
-                  runGuess β' δ' γ choice.state log₁ (z • P.GT.generator d +
-                    β' • P.pair d (lbdheY0Low P d ℓ α ⟨0, hℓ⟩) (s • P.G₁.generator d) +
-                    pick choice)) := by
-      pmf_swap
-    simp only [bbgSimCT, Bool.false_eq_true, ↓reduceIte]
-    rw [hmove (·.m₀), hmove (·.m₁)]
-    refine congrArg _ (funext fun β' => congrArg _ (funext fun δ' =>
-      congrArg _ (funext fun γ => congrArg _ (funext fun ⟨choice, log₁⟩ => ?_))))
-    have hshift (m : P.GT.Carrier d) :
+          ProbComp.eval ((A.guess choice.state ⟨s • P.G₁.generator d,
+            (δ' + ∑ i : Fin ℓ, bbgPadID ℓ targetID i * γ i) • (s • P.G₁.generator d),
+            z • P.GT.generator d +
+              β' • P.pair d (lbdheY0Low P d ℓ α ⟨0, hℓ⟩) (s • P.G₁.generator d) + m⟩).run
+            oracle)) =
         ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun z =>
-          runGuess β' δ' γ choice.state log₁ (z • P.GT.generator d +
-            β' • P.pair d (lbdheY0Low P d ℓ α ⟨0, hℓ⟩) (s • P.G₁.generator d) + m)) =
-        ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun z =>
-          runGuess β' δ' γ choice.state log₁ (z • P.GT.generator d)) := by
+          ProbComp.eval ((A.guess choice.state ⟨s • P.G₁.generator d,
+            (δ' + ∑ i : Fin ℓ, bbgPadID ℓ targetID i * γ i) • (s • P.G₁.generator d),
+            z • P.GT.generator d⟩).run oracle)) := by
+      intro oracle
       obtain ⟨c₀, hc₀⟩ := P.GT.toFamily.smul_generator_surjective d
         (β' • P.pair d (lbdheY0Low P d ℓ α ⟨0, hℓ⟩) (s • P.G₁.generator d) + m)
       relabel_uniform (Equiv.addRight c₀) with z
       rw [add_assoc, ← hc₀, ← add_smul]
       rfl
-    dsimp only
-    rw [hshift choice.m₀, hshift choice.m₁]
+    pmf_hoist (occ := 2) (PMF.uniformOfFintype (ZMod (P.G₀.order d)))
+    pmf_hoist (occ := 5) (PMF.uniformOfFintype (ZMod (P.G₀.order d)))
+    peel_binds β'
+    pmf_hoist (occ := 2) (PMF.uniformOfFintype (ZMod (P.G₀.order d)))
+    pmf_hoist (occ := 4) (PMF.uniformOfFintype (ZMod (P.G₀.order d)))
+    peel_binds δ'
+    pmf_hoist (PMF.uniformOfFintype (Fin ℓ → ZMod (P.G₀.order d)))
+    peel_binds γ
+    pmf_hoist (ProbComp.eval ((A.choose st₀ _).run _))
+    peel_binds choice
+    rw [hshift β' δ' γ choice choice.m₀, hshift β' δ' γ choice choice.m₁]
   · simp [ht]
 
 /-- **Fixed-group selective-ID concrete reduction step** (intermediate step toward
@@ -633,7 +598,7 @@ theorem bbgSelectiveAdv_le_lbdheAdvantage (d : P.G₀.Desc) (ℓ : ℕ) (hℓ : 
     bbgSelectiveAdv P d ℓ A ≤
       lbdheAdvantage P d ℓ (bbgSimDistinguisher P d ℓ hℓ A false) +
         lbdheAdvantage P d ℓ (bbgSimDistinguisher P d ℓ hℓ A true) := by
-  rw [bbgSelectiveAdv,
+  rw [bbgSelectiveAdv, Experiment.advantage,
     ← eval_lbdheReal_bbgSimDistinguisher P d ℓ hℓ A false,
     ← eval_lbdheReal_bbgSimDistinguisher P d ℓ hℓ A true]
   calc Game.advantage

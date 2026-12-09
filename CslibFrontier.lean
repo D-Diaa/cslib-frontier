@@ -11661,6 +11661,7 @@ public import CslibFrontier.Foundations.Analysis.SpecialFunctions.StirlingLower
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.ApproxRound
 public import CslibFrontier.Foundations.Quantum.DensityMatrix.Isometry
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.NondeterministicQueryMachine.AlternatingNative.Resources
+public import CslibFrontier.Crypto.Computational.Encryption.HierarchicalIdentityBased
 public import CslibFrontier.Computability.WordRAM.Dynamic
 public import CslibFrontier.Algorithms.WordRAM.OddCycleTransversal.LeafSubroutines
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedChoose

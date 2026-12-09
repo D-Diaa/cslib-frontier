@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Crypto.Computational.Encryption.HierarchicalIdentityBased
 public import CslibFrontier.Crypto.Computational.Pairing
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.SuppCases
@@ -17,12 +18,13 @@ import Mathlib.Tactic.Ring
 /-!
 # The Boneh–Boyen–Goh (`BBG '05`) constant-size-ciphertext HIBE scheme
 
-This module defines the generic hierarchical identity-based encryption (`Cslib.Crypto.HIBE`)
-interface and the Boneh–Boyen–Goh (`BBG '05`) constant-size-ciphertext HIBE scheme
-[BonehBoyenGoh2005] over an asymmetric (Type-3) bilinear pairing `e : G₀ × G₁ → G_T` of prime
-order `q` (`Cslib.Crypto.PairingGroupFamily`), achieving **constant 3-element ciphertexts**
-`BBGCT P d` (`c₀, c₁ ∈ G₁`, `c₂ ∈ G_T`) and **constant 2-pairing decryption** regardless of the
-maximum hierarchy depth `ℓ` or the identity depth `k ≤ ℓ`.
+This module defines the Boneh–Boyen–Goh (`BBG '05`) constant-size-ciphertext hierarchical
+identity-based encryption (HIBE) scheme [BonehBoyenGoh2005] over an asymmetric (Type-3) bilinear
+pairing `e : G₀ × G₁ → G_T` of prime order `q` (`Cslib.Crypto.PairingGroupFamily`), instantiating
+`Cslib.Crypto.HIBE` (`CslibFrontier.Crypto.Computational.Encryption.HierarchicalIdentityBased`).
+It achieves **constant 3-element ciphertexts** `BBGCT P d` (`c₀, c₁ ∈ G₁`, `c₂ ∈ G_T`) and
+**constant 2-pairing decryption** regardless of the maximum hierarchy depth `ℓ` or the identity
+depth `k ≤ ℓ`.
 
 The fixed-group asymmetric Decision `ℓ`-BDHE experiments and exact typed selective-ID reduction
 step live in `CslibFrontier.Crypto.Computational.BBGHIBE.Concrete`.
@@ -49,30 +51,25 @@ internal section, theorem, or page locators are asserted):
 
 ## Main definitions
 
-* `Cslib.Crypto.HIBE`, `Cslib.Crypto.HIBE.Correct`, `Cslib.Crypto.HIBE.delegateChain`,
-  `Cslib.Crypto.HIBE.DelegateCorrect`: generic HIBE interface and zero-error decryption
-  correctness (fresh and after arbitrary delegation chains).
 * `Cslib.Crypto.BBGHIBE.BBGValidID`, `.bbgValidIDBool`: nonzero-component identity validity
   predicate and decision procedure.
-* `Cslib.Crypto.BBGHIBE.BBGMPK`, `.BBGMSK`, `.BBGSK`, `.BBGCT`: master public/secret keys,
-  hierarchical secret keys of tail length `ℓ - k` in `G₀`, and constant 3-element ciphertexts.
+* `Cslib.Crypto.BBGHIBE.BBGMPK`, `.BBGMSK`, `.BBGSK`, `.BBGCT`: master public/secret keys
+  (including `u₁ = α • g₁` and `g₂ = β • g₀`), hierarchical secret keys of tail length `ℓ - k` in
+  `G₀`, and constant 3-element ciphertexts.
 * `Cslib.Crypto.BBGHIBE.bbgPadID`, `.bbgIdSum`, `.bbgHash₀`, `.bbgHash₁`, `.bbgMPKOf`,
   `.bbgSecretKey`, `.bbgDelegateDet`, `.bbgCiphertext`, `.bbgDecrypt`, `.bbgTypedHIBE`:
   deterministic core algorithms and uniform typed `HIBE` instance.
 
 ## Main results
 
-* `Cslib.Crypto.HIBE.DelegateCorrect.correct`: delegation correctness specializes to fresh
-  key-generation correctness.
-* `Cslib.Crypto.BBGHIBE.bbgDecrypt_ciphertext_of_idSum_eq`, `.bbgDecrypt_ciphertext`,
-  `.bbg_correct_allDepths`: exact decryption whenever identity hashes agree, and all-depths
-  correctness of `bbgTypedHIBE` for every depth `0 ≤ k ≤ ℓ`.
+* `Cslib.Crypto.BBGHIBE.bbgDecrypt_ciphertext_of_idSum_eq`, `.bbgDecrypt_ciphertext`: exact
+  decryption whenever identity hashes agree, and for any identity at any depth.
 * `Cslib.Crypto.BBGHIBE.bbg_zero_component_collision`: a key for `ID ++ [0]` decrypts ciphertexts
   for `ID`, witnessing why `BBGValidID` forbids `0` components.
 * `Cslib.Crypto.BBGHIBE.bbg_delegateDet_eq_secretKey`, `.bbg_delegate_dist_eq_keyGen_of_r`,
-  `.bbg_delegate_dist_eq_keyGen`, `.bbg_delegateChain_dist_eq_keyGen`, `.bbg_delegate_correct`:
-  exact `PMF` equality of delegated keys and fresh `keyGen` keys, and multi-hop delegation
-  correctness.
+  `.bbg_delegateChain_dist_eq_keyGen`, `.bbg_delegate_correct`: exact `PMF` equality of delegated
+  keys and fresh `keyGen` keys, and multi-hop delegation correctness (specializing via
+  `HIBE.DelegateCorrect.correct` to all-depths key-generation correctness).
 
 ## References
 
@@ -82,79 +79,10 @@ internal section, theorem, or page locators are asserted):
 
 public section
 
-namespace Cslib.Crypto
+namespace Cslib.Crypto.BBGHIBE
 
-open Cslib.Probability
+open Cslib.Crypto Cslib.Probability
 open scoped Cslib.Probability.PMF
-
-/-! ### Generic `HIBE` interface -/
-
-/-- A hierarchical identity-based encryption (HIBE) scheme with master public keys `MPK`, master
-secret keys `MSK`, identity components `Id`, hierarchical secret keys `SK`, messages `M`, and
-ciphertexts `CT`. Decryption returns `none` for rejection. -/
-structure HIBE (MPK MSK Id SK M CT : Type) where
-  /-- Maximum supported hierarchy depth `ℓ`. -/
-  maxDepth : ℕ
-  /-- Setup algorithm: sample a master public/secret key pair. -/
-  setup : ProbComp (MPK × MSK)
-  /-- Key generation algorithm: derive a secret key for a hierarchical identity from `msk`. -/
-  keyGen : MSK → List Id → ProbComp SK
-  /-- Delegation algorithm: derive a secret key for `ID ++ [idNext]` from `mpk` and a key for
-  `ID`, without using `msk`. -/
-  delegate : MPK → List Id → SK → Id → ProbComp SK
-  /-- Encryption algorithm: encrypt a message to a hierarchical identity under `mpk`. -/
-  encrypt : MPK → List Id → M → ProbComp CT
-  /-- Deterministic decryption algorithm, returning `none` on rejection. -/
-  decrypt : SK → CT → Option M
-
-namespace HIBE
-
-variable {MPK MSK Id SK M CT : Type}
-
-/-- Zero-error decryption correctness of an HIBE scheme for freshly generated keys on every valid
-identity `ID`. -/
-@[expose] def Correct (S : HIBE MPK MSK Id SK M CT) (ValidId : List Id → Prop) : Prop :=
-  ∀ keys ∈ (ProbComp.eval S.setup).support,
-    ∀ ID, ValidId ID → ∀ m,
-      ∀ sk ∈ (ProbComp.eval (S.keyGen keys.2 ID)).support,
-        ∀ c ∈ (ProbComp.eval (S.encrypt keys.1 ID m)).support,
-          S.decrypt sk c = some m
-
-/-- Iterated delegation: extend a secret key for `ID` along a suffix `ext` of identity components
-using only `mpk` and repeated calls to `S.delegate`. -/
-@[expose] def delegateChain (S : HIBE MPK MSK Id SK M CT) (mpk : MPK) :
-    List Id → SK → List Id → ProbComp SK
-  | _, sk, [] => pure sk
-  | ID, sk, x :: xs => do
-    let sk' ← S.delegate mpk ID sk x
-    S.delegateChain mpk (ID ++ [x]) sk' xs
-
-/-- Zero-error decryption correctness after an arbitrary chain of `delegate` calls, whenever both
-the starting identity `ID` and the extended identity `ID ++ ext` are valid. -/
-@[expose] def DelegateCorrect (S : HIBE MPK MSK Id SK M CT) (ValidId : List Id → Prop) : Prop :=
-  ∀ keys ∈ (ProbComp.eval S.setup).support,
-    ∀ ID ext, ValidId ID → ValidId (ID ++ ext) → ∀ m,
-      ∀ sk ∈ (ProbComp.eval (S.keyGen keys.2 ID)).support,
-        ∀ sk' ∈ (ProbComp.eval (S.delegateChain keys.1 ID sk ext)).support,
-          ∀ c ∈ (ProbComp.eval (S.encrypt keys.1 (ID ++ ext) m)).support,
-            S.decrypt sk' c = some m
-
-/-- Delegation correctness specializes (at `ext = []`) to key-generation correctness. -/
-theorem DelegateCorrect.correct {S : HIBE MPK MSK Id SK M CT} {ValidId : List Id → Prop}
-    (h : S.DelegateCorrect ValidId) : S.Correct ValidId := by
-  intro keys hkeys ID hID m sk hsk c hc
-  have hID' : ValidId (ID ++ []) := by simpa using hID
-  have hsk' : sk ∈ (ProbComp.eval (S.delegateChain keys.1 ID sk [])).support := by
-    simp [delegateChain]
-  have hc' : c ∈ (ProbComp.eval (S.encrypt keys.1 (ID ++ []) m)).support := by
-    simpa using hc
-  exact h keys hkeys ID [] hID hID' m sk hsk sk hsk' c hc'
-
-end HIBE
-
-/-! ### BBG '05 scheme over an asymmetric Type-3 pairing group -/
-
-namespace BBGHIBE
 
 /-- Valid BBG '05 hierarchical identities of depth at most `ℓ`: length `≤ ℓ` and **every**
 component is nonzero. Forbidding `0` is essential for soundness (`bbg_zero_component_collision`):
@@ -180,31 +108,38 @@ theorem bbgValidIDBool_eq_true_iff {q : ℕ} {ℓ : ℕ} {ID : List (ZMod q)} :
     (ID : List (ZMod q)) : ZMod q :=
   δ + ∑ i : Fin ID.length, ID[i] * (if hi : i.val < ℓ then h ⟨i.val, hi⟩ else 0)
 
-/-- For identities of depth at most `ℓ`, `bbgIdSum` equals the full `Fin ℓ` sum against the
-zero-padded identity `bbgPadID ℓ ID`. -/
+/-- For every identity `ID` (regardless of length), `bbgIdSum` equals the full `Fin ℓ` sum against
+the zero-padded identity `bbgPadID ℓ ID`. -/
 theorem bbgIdSum_eq_sum_padID {q ℓ : ℕ} (δ : ZMod q) (h : Fin ℓ → ZMod q)
-    (ID : List (ZMod q)) (hID : ID.length ≤ ℓ) :
+    (ID : List (ZMod q)) :
     bbgIdSum δ h ID = δ + ∑ i : Fin ℓ, bbgPadID ℓ ID i * h i := by
   unfold bbgIdSum bbgPadID
   congr 1
-  have hsum : ∑ i : Fin ID.length, ID[i] * (if hi : i.val < ℓ then h ⟨i.val, hi⟩ else 0) =
-      ∑ i : Fin ID.length, ID[i] * h ⟨i.val, lt_of_lt_of_le i.isLt hID⟩ :=
-    Finset.sum_congr rfl fun i _ => by simp [lt_of_lt_of_le i.isLt hID]
-  have hfilt : ∑ i : Fin ℓ, ID.getD i.val 0 * h i =
+  have hL : ∑ i : Fin ID.length, ID[i] * (if hi : i.val < ℓ then h ⟨i.val, hi⟩ else 0) =
+      ∑ i ∈ Finset.univ.filter (fun i : Fin ID.length => i.val < ℓ),
+        ID[i] * (if hi : i.val < ℓ then h ⟨i.val, hi⟩ else 0) := by
+    symm
+    refine Finset.sum_subset (Finset.filter_subset _ _) fun i _ hi => ?_
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hi
+    simp [hi]
+  have hR : ∑ i : Fin ℓ, ID.getD i.val 0 * h i =
       ∑ i ∈ Finset.univ.filter (fun i : Fin ℓ => i.val < ID.length),
         ID.getD i.val 0 * h i := by
     symm
     refine Finset.sum_subset (Finset.filter_subset _ _) fun i _ hi => ?_
     simp only [Finset.mem_filter, Finset.mem_univ, true_and, not_lt] at hi
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none hi]
-  rw [hsum, hfilt]
-  refine Finset.sum_bij (fun (i : Fin ID.length) _ => (⟨i.val, lt_of_lt_of_le i.isLt hID⟩ : Fin ℓ))
+  rw [hL, hR]
+  refine Finset.sum_bij (fun (i : Fin ID.length) hi =>
+      (⟨i.val, (Finset.mem_filter.mp hi).2⟩ : Fin ℓ))
     (fun i _ => by simp [i.isLt])
     (fun _ _ _ _ hij => Fin.ext (congrArg (Fin.val (n := ℓ)) hij))
     (fun j hj => by
       simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hj
-      exact ⟨⟨j.val, hj⟩, Finset.mem_univ _, Fin.ext rfl⟩)
-    (fun i _ => by simp [List.getD_eq_getElem?_getD])
+      exact ⟨⟨j.val, hj⟩, by simp [j.isLt], Fin.ext rfl⟩)
+    (fun i hi => by
+      have hlt : i.val < ℓ := (Finset.mem_filter.mp hi).2
+      simp [hlt, List.getD_eq_getElem?_getD])
 
 /-- Appending one component `x` to an identity `ID` adds `x * h (ID.length)` to `bbgIdSum`. -/
 theorem bbgIdSum_append_singleton {q ℓ : ℕ} (δ : ZMod q) (h : Fin ℓ → ZMod q)
@@ -221,22 +156,18 @@ theorem bbgIdSum_append_singleton {q ℓ : ℕ} (δ : ZMod q) (h : Fin ℓ → Z
     simp [e, List.getElem_append_left i.isLt]
   · simp [e]
 
-/-- Appending `0` does not change `bbgIdSum`. -/
-theorem bbgIdSum_append_zero {q ℓ : ℕ} (δ : ZMod q) (h : Fin ℓ → ZMod q)
-    (ID : List (ZMod q)) :
-    bbgIdSum δ h (ID ++ [0]) = bbgIdSum δ h ID := by
-  simp [bbgIdSum_append_singleton]
-
 section Scheme
 
 variable (P : PairingGroupFamily)
 
 /-- Master public key of the asymmetric BBG '05 HIBE scheme of max depth `ℓ`:
-`u₁ = α • g₁`, `h₀` and `h₁, …, h_ℓ` in both `G₀` (for delegation) and `G₁` (for encryption),
-and `T = (α * β) • g_T`. -/
+`u₁ = α • g₁`, `g₂ = β • g₀`, and `h₀, h₁, …, h_ℓ` in both `G₀` (for delegation) and `G₁`
+(for encryption). -/
 structure BBGMPK (d : P.G₀.Desc) (ℓ : ℕ) where
   /-- `α • g₁ ∈ G₁`. -/
   u₁ : P.G₁.Carrier d
+  /-- `β • g₀ ∈ G₀`. -/
+  g₂ : P.G₀.Carrier d
   /-- `δ • g₀ ∈ G₀` (for delegation). -/
   h₀Zero : P.G₀.Carrier d
   /-- `i ↦ h_i • g₀ ∈ G₀` (for delegation). -/
@@ -245,8 +176,6 @@ structure BBGMPK (d : P.G₀.Desc) (ℓ : ℕ) where
   h₀One : P.G₁.Carrier d
   /-- `i ↦ h_i • g₁ ∈ G₁` (for encryption). -/
   hsOne : Fin ℓ → P.G₁.Carrier d
-  /-- `(α * β) • g_T ∈ G_T`. -/
-  T : P.GT.Carrier d
 
 /-- Master secret key `(α, β, δ, h)` of the BBG '05 HIBE scheme of max depth `ℓ`. -/
 structure BBGMSK (d : P.G₀.Desc) (ℓ : ℕ) where
@@ -282,7 +211,7 @@ structure BBGCT (d : P.G₀.Desc) where
   c₀ : P.G₁.Carrier d
   /-- Identity-hash component `s • bbgHash₁ mpk ID ∈ G₁`. -/
   c₁ : P.G₁.Carrier d
-  /-- Masked message component `s • mpk.T + m ∈ G_T`. -/
+  /-- Masked message component `s • e(mpk.g₂, mpk.u₁) + m ∈ G_T`. -/
   c₂ : P.GT.Carrier d
 
 instance (d : P.G₀.Desc) : DecidableEq (BBGCT P d) := fun x y =>
@@ -303,11 +232,11 @@ instance (d : P.G₀.Desc) : DecidableEq (BBGCT P d) := fun x y =>
 /-- Derive the master public key from a master secret key `msk`. -/
 @[expose] def bbgMPKOf {d : P.G₀.Desc} {ℓ : ℕ} (msk : BBGMSK P d ℓ) : BBGMPK P d ℓ where
   u₁ := msk.α • P.G₁.generator d
+  g₂ := msk.β • P.G₀.generator d
   h₀Zero := msk.δ • P.G₀.generator d
   hsZero i := msk.h i • P.G₀.generator d
   h₀One := msk.δ • P.G₁.generator d
   hsOne i := msk.h i • P.G₁.generator d
-  T := (msk.α * msk.β) • P.GT.generator d
 
 /-- Deterministic BBG '05 key generation for `ID` with randomness `r`. -/
 @[expose] def bbgSecretKey {d : P.G₀.Desc} {ℓ : ℕ} (msk : BBGMSK P d ℓ)
@@ -338,7 +267,7 @@ using **only** `mpk` and `sk` (never `msk`). -/
     (m : P.GT.Carrier d) : BBGCT P d where
   c₀ := s • P.G₁.generator d
   c₁ := s • bbgHash₁ P mpk ID
-  c₂ := s • mpk.T + m
+  c₂ := s • P.pair d mpk.g₂ mpk.u₁ + m
 
 /-- Constant-time (2-pairing) BBG '05 decryption: `ct.c₂ - (e(sk.a₀, ct.c₀) - e(sk.a₁, ct.c₁))`. -/
 @[expose] def bbgDecrypt {d : P.G₀.Desc} (sk : BBGSK P d) (ct : BBGCT P d) : P.GT.Carrier d :=
@@ -349,7 +278,6 @@ exponent sampling in `ZMod q`. -/
 @[expose] noncomputable def bbgTypedHIBE (d : P.G₀.Desc) (ℓ : ℕ) :
     HIBE (BBGMPK P d ℓ) (BBGMSK P d ℓ) (ZMod (P.G₀.order d)) (BBGSK P d)
       (P.GT.Carrier d) (BBGCT P d) where
-  maxDepth := ℓ
   setup := do
     let α ← ProbComp.uniform (ZMod (P.G₀.order d))
     let β ← ProbComp.uniform (ZMod (P.G₀.order d))
@@ -397,7 +325,7 @@ theorem bbgDecrypt_ciphertext_of_idSum_eq {d : P.G₀.Desc} {ℓ : ℕ} (msk : B
   simp only [bbgDecrypt, bbgSecretKey, bbgCiphertext, hsum]
   rw [bbgHash₁_mpkOf]
   simp only [bbgMPKOf, smul_smul, P.pair_smul_generator_smul_generator]
-  have hcancel : (s * (msk.α * msk.β)) • P.GT.generator d -
+  have hcancel : (s * (msk.β * msk.α)) • P.GT.generator d -
       (((msk.α * msk.β + r * bbgIdSum msk.δ msk.h ID₂) * s) • P.GT.generator d -
         (r * (s * bbgIdSum msk.δ msk.h ID₂)) • P.GT.generator d) = 0 := by
     rw [← sub_smul, ← sub_smul]
@@ -420,18 +348,7 @@ theorem bbg_zero_component_collision {d : P.G₀.Desc} {ℓ : ℕ} (msk : BBGMSK
       bbgDecrypt P (bbgSecretKey P msk (ID ++ [0]) r)
         (bbgCiphertext P (bbgMPKOf P msk) ID s m) = m :=
   ⟨fun hp => by have := hp.length_le; simp at this,
-    bbgDecrypt_ciphertext_of_idSum_eq P msk (bbgIdSum_append_zero msk.δ msk.h ID) r s m⟩
-
-/-- **All-depths correctness of `bbgTypedHIBE`**: zero-error decryption for every identity of depth
-`0 ≤ k ≤ ℓ`. -/
-theorem bbg_correct_allDepths (d : P.G₀.Desc) (ℓ : ℕ) :
-    (bbgTypedHIBE P d ℓ).Correct (fun ID => ID.length ≤ ℓ) := by
-  intro keys hkeys
-  supp_cases hkeys [bbgTypedHIBE] with ⟨α, β, δ, h, rfl⟩
-  intro ID _ m sk hsk c hc
-  supp_cases hsk [bbgTypedHIBE] with ⟨r, rfl⟩
-  supp_cases hc [bbgTypedHIBE] with ⟨s, rfl⟩
-  exact congrArg some (bbgDecrypt_ciphertext P ⟨α, β, δ, h⟩ ID r s m)
+    bbgDecrypt_ciphertext_of_idSum_eq P msk (by simp [bbgIdSum_append_singleton]) r s m⟩
 
 /-- **Deterministic delegation**: delegating a secret key for `ID` (randomness `r`) to
 `ID ++ [idNext]` with rerandomization `t` produces the exact secret key for `ID ++ [idNext]` with
@@ -479,9 +396,7 @@ theorem bbg_delegate_dist_eq_keyGen_of_r (d : P.G₀.Desc) {ℓ : ℕ} (msk : BB
   relabel_uniform (Equiv.addLeft r) with t
   exact bbg_delegateDet_eq_secretKey P msk ID hID r idNext t
 
-/-- **Delegation rerandomization**: sampling a parent key via `keyGen` and delegating it to
-`ID ++ [idNext]` has the exact same `PMF` as fresh `keyGen` for `ID ++ [idNext]`. -/
-theorem bbg_delegate_dist_eq_keyGen (d : P.G₀.Desc) {ℓ : ℕ} (msk : BBGMSK P d ℓ)
+private theorem bbg_delegate_dist_eq_keyGen (d : P.G₀.Desc) {ℓ : ℕ} (msk : BBGMSK P d ℓ)
     (ID : List (ZMod (P.G₀.order d))) (hID : ID.length < ℓ)
     (idNext : ZMod (P.G₀.order d)) :
     ProbComp.eval (do
@@ -504,7 +419,9 @@ theorem bbg_delegateChain_dist_eq_keyGen (d : P.G₀.Desc) {ℓ : ℕ} (msk : BB
   induction ext generalizing ID with
   | nil => simp [HIBE.delegateChain]
   | cons x xs ih =>
-    have hIDlt : ID.length < ℓ := by simp at hlen; omega
+    have hIDlt : ID.length < ℓ := by
+      simp at hlen
+      omega
     have hlen' : ((ID ++ [x]) ++ xs).length ≤ ℓ := by simpa [List.append_assoc] using hlen
     calc ProbComp.eval (do
             let sk ← (bbgTypedHIBE P d ℓ).keyGen msk ID
@@ -522,8 +439,6 @@ theorem bbg_delegateChain_dist_eq_keyGen (d : P.G₀.Desc) {ℓ : ℕ} (msk : BB
       _ = ProbComp.eval ((bbgTypedHIBE P d ℓ).keyGen msk (ID ++ x :: xs)) := by
           simpa [List.append_assoc] using ih (ID ++ [x]) hlen'
 
-/-- Every key produced by a chain of `delegate` calls starting from `bbgSecretKey msk ID r` has the
-form `bbgSecretKey msk (ID ++ ext) r'` for some `r'`. -/
 private theorem mem_support_delegateChain_of_secretKey (d : P.G₀.Desc) {ℓ : ℕ} (msk : BBGMSK P d ℓ)
     (ID ext : List (ZMod (P.G₀.order d))) (hlen : (ID ++ ext).length ≤ ℓ)
     (r : ZMod (P.G₀.order d)) {sk' : BBGSK P d}
@@ -538,14 +453,17 @@ private theorem mem_support_delegateChain_of_secretKey (d : P.G₀.Desc) {ℓ : 
   | cons x xs ih =>
     supp_cases hsk' [HIBE.delegateChain] with ⟨sk₁, hsk₁, hsk₂⟩
     supp_cases hsk₁ [bbgTypedHIBE] with ⟨t, rfl⟩
-    have hIDlt : ID.length < ℓ := by simp at hlen; omega
+    have hIDlt : ID.length < ℓ := by
+      simp at hlen
+      omega
     rw [bbg_delegateDet_eq_secretKey P msk ID hIDlt r x t] at hsk₂
     have hlen' : ((ID ++ [x]) ++ xs).length ≤ ℓ := by simpa [List.append_assoc] using hlen
     obtain ⟨r', hr'⟩ := ih (ID ++ [x]) hlen' (r + t) hsk₂
     exact ⟨r', by simpa [List.append_assoc] using hr'⟩
 
 /-- **Multi-hop delegation correctness**: decrypting after an arbitrary chain of `delegate` calls
-always returns `some m`. -/
+always returns `some m` (specializing via `HIBE.DelegateCorrect.correct` to all-depths
+key-generation correctness). -/
 theorem bbg_delegate_correct (d : P.G₀.Desc) (ℓ : ℕ) :
     (bbgTypedHIBE P d ℓ).DelegateCorrect (fun ID => ID.length ≤ ℓ) := by
   intro keys hkeys
@@ -558,6 +476,4 @@ theorem bbg_delegate_correct (d : P.G₀.Desc) (ℓ : ℕ) :
 
 end Scheme
 
-end BBGHIBE
-
-end Cslib.Crypto
+end Cslib.Crypto.BBGHIBE
