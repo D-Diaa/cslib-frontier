@@ -10,24 +10,20 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Primitives.Garbling.Basic
 public import CslibFrontier.Crypto.Protocols.MPC.Basic
-public import CslibFrontier.Foundations.Data.BitString.Basic
-public import Mathlib.Data.ZMod.Basic
-import CslibFrontier.Foundations.Data.BitString.Binary
+public import CslibFrontier.Foundations.Data.BitString.ZModPow2
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Uniform
 
 /-!
-# ABY 2-party sharing types, bit-ring equivalence, and ripple-carry adder
+# ABY 2-party sharing types and ripple-carry adder
 
 Foundational definitions for the ABY mixed-protocol two-party computation framework of Demmler,
 Schneider, and Zohner [DemmlerSchneiderZohner2015] (NDSS 2015, Sections III–IV, pp. 5–8):
 
-* **Bit-string / ring equivalence (`bitsEquivZMod`):** identifies `BitString k` (LSB first, via
-  `Cslib.BitString.equivFin`) with `ZMod (2 ^ k)`.
 * **1-AND-gate ripple-carry adder (`fullAdderSum`, `fullAdderCarry`, `rippleCarry`, `rippleAdd`):**
   the Kolesnikov–Schneider [KolesnikovSchneider2008] full-adder carry `c ⊕ ((a ⊕ c) ∧ (b ⊕ c))`
-  iterated over `k` bits, computing addition in `ZMod (2 ^ k)` (`bitsEquivZMod_rippleAdd`,
-  `rippleAdd_bitsEquivZMod_symm`).
+  iterated over `k` bits, computing addition in `ZMod (2 ^ k)` under
+  `Cslib.BitString.equivZModPow2` (`equivZModPow2_rippleAdd`, `rippleAdd_equivZModPow2_symm`).
 * **ABY two-party sharing structures (`AShare`, `BShare`, `YGarblerShare`, `YShare`):**
   - `AShare k` (Section III-A1, p. 5): additive shares `(share0, share1)` over `ZMod (2 ^ k)` with
     secret `share0 + share1`.
@@ -45,7 +41,6 @@ Schneider, and Zohner [DemmlerSchneiderZohner2015] (NDSS 2015, Sections III–IV
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.MPC.ABY.bitsEquivZMod`: equivalence `BitString k ≃ ZMod (2 ^ k)`.
 * `Cslib.Crypto.Protocols.MPC.ABY.fullAdderSum`,
   `Cslib.Crypto.Protocols.MPC.ABY.fullAdderCarry`,
   `Cslib.Crypto.Protocols.MPC.ABY.rippleCarry`,
@@ -63,18 +58,12 @@ Schneider, and Zohner [DemmlerSchneiderZohner2015] (NDSS 2015, Sections III–IV
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.ABY.bitsEquivZMod_eq_sum`,
-  `Cslib.Crypto.Protocols.MPC.ABY.bitsEquivZMod_symm_apply`: binary digit formulas.
-* `Cslib.Crypto.Protocols.MPC.ABY.bitsEquivZMod_rippleAdd`,
-  `Cslib.Crypto.Protocols.MPC.ABY.rippleAdd_bitsEquivZMod_symm`: modular correctness of the
+* `Cslib.Crypto.Protocols.MPC.ABY.equivZModPow2_rippleAdd`,
+  `Cslib.Crypto.Protocols.MPC.ABY.rippleAdd_equivZModPow2_symm`: modular correctness of the
   `k`-bit ripple-carry adder.
 * `Cslib.Crypto.Protocols.MPC.ABY.YShare.secret_of_valid`,
   `Cslib.Crypto.Protocols.MPC.ABY.activeLabels_uniform`: Yao colour-bit decoding and active-label
   uniformity.
-* `Cslib.Crypto.Protocols.MPC.ABY.eval_pi_sampleTwoPartyCoins`,
-  `Cslib.Crypto.Protocols.MPC.ABY.partyView_singleOracle_ext`,
-  `Cslib.Crypto.Protocols.MPC.ABY.evalWith_singleOracleYao`: two-party coin and single-oracle
-  protocol evaluation lemmas.
 
 ## References
 
@@ -89,30 +78,6 @@ public section
 namespace Cslib.Crypto.Protocols.MPC.ABY
 
 open Cslib Cslib.Crypto.Garbling Cslib.Crypto.Protocols.MPC Cslib.Probability
-
-/-! ### Bit-string / `ZMod (2 ^ k)` Equivalence -/
-
-/-- Equivalence between `k`-bit words (LSB first, via `BitString.equivFin`) and `ZMod (2 ^ k)`. -/
-@[expose] def bitsEquivZMod (k : ℕ) : BitString k ≃ ZMod (2 ^ k) where
-  toFun bits := ((BitString.equivFin k bits : ℕ) : ZMod (2 ^ k))
-  invFun x := (BitString.equivFin k).symm ⟨x.val, x.val_lt⟩
-  left_inv bits := by
-    simp only [ZMod.val_natCast_of_lt (BitString.equivFin k bits).isLt, Fin.eta,
-      Equiv.symm_apply_apply]
-  right_inv x := by
-    simp only [Equiv.apply_symm_apply, ZMod.natCast_zmod_val]
-
-/-- `bitsEquivZMod k bits` equals the weighted binary sum `∑ j, if bits j then 2^j else 0`. -/
-theorem bitsEquivZMod_eq_sum (k : ℕ) (bits : BitString k) :
-    bitsEquivZMod k bits = ∑ j : Fin k, if bits j then (2 ^ j.val : ZMod (2 ^ k)) else 0 := by
-  simp only [bitsEquivZMod, Equiv.coe_fn_mk, BitString.val_equivFin_eq_sum, Nat.cast_sum]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  cases bits j <;> simp
-
-/-- Bit `j` of `(bitsEquivZMod k).symm x` is `x.val.testBit j`. -/
-@[simp] theorem bitsEquivZMod_symm_apply (k : ℕ) (x : ZMod (2 ^ k)) (j : Fin k) :
-    (bitsEquivZMod k).symm x j = x.val.testBit j.val :=
-  BitString.equivFin_symm_apply ⟨x.val, x.val_lt⟩ j
 
 /-! ### 1-AND-Gate Ripple-Carry Adder Circuit -/
 
@@ -175,8 +140,9 @@ private theorem sum_range_eq_val_equivFin {k : ℕ} (f : BitString k) (g : ℕ �
   simp only [term, dite_eq_left hik, hfg i hik]
 
 /-- Correctness of the `k`-bit ripple-carry adder modulo `2 ^ k`. -/
-theorem bitsEquivZMod_rippleAdd {k : ℕ} (a b : BitString k) :
-    bitsEquivZMod k (rippleAdd a b) = bitsEquivZMod k a + bitsEquivZMod k b := by
+theorem equivZModPow2_rippleAdd {k : ℕ} (a b : BitString k) :
+    BitString.equivZModPow2 k (rippleAdd a b) =
+      BitString.equivZModPow2 k a + BitString.equivZModPow2 k b := by
   have haux := congrArg (Nat.cast (R := ZMod (2 ^ k))) (rippleAdd_nat_aux a b k)
   have hs1 := sum_range_eq_val_equivFin (rippleAdd a b)
     (fun i => fullAdderSum (if h : i < k then a ⟨i, h⟩ else false)
@@ -194,11 +160,11 @@ theorem bitsEquivZMod_rippleAdd {k : ℕ} (a b : BitString k) :
   exact haux
 
 /-- The `k`-bit ripple-carry adder on bit decompositions computes addition in `ZMod (2 ^ k)`. -/
-theorem rippleAdd_bitsEquivZMod_symm {k : ℕ} (a b : ZMod (2 ^ k)) :
-    rippleAdd ((bitsEquivZMod k).symm a) ((bitsEquivZMod k).symm b) =
-      (bitsEquivZMod k).symm (a + b) := by
-  apply (bitsEquivZMod k).injective
-  rw [bitsEquivZMod_rippleAdd, Equiv.apply_symm_apply, Equiv.apply_symm_apply,
+theorem rippleAdd_equivZModPow2_symm {k : ℕ} (a b : ZMod (2 ^ k)) :
+    rippleAdd ((BitString.equivZModPow2 k).symm a) ((BitString.equivZModPow2 k).symm b) =
+      (BitString.equivZModPow2 k).symm (a + b) := by
+  apply (BitString.equivZModPow2 k).injective
+  rw [equivZModPow2_rippleAdd, Equiv.apply_symm_apply, Equiv.apply_symm_apply,
     Equiv.apply_symm_apply]
 
 /-! ### ABY Two-Party Sharing Types (`AShare`, `BShare`, `YShare`) -/
@@ -325,90 +291,24 @@ active wire labels `Fin k → L × Bool`. -/
   Fin.cases c₀ (fun _ => ()) i
 
 /-- Standard two-party coin sampler: `P₀` samples uniformly from `C`, `P₁` uses `()`. -/
-noncomputable def sampleTwoPartyCoins (C : Type) [Fintype C] [Nonempty C] (i : Fin 2) :
+@[expose] noncomputable def sampleTwoPartyCoins (C : Type) [Fintype C] [Nonempty C] (i : Fin 2) :
     ProbComp (TwoPartyCoins C i) :=
   Fin.cases (ProbComp.uniform C) (fun _ => pure ()) i
-
-private instance instFintypeTwoPartyCoins (C : Type) [Fintype C] (i : Fin 2) :
-    Fintype (TwoPartyCoins C i) :=
-  Fin.cases (inferInstanceAs (Fintype C)) (fun _ => inferInstanceAs (Fintype Unit)) i
 
 /-- Evaluating the product coin sampler `OracleComp.pi (sampleTwoPartyCoins C)` is pushing the
 uniform distribution on `C` forward along `twoPartyCoinsOf`. -/
 theorem eval_pi_sampleTwoPartyCoins {C : Type} [Fintype C] [Nonempty C] :
     ProbComp.eval (OracleComp.pi (sampleTwoPartyCoins C)) =
       (PMF.uniformOfFintype C).map twoPartyCoinsOf := by
-  ext r
-  rw [ProbComp.eval_pi, PMF.pi_apply, Fin.prod_univ_two, PMF.map_apply]
-  have hr : r = twoPartyCoinsOf (r 0) := by
-    ext i
-    match i with
-    | 0 => rfl
-    | 1 => rfl
-  have h0 : ProbComp.eval (sampleTwoPartyCoins C 0) (r 0) = PMF.uniformOfFintype C (r 0) :=
-    congrFun (congrArg DFunLike.coe (ProbComp.eval_uniform (α := C))) (r 0)
-  have h1 : ProbComp.eval (sampleTwoPartyCoins C 1) (r 1) = 1 :=
-    PMF.pure_apply_self ()
-  rw [h0, h1, mul_one, tsum_fintype]
-  refine ((Finset.sum_eq_single (r 0) (fun c _ hc => ?_)
-    (fun h => (h (Finset.mem_univ _)).elim)).trans ?_).symm
-  · exact ite_eq_right fun h => hc (congrFun h 0).symm
-  · exact ite_eq_left hr
-
-/-- Extensionality for `PartyView` on a one-round oracle schedule `[.oracle op emb]`. -/
-theorem partyView_singleOracle_ext {spec : MultiOracleSpec} {op : spec.Op}
-    {emb : Fin (spec.arity op) ↪ Fin 2} {In Coins : Fin 2 → Type} {i : Fin 2}
-    {v₁ v₂ : PartyView In Coins [.oracle op emb] i}
-    (hin : v₁.input = v₂.input) (hcoins : v₁.coins = v₂.coins)
-    (hrecv : ∀ s (h : emb s = i), v₁.received.fst s h = v₂.received.fst s h) :
-    v₁ = v₂ :=
-  PartyView.ext hin hcoins (Prod.ext (Round.received_oracle_ext hrecv) rfl)
-
-/-- Common evaluation bridge for a one-round two-party Yao-output protocol whose single oracle
-call delivers `Unit` to `P₀` (garbler, coins `g : YGarblerShare k L`) and active labels
-`fun j => g.label j (secret j)` to `P₁` (evaluator, `Unit` coins). -/
-theorem evalWith_singleOracleYao {k : ℕ} {L : Type} [Fintype L] [Nonempty L]
-    {spec : MultiOracleSpec} {op : spec.Op} {emb : Fin (spec.arity op) ↪ Fin 2}
-    {In : Fin 2 → Type} (W : MultiOracleWorld spec)
-    (proto : Protocol 2 spec [.oracle op emb] In (TwoPartyCoins (YGarblerShare k L))
-      (YaoPartyType k L))
-    (query : (s : Fin (spec.arity op)) →
-      In (emb s) × TwoPartyCoins (YGarblerShare k L) (emb s) → spec.Query op s)
-    (output : (i : Fin 2) → (In i × TwoPartyCoins (YGarblerShare k L) i) ×
-      (Round.oracle (spec := spec) op emb).Received i → YaoPartyType k L i)
-    (hcoins : proto.sampleCoins = sampleTwoPartyCoins (YGarblerShare k L))
-    (hsteps : proto.steps = .oracle query (.done output))
-    (ans : ((s : Fin (spec.arity op)) → spec.Query op s) →
-      (s : Fin (spec.arity op)) → spec.Answer op s)
-    (hW : ∀ q, W op q = pure (ans q))
-    (secret : ((i : Fin 2) → In i) → BitString k)
-    (viewOf : (i : Fin 2) → In i → YaoPartyType k L i →
-      PartyView In (TwoPartyCoins (YGarblerShare k L)) [.oracle op emb] i)
-    (x : (i : Fin 2) → In i)
-    (hview : ∀ g i,
-      ({ input := x i
-         coins := twoPartyCoinsOf g i
-         received := (Round.deliverOracle emb
-           (ans fun s => query s (x (emb s), twoPartyCoinsOf g (emb s))) i, ()) } :
-        PartyView In (TwoPartyCoins (YGarblerShare k L)) [.oracle op emb] i) =
-      viewOf i (x i) (Fin.cases g (fun _ j => g.label j (secret x j)) i))
-    (hout : ∀ g i,
-      proto.outputOfView i
-        { input := x i
-          coins := twoPartyCoinsOf g i
-          received := (Round.deliverOracle emb
-            (ans fun s => query s (x (emb s), twoPartyCoinsOf g (emb s))) i, ()) } =
-      Fin.cases g (fun _ j => g.label j (secret x j)) i) :
-    proto.evalWith W x =
-      (ProbComp.eval (do
-        let g ← ProbComp.uniform (YGarblerShare k L)
-        return Fin.cases g (fun _ j => g.label j (secret x j)))).map fun y =>
-          (fun i => viewOf i (x i) (y i), y) := by
-  rw [Protocol.evalWith_eq, hcoins, hsteps, eval_pi_sampleTwoPartyCoins]
-  simp only [pmf_norm, hW, Steps.evalWith_oracle, Steps.evalWith_done, ProbComp.eval_uniform]
-  change (PMF.uniformOfFintype (YGarblerShare k L)).map _ =
-    (PMF.uniformOfFintype (YGarblerShare k L)).map _
-  refine congrArg (PMF.map · (PMF.uniformOfFintype (YGarblerShare k L))) (funext fun g => ?_)
-  exact Prod.ext (funext (hview g)) (funext (hout g))
+  have hs0 : ProbComp.eval (sampleTwoPartyCoins C 0) = PMF.uniformOfFintype C :=
+    ProbComp.eval_uniform (α := C)
+  have hs1 : ProbComp.eval (sampleTwoPartyCoins C (Fin.succ 0)) =
+      PMF.pure (() : TwoPartyCoins C (Fin.succ 0)) := rfl
+  simp only [OracleComp.pi_succ, OracleComp.pi_zero, pmf_norm, hs0, hs1, ← PMF.bind_pure_comp]
+  refine congrArg (PMF.bind (PMF.uniformOfFintype C)) (funext fun c => ?_)
+  erw [PMF.pure_bind]
+  simp only [pmf_norm]
+  exact congrArg PMF.pure
+    (funext (β := TwoPartyCoins C) fun i => match i with | 0 => rfl | 1 => rfl)
 
 end Cslib.Crypto.Protocols.MPC.ABY

@@ -16,15 +16,16 @@ public import CslibFrontier.Crypto.Protocols.MPC.ABY
 Concrete evaluations and non-vacuity boundary witnesses for `Cslib.Crypto.Protocols.MPC.ABY`:
 
 1. **Concrete `k = 4` (`ZMod 16`), `x = 11` (`1011₂`, LSB-first `![true, true, false, true]`):**
-   verifies `bitsEquivZMod`, `a2y`, `a2b`, `y2b`, explicit `b2a` `batchOTAnswer` trace
+   verifies `BitString.equivZModPow2`, `a2y`, `a2b`, `y2b`, explicit `b2a` `batchOTAnswer` trace
    (`![14, 12, 15, 3]`), `b2a` output shares `(15, 12)` summing to `11`, `y2a`, `y2aViaB2A`,
-   `b2y`, and all round-trips (`A → Y → B → A`, `B → A → Y → B`, `A → Y → A`, `B → Y → B`).
+   and `b2y`.
 2. **`PointPermute.decodeWord` concrete evaluation (`κ = 1`, `BitString 2` keys):** directly
    evaluates `PointPermute.decodeWord` on a 4-wire `YShare 4 (BitString 2)` encoding `1011₂`.
 3. **Negative and boundary witnesses:**
    - Corrupted `YShare` fails `YShare.Valid` (`badYShare_not_valid`).
    - `k = 0` (`ZMod 1`, `BitString 0`) and `k = 1` (`ZMod 2`, `BitString 1`) concrete checks for
-     `b2a` and `a2y`, plus concrete support witnesses for `b2aProtocol 0` and `b2aProtocol 4`.
+     `b2a` and `a2y`, plus concrete support witnesses for `b2aProtocol 0`, `b2aProtocol 4`, and
+     `y2aViaB2AProtocol 4 (ZMod 16)`.
 -/
 
 public section
@@ -55,8 +56,8 @@ section ConcreteWitnessK4
 /-- Concrete `Y2A` additive mask `r = 9` in `ZMod 16`. -/
 @[expose] def witnessY2AMask : ZMod 16 := 9
 
-/-- Concrete `k = 4`, `x = 11` witness verifying `bitsEquivZMod`, `a2y`, `a2b`, `y2b`, the exact
-`batchOTAnswer` trace `![14, 12, 15, 3]`, `b2a`, `y2a`, `y2aViaB2A`, and round-trip recoveries. -/
+/-- Concrete `k = 4`, `x = 11` witness verifying `BitString.equivZModPow2`, `a2y`, `a2b`, `y2b`,
+the exact `batchOTAnswer` trace `![14, 12, 15, 3]`, `b2a`, `y2a`, and `y2aViaB2A`. -/
 theorem witness_k4_x11 :
     let y := a2y witnessAShare witnessGarbler
     let b := y2b y
@@ -65,7 +66,7 @@ theorem witness_k4_x11 :
     let otAns : Fin 4 → ZMod 16 := batchOTAnswer otQuery 1
     let aOut := b2a 4 b witnessOTCoins
     witnessAShare.secret = (11 : ZMod 16) ∧
-      (bitsEquivZMod 4).symm (11 : ZMod 16) = x11Bits ∧
+      (BitString.equivZModPow2 4).symm (11 : ZMod 16) = x11Bits ∧
       y.Valid x11Bits ∧
       b.secret = x11Bits ∧
       (a2b witnessAShare witnessGarbler).secret = x11Bits ∧
@@ -73,9 +74,9 @@ theorem witness_k4_x11 :
       aOut = ⟨(15 : ZMod 16), (12 : ZMod 16)⟩ ∧
       aOut.secret = (11 : ZMod 16) ∧
       (y2b (a2y aOut witnessGarbler)).secret = x11Bits ∧
-      (y2a y witnessY2AMask).secret = (11 : ZMod 16) ∧
+      (y2a 4 y witnessY2AMask).secret = (11 : ZMod 16) ∧
       (y2aViaB2A 4 y witnessOTCoins).secret = (11 : ZMod 16) := by
-  have hx : (bitsEquivZMod 4).symm witnessAShare.secret = x11Bits := by
+  have hx : (BitString.equivZModPow2 4).symm witnessAShare.secret = x11Bits := by
     ext j
     fin_cases j <;> decide
   have hy : (a2y witnessAShare witnessGarbler).Valid x11Bits :=
@@ -85,13 +86,11 @@ theorem witness_k4_x11 :
   · ext j
     fin_cases j <;> decide
   · refine AShare.ext (by decide) (by decide)
-  · rw [roundtrip_A_Y_B_A]
-    decide
-  · rw [roundtrip_B_A_Y_B, hb]
-  · rw [roundtrip_A_Y_A]
-    decide
-  · rw [y2aViaB2A_correct 4 hy]
-    decide
+  · decide
+  · ext j
+    fin_cases j <;> decide
+  · decide
+  · decide
 
 /-- Concrete garbler with `BitString 2` keys (`κ = 1`) for testing `PointPermute.decodeWord`. -/
 @[expose] def witnessBitStringGarbler : YGarblerShare 4 (BitString 2) where
@@ -173,10 +172,27 @@ theorem witness_b2aProtocol_k4 :
     PMF.support_nonempty ((b2aProtocol 4).evalWith (batchOTWorld 4 (ZMod 16)) x)
   refine ⟨res, hres, ?_⟩
   rw [b2aProtocol_correct 4 x hres]
-  have hsec : x 0 + x 1 = (bitsEquivZMod 4).symm witnessAShare.secret := by
+  have hsec : x 0 + x 1 = (BitString.equivZModPow2 4).symm witnessAShare.secret := by
     change b.secret = _
     exact y2b_correct (a2y_correct witnessAShare witnessGarbler)
   rw [hsec, Equiv.apply_symm_apply]
+  decide
+
+/-- End-to-end support execution witness for the interactive `Y2A = B2A ∘ Y2B` protocol
+`y2aViaB2AProtocol 4 (ZMod 16)` on `y = a2y witnessAShare witnessGarbler`: outputs sum to
+`11 : ZMod 16`. -/
+theorem witness_y2aViaB2AProtocol_k4 :
+    let y := a2y witnessAShare witnessGarbler
+    let x : (i : Fin 2) → YaoPartyType 4 (ZMod 16) i := Fin.cases y.garbler (fun _ => y.active)
+    ∃ res ∈ ((y2aViaB2AProtocol 4 (ZMod 16)).evalWith (batchOTWorld 4 (ZMod 16)) x).support,
+      res.2 0 + res.2 1 = (11 : ZMod 16) := by
+  let y := a2y witnessAShare witnessGarbler
+  let x : (i : Fin 2) → YaoPartyType 4 (ZMod 16) i := Fin.cases y.garbler (fun _ => y.active)
+  obtain ⟨res, hres⟩ :=
+    PMF.support_nonempty ((y2aViaB2AProtocol 4 (ZMod 16)).evalWith (batchOTWorld 4 (ZMod 16)) x)
+  refine ⟨res, hres, ?_⟩
+  rw [y2aViaB2AProtocol_correct 4 (ZMod 16) y _ (a2y_correct witnessAShare witnessGarbler) hres,
+    Equiv.apply_symm_apply]
   decide
 
 end NegativeAndBoundary
