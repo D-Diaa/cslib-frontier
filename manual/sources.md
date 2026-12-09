@@ -7224,6 +7224,15 @@ The LNCS 950 printing and pagination were not inspected directly.
 Author's 14-page copy at https://www.wisdom.weizmann.ac.il/~naor/PAPERS/vis.pdf was inspected during the non-author agent review of [PR #10092](https://github.com/cslib-community/cslib-frontier/pull/10092#issuecomment-7405536481) on 2026-12-04 UTC for Definition 2.1 (`h = d`, `l = d - αm`), §3 (`(2, n)` construction), and §4.2 Construction 2 and Lemma 4.2 (`(k, k)` construction with `m = 2^(k-1)`, `α = 1/2^(k-1)`).
 Cited (`NaorShamir1994`) in [VisualCrypto.lean](../CslibFrontier/Crypto/Protocols/SecretSharing/VisualCrypto.lean) and registered in [VisualCryptoResults](../CslibFrontierResults/Entries/VisualCrypto.lean) for `twoNScheme_isThreshold` and `kkScheme_isThreshold`.
 
+<a id="naoryung90"></a>
+## naoryung90
+
+Moni Naor and Moti Yung.
+"Public-key Cryptosystems Provably Secure against Chosen Ciphertext Attacks."
+*Proceedings of the Twenty-Second Annual ACM Symposium on Theory of Computing (STOC 1990)*, 427–437, 1990 (bibliography key `NaorYung1990`). https://doi.org/10.1145/100216.100273 . Archived authors' journal manuscript (`jour.dvi`, 20 pp.): https://web.archive.org/web/20240421181735/http://www.wisdom.weizmann.ac.il/~naor/PAPERS/cca.ps.gz (PS SHA-256 `bb810cc105cf29036221d9cd8f6b21af0ef1f94e1df594e60bafe6c1182bfe17`).
+Converted via `ps2pdf` and inspected on 2026-12-09 UTC: §2.2 Definition 2.2 (p. 3), §2.3 item 4 (p. 3, chosen-ciphertext / "lunch-break" attack), §3.1 Assumption 1 (p. 7) and Definition 3.1 / Assumption 2 (p. 8), §3.2 Theorem 3.2 (p. 12), §3.3 Definition 3.4 and scheme (p. 12), and §4 Theorem 4.1 (pp. 12–16) with Lemma 4.2 (p. 14), Lemma 4.4 (pp. 15–16) and Corollary 4.1 (p. 16).
+Cited in [CRS.lean](../CslibFrontier/Crypto/Protocols/NIZK/CRS.lean), [NaorYung.lean](../CslibFrontier/Crypto/Protocols/PKE/NaorYung.lean), [Word.lean](../CslibFrontier/Crypto/Protocols/PKE/NaorYung/Word.lean), and registered in [NaorYungResults](../CslibFrontierResults/Entries/NaorYung.lean) (`naor-yung-cca1`).
+
 <a id="naoryung89"></a>
 ## naoryung89
 
@@ -8799,6 +8808,15 @@ The submission PDF was read on 2026-11-12: the abstract (main theorem), Section 
 [Code/PuncturedBallFourier](../CslibFrontier/Foundations/Data/Code/PuncturedBallFourier.lean) derives Lemma 3.1, with explicit constants, from the Kirshner–Samorodnitsky bounds quoted in Appendix A ([kirshnersamorodnitsky21](#kirshnersamorodnitsky21)), which are hypotheses.
 [Code/OddCircuitAsymptotic](../CslibFrontier/Foundations/Data/Code/OddCircuitAsymptotic.lean) proves the main theorem from Lemma 3.1 with `ζ = 1 / 2`, so the leading constant `(1 - ζ) / 4` with `ζ → 0` is not formalized.
 These are submissions, not confirmed acceptances.
+
+<a id="sahai99"></a>
+## sahai99
+
+Amit Sahai.
+"Non-Malleable Non-Interactive Zero Knowledge and Adaptive Chosen-Ciphertext Security."
+*40th Annual Symposium on Foundations of Computer Science (FOCS 1999)*, 543–553, 1999 (bibliography key `Sahai1999`). https://doi.org/10.1109/SFFCS.1999.814628 . MIT author PDF (`newNIZK.dvi`, 11 pp.): http://www.ai.mit.edu/projects/ntt/projects/9807-12-26/documents/NMNIZK.pdf (PDF SHA-256 `df2133670e67672aed1570ac92f72b37b97762ce34ac00c0e47966e175a46ded`).
+Inspected on 2026-12-09 UTC: §1 Footnote 3 (p. 2, dummy-bit malleability counterexample), §2 Definition 2.1 `[NIPS]` (p. 2, completeness and adaptive soundness), §2 Definition 2.2 `[NIZK]` (p. 2, adaptive single-theorem NIZK), §2 Definition 2.3 (p. 3, CPA/CCA1/CCA2), and §4 Theorem 4.1 (pp. 7–9, multi-bit Naor–Yung construction).
+Cited in [CRS.lean](../CslibFrontier/Crypto/Protocols/NIZK/CRS.lean), [NaorYung.lean](../CslibFrontier/Crypto/Protocols/PKE/NaorYung.lean), [Word.lean](../CslibFrontier/Crypto/Protocols/PKE/NaorYung/Word.lean), [assumptions.md](programs-crypto-and-probability/assumptions.md), and registered in [NaorYungResults](../CslibFrontierResults/Entries/NaorYung.lean).
 
 <a id="sakszaharoglou2000"></a>
 ## sakszaharoglou2000

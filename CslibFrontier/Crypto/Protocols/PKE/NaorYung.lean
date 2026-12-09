@@ -10,10 +10,10 @@ module
 public import CslibFrontier.Crypto.Protocols.NIZK.CRS
 public import CslibFrontier.Crypto.Protocols.PKE.ExplicitCoin
 public import CslibFrontier.Languages.Probabilistic.Oracle.Run
+import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
@@ -21,17 +21,18 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # The Naor–Yung double-encryption transform
 
-The Naor–Yung transform [NaorYung1990] turns a public-key encryption scheme `E` secure against
-chosen-plaintext attacks into one secure against non-adaptive chosen-ciphertext attacks. A public
-key holds two independent public keys `pk₀, pk₁` of `E` and a reference string of a NIZK proof
-system `N`. Encryption encrypts the message under both keys with independent coins and proves that
-the two ciphertexts encrypt the same message. Decryption checks the proof and decrypts the first
-ciphertext with `sk₀`.
+The Naor–Yung transform [NaorYung1990] (§3.3, pp. 11–12; §4, Theorem 4.1, pp. 12–16) turns a
+public-key encryption scheme `E` secure against chosen-plaintext attacks into one secure against
+non-adaptive chosen-ciphertext attacks, formulated here with a multi-bit message space and an
+adaptive single-theorem NIZK system `N` as in [Sahai1999] (§4, pp. 7–9). A public key holds two
+independent public keys `pk₀, pk₁` of `E` and a reference string of `N`. Encryption encrypts the
+message under both keys with independent coins and proves that the two ciphertexts encrypt the same
+message. Decryption checks the proof and decrypts the first ciphertext with `sk₀`.
 
 `cca1Experiment` is the non-adaptive chosen-ciphertext experiment of the scheme: the adversary
 queries a decryption oracle, then chooses two messages, and guesses from the challenge without
-further queries. `cca1On_advantage_le` bounds its advantage by six hops with no factor in the
-number of decryption queries:
+further queries. `cca1On_advantage_le` is the concrete six-hop bound on its advantage, with no
+factor in the number of decryption queries:
 
 * zero knowledge replaces the reference string and the challenge proof by simulated ones;
 * chosen-plaintext security of `E` under `pk₁` switches the second challenge ciphertext;
@@ -48,27 +49,33 @@ query, so its error is the probability that some query is bad, not a sum over qu
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.NaorYung.scheme`: the Naor–Yung public-key encryption scheme.
-* `Cslib.Crypto.Protocols.NaorYung.Adversary`, `Cslib.Crypto.Protocols.NaorYung.cca1Experiment`,
+* `Cslib.Crypto.Protocols.NaorYung.PublicKey`, `Cslib.Crypto.Protocols.NaorYung.SecretKey`,
+  `Cslib.Crypto.Protocols.NaorYung.Ciphertext`, `Cslib.Crypto.Protocols.NaorYung.Statement`,
+  `Cslib.Crypto.Protocols.NaorYung.Witness`: domain records of the scheme.
+* `Cslib.Crypto.Protocols.NaorYung.EqualRel`, `Cslib.Crypto.Protocols.NaorYung.decryptWith`,
+  `Cslib.Crypto.Protocols.NaorYung.scheme`: the Naor–Yung relation, decryption helper, and scheme.
+* `Cslib.Crypto.Protocols.NaorYung.Adversary`, `Cslib.Crypto.Protocols.NaorYung.validBoth`,
+  `Cslib.Crypto.Protocols.NaorYung.cca1Experiment`,
   `Cslib.Crypto.Protocols.NaorYung.cca1Advantage`: the non-adaptive chosen-ciphertext experiment.
-* `Cslib.Crypto.Protocols.NaorYung.zkAdversary`, `Cslib.Crypto.Protocols.NaorYung.cpaAdversary`,
+* `Cslib.Crypto.Protocols.NaorYung.ZKState`, `Cslib.Crypto.Protocols.NaorYung.CPAState`,
+  `Cslib.Crypto.Protocols.NaorYung.zkAdversary`, `Cslib.Crypto.Protocols.NaorYung.cpaAdversary`,
+  `Cslib.Crypto.Protocols.NaorYung.badQuery`, `Cslib.Crypto.Protocols.NaorYung.recordingOracle`,
   `Cslib.Crypto.Protocols.NaorYung.soundnessAdversary`,
-  `Cslib.Crypto.Protocols.NaorYung.crsDistinguisher`: the reductions.
+  `Cslib.Crypto.Protocols.NaorYung.crsDistinguisher`: the reductions and their saved states.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.NaorYung.scheme_correct`: correctness from perfect correctness of `E`
-  and perfect completeness of `N`.
-* `Cslib.Crypto.Protocols.NaorYung.eval_soundnessExperiment_eq`: under perfect correctness of
-  `E`, the soundness experiment is the reference-string distinguisher on an honest reference
-  string.
-* `Cslib.Crypto.Protocols.NaorYung.cca1On_advantage_le`,
-  `Cslib.Crypto.Protocols.NaorYung.cca1_advantage_le`: the six-hop bound.
+  on valid messages and supported coins, and perfect completeness of `N`.
+* `Cslib.Crypto.Protocols.NaorYung.cca1On_advantage_le`: the concrete six-hop advantage bound.
 
 ## References
 
 * [M. Naor and M. Yung, *Public-key cryptosystems provably secure against chosen ciphertext
-  attacks*][NaorYung1990].
+  attacks*][NaorYung1990] (STOC '90, pp. 427–437; author manuscript §3.3, pp. 11–12 and §4,
+  Theorem 4.1, pp. 12–16).
+* [A. Sahai, *Non-malleable non-interactive zero knowledge and adaptive chosen-ciphertext
+  security*][Sahai1999] (FOCS '99, pp. 543–553; MIT author PDF §4, pp. 7–9).
 -/
 
 @[expose] public section
@@ -80,71 +87,158 @@ open scoped NNReal ENNReal
 
 variable {PK SK M R C CRS Trap Pi σ : Type}
 
-/-- The equal-plaintext relation: `(m, r₀, r₁)` witnesses that `(c₀, c₁)` encrypts `m` under
-`(pk₀, pk₁)` with coins `r₀` and `r₁`. -/
-def EqualRel (E : ExplicitCoinPKE PK SK M R C) : M × R × R → PK × PK × C × C → Prop
-  | (m, r₀, r₁), (pk₀, pk₁, c₀, c₁) => c₀ = E.encDet pk₀ m r₀ ∧ c₁ = E.encDet pk₁ m r₁
+/-- Public key of the Naor–Yung scheme: two component public keys and a NIZK reference string. -/
+structure PublicKey (PK CRS : Type) where
+  /-- First component public key. -/
+  pk₀ : PK
+  /-- Second component public key. -/
+  pk₁ : PK
+  /-- NIZK common reference string. -/
+  crs : CRS
 
-/-- Decryption with the key stored in `sk = (sk', pk₀, pk₁, crs)`: check the proof, then decrypt the
-first ciphertext (or the second if `useSecond`) with `sk'`. -/
+/-- Secret key of the Naor–Yung scheme: the first decryption key together with the public key
+components needed to verify proofs during decryption. -/
+structure SecretKey (SK PK CRS : Type) where
+  /-- Component decryption key (`sk₀` in `scheme`, or `sk₁` in `decryptWith` with `useSecond`). -/
+  sk : SK
+  /-- First component public key. -/
+  pk₀ : PK
+  /-- Second component public key. -/
+  pk₁ : PK
+  /-- NIZK common reference string. -/
+  crs : CRS
+
+/-- Ciphertext of the Naor–Yung scheme: two component ciphertexts and a consistency proof. -/
+structure Ciphertext (C Pi : Type) where
+  /-- Ciphertext under `pk₀`. -/
+  ct₀ : C
+  /-- Ciphertext under `pk₁`. -/
+  ct₁ : C
+  /-- Proof of plaintext equality. -/
+  proof : Pi
+
+/-- Statement for the Naor–Yung equal-plaintext relation: the two public keys and two
+ciphertexts. -/
+structure Statement (PK C : Type) where
+  /-- First component public key. -/
+  pk₀ : PK
+  /-- Second component public key. -/
+  pk₁ : PK
+  /-- Ciphertext under `pk₀`. -/
+  ct₀ : C
+  /-- Ciphertext under `pk₁`. -/
+  ct₁ : C
+
+/-- Witness for the Naor–Yung equal-plaintext relation: a message and both encryption coins. -/
+structure Witness (M R : Type) where
+  /-- Plaintext message. -/
+  msg : M
+  /-- Coins for the first encryption. -/
+  coin₀ : R
+  /-- Coins for the second encryption. -/
+  coin₁ : R
+
+/-- Saved state passed between stages of `zkAdversary`. -/
+structure ZKState (σ C : Type) where
+  /-- Whether the chosen message pair is admissible under both keys. -/
+  admissible : Bool
+  /-- Saved first-stage adversary state. -/
+  advState : σ
+  /-- First challenge ciphertext. -/
+  ct₀ : C
+  /-- Second challenge ciphertext. -/
+  ct₁ : C
+
+/-- Saved state passed between stages of `cpaAdversary`. -/
+structure CPAState (σ PK CRS Trap C : Type) where
+  /-- Whether the chosen message pair is admissible under the locally generated key. -/
+  admissible : Bool
+  /-- Saved first-stage adversary state. -/
+  advState : σ
+  /-- Full Naor–Yung public key given to the adversary. -/
+  pk : PublicKey PK CRS
+  /-- Simulation trapdoor for the reference string. -/
+  trap : Trap
+  /-- Challenge ciphertext generated under the locally generated key. -/
+  otherCt : C
+
+/-- The equal-plaintext relation for valid messages `validMsg`: `w` witnesses that `x` encrypts
+the valid message `w.msg` under `(x.pk₀, x.pk₁)` with supported coins `w.coin₀` and `w.coin₁`. -/
+def EqualRel (E : ExplicitCoinPKE PK SK M R C) (validMsg : M → Prop)
+    (w : Witness M R) (x : Statement PK C) : Prop :=
+  validMsg w.msg ∧
+    w.coin₀ ∈ (ProbComp.eval E.sampleCoins).support ∧
+    w.coin₁ ∈ (ProbComp.eval E.sampleCoins).support ∧
+    x.ct₀ = E.encDet x.pk₀ w.msg w.coin₀ ∧
+    x.ct₁ = E.encDet x.pk₁ w.msg w.coin₁
+
+/-- Decryption with `sk`: check the proof against `(sk.pk₀, sk.pk₁, ct.ct₀, ct.ct₁)`, then
+decrypt `ct.ct₀` (or `ct.ct₁` if `useSecond`) with `sk.sk`. -/
 def decryptWith (E : ExplicitCoinPKE PK SK M R C)
-    (N : CRSNIZK CRS Trap (PK × PK × C × C) (M × R × R) Pi) (useSecond : Bool)
-    (sk : SK × PK × PK × CRS) (ct : C × C × Pi) : Option M :=
-  let (sk', pk₀, pk₁, crs) := sk
-  let (c₀, c₁, π) := ct
-  if N.verify crs (pk₀, pk₁, c₀, c₁) π then E.dec sk' (if useSecond then c₁ else c₀) else none
+    (N : CRSNIZK CRS Trap (Statement PK C) (Witness M R) Pi) (useSecond : Bool)
+    (sk : SecretKey SK PK CRS) (ct : Ciphertext C Pi) : Option M :=
+  if N.verify sk.crs ⟨sk.pk₀, sk.pk₁, ct.ct₀, ct.ct₁⟩ ct.proof then
+    E.dec sk.sk (if useSecond then ct.ct₁ else ct.ct₀)
+  else none
 
-/-- The Naor–Yung scheme [NaorYung1990]: two key pairs of `E` and an honest reference string of
-`N`; encryption under both public keys with a proof of plaintext equality; decryption with `sk₀`
-after checking the proof. -/
+/-- The Naor–Yung scheme [NaorYung1990] (§3.3, pp. 11–12; multi-bit version as in [Sahai1999] §4,
+p. 7): two key pairs of `E` and an honest reference string of `N`; encryption under both public
+keys with a proof of plaintext equality; decryption with `sk₀` after checking the proof. -/
 def scheme (E : ExplicitCoinPKE PK SK M R C)
-    (N : CRSNIZK CRS Trap (PK × PK × C × C) (M × R × R) Pi) :
-    PKE (PK × PK × CRS) (SK × PK × PK × CRS) M (C × C × Pi) where
+    (N : CRSNIZK CRS Trap (Statement PK C) (Witness M R) Pi) :
+    PKE (PublicKey PK CRS) (SecretKey SK PK CRS) M (Ciphertext C Pi) where
   keyGen := do
     let k₀ ← E.keyGen
     let k₁ ← E.keyGen
     let crs ← N.setup
-    return ((k₀.1, k₁.1, crs), (k₀.2, k₀.1, k₁.1, crs))
+    return (⟨k₀.1, k₁.1, crs⟩, ⟨k₀.2, k₀.1, k₁.1, crs⟩)
   encrypt pk m := do
-    let (pk₀, pk₁, crs) := pk
     let r₀ ← E.sampleCoins
     let r₁ ← E.sampleCoins
-    let π ← N.prove crs (pk₀, pk₁, E.encDet pk₀ m r₀, E.encDet pk₁ m r₁) (m, r₀, r₁)
-    return (E.encDet pk₀ m r₀, E.encDet pk₁ m r₁, π)
+    let c₀ := E.encDet pk.pk₀ m r₀
+    let c₁ := E.encDet pk.pk₁ m r₁
+    let π ← N.prove pk.crs ⟨pk.pk₀, pk.pk₁, c₀, c₁⟩ ⟨m, r₀, r₁⟩
+    return ⟨c₀, c₁, π⟩
   decrypt := decryptWith E N false
 
-/-- **Correctness of the Naor–Yung scheme**: if `E` decrypts every encryption under a generated key
-pair and `N` is perfectly complete for `EqualRel E`, the scheme is correct. -/
+/-- **Correctness of the Naor–Yung scheme**: if `E` decrypts every encryption of a message
+satisfying `validMsg` with supported coins under a generated key pair, and `N` is perfectly
+complete for `EqualRel E validMsg`, then `(scheme E N)` recovers every message satisfying
+`validMsg`. -/
 theorem scheme_correct (E : ExplicitCoinPKE PK SK M R C)
-    (N : CRSNIZK CRS Trap (PK × PK × C × C) (M × R × R) Pi)
-    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m r,
-      E.dec keys.2 (E.encDet keys.1 m r) = some m)
-    (hN : N.Complete (EqualRel E)) : (scheme E N).Correct := by
-  intro keys hkeys m ct hct
+    (N : CRSNIZK CRS Trap (Statement PK C) (Witness M R) Pi) (validMsg : M → Prop)
+    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m, validMsg m →
+      ∀ r ∈ (ProbComp.eval E.sampleCoins).support, E.dec keys.2 (E.encDet keys.1 m r) = some m)
+    (hN : N.Complete (EqualRel E validMsg)) :
+    ∀ keys ∈ (ProbComp.eval (scheme E N).keyGen).support, ∀ m, validMsg m →
+      ∀ ct ∈ (ProbComp.eval ((scheme E N).encrypt keys.1 m)).support,
+        (scheme E N).decrypt keys.2 ct = some m := by
+  intro keys hkeys m hm ct hct
   simp only [scheme] at hkeys hct
   supp_cases hkeys with ⟨k₀, hk₀, k₁, -, crs, hcrs, rfl⟩
-  supp_cases hct with ⟨r₀, -, r₁, -, π, hπ, rfl⟩
-  simp only [scheme, decryptWith, hN crs hcrs _ _ ⟨rfl, rfl⟩ π hπ, ↓reduceIte, Bool.false_eq_true]
-  exact hE k₀ hk₀ m r₀
+  supp_cases hct with ⟨r₀, hr₀, r₁, hr₁, π, hπ, rfl⟩
+  simp only [scheme, decryptWith, hN crs hcrs _ _ ⟨hm, hr₀, hr₁, rfl, rfl⟩ π hπ, ↓reduceIte,
+    Bool.false_eq_true]
+  exact hE k₀ hk₀ m hm r₀ hr₀
 
 /-- A non-adaptive chosen-ciphertext adversary against `scheme E N`: it chooses a message pair and
 a state with access to a decryption oracle, then guesses from the challenge with no oracle. -/
 structure Adversary (PK C CRS Pi M σ : Type) where
   /-- Receive the public key and choose a message pair and a state, querying decryption. -/
-  choose : PK × PK × CRS → ProbOracleComp (fun _ : C × C × Pi => Option M) (MessagePair M × σ)
+  choose : PublicKey PK CRS → ProbOracleComp (fun _ : Ciphertext C Pi => Option M)
+    (MessagePair M × σ)
   /-- Receive the state and the challenge ciphertext and output a guess. -/
-  guess : σ → C × C × Pi → ProbComp Bool
+  guess : σ → Ciphertext C Pi → ProbComp Bool
 
 /-- A message pair is admissible for the Naor–Yung public key when it is admissible for both
 component public keys. -/
-def validBoth (valid : PK → M → M → Bool) (pk : PK × PK × CRS) (pair : MessagePair M) : Bool :=
-  let (pk₀, pk₁, _) := pk
-  valid pk₀ pair.msg₀ pair.msg₁ && valid pk₁ pair.msg₀ pair.msg₁
+def validBoth (valid : PK → M → M → Bool) (pk : PublicKey PK CRS) (pair : MessagePair M) : Bool :=
+  valid pk.pk₀ pair.msg₀ pair.msg₁ && valid pk.pk₁ pair.msg₀ pair.msg₁
 
 section Experiments
 
 variable (valid : PK → M → M → Bool) (E : ExplicitCoinPKE PK SK M R C)
-  (N : CRSNIZK CRS Trap (PK × PK × C × C) (M × R × R) Pi) (A : Adversary PK C CRS Pi M σ)
+  (N : CRSNIZK CRS Trap (Statement PK C) (Witness M R) Pi) (A : Adversary PK C CRS Pi M σ)
 
 /-- The non-adaptive chosen-ciphertext experiment of `scheme E N` with admissibility predicate
 `valid`: the adversary queries the decryption oracle, chooses a pair, and on an admissible pair
@@ -164,69 +258,72 @@ noncomputable def cca1Advantage : ℝ≥0 :=
   Experiment.advantage (cca1Experiment valid E N A false) (cca1Experiment valid E N A true)
 
 /-- The zero-knowledge distinguisher of the first and last hops: it plays the experiment with the
-given reference string up to the challenge, submits the challenge statement and witness, and
-finishes the experiment with the received proof. -/
-def zkAdversary (b : Bool) :
-    TwoStage CRS ((PK × PK × C × C) × (M × R × R)) Pi Bool (Bool × σ × C × C) where
+given reference string up to the challenge, submits the challenge statement and witness (falling
+back to `mDefault` when the chosen pair is inadmissible), and finishes the experiment with the
+received proof. -/
+def zkAdversary (mDefault : M) (b : Bool) :
+    TwoStage CRS (Statement PK C × Witness M R) Pi Bool (ZKState σ C) where
   choose crs := do
     let k₀ ← E.keyGen
     let k₁ ← E.keyGen
-    let choice ← ProbOracleComp.run (A.choose (k₀.1, k₁.1, crs)) fun ct =>
-      pure (decryptWith E N false (k₀.2, k₀.1, k₁.1, crs) ct)
+    let pk : PublicKey PK CRS := ⟨k₀.1, k₁.1, crs⟩
+    let choice ← ProbOracleComp.run (A.choose pk) fun ct =>
+      pure (decryptWith E N false ⟨k₀.2, k₀.1, k₁.1, crs⟩ ct)
     let r₀ ← E.sampleCoins
     let r₁ ← E.sampleCoins
-    let c₀ := E.encDet k₀.1 (choice.1.select b) r₀
-    let c₁ := E.encDet k₁.1 (choice.1.select b) r₁
-    return (((k₀.1, k₁.1, c₀, c₁), (choice.1.select b, r₀, r₁)),
-      (validBoth valid (k₀.1, k₁.1, crs) choice.1, choice.2, c₀, c₁))
-  guess := fun (ok, st, c₀, c₁) π => if ok then A.guess st (c₀, c₁, π) else return false
+    let ok := validBoth valid pk choice.1
+    let m := if ok then choice.1.select b else mDefault
+    let c₀ := E.encDet k₀.1 m r₀
+    let c₁ := E.encDet k₁.1 m r₁
+    return ((⟨k₀.1, k₁.1, c₀, c₁⟩, ⟨m, r₀, r₁⟩), ⟨ok, choice.2, c₀, c₁⟩)
+  guess st π := if st.admissible then A.guess st.advState ⟨st.ct₀, st.ct₁, π⟩ else return false
 
 /-- The chosen-plaintext adversary against `E`: with `useFirst = false` the challenge key plays
 `pk₁` and the decryption oracle uses `sk₀`; with `useFirst = true` it plays `pk₀` and the oracle
 uses `sk₁`. It generates the other key pair and a simulated reference string itself. -/
 def cpaAdversary (useFirst : Bool) :
-    TwoStage PK (MessagePair M) C Bool (Bool × σ × (PK × PK × CRS) × Trap × C) where
+    TwoStage PK (MessagePair M) C Bool (CPAState σ PK CRS Trap C) where
   choose pkc := do
     let ko ← E.keyGen
-    let ct ← N.simSetup
-    let pk : PK × PK × CRS := if useFirst then (pkc, ko.1, ct.1) else (ko.1, pkc, ct.1)
+    let (crs, trap) ← N.simSetup
+    let pk : PublicKey PK CRS := if useFirst then ⟨pkc, ko.1, crs⟩ else ⟨ko.1, pkc, crs⟩
     let choice ← ProbOracleComp.run (A.choose pk) fun c =>
-      pure (decryptWith E N useFirst (ko.2, pk) c)
+      pure (decryptWith E N useFirst ⟨ko.2, pk.pk₀, pk.pk₁, crs⟩ c)
     let ro ← E.sampleCoins
-    return (choice.1, (valid ko.1 choice.1.msg₀ choice.1.msg₁, choice.2, pk, ct.2,
-      E.encDet ko.1 (choice.1.select useFirst) ro))
-  guess := fun (ok, st, (pk₀, pk₁, crs), trap, co) cc => do
-    let c₀ := if useFirst then cc else co
-    let c₁ := if useFirst then co else cc
-    if ok then
-      let π ← N.simProve crs trap (pk₀, pk₁, c₀, c₁)
-      A.guess st (c₀, c₁, π)
+    return (choice.1, ⟨valid ko.1 choice.1.msg₀ choice.1.msg₁, choice.2, pk, trap,
+      E.encDet ko.1 (choice.1.select useFirst) ro⟩)
+  guess st cc := do
+    let c₀ := if useFirst then cc else st.otherCt
+    let c₁ := if useFirst then st.otherCt else cc
+    if st.admissible then
+      let π ← N.simProve st.pk.crs st.trap ⟨st.pk.pk₀, st.pk.pk₁, c₀, c₁⟩
+      A.guess st.advState ⟨c₀, c₁, π⟩
     else
       return false
 
 /-- A decryption query is bad when its proof verifies but the two ciphertexts decrypt differently
 under `sk₀` and `sk₁`. -/
-def badQuery [DecidableEq M] (k₀ k₁ : PK × SK) (crs : CRS) (ct : C × C × Pi) : Bool :=
-  let (c₀, c₁, π) := ct
-  N.verify crs (k₀.1, k₁.1, c₀, c₁) π && decide (E.dec k₀.2 c₀ ≠ E.dec k₁.2 c₁)
+def badQuery [DecidableEq M] (k₀ k₁ : PK × SK) (crs : CRS) (ct : Ciphertext C Pi) : Bool :=
+  N.verify crs ⟨k₀.1, k₁.1, ct.ct₀, ct.ct₁⟩ ct.proof &&
+    decide (E.dec k₀.2 ct.ct₀ ≠ E.dec k₁.2 ct.ct₁)
 
 /-- The decryption oracle with `sk₀` that also records the first bad query. -/
-def recordingOracle [DecidableEq M] (k₀ k₁ : PK × SK) (crs : CRS) (ct : C × C × Pi) :
-    StateT (Option (C × C × Pi)) ProbComp (Option M) := fun s =>
-  pure (decryptWith E N false (k₀.2, k₀.1, k₁.1, crs) ct,
+def recordingOracle [DecidableEq M] (k₀ k₁ : PK × SK) (crs : CRS) (ct : Ciphertext C Pi) :
+    StateT (Option (Ciphertext C Pi)) ProbComp (Option M) := fun s =>
+  pure (decryptWith E N false ⟨k₀.2, k₀.1, k₁.1, crs⟩ ct,
     s.or (if badQuery E N k₀ k₁ crs ct then some ct else none))
 
 /-- The soundness adversary: given a reference string, it generates both key pairs, runs the
 adversary's first stage with the `sk₀` oracle, and outputs the statement and proof of the first bad
 query, if any. -/
-def soundnessAdversary [DecidableEq M] (crs : CRS) : ProbComp (Option ((PK × PK × C × C) × Pi)) :=
+def soundnessAdversary [DecidableEq M] (crs : CRS) : ProbComp (Option (Statement PK C × Pi)) :=
   do
   let k₀ ← E.keyGen
   let k₁ ← E.keyGen
   let out ← (OracleComp.interpret
     (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-      (recordingOracle E N k₀ k₁ crs)) (A.choose (k₀.1, k₁.1, crs))).run none
-  return out.2.map fun (c₀, c₁, π) => ((k₀.1, k₁.1, c₀, c₁), π)
+      (recordingOracle E N k₀ k₁ crs)) (A.choose ⟨k₀.1, k₁.1, crs⟩)).run none
+  return out.2.map fun ct => (⟨k₀.1, k₁.1, ct.ct₀, ct.ct₁⟩, ct.proof)
 
 /-- The reference-string distinguisher: whether the soundness adversary finds a bad query. -/
 def crsDistinguisher [DecidableEq M] (crs : CRS) : Experiment :=
@@ -317,18 +414,17 @@ end UntilBad
 
 /-! ### The six hops -/
 
-private theorem pmf_bind_comm2 {α β γ δ : Type} (a : PMF α) (b : PMF β) (c : PMF γ)
-    (f : α → β → γ → PMF δ) :
-    (a.bind fun x => b.bind fun y => c.bind fun z => f x y z) =
-      c.bind fun z => a.bind fun x => b.bind fun y => f x y z := by
-  rw [← PMF.bind_comm a c]
-  congr 1; funext x
-  exact PMF.bind_comm b c (f x)
-
 section Security
 
 variable (valid : PK → M → M → Bool) (E : ExplicitCoinPKE PK SK M R C)
-  (N : CRSNIZK CRS Trap (PK × PK × C × C) (M × R × R) Pi) (A : Adversary PK C CRS Pi M σ)
+  (N : CRSNIZK CRS Trap (Statement PK C) (Witness M R) Pi) (A : Adversary PK C CRS Pi M σ)
+
+/-- Sampled keys and simulated setup bundled for the oracle-switching step. -/
+private structure SwitchState (PK SK CRS Trap : Type) where
+  k₀ : PK × SK
+  k₁ : PK × SK
+  crs : CRS
+  trap : Trap
 
 /-- The hybrid experiments: a simulated reference string and proof, the decryption oracle with
 `sk₀` or (`useSecond`) `sk₁`, and the challenge ciphertexts encrypting the messages selected by
@@ -336,195 +432,176 @@ variable (valid : PK → M → M → Bool) (E : ExplicitCoinPKE PK SK M R C)
 private def hybrid (useSecond b₀ b₁ : Bool) : Experiment := do
   let k₀ ← E.keyGen
   let k₁ ← E.keyGen
-  let ct ← N.simSetup
-  let choice ← ProbOracleComp.run (A.choose (k₀.1, k₁.1, ct.1)) fun c =>
-    pure (decryptWith E N useSecond (if useSecond then k₁.2 else k₀.2, k₀.1, k₁.1, ct.1) c)
-  if validBoth valid (k₀.1, k₁.1, ct.1) choice.1 then
+  let (crs, trap) ← N.simSetup
+  let pk : PublicKey PK CRS := ⟨k₀.1, k₁.1, crs⟩
+  let choice ← ProbOracleComp.run (A.choose pk) fun c =>
+    pure (decryptWith E N useSecond ⟨if useSecond then k₁.2 else k₀.2, k₀.1, k₁.1, crs⟩ c)
+  if validBoth valid pk choice.1 then
     let r₀ ← E.sampleCoins
     let r₁ ← E.sampleCoins
     let c₀ := E.encDet k₀.1 (choice.1.select b₀) r₀
     let c₁ := E.encDet k₁.1 (choice.1.select b₁) r₁
-    let π ← N.simProve ct.1 ct.2 (k₀.1, k₁.1, c₀, c₁)
-    A.guess choice.2 (c₀, c₁, π)
+    let π ← N.simProve crs trap ⟨k₀.1, k₁.1, c₀, c₁⟩
+    A.guess choice.2 ⟨c₀, c₁, π⟩
   else
     return false
 
-private theorem eval_cca1Experiment_eq_zkReal (b : Bool) :
+private theorem eval_cca1Experiment_eq_zkReal (mDefault : M) (b : Bool) :
     ProbComp.eval (cca1Experiment valid E N A b) =
-      ProbComp.eval (N.zkRealExperiment (zkAdversary valid E N A b)) := by
-  simp only [cca1Experiment, CRSNIZK.zkRealExperiment, zkAdversary, scheme, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-  rw [pmf_bind_comm2]
-  congr 1; funext crs; congr 1; funext k₀; congr 1; funext k₁; congr 1; funext choice
-  cases validBoth valid (k₀.1, k₁.1, crs) choice.1 <;>
-    simp [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+      ProbComp.eval (N.zkRealExperiment (zkAdversary valid E N A mDefault b)) := by
+  simp only [cca1Experiment, CRSNIZK.zkRealExperiment, zkAdversary, scheme, pmf_norm]
+  peel_binds k₀ k₁ crs choice
+  cases validBoth valid ⟨k₀.1, k₁.1, crs⟩ choice.1 <;>
+    simp [pmf_norm, PMF.bind_const]
 
-private theorem eval_hybrid_eq_zkSim (b : Bool) :
+private theorem eval_hybrid_eq_zkSim (mDefault : M) (b : Bool) :
     ProbComp.eval (hybrid valid E N A false b b) =
-      ProbComp.eval (N.zkSimExperiment (zkAdversary valid E N A b)) := by
+      ProbComp.eval (N.zkSimExperiment (zkAdversary valid E N A mDefault b)) := by
   simp only [hybrid, CRSNIZK.zkSimExperiment, zkAdversary, Bool.false_eq_true, ↓reduceIte,
-    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-  rw [pmf_bind_comm2]
-  congr 1; funext ct; congr 1; funext k₀; congr 1; funext k₁; congr 1; funext choice
-  cases validBoth valid (k₀.1, k₁.1, ct.1) choice.1 <;>
-    simp [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+    pmf_norm]
+  peel_binds k₀ k₁ ct choice
+  cases validBoth valid ⟨k₀.1, k₁.1, ct.1⟩ choice.1 <;>
+    simp [pmf_norm, PMF.bind_const]
 
-private theorem eval_hybrid_eq_cpa_second (b : Bool) :
-    ProbComp.eval (hybrid valid E N A false false b) =
-      ProbComp.eval (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A false) b) := by
-  simp only [hybrid, PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE,
-    ExplicitCoinPKE.encrypt, cpaAdversary, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-  rw [PMF.bind_comm (ProbComp.eval E.keyGen) (ProbComp.eval E.keyGen)]
-  congr 1; funext k₁; congr 1; funext k₀; congr 1; funext ct; congr 1; funext choice
-  rcases Bool.eq_false_or_eq_true (valid k₀.1 choice.1.msg₀ choice.1.msg₁) with h₀ | h₀ <;>
-    rcases Bool.eq_false_or_eq_true (valid k₁.1 choice.1.msg₀ choice.1.msg₁) with h₁ | h₁ <;>
-    simp only [validBoth, h₀, h₁, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, PMF.bind_const]
+private theorem eval_hybrid_eq_cpa (useFirst b : Bool) :
+    ProbComp.eval (hybrid valid E N A useFirst (if useFirst then b else false)
+        (if useFirst then true else b)) =
+      ProbComp.eval (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A useFirst) b) := by
+  cases useFirst
+  · simp only [hybrid, PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE,
+      ExplicitCoinPKE.encrypt, cpaAdversary, ↓reduceIte, Bool.false_eq_true, pmf_norm]
+    rw [PMF.bind_comm E.keyGen.eval E.keyGen.eval]
+    peel_binds k₁ k₀ ct choice
+    rcases Bool.eq_false_or_eq_true (valid k₀.1 choice.1.msg₀ choice.1.msg₁) with h₀ | h₀ <;>
+      rcases Bool.eq_false_or_eq_true (valid k₁.1 choice.1.msg₀ choice.1.msg₁) with h₁ | h₁ <;>
+      simp [validBoth, h₀, h₁, pmf_norm, PMF.bind_const, show (fun _ : R => false) =
+        Function.const R false from rfl]
+  · simp only [hybrid, PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE,
+      ExplicitCoinPKE.encrypt, cpaAdversary, ↓reduceIte, pmf_norm]
+    peel_binds k₀ k₁ ct choice
+    rcases Bool.eq_false_or_eq_true (valid k₀.1 choice.1.msg₀ choice.1.msg₁) with h₀ | h₀ <;>
+      rcases Bool.eq_false_or_eq_true (valid k₁.1 choice.1.msg₀ choice.1.msg₁) with h₁ | h₁ <;>
+      simp only [validBoth, h₀, h₁, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        pmf_norm, PMF.bind_const]
+    rw [PMF.bind_comm E.sampleCoins.eval E.sampleCoins.eval]
 
-private theorem eval_hybrid_eq_cpa_first (b : Bool) :
-    ProbComp.eval (hybrid valid E N A true b true) =
-      ProbComp.eval (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A true) b) := by
-  simp only [hybrid, PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE,
-    ExplicitCoinPKE.encrypt, cpaAdversary, ↓reduceIte, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-  congr 1; funext k₀; congr 1; funext k₁; congr 1; funext ct; congr 1; funext choice
-  rcases Bool.eq_false_or_eq_true (valid k₀.1 choice.1.msg₀ choice.1.msg₁) with h₀ | h₀ <;>
-    rcases Bool.eq_false_or_eq_true (valid k₁.1 choice.1.msg₀ choice.1.msg₁) with h₁ | h₁ <;>
-    simp only [validBoth, h₀, h₁, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, PMF.bind_const]
-  exact PMF.bind_comm _ _ _
-
-/-- Under perfect correctness of `E`, the soundness adversary wins exactly when it finds a bad
-query: a recorded query verifies and decrypts differently under the two keys, so its statement is
-false. The soundness experiment is the reference-string distinguisher run on an honest reference
-string. -/
-theorem eval_soundnessExperiment_eq [DecidableEq M]
-    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m r,
-      E.dec keys.2 (E.encDet keys.1 m r) = some m) :
-    ProbComp.eval (N.soundnessExperiment (EqualRel E) (soundnessAdversary E N A)) =
+private theorem eval_soundnessExperiment_eq [DecidableEq M] (validMsg : M → Prop)
+    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m, validMsg m →
+      ∀ r ∈ (ProbComp.eval E.sampleCoins).support, E.dec keys.2 (E.encDet keys.1 m r) = some m) :
+    ProbComp.eval (N.soundnessExperiment (EqualRel E validMsg) (soundnessAdversary E N A)) =
       ProbComp.eval (N.setup >>= crsDistinguisher E N A) := by
   classical
-  simp only [CRSNIZK.soundnessExperiment, crsDistinguisher, soundnessAdversary,
-    ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure,
-    ProbOracleComp.eval_run_interpret_eq_runWith, PMF.bind_bind, PMF.pure_bind, PMF.map_bind]
-  congr 1; funext crs
-  refine Probability.PMF.bind_congr_on_support _ _ _ fun k₀ hk₀ => ?_
-  refine Probability.PMF.bind_congr_on_support _ _ _ fun k₁ hk₁ => ?_
-  refine Probability.PMF.bind_congr_on_support _ _ _ fun y hy => ?_
+  simp only [CRSNIZK.soundnessExperiment, crsDistinguisher, soundnessAdversary, pmf_norm,
+    ProbOracleComp.eval_run_interpret_eq_runWith]
+  peel_binds crs k₀ k₁ y
   have hh : (fun q state => ProbComp.eval (recordingOracle E N k₀ k₁ crs q state)) =
-      recorder (fun c => decryptWith E N false (k₀.2, k₀.1, k₁.1, crs) c)
+      recorder (fun c => decryptWith E N false ⟨k₀.2, k₀.1, k₁.1, crs⟩ c)
         (badQuery E N k₀ k₁ crs) := by
     funext q state
-    simp [recordingOracle, recorder, ProbComp.eval_pure]
-  rw [hh] at hy
-  rw [PMF.pure_map]
+    simp [recordingOracle, recorder, pmf_norm]
+  rw [hh] at y_mem
   rcases hy₂ : y.2 with _ | ct
-  · rfl
-  · have hbad := isBad_of_mem_support_runWith_recorder _ _ _ hy hy₂
+  · simp [pmf_norm]
+  · have hbad := isBad_of_mem_support_runWith_recorder _ _ _ y_mem hy₂
     simp only [badQuery, Bool.and_eq_true, decide_eq_true_eq] at hbad
-    simp only [Option.map_some, Option.isSome_some, hbad.1, Bool.true_and]
-    congr 1
+    simp only [pmf_norm, Option.map_some, Option.isSome_some, hbad.1, Bool.true_and]
+    congr 2
     simp only [decide_eq_true_eq]
-    rintro ⟨⟨m, r₀, r₁⟩, h₀, h₁⟩
-    exact hbad.2 (by rw [h₀, h₁, hE k₀ hk₀ m r₀, hE k₁ hk₁ m r₁])
+    rintro ⟨⟨m, r₀, r₁⟩, hm, hr₀, hr₁, h₀, h₁⟩
+    dsimp only at h₀ h₁
+    exact hbad.2 (by rw [h₀, h₁, hE k₀ k₀_mem m hm r₀ hr₀, hE k₁ k₁_mem m hm r₁ hr₁])
 
-private theorem advantage_hybrid_switch [DecidableEq M]
-    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m r,
-      E.dec keys.2 (E.encDet keys.1 m r) = some m) (b₀ b₁ : Bool) :
+private theorem advantage_hybrid_switch [DecidableEq M] (validMsg : M → Prop)
+    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m, validMsg m →
+      ∀ r ∈ (ProbComp.eval E.sampleCoins).support, E.dec keys.2 (E.encDet keys.1 m r) = some m)
+    (b₀ b₁ : Bool) :
     Experiment.advantage (hybrid valid E N A false b₀ b₁) (hybrid valid E N A true b₀ b₁) ≤
       N.crsAdvantage (crsDistinguisher E N A) +
         Experiment.succProbability
-          (N.soundnessExperiment (EqualRel E) (soundnessAdversary E N A)) := by
-  let μ : PMF ((PK × SK) × (PK × SK) × (CRS × Trap)) :=
-    (ProbComp.eval E.keyGen).bind fun k₀ => (ProbComp.eval E.keyGen).bind fun k₁ =>
-      (ProbComp.eval N.simSetup).bind fun ct => PMF.pure (k₀, k₁, ct)
-  let oracle (u : Bool) (x : (PK × SK) × (PK × SK) × (CRS × Trap)) (c : C × C × Pi) : Option M :=
-    decryptWith E N u (if u then x.2.1.2 else x.1.2, x.1.1, x.2.1.1, x.2.2.1) c
-  let next (x : (PK × SK) × (PK × SK) × (CRS × Trap)) (choice : MessagePair M × σ) : Game :=
-    ProbComp.eval (if validBoth valid (x.1.1, x.2.1.1, x.2.2.1) choice.1 then do
-      let r₀ ← E.sampleCoins
-      let r₁ ← E.sampleCoins
-      let c₀ := E.encDet x.1.1 (choice.1.select b₀) r₀
-      let c₁ := E.encDet x.2.1.1 (choice.1.select b₁) r₁
-      let π ← N.simProve x.2.2.1 x.2.2.2 (x.1.1, x.2.1.1, c₀, c₁)
-      A.guess choice.2 (c₀, c₁, π)
-    else return false)
-  have hG : ∀ u, ProbComp.eval (hybrid valid E N A u b₀ b₁) = μ.bind fun x =>
-      (ProbComp.eval (ProbOracleComp.run (A.choose (x.1.1, x.2.1.1, x.2.2.1))
-        fun c => pure (oracle u x c))).bind (next x) := fun u => by
-    simp [hybrid, μ, oracle, next, ProbComp.eval_bind, PMF.bind_bind]
-  let err (x : (PK × SK) × (PK × SK) × (CRS × Trap)) : Game :=
-    (ProbOracleComp.runWith (recorder (oracle false x) (badQuery E N x.1 x.2.1 x.2.2.1))
-      (A.choose (x.1.1, x.2.1.1, x.2.2.1)) none).map fun y => y.2.isSome
-  have hbound := Game.advantage_bind_le_succProbability_bind μ _ _ err fun x =>
-    eval_run_bind_le (oracle false x) (oracle true x) (badQuery E N x.1 x.2.1 x.2.2.1)
+          (N.soundnessExperiment (EqualRel E validMsg) (soundnessAdversary E N A)) := by
+  let μ : PMF (SwitchState PK SK CRS Trap) := (ProbComp.eval E.keyGen).bind fun k₀ =>
+    (ProbComp.eval E.keyGen).bind fun k₁ =>
+      (ProbComp.eval N.simSetup).bind fun ct => PMF.pure ⟨k₀, k₁, ct.1, ct.2⟩
+  let oracle (u : Bool) (x : SwitchState PK SK CRS Trap) (c : Ciphertext C Pi) : Option M :=
+    decryptWith E N u ⟨if u then x.k₁.2 else x.k₀.2, x.k₀.1, x.k₁.1, x.crs⟩ c
+  let next (x : SwitchState PK SK CRS Trap) (choice : MessagePair M × σ) : Game :=
+    ProbComp.eval (if validBoth valid ⟨x.k₀.1, x.k₁.1, x.crs⟩ choice.1 then do
+      let r₀ ← E.sampleCoins; let r₁ ← E.sampleCoins
+      let c₀ := E.encDet x.k₀.1 (choice.1.select b₀) r₀
+      let c₁ := E.encDet x.k₁.1 (choice.1.select b₁) r₁
+      let π ← N.simProve x.crs x.trap ⟨x.k₀.1, x.k₁.1, c₀, c₁⟩
+      A.guess choice.2 ⟨c₀, c₁, π⟩ else return false)
+  have hG : ∀ u, ProbComp.eval (hybrid valid E N A u b₀ b₁) = μ.bind fun x => (ProbComp.eval
+      (ProbOracleComp.run (A.choose ⟨x.k₀.1, x.k₁.1, x.crs⟩) fun c => pure (oracle u x c))).bind
+      (next x) := fun u => by simp [hybrid, μ, oracle, next, pmf_norm]
+  rw [Experiment.advantage, hG false, hG true]
+  refine (Game.advantage_bind_le_succProbability_bind μ _ _ _ fun x =>
+    eval_run_bind_le (oracle false x) (oracle true x) (badQuery E N x.k₀ x.k₁ x.crs)
       (fun q hq => by
         simp only [badQuery, Bool.and_eq_false_iff, decide_eq_false_iff_not, not_not] at hq
         simp only [oracle, decryptWith]
         rcases hq with h | h <;> simp [h])
-      (A.choose (x.1.1, x.2.1.1, x.2.2.1)) (next x)
-  rw [Experiment.advantage, hG false, hG true]
-  refine hbound.trans ?_
-  have hErr : μ.bind err =
+      (A.choose ⟨x.k₀.1, x.k₁.1, x.crs⟩) (next x)).trans ?_
+  have hErr : μ.bind (fun x =>
+      (ProbOracleComp.runWith (recorder (oracle false x) (badQuery E N x.k₀ x.k₁ x.crs))
+        (A.choose ⟨x.k₀.1, x.k₁.1, x.crs⟩) none).map fun y => y.2.isSome) =
       ProbComp.eval ((Prod.fst <$> N.simSetup) >>= crsDistinguisher E N A) := by
-    simp only [μ, err, crsDistinguisher, soundnessAdversary, pmf_norm,
+    simp only [μ, crsDistinguisher, soundnessAdversary, pmf_norm,
       ProbOracleComp.eval_run_interpret_eq_runWith]
-    rw [pmf_bind_comm2]
-    congr 1; funext ct; congr 1; funext k₀; congr 1; funext k₁
+    peel_binds k₀ k₁ ct
     have hh : (fun q state => ProbComp.eval (recordingOracle E N k₀ k₁ ct.1 q state)) =
-        recorder (oracle false (k₀, k₁, ct)) (badQuery E N k₀ k₁ ct.1) := by
-      funext q state
-      simp [recordingOracle, recorder, oracle, ProbComp.eval_pure]
-    simp only [hh, Option.isSome_map]
-    rfl
-  rw [hErr]
-  have htri := Game.advantage_triangle
-    (ProbComp.eval ((Prod.fst <$> N.simSetup) >>= crsDistinguisher E N A))
-    (ProbComp.eval (N.setup >>= crsDistinguisher E N A)) (PMF.pure false)
-  rw [Game.advantage_pure_false, Game.advantage_pure_false,
-    Game.advantage_comm (ProbComp.eval ((Prod.fst <$> N.simSetup) >>= _))] at htri
-  simpa only [CRSNIZK.crsAdvantage, distAdvantage, Experiment.advantage,
-    Experiment.succProbability, eval_soundnessExperiment_eq E N A hE] using htri
+        recorder (oracle false ⟨k₀, k₁, ct.1, ct.2⟩) (badQuery E N k₀ k₁ ct.1) :=
+      funext₂ fun q state => by simp [recordingOracle, recorder, oracle, pmf_norm]
+    simp only [hh, PMF.map, pmf_norm, Option.isSome_map]
+  rw [hErr, Experiment.succProbability, eval_soundnessExperiment_eq E N A validMsg hE]
+  have hcrs : Game.advantage (ProbComp.eval ((Prod.fst <$> N.simSetup) >>= crsDistinguisher E N A))
+      (ProbComp.eval (N.setup >>= crsDistinguisher E N A)) ≤
+      N.crsAdvantage (crsDistinguisher E N A) := (Game.advantage_comm _ _).le
+  game_trans using [hcrs]
 
-/-- **Non-adaptive chosen-ciphertext security of the Naor–Yung scheme** [NaorYung1990]: for every
-admissibility predicate `valid`, the advantage of `A` is at most two zero-knowledge advantages,
-two chosen-plaintext advantages against `E`, and twice the sum of the reference-string
-indistinguishability and adaptive soundness advantages. There is no factor in the number of
-decryption queries. -/
-theorem cca1On_advantage_le [DecidableEq M]
-    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m r,
-      E.dec keys.2 (E.encDet keys.1 m r) = some m) :
+/-- **Concrete six-hop CCA1 advantage bound** for `scheme E N`, the per-instance bound behind
+`NaorYung.word_indcca1On`: for every admissibility predicate `valid` and valid-message predicate
+`validMsg`, the advantage of `A` is at most two zero-knowledge advantages, two chosen-plaintext
+advantages against `E`, and twice the sum of the reference-string indistinguishability and
+adaptive soundness advantages, with no factor in the number of decryption queries. -/
+theorem cca1On_advantage_le [DecidableEq M] (validMsg : M → Prop) (mDefault : M)
+    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m, validMsg m →
+      ∀ r ∈ (ProbComp.eval E.sampleCoins).support, E.dec keys.2 (E.encDet keys.1 m r) = some m) :
     cca1Advantage valid E N A ≤
-      N.zkAdvantage (zkAdversary valid E N A false) +
+      N.zkAdvantage (zkAdversary valid E N A mDefault false) +
       Experiment.advantage (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A false) false)
         (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A false) true) +
       2 * (N.crsAdvantage (crsDistinguisher E N A) +
         Experiment.succProbability
-          (N.soundnessExperiment (EqualRel E) (soundnessAdversary E N A))) +
+          (N.soundnessExperiment (EqualRel E validMsg) (soundnessAdversary E N A))) +
       Experiment.advantage (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A true) false)
         (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A true) true) +
-      N.zkAdvantage (zkAdversary valid E N A true) := by
-  have h23 := advantage_hybrid_switch valid E N A hE false true
-  have h45 := (Game.advantage_comm _ _).trans_le (advantage_hybrid_switch valid E N A hE true true)
+      N.zkAdvantage (zkAdversary valid E N A mDefault true) := by
+  have h23 := advantage_hybrid_switch valid E N A validMsg hE false true
+  have h45 := (Game.advantage_comm _ _).trans_le
+    (advantage_hybrid_switch valid E N A validMsg hE true true)
   have h01 : Game.advantage (ProbComp.eval (cca1Experiment valid E N A false))
       (ProbComp.eval (hybrid valid E N A false false false)) =
-        N.zkAdvantage (zkAdversary valid E N A false) := by
-    rw [eval_cca1Experiment_eq_zkReal, eval_hybrid_eq_zkSim]; rfl
-  have h12 : Game.advantage (ProbComp.eval (hybrid valid E N A false false false))
-      (ProbComp.eval (hybrid valid E N A false false true)) =
-        Experiment.advantage (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A false) false)
-          (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A false) true) := by
-    rw [eval_hybrid_eq_cpa_second, eval_hybrid_eq_cpa_second]
-  have h34 : Game.advantage (ProbComp.eval (hybrid valid E N A true false true))
-      (ProbComp.eval (hybrid valid E N A true true true)) =
-        Experiment.advantage (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A true) false)
-          (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A true) true) := by
-    rw [eval_hybrid_eq_cpa_first, eval_hybrid_eq_cpa_first]
+        N.zkAdvantage (zkAdversary valid E N A mDefault false) := by
+    rw [eval_cca1Experiment_eq_zkReal valid E N A mDefault,
+      eval_hybrid_eq_zkSim valid E N A mDefault]
+    rfl
+  have hcpa : ∀ u, Game.advantage
+      (ProbComp.eval (hybrid valid E N A u (if u then false else false)
+        (if u then true else false)))
+      (ProbComp.eval (hybrid valid E N A u (if u then true else false)
+        (if u then true else true))) =
+        Experiment.advantage (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A u) false)
+          (E.toPKE.cpaExperiment valid (cpaAdversary valid E N A u) true) := fun u => by
+    rw [eval_hybrid_eq_cpa valid E N A u false, eval_hybrid_eq_cpa valid E N A u true]
+  have h12 := by simpa using hcpa false
+  have h34 := by simpa using hcpa true
   have h56 : Game.advantage (ProbComp.eval (hybrid valid E N A false true true))
       (ProbComp.eval (cca1Experiment valid E N A true)) =
-        N.zkAdvantage (zkAdversary valid E N A true) := by
-    rw [Game.advantage_comm, eval_cca1Experiment_eq_zkReal, eval_hybrid_eq_zkSim]; rfl
+        N.zkAdvantage (zkAdversary valid E N A mDefault true) := by
+    rw [Game.advantage_comm, eval_cca1Experiment_eq_zkReal valid E N A mDefault,
+      eval_hybrid_eq_zkSim valid E N A mDefault]
+    rfl
   change Game.advantage (ProbComp.eval (cca1Experiment valid E N A false))
     (ProbComp.eval (cca1Experiment valid E N A true)) ≤ _
   game_trans [ProbComp.eval (hybrid valid E N A false false false),
@@ -533,22 +610,6 @@ theorem cca1On_advantage_le [DecidableEq M]
     ProbComp.eval (hybrid valid E N A true true true),
     ProbComp.eval (hybrid valid E N A false true true)]
     using [h01.le, h12.le, h23, h34.le, h45, h56.le]
-
-/-- **Non-adaptive chosen-ciphertext security of the Naor–Yung scheme**, with every message pair
-admissible: the bound of `cca1On_advantage_le` with chosen-plaintext advantages
-`ExplicitCoinPKE.cpaAdvantage`. -/
-theorem cca1_advantage_le [DecidableEq M]
-    (hE : ∀ keys ∈ (ProbComp.eval E.keyGen).support, ∀ m r,
-      E.dec keys.2 (E.encDet keys.1 m r) = some m) :
-    cca1Advantage (fun _ _ _ => true) E N A ≤
-      N.zkAdvantage (zkAdversary (fun _ _ _ => true) E N A false) +
-      E.cpaAdvantage (cpaAdversary (fun _ _ _ => true) E N A false) +
-      2 * (N.crsAdvantage (crsDistinguisher E N A) +
-        Experiment.succProbability
-          (N.soundnessExperiment (EqualRel E) (soundnessAdversary E N A))) +
-      E.cpaAdvantage (cpaAdversary (fun _ _ _ => true) E N A true) +
-      N.zkAdvantage (zkAdversary (fun _ _ _ => true) E N A true) :=
-  cca1On_advantage_le (fun _ _ _ => true) E N A hE
 
 end Security
 

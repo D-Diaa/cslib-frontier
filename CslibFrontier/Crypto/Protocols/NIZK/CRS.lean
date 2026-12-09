@@ -19,10 +19,10 @@ A CRS-model non-interactive zero-knowledge proof system (NIZK) for statements `X
 `W` has an honest reference-string generator `setup`, a prover `prove crs x w`, a deterministic
 verifier `verify crs x π`, and a simulator pair: `simSetup` outputs a reference string with a
 trapdoor and `simProve crs trap x` proves without a witness. This is the interface used by the
-Naor–Yung double-encryption paradigm [NaorYung1990], with the single-theorem adaptive
-zero-knowledge, reference-string indistinguishability, and adaptive soundness games of its
-security proof. The zero-knowledge and adaptive soundness games are those of the efficient adaptive
-single-theorem NIZK proof systems of [Sahai1999].
+Naor–Yung double-encryption paradigm [NaorYung1990] (Section 3.3, pp. 11–12), with the
+single-theorem adaptive zero-knowledge and adaptive soundness games of the efficient adaptive
+single-theorem NIZK proof systems of [Sahai1999] (Section 2, Definitions 2.1 and 2.2, p. 2),
+together with reference-string indistinguishability.
 
 Zero knowledge is the advantage of a two-stage distinguisher (`Cslib.Crypto.TwoStage`): it chooses
 a statement and witness from the reference string, then guesses from the proof. The real game uses
@@ -59,9 +59,9 @@ computational security games.
 ## References
 
 * [M. Naor and M. Yung, *Public-key cryptosystems provably secure against chosen ciphertext
-  attacks*][NaorYung1990].
+  attacks*][NaorYung1990] (STOC '90, pp. 427–437; author manuscript §3.3, pp. 11–12).
 * [A. Sahai, *Non-malleable non-interactive zero knowledge and adaptive chosen-ciphertext
-  security*][Sahai1999].
+  security*][Sahai1999] (FOCS '99, pp. 543–553; MIT author PDF §2, Definitions 2.1–2.2, p. 2).
 -/
 
 @[expose] public section
@@ -148,7 +148,9 @@ abbrev WordCRSNIZK : Type :=
 
 namespace WordCRSNIZK
 
-/-- The input `(1ⁿ, crs, x, y)` of the prover, verifier and simulator. -/
+/-- The framed input `(1ⁿ, crs, x, y)` of the prover, verifier and simulator: `1ⁿ` (in unary),
+`crs` and `x` are framed with `Cslib.Encoding.delimit`, and `y` (`w`, `π` or `trap`) sits unframed
+at the tail via right-nested `encProd`. -/
 abbrev encCallInput : ℕ × List Bool × List Bool × List Bool ↪ List Bool :=
   encProd encUnary (encProd encBits (encProd encBits encBits))
 
@@ -170,10 +172,12 @@ structure IsPPT (N : WordCRSNIZK) : Prop where
 def Complete (N : WordCRSNIZK) (Rel : ℕ → List Bool → List Bool → Prop) : Prop :=
   ∀ n, (N n).Complete (Rel n)
 
-/-- Adaptive single-theorem zero knowledge for `Rel` ([Sahai1999], Section 2, efficient adaptive
-single-theorem NIZK proof systems): every valid uniform strict PPT two-stage distinguisher, which
-sees the reference string, chooses a true statement with a witness and receives one proof, has
-negligible advantage between the honest and the simulated game. -/
+/-- Adaptive single-theorem zero knowledge for `Rel` ([Sahai1999], Section 2, Definition 2.2,
+p. 2): every valid uniform strict PPT two-stage distinguisher, which sees the reference string,
+chooses a true statement with a witness and receives one proof, has negligible advantage between the
+honest and simulated games. Differs from Definition 2.2 in quantifying over uniform strict PPT
+machines (`TwoStage.IsPPT`) rather than non-uniform polynomial-time circuits, and in passing `crs`
+explicitly to `simProve`. -/
 def IsZK (N : WordCRSNIZK) (Rel : ℕ → List Bool → List Bool → Prop) : Prop :=
   ∀ D : ℕ → TwoStage (List Bool) (List Bool × List Bool) (List Bool) Bool (List Bool),
     TwoStage.IsPPT encBits (encProd encBits encBits) encBits encBool encBits D →
@@ -187,9 +191,11 @@ def IsCRSIndist (N : WordCRSNIZK) : Prop :=
     IsPPTOn (encProd encUnary encBits) encBool (fun (n, crs) => D n crs) →
     Negligible fun n => (N n).crsAdvantage (D n)
 
-/-- Adaptive soundness for `Rel` ([Sahai1999], Section 2, efficient adaptive single-theorem NIZK
-proof systems): every uniform strict PPT prover that sees an honest reference string outputs a false
-statement with an accepting proof with negligible probability. -/
+/-- Adaptive soundness for `Rel` ([Sahai1999], Section 2, Definition 2.1, p. 2): every uniform
+strict PPT prover that sees an honest reference string outputs a false statement with an accepting
+proof with negligible probability. Differs from Definition 2.1 in drawing `crs` from `setup` rather
+than uniformly from `{0, 1}^{f(k)}`, and in quantifying over uniform strict PPT provers (`IsPPTOn`)
+rather than arbitrary provers. -/
 def IsSound (N : WordCRSNIZK) (Rel : ℕ → List Bool → List Bool → Prop) : Prop :=
   ∀ B : ℕ → List Bool → ProbComp (Option (List Bool × List Bool)),
     IsPPTOn (encProd encUnary encBits) (encSilentOption (encProd encBits encBits))

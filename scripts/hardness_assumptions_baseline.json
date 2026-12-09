@@ -7,8 +7,6 @@
   "Cslib.Crypto.FactoringHard": "#5578: Katz–Lindell locators are not checked at the source (manual/sources.md says the same).",
   "Cslib.Crypto.MACScheme.BlockwiseEUFCMA": "#5578: Katz–Lindell locators are not checked at the source (manual/sources.md says the same).",
   "Cslib.Crypto.ModulusFactoringHard": "#5593: Katz–Lindell section titles were checked against the 3rd-edition table of contents, but the numbered locator is not checked at the source (manual/sources.md says the same).",
-  "Cslib.Crypto.Protocols.WordCRSNIZK.IsSound": "#5578: the Sahai (FOCS 1999) section-level locator is not checked at the source; the FOCS proceedings version was not accessible when the row was added.",
-  "Cslib.Crypto.Protocols.WordCRSNIZK.IsZK": "#5578: the Sahai (FOCS 1999) section-level locator is not checked at the source; the FOCS proceedings version was not accessible when the row was added.",
   "Cslib.Crypto.QuadraticResiduosityHard": "#5578: Katz–Lindell locators are not checked at the source (manual/sources.md says the same).",
   "Cslib.Crypto.RabinOneWay": "#5578: Katz–Lindell locators are not checked at the source (manual/sources.md says the same)."
  },
