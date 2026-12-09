@@ -8173,6 +8173,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Truncat
 public import CslibFrontier.Computability.Circuit.Boolean.Threshold.ToeplitzScheduleLP
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.ContractionGenus
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.CRTDecoupling
+public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.QuotientCode
 public import CslibFrontier.Computability.Distributed.SelfStabilization.DijkstraRing
 public import CslibFrontier.Foundations.Combinatorics.Partition.PackedCount
@@ -14577,6 +14578,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Bin
 public import CslibFrontier.Logics.Polymorphism
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.Signature
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.CopyWord
+public import CslibFrontier.Crypto.Computational.RLWE.Automorphism
 public import CslibFrontier.Tactic.GameHop
 public import CslibFrontier.Logics.Propositional.CSP.Occurrence.Positions
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Normalization
