@@ -107,10 +107,11 @@ theorem gate_honest_eval {n m : ℕ} {F : Type*} [Ring F] [DecidableEq F] [CharP
   | xor =>
     have hbit := bool_xor_four vu vv (P.wireMask (HalfGates.left C g)).secret
       (P.wireMask (HalfGates.right C g)).secret
-    simp only [HalfGates.interpretation, Matrix.cons_val_zero, Matrix.cons_val_one,
+    simp only [↓reduceIte, HalfGates.interpretation, Matrix.cons_val_zero, Matrix.cons_val_one,
       Matrix.cons_val_fin_one, Bool.add_eq_xor, hP.xor_wireMask g hop, AuthBit.secret_xor,
       label_add, ← hP.xor_L0 g hop, hbit]
   | and =>
+    simp only [reduceCtorEq, ↓reduceIte]
     set u := HalfGates.left C g
     set v := HalfGates.right C g
     set w : Wire n C.size := .gate g
@@ -162,7 +163,8 @@ theorem evalAllWires_honest {n m : ℕ} {F : Type*} [Ring F] [DecidableEq F] [Ch
               C.program.trace HalfGates.interpretation x (HalfGates.right C g)] := by
         rw [HalfGates.trace_gate]
         cases HalfGates.op C g <;> rfl
-      simpa only [evalStepOpt, Option.bind_some, garble, honestWireState, htr] using hgate
+      simpa only [evalStepOpt, Wire.elim_gate, Option.bind_some, garble, honestWireState, htr] using
+        hgate
   have hew := (isLocal_evalStepOpt C H P (garble C H P) (inputLabels P x) x).iterate_eq_of_isFixed
     (fun _ => none) hfix
   simp [evalAllWires, evalWires, hew]
@@ -249,7 +251,8 @@ theorem eval_rekeyB_eq_some_iff {n m : ℕ} {F : Type*} [Ring F] [DecidableEq F]
     have htr := trace_rekeyB C H P G inLabels x ΔB
     refine ⟨hio.1, fun g hand => ?_, hio.2, fun o => ?_⟩
     · have hok := hgates g hand
-      simp only [gateMacOk, hand, htr, Preproc.andRowAuthBit_rekeyB, decide_eq_true_eq] at hok
+      simp only [gateMacOk, hand, reduceCtorEq, ↓reduceIte, htr, Preproc.andRowAuthBit_rekeyB,
+        decide_eq_true_eq] at hok
       exact hok
     · rw [← hy, htr]
       rfl
@@ -259,7 +262,8 @@ theorem eval_rekeyB_eq_some_iff {n m : ℕ} {F : Type*} [Ring F] [DecidableEq F]
     have hw : evalAllWires C H (P.rekeyB ΔB) G inLabels x = some (trace C H P G inLabels x) := by
       rw [evalAllWires_eq_some_iff]
       refine ⟨fun g hand => ?_, htr.symm⟩
-      simp only [gateMacOk, hand, htr, Preproc.andRowAuthBit_rekeyB, decide_eq_true_eq]
+      simp only [gateMacOk, hand, reduceCtorEq, ↓reduceIte, htr, Preproc.andRowAuthBit_rekeyB,
+        decide_eq_true_eq]
       exact hgates g hand
     rw [hw, Option.map_some, Option.some.injEq]
     funext o
@@ -315,12 +319,12 @@ theorem trace_honest_or_first_flipped_gate {n m : ℕ} {F : Type*} [Add F] [Zero
     | xor =>
       exfalso
       apply hgn
-      simp only [honest, trace_gate, gateDet, hop, HalfGates.trace_gate, Bool.add_eq_xor,
-        hP.xor_wireMask g hop, AuthBit.secret_xor, hL, hR]
+      simp only [honest, trace_gate, gateDet, hop, ↓reduceIte, HalfGates.trace_gate,
+        reduceCtorEq, Bool.add_eq_xor, hP.xor_wireMask g hop, AuthBit.secret_xor, hL, hR]
       exact bool_xor_four _ _ _ _
     | and =>
       refine ⟨g, hop, fun hEq => hgn ?_⟩
-      simp only [honest, trace_gate, gateDet, hop]
+      simp only [honest, trace_gate, gateDet, hop, reduceCtorEq, ↓reduceIte]
       change ((traceGateDec C H P G inLabels x g).bit ^^
           (P.andRowAuthBit C g
             (trace C H P G inLabels x (HalfGates.left C g)).maskedBit

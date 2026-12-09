@@ -238,27 +238,28 @@ theorem andRowAuthBit_rekeyB {n m : ℕ} {F : Type*} [Ring F] [CharP F 2]
 /-- One local propagation round for Free-XOR zero-labels in `mkHonest`. -/
 def mkHonestL0Step {n m : ℕ} {F : Type*} [Add F]
     (C : Circuit HalfGates.signature n m) (baseL0 : Wire n C.size → F)
-    (prev : Wire n C.size → F) : Wire n C.size → F
-  | .input i => baseL0 (.input i)
-  | .gate g =>
-    match HalfGates.op C g with
-    | .xor => prev (HalfGates.left C g) + prev (HalfGates.right C g)
-    | .and => baseL0 (.gate g)
+    (prev : Wire n C.size → F) : Wire n C.size → F :=
+  Wire.elim (fun i => baseL0 (.input i)) fun g =>
+    if HalfGates.op C g = .xor then
+      prev (HalfGates.left C g) + prev (HalfGates.right C g)
+    else
+      baseL0 (.gate g)
 
 /-- One local propagation round for authenticated wire masks in `mkHonest`. -/
 def mkHonestMaskStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (ΔA ΔB : F)
     (baseMask : Wire n C.size → MaskSeed F)
-    (prev : Wire n C.size → AuthBit F) : Wire n C.size → AuthBit F
-  | .input i =>
-    let m := baseMask (.input i)
-    AuthBit.mkValid ΔA ΔB m.rA m.rB m.macA m.keyA
-  | .gate g =>
-    match HalfGates.op C g with
-    | .xor => (prev (HalfGates.left C g)).xor (prev (HalfGates.right C g))
-    | .and =>
-      let m := baseMask (.gate g)
-      AuthBit.mkValid ΔA ΔB m.rA m.rB m.macA m.keyA
+    (prev : Wire n C.size → AuthBit F) : Wire n C.size → AuthBit F :=
+  Wire.elim
+    (fun i =>
+      let m := baseMask (.input i)
+      AuthBit.mkValid ΔA ΔB m.rA m.rB m.macA m.keyA)
+    fun g =>
+      if HalfGates.op C g = .xor then
+        (prev (HalfGates.left C g)).xor (prev (HalfGates.right C g))
+      else
+        let m := baseMask (.gate g)
+        AuthBit.mkValid ΔA ΔB m.rA m.rB m.macA m.keyA
 
 private theorem isLocal_mkHonestL0Step {n m : ℕ} {F : Type*} [Add F]
     (C : Circuit HalfGates.signature n m) (baseL0 : Wire n C.size → F) :
@@ -267,12 +268,11 @@ private theorem isLocal_mkHonestL0Step {n m : ℕ} {F : Type*} [Add F]
   cases w with
   | input i => rfl
   | gate g =>
-    simp only [mkHonestL0Step]
-    cases HalfGates.op C g with
-    | xor =>
-      rw [h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_left_lt C g),
+    simp only [mkHonestL0Step, Wire.elim_gate]
+    split_ifs
+    · rw [h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_left_lt C g),
         h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_right_lt C g)]
-    | and => rfl
+    · rfl
 
 private theorem isLocal_mkHonestMaskStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (ΔA ΔB : F)
@@ -282,12 +282,11 @@ private theorem isLocal_mkHonestMaskStep {n m : ℕ} {F : Type*} [Add F] [Zero F
   cases w with
   | input i => rfl
   | gate g =>
-    simp only [mkHonestMaskStep]
-    cases HalfGates.op C g with
-    | xor =>
-      rw [h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_left_lt C g),
+    simp only [mkHonestMaskStep, Wire.elim_gate]
+    split_ifs
+    · rw [h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_left_lt C g),
         h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_right_lt C g)]
-    | and => rfl
+    · rfl
 
 /-- Honest preprocessing constructor for any XOR/AND circuit `C`. -/
 def mkHonest {n m : ℕ} {F : Type*} [Add F] [Zero F]
@@ -324,15 +323,15 @@ theorem mkHonest_valid {n m : ℕ} {F : Type*} [Ring F] [CharP F 2]
     · rw [← congrFun hMaskFix (.input i)]
       exact AuthBit.mkValid_valid ΔA ΔB _ _ _ _
     · rw [← congrFun hMaskFix (.gate g)]
-      simp only [mkHonestMaskStep]
-      cases HalfGates.op C g with
-      | xor => exact AuthBit.xor_valid (ih 0) (ih 1)
-      | and => exact AuthBit.mkValid_valid ΔA ΔB _ _ _ _
+      simp only [mkHonestMaskStep, Wire.elim_gate]
+      split_ifs
+      · exact AuthBit.xor_valid (ih 0) (ih 1)
+      · exact AuthBit.mkValid_valid ΔA ΔB _ _ _ _
   refine ⟨hMaskValid, fun g hxor => ?_, fun g hxor => ?_, fun g _ => ?_, fun g _ => ?_⟩
   · have h := congrFun hL0Fix (.gate g)
-    simpa [mkHonestL0Step, hxor] using h.symm
+    simpa [mkHonestL0Step, Wire.elim_gate, hxor] using h.symm
   · have h := congrFun hMaskFix (.gate g)
-    simpa [mkHonestMaskStep, hxor] using h.symm
+    simpa [mkHonestMaskStep, Wire.elim_gate, hxor] using h.symm
   · exact AuthBit.mkValid_valid ΔA ΔB _ _ _ _
   · simp [P, mkHonest, AuthBit.secret_mkValid]
 
@@ -393,9 +392,9 @@ def gateEval {n m : ℕ} {F : Type*} [Add F] [Zero F] [DecidableEq F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F) (P : Preproc n C.size F)
     (table : Fin C.size → Bool → Bool → Row F)
     (g : Fin C.size) (wu wv : WireState F) : Option (WireState F) :=
-  match HalfGates.op C g with
-  | .xor => some ⟨wu.maskedBit ^^ wv.maskedBit, wu.label + wv.label⟩
-  | .and =>
+  if HalfGates.op C g = .xor then
+    some ⟨wu.maskedBit ^^ wv.maskedBit, wu.label + wv.label⟩
+  else
     let rowBit := P.andRowAuthBit C g wu.maskedBit wv.maskedBit
     evalAndGate P.ΔB rowBit
       (H g wu.maskedBit wv.maskedBit wu.label wv.label)
@@ -406,9 +405,9 @@ def gateDet {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F) (P : Preproc n C.size F)
     (table : Fin C.size → Bool → Bool → Row F)
     (g : Fin C.size) (wu wv : WireState F) : WireState F :=
-  match HalfGates.op C g with
-  | .xor => ⟨wu.maskedBit ^^ wv.maskedBit, wu.label + wv.label⟩
-  | .and =>
+  if HalfGates.op C g = .xor then
+    ⟨wu.maskedBit ^^ wv.maskedBit, wu.label + wv.label⟩
+  else
     let rowBit := P.andRowAuthBit C g wu.maskedBit wv.maskedBit
     let dec := (H g wu.maskedBit wv.maskedBit wu.label wv.label).xor
       (table g wu.maskedBit wv.maskedBit)
@@ -419,9 +418,9 @@ def gateMacOk {n m : ℕ} {F : Type*} [Add F] [Zero F] [DecidableEq F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F) (P : Preproc n C.size F)
     (table : Fin C.size → Bool → Bool → Row F)
     (g : Fin C.size) (wu wv : WireState F) : Bool :=
-  match HalfGates.op C g with
-  | .xor => true
-  | .and =>
+  if HalfGates.op C g = .xor then
+    true
+  else
     let rowBit := P.andRowAuthBit C g wu.maskedBit wv.maskedBit
     let dec := (H g wu.maskedBit wv.maskedBit wu.label wv.label).xor
       (table g wu.maskedBit wv.maskedBit)
@@ -436,9 +435,9 @@ private theorem gateEval_eq_ite {n m : ℕ} {F : Type*} [Add F] [Zero F] [Decida
         some (gateDet C H P table g wu wv)
       else none := by
   unfold gateEval gateMacOk gateDet
-  cases HalfGates.op C g with
-  | xor => rfl
-  | and => simp only [evalAndGate, decide_eq_true_eq]
+  by_cases h : HalfGates.op C g = .xor
+  · simp [h]
+  · simp only [h, ↓reduceIte, evalAndGate, decide_eq_true_eq]
 
 /-- Initial masked input wire state `(z_i, L_i)` computed by Evaluator `B`. -/
 def initWire {n m s : ℕ} {F : Type*}
@@ -452,9 +451,9 @@ def traceStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F)
     (P : Preproc n C.size F) (G : Garbled n m C.size F)
     (inLabels : Fin n → F) (x : Fin n → Bool)
-    (wires : Wire n C.size → WireState F) : Wire n C.size → WireState F
-  | .input i => initWire P G inLabels x i
-  | .gate g => gateDet C H P G.table g (wires (HalfGates.left C g)) (wires (HalfGates.right C g))
+    (wires : Wire n C.size → WireState F) : Wire n C.size → WireState F :=
+  Wire.elim (initWire P G inLabels x) fun g =>
+    gateDet C H P G.table g (wires (HalfGates.left C g)) (wires (HalfGates.right C g))
 
 /-- Unverified evaluation is a local labelling round on `C`. -/
 private theorem isLocal_traceStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
@@ -466,7 +465,7 @@ private theorem isLocal_traceStep {n m : ℕ} {F : Type*} [Add F] [Zero F]
   cases w with
   | input i => rfl
   | gate g =>
-    simp only [traceStep]
+    simp only [traceStep, Wire.elim_gate]
     rw [h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_left_lt C g),
       h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_right_lt C g)]
 
@@ -500,9 +499,8 @@ def evalStepOpt {n m : ℕ} {F : Type*} [Add F] [Zero F] [DecidableEq F]
     (C : Circuit HalfGates.signature n m) (H : Hash C.size F)
     (P : Preproc n C.size F) (G : Garbled n m C.size F)
     (inLabels : Fin n → F) (x : Fin n → Bool)
-    (wires : Wire n C.size → Option (WireState F)) : Wire n C.size → Option (WireState F)
-  | .input i => some (initWire P G inLabels x i)
-  | .gate g =>
+    (wires : Wire n C.size → Option (WireState F)) : Wire n C.size → Option (WireState F) :=
+  Wire.elim (fun i => some (initWire P G inLabels x i)) fun g =>
     (wires (HalfGates.left C g)).bind fun wu =>
       (wires (HalfGates.right C g)).bind fun wv =>
         gateEval C H P G.table g wu wv
@@ -517,7 +515,7 @@ theorem isLocal_evalStepOpt {n m : ℕ} {F : Type*} [Add F] [Zero F] [DecidableE
   cases w with
   | input i => rfl
   | gate g =>
-    simp only [evalStepOpt]
+    simp only [evalStepOpt, Wire.elim_gate]
     rw [h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_left_lt C g),
       h _ (by simpa [Wire.toNat_gate] using HalfGates.toNat_right_lt C g)]
 
@@ -584,7 +582,7 @@ theorem evalAllWires_eq_some_iff {n m : ℕ} {F : Type*} [Add F] [Zero F] [Decid
             some (trace C H P G inLabels x (HalfGates.left C g)) := ih 0
         have hR : evalWires C H P G inLabels x (HalfGates.right C g) =
             some (trace C H P G inLabels x (HalfGates.right C g)) := ih 1
-        simp only [evalStepOpt, hL, hR, Option.bind_some, gateEval_eq_ite] at hgate
+        simp only [evalStepOpt, Wire.elim_gate, hL, hR, Option.bind_some, gateEval_eq_ite] at hgate
         split_ifs at hgate with hok
         · rw [hgate, trace_gate]
         · have hne := hsome (.gate g)
@@ -592,7 +590,7 @@ theorem evalAllWires_eq_some_iff {n m : ℕ} {F : Type*} [Add F] [Zero F] [Decid
           cases hne
     refine ⟨fun g _ => ?_, funext fun w => ?_⟩
     · have hgate := (congrFun hfix (.gate g)).symm
-      simp only [evalStepOpt, hwireEq, Option.bind_some, gateEval_eq_ite] at hgate
+      simp only [evalStepOpt, Wire.elim_gate, hwireEq, Option.bind_some, gateEval_eq_ite] at hgate
       split_ifs at hgate with hok
       exact hok
     · rw [← hwires]
@@ -604,7 +602,7 @@ theorem evalAllWires_eq_some_iff {n m : ℕ} {F : Type*} [Add F] [Zero F] [Decid
       cases w with
       | input i => simp [evalStepOpt, trace_input]
       | gate g =>
-        simp only [evalStepOpt, Option.bind_some, gateEval_eq_ite, trace_gate]
+        simp only [evalStepOpt, Wire.elim_gate, Option.bind_some, gateEval_eq_ite, trace_gate]
         have hg : gateMacOk C H P G.table g
             (trace C H P G inLabels x (HalfGates.left C g))
             (trace C H P G inLabels x (HalfGates.right C g)) = true := by
