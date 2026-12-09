@@ -14,13 +14,13 @@ import CslibFrontier.Tactic.PPT
 # Tests for Partitioned Batch Single-Server cPIR
 
 Non-vacuity witnesses for `CslibFrontier.Crypto.Protocols.PIR.Computational.Partitioned` on a
-concrete 3-color partition of `Fin 6` (`color x := ⟨x.val % 3, _⟩`) with whole-fiber download
+concrete 3-color partitioned database `(c : Fin 3) → (Fin 2 → Bool)` with whole-table download
 per color:
-- exact 1-scan fiber cardinality (`∑ c, |colorFiber color c| = 6`),
-- `partitionDB` and `PartitionedCPIR.toSingleServerCPIR` exact zero-error correctness,
-- `IsStatCorrectOn` (`δ = 0`), framed communication bound, uniform strict-PPT batch query
-  sampling (`isPPTOn_batchServerQueryWord`), and asymptotic parallel privacy
-  (`isCompPrivate_toSingleServerCPIR`).
+- `PartitionedCPIR.toSingleServerCPIR` exact zero-error correctness (`IsCorrectOn`),
+- statistical correctness (`IsStatCorrectOn`, `δ = 0`), framed communication bound,
+- concrete parallel hybrid bound (`partitionedCPIR_parallel_advantage_le_sum`),
+- uniform strict-PPT certificates (`isPPT_slotDistinguisher`, `isPPTOn_batchServerQueryWord`),
+  and asymptotic parallel privacy (`isCompPrivate_toSingleServerCPIR`).
 -/
 
 set_option linter.privateModule false
@@ -28,59 +28,65 @@ set_option linter.privateModule false
 open Cslib Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
 open Cslib.Crypto.Protocols.PIR.Computational
 
-private def colorMod3 (x : Fin 6) : Fin 3 := ⟨x.val % 3, Nat.mod_lt _ (by decide)⟩
-
-private noncomputable def trivialColorCPIR (c : Fin 3) :
-    SingleServerCPIR (colorFiber colorMod3 c) Bool where
+private def trivialFin2CPIR : SingleServerCPIR (Fin 2) Bool where
   query _ _ := pure ([], [])
-  answer _ D _ := List.ofFn fun j : Fin (Fintype.card (colorFiber colorMod3 c)) =>
-    D ((Fintype.equivFin (colorFiber colorMod3 c)).symm j)
-  reconstruct _ i _ ans := ans.getD (Fintype.equivFin (colorFiber colorMod3 c) i).val false
+  answer _ D _ := List.ofFn D
+  reconstruct _ i _ ans := ans.getD i.val false
 
-private noncomputable def testPartitionedCPIR : PartitionedCPIR 3 (colorFiber colorMod3) Bool where
-  proto := trivialColorCPIR
+private def testPartitionedCPIR : PartitionedCPIR 3 (fun _ => Fin 2) Bool where
+  proto _ := trivialFin2CPIR
 
-/-- Concrete 3-color witness on `Fin 6`: exact 1-scan work `6`, `partitionDB` zero-error
-correctness, framed communication bound, PPT batch query sampling, and `IsCompPrivate`. -/
-example (D : Fin 6 → Bool) (idx : (c : Fin 3) → colorFiber colorMod3 c) :
-    (∑ c : Fin 3, Fintype.card (colorFiber colorMod3 c) = 6) ∧
-    testPartitionedCPIR.toSingleServerCPIR.IsCorrectOn (partitionDB colorMod3 D).toBatchFn ∧
-    testPartitionedCPIR.toSingleServerCPIR.IsStatCorrectOn (partitionDB colorMod3 D).toBatchFn
-      (fun _ => 0) ∧
-    testPartitionedCPIR.toSingleServerCPIR.HasCommBound
-      (fun _ => ∑ c : Fin 3, (2 * Fintype.card (colorFiber colorMod3 c) + 2)) ∧
-    IsPPTOn encUnary encBits (fun n => batchServerQueryWord testPartitionedCPIR n idx) ∧
+/-- Concrete 3-color witness on `Fin 3 → (Fin 2 → Bool)`: zero-error correctness, statistical
+correctness, framed communication bound, concrete parallel hybrid bound, PPT certificates, and
+`IsCompPrivate`. -/
+example (D : PartitionedDB 3 (fun _ => Fin 2) Bool) (idx₀ idx₁ : Fin 3 → Fin 2) (n : ℕ)
+    (dist : (Fin 3 → List Bool) → Experiment) (wordDist : Distinguisher)
+    (hWordDist : IsPPT encBool wordDist) (c : Fin 3) :
+    testPartitionedCPIR.toSingleServerCPIR.IsCorrectOn D.toBatchFn ∧
+    testPartitionedCPIR.toSingleServerCPIR.IsStatCorrectOn D.toBatchFn (fun _ => 0) ∧
+    testPartitionedCPIR.toSingleServerCPIR.HasCommBound (fun _ => ∑ _ : Fin 3, (2 * 2 + 2)) ∧
+    (Game.advantage (ProbComp.eval (batchServerQuery testPartitionedCPIR n idx₀ >>= dist))
+        (ProbComp.eval (batchServerQuery testPartitionedCPIR n idx₁ >>= dist)) ≤
+      ∑ j : Fin 3,
+        Game.advantage
+          (ProbComp.eval ((testPartitionedCPIR.proto j).serverQuery n (idx₀ j) >>=
+            slotDistinguisher testPartitionedCPIR idx₀ idx₁ dist n j))
+          (ProbComp.eval ((testPartitionedCPIR.proto j).serverQuery n (idx₁ j) >>=
+            slotDistinguisher testPartitionedCPIR idx₀ idx₁ dist n j))) ∧
+    IsPPT encBool (fun m q =>
+      slotDistinguisher testPartitionedCPIR idx₀ idx₁ (fun qs => wordDist m (encodeWordVec qs))
+        m c q) ∧
+    IsPPTOn encUnary encBits (fun m => batchServerQueryWord testPartitionedCPIR m idx₀) ∧
     testPartitionedCPIR.toSingleServerCPIR.IsCompPrivate := by
-  have hcorr : ∀ c : Fin 3, (testPartitionedCPIR.proto c).IsCorrect := fun c n x i => by
+  have hcorr : ∀ j : Fin 3, (testPartitionedCPIR.proto j).IsCorrect := fun _ m x i => by
     rw [SingleServerCPIR.run_eq]
-    simp [testPartitionedCPIR, trivialColorCPIR, List.getD,
-      (Fintype.equivFin (colorFiber colorMod3 c) i).isLt]
-  have hstat : ∀ c : Fin 3, (testPartitionedCPIR.proto c).IsStatCorrect 0 := fun c =>
-    (hcorr c).isStatCorrect_zero
-  have hcomm : ∀ c : Fin 3,
-      (testPartitionedCPIR.proto c).HasCommBound (fun _ => Fintype.card (colorFiber colorMod3 c)) :=
-    fun c n x i r q hsupp => by
-      simp only [testPartitionedCPIR, trivialColorCPIR, ProbComp.eval_pure, PMF.support_pure,
+    fin_cases i <;> simp [testPartitionedCPIR, trivialFin2CPIR, List.getD]
+  have hstat : ∀ j : Fin 3, (testPartitionedCPIR.proto j).IsStatCorrect 0 := fun j =>
+    (hcorr j).isStatCorrect_zero
+  have hcomm : ∀ j : Fin 3, (testPartitionedCPIR.proto j).HasCommBound (fun _ => 2) :=
+    fun _ m x i r q hsupp => by
+      simp only [testPartitionedCPIR, trivialFin2CPIR, ProbComp.eval_pure, PMF.support_pure,
         Set.mem_singleton_iff, Prod.mk.injEq] at hsupp
       rcases hsupp with ⟨rfl, rfl⟩
-      simp [testPartitionedCPIR, trivialColorCPIR]
-  have hsq : ∀ c i n, (testPartitionedCPIR.proto c).serverQuery n i = pure [] := fun c i n => by
+      simp [testPartitionedCPIR, trivialFin2CPIR]
+  have hsq : ∀ j i m, (testPartitionedCPIR.proto j).serverQuery m i = pure [] := fun _ i m => by
     rw [SingleServerCPIR.serverQuery_eq]
-    simp [testPartitionedCPIR, trivialColorCPIR]
-  have hpriv : ∀ c : Fin 3, (testPartitionedCPIR.proto c).IsCompPrivate := fun c i₀ i₁ => by
+    simp [testPartitionedCPIR, trivialFin2CPIR]
+  have hpriv : ∀ j : Fin 3, (testPartitionedCPIR.proto j).IsCompPrivate := fun _ i₀ i₁ => by
     simp only [hsq]
     exact ComputationallyIndistinguishable.refl _
-  have hppt : ∀ c i, IsPPTOn encUnary encBits
-      (fun n => (testPartitionedCPIR.proto c).serverQuery n i) := fun c i => by
+  have hppt : ∀ j i, IsPPTOn encUnary encBits
+      (fun m => (testPartitionedCPIR.proto j).serverQuery m i) := fun _ i => by
     simp only [hsq]
     ppt
-  have hstatOn : testPartitionedCPIR.toSingleServerCPIR.IsStatCorrectOn
-      (partitionDB colorMod3 D).toBatchFn (fun _ => 0) := by
-    simpa using isStatCorrectOn_toSingleServerCPIR testPartitionedCPIR hstat
-      (partitionDB colorMod3 D)
-  refine ⟨by simpa using partitionedDB_oneScan_work_eq colorMod3,
-    isCorrectOn_toSingleServerCPIR testPartitionedCPIR hcorr (partitionDB colorMod3 D),
+  have hstatOn : testPartitionedCPIR.toSingleServerCPIR.IsStatCorrectOn D.toBatchFn
+      (fun _ => 0) := by
+    simpa using isStatCorrectOn_toSingleServerCPIR testPartitionedCPIR hstat D
+  refine ⟨isCorrectOn_toSingleServerCPIR testPartitionedCPIR hcorr D,
     hstatOn,
     hasCommBound_toSingleServerCPIR testPartitionedCPIR hcomm,
-    isPPTOn_batchServerQueryWord testPartitionedCPIR idx fun c => hppt c (idx c),
+    partitionedCPIR_parallel_advantage_le_sum testPartitionedCPIR idx₀ idx₁ n dist,
+    isPPT_slotDistinguisher testPartitionedCPIR idx₀ idx₁ wordDist hWordDist c
+      (fun j => hppt j (idx₀ j)) (fun j => hppt j (idx₁ j)),
+    isPPTOn_batchServerQueryWord testPartitionedCPIR idx₀ fun j => hppt j (idx₀ j),
     isCompPrivate_toSingleServerCPIR testPartitionedCPIR hpriv hppt⟩

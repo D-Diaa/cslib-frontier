@@ -38,8 +38,10 @@ live in `CslibFrontier.Crypto.Protocols.PIR.Computational.Family`.
   `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.serverQuery`: execution and
   server-view distributions.
 * `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsCorrect`,
-  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsStatCorrect`: perfect and
-  `δ`-statistical correctness.
+  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsCorrectOn`,
+  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsStatCorrect`,
+  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsStatCorrectOn`: perfect and
+  `δ`-statistical correctness (global and per-database).
 * `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsCompPrivate`: computational
   indistinguishability of query distributions for every pair of database indices.
 * `Cslib.Crypto.Protocols.PIR.Computational.ChosenIndexAdversary`,
