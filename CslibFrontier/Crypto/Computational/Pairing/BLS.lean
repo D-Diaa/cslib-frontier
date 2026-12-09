@@ -232,8 +232,9 @@ theorem sufCmaGame_blsTypedROMScheme_eq_eufCmaGame (d : P.G₀.Desc) [Fintype (P
 
 /-! ### Banked Coron reduction and typed Theorem 15.1 bound -/
 
-/-- Shared handler collapsing signing and hash calls in `blsRunCore`. -/
-private def blsCoreHandler (d : P.G₀.Desc) (α : ZMod (P.G₀.order d)) :
+/-- Shared handler collapsing signing and hash calls in `blsRunCore` and aggregate-signature
+banked reductions. -/
+@[expose] def blsCoreHandler (d : P.G₀.Desc) (α : ZMod (P.G₀.order d)) :
     (q : List Bool ⊕ List Bool) →
       StateT (List (List Bool)) (OracleComp (fun _ : List Bool => P.G₀.Carrier d))
         (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d) q)
@@ -312,7 +313,7 @@ private theorem run_interpret_blsRunCore (d : P.G₀.Desc) [Fintype (P.G₀.Carr
   simp only [blsRunCore, blsTypedROMScheme, interp_norm, pmf_norm, hinner]
 
 /-- One step of the indexed banked oracle given a fresh candidate value `val`. -/
-private def bankStep {Val H : Type} (proj : Val → H) (val : Val) (q : List Bool)
+@[expose] def bankStep {Val H : Type} (proj : Val → H) (val : Val) (q : List Bool)
     (st : List (List Bool × (Val × ℕ)) × ℕ) : H × (List (List Bool × (Val × ℕ)) × ℕ) :=
   match st.1.lookup q with
   | some entry => (proj entry.1, (st.1, st.2 + 1))
@@ -321,49 +322,53 @@ private def bankStep {Val H : Type} (proj : Val → H) (val : Val) (q : List Boo
 /-- Indexed banked step over a fixed list `vals : List Val` and projection `proj : Val → H`,
 consuming one step index per query (cache hit or miss) and inserting `(q, (val, step))` on cache
 miss. -/
-private def bankStepIndexed {Val H : Type} (proj : Val → H) (fallback : Val)
+@[expose] def bankStepIndexed {Val H : Type} (proj : Val → H) (fallback : Val)
     (vals : List Val) (q : List Bool) (st : List (List Bool × (Val × ℕ)) × ℕ) :
     H × (List (List Bool × (Val × ℕ)) × ℕ) :=
   bankStep proj (vals.getD st.2 fallback) q st
 
-private def bankStepHandler {Val H : Type} (proj : Val → H) (fallback : Val)
+/-- Stateful `Id` oracle handler running `bankStepIndexed`. -/
+@[expose] def bankStepHandler {Val H : Type} (proj : Val → H) (fallback : Val)
     (vals : List Val) (q : List Bool) :
     StateT (List (List Bool × (Val × ℕ)) × ℕ) Id H :=
   fun st => bankStepIndexed proj fallback vals q st
 
 /-- Table invariant for `bankStepIndexed`: stored indices are `< count`, stored values match
 `vals.getD i fallback`, and distinct keys never share an index. -/
-private def BankInv {Val : Type} (fallback : Val) (vals : List Val)
+@[expose] def BankInv {Val : Type} (fallback : Val) (vals : List Val)
     (table : List (List Bool × (Val × ℕ))) (count : ℕ) : Prop :=
   (∀ q v i, (q, (v, i)) ∈ table → i < count ∧ v = vals.getD i fallback) ∧
     (∀ q₁ v₁ q₂ v₂ i, table.lookup q₁ = some (v₁, i) →
       table.lookup q₂ = some (v₂, i) → q₁ = q₂)
 
-private theorem bankStepIndexed_lookup_mono {Val H : Type} (proj : Val → H)
+/-- `bankStepIndexed` preserves every previously cached table lookup. -/
+theorem bankStepIndexed_lookup_mono {Val H : Type} (proj : Val → H)
     (fallback : Val) (vals : List Val) (x : List Bool)
     (st : List (List Bool × (Val × ℕ)) × ℕ) :
-    ∀ q e, st.1.lookup q = some e →
-      (bankStepIndexed proj fallback vals x st).2.1.lookup q = some e := by
+    let ⟨_, table', _⟩ := bankStepIndexed proj fallback vals x st
+    ∀ q e, st.1.lookup q = some e → table'.lookup q = some e := by
   rcases st with ⟨table, count⟩
-  intro q e hq
   dsimp only [bankStepIndexed, bankStep]
   cases hlook : table.lookup x with
-  | some _ => exact hq
+  | some _ => exact fun _ _ hq => hq
   | none =>
+    intro q e hq
     have hne : q ≠ x := fun h => by simp [h, hlook] at hq
     simp only [List.lookup_cons, beq_eq_false_iff_ne.mpr hne, hq]
 
-private theorem bankStepIndexed_step_inv {Val H : Type} (proj : Val → H)
+/-- One step of `bankStepIndexed` preserves `BankInv`, records `x` at an index `< count + 1`, and
+increments the step counter by `1`. -/
+theorem bankStepIndexed_step_inv {Val H : Type} (proj : Val → H)
     (fallback : Val) (vals : List Val) (x : List Bool)
     {st : List (List Bool × (Val × ℕ)) × ℕ}
     (hinv : BankInv fallback vals st.1 st.2) :
-    let r := bankStepIndexed proj fallback vals x st
+    let ⟨h, table', count'⟩ := bankStepIndexed proj fallback vals x st
     let vstar := match st.1.lookup x with
       | some (v, _) => v
       | none => vals.getD st.2 fallback
-    BankInv fallback vals r.2.1 r.2.2 ∧
-      (∃ i, r.2.1.lookup x = some (vstar, i) ∧ r.1 = proj vstar ∧ i < st.2 + 1) ∧
-      r.2.2 = st.2 + 1 := by
+    BankInv fallback vals table' count' ∧
+      (∃ i, table'.lookup x = some (vstar, i) ∧ h = proj vstar ∧ i < st.2 + 1) ∧
+      count' = st.2 + 1 := by
   rcases st with ⟨table, count⟩
   dsimp only [bankStepIndexed, bankStep]
   cases hlook : table.lookup x with
@@ -442,7 +447,7 @@ private theorem interpret_online_bankStep_eq_oracle {H γ : Type} [Fintype H] [N
       exact PMF.bind_congr_on_support _ _ _ fun val _ => ih val ((q, (val, k)) :: table) (k + 1)
 
 /-- Presampling `K` uniform digests reproduces `oracle H` for any `K`-query-bounded program. -/
-private theorem run_interpret_oracle_map_fst_eq_iid_bankStep {H γ : Type} [Fintype H] [Nonempty H]
+theorem run_interpret_oracle_map_fst_eq_iid_bankStep {H γ : Type} [Fintype H] [Nonempty H]
     (fallback : H) {prog : OracleComp (fun _ : List Bool => H) γ} {K : ℕ}
     (hprog : prog.IsQueryBounded K) :
     ((interpret (oracle H) prog).run []).map Prod.fst =
@@ -460,13 +465,14 @@ private theorem run_interpret_oracle_map_fst_eq_iid_bankStep {H γ : Type} [Fint
   simpa only [List.drop_zero, pmf_norm] using hdet.symm
 
 /-- Mapping values through `proj` commutes with `bankStepHandler`. -/
-private theorem interpret_bankStepHandler_map {Val H γ : Type} (proj : Val → H)
+theorem interpret_bankStepHandler_map {Val H γ : Type} (proj : Val → H)
     (fallback : Val) (vals : List Val) (p : OracleComp (fun _ : List Bool => H) γ)
     (t : List (List Bool × (Val × ℕ))) (cnt : ℕ) :
     (OracleComp.interpret (bankStepHandler id (proj fallback) (vals.map proj)) p).run
         (t.map fun e => (e.1, Prod.map proj id e.2), cnt) =
-      let rs := (OracleComp.interpret (bankStepHandler proj fallback vals) p).run (t, cnt)
-      (rs.1, (rs.2.1.map fun e => (e.1, Prod.map proj id e.2), rs.2.2)) := by
+      let ⟨a, table', count'⟩ :=
+        (OracleComp.interpret (bankStepHandler proj fallback vals) p).run (t, cnt)
+      (a, (table'.map fun e => (e.1, Prod.map proj id e.2), count')) := by
   induction p using OracleComp.induction generalizing t cnt with
   | pure a => rfl
   | query_bind q cont ih =>
@@ -485,7 +491,9 @@ private theorem interpret_bankStepHandler_map {Val H γ : Type} (proj : Val → 
       simp only [Option.map_none, hget]
       exact ih (proj (vals.getD cnt fallback)) ((q, (vals.getD cnt fallback, cnt)) :: t) (cnt + 1)
 
-private def runBankedHandler {Val : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
+/-- Deterministic banked handler simulating BLS signing and hash queries over `vals` projected
+via `proj`. -/
+@[expose] def runBankedHandler {Val : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
     (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val) :
     (q : List Bool ⊕ List Bool) →
       StateT (List (List Bool)) (StateT (List (List Bool × (Val × ℕ)) × ℕ) Id)
@@ -497,22 +505,20 @@ private def runBankedHandler {Val : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.o
     let r := bankStepIndexed proj fallback vals q st
     ((r.1, s), r.2)
 
-/-- Run the typed BLS forger `prog` with `bankStepIndexed` over `vals : List Val` projected via
-`proj : Val → P.G₀.Carrier d`. -/
-private def runBankedForge {Val : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
+/-- Run a typed BLS-oracle program `prog` with `bankStepIndexed` over `vals : List Val` projected
+via `proj : Val → P.G₀.Carrier d`. -/
+@[expose] def runBankedForge {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
     (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val)
-    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d))
-      (List Bool × P.G₀.Carrier d))
+    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ)
     (signed : List (List Bool)) (table : List (List Bool × (Val × ℕ))) (count : ℕ) :
-    ((List Bool × P.G₀.Carrier d) × List (List Bool)) ×
-      (List (List Bool × (Val × ℕ)) × ℕ) :=
+    (γ × List (List Bool)) × (List (List Bool × (Val × ℕ)) × ℕ) :=
   ((OracleComp.interpret (P.runBankedHandler d α proj fallback vals) prog).run signed).run
     (table, count)
 
-private theorem runBankedForge_eq_interpret_blsRunCore_forge {Val : Type} (d : P.G₀.Desc)
+/-- Interpreting `blsCoreHandler` under `bankStepHandler` equals `runBankedForge`. -/
+theorem runBankedForge_eq_interpret_blsRunCore_forge {Val γ : Type} (d : P.G₀.Desc)
     (α : ZMod (P.G₀.order d)) (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val)
-    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d))
-      (List Bool × P.G₀.Carrier d))
+    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ)
     (signed : List (List Bool)) (table : List (List Bool × (Val × ℕ))) (count : ℕ) :
     (OracleComp.interpret (bankStepHandler proj fallback vals)
       ((OracleComp.interpret (P.blsCoreHandler d α) prog).run signed)).run (table, count) =
@@ -539,10 +545,9 @@ private theorem interpret_bankStep_blsRunCore {Val : Type} (d : P.G₀.Desc)
   simp only [blsRunCore, interp_norm, P.runBankedForge_eq_interpret_blsRunCore_forge]
   rfl
 
-private theorem runBankedForge_mono {Val : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
+private theorem runBankedForge_mono {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
     (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val)
-    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d))
-      (List Bool × P.G₀.Carrier d))
+    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ)
     (signed : List (List Bool)) (table : List (List Bool × (Val × ℕ))) (count : ℕ) :
     let res := runBankedForge P d α proj fallback vals prog signed table count
     (∀ q e, table.lookup q = some e → res.2.1.lookup q = some e) ∧
@@ -554,25 +559,42 @@ private theorem runBankedForge_mono {Val : Type} (d : P.G₀.Desc) (α : ZMod (P
         (OracleComp.query q >>= cont) := rfl
     rw [hbind]
     rcases q with m | x
-    · let r := bankStepIndexed proj fallback vals m (table, count)
-      have ⟨hp, hm⟩ := ih (α • r.1) (m :: signed) r.2.1 r.2.2
-      exact ⟨fun q e hq => hp q e (bankStepIndexed_lookup_mono _ _ _ m (table, count) q e hq),
-        fun q hq => hm q (List.mem_cons_of_mem _ hq)⟩
-    · let r := bankStepIndexed proj fallback vals x (table, count)
-      have ⟨hp, hm⟩ := ih r.1 signed r.2.1 r.2.2
-      exact ⟨fun q e hq => hp q e (bankStepIndexed_lookup_mono _ _ _ x (table, count) q e hq), hm⟩
+    · rcases hr : bankStepIndexed proj fallback vals m (table, count) with ⟨h, t', c'⟩
+      have hmono := bankStepIndexed_lookup_mono proj fallback vals m (table, count)
+      rw [hr] at hmono
+      have ⟨hp, hm⟩ := ih (α • h) (m :: signed) t' c'
+      have hstep : runBankedForge P d α proj fallback vals (OracleComp.query (.inl m) >>= cont)
+          signed table count = runBankedForge P d α proj fallback vals (cont (α • h))
+            (m :: signed) t' c' := by
+        simp only [runBankedForge, runBankedHandler, interp_norm]
+        dsimp only [StateT.run, bind]
+        rw [hr]
+      rw [hstep]
+      exact ⟨fun q e hq => hp q e (hmono q e hq), fun q hq => hm q (List.mem_cons_of_mem _ hq)⟩
+    · rcases hr : bankStepIndexed proj fallback vals x (table, count) with ⟨h, t', c'⟩
+      have hmono := bankStepIndexed_lookup_mono proj fallback vals x (table, count)
+      rw [hr] at hmono
+      have ⟨hp, hm⟩ := ih h signed t' c'
+      have hstep : runBankedForge P d α proj fallback vals (OracleComp.query (.inr x) >>= cont)
+          signed table count = runBankedForge P d α proj fallback vals (cont h) signed t' c' := by
+        simp only [runBankedForge, runBankedHandler, interp_norm]
+        dsimp only [StateT.run, bind]
+        rw [hr]
+      rw [hstep]
+      exact ⟨fun q e hq => hp q e (hmono q e hq), hm⟩
 
-private theorem runBankedForge_bounds {Val : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
+/-- Signing/query count bounds and `BankInv` preservation for `runBankedForge`. -/
+theorem runBankedForge_bounds {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
     (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val)
-    {prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d))
-      (List Bool × P.G₀.Carrier d)}
+    {prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ}
     {Qs Qro : ℕ} (hs : prog.IsCostBounded signingCost Qs)
     (hh : prog.IsCostBounded hashCost Qro)
     (signed : List (List Bool)) (table : List (List Bool × (Val × ℕ))) (count : ℕ)
     (hinv : BankInv fallback vals table count) :
-    let res := runBankedForge P d α proj fallback vals prog signed table count
-    res.1.2.length ≤ signed.length + Qs ∧ res.2.2 ≤ count + Qs + Qro ∧
-      BankInv fallback vals res.2.1 res.2.2 := by
+    let ⟨⟨_, signed'⟩, table', count'⟩ :=
+      runBankedForge P d α proj fallback vals prog signed table count
+    signed'.length ≤ signed.length + Qs ∧ count' ≤ count + Qs + Qro ∧
+      BankInv fallback vals table' count' := by
   induction prog generalizing Qs Qro signed table count with
   | pure a =>
     exact ⟨Nat.le_add_right _ _, (Nat.le_add_right count Qs).trans (Nat.le_add_right _ Qro), hinv⟩
@@ -582,18 +604,36 @@ private theorem runBankedForge_bounds {Val : Type} (d : P.G₀.Desc) (α : ZMod 
     have hbind : PFunctor.FreeM.liftBind q cont = (OracleComp.query q >>= cont) := rfl
     rcases q with m | x
     · simp only [signingCost, hashCost, Nat.sub_zero] at hQs hcontS hcontH
+      rcases hr : bankStepIndexed proj fallback vals m (table, count) with ⟨h, t', c'⟩
+      have ⟨hinv', _, hcnt⟩ :=
+        hr ▸ bankStepIndexed_step_inv proj fallback vals m (st := (table, count)) hinv
+      have hih := ih (α • h) (hcontS _) (hcontH _) (m :: signed) t' c' hinv'
       simp only [hbind, runBankedForge, interp_norm, runBankedHandler]
-      obtain ⟨hinv', _, hcnt⟩ :=
-        bankStepIndexed_step_inv proj fallback vals m (st := (table, count)) hinv
-      obtain ⟨hlen, htot, hinv1⟩ := ih _ (hcontS _) (hcontH _) (m :: signed) _ _ hinv'
-      exact ⟨le_trans hlen (by simp only [List.length_cons]; omega),
-        le_trans htot (by rw [hcnt]; omega), hinv1⟩
+      dsimp only [StateT.run, bind]
+      rw [hr]
+      rcases hfr : runBankedForge P d α proj fallback vals (cont (α • h)) (m :: signed) t' c' with
+        ⟨⟨_, signed'⟩, table', count'⟩
+      rw [hfr] at hih
+      simp only [runBankedForge, StateT.run] at hfr
+      dsimp only
+      rw [hfr]
+      exact ⟨le_trans hih.1 (by simp only [List.length_cons]; omega),
+        le_trans hih.2.1 (by rw [hcnt]; omega), hih.2.2⟩
     · simp only [signingCost, hashCost, Nat.sub_zero] at hQro hcontS hcontH
+      rcases hr : bankStepIndexed proj fallback vals x (table, count) with ⟨h, t', c'⟩
+      have ⟨hinv', _, hcnt⟩ :=
+        hr ▸ bankStepIndexed_step_inv proj fallback vals x (st := (table, count)) hinv
+      have hih := ih h (hcontS _) (hcontH _) signed t' c' hinv'
       simp only [hbind, runBankedForge, interp_norm, runBankedHandler]
-      obtain ⟨hinv', _, hcnt⟩ :=
-        bankStepIndexed_step_inv proj fallback vals x (st := (table, count)) hinv
-      obtain ⟨hlen, htot, hinv1⟩ := ih _ (hcontS _) (hcontH _) signed _ _ hinv'
-      exact ⟨hlen, le_trans htot (by rw [hcnt]; omega), hinv1⟩
+      dsimp only [StateT.run, bind]
+      rw [hr]
+      rcases hfr : runBankedForge P d α proj fallback vals (cont h) signed t' c' with
+        ⟨⟨_, signed'⟩, table', count'⟩
+      rw [hfr] at hih
+      simp only [runBankedForge, StateT.run] at hfr
+      dsimp only
+      rw [hfr]
+      exact ⟨hih.1, le_trans hih.2.1 (by rw [hcnt]; omega), hih.2.2⟩
 
 /-- Challenge element represented by a Coron sample `(c, ρ) : Bool × ZMod q` relative to
 `v₀ : G₀`: `v₀ + ρ • g₀` when `c = true`, and `ρ • g₀` when `c = false`. -/
@@ -666,64 +706,82 @@ uniform on `ZMod (P.G₀.order d)`). -/
 
 /-- Exact deterministic agreement between `runBankedForge` and `blsBankedReductionStep` whenever
 every signed message ends up in `table_final` with coin `false`. -/
-private theorem blsBankedReductionStep_eq_runBankedForge (d : P.G₀.Desc)
+theorem blsBankedReductionStep_eq_runBankedForge {γ : Type} (d : P.G₀.Desc)
     (α β : ZMod (P.G₀.order d))
     (samples : List (Bool × ZMod (P.G₀.order d)))
-    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d))
-      (List Bool × P.G₀.Carrier d))
+    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ)
     (signed0 : List (List Bool))
-    (table0 : List (List Bool × ((Bool × ZMod (P.G₀.order d)) × ℕ))) (count0 : ℕ)
-    (havoid : ∀ m ∈ (runBankedForge P d α (P.coronSampleElem d (β • P.G₀.generator d))
-        (false, 0) samples prog signed0 table0 count0).1.2,
-      ∀ c ρ i, (runBankedForge P d α (P.coronSampleElem d (β • P.G₀.generator d))
-        (false, 0) samples prog signed0 table0 count0).2.1.lookup m = some ((c, ρ), i) →
-        c = false) :
+    (table0 : List (List Bool × ((Bool × ZMod (P.G₀.order d)) × ℕ))) (count0 : ℕ) :
+    let ⟨⟨out, signed'⟩, table', count'⟩ :=
+      runBankedForge P d α (P.coronSampleElem d (β • P.G₀.generator d))
+        (false, 0) samples prog signed0 table0 count0
+    (∀ m ∈ signed', ∀ c ρ i, table'.lookup m = some ((c, ρ), i) → c = false) →
     (OracleComp.interpret
         (P.blsBankedReductionStep d (α • P.G₀.generator d) (β • P.G₀.generator d) samples)
         prog).run (table0, false, count0) =
-      let r := runBankedForge P d α (P.coronSampleElem d (β • P.G₀.generator d))
-        (false, 0) samples prog signed0 table0 count0
-      (r.1.1, (r.2.1, false, r.2.2)) := by
+      (out, (table', false, count')) := by
   let proj := P.coronSampleElem d (β • P.G₀.generator d)
   have hsig (ρ : ZMod (P.G₀.order d)) : ρ • (α • P.G₀.generator d) = α • proj (false, ρ) := by
     simp [proj, coronSampleElem, smul_smul, mul_comm]
   induction prog using OracleComp.induction generalizing signed0 table0 count0 with
-  | pure a => rfl
+  | pure a => exact fun _ => rfl
   | query_bind q cont ih =>
     have hbind : PFunctor.FreeM.bind (OracleComp.query q) cont =
         (OracleComp.query q >>= cont) := rfl
-    rw [hbind] at havoid ⊢
-    simp only [interp_norm, runBankedForge, runBankedHandler] at havoid ⊢
-    dsimp only [blsBankedReductionStep, StateT.run, bankStepIndexed, bankStep] at havoid ⊢
+    rw [hbind]
+    simp only [interp_norm, runBankedForge, runBankedHandler]
+    dsimp only [blsBankedReductionStep, StateT.run, bankStepIndexed, bankStep]
     rcases q with m | x
-    · cases hlook : table0.lookup m with
+    · have hsign (cm : Bool) (ρm : ZMod (P.G₀.order d)) (i' : ℕ)
+          (t1 : List (List Bool × ((Bool × ZMod (P.G₀.order d)) × ℕ)))
+          (hl : t1.lookup m = some ((cm, ρm), i')) :
+          let ⟨⟨out, signed'⟩, t', c'⟩ := P.runBankedForge d α proj (false, 0) samples
+            (cont (α • proj (cm, ρm))) (m :: signed0) t1 (count0 + 1)
+          (∀ q ∈ signed', ∀ c ρ i, t'.lookup q = some ((c, ρ), i) → c = false) →
+          (OracleComp.interpret (P.blsBankedReductionStep d (α • P.G₀.generator d)
+            (β • P.G₀.generator d) samples)
+            (cont (if cm = true then (0, t1, true, count0 + 1)
+              else (ρm • (α • P.G₀.generator d), t1, false, count0 + 1)).1)).run
+            (if cm = true then (0, t1, true, count0 + 1)
+              else (ρm • (α • P.G₀.generator d), t1, false, count0 + 1)).2 =
+            (out, (t', false, c')) := by
+        have ⟨hpres, hmono⟩ := P.runBankedForge_mono d α proj (false, 0) samples
+          (cont (α • proj (cm, ρm))) (m :: signed0) t1 (count0 + 1)
+        rcases hfr : P.runBankedForge d α proj (false, 0) samples
+          (cont (α • proj (cm, ρm))) (m :: signed0) t1 (count0 + 1) with ⟨⟨out, signed'⟩, t', c'⟩
+        rw [hfr] at hpres hmono
+        intro havoid
+        have hcm : cm = false := havoid m (hmono m List.mem_cons_self) cm ρm i' (hpres m _ hl)
+        subst hcm
+        simp only [Bool.false_eq_true, ↓reduceIte, hsig]
+        have hih := ih (α • proj (false, ρm)) (m :: signed0) t1 (count0 + 1)
+        simp only [proj] at hfr
+        rw [hfr] at hih
+        exact hih havoid
+      cases hlook : table0.lookup m with
       | some e =>
         rcases e with ⟨⟨cm, ρm⟩, i'⟩
-        simp only [hlook] at havoid ⊢
-        have ⟨hpres, hmono⟩ := P.runBankedForge_mono d α proj (false, 0) samples
-          (cont (α • proj (cm, ρm))) (m :: signed0) table0 (count0 + 1)
-        have hcm : cm = false := havoid m (hmono m List.mem_cons_self) cm ρm i' (hpres m _ hlook)
-        subst hcm
-        simp only [Bool.false_eq_true, ↓reduceIte, hsig]
-        exact ih (α • proj (false, ρm)) (m :: signed0) table0 (count0 + 1) havoid
+        simp only [hlook]
+        dsimp only [bind]
+        exact hsign cm ρm i' table0 hlook
       | none =>
-        simp only [hlook] at havoid ⊢
         rcases hv : samples.getD count0 (false, 0) with ⟨cm, ρm⟩
-        simp only [hv] at havoid ⊢
-        have ⟨hpres, hmono⟩ := P.runBankedForge_mono d α proj (false, 0) samples
-          (cont (α • proj (cm, ρm))) (m :: signed0) ((m, ((cm, ρm), count0)) :: table0) (count0 + 1)
-        have hcm : cm = false :=
-          havoid m (hmono m List.mem_cons_self) cm ρm count0 (hpres m _ (by simp))
-        subst hcm
-        simp only [Bool.false_eq_true, ↓reduceIte, hsig]
-        exact ih (α • proj (false, ρm)) (m :: signed0) ((m, ((false, ρm), count0)) :: table0)
-          (count0 + 1) havoid
-    · cases hlook : table0.lookup x <;>
-        (simp only [hlook] at havoid ⊢; exact ih _ signed0 _ _ havoid)
+        simp only [hlook, hv]
+        dsimp only [bind]
+        exact hsign cm ρm count0 ((m, ((cm, ρm), count0)) :: table0) (by simp)
+    · cases hlook : table0.lookup x with
+      | some e =>
+        simp only [hlook]
+        dsimp only [bind]
+        exact ih _ signed0 _ _
+      | none =>
+        simp only [hlook]
+        dsimp only [bind]
+        exact ih _ signed0 _ _
 
 /-- Pushing `PMF.uniformOfFintype (ZMod q)` through `coronSampleElem` yields
 `PMF.uniformOfFintype (P.G₀.Carrier d)` regardless of `c` and `v₀`. -/
-private theorem map_coronSampleElem_uniform (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
+theorem map_coronSampleElem_uniform (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
     (v₀ : P.G₀.Carrier d) (c : Bool) :
     (PMF.uniformOfFintype (ZMod (P.G₀.order d))).map (fun ρ => P.coronSampleElem d v₀ (c, ρ)) =
       PMF.uniformOfFintype (P.G₀.Carrier d) := by
@@ -829,46 +887,48 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
       (P.blsRunCore d α (A.forge (α • P.G₁.generator d) s)) [] 0
     rw [hproj0, ← hhs, List.map_nil, P.interpret_bankStep_blsRunCore d α proj (false, 0) samples]
       at hr
-    have ⟨_, htot, hinv1⟩ := P.runBankedForge_bounds d α proj (false, 0) samples
+    rcases hf1 : P.runBankedForge d α proj (false, 0) samples
+      (A.forge (α • P.G₁.generator d) s) [] [] 0 with ⟨⟨msig, signed⟩, tab, cnt⟩
+    have ⟨_, htot, hinv1⟩ := hf1 ▸ P.runBankedForge_bounds d α proj (false, 0) samples
       (hA (α • P.G₁.generator d) s).1 (hA (α • P.G₁.generator d) s).2 [] [] 0 ⟨by simp, by simp⟩
-    set f1 := P.runBankedForge d α proj (false, 0) samples
-      (A.forge (α • P.G₁.generator d) s) [] [] 0
+    rcases hlast : bankStepIndexed proj (false, 0) samples msig.1 (tab, cnt) with
+      ⟨hlast_v, last_tab, last_cnt⟩
+    simp only [hf1, hlast] at hr
     have ⟨hinvLast, ⟨iStar, hlast_look, hlast_val, hiStar_lt⟩, _⟩ :=
-      bankStepIndexed_step_inv proj (false, 0) samples f1.1.1.1 hinv1
-    have hget_samples {i : ℕ} (hi : i < K) :
-        samples.getD i (false, 0) = (cs ⟨i, hi⟩, rhos ⟨i, hi⟩) := by
-      dsimp only [samples]
-      rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn]
-      simp only [hi, ↓reduceDIte, Option.getD_some]
-    have havoid : ∀ m ∈ f1.1.2, ∀ c ρ i, f1.2.1.lookup m = some ((c, ρ), i) → c = false := by
+      hlast ▸ bankStepIndexed_step_inv proj (false, 0) samples msig.1 hinv1
+    have havoid : ∀ m ∈ signed, ∀ c ρ i, tab.lookup m = some ((c, ρ), i) → c = false := by
       intro m hm c ρ i hmLook
       have ⟨hi_lt, hval⟩ := hinv1.1 m (c, ρ) i (List.mem_of_lookup_eq_some hmLook)
       have hiK : i < K := by omega
-      have hpres := bankStepIndexed_lookup_mono proj (false, 0) samples f1.1.1.1 f1.2 m _ hmLook
+      have hpres := hlast ▸ bankStepIndexed_lookup_mono proj (false, 0) samples msig.1 (tab, cnt)
       have hmem : ⟨i, hiK⟩ ∈ RFn α s hs := by
         simp only [RFn, resFn, hr, List.mem_toFinset, List.mem_filterMap]
         exact ⟨m, hm, by
-          simp only [List.lookup_map_snd, hpres, Option.map_some, Prod.map_apply, id_eq,
+          simp only [List.lookup_map_snd, hpres m _ hmLook, Option.map_some, Prod.map_apply, id_eq,
             Option.bind_some, hiK, ↓reduceDIte]⟩
-      exact (Prod.mk.inj (hval.trans (hget_samples hiK))).1.trans (hcsR _ hmem)
+      exact (Prod.mk.inj (hval.trans (List.getD_ofFn_of_lt _ hiK _))).1.trans (hcsR _ hmem)
+    have hred := P.blsBankedReductionStep_eq_runBankedForge d α β samples
+      (A.forge (α • P.G₁.generator d) s) [] [] 0
+    simp only [proj] at hf1
+    simp only [hf1] at hred
     dsimp only
-    rw [P.blsBankedReductionStep_eq_runBankedForge d α β samples _ [] [] 0 havoid]
+    rw [hred havoid]
     simp only [blsBankedReductionFinish, Bool.false_eq_true, ↓reduceIte]
     have hiK : iStar < K := by omega
     have hidx_eq : idxFn α s hs = ⟨iStar, hiK⟩ := by
       simp only [idxFn, resFn, hr, List.lookup_map_snd, hlast_look, Option.map_some,
         Prod.map_apply, id_eq, hiK, ↓reduceDIte]
     have hstar := (hinvLast.1 _ _ _ (List.mem_of_lookup_eq_some hlast_look)).2.trans
-      (hget_samples hiK)
+      (List.getD_ofFn_of_lt _ hiK _)
     rw [← hidx_eq, hcsStar] at hstar
     simp only [wonFn, wonPred, resFn, hr, Bool.and_eq_true, decide_eq_true_eq] at hwon
-    have hsig_eq : f1.1.1.2 = α • (bankStepIndexed proj (false, 0) samples f1.1.1.1 f1.2).1 :=
+    have hsig_eq : msig.2 = α • hlast_v :=
       (P.pair_right_generator_injective d (by simpa [map_smul] using hwon.1)).symm
-    change (let (cstar, rhostar) := match f1.2.1.lookup f1.1.1.1 with
-        | some (sample, _) => sample | none => samples.getD f1.2.2 (false, 0)
-      if cstar then f1.1.1.2 - rhostar • (α • P.G₀.generator d) else 0) = _
+    change (let (cstar, rhostar) := match tab.lookup msig.1 with
+        | some (sample, _) => sample | none => samples.getD cnt (false, 0)
+      if cstar then msig.2 - rhostar • (α • P.G₀.generator d) else 0) = _
     rw [hsig_eq, hlast_val]
-    cases hfl : f1.2.1.lookup f1.1.1.1 <;> (
+    cases hfl : tab.lookup msig.1 <;> (
       simp only [hfl] at hstar ⊢
       simp only [hstar]
       simp [proj, coronSampleElem, smul_add, ← mul_smul, smul_comm α (rhos _)])
@@ -878,16 +938,19 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
       idxFn α s hs ∉ RFn α s hs ∧ ((RFn α s hs).card : ℝ) + 1 ≤ a := by
     have hcore0 := P.interpret_bankStep_blsRunCore d α id 0 (List.ofFn hs)
       (A.forge (α • P.G₁.generator d) s)
-    have ⟨hlen0, htot0, hinv0⟩ := P.runBankedForge_bounds d α id 0 (List.ofFn hs)
+    rcases hf0 : P.runBankedForge d α id 0 (List.ofFn hs)
+      (A.forge (α • P.G₁.generator d) s) [] [] 0 with ⟨⟨msig, signed⟩, tab, cnt⟩
+    have ⟨hlen0, htot0, hinv0⟩ := hf0 ▸ P.runBankedForge_bounds d α id 0 (List.ofFn hs)
       (hA (α • P.G₁.generator d) s).1 (hA (α • P.G₁.generator d) s).2 [] [] 0 ⟨by simp, by simp⟩
-    set f0 := P.runBankedForge d α id 0 (List.ofFn hs)
-      (A.forge (α • P.G₁.generator d) s) [] [] 0
+    rcases hlast0 : bankStepIndexed id 0 (List.ofFn hs) msig.1 (tab, cnt) with
+      ⟨hlast_v, last_tab, last_cnt⟩
+    simp only [hf0, hlast0] at hcore0
     have ⟨hinvLast, ⟨iStar, hlookStar, _, hiStar_lt⟩, _⟩ :=
-      bankStepIndexed_step_inv id 0 (List.ofFn hs) f0.1.1.1 hinv0
+      hlast0 ▸ bankStepIndexed_step_inv id 0 (List.ofFn hs) msig.1 hinv0
     have hiK : iStar < K := by omega
     have hidx0 : idxFn α s hs = ⟨iStar, hiK⟩ := by
       simp only [idxFn, resFn, hcore0, hlookStar, hiK, ↓reduceDIte]
-    have hnotMem : f0.1.1.1 ∉ f0.1.2 := fun hm => by
+    have hnotMem : msig.1 ∉ signed := fun hm => by
       simp only [wonFn, wonPred, resFn, hcore0, List.contains_iff_mem.mpr hm, Bool.not_true,
         Bool.and_false, Bool.false_eq_true] at hwon
     refine ⟨?_, ?_⟩
@@ -898,7 +961,7 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
       split_ifs at hj with hjK
       have hji : j = iStar := Fin.mk.inj (Option.some.inj hj)
       subst hji
-      exact hnotMem (hinvLast.2 m v f0.1.1.1 _ j hml hlookStar ▸ hm_signed)
+      exact hnotMem (hinvLast.2 m v msig.1 _ j hml hlookStar ▸ hm_signed)
     · have hcard_le : (RFn α s hs).card ≤ Qs := by
         simp only [RFn, resFn, hcore0]
         exact (List.toFinset_card_le _).trans
