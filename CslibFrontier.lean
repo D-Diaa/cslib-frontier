@@ -12075,6 +12075,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.Assembly.Reori
 public import CslibFrontier.Computability.PCP.AffineProximityWordCheck
 public import CslibFrontier.Foundations.Relation.DerivationHeight
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Sectors
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.PartitionedSecurity
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Counting.Composition
 public import CslibFrontier.Computability.Complexity.Problems.SelfClosingDoor.Wiring
 public import CslibFrontier.Languages.Probabilistic.QueryCount
