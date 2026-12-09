@@ -12,6 +12,9 @@ public import CslibFrontier.Crypto.Computational.Basic
 public import CslibFrontier.Foundations.Data.BitString.List.Operations
 public import CslibFrontier.Languages.Probabilistic.Repeat
 public import CslibFrontier.Probability.BitString
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Dual LPN with regular noise
@@ -99,7 +102,7 @@ Definition 7 with the regular noise of Remark 9): the syndrome of a uniform regu
 computationally indistinguishable from a uniform word of the syndrome length, for uniform strict
 PPT distinguishers. The code is a fixed public family, the deterministic case of the source's code
 generator; see the module documentation for the comparison with the source. -/
-def DualLPN : Prop :=
+@[expose] def DualLPN : Prop :=
   ComputationallyIndistinguishable (fun n => ProbComp.eval (C.syndromeSample n))
     (fun n => BitString.uniformList (C.length n))
 
@@ -115,6 +118,31 @@ structure IsEfficient : Prop where
   /-- The columns, from the parameter, the block index and the offset. -/
   column : ComputableInPolyTime (fun p : ℕ × ℕ × List Bool => C.column p.1 p.2.1 p.2.2)
     (encProd encUnary (encProd encUnary encBits)) encBits
+
+/-- The syndrome of an indexed family of offsets equals the bit-list of the coordinatewise parity
+of the selected columns. -/
+theorem syndrome_ofFn {n t : ℕ} (offsets : Fin t → List Bool) :
+    C.syndrome n (List.ofFn offsets) =
+      List.ofFn fun m : Fin (C.length n) =>
+        ∑ j : Fin t, (C.column n j (offsets j)).getD m false := by
+  have hmap : (List.ofFn offsets).zipIdx.map (fun p => C.column n p.2 p.1) =
+      List.ofFn fun j : Fin t => C.column n j (offsets j) := by
+    refine List.ext_getElem (by simp) fun i hi₁ hi₂ => ?_
+    simp only [List.length_map, List.length_zipIdx, List.length_ofFn] at hi₁
+    simp [List.getElem_map, List.getElem_zipIdx, List.getElem_ofFn]
+  rw [syndrome, hmap, BitString.listXor_eq_ofFn_sum]
+  congr 1
+  funext m
+  simp [BitString.ofList, Finset.sum_apply, List.getD_eq_getElem?_getD]
+
+/-- For an efficient code, computing the syndrome from `(n, offsets)` takes polynomial time. -/
+@[fun_prop]
+theorem IsEfficient.syndrome {C : RegularCode} (hC : C.IsEfficient) :
+    ComputableInPolyTime (fun p : ℕ × List (List Bool) => C.syndrome p.1 p.2)
+      (encProd encUnary (encList encBits)) encBits := by
+  have _ := hC.length
+  have _ := hC.column
+  realize_ppt [RegularCode.syndrome]
 
 end RegularCode
 
