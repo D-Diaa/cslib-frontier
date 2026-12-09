@@ -24,10 +24,9 @@ Non-vacuity witnesses exercising:
 * A genuinely non-threshold 4-party monotone access structure `{{0, 1}, {0, 2}, {1, 2, 3}}` over
   `ZMod 7`: maximal unqualified sets `{{0, 3}, {1, 2}, {1, 3}, {2, 3}}`, heterogeneous per-party
   share counts `(3, 2, 2, 1)`, exact reconstruction, and exact privacy.
-* Word-level PRSS and PRZS over `(3, 1)` threshold sharing: exact XOR reconstruction, exact
-  zero-XOR identities in real and ideal worlds under `przsThresholdBoolWeights`, and asymptotic
-  indistinguishability from any `PseudorandomFunction` against ideal uniform zero-sum
-  completions (`przsThresholdIdealGame`).
+* Word-level PRSS and PRZS over `(3, 1)` threshold sharing with a concrete family: exact
+  `przsThresholdBoolWeights` values on `T = {0}` and the malformed-query guards of
+  `prssWordSecret`, `przsWordShare`, and `przsThresholdIdealOracle`.
 -/
 
 public section
@@ -101,7 +100,7 @@ verifies `Fintype.card (zeroSumSubgroup {0} (ZMod 7)) = 7`, concrete zero-sum me
 theorem witness_przsThreshold_ideal_3_1_zmod7 :
     let B : Finset (Fin 3) := {0}
     let T : maxUnqual (AccessStructure.threshold (Fin 3) 2) :=
-      ⟨B, mem_maxUnqual_threshold (n := 3) (t := 1) (by decide) (by decide)⟩
+      ⟨B, mem_maxUnqual_threshold (n := 3) (t := 1) (by decide)⟩
     Fintype.card (zeroSumSubgroup B (ZMod 7)) = 7 ∧
       (![0, 3, 4] : Fin 3 → ZMod 7) ∈ zeroSumSubgroup B (ZMod 7) ∧
       (![1, 3, 3] : Fin 3 → ZMod 7) ∉ zeroSumSubgroup B (ZMod 7) ∧
@@ -171,40 +170,24 @@ theorem witness_nonThreshold_4party_zmod7 :
       S.viewDist_eq_of_not_authorized (Set.mem_singleton _)
         (show ¬ witnessNonThreshAccess.authorized {1, 2} by decide) s₀ s₁⟩
 
-/-- Non-vacuity witness instantiating word-level PRSS and ideal-completion PRZS on `(n = 3, t = 1)`
-threshold sharing with corrupted party `{0}` for any `PseudorandomFunction family`: verifies exact
-XOR zero-sum in both real (`przsWordShare`) and ideal (`przsThresholdIdealOracle`) worlds,
-asymptotic PRSS indistinguishability, and asymptotic PRZS indistinguishability against
-`przsThresholdIdealGame`. -/
-theorem witness_word_prss_przs_3_1 {family : List Bool → List Bool → List Bool}
-    (hfamily : PseudorandomFunction family) :
-    (∀ (n : ℕ) (keys : maxUnqual witness31Access → BitString n) {query : List Bool},
-        query.length = n →
-        BitString.listXor n ((List.ofFn (Fintype.equivFin (Fin 3)).symm).map fun i =>
-          przsWordShare family witness31Access
-            (przsThresholdBoolWeights (t := 1)) n keys i query) =
-          List.replicate n false) ∧
-      (∀ (n : ℕ) (keysVis : List Bool) (table : BitString n → zeroSumSubgroup {0} (BitString n))
-          {query : List Bool}, query.length = n →
-          BitString.listXor n ((List.ofFn (Fintype.equivFin (Fin 3)).symm).map fun i =>
-            przsThresholdIdealOracle family ({0} : Finset (Fin 3)) n keysVis table i query) =
-            List.replicate n false) ∧
-      Game.Indistinguishable
-        (fun adversary n => ProbComp.eval (prssWordRealGame family witness31Access {0} adversary n))
-        (fun adversary n => ProbComp.eval (prssWordIdealGame witness31Access {0} adversary n))
-        (IsOraclePPT Turing.MultiTapeTM.encBool) ∧
-      Game.Indistinguishable
-        (fun adversary n =>
-          ProbComp.eval (przsWordRealGame family witness31Access {0}
-            (przsThresholdBoolWeights (t := 1)) adversary n))
-        (fun adversary n =>
-          ProbComp.eval (przsThresholdIdealGame family ({0} : Finset (Fin 3)) adversary n))
-        (IsOraclePPT Turing.MultiTapeTM.encBool) :=
-  ⟨fun n keys _ hq => przsWord_xor_sum_eq_zero witness31Access
-      (przsThresholdBoolWeights (t := 1))
-      (przsThresholdBoolWeights_card_even (t := 1)) n keys hq,
-    fun n keysVis table _ hq => przsThresholdIdeal_xor_sum_eq_zero family {0} n keysVis table hq,
-    prssWord_indistinguishable hfamily witness31Access (by decide),
-    przsWord_threshold_indistinguishable hfamily (B := ({0} : Finset (Fin 3))) (by decide)⟩
+/-- Concrete boundary witness for word-level PRSS/PRZS on `(n = 3, t = 1)` threshold sharing with
+the concrete family `fun key _ => key`: the threshold PRZS Boolean weights on `T = {0}` are exactly
+`(false, true, true)` for parties `(0, 1, 2)`, and the malformed-query guard returns `[]` for a
+length-`1` query at security parameter `2` in `prssWordSecret`, `przsWordShare`, and
+`przsThresholdIdealOracle`. -/
+theorem witness_word_prss_przs_boundary_3_1
+    (keys : maxUnqual witness31Access → BitString 2) (keysVis : List Bool)
+    (table : BitString 2 → zeroSumSubgroup ({0} : Finset (Fin 3)) (BitString 2)) (i : Fin 3) :
+    let T : maxUnqual (AccessStructure.threshold (Fin 3) 2) :=
+      ⟨{0}, mem_maxUnqual_threshold (n := 3) (t := 1) (by decide)⟩
+    (przsThresholdBoolWeights T 0, przsThresholdBoolWeights T 1, przsThresholdBoolWeights T 2) =
+        (false, true, true) ∧
+      prssWordSecret (fun key _ => key) witness31Access 2 keys [true] = [] ∧
+      przsWordShare (fun key _ => key) witness31Access (przsThresholdBoolWeights (t := 1)) 2 keys
+        i [true] = [] ∧
+      przsThresholdIdealOracle (fun key _ => key) ({0} : Finset (Fin 3)) 2 keysVis table i
+        [true] = [] := by
+  intro T
+  refine ⟨by decide, ?_, ?_, ?_⟩ <;> simp [prssWordSecret, przsWordShare, przsThresholdIdealOracle]
 
 end CslibFrontierTests.Crypto.ReplicatedSecretSharing

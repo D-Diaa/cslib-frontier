@@ -903,18 +903,18 @@ theorem przsThresholdWeights_sum_eq_zero {t : ℕ}
   rw [Finset.sum_add_distrib]
   simp
 
-/-- Membership helper: any `t`-subset of `Fin n` (`t ≤ n`) lies in `maxUnqual`. -/
-theorem mem_maxUnqual_threshold {n t : ℕ} (ht : t ≤ n) {B : Finset (Fin n)}
-    (hcard : B.card = t) :
+/-- Membership helper: any `t`-subset of `Fin n` lies in `maxUnqual`. -/
+theorem mem_maxUnqual_threshold {n t : ℕ} {B : Finset (Fin n)} (hcard : B.card = t) :
     B ∈ maxUnqual (AccessStructure.threshold (Fin n) (t + 1)) := by
-  rw [maxUnqual_threshold_eq_powersetCard ht, Finset.mem_powersetCard]
+  rw [maxUnqual_threshold_eq_powersetCard (hcard ▸ B.card_le_univ.trans_eq (Fintype.card_fin n)),
+    Finset.mem_powersetCard]
   exact ⟨Finset.subset_univ B, hcard⟩
 
 private noncomputable def przsThresholdWeightsHom {G : Type*} [AddCommGroup G]
     {t : ℕ} {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
     G →+ zeroSumSubgroup B G :=
   let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
-    ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩
+    ⟨B, mem_maxUnqual_threshold hcard⟩
   { toFun := fun r =>
       ⟨fun i => przsThresholdWeights T i • r,
         ⟨fun i hi => by
@@ -928,7 +928,7 @@ private theorem przsThresholdWeightsHom_surjective {G : Type*} [AddCommGroup G]
     {t : ℕ} {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
     Function.Surjective (przsThresholdWeightsHom (G := G) hcard) := by
   let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
-    ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩
+    ⟨B, mem_maxUnqual_threshold hcard⟩
   let p₁ : Fin (t + 2) := przsThresholdP1 T
   let p₂ : Fin (t + 2) := przsThresholdP2 T
   have hp₁B : p₁ ∉ B := przsThresholdP1_not_mem T
@@ -974,7 +974,7 @@ uniformly distributed on the entire subgroup `zeroSumSubgroup B G` of zero-sum c
 theorem przsThreshold_ideal_eq_uniformZeroSum {t : ℕ} [AddCommGroup G] [Fintype G] [DecidableEq G]
     {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
     let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
-      ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩
+      ⟨B, mem_maxUnqual_threshold hcard⟩
     (uniformOfFintype G).map (fun r =>
         (⟨fun i => przsThresholdWeights T i • r,
           ⟨fun i hi => by
@@ -992,7 +992,7 @@ theorem przsThreshold_ideal_tables_eq_uniformZeroSum {D : Type*} [Fintype D] [De
     {t : ℕ} [AddCommGroup G] [Fintype G] [DecidableEq G]
     {B : Finset (Fin (t + 2))} (hcard : B.card = t) :
     let T : maxUnqual (AccessStructure.threshold (Fin (t + 2)) (t + 1)) :=
-      ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩
+      ⟨B, mem_maxUnqual_threshold hcard⟩
     (uniformOfFintype (D → G)).map (fun f d =>
         (⟨fun i => przsThresholdWeights T i • f d,
           ⟨fun i hi => by

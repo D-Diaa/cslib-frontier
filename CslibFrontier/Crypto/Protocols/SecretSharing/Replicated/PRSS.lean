@@ -10,13 +10,13 @@ module
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.MultiKey
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Replicated
-public import CslibFrontier.Foundations.Data.BitString.Basic
 public import CslibFrontier.Foundations.Data.BitString.List.Operations
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Computability.Probabilistic.Sampling
+import CslibFrontier.Foundations.Data.BitString.Basic
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.PMFSwap
@@ -44,13 +44,14 @@ the party set `Party` and access structure `A` are fixed parameters of the game,
 is constant in the security parameter `n`, matching the constant-key-count hypothesis of
 `PseudorandomFunction.multiKey_constantCount`.
 
-For PRZS, the general multi-key hybrid `przsWordHiddenRandomGame` replaces hidden-key PRF
-evaluations with independent uniform random tables under any valid access structure and
-coalition. When `n = t + 2` and `|B| = t` (`przsThresholdBoolWeights`),
-`przsThresholdIdealGame` gives the genuine ideal PRZS game completely independent of `family` on
-the honest zero-sum completion: corrupted keys `keysVis` fix each corrupted party's share, while
-the honest completion is sampled from a single uniform random zero-sum table
-`BitString n → zeroSumSubgroup B (BitString n)` (`przsWord_threshold_indistinguishable`).
+For PRZS with `n = t + 2` and a maximally corrupted coalition `|B| = t`
+(`przsThresholdBoolWeights`), `przsThresholdIdealGame` is the ideal game: each answer is a
+deterministic baseline computed with `family` from the corrupted keys `keysVis` plus the matching
+entry of one uniform random zero-sum table `BitString n → zeroSumSubgroup B (BitString n)` sampled
+independently of `family`. The baselines themselves XOR to zero and the table vanishes on `B`, so
+corrupted shares are fixed by `keysVis` while honest shares are uniform subject to completing them
+to a zero sum (`przsWord_threshold_indistinguishable`). The proof passes through a private hybrid
+that replaces hidden-key PRF evaluations with independent uniform random tables.
 
 ## Main definitions
 
@@ -68,11 +69,11 @@ the honest completion is sampled from a single uniform random zero-sum table
   `Cslib.Crypto.Protocols.SecretSharing.przsThresholdBoolWeights`,
   `Cslib.Crypto.Protocols.SecretSharing.przsWordShare`,
   `Cslib.Crypto.Protocols.SecretSharing.przsWordRealGame`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsWordHiddenRandomGame`,
+  `Cslib.Crypto.Protocols.SecretSharing.przsThresholdIdealOracle`,
   `Cslib.Crypto.Protocols.SecretSharing.przsThresholdIdealGame`,
   `Cslib.Crypto.Protocols.SecretSharing.przsWordToMultiKey`: word-level PRZS shares over
-  even-weight local Boolean masks, real/hybrid/ideal security games, and certified multi-key PRF
-  reduction.
+  even-weight local Boolean masks, real and ideal threshold security games, and certified
+  multi-key PRF reduction.
 
 ## Main results
 
@@ -89,10 +90,9 @@ the honest completion is sampled from a single uniform random zero-sum table
   zero-XOR identities in both real and ideal threshold PRZS worlds.
 * `Cslib.Crypto.Protocols.SecretSharing.isOraclePPT_przsWordToMultiKey`: `przsWordToMultiKey` is
   oracle-PPT.
-* `Cslib.Crypto.Protocols.SecretSharing.przsWord_hiddenRandom_advantage_le`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsWord_threshold_advantage_le_single`,
-  `Cslib.Crypto.Protocols.SecretSharing.przsWord_threshold_indistinguishable`: quantitative,
-  single-hop threshold, and asymptotic `Game.Indistinguishable` PRZS security against ideal uniform
+* `Cslib.Crypto.Protocols.SecretSharing.przsWord_threshold_advantage_le_single`,
+  `Cslib.Crypto.Protocols.SecretSharing.przsWord_threshold_indistinguishable`: single-hop and
+  asymptotic `Game.Indistinguishable` `(t + 2, t)` threshold PRZS security against ideal uniform
   zero-sum completions.
 
 ## References
@@ -860,7 +860,7 @@ private noncomputable def przsWordHiddenRandomOracle
 
 /-- Intermediate hybrid game in which hidden PRF evaluations are replaced by independent uniform
 random tables. -/
-noncomputable def przsWordHiddenRandomGame (family : List Bool → List Bool → List Bool)
+private noncomputable def przsWordHiddenRandomGame (family : List Bool → List Bool → List Bool)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
     (c : maxUnqual A → Party → Bool) (adversary : PRZSWordAdversary Party)
     (n : ℕ) : ProbComp Bool := do
@@ -869,10 +869,11 @@ noncomputable def przsWordHiddenRandomGame (family : List Bool → List Bool →
   (adversary n keysVis).run fun req =>
     pure (przsWordHiddenRandomOracle family A B c n keysVis tables req.1 req.2)
 
-/-- Genuine ideal PRZS oracle for `(t + 2, t)` threshold sharing against a maximally corrupted
-coalition `|B| = t`: corrupted keys `keysVis` determine every corrupted party's visible-key share,
-and the honest parties' zero-sum completion is given directly by an independent uniform random
-zero-sum table `table : BitString n → zeroSumSubgroup B (BitString n)`. -/
+/-- Ideal PRZS oracle for `(t + 2, t)` threshold sharing against a maximally corrupted coalition
+`|B| = t`: party `i`'s answer is a deterministic baseline computed with `family` from the corrupted
+keys `keysVis`, XORed with entry `i` of the zero-sum table `table`, which the ideal game samples
+uniformly and independently of `family`. Since `table` vanishes on `B`, corrupted parties' answers
+are fixed by `keysVis`. -/
 @[expose] noncomputable def przsThresholdIdealOracle
     (family : List Bool → List Bool → List Bool)
     {t : ℕ} (B : Finset (Fin (t + 2))) (n : ℕ) (keysVis : List Bool)
@@ -908,20 +909,11 @@ theorem przsThresholdIdeal_xor_sum_eq_zero
           if przsThresholdBoolWeights (visibleSet A B k) i then
             BitString.ofList n ((prfOracle family n (keyBlock n k.val keysVis) query).take n)
           else 0 := fun i => by
-    rw [ofList_listXor_eq_sum]
-    have haux (l : List (Fin (visibleShares A B).card)) :
-        ((l.filter fun k => przsThresholdBoolWeights (visibleSet A B k) i).map fun k =>
-            BitString.ofList n ((prfOracle family n (keyBlock n k.val keysVis) query).take n)).sum =
-          (l.map fun k =>
-            if przsThresholdBoolWeights (visibleSet A B k) i then
-              BitString.ofList n ((prfOracle family n (keyBlock n k.val keysVis) query).take n)
-            else 0).sum := by
-      induction l with
-      | nil => simp
-      | cons k l ih => cases h : przsThresholdBoolWeights (visibleSet A B k) i <;> simp [h, ih]
-    rw [List.map_map]
-    refine (haux _).trans ?_
-    rw [← List.ofFn_eq_map, ← List.sum_ofFn]
+    have h := listXor_filter_eq_sum n (Equiv.refl (Fin (visibleShares A B).card))
+      (fun k => przsThresholdBoolWeights (visibleSet A B k) i)
+      (fun k => (prfOracle family n (keyBlock n k.val keysVis) query).take n)
+    rw [Equiv.refl_symm, Equiv.coe_refl, List.ofFn_id] at h
+    rw [h, BitString.ofList_ofFn]
   have hshare : ∀ i : Fin (t + 2),
       BitString.ofList n (przsThresholdIdealOracle family B n keysVis table i query) =
         (∑ k : Fin (visibleShares A B).card,
@@ -1080,9 +1072,9 @@ private theorem eval_przsThresholdIdealGame_eq_hiddenRandom
         przsThresholdBoolWeights adversary n) := by
   let A := AccessStructure.threshold (Fin (t + 2)) (t + 1)
   have hBmem : B ∈ hiddenShares A B :=
-    (mem_hiddenShares A B B).mpr ⟨mem_maxUnqual_threshold (by omega) hcard, Finset.Subset.rfl⟩
+    (mem_hiddenShares A B B).mpr ⟨mem_maxUnqual_threshold hcard, Finset.Subset.rfl⟩
   let j0 : Fin (hiddenShares A B).card := (hiddenShares A B).equivFin ⟨B, hBmem⟩
-  have hhidden : hiddenSet A B j0 = ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ :=
+  have hhidden : hiddenSet A B j0 = ⟨B, mem_maxUnqual_threshold hcard⟩ :=
     Subtype.ext (by simp [hiddenSet, j0])
   have hfr : List.finRange (hiddenShares A B).card = [j0] :=
     (show ∀ {m : ℕ}, m = 1 → ∀ x : Fin m, List.finRange m = [x] by
@@ -1091,7 +1083,7 @@ private theorem eval_przsThresholdIdealGame_eq_hiddenRandom
       rfl) (hiddenShares_threshold_card_eq_one hcard) j0
   have hchans (i : Fin (t + 2)) :
       activeHidChannels A B (fun T => przsThresholdBoolWeights T i) =
-        if przsThresholdBoolWeights ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ i then [j0]
+        if przsThresholdBoolWeights ⟨B, mem_maxUnqual_threshold hcard⟩ i then [j0]
         else [] := by
     simp only [activeHidChannels, hfr, List.filter_cons, List.filter_nil, hhidden]
   dsimp only [A] at hchans
@@ -1116,8 +1108,8 @@ private theorem eval_przsThresholdIdealGame_eq_hiddenRandom
   by_cases hq : query.length = n
   · simp only [przsThresholdIdealOracle, przsWordHiddenRandomOracle, hq, ↓reduceIte, hchans i,
       xorVisiblePrf_eq_listXor, activeVisIndices]
-    by_cases hi : przsThresholdBoolWeights ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ i
-    · have hid : przsThresholdWeights ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ i •
+    by_cases hi : przsThresholdBoolWeights ⟨B, mem_maxUnqual_threshold hcard⟩ i
+    · have hid : przsThresholdWeights ⟨B, mem_maxUnqual_threshold hcard⟩ i •
           tables j0 (BitString.ofList n query) = tables j0 (BitString.ofList n query) := by
         simp only [przsThresholdBoolWeights, decide_eq_true_eq] at hi
         rcases hi with rfl | rfl
@@ -1127,7 +1119,7 @@ private theorem eval_przsThresholdIdealGame_eq_hiddenRandom
       rw [hid]
       simp [hi, randomFunctionOracle, hq, listXor_eq_ofFn_sum_list, BitString.ofList_ofFn,
         Function.comp_def]
-    · have hi0 : przsThresholdWeights ⟨B, mem_maxUnqual_threshold (by omega) hcard⟩ i = 0 := by
+    · have hi0 : przsThresholdWeights ⟨B, mem_maxUnqual_threshold hcard⟩ i = 0 := by
         simp only [przsThresholdBoolWeights, Bool.not_eq_true, decide_eq_false_iff_not,
           not_or] at hi
         simp [przsThresholdWeights, hi.1, hi.2]
@@ -1135,10 +1127,10 @@ private theorem eval_przsThresholdIdealGame_eq_hiddenRandom
       simp [hi, listXor_eq_ofFn_sum_list, Function.comp_def]
   · simp [przsThresholdIdealOracle, przsWordHiddenRandomOracle, hq]
 
-/-- **Quantitative hidden-table hybrid bound for PRZS**: distinguishing `przsWordRealGame` from
+/-- Hidden-table hybrid bound for PRZS: distinguishing `przsWordRealGame` from
 `przsWordHiddenRandomGame` against coalition `B` is bounded by the sum of `|(hiddenShares A B)|`
 single-key PRF advantages of `prfMultiReduction family _ j` applied to `przsWordToMultiKey`. -/
-theorem przsWord_hiddenRandom_advantage_le {family : List Bool → List Bool → List Bool}
+private theorem przsWord_hiddenRandom_advantage_le {family : List Bool → List Bool → List Bool}
     (hlength : ∀ key query, query.length = key.length → (family key query).length = key.length)
     (A : AccessStructure Party) [DecidablePred A.authorized] (B : Finset Party)
     (c : maxUnqual A → Party → Bool) (adversary : PRZSWordAdversary Party) (n : ℕ) :
