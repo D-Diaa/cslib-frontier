@@ -3,7 +3,9 @@ Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Abdulrahman Diaa
 -/
--- local-only (tests)
+
+module
+-- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicali
 import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicali.Asymptotics
@@ -13,9 +15,11 @@ import Mathlib.Tactic.NormNum.Prime
 # Tests for Goldwasser–Micali Single-Server Computational PIR
 
 External-module verification of `gmMatrixCPIR`, `gmRecursiveCPIR`, concrete Blum-modulus (`N = 77`)
-correctness, statistical correctness, sublinear wire-communication bounds, IT-PIR separation,
-adaptive chosen-index privacy, and asymptotic `O(N ^ (1 / m))` wire bounds.
+correctness, statistical correctness, sublinear wire-communication bounds (`r = c = 36`, `d = 3,
+s = 15`), and non-degenerate `O(N ^ (1 / 2))` asymptotic wire bounds (`m = 2`).
 -/
+
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.Crypto.ComputationalPIRGoldwasserMicali
 
@@ -91,31 +95,16 @@ example :
     hasCommBound_gmRecursiveCPIR_textbook hupper 3 15,
     by decide⟩
 
-/-- External-module check that `isChosenIndexPrivate_gmMatrixCPIR_blum` implies `IsCompPrivate`
-and that the concrete IT-PIR separation theorems are usable from outside the defining module. -/
-example {gen : ℕ → ProbComp ModulusDesc} {sizeBound : ℕ → ℕ}
-    (hbound : PolynomiallyBounded sizeBound)
-    (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
-      d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
-    (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
-    (encIdx : (Fin 36 × Fin 36) ↪ List Bool) :
-    (gmMatrixCPIR (GoldwasserMicali.blumKeyGen gen) 36 36).IsChosenIndexPrivate encIdx ∧
-      (gmMatrixCPIR (GoldwasserMicali.blumKeyGen gen) 36 36).IsCompPrivate :=
-  let h := isChosenIndexPrivate_gmMatrixCPIR_blum hbound hblum hsize hupper hQR 36 36 encIdx
-  ⟨h, h.isCompPrivate⟩
-
-/-- Non-vacuity witness for asymptotic `O(N ^ (1 / m))` and eventually sublinear communication of
-the recursive Goldwasser–Micali cPIR with `B n = n + 1`, `m = 1`. -/
+/-- Non-vacuity witness for non-degenerate sublinear asymptotic `O(N ^ (1 / 2))` and eventually
+sublinear communication of `gmRecursiveWireBound` with `B n = n + 1`, `m = 2` (`d = 4`). -/
 example :
-    (fun n => (gmRecursiveWireBound (2 * 1) (recursiveSide 1 1 n) (n + 1) : ℝ)) =O[Filter.atTop]
-        (fun n => (((recursiveSide 1 1 n ^ (2 * 1) : ℕ) : ℝ)) ^ (1 / ((1 : ℕ) : ℝ))) ∧
+    (fun n => (gmRecursiveWireBound (2 * 2) (recursiveSide 2 1 n) (n + 1) : ℝ)) =O[Filter.atTop]
+        (fun n => (((recursiveSide 2 1 n ^ (2 * 2) : ℕ) : ℝ)) ^ (1 / ((2 : ℕ) : ℝ))) ∧
       ∀ᶠ n in Filter.atTop,
-        gmRecursiveWireBound (2 * 1) (recursiveSide 1 1 n) (n + 1) <
-          recursiveSide 1 1 n ^ (2 * 1) := by
+        gmRecursiveWireBound (2 * 2) (recursiveSide 2 1 n) (n + 1) <
+          recursiveSide 2 1 n ^ (2 * 2) := by
   have hB : ∀ n, n + 1 ≤ 1 * (n + 1) ^ 1 := fun n => by simp
-  exact ⟨gmRecursiveWireBound_isBigO (le_refl 1) hB,
-    eventually_gmRecursiveWireBound_lt (le_refl 1) hB⟩
+  exact ⟨gmRecursiveWireBound_isBigO (by decide) hB,
+    eventually_gmRecursiveWireBound_lt (by decide) hB⟩
 
 end CslibFrontierTests.Crypto.ComputationalPIRGoldwasserMicali

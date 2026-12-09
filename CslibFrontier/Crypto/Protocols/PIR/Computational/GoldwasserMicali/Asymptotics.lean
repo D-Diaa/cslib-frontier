@@ -12,26 +12,27 @@ public import Mathlib.Analysis.Asymptotics.Defs
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 /-!
-# Asymptotic Communication of the Recursive Goldwasser–Micali cPIR
+# Arithmetic Asymptotics of the Recursive Goldwasser–Micali Wire Bound
 
-Asymptotic analysis of the explicit wire-length bound `gmRecursiveWireBound d s B` of the
-[KushilevitzOstrovsky1997] recursive single-server computational PIR protocol over the
-Goldwasser–Micali cryptosystem, for a polynomially bounded prime bit-length `B n` and a hypercube
-of dimension `d = 2 * m` and side length `recursiveSide m a n = (n + 1) ^ (2 * m * a + 1)`,
-tracked under #12909.
+Arithmetic asymptotic step toward #12909 (after [KushilevitzOstrovsky1997], Section 3.2): analyzes
+the numeric wire-length bound `gmRecursiveWireBound d s B` for a polynomially bounded prime
+bit-length `B n` along hypercube dimension `d = 2 * m` and side length
+`recursiveSide m a n = (n + 1) ^ (2 * m * a + 1)`. Constructing a growing `SingleServerCPIRFamily`
+that achieves simultaneous asymptotic privacy, honest-party efficiency, and `O(N ^ (1 / m))`
+communication is tracked under #12909.
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.PIR.Computational.recursiveSide`: the polynomial side length
-  `(n + 1) ^ (2 * m * a + 1)` of the asymptotic recursive family.
+  `(n + 1) ^ (2 * m * a + 1)` of the asymptotic recursive wire-bound schedule.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.PIR.Computational.gmRecursiveWireBound_isBigO`: for
-  `B n ≤ C * (n + 1) ^ a`, the communication is `O(N ^ (1 / m))` in the database size
+* `Cslib.Crypto.Protocols.PIR.Computational.gmRecursiveWireBound_isBigO`: arithmetic
+  `O(N ^ (1 / m))` bound on `gmRecursiveWireBound` for `B n ≤ C * (n + 1) ^ a` and
   `N = recursiveSide m a n ^ (2 * m)`.
-* `Cslib.Crypto.Protocols.PIR.Computational.eventually_gmRecursiveWireBound_lt`: the
-  communication is eventually strictly less than the database size `N`.
+* `Cslib.Crypto.Protocols.PIR.Computational.eventually_gmRecursiveWireBound_lt`: the numeric wire
+  bound is eventually strictly less than `N = recursiveSide m a n ^ (2 * m)`.
 
 ## References
 
@@ -44,12 +45,9 @@ public section
 
 namespace Cslib.Crypto.Protocols.PIR.Computational
 
-/-- Side length used by the asymptotic recursive family: `(n + 1) ^ (2 * m * a + 1)`. -/
+/-- Side length used by the asymptotic recursive wire-bound schedule:
+`(n + 1) ^ (2 * m * a + 1)`. -/
 @[expose] def recursiveSide (m a n : ℕ) : ℕ := (n + 1) ^ (2 * m * a + 1)
-
-/-- `recursiveSide m a n` is always positive. -/
-theorem one_le_recursiveSide (m a n : ℕ) : 1 ≤ recursiveSide m a n :=
-  Nat.one_le_pow _ _ (Nat.succ_pos n)
 
 private theorem natCast_pow_two_mul_rpow_inv {m : ℕ} (hm : 1 ≤ m) (s : ℕ) :
     (((s ^ (2 * m) : ℕ) : ℝ)) ^ (1 / (m : ℝ)) = ((s ^ 2 : ℕ) : ℝ) := by
@@ -100,9 +98,10 @@ private theorem gmRecursiveWireBound_le_mul_sq {m a C : ℕ} (hm : 1 ≤ m) {B :
           (2 * C) ^ (2 * m) * (y * y) := by gcongr
     _ = _ := by ring
 
-/-- **`O(N ^ (1 / m))` communication of the recursive Goldwasser–Micali cPIR**: with dimension
-`2 * m`, side length `recursiveSide m a n` and prime bit-length `B n ≤ C * (n + 1) ^ a`, the wire
-bound is `O(N ^ (1 / m))` for the database size `N = recursiveSide m a n ^ (2 * m)`. -/
+/-- Arithmetic `O(N ^ (1 / m))` bound on `gmRecursiveWireBound` (step toward
+[KushilevitzOstrovsky1997], Section 3.2, tracked under #12909): with dimension `2 * m`, side length
+`recursiveSide m a n`, and prime bit-length `B n ≤ C * (n + 1) ^ a`, the numeric wire bound is
+`O(N ^ (1 / m))` in `N = recursiveSide m a n ^ (2 * m)`. -/
 theorem gmRecursiveWireBound_isBigO {m a C : ℕ} (hm : 1 ≤ m) {B : ℕ → ℕ}
     (hB : ∀ n, B n ≤ C * (n + 1) ^ a) :
     (fun n => (gmRecursiveWireBound (2 * m) (recursiveSide m a n) (B n) : ℝ)) =O[Filter.atTop]
@@ -114,10 +113,10 @@ theorem gmRecursiveWireBound_isBigO {m a C : ℕ} (hm : 1 ≤ m) {B : ℕ → �
     Real.norm_of_nonneg (Nat.cast_nonneg _), ← Nat.cast_mul]
   exact_mod_cast gmRecursiveWireBound_le_mul_sq hm hB n
 
-/-- **Eventually sublinear communication of the recursive Goldwasser–Micali cPIR**: with
-dimension `2 * m`, side length `recursiveSide m a n` and prime bit-length `B n ≤ C * (n + 1) ^ a`,
-the wire bound is eventually strictly less than the database size `recursiveSide m a n ^ (2 * m)`.
--/
+/-- Eventual strict sublinearity of the numeric wire bound `gmRecursiveWireBound` (step toward
+[KushilevitzOstrovsky1997], Section 3.2, tracked under #12909): with dimension `2 * m`, side length
+`recursiveSide m a n`, and prime bit-length `B n ≤ C * (n + 1) ^ a`, the wire bound is eventually
+strictly less than `recursiveSide m a n ^ (2 * m)`. -/
 theorem eventually_gmRecursiveWireBound_lt {m a C : ℕ} (hm : 1 ≤ m) {B : ℕ → ℕ}
     (hB : ∀ n, B n ≤ C * (n + 1) ^ a) :
     ∀ᶠ n in Filter.atTop,
@@ -125,7 +124,7 @@ theorem eventually_gmRecursiveWireBound_lt {m a C : ℕ} (hm : 1 ≤ m) {B : ℕ
         recursiveSide m a n ^ (2 * m) := by
   refine Filter.eventually_atTop.2
     ⟨(12 * C + 3) + 2 * m * (4 * C + 1) + (2 * C) ^ (2 * m), fun n hn => ?_⟩
-  refine gmRecursiveWireBound_lt_pow (by omega) (one_le_recursiveSide m a n) ?_
+  refine gmRecursiveWireBound_lt_pow (by omega) ?_
   have hx1 : 1 ≤ n + 1 := Nat.succ_pos n
   have hae : a ≤ 2 * m * a := by nlinarith
   have h1 := affine_le_mul_pow (c₁ := 12) (c₀ := 3) hx1 (hB n) hae
