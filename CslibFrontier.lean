@@ -1220,6 +1220,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.Witness
 public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.ShapeBounds
 public import CslibFrontier.DataStructure.PriorityQueue.BinaryHeap.Native.Update
 public import CslibFrontier.Logics.FirstOrder.Ordered.Projection.Tagged
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.Partitioned
 public import CslibFrontier.Foundations.BooleanAnalysis.Monotone
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.LargeBlockPoolMetaProg.BktTick
 public import CslibFrontier.Foundations.Data.Nat.SqrtLog.Factor
