@@ -5771,6 +5771,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.NaturalProof.ConstDept
 public import CslibFrontier.Logics.FirstOrder.Operator.TransitiveClosure
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeListLookup
 public import CslibFrontier.Foundations.Combinatorics.Words.Avoidability
+public import CslibFrontier.Crypto.Computational.Pairing.BDN.Forking
 public import CslibFrontier.Crypto.Computational.Nonuniform.Basic
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.Geometry
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.VariableCyclePartition
