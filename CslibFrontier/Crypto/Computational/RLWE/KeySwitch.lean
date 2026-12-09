@@ -26,11 +26,10 @@ key-switching) over `Negacyclic (ZMod q) d` for arbitrary `[NeZero q]`:
    `Ciphertext.mapAut`): structured RLWE ciphertexts `(mask, body)` over `Negacyclic (ZMod q) d`
    with decryption phase `body - mask * s` and linearity/automorphism identities.
 3. **Key-switching and automorphism key-switching** (`KeySwitchKey`, `keySwitch`,
-   `automorphKeySwitch`, `ksNoise`, `abs_ksNoise_le`, `phase_keySwitch`,
-   `phase_keySwitch_noise_le`, `phase_automorphKeySwitch`, `phase_automorphKeySwitch_noise_le`):
-   exact modular phase identities for arbitrary KSK error polynomials (supporting both standard and
-   `t`-scaled BGV key-switching keys) and the explicit `ℓ_∞` noise bound
-   `‖e_ks‖_∞ ≤ ℓ * d * (2^b - 1) * B_ksk`.
+   `automorphKeySwitch`, `abs_dotProduct_le`, `phase_keySwitch`, `phase_keySwitch_noise_le`,
+   `phase_automorphKeySwitch`, `phase_automorphKeySwitch_noise_le`): exact modular phase identities
+   for arbitrary KSK error polynomials (supporting both standard and `t`-scaled BGV key-switching
+   keys) and the explicit `ℓ_∞` noise bound `‖u ⬝ᵥ e‖_∞ ≤ ℓ * d * (2^b - 1) * B_ksk`.
 
 ## Scope
 
@@ -46,8 +45,8 @@ and circular/KDM assumptions for key-switching keys belong to scheme modules sta
   `Cslib.Crypto.RLWE.Ciphertext.mulConst`, `Cslib.Crypto.RLWE.Ciphertext.mapAut`: RLWE ciphertext
   record, decryption phase, plaintext-polynomial scaling, and Galois automorphism action.
 * `Cslib.Crypto.RLWE.KeySwitchKey`, `Cslib.Crypto.RLWE.keySwitch`,
-  `Cslib.Crypto.RLWE.automorphKeySwitch`, `Cslib.Crypto.RLWE.ksNoise`: base-`2^b` key-switching
-  key, key-switching, automorphism key-switching, and integer key-switching noise polynomial.
+  `Cslib.Crypto.RLWE.automorphKeySwitch`: base-`2^b` key-switching key, key-switching, and
+  automorphism key-switching.
 
 ## Main results
 
@@ -57,7 +56,8 @@ and circular/KDM assumptions for key-switching keys belong to scheme modules sta
   `Cslib.Crypto.RLWE.Ciphertext.phase_neg`, `Cslib.Crypto.RLWE.Ciphertext.phase_smul`,
   `Cslib.Crypto.RLWE.Ciphertext.phase_mulConst`, `Cslib.Crypto.RLWE.Ciphertext.phase_mapAut`:
   linearity, plaintext scaling, and Galois automorphism compatibility of `Ciphertext.phase`.
-* `Cslib.Crypto.RLWE.abs_ksNoise_le`: `ℓ_∞` noise bound `‖∑ j, u j * e j‖_∞ ≤ ℓ * d * B_u * B_ksk`.
+* `Cslib.Crypto.RLWE.abs_dotProduct_le`: `ℓ_∞` bound `‖u ⬝ᵥ e‖_∞ ≤ ℓ * d * B_u * B_e` for integer
+  negacyclic polynomial dot products.
 * `Cslib.Crypto.RLWE.phase_keySwitch`, `Cslib.Crypto.RLWE.phase_keySwitch_noise_le`: modular
   key-switching phase identity (supporting arbitrary KSK error polynomials) and integer-lifted
   noise bound `≤ ℓ * d * (2^b - 1) * B_ksk`.
@@ -83,6 +83,7 @@ public section
 namespace Cslib.Crypto.RLWE
 
 open Cslib
+open scoped Matrix
 
 /-! ### Base-`2^b` Polynomial Gadget Decomposition -/
 
@@ -113,7 +114,7 @@ theorem polyDecomp_recompose {d q : ℕ} [NeZero q] (b ℓ : ℕ) (hq : q ≤ 2 
     (∑ j : Fin ℓ, (2 ^ (j.val * b) : ZMod q) • castPoly (polyDecomp b ℓ a j)) = a := by
   ext i
   simp only [Negacyclic.coeffs_sum, Finset.sum_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
-    coeffs_castPoly, coeffs_polyDecomp, smul_eq_mul, Int.cast_natCast]
+    coeffs_mapPoly, Int.coe_castRingHom, coeffs_polyDecomp, smul_eq_mul, Int.cast_natCast]
   have hlt : (a.coeffs i).val < (2 ^ b) ^ ℓ := by
     rw [← pow_mul, mul_comm b ℓ]
     exact lt_of_lt_of_le (ZMod.val_lt (a.coeffs i)) hq
@@ -241,18 +242,17 @@ structure KeySwitchKey (d q ℓ : ℕ) where
     (k : ℕ) (hk : Odd k) (ksk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
   keySwitch b ℓ ksk (ct.mapAut k hk)
 
-/-- Integer key-switching noise polynomial `∑ j, u j * e j` over `Negacyclic ℤ d`. -/
-@[expose] def ksNoise {d ℓ : ℕ} (u e : Fin ℓ → Negacyclic ℤ d) : Negacyclic ℤ d :=
-  ∑ j : Fin ℓ, u j * e j
-
-/-- `ℓ_∞` noise bound for base-`2^b` key-switching: if `‖u j‖_∞ ≤ B_u` and `‖e j‖_∞ ≤ B_ksk`,
-then `‖∑ j, u j * e j‖_∞ ≤ ℓ * d * B_u * B_ksk`. -/
-theorem abs_ksNoise_le {d ℓ B_u B_ksk : ℕ} {u e : Fin ℓ → Negacyclic ℤ d}
-    (hu : ∀ j i, |(u j).coeffs i| ≤ B_u) (he : ∀ j i, |(e j).coeffs i| ≤ B_ksk) (i : Fin d) :
-    |(ksNoise u e).coeffs i| ≤ ℓ * d * B_u * B_ksk := by
-  have hcoeff : (ksNoise u e).coeffs i =
+/-- `ℓ_∞` bound for the dot product `u ⬝ᵥ e` of integer negacyclic polynomial vectors:
+if `‖u j‖_∞ ≤ B_u` and `‖e j‖_∞ ≤ B_e`, then `‖u ⬝ᵥ e‖_∞ ≤ ℓ * d * B_u * B_e`. -/
+theorem abs_dotProduct_le {d ℓ B_u B_e : ℕ} {u e : Fin ℓ → Negacyclic ℤ d}
+    (hu : ∀ j i, |(u j).coeffs i| ≤ B_u) (he : ∀ j i, |(e j).coeffs i| ≤ B_e) (i : Fin d) :
+    |(u ⬝ᵥ e).coeffs i| ≤ ℓ * d * B_u * B_e := by
+  have hcoeff : (u ⬝ᵥ e).coeffs i =
       innerPoly (fun j => (u j).coeffs) (fun j => (e j).coeffs) i := by
-    simp [ksNoise, innerPoly]
+    have h := congrArg (fun p => p.coeffs i)
+      (Negacyclic.ofCoeffs_innerPoly (fun j => (u j).coeffs) (fun j => (e j).coeffs))
+    simpa only [Negacyclic.coeffs_ofCoeffs, Function.comp_def, Negacyclic.ofCoeffs_coeffs]
+      using h.symm
   rw [hcoeff]
   exact abs_innerPoly_le hu he i
 
@@ -304,12 +304,12 @@ theorem phase_keySwitch_noise_le {d q : ℕ} [NeZero q] (b ℓ B_ksk : ℕ)
     (hksk : ∀ j : Fin ℓ,
       (ksk.entries j).phase s = (2 ^ (j.val * b) : ZMod q) • s_in + castPoly (e_int j))
     (he : ∀ j i, |(e_int j).coeffs i| ≤ B_ksk) (ct : Ciphertext d q) :
-    let e_ks := ksNoise (polyDecomp b ℓ ct.mask) e_int
+    let e_ks := polyDecomp b ℓ ct.mask ⬝ᵥ e_int
     (keySwitch b ℓ ksk ct).phase s = ct.phase s_in - castPoly e_ks ∧
       ∀ i : Fin d, |e_ks.coeffs i| ≤ ℓ * d * (2 ^ b - 1 : ℕ) * B_ksk := by
-  refine ⟨?_, fun i => abs_ksNoise_le (abs_polyDecomp_le b ℓ ct.mask) he i⟩
+  refine ⟨?_, fun i => abs_dotProduct_le (abs_polyDecomp_le b ℓ ct.mask) he i⟩
   rw [phase_keySwitch b ℓ hq s s_in ksk (fun j => castPoly (e_int j)) hksk ct]
-  simp only [ksNoise, map_sum, map_mul]
+  simp only [dotProduct, map_sum, map_mul]
 
 /-- Modular phase identity for `automorphKeySwitch` with arbitrary KSK errors `e j`. -/
 theorem phase_automorphKeySwitch {d q : ℕ} [NeZero q] (b ℓ : ℕ)
@@ -338,12 +338,13 @@ theorem phase_automorphKeySwitch_noise_le {d q : ℕ} [NeZero q] (b ℓ B_ksk : 
       (ksk.entries j).phase s =
         (2 ^ (j.val * b) : ZMod q) • galoisAutomorph k hk s + castPoly (e_int j))
     (he : ∀ j i, |(e_int j).coeffs i| ≤ B_ksk) (ct : Ciphertext d q) :
-    let e_ks := ksNoise (polyDecomp b ℓ (galoisAutomorph k hk ct.mask)) e_int
+    let e_ks := polyDecomp b ℓ (galoisAutomorph k hk ct.mask) ⬝ᵥ e_int
     (automorphKeySwitch b ℓ k hk ksk ct).phase s =
       galoisAutomorph k hk (ct.phase s) - castPoly e_ks ∧
       ∀ i : Fin d, |e_ks.coeffs i| ≤ ℓ * d * (2 ^ b - 1 : ℕ) * B_ksk := by
-  refine ⟨?_, fun i => abs_ksNoise_le (abs_polyDecomp_le b ℓ (galoisAutomorph k hk ct.mask)) he i⟩
+  refine ⟨?_,
+    fun i => abs_dotProduct_le (abs_polyDecomp_le b ℓ (galoisAutomorph k hk ct.mask)) he i⟩
   rw [phase_automorphKeySwitch b ℓ hq k hk s ksk (fun j => castPoly (e_int j)) hksk ct]
-  simp only [ksNoise, map_sum, map_mul]
+  simp only [dotProduct, map_sum, map_mul]
 
 end Cslib.Crypto.RLWE

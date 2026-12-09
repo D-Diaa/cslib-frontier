@@ -22,13 +22,13 @@ RLWE-based homomorphic encryption (BGV, BFV, CKKS) and ring-packing single-serve
 
 1. **Coefficient ring maps and negacyclic monomials** (`mapPoly`, `castPoly`, `negacyclicMonomial`,
    `negacyclicX`): computable polynomial-ring homomorphisms induced by coefficient maps and
-   negacyclic powers `X^e mod (X^d + 1)` over any commutative ring `R`, together with the `ℓ_∞`
-   isometry of monomial multiplication (`abs_negacyclicMonomial_mul_le`).
+   negacyclic powers `X^e mod (X^d + 1)` over any commutative ring `R`, together with `ℓ_∞` bound
+   preservation under monomial multiplication (`abs_negacyclicMonomial_mul_le`).
 2. **Galois automorphisms** (`galoisAutomorph`): for any odd `k : ℕ`, the computable ring
    endomorphism `τ_k : Negacyclic R d →+* Negacyclic R d` sending `X ↦ X^k`, matching
    `AdjoinRoot.lift` along `Cslib.Crypto.negacyclicEquiv` (`negacyclicEquiv_galoisAutomorph`),
    satisfying composition (`galoisAutomorph_comp`) and—whenever `Nat.Coprime k d`—the exact
-   signed-permutation coefficient formula (`coeffs_galoisAutomorph`) and `ℓ_∞` isometry
+   signed-permutation coefficient formula (`coeffs_galoisAutomorph`) and `ℓ_∞` bound preservation
    (`abs_galoisAutomorph_le`).
 3. **Power-of-two unit group and Galois trace**: for `d = 2 ^ m` (`1 ≤ m`), the explicit
    decomposition `Fin (d / 2) × Fin 2 ≃ (ZMod (2 * d))ˣ` via `⟨5⟩ × ⟨-1⟩`
@@ -57,13 +57,13 @@ this API.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.abs_negacyclicMonomial_mul_le`: multiplication by `X^e` is an `ℓ_∞` isometry.
+* `Cslib.Crypto.RLWE.abs_negacyclicMonomial_mul_le`: multiplication by `X^e` preserves `ℓ_∞`
+  coefficient bounds (`≤ B`).
 * `Cslib.Crypto.RLWE.galoisAutomorph_comp`, `Cslib.Crypto.RLWE.negacyclicEquiv_galoisAutomorph`:
   composition of `τ_k` and agreement with `AdjoinRoot.lift` along `Cslib.Crypto.negacyclicEquiv`.
-* `Cslib.Crypto.RLWE.coeffs_galoisAutomorph`, `Cslib.Crypto.RLWE.coeffs_zero_galoisAutomorph`,
-  `Cslib.Crypto.RLWE.castPoly_galoisAutomorph`, `Cslib.Crypto.RLWE.abs_galoisAutomorph_le`:
-  signed-permutation coefficient action, constant-term preservation, modular reduction
-  commutation, and `ℓ_∞` isometry when `Nat.Coprime k d`.
+* `Cslib.Crypto.RLWE.coeffs_galoisAutomorph`, `Cslib.Crypto.RLWE.mapPoly_galoisAutomorph`,
+  `Cslib.Crypto.RLWE.abs_galoisAutomorph_le`: signed-permutation coefficient action, coefficient
+  ring-map commutation, and `ℓ_∞` bound preservation (`≤ B`) when `Nat.Coprime k d`.
 * `Cslib.Crypto.RLWE.zmod_twoMulPow_units_gen`: unique `5^e * (-1)^s` decomposition modulo `2 * d`
   for `d = 2 ^ m`, `1 ≤ m`.
 * `Cslib.Crypto.RLWE.halfTrace_cancel`, `Cslib.Crypto.RLWE.halfTrace_cancel_of_support`:
@@ -118,11 +118,8 @@ open Cslib
     (mapPoly f p).coeffs i = f (p.coeffs i) := rfl
 
 /-- Coefficientwise reduction of an integer negacyclic polynomial modulo `q`. -/
-@[expose] def castPoly {d q : ℕ} : Negacyclic ℤ d →+* Negacyclic (ZMod q) d :=
+abbrev castPoly {d q : ℕ} : Negacyclic ℤ d →+* Negacyclic (ZMod q) d :=
   mapPoly (Int.castRingHom (ZMod q))
-
-@[simp] theorem coeffs_castPoly {d q : ℕ} (p : Negacyclic ℤ d) (i : Fin d) :
-    (castPoly (q := q) p).coeffs i = (p.coeffs i : ZMod q) := rfl
 
 theorem mapPoly_smul {R S : Type*} [CommRing R] [CommRing S] {d : ℕ}
     (f : R →+* S) (r : R) (p : Negacyclic R d) :
@@ -152,74 +149,56 @@ theorem mapPoly_smul {R S : Type*} [CommRing R] [CommRing S] {d : ℕ}
     Negacyclic.coeffs_one]
   by_cases hi : i.val = 0 <;> simp [hi, eq_comm]
 
-private theorem add_mod_eq_ite {d : ℕ} (hpos : 0 < d) (e₁ e₂ : ℕ) :
-    (e₁ + e₂) % d = if e₁ % d + e₂ % d < d then e₁ % d + e₂ % d else e₁ % d + e₂ % d - d := by
-  have hm1 := Nat.mod_lt e₁ hpos
-  have hm2 := Nat.mod_lt e₂ hpos
-  rw [Nat.add_mod]
-  split_ifs with hlt
-  · exact Nat.mod_eq_of_lt hlt
-  · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-
-private theorem add_div_eq_ite {d : ℕ} (hpos : 0 < d) (e₁ e₂ : ℕ) :
-    (e₁ + e₂) / d = if e₁ % d + e₂ % d < d then e₁ / d + e₂ / d else e₁ / d + e₂ / d + 1 := by
-  have hm1 := Nat.mod_lt e₁ hpos
-  have hm2 := Nat.mod_lt e₂ hpos
-  have h1d := Nat.div_add_mod e₁ d
-  have h2d := Nat.div_add_mod e₂ d
-  split_ifs with hlt
-  · have hsum : e₁ + e₂ = d * (e₁ / d + e₂ / d) + (e₁ % d + e₂ % d) := by linarith
-    rw [hsum, Nat.mul_add_div hpos, Nat.div_eq_of_lt hlt, add_zero]
-  · have hmul : d * (e₁ / d + e₂ / d + 1) = d * (e₁ / d) + d * (e₂ / d) + d := by ring
-    have hsum : e₁ + e₂ = d * (e₁ / d + e₂ / d + 1) + (e₁ % d + e₂ % d - d) := by omega
-    have hlt' : e₁ % d + e₂ % d - d < d := by omega
-    rw [hsum, Nat.mul_add_div hpos, Nat.div_eq_of_lt hlt', add_zero]
-
-theorem negacyclicMonomial_add {R : Type*} [CommRing R] {d : ℕ} (e₁ e₂ : ℕ) :
-    negacyclicMonomial (R := R) (d := d) (e₁ + e₂) =
-      negacyclicMonomial e₁ * negacyclicMonomial e₂ := by
+private theorem negacyclicMonomial_succ {R : Type*} [CommRing R] {d : ℕ} (e : ℕ) :
+    negacyclicMonomial (R := R) (d := d) (e + 1) = negacyclicMonomial e * negacyclicX := by
   ext i
   have hpos : 0 < d := lt_of_le_of_lt (Nat.zero_le _) i.isLt
-  simp only [Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct]
-  let j₀ : Fin d := ⟨e₂ % d, Nat.mod_lt e₂ hpos⟩
-  rw [Finset.sum_eq_single j₀]
-  · have hmod := add_mod_eq_ite hpos e₁ e₂
-    have hdiv := add_div_eq_ite hpos e₁ e₂
-    have hm1 := Nat.mod_lt e₁ hpos
-    have hm2 := Nat.mod_lt e₂ hpos
-    simp only [coeffs_negacyclicMonomial, j₀, ↓reduceIte, rotMatrix, Matrix.of_apply]
-    by_cases hji : e₂ % d ≤ i.val
-    · rw [dite_eq_left hji]
-      by_cases h1 : e₁ % d = i.val - e₂ % d
-      · have hlt : e₁ % d + e₂ % d < d := by omega
-        rw [ite_eq_left (show (e₁ + e₂) % d = i.val by rw [hmod, ite_eq_left hlt]; omega),
-          ite_eq_left h1, hdiv, ite_eq_left hlt, pow_add]
-      · have hne : (e₁ + e₂) % d ≠ i.val := by
-          rw [hmod]
-          split_ifs <;> omega
-        rw [ite_eq_right hne, ite_eq_right h1, zero_mul]
-    · rw [dite_eq_right hji]
-      by_cases h1 : e₁ % d = d + i.val - e₂ % d
-      · have hge : ¬ e₁ % d + e₂ % d < d := by omega
-        rw [ite_eq_left (show (e₁ + e₂) % d = i.val by rw [hmod, ite_eq_right hge]; omega),
-          ite_eq_left h1, hdiv, ite_eq_right hge, pow_succ, pow_add]
-        ring
-      · have hne : (e₁ + e₂) % d ≠ i.val := by
-          rw [hmod]
-          split_ifs <;> omega
-        rw [ite_eq_right hne, ite_eq_right h1, neg_zero, zero_mul]
-  · intro j _ hj
-    have hne : e₂ % d ≠ j.val := fun h => hj (Fin.ext h.symm)
-    simp [coeffs_negacyclicMonomial, hne]
-  · intro hj
-    exact absurd (Finset.mem_univ j₀) hj
+  simp only [Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct, negacyclicX]
+  by_cases hd1 : d = 1
+  · subst hd1
+    fin_cases i
+    simp [coeffs_negacyclicMonomial, rotMatrix, pow_succ, Nat.mod_one]
+  · have h1lt : 1 < d := by omega
+    let j₀ : Fin d := ⟨1, h1lt⟩
+    rw [Finset.sum_eq_single j₀]
+    · have hm : e % d < d := Nat.mod_lt e hpos
+      have hdiv : (e + 1) / d = e / d + if d ≤ e % d + 1 then 1 else 0 := by
+        simpa [Nat.div_eq_of_lt h1lt, Nat.mod_eq_of_lt h1lt] using
+          Nat.add_div (a := e) (b := 1) hpos
+      simp only [coeffs_negacyclicMonomial, j₀, Nat.mod_eq_of_lt h1lt, Nat.div_eq_of_lt h1lt,
+        pow_zero, ↓reduceIte, mul_one, rotMatrix, Matrix.of_apply]
+      by_cases hwrap : e % d + 1 = d
+      · have hmod : (e + 1) % d = 0 := by
+          rw [Nat.add_mod, Nat.mod_eq_of_lt h1lt, hwrap, Nat.mod_self]
+        rw [hmod, hdiv, ite_eq_left (show d ≤ e % d + 1 by omega)]
+        by_cases h1i : 1 ≤ i.val
+        · rw [dite_eq_left h1i, ite_eq_right (by omega), ite_eq_right (by omega)]
+        · rw [dite_eq_right h1i, ite_eq_left (by omega), ite_eq_left (by omega), pow_succ]
+          ring
+      · have hmod : (e + 1) % d = e % d + 1 := by
+          rw [Nat.add_mod, Nat.mod_eq_of_lt h1lt, Nat.mod_eq_of_lt (by omega)]
+        rw [hmod, hdiv, ite_eq_right (show ¬ d ≤ e % d + 1 by omega), add_zero]
+        by_cases h1i : 1 ≤ i.val
+        · simp only [dite_eq_left h1i, show (e % d + 1 = i.val) ↔ (e % d = i.val - 1) by omega]
+        · rw [dite_eq_right h1i, ite_eq_right (by omega), ite_eq_right (by omega), neg_zero]
+    · intro j _ hj
+      have hne : 1 % d ≠ j.val := by
+        rw [Nat.mod_eq_of_lt h1lt]
+        exact fun h => hj (Fin.ext h.symm)
+      simp [coeffs_negacyclicMonomial, hne]
+    · intro hj
+      exact absurd (Finset.mem_univ j₀) hj
 
 theorem negacyclicMonomial_eq_pow {R : Type*} [CommRing R] {d : ℕ} (e : ℕ) :
     negacyclicMonomial (R := R) (d := d) e = negacyclicX ^ e := by
   induction e with
   | zero => simp [negacyclicMonomial_zero]
-  | succ e ih =>
-    rw [pow_succ, ← ih, negacyclicX, ← negacyclicMonomial_add]
+  | succ e ih => rw [negacyclicMonomial_succ, ih, pow_succ]
+
+theorem negacyclicMonomial_add {R : Type*} [CommRing R] {d : ℕ} (e₁ e₂ : ℕ) :
+    negacyclicMonomial (R := R) (d := d) (e₁ + e₂) =
+      negacyclicMonomial e₁ * negacyclicMonomial e₂ := by
+  rw [negacyclicMonomial_eq_pow, negacyclicMonomial_eq_pow, negacyclicMonomial_eq_pow, pow_add]
 
 theorem negacyclicX_pow_d {R : Type*} [CommRing R] {d : ℕ} :
     negacyclicX (R := R) (d := d) ^ d = -1 := by
@@ -268,7 +247,7 @@ theorem eq_sum_coeffs_smul_negacyclicMonomial {R : Type*} [CommRing R] {d : ℕ}
   · intro hi
     exact absurd (Finset.mem_univ i) hi
 
-/-- Multiplication by any negacyclic monomial `X^e` is an `ℓ_∞` isometry over `ℤ`. -/
+/-- Multiplication by any negacyclic monomial `X^e` preserves `ℓ_∞` coefficient bounds over `ℤ`. -/
 theorem abs_negacyclicMonomial_mul_le {d : ℕ} (e : ℕ)
     {p : Negacyclic ℤ d} {B : ℤ} (hp : ∀ j, |p.coeffs j| ≤ B) (i : Fin d) :
     |(negacyclicMonomial e * p).coeffs i| ≤ B := by
@@ -336,7 +315,7 @@ private theorem galoisAutomorphAddMonoidHom_monomial {R : Type*} [CommRing R] {d
 
 /-- For any odd `k : ℕ`, the Galois ring endomorphism `τ_k : Negacyclic R d →+* Negacyclic R d`
 induced by `X ↦ X^k` on `R[X] / (X^d + 1)`. When `Nat.Coprime k d` (in particular whenever
-`d = 2^m`), `τ_k` is a ring automorphism and an `ℓ_∞` isometry on `ℤ`. -/
+`d = 2^m`), `τ_k` is a ring automorphism and preserves `ℓ_∞` coefficient bounds on `ℤ`. -/
 @[expose] def galoisAutomorph {R : Type*} [CommRing R] {d : ℕ}
     (k : ℕ) (hk : Odd k) : Negacyclic R d →+* Negacyclic R d where
   toFun p := Negacyclic.ofCoeffs fun i =>
@@ -433,10 +412,6 @@ theorem mapPoly_galoisAutomorph {R S : Type*} [CommRing R] [CommRing S] {d : ℕ
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [mapPoly_smul, mapPoly_negacyclicMonomial, coeffs_mapPoly]
 
-theorem castPoly_galoisAutomorph {d q : ℕ} (k : ℕ) (hk : Odd k) (p : Negacyclic ℤ d) :
-    castPoly (q := q) (galoisAutomorph k hk p) = galoisAutomorph k hk (castPoly (q := q) p) :=
-  mapPoly_galoisAutomorph (Int.castRingHom (ZMod q)) k hk p
-
 /-- Under `Cslib.Crypto.negacyclicEquiv`, `negacyclicMonomial e` is `root(X^d + 1)^e`. -/
 theorem negacyclicEquiv_negacyclicMonomial {R : Type*} [CommRing R] [Nontrivial R] {d : ℕ}
     (hd : d ≠ 0) (e : ℕ) :
@@ -530,14 +505,8 @@ theorem exists_coeffs_galoisAutomorph {R : Type*} [CommRing R] {d : ℕ}
   rw [← hj]
   exact coeffs_galoisAutomorph hk hcop p j
 
-/-- `galoisAutomorph` fixes the constant coefficient whenever `Nat.Coprime k d`. -/
-theorem coeffs_zero_galoisAutomorph {R : Type*} [CommRing R] {d : ℕ} (hd : 0 < d)
-    {k : ℕ} (hk : Odd k) (hcop : Nat.Coprime k d) (p : Negacyclic R d) :
-    (galoisAutomorph k hk p).coeffs ⟨0, hd⟩ = p.coeffs ⟨0, hd⟩ := by
-  simpa using coeffs_galoisAutomorph hk hcop p ⟨0, hd⟩
-
-/-- `ℓ_∞` isometry of Galois automorphisms: over `ℤ`, when `Nat.Coprime k d`, every coefficient
-of `τ_k p` has absolute value bounded by the `ℓ_∞` bound of `p`. -/
+/-- `ℓ_∞` bound preservation of Galois automorphisms: over `ℤ`, when `Nat.Coprime k d`, every
+coefficient of `τ_k p` has absolute value bounded by the `ℓ_∞` bound of `p`. -/
 theorem abs_galoisAutomorph_le {d : ℕ} {k : ℕ} (hk : Odd k)
     (hcop : Nat.Coprime k d) {p : Negacyclic ℤ d} {B : ℤ}
     (hp : ∀ j, |p.coeffs j| ≤ B) (i : Fin d) :
@@ -555,76 +524,33 @@ private theorem two_pow_div_two_eq {m : ℕ} (hm : 1 ≤ m) : 2 ^ m / 2 = 2 ^ (m
   obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
   rw [pow_succ', Nat.mul_div_right _ (by decide), Nat.add_sub_cancel]
 
-private theorem unitFive_pow_mul_neg_one_inj {m : ℕ} (hm : 1 ≤ m) :
-    Function.Injective (fun p : Fin (2 ^ m / 2) × Fin 2 =>
-      (ZMod.unitFive (n := m + 1)) ^ p.1.val * (-1 : (ZMod (2 ^ (m + 1)))ˣ) ^ p.2.val) := by
-  intro ⟨e₁, s₁⟩ ⟨e₂, s₂⟩ h
-  dsimp only at h
-  have hord5 : orderOf (ZMod.unitFive (n := m + 1)) = 2 ^ m / 2 := by
-    rw [ZMod.orderOf_unitFive, two_pow_div_two_eq hm, show m + 1 - 2 = m - 1 by omega]
-  have h2pow : 4 ≤ 2 ^ (m + 1) := by
-    calc 4 = 2 ^ 2 := by norm_num
-      _ ≤ 2 ^ (m + 1) := Nat.pow_le_pow_right (by decide) (by omega)
-  have : Nontrivial (ZMod (2 ^ (m + 1))) := ZMod.nontrivial_iff.mpr (by omega)
-  have hordNeg : orderOf (-1 : (ZMod (2 ^ (m + 1)))ˣ) = 2 := by
-    rw [Units.orderOf_neg_one, ZMod.ringChar_zmod_n, ite_eq_right (by omega)]
-  have heq : (ZMod.unitFive (n := m + 1)) ^ ((e₁.val : ℤ) - (e₂.val : ℤ)) =
-      (-1 : (ZMod (2 ^ (m + 1)))ˣ) ^ ((s₂.val : ℤ) - (s₁.val : ℤ)) := by
-    rw [zpow_sub, zpow_sub, zpow_natCast, zpow_natCast, zpow_natCast, zpow_natCast]
-    calc ZMod.unitFive ^ e₁.val * (ZMod.unitFive ^ e₂.val)⁻¹
-        = (ZMod.unitFive ^ e₁.val * (-1) ^ s₁.val) *
-            ((-1) ^ s₁.val)⁻¹ * (ZMod.unitFive ^ e₂.val)⁻¹ := by rw [mul_inv_cancel_right]
-      _ = (ZMod.unitFive ^ e₂.val * (-1) ^ s₂.val) *
-            ((-1) ^ s₁.val)⁻¹ * (ZMod.unitFive ^ e₂.val)⁻¹ := by rw [h]
-      _ = (-1) ^ s₂.val * ((-1) ^ s₁.val)⁻¹ := by
-          rw [mul_right_comm (ZMod.unitFive ^ e₂.val * (-1) ^ s₂.val),
-            mul_comm (ZMod.unitFive ^ e₂.val), mul_inv_cancel_right]
-  have hone5 : ZMod.unitFive ^ ((e₁.val : ℤ) - (e₂.val : ℤ)) = 1 :=
-    Subgroup.disjoint_def.mp (ZMod.disjoint_zpowers_unitFive_neg_one (m + 1))
-      ⟨_, rfl⟩ ⟨_, heq.symm⟩
-  have hdvd5 : ((2 ^ m / 2 : ℕ) : ℤ) ∣ (e₁.val : ℤ) - (e₂.val : ℤ) := by
-    simpa only [hord5] using orderOf_dvd_iff_zpow_eq_one.mpr hone5
-  have hdvdNeg : (2 : ℤ) ∣ (s₂.val : ℤ) - (s₁.val : ℤ) := by
-    simpa only [hordNeg, Nat.cast_ofNat] using
-      orderOf_dvd_iff_zpow_eq_one.mpr (heq.symm.trans hone5)
-  have he : e₁ = e₂ := by
-    obtain ⟨c, hc⟩ := hdvd5
-    have hlt1 : (e₁.val : ℤ) < (2 ^ m / 2 : ℕ) := Int.ofNat_lt.mpr e₁.isLt
-    have hlt2 : (e₂.val : ℤ) < (2 ^ m / 2 : ℕ) := Int.ofNat_lt.mpr e₂.isLt
-    have hzero : c = 0 := by nlinarith
-    rw [hzero, mul_zero] at hc
-    exact Fin.ext (by omega)
-  have hs : s₁ = s₂ := by
-    obtain ⟨c, hc⟩ := hdvdNeg
-    have hlt1 : (s₁.val : ℤ) < 2 := Int.ofNat_lt.mpr s₁.isLt
-    have hlt2 : (s₂.val : ℤ) < 2 := Int.ofNat_lt.mpr s₂.isLt
-    have hzero : c = 0 := by omega
-    rw [hzero, mul_zero] at hc
-    exact Fin.ext (by omega)
-  exact Prod.ext he hs
+private theorem orderOf_unitFive_eq_half {m : ℕ} (hm : 1 ≤ m) :
+    2 ^ m / 2 = orderOf (ZMod.unitFive (n := m + 1)) := by
+  rw [ZMod.orderOf_unitFive, two_pow_div_two_eq hm, show m + 1 - 2 = m - 1 by omega]
 
-private theorem unitFive_pow_mul_neg_one_bij {m : ℕ} (hm : 1 ≤ m) :
-    Function.Bijective (fun p : Fin (2 ^ m / 2) × Fin 2 =>
-      (ZMod.unitFive (n := m + 1)) ^ p.1.val * (-1 : (ZMod (2 ^ (m + 1)))ˣ) ^ p.2.val) := by
-  refine (Fintype.bijective_iff_injective_and_card _).mpr
-    ⟨unitFive_pow_mul_neg_one_inj hm, ?_⟩
-  rw [Fintype.card_prod, Fintype.card_fin, Fintype.card_fin, ZMod.card_units_eq_totient,
-    Nat.totient_prime_pow_succ Nat.prime_two, two_pow_div_two_eq hm]
-  obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
-  simp [pow_succ]
+private theorem orderOf_neg_one_two_pow {m : ℕ} (hm : 1 ≤ m) :
+    2 = orderOf (-1 : (ZMod (2 ^ (m + 1)))ˣ) := by
+  have h4 : 4 ≤ 2 ^ (m + 1) :=
+    le_trans (by decide : 4 ≤ 2 ^ 2) (Nat.pow_le_pow_right (by decide) (by omega))
+  have : Nontrivial (ZMod (2 ^ (m + 1))) := ZMod.nontrivial_iff.mpr (by omega)
+  rw [Units.orderOf_neg_one, ZMod.ringChar_zmod_n, ite_eq_right (by omega)]
 
 /-- Explicit bijection `Fin (2^m / 2) × Fin 2 ≃ (ZMod (2 * 2^m))ˣ` sending `(e, s)` to
 `5^e * (-1)^s` for `1 ≤ m`. -/
 noncomputable def zmodTwoMulPowUnitsEquiv {m : ℕ} (hm : 1 ≤ m) :
     Fin (2 ^ m / 2) × Fin 2 ≃ (ZMod (2 * 2 ^ m))ˣ :=
-  (Equiv.ofBijective _ (unitFive_pow_mul_neg_one_bij hm)).trans
-    (Units.mapEquiv (ZMod.ringEquivCongr (two_mul_two_pow_eq m).symm).toMulEquiv).toEquiv
+  (Equiv.prodCongr
+      ((finCongr (orderOf_unitFive_eq_half hm)).trans (finEquivZPowers (isOfFinOrder_of_finite _)))
+      ((finCongr (orderOf_neg_one_two_pow hm)).trans
+        (finEquivZPowers (isOfFinOrder_of_finite _)))).trans <|
+    (Equiv.ofBijective _ (ZMod.isComplement'_zpowers_unitFive_neg_one (m + 1))).trans
+      (Units.mapEquiv (ZMod.ringEquivCongr (two_mul_two_pow_eq m).symm).toMulEquiv).toEquiv
 
 theorem coe_zmodTwoMulPowUnitsEquiv {m : ℕ} (hm : 1 ≤ m)
     (p : Fin (2 ^ m / 2) × Fin 2) :
     ((zmodTwoMulPowUnitsEquiv hm p : (ZMod (2 * 2 ^ m))ˣ) : ZMod (2 * 2 ^ m)) =
       (5 : ZMod (2 * 2 ^ m)) ^ p.1.val * (-1 : ZMod (2 * 2 ^ m)) ^ p.2.val := by
-  simp [zmodTwoMulPowUnitsEquiv, map_ofNat]
+  simp [zmodTwoMulPowUnitsEquiv, finEquivZPowers_apply, map_ofNat]
 
 /-- Generators of `(ZMod (2 * d))ˣ` for `d = 2^m` (`1 ≤ m`): every odd `k` decomposes uniquely
 modulo `2 * d` as `5^e * (-1)^s` with `e : Fin (d / 2)` and `s : Fin 2`. -/
@@ -712,58 +638,21 @@ theorem halfTrace_cancel_of_support {R : Type*} [CommRing R] {m r : ℕ} (hr : r
       rwa [hjmod] at h2
     rw [hjcoeff, hsupp j hjnot, mul_zero]
 
-private theorem exists_two_pow_dvd_not_succ {m n : ℕ} (hn0 : n ≠ 0) (hnm : n < 2 ^ m) :
-    ∃ r < m, 2 ^ r ∣ n ∧ ¬ 2 ^ (r + 1) ∣ n := by
-  induction m generalizing n with
-  | zero => omega
-  | succ m ih =>
-    by_cases h2 : 2 ∣ n
-    · obtain ⟨k, rfl⟩ := h2
-      have hk0 : k ≠ 0 := by omega
-      have hkm : k < 2 ^ m := by rw [pow_succ'] at hnm; omega
-      obtain ⟨r, hrm, hdvd, hndvd⟩ := ih hk0 hkm
-      refine ⟨r + 1, by omega, ?_, ?_⟩
-      · rw [pow_succ']
-        exact mul_dvd_mul_left 2 hdvd
-      · intro h
-        rw [pow_succ'] at h
-        exact hndvd ((mul_dvd_mul_iff_left (by decide : (2 : ℕ) ≠ 0)).mp h)
-    · refine ⟨0, Nat.succ_pos m, by simp, by simpa using h2⟩
-
-private theorem fin_add_double_mod {d : ℕ} (j δ : Fin d) :
-    2 * (j + δ).val + 1 ≡ 2 * j.val + 1 + 2 * δ.val [MOD 2 * d] := by
-  by_cases hlt : j.val + δ.val < d
-  · have hv : (j + δ).val = j.val + δ.val := by
-      simp only [Fin.val_add_eq_ite, ite_eq_right (not_le.mpr hlt)]
-    rw [hv, show 2 * (j.val + δ.val) + 1 = 2 * j.val + 1 + 2 * δ.val by ring]
-  · have hv : (j + δ).val = j.val + δ.val - d := by
-      simp only [Fin.val_add_eq_ite, ite_eq_left (not_lt.mp hlt)]
-    rw [hv]
-    have hsub : 2 * (j.val + δ.val - d) + 1 + 2 * d = 2 * j.val + 1 + 2 * δ.val := by omega
-    change (2 * (j.val + δ.val - d) + 1) % (2 * d) = _
-    rw [← hsub, Nat.add_mod_right]
-
 private theorem sum_negacyclicMonomial_odd_int {m : ℕ} {i : Fin (2 ^ m)} (hi : i.val ≠ 0) :
     (∑ j : Fin (2 ^ m),
       negacyclicMonomial (R := ℤ) (d := 2 ^ m) (i.val * (2 * j.val + 1))) = 0 := by
-  obtain ⟨r, hrm, ⟨t, ht⟩, hndvd⟩ := exists_two_pow_dvd_not_succ hi i.isLt
-  have htodd : Odd t := Nat.not_even_iff_odd.mp fun hev => hndvd <| by
-    obtain ⟨u, rfl⟩ := even_iff_two_dvd.mp hev
-    rw [ht, pow_succ]
-    exact ⟨u, by ring⟩
+  obtain ⟨r, t, ⟨u, rfl⟩, ht⟩ := Nat.exists_eq_two_pow_mul_odd hi
+  have hrm : r < m := (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp <|
+    lt_of_le_of_lt (Nat.le_mul_of_pos_right _ (Nat.succ_pos _)) (ht ▸ i.isLt)
   let d := 2 ^ m
   have : NeZero d := ⟨(Nat.two_pow_pos m).ne'⟩
   let δ : Fin d := ⟨2 ^ (m - r - 1), Nat.pow_lt_pow_right (by decide) (by omega)⟩
-  have hid : i.val * (2 * δ.val) = t * d := by
+  have hid : i.val * (2 * δ.val) = (2 * u + 1) * d := by
     have h2δ : 2 * δ.val = 2 ^ (m - r) := by
       change 2 * 2 ^ (m - r - 1) = 2 ^ (m - r)
       rw [← pow_succ', show m - r - 1 + 1 = m - r by omega]
-    rw [ht, h2δ, mul_assoc, mul_comm t, ← mul_assoc, ← pow_add,
+    rw [ht, h2δ, mul_assoc, mul_comm (2 * u + 1), ← mul_assoc, ← pow_add,
       show r + (m - r) = m by omega, mul_comm]
-  have hmod_t : (t * d) % (2 * d) = d := by
-    obtain ⟨u, hu⟩ := htodd
-    rw [hu, add_mul, one_mul, mul_assoc, mul_comm u d, ← mul_assoc, Nat.mul_add_mod]
-    exact Nat.mod_eq_of_lt (by have := Nat.two_pow_pos m; omega)
   let S : Negacyclic ℤ d := ∑ j : Fin d, negacyclicMonomial (i.val * (2 * j.val + 1))
   have hS : S = -S := by
     calc S = ∑ j : Fin d, negacyclicMonomial (i.val * (2 * (j + δ).val + 1)) :=
@@ -773,13 +662,15 @@ private theorem sum_negacyclicMonomial_odd_int {m : ℕ} {i : Fin (2 ^ m)} (hi :
           rw [← negacyclicMonomial_add_d, ← negacyclicMonomial_mod_two_mul,
             ← negacyclicMonomial_mod_two_mul (i.val * (2 * j.val + 1) + d)]
           congr 1
-          have hmul : i.val * (2 * (j + δ).val + 1) ≡
-              i.val * (2 * j.val + 1) + t * d [MOD 2 * d] := by
-            simpa only [mul_add, hid] using (fin_add_double_mod j δ).mul_left i.val
-          change (i.val * (2 * (j + δ).val + 1)) % (2 * d) =
-            (i.val * (2 * j.val + 1) + d) % (2 * d)
-          rw [hmul, Nat.add_mod, hmod_t, Nat.add_mod (i.val * (2 * j.val + 1)) d,
-            Nat.mod_eq_of_lt (show d < 2 * d by have := Nat.two_pow_pos m; omega)]
+          have hadd : 2 * (j + δ).val + 1 ≡ 2 * j.val + 1 + 2 * δ.val [MOD 2 * d] := by
+            have h1 := (Nat.mod_modEq (j.val + δ.val) d).mul_left' 2
+            rw [← Fin.val_add] at h1
+            simpa only [mul_add, add_right_comm] using h1.add_right 1
+          have htd : (2 * u + 1) * d ≡ d [MOD 2 * d] := by
+            rw [add_mul, one_mul, mul_assoc, mul_comm u d, ← mul_assoc]
+            exact Nat.mul_add_mod _ _ _
+          exact ((hadd.mul_left i.val).trans <| by
+            simpa only [mul_add, hid] using htd.add_left (i.val * (2 * j.val + 1)))
       _ = -S := by rw [Finset.sum_neg_distrib]
   ext k
   have hk := congrArg (fun p : Negacyclic ℤ d => p.coeffs k) hS
@@ -795,28 +686,22 @@ theorem sum_galoisAutomorph_eq_const {R : Type*} [CommRing R] (m : ℕ)
     (∑ j : Fin (2 ^ m), galoisAutomorph (2 * j.val + 1) ⟨j.val, rfl⟩ p) =
       (2 ^ m : R) •
         algebraMap R (Negacyclic R (2 ^ m)) (p.coeffs ⟨0, Nat.two_pow_pos m⟩) := by
-  have hmon : ∀ i : Fin (2 ^ m), i.val ≠ 0 →
-      (∑ j : Fin (2 ^ m), negacyclicMonomial (R := R) (d := 2 ^ m) (i.val * (2 * j.val + 1))) =
-        0 := by
-    intro i hi
-    have hint := congrArg (mapPoly (Int.castRingHom R)) (sum_negacyclicMonomial_odd_int hi)
-    simpa only [map_sum, map_zero, mapPoly_negacyclicMonomial] using hint
   calc (∑ j : Fin (2 ^ m), galoisAutomorph (2 * j.val + 1) ⟨j.val, rfl⟩ p)
-      = ∑ j : Fin (2 ^ m), ∑ i : Fin (2 ^ m),
-          p.coeffs i • negacyclicMonomial (i.val * (2 * j.val + 1)) := by
-        refine Finset.sum_congr rfl fun j _ => galoisAutomorph_apply _ _ p
-    _ = ∑ i : Fin (2 ^ m), ∑ j : Fin (2 ^ m),
-          p.coeffs i • negacyclicMonomial (i.val * (2 * j.val + 1)) := Finset.sum_comm
-    _ = ∑ i : Fin (2 ^ m),
-          p.coeffs i • ∑ j : Fin (2 ^ m), negacyclicMonomial (i.val * (2 * j.val + 1)) := by
+      = ∑ i : Fin (2 ^ m), p.coeffs i •
+          ∑ j : Fin (2 ^ m), negacyclicMonomial (i.val * (2 * j.val + 1)) := by
+        refine (Finset.sum_congr rfl fun j _ => galoisAutomorph_apply _ _ p).trans ?_
+        rw [Finset.sum_comm]
         simp only [Finset.smul_sum]
     _ = p.coeffs ⟨0, Nat.two_pow_pos m⟩ •
           ∑ j : Fin (2 ^ m), negacyclicMonomial (0 * (2 * j.val + 1)) := by
         rw [Finset.sum_eq_single ⟨0, Nat.two_pow_pos m⟩]
         · intro i _ hi
-          rw [hmon i (fun h => hi (Fin.ext h)), smul_zero]
-        · intro h0
-          exact absurd (Finset.mem_univ _) h0
+          have hint := congrArg (mapPoly (Int.castRingHom R))
+            (sum_negacyclicMonomial_odd_int (i := i) (fun h => hi (Fin.ext h)))
+          simp only [map_sum, map_zero, mapPoly_negacyclicMonomial] at hint
+          rw [hint, smul_zero]
+        · intro h
+          exact absurd (Finset.mem_univ _) h
     _ = (2 ^ m : R) • algebraMap R (Negacyclic R (2 ^ m)) (p.coeffs ⟨0, Nat.two_pow_pos m⟩) := by
         simp only [zero_mul, negacyclicMonomial_zero, Finset.sum_const, Finset.card_univ,
           Fintype.card_fin, Algebra.algebraMap_eq_smul_one]
