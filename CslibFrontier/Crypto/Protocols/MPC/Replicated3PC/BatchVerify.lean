@@ -25,8 +25,8 @@ and [ChidaGenkinHamadaIkarashiKikuchiLindellNof2018]:
    `rss3OpenProtocol`):** each party `j : Fin 3` receives its missing share `x (j + 2)` from both
    `j + 1` and `j + 2` and aborts (`none`) on mismatch. Against any single actively corrupted party
    `c : Fin 3`, every non-aborting honest party reconstructs the exact secret
-   (`rss3OpenVerify_active_sound`) and any forged share triggers deterministic abort
-   (`rss3OpenVerify_active_detect`).
+   (`rss3OpenVerifyActive_sound`) and any forged share triggers deterministic abort
+   (`rss3OpenVerifyActive_detect`).
 2. **1-round dot-product and active additive error extraction (`rss3DotProd`, `mulErr`, `dotErr`,
    `rss3MulActive`, `rss3DotProdActive`):** corrupting party `c`'s single outgoing message in
    1-round RSS multiplication or length-`M` dot-product induces an exact additive error computable
@@ -56,8 +56,9 @@ and [ChidaGenkinHamadaIkarashiKikuchiLindellNof2018]:
   random challenge vector `r : Fin M → F` rather than deriving challenges from a coin-flipping
   functionality or PRG, and `batchMulVerify_parallel_sound_eq` uses `k` independent challenge
   vectors and masking dot-products.
-* Full 1-corrupted active simulation with abort is proved in
-  `CslibFrontier.Crypto.Protocols.MPC.Replicated3PC.Malicious`.
+* Standalone 1-corrupted active simulation with abort (joint corrupt view and honest output shares
+  within statistical distance `1 / Fintype.card F` of an ideal zero-error multiplication-with-abort
+  execution) is proved in `CslibFrontier.Crypto.Protocols.MPC.Replicated3PC.Malicious`.
 
 ## Main definitions
 
@@ -91,8 +92,8 @@ and [ChidaGenkinHamadaIkarashiKikuchiLindellNof2018]:
 
 * `Cslib.Crypto.Protocols.MPC.Replicated3PC.rss3OpenVerify_honest`,
   `Cslib.Crypto.Protocols.MPC.Replicated3PC.rss3OpenVerifyActive_eq_some_iff`,
-  `Cslib.Crypto.Protocols.MPC.Replicated3PC.rss3OpenVerify_active_sound`,
-  `Cslib.Crypto.Protocols.MPC.Replicated3PC.rss3OpenVerify_active_detect`,
+  `Cslib.Crypto.Protocols.MPC.Replicated3PC.rss3OpenVerifyActive_sound`,
+  `Cslib.Crypto.Protocols.MPC.Replicated3PC.rss3OpenVerifyActive_detect`,
   `Cslib.Crypto.Protocols.MPC.Replicated3PC.rss3OpenProtocol_correct`: opening completeness,
   active soundness, and probability-1 tampering detection.
 * `Cslib.Crypto.Protocols.MPC.Replicated3PC.reconstruct_rss3DotProd`,
@@ -175,6 +176,19 @@ theorem reconstruct_eq_from {R : Type*} [AddCommMonoid R] (c : Fin 3) (x : RSS3S
     rss3OfPartyHold_prev]
   abel
 
+/-- An `RSS3Share` over an `AddCommGroup` is uniquely determined by party `c`'s held pair and its
+reconstructed secret. -/
+theorem rss3Share_eq_of_partyHold_reconstruct {R : Type*} [AddCommGroup R]
+    (c : Fin 3) (x : RSS3Share R) :
+    rss3OfPartyHold c (partyHold x c) (reconstruct x - x c - x (c + 1)) = x := by
+  funext i
+  rcases (by fin_cases c <;> fin_cases i <;> decide : i = c ∨ i = c + 1 ∨ i = c + 2) with
+    rfl | rfl | rfl
+  · simp [partyHold]
+  · simp [partyHold]
+  · rw [rss3OfPartyHold_prev, reconstruct_eq_from c]
+    abel
+
 /-! ### 2. Replicated-share consistency check (`rss3OpenVerify`) -/
 
 /-- Local replicated-share consistency check performed by a party holding `own = (x j, x (j + 1))`
@@ -218,9 +232,9 @@ theorem rss3OpenVerifyActive_eq_some_iff {R : Type*} [AddCommMonoid R] [Decidabl
     · simp only [Option.some.injEq, h.symm, reconstruct_eq_from j, h2, true_and, eq_comm]
     · simp [Ne.symm h]
 
-/-- **Active soundness of `rss3OpenVerify`**: against any single actively corrupted party `c`,
+/-- **Active soundness of `rss3OpenVerifyActive`**: against any single actively corrupted party `c`,
 every non-aborting honest party `j ≠ c` outputs the exact secret `reconstruct x`. -/
-theorem rss3OpenVerify_active_sound {R : Type*} [AddCommMonoid R] [DecidableEq R]
+theorem rss3OpenVerifyActive_sound {R : Type*} [AddCommMonoid R] [DecidableEq R]
     (x : RSS3Share R) (c : Fin 3) (advMsg : Fin 3 → R) {j : Fin 3} (hj : j ≠ c) {y : R}
     (hy : rss3OpenVerifyActive x c advMsg j = some y) :
     y = reconstruct x :=
@@ -228,7 +242,7 @@ theorem rss3OpenVerify_active_sound {R : Type*} [AddCommMonoid R] [DecidableEq R
 
 /-- **Probability-1 tampering detection**: if corrupted party `c` sends any forged share
 `advMsg j ≠ x (j + 2)` to honest party `j ≠ c`, then `rss3OpenVerifyActive` returns `none`. -/
-theorem rss3OpenVerify_active_detect {R : Type*} [AddCommMonoid R] [DecidableEq R]
+theorem rss3OpenVerifyActive_detect {R : Type*} [AddCommMonoid R] [DecidableEq R]
     (x : RSS3Share R) (c : Fin 3) (advMsg : Fin 3 → R) {j : Fin 3} (hj : j ≠ c)
     (htamper : advMsg j ≠ x (j + 2)) :
     rss3OpenVerifyActive x c advMsg j = none := by
@@ -247,16 +261,6 @@ theorem rss3OpenVerifyActive_isSome_iff {R : Type*} [AddCommMonoid R] [Decidable
   · intro h
     rw [Option.isSome_iff_exists]
     exact ⟨reconstruct x, (rss3OpenVerifyActive_eq_some_iff x c advMsg hj _).mpr ⟨h, rfl⟩⟩
-
-/-- At the corrupted party `c` itself, both incoming copies come from honest parties, so
-`rss3OpenVerifyActive` always returns `some (reconstruct x)`. -/
-theorem rss3OpenVerifyActive_self {R : Type*} [AddCommMonoid R] [DecidableEq R]
-    (x : RSS3Share R) (c : Fin 3) (advMsg : Fin 3 → R) :
-    rss3OpenVerifyActive x c advMsg c = some (reconstruct x) := by
-  have h1 : c + 1 ≠ c := by fin_cases c <;> decide
-  have h2 : c + 2 ≠ c := by fin_cases c <;> decide
-  simp only [rss3OpenVerifyActive, h1, h2, ↓reduceIte]
-  exact rss3OpenVerify_honest x c
 
 /-- Communication schedule for the 3-party active-checked opening protocol: every party `j` receives
 its missing share `x (j + 2)` from both `j + 1` and `j + 2`. -/
@@ -331,12 +335,12 @@ theorem reconstruct_rss3DotProd {M : ℕ} {R : Type*} [CommRing R]
   rw [hsum, hα, add_zero]
 
 /-- Effective additive multiplication error `reconstruct cShare - reconstruct a * reconstruct b`. -/
-@[expose] def mulErr {R : Type*} [CommRing R] (a b cShare : RSS3Share R) : R :=
+@[expose] def mulErr {R : Type*} [Ring R] (a b cShare : RSS3Share R) : R :=
   reconstruct cShare - reconstruct a * reconstruct b
 
 /-- Effective additive dot-product error
 `reconstruct c' - ∑ m, reconstruct (a' m) * reconstruct (b m)`. -/
-@[expose] def dotErr {M : ℕ} {R : Type*} [CommRing R]
+@[expose] def dotErr {M : ℕ} {R : Type*} [Ring R]
     (a' b : Fin M → RSS3Share R) (c' : RSS3Share R) : R :=
   reconstruct c' - ∑ m, reconstruct (a' m) * reconstruct (b m)
 
@@ -398,12 +402,12 @@ theorem dotErr_rss3DotProdActive {M : ℕ} {R : Type*} [CommRing R]
   reconstruct (batchMulRhoShare a a' r m)
 
 /-- Local RSS3 sharing of verification residual `T = (∑ m, r_m · c_m) - c' - (∑ m, ρ_m · b_m)`. -/
-@[expose] def batchMulTShare {M : ℕ} {F : Type*} [CommRing F]
+@[expose] def batchMulTShare {M : ℕ} {F : Type*} [Ring F]
     (b cShare : Fin M → RSS3Share F) (c' : RSS3Share F) (r ρ : Fin M → F) : RSS3Share F :=
   fun i => (∑ m, r m * cShare m i) - c' i - ∑ m, ρ m * b m i
 
 /-- Reconstructed verification residual `T` for challenge `r`. -/
-@[expose] def batchMulT {M : ℕ} {F : Type*} [CommRing F]
+@[expose] def batchMulT {M : ℕ} {F : Type*} [Ring F]
     (a b cShare a' : Fin M → RSS3Share F) (c' : RSS3Share F) (r : Fin M → F) : F :=
   reconstruct (batchMulTShare b cShare c' r (batchMulRho a a' r))
 
@@ -419,7 +423,7 @@ theorem batchMulRho_eq_from {M : ℕ} {F : Type*} [Ring F]
   simp [batchMulRhoShare, partyHold]
 
 /-- Party `c`'s missing `T`-share equals `T - T_c - T_{c+1}`. -/
-theorem batchMulTShare_prev_eq {M : ℕ} {F : Type*} [CommRing F]
+theorem batchMulTShare_prev_eq {M : ℕ} {F : Type*} [Ring F]
     (a b cShare a' : Fin M → RSS3Share F) (c' : RSS3Share F) (r : Fin M → F) (c : Fin 3) :
     batchMulTShare b cShare c' r (batchMulRho a a' r) (c + 2) =
       batchMulT a b cShare a' c' r -
@@ -428,103 +432,96 @@ theorem batchMulTShare_prev_eq {M : ℕ} {F : Type*} [CommRing F]
   have h := reconstruct_eq_from c (batchMulTShare b cShare c' r (batchMulRho a a' r))
   change batchMulT a b cShare a' c' r = _ at h
   rw [h]
-  ring
+  abel
 
 /-- **Post-execution batched multiplication verification (`batchMulVerify`):** checks `M` candidate
 triples `(a_m, b_m, c_m)` with one masking dot-product `(a', c')` and challenge `r : Fin M → F`,
-opening each `ρ_m` and `T` via `rss3OpenVerify` and accepting iff `T = 0`. -/
-@[expose] def batchMulVerify {M : ℕ} {F : Type*} [CommRing F] [DecidableEq F]
+accepting iff the reconstructed verification residual `batchMulT` is `0`. -/
+@[expose] def batchMulVerify {M : ℕ} {F : Type*} [Ring F] [DecidableEq F]
     (a b cShare a' : Fin M → RSS3Share F) (c' : RSS3Share F) (r : Fin M → F) : Bool :=
-  let ρShare := batchMulRhoShare a a' r
-  let ρOpen : Fin M → Option F := fun m =>
-    rss3OpenVerify (partyHold (ρShare m) 0) (ρShare m 2) (ρShare m 2)
-  if ∀ m : Fin M, (ρOpen m).isSome then
-    let ρ : Fin M → F := fun m => (ρOpen m).getD 0
-    let tShare := batchMulTShare b cShare c' r ρ
-    match rss3OpenVerify (partyHold tShare 0) (tShare 2) (tShare 2) with
-    | none => false
-    | some t => decide (t = 0)
-  else
-    false
+  decide (batchMulT a b cShare a' c' r = 0)
 
 /-- Active-opening version of `batchMulVerify` at party `j : Fin 3` when corrupted party `c` sends
-arbitrary opening messages `advOpenRho` (for `ρ`) and `advOpenT` (for `T`). -/
-@[expose] def batchMulVerifyActive {M : ℕ} {F : Type*} [CommRing F] [DecidableEq F]
+Stage-2 opening messages `advOpenRho` (for `ρ`) and Stage-3 opening messages `advOpenT` (for `T`).
+Stage-2 aborts propagate into Stage 3: if either honest party (`c + 1` or `c + 2`) detects
+tampering while opening `ρ`, it withholds its Stage-3 `T`-share and both honest parties abort
+(`false`). Returns `false` at the corrupted party `j = c`. -/
+@[expose] def batchMulVerifyActive {M : ℕ} {F : Type*} [Ring F] [DecidableEq F]
     (a b cShare a' : Fin M → RSS3Share F) (c' : RSS3Share F) (r : Fin M → F)
     (c : Fin 3) (advOpenRho : Fin M → Fin 3 → F) (advOpenT : Fin 3 → F) (j : Fin 3) : Bool :=
-  let ρShare := batchMulRhoShare a a' r
-  if ∀ m : Fin M, (rss3OpenVerifyActive (ρShare m) c (advOpenRho m) j).isSome then
-    let ρ : Fin M → F := fun m =>
-      (rss3OpenVerifyActive (ρShare m) c (advOpenRho m) j).getD 0
-    let tShare := batchMulTShare b cShare c' r ρ
-    match rss3OpenVerifyActive tShare c advOpenT j with
-    | none => false
-    | some t => decide (t = 0)
-  else
+  if j = c then
     false
+  else
+    let ρShare := batchMulRhoShare a a' r
+    if ∀ k : Fin 3, k ≠ c → ∀ m : Fin M,
+        (rss3OpenVerifyActive (ρShare m) c (advOpenRho m) k).isSome then
+      let ρ : Fin M → F := fun m =>
+        (rss3OpenVerifyActive (ρShare m) c (advOpenRho m) j).getD 0
+      let tShare := batchMulTShare b cShare c' r ρ
+      match rss3OpenVerifyActive tShare c advOpenT j with
+      | none => false
+      | some t => decide (t = 0)
+    else
+      false
 
-/-- `batchMulVerify` simplifies to `decide (batchMulT a b cShare a' c' r = 0)`. -/
-theorem batchMulVerify_eq_decide {M : ℕ} {F : Type*} [CommRing F] [DecidableEq F]
-    (a b cShare a' : Fin M → RSS3Share F) (c' : RSS3Share F) (r : Fin M → F) :
-    batchMulVerify a b cShare a' c' r = decide (batchMulT a b cShare a' c' r = 0) := by
-  have hρ : ∀ m, rss3OpenVerify (partyHold (batchMulRhoShare a a' r m) 0)
-      (batchMulRhoShare a a' r m 2) (batchMulRhoShare a a' r m 2) =
-      some (batchMulRho a a' r m) := fun m => rss3OpenVerify_honest (batchMulRhoShare a a' r m) 0
-  have ht : rss3OpenVerify (partyHold (batchMulTShare b cShare c' r (batchMulRho a a' r)) 0)
-      (batchMulTShare b cShare c' r (batchMulRho a a' r) 2)
-      (batchMulTShare b cShare c' r (batchMulRho a a' r) 2) =
-      some (batchMulT a b cShare a' c' r) :=
-    rss3OpenVerify_honest (batchMulTShare b cShare c' r (batchMulRho a a' r)) 0
-  dsimp only [batchMulVerify]
-  simp only [hρ, Option.isSome_some, Option.getD_some, ht, implies_true, ↓reduceIte]
-
-/-- At corrupted party `c` itself, `batchMulVerifyActive` accepts iff `batchMulT = 0`. -/
-theorem batchMulVerifyActive_at_self {M : ℕ} {F : Type*} [CommRing F] [DecidableEq F]
-    (a b cShare a' : Fin M → RSS3Share F) (c' : RSS3Share F) (r : Fin M → F)
-    (c : Fin 3) (advOpenRho : Fin M → Fin 3 → F) (advOpenT : Fin 3 → F) :
-    batchMulVerifyActive a b cShare a' c' r c advOpenRho advOpenT c =
-      decide (batchMulT a b cShare a' c' r = 0) := by
-  simp only [batchMulVerifyActive, rss3OpenVerifyActive_self, Option.isSome_some,
-    Option.getD_some, implies_true, ↓reduceIte]
-  rfl
-
-/-- Exact acceptance formula for an honest party `j ≠ c` under active opening messages. -/
-theorem batchMulVerifyActive_at_honest {M : ℕ} {F : Type*} [CommRing F] [DecidableEq F]
+/-- Exact acceptance formula for an honest party `j ≠ c` under active opening messages: both honest
+parties must pass Stage-2 `ρ`-opening, party `j` must pass Stage-3 `T`-opening, and `batchMulT = 0`.
+-/
+theorem batchMulVerifyActive_at_honest {M : ℕ} {F : Type*} [Ring F] [DecidableEq F]
     (a b cShare a' : Fin M → RSS3Share F) (c' : RSS3Share F) (r : Fin M → F)
     (c : Fin 3) (advOpenRho : Fin M → Fin 3 → F) (advOpenT : Fin 3 → F)
     {j : Fin 3} (hj : j ≠ c) :
     batchMulVerifyActive a b cShare a' c' r c advOpenRho advOpenT j =
-      (decide (∀ m : Fin M, advOpenRho m j = batchMulRhoShare a a' r m (j + 2)) &&
+      (decide (∀ m : Fin M, advOpenRho m (c + 1) = batchMulRhoShare a a' r m c) &&
+        decide (∀ m : Fin M, advOpenRho m (c + 2) = batchMulRhoShare a a' r m (c + 1)) &&
         decide (advOpenT j = batchMulTShare b cShare c' r (batchMulRho a a' r) (j + 2)) &&
         decide (batchMulT a b cShare a' c' r = 0)) := by
+  have ⟨hc1, hc2, h12, h22⟩ : c + 1 ≠ c ∧ c + 2 ≠ c ∧ (c + 1) + 2 = c ∧ (c + 2) + 2 = c + 1 := by
+    fin_cases c <;> decide
+  have hall_iff : (∀ k : Fin 3, k ≠ c → ∀ m : Fin M,
+        (rss3OpenVerifyActive (batchMulRhoShare a a' r m) c (advOpenRho m) k).isSome) ↔
+      (∀ m : Fin M, advOpenRho m (c + 1) = batchMulRhoShare a a' r m c) ∧
+      (∀ m : Fin M, advOpenRho m (c + 2) = batchMulRhoShare a a' r m (c + 1)) := by
+    constructor
+    · intro h
+      exact ⟨fun m => by
+          simpa [h12] using (rss3OpenVerifyActive_isSome_iff _ c _ hc1).mp (h _ hc1 m),
+        fun m => by
+          simpa [h22] using (rss3OpenVerifyActive_isSome_iff _ c _ hc2).mp (h _ hc2 m)⟩
+    · rintro ⟨h1, h2⟩ k hk m
+      rcases (by fin_cases c <;> fin_cases k <;> simp_all : k = c + 1 ∨ k = c + 2) with rfl | rfl
+      · exact (rss3OpenVerifyActive_isSome_iff _ c _ hc1).mpr (by simpa [h12] using h1 m)
+      · exact (rss3OpenVerifyActive_isSome_iff _ c _ hc2).mpr (by simpa [h22] using h2 m)
   dsimp only [batchMulVerifyActive]
-  by_cases hρ : ∀ m : Fin M, (rss3OpenVerifyActive (batchMulRhoShare a a' r m) c
-      (advOpenRho m) j).isSome
-  · have hρ' : ∀ m : Fin M, advOpenRho m j = batchMulRhoShare a a' r m (j + 2) :=
-      fun m => (rss3OpenVerifyActive_isSome_iff _ c _ hj).mp (hρ m)
+  rw [ite_eq_right hj]
+  by_cases hρ : ∀ k : Fin 3, k ≠ c → ∀ m : Fin M,
+      (rss3OpenVerifyActive (batchMulRhoShare a a' r m) c (advOpenRho m) k).isSome
+  · obtain ⟨h1, h2⟩ := hall_iff.mp hρ
     have hρFun : (fun m => (rss3OpenVerifyActive (batchMulRhoShare a a' r m) c
         (advOpenRho m) j).getD 0) = batchMulRho a a' r := by
       funext m
-      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (hρ m)
+      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (hρ j hj m)
       rw [hv, Option.getD_some]
-      exact rss3OpenVerify_active_sound _ c _ hj hv
-    rw [ite_eq_left_iff.mpr fun h => (h hρ).elim, hρFun, decide_eq_true hρ', Bool.true_and]
+      exact rss3OpenVerifyActive_sound _ c _ hj hv
+    rw [ite_eq_left hρ, hρFun, decide_eq_true h1, decide_eq_true h2, Bool.true_and, Bool.true_and]
     by_cases ht : advOpenT j = batchMulTShare b cShare c' r (batchMulRho a a' r) (j + 2)
     · have hsome : rss3OpenVerifyActive (batchMulTShare b cShare c' r (batchMulRho a a' r))
           c advOpenT j = some (batchMulT a b cShare a' c' r) :=
         (rss3OpenVerifyActive_eq_some_iff _ c _ hj _).mpr ⟨ht, rfl⟩
       rw [hsome, decide_eq_true ht, Bool.true_and]
-    · have hnone : rss3OpenVerifyActive (batchMulTShare b cShare c' r (batchMulRho a a' r))
-          c advOpenT j = none :=
-        rss3OpenVerify_active_detect _ c _ hj ht
-      rw [hnone, decide_eq_false ht, Bool.false_and]
-  · have hρ' : ¬ ∀ m : Fin M, advOpenRho m j = batchMulRhoShare a a' r m (j + 2) := fun h =>
-      hρ fun m => (rss3OpenVerifyActive_isSome_iff _ c _ hj).mpr (h m)
-    rw [ite_eq_right_iff.mpr fun h => (hρ h).elim, decide_eq_false hρ',
-      Bool.false_and, Bool.false_and]
+    · rw [rss3OpenVerifyActive_detect _ c _ hj ht, decide_eq_false ht, Bool.false_and]
+  · rw [ite_eq_right hρ]
+    have hnot : ¬ ((∀ m : Fin M, advOpenRho m (c + 1) = batchMulRhoShare a a' r m c) ∧
+        (∀ m : Fin M, advOpenRho m (c + 2) = batchMulRhoShare a a' r m (c + 1))) :=
+      mt hall_iff.mpr hρ
+    by_cases h1 : ∀ m : Fin M, advOpenRho m (c + 1) = batchMulRhoShare a a' r m c
+    · have h2 : ¬ ∀ m : Fin M, advOpenRho m (c + 2) = batchMulRhoShare a a' r m (c + 1) :=
+        fun h2 => hnot ⟨h1, h2⟩
+      simp [h1, h2]
+    · simp [h1]
 
 /-- If an honest party `j ≠ c` accepts under active opening tampering, then `batchMulT = 0`. -/
-theorem batchMulVerifyActive_imp_T_eq_zero {M : ℕ} {F : Type*} [CommRing F] [DecidableEq F]
+theorem batchMulVerifyActive_imp_T_eq_zero {M : ℕ} {F : Type*} [Ring F] [DecidableEq F]
     (a b cShare a' : Fin M → RSS3Share F) (c' : RSS3Share F) (r : Fin M → F)
     (c : Fin 3) (advOpenRho : Fin M → Fin 3 → F) (advOpenT : Fin 3 → F)
     {j : Fin 3} (hj : j ≠ c)
@@ -568,8 +565,7 @@ theorem batchMulVerify_complete_det {M : ℕ} {F : Type*} [CommRing F] [Decidabl
     (hMul : ∀ m, mulErr (a m) (b m) (cShare m) = 0) (hDot : dotErr a' b c' = 0)
     (r : Fin M → F) :
     batchMulVerify a b cShare a' c' r = true := by
-  rw [batchMulVerify_eq_decide, batchMulVerify_T_eq]
-  simp [hMul, hDot]
+  simp [batchMulVerify, batchMulVerify_T_eq, hMul, hDot]
 
 /-- **Completeness of `batchMulVerify`**: if all `M` triples and the masking dot-product are valid,
 `batchMulVerify` accepts with probability `1` over uniform challenge `r : Fin M → F`. -/
@@ -595,7 +591,7 @@ theorem batchMulVerify_sound_eq {M : ℕ} {F : Type} [Field F] [Fintype F] [Deci
   have hpre : batchMulVerify a b cShare a' c' ⁻¹' {true} =
       {r : Fin M → F | ∑ m, r m * mulErr (a m) (b m) (cShare m) = dotErr a' b c'} := by
     ext r
-    simp [batchMulVerify_eq_decide, batchMulVerify_T_eq, sub_eq_zero]
+    simp [batchMulVerify, batchMulVerify_T_eq, sub_eq_zero]
   rw [hpre]
   exact toOuterMeasure_uniform_linearComb_eq
     (d := fun m => mulErr (a m) (b m) (cShare m)) hm₀ (dotErr a' b c')
@@ -618,11 +614,11 @@ theorem batchMulVerifyActive_sound_le {M : ℕ} {F : Type} [Field F] [Fintype F]
   have ht := batchMulVerifyActive_imp_T_eq_zero a b cShare a' c' r c
     (advOpenRho r) (advOpenT r) hj hr
   change batchMulVerify a b cShare a' c' r = true
-  rw [batchMulVerify_eq_decide, ht, decide_eq_true rfl]
+  simp [batchMulVerify, ht]
 
 /-- `k`-fold parallel repetition of `batchMulVerify` using `k` independent masking dot-products
 `(a' l, c' l)` and independent challenges `r l : Fin M → F`. -/
-@[expose] def batchMulVerifyParallel {k M : ℕ} {F : Type*} [CommRing F] [DecidableEq F]
+@[expose] def batchMulVerifyParallel {k M : ℕ} {F : Type*} [Ring F] [DecidableEq F]
     (a b cShare : Fin M → RSS3Share F) (a' : Fin k → Fin M → RSS3Share F)
     (c' : Fin k → RSS3Share F) (r : Fin k → Fin M → F) : Bool :=
   decide (∀ l : Fin k, batchMulVerify a b cShare (a' l) (c' l) (r l) = true)
@@ -674,9 +670,8 @@ theorem batchMulVerify_parallel_sound_le {k M : ℕ} {F : Type} [Field F] [Finty
   change batchMulVerifyParallel a b cShare a' c' r = true
   rw [batchMulVerifyParallel, decide_eq_true_eq]
   intro l
-  rw [batchMulVerify_eq_decide,
-    batchMulVerifyActive_imp_T_eq_zero a b cShare (a' l) (c' l) (r l)
-      c (advOpenRho r l) (advOpenT r l) hj (hall l), decide_eq_true rfl]
+  simp [batchMulVerify, batchMulVerifyActive_imp_T_eq_zero a b cShare (a' l) (c' l) (r l)
+    c (advOpenRho r l) (advOpenT r l) hj (hall l)]
 
 /-- Public verification transcript of `batchMulVerify`: challenge `r`, masked openings `ρ`, and
 verification residual `T`. -/
