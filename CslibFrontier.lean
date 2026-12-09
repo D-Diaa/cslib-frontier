@@ -3705,6 +3705,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBTreePro
 public import CslibFrontier.DataStructure.SplayTree.WilberFirst
 public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.Separation
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.FalseOverflow
+public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.PageArenaTickProg
 public import CslibFrontier.Computability.LogSpaceDerandomization.PilotDetectorTransport
 public import CslibFrontier.DataStructure.BTree.Comparisons.LookupLowerBound
 public import CslibFrontier.Algorithms.Lean.Freivalds
