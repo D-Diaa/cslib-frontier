@@ -13193,6 +13193,7 @@ public import CslibFrontier.Crypto.Computational.PseudorandomFunction.Cascade.Ch
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Directory
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Size
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.BoundaryFusion
+public import CslibFrontier.Crypto.Primitives.PRG.LinearCongruential.Concrete
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.TileKernels
 public import CslibFrontier.Computability.Circuit.Boolean.ElementDistinctness.Sorting
 public import CslibFrontier.Foundations.Data.Code.ListDecoding.JohnsonBound
