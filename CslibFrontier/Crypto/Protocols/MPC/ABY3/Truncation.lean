@@ -11,8 +11,10 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.MPC.Replicated3PC
 public import Mathlib.Algebra.Order.Floor.Ring
 public import Mathlib.Data.ZMod.Basic
+import CslibFrontier.Foundations.Data.Fin.CardFilter
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
+import Mathlib.Tactic.Abel
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -31,9 +33,8 @@ local truncation `Trunc1`) over `ZMod (2 ^ k)`:
    - `trunc1_error_le_one_of_noWrap`, `trunc1_floor_error_le_one_of_noWrap`: whenever no modular
      wrap-around occurs (`Trunc1NoWrap k x u`), the integer truncation output differs from both
      `x / 2 ^ d` and `⌊(x : ℝ) / 2 ^ d⌋` by at most `1`.
-   - `trunc1WrapProb_eq`, `trunc1WrapProb_le`: over uniform `u : ZMod (2 ^ k)` and every integer
-     `x` with `|x| ≤ 2 ^ k`, the wrap-around probability equals `(|x| : ℝ) / 2 ^ k` exactly (and
-     therefore `≤ (|x| : ℝ) / 2 ^ (k - 1)`).
+   - `trunc1WrapProb_eq`: over uniform `u : ZMod (2 ^ k)` and every integer `x` with
+     `|x| ≤ 2 ^ k`, the wrap-around probability equals `(|x| : ℝ) / 2 ^ k` exactly.
 2. **Precomputed-mask truncation (`trunc2`, `trunc2Share`, `Trunc2NoWrap`):**
    - `reconstruct_trunc2Share`: given opened `y = x + r` and an `RSS3Share` of `r.val / 2 ^ d`,
      `trunc2Share` reconstructs to `trunc2 k d y r` modulo `2 ^ k`.
@@ -41,10 +42,10 @@ local truncation `Trunc1`) over `ZMod (2 ^ k)`:
      `trunc2 k d ((x : ZMod (2 ^ k)) + r) r` differs from `x / 2 ^ d` by at most `1`.
    - `trunc2WrapProb_eq`: over uniform `r : ZMod (2 ^ k)` and every `|x| ≤ 2 ^ k`, the wrap-around
      probability equals `(|x| : ℝ) / 2 ^ k` exactly.
-   - `eval_trunc2View_uniform`: for any replicated secret sharing `x` and uniform mask sharing
-     `rShare : RSS3Share (ZMod (2 ^ k))`, every single party `i`'s joint view
-     `(partyHold rShare i, reconstruct x + reconstruct rShare)` is exact
-     `PMF.uniformOfFintype ((ZMod (2 ^ k) × ZMod (2 ^ k)) × ZMod (2 ^ k))`, independent of `x`.
+   - `eval_trunc2View_uniform`: over any finite additive commutative group `R`, for any
+     replicated secret sharing `x` and uniform mask sharing `rShare : RSS3Share R`, every single
+     party `i`'s joint view `(partyHold rShare i, reconstruct x + reconstruct rShare)` is exact
+     `PMF.uniformOfFintype ((R × R) × R)`, independent of `x`.
 
 ## Scope
 
@@ -69,8 +70,7 @@ local truncation `Trunc1`) over `ZMod (2 ^ k)`:
 * `Cslib.Crypto.Protocols.MPC.ABY3.reconstruct_trunc1Share`,
   `Cslib.Crypto.Protocols.MPC.ABY3.trunc1_error_le_one_of_noWrap`,
   `Cslib.Crypto.Protocols.MPC.ABY3.trunc1_floor_error_le_one_of_noWrap`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.trunc1WrapProb_eq`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.trunc1WrapProb_le`: `Trunc1` reconstruction, 1-bit precision
+  `Cslib.Crypto.Protocols.MPC.ABY3.trunc1WrapProb_eq`: `Trunc1` reconstruction, 1-bit precision
   bound, and exact wrap-around probability `|x| / 2 ^ k`.
 * `Cslib.Crypto.Protocols.MPC.ABY3.reconstruct_trunc2Share`,
   `Cslib.Crypto.Protocols.MPC.ABY3.trunc2_error_le_one_of_noWrap`,
@@ -116,34 +116,19 @@ private theorem div_sub_div_error_le_one {x : ℤ} {a b D : ℕ} (hD : 0 < D)
   rw [← hxb, ← hxa, hdiv, abs_le]
   constructor <;> omega
 
-private theorem zmod_neg_val_eq {N : ℕ} [NeZero N] (v : ZMod N) :
-    (-v).val = (N - v.val) % N := by
-  by_cases hv : v = 0
-  · subst hv
-    simp
-  · rw [ZMod.neg_val, ite_eq_right fun h => (hv h).elim,
-      Nat.mod_eq_of_lt (Nat.sub_lt (NeZero.pos N)
-        (Nat.pos_of_ne_zero fun h => hv (by rw [← ZMod.natCast_zmod_val v, h]; simp)))]
+private theorem card_filter_zmod_val {N : ℕ} [NeZero N] (p : ℕ → Prop) [DecidablePred p] :
+    (Finset.univ.filter fun u : ZMod N => p u.val).card =
+      (Finset.univ.filter fun i : Fin N => p i.val).card := by
+  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (NeZero.ne N)
+  rfl
 
 private theorem card_filter_val_lt {N a : ℕ} [NeZero N] (ha : a ≤ N) :
-    (Finset.univ.filter fun u : ZMod N => u.val < a).card = a := by
-  trans (Finset.range a).card
-  · refine Finset.card_bij (fun u _ => u.val)
-      (fun u hu => Finset.mem_range.mpr (Finset.mem_filter.mp hu).2)
-      (fun u₁ _ u₂ _ h => by rw [← ZMod.natCast_zmod_val u₁, ← ZMod.natCast_zmod_val u₂, h])
-      fun n hn => ⟨(n : ZMod N), Finset.mem_filter.mpr ⟨Finset.mem_univ _, by
-        rw [ZMod.val_natCast_of_lt (lt_of_lt_of_le (Finset.mem_range.mp hn) ha)]
-        exact Finset.mem_range.mp hn⟩,
-        ZMod.val_natCast_of_lt (lt_of_lt_of_le (Finset.mem_range.mp hn) ha)⟩
-  · exact Finset.card_range a
+    (Finset.univ.filter fun u : ZMod N => u.val < a).card = a :=
+  (card_filter_zmod_val (· < a)).trans (Fin.card_filter_val_lt_of_le ha)
 
 private theorem card_filter_val_ge {N a : ℕ} [NeZero N] (ha : a ≤ N) :
     (Finset.univ.filter fun u : ZMod N => N - a ≤ u.val).card = a := by
-  have hpart := Finset.card_filter_add_card_filter_not
-    (s := (Finset.univ : Finset (ZMod N))) (p := fun u : ZMod N => N - a ≤ u.val)
-  simp only [not_le, Finset.card_univ, ZMod.card] at hpart
-  have hlt := card_filter_val_lt (N := N) (Nat.sub_le N a)
-  omega
+  rw [card_filter_zmod_val (N - a ≤ ·), Fin.card_filter_le_val, Nat.sub_sub_self ha]
 
 private theorem wrapProb_of_card {k : ℕ} {x : ℤ} (hx : |x| ≤ (2 ^ k : ℤ))
     (p : ZMod (2 ^ k) → Prop) [DecidablePred p]
@@ -198,7 +183,7 @@ theorem trunc1_error_le_one_of_noWrap {k d : ℕ} {x : ℤ} {u v : ZMod (2 ^ k)}
     |trunc1 k d u v - x / (2 ^ d : ℤ)| ≤ 1 := by
   refine div_sub_div_error_le_one (by positivity : 0 < 2 ^ d) ?_
   have h2k_eq : ((2 ^ k : ℕ) : ℤ) = (2 ^ k : ℤ) := by norm_cast
-  rw [← zmod_neg_val_eq v, show -v = u - (x : ZMod (2 ^ k)) by rw [← hsum]; ring]
+  rw [← ZMod.neg_val' v, show -v = u - (x : ZMod (2 ^ k)) by rw [← hsum]; ring]
   rcases hno with ⟨hx0, hxu⟩ | ⟨hx0, hxu⟩
   · have hle : x.toNat ≤ u.val := by omega
     rw [show u - (x : ZMod (2 ^ k)) = ((u.val - x.toNat : ℕ) : ZMod (2 ^ k)) by
@@ -255,13 +240,6 @@ theorem trunc1WrapProb_eq {k : ℕ} {x : ℤ} (hx : |x| ≤ (2 ^ k : ℤ)) :
         not_le, not_lt]
       constructor <;> intro h <;> omega
     rw [hfilt, card_filter_val_ge habs_le]
-
-/-- Upper bound `trunc1WrapProb k x ≤ |x| / 2 ^ (k - 1)` for all `|x| ≤ 2 ^ k`. -/
-theorem trunc1WrapProb_le {k : ℕ} {x : ℤ} (hx : |x| ≤ (2 ^ k : ℤ)) :
-    trunc1WrapProb k x ≤ (|x| : ℝ) / (2 ^ (k - 1) : ℝ) := by
-  rw [trunc1WrapProb_eq hx]
-  exact div_le_div_of_nonneg_left (by exact_mod_cast abs_nonneg x) (by positivity)
-    (by exact_mod_cast Nat.pow_le_pow_right (by omega) (Nat.sub_le k 1))
 
 /-! ### 2. Precomputed-Mask Truncation (`Trunc2`) -/
 
@@ -337,8 +315,8 @@ theorem trunc2WrapProb_eq {k : ℕ} {x : ℤ} (hx : |x| ≤ (2 ^ k : ℤ)) :
       constructor <;> intro h <;> omega
     rw [hfilt, card_filter_val_lt habs_le]
 
-private def trunc2ViewEquiv (k : ℕ) (s : ZMod (2 ^ k)) (i : Fin 3) :
-    RSS3Share (ZMod (2 ^ k)) ≃ (ZMod (2 ^ k) × ZMod (2 ^ k)) × ZMod (2 ^ k) where
+private def trunc2ViewEquiv {R : Type*} [AddCommGroup R] (s : R) (i : Fin 3) :
+    RSS3Share R ≃ (R × R) × R where
   toFun r := (partyHold r i, s + reconstruct r)
   invFun p := match i with
     | 0 => ![p.fst.fst, p.fst.snd, p.snd - s - p.fst.fst - p.fst.snd]
@@ -346,19 +324,20 @@ private def trunc2ViewEquiv (k : ℕ) (s : ZMod (2 ^ k)) (i : Fin 3) :
     | 2 => ![p.fst.snd, p.snd - s - p.fst.fst - p.fst.snd, p.fst.fst]
   left_inv r := by
     fin_cases i <;> ext j <;> fin_cases j <;> simp [partyHold, reconstruct]
-    all_goals ring
+    all_goals abel
   right_inv := fun ⟨⟨_, _⟩, _⟩ => by
     fin_cases i <;> refine Prod.ext (Prod.ext ?_ ?_) ?_ <;> simp [partyHold, reconstruct]
-    ring
+    abel
 
-/-- **1-Privacy of `Trunc2` Opening:** over a uniform mask sharing
-`rShare : RSS3Share (ZMod (2 ^ k))`, every single party `i`'s joint view of its replicated mask pair
-`partyHold rShare i` and the opened masked value `reconstruct x + reconstruct rShare` is exact
-uniform, independent of `x`. -/
-theorem eval_trunc2View_uniform (k : ℕ) (x : RSS3Share (ZMod (2 ^ k))) (i : Fin 3) :
-    (PMF.uniformOfFintype (RSS3Share (ZMod (2 ^ k)))).map
+/-- **1-Privacy of `Trunc2` Opening:** over a uniform mask sharing `rShare : RSS3Share R` of any
+finite additive commutative group `R` (in `Trunc2`, `R = ZMod (2 ^ k)`), every single party `i`'s
+joint view of its replicated mask pair `partyHold rShare i` and the opened masked value
+`reconstruct x + reconstruct rShare` is exact uniform, independent of `x`. -/
+theorem eval_trunc2View_uniform {R : Type} [AddCommGroup R] [Fintype R] (x : RSS3Share R)
+    (i : Fin 3) :
+    (PMF.uniformOfFintype (RSS3Share R)).map
         (fun rShare => (partyHold rShare i, reconstruct x + reconstruct rShare)) =
-      PMF.uniformOfFintype ((ZMod (2 ^ k) × ZMod (2 ^ k)) × ZMod (2 ^ k)) :=
-  PMF.uniformOfFintype_map_equiv (trunc2ViewEquiv k (reconstruct x) i)
+      PMF.uniformOfFintype ((R × R) × R) :=
+  PMF.uniformOfFintype_map_equiv (trunc2ViewEquiv (reconstruct x) i)
 
 end Cslib.Crypto.Protocols.MPC.ABY3

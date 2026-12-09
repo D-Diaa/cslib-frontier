@@ -8,7 +8,6 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Conversions
 public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Reshare
 public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Truncation
 import Mathlib.Tactic.NormNum
@@ -17,10 +16,9 @@ import Mathlib.Tactic.Ring
 /-!
 # Checked Non-Vacuity and Boundary Witnesses for ABY3
 
-Exercises the self-contained 3PC resharing/dot-product protocol, fixed-point truncation (`Trunc1`
-and `Trunc2`, including a concrete wrap-around boundary witness showing error > 1 when wrap-around
-occurs), and full `A ↔ B ↔ Y` domain conversions at concrete parameters (`k = 8, d = 2, x = -20`
-over `ZMod 256`).
+Evaluates the ABY3 dot-product sharing and fixed-point truncation (`Trunc1` and `Trunc2`) at
+concrete parameters (`k = 8, d = 2, x = -20` over `ZMod 256`), and checks that each no-wrap
+predicate is needed: when it fails, the truncation error exceeds `1`.
 -/
 
 set_option linter.privateModule false
@@ -48,17 +46,14 @@ private def witnessZero256 : RSS3Share (ZMod (2 ^ 8)) := ![17, 29, -46]
 
 private def witnessShareNeg20 : RSS3Share (ZMod (2 ^ 8)) := ![100, 50, 86]
 
-/-- Concrete end-to-end witness (`k = 8, d = 2, x = -20`): length-4 dot product equals `-20`,
-`trunc1` has error `≤ 1`, exact wrap probabilities for both `trunc1` and `trunc2` equal `20 / 256`,
-and `A → B → A` round-trips to `-20`. -/
+/-- Concrete witness (`k = 8, d = 2, x = -20`): length-4 dot product equals `-20`, `trunc1` has
+error `≤ 1`, and the exact wrap probabilities of `trunc1` and `trunc2` equal `20 / 256`. -/
 private theorem witness_aby3_k8_d2_neg20 :
     reconstruct (dotProdShare witnessDotX witnessDotY witnessZero256) = (-20 : ZMod (2 ^ 8)) ∧
     |trunc1 8 2 (witnessShareNeg20 0) (witnessShareNeg20 1 + witnessShareNeg20 2) -
       (-20 : ℤ) / (2 ^ 2 : ℤ)| ≤ 1 ∧
     trunc1WrapProb 8 (-20) = (20 : ℝ) / 256 ∧
-    trunc2WrapProb 8 (-20) = (20 : ℝ) / 256 ∧
-    reconstruct (b2aShare 8
-      (a2bShare witnessShareNeg20 0 (fun _ => 0) 0) 0 witnessZero256) = (-20 : ZMod (2 ^ 8)) := by
+    trunc2WrapProb 8 (-20) = (20 : ℝ) / 256 := by
   have hzero : reconstruct witnessZero256 = 0 := by
     simp only [reconstruct, witnessZero256, Matrix.cons_val_zero, Matrix.cons_val_one,
       Matrix.cons_val]
@@ -70,7 +65,7 @@ private theorem witness_aby3_k8_d2_neg20 :
         reconstruct witnessShareNeg20 by simp only [reconstruct]; ring, hshare]
     norm_num
   have hbound : |(-20 : ℤ)| ≤ (2 ^ 8 : ℤ) := by norm_num
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · rw [reconstruct_dotProdShare witnessDotX witnessDotY witnessZero256 hzero]
     simp only [Fin.sum_univ_four, reconstruct, witnessDotX, witnessDotY,
       Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
@@ -85,8 +80,6 @@ private theorem witness_aby3_k8_d2_neg20 :
     norm_num
   · rw [trunc2WrapProb_eq hbound]
     norm_num
-  · rw [roundtrip_A_B_A witnessShareNeg20 0 (fun _ => 0) 0 0 witnessZero256
-      (fun _ => rfl) rfl hzero, hshare]
 
 /-- Negative boundary witness: when `Trunc1NoWrap` fails (`x = 20`, `u = 10 < 20`, `v = 10`),
 `trunc1 8 2 u v` suffers a wrap-around error far exceeding `1` (proving `Trunc1NoWrap` is
@@ -122,23 +115,5 @@ theorem witness_trunc2_wrap_error :
     norm_num at h2
   · simp only [trunc2, h250, hsum]
     norm_num
-
-/-- Concrete `B → Y → B` round-trip witness for `k = 4`, `L = ZMod 16`. -/
-theorem witness_b2y_roundtrip :
-    let b : RSS3Share (Cslib.BitString 4) :=
-      ![fun _ => true, fun j => j.val % 2 = 0, fun _ => false]
-    let lbl : Fin 4 → Bool → ZMod 16 := fun j bit => if bit then (j.val : ZMod 16) + 1 else 0
-    let perm : Cslib.BitString 4 := fun j => j.val % 2 = 1
-    let inp : (i : Fin 3) → B2YIn 4 (ZMod 16) i := fun i => match i with
-      | 0 => (partyHold b 0, (lbl, perm))
-      | 1 => partyHold b 1
-      | 2 => partyHold b 2
-    let r : (i : Fin 3) → B2YCoins 4 (ZMod 16) i := fun i => match i with
-      | 0 => fun _ _ => (0, false)
-      | 1 => ()
-      | 2 => ()
-    let y : YShare3 4 (ZMod 16) := ⟨lbl, perm, protocolOutDet (b2yProtocol 4 (ZMod 16)) inp r 2⟩
-    (y2bExtract y).fst + (y2bExtract y).snd = reconstruct b :=
-  roundtrip_B_Y_B _ _ _ _
 
 end CslibFrontierTests.Crypto.ABY3

@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Reshare
 public import CslibFrontier.Crypto.Protocols.MPC.DaBit
-import CslibFrontier.Foundations.Data.BitString.Binary
+import CslibFrontier.Foundations.Data.BitString.Sign.Xor
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.Abel
@@ -27,10 +27,9 @@ This module formalizes the 3-party Arithmetic (`ZMod (2 ^ k)`), Binary (`BitStri
 `Cslib.Crypto.Protocols.MPC.bitsToZMod`, and `Cslib.Crypto.Protocols.MPC.ABY3.Reshare`:
 
 1. **Binary-to-Arithmetic (`B2A`):**
-   - `b2aBit`, `reconstruct_b2aBit`: single-bit injection over `ZMod (2 ^ k)` via one replicated
-     multiplication (`u + v - 2 * u * v`).
-   - `b2aLocal`, `b2aShare`, `reconstruct_b2aShare`: full `k`-bit `B2A` combining `k` bit
-     injections into one resharing.
+   - `b2aLocal`, `b2aShare`, `reconstruct_b2aShare`: full `k`-bit `B2A`, injecting each bit
+     `u ⊕ v ↦ u + v - 2 * u * v` (`Cslib.BitString.bitVal_xor`) into `ZMod (2 ^ k)` and combining
+     the `k` injections into one resharing.
    - `b2aProtocol`, `b2aProtocol_one_private`: self-contained `noOracleSpec` `B2A` protocol with
      exact `1`-party simulation (`I.card ≤ 1`) on consistent `RSS3Share (BitString k)` inputs.
 2. **Ripple-Carry Adder and Arithmetic-to-Binary (`A2B`):**
@@ -39,13 +38,16 @@ This module formalizes the 3-party Arithmetic (`ZMod (2 ^ k)`), Binary (`BitStri
    - `rippleCarryShare`, `rippleAddShare`, `reconstruct_rippleAddShare`, `a2bShare`,
      `reconstruct_a2bShare`: 3-party replicated binary ripple-carry adder and `A2B` conversion
      (using `Replicated3PC.rss3MulLocal` over `BooleanRing Bool` for each binary AND gate).
-   - `rippleAdd_one_private`, `a2b_one_private`: exact `1`-party view-and-output privacy via a
-     sequential gate-by-gate carry-transcript bijection composed with `reshareEquiv` on
-     `BitString k`.
+   - `rippleAdd_carryView_eq_uniform`, `a2b_carryView_eq_uniform`: party `i`'s carry-gate
+     transcript and own output-refresh coin `d i`, jointly with the output sharing, are uniform and
+     independent of the inputs, via a sequential gate-by-gate carry-transcript bijection composed
+     with `reshareEquiv` on `BitString k`. These are not full view statements: the incoming refresh
+     coin `d (i + 1)`, which party `i` needs to form its output share, is not part of the tuple.
 3. **Yao ↔ Binary (`Y2B`, `B2Y`) and Round-Trips:**
-   - `YShare3`, `YShare3.Valid`, `y2bExtract`, `y2bExtract_correct`, `y2bProtocol`,
-     `y2bProtocol_one_private`: zero-communication point-and-permute `Y2B` extraction with
-     `PerfectSemiHonestPrivateLe 1`.
+   - `YShare3`, `YShare3.Valid`, `y2bExtract`, `y2bExtract_correct`: zero-communication
+     point-and-permute `Y2B` extraction. `y2bExtract` yields a 2-party XOR sharing
+     `(perm, color)` of `x` between the garblers `P₀, P₁` (who know `perm`) and the evaluator `P₂`
+     (who knows `color`), not a 3-party `RSS3Share (BitString k)`.
    - `b2yProtocol`, `b2yProtocol_correct`, `b2yProtocol_one_private`: 3-party information-theoretic
      OT label transfer (`0 → 1`, `0 → 2`, `1 → 2`) requiring zero base OTs, with exact correctness
      and `1`-party simulation privacy.
@@ -56,18 +58,18 @@ This module formalizes the 3-party Arithmetic (`ZMod (2 ^ k)`), Binary (`BitStri
 
 * Standalone formalization motivated by [MohasselRindal2018] rather than tied to numbered theorem
   statements in that paper.
-* All privacy theorems prove exact information-theoretic 1-party simulation in `noOracleWorld`
+* `b2aProtocol_one_private` and `b2yProtocol_one_private` prove exact information-theoretic
+  1-party simulation in `noOracleWorld` on consistent replicated inputs `fun i => partyHold b i`,
   with `noncomputable` simulators (no PPT efficiency certificate, `#5293`).
-* `b2aProtocol_one_private` and `b2yProtocol_one_private` hold on consistent replicated inputs
-  `fun i => partyHold b i`; `rippleAdd_one_private` and `a2b_one_private` state the joint
-  transcript-and-output equivalence over uniform carry/refresh/mask coins directly.
+* `rippleAdd_carryView_eq_uniform` and `a2b_carryView_eq_uniform` are distributional statements
+  over uniform carry/refresh/mask coins rather than `Protocol` simulations, and they omit party
+  `i`'s incoming output-refresh coin `d (i + 1)` from the view tuple.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.MPC.ABY3.zmodToBits`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.boolToZMod`: little-endian `ZMod (2 ^ k) → BitString k` and
-  `Bool → ZMod (2 ^ k)` embeddings paired with `MPC.bitsToZMod`.
-* `Cslib.Crypto.Protocols.MPC.ABY3.b2aBit`, `Cslib.Crypto.Protocols.MPC.ABY3.b2aLocal`,
+* `Cslib.Crypto.Protocols.MPC.ABY3.zmodToBits`: little-endian `ZMod (2 ^ k) → BitString k`
+  conversion inverse to `MPC.bitsToZMod`.
+* `Cslib.Crypto.Protocols.MPC.ABY3.b2aLocal`,
   `Cslib.Crypto.Protocols.MPC.ABY3.b2aShare`, `Cslib.Crypto.Protocols.MPC.ABY3.b2aSchedule`,
   `Cslib.Crypto.Protocols.MPC.ABY3.B2ACoins`, `Cslib.Crypto.Protocols.MPC.ABY3.b2aProtocol`,
   `Cslib.Crypto.Protocols.MPC.ABY3.b2aSimView`: 3PC `B2A` conversion and protocol.
@@ -78,8 +80,8 @@ This module formalizes the 3-party Arithmetic (`ZMod (2 ^ k)`), Binary (`BitStri
   `Cslib.Crypto.Protocols.MPC.ABY3.a2bShare`,
   `Cslib.Crypto.Protocols.MPC.ABY3.rippleCarryView`: 3PC binary ripple-carry adder and `A2B`.
 * `Cslib.Crypto.Protocols.MPC.ABY3.YShare3`, `Cslib.Crypto.Protocols.MPC.ABY3.YShare3.Valid`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.y2bExtract`, `Cslib.Crypto.Protocols.MPC.ABY3.y2bProtocol`:
-  3-party Yao wire-label sharing and zero-communication `Y2B`.
+  `Cslib.Crypto.Protocols.MPC.ABY3.y2bExtract`: 3-party Yao wire-label sharing and
+  zero-communication `Y2B` extraction.
 * `Cslib.Crypto.Protocols.MPC.ABY3.b2ySchedule`, `Cslib.Crypto.Protocols.MPC.ABY3.B2YIn`,
   `Cslib.Crypto.Protocols.MPC.ABY3.B2YCoins`, `Cslib.Crypto.Protocols.MPC.ABY3.B2YOut`,
   `Cslib.Crypto.Protocols.MPC.ABY3.b2yProtocol`, `Cslib.Crypto.Protocols.MPC.ABY3.b2yIdealOut`,
@@ -88,21 +90,19 @@ This module formalizes the 3-party Arithmetic (`ZMod (2 ^ k)`), Binary (`BitStri
 ## Main results
 
 * `Cslib.Crypto.Protocols.MPC.ABY3.bitsToZMod_zmodToBits`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.zmodToBits_bitsToZMod`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.boolToZMod_xor`: binary-arithmetic bridge identities.
-* `Cslib.Crypto.Protocols.MPC.ABY3.reconstruct_b2aBit`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.reconstruct_b2aShare`,
+  `Cslib.Crypto.Protocols.MPC.ABY3.zmodToBits_bitsToZMod`: binary-arithmetic bridge identities.
+* `Cslib.Crypto.Protocols.MPC.ABY3.reconstruct_b2aShare`,
   `Cslib.Crypto.Protocols.MPC.ABY3.b2aProtocol_one_private`: `B2A` correctness and 1-privacy.
 * `Cslib.Crypto.Protocols.MPC.ABY3.bitsToZMod_rippleAdd`,
   `Cslib.Crypto.Protocols.MPC.ABY3.reconstruct_rippleAddShare`,
   `Cslib.Crypto.Protocols.MPC.ABY3.reconstruct_a2bShare`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.rippleAdd_one_private`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.a2b_one_private`: `A2B` correctness and 1-privacy.
+  `Cslib.Crypto.Protocols.MPC.ABY3.rippleAdd_carryView_eq_uniform`,
+  `Cslib.Crypto.Protocols.MPC.ABY3.a2b_carryView_eq_uniform`: `A2B` correctness and uniformity of
+  the carry-gate transcript jointly with the output sharing.
 * `Cslib.Crypto.Protocols.MPC.ABY3.y2bExtract_correct`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.y2bProtocol_one_private`,
   `Cslib.Crypto.Protocols.MPC.ABY3.b2yProtocol_correct`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.b2yProtocol_one_private`: `Y2B` and `B2Y` correctness and
-  1-privacy.
+  `Cslib.Crypto.Protocols.MPC.ABY3.b2yProtocol_one_private`: `Y2B` correctness and `B2Y`
+  correctness and 1-privacy.
 * `Cslib.Crypto.Protocols.MPC.ABY3.roundtrip_A_B_A`,
   `Cslib.Crypto.Protocols.MPC.ABY3.roundtrip_B_A_B`,
   `Cslib.Crypto.Protocols.MPC.ABY3.roundtrip_B_Y_B`: full `A ↔ B ↔ Y` round-trips.
@@ -126,10 +126,6 @@ open Cslib.Crypto.Protocols.MPC.Replicated3PC
 @[expose] def zmodToBits {k : ℕ} (x : ZMod (2 ^ k)) : BitString k :=
   (BitString.equivFin k).symm ⟨x.val, x.val_lt⟩
 
-/-- Embed a Boolean bit into `ZMod (2 ^ k)` as `0` or `1`. -/
-@[expose] def boolToZMod {k : ℕ} (b : Bool) : ZMod (2 ^ k) :=
-  (b.toNat : ZMod (2 ^ k))
-
 /-- Converting `x : ZMod (2 ^ k)` to `BitString k` and back via `MPC.bitsToZMod` recovers `x`. -/
 @[simp] theorem bitsToZMod_zmodToBits {k : ℕ} (x : ZMod (2 ^ k)) :
     bitsToZMod (2 ^ k) (zmodToBits x) = x := by
@@ -143,55 +139,24 @@ open Cslib.Crypto.Protocols.MPC.Replicated3PC
   simp only [zmodToBits, bitsToZMod, Equiv.apply_symm_apply, Fin.val_mk,
     ZMod.val_natCast_of_lt (BitString.equivFin k bits).isLt]
 
-/-- Core bit-to-arithmetic identity over `ZMod (2 ^ k)`: `a ⊕ b = a + b - 2 a b`. -/
-theorem boolToZMod_xor {k : ℕ} (a b : Bool) :
-    boolToZMod (k := k) (a + b) =
-      boolToZMod a + boolToZMod b - 2 * (boolToZMod a * boolToZMod b) := by
-  have h1 : (false + false : Bool) = false := rfl
-  have h2 : (false + true : Bool) = true := rfl
-  have h3 : (true + false : Bool) = true := rfl
-  have h4 : (true + true : Bool) = false := rfl
-  cases a <;> cases b <;> simp only [h1, h2, h3, h4, boolToZMod, Bool.toNat_false,
-    Bool.toNat_true, Nat.cast_zero, Nat.cast_one] <;> ring
-
-/-- Single-bit ABY3 `B2A` via one `rss3MulLocal` over `ZMod (2 ^ k)`:
-`u = b 0 ⊕ b 1`, `v = b 2`, `u + v - 2 * u * v = b 0 ⊕ b 1 ⊕ b 2`. -/
-@[expose] def b2aBit (k : ℕ) (b : RSS3Share Bool) (m : ZMod (2 ^ k))
-    (α : RSS3Share (ZMod (2 ^ k))) : RSS3Share (ZMod (2 ^ k)) :=
-  let uShare : RSS3Share (ZMod (2 ^ k)) := ![m, boolToZMod (b 0 + b 1) - m, 0]
-  let vShare : RSS3Share (ZMod (2 ^ k)) := ![0, 0, boolToZMod (b 2)]
-  fun i => uShare i + vShare i - 2 * rss3MulLocal uShare vShare α i
-
-/-- **Single-Bit `b2aBit` Correctness** via one `rss3MulLocal` over `ZMod (2 ^ k)`. -/
-theorem reconstruct_b2aBit (k : ℕ) (b : RSS3Share Bool) (m : ZMod (2 ^ k))
-    (α : RSS3Share (ZMod (2 ^ k))) (hα : reconstruct α = 0) :
-    reconstruct (b2aBit k b m α) = boolToZMod (reconstruct b) := by
-  let u : RSS3Share (ZMod (2 ^ k)) := ![m, boolToZMod (b 0 + b 1) - m, 0]
-  let v : RSS3Share (ZMod (2 ^ k)) := ![0, 0, boolToZMod (b 2)]
-  rw [show reconstruct (b2aBit k b m α) =
-      reconstruct u + reconstruct v - 2 * reconstruct (rss3MulLocal u v α) by
-    simp only [reconstruct, b2aBit, u, v]
-    ring,
-    reconstruct_rss3MulLocal hα,
-    show reconstruct u = boolToZMod (b 0 + b 1) by simp [reconstruct, u],
-    show reconstruct v = boolToZMod (b 2) by simp [reconstruct, v],
-    ← boolToZMod_xor, reconstruct]
-
 /-- Local additive share for `k`-bit `B2A` given `P₀`'s masks `m` (or `P₁`'s `u - m`). -/
 @[expose] def b2aLocal (k : ℕ) (i : Fin 3) (vb : BitString k × BitString k)
     (mask : Fin k → ZMod (2 ^ k)) : ZMod (2 ^ k) :=
   match i with
-  | 0 => ∑ j : Fin k, (2 : ZMod (2 ^ k)) ^ j.val * boolToZMod (vb.fst j + vb.snd j)
+  | 0 => ∑ j : Fin k, (2 : ZMod (2 ^ k)) ^ j.val *
+      bitVal (ZMod (2 ^ k)) (vb.fst j + vb.snd j)
   | 1 => ∑ j : Fin k, (2 : ZMod (2 ^ k)) ^ j.val *
-      (boolToZMod (vb.snd j) - 2 * mask j * boolToZMod (vb.snd j))
-  | 2 => ∑ j : Fin k, (2 : ZMod (2 ^ k)) ^ j.val * (-2 * mask j * boolToZMod (vb.fst j))
+      (bitVal (ZMod (2 ^ k)) (vb.snd j) - 2 * mask j * bitVal (ZMod (2 ^ k)) (vb.snd j))
+  | 2 => ∑ j : Fin k, (2 : ZMod (2 ^ k)) ^ j.val *
+      (-2 * mask j * bitVal (ZMod (2 ^ k)) (vb.fst j))
 
 /-- Full `k`-bit ABY3 `B2A` output sharing combining `k` bit injections into one resharing `α`. -/
 @[expose] def b2aShare (k : ℕ) (b : RSS3Share (BitString k)) (m : Fin k → ZMod (2 ^ k))
     (α : RSS3Share (ZMod (2 ^ k))) : RSS3Share (ZMod (2 ^ k)) :=
   fun i => match i with
   | 0 => b2aLocal k 0 (partyHold b 0) m + α 0
-  | 1 => b2aLocal k 1 (partyHold b 1) (fun j => boolToZMod (b 0 j + b 1 j) - m j) + α 1
+  | 1 =>
+    b2aLocal k 1 (partyHold b 1) (fun j => bitVal (ZMod (2 ^ k)) (b 0 j + b 1 j) - m j) + α 1
   | 2 => b2aLocal k 2 (partyHold b 2) m + α 2
 
 /-- **ABY3 `k`-Bit `B2A` Correctness:** when `reconstruct α = 0`, `b2aShare` reconstructs to
@@ -200,17 +165,17 @@ theorem reconstruct_b2aShare (k : ℕ) (b : RSS3Share (BitString k)) (m : Fin k 
     (α : RSS3Share (ZMod (2 ^ k))) (hα : reconstruct α = 0) :
     reconstruct (b2aShare k b m α) = bitsToZMod (2 ^ k) (reconstruct b) := by
   have h1 : b2aLocal k 0 (partyHold b 0) m +
-      b2aLocal k 1 (partyHold b 1) (fun j => boolToZMod (b 0 j + b 1 j) - m j) +
+      b2aLocal k 1 (partyHold b 1) (fun j => bitVal (ZMod (2 ^ k)) (b 0 j + b 1 j) - m j) +
       b2aLocal k 2 (partyHold b 2) m = bitsToZMod (2 ^ k) (reconstruct b) := by
     rw [bitsToZMod_eq_sum]
     simp only [b2aLocal, partyHold, Fin.reduceAdd, ← Finset.sum_add_distrib]
     refine Finset.sum_congr rfl fun j _ => ?_
-    change _ = boolToZMod ((reconstruct b) j) * (2 : ZMod (2 ^ k)) ^ j.val
-    rw [show (reconstruct b) j = (b 0 j + b 1 j) + b 2 j from rfl,
-      boolToZMod_xor (b 0 j + b 1 j) (b 2 j)]
+    rw [show (((reconstruct b) j).toNat : ZMod (2 ^ k)) = bitVal (ZMod (2 ^ k)) ((reconstruct b) j)
+        by cases (reconstruct b) j <;> simp [bitVal],
+      show (reconstruct b) j = ((b 0 j + b 1 j) ^^ b 2 j) from rfl, bitVal_xor]
     ring
   rw [show reconstruct (b2aShare k b m α) = (b2aLocal k 0 (partyHold b 0) m +
-      b2aLocal k 1 (partyHold b 1) (fun j => boolToZMod (b 0 j + b 1 j) - m j) +
+      b2aLocal k 1 (partyHold b 1) (fun j => bitVal (ZMod (2 ^ k)) (b 0 j + b 1 j) - m j) +
       b2aLocal k 2 (partyHold b 2) m) + reconstruct α by
     simp only [reconstruct, b2aShare]
     ring, h1, hα, add_zero]
@@ -236,7 +201,7 @@ abbrev B2ACoins (k : ℕ) : Fin 3 → Type
     | 2 => ProbComp.uniform (ZMod (2 ^ k))
   steps :=
     .message (sender := 0) (receiver := 1)
-      (fun (vb, (m, _)) j => boolToZMod (vb.fst j + vb.snd j) - m j) <|
+      (fun (vb, (m, _)) j => bitVal (ZMod (2 ^ k)) (vb.fst j + vb.snd j) - m j) <|
     .message (sender := 0) (receiver := 2) (fun ((_, (m, _)), _) => m) <|
     .message (sender := 0) (receiver := 2) (fun (((_, (_, c0)), _), _) => c0) <|
     .message (sender := 1) (receiver := 0) (fun ((((_, c1), _), _), _) => c1) <|
@@ -272,7 +237,7 @@ abbrev B2ACoins (k : ℕ) : Fin 3 → Type
 private def b2aCoinsEquiv (k : ℕ) (b : RSS3Share (BitString k)) (i : Fin 3) :
     ((j : Fin 3) → B2ACoins k j) ≃
       (ZMod (2 ^ k) × ZMod (2 ^ k)) × ((Fin k → ZMod (2 ^ k)) × ZMod (2 ^ k)) :=
-  let uVec : Fin k → ZMod (2 ^ k) := fun j => boolToZMod (b 0 j + b 1 j)
+  let uVec : Fin k → ZMod (2 ^ k) := fun j => bitVal (ZMod (2 ^ k)) (b 0 j + b 1 j)
   let locOf (m : Fin k → ZMod (2 ^ k)) : Fin 3 → ZMod (2 ^ k)
     | 0 => b2aLocal k 0 (partyHold b 0) m
     | 1 => b2aLocal k 1 (partyHold b 1) (fun l => uVec l - m l)
@@ -296,7 +261,7 @@ private def b2aCoinsEquiv (k : ℕ) (b : RSS3Share (BitString k)) (i : Fin 3) :
 
 private theorem b2aCoinsEquiv_apply (k : ℕ) (b : RSS3Share (BitString k)) (i : Fin 3)
     (r : (j : Fin 3) → B2ACoins k j) :
-    let uVec : Fin k → ZMod (2 ^ k) := fun j => boolToZMod (b 0 j + b 1 j)
+    let uVec : Fin k → ZMod (2 ^ k) := fun j => bitVal (ZMod (2 ^ k)) (b 0 j + b 1 j)
     let loc0 := b2aLocal k 0 (partyHold b 0) (r 0).fst
     let loc1 := b2aLocal k 1 (partyHold b 1) (fun l => uVec l - (r 0).fst l)
     b2aCoinsEquiv k b i r =
@@ -311,8 +276,8 @@ theorem b2aProtocol_one_private (k : ℕ) (b : RSS3Share (BitString k))
     (I : Finset (Fin 3)) (hI : I.card ≤ 1) :
     let inp : Fin 3 → BitString k × BitString k := fun i => partyHold b i
     ProbComp.eval (idealJoint
-      (rss3ViewFunctionality fun _ : Fin 3 → BitString k × BitString k =>
-        bitsToZMod (2 ^ k) (reconstruct b))
+      (rss3ViewFunctionality fun x : Fin 3 → BitString k × BitString k =>
+        bitsToZMod (2 ^ k) (reconstruct fun j => (x j).fst))
       I (singlePartySim (fun _ => (Fin k → ZMod (2 ^ k)) × ZMod (2 ^ k)) (b2aSimView k) I) inp) =
     (b2aProtocol k).realJoint noOracleWorld I inp := by
   intro inp
@@ -322,12 +287,12 @@ theorem b2aProtocol_one_private (k : ℕ) (b : RSS3Share (BitString k))
     match j with | 0 => ⟨(0, 0)⟩ | 1 => ⟨0⟩ | 2 => ⟨0⟩
   rw [eval_idealJoint_rss3ViewFunctionality]
   have hls : ∀ m, b2aLocal k 0 (partyHold b 0) m +
-      b2aLocal k 1 (partyHold b 1) (fun l => boolToZMod (b 0 l + b 1 l) - m l) +
+      b2aLocal k 1 (partyHold b 1) (fun l => bitVal (ZMod (2 ^ k)) (b 0 l + b 1 l) - m l) +
       b2aLocal k 2 (partyHold b 2) m = bitsToZMod (2 ^ k) (reconstruct b) := fun m => by
     simpa only [reconstruct, b2aShare, Pi.zero_apply, add_zero] using
       reconstruct_b2aShare k b m 0 (by simp)
   refine idealJoint_eq_realJoint_of_equiv (b2aProtocol k) (fun j => by fin_cases j <;> rfl)
-    (fun _ p j => partyHold (shareOfPair (bitsToZMod (2 ^ k) (reconstruct b)) p) j)
+    (fun y p j => partyHold (shareOfPair (bitsToZMod (2 ^ k) (reconstruct fun l => (y l).fst)) p) j)
     (fun _ => (Fin k → ZMod (2 ^ k)) × ZMod (2 ^ k)) (b2aSimView k) (fun i =>
       ⟨b2aCoinsEquiv k b i, fun r => ⟨?_, ?_⟩⟩) I hI
   · ext j
@@ -665,10 +630,13 @@ private def rippleCarryEquiv {k : ℕ} (A B : RSS3Share (BitString k)) (i : Fin 
   right_inv t := funext fun j =>
     (rippleCarryInv_right A B i t k le_rfl).1 j j.isLt
 
-/-- **ABY3 `rippleAddShare` 1-Privacy:** party `i`'s complete carry transcript and refresh coin
-paired with the output sharing equal independent uniform simulator coins paired with a fresh
-uniform `RSS3Share (BitString k)` sharing of `rippleAdd (reconstruct A) (reconstruct B)`. -/
-theorem rippleAdd_one_private {k : ℕ} (A B : RSS3Share (BitString k)) (i : Fin 3) :
+/-- **ABY3 `rippleAddShare` carry-view uniformity:** over uniform carry coins `c` and output-refresh
+coins `d`, party `i`'s `k`-gate carry transcript `rippleCarryView A B i c` and its own refresh coin
+`d i`, paired with the output sharing, are distributed as independent uniform values paired with a
+fresh uniform `RSS3Share (BitString k)` sharing of `rippleAdd (reconstruct A) (reconstruct B)`.
+The incoming refresh coin `d (i + 1)`, which party `i` receives to form its output share, is not
+part of the tuple. -/
+theorem rippleAdd_carryView_eq_uniform {k : ℕ} (A B : RSS3Share (BitString k)) (i : Fin 3) :
     let outOf : (Fin 3 → BitString k) × (Fin 3 → BitString k) → RSS3Share (BitString k) :=
       fun ⟨c, d⟩ => rippleAddShare A B (fun j p => c p j + c (p + 1) j) (fun p => d p + d (p + 1))
     ((PMF.uniformOfFintype ((Fin 3 → BitString k) × (Fin 3 → BitString k))).map fun ⟨c, d⟩ =>
@@ -720,11 +688,12 @@ theorem rippleAdd_one_private {k : ℕ} (A B : RSS3Share (BitString k)) (i : Fin
         u2 + (d2 + d0) = (u0 + u1 + u2) - (u0 + d0 - d1) - (u1 + d1 - d2) := by decide
     exact hb _ _ _ _ _ _
 
-/-- **ABY3 `A2B` 1-Privacy:** party `i`'s full `A2B` transcript (mask share, all `k` carry-gate
-triples, and output refresh coin) paired with the output sharing equal independent uniform
-simulator coins paired with a fresh `RSS3Share (BitString k)` sharing of
-`zmodToBits (reconstruct x)`. -/
-theorem a2b_one_private {k : ℕ} (x : RSS3Share (ZMod (2 ^ k))) (i : Fin 3) :
+/-- **ABY3 `A2B` carry-view uniformity:** over a uniform mask `m` and uniform carry and refresh
+coins, party `i`'s view of the mask, its `k` carry-gate triples, and its own output-refresh coin
+`d i`, paired with the output sharing, are distributed as independent uniform values paired with a
+fresh `RSS3Share (BitString k)` sharing of `zmodToBits (reconstruct x)`. The incoming refresh coin
+`d (i + 1)` is not part of the tuple. -/
+theorem a2b_carryView_eq_uniform {k : ℕ} (x : RSS3Share (ZMod (2 ^ k))) (i : Fin 3) :
     let mVis : BitString k → BitString k := fun m => match i with
       | 0 => m
       | 1 => zmodToBits (x 0 + x 1) + m
@@ -758,7 +727,7 @@ theorem a2b_one_private {k : ℕ} (x : RSS3Share (ZMod (2 ^ k))) (i : Fin 3) :
         (reconstruct_a2bShare x m (fun _ => 0) 0 (fun _ => rfl) rfl)
     simpa only [PMF.map_comp, Function.comp_def, hsec, a2bShare, Aof, B] using congrArg
       (PMF.map fun p : ((Fin k → Bool × Bool × Bool) × BitString k) × RSS3Share (BitString k) =>
-        ((mVis m, p.fst.fst, p.fst.snd), p.snd)) (rippleAdd_one_private (Aof m) B i)
+        ((mVis m, p.fst.fst, p.fst.snd), p.snd)) (rippleAdd_carryView_eq_uniform (Aof m) B i)
   rw [← PMF.uniformOfFintype_prod, PMF.map_bind]
   trans (PMF.uniformOfFintype (BitString k)).bind fun m =>
       (PMF.uniformOfFintype ((Fin k → Bool × Bool × Bool) × BitString k ×
@@ -768,11 +737,12 @@ theorem a2b_one_private {k : ℕ} (x : RSS3Share (ZMod (2 ^ k))) (i : Fin 3) :
     funext m
     rw [PMF.map_comp, ← hmVis m]
     exact hrip m
-  · conv_rhs => rw [← PMF.uniformOfFintype_prod, PMF.map_bind,
-      ← PMF.uniformOfFintype_map_equiv hmEquiv, PMF.bind_map]
-    congr 1
-    funext m
-    simp only [Function.comp_apply, PMF.map_comp]
+  · refine (PMF.uniformOfFintype_bind_equiv hmEquiv fun mv =>
+      (PMF.uniformOfFintype ((Fin k → Bool × Bool × Bool) × BitString k ×
+        (BitString k × BitString k))).map fun ⟨t, di, op⟩ =>
+        ((mv, t, di), shareOfPair (zmodToBits (reconstruct x)) op)).trans ?_
+    conv_rhs => rw [← PMF.uniformOfFintype_prod, PMF.map_bind]
+    simp only [PMF.map_comp]
     rfl
 
 /-! ### 3. Yao ↔ Binary (`Y2B`, `B2Y`) and `A ↔ B ↔ Y` Round-Trips -/
@@ -790,7 +760,8 @@ structure YShare3 (k : ℕ) (L : Type*) where
 @[expose] def YShare3.Valid {k : ℕ} {L : Type*} (y : YShare3 k L) (x : BitString k) : Prop :=
   ∀ j : Fin k, y.active j = (y.lbl j (x j), y.perm j + x j)
 
-/-- Zero-communication point-and-permute `Y2B` color-bit extraction. -/
+/-- Zero-communication point-and-permute `Y2B` color-bit extraction: the garblers' `perm` and the
+evaluator's color bits, a 2-party XOR sharing of the encoded value. -/
 @[expose] def y2bExtract {k : ℕ} {L : Type*} (y : YShare3 k L) : BitString k × BitString k :=
   (y.perm, fun j => (y.active j).snd)
 
@@ -801,36 +772,6 @@ theorem y2bExtract_correct {k : ℕ} {L : Type*} {y : YShare3 k L} {x : BitStrin
   change y.perm j + (y.active j).snd = x j
   rw [hv j]
   exact BitString.add_cancel_left (y.perm) x |> fun h => congrFun h j
-
-/-- Zero-communication `noOracleSpec` protocol for `Y2B` (empty schedule `[]`): garblers output
-`perm`, evaluator outputs `fun j => (active j).snd`. -/
-@[expose] def y2bProtocol (k : ℕ) (L : Type) : Protocol 3 noOracleSpec []
-    (fun i => match i with | 0 => BitString k | 1 => BitString k | 2 => Fin k → L × Bool)
-    (fun _ => Unit) (fun _ => BitString k) where
-  sampleCoins _ := pure ()
-  steps := .done fun i (xi, _) => match i, xi with
-    | 0, perm => perm
-    | 1, perm => perm
-    | 2, active => fun j => (active j).snd
-
-/-- **`Y2B` 1-Privacy** (zero-communication): `y2bProtocol` satisfies exact
-`PerfectSemiHonestPrivateLe 1`. -/
-theorem y2bProtocol_one_private (k : ℕ) (L : Type) :
-    PerfectSemiHonestPrivateLe 1 (y2bProtocol k L) noOracleWorld
-      (Functionality.ofDeterministic fun inp i => match i, inp i with
-        | 0, perm => perm
-        | 1, perm => perm
-        | 2, active => fun j => (active j).snd)
-      (fun _ xI _ => pure fun j => ⟨xI j, (), ()⟩) := by
-  refine perfectSemiHonestPrivateLe_of_deterministic 1 _ _ _ _ (fun _ _ x => ?_) (fun x r hr => ?_)
-  · simp only [Protocol.evalWith_eq, y2bProtocol, ProbComp.eval_pi_pure, Steps.evalWith_done,
-      PMF.pure_bind, PMF.pure_map]
-    rfl
-  · simp only [Protocol.evalWith_eq, y2bProtocol, ProbComp.eval_pi_pure, Steps.evalWith_done,
-      PMF.pure_bind, PMF.pure_map, PMF.mem_support_pure_iff] at hr
-    subst hr
-    funext i
-    fin_cases i <;> rfl
 
 /-- Schedule for `b2yProtocol`: 3-party information-theoretic OT label transfer (`0 → 1`, `0 → 2`,
 `1 → 2`), requiring zero base OTs. -/

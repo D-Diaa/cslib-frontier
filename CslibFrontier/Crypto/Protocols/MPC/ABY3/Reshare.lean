@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Crypto.Protocols.MPC.NoOracle
 public import CslibFrontier.Crypto.Protocols.MPC.Replicated3PC
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.UniformRelabel
@@ -24,8 +25,8 @@ This module builds on `CslibFrontier.Crypto.Protocols.MPC.Replicated3PC` (`RSS3S
 [Araki, Furukawa, Lindell, Nof, and Ohara][ArakiFurukawaLindellNofOhara2016]) in `noOracleWorld`
 without a trusted zero-sharing setup:
 
-1. **Deterministic execution and coin-bijection 1-privacy engine** (`stepsExecDet`,
-   `protocolViewDet`, `protocolOutDet`, `singlePartySim`, `idealJoint_eq_realJoint_of_equiv`):
+1. **Coin-bijection 1-privacy engine** (`singlePartySim`, `idealJoint_eq_realJoint_of_equiv`,
+   built on the deterministic `noOracleSpec` execution of `Cslib.Crypto.Protocols.MPC.NoOracle`):
    for any 3-party `noOracleSpec` protocol with uniform party coins, an explicit coin-space
    bijection `((j : Fin 3) → Coins j) ≃ IdealR × SimC i` certifies exact distributional equality
    of ideal and real joint view-and-output distributions for every static coalition `I` with
@@ -33,14 +34,15 @@ without a trusted zero-sharing setup:
 2. **Self-contained resharing (`reshareProtocol`, `reshareProtocol_one_private`):** given any
    per-party local share map `loc : (i : Fin 3) → In i → R` over a finite additive commutative
    group `R`, the three parties generate a correlated zero-sharing `c i - c (i + 1)` from uniform
-   local coins `c i` and reshare `z i = loc i (x i) + c i - c (i + 1)` with **1 ring element per
-   party** (`reshare1RoundSchedule`), achieving exact `PerfectSemiHonestPrivateLe 1` against
-   `rss3ViewFunctionality`.
+   local coins `c i` and reshare `z i = loc i (x i) + c i - c (i + 1)`. `reshareSchedule` has 6
+   messages: 3 for the coin exchange, which does not depend on the inputs, and 3 online messages of
+   **1 ring element per party**. `reshareProtocol_one_private` proves exact
+   `PerfectSemiHonestPrivateLe 1` against `rss3ViewFunctionality`.
 3. **Multiplication and length-`m` dot product (`mulProtocol`, `dotProdLocal`, `dotProdShare`,
    `reconstruct_dotProdShare`, `dotProdProtocol`, `dotProdProtocol_one_private`):** instantiates
    `reshareProtocol` for single ring multiplication and length-`m` vector inner products over any
-   finite commutative ring `R`, keeping online resharing communication at 1 ring element per party
-   independent of vector length `m`.
+   finite ring `R` (the correctness identity `reconstruct_dotProdShare` uses commutativity), keeping
+   online resharing communication at 1 ring element per party independent of vector length `m`.
 
 ## Scope
 
@@ -59,14 +61,9 @@ without a trusted zero-sharing setup:
 
 * `Cslib.Crypto.Protocols.MPC.ABY3.rss3ViewFunctionality`: ideal 3-party functionality dealing
   uniform replicated share pairs `partyHold z i` via `ProbComp.sampleAdditiveShares 3`.
-* `Cslib.Crypto.Protocols.MPC.ABY3.stepsExecDet`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.protocolViewDet`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.protocolOutDet`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.mkSingletonView`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.singlePartySim`: deterministic `noOracleSpec` execution and
-  generic 1-party coalition simulator.
-* `Cslib.Crypto.Protocols.MPC.ABY3.reshare1RoundSchedule`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.reshareSchedule`,
+* `Cslib.Crypto.Protocols.MPC.ABY3.mkSingletonView`,
+  `Cslib.Crypto.Protocols.MPC.ABY3.singlePartySim`: generic 1-party coalition simulator.
+* `Cslib.Crypto.Protocols.MPC.ABY3.reshareSchedule`,
   `Cslib.Crypto.Protocols.MPC.ABY3.reshareProtocol`,
   `Cslib.Crypto.Protocols.MPC.ABY3.reshareRecv`,
   `Cslib.Crypto.Protocols.MPC.ABY3.reshareSimView`,
@@ -80,9 +77,8 @@ without a trusted zero-sharing setup:
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.ABY3.stepsEvalWith_noOracle_eq_pure`,
-  `Cslib.Crypto.Protocols.MPC.ABY3.idealJoint_eq_realJoint_of_equiv`: deterministic evaluation and
-  coin-bijection 1-privacy engine for 3-party `noOracleSpec` protocols.
+* `Cslib.Crypto.Protocols.MPC.ABY3.idealJoint_eq_realJoint_of_equiv`: coin-bijection 1-privacy
+  engine for 3-party `noOracleSpec` protocols.
 * `Cslib.Crypto.Protocols.MPC.ABY3.eval_sampleAdditiveShares_three`,
   `Cslib.Crypto.Protocols.MPC.ABY3.eval_idealJoint_rss3ViewFunctionality`: uniform-pair form of
   3-party additive sharing and of the `rss3ViewFunctionality` ideal joint distribution.
@@ -108,7 +104,7 @@ namespace Cslib.Crypto.Protocols.MPC.ABY3
 open Cslib.Probability Cslib.ProbComp Cslib.Crypto.Protocols.MPC
 open Cslib.Crypto.Protocols.MPC.Replicated3PC
 
-/-! ### 1. Deterministic `noOracleSpec` Execution and 1-Party Simulation Engine -/
+/-! ### 1. 1-Party Simulation Engine for `noOracleSpec` Protocols -/
 
 /-- Complete two shares `(p.fst, p.snd)` and a secret `s` into a 3-party replicated sharing
 summing to `s`. -/
@@ -177,48 +173,15 @@ theorem eval_rss3ViewFunctionality {R : Type} [AddCommGroup R] [Fintype R]
 /-- The ideal joint distribution of `rss3ViewFunctionality target` agrees with that of the
 functionality dealing `partyHold (shareOfPair (target y) p)` from a uniform pair `p : R × R`. -/
 theorem eval_idealJoint_rss3ViewFunctionality {R : Type} [AddCommGroup R] [Fintype R]
-    {sc : Schedule 3 noOracleSpec} {In Coins : Fin 3 → Type}
-    (target : ((j : Fin 3) → In j) → R) (I : Finset (Fin 3))
-    (S : SetupSimulator sc In In Coins (fun _ => R × R) I) (x : (j : Fin 3) → In j) :
+    {spec : MultiOracleSpec} {sc : Schedule 3 spec} {X In Coins : Fin 3 → Type}
+    (target : ((j : Fin 3) → X j) → R) (I : Finset (Fin 3))
+    (S : SetupSimulator sc X In Coins (fun _ => R × R) I) (x : (j : Fin 3) → X j) :
     ProbComp.eval (idealJoint (rss3ViewFunctionality target) I S x) =
       ProbComp.eval (idealJoint
         (fun y => (fun p j => partyHold (shareOfPair (target y) p) j) <$>
           ProbComp.uniform (R × R)) I S x) := by
   simp only [eval_idealJoint, eval_rss3ViewFunctionality, ProbComp.eval_map,
     ProbComp.eval_uniform]
-
-/-- Deterministic received-transcript execution of `steps` when `spec = noOracleSpec`. -/
-@[expose] def stepsExecDet {m : ℕ} {State Out : Fin m → Type} {sc : Schedule m noOracleSpec}
-    (steps : Steps State Out sc) (st : (i : Fin m) → State i) : (i : Fin m) → sc.Received i :=
-  match steps with
-  | .done _ => fun _ => ()
-  | .message (sender := s) send next =>
-    let r := Round.deliverMessage (spec := noOracleSpec) (send (st s))
-    fun i => (r i, stepsExecDet next (fun j => (st j, r j)) i)
-  | .oracle (op := op) .. => Empty.elim op
-
-/-- Evaluating `steps` in `noOracleWorld` is deterministic and equals `PMF.pure (stepsExecDet ...)`.
--/
-theorem stepsEvalWith_noOracle_eq_pure {m : ℕ} {State Out : Fin m → Type}
-    {sc : Schedule m noOracleSpec} (steps : Steps State Out sc) (st : (i : Fin m) → State i) :
-    steps.evalWith noOracleWorld st = PMF.pure (stepsExecDet steps st) :=
-  match steps with
-  | .done _ => rfl
-  | .message _ next => by
-    simp [stepsExecDet, stepsEvalWith_noOracle_eq_pure next]
-  | .oracle (op := op) .. => Empty.elim op
-
-/-- Deterministic party views of a `noOracleSpec` protocol given inputs `x` and coins `r`. -/
-@[expose] def protocolViewDet {m : ℕ} {sc : Schedule m noOracleSpec} {In Coins Out : Fin m → Type}
-    (proto : Protocol m noOracleSpec sc In Coins Out) (x : (i : Fin m) → In i)
-    (r : (i : Fin m) → Coins i) (i : Fin m) : PartyView In Coins sc i :=
-  ⟨x i, r i, stepsExecDet proto.steps (fun j => (x j, r j)) i⟩
-
-/-- Deterministic party outputs of a `noOracleSpec` protocol given inputs `x` and coins `r`. -/
-@[expose] def protocolOutDet {m : ℕ} {sc : Schedule m noOracleSpec} {In Coins Out : Fin m → Type}
-    (proto : Protocol m noOracleSpec sc In Coins Out) (x : (i : Fin m) → In i)
-    (r : (i : Fin m) → Coins i) (i : Fin m) : Out i :=
-  proto.outputOfView i (protocolViewDet proto x r i)
 
 /-- Cast a single-party view onto a singleton coalition `I = {i}`. -/
 @[expose] def mkSingletonView {sc : Schedule 3 noOracleSpec} {In Coins : Fin 3 → Type}
@@ -228,7 +191,7 @@ theorem stepsEvalWith_noOracle_eq_pure {m : ℕ} {State Out : Fin m → Type}
     cast (congrArg (PartyView In Coins sc) (Finset.mem_singleton.mp (hI ▸ k.property)).symm) v
 
 /-- Generic 1-party coalition simulator for 3-party `noOracleSpec` protocols. -/
-@[expose] noncomputable def singlePartySim {sc : Schedule 3 noOracleSpec}
+noncomputable def singlePartySim {sc : Schedule 3 noOracleSpec}
     {In Coins Out : Fin 3 → Type} (SimC : Fin 3 → Type)
     [∀ i, Fintype (SimC i)] [∀ i, Nonempty (SimC i)]
     (simView : (i : Fin 3) → In i → Out i → SimC i → PartyView In Coins sc i)
@@ -308,20 +271,14 @@ theorem idealJoint_eq_realJoint_of_equiv {sc : Schedule 3 noOracleSpec}
 
 /-! ### 2. Self-Contained 3-Party Resharing, Multiplication, and Dot Product -/
 
-/-- Online 1-round resharing schedule: each party `j` sends **1 single ring element** to `j + 2`. -/
-@[expose] def reshare1RoundSchedule (R : Type) : Schedule 3 noOracleSpec :=
-  [.message 0 2 R, .message 1 0 R, .message 2 1 R]
-
-theorem reshare1RoundSchedule_length (R : Type) :
-    (reshare1RoundSchedule R).length = 3 := rfl
-
-/-- Self-contained `noOracleSpec` resharing schedule: zero-sharing coin exchange followed by 1
-ring element per party. -/
+/-- Self-contained `noOracleSpec` resharing schedule: an input-independent zero-sharing coin
+exchange (each party `j` sends its coin to `j + 2`) followed by the online round, in which each
+party `j` sends **1 ring element** to `j + 2`. -/
 @[expose] def reshareSchedule (R : Type) : Schedule 3 noOracleSpec :=
   [.message 0 2 R, .message 1 0 R, .message 2 1 R, .message 0 2 R, .message 1 0 R, .message 2 1 R]
 
 /-- Self-contained `noOracleSpec` 3-party resharing protocol from per-party local shares `loc`. -/
-@[expose] noncomputable def reshareProtocol {R : Type} [AddCommGroup R] [Fintype R]
+noncomputable def reshareProtocol {R : Type} [AddCommGroup R] [Fintype R]
     {In : Fin 3 → Type} (loc : (i : Fin 3) → In i → R) :
     Protocol 3 noOracleSpec (reshareSchedule R) In (fun _ => R) (fun _ => R × R) where
   sampleCoins _ := ProbComp.uniform R
@@ -419,7 +376,7 @@ theorem reshareRecv_ext {R : Type} (i : Fin 3) {r₁ r₂ : (reshareSchedule R).
     fin_cases i <;> refine Prod.ext (Prod.ext ?_ ?_) ?_ <;> simp [shareOfPair]
     all_goals abel
 
-theorem reshareEquiv_apply {R : Type*} [AddCommGroup R] (loc : Fin 3 → R) (i : Fin 3)
+private theorem reshareEquiv_apply {R : Type*} [AddCommGroup R] (loc : Fin 3 → R) (i : Fin 3)
     (c : Fin 3 → R) :
     reshareEquiv loc i c = ((loc 0 + c 0 - c 1, loc 1 + c 1 - c 2), c i) := rfl
 
@@ -451,13 +408,13 @@ theorem reshareProtocol_one_private {R : Type} [AddCommGroup R] [Fintype R] {In 
       abel
 
 /-- Self-contained `noOracleSpec` 3PC replicated multiplication protocol (no trusted setup). -/
-@[expose] noncomputable def mulProtocol (R : Type) [CommRing R] [Fintype R] :
+@[expose] noncomputable def mulProtocol (R : Type) [Ring R] [Fintype R] :
     Protocol 3 noOracleSpec (reshareSchedule R)
       (fun _ => (R × R) × (R × R)) (fun _ => R) (fun _ => R × R) :=
   reshareProtocol fun _ p => rss3MulLocalOfHold p.fst p.snd 0
 
 /-- **1-Privacy of self-contained 3PC multiplication** (`PerfectSemiHonestPrivateLe 1`). -/
-theorem mulProtocol_one_private (R : Type) [CommRing R] [Fintype R] :
+theorem mulProtocol_one_private (R : Type) [Ring R] [Fintype R] :
     PerfectSemiHonestPrivateLe 1 (mulProtocol R) noOracleWorld
       (rss3ViewFunctionality fun inp =>
         rss3MulLocalOfHold (inp 0).fst (inp 0).snd 0 +
@@ -503,13 +460,13 @@ theorem reconstruct_dotProdShare {m : ℕ} {R : Type*} [CommRing R]
 
 /-- Self-contained `noOracleSpec` 3PC protocol for length-`m` dot product (1 online element/party,
 independent of `m`). -/
-@[expose] noncomputable def dotProdProtocol (m : ℕ) (R : Type) [CommRing R] [Fintype R] :
+@[expose] noncomputable def dotProdProtocol (m : ℕ) (R : Type) [Ring R] [Fintype R] :
     Protocol 3 noOracleSpec (reshareSchedule R)
       (fun _ => (Fin m → R × R) × (Fin m → R × R)) (fun _ => R) (fun _ => R × R) :=
   reshareProtocol fun _ p => dotProdLocal p.fst p.snd
 
 /-- **ABY3 Dot-Product 1-Privacy** (`PerfectSemiHonestPrivateLe 1`, independent of `m`). -/
-theorem dotProdProtocol_one_private (m : ℕ) (R : Type) [CommRing R] [Fintype R] :
+theorem dotProdProtocol_one_private (m : ℕ) (R : Type) [Ring R] [Fintype R] :
     PerfectSemiHonestPrivateLe 1 (dotProdProtocol m R) noOracleWorld
       (rss3ViewFunctionality fun inp =>
         dotProdLocal (inp 0).fst (inp 0).snd +
