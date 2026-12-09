@@ -20,12 +20,15 @@ import Mathlib.RingTheory.AdjoinRoot
 /-!
 # Full-rank-difference (FRD) tag encoding over `ZMod (2 ^ w)`
 
-This module formalizes the full-rank-difference (FRD) tag-encoding map used in tag-based lattice
-trapdoor constructions ([MicciancioPeikert2012], Section 6.3, numbering following IACR ePrint
-2011/501, attributing the encoding over `𝔽_p` to Agrawal, Boneh, and Boyen, EUROCRYPT 2010),
-lifted here to the power-of-two ring `ZMod (2 ^ w)` for
+This module formalizes the unit-difference (often called full-rank-difference, FRD, in the
+prime-field literature) tag-encoding map over the power-of-two ring `ZMod (2 ^ w)` for
 `CslibFrontier.Crypto.Computational.LWE.Trapdoor` (tracked for the Micciancio–Peikert CCA scheme
-in #13172).
+in #13172). In [MicciancioPeikert2012] (numbering following the IACR ePrint 2011/501 full
+version), Section 6.1 (p. 30, citing Desmedt–Frankel 1994 and Fehr 1998) constructs the
+companion-matrix ring homomorphism `h : ℤ_q[x] / (f(x)) → ℤ_q^{n × n}` and its unit criterion
+modulo every prime divisor of `q`, and Section 6.3 (p. 35) defines the unit-differences tag subset
+`U` directly for prime powers `q = p ^ e`; this module specializes that construction to
+`p = 2, q = 2 ^ w` via the lifted companion matrix of `f`.
 
 Given a polynomial `f : (ZMod 2)[X]` of degree `n`, a tag `u : Fin n → ZMod 2` is encoded as
 `frdMatrix w f u = ∑ i, (u i).val • C ^ i`, where `C` is the companion matrix of `f` in the power
@@ -52,7 +55,7 @@ iff its determinant reduces to a unit modulo `2`.
 ## References
 
 * [D. Micciancio, C. Peikert, *Trapdoors for Lattices: Simpler, Tighter, Faster,
-  Smaller*][MicciancioPeikert2012], Section 6.3 (IACR ePrint 2011/501).
+  Smaller*][MicciancioPeikert2012], Sections 6.1 and 6.3 (pp. 30 and 35 in IACR ePrint 2011/501).
 -/
 
 public section
@@ -134,9 +137,10 @@ private theorem map_frdMatrix (hw : 1 ≤ w) (u : Fin n → ZMod 2) :
   rw [RingHom.mapMatrix_apply, Matrix.map_smul' _ _ _ (map_mul φ), ← RingHom.mapMatrix_apply,
     map_pow, hC, castHom_liftMod2 hw]
 
-/-- Full-rank-difference property ([MicciancioPeikert2012], Section 6.3, IACR ePrint 2011/501):
-distinct tags `u ≠ v` have FRD encodings with invertible difference over `ZMod (2 ^ w)` whenever
-`f` is irreducible over `ZMod 2` of degree `n`. -/
+/-- Unit-difference (FRD) property ([MicciancioPeikert2012], Sections 6.1 and 6.3, pp. 30 and 35
+in IACR ePrint 2011/501, specialized to `q = 2 ^ w`): distinct tags `u ≠ v` have encodings with
+invertible difference over `ZMod (2 ^ w)` whenever `f` is irreducible over `ZMod 2` of degree `n`.
+-/
 theorem frdMatrix_sub_isUnit (hirr : Irreducible f) (hn : f.natDegree = n)
     {u v : Fin n → ZMod 2} (huv : u ≠ v) :
     IsUnit (frdMatrix w f u - frdMatrix w f v) := by

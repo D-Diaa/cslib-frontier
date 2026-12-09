@@ -35,8 +35,9 @@ private theorem irreducible_X_sq_add_X_add_one : Irreducible (X ^ 2 + X + 1 : (Z
     simp only [IsRoot, eval_add, eval_pow, eval_X, eval_one]
     fin_cases x <;> decide
 
-/-- For `n = 2`, `f = X ^ 2 + X + 1`, `w = 10` and `w = 0`, every pair of distinct tags has
-invertible FRD difference, every nonzero tag is invertible, and `frdMatrix w f 0 = 0`. -/
+/-- For `n = 2` and `f = X ^ 2 + X + 1`: at `w = 10`, distinct tags have invertible FRD
+difference, nonzero tags are invertible, and `frdMatrix 10 f 0 = 0`; at `w = 0`, distinct tags
+still have invertible difference (`ZMod 1` is subsingleton). -/
 example :
     (∀ u v : Fin 2 → ZMod 2, u ≠ v →
       IsUnit (frdMatrix 10 (X ^ 2 + X + 1) u - frdMatrix 10 (X ^ 2 + X + 1) v)) ∧
