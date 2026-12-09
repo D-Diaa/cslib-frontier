@@ -54,8 +54,7 @@ No primary-source internal theorem/section locators or `register_result` entries
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BGV.encrypt_eq_encryptMod`, `Cslib.Crypto.RLWE.BGV.decrypt_correct`,
-  `Cslib.Crypto.RLWE.BGV.decrypt_encrypt`: tie between `encrypt` and `encryptMod`, and bounded-noise
+* `Cslib.Crypto.RLWE.BGV.decrypt_correct`, `Cslib.Crypto.RLWE.BGV.decrypt_encrypt`: bounded-noise
   BGV decryption correctness under `2 * ‖v‖_∞ < q`.
 * `Cslib.Crypto.RLWE.BGV.add_phase_and_noise_le`, `Cslib.Crypto.RLWE.BGV.add_correct`: phase,
   noise bound, and decryption correctness for ciphertext addition `ct₁ + ct₂`.
@@ -164,11 +163,6 @@ integer error `e : Negacyclic ℤ d`: specializes `encryptMod` to `castPoly e`. 
     (e : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) : Ciphertext d q :=
   encryptMod t s a (castPoly e) m
 
-/-- Integer-error `encrypt` is `encryptMod` applied to the reduced error `castPoly e`. -/
-theorem encrypt_eq_encryptMod (t : ℕ) {d q : ℕ} (s a : Negacyclic (ZMod q) d)
-    (e : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) :
-    encrypt t s a e m = encryptMod t s a (castPoly e) m := rfl
-
 /-- BGV decryption: centered lift of `ct.phase s = ct.body - ct.mask * s` into `(-q/2, q/2]`
 reduced modulo `t`. -/
 @[expose] def decrypt (t : ℕ) {d q : ℕ} (s : Negacyclic (ZMod q) d)
@@ -186,7 +180,7 @@ reduced modulo `t`. -/
 @[simp] theorem phase_encrypt (t : ℕ) {d q : ℕ} (s a : Negacyclic (ZMod q) d)
     (e : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) :
     (encrypt t s a e m).phase s = castPoly (centerLiftPoly m + (t : ℤ) • e) := by
-  simp only [encrypt_eq_encryptMod, phase_encryptMod, map_add, castPoly_smul_nat]
+  simp only [encrypt, phase_encryptMod, map_add, castPoly_smul_nat]
   ring
 
 /-- General BGV decryption correctness: any ciphertext with phase `castPoly v` where `v` reduces

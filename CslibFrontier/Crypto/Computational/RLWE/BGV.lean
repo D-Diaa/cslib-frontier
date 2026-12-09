@@ -20,12 +20,12 @@ Ring-LWE Brakerski–Gentry–Vaikuntanathan (BGV) operations over `R_q = ℤ_q[
 on `CslibFrontier.Crypto.Computational.RLWE.KeySwitch`:
 
 * `CslibFrontier.Crypto.Computational.RLWE.BGV.Basic`: centered lift `centerLiftPoly`, shared
-  modular-error and integer-error symmetric LSB encryption (`encryptMod`, `encrypt`,
-  `encrypt_eq_encryptMod`), bounded-noise decryption (`decrypt`, `decrypt_correct`,
-  `decrypt_encrypt`), `t`-scaled key-switching keys (`IsBGVKSK`), ciphertext addition bounds
-  (`add_correct`), quadratic tensor multiplication and base-`2^b` relinearization
-  (`QuadCiphertext`, `tensorMul`, `relin`, `mul`), and Galois automorphism key-switching
-  correctness (`automorphKeySwitch_correct`), all with sharp `2^b - 1` digit bounds.
+  modular-error and integer-error symmetric LSB encryption (`encryptMod`, `encrypt`),
+  bounded-noise decryption (`decrypt`, `decrypt_correct`, `decrypt_encrypt`), `t`-scaled
+  key-switching keys (`IsBGVKSK`), ciphertext addition bounds (`add_correct`), quadratic tensor
+  multiplication and base-`2^b` relinearization (`QuadCiphertext`, `tensorMul`, `relin`, `mul`),
+  and Galois automorphism key-switching correctness (`automorphKeySwitch_correct`), all with sharp
+  `2^b - 1` digit bounds.
 * `CslibFrontier.Crypto.Computational.RLWE.BGV.ModSwitch`: pure-integer congruent rounding
   (`roundCongruent`) and parity-preserving BGV modulus switching (`modSwitch`) under
   `q' ≡ q [MOD t]` with sharp noise shrinkage `(q' / q) * ‖v‖_∞ + (t / 2) * (1 + d * B_s)`.

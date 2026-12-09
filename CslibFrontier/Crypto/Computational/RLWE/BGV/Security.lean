@@ -232,7 +232,7 @@ theorem encryptLaw_map_castPoly {d q t : ℕ} [NeZero q]
       let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
       let e ← intErrorLaw
       return encrypt t s a e m := by
-  simp only [encryptLaw, encrypt_eq_encryptMod, pmf_norm]
+  simp only [encryptLaw, encrypt, pmf_norm]
 
 /-- Distribution of a symmetric BGV ciphertext encrypting `m`, factored through `encryptLaw`. -/
 noncomputable def ciphertextLaw {d q t : ℕ} [NeZero q]
