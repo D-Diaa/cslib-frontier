@@ -10,6 +10,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Sigma
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.PMFSwap
@@ -40,6 +41,9 @@ size `N(n)` as `n → ∞` while privacy holds against uniform strict-PPT advers
   chosen-index privacy over growing index types against uniform strict-PPT adversaries.
 * `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIRFamily.IsEfficient`: honest-party
   efficiency (strict-PPT query generation, polynomial-time answer and reconstruction).
+* `Cslib.Crypto.Protocols.PIR.Computational.encFinNat`,
+  `Cslib.Crypto.Protocols.PIR.Computational.oneHotNat`: binary index encoding and one-hot
+  selector helpers for growing families.
 
 ## Main results
 
@@ -49,9 +53,12 @@ size `N(n)` as `n → ∞` while privacy holds against uniform strict-PPT advers
   pointwise guarantees.
 * `SingleServerCPIRFamily.IsChosenIndexPrivate.isCompPrivate`: adaptive chosen-index privacy
   implies query privacy along polynomial-time index sequences.
-* `SingleServerCPIRFamily.wordINDCPA_chosenIndexPrivate_family`: `Encryption.WordINDCPA` implies
-  adaptive chosen-index privacy for every family whose server query matches `pkCiphertextQuery` on
-  a polynomial-time encoder with equal lengths on valid encoded indices `encIdx n i`.
+* `SingleServerCPIRFamily.indcpaOn_chosenIndexPrivate_family`,
+  `SingleServerCPIRFamily.wordINDCPA_chosenIndexPrivate_family`: `Encryption.INDCPAOn` (and
+  `Encryption.WordINDCPA`) imply adaptive chosen-index privacy for every family whose server query
+  matches `pkCiphertextQuery` on a polynomial-time encoder.
+* `Cslib.Crypto.Protocols.PIR.Computational.computableInPolyTime_oneHotNat`: polynomial-time
+  one-hot encoding.
 
 ## Scope and modeling boundaries
 
@@ -307,6 +314,45 @@ private theorem isPPT_chosenIndexFamilyToWordAdversary {encIdx : ∀ n, ι n ↪
   · unfold Encryption.encGuessInput
     realize_ppt [chosenIndexFamilyToWordAdversary]
 
+/-- `Encryption.INDCPAOn` implies family chosen-index privacy: if `(keyGen, encryptWord)` is
+`INDCPAOn valid`-secure and the family's server query at `i : ι n` is the public-key ciphertext
+query on `encodeWord n (encIdx n i)`, for a polynomial-time encoder `encodeWord` whose outputs on
+valid encoded indices satisfy `valid`, then the family is adaptively chosen-index private. -/
+theorem indcpaOn_chosenIndexPrivate_family {P : SingleServerCPIRFamily ι β}
+    {encIdx : ∀ n, ι n ↪ List Bool}
+    {valid : ℕ → List Bool → List Bool → List Bool → Bool}
+    {keyGen : ℕ → ProbComp (List Bool × List Bool)}
+    {encryptWord : ℕ → List Bool → List Bool → ProbComp (List Bool)}
+    {encodeWord : ℕ → List Bool → List Bool}
+    (hIND : Encryption.INDCPAOn valid encBits keyGen encryptWord)
+    (henc : ComputableInPolyTime (fun p : ℕ × List Bool => encodeWord p.1 p.2)
+      (encProd encUnary encBits) encBits)
+    (hvalid : ∀ n pk (i₀ i₁ : ι n),
+      valid n pk (encodeWord n (encIdx n i₀)) (encodeWord n (encIdx n i₁)) = true)
+    (hquery : ∀ n i, ProbComp.eval (P.serverQuery n i) =
+      ProbComp.eval (pkCiphertextQuery keyGen encryptWord n (encodeWord n (encIdx n i)))) :
+    P.IsChosenIndexPrivate encIdx := by
+  intro A hA
+  have hadv := hIND (chosenIndexFamilyToWordAdversary encIdx encodeWord A)
+    (isPPT_chosenIndexFamilyToWordAdversary henc hA)
+  suffices hEq : ∀ bit n,
+      ProbComp.eval
+          (Encryption.gameOn valid keyGen encryptWord
+            (chosenIndexFamilyToWordAdversary encIdx encodeWord A) bit n) =
+        ProbComp.eval (P.chosenIndexGame A bit n) by
+    simpa only [hEq false, hEq true] using hadv
+  intro bit n
+  rw [Encryption.eval_gameOn]
+  simp only [chosenIndexFamilyToWordAdversary, chosenIndexGame, pmf_norm]
+  pmf_swap
+  rename_i c
+  rcases c with ⟨⟨i₀, i₁⟩, st⟩
+  rw [hquery n (if bit then i₁ else i₀), pkCiphertextQuery_eq]
+  simp only [Encryption.ChoiceOut.msg₀_mk, Encryption.ChoiceOut.msg₁_mk,
+    Encryption.ChoiceOut.state_mk, hvalid n _ i₀ i₁, ↓reduceIte,
+    undelimit_encProd_encBits, dropDelimited_encProd_encBits, pmf_norm]
+  cases bit <;> rfl
+
 /-- `Encryption.WordINDCPA` implies family chosen-index privacy: if `(keyGen, encryptWord)` is
 `WordINDCPA`-secure and the family's server query at `i : ι n` is the public-key ciphertext query
 on `encodeWord n (encIdx n i)`, for a polynomial-time encoder `encodeWord` producing equal-length
@@ -324,27 +370,8 @@ theorem wordINDCPA_chosenIndexPrivate_family {P : SingleServerCPIRFamily ι β}
       (encodeWord n (encIdx n i₁)).length)
     (hquery : ∀ n i, ProbComp.eval (P.serverQuery n i) =
       ProbComp.eval (pkCiphertextQuery keyGen encryptWord n (encodeWord n (encIdx n i)))) :
-    P.IsChosenIndexPrivate encIdx := by
-  intro A hA
-  have hadv := hIND (chosenIndexFamilyToWordAdversary encIdx encodeWord A)
-    (isPPT_chosenIndexFamilyToWordAdversary henc hA)
-  suffices hEq : ∀ bit n,
-      ProbComp.eval
-          (Encryption.gameOn (fun _ _ a b => a.length == b.length) keyGen encryptWord
-            (chosenIndexFamilyToWordAdversary encIdx encodeWord A) bit n) =
-        ProbComp.eval (P.chosenIndexGame A bit n) by
-    simpa only [hEq false, hEq true] using hadv
-  intro bit n
-  rw [Encryption.eval_gameOn]
-  simp only [chosenIndexFamilyToWordAdversary, chosenIndexGame, pmf_norm]
-  pmf_swap
-  rename_i c
-  rcases c with ⟨⟨i₀, i₁⟩, st⟩
-  rw [hquery n (if bit then i₁ else i₀), pkCiphertextQuery_eq]
-  simp only [Encryption.ChoiceOut.msg₀_mk, Encryption.ChoiceOut.msg₁_mk,
-    Encryption.ChoiceOut.state_mk, hlen n i₀ i₁, beq_self_eq_true, ↓reduceIte,
-    undelimit_encProd_encBits, dropDelimited_encProd_encBits, pmf_norm]
-  cases bit <;> rfl
+    P.IsChosenIndexPrivate encIdx :=
+  indcpaOn_chosenIndexPrivate_family hIND henc (fun n _ i₀ i₁ => by simp [hlen n i₀ i₁]) hquery
 
 /-! ### Honest-Party Efficiency -/
 
@@ -369,5 +396,41 @@ structure IsEfficient (P : SingleServerCPIRFamily ι β) (encIdx : ∀ n, ι n �
       (encSigma encUnary (fun n => encProd (encIdx n) (encProd encBits encBits))) encBits
 
 end SingleServerCPIRFamily
+
+/-! ### Row-Major Square-Matrix Family Helpers -/
+
+/-- Binary encoding of `Fin N` via its natural value (`encNat i.val`). -/
+@[expose] def encFinNat (N : ℕ) : Fin N ↪ List Bool :=
+  ⟨fun i => encNat i.val, fun _ _ h => Fin.ext (encNat.injective h)⟩
+
+@[simp] theorem encFinNat_apply (N : ℕ) (i : Fin N) : encFinNat N i = encNat i.val := rfl
+
+/-- One-hot Boolean list of length `len` with `true` at position `j`. -/
+@[expose] def oneHotNat (len j : ℕ) : List Bool :=
+  (List.range len).map fun t => decide (t = j)
+
+/-- Length of `oneHotNat len j` is `len`. -/
+@[simp] theorem length_oneHotNat (len j : ℕ) : (oneHotNat len j).length = len := by
+  simp [oneHotNat]
+
+/-- `oneHotBits len idx` equals `oneHotNat len idx.val`. -/
+theorem oneHotBits_eq_oneHotNat (len : ℕ) (idx : Fin len) :
+    oneHotBits len idx = oneHotNat len idx.val := by
+  apply List.ext_getElem (by simp)
+  intro j h₁ h₂
+  simp [oneHotNat]
+
+/-- `oneHotNat` is polynomial-time for unary `len` and binary `j`. -/
+@[fun_prop]
+theorem computableInPolyTime_oneHotNat {γ : Type} {encIn : γ ↪ List Bool} {len j : γ → ℕ}
+    (hlen : ComputableInPolyTime len encIn encUnary) (hj : ComputableInPolyTime j encIn encNat) :
+    ComputableInPolyTime (fun x => oneHotNat (len x) (j x)) encIn encBits := by
+  have hf : ComputableInPolyTime (fun q : ℕ × ℕ => decide (q.2 = q.1))
+      (encProd encNat encUnary) encBool := by
+    have _ : ComputableInPolyTime (fun q : ℕ × ℕ => q.2) (encProd encNat encUnary) encNat :=
+      ComputableInPolyTime.unary_to_binary.comp (by realize_ppt)
+    realize_ppt
+  exact (bits_encList_polyTime encBool).2.comp
+    (ComputableInPolyTime.mapWith hf hj (by realize_ppt))
 
 end Cslib.Crypto.Protocols.PIR.Computational
