@@ -55,7 +55,7 @@ source PDF was inspected locally, so no internal figure or theorem locators are 
   `prg : List Bool → List Bool`, and every converter pair `(conv, convLeaf)`.
 - Fixed-width encodings (`encDCFKey`, `encDIFKey`) specialize to `G = ZMod (2 ^ m)` using
   `Cslib.BitString.lowBits` and `Cslib.Crypto.Protocols.MPC.encodeDPFCW`.
-- Asymptotic `Gen`/`Eval` efficiency certificates are not proved here.
+- Asymptotic `Gen`/`Eval` efficiency certificates are not proved here (`#5293`).
 
 ## Main definitions
 
@@ -66,10 +66,10 @@ source PDF was inspected locally, so no internal figure or theorem locators are 
   `.dcfNextAcc`, `.dcfStepOut`, `.dcfGenCWs`, `.dcfGenAux`, `.dcfGen`, `.dcfLeGen`, `.dcfEval`:
   tree-DCF construction reusing `DPFCW`, `DPFNode`, `dpfStepOut`, `dpfCWFromOut`, `dpfLeafShare`,
   and `dpfCWOut`.
-* `Cslib.Crypto.Protocols.MPC.DCF.wordToZModPow2`, `.encZModPow2`, `.encodeDCFCW`, `.decodeDCFCW`,
+* `Cslib.Crypto.Protocols.MPC.DCF.wordToZModPow2`, `.encodeDCFCW`, `.decodeDCFCW`,
   `.encodeDCFKey`, `.decodeDCFKey`, `.encDCFKey`: fixed-width wire encoding for `ZMod (2 ^ m)`.
-* `Cslib.Crypto.Protocols.MPC.DCF.dcfGenAuxZMod`, `.dcfGenZMod`, `.dcfLeGenZMod`: `ZMod (2 ^ m)`
-  DCF key generators.
+* `Cslib.Crypto.Protocols.MPC.DCF.dcfGenAuxZMod`, `.dcfGenZMod`: `ZMod (2 ^ m)` DCF key
+  generators.
 * `Cslib.Crypto.Protocols.MPC.DCF.DIFKey`, `.difGen`, `.difGenZMod`, `.difEval`, `.encodeDIFKey`,
   `.encDIFKey`: two-key distributed interval function for `[a, b]`.
 
@@ -83,9 +83,9 @@ source PDF was inspected locally, so no internal figure or theorem locators are 
   wire length `(d + 1) * lam + (d + 1) * m + 2 * d + 1` and left-inverse decoding.
 * `Cslib.Crypto.Protocols.MPC.DCF.uniformList_map_wordToZModPow2`,
   `.uniformOfFintype_map_lowBits`: uniformity preservation for `ZMod (2 ^ m)` bit conversions.
-* `Cslib.Crypto.Protocols.MPC.DCF.difEval_add_eq_intervalFn`, `.length_encodeDIFKey`,
-  `.map_eval_difGenZMod`: exact DIF correctness (including `b = fun _ => true` and `a > b`), wire
-  length `2 * ((d + 1) * lam + (d + 1) * m + 2 * d + 1)`, and two-key independence.
+* `Cslib.Crypto.Protocols.MPC.DCF.difEval_add_eq_intervalFn`, `.length_encodeDIFKey`: exact DIF
+  correctness (including `b = fun _ => true` and `a > b`) and wire length
+  `2 * ((d + 1) * lam + (d + 1) * m + 2 * d + 1)`.
 
 ## References
 
@@ -372,13 +372,13 @@ theorem eval_dcfGenAux {G : Type} [AddCommGroup G] (prg : List Bool → List Boo
   rfl
 
 /-- Strict comparison (`<`) tree-DCF key generator (`β_eq = 0`). -/
-noncomputable def dcfGen {G : Type} [AddCommGroup G] (prg : List Bool → List Bool)
+@[expose] noncomputable def dcfGen {G : Type} [AddCommGroup G] (prg : List Bool → List Bool)
     (lam m d : ℕ) (conv : BitString m → G) (convLeaf : BitString lam → G) (α : BitString d)
     (β : G) : ProbComp (DCFKey lam d G × DCFKey lam d G) :=
   dcfGenAux prg lam m d conv convLeaf α β 0
 
 /-- Non-strict comparison (`≤`) tree-DCF key generator (`β_eq = β`). -/
-noncomputable def dcfLeGen {G : Type} [AddCommGroup G] (prg : List Bool → List Bool)
+@[expose] noncomputable def dcfLeGen {G : Type} [AddCommGroup G] (prg : List Bool → List Bool)
     (lam m d : ℕ) (conv : BitString m → G) (convLeaf : BitString lam → G) (α : BitString d)
     (β : G) : ProbComp (DCFKey lam d G × DCFKey lam d G) :=
   dcfGenAux prg lam m d conv convLeaf α β β
@@ -533,10 +533,6 @@ theorem lowBits_wordToZModPow2 (m : ℕ) (w : List Bool) :
 theorem wordToZModPow2_append (m : ℕ) {l : List Bool} (hl : m ≤ l.length) (r : List Bool) :
     wordToZModPow2 m (l ++ r) = wordToZModPow2 m l := by
   simp only [wordToZModPow2, ofList_append_of_le hl r]
-
-/-- Fixed-width `m`-bit little-endian embedding of `ZMod (2 ^ m)` via `BitString.lowBits`. -/
-@[expose] def encZModPow2 (m : ℕ) : ZMod (2 ^ m) ↪ List Bool :=
-  ⟨fun x => lowBits m x.val, Function.LeftInverse.injective (wordToZModPow2_lowBits m)⟩
 
 private def bitStringEquivZModPow2 (m : ℕ) : BitString m ≃ ZMod (2 ^ m) where
   toFun s := ((equivFin m s).val : ZMod (2 ^ m))
@@ -718,12 +714,6 @@ theorem dcfGenZMod_eq_aux (prg : List Bool → List Bool) (lam m d : ℕ) (α : 
     dcfGenZMod prg lam m d α β = dcfGenAuxZMod prg lam m d α β 0 := by
   rfl
 
-/-- Non-strict `≤` `ZMod (2 ^ m)` DCF generator. -/
-noncomputable def dcfLeGenZMod (prg : List Bool → List Bool) (lam m d : ℕ) (α : BitString d)
-    (β : ZMod (2 ^ m)) :
-    ProbComp (DCFKey lam d (ZMod (2 ^ m)) × DCFKey lam d (ZMod (2 ^ m))) :=
-  dcfGenAuxZMod prg lam m d α β β
-
 /-! ### Two-key distributed interval function (DIF) -/
 
 /-- A two-party distributed interval function (DIF) key, pairing one `≤` DCF key (`hi`) and one
@@ -747,7 +737,7 @@ noncomputable def difGen {G : Type} [AddCommGroup G] (prg : List Bool → List B
   pure (⟨hi₀, lo₀⟩, ⟨hi₁, lo₁⟩)
 
 /-- Evaluate a DIF key `k` at input `x` as `Eval(k.hi, x) - Eval(k.lo, x)`. -/
-def difEval {G : Type} [AddCommGroup G] (prg : List Bool → List Bool)
+@[expose] def difEval {G : Type} [AddCommGroup G] (prg : List Bool → List Bool)
     {lam m d : ℕ} (conv : BitString m → G) (convLeaf : BitString lam → G)
     (k : DIFKey lam d G) (x : BitString d) : G :=
   dcfEval prg conv convLeaf k.hi x - dcfEval prg conv convLeaf k.lo x
@@ -785,8 +775,7 @@ theorem difEval_add_eq_intervalFn {G : Type} [AddCommGroup G] (prg : List Bool �
   simp only [encodeDIFKey, List.length_append, length_encodeDCFKey]
   ring
 
-/-- `encodeDIFKey` is injective at fixed `(lam, d, m)`. -/
-theorem encodeDIFKey_injective (lam d m : ℕ) :
+private theorem encodeDIFKey_injective (lam d m : ℕ) :
     Function.Injective (encodeDIFKey (lam := lam) (d := d) m) := by
   intro k₁ k₂ h
   have hlen : (encodeDCFKey m k₁.hi).length = (encodeDCFKey m k₂.hi).length := by simp
@@ -794,8 +783,13 @@ theorem encodeDIFKey_injective (lam d m : ℕ) :
   exact DIFKey.ext ((encDCFKey lam d m).injective hHi) ((encDCFKey lam d m).injective hLo)
 
 /-- Injective flat wire encoding of `ZMod (2 ^ m)` DIF keys. -/
-@[expose] def encDIFKey (lam d m : ℕ) : DIFKey lam d (ZMod (2 ^ m)) ↪ List Bool :=
+def encDIFKey (lam d m : ℕ) : DIFKey lam d (ZMod (2 ^ m)) ↪ List Bool :=
   ⟨encodeDIFKey m, encodeDIFKey_injective lam d m⟩
+
+/-- Application law for `encDIFKey`. -/
+@[simp] theorem encDIFKey_apply (lam d m : ℕ) (k : DIFKey lam d (ZMod (2 ^ m))) :
+    encDIFKey lam d m k = encodeDIFKey m k := by
+  rfl
 
 /-- `ZMod (2 ^ m)` DIF key generator using `wordToZModPow2 m ∘ List.ofFn`. -/
 noncomputable def difGenZMod (prg : List Bool → List Bool) (lam m d : ℕ)

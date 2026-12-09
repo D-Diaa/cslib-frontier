@@ -45,7 +45,8 @@ source PDF was inspected locally, so no internal theorem/page locators are asser
 - Every PRG hybrid hop reduction `dcfHopReduction` is certified uniform strict PPT
   (`isPPT_dcfHopReduction`), and the two DIF hybrid post-processors are likewise certified PPT
   inside `dif_singleKey_indistinguishable`.
-- Polynomial-growth `d(lam)` / `m(lam)` families and adaptive target selection remain open.
+- Polynomial-growth `d(lam)` / `m(lam)` families and adaptive target selection remain open
+  (`#5293`).
 
 ## Proof outline
 
@@ -66,16 +67,15 @@ independently. At the final hybrid `j = d`, `cwOut` is one-time-padded (by `V_α
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.DCF.eval_uniformDCFKeyWord`,
-  `.length_of_mem_support_uniformDCFKeyWord`: law and exact bit length of `uniformDCFKeyWord`.
 * `Cslib.Crypto.Protocols.MPC.DCF.isPPT_dcfHopReduction`: each hop reduction is uniform strict PPT.
 * `Cslib.Crypto.Protocols.MPC.DCF.dcf_singleKey_indistinguishable`,
   `.dcf_keys_indistinguishable`: fixed-`(d, m)` single-key PRG privacy of `dcfGenAuxZMod` and
-  `dcfGenZMod`.
-* `Cslib.Crypto.Protocols.MPC.DCF.eval_uniformDIFKeyWord`,
-  `.length_of_mem_support_uniformDIFKeyWord`: law and exact bit length of `uniformDIFKeyWord`.
+  `dcfGenZMod` (intermediate steps; `#5293`).
 * `Cslib.Crypto.Protocols.MPC.DCF.dif_singleKey_indistinguishable`,
-  `.dif_keys_indistinguishable`: fixed-`(d, m)` single-key PRG privacy of `difGenZMod`.
+  `.dif_keys_indistinguishable`: fixed-`(d, m)` single-key PRG privacy of `difGenZMod`
+  (intermediate steps; `#5293`).
+* `Cslib.Crypto.Protocols.MPC.DCF.length_of_mem_support_uniformDCFKeyWord`,
+  `.length_of_mem_support_uniformDIFKeyWord`: exact wire lengths of ideal DCF and DIF key words.
 
 ## References
 
@@ -112,6 +112,9 @@ private theorem xorPad_eq_ofFn_add (n : ℕ) (u v : List Bool) :
   apply List.ext_getElem (by simp [xorPad])
   intro i hi _
   simp [xorPad, ofList, Bool.add_eq_xor]
+
+private def encZModPow2 (m : ℕ) : ZMod (2 ^ m) ↪ List Bool :=
+  ⟨fun x => lowBits m x.val, Function.LeftInverse.injective (wordToZModPow2_lowBits m)⟩
 
 private structure DCFCWWord (m : ℕ) where
   seedCW : List Bool
@@ -248,34 +251,30 @@ private instance (lam m : ℕ) : Nonempty (DCFLevelOut lam m) :=
   ⟨⟨0, false, false, 0, 0, 0⟩⟩
 
 private def assembleDCFExp {lam m : ℕ} (x : DCFExpFields lam m) : List Bool :=
-  List.ofFn x.sL ++ lowBits m x.vL.val ++
-    x.tL :: (List.ofFn x.sR ++ lowBits m x.vR.val ++ [x.tR])
+  (List.ofFn x.sL ++ lowBits m x.vL.val ++ [x.tL]) ++
+    (List.ofFn x.sR ++ lowBits m x.vR.val ++ [x.tR])
+
+private theorem getD_append_cons {α : Type*} (l₁ l₂ : List α) (a d : α) {n : ℕ}
+    (hn : n = l₁.length) : (l₁ ++ a :: l₂).getD n d = a := by
+  subst hn
+  simp [List.getD_eq_getElem?_getD]
 
 private theorem dcfExpDPF_assemble {lam m : ℕ} (x : DCFExpFields lam m) :
     dcfExpDPF lam m (assembleDCFExp x) = ((x.sL, x.tL), (x.sR, x.tR)) := by
   rcases x with ⟨sL, vL, tL, sR, vR, tR⟩
-  simp only [dcfExpDPF, assembleDCFExp, List.append_assoc, Prod.mk.injEq]
-  have hL : (List.ofFn sL ++ (lowBits m vL.val ++ tL :: (List.ofFn sR ++
-      (lowBits m vR.val ++ [tR])))).getD (lam + m) false = tL := by
-    rw [show List.ofFn sL ++ _ =
-        (List.ofFn sL ++ lowBits m vL.val) ++ tL :: (List.ofFn sR ++ lowBits m vR.val ++ [tR]) by
-      simp [List.append_assoc]]
-    simp [List.getD_eq_getElem?_getD]
-  have hdrop : (List.ofFn sL ++ (lowBits m vL.val ++ tL :: (List.ofFn sR ++
-      (lowBits m vR.val ++ [tR])))).drop (lam + m + 1) =
-      List.ofFn sR ++ (lowBits m vR.val ++ [tR]) := by
-    rw [show List.ofFn sL ++ _ =
-        (List.ofFn sL ++ lowBits m vL.val ++ [tL]) ++ (List.ofFn sR ++ (lowBits m vR.val ++ [tR]))
-      by simp [List.append_assoc], List.drop_left' (by simp; omega)]
-  have hR : (List.ofFn sL ++ (lowBits m vL.val ++ tL :: (List.ofFn sR ++
-      (lowBits m vR.val ++ [tR])))).getD (2 * lam + 2 * m + 1) false = tR := by
-    rw [show List.ofFn sL ++ _ =
-        (List.ofFn sL ++ lowBits m vL.val ++ tL :: List.ofFn sR ++ lowBits m vR.val) ++ [tR] by
-      simp [List.append_assoc], List.getD_eq_getElem?_getD,
-      List.getElem?_append_right (by simp; omega),
-      show 2 * lam + 2 * m + 1 - _ = 0 by simp; omega]
-    rfl
-  exact ⟨⟨ofList_ofFn_append sL _, hL⟩, ⟨by rw [hdrop, ofList_ofFn_append], hR⟩⟩
+  have hdrop : (assembleDCFExp ⟨sL, vL, tL, sR, vR, tR⟩).drop (lam + m + 1) =
+      List.ofFn sR ++ lowBits m vR.val ++ [tR] := by
+    simp only [assembleDCFExp]
+    exact List.drop_left' (by simp; omega)
+  have hL : (assembleDCFExp ⟨sL, vL, tL, sR, vR, tR⟩).getD (lam + m) false = tL := by
+    simp [assembleDCFExp, List.append_assoc]
+  have hR : (assembleDCFExp ⟨sL, vL, tL, sR, vR, tR⟩).getD (2 * lam + 2 * m + 1) false = tR := by
+    simpa [assembleDCFExp, List.append_assoc] using
+      getD_append_cons ((List.ofFn sL ++ lowBits m vL.val ++ [tL]) ++
+        (List.ofFn sR ++ lowBits m vR.val)) [] tR false (by simp; omega)
+  refine Prod.ext (Prod.ext ?_ hL) (Prod.ext ?_ hR)
+  · simpa [dcfExpDPF, assembleDCFExp, List.append_assoc] using ofList_ofFn_append sL _
+  · simpa [dcfExpDPF, hdrop, List.append_assoc] using ofList_ofFn_append sR _
 
 private theorem dcfExpVal_assemble {lam m : ℕ} (x : DCFExpFields lam m) (bit : Bool) :
     wordToZModPow2 m (List.ofFn (dcfExpVal lam m (assembleDCFExp x) bit)) =
@@ -283,21 +282,12 @@ private theorem dcfExpVal_assemble {lam m : ℕ} (x : DCFExpFields lam m) (bit :
   rcases x with ⟨sL, vL, tL, sR, vR, tR⟩
   simp only [dcfExpVal, assembleDCFExp, wordToZModPow2, ofList_ofFn]
   cases bit
-  · have hdrop : (List.ofFn sL ++ lowBits m vL.val ++
-        tL :: (List.ofFn sR ++ lowBits m vR.val ++ [tR])).drop lam =
-        lowBits m vL.val ++ tL :: (List.ofFn sR ++ lowBits m vR.val ++ [tR]) := by
-      rw [List.append_assoc, List.drop_left' (by simp)]
-    simp only [Bool.false_eq_true, ↓reduceIte, hdrop]
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [List.append_assoc, List.append_assoc, List.drop_left' (by simp)]
     exact (wordToZModPow2_append m (by simp) _).trans (wordToZModPow2_lowBits m vL)
-  · have hdrop : (List.ofFn sL ++ lowBits m vL.val ++
-        tL :: (List.ofFn sR ++ lowBits m vR.val ++ [tR])).drop (2 * lam + m + 1) =
-        lowBits m vR.val ++ [tR] := by
-      rw [show List.ofFn sL ++ lowBits m vL.val ++
-            tL :: (List.ofFn sR ++ lowBits m vR.val ++ [tR]) =
-          (List.ofFn sL ++ lowBits m vL.val ++ tL :: List.ofFn sR) ++
-            (lowBits m vR.val ++ [tR]) by simp [List.append_assoc],
-        List.drop_left' (by simp; omega)]
-    simp only [↓reduceIte, hdrop]
+  · simp only [↓reduceIte]
+    rw [show 2 * lam + m + 1 = (lam + m + 1) + lam by omega, ← List.drop_drop,
+      List.drop_left' (by simp; omega), List.append_assoc, List.drop_left' (by simp)]
     exact (wordToZModPow2_append m (by simp) _).trans (wordToZModPow2_lowBits m vR)
 
 private def swapHalvesIf {lam m : ℕ} (a : Bool) (x : DCFExpFields lam m) : DCFExpFields lam m :=
@@ -325,33 +315,25 @@ private theorem dcfLevelPerm_bijective {lam m : ℕ} (b a t : Bool) (ms : BitStr
     (vbLose vbKeep vAcc β_lt : ZMod (2 ^ m)) (cL cR : Bool) :
     Function.Bijective
       (dcfLevelPermCore b a t ms vbLose vbKeep vAcc β_lt cL cR ∘ swapHalvesIf a) := by
-  have hcore : Function.Bijective (dcfLevelPermCore b a t ms vbLose vbKeep vAcc β_lt cL cR) := by
-    refine (Fintype.bijective_iff_injective_and_card _).mpr ⟨?_, ?_⟩
-    · rintro ⟨sL, vL, tL, sR, vR, tR⟩ ⟨sL', vL', tL', sR', vR', tR'⟩ h
-      simp only [dcfLevelPermCore, DCFLevelOut.mk.injEq] at h
-      obtain ⟨hsL, htL, htR, hvL, hsR, hvR⟩ := h
-      have hsL' : sL = sL' := add_left_cancel hsL
-      subst hsL'
-      have htL' : tL = tL' := by cases cL <;> cases tL <;> cases tL' <;> simp_all
-      have htR' : tR = tR' := by cases cR <;> cases tR <;> cases tR' <;> simp_all
-      have hsR' : sR = sR' := by
-        cases t
-        · exact add_right_cancel (b := ms + sL) (by simpa using hsR)
-        · simpa using hsR
-      have hvL' : vL = vL' := by
-        have h1 := congrArg (signed (if b then t else !t)) hvL
-        simp only [signed_involutive, add_left_inj, sub_left_inj] at h1
-        simpa only [signed_involutive, sub_left_inj] using congrArg (signed b) h1
-      subst hvL'
-      have hvR' : vR = vR' := by
-        simp only [add_left_inj, add_right_inj] at hvR
-        simpa only [signed_involutive, sub_left_inj] using congrArg (signed (!b)) hvR
-      rw [htL', htR', hsR', hvR']
-    · rw [Fintype.card_congr (dcfExpFieldsEquiv lam m),
-        Fintype.card_congr (dcfLevelOutEquiv lam m)]
-      simp only [Fintype.card_prod]
-      ring
-  exact hcore.comp (swapHalvesIf_involutive a).bijective
+  refine ((Fintype.bijective_iff_injective_and_card _).mpr ⟨?_, ?_⟩).comp
+    (swapHalvesIf_involutive a).bijective
+  · rintro ⟨sL, vL, tL, sR, vR, tR⟩ ⟨sL', vL', tL', sR', vR', tR'⟩ h
+    obtain ⟨hsL, htL, htR, hvL, hsR, hvR⟩ := DCFLevelOut.mk.inj h
+    have hsL' : sL = sL' := add_left_cancel hsL
+    subst hsL'
+    have htL' : tL = tL' := by cases cL <;> simpa using htL
+    have htR' : tR = tR' := by cases cR <;> simpa using htR
+    have hsR' : sR = sR' := by cases t <;> simpa using hsR
+    have hvL' : vL = vL' := sub_left_inj.mp (Function.Involutive.injective (signed_involutive b)
+      (sub_left_inj.mp (add_right_cancel
+        (Function.Involutive.injective (signed_involutive (if b then t else !t)) hvL))))
+    subst hvL'
+    have hvR' : vR = vR' := sub_left_inj.mp (Function.Involutive.injective (signed_involutive (!b))
+      (add_left_cancel (add_right_cancel hvR)))
+    rw [htL', htR', hsR', hvR']
+  · rw [Fintype.card_congr (dcfExpFieldsEquiv lam m), Fintype.card_congr (dcfLevelOutEquiv lam m)]
+    simp only [Fintype.card_prod]
+    ring
 
 private theorem dcfLevelOut_assemble {lam m : ℕ} (b a t : Bool) (β_lt vAcc : ZMod (2 ^ m))
     (wb : List Bool) (x : DCFExpFields lam m) :
@@ -397,7 +379,6 @@ private theorem uniformList_dcfExp (lam m : ℕ) :
     uniformList_half]
   simp only [← PMF.uniformOfFintype_prod, pmf_norm]
   relabel_uniform (dcfExpFieldsEquiv lam m).symm with x
-  simp [assembleDCFExp, dcfExpFieldsEquiv, List.append_assoc]
 
 private theorem dcf_uniform_level (lam m : ℕ) (b a t : Bool) (β_lt vAcc : ZMod (2 ^ m))
     (wb : List Bool) :
@@ -736,25 +717,13 @@ private theorem bind_uniform_dcfHopTail (G : List Bool → List Bool) (lam m : �
           (dcfStepWord lam m w (!ctrl) cw (α 0)).1 vAcc' =
         F (dcfCWWordEncode cw, (dcfStepWord lam m w (!ctrl) cw (α 0)).1, vAcc') := by
       dsimp only [F]
-      rw [dcfLevelCWWord_eq, dcfCWWordEncode_toWord, dcfCWWordDecode_eq_toWord]
-      have hdec := decodeDCFCW_encodeDCFCW_append
-        (dcfLevelCW lam m (fun s => wordToZModPow2 m (List.ofFn s)) (α 0) β_lt
-          (if b then ctrl else !ctrl) (if b then w else G s) (if b then G s else w) vAcc) []
-      simp only [List.append_nil] at hdec
-      rw [hdec]
-    simp only [dcfHopTail, ProbComp.eval_pure, hpt]
-    have hmap : ((uniformList (2 * lam + 2 * m + 2)).bind fun w =>
-          let cw := dcfLevelCWWord lam m b (α 0) β_lt ctrl (G s) w vAcc
-          PMF.pure (F (dcfCWWordEncode cw, (dcfStepWord lam m w (!ctrl) cw (α 0)).1,
-            dcfNextAccWord lam m b (α 0) ctrl (G s) w vAcc cw.valCW))) =
-        ((uniformList (2 * lam + 2 * m + 2)).map fun w =>
-          let cw := dcfLevelCWWord lam m b (α 0) β_lt ctrl (G s) w vAcc
-          (dcfCWWordEncode cw, (dcfStepWord lam m w (!ctrl) cw (α 0)).1,
-            dcfNextAccWord lam m b (α 0) ctrl (G s) w vAcc cw.valCW)).map F := by
-      rw [PMF.map_comp]
-      rfl
-    rw [hmap, dcf_uniform_level]
-    simp only [dcfHybTail, pmf_norm, Function.comp_def, F]
+      rw [dcfLevelCWWord_eq, dcfCWWordEncode_toWord, dcfCWWordDecode_eq_toWord,
+        ← List.append_nil (encodeDCFCW m _), decodeDCFCW_encodeDCFCW_append]
+    have hmap := congrArg (PMF.map F) (dcf_uniform_level lam m b (α 0) ctrl β_lt vAcc (G s))
+    rw [PMF.map_comp] at hmap
+    simp only [dcfHopTail, ProbComp.eval_pure, hpt, dcfHybTail, pmf_norm, Function.comp_def, F]
+      at hmap ⊢
+    exact hmap
   | j + 1, d + 1, α, (s, ctrl), vAcc, h => by
     rw [bind_dcfHopTail_succ]
     simp only [dcfHybTail]
@@ -769,13 +738,6 @@ private theorem bind_uniform_dcfHopTail (G : List Bool → List Bool) (lam m : �
 section DCFPolyTime
 
 variable {γ : Type} {input : γ ↪ List Bool}
-
-private theorem polyTime_of_enc_eq {α β δ : Type*} {encIn : α ↪ List Bool}
-    {encB : β ↪ List Bool} {encD : δ ↪ List Bool} {f : α → β} {g : α → δ}
-    (hf : ComputableInPolyTime f encIn encB) (heq : ∀ a, encD (g a) = encB (f a)) :
-    ComputableInPolyTime g encIn encD := by
-  obtain ⟨t, s, ht, hs, k, State, hfin, tm, htm⟩ := hf
-  exact ⟨t, s, ht, hs, k, State, hfin, tm, fun a => by rw [heq a]; exact htm a⟩
 
 private theorem polyTime_padSlice {W : γ → List Bool} {Off N : γ → ℕ}
     (hW : ComputableInPolyTime W input encBits)
@@ -796,15 +758,14 @@ private theorem polyTime_xorPad {N : γ → ℕ} {U V : γ → List Bool}
 private theorem polyTime_wordToZModPow2 (m : ℕ) {W : γ → List Bool}
     (hW : ComputableInPolyTime W input encBits) :
     ComputableInPolyTime (fun x => wordToZModPow2 m (W x)) input (encZModPow2 m) :=
-  polyTime_of_enc_eq (encB := encBits) (f := fun x => padSlice (W x) 0 m)
-    (polyTime_padSlice hW (by fun_prop) (by fun_prop))
-    (fun x => by
-      simp [encZModPow2, lowBits_wordToZModPow2, padSlice_eq_ofFn_ofList])
+  (polyTime_padSlice hW (Off := fun _ => 0) (N := fun _ => m)
+      (by fun_prop) (by fun_prop)).of_enc_eq fun x => by
+    simp [encZModPow2, lowBits_wordToZModPow2, padSlice_eq_ofFn_ofList]
 
 private theorem polyTime_lowBitsZMod (m : ℕ) {V : γ → ZMod (2 ^ m)}
     (hV : ComputableInPolyTime V input (encZModPow2 m)) :
     ComputableInPolyTime (fun x => lowBits m (V x).val) input encBits :=
-  polyTime_of_enc_eq hV (fun _ => rfl)
+  hV.encoding_comp
 
 attribute [local fun_prop] polyTime_padSlice polyTime_xorPad polyTime_wordToZModPow2
   polyTime_lowBitsZMod
@@ -949,10 +910,12 @@ private theorem ci_of_eventually_eq {X Y : ℕ → PMF (List Bool)} (n₀ : ℕ)
   filter_upwards [Filter.eventually_ge_atTop n₀] with n hn
   simp [h n hn]
 
-/-- **Fixed-`(d, m)` DCF single-key privacy** (intermediate step asymptotic in `lam`, after
-[BoyleGilboaIshai2016] and [BoyleChandranGilboaGuptaIshaiKumarRathee2021]): under a uniform
-strict-PPT PRG `G : {0,1}^lam → {0,1}^{2 * lam + 2 * m + 2}`, party `b`'s encoded key from
-`dcfGenAuxZMod` is computationally indistinguishable from `uniformDCFKeyWord d m lam b`. -/
+/-- Fixed-`(d, m)` intermediate step toward BGI16/BCG+21 DCF privacy (not the full
+polynomial-domain/adaptive theorem; `#5293` tracks polynomial-growth `d(lam)` / `m(lam)` and
+adaptive targets, after [BoyleGilboaIshai2016] and
+[BoyleChandranGilboaGuptaIshaiKumarRathee2021]): under a uniform strict-PPT PRG
+`G : {0,1}^lam → {0,1}^{2 * lam + 2 * m + 2}`, party `b`'s encoded key from `dcfGenAuxZMod` is
+computationally indistinguishable (asymptotic in `lam`) from `uniformDCFKeyWord d m lam b`. -/
 theorem dcf_singleKey_indistinguishable {G : List Bool → List Bool} {m : ℕ}
     (hG : PseudorandomGenerator G (fun lam => 2 * lam + 2 * m + 2)) (d : ℕ) (b : Bool)
     (α : BitString d) (β_lt β_eq : ZMod (2 ^ m)) :
@@ -993,9 +956,9 @@ theorem dcf_singleKey_indistinguishable {G : List Bool → List Bool} {m : ℕ}
   simp only [dcfHybrid, dcfHybTail_diag G lam m b β_lt β_eq d α _ 0 (Or.inr hlam),
     eval_uniformDCFKeyWord]
 
-/-- Any two fixed-`(d, m)` strict comparison functions `(α₀, β₀)` and `(α₁, β₁)` over
-`ZMod (2 ^ m)` produce computationally indistinguishable single-party DCF keys (asymptotic in
-`lam`). -/
+/-- Fixed-`(d, m)` intermediate step (`#5293`): any two fixed-`(d, m)` strict comparison
+functions `(α₀, β₀)` and `(α₁, β₁)` over `ZMod (2 ^ m)` produce computationally
+indistinguishable single-party DCF keys (asymptotic in `lam`). -/
 theorem dcf_keys_indistinguishable {G : List Bool → List Bool} {m : ℕ}
     (hG : PseudorandomGenerator G (fun lam => 2 * lam + 2 * m + 2)) (d : ℕ) (b : Bool)
     (α₀ α₁ : BitString d) (β₀ β₁ : ZMod (2 ^ m)) :
@@ -1061,10 +1024,13 @@ private theorem isPPTOn_uniformDCFKeyWord (d m : ℕ) (party : Bool) :
   simp only [uniformDCFKeyWord]
   realize_ppt
 
-/-- **Fixed-`(d, m)` DIF single-key privacy** (intermediate step asymptotic in `lam`, after
-[BoyleGilboaIshai2016] and [BoyleChandranGilboaGuptaIshaiKumarRathee2021]): under a uniform
-strict-PPT PRG `G : {0,1}^lam → {0,1}^{2 * lam + 2 * m + 2}`, party `party`'s encoded DIF key from
-`difGenZMod` is computationally indistinguishable from `uniformDIFKeyWord d m lam party`. -/
+/-- Fixed-`(d, m)` intermediate step toward BGI16/BCG+21 DIF privacy (not the full
+polynomial-domain/adaptive theorem; `#5293` tracks polynomial-growth `d(lam)` / `m(lam)` and
+adaptive targets, after [BoyleGilboaIshai2016] and
+[BoyleChandranGilboaGuptaIshaiKumarRathee2021]): under a uniform strict-PPT PRG
+`G : {0,1}^lam → {0,1}^{2 * lam + 2 * m + 2}`, party `party`'s encoded DIF key from `difGenZMod`
+is computationally indistinguishable (asymptotic in `lam`) from
+`uniformDIFKeyWord d m lam party`. -/
 theorem dif_singleKey_indistinguishable {G : List Bool → List Bool} {m : ℕ}
     (hG : PseudorandomGenerator G (fun lam => 2 * lam + 2 * m + 2)) (d : ℕ) (party : Bool)
     (a b : BitString d) (β : ZMod (2 ^ m)) :
@@ -1111,8 +1077,9 @@ theorem dif_singleKey_indistinguishable {G : List Bool → List Bool} {m : ℕ}
   · simp only [postHi, uniformDIFKeyWord, pmf_norm]
     exact PMF.bind_comm _ _ _
 
-/-- Any two fixed-`(d, m)` closed intervals `(a₀, b₀, β₀)` and `(a₁, b₁, β₁)` over `ZMod (2 ^ m)`
-produce computationally indistinguishable single-party DIF keys (asymptotic in `lam`). -/
+/-- Fixed-`(d, m)` intermediate step (`#5293`): any two fixed-`(d, m)` closed intervals
+`(a₀, b₀, β₀)` and `(a₁, b₁, β₁)` over `ZMod (2 ^ m)` produce computationally indistinguishable
+single-party DIF keys (asymptotic in `lam`). -/
 theorem dif_keys_indistinguishable {G : List Bool → List Bool} {m : ℕ}
     (hG : PseudorandomGenerator G (fun lam => 2 * lam + 2 * m + 2)) (d : ℕ) (party : Bool)
     (a₀ b₀ a₁ b₁ : BitString d) (β₀ β₁ : ZMod (2 ^ m)) :

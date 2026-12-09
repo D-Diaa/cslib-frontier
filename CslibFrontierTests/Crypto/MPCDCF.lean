@@ -128,7 +128,8 @@ example :
   · obtain ⟨k, hk⟩ := (ProbComp.eval (difGenZMod (toyDCFExp 3) 4 3 3 a bTop 5)).support_nonempty
     have hi := difEval_add_eq_intervalFn (toyDCFExp 3) 4 3 3 conv leaf a bTop 5
       (by rwa [← difGenZMod_eq])
-    exact ⟨k, hk, by simp [encDIFKey], by rw [hi]; decide, by rw [hi]; decide, by rw [hi]; decide⟩
+    exact ⟨k, hk, by rw [encDIFKey_apply]; simp, by rw [hi]; decide, by rw [hi]; decide,
+      by rw [hi]; decide⟩
   · obtain ⟨k, hk⟩ := (ProbComp.eval (difGenZMod (toyDCFExp 3) 4 3 3 a bLow 5)).support_nonempty
     have hi := difEval_add_eq_intervalFn (toyDCFExp 3) 4 3 3 conv leaf a bLow 5
       (by rwa [← difGenZMod_eq])
