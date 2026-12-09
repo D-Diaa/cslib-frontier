@@ -93,14 +93,34 @@ example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc) (nSec : ℕ)
   have hsend0 : (senderOracleRounds ({0} : Finset (Fin 2))
       (gmwOT12Schedule 2 1 1 twoPartyAndCircuit)).card = 9 := by decide
   refine ⟨hrecv1, hsend0, fun D₁ => ?_, fun D₀ => ⟨?_, ?_⟩,
-    advantage_gmwDDHOTProb_empty F setup nSec 2 1 1 twoPartyAndCircuit (x nSec)⟩
+    advantage_gmwDDHOTProb_empty F (setup nSec) nSec 2 1 1 twoPartyAndCircuit (x nSec)⟩
   · simpa only [hrecv1, hsend1, Nat.cast_zero, zero_mul, add_zero, Nat.cast_ofNat] using
       advantage_gmwDDHOTProb_le F setup nSec 2 1 1 twoPartyAndCircuit {1} x D₁
   · simpa only [hsend0, Nat.cast_ofNat] using
-      advantage_gmwDDHOTProb_of_receiverRounds_empty F setup nSec 2 1 1 twoPartyAndCircuit {0}
-        hrecv0 (x nSec) (D₀ nSec)
+      advantage_gmwDDHOTProb_of_receiverRounds_empty F (setup nSec) nSec 2 1 1 twoPartyAndCircuit
+        {0} hrecv0 (x nSec) (D₀ nSec)
   · exact negligible_advantage_gmwDDHOTProb_of_receiverRounds_empty F setup 2 1 1
       twoPartyAndCircuit {0} hrecv0 x D₀
+
+/-- Concrete non-triviality (`< 1`) witness at admitted security parameters `nSec = 5` (`I = {0}`,
+pointwise `PMF.pure d`, statistical bound `9 * (2 / 2 ^ 5) = 18 / 32 < 1`) and `nSec = 7`
+(`I = {1}`, statistical slack `9 * (14 / 2 ^ 7) = 126 / 128 < 1`). -/
+example (F : PrimeOrderGroupFamily) (d : F.Desc) (x : F.Desc → (i : Fin 2) → BitString 1) :
+    (∀ D, setupSemiHonestAdvantage (PMF.pure d)
+        (fun d' => gmwDDHOTProbProtocol F 5 d' 2 1 1 twoPartyAndCircuit) (fun _ => noOracleWorld)
+        (.ofDeterministic (circuitFunctionality 2 1 1 twoPartyAndCircuit)) {0}
+        (fun d' => gmwDDHOTProbSim F 5 d' 2 1 1 twoPartyAndCircuit {0}) x D ≤
+      (9 : ℝ≥0) * (2 / 2 ^ 5)) ∧
+    (9 : ℝ≥0) * (2 / 2 ^ 5) < 1 ∧
+    (9 : ℝ≥0) * (14 / 2 ^ 7) < 1 := by
+  have hrecv0 : receiverOracleRounds ({0} : Finset (Fin 2))
+      (gmwOT12Schedule 2 1 1 twoPartyAndCircuit) = ∅ := by decide
+  have hsend0 : (senderOracleRounds ({0} : Finset (Fin 2))
+      (gmwOT12Schedule 2 1 1 twoPartyAndCircuit)).card = 9 := by decide
+  refine ⟨fun D => ?_, by norm_num, by norm_num⟩
+  simpa only [hsend0, Nat.cast_ofNat] using
+    advantage_gmwDDHOTProb_of_receiverRounds_empty F (PMF.pure d) 5 2 1 1 twoPartyAndCircuit {0}
+      hrecv0 x D
 
 /-- Concrete witness for randomized fair-coin DDH-GMW on `twoPartyMaskCircuit` at proper coalition
 `I = {1}` (`27` receiver rounds, `0` sender rounds). -/
