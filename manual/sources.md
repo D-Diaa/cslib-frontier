@@ -5707,6 +5707,15 @@ Cambridge University Press, 1997 (bibliography key `KushilevitzNisan1997`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem numbers are attributed here.
 Cited in [TopDown/RoundEquiv.lean](../CslibFrontier/Computability/Communication/TopDown/RoundEquiv.lean) for Karchmer–Wigderson games and bounded-round communication protocols.
 
+<a id="kushilevitzostrovsky1997"></a>
+## kushilevitzostrovsky1997
+
+Eyal Kushilevitz and Rafail Ostrovsky.
+*Replication is not needed: single database, computationally-private information retrieval*.
+Proceedings 38th Annual Symposium on Foundations of Computer Science (FOCS 1997), IEEE, pp. 364--373, doi:10.1109/SFCS.1997.646125 (bibliography key `KushilevitzOstrovsky1997`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
+Cited as motivation in [Computational/Basic.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/Basic.lean) and [Computational/Family.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/Family.lean).
+
 <a id="kyber302"></a>
 ## kyber302
 

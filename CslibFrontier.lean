@@ -5665,6 +5665,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Pol
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.QMA.A0PPContainment
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Step
 public import CslibFrontier.Foundations.Algebra.Group.IteratedPowEqOne
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
 public import CslibFrontier.Computability.Circuit.Arithmetic.PIT.SparseAllCharInterpolation
 public import CslibFrontier.Foundations.Data.BitString.Binary
 public import CslibFrontier.Crypto.Computational.Encryption.PublicKeyReplacement
@@ -6428,6 +6429,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.CuckooHashing.Evict
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.CallableBox.Core
 public import CslibFrontier.Computability.Circuit.Encoding.Simulation
 public import CslibFrontier.Foundations.Data.BitString.WeightedEnumeration
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.Family
 public import CslibFrontier.Computability.Circuit.Boolean.AC0ShortPointList.MassTransfer
 public import CslibFrontier.Computability.Automata.Weighted.Rat
 public import CslibFrontier.Computability.LogSpaceDerandomization.AtomCutoffs
