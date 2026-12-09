@@ -14720,6 +14720,7 @@ public import CslibFrontier.Computability.Communication.NOF.Grolmusz
 public import CslibFrontier.Probability.StatisticalDistance
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelStep.DeleteReloc
 public import CslibFrontier.Foundations.GroupTheory.SLTower.Words
+public import CslibFrontier.Crypto.Computational.ElGamal.MultiUser.Batch
 public import CslibFrontier.Algorithms.WordRAM.Huffman
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Uni.Det
 public import CslibFrontier.Crypto.Computational.BlumGoldwasser.HardCore

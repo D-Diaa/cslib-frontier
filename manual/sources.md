@@ -1096,6 +1096,15 @@ Richard Beigel and John Gill.
 `CslibFrontier/Computability/Complexity/Classes/ModP/Composite.lean` contains a locally reconstructed proof of the Hertrampf characterization (the 1990 original was not inspected).
 Numbering follows the author's version; the journal pagination is from the DOI record and the typeset journal numbering was not checked.
 
+<a id="bellareboldyrevamicali2000"></a>
+## bellareboldyrevamicali2000
+
+Mihir Bellare, Alexandra Boldyreva, and Silvio Micali.
+"Public-Key Encryption in a Multi-User Setting: Security Proofs and Improvements."
+*Advances in Cryptology – EUROCRYPT 2000*, LNCS 1807, 259–274, Springer, 2000 (bibliography key `BellareBoldyrevaMicali2000`). https://doi.org/10.1007/3-540-45539-6_18 ; publication entry listed in [Mihir Bellare's publications directory](https://cseweb.ucsd.edu/~mihir/papers/).
+Bibliographic record from Springer LNCS; no numbered theorem or page locators from this proceedings paper are claimed.
+Cited as background motivation for tight multi-user ElGamal IND-CPA security under DDH in [Batch.lean](../CslibFrontier/Crypto/Computational/ElGamal/MultiUser/Batch.lean), whose formalization follows [BonehShoup2023] ([bs23](#bs23)) Exercises 10.11 and 11.11 restricted to batch challenge queries.
+
 <a id="bellman58"></a>
 ## bellman58
 
