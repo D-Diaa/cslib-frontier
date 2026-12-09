@@ -24,19 +24,21 @@ This module is a standalone algebraic and information-theoretic building block f
 bivariate polynomial identity and random-challenge soundness core of the Plookup universal lookup
 argument (following the technique of [GabizonWilliamson2020]):
 
-1. **Bivariate polynomial equivalence (`plookup_polyIdentity_iff`)**: over any field `F`, for any
-   witness `f : Fin n → F` and lookup table `t : Fin (d + 2) → F` of length at least `2`, every
-   entry of `f` lies in `Set.range t` if and only if there exists a merged vector
+1. **Bivariate polynomial equivalence (`plookup_polyIdentity_iff`)**: over any integral domain `F`,
+   for any witness `f : Fin n → F` and lookup table `t : Fin (d + 2) → F` of length at least `2`,
+   every entry of `f` lies in `Set.range t` if and only if there exists a merged vector
    `s : Fin (n + d + 2) → F` satisfying `plookupLHS f t = plookupRHS s` in `F[X][X]`.
-   * The forward direction (`exists_plookup_polyIdentity_of_subset`) merges witness entries into the
-     table blocks in order, matching the multiset of ordered adjacent pairs.
-   * The reverse direction (`plookup_pairMultiset_eq_of_polyIdentity`, `plookup_polyIdentity_iff`)
-     extracts exact pair-multiset equality from roots in `FractionRing F[X]` and walks a boundary
-     step from any witness value to a table transition pair.
+   * The forward direction (`exists_plookup_polyIdentity_of_subset`, over any `[CommRing F]`) merges
+     witness entries into the table blocks in order, matching the multiset of ordered adjacent
+     pairs.
+   * The reverse direction (`plookup_pairMultiset_eq_of_polyIdentity`, `plookup_polyIdentity_iff`,
+     over `[CommRing F] [IsDomain F]`) extracts exact pair-multiset equality from roots in
+     `FractionRing F[X]` and walks a boundary step from any witness value to a table transition
+     pair.
 2. **Bivariate Schwartz–Zippel soundness (`toOuterMeasure_plookupEval_eq_le`)**: over any finite
-   field `F`, if any entry `f i ∉ Set.range t`, then for every candidate merged vector
-   `s : Fin (n + d + 2) → F` (fixed independently before sampling `(β, γ)`), the field evaluation
-   check `plookupEvalLHS f t β γ = plookupEvalRHS s β γ` passes on uniform `(β, γ) : F × F` with
+   integral domain `F`, if any entry `f i ∉ Set.range t`, then for every candidate merged vector
+   `s : Fin (n + d + 2) → F` (fixed independently before sampling `(β, γ)`), the evaluation check
+   `plookupEvalLHS f t β γ = plookupEvalRHS s β γ` passes on uniform `(β, γ) : F × F` with
    probability at most `2 * (n + d + 1) / |F|`, via
    `Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_prod_eval₂_eq_zero_le`.
 
@@ -100,7 +102,7 @@ open scoped BigOperators ENNReal
 
 section BivariateCore
 
-variable {F : Type*} [Field F]
+variable {F : Type*} [CommRing F]
 
 /-- Linear pair factor `γ (1 + β) + a + β b` in `F[X][X]`, where the outer indeterminate `X`
 represents `γ` and the inner indeterminate represents `β`. -/
@@ -109,14 +111,14 @@ represents `γ` and the inner indeterminate represents `β`. -/
 
 /-- The Plookup left-hand bivariate polynomial `F(β, γ)` for witness `f : Fin n → F` and lookup
 table `t : Fin (d + 2) → F` (length `≥ 2`, guaranteeing `d + 1 ≥ 1` consecutive table pairs). -/
-@[expose] noncomputable def plookupLHS {n d : ℕ} (f : Fin n → F) (t : Fin (d + 2) → F) : F[X][X] :=
+noncomputable def plookupLHS {n d : ℕ} (f : Fin n → F) (t : Fin (d + 2) → F) : F[X][X] :=
   (C (1 + X)) ^ n *
     (∏ i : Fin n, (X + C (C (f i)))) *
     (∏ j : Fin (d + 1), plookupPairPoly (t j.castSucc) (t j.succ))
 
 /-- The Plookup right-hand bivariate polynomial `G(β, γ)` for a candidate merged vector
 `s : Fin (n + d + 2) → F` (`n + d + 1` consecutive pairs). -/
-@[expose] noncomputable def plookupRHS {n d : ℕ} (s : Fin (n + d + 2) → F) : F[X][X] :=
+noncomputable def plookupRHS {n d : ℕ} (s : Fin (n + d + 2) → F) : F[X][X] :=
   ∏ k : Fin (n + d + 1), plookupPairPoly (s k.castSucc) (s k.succ)
 
 private theorem plookupPairPoly_diag (a : F) :
@@ -343,6 +345,10 @@ theorem exists_plookup_polyIdentity_of_subset {n d : ℕ} {f : Fin n → F} {t :
 
 /-! ### Reverse Direction: Fraction-Field Root Multiset Equality & Chain-Walking -/
 
+section Domain
+
+variable [IsDomain F]
+
 private theorem one_add_X_ne_zero : (1 + X : F[X]) ≠ 0 := fun h => by
   have h0 := congrArg (eval (0 : F)) h
   simp at h0
@@ -442,18 +448,7 @@ theorem plookup_pairMultiset_eq_of_polyIdentity {n d : ℕ} {f : Fin n → F}
       ((Finset.univ.val.map fun k : Fin (n + d + 1) => (s k.castSucc, s k.succ)).map
         fun p : F × F => plookupPairRoot p.1 p.2) := by
     simpa [Multiset.map_add, Multiset.map_map, Function.comp_def] using hroots
-  ext p
-  have hc := congrArg (Multiset.count (plookupPairRoot p.1 p.2)) hmap
-  simp only [Multiset.count_map] at hc
-  have hcnt : ∀ M : Multiset (F × F),
-      (M.filter fun q : F × F => plookupPairRoot p.1 p.2 = plookupPairRoot q.1 q.2).card =
-        Multiset.count p M := fun M => by
-    rw [Multiset.count_eq_card_filter_eq]
-    congr 1
-    exact Multiset.filter_congr fun q _ =>
-      ⟨fun hq => plookupPairRoot_injective hq, fun hq => by rw [hq]⟩
-  rw [hcnt, hcnt] at hc
-  exact hc
+  exact Multiset.map_injective plookupPairRoot_injective hmap
 
 private theorem exists_boundary_step_of_eq_and_ne {α : Type*} {M : ℕ} (s : Fin (M + 1) → α)
     {x : α} {m₀ m₁ : Fin (M + 1)} (h₀ : s m₀ = x) (h₁ : s m₁ ≠ x) :
@@ -471,7 +466,7 @@ private theorem exists_boundary_step_of_eq_and_ne {α : Type*} {M : ℕ} (s : Fi
         fun hx => hstep.1 ((ih (by omega)).mpr hx)⟩
   exact h₁ ((hconst m₁.val m₁.isLt).mpr ((hconst m₀.val m₀.isLt).mp h₀))
 
-/-- **Plookup bivariate polynomial equivalence**: over any field `F`, for any witness
+/-- **Plookup bivariate polynomial equivalence**: over any integral domain `F`, for any witness
 `f : Fin n → F` and lookup table `t : Fin (d + 2) → F` of length `≥ 2`, every entry of `f` appears
 in `t` if and only if there exists a merged vector `s : Fin (n + d + 2) → F` with
 `plookupLHS f t = plookupRHS s`. -/
@@ -514,18 +509,20 @@ theorem plookup_polyIdentity_iff {n d : ℕ} (f : Fin n → F) (t : Fin (d + 2) 
       · exact ⟨j.castSucc, (congrArg Prod.fst hj).trans hleft⟩
       · exact ⟨j.succ, (congrArg Prod.snd hj).trans hright⟩
 
+end Domain
+
 end BivariateCore
 
 section Soundness
 
-variable {F : Type*} [Field F]
+variable {F : Type*} [CommRing F]
 
-/-- Direct field evaluation of `plookupLHS f t` at challenges `(β, γ) : F × F`. -/
+/-- Direct evaluation of `plookupLHS f t` at challenges `(β, γ) : F × F`. -/
 @[expose] def plookupEvalLHS {n d : ℕ} (f : Fin n → F) (t : Fin (d + 2) → F) (β γ : F) : F :=
   (1 + β) ^ n * (∏ i : Fin n, (γ + f i)) *
     (∏ j : Fin (d + 1), (γ * (1 + β) + t j.castSucc + β * t j.succ))
 
-/-- Direct field evaluation of `plookupRHS s` at challenges `(β, γ) : F × F`. -/
+/-- Direct evaluation of `plookupRHS s` at challenges `(β, γ) : F × F`. -/
 @[expose] def plookupEvalRHS {n d : ℕ} (s : Fin (n + d + 2) → F) (β γ : F) : F :=
   ∏ k : Fin (n + d + 1), (γ * (1 + β) + s k.castSucc + β * s k.succ)
 
@@ -604,7 +601,7 @@ private theorem degree_prod_plookupPairPoly_le {ι : Type*} (S : Finset ι) (p :
 `Set.range t` (for any table `t : Fin (d + 2) → F` of length `≥ 2`), then for every candidate merged
 vector `s : Fin (n + d + 2) → F` fixed independently of `(β, γ)`, the Plookup evaluation check
 passes on uniform `(β, γ) : F × F` with probability at most `2 * (n + d + 1) / |F|`. -/
-theorem toOuterMeasure_plookupEval_eq_le [Fintype F] {n d : ℕ}
+theorem toOuterMeasure_plookupEval_eq_le [IsDomain F] [Fintype F] {n d : ℕ}
     {f : Fin n → F} {t : Fin (d + 2) → F} (hbad : ∃ i : Fin n, f i ∉ Set.range t)
     (s : Fin (n + d + 2) → F) :
     (PMF.uniformOfFintype (F × F)).toOuterMeasure
@@ -632,7 +629,7 @@ theorem toOuterMeasure_plookupEval_eq_le [Fintype F] {n d : ℕ}
     rw [plookupLHS_eq_prod_pairPoly]
     exact (coeff_natDegree_mul_le hdegF.2 hdegT.2 k).trans (by omega)
   have hbound := PMF.toOuterMeasure_uniformOfFintype_prod_eval₂_eq_zero_le
-    (P := plookupLHS f t - plookupRHS s) hne hγ hβ
+    (P := plookupLHS f t - plookupRHS s) hne hγ (hβ _)
     (S := {p : F × F | plookupEvalLHS f t p.1 p.2 = plookupEvalRHS s p.1 p.2})
     fun p hp => by
       simp only [Set.mem_ofPred_eq] at hp

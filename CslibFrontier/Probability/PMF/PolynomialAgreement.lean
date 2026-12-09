@@ -11,6 +11,7 @@ public import CslibFrontier.Probability.PMF
 public import Mathlib.Algebra.Polynomial.Eval.Defs
 public import Mathlib.Data.Fintype.Card
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.UniformBound
 import Mathlib.Algebra.Polynomial.Roots
 import Mathlib.Data.Fintype.Prod
 
@@ -69,7 +70,7 @@ private theorem card_filter_eval_eq_zero_le {R : Type*} [CommRing R] [IsDomain R
 
 private theorem card_filter_eval₂_eq_zero_le {R : Type*} [CommRing R] [IsDomain R] [Fintype R]
     [DecidableEq R] {P : R[X][X]} {d₁ d₂ : ℕ} (hP : P ≠ 0) (h₂ : P.natDegree ≤ d₂)
-    (h₁ : ∀ k, (P.coeff k).natDegree ≤ d₁) :
+    (h₁ : P.leadingCoeff.natDegree ≤ d₁) :
     (Finset.univ.filter fun p : R × R => P.eval₂ (Polynomial.evalRingHom p.1) p.2 = 0).card ≤
       (d₁ + d₂) * Fintype.card R := by
   have hsum_eq :
@@ -88,7 +89,7 @@ private theorem card_filter_eval₂_eq_zero_le {R : Type*} [CommRing R] [IsDomai
       _ ≤ d₁ * Fintype.card R := by
           rw [Finset.sum_const, smul_eq_mul]
           exact Nat.mul_le_mul_right _ ((card_filter_eval_eq_zero_le
-            (Polynomial.leadingCoeff_ne_zero.mpr hP)).trans (h₁ P.natDegree))
+            (Polynomial.leadingCoeff_ne_zero.mpr hP)).trans h₁)
   · calc _ ≤ ∑ _x ∈ Finset.univ.filter (fun x : R => ¬ P.leadingCoeff.eval x = 0), d₂ :=
           Finset.sum_le_sum fun x hx => by
             have hPx : P.map (Polynomial.evalRingHom x) ≠ 0 := fun h0 => by
@@ -101,12 +102,12 @@ private theorem card_filter_eval₂_eq_zero_le {R : Type*} [CommRing R] [IsDomai
           exact Nat.mul_le_mul_left _ (Finset.card_filter_le _ _)
 
 /-- **Bivariate Schwartz–Zippel, probability form.** A nonzero bivariate polynomial `P : R[X][X]`
-over a finite integral domain with outer degree at most `d₂` and every coefficient having inner
+over a finite integral domain with outer degree at most `d₂` and leading coefficient of inner
 degree at most `d₁` vanishes on at most `(d₁ + d₂) * |R|` pairs, so a uniformly random pair lies
 in a vanishing set `S` with probability at most `(d₁ + d₂) / |R|`. -/
 theorem toOuterMeasure_uniformOfFintype_prod_eval₂_eq_zero_le {R : Type*} [CommRing R]
     [IsDomain R] [Fintype R] {P : R[X][X]} {d₁ d₂ : ℕ} (hP : P ≠ 0) (h₂ : P.natDegree ≤ d₂)
-    (h₁ : ∀ k, (P.coeff k).natDegree ≤ d₁) {S : Set (R × R)}
+    (h₁ : P.leadingCoeff.natDegree ≤ d₁) {S : Set (R × R)}
     (hS : ∀ p ∈ S, P.eval₂ (Polynomial.evalRingHom p.1) p.2 = 0) :
     (PMF.uniformOfFintype (R × R)).toOuterMeasure S ≤ ((d₁ + d₂ : ℕ) : ℝ≥0∞) / Fintype.card R := by
   classical
@@ -115,21 +116,8 @@ theorem toOuterMeasure_uniformOfFintype_prod_eval₂_eq_zero_le {R : Type*} [Com
     fun p hp => Finset.mem_filter.mpr ⟨Finset.mem_univ p, hS p (Finset.mem_filter.mp hp).2⟩
   have hcard : (Finset.univ.filter (· ∈ S)).card ≤ (d₁ + d₂) * Fintype.card R :=
     (Finset.card_le_card hsub).trans (card_filter_eval₂_eq_zero_le hP h₂ h₁)
-  rw [PMF.toOuterMeasure_uniformOfFintype, Fintype.card_prod, Nat.cast_mul,
-    ENNReal.mul_inv (Or.inl (Nat.cast_ne_zero.mpr Fintype.card_ne_zero))
-      (Or.inl (ENNReal.natCast_ne_top _))]
-  calc ((Finset.univ.filter (· ∈ S)).card : ℝ≥0∞) *
-        ((Fintype.card R : ℝ≥0∞)⁻¹ * (Fintype.card R : ℝ≥0∞)⁻¹)
-      ≤ (((d₁ + d₂) * Fintype.card R : ℕ) : ℝ≥0∞) *
-          ((Fintype.card R : ℝ≥0∞)⁻¹ * (Fintype.card R : ℝ≥0∞)⁻¹) := by
-        gcongr
-    _ = ((d₁ + d₂ : ℕ) : ℝ≥0∞) *
-          ((Fintype.card R : ℝ≥0∞) * (Fintype.card R : ℝ≥0∞)⁻¹) *
-          (Fintype.card R : ℝ≥0∞)⁻¹ := by
-        rw [Nat.cast_mul]
-        ring
-    _ = ((d₁ + d₂ : ℕ) : ℝ≥0∞) / Fintype.card R := by
-        rw [ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)
-          (ENNReal.natCast_ne_top _), mul_one, div_eq_mul_inv]
+  refine toOuterMeasure_uniformOfFintype_le_div (P := (· ∈ S)) Fintype.card_pos ?_
+  rw [Fintype.card_prod, ← mul_assoc, mul_comm (Fintype.card R)]
+  exact Nat.mul_le_mul_right _ hcard
 
 end Cslib.Probability.PMF
