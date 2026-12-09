@@ -1456,6 +1456,7 @@ public import CslibFrontier.MachineLearning.PACLearning.ERM
 public import CslibFrontier.Crypto.Computational.DiscreteLog
 public import CslibFrontier.Computability.Circuit.NNF.ReadOnce
 public import CslibFrontier.Computability.Circuit.Boolean.HardCore.LpWitness
+public import CslibFrontier.Foundations.Combinatorics.BitGate
 public import CslibFrontier.GameTheory.NetworkFormation.LocalConnection.Bounds
 public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.Full
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.BlockSampling
