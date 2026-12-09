@@ -4064,6 +4064,7 @@ public import CslibFrontier.Languages.Digital.NetlistText
 public import CslibFrontier.Computability.DecisionTree.Parity
 public import CslibFrontier.DataStructure.Dictionary.PerfectHashing.WordRAM.Existence
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ModulusGrowth
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Eval
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.FairCoin.Clocked
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Bool
 public import CslibFrontier.Foundations.Data.Code.ListDecoding.CertificateBound
@@ -7580,6 +7581,7 @@ public import CslibFrontier.Crypto.Primitives.Hash.MGF1
 public import CslibFrontier.Computability.Complexity.HigherType.SecondOrderPoly
 public import CslibFrontier.Foundations.Data.Finset.BiUnionFinTwo
 public import CslibFrontier.Computability.Probabilistic.Oracle.SingleOracle
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS
 public import CslibFrontier.Computability.Machines.Memory.Tape
 public import CslibFrontier.Logics.FirstOrder.Ordered.Tuple.Flatten
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.Batch
@@ -9771,6 +9773,7 @@ public import CslibFrontier.Probability.LocalitySensitiveHash.BitSampling
 public import CslibFrontier.Computability.Circuit.Rational.Affine
 public import CslibFrontier.Crypto.Protocols.AdaptorSig
 public import CslibFrontier.Crypto.Computational.ElGamal.OneWay
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
 public import CslibFrontier.Crypto.Protocols.DesignatedVerifierSig
 public import CslibFrontier.Computability.QueryComplexity.CertificateComposition
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Frontend.Frame
@@ -14564,6 +14567,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.WideClauseCount
 public import CslibFrontier.Computability.Circuit.Arithmetic.SumFlatten
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Gadgets.Ends
 public import CslibFrontier.Probability.PairwiseIndependentHash
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Security
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Open
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.Interpolation
 public import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.Concrete
