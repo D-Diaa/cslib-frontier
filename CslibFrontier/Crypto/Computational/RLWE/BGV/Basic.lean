@@ -17,40 +17,48 @@ public import Mathlib.Data.ZMod.ValMinAbs
 Core algebraic primitives and deterministic `ℓ_∞` noise bounds for the Ring-LWE
 Brakerski–Gentry–Vaikuntanathan (BGV) scheme over `R_q = ℤ_q[X] / (X^d + 1)`:
 
-1. **Centered lift & LSB encryption/decryption** (`centerLiftPoly`, `encrypt`, `decrypt`,
-   `decrypt_of_phase`, `decrypt_correct`, `decrypt_encrypt`): recovers `m ∈ R_t` whenever the
-   integer phase representative `v` satisfies `2 * ‖v‖_∞ < q`.
-2. **`t`-scaled key-switching keys & homomorphic operations** (`IsBGVKSK`, `add`,
+1. **Centered lift & LSB encryption/decryption** (`centerLiftPoly`, `encryptMod`, `encrypt`,
+   `decrypt`, `decrypt_of_phase`, `decrypt_correct`, `decrypt_encrypt`): shares the modular-error
+   encryption operation `encryptMod` with `Security` (specialized via `castPoly` to integer-error
+   `encrypt`), recovering `m ∈ R_t` whenever the integer phase representative `v` satisfies
+   `2 * ‖v‖_∞ < q`.
+2. **`t`-scaled key-switching keys & homomorphic operations** (`IsBGVKSK`, `add_correct`,
    `QuadCiphertext`, `tensorMul`, `relin`, `mul`, `automorphKeySwitch_phase_and_noise_le`): exact
-   phase identities and sharp `ℓ_∞` noise bounds using base-`2^b` gadget digits bounded by
-   `2^b - 1`:
-   - addition: `‖v_add‖_∞ ≤ B₁ + B₂`;
+   phase identities and sharp `ℓ_∞` noise bounds for ciphertext addition `ct₁ + ct₂`,
+   multiplication + relinearization, and Galois automorphism key-switching using base-`2^b` gadget
+   digits bounded by `2^b - 1`:
+   - addition (`ct₁ + ct₂`): `‖v_add‖_∞ ≤ B₁ + B₂`;
    - multiplication + relinearization: `‖v_mul‖_∞ ≤ d * B₁ * B₂ + t * ℓ * d * (2^b - 1) * B_ksk`;
    - Galois automorphism key-switching: `‖v_aut‖_∞ ≤ B + t * ℓ * d * (2^b - 1) * B_ksk`.
 
 ## Scope
 
 This module provides deterministic algebraic correctness and worst-case `ℓ_∞` noise bounds for
-single-level BGV operations; modulus switching (`ModSwitch`), leveled circuits (`Leveled`), and
-IND-CPA / circular security reductions (`Security`) live in sibling modules. No primary-source
-internal theorem/section locators or `register_result` entries are claimed.
+single-level BGV operations; modulus switching (`ModSwitch`), conditional leveled evaluation
+(`Leveled`), and fixed-message confidentiality reductions (`Security`) live in sibling modules.
+Full-scheme parameter/key generation, compactness, adaptive public-key CPA security, and uniform
+polynomial runtime certificates belong to the [packed BFV/BGV roadmap
+objective](https://github.com/cslib-community/cslib-frontier/blob/main/roadmap/cryptography.md).
+No primary-source internal theorem/section locators or `register_result` entries are claimed.
 
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.BGV.centerLiftPoly`: coefficientwise centered integer lift into `(-q/2, q/2]`.
-* `Cslib.Crypto.RLWE.BGV.encrypt`, `Cslib.Crypto.RLWE.BGV.decrypt`: symmetric LSB BGV encryption
-  and bounded-noise decryption.
+* `Cslib.Crypto.RLWE.BGV.encryptMod`, `Cslib.Crypto.RLWE.BGV.encrypt`,
+  `Cslib.Crypto.RLWE.BGV.decrypt`: shared modular-error LSB BGV encryption, its integer-error
+  specialization, and bounded-noise decryption.
 * `Cslib.Crypto.RLWE.BGV.IsBGVKSK`: `t`-scaled BGV key-switching key invariant.
-* `Cslib.Crypto.RLWE.BGV.add`, `Cslib.Crypto.RLWE.BGV.QuadCiphertext`,
-  `Cslib.Crypto.RLWE.BGV.tensorMul`, `Cslib.Crypto.RLWE.BGV.relin`, `Cslib.Crypto.RLWE.BGV.mul`:
-  homomorphic addition, quadratic tensor multiplication, relinearization, and multiplication.
+* `Cslib.Crypto.RLWE.BGV.QuadCiphertext`, `Cslib.Crypto.RLWE.BGV.tensorMul`,
+  `Cslib.Crypto.RLWE.BGV.relin`, `Cslib.Crypto.RLWE.BGV.mul`: quadratic tensor multiplication,
+  relinearization, and homomorphic multiplication.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BGV.decrypt_correct`, `Cslib.Crypto.RLWE.BGV.decrypt_encrypt`: bounded-noise
+* `Cslib.Crypto.RLWE.BGV.encrypt_eq_encryptMod`, `Cslib.Crypto.RLWE.BGV.decrypt_correct`,
+  `Cslib.Crypto.RLWE.BGV.decrypt_encrypt`: tie between `encrypt` and `encryptMod`, and bounded-noise
   BGV decryption correctness under `2 * ‖v‖_∞ < q`.
 * `Cslib.Crypto.RLWE.BGV.add_phase_and_noise_le`, `Cslib.Crypto.RLWE.BGV.add_correct`: phase,
-  noise bound, and decryption correctness for homomorphic addition.
+  noise bound, and decryption correctness for ciphertext addition `ct₁ + ct₂`.
 * `Cslib.Crypto.RLWE.BGV.relin_phase_and_noise_le`, `Cslib.Crypto.RLWE.BGV.mul_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BGV.mul_correct`: phase, sharp `ℓ_∞` noise bound, and decryption correctness
   for homomorphic multiplication with `t`-scaled relinearization.
@@ -142,12 +150,24 @@ theorem modEq_iff_castPoly_eq {d t : ℕ} (p₁ p₂ : Negacyclic ℤ d) :
 /-! ### Symmetric BGV Encryption and Decryption -/
 
 /-- Symmetric BGV RLWE encryption of `m : Negacyclic (ZMod t) d` under secret `s`, mask `a`, and
-integer error `e`: produces `{ mask := a, body := a * s + centerLiftPoly m + t • e }` over
-`Negacyclic (ZMod q) d`. -/
-@[expose] def encrypt (t : ℕ) {d q : ℕ} (s a : Negacyclic (ZMod q) d)
-    (e : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) : Ciphertext d q where
+modular error `e : Negacyclic (ZMod q) d`: produces
+`{ mask := a, body := a * s + t • e + castPoly (centerLiftPoly m) }` over `Negacyclic (ZMod q) d`.
+Shared across correctness (`encrypt` via `castPoly`) and confidentiality (`Security.encryptLaw`). -/
+@[expose] def encryptMod (t : ℕ) {d q : ℕ} (s a e : Negacyclic (ZMod q) d)
+    (m : Negacyclic (ZMod t) d) : Ciphertext d q where
   mask := a
-  body := a * s + castPoly (centerLiftPoly m + (t : ℤ) • e)
+  body := a * s + (t : ZMod q) • e + castPoly (centerLiftPoly m)
+
+/-- Symmetric BGV RLWE encryption of `m : Negacyclic (ZMod t) d` under secret `s`, mask `a`, and
+integer error `e : Negacyclic ℤ d`: specializes `encryptMod` to `castPoly e`. -/
+@[expose] def encrypt (t : ℕ) {d q : ℕ} (s a : Negacyclic (ZMod q) d)
+    (e : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) : Ciphertext d q :=
+  encryptMod t s a (castPoly e) m
+
+/-- Integer-error `encrypt` is `encryptMod` applied to the reduced error `castPoly e`. -/
+theorem encrypt_eq_encryptMod (t : ℕ) {d q : ℕ} (s a : Negacyclic (ZMod q) d)
+    (e : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) :
+    encrypt t s a e m = encryptMod t s a (castPoly e) m := rfl
 
 /-- BGV decryption: centered lift of `ct.phase s = ct.body - ct.mask * s` into `(-q/2, q/2]`
 reduced modulo `t`. -/
@@ -155,11 +175,18 @@ reduced modulo `t`. -/
     (ct : Ciphertext d q) : Negacyclic (ZMod t) d :=
   castPoly (q := t) (centerLiftPoly (ct.phase s))
 
+/-- Decryption phase of `encryptMod` is `(t : ZMod q) • e + castPoly (centerLiftPoly m)`. -/
+@[simp] theorem phase_encryptMod (t : ℕ) {d q : ℕ} (s a e : Negacyclic (ZMod q) d)
+    (m : Negacyclic (ZMod t) d) :
+    (encryptMod t s a e m).phase s = (t : ZMod q) • e + castPoly (centerLiftPoly m) := by
+  simp only [Ciphertext.phase, encryptMod]
+  ring
+
 /-- Decryption phase of a fresh BGV ciphertext is `castPoly (centerLiftPoly m + t • e)`. -/
 @[simp] theorem phase_encrypt (t : ℕ) {d q : ℕ} (s a : Negacyclic (ZMod q) d)
     (e : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) :
     (encrypt t s a e m).phase s = castPoly (centerLiftPoly m + (t : ℤ) • e) := by
-  simp only [Ciphertext.phase, encrypt]
+  simp only [encrypt_eq_encryptMod, phase_encryptMod, map_add, castPoly_smul_nat]
   ring
 
 /-- General BGV decryption correctness: any ciphertext with phase `castPoly v` where `v` reduces
@@ -217,35 +244,33 @@ noise is `≡ 0 (mod t)` and preserves LSB plaintexts. -/
     (ksk.entries j).phase s =
       (2 ^ (j.val * b) : ZMod q) • s_in + (t : ZMod q) • castPoly (e_int j)
 
-/-- Homomorphic addition of two BGV ciphertexts at the same modulus `q`. -/
-@[expose] def add {d q : ℕ} (ct₁ ct₂ : Ciphertext d q) : Ciphertext d q := ct₁ + ct₂
-
-/-- Exact phase and `ℓ_∞` noise bound for `add`: noise adds to at most `B₁ + B₂`. -/
+/-- Exact phase and `ℓ_∞` noise bound for ciphertext addition `ct₁ + ct₂`: noise adds to at most
+`B₁ + B₂`. -/
 theorem add_phase_and_noise_le {d t q B₁ B₂ : ℕ} (s : Negacyclic (ZMod q) d)
     (ct₁ ct₂ : Ciphertext d q) (v₁ v₂ : Negacyclic ℤ d) (m₁ m₂ : Negacyclic (ZMod t) d)
     (hph₁ : ct₁.phase s = castPoly v₁) (hph₂ : ct₂.phase s = castPoly v₂)
     (hm₁ : castPoly (q := t) v₁ = m₁) (hm₂ : castPoly (q := t) v₂ = m₂)
     (hv₁ : ∀ i : Fin d, |v₁.coeffs i| ≤ B₁) (hv₂ : ∀ i : Fin d, |v₂.coeffs i| ≤ B₂) :
     let v_add := v₁ + v₂
-    (add ct₁ ct₂).phase s = castPoly v_add ∧ castPoly (q := t) v_add = m₁ + m₂ ∧
+    (ct₁ + ct₂).phase s = castPoly v_add ∧ castPoly (q := t) v_add = m₁ + m₂ ∧
       ∀ i : Fin d, |v_add.coeffs i| ≤ (B₁ + B₂ : ℕ) := by
-  refine ⟨by rw [add, Ciphertext.phase_add, hph₁, hph₂, map_add],
+  refine ⟨by rw [Ciphertext.phase_add, hph₁, hph₂, map_add],
     by rw [map_add, hm₁, hm₂], fun i => ?_⟩
   rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add]
   have htri := abs_add_le (v₁.coeffs i) (v₂.coeffs i)
   linarith [hv₁ i, hv₂ i]
 
-/-- BGV homomorphic addition correctness: if `2 * (B₁ + B₂) < q`, then `add ct₁ ct₂` decrypts to
+/-- BGV homomorphic addition correctness: if `2 * (B₁ + B₂) < q`, then `ct₁ + ct₂` decrypts to
 `m₁ + m₂`. -/
 theorem add_correct {d t q B₁ B₂ : ℕ} [NeZero q] (s : Negacyclic (ZMod q) d)
     (ct₁ ct₂ : Ciphertext d q) (v₁ v₂ : Negacyclic ℤ d) (m₁ m₂ : Negacyclic (ZMod t) d)
     (hph₁ : ct₁.phase s = castPoly v₁) (hph₂ : ct₂.phase s = castPoly v₂)
     (hm₁ : castPoly (q := t) v₁ = m₁) (hm₂ : castPoly (q := t) v₂ = m₂)
     (hv₁ : ∀ i : Fin d, |v₁.coeffs i| ≤ B₁) (hv₂ : ∀ i : Fin d, |v₂.coeffs i| ≤ B₂)
-    (hq : 2 * (B₁ + B₂) < q) : decrypt t s (add ct₁ ct₂) = m₁ + m₂ := by
+    (hq : 2 * (B₁ + B₂) < q) : decrypt t s (ct₁ + ct₂) = m₁ + m₂ := by
   obtain ⟨hph, hmod, hbd⟩ :=
     add_phase_and_noise_le s ct₁ ct₂ v₁ v₂ m₁ m₂ hph₁ hph₂ hm₁ hm₂ hv₁ hv₂
-  exact decrypt_of_phase s (add ct₁ ct₂) (v₁ + v₂) (m₁ + m₂) hph hmod
+  exact decrypt_of_phase s (ct₁ + ct₂) (v₁ + v₂) (m₁ + m₂) hph hmod
     fun i => two_mul_abs_lt_of_le (hbd i) hq
 
 /-- A 3-component quadratic BGV ciphertext `(c₀, c₁, c₂)` with quadratic decryption phase

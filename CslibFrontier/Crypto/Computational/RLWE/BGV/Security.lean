@@ -17,58 +17,77 @@ import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# BGV IND-CPA Security from Rank-1 Module-LWE and Circular Security
+# BGV Fixed-Message Confidentiality from Rank-1 Module-LWE and Joint Pseudorandomness
 
-Formalizes concrete and asymptotic IND-CPA security for Ring-LWE BGV ciphertexts over
-`Negacyclic (ZMod q) d`:
+Formalizes concrete and asymptotic single-ciphertext fixed-message confidentiality for Ring-LWE BGV
+encryption over `Negacyclic (ZMod q) d`:
 
-1. **`t`-scaling bijection & concrete IND-CPA bound** (`mulUnitEquiv`, `smulPolyUnitEquiv`,
-   `scaleShiftCt`, `ciphertextLaw_eq_moduleLWE_map`, `indcpa_advantage_le`): when
-   `Nat.Coprime t q`, `(a, b) ↦ (t • a, t • b + centerLiftPoly m)` is a bijection on ciphertexts
-   sending rank-1 `ModuleLWE.sampleLaw` directly to `ciphertextLaw` and preserving uniformity.
-2. **Asymptotic IND-CPA from rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE`**
-   (`scaleShiftWord`, `indcpa_of_moduleLWEWith`, `indcpa_of_moduleLWE`): polynomial-time word-level
-   realization of `scaleShiftSample` on `ModuleLWE.encodeSample` proves computational
-   indistinguishability of encryptions of any two poly-time computable plaintext families.
-3. **Evaluation-key circular security** (`EvalKeyPair`, `withEvalKeysLaw`,
-   `evalKey_indcpa_advantage_le`, `CircularSecure`, `CircularSecure.decisionModuleLWEWith`,
-   `evalKey_indcpa_of_circularSecure`): four-hop concrete bound separating evaluation-key circular
-   security from rank-1 Module-LWE, plus an explicit single-key circular-security assumption
-   (`CircularSecure`, novel to this library) for relinearization and Galois automorphism keys.
+1. **Shared encryption law, `t`-scaling bijection, and concrete bound** (`smulPolyUnitEquiv`,
+   `scaleShiftCt`, `encryptLaw`, `encryptLaw_map_castPoly`, `ciphertextLaw`,
+   `ciphertextLaw_eq_moduleLWE_map`, `fixedMessage_advantage_le`): factors the modular-error
+   `encryptMod` operation from `Basic` through a single fixed-secret sampling step `encryptLaw`
+   shared by `ciphertextLaw` and `withEvalKeysLaw` (matching `Basic.encrypt` when the modular error
+   is the `castPoly` reduction of an integer error). When `Nat.Coprime t q`,
+   `(a, b) ↦ (t • a, t • b + centerLiftPoly m)` is a bijection on ciphertexts sending rank-1
+   `ModuleLWE.sampleLaw` directly to `ciphertextLaw` and preserving uniformity.
+2. **Asymptotic fixed-message confidentiality from rank-1 `DecisionModuleLWEWith` /
+   `DecisionModuleLWE`** (`scaleShiftWord`, `fixedMessage_of_moduleLWEWith`,
+   `fixedMessage_of_moduleLWE`): polynomial-time word-level realization of `scaleShiftSample` on
+   `ModuleLWE.encodeSample` proves computational indistinguishability of single encryptions of any
+   two preselected poly-time computable plaintext families.
+3. **Evaluation-key joint pseudorandomness and fixed-message confidentiality** (`EvalKeyPair`,
+   `withEvalKeysLaw`, `evalKey_fixedMessage_advantage_le`, `CircularSecure`,
+   `CircularSecure.decisionModuleLWEWith`, `evalKey_fixedMessage_of_circularSecure`): four-hop
+   concrete bound separating evaluation-key joint pseudorandomness from rank-1 Module-LWE, plus an
+   explicit single-key joint pseudorandomness assumption (`CircularSecure`, novel to this library)
+   for relinearization and Galois automorphism keys paired with a rank-1 sample.
 
 ## Scope
 
-Ciphertext-only IND-CPA (`indcpa_of_moduleLWEWith`, `indcpa_of_moduleLWE`) reduces directly to the
-existing standard rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` assumptions for symmetric
-single-ciphertext encryption with arbitrary secret/error laws; multi-ciphertext / public-key
-rerandomization and sampled-noise decryption failure bounds are outside this module. Joint security
-with single-key relinearization and automorphism keys (`evalKey_indcpa_of_circularSecure`) rests on
-the explicit assumption `CircularSecure`, which is novel to this library and implies rank-1
-`DecisionModuleLWEWith` (`CircularSecure.decisionModuleLWEWith`). No primary-source internal
-theorem/section locators or `register_result` entries are claimed.
+All security results here prove single-ciphertext **fixed-message confidentiality**: they compare
+one encryption of two preselected messages `m₀, m₁` chosen independently of the sampled secret and
+evaluation keys, rather than adaptive public-key IND-CPA where an adversary inspects a generated
+public key before choosing its challenge. Ciphertext-only confidentiality
+(`fixedMessage_of_moduleLWEWith`, `fixedMessage_of_moduleLWE`) reduces directly to the existing
+standard rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` assumptions with arbitrary secret and
+error laws. Joint confidentiality with single-key relinearization and automorphism keys
+(`evalKey_fixedMessage_of_circularSecure`) rests on the explicit joint pseudorandomness assumption
+`CircularSecure`, which is novel to this library and implies rank-1 `DecisionModuleLWEWith`
+(`CircularSecure.decisionModuleLWEWith`). Full public-key CPA security, parameter/key generation,
+and uniform polynomial scheme runtime certificates belong to the [packed BFV/BGV roadmap
+objective](https://github.com/cslib-community/cslib-frontier/blob/main/roadmap/cryptography.md).
+No primary-source internal theorem/section locators or `register_result` entries are claimed.
 
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.BGV.scaleShiftCt`, `Cslib.Crypto.RLWE.BGV.scaleShiftWord`: ciphertext and
   word-level `(a, b) ↦ (t • a, t • b + m_q)` reduction maps.
-* `Cslib.Crypto.RLWE.BGV.ciphertextLaw`, `Cslib.Crypto.RLWE.BGV.encodedEnsemble`: symmetric BGV
-  ciphertext law and encoded ciphertext ensemble.
+* `Cslib.Crypto.RLWE.BGV.encryptLaw`, `Cslib.Crypto.RLWE.BGV.ciphertextLaw`,
+  `Cslib.Crypto.RLWE.BGV.encodedEnsemble`: fixed-secret encryption step built on `Basic.encryptMod`,
+  symmetric BGV ciphertext law, and encoded ciphertext ensemble.
 * `Cslib.Crypto.RLWE.BGV.EvalKeyPair`, `Cslib.Crypto.RLWE.BGV.withEvalKeysLaw`,
   `Cslib.Crypto.RLWE.BGV.CircularSecure`: evaluation-key pair record, joint evaluation-key and
-  ciphertext law, and explicit single-key circular-security assumption (novel to this library).
+  ciphertext law factored through `encryptLaw`, and explicit single-key joint pseudorandomness
+  assumption (novel to this library).
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.BGV.encryptLaw_map_castPoly`,
+  `Cslib.Crypto.RLWE.BGV.ciphertextLaw_map_castPoly`,
+  `Cslib.Crypto.RLWE.BGV.withEvalKeysLaw_map_castPoly`: explicit equality tying `encryptLaw`,
+  `ciphertextLaw`, and `withEvalKeysLaw` to `Basic.encrypt` when the modular error is cast from an
+  integer error law.
 * `Cslib.Crypto.RLWE.BGV.ciphertextLaw_eq_moduleLWE_map`,
-  `Cslib.Crypto.RLWE.BGV.indcpa_advantage_le`: `t`-scaling pushforward identity and concrete
-  two-message IND-CPA advantage bound.
-* `Cslib.Crypto.RLWE.BGV.indcpa_of_moduleLWEWith`, `Cslib.Crypto.RLWE.BGV.indcpa_of_moduleLWE`:
-  asymptotic IND-CPA from rank-1 `DecisionModuleLWEWith` and `DecisionModuleLWE`.
-* `Cslib.Crypto.RLWE.BGV.evalKey_indcpa_advantage_le`,
+  `Cslib.Crypto.RLWE.BGV.fixedMessage_advantage_le`: `t`-scaling pushforward identity and concrete
+  two-message fixed-message confidentiality advantage bound.
+* `Cslib.Crypto.RLWE.BGV.fixedMessage_of_moduleLWEWith`,
+  `Cslib.Crypto.RLWE.BGV.fixedMessage_of_moduleLWE`: asymptotic fixed-message confidentiality from
+  rank-1 `DecisionModuleLWEWith` and `DecisionModuleLWE`.
+* `Cslib.Crypto.RLWE.BGV.evalKey_fixedMessage_advantage_le`,
   `Cslib.Crypto.RLWE.BGV.CircularSecure.decisionModuleLWEWith`,
-  `Cslib.Crypto.RLWE.BGV.evalKey_indcpa_of_circularSecure`: concrete four-hop bound, implication
-  to rank-1 `DecisionModuleLWEWith`, and asymptotic IND-CPA with evaluation keys under
-  `CircularSecure`.
+  `Cslib.Crypto.RLWE.BGV.evalKey_fixedMessage_of_circularSecure`: concrete four-hop bound,
+  implication to rank-1 `DecisionModuleLWEWith`, and asymptotic fixed-message confidentiality with
+  evaluation keys under `CircularSecure`.
 
 ## References
 
@@ -90,33 +109,24 @@ namespace Cslib.Crypto.RLWE.BGV
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Probability
 open scoped NNReal
 
-/-! ### `t`-Scaling Bijection and Concrete IND-CPA Bound -/
-
-/-- Multiplication by `(t : ZMod q)` is a bijection on `ZMod q` whenever `Nat.Coprime t q`. -/
-@[expose] def mulUnitEquiv {q : ℕ} (t : ℕ) (hcop : Nat.Coprime t q) : ZMod q ≃ ZMod q where
-  toFun x := (t : ZMod q) * x
-  invFun x := (((ZMod.unitOfCoprime t hcop)⁻¹ : (ZMod q)ˣ) : ZMod q) * x
-  left_inv x := by
-    change (((ZMod.unitOfCoprime t hcop)⁻¹ : (ZMod q)ˣ) : ZMod q) *
-        (((ZMod.unitOfCoprime t hcop : (ZMod q)ˣ) : ZMod q) * x) = x
-    rw [← mul_assoc, ← Units.val_mul, inv_mul_cancel, Units.val_one, one_mul]
-  right_inv x := by
-    change (((ZMod.unitOfCoprime t hcop : (ZMod q)ˣ) : ZMod q)) *
-        ((((ZMod.unitOfCoprime t hcop)⁻¹ : (ZMod q)ˣ) : ZMod q) * x) = x
-    rw [← mul_assoc, ← Units.val_mul, mul_inv_cancel, Units.val_one, one_mul]
+/-! ### `t`-Scaling Bijection and Concrete Fixed-Message Confidentiality Bound -/
 
 /-- Scalar multiplication by `(t : ZMod q)` is a bijection on `Negacyclic (ZMod q) d` when
-`Nat.Coprime t q`. -/
+`Nat.Coprime t q`, lifting `Units.mulLeft (ZMod.unitOfCoprime t hcop)` coefficientwise. -/
 @[expose] def smulPolyUnitEquiv {d q : ℕ} (t : ℕ) (hcop : Nat.Coprime t q) :
     Negacyclic (ZMod q) d ≃ Negacyclic (ZMod q) d where
   toFun p := (t : ZMod q) • p
   invFun p := (((ZMod.unitOfCoprime t hcop)⁻¹ : (ZMod q)ˣ) : ZMod q) • p
   left_inv p := by
     ext i
-    exact (mulUnitEquiv t hcop).left_inv (p.coeffs i)
+    rw [Negacyclic.coeffs_smul, Pi.smul_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
+      smul_eq_mul, smul_eq_mul, ← ZMod.coe_unitOfCoprime t hcop]
+    exact (Units.mulLeft (ZMod.unitOfCoprime t hcop)).left_inv (p.coeffs i)
   right_inv p := by
     ext i
-    exact (mulUnitEquiv t hcop).right_inv (p.coeffs i)
+    rw [Negacyclic.coeffs_smul, Pi.smul_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
+      smul_eq_mul, smul_eq_mul, ← ZMod.coe_unitOfCoprime t hcop]
+    exact (Units.mulLeft (ZMod.unitOfCoprime t hcop)).right_inv (p.coeffs i)
 
 /-- Equivalence between `Ciphertext d q` and pairs of negacyclic polynomials. -/
 @[expose] def ctEquivProd (d q : ℕ) :
@@ -204,14 +214,61 @@ private theorem uniform_map_scaleShiftSample {d q t : ℕ} [NeZero q] (hcop : Na
   PMF.uniformOfFintype_map_equiv
     (((pairToCtEquiv d q).trans (scaleShiftCtEquiv t hcop m_q)).trans (pairToCtEquiv d q).symm)
 
-/-- Distribution of a symmetric BGV ciphertext `⟨a, a * s + t • e + m_ℤ⟩` encrypting `m`. -/
+/-- Fixed-secret BGV encryption law: samples a uniform mask `a` and modular error
+`e ← errorLaw`, and applies the shared `Basic.encryptMod` operation. -/
+noncomputable def encryptLaw {d q t : ℕ} [NeZero q]
+    (errorLaw : PMF (Negacyclic (ZMod q) d)) (s : Negacyclic (ZMod q) d)
+    (m : Negacyclic (ZMod t) d) : PMF (Ciphertext d q) := do
+  let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
+  let e ← errorLaw
+  return encryptMod t s a e m
+
+/-- When the modular error law is the reduction `intErrorLaw.map castPoly` of an integer error
+distribution, `encryptLaw` samples directly via `Basic.encrypt`. -/
+theorem encryptLaw_map_castPoly {d q t : ℕ} [NeZero q]
+    (intErrorLaw : PMF (Negacyclic ℤ d)) (s : Negacyclic (ZMod q) d)
+    (m : Negacyclic (ZMod t) d) :
+    encryptLaw (intErrorLaw.map (castPoly (q := q))) s m = do
+      let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
+      let e ← intErrorLaw
+      return encrypt t s a e m := by
+  simp only [encryptLaw, encrypt_eq_encryptMod, pmf_norm]
+
+/-- Distribution of a symmetric BGV ciphertext encrypting `m`, factored through `encryptLaw`. -/
 noncomputable def ciphertextLaw {d q t : ℕ} [NeZero q]
     (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d))
     (m : Negacyclic (ZMod t) d) : PMF (Ciphertext d q) := do
   let s ← secretLaw
-  let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
-  let e ← errorLaw
-  return ⟨a, a * s + (t : ZMod q) • e + castPoly (centerLiftPoly m)⟩
+  encryptLaw errorLaw s m
+
+/-- When the modular error law is the reduction of `intErrorLaw`, `ciphertextLaw` samples directly
+via `Basic.encrypt`. -/
+theorem ciphertextLaw_map_castPoly {d q t : ℕ} [NeZero q]
+    (secretLaw : PMF (Negacyclic (ZMod q) d)) (intErrorLaw : PMF (Negacyclic ℤ d))
+    (m : Negacyclic (ZMod t) d) :
+    ciphertextLaw secretLaw (intErrorLaw.map (castPoly (q := q))) m = do
+      let s ← secretLaw
+      let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
+      let e ← intErrorLaw
+      return encrypt t s a e m := by
+  simp only [ciphertextLaw, encryptLaw_map_castPoly]
+
+private theorem encryptLaw_eq_sample_map {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t q)
+    (errorLaw : PMF (Fin 1 → Fin d → ZMod q)) (s : Fin 1 → Fin d → ZMod q)
+    (m : Negacyclic (ZMod t) d) :
+    encryptLaw (polyLaw errorLaw) (Negacyclic.ofCoeffs (s 0)) m = do
+      let A ← PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q))
+      let e ← errorLaw
+      return scaleShiftCt t (castPoly (centerLiftPoly m))
+        (pairToCtEquiv d q (A, ModuleLWE.sample A s e)) := by
+  unfold encryptLaw
+  simp only [pmf_norm]
+  rw [← uniform_map_smul_mat hcop, PMF.bind_map]
+  dsimp only [Function.comp_def]
+  refine congrArg (PMF.bind _) (funext fun A =>
+    congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
+  simp only [encryptMod, scaleShiftCt, pairToCtEquiv_apply, ofCoeffs_sample_one,
+    smul_add, smul_mul_assoc]
 
 /-- Key BGV `t`-scaling reduction identity: when `Nat.Coprime t q`, pushing forward rank-1
 `ModuleLWE.sampleLaw` through `(a, b) ↦ (t • a, t • b + m_ℤ)` yields `ciphertextLaw`. -/
@@ -223,11 +280,7 @@ theorem ciphertextLaw_eq_moduleLWE_map {d q t : ℕ} [NeZero q] (hcop : Nat.Copr
   unfold ciphertextLaw ModuleLWE.sampleLaw
   simp only [pmf_norm]
   refine congrArg (PMF.bind _) (funext fun s => ?_)
-  rw [← uniform_map_smul_mat hcop, PMF.bind_map]
-  dsimp only [Function.comp_def]
-  refine congrArg (PMF.bind _) (funext fun A =>
-    congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
-  simp only [scaleShiftCt, pairToCtEquiv_apply, ofCoeffs_sample_one, smul_add, smul_mul_assoc]
+  simpa only [pmf_norm] using encryptLaw_eq_sample_map hcop errorLaw s m
 
 /-- Pushing forward a uniform rank-1 pair under `scaleShiftCt t m_q` yields
 `uniformCiphertext d q`. -/
@@ -241,8 +294,9 @@ theorem uniform_map_scaleShiftCt {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t 
   relabel_uniform
     (((pairToCtEquiv d q).trans (scaleShiftCtEquiv t hcop m_q)).trans (ctEquivProd d q))
 
-/-- Concrete two-message IND-CPA advantage bound from rank-1 `ModuleLWE`. -/
-theorem indcpa_advantage_le {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t q)
+/-- Concrete single-ciphertext fixed-message confidentiality bound from rank-1 `ModuleLWE`
+comparing encryptions of two preselected messages `m₀, m₁`. -/
+theorem fixedMessage_advantage_le {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t q)
     (secretLaw errorLaw : PMF (Fin 1 → Fin d → ZMod q)) (m₀ m₁ : Negacyclic (ZMod t) d)
     (D : Ciphertext d q → ProbComp Bool) :
     Game.advantage
@@ -281,9 +335,9 @@ theorem indcpa_advantage_le {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t q)
   game_trans ((uniformCiphertext d q).bind fun ct => ProbComp.eval (D ct))
     using [hhop m₀, hhop m₁]
 
-/-! ### Asymptotic IND-CPA from Rank-1 `DecisionModuleLWEWith` and `DecisionModuleLWE` -/
+/-! ### Asymptotic Fixed-Message Confidentiality from Rank-1 `ModuleLWE` -/
 
-section AsymptoticINDCPA
+section FixedMessageConfidentiality
 
 open Turing.MultiTapeTM
 
@@ -406,11 +460,12 @@ private theorem scaleShiftWord_comp_encodeSample {d q t : ℕ} [NeZero q]
       (encodeCiphertext ∘ fun p => scaleShiftCt t (castPoly (centerLiftPoly m))
         (pairToCtEquiv d q p)) := funext (scaleShiftWord_encodeSample m)
 
-/-- Asymptotic IND-CPA security of BGV from rank-1 `DecisionModuleLWEWith`: using
-`Nat.Coprime (t κ) (q κ)` to scale `(a, a * s + e) ↦ (t • a, (t • a) * s + t • e + m)` in
-polynomial time, BGV encryptions of any two poly-time computable plaintext families `m₀, m₁` are
+/-- Asymptotic single-ciphertext fixed-message confidentiality of BGV from rank-1
+`DecisionModuleLWEWith`: using `Nat.Coprime (t κ) (q κ)` to scale
+`(a, a * s + e) ↦ (t • a, (t • a) * s + t • e + m)` in polynomial time, BGV encryptions of any two
+preselected poly-time computable plaintext families `m₀, m₁` are
 `ComputationallyIndistinguishable`. -/
-theorem indcpa_of_moduleLWEWith (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+theorem fixedMessage_of_moduleLWEWith (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ)))
     (m₀ m₁ : (κ : ℕ) → Negacyclic (ZMod (t κ)) (d κ))
     (hcop : ∀ κ, Nat.Coprime (t κ) (q κ))
@@ -455,9 +510,9 @@ theorem indcpa_of_moduleLWEWith (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     rwa [hL, hR] at hmap
   exact (h_unif m₀ hm₀).trans (h_unif m₁ hm₁).symm
 
-/-- Asymptotic IND-CPA security of BGV from rank-1 `DecisionModuleLWE` (uniform secret and
-independent polynomial errors). -/
-theorem indcpa_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+/-- Asymptotic single-ciphertext fixed-message confidentiality of BGV from rank-1
+`DecisionModuleLWE` (uniform secret and independent polynomial errors). -/
+theorem fixedMessage_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (noise : (κ : ℕ) → PMF (Fin (d κ) → ZMod (q κ)))
     (m₀ m₁ : (κ : ℕ) → Negacyclic (ZMod (t κ)) (d κ)) (hcop : ∀ κ, Nat.Coprime (t κ) (q κ))
     (hq : ComputableInPolyTime q encUnary encNat) (ht : ComputableInPolyTime t encUnary encNat)
@@ -471,10 +526,10 @@ theorem indcpa_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
       (encodedEnsemble d q t
         (fun κ => polyLaw (PMF.uniformOfFintype (Fin 1 → Fin (d κ) → ZMod (q κ))))
         (fun κ => polyLaw (PMF.pi fun _ : Fin 1 => noise κ)) m₁) :=
-  indcpa_of_moduleLWEWith d q t _ _ m₀ m₁ hcop hq ht hm₀ hm₁
+  fixedMessage_of_moduleLWEWith d q t _ _ m₀ m₁ hcop hq ht hm₀ hm₁
     ((decisionModuleLWE_iff_decisionModuleLWEWith _ _ _ _ _).mp hlwe)
 
-/-! ### Explicit BGV Relinearization & Automorphism Circular Security -/
+/-! ### Evaluation-Key Joint Pseudorandomness and Fixed-Message Confidentiality -/
 
 /-- Pair of BGV relinearization (`s^2 → s`) and Galois automorphism (`τ_k(s) → s`) key-switching
 keys. -/
@@ -512,16 +567,31 @@ noncomputable def kskLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b : ℕ)
     fun f => ⟨fun j => ⟨(f j).1, (f j).2⟩⟩
 
 /-- Joint distribution of BGV relinearization (`s^2 → s`) and Galois automorphism (`τ_k(s) → s`)
-evaluation keys paired with a BGV encryption of `m` under the same secret `s`. -/
+evaluation keys paired with a BGV encryption of `m` sampled via `encryptLaw` under the same secret
+`s`. -/
 noncomputable def withEvalKeysLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b k : ℕ)
     (hk : Odd k) (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d))
     (m : Negacyclic (ZMod t) d) : PMF (EvalKeyPair d q ℓ × Ciphertext d q) := do
   let s ← secretLaw
   let rlk ← kskLaw (t := t) ℓ b errorLaw s (s ^ 2)
   let autk ← kskLaw (t := t) ℓ b errorLaw s (galoisAutomorph k hk s)
-  let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
-  let e ← errorLaw
-  return (⟨rlk, autk⟩, ⟨a, a * s + (t : ZMod q) • e + castPoly (centerLiftPoly m)⟩)
+  let ct ← encryptLaw errorLaw s m
+  return (⟨rlk, autk⟩, ct)
+
+/-- When the modular error law is the reduction of `intErrorLaw`, the ciphertext component of
+`withEvalKeysLaw` is sampled directly via `Basic.encrypt`. -/
+theorem withEvalKeysLaw_map_castPoly {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b k : ℕ)
+    (hk : Odd k) (secretLaw : PMF (Negacyclic (ZMod q) d))
+    (intErrorLaw : PMF (Negacyclic ℤ d)) (m : Negacyclic (ZMod t) d) :
+    withEvalKeysLaw ℓ b k hk secretLaw (intErrorLaw.map (castPoly (q := q))) m = do
+      let s ← secretLaw
+      let rlk ← kskLaw (t := t) ℓ b (intErrorLaw.map (castPoly (q := q))) s (s ^ 2)
+      let autk ← kskLaw (t := t) ℓ b (intErrorLaw.map (castPoly (q := q))) s
+        (galoisAutomorph k hk s)
+      let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
+      let e ← intErrorLaw
+      return (⟨rlk, autk⟩, encrypt t s a e m) := by
+  simp only [withEvalKeysLaw, encryptLaw_map_castPoly, pmf_norm]
 
 /-- Hybrid joint distribution where `(rlk, autk)` are independent uniform evaluation keys. -/
 noncomputable def withUniformEvalKeysLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q]
@@ -531,10 +601,10 @@ noncomputable def withUniformEvalKeysLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q]
   let ct ← ciphertextLaw secretLaw errorLaw m
   return (evk, ct)
 
-/-- Four-hop concrete BGV IND-CPA bound with relinearization and automorphism evaluation keys:
-separates circular-security advantage (decoupling `(rlk(s), autk(s))` from `s`) from rank-1
-`ModuleLWE` advantage (hiding `m` via `Nat.Coprime t q`). -/
-theorem evalKey_indcpa_advantage_le {d q t ℓ : ℕ} [NeZero q]
+/-- Four-hop concrete fixed-message confidentiality bound with BGV relinearization and automorphism
+evaluation keys: separates evaluation-key decoupling from rank-1 `ModuleLWE` advantage (hiding
+preselected `m₀, m₁` via `Nat.Coprime t q`). -/
+theorem evalKey_fixedMessage_advantage_le {d q t ℓ : ℕ} [NeZero q]
     (hcop : Nat.Coprime t q) (b k : ℕ) (hk : Odd k)
     (secretLaw errorLaw : PMF (Fin 1 → Fin d → ZMod q)) (m₀ m₁ : Negacyclic (ZMod t) d)
     (D : EvalKeyPair d q ℓ × Ciphertext d q → ProbComp Bool) :
@@ -562,7 +632,7 @@ theorem evalKey_indcpa_advantage_le {d q t ℓ : ℕ} [NeZero q]
         (ciphertextLaw secP errP m).bind fun ct => ProbComp.eval (D_unif ct) := by
     simp only [evalD, withUniformEvalKeysLaw, D_unif, pmf_norm, ProbComp.eval_uniform]
     pmf_swap
-  have hmid := indcpa_advantage_le hcop secretLaw errorLaw m₀ m₁ D_unif
+  have hmid := fixedMessage_advantage_le hcop secretLaw errorLaw m₀ m₁ D_unif
   rw [← hhyb_eq m₀, ← hhyb_eq m₁] at hmid
   have hbound :
       Game.advantage (evalD (withEvalKeysLaw ℓ b k hk secP errP m₀))
@@ -662,10 +732,12 @@ noncomputable def evalKeyEncodedEnsemble (d q t b ℓ k : ℕ → ℕ) [∀ κ, 
   (withEvalKeysLaw (ℓ κ) (b κ) (k κ) (hk κ) (polyLaw (secret κ))
     (polyLaw (error κ)) (m κ)).map fun x => encodeEvalAndSample x.1 (encodeCiphertext x.2)
 
-/-- Asymptotic IND-CPA security with BGV relinearization and automorphism keys: under
-`CircularSecure` and `Nat.Coprime (t κ) (q κ)`, the joint encoded distributions of
-`(rlk, autk, ct(m₀))` and `(rlk, autk, ct(m₁))` are `ComputationallyIndistinguishable`. -/
-theorem evalKey_indcpa_of_circularSecure (d q t b ℓ k : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+/-- Fixed-message confidentiality step with BGV relinearization and automorphism keys: under the
+novel joint pseudorandomness assumption `CircularSecure` and `Nat.Coprime (t κ) (q κ)`, the joint
+encoded distributions of `(rlk, autk, ct(m₀))` and `(rlk, autk, ct(m₁))` for two preselected
+poly-time computable message families `m₀, m₁` (independent of the sampled evaluation keys) are
+`ComputationallyIndistinguishable`. -/
+theorem evalKey_fixedMessage_of_circularSecure (d q t b ℓ k : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (hk : ∀ κ, Odd (k κ))
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ)))
     (m₀ m₁ : (κ : ℕ) → Negacyclic (ZMod (t κ)) (d κ)) (hcop : ∀ κ, Nat.Coprime (t κ) (q κ))
@@ -708,14 +780,10 @@ theorem evalKey_indcpa_of_circularSecure (d q t b ℓ k : ℕ → ℕ) [∀ κ, 
       simp only [pmf_norm]
       refine congrArg (PMF.bind _) (funext fun s => congrArg (PMF.bind _) (funext fun rlk =>
         congrArg (PMF.bind _) (funext fun autk => ?_)))
-      rw [← uniform_map_smul_mat (hcop κ), PMF.bind_map]
-      dsimp only [Function.comp_def]
-      refine congrArg (PMF.bind _) (funext fun A =>
-        congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
-      rw [hpost_apply]
-      refine congrArg (encodeEvalAndSample ⟨rlk, autk⟩)
-        (congrArg ModuleLWE.encodeSample (congrArg (pairToCtEquiv (d κ) (q κ)).symm ?_))
-      simp only [scaleShiftCt, pairToCtEquiv_apply, ofCoeffs_sample_one, smul_add, smul_mul_assoc]
+      have hct := congrArg
+        (PMF.map fun ct => encodeEvalAndSample ⟨rlk, autk⟩ (encodeCiphertext ct))
+        (encryptLaw_eq_sample_map (hcop κ) (error κ) s (m κ))
+      simpa only [pmf_norm, hpost_apply, encodeCiphertext, scaleShiftSample, PMF.map] using hct.symm
     have hR : (fun κ => (circularIdealEnsemble d q ℓ κ).map (post κ)) =
         circularIdealEnsemble d q ℓ := by
       funext κ
@@ -730,6 +798,6 @@ theorem evalKey_indcpa_of_circularSecure (d q t b ℓ k : ℕ → ℕ) [∀ κ, 
     rwa [hL, hR] at hmap
   exact (h_unif m₀ hm₀).trans (h_unif m₁ hm₁).symm
 
-end AsymptoticINDCPA
+end FixedMessageConfidentiality
 
 end Cslib.Crypto.RLWE.BGV

@@ -14,24 +14,24 @@ import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.PPT
 
 /-!
-# Concrete Witnesses and Assumption Nonvacuity for BGV Leveled RLWE FHE
+# Concrete Witnesses and Assumption Nonvacuity for BGV Evaluation and Confidentiality
 
 External-module computable checks, multi-premise non-vacuity witnesses, and assumption nonvacuity
 for `CslibFrontier.Crypto.Computational.RLWE.BGV`:
 
 1. **Direct computable evaluations** (proved by `decide` without theorem rewriting):
    centered lifting across the `q / 2` wraparound boundary, `roundCongruent` for `t = 2` and
-   `t = 3`, and direct concrete `encrypt` / `decrypt` / `add` / `mul` / `modSwitch` /
+   `t = 3`, and direct concrete `encrypt` / `decrypt` / `+` / `mul` / `modSwitch` /
    `automorphKeySwitch` evaluations.
 2. **Concrete multi-premise BGV witness at `d = 4, t = 2, q₁ = 1021, q₀ = 127`**
    (`witness_d4_t2_q1021_q127`): verifies fresh decryption, homomorphic addition, multiplication
    with nonzero `2`-scaled relinearization noise `e_ks ≠ 0` and sharp bound `‖v_mul‖_∞ ≤ 156`,
    and parity-preserving modulus switching with strict noise shrinkage `‖v'‖_∞ < 25 < 156`.
-3. **Concrete 1-level `LeveledParams` & `leveled_correct` witness at
+3. **Concrete 1-level `LeveledParams` & `leveledEval_correct_of_chain` witness at
    `d = 4, t = 2, L = 1, q₁ = 15001, q₀ = 127`** (`witness_leveled_d4_t2_L1`): instantiates
    `LeveledParams`, proves `SatisfiesChain 1 10` and `2 * (1 * 10) < 127`, and evaluates a depth-1
-   multiplication circuit end-to-end via `leveled_correct`.
-4. **Circular-security nonvacuity** (`not_circularSecure_zeroSecretNoise`): proves
+   multiplication circuit end-to-end via `leveledEval_correct_of_chain`.
+4. **Joint-pseudorandomness nonvacuity** (`not_circularSecure_zeroSecretNoise`): proves
    `¬ BGV.CircularSecure` when secret and error are point-mass zero at `d = 1, q = 2`, showing the
    assumption fails on an insecure instance with constant distinguishing advantage `1 / 2`.
 -/
@@ -88,7 +88,7 @@ private def witnessAutk : KeySwitchKey 4 1021 5 where
     ⟨witnessRlkA j, witnessRlkA j * s₁ + (2 ^ (j.val * 2) : ZMod 1021) •
       galoisAutomorph 5 ⟨2, rfl⟩ s₁ + (2 : ZMod 1021) • castPoly (witnessERlk j)⟩
 
-/-- Direct computable checks of `decrypt`, `add`, `mul`, `modSwitch`, and `automorphKeySwitch` on
+/-- Direct computable checks of `decrypt`, `+`, `mul`, `modSwitch`, and `automorphKeySwitch` on
 the concrete `d = 4, t = 2, q₁ = 1021, q₀ = 127` ciphertexts (without theorem rewriting). -/
 example :
     let s₁ : Negacyclic (ZMod 1021) 4 := castPoly witnessS
@@ -97,7 +97,7 @@ example :
     let ct₂ := encrypt 2 s₁ witnessA₂ witnessE₂ witnessM₂
     let ct_mul := mul 2 5 witnessRlk ct₁ ct₂
     decrypt 2 s₁ ct₁ = witnessM₁ ∧
-      decrypt 2 s₁ (add ct₁ ct₂) = witnessM₁ + witnessM₂ ∧
+      decrypt 2 s₁ (ct₁ + ct₂) = witnessM₁ + witnessM₂ ∧
       decrypt 2 s₁ ct_mul = witnessM₁ * witnessM₂ ∧
       decrypt 2 s₀ (modSwitch 2 1021 127 ct_mul) = witnessM₁ * witnessM₂ ∧
       decrypt 2 s₁ (automorphKeySwitch 2 5 5 ⟨2, rfl⟩ witnessAutk ct₁) =
@@ -118,7 +118,7 @@ theorem witness_d4_t2_q1021_q127 :
     let e_ks := polyDecomp 2 5 (ct₁.mask * ct₂.mask) ⬝ᵥ witnessERlk
     e_ks ≠ 0 ∧
       (decrypt 2 s₁ ct₁ = witnessM₁ ∧ decrypt 2 s₁ ct₂ = witnessM₂) ∧
-      decrypt 2 s₁ (add ct₁ ct₂) = witnessM₁ + witnessM₂ ∧
+      decrypt 2 s₁ (ct₁ + ct₂) = witnessM₁ + witnessM₂ ∧
       (decrypt 2 s₁ ct_mul = witnessM₁ * witnessM₂ ∧
         ∃ v_mul : Negacyclic ℤ 4, ct_mul.phase s₁ = castPoly v_mul ∧
           castPoly (q := 2) v_mul = witnessM₁ * witnessM₂ ∧
@@ -181,7 +181,7 @@ theorem witness_d4_t2_q1021_q127 :
           exact_mod_cast hlt,
       ⟨v', hsw_ph, hsw_cast.trans hmul_mod, hv'_lt⟩⟩⟩
 
-/-! ### Concrete 1-Level `LeveledParams` & `leveled_correct` Witness -/
+/-! ### Concrete 1-Level `LeveledParams` & `leveledEval_correct_of_chain` Witness -/
 
 private def leveledParams1 : LeveledParams 4 2 1 where
   q := fun ℓ => if ℓ = 0 then 127 else 15001
@@ -197,9 +197,10 @@ private def leveledParams1 : LeveledParams 4 2 1 where
   hq_mod ℓ hℓ := by interval_cases ℓ; decide
   hq_decomp ℓ hℓ := by interval_cases ℓ <;> decide
 
-/-- Concrete 1-level `leveled_correct` witness at `d = 4, t = 2, L = 1, q₁ = 15001, q₀ = 127`:
-satisfies `SatisfiesChain 1 10` and `2 * (1 * 10) < 127`, evaluating a depth-1 multiplication
-circuit `mulModSwitch (input 0) (input 1)` with nonzero KSK errors to `witnessM₁ * witnessM₂`. -/
+/-- Concrete 1-level `leveledEval_correct_of_chain` witness at
+`d = 4, t = 2, L = 1, q₁ = 15001, q₀ = 127`: satisfies `SatisfiesChain 1 10` and
+`2 * (1 * 10) < 127`, evaluating a depth-1 multiplication circuit
+`mulModSwitch (input 0) (input 1)` with nonzero KSK errors to `witnessM₁ * witnessM₂`. -/
 theorem witness_leveled_d4_t2_L1 :
     let P := leveledParams1
     let e_rlk : ∀ j, Fin (P.ksLen j) → Negacyclic ℤ 4 := fun _ _ => witnessE₁
@@ -255,7 +256,7 @@ theorem witness_leveled_d4_t2_L1 :
       fin_cases i <;> decide
     · simp only [hidx, ↓reduceIte]
       fin_cases i <;> decide
-  exact leveled_correct P witnessS hs rlk e_rlk hrlk inputs cts hfresh hchain
+  exact leveledEval_correct_of_chain P witnessS hs rlk e_rlk hrlk inputs cts hfresh hchain
     (by norm_num [P, leveledParams1]) (.mulModSwitch (by decide) (.input 0) (.input 1))
     (by decide)
 
