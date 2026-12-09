@@ -122,27 +122,6 @@ private theorem two_pow_max_one_le_modulus {n : ℕ} {d : BalancedModulus.Desc}
 
 /-! ### Computational Privacy -/
 
-private def oneHotNat (len j : ℕ) : List Bool :=
-  (List.range len).map fun t => decide (t = j)
-
-private theorem oneHotBits_eq_oneHotNat (len : ℕ) (idx : Fin len) :
-    oneHotBits len idx = oneHotNat len idx.val := by
-  apply List.ext_getElem (by simp [oneHotNat])
-  intro j h₁ h₂
-  simp [oneHotNat]
-
-@[local fun_prop]
-private theorem computableInPolyTime_oneHotNat {γ : Type} {encIn : γ ↪ List Bool} {len j : γ → ℕ}
-    (hlen : ComputableInPolyTime len encIn encUnary) (hj : ComputableInPolyTime j encIn encNat) :
-    ComputableInPolyTime (fun x => oneHotNat (len x) (j x)) encIn encBits := by
-  have hf : ComputableInPolyTime (fun q : ℕ × ℕ => decide (q.2 = q.1))
-      (encProd encNat encUnary) encBool := by
-    have _ : ComputableInPolyTime (fun q : ℕ × ℕ => q.2) (encProd encNat encUnary) encNat :=
-      ComputableInPolyTime.unary_to_binary.comp (by realize_ppt)
-    realize_ppt
-  exact (bits_encList_polyTime encBool).2.comp
-    (ComputableInPolyTime.mapWith hf hj (by realize_ppt))
-
 private def paillierBlockEncodeWord (s : ℕ → ℕ) (n : ℕ) (w : List Bool) : List Bool :=
   oneHotNat (s n) (ofBits w % s n)
 
