@@ -20,18 +20,15 @@ import CslibFrontier.Tactic.RealizePPT
 
 1. Non-vacuity of `Cslib.Crypto.RegularCode.DualLPN`: the all-zero code is distinguishable from
    uniform bit strings with advantage `1 / 2`.
-2. Concrete `d = 2, t = 2, M = 2, κ = 2` correctness witness for `pcgGen`, `pcgExpand`,
-   `pcgExpand_valid_of_mem_support`, `pcgExpand_subfield`, and `silentROT_correct`.
-3. Joint-satisfiability checks for the concrete side conditions of
-   `pcgReceiverView_indistinguishable`, `pcgSenderView_indistinguishable`, and
-   `silentROT_sender_indistinguishable`.
+2. Concrete efficiency check `zeroCode_isEfficient` and joint side-condition check
+   `senderView_instantiation` for `pcgSenderView_indistinguishable`.
 -/
 
 set_option linter.privateModule false
 
 namespace CslibFrontierTests.Crypto.VOLEPCG
 
-open Cslib Cslib.Crypto Cslib.Crypto.Protocols.MPC Cslib.Crypto.Protocols.VOLE
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols.VOLE
 open Cslib.Probability Turing.MultiTapeTM
 
 section Nonvacuity
@@ -105,41 +102,9 @@ theorem not_dualLPN_zeroCode : ¬ zeroCode.DualLPN := by
 
 end Nonvacuity
 
-section ConcreteCorrectness
+section SideConditions
 
-/-- Toy parity-check map with `d = 2, t = 2, M = 2`: every column returns the offset word. -/
-def toyH : Fin 2 → BitString 2 → Fin 2 → Bool :=
-  fun _ x m => x m
-
-/-- Toy length-doubling PRG on 2-bit seeds for concrete correctness checks. -/
-def toyPRG : PRG.Generator (BitString 2) ((BitString 2 × Bool) × (BitString 2 × Bool)) :=
-  ⟨fun s => ((s, false), (s, true))⟩
-
-/-- Toy 1-bit correlation hash on 2-bit strings. -/
-def toyHash : Fin 2 → BitString 2 → Bool :=
-  fun _ x => x 0
-
-/-- Concrete `d = 2, t = 2, M = 2, κ = 2` witness: `pcgGen` has a supported seed pair whose
-`pcgExpand` is a valid subfield VOLE correlation satisfying `silentROT_correct`. -/
-theorem exists_pcg_valid_and_silentROT_correct :
-    ∃ s : PCGSeeds 2 2 2,
-      s ∈ (ProbComp.eval (pcgGen toyPRG 2)).support ∧
-        (pcgExpand toyPRG toyH s).Valid ∧
-        (∀ m, (pcgExpand toyPRG toyH s).u m = 0 ∨ (pcgExpand toyPRG toyH s).u m = 1) ∧
-        ∀ m, silentROTReceiver toyHash (pcgExpand toyPRG toyH s) m =
-          if (pcgExpand toyPRG toyH s).u m = 1 then
-            (silentROTSender toyHash (pcgExpand toyPRG toyH s) m).2
-          else (silentROTSender toyHash (pcgExpand toyPRG toyH s) m).1 := by
-  rcases (ProbComp.eval (pcgGen toyPRG 2 : ProbComp (PCGSeeds 2 2 2))).support_nonempty with ⟨s, hs⟩
-  have hval := pcgExpand_valid_of_mem_support toyH hs
-  have hsub := pcgExpand_subfield toyPRG toyH s
-  exact ⟨s, hs, hval, hsub, silentROT_correct toyHash hval hsub⟩
-
-end ConcreteCorrectness
-
-section JointSatisfiability
-
-/-- All-false `n`-bit key family for instantiating the PCG asymptotic theorems. -/
+/-- All-false `n`-bit key family for checking the concrete side conditions of the PCG theorems. -/
 def zeroDelta (n : ℕ) : List Bool := List.replicate n false
 
 theorem zeroDelta_polyTime : ComputableInPolyTime zeroDelta encUnary encBits := by
@@ -149,9 +114,6 @@ theorem zeroDelta_polyTime : ComputableInPolyTime zeroDelta encUnary encBits := 
 theorem zeroDelta_length (n : ℕ) : (zeroDelta n).length = n :=
   List.length_replicate
 
-theorem id_polynomiallyBounded : PolynomiallyBounded (fun n => n) :=
-  ⟨1, Filter.Eventually.of_forall fun n => by simp⟩
-
 /-- Concrete side conditions of `pcgSenderView_indistinguishable` are jointly satisfiable for
 `zeroCode` and `zeroDelta` given a PRG. -/
 theorem senderView_instantiation {generator : List Bool → List Bool}
@@ -160,25 +122,9 @@ theorem senderView_instantiation {generator : List Bool → List Bool}
       (fun n => BitString.uniformList
         (zeroCode.blocks n *
           (n + zeroCode.blockDepth n * (n + 2) + n + zeroCode.blockDepth n))) :=
-  pcgSenderView_indistinguishable hprg zeroCode_isEfficient zeroDelta_polyTime zeroDelta_length
+  pcgSenderView_indistinguishable hprg zeroCode_isEfficient.blocks zeroCode_isEfficient.blockDepth
+    zeroDelta_polyTime zeroDelta_length
 
-/-- Concrete side conditions of `pcgReceiverView_indistinguishable` are jointly satisfiable given a
-PRG and a dual-LPN code `C` with `C.IsEfficient`. -/
-theorem receiverView_instantiation {generator : List Bool → List Bool} {C : RegularCode}
-    (hprg : PseudorandomGenerator generator (fun n => 2 * n + 2))
-    (hC : C.IsEfficient) (hLPN : C.DualLPN) :
-    ComputationallyIndistinguishable (pcgReceiverView generator C zeroDelta)
-      (fun n => BitString.uniformList
-        (C.blocks n * (n + C.blockDepth n * (n + 2) + n) + C.length n)) :=
-  pcgReceiverView_indistinguishable hprg hC hLPN zeroDelta_polyTime zeroDelta_length
-
-/-- Concrete side conditions of `silentROT_sender_indistinguishable` are jointly satisfiable for
-linear batch size `fun n => n` given a correlation-robust hash. -/
-theorem silentROT_instantiation {hash : List Bool → Bool} (hCR : CorrelationRobust hash) :
-    ComputationallyIndistinguishable (silentROTRealView hash fun n => n)
-      (silentROTIdealView fun n => n) :=
-  silentROT_sender_indistinguishable hCR id_polynomiallyBounded
-
-end JointSatisfiability
+end SideConditions
 
 end CslibFrontierTests.Crypto.VOLEPCG

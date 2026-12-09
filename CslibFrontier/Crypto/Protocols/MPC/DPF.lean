@@ -122,6 +122,7 @@ and [ChorGoldreichKushilevitzSudan1998] are cited only as background context.
 * `Cslib.Crypto.Protocols.MPC.eval_treeDPFKeyWord`,
   `Cslib.Crypto.Protocols.MPC.eval_treeDPFPirZMod2KeyWord`,
   `Cslib.Crypto.Protocols.MPC.isPPT_treeDPFWordReduction`,
+  `Cslib.Crypto.Protocols.MPC.isPPTOn_treeDPFSampledKeyWord`,
   `Cslib.Crypto.Protocols.MPC.treeDPF_word_gap`,
   `Cslib.Crypto.Protocols.MPC.treeDPF_word_indistinguishable`,
   `Cslib.Crypto.Protocols.MPC.treeDPF_pir_word_indistinguishable`,
