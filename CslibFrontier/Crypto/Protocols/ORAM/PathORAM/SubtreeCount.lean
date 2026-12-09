@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.ORAM.PathORAM.Tree
 public import CslibFrontier.Init
+public import Mathlib.Data.Fintype.Powerset
 
 import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -56,6 +57,13 @@ Combinatorial tree-counting lemmas used in the Path ORAM stash-overflow analysis
 public section
 
 namespace Cslib.Crypto.Protocols.ORAM.PathORAM
+
+/-- `RootSubtree L` is finite via its underlying node set `T.nodes : Finset (PathNode L)`. -/
+noncomputable instance {L : ℕ} : Fintype (RootSubtree L) :=
+  Fintype.ofInjective (fun T : RootSubtree L => T.nodes) fun T₁ T₂ h => by
+    cases T₁
+    cases T₂
+    simp_all
 
 /-! ### Prefix-Free DFS Encoding and Counting Rooted Subtrees -/
 

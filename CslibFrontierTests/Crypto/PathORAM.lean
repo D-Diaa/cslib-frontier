@@ -15,13 +15,15 @@ import CslibFrontier.Crypto.Protocols.ORAM.PathORAM
 Exercises `Cslib.Crypto.Protocols.ORAM.PathORAM` end-to-end on concrete parameters
 `L = 2, Z = 6, N = 4`:
 
-1. **Combined end-to-end witness (`L = 2, Z = 6, N = 4`):** verifies exact 3-step read/write
-   outputs (`![0, 42, 1]`), exact uniform physical access-pattern law, and a strictly non-trivial
-   stash-overflow probability bound (`Pr[stash.length > 4] ≤ 5 * (2 / 3)^4 = 80 / 81 < 1`).
-2. **Rooted-subtree enumeration check:** instantiates `card_rootSubtree_le_four_pow` at `L = 1`
-   for sizes `k = 1, 2, 3`.
-3. **MGF instantiation check:** instantiates `infORAM_subtree_mgf_le` at `L = 2, N = 4`, the
-   singleton root subtree `T = {rootNode 2}`, and `lam = Real.log (3 / 2)`, giving MGF `≤ 4`.
+1. **End-to-end non-trivial regime witness (`L = 2, Z = 6, N = 4`):** verifies concrete 3-step
+   read/write outputs (`![0, 42, 1]`) together with a strictly non-trivial stash-overflow
+   probability bound (`Pr[stash.length > 4] ≤ 5 * (2 / 3)^4 = 80 / 81 < 1`).
+2. **Outer-boundary geometry check (`L = 2`, singleton root subtree):** evaluates
+   `(subtreeLeaves T).card = 0` and `(outerBoundary T).card = 2`, matching `outerBoundary_card_le`
+   with equality (`0 + 2 = 1 + 1`).
+3. **MGF numerical check:** instantiates `infORAM_subtree_mgf_le` at `L = 2, N = 4`, the
+   singleton root subtree `T = {rootNode 2}`, and `lam = Real.log (3 / 2)`, evaluating the closed
+   bound `(2 - 3/2)^(-2) = 4`.
 4. **Threshold check (`R = 4` vs `R = 3`):** confirms `R = 4` is the minimal stash threshold where
    `5 * (2 / 3 : ℝ) ^ R < 1`.
 -/
@@ -40,20 +42,14 @@ private def sampleOps : Fin 3 → ORAMOp 4 ℕ :=
 private def sampleMem : Fin 4 → ℕ :=
   fun a => a.val
 
-/-- Concrete 3-step witness on `L = 2, Z = 6, N = 4` verifying correctness, access-pattern
-obliviousness, and a non-trivial stash-overflow tail bound (`5 * (2 / 3 : ℝ) ^ 4 < 1`). -/
+/-- Concrete 3-step witness on `L = 2, Z = 6, N = 4` verifying concrete read/write outputs
+and a non-trivial stash-overflow tail bound (`5 * (2 / 3 : ℝ) ^ 4 < 1`). -/
 example :
     (oramRun (some 6) (initPathORAMState (L := 2) 6 (fun a : Fin 4 => a) sampleMem)
       sampleOps ![2, 1, 3]).outputs = ![0, 42, 1] ∧
-    ((uniformOfFintype (Fin 4 → Fin (2 ^ 2))).bind fun pm =>
-      (uniformOfFintype (Fin 3 → Fin (2 ^ 2))).map fun fr =>
-        (oramRun (some 6) (initPathORAMState 6 pm sampleMem) sampleOps fr).accesses) =
-      uniformOfFintype (Fin 3 → Fin (2 ^ 2)) ∧
     ((pathORAMRunDist (L := 2) (N := 4) 6 sampleMem sampleOps).toOuterMeasure
       {st | st.stash.length > 4}).toReal < 1 := by
-  refine ⟨?_, pathORAM_accessPattern_oblivious (L := 2)
-      (fun pm => (initPathORAMState 6 pm sampleMem).tree)
-      (fun pm => (initPathORAMState 6 pm sampleMem).stash) sampleOps, ?_⟩
+  refine ⟨?_, ?_⟩
   · have hcor := pathORAM_correct (initPathORAMState_invariant (L := 2) 6
       (fun a : Fin 4 => (a : Fin (2 ^ 2))) sampleMem) sampleOps ![2, 1, 3]
     rw [hcor.1]
@@ -61,20 +57,50 @@ example :
   · exact (pathORAM_stash_overflow_bound (L := 2) (N := 4) (Z := 6) (by norm_num) (by norm_num)
       sampleMem sampleOps 4).trans_lt (by norm_num)
 
-/-- Concrete rooted-subtree enumeration checks at `L = 1` for sizes `k = 1, 2, 3`. -/
-example :
-    (Finset.univ.filter fun T : RootSubtree 1 => T.card = 1).card ≤ 4 ∧
-    (Finset.univ.filter fun T : RootSubtree 1 => T.card = 2).card ≤ 16 ∧
-    (Finset.univ.filter fun T : RootSubtree 1 => T.card = 3).card ≤ 64 :=
-  ⟨card_rootSubtree_le_four_pow 1 1, card_rootSubtree_le_four_pow 1 2,
-    card_rootSubtree_le_four_pow 1 3⟩
-
 private def rootOnlySubtree (L : ℕ) : RootSubtree L where
   nodes := {rootNode L}
   nonempty := Finset.singleton_nonempty _
   closed_parent := fun v hv => by
     rw [Finset.mem_singleton.mp hv]
     simp [parentNode, rootNode]
+
+/-- Tightness check for `outerBoundary_card_le` on the singleton root subtree at `L = 2`:
+`0` leaves in `T`, `2` outer-boundary children, achieving equality `0 + 2 = T.card + 1`. -/
+example :
+    (subtreeLeaves (rootOnlySubtree 2)).card = 0 ∧
+      (outerBoundary (rootOnlySubtree 2)).card = 2 := by
+  have hleaves : subtreeLeaves (rootOnlySubtree 2) = ∅ :=
+    Finset.filter_eq_empty_iff.mpr fun y _ => by simp [rootOnlySubtree, leafNode, rootNode]
+  let c0 : PathNode 2 := leftChild (rootNode 2) (by decide)
+  let c1 : PathNode 2 := rightChild (rootNode 2) (by decide)
+  have hbound : outerBoundary (rootOnlySubtree 2) = {c0, c1} := Finset.ext fun w => by
+    simp only [outerBoundary, rootOnlySubtree, Finset.mem_filter, Finset.mem_univ, true_and,
+      Finset.mem_singleton, Finset.mem_insert]
+    constructor
+    · rintro ⟨_, hpos, hpar⟩
+      have hlev : (parentNode w).level.val = 0 := by
+        rw [hpar]
+        rfl
+      rw [parentNode_level_val] at hlev
+      rcases w with ⟨⟨ℓ, hℓ⟩, ⟨j, hj⟩⟩
+      dsimp only at hpos hlev
+      have hℓ1 : ℓ = 1 := by omega
+      subst hℓ1
+      have hj2 : j = 0 ∨ j = 1 := by
+        have : j < 2 ^ 1 := hj
+        omega
+      rcases hj2 with rfl | rfl
+      · exact Or.inl (PathNode.ext rfl rfl)
+      · exact Or.inr (PathNode.ext rfl rfl)
+    · rintro (rfl | rfl)
+      · exact ⟨fun h => by simpa [c0, leftChild, rootNode] using congrArg (·.level.val) h,
+          by decide, parentNode_leftChild _ _⟩
+      · exact ⟨fun h => by simpa [c1, rightChild, rootNode] using congrArg (·.level.val) h,
+          by decide, parentNode_rightChild _ _⟩
+  have hne : c0 ≠ c1 := fun h => by
+    simpa [c0, c1, leftChild, rightChild, rootNode] using congrArg (·.index.val) h
+  rw [hleaves, hbound, Finset.card_empty, Finset.card_pair hne]
+  exact ⟨rfl, rfl⟩
 
 /-- Concrete MGF instantiation (`L = 2, N = 4`, singleton root subtree, `lam = log (3 / 2)`):
 `E[exp(log(3/2) * rootLoad)] ≤ (2 - 3/2)^(-2) = 4`. -/

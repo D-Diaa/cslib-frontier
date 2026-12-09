@@ -40,11 +40,15 @@ them into the exponential stash-overflow tail bound (`pathORAM_stash_overflow_bo
 
 ## Scope
 
-Theorem 1 of [StefanovEtAl2013] / [StefanovEtAl2018] (`arXiv:1202.5150v3` §5, p. 10) proves the
-exponential tail `14 · 0.6002^R` at bucket size `Z = 5` by optimizing the Chernoff parameter
-numerically. Here we evaluate the same MGF + rooted-subtree union bound at the exact rational
-Chernoff point `lam = log (3 / 2)` for `Z ≥ 6`, obtaining the clean closed-form exponential tail
-`5 * (2 / 3 : ℝ) ^ R` with zero numerical approximation.
+* **Chernoff point & capacity constant**: Theorem 1 of [StefanovEtAl2013] / [StefanovEtAl2018]
+  (`arXiv:1202.5150v3` §5, p. 10) proves the exponential tail `14 · 0.6002^R` at bucket size
+  `Z = 5` by optimizing the Chernoff parameter numerically. Here we evaluate the same MGF +
+  rooted-subtree union bound at the exact rational Chernoff point `lam = log (3 / 2)` for `Z ≥ 6`,
+  obtaining the clean closed-form exponential tail `5 * (2 / 3 : ℝ) ^ R` with zero numerical
+  approximation.
+* **Initialization**: as documented in `Core` and `PostProcess`, `pathORAMRunDist` starts from
+  the pre-populated `initPathORAMState Z pm₀ mem₀` rather than an initially empty tree with lazy
+  insertion (`arXiv:1202.5150v3` §3.4 / §5).
 
 ## References
 

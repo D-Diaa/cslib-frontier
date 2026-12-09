@@ -301,16 +301,10 @@ private lemma subtreeLoad_le_sum_loadInd {L N q : ℕ} {Val : Type*} [Inhabited 
   have hinv₀ : ORAMInvariant none mem₀ st₀ := initInfState_invariant pm₀ mem₀
   obtain ⟨_, hinvF, _⟩ := oramRun_correct hinv₀ ops fresh
   have hst : res.finalState.stash = [] := infRun_stash_nil hinv₀ rfl ops fresh
-  have hleaf₀ : ∀ a u, inBucket st₀ a u → u = leafNode L (st₀.posMap a) := fun a u hu => by
-    have htr : (st₀.tree (leafNode L (st₀.posMap a))).countP (fun b => b.addr == a) = 1 := by
+  have hleaf₀ : ∀ a u, inBucket st₀ a u → u = leafNode L (st₀.posMap a) := fun a u hu =>
+    oramInv_bucket_eq hinv₀ hu ⟨⟨a, mem₀ a⟩, by
       simp only [st₀, initInfState, leafNode, ↓reduceDIte, Fin.eta]
-      rw [countP_filterMap_leaf pm₀ mem₀ (pm₀ a) a (List.finRange N) (List.nodup_finRange N)]
-      simp [List.mem_finRange]
-    have htr_pos : 0 < (st₀.tree (leafNode L (st₀.posMap a))).countP (fun b => b.addr == a) := by
-      rw [htr]
-      omega
-    obtain ⟨b, hb, hba⟩ := (countP_pos_iff_exists _ _).mp htr_pos
-    exact oramInv_bucket_eq hinv₀ hu ⟨b, hb, by simpa using hba⟩
+      exact List.mem_filterMap.mpr ⟨a, List.mem_finRange a, by simp⟩, rfl⟩
   dsimp only [subtreeLoad]
   simp_rw [length_eq_sum_countP]
   rw [Finset.sum_comm]
@@ -360,7 +354,7 @@ private lemma subtreeLoad_le_sum_loadInd {L N q : ℕ} {Val : Type*} [Inhabited 
   · have hz : (∑ v ∈ T.nodes, (res.finalState.tree v).countP (fun b => b.addr == a)) = 0 :=
       Finset.sum_eq_zero fun v hv => by
         by_contra hnz
-        obtain ⟨b, hb, hba⟩ := (countP_pos_iff_exists _ _).mp (Nat.pos_of_ne_zero hnz)
+        obtain ⟨b, hb, hba⟩ := List.countP_pos_iff.mp (Nat.pos_of_ne_zero hnz)
         exact huT (oramInv_bucket_eq hinvF hbu ⟨b, hb, by simpa using hba⟩ ▸ hv)
     rw [hz]
     exact Nat.zero_le _
@@ -860,9 +854,13 @@ private lemma infORAM_mgf_law_rewrite {L N q : ℕ} (addrs : Fin q → Fin N)
         right_inv := fun _ => rfl }
   let score : PosMapTraceResult L N q → ℝ := fun r =>
     ∏ a : Fin N, Real.exp (lam * (loadInd T addrs r.accesses r.finalPosMap a : ℝ))
+  have hpure : ∀ a : PosMapTraceResult L N q,
+      (∑ r, (PMF.pure a r).toReal * score r) = score a := fun a => by
+    classical
+    simp [PMF.pure_apply, apply_ite ENNReal.toReal]
   have hpm := congrArg (fun p => (∑ r, (p r).toReal * score r))
     (posMapTrace_pmf_eq (L := L) addrs)
-  simp only [Cslib.Probability.PMF.sum_bind_mul, Cslib.Probability.PMF.sum_map_mul,
+  simp only [Bind.bind, Pure.pure, Cslib.Probability.PMF.sum_bind_mul, hpure,
     uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast, hcard_pm, hcard_fr,
     ← Finset.mul_sum] at hpm
   simpa [score, Finset.mul_sum, mul_assoc] using hpm
