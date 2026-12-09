@@ -4955,6 +4955,7 @@ public import CslibFrontier.Computability.Circuit.Wiring
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.CounterChart.Encode
 public import CslibFrontier.MachineLearning.StatisticalQuery.DistributionalLowerBound
 public import CslibFrontier.DataStructure.Dictionary.UniformProbing
+public import CslibFrontier.Crypto.Protocols.SecretSharing.RampScheme.NestedCode
 public import CslibFrontier.Crypto.Computational.Homomorphic.BitEncryption.Time
 public import CslibFrontier.Computability.LogSpaceDerandomization.ConditionalProductMean
 public import CslibFrontier.Computability.MCSP.FormulaMagnification.ShrinkageBarrier
@@ -12510,6 +12511,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.JointStateSignatur
 public import CslibFrontier.Algorithms.WordRAM.VariableElimination.Instance
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Serial
 public import CslibFrontier.Foundations.Data.List.IsSortedLT
+public import CslibFrontier.Crypto.Protocols.SecretSharing.RampScheme
 public import CslibFrontier.Foundations.NumberTheory.FiniteField.Enumeration
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Spectrum
 public import CslibFrontier.Crypto.Protocols.FRI.Soundness.SymbolEncoding
@@ -14795,6 +14797,7 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.Decodable
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.IssuerBridgePolyTime
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.SequentialSquaring
 public import CslibFrontier.Foundations.Geometry.Polygonal.SquareMove
+public import CslibFrontier.Probability.Entropy.LinearMap
 public import CslibFrontier.Foundations.BooleanAnalysis.UncertaintyPrinciple
 public import CslibFrontier.Algorithms.WordRAM.DPLL.Program
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.CallableBox.Pointer.Setup
@@ -14907,6 +14910,7 @@ public import CslibFrontier.Crypto.Primitives.Garbling.BMR16
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.RadixSort
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.ModularCoinTape
 public import CslibFrontier.Logics.BooleanClone.Affine
+public import CslibFrontier.Foundations.Data.Code.Duality
 public import CslibFrontier.Probability.Fooling
 public import CslibFrontier.Computability.Distributed.ChandyLamport.Correctness
 public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw
