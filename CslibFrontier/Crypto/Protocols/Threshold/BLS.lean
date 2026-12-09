@@ -12,13 +12,11 @@ public import CslibFrontier.Crypto.Computational.Pairing.BLS
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Feldman
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Interpolation
 
-import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
 import CslibFrontier.Crypto.Protocols.Threshold.DKG
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Crypto.Protocols.ThresholdPRF
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Threshold BLS Signatures: Algebraic Core and Typed Fixed-Group ROM Reduction
@@ -48,27 +46,24 @@ reduction (`PairingGroupFamily.succProbability_eufCmaGame_blsTypedROMScheme_le`)
 
 ## Protocol overview
 
-Groups are written additively as vector spaces over a field `F`. Given Shamir parameters
+Groups are written additively as modules over a field `F`. Given Shamir parameters
 `params : Shamir.Params F Party` of threshold `t` (authorized coalitions satisfy `t + 1 ≤ S.card`),
 a generator `g₁ : G₁`, a bilinear pairing `pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ`, and a Feldman commitment
 vector `C : Fin (t + 1) → G₁`:
 
 * Master public key is `C 0`; party `i`'s verification key is
   `Feldman.evalCommit C (params.point i)`.
-* Partial signature on hash `h : G₀` with share `s_i : F` is `partialSign s_i h = s_i • h`.
-* Partial and full verification (`verifyPartial`, `verifyFull`) check `pair σ g₁ = pair h vk`.
-* Coalition aggregation (`aggregateSig`) combines partial signatures using
-  `Shamir.Polynomial.lagrangeWeightAtZero`.
+* Partial signature on hash `h : G₀` with share `s_i : F` is `s_i • h`.
+* Both partial and full signature verification (`verifySig`) check `pair σ g₁ = pair h vk`.
+* Coalition aggregation (`aggregateSig`) combines partial signatures `σ : S → G₀` (restricted to
+  the participating coalition `S`) using `Shamir.Polynomial.lagrangeWeightAtZero`.
+* Partial-signature simulation in the reduction reuses `ThresholdPRF.simShareInExp`.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.Threshold.BLS.partialSign`,
-  `Cslib.Crypto.Protocols.Threshold.BLS.verifyPartial`,
-  `Cslib.Crypto.Protocols.Threshold.BLS.verifyFull`,
-  `Cslib.Crypto.Protocols.Threshold.BLS.aggregateSig`: algebraic threshold BLS operations.
-* `Cslib.Crypto.Protocols.Threshold.BLS.simPartialSig`: zero-error partial-signature simulator
-  reconstructing party `i`'s partial signature from a full signature `σ_full = s • h` and scalar
-  shares on `J` (`t ≤ J.card`).
+* `Cslib.Crypto.Protocols.Threshold.BLS.verifySig`,
+  `Cslib.Crypto.Protocols.Threshold.BLS.aggregateSig`: algebraic threshold BLS verification and
+  coalition aggregation.
 * `Cslib.Crypto.Protocols.Threshold.BLS.ThreshBLSForger`,
   `Cslib.Crypto.Protocols.Threshold.BLS.ThreshBLSForger.CallBounded`,
   `Cslib.Crypto.Protocols.Threshold.BLS.threshBLSHandler`,
@@ -78,16 +73,13 @@ vector `C : Fin (t + 1) → G₁`:
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.Threshold.BLS.verifyPartial_honest`,
-  `Cslib.Crypto.Protocols.Threshold.BLS.partialSign_unique_of_verifyPartial`,
-  `Cslib.Crypto.Protocols.Threshold.BLS.aggregateSig_honest`: completeness and uniqueness of
-  honest partial signatures.
-* `Cslib.Crypto.Protocols.Threshold.BLS.verifyFull_aggregateSig_of_verifyPartial`,
-  `Cslib.Crypto.Protocols.Threshold.BLS.aggregateSig_eq_of_verifyPartial`,
-  `Cslib.Crypto.Protocols.Threshold.BLS.aggregateSig_eq_of_verifyPartial_two`: unconditional
-  robustness and cross-coalition signature uniqueness for arbitrary commitment vectors `C`.
-* `Cslib.Crypto.Protocols.Threshold.BLS.simPartialSig_eq_partialSign`: exact algebraic
-  correctness of `simPartialSig`.
+* `Cslib.Crypto.Protocols.Threshold.BLS.verifySig_honest`,
+  `Cslib.Crypto.Protocols.Threshold.BLS.verifySig_iff_eq_smul`: completeness and uniqueness of
+  partial and full BLS signatures.
+* `Cslib.Crypto.Protocols.Threshold.BLS.verifySig_aggregateSig`,
+  `Cslib.Crypto.Protocols.Threshold.BLS.aggregateSig_eq_of_verifySig`,
+  `Cslib.Crypto.Protocols.Threshold.BLS.aggregateSig_eq_of_verifySig_two`: unconditional algebraic
+  robustness for arbitrary commitment vectors `C` and cross-coalition signature uniqueness.
 * `Cslib.Crypto.Protocols.Threshold.BLS.callBounded_threshToSingleBLSForger`: exact query-budget
   preservation (`Qs` signing queries, `Qs + Qro` hash queries).
 * `Cslib.Crypto.Protocols.Threshold.BLS.threshBLSEufCmaGame_eq_single`: exact distribution
@@ -100,7 +92,8 @@ vector `C : Fin (t + 1) → G₁`:
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*, Version 0.6][BonehShoup2023],
   Section 15.5.1 (pp. 627–629, single-signer BLS) and Section 22.2 (pp. 937–938, threshold BLS).
 * A. Boldyreva, *Threshold Signatures, Multisignatures and Blind Signatures Based on the
-  Gap-Diffie-Hellman-Group Signature Scheme*, PKC 2003, LNCS 2567, pp. 31–46.
+  Gap-Diffie-Hellman-Group Signature Scheme*, PKC 2003 (cited for historical provenance; exact
+  proceedings pages not inspected directly).
 -/
 
 public section
@@ -115,92 +108,68 @@ open Cslib.Crypto.Protocols Cslib.Crypto.Protocols.SecretSharing
 section AlgebraicBLS
 
 variable {F Party G₀ G₁ Gₜ : Type*} [Field F] [Fintype Party]
-  [AddCommGroup G₀] [Module F G₀]
-  [AddCommGroup G₁] [Module F G₁]
-  [AddCommGroup Gₜ] [Module F Gₜ]
+  [AddCommMonoid G₀] [Module F G₀]
+  [AddCommMonoid G₁] [Module F G₁]
+  [AddCommMonoid Gₜ] [Module F Gₜ]
 
-/-- Threshold BLS partial signature of a party holding secret share `s_i` on hash point `h`. -/
-@[expose] def partialSign (s_i : F) (h : G₀) : G₀ :=
-  s_i • h
-
-/-- Verification equation for a threshold BLS partial signature `σ_i` against per-party
-verification key `vk_i`: `pair σ_i g₁ = pair h vk_i`. -/
-@[expose] def verifyPartial (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ : G₁) (vk_i : G₁) (h σ_i : G₀) :
-    Prop :=
-  pair σ_i g₁ = pair h vk_i
-
-/-- Verification equation for a full BLS signature `σ` against master public key `pk`:
-`pair σ g₁ = pair h pk`. -/
-@[expose] def verifyFull (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ pk : G₁) (h σ : G₀) : Prop :=
-  pair σ g₁ = pair h pk
+/-- Pairing verification equation for both partial and full BLS signatures: given verification key
+`vk` (either a per-party key `Feldman.evalCommit C (params.point i)` or the master key `C 0`),
+checks `pair σ g₁ = pair h vk`. -/
+@[expose] def verifySig (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ vk : G₁) (h σ : G₀) : Prop :=
+  pair σ g₁ = pair h vk
 
 /-- Aggregate partial signatures `σ : S → G₀` of a coalition `S` into a full BLS signature via
-Lagrange interpolation at `0` in the exponent (`Shamir.Polynomial.lagrangeWeightAtZero`). -/
+Lagrange interpolation at `0` in the exponent (`Shamir.Polynomial.lagrangeWeightAtZero`). Takes a
+subtype-restricted map `S → G₀` (rather than total `Party → G₀` as in `Shamir.combine`) so only
+participating parties supply partial signatures. -/
 @[expose] noncomputable def aggregateSig (params : Shamir.Params F Party)
     (S : Finset Party) (σ : S → G₀) : G₀ :=
   ∑ i : S, Shamir.Polynomial.lagrangeWeightAtZero (fun j : S => params.point j.val) i • σ i
 
-/-- Completeness: an honest party's partial signature verifies against its Feldman-derived public
-verification key `Feldman.evalCommit (Feldman.commit params g₁ r s) (params.point i)`. -/
-theorem verifyPartial_honest (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ : G₁)
+/-- Completeness: an honest party's partial signature `share_i • h` verifies against its
+Feldman-derived public verification key
+`Feldman.evalCommit (Feldman.commit params g₁ r s) (params.point i)`. -/
+theorem verifySig_honest (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ : G₁)
     (params : Shamir.Params F Party) (r : Shamir.Randomness params) (s : F) (i : Party)
     (h : G₀) :
-    verifyPartial pair g₁ (Shamir.Feldman.evalCommit (Shamir.Feldman.commit params g₁ r s)
-      (params.point i)) h (partialSign (Shamir.share params r s i) h) := by
-  rw [verifyPartial, partialSign, Shamir.Feldman.evalCommit_commit, LinearMap.map_smul₂, map_smul]
+    verifySig pair g₁ (Shamir.Feldman.evalCommit (Shamir.Feldman.commit params g₁ r s)
+      (params.point i)) h (Shamir.share params r s i • h) := by
+  rw [verifySig, Shamir.Feldman.evalCommit_commit, LinearMap.map_smul₂, map_smul]
 
-/-- Partial signature uniqueness: under right-non-degeneracy of `pair` at `g₁`, if
-`vk_i = s_i • g₁`, then `σ` passes `verifyPartial` iff `σ = s_i • h`. -/
-theorem partialSign_unique_of_verifyPartial {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁}
-    (hpair : ∀ σ : G₀, pair σ g₁ = 0 → σ = 0) {vk_i : G₁} {s_i : F} (hvk : vk_i = s_i • g₁)
+/-- Signature uniqueness: when `σ ↦ pair σ g₁` is injective (e.g. via
+`PairingGroupFamily.pair_right_generator_injective`) and `vk = s • g₁`, `σ` passes `verifySig`
+iff `σ = s • h`. -/
+theorem verifySig_iff_eq_smul {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁}
+    (hpair : Function.Injective fun σ : G₀ => pair σ g₁) {vk : G₁} {s : F} (hvk : vk = s • g₁)
     (h σ : G₀) :
-    verifyPartial pair g₁ vk_i h σ ↔ σ = partialSign s_i h := by
+    verifySig pair g₁ vk h σ ↔ σ = s • h := by
   constructor
   · intro hver
-    have hdiff : pair (σ - s_i • h) g₁ = 0 := by
-      rw [map_sub, LinearMap.sub_apply, hver, hvk, map_smul, LinearMap.map_smul₂, sub_self]
-    exact sub_eq_zero.mp (hpair _ hdiff)
+    refine hpair ?_
+    dsimp only
+    rw [verifySig] at hver
+    rw [hver, hvk, map_smul, LinearMap.map_smul₂]
   · rintro rfl
-    rw [verifyPartial, partialSign, hvk, LinearMap.map_smul₂, map_smul]
+    rw [verifySig, hvk, LinearMap.map_smul₂, map_smul]
 
 /-- Aggregating honest partial signatures over any authorized coalition `S` yields `s • h`. -/
 theorem aggregateSig_honest (params : Shamir.Params F Party)
     (r : Shamir.Randomness params) (s : F) {S : Finset Party} (hS : Shamir.authorized params S)
     (h : G₀) :
-    aggregateSig params S (fun i : S => partialSign (Shamir.share params r s i) h) = s • h := by
-  have hrec : ∑ i : S,
-      Shamir.Polynomial.lagrangeWeightAtZero (fun j : S => params.point j.val) i *
-        Shamir.share params r s i.val = s := by
-    have h1 := Shamir.Polynomial.reconstruct_eq_sum_lagrangeWeightAtZero
-      (fun j : S => params.point j.val) (fun i : S => Shamir.share params r s i.val)
-    have h2 := Shamir.reconstruct_share_eq_secret params r s hS
-    rw [Shamir.reconstruct] at h2
-    calc ∑ i : S,
-          Shamir.Polynomial.lagrangeWeightAtZero (fun j : S => params.point j.val) i *
-            Shamir.share params r s i.val
-        = ∑ i : S, Shamir.share params r s i.val *
-            Shamir.Polynomial.lagrangeWeightAtZero (fun j : S => params.point j.val) i :=
-          Finset.sum_congr rfl fun _ _ => mul_comm _ _
-      _ = s := h1.symm.trans h2
-  calc aggregateSig params S (fun i : S => partialSign (Shamir.share params r s i) h)
-      = (∑ i : S,
-          Shamir.Polynomial.lagrangeWeightAtZero (fun j : S => params.point j.val) i *
-            Shamir.share params r s i.val) • h := by
-        rw [aggregateSig, Finset.sum_smul]
-        exact Finset.sum_congr rfl fun _ _ => by rw [partialSign, smul_smul]
-    _ = s • h := by rw [hrec]
+    aggregateSig params S (fun i : S => Shamir.share params r s i • h) = s • h :=
+  Shamir.sum_lagrangeWeightAtZero_smul_share_smul params r s hS h
 
 /-- Unconditional algebraic robustness: for *any* commitment vector `C` (without assuming an honest
 dealing) and any authorized coalition `S`, aggregating verified partial signatures always produces
 a signature verifying under the master public key `C 0`. -/
-theorem verifyFull_aggregateSig_of_verifyPartial
+theorem verifySig_aggregateSig
     (pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ) (g₁ : G₁) (params : Shamir.Params F Party)
     (C : Fin (params.threshold + 1) → G₁) {S : Finset Party} (hS : Shamir.authorized params S)
     (h : G₀) (σ : S → G₀)
-    (hver : ∀ i : S, verifyPartial pair g₁ (Shamir.Feldman.evalCommit C (params.point i.val)) h
+    (hver : ∀ i : S, verifySig pair g₁ (Shamir.Feldman.evalCommit C (params.point i.val)) h
       (σ i)) :
-    verifyFull pair g₁ (C 0) h (aggregateSig params S σ) := by
-  rw [verifyFull, aggregateSig, map_sum, LinearMap.sum_apply]
+    verifySig pair g₁ (C 0) h (aggregateSig params S σ) := by
+  rw [verifySig, aggregateSig, map_sum, LinearMap.sum_apply]
   calc ∑ i : S,
         pair (Shamir.Polynomial.lagrangeWeightAtZero (fun j : S => params.point j.val) i • σ i) g₁
       = ∑ i : S,
@@ -215,65 +184,37 @@ theorem verifyFull_aggregateSig_of_verifyPartial
     _ = pair h (C 0) := by
         rw [← Shamir.Feldman.commit_zero_eq_sum_lagrangeWeightAtZero_smul_evalCommit params C hS]
 
-/-- Signature uniqueness: under right-non-degeneracy of `pair` at `g₁`, if `C 0 = s • g₁`, any
-authorized coalition `S` with verified partial signatures aggregates to the unique BLS signature
-`s • h`, independent of `S`. -/
-theorem aggregateSig_eq_of_verifyPartial
-    {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁} (hpair : ∀ σ : G₀, pair σ g₁ = 0 → σ = 0)
+/-- Signature uniqueness: when `σ ↦ pair σ g₁` is injective and `C 0 = s • g₁`, any authorized
+coalition `S` with verified partial signatures aggregates to the unique BLS signature `s • h`,
+independent of `S`. -/
+theorem aggregateSig_eq_of_verifySig
+    {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁}
+    (hpair : Function.Injective fun σ : G₀ => pair σ g₁)
     (params : Shamir.Params F Party) (C : Fin (params.threshold + 1) → G₁)
     {s : F} (hC0 : C 0 = s • g₁) {S : Finset Party} (hS : Shamir.authorized params S)
     (h : G₀) (σ : S → G₀)
-    (hver : ∀ i : S, verifyPartial pair g₁ (Shamir.Feldman.evalCommit C (params.point i.val)) h
+    (hver : ∀ i : S, verifySig pair g₁ (Shamir.Feldman.evalCommit C (params.point i.val)) h
       (σ i)) :
     aggregateSig params S σ = s • h :=
-  (partialSign_unique_of_verifyPartial hpair hC0 h _).mp
-    (verifyFull_aggregateSig_of_verifyPartial pair g₁ params C hS h σ hver)
+  (verifySig_iff_eq_smul hpair hC0 h _).mp
+    (verifySig_aggregateSig pair g₁ params C hS h σ hver)
 
-/-- Cross-coalition signature uniqueness: under right-non-degeneracy, even without knowing the
-discrete logarithm of `C 0`, any two authorized coalitions `S₁` and `S₂` with verified partial
+/-- Cross-coalition signature uniqueness: when `σ ↦ pair σ g₁` is injective, even without knowing
+the discrete logarithm of `C 0`, any two authorized coalitions `S₁` and `S₂` with verified partial
 signatures against the same commitment vector `C` aggregate to the same signature. -/
-theorem aggregateSig_eq_of_verifyPartial_two
-    {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁} (hpair : ∀ σ : G₀, pair σ g₁ = 0 → σ = 0)
+theorem aggregateSig_eq_of_verifySig_two
+    {pair : G₀ →ₗ[F] G₁ →ₗ[F] Gₜ} {g₁ : G₁}
+    (hpair : Function.Injective fun σ : G₀ => pair σ g₁)
     (params : Shamir.Params F Party) (C : Fin (params.threshold + 1) → G₁)
     {S₁ S₂ : Finset Party} (hS₁ : Shamir.authorized params S₁) (hS₂ : Shamir.authorized params S₂)
     (h : G₀) (σ₁ : S₁ → G₀) (σ₂ : S₂ → G₀)
-    (hver₁ : ∀ i : S₁, verifyPartial pair g₁ (Shamir.Feldman.evalCommit C (params.point i.val)) h
+    (hver₁ : ∀ i : S₁, verifySig pair g₁ (Shamir.Feldman.evalCommit C (params.point i.val)) h
       (σ₁ i))
-    (hver₂ : ∀ i : S₂, verifyPartial pair g₁ (Shamir.Feldman.evalCommit C (params.point i.val)) h
+    (hver₂ : ∀ i : S₂, verifySig pair g₁ (Shamir.Feldman.evalCommit C (params.point i.val)) h
       (σ₂ i)) :
-    aggregateSig params S₁ σ₁ = aggregateSig params S₂ σ₂ := by
-  have h₁ := verifyFull_aggregateSig_of_verifyPartial pair g₁ params C hS₁ h σ₁ hver₁
-  have h₂ := verifyFull_aggregateSig_of_verifyPartial pair g₁ params C hS₂ h σ₂ hver₂
-  have hdiff : pair (aggregateSig params S₁ σ₁ - aggregateSig params S₂ σ₂) g₁ = 0 := by
-    rw [map_sub, LinearMap.sub_apply, h₁, h₂, sub_self]
-  exact sub_eq_zero.mp (hpair _ hdiff)
-
-/-! ### Zero-error partial-signature simulator -/
-
-/-- Zero-error partial-signature simulator: given a full signature `σ_full = s • h` and scalar
-shares `σ_J : J → F` on a set `J` of parties, reconstruct party `i`'s partial signature using the
-Lagrange basis on `J ∪ {0}`:
-`L_0(x_i) • σ_full + ∑_{l ∈ J} L_l(x_i) • (σ_J l • h)`. -/
-@[expose] noncomputable def simPartialSig [DecidableEq Party] (params : Shamir.Params F Party)
-    (J : Finset Party) (h σ_full : G₀) (σ_J : J → F) (i : Party) : G₀ :=
-  (Lagrange.basis (Finset.insertNone J) params.pointOrZero none).eval (params.point i) • σ_full +
-    ∑ l : J,
-      (Lagrange.basis (Finset.insertNone J) params.pointOrZero (some l.val)).eval
-        (params.point i) • (σ_J l • h)
-
-/-- Exact simulation identity: whenever `params.threshold ≤ J.card`, `simPartialSig` fed `s • h`
-and the honest Shamir shares on `J` equals party `i`'s honest partial signature
-`(Shamir.share params r s i) • h` for every party `i : Party`. -/
-theorem simPartialSig_eq_partialSign [DecidableEq Party] (params : Shamir.Params F Party)
-    {J : Finset Party} (hJ : params.threshold ≤ J.card) (h : G₀)
-    (r : Shamir.Randomness params) (s : F) (i : Party) :
-    simPartialSig params J h (s • h) (fun l : J => Shamir.share params r s l.val) i =
-      partialSign (Shamir.share params r s i) h := by
-  rw [partialSign, Shamir.share_smul_eq_eval_basis_smul_add_sum params r s hJ i h, simPartialSig]
-  congr 1
-  exact Finset.sum_attach J fun l =>
-    (Lagrange.basis (Finset.insertNone J) params.pointOrZero (some l)).eval (params.point i) •
-      (Shamir.share params r s l • h)
+    aggregateSig params S₁ σ₁ = aggregateSig params S₂ σ₂ :=
+  hpair ((verifySig_aggregateSig pair g₁ params C hS₁ h σ₁ hver₁).trans
+    (verifySig_aggregateSig pair g₁ params C hS₂ h σ₂ hver₂).symm)
 
 end AlgebraicBLS
 
@@ -287,10 +228,10 @@ variable (P : PairingGroupFamily) (d : P.G₀.Desc)
   {Party : Type} [Fintype Party] [DecidableEq Party]
   (params : Shamir.Params (ZMod (P.G₀.order d)) Party) (I : Finset Party)
 
-/-- Static-corruption threshold BLS forger in the typed random-oracle model: given explicit coins,
-the Feldman commitment vector `C`, and the corrupted coalition's shares `s|_I`, it makes adaptive
-partial-signing queries `(i, m)` and random-oracle hash queries `q`, then outputs a candidate full
-forgery `(msg, sig)` (intermediate step; tracked under #5684). -/
+/-- Static-corruption threshold BLS forger in the typed random-oracle model: given the Feldman
+commitment vector `C`, the corrupted coalition's shares `s|_I`, and explicit coins, it makes
+adaptive partial-signing queries `(i, m)` and random-oracle hash queries `q`, then outputs a
+candidate full forgery `(msg, sig)` (intermediate step; tracked under #5684). -/
 structure ThreshBLSForger where
   /-- The forger's private randomness type. -/
   Coins : Type
@@ -299,7 +240,8 @@ structure ThreshBLSForger where
   /-- Adaptive forging program with partial-signing channel `.inl (i, m)` and hash channel
   `.inr q`. -/
   forge :
-    (Fin (params.threshold + 1) → P.G₁.Carrier d) × (I → ZMod (P.G₀.order d)) →
+    (Fin (params.threshold + 1) → P.G₁.Carrier d) →
+    (I → ZMod (P.G₀.order d)) →
     Coins →
     OracleComp (ROMSignature.ForgerSpec (Party × List Bool) (List Bool)
       (P.G₀.Carrier d) (P.G₀.Carrier d)) (List Bool × P.G₀.Carrier d)
@@ -309,9 +251,9 @@ variable {P d params I} in
 `hashes` random-oracle hash queries along every execution path. -/
 @[expose] def ThreshBLSForger.CallBounded (A : ThreshBLSForger P d params I)
     (signs hashes : ℕ) : Prop :=
-  ∀ view coins,
-    IsCostBounded ROMSignature.signingCost (A.forge view coins) signs ∧
-    IsCostBounded ROMSignature.hashCost (A.forge view coins) hashes
+  ∀ C corruptShares coins,
+    IsCostBounded ROMSignature.signingCost (A.forge C corruptShares coins) signs ∧
+    IsCostBounded ROMSignature.hashCost (A.forge C corruptShares coins) hashes
 
 /-- Oracle handler for `threshBLSEufCmaGame` with secret `α` and Shamir tail randomness `r`. Hash
 queries consult the shared lazy random oracle; partial-signing queries `(i, m)` return
@@ -325,7 +267,7 @@ queries consult the shared lazy random oracle; partial-signing queries `(i, m)` 
   | .inl (i, m) => fun state => do
       let res ← (ROMSignature.oracle (P.G₀.Carrier d) m).run state.1
       let signed' := if i ∈ I then state.2 else m :: state.2
-      return (partialSign (Shamir.share params r α i) res.1, (res.2, signed'))
+      return (Shamir.share params r α i • res.1, (res.2, signed'))
   | .inr q => fun state => do
       let res ← (ROMSignature.oracle (P.G₀.Carrier d) q).run state.1
       return (res.1, (res.2, state.2))
@@ -340,13 +282,14 @@ was never queried to an honest partial signer (`i ∉ I`). -/
     (A : ThreshBLSForger P d params I) : Game := do
   let α ← PMF.uniformOfFintype (ZMod (P.G₀.order d))
   let r ← PMF.uniformOfFintype (Shamir.Randomness params)
-  let view := (Shamir.Feldman.commit params (P.G₁.generator d) r α,
-    fun i : I => Shamir.share params r α i.val)
+  let C := Shamir.Feldman.commit params (P.G₁.generator d) r α
+  let corruptShares : I → ZMod (P.G₀.order d) := fun i => Shamir.share params r α i.val
   let c ← A.coins
-  let forged ← (interpret (threshBLSHandler P d params I α r) (A.forge view c)).run ([], [])
+  let forged ←
+    (interpret (threshBLSHandler P d params I α r) (A.forge C corruptShares c)).run ([], [])
   let ⟨⟨msg, sig⟩, cache, signed⟩ := forged
   let verified ← (interpret (ROMSignature.oracle (P.G₀.Carrier d))
-    ((P.blsTypedROMScheme d).verify (view.1 0) msg sig)).run cache
+    ((P.blsTypedROMScheme d).verify (C 0) msg sig)).run cache
   return (verified.1 && !(signed.contains msg))
 
 omit [DecidableEq Party] in
@@ -364,21 +307,6 @@ private theorem card_extendCoalition (hI : I.card ≤ params.threshold) :
     (extendCoalition P d params I hI).card = params.threshold :=
   (Classical.choose_spec
     (Finset.exists_superset_card_eq hI (le_of_lt params.threshold_lt_card))).2
-
-omit [DecidableEq Party] in
-private theorem share_restrict_bijective {J : Finset Party} (hJ : J.card = params.threshold)
-    (α : ZMod (P.G₀.order d)) :
-    Function.Bijective (fun (r : Shamir.Randomness params) (l : J) =>
-      Shamir.share params r α l.val) := by
-  classical
-  have hsurj : Function.Surjective (fun (r : Shamir.Randomness params) (l : J) =>
-      Shamir.share params r α l.val) := fun σ =>
-    ⟨Shamir.interpCoeffs params J hJ.le α σ,
-      funext (Shamir.share_interpCoeffs params J hJ.le α σ)⟩
-  have hcard : Fintype.card (Shamir.Randomness params) =
-      Fintype.card (J → ZMod (P.G₀.order d)) := by
-    simp [Shamir.Randomness, hJ]
-  exact (Fintype.bijective_iff_surjective_and_card _).mpr ⟨hsurj, hcard⟩
 
 private noncomputable def simCommitOfShares (J : Finset Party) (pk : P.G₁.Carrier d)
     (σ_J : J → ZMod (P.G₀.order d)) : Fin (params.threshold + 1) → P.G₁.Carrier d :=
@@ -413,13 +341,13 @@ private noncomputable def simOracleMorphism (J : Finset Party) (hIJ : I ⊆ J)
       if hi : i ∈ I then do
         let h ← OracleComp.query (spec := ROMSignature.ForgerSpec (List Bool) (List Bool)
           (P.G₀.Carrier d) (P.G₀.Carrier d)) (.inr m)
-        return partialSign (σ_J ⟨i, hIJ hi⟩) h
+        return σ_J ⟨i, hIJ hi⟩ • h
       else do
         let σ_full ← OracleComp.query (spec := ROMSignature.ForgerSpec (List Bool) (List Bool)
           (P.G₀.Carrier d) (P.G₀.Carrier d)) (.inl m)
         let h ← OracleComp.query (spec := ROMSignature.ForgerSpec (List Bool) (List Bool)
           (P.G₀.Carrier d) (P.G₀.Carrier d)) (.inr m)
-        return simPartialSig params J h σ_full σ_J i
+        return ThresholdPRF.simShareInExp params J σ_full (fun l => σ_J l • h) i
   | .inr q =>
       OracleComp.query (spec := ROMSignature.ForgerSpec (List Bool) (List Bool)
         (P.G₀.Carrier d) (P.G₀.Carrier d)) (.inr q)
@@ -428,9 +356,9 @@ private noncomputable def simOracleMorphism (J : Finset Party) (hIJ : I ⊆ J)
 typed ROM BLS to single-signer `PairingGroupFamily.blsTypedROMScheme`. Extends `I` to a subset
 `J` of size `params.threshold`, samples uniform shares `σ_J : J → ZMod q`, interpolates the
 simulated Feldman commitments via `DKG.interpCoeffCommit` from the challenge public key `pk`, and
-simulates every honest partial-signing query `(i, m)` via `simPartialSig` using one call to the
-single-signer BLS signing oracle on `m`. Its query budget and exact game equivalence are given by
-`callBounded_threshToSingleBLSForger` and `threshBLSEufCmaGame_eq_single`. -/
+simulates every honest partial-signing query `(i, m)` via `ThresholdPRF.simShareInExp` using one
+call to the single-signer BLS signing oracle on `m`. Its query budget and exact game equivalence
+are given by `callBounded_threshToSingleBLSForger` and `threshBLSEufCmaGame_eq_single`. -/
 noncomputable def threshToSingleBLSForger (hI : I.card ≤ params.threshold)
     (A : ThreshBLSForger P d params I) :
     ROMSignature.Forger (P.G₁.Carrier d) (List Bool) (P.G₀.Carrier d) (List Bool)
@@ -443,25 +371,29 @@ noncomputable def threshToSingleBLSForger (hI : I.card ≤ params.threshold)
     let J := extendCoalition P d params I hI
     let hIJ := subset_extendCoalition P d params I hI
     let C := simCommitOfShares P d params J pk coins.2
-    let view := (C, fun i : I => coins.2 ⟨i.val, hIJ i.property⟩)
-    interpret (simOracleMorphism P d params I J hIJ coins.2) (A.forge view coins.1)
+    let corruptShares : I → ZMod (P.G₀.order d) := fun i => coins.2 ⟨i.val, hIJ i.property⟩
+    interpret (simOracleMorphism P d params I J hIJ coins.2) (A.forge C corruptShares coins.1)
 
-private theorem isCostBounded_interpret_simOracleMorphism
-    (J : Finset Party) (hIJ : I ⊆ J) (σ_J : J → ZMod (P.G₀.order d))
-    (costIn : ((Party × List Bool) ⊕ List Bool) → ℕ)
-    (costOut : (List Bool ⊕ List Bool) → ℕ)
-    (hstep : ∀ q, IsCostBounded costOut
-      (simOracleMorphism P d params I J hIJ σ_J q) (costIn q))
-    {α : Type} (prog : OracleComp (ROMSignature.ForgerSpec (Party × List Bool) (List Bool)
-      (P.G₀.Carrier d) (P.G₀.Carrier d)) α) {Q : ℕ}
-    (hb : IsCostBounded costIn prog Q) :
-    IsCostBounded costOut
-      (interpret (simOracleMorphism P d params I J hIJ σ_J) prog) Q := by
-  induction hb with
-  | pure a n => simpa only [interpret_pure] using IsCostBounded.pure a n
-  | liftBind q cont n _ ih =>
-    rw [interpret_bind, interpret_query]
-    exact ((hstep q).bind ih).mono (Nat.add_comm _ _ |>.le)
+private theorem isCostBounded_simOracleMorphism (J : Finset Party) (hIJ : I ⊆ J)
+    (σ_J : J → ZMod (P.G₀.order d)) (cost : List Bool ⊕ List Bool → ℕ)
+    (q : (Party × List Bool) ⊕ List Bool) :
+    IsCostBounded cost (simOracleMorphism P d params I J hIJ σ_J q)
+      (match q with
+        | .inl (_, m) => cost (.inl m) + cost (.inr m)
+        | .inr x => cost (.inr x)) := by
+  let S := ROMSignature.ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)
+  cases q with
+  | inl im =>
+    rcases im with ⟨i, m⟩
+    simp only [simOracleMorphism]
+    split_ifs with hi
+    · exact ((IsCostBounded.query (spec := S) (.inr m)).bind fun _ =>
+        IsCostBounded.pure _ 0).mono (by omega)
+    · exact ((IsCostBounded.query (spec := S) (.inl m)).bind fun _ =>
+        (IsCostBounded.query (spec := S) (.inr m)).bind fun _ =>
+          IsCostBounded.pure _ 0).mono (by omega)
+  | inr x =>
+    exact IsCostBounded.query (spec := S) (.inr x)
 
 /-- `threshToSingleBLSForger` preserves the exact signing-query budget `Qs` and uses at most
 `Qs + Qro` random-oracle hash queries. -/
@@ -469,42 +401,18 @@ theorem callBounded_threshToSingleBLSForger (hI : I.card ≤ params.threshold)
     {A : ThreshBLSForger P d params I} {Qs Qro : ℕ} (hA : A.CallBounded Qs Qro) :
     (threshToSingleBLSForger P d params I hI A).CallBounded Qs (Qs + Qro) := by
   intro pk coins
-  let S := ROMSignature.ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)
   let J := extendCoalition P d params I hI
   let hIJ := subset_extendCoalition P d params I hI
-  let view := (simCommitOfShares P d params J pk coins.2,
-    fun i : I => coins.2 ⟨i.val, hIJ i.property⟩)
-  have ⟨hs, hh⟩ := hA view coins.1
-  have htot : IsQueryBounded (A.forge view coins.1) (Qs + Qro) :=
+  let C := simCommitOfShares P d params J pk coins.2
+  let corruptShares : I → ZMod (P.G₀.order d) := fun i => coins.2 ⟨i.val, hIJ i.property⟩
+  have ⟨hs, hh⟩ := hA C corruptShares coins.1
+  have htot : IsQueryBounded (A.forge C corruptShares coins.1) (Qs + Qro) :=
     (hs.add hh).of_le fun q => by cases q <;> simp [ROMSignature.signingCost, ROMSignature.hashCost]
-  refine ⟨isCostBounded_interpret_simOracleMorphism P d params I J hIJ coins.2
-      ROMSignature.signingCost ROMSignature.signingCost (fun q => ?_) _ hs,
-    isCostBounded_interpret_simOracleMorphism P d params I J hIJ coins.2
-      (fun _ => 1) ROMSignature.hashCost (fun q => ?_) _ htot⟩
-  · cases q with
-    | inl im =>
-      rcases im with ⟨i, m⟩
-      simp only [ROMSignature.signingCost, simOracleMorphism]
-      split_ifs with hi
-      · exact ((IsCostBounded.query (spec := S) (.inr m)).bind fun _ =>
-          IsCostBounded.pure _ 1).mono (by simp [ROMSignature.signingCost])
-      · exact ((IsCostBounded.query (spec := S) (.inl m)).bind fun _ =>
-          (IsCostBounded.query (spec := S) (.inr m)).bind fun _ =>
-            IsCostBounded.pure _ 0).mono (by simp [ROMSignature.signingCost])
-    | inr x =>
-      exact (IsCostBounded.query (spec := S) (.inr x)).mono (by simp [ROMSignature.signingCost])
-  · cases q with
-    | inl im =>
-      rcases im with ⟨i, m⟩
-      simp only [simOracleMorphism]
-      split_ifs with hi
-      · exact ((IsCostBounded.query (spec := S) (.inr m)).bind fun _ =>
-          IsCostBounded.pure _ 0).mono (by simp [ROMSignature.hashCost])
-      · exact ((IsCostBounded.query (spec := S) (.inl m)).bind fun _ =>
-          (IsCostBounded.query (spec := S) (.inr m)).bind fun _ =>
-            IsCostBounded.pure _ 0).mono (by simp [ROMSignature.hashCost])
-    | inr x =>
-      exact (IsCostBounded.query (spec := S) (.inr x)).mono (by simp [ROMSignature.hashCost])
+  refine ⟨IsCostBounded.interpret (fun q => (isCostBounded_simOracleMorphism P d params I J hIJ
+      coins.2 ROMSignature.signingCost q).mono ?_) hs,
+    IsCostBounded.interpret (fun q => (isCostBounded_simOracleMorphism P d params I J hIJ
+      coins.2 ROMSignature.hashCost q).mono ?_) htot⟩ <;>
+    cases q <;> simp [ROMSignature.signingCost, ROMSignature.hashCost]
 
 private theorem run_interpret_simOracleMorphism_query [Fintype (P.G₀.Carrier d)]
     (J : Finset Party) (hIJ : I ⊆ J) (hJ : params.threshold ≤ J.card)
@@ -520,15 +428,12 @@ private theorem run_interpret_simOracleMorphism_query [Fintype (P.G₀.Carrier d
     rcases im with ⟨i, m⟩
     simp only [simOracleMorphism, threshBLSHandler]
     split_ifs with hi
-    · simp only [interpret_bind, interpret_query, interpret_pure, StateT.run_bind, StateT.run_pure,
-        ROMSignature.handler]
+    · simp only [interp_norm, ROMSignature.handler]
       dsimp only [StateT.run]
-      simp only [Bind.bind, Pure.pure, PMF.bind_bind, PMF.pure_bind]
-    · simp only [interpret_bind, interpret_query, interpret_pure, StateT.run_bind, StateT.run_pure,
-        ROMSignature.handler, PairingGroupFamily.blsTypedROMScheme, interpret_map, StateT.run_map]
+      simp only [Bind.bind, Pure.pure, pmf_norm]
+    · simp only [interp_norm, ROMSignature.handler, PairingGroupFamily.blsTypedROMScheme]
       dsimp only [StateT.run]
-      simp only [Bind.bind, Pure.pure, Functor.map, Function.comp_apply,
-        PMF.bind_bind, PMF.pure_bind]
+      simp only [Bind.bind, Pure.pure, Functor.map, pmf_norm]
       refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun ⟨hval, cache'⟩ hres => ?_
       have hhit := ROMSignature.run_oracle_of_lookup_eq_some
         ((@RandomOracle.mem_support_memoize_lookup (List Bool) (P.G₀.Carrier d)
@@ -536,9 +441,9 @@ private theorem run_interpret_simOracleMorphism_query [Fintype (P.G₀.Carrier d
       change ((ROMSignature.oracle (P.G₀.Carrier d) m).run cache').bind _ = _
       rw [hhit, PMF.pure_bind]
       congr 1
-      exact Prod.ext (simPartialSig_eq_partialSign params hJ hval r α i) rfl
+      exact Prod.ext (ThresholdPRF.simShareInExp_eq_share_smul params r α hJ hval i) rfl
   | inr x =>
-    simp only [simOracleMorphism, threshBLSHandler, interpret_query, ROMSignature.handler]
+    simp only [simOracleMorphism, threshBLSHandler, interp_norm, ROMSignature.handler]
     rfl
 
 private theorem run_interpret_simOracleMorphism [Fintype (P.G₀.Carrier d)]
@@ -559,7 +464,7 @@ private theorem run_interpret_simOracleMorphism [Fintype (P.G₀.Carrier d)]
           (fun l : J => Shamir.share params r α l.val))
           (OracleComp.query q >>= cont))).run st =
       (interpret (threshBLSHandler P d params I α r) (OracleComp.query q >>= cont)).run st
-    simp only [interpret_bind, interpret_query, StateT.run_bind,
+    simp only [interp_norm,
       run_interpret_simOracleMorphism_query P d params I J hIJ hJ α r q st]
     exact Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun res _ => ih res.1 res.2
 
@@ -579,16 +484,16 @@ theorem threshBLSEufCmaGame_eq_single [Fintype (P.G₀.Carrier d)]
   refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun α _ => ?_
   rw [PMF.bind_comm (PMF.uniformOfFintype (Shamir.Randomness params)) A.coins]
   refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun c _ => ?_
-  let equiv := Equiv.ofBijective _ (share_restrict_bijective P d params hJcard α)
-  symm
-  relabel_uniform equiv with r
+  rw [← Shamir.uniformOfFintype_map_restrict_share params J hJcard.le α, PMF.bind_map]
+  dsimp only [Function.comp_def]
+  refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun r _ => ?_
   have hC : simCommitOfShares P d params (extendCoalition P d params I hI)
-      (α • P.G₁.generator d) (equiv r) =
+      (α • P.G₁.generator d) (fun l : J => Shamir.share params r α l.val) =
       Shamir.Feldman.commit params (P.G₁.generator d) r α :=
     simCommitOfShares_eq_commit P d params hJcard.ge α r
   have hrun := run_interpret_simOracleMorphism P d params I J hIJ hJcard.ge α r
-    (A.forge (Shamir.Feldman.commit params (P.G₁.generator d) r α,
-      fun i : I => Shamir.share params r α i.val) c) ([], [])
+    (A.forge (Shamir.Feldman.commit params (P.G₁.generator d) r α)
+      (fun i : I => Shamir.share params r α i.val) c) ([], [])
   rw [Shamir.Feldman.commit_zero, hC]
   congr 1
   · exact hrun.symm
