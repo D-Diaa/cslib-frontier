@@ -15,21 +15,18 @@ set_option linter.privateModule false
 # Concrete Non-Vacuity Witnesses for CKKS Approximate Arithmetic FHE
 
 Exercises the CKKS API on concrete parameters:
-1. `d = 2` (`m = 1`, 1 complex slot): `canonicalEmbedRealEquiv` identifies `ℝ[X] / (X^2 + 1) ≃ ℂ`.
-2. `d = 4` (`m = 2`, 2 complex slots): verifies cyclic slot swap under `τ_5`, encode-decode bound
+1. Centered lift wrap-around check (`centerLiftPoly` modulo `17`).
+2. `d = 2` (`m = 1`, 1 complex slot): `decode_encode_error_le` at `Δ = 100` (`≤ 1 / 100`).
+3. `d = 4` (`m = 2`, 2 complex slots): verifies cyclic slot swap under `τ_5`, encode-decode bound
    `≤ 1 / 500` at `Δ = 1000`, and end-to-end `(z₀ + z₁) * z₂` add + mul + relin + rescale
    decryption error `≤ 1 / 20` with ternary secret and non-zero fresh/KSK noise.
-3. Concrete `oneTime_advantage_le` witness at `d = 4, q = 17` and `roundDiv` computational checks.
 -/
 
 namespace CslibFrontierTests.Crypto.CKKS
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.RLWE.CKKS
 
-/-- Executable sanity checks on `roundDiv` and `centerLiftPoly`. -/
-example : roundDiv 7 4 = 2 := by decide
-example : roundDiv (-7) 4 = -2 := by decide
-example : roundDiv 5 4 = 1 := by decide
+/-- Executable sanity check on `centerLiftPoly` centered wrap-around modulo `17`. -/
 example : (centerLiftPoly (q := 17) (Negacyclic.ofCoeffs ![0, 1, 16, 8])).coeffs =
     ![0, 1, -1, 8] := by decide
 
@@ -151,29 +148,11 @@ theorem witness_d4 :
       witnessRotk (fun _ => witnessInputs) (fun _ _ => 1) witnessInCt hkeys hinCt
       hinMag c hnowrap j).trans herr_le
 
-/-- Concrete `d = 2` (`m = 1`, 1 complex slot) witness exercising `canonicalEmbedRealEquiv` at
-`m = 1` (`ℝ[X] / (X^2 + 1) ≃ₗ[ℝ] ℂ`) and discrete orthogonality `oddRoot_orthog`. -/
+/-- Concrete `d = 2` (`m = 1`, 1 complex slot) witness exercising `decode_encode_error_le` at
+`Δ = 100` (`≤ 1 / 100`). -/
 example (z : Fin (2 ^ 1 / 2) → ℂ) (j : Fin (2 ^ 1 / 2)) :
     ‖decode (pow_ne_zero 1 two_ne_zero) 100 (encode (m := 1) le_rfl 100 z) j - z j‖ ≤
       1 / 100 :=
   (decode_encode_error_le (m := 1) le_rfl (by norm_num : (0 : ℝ) < 100) z j).trans (by norm_num)
-
-example :
-    (∑ r : Fin 4, (oddRoot 4 r) ^ (0 : ℕ) * star ((oddRoot 4 r) ^ (1 : ℕ))) = 0 := by
-  simpa using oddRoot_orthog (d := 4) (by decide) ⟨0, by decide⟩ ⟨1, by decide⟩
-
-/-- Concrete `d = 4, q = 17` single-ciphertext advantage-bound witness against `ModuleLWE`. -/
-example (secretLaw errorLaw : PMF (Fin 1 → Fin 4 → ZMod 17))
-    (D : Ciphertext 4 17 → ProbComp Bool) :
-    Game.advantage
-        ((ciphertextLaw (polyLaw secretLaw) (polyLaw errorLaw) witnessS).bind fun ct =>
-          ProbComp.eval (D ct))
-        ((ciphertextLaw (polyLaw secretLaw) (polyLaw errorLaw) witnessE).bind fun ct =>
-          ProbComp.eval (D ct)) ≤
-      ModuleLWE.advantage secretLaw errorLaw (fun A b =>
-        D (shiftCt (castPoly witnessS) (pairToCtEquiv 4 17 (A, b)))) +
-      ModuleLWE.advantage secretLaw errorLaw (fun A b =>
-        D (shiftCt (castPoly witnessE) (pairToCtEquiv 4 17 (A, b)))) :=
-  oneTime_advantage_le secretLaw errorLaw witnessS witnessE D
 
 end CslibFrontierTests.Crypto.CKKS

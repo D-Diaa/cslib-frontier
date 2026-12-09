@@ -9,8 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.Automorphism
-public import Mathlib.Analysis.SpecialFunctions.Complex.Circle
+public import Mathlib.Analysis.Complex.Basic
 
+import Mathlib.Analysis.SpecialFunctions.Complex.Circle
 import Mathlib.LinearAlgebra.Complex.FiniteDimensional
 import Mathlib.RingTheory.ZMod.UnitsCyclic
 
@@ -56,6 +57,14 @@ automorphism API in `CslibFrontier.Crypto.Computational.RLWE.Automorphism`:
 * `Cslib.Crypto.RLWE.CKKS.decode_encode_error_le`,
   `Cslib.Crypto.RLWE.CKKS.norm_embedInt_encode_sub_le`.
 
+## Scope
+
+* `[CheonKimKimSong2017]` is cited as background context; no internal section or lemma locators
+  have been independently verified against the published PDF, and no `register_result` claim is
+  made.
+* `encode` uses deterministic coefficientwise rounding `round (Δ * (σ⁻¹ z)_k)` rather than the
+  coordinate-wise random rounding in `σ(R)` described in `[CheonKimKimSong2017]`.
+
 ## References
 
 * [J. H. Cheon, A. Kim, M. Kim, and Y. Song, *Homomorphic Encryption for Arithmetic of Approximate
@@ -76,7 +85,7 @@ theorem halfDim_pos {m : ℕ} (hm : 1 ≤ m) : 0 < 2 ^ m / 2 := by
   omega
 
 /-- For `1 ≤ m`, `2 * (2 ^ m / 2) = 2 ^ m`. -/
-theorem two_mul_halfDim {m : ℕ} (hm : 1 ≤ m) : 2 * (2 ^ m / 2) = 2 ^ m := by
+private theorem two_mul_halfDim {m : ℕ} (hm : 1 ≤ m) : 2 * (2 ^ m / 2) = 2 ^ m := by
   obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
   rw [pow_succ', Nat.mul_div_right _ (by decide)]
 
@@ -88,7 +97,7 @@ theorem odd_two_mul_sub_one {d : ℕ} (hd : d ≠ 0) : Odd (2 * d - 1) := ⟨d -
 
 /-- The `j`-th CKKS slot-ordered primitive `2d`-th root of unity
 `ζ_j = exp(i * π * 5^j / d)`. -/
-@[expose] noncomputable def root (d : ℕ) (j : Fin (d / 2)) : ℂ :=
+noncomputable def root (d : ℕ) (j : Fin (d / 2)) : ℂ :=
   Complex.exp (Complex.I * Real.pi * ((5 ^ (j : ℕ) : ℕ) : ℂ) / d)
 
 private theorem root_eq_exp_real_mul_I (d : ℕ) (j : Fin (d / 2)) :
@@ -120,7 +129,7 @@ theorem root_pow_two_mul_d {d : ℕ} (hd : d ≠ 0) (j : Fin (d / 2)) :
   norm_num
 
 /-- Complex conjugation sends `root d j` to `exp(-i * π * 5^j / d)`. -/
-theorem star_root_eq_exp (d : ℕ) (j : Fin (d / 2)) :
+private theorem star_root_eq_exp (d : ℕ) (j : Fin (d / 2)) :
     star (root d j) =
       Complex.exp (-(Complex.I * Real.pi * ((5 ^ (j : ℕ) : ℕ) : ℂ) / d)) := by
   rw [root_eq_exp_real_mul_I, Complex.star_def, ← Complex.exp_conj]
@@ -191,12 +200,6 @@ theorem root_pow_five_pow {m : ℕ} (hm : 1 ≤ m) (r : ℕ) (j : Fin (2 ^ m / 2
   push_cast [pow_add, pow_mul]
   rw [zmod_five_pow_halfDim_eq_one hm, one_pow, one_mul]
 
-/-- Raising `root (2 ^ m) j` to the 5th power cyclically advances the slot index by 1. -/
-theorem root_pow_five {m : ℕ} (hm : 1 ≤ m) (j : Fin (2 ^ m / 2)) :
-    (root (2 ^ m) j) ^ 5 =
-      root (2 ^ m) ⟨(j.val + 1) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩ := by
-  simpa only [pow_one] using root_pow_five_pow hm 1 j
-
 private noncomputable def rootLift {d : ℕ} (hd : d ≠ 0) (j : Fin (d / 2)) :
     AdjoinRoot ((Polynomial.X : Polynomial ℂ) ^ d + 1) →+* ℂ :=
   AdjoinRoot.lift (RingHom.id ℂ) (root d j) (by
@@ -216,7 +219,7 @@ private theorem rootLift_negacyclicEquiv {d : ℕ} (hd : d ≠ 0) (j : Fin (d / 
 /-- CKKS slot-ordered canonical embedding: evaluates `p ∈ Negacyclic ℂ d` at the `d / 2`
 slot-ordered primitive `2d`-th roots `root d j`, forming a ring homomorphism via
 `Cslib.Crypto.negacyclicEquiv` and `(root d j) ^ d = -1`. -/
-@[expose] noncomputable def canonicalEmbed (d : ℕ) (hd : d ≠ 0) :
+noncomputable def canonicalEmbed (d : ℕ) (hd : d ≠ 0) :
     Negacyclic ℂ d →+* (Fin (d / 2) → ℂ) where
   toFun p j := ∑ k : Fin d, p.coeffs k * (root d j) ^ (k : ℕ)
   map_one' := by
@@ -234,7 +237,7 @@ slot-ordered primitive `2d`-th roots `root d j`, forming a ring homomorphism via
 
 @[simp] theorem canonicalEmbed_apply (d : ℕ) (hd : d ≠ 0) (p : Negacyclic ℂ d)
     (j : Fin (d / 2)) :
-    canonicalEmbed d hd p j = ∑ k : Fin d, p.coeffs k * (root d j) ^ (k : ℕ) := rfl
+    canonicalEmbed d hd p j = ∑ k : Fin d, p.coeffs k * (root d j) ^ (k : ℕ) := by rfl
 
 theorem canonicalEmbed_smul (d : ℕ) (hd : d ≠ 0) (c : ℂ) (p : Negacyclic ℂ d) :
     canonicalEmbed d hd (c • p) = c • canonicalEmbed d hd p := by
@@ -278,7 +281,10 @@ theorem canonicalEmbed_automorph_five {m : ℕ} (hm : 1 ≤ m) (p : Negacyclic �
       canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero) p
         ⟨(j.val + 1) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩ := by
   rw [canonicalEmbed_galoisAutomorph, canonicalEmbed_apply]
-  exact Finset.sum_congr rfl fun i _ => by rw [root_pow_five hm]
+  exact Finset.sum_congr rfl fun i _ => by
+    rw [show (root (2 ^ m) j) ^ 5 =
+        root (2 ^ m) ⟨(j.val + 1) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩ from by
+      simpa only [pow_one] using root_pow_five_pow hm 1 j]
 
 /-- Iterated cyclic slot rotation (`τ_{5^r}`): `τ_{5^r}` rotates the `d / 2` slots by `r`
 modulo `d / 2`. -/
@@ -290,15 +296,6 @@ theorem canonicalEmbed_automorph_five_pow {m : ℕ} (hm : 1 ≤ m) (r : ℕ)
         ⟨(j.val + r) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩ := by
   rw [canonicalEmbed_galoisAutomorph, canonicalEmbed_apply]
   exact Finset.sum_congr rfl fun i _ => by rw [root_pow_five_pow hm]
-
-/-- `Fin`-addition form of `canonicalEmbed_automorph_five_pow`, matching diagonal matrix-vector
-indexing `j + k` in homomorphic linear transforms. -/
-theorem canonicalEmbed_automorph_five_pow_add {m : ℕ} (hm : 1 ≤ m)
-    (p : Negacyclic ℂ (2 ^ m)) (j k : Fin (2 ^ m / 2)) :
-    canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero)
-        (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) p) j =
-      canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero) p (j + k) := by
-  simpa only [Fin.add_def] using canonicalEmbed_automorph_five_pow hm k.val p j
 
 /-- Slotwise complex conjugation (`τ_{2d - 1}`): on real polynomials `p : Negacyclic ℝ d`,
 the Galois automorphism `τ_{2d - 1}` conjugates every canonical-embedding slot. -/
@@ -330,7 +327,7 @@ theorem norm_canonicalEmbed_le (d : ℕ) (hd : d ≠ 0) (p : Negacyclic ℂ d) {
     _ = (d : ℝ) * B := by simp
 
 /-- The `ℝ`-linear restriction of `canonicalEmbed` to real polynomials `Negacyclic ℝ d`. -/
-@[expose] noncomputable def canonicalEmbedReal (d : ℕ) (hd : d ≠ 0) :
+noncomputable def canonicalEmbedReal (d : ℕ) (hd : d ≠ 0) :
     Negacyclic ℝ d →ₗ[ℝ] (Fin (d / 2) → ℂ) where
   toFun p := canonicalEmbed d hd (mapPoly Complex.ofRealHom p)
   map_add' p q := by rw [map_add, map_add]
@@ -341,7 +338,7 @@ theorem norm_canonicalEmbed_le (d : ℕ) (hd : d ≠ 0) (p : Negacyclic ℂ d) {
 
 @[simp] theorem canonicalEmbedReal_apply (d : ℕ) (hd : d ≠ 0) (p : Negacyclic ℝ d)
     (j : Fin (d / 2)) :
-    canonicalEmbedReal d hd p j = canonicalEmbed d hd (mapPoly Complex.ofRealHom p) j := rfl
+    canonicalEmbedReal d hd p j = canonicalEmbed d hd (mapPoly Complex.ofRealHom p) j := by rfl
 
 private theorem allRoots_injective {m : ℕ} (hm : 1 ≤ m) :
     Function.Injective (fun p : Fin (2 ^ m / 2) × Fin 2 =>
@@ -398,7 +395,7 @@ theorem root_ne_star {m : ℕ} (hm : 1 ≤ m) (j₁ j₂ : Fin (2 ^ m / 2)) :
 /-! ### Parseval Scaling Isometry and Real Linear Equivalence -/
 
 /-- The `r`-th odd primitive `2d`-th root `exp(i * π * (2 * r + 1) / d)`. -/
-@[expose] noncomputable def oddRoot (d : ℕ) (r : Fin d) : ℂ :=
+noncomputable def oddRoot (d : ℕ) (r : Fin d) : ℂ :=
   Complex.exp (Complex.I * Real.pi * ((2 * r.val + 1 : ℕ) : ℂ) / d)
 
 /-- Discrete orthogonality of the `d` odd primitive `2d`-th roots of unity:
@@ -555,11 +552,12 @@ theorem parseval {m : ℕ} (hm : 1 ≤ m) (p : Negacyclic ℝ (2 ^ m)) :
 coefficient of a real negacyclic polynomial is bounded by its canonical-embedding `ℓ_∞` norm:
 `‖p‖_∞ ≤ ‖σ(p)‖_∞`. -/
 theorem abs_coeffs_le_of_canonicalEmbed {m : ℕ} (hm : 1 ≤ m) (p : Negacyclic ℝ (2 ^ m))
-    {B : ℝ} (hB : 0 ≤ B)
+    {B : ℝ}
     (hp : ∀ j : Fin (2 ^ m / 2),
       ‖canonicalEmbedReal (2 ^ m) (pow_ne_zero m two_ne_zero) p j‖ ≤ B)
     (i : Fin (2 ^ m)) :
     |p.coeffs i| ≤ B := by
+  have hB : 0 ≤ B := (norm_nonneg _).trans (hp ⟨0, halfDim_pos hm⟩)
   have hparseval := parseval hm p
   have hd_pos : (0 : ℝ) < ((2 ^ m : ℕ) : ℝ) :=
     Nat.cast_pos.mpr (Nat.pos_of_ne_zero (pow_ne_zero m two_ne_zero))
@@ -581,7 +579,7 @@ theorem canonicalEmbedReal_injective {m : ℕ} (hm : 1 ≤ m) :
   rw [injective_iff_map_eq_zero]
   intro p hp
   ext i
-  exact abs_nonpos_iff.mp (abs_coeffs_le_of_canonicalEmbed hm p le_rfl (fun j => by
+  exact abs_nonpos_iff.mp (abs_coeffs_le_of_canonicalEmbed hm p (fun j => by
     rw [congrFun hp j, Pi.zero_apply, norm_zero]) i)
 
 /-- `canonicalEmbedReal` is bijective for `d = 2 ^ m` (`1 ≤ m`), by equal `ℝ`-dimensions. -/
@@ -600,7 +598,7 @@ theorem canonicalEmbedReal_bijective {m : ℕ} (hm : 1 ≤ m) :
 
 /-- CKKS real canonical embedding equivalence: for `d = 2 ^ m` (`1 ≤ m`), `canonicalEmbed`
 restricts to an `ℝ`-linear equivalence `Negacyclic ℝ d ≃ₗ[ℝ] (Fin (d / 2) → ℂ)`. -/
-@[expose] noncomputable def canonicalEmbedRealEquiv {m : ℕ} (hm : 1 ≤ m) :
+noncomputable def canonicalEmbedRealEquiv {m : ℕ} (hm : 1 ≤ m) :
     Negacyclic ℝ (2 ^ m) ≃ₗ[ℝ] (Fin (2 ^ m / 2) → ℂ) :=
   LinearEquiv.ofBijective (canonicalEmbedReal (2 ^ m) (pow_ne_zero m two_ne_zero))
     (canonicalEmbedReal_bijective hm)
@@ -608,17 +606,17 @@ restricts to an `ℝ`-linear equivalence `Negacyclic ℝ d ≃ₗ[ℝ] (Fin (d /
 @[simp] theorem canonicalEmbedRealEquiv_apply {m : ℕ} (hm : 1 ≤ m)
     (p : Negacyclic ℝ (2 ^ m)) :
     canonicalEmbedRealEquiv hm p =
-      canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero) (mapPoly Complex.ofRealHom p) := rfl
+      canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero) (mapPoly Complex.ofRealHom p) := by rfl
 
 /-! ### CKKS Approximate Encoding and Decoding -/
 
 /-- Ring homomorphism embedding integer negacyclic polynomials into `d / 2` complex slots. -/
-@[expose] noncomputable def embedInt {d : ℕ} (hd : d ≠ 0) :
+noncomputable def embedInt {d : ℕ} (hd : d ≠ 0) :
     Negacyclic ℤ d →+* (Fin (d / 2) → ℂ) :=
   (canonicalEmbed d hd).comp (mapPoly (Int.castRingHom ℂ))
 
 @[simp] theorem embedInt_apply {d : ℕ} (hd : d ≠ 0) (p : Negacyclic ℤ d) (j : Fin (d / 2)) :
-    embedInt hd p j = canonicalEmbed d hd (mapPoly (Int.castRingHom ℂ) p) j := rfl
+    embedInt hd p j = canonicalEmbed d hd (mapPoly (Int.castRingHom ℂ) p) j := by rfl
 
 /-- Canonical-embedding norm bound for integer polynomials with `ℓ_∞` bound `B`. -/
 theorem norm_embedInt_le {d : ℕ} (hd : d ≠ 0) (p : Negacyclic ℤ d) {B : ℝ}
@@ -631,30 +629,35 @@ theorem norm_embedInt_le {d : ℕ} (hd : d ≠ 0) (p : Negacyclic ℤ d) {B : �
 
 /-- Integer-polynomial corollary of `abs_coeffs_le_of_canonicalEmbed`. -/
 theorem abs_coeffs_int_le_of_embedInt {m : ℕ} (hm : 1 ≤ m) (p : Negacyclic ℤ (2 ^ m))
-    {B : ℝ} (hB : 0 ≤ B)
+    {B : ℝ}
     (hp : ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) p j‖ ≤ B)
     (i : Fin (2 ^ m)) :
     |(p.coeffs i : ℝ)| ≤ B := by
   have hcast : mapPoly Complex.ofRealHom (mapPoly (Int.castRingHom ℝ) p) =
       mapPoly (Int.castRingHom ℂ) p := by ext k; simp
   simpa only [coeffs_mapPoly, eq_intCast] using
-    abs_coeffs_le_of_canonicalEmbed hm (mapPoly (Int.castRingHom ℝ) p) hB (fun j => by
+    abs_coeffs_le_of_canonicalEmbed hm (mapPoly (Int.castRingHom ℝ) p) (fun j => by
       simpa only [canonicalEmbedReal_apply, hcast, embedInt_apply] using hp j) i
 
 /-- CKKS approximate encoding: maps `z : Fin (2 ^ m / 2) → ℂ` via
 `(canonicalEmbedRealEquiv hm).symm`, scales by `Δ`, and rounds each coefficient to `ℤ`. -/
-@[expose] noncomputable def encode {m : ℕ} (hm : 1 ≤ m) (Δ : ℝ)
+noncomputable def encode {m : ℕ} (hm : 1 ≤ m) (Δ : ℝ)
     (z : Fin (2 ^ m / 2) → ℂ) : Negacyclic ℤ (2 ^ m) :=
   Negacyclic.ofCoeffs fun k => round (Δ * ((canonicalEmbedRealEquiv hm).symm z).coeffs k)
 
+@[simp] theorem coeffs_encode {m : ℕ} (hm : 1 ≤ m) (Δ : ℝ) (z : Fin (2 ^ m / 2) → ℂ)
+    (k : Fin (2 ^ m)) :
+    (encode hm Δ z).coeffs k = round (Δ * ((canonicalEmbedRealEquiv hm).symm z).coeffs k) := by rfl
+
 /-- CKKS approximate decoding: evaluates `p` via `canonicalEmbed` and scales by `Δ⁻¹`. -/
-@[expose] noncomputable def decode {d : ℕ} (hd : d ≠ 0) (Δ : ℝ)
+noncomputable def decode {d : ℕ} (hd : d ≠ 0) (Δ : ℝ)
     (p : Negacyclic ℤ d) : Fin (d / 2) → ℂ :=
   fun j => ((Δ : ℂ)⁻¹) * canonicalEmbed d hd (mapPoly (Int.castRingHom ℂ) p) j
 
 @[simp] theorem decode_apply {d : ℕ} (hd : d ≠ 0) (Δ : ℝ) (p : Negacyclic ℤ d)
     (j : Fin (d / 2)) :
-    decode hd Δ p j = ((Δ : ℂ)⁻¹) * canonicalEmbed d hd (mapPoly (Int.castRingHom ℂ) p) j := rfl
+    decode hd Δ p j = ((Δ : ℂ)⁻¹) * canonicalEmbed d hd (mapPoly (Int.castRingHom ℂ) p) j := by
+  rfl
 
 theorem decode_add {d : ℕ} (hd : d ≠ 0) (Δ : ℝ) (p₁ p₂ : Negacyclic ℤ d) (j : Fin (d / 2)) :
     decode hd Δ (p₁ + p₂) j = decode hd Δ p₁ j + decode hd Δ p₂ j := by

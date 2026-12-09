@@ -22,9 +22,9 @@ encryption scheme [CheonKimKimSong2017] over `Negacyclic (ZMod q) (2 ^ m)` (`1 �
   canonical embedding ring homomorphism, cyclic slot rotation (`τ_5`) and conjugation
   (`τ_{2d - 1}`), Parseval scaling isometry, `ℝ`-linear equivalence, and approximate encode/decode
   error bounds (`≤ d / (2 * Δ)`).
-* `CslibFrontier.Crypto.Computational.RLWE.CKKS.Eval`: centered lift, nearest-integer rounding
-  division, encryption/decryption, addition, tensor multiplication + relinearization, modulus
-  rescaling, cyclic rotation, and end-to-end leveled circuit approximate evaluation.
+* `CslibFrontier.Crypto.Computational.RLWE.CKKS.Eval`: centered lift, symmetric encryption and
+  approximate decryption, addition, tensor multiplication + relinearization, modulus rescaling
+  via `ZMod.modulusSwitch`, cyclic rotation, and end-to-end leveled circuit approximate evaluation.
 * `CslibFrontier.Crypto.Computational.RLWE.CKKS.Security`: concrete and asymptotic
   single-ciphertext, fixed-two-message symmetric eavesdropping indistinguishability from rank-1
   `ModuleLWE` / `DecisionModuleLWEWith` / `DecisionModuleLWE`.

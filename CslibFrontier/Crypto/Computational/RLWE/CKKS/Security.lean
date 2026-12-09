@@ -113,17 +113,30 @@ noncomputable abbrev polyLaw {d q : ℕ} (L : PMF (Fin 1 → Fin d → ZMod q)) 
   L.map fun v => Negacyclic.ofCoeffs (v 0)
 
 /-- Uniform distribution over `Ciphertext d q`. -/
-@[expose] noncomputable def uniformCiphertext (d q : ℕ) [NeZero q] : PMF (Ciphertext d q) :=
+noncomputable def uniformCiphertext (d q : ℕ) [NeZero q] : PMF (Ciphertext d q) :=
   (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map fun p => ⟨p.1, p.2⟩
 
+theorem uniformCiphertext_eq (d q : ℕ) [NeZero q] :
+    uniformCiphertext d q =
+      (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map
+        fun p => ⟨p.1, p.2⟩ := by rfl
+
 /-- Distribution of a CKKS ciphertext `⟨a, a * s + e + castPoly m⟩` encrypting `m`. -/
-@[expose] noncomputable def ciphertextLaw {d q : ℕ} [NeZero q]
+noncomputable def ciphertextLaw {d q : ℕ} [NeZero q]
     (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d))
     (m : Negacyclic ℤ d) : PMF (Ciphertext d q) := do
   let s ← secretLaw
   let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
   let e ← errorLaw
   return ⟨a, a * s + e + castPoly m⟩
+
+theorem ciphertextLaw_eq {d q : ℕ} [NeZero q]
+    (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d)) (m : Negacyclic ℤ d) :
+    ciphertextLaw secretLaw errorLaw m = do
+      let s ← secretLaw
+      let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
+      let e ← errorLaw
+      return ⟨a, a * s + e + castPoly m⟩ := by rfl
 
 /-- `ciphertextLaw` with integer-cast errors agrees with sampling `s`, uniform `a`, and integer
 error `e`, then applying `CKKS.encrypt`. -/
@@ -135,7 +148,7 @@ theorem ciphertextLaw_eq_encrypt {d q : ℕ} [NeZero q]
       let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
       let e ← errorIntLaw
       return encrypt s a m e := by
-  simp only [ciphertextLaw, encrypt, pmf_norm]
+  simp only [ciphertextLaw, encrypt_eq, pmf_norm]
   refine congrArg (PMF.bind _) (funext fun s => congrArg (PMF.bind _) (funext fun a =>
     congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_)))
   congr 1
@@ -304,15 +317,24 @@ private theorem computableInPolyTime_shiftWord
   polytime
 
 /-- Canonical word-level encoding of a CKKS ciphertext via `ModuleLWE.encodeSample`. -/
-@[expose] def encodeCiphertext {d q : ℕ} (ct : Ciphertext d q) : List Bool :=
+def encodeCiphertext {d q : ℕ} (ct : Ciphertext d q) : List Bool :=
   ModuleLWE.encodeSample ((pairToCtEquiv d q).symm ct)
+
+theorem encodeCiphertext_eq {d q : ℕ} (ct : Ciphertext d q) :
+    encodeCiphertext ct = ModuleLWE.encodeSample ((pairToCtEquiv d q).symm ct) := by rfl
 
 /-- Encoded CKKS ciphertext ensemble encrypting integer plaintext family `m κ` at security
 parameter `κ`. -/
-@[expose] noncomputable def encodedEnsemble (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+noncomputable def encodedEnsemble (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (d κ)))
     (m : (κ : ℕ) → Negacyclic ℤ (d κ)) (κ : ℕ) : PMF (List Bool) :=
   (ciphertextLaw (secret κ) (error κ) (m κ)).map encodeCiphertext
+
+theorem encodedEnsemble_eq (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+    (secret error : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (d κ)))
+    (m : (κ : ℕ) → Negacyclic ℤ (d κ)) (κ : ℕ) :
+    encodedEnsemble d q secret error m κ =
+      (ciphertextLaw (secret κ) (error κ) (m κ)).map encodeCiphertext := by rfl
 
 /-- Asymptotic single-ciphertext, fixed-two-message symmetric indistinguishability of CKKS from
 rank-1 `DecisionModuleLWEWith` for any two poly-time computable encoded plaintext families

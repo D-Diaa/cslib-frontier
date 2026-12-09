@@ -10,27 +10,32 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
 public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch
-public import Mathlib.Data.ZMod.ValMinAbs
+public import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
+
+import CslibFrontier.Crypto.Computational.SIS.ModulusSwitch
 
 /-!
 # CKKS Homomorphic Operations, Rescaling, Rotation, and Leveled Approximate Evaluation
 
-Formalizes encryption, approximate decryption, homomorphic addition, tensor multiplication with
-relinearization, modulus rescaling, cyclic slot rotation/conjugation, and end-to-end leveled
-circuit approximate evaluation for the Cheon–Kim–Kim–Song (CKKS) scheme [CheonKimKimSong2017],
-reusing `Ciphertext`, `KeySwitchKey`, `keySwitch`, and `automorphKeySwitch` from
-`CslibFrontier.Crypto.Computational.RLWE.KeySwitch`:
+Formalizes symmetric encryption, approximate decryption, homomorphic addition, tensor
+multiplication with relinearization, modulus rescaling, cyclic slot rotation, and end-to-end
+leveled circuit approximate evaluation for a Cheon–Kim–Kim–Song (CKKS)–style approximate RLWE
+scheme [CheonKimKimSong2017], reusing `Ciphertext`, `KeySwitchKey`, `keySwitch`, and
+`automorphKeySwitch` from `CslibFrontier.Crypto.Computational.RLWE.KeySwitch` and
+`ZMod.modulusSwitch` / `exists_moduleLWEModulusSwitch_phase_of_intCast` from
+`CslibFrontier.Foundations.Data.ZMod.ModulusSwitch` and
+`CslibFrontier.Crypto.Computational.SIS.ModulusSwitch`:
 
-1. **Centered lift and rounding (`centerLiftPoly`, `roundDiv`)**: exact no-wrap recovery under
-   `‖v‖_∞ < q / 2` (`centerLiftPoly_castPoly_eq_of_real`) and pure-integer nearest-integer
-   division `roundDiv x q = (2 * x + q) / (2 * q)` with residual `≤ 1 / 2`.
+1. **Centered lift (`centerLiftPoly`)**: exact no-wrap recovery under `‖v‖_∞ < q / 2`
+   (`centerLiftPoly_castPoly_eq_of_real`).
 2. **Encryption, decryption, and single-gate bounds (`encrypt`, `decrypt`, `QuadCiphertext`,
-   `mulRelin`, `rescale`, `rotate`, `rotateBy`, `conjugate`)**:
+   `mulRelin`, `rescale`, `rotate`)**:
    - `add_phase_and_error_le`: additive phase and canonical-embedding error for `ct₁ + ct₂`.
    - `mulRelin_error_le`: relinearized multiplication error using the sharp `(2 ^ b - 1)` gadget
      digit bound from `phase_keySwitch_noise_le`.
-   - `rescale_phase_error_le`: rescaling `q → q'` maps phase `v` to `(q' / q) • v + e_rs` with
-     `‖e_rs‖_∞ ≤ (1 / 2) * (1 + d * B_s)` and `‖σ(e_rs)‖_∞ ≤ (d / 2) * (1 + d * B_s)`.
+   - `rescale_phase_error_le`: rescaling `q → q'` via `ZMod.modulusSwitch` maps phase `v` to
+     `(q' / q) • v + e_rs` with `ℓ₁`-sharp `‖e_rs‖_∞ ≤ (1 + ∑ l, |s_l|) / 2` and
+     `‖σ(e_rs)‖_∞ ≤ d * (1 + ∑ l, |s_l|) / 2`.
    - `rotate_phase_and_error_le`: cyclic `+1` slot rotation with purely additive KSK error.
    - `mulRescale_phase_and_error_le`: combined multiplication + relinearization + rescaling step.
 3. **End-to-end leveled approximate evaluation (`LeveledParams`, `Circuit`,
@@ -39,13 +44,12 @@ reusing `Ciphertext`, `KeySwitchKey`, `keySwitch`, and `automorphKeySwitch` from
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.CKKS.centerLiftPoly`, `Cslib.Crypto.RLWE.CKKS.roundDiv`.
+* `Cslib.Crypto.RLWE.CKKS.centerLiftPoly`.
 * `Cslib.Crypto.RLWE.CKKS.encrypt`, `Cslib.Crypto.RLWE.CKKS.decrypt`,
   `Cslib.Crypto.RLWE.CKKS.IsKSK`, `Cslib.Crypto.RLWE.CKKS.QuadCiphertext`,
   `Cslib.Crypto.RLWE.CKKS.tensorMul`, `Cslib.Crypto.RLWE.CKKS.relin`,
   `Cslib.Crypto.RLWE.CKKS.mulRelin`, `Cslib.Crypto.RLWE.CKKS.rescale`,
-  `Cslib.Crypto.RLWE.CKKS.rotate`, `Cslib.Crypto.RLWE.CKKS.rotateBy`,
-  `Cslib.Crypto.RLWE.CKKS.conjugate`.
+  `Cslib.Crypto.RLWE.CKKS.rotate`.
 * `Cslib.Crypto.RLWE.CKKS.LeveledParams`, `Cslib.Crypto.RLWE.CKKS.Circuit`.
 
 ## Main results
@@ -57,6 +61,21 @@ reusing `Ciphertext`, `KeySwitchKey`, `keySwitch`, and `automorphKeySwitch` from
 * `Cslib.Crypto.RLWE.CKKS.decrypt_approx_error_le`,
   `Cslib.Crypto.RLWE.CKKS.circuit_eval_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.approx_eval_error_le`.
+
+## Scope
+
+* `[CheonKimKimSong2017]` is cited as background context; no internal section or lemma locators
+  have been independently verified against the published PDF, and no `register_result` claim is
+  made.
+* Material differences from `[CheonKimKimSong2017]`:
+  1. `encrypt` is symmetric (`⟨a, a * s + m + e⟩`), not public-key encryption
+     (`pk = (-a * s + e, a)`, `ct = v * pk + (m + e₀, e₁)`).
+  2. `relin`, `mulRelin`, and `rotate` use base-`2^b` gadget key-switching (`polyDecomp` from
+     `KeySwitch`) rather than CKKS's special-modulus (`P * q_L`) modulus-raising key-switching.
+  3. Input encoding (`encode`) uses deterministic coefficientwise rounding rather than
+     coordinate-wise random rounding in `σ(R)`.
+  4. All error bounds are deterministic worst-case bounds rather than high-probability / sparse
+     secret bounds.
 
 ## References
 
@@ -70,7 +89,7 @@ namespace Cslib.Crypto.RLWE.CKKS
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE
 
-/-! ### Centered Integer Lift and Rounding Division -/
+/-! ### Centered Integer Lift -/
 
 /-- Coefficientwise centered integer lift `(-q/2, q/2]` of `p : Negacyclic (ZMod q) d`. -/
 @[expose] def centerLiftPoly {d q : ℕ} (p : Negacyclic (ZMod q) d) : Negacyclic ℤ d :=
@@ -86,13 +105,14 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE
 
 /-- No-wrap recovery of an integer polynomial from its reduction modulo `q`: if every coefficient
 satisfies `2 * |v.coeffs i| < q`, then `centerLiftPoly (castPoly v) = v`. -/
-theorem centerLiftPoly_castPoly_eq {d q : ℕ} [NeZero q] {v : Negacyclic ℤ d}
+theorem centerLiftPoly_castPoly_eq {d q : ℕ} {v : Negacyclic ℤ d}
     (hv : ∀ i : Fin d, 2 * |v.coeffs i| < (q : ℤ)) :
     centerLiftPoly (castPoly (q := q) v) = v := by
-  have hq : 0 < q := NeZero.pos q
   ext i
   simp only [coeffs_centerLiftPoly, castPoly, coeffs_mapPoly, eq_intCast]
   have hvi := hv i
+  have hq : 0 < q := by have := abs_nonneg (v.coeffs i); omega
+  have : NeZero q := ⟨hq.ne'⟩
   obtain ⟨k, hk⟩ : (q : ℤ) ∣ ZMod.valMinAbs (v.coeffs i : ZMod q) - v.coeffs i := by
     rw [← ZMod.intCast_zmod_eq_zero_iff_dvd, Int.cast_sub, ZMod.coe_valMinAbs, sub_self]
   have hle : 2 * |ZMod.valMinAbs (v.coeffs i : ZMod q)| ≤ (q : ℤ) := by
@@ -110,70 +130,21 @@ theorem centerLiftPoly_castPoly_eq {d q : ℕ} [NeZero q] {v : Negacyclic ℤ d}
 
 /-- Real-guard form of `centerLiftPoly_castPoly_eq`: if `∀ i, |(v.coeffs i : ℝ)| < q / 2`,
 then `centerLiftPoly (castPoly v) = v`. -/
-theorem centerLiftPoly_castPoly_eq_of_real {d q : ℕ} [NeZero q] {v : Negacyclic ℤ d}
+theorem centerLiftPoly_castPoly_eq_of_real {d q : ℕ} {v : Negacyclic ℤ d}
     (hv : ∀ i : Fin d, |(v.coeffs i : ℝ)| < (q : ℝ) / 2) :
     centerLiftPoly (castPoly (q := q) v) = v :=
   centerLiftPoly_castPoly_eq fun i => by
     exact_mod_cast (show (2 : ℝ) * |(v.coeffs i : ℝ)| < q by linarith [hv i])
 
-/-- Pure-integer nearest-integer rounding division `⌊x / q + 1/2⌋ = ⌊(2 * x + q) / (2 * q)⌋`. -/
-@[expose] def roundDiv (x : ℤ) (q : ℕ) : ℤ := (2 * x + (q : ℤ)) / (2 * (q : ℤ))
-
-/-- Pure-integer rounding residual bound: for `0 < q`, `2 * |q * roundDiv x q - x| ≤ q`. -/
-theorem two_mul_abs_roundDiv_error_le {q : ℕ} (hq : 0 < q) (x : ℤ) :
-    2 * |(q : ℤ) * roundDiv x q - x| ≤ (q : ℤ) := by
-  have h2q : (0 : ℤ) < 2 * (q : ℤ) := by positivity
-  have hdiv := Int.mul_ediv_add_emod (2 * x + (q : ℤ)) (2 * (q : ℤ))
-  have hlo := Int.emod_nonneg (2 * x + (q : ℤ)) h2q.ne'
-  have hhi := Int.emod_lt_of_pos (2 * x + (q : ℤ)) h2q
-  have hrel : 2 * ((q : ℤ) * roundDiv x q - x) =
-      (q : ℤ) - (2 * x + (q : ℤ)) % (2 * (q : ℤ)) := by
-    unfold roundDiv
-    linarith
-  rw [show 2 * |(q : ℤ) * roundDiv x q - x| = |2 * ((q : ℤ) * roundDiv x q - x)| by
-        rw [abs_mul, abs_of_pos (by decide : (0 : ℤ) < 2)],
-      hrel, abs_le]
-  constructor <;> linarith
-
-/-- Real rounding residual bound: for `0 < q`, `|(roundDiv x q : ℝ) - x / q| ≤ 1 / 2`. -/
-theorem abs_roundDiv_sub_div_le {q : ℕ} (hq : 0 < q) (x : ℤ) :
-    |(roundDiv x q : ℝ) - (x : ℝ) / (q : ℝ)| ≤ (1 / 2 : ℝ) := by
-  have hqR : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr hq
-  have h2 : (2 : ℝ) * |(q : ℝ) * (roundDiv x q : ℝ) - (x : ℝ)| ≤ (q : ℝ) := by
-    exact_mod_cast two_mul_abs_roundDiv_error_le hq x
-  rw [show (roundDiv x q : ℝ) - (x : ℝ) / (q : ℝ) =
-        ((q : ℝ) * (roundDiv x q : ℝ) - (x : ℝ)) / (q : ℝ) by field_simp [hqR.ne'],
-      abs_div, abs_of_pos hqR, div_le_iff₀ hqR]
-  linarith
-
-private theorem castPoly_smul_self {d q : ℕ} (p : Negacyclic ℤ d) :
-    castPoly (q := q) ((q : ℤ) • p) = 0 := by
-  ext i
-  simp only [castPoly, coeffs_mapPoly, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul,
-    eq_intCast, Int.cast_mul, Int.cast_natCast, ZMod.natCast_self, zero_mul,
-    Negacyclic.coeffs_zero, Pi.zero_apply]
-
-private theorem exists_quot_of_castPoly_eq {d : ℕ} (q : ℕ) (p₁ p₂ : Negacyclic ℤ d)
-    (h : castPoly (q := q) p₁ = castPoly (q := q) p₂) :
-    ∃ K : Negacyclic ℤ d, p₁ = p₂ + (q : ℤ) • K := by
-  have hdvd : ∀ i : Fin d, (q : ℤ) ∣ (p₁ - p₂).coeffs i := fun i => by
-    have hi := congrArg (fun p : Negacyclic (ZMod q) d => p.coeffs i) (sub_eq_zero.mpr h)
-    rw [← map_sub] at hi
-    simp only [castPoly, coeffs_mapPoly, eq_intCast, Negacyclic.coeffs_zero, Pi.zero_apply] at hi
-    exact (ZMod.intCast_zmod_eq_zero_iff_dvd _ q).mp hi
-  refine ⟨Negacyclic.ofCoeffs fun i => (p₁ - p₂).coeffs i / (q : ℤ), ?_⟩
-  ext i
-  have hmul := Int.mul_ediv_cancel' (hdvd i)
-  simp only [Negacyclic.coeffs_sub, Negacyclic.coeffs_add, Negacyclic.coeffs_smul,
-    Pi.sub_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul] at hmul ⊢
-  linarith
-
 /-! ### Encryption, Decryption, Addition, Multiplication, Rescaling, and Rotation -/
 
 /-- Symmetric CKKS RLWE encryption `⟨a, a * s + m + e⟩` mod `q`. -/
-@[expose] def encrypt {d q : ℕ} (s a : Negacyclic (ZMod q) d)
+def encrypt {d q : ℕ} (s a : Negacyclic (ZMod q) d)
     (m e : Negacyclic ℤ d) : Ciphertext d q :=
   ⟨a, a * s + castPoly m + castPoly e⟩
+
+theorem encrypt_eq {d q : ℕ} (s a : Negacyclic (ZMod q) d) (m e : Negacyclic ℤ d) :
+    encrypt s a m e = ⟨a, a * s + castPoly m + castPoly e⟩ := by rfl
 
 theorem phase_encrypt {d q : ℕ} (s a : Negacyclic (ZMod q) d) (m e : Negacyclic ℤ d) :
     (encrypt s a m e).phase s = castPoly (m + e) := by
@@ -181,9 +152,13 @@ theorem phase_encrypt {d q : ℕ} (s a : Negacyclic (ZMod q) d) (m e : Negacycli
   ring
 
 /-- CKKS approximate decryption: centers `ct.phase s` to `(-q/2, q/2]` and decodes at `Δ`. -/
-@[expose] noncomputable def decrypt {d q : ℕ} (hd : d ≠ 0) (Δ : ℝ)
+noncomputable def decrypt {d q : ℕ} (hd : d ≠ 0) (Δ : ℝ)
     (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) : Fin (d / 2) → ℂ :=
   decode hd Δ (centerLiftPoly (ct.phase s))
+
+@[simp] theorem decrypt_apply {d q : ℕ} (hd : d ≠ 0) (Δ : ℝ) (s : Negacyclic (ZMod q) d)
+    (ct : Ciphertext d q) (j : Fin (d / 2)) :
+    decrypt hd Δ s ct j = decode hd Δ (centerLiftPoly (ct.phase s)) j := by rfl
 
 /-- Predicate asserting that `ksk` is a valid base-`2^b` CKKS key-switching key from `s_in` to `s`
 with integer noise vector `e_int`. -/
@@ -218,15 +193,23 @@ structure QuadCiphertext (d q : ℕ) where
   c2 : Negacyclic (ZMod q) d
 
 /-- Quadratic decryption phase `c0 - c1 * s + c2 * s^2`. -/
-@[expose] def QuadCiphertext.phase {d q : ℕ} (s : Negacyclic (ZMod q) d)
+def QuadCiphertext.phase {d q : ℕ} (s : Negacyclic (ZMod q) d)
     (qct : QuadCiphertext d q) : Negacyclic (ZMod q) d :=
   qct.c0 - qct.c1 * s + qct.c2 * s ^ 2
 
+theorem QuadCiphertext.phase_eq {d q : ℕ} (s : Negacyclic (ZMod q) d) (qct : QuadCiphertext d q) :
+    qct.phase s = qct.c0 - qct.c1 * s + qct.c2 * s ^ 2 := by rfl
+
 /-- CKKS tensor product of two RLWE ciphertexts into a quadratic ciphertext. -/
-@[expose] def tensorMul {d q : ℕ} (ct₁ ct₂ : Ciphertext d q) : QuadCiphertext d q where
+def tensorMul {d q : ℕ} (ct₁ ct₂ : Ciphertext d q) : QuadCiphertext d q where
   c0 := ct₁.body * ct₂.body
   c1 := ct₁.mask * ct₂.body + ct₂.mask * ct₁.body
   c2 := ct₁.mask * ct₂.mask
+
+theorem tensorMul_eq {d q : ℕ} (ct₁ ct₂ : Ciphertext d q) :
+    tensorMul ct₁ ct₂ =
+      ⟨ct₁.body * ct₂.body, ct₁.mask * ct₂.body + ct₂.mask * ct₁.body,
+        ct₁.mask * ct₂.mask⟩ := by rfl
 
 theorem phase_tensorMul {d q : ℕ} (s : Negacyclic (ZMod q) d) (ct₁ ct₂ : Ciphertext d q) :
     (tensorMul ct₁ ct₂).phase s = ct₁.phase s * ct₂.phase s := by
@@ -234,14 +217,21 @@ theorem phase_tensorMul {d q : ℕ} (s : Negacyclic (ZMod q) d) (ct₁ ct₂ : C
   ring
 
 /-- CKKS relinearization via `keySwitch` from `s^2` back to `s`. -/
-@[expose] def relin {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
+def relin {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (qct : QuadCiphertext d q) : Ciphertext d q :=
   ⟨qct.c1, qct.c0⟩ - keySwitch b ℓ rlk ⟨qct.c2, 0⟩
 
+theorem relin_eq {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ) (qct : QuadCiphertext d q) :
+    relin b ℓ rlk qct = ⟨qct.c1, qct.c0⟩ - keySwitch b ℓ rlk ⟨qct.c2, 0⟩ := by rfl
+
 /-- CKKS homomorphic multiplication followed by relinearization. -/
-@[expose] def mulRelin {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
+def mulRelin {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (ct₁ ct₂ : Ciphertext d q) : Ciphertext d q :=
   relin b ℓ rlk (tensorMul ct₁ ct₂)
+
+theorem mulRelin_eq {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
+    (ct₁ ct₂ : Ciphertext d q) :
+    mulRelin b ℓ rlk ct₁ ct₂ = relin b ℓ rlk (tensorMul ct₁ ct₂) := by rfl
 
 /-- Relinearization phase identity and sharp `ℓ_∞` noise bound
 `‖e_ks‖_∞ ≤ ℓ * d * (2 ^ b - 1) * B_ksk`. -/
@@ -321,131 +311,89 @@ theorem mulRelin_error_le {d q : ℕ} [NeZero q] (hd : d ≠ 0) (b ℓ B_ksk : �
     simp only [map_add, map_mul, Pi.add_apply, Pi.mul_apply]
     ring
 
-/-- CKKS rescaling from modulus `q` to modulus `q'`: coefficientwise nearest-integer rounding of
-`(q' / q) * (mask, body)` on the centered lift of `ct`. -/
-@[expose] def rescale {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) : Ciphertext d q' where
-  mask := castPoly (q := q') (Negacyclic.ofCoeffs fun i =>
-    roundDiv ((q' : ℤ) * (centerLiftPoly ct.mask).coeffs i) q)
-  body := castPoly (q := q') (Negacyclic.ofCoeffs fun i =>
-    roundDiv ((q' : ℤ) * (centerLiftPoly ct.body).coeffs i) q)
+/-- CKKS rescaling from modulus `q` to modulus `q'`: coefficientwise nearest-integer scaling via
+`ZMod.modulusSwitch`. -/
+def rescale {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) : Ciphertext d q' where
+  mask := Negacyclic.ofCoeffs fun i => ZMod.modulusSwitch q' (ct.mask.coeffs i)
+  body := Negacyclic.ofCoeffs fun i => ZMod.modulusSwitch q' (ct.body.coeffs i)
 
-private theorem abs_negacyclicMul_real_le {d : ℕ} {a b : Negacyclic ℝ d} {B_a B_b : ℝ}
-    (ha : ∀ i : Fin d, |a.coeffs i| ≤ B_a) (hb : ∀ i : Fin d, |b.coeffs i| ≤ B_b) (i : Fin d) :
-    |(a * b).coeffs i| ≤ (d : ℝ) * B_a * B_b := by
-  have hB_a : 0 ≤ B_a := (abs_nonneg _).trans (ha i)
-  rw [Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct]
-  calc |∑ j : Fin d, rotMatrix a.coeffs i j * b.coeffs j|
-      ≤ ∑ j : Fin d, |rotMatrix a.coeffs i j * b.coeffs j| := Finset.abs_sum_le_sum_abs _ _
-    _ ≤ ∑ _j : Fin d, B_a * B_b := Finset.sum_le_sum fun j _ => by
-        rw [abs_mul]
-        have hrot : |rotMatrix a.coeffs i j| ≤ B_a := by
-          simp only [rotMatrix, Matrix.of_apply]
-          split_ifs
-          · exact ha _
-          · simpa only [abs_neg] using ha _
-        exact mul_le_mul hrot (hb j) (abs_nonneg _) hB_a
-    _ = (d : ℝ) * B_a * B_b := by simp; ring
+@[simp] theorem rescale_mask_coeffs {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) (i : Fin d) :
+    (rescale q q' ct).mask.coeffs i = ZMod.modulusSwitch q' (ct.mask.coeffs i) := by rfl
 
-private theorem round_poly_err_le {d q q' : ℕ} (hq : 0 < q) (p : Negacyclic ℤ d) (i : Fin d) :
-    |(mapPoly (Int.castRingHom ℝ)
-        (Negacyclic.ofCoeffs fun k => roundDiv ((q' : ℤ) * p.coeffs k) q) -
-      ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) p).coeffs i| ≤ (1 / 2 : ℝ) := by
-  have h := abs_roundDiv_sub_div_le hq ((q' : ℤ) * p.coeffs i)
-  rwa [show (mapPoly (Int.castRingHom ℝ)
-      (Negacyclic.ofCoeffs fun k => roundDiv ((q' : ℤ) * p.coeffs k) q) -
-      ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) p).coeffs i =
-      (roundDiv ((q' : ℤ) * p.coeffs i) q : ℝ) -
-        (((q' : ℤ) * p.coeffs i : ℤ) : ℝ) / (q : ℝ) by
-    simp only [Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, coeffs_mapPoly, Pi.sub_apply,
-      Pi.smul_apply, smul_eq_mul, Int.cast_mul, Int.cast_natCast, eq_intCast]; ring]
+@[simp] theorem rescale_body_coeffs {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) (i : Fin d) :
+    (rescale q q' ct).body.coeffs i = ZMod.modulusSwitch q' (ct.body.coeffs i) := by rfl
 
-/-- CKKS rescaling phase and error bound: rescaling `ct` from modulus `q` to `q'` maps phase `v`
+/-- CKKS rescaling phase and `ℓ₁`-sharp error bound, derived from
+`exists_moduleLWEModulusSwitch_phase_of_intCast`: rescaling `ct` from `q` to `q'` maps phase `v`
 to `v' = (q' / q) • v + e_rs` (exact over `ℝ`) with coefficient error
-`|e_rs.coeffs i| ≤ (1 / 2) * (1 + d * B_s)` and canonical-embedding error
-`‖σ(e_rs) j‖ ≤ (d / 2) * (1 + d * B_s)`. -/
-theorem rescale_phase_error_le {d q q' B_s : ℕ} [NeZero q] (hd : d ≠ 0)
-    (s : Negacyclic ℤ d) (hs : ∀ i : Fin d, |s.coeffs i| ≤ B_s)
-    (ct : Ciphertext d q) (v : Negacyclic ℤ d)
+`|e_rs.coeffs i| ≤ (1 + ∑ l, |s.coeffs l|) / 2` and canonical-embedding error
+`‖σ(e_rs) j‖ ≤ d * (1 + ∑ l, |s.coeffs l|) / 2`. -/
+theorem rescale_phase_error_le {d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
+    (s : Negacyclic ℤ d) (ct : Ciphertext d q) (v : Negacyclic ℤ d)
     (hph : ct.phase (castPoly (q := q) s) = castPoly (q := q) v) :
     ∃ (v' : Negacyclic ℤ d) (e_rs : Negacyclic ℝ d),
       (rescale q q' ct).phase (castPoly (q := q') s) = castPoly (q := q') v' ∧
       mapPoly (Int.castRingHom ℝ) v' =
         ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) v + e_rs ∧
-      (∀ i : Fin d, |e_rs.coeffs i| ≤ (1 / 2 : ℝ) * (1 + (d : ℝ) * (B_s : ℝ))) ∧
+      (∀ i : Fin d, |e_rs.coeffs i| ≤ (1 + ∑ l : Fin d, |(s.coeffs l : ℝ)|) / 2) ∧
       (∀ j : Fin (d / 2),
         ‖canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j‖ ≤
-          ((d : ℝ) / 2) * (1 + (d : ℝ) * (B_s : ℝ))) := by
-  have hq_pos : 0 < q := NeZero.pos q
-  have hqR : (q : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (NeZero.ne q)
-  let a_int := centerLiftPoly ct.mask
-  let b_int := centerLiftPoly ct.body
-  obtain ⟨K, hK⟩ := exists_quot_of_castPoly_eq q (b_int - a_int * s) v (by
-    rw [map_sub, map_mul, castPoly_centerLiftPoly, castPoly_centerLiftPoly]
-    exact hph)
-  let a' : Negacyclic ℤ d :=
-    Negacyclic.ofCoeffs fun i => roundDiv ((q' : ℤ) * a_int.coeffs i) q
-  let b' : Negacyclic ℤ d :=
-    Negacyclic.ofCoeffs fun i => roundDiv ((q' : ℤ) * b_int.coeffs i) q
-  let v' : Negacyclic ℤ d := b' - a' * s - (q' : ℤ) • K
-  let δ_a : Negacyclic ℝ d :=
-    mapPoly (Int.castRingHom ℝ) a' - ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) a_int
-  let δ_b : Negacyclic ℝ d :=
-    mapPoly (Int.castRingHom ℝ) b' - ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) b_int
-  let e_rs : Negacyclic ℝ d := δ_b - δ_a * mapPoly (Int.castRingHom ℝ) s
-  have hsR : ∀ i : Fin d, |(mapPoly (Int.castRingHom ℝ) s).coeffs i| ≤ (B_s : ℝ) := fun i => by
-    have hsi : |(s.coeffs i : ℝ)| ≤ (B_s : ℝ) := by exact_mod_cast hs i
-    simpa only [coeffs_mapPoly, eq_intCast] using hsi
-  have he_coeff : ∀ i : Fin d, |e_rs.coeffs i| ≤ (1 / 2 : ℝ) * (1 + (d : ℝ) * (B_s : ℝ)) :=
-    fun i => by
-      have hmul_bd :=
-        abs_negacyclicMul_real_le (round_poly_err_le (q' := q') hq_pos a_int) hsR i
-      have hbi := round_poly_err_le (q' := q') hq_pos b_int i
-      simp only [e_rs, Negacyclic.coeffs_sub, Pi.sub_apply]
-      linarith [abs_sub (δ_b.coeffs i) ((δ_a * mapPoly (Int.castRingHom ℝ) s).coeffs i)]
-  refine ⟨v', e_rs, ?_, ?_, he_coeff, fun j => ?_⟩
-  · simp only [rescale, Ciphertext.phase, v', a', b', a_int, b_int, map_sub, map_mul,
-      castPoly_smul_self, sub_zero]
-  · have hKR : mapPoly (Int.castRingHom ℝ) b_int -
-        mapPoly (Int.castRingHom ℝ) a_int * mapPoly (Int.castRingHom ℝ) s =
-        mapPoly (Int.castRingHom ℝ) v + (q : ℝ) • mapPoly (Int.castRingHom ℝ) K := by
-      simpa only [map_sub, map_mul, map_add, mapPoly_smul, eq_intCast, Int.cast_natCast] using
-        congrArg (mapPoly (Int.castRingHom ℝ)) hK
-    have ha'R : mapPoly (Int.castRingHom ℝ) a' =
-        ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) a_int + δ_a := by simp [δ_a]
-    have hb'R : mapPoly (Int.castRingHom ℝ) b' =
-        ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) b_int + δ_b := by simp [δ_b]
-    calc mapPoly (Int.castRingHom ℝ) v'
-        = (((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) b_int + δ_b) -
-            (((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) a_int + δ_a) *
-              mapPoly (Int.castRingHom ℝ) s - (q' : ℝ) • mapPoly (Int.castRingHom ℝ) K := by
-          simp only [v', map_sub, map_mul, mapPoly_smul, eq_intCast, Int.cast_natCast, ha'R, hb'R]
-      _ = ((q' : ℝ) / (q : ℝ)) • (mapPoly (Int.castRingHom ℝ) v +
-            (q : ℝ) • mapPoly (Int.castRingHom ℝ) K) -
-            (q' : ℝ) • mapPoly (Int.castRingHom ℝ) K + e_rs := by
-          rw [← hKR]; simp only [e_rs, add_mul, smul_mul_assoc, smul_sub]; abel
-      _ = ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) v + e_rs := by
-          rw [smul_add, smul_smul, div_mul_cancel₀ _ hqR, add_sub_cancel_right]
-  · calc ‖canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j‖
-        ≤ (d : ℝ) * ((1 / 2 : ℝ) * (1 + (d : ℝ) * (B_s : ℝ))) :=
-          norm_canonicalEmbed_le d hd _ (fun k => by
-            simp only [coeffs_mapPoly, Complex.ofRealHom_eq_coe, Complex.norm_real,
-              Real.norm_eq_abs]; exact he_coeff k) j
-      _ = ((d : ℝ) / 2) * (1 + (d : ℝ) * (B_s : ℝ)) := by ring
+          (d : ℝ) * ((1 + ∑ l : Fin d, |(s.coeffs l : ℝ)|) / 2)) := by
+  by_cases hq' : q' = 0
+  · subst hq'
+    refine ⟨0, 0, ?_, by simp, ?_, ?_⟩
+    · have h0 : ∀ p : Negacyclic (ZMod q) d,
+          Negacyclic.ofCoeffs (fun i => ZMod.modulusSwitch 0 (p.coeffs i)) = 0 := fun p => by
+        ext i
+        simp [ZMod.modulusSwitch]
+      simp [Ciphertext.phase, rescale, h0]
+    · intro _
+      simp only [Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
+      positivity
+    · intro _
+      simp only [map_zero, norm_zero, Pi.zero_apply]
+      positivity
+  · let mct : ModuleLWECiphertext 1 d q := (fun _ => ct.mask.coeffs, ct.body.coeffs)
+    let ms : Fin 1 → Fin d → ℤ := fun _ => s.coeffs
+    have hs_cast (q₀ : ℕ) : (castPoly (q := q₀) s).coeffs = fun l => (s.coeffs l : ZMod q₀) :=
+      funext fun l => by simp [castPoly]
+    have he : (fun i => (v.coeffs i : ZMod q)) =
+        mct.2 - innerPoly mct.1 (fun j l => (ms j l : ZMod q)) := funext fun i => by
+      have hi := congrArg (fun p : Negacyclic (ZMod q) d => p.coeffs i) hph.symm
+      simpa only [mct, ms, Ciphertext.phase, hs_cast q, castPoly, coeffs_mapPoly, eq_intCast,
+        Negacyclic.coeffs_sub, Negacyclic.coeffs_mul, Pi.sub_apply, innerPoly,
+        Finset.univ_unique, Fin.default_eq_zero, Finset.sum_singleton] using hi
+    obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast
+      (NeZero.pos q) (Nat.pos_of_ne_zero hq') mct ms v.coeffs he
+    let v' : Negacyclic ℤ d := Negacyclic.ofCoeffs e'
+    let e_rs : Negacyclic ℝ d :=
+      mapPoly (Int.castRingHom ℝ) v' - ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) v
+    have he_coeff : ∀ i : Fin d, |e_rs.coeffs i| ≤ (1 + ∑ l : Fin d, |(s.coeffs l : ℝ)|) / 2 :=
+      fun i => by
+        have hq := he'_near i
+        simp only [ms, Finset.univ_unique, Fin.default_eq_zero, Finset.sum_singleton] at hq
+        have hr : (((e' i : ℚ) - (q' : ℚ) / (q : ℚ) * (v.coeffs i : ℚ) : ℚ) : ℝ) =
+            e_rs.coeffs i := by
+          simp [e_rs, v']
+        rw [← hr, ← Rat.cast_abs]
+        exact_mod_cast hq
+    refine ⟨v', e_rs, ?_, by simp [e_rs], he_coeff, fun j =>
+      norm_canonicalEmbed_le d hd _ (fun k => by
+        simp only [coeffs_mapPoly, Complex.ofRealHom_eq_coe, Complex.norm_real, Real.norm_eq_abs]
+        exact he_coeff k) j⟩
+    ext i
+    simpa only [mct, ms, moduleLWEModulusSwitch, rescale, Ciphertext.phase, hs_cast q', castPoly,
+      coeffs_mapPoly, eq_intCast, Negacyclic.coeffs_sub, Negacyclic.coeffs_mul, Pi.sub_apply,
+      innerPoly, Finset.univ_unique, Fin.default_eq_zero, Finset.sum_singleton, v'] using
+      congrFun he'_ph i
 
 /-- CKKS cyclic 1-slot homomorphic rotation via `automorphKeySwitch` with `k = 5`. -/
-@[expose] def rotate {d q : ℕ} (b ℓ : ℕ)
+def rotate {d q : ℕ} (b ℓ : ℕ)
     (rk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
   automorphKeySwitch b ℓ 5 odd_five rk ct
 
-/-- CKKS cyclic `r`-slot homomorphic rotation via `automorphKeySwitch` with `k = 5 ^ r`. -/
-@[expose] def rotateBy {d q : ℕ} (b ℓ r : ℕ)
-    (rk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
-  automorphKeySwitch b ℓ (5 ^ r) (Odd.pow odd_five) rk ct
-
-/-- CKKS slotwise complex conjugation via `automorphKeySwitch` with `k = 2 * d - 1`. -/
-@[expose] def conjugate {d q : ℕ} (hd : d ≠ 0) (b ℓ : ℕ)
-    (ck : KeySwitchKey d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
-  automorphKeySwitch b ℓ (2 * d - 1) (odd_two_mul_sub_one hd) ck ct
+theorem rotate_eq {d q : ℕ} (b ℓ : ℕ) (rk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) :
+    rotate b ℓ rk ct = automorphKeySwitch b ℓ 5 odd_five rk ct := by rfl
 
 /-- CKKS cyclic rotation phase and error bound: `rotate` shifts every slot by `+1 mod d/2`
 with purely additive key-switching error `d * ℓ * d * (2^b - 1) * B_ksk`. -/
@@ -479,7 +427,8 @@ theorem rotate_phase_and_error_le {m q : ℕ} [NeZero q] (hm : 1 ≤ m) (b ℓ B
   · rw [rotate, hks_ph, hph, ← mapPoly_galoisAutomorph, map_add, ← map_sub, add_sub_assoc]
   · have hks := norm_embedInt_ks_le hd _ hks_bd j
     have herr_rot : ‖embedInt hd (galoisAutomorph 5 odd_five err) j‖ ≤ B := by
-      rw [embedInt_apply, mapPoly_galoisAutomorph, canonicalEmbed_automorph_five hm]
+      rw [embedInt_apply, mapPoly_galoisAutomorph, canonicalEmbed_automorph_five hm,
+        ← embedInt_apply]
       exact hB _
     simp only [map_sub, Pi.sub_apply]
     linarith [norm_sub_le (embedInt hd (galoisAutomorph 5 odd_five err) j)
@@ -490,7 +439,7 @@ theorem rotate_phase_and_error_le {m q : ℕ} [NeZero q] (hm : 1 ≤ m) (b ℓ B
 /-- CKKS approximate decryption bound: if `ct.phase s = castPoly v` without wrap-around
 (`‖v‖_∞ < q / 2`) and `‖σ(v) j - Δ * target j‖ ≤ B` for `Δ > 0`, then
 `‖decrypt hd Δ s ct j - target j‖ ≤ B / Δ`. -/
-theorem decrypt_approx_error_le {d q : ℕ} [NeZero q] (hd : d ≠ 0) {Δ : ℝ} (hΔ : 0 < Δ)
+theorem decrypt_approx_error_le {d q : ℕ} (hd : d ≠ 0) {Δ : ℝ} (hΔ : 0 < Δ)
     (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (v : Negacyclic ℤ d)
     (target : Fin (d / 2) → ℂ) {B : ℝ}
     (hph : ct.phase s = castPoly (q := q) v)
@@ -672,7 +621,14 @@ theorem mulRescale_phase_and_error_le {d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
     rw [mulRelin, hrel_ph, phase_tensorMul, hph₁, hph₂, ← map_mul, ← map_add]
     rfl
   obtain ⟨v', e_rs, hrs_ph, hrs_eq, _, hrs_emb⟩ :=
-    rescale_phase_error_le (q' := q') hd s hs _ v_mul hmul_ph
+    rescale_phase_error_le (q' := q') hd s _ v_mul hmul_ph
+  have hrs_emb_Bs (j : Fin (d / 2)) :
+      ‖canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j‖ ≤
+        ((d : ℝ) / 2) * (1 + (d : ℝ) * (B_s : ℝ)) := by
+    have hsum : ∑ l : Fin d, |(s.coeffs l : ℝ)| ≤ (d : ℝ) * (B_s : ℝ) :=
+      (Finset.sum_le_sum fun l _ => (by exact_mod_cast hs l : |(s.coeffs l : ℝ)| ≤ B_s)).trans_eq
+        (by simp)
+    exact (hrs_emb j).trans (by nlinarith)
   refine ⟨v', hrs_ph, fun j => ?_⟩
   let r : ℝ := (q' : ℝ) / (q : ℝ)
   have hr_nn : 0 ≤ r := by positivity
@@ -699,7 +655,7 @@ theorem mulRescale_phase_and_error_le {d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
         (r : ℂ) * (embedInt hd v_mul j - (Δ₁ : ℂ) ^ 2 * (z₁ j * z₂ j)) +
           canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j by
       rw [hv'_emb, hstepC]; ring]
-  refine (norm_add_le _ _).trans (add_le_add ?_ (hrs_emb j))
+  refine (norm_add_le _ _).trans (add_le_add ?_ (hrs_emb_Bs j))
   rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg hr_nn]
   exact mul_le_mul_of_nonneg_left hmul_err hr_nn
 
@@ -808,10 +764,8 @@ theorem approx_eval_error_le {m ℓ : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
     rw [show embedInt (pow_ne_zero m two_ne_zero) v j' = (P.Δ ℓ : ℂ) * c.evalPlain hm inputs j' +
       (embedInt (pow_ne_zero m two_ne_zero) v j' - (P.Δ ℓ : ℂ) * c.evalPlain hm inputs j') by ring]
     exact (norm_add_le _ _).trans (add_le_add hpl (herr j'))
-  have hB_nn : 0 ≤ P.Δ ℓ * c.plainBound inMag + c.errorBound P inMag :=
-    (norm_nonneg _).trans (hv_emb ⟨0, halfDim_pos hm⟩)
   exact decrypt_approx_error_le (pow_ne_zero m two_ne_zero) (P.Δ_pos ℓ) (castPoly s) _ v
     (c.evalPlain hm inputs) hph
-    (fun i => (abs_coeffs_int_le_of_embedInt hm v hB_nn hv_emb i).trans_lt hnowrap) herr j
+    (fun i => (abs_coeffs_int_le_of_embedInt hm v hv_emb i).trans_lt hnowrap) herr j
 
 end Cslib.Crypto.RLWE.CKKS
