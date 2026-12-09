@@ -10,6 +10,7 @@ module
 import CslibFrontier.Crypto.Protocols.Plookup.KZG
 import CslibFrontierTests.Crypto.KZG
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Concrete Witnesses for KZG-Compiled Plookup and `q`-SDH Transcript Binding
@@ -18,15 +19,17 @@ External-module non-vacuity tests for `CslibFrontier.Crypto.Protocols.Plookup.KZ
 `CslibFrontierTests.Crypto.KZG.testPairing` at prime `p = 7` (`d = 1`, `ω = 2` primitive 3rd root
 of unity, SRS degree `4`, trapdoor `τ = 3`):
 
-1. **Completeness, forged-opening extraction, strict-PPT reduction, and zero-loss bound**: jointly
-   exercises `plookupKZG_complete`, `plookupKZG_extractTrapdoor_of_forgedEval` (concrete forged
-   opening on `p = 0` at `z = 0`), `isPPT_plookupTranscriptToQSDH`, and
-   `succProbability_plookupKZGTranscriptBindGame_le_qsdhGame`.
+1. **Completeness and strict-PPT reduction**: jointly exercises `plookupKZG_complete` and
+   `isPPT_plookupTranscriptToQSDH`.
 2. **Nontrivial winning transcript-binding break**: two verifying ten-slot transcripts against zero
-   commitments that disagree on slot `f(0)` (`0 ≠ 1`), confirming
-   `plookupTranscriptExtractQSDH_sound` extracts `(0, 3⁻¹ • g₀)`.
-3. **Soundness dichotomy on invalid `Z = 0`**: instantiates `plookupKZG_soundness_dichotomy`
-   alongside the invalid `Z(1) = 0 ≠ 1` witness.
+   commitments that disagree on slot `f(0)` (`0 ≠ 1`), on which
+   `plookupTranscriptExtractQSDH_sound` yields a valid `q`-SDH witness.
+3. **Forged verifying proof and explicit extraction**: a `plookupKZGVerify`-accepting proof against
+   honest commitments to the all-zero tuple with forged claim `Z(0) = 1`, on which
+   `plookupKZGExtract` returns the shifted trapdoor `(0, 3⁻¹ • g₀)`.
+4. **Input-reading admitted adversary**: `genTranscriptAdv P` reads `inp.desc` over an arbitrary
+   `P : PairingGroupFamily` and satisfies `PlookupKZGTranscriptBindAdversary.IsPPT` (#11067), and
+   `isPPT_plookupTranscriptToQSDH` applies to it.
 -/
 
 set_option linter.privateModule false
@@ -59,15 +62,12 @@ private theorem kzgVerifySingle_zero_forge_p7 :
     testPairing.pair p7 (-(3 : ZMod 7)⁻¹) ((3 : ZMod 7) • testPairing.G₁.generator p7)
   rw [h1, h2, h3]
 
-/-- Joint concrete witness over `testPairing` at `p = 7`, `τ = 3`: exercises `plookupKZG_complete`,
-`plookupKZG_extractTrapdoor_of_forgedEval`, `isPPT_plookupTranscriptToQSDH`, and
-`succProbability_plookupKZGTranscriptBindGame_le_qsdhGame`. -/
+/-- Joint concrete witness over `testPairing` at `p = 7`, `τ = 3`: exercises `plookupKZG_complete`
+and `isPPT_plookupTranscriptToQSDH`. -/
 example :
     let srs := KZGSRS.setup testPairing p7 4 (3 : ZMod 7)
     let t : Fin 3 → ZMod 7 := ![1, 3, 5]
     let f : Fin 2 → ZMod 7 := ![3, 1]
-    let setup : ℕ → PMF testPairing.G₀.Desc := fun _ => PMF.pure p7
-    let deg : ℕ → ℕ := fun _ => 4
     let s0 : PlookupSlotWord := ⟨0, []⟩
     let o0 : PlookupOpenWords := ⟨s0, s0, s0, s0, s0, s0, s0, s0, s0, s0⟩
     let c0 : PlookupCommitments (List Bool) := ⟨[], [], [], [], [], []⟩
@@ -87,17 +87,8 @@ example :
           (plookupKZGCommit srs fPoly tPoly h₁Poly h₂Poly zPoly qPoly)
           (plookupKZGEvals (2 : ZMod 7) ζ fPoly tPoly h₁Poly h₂Poly zPoly qPoly)
           (plookupKZGOpen srs 2 ζ fPoly tPoly h₁Poly h₂Poly zPoly qPoly) = true) ∧
-      (let w := kzgExtractTrapdoor (P := testPairing) (desc := p7)
-          (1 : ZMod 7) (-(3 : ZMod 7)⁻¹) ((0 : Polynomial (ZMod 7)).eval 0)
-          (kzgOpenSingle srs (0 : Polynomial (ZMod 7)) 0).proof;
-        (3 : ZMod 7) ≠ 0 ∧ w = ((3 : ZMod 7) - 0)⁻¹ • testPairing.G₀.generator p7 ∧
-          testPairing.pair p7 w (srs.g1Tau - (0 : ZMod 7) • testPairing.G₁.generator p7) =
-            testPairing.GT.generator p7) ∧
-      (plookupTranscriptToQSDH testPairing A).IsPPT ∧
-      ∀ n, Game.succProbability (plookupKZGTranscriptBindGame testPairing deg setup A n) ≤
-        Game.succProbability
-          (qsdhGame testPairing deg setup (plookupTranscriptToQSDH testPairing A) n) := by
-  intro srs t f setup deg s0 o0 c0 A
+      (plookupTranscriptToQSDH testPairing A).IsPPT := by
+  intro srs t f s0 o0 c0 A
   have hω : IsPrimitiveRoot (2 : ZMod 7) 3 :=
     IsPrimitiveRoot.mk_of_lt (2 : ZMod 7) (by decide) (by decide) fun l hl1 hl2 => by
       interval_cases l <;> decide
@@ -105,22 +96,16 @@ example :
     fin_cases i
     · exact ⟨1, by decide⟩
     · exact ⟨0, by decide⟩
-  have hforge : kzgVerifySingle srs (kzgCommit srs (0 : Polynomial (ZMod 7)))
-      (0 : ZMod 7) (1 : ZMod 7) (-(3 : ZMod 7)⁻¹) = true := by
-    rw [kzgCommit_zero]
-    exact kzgVerifySingle_zero_forge_p7
   have hA : A.IsPPT :=
     (ComputableInPolyTime.const (⟨c0, 2, 0, o0, o0⟩ : PlookupTranscriptBreak)).isPPTOn
   exact ⟨plookupKZG_complete (P := testPairing) (desc := p7) (tSrs := 4) (3 : ZMod 7) hω
       (by omega) hf,
-    plookupKZG_extractTrapdoor_of_forgedEval (P := testPairing) (desc := p7) (tSrs := 4)
-      (3 : ZMod 7) (by simp) (by simp) hforge,
-    isPPT_plookupTranscriptToQSDH testPairing hA,
-    succProbability_plookupKZGTranscriptBindGame_le_qsdhGame testPairing deg setup A⟩
+    isPPT_plookupTranscriptToQSDH testPairing hA⟩
 
 /-- Nontrivial winning Plookup KZG transcript-binding witness over `testPairing` at `p = 7`,
 `τ = 3`: two verifying ten-slot transcripts for zero commitments disagree on slot `f(0)` (`0 ≠ 1`),
-and `plookupTranscriptExtractQSDH` extracts a verified `q`-SDH witness `(0, encode (3⁻¹ • 1))`. -/
+and `plookupTranscriptExtractQSDH` extracts a valid `q`-SDH witness `(c, encode ((3 + c)⁻¹ • g₀))`
+with `3 + c ≠ 0`. -/
 example :
     ∃ out : PlookupTranscriptBreak,
       IsEncodedPlookupKZGTranscriptBreak testPairing p7 4 (3 : ZMod 7) out ∧
@@ -146,21 +131,48 @@ example :
       Or.inl (by decide)⟩
   exact ⟨out, hbreak, plookupTranscriptExtractQSDH_sound testPairing p7 4 (3 : ZMod 7) hbreak⟩
 
-/-- Concrete soundness dichotomy witness over `testPairing` at `p = 7`, `τ = 3`, exercising
-`plookupKZG_soundness_dichotomy` on the invalid all-zero polynomial tuple (`Z(1) = 0 ≠ 1`). -/
+/-- Concrete forged verifying proof over `testPairing` at `p = 7`, `τ = 3`: against honest
+commitments to the all-zero tuple at `β = γ = v = ζ = 0`, the claimed value `Z(0) = 1` is forged
+with proof `-(3⁻¹) • g₀`, `plookupKZGVerify` accepts, and `plookupKZGExtract` returns the shifted
+trapdoor `(0, 3⁻¹ • g₀)`. -/
 example :
     let srs := KZGSRS.setup testPairing p7 4 (3 : ZMod 7)
-    ∀ evals opens,
-      plookupKZGVerify srs 1 2 0 0 0 4
-        (plookupKZGCommit srs (0 : Polynomial (ZMod 7)) 0 0 0 0 0) evals opens = true →
-      (plookupAggPoly 1 (2 : ZMod 7) 0 0 0 0 0 0 0 0).eval 4 =
-          (0 : Polynomial (ZMod 7)).eval 4 * ((4 : ZMod 7) ^ 3 - 1) ∨
-        ∃ (z : ZMod 7) (w : ZMod 7),
-          (3 : ZMod 7) ≠ z ∧ w = ((3 : ZMod 7) - z)⁻¹ • testPairing.G₀.generator p7 ∧
-            testPairing.pair p7 w (srs.g1Tau - z • testPairing.G₁.generator p7) =
-              testPairing.GT.generator p7 :=
-  fun _ _ hv =>
-    plookupKZG_soundness_dichotomy (P := testPairing) (desc := p7) (tSrs := 4) (3 : ZMod 7)
-      1 2 0 0 0 4 (by simp [natDegree_zero]) (by simp [natDegree_zero])
-      (by simp [natDegree_zero]) (by simp [natDegree_zero])
-      (by simp [natDegree_zero]) (by simp [natDegree_zero]) hv
+    let z0 : Polynomial (ZMod 7) := 0
+    let evals : PlookupEvaluations (ZMod 7) := ⟨0, 0, 0, 0, 0, 0, 0, 1, 0, 0⟩
+    let opens : PlookupOpenings (ZMod 7) := ⟨0, 0, 0, 0, 0, 0, 0, -(3 : ZMod 7)⁻¹, 0, 0⟩
+    plookupKZGVerify srs 1 2 0 0 0 0 (plookupKZGCommit srs z0 z0 z0 z0 z0 z0) evals opens = true ∧
+      plookupKZGExtract srs 2 0 z0 z0 z0 z0 z0 z0 evals opens =
+        some (0, (3 : ZMod 7)⁻¹ • testPairing.G₀.generator p7) := by
+  intro srs z0 evals opens
+  have h0 : ∀ z : ZMod 7, kzgVerifySingle srs (0 : ZMod 7) z 0 0 = true := fun z => by
+    simp [kzgVerifySingle]
+  constructor
+  · simp only [plookupKZGVerify, plookupKZGCommit, z0, kzgCommit_zero, evals, opens, h0,
+      Bool.true_and, Bool.and_eq_true, decide_eq_true_eq, and_true]
+    refine ⟨kzgVerifySingle_zero_forge_p7, ?_⟩
+    simp [plookupCheckEq, plookupCheckLHS]
+  · simp [plookupKZGExtract, plookupForgedSlotExtract, z0, evals, opens, kzgOpenSingle,
+      kzgQuotient, kzgCommit_zero, kzgExtractTrapdoor]
+
+/-- Input-reading Plookup transcript-binding adversary over any `P`: every commitment and opening
+proof is the encoded generator of the received description `inp.desc`. -/
+private def genTranscriptAdv (P : PairingGroupFamily) : PlookupKZGTranscriptBindAdversary P :=
+  fun _ inp =>
+    let g := P.G₀.encode inp.desc (P.G₀.generator inp.desc)
+    let s : PlookupSlotWord := ⟨0, g⟩
+    let o : PlookupOpenWords := ⟨s, s, s, s, s, s, s, s, s, s⟩
+    pure ⟨⟨g, g, g, g, g, g⟩, 0, 0, o, o⟩
+
+/-- `genTranscriptAdv P` is an input-reading uniform strict-PPT witness for
+`PlookupKZGTranscriptBindAdversary.IsPPT` (#11067). -/
+private theorem genTranscriptAdv_isPPT (P : PairingGroupFamily) : (genTranscriptAdv P).IsPPT := by
+  have hd := encQSDHInput_desc_polyTime P (ComputableInPolyTime.snd encUnary (encQSDHInput P))
+  have hg := P.G₀.computableInPolyTime_encode_generator hd
+  unfold PlookupKZGTranscriptBindAdversary.IsPPT genTranscriptAdv
+  refine ComputableInPolyTime.isPPTOn ?_
+  realize_ppt
+
+/-- `isPPT_plookupTranscriptToQSDH` applies to the input-reading adversary `genTranscriptAdv P`
+over an arbitrary `P : PairingGroupFamily`. -/
+example (P : PairingGroupFamily) : (plookupTranscriptToQSDH P (genTranscriptAdv P)).IsPPT :=
+  isPPT_plookupTranscriptToQSDH P (genTranscriptAdv_isPPT P)

@@ -19,6 +19,7 @@ import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
 
@@ -37,11 +38,12 @@ the `q`-Strong Diffie–Hellman assumption `Cslib.Crypto.BonehBoyenSig.QSDHHard`
    `(f, t, h₁, h₂, Z, Q)` under `KZGSRS`, opens all ten evaluations at `ζ` and `ω * ζ`, verifies all
    ten pairing equations together with `plookupCheckEq`, and proves zero-error completeness whenever
    `∀ i, f i ∈ Set.range t`, `IsPrimitiveRoot ω (d + 2)`, and `2 * d + 2 ≤ tSrs`.
-2. **Algebraic trapdoor extraction and soundness dichotomy
-   (`plookupKZG_extractTrapdoor_of_forgedEval`, `plookupKZG_soundness_dichotomy`)**: any verifying
-   KZG-compiled Plookup proof against honest commitments to degree-`≤ tSrs` polynomials either
-   satisfies the exact subgroup quotient identity at `ζ` or yields an explicit shifted trapdoor
-   witness `w = (τ - z)⁻¹ • g₀` (`τ ≠ z`, `e(w, [τ]₁ - z • g₁) = g_T`).
+2. **Evaluation check or trapdoor extraction (`plookupKZGExtract`,
+   `plookupKZGVerify_evalCheck_or_extractTrapdoor`)**: for any verifying KZG-compiled Plookup proof
+   against honest commitments to degree-`≤ tSrs` polynomials, either the committed polynomials
+   satisfy the subgroup quotient identity at `ζ`, or the explicit `τ`-free extractor
+   `plookupKZGExtract` (which reads only the SRS, the committed polynomials, and the proof) returns
+   `some (z, w)` with `τ ≠ z`, `w = (τ - z)⁻¹ • g₀`, and `e(w, [τ]₁ - z • g₁) = g_T`.
 3. **Word-level strict-PPT reduction to `QSDHHard` (`plookupKZGTranscriptBindGame`,
    `plookupTranscriptToQSDH`, `isPPT_plookupTranscriptToQSDH`,
    `succProbability_plookupKZGTranscriptBindGame_le_qsdhGame`,
@@ -52,19 +54,20 @@ the `q`-Strong Diffie–Hellman assumption `Cslib.Crypto.BonehBoyenSig.QSDHHard`
 
 ## Scope
 
-This module formalizes the KZG-compiled algebraic verifier/completeness/soundness dichotomy and
-word-level transcript evaluation binding under `BonehBoyenSig.QSDHHard`; no primary-source theorem
-or section locators or `register_result` entry are claimed. These are original steps toward
+This module formalizes the KZG-compiled algebraic verifier, its completeness, an
+evaluation-check-or-extraction step, and word-level transcript evaluation binding under
+`BonehBoyenSig.QSDHHard`; no primary-source theorem or section locators or `register_result` entry
+are claimed. These are original steps toward
 soundness of the KZG-compiled Plookup argument, not that soundness theorem itself: neither the
-dichotomy nor the binding reduction extracts a lookup witness from an arbitrary prover. Key
+extraction step nor the binding reduction extracts a lookup witness from an arbitrary prover. Key
 boundaries:
 
 * Completeness (`plookupKZG_complete`) inherits the fixed-shape subgroup padding (`n = d + 1`,
   subgroup size `d + 2`) and nonzero grand-product denominator assumption from
   `plookupIOP_complete`.
-* The algebraic dichotomy (`plookupKZG_soundness_dichotomy`) assumes the prover's six commitments
-  arise from known degree-`≤ tSrs` polynomials (knowledge soundness / algebraic group model
-  extraction is out of scope).
+* The extraction step (`plookupKZGVerify_evalCheck_or_extractTrapdoor`) assumes the prover's six
+  commitments arise from known degree-`≤ tSrs` polynomials (knowledge soundness / algebraic group
+  model extraction is out of scope).
 * The computational reduction (`negligible_plookupKZGTranscriptBindGame_of_qsdhHard`) proves
   evaluation binding for the ten-slot KZG opening transcript on `QSDHInput P` (powers `[τ^i]₀` and
   `[τ]₁`); interactive Fiat–Shamir compilation and zero-knowledge blinding are out of scope.
@@ -82,6 +85,10 @@ boundaries:
   `Cslib.Crypto.Protocols.Plookup.plookupKZGOpen`,
   `Cslib.Crypto.Protocols.Plookup.plookupKZGVerify`: Plookup algebraic check equation, honest KZG
   prover, and KZG-compiled verifier.
+* `Cslib.Crypto.Protocols.Plookup.plookupForgedSlotExtract`,
+  `Cslib.Crypto.Protocols.Plookup.plookupKZGExtract`: `τ`-free shifted-trapdoor extractor that
+  compares each opened value with the honest evaluation and pairs a forged opening with the honest
+  one.
 * `Cslib.Crypto.Protocols.Plookup.PlookupSlotWord`,
   `Cslib.Crypto.Protocols.Plookup.PlookupOpenWords`,
   `Cslib.Crypto.Protocols.Plookup.PlookupTranscriptBreak`,
@@ -95,9 +102,9 @@ boundaries:
 * `Cslib.Crypto.Protocols.Plookup.plookupKZG_complete_of_subgroupCheck`,
   `Cslib.Crypto.Protocols.Plookup.plookupKZG_complete`: zero-error completeness of the KZG-compiled
   Plookup verifier.
-* `Cslib.Crypto.Protocols.Plookup.plookupKZG_extractTrapdoor_of_forgedEval`,
-  `Cslib.Crypto.Protocols.Plookup.plookupKZG_soundness_dichotomy`: algebraic shifted-trapdoor
-  extraction and KZG-compiled Plookup soundness dichotomy.
+* `Cslib.Crypto.Protocols.Plookup.plookupKZGVerify_evalCheck_or_extractTrapdoor`: a verifying
+  proof against honest commitments either passes the quotient identity at `ζ` or makes
+  `plookupKZGExtract` return a valid shifted trapdoor witness.
 * `Cslib.Crypto.Protocols.Plookup.isPPT_plookupTranscriptToQSDH`,
   `Cslib.Crypto.Protocols.Plookup.succProbability_plookupKZGTranscriptBindGame_le_qsdhGame`,
   `Cslib.Crypto.Protocols.Plookup.negligible_plookupKZGTranscriptBindGame_of_qsdhHard`: uniform
@@ -207,7 +214,7 @@ noncomputable abbrev plookupCheckEq {F : Type*} [Field F] (d : ℕ) (ω β γ v 
   plookupCheckLHS d ω β γ v ζ e = e.evalQ * (ζ ^ (d + 2) - 1)
 
 /-- Honest evaluation tuple of six Plookup polynomials at `ζ` and `ω * ζ`. -/
-@[expose] def plookupKZGEvals {F : Type*} [Field F] (ω ζ : F)
+@[expose] def plookupKZGEvals {F : Type*} [Semiring F] (ω ζ : F)
     (fPoly tPoly h₁Poly h₂Poly zPoly qPoly : Polynomial F) : PlookupEvaluations F where
   evalF := fPoly.eval ζ
   evalT := tPoly.eval ζ
@@ -357,7 +364,7 @@ theorem plookupKZG_complete (τ : ZMod (P.G₀.order desc)) {d : ℕ}
 `(z, y', π')` with `y' ≠ p.eval z` against an honest commitment `kzgCommit srs p` (`p.natDegree ≤
 tSrs`), then `kzgExtractTrapdoor` yields `(τ - z)⁻¹ • g₀` with `τ ≠ z` and pairing witness
 `e(w, [τ]₁ - z • g₁) = g_T`. -/
-theorem plookupKZG_extractTrapdoor_of_forgedEval (τ : ZMod (P.G₀.order desc))
+private theorem plookupKZG_extractTrapdoor_of_forgedEval (τ : ZMod (P.G₀.order desc))
     {p : Polynomial (ZMod (P.G₀.order desc))} (hp : p.natDegree ≤ tSrs)
     {z y' : ZMod (P.G₀.order desc)} {π' : P.G₀.Carrier desc} (hne : y' ≠ p.eval z)
     (hver : kzgVerifySingle (KZGSRS.setup P desc tSrs τ)
@@ -370,13 +377,45 @@ theorem plookupKZG_extractTrapdoor_of_forgedEval (τ : ZMod (P.G₀.order desc))
     (p.eval z) (kzgOpenSingle (KZGSRS.setup P desc tSrs τ) p z).proof hne hver
     (kzgVerifySingle_openSingle τ hp z)
 
-/-- **KZG-Compiled Plookup Soundness Dichotomy**: whenever `plookupKZGVerify` accepts a proof
-`(evals, opens)` against honest commitments to degree-`≤ tSrs` polynomials
-`(fPoly, tPoly, h₁Poly, h₂Poly, zPoly, qPoly)`, either the committed polynomials satisfy the
-aggregated subgroup quotient identity at `ζ`, or at least one of the ten opened evaluations is
-forged and yields an explicit shifted trapdoor witness `(z, w)` (`τ ≠ z`, `w = (τ - z)⁻¹ • g₀`,
-`e(w, [τ]₁ - z • g₁) = g_T`). -/
-theorem plookupKZG_soundness_dichotomy (τ : ZMod (P.G₀.order desc))
+/-- Shifted-trapdoor candidate from one opened slot `(z, y, π)` of the committed polynomial `p`:
+`none` when `y` is the honest value `p.eval z`, and otherwise `z` together with
+`kzgExtractTrapdoor` applied to `(y, π)` and the honest opening `kzgOpenSingle srs p z`. Reads only
+the SRS, `p`, and the opening; never the trapdoor `τ`. -/
+@[expose] noncomputable def plookupForgedSlotExtract (srs : KZGSRS P desc tSrs)
+    (p : Polynomial (ZMod (P.G₀.order desc))) (z y : ZMod (P.G₀.order desc))
+    (π : P.G₀.Carrier desc) : Option (ZMod (P.G₀.order desc) × P.G₀.Carrier desc) :=
+  if y = p.eval z then none
+  else some (z, kzgExtractTrapdoor y π (p.eval z) (kzgOpenSingle srs p z).proof)
+
+/-- `τ`-free shifted-trapdoor extractor for a KZG-compiled Plookup proof `(evals, opens)` against
+the committed polynomials `(f, t, h₁, h₂, Z, Q)`: returns `plookupForgedSlotExtract` of the first
+forged slot in the order `f(ζ), t(ζ), t(ωζ), h₁(ζ), h₁(ωζ), h₂(ζ), h₂(ωζ), Z(ζ), Z(ωζ), Q(ζ)`, or
+`none` when every opened value is honest. -/
+@[expose] noncomputable def plookupKZGExtract (srs : KZGSRS P desc tSrs)
+    (ω ζ : ZMod (P.G₀.order desc))
+    (fPoly tPoly h₁Poly h₂Poly zPoly qPoly : Polynomial (ZMod (P.G₀.order desc)))
+    (evals : PlookupEvaluations (ZMod (P.G₀.order desc)))
+    (opens : PlookupOpenings (P.G₀.Carrier desc)) :
+    Option (ZMod (P.G₀.order desc) × P.G₀.Carrier desc) :=
+  (plookupForgedSlotExtract srs fPoly ζ evals.evalF opens.proofF).or <|
+  (plookupForgedSlotExtract srs tPoly ζ evals.evalT opens.proofT).or <|
+  (plookupForgedSlotExtract srs tPoly (ω * ζ) evals.evalTShift opens.proofTShift).or <|
+  (plookupForgedSlotExtract srs h₁Poly ζ evals.evalH₁ opens.proofH₁).or <|
+  (plookupForgedSlotExtract srs h₁Poly (ω * ζ) evals.evalH₁Shift opens.proofH₁Shift).or <|
+  (plookupForgedSlotExtract srs h₂Poly ζ evals.evalH₂ opens.proofH₂).or <|
+  (plookupForgedSlotExtract srs h₂Poly (ω * ζ) evals.evalH₂Shift opens.proofH₂Shift).or <|
+  (plookupForgedSlotExtract srs zPoly ζ evals.evalZ opens.proofZ).or <|
+  (plookupForgedSlotExtract srs zPoly (ω * ζ) evals.evalZShift opens.proofZShift).or <|
+  plookupForgedSlotExtract srs qPoly ζ evals.evalQ opens.proofQ
+
+/-- **Evaluation check or trapdoor extraction for KZG-compiled Plookup**: whenever
+`plookupKZGVerify` accepts a proof `(evals, opens)` against honest commitments to degree-`≤ tSrs`
+polynomials `(fPoly, tPoly, h₁Poly, h₂Poly, zPoly, qPoly)`, either the committed polynomials
+satisfy the aggregated subgroup quotient identity at `ζ`, or the `τ`-free extractor
+`plookupKZGExtract` returns `some (z, w)` with `τ ≠ z`, `w = (τ - z)⁻¹ • g₀`, and
+`e(w, [τ]₁ - z • g₁) = g_T`. This is a step toward soundness, not a soundness theorem: it assumes
+the commitments come from known polynomials. -/
+theorem plookupKZGVerify_evalCheck_or_extractTrapdoor (τ : ZMod (P.G₀.order desc))
     (d : ℕ) (ω β γ v ζ : ZMod (P.G₀.order desc))
     {fPoly tPoly h₁Poly h₂Poly zPoly qPoly : Polynomial (ZMod (P.G₀.order desc))}
     (hf : fPoly.natDegree ≤ tSrs) (ht : tPoly.natDegree ≤ tSrs)
@@ -390,7 +429,9 @@ theorem plookupKZG_soundness_dichotomy (τ : ZMod (P.G₀.order desc))
     (plookupAggPoly d ω β γ v fPoly tPoly h₁Poly h₂Poly zPoly).eval ζ =
         qPoly.eval ζ * (ζ ^ (d + 2) - 1) ∨
       ∃ (z : ZMod (P.G₀.order desc)) (w : P.G₀.Carrier desc),
-        τ ≠ z ∧ w = (τ - z)⁻¹ • P.G₀.generator desc ∧
+        plookupKZGExtract (KZGSRS.setup P desc tSrs τ) ω ζ fPoly tPoly h₁Poly h₂Poly zPoly qPoly
+            evals opens = some (z, w) ∧
+          τ ≠ z ∧ w = (τ - z)⁻¹ • P.G₀.generator desc ∧
           P.pair desc w ((KZGSRS.setup P desc tSrs τ).g1Tau - z • P.G₁.generator desc) =
             P.GT.generator desc := by
   unfold plookupKZGVerify plookupKZGCommit at hver
@@ -398,34 +439,52 @@ theorem plookupKZG_soundness_dichotomy (τ : ZMod (P.G₀.order desc))
   rcases hver with
     ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hvF, hvT⟩, hvTs⟩, hvH₁⟩, hvH₁s⟩, hvH₂⟩, hvH₂s⟩, hvZ⟩, hvZs⟩, hvQ⟩, hchk⟩
   by_cases h1 : evals.evalF = fPoly.eval ζ
-  · by_cases h2 : evals.evalT = tPoly.eval ζ
-    · by_cases h3 : evals.evalTShift = tPoly.eval (ω * ζ)
-      · by_cases h4 : evals.evalH₁ = h₁Poly.eval ζ
-        · by_cases h5 : evals.evalH₁Shift = h₁Poly.eval (ω * ζ)
-          · by_cases h6 : evals.evalH₂ = h₂Poly.eval ζ
-            · by_cases h7 : evals.evalH₂Shift = h₂Poly.eval (ω * ζ)
-              · by_cases h8 : evals.evalZ = zPoly.eval ζ
-                · by_cases h9 : evals.evalZShift = zPoly.eval (ω * ζ)
-                  · by_cases h10 : evals.evalQ = qPoly.eval ζ
-                    · left
-                      have heq : evals =
-                          plookupKZGEvals ω ζ fPoly tPoly h₁Poly h₂Poly zPoly qPoly := by
-                        cases evals
-                        simp only [plookupKZGEvals, PlookupEvaluations.mk.injEq]
-                        exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
-                      rw [heq] at hchk
-                      exact (plookupCheckEq_honest d ω β γ v ζ fPoly tPoly h₁Poly h₂Poly zPoly
-                        qPoly).mp hchk
-                    · exact Or.inr ⟨ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ hq h10 hvQ⟩
-                  · exact Or.inr ⟨ω * ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ hz h9 hvZs⟩
-                · exact Or.inr ⟨ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ hz h8 hvZ⟩
-              · exact Or.inr ⟨ω * ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ hh₂ h7 hvH₂s⟩
-            · exact Or.inr ⟨ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ hh₂ h6 hvH₂⟩
-          · exact Or.inr ⟨ω * ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ hh₁ h5 hvH₁s⟩
-        · exact Or.inr ⟨ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ hh₁ h4 hvH₁⟩
-      · exact Or.inr ⟨ω * ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ ht h3 hvTs⟩
-    · exact Or.inr ⟨ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ ht h2 hvT⟩
-  · exact Or.inr ⟨ζ, _, plookupKZG_extractTrapdoor_of_forgedEval τ hf h1 hvF⟩
+  swap
+  · refine Or.inr ⟨ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ hf h1 hvF⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1]
+  by_cases h2 : evals.evalT = tPoly.eval ζ
+  swap
+  · refine Or.inr ⟨ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ ht h2 hvT⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2]
+  by_cases h3 : evals.evalTShift = tPoly.eval (ω * ζ)
+  swap
+  · refine Or.inr ⟨ω * ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ ht h3 hvTs⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2, h3]
+  by_cases h4 : evals.evalH₁ = h₁Poly.eval ζ
+  swap
+  · refine Or.inr ⟨ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ hh₁ h4 hvH₁⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2, h3, h4]
+  by_cases h5 : evals.evalH₁Shift = h₁Poly.eval (ω * ζ)
+  swap
+  · refine Or.inr ⟨ω * ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ hh₁ h5 hvH₁s⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2, h3, h4, h5]
+  by_cases h6 : evals.evalH₂ = h₂Poly.eval ζ
+  swap
+  · refine Or.inr ⟨ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ hh₂ h6 hvH₂⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2, h3, h4, h5, h6]
+  by_cases h7 : evals.evalH₂Shift = h₂Poly.eval (ω * ζ)
+  swap
+  · refine Or.inr ⟨ω * ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ hh₂ h7 hvH₂s⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2, h3, h4, h5, h6, h7]
+  by_cases h8 : evals.evalZ = zPoly.eval ζ
+  swap
+  · refine Or.inr ⟨ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ hz h8 hvZ⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2, h3, h4, h5, h6, h7, h8]
+  by_cases h9 : evals.evalZShift = zPoly.eval (ω * ζ)
+  swap
+  · refine Or.inr ⟨ω * ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ hz h9 hvZs⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2, h3, h4, h5, h6, h7, h8, h9]
+  by_cases h10 : evals.evalQ = qPoly.eval ζ
+  swap
+  · refine Or.inr ⟨ζ, _, ?_, plookupKZG_extractTrapdoor_of_forgedEval τ hq h10 hvQ⟩
+    simp [plookupKZGExtract, plookupForgedSlotExtract, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10]
+  left
+  have heq : evals = plookupKZGEvals ω ζ fPoly tPoly h₁Poly h₂Poly zPoly qPoly := by
+    cases evals
+    simp only [plookupKZGEvals, PlookupEvaluations.mk.injEq]
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+  rw [heq] at hchk
+  exact (plookupCheckEq_honest d ω β γ v ζ fPoly tPoly h₁Poly h₂Poly zPoly qPoly).mp hchk
 
 end AlgebraicKZG
 
@@ -743,17 +802,14 @@ theorem plookupTranscriptExtractQSDH_sound (P : PairingGroupFamily) (d : P.G₀.
   rw [hext] at hraw
   obtain ⟨C, π₁, π₂, _, rfl, rfl, hne, hv₁, hv₂⟩ := hraw
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
-  have hqpos : 0 < P.G₀.order d := (P.G₀.prime_order d).pos
+  have : NeZero (P.G₀.order d) := ⟨(P.G₀.prime_order d).ne_zero⟩
   obtain ⟨hτz, hw, _⟩ := extractTrapdoor_of_equivocation τ C
     (z : ZMod (P.G₀.order d)) (y₁ : ZMod (P.G₀.order d)) π₁
     (y₂ : ZMod (P.G₀.order d)) π₂ hne hv₁ hv₂
   have hc_cast :
       (((P.G₀.order d - z % P.G₀.order d) % P.G₀.order d : ℕ) : ZMod (P.G₀.order d)) =
         -(z : ZMod (P.G₀.order d)) := by
-    rw [ZMod.natCast_mod, Nat.cast_sub (le_of_lt (Nat.mod_lt z hqpos)),
-      ZMod.natCast_self, zero_sub, ZMod.natCast_mod]
-  have hneg1 : (((P.G₀.order d - 1 : ℕ) : ZMod (P.G₀.order d))) = (-1 : ZMod (P.G₀.order d)) := by
-    rw [Nat.cast_sub (Nat.succ_le_of_lt hqpos), ZMod.natCast_self, Nat.cast_one, zero_sub]
+    rw [ZMod.natCast_mod, ZMod.natCast_sub_mod_eq_neg]
   have hinv_cast :
       (PrimeOrderGroupFamily.extractNat (P.G₀.order d) y₂ 1 y₁ 0 : ZMod (P.G₀.order d)) =
         ((y₂ : ZMod (P.G₀.order d)) - (y₁ : ZMod (P.G₀.order d)))⁻¹ := by
@@ -761,7 +817,7 @@ theorem plookupTranscriptExtractQSDH_sound (P : PairingGroupFamily) (d : P.G₀.
     simp
   simp only [plookupTranscriptExtractQSDH, hext, hc_cast, ← sub_eq_add_neg]
   refine ⟨sub_ne_zero.mpr hτz, ?_⟩
-  rw [P.G₀.smul_encode, hneg1, neg_one_smul, P.G₀.add_encode, ← sub_eq_add_neg,
+  rw [P.G₀.smul_encode, ZMod.natCast_self_sub_one, neg_one_smul, P.G₀.add_encode, ← sub_eq_add_neg,
     P.G₀.smul_encode, hinv_cast]
   exact congrArg (P.G₀.encode d) hw
 
