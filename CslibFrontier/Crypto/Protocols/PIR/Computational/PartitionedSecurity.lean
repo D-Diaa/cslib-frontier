@@ -11,27 +11,29 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.LWE
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Partitioned
 
 import CslibFrontier.Crypto.Game.CloseTo
+import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
-# Two-Hop Adaptive cPIR Composition, LWE Instantiation & Cuckoo Contrast
+# Two-Hop Adaptive cPIR Composition and LWE Partitioned Instantiation
 
-Stateless two-round adaptive sequential composition (`twoHopRun`, `twoHopServerView`),
-specialization to two-hop `PartitionedCPIR`, concrete instantiation with `lweBlockMatrixCPIR`
-(SimplePIR, [HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023]) under `DecisionLWE`
-([Regev2009]), and deterministic zero-failure 1-scan contrast against `k`-hash Cuckoo replication
-batch PIR (relates to #12909).
+Stateless two-round adaptive sequential composition of single-server cPIR schemes (`twoHopRun`,
+`twoHopServerView`): the client retrieves `D₁ i₁` with `P₁`, then uses the answer to choose the
+second index `nextIdx (D₁ i₁)` and retrieves from `D₂` with `P₂`. The composition is specialized to
+two `PartitionedCPIR` hops and instantiated with `lweBlockMatrixCPIR` (SimplePIR,
+[HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023]) under `DecisionLWE` ([Regev2009])
+(relates to #12909).
 
-Built directly on `CslibFrontier.Crypto.Protocols.PIR.Computational.Partitioned` and
-`CslibFrontier.Crypto.Protocols.PIR.Computational.LWE`.
+All results here are **original** compositions and instantiations built on
+`CslibFrontier.Crypto.Protocols.PIR.Computational.Partitioned` and
+`CslibFrontier.Crypto.Protocols.PIR.Computational.LWE`; none is a numbered theorem of the cited
+papers.
 
 ## Main definitions
 
@@ -39,65 +41,51 @@ Built directly on `CslibFrontier.Crypto.Protocols.PIR.Computational.Partitioned`
   `Cslib.Crypto.Protocols.PIR.Computational.twoHopServerView`: stateless two-hop adaptive execution
   and server query view (zero persistent server state, fresh independent client randomness per hop).
 * `Cslib.Crypto.Protocols.PIR.Computational.twoHopHop1Dist`,
-  `Cslib.Crypto.Protocols.PIR.Computational.twoHopHop2Dist`: single-hop hybrid distinguishers.
+  `Cslib.Crypto.Protocols.PIR.Computational.twoHopHop2Dist`: the two single-hop hybrid reductions.
 * `Cslib.Crypto.Protocols.PIR.Computational.lwePartitionedCPIR`: concrete `P`-color instantiation
   with `lweBlockMatrixCPIR` (SimplePIR).
-* `Cslib.Crypto.Protocols.PIR.Computational.colorFiber`,
-  `Cslib.Crypto.Protocols.PIR.Computational.partitionDB`: partition of a flat database `K → β`
-  into `P` color tables along `color : K → Fin P`.
-* `Cslib.Crypto.Protocols.PIR.Computational.batchFailureProb`,
-  `Cslib.Crypto.Protocols.PIR.Computational.cuckooReplicationWork`: exact batch retrieval failure
-  probability and `k`-hash Cuckoo replication scan cost `k * K`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.PIR.Computational.twoHopRun_correct`,
-  `Cslib.Crypto.Protocols.PIR.Computational.twoHopRun_correct_on`,
-  `Cslib.Crypto.Protocols.PIR.Computational.twoHopRun_statCorrect`,
+* `Cslib.Crypto.Protocols.PIR.Computational.twoHopRun_correct_on`,
   `Cslib.Crypto.Protocols.PIR.Computational.twoHopRun_statCorrect_on`: exact and `δ₁ n + δ₂ n`
-  statistical two-hop adaptive correctness.
-* `Cslib.Crypto.Protocols.PIR.Computational.eval_twoHopServerView_eq_prod_of_correct`,
-  `Cslib.Crypto.Protocols.PIR.Computational.eval_twoHopServerView_eq_prod_of_correctOn`,
-  `Cslib.Crypto.Protocols.PIR.Computational.eval_twoHopServerView_closeTo_prod_of_statCorrect`,
+  statistical two-hop adaptive correctness on fixed databases.
+* `Cslib.Crypto.Protocols.PIR.Computational.eval_twoHopServerView_eq_prod_of_correctOn`,
   `Cslib.Crypto.Protocols.PIR.Computational.eval_twoHopServerView_closeTo_prod_of_statCorrectOn`:
   exact product-law factorization (and `δ₁ n` `CloseTo` approximation) of the adaptive two-hop
   server view.
-* `Cslib.Crypto.Protocols.PIR.Computational.palette2_adaptive_advantage_le`,
-  `Cslib.Crypto.Protocols.PIR.Computational.palette2_adaptive_advantage_le_of_correctOn`,
-  `Cslib.Crypto.Protocols.PIR.Computational.palette2_adaptive_advantage_le_of_statCorrect`,
-  `Cslib.Crypto.Protocols.PIR.Computational.palette2_adaptive_advantage_le_of_statCorrectOn`:
-  concrete advantage bounds `Adv₁ + Adv₂` (and `+ δ₁ n + δ₁ n` under statistical correctness).
-* `Cslib.Crypto.Protocols.PIR.Computational.palette2_adaptivePrivate`,
-  `Cslib.Crypto.Protocols.PIR.Computational.palette2_adaptivePrivate_of_correctOn`,
-  `Cslib.Crypto.Protocols.PIR.Computational.palette2_adaptivePrivate_of_statCorrectOn`: asymptotic
-  uniform strict-PPT adaptive privacy.
-* `Cslib.Crypto.Protocols.PIR.Computational.palette2_partitioned_twoHopRun_correct`,
-  `Cslib.Crypto.Protocols.PIR.Computational.palette2_partitioned_adaptive_advantage_le_sum`,
-  `Cslib.Crypto.Protocols.PIR.Computational.palette2_partitioned_adaptive_advantage_le`,
-  `Cslib.Crypto.Protocols.PIR.Computational.palette2_partitioned_adaptivePrivate`: specializations
-  to two-hop `PartitionedCPIR`, including `≤ P₁ * ε₁ + P₂ * ε₂`.
+* `Cslib.Crypto.Protocols.PIR.Computational.twoHop_advantage_le_of_correctOn`,
+  `Cslib.Crypto.Protocols.PIR.Computational.twoHop_advantage_le_of_statCorrectOn`: concrete
+  advantage bounds `Adv₁ + Adv₂` (plus `δ₁ n + δ₁ n` under statistical correctness) in terms of the
+  explicit reductions `twoHopHop1Dist` and `twoHopHop2Dist`.
+* `Cslib.Crypto.Protocols.PIR.Computational.isCompPrivate_twoHop_of_statCorrectOn`,
+  `Cslib.Crypto.Protocols.PIR.Computational.isCompPrivate_twoHop_of_correctOn`: uniform strict-PPT
+  two-hop server-view indistinguishability from `IsCompPrivate` of both hops.
+* `Cslib.Crypto.Protocols.PIR.Computational.twoHopRun_partitionedCPIR_correct`,
+  `Cslib.Crypto.Protocols.PIR.Computational.twoHop_partitionedCPIR_advantage_le_sum`,
+  `Cslib.Crypto.Protocols.PIR.Computational.isCompPrivate_twoHop_partitionedCPIR`: specializations
+  to two-hop `PartitionedCPIR`.
 * `Cslib.Crypto.Protocols.PIR.Computational.isPPTOn_serverQuery_lweBlockMatrixCPIR`,
   `Cslib.Crypto.Protocols.PIR.Computational.isCorrect_lwePartitionedCPIR`,
   `Cslib.Crypto.Protocols.PIR.Computational.isCompPrivate_lwePartitionedCPIR`,
   `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_lwePartitionedCPIR`,
-  `Cslib.Crypto.Protocols.PIR.Computational.lwePalette2_correct_private`: concrete LWE / SimplePIR
-  instantiation theorems under `DecisionLWE`.
-* `Cslib.Crypto.Protocols.PIR.Computational.batchFailureProb_eq_zero_of_isCorrect`,
-  `Cslib.Crypto.Protocols.PIR.Computational.partitionedDB_oneScan_work_eq`,
-  `Cslib.Crypto.Protocols.PIR.Computational.sum_partition_lt_cuckoo_work`,
-  `Cslib.Crypto.Protocols.PIR.Computational.partitionedCPIR_beats_cuckoo_work`: deterministic
-  zero-failure exact 1-scan server work strictly beats `k`-hash Cuckoo replication (`K < k * K`)
-  for `k ≥ 2`.
+  `Cslib.Crypto.Protocols.PIR.Computational.twoHop_lwePartitionedCPIR_correct_private`: concrete
+  LWE / SimplePIR instantiation theorems under `DecisionLWE`.
 
 ## Scope and modeling boundaries
 
+* **Honest-but-curious server, static pairwise indices**: privacy is against a passive server
+  that answers hop 1 honestly (`P₁.answer n D₁ q₁`) and sees the pair of queries `(q₁, q₂)`; the
+  two candidate first indices `i₁, i₁'` and the database `D₁` are fixed outside the security
+  parameter. "Adaptive" refers to the client choosing its hop-2 index `nextIdx (D₁ i₁)` from the
+  hop-1 answer, not to a malicious server or an adaptive chosen-index adversary.
 * **Stateless per-hop server**: `twoHopServerView` models fresh independent client randomness and
-  zero persistent server state across hops; hop-1 correctness (`IsCorrect` / `IsStatCorrect`)
+  zero persistent server state across hops; hop-1 correctness (`IsCorrectOn` / `IsStatCorrectOn`)
   decouples the adaptive second-hop query `q₂` from the first-hop randomness, reducing the joint
-  view to an independent product law.
-* **Shared LWE parameters in `lwePalette2_correct_private`**: both hops share `(n, w, η)` while
-  allowing distinct partition counts `(P₁, P₂)`, matrix shapes `(r₁, col₁)` and `(r₂, col₂)`, and
-  block bit-widths `(B₁, B₂)`.
+  view to an independent product law. Without hop-1 correctness the composition can leak `i₁`.
+* **Shared LWE parameters in `twoHop_lwePartitionedCPIR_correct_private`**: both hops share
+  `(n, w, η)` while allowing distinct partition counts `(P₁, P₂)`, matrix shapes `(r₁, col₁)` and
+  `(r₂, col₂)`, and block bit-widths `(B₁, B₂)`.
 
 ## References
 
@@ -166,15 +154,6 @@ private theorem reconstruct_eq_of_eval_run_pure {P : SingleServerCPIR ι₁ β�
   rw [h, PMF.support_pure, Set.mem_singleton_iff] at hmem
   exact hmem
 
-private theorem pmf_bind_congr_support {α γ : Type*} (μ : PMF α) {f g : α → PMF γ}
-    (h : ∀ a ∈ μ.support, f a = g a) : μ.bind f = μ.bind g := by
-  ext b
-  simp only [PMF.bind_apply]
-  refine tsum_congr fun a => ?_
-  by_cases ha : a ∈ μ.support
-  · rw [h a ha]
-  · simp [(PMF.apply_eq_zero_iff μ a).mpr ha]
-
 /-- **Per-database two-hop adaptive correctness**: if `P₁` is correct on `D₁` and `P₂` is correct
 on `D₂`, `twoHopRun` deterministically outputs `D₂ (nextIdx (D₁ i₁))`. -/
 theorem twoHopRun_correct_on (P₁ : SingleServerCPIR ι₁ β₁) (P₂ : SingleServerCPIR ι₂ β₂)
@@ -183,18 +162,9 @@ theorem twoHopRun_correct_on (P₁ : SingleServerCPIR ι₁ β₁) (P₂ : Singl
     ProbComp.eval (twoHopRun P₁ P₂ nextIdx n D₁ D₂ i₁) =
       PMF.pure (D₂ (nextIdx (D₁ i₁))) := by
   simp only [twoHopRun, ProbComp.eval_bind]
-  refine (pmf_bind_congr_support (ProbComp.eval (P₁.query n i₁))
-    (g := fun _ => PMF.pure (D₂ (nextIdx (D₁ i₁)))) fun rq hrq => ?_).trans (PMF.bind_const _ _)
+  refine (Probability.PMF.bind_congr_on_support (ProbComp.eval (P₁.query n i₁)) _
+    (fun _ => PMF.pure (D₂ (nextIdx (D₁ i₁)))) fun rq hrq => ?_).trans (PMF.bind_const _ _)
   rw [reconstruct_eq_of_eval_run_pure (h₁ n i₁) hrq, h₂ n (nextIdx (D₁ i₁))]
-
-/-- **Two-hop adaptive correctness (`twoHopRun_correct`)**: if `P₁.IsCorrect` and `P₂.IsCorrect`,
-then `twoHopRun` deterministically outputs `D₂ (nextIdx (D₁ i₁))`. -/
-theorem twoHopRun_correct (P₁ : SingleServerCPIR ι₁ β₁) (P₂ : SingleServerCPIR ι₂ β₂)
-    (nextIdx : β₁ → ι₂) (h₁ : P₁.IsCorrect) (h₂ : P₂.IsCorrect)
-    (n : ℕ) (D₁ : ι₁ → β₁) (D₂ : ι₂ → β₂) (i₁ : ι₁) :
-    ProbComp.eval (twoHopRun P₁ P₂ nextIdx n D₁ D₂ i₁) =
-      PMF.pure (D₂ (nextIdx (D₁ i₁))) :=
-  twoHopRun_correct_on P₁ P₂ nextIdx (h₁.isCorrectOn D₁) (h₂.isCorrectOn D₂) n i₁
 
 /-- **Statistical two-hop adaptive correctness**: if `P₁` is `δ₁`-statistically correct on `D₁`
 and `P₂` is `δ₂`-statistically correct on `D₂`, `twoHopRun` is `(δ₁ n + δ₂ n)`-close to
@@ -218,15 +188,6 @@ theorem twoHopRun_statCorrect_on (P₁ : SingleServerCPIR ι₁ β₁) (P₂ : S
       exact h₂ n (nextIdx (D₁ i₁))
   simpa only [PMF.pure_bind] using hbind
 
-/-- **Statistical two-hop adaptive correctness (`twoHopRun_statCorrect`)**. -/
-theorem twoHopRun_statCorrect (P₁ : SingleServerCPIR ι₁ β₁) (P₂ : SingleServerCPIR ι₂ β₂)
-    (nextIdx : β₁ → ι₂) {δ₁ δ₂ : ℕ → ℝ≥0}
-    (h₁ : P₁.IsStatCorrect δ₁) (h₂ : P₂.IsStatCorrect δ₂)
-    (n : ℕ) (D₁ : ι₁ → β₁) (D₂ : ι₂ → β₂) (i₁ : ι₁) :
-    CloseTo (ProbComp.eval (twoHopRun P₁ P₂ nextIdx n D₁ D₂ i₁))
-      (PMF.pure (D₂ (nextIdx (D₁ i₁)))) ((δ₁ n + δ₂ n : ℝ≥0) : ℝ≥0∞) :=
-  twoHopRun_statCorrect_on P₁ P₂ nextIdx (h₁.isStatCorrectOn D₁) (h₂.isStatCorrectOn D₂) n i₁
-
 /-- **Exact product-law factorization (per-database)**: if `P₁` is correct on `D₁`, the adaptive
 two-hop server view factors into the independent product of `P₁.serverQuery n i₁` and
 `P₂.serverQuery n (nextIdx (D₁ i₁))`. -/
@@ -237,20 +198,9 @@ theorem eval_twoHopServerView_eq_prod_of_correctOn (P₁ : SingleServerCPIR ι�
       (ProbComp.eval (P₁.serverQuery n i₁)).bind fun q₁ =>
         (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁)))).map (q₁, ·) := by
   simp only [twoHopServerView, SingleServerCPIR.serverQuery_eq, pmf_norm, PMF.bind_map]
-  refine pmf_bind_congr_support (ProbComp.eval (P₁.query n i₁)) fun rq hrq => ?_
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun rq hrq => ?_
   rw [reconstruct_eq_of_eval_run_pure (h₁ n i₁) hrq]
   exact PMF.bind_pure_comp (fun x : List Bool × List Bool => (rq.2, x.2)) _
-
-/-- **Exact product-law factorization (`eval_twoHopServerView_eq_prod_of_correct`)**: if
-`P₁.IsCorrect`, the adaptive two-hop server view is identically equal to the independent product of
-`P₁.serverQuery n i₁` and `P₂.serverQuery n (nextIdx (D₁ i₁))`. -/
-theorem eval_twoHopServerView_eq_prod_of_correct (P₁ : SingleServerCPIR ι₁ β₁)
-    (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂)
-    (h₁ : P₁.IsCorrect) (n : ℕ) (D₁ : ι₁ → β₁) (i₁ : ι₁) :
-    ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁) =
-      (ProbComp.eval (P₁.serverQuery n i₁)).bind fun q₁ =>
-        (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁)))).map (q₁, ·) :=
-  eval_twoHopServerView_eq_prod_of_correctOn P₁ P₂ nextIdx (h₁.isCorrectOn D₁) n i₁
 
 /-- **Statistical product-law factorization (per-database)**: if `P₁` is `δ₁`-statistically
 correct on `D₁`, the adaptive two-hop server view is within statistical distance `δ₁ n` of the
@@ -262,49 +212,19 @@ theorem eval_twoHopServerView_closeTo_prod_of_statCorrectOn (P₁ : SingleServer
       ((ProbComp.eval (P₁.serverQuery n i₁)).bind fun q₁ =>
         (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁)))).map (q₁, ·))
       (δ₁ n) := by
-  let μ := ProbComp.eval (P₁.query n i₁)
-  let out : List Bool × List Bool → β₁ := fun rq => P₁.reconstruct n i₁ rq.1 (P₁.answer n D₁ rq.2)
-  let bad : Set (List Bool × List Bool) := {rq | out rq ≠ D₁ i₁}
   classical
-  have hclose : CloseTo (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁))
-      ((ProbComp.eval (P₁.serverQuery n i₁)).bind fun q₁ =>
-        (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁)))).map (q₁, ·))
-      (∑' rq, μ rq * if out rq = D₁ i₁ then 0 else 1) := by
-    simp only [twoHopServerView, SingleServerCPIR.serverQuery_eq, pmf_norm, PMF.bind_map]
-    refine CloseTo.bind_right_tsum μ fun rq _ => ?_
-    by_cases hok : out rq = D₁ i₁
-    · simp only [hok, ↓reduceIte]
-      have heq : P₁.reconstruct n i₁ rq.1 (P₁.answer n D₁ rq.2) = D₁ i₁ := hok
-      rw [heq]
-      exact (PMF.bind_pure_comp (fun x : List Bool × List Bool => (rq.2, x.2)) _).symm ▸
-        CloseTo.refl _
-    · simp only [hok, ↓reduceIte]
-      intro event
-      exact (Probability.PMF.toOuterMeasure_le_one _ event).trans le_add_self
-  refine hclose.mono ?_
-  have hsum : (∑' rq, μ rq * if out rq = D₁ i₁ then (0 : ℝ≥0∞) else 1) =
-      μ.toOuterMeasure bad := by
-    rw [PMF.toOuterMeasure_apply]
-    refine tsum_congr fun rq => ?_
-    by_cases hok : out rq = D₁ i₁ <;> simp [bad, hok]
-  have hrun : ProbComp.eval (P₁.run n D₁ i₁) = μ.map out := by
-    simp only [SingleServerCPIR.run_eq, μ, out, pmf_norm]
-    exact PMF.bind_pure_comp _ _
-  rw [hsum]
-  have hpre : bad = out ⁻¹' {D₁ i₁}ᶜ := rfl
-  rw [hpre, ← PMF.toOuterMeasure_map_apply, ← hrun]
-  exact closeTo_pure_iff.mp (h₁ n i₁)
-
-/-- **Statistical product-law factorization
-(`eval_twoHopServerView_closeTo_prod_of_statCorrect`)**. -/
-theorem eval_twoHopServerView_closeTo_prod_of_statCorrect (P₁ : SingleServerCPIR ι₁ β₁)
-    (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂) {δ₁ : ℕ → ℝ≥0}
-    (h₁ : P₁.IsStatCorrect δ₁) (n : ℕ) (D₁ : ι₁ → β₁) (i₁ : ι₁) :
-    CloseTo (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁))
-      ((ProbComp.eval (P₁.serverQuery n i₁)).bind fun q₁ =>
-        (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁)))).map (q₁, ·))
-      (δ₁ n) :=
-  eval_twoHopServerView_closeTo_prod_of_statCorrectOn P₁ P₂ nextIdx (h₁.isStatCorrectOn D₁) n i₁
+  let out : List Bool × List Bool → β₁ := fun rq => P₁.reconstruct n i₁ rq.1 (P₁.answer n D₁ rq.2)
+  simp only [twoHopServerView, SingleServerCPIR.serverQuery_eq, pmf_norm, PMF.bind_map]
+  refine (Cslib.Interactive.CloseTo.bind_of_eq_on _ _ _ {rq | out rq ≠ D₁ i₁}
+    fun rq _ hok => ?_).mono ?_
+  · rw [show P₁.reconstruct n i₁ rq.1 (P₁.answer n D₁ rq.2) = D₁ i₁ from not_not.mp hok]
+    exact PMF.bind_pure_comp (fun x : List Bool × List Bool => (rq.2, x.2)) _
+  · have hrun : ProbComp.eval (P₁.run n D₁ i₁) = (ProbComp.eval (P₁.query n i₁)).map out := by
+      simp only [SingleServerCPIR.run_eq, out, pmf_norm]
+      exact PMF.bind_pure_comp _ _
+    rw [show {rq | out rq ≠ D₁ i₁} = out ⁻¹' {D₁ i₁}ᶜ from rfl, ← PMF.toOuterMeasure_map_apply,
+      ← hrun]
+    exact closeTo_pure_iff.mp (h₁ n i₁)
 
 private theorem advantage_twoHop_prod_le (P₁ : SingleServerCPIR ι₁ β₁)
     (P₂ : SingleServerCPIR ι₂ β₂) (n : ℕ) (i₁ i₁' : ι₁) (i₂ i₂' : ι₂)
@@ -344,7 +264,7 @@ private theorem advantage_twoHop_prod_le (P₁ : SingleServerCPIR ι₁ β₁)
 /-- **Concrete two-hop adaptive advantage bound (per-database)**: when `P₁` is correct on `D₁`,
 the adaptive two-hop distinguishing advantage is at most
 `Adv_hop1(i₁, i₁') + Adv_hop2(nextIdx (D₁ i₁), nextIdx (D₁ i₁'))`. -/
-theorem palette2_adaptive_advantage_le_of_correctOn (P₁ : SingleServerCPIR ι₁ β₁)
+theorem twoHop_advantage_le_of_correctOn (P₁ : SingleServerCPIR ι₁ β₁)
     (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂) {D₁ : ι₁ → β₁}
     (h₁ : P₁.IsCorrectOn D₁) (n : ℕ) (i₁ i₁' : ι₁)
     (D : List Bool × List Bool → Experiment) :
@@ -362,27 +282,10 @@ theorem palette2_adaptive_advantage_le_of_correctOn (P₁ : SingleServerCPIR ι�
       eval_twoHopServerView_eq_prod_of_correctOn P₁ P₂ nextIdx h₁ n i₁']
   exact advantage_twoHop_prod_le P₁ P₂ n i₁ i₁' (nextIdx (D₁ i₁)) (nextIdx (D₁ i₁')) D
 
-/-- **Concrete two-hop adaptive advantage bound (`palette2_adaptive_advantage_le`)**: when
-`P₁.IsCorrect`, the adaptive two-hop distinguishing advantage is at most the sum of the hop-1 and
-hop-2 distinguishing advantages. -/
-theorem palette2_adaptive_advantage_le (P₁ : SingleServerCPIR ι₁ β₁)
-    (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂)
-    (h₁ : P₁.IsCorrect) (n : ℕ) (D₁ : ι₁ → β₁) (i₁ i₁' : ι₁)
-    (D : List Bool × List Bool → Experiment) :
-    Game.advantage (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁ >>= D))
-        (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁' >>= D)) ≤
-      Game.advantage
-          (ProbComp.eval (P₁.serverQuery n i₁ >>= twoHopHop1Dist P₂ (nextIdx (D₁ i₁)) D n))
-          (ProbComp.eval (P₁.serverQuery n i₁' >>= twoHopHop1Dist P₂ (nextIdx (D₁ i₁)) D n)) +
-        Game.advantage
-          (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁)) >>= twoHopHop2Dist P₁ i₁' D n))
-          (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁')) >>= twoHopHop2Dist P₁ i₁' D n)) :=
-  palette2_adaptive_advantage_le_of_correctOn P₁ P₂ nextIdx (h₁.isCorrectOn D₁) n i₁ i₁' D
-
 /-- **Statistical-correctness two-hop adaptive advantage bound (per-database)**: when `P₁` is
 `δ₁`-statistically correct on `D₁`, the adaptive two-hop advantage gains at most `δ₁ n + δ₁ n`
 over `Adv_hop1 + Adv_hop2`. -/
-theorem palette2_adaptive_advantage_le_of_statCorrectOn (P₁ : SingleServerCPIR ι₁ β₁)
+theorem twoHop_advantage_le_of_statCorrectOn (P₁ : SingleServerCPIR ι₁ β₁)
     (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂) {D₁ : ι₁ → β₁} {δ₁ : ℕ → ℝ≥0}
     (h₁ : P₁.IsStatCorrectOn D₁ δ₁) (n : ℕ) (i₁ i₁' : ι₁)
     (D : List Bool × List Bool → Experiment) :
@@ -412,23 +315,6 @@ theorem palette2_adaptive_advantage_le_of_statCorrectOn (P₁ : SingleServerCPIR
   have hmid := advantage_twoHop_prod_le P₁ P₂ n i₁ i₁' (nextIdx (D₁ i₁)) (nextIdx (D₁ i₁')) D
   game_trans ((prod i₁).bind test), ((prod i₁').bind test) using [hleft, hmid, hright]
 
-/-- **Statistical-correctness two-hop adaptive advantage bound
-(`palette2_adaptive_advantage_le_of_statCorrect`)**. -/
-theorem palette2_adaptive_advantage_le_of_statCorrect (P₁ : SingleServerCPIR ι₁ β₁)
-    (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂) {δ₁ : ℕ → ℝ≥0}
-    (h₁ : P₁.IsStatCorrect δ₁) (n : ℕ) (D₁ : ι₁ → β₁) (i₁ i₁' : ι₁)
-    (D : List Bool × List Bool → Experiment) :
-    Game.advantage (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁ >>= D))
-        (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁' >>= D)) ≤
-      Game.advantage
-          (ProbComp.eval (P₁.serverQuery n i₁ >>= twoHopHop1Dist P₂ (nextIdx (D₁ i₁)) D n))
-          (ProbComp.eval (P₁.serverQuery n i₁' >>= twoHopHop1Dist P₂ (nextIdx (D₁ i₁)) D n)) +
-        Game.advantage
-          (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁)) >>= twoHopHop2Dist P₁ i₁' D n))
-          (ProbComp.eval (P₂.serverQuery n (nextIdx (D₁ i₁')) >>= twoHopHop2Dist P₁ i₁' D n)) +
-        δ₁ n + δ₁ n :=
-  palette2_adaptive_advantage_le_of_statCorrectOn P₁ P₂ nextIdx (h₁.isStatCorrectOn D₁) n i₁ i₁' D
-
 private theorem isPPT_twoHopHop1Dist (P₂ : SingleServerCPIR ι₂ β₂) (i₂ : ι₂) {D : Distinguisher}
     (hD : IsPPT encBool D) (hppt₂ : IsPPTOn encUnary encBits (fun n => P₂.serverQuery n i₂)) :
     IsPPT encBool fun n q₁ =>
@@ -447,12 +333,13 @@ private theorem isPPT_twoHopHop2Dist (P₁ : SingleServerCPIR ι₁ β₁) (i₁
     D n (encProd encBits encBits (q₁, q₂))
   realize_ppt
 
-/-- **Asymptotic uniform strict-PPT two-hop adaptive privacy under negligible statistical error**:
-if `P₁` is `δ₁`-statistically correct on `D₁` with `Negligible δ₁`, both hops are `IsCompPrivate`,
+/-- Two-hop server-view indistinguishability from `IsCompPrivate` of both hops, against an
+honest-but-curious server and for fixed `D₁`, `i₁`, `i₁'`: if `P₁` is `δ₁`-statistically correct
+on `D₁` with `Negligible δ₁`, both hops are `IsCompPrivate`,
 and the simulated hop-1 (`i₁'`) and hop-2 (`nextIdx (D₁ i₁)`) query samplers are uniform
 strict-PPT, then the framed two-hop server views for `i₁` and `i₁'` are
 `ComputationallyIndistinguishable`. -/
-theorem palette2_adaptivePrivate_of_statCorrectOn (P₁ : SingleServerCPIR ι₁ β₁)
+theorem isCompPrivate_twoHop_of_statCorrectOn (P₁ : SingleServerCPIR ι₁ β₁)
     (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂) {D₁ : ι₁ → β₁} {δ₁ : ℕ → ℝ≥0}
     (h₁ : P₁.IsStatCorrectOn D₁ δ₁) (hδ₁ : Negligible δ₁)
     (hpriv₁ : P₁.IsCompPrivate) (hpriv₂ : P₂.IsCompPrivate) (i₁ i₁' : ι₁)
@@ -488,15 +375,16 @@ theorem palette2_adaptivePrivate_of_statCorrectOn (P₁ : SingleServerCPIR ι₁
         δ₁ n + δ₁ n := fun n => by
     simpa only [distinguishingGame_eq_bind, PMF.monad_bind_eq_bind, PMF.bind_map,
       ProbComp.eval_bind, Function.comp_def, Dhop1, Dhop2] using
-      palette2_adaptive_advantage_le_of_statCorrectOn P₁ P₂ nextIdx h₁ n i₁ i₁'
+      twoHop_advantage_le_of_statCorrectOn P₁ P₂ nextIdx h₁ n i₁ i₁'
         (fun p => D n (encProd encBits encBits p))
   negligible using hle
 
-/-- **Asymptotic uniform strict-PPT two-hop adaptive privacy (per-database)**: if `P₁` is correct
-on `D₁`, both `P₁` and `P₂` are `IsCompPrivate`, and the simulated hop-1 and hop-2 query samplers
+/-- Two-hop server-view indistinguishability from `IsCompPrivate` of both hops, against an
+honest-but-curious server and for fixed `D₁`, `i₁`, `i₁'`: if `P₁` is correct on `D₁`, both `P₁`
+and `P₂` are `IsCompPrivate`, and the simulated hop-1 and hop-2 query samplers
 are uniform strict-PPT, then the framed two-hop server views for `i₁` and `i₁'` are
 `ComputationallyIndistinguishable`. -/
-theorem palette2_adaptivePrivate_of_correctOn (P₁ : SingleServerCPIR ι₁ β₁)
+theorem isCompPrivate_twoHop_of_correctOn (P₁ : SingleServerCPIR ι₁ β₁)
     (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂) {D₁ : ι₁ → β₁}
     (h₁ : P₁.IsCorrectOn D₁) (hpriv₁ : P₁.IsCompPrivate) (hpriv₂ : P₂.IsCompPrivate)
     (i₁ i₁' : ι₁)
@@ -507,27 +395,9 @@ theorem palette2_adaptivePrivate_of_correctOn (P₁ : SingleServerCPIR ι₁ β�
         (encProd encBits encBits))
       (fun n => (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁')).map
         (encProd encBits encBits)) :=
-  palette2_adaptivePrivate_of_statCorrectOn P₁ P₂ nextIdx
+  isCompPrivate_twoHop_of_statCorrectOn P₁ P₂ nextIdx
     (fun n i => by rw [h₁ n i]; exact CloseTo.refl _) negligible_zero hpriv₁ hpriv₂ i₁ i₁'
     hppt₁ hppt₂
-
-/-- **Asymptotic uniform strict-PPT two-hop adaptive privacy (`palette2_adaptivePrivate`)**: if
-`P₁.IsCorrect`, `P₁.IsCompPrivate`, `P₂.IsCompPrivate`, and the simulated hop-1/hop-2 query
-samplers are uniform strict-PPT, the framed two-hop server views for any `i₁, i₁' : ι₁` are
-`ComputationallyIndistinguishable`. -/
-theorem palette2_adaptivePrivate (P₁ : SingleServerCPIR ι₁ β₁)
-    (P₂ : SingleServerCPIR ι₂ β₂) (nextIdx : β₁ → ι₂)
-    (h₁ : P₁.IsCorrect) (hpriv₁ : P₁.IsCompPrivate) (hpriv₂ : P₂.IsCompPrivate)
-    (D₁ : ι₁ → β₁) (i₁ i₁' : ι₁)
-    (hppt₁ : IsPPTOn encUnary encBits (fun n => P₁.serverQuery n i₁'))
-    (hppt₂ : IsPPTOn encUnary encBits (fun n => P₂.serverQuery n (nextIdx (D₁ i₁)))) :
-    ComputationallyIndistinguishable
-      (fun n => (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁)).map
-        (encProd encBits encBits))
-      (fun n => (ProbComp.eval (twoHopServerView P₁ P₂ nextIdx n D₁ i₁')).map
-        (encProd encBits encBits)) :=
-  palette2_adaptivePrivate_of_correctOn P₁ P₂ nextIdx (h₁.isCorrectOn D₁) hpriv₁ hpriv₂
-    i₁ i₁' hppt₁ hppt₂
 
 /-! #### Specialization to Two-Hop `PartitionedCPIR` -/
 
@@ -537,7 +407,7 @@ variable {P₁ P₂ : ℕ} {ι₁ : Fin P₁ → Type} {ι₂ : Fin P₂ → Typ
 
 /-- Exact two-hop correctness for two-hop `PartitionedCPIR` (`S₁.toSingleServerCPIR` followed by
 `S₂.toSingleServerCPIR`) on partitioned databases `D₁, D₂`. -/
-theorem palette2_partitioned_twoHopRun_correct (S₁ : PartitionedCPIR P₁ ι₁ β₁)
+theorem twoHopRun_partitionedCPIR_correct (S₁ : PartitionedCPIR P₁ ι₁ β₁)
     (S₂ : PartitionedCPIR P₂ ι₂ β₂)
     (nextIdx : (Fin P₁ → β₁) → (c : Fin P₂) → ι₂ c)
     (h₁ : ∀ c, (S₁.proto c).IsCorrect) (h₂ : ∀ c, (S₂.proto c).IsCorrect)
@@ -550,7 +420,7 @@ theorem palette2_partitioned_twoHopRun_correct (S₁ : PartitionedCPIR P₁ ι�
     (isCorrectOn_toSingleServerCPIR S₁ h₁ D₁) (isCorrectOn_toSingleServerCPIR S₂ h₂ D₂) n i₁
 
 /-- Concrete sum-of-slots adaptive advantage bound for two-hop `PartitionedCPIR`. -/
-theorem palette2_partitioned_adaptive_advantage_le_sum (S₁ : PartitionedCPIR P₁ ι₁ β₁)
+theorem twoHop_partitionedCPIR_advantage_le_sum (S₁ : PartitionedCPIR P₁ ι₁ β₁)
     (S₂ : PartitionedCPIR P₂ ι₂ β₂)
     (nextIdx : (Fin P₁ → β₁) → (c : Fin P₂) → ι₂ c)
     (h₁ : ∀ c, (S₁.proto c).IsCorrect) (n : ℕ) (D₁ : PartitionedDB P₁ ι₁ β₁)
@@ -579,7 +449,7 @@ theorem palette2_partitioned_adaptive_advantage_le_sum (S₁ : PartitionedCPIR P
           (ProbComp.eval ((S₂.proto c).serverQuery n (i₂' c) >>=
             slotDistinguisher S₂ i₂ i₂' Dhop2 n c))) := by
   dsimp only
-  have hmain := palette2_adaptive_advantage_le_of_correctOn
+  have hmain := twoHop_advantage_le_of_correctOn
     S₁.toSingleServerCPIR S₂.toSingleServerCPIR nextIdx
     (isCorrectOn_toSingleServerCPIR S₁ h₁ D₁) n i₁ i₁' D
   refine hmain.trans (add_le_add ?_ ?_)
@@ -605,50 +475,9 @@ theorem palette2_partitioned_adaptive_advantage_le_sum (S₁ : PartitionedCPIR P
     exact partitionedCPIR_parallel_advantage_le_sum S₂
       (nextIdx (D₁.toBatchFn i₁)) (nextIdx (D₁.toBatchFn i₁')) n _
 
-/-- **Concrete `P₁ * ε₁ + P₂ * ε₂` adaptive advantage bound for two-hop `PartitionedCPIR`**:
-if every hop-1 slot has advantage `≤ ε₁` and every hop-2 slot has advantage `≤ ε₂`, the two-hop
-partitioned adaptive advantage is at most `P₁ * ε₁ + P₂ * ε₂`. -/
-theorem palette2_partitioned_adaptive_advantage_le (S₁ : PartitionedCPIR P₁ ι₁ β₁)
-    (S₂ : PartitionedCPIR P₂ ι₂ β₂)
-    (nextIdx : (Fin P₁ → β₁) → (c : Fin P₂) → ι₂ c)
-    (h₁ : ∀ c, (S₁.proto c).IsCorrect) (n : ℕ) (D₁ : PartitionedDB P₁ ι₁ β₁)
-    (i₁ i₁' : (c : Fin P₁) → ι₁ c) (D : List Bool × List Bool → Experiment) {ε₁ ε₂ : ℝ≥0}
-    (hslot₁ : ∀ c : Fin P₁,
-      Game.advantage
-        (ProbComp.eval ((S₁.proto c).serverQuery n (i₁ c) >>=
-          slotDistinguisher S₁ i₁ i₁'
-            (fun qs₁ => twoHopHop1Dist S₂.toSingleServerCPIR (nextIdx (D₁.toBatchFn i₁)) D n
-              (encFinFn P₁ encBits qs₁)) n c))
-        (ProbComp.eval ((S₁.proto c).serverQuery n (i₁' c) >>=
-          slotDistinguisher S₁ i₁ i₁'
-            (fun qs₁ => twoHopHop1Dist S₂.toSingleServerCPIR (nextIdx (D₁.toBatchFn i₁)) D n
-              (encFinFn P₁ encBits qs₁)) n c)) ≤ ε₁)
-    (hslot₂ : ∀ c : Fin P₂,
-      Game.advantage
-        (ProbComp.eval ((S₂.proto c).serverQuery n (nextIdx (D₁.toBatchFn i₁) c) >>=
-          slotDistinguisher S₂ (nextIdx (D₁.toBatchFn i₁)) (nextIdx (D₁.toBatchFn i₁'))
-            (fun qs₂ =>
-              twoHopHop2Dist S₁.toSingleServerCPIR i₁' D n (encFinFn P₂ encBits qs₂)) n c))
-        (ProbComp.eval ((S₂.proto c).serverQuery n (nextIdx (D₁.toBatchFn i₁') c) >>=
-          slotDistinguisher S₂ (nextIdx (D₁.toBatchFn i₁)) (nextIdx (D₁.toBatchFn i₁'))
-            (fun qs₂ =>
-              twoHopHop2Dist S₁.toSingleServerCPIR i₁' D n (encFinFn P₂ encBits qs₂)) n c)) ≤
-        ε₂) :
-    Game.advantage
-        (ProbComp.eval (twoHopServerView S₁.toSingleServerCPIR S₂.toSingleServerCPIR
-          nextIdx n D₁.toBatchFn i₁ >>= D))
-        (ProbComp.eval (twoHopServerView S₁.toSingleServerCPIR S₂.toSingleServerCPIR
-          nextIdx n D₁.toBatchFn i₁' >>= D)) ≤
-      P₁ * ε₁ + P₂ * ε₂ := by
-  refine (palette2_partitioned_adaptive_advantage_le_sum S₁ S₂ nextIdx h₁ n D₁ i₁ i₁' D).trans ?_
-  exact add_le_add
-    (by simpa [Finset.sum_const, Finset.card_univ, Fintype.card_fin] using
-      Finset.sum_le_sum (s := Finset.univ) fun c _ => hslot₁ c)
-    (by simpa [Finset.sum_const, Finset.card_univ, Fintype.card_fin] using
-      Finset.sum_le_sum (s := Finset.univ) fun c _ => hslot₂ c)
-
-/-- **Asymptotic uniform strict-PPT adaptive privacy for two-hop `PartitionedCPIR`**. -/
-theorem palette2_partitioned_adaptivePrivate (S₁ : PartitionedCPIR P₁ ι₁ β₁)
+/-- Two-hop server-view indistinguishability for two `PartitionedCPIR` hops from `IsCompPrivate` of
+every per-color protocol, against an honest-but-curious server and for fixed `D₁`, `i₁`, `i₁'`. -/
+theorem isCompPrivate_twoHop_partitionedCPIR (S₁ : PartitionedCPIR P₁ ι₁ β₁)
     (S₂ : PartitionedCPIR P₂ ι₂ β₂)
     (nextIdx : (Fin P₁ → β₁) → (c : Fin P₂) → ι₂ c)
     (h₁ : ∀ c, (S₁.proto c).IsCorrect)
@@ -662,7 +491,7 @@ theorem palette2_partitioned_adaptivePrivate (S₁ : PartitionedCPIR P₁ ι₁ 
         nextIdx n D₁.toBatchFn i₁)).map (encProd encBits encBits))
       (fun n => (ProbComp.eval (twoHopServerView S₁.toSingleServerCPIR S₂.toSingleServerCPIR
         nextIdx n D₁.toBatchFn i₁')).map (encProd encBits encBits)) :=
-  palette2_adaptivePrivate_of_correctOn S₁.toSingleServerCPIR S₂.toSingleServerCPIR nextIdx
+  isCompPrivate_twoHop_of_correctOn S₁.toSingleServerCPIR S₂.toSingleServerCPIR nextIdx
     (isCorrectOn_toSingleServerCPIR S₁ h₁ D₁)
     (isCompPrivate_toSingleServerCPIR S₁ hpriv₁ hppt₁)
     (isCompPrivate_toSingleServerCPIR S₂ hpriv₂ hppt₂)
@@ -677,7 +506,7 @@ end PartitionedTwoHop
 
 end TwoHop
 
-/-! ### 2. Concrete `lweBlockMatrixCPIR` (SimplePIR) Instantiation & Cuckoo Contrast -/
+/-! ### 2. Concrete `lweBlockMatrixCPIR` (SimplePIR) Instantiation -/
 
 section LWEInstantiation
 
@@ -763,10 +592,10 @@ theorem hasCommBound_lwePartitionedCPIR {P : ℕ} (n w η : ℕ → ℕ) (r col 
   hasCommBound_partitionedCPIR (lwePartitionedCPIR n w η r col B)
     (fun c => hasCommBound_lweBlockMatrixCPIR n w η (r c) (col c) B) κ D idx st qs hsupp
 
-/-- **End-to-end two-hop theorem for `lwePartitionedCPIR`**: simultaneously establishes exact
-zero-error two-hop adaptive retrieval and uniform strict-PPT adaptive server-view privacy from
-`DecisionLWE`. -/
-theorem lwePalette2_correct_private {P₁ P₂ : ℕ} {n w η : ℕ → ℕ}
+/-- **End-to-end two-hop theorem for `lwePartitionedCPIR`**: exact zero-error two-hop adaptive
+retrieval and uniform strict-PPT server-view indistinguishability from `DecisionLWE`, against an
+honest-but-curious server and for fixed `D₁`, `i₁`, `i₁'`. -/
+theorem twoHop_lwePartitionedCPIR_correct_private {P₁ P₂ : ℕ} {n w η : ℕ → ℕ}
     {r₁ col₁ : Fin P₁ → ℕ} {r₂ col₂ : Fin P₂ → ℕ} {B₁ B₂ : ℕ}
     (nextIdx : (Fin P₁ → Fin (2 ^ B₁)) → (c : Fin P₂) → Fin (r₂ c) × Fin (col₂ c))
     (hcorr₁ : ∀ c κ, B₁ < w κ ∧ 2 ^ (B₁ + 1) * (col₁ c * (2 ^ B₁ - 1) * η κ) < 2 ^ w κ)
@@ -793,12 +622,12 @@ theorem lwePalette2_correct_private {P₁ P₂ : ℕ} {n w η : ℕ → ℕ}
         (fun κ => (ProbComp.eval (twoHopServerView S₁.toSingleServerCPIR S₂.toSingleServerCPIR
           nextIdx κ D₁.toBatchFn i₁')).map (encProd encBits encBits))) :=
   ⟨fun κ D₁ D₂ i₁ =>
-      palette2_partitioned_twoHopRun_correct (lwePartitionedCPIR n w η r₁ col₁ B₁)
+      twoHopRun_partitionedCPIR_correct (lwePartitionedCPIR n w η r₁ col₁ B₁)
         (lwePartitionedCPIR n w η r₂ col₂ B₂) nextIdx
         (fun c => isCorrect_lweBlockMatrixCPIR (hcorr₁ c))
         (fun c => isCorrect_lweBlockMatrixCPIR (hcorr₂ c)) κ D₁ D₂ i₁,
     fun D₁ i₁ i₁' =>
-      palette2_partitioned_adaptivePrivate (lwePartitionedCPIR n w η r₁ col₁ B₁)
+      isCompPrivate_twoHop_partitionedCPIR (lwePartitionedCPIR n w η r₁ col₁ B₁)
         (lwePartitionedCPIR n w η r₂ col₂ B₂) nextIdx
         (fun c => isCorrect_lweBlockMatrixCPIR (hcorr₁ c))
         (fun c => (isChosenIndexPrivate_lweBlockMatrixCPIR (encFinPair (r₁ c) (col₁ c))
@@ -808,73 +637,6 @@ theorem lwePalette2_correct_private {P₁ P₂ : ℕ} {n w η : ℕ → ℕ}
         (fun _ i => isPPTOn_serverQuery_lweBlockMatrixCPIR hn hw hη i)
         (fun _ i => isPPTOn_serverQuery_lweBlockMatrixCPIR hn hw hη i)
         D₁ i₁ i₁'⟩
-
-/-! #### Deterministic Zero-Failure / 1-Scan Contrast vs. `k`-Hash Cuckoo Batching -/
-
-/-- Exact probability that `batchRun` fails to output the target tuple `fun c => D c (idx c)`. -/
-@[expose] noncomputable def batchFailureProb {P : ℕ} {ι : Fin P → Type} {β : Type}
-    (S : PartitionedCPIR P ι β) (n : ℕ) (D : PartitionedDB P ι β)
-    (idx : (c : Fin P) → ι c) : ℝ≥0∞ :=
-  (ProbComp.eval (batchRun S n D idx)).toOuterMeasure {fun c => D c (idx c)}ᶜ
-
-/-- Every perfectly correct `PartitionedCPIR` scheme has exact zero batch failure probability (zero
-placement failure and zero decoding error). -/
-theorem batchFailureProb_eq_zero_of_isCorrect {P : ℕ} {ι : Fin P → Type} {β : Type}
-    (S : PartitionedCPIR P ι β) (h : ∀ c, (S.proto c).IsCorrect)
-    (n : ℕ) (D : PartitionedDB P ι β) (idx : (c : Fin P) → ι c) :
-    batchFailureProb S n D idx = 0 := by
-  unfold batchFailureProb
-  rw [isCorrect_partitionedCPIR S h n D idx, PMF.toOuterMeasure_pure_apply]
-  simp
-
-/-- Fiber of flat database keys assigned color `c : Fin P`. -/
-abbrev colorFiber {K : Type} {P : ℕ} (color : K → Fin P) (c : Fin P) : Type :=
-  {x : K // color x = c}
-
-/-- Partition a flat database `D : K → β` across `P` color tables along `color : K → Fin P`. -/
-@[expose] def partitionDB {K β : Type} {P : ℕ} (color : K → Fin P) (D : K → β) :
-    PartitionedDB P (colorFiber color) β :=
-  fun _ x => D x.val
-
-/-- Exact one-scan work: the color fibers of `color : K → Fin P` partition `K`, so their sizes
-sum to `|K|`. -/
-theorem partitionedDB_oneScan_work_eq {K : Type} [Fintype K] {P : ℕ} (color : K → Fin P) :
-    ∑ c : Fin P, Fintype.card (colorFiber color c) = Fintype.card K := by
-  rw [← Fintype.card_sigma]
-  exact Fintype.card_congr (Equiv.sigmaFiberEquiv color)
-
-/-- Total server database entries scanned by naive `k`-hash Cuckoo replication batch PIR on a
-`K`-item database (each item replicated across `k` hash buckets). -/
-@[expose] def cuckooReplicationWork (k K : ℕ) : ℕ := k * K
-
-/-- Explicit bin-size arithmetic form: any partition `m : Fin P → ℕ` summing to `K ≥ 1` has
-strictly smaller total scan work than `k`-hash Cuckoo replication `k * K` for all `k ≥ 2`. -/
-theorem sum_partition_lt_cuckoo_work {P k K : ℕ} {m : Fin P → ℕ}
-    (hsum : ∑ c : Fin P, m c = K) (hk : 2 ≤ k) (hK : 1 ≤ K) :
-    ∑ c : Fin P, m c < cuckooReplicationWork k K := by
-  rw [hsum, cuckooReplicationWork]
-  nlinarith
-
-/-- **Partitioned batch cPIR beats `k`-hash Cuckoo replication**: for any `k ≥ 2` and nonempty
-finite key space `K` partitioned along `color : K → Fin P`, any perfectly correct `PartitionedCPIR`
-over `colorFiber color` scans exactly `|K|` total entries (strictly `k×` fewer than
-`cuckooReplicationWork k |K| = k * |K|`) with exact zero placement / retrieval failure
-probability. -/
-theorem partitionedCPIR_beats_cuckoo_work {K β : Type} [Fintype K] {P k : ℕ}
-    (hk : 2 ≤ k) (hK : 1 ≤ Fintype.card K) (color : K → Fin P)
-    (S : PartitionedCPIR P (colorFiber color) β) (hcorr : ∀ c, (S.proto c).IsCorrect) :
-    (∑ c : Fin P, Fintype.card (colorFiber color c) = Fintype.card K) ∧
-      (cuckooReplicationWork k (Fintype.card K) =
-        k * ∑ c : Fin P, Fintype.card (colorFiber color c)) ∧
-      (∑ c : Fin P, Fintype.card (colorFiber color c) <
-        cuckooReplicationWork k (Fintype.card K)) ∧
-      (∀ n (D : K → β) idx, batchFailureProb S n (partitionDB color D) idx = 0) := by
-  have hscan : ∑ c : Fin P, Fintype.card (colorFiber color c) = Fintype.card K :=
-    partitionedDB_oneScan_work_eq color
-  refine ⟨hscan, by rw [hscan, cuckooReplicationWork], ?_, ?_⟩
-  · exact sum_partition_lt_cuckoo_work hscan hk hK
-  · intro n D idx
-    exact batchFailureProb_eq_zero_of_isCorrect S hcorr n (partitionDB color D) idx
 
 end LWEInstantiation
 
