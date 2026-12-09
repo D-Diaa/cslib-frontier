@@ -663,6 +663,16 @@ noncomputable def treeDPFKeyProg {κ n : ℕ} {Out : Type} [AddCommGroup Out]
   let (k₀, k₁) ← (treeDPF prg convert).gen α β
   pure (if b then k₁ else k₀)
 
+/-- Party `b`'s key law is the projection of the key-pair law of `treeDPF`. -/
+theorem eval_treeDPFKeyProg {κ n : ℕ} {Out : Type} [AddCommGroup Out]
+    (prg : PRG.Generator (BitString κ) ((BitString κ × Bool) × (BitString κ × Bool)))
+    (convert : BitString κ → Out) (b : Bool) (α : Fin n → Bool) (β : Out) :
+    ProbComp.eval (treeDPFKeyProg prg convert b α β) =
+      (ProbComp.eval ((treeDPF prg convert).gen α β)).map fun keys =>
+        if b then keys.2 else keys.1 := by
+  simp only [treeDPFKeyProg, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map]
+  rfl
+
 /-- Input-independent simulator key sampling a uniform root seed, uniform per-level correction
 words, and a uniform final output correction word. -/
 noncomputable def treeDPFSimKey (κ n : ℕ) (Out : Type) [Fintype Out] [Nonempty Out] :
@@ -1190,6 +1200,12 @@ private theorem length_flatten_encodeDPFCW {κ n : ℕ} (cws : Fin n → DPFCW �
 @[expose] def encodeDPFTreeKey {κ n : ℕ} (k : DPFTreeKey κ n (BitString κ)) : List Bool :=
   List.ofFn k.initSeed ++ (List.ofFn fun i => encodeDPFCW (k.cws i)).flatten ++ List.ofFn k.cwOut
 
+/-- Every encoded key has `κ + n * (κ + 2) + κ` bits. -/
+theorem length_encodeDPFTreeKey {κ n : ℕ} (k : DPFTreeKey κ n (BitString κ)) :
+    (encodeDPFTreeKey k).length = κ + n * (κ + 2) + κ := by
+  rw [encodeDPFTreeKey, List.length_append, List.length_append, length_flatten_encodeDPFCW,
+    List.length_ofFn, List.length_ofFn]
+
 /-- Convert a `(κ + 1)`-bit leaf seed to `ZMod 2` by reading its first bit. -/
 @[expose] def convBit0 (κ : ℕ) (s : BitString (κ + 1)) : ZMod 2 :=
   if s 0 then 1 else 0
@@ -1512,6 +1528,23 @@ theorem isPPT_treeDPFSampledWordReduction {generator : List Bool → List Bool} 
   have _ := dpfGenTailWord_polyTime hgen
   realize_ppt [treeDPFSampledWordReduction, treeDPFWordReduction, treeDPFAssembleWord,
     dpfStepWordOut, dpfCWWordFromOut]
+
+/-- **Uniform strict-PPT certificate for `treeDPFSampledKeyWord`**: for a uniform strict-PPT target
+sampler and point, payload and auxiliary maps computable in deterministic polynomial time, one
+uniform strict-PPT program samples the key word followed by the auxiliary word. -/
+theorem isPPTOn_treeDPFSampledKeyWord {generator : List Bool → List Bool} (b : Bool)
+    {sample : ℕ → ProbComp (List Bool)} {point payload aux : ℕ → List Bool → List Bool}
+    (hgen : ComputableInPolyTime generator encBits encBits)
+    (hsample : IsPPTOn encUnary encBits sample)
+    (hpoint : ComputableInPolyTime (fun p : ℕ × List Bool => point p.1 p.2)
+      (encProd encUnary encBits) encBits)
+    (hpayload : ComputableInPolyTime (fun p : ℕ × List Bool => payload p.1 p.2)
+      (encProd encUnary encBits) encBits)
+    (haux : ComputableInPolyTime (fun p : ℕ × List Bool => aux p.1 p.2)
+      (encProd encUnary encBits) encBits) :
+    IsPPTOn encUnary encBits (treeDPFSampledKeyWord generator b sample point payload aux) := by
+  have _ := dpfGenTailWord_polyTime hgen
+  realize_ppt [treeDPFSampledKeyWord, treeDPFKeyWord]
 
 /-! ### Exact equivalence between word-level and typed BGI GGM-tree reductions -/
 
