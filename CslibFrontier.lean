@@ -14630,6 +14630,7 @@ public import CslibFrontier.MachineLearning.PACLearning.OneInclusionGraph
 public import CslibFrontier.GameTheory.Evolutionary.GraphESS
 public import CslibFrontier.Computability.MCSP.FullBinaryLowerBound
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.TimeBound
+public import CslibFrontier.Crypto.Computational.Nonuniform.RandomToRandom
 public import CslibFrontier.Foundations.LinearAlgebra.Interpolation
 public import CslibFrontier.Foundations.Data.ZMod.SquareModulus
 public import CslibFrontier.Crypto.Primitives.AMDCode
