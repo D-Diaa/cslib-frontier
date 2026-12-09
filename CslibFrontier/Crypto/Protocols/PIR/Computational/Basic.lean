@@ -56,10 +56,6 @@ live in `CslibFrontier.Crypto.Protocols.PIR.Computational.Family`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.query_comap`,
-  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.answer_comap`,
-  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.reconstruct_comap`: unfolding
-  equations for `SingleServerCPIR.comap`.
 * `Cslib.Crypto.Protocols.PIR.Computational.wordINDCPA_pkCiphertextQuery_indistinguishable`:
   `Encryption.WordINDCPA` implies computational indistinguishability of public-key ciphertext
   queries for equal-length messages.
@@ -78,9 +74,6 @@ live in `CslibFrontier.Crypto.Protocols.PIR.Computational.Family`.
   `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsChosenIndexPrivate.comap`,
   `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.HasCommBound.comap`: `comap` preserves
   correctness, privacy, and communication bounds.
-* `Cslib.Crypto.Protocols.PIR.Computational.length_oneHotBits`,
-  `Cslib.Crypto.Protocols.PIR.Computational.getElem_oneHotBits`: length and indexing lemmas for
-  `oneHotBits`.
 
 ## Scope and modeling boundaries
 
