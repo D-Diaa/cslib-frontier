@@ -13,7 +13,10 @@ public import CslibFrontier.Crypto.Computational.Signature.Aggregate
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
+import CslibFrontier.Languages.Probabilistic.Simulation
+import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # BGLS aggregate signatures: algebraic core and typed ROM KOSK step
@@ -47,17 +50,17 @@ Word-level efficiency certification and asymptotic security remain open in #5293
 * `Cslib.Crypto.BGLS.KoskForgery`, `Cslib.Crypto.BGLS.KoskForger`,
   `Cslib.Crypto.BGLS.KoskForger.CallBounded`, `Cslib.Crypto.BGLS.koskCertified`,
   `Cslib.Crypto.BGLS.koskAdmissible`, `Cslib.Crypto.BGLS.koskGame`,
-  `Cslib.Crypto.BGLS.koskToSingleForger`: generalized KOSK aggregate game (unique fresh `(pk*, m*)`,
-  arbitrary repeated `pk*` on already-signed messages) and its zero-loss typed ROM reduction to
-  single-signer BLS.
+  `Cslib.Crypto.BGLS.koskCorrection`, `Cslib.Crypto.BGLS.logSignHandler`,
+  `Cslib.Crypto.BGLS.koskToSingleForger`: generalized KOSK aggregate game (unique fresh
+  `(pk*, m*)`, arbitrary repeated `pk*` on already-signed messages) and its exposed zero-loss
+  typed ROM reduction to single-signer BLS.
 
 ## Main results
 
 * `Cslib.Crypto.BGLS.verify_sum_of_verify`, `Cslib.Crypto.BGLS.verify_sum_honest`: correctness of
   signature aggregation (`sigs.sum`).
-* `Cslib.Crypto.BGLS.verify_append`, `Cslib.Crypto.BGLS.verify_perm`,
-  `Cslib.Crypto.BGLS.verify_unique`: incremental aggregation, permutation invariance, and uniqueness
-  under `Function.Injective (fun σ => e σ g₁)`.
+* `Cslib.Crypto.BGLS.verify_append`, `Cslib.Crypto.BGLS.verify_perm`: incremental aggregation and
+  permutation invariance.
 * `Cslib.Crypto.BGLS.rogueKey_attack`, `Cslib.Crypto.BGLS.callBounded_rogueKeyForger`,
   `Cslib.Crypto.BGLS.succProbability_unrestrictedGame_rogueKeyForger_eq_one`: algebraic and
   probability-one typed-ROM rogue-key attack on repeated messages.
@@ -107,12 +110,6 @@ private theorem zipWith_eq_map_zip (e : G₀ →ₗ[F] G₁ →ₗ[F] GT) (hs : 
   | nil => simp
   | cons h hs ih => cases pks <;> simp [ih]
 
-private theorem pair_sum_left (e : G₀ →ₗ[F] G₁ →ₗ[F] GT) (g₁ : G₁) (sigs : List G₀) :
-    e sigs.sum g₁ = (sigs.map fun s => e s g₁).sum := by
-  induction sigs with
-  | nil => simp
-  | cons s sigs ih => simp [ih]
-
 /-- **Correctness of aggregation** (after [BonehGentryLynnShacham2003]): if each signature
 satisfies `e(σᵢ, g₁) = e(hᵢ, pkᵢ)`, then their sum `sigs.sum` verifies for `(pks, hs)`. -/
 theorem verify_sum_of_verify (e : G₀ →ₗ[F] G₁ →ₗ[F] GT) (g₁ : G₁) {pks : List G₁}
@@ -121,10 +118,11 @@ theorem verify_sum_of_verify (e : G₀ →ₗ[F] G₁ →ₗ[F] GT) (g₁ : G₁
       e (sigs[i]'(hsig ▸ hi)) g₁ = e hs[i] (pks[i]'(hpk ▸ hi))) :
     verify e g₁ pks hs sigs.sum := by
   refine ⟨hpk, ?_⟩
-  rw [pair_sum_left]
+  change (e.flip g₁) sigs.sum = _
+  rw [map_list_sum]
   congr 1
   refine List.ext_getElem (by simp [hpk, hsig]) fun i h₁ _ => ?_
-  simp only [List.getElem_map, List.getElem_zipWith]
+  simp only [List.getElem_map, List.getElem_zipWith, LinearMap.flip_apply]
   exact hver i (by simpa [hsig] using h₁)
 
 /-- **Honest BGLS aggregation verifies**: for `pkᵢ = skᵢ • g₁` and `σᵢ = skᵢ • hᵢ`, the sum of
@@ -156,21 +154,13 @@ theorem verify_perm (e : G₀ →ₗ[F] G₁ →ₗ[F] GT) (g₁ : G₁) {pks₁
     exact (hperm.map _).sum_eq
   simp only [verify, hl₁, hl₂, hsum, true_and]
 
-/-- **Unique aggregate signatures**: when `σ ↦ e(σ, g₁)` is injective, a `(pks, hs)` pair has at
-most one valid aggregate signature. -/
-theorem verify_unique {e : G₀ →ₗ[F] G₁ →ₗ[F] GT} {g₁ : G₁}
-    (hinj : Function.Injective fun σ : G₀ => e σ g₁) {pks : List G₁} {hs : List G₀}
-    {σ₁ σ₂ : G₀} (h₁ : verify e g₁ pks hs σ₁) (h₂ : verify e g₁ pks hs σ₂) :
-    σ₁ = σ₂ :=
-  hinj (h₁.2.trans h₂.2.symm)
-
 end Algebraic
 
 /-- **Rogue-key attack** on plain BGLS aggregation with repeated messages: for any honest key
 `pk₁`, hash point `h`, and scalar `β`, the rogue key `pk₂ = β • g₁ - pk₁` and signature `β • h`
 verify on `([pk₁, pk₂], [h, h])` without knowing the secret key of `pk₁` (`β = 0` yields
 `pk₂ = -pk₁`, `σ = 0`). -/
-theorem rogueKey_attack {F G₀ G₁ GT : Type*} [CommRing F] [AddCommGroup G₀] [AddCommGroup G₁]
+theorem rogueKey_attack {F G₀ G₁ GT : Type*} [CommSemiring F] [AddCommMonoid G₀] [AddCommGroup G₁]
     [AddCommGroup GT] [Module F G₀] [Module F G₁] [Module F GT] (e : G₀ →ₗ[F] G₁ →ₗ[F] GT)
     (g₁ pk₁ : G₁) (h : G₀) (β : F) :
     verify e g₁ [pk₁, β • g₁ - pk₁] [h, h] (β • h) := by
@@ -187,32 +177,6 @@ private abbrev FSpec (P : PairingGroupFamily) (d : P.G₀.Desc) :=
     OracleComp (fun _ : List Bool => P.G₀.Carrier d) (List (P.G₀.Carrier d)) :=
   ms.mapM fun m => OracleComp.query (spec := fun _ : List Bool => P.G₀.Carrier d) m
 
-private def hashAllForger (P : PairingGroupFamily) (d : P.G₀.Desc) (ms : List (List Bool)) :
-    OracleComp (FSpec P d) (List (P.G₀.Carrier d)) :=
-  ms.mapM fun m => OracleComp.query (spec := FSpec P d) (.inr m)
-
-private theorem isCostBounded_hashAllForger_sign (P : PairingGroupFamily) (d : P.G₀.Desc)
-    (ms : List (List Bool)) :
-    IsCostBounded ROMSignature.signingCost (hashAllForger P d ms) 0 := by
-  induction ms with
-  | nil => exact IsCostBounded.pure _ 0
-  | cons m ms ih =>
-    have h := (IsCostBounded.query (cost := ROMSignature.signingCost) (spec := FSpec P d)
-      (.inr m)).bind fun a => ih.bind fun as => IsCostBounded.pure (a :: as) 0
-    simpa [hashAllForger, ROMSignature.signingCost] using h
-
-private theorem isCostBounded_hashAllForger_hash (P : PairingGroupFamily) (d : P.G₀.Desc)
-    (ms : List (List Bool)) :
-    IsCostBounded ROMSignature.hashCost (hashAllForger P d ms) ms.length := by
-  induction ms with
-  | nil => exact IsCostBounded.pure _ 0
-  | cons m ms ih =>
-    have h := (IsCostBounded.query (cost := ROMSignature.hashCost) (spec := FSpec P d)
-      (.inr m)).bind fun a => ih.bind fun as => IsCostBounded.pure (a :: as) 0
-    refine (by simpa [hashAllForger, ROMSignature.hashCost] using h :
-      IsCostBounded ROMSignature.hashCost (hashAllForger P d (m :: ms)) (1 + ms.length)).mono ?_
-    simp [Nat.add_comm]
-
 private theorem beq_list_bool : (instBEqOfDecidableEq : BEq (List Bool)) = List.instBEq :=
   lawful_beq_subsingleton _ _
 
@@ -227,36 +191,21 @@ private theorem oracle_lookup_and_preserve (P : PairingGroupFamily) (d : P.G₀.
   rw [beq_list_bool] at h
   exact ⟨h.1, h.2.1⟩
 
-private theorem run_hashAll_cons (P : PairingGroupFamily) (d : P.G₀.Desc)
-    [Fintype (P.G₀.Carrier d)] (m : List Bool) (ms : List (List Bool))
-    (cache : List (List Bool × P.G₀.Carrier d)) :
-    (interpret (ROMSignature.oracle (P.G₀.Carrier d)) (hashAll P d (m :: ms))).run cache =
-      ((ROMSignature.oracle (P.G₀.Carrier d) m).run cache).bind fun a =>
-        ((interpret (ROMSignature.oracle (P.G₀.Carrier d)) (hashAll P d ms)).run a.2).map
-          fun r => (a.1 :: r.1, r.2) := by
-  simp [hashAll, List.mapM_cons, interp_norm]
-
-private theorem run_handler_hashAllForger (P : PairingGroupFamily) (d : P.G₀.Desc)
+private theorem run_handler_hashAll (P : PairingGroupFamily) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] (α : ZMod (P.G₀.order d)) (ms : List (List Bool))
     (cache : List (List Bool × P.G₀.Carrier d)) (signed : List (List Bool)) :
     (interpret (ROMSignature.handler (P.blsTypedROMScheme d) α)
-        (hashAllForger P d ms)).run (cache, signed) =
+        (ms.mapM fun m => OracleComp.query (spec := FSpec P d) (.inr m))).run (cache, signed) =
       ((interpret (ROMSignature.oracle (P.G₀.Carrier d)) (hashAll P d ms)).run cache).map
         fun r => (r.1, (r.2, signed)) := by
   induction ms generalizing cache with
-  | nil => simp [hashAllForger, hashAll, interp_norm]
+  | nil => simp [hashAll, interp_norm]
   | cons m ms ih =>
-    rw [run_hashAll_cons]
-    simp only [hashAllForger, hashAll] at ih ⊢
-    simp only [List.mapM_cons, interp_norm, StateT.run_bind]
-    simp only [ROMSignature.handler, StateT.run, PMF.map_bind, PMF.map_comp, Function.comp_def,
-      PMF.monad_pure_eq_pure, PMF.monad_bind_eq_bind, PMF.bind_bind, PMF.pure_bind]
-    congr 1
-    funext a
-    have h := ih a.2
-    simp only [StateT.run] at h
-    rw [h]
-    simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+    simp only [hashAll, List.mapM_cons, interp_norm, StateT.run_bind]
+    simp only [ROMSignature.handler, StateT.run, pmf_norm]
+    exact congrArg _ (funext fun a => by
+      simpa [StateT.run, hashAll, PMF.map, pmf_norm] using
+        congrArg (PMF.map fun r => (a.1 :: r.1, r.2)) (ih a.2))
 
 private theorem mem_support_hashAll (P : PairingGroupFamily) (d : P.G₀.Desc)
     [Fintype (P.G₀.Carrier d)] {ms : List (List Bool)}
@@ -266,25 +215,17 @@ private theorem mem_support_hashAll (P : PairingGroupFamily) (d : P.G₀.Desc)
       cache).support) :
     r.1.length = ms.length ∧
       (∀ q c, cache.lookup q = some c → r.2.lookup q = some c) ∧
-      ∀ (i : ℕ) (hi : i < ms.length) (hi' : i < r.1.length), r.2.lookup ms[i] = some r.1[i] := by
+      ∀ p ∈ ms.zip r.1, r.2.lookup p.1 = some p.2 := by
   induction ms generalizing cache r with
   | nil =>
-    simp only [hashAll, List.mapM_nil, interp_norm] at hr
-    rw [show (pure ([], cache) : PMF _) = PMF.pure ([], cache) from rfl, PMF.support_pure,
-      Set.mem_singleton_iff] at hr
-    subst hr
+    supp_cases hr [hashAll, List.mapM_nil, interp_norm, pmf_norm]
     simp
   | cons m ms ih =>
-    rw [run_hashAll_cons] at hr
-    simp only [PMF.support_bind, PMF.support_map, Set.mem_iUnion, Set.mem_image] at hr
-    obtain ⟨a, ha, r', hr', rfl⟩ := hr
+    supp_cases hr [hashAll, List.mapM_cons, interp_norm, pmf_norm] with ⟨a, ha, r', hr', rfl⟩
     obtain ⟨hlen, hpres, hlook⟩ := ih hr'
     obtain ⟨ha₁, ha₂⟩ := oracle_lookup_and_preserve P d ha
-    refine ⟨by simp [hlen], fun q c hq => hpres q c (ha₂ q c hq), ?_⟩
-    intro i hi hi'
-    cases i with
-    | zero => simpa using hpres _ _ ha₁
-    | succ i => simpa using hlook i (by simpa using hi) (by simpa using hi')
+    exact ⟨by simp [hlen], fun q c hq => hpres q c (ha₂ q c hq),
+      fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ hpres _ _ ha₁) (hlook p)⟩
 
 /-! ### Unrestricted typed-ROM game and rogue-key attack -/
 
@@ -495,7 +436,9 @@ theorem koskGame_eq [Fintype (P.G₀.Carrier d)] (N : ℕ) (A : KoskForger P d) 
         decide (verify (P.pair d) (P.G₁.generator d) forged.pks hs.1 forged.sig)) := by
   rfl
 
-private def koskCorrection (pk : P.G₁.Carrier d) (pairs : List (List Bool × P.G₀.Carrier d)) :
+/-- Algebraic correction subtracted from a forged KOSK aggregate signature: sums logged challenge
+signatures on `pk` and certified co-signer signatures `skᵢ • hᵢ` on all other keys. -/
+@[expose] def koskCorrection (pk : P.G₁.Carrier d) (pairs : List (List Bool × P.G₀.Carrier d)) :
     List (P.G₁.Carrier d) → List (List Bool) →
       List (Option (ZMod (P.G₀.order d))) → List (P.G₀.Carrier d) → P.G₀.Carrier d
   | pk' :: pks, m :: ms, sk :: sks, h :: hs =>
@@ -503,37 +446,46 @@ private def koskCorrection (pk : P.G₁.Carrier d) (pairs : List (List Bool × P
       koskCorrection pk pairs pks ms sks hs
   | _, _, _, _ => 0
 
-private def logSignHandler : (q : List Bool ⊕ List Bool) →
-    StateT (List (List Bool × P.G₀.Carrier d)) (OracleComp (FSpec P d)) (FSpec P d q)
+/-- Signing-oracle logger wrapping `ROMSignature.ForgerSpec`: records `(m, σ)` for every signing
+call `.inl m` while forwarding hash calls `.inr q` unchanged. -/
+@[expose] def logSignHandler : (q : List Bool ⊕ List Bool) →
+    StateT (List (List Bool × P.G₀.Carrier d))
+      (OracleComp (ROMSignature.ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d)
+        (P.G₀.Carrier d)))
+      (ROMSignature.ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d) q)
   | .inl m => fun pairs =>
-    (fun σ => (σ, (m, σ) :: pairs)) <$> OracleComp.query (spec := FSpec P d) (.inl m)
+    (fun σ => (σ, (m, σ) :: pairs)) <$>
+      OracleComp.query (spec := ROMSignature.ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d)
+        (P.G₀.Carrier d)) (Sum.inl m)
   | .inr q => fun pairs =>
-    (fun h => (h, pairs)) <$> OracleComp.query (spec := FSpec P d) (.inr q)
+    (fun h => (h, pairs)) <$>
+      OracleComp.query (spec := ROMSignature.ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d)
+        (P.G₀.Carrier d)) (Sum.inr q)
 
-private def koskPost (N : ℕ) (pk : P.G₁.Carrier d)
-    (res : KoskForgery P d × List (List Bool × P.G₀.Carrier d)) :
-    OracleComp (FSpec P d) (List Bool × P.G₀.Carrier d) :=
-  let ⟨forged, pairs⟩ := res
-  if forged.ms.length ≤ N then
-    let j := (forged.pks.zip forged.ms).findIdx
-      fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)
-    (fun hs => (forged.ms.getD j [],
-      forged.sig - koskCorrection P d pk pairs forged.pks forged.ms forged.sks hs)) <$>
-      hashAllForger P d forged.ms
-  else
-    pure ([], 0)
-
-/-- Uncertified fixed-group typed ROM zero-loss KOSK-to-BLS reduction: logs `(m, σ_m)` pairs from
-the signing oracle, hashes all forged messages (when `ms.length ≤ N`), and strips both certified
-non-challenge entries and logged repeated challenge entries. Word-level `IsOraclePPT`
-certification is tracked in #5293 and #5739. -/
-def koskToSingleForger (N : ℕ) (A : KoskForger P d) :
+/-- Uncertified fixed-group typed ROM zero-loss KOSK-to-BLS reduction (exposed to match
+`PairingGroupFamily.blsBankedReduction`): logs `(m, σ_m)` pairs from the signing oracle, hashes all
+forged messages (when `ms.length ≤ N`), and strips both certified non-challenge entries and logged
+repeated challenge entries. Word-level `IsOraclePPT` certification is tracked in #5293 and
+#5739. -/
+@[expose] def koskToSingleForger (N : ℕ) (A : KoskForger P d) :
     ROMSignature.Forger (P.G₁.Carrier d) (List Bool) (P.G₀.Carrier d) (List Bool)
       (P.G₀.Carrier d) where
   Coins := A.Coins
   coins := A.coins
-  forge pk c :=
-    (OracleComp.interpret (logSignHandler P d) (A.forge pk c)).run [] >>= koskPost P d N pk
+  forge pk c := do
+    let ⟨forged, pairs⟩ ← (OracleComp.interpret (logSignHandler P d) (A.forge pk c)).run []
+    if forged.ms.length ≤ N then
+      let j := (forged.pks.zip forged.ms).findIdx
+        fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)
+      let hs ← forged.ms.mapM fun m =>
+        OracleComp.query
+          (spec := ROMSignature.ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d)
+            (P.G₀.Carrier d))
+          (.inr m)
+      return (forged.ms.getD j [],
+        forged.sig - koskCorrection P d pk pairs forged.pks forged.ms forged.sks hs)
+    else
+      return ([], 0)
 
 /-- `koskToSingleForger` preserves the exact signing-query budget `Qs` and uses at most `Qro + N`
 random-oracle hash queries. -/
@@ -551,334 +503,119 @@ theorem callBounded_koskToSingleForger (N : ℕ) {A : KoskForger P d} {Qs Qro : 
     IsCostBounded.run_interpret (fun q _ => by
       cases q <;> exact (isCostBounded_map_iff _ _ _).mpr
         (IsCostBounded.query (spec := FSpec P d) _)) (hA pk c).2 []
-  refine ⟨(hlog_s.bind (m := 0) fun res => ?_).mono (by omega), hlog_h.bind fun res => ?_⟩
-  · rcases res with ⟨forged, pairs⟩
-    unfold koskPost
-    dsimp only
+  refine ⟨(hlog_s.bind (m := 0) fun ⟨forged, pairs⟩ => ?_).mono (by omega),
+    hlog_h.bind fun ⟨forged, pairs⟩ => ?_⟩
+  · dsimp only
     split_ifs
-    · rw [map_eq_bind_pure_comp]
-      exact (isCostBounded_hashAllForger_sign P d _).bind fun _ => IsCostBounded.pure _ 0
+    · have h := IsCostBounded.mapM (cost := ROMSignature.signingCost) (n := 0)
+        (inputs := forged.ms) fun m _ =>
+          (IsCostBounded.query (cost := ROMSignature.signingCost) (spec := FSpec P d) (.inr m))
+      exact (h.mono (by simp)).bind fun _ => IsCostBounded.pure _ 0
     · exact IsCostBounded.pure _ 0
-  · rcases res with ⟨forged, pairs⟩
-    unfold koskPost
-    dsimp only
+  · dsimp only
     split_ifs with hN
-    · rw [map_eq_bind_pure_comp]
-      exact ((isCostBounded_hashAllForger_hash P d _).bind fun _ =>
-        IsCostBounded.pure _ 0).mono (by omega)
+    · have h := IsCostBounded.mapM (cost := ROMSignature.hashCost) (n := 1)
+        (inputs := forged.ms) fun m _ =>
+          (IsCostBounded.query (cost := ROMSignature.hashCost) (spec := FSpec P d) (.inr m))
+      exact (h.mono (by simp [hN])).bind fun _ => IsCostBounded.pure _ 0
     · exact IsCostBounded.pure _ N
 
-private theorem koskEntry_pair_eq (pk pk₀ : P.G₁.Carrier d)
-    (pairs : List (List Bool × P.G₀.Carrier d)) (m₀ : List Bool)
-    (sk₀ : Option (ZMod (P.G₀.order d))) (h₀ : P.G₀.Carrier d)
-    (hnotfresh : ¬ (pk₀ = pk ∧ m₀ ∉ pairs.map Prod.fst))
-    (hcert : koskCertified P d pk (pk₀, sk₀) = true)
-    (hlog : m₀ ∈ pairs.map Prod.fst →
-      ∃ σm, pairs.lookup m₀ = some σm ∧ P.pair d σm (P.G₁.generator d) = P.pair d h₀ pk) :
-    P.pair d h₀ pk₀ =
-      P.pair d (if pk₀ = pk then (pairs.lookup m₀).getD 0 else sk₀.getD 0 • h₀)
-        (P.G₁.generator d) := by
-  by_cases hpk : pk₀ = pk
-  · subst hpk
-    have hm : m₀ ∈ pairs.map Prod.fst := by
-      by_contra hn
-      exact hnotfresh ⟨rfl, hn⟩
-    obtain ⟨σm, hlk, hpeq⟩ := hlog hm
-    simp [hlk, hpeq]
-  · simp only [koskCertified, hpk, decide_false, Bool.false_or, Option.any_eq_true,
-      decide_eq_true_eq] at hcert
-    obtain ⟨sk, rfl, hsk⟩ := hcert
-    rw [ite_eq_right_iff.mpr fun h => absurd h hpk, Option.getD_some, ← hsk,
-      map_smul, map_smul, LinearMap.smul_apply]
-
-private theorem kosk_sum_sub_zero (pk : P.G₁.Carrier d)
+private theorem kosk_sum_sub (pk : P.G₁.Carrier d)
     (pairs : List (List Bool × P.G₀.Carrier d)) :
     ∀ (pks : List (P.G₁.Carrier d)) (ms : List (List Bool))
       (sks : List (Option (ZMod (P.G₀.order d)))) (hs : List (P.G₀.Carrier d)),
       pks.length = ms.length → pks.length = sks.length → pks.length = hs.length →
-      (pks.zip ms).countP (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) = 0 →
+      (pks.zip ms).countP (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) ≤ 1 →
       (pks.zip sks).all (koskCertified P d pk) = true →
-      (∀ (m : List Bool) (h : P.G₀.Carrier d), (m, h) ∈ ms.zip hs → m ∈ pairs.map Prod.fst →
+      (∀ m h, (m, h) ∈ ms.zip hs → m ∈ pairs.map Prod.fst →
         ∃ σm, pairs.lookup m = some σm ∧ P.pair d σm (P.G₁.generator d) = P.pair d h pk) →
       (List.zipWith (fun h pk' => P.pair d h pk') hs pks).sum -
-        P.pair d (koskCorrection P d pk pairs pks ms sks hs) (P.G₁.generator d) = 0
+        P.pair d (koskCorrection P d pk pairs pks ms sks hs) (P.G₁.generator d) =
+        if (pks.zip ms).countP (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) = 0
+        then 0
+        else P.pair d (hs.getD ((pks.zip ms).findIdx
+          fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) 0) pk
   | [], [], [], [], _, _, _, _, _, _ => by simp [koskCorrection]
   | pk₀ :: pks, m₀ :: ms, sk₀ :: sks, h₀ :: hs, hlm, hls, hlh, hcnt, hall, hlog => by
     simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hall
-    simp only [List.zip_cons_cons, List.countP_cons] at hcnt
-    have hnf : ¬ (pk₀ = pk ∧ m₀ ∉ pairs.map Prod.fst) := by
-      intro hf
-      simp only [hf.1, hf.2, not_false_eq_true, and_self, decide_true, ↓reduceIte] at hcnt
-      omega
-    have hhead := koskEntry_pair_eq P d pk pk₀ pairs m₀ sk₀ h₀ hnf hall.1 (hlog m₀ h₀ (by simp))
-    simp only [koskCorrection, List.zipWith_cons_cons, List.sum_cons, map_add,
-      LinearMap.add_apply]
-    rw [hhead, add_sub_add_left_eq_sub]
-    exact kosk_sum_sub_zero pk pairs pks ms sks hs (by simpa using hlm) (by simpa using hls)
-      (by simpa using hlh) (by omega) hall.2 fun m h hm => hlog m h (List.mem_cons_of_mem _ hm)
-
-private theorem kosk_sum_sub_one (pk : P.G₁.Carrier d)
-    (pairs : List (List Bool × P.G₀.Carrier d)) :
-    ∀ (pks : List (P.G₁.Carrier d)) (ms : List (List Bool))
-      (sks : List (Option (ZMod (P.G₀.order d)))) (hs : List (P.G₀.Carrier d)),
-      pks.length = ms.length → pks.length = sks.length → pks.length = hs.length →
-      (pks.zip ms).countP (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) = 1 →
-      (pks.zip sks).all (koskCertified P d pk) = true →
-      (∀ (m : List Bool) (h : P.G₀.Carrier d), (m, h) ∈ ms.zip hs → m ∈ pairs.map Prod.fst →
-        ∃ σm, pairs.lookup m = some σm ∧ P.pair d σm (P.G₁.generator d) = P.pair d h pk) →
-      let j := (pks.zip ms).findIdx fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)
-      j < ms.length ∧ (∀ hj : j < ms.length, ms[j] ∉ pairs.map Prod.fst) ∧
-        (List.zipWith (fun h pk' => P.pair d h pk') hs pks).sum -
-          P.pair d (koskCorrection P d pk pairs pks ms sks hs) (P.G₁.generator d) =
-          P.pair d (hs.getD j 0) pk
-  | [], [], [], [], _, _, _, hcnt, _, _ => by simp at hcnt
-  | pk₀ :: pks, m₀ :: ms, sk₀ :: sks, h₀ :: hs, hlm, hls, hlh, hcnt, hall, hlog => by
-    simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hall
-    simp only [List.zip_cons_cons, List.countP_cons] at hcnt
-    by_cases hfresh0 : pk₀ = pk ∧ m₀ ∉ pairs.map Prod.fst
-    · have hlk0 : pairs.lookup m₀ = none := by
-        cases h : pairs.lookup m₀ with
-        | none => rfl
-        | some σm =>
-          exact absurd (List.mem_map.mpr ⟨(m₀, σm), List.mem_of_lookup_eq_some h, rfl⟩) hfresh0.2
-      have hcnt' : (pks.zip ms).countP
+    simp only [List.zip_cons_cons, List.countP_cons, List.findIdx_cons] at hcnt ⊢
+    by_cases hf : pk₀ = pk ∧ m₀ ∉ pairs.map Prod.fst
+    · have hlk : pairs.lookup m₀ = none := List.lookup_eq_none_iff.mpr fun p hp =>
+        bne_iff_ne.mpr fun h => hf.2 (List.mem_map.mpr ⟨p, hp, h.symm⟩)
+      have h0 : (pks.zip ms).countP
           (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) = 0 := by
-        simp only [hfresh0.1, hfresh0.2, not_false_eq_true, and_self, decide_true,
-          ↓reduceIte] at hcnt
+        simp only [hf.1, hf.2, not_false_eq_true, and_self, decide_true, ↓reduceIte] at hcnt
         omega
-      have htail := kosk_sum_sub_zero P d pk pairs pks ms sks hs (by simpa using hlm)
-        (by simpa using hls) (by simpa using hlh) hcnt' hall.2
+      have ih := kosk_sum_sub pk pairs pks ms sks hs (by simpa using hlm)
+        (by simpa using hls) (by simpa using hlh) (by omega) hall.2
         fun m h hm => hlog m h (List.mem_cons_of_mem _ hm)
-      have hj0 : ((pk₀ :: pks).zip (m₀ :: ms)).findIdx
-          (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) = 0 := by
-        rw [List.zip_cons_cons, List.findIdx_cons]
-        simp only [hfresh0.1, hfresh0.2, not_false_eq_true, and_self, decide_true, ↓reduceIte]
-      refine ⟨by rw [hj0]; exact Nat.succ_pos _,
-        fun _ => by simpa only [hj0, List.getElem_cons_zero] using hfresh0.2, ?_⟩
-      rw [hj0]
-      simp only [koskCorrection, hfresh0.1, ↓reduceIte, hlk0, Option.getD_none, zero_add,
-        List.zipWith_cons_cons, List.sum_cons, List.getD_cons_zero]
-      rw [add_sub_assoc, htail, add_zero]
+      simp only [hf.1, hf.2, not_false_eq_true, and_self, decide_true, ↓reduceIte, h0,
+        one_ne_zero, koskCorrection, hlk, Option.getD_none, zero_add, List.zipWith_cons_cons,
+        List.sum_cons, List.getD_cons_zero] at ih ⊢
+      rw [add_sub_assoc, ih, add_zero]
     · have hcnt' : (pks.zip ms).countP
-          (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) = 1 := by
-        simp only [decide_eq_false hfresh0, Bool.false_eq_true, ↓reduceIte, add_zero] at hcnt
+          (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) ≤ 1 := by
+        simp only [decide_eq_false hf, Bool.false_eq_true, ↓reduceIte, add_zero] at hcnt
         exact hcnt
-      obtain ⟨hj, hmn, hsub⟩ := kosk_sum_sub_one pk pairs pks ms sks hs (by simpa using hlm)
+      have ih := kosk_sum_sub pk pairs pks ms sks hs (by simpa using hlm)
         (by simpa using hls) (by simpa using hlh) hcnt' hall.2
         fun m h hm => hlog m h (List.mem_cons_of_mem _ hm)
-      have hjs : ((pk₀ :: pks).zip (m₀ :: ms)).findIdx
-          (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) =
-          (pks.zip ms).findIdx (fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)) + 1 := by
-        rw [List.zip_cons_cons, List.findIdx_cons]
-        simp only [decide_eq_false hfresh0, Bool.false_eq_true, ↓reduceIte]
-      have hhead := koskEntry_pair_eq P d pk pk₀ pairs m₀ sk₀ h₀ hfresh0 hall.1
-        (hlog m₀ h₀ (by simp))
-      refine ⟨by rw [hjs]; exact Nat.succ_lt_succ hj,
-        fun _ => by simpa only [hjs, List.getElem_cons_succ] using hmn hj, ?_⟩
-      simp only [hjs, koskCorrection, List.zipWith_cons_cons, List.sum_cons, map_add,
-        LinearMap.add_apply, List.getD_cons_succ]
-      rw [hhead, add_sub_add_left_eq_sub]
-      exact hsub
+      have hhead : P.pair d h₀ pk₀ = P.pair d
+          (if pk₀ = pk then (pairs.lookup m₀).getD 0 else sk₀.getD 0 • h₀) (P.G₁.generator d) := by
+        by_cases hpk : pk₀ = pk
+        · subst hpk
+          obtain ⟨σm, hlk, hpeq⟩ := hlog m₀ h₀ (by simp) (by tauto)
+          simp [hlk, hpeq]
+        · simp only [koskCertified, hpk, decide_false, Bool.false_or, Option.any_eq_true,
+            decide_eq_true_eq] at hall
+          obtain ⟨sk, rfl, hsk⟩ := hall.1
+          rw [ite_eq_right_iff.mpr fun h => absurd h hpk, Option.getD_some, ← hsk]
+          simp
+      simp only [decide_eq_false hf, Bool.false_eq_true, ↓reduceIte, add_zero, koskCorrection,
+        List.zipWith_cons_cons, List.sum_cons, map_add, LinearMap.add_apply, List.getD_cons_succ]
+      rw [hhead, add_sub_add_left_eq_sub, ih]
 
 private theorem run_handler_logSign [Fintype (P.G₀.Carrier d)] (α : ZMod (P.G₀.order d))
-    {γ : Type} (prog : OracleComp (FSpec P d) γ)
-    (cache : List (List Bool × P.G₀.Carrier d)) (pairs : List (List Bool × P.G₀.Carrier d)) :
+    {γ : Type} (prog : OracleComp (FSpec P d) γ) :
     ((interpret (ROMSignature.handler (P.blsTypedROMScheme d) α)
-        ((interpret (logSignHandler P d) prog).run pairs)).run
-          (cache, pairs.map Prod.fst)).map (fun ((a, _), st) => (a, st)) =
-      (interpret (ROMSignature.handler (P.blsTypedROMScheme d) α) prog).run
-        (cache, pairs.map Prod.fst) := by
-  induction prog using OracleComp.induction generalizing cache pairs with
-  | pure a => simp [interp_norm, pmf_norm]
-  | query_bind q cont ih =>
-    change ((interpret (ROMSignature.handler (P.blsTypedROMScheme d) α)
-        ((interpret (logSignHandler P d) (OracleComp.query q >>= cont)).run pairs)).run
-          (cache, pairs.map Prod.fst)).map (fun ((a, _), st) => (a, st)) =
-      (interpret (ROMSignature.handler (P.blsTypedROMScheme d) α)
-        (OracleComp.query q >>= cont)).run (cache, pairs.map Prod.fst)
-    cases q with
-    | inl m =>
-      simp only [interpret_bind, interpret_query, logSignHandler, StateT.run_bind]
-      dsimp only [StateT.run]
-      simp only [interpret_map, interpret_query, ROMSignature.handler,
-        PairingGroupFamily.blsTypedROMScheme]
-      dsimp only [Functor.map, StateT.map, StateT.run]
-      simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
-        PMF.map_bind]
-      exact PMF.bind_congr_on_support _ _ _ fun hc _ =>
-        ih (α • hc.1) hc.2 ((m, α • hc.1) :: pairs)
-    | inr x =>
-      simp only [interpret_bind, interpret_query, logSignHandler, StateT.run_bind]
-      dsimp only [StateT.run]
-      simp only [interpret_map, interpret_query, ROMSignature.handler]
-      dsimp only [Functor.map, StateT.map, StateT.run]
-      simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
-        PMF.map_bind]
-      exact PMF.bind_congr_on_support _ _ _ fun hc _ => ih hc.1 hc.2 pairs
+        ((interpret (logSignHandler P d) prog).run [])).run ([], [])).map
+          (fun ((a, _), st) => (a, st)) =
+      (interpret (ROMSignature.handler (P.blsTypedROMScheme d) α) prog).run ([], []) := by
+  rw [run_interpret_run_interpret, PMF.monad_map_eq_map, PMF.map_comp]
+  exact run_interpret_map_state _ _ Prod.snd (fun q st => by
+    rcases q with m | x <;>
+      (simp only [logSignHandler, StateT.run, interp_norm, ROMSignature.handler,
+         PairingGroupFamily.blsTypedROMScheme]
+       simp [Functor.map, StateT.map, pmf_norm])) prog ([], ([], []))
 
 private theorem support_handler_logSign [Fintype (P.G₀.Carrier d)] (α : ZMod (P.G₀.order d))
     {γ : Type} (prog : OracleComp (FSpec P d) γ)
-    {cache : List (List Bool × P.G₀.Carrier d)} {pairs : List (List Bool × P.G₀.Carrier d)}
-    (hinv : ∀ m σ, (m, σ) ∈ pairs → ∃ h, cache.lookup m = some h ∧ σ = α • h)
     {res : (γ × List (List Bool × P.G₀.Carrier d)) ×
       (List (List Bool × P.G₀.Carrier d) × List (List Bool))}
     (hres : res ∈ ((interpret (ROMSignature.handler (P.blsTypedROMScheme d) α)
-        ((interpret (logSignHandler P d) prog).run pairs)).run
-          (cache, pairs.map Prod.fst)).support) :
+        ((interpret (logSignHandler P d) prog).run [])).run ([], [])).support) :
     res.1.2.map Prod.fst = res.2.2 ∧
       ∀ m σ, (m, σ) ∈ res.1.2 → ∃ h, res.2.1.lookup m = some h ∧ σ = α • h := by
-  induction prog using OracleComp.induction generalizing cache pairs with
-  | pure a =>
-    simp only [interpret_pure, StateT.run_pure, PMF.monad_pure_eq_pure, PMF.support_pure,
-      Set.mem_singleton_iff] at hres
-    subst hres
-    exact ⟨rfl, hinv⟩
-  | query_bind q cont ih =>
-    change res ∈ ((interpret (ROMSignature.handler (P.blsTypedROMScheme d) α)
-      ((interpret (logSignHandler P d) (OracleComp.query q >>= cont)).run pairs)).run
-        (cache, pairs.map Prod.fst)).support at hres
-    cases q with
-    | inl m =>
-      simp only [interpret_bind, interpret_query, logSignHandler, StateT.run_bind] at hres
-      dsimp only [StateT.run] at hres
-      simp only [interpret_map, interpret_query, ROMSignature.handler,
-        PairingGroupFamily.blsTypedROMScheme] at hres
-      dsimp only [Functor.map, StateT.map, StateT.run] at hres
-      simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
-        PMF.support_bind, Set.mem_iUnion] at hres
-      obtain ⟨hc, hhc, hrest⟩ := hres
-      obtain ⟨hlk, hpres⟩ := oracle_lookup_and_preserve P d hhc
-      refine ih (α • hc.1) ?_ hrest
-      rintro m' σ' hm'
-      rcases List.mem_cons.mp hm' with ⟨rfl, rfl⟩ | htl
-      · exact ⟨hc.1, hlk, rfl⟩
-      · obtain ⟨h, hh, rfl⟩ := hinv m' σ' htl
-        exact ⟨h, hpres _ _ hh, rfl⟩
-    | inr x =>
-      simp only [interpret_bind, interpret_query, logSignHandler, StateT.run_bind] at hres
-      dsimp only [StateT.run] at hres
-      simp only [interpret_map, interpret_query, ROMSignature.handler] at hres
-      dsimp only [Functor.map, StateT.map, StateT.run] at hres
-      simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
-        PMF.support_bind, Set.mem_iUnion] at hres
-      obtain ⟨hc, hhc, hrest⟩ := hres
-      obtain ⟨_, hpres⟩ := oracle_lookup_and_preserve P d hhc
-      refine ih hc.1 (fun m' σ' hm' => ?_) hrest
-      obtain ⟨h, hh, rfl⟩ := hinv m' σ' hm'
-      exact ⟨h, hpres _ _ hh, rfl⟩
-
-private theorem run_koskPost [Fintype (P.G₀.Carrier d)] (α : ZMod (P.G₀.order d)) (N : ℕ)
-    (pk : P.G₁.Carrier d) (forged : KoskForgery P d)
-    (pairs : List (List Bool × P.G₀.Carrier d)) (cache : List (List Bool × P.G₀.Carrier d))
-    (signed : List (List Bool)) :
-    (interpret (ROMSignature.handler (P.blsTypedROMScheme d) α)
-        (koskPost P d N pk (forged, pairs))).run (cache, signed) =
-      if forged.ms.length ≤ N then
-        let j := (forged.pks.zip forged.ms).findIdx
-          fun p => decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)
-        ((interpret (ROMSignature.oracle (P.G₀.Carrier d)) (hashAll P d forged.ms)).run cache).map
-          fun r => ((forged.ms.getD j [],
-            forged.sig - koskCorrection P d pk pairs forged.pks forged.ms forged.sks r.1),
-            (r.2, signed))
-      else
-        PMF.pure (([], 0), (cache, signed)) := by
-  unfold koskPost
-  dsimp only
-  split_ifs
-  · simp only [interp_norm, StateT.run_map, run_handler_hashAllForger]
-    simp [PMF.map_comp, Function.comp_def]
-  · simp [interp_norm]
-
-private theorem logged_pair_eq (α : ZMod (P.G₀.order d))
-    {cache cache' : List (List Bool × P.G₀.Carrier d)}
-    {pairs : List (List Bool × P.G₀.Carrier d)} {ms : List (List Bool)} {hs : List (P.G₀.Carrier d)}
-    (hpinv : ∀ m σ, (m, σ) ∈ pairs → ∃ h, cache.lookup m = some h ∧ σ = α • h)
-    (hrlen : hs.length = ms.length)
-    (hpres : ∀ q c, cache.lookup q = some c → cache'.lookup q = some c)
-    (hget : ∀ (i : ℕ) (hi : i < ms.length) (hi' : i < hs.length), cache'.lookup ms[i] = some hs[i])
-    (m : List Bool) (h : P.G₀.Carrier d) (hm : (m, h) ∈ ms.zip hs) (hmp : m ∈ pairs.map Prod.fst) :
-    ∃ σm, pairs.lookup m = some σm ∧
-      P.pair d σm (P.G₁.generator d) = P.pair d h (α • P.G₁.generator d) := by
-  obtain ⟨k, hk, hkeq⟩ := List.mem_iff_getElem.mp hm
-  simp only [List.length_zip, hrlen, min_self] at hk
-  simp only [List.getElem_zip, Prod.mk.injEq] at hkeq
-  obtain ⟨rfl, rfl⟩ := hkeq
-  cases hlk : pairs.lookup ms[k] with
-  | none =>
-    exact absurd hmp fun h' => by
-      obtain ⟨p, hp, hpeq⟩ := List.mem_map.mp h'
-      have hb := List.lookup_eq_none_iff.mp hlk p hp
-      simp [hpeq] at hb
-  | some σm =>
-    obtain ⟨h', hh', rfl⟩ := hpinv ms[k] σm (List.mem_of_lookup_eq_some hlk)
-    have h1 := hpres ms[k] h' hh'
-    have h2 := hget k hk (hrlen.symm ▸ hk)
-    rw [h1, Option.some.injEq] at h2
-    rw [← h2]
-    exact ⟨α • h', rfl, by simp⟩
-
-private theorem koskGame_apply_true_le_single [Fintype (P.G₀.Carrier d)]
-    (N : ℕ) (A : KoskForger P d) :
-    koskGame P d N A true ≤
-      ROMSignature.eufCmaGame (P.blsTypedROMScheme d) (koskToSingleForger P d N A) true := by
-  unfold koskGame ROMSignature.eufCmaGame
-  simp only [koskToSingleForger, interpret_bind, StateT.run_bind]
-  simp only [PairingGroupFamily.blsTypedROMScheme, Bind.bind, Pure.pure, PMF.bind_map,
-    Function.comp_def]
-  refine Probability.PMF.bind_apply_mono_on_support _ _ fun α _ =>
-    Probability.PMF.bind_apply_mono_on_support _ _ fun c _ => ?_
-  have hlog := run_handler_logSign P d α (A.forge (α • P.G₁.generator d) c) [] []
-  simp only [PairingGroupFamily.blsTypedROMScheme, List.map_nil] at hlog
-  rw [← hlog, PMF.bind_map, PMF.bind_bind]
-  refine Probability.PMF.bind_apply_mono_on_support _ _ fun x hx => ?_
-  obtain ⟨hpfst, hpinv⟩ := support_handler_logSign P d α (A.forge (α • P.G₁.generator d) c)
-    (fun _ _ h => by cases h) hx
-  obtain ⟨⟨forged, pairs⟩, cache, signed⟩ := x
-  dsimp only at hpfst hpinv ⊢
-  have hpost := run_koskPost P d α N (α • P.G₁.generator d) forged pairs cache signed
-  simp only [PairingGroupFamily.blsTypedROMScheme] at hpost
-  rw [hpost]
-  split_ifs with hN
-  · rw [PMF.bind_map]
-    refine Probability.PMF.bind_apply_mono_on_support _ _ fun r hr => ?_
-    by_cases hc : (decide (forged.pks.length ≤ N) &&
-        koskAdmissible P d (α • P.G₁.generator d) forged.pks forged.ms forged.sks signed &&
-        decide (verify (P.pair d) (P.G₁.generator d) forged.pks r.1 forged.sig)) = true
-    swap
-    · rw [Bool.not_eq_true] at hc
-      simp [hc]
-    simp only [Bool.and_eq_true, decide_eq_true_eq, koskAdmissible] at hc
-    obtain ⟨⟨-, ⟨⟨⟨hlm, hls⟩, hcnt⟩, hall⟩⟩, hver⟩ := hc
-    obtain ⟨hrlen, hpres, hget⟩ := mem_support_hashAll P d hr
-    rw [← hpfst] at hcnt
-    obtain ⟨hj, hmn, hsub⟩ := kosk_sum_sub_one P d (α • P.G₁.generator d) pairs forged.pks forged.ms
-      forged.sks r.1 hlm hls hver.1 hcnt hall (logged_pair_eq P d α hpinv hrlen hpres hget)
-    set j := (forged.pks.zip forged.ms).findIdx fun p =>
-      decide (p.1 = α • P.G₁.generator d ∧ p.2 ∉ pairs.map Prod.fst)
-    have hlk : @List.lookup _ _ instBEqOfDecidableEq forged.ms[j] r.2 =
-        some (r.1[j]'(hrlen.symm ▸ hj)) := by
-      rw [beq_list_bool]
-      exact hget j hj (hrlen.symm ▸ hj)
-    have halg : α • P.pair d (r.1[j]'(hrlen.symm ▸ hj)) (P.G₁.generator d) =
-        P.pair d forged.sig (P.G₁.generator d) -
-          P.pair d (koskCorrection P d (α • P.G₁.generator d) pairs forged.pks forged.ms forged.sks
-            r.1) (P.G₁.generator d) := by
-      rw [hver.2, hsub]
-      simp [hrlen.symm ▸ hj]
-    refine le_trans (PMF.coe_le_one _ true) (le_of_eq ?_)
-    have hgd : forged.ms.getD j [] = forged.ms[j] := by simp [hj]
-    simp only [Function.comp_apply, hgd, interp_norm, StateT.run_map,
-      ROMSignature.run_oracle_of_lookup_eq_some hlk]
-    simp [halg, List.contains_eq_mem, show forged.ms[j] ∉ signed from hpfst ▸ hmn hj]
-  · have hf : ∀ hs : List (P.G₀.Carrier d),
-        (decide (forged.pks.length ≤ N) &&
-          koskAdmissible P d (α • P.G₁.generator d) forged.pks forged.ms forged.sks signed &&
-          decide (verify (P.pair d) (P.G₁.generator d) forged.pks hs forged.sig)) = false :=
-      fun hs => by
-        by_contra h
-        simp only [Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, koskAdmissible] at h
-        omega
-    simp [hf, PMF.bind_const]
+  supp_cases hres [run_interpret_run_interpret] with ⟨⟨a, pairs, cache, signed⟩, hmem, rfl⟩
+  refine run_interpret_invariant _ (fun st => st.1.map Prod.fst = st.2.2 ∧
+      ∀ m σ, (m, σ) ∈ st.1 → ∃ h, st.2.1.lookup m = some h ∧ σ = α • h)
+    (fun q st ⟨hfst, hinv⟩ _ _ hstep => ?_) prog ([], ([], [])) ⟨rfl, fun _ _ h => by cases h⟩
+    a (pairs, cache, signed) hmem
+  rcases q with m | x
+  · simp only [logSignHandler, StateT.run, interp_norm, ROMSignature.handler,
+      PairingGroupFamily.blsTypedROMScheme] at hstep
+    supp_cases hstep [Functor.map, StateT.map, StateT.run, pmf_norm]
+    rename_i hc hhc
+    obtain ⟨hlk, hpres⟩ := oracle_lookup_and_preserve P d hhc
+    exact ⟨by simp [hfst], fun m' σ' hm' => (List.mem_cons.mp hm').elim
+      (fun h => by cases h; exact ⟨hc.1, hlk, rfl⟩)
+      (fun htl => let ⟨h, hh, hσ⟩ := hinv m' σ' htl; ⟨h, hpres _ _ hh, hσ⟩)⟩
+  · simp only [logSignHandler, StateT.run, interp_norm, ROMSignature.handler] at hstep
+    supp_cases hstep [Functor.map, StateT.map, StateT.run, pmf_norm]
+    rename_i hc hhc
+    exact ⟨hfst, fun m' σ' hm' =>
+      let ⟨h, hh, hσ⟩ := hinv m' σ' hm'
+      ⟨h, (oracle_lookup_and_preserve P d hhc).2 _ _ hh, hσ⟩⟩
 
 /-- **Intermediate fixed-group typed ROM step (zero-loss generalized KOSK reduction to
 single-signer BLS)** (after [BonehGentryLynnShacham2003]): not an asymptotic word-level security
@@ -888,8 +625,66 @@ theorem succProbability_koskGame_le_single [Fintype (P.G₀.Carrier d)]
     (N : ℕ) (A : KoskForger P d) :
     Game.succProbability (koskGame P d N A) ≤
       Game.succProbability
-        (ROMSignature.eufCmaGame (P.blsTypedROMScheme d) (koskToSingleForger P d N A)) :=
-  ENNReal.toNNReal_mono (PMF.apply_ne_top _ _) (koskGame_apply_true_le_single P d N A)
+        (ROMSignature.eufCmaGame (P.blsTypedROMScheme d) (koskToSingleForger P d N A)) := by
+  apply ENNReal.toNNReal_mono (PMF.apply_ne_top _ _)
+  unfold koskGame ROMSignature.eufCmaGame
+  simp only [koskToSingleForger, interpret_bind, StateT.run_bind,
+    show (P.blsTypedROMScheme d).keyGen = (PMF.uniformOfFintype (ZMod (P.G₀.order d))).map
+      fun α => (α • P.G₁.generator d, α) from rfl, pmf_norm]
+  refine Probability.PMF.bind_apply_mono_on_support _ _ fun α _ =>
+    Probability.PMF.bind_apply_mono_on_support _ _ fun c _ => ?_
+  set pk := α • P.G₁.generator d
+  simp only [← run_handler_logSign P d α (A.forge pk c), pmf_norm]
+  refine Probability.PMF.bind_apply_mono_on_support _ _
+    fun ⟨⟨forged, pairs⟩, cache, signed⟩ hx => ?_
+  obtain ⟨hpfst, hpinv⟩ := support_handler_logSign P d α (A.forge pk c) hx
+  dsimp only at hpfst hpinv ⊢
+  split_ifs with hN
+  · simp only [interp_norm, StateT.run_bind, StateT.run_pure, run_handler_hashAll, pmf_norm]
+    refine Probability.PMF.bind_apply_mono_on_support _ _ fun r hr => ?_
+    cases hc : (decide (forged.pks.length ≤ N) &&
+        koskAdmissible P d pk forged.pks forged.ms forged.sks signed &&
+        decide (verify (P.pair d) (P.G₁.generator d) forged.pks r.1 forged.sig)) with
+    | false => simp
+    | true =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, koskAdmissible] at hc
+      obtain ⟨⟨-, ⟨⟨⟨hlm, hls⟩, hcnt⟩, hall⟩⟩, hver⟩ := hc
+      obtain ⟨hrlen, hpres, hget⟩ := mem_support_hashAll P d hr
+      rw [← hpfst] at hcnt
+      have hsub := kosk_sum_sub P d pk pairs forged.pks forged.ms forged.sks r.1
+        hlm hls hver.1 (by omega) hall fun m h hm hmp => by
+          obtain ⟨p, hp, hpeq⟩ := List.mem_map.mp hmp
+          obtain ⟨σm, hlk⟩ := Option.isSome_iff_exists.mp
+            (List.lookup_isSome_iff.mpr ⟨p, hp, beq_iff_eq.mpr hpeq.symm⟩)
+          obtain ⟨h', hh', rfl⟩ := hpinv m σm (List.mem_of_lookup_eq_some hlk)
+          have h2 : h' = h := Option.some.inj ((hpres m h' hh').symm.trans (hget (m, h) hm))
+          exact ⟨α • h', hlk, by simp [pk, h2]⟩
+      simp only [hcnt, one_ne_zero, ↓reduceIte] at hsub
+      set j := (forged.pks.zip forged.ms).findIdx fun p =>
+        decide (p.1 = pk ∧ p.2 ∉ pairs.map Prod.fst)
+      have hjz : j < (forged.pks.zip forged.ms).length :=
+        List.findIdx_lt_length_of_exists (List.countP_pos_iff.mp (by omega))
+      have hj : j < forged.ms.length := by simpa [hlm] using hjz
+      have hmn : forged.ms[j] ∉ signed := by
+        rw [← hpfst]
+        simpa only [List.getElem_zip] using
+          (of_decide_eq_true (List.findIdx_getElem (w := hjz))).2
+      have hlk : @List.lookup _ _ instBEqOfDecidableEq forged.ms[j] r.2 =
+          some (r.1[j]'(hrlen.symm ▸ hj)) :=
+        beq_list_bool ▸ hget (forged.ms[j], r.1[j]'(hrlen.symm ▸ hj))
+          (List.mem_iff_getElem.mpr ⟨j, by simp [hrlen, hj], by simp⟩)
+      refine le_trans (PMF.coe_le_one _ true) (le_of_eq ?_)
+      simp only [show forged.ms.getD j [] = forged.ms[j] by simp [hj],
+        PairingGroupFamily.blsTypedROMScheme, interp_norm,
+        ROMSignature.run_oracle_of_lookup_eq_some hlk]
+      simp [pk, hver.2, hsub, hrlen.symm ▸ hj, List.contains_eq_mem, hmn]
+  · suffices h : ∀ hs, (decide (forged.pks.length ≤ N) &&
+        koskAdmissible P d pk forged.pks forged.ms forged.sks signed &&
+        decide (verify (P.pair d) (P.G₁.generator d) forged.pks hs forged.sig)) = false by
+      simp [h, PMF.bind_const]
+    exact fun _ => Bool.eq_false_iff.mpr fun h => by
+      simp only [Bool.and_eq_true, decide_eq_true_eq, koskAdmissible] at h
+      omega
 
 /-- **Intermediate fixed-group typed ROM step (generalized KOSK aggregate security from co-CDH)**
 (after [BonehGentryLynnShacham2003]): not an asymptotic word-level security theorem
