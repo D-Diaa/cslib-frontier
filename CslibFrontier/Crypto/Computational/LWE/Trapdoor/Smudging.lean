@@ -46,12 +46,12 @@ open Cslib Cslib.Probability MeasureTheory
 open scoped NNReal ENNReal
 
 /-- Uniform integer vector with every coordinate in `[-B, B]`. -/
-@[expose] noncomputable def sampleBox (ι : Type) [Fintype ι] [DecidableEq ι] (B : ℕ) :
+@[expose] noncomputable def sampleBox (ι : Type*) [Fintype ι] [DecidableEq ι] (B : ℕ) :
     ProbComp (ι → ℤ) :=
   (fun x p => ((x p).val : ℤ) - B) <$> ProbComp.uniform (ι → ZMod (2 * B + 1))
 
 /-- Every coordinate of a box sample lies in `[-B, B]`. -/
-theorem natAbs_le_of_mem_support_sampleBox {ι : Type} [Fintype ι] [DecidableEq ι] {B : ℕ}
+theorem natAbs_le_of_mem_support_sampleBox {ι : Type*} [Fintype ι] [DecidableEq ι] {B : ℕ}
     {e : ι → ℤ} (he : e ∈ (ProbComp.eval (sampleBox ι B)).support) (p : ι) :
     (e p).natAbs ≤ B := by
   simp only [sampleBox, ProbComp.eval_map, PMF.support_map, Set.mem_image] at he
@@ -109,7 +109,7 @@ private theorem val_add_intCast {N : ℕ} [NeZero N] (a : ZMod N) (t : ℤ)
 
 /-- Interval smudging: shifting a box sample of radius `B` by `t` with `∀ p, (t p).natAbs ≤ T`
 moves it within statistical distance `|ι| * T / (2 * B + 1)`. -/
-theorem smudging_closeTo {ι : Type} [Fintype ι] [DecidableEq ι] (B : ℕ) (t : ι → ℤ) {T : ℕ}
+theorem smudging_closeTo {ι : Type*} [Fintype ι] [DecidableEq ι] (B : ℕ) (t : ι → ℤ) {T : ℕ}
     (ht : ∀ p, (t p).natAbs ≤ T) :
     CloseTo ((ProbComp.eval (sampleBox ι B)).map (· + t)) (ProbComp.eval (sampleBox ι B))
       (((Fintype.card ι * T : ℕ) : ℝ≥0) / (2 * B + 1) : ℝ≥0) := by
