@@ -10,16 +10,8 @@ module
 public import CslibFrontier.Crypto.Computational.OneWay
 public import CslibFrontier.Crypto.Computational.TargetCollisionResistant
 public import CslibFrontier.Foundations.Data.BitString.List.Operations
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Fold
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Div
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Eq
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Foundations.Data.BitString.List.Rows
@@ -28,10 +20,10 @@ import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.BitString.List
+import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Probability.PMF.Finiteness
 import CslibFrontier.Crypto.Game.Order
 import Mathlib.Data.List.GetD
 
@@ -148,13 +140,8 @@ theorem computableInPolyTime_naorYungPivot
     {γ : Type} {encIn : γ ↪ List Bool} {m : γ → ℕ} {δ : γ → List Bool}
     (hm : ComputableInPolyTime m encIn encUnary)
     (hδ : ComputableInPolyTime δ encIn encBits) :
-    ComputableInPolyTime (fun a => naorYungPivot (m a) (δ a)) encIn encUnary :=
-  (ComputableInPolyTime.headD (encA := encUnary) (encL := encList encUnary) 0).comp
-    (ComputableInPolyTime.filterWithInput (test := fun a i => (δ a).getD i false)
-      (ComputableInPolyTime.range.comp hm)
-      (ComputableInPolyTime.bitsGetDWithInput
-        (hδ.comp (ComputableInPolyTime.fst encIn encUnary))
-        (ComputableInPolyTime.snd encIn encUnary) false))
+    ComputableInPolyTime (fun a => naorYungPivot (m a) (δ a)) encIn encUnary := by
+  realize_ppt [naorYungPivot]
 
 /-- Canonical `{0, δ}`-coset representative of `y` at width `m`: normalize `y` to width `m` and XOR
 with `δ` when coordinate `naorYungPivot m δ` is `true`. -/
@@ -328,9 +315,7 @@ theorem isPPT_naorYungStepInverter
     {f : List Bool → List Bool} {adversary : TargetCollisionFinder}
     (hf : ComputableInPolyTime f encBits encBits) (ha : adversary.IsPPT) :
     IsPPT encBits (naorYungStepInverter f adversary) := by
-  have ⟨hchoose, hfind⟩ := ha
-  unfold naorYungStepInverter
-  exact IsPPTOn.isPPT (IsPPTOn.ite (by realize_ppt) (by realize_ppt) (by realize_ppt))
+  realize_ppt [naorYungStepInverter]
 
 private theorem naorYungStep_inversion_eval_eq
     {f : List Bool → List Bool} (hf_len : ∀ w, (f w).length = w.length)
@@ -719,10 +704,8 @@ polynomial-time and `adversary` is strict PPT. -/
 theorem isPPT_naorYungCascadeAdversary
     {f : List Bool → List Bool} {adversary : TargetCollisionFinder}
     (hf : ComputableInPolyTime f encBits encBits) (ha : adversary.IsPPT) :
-    (naorYungCascadeAdversary f adversary).IsPPT := by
-  have ⟨hchoose, hfind⟩ := ha
-  have := cascadeStateDecoder.computableInPolyTime
-  exact ⟨by ppt [naorYungCascadeAdversary], by ppt [naorYungCascadeAdversary]⟩
+    (naorYungCascadeAdversary f adversary).IsPPT :=
+  ⟨by realize_ppt [naorYungCascadeAdversary], by realize_ppt [naorYungCascadeAdversary]⟩
 
 private noncomputable def naorYungCascadeSlotTrial
     (f : List Bool → List Bool) (adversary : TargetCollisionFinder) (n slot : ℕ) : Game := do
@@ -872,8 +855,7 @@ theorem succProbability_targetCollisionGame_naorYungCompressionEval_le
   have hpos : (0 : ℝ≥0) < dyadicSize (n + 1) := by exact_mod_cast dyadicSize_pos (n + 1)
   rw [hcomp_eq, hred_eq, Game.succProbability_uniform, Fintype.card_fin,
     mul_div_cancel₀ _ hpos.ne']
-  have hmono := ENNReal.toNNReal_mono (by finiteness) hsum_le
-  rwa [ENNReal.toNNReal_sum fun s _ => PMF.apply_ne_top _ _] at hmono
+  ennreal_to_nnreal using hsum_le
 
 /-- **Naor–Yung `KeyedCompressionFamily`** ([NaorYung1989], Section 3; [Goldreich2004],
 Section 6.4.3.2): compresses `2(n + 1)`-bit blocks to `(n + 1)`-bit blocks under

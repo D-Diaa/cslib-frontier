@@ -27,6 +27,7 @@ import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
 import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringSequence
 import CslibFrontier.Tactic.FinsetCard
+import CslibFrontier.Tactic.NatDegree
 import CslibFrontier.Tactic.UpdateSimp
 import Mathlib.Data.List.GetD
 import Mathlib.FieldTheory.Finite.Basic
@@ -34,7 +35,6 @@ import Mathlib.LinearAlgebra.Dimension.Finrank
 import Mathlib.LinearAlgebra.FreeModule.Finite.Basic
 import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
 import Mathlib.RingTheory.PrincipalIdealDomain
-import Mathlib.Tactic.ComputeDegree
 import Mathlib.Tactic.Ring
 
 /-!
@@ -756,12 +756,6 @@ private theorem bmDisc_sub_shift {s : ℕ → K} {P Q : K[X]} {c : K} {sh L degQ
       rw [Polynomial.coeff_eq_zero_of_natDegree_lt (lt_of_le_of_lt hQ hgt), mul_zero, zero_mul]
     · simp only [hle, ↓reduceIte, zero_mul]
 
-private theorem natDegree_sub_shift_le {P Q : K[X]} {c : K} {sh L degQ : ℕ}
-    (hP : P.natDegree ≤ L) (hQ : Q.natDegree ≤ degQ) (hsh : sh + degQ ≤ L) :
-    (P - C c * X ^ sh * Q).natDegree ≤ L := by
-  compute_degree!
-  omega
-
 private theorem bmInv_init (s : ℕ → K) : BMInv s 0 (bmInit K) :=
   ⟨⟨by simp [bmInit], by simp [bmInit], fun _ _ hlt => absurd hlt (Nat.not_lt_zero _)⟩,
    one_ne_zero, by simp [bmInit], by simp [bmInit], le_rfl, Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩,
@@ -813,8 +807,9 @@ private theorem bmInv_step [DecidableEq K] {s : ℕ → K} {N : ℕ} {st : BMSta
         GeneratesPrefix s (N + 1) Lnew C' := fun Lnew hLnew => by
       have hL_le : st.L ≤ Lnew := by omega
       have hsh_le : st.shift + st.degB ≤ Lnew := by omega
-      refine ⟨hC'_c0, natDegree_sub_shift_le (h.gen.deg_le.trans hL_le) h.B_deg hsh_le,
-        fun k hLk hk => ?_⟩
+      have _ := h.gen.deg_le
+      have _ := h.B_deg
+      refine ⟨hC'_c0, by nat_degree, fun k hLk hk => ?_⟩
       rw [bmDisc_sub_shift h.B_deg hsh_le, bmDisc_eq_of_deg_le h.gen.deg_le hL_le]
       rcases h.prev with ⟨hL0, -, hdegB0, hsh0, -⟩ | ⟨hLpos, hshN, hLeq, h2, hgenB, hdiscB⟩
       · omega
@@ -2251,13 +2246,6 @@ private theorem bmStepCost_sum_le {p M : ℕ} [Fact p.Prime] {s : ℕ → ZMod p
     Nat.le_log_of_pow_le (by decide : 1 < 2) (by simpa using (Fact.out : p.Prime).two_le)
   nlinarith
 
-private theorem natDegree_add_C_X_pow_mul_le {p M degB shift : ℕ} [Fact p.Prime]
-    {C B : Polynomial (ZMod p)} {c : ZMod p}
-    (hC : C.natDegree ≤ M) (hB : B.natDegree ≤ degB) (hsh : shift + degB ≤ M) :
-    (C + Polynomial.C c * X ^ shift * B).natDegree ≤ M := by
-  compute_degree!
-  omega
-
 private theorem bmDiscLoop_exec {w M p N seqBase cBase : ℕ} [Fact p.Prime]
     {s : ℕ → ZMod p} {C : Polynomial (ZMod p)} {L : ℕ}
     (hN_lt : N < 2 * M) (hL_le_M : L ≤ M) (hL_le_N : L ≤ N) (hC0 : C.coeff 0 = 1)
@@ -2301,16 +2289,7 @@ private theorem bmDiscLoop_exec {w M p N seqBase cBase : ℕ} [Fact p.Prime]
     refine ⟨by omega, by omega, by omega, ?_, fun i hi => ?_⟩
     · rw [show u.regs 15 + 1 - cBase = j + 1 by omega, Finset.sum_range_succ, hu14]
       exact zmod_val_add_mul _ _ _
-    · have hne : ∀ k : Fin 21, 14 ≤ k.val → k.val ≤ 19 → i ≠ k := fun k hk1 hk2 heq => by
-        subst heq
-        rcases hi with hi | rfl <;> omega
-      rw [Data.set_regs_of_ne (hne 15 (by decide) (by decide)),
-        Data.set_regs_of_ne (hne 14 (by decide) (by decide)),
-        Data.set_regs_of_ne (hne 14 (by decide) (by decide)),
-        Data.set_regs_of_ne (hne 18 (by decide) (by decide)),
-        Data.set_regs_of_ne (hne 19 (by decide) (by decide)),
-        Data.set_regs_of_ne (hne 18 (by decide) (by decide)),
-        Data.set_regs_of_ne (hne 16 (by decide) (by decide))]
+    · update_simp
       exact hpres i hi
   · omega
   · dsimp only [P]
@@ -2338,7 +2317,9 @@ private theorem bmAxpyCode_exec {w M p cBase bBase degB shift : ℕ} [Fact p.Pri
       Modifies (Block.mk cBase (M + 1)).footprint z.mem u.mem ∧
       (∀ i : Fin 21, i ≠ rScr → i ≠ 15 → i ≠ 16 → i ≠ 17 → i ≠ 19 → u.regs i = z.regs i) := by
   obtain ⟨hp_pos, hfit_p, _⟩ := fits_mod_p_basics hmod
-  have hC'_deg := natDegree_add_C_X_pow_mul_le (c := negCoef) hC.1 hB_deg hsh_deg
+  have hC'_deg : (C + Polynomial.C negCoef * X ^ shift * B).natDegree ≤ M := by
+    have _ := hC.1
+    nat_degree
   have hScr_ne : ∀ k : Fin 21, k = 1 ∨ k = 12 ∨ k = 15 ∨ k = 16 ∨ k = 17 ∨ k = 18 ∨ k = 19 →
       k ≠ rScr := fun k hk => by
     rcases hScr with rfl | rfl <;> rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
@@ -2392,17 +2373,13 @@ private theorem bmAxpyCode_exec {w M p cBase bBase degB shift : ℕ} [Fact p.Pri
       · rw [Function.update_of_ne (by omega)]
         simpa only [show (shift ≤ j ∧ j - shift < v.regs 15 + 1 - bBase) ↔
           (shift ≤ j ∧ j - shift < k) by omega] using hCv j hj
-    · rw [Data.set_regs_of_ne hi16, Data.set_regs_of_ne hi15, Data.write_regs_apply,
-        Data.set_regs_of_ne hiS, Data.set_regs_of_ne hiS, Data.set_regs_of_ne hiS,
-        Data.set_regs_of_ne hi19, Data.set_regs_of_ne hi19]
+    · update_simp
       exact hpres i hiS hi15 hi16 hi17 hi19
   · wram_simp; omega
   · dsimp only [P]
     wram_simp [h1, h12, h18]
     refine ⟨le_rfl, by omega, fun j hj => by simpa using hC.2 j hj, Modifies.refl _ _,
-      fun i _ hi15 hi16 hi17 _ => ?_⟩
-    rw [Data.set_regs_of_ne hi16, Data.set_regs_of_ne hi17, Data.set_regs_of_ne hi17,
-      Data.set_regs_of_ne hi15]
+      fun i _ hi15 hi16 hi17 _ => by update_simp⟩
   · rintro v1 ⟨⟨-, -, -, -, -, -, -, hCv, hv1m, hpres⟩, -⟩
     refine ⟨by wram_simp; omega, ⟨hC'_deg, fun j hj => ?_⟩, hv1m, hpres⟩
     have hCj := hCv j hj
@@ -2499,15 +2476,14 @@ private theorem bmUpdateJump_exec {w M p N L degB shift cBase bBase tBase : ℕ}
         exact Function.update_self _ _ _
       · rw [Function.update_of_ne (by omega)]
         exact hcop i (by omega)
-    · rw [Data.set_regs_of_ne hi16, Data.set_regs_of_ne hi15, Data.write_regs_apply,
-        Data.set_regs_of_ne hi19]
+    · update_simp
       exact hpres i hi15 hi16 hi19
   · wram_simp
     omega
   · dsimp only [Pcopy]
     wram_simp
     refine ⟨le_rfl, by omega, fun _ h => False.elim h, Modifies.refl _ _,
-      fun i hi15 hi16 _ => by rw [Data.set_regs_of_ne hi16, Data.set_regs_of_ne hi15]⟩
+      fun i hi15 hi16 _ => by update_simp⟩
   · rintro v1 ⟨⟨-, -, -, hcop, hv1m, hpres1⟩, -⟩
     have hT_holds : HoldsPoly tBase L p v1.mem C := ⟨hC_deg, fun k hk => hcop k (by omega)⟩
     have hC1 := holdsPoly_frame hC
@@ -4331,8 +4307,8 @@ private theorem packWiedemannOutput_exec {w status : ℕ} (S : SparseModPSystem)
     holdsVec_frame hx (Block.disj_right (by dsimp only [outBase]; omega)) hmod_all, ?_⟩
   rw [hy_out, outputList_eq_iff]
   refine ⟨?_, fun ⟨k, hk⟩ => ?_⟩
-  · rw [hmod_c _ (Block.notMem_footprint (by omega)),
-      Function.update_of_ne (show outBase ≠ outBase + 1 by omega), Function.update_self]
+  · rw [hmod_c _ (Block.notMem_footprint (by omega))]
+    update_simp
     simp
   · cases k with
     | zero =>
