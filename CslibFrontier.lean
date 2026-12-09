@@ -5823,6 +5823,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.Steps
 public import CslibFrontier.Computability.Circuit.Boolean.AC0FourierL1
 public import CslibFrontier.GameTheory.Mechanism.BudgetedAuction.Basic
 public import CslibFrontier.Computability.Complexity.Classes.Padding.BPTIME
+public import CslibFrontier.Crypto.Protocols.Plookup.KZG
 public import CslibFrontier.Probability.KWiseIndependent.TugOfWarProduct
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.DecisionTree.PrecompEval
 public import CslibFrontier.Computability.Circuit.Boolean.AC0ShortPointList.Decomposition
