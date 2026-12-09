@@ -28,7 +28,7 @@ validity without interaction. Re-keying Evaluator `B`'s global key via `AuthBit.
 `keyB` while holding `A`'s entire view `(rA, macA, keyA)` and `B`'s `(rB, macB)` fixed, modeling a
 uniform `ΔB` hidden from a malicious garbler. Any forged opening `rA' ≠ rA` pins `ΔB` uniquely to
 `macA' + macA` (`open_forge_iff`), yielding exact forgery probability `1 / |F|`
-(`open_forge_prob_eq`, `openB_forge_prob_eq`).
+(`open_forge_prob_eq`).
 
 ## Main definitions
 
