@@ -54,9 +54,7 @@ one-round information-theoretic multi-server SPIR on top of `Cslib.Crypto.Protoc
 4. **Instances.** The CGKS two-server scheme (`twoServerSPIR`), the CGKS `2 ^ d`-server subcube
    scheme (`cubeSPIR`) and linear Shamir `t`-private PIR with Lagrange weights (`shamirSPIR`).
    Naive masking is **not** secure against malicious users: on `(0, e_{i₀} + e_{i₁})` the
-   two-server answers reveal `x i₀ + x i₁` (`not_isMaliciousDataPrivate_twoServerZeroSum`). The
-   CDS-based compiler for malicious users is in
-   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.Malicious`.
+   two-server answers reveal `x i₀ + x i₁` (`not_isMaliciousDataPrivate_twoServerZeroSum`).
 
 ## Main definitions
 
