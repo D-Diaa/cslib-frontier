@@ -14,9 +14,10 @@ public import CslibFrontier.Init
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Markov
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Tactic.ENNRealToReal
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Data.Fintype.Pi
 
 /-!
 # Path ORAM Exponential Stash-Overflow Bound (Theorem 1)
@@ -80,69 +81,39 @@ and independent uniform fresh leaves (`initPathORAMState Z pm₀ mem₀`). -/
 private lemma subtree_tail_bound {L N Z q : ℕ} {Val : Type*} [Inhabited Val]
     (hN : N ≤ 2 ^ L) (mem₀ : Fin N → Val) (ops : Fin q → ORAMOp N Val)
     (T : RootSubtree L) (R : ℕ) :
-    let infDist : PMF (PathORAMState L N Val) :=
-      (uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₀ =>
-        (uniformOfFintype (Fin q → Fin (2 ^ L))).map fun fresh =>
-          (oramRun none (initInfState pm₀ mem₀) ops fresh).finalState
-    (infDist.toOuterMeasure {st | subtreeLoad T st > Z * T.card + R}).toReal ≤
+    ((infORAMRunDist (L := L) mem₀ ops).toOuterMeasure
+        {st | subtreeLoad T st > Z * T.card + R}).toReal ≤
       2 * (2 / 3 : ℝ) ^ R * ((2 : ℝ) ^ T.card * (2 / 3 : ℝ) ^ (Z * T.card)) := by
-  intro infDist
   let lam : ℝ := Real.log (3 / 2)
   have hlam0 : 0 ≤ lam := Real.log_nonneg (by norm_num)
   have hlam2 : lam < Real.log 2 := Real.log_lt_log (by norm_num) (by norm_num)
   have hexp_lam : Real.exp lam = 3 / 2 := Real.exp_log (by norm_num)
-  let thr : ℝ≥0∞ := ENNReal.ofReal (Real.exp (lam * ((Z * T.card + R + 1 : ℕ) : ℝ)))
+  let thr : ℝ≥0∞ := ENNReal.ofReal (Real.exp (lam * ((Z * T.card + R : ℕ) : ℝ)))
   have hsub_thr : {st : PathORAMState L N Val | subtreeLoad T st > Z * T.card + R} ⊆
       {st | thr ≤ ENNReal.ofReal (Real.exp (lam * (subtreeLoad T st : ℝ)))} := fun st hst => by
     change subtreeLoad T st > Z * T.card + R at hst
     refine ENNReal.ofReal_le_ofReal (Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left ?_ hlam0))
-    exact_mod_cast (by omega : Z * T.card + R + 1 ≤ subtreeLoad T st)
-  have hm : thr * infDist.toOuterMeasure {st | subtreeLoad T st > Z * T.card + R} ≤
-      ∑' st, infDist st * ENNReal.ofReal (Real.exp (lam * (subtreeLoad T st : ℝ))) :=
-    (show thr * infDist.toOuterMeasure _ ≤ thr * infDist.toOuterMeasure _ by gcongr).trans
-      (mul_toOuterMeasure_le_tsum infDist
-        (fun st => ENNReal.ofReal (Real.exp (lam * (subtreeLoad T st : ℝ)))) thr)
-  have hts := infORAM_subtree_mgf_le hN mem₀ ops T hlam0 hlam2
-  rw [show (2 : ℝ) - Real.exp lam = 1 / 2 by linarith, one_div, inv_zpow, zpow_neg, inv_inv,
-    show ((T.card : ℤ) + 1) = ↑(T.card + 1) from rfl, zpow_natCast] at hts
-  have hmgf_ne : (∑' st, infDist st * ENNReal.ofReal (Real.exp (lam * (subtreeLoad T st : ℝ)))) ≠
-      ⊤ := infORAM_mgf_ne_top mem₀ ops T lam
-  have hm_real : (3 / 2 : ℝ) ^ (Z * T.card + R + 1) *
-      (infDist.toOuterMeasure {st | subtreeLoad T st > Z * T.card + R}).toReal ≤
-      (2 : ℝ) ^ (T.card + 1) := by
-    have hthr_real : thr.toReal = (3 / 2 : ℝ) ^ (Z * T.card + R + 1) := by
-      dsimp only [thr]
-      ennreal_to_real
-      rw [show lam * ((Z * T.card + R + 1 : ℕ) : ℝ) = ((Z * T.card + R + 1 : ℕ) : ℝ) * lam by ring,
-        Real.exp_natCast_mul, hexp_lam]
-    have hm' := ENNReal.toReal_mono hmgf_ne hm
-    ennreal_to_real at hm' hts
-    rw [hthr_real] at hm'
-    exact hm'.trans hts
-  have hle_div :=
-    (le_div_iff₀' (by positivity : (0 : ℝ) < (3 / 2) ^ (Z * T.card + R + 1))).mpr hm_real
-  have hden : (3 / 2 : ℝ) ^ (Z * T.card + R) * 1 ≤ (3 / 2 : ℝ) ^ (Z * T.card + R + 1) := by
-    rw [pow_succ]
-    gcongr
-    norm_num
-  calc _ ≤ (2 : ℝ) ^ (T.card + 1) / ((3 / 2 : ℝ) ^ (Z * T.card + R) * 1) :=
-        hle_div.trans (by gcongr)
+    exact_mod_cast Nat.le_of_lt hst
+  have hm : thr * (infORAMRunDist (L := L) mem₀ ops).toOuterMeasure
+        {st | subtreeLoad T st > Z * T.card + R} ≤
+      ENNReal.ofReal ((2 : ℝ) ^ (T.card + 1)) := by
+    have hts := infORAM_subtree_mgf_le hN mem₀ ops T hlam0 hlam2
+    rw [show (2 : ℝ) - Real.exp lam = 1 / 2 by linarith, one_div, inv_zpow, zpow_neg, inv_inv,
+      show ((T.card : ℤ) + 1) = ↑(T.card + 1) from rfl, zpow_natCast] at hts
+    exact ((show thr * _ ≤ thr * _ by gcongr).trans (mul_toOuterMeasure_le_tsum _ _ thr)).trans hts
+  have hm_real : (3 / 2 : ℝ) ^ (Z * T.card + R) *
+      ((infORAMRunDist (L := L) mem₀ ops).toOuterMeasure
+        {st | subtreeLoad T st > Z * T.card + R}).toReal ≤ (2 : ℝ) ^ (T.card + 1) := by
+    have hm' := ENNReal.toReal_mono ENNReal.ofReal_ne_top hm
+    dsimp only [thr] at hm'
+    ennreal_to_real at hm'
+    rwa [mul_comm lam, Real.exp_natCast_mul, hexp_lam] at hm'
+  calc _ ≤ (2 : ℝ) ^ (T.card + 1) / (3 / 2 : ℝ) ^ (Z * T.card + R) :=
+        (le_div_iff₀' (by positivity)).mpr hm_real
     _ = 2 * (2 / 3 : ℝ) ^ R * ((2 : ℝ) ^ T.card * (2 / 3 : ℝ) ^ (Z * T.card)) := by
-        rw [mul_one, pow_add, pow_one, pow_add, div_eq_mul_inv, mul_inv, ← inv_pow, ← inv_pow,
+        rw [pow_add, pow_one, pow_add, div_eq_mul_inv, mul_inv, ← inv_pow, ← inv_pow,
           show ((3 / 2 : ℝ)⁻¹) = 2 / 3 by norm_num]
         ring
-
-private lemma geom_sum_five_sevenths (m : ℕ) :
-    ∑ k ∈ Finset.Icc 1 m, (5 / 7 : ℝ) ^ k = (5 / 2) * (1 - (5 / 7 : ℝ) ^ m) := by
-  induction m with
-  | zero => simp
-  | succ m ih =>
-    have hI : Finset.Icc 1 (m + 1) = insert (m + 1) (Finset.Icc 1 m) := by
-      ext x
-      simp only [Finset.mem_Icc, Finset.mem_insert]
-      omega
-    rw [hI, Finset.sum_insert (by simp), ih, pow_succ]
-    ring
 
 /-- **Path ORAM Stash-Overflow Bound** (`arXiv:1202.5150v3` §5, Theorem 1, p. 10, at exact
 rational parameter `lam = log (3 / 2)`): for `N ≤ 2 ^ L` and bucket capacity `Z ≥ 6`, after any
@@ -153,14 +124,11 @@ theorem pathORAM_stash_overflow_bound {L N Z q : ℕ} {Val : Type*} [Inhabited V
     (ops : Fin q → ORAMOp N Val) (R : ℕ) :
     ((pathORAMRunDist (L := L) Z mem₀ ops).toOuterMeasure {st | st.stash.length > R}).toReal ≤
       5 * (2 / 3 : ℝ) ^ R := by
-  let infDist : PMF (PathORAMState L N Val) :=
-    (uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₀ =>
-      (uniformOfFintype (Fin q → Fin (2 ^ L))).map fun fresh =>
-        (oramRun none (initInfState pm₀ mem₀) ops fresh).finalState
   have hev : (pathORAMRunDist (L := L) Z mem₀ ops).toOuterMeasure {st | st.stash.length > R} =
-      infDist.toOuterMeasure {st | overflow Z (fun v => (st.tree v).length) > R} := by
+      (infORAMRunDist (L := L) mem₀ ops).toOuterMeasure
+        {st | overflow Z (fun v => (st.tree v).length) > R} := by
     rw [toOuterMeasure_eq_tsum_mul_indicator, toOuterMeasure_eq_tsum_mul_indicator]
-    dsimp only [pathORAMRunDist, infDist]
+    dsimp only [pathORAMRunDist, infORAMRunDist]
     rw [tsum_bind_mul, tsum_bind_mul]
     refine tsum_congr fun pm₀ => congrArg _ ?_
     rw [tsum_map_mul, tsum_map_mul]
@@ -176,50 +144,46 @@ theorem pathORAM_stash_overflow_bound {L N Z q : ℕ} {Val : Type*} [Inhabited V
     Set.mem_iUnion₂.mpr ⟨_, Finset.mem_univ _, (postProcess_stash_gt_iff_exists_rootSubtree Z
       (fun v => (st.tree v).length) R).mp hst |>.choose_spec⟩
   let M := Fintype.card (PathNode L)
-  have hmaps : ∀ T ∈ (Finset.univ : Finset (RootSubtree L)), T.card ∈ Finset.Icc 1 M :=
-    fun T _ => Finset.mem_Icc.mpr ⟨Finset.card_pos.mpr T.nonempty, Finset.card_le_univ T.nodes⟩
+  have hmaps : ∀ T ∈ (Finset.univ : Finset (RootSubtree L)), T.card ∈ Finset.Ico 1 (M + 1) :=
+    fun T _ => Finset.mem_Ico.mpr
+      ⟨Finset.card_pos.mpr T.nonempty, Nat.lt_succ_of_le (Finset.card_le_univ T.nodes)⟩
   have hbase : (8 : ℝ) * (2 / 3 : ℝ) ^ Z ≤ 5 / 7 := by
     have hZle : (2 / 3 : ℝ) ^ Z ≤ (2 / 3 : ℝ) ^ 6 :=
       pow_le_pow_of_le_one (by norm_num) (by norm_num) hZ
     linarith [hZle, show (8 : ℝ) * (2 / 3 : ℝ) ^ 6 = 512 / 729 by norm_num]
   have hbound : (∑ T : RootSubtree L,
-        (infDist.toOuterMeasure {st | subtreeLoad T st > Z * T.card + R}).toReal) ≤
-      5 * (2 / 3 : ℝ) ^ R := by
+        ((infORAMRunDist (L := L) mem₀ ops).toOuterMeasure
+          {st | subtreeLoad T st > Z * T.card + R}).toReal) ≤ 5 * (2 / 3 : ℝ) ^ R := by
     calc _ ≤ ∑ T : RootSubtree L,
           2 * (2 / 3 : ℝ) ^ R * ((2 : ℝ) ^ T.card * (2 / 3 : ℝ) ^ (Z * T.card)) :=
           Finset.sum_le_sum fun T _ => subtree_tail_bound hN mem₀ ops T R
-      _ = ∑ k ∈ Finset.Icc 1 M, ∑ T ∈ Finset.univ.filter (fun T : RootSubtree L => T.card = k),
-            2 * (2 / 3 : ℝ) ^ R * ((2 : ℝ) ^ T.card * (2 / 3 : ℝ) ^ (Z * T.card)) :=
+      _ = ∑ k ∈ Finset.Ico 1 (M + 1),
+            ∑ T ∈ Finset.univ.filter (fun T : RootSubtree L => T.card = k),
+              2 * (2 / 3 : ℝ) ^ R * ((2 : ℝ) ^ T.card * (2 / 3 : ℝ) ^ (Z * T.card)) :=
           (Finset.sum_fiberwise_of_maps_to hmaps _).symm
-      _ ≤ ∑ k ∈ Finset.Icc 1 M, 2 * (2 / 3 : ℝ) ^ R * (5 / 7 : ℝ) ^ k := by
+      _ ≤ ∑ k ∈ Finset.Ico 1 (M + 1), 2 * (2 / 3 : ℝ) ^ R * (5 / 7 : ℝ) ^ k := by
           refine Finset.sum_le_sum fun k _ => ?_
-          have hcongr : ∑ T ∈ Finset.univ.filter (fun T : RootSubtree L => T.card = k),
-                2 * (2 / 3 : ℝ) ^ R * ((2 : ℝ) ^ T.card * (2 / 3 : ℝ) ^ (Z * T.card)) =
-              ((Finset.univ.filter (fun T : RootSubtree L => T.card = k)).card : ℝ) *
-                (2 * (2 / 3 : ℝ) ^ R * ((2 : ℝ) ^ k * (2 / 3 : ℝ) ^ (Z * k))) := by
-            rw [← nsmul_eq_mul, ← Finset.sum_const]
-            exact Finset.sum_congr rfl fun T hT => by rw [(Finset.mem_filter.mp hT).2]
+          rw [Finset.sum_congr rfl fun T hT => by rw [(Finset.mem_filter.mp hT).2],
+            Finset.sum_const, nsmul_eq_mul]
           have hcard4 : ((Finset.univ.filter fun T : RootSubtree L => T.card = k).card : ℝ) ≤
               (4 : ℝ) ^ k := by exact_mod_cast card_rootSubtree_le_four_pow L k
-          rw [hcongr]
           calc _ ≤ (4 : ℝ) ^ k * (2 * (2 / 3 : ℝ) ^ R * ((2 : ℝ) ^ k * (2 / 3 : ℝ) ^ (Z * k))) :=
                 mul_le_mul_of_nonneg_right hcard4 (by positivity)
             _ = 2 * (2 / 3 : ℝ) ^ R * ((8 * (2 / 3 : ℝ) ^ Z) ^ k) := by
-                rw [pow_mul, ← mul_pow,
-                  show (4 : ℝ) ^ k * (2 * (2 / 3 : ℝ) ^ R * (2 * (2 / 3 : ℝ) ^ Z) ^ k) =
-                    2 * (2 / 3 : ℝ) ^ R * ((4 : ℝ) ^ k * (2 * (2 / 3 : ℝ) ^ Z) ^ k) by ring,
-                  ← mul_pow, ← mul_assoc]
-                norm_num
+                have h8 : (8 : ℝ) ^ k = (4 * 2 : ℝ) ^ k := by norm_num
+                rw [mul_pow, ← pow_mul, h8, mul_pow]
+                ring
             _ ≤ 2 * (2 / 3 : ℝ) ^ R * (5 / 7 : ℝ) ^ k := by gcongr
-      _ = 2 * (2 / 3 : ℝ) ^ R * ((5 / 2) * (1 - (5 / 7 : ℝ) ^ M)) := by
-          rw [← Finset.mul_sum, geom_sum_five_sevenths M]
+      _ = 2 * (2 / 3 : ℝ) ^ R * (((5 / 7 : ℝ) ^ 1 - (5 / 7 : ℝ) ^ (M + 1)) / (1 - 5 / 7)) := by
+          rw [← Finset.mul_sum, geom_sum_Ico' (by norm_num) (Nat.succ_pos M)]
       _ ≤ 5 * (2 / 3 : ℝ) ^ R := by
-          have h1 : (5 / 2 : ℝ) * (1 - (5 / 7 : ℝ) ^ M) ≤ 5 / 2 := by
-            nlinarith [show (0 : ℝ) ≤ (5 / 7 : ℝ) ^ M by positivity]
+          have h1 : (((5 / 7 : ℝ) ^ 1 - (5 / 7 : ℝ) ^ (M + 1)) / (1 - 5 / 7)) ≤ 5 / 2 := by
+            rw [pow_one, div_le_iff₀ (by norm_num)]
+            linarith [show (0 : ℝ) ≤ (5 / 7 : ℝ) ^ (M + 1) by positivity]
           nlinarith [show (0 : ℝ) ≤ (2 / 3 : ℝ) ^ R by positivity]
   rw [congrArg ENNReal.toReal hev]
-  exact ((ENNReal.toReal_mono (toOuterMeasure_ne_top infDist _)
-    (infDist.toOuterMeasure.mono hsub_union)).trans
+  exact ((ENNReal.toReal_mono (toOuterMeasure_ne_top _ _)
+    ((infORAMRunDist (L := L) mem₀ ops).toOuterMeasure.mono hsub_union)).trans
       (toOuterMeasure_toReal_biUnion_finset_le _ _ _)).trans hbound
 
 end Cslib.Crypto.Protocols.ORAM.PathORAM

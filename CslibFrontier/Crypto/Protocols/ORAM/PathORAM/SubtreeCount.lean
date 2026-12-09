@@ -9,25 +9,27 @@ module
 
 public import CslibFrontier.Crypto.Protocols.ORAM.PathORAM.Tree
 public import CslibFrontier.Init
-public import Mathlib.Data.Fintype.Powerset
 
 import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Data.Fintype.Powerset
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
 /-!
 # Rooted-Subtree Enumeration and Outer-Boundary Geometry for Path ORAM
 
-Combinatorial tree-counting lemmas used in the Path ORAM stash-overflow analysis
-([StefanovEtAl2013], [StefanovEtAl2018], `arXiv:1202.5150v3` §§5.5–5.6):
+Combinatorial tree-counting and boundary-geometry lemmas used in the Path ORAM stash-overflow
+analysis ([StefanovEtAl2013], [StefanovEtAl2018], `arXiv:1202.5150v3` §§5.2–5.3):
 
 * `card_rootSubtree_le_four_pow`: a prefix-free Euler-tour / DFS binary encoding bounds the number
-  of size-`k` rooted subtrees of the depth-`L` binary tree by `4 ^ k`.
+  of size-`k` rooted subtrees of the depth-`L` binary tree by `4 ^ k`
+  (`arXiv:1202.5150v3` §5.2, p. 13, `C_n ≤ 4^n`).
 * `subtreeLeaves`, `outerBoundary`, and `outerBoundary_card_le`: every rooted subtree `T` has at
   most `T.card + 1` leaves and immediate outer-boundary nodes combined, and the outer boundary
-  forms a path antichain covering all leaves outside `T`.
+  forms a path antichain covering all leaves outside `T` (`arXiv:1202.5150v3` §5.3, p. 14,
+  Definition 2, Table 3, Fig. 2, `|Ê| = n - l + 1`).
 
 ## Main definitions
 
@@ -51,7 +53,7 @@ Combinatorial tree-counting lemmas used in the Path ORAM stash-overflow analysis
   Protocol*, ACM CCS 2013, pp. 299–310.
 * [StefanovEtAl2018] Emil Stefanov, Marten van Dijk, Elaine Shi, T.-H. Hubert Chan,
   Christopher W. Fletcher, Ling Ren, Xiangyao Yu, Srinivas Devadas, *Path ORAM: An Extremely
-  Simple Oblivious RAM Protocol*, J. ACM 65(4), Art. 18, 2018 (`arXiv:1202.5150v3` §§5.5–5.6).
+  Simple Oblivious RAM Protocol*, J. ACM 65(4), Art. 18, 2018 (`arXiv:1202.5150v3` §§5.2–5.3).
 -/
 
 public section
@@ -60,10 +62,11 @@ namespace Cslib.Crypto.Protocols.ORAM.PathORAM
 
 /-- `RootSubtree L` is finite via its underlying node set `T.nodes : Finset (PathNode L)`. -/
 noncomputable instance {L : ℕ} : Fintype (RootSubtree L) :=
-  Fintype.ofInjective (fun T : RootSubtree L => T.nodes) fun T₁ T₂ h => by
-    cases T₁
-    cases T₂
-    simp_all
+  @Fintype.ofFinite _ (by
+    exact Finite.of_injective (fun T : RootSubtree L => T.nodes) fun T₁ T₂ h => by
+      cases T₁
+      cases T₂
+      simp_all)
 
 /-! ### Prefix-Free DFS Encoding and Counting Rooted Subtrees -/
 
