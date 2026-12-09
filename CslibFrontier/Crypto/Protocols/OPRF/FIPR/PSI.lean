@@ -18,6 +18,7 @@ import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
 import Mathlib.Algebra.Field.ZMod
@@ -307,14 +308,8 @@ theorem evalWith_seqBatchOPRF (t : ℕ) {K X Y : Type} (F : K → X → Y)
     | succ i =>
       fin_cases i
       rfl
-  have hpi : ProbComp.eval (OracleComp.pi (seqBatchOPRF t K X Y).sampleCoins) =
-      PMF.pure (fun _ => ()) := by
-    ext c
-    have hc : c = fun _ => () := funext fun _ => rfl
-    rw [ProbComp.eval_pi, PMF.pi_apply, Fin.prod_univ_two, PMF.pure_apply]
-    simp [seqBatchOPRF, hc]
-  rw [Protocol.evalWith_eq, hpi, PMF.pure_bind]
-  simp only [seqBatchOPRF, evalWith_seqOPRFSteps, PMF.pure_map, hq]
+  rw [Protocol.evalWith_eq, seqBatchOPRF, ProbComp.eval_pi_pure, PMF.pure_bind]
+  simp only [evalWith_seqOPRFSteps, PMF.pure_map, hq]
   exact congrArg PMF.pure (Prod.ext rfl (funext fun i =>
     (outputAt_seqOPRFSteps t _ _ i _ _).trans (by induction i using Fin.cases <;> rfl)))
 
@@ -532,33 +527,6 @@ theorem oprfPSIOutputs_eq_psiAnswer_of_no_cross_collision {X G : Type} [Decidabl
   · rfl
   · exact oprfPSI_output_eq_of_no_cross_collision f (x 0) (x 1) hnc
 
-private theorem uniform_fun_eq_at_distinct {X : Type} [Fintype X] [DecidableEq X]
-    {q : ℕ} [NeZero q] {a b : X} (hab : a ≠ b) :
-    ((PMF.uniformOfFintype (X → ZMod q)).map fun R => decide (R a = R b)) true =
-      (q : ℝ≥0∞)⁻¹ := by
-  let emb : Bool ↪ X := ⟨fun t => if t then b else a, fun t₁ t₂ h => by
-    cases t₁ <;> cases t₂ <;> simp_all [hab.symm]⟩
-  have hmap : ((PMF.uniformOfFintype (X → ZMod q)).map fun R => decide (R a = R b)) =
-      ((PMF.uniformOfFintype (X → ZMod q)).map (fun R t => R (emb t))).map fun r =>
-        decide (r false = r true) := by
-    rw [PMF.map_comp]
-    rfl
-  rw [hmap, PMF.uniformOfFintype_pi_map_comp_embedding emb]
-  let e : (Bool → ZMod q) ≃ ZMod q × ZMod q :=
-    ⟨fun r => (r false, r true), fun p t => if t then p.2 else p.1,
-      fun r => by funext t; cases t <;> rfl, fun _ => rfl⟩
-  have he : ((PMF.uniformOfFintype (Bool → ZMod q)).map fun r => decide (r false = r true)) =
-      (PMF.uniformOfFintype (ZMod q)).bind fun u =>
-        (PMF.uniformOfFintype (ZMod q)).bind fun v => PMF.pure (decide (u = v)) := by
-    change (PMF.uniformOfFintype (Bool → ZMod q)).bind (fun r =>
-        PMF.pure (decide (r false = r true))) = _
-    rw [← PMF.uniformOfFintype_bind_bind_equiv e.symm
-      (fun r => PMF.pure (decide (r false = r true)))]
-    rfl
-  rw [he, PMF.bind_apply]
-  simp only [PMF.uniformOfFintype_bind_decide_eq_apply_true, ZMod.card]
-  rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
-
 /-- Random-function birthday cross-collision bound: under a uniform random function
 `R : X → ZMod q` composed with an injective scalar map `c ↦ c • g`, the cross-collision
 probability is at most `(mY * Xset.card) / q`. -/
@@ -581,7 +549,8 @@ theorem rfPSI_crossCollision_prob_le {X G : Type} [Fintype X] [DecidableEq X] [D
   · refine (Finset.sum_le_sum (g := fun _ => (q : ℝ≥0∞)⁻¹) fun p hp => ?_).trans_eq ?_
     · by_cases hj : y p.1 ∉ Xset
       · have hne : y p.1 ≠ p.2 := fun h => hj (h ▸ (Finset.mem_product.mp hp).2)
-        simpa [hj] using (uniform_fun_eq_at_distinct (q := q) hne).le
+        simpa only [hj, not_false_eq_true, true_and, ZMod.card, PMF.map, Function.comp_def] using
+          (PMF.eval_uniformOfFintype_pi_eq_pair (α := ZMod q) hne).le
       · simp [hj, PMF.map_apply]
     · simp [Finset.card_product]
 

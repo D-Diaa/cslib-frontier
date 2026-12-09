@@ -178,6 +178,9 @@ example (x : (i : Fin 2) → PSIIn (BitString 2) 2 i) :
 
 /-! ### Unconditional `PrimeOrderGroupFamily` witness on `schnorrGroups` at `(23, 11, 2)` -/
 
+private def schnorrD0 : schnorrGroups.Desc :=
+  ⟨(23, 11, 2), ⟨by decide, by decide, by decide, by decide, by decide⟩⟩
+
 example (nSec : ℕ) :
     ∃ (F : PrimeOrderGroupFamily) (d₀ : F.Desc), F = schnorrGroups ∧ F.order d₀ = 11 ∧
       (((2 * (2 * 2) : ℕ) : ℝ≥0) / (11 : ℝ≥0) < 1) ∧
@@ -197,22 +200,17 @@ example (nSec : ℕ) :
             (fun d => oprfPSIDDHOTProbSim F nSec d 2 4 2 {0}) x D ≤
           ((2 * (2 * 2) : ℕ) : ℝ≥0) * (∑' d, (PMF.pure d₀) d * (F.order d : ℝ≥0∞)⁻¹).toNNReal +
           ((2 * (2 * 4) : ℕ) : ℝ≥0) * (2 / 2 ^ nSec)) := by
-  let d₀ : schnorrGroups.Desc :=
-    ⟨(23, 11, 2), ⟨by decide, by decide, by decide, by decide, by decide⟩⟩
-  have hB : ∀ d ∈ (PMF.pure d₀).support, schnorrGroups.order d ≤ 2 ^ 4 := fun d hd => by
+  have hB : ∀ d ∈ (PMF.pure schnorrD0).support, schnorrGroups.order d ≤ 2 ^ 4 := fun d hd => by
     rw [PMF.support_pure, Set.mem_singleton_iff] at hd
-    exact hd ▸ (by decide : schnorrGroups.order d₀ ≤ 2 ^ 4)
-  refine ⟨schnorrGroups, d₀, rfl, rfl, by norm_num, by norm_num,
-    fun x => nrUnitPSI_error_prob_family_le schnorrGroups d₀ 2 2 x,
+    exact hd ▸ (by decide : schnorrGroups.order schnorrD0 ≤ 2 ^ 4)
+  refine ⟨schnorrGroups, schnorrD0, rfl, rfl, by norm_num, by norm_num,
+    fun x => nrUnitPSI_error_prob_family_le schnorrGroups schnorrD0 2 2 x,
     fun x hx D => ?_⟩
-  have h := advantage_oprfPSIDDHOTProb_ne_receiver_le_stat schnorrGroups (PMF.pure d₀) nSec
+  have h := advantage_oprfPSIDDHOTProb_ne_receiver_le_stat schnorrGroups (PMF.pure schnorrD0) nSec
     2 4 2 2 hB (by decide) x (fun d hd => by
       rw [PMF.support_pure, Set.mem_singleton_iff] at hd
       exact hd ▸ hx) D
   simpa using h
-
-private def schnorrD0 : schnorrGroups.Desc :=
-  ⟨(23, 11, 2), ⟨by decide, by decide, by decide, by decide, by decide⟩⟩
 
 example (nSec : ℕ)
     (x : (n : ℕ) → (d : schnorrGroups.Desc) → (i : Fin 2) → PSIIn (BitString 2) 2 i)

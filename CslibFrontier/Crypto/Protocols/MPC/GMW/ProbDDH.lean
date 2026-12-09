@@ -74,11 +74,8 @@ certificate is needed.
 * `Cslib.Crypto.Protocols.MPC.allReflOracleRounds_replicate_refl`,
   `Cslib.Crypto.Protocols.MPC.allReflOracleRounds_compose`,
   `Cslib.Crypto.Protocols.MPC.nthOracleSubCoalition_of_allReflOracleRounds`,
-  `Cslib.Crypto.Protocols.MPC.receiverOracleRounds_of_allReflOracleRounds`,
-  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_compose_ddhOT_le_of_receiverRounds_empty`,
-  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_compose_ddhOT_le_add_sum`,
-  `Cslib.Crypto.Protocols.MPC.semiHonestAdvantage_compose_ddhOT_eq_zero_of_receiverRounds_empty`:
-  reflexive-oracle schedule tracking and fixed-group `ddhOTProtocol` composition bounds.
+  `Cslib.Crypto.Protocols.MPC.receiverOracleRounds_of_allReflOracleRounds`:
+  reflexive-oracle schedule tracking for 2-party protocols.
 * `Cslib.Crypto.Protocols.MPC.advantage_bind_compose_ddhOTProb_le`,
   `Cslib.Crypto.Protocols.MPC.advantage_bind_compose_ddhOTProb_refl_le_add`,
   `Cslib.Crypto.Protocols.MPC.advantage_bind_compose_ddhOTProb_refl_le`: general setup-averaged
@@ -251,112 +248,6 @@ theorem receiverOracleRounds_of_allReflOracleRounds {G : Type} {sc : Schedule 2 
     intro hj
     rw [nthOracleSubCoalition_of_allReflOracleRounds hrefl, ite_eq_left hj]
     exact fun h => hI (Option.some.inj h)
-
-/-- When no OT round has corrupted receiver `{1}`, composing any `otSpec G`-hybrid protocol `P`
-with fixed-group `ddhOTProtocol g q` adds zero error beyond the outer `semiHonestAdvantage` (no
-generator-surjectivity assumption on `g`). -/
-theorem semiHonestAdvantage_compose_ddhOT_le_of_receiverRounds_empty {G : Type}
-    [AddCommGroup G] [DecidableEq G] (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
-    {m : ℕ} {sc₁ : Schedule m (otSpec G)} {In Coins₁ Out : Fin m → Type}
-    (P : Protocol m (otSpec G) sc₁ In Coins₁ Out) (f : Functionality m In Out)
-    (S₁ : (I : Finset (Fin m)) → CoalitionSimulator sc₁ In Coins₁ Out I)
-    (I : Finset (Fin m)) (x : (i : Fin m) → In i)
-    (hno : receiverOracleRounds I sc₁ = ∅)
-    (D : ((i : I) → PartyView In (Schedule.ComposedCoins (fun _ => DDHOTCoins q) Coins₁ sc₁)
-        (Schedule.compose (fun _ => ddhOTSchedule G) sc₁) i) × ((i : Fin m) → Out i) →
-      ProbComp Bool) :
-    semiHonestAdvantage (P.compose fun _ => ddhOTProtocol g q) noOracleWorld f I
-        (composeSim P (S₁ I) (fun _ => ddhOTSimAll g q)) x D ≤
-      semiHonestAdvantage P (otWorld G) f I (S₁ I) x
-        (composeDistinguisher P (fun _ => ddhOTSimAll g q) I x D) := by
-  have hcomp := semiHonestAdvantage_compose_le_sum_roundGame P (otWorld G) noOracleWorld
-    (fun _ => ddhOTProtocol g q) (fun _ => ddhOTSimAll g q) I x D f S₁
-  refine hcomp.trans <| (add_le_add le_rfl ((Finset.sum_le_sum (g := fun _ => (0 : ℝ≥0))
-    fun j hj => ?_).trans_eq (by simp))).trans_eq (add_zero _)
-  peel_binds r
-  cases r with
-  | inl b => simp [roundGame]
-  | inr c =>
-    have hne : c.coalition ≠ {1} := fun h1 => by
-      have hmem : j ∈ receiverOracleRounds I sc₁ := Finset.mem_filter.mpr ⟨hj,
-        (mem_support_composeRoundEnv_coalition_eq P (otWorld G) noOracleWorld
-          (fun _ => ddhOTProtocol g q) (fun _ => ddhOTSimAll g q) I x D j r_mem).trans
-          (congrArg some h1)⟩
-      simp [hno] at hmem
-    simpa only [roundGame, Sum.elim_inr, otWorld,
-      idealJoint_ddhOTSimAll_eq_realJoint_of_ne_receiver g q hne c.query] using
-      (Game.advantage_self _).le
-
-/-- General per-round fixed-group DDH reduction step for composing any `otSpec G`-hybrid protocol
-`P` with `ddhOTProtocol g q`, retaining the outer `semiHonestAdvantage` term (unrestricted
-`ProbComp` simulator, no efficiency certificate; tracked under #1212 and #5293). -/
-theorem semiHonestAdvantage_compose_ddhOT_le_add_sum {G : Type} [AddCommGroup G] [DecidableEq G]
-    (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
-    (hgen : ∀ y : G, ∃ k : ZMod q, k • g = y) {m : ℕ} {sc₁ : Schedule m (otSpec G)}
-    {In Coins₁ Out : Fin m → Type} (P : Protocol m (otSpec G) sc₁ In Coins₁ Out)
-    (f : Functionality m In Out)
-    (S₁ : (I : Finset (Fin m)) → CoalitionSimulator sc₁ In Coins₁ Out I)
-    (I : Finset (Fin m)) (x : (i : Fin m) → In i)
-    (D : ((i : I) → PartyView In (Schedule.ComposedCoins (fun _ => DDHOTCoins q) Coins₁ sc₁)
-        (Schedule.compose (fun _ => ddhOTSchedule G) sc₁) i) × ((i : Fin m) → Out i) →
-      ProbComp Bool) :
-    semiHonestAdvantage (P.compose fun _ => ddhOTProtocol g q) noOracleWorld f I
-        (composeSim P (S₁ I) (fun _ => ddhOTSimAll g q)) x D ≤
-      semiHonestAdvantage P (otWorld G) f I (S₁ I) x
-          (composeDistinguisher P (fun _ => ddhOTSimAll g q) I x D) +
-        ∑ j ∈ receiverOracleRounds I sc₁,
-          ddhAdvantage q g
-            (roundEnvToFixedDDHDistinguisher g q (fixedDDHOTRoundEnvProg g q P I x D j)) := by
-  have hcomp := semiHonestAdvantage_compose_le_sum_roundGame P (otWorld G) noOracleWorld
-    (fun _ => ddhOTProtocol g q) (fun _ => ddhOTSimAll g q) I x D f S₁
-  refine hcomp.trans (add_le_add le_rfl ?_)
-  rw [receiverOracleRounds, Finset.sum_filter]
-  refine Finset.sum_le_sum fun j _ => ?_
-  have heval : ProbComp.eval (fixedDDHOTRoundEnvProg g q P I x D j) =
-      composeRoundEnv P (otWorld G) noOracleWorld (fun _ => ddhOTProtocol g q)
-        (fun _ => ddhOTSimAll g q) I x D j :=
-    eval_composeRoundEnvProg P (otWorld G) noOracleWorld (fun _ => ddhOTProtocol g q)
-      (fun _ J q' => (ddhOTProtocol g q).eval_realJointProg noOracleWorld J q')
-      (fun _ => ddhOTSimAll g q) I x D j
-  by_cases hrecv : nthOracleSubCoalition I sc₁ j = some {1}
-  · simp only [hrecv, ↓reduceIte]
-    rw [← heval]
-    exact (advantage_roundGame_ddhOT_receiver_eq g q hgen _ fun c hc => Option.some.inj
-      ((mem_support_composeRoundEnv_coalition_eq P (otWorld G) noOracleWorld
-        (fun _ => ddhOTProtocol g q) (fun _ => ddhOTSimAll g q) I x D j (heval ▸ hc)).symm.trans
-        hrecv)).le
-  · simp only [hrecv, ↓reduceIte]
-    peel_binds r
-    cases r with
-    | inl b => simp [roundGame]
-    | inr c =>
-      have hne : c.coalition ≠ {1} := fun h1 => hrecv
-        ((mem_support_composeRoundEnv_coalition_eq P (otWorld G) noOracleWorld
-          (fun _ => ddhOTProtocol g q) (fun _ => ddhOTSimAll g q) I x D j r_mem).trans
-          (congrArg some h1))
-      simpa only [roundGame, Sum.elim_inr, otWorld,
-        idealJoint_ddhOTSimAll_eq_realJoint_of_ne_receiver g q hne c.query] using
-        (Game.advantage_self _).le
-
-/-- Exact zero-error plain-model privacy for fixed-group `ddhOTProtocol g q` when
-`receiverOracleRounds I sc₁ = ∅`, without requiring `g` to generate `G`
-(`idealJoint_ddhOTSimAll_eq_realJoint_of_ne_receiver` needs no surjectivity). -/
-theorem semiHonestAdvantage_compose_ddhOT_eq_zero_of_receiverRounds_empty {G : Type}
-    [AddCommGroup G] [DecidableEq G] (g : G) (q : ℕ) [NeZero q] [Module (ZMod q) G]
-    {m : ℕ} {sc₁ : Schedule m (otSpec G)} {In Coins₁ Out : Fin m → Type}
-    (P : Protocol m (otSpec G) sc₁ In Coins₁ Out) (f : Functionality m In Out)
-    (S₁ : (I : Finset (Fin m)) → CoalitionSimulator sc₁ In Coins₁ Out I)
-    (I : Finset (Fin m)) (x : (i : Fin m) → In i)
-    (hP : ProbComp.eval (idealJoint f I (S₁ I) x) = P.realJoint (otWorld G) I x)
-    (hno : receiverOracleRounds I sc₁ = ∅)
-    (D : ((i : I) → PartyView In (Schedule.ComposedCoins (fun _ => DDHOTCoins q) Coins₁ sc₁)
-        (Schedule.compose (fun _ => ddhOTSchedule G) sc₁) i) × ((i : Fin m) → Out i) →
-      ProbComp Bool) :
-    semiHonestAdvantage (P.compose fun _ => ddhOTProtocol g q) noOracleWorld f I
-        (composeSim P (S₁ I) (fun _ => ddhOTSimAll g q)) x D = 0 := by
-  have hle := semiHonestAdvantage_compose_ddhOT_le_of_receiverRounds_empty g q P f S₁ I x hno D
-  rw [(semiHonestAdvantage_eq_zero_iff P (otWorld G) f I (S₁ I) x).mpr hP] at hle
-  exact le_antisymm hle zero_le
 
 /-! ### Setup-Averaged Fair-Coin DDH-OT Composition -/
 
