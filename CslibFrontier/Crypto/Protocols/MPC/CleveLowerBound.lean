@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Protocols.MPC.Basic
+public import CslibFrontier.Crypto.Protocols.MPC.PrefixView
 public import Mathlib.Basic.Real.Basic
 
 import CslibFrontier.Foundations.Data.BitString.Sign
@@ -38,31 +38,35 @@ Compared to the full results of [Cleve1986], this module proves the unconditiona
 times for the aborting strategies, does not treat approximate honest agreement, and does not
 reduce multi-party `n = 2t` protocols to the two-party case.
 
-A `TwoPartyCoinFlip r` models a two-party protocol executing `r` sequential single-message rounds
-over independent finite private coin distributions `coins₀ : PMF Coins₀` and
-`coins₁ : PMF Coins₁`. In round `t : Fin r`, party `sender t : Fin 2` sends a single message to
-the other party. Both parties maintain deterministic fallback output bits
-`out₀, out₁ : Fin (r + 1) → Coins₀ × Coins₁ → Bool` satisfying initial independence, sender
-constancy, and exact honest agreement on the product support `coins₀.support × coins₁.support`.
+A `TwoPartyCoinFlip r` models `r` sequential single-message rounds over independent finite private
+coin distributions `coins₀ : PMF Coins₀` and `coins₁ : PMF Coins₁`, equipped with **abstract
+backup output tables** `out₀, out₁ : Fin (r + 1) → Coins₀ × Coins₁ → Bool` satisfying three
+invariants: initial independence (`out₀ 0` depends only on `Coins₀`, `out₁ 0` only on `Coins₁`),
+constancy on a party's own send rounds, and exact honest agreement on the product support
+`coins₀.support × coins₁.support`. Because `out₀` and `out₁` take the full pair `(c₀, c₁)`, these
+abstract invariants alone still permit a receiving party's table to depend on an unsent private
+coin; the operational prefix-view causality interpretation enters in the `PrefixBackup` bridge for
+`MPC.Protocol 2 noOracleSpec`, where the corrupt sender's abort decision reads its own prefix view
+and the honest party outputs from its selected prefix view (`PrefixBackup.abortOutOfViews`).
 
-Fail-stop strategies `AbortStrategy r` either abort before the first message
-(`abortInitial corrupt`) or, at a chosen round `t : Fin r`, act as `sender t` and compare their
-own pre-round backup bit to `trigger : Bool`, aborting just before sending message `t` if they
-match and just after sending message `t` otherwise (`condAbort t trigger`).
+On the abstract tables, `AbortStrategy r` specifies either an initial abort before round `0`
+(`abortInitial corrupt`) or, at round `t : Fin r`, comparing `sender t`'s pre-round backup entry
+to `trigger : Bool` and selecting the other party's pre-round entry on equality and post-round
+entry otherwise (`condAbort t trigger`).
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.MPC.CleveLowerBound.TwoPartyCoinFlip`: abstract `r`-message two-party
-  coin-flipping protocol with independent finite private coins and causal backup outputs.
+  coin-flipping backup tables with independent finite private coins, initial independence,
+  send-round constancy, and support agreement.
 * `Cslib.Crypto.Protocols.MPC.CleveLowerBound.AbortStrategy`: explicit fail-stop abort strategies
   (`abortInitial` and `condAbort`).
 * `Cslib.Crypto.Protocols.MPC.CleveLowerBound.TwoPartyCoinFlip.jointCoins`, `.honestProb`,
   `.abortOut`, `.abortProb`, `.honestBias`: joint coin law, honest output probability, post-abort
   honest output bit and probability, and absolute bias.
-* `Cslib.Crypto.Protocols.MPC.CleveLowerBound.roundSender`, `.roundReceiver`, `.takeReceived`,
-  `.restrictReceived`, `.prefixView`, `.restrictPrefixView`, `.PrefixBackup`,
+* `Cslib.Crypto.Protocols.MPC.CleveLowerBound.roundSender`, `.roundReceiver`, `.PrefixBackup`,
   `.PrefixBackup.abortOutOfViews`: prefix-view fallback interface for
-  `MPC.Protocol 2 noOracleSpec`.
+  `MPC.Protocol 2 noOracleSpec` (built on `CslibFrontier.Crypto.Protocols.MPC.PrefixView`).
 * `Cslib.Crypto.Protocols.MPC.CleveLowerBound.twoPartyCoinFlipOfMpcProtocol`: bridge from a
   self-message-free `MPC.Protocol 2 noOracleSpec` with `PrefixBackup` and support agreement to
   `TwoPartyCoinFlip sc.length`.
@@ -77,17 +81,17 @@ match and just after sending message `t` otherwise (`condAbort t trigger`).
 * `Cslib.Crypto.Protocols.MPC.CleveLowerBound.cleve_balanced_bias`: balanced (`honestProb = 1 / 2`)
   specialization yielding bias at least `1 / (4 * r + 2)`.
 * `Cslib.Crypto.Protocols.MPC.CleveLowerBound.cleve_zero_round_trivial`: every `0`-message
-  protocol with agreement has `honestProb = 0 ∨ honestProb = 1`.
+  backup-table instance with agreement has `honestProb = 0 ∨ honestProb = 1`.
 * `Cslib.Crypto.Protocols.MPC.CleveLowerBound.not_exists_perfectly_fair_twoParty_coinFlip`: no
-  `r`-message two-party coin flip with `honestProb = p ∈ (0, 1)` achieves zero abort bias.
+  `r`-message `TwoPartyCoinFlip r` with `honestProb = p ∈ (0, 1)` achieves zero abort bias.
 * `Cslib.Crypto.Protocols.MPC.CleveLowerBound.honestProb_twoPartyCoinFlipOfMpcProtocol`,
-  `.abortProb_twoPartyCoinFlipOfMpcProtocol`, `.mpc_cleve_exists_biasing_abort`: transport of
-  probabilities and the bias lower bound to `MPC.Protocol 2 noOracleSpec`.
+  `.abortProb_twoPartyCoinFlipOfMpcProtocol`, `.mpc_cleve_exists_biasing_abort`: probability
+  transport and bias lower bound stated directly on the evaluated view distribution of
+  `MPC.Protocol 2 noOracleSpec`.
 
 ## References
 
 * [R. Cleve, *Limits on the Security of Coin Flips when Half the Processors Are Faulty*][Cleve1986].
-* [M. Blum, *Coin Flipping by Telephone: A Protocol for Solving Impossible Problems*][Blum1983].
 -/
 
 public section
@@ -115,25 +119,25 @@ private theorem fin_sum_telescope {r : ℕ} (g : Fin (r + 1) → ℝ) :
     ring
 
 private theorem toReal_map_true_eq_sum {α : Type*} [Fintype α] (μ : PMF α) (b : α → Bool) :
-    (μ.map b true).toReal = ∑ a, (μ a).toReal * (if b a then (1 : ℝ) else 0) := by
+    (μ.map b true).toReal = ∑ a, (μ a).toReal * bitVal ℝ (b a) := by
   rw [map_apply_toReal]
   refine Finset.sum_congr rfl fun a _ => ?_
   cases b a <;> simp
 
-private theorem signVal_eq_one_sub_two_ite (b : Bool) :
-    signVal b = 1 - 2 * (if b then (1 : ℝ) else 0) := by
-  cases b <;> norm_num
-
 private theorem signVal_step_pointwise (a b₀ b₁ : Bool) :
     signVal a * signVal b₁ - signVal a * signVal b₀ =
-      2 * ((if (if a = false then b₀ else b₁) then (1 : ℝ) else 0) -
-           (if (if a = true then b₀ else b₁) then (1 : ℝ) else 0)) := by
+      2 * (bitVal ℝ (if a = false then b₀ else b₁) -
+           bitVal ℝ (if a = true then b₀ else b₁)) := by
   cases a <;> cases b₀ <;> cases b₁ <;> norm_num
 
-/-! ### Abstract two-party `r`-message coin-flipping protocols -/
+/-! ### Abstract backup tables with invariants -/
 
-/-- An abstract two-party `r`-message coin-flipping protocol with independent finite private coin
-spaces and deterministic causal backup outputs. -/
+/-- Abstract backup output tables for an `r`-message two-party coin flip over independent finite
+private coin spaces. Because `out₀` and `out₁` read the full pair `Coins₀ × Coins₁`, the fields
+here record only the three invariants needed for the telescoping inequality (initial independence,
+constancy on a party's own send rounds, and exact agreement on the product support), without
+enforcing message-level causality; operational prefix-view causality is enforced by
+`PrefixBackup` in the `MPC.Protocol 2 noOracleSpec` bridge below. -/
 structure TwoPartyCoinFlip (r : ℕ) where
   /-- Private coin space of party `0`. -/
   Coins₀ : Type u
@@ -206,13 +210,15 @@ noncomputable def honestProb (P : TwoPartyCoinFlip.{u, v} r) : ℝ :=
 
 /-- Sum expansion of `honestProb` over joint coin profiles. -/
 theorem honestProb_eq (P : TwoPartyCoinFlip.{u, v} r) :
-    P.honestProb = ∑ c, (P.jointCoins c).toReal * (if P.out₀ (Fin.last r) c then 1 else 0) :=
-  toReal_map_true_eq_sum P.jointCoins (P.out₀ (Fin.last r))
+    P.honestProb = ∑ c, (P.jointCoins c).toReal * (if P.out₀ (Fin.last r) c then 1 else 0) := by
+  rw [honestProb, toReal_map_true_eq_sum]
+  refine Finset.sum_congr rfl fun c _ => ?_
+  cases P.out₀ (Fin.last r) c <;> simp
 
 /-- By honest agreement on the support, `honestProb` equally measures party `1`'s final bit. -/
 theorem honestProb_eq_out₁ (P : TwoPartyCoinFlip.{u, v} r) :
     P.honestProb = (P.jointCoins.map (P.out₁ (Fin.last r)) true).toReal := by
-  rw [honestProb_eq, toReal_map_true_eq_sum]
+  rw [honestProb, toReal_map_true_eq_sum, toReal_map_true_eq_sum]
   exact sum_toReal_mul_congr_support P.jointCoins fun c hc => by
     rw [P.agreement_of_mem_support hc]
 
@@ -241,8 +247,10 @@ noncomputable def abortProb (P : TwoPartyCoinFlip.{u, v} r) (strat : AbortStrate
 
 /-- Sum expansion of `abortProb` over joint coin profiles. -/
 theorem abortProb_eq (P : TwoPartyCoinFlip.{u, v} r) (strat : AbortStrategy r) :
-    P.abortProb strat = ∑ c, (P.jointCoins c).toReal * (if P.abortOut strat c then 1 else 0) :=
-  toReal_map_true_eq_sum P.jointCoins (P.abortOut strat)
+    P.abortProb strat = ∑ c, (P.jointCoins c).toReal * (if P.abortOut strat c then 1 else 0) := by
+  rw [abortProb, toReal_map_true_eq_sum]
+  refine Finset.sum_congr rfl fun c _ => ?_
+  cases P.abortOut strat c <;> simp
 
 /-- `abortProb` is nonnegative. -/
 theorem abortProb_nonneg (P : TwoPartyCoinFlip.{u, v} r) (strat : AbortStrategy r) :
@@ -275,7 +283,7 @@ private noncomputable def expect (P : TwoPartyCoinFlip.{u, v} r) (f : P.Coins₀
 private theorem expect_signVal_eq (P : TwoPartyCoinFlip.{u, v} r) (b : P.Coins₀ × P.Coins₁ → Bool) :
     P.expect (fun c => signVal (b c)) = 1 - 2 * (P.jointCoins.map b true).toReal := by
   rw [toReal_map_true_eq_sum, expect]
-  simp_rw [signVal_eq_one_sub_two_ite, mul_sub, mul_one, Finset.sum_sub_distrib, sum_toReal]
+  simp_rw [signVal_eq_one_sub_two_mul_bitVal, mul_sub, mul_one, Finset.sum_sub_distrib, sum_toReal]
   congr 1
   rw [Finset.mul_sum]
   refine Finset.sum_congr rfl fun c _ => by ring
@@ -321,8 +329,8 @@ private theorem expect_signVal_step_eq (P : TwoPartyCoinFlip.{u, v} r) (t : Fin 
       2 * (P.abortProb (.condAbort t false) - P.abortProb (.condAbort t true)) := by
   have hpt : ∀ c, signVal (P.out₀ t.succ c) * signVal (P.out₁ t.succ c) -
         signVal (P.out₀ t.castSucc c) * signVal (P.out₁ t.castSucc c) =
-      2 * ((if P.abortOut (.condAbort t false) c then (1 : ℝ) else 0) -
-           (if P.abortOut (.condAbort t true) c then (1 : ℝ) else 0)) := by
+      2 * (bitVal ℝ (P.abortOut (.condAbort t false) c) -
+           bitVal ℝ (P.abortOut (.condAbort t true) c)) := by
     intro c
     by_cases hs : P.sender t = 0
     · rw [P.out₀_step_const t hs c]
@@ -333,7 +341,8 @@ private theorem expect_signVal_step_eq (P : TwoPartyCoinFlip.{u, v} r) (t : Fin 
       simp only [abortOut, hs, ↓reduceIte]
       rw [mul_comm (signVal (P.out₀ t.succ c)), mul_comm (signVal (P.out₀ t.castSucc c))]
       exact signVal_step_pointwise _ _ _
-  simp only [expect, abortProb_eq, ← Finset.sum_sub_distrib, ← mul_sub, Finset.mul_sum]
+  simp only [expect, abortProb, toReal_map_true_eq_sum, ← Finset.sum_sub_distrib, ← mul_sub,
+    Finset.mul_sum]
   refine Finset.sum_congr rfl fun c _ => ?_
   rw [hpt c]
   ring
@@ -369,9 +378,10 @@ end TwoPartyCoinFlip
 
 /-! ### Quantitative bias lower bound and fairness impossibility -/
 
-/-- Quantitative telescoping bias bound for an abstract `r`-message two-party coin flip (the core
-information-theoretic inequality behind [Cleve1986], valid for either choice of `corrupt : Fin 2`
-in the initial abort). -/
+/-- Quantitative telescoping bias bound on abstract `r`-message backup tables `TwoPartyCoinFlip r`
+(the core information-theoretic inequality behind [Cleve1986], valid for either choice of
+`corrupt : Fin 2` in the initial abort). Operational prefix-view causality is added by the
+`PrefixBackup` bridge (`mpc_cleve_exists_biasing_abort`). -/
 theorem cleve_telescope_bound {r : ℕ} (P : TwoPartyCoinFlip.{u, v} r) (corrupt : Fin 2) :
     1 - |2 * P.honestProb - 1| ≤
       2 * P.honestBias (.abortInitial corrupt) +
@@ -415,10 +425,10 @@ theorem cleve_telescope_bound {r : ℕ} (P : TwoPartyCoinFlip.{u, v} r) (corrupt
       neg_le_abs (P.abortProb (.condAbort t true) - P.honestProb)]
   linarith [P.telescope_abort_eq]
 
-/-- Information-theoretic two-party fail-stop coin-flipping bias lower bound after [Cleve1986]
-(unconditional two-party `r`-message step without `IsPPT` certification): for every `r : ℕ`
-(including `r = 0`) and `P : TwoPartyCoinFlip r`, some explicit fail-stop strategy
-`strat : AbortStrategy r` satisfies
+/-- Information-theoretic fail-stop bias lower bound on abstract `r`-message backup tables
+`TwoPartyCoinFlip r` after [Cleve1986] (unconditional step without `IsPPT` certification; see
+`mpc_cleve_exists_biasing_abort` for the prefix-view causal `MPC.Protocol` statement): for every
+`r : ℕ` (including `r = 0`) and `P : TwoPartyCoinFlip r`, some `strat : AbortStrategy r` satisfies
 `(1 - |2 * P.honestProb - 1|) / (4 * r + 2) ≤ P.honestBias strat`. -/
 theorem cleve_exists_biasing_abort {r : ℕ} (P : TwoPartyCoinFlip.{u, v} r) :
     ∃ strat : AbortStrategy r,
@@ -448,8 +458,8 @@ theorem cleve_balanced_bias {r : ℕ} (P : TwoPartyCoinFlip.{u, v} r)
     ∃ strat : AbortStrategy r, 1 / (4 * r + 2 : ℝ) ≤ P.honestBias strat := by
   simpa [hp] using cleve_exists_biasing_abort P
 
-/-- Zero-message two-party coin flipping with exact support agreement is trivial: the honest
-output probability must be `0` or `1`. -/
+/-- Zero-message abstract backup tables (`TwoPartyCoinFlip 0`) with exact support agreement are
+trivial: the honest output probability must be `0` or `1`. -/
 theorem cleve_zero_round_trivial (P : TwoPartyCoinFlip.{u, v} 0) :
     P.honestProb = 0 ∨ P.honestProb = 1 := by
   have hbias1 : P.honestBias (.abortInitial 1) = 0 := by
@@ -463,8 +473,9 @@ theorem cleve_zero_round_trivial (P : TwoPartyCoinFlip.{u, v} 0) :
   · rw [abs_of_pos hpos] at hbound
     exact Or.inr (by linarith [P.honestProb_le_one])
 
-/-- Impossibility of zero-bias fail-stop two-party coin flipping for any non-trivial target
-probability `p ∈ (0, 1)` (unconditional two-party `r`-message model after [Cleve1986]). -/
+/-- Impossibility of zero-bias fail-stop abort on abstract `r`-message backup tables
+`TwoPartyCoinFlip r` for any non-trivial target probability `p ∈ (0, 1)` (unconditional step
+after [Cleve1986]). -/
 theorem not_exists_perfectly_fair_twoParty_coinFlip (r : ℕ) {p : ℝ} (hp0 : 0 < p) (hp1 : p < 1) :
     ¬ ∃ P : TwoPartyCoinFlip.{u, v} r,
         P.honestProb = p ∧ ∀ strat : AbortStrategy r, P.honestBias strat = 0 := by
@@ -486,50 +497,6 @@ theorem not_exists_perfectly_fair_twoParty_coinFlip (r : ℕ) {p : ℝ} (hp0 : 0
 @[expose] def roundReceiver {m : ℕ} : Round m noOracleSpec → Fin m
   | .message _ receiver _ => receiver
   | .oracle op _ => op.elim
-
-/-- Restrict a received transcript along `sc` to its first `k` rounds `sc.take k`. -/
-@[expose] def takeReceived {m : ℕ} {spec : MultiOracleSpec} :
-    (sc : Schedule m spec) → (k : ℕ) → {i : Fin m} →
-    Schedule.Received sc i → Schedule.Received (sc.take k) i
-  | _, 0, _, _ => ()
-  | [], _ + 1, _, _ => ()
-  | _ :: sc, k + 1, _, (rh, rt) => (rh, takeReceived sc k rt)
-
-/-- Drop the `(k + 1)`-st received slot from a prefix transcript along `sc.take (k + 1)`. -/
-@[expose] def restrictReceived {m : ℕ} {spec : MultiOracleSpec} :
-    (sc : Schedule m spec) → (k : ℕ) → {i : Fin m} →
-    Schedule.Received (sc.take (k + 1)) i → Schedule.Received (sc.take k) i
-  | _, 0, _, _ => ()
-  | [], _ + 1, _, _ => ()
-  | _ :: sc, k + 1, _, (rh, rt) => (rh, restrictReceived sc k rt)
-
-/-- Restricting a length-`(k + 1)` transcript prefix by one round yields the length-`k` prefix. -/
-@[simp] theorem restrictReceived_takeReceived {m : ℕ} {spec : MultiOracleSpec} :
-    ∀ (sc : Schedule m spec) (k : ℕ) {i : Fin m} (rec : Schedule.Received sc i),
-      restrictReceived sc k (takeReceived sc (k + 1) rec) = takeReceived sc k rec
-  | _, 0, _, _ => rfl
-  | [], _ + 1, _, _ => rfl
-  | _ :: sc, k + 1, _, (_, rt) =>
-    congrArg (_, ·) (restrictReceived_takeReceived sc k rt)
-
-/-- Party `i`'s prefix view after the first `k` rounds of `sc`. -/
-@[expose] def prefixView {m : ℕ} {spec : MultiOracleSpec} {In Coins : Fin m → Type}
-    {sc : Schedule m spec} {i : Fin m} (k : ℕ)
-    (v : PartyView In Coins sc i) : PartyView In Coins (sc.take k) i :=
-  ⟨v.input, v.coins, takeReceived sc k v.received⟩
-
-/-- Drop round `k` from a prefix view along `sc.take (k + 1)`. -/
-@[expose] def restrictPrefixView {m : ℕ} {spec : MultiOracleSpec} {In Coins : Fin m → Type}
-    (sc : Schedule m spec) (k : ℕ) {i : Fin m}
-    (v : PartyView In Coins (sc.take (k + 1)) i) : PartyView In Coins (sc.take k) i :=
-  ⟨v.input, v.coins, restrictReceived sc k v.received⟩
-
-/-- Restricting `prefixView (k + 1) v` by one round yields `prefixView k v`. -/
-@[simp] theorem restrictPrefixView_prefixView {m : ℕ} {spec : MultiOracleSpec}
-    {In Coins : Fin m → Type} (sc : Schedule m spec) (k : ℕ) {i : Fin m}
-    (v : PartyView In Coins sc i) :
-    restrictPrefixView sc k (prefixView (k + 1) v) = prefixView k v := by
-  simp [restrictPrefixView, prefixView]
 
 private def execStepsNoOracle {m : ℕ} {State Out : Fin m → Type} {sc : Schedule m noOracleSpec}
     (steps : Steps State Out sc) (st : (i : Fin m) → State i) :
@@ -709,24 +676,33 @@ theorem abortProb_twoPartyCoinFlipOfMpcProtocol
     rfl
 
 /-- Information-theoretic fail-stop bias lower bound for `MPC.Protocol 2 noOracleSpec` after
-[Cleve1986] (unconditional two-party `sc.length`-message step without `IsPPT` certification):
-every self-message-free two-party inputless Boolean protocol with causal `PrefixBackup` rules and
-support agreement admits a fail-stop strategy with bias at least
+[Cleve1986] (unconditional two-party `sc.length`-message step without `IsPPT` certification),
+stated directly on the protocol's evaluated view distribution: the corrupt sender decides whether
+to abort from its own prefix view and the honest party outputs from its selected prefix view
+(`backup.abortOutOfViews`). Every self-message-free two-party inputless Boolean protocol with
+causal `PrefixBackup` rules and support agreement admits `strat : AbortStrategy sc.length` whose
+post-abort output probability differs from the honest probability `p` by at least
 `(1 - |2 * p - 1|) / (4 * sc.length + 2)`. -/
 theorem mpc_cleve_exists_biasing_abort
     {sc : Schedule 2 noOracleSpec} {Coins : Fin 2 → Type}
-    [Fintype (Coins 0)] [Fintype (Coins 1)]
+    [Finite (Coins 0)] [Finite (Coins 1)]
     (proto : Protocol 2 noOracleSpec sc (fun _ => Unit) Coins (fun _ => Bool))
     (backup : PrefixBackup proto)
     (hneq : ∀ t : Fin sc.length, roundSender (sc.get t) ≠ roundReceiver (sc.get t))
     (hagree : ∀ res ∈ (proto.evalWith noOracleWorld (fun _ => ())).support,
       res.2 0 = res.2 1) :
-    let P := twoPartyCoinFlipOfMpcProtocol proto backup hneq hagree
-    let p := (((proto.evalWith noOracleWorld (fun _ => ())).map fun res => res.2 0) true).toReal
+    let eval := proto.evalWith noOracleWorld (fun _ => ())
+    let p := ((eval.map fun res => res.2 0) true).toReal
     ∃ strat : AbortStrategy sc.length,
-      (1 - |2 * p - 1|) / (4 * sc.length + 2 : ℝ) ≤ P.honestBias strat := by
+      (1 - |2 * p - 1|) / (4 * sc.length + 2 : ℝ) ≤
+        |((eval.map fun res => backup.abortOutOfViews strat res.1) true).toReal - p| := by
+  let : Fintype (Coins 0) := Fintype.ofFinite (Coins 0)
+  let : Fintype (Coins 1) := Fintype.ofFinite (Coins 1)
   dsimp only
-  rw [← honestProb_twoPartyCoinFlipOfMpcProtocol proto backup hneq hagree]
-  exact cleve_exists_biasing_abort _
+  rcases cleve_exists_biasing_abort (twoPartyCoinFlipOfMpcProtocol proto backup hneq hagree) with
+    ⟨strat, hstrat⟩
+  refine ⟨strat, ?_⟩
+  rwa [TwoPartyCoinFlip.honestBias_eq, honestProb_twoPartyCoinFlipOfMpcProtocol,
+    abortProb_twoPartyCoinFlipOfMpcProtocol] at hstrat
 
 end Cslib.Crypto.Protocols.MPC.CleveLowerBound

@@ -19,16 +19,18 @@ set_option linter.privateModule false
 /-!
 # Checked examples for `CleveLowerBound`
 
-Concrete non-vacuity, regime, and boundary witnesses for abstract `TwoPartyCoinFlip` protocols
-and the `MPC.Protocol 2 noOracleSpec` bridge:
+Concrete non-vacuity, regime, and boundary witnesses for abstract `TwoPartyCoinFlip` backup tables
+and the causal `PrefixBackup` bridge for `MPC.Protocol 2 noOracleSpec`:
 
-* Blum's 2-message balanced coin flip (`honestProb = 1 / 2`, explicit bias `1 / 4` against the
-  non-trivial lower bound `1 / 10 ∈ (0, 1)`).
+* A 2-message sequential XOR coin flip sending both sampled bits in the clear (`honestProb = 1 / 2`,
+  explicit bias `1 / 4` against the non-trivial lower bound `1 / 10 ∈ (0, 1)`).
 * An unbalanced 2-message AND coin flip (`honestProb = 1 / 4`, lower bound `1 / 20`, actual bias
   `1 / 4`).
 * Constant-output protocols (`p = 0` and `p = 1`) showing the `0 < p` and `p < 1` hypotheses of
   `not_exists_perfectly_fair_twoParty_coinFlip` are essential, plus the `r = 0` boundary.
-* Blum's 2-message protocol realized as `MPC.Protocol 2 noOracleSpec` with `PrefixBackup`.
+* The 2-message sequential XOR example realized as `MPC.Protocol 2 noOracleSpec` with
+  `PrefixBackup` (unlike commitment-based coin flipping as in
+  `CslibFrontier.Crypto.Protocols.UC.Constructions.CoinTossing`, bits are sent in the clear).
 * A self-message schedule boundary showing `hneq` is needed to rule out sender fallback changes
   under `PrefixBackup.step_const_of_ne_receiver`.
 -/
@@ -38,7 +40,7 @@ namespace CslibFrontierTests.Crypto.MPCCleveLowerBound
 open Cslib Cslib.Crypto.Protocols.MPC Cslib.Crypto.Protocols.MPC.CleveLowerBound
 open Cslib.Probability.PMF
 
-private noncomputable def blumCoinFlip : TwoPartyCoinFlip 2 where
+private noncomputable def seqXorCoinFlip : TwoPartyCoinFlip 2 where
   Coins₀ := Bool
   Coins₁ := Bool
   coins₀ := uniformOfFintype Bool
@@ -64,15 +66,16 @@ private theorem uniform_bool_prod_toReal (c : Bool × Bool) :
   simp
   norm_num
 
-/-- Blum's 2-message balanced coin flip achieves `honestProb = 1 / 2` and explicit fail-stop bias
-`1 / 4` vs. the non-trivial lower bound `1 / (4 * 2 + 2) = 1 / 10 ∈ (0, 1)`. -/
+/-- A 2-message sequential XOR exchange sending both sampled bits in the clear achieves
+`honestProb = 1 / 2` and explicit fail-stop bias `1 / 4` vs. the non-trivial lower bound
+`1 / (4 * 2 + 2) = 1 / 10 ∈ (0, 1)`. -/
 example :
-    blumCoinFlip.honestProb = 1 / 2 ∧
-      blumCoinFlip.honestBias (.condAbort 1 false) = 1 / 4 ∧
+    seqXorCoinFlip.honestProb = 1 / 2 ∧
+      seqXorCoinFlip.honestBias (.condAbort 1 false) = 1 / 4 ∧
       (0 : ℝ) < 1 / (4 * 2 + 2) ∧
-      (1 : ℝ) / (4 * 2 + 2) ≤ blumCoinFlip.honestBias (.condAbort 1 false) ∧
-      blumCoinFlip.honestBias (.condAbort 1 false) < 1 := by
-  have hprob : blumCoinFlip.honestProb = 1 / 2 := by
+      (1 : ℝ) / (4 * 2 + 2) ≤ seqXorCoinFlip.honestBias (.condAbort 1 false) ∧
+      seqXorCoinFlip.honestBias (.condAbort 1 false) < 1 := by
+  have hprob : seqXorCoinFlip.honestProb = 1 / 2 := by
     rw [TwoPartyCoinFlip.honestProb_eq]
     simp_rw [TwoPartyCoinFlip.jointCoins_apply]
     change ∑ c : Bool × Bool,
@@ -81,7 +84,7 @@ example :
     simp_rw [uniform_bool_prod_toReal]
     simp [Fintype.sum_prod_type]
     norm_num
-  have habort : blumCoinFlip.abortProb (.condAbort 1 false) = 3 / 4 := by
+  have habort : seqXorCoinFlip.abortProb (.condAbort 1 false) = 3 / 4 := by
     rw [TwoPartyCoinFlip.abortProb_eq]
     simp_rw [TwoPartyCoinFlip.jointCoins_apply]
     change ∑ c : Bool × Bool,
@@ -90,7 +93,7 @@ example :
     simp_rw [uniform_bool_prod_toReal]
     simp [Fintype.sum_prod_type]
     norm_num
-  have hbias : blumCoinFlip.honestBias (.condAbort 1 false) = 1 / 4 := by
+  have hbias : seqXorCoinFlip.honestBias (.condAbort 1 false) = 1 / 4 := by
     rw [TwoPartyCoinFlip.honestBias_eq, habort, hprob]
     norm_num
   exact ⟨hprob, hbias, by norm_num, by rw [hbias]; norm_num, by rw [hbias]; norm_num⟩
@@ -194,11 +197,11 @@ example (r : ℕ) :
     simpa [constCoinFlip] using sum_toReal (constCoinFlip r true).jointCoins
   exact ⟨⟨hf, hzero false⟩, ⟨ht, hzero true⟩⟩
 
-private abbrev blumSchedule : Schedule 2 noOracleSpec :=
+private abbrev seqXorSchedule : Schedule 2 noOracleSpec :=
   [.message 0 1 Bool, .message 1 0 Bool]
 
-private noncomputable def blumMpcProtocol :
-    Protocol 2 noOracleSpec blumSchedule (fun _ => Unit) (fun _ => Bool) (fun _ => Bool) where
+private noncomputable def seqXorMpcProtocol :
+    Protocol 2 noOracleSpec seqXorSchedule (fun _ => Unit) (fun _ => Bool) (fun _ => Bool) where
   sampleCoins _ := ProbComp.uniform Bool
   steps :=
     .message (fun (_, c₀) => c₀)
@@ -212,7 +215,7 @@ private noncomputable def blumMpcProtocol :
             let (((_, c₁), r₀), _) := st
             r₀ rfl ^^ c₁))
 
-private def blumPrefixBackup : PrefixBackup blumMpcProtocol where
+private def seqXorPrefixBackup : PrefixBackup seqXorMpcProtocol where
   eval i t v :=
     match i, t, v with
     | 0, ⟨0, _⟩, v => v.coins
@@ -236,22 +239,25 @@ private def blumPrefixBackup : PrefixBackup blumMpcProtocol where
   final_eq i v := by
     fin_cases i <;> rfl
 
-/-- Concrete `MPC.Protocol 2 noOracleSpec` witness via Blum's 2-message protocol: no self-messages,
-honest agreement on the full execution support, `honestProb = 1 / 2`, and `honestBias = 1 / 4`. -/
+/-- Concrete `MPC.Protocol 2 noOracleSpec` witness via a 2-message sequential XOR protocol sending
+both sampled bits in the clear: no self-messages, honest agreement on the full execution support,
+honest output probability `1 / 2`, and post-abort bias `1 / 4` on the evaluated view law. -/
 example :
-    ∃ (hneq : ∀ t : Fin blumSchedule.length,
-        roundSender (blumSchedule.get t) ≠ roundReceiver (blumSchedule.get t))
-      (hagree : ∀ res ∈ (blumMpcProtocol.evalWith noOracleWorld (fun _ => ())).support,
+    ∃ (hneq : ∀ t : Fin seqXorSchedule.length,
+        roundSender (seqXorSchedule.get t) ≠ roundReceiver (seqXorSchedule.get t))
+      (hagree : ∀ res ∈ (seqXorMpcProtocol.evalWith noOracleWorld (fun _ => ())).support,
         res.2 0 = res.2 1),
-      (twoPartyCoinFlipOfMpcProtocol blumMpcProtocol blumPrefixBackup hneq hagree).honestProb =
+      (twoPartyCoinFlipOfMpcProtocol seqXorMpcProtocol seqXorPrefixBackup hneq hagree).honestProb =
           1 / 2 ∧
-        (twoPartyCoinFlipOfMpcProtocol blumMpcProtocol blumPrefixBackup hneq hagree).honestBias
-            (.condAbort 1 false) = 1 / 4 := by
-  have hneq : ∀ t : Fin blumSchedule.length,
-      roundSender (blumSchedule.get t) ≠ roundReceiver (blumSchedule.get t) := by
+        |(((seqXorMpcProtocol.evalWith noOracleWorld (fun _ => ())).map
+            fun res =>
+              seqXorPrefixBackup.abortOutOfViews (.condAbort 1 false) res.1) true).toReal -
+          1 / 2| = 1 / 4 := by
+  have hneq : ∀ t : Fin seqXorSchedule.length,
+      roundSender (seqXorSchedule.get t) ≠ roundReceiver (seqXorSchedule.get t) := by
     intro t
     fin_cases t <;> decide
-  have heval : blumMpcProtocol.evalWith noOracleWorld (fun _ => ()) =
+  have heval : seqXorMpcProtocol.evalWith noOracleWorld (fun _ => ()) =
       (uniformOfFintype Bool).bind fun c₀ =>
         (uniformOfFintype Bool).map fun c₁ =>
           let coins : (i : Fin 2) → Bool := Fin.cons c₀ (Fin.cons c₁ fun i => i.elim0)
@@ -259,14 +265,14 @@ example :
             Round.deliverMessage c₀
           let r1 : (i : Fin 2) → (Round.message (spec := noOracleSpec) 1 0 Bool).Received i :=
             Round.deliverMessage c₁
-          let views : (i : Fin 2) → PartyView (fun _ => Unit) (fun _ => Bool) blumSchedule i :=
+          let views : (i : Fin 2) → PartyView (fun _ => Unit) (fun _ => Bool) seqXorSchedule i :=
             fun i => ⟨(), coins i, (r0 i, r1 i, ())⟩
-          (views, fun i => blumMpcProtocol.outputOfView i (views i)) := by
+          (views, fun i => seqXorMpcProtocol.outputOfView i (views i)) := by
     rw [Protocol.evalWith_eq]
-    simp only [blumMpcProtocol, OracleComp.pi_succ, OracleComp.pi_zero,
+    simp only [seqXorMpcProtocol, OracleComp.pi_succ, OracleComp.pi_zero,
       ProbComp.eval_uniform, Steps.evalWith_message, Steps.evalWith_done, pmf_norm]
     rfl
-  have hagree : ∀ res ∈ (blumMpcProtocol.evalWith noOracleWorld (fun _ => ())).support,
+  have hagree : ∀ res ∈ (seqXorMpcProtocol.evalWith noOracleWorld (fun _ => ())).support,
       res.2 0 = res.2 1 := by
     intro res hres
     rw [heval, PMF.mem_support_bind_iff] at hres
@@ -274,7 +280,7 @@ example :
     rw [PMF.mem_support_map_iff] at hres
     rcases hres with ⟨c₁, _, rfl⟩
     rfl
-  let P := twoPartyCoinFlipOfMpcProtocol blumMpcProtocol blumPrefixBackup hneq hagree
+  let P := twoPartyCoinFlipOfMpcProtocol seqXorMpcProtocol seqXorPrefixBackup hneq hagree
   have hprob : P.honestProb = 1 / 2 := by
     rw [honestProb_twoPartyCoinFlipOfMpcProtocol, heval, PMF.map_bind, bind_apply_toReal]
     simp_rw [PMF.map_comp, map_apply_toReal]
@@ -282,8 +288,10 @@ example :
       ∑ c₁ : Bool, (if true = (c₀ ^^ c₁) then (uniformOfFintype Bool c₁).toReal else 0) = 1 / 2
     simp
     norm_num
-  have habort : P.abortProb (.condAbort 1 false) = 3 / 4 := by
-    rw [abortProb_twoPartyCoinFlipOfMpcProtocol, heval, PMF.map_bind, bind_apply_toReal]
+  have habort : (((seqXorMpcProtocol.evalWith noOracleWorld (fun _ => ())).map
+      fun res => seqXorPrefixBackup.abortOutOfViews (.condAbort 1 false) res.1) true).toReal =
+      3 / 4 := by
+    rw [heval, PMF.map_bind, bind_apply_toReal]
     simp_rw [PMF.map_comp, map_apply_toReal]
     change ∑ c₀ : Bool, (uniformOfFintype Bool c₀).toReal *
       ∑ c₁ : Bool, (if true = (if (c₀ ^^ c₁) = false then c₀ else c₀ ^^ c₁) then
@@ -291,7 +299,7 @@ example :
     simp
     norm_num
   refine ⟨hneq, hagree, hprob, ?_⟩
-  rw [TwoPartyCoinFlip.honestBias_eq, habort, hprob]
+  rw [habort]
   norm_num
 
 private abbrev selfMsgSchedule : Schedule 2 noOracleSpec :=
