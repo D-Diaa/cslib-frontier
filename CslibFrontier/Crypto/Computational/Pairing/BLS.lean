@@ -21,8 +21,10 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Presample
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.Bool
+import CslibFrontier.Probability.PMF.DensityBounds
 import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.StatisticalDistance.Product
+import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.SuppCases
@@ -60,8 +62,14 @@ strict-PPT co-CDH reductions and exact law equality are proved in
 ## Main definitions
 
 * `Cslib.Crypto.PairingGroupFamily.blsTypedROMScheme`: typed ROM BLS scheme.
-* `Cslib.Crypto.PairingGroupFamily.blsBankedReduction`: presampled Coron co-CDH reduction
-  parameterized by coin law `coin` and exponent law `expLaw` (defaulting to uniform on `ZMod q`).
+* `Cslib.Crypto.PairingGroupFamily.blsCoreHandler`, `Cslib.Crypto.PairingGroupFamily.bankStep`,
+  `Cslib.Crypto.PairingGroupFamily.bankStepIndexed`,
+  `Cslib.Crypto.PairingGroupFamily.bankStepHandler`, `Cslib.Crypto.PairingGroupFamily.BankInv`,
+  `Cslib.Crypto.PairingGroupFamily.runBankedHandler`,
+  `Cslib.Crypto.PairingGroupFamily.runBankedForge`,
+  `Cslib.Crypto.PairingGroupFamily.blsBankedReduction`: shared presampled banked-oracle layer and
+  Coron co-CDH reduction parameterized by coin law `coin` and exponent law `expLaw` (defaulting to
+  uniform on `ZMod q`).
 * `Cslib.Crypto.DecodablePairingGroupFamily.blsNativeROMScheme`,
   `Cslib.Crypto.DecodablePairingGroupFamily.blsWordSign`,
   `Cslib.Crypto.DecodablePairingGroupFamily.blsWordVerify`: native word-level BLS scheme and
@@ -73,9 +81,11 @@ strict-PPT co-CDH reductions and exact law equality are proved in
   `Cslib.Crypto.PairingGroupFamily.blsTypedROMScheme_unique`,
   `Cslib.Crypto.PairingGroupFamily.sufCmaGame_blsTypedROMScheme_eq_eufCmaGame`: correctness and
   unique signatures for typed BLS.
-* `Cslib.Crypto.PairingGroupFamily.succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked`,
-  `Cslib.Crypto.PairingGroupFamily.succProbability_eufCmaGame_blsTypedROMScheme_le`: quantitative
-  Coron co-CDH bound ([BonehShoup2023], Theorem 15.1, eq. (15.9)).
+* `Cslib.Crypto.PairingGroupFamily.coron_banked_succProbability_le`,
+  `Cslib.Crypto.PairingGroupFamily.succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked`,
+  `Cslib.Crypto.PairingGroupFamily.succProbability_eufCmaGame_blsTypedROMScheme_le`: shared
+  banked Coron probabilistic decoupling step and quantitative co-CDH bound ([BonehShoup2023],
+  Theorem 15.1, eq. (15.9)).
 * `Cslib.Crypto.PairingGroupFamily.succProbability_eufCmaGame_blsTypedROMScheme_le_of_expLaw`:
   helper generalizing the exponent law of
   `succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked` within statistical distance `δ` of
@@ -245,6 +255,44 @@ banked reductions. -/
     (fun h => (h, signed)) <$>
       OracleComp.query (spec := fun _ : List Bool => P.G₀.Carrier d) q
 
+/-- Running `blsCoreHandler` on a `(Qs, Qro)`-call-bounded program makes at most `Qs + Qro`
+random-oracle hash queries. -/
+theorem isQueryBounded_blsCoreHandler {γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
+    {prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ}
+    {Qs Qro : ℕ} (hs : prog.IsCostBounded signingCost Qs)
+    (hh : prog.IsCostBounded hashCost Qro) (signed : List (List Bool)) :
+    ((OracleComp.interpret (P.blsCoreHandler d α) prog).run signed).IsQueryBounded (Qs + Qro) := by
+  have htotal : prog.IsQueryBounded (Qs + Qro) :=
+    (hs.add hh).of_le fun q => by cases q <;> simp [signingCost, hashCost]
+  exact IsCostBounded.run_interpret (cost' := fun _ => 1)
+    (fun q _ => by cases q <;> exact (isCostBounded_map_iff _ _ _).mpr (IsCostBounded.query _))
+    htotal signed
+
+/-- Running `blsCoreHandler` under `ROMSignature.oracle` agrees with running the
+`ROMSignature.handler` of `blsTypedROMScheme` (reassociating `(res, signed)` and `cache`). -/
+theorem run_interpret_blsCoreHandler {γ : Type} (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
+    (α : ZMod (P.G₀.order d))
+    (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ)
+    (cache : List (List Bool × P.G₀.Carrier d)) (signed : List (List Bool)) :
+    (interpret (oracle (P.G₀.Carrier d))
+      ((interpret (P.blsCoreHandler d α) prog).run signed)).run cache =
+    ((interpret (handler (P.blsTypedROMScheme d) α) prog).run (cache, signed)).map
+      fun ⟨res, c', s'⟩ => ((res, s'), c') := by
+  induction prog using OracleComp.induction generalizing cache signed with
+  | pure a => simp [interp_norm, pmf_norm]
+  | query_bind q cont ih =>
+    change (interpret (oracle (P.G₀.Carrier d))
+      ((interpret (P.blsCoreHandler d α) (OracleComp.query q >>= cont)).run signed)).run cache =
+      ((interpret (handler (P.blsTypedROMScheme d) α)
+        (OracleComp.query q >>= cont)).run (cache, signed)).map _
+    cases q <;> (
+      simp only [interp_norm, blsCoreHandler, handler, blsTypedROMScheme]
+      dsimp only [StateT.run]
+      simp only [interp_norm]
+      dsimp only [Functor.map, StateT.map]
+      simp only [pmf_norm]
+      exact PMF.bind_congr_on_support _ _ _ fun hc _ => ih _ hc.2 _)
+
 /-- Collapse a typed `Forger` run and its final verification query into a single program over
 `List Bool → P.G₀.Carrier d`. -/
 private def blsRunCore (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
@@ -261,15 +309,8 @@ private theorem isQueryBounded_blsRunCore (d : P.G₀.Desc) (α : ZMod (P.G₀.o
       (List Bool × P.G₀.Carrier d)}
     {Qs Qro : ℕ} (hs : prog.IsCostBounded signingCost Qs)
     (hh : prog.IsCostBounded hashCost Qro) :
-    (P.blsRunCore d α prog).IsQueryBounded (Qs + Qro + 1) := by
-  have htotal : prog.IsQueryBounded (Qs + Qro) :=
-    (hs.add hh).of_le fun q => by cases q <;> simp [signingCost, hashCost]
-  have hrun : ((OracleComp.interpret (P.blsCoreHandler d α) prog).run []).IsQueryBounded
-      (Qs + Qro) :=
-    IsCostBounded.run_interpret (cost' := fun _ => 1)
-      (fun q _ => by cases q <;> exact (isCostBounded_map_iff _ _ _).mpr (IsCostBounded.query _))
-      htotal []
-  exact (IsCostBounded.bind hrun fun _ =>
+    (P.blsRunCore d α prog).IsQueryBounded (Qs + Qro + 1) :=
+  (IsCostBounded.bind (P.isQueryBounded_blsCoreHandler d α hs hh []) fun _ =>
     IsCostBounded.bind (IsCostBounded.query _) fun _ => IsCostBounded.pure _ 0).mono (by omega)
 
 private theorem run_interpret_blsRunCore (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
@@ -287,30 +328,8 @@ private theorem run_interpret_blsRunCore (d : P.G₀.Desc) [Fintype (P.G₀.Carr
           ((P.blsTypedROMScheme d).verify (α • P.G₁.generator d) forged.1.1 forged.1.2)).run
             forged.2.1
         return verified.1 && !(forged.2.2.contains forged.1.1)) := by
-  have hinner :
-      ∀ (p : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d))
-          (List Bool × P.G₀.Carrier d)) c signed,
-      (interpret (oracle (P.G₀.Carrier d))
-        ((interpret (P.blsCoreHandler d α) p).run signed)).run c =
-      ((interpret (handler (P.blsTypedROMScheme d) α) p).run (c, signed)).map
-        fun (res, c', s') => ((res, s'), c') := by
-    intro p
-    induction p using OracleComp.induction with
-    | pure a => intro c s; simp [interp_norm, pmf_norm]
-    | query_bind q cont ih =>
-      intro c s
-      change (interpret (oracle (P.G₀.Carrier d))
-        ((interpret (P.blsCoreHandler d α) (OracleComp.query q >>= cont)).run s)).run c =
-        ((interpret (handler (P.blsTypedROMScheme d) α)
-          (OracleComp.query q >>= cont)).run (c, s)).map _
-      cases q <;> (
-        simp only [interp_norm, blsCoreHandler, handler, blsTypedROMScheme]
-        dsimp only [StateT.run]
-        simp only [interp_norm]
-        dsimp only [Functor.map, StateT.map]
-        simp only [pmf_norm]
-        exact PMF.bind_congr_on_support _ _ _ fun hc _ => ih _ hc.2 _)
-  simp only [blsRunCore, blsTypedROMScheme, interp_norm, pmf_norm, hinner]
+  simp only [blsRunCore, blsTypedROMScheme, interp_norm, pmf_norm,
+    P.run_interpret_blsCoreHandler d α prog cache []]
 
 /-- One step of the indexed banked oracle given a fresh candidate value `val`. -/
 @[expose] def bankStep {Val H : Type} (proj : Val → H) (val : Val) (q : List Bool)
@@ -516,7 +535,7 @@ via `proj : Val → P.G₀.Carrier d`. -/
     (table, count)
 
 /-- Interpreting `blsCoreHandler` under `bankStepHandler` equals `runBankedForge`. -/
-theorem runBankedForge_eq_interpret_blsRunCore_forge {Val γ : Type} (d : P.G₀.Desc)
+theorem runBankedForge_eq_interpret_blsCoreHandler {Val γ : Type} (d : P.G₀.Desc)
     (α : ZMod (P.G₀.order d)) (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val)
     (prog : OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ)
     (signed : List (List Bool)) (table : List (List Bool × (Val × ℕ))) (count : ℕ) :
@@ -542,8 +561,26 @@ private theorem interpret_bankStep_blsRunCore {Val : Type} (d : P.G₀.Desc)
       let f := P.runBankedForge d α proj fallback vals prog [] [] 0
       let last := bankStepIndexed proj fallback vals f.1.1.1 f.2
       ((f.1.1, f.1.2, last.1), last.2) := by
-  simp only [blsRunCore, interp_norm, P.runBankedForge_eq_interpret_blsRunCore_forge]
+  simp only [blsRunCore, interp_norm, P.runBankedForge_eq_interpret_blsCoreHandler]
   rfl
+
+private theorem runBankedForge_step {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
+    (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val)
+    (q : List Bool ⊕ List Bool)
+    (cont : ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d) q →
+      OracleComp (ForgerSpec (List Bool) (List Bool) (P.G₀.Carrier d) (P.G₀.Carrier d)) γ)
+    (signed : List (List Bool)) (table : List (List Bool × (Val × ℕ))) (count : ℕ) :
+    runBankedForge P d α proj fallback vals (PFunctor.FreeM.liftBind q cont) signed table count =
+      match q, cont with
+      | .inl m, cont =>
+        let ⟨h, t', c'⟩ := bankStepIndexed proj fallback vals m (table, count)
+        runBankedForge P d α proj fallback vals (cont (α • h)) (m :: signed) t' c'
+      | .inr x, cont =>
+        let ⟨h, t', c'⟩ := bankStepIndexed proj fallback vals x (table, count)
+        runBankedForge P d α proj fallback vals (cont h) signed t' c' := by
+  have hbind : PFunctor.FreeM.liftBind q cont = (OracleComp.query q >>= cont) := rfl
+  rcases q with m | x <;>
+    (simp only [hbind, runBankedForge, runBankedHandler, interp_norm]; rfl)
 
 private theorem runBankedForge_mono {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G₀.order d))
     (proj : Val → P.G₀.Carrier d) (fallback : Val) (vals : List Val)
@@ -552,35 +589,22 @@ private theorem runBankedForge_mono {Val γ : Type} (d : P.G₀.Desc) (α : ZMod
     let res := runBankedForge P d α proj fallback vals prog signed table count
     (∀ q e, table.lookup q = some e → res.2.1.lookup q = some e) ∧
       (∀ m ∈ signed, m ∈ res.1.2) := by
-  induction prog using OracleComp.induction generalizing signed table count with
+  induction prog generalizing signed table count with
   | pure a => exact ⟨fun _ _ h => h, fun _ h => h⟩
-  | query_bind q cont ih =>
-    have hbind : PFunctor.FreeM.bind (OracleComp.query q) cont =
-        (OracleComp.query q >>= cont) := rfl
-    rw [hbind]
+  | liftBind q cont ih =>
+    rw [P.runBankedForge_step]
     rcases q with m | x
     · rcases hr : bankStepIndexed proj fallback vals m (table, count) with ⟨h, t', c'⟩
-      have hmono := bankStepIndexed_lookup_mono proj fallback vals m (table, count)
-      rw [hr] at hmono
+      have hmono := hr ▸ bankStepIndexed_lookup_mono proj fallback vals m (table, count)
       have ⟨hp, hm⟩ := ih (α • h) (m :: signed) t' c'
-      have hstep : runBankedForge P d α proj fallback vals (OracleComp.query (.inl m) >>= cont)
-          signed table count = runBankedForge P d α proj fallback vals (cont (α • h))
-            (m :: signed) t' c' := by
-        simp only [runBankedForge, runBankedHandler, interp_norm]
-        dsimp only [StateT.run, bind]
-        rw [hr]
-      rw [hstep]
+      dsimp only
+      rw [hr]
       exact ⟨fun q e hq => hp q e (hmono q e hq), fun q hq => hm q (List.mem_cons_of_mem _ hq)⟩
     · rcases hr : bankStepIndexed proj fallback vals x (table, count) with ⟨h, t', c'⟩
-      have hmono := bankStepIndexed_lookup_mono proj fallback vals x (table, count)
-      rw [hr] at hmono
+      have hmono := hr ▸ bankStepIndexed_lookup_mono proj fallback vals x (table, count)
       have ⟨hp, hm⟩ := ih h signed t' c'
-      have hstep : runBankedForge P d α proj fallback vals (OracleComp.query (.inr x) >>= cont)
-          signed table count = runBankedForge P d α proj fallback vals (cont h) signed t' c' := by
-        simp only [runBankedForge, runBankedHandler, interp_norm]
-        dsimp only [StateT.run, bind]
-        rw [hr]
-      rw [hstep]
+      dsimp only
+      rw [hr]
       exact ⟨fun q e hq => hp q e (hmono q e hq), hm⟩
 
 /-- Signing/query count bounds and `BankInv` preservation for `runBankedForge`. -/
@@ -601,22 +625,18 @@ theorem runBankedForge_bounds {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G�
   | liftBind q cont ih =>
     obtain ⟨hQs, hcontS⟩ := IsCostBounded.liftBind_iff.mp hs
     obtain ⟨hQro, hcontH⟩ := IsCostBounded.liftBind_iff.mp hh
-    have hbind : PFunctor.FreeM.liftBind q cont = (OracleComp.query q >>= cont) := rfl
+    rw [P.runBankedForge_step]
     rcases q with m | x
     · simp only [signingCost, hashCost, Nat.sub_zero] at hQs hcontS hcontH
       rcases hr : bankStepIndexed proj fallback vals m (table, count) with ⟨h, t', c'⟩
       have ⟨hinv', _, hcnt⟩ :=
         hr ▸ bankStepIndexed_step_inv proj fallback vals m (st := (table, count)) hinv
       have hih := ih (α • h) (hcontS _) (hcontH _) (m :: signed) t' c' hinv'
-      simp only [hbind, runBankedForge, interp_norm, runBankedHandler]
-      dsimp only [StateT.run, bind]
+      dsimp only
       rw [hr]
       rcases hfr : runBankedForge P d α proj fallback vals (cont (α • h)) (m :: signed) t' c' with
         ⟨⟨_, signed'⟩, table', count'⟩
       rw [hfr] at hih
-      simp only [runBankedForge, StateT.run] at hfr
-      dsimp only
-      rw [hfr]
       exact ⟨le_trans hih.1 (by simp only [List.length_cons]; omega),
         le_trans hih.2.1 (by rw [hcnt]; omega), hih.2.2⟩
     · simp only [signingCost, hashCost, Nat.sub_zero] at hQro hcontS hcontH
@@ -624,15 +644,11 @@ theorem runBankedForge_bounds {Val γ : Type} (d : P.G₀.Desc) (α : ZMod (P.G�
       have ⟨hinv', _, hcnt⟩ :=
         hr ▸ bankStepIndexed_step_inv proj fallback vals x (st := (table, count)) hinv
       have hih := ih h (hcontS _) (hcontH _) signed t' c' hinv'
-      simp only [hbind, runBankedForge, interp_norm, runBankedHandler]
-      dsimp only [StateT.run, bind]
+      dsimp only
       rw [hr]
       rcases hfr : runBankedForge P d α proj fallback vals (cont h) signed t' c' with
         ⟨⟨_, signed'⟩, table', count'⟩
       rw [hfr] at hih
-      simp only [runBankedForge, StateT.run] at hfr
-      dsimp only
-      rw [hfr]
       exact ⟨hih.1, le_trans hih.2.1 (by rw [hcnt]; omega), hih.2.2⟩
 
 /-- Challenge element represented by a Coron sample `(c, ρ) : Bool × ZMod q` relative to
@@ -761,27 +777,15 @@ theorem blsBankedReductionStep_eq_runBankedForge {γ : Type} (d : P.G₀.Desc)
       cases hlook : table0.lookup m with
       | some e =>
         rcases e with ⟨⟨cm, ρm⟩, i'⟩
-        simp only [hlook]
-        dsimp only [bind]
-        exact hsign cm ρm i' table0 hlook
+        simpa only [hlook, bind, runBankedForge, StateT.run] using hsign cm ρm i' table0 hlook
       | none =>
         rcases hv : samples.getD count0 (false, 0) with ⟨cm, ρm⟩
-        simp only [hlook, hv]
-        dsimp only [bind]
-        exact hsign cm ρm count0 ((m, ((cm, ρm), count0)) :: table0) (by simp)
-    · cases hlook : table0.lookup x with
-      | some e =>
-        simp only [hlook]
-        dsimp only [bind]
-        exact ih _ signed0 _ _
-      | none =>
-        simp only [hlook]
-        dsimp only [bind]
-        exact ih _ signed0 _ _
+        simpa only [hlook, hv, bind, runBankedForge, StateT.run] using
+          hsign cm ρm count0 ((m, ((cm, ρm), count0)) :: table0) (by simp)
+    · cases hlook : table0.lookup x <;>
+        simpa only [hlook, bind, runBankedForge, StateT.run] using ih _ signed0 _ _
 
-/-- Pushing `PMF.uniformOfFintype (ZMod q)` through `coronSampleElem` yields
-`PMF.uniformOfFintype (P.G₀.Carrier d)` regardless of `c` and `v₀`. -/
-theorem map_coronSampleElem_uniform (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
+private theorem map_coronSampleElem_uniform (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
     (v₀ : P.G₀.Carrier d) (c : Bool) :
     (PMF.uniformOfFintype (ZMod (P.G₀.order d))).map (fun ρ => P.coronSampleElem d v₀ (c, ρ)) =
       PMF.uniformOfFintype (P.G₀.Carrier d) := by
@@ -792,13 +796,90 @@ theorem map_coronSampleElem_uniform (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d
         (Equiv.addLeft v₀).bijective.comp (P.G₀.smul_generator_bijective d)
   exact PMF.uniformOfFintype_map_equiv (Equiv.ofBijective _ hbi)
 
-private theorem mul_bind_apply_le {α β : Type} (c : ℝ≥0∞) (p : PMF α) (f g : α → PMF β) (y : β)
-    (h : ∀ x, c * f x y ≤ g x y) :
-    c * (p.bind f) y ≤ (p.bind g) y := by
-  rw [PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_mul_left]
-  refine tsum_le_tsum fun x => ?_
-  rw [← mul_assoc, mul_comm c, mul_assoc]
-  exact mul_le_mul_of_nonneg_left (h x) zero_le
+/-- Shared Coron probabilistic decoupling and co-CDH transfer step for banked typed-ROM reductions:
+given a presampled winning predicate `won`, target slot `idx`, avoid set `avoid`, and reduction
+output `red` whose pointwise extraction succeeds whenever `won = true`, `cs idx = true`, and
+`cs i = false` on `avoid`, the winning probability is at most `2.72 * a` times the co-CDH success
+probability of `red`. -/
+theorem coron_banked_succProbability_le {Coins : Type} (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
+    (coinDist : PMF Coins) {K : ℕ} (coin : PMF Bool) {a : ℝ}
+    (hcoin : (coin true).toReal = a⁻¹) (ha_pos : 0 < a)
+    (won : ZMod (P.G₀.order d) → Coins → (Fin K → P.G₀.Carrier d) → Bool)
+    (idx : ZMod (P.G₀.order d) → Coins → (Fin K → P.G₀.Carrier d) → Fin K)
+    (avoid : ZMod (P.G₀.order d) → Coins → (Fin K → P.G₀.Carrier d) → Finset (Fin K))
+    (red : ZMod (P.G₀.order d) → ZMod (P.G₀.order d) → Coins →
+      (Fin K → Bool) → (Fin K → ZMod (P.G₀.order d)) → P.G₀.Carrier d)
+    (hmarked : ∀ α s hs, won α s hs = true →
+      idx α s hs ∉ avoid α s hs ∧ ((avoid α s hs).card : ℝ) + 1 ≤ a)
+    (hpointwise : ∀ α β s cs rhos,
+      let hs := fun i => P.coronSampleElem d (β • P.G₀.generator d) (cs i, rhos i)
+      won α s hs = true → cs (idx α s hs) = true → (∀ i ∈ avoid α s hs, cs i = false) →
+        red α β s cs rhos = (α * β) • P.G₀.generator d) :
+    (Game.succProbability
+      ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun α =>
+        coinDist.bind fun s =>
+          (PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).map (won α s)) : ℝ) ≤
+      2.72 * a * (Game.succProbability
+        ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun α =>
+          (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun β =>
+            coinDist.bind fun s =>
+              (PMF.iid coin K).bind fun cs =>
+                (PMF.iid (PMF.uniformOfFintype (ZMod (P.G₀.order d))) K).map fun rhos =>
+                  decide (red α β s cs rhos = (α * β) • P.G₀.generator d)) : ℝ) := by
+  let good α s hs (cs : Fin K → Bool) : Bool :=
+    won α s hs && decide (cs (idx α s hs) = true ∧ ∀ i ∈ avoid α s hs, cs i = false)
+  let E_R : Game :=
+    (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun α =>
+      (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun β =>
+        coinDist.bind fun s =>
+          (PMF.iid coin K).bind fun cs =>
+            (PMF.iid (PMF.uniformOfFintype (ZMod (P.G₀.order d))) K).map fun rhos =>
+              decide (red α β s cs rhos = (α * β) • P.G₀.generator d)
+  have henn :
+      ENNReal.ofReal (1 / (2.72 * a)) *
+          ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun α =>
+            coinDist.bind fun s =>
+              (PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).map (won α s)) true ≤
+        E_R true := by
+    refine PMF.mul_bind_apply_le _ fun α => ?_
+    rw [← PMF.bind_const (PMF.uniformOfFintype (ZMod (P.G₀.order d)))
+      (coinDist.bind fun s => (PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).map (won α s))]
+    refine PMF.mul_bind_apply_le _ fun β => PMF.mul_bind_apply_le _ fun s => ?_
+    calc ENNReal.ofReal (1 / (2.72 * a)) *
+            ((PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).map (won α s)) true
+        ≤ ((PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).bind fun hs =>
+            (PMF.iid coin K).map (good α s hs)) true := by
+          refine PMF.mul_bind_apply_le _ fun hs => ?_
+          by_cases hwon : won α s hs = true
+          · obtain ⟨hnot, hcard⟩ := hmarked α s hs hwon
+            have hle := ENNReal.ofReal_le_of_le_toReal
+              (Cslib.Probability.PMF.one_div_le_toOuterMeasure_iid_marked coin hcoin
+                (avoid α s hs) hcard hnot)
+            simp only [Function.comp_apply, hwon, PMF.pure_apply_self, mul_one]
+            rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
+            exact hle.trans_eq (congrArg _ (by ext cs; simp [good, hwon]))
+          · simp [hwon]
+      _ = ((PMF.iid coin K).bind fun cs =>
+            (PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).map fun hs =>
+              good α s hs cs) true :=
+          congrArg (· true) (PMF.bind_comm _ _ _)
+      _ ≤ _ := by
+          refine PMF.bind_apply_mono_on_support _ true fun cs _ => ?_
+          have hiid : (PMF.iid (PMF.uniformOfFintype (ZMod (P.G₀.order d))) K).map
+              (fun rhos i => P.coronSampleElem d (β • P.G₀.generator d) (cs i, rhos i)) =
+              PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K := by
+            rw [← PMF.piFin_const,
+              ← PMF.piFin_map (fun _ : Fin K => PMF.uniformOfFintype (ZMod (P.G₀.order d)))
+                (fun j ρ => P.coronSampleElem d (β • P.G₀.generator d) (cs j, ρ))]
+            simp only [P.map_coronSampleElem_uniform, PMF.piFin_const]
+          rw [← hiid, PMF.map_comp]
+          refine PMF.map_true_mono _ fun rhos _ hpred => ?_
+          simp only [Function.comp_apply, good, Bool.and_eq_true, decide_eq_true_eq] at hpred
+          exact decide_eq_true_eq.mpr (hpointwise α β s cs rhos hpred.1 hpred.2.1 hpred.2.2)
+  have hreal := ENNReal.toReal_mono (E_R.apply_ne_top true) henn
+  ennreal_to_real at hreal
+  rw [one_div_mul_eq_div, div_le_iff₀ (by positivity)] at hreal
+  simpa only [Game.coe_succProbability, mul_comm (2.72 * a)] using hreal
 
 /-- **Quantitative Coron bound for typed BLS (`blsTypedROMScheme`)**: for any typed call-bounded
 forger `A` (`Qs` signing calls, `Qro` hash calls) and any Bernoulli coin `coin` with
@@ -837,14 +918,6 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
     match (resFn α s hs).2.1.lookup (resFn α s hs).1.1.1 with
     | some e => if h : e.2 < K then ⟨e.2, h⟩ else ⟨0, Nat.succ_pos _⟩
     | none => ⟨0, Nat.succ_pos _⟩
-  let good α s hs (cs : Fin K → Bool) : Bool :=
-    wonFn α s hs && decide (cs (idxFn α s hs) = true ∧ ∀ i ∈ RFn α s hs, cs i = false)
-  let E_R : Game := do
-    let α ← PMF.uniformOfFintype (ZMod (P.G₀.order d))
-    let β ← PMF.uniformOfFintype (ZMod (P.G₀.order d))
-    let z ← P.blsBankedReduction d A K coin
-      (α • P.G₀.generator d) (α • P.G₁.generator d) (β • P.G₀.generator d)
-    return decide (z = (α * β) • P.G₀.generator d)
   -- Step 1: Express `eufCmaGame` via `blsRunCore` presampled with `K` uniform `G₀` elements.
   have heuf_eq :
       ROMSignature.eufCmaGame (P.blsTypedROMScheme d) A =
@@ -866,19 +939,20 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
         (P.isQueryBounded_blsRunCore d α
           (hA (α • P.G₁.generator d) s).1 (hA (α • P.G₁.generator d) s).2))
   -- Step 2: Pointwise recovery when `(won = true ∧ cs idxStar = true ∧ ∀ i ∈ R, cs i = false)`.
+  let redFn (α β : ZMod (P.G₀.order d)) (s : A.Coins) (cs : Fin K → Bool)
+      (rhos : Fin K → ZMod (P.G₀.order d)) : P.G₀.Carrier d :=
+    let samples := List.ofFn fun i : Fin K => (cs i, rhos i)
+    let res := (OracleComp.interpret (P.blsBankedReductionStep d (α • P.G₀.generator d)
+      (β • P.G₀.generator d) samples) (A.forge (α • P.G₁.generator d) s)).run ([], false, 0)
+    P.blsBankedReductionFinish d (α • P.G₀.generator d) samples res.1 res.2
   have hpointwise (α β : ZMod (P.G₀.order d)) (s : A.Coins)
       (cs : Fin K → Bool) (rhos : Fin K → ZMod (P.G₀.order d)) :
-      let samples := List.ofFn fun i : Fin K => (cs i, rhos i)
       let hs : Fin K → P.G₀.Carrier d :=
         fun i => P.coronSampleElem d (β • P.G₀.generator d) (cs i, rhos i)
-      good α s hs cs = true →
-        let res := (OracleComp.interpret (P.blsBankedReductionStep d (α • P.G₀.generator d)
-          (β • P.G₀.generator d) samples) (A.forge (α • P.G₁.generator d) s)).run ([], false, 0)
-        P.blsBankedReductionFinish d (α • P.G₀.generator d) samples res.1 res.2 =
-          (α * β) • P.G₀.generator d := by
-    intro samples hs hgood
-    simp only [good, Bool.and_eq_true, decide_eq_true_eq] at hgood
-    obtain ⟨hwon, hcsStar, hcsR⟩ := hgood
+      wonFn α s hs = true → cs (idxFn α s hs) = true → (∀ i ∈ RFn α s hs, cs i = false) →
+        redFn α β s cs rhos = (α * β) • P.G₀.generator d := by
+    intro hs hwon hcsStar hcsR
+    let samples := List.ofFn fun i : Fin K => (cs i, rhos i)
     let proj := P.coronSampleElem d (β • P.G₀.generator d)
     have hhs : List.ofFn hs = samples.map proj := by
       simp [samples, hs, List.map_ofFn, proj, Function.comp_def]
@@ -911,7 +985,7 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
       (A.forge (α • P.G₁.generator d) s) [] [] 0
     simp only [proj] at hf1
     simp only [hf1] at hred
-    dsimp only
+    dsimp only [redFn, samples] at hred ⊢
     rw [hred havoid]
     simp only [blsBankedReductionFinish, Bool.false_eq_true, ↓reduceIte]
     have hiK : iStar < K := by omega
@@ -932,7 +1006,7 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
       simp only [hfl] at hstar ⊢
       simp only [hstar]
       simp [proj, coronSampleElem, smul_add, ← mul_smul, smul_comm α (rhos _)])
-  -- Step 3: Bound `won` from `one_div_le_toOuterMeasure_iid_marked`, then decouple and transfer.
+  -- Step 3: Marked-coin conditions, then conclude via `coron_banked_succProbability_le`.
   have hmarked (α : ZMod (P.G₀.order d)) (s : A.Coins) (hs : Fin K → P.G₀.Carrier d)
       (hwon : wonFn α s hs = true) :
       idxFn α s hs ∉ RFn α s hs ∧ ((RFn α s hs).card : ℝ) + 1 ≤ a := by
@@ -967,54 +1041,10 @@ theorem succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked
         exact (List.toFinset_card_le _).trans
           ((List.length_filterMap_le _ _).trans (by simpa using hlen0))
       exact le_trans (by exact_mod_cast Nat.succ_le_succ hcard_le) ha
-  have henn :
-      ENNReal.ofReal (1 / (2.72 * a)) *
-          (ROMSignature.eufCmaGame (P.blsTypedROMScheme d) A) true ≤
-        E_R true := by
-    rw [heuf_eq]
-    dsimp only [E_R, blsBankedReduction]
-    simp only [pmf_norm]
-    refine mul_bind_apply_le _ _ _ _ true fun α => ?_
-    have hconst := PMF.bind_const (PMF.uniformOfFintype (ZMod (P.G₀.order d)))
-      (A.coins.bind fun s =>
-        (PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).map (wonFn α s))
-    rw [← hconst]
-    refine mul_bind_apply_le _ _ _ _ true fun β =>
-      mul_bind_apply_le _ _ _ _ true fun s => ?_
-    calc ENNReal.ofReal (1 / (2.72 * a)) *
-            ((PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).map (wonFn α s)) true
-        ≤ ((PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).bind fun hs =>
-            (PMF.iid coin K).map (good α s hs)) true := by
-          refine mul_bind_apply_le _ _ _ _ true fun hs => ?_
-          by_cases hwon : wonFn α s hs = true
-          · obtain ⟨hnot, hcard⟩ := hmarked α s hs hwon
-            have hle := ENNReal.ofReal_le_of_le_toReal
-              (Cslib.Probability.PMF.one_div_le_toOuterMeasure_iid_marked coin hcoin
-                (RFn α s hs) hcard hnot)
-            simp only [Function.comp_apply, hwon, PMF.pure_apply_self, mul_one]
-            rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
-            exact hle.trans_eq (congrArg _ (by ext cs; simp [good, hwon]))
-          · simp [hwon]
-      _ = ((PMF.iid coin K).bind fun cs =>
-            (PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K).map fun hs =>
-              good α s hs cs) true :=
-          congrArg (· true) (PMF.bind_comm _ _ _)
-      _ ≤ _ := by
-          refine PMF.bind_apply_mono_on_support _ true fun cs _ => ?_
-          have hiid : (PMF.iid (PMF.uniformOfFintype (ZMod (P.G₀.order d))) K).map
-              (fun rhos i => P.coronSampleElem d (β • P.G₀.generator d) (cs i, rhos i)) =
-              PMF.iid (PMF.uniformOfFintype (P.G₀.Carrier d)) K := by
-            rw [← PMF.piFin_const,
-              ← PMF.piFin_map (fun _ : Fin K => PMF.uniformOfFintype (ZMod (P.G₀.order d)))
-                (fun j ρ => P.coronSampleElem d (β • P.G₀.generator d) (cs j, ρ))]
-            simp only [P.map_coronSampleElem_uniform, PMF.piFin_const]
-          rw [← hiid, PMF.map_comp]
-          exact PMF.map_true_mono _ fun rhos _ hpred =>
-            decide_eq_true_eq.mpr (hpointwise α β s cs rhos hpred)
-  have hreal := ENNReal.toReal_mono (E_R.apply_ne_top true) henn
-  rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (by positivity), one_div_mul_eq_div,
-    div_le_iff₀ (by positivity)] at hreal
-  simpa only [Game.coe_succProbability, mul_comm (2.72 * a)] using hreal
+  rw [heuf_eq]
+  simpa only [blsBankedReduction, pmf_norm, PMF.map] using
+    P.coron_banked_succProbability_le d A.coins coin hcoin ha_pos wonFn idxFn RFn redFn
+      hmarked hpointwise
 
 /-- Helper generalizing the exponent law of
 `succProbability_eufCmaGame_blsTypedROMScheme_le_of_banked` to any `expLaw` within statistical
