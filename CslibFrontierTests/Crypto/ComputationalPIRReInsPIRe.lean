@@ -66,11 +66,12 @@ theorem witness_reinspire_d4_p2
       asymModSwitchNoiseBound 65537 4096 1024 4 1 = 64 ∧
       InspiRING.packNoiseBound 2 6 3 1 = 9072) ∧
     (reinspireDecode prm s ans = fun c => D c (idx c)) ∧
-    ((encodeReInsPIReUpload prm u).length = 901 ∧
+    (decodeReInsPIReUpload prm (encodeReInsPIReUpload prm u) = u ∧
+      (encodeReInsPIReUpload prm u).length = 901 ∧
       (encodeReInsPIReDownload prm ans).length = 88) := by
   extract_lets prm s_int s e5 eNeg kb qry ans u
   have hval : prm.Valid := ⟨by decide, ⟨32768, by decide⟩, by decide, by decide, by decide,
-    by decide⟩
+    by decide, by decide⟩
   have hmax : prm.maxHeight = 3 := by change Finset.univ.sup (![2, 3] : Fin 2 → ℕ) = 3; decide
   have htot : prm.totalRows = 5 := by change ∑ c : Fin 2, (![2, 3] : Fin 2 → ℕ) c = 5; decide
   have hclog_q : Nat.clog 2 65537 = 17 := le_antisymm (Nat.clog_le_of_le_pow (by decide)) (by
@@ -90,8 +91,12 @@ theorem witness_reinspire_d4_p2
     change 2 * 2 * (3 * (2 - 1) * 1 + InspiRING.packNoiseBound 2 6 3 1 +
       asymModSwitchNoiseBound 65537 4096 1024 4 1) + 2 * (2 - 1) * (65537 % 2) < 65537
     rw [hms, hpk]; decide
-  · obtain ⟨hu, hd⟩ := reinspire_communication_bits_eq prm u ans
-    rw [hu, hd]; dsimp only [prm, reinspireWitnessParams, ReInsPIReParams.d]
+  · have : NeZero prm.q := ⟨by decide⟩
+    have : NeZero prm.qReq := ⟨by decide⟩
+    obtain ⟨hu, hd⟩ := reinspire_communication_bits_eq prm u ans
+    rw [hu, hd, htot]
+    refine ⟨decodeReInsPIReUpload_encode prm u, ?_⟩
+    dsimp only [prm, reinspireWitnessParams, ReInsPIReParams.d]
     rw [hclog_q, hclog_a, hclog_b]; decide
 
 /-- Exercise `modulusSwitch_scaled_add_eq` on odd modulus `q = 257, p = 3` (`3 ∤ 257`) with
@@ -114,17 +119,36 @@ example (prm : ReInsPIReParams) (s : Negacyclic (ZMod prm.q) prm.d)
     (kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ)
     (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
     (e : (c : Fin prm.P) → Fin (prm.N c) → ℤ)
-    (v : (c : Fin prm.P) → Fin (prm.N c) → ZMod prm.p)
     (idx : (c : Fin prm.P) → Fin (prm.N c)) (D : ReInsPIReDB prm)
     (qry : ReInsPIReQuery prm) (blk : Fin prm.numBlocks)
     (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB)
     (c : Fin prm.P) (w : Fin prm.W) (ct : Ciphertext prm.d prm.q)
-    (F : ReInsPIReFamily) {P : ℕ} (N : Fin P → ℕ) (W κ : ℕ) (cP : Fin P)
-    (idxN : Fin (N cP)) (Dsingle : Fin (N cP) → Fin W → ZMod F.p) (qWord sWord aWord : List Bool) :
+    (F : ReInsPIReFamily) {P : ℕ} (N : Fin P → ℕ) (W κ : ℕ) [NeZero (F.q κ)] (cP : Fin P)
+    (idxN : Fin (N cP)) (Dsingle : Fin (N cP) → Fin W → ZMod F.p)
+    (kbS : InspiRING.KeyBundle (F.d κ) (F.q κ) (F.ℓ κ))
+    (qsS : InspiRING.LWEQueries (N cP) (F.d κ) (F.q κ))
+    (sS : Negacyclic (ZMod (F.q κ)) (F.d κ)) (aWord : List Bool)
+    (hm : Negacyclic (ZMod prm.q) prm.d) (j : Fin prm.d) :
+    (polyModSwitch prm.qA hm).coeffs j = ZMod.modulusSwitch prm.qA (hm.coeffs j) ∧
     (asymModSwitch prm.qA prm.qB ct).mask = polyModSwitch prm.qA ct.mask ∧
     (asymModSwitch prm.qA prm.qB ct).body = polyModSwitch prm.qB ct.body ∧
-    (reinspireLinearQuery prm s kb a e v).kb = kb ∧
     (reinspireQuery prm s kb a e idx).kb = kb ∧
+    (reinspireBlockMasks prm D a blk j =
+      if h : blk.val * prm.d + j.val < prm.P * prm.W then
+        have hW : 0 < prm.W := by by_contra h0; simp [Nat.eq_zero_of_not_pos h0] at h
+        let c : Fin prm.P := ⟨(blk.val * prm.d + j.val) / prm.W,
+          Nat.div_lt_of_lt_mul (by rw [mul_comm prm.W]; exact h)⟩
+        let w : Fin prm.W := ⟨(blk.val * prm.d + j.val) % prm.W, Nat.mod_lt _ hW⟩
+        fun l => ∑ r : Fin (prm.N c), ((D c r w).val : ZMod prm.q) * a c r l
+      else 0) ∧
+    (reinspireBlockBodies prm D qry.bodies blk j =
+      if h : blk.val * prm.d + j.val < prm.P * prm.W then
+        have hW : 0 < prm.W := by by_contra h0; simp [Nat.eq_zero_of_not_pos h0] at h
+        let c : Fin prm.P := ⟨(blk.val * prm.d + j.val) / prm.W,
+          Nat.div_lt_of_lt_mul (by rw [mul_comm prm.W]; exact h)⟩
+        let w : Fin prm.W := ⟨(blk.val * prm.d + j.val) % prm.W, Nat.mod_lt _ hW⟩
+        ∑ r : Fin (prm.N c), ((D c r w).val : ZMod prm.q) * qry.bodies c r
+      else 0) ∧
     reinspireAnswer prm D a qry blk = asymModSwitch prm.qA prm.qB
       (InspiRING.pack (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm D a blk) qry.kb)
         (reinspireBlockBodies prm D qry.bodies blk)) ∧
@@ -134,23 +158,19 @@ example (prm : ReInsPIReParams) (s : Negacyclic (ZMod prm.q) prm.d)
         ⟨(c.val * prm.W + w.val) % prm.d,
           Nat.mod_lt (c.val * prm.W + w.val) (Nat.two_pow_pos prm.m)⟩) ∧
     (reinspirePartitionedCPIR F N W).proto cP = reinspireSingleServerCPIR F (N cP) W ∧
-    (reinspireSingleServerCPIR F (N cP) W).query κ idxN =
-      reinspireQuerySamp F (N cP)
-        (fun k r => if r = idxN then ((F.q k / F.p : ℕ) : ZMod (F.q k)) else 0) κ ∧
-    ((reinspireSingleServerCPIR F (N cP) W).answer κ Dsingle qWord =
-      let prmS := F.singleParams (N cP) W κ
-      let view := decodeClientView prmS.d (N cP) prmS.q prmS.ℓ qWord
-      encodeReInsPIReDownload prmS (reinspireAnswer prmS (fun _ => Dsingle)
-        (fun _ => view.queries.masks) ⟨view.kb, fun _ => view.queries.bodies⟩)) ∧
-    ((reinspireSingleServerCPIR F (N cP) W).reconstruct κ idxN sWord aWord =
-      let prmS := F.singleParams (N cP) W κ
-      let sS := decodePolyResidues prmS.d prmS.q ((Decoder.list Decoder.nat).decode sWord)
-      reinspireDecode prmS sS (decodeReInsPIReDownload prmS aWord) ⟨0, Nat.zero_lt_one⟩) := by
-  exact ⟨asymModSwitch_mask .., asymModSwitch_body ..,
-    congrArg ReInsPIReQuery.kb (reinspireLinearQuery_eq ..),
+    ((reinspireSingleServerCPIR F (N cP) W).answer κ Dsingle
+        (InspiRING.encodeClientView (kbS, qsS)) =
+      encodeReInsPIReDownload (F.singleParams (N cP) W κ)
+        (reinspireAnswer (F.singleParams (N cP) W κ) (fun _ => Dsingle) (fun _ => qsS.masks)
+          ⟨kbS, fun _ => qsS.bodies⟩)) ∧
+    (reinspireSingleServerCPIR F (N cP) W).reconstruct κ idxN
+        (encList encNat (polyResidues sS.coeffs)) aWord =
+      reinspireDecode (F.singleParams (N cP) W κ) sS
+        (decodeReInsPIReDownload (F.singleParams (N cP) W κ) aWord) ⟨0, Nat.zero_lt_one⟩ := by
+  exact ⟨polyModSwitch_coeffs .., asymModSwitch_mask .., asymModSwitch_body ..,
     congrArg ReInsPIReQuery.kb (reinspireQuery_eq ..),
+    reinspireBlockMasks_apply .., reinspireBlockBodies_apply ..,
     reinspireAnswer_apply .., reinspireDecode_apply .., reinspirePartitionedCPIR_proto ..,
-    reinspireSingleServerCPIR_query .., reinspireSingleServerCPIR_answer ..,
-    reinspireSingleServerCPIR_reconstruct ..⟩
+    reinspireSingleServerCPIR_answer_encode .., reinspireSingleServerCPIR_reconstruct_encode ..⟩
 
 end CslibFrontierTests.Crypto.ComputationalPIRReInsPIRe
