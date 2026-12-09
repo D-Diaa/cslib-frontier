@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import Mathlib.Algebra.Polynomial.AlgebraMap
+public import Mathlib.Algebra.Polynomial.Degree.Defs
 public import Mathlib.Data.Matrix.Basic
 public import Mathlib.Data.ZMod.Defs
 
@@ -21,43 +21,38 @@ import Mathlib.RingTheory.AdjoinRoot
 # Full-rank-difference (FRD) tag encoding over `ZMod (2 ^ w)`
 
 This module formalizes the full-rank-difference (FRD) tag-encoding map used in tag-based lattice
-trapdoor constructions ([MicciancioPeikert2012], Section 6.3, attributing the encoding over `𝔽_p`
-to Agrawal, Boneh, and Boyen, EUROCRYPT 2010), lifted here to the power-of-two ring `ZMod (2 ^ w)`
-for `CslibFrontier.Crypto.Computational.LWE.Trapdoor` (tracked for the Micciancio–Peikert CCA
-scheme in #13172).
+trapdoor constructions ([MicciancioPeikert2012], Section 6.3, numbering following IACR ePrint
+2011/501, attributing the encoding over `𝔽_p` to Agrawal, Boneh, and Boyen, EUROCRYPT 2010),
+lifted here to the power-of-two ring `ZMod (2 ^ w)` for
+`CslibFrontier.Crypto.Computational.LWE.Trapdoor` (tracked for the Micciancio–Peikert CCA scheme
+in #13172).
 
-Given a monic irreducible polynomial `f ∈ 𝔽₂[X]` of degree `n`, the companion matrix
-`companionMod2 f n` is the regular-representation matrix of multiplication by the root of `f` in
-`AdjoinRoot f` (`aeval_companionMod2`). Lifting it entrywise via `{0, 1} ⊆ ZMod (2 ^ w)` gives
-`companionLift w f n`, and a tag `u : Fin n → ZMod 2` is encoded as
-`frdMatrix w f u = ∑ i, (u i).val • companionLift w f n ^ i`.
+Given a polynomial `f : (ZMod 2)[X]` of degree `n`, a tag `u : Fin n → ZMod 2` is encoded as
+`frdMatrix w f u = ∑ i, (u i).val • C ^ i`, where `C` is the companion matrix of `f` in the power
+basis of `AdjoinRoot f` lifted entrywise to `ZMod (2 ^ w)`.
 
-Distinct tags have invertible differences `frdMatrix w f u - frdMatrix w f v` whenever `1 ≤ w`
-(`frdMatrix_sub_isUnit`): reducing modulo `2` maps the difference to a nonzero polynomial in the
-companion matrix inside the field `𝔽₂[X] / (f)`, whose determinant is nonzero in `𝔽₂`, and a
-matrix over `ZMod (2 ^ w)` is a unit iff its determinant reduces to a unit modulo `2`.
+Distinct tags have invertible differences `frdMatrix w f u - frdMatrix w f v` whenever `f` is
+irreducible of degree `n` (`frdMatrix_sub_isUnit`): at `w = 0`, `ZMod 1` is subsingleton; for
+`1 ≤ w`, reducing modulo `2` maps the difference to a nonzero element of the field
+`𝔽₂[X] / (f)`, whose determinant is nonzero in `𝔽₂`, and a matrix over `ZMod (2 ^ w)` is a unit
+iff its determinant reduces to a unit modulo `2`.
 
 ## Main definitions
 
-* `Cslib.Crypto.LWE.Trapdoor.companionMod2`: companion matrix of `f` over `ZMod 2`.
-* `Cslib.Crypto.LWE.Trapdoor.liftMod2`: canonical `{0, 1}` lift from `ZMod 2` to `ZMod (2 ^ w)`.
-* `Cslib.Crypto.LWE.Trapdoor.companionLift`: entrywise lift of `companionMod2 f n` to
-  `ZMod (2 ^ w)`.
 * `Cslib.Crypto.LWE.Trapdoor.frdMatrix`: full-rank-difference matrix encoding of
   `u : Fin n → ZMod 2`.
 
 ## Main results
 
-* `Cslib.Crypto.LWE.Trapdoor.aeval_companionMod2`: `f` annihilates `companionMod2 f n`.
 * `Cslib.Crypto.LWE.Trapdoor.frdMatrix_zero`: the zero tag maps to the zero matrix.
 * `Cslib.Crypto.LWE.Trapdoor.frdMatrix_sub_isUnit`: distinct tags map to matrices with invertible
-  difference over `ZMod (2 ^ w)` (`1 ≤ w`, `f` monic irreducible of degree `n`).
+  difference over `ZMod (2 ^ w)` (`f` irreducible of degree `n`).
 * `Cslib.Crypto.LWE.Trapdoor.frdMatrix_isUnit`: nonzero tags map to invertible matrices.
 
 ## References
 
 * [D. Micciancio, C. Peikert, *Trapdoors for Lattices: Simpler, Tighter, Faster,
-  Smaller*][MicciancioPeikert2012], Section 6.3.
+  Smaller*][MicciancioPeikert2012], Section 6.3 (IACR ePrint 2011/501).
 -/
 
 public section
@@ -66,25 +61,21 @@ namespace Cslib.Crypto.LWE.Trapdoor
 
 open Polynomial
 
-/-- The companion matrix of a monic `f` of degree `n` over `ZMod 2`: the matrix of
-multiplication by the root of `f` in the power basis of `AdjoinRoot f` (and `0` if the guards
-fail). -/
-noncomputable def companionMod2 (f : (ZMod 2)[X]) (n : ℕ) : Matrix (Fin n) (Fin n) (ZMod 2) :=
+private noncomputable def companionMod2 (f : (ZMod 2)[X]) (n : ℕ) :
+    Matrix (Fin n) (Fin n) (ZMod 2) :=
   if h : f.Monic ∧ f.natDegree = n then
     Matrix.reindex (finCongr h.2) (finCongr h.2)
       (Algebra.leftMulMatrix (AdjoinRoot.powerBasis' h.1).basis (AdjoinRoot.root f))
   else 0
 
-/-- The canonical lift `{0, 1} ⊆ ZMod (2 ^ w)` of a bit. -/
-def liftMod2 (w : ℕ) (x : ZMod 2) : ZMod (2 ^ w) := (x.val : ZMod (2 ^ w))
+private def liftMod2 (w : ℕ) (x : ZMod 2) : ZMod (2 ^ w) := (x.val : ZMod (2 ^ w))
 
-/-- The companion matrix of `f`, lifted entrywise to `ZMod (2 ^ w)`. -/
-noncomputable def companionLift (w : ℕ) (f : (ZMod 2)[X]) (n : ℕ) :
+private noncomputable def companionLift (w : ℕ) (f : (ZMod 2)[X]) (n : ℕ) :
     Matrix (Fin n) (Fin n) (ZMod (2 ^ w)) :=
   (companionMod2 f n).map (liftMod2 w)
 
 /-- The full-rank-difference encoding of a tag `u : Fin n → ZMod 2` over `ZMod (2 ^ w)`:
-`∑ i, (u i).val • companionLift w f n ^ i`. -/
+`∑ i, (u i).val • C ^ i`, where `C` is the lifted companion matrix of `f`. -/
 noncomputable def frdMatrix (w : ℕ) (f : (ZMod 2)[X]) {n : ℕ} (u : Fin n → ZMod 2) :
     Matrix (Fin n) (Fin n) (ZMod (2 ^ w)) :=
   ∑ i : Fin n, liftMod2 w (u i) • companionLift w f n ^ (i : ℕ)
@@ -103,14 +94,8 @@ private theorem companionMod2_eq (hf : f.Monic) (hn : f.natDegree = n) :
   rw [companionMod2, dite_eq_left ⟨hf, hn⟩]
   rfl
 
-/-- The companion matrix `companionMod2 f n` is annihilated by `f`. -/
-theorem aeval_companionMod2 (hf : f.Monic) (hn : f.natDegree = n) :
-    aeval (companionMod2 f n) f = 0 := by
-  rw [companionMod2_eq hf hn, aeval_algHom_apply, AdjoinRoot.aeval_eq, AdjoinRoot.mk_self,
-    map_zero]
-
 /-- The zero tag is encoded by the zero matrix. -/
-theorem frdMatrix_zero : frdMatrix w f (0 : Fin n → ZMod 2) = 0 := by
+@[simp] theorem frdMatrix_zero : frdMatrix w f (0 : Fin n → ZMod 2) = 0 := by
   simp only [frdMatrix, Pi.zero_apply, liftMod2, ZMod.val_zero, Nat.cast_zero, zero_smul,
     Finset.sum_const_zero]
 
@@ -149,15 +134,22 @@ private theorem map_frdMatrix (hw : 1 ≤ w) (u : Fin n → ZMod 2) :
   rw [RingHom.mapMatrix_apply, Matrix.map_smul' _ _ _ (map_mul φ), ← RingHom.mapMatrix_apply,
     map_pow, hC, castHom_liftMod2 hw]
 
-/-- Full-rank-difference property ([MicciancioPeikert2012], Section 6.3): distinct tags
-`u ≠ v` have FRD encodings with invertible difference over `ZMod (2 ^ w)` whenever `1 ≤ w`, `f` is
-monic and irreducible over `ZMod 2`, and `f.natDegree = n`. -/
-theorem frdMatrix_sub_isUnit (hw : 1 ≤ w) (hf : f.Monic) (hirr : Irreducible f)
-    (hn : f.natDegree = n) {u v : Fin n → ZMod 2} (huv : u ≠ v) :
+/-- Full-rank-difference property ([MicciancioPeikert2012], Section 6.3, IACR ePrint 2011/501):
+distinct tags `u ≠ v` have FRD encodings with invertible difference over `ZMod (2 ^ w)` whenever
+`f` is irreducible over `ZMod 2` of degree `n`. -/
+theorem frdMatrix_sub_isUnit (hirr : Irreducible f) (hn : f.natDegree = n)
+    {u v : Fin n → ZMod 2} (huv : u ≠ v) :
     IsUnit (frdMatrix w f u - frdMatrix w f v) := by
+  by_cases hw0 : w = 0
+  · subst hw0
+    have : Subsingleton (ZMod (2 ^ 0)) := by rw [pow_zero]; infer_instance
+    exact isUnit_of_subsingleton _
+  have hw : 1 ≤ w := Nat.pos_of_ne_zero hw0
+  have hf : f.Monic :=
+    (by decide : ∀ c : ZMod 2, c ≠ 0 → c = 1) _ (Polynomial.leadingCoeff_ne_zero.2 hirr.ne_zero)
   subst hn
   have := Fact.mk hirr
-  set φ := ZMod.castHom (dvd_pow_self 2 (by omega : w ≠ 0)) (ZMod 2)
+  set φ := ZMod.castHom (dvd_pow_self 2 hw0) (ZMod 2)
   have himg : φ.mapMatrix (frdMatrix w f u - frdMatrix w f v) =
       companionHom hf rfl (∑ i, (u - v) i • AdjoinRoot.root f ^ (i : ℕ)) := by
     rw [map_sub, map_frdMatrix hw, map_frdMatrix hw, ← Finset.sum_sub_distrib, map_sum]
@@ -169,9 +161,9 @@ theorem frdMatrix_sub_isUnit (hw : 1 ≤ w) (hf : f.Monic) (hirr : Irreducible f
   exact (isUnit_iff_ne_zero.mpr (sum_smul_root_pow_ne_zero hf (sub_ne_zero.mpr huv))).map _
 
 /-- A nonzero tag `u ≠ 0` has an invertible FRD encoding over `ZMod (2 ^ w)`. -/
-theorem frdMatrix_isUnit (hw : 1 ≤ w) (hf : f.Monic) (hirr : Irreducible f)
-    (hn : f.natDegree = n) {u : Fin n → ZMod 2} (hu : u ≠ 0) : IsUnit (frdMatrix w f u) := by
-  simpa [frdMatrix_zero] using frdMatrix_sub_isUnit hw hf hirr hn hu
+theorem frdMatrix_isUnit (hirr : Irreducible f) (hn : f.natDegree = n)
+    {u : Fin n → ZMod 2} (hu : u ≠ 0) : IsUnit (frdMatrix w f u) := by
+  simpa [frdMatrix_zero] using frdMatrix_sub_isUnit hirr hn hu
 
 end Theorems
 
