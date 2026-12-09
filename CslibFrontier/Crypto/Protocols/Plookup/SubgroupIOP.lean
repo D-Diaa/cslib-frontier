@@ -74,14 +74,10 @@ boundaries:
   `Cslib.Crypto.Protocols.Plookup.plookupGrandProd`: per-step grand-product denominator and
   accumulator.
 * `Cslib.Crypto.Protocols.Plookup.plookupInterp`,
-  `Cslib.Crypto.Protocols.Plookup.plookupIdentity₁`,
-  `Cslib.Crypto.Protocols.Plookup.plookupIdentity₂`,
-  `Cslib.Crypto.Protocols.Plookup.plookupIdentity₃`,
-  `Cslib.Crypto.Protocols.Plookup.plookupIdentity₄`,
   `Cslib.Crypto.Protocols.Plookup.plookupAggPoly`,
   `Cslib.Crypto.Protocols.Plookup.plookupQuotPoly`,
-  `Cslib.Crypto.Protocols.Plookup.PlookupSubgroupCheck`: subgroup Lagrange interpolants, the four
-  Plookup subgroup identities, random-power aggregation, and quotient polynomial.
+  `Cslib.Crypto.Protocols.Plookup.PlookupSubgroupCheck`: subgroup Lagrange interpolants,
+  random-power aggregation, quotient polynomial, and the four-identity subgroup check.
 
 ## Main results
 
@@ -90,10 +86,16 @@ boundaries:
 * `Cslib.Crypto.Protocols.Plookup.prod_eq_of_grandProd_step`: unconditional grand-product
   soundness over any commutative monoid (`z 0 = 1`, `z last = 1`,
   `z k * num k = z (k+1) * den k` implies `∏ num = ∏ den`).
+* `Cslib.Crypto.Protocols.Plookup.plookupGrandProd_zero`,
+  `Cslib.Crypto.Protocols.Plookup.plookupGrandProd_step`,
+  `Cslib.Crypto.Protocols.Plookup.plookupGrandProd_last`: boundary and recurrence specification
+  for `plookupGrandProd`.
 * `Cslib.Crypto.Protocols.Plookup.natDegree_plookupInterp_le`,
   `Cslib.Crypto.Protocols.Plookup.natDegree_plookupAggPoly_le`,
   `Cslib.Crypto.Protocols.Plookup.natDegree_plookupQuotPoly_le`: unconditional degree bounds
   `≤ d + 1`, `≤ 3 * d + 4`, and `≤ 2 * d + 2`.
+* `Cslib.Crypto.Protocols.Plookup.plookupSubgroupCheck_iff`: characterization of
+  `PlookupSubgroupCheck` via the four subgroup evaluation equations.
 * `Cslib.Crypto.Protocols.Plookup.plookupIOP_complete`: completeness of the subgroup Polynomial IOP.
 * `Cslib.Crypto.Protocols.Plookup.plookupIOP_evalEq_of_subgroupCheck`: unconditional soundness of
   the subgroup check.
@@ -308,7 +310,8 @@ def plookupGrandProd {d : ℕ} (f : Fin (d + 1) → F) (t h₁ h₂ : Fin (d + 2
   (∏ k : Fin (d + 1), if k.val < m.val then plookupNum f t β γ k else 1) /
     (∏ k : Fin (d + 1), if k.val < m.val then plookupDen h₁ h₂ β γ k else 1)
 
-private theorem plookupGrandProd_zero {d : ℕ} (f : Fin (d + 1) → F) (t h₁ h₂ : Fin (d + 2) → F)
+/-- Initial boundary condition `plookupGrandProd ... 0 = 1`. -/
+theorem plookupGrandProd_zero {d : ℕ} (f : Fin (d + 1) → F) (t h₁ h₂ : Fin (d + 2) → F)
     (β γ : F) : plookupGrandProd f t h₁ h₂ β γ 0 = 1 := by
   simp [plookupGrandProd]
 
@@ -323,10 +326,13 @@ private theorem prod_prefix_succ {d : ℕ} (g : Fin (d + 1) → F) (k : Fin (d +
     omega
   rw [← Finset.prod_filter, ← Finset.prod_filter, hsplit, Finset.prod_insert (by simp), mul_comm]
 
-private theorem plookupGrandProd_step {d : ℕ} (f : Fin (d + 1) → F) (t h₁ h₂ : Fin (d + 2) → F)
+/-- Step recurrence for `plookupGrandProd` whenever every step denominator is nonzero. -/
+theorem plookupGrandProd_step {d : ℕ} (f : Fin (d + 1) → F) (t h₁ h₂ : Fin (d + 2) → F)
     (β γ : F) (hden : ∀ i : Fin (d + 1), plookupDen h₁ h₂ β γ i ≠ 0) (k : Fin (d + 1)) :
-    plookupGrandProd f t h₁ h₂ β γ k.castSucc * plookupNum f t β γ k =
+    plookupGrandProd f t h₁ h₂ β γ k.castSucc *
+        ((1 + β) * (γ + f k) * (γ * (1 + β) + t k.castSucc + β * t k.succ)) =
       plookupGrandProd f t h₁ h₂ β γ k.succ * plookupDen h₁ h₂ β γ k := by
+  change plookupGrandProd f t h₁ h₂ β γ k.castSucc * plookupNum f t β γ k = _
   unfold plookupGrandProd
   rw [prod_prefix_succ (plookupNum f t β γ) k, prod_prefix_succ (plookupDen h₁ h₂ β γ) k]
   have hd1 :
@@ -334,7 +340,9 @@ private theorem plookupGrandProd_step {d : ℕ} (f : Fin (d + 1) → F) (t h₁ 
     Finset.prod_ne_zero_iff.mpr fun i _ => by split_ifs; exacts [hden i, one_ne_zero]
   field_simp [hd1, hden k]
 
-private theorem plookupGrandProd_last {d : ℕ} (f : Fin (d + 1) → F) (t : Fin (d + 2) → F)
+/-- Terminal boundary condition `plookupGrandProd ... (Fin.last (d + 1)) = 1` whenever the Plookup
+evaluation identity holds and all denominators are nonzero. -/
+theorem plookupGrandProd_last {d : ℕ} (f : Fin (d + 1) → F) (t : Fin (d + 2) → F)
     (s : Fin ((d + 1) + d + 2) → F) (β γ : F)
     (heq : plookupEvalLHS f t β γ = plookupEvalRHS s β γ)
     (hden : ∀ i : Fin (d + 1), plookupDen (plookupSplitH₁ s) (plookupSplitH₂ s) β γ i ≠ 0) :
@@ -371,12 +379,12 @@ theorem natDegree_plookupInterp_le {d : ℕ} {ω : F} (vals : Fin (d + 2) → F)
     exact Nat.le_of_lt_succ (WithBot.coe_lt_coe.mp h)
 
 /-- Subgroup identity (1): `L_0(X) * (Z(X) - 1)` (enforcing `Z(ω^0) = 1`). -/
-noncomputable def plookupIdentity₁ (d : ℕ) (ω : F) (zPoly : F[X]) : F[X] :=
+private noncomputable def plookupIdentity₁ (d : ℕ) (ω : F) (zPoly : F[X]) : F[X] :=
   Lagrange.basis Finset.univ (plookupNodes d ω) 0 * (zPoly - 1)
 
 /-- Subgroup identity (2): `(X - ω^{d+1})` times the grand-product transition discrepancy
 (enforcing `Z(ω^k) * num_k = Z(ω^{k+1}) * den_k` for all `k : Fin (d + 1)`). -/
-noncomputable def plookupIdentity₂ (d : ℕ) (ω β γ : F)
+private noncomputable def plookupIdentity₂ (d : ℕ) (ω β γ : F)
     (fPoly tPoly h₁Poly h₂Poly zPoly : F[X]) : F[X] :=
   let shiftX : F[X] := C ω * X
   (X - C (ω ^ (d + 1))) *
@@ -387,12 +395,12 @@ noncomputable def plookupIdentity₂ (d : ℕ) (ω β γ : F)
         (C (γ * (1 + β)) + h₂Poly + C β * h₂Poly.comp shiftX))
 
 /-- Subgroup identity (3): `L_{last}(X) * (h₁(X) - h₂(ω X))` (enforcing `h₁(ω^{d+1}) = h₂(1)`). -/
-noncomputable def plookupIdentity₃ (d : ℕ) (ω : F) (h₁Poly h₂Poly : F[X]) : F[X] :=
+private noncomputable def plookupIdentity₃ (d : ℕ) (ω : F) (h₁Poly h₂Poly : F[X]) : F[X] :=
   Lagrange.basis Finset.univ (plookupNodes d ω) (Fin.last (d + 1)) *
     (h₁Poly - h₂Poly.comp (C ω * X))
 
 /-- Subgroup identity (4): `L_{last}(X) * (Z(X) - 1)` (enforcing `Z(ω^{d+1}) = 1`). -/
-noncomputable def plookupIdentity₄ (d : ℕ) (ω : F) (zPoly : F[X]) : F[X] :=
+private noncomputable def plookupIdentity₄ (d : ℕ) (ω : F) (zPoly : F[X]) : F[X] :=
   Lagrange.basis Finset.univ (plookupNodes d ω) (Fin.last (d + 1)) * (zPoly - 1)
 
 /-- Combined Plookup subgroup polynomial aggregated with powers of challenge `v : F`. -/
@@ -428,7 +436,7 @@ noncomputable def plookupQuotPoly (d : ℕ) (ω β γ v : F)
 
 /-- The Plookup polynomial IOP subgroup check: all four Plookup identities are divisible by the
 subgroup vanishing polynomial `X ^ (d + 2) - 1`. -/
-@[expose] def PlookupSubgroupCheck (d : ℕ) (ω β γ : F)
+def PlookupSubgroupCheck (d : ℕ) (ω β γ : F)
     (fPoly tPoly h₁Poly h₂Poly zPoly : F[X]) : Prop :=
   (X ^ (d + 2) - 1 ∣ plookupIdentity₁ d ω zPoly) ∧
     (X ^ (d + 2) - 1 ∣ plookupIdentity₂ d ω β γ fPoly tPoly h₁Poly h₂Poly zPoly) ∧
@@ -525,41 +533,71 @@ theorem plookupQuotPoly_mul_vanishing {d : ℕ} {ω β γ v : F}
   rw [hmod, zero_add, mul_comm] at hdiv
   exact hdiv
 
-private theorem plookupIdentity₂_complete {d : ℕ} {ω β γ : F} (hω : IsPrimitiveRoot ω (d + 2))
-    {f : Fin (d + 1) → F} {t : Fin (d + 2) → F} {s : Fin ((d + 1) + d + 2) → F}
-    (hden : ∀ k : Fin (d + 1), plookupDen (plookupSplitH₁ s) (plookupSplitH₂ s) β γ k ≠ 0) :
-    X ^ (d + 2) - 1 ∣
-      plookupIdentity₂ d ω β γ
-        (plookupInterp d ω (Fin.snoc f 0)) (plookupInterp d ω t)
-        (plookupInterp d ω (plookupSplitH₁ s)) (plookupInterp d ω (plookupSplitH₂ s))
-        (plookupInterp d ω (plookupGrandProd f t (plookupSplitH₁ s) (plookupSplitH₂ s) β γ)) := by
-  rw [dvd_X_pow_sub_one_iff_eval_zero hω]
-  intro k
-  unfold plookupIdentity₂
-  simp only [eval_mul, eval_sub, eval_X, eval_C, eval_add, eval_comp]
-  by_cases hlast : k = Fin.last (d + 1)
-  · subst hlast
+/-- Equivalence characterizing `PlookupSubgroupCheck` on a primitive `(d + 2)`-th root of unity
+`ω` by the four subgroup evaluation equations: `z(1) = 1`, the step recurrence at every `ω ^ k`
+(`k : Fin (d + 1)`), the overlap `h₁(ω^{d+1}) = h₂(1)`, and `z(ω^{d+1}) = 1`. -/
+theorem plookupSubgroupCheck_iff {d : ℕ} {ω β γ : F} (hω : IsPrimitiveRoot ω (d + 2))
+    {fPoly tPoly h₁Poly h₂Poly zPoly : F[X]} :
+    PlookupSubgroupCheck d ω β γ fPoly tPoly h₁Poly h₂Poly zPoly ↔
+      zPoly.eval 1 = 1 ∧
+      (∀ k : Fin (d + 1),
+        zPoly.eval (ω ^ k.castSucc.val) * (1 + β) * (γ + fPoly.eval (ω ^ k.castSucc.val)) *
+            (γ * (1 + β) + tPoly.eval (ω ^ k.castSucc.val) + β * tPoly.eval (ω ^ k.succ.val)) =
+          zPoly.eval (ω ^ k.succ.val) *
+            (γ * (1 + β) + h₁Poly.eval (ω ^ k.castSucc.val) +
+              β * h₁Poly.eval (ω ^ k.succ.val)) *
+            (γ * (1 + β) + h₂Poly.eval (ω ^ k.castSucc.val) +
+              β * h₂Poly.eval (ω ^ k.succ.val))) ∧
+      h₁Poly.eval (ω ^ (d + 1)) = h₂Poly.eval 1 ∧
+      zPoly.eval (ω ^ (d + 1)) = 1 := by
+  have hwrap : ω * ω ^ (Fin.last (d + 1) : Fin (d + 2)).val = 1 := by
+    simpa [← pow_succ'] using hω.pow_eq_one
+  have h1 : (X ^ (d + 2) - 1 ∣ plookupIdentity₁ d ω zPoly) ↔ zPoly.eval 1 = 1 := by
+    rw [plookupIdentity₁, dvd_basis_mul_iff hω 0, eval_sub, eval_one, sub_eq_zero]
     simp
-  · have hklt : k.val < d + 1 := by
-      have := k.isLt
-      have hne : k.val ≠ d + 1 := fun h => hlast (Fin.ext h)
-      omega
-    let k' : Fin (d + 1) := ⟨k.val, hklt⟩
-    have hk_eq : k = k'.castSucc := Fin.ext rfl
-    have hshift : ω * ω ^ k.val = ω ^ k'.succ.val := by rw [← pow_succ', Fin.val_succ]
-    rw [hshift, hk_eq]
-    simp only [eval_plookupInterp hω, Fin.snoc_castSucc]
-    have hstep := plookupGrandProd_step f t (plookupSplitH₁ s) (plookupSplitH₂ s) β γ hden k'
-    unfold plookupNum plookupDen at hstep
-    have hzero :
-        plookupGrandProd f t (plookupSplitH₁ s) (plookupSplitH₂ s) β γ k'.castSucc *
-            (1 + β) * (γ + f k') *
-            (γ * (1 + β) + t k'.castSucc + β * t k'.succ) -
-          plookupGrandProd f t (plookupSplitH₁ s) (plookupSplitH₂ s) β γ k'.succ *
-            (γ * (1 + β) + plookupSplitH₁ s k'.castSucc + β * plookupSplitH₁ s k'.succ) *
-            (γ * (1 + β) + plookupSplitH₂ s k'.castSucc + β * plookupSplitH₂ s k'.succ) = 0 := by
-      linear_combination hstep
-    rw [hzero, mul_zero]
+  have h3 : (X ^ (d + 2) - 1 ∣ plookupIdentity₃ d ω h₁Poly h₂Poly) ↔
+      h₁Poly.eval (ω ^ (d + 1)) = h₂Poly.eval 1 := by
+    rw [plookupIdentity₃, dvd_basis_mul_iff hω (Fin.last (d + 1)), eval_sub, eval_comp, eval_mul,
+      eval_C, eval_X, sub_eq_zero, hwrap, Fin.val_last]
+  have h4 : (X ^ (d + 2) - 1 ∣ plookupIdentity₄ d ω zPoly) ↔ zPoly.eval (ω ^ (d + 1)) = 1 := by
+    rw [plookupIdentity₄, dvd_basis_mul_iff hω (Fin.last (d + 1)), eval_sub, eval_one, sub_eq_zero,
+      Fin.val_last]
+  have h2 : (X ^ (d + 2) - 1 ∣ plookupIdentity₂ d ω β γ fPoly tPoly h₁Poly h₂Poly zPoly) ↔
+      ∀ k : Fin (d + 1),
+        zPoly.eval (ω ^ k.castSucc.val) * (1 + β) * (γ + fPoly.eval (ω ^ k.castSucc.val)) *
+            (γ * (1 + β) + tPoly.eval (ω ^ k.castSucc.val) + β * tPoly.eval (ω ^ k.succ.val)) =
+          zPoly.eval (ω ^ k.succ.val) *
+            (γ * (1 + β) + h₁Poly.eval (ω ^ k.castSucc.val) +
+              β * h₁Poly.eval (ω ^ k.succ.val)) *
+            (γ * (1 + β) + h₂Poly.eval (ω ^ k.castSucc.val) +
+              β * h₂Poly.eval (ω ^ k.succ.val)) := by
+    rw [dvd_X_pow_sub_one_iff_eval_zero hω]
+    constructor
+    · intro hall k
+      have hk := hall k.castSucc
+      unfold plookupIdentity₂ at hk
+      simp only [eval_mul, eval_sub, eval_X, eval_C, eval_add, eval_comp] at hk
+      have hne : ω ^ k.castSucc.val - ω ^ (d + 1) ≠ 0 := fun h0 => by
+        have hi := hω.pow_inj k.castSucc.isLt (by omega : d + 1 < d + 2) (sub_eq_zero.mp h0)
+        exact Nat.ne_of_lt k.isLt (by simpa [Fin.val_castSucc] using hi)
+      have hshift : ω * ω ^ k.castSucc.val = ω ^ k.succ.val := by
+        rw [← pow_succ', Fin.val_castSucc, Fin.val_succ]
+      rw [hshift] at hk
+      exact sub_eq_zero.mp ((mul_eq_zero.mp hk).resolve_left hne)
+    · intro hstep k
+      unfold plookupIdentity₂
+      simp only [eval_mul, eval_sub, eval_X, eval_C, eval_add, eval_comp]
+      by_cases hlast : k = Fin.last (d + 1)
+      · subst hlast; simp
+      · have hklt : k.val < d + 1 := by
+          have := k.isLt; have : k.val ≠ d + 1 := fun h => hlast (Fin.ext h); omega
+        let k' : Fin (d + 1) := ⟨k.val, hklt⟩
+        have hk_eq : k = k'.castSucc := Fin.ext rfl
+        have hshift : ω * ω ^ k'.castSucc.val = ω ^ k'.succ.val := by
+          rw [← pow_succ', Fin.val_castSucc, Fin.val_succ]
+        rw [hk_eq, hshift, sub_eq_zero.mpr (hstep k'), mul_zero]
+  unfold PlookupSubgroupCheck
+  exact and_congr h1 (and_congr h2 (and_congr h3 h4))
 
 /-- **Plookup subgroup Polynomial IOP completeness**: whenever every entry of
 `f : Fin (d + 1) → F` lies in `Set.range t` (for `t : Fin (d + 2) → F`) and `ω` is a primitive
@@ -587,17 +625,20 @@ theorem plookupIOP_complete {d : ℕ} {ω : F} (hω : IsPrimitiveRoot ω (d + 2)
   have hevalEq : plookupEvalLHS f t β γ = plookupEvalRHS s β γ := by
     rw [← eval₂_plookupLHS, ← eval₂_plookupRHS, hs]
   have hchk : PlookupSubgroupCheck d ω β γ fPoly tPoly h₁Poly h₂Poly zPoly := by
-    refine ⟨?_, plookupIdentity₂_complete hω hden, ?_, ?_⟩
-    · rw [plookupIdentity₁, dvd_basis_mul_iff hω 0, eval_sub, eval_one,
-        eval_plookupInterp hω, plookupGrandProd_zero, sub_self]
-    · rw [plookupIdentity₃, dvd_basis_mul_iff hω (Fin.last (d + 1)), eval_sub, eval_comp,
-        eval_mul, eval_C, eval_X]
-      have hwrap : ω * ω ^ (Fin.last (d + 1) : Fin (d + 2)).val = ω ^ (0 : Fin (d + 2)).val := by
-        simpa [← pow_succ'] using hω.pow_eq_one
-      rw [hwrap, eval_plookupInterp hω, eval_plookupInterp hω, plookupSplitH₁_last_eq_H₂_zero,
-        sub_self]
-    · rw [plookupIdentity₄, dvd_basis_mul_iff hω (Fin.last (d + 1)), eval_sub, eval_one,
-        eval_plookupInterp hω, plookupGrandProd_last f t s β γ hevalEq hden, sub_self]
+    rw [plookupSubgroupCheck_iff hω]
+    refine ⟨?_, fun k => ?_, ?_, ?_⟩
+    · simpa [zPoly] using
+        (eval_plookupInterp hω _ (0 : Fin (d + 2))).trans (plookupGrandProd_zero f t _ _ β γ)
+    · simp only [fPoly, tPoly, h₁Poly, h₂Poly, zPoly, eval_plookupInterp hω, Fin.snoc_castSucc]
+      have hstep := plookupGrandProd_step f t (plookupSplitH₁ s) (plookupSplitH₂ s) β γ hden k
+      unfold plookupDen at hstep
+      linear_combination hstep
+    · have h1 := eval_plookupInterp hω (plookupSplitH₁ s) (Fin.last (d + 1))
+      have h2 := eval_plookupInterp hω (plookupSplitH₂ s) 0
+      simpa [h₁Poly, h₂Poly, plookupSplitH₁_last_eq_H₂_zero s] using h1.trans h2.symm
+    · have hl := eval_plookupInterp hω
+        (plookupGrandProd f t (plookupSplitH₁ s) (plookupSplitH₂ s) β γ) (Fin.last (d + 1))
+      simpa [zPoly] using hl.trans (plookupGrandProd_last f t s β γ hevalEq hden)
   exact ⟨hchk, plookupQuotPoly_mul_vanishing hchk⟩
 
 /-- **Unconditional subgroup IOP grand-product soundness**: if any five polynomials
@@ -614,83 +655,52 @@ theorem plookupIOP_evalEq_of_subgroupCheck {d : ℕ} {ω β γ : F}
     let h₂Val : Fin (d + 2) → F := fun k => h₂Poly.eval (ω ^ k.val)
     plookupEvalLHS fVal tVal β γ = plookupEvalRHS (plookupGlueS h₁Val h₂Val) β γ := by
   intro fVal tVal h₁Val h₂Val
-  rcases hchk with ⟨h1, h2, h3, h4⟩
-  rw [plookupIdentity₁, dvd_basis_mul_iff hω 0, eval_sub, eval_one, sub_eq_zero] at h1
-  rw [plookupIdentity₄, dvd_basis_mul_iff hω (Fin.last (d + 1)), eval_sub, eval_one,
-    sub_eq_zero] at h4
-  rw [plookupIdentity₃, dvd_basis_mul_iff hω (Fin.last (d + 1)), eval_sub, eval_comp, eval_mul,
-    eval_C, eval_X, sub_eq_zero] at h3
-  have hwrap : ω * ω ^ (Fin.last (d + 1) : Fin (d + 2)).val = ω ^ (0 : Fin (d + 2)).val := by
-    simpa [← pow_succ'] using hω.pow_eq_one
-  have hoverlap : h₁Val (Fin.last (d + 1)) = h₂Val 0 := by
-    simpa only [h₁Val, h₂Val, hwrap] using h3
-  rw [dvd_X_pow_sub_one_iff_eval_zero hω] at h2
+  rcases (plookupSubgroupCheck_iff hω).mp hchk with ⟨h1, h2, h3, h4⟩
+  have hoverlap : h₁Val (Fin.last (d + 1)) = h₂Val 0 := by simpa [h₁Val, h₂Val] using h3
+  have hz0 : zPoly.eval (ω ^ (0 : Fin (d + 2)).val) = 1 := by simpa using h1
+  have hzL : zPoly.eval (ω ^ (Fin.last (d + 1) : Fin (d + 2)).val) = 1 := by simpa using h4
   have hstep : ∀ k : Fin (d + 1),
       zPoly.eval (ω ^ k.castSucc.val) * plookupNum fVal tVal β γ k =
         zPoly.eval (ω ^ k.succ.val) * plookupDen h₁Val h₂Val β γ k := fun k => by
-    have hk := h2 k.castSucc
-    unfold plookupIdentity₂ at hk
-    simp only [eval_mul, eval_sub, eval_X, eval_C, eval_add, eval_comp] at hk
-    have hne : ω ^ k.castSucc.val - ω ^ (d + 1) ≠ 0 := fun h0 => by
-      have hi := hω.pow_inj k.castSucc.isLt (by omega : d + 1 < d + 2) (sub_eq_zero.mp h0)
-      exact Nat.ne_of_lt k.isLt (by simpa [Fin.val_castSucc] using hi)
-    have hzero := (mul_eq_zero.mp hk).resolve_left hne
-    have hshift : ω * ω ^ k.castSucc.val = ω ^ k.succ.val := by
-      rw [← pow_succ', Fin.val_castSucc, Fin.val_succ]
-    rw [hshift] at hzero
     unfold plookupNum plookupDen
     dsimp only [fVal, tVal, h₁Val, h₂Val]
-    simp only [Fin.val_castSucc] at hzero ⊢
-    linear_combination hzero
+    have hk := h2 k
+    simp only [Fin.val_castSucc] at hk ⊢
+    linear_combination hk
   rw [← prod_plookupNum_eq_evalLHS, ← prod_plookupDen_eq_evalRHS_glue hoverlap]
-  exact prod_eq_of_grandProd_step (z := fun m : Fin (d + 2) => zPoly.eval (ω ^ m.val)) h1 h4 hstep
+  exact prod_eq_of_grandProd_step (z := fun m : Fin (d + 2) => zPoly.eval (ω ^ m.val)) hz0 hzL hstep
 
 /-- **Subgroup aggregation soundness**: if `PlookupSubgroupCheck` fails (at least one of the four
-identities does not vanish on `{ω ^ k}`), then the random-power linear combination `plookupAggPoly`
-is divisible by `X ^ (d + 2) - 1` with probability at most `3 / |F|` over uniform `v : F`. -/
+identities is not divisible by `X ^ (d + 2) - 1`), then the random-power linear combination
+`plookupAggPoly` is divisible by `X ^ (d + 2) - 1` with probability at most `3 / |F|` over uniform
+`v : F` (for any `ω : F`, with no primitive-root assumption). -/
 theorem toOuterMeasure_plookupAgg_dvd_le [Fintype F] {d : ℕ} {ω β γ : F}
-    (hω : IsPrimitiveRoot ω (d + 2)) {fPoly tPoly h₁Poly h₂Poly zPoly : F[X]}
+    {fPoly tPoly h₁Poly h₂Poly zPoly : F[X]}
     (hbad : ¬ PlookupSubgroupCheck d ω β γ fPoly tPoly h₁Poly h₂Poly zPoly) :
     (PMF.uniformOfFintype F).toOuterMeasure
         {v : F | X ^ (d + 2) - 1 ∣
           plookupAggPoly d ω β γ v fPoly tPoly h₁Poly h₂Poly zPoly} ≤
       (3 : ℝ≥0∞) / Fintype.card F := by
-  have hex : ∃ k : Fin (d + 2),
-      (plookupIdentity₁ d ω zPoly).eval (ω ^ k.val) ≠ 0 ∨
-      (plookupIdentity₂ d ω β γ fPoly tPoly h₁Poly h₂Poly zPoly).eval (ω ^ k.val) ≠ 0 ∨
-      (plookupIdentity₃ d ω h₁Poly h₂Poly).eval (ω ^ k.val) ≠ 0 ∨
-      (plookupIdentity₄ d ω zPoly).eval (ω ^ k.val) ≠ 0 := by
+  let p : Fin 4 → F[X] :=
+    ![plookupIdentity₁ d ω zPoly,
+      plookupIdentity₂ d ω β γ fPoly tPoly h₁Poly h₂Poly zPoly,
+      plookupIdentity₃ d ω h₁Poly h₂Poly,
+      plookupIdentity₄ d ω zPoly]
+  have hbad' : ∃ i : Fin 4, ¬ (X ^ (d + 2) - 1 ∣ p i) := by
     by_contra h
     push Not at h
-    exact hbad ⟨(dvd_X_pow_sub_one_iff_eval_zero hω _).mpr fun k => (h k).1,
-      (dvd_X_pow_sub_one_iff_eval_zero hω _).mpr fun k => (h k).2.1,
-      (dvd_X_pow_sub_one_iff_eval_zero hω _).mpr fun k => (h k).2.2.1,
-      (dvd_X_pow_sub_one_iff_eval_zero hω _).mpr fun k => (h k).2.2.2⟩
-  obtain ⟨k, hk⟩ := hex
-  let c0 := (plookupIdentity₁ d ω zPoly).eval (ω ^ k.val)
-  let c1 := (plookupIdentity₂ d ω β γ fPoly tPoly h₁Poly h₂Poly zPoly).eval (ω ^ k.val)
-  let c2 := (plookupIdentity₃ d ω h₁Poly h₂Poly).eval (ω ^ k.val)
-  let c3 := (plookupIdentity₄ d ω zPoly).eval (ω ^ k.val)
-  let R : F[X] := C c0 + C c1 * X + C c2 * X ^ 2 + C c3 * X ^ 3
-  have hR_ne : R ≠ 0 := fun h0 => by
-    have hc : ∀ j, R.coeff j = 0 := fun j => by rw [h0, coeff_zero]
-    rcases hk with h | h | h | h
-    · exact h (by simpa [R, coeff_C, coeff_X] using hc 0)
-    · exact h (by simpa [R, coeff_C, coeff_X] using hc 1)
-    · exact h (by simpa [R, coeff_C, coeff_X] using hc 2)
-    · exact h (by simpa [R, coeff_C, coeff_X] using hc 3)
-  have hR_deg : R.natDegree ≤ 3 := by
-    dsimp only [R]
-    nat_degree
-  simpa using PMF.toOuterMeasure_uniformOfFintype_le_of_eval_eq (p := R) (q := 0) (d := 3)
-    hR_ne hR_deg (by simp)
-    (S := {v : F | X ^ (d + 2) - 1 ∣
-      plookupAggPoly d ω β γ v fPoly tPoly h₁Poly h₂Poly zPoly})
-    fun v hv => by
-      have hev := (dvd_X_pow_sub_one_iff_eval_zero hω _).mp hv k
-      simp only [plookupAggPoly, eval_add, eval_mul, eval_C] at hev
-      simp only [R, eval_add, eval_mul, eval_C, eval_X, eval_pow, eval_zero]
-      linear_combination hev
+    exact hbad ⟨h 0, h 1, h 2, h 3⟩
+  have hset : {v : F | X ^ (d + 2) - 1 ∣
+        plookupAggPoly d ω β γ v fPoly tPoly h₁Poly h₂Poly zPoly} =
+      {v : F | X ^ (d + 2) - 1 ∣ ∑ i : Fin 4, C (v ^ i.val) * p i} := by
+    ext v
+    have heq : ∑ i : Fin 4, C (v ^ i.val) * p i =
+        plookupAggPoly d ω β γ v fPoly tPoly h₁Poly h₂Poly zPoly := by
+      simp [Fin.sum_univ_four, p, plookupAggPoly]
+    simp only [Set.mem_ofPred_eq, heq]
+  rw [hset]
+  simpa only [Nat.cast_ofNat] using
+    PMF.toOuterMeasure_uniformOfFintype_dvd_sum_pow_le (monic_X_pow_sub_one d) p hbad'
 
 /-- **Subgroup quotient-check soundness at a random point `ζ : F`**: if `X ^ (d + 2) - 1` does not
 divide `plookupAggPoly`, then for any witness polynomials of degree at most `d + 1` and any

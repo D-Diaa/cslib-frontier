@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Probability.PMF
-public import CslibFrontier.Probability.PMF.Uniform
 public import Mathlib.Algebra.Polynomial.Eval.Defs
 public import Mathlib.Data.Fintype.Card
 import CslibFrontier.Probability.PMF.PolynomialAgreement

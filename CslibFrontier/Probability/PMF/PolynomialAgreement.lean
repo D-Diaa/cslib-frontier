@@ -12,6 +12,7 @@ public import Mathlib.Algebra.Polynomial.Eval.Defs
 public import Mathlib.Data.Fintype.Card
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformBound
+import Mathlib.Algebra.Polynomial.Div
 import Mathlib.Algebra.Polynomial.Roots
 import Mathlib.Data.Fintype.Prod
 
@@ -24,8 +25,8 @@ The univariate and bivariate Schwartz–Zippel lemmas in probability form:
   at a uniformly random point with probability at most `d / |R|`
   (`Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_le_of_eval_eq`).
 * A nonzero bivariate polynomial `P : R[X][X]` over a finite integral domain `R` with outer degree
-  at most `d₂` and coefficient inner degrees at most `d₁` vanishes at a uniformly random pair
-  `(x, y) : R × R` with probability at most `(d₁ + d₂) / |R|`
+  at most `d₂` and leading coefficient of inner degree at most `d₁` vanishes at a uniformly random
+  pair `(x, y) : R × R` with probability at most `(d₁ + d₂) / |R|`
   (`Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_prod_eval₂_eq_zero_le`).
 
 ## Main results
@@ -35,6 +36,9 @@ The univariate and bivariate Schwartz–Zippel lemmas in probability form:
 * `Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_prod_eval₂_eq_zero_le`: a set of pairs at
   which a nonzero bivariate polynomial `P : R[X][X]` of degree bounds `(d₁, d₂)` vanishes has
   uniform probability at most `(d₁ + d₂) / |R|`.
+* `Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_dvd_sum_pow_le`: if at least one of
+  `k + 1` polynomials is not divisible by a monic polynomial `g`, their random-power combination
+  `∑ i, C (v ^ i) * p i` is divisible by `g` with uniform probability at most `k / |R|`.
 -/
 
 public section
@@ -119,5 +123,65 @@ theorem toOuterMeasure_uniformOfFintype_prod_eval₂_eq_zero_le {R : Type*} [Com
   refine toOuterMeasure_uniformOfFintype_le_div (P := (· ∈ S)) Fintype.card_pos ?_
   rw [Fintype.card_prod, ← mul_assoc, mul_comm (Fintype.card R)]
   exact Nat.mul_le_mul_right _ hcard
+
+/-- **Random-power divisibility aggregation**: if `g : R[X]` is monic over a finite integral domain
+and at least one of `p 0, …, p k` is not divisible by `g`, then the random-power linear combination
+`∑ i : Fin (k + 1), C (v ^ i.val) * p i` is divisible by `g` with probability at most `k / |R|`
+over uniform `v : R`. -/
+theorem toOuterMeasure_uniformOfFintype_dvd_sum_pow_le {R : Type*} [CommRing R] [IsDomain R]
+    [Fintype R] {k : ℕ} {g : R[X]} (hg : g.Monic) (p : Fin (k + 1) → R[X])
+    (hbad : ∃ i : Fin (k + 1), ¬ (g ∣ p i)) :
+    (PMF.uniformOfFintype R).toOuterMeasure
+        {v : R | g ∣ ∑ i : Fin (k + 1), C (v ^ i.val) * p i} ≤
+      (k : ℝ≥0∞) / Fintype.card R := by
+  obtain ⟨i₀, hi₀⟩ := hbad
+  have hrem_ne : p i₀ %ₘ g ≠ 0 := mt (modByMonic_eq_zero_iff_dvd hg).mp hi₀
+  have hex : ∃ j : ℕ, (p i₀ %ₘ g).coeff j ≠ 0 := by
+    by_contra h
+    push Not at h
+    exact hrem_ne (by ext j; exact h j)
+  obtain ⟨j, hj⟩ := hex
+  let Rpoly : R[X] := ∑ i : Fin (k + 1), C ((p i %ₘ g).coeff j) * X ^ i.val
+  have hR_ne : Rpoly ≠ 0 := fun h0 => by
+    have hc : (lcoeff R i₀.val) Rpoly = 0 := by rw [h0, map_zero]
+    simp only [Rpoly, map_sum, lcoeff_apply, coeff_C_mul_X_pow] at hc
+    rw [Finset.sum_eq_single i₀] at hc
+    · exact hj (by simpa using hc)
+    · intro i _ hne
+      simp [Fin.val_inj.ne.mpr hne.symm]
+    · intro hmem
+      exact absurd (Finset.mem_univ i₀) hmem
+  have hR_deg : Rpoly.natDegree ≤ k :=
+    (natDegree_sum_le _ _).trans <| Finset.sup_le fun i _ =>
+      (natDegree_C_mul_X_pow_le _ _).trans (Nat.lt_succ_iff.mp i.isLt)
+  refine toOuterMeasure_uniformOfFintype_le_of_eval_eq hR_ne hR_deg (by simp) fun v hv => ?_
+  let S : R[X] := ∑ i : Fin (k + 1), C (v ^ i.val) * (p i %ₘ g)
+  have hdecomp : ∑ i : Fin (k + 1), C (v ^ i.val) * p i =
+      S + g * ∑ i : Fin (k + 1), C (v ^ i.val) * (p i /ₘ g) := by
+    rw [Finset.mul_sum, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    have hi := modByMonic_add_div (p i) g
+    calc C (v ^ i.val) * p i
+        = C (v ^ i.val) * (p i %ₘ g + g * (p i /ₘ g)) := by rw [hi]
+      _ = C (v ^ i.val) * (p i %ₘ g) + g * (C (v ^ i.val) * (p i /ₘ g)) := by ring
+  have hS_dvd : g ∣ S := by
+    have hv' : g ∣ ∑ i : Fin (k + 1), C (v ^ i.val) * p i := hv
+    rw [hdecomp] at hv'
+    exact (dvd_add_left (dvd_mul_right g _)).mp hv'
+  have hS_deg : S.degree < g.degree := by
+    refine (degree_sum_le _ _).trans_lt ?_
+    rw [Finset.sup_lt_iff (WithBot.bot_lt_iff_ne_bot.mpr (degree_ne_bot.mpr hg.ne_zero))]
+    intro i _
+    rw [C_mul']
+    exact (degree_smul_le _ _).trans_lt (degree_modByMonic_lt (p i) hg)
+  have hS0 : S = 0 := by
+    rw [← (modByMonic_eq_self_iff hg).mpr hS_deg]
+    exact (modByMonic_eq_zero_iff_dvd hg).mpr hS_dvd
+  have hc : (lcoeff R j) S = 0 := by rw [hS0, map_zero]
+  simp only [S, map_sum, lcoeff_apply, coeff_C_mul] at hc
+  rw [eval_zero]
+  change (evalRingHom v) Rpoly = 0
+  simp only [Rpoly, map_sum, map_mul, map_pow, coe_evalRingHom, eval_C, eval_X]
+  simpa only [mul_comm] using hc
 
 end Cslib.Probability.PMF

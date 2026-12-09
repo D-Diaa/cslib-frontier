@@ -156,6 +156,13 @@ example :
       hγ (by rwa [eq_neg_of_add_eq_zero_left h0])
     fin_cases k <;> simp only [plookupDen, add_zero, mul_one, zero_mul] <;>
       exact mul_ne_zero (hne _ (by simp [bad])) (hne _ (by simp [bad]))
+  have _ : plookupGrandProd f t (plookupSplitH₁ s') (plookupSplitH₂ s') 0 γ 0 = 1 :=
+    plookupGrandProd_zero f t _ _ 0 γ
+  have _ := plookupGrandProd_step f t (plookupSplitH₁ s') (plookupSplitH₂ s') 0 γ hden 0
+  have _ : plookupGrandProd f t (plookupSplitH₁ s') (plookupSplitH₂ s') 0 γ (Fin.last 2) = 1 := by
+    have heval :=
+      ((plookupSubgroupCheck_iff isPrimitiveRoot_three_zmod13).mp (hs' 0 γ 1 hden).1).2.2.2
+    exact (eval_plookupInterp isPrimitiveRoot_three_zmod13 _ (Fin.last 2)).symm.trans heval
   exact ⟨hnat, s', γ, (hs' 0 γ 1 hden).1,
     natDegree_plookupQuotPoly_le 0 γ 1 (natDegree_plookupInterp_le _) (natDegree_plookupInterp_le _)
       (natDegree_plookupInterp_le _) (natDegree_plookupInterp_le _) (natDegree_plookupInterp_le _),
@@ -199,15 +206,16 @@ example :
     rintro ⟨q, hq⟩
     have hev := congrArg (eval (1 : ZMod 13)) hq
     simp [hagg1] at hev
-  have hbadChk : ¬ PlookupSubgroupCheck 1 (3 : ZMod 13) 1 2 fPoly tPoly h₁Poly h₂Poly zPoly :=
-    fun hchk => hndvd ⟨plookupQuotPoly 1 (3 : ZMod 13) 1 2 0 fPoly tPoly h₁Poly h₂Poly zPoly, by
-      rw [mul_comm, plookupQuotPoly_mul_vanishing hchk]⟩
+  have hbadChk : ¬ PlookupSubgroupCheck 1 (3 : ZMod 13) 1 2 fPoly tPoly h₁Poly h₂Poly zPoly := by
+    intro hchk
+    have hz1 := ((plookupSubgroupCheck_iff isPrimitiveRoot_three_zmod13).mp hchk).1
+    simp only [zPoly, eval_C] at hz1
+    exact absurd hz1 (by decide)
   have hagg : (PMF.uniformOfFintype (ZMod 13)).toOuterMeasure
       {v : ZMod 13 | X ^ 3 - 1 ∣
         plookupAggPoly 1 (3 : ZMod 13) 1 2 v fPoly tPoly h₁Poly h₂Poly zPoly} ≤
       (3 : ℝ≥0∞) / 13 := by
-    simpa only [ZMod.card, Nat.cast_ofNat] using
-      toOuterMeasure_plookupAgg_dvd_le isPrimitiveRoot_three_zmod13 hbadChk
+    simpa only [ZMod.card, Nat.cast_ofNat] using toOuterMeasure_plookupAgg_dvd_le hbadChk
   have hquot : (PMF.uniformOfFintype (ZMod 13)).toOuterMeasure
       {ζ : ZMod 13 |
         (plookupAggPoly 1 (3 : ZMod 13) 1 2 0 fPoly tPoly h₁Poly h₂Poly zPoly).eval ζ =
