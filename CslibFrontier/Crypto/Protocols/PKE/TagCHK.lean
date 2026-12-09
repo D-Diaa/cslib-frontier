@@ -9,10 +9,14 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.Signature.Scheme
-import CslibFrontier.Crypto.Game.UntilBad
+import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
+import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.BindCompare
+import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -21,24 +25,26 @@ import CslibFrontier.Tactic.SuppCases
 This module formalizes tag-based public-key bit encryption (`TagPKE`), full two-phase adaptive
 chosen-ciphertext security for bit encryption (`BitCCA2Adversary`), and the Canetti–Halevi–Katz /
 Kiltz transform from selective-tag chosen-ciphertext security plus a strong one-time signature
-scheme (`Cslib.Crypto.Signature.Scheme`) to IND-CCA2 security ([CanettiHaleviKatz2004], Section
-3.1, Theorem 1; [Kiltz2006], Section 3, Theorem 1; used for lattice trapdoor encryption in
-[MicciancioPeikert2012], Section 6.3, Theorem 6.3, numbering following IACR ePrint 2011/501),
-tracked as the IND-CCA2 layer for Micciancio–Peikert encryption in #13172.
+scheme (`Cslib.Crypto.Signature.Scheme`) to IND-CCA2 security ([CanettiHaleviKatz2004], Section 3,
+Theorem 1, pp. 7–8 in IACR ePrint 2003/182; [Kiltz2006], Section 3.2 and Section 4.1, Theorem 4.1,
+p. 8 in the TCC 2006 full version; noted for lattice trapdoor encryption in
+[MicciancioPeikert2012], Section 6.3, p. 34, numbering following IACR ePrint 2011/501), tracked as
+the IND-CCA2 layer for Micciancio–Peikert encryption in #13172.
 
-Canetti, Halevi, and Katz ([CanettiHaleviKatz2004], Section 3.1, Theorem 1) formulated this
-transform from selective-ID identity-based encryption; Kiltz ([Kiltz2006], Section 3, Theorem 1)
-abstracted it to tag-based encryption (`TagPKE`), which is the interface formalized here.
+Canetti, Halevi, and Katz ([CanettiHaleviKatz2004], Section 3, Theorem 1, ePrint 2003/182)
+formulated this transform from selective-ID identity-based encryption; Kiltz ([Kiltz2006], Section
+3.2 and Section 4.1, Theorem 4.1, TCC 2006 full version) abstracted it to tag-based encryption
+(`TagPKE`), which is the interface formalized here.
 
 Given a tag-based scheme `S : TagPKE PK SK Tag Ct`, a signature scheme
 `OTS : Signature.Scheme VK OTSK Ct Sig`, and an injective tag encoding `encodeVK : VK → Tag`,
 `TagPKE.cca2Encrypt` samples a fresh one-time key pair `(vk, sk_ots)`, encrypts `μ` under tag
 `encodeVK vk`, and signs the ciphertext body to produce a `CHKCiphertext`; `TagPKE.cca2Decrypt`
 checks the signature before decrypting (`TagPKE.cca2_correct`). The main theorem
-`TagPKE.cca2_of_selTag_and_strongOTS` is a concrete intermediate step toward the cited theorem
-(#5293, #13172): it bounds the full two-phase IND-CCA2 advantage of any `BitCCA2Adversary` by the
-selective-tag CCA advantage of `TagPKE.cca2ToSelTag` plus the one-time strong forging probability
-of `TagPKE.cca2ToForger` in `Signature.Scheme.oneTimeSufCmaExperiment`.
+`TagPKE.cca2Advantage_le` is a concrete intermediate step toward the cited theorem (#5293, #13172):
+it bounds the full two-phase IND-CCA2 advantage of any `BitCCA2Adversary` by the selective-tag CCA
+advantage of `TagPKE.cca2ToSelTag` plus the one-time strong forging probability of
+`TagPKE.cca2ToForger` in `Signature.Scheme.oneTimeSufCmaExperiment`.
 
 ## Main definitions
 
@@ -64,9 +70,10 @@ of `TagPKE.cca2ToForger` in `Signature.Scheme.oneTimeSufCmaExperiment`.
 
 * `Cslib.Crypto.Protocols.TagPKE.cca2_correct`: decryption correctness of the CHK transform from
   `TagPKE.Correct` and `Signature.Scheme.Correct`.
-* `Cslib.Crypto.Protocols.TagPKE.cca2_of_selTag_and_strongOTS`: concrete intermediate step toward
-  the CHK / Kiltz IND-CCA2 theorem ([CanettiHaleviKatz2004], Section 3.1, Theorem 1; [Kiltz2006],
-  Section 3, Theorem 1; [MicciancioPeikert2012], Section 6.3, Theorem 6.3), bounding
+* `Cslib.Crypto.Protocols.TagPKE.cca2Advantage_le`: concrete intermediate step toward the CHK /
+  Kiltz IND-CCA2 theorem ([CanettiHaleviKatz2004], Section 3, Theorem 1, ePrint 2003/182;
+  [Kiltz2006], Section 4.1, Theorem 4.1, TCC 2006 full version; noted for lattice trapdoor
+  encryption in [MicciancioPeikert2012], Section 6.3, p. 34, ePrint 2011/501), bounding
   `cca2Advantage` by `selTagAdvantage (cca2ToSelTag ...) + (OTS.oneTimeSufCmaExperiment
   (cca2ToForger ...)).succProbability`.
 
@@ -82,13 +89,14 @@ of `TagPKE.cca2ToForger` in `Signature.Scheme.oneTimeSufCmaExperiment`.
 ## References
 
 * [R. Canetti, S. Halevi, J. Katz, *Chosen-Ciphertext Security from Identity-Based
-  Encryption*][CanettiHaleviKatz2004], EUROCRYPT 2004, LNCS 3027, pp. 207–222, Section 3.1,
-  Theorem 1.
+  Encryption*][CanettiHaleviKatz2004], EUROCRYPT 2004, LNCS 3027, pp. 207–222; Section 3,
+  Theorem 1 (pp. 7–8 in IACR ePrint 2003/182).
 * [E. Kiltz, *Chosen-Ciphertext Security from Tag-Based Encryption*][Kiltz2006], TCC 2006, LNCS
-  3876, pp. 581–600, Section 3, Theorem 1.
+  3876, pp. 581–600; Section 3.2 and Section 4.1, Theorem 4.1 (p. 8 in the TCC 2006 full version).
 * [D. Micciancio, C. Peikert, *Trapdoors for Lattices: Simpler, Tighter, Faster,
-  Smaller*][MicciancioPeikert2012], Section 6.3, Theorem 6.3 (numbering following IACR ePrint
-  2011/501).
+  Smaller*][MicciancioPeikert2012], Section 6.3, p. 34 Construction remark on full CCA2 via
+  strongly unforgeable one-time signatures (numbering following IACR ePrint 2011/501; Theorem 6.3
+  on p. 35 proves CCA1 security of the underlying tag-based scheme).
 -/
 
 public section
@@ -100,8 +108,9 @@ open scoped NNReal ENNReal
 
 /-! ### Tag-based public-key encryption and selective-tag CCA -/
 
-/-- A tag-based public-key encryption scheme for one-bit messages ([Kiltz2006], Section 3) with
-public keys `PK`, secret keys `SK`, tags `Tag`, and ciphertext bodies `Ct`. -/
+/-- A tag-based public-key encryption scheme for one-bit messages ([Kiltz2006], Section 3.2,
+TCC 2006 full version) with public keys `PK`, secret keys `SK`, tags `Tag`, and ciphertext bodies
+`Ct`. -/
 structure TagPKE (PK SK Tag Ct : Type) where
   /-- Key generation. -/
   keyGen : ProbComp (PK × SK)
@@ -126,9 +135,9 @@ every tag, mirroring `Cslib.Crypto.PKE.Correct`. -/
     (tag : Tag) (q : Tag × Ct) : Option Bool :=
   if q.1 = tag then none else S.decrypt sk pk q.1 q.2
 
-/-- A two-phase selective-tag (weak) chosen-ciphertext adversary ([Kiltz2006], Section 3): it
-commits to the challenge tag before seeing the public key, and accesses the tag-restricted
-decryption oracle via `ProbOracleComp` in both phases. -/
+/-- A two-phase selective-tag (weak) chosen-ciphertext adversary ([Kiltz2006], Section 3.2,
+TCC 2006 full version): it commits to the challenge tag before seeing the public key, and accesses
+the tag-restricted decryption oracle via `ProbOracleComp` in both phases. -/
 structure SelTagAdversary (PK Tag Ct : Type) where
   /-- Adversary state carried across phases. -/
   St : Type
@@ -160,9 +169,9 @@ end TagPKE
 
 /-! ### CHK ciphertexts and two-phase bit IND-CCA2 adversaries -/
 
-/-- A Canetti–Halevi–Katz ciphertext ([CanettiHaleviKatz2004], Section 3.1; [Kiltz2006], Section 3)
-consisting of a fresh one-time verification key, the underlying tag-based ciphertext body, and a
-one-time signature on that body. -/
+/-- A Canetti–Halevi–Katz ciphertext ([CanettiHaleviKatz2004], Section 3, ePrint 2003/182;
+[Kiltz2006], Section 4.1, TCC 2006 full version) consisting of a fresh one-time verification key,
+the underlying tag-based ciphertext body, and a one-time signature on that body. -/
 structure CHKCiphertext (VK Ct Sig : Type) where
   /-- Fresh one-time verification key. -/
   vk : VK
@@ -306,7 +315,7 @@ forgery immediately with zero signing queries; otherwise it encrypts a uniform b
     | some pair => return pair
     | none => return (ct, σ)
 
-/-! ### Proof of `cca2_of_selTag_and_strongOTS` -/
+/-! ### Proof of `cca2Advantage_le` -/
 
 private def simOracle [DecidableEq VK] (S : TagPKE PK SK Tag Ct)
     (OTS : Signature.Scheme VK OTSK Ct Sig) (encodeVK : VK → Tag) (vk : VK) (sk : SK) (pk : PK)
@@ -332,39 +341,58 @@ private def latchOracle (O : CHKCiphertext VK Ct Sig → Option Bool)
 
 private noncomputable def flaggedHandler (O : CHKCiphertext VK Ct Sig → Option Bool)
     (bad : CHKCiphertext VK Ct Sig → Bool) :
-    CHKCiphertext VK Ct Sig → StateT (Unit × Bool) PMF (Option Bool) :=
-  OracleComp.withBadFlag fun c () => PMF.pure (O c, ((), bad c))
+    CHKCiphertext VK Ct Sig → StateT Bool PMF (Option Bool) := fun c b =>
+  PMF.pure (O c, b || bad c)
 
 private theorem flaggedHandler_identicalUntilBad
     (O₁ O₂ : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
     (hagree : ∀ c, bad c = false → O₁ c = O₂ c) :
     ProbOracleComp.IdenticalUntilBad (flaggedHandler O₁ bad) (flaggedHandler O₂ bad)
-      OracleComp.FlagBad :=
-  ProbOracleComp.identicalUntilBad_withBadFlag _ _ fun c () a () => by
-    cases hb : bad c
-    · simp [hagree c hb]
-    · simp
+      (· = true) := by
+  refine ProbOracleComp.identicalUntilBad_iff.mpr ⟨?_, ?_, ?_⟩
+  · intro c b hb a b' hb'
+    have hbf : b = false := Bool.eq_false_iff.mpr hb
+    have hbf' : b' = false := Bool.eq_false_iff.mpr hb'
+    subst hbf hbf'
+    cases hbad : bad c
+    · simp [flaggedHandler, hbad, hagree c hbad]
+    · simp [flaggedHandler, hbad]
+  · intro c b hb x hx
+    simp only [flaggedHandler, PMF.mem_support_pure_iff] at hx
+    subst hx
+    simp [hb]
+  · intro c b hb x hx
+    simp only [flaggedHandler, PMF.mem_support_pure_iff] at hx
+    subst hx
+    simp [hb]
+
+private theorem runWith_flaggedHandler_true {α : Type}
+    (O : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
+    (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α)
+    {x : α × Bool} (hx : x ∈ (ProbOracleComp.runWith (flaggedHandler O bad) prog true).support) :
+    x.2 = true :=
+  ProbOracleComp.runWith_invariant (flaggedHandler O bad) (· = true)
+    (fun c b hb _ b' hmem => by
+      simp only [flaggedHandler, PMF.mem_support_pure_iff, Prod.mk.injEq] at hmem
+      rw [hmem.2, hb, Bool.true_or])
+    prog true rfl x.1 x.2 hx
 
 private theorem runWith_flaggedHandler_map_fst {α : Type}
     (O : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
-    (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α) :
-    (ProbOracleComp.runWith (flaggedHandler O bad) prog ((), false)).map Prod.fst =
+    (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α) (b : Bool) :
+    (ProbOracleComp.runWith (flaggedHandler O bad) prog b).map Prod.fst =
       ProbComp.eval (prog.run fun c => pure (O c)) := by
-  have hdrop := ProbOracleComp.runWith_withBadFlag_map_fst
-    (fun c () => PMF.pure (O c, ((), bad c))) (fun c () => PMF.pure (O c, ()))
-    (fun _ () => by simp [PMF.map]) prog () false
+  have hmap := ProbOracleComp.runWith_map_state (flaggedHandler O bad)
+    (fun c (_ : Unit) => (PMF.pure (O c)).map (·, ())) (fun _ => ())
+    (fun c b => by simp [flaggedHandler, PMF.map]) prog b
   have hro := ProbOracleComp.runWith_readOnly (fun c (_ : Unit) => PMF.pure (O c)) prog ()
-  have hpure : (fun c (s : Unit) => (PMF.pure (O c)).map (·, s)) =
-      fun c (_ : Unit) => PMF.pure (O c, ()) := by
-    funext c s
-    simp [PMF.map]
-  calc (ProbOracleComp.runWith (flaggedHandler O bad) prog ((), false)).map Prod.fst
-      = ((ProbOracleComp.runWith (flaggedHandler O bad) prog ((), false)).map
-          (Prod.map id Prod.fst)).map Prod.fst := by rw [PMF.map_comp]; rfl
-    _ = (ProbOracleComp.runWith (fun c () => PMF.pure (O c, ())) prog ()).map Prod.fst := by
-          unfold flaggedHandler; rw [hdrop]
-    _ = (ProbOracleComp.runWith (fun c s => (PMF.pure (O c)).map (·, s)) prog ()).map Prod.fst := by
-          rw [hpure]
+  calc (ProbOracleComp.runWith (flaggedHandler O bad) prog b).map Prod.fst
+      = ((ProbOracleComp.runWith (flaggedHandler O bad) prog b).map
+          fun (a, _) => (a, ())).map Prod.fst := by
+          rw [PMF.map_comp]
+          rfl
+    _ = (ProbOracleComp.runWith (fun c (_ : Unit) => (PMF.pure (O c)).map (·, ())) prog ()).map
+          Prod.fst := by rw [hmap]
     _ = ProbComp.eval (prog.run fun c => pure (O c)) := by
           have hfst : Prod.fst ∘ (fun x : α => (x, ())) = id := rfl
           rw [hro, PMF.map_comp, hfst, PMF.map_id, OracleComp.evalWith_eq_interpret]
@@ -374,17 +402,15 @@ private theorem eval_runState_latchOracle_map {α : Type}
     (O : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
     (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α) :
     (ProbComp.eval ((prog.runState (latchOracle O bad)).run none)).map
-        (fun x => (x.1, ((), x.2.isSome))) =
-      ProbOracleComp.runWith (flaggedHandler O bad) prog ((), false) := by
+        (fun x => (x.1, x.2.isSome)) =
+      ProbOracleComp.runWith (flaggedHandler O bad) prog false := by
   rw [ProbOracleComp.eval_runState]
-  refine ProbOracleComp.runWith_map_state _ _ (fun opt => ((), opt.isSome)) (fun c opt => ?_)
-    prog none
+  refine ProbOracleComp.runWith_map_state _ _ Option.isSome (fun c opt => ?_) prog none
   cases opt with
   | none =>
-    cases hb : bad c <;>
-      simp [latchOracle, flaggedHandler, OracleComp.withBadFlag, hb, ProbComp.eval_pure, PMF.map]
+    cases hb : bad c <;> simp [latchOracle, flaggedHandler, hb, ProbComp.eval_pure, PMF.map]
   | some pair =>
-    simp [latchOracle, flaggedHandler, OracleComp.withBadFlag, ProbComp.eval_pure, PMF.map]
+    simp [latchOracle, flaggedHandler, ProbComp.eval_pure, PMF.map]
 
 private theorem latchOracle_invariant {α : Type}
     (O : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
@@ -408,87 +434,6 @@ private theorem latchOracle_invariant {α : Type}
           exact ⟨c, (congrArg Prod.fst hr.2).symm, (congrArg Prod.snd hr.2).symm, hb⟩)
     prog none (fun _ h => nomatch h) a (some pair) hmem
   exact hinv pair rfl
-
-private theorem twoPhase_untilBad_le {α : Type}
-    (p₁ p₂ : PMF (α × (Unit × Bool)))
-    (hgood : ∀ a, p₁ (a, ((), false)) = p₂ (a, ((), false)))
-    (hbad : p₁.toOuterMeasure {x | x.2.2 = true} = p₂.toOuterMeasure {x | x.2.2 = true})
-    (cont₁ cont₂ err₂ : α → Game)
-    (hcont : ∀ a, cont₁ a true ≤ cont₂ a true + err₂ a true) :
-    (p₁.bind fun x => cont₁ x.1) true ≤
-      (p₂.bind fun x => cont₂ x.1) true +
-        (p₂.bind fun x => if x.2.2 then PMF.pure true else err₂ x.1) true := by
-  have hbad_sum : (∑' x : α × (Unit × Bool), if x.2.2 = true then p₁ x else 0) =
-      ∑' x : α × (Unit × Bool), if x.2.2 = true then p₂ x else 0 := by
-    have hto (p : PMF (α × (Unit × Bool))) :
-        (∑' x : α × (Unit × Bool), if x.2.2 = true then p x else 0) =
-          p.toOuterMeasure {x | x.2.2 = true} := by
-      rw [PMF.toOuterMeasure_apply]
-      exact tsum_congr fun ⟨a, (), b⟩ => by cases b <;> simp
-    rw [hto p₁, hto p₂, hbad]
-  have hsplit : ∀ (f : α × (Unit × Bool) → ℝ≥0∞),
-      (∑' x, f x) = (∑' x, if x.2.2 = true then f x else 0) +
-        ∑' x, if x.2.2 = false then f x else 0 := fun f => by
-    rw [← tsum_add]
-    exact tsum_congr fun ⟨a, (), b⟩ => by cases b <;> simp
-  simp only [PMF.bind_apply]
-  rw [hsplit (fun x => p₁ x * cont₁ x.1 true)]
-  have hT : (∑' x : α × (Unit × Bool), if x.2.2 = true then p₁ x * cont₁ x.1 true else 0) ≤
-      ∑' x : α × (Unit × Bool), if x.2.2 = true then p₂ x else 0 := by
-    rw [← hbad_sum]
-    refine tsum_le_tsum fun x => ?_
-    split_ifs
-    · exact mul_le_of_le_one_right zero_le (PMF.coe_le_one _ _)
-    · exact le_rfl
-  have hF : (∑' x : α × (Unit × Bool), if x.2.2 = false then p₁ x * cont₁ x.1 true else 0) ≤
-      (∑' x : α × (Unit × Bool), p₂ x * cont₂ x.1 true) +
-        ∑' x : α × (Unit × Bool), if x.2.2 = false then p₂ x * err₂ x.1 true else 0 := by
-    rw [← tsum_add]
-    refine tsum_le_tsum fun ⟨a, (), b⟩ => ?_
-    cases b with
-    | true => simp
-    | false =>
-      simp only [↓reduceIte, hgood a, ← mul_add]
-      exact mul_le_mul_of_nonneg_left (hcont a) zero_le
-  have hErr : (∑' x : α × (Unit × Bool), if x.2.2 = true then p₂ x else 0) +
-        (∑' x : α × (Unit × Bool), if x.2.2 = false then p₂ x * err₂ x.1 true else 0) =
-      ∑' x : α × (Unit × Bool), p₂ x * (if x.2.2 = true then PMF.pure true else err₂ x.1) true := by
-    rw [← tsum_add]
-    exact tsum_congr fun ⟨a, (), b⟩ => by cases b <;> simp
-  calc _ ≤ (∑' x, if x.2.2 = true then p₂ x else 0) +
-          ((∑' x, p₂ x * cont₂ x.1 true) +
-            ∑' x, if x.2.2 = false then p₂ x * err₂ x.1 true else 0) := add_le_add hT hF
-    _ = (∑' x, p₂ x * cont₂ x.1 true) +
-          ((∑' x, if x.2.2 = true then p₂ x else 0) +
-            ∑' x, if x.2.2 = false then p₂ x * err₂ x.1 true else 0) := by ac_rfl
-    _ = _ := by rw [hErr]
-
-private theorem twoPhase_untilBad {α : Type}
-    (p₁ p₂ : PMF (α × (Unit × Bool)))
-    (hgood : ∀ a, p₁ (a, ((), false)) = p₂ (a, ((), false)))
-    (hbad : p₁.toOuterMeasure {x | x.2.2 = true} = p₂.toOuterMeasure {x | x.2.2 = true})
-    (cont₁ cont₂ err₂ : α → Game)
-    (hcont : ∀ a, cont₁ a true ≤ cont₂ a true + err₂ a true ∧
-      cont₂ a true ≤ cont₁ a true + err₂ a true) :
-    (p₁.bind fun x => cont₁ x.1) true ≤
-      (p₂.bind fun x => cont₂ x.1) true +
-        (p₂.bind fun x => if x.2.2 then PMF.pure true else err₂ x.1) true ∧
-    (p₂.bind fun x => cont₂ x.1) true ≤
-      (p₁.bind fun x => cont₁ x.1) true +
-        (p₂.bind fun x => if x.2.2 then PMF.pure true else err₂ x.1) true := by
-  have herr_eq : (p₁.bind fun x => if x.2.2 then PMF.pure true else err₂ x.1) true =
-      (p₂.bind fun x => if x.2.2 then PMF.pure true else err₂ x.1) true := by
-    have hsplit (p : PMF (α × (Unit × Bool))) :
-        (p.bind fun x => if x.2.2 then PMF.pure true else err₂ x.1) true =
-        p.toOuterMeasure {x | x.2.2 = true} +
-          ∑' x : α × (Unit × Bool), if x.2.2 = false then p x * err₂ x.1 true else 0 := by
-      rw [PMF.bind_apply, PMF.toOuterMeasure_apply, ← tsum_add]
-      exact tsum_congr fun ⟨a, (), b⟩ => by cases b <;> simp
-    rw [hsplit, hsplit, hbad]
-    exact congrArg (_ + ·) (tsum_congr fun ⟨a, (), b⟩ => by cases b <;> simp [hgood a])
-  exact ⟨twoPhase_untilBad_le p₁ p₂ hgood hbad cont₁ cont₂ err₂ fun a => (hcont a).1,
-    (twoPhase_untilBad_le p₂ p₁ (fun a => (hgood a).symm) hbad.symm cont₂ cont₁ err₂
-      fun a => (hcont a).2).trans_eq (congrArg (_ + ·) herr_eq)⟩
 
 private theorem phase1_agree_of_not_bad [DecidableEq VK] (S : TagPKE PK SK Tag Ct)
     {OTS : Signature.Scheme VK OTSK Ct Sig} (encodeVK : VK → Tag)
@@ -542,15 +487,139 @@ private noncomputable def cca2BadGame [DecidableEq VK] [DecidableEq Ct] [Decidab
   (ProbComp.eval OTS.keyGen).bind fun ⟨vk, skOts⟩ =>
   (ProbComp.eval S.keyGen).bind fun ⟨pk, sk⟩ =>
   let simO := simOracle S OTS encodeVK vk sk pk
-  (ProbOracleComp.runWith (flaggedHandler simO (isBadPhase1 OTS vk)) (A.phase1 pk) ((), false)).bind
-    fun ⟨st1, ⟨(), b1⟩⟩ =>
+  (ProbOracleComp.runWith (flaggedHandler simO (isBadPhase1 OTS vk)) (A.phase1 pk) false).bind
+    fun ⟨st1, b1⟩ =>
       if b1 then PMF.pure true
       else
         (ProbComp.eval (ProbComp.uniform Bool)).bind fun μ =>
         (ProbComp.eval (S.encrypt pk (encodeVK vk) μ)).bind fun ct =>
         (ProbComp.eval (OTS.sign skOts ct)).bind fun σ =>
           (ProbOracleComp.runWith (flaggedHandler simO (isBadPhase2 OTS ⟨vk, ct, σ⟩))
-            (A.phase2 st1 ⟨vk, ct, σ⟩) ((), false)).map fun x => x.2.2
+            (A.phase2 st1 ⟨vk, ct, σ⟩) false).map Prod.snd
+
+private noncomputable def jointPhase2 [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
+    (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
+    (encodeVK : VK → Tag) (A : BitCCA2Adversary PK (CHKCiphertext VK Ct Sig))
+    (vk : VK) (skOts : OTSK) (pk : PK)
+    (O₂ : CHKCiphertext VK Ct Sig → CHKCiphertext VK Ct Sig → Option Bool)
+    (x : A.St × Bool) : PMF (Bool × Bool) :=
+  (ProbComp.eval (ProbComp.uniform Bool)).bind fun μ =>
+  (ProbComp.eval (S.encrypt pk (encodeVK vk) μ)).bind fun ct =>
+  (ProbComp.eval (OTS.sign skOts ct)).bind fun σ =>
+  (ProbOracleComp.runWith (flaggedHandler (O₂ ⟨vk, ct, σ⟩) (isBadPhase2 OTS ⟨vk, ct, σ⟩))
+    (A.phase2 x.1 ⟨vk, ct, σ⟩) x.2).map fun y => (y.1 == μ, y.2)
+
+private theorem jointPhase2_absorb [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
+    (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
+    (encodeVK : VK → Tag) (A : BitCCA2Adversary PK (CHKCiphertext VK Ct Sig))
+    (vk : VK) (skOts : OTSK) (pk : PK)
+    (O₂ : CHKCiphertext VK Ct Sig → CHKCiphertext VK Ct Sig → Option Bool)
+    {x : A.St × Bool} (hx : x.2 = true) {y : Bool × Bool}
+    (hy : y ∈ (S.jointPhase2 (OTS := OTS) encodeVK A vk skOts pk O₂ x).support) :
+    y.2 = true := by
+  unfold jointPhase2 at hy
+  rw [hx] at hy
+  supp_cases hy
+  rename_i μ _ ct _ σ _ z hz
+  exact runWith_flaggedHandler_true (O₂ ⟨vk, ct, σ⟩) (isBadPhase2 OTS ⟨vk, ct, σ⟩)
+    (A.phase2 x.1 ⟨vk, ct, σ⟩) (x := z) hz
+
+private theorem jointPhase2_map_fst [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
+    (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
+    (encodeVK : VK → Tag) (A : BitCCA2Adversary PK (CHKCiphertext VK Ct Sig))
+    (vk : VK) (skOts : OTSK) (pk : PK)
+    (O₂ : CHKCiphertext VK Ct Sig → CHKCiphertext VK Ct Sig → Option Bool)
+    (x : A.St × Bool) :
+    (S.jointPhase2 (OTS := OTS) encodeVK A vk skOts pk O₂ x).map Prod.fst =
+      (ProbComp.eval (ProbComp.uniform Bool)).bind fun μ =>
+      (ProbComp.eval (S.encrypt pk (encodeVK vk) μ)).bind fun ct =>
+      (ProbComp.eval (OTS.sign skOts ct)).bind fun σ =>
+      (ProbComp.eval ((A.phase2 x.1 ⟨vk, ct, σ⟩).run fun c' =>
+        pure (O₂ ⟨vk, ct, σ⟩ c'))).bind fun μ' => PMF.pure (μ' == μ) := by
+  simp only [jointPhase2, PMF.map_bind, PMF.map_comp]
+  refine PMF.bind_congr_on_support _ _ _ fun μ _ =>
+    PMF.bind_congr_on_support _ _ _ fun ct _ =>
+    PMF.bind_congr_on_support _ _ _ fun σ _ => ?_
+  have hcomp : Prod.fst ∘ (fun y : Bool × Bool => (y.1 == μ, y.2)) =
+      (fun μ' => μ' == μ) ∘ Prod.fst := rfl
+  rw [hcomp, ← PMF.map_comp, runWith_flaggedHandler_map_fst]
+  rfl
+
+private theorem jointPhase2_map_snd [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
+    (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
+    (encodeVK : VK → Tag) (A : BitCCA2Adversary PK (CHKCiphertext VK Ct Sig))
+    (vk : VK) (skOts : OTSK) (pk : PK)
+    (O₂ : CHKCiphertext VK Ct Sig → CHKCiphertext VK Ct Sig → Option Bool)
+    (st1 : A.St) (b1 : Bool) :
+    (S.jointPhase2 (OTS := OTS) encodeVK A vk skOts pk O₂ (st1, b1)).map Prod.snd =
+      if b1 then PMF.pure true
+      else
+        (ProbComp.eval (ProbComp.uniform Bool)).bind fun μ =>
+        (ProbComp.eval (S.encrypt pk (encodeVK vk) μ)).bind fun ct =>
+        (ProbComp.eval (OTS.sign skOts ct)).bind fun σ =>
+        (ProbOracleComp.runWith (flaggedHandler (O₂ ⟨vk, ct, σ⟩) (isBadPhase2 OTS ⟨vk, ct, σ⟩))
+          (A.phase2 st1 ⟨vk, ct, σ⟩) false).map Prod.snd := by
+  cases b1 with
+  | false =>
+    simp only [jointPhase2, Bool.false_eq_true, ↓reduceIte, PMF.map_bind, PMF.map_comp]
+    rfl
+  | true =>
+    simp only [↓reduceIte]
+    exact Cslib.Probability.PMF.map_eq_pure_iff.mpr fun _ hy =>
+      S.jointPhase2_absorb encodeVK A vk skOts pk O₂ rfl hy
+
+private theorem jointPhase2_apply_eq_of_good [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
+    (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
+    (encodeVK : VK → Tag) (A : BitCCA2Adversary PK (CHKCiphertext VK Ct Sig))
+    (vk : VK) (skOts : OTSK) (pk : PK) (sk : SK)
+    {x : A.St × Bool} (hx : x.2 ≠ true) {y : Bool × Bool} (hy : y.2 ≠ true) :
+    S.jointPhase2 (OTS := OTS) encodeVK A vk skOts pk
+        (fun c => simOracle S OTS encodeVK c.vk sk pk) x y =
+      S.jointPhase2 (OTS := OTS) encodeVK A vk skOts pk
+        (fun c c' => if c' = c then none else S.cca2Decrypt (OTS := OTS) encodeVK sk pk c')
+        x y := by
+  have hxf : x.2 = false := Bool.eq_false_iff.mpr hx
+  simp only [jointPhase2, hxf, PMF.bind_apply, PMF.map_apply]
+  refine tsum_congr fun μ => congrArg _ (tsum_congr fun ct => congrArg _
+    (tsum_congr fun σ => congrArg _ (tsum_congr fun z => ?_)))
+  split_ifs with heq
+  · rw [heq] at hy
+    exact (flaggedHandler_identicalUntilBad _ _ _
+      (S.phase2_agree_of_not_bad encodeVK sk pk ⟨vk, ct, σ⟩)).symm.run_apply
+      (A.phase2 x.1 ⟨vk, ct, σ⟩) false z.1 z.2 hy
+  · rfl
+
+private noncomputable def jointGame [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
+    (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
+    (encodeVK : VK → Tag) (A : BitCCA2Adversary PK (CHKCiphertext VK Ct Sig))
+    (O₁ : VK → SK → PK → CHKCiphertext VK Ct Sig → Option Bool)
+    (O₂ : SK → PK → CHKCiphertext VK Ct Sig → CHKCiphertext VK Ct Sig → Option Bool) :
+    PMF (Bool × Bool) :=
+  (ProbComp.eval OTS.keyGen).bind fun ⟨vk, skOts⟩ =>
+  (ProbComp.eval S.keyGen).bind fun ⟨pk, sk⟩ =>
+  (ProbOracleComp.runWith (flaggedHandler (O₁ vk sk pk) (isBadPhase1 OTS vk))
+    (A.phase1 pk) false).bind
+    (S.jointPhase2 (OTS := OTS) encodeVK A vk skOts pk (O₂ sk pk))
+
+private theorem jointGame_map_fst [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
+    (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
+    (encodeVK : VK → Tag) (A : BitCCA2Adversary PK (CHKCiphertext VK Ct Sig))
+    (O₁ : VK → SK → PK → CHKCiphertext VK Ct Sig → Option Bool)
+    (O₂ : SK → PK → CHKCiphertext VK Ct Sig → CHKCiphertext VK Ct Sig → Option Bool) :
+    (S.jointGame (OTS := OTS) encodeVK A O₁ O₂).map Prod.fst =
+      (ProbComp.eval OTS.keyGen).bind fun ⟨vk, skOts⟩ =>
+      (ProbComp.eval S.keyGen).bind fun ⟨pk, sk⟩ =>
+      (ProbComp.eval ((A.phase1 pk).run fun c' => pure (O₁ vk sk pk c'))).bind fun st1 =>
+      (ProbComp.eval (ProbComp.uniform Bool)).bind fun μ =>
+      (ProbComp.eval (S.encrypt pk (encodeVK vk) μ)).bind fun ct =>
+      (ProbComp.eval (OTS.sign skOts ct)).bind fun σ =>
+      (ProbComp.eval ((A.phase2 st1 ⟨vk, ct, σ⟩).run fun c' =>
+        pure (O₂ sk pk ⟨vk, ct, σ⟩ c'))).bind fun μ' => PMF.pure (μ' == μ) := by
+  simp only [jointGame, PMF.map_bind, jointPhase2_map_fst]
+  refine PMF.bind_congr_on_support _ _ _ fun ⟨vk, skOts⟩ _ =>
+    PMF.bind_congr_on_support _ _ _ fun ⟨pk, sk⟩ _ => ?_
+  rw [← runWith_flaggedHandler_map_fst _ (isBadPhase1 OTS vk) _ false, PMF.bind_map]
+  rfl
 
 private theorem eval_cca2Game_comm [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
     (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
@@ -567,65 +636,8 @@ private theorem eval_cca2Game_comm [DecidableEq VK] [DecidableEq Ct] [DecidableE
         pure (if c' = ⟨vk, ct, σ⟩ then none
           else S.cca2Decrypt (OTS := OTS) encodeVK sk pk c'))).bind fun μ' =>
       PMF.pure (μ' == μ) := by
-  simp only [cca2Game, cca2Encrypt, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind,
-    PMF.pure_bind]
-  conv_lhs =>
-    arg 2; ext k
-    arg 2; ext st1
-    rw [PMF.bind_comm (ProbComp.eval (ProbComp.uniform Bool)) (ProbComp.eval OTS.keyGen)]
-  conv_lhs =>
-    arg 2; ext k
-    rw [PMF.bind_comm _ (ProbComp.eval OTS.keyGen)]
-  rw [PMF.bind_comm (ProbComp.eval S.keyGen) (ProbComp.eval OTS.keyGen)]
-
-private theorem phase2_untilBad [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
-    (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
-    (encodeVK : VK → Tag) (A : BitCCA2Adversary PK (CHKCiphertext VK Ct Sig))
-    (vk : VK) (skOts : OTSK) (pk : PK) (sk : SK) (st1 : A.St) :
-    let simO := simOracle S OTS encodeVK vk sk pk
-    let realP2 : Game :=
-      (ProbComp.eval (ProbComp.uniform Bool)).bind fun μ =>
-      (ProbComp.eval (S.encrypt pk (encodeVK vk) μ)).bind fun ct =>
-      (ProbComp.eval (OTS.sign skOts ct)).bind fun σ =>
-      (ProbComp.eval ((A.phase2 st1 ⟨vk, ct, σ⟩).run fun c' =>
-        pure (if c' = ⟨vk, ct, σ⟩ then none
-          else S.cca2Decrypt (OTS := OTS) encodeVK sk pk c'))).bind fun μ' => PMF.pure (μ' == μ)
-    let simP2 : Game :=
-      (ProbComp.eval (ProbComp.uniform Bool)).bind fun μ =>
-      (ProbComp.eval (S.encrypt pk (encodeVK vk) μ)).bind fun ct =>
-      (ProbComp.eval (OTS.sign skOts ct)).bind fun σ =>
-      (ProbComp.eval ((A.phase2 st1 ⟨vk, ct, σ⟩).run fun c' => pure (simO c'))).bind fun μ' =>
-        PMF.pure (μ' == μ)
-    let errP2 : Game :=
-      (ProbComp.eval (ProbComp.uniform Bool)).bind fun μ =>
-      (ProbComp.eval (S.encrypt pk (encodeVK vk) μ)).bind fun ct =>
-      (ProbComp.eval (OTS.sign skOts ct)).bind fun σ =>
-      (ProbOracleComp.runWith (flaggedHandler simO (isBadPhase2 OTS ⟨vk, ct, σ⟩))
-        (A.phase2 st1 ⟨vk, ct, σ⟩) ((), false)).map fun x => x.2.2
-    realP2 true ≤ simP2 true + errP2 true ∧ simP2 true ≤ realP2 true + errP2 true := by
-  refine Game.bind_apply_le_add_bind_apply _ _ _ _ _ fun μ =>
-    Game.bind_apply_le_add_bind_apply _ _ _ _ _ fun ct =>
-    Game.bind_apply_le_add_bind_apply _ _ _ _ _ fun σ => ?_
-  let c : CHKCiphertext VK Ct Sig := ⟨vk, ct, σ⟩
-  let realO := fun c' => if c' = c then none else S.cca2Decrypt (OTS := OTS) encodeVK sk pk c'
-  let simO := simOracle S OTS encodeVK vk sk pk
-  have h2 := flaggedHandler_identicalUntilBad realO simO (isBadPhase2 OTS c)
-    (S.phase2_agree_of_not_bad encodeVK sk pk c)
-  have hrun (O : CHKCiphertext VK Ct Sig → Option Bool) :
-      (ProbComp.eval ((A.phase2 st1 c).run fun c' => pure (O c'))).bind
-        (fun μ' => PMF.pure (μ' == μ)) =
-      (ProbOracleComp.runWith (flaggedHandler O (isBadPhase2 OTS c)) (A.phase2 st1 c)
-        ((), false)).bind fun x => PMF.pure (x.1 == μ) := by
-    rw [← runWith_flaggedHandler_map_fst O (isBadPhase2 OTS c), PMF.bind_map]; rfl
-  have hm : ((ProbOracleComp.runWith (flaggedHandler simO (isBadPhase2 OTS c)) (A.phase2 st1 c)
-      ((), false)).map fun x => x.2.2) true =
-      (ProbOracleComp.runWith (flaggedHandler simO (isBadPhase2 OTS c)) (A.phase2 st1 c)
-        ((), false)).toOuterMeasure {x | OracleComp.FlagBad x.2} := by
-    rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
-    rfl
-  rw [hrun realO, hrun simO, hm]
-  exact ⟨h2.bad_eq (A.phase2 st1 c) ((), false) ▸ h2.bind_apply_le _ _ _ true,
-    h2.symm.bind_apply_le _ _ _ true⟩
+  simp only [cca2Game, cca2Encrypt, ProbComp.eval_bind, ProbComp.eval_pure]
+  pmf_swap
 
 private theorem advantage_game_game1_le [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
     (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
@@ -633,21 +645,43 @@ private theorem advantage_game_game1_le [DecidableEq VK] [DecidableEq Ct] [Decid
     Game.advantage (ProbComp.eval (S.cca2Game (OTS := OTS) encodeVK A))
         (ProbComp.eval (S.cca2Game1 (OTS := OTS) encodeVK A)) ≤
       Game.succProbability (S.cca2BadGame (OTS := OTS) encodeVK A) := by
-  rw [S.eval_cca2Game_comm encodeVK A]
-  simp only [cca2Game1, cca2BadGame, ProbComp.eval_bind, ProbComp.eval_pure]
-  refine Game.advantage_bind_le_succProbability_bind _ _ _ _ fun ⟨vk, skOts⟩ =>
-    Game.bind_apply_le_add_bind_apply _ _ _ _ _ fun ⟨pk, sk⟩ => ?_
-  dsimp only
-  let real1 := fun c' => S.cca2Decrypt (OTS := OTS) encodeVK sk pk c'
-  let simO := simOracle S OTS encodeVK vk sk pk
-  have h1 := flaggedHandler_identicalUntilBad real1 simO (isBadPhase1 OTS vk)
-    (S.phase1_agree_of_not_bad encodeVK vk sk pk)
-  rw [← runWith_flaggedHandler_map_fst real1 (isBadPhase1 OTS vk),
-    ← runWith_flaggedHandler_map_fst simO (isBadPhase1 OTS vk), PMF.bind_map, PMF.bind_map]
-  exact twoPhase_untilBad _ _
-    (fun a => h1.run_apply (A.phase1 pk) ((), false) a ((), false) (by simp [OracleComp.FlagBad]))
-    (h1.bad_eq (A.phase1 pk) ((), false)) _ _ _
-    (fun st1 => S.phase2_untilBad (OTS := OTS) encodeVK A vk skOts pk sk st1)
+  let jointReal := S.jointGame (OTS := OTS) encodeVK A
+    (fun _ sk pk c' => S.cca2Decrypt (OTS := OTS) encodeVK sk pk c')
+    (fun sk pk c c' => if c' = c then none else S.cca2Decrypt (OTS := OTS) encodeVK sk pk c')
+  let jointSim := S.jointGame (OTS := OTS) encodeVK A
+    (fun vk sk pk => simOracle S OTS encodeVK vk sk pk)
+    (fun sk pk c => simOracle S OTS encodeVK c.vk sk pk)
+  have hgood : ∀ y : Bool × Bool, y.2 ≠ true → jointSim y = jointReal y := fun y hy => by
+    simp only [jointSim, jointReal, jointGame, PMF.bind_apply]
+    refine tsum_congr fun ⟨vk, skOts⟩ => congrArg _ (tsum_congr fun ⟨pk, sk⟩ => congrArg _ ?_)
+    have h1 := (flaggedHandler_identicalUntilBad
+      (fun c' => S.cca2Decrypt (OTS := OTS) encodeVK sk pk c')
+      (simOracle S OTS encodeVK vk sk pk) (isBadPhase1 OTS vk)
+      (S.phase1_agree_of_not_bad encodeVK vk sk pk)).symm
+    exact PMF.bind_apply_eq_of_good (bad := (· = true))
+      (fun x hx => h1.run_apply (A.phase1 pk) false x.1 x.2 hx)
+      (fun x hx y' hy' => S.jointPhase2_apply_eq_of_good encodeVK A vk skOts pk sk hx hy')
+      (fun _ hx _ hy' => S.jointPhase2_absorb encodeVK A vk skOts pk _ hx hy')
+      (fun _ hx _ hy' => S.jointPhase2_absorb encodeVK A vk skOts pk _ hx hy')
+      y hy
+  have hclose : CloseTo jointReal jointSim (jointSim.toOuterMeasure {y | y.2 = true}) :=
+    (CloseTo.of_le_off_event {y : Bool × Bool | y.2 = true}
+      fun y hy => le_of_eq (hgood y hy)).symm
+  have hsndSim : jointSim.toOuterMeasure {y | y.2 = true} =
+      S.cca2BadGame (OTS := OTS) encodeVK A true := by
+    have hmap : jointSim.map Prod.snd = S.cca2BadGame (OTS := OTS) encodeVK A := by
+      simp only [jointSim, jointGame, cca2BadGame, PMF.map_bind]
+      refine PMF.bind_congr_on_support _ _ _ fun ⟨vk, skOts⟩ _ =>
+        PMF.bind_congr_on_support _ _ _ fun ⟨pk, sk⟩ _ =>
+        PMF.bind_congr_on_support _ _ _ fun ⟨st1, b1⟩ _ =>
+          S.jointPhase2_map_snd encodeVK A vk skOts pk _ st1 b1
+    rw [← hmap, ← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
+    rfl
+  have hcoe := Game.coe_advantage_map_le_of_closeTo hclose Prod.fst
+  rw [jointGame_map_fst, jointGame_map_fst, ← S.eval_cca2Game_comm encodeVK A, hsndSim,
+    ← Game.coe_succProbability_ennreal] at hcoe
+  exact ENNReal.coe_le_coe.mp (by
+    simpa only [cca2Game1, ProbComp.eval_bind, ProbComp.eval_pure] using hcoe)
 
 private theorem eval_cca2BadGame_eq_forger [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
     [Inhabited Sig] (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
@@ -690,11 +724,9 @@ private theorem eval_cca2BadGame_eq_forger [DecidableEq VK] [DecidableEq Ct] [De
       simp only [isBadPhase2, decide_eq_true_eq] at hbad
       obtain ⟨hvk, hv, hne⟩ := hbad
       have hpair : pair ≠ (ct, σ) := fun heq => hne (by
-        cases c'
+        rcases c' with ⟨_, _, _⟩
         cases pair
-        simp only [Prod.mk.injEq] at heq
-        simp only [c] at hvk hct' hsig' ⊢
-        simp [hvk, hct', hsig', heq.1, heq.2])
+        simp_all [c])
       simp [c, Option.isSome, ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure,
         freshPair, ← hct', ← hsig', hv, hpair]
     | none =>
@@ -729,15 +761,14 @@ private theorem eval_cca2Game1 [DecidableEq Tag] [DecidableEq VK]
     PMF.pure_bind]
 
 /-- Concrete intermediate step toward the Canetti–Halevi–Katz / Kiltz tag-based IND-CCA2 theorem
-([CanettiHaleviKatz2004], Section 3.1, Theorem 1, EUROCRYPT 2004, LNCS 3027, pp. 207–222;
-[Kiltz2006], Section 3, Theorem 1, TCC 2006, LNCS 3876, pp. 581–600; applied to lattice trapdoor
-encryption in [MicciancioPeikert2012], Section 6.3, Theorem 6.3, IACR ePrint 2011/501); this is
-not the full asymptotic cited theorem because `cca2ToSelTag` and `cca2ToForger` are concrete
-uncertified reductions without `IsPPT` certificates (#5293, #13172). For any two-phase bit-CCA2
-adversary `A` and injective tag encoding `encodeVK`, the CHK IND-CCA2 advantage is at most the
-selective-tag CCA advantage of `cca2ToSelTag` plus the one-time strong forging probability of
-`cca2ToForger`. -/
-theorem cca2_of_selTag_and_strongOTS [DecidableEq Tag] [DecidableEq VK] [DecidableEq Ct]
+([CanettiHaleviKatz2004], Section 3, Theorem 1, pp. 7–8 in IACR ePrint 2003/182; [Kiltz2006],
+Section 4.1, Theorem 4.1, p. 8 in the TCC 2006 full version; noted for lattice trapdoor encryption
+in [MicciancioPeikert2012], Section 6.3, p. 34, IACR ePrint 2011/501); this is not the full
+asymptotic cited theorem because `cca2ToSelTag` and `cca2ToForger` are concrete uncertified
+reductions without `IsPPT` certificates (#5293, #13172). For any two-phase bit-CCA2 adversary `A`
+and injective tag encoding `encodeVK`, the CHK IND-CCA2 advantage is at most the selective-tag CCA
+advantage of `cca2ToSelTag` plus the one-time strong forging probability of `cca2ToForger`. -/
+theorem cca2Advantage_le [DecidableEq Tag] [DecidableEq VK] [DecidableEq Ct]
     [DecidableEq Sig] [Inhabited Sig]
     (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
     (encodeVK : VK → Tag) (henc : Function.Injective encodeVK)
