@@ -13,16 +13,15 @@ import Mathlib.Tactic.NormNum.Prime
 /-!
 # Concrete witnesses for Linear OKVS, PaXoS Peeling, Matched Sparse OKVS, and VOLE-PSI
 
-Non-vacuity witnesses over `ZMod 11` and `ZMod 101` exercising:
-* `Cslib.Crypto.OKVS.vandermondeOKVS_surjective`, `encodeDist_correct`, and
-  `encodeDist_uniform_of_uniform_values`,
-* `Cslib.Crypto.OKVS.PeelingOrder.peelable_surjective` and `mulVec_peelingEncode` on a `3 × 4`
-  PaXoS matrix,
-* `Cslib.Crypto.OKVS.sparseFailProb_le_of_hasLeftPerfectMatching` on a `2`-key, `3`-slot
-  matched `2`-sparse configuration over `ZMod 11`,
-* `Cslib.Crypto.Protocols.VOLE.PSI.volePSIOutput`, `volePSIOutput_ne_inter_prob_le`,
-  `voleOPRF_receiver_private`, `volePSISenderViewWorld_eq_uniform`, and
-  `voleOPRF_falsePositive_le`.
+Non-vacuity, computational `decide`, quantitative, and boundary witnesses over `ZMod 11` and
+`ZMod 101` exercising:
+* `Cslib.Crypto.OKVS.vandermondeOKVS_surjective`,
+* `Cslib.Crypto.OKVS.PeelingOrder.peelable_surjective` and concrete `peelingEncode` evaluation,
+* `Cslib.Crypto.OKVS.sparseFailProb_le_of_hasLeftPerfectMatching` and `sparseOKVS_failProb_le`,
+* `Cslib.Crypto.Protocols.VOLE.PSI.volePSIReceiverOutput` (both exact recovery at `v = ![0, 1, 0]`
+  and a `v = ![0, 0, 0]` collision boundary witness showing why randomness over `v` is required),
+* `Cslib.Crypto.Protocols.VOLE.PSI.volePSIReceiverOutput_ne_inter_prob_le_of_encodeDist` and
+  `Cslib.Crypto.Protocols.VOLE.PSI.voleOPRF_falsePositive_le`.
 -/
 
 set_option linter.privateModule false
@@ -57,33 +56,46 @@ private def paxosExamplePeeling : PeelingOrder paxosExampleMatrix where
 example : Function.Surjective paxosExampleMatrix.mulVec :=
   paxosExamplePeeling.peelable_surjective
 
-example : paxosExampleMatrix *ᵥ paxosExamplePeeling.peelingEncode ![1, 2, 3] = ![1, 2, 3] :=
-  paxosExamplePeeling.mulVec_peelingEncode _
+/-- Concrete evaluation of `peelingEncode` on `![1, 2, 3]` yields `![1, 0, 6, 0]` over
+`ZMod 11`. -/
+example : paxosExamplePeeling.peelingEncode ![1, 2, 3] = ![1, 0, 6, 0] := by
+  have h5 : (5 : ZMod 11)⁻¹ = 9 := ZMod.inv_eq_of_mul_eq_one 11 5 9 (by decide)
+  have h6 : (6 : ZMod 11)⁻¹ = 2 := ZMod.inv_eq_of_mul_eq_one 11 6 2 (by decide)
+  have hc0 : paxosExamplePeeling.coeff ![1, 2, 3] 0 = 1 := by
+    rw [PeelingOrder.coeff_eq, Finset.sum_eq_zero (fun ⟨_, hj⟩ _ => absurd hj (Fin.not_lt_zero _))]
+    change (1 - 0 : ZMod 11) / 1 = 1
+    simp
+  have hc1 : paxosExamplePeeling.coeff ![1, 2, 3] 1 = 0 := by
+    rw [PeelingOrder.coeff_eq, Finset.sum_eq_single ⟨0, by decide⟩]
+    · simp only [hc0, div_eq_mul_inv]
+      change (2 - 2 * 1 : ZMod 11) * (5 : ZMod 11)⁻¹ = 0
+      rw [h5]; decide
+    · rintro ⟨j, hj⟩ _ hne
+      exact absurd (Subtype.ext (Fin.ext (Nat.lt_one_iff.mp hj))) hne
+    · intro h; exact absurd (Finset.mem_univ _) h
+  have hc2 : paxosExamplePeeling.coeff ![1, 2, 3] 2 = 6 := by
+    rw [PeelingOrder.coeff_eq]
+    have hsum : ∑ j : {j : Fin 3 // j < 2},
+        paxosExampleMatrix (paxosExamplePeeling.σ 2)
+          (paxosExamplePeeling.π (paxosExamplePeeling.σ j)) *
+          paxosExamplePeeling.coeff ![1, 2, 3] j = 0 := by
+      refine Finset.sum_eq_zero fun ⟨j, hj⟩ _ => ?_
+      fin_cases j
+      · change (0 : ZMod 11) * _ = 0; simp
+      · change _ * paxosExamplePeeling.coeff ![1, 2, 3] 1 = 0; rw [hc1, mul_zero]
+      · exact absurd hj (by decide)
+    rw [hsum, div_eq_mul_inv]
+    change (3 - 0 : ZMod 11) * (6 : ZMod 11)⁻¹ = 6
+    rw [h6]; decide
+  ext j
+  simp only [PeelingOrder.peelingEncode, Finset.sum_apply, Fin.sum_univ_three, hc0, hc1, hc2]
+  fin_cases j <;> decide
 
-/-- An explicit right inverse of `paxosExampleMatrix` over `ZMod 11`. -/
-private def paxosExampleRightInv : Matrix (Fin 4) (Fin 3) (ZMod 11) :=
-  !![1, 0, 0; 4, 9, 0; 1, 5, 2; 0, 0, 0]
+/-! ### 2. Matched sparse OKVS witnesses -/
 
-private theorem paxosExampleMatrix_mul_rightInv :
-    paxosExampleMatrix * paxosExampleRightInv = 1 := by
-  decide
-
-example (v : Fin 3 → ZMod 11) (P : Fin 4 → ZMod 11)
-    (hP : P ∈ (encodeDist paxosExampleMatrix paxosExampleRightInv v).support) :
-    paxosExampleMatrix *ᵥ P = v :=
-  mulVec_eq_of_mem_support_encodeDist paxosExampleMatrix_mul_rightInv hP
-
-example :
-    (PMF.uniformOfFintype (Fin 3 → ZMod 11)).bind
-      (encodeDist paxosExampleMatrix paxosExampleRightInv) =
-      PMF.uniformOfFintype (Fin 4 → ZMod 11) :=
-  encodeDist_uniform_of_uniform_values paxosExampleMatrix paxosExampleRightInv
-
-/-! ### 2. Matched `k`-sparse OKVS witness -/
-
-/-- A concrete `2`-key, `3`-slot `2`-sparse configuration with a left-perfect matching. -/
-private def sparseExampleConfig : KLeftRegularConfig 2 3 2 :=
-  ![⟨{0, 1}, by decide⟩, ⟨{1, 2}, by decide⟩]
+/-- A concrete `2`-key, `3`-slot sparse support map with a left-perfect matching. -/
+private def sparseExampleConfig : Fin 2 → Finset (Fin 3) :=
+  ![{0, 1}, {1, 2}]
 
 private theorem sparseExampleConfig_matching : HasLeftPerfectMatching sparseExampleConfig :=
   ⟨![0, 2], by decide, by decide⟩
@@ -92,6 +104,16 @@ private theorem sparseExampleConfig_matching : HasLeftPerfectMatching sparseExam
 example : sparseFailProb (ZMod 11) sparseExampleConfig ≤ 2 / 11 := by
   have h := sparseFailProb_le_of_hasLeftPerfectMatching (F := ZMod 11)
     sparseExampleConfig sparseExampleConfig_matching
+  simpa [ZMod.card] using h
+
+/-- The row matrix of `sparseOKVS` on two distinct keys fails full row rank with probability at
+most `2 / 11` over `ZMod 11`. -/
+example :
+    (PMF.uniformOfFintype (Fin 2 → Fin 3 → ZMod 11)).toOuterMeasure
+        {w | ¬ Function.Surjective
+          ((sparseOKVS sparseExampleConfig w).rowMatrix id).mulVec} ≤ 2 / 11 := by
+  have h := sparseOKVS_failProb_le (F := ZMod 11) sparseExampleConfig
+    (keys := id) Function.injective_id sparseExampleConfig_matching
   simpa [ZMod.card] using h
 
 /-! ### 3. VOLE-PSI witnesses over `ZMod 11` and `ZMod 101` -/
@@ -106,44 +128,42 @@ private abbrev psiX : Fin 3 → ZMod 11 := ![1, 2, 5]
 
 private abbrev psiP : Fin 3 → ZMod 11 := ![4, 7, 3]
 
+private def psiRightInv : Matrix (Fin 3) (Fin 3) (ZMod 11) :=
+  !![6, 5, 1; 8, 7, 7; 3, 9, 10]
+
+private theorem psiO_mul_rightInv : psiO.rowMatrix psiY * psiRightInv = 1 := by decide
+
 private theorem psiP_encodes : ∀ i, psiO.decode psiP (psiY i) = psiH (psiY i) := by decide
 
-private theorem psiP_mem_support (Rinv : Matrix (Fin 3) (Fin 3) (ZMod 11)) :
-    psiP ∈ (encodeDist (psiO.rowMatrix psiY) Rinv (psiH ∘ psiY)).support :=
-  mem_support_encodeDist_of_mulVec_eq _ Rinv (funext psiP_encodes)
-
-/-- Exact intersection recovery at a concrete correlation: `X ∩ Y = {2, 5}`. -/
-example : volePSIOutput psiO psiH (voleSample ![1, 2, 3] ![0, 1, 0] 4) psiP psiX psiY =
-    {2, 5} := by
-  decide
-
-/-- The receiver-side PSI output from the sender message also recovers `{2, 5}`. -/
+/-- Exact receiver-side intersection recovery at a concrete correlation: `X ∩ Y = {2, 5}`. -/
 example : volePSIReceiverOutput psiO (voleSample ![1, 2, 3] ![0, 1, 0] 4)
     (voleSenderMessage psiO psiH (voleSample ![1, 2, 3] ![0, 1, 0] 4) psiP psiX) psiY =
     {2, 5} := by
   decide
 
-/-- The PSI output equals the true intersection `{2, 5}` except with probability `≤ 9 / 11`. -/
-example (u v : Fin 3 → ZMod 11) :
-    (PMF.uniformOfFintype (ZMod 11)).toOuterMeasure
-        {Δ | volePSIOutput psiO psiH (voleSample u v Δ) psiP psiX psiY ≠
+/-- **Collision boundary witness**: fixing `v = ![0, 0, 0]` makes `receiverOPRF` collide across all
+keys in `Y`, causing `7 ∈ Y \ X` to appear as a false positive in `volePSIReceiverOutput` for
+every `Δ` (showing why exact recovery requires randomness over `v` in `voleIdealDist`). -/
+example : volePSIReceiverOutput psiO (voleSample ![1, 2, 3] ![0, 0, 0] 4)
+    (voleSenderMessage psiO psiH (voleSample ![1, 2, 3] ![0, 0, 0] 4) psiP psiX) psiY =
+    {2, 5, 7} := by
+  decide
+
+/-- End-to-end exact receiver-side intersection recovery via `encodeDist`: under
+`voleIdealDist (ZMod 11) 3`, `volePSIReceiverOutput` equals `{2, 5}` except with probability
+`≤ 9 / 11`. -/
+example :
+    (voleIdealDist (ZMod 11) 3).toOuterMeasure
+        {c | volePSIReceiverOutput psiO c (voleSenderMessage psiO psiH c psiP psiX) psiY ≠
           Finset.univ.image psiX ∩ Finset.univ.image psiY} ≤ (3 * 3 : ℝ≥0∞) / 11 := by
-  have h := volePSIOutput_ne_inter_prob_le psiO psiH u v psiP_encodes (X := psiX) (by decide)
+  have hmem : psiP ∈ (encodeDist (psiO.rowMatrix psiY) psiRightInv (psiH ∘ psiY)).support :=
+    (mem_support_encodeDist_iff psiO_mul_rightInv (psiH ∘ psiY) psiP).2 (funext psiP_encodes)
+  have h := volePSIReceiverOutput_ne_inter_prob_le_of_encodeDist psiO psiH psiO_mul_rightInv hmem
+    (X := psiX) (by decide)
   simpa [ZMod.card] using h
 
-/-- Receiver privacy for the example in `voleIdealDist`: the sender's view is exactly uniform. -/
-example (Rinv : Matrix (Fin 3) (Fin 3) (ZMod 11)) :
-    ((encodeDist (psiO.rowMatrix psiY) Rinv (psiH ∘ psiY)).bind fun P =>
-      (voleIdealDist (ZMod 11) 3).map fun c => (c.receiverView, voleReceiverMessage c P)) =
-      PMF.uniformOfFintype ((ZMod 11 × (Fin 3 → ZMod 11)) × (Fin 3 → ZMod 11)) :=
-  voleOPRF_receiver_private psiO psiH psiY Rinv
-
-/-- Receiver privacy for the example in `voleWorld`: the sender's view is exactly uniform. -/
-example : volePSISenderViewWorld psiP =
-    PMF.uniformOfFintype ((ZMod 11 × (Fin 3 → ZMod 11)) × (Fin 3 → ZMod 11)) :=
-  volePSISenderViewWorld_eq_uniform psiP
-
-/-- Over `ZMod 101`, three-by-three PSI has false-positive probability below `1 / 10`. -/
+/-- Over `ZMod 101`, three-by-three non-member OPRF collisions occur with probability below
+`1 / 10` over uniform `Δ`. -/
 example (u v P : Fin 3 → ZMod 101) (X Y : Fin 3 → ZMod 101) :
     ((PMF.uniformOfFintype (ZMod 101)).toOuterMeasure
         {Δ | ∃ a b, (vandermondeOKVS (ZMod 101) 3).decode P (X a) ≠ X a ^ 3 ∧

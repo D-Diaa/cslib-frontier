@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import Cslib.Probability.PMF
 public import Mathlib.LinearAlgebra.Vandermonde
 import CslibFrontier.Algorithms.Matching.Edmonds
-import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.Uniform
 
@@ -27,38 +26,41 @@ A *linear* OKVS decodes by the dot product `decode P k = row k ⬝ᵥ P` against
 
 This module formalizes four layers of linear OKVS:
 
-1. **Affine-fiber encoder.** Given any right inverse `R` of `M` (`M * R = 1`, which exists if and
-   only if `M.mulVec` is surjective by `Matrix.mulVec_surjective_iff_exists_right_inverse`), the
-   randomized encoder `Cslib.Crypto.OKVS.encodeDist` maps a uniform `u : Fin m → R` to
-   `R *ᵥ v + (u - R *ᵥ (M *ᵥ u))`. Its support is the affine fiber `{P | M *ᵥ P = v}`
+1. **Affine-fiber encoder.** Given any right inverse `Rinv` of `M` (`M * Rinv = 1`, which exists
+   if and only if `M.mulVec` is surjective by `Matrix.mulVec_surjective_iff_exists_right_inverse`),
+   the randomized encoder `Cslib.Crypto.OKVS.encodeDist` maps a uniform `u : Fin m → R` to
+   `Rinv *ᵥ v + (u - Rinv *ᵥ (M *ᵥ u))`. Its support is the affine fiber `{P | M *ᵥ P = v}`
    (`Cslib.Crypto.OKVS.mem_support_encodeDist_iff`), so every encoded store decodes correctly
    (`Cslib.Crypto.OKVS.encodeDist_correct`). Moreover, encoding uniformly random values produces a
    uniform store (`Cslib.Crypto.OKVS.encodeDist_uniform_of_uniform_values`), unconditionally for
-   all `M` and `R` over any finite ring.
+   all `M` and `Rinv` over any finite ring.
 2. **Polynomial (Vandermonde) OKVS** (rate one). Rows `(1, k, …, k ^ (n - 1))` form a Vandermonde
    row matrix (`Cslib.Crypto.OKVS.vandermondeOKVS`), which has surjective `mulVec` at any `n`
    distinct keys over a field (`Cslib.Crypto.OKVS.vandermondeOKVS_surjective`).
-3. **PaXoS / peeling** [PinkasRosulekTrieuYanai2020]. A matrix admitting a `PeelingOrder` (an
-   abstract triangularization with distinct nonzero pivot columns, as produced by peeling the
-   2-core of the PaXoS hypergraph) is solved deterministically by back-substitution
+3. **PaXoS / peeling** [PinkasRosulekTrieuYanai2020]. A peelable (2-core-free) matrix admitting a
+   `Cslib.Crypto.OKVS.PeelingOrder` (a reverse-peeling / back-substitution solving order with
+   distinct nonzero pivot columns) is solved deterministically by back-substitution
    (`Cslib.Crypto.OKVS.PeelingOrder.mulVec_peelingEncode`,
    `Cslib.Crypto.OKVS.PeelingOrder.peelable_surjective`).
-4. **Matched `k`-sparse linear OKVS.** Keys map to `k`-subsets of `m` slots (`KSubset`,
-   `KLeftRegularConfig`) with field weights (`sparseMatrix`, `sparseOKVS`). Whenever the support
-   configuration admits a left-perfect matching (`HasLeftPerfectMatching`), reducing the matched
-   square submatrix to the Edmonds determinant test
+4. **Matched sparse linear OKVS.** Keys map to arbitrary support sets `ω : Fin n → Finset (Fin m)`
+   with field weights (`Cslib.Crypto.OKVS.sparseMatrix`, `Cslib.Crypto.OKVS.sparseOKVS`). Whenever
+   the support map admits a left-perfect matching (`Cslib.Crypto.OKVS.HasLeftPerfectMatching`),
+   reducing the matched square submatrix to the Edmonds determinant test
    (`Cslib.Algorithms.Matching.card_det_edmondsEval_eq_zero_div_le`) via the Schwartz–Zippel lemma
    [Schwartz1980; Zippel1979] bounds the rank-failure probability over uniform field weights by
-   `n / |F|` (`Cslib.Crypto.OKVS.sparseFailProb_le_of_hasLeftPerfectMatching`).
+   `n / |F|` (`Cslib.Crypto.OKVS.sparseFailProb_le_of_hasLeftPerfectMatching`,
+   `Cslib.Crypto.OKVS.sparseOKVS_failProb_le`).
 
 ## Scope and limitations
 
-* `Cslib.Crypto.OKVS.PeelingOrder` models the output of hypergraph 2-core peeling abstractly;
-  probabilistic analysis of when random hypergraphs peel is out of scope.
-* `Cslib.Crypto.OKVS.sparseFailProb_le_of_hasLeftPerfectMatching` takes a
-  `Cslib.Crypto.OKVS.HasLeftPerfectMatching` hypothesis on the support configuration; random
-  bipartite graph orientability thresholds (`c*_k`) establishing that a random `k`-left-regular
-  configuration has a left-perfect matching with high probability are out of scope.
+* `Cslib.Crypto.OKVS.PeelingOrder` models a peelable (2-core-free) matrix abstractly via its
+  reverse-peeling solving order; probabilistic analysis of when random hypergraphs peel is out of
+  scope.
+* `Cslib.Crypto.OKVS.sparseFailProb_le_of_hasLeftPerfectMatching` and
+  `Cslib.Crypto.OKVS.sparseOKVS_failProb_le` take an explicit
+  `Cslib.Crypto.OKVS.HasLeftPerfectMatching` hypothesis on the support map; random bipartite graph
+  orientability thresholds establishing that random `k`-left-regular configurations admit
+  left-perfect matchings with high probability are out of scope.
 
 ## Main definitions
 
@@ -67,11 +69,10 @@ This module formalizes four layers of linear OKVS:
 * `Cslib.Crypto.OKVS.encodeDist`: the randomized affine-fiber encoder.
 * `Cslib.Crypto.OKVS.vandermondeOKVS`: the rate-one polynomial OKVS.
 * `Cslib.Crypto.OKVS.PeelingOrder`, `Cslib.Crypto.OKVS.PeelingOrder.coeff`,
-  `Cslib.Crypto.OKVS.PeelingOrder.peelingEncode`: peeling orders and deterministic
-  back-substitution encoding.
-* `Cslib.Crypto.OKVS.KSubset`, `Cslib.Crypto.OKVS.KLeftRegularConfig`,
-  `Cslib.Crypto.OKVS.HasLeftPerfectMatching`, `Cslib.Crypto.OKVS.sparseMatrix`,
-  `Cslib.Crypto.OKVS.sparseOKVS`, `Cslib.Crypto.OKVS.sparseFailProb`: weighted `k`-sparse
+  `Cslib.Crypto.OKVS.PeelingOrder.peelingEncode`: back-substitution solving orders and
+  deterministic peeling encoding.
+* `Cslib.Crypto.OKVS.HasLeftPerfectMatching`, `Cslib.Crypto.OKVS.sparseMatrix`,
+  `Cslib.Crypto.OKVS.sparseOKVS`, `Cslib.Crypto.OKVS.sparseFailProb`: matched sparse support
   configurations, sparse linear OKVS, and rank-failure probability over uniform weights.
 
 ## Main results
@@ -83,8 +84,9 @@ This module formalizes four layers of linear OKVS:
 * `Cslib.Crypto.OKVS.vandermondeOKVS_surjective`: polynomial OKVS encodes at any distinct keys.
 * `Cslib.Crypto.OKVS.PeelingOrder.mulVec_peelingEncode`,
   `Cslib.Crypto.OKVS.PeelingOrder.peelable_surjective`: back-substitution solves peelable systems.
-* `Cslib.Crypto.OKVS.sparseFailProb_le_of_hasLeftPerfectMatching`: matched `k`-sparse matrices
-  fail full row rank with probability at most `n / |F|`.
+* `Cslib.Crypto.OKVS.sparseFailProb_le_of_hasLeftPerfectMatching`,
+  `Cslib.Crypto.OKVS.sparseOKVS_failProb_le`: matched sparse matrices and `sparseOKVS` row
+  matrices fail full row rank with probability at most `n / |F|`.
 
 ## References
 
@@ -100,6 +102,7 @@ This module formalizes four layers of linear OKVS:
 public section
 
 open Matrix Cslib.Probability
+open scoped ENNReal
 
 namespace Cslib.Crypto.OKVS
 
@@ -160,39 +163,26 @@ variable {R : Type*} [Ring R] {m n : ℕ}
 /-- The randomized affine-fiber encoder: map a uniform `u : Fin m → R` to
 `Rinv *ᵥ v + (u - Rinv *ᵥ (M *ᵥ u))`. When `Rinv` is a right inverse of `M`, this lands in the
 affine fiber `{P | M *ᵥ P = v}` and attains every point of it (`mem_support_encodeDist_iff`). -/
-@[expose] noncomputable def encodeDist [Fintype R] (M : Matrix (Fin n) (Fin m) R)
+noncomputable def encodeDist [Fintype R] (M : Matrix (Fin n) (Fin m) R)
     (Rinv : Matrix (Fin m) (Fin n) R) (v : Fin n → R) : PMF (Fin m → R) :=
   (PMF.uniformOfFintype (Fin m → R)).map fun u => Rinv *ᵥ v + (u - Rinv *ᵥ (M *ᵥ u))
 
 variable [Fintype R]
 
-/-- The support of `encodeDist M Rinv v` is the image of the affine encoding map. -/
-theorem mem_support_encodeDist_iff_exists (M : Matrix (Fin n) (Fin m) R)
-    (Rinv : Matrix (Fin m) (Fin n) R) (v : Fin n → R) (P : Fin m → R) :
-    P ∈ (encodeDist M Rinv v).support ↔
-      ∃ u : Fin m → R, Rinv *ᵥ v + (u - Rinv *ᵥ (M *ᵥ u)) = P := by
-  simp [encodeDist]
-
-/-- Every point of the affine fiber `{P | M *ᵥ P = v}` lies in the support of
-`encodeDist M Rinv v`. -/
-theorem mem_support_encodeDist_of_mulVec_eq (M : Matrix (Fin n) (Fin m) R)
-    (Rinv : Matrix (Fin m) (Fin n) R) {v : Fin n → R} {P : Fin m → R} (hP : M *ᵥ P = v) :
-    P ∈ (encodeDist M Rinv v).support :=
-  (mem_support_encodeDist_iff_exists M Rinv v P).2 ⟨P, by rw [hP]; abel⟩
-
-/-- With a right inverse, every encoding solves the linear system `M *ᵥ P = v`. -/
-theorem mulVec_eq_of_mem_support_encodeDist {M : Matrix (Fin n) (Fin m) R}
-    {Rinv : Matrix (Fin m) (Fin n) R} (hR : M * Rinv = 1) {v : Fin n → R} {P : Fin m → R}
-    (hP : P ∈ (encodeDist M Rinv v).support) : M *ᵥ P = v := by
-  obtain ⟨u, rfl⟩ := (mem_support_encodeDist_iff_exists M Rinv v P).1 hP
-  simp [mulVec_add, mulVec_sub, mulVec_mulVec, ← Matrix.mul_assoc, hR]
-
 /-- With a right inverse, the support of `encodeDist M Rinv v` is the affine fiber
 `{P | M *ᵥ P = v}`. -/
 theorem mem_support_encodeDist_iff {M : Matrix (Fin n) (Fin m) R}
     {Rinv : Matrix (Fin m) (Fin n) R} (hR : M * Rinv = 1) (v : Fin n → R) (P : Fin m → R) :
-    P ∈ (encodeDist M Rinv v).support ↔ M *ᵥ P = v :=
-  ⟨mulVec_eq_of_mem_support_encodeDist hR, mem_support_encodeDist_of_mulVec_eq M Rinv⟩
+    P ∈ (encodeDist M Rinv v).support ↔ M *ᵥ P = v := by
+  constructor
+  · intro hP
+    simp only [encodeDist, PMF.mem_support_map_iff, PMF.mem_support_uniformOfFintype, true_and]
+      at hP
+    obtain ⟨u, rfl⟩ := hP
+    simp [mulVec_add, mulVec_sub, mulVec_mulVec, ← Matrix.mul_assoc, hR]
+  · intro hP
+    simp only [encodeDist, PMF.mem_support_map_iff, PMF.mem_support_uniformOfFintype, true_and]
+    exact ⟨P, by rw [hP]; abel⟩
 
 /-- **Correctness of the linear OKVS encoder**: every encoding of the values `v` at the keys
 `keys` decodes to `v i` at `keys i`. -/
@@ -200,7 +190,7 @@ theorem encodeDist_correct {K : Type*} (O : LinearOKVS K R m) (keys : Fin n → 
     {Rinv : Matrix (Fin m) (Fin n) R} (hR : O.rowMatrix keys * Rinv = 1) (v : Fin n → R) :
     ∀ P ∈ (encodeDist (O.rowMatrix keys) Rinv v).support, ∀ i, O.decode P (keys i) = v i := by
   intro P hP i
-  exact congrFun (mulVec_eq_of_mem_support_encodeDist hR hP) i
+  exact congrFun ((mem_support_encodeDist_iff hR v P).1 hP) i
 
 /-- **Perfect obliviousness of the affine-fiber encoder**: encoding uniformly random values
 yields a uniformly random store, for every matrix `M` and reconstruction matrix `Rinv`. -/
@@ -231,6 +221,7 @@ store is the coefficient vector of a polynomial of degree `< n` and decoding is 
   row k j := k ^ (j : ℕ)
 
 /-- The row matrix of the polynomial OKVS is the Vandermonde matrix of the keys. -/
+@[simp]
 theorem vandermondeOKVS_rowMatrix {R : Type*} [CommRing R] {n : ℕ} (keys : Fin n → R) :
     (vandermondeOKVS R n).rowMatrix keys = Matrix.vandermonde keys := rfl
 
@@ -244,33 +235,34 @@ theorem vandermondeOKVS_surjective {F : Type*} [Field F] {n : ℕ} {keys : Fin n
 
 end Vandermonde
 
-/-! ### 3. Peelable (triangular) PaXoS matrices and back-substitution -/
+/-! ### 3. Peelable (2-core-free) PaXoS matrices and back-substitution -/
 
 section Peeling
 
 variable {F : Type*} [Field F] {n m : ℕ}
 
-/-- A *peeling order* of an `n × m` matrix `M`, as produced by peeling the 2-core of the
-PaXoS hypergraph [PinkasRosulekTrieuYanai2020]: rows are listed in the order `σ 0, σ 1, …`, each
-row `r` receives a distinct pivot column `π r`, the pivot entry `M (σ i) (π (σ i))` is nonzero,
-and row `σ i` vanishes on the pivot columns of all later rows `σ j` (`i < j`). -/
+/-- A *peeling order* (in reverse-peeling / back-substitution solving order) of a peelable
+(2-core-free) `n × m` matrix `M` [PinkasRosulekTrieuYanai2020]: rows are solved in the order
+`σ 0, σ 1, …` (with the row peeled last solved first as `σ 0` and the row peeled first solved
+last), each row `r` receives a distinct pivot column `π r`, the pivot entry `M (σ i) (π (σ i))`
+is nonzero, and row `σ i` vanishes on the pivot columns of all later rows `σ j` (`i < j`). -/
 structure PeelingOrder (M : Matrix (Fin n) (Fin m) F) where
-  /-- The order in which the rows are peeled. -/
+  /-- Reverse-peeling (back-substitution solving) order of the rows. -/
   σ : Equiv.Perm (Fin n)
   /-- The (distinct) pivot column of each row. -/
   π : Fin n ↪ Fin m
   /-- Pivot entries are nonzero. -/
   diag_ne_zero : ∀ i, M (σ i) (π (σ i)) ≠ 0
-  /-- A row vanishes on the pivot columns of all later rows. -/
+  /-- Each row vanishes on the pivot columns of all rows solved later. -/
   upper_eq_zero : ∀ i j, i < j → M (σ i) (π (σ j)) = 0
 
 namespace PeelingOrder
 
 variable {M : Matrix (Fin n) (Fin m) F}
 
-/-- Back-substitution coefficients: the value placed on the pivot column of the `i`-th peeled
-row, solved from the earlier ones. -/
-@[expose] def coeff (h : PeelingOrder M) (v : Fin n → F) (i : Fin n) : F :=
+/-- Back-substitution coefficients: the value placed on the pivot column of the `i`-th solved row,
+determined from the earlier rows `j < i`. -/
+def coeff (h : PeelingOrder M) (v : Fin n → F) (i : Fin n) : F :=
   (v (h.σ i) - ∑ j : {j : Fin n // j < i}, M (h.σ i) (h.π (h.σ j)) * h.coeff v j) /
     M (h.σ i) (h.π (h.σ i))
 termination_by i.val
@@ -283,7 +275,7 @@ theorem coeff_eq (h : PeelingOrder M) (v : Fin n → F) (i : Fin n) :
   rw [coeff]
 
 /-- The deterministic peeling (back-substitution) encoder: put `coeff v i` on the pivot column of
-the `i`-th peeled row and zero elsewhere. -/
+the `i`-th solved row and zero elsewhere. -/
 @[expose] def peelingEncode (h : PeelingOrder M) (v : Fin n → F) : Fin m → F :=
   ∑ i : Fin n, Pi.single (h.π (h.σ i)) (h.coeff v i)
 
@@ -317,54 +309,40 @@ end PeelingOrder
 
 end Peeling
 
-/-! ### 4. Matched `k`-sparse linear OKVS -/
+/-! ### 4. Matched sparse linear OKVS -/
 
 section Sparse
 
-/-- A `k`-element subset of `Fin m`, representing the `k` active slot indices of a key row in a
-`k`-sparse linear OKVS. -/
-@[ext]
-structure KSubset (m k : ℕ) where
-  /-- The underlying `k`-element finset of slot indices. -/
-  val : Finset (Fin m)
-  /-- Cardinality equals `k`. -/
-  card_eq : val.card = k
+/-- A support map `ω : Fin n → Finset (Fin m)` admits a *left-perfect matching* if each of the
+`n` keys can be assigned a distinct slot from its support set `ω i`. -/
+@[expose] def HasLeftPerfectMatching {n m : ℕ} (ω : Fin n → Finset (Fin m)) : Prop :=
+  ∃ f : Fin n → Fin m, Function.Injective f ∧ ∀ i, f i ∈ ω i
 
-/-- A `k`-left-regular support configuration assigning each of `n` keys a `k`-subset of `m`
-slots. -/
-abbrev KLeftRegularConfig (n m k : ℕ) : Type :=
-  Fin n → KSubset m k
-
-/-- A `k`-left-regular configuration admits a *left-perfect matching* if each of the `n` keys can
-be assigned a distinct slot from its own `k`-subset. -/
-@[expose] def HasLeftPerfectMatching {n m k : ℕ} (ω : KLeftRegularConfig n m k) : Prop :=
-  ∃ f : Fin n → Fin m, Function.Injective f ∧ ∀ i, f i ∈ (ω i).val
-
-/-- The weighted sparse matrix of a `k`-left-regular configuration `ω` (rows = keys,
-columns = slots) with weights `w`: entry `(i, j)` is `w i j` when `j ∈ (ω i).val` and `0`
-otherwise. Only the `k` weights on the support of each row matter. -/
-@[expose] def sparseMatrix {R : Type*} [Zero R] {n m k : ℕ} (ω : KLeftRegularConfig n m k)
+/-- The weighted sparse matrix of a support map `ω : Fin n → Finset (Fin m)` (rows = keys,
+columns = slots) with weights `w`: entry `(i, j)` is `w i j` when `j ∈ ω i` and `0` otherwise. -/
+@[expose] def sparseMatrix {R : Type*} [Zero R] {n m : ℕ} (ω : Fin n → Finset (Fin m))
     (w : Fin n → Fin m → R) : Matrix (Fin n) (Fin m) R :=
-  Matrix.of fun i j => if j ∈ (ω i).val then w i j else 0
+  Matrix.of fun i j => if j ∈ ω i then w i j else 0
 
-/-- The weighted `k`-sparse linear OKVS: a key `x` hashes to a `k`-subset `hashSet x` of the `m`
+/-- The weighted sparse linear OKVS: a key `x` hashes to a support set `hashSet x` of the `m`
 slots and to weights `hashWeight x`. -/
-@[expose] def sparseOKVS {K R : Type*} [Zero R] {m k : ℕ} (hashSet : K → KSubset m k)
+@[expose] def sparseOKVS {K R : Type*} [Zero R] {m : ℕ} (hashSet : K → Finset (Fin m))
     (hashWeight : K → Fin m → R) : LinearOKVS K R m where
-  row x j := if j ∈ (hashSet x).val then hashWeight x j else 0
+  row x j := if j ∈ hashSet x then hashWeight x j else 0
 
 /-- The row matrix of the sparse OKVS on a key list is the weighted sparse matrix of the hashed
-configuration. -/
-theorem sparseOKVS_rowMatrix {K R : Type*} [Zero R] {n m k : ℕ} (hashSet : K → KSubset m k)
+support map. -/
+@[simp]
+theorem sparseOKVS_rowMatrix {K R : Type*} [Zero R] {n m : ℕ} (hashSet : K → Finset (Fin m))
     (hashWeight : K → Fin m → R) (keys : Fin n → K) :
     (sparseOKVS hashSet hashWeight).rowMatrix keys =
       sparseMatrix (hashSet ∘ keys) (hashWeight ∘ keys) := rfl
 
-variable {F : Type*} [Field F] {n m k : ℕ}
+variable {F : Type*} [Field F] {n m : ℕ}
 
 /-- If the square submatrix on the columns `f` is invertible, the whole matrix has full row
 rank. -/
-theorem surjective_mulVec_of_det_submatrix_ne_zero (M : Matrix (Fin n) (Fin m) F)
+private theorem surjective_mulVec_of_det_submatrix_ne_zero (M : Matrix (Fin n) (Fin m) F)
     (f : Fin n → Fin m) (hdet : (M.submatrix id f).det ≠ 0) : Function.Surjective M.mulVec := by
   have hunit : IsUnit (M.submatrix id f) := (isUnit_iff_isUnit_det _).2 (isUnit_iff_ne_zero.2 hdet)
   obtain ⟨Rinv, hR⟩ := mulVec_surjective_iff_exists_right_inverse.1
@@ -376,35 +354,25 @@ theorem surjective_mulVec_of_det_submatrix_ne_zero (M : Matrix (Fin n) (Fin m) F
   simp only [Equiv.coe_refl, Equiv.refl_symm, Function.id_comp] at hsub
   rw [hsub, hR]
 
-/-- The probability, over uniformly random field weights, that the weighted sparse matrix of `ω`
-fails to have full row rank. -/
-@[expose] noncomputable def sparseFailProb (F : Type*) [Field F] [Fintype F]
-    (ω : KLeftRegularConfig n m k) : ℝ :=
-  ((PMF.uniformOfFintype (Fin n → Fin m → F)).toOuterMeasure
-    {w | ¬ Function.Surjective (sparseMatrix ω w).mulVec}).toReal
-
-/-- The rank-failure probability is nonnegative. -/
-theorem sparseFailProb_nonneg [Fintype F] (ω : KLeftRegularConfig n m k) :
-    0 ≤ sparseFailProb F ω :=
-  ENNReal.toReal_nonneg
-
-/-- The rank-failure probability is at most one. -/
-theorem sparseFailProb_le_one [Fintype F] (ω : KLeftRegularConfig n m k) :
-    sparseFailProb F ω ≤ 1 :=
-  PMF.toOuterMeasure_toReal_le_one _ _
+/-- The probability (in `ℝ≥0∞`), over uniformly random field weights, that the weighted sparse
+matrix of `ω` fails to have full row rank. -/
+noncomputable def sparseFailProb (F : Type*) [Field F] [Fintype F]
+    (ω : Fin n → Finset (Fin m)) : ℝ≥0∞ :=
+  (PMF.uniformOfFintype (Fin n → Fin m → F)).toOuterMeasure
+    {w | ¬ Function.Surjective (sparseMatrix ω w).mulVec}
 
 /-- **Full row rank of a random weighted sparse matrix with a left-perfect matching**: if the
-configuration `ω` admits a left-perfect matching, then over uniformly random field weights the
+support map `ω` admits a left-perfect matching, then over uniformly random field weights the
 sparse matrix fails to have full row rank with probability at most `n / |F|` (by reducing the
 matched square submatrix to the Edmonds determinant test
 `Cslib.Algorithms.Matching.card_det_edmondsEval_eq_zero_div_le` via Schwartz–Zippel
 [Schwartz1980; Zippel1979]). -/
 theorem sparseFailProb_le_of_hasLeftPerfectMatching [Fintype F]
-    (ω : KLeftRegularConfig n m k) (hω : HasLeftPerfectMatching ω) :
-    sparseFailProb F ω ≤ n / Fintype.card F := by
+    (ω : Fin n → Finset (Fin m)) (hω : HasLeftPerfectMatching ω) :
+    sparseFailProb F ω ≤ (n : ℝ≥0∞) / Fintype.card F := by
   classical
   obtain ⟨f, hf, hmem⟩ := hω
-  let G : Fin n × Fin n → Bool := fun p => decide (f p.2 ∈ (ω p.1).val)
+  let G : Fin n × Fin n → Bool := fun p => decide (f p.2 ∈ ω p.1)
   let proj : (Fin n → Fin m → F) → (Fin n × Fin n → F) := fun w p => w p.1 (f p.2)
   have hG : Cslib.Circuits.BipartiteMatching.HasPerfectMatching G :=
     ⟨Equiv.refl _, fun i => decide_eq_true (hmem i)⟩
@@ -423,17 +391,39 @@ theorem sparseFailProb_le_of_hasLeftPerfectMatching [Fintype F]
     by_contra hne
     exact hw (surjective_mulVec_of_det_submatrix_ne_zero _ f (by rwa [hmat w]))
   have hmono : sparseFailProb F ω ≤
-      ((PMF.uniformOfFintype (Fin n × Fin n → F)).toOuterMeasure
-        {r | (Cslib.Algorithms.Matching.edmondsEval G r).det = 0}).toReal := by
+      (PMF.uniformOfFintype (Fin n × Fin n → F)).toOuterMeasure
+        {r | (Cslib.Algorithms.Matching.edmondsEval G r).det = 0} := by
     rw [sparseFailProb, ← hproj, PMF.toOuterMeasure_map_apply]
-    exact PMF.toOuterMeasure_toReal_mono _ hsub
-  have hsz := (NNRat.cast_le (K := ℝ)).mpr
+    exact (PMF.uniformOfFintype (Fin n → Fin m → F)).toOuterMeasure.mono hsub
+  have hsz := ENNReal.coe_le_coe.mpr <| (NNRat.cast_le (K := NNReal)).mpr
     (Cslib.Algorithms.Matching.card_det_edmondsEval_eq_zero_div_le (R := F) hG Finset.univ)
-  rw [PMF.toOuterMeasure_uniformOfFintype_toReal] at hmono
-  simp only [Set.mem_ofPred_eq, Fintype.card_fun, Nat.cast_pow] at hmono
-  simp only [Fintype.piFinset_univ, Finset.card_univ, Fintype.card_fin,
-    NNRat.cast_div, NNRat.cast_pow, NNRat.cast_natCast] at hsz
+  rw [PMF.toOuterMeasure_uniformOfFintype] at hmono
+  simp only [Set.mem_ofPred_eq, Fintype.card_fun, Nat.cast_pow, ← div_eq_mul_inv] at hmono
+  simp only [Fintype.piFinset_univ, Finset.card_univ, Fintype.card_fin, NNRat.cast_div,
+    NNRat.cast_pow, NNRat.cast_natCast,
+    ENNReal.coe_div (pow_ne_zero _ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)),
+    ENNReal.coe_div (Nat.cast_ne_zero.mpr Fintype.card_ne_zero),
+    ENNReal.coe_pow, ENNReal.coe_natCast] at hsz
   exact hmono.trans hsz
+
+/-- **Rank failure of `sparseOKVS`**: for any injective key list `keys` whose hashed support sets
+admit a left-perfect matching, over uniformly random key weights the row matrix of `sparseOKVS`
+fails to have full row rank with probability at most `n / |F|`. -/
+theorem sparseOKVS_failProb_le [Fintype F] {K : Type*} [Fintype K] [DecidableEq K]
+    (hashSet : K → Finset (Fin m)) {keys : Fin n → K} (hkeys : Function.Injective keys)
+    (hmatch : HasLeftPerfectMatching (hashSet ∘ keys)) :
+    (PMF.uniformOfFintype (K → Fin m → F)).toOuterMeasure
+        {w | ¬ Function.Surjective ((sparseOKVS hashSet w).rowMatrix keys).mulVec} ≤
+      (n : ℝ≥0∞) / Fintype.card F := by
+  have hmap : (PMF.uniformOfFintype (K → Fin m → F)).map (fun w => w ∘ keys) =
+      PMF.uniformOfFintype (Fin n → Fin m → F) :=
+    PMF.uniformOfFintype_map_comp hkeys
+  have hpre : {w : K → Fin m → F |
+      ¬ Function.Surjective ((sparseOKVS hashSet w).rowMatrix keys).mulVec} =
+      (fun w => w ∘ keys) ⁻¹'
+        {w | ¬ Function.Surjective (sparseMatrix (hashSet ∘ keys) w).mulVec} := rfl
+  rw [hpre, ← PMF.toOuterMeasure_map_apply, hmap]
+  exact sparseFailProb_le_of_hasLeftPerfectMatching (hashSet ∘ keys) hmatch
 
 end Sparse
 
