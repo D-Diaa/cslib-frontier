@@ -19,8 +19,9 @@ External-module non-vacuity tests for `CslibFrontier.Crypto.Protocols.Plookup.KZ
 `CslibFrontierTests.Crypto.KZG.testPairing` at prime `p = 7` (`d = 1`, `ω = 2` primitive 3rd root
 of unity, SRS degree `4`, trapdoor `τ = 3`):
 
-1. **Completeness and strict-PPT reduction**: jointly exercises `plookupKZG_complete` and
-   `isPPT_plookupTranscriptToQSDH`.
+1. **Completeness at concrete challenges**: `plookupKZG_complete` at `(β, γ, v, ζ) = (0, γ, 1, 0)`
+   for a `γ` with nonzero grand-product denominators, witnessing that the denominator guard is
+   satisfiable.
 2. **Nontrivial winning transcript-binding break**: two verifying ten-slot transcripts against zero
    commitments that disagree on slot `f(0)` (`0 ≠ 1`), on which
    `plookupTranscriptExtractQSDH_sound` yields a valid `q`-SDH witness.
@@ -62,33 +63,28 @@ private theorem kzgVerifySingle_zero_forge_p7 :
     testPairing.pair p7 (-(3 : ZMod 7)⁻¹) ((3 : ZMod 7) • testPairing.G₁.generator p7)
   rw [h1, h2, h3]
 
-/-- Joint concrete witness over `testPairing` at `p = 7`, `τ = 3`: exercises `plookupKZG_complete`
-and `isPPT_plookupTranscriptToQSDH`. -/
+/-- Completeness witness over `testPairing` at `p = 7`, `τ = 3`: for `f = (3, 1)` and
+`t = (1, 3, 5)`, `plookupKZG_complete` yields a merged vector `s` and a `γ` with nonzero
+grand-product denominators at `β = 0`, and the honest KZG-compiled proof verifies at the concrete
+challenges `(β, γ, v, ζ) = (0, γ, 1, 0)`. -/
 example :
     let srs := KZGSRS.setup testPairing p7 4 (3 : ZMod 7)
     let t : Fin 3 → ZMod 7 := ![1, 3, 5]
     let f : Fin 2 → ZMod 7 := ![3, 1]
-    let s0 : PlookupSlotWord := ⟨0, []⟩
-    let o0 : PlookupOpenWords := ⟨s0, s0, s0, s0, s0, s0, s0, s0, s0, s0⟩
-    let c0 : PlookupCommitments (List Bool) := ⟨[], [], [], [], [], []⟩
-    let A : PlookupKZGTranscriptBindAdversary testPairing :=
-      fun _ _ => pure ⟨c0, 2, 0, o0, o0⟩
-    (∃ s : Fin 5 → ZMod 7,
-      ∀ β γ v ζ : ZMod 7,
-        (∀ k : Fin 2, plookupDen (plookupSplitH₁ s) (plookupSplitH₂ s) β γ k ≠ 0) →
+    ∃ (s : Fin 5 → ZMod 7) (γ : ZMod 7),
+      (∀ k : Fin 2, plookupDen (plookupSplitH₁ s) (plookupSplitH₂ s) 0 γ k ≠ 0) ∧
         let fPoly := plookupInterp 1 (2 : ZMod 7) (Fin.snoc f 0)
         let tPoly := plookupInterp 1 (2 : ZMod 7) t
         let h₁Poly := plookupInterp 1 (2 : ZMod 7) (plookupSplitH₁ s)
         let h₂Poly := plookupInterp 1 (2 : ZMod 7) (plookupSplitH₂ s)
         let zPoly := plookupInterp 1 (2 : ZMod 7)
-          (plookupGrandProd f t (plookupSplitH₁ s) (plookupSplitH₂ s) β γ)
-        let qPoly := plookupQuotPoly 1 (2 : ZMod 7) β γ v fPoly tPoly h₁Poly h₂Poly zPoly
-        plookupKZGVerify srs 1 2 β γ v ζ
+          (plookupGrandProd f t (plookupSplitH₁ s) (plookupSplitH₂ s) 0 γ)
+        let qPoly := plookupQuotPoly 1 (2 : ZMod 7) 0 γ 1 fPoly tPoly h₁Poly h₂Poly zPoly
+        plookupKZGVerify srs 1 2 0 γ 1 0
           (plookupKZGCommit srs fPoly tPoly h₁Poly h₂Poly zPoly qPoly)
-          (plookupKZGEvals (2 : ZMod 7) ζ fPoly tPoly h₁Poly h₂Poly zPoly qPoly)
-          (plookupKZGOpen srs 2 ζ fPoly tPoly h₁Poly h₂Poly zPoly qPoly) = true) ∧
-      (plookupTranscriptToQSDH testPairing A).IsPPT := by
-  intro srs t f s0 o0 c0 A
+          (plookupKZGEvals (2 : ZMod 7) 0 fPoly tPoly h₁Poly h₂Poly zPoly qPoly)
+          (plookupKZGOpen srs 2 0 fPoly tPoly h₁Poly h₂Poly zPoly qPoly) = true := by
+  intro srs t f
   have hω : IsPrimitiveRoot (2 : ZMod 7) 3 :=
     IsPrimitiveRoot.mk_of_lt (2 : ZMod 7) (by decide) (by decide) fun l hl1 hl2 => by
       interval_cases l <;> decide
@@ -96,11 +92,27 @@ example :
     fin_cases i
     · exact ⟨1, by decide⟩
     · exact ⟨0, by decide⟩
-  have hA : A.IsPPT :=
-    (ComputableInPolyTime.const (⟨c0, 2, 0, o0, o0⟩ : PlookupTranscriptBreak)).isPPTOn
-  exact ⟨plookupKZG_complete (P := testPairing) (desc := p7) (tSrs := 4) (3 : ZMod 7) hω
-      (by omega) hf,
-    isPPT_plookupTranscriptToQSDH testPairing hA⟩
+  obtain ⟨s, hs⟩ :=
+    plookupKZG_complete (P := testPairing) (desc := p7) (tSrs := 4) (3 : ZMod 7) hω (by omega) hf
+  let bad : Finset (ZMod 7) :=
+    {-plookupSplitH₁ (d := 1) s 0, -plookupSplitH₁ (d := 1) s 1,
+      -plookupSplitH₂ (d := 1) s 0, -plookupSplitH₂ (d := 1) s 1}
+  have hbad_lt : bad.card < (Finset.univ : Finset (ZMod 7)).card := by
+    calc bad.card ≤ 4 := by
+          refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+          refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+          refine (Finset.card_insert_le _ _).trans (Nat.succ_le_succ ?_)
+          simp
+      _ < 7 := by decide
+      _ = (Finset.univ : Finset (ZMod 7)).card := by simp [ZMod.card]
+  obtain ⟨γ, _, hγ⟩ := Finset.exists_mem_notMem_of_card_lt_card hbad_lt
+  have hden : ∀ k : Fin 2, plookupDen (plookupSplitH₁ s) (plookupSplitH₂ s) 0 γ k ≠ 0 := by
+    intro k
+    have hne : ∀ x : ZMod 7, -x ∈ bad → γ + x ≠ 0 := fun x hx h0 =>
+      hγ (by rwa [eq_neg_of_add_eq_zero_left h0])
+    fin_cases k <;> simp only [plookupDen, add_zero, mul_one, zero_mul] <;>
+      exact mul_ne_zero (hne _ (by simp [bad])) (hne _ (by simp [bad]))
+  exact ⟨s, γ, hden, hs 0 γ 1 0 hden⟩
 
 /-- Nontrivial winning Plookup KZG transcript-binding witness over `testPairing` at `p = 7`,
 `τ = 3`: two verifying ten-slot transcripts for zero commitments disagree on slot `f(0)` (`0 ≠ 1`),

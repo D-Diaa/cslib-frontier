@@ -58,7 +58,8 @@ This module formalizes the KZG-compiled algebraic verifier, its completeness, an
 evaluation-check-or-extraction step, and word-level transcript evaluation binding under
 `BonehBoyenSig.QSDHHard`; no primary-source theorem or section locators or `register_result` entry
 are claimed. These are original steps toward
-soundness of the KZG-compiled Plookup argument, not that soundness theorem itself: neither the
+soundness of the KZG-compiled Plookup argument (tracked in #13158), not that soundness theorem
+itself: neither the
 extraction step nor the binding reduction extracts a lookup witness from an arbitrary prover. Key
 boundaries:
 
@@ -94,8 +95,10 @@ boundaries:
   `Cslib.Crypto.Protocols.Plookup.PlookupTranscriptBreak`,
   `Cslib.Crypto.Protocols.Plookup.PlookupKZGTranscriptBindAdversary`,
   `Cslib.Crypto.Protocols.Plookup.plookupKZGTranscriptBindGame`,
-  `Cslib.Crypto.Protocols.Plookup.plookupTranscriptToQSDH`: word-level transcript-binding game and
-  uniform strict-PPT reduction to `BonehBoyenSig.qsdhGame`.
+  `Cslib.Crypto.Protocols.Plookup.plookupTranscriptExtractQSDH`,
+  `Cslib.Crypto.Protocols.Plookup.plookupTranscriptToQSDH`: word-level transcript-binding game, the
+  deterministic extractor of a `q`-SDH candidate from a transcript break, and the uniform strict-PPT
+  reduction to `BonehBoyenSig.qsdhGame`.
 
 ## Main results
 
@@ -105,6 +108,8 @@ boundaries:
 * `Cslib.Crypto.Protocols.Plookup.plookupKZGVerify_evalCheck_or_extractTrapdoor`: a verifying
   proof against honest commitments either passes the quotient identity at `ζ` or makes
   `plookupKZGExtract` return a valid shifted trapdoor witness.
+* `Cslib.Crypto.Protocols.Plookup.plookupTranscriptExtractQSDH_sound`: every winning transcript
+  break extracts a valid `q`-SDH witness.
 * `Cslib.Crypto.Protocols.Plookup.isPPT_plookupTranscriptToQSDH`,
   `Cslib.Crypto.Protocols.Plookup.succProbability_plookupKZGTranscriptBindGame_le_qsdhGame`,
   `Cslib.Crypto.Protocols.Plookup.negligible_plookupKZGTranscriptBindGame_of_qsdhHard`: uniform
@@ -408,13 +413,12 @@ forged slot in the order `f(ζ), t(ζ), t(ωζ), h₁(ζ), h₁(ωζ), h₂(ζ),
   (plookupForgedSlotExtract srs zPoly (ω * ζ) evals.evalZShift opens.proofZShift).or <|
   plookupForgedSlotExtract srs qPoly ζ evals.evalQ opens.proofQ
 
-/-- **Evaluation check or trapdoor extraction for KZG-compiled Plookup**: whenever
+/-- Step toward KZG-compiled Plookup soundness (#13158), not that soundness theorem: whenever
 `plookupKZGVerify` accepts a proof `(evals, opens)` against honest commitments to degree-`≤ tSrs`
 polynomials `(fPoly, tPoly, h₁Poly, h₂Poly, zPoly, qPoly)`, either the committed polynomials
 satisfy the aggregated subgroup quotient identity at `ζ`, or the `τ`-free extractor
 `plookupKZGExtract` returns `some (z, w)` with `τ ≠ z`, `w = (τ - z)⁻¹ • g₀`, and
-`e(w, [τ]₁ - z • g₁) = g_T`. This is a step toward soundness, not a soundness theorem: it assumes
-the commitments come from known polynomials. -/
+`e(w, [τ]₁ - z • g₁) = g_T`. It assumes the commitments come from known polynomials. -/
 theorem plookupKZGVerify_evalCheck_or_extractTrapdoor (τ : ZMod (P.G₀.order desc))
     (d : ℕ) (ω β γ v ζ : ZMod (P.G₀.order desc))
     {fPoly tPoly h₁Poly h₂Poly zPoly qPoly : Polynomial (ZMod (P.G₀.order desc))}
@@ -862,8 +866,8 @@ theorem succProbability_plookupKZGTranscriptBindGame_le_qsdhGame (P : PairingGro
   · exact zero_le
   · exact le_rfl
 
-/-- **Asymptotic Plookup KZG transcript binding under `BonehBoyenSig.QSDHHard`**: if
-`QSDHHard P setup` holds and `deg` is polynomially bounded, every uniform strict-PPT adversary
+/-- Step toward KZG-compiled Plookup soundness (#13158): under the novel assumption
+`BonehBoyenSig.QSDHHard P setup` and polynomially bounded `deg`, every uniform strict-PPT adversary
 breaks Plookup KZG transcript evaluation binding with negligible probability. -/
 theorem negligible_plookupKZGTranscriptBindGame_of_qsdhHard (P : PairingGroupFamily)
     (deg : ℕ → ℕ) (hdeg : PolynomiallyBounded deg) (setup : ℕ → PMF P.G₀.Desc)
