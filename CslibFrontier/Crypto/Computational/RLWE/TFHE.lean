@@ -751,7 +751,7 @@ theorem pbs_correct_of_scaled {d q ℓ ℓ_ks n : ℕ} [NeZero d] [NeZero q]
 `outMsg : ZMod p` at scale `⌊q / p⌋` and the input-independent output noise budget satisfies
 `2 * p * pbsNoiseBound ... + 2 * (p - 1) * (q % p) < q`, nearest-integer modulus-switch decoding
 `ZMod.modulusSwitch p` recovers `outMsg` from the refreshed ciphertext `pbs ... ct_in`. -/
-theorem pbs_decode_correct {d q ℓ ℓ_ks n p : ℕ} [NeZero d] [NeZero q] [NeZero p]
+theorem pbs_decode_correct {d q ℓ ℓ_ks n p : ℕ} [NeZero d] [NeZero p]
     (b_g b_ks B_rgsw B_lweks : ℕ)
     (hq_g : q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → Bool)
@@ -772,6 +772,7 @@ theorem pbs_decode_correct {d q ℓ ℓ_ks n p : ℕ} [NeZero d] [NeZero q] [NeZ
     (hbudget :
       2 * p * pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks + 2 * (p - 1) * (q % p) < q) :
     ZMod.modulusSwitch p ((pbs b_g b_ks bk ksk f ct_in).phase (binarySecret q s_in)) = outMsg := by
+  have : NeZero q := ⟨by omega⟩
   obtain ⟨e_out, hpbs_ph, hpbs_bd⟩ :=
     pbs_correct b_g b_ks B_rgsw B_lweks hq_g hq_ks S s_in bk e₀ e₁ hbk he₀ he₁ ksk e_ksk hksk
       he_ksk f hf ct_in m μ_q tol hct htol hflat
