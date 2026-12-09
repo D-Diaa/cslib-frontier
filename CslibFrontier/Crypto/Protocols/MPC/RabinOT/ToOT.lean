@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.MPC.Advantage
 public import CslibFrontier.Crypto.Protocols.MPC.BatchOT.Sequential
 public import CslibFrontier.Crypto.Protocols.MPC.RabinOT
-public import Mathlib.Algebra.Ring.BooleanRing
 
 import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -22,6 +21,7 @@ import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.Product
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.UniformRelabel
+import Mathlib.Algebra.Ring.BooleanRing
 
 /-!
 # 1-out-of-2 Oblivious Transfer from Rabin Oblivious Transfer
@@ -39,7 +39,7 @@ witness):
    the Rabin transfers; the receiver with choice bit `c` and uniform permutation `π` picks
    `(I₀, I₁)` so that on the good event (at least `k` received and at least `k` erased transfers),
    `I_c` has `k` received indices and `I_{!c}` has `k` erased ones; the sender replies
-   `z_b = m_b ⊕ ⨁_{j ∈ I_b} xs j` (`crepeauMask`) and the receiver unmasks `z_c`.
+   `z_b = m_b ⊕ ⨁_{j ∈ I_b} xs j` and the receiver unmasks `z_c`.
 3. **Security** (`semiHonestAdvantage_crepeauOT_le`, `crepeauOT_receiverPrivacy_exact`,
    `crepeauOT_output_error_le`): statistical semi-honest advantage at most `2 * exp (-k / 6)` for
    all `k : ℕ` (trivial at `k = 0` since advantage `≤ 1 ≤ 2`; via Hoeffding [Hoeffding1963] and
@@ -51,9 +51,8 @@ The reverse direction (`otWorld` to `rabinOTFunctionality`) is in
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.MPC.CrepeauCoins`, `Cslib.Crypto.Protocols.MPC.crepeauMask`,
-  `Cslib.Crypto.Protocols.MPC.crepeauOTSchedule`, `Cslib.Crypto.Protocols.MPC.crepeauOTProtocol`,
-  `Cslib.Crypto.Protocols.MPC.crepeauOTSim`
+* `Cslib.Crypto.Protocols.MPC.CrepeauCoins`, `Cslib.Crypto.Protocols.MPC.crepeauOTSchedule`,
+  `Cslib.Crypto.Protocols.MPC.crepeauOTProtocol`, `Cslib.Crypto.Protocols.MPC.crepeauOTSim`
 
 ## Main results
 
@@ -104,12 +103,6 @@ private def seqRabinReceived : (n : ℕ) → (i : Fin 2) → (Fin n → rabinOTS
   | n + 1, i, ans =>
     (fun s hs => (show s = i from hs) ▸ ans 0, seqRabinReceived n i fun j => ans j.succ)
 
-private theorem uniformOfFintype_fin_succ_bool (n : ℕ) :
-    PMF.uniformOfFintype (Fin (n + 1) → Bool) =
-      (PMF.uniformOfFintype Bool).bind fun b =>
-        (PMF.uniformOfFintype (Fin n → Bool)).map (Fin.cons b) := by
-  rw [← PMF.pi_uniformOfFintype, PMF.pi_fin_succ, PMF.pi_uniformOfFintype]
-
 private theorem evalWith_seqRabinSteps {Out : Fin 2 → Type} (n : ℕ) {State : Fin 2 → Type}
     (query : Fin n → (s : Fin 2) → State s → rabinOTSpec.Query () s)
     (output : (s : Fin 2) → State s → (Fin n → rabinOTSpec.Answer () s) → Out s)
@@ -124,7 +117,11 @@ private theorem evalWith_seqRabinSteps {Out : Fin 2 → Type} (n : ℕ) {State :
   | succ n ih =>
     rw [seqRabinSteps, Steps.evalWith_oracle, eval_rabinOTWorld, PMF.bind_map]
     simp only [Function.comp_def, ih, PMF.map_comp]
-    rw [uniformOfFintype_fin_succ_bool, PMF.map_bind]
+    rw [show PMF.uniformOfFintype (Fin (n + 1) → Bool) =
+        (PMF.uniformOfFintype Bool).bind fun b =>
+          (PMF.uniformOfFintype (Fin n → Bool)).map (Fin.cons b) by
+        rw [← PMF.pi_uniformOfFintype, PMF.pi_fin_succ, PMF.pi_uniformOfFintype],
+      PMF.map_bind]
     congr 1
     funext b
     rw [PMF.map_comp]
@@ -204,7 +201,7 @@ private def crepeauSelectSubsets (k : ℕ) (c : Bool) (u : Fin (3 * k) → Bool)
 
 /-- The sender's masked messages `(m₀ + ⊕_{j ∈ I₀} xs j, m₁ + ⊕_{j ∈ I₁} xs j)`, where `+` is
 `Bool` XOR. -/
-@[expose] def crepeauMask {n : ℕ} (m : Bool × Bool) (xs : Fin n → Bool)
+private def crepeauMask {n : ℕ} (m : Bool × Bool) (xs : Fin n → Bool)
     (I : Finset (Fin n) × Finset (Fin n)) : Bool × Bool :=
   (m.1 + ∑ j ∈ I.1, xs j, m.2 + ∑ j ∈ I.2, xs j)
 
@@ -397,29 +394,19 @@ private theorem crepeau_badEvent_le (k : ℕ) :
         2 * k ≤ (Finset.univ.filter fun j => u j = true).card}).toReal ≤
       2 * Real.exp (-(k : ℝ) / 6) := by
   rw [← PMF.pi_uniformOfFintype]
-  have h := PMF.pi_sum_abs_sub_mean_ge_card_mul (fun _ : Fin (3 * k) => PMF.uniformOfFintype Bool)
-    (fun _ a => if a then (1 : ℝ) else 0) (by intro _ a _; cases a <;> simp)
-    (γ := 1 / 6) (by norm_num)
-  have hmean : (∑ i : Fin (3 * k), ∑ a : Bool,
-      ((PMF.uniformOfFintype Bool) a).toReal * (if a then (1 : ℝ) else 0)) = 3 * k / 2 := by
-    simp [PMF.uniformOfFintype_apply]
-    ring
-  have hsum : ∀ u : Fin (3 * k) → Bool,
-      (∑ i, (if u i then (1 : ℝ) else 0)) =
-        ((Finset.univ.filter fun j => u j = true).card : ℝ) := fun u => by
-    rw [Finset.sum_boole]
-  have hexp : -2 * (Fintype.card (Fin (3 * k)) : ℝ) * (1 / 6) ^ 2 = -(k : ℝ) / 6 := by
-    simp only [Fintype.card_fin]
-    push_cast
-    ring
+  have h := Cslib.Probability.PMF.iid_bool_count_far_le (N := 3 * k)
+    (PMF.uniformOfFintype Bool) (ε := (k : ℝ) / 2) (by positivity)
+  have hexp : -2 * ((k : ℝ) / 2) ^ 2 / (3 * k : ℕ) = -(k : ℝ) / 6 := by
+    rcases eq_or_ne k 0 with rfl | hk
+    · simp
+    · push_cast; field_simp; ring
   rw [hexp] at h
   refine le_trans (ENNReal.toReal_mono (PMF.toOuterMeasure_ne_top _ _)
     (MeasureTheory.OuterMeasure.mono _ fun u hu => ?_)) h
-  simp only [Set.mem_ofPred_eq, hmean, hsum, Fintype.card_fin] at hu ⊢
-  push_cast
+  simp only [Set.mem_ofPred_eq, PMF.uniformOfFintype_apply, Fintype.card_bool,
+    Nat.cast_ofNat, ENNReal.toReal_inv, ENNReal.toReal_ofNat, Nat.cast_mul] at hu ⊢
   rcases hu with hu | hu
-  · rw [abs_sub_comm]
-    exact le_abs.mpr (Or.inl (by cast_linarith [hu]))
+  · rw [abs_sub_comm]; exact le_abs.mpr (Or.inl (by cast_linarith [hu]))
   · exact le_abs.mpr (Or.inl (by cast_linarith [hu]))
 
 /-! ### Combinatorics of the subset selection -/

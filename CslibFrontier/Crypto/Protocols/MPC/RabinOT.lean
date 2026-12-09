@@ -61,7 +61,7 @@ receiver `some (q 0)` if `u` and `none` otherwise. -/
 
 /-- The ideal memoryless world of `rabinOTSpec`: it draws a fair erasure coin `u` and answers
 `rabinOTAnswer q u`. -/
-@[expose] noncomputable def rabinOTWorld : MultiOracleWorld rabinOTSpec :=
+noncomputable def rabinOTWorld : MultiOracleWorld rabinOTSpec :=
   fun _ q => do
     let u ← ProbComp.uniform Bool
     return rabinOTAnswer q u
