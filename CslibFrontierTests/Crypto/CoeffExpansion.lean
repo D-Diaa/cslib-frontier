@@ -195,40 +195,28 @@ theorem not_circularSecure_zeroNoise :
     have hpmf : distinguishingGame (circularRealEnsemble (fun _ => 1) (fun _ => 1) (fun _ => 2)
         (fun _ => 1) (fun _ => 1) (fun _ => le_rfl) (fun _ => zeroLaw) (fun _ => zeroLaw) κ)
         (firstKskBodyZero κ) = PMF.pure true := by
+      let : Finite (KeySwitchKey (2 ^ 1) 2 1) :=
+        Finite.of_injective
+          (fun k : KeySwitchKey (2 ^ 1) 2 1 => fun j => ((k.entries j).mask, (k.entries j).body))
+          fun ⟨_⟩ ⟨_⟩ h => by
+            congr; funext j
+            exact Ciphertext.ext (congrArg (fun f => (f j).1) h) (congrArg (fun f => (f j).2) h)
+      have hbind_pi {α β : Type} [Finite α] (q : Fin 1 → PMF α) (f : α → PMF β) :
+          (PMF.pi q).bind (fun a => f (a 0)) = (q 0).bind f := by
+        rw [← PMF.pi_map_eval q 0, PMF.bind_map]
+        rfl
       simp only [distinguishingGame_eq_bind, circularRealEnsemble, expandKSKLaw, BFV.polyLaw,
         zeroLaw, pmf_norm, firstKskBodyZero_encode, ProbComp.eval_pure, PMF.bind_const]
-      ext b
-      simp only [PMF.bind_apply, ExpandKey.ofRaw]
-      let μ : PMF (RawExpandKey 1 1 2 1) :=
-        PMF.pi fun r : Fin 1 => PMF.pi fun j : Fin 1 =>
-          (PMF.uniformOfFintype (Negacyclic (ZMod 2) (2 ^ 1))).bind fun a =>
-            PMF.pure (a, a * Negacyclic.ofCoeffs ((0 : Fin 1 → Fin 2 → ZMod 2) 0) +
-              (2 ^ (j.val * 1) : ZMod 2) • galoisAutomorph (2 ^ 1 / 2 ^ r.val + 1)
-                (odd_two_pow_div_add_one (Nat.lt_of_lt_of_le r.isLt le_rfl))
-                (Negacyclic.ofCoeffs ((0 : Fin 1 → Fin 2 → ZMod 2) 0)) +
-              Negacyclic.ofCoeffs ((0 : Fin 1 → Fin 2 → ZMod 2) 0))
-      change ∑' raw : RawExpandKey 1 1 2 1,
-          μ raw * PMF.pure (((raw 0 0).2.coeffs 0).val == 0) b = PMF.pure true b
-      calc ∑' raw : RawExpandKey 1 1 2 1, μ raw * PMF.pure (((raw 0 0).2.coeffs 0).val == 0) b
-          = ∑' raw : RawExpandKey 1 1 2 1, μ raw * PMF.pure true b := by
-            refine tsum_congr fun raw => ?_
-            by_cases h0 : (raw 0 0).2 = 0
-            · simp [h0]
-            · have hzero : μ raw = 0 := by
-                simp only [μ, PMF.pi_apply, Fin.prod_univ_one, PMF.bind_apply, PMF.pure_apply]
-                refine tsum_eq_zero_iff.mpr fun a => ?_
-                have hne : raw 0 0 ≠ (a, 0) := fun heq => h0 (congrArg Prod.snd heq)
-                have hzero_poly : a * Negacyclic.ofCoeffs (0 : Fin 2 → ZMod 2) +
-                    galoisAutomorph 3 (odd_two_pow_div_add_one (by decide : 0 < 1))
-                      (Negacyclic.ofCoeffs (0 : Fin 2 → ZMod 2)) +
-                    Negacyclic.ofCoeffs (0 : Fin 2 → ZMod 2) = 0 := by
-                  have hz : (Negacyclic.ofCoeffs (0 : Fin 2 → ZMod 2) :
-                      Negacyclic (ZMod 2) 2) = 0 := rfl
-                  simp [hz]
-                simp [hzero_poly, hne]
-              rw [hzero, zero_mul, zero_mul]
-        _ = PMF.pure true b := by
-            rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+      rw [hbind_pi _ (fun k : KeySwitchKey (2 ^ 1) 2 1 =>
+        PMF.pure ((((k.entries 0).body.coeffs 0).val == 0)))]
+      simp only [BFV.kskLaw, pmf_norm]
+      rw [hbind_pi _ (fun p : Negacyclic (ZMod 2) (2 ^ 1) × Negacyclic (ZMod 2) (2 ^ 1) =>
+        PMF.pure (((p.2.coeffs 0).val == 0)))]
+      have hz : (Negacyclic.ofCoeffs ((0 : Fin 1 → Fin (2 ^ 1) → ZMod 2) 0) :
+          Negacyclic (ZMod 2) (2 ^ 1)) = 0 := rfl
+      simp only [hz, mul_zero, map_zero, smul_zero, add_zero, pmf_norm, Negacyclic.coeffs_zero,
+        PMF.bind_const]
+      rfl
     rw [hpmf, PMF.pure_apply_self]
   have hideal (κ : ℕ) :
       distinguishingGame (circularIdealEnsemble (fun _ => 1) (fun _ => 1) (fun _ => 2)

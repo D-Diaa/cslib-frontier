@@ -18,7 +18,7 @@ negacyclic ring `R_Q = ℤ_Q[X] / (X^{2^{m'}} + 1)`, stacked on
 `CslibFrontier.Crypto.Computational.RLWE.Automorphism`, `KeySwitch`, and `BFV`:
 
 1. **Expansion keys and shifted half-trace identities** (`stepAutomorph`, `ExpandKey`,
-   `IsExpandKey`, `queryScale`, `two_pow_mul_inv_eq_one_of_odd`, `halfTrace_sub_cancel_of_support`,
+   `IsExpandKey`, `queryScale`, `halfTrace_sub_cancel_of_support`,
    `coeffs_negacyclicMonomial_two_mul_sub_mul`, `coeffs_negacyclicMonomial_mul_halfTrace_sub`):
    bundles the `m` unscaled BFV Galois key-switching keys for `τ_{2^{m'} / 2^r + 1}` (`r : Fin m`)
    and proves that subtracting `τ_{2^{m'} / 2^r + 1}(p)` and multiplying by `X^{2 * 2^{m'} - 2^r}`
@@ -122,7 +122,7 @@ coefficient expansion. -/
   (2 ^ m : ZMod Q)⁻¹ * (BFV.delta Q q : ZMod Q)
 
 /-- In `ZMod Q` with `Odd Q`, `(2 ^ m : ZMod Q) * (2 ^ m : ZMod Q)⁻¹ = 1`. -/
-theorem two_pow_mul_inv_eq_one_of_odd {Q : ℕ} (hQ : Odd Q) (m : ℕ) :
+private theorem two_pow_mul_inv_eq_one_of_odd {Q : ℕ} (hQ : Odd Q) (m : ℕ) :
     (2 ^ m : ZMod Q) * (2 ^ m : ZMod Q)⁻¹ = 1 := by
   have hcop : Nat.Coprime (2 ^ m) Q := ((Nat.coprime_two_right.mpr hQ).pow_right m).symm
   simpa only [Nat.cast_pow, Nat.cast_ofNat] using ZMod.coe_mul_inv_eq_one (2 ^ m) hcop
@@ -148,38 +148,60 @@ theorem halfTrace_sub_cancel_of_support {R : Type*} [CommRing R] {m r : ℕ} (hr
       hr1 (dvd_trans (Nat.pow_dvd_pow 2 (Nat.le_succ r)) h)
     simp [hr1, hnot, hsupp i hr1]
 
-/-- Coefficient formula for shifting a negacyclic polynomial down by `X^{2d - s}` (`0 < s < d`):
+/-- Coefficient formula for shifting a negacyclic polynomial down by `X^{2d - s}` (`s ≤ d`):
 moves coefficient `i + s` to index `i` without sign change when `i + s < d`, and negates the
 wrapped tail coefficient `i + s - d` otherwise. -/
 theorem coeffs_negacyclicMonomial_two_mul_sub_mul {R : Type*} [CommRing R] {d s : ℕ}
-    (hs0 : 0 < s) (hsd : s < d) (q : Negacyclic R d) (i : Fin d) :
+    (hsd : s ≤ d) (q : Negacyclic R d) (i : Fin d) :
     (negacyclicMonomial (2 * d - s) * q).coeffs i =
       if h : i.val + s < d then
         q.coeffs ⟨i.val + s, h⟩
       else
         -q.coeffs ⟨i.val + s - d, by omega⟩ := by
-  have hmod : (2 * d - s) % d = d - s := by
-    rw [show 2 * d - s = d + (d - s) by omega, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-  have hdiv : (2 * d - s) / d = 1 := by
-    rw [show 2 * d - s = d + (d - s) by omega, Nat.add_div_left _ (by omega),
-      Nat.div_eq_of_lt (by omega)]
-  let j₀ : Fin d := ⟨d - s, by omega⟩
-  rw [mul_comm, Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct,
-    Finset.sum_eq_single j₀]
-  · simp only [coeffs_negacyclicMonomial, hmod, hdiv, j₀, ↓reduceIte, pow_one, rotMatrix,
-      Matrix.of_apply]
-    by_cases hlt : i.val + s < d
-    · have hnot : ¬ (d - s ≤ i.val) := by omega
-      rw [dite_eq_right hnot, dite_eq_left hlt, neg_mul_neg, mul_one]
-      exact congrArg q.coeffs (Fin.ext (by dsimp only; omega))
-    · have hle : d - s ≤ i.val := by omega
-      rw [dite_eq_left hle, dite_eq_right hlt, mul_neg_one]
+  have hd : 0 < d := lt_of_le_of_lt (Nat.zero_le _) i.isLt
+  by_cases hs0 : s = 0
+  · subst hs0
+    have h2d : negacyclicMonomial (R := R) (d := d) (2 * d - 0) = 1 := by
+      ext j
+      simp only [Nat.sub_zero, coeffs_negacyclicMonomial, Nat.mul_mod_left,
+        Nat.mul_div_left 2 hd, neg_sq, one_pow, Negacyclic.coeffs_one]
+      by_cases hj : j.val = 0 <;> simp [hj, eq_comm]
+    rw [h2d, one_mul, dite_eq_left (by omega : i.val + 0 < d)]
+    rfl
+  · by_cases hsd' : s = d
+    · have h2dd : 2 * d - s = d := by omega
+      have hds : negacyclicMonomial (R := R) (d := d) (2 * d - s) = -1 := by
+        ext j
+        simp only [h2dd, coeffs_negacyclicMonomial, Nat.mod_self,
+          Nat.div_self hd, pow_one, Negacyclic.coeffs_neg]
+        by_cases hj : j.val = 0 <;> simp [hj, eq_comm]
+      rw [hds, neg_one_mul, dite_eq_right (by omega : ¬ (i.val + s < d)), Negacyclic.coeffs_neg,
+        Pi.neg_apply]
       exact congrArg (fun x => -q.coeffs x) (Fin.ext (by dsimp only; omega))
-  · intro j _ hj
-    have hne : d - s ≠ j.val := fun h => hj (Fin.ext h.symm)
-    simp [coeffs_negacyclicMonomial, hmod, hne]
-  · intro hj
-    exact absurd (Finset.mem_univ j₀) hj
+    · have hs0_pos : 0 < s := Nat.pos_of_ne_zero hs0
+      have hsd_lt : s < d := lt_of_le_of_ne hsd hsd'
+      have hmod : (2 * d - s) % d = d - s := by
+        rw [show 2 * d - s = d + (d - s) by omega, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+      have hdiv : (2 * d - s) / d = 1 := by
+        rw [show 2 * d - s = d + (d - s) by omega, Nat.add_div_left _ (by omega),
+          Nat.div_eq_of_lt (by omega)]
+      let j₀ : Fin d := ⟨d - s, by omega⟩
+      rw [mul_comm, Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct,
+        Finset.sum_eq_single j₀]
+      · simp only [coeffs_negacyclicMonomial, hmod, hdiv, j₀, ↓reduceIte, pow_one, rotMatrix,
+          Matrix.of_apply]
+        by_cases hlt : i.val + s < d
+        · have hnot : ¬ (d - s ≤ i.val) := by omega
+          rw [dite_eq_right hnot, dite_eq_left hlt, neg_mul_neg, mul_one]
+          exact congrArg q.coeffs (Fin.ext (by dsimp only; omega))
+        · have hle : d - s ≤ i.val := by omega
+          rw [dite_eq_left hle, dite_eq_right hlt, mul_neg_one]
+          exact congrArg (fun x => -q.coeffs x) (Fin.ext (by dsimp only; omega))
+      · intro j _ hj
+        have hne : d - s ≠ j.val := fun h => hj (Fin.ext h.symm)
+        simp [coeffs_negacyclicMonomial, hmod, hne]
+      · intro hj
+        exact absurd (Finset.mem_univ j₀) hj
 
 /-- Shifted half-trace difference: multiplying `p - τ_{2^{m'} / 2^r + 1}(p)` by
 `X^{2 * 2^{m'} - 2^r}` moves surviving coefficients from `i + 2^r` down to `i` (with
@@ -193,7 +215,7 @@ theorem coeffs_negacyclicMonomial_mul_halfTrace_sub {R : Type*} [CommRing R] {m'
         2 * p.coeffs ⟨i.val + 2 ^ r, h.2⟩
       else 0 := by
   have h2r_lt : 2 ^ r < 2 ^ m' := Nat.pow_lt_pow_right (by decide) hr
-  rw [coeffs_negacyclicMonomial_two_mul_sub_mul (Nat.two_pow_pos r) h2r_lt]
+  rw [coeffs_negacyclicMonomial_two_mul_sub_mul h2r_lt.le]
   by_cases hlt : i.val + 2 ^ r < 2 ^ m'
   · rw [dite_eq_left hlt, halfTrace_sub_cancel_of_support hr p hsupp]
     have hiff : (2 ^ r ∣ i.val + 2 ^ r ∧ ¬ 2 ^ (r + 1) ∣ i.val + 2 ^ r) ↔ 2 ^ (r + 1) ∣ i.val := by
@@ -258,10 +280,7 @@ theorem expandStep_phase_and_noise_le {m m' Q ℓ B_ksk B_in : ℕ}
     (hm : m ≤ m') [NeZero Q] (b : ℕ) (hQ : Q ≤ 2 ^ (ℓ * b)) (r : Fin m)
     (z : Negacyclic (ZMod Q) (2 ^ m')) (ksk_r : KeySwitchKey (2 ^ m') Q ℓ)
     (e_ksk : Fin ℓ → Negacyclic ℤ (2 ^ m'))
-    (hksk : BFV.IsKSK b z
-      (galoisAutomorph (2 ^ m' / 2 ^ r.val + 1)
-        (odd_two_pow_div_add_one (Nat.lt_of_lt_of_le r.isLt hm)) z)
-      ksk_r e_ksk)
+    (hksk : BFV.IsKSK b z (stepAutomorph hm r z) ksk_r e_ksk)
     (he_ksk : ∀ j i, |(e_ksk j).coeffs i| ≤ B_ksk)
     (ct : Ciphertext (2 ^ m') Q) (p : Negacyclic (ZMod Q) (2 ^ m')) (e_in : Negacyclic ℤ (2 ^ m'))
     (hph : ct.phase z = p + castPoly e_in)
@@ -425,31 +444,23 @@ theorem expand_keySwitch_count_eq {m m' Q ℓ : ℕ} (hm : m ≤ m') (b : ℕ)
     (ksks : ExpandKey m m' Q ℓ) (ct : Ciphertext (2 ^ m') Q) :
     (expandWithCount hm b ksks m le_rfl ct).2 = 2 ^ m - 1 ∧
       (expandBuild hm b ksks m le_rfl ct).internalNodes = 2 ^ m - 1 := by
-  have hcnt : ∀ (k : ℕ) (hk : k ≤ m) (ct' : Ciphertext (2 ^ m') Q),
-      (expandWithCount hm b ksks k hk ct').2 = 2 ^ k - 1 := by
+  have heq : ∀ (k : ℕ) (hk : k ≤ m) (ct' : Ciphertext (2 ^ m') Q),
+      (expandWithCount hm b ksks k hk ct').2 = (expandBuild hm b ksks k hk ct').internalNodes := by
     intro k
     induction k with
     | zero => intros; rfl
     | succ k ih =>
       intro hk ct'
-      simp only [expandWithCount]
+      simp only [expandWithCount, expandBuild, ExpandTree.internalNodes]
       rw [ih (by omega), ih (by omega)]
-      have hpos : 1 ≤ 2 ^ k := Nat.one_le_two_pow
-      rw [pow_succ']
-      omega
-  exact ⟨hcnt m le_rfl ct, expandBuild_internalNodes hm b ksks m le_rfl ct⟩
+  exact ⟨(heq m le_rfl ct).trans (expandBuild_internalNodes hm b ksks m le_rfl ct),
+    expandBuild_internalNodes hm b ksks m le_rfl ct⟩
 
-/-- Branch-indexed phase, support, and `ℓ_∞` noise invariant for `expandStep`: selects the even
-(`odd = false`) or odd (`odd = true`) child ciphertext and yields the updated support, upper-index
-vanishing, shifted coefficient formula, and noise bound. -/
-theorem expandStep_branch_phase_and_noise_le {m m' Q ℓ B_ksk B_in : ℕ}
+private theorem expandStep_branch_phase_and_noise_le {m m' Q ℓ B_ksk B_in : ℕ}
     (hm : m ≤ m') [NeZero Q] (b : ℕ) (hQ : Q ≤ 2 ^ (ℓ * b)) (r : Fin m)
     (z : Negacyclic (ZMod Q) (2 ^ m')) (ksk_r : KeySwitchKey (2 ^ m') Q ℓ)
     (e_ksk : Fin ℓ → Negacyclic ℤ (2 ^ m'))
-    (hksk : BFV.IsKSK b z
-      (galoisAutomorph (2 ^ m' / 2 ^ r.val + 1)
-        (odd_two_pow_div_add_one (Nat.lt_of_lt_of_le r.isLt hm)) z)
-      ksk_r e_ksk)
+    (hksk : BFV.IsKSK b z (stepAutomorph hm r z) ksk_r e_ksk)
     (he_ksk : ∀ j i, |(e_ksk j).coeffs i| ≤ B_ksk)
     (ct : Ciphertext (2 ^ m') Q) (p : Negacyclic (ZMod Q) (2 ^ m')) (e_in : Negacyclic ℤ (2 ^ m'))
     (hph : ct.phase z = p + castPoly e_in)

@@ -17,8 +17,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Probabilistic.Repeat
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.SIS.Module.ApproximateSampling
-import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.CloseTo.UniformNat
+import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Tactic.GameHop
@@ -38,16 +37,15 @@ rank-1 `ModuleLWE` and `CslibFrontier.Crypto.Computational.RLWE.BFV.Security`:
 
 1. **Key and ciphertext laws & concrete hybrid bounds** (`RawExpandKey`, `ExpandKey.ofRaw`,
    `uniformExpandKey`, `expandKSKLaw`, `withKeyLaw`, `withUniformKeyLaw`, `uniformLaw`,
-   `keys_advantage_le`, `keys_indcpa_advantage_le`): decomposes the distinguishing advantage of a
+   `keys_advantage_le`, `keys_oneTime_advantage_le`): decomposes the distinguishing advantage of a
    compressed query ciphertext paired with its `m` Galois expansion keys `{2^{m'} / 2^r + 1}` from
    uniform (or between two fixed compressed plaintexts `m₀, m₁`) into the circular-security
    decoupling gap plus rank-1 `ModuleLWE.advantage`.
 2. **Approximate uniform ciphertext and expansion-key word samplers**
-   (`uniformCiphertext_map_encodeCiphertext`, `exists_isPPTOn_approxUniformCiphertext`,
-   `exists_isPPTOn_approxUniformExpandKey`): constructs strict-PPT samplers within statistical
-   distance `2 * d / 2 ^ prec` (respectively `(1 / 2) ^ κ`) of encoded uniform RLWE ciphertexts and
-   expansion keys for arbitrary positive binary moduli `Q`, reusing
-   `exists_isPPTOn_sampleEncodedModuleMatrixWithPrecision`.
+   (`exists_isPPTOn_approxUniformCiphertext`, `exists_isPPTOn_approxUniformExpandKey`): constructs
+   strict-PPT samplers within statistical distance `2 * d / 2 ^ prec` (respectively `(1 / 2) ^ κ`)
+   of encoded uniform RLWE ciphertexts and expansion keys for arbitrary positive binary moduli `Q`,
+   reusing `exists_isPPTOn_sampleEncodedModuleMatrixWithPrecision`.
 3. **Novel Galois circular-security assumption and asymptotic indistinguishability steps**
    (`encodeExpandKey`, `encodeExpandAndSample`, `encodeExpandPair`, `circularRealEnsemble`,
    `circularIdealEnsemble`, `CircularSecure`, `realEnsemble`, `withUniformKeyEnsemble`,
@@ -93,10 +91,9 @@ Primary paper PDFs were not locally inspected for internal theorem or section lo
 ## Main results
 
 * `Cslib.Crypto.RLWE.CoeffExpansion.keys_advantage_le`,
-  `Cslib.Crypto.RLWE.CoeffExpansion.keys_indcpa_advantage_le`: concrete single-query and
+  `Cslib.Crypto.RLWE.CoeffExpansion.keys_oneTime_advantage_le`: concrete single-query and
   two-message hybrid distinguishing advantage bounds.
-* `Cslib.Crypto.RLWE.CoeffExpansion.uniformCiphertext_map_encodeCiphertext`,
-  `Cslib.Crypto.RLWE.CoeffExpansion.exists_isPPTOn_approxUniformCiphertext`,
+* `Cslib.Crypto.RLWE.CoeffExpansion.exists_isPPTOn_approxUniformCiphertext`,
   `Cslib.Crypto.RLWE.CoeffExpansion.exists_isPPTOn_approxUniformExpandKey`: uniform PPT approximate
   samplers for encoded uniform ciphertexts and expansion keys.
 * `Cslib.Crypto.RLWE.CoeffExpansion.indistinguishable_withUniformKeyEnsemble_of_circularSecure`,
@@ -147,12 +144,13 @@ key-switching keys for `τ_{2^{m'} / 2^r + 1}(z) → z` across `r : Fin m`. -/
 @[expose] noncomputable def expandKSKLaw {m m' Q : ℕ} (hm : m ≤ m') (ℓ b : ℕ) [NeZero Q]
     (errorLaw : PMF (Negacyclic (ZMod Q) (2 ^ m')))
     (z : Negacyclic (ZMod Q) (2 ^ m')) : PMF (ExpandKey m m' Q ℓ) :=
-  (PMF.pi fun r : Fin m =>
-    PMF.pi fun j : Fin ℓ => do
-      let a ← PMF.uniformOfFintype (Negacyclic (ZMod Q) (2 ^ m'))
-      let e ← errorLaw
-      return (a, a * z + (2 ^ (j.val * b) : ZMod Q) • stepAutomorph hm r z + e)).map
-    ExpandKey.ofRaw
+  letI : Finite (KeySwitchKey (2 ^ m') Q ℓ) :=
+    Finite.of_injective
+      (fun k : KeySwitchKey (2 ^ m') Q ℓ => fun j => ((k.entries j).mask, (k.entries j).body))
+      fun ⟨_⟩ ⟨_⟩ h => by
+        congr; funext j
+        exact Ciphertext.ext (congrArg (fun f => (f j).1) h) (congrArg (fun f => (f j).2) h)
+  (PMF.pi fun r : Fin m => BFV.kskLaw ℓ b errorLaw z (stepAutomorph hm r z)).map ExpandKey.mk
 
 /-- Joint law `(ct_s, ksks)` of a compressed query ciphertext `(a, a * z + e + m_scaled)` paired
 with the `m` Galois expansion keys under the same secret `z`. -/
@@ -185,6 +183,13 @@ with the `m` Galois expansion keys under the same secret `z`. -/
   let ksks ← uniformExpandKey m m' Q ℓ
   return (ct, ksks)
 
+private def mat1x1EquivPoly (d Q : ℕ) :
+    Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) ≃ Negacyclic (ZMod Q) d where
+  toFun A := Negacyclic.ofCoeffs (A 0 0)
+  invFun a := Matrix.of fun _ _ => a.coeffs
+  left_inv A := Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
+  right_inv _ := rfl
+
 private theorem withUniformKeyLaw_eq_moduleLWE_bind {m m' Q ℓ : ℕ} [NeZero Q]
     (secretLaw errorLaw : PMF (Fin 1 → Fin (2 ^ m') → ZMod Q))
     (m_scaled : Negacyclic (ZMod Q) (2 ^ m')) :
@@ -192,18 +197,13 @@ private theorem withUniformKeyLaw_eq_moduleLWE_bind {m m' Q ℓ : ℕ} [NeZero Q
       (uniformExpandKey m m' Q ℓ).bind fun ksks =>
         (ModuleLWE.sampleLaw secretLaw errorLaw).map fun p =>
           (BFV.shiftCt m_scaled (BFV.pairToCtEquiv (2 ^ m') Q p), ksks) := by
-  let eMat : Matrix (Fin 1) (Fin 1) (Fin (2 ^ m') → ZMod Q) ≃ Negacyclic (ZMod Q) (2 ^ m') :=
-    { toFun := fun A => Negacyclic.ofCoeffs (A 0 0)
-      invFun := fun a => Matrix.of fun _ _ => a.coeffs
-      left_inv := fun A => Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
-      right_inv := fun _ => rfl }
   unfold withUniformKeyLaw ModuleLWE.sampleLaw
   simp only [pmf_norm]
   refine congrArg (PMF.bind _) (funext fun ksks => congrArg (PMF.bind _) (funext fun z => ?_))
-  relabel_uniform ← eMat with A
+  relabel_uniform ← mat1x1EquivPoly (2 ^ m') Q with A
   refine congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_)
   refine Prod.ext (Ciphertext.ext rfl ?_) rfl
-  have hA : (eMat A).coeffs = A 0 0 := rfl
+  have hA : (mat1x1EquivPoly (2 ^ m') Q A).coeffs = A 0 0 := rfl
   ext i
   simp [hA, BFV.shiftCt, BFV.pairToCtEquiv_apply, ModuleLWE.sample, moduleSISMap]
 
@@ -253,7 +253,7 @@ theorem keys_advantage_le {m m' Q ℓ : ℕ} (hm : m ≤ m') [NeZero Q] (b : ℕ
 /-- Concrete two-message advantage bound for `(ct_s, ksks)`: distinguishes two fixed compressed
 plaintexts `m₀, m₁` with advantage bounded by the circular-security gaps plus two rank-1
 `ModuleLWE` advantages. -/
-theorem keys_indcpa_advantage_le {m m' Q ℓ : ℕ} (hm : m ≤ m') [NeZero Q] (b : ℕ)
+theorem keys_oneTime_advantage_le {m m' Q ℓ : ℕ} (hm : m ≤ m') [NeZero Q] (b : ℕ)
     (secretLaw errorLaw : PMF (Fin 1 → Fin (2 ^ m') → ZMod Q))
     (m₀ m₁ : Negacyclic (ZMod Q) (2 ^ m'))
     (D : Ciphertext (2 ^ m') Q × ExpandKey m m' Q ℓ → ProbComp Bool) :
@@ -427,23 +427,16 @@ private theorem computableInPolyTime_shiftSampleWord {Q : ℕ → ℕ} {coeffs :
   dsimp only [shiftSampleWord]
   polytime
 
-/-- Factorization of the encoded uniform RLWE ciphertext law into an independent uniform encoded
-`1 × 1` mask matrix and an independent uniform list of `d` canonical body residues. -/
-theorem uniformCiphertext_map_encodeCiphertext (d Q : ℕ) [NeZero Q] :
+private theorem uniformCiphertext_map_encodeCiphertext (d Q : ℕ) [NeZero Q] :
     ((PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q))).map
         ModuleSIS.encodeMatrix).bind (fun aWord =>
         ((PMF.uniformOfFintype (Fin d → ZMod Q)).map
           (fun v => List.ofFn fun i : Fin d => (v i).val)).map fun bCoeffs =>
           encProd encBits (encList encNat) (aWord, bCoeffs)) =
       (BFV.uniformCiphertext d Q).map BFV.encodeCiphertext := by
-  let eMat : Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) ≃ Negacyclic (ZMod Q) d :=
-    { toFun := fun A => Negacyclic.ofCoeffs (A 0 0)
-      invFun := fun a => Matrix.of fun _ _ => a.coeffs
-      left_inv := fun A => Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
-      right_inv := fun _ => rfl }
   let ePair : (Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) × (Fin d → ZMod Q)) ≃
       (Negacyclic (ZMod Q) d × Negacyclic (ZMod Q) d) :=
-    eMat.prodCongr
+    (mat1x1EquivPoly d Q).prodCongr
       { toFun := Negacyclic.ofCoeffs, invFun := Negacyclic.coeffs
         left_inv := fun _ => rfl, right_inv := fun _ => rfl }
   rw [BFV.uniformCiphertext]
@@ -504,18 +497,28 @@ theorem exists_isPPTOn_approxUniformCiphertext :
       ((PMF.uniformOfFintype (Fin d → ZMod Q)).map fun v => List.ofFn fun i : Fin d => (v i).val)
       (ProbComp.eval (bComp ((d, prec), Q)))
       ((d : ℝ≥0∞) / 2 ^ prec) := by
-    have hpi := (closeTo_uniform_sampleModNat (Q.size + prec) Q).iid d
-    simp only [PMF.iid_eq_pi, PMF.pi_uniformOfFintype] at hpi
-    have hqle : (Q : ℝ≥0∞) ≤ 2 ^ Q.size := by exact_mod_cast (Nat.lt_size_self Q).le
-    have hprec : (d : ℝ≥0∞) * (Q / 2 ^ (Q.size + prec)) ≤ d / 2 ^ prec := calc
-      (d : ℝ≥0∞) * (Q / 2 ^ (Q.size + prec)) = d * Q / 2 ^ (Q.size + prec) :=
-        (mul_div_assoc _ _ _).symm
-      _ ≤ d * 2 ^ Q.size / 2 ^ (Q.size + prec) := by gcongr
-      _ = d / 2 ^ prec := by
-        rw [pow_add, mul_comm (2 ^ Q.size), ENNReal.mul_div_mul_right _ _ (by positivity)
-          (by finiteness)]
-    rw [hb_eval]
-    exact (hpi.mono hprec).map _
+    have hprec := (closeTo_uniform_pi_sampleModNat_precision 1 1 d prec Q).map
+      (fun M : Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) =>
+        List.ofFn fun i : Fin d => (M 0 0 i).val)
+    let g : (Fin d → ZMod Q) → List ℕ := fun v => List.ofFn fun i => (v i).val
+    let eVec : Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) ≃ (Fin d → ZMod Q) :=
+      (mat1x1EquivPoly d Q).trans
+        ⟨Negacyclic.coeffs, Negacyclic.ofCoeffs, fun _ => rfl, fun _ => rfl⟩
+    have hL : (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q))).map
+        (fun M => List.ofFn fun i : Fin d => (M 0 0 i).val) =
+        (PMF.uniformOfFintype (Fin d → ZMod Q)).map g := by
+      relabel_uniform eVec
+    have hR : ((PMF.pi fun _ : Fin 1 => PMF.pi fun _ : Fin 1 => PMF.pi fun _ : Fin d =>
+          (ProbComp.eval (ProbComp.sampleModNat (Q.size + prec) Q)).map
+            (Nat.cast : ℕ → ZMod Q))).map
+        (fun M : Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) =>
+          List.ofFn fun i : Fin d => (M 0 0 i).val) =
+        ProbComp.eval (bComp ((d, prec), Q)) := by
+      change (PMF.pi fun _ : Fin 1 => PMF.pi fun _ : Fin 1 => _).map
+        ((g ∘ fun r : Fin 1 → Fin d → ZMod Q => r 0) ∘
+          fun M : Fin 1 → Fin 1 → Fin d → ZMod Q => M 0) = _
+      rw [← PMF.map_comp, PMF.pi_map_eval, ← PMF.map_comp, PMF.pi_map_eval, hb_eval]
+    simpa only [hL, hR, Nat.cast_one, one_mul] using hprec
   have hprod := ha_close.bind fun aWord _ => hb_close.map fun bCoeffs =>
     encProd encBits (encList encNat) (aWord, bCoeffs)
   have hR_ct : ProbComp.eval (sample ((d, prec), Q)) =
@@ -599,18 +602,6 @@ theorem exists_isPPTOn_approxUniformExpandKey (m m' Q ℓ : ℕ → ℕ) [∀ κ
         rw [ENNReal.mul_div_mul_left _ _ (by positivity) (by finiteness)]
         simp [one_div, ENNReal.inv_pow]
 
-private theorem computationallyIndistinguishable_of_closeTo_inv_two_pow
-    {X Y : ℕ → PMF (List Bool)}
-    (h : ∀ κ, CloseTo (X κ) (Y κ) ((1 / 2 : ℝ≥0) ^ κ : ℝ≥0∞)) :
-    ComputationallyIndistinguishable X Y := by
-  intro adversary _
-  have hle (κ : ℕ) :
-      Game.advantage (distinguishingGame (X κ) (adversary κ))
-        (distinguishingGame (Y κ) (adversary κ)) ≤ (1 / 2 : ℝ≥0) ^ κ := by
-    simpa only [distinguishingGame_eq_bind, PMF.monad_bind_eq_bind] using
-      Game.advantage_bind_le_of_closeTo (h κ) (fun w => ProbComp.eval (adversary κ w))
-  negligible using hle
-
 /-- Step decoupling the expansion keys in `realEnsemble` to uniform under `CircularSecure`:
 shifting the Module-LWE sample word by `scaledCoeffs (m_scaled κ)` in polynomial time maps
 `circularRealEnsemble` to `realEnsemble` and `circularIdealEnsemble` to
@@ -643,20 +634,14 @@ theorem indistinguishable_withUniformKeyEnsemble_of_circularSecure
   have hmap := hcirc.map (f := postShift) hpostShift
   have hL : (fun κ => (circularRealEnsemble m m' Q b ℓ hm secret error κ).map (postShift κ)) =
       realEnsemble m m' Q b ℓ hm secret error m_scaled := funext fun κ => by
-    let eMat : Matrix (Fin 1) (Fin 1) (Fin (2 ^ m' κ) → ZMod (Q κ)) ≃
-        Negacyclic (ZMod (Q κ)) (2 ^ m' κ) :=
-      { toFun := fun A => Negacyclic.ofCoeffs (A 0 0)
-        invFun := fun a => Matrix.of fun _ _ => a.coeffs
-        left_inv := fun A => Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
-        right_inv := fun _ => rfl }
     unfold circularRealEnsemble realEnsemble withKeyLaw
     simp only [pmf_norm]
     refine congrArg (PMF.bind _) (funext fun z => congrArg (PMF.bind _) (funext fun ksks => ?_))
     have hmat : (PMF.uniformOfFintype
           (Matrix (Fin 1) (Fin 1) (Fin (2 ^ m' κ) → ZMod (Q κ)))).map
-          (fun A => Negacyclic.ofCoeffs (A 0 0)) =
+          (mat1x1EquivPoly (2 ^ m' κ) (Q κ)) =
         PMF.uniformOfFintype (Negacyclic (ZMod (Q κ)) (2 ^ m' κ)) :=
-      PMF.uniformOfFintype_map_equiv eMat
+      PMF.uniformOfFintype_map_equiv (mat1x1EquivPoly (2 ^ m' κ) (Q κ))
     rw [← hmat, PMF.bind_map]
     dsimp only [Function.comp_def]
     refine congrArg (PMF.bind _) (funext fun A =>
@@ -665,8 +650,9 @@ theorem indistinguishable_withUniformKeyEnsemble_of_circularSecure
       shiftSampleWord_encodeSample]
     refine congrArg (encProd encBits encBits) (Prod.ext (congrArg ModuleLWE.encodeSample
       (congrArg (BFV.pairToCtEquiv _ _).symm (Ciphertext.ext rfl ?_))) rfl)
+    have hmatA : (mat1x1EquivPoly (2 ^ m' κ) (Q κ) A).coeffs = A 0 0 := rfl
     ext i
-    simp [BFV.shiftCt, BFV.pairToCtEquiv_apply, ModuleLWE.sample, moduleSISMap]
+    simp [hmatA, BFV.shiftCt, BFV.pairToCtEquiv_apply, ModuleLWE.sample, moduleSISMap]
   have hR : (fun κ => (circularIdealEnsemble m m' Q ℓ secret error κ).map (postShift κ)) =
       withUniformKeyEnsemble m m' Q ℓ secret error m_scaled := funext fun κ => by
     unfold circularIdealEnsemble withUniformKeyEnsemble
@@ -750,9 +736,11 @@ theorem withUniformKeyEnsemble_indistinguishable_of_moduleLWEWith
       pmf_swap
     rw [hR]
     exact (hsampleKey_close κ).symm.bind_left _
-  exact (computationallyIndistinguishable_of_closeTo_inv_two_pow hclose_mid).trans
+  exact (StatisticallyIndistinguishable.computationallyIndistinguishable
+      ⟨fun κ => (1 / 2 : ℝ≥0) ^ κ, by negligible, hclose_mid⟩).trans
     (((DecisionModuleLWEWith.encoded hlwe).bind hprocPair_ppt).trans
-      (computationallyIndistinguishable_of_closeTo_inv_two_pow hclose_unif))
+      (StatisticallyIndistinguishable.computationallyIndistinguishable
+        ⟨fun κ => (1 / 2 : ℝ≥0) ^ κ, by negligible, hclose_unif⟩))
 
 /-- Step deriving asymptotic indistinguishability of `(ct_s, ksks)` from uniform under rank-1
 `DecisionModuleLWEWith` and `CircularSecure` (for the `m` Galois keys `{2^{m'} / 2^r + 1}`). -/
