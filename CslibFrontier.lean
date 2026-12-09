@@ -7907,6 +7907,7 @@ public import CslibFrontier.Computability.PCP.ParallelRepetition.Factorization
 public import CslibFrontier.Crypto.Computational.RSAAttacks
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TowerPlan.StageBounds
 public import CslibFrontier.Crypto.Computational.DiffieHellman.CyclicGroupFamily
+public import CslibFrontier.Crypto.Computational.BulletproofIPA.Scheme
 public import CslibFrontier.Computability.PolyTime.CSP.CyclicDifference.WhiteChains
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.PolynomialEvaluationCollision
 public import CslibFrontier.Crypto.Computational.DiffieHellman.EvenOrder
@@ -9311,6 +9312,7 @@ public import CslibFrontier.Crypto.Computational.MerkleSignature.Security
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.TowerPlan.Rules
 public import CslibFrontier.Computability.Circuit.SlpCost
 public import CslibFrontier.Computability.Circuit.Arithmetic.MatrixMultiplication.NineQuarters
+public import CslibFrontier.Crypto.Computational.BulletproofIPA.Security
 public import CslibFrontier.Crypto.Computational.CMAC
 public import CslibFrontier.Crypto.Computational.WordAggregateSignature.BLS
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalFrames
@@ -14712,6 +14714,7 @@ public import CslibFrontier.DataStructure.Rope.WordRAM.Map
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.BQP
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Equivalent
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.Embedding.Basic
+public import CslibFrontier.Crypto.Computational.DiscreteLog.WordArithmetic
 public import CslibFrontier.Crypto.Protocols.VOLE.CircuitConcrete
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Locality
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.NavigationCircuits
