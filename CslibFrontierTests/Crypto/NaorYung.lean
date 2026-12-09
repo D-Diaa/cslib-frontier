@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Protocols.PKE.NaorYung.Word
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete witnesses for the Naor–Yung transform

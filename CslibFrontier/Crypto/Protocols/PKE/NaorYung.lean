@@ -11,7 +11,6 @@ public import CslibFrontier.Crypto.Protocols.NIZK.CRS
 public import CslibFrontier.Crypto.Protocols.PKE.ExplicitCoin
 public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -21,11 +20,12 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # The Naor–Yung double-encryption transform
 
-The Naor–Yung transform [NaorYung1990] (§3.3, pp. 11–12; §4, Theorem 4.1, pp. 12–16) turns a
-public-key encryption scheme `E` secure against chosen-plaintext attacks into one secure against
-non-adaptive chosen-ciphertext attacks, formulated here with a multi-bit message space and an
-adaptive single-theorem NIZK system `N` as in [Sahai1999] (§4, pp. 7–9). A public key holds two
-independent public keys `pk₀, pk₁` of `E` and a reference string of `N`. Encryption encrypts the
+The Naor–Yung transform [NaorYung1990] (1995 journal manuscript §3.3, printed pp. 12–13; §4,
+Theorem 4.1, printed pp. 13–16) turns a public-key encryption scheme `E` secure against
+chosen-plaintext attacks into one secure against non-adaptive chosen-ciphertext attacks, formulated
+here with a multi-bit message space and an adaptive single-theorem NIZK system `N` as in
+[Sahai1999] (MIT author PDF §4, construction on PDF p. 8, section PDF pp. 7–10). A public key holds
+two independent public keys `pk₀, pk₁` of `E` and a reference string of `N`. Encryption encrypts the
 message under both keys with independent coins and proves that the two ciphertexts encrypt the same
 message. Decryption checks the proof and decrypts the first ciphertext with `sk₀`.
 
@@ -72,10 +72,11 @@ query, so its error is the probability that some query is bad, not a sum over qu
 ## References
 
 * [M. Naor and M. Yung, *Public-key cryptosystems provably secure against chosen ciphertext
-  attacks*][NaorYung1990] (STOC '90, pp. 427–437; author manuscript §3.3, pp. 11–12 and §4,
-  Theorem 4.1, pp. 12–16).
+  attacks*][NaorYung1990] (STOC '90; 1995 journal manuscript §3.3, printed pp. 12–13, and §4,
+  Theorem 4.1, printed pp. 13–16).
 * [A. Sahai, *Non-malleable non-interactive zero knowledge and adaptive chosen-ciphertext
-  security*][Sahai1999] (FOCS '99, pp. 543–553; MIT author PDF §4, pp. 7–9).
+  security*][Sahai1999] (FOCS '99; MIT author PDF §4, construction on PDF p. 8, section PDF
+  pp. 7–10).
 -/
 
 @[expose] public section
@@ -181,9 +182,10 @@ def decryptWith (E : ExplicitCoinPKE PK SK M R C)
     E.dec sk.sk (if useSecond then ct.ct₁ else ct.ct₀)
   else none
 
-/-- The Naor–Yung scheme [NaorYung1990] (§3.3, pp. 11–12; multi-bit version as in [Sahai1999] §4,
-p. 7): two key pairs of `E` and an honest reference string of `N`; encryption under both public
-keys with a proof of plaintext equality; decryption with `sk₀` after checking the proof. -/
+/-- The Naor–Yung scheme [NaorYung1990] (1995 journal manuscript §3.3, printed pp. 12–13;
+multi-bit version as in [Sahai1999] MIT author PDF §4, PDF p. 8): two key pairs of `E` and an
+honest reference string of `N`; encryption under both public keys with a proof of plaintext
+equality; decryption with `sk₀` after checking the proof. -/
 def scheme (E : ExplicitCoinPKE PK SK M R C)
     (N : CRSNIZK CRS Trap (Statement PK C) (Witness M R) Pi) :
     PKE (PublicKey PK CRS) (SecretKey SK PK CRS) M (Ciphertext C Pi) where

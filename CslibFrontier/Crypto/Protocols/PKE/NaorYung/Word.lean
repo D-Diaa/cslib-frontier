@@ -36,12 +36,12 @@ Keys, ciphertexts, statements and witnesses are framed bit-string tuples whose p
 `P.msgLen n` and coin length `P.coinLen n` of `WordPKE`, so fixed-length `WordPKE` families
 satisfy the correctness hypothesis.
 
-The NIZK must only be zero knowledge and sound, not simulation sound [Sahai1999] (Section 1,
-Footnote 3, p. 2). `malleable_not_indcca2On` formalizes that boundary: prepending a dummy bit to
-every proof, which the verifier ignores, preserves zero knowledge and soundness, so the
-transformed scheme is still `INDCCA1On`, but flipping that bit in the challenge gives a different
-valid ciphertext of the same message, which breaks `INDCCA2On` with one decryption query after the
-challenge.
+The NIZK must only be zero knowledge and sound, not simulation sound [Sahai1999] (MIT author PDF
+§1, Footnote 3, PDF p. 3). `malleable_not_indcca2On` formalizes that boundary: prepending a dummy
+bit to every proof, which the verifier ignores (an equivalent list-order adaptation of Footnote 3's
+ignored last bit), preserves zero knowledge and soundness, so the transformed scheme is still
+`INDCCA1On`, but flipping that bit in the challenge gives a different valid ciphertext of the same
+message, which breaks `INDCCA2On` with one decryption query after the challenge.
 
 ## Main definitions
 
@@ -75,11 +75,11 @@ challenge.
 ## References
 
 * [M. Naor and M. Yung, *Public-key cryptosystems provably secure against chosen ciphertext
-  attacks*][NaorYung1990] (STOC '90, pp. 427–437; author manuscript §3.3, pp. 11–12 and §4,
-  Theorem 4.1, pp. 12–16).
+  attacks*][NaorYung1990] (STOC '90; 1995 journal manuscript §3.3, printed pp. 12–13, and §4,
+  Theorem 4.1, printed pp. 13–16).
 * [A. Sahai, *Non-malleable non-interactive zero knowledge and adaptive chosen-ciphertext
-  security*][Sahai1999] (FOCS '99, pp. 543–553; MIT author PDF §1 fn. 3 p. 2, §2 pp. 2–3, §4
-  pp. 7–9).
+  security*][Sahai1999] (FOCS '99; MIT author PDF §1 fn. 3 PDF p. 3, §2 Defs. 2.1–2.2 PDF p. 3 &
+  Def. 2.3 PDF p. 4, §4 construction PDF p. 8, section PDF pp. 7–10).
 -/
 
 public section
@@ -150,19 +150,9 @@ private def decPublicKey (w : List Bool) : PublicKey (List Bool) (List Bool) :=
   let r₁ := dropDelimited w
   ⟨undelimit w, undelimit r₁, dropDelimited r₁⟩
 
-private def decSecretKey (w : List Bool) : SecretKey (List Bool) (List Bool) (List Bool) :=
-  let r₁ := dropDelimited w
-  let r₂ := dropDelimited r₁
-  ⟨undelimit w, undelimit r₁, undelimit r₂, dropDelimited r₂⟩
-
 private def decCiphertext (w : List Bool) : Ciphertext (List Bool) (List Bool) :=
   let r₁ := dropDelimited w
   ⟨undelimit w, undelimit r₁, dropDelimited r₁⟩
-
-private def decStatement (w : List Bool) : Statement (List Bool) (List Bool) :=
-  let r₁ := dropDelimited w
-  let r₂ := dropDelimited r₁
-  ⟨undelimit w, undelimit r₁, undelimit r₂, dropDelimited r₂⟩
 
 private def decWitness (w : List Bool) : Witness (List Bool) (List Bool) :=
   let r₁ := dropDelimited w
@@ -229,29 +219,11 @@ private theorem encWordStatement_def (st : Statement (List Bool) (List Bool)) :
   have := ComputableInPolyTime.dropDelimited
   realize_ppt [decPublicKey]
 
-@[local fun_prop] private theorem computableInPolyTime_decSecretKey :
-    ComputableInPolyTime decSecretKey encBits encWordSecretKey := by
-  have := ComputableInPolyTime.undelimit
-  have := ComputableInPolyTime.dropDelimited
-  realize_ppt [decSecretKey]
-
 @[local fun_prop] private theorem computableInPolyTime_decCiphertext :
     ComputableInPolyTime decCiphertext encBits encWordCiphertext := by
   have := ComputableInPolyTime.undelimit
   have := ComputableInPolyTime.dropDelimited
   realize_ppt [decCiphertext]
-
-@[local fun_prop] private theorem computableInPolyTime_decStatement :
-    ComputableInPolyTime decStatement encBits encWordStatement := by
-  have := ComputableInPolyTime.undelimit
-  have := ComputableInPolyTime.dropDelimited
-  realize_ppt [decStatement]
-
-@[local fun_prop] private theorem computableInPolyTime_decWitness :
-    ComputableInPolyTime decWitness encBits encWordWitness := by
-  have := ComputableInPolyTime.undelimit
-  have := ComputableInPolyTime.dropDelimited
-  realize_ppt [decWitness]
 
 @[local fun_prop] private theorem computableInPolyTime_decZKState :
     ComputableInPolyTime decZKState encBits encWordZKState := by
@@ -268,6 +240,11 @@ private theorem encWordStatement_def (st : Statement (List Bool) (List Bool)) :
 /-! ### The word-level scheme -/
 
 variable (P : WordPKE) (N : WordCRSNIZK)
+
+private theorem length_of_mem_support_coinSample (n : ℕ) {r : List Bool}
+    (hr : r ∈ (ProbComp.eval (BitString.sampleList (P.coinLen n))).support) :
+    r.length = P.coinLen n :=
+  BitString.length_of_mem_support_uniformList ((BitString.eval_sampleList (P.coinLen n)).symm ▸ hr)
 
 /-- The word-level equal-plaintext relation at parameter `n`: the witness `(m, r₀, r₁)` has valid
 message length `P.msgLen n` and coin length `P.coinLen n`, and witnesses that the statement
@@ -350,12 +327,8 @@ theorem word_correct
   supp_cases hkeys with ⟨k₀, hk₀, k₁, -, crs, hcrs, rfl⟩
   simp only [undelimit_delimit_append, dropDelimited_delimit_append] at hct
   supp_cases hct with ⟨r₀, hr₀, r₁, hr₁, π, hπ, rfl⟩
-  have hr₀len : r₀.length = P.coinLen n :=
-    BitString.length_of_mem_support_uniformList
-      ((BitString.eval_sampleList (P.coinLen n)).symm ▸ hr₀)
-  have hr₁len : r₁.length = P.coinLen n :=
-    BitString.length_of_mem_support_uniformList
-      ((BitString.eval_sampleList (P.coinLen n)).symm ▸ hr₁)
+  have hr₀len := length_of_mem_support_coinSample P n hr₀
+  have hr₁len := length_of_mem_support_coinSample P n hr₁
   have hrel : wordRel P n (delimit m ++ (delimit r₀ ++ r₁))
       (delimit k₀.1 ++ (delimit k₁.1 ++ (delimit (P.encDet n k₀.1 m r₀) ++
         P.encDet n k₁.1 m r₁))) := by
@@ -378,7 +351,7 @@ theorem isPPTOn_wordKeyGen (hP : P.IsEfficient) (hN : N.IsPPT) :
 
 /-- Encryption of the word-level Naor–Yung scheme is uniform strict PPT. -/
 theorem isPPTOn_wordEncrypt (hP : P.IsEfficient) (hN : N.IsPPT) :
-    IsPPTOn (encProd encUnary (encProd encBits encBits)) encBits
+    IsPPTOn (encKeyedInput encBits) encBits
       (fun (n, pk, m) => wordEncrypt P N n pk m) := by
   have := hP.coinLen
   have := hP.encDet
@@ -591,12 +564,8 @@ private theorem wordZKAdversary_valid (valid : ℕ → List Bool → List Bool �
   intro crs x w st hp
   simp only [wordZKAdversary] at hp
   supp_cases hp with ⟨k₀, -, k₁, -, out, -, r₀, hr₀, r₁, hr₁, ⟨rfl, rfl⟩, -⟩
-  have hr₀len : r₀.length = P.coinLen n :=
-    BitString.length_of_mem_support_uniformList
-      ((BitString.eval_sampleList (P.coinLen n)).symm ▸ hr₀)
-  have hr₁len : r₁.length = P.coinLen n :=
-    BitString.length_of_mem_support_uniformList
-      ((BitString.eval_sampleList (P.coinLen n)).symm ▸ hr₁)
+  have hr₀len := length_of_mem_support_coinSample P n hr₀
+  have hr₁len := length_of_mem_support_coinSample P n hr₁
   rw [wordRel_eq_enc]
   refine ⟨?_, hr₀len, hr₁len, rfl, rfl⟩
   by_cases hv : (valid n k₀.1 out.msg₀ out.msg₁ && valid n k₁.1 out.msg₀ out.msg₁) = true
@@ -876,8 +845,9 @@ theorem isPPTOn_wordCRS (hP : P.IsEfficient) (hN : N.IsPPT)
 /-! ### Asymptotic security -/
 
 /-- **Non-adaptive chosen-ciphertext security of the word-level Naor–Yung scheme**
-[NaorYung1990] (Theorem 4.1, §3.3 pp. 11–12 and §4 pp. 12–16; multi-bit formulation with adaptive
-single-theorem NIZK as in [Sahai1999] §4, pp. 7–9): if `P` is efficient, perfectly correct on
+[NaorYung1990] (1995 journal manuscript §3.3 printed pp. 12–13 and §4 Theorem 4.1 printed
+pp. 13–16; multi-bit formulation with adaptive single-theorem NIZK as in [Sahai1999] MIT author PDF
+§2 Defs. 2.1–2.2 PDF p. 3 and §4 construction PDF p. 8): if `P` is efficient, perfectly correct on
 messages of length `P.msgLen n` and coins of length `P.coinLen n`, and IND-CPA secure, and `N` is
 efficient, zero knowledge and adaptively sound for `wordRel P`, then the word-level scheme is
 `INDCCA1On` for pairs in `P.IsMessagePair` under both component public keys.
@@ -907,9 +877,7 @@ theorem word_indcca1On (hP : P.IsEfficient)
         encWordWitness ⟨m, r, r⟩))
     (by realize_ppt) (fun n p hp => by
       supp_cases hp with ⟨k, -, r, hr, rfl⟩
-      have hrlen : r.length = P.coinLen n :=
-        BitString.length_of_mem_support_uniformList
-          ((BitString.eval_sampleList (P.coinLen n)).symm ▸ hr)
+      have hrlen := length_of_mem_support_coinSample P n hr
       exact (wordRel_eq_enc P n _ _).mpr ⟨by simp, hrlen, hrlen, rfl, rfl⟩)
   set valid := P.IsMessagePair
   rintro A ⟨hA, hA0⟩
@@ -997,11 +965,13 @@ private theorem padBitNIZK_isSound {Rel : ℕ → List Bool → List Bool → Pr
   peel_binds crs r
   rcases r with _ | ⟨x, _ | ⟨a, π⟩⟩ <;> simp [strip]
 
-/-- **The Naor–Yung transform with a malleable NIZK** ([NaorYung1990], [Sahai1999] §1 fn. 3, p. 2):
-with `padBitNIZK N` and non-empty messages (`∀ n, 1 ≤ P.msgLen n`), the word-level scheme is still
-`INDCCA1On`, but flipping the dummy proof bit of the challenge gives a different valid encryption of
-the same message, so one decryption query after the challenge breaks `INDCCA2On`. Chosen-ciphertext
-security after the challenge needs a stronger NIZK, such as a simulation-sound one. -/
+/-- **The Naor–Yung transform with a malleable NIZK** ([NaorYung1990], [Sahai1999] MIT author PDF
+§1 fn. 3, PDF p. 3): with `padBitNIZK N` and non-empty messages (`∀ n, 1 ≤ P.msgLen n`), the
+word-level scheme is still `INDCCA1On`, but flipping the dummy leading proof bit of the challenge
+(an equivalent list-order adaptation of Footnote 3's ignored/flipped last bit) gives a different
+valid encryption of the same message, so one decryption query after the challenge breaks
+`INDCCA2On`. Chosen-ciphertext security after the challenge needs a stronger NIZK, such as a
+simulation-sound one. -/
 theorem malleable_not_indcca2On (hP : P.IsEfficient)
     (hcorr : ∀ n, ∀ keys ∈ (ProbComp.eval (P.keyGen n)).support, ∀ m, m.length = P.msgLen n →
       ∀ r, r.length = P.coinLen n → P.dec n keys.2 (P.encDet n keys.1 m r) = some m)
@@ -1031,12 +1001,8 @@ theorem malleable_not_indcca2On (hP : P.IsEfficient)
   supp_cases hkeys with ⟨k₀, hk₀, k₁, hk₁, crs, hcrs, rfl⟩
   simp only [undelimit_delimit_append, dropDelimited_delimit_append] at hct
   supp_cases hct with ⟨r₀, hr₀, r₁, hr₁, _, ⟨π, hπ, rfl⟩, rfl⟩
-  have hr₀len : r₀.length = P.coinLen n :=
-    BitString.length_of_mem_support_uniformList
-      ((BitString.eval_sampleList (P.coinLen n)).symm ▸ hr₀)
-  have hr₁len : r₁.length = P.coinLen n :=
-    BitString.length_of_mem_support_uniformList
-      ((BitString.eval_sampleList (P.coinLen n)).symm ▸ hr₁)
+  have hr₀len := length_of_mem_support_coinSample P n hr₀
+  have hr₁len := length_of_mem_support_coinSample P n hr₁
   set m := if bit then msg₁ n (delimit k₀.1 ++ (delimit k₁.1 ++ crs))
     else msg₀ n (delimit k₀.1 ++ (delimit k₁.1 ++ crs))
   have hmlen : m.length = P.msgLen n := by cases bit <;> simp [m, msg₀, msg₁]
