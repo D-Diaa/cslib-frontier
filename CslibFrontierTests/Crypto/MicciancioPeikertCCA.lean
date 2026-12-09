@@ -34,7 +34,8 @@ private theorem natDegree_X_sq_add_X_add_one : (X ^ 2 + X + 1 : (ZMod 2)[X]).nat
 
 private theorem irreducible_X_sq_add_X_add_one : Irreducible (X ^ 2 + X + 1 : (ZMod 2)[X]) := by
   refine irreducible_of_degree_le_three_of_not_isRoot ?_ ?_
-  · rw [natDegree_X_sq_add_X_add_one]; decide
+  · rw [natDegree_X_sq_add_X_add_one]
+    decide
   · intro x
     simp only [IsRoot, eval_add, eval_pow, eval_X, eval_one]
     fin_cases x <;> decide

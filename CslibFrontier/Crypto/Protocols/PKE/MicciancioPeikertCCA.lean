@@ -14,8 +14,10 @@ public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.FRD
 public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Smudging
 public import CslibFrontier.Crypto.Protocols.PKE.TagCHK
 
+import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.HiddenBit
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
@@ -25,13 +27,14 @@ import CslibFrontier.Tactic.UniformRelabel
 # Micciancio–Peikert trapdoor encryption: IND-CCA1 / IND-CCA2 without Gaussians
 
 This module formalizes concrete intermediate steps toward the chosen-ciphertext secure public-key
-encryption scheme of [MicciancioPeikert2012], Section 6.3, Theorem 6.3 (numbering following IACR
-ePrint 2011/501) over the power-of-two modulus `q = 2 ^ w`, built on top of
-`CslibFrontier.Crypto.Computational.LWE.Trapdoor` (`taggedMatrix`, `trapdoorLWE`, `invertLWE`),
+encryption scheme of [MicciancioPeikert2012], Section 6.3, Theorem 6.3 (p. 35, CCA1) and the
+Section 6.3 Construction remark on full CCA2 via strongly unforgeable one-time signatures (p. 34,
+numbering following IACR ePrint 2011/501), over the power-of-two modulus `q = 2 ^ w`, built on top
+of `CslibFrontier.Crypto.Computational.LWE.Trapdoor` (`taggedMatrix`, `trapdoorLWE`, `invertLWE`),
 the unit-difference (FRD) tag encoding `CslibFrontier.Crypto.LWE.Trapdoor.frdMatrix`, interval
 smudging `sampleBox` / `smudging_closeTo`, and the Canetti–Halevi–Katz / Kiltz transform
-`TagPKE.cca2_of_selTag_and_strongOTS` (closing #13172). All error distributions are bounded on
-integer intervals; no Gaussians are used.
+`TagPKE.cca2Advantage_le` (tracked in #13172). All error distributions are bounded on integer
+intervals; no Gaussians are used.
 
 * **The tag-based scheme (`mp12Scheme`):** The public key is `(A = [Abar | -Abar R], uvec)` and
   the secret key is the trapdoor `R`. A bit `μ` is encrypted under tag `u : Fin n → ZMod 2` as
@@ -47,8 +50,8 @@ integer intervals; no Gaussians are used.
   `2 * lhl + smudgingBound n w mbar BR P.Be P.B1 + LWE.advantage ... (mp12Reduction P A)`, via
   real key → punctured key (leftover-hash closeness of `(Abar, Abar R)` to uniform, twice),
   `e₁ + e_bar R` → fresh `e₁` (interval smudging), and LWE sample → uniform.
-* **IND-CCA2 (`mp12_cca2_of_selectiveCCA1_and_strongOTS`):** Applying
-  `TagPKE.cca2_of_selTag_and_strongOTS` with a `Signature.Scheme` and injective `encodeVK` adds
+* **IND-CCA2 (`mp12_cca2Advantage_le`):** Applying `TagPKE.cca2Advantage_le` with a
+  `Signature.Scheme` and injective `encodeVK` adds
   `(OTS.oneTimeSufCmaExperiment ((mp12Scheme P).cca2ToForger encodeVK A)).succProbability` to the
   selective-tag bound for any full two-phase `BitCCA2Adversary`.
 
@@ -77,10 +80,13 @@ integer intervals; no Gaussians are used.
 * `Cslib.Crypto.Protocols.MP12.mp12_correct`: exact decryption correctness for nonzero tags.
 * `Cslib.Crypto.Protocols.MP12.smudging_tv_le`: matrix-vector specialization of `smudging_closeTo`.
 * `Cslib.Crypto.Protocols.MP12.mp12_selectiveCCA1_advantage_le`: concrete intermediate step toward
-  [MicciancioPeikert2012], Section 6.3, Theorem 6.3 for selective-tag CCA security.
-* `Cslib.Crypto.Protocols.MP12.mp12_cca2_of_selectiveCCA1_and_strongOTS`: concrete intermediate
-  step combining `mp12_selectiveCCA1_advantage_le` with `TagPKE.cca2_of_selTag_and_strongOTS` for
-  full two-phase `BitCCA2Adversary`.
+  [MicciancioPeikert2012], Section 6.3, Theorem 6.3 (p. 35, IACR ePrint 2011/501) for selective-tag
+  CCA security.
+* `Cslib.Crypto.Protocols.MP12.mp12_cca2Advantage_le`: concrete intermediate step combining
+  `mp12_selectiveCCA1_advantage_le` with `TagPKE.cca2Advantage_le` for full two-phase
+  `BitCCA2Adversary` ([MicciancioPeikert2012], Section 6.3, p. 34; [CanettiHaleviKatz2004],
+  Section 3, Theorem 1, ePrint 2003/182; [Kiltz2006], Section 4.1, Theorem 4.1, TCC 2006 full
+  version).
 
 ## Scope
 
@@ -96,12 +102,13 @@ integer intervals; no Gaussians are used.
 ## References
 
 * [D. Micciancio, C. Peikert, *Trapdoors for Lattices: Simpler, Tighter, Faster,
-  Smaller*][MicciancioPeikert2012], Sections 5, 6.1, and 6.3, Theorem 6.3 (IACR ePrint 2011/501).
+  Smaller*][MicciancioPeikert2012], Sections 5, 6.1, and 6.3 (p. 34 CCA2 remark and Theorem 6.3,
+  p. 35, numbering following IACR ePrint 2011/501).
 * [R. Canetti, S. Halevi, J. Katz, *Chosen-Ciphertext Security from Identity-Based
-  Encryption*][CanettiHaleviKatz2004], EUROCRYPT 2004, LNCS 3027, pp. 207–222, Section 3.1,
-  Theorem 1.
+  Encryption*][CanettiHaleviKatz2004], EUROCRYPT 2004, LNCS 3027, pp. 207–222; Section 3,
+  Theorem 1 (pp. 7–8 in IACR ePrint 2003/182).
 * [E. Kiltz, *Chosen-Ciphertext Security from Tag-Based Encryption*][Kiltz2006], TCC 2006, LNCS
-  3876, pp. 581–600, Section 3, Theorem 1.
+  3876, pp. 581–600; Section 3.2 and Section 4.1, Theorem 4.1 (p. 8 in the TCC 2006 full version).
 -/
 
 public section
@@ -252,7 +259,9 @@ private theorem natAbs_projectedError_le_of_short {Be B1 BR : ℕ}
       gcongr with j
       rw [Int.natAbs_mul]
       exact Nat.mul_le_mul (he.1 j) (hR j p)
-    _ = _ := by simp; ring
+    _ = _ := by
+      simp
+      ring
 
 private theorem invertLWE_of_short {Be B1 BR : ℕ}
     (Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w))) (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ)
@@ -264,8 +273,10 @@ private theorem invertLWE_of_short {Be B1 BR : ℕ}
   · have := natAbs_projectedError_le_of_short R hR he p
     omega
   · rcases k with j | p
-    · have := he.1 j; omega
-    · have := he.2 p; omega
+    · have := he.1 j
+      omega
+    · have := he.2 p
+      omega
 
 private theorem toCols₁_taggedMatrix (Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ) (H : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))) :
@@ -347,17 +358,15 @@ private theorem mp12Decrypt_encryptCore (P : MP12Params n mbar w) {BR : ℕ} (hP
   · simp only [toCols₁_taggedMatrix, tagMatrix_taggedMatrix, hinv]
     congr 1
     have h4 : 4 * e0.natAbs < 2 ^ w := by omega
-    convert LWE.decode_eq_of_error (by have := hP.hw; omega) μ e0 h4 using 2
+    have hw : 0 < w := by
+      have := hP.hw
+      omega
+    convert LWE.decode_eq_of_error hw μ e0 h4 using 2
     simp only [LWE.encodeBit]
     push_cast
     ring
   · simp only [toCols₁_taggedMatrix, tagMatrix_taggedMatrix, hinv] at hv
     simp [hs] at hv
-
-private theorem map_eq_pure_of_support {α β : Type} {p : PMF α} {f : α → β} {b : β}
-    (h : ∀ a ∈ p.support, f a = b) : p.map f = PMF.pure b := by
-  rw [← PMF.map_const p b, PMF.map, PMF.map]
-  exact Cslib.Probability.PMF.bind_congr_on_support p _ _ fun a ha => by simp [h a ha]
 
 /-- Correctness ([MicciancioPeikert2012], Section 6.3, IACR ePrint 2011/501): for a nonzero tag,
 decryption returns the encrypted bit with probability `1`. -/
@@ -368,7 +377,7 @@ theorem mp12_correct (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
     ProbComp.eval (mp12Decrypt P R ⟨taggedMatrix w Abar R 0, uvec⟩ u <$>
       mp12Encrypt P ⟨taggedMatrix w Abar R 0, uvec⟩ u μ) = PMF.pure (some μ) := by
   rw [ProbComp.eval_map]
-  refine map_eq_pure_of_support fun ct hct => ?_
+  refine Cslib.Probability.PMF.map_eq_pure_iff.mpr fun ct hct => ?_
   unfold mp12Encrypt at hct
   supp_cases hct
   rename_i s _ ebar hebar e1 he1 e0 he0
@@ -505,7 +514,8 @@ private def lweAbar (M : Matrix (Fin (mbar + 1)) (Fin n) (ZMod (2 ^ w))) :
 
 @[simp] private theorem lweAbar_lweMatrix (Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
     (uvec : Fin n → ZMod (2 ^ w)) : lweAbar (lweMatrix Abar uvec) = Abar := by
-  ext i j; rfl
+  ext i j
+  rfl
 
 @[simp] private theorem lweMatrix_zero (Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
     (uvec : Fin n → ZMod (2 ^ w)) : lweMatrix Abar uvec 0 = uvec := rfl
@@ -586,10 +596,12 @@ private theorem encryptCore_punctured (f : (ZMod 2)[X])
   have hb0 : (fun j => b j.succ) = s ᵥ* Abar + Int.cast ∘ ebar := by
     funext j
     change (fun k => Abar k j) ⬝ᵥ s + _ = s ⬝ᵥ (fun k => Abar k j) + _
-    rw [dotProduct_comm]; rfl
+    rw [dotProduct_comm]
+    rfl
   have hc0 : b 0 = s ⬝ᵥ uvec + e0 := by
     change uvec ⬝ᵥ s + _ = _
-    rw [dotProduct_comm]; rfl
+    rw [dotProduct_comm]
+    rfl
   have hcast : (Int.cast ∘ (ebar ᵥ* R) : _ → ZMod (2 ^ w)) = (Int.cast ∘ ebar) ᵥ* R.map Int.cast :=
     funext (RingHom.map_vecMul (Int.castRingHom (ZMod (2 ^ w))) R ebar)
   rw [encryptCore, tagMatrix_taggedMatrix, neg_add_cancel]
@@ -613,7 +625,9 @@ private theorem natAbs_vecMul_le {Be BR : ℕ} {ebar : Fin mbar → ℤ}
       gcongr with j
       rw [Int.natAbs_mul]
       exact Nat.mul_le_mul (he j) (hR j p)
-    _ = _ := by simp; ring
+    _ = _ := by
+      simp
+      ring
 
 /-- The smudging statistical-distance term `n w · mbar B_R B_e / (2 B₁ + 1)`. -/
 @[expose] noncomputable def smudgingBound (n w mbar BR Be B1 : ℕ) : ℝ≥0 :=
@@ -755,14 +769,16 @@ theorem mp12_selectiveCCA1_advantage_le (P : MP12Params n mbar w) {BR : ℕ} (hP
 
 /-! ### Full two-phase IND-CCA2 via strong one-time signatures -/
 
-/-- Concrete intermediate step toward [MicciancioPeikert2012], Section 6.3, Theorem 6.3 combined
-with the CHK / Kiltz transform ([CanettiHaleviKatz2004], Section 3.1, Theorem 1; [Kiltz2006],
-Section 3, Theorem 1); this is not the full asymptotic cited theorem because `mp12Reduction`,
-`TagPKE.cca2ToSelTag`, and `TagPKE.cca2ToForger` have no `IsPPT` certificates (#5293, #13172). For
-any full two-phase `BitCCA2Adversary` and injective `encodeVK`, the CHK IND-CCA2 advantage is at
-most the selective-tag bound of `mp12_selectiveCCA1_advantage_le` plus the one-time strong forging
+/-- Concrete intermediate step toward [MicciancioPeikert2012], Section 6.3, p. 34 (full CCA2
+remark) and Theorem 6.3 (p. 35, CCA1 of the underlying tag-based scheme, IACR ePrint 2011/501)
+combined with the CHK / Kiltz transform ([CanettiHaleviKatz2004], Section 3, Theorem 1, pp. 7–8
+in IACR ePrint 2003/182; [Kiltz2006], Section 4.1, Theorem 4.1, p. 8 in the TCC 2006 full version);
+this is not the full asymptotic cited theorem because `mp12Reduction`, `TagPKE.cca2ToSelTag`, and
+`TagPKE.cca2ToForger` have no `IsPPT` certificates (#5293, #13172). For any full two-phase
+`BitCCA2Adversary` and injective `encodeVK`, the CHK IND-CCA2 advantage is at most the
+selective-tag bound of `mp12_selectiveCCA1_advantage_le` plus the one-time strong forging
 probability of `cca2ToForger`. -/
-theorem mp12_cca2_of_selectiveCCA1_and_strongOTS {VK OTSK Sig : Type}
+theorem mp12_cca2Advantage_le {VK OTSK Sig : Type}
     [DecidableEq VK] [DecidableEq Sig] [Inhabited Sig]
     (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
     {OTS : Signature.Scheme VK OTSK (CtBody n mbar w) Sig}
@@ -777,7 +793,7 @@ theorem mp12_cca2_of_selectiveCCA1_and_strongOTS {VK OTSK Sig : Type}
           (mp12Reduction P (TagPKE.cca2ToSelTag (OTS := OTS) encodeVK A)) +
         (OTS.oneTimeSufCmaExperiment
           ((mp12Scheme P).cca2ToForger (OTS := OTS) encodeVK A)).succProbability :=
-  ((mp12Scheme P).cca2_of_selTag_and_strongOTS (OTS := OTS) encodeVK henc A).trans
+  ((mp12Scheme P).cca2Advantage_le (OTS := OTS) encodeVK henc A).trans
     (add_le_add (mp12_selectiveCCA1_advantage_le P hP _ hlhl) le_rfl)
 
 end Cslib.Crypto.Protocols.MP12

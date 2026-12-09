@@ -8,8 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Game.CloseTo
 public import CslibFrontier.Languages.Probabilistic.Basic
+public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
 import CslibFrontier.Probability.PMF.Uniform
 
@@ -80,7 +80,9 @@ private theorem card_shift_out_le (N : ℕ) [NeZero N] (t : ℤ) :
   rcases le_or_gt 0 t with ht | ht
   · calc _ ≤ (Finset.Ico ((N : ℤ) - t) N).card :=
           Finset.card_le_card_of_injOn (fun a => (a.val : ℤ)) ?_ (hinj.mono (by simp))
-      _ = t.natAbs := by simp [Int.card_Ico]; omega
+      _ = t.natAbs := by
+          simp [Int.card_Ico]
+          omega
     intro a ha
     have := ZMod.val_lt a
     simp only [Finset.coe_filter, Finset.mem_univ, true_and, Set.mem_ofPred_eq,
@@ -88,7 +90,9 @@ private theorem card_shift_out_le (N : ℕ) [NeZero N] (t : ℤ) :
     omega
   · calc _ ≤ (Finset.Ico (0 : ℤ) (-t)).card :=
           Finset.card_le_card_of_injOn (fun a => (a.val : ℤ)) ?_ (hinj.mono (by simp))
-      _ = t.natAbs := by simp [Int.card_Ico]; omega
+      _ = t.natAbs := by
+          simp [Int.card_Ico]
+          omega
     intro a ha
     have := ZMod.val_lt a
     simp only [Finset.coe_filter, Finset.mem_univ, true_and, Set.mem_ofPred_eq,
@@ -98,7 +102,9 @@ private theorem card_shift_out_le (N : ℕ) [NeZero N] (t : ℤ) :
 private theorem val_add_intCast {N : ℕ} [NeZero N] (a : ZMod N) (t : ℤ)
     (h0 : 0 ≤ (a.val : ℤ) + t) (h1 : (a.val : ℤ) + t < N) :
     ((a + t).val : ℤ) = a.val + t := by
-  have : a + (t : ZMod N) = (((a.val : ℤ) + t : ℤ) : ZMod N) := by push_cast; simp
+  have : a + (t : ZMod N) = (((a.val : ℤ) + t : ℤ) : ZMod N) := by
+    push_cast
+    simp
   rw [this, ZMod.val_intCast, Int.emod_eq_of_lt h0 h1]
 
 /-- Interval smudging: shifting a box sample of radius `B` by `t` with `∀ p, (t p).natAbs ≤ T`
@@ -114,7 +120,8 @@ theorem smudging_closeTo {ι : Type} [Fintype ι] [DecidableEq ι] (B : ℕ) (t 
   have hμ : μ.map (· + tZ) = μ :=
     Cslib.Probability.PMF.uniformOfFintype_map_equiv (Equiv.addRight tZ)
   have hbox : ProbComp.eval (sampleBox ι B) = μ.map c := by
-    simp only [sampleBox, ProbComp.eval_map, ProbComp.eval_uniform]; rfl
+    simp only [sampleBox, ProbComp.eval_map, ProbComp.eval_uniform]
+    rfl
   let bad : Set (ι → ZMod N) := ⋃ p, (fun x => x p) ⁻¹'
     {a | ¬ (0 ≤ (a.val : ℤ) + t p ∧ (a.val : ℤ) + t p < N)}
   have key : CloseTo (μ.map ((· + t) ∘ c)) (μ.map (c ∘ (· + tZ))) (μ.toOuterMeasure bad) := by
