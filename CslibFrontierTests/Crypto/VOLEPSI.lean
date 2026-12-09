@@ -18,8 +18,8 @@ Non-vacuity, computational `decide`, quantitative, boundary, and external `modul
 * `Cslib.Crypto.Protocols.VOLE.PSI.volePSIReceiverOutput` (both exact recovery at `v = ![0, 1, 0]`
   and a `v = ![0, 0, 0]` collision boundary witness showing why randomness over `v` is required),
 * `Cslib.Crypto.Protocols.VOLE.PSI.volePSIReceiverOutput_ne_inter_prob_le_of_encodeDist`,
-* `Cslib.Crypto.Protocols.VOLE.PSI.volePSISenderViewWorld_eq_uniform` (unfolded to
-  `(voleWorld (ZMod 11) 3).eval (volePSISenderViewProgram psiP)` without `import all`),
+* `Cslib.Crypto.Protocols.VOLE.PSI.volePSISenderViewWorld_eq_uniform` (unfolding
+  `volePSISenderViewProgram` to the explicit two-query VOLE session without `import all`),
 * `Cslib.Crypto.Protocols.VOLE.PSI.voleOPRF_falsePositive_le`.
 -/
 
@@ -79,10 +79,13 @@ example :
     (X := psiX) (by decide)
   simpa [ZMod.card] using h
 
-/-- External `module` accessibility check: `(voleWorld (ZMod 11) 3).eval
-(volePSISenderViewProgram psiP)` is directly usable and matches `PMF.uniformOfFintype` without
-`import all`. -/
-example : (voleWorld (ZMod 11) 3).eval (volePSISenderViewProgram psiP) =
+/-- External `module` accessibility check: `volePSISenderViewProgram` unfolds across the `module`
+boundary without `import all`, so a client writing the two-query VOLE-PSI session directly
+obtains uniformity in `voleWorld`. -/
+example : (voleWorld (ZMod 11) 3).eval (do
+      let uv ← Cslib.ProbOracleComp.query (Sum.inl ())
+      let share ← Cslib.ProbOracleComp.query (Sum.inr ())
+      return (share, voleCommitWitness psiP uv.1)) =
     PMF.uniformOfFintype ((ZMod 11 × (Fin 3 → ZMod 11)) × (Fin 3 → ZMod 11)) :=
   volePSISenderViewWorld_eq_uniform psiP
 

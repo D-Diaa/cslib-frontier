@@ -46,8 +46,9 @@ receiver-side `O.decode v y₁ = O.decode v y₂` collisions as well
 intersection except with probability at most `nX * nY / |F|`
 (`volePSIReceiverOutput_ne_inter_prob_le`, `volePSIReceiverOutput_ne_inter_prob_le_of_encodeDist`).
 In both `voleIdealDist` and the cached ideal VOLE world (`voleWorld`), the PSI sender's view
-`((Δ, w), A)` is exactly uniform (`voleIdealDist_map_psiSenderView`, `voleOPRF_receiver_private`,
-`volePSISenderViewWorld_eq_uniform`), establishing exact zero-error semi-honest receiver privacy.
+`((Δ, w), A)` is exactly uniform (`voleIdealDist_map_psiSenderView`,
+`volePSI_ideal_receiver_private`, `volePSISenderViewWorld_eq_uniform`), establishing exact
+zero-error semi-honest receiver privacy.
 
 ## Scope and limitations
 
@@ -60,10 +61,13 @@ In both `voleIdealDist` and the cached ideal VOLE world (`voleWorld`), the PSI s
   `senderOPRF` on arbitrary keys.
 * **No sender privacy:** Sender privacy (hiding `X \ Y` from the receiver) is not proved here and
   cannot hold for the unhashed linear core without the outer hash `H₂`.
-* **Non-member OKVS non-collision premise:** Exact intersection recovery assumes
-  `O.decode P (X a) ≠ H (X a)` for non-member keys `X a ∉ Y`. Bounding the probability that an
-  OKVS encoding satisfies this inequality (e.g., via random-oracle or row-independence assumptions
-  on `O` and `H`) is out of scope.
+* **Pairwise separation / non-member non-collision premise:** Exact intersection recovery in
+  `volePSIReceiverOutput_ne_inter_prob_le` assumes pairwise separation
+  `O.decode P (X a) ≠ H (X a) ∨ O.row (X a) ≠ O.row (Y b)` for distinct `X a ≠ Y b` (and
+  `volePSIReceiverOutput_ne_inter_prob_le_of_encodeDist` specializes this for general OKVSes using
+  non-member non-collision `O.decode P (X a) ≠ H (X a)` for `X a ∉ Y`). Bounding the probability
+  that an OKVS encoding satisfies `O.decode P (X a) ≠ H (X a)` (e.g., via random-oracle or
+  row-independence assumptions on `O` and `H`) is out of scope.
 * **Model boundary:** Privacy results cover semi-honest receiver privacy in the ideal VOLE model
   only; malicious security, hashing/cuckoo extensions, and circuit-PSI variants from
   [RindalSchoppmann2021] are out of scope.
@@ -77,14 +81,13 @@ In both `voleIdealDist` and the cached ideal VOLE world (`voleWorld`), the PSI s
   `Cslib.Crypto.Protocols.VOLE.PSI.voleSenderMessage`: protocol messages and unhashed linear
   VOLE-OPRF core evaluations.
 * `Cslib.Crypto.Protocols.VOLE.PSI.volePSIReceiverOutput`: the receiver-computable PSI output.
-* `Cslib.Crypto.Protocols.VOLE.PSI.volePSISenderViewProgram`,
-  `Cslib.Crypto.Protocols.VOLE.PSI.volePSISenderViewWorld`: the protocol in `voleWorld` and the
-  induced PSI sender-view distribution.
+* `Cslib.Crypto.Protocols.VOLE.PSI.volePSISenderViewProgram`: the protocol program recording the
+  PSI sender's view in one session of `voleWorld`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.VOLE.PSI.senderOPRF_eq`,
-  `Cslib.Crypto.Protocols.VOLE.PSI.voleOPRF_eq_on_mem`,
+  `Cslib.Crypto.Protocols.VOLE.PSI.voleOPRF_eq_of_decode_eq`,
   `Cslib.Crypto.Protocols.VOLE.PSI.inter_subset_volePSIReceiverOutput`: OPRF identity and zero
   false negatives for the receiver-computable output.
 * `Cslib.Crypto.Protocols.VOLE.PSI.senderOPRF_uniform`,
@@ -96,7 +99,7 @@ In both `voleIdealDist` and the cached ideal VOLE world (`voleWorld`), the PSI s
   uniformity of non-encoded evaluations, exact `1 / |F|` collision laws over `Δ` and
   `voleIdealDist`, and `nX * nY / |F|` exact intersection recovery for `volePSIReceiverOutput`.
 * `Cslib.Crypto.Protocols.VOLE.PSI.voleIdealDist_map_psiSenderView`,
-  `Cslib.Crypto.Protocols.VOLE.PSI.voleOPRF_receiver_private`,
+  `Cslib.Crypto.Protocols.VOLE.PSI.volePSI_ideal_receiver_private`,
   `Cslib.Crypto.Protocols.VOLE.PSI.volePSISenderViewWorld_eq_uniform`: exact zero-error
   semi-honest receiver privacy in `voleIdealDist` and `voleWorld`.
 
@@ -170,11 +173,12 @@ theorem senderOPRF_eq {c : VOLECorrelation R m} (hc : c.Valid) (P : Fin m → R)
     LinearOKVS.decode_smul]
   ring
 
-/-- **No false negatives**: on every encoded key the sender and receiver evaluations agree. -/
-theorem voleOPRF_eq_on_mem {nY : ℕ} {c : VOLECorrelation R m} (hc : c.Valid)
-    {Y : Fin nY → K} {P : Fin m → R} (hP : ∀ i, O.decode P (Y i) = H (Y i)) (i : Fin nY) :
-    senderOPRF O H c P (Y i) = receiverOPRF O c (Y i) := by
-  rw [senderOPRF_eq O H hc, hP i, sub_self, mul_zero, add_zero]
+/-- **Agreement on an encoded key**: if `O.decode P x = H x`, then for every valid VOLE
+correlation the sender and receiver evaluations agree at `x`. -/
+theorem voleOPRF_eq_of_decode_eq {c : VOLECorrelation R m} (hc : c.Valid)
+    {P : Fin m → R} {x : K} (hx : O.decode P x = H x) :
+    senderOPRF O H c P x = receiverOPRF O c x := by
+  rw [senderOPRF_eq O H hc, hx, sub_self, mul_zero, add_zero]
 
 /-- **Zero false negatives for the receiver-side PSI output**: for every valid VOLE correlation
 and store `P` encoding `H` on `Y`, the receiver-computable output `volePSIReceiverOutput`
@@ -188,7 +192,8 @@ theorem inter_subset_volePSIReceiverOutput [DecidableEq K] [DecidableEq R] {nX n
   obtain ⟨hyX, hyY⟩ := Finset.mem_inter.1 hy
   obtain ⟨a, -, rfl⟩ := Finset.mem_image.1 hyX
   obtain ⟨b, -, hb⟩ := Finset.mem_image.1 hyY
-  exact Finset.mem_filter.2 ⟨hyY, a, by rw [voleSenderMessage, ← hb, voleOPRF_eq_on_mem O H hc hP]⟩
+  exact Finset.mem_filter.2 ⟨hyY, a, by
+    rw [voleSenderMessage, ← hb, voleOPRF_eq_of_decode_eq O H hc (hP b)]⟩
 
 end Protocol
 
@@ -301,8 +306,7 @@ theorem voleIdealDist_senderOPRF_eq_receiverOPRF_prob {P : Fin m → F} {x y : K
       ext c
       simp only [Set.mem_inter_iff, Set.mem_ofPred_eq, Set.mem_preimage]
       refine and_congr_left fun hc => ?_
-      rw [senderOPRF_eq O H (valid_of_mem_support_voleIdealDist hc), hx, sub_self, mul_zero,
-        add_zero]
+      rw [voleOPRF_eq_of_decode_eq O H (valid_of_mem_support_voleIdealDist hc) hx]
       rfl
     rw [heq, ← PMF.toOuterMeasure_map_apply, hmapv]
     exact receiverOPRF_collision_prob O hrow
@@ -317,14 +321,13 @@ theorem voleIdealDist_senderOPRF_eq_receiverOPRF_prob {P : Fin m → F} {x y : K
       PMF.toOuterMeasure_bind_apply, hΔ, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
 
 /-- **Exact intersection recovery for the receiver-side PSI output**: under `voleIdealDist F m`,
-if `P` encodes `H` on `Y`, distinct receiver keys have distinct OKVS rows, and every sender key
-outside `Y` satisfies `O.decode P (X a) ≠ H (X a)`, then `volePSIReceiverOutput` equals the true
-intersection `X ∩ Y` except with probability at most `nX * nY / |F|`. -/
+if `P` encodes `H` on `Y` and every distinct sender/receiver key pair `(X a, Y b)` satisfies
+either `O.decode P (X a) ≠ H (X a)` or `O.row (X a) ≠ O.row (Y b)`, then `volePSIReceiverOutput`
+equals the true intersection `X ∩ Y` except with probability at most `nX * nY / |F|`. -/
 theorem volePSIReceiverOutput_ne_inter_prob_le [DecidableEq K] [DecidableEq F] {nX nY : ℕ}
     {P : Fin m → F} {X : Fin nX → K} {Y : Fin nY → K}
     (hP : ∀ i, O.decode P (Y i) = H (Y i))
-    (hXY : ∀ a, X a ∉ Finset.univ.image Y → O.decode P (X a) ≠ H (X a))
-    (hrow : ∀ i j, Y i ≠ Y j → O.row (Y i) ≠ O.row (Y j)) :
+    (hsep : ∀ a b, X a ≠ Y b → O.decode P (X a) ≠ H (X a) ∨ O.row (X a) ≠ O.row (Y b)) :
     (voleIdealDist F m).toOuterMeasure
         {c | volePSIReceiverOutput O c (voleSenderMessage O H c P X) Y ≠
           Finset.univ.image X ∩ Finset.univ.image Y} ≤
@@ -345,12 +348,7 @@ theorem volePSIReceiverOutput_ne_inter_prob_le [DecidableEq K] [DecidableEq F] {
       (Fintype.card F : ℝ≥0∞)⁻¹ := fun p => by
     by_cases hne : X p.1 = Y p.2
     · simp [hne]
-    · have hcond : O.decode P (X p.1) ≠ H (X p.1) ∨ O.row (X p.1) ≠ O.row (Y p.2) := by
-        by_cases hmem : X p.1 ∈ Finset.univ.image Y
-        · obtain ⟨i, -, hi⟩ := Finset.mem_image.1 hmem
-          exact Or.inr (hi ▸ hrow i p.2 (hi.symm ▸ hne))
-        · exact Or.inl (hXY p.1 hmem)
-      rw [← voleIdealDist_senderOPRF_eq_receiverOPRF_prob O H hcond]
+    · rw [← voleIdealDist_senderOPRF_eq_receiverOPRF_prob O H (hsep p.1 p.2 hne)]
       exact (voleIdealDist F m).toOuterMeasure.mono fun _ h => h.2
   calc _ ≤ (voleIdealDist F m).toOuterMeasure
           (⋃ p : Fin nX × Fin nY, {c | X p.1 ≠ Y p.2 ∧
@@ -385,8 +383,12 @@ theorem volePSIReceiverOutput_ne_inter_prob_le_of_encodeDist [DecidableEq K] [De
     have hmul : (O.rowMatrix Y * Rinv) i j = (O.rowMatrix Y * Rinv) j j := by
       simp only [Matrix.mul_apply, LinearOKVS.rowMatrix_apply, heq]
     exact zero_ne_one (h0.symm.trans (hmul.trans h1))
-  exact volePSIReceiverOutput_ne_inter_prob_le O H
-    (encodeDist_correct O Y hR (H ∘ Y) P hP) hXY hrow
+  refine volePSIReceiverOutput_ne_inter_prob_le O H (encodeDist_correct O Y hR (H ∘ Y) P hP)
+    fun a b hne => ?_
+  by_cases hmem : X a ∈ Finset.univ.image Y
+  · obtain ⟨i, -, hi⟩ := Finset.mem_image.1 hmem
+    exact Or.inr (hi ▸ hrow i b (hi.symm ▸ hne))
+  · exact Or.inl (hXY a hmem)
 
 end FalsePositive
 
@@ -421,7 +423,7 @@ theorem voleIdealDist_map_psiSenderView (P : Fin m → R) :
 functionality, the PSI sender's entire view `((Δ, w), A)` is exactly uniform and hence
 independent of the receiver's set `Y`, for any linear OKVS, key embedding `H`, and reconstruction
 matrix `Rinv`. -/
-theorem voleOPRF_receiver_private {nY : ℕ} (O : LinearOKVS K R m) (H : K → R)
+theorem volePSI_ideal_receiver_private {nY : ℕ} (O : LinearOKVS K R m) (H : K → R)
     (Y : Fin nY → K) (Rinv : Matrix (Fin m) (Fin nY) R) :
     ((encodeDist (O.rowMatrix Y) Rinv (H ∘ Y)).bind fun P =>
       (voleIdealDist R m).map fun c => (c.receiverView, voleReceiverMessage c P)) =
@@ -449,17 +451,13 @@ receiver interface. -/
   let share ← ProbOracleComp.query (Sum.inr ())
   return (share, voleCommitWitness P uv.1)
 
-/-- The law of the PSI sender's view in one session of `voleWorld`. -/
-@[expose] noncomputable def volePSISenderViewWorld (P : Fin m → R) :
-    PMF ((R × (Fin m → R)) × (Fin m → R)) :=
-  (voleWorld R m).eval (volePSISenderViewProgram P)
-
 /-- **Exact zero-error receiver privacy in `voleWorld`**: the PSI sender's view in the cached
 ideal VOLE world is exactly uniform, for every receiver store `P`. -/
 theorem volePSISenderViewWorld_eq_uniform (P : Fin m → R) :
-    volePSISenderViewWorld P = PMF.uniformOfFintype ((R × (Fin m → R)) × (Fin m → R)) := by
+    (voleWorld R m).eval (volePSISenderViewProgram P) =
+      PMF.uniformOfFintype ((R × (Fin m → R)) × (Fin m → R)) := by
   rw [← voleIdealDist_map_psiSenderView P]
-  unfold volePSISenderViewWorld volePSISenderViewProgram
+  unfold volePSISenderViewProgram
   simp only [voleWorld_eval, interp_norm, pmf_norm, ProbOracleComp.query, OracleComp.sumHandler,
     VOLECorrelation.senderView, PMF.map]
   rfl
