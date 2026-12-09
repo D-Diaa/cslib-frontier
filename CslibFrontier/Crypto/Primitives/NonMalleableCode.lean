@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Primitives.AMDCode
 
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Map
-import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.StatisticalDistance.ClosedForm
 import CslibFrontier.Tactic.ENNRealToReal
 
@@ -145,17 +144,17 @@ private theorem map_eq_pure_of_forall_support {α β : Type*} (p : PMF α) (g : 
   exact PMF.map_const p b
 
 /-- Evaluating the `same*` point-mass simulator returns `some s`. -/
-theorem evalSim_pure_none {S : Type*} (s : S) :
+@[simp] theorem evalSim_pure_none {S : Type*} (s : S) :
     evalSim (PMF.pure none) s = PMF.pure (some s) := by
   simp [evalSim]
 
 /-- Evaluating a fixed-output point-mass simulator ignores `s`. -/
-theorem evalSim_pure_some {S : Type*} (d : Option S) (s : S) :
+@[simp] theorem evalSim_pure_some {S : Type*} (d : Option S) (s : S) :
     evalSim (PMF.pure (some d)) s = PMF.pure d := by
   simp [evalSim]
 
 /-- The identity tampering function always decodes back to the original message. -/
-theorem tamperExp_id {S C : Type*} (cs : CodingScheme S C) (s : S) :
+@[simp] theorem tamperExp_id {S C : Type*} (cs : CodingScheme S C) (s : S) :
     tamperExp cs id s = PMF.pure (some s) :=
   map_eq_pure_of_forall_support (cs.encode s) (fun c => cs.decode c) (some s) (cs.correct s)
 

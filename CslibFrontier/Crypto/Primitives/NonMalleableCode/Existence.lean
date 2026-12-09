@@ -15,7 +15,6 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import CslibFrontier.Probability.Chernoff
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.StatisticalDistance
@@ -202,15 +201,32 @@ theorem evalSim_dpwCanonicalSim {S C : Type*} [Fintype C] [Nonempty C] [Decidabl
         ((V k |>.filter fun c => d (f c) ∈ T).card : ℝ) / (Fintype.card S : ℝ) + δ * μ)
 
 /-- Every concentrated decoder with `δ < 1` has nonempty fibers. -/
-theorem IsDPWConcentrated.fiber_nonempty {S C : Type*} [Fintype S] [Nonempty S] [Fintype C]
-    [Nonempty C] [DecidableEq S] [DecidableEq C] {d : C → S} {f : C → C} {col : C → Fin 3}
+theorem IsDPWConcentrated.fiber_nonempty {S C : Type*} [Fintype S] [Fintype C] [DecidableEq S]
+    [DecidableEq C] {d : C → S} {f : C → C} {col : C → Fin 3}
     {δ : ℝ} (hδ1 : δ < 1) (hd : IsDPWConcentrated d f col δ) (s : S) :
     (Finset.univ.filter fun c => d c = s).Nonempty := by
-  have hμpos : (0 : ℝ) < (Fintype.card C : ℝ) / (Fintype.card S : ℝ) :=
-    div_pos (Nat.cast_pos.mpr Fintype.card_pos) (Nat.cast_pos.mpr Fintype.card_pos)
   have hpos : (0 : ℝ) < ((Finset.univ.filter fun c => d c = s).card : ℝ) :=
-    lt_trans (mul_pos (sub_pos.mpr hδ1) hμpos) (hd.1 s)
+    lt_of_le_of_lt (mul_nonneg (sub_nonneg.mpr hδ1.le) (by positivity)) (hd.1 s)
   exact Finset.card_pos.mp (Nat.cast_pos.mp hpos)
+
+/-- Any concentrated decoder over a nonempty message space has `0 < δ`. -/
+theorem IsDPWConcentrated.pos {S C : Type*} [Fintype S] [Nonempty S] [Fintype C] [DecidableEq S]
+    [DecidableEq C] {d : C → S} {f : C → C} {col : C → Fin 3} {δ : ℝ}
+    (hd : IsDPWConcentrated d f col δ) : 0 < δ := by
+  have hSpos : (0 : ℝ) < Fintype.card S := Nat.cast_pos.mpr Fintype.card_pos
+  have hsum : ∑ _s : S, (1 - δ) * ((Fintype.card C : ℝ) / (Fintype.card S : ℝ)) <
+      ∑ s : S, ((Finset.univ.filter fun c => d c = s).card : ℝ) :=
+    Finset.sum_lt_sum_of_nonempty Finset.univ_nonempty fun s _ => hd.1 s
+  have hlhs : ∑ _s : S, (1 - δ) * ((Fintype.card C : ℝ) / (Fintype.card S : ℝ)) =
+      (1 - δ) * (Fintype.card C : ℝ) := by
+    simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+    field_simp
+  have hrhs : ∑ s : S, ((Finset.univ.filter fun c => d c = s).card : ℝ) = (Fintype.card C : ℝ) := by
+    rw [← Nat.cast_sum, ← Finset.card_eq_sum_card_fiberwise (f := d)
+      (t := Finset.univ) fun _ _ => Finset.mem_univ _]
+    simp
+  rw [hlhs, hrhs] at hsum
+  exact pos_of_mul_pos_left (by linarith : 0 < δ * (Fintype.card C : ℝ)) (Nat.cast_nonneg _)
 
 private theorem card_filter_eq_fixed_add_sum_colored {C : Type*} [Fintype C] [DecidableEq C]
     (f : C → C) (col : C → Fin 3) (P : C → Prop) [DecidablePred P] :
@@ -247,12 +263,13 @@ private theorem card_filter_eq_fixed_add_sum_colored {C : Type*} [Fintype C] [De
 /-- **Deterministic DPW distance bound**: if a total decoder `d : C → S` is `δ`-concentrated for
 `(f, col)` with `0 ≤ δ < 1`, then `CodingScheme.ofTotalDecoder d _` is within statistical distance
 `5 * δ` of `dpwCanonicalSim d f` for every message `s : S`. -/
-theorem dist_tamperExp_dpwCanonicalSim_le {S C : Type*} [Fintype S] [Nonempty S] [Fintype C]
+theorem dist_tamperExp_dpwCanonicalSim_le {S C : Type*} [Fintype S] [Fintype C]
     [Nonempty C] [DecidableEq S] [DecidableEq C] (d : C → S) (f : C → C) (col : C → Fin 3)
-    {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ < 1) (hd : IsDPWConcentrated d f col δ) (s : S) :
+    {δ : ℝ} (hδ1 : δ < 1) (hd : IsDPWConcentrated d f col δ) (s : S) :
     dist (tamperExp (CodingScheme.ofTotalDecoder d (hd.fiber_nonempty hδ1)) f s)
       (evalSim (dpwCanonicalSim d f) s) ≤ 5 * δ := by
   classical
+  have : Nonempty S := ⟨s⟩
   set M : ℝ := (Fintype.card S : ℝ)
   set μ : ℝ := (Fintype.card C : ℝ) / M
   have hμpos : 0 < μ := div_pos (by simp [Fintype.card_pos]) (by simp [M, Fintype.card_pos])
@@ -279,7 +296,7 @@ theorem dist_tamperExp_dpwCanonicalSim_le {S C : Type*} [Fintype S] [Nonempty S]
     rw [show C_T / m - C_T / μ = (C_T / m) * (1 - m / μ) by field_simp]
     nlinarith [(show C_T / m ≤ 1 from (div_le_one hm_pos).mpr
       (Nat.cast_le.mpr (Finset.card_filter_le _ _))),
-      (lt_div_iff₀ hμpos).mpr (hd.1 s), show 0 ≤ C_T / m by positivity]
+      (lt_div_iff₀ hμpos).mpr (hd.1 s), hd.pos, show 0 ≤ C_T / m by positivity]
   have hterm2 : C_T / μ - D_T / (Fintype.card C : ℝ) ≤ 4 * δ := by
     rw [show D_T / (Fintype.card C : ℝ) = (D_T / M) / μ from
         (div_div_div_cancel_right₀ (by simp [M]) D_T _).symm,
@@ -300,8 +317,8 @@ theorem dist_tamperExp_dpwCanonicalSim_le {S C : Type*} [Fintype S] [Nonempty S]
             (q := fun c => d c = s) fun _ _ h => h.1))]
       · rw [Finset.filter_eq_empty_iff.mpr fun c hc ⟨hcs, hT⟩ =>
           hsT (by rwa [(Finset.mem_filter.mp hc).2, hcs] at hT), Finset.card_empty, Nat.cast_zero]
-        linarith [mul_nonneg hδ0 hμpos.le, show (0 : ℝ) ≤ ((Fix.filter fun c => g c ∈ T).card : ℝ) /
-          M by positivity]
+        linarith [mul_nonneg hd.pos.le hμpos.le, show (0 : ℝ) ≤
+          ((Fix.filter fun c => g c ∈ T).card : ℝ) / M by positivity]
     have hmove_le : ∑ k : Fin 3, (((V k |>.filter fun c => d c = s ∧ d (f c) ∈ T).card : ℝ) -
         ((V k |>.filter fun c => g c ∈ T).card : ℝ) / M) ≤ 3 * (δ * μ) := by
       refine (Finset.sum_le_sum (g := fun _ : Fin 3 => δ * μ) fun k _ => ?_).trans_eq (by simp)
@@ -320,7 +337,7 @@ theorem toOuterMeasure_fiber_le {S C : Type*} [Fintype S] [Nonempty S] [Fintype 
     ((pi (fun _ : C => uniformOfFintype S)).toOuterMeasure
         {d | ((Finset.univ.filter fun c => d c = s).card : ℝ) ≤
           (1 - δ) * ((Fintype.card C : ℝ) / (Fintype.card S : ℝ))}).toReal ≤
-      Real.exp (-(δ ^ 2 * ((Fintype.card C : ℝ) / (Fintype.card S : ℝ)) / 3)) := by
+      Real.exp (-(δ ^ 2 * ((Fintype.card C : ℝ) / (Fintype.card S : ℝ)) / 2)) := by
   let score : C → S → ℝ := fun _ a => if a = s then 1 else 0
   have hscore : ∀ c a, a ∈ (uniformOfFintype S).support → score c a ∈ Set.Icc 0 1 := fun _ a _ => by
     dsimp [score]
@@ -343,10 +360,8 @@ theorem toOuterMeasure_fiber_le {S C : Type*} [Fintype S] [Nonempty S] [Fintype 
     ext d
     simp [score, Finset.sum_boole]
   rw [hset]
-  refine (pi_sum_le_one_sub_mul (fun _ : C => uniformOfFintype S) score hscore
-    (le_of_eq hmean.symm) hδ0).trans (Real.exp_le_exp.mpr ?_)
-  rw [neg_le_neg_iff]
-  exact div_le_div_of_nonneg_left (by positivity) (by norm_num) (by norm_num)
+  exact pi_sum_le_one_sub_mul (fun _ : C => uniformOfFintype S) score hscore
+    (le_of_eq hmean.symm) hδ0
 
 /-- Subset fiber upper-tail bound for a uniformly random assignment `d : ι → S`: for any subset
 `A : Finset ι` and any upper bound `μ` with `|A| / |S| ≤ μ`, `|{i ∈ A | d i = s}|` exceeds
@@ -501,7 +516,8 @@ theorem exists_dpwConcentrated_decoder {S C : Type*} [Fintype S] [Nonempty S] [F
       (((V f k).filter fun c => d c = s ∧ d (f c) ∈ T).card : ℝ)}
   have hBad₁ : (P.toOuterMeasure Bad₁).toReal ≤ (M : ℝ) * p₀ := by
     simpa [M] using toOuterMeasure_toReal_le_card_mul P (Finset.univ : Finset S) _ (E := Bad₁)
-      (fun _ ⟨s, hs⟩ => ⟨s, Finset.mem_univ s, hs⟩) (fun s _ => toOuterMeasure_fiber_le hδ0 s)
+      (fun _ ⟨s, hs⟩ => ⟨s, Finset.mem_univ s, hs⟩) fun s _ => (toOuterMeasure_fiber_le hδ0 s).trans
+        (Real.exp_le_exp.mpr (by linarith [show 0 ≤ δ ^ 2 * μ by positivity]))
   have hBad₂ : (P.toOuterMeasure Bad₂).toReal ≤ (ℱ.card : ℝ) * (M : ℝ) * p₀ := by
     simpa [M, Finset.card_product, mul_assoc] using toOuterMeasure_toReal_le_card_mul P
       (ℱ ×ˢ (Finset.univ : Finset S)) _ (E := Bad₂)
@@ -519,23 +535,21 @@ theorem exists_dpwConcentrated_decoder {S C : Type*} [Fintype S] [Nonempty S] [F
         exact hcol q.1 (Finset.mem_product.mp hq).1 c hc.1 (hfc.2.trans hc.2.symm))
         hδ0 hδ1 q.2.2.1 q.2.2.2)
   have hBad_lt : (P.toOuterMeasure (Bad₁ ∪ (Bad₂ ∪ Bad₃))).toReal < 1 := by
-    have h12 := toOuterMeasure_toReal_le_add P (E := Bad₁ ∪ (Bad₂ ∪ Bad₃)) (fun _ hx => hx)
-    have h23 := toOuterMeasure_toReal_le_add P (E := Bad₂ ∪ Bad₃) (fun _ hx => hx)
     set A : ℝ := (M : ℝ) * (1 + 4 * (ℱ.card : ℝ) * (2 : ℝ) ^ M)
-    have hApos : 0 < A := mul_pos (Nat.cast_pos.mpr Fintype.card_pos) (by positivity)
     have hlog_lt : Real.log A < δ ^ 2 * μ / 3 := by
       have heq : 75 * (M : ℝ) / ε ^ 2 * (δ ^ 2 * μ / 3) = (Fintype.card C : ℝ) := by
-        have hMne : (M : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-        simp only [δ, μ]
-        field_simp
+        simp only [δ, μ, M]
+        field_simp [Nat.cast_ne_zero.mpr (Fintype.card_ne_zero (α := S))]
         ring
       exact lt_of_mul_lt_mul_left (heq.symm ▸ hN) (by positivity)
     have hAp₀ : A * p₀ < 1 := by
-      simpa [p₀, Real.exp_add, Real.exp_log hApos] using
-        (Real.exp_lt_exp.mpr (by linarith : Real.log A + -(δ ^ 2 * μ / 3) < 0)).trans_eq
-          Real.exp_zero
-    nlinarith [le_mul_of_one_le_right (show (0 : ℝ) ≤ (ℱ.card : ℝ) * (M : ℝ) by positivity)
-      (one_le_pow₀ (by norm_num : (1 : ℝ) ≤ 2) (n := M)), Real.exp_pos (-(δ ^ 2 * μ / 3))]
+      have hApos : 0 < A := mul_pos (Nat.cast_pos.mpr Fintype.card_pos) (by positivity)
+      rw [← Real.exp_log hApos, ← Real.exp_add]
+      exact (Real.exp_lt_exp.mpr (by linarith)).trans_eq Real.exp_zero
+    nlinarith [toOuterMeasure_toReal_le_add P (E := Bad₁ ∪ (Bad₂ ∪ Bad₃)) (fun _ hx => hx),
+      toOuterMeasure_toReal_le_add P (E := Bad₂ ∪ Bad₃) (fun _ hx => hx),
+      le_mul_of_one_le_right (show (0 : ℝ) ≤ (ℱ.card : ℝ) * (M : ℝ) by positivity)
+        (one_le_pow₀ (by norm_num : (1 : ℝ) ≤ 2) (n := M)), Real.exp_pos (-(δ ^ 2 * μ / 3))]
   obtain ⟨d, hd_good, _⟩ := (toOuterMeasure_toReal_pos_iff P (Bad₁ ∪ (Bad₂ ∪ Bad₃))ᶜ).mp
     (by linarith [toOuterMeasure_toReal_add_compl P (Bad₁ ∪ (Bad₂ ∪ Bad₃))])
   have hd₁ : ∀ s : S, (1 - δ) * μ < ((Finset.univ.filter fun c => d c = s).card : ℝ) := fun s =>
@@ -566,14 +580,13 @@ theorem dpw_probabilistic_existence {S C : Type*} [Fintype S] [Nonempty S]
   have : Nonempty C := Fintype.card_pos_iff.mp (Nat.cast_pos.mp (hthresh_nonneg.trans_lt hN))
   choose col hcol using fun f : C → C => exists_three_coloring_functional_graph f
   obtain ⟨d, hd₁, hd⟩ := exists_dpwConcentrated_decoder ℱ col (fun f _ => hcol f) hε0 hε1 hN
-  have hδ0 : 0 ≤ ε / 5 := by positivity
   have hδ1 : ε / 5 < 1 := by linarith
   have hμpos : (0 : ℝ) < (Fintype.card C : ℝ) / (Fintype.card S : ℝ) :=
     div_pos (Nat.cast_pos.mpr Fintype.card_pos) (Nat.cast_pos.mpr Fintype.card_pos)
   have hd_fib : ∀ s : S, (Finset.univ.filter fun c => d c = s).Nonempty := fun s =>
     Finset.card_pos.mp (Nat.cast_pos.mp (lt_trans (mul_pos (sub_pos.mpr hδ1) hμpos) (hd₁ s)))
   refine ⟨CodingScheme.ofTotalDecoder d hd_fib, fun f hf => ⟨dpwCanonicalSim d f, fun s => ?_⟩⟩
-  have hdist := dist_tamperExp_dpwCanonicalSim_le d f (col f) hδ0 hδ1 (hd f hf) s
+  have hdist := dist_tamperExp_dpwCanonicalSim_le d f (col f) hδ1 (hd f hf) s
   linarith
 
 end Cslib.Crypto.Primitives.NonMalleableCode
