@@ -24,9 +24,9 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.UniformRelabel
+import Mathlib.Tactic.Linarith
 
 /-!
 # BDN multi-signatures: plain public-key typed ROM forking step
