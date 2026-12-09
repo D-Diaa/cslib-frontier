@@ -92,14 +92,15 @@ private def witnessRlk : KeySwitchKey 4 2048 6 :=
     ⟨witnessRlkA j, witnessRlkA j * s_q + (2 ^ (j.val * 2) : ZMod 2048) • (s_q ^ 2) +
       castPoly (witnessERlk j)⟩⟩
 
-private theorem witness_eval_ok {t B_add : ℕ} [NeZero t] {B_mul : ℝ}
+private theorem witness_eval_ok {t B_add : ℕ} [NeZero t] {B_mul : ℚ}
     (m₁ m₂ : Negacyclic (ZMod t) 4)
-    (hf1 : 2 * (t * 1 + rem 2048 t * (t - 1)) < 2048)
-    (hadd_b : 1 + 1 + rem 2048 t ≤ B_add)
-    (hadd_dec : 2 * (t * (1 + 1 + rem 2048 t) + rem 2048 t * (t - 1)) < 2048)
-    (hmul_lt : tensorNoiseBound 4 t 2048 1 1 1 + ((6 * 4 * (2 ^ 2 - 1) * 1 : ℕ) : ℝ) < B_mul)
-    (hmul_dec : 2 * ((t : ℝ) * (tensorNoiseBound 4 t 2048 1 1 1 +
-      ((6 * 4 * (2 ^ 2 - 1) * 1 : ℕ) : ℝ)) + (rem 2048 t : ℝ) * ((t - 1 : ℕ) : ℝ)) < (2048 : ℝ)) :
+    (hf1 : 2 * (t * 1 + (2048 % t) * (t - 1)) < 2048)
+    (hadd_b : 1 + 1 + 2048 % t ≤ B_add)
+    (hadd_dec : 2 * (t * (1 + 1 + 2048 % t) + (2048 % t) * (t - 1)) < 2048)
+    (hmul_lt : tensorNoiseBound 4 t 2048 1 1 1 + ((6 * 4 * (2 ^ 2 - 1) * 1 : ℕ) : ℚ) < B_mul)
+    (hmul_dec : 2 * ((t : ℚ) * (tensorNoiseBound 4 t 2048 1 1 1 +
+      ((6 * 4 * (2 ^ 2 - 1) * 1 : ℕ) : ℚ)) + ((2048 % t : ℕ) : ℚ) * ((t - 1 : ℕ) : ℚ)) <
+      (2048 : ℚ)) :
     let s_q : Negacyclic (ZMod 2048) 4 := castPoly witnessS
     let ct₁ := encrypt t s_q witnessA₁ witnessV₁ m₁
     let ct₂ := encrypt t s_q witnessA₂ witnessV₂ m₂
@@ -114,7 +115,7 @@ private theorem witness_eval_ok {t B_add : ℕ} [NeZero t] {B_mul : ℝ}
       ∃ v_mul : Negacyclic ℤ 4,
         ct_mul.phase s_q =
           castPoly ((delta 2048 t : ℤ) • plainLift (m₁ * m₂) + v_mul) ∧
-        ∀ i : Fin 4, |(v_mul.coeffs i : ℝ)| < B_mul) := by
+        ∀ i : Fin 4, |(v_mul.coeffs i : ℚ)| < B_mul) := by
   dsimp only
   set s_q : Negacyclic (ZMod 2048) 4 := castPoly witnessS
   set ct₁ := encrypt t s_q witnessA₁ witnessV₁ m₁
@@ -137,7 +138,7 @@ private theorem witness_eval_ok {t B_add : ℕ} [NeZero t] {B_mul : ℝ}
     ⟨decrypt_add s_q ct₁ ct₂ _ _ _ _ hph₁ hph₂ hv₁ hv₂ hadd_dec,
       ⟨_, hadd_ph, fun i => (hadd_bd i).trans (Int.ofNat_le.mpr hadd_b)⟩⟩,
     ⟨decrypt_mul (t := t) 2 6 1 1 1 1 (by decide) witnessS hs witnessRlk
-        witnessERlk hrlk he ct₁ ct₂ _ _ _ _ hph₁ hph₂ hv₁ hv₂ (by decide) (by decide) hmul_dec,
+        witnessERlk hrlk he ct₁ ct₂ _ _ _ _ hph₁ hph₂ hv₁ hv₂ hmul_dec,
       ⟨v_mul, hmul_ph, fun i => lt_of_le_of_lt (hmul_bd i) hmul_lt⟩⟩⟩
 
 /-- Primary non-vacuity witness at `d = 4, t = 2, q = 2048` (`Δ = 1024, r_t = 0`), exercising
@@ -158,9 +159,9 @@ example :
       ∃ v_mul : Negacyclic ℤ 4,
         ct_mul.phase s_q =
           castPoly ((delta 2048 2 : ℤ) • plainLift (witnessM₁ * witnessM₂) + v_mul) ∧
-        ∀ i : Fin 4, |(v_mul.coeffs i : ℝ)| < 139) :=
+        ∀ i : Fin 4, |(v_mul.coeffs i : ℚ)| < 139) :=
   witness_eval_ok witnessM₁ witnessM₂ (by decide) (by decide) (by decide)
-    (by unfold tensorNoiseBound rem; norm_num) (by unfold tensorNoiseBound rem; norm_num)
+    (by norm_num [tensorNoiseBound]) (by norm_num [tensorNoiseBound])
 
 /-- Nonzero-remainder non-vacuity witness at `d = 4, t = 3, q = 2048` (`Δ = 682, r_t = 2 ≠ 0`),
 reusing the exact same unscaled relinearization key `witnessRlk`, with `‖v_add‖_∞ ≤ 4` and
@@ -180,9 +181,9 @@ example :
       ∃ v_mul : Negacyclic ℤ 4,
         ct_mul.phase s_q =
           castPoly ((delta 2048 3 : ℤ) • plainLift (witnessM₁Mod3 * witnessM₂Mod3) + v_mul) ∧
-        ∀ i : Fin 4, |(v_mul.coeffs i : ℝ)| < 299) :=
+        ∀ i : Fin 4, |(v_mul.coeffs i : ℚ)| < 299) :=
   witness_eval_ok witnessM₁Mod3 witnessM₂Mod3 (by decide) (by decide) (by decide)
-    (by unfold tensorNoiseBound rem; norm_num) (by unfold tensorNoiseBound rem; norm_num)
+    (by norm_num [tensorNoiseBound]) (by norm_num [tensorNoiseBound])
 
 /-! ### Failing-Instance Nonvacuity for `RLWE.BFV.CircularSecure` -/
 

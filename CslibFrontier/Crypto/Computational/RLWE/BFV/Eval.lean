@@ -60,10 +60,8 @@ inspected for internal theorem or section locators.
   bound for `plainLift m₁ * plainLift m₂`.
 * `Cslib.Crypto.RLWE.BFV.roundError_quad_bound`: quadratic rounding-error `ℓ_∞` bound
   `2 * ‖δ₀ + δ₁ s + δ₂ s^2‖_∞ ≤ q * (1 + d B_s + d^2 B_s^2)`.
-* `Cslib.Crypto.RLWE.BFV.tensorMul_scaled_noise_eq`,
-  `Cslib.Crypto.RLWE.BFV.tensorMul_noise_bound_of_scaled_eq`,
-  `Cslib.Crypto.RLWE.BFV.tensorMul_phase_and_noise_le`: exact scaled integer noise equation and
-  closed-form `ℓ_∞` noise bound for `tensorMul`.
+* `Cslib.Crypto.RLWE.BFV.tensorMul_phase_and_noise_le`: exact scaled integer tensor phase equation
+  and closed-form rational `ℓ_∞` noise bound `tensorNoiseBound` for `tensorMul`.
 * `Cslib.Crypto.RLWE.BFV.relin_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BFV.mul_phase_and_noise_le`, `Cslib.Crypto.RLWE.BFV.decrypt_mul`:
   relinearization and full multiplication phase, noise bound, and decryption correctness.
@@ -145,44 +143,45 @@ matching integer division `(2 * t * x + q) / (2 * q)` via `ZMod.round_scale_eq_d
     QuadCiphertext (ZMod q) d :=
   (tensorMulInt t q ct₁ ct₂).map castPoly
 
-/-- Closed-form Fan–Vercauteren `ℓ_∞` noise bound for `tensorMul`: linear in `B₁ + B₂` with factor
-`d * (t * B_K + (t - 1))` (where `B_K = (d * B_s + 3) / 2`), scale-suppressed quadratic term
-`(t / q) * d * B₁ * B₂`, remainder wrap penalty `2 * r_t * d * (t - 1) * (1 + B_K)` (vanishing when
-`t ∣ q`), plus rounding error `(1/2) * (1 + d * B_s + d^2 * B_s^2)`. -/
-@[expose] noncomputable def tensorNoiseBound (d t q B_s B₁ B₂ : ℕ) : ℝ :=
+/-- Closed-form Fan–Vercauteren `ℓ_∞` noise bound (over `ℚ`, computable) for `tensorMul`: linear
+in `B₁ + B₂` with factor `d * (t * B_K + (t - 1))` (where `B_K = (d * B_s + 3) / 2`),
+scale-suppressed quadratic term `(t / q) * d * B₁ * B₂`, remainder wrap penalty
+`2 * (q % t) * d * (t - 1) * (1 + B_K)` (vanishing when `t ∣ q`), plus rounding error
+`(1/2) * (1 + d * B_s + d^2 * B_s^2)`. -/
+@[expose] def tensorNoiseBound (d t q B_s B₁ B₂ : ℕ) : ℚ :=
   let B_K : ℕ := (d * B_s + 3) / 2
-  (d : ℝ) * ((t : ℝ) * (B_K : ℝ) + ((t - 1 : ℕ) : ℝ)) * ((B₁ : ℝ) + (B₂ : ℝ)) +
-    ((t : ℝ) / (q : ℝ)) * ((d : ℝ) * (B₁ : ℝ) * (B₂ : ℝ)) +
-    2 * (rem q t : ℝ) * (d : ℝ) * ((t - 1 : ℕ) : ℝ) * (1 + (B_K : ℝ)) +
-    (1 / 2 : ℝ) * (1 + (d : ℝ) * (B_s : ℝ) + ((d : ℝ) ^ 2) * ((B_s : ℝ) ^ 2))
+  (d : ℚ) * ((t : ℚ) * (B_K : ℚ) + ((t - 1 : ℕ) : ℚ)) * ((B₁ : ℚ) + (B₂ : ℚ)) +
+    ((t : ℚ) / (q : ℚ)) * ((d : ℚ) * (B₁ : ℚ) * (B₂ : ℚ)) +
+    2 * ((q % t : ℕ) : ℚ) * (d : ℚ) * ((t - 1 : ℕ) : ℚ) * (1 + (B_K : ℚ)) +
+    (1 / 2 : ℚ) * (1 + (d : ℚ) * (B_s : ℚ) + ((d : ℚ) ^ 2) * ((B_s : ℚ) ^ 2))
 
-private theorem abs_mul_real_le {d α β : ℕ} {a b : Negacyclic ℤ d}
+private theorem abs_mul_rat_le {d α β : ℕ} {a b : Negacyclic ℤ d}
     (ha : ∀ i, |a.coeffs i| ≤ α) (hb : ∀ i, |b.coeffs i| ≤ β) (i : Fin d) :
-    |((a * b).coeffs i : ℝ)| ≤ (d : ℝ) * (α : ℝ) * (β : ℝ) := by
+    |((a * b).coeffs i : ℚ)| ≤ (d : ℚ) * (α : ℚ) * (β : ℚ) := by
   exact_mod_cast (show |(a * b).coeffs i| ≤ (d : ℤ) * (α : ℤ) * (β : ℤ) by
     simpa only [Negacyclic.coeffs_mul] using abs_negacyclicMul_le ha hb i)
 
-private theorem two_mul_abs_roundScale_error_le {q : ℕ} (hq : 0 < q) (t : ℕ) (x : ℤ) :
-    2 * |(q : ℤ) * round ((t : ℚ) / (q : ℚ) * (x : ℚ)) - (t : ℤ) * x| ≤ (q : ℤ) := by
+/-- Coefficientwise rounding error of `roundScalePoly`:
+`2 * |((q : ℤ) • roundScalePoly t q C - (t : ℤ) • C).coeffs i| ≤ q`. -/
+theorem two_mul_abs_roundScalePoly_error_le {d q : ℕ} (hq : 0 < q) (t : ℕ)
+    (C : Negacyclic ℤ d) (i : Fin d) :
+    2 * |((q : ℤ) • roundScalePoly t q C - (t : ℤ) • C).coeffs i| ≤ (q : ℤ) := by
+  simp only [Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, coeffs_roundScalePoly,
+    Pi.sub_apply, Pi.smul_apply, smul_eq_mul]
   have hq_pos : (0 : ℚ) < (q : ℚ) := Nat.cast_pos.mpr hq
-  have hq_ne : (q : ℚ) ≠ 0 := hq_pos.ne'
-  have h1 := abs_sub_round ((t : ℚ) / (q : ℚ) * (x : ℚ))
-  rw [abs_sub_comm] at h1
-  have h2 := mul_le_mul_of_nonneg_left h1 (show (0 : ℚ) ≤ 2 * (q : ℚ) by positivity)
-  have hrewrite : 2 * (q : ℚ) * |(round ((t : ℚ) / (q : ℚ) * (x : ℚ)) : ℚ) -
-      (t : ℚ) / (q : ℚ) * (x : ℚ)| =
-      2 * |((q : ℤ) * round ((t : ℚ) / (q : ℚ) * (x : ℚ)) - (t : ℤ) * x : ℚ)| := by
-    rw [mul_assoc, ← abs_of_pos hq_pos, ← abs_mul]
-    congr 2
+  have h1 := mul_le_mul_of_nonneg_left (abs_sub_round ((t : ℚ) / q * (C.coeffs i : ℚ)))
+    (by positivity : (0 : ℚ) ≤ 2 * q)
+  have h2 : (q : ℚ) * |(t : ℚ) / q * (C.coeffs i : ℚ) -
+      round ((t : ℚ) / q * (C.coeffs i : ℚ))| =
+      |((q : ℤ) * round ((t : ℚ) / q * (C.coeffs i : ℚ)) - (t : ℤ) * C.coeffs i : ℚ)| := by
+    rw [abs_sub_comm, ← abs_of_pos hq_pos, ← abs_mul]
+    congr 1
     rw [abs_of_pos hq_pos]
-    field_simp [hq_ne]
+    field_simp [hq_pos.ne']
     push_cast
     ring
-  rw [hrewrite] at h2
-  have hq_rat : 2 * |((q : ℤ) * round ((t : ℚ) / (q : ℚ) * (x : ℚ)) - (t : ℤ) * x : ℚ)| ≤
-      (q : ℚ) := by
-    linarith
-  exact_mod_cast hq_rat
+  exact_mod_cast (show 2 * |((q : ℤ) * round ((t : ℚ) / q * (C.coeffs i : ℚ)) -
+      (t : ℤ) * C.coeffs i : ℚ)| ≤ q by linarith)
 
 /-- Ciphertext phase carry quotient existence and `ℓ_∞` bound: any ciphertext with phase
 `Δ • plainLift m + v (mod q)` and `2 * ‖v‖_∞ < q` satisfies the exact integer identity
@@ -327,146 +326,27 @@ theorem roundError_quad_bound {d q B_s : ℕ}
   have := hδ₀ i
   linarith
 
-/-- Exact algebraic decomposition of the `q`-scaled tensor-product invariant noise polynomial
-`q • v_tensor` in terms of message wraps, ciphertext carries, noise cross-terms, and componentwise
-rounding residuals. -/
-theorem tensorMul_scaled_noise_eq {d t q : ℕ}
-    (s a₁ b₁ a₂ b₂ M₁ M₂ M_prod v₁ v₂ K₁ K₂ W c₀ c₁ c₂ : Negacyclic ℤ d)
-    (hK₁ : b₁ - a₁ * s = (delta q t : ℤ) • M₁ + v₁ + (q : ℤ) • K₁)
-    (hK₂ : b₂ - a₂ * s = (delta q t : ℤ) • M₂ + v₂ + (q : ℤ) • K₂)
-    (hW : M₁ * M₂ = M_prod + (t : ℤ) • W) :
-    let δ₀ := (q : ℤ) • c₀ - (t : ℤ) • (b₁ * b₂)
-    let δ₁ := (q : ℤ) • c₁ - (t : ℤ) • (-(a₁ * b₂ + a₂ * b₁))
-    let δ₂ := (q : ℤ) • c₂ - (t : ℤ) • (a₁ * a₂)
-    let k_prod := W + M₁ * K₂ + M₂ * K₁ + (t : ℤ) • (K₁ * K₂)
-    let v_tensor := (c₀ + c₁ * s + c₂ * s ^ 2) - (delta q t : ℤ) • M_prod - (q : ℤ) • k_prod
-    (q : ℤ) • v_tensor =
-      -((q : ℤ) • ((rem q t : ℤ) • W)) -
-      (rem q t : ℤ) • ((delta q t : ℤ) • (M₁ * M₂)) +
-      (t : ℤ) • ((delta q t : ℤ) • (M₁ * v₂ + M₂ * v₁)) +
-      (t : ℤ) • (v₁ * v₂) -
-      (q : ℤ) • ((rem q t : ℤ) • (M₁ * K₂ + M₂ * K₁)) +
-      (q : ℤ) • ((t : ℤ) • (v₁ * K₂ + v₂ * K₁)) +
-      (δ₀ + δ₁ * s + δ₂ * s ^ 2) := by
-  dsimp only
-  have hqt : (t : ℤ) * (delta q t : ℤ) + (rem q t : ℤ) = (q : ℤ) := by
-    exact_mod_cast Nat.div_add_mod q t
-  have hqt_poly : algebraMap ℤ (Negacyclic ℤ d) (q : ℤ) =
-      algebraMap ℤ (Negacyclic ℤ d) (t : ℤ) * algebraMap ℤ (Negacyclic ℤ d) (delta q t : ℤ) +
-        algebraMap ℤ (Negacyclic ℤ d) (rem q t : ℤ) := by
-    rw [← map_mul, ← map_add, hqt]
-  have hC : b₁ * b₂ + -(a₁ * b₂ + a₂ * b₁) * s + a₁ * a₂ * s ^ 2 =
-      (algebraMap ℤ (Negacyclic ℤ d) (delta q t : ℤ) * M₁ + v₁ +
-          algebraMap ℤ (Negacyclic ℤ d) (q : ℤ) * K₁) *
-        (algebraMap ℤ (Negacyclic ℤ d) (delta q t : ℤ) * M₂ + v₂ +
-          algebraMap ℤ (Negacyclic ℤ d) (q : ℤ) * K₂) := by
-    simp only [← Algebra.smul_def, ← hK₁, ← hK₂]
-    ring
-  have hW' : M₁ * M₂ = M_prod + algebraMap ℤ (Negacyclic ℤ d) (t : ℤ) * W := by
-    simpa only [Algebra.smul_def] using hW
-  simp only [Algebra.smul_def]
-  linear_combination algebraMap ℤ (Negacyclic ℤ d) (t : ℤ) * hC +
-    algebraMap ℤ (Negacyclic ℤ d) (q : ℤ) * algebraMap ℤ (Negacyclic ℤ d) (delta q t : ℤ) * hW' +
-    (-(algebraMap ℤ (Negacyclic ℤ d) (delta q t : ℤ) * (M₁ * M₂)) -
-      algebraMap ℤ (Negacyclic ℤ d) (q : ℤ) * (W + M₁ * K₂ + M₂ * K₁)) * hqt_poly
-
-private theorem abs_lin7_le (x₁ x₂ x₃ x₄ x₅ x₆ x₇ : ℝ) :
+private theorem abs_lin7_le (x₁ x₂ x₃ x₄ x₅ x₆ x₇ : ℚ) :
     |-x₁ - x₂ + x₃ + x₄ - x₅ + x₆ + x₇| ≤
       |x₁| + |x₂| + |x₃| + |x₄| + |x₅| + |x₆| + |x₇| := by
-  have h1 := abs_add_le (-x₁ - x₂ + x₃ + x₄ - x₅ + x₆) x₇
-  have h2 := abs_add_le (-x₁ - x₂ + x₃ + x₄ - x₅) x₆
-  have h3 := abs_sub (-x₁ - x₂ + x₃ + x₄) x₅
-  have h4 := abs_add_le (-x₁ - x₂ + x₃) x₄
-  have h5 := abs_add_le (-x₁ - x₂) x₃
   have h6 := abs_sub (-x₁) x₂
   rw [abs_neg] at h6
-  linarith
+  linarith [abs_add_le (-x₁ - x₂ + x₃ + x₄ - x₅ + x₆) x₇, abs_add_le (-x₁ - x₂ + x₃ + x₄ - x₅) x₆,
+    abs_sub (-x₁ - x₂ + x₃ + x₄) x₅, abs_add_le (-x₁ - x₂ + x₃) x₄, abs_add_le (-x₁ - x₂) x₃]
 
-private theorem abs_mul_add_le {c x y A B : ℝ} (hc : 0 ≤ c) (hx : |x| ≤ A) (hy : |y| ≤ B) :
-    |c * (x + y)| ≤ c * (A + B) := by
-  rw [abs_mul, abs_of_nonneg hc]
-  exact mul_le_mul_of_nonneg_left ((abs_add_le x y).trans (add_le_add hx hy)) hc
+private theorem abs_scale_mul_le {c₁ c₂ x A : ℚ} (hc₁ : 0 ≤ c₁) (hc₂ : 0 ≤ c₂) (hx : |x| ≤ A) :
+    |c₁ * (c₂ * x)| ≤ c₁ * c₂ * A := by
+  rw [← mul_assoc, abs_mul, abs_of_nonneg (mul_nonneg hc₁ hc₂)]
+  exact mul_le_mul_of_nonneg_left hx (mul_nonneg hc₁ hc₂)
 
-/-- Converts the exact `q`-scaled tensor noise equation from `tensorMul_scaled_noise_eq` together
-with componentwise `ℓ_∞` bounds on `M₁, M₂, v₁, v₂, K₁, K₂, W` and the quadratic rounding residual
-`roundErr` into the closed-form real bound `|(v_tensor.coeffs i : ℝ)| ≤ tensorNoiseBound`. -/
-theorem tensorMul_noise_bound_of_scaled_eq {d t q B_s B₁ B₂ : ℕ} [NeZero q]
-    {M₁ M₂ v₁ v₂ K₁ K₂ W roundErr v_tensor : Negacyclic ℤ d}
-    (hM₁ : ∀ i : Fin d, |M₁.coeffs i| ≤ (t - 1 : ℕ))
-    (hM₂ : ∀ i : Fin d, |M₂.coeffs i| ≤ (t - 1 : ℕ))
-    (hv₁ : ∀ i : Fin d, |v₁.coeffs i| ≤ B₁) (hv₂ : ∀ i : Fin d, |v₂.coeffs i| ≤ B₂)
-    (hK₁ : ∀ i : Fin d, |K₁.coeffs i| ≤ ((d * B_s + 3) / 2 : ℕ))
-    (hK₂ : ∀ i : Fin d, |K₂.coeffs i| ≤ ((d * B_s + 3) / 2 : ℕ))
-    (hW : ∀ i : Fin d, |W.coeffs i| ≤ (d * (t - 1) : ℕ))
-    (hround : ∀ i : Fin d, 2 * |roundErr.coeffs i| ≤
-      (q : ℤ) * (1 + (d : ℤ) * (B_s : ℤ) + (d : ℤ) ^ 2 * (B_s : ℤ) ^ 2))
-    (hqv : (q : ℤ) • v_tensor =
-      -((q : ℤ) • ((rem q t : ℤ) • W)) -
-      (rem q t : ℤ) • ((delta q t : ℤ) • (M₁ * M₂)) +
-      (t : ℤ) • ((delta q t : ℤ) • (M₁ * v₂ + M₂ * v₁)) +
-      (t : ℤ) • (v₁ * v₂) -
-      (q : ℤ) • ((rem q t : ℤ) • (M₁ * K₂ + M₂ * K₁)) +
-      (q : ℤ) • ((t : ℤ) • (v₁ * K₂ + v₂ * K₁)) +
-      roundErr) (i : Fin d) :
-    |(v_tensor.coeffs i : ℝ)| ≤ tensorNoiseBound d t q B_s B₁ B₂ := by
-  have hq_real : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr (NeZero.pos q)
-  have hround_r : (2 : ℝ) * |(roundErr.coeffs i : ℝ)| ≤
-      (q : ℝ) * (1 + (d : ℝ) * (B_s : ℝ) + (d : ℝ) ^ 2 * (B_s : ℝ) ^ 2) := by
-    exact_mod_cast hround i
-  have hW_real : |(W.coeffs i : ℝ)| ≤ (d : ℝ) * ((t - 1 : ℕ) : ℝ) := by
-    exact_mod_cast (by
-      simpa only [Nat.cast_mul] using hW i : |W.coeffs i| ≤ (d : ℤ) * (t - 1 : ℕ))
-  have htDelta_le : (t : ℝ) * (delta q t : ℝ) ≤ (q : ℝ) := by exact_mod_cast Nat.mul_div_le q t
-  have hDelta_tm1_le : (delta q t : ℝ) * ((t - 1 : ℕ) : ℝ) ≤ (q : ℝ) := by
-    exact_mod_cast ((Nat.mul_le_mul_left _ (Nat.sub_le t 1)).trans (Nat.div_mul_le_self q t))
-  have h1 : |(q : ℝ) * ((rem q t : ℝ) * (W.coeffs i : ℝ))| ≤
-      (q : ℝ) * (rem q t : ℝ) * (d : ℝ) * ((t - 1 : ℕ) : ℝ) := by
-    rw [abs_mul, abs_mul, abs_of_pos hq_real, abs_of_nonneg (Nat.cast_nonneg _)]
-    nlinarith [mul_le_mul_of_nonneg_left hW_real (by positivity : (0 : ℝ) ≤ q * rem q t)]
-  have h2 : |(rem q t : ℝ) * ((delta q t : ℝ) * ((M₁ * M₂).coeffs i : ℝ))| ≤
-      (q : ℝ) * (rem q t : ℝ) * (d : ℝ) * ((t - 1 : ℕ) : ℝ) := by
-    rw [abs_mul, abs_mul, abs_of_nonneg (Nat.cast_nonneg _), abs_of_nonneg (Nat.cast_nonneg _)]
-    have s1 := mul_le_mul_of_nonneg_left (abs_mul_real_le hM₁ hM₂ i)
-      (by positivity : (0 : ℝ) ≤ rem q t * delta q t)
-    have s2 := mul_le_mul_of_nonneg_left hDelta_tm1_le
-      (by positivity : (0 : ℝ) ≤ (rem q t : ℝ) * d * (t - 1 : ℕ))
-    linarith
-  have h3 : |(t : ℝ) * ((delta q t : ℝ) * (((M₁ * v₂).coeffs i : ℝ) + ((M₂ * v₁).coeffs i : ℝ)))| ≤
-      (q : ℝ) * (d : ℝ) * ((t - 1 : ℕ) : ℝ) * ((B₁ : ℝ) + (B₂ : ℝ)) := by
-    rw [← mul_assoc]
-    have s1 := abs_mul_add_le (by positivity : (0 : ℝ) ≤ (t : ℝ) * delta q t)
-      (abs_mul_real_le hM₁ hv₂ i) (abs_mul_real_le hM₂ hv₁ i)
-    have s2 := mul_le_mul_of_nonneg_right htDelta_le
-      (by positivity : (0 : ℝ) ≤ (d : ℝ) * (t - 1 : ℕ) * (B₁ + B₂))
-    linarith
-  have h4 : |(t : ℝ) * ((v₁ * v₂).coeffs i : ℝ)| ≤ (t : ℝ) * ((d : ℝ) * (B₁ : ℝ) * (B₂ : ℝ)) := by
-    rw [abs_mul, abs_of_nonneg (Nat.cast_nonneg t)]
-    exact mul_le_mul_of_nonneg_left (abs_mul_real_le hv₁ hv₂ i) (Nat.cast_nonneg t)
-  have h5 : |(q : ℝ) * ((rem q t : ℝ) * (((M₁ * K₂).coeffs i : ℝ) + ((M₂ * K₁).coeffs i : ℝ)))| ≤
-      (q : ℝ) * (2 * (rem q t : ℝ) * (d : ℝ) * ((t - 1 : ℕ) : ℝ) *
-        (((d * B_s + 3) / 2 : ℕ) : ℝ)) := by
-    rw [← mul_assoc]
-    linarith [abs_mul_add_le (by positivity : (0 : ℝ) ≤ (q : ℝ) * rem q t)
-      (abs_mul_real_le hM₁ hK₂ i) (abs_mul_real_le hM₂ hK₁ i)]
-  have h6 : |(q : ℝ) * ((t : ℝ) * (((v₁ * K₂).coeffs i : ℝ) + ((v₂ * K₁).coeffs i : ℝ)))| ≤
-      (q : ℝ) * ((d : ℝ) * (t : ℝ) * (((d * B_s + 3) / 2 : ℕ) : ℝ) * ((B₁ : ℝ) + (B₂ : ℝ))) := by
-    rw [← mul_assoc]
-    linarith [abs_mul_add_le (by positivity : (0 : ℝ) ≤ (q : ℝ) * t)
-      (abs_mul_real_le hv₁ hK₂ i) (abs_mul_real_le hv₂ hK₁ i)]
-  have hi := congrArg (fun p : Negacyclic ℤ d => (p.coeffs i : ℝ)) hqv
-  simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_sub, Negacyclic.coeffs_neg,
-    Negacyclic.coeffs_smul, Pi.add_apply, Pi.sub_apply, Pi.neg_apply, Pi.smul_apply,
-    smul_eq_mul, Int.cast_add, Int.cast_sub, Int.cast_neg, Int.cast_mul, Int.cast_natCast] at hi
-  have htotal : (q : ℝ) * |(v_tensor.coeffs i : ℝ)| ≤
-      (q : ℝ) * tensorNoiseBound d t q B_s B₁ B₂ := by
-    rw [show (q : ℝ) * |(v_tensor.coeffs i : ℝ)| = |(q : ℝ) * (v_tensor.coeffs i : ℝ)| by
-      rw [abs_mul, abs_of_pos hq_real], hi]
-    refine (abs_lin7_le _ _ _ _ _ _ _).trans ?_
-    unfold tensorNoiseBound
-    have hq_cancel : (q : ℝ) * ((t : ℝ) / (q : ℝ) * ((d : ℝ) * (B₁ : ℝ) * (B₂ : ℝ))) =
-        (t : ℝ) * ((d : ℝ) * (B₁ : ℝ) * (B₂ : ℝ)) := by field_simp
-    linarith
-  exact le_of_mul_le_mul_left htotal hq_real
+private theorem abs_scale_add_mul_le {d α β α' β' : ℕ} {c₁ c₂ : ℚ}
+    {a b a' b' : Negacyclic ℤ d} (hc₁ : 0 ≤ c₁) (hc₂ : 0 ≤ c₂)
+    (ha : ∀ i, |a.coeffs i| ≤ α) (hb : ∀ i, |b.coeffs i| ≤ β)
+    (ha' : ∀ i, |a'.coeffs i| ≤ α') (hb' : ∀ i, |b'.coeffs i| ≤ β') (i : Fin d) :
+    |c₁ * (c₂ * (((a * b).coeffs i : ℚ) + ((a' * b').coeffs i : ℚ)))| ≤
+      c₁ * c₂ * ((d : ℚ) * (α : ℚ) * (β : ℚ) + (d : ℚ) * (α' : ℚ) * (β' : ℚ)) :=
+  abs_scale_mul_le hc₁ hc₂
+    ((abs_add_le _ _).trans (add_le_add (abs_mul_rat_le ha hb i) (abs_mul_rat_le ha' hb' i)))
 
 /-- BFV tensor multiplication phase identity and closed-form noise bound: the rounded integer
 tensor triple `c = tensorMulInt t q ct₁ ct₂` satisfies the exact integer equation
@@ -484,13 +364,20 @@ theorem tensorMul_phase_and_noise_le {d t q B_s B₁ B₂ : ℕ} [NeZero t] [NeZ
       c.phase s = (delta q t : ℤ) • plainLift (m₁ * m₂) + v_tensor + (q : ℤ) • k_prod ∧
       (tensorMul t ct₁ ct₂).phase (castPoly s) =
         castPoly ((delta q t : ℤ) • plainLift (m₁ * m₂) + v_tensor) ∧
-      ∀ i : Fin d, |(v_tensor.coeffs i : ℝ)| ≤ tensorNoiseBound d t q B_s B₁ B₂ := by
+      ∀ i : Fin d, |(v_tensor.coeffs i : ℚ)| ≤ tensorNoiseBound d t q B_s B₁ B₂ := by
   have hq_pos : 0 < q := NeZero.pos q
+  have hq_rat : (0 : ℚ) < (q : ℚ) := Nat.cast_pos.mpr hq_pos
   obtain ⟨K₁, hK₁_eq, hK₁_bd⟩ := phaseCarry_exists_and_bound s hs ct₁ m₁ v₁ hph₁ hv₁ hB₁
   obtain ⟨K₂, hK₂_eq, hK₂_bd⟩ := phaseCarry_exists_and_bound s hs ct₂ m₂ v₂ hph₂ hv₂ hB₂
   obtain ⟨W, hW_eq, hW_bd⟩ := plainMulWrap_exists m₁ m₂
   let c := tensorMulInt t q ct₁ ct₂
-  let k_prod := W + plainLift m₁ * K₂ + plainLift m₂ * K₁ + (t : ℤ) • (K₁ * K₂)
+  let M₁ := plainLift m₁
+  let M₂ := plainLift m₂
+  let a₁ := centerLiftPoly ct₁.mask
+  let b₁ := centerLiftPoly ct₁.body
+  let a₂ := centerLiftPoly ct₂.mask
+  let b₂ := centerLiftPoly ct₂.body
+  let k_prod := W + M₁ * K₂ + M₂ * K₁ + (t : ℤ) • (K₁ * K₂)
   let v_tensor := c.phase s - (delta q t : ℤ) • plainLift (m₁ * m₂) - (q : ℤ) • k_prod
   have hint_eq : c.phase s =
       (delta q t : ℤ) • plainLift (m₁ * m₂) + v_tensor + (q : ℤ) • k_prod := by
@@ -498,21 +385,72 @@ theorem tensorMul_phase_and_noise_le {d t q B_s B₁ B₂ : ℕ} [NeZero t] [NeZ
     abel
   have hmod_eq : (tensorMul t ct₁ ct₂).phase (castPoly s) =
       castPoly ((delta q t : ℤ) • plainLift (m₁ * m₂) + v_tensor) := by
-    have hcast := congrArg (castPoly (q := q)) hint_eq
     simpa only [QuadCiphertext.phase, QuadCiphertext.map, tensorMul, map_add, map_mul, map_pow,
-      castPoly_smul_self, add_zero] using hcast
-  have hqv := tensorMul_scaled_noise_eq s (centerLiftPoly ct₁.mask) (centerLiftPoly ct₁.body)
-    (centerLiftPoly ct₂.mask) (centerLiftPoly ct₂.body) (plainLift m₁) (plainLift m₂)
-    (plainLift (m₁ * m₂)) v₁ v₂ K₁ K₂ W c.c0 c.c1 c.c2 hK₁_eq hK₂_eq hW_eq
-  have hδ_bd (C : Negacyclic ℤ d) (j : Fin d) :
-      2 * |((q : ℤ) • roundScalePoly t q C - (t : ℤ) • C).coeffs j| ≤ (q : ℤ) := by
-    simpa only [Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, coeffs_roundScalePoly,
-      Pi.sub_apply, Pi.smul_apply, smul_eq_mul] using
-      two_mul_abs_roundScale_error_le hq_pos t (C.coeffs j)
-  exact ⟨v_tensor, k_prod, hint_eq, hmod_eq,
-    tensorMul_noise_bound_of_scaled_eq (abs_plainLift_le m₁) (abs_plainLift_le m₂)
-      hv₁ hv₂ hK₁_bd hK₂_bd hW_bd
-      (roundError_quad_bound s hs _ _ _ (hδ_bd _) (hδ_bd _) (hδ_bd _)) hqv⟩
+      castPoly_smul_self, add_zero] using congrArg (castPoly (q := q)) hint_eq
+  let δ₀ := (q : ℤ) • c.c0 - (t : ℤ) • (b₁ * b₂)
+  let δ₁ := (q : ℤ) • c.c1 - (t : ℤ) • (-(a₁ * b₂ + a₂ * b₁))
+  let δ₂ := (q : ℤ) • c.c2 - (t : ℤ) • (a₁ * a₂)
+  have hqv : (q : ℤ) • v_tensor =
+      -((q : ℤ) • (((q % t : ℕ) : ℤ) • W)) - ((q % t : ℕ) : ℤ) • ((delta q t : ℤ) • (M₁ * M₂)) +
+      (t : ℤ) • ((delta q t : ℤ) • (M₁ * v₂ + M₂ * v₁)) + (t : ℤ) • (v₁ * v₂) -
+      (q : ℤ) • (((q % t : ℕ) : ℤ) • (M₁ * K₂ + M₂ * K₁)) +
+      (q : ℤ) • ((t : ℤ) • (v₁ * K₂ + v₂ * K₁)) + (δ₀ + δ₁ * s + δ₂ * s ^ 2) := by
+    let ι := algebraMap ℤ (Negacyclic ℤ d)
+    have hqt : ι (q : ℤ) = ι (t : ℤ) * ι (delta q t : ℤ) + ι ((q % t : ℕ) : ℤ) := by
+      rw [← map_mul, ← map_add]
+      exact congrArg ι (by exact_mod_cast (Nat.div_add_mod q t).symm)
+    have hC : b₁ * b₂ + -(a₁ * b₂ + a₂ * b₁) * s + a₁ * a₂ * s ^ 2 =
+        ((delta q t : ℤ) • M₁ + v₁ + (q : ℤ) • K₁) *
+          ((delta q t : ℤ) • M₂ + v₂ + (q : ℤ) • K₂) := by
+      rw [← hK₁_eq, ← hK₂_eq]
+      ring
+    simp only [v_tensor, k_prod, δ₀, δ₁, δ₂, QuadCiphertext.phase, Algebra.smul_def] at hC hW_eq ⊢
+    linear_combination ι (t : ℤ) * hC + ι (q : ℤ) * ι (delta q t : ℤ) * hW_eq +
+      (-(ι (delta q t : ℤ) * (M₁ * M₂)) - ι (q : ℤ) * (W + M₁ * K₂ + M₂ * K₁)) * hqt
+  refine ⟨v_tensor, k_prod, hint_eq, hmod_eq, fun i => ?_⟩
+  have hround_r : (2 : ℚ) * |((δ₀ + δ₁ * s + δ₂ * s ^ 2).coeffs i : ℚ)| ≤
+      (q : ℚ) * (1 + (d : ℚ) * (B_s : ℚ) + (d : ℚ) ^ 2 * (B_s : ℚ) ^ 2) := by
+    exact_mod_cast roundError_quad_bound s hs δ₀ δ₁ δ₂
+      (two_mul_abs_roundScalePoly_error_le hq_pos t _)
+      (two_mul_abs_roundScalePoly_error_le hq_pos t _)
+      (two_mul_abs_roundScalePoly_error_le hq_pos t _) i
+  simp only [Negacyclic.coeffs_add, Pi.add_apply, Int.cast_add] at hround_r
+  have hW_q : |(W.coeffs i : ℚ)| ≤ (d : ℚ) * ((t - 1 : ℕ) : ℚ) := by
+    exact_mod_cast (show |W.coeffs i| ≤ (d : ℤ) * (t - 1 : ℕ) by
+      simpa only [Nat.cast_mul] using hW_bd i)
+  have htDelta : (t : ℚ) * ((q / t : ℕ) : ℚ) ≤ (q : ℚ) := by exact_mod_cast Nat.mul_div_le q t
+  have hDelta_tm1 : ((q / t : ℕ) : ℚ) * ((t - 1 : ℕ) : ℚ) ≤ (q : ℚ) := by
+    exact_mod_cast ((Nat.mul_le_mul_left _ (Nat.sub_le t 1)).trans (Nat.div_mul_le_self q t))
+  have h1 := abs_scale_mul_le (Nat.cast_nonneg q) (Nat.cast_nonneg (q % t)) hW_q
+  have h2 := (abs_scale_mul_le (Nat.cast_nonneg (q % t)) (Nat.cast_nonneg (q / t))
+      (abs_mul_rat_le (abs_plainLift_le m₁) (abs_plainLift_le m₂) i)).trans
+    (show _ ≤ (q : ℚ) * ((q % t : ℕ) : ℚ) * (d : ℚ) * ((t - 1 : ℕ) : ℚ) by
+      linarith [mul_le_mul_of_nonneg_left hDelta_tm1
+        (by positivity : (0 : ℚ) ≤ ((q % t : ℕ) : ℚ) * d * (t - 1 : ℕ))])
+  have h3 := (abs_scale_add_mul_le (Nat.cast_nonneg t) (Nat.cast_nonneg (q / t))
+      (abs_plainLift_le m₁) hv₂ (abs_plainLift_le m₂) hv₁ i).trans
+    (mul_le_mul_of_nonneg_right htDelta (by positivity))
+  have h4 : |(t : ℚ) * ((v₁ * v₂).coeffs i : ℚ)| ≤ (t : ℚ) * ((d : ℚ) * (B₁ : ℚ) * (B₂ : ℚ)) := by
+    simpa only [one_mul] using abs_scale_mul_le zero_le_one (Nat.cast_nonneg t)
+      (abs_mul_rat_le hv₁ hv₂ i)
+  have h5 := abs_scale_add_mul_le (Nat.cast_nonneg q) (Nat.cast_nonneg (q % t))
+    (abs_plainLift_le m₁) hK₂_bd (abs_plainLift_le m₂) hK₁_bd i
+  have h6 := abs_scale_add_mul_le (Nat.cast_nonneg q) (Nat.cast_nonneg t)
+    hv₁ hK₂_bd hv₂ hK₁_bd i
+  have hi := congrArg (fun p : Negacyclic ℤ d => (p.coeffs i : ℚ)) hqv
+  simp only [M₁, M₂, delta, Negacyclic.coeffs_add, Negacyclic.coeffs_sub, Negacyclic.coeffs_neg,
+    Negacyclic.coeffs_smul, Pi.add_apply, Pi.sub_apply, Pi.neg_apply, Pi.smul_apply,
+    smul_eq_mul, Int.cast_add, Int.cast_sub, Int.cast_neg, Int.cast_mul, Int.cast_natCast] at hi
+  have htotal : (q : ℚ) * |(v_tensor.coeffs i : ℚ)| ≤
+      (q : ℚ) * tensorNoiseBound d t q B_s B₁ B₂ := by
+    rw [show (q : ℚ) * |(v_tensor.coeffs i : ℚ)| = |(q : ℚ) * (v_tensor.coeffs i : ℚ)| by
+      rw [abs_mul, abs_of_pos hq_rat], hi]
+    refine (abs_lin7_le _ _ _ _ _ _ _).trans ?_
+    dsimp only [tensorNoiseBound]
+    have hq_cancel : (q : ℚ) * ((t : ℚ) / (q : ℚ) * ((d : ℚ) * (B₁ : ℚ) * (B₂ : ℚ))) =
+        (t : ℚ) * ((d : ℚ) * (B₁ : ℚ) * (B₂ : ℚ)) := by field_simp
+    linarith
+  exact le_of_mul_le_mul_left htotal hq_rat
 
 /-! ### Unscaled Relinearization, Multiplication, and Automorphism Key-Switching -/
 
@@ -571,8 +509,8 @@ theorem mul_phase_and_noise_le {d t q : ℕ} [NeZero t] [NeZero q]
       c.phase s = (delta q t : ℤ) • plainLift (m₁ * m₂) + v_tensor + (q : ℤ) • k_prod ∧
       (mul t b ℓ rlk ct₁ ct₂).phase (castPoly s) =
         castPoly ((delta q t : ℤ) • plainLift (m₁ * m₂) + v_mul) ∧
-      ∀ i : Fin d, |(v_mul.coeffs i : ℝ)| ≤
-        tensorNoiseBound d t q B_s B₁ B₂ + ((ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) : ℝ) := by
+      ∀ i : Fin d, |(v_mul.coeffs i : ℚ)| ≤
+        tensorNoiseBound d t q B_s B₁ B₂ + ((ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) : ℚ) := by
   obtain ⟨v_tensor, k_prod, hint_eq, hquad_ph, hv_tensor_bd⟩ :=
     tensorMul_phase_and_noise_le s hs ct₁ ct₂ m₁ m₂ v₁ v₂ hph₁ hph₂ hv₁ hv₂ hB₁ hB₂
   obtain ⟨hrelin_ph, hrelin_bd⟩ :=
@@ -580,11 +518,11 @@ theorem mul_phase_and_noise_le {d t q : ℕ} [NeZero t] [NeZero q]
   let e_ks := polyDecomp b ℓ (tensorMul t ct₁ ct₂).c2 ⬝ᵥ e_int
   refine ⟨v_tensor, k_prod, v_tensor + e_ks, hint_eq, ?_, fun i => ?_⟩
   · rw [mul, hrelin_ph, hquad_ph, ← map_add, add_assoc]
-  · have htri : |((v_tensor + e_ks).coeffs i : ℝ)| ≤
-        |(v_tensor.coeffs i : ℝ)| + |(e_ks.coeffs i : ℝ)| := by
+  · have htri : |((v_tensor + e_ks).coeffs i : ℚ)| ≤
+        |(v_tensor.coeffs i : ℚ)| + |(e_ks.coeffs i : ℚ)| := by
       simp only [Negacyclic.coeffs_add, Pi.add_apply, Int.cast_add]
       exact abs_add_le _ _
-    have hks : |(e_ks.coeffs i : ℝ)| ≤ ((ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) : ℝ) := by
+    have hks : |(e_ks.coeffs i : ℚ)| ≤ ((ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) : ℚ) := by
       exact_mod_cast hrelin_bd i
     linarith [hv_tensor_bd i]
 
@@ -600,19 +538,47 @@ theorem decrypt_mul {d t q : ℕ} [NeZero t] [NeZero q]
     (hph₁ : ct₁.phase (castPoly s) = castPoly ((delta q t : ℤ) • plainLift m₁ + v₁))
     (hph₂ : ct₂.phase (castPoly s) = castPoly ((delta q t : ℤ) • plainLift m₂ + v₂))
     (hv₁ : ∀ i : Fin d, |v₁.coeffs i| ≤ B₁) (hv₂ : ∀ i : Fin d, |v₂.coeffs i| ≤ B₂)
-    (hB₁ : 2 * B₁ < q) (hB₂ : 2 * B₂ < q)
-    (hdec : 2 * ((t : ℝ) * (tensorNoiseBound d t q B_s B₁ B₂ +
-        ((ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) : ℝ)) + (rem q t : ℝ) * ((t - 1 : ℕ) : ℝ)) <
-        (q : ℝ)) :
+    (hdec : 2 * ((t : ℚ) * (tensorNoiseBound d t q B_s B₁ B₂ +
+        ((ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) : ℚ)) + ((q % t : ℕ) : ℚ) * ((t - 1 : ℕ) : ℚ)) <
+        (q : ℚ)) :
     decrypt t (castPoly s) (mul t b ℓ rlk ct₁ ct₂) = m₁ * m₂ := by
+  by_cases hd : d = 0
+  · subst hd
+    ext i
+    exact Fin.elim0 i
+  have hd1 : (1 : ℚ) ≤ (d : ℚ) := by exact_mod_cast Nat.pos_of_ne_zero hd
+  have ht1 : (1 : ℚ) ≤ (t : ℚ) := by exact_mod_cast NeZero.pos t
+  have hBK1 : (1 : ℚ) ≤ (((d * B_s + 3) / 2 : ℕ) : ℚ) := by
+    exact_mod_cast (show 1 ≤ (d * B_s + 3) / 2 by omega)
+  have hlin : ((B₁ : ℚ) + (B₂ : ℚ)) ≤ (t : ℚ) * tensorNoiseBound d t q B_s B₁ B₂ := by
+    have hcoeff : (1 : ℚ) ≤
+        (d : ℚ) * ((t : ℚ) * (((d * B_s + 3) / 2 : ℕ) : ℚ) + ((t - 1 : ℕ) : ℚ)) := by
+      have htm1 : (0 : ℚ) ≤ ((t - 1 : ℕ) : ℚ) := Nat.cast_nonneg _
+      have htBK : (1 : ℚ) ≤ (t : ℚ) * (((d * B_s + 3) / 2 : ℕ) : ℚ) := by nlinarith
+      nlinarith
+    have htb : ((B₁ : ℚ) + (B₂ : ℚ)) ≤ tensorNoiseBound d t q B_s B₁ B₂ := by
+      dsimp only [tensorNoiseBound]
+      have hnonneg : (0 : ℚ) ≤ ((t : ℚ) / (q : ℚ)) * ((d : ℚ) * (B₁ : ℚ) * (B₂ : ℚ)) +
+          2 * ((q % t : ℕ) : ℚ) * (d : ℚ) * ((t - 1 : ℕ) : ℚ) *
+            (1 + (((d * B_s + 3) / 2 : ℕ) : ℚ)) +
+          (1 / 2 : ℚ) * (1 + (d : ℚ) * (B_s : ℚ) + ((d : ℚ) ^ 2) * ((B_s : ℚ) ^ 2)) := by
+        positivity
+      nlinarith
+    nlinarith
+  have hBsum : (2 : ℚ) * ((B₁ : ℚ) + (B₂ : ℚ)) < (q : ℚ) := by
+    have hrest : (0 : ℚ) ≤ (t : ℚ) * ((ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) : ℚ) +
+        ((q % t : ℕ) : ℚ) * ((t - 1 : ℕ) : ℚ) := by positivity
+    linarith
+  have hB₁ : 2 * B₁ < q := by exact_mod_cast (show (2 : ℚ) * (B₁ : ℚ) < (q : ℚ) by linarith)
+  have hB₂ : 2 * B₂ < q := by exact_mod_cast (show (2 : ℚ) * (B₂ : ℚ) < (q : ℚ) by linarith)
   obtain ⟨_, _, v_mul, _, hph, hbd⟩ :=
     mul_phase_and_noise_le b ℓ B_ksk B_s B₁ B₂ hq s hs rlk e_int hrlk he
       ct₁ ct₂ m₁ m₂ v₁ v₂ hph₁ hph₂ hv₁ hv₂ hB₁ hB₂
-  exact decrypt_correct_of_real_bound (castPoly s) _ (m₁ * m₂) v_mul hph hbd hdec
+  exact decrypt_correct_of_rat_bound (castPoly s) _ (m₁ * m₂) v_mul hph hbd hdec
 
 /-- BFV Galois automorphism key-switching phase identity and noise bound: when `Nat.Coprime k d`,
 `automorphKeySwitch` evaluates `τ_k(m)` with additive noise
-`‖v_aut‖_∞ ≤ B_v + ℓ * d * (2^b - 1) * B_ksk + r_t`. -/
+`‖v_aut‖_∞ ≤ B_v + ℓ * d * (2^b - 1) * B_ksk + q % t`. -/
 theorem automorphKeySwitch_phase_and_noise_le {d t q : ℕ} [NeZero t] [NeZero q]
     (b ℓ B_ksk B_v : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
     (k : ℕ) (hk : Odd k) (hcop : Nat.Coprime k d)
@@ -626,7 +592,7 @@ theorem automorphKeySwitch_phase_and_noise_le {d t q : ℕ} [NeZero t] [NeZero q
     ∃ v_aut : Negacyclic ℤ d,
       (automorphKeySwitch b ℓ k hk autk ct).phase s =
         castPoly ((delta q t : ℤ) • plainLift (galoisAutomorph k hk m) + v_aut) ∧
-      ∀ i : Fin d, |v_aut.coeffs i| ≤ (B_v + ℓ * d * (2 ^ b - 1) * B_ksk + rem q t : ℕ) := by
+      ∀ i : Fin d, |v_aut.coeffs i| ≤ (B_v + ℓ * d * (2 ^ b - 1) * B_ksk + q % t : ℕ) := by
   have ht_pos : 0 < t := NeZero.pos t
   obtain ⟨hks_ph, hks_bd⟩ :=
     phase_automorphKeySwitch_noise_le b ℓ B_ksk hq k hk s autk e_int hautk he ct
@@ -651,8 +617,8 @@ theorem automorphKeySwitch_phase_and_noise_le {d t q : ℕ} [NeZero t] [NeZero q
     rw [abs_mul, abs_of_pos (Int.natCast_pos.mpr ht_pos)] at hbd2
     have hlt2 : |w.coeffs i| < 2 := by nlinarith
     omega
-  let v_aut := galoisAutomorph k hk v - e_ks - (rem q t : ℤ) • w
-  have hqt : (t : ℤ) * (delta q t : ℤ) + (rem q t : ℤ) = (q : ℤ) := by
+  let v_aut := galoisAutomorph k hk v - e_ks - ((q % t : ℕ) : ℤ) • w
+  have hqt : (t : ℤ) * ((q / t : ℕ) : ℤ) + ((q % t : ℕ) : ℤ) = (q : ℤ) := by
     exact_mod_cast Nat.div_add_mod q t
   refine ⟨v_aut, ?_, fun i => ?_⟩
   · rw [hks_ph, hph, ← mapPoly_galoisAutomorph, map_add, galoisAutomorph_smul, ← map_sub]
@@ -667,13 +633,13 @@ theorem automorphKeySwitch_phase_and_noise_le {d t q : ℕ} [NeZero t] [NeZero q
   · simp only [v_aut, Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, Pi.sub_apply,
       Pi.smul_apply, smul_eq_mul]
     have t1 := abs_sub ((galoisAutomorph k hk v).coeffs i - e_ks.coeffs i)
-      ((rem q t : ℤ) * w.coeffs i)
+      (((q % t : ℕ) : ℤ) * w.coeffs i)
     have t2 := abs_sub ((galoisAutomorph k hk v).coeffs i) (e_ks.coeffs i)
     rw [abs_mul, abs_of_nonneg (Int.natCast_nonneg _)] at t1
     have hv_tau := abs_galoisAutomorph_le hk hcop hv i
     have hks := hks_bd i
-    have hrm := mul_le_mul_of_nonneg_left (hw_bd i) (Int.natCast_nonneg (rem q t))
-    push_cast at hks ⊢
+    have hrm := mul_le_mul_of_nonneg_left (hw_bd i) (Int.natCast_nonneg (q % t))
+    rw [Nat.cast_add, Nat.cast_add, Nat.cast_mul, Nat.cast_mul, Nat.cast_mul]
     linarith
 
 /-- BFV Galois automorphism key-switching decryption correctness. -/
@@ -687,7 +653,7 @@ theorem decrypt_automorphKeySwitch {d t q : ℕ} [NeZero t] [NeZero q]
     (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d) (v : Negacyclic ℤ d)
     (hph : ct.phase s = castPoly ((delta q t : ℤ) • plainLift m + v))
     (hv : ∀ i : Fin d, |v.coeffs i| ≤ B_v)
-    (hdec : 2 * (t * (B_v + ℓ * d * (2 ^ b - 1) * B_ksk + rem q t) + rem q t * (t - 1)) < q) :
+    (hdec : 2 * (t * (B_v + ℓ * d * (2 ^ b - 1) * B_ksk + q % t) + (q % t) * (t - 1)) < q) :
     decrypt t s (automorphKeySwitch b ℓ k hk autk ct) = galoisAutomorph k hk m := by
   obtain ⟨v_aut, hph_aut, hbd⟩ := automorphKeySwitch_phase_and_noise_le b ℓ B_ksk B_v
     hq k hk hcop s autk e_int hautk he ct m v hph hv

@@ -18,47 +18,51 @@ import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# BFV IND-CPA Security from Rank-1 Module-LWE and Circular Security
+# BFV Single-Ciphertext Indistinguishability from Rank-1 Module-LWE and Circular Security
 
-Formalizes concrete and asymptotic IND-CPA security for the Brakerski–Fan–Vercauteren (BFV)
-scale-invariant Ring-LWE FHE scheme over `Negacyclic (ZMod q) d`:
+Formalizes concrete and asymptotic single-ciphertext, fixed-two-message symmetric eavesdropping
+indistinguishability for the Brakerski–Fan–Vercauteren (BFV) scale-invariant Ring-LWE FHE scheme
+over `Negacyclic (ZMod q) d`:
 
-1. **Rank-1 Module-LWE ciphertext law and concrete IND-CPA** (`ciphertextLaw`,
-   `ciphertextLaw_eq_moduleLWE_map`, `indcpa_advantage_le`): shifting a rank-1 Module-LWE sample
-   `(a, b) ↦ (a, b + Δ • m)` is a bijection on `Ciphertext d q` for **any** `[NeZero q]` (with no
-   coprimality requirement between `t` and `q`, covering power-of-two moduli `q = 2^k` and
-   `t = 2`), bounding two-message distinguishing advantage by twice the rank-1
-   `ModuleLWE.advantage`.
-2. **Asymptotic IND-CPA from `DecisionModuleLWEWith` / `DecisionModuleLWE`** (`shiftWord`,
-   `encodeCiphertext`, `encodedEnsemble`, `indcpa_of_moduleLWEWith`, `indcpa_of_moduleLWE`):
+1. **Rank-1 Module-LWE ciphertext law and concrete one-time bound** (`ciphertextLaw`,
+   `ciphertextLaw_eq_encrypt`, `ciphertextLaw_eq_moduleLWE_map`, `oneTime_advantage_le`): shifting
+   a rank-1 Module-LWE sample `(a, b) ↦ (a, b + Δ • m)` is a bijection on `Ciphertext d q` for
+   **any** `[NeZero q]` (with no coprimality requirement between `t` and `q`, covering power-of-two
+   moduli `q = 2^k` and `t = 2`), bounding single-ciphertext distinguishing advantage between two
+   fixed plaintexts `m₀, m₁` by twice the rank-1 `ModuleLWE.advantage`.
+2. **Asymptotic single-ciphertext indistinguishability from `DecisionModuleLWEWith` /
+   `DecisionModuleLWE`** (`scaledMsgCoeffs`, `encodeCiphertext`, `encodedEnsemble`,
+   `oneTime_indistinguishable_of_moduleLWEWith`, `oneTime_indistinguishable_of_moduleLWE`):
    realizes ciphertext shifting on `ModuleLWE.encodeSample` words in strict polynomial time
-   (`ComputableInPolyTime`) and derives `ComputationallyIndistinguishable` ciphertext ensembles.
+   (`ComputableInPolyTime`) and derives `ComputationallyIndistinguishable` single-ciphertext
+   ensembles for fixed deterministic plaintext families `m₀, m₁`.
 3. **Explicit relinearization circular security** (`kskLaw`, `withRelinKeyLaw`,
-   `withUniformRelinKeyLaw`, `relin_indcpa_advantage_le`, `CircularSecure`,
-   `relin_indcpa_of_circularSecure`): separates the concrete four-hop relinearization advantage into
-   circular-security and Module-LWE terms, and states the novel library assumption `CircularSecure`
-   for unscaled relinearization keys (`s^2 → s`) together with the asymptotic IND-CPA step.
+   `withUniformRelinKeyLaw`, `relin_oneTime_advantage_le`, `CircularSecure`,
+   `relin_oneTime_indistinguishable_of_circularSecure`): separates the concrete four-hop joint
+   `(rlk, ct)` distinguishing advantage into circular-security and Module-LWE terms, and states the
+   novel library assumption `CircularSecure` for unscaled relinearization keys (`s^2 → s`) together
+   with the asymptotic single-ciphertext indistinguishability step.
 
 ## Scope
 
-Security statements are for single-ciphertext two-message indistinguishability (and joint
-`(rlk, ct)` indistinguishability under `CircularSecure`) against uniform strict-PPT word
-distinguishers; arbitrary secret/error laws are parameterized by the caller (matching
-`DecisionModuleLWEWith`), and correctness requires short secrets/errors whose bounds are separate
-from the uniform-secret specialization `indcpa_of_moduleLWE`. Primary paper PDFs were not locally
+All security statements here prove **single-ciphertext, fixed-two-message symmetric eavesdropping
+indistinguishability** (and joint `(rlk, ct)` single-ciphertext indistinguishability under
+`CircularSecure`) against uniform strict-PPT word distinguishers, with no public key, no chosen-
+plaintext encryption oracle, and no adversary message choice (not full IND-CPA). Arbitrary
+secret/error laws are parameterized by the caller (matching `DecisionModuleLWEWith`), and
+correctness requires short secrets/errors whose bounds are separate from the uniform-secret
+specialization `oneTime_indistinguishable_of_moduleLWE`. Primary paper PDFs were not locally
 inspected for internal theorem or section locators.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BFV.pairToCtEquiv`, `Cslib.Crypto.RLWE.BFV.shiftCt`,
-  `Cslib.Crypto.RLWE.BFV.shiftCtEquiv`, `Cslib.Crypto.RLWE.BFV.shiftSample`: rank-1 Module-LWE
-  pair identification and bijective ciphertext shift.
+* `Cslib.Crypto.RLWE.BFV.pairToCtEquiv`, `Cslib.Crypto.RLWE.BFV.shiftCt`: rank-1 Module-LWE pair
+  identification and ciphertext shift.
 * `Cslib.Crypto.RLWE.BFV.polyLaw`, `Cslib.Crypto.RLWE.BFV.scalePlain`,
   `Cslib.Crypto.RLWE.BFV.uniformCiphertext`, `Cslib.Crypto.RLWE.BFV.ciphertextLaw`: ciphertext
   distributions over `Ciphertext d q`.
-* `Cslib.Crypto.RLWE.BFV.scaledMsgCoeffs`, `Cslib.Crypto.RLWE.BFV.shiftWord`,
-  `Cslib.Crypto.RLWE.BFV.encodeCiphertext`, `Cslib.Crypto.RLWE.BFV.encodedEnsemble`: canonical
-  word-level encodings and polynomial-time ciphertext shift.
+* `Cslib.Crypto.RLWE.BFV.scaledMsgCoeffs`, `Cslib.Crypto.RLWE.BFV.encodeCiphertext`,
+  `Cslib.Crypto.RLWE.BFV.encodedEnsemble`: canonical word-level ciphertext encodings and ensembles.
 * `Cslib.Crypto.RLWE.BFV.kskLaw`, `Cslib.Crypto.RLWE.BFV.uniformKSK`,
   `Cslib.Crypto.RLWE.BFV.withRelinKeyLaw`, `Cslib.Crypto.RLWE.BFV.withUniformRelinKeyLaw`,
   `Cslib.Crypto.RLWE.BFV.encodeKSK`, `Cslib.Crypto.RLWE.BFV.encodeRelinAndSample`,
@@ -68,14 +72,17 @@ inspected for internal theorem or section locators.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BFV.ciphertextLaw_eq_moduleLWE_map`,
-  `Cslib.Crypto.RLWE.BFV.uniform_map_shiftCt`, `Cslib.Crypto.RLWE.BFV.indcpa_advantage_le`:
-  exact Module-LWE law transport and concrete two-message IND-CPA bound.
-* `Cslib.Crypto.RLWE.BFV.indcpa_of_moduleLWEWith`, `Cslib.Crypto.RLWE.BFV.indcpa_of_moduleLWE`:
-  asymptotic IND-CPA from rank-1 `DecisionModuleLWEWith` and `DecisionModuleLWE`.
-* `Cslib.Crypto.RLWE.BFV.relin_indcpa_advantage_le`,
-  `Cslib.Crypto.RLWE.BFV.relin_indcpa_of_circularSecure`: concrete four-hop relinearization
-  advantage bound and asymptotic IND-CPA step under `CircularSecure`.
+* `Cslib.Crypto.RLWE.BFV.ciphertextLaw_eq_encrypt`,
+  `Cslib.Crypto.RLWE.BFV.ciphertextLaw_eq_moduleLWE_map`,
+  `Cslib.Crypto.RLWE.BFV.uniform_map_shiftCt`, `Cslib.Crypto.RLWE.BFV.oneTime_advantage_le`:
+  encryption-law bridge, exact Module-LWE law transport, and concrete single-ciphertext advantage
+  bound.
+* `Cslib.Crypto.RLWE.BFV.oneTime_indistinguishable_of_moduleLWEWith`,
+  `Cslib.Crypto.RLWE.BFV.oneTime_indistinguishable_of_moduleLWE`: asymptotic single-ciphertext
+  symmetric indistinguishability from rank-1 `DecisionModuleLWEWith` and `DecisionModuleLWE`.
+* `Cslib.Crypto.RLWE.BFV.relin_oneTime_advantage_le`,
+  `Cslib.Crypto.RLWE.BFV.relin_oneTime_indistinguishable_of_circularSecure`: concrete four-hop
+  joint `(rlk, ct)` advantage bound and asymptotic step under `CircularSecure`.
 
 ## References
 
@@ -97,7 +104,7 @@ namespace Cslib.Crypto.RLWE.BFV
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Probability Turing.MultiTapeTM
 open scoped NNReal
 
-/-! ### Rank-1 Module-LWE Bridge and Concrete IND-CPA -/
+/-! ### Rank-1 Module-LWE Bridge and Concrete Single-Ciphertext Indistinguishability -/
 
 /-- Identification of rank-1, single-sample `(1 × 1)` Module-LWE pairs with `Ciphertext d q`. -/
 @[expose] def pairToCtEquiv (d q : ℕ) :
@@ -118,17 +125,14 @@ open scoped NNReal
     (ct : Ciphertext d q) : Ciphertext d q :=
   ⟨ct.mask, ct.body + m_scaled⟩
 
-/-- `shiftCt m_scaled` is a bijection on `Ciphertext d q` for any modulus `q` (no coprimality
-needed). -/
-@[expose] def shiftCtEquiv {d q : ℕ} (m_scaled : Negacyclic (ZMod q) d) :
+private def shiftCtEquiv {d q : ℕ} (m_scaled : Negacyclic (ZMod q) d) :
     Ciphertext d q ≃ Ciphertext d q where
   toFun := shiftCt m_scaled
   invFun ct := ⟨ct.mask, ct.body - m_scaled⟩
   left_inv ct := by simp [shiftCt]
   right_inv ct := by simp [shiftCt]
 
-/-- Shift on rank-1 `(1 × 1)` Module-LWE pairs `(A, b) ↦ (A, b + m_scaled)`. -/
-@[expose] def shiftSample {d q : ℕ} (m_scaled : Negacyclic (ZMod q) d)
+private def shiftSample {d q : ℕ} (m_scaled : Negacyclic (ZMod q) d)
     (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
     Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q) :=
   (pairToCtEquiv d q).symm (shiftCt m_scaled (pairToCtEquiv d q p))
@@ -143,17 +147,36 @@ noncomputable abbrev polyLaw {d q : ℕ} (L : PMF (Fin 1 → Fin d → ZMod q)) 
   (delta q t : ZMod q) • castPoly (plainLift m)
 
 /-- Uniform distribution over `Ciphertext d q`. -/
-noncomputable def uniformCiphertext (d q : ℕ) [NeZero q] : PMF (Ciphertext d q) :=
+@[expose] noncomputable def uniformCiphertext (d q : ℕ) [NeZero q] : PMF (Ciphertext d q) :=
   (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map fun p => ⟨p.1, p.2⟩
 
 /-- Distribution of a BFV ciphertext `(a, a * s + e + Δ • m)` encrypting `m`. -/
-noncomputable def ciphertextLaw {d q t : ℕ} [NeZero q]
+@[expose] noncomputable def ciphertextLaw {d q t : ℕ} [NeZero q]
     (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d))
     (m : Negacyclic (ZMod t) d) : PMF (Ciphertext d q) := do
   let s ← secretLaw
   let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
   let e ← errorLaw
   return ⟨a, a * s + e + scalePlain (q := q) m⟩
+
+/-- `ciphertextLaw` with integer-cast errors agrees with sampling `s`, uniform `a`, and integer
+error `v`, then applying `BFV.encrypt`. -/
+theorem ciphertextLaw_eq_encrypt {d q t : ℕ} [NeZero q]
+    (secretLaw : PMF (Negacyclic (ZMod q) d)) (errorIntLaw : PMF (Negacyclic ℤ d))
+    (m : Negacyclic (ZMod t) d) :
+    ciphertextLaw secretLaw (errorIntLaw.map castPoly) m = do
+      let s ← secretLaw
+      let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
+      let v ← errorIntLaw
+      return encrypt t s a v m := by
+  simp only [ciphertextLaw, encrypt, scalePlain, pmf_norm, map_add]
+  refine congrArg (PMF.bind _) (funext fun s => congrArg (PMF.bind _) (funext fun a =>
+    congrArg (PMF.bind _) (funext fun v => congrArg PMF.pure ?_)))
+  congr 1
+  ext i
+  simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, coeffs_mapPoly, Int.coe_castRingHom,
+    Pi.add_apply, Pi.smul_apply, smul_eq_mul, Int.cast_mul, Int.cast_natCast]
+  ring
 
 private theorem uniform_map_mat {d q : ℕ} [NeZero q] :
     (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q))).map
@@ -213,9 +236,10 @@ theorem uniform_map_shiftCt {d q : ℕ} [NeZero q] (m_scaled : Negacyclic (ZMod 
       right_inv := fun _ => rfl }
   relabel_uniform ((pairToCtEquiv d q).trans ((shiftCtEquiv m_scaled).trans eProd))
 
-/-- Concrete two-message BFV IND-CPA advantage bound from rank-1 `ModuleLWE`, valid for any
-modulus `q` (including powers of two `q = 2^k` with `t = 2`). -/
-theorem indcpa_advantage_le {d q t : ℕ} [NeZero q]
+/-- Concrete single-ciphertext, fixed-two-message symmetric distinguishing advantage bound for BFV
+from rank-1 `ModuleLWE`, valid for any modulus `q` (including powers of two `q = 2^k` with
+`t = 2`). -/
+theorem oneTime_advantage_le {d q t : ℕ} [NeZero q]
     (secretLaw errorLaw : PMF (Fin 1 → Fin d → ZMod q)) (m₀ m₁ : Negacyclic (ZMod t) d)
     (D : Ciphertext d q → ProbComp Bool) :
     Game.advantage
@@ -252,16 +276,14 @@ theorem indcpa_advantage_le {d q t : ℕ} [NeZero q]
   rw [hgame m₀, hgame m₁]
   game_trans using [hhop m₀, hhop m₁]
 
-/-! ### Asymptotic IND-CPA Security from Rank-1 Module-LWE -/
+/-! ### Asymptotic Single-Ciphertext Indistinguishability from Rank-1 Module-LWE -/
 
 /-- Canonical residue list of `scalePlain (q := q) m` for rank-1 `flattenPolyVec`. -/
 @[expose] def scaledMsgCoeffs {d t : ℕ} (q : ℕ) (m : Negacyclic (ZMod t) d) : List ℕ :=
   List.ofFn fun c : Fin (1 * d) =>
     (flattenPolyVec (fun _ : Fin 1 => (scalePlain (q := q) m).coeffs) c).val
 
-/-- Word-level realization of `shiftSample` on `ModuleLWE.encodeSample (A, b)`: leaves the encoded
-matrix `A` untouched and adds `mScaledCoeffs` coordinatewise to `b` modulo `q`. -/
-@[expose] def shiftWord (q : ℕ) (mScaledCoeffs : List ℕ) (word : List Bool) : List Bool :=
+private def shiftWord (q : ℕ) (mScaledCoeffs : List ℕ) (word : List Bool) : List Bool :=
   let p := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode word
   let shiftedB := (List.range p.2.length).map fun idx =>
     (p.2.getD idx 0 + mScaledCoeffs.getD idx 0) % q
@@ -322,16 +344,16 @@ private theorem computableInPolyTime_shiftWord
   ModuleLWE.encodeSample ((pairToCtEquiv d q).symm ct)
 
 /-- Encoded BFV ciphertext ensemble encrypting plaintext family `m κ` at security parameter `κ`. -/
-noncomputable def encodedEnsemble (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+@[expose] noncomputable def encodedEnsemble (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (d κ)))
     (m : (κ : ℕ) → Negacyclic (ZMod (t κ)) (d κ)) (κ : ℕ) : PMF (List Bool) :=
   (ciphertextLaw (secret κ) (error κ) (m κ)).map encodeCiphertext
 
-/-- Asymptotic IND-CPA security of BFV from rank-1 `DecisionModuleLWEWith`: shifting
-`(a, a * s + e) ↦ (a, a * s + e + Δ • m)` in polynomial time requires no coprimality between
-`t κ` and `q κ` and yields `ComputationallyIndistinguishable` ciphertext ensembles for any two
-poly-time computable scaled plaintext families `m₀, m₁`. -/
-theorem indcpa_of_moduleLWEWith (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+/-- Asymptotic single-ciphertext, fixed-two-message symmetric indistinguishability of BFV from
+rank-1 `DecisionModuleLWEWith`: shifting `(a, a * s + e) ↦ (a, a * s + e + Δ • m)` in polynomial
+time requires no coprimality between `t κ` and `q κ` and yields `ComputationallyIndistinguishable`
+ciphertext ensembles for any two poly-time computable scaled plaintext families `m₀, m₁`. -/
+theorem oneTime_indistinguishable_of_moduleLWEWith (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ)))
     (m₀ m₁ : (κ : ℕ) → Negacyclic (ZMod (t κ)) (d κ))
     (hq : ComputableInPolyTime q encUnary encNat)
@@ -370,9 +392,9 @@ theorem indcpa_of_moduleLWEWith (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     rwa [hL, hR] at hmap
   exact (h_unif m₀ hm₀).trans (h_unif m₁ hm₁).symm
 
-/-- Asymptotic IND-CPA security of BFV from rank-1 `DecisionModuleLWE` (uniform secret and
-independent polynomial errors). -/
-theorem indcpa_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+/-- Asymptotic single-ciphertext, fixed-two-message symmetric indistinguishability of BFV from
+rank-1 `DecisionModuleLWE` (uniform secret and independent polynomial errors). -/
+theorem oneTime_indistinguishable_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (noise : (κ : ℕ) → PMF (Fin (d κ) → ZMod (q κ)))
     (m₀ m₁ : (κ : ℕ) → Negacyclic (ZMod (t κ)) (d κ))
     (hq : ComputableInPolyTime q encUnary encNat)
@@ -388,7 +410,7 @@ theorem indcpa_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
       (encodedEnsemble d q t
         (fun κ => polyLaw (PMF.uniformOfFintype (Fin 1 → Fin (d κ) → ZMod (q κ))))
         (fun κ => polyLaw (PMF.pi fun _ : Fin 1 => noise κ)) m₁) :=
-  indcpa_of_moduleLWEWith d q t _ _ m₀ m₁ hq hm₀ hm₁
+  oneTime_indistinguishable_of_moduleLWEWith d q t _ _ m₀ m₁ hq hm₀ hm₁
     ((decisionModuleLWE_iff_decisionModuleLWEWith _ _ _ _ _).mp hlwe)
 
 /-! ### Explicit BFV Relinearization Circular Security -/
@@ -411,7 +433,7 @@ theorem indcpa_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
 
 /-- Joint distribution of an unscaled BFV relinearization key (`s^2 → s`) paired with a BFV
 encryption of `m` under the same secret `s`. -/
-noncomputable def withRelinKeyLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b : ℕ)
+@[expose] noncomputable def withRelinKeyLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b : ℕ)
     (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d))
     (m : Negacyclic (ZMod t) d) : PMF (KeySwitchKey d q ℓ × Ciphertext d q) := do
   let s ← secretLaw
@@ -421,16 +443,17 @@ noncomputable def withRelinKeyLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b : ℕ)
   return (rlk, ⟨a, a * s + e + scalePlain (q := q) m⟩)
 
 /-- Hybrid joint distribution with an independent uniform relinearization key. -/
-noncomputable def withUniformRelinKeyLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q]
+@[expose] noncomputable def withUniformRelinKeyLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q]
     (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d)) (m : Negacyclic (ZMod t) d) :
     PMF (KeySwitchKey d q ℓ × Ciphertext d q) := do
   let rlk ← uniformKSK d q ℓ
   let ct ← ciphertextLaw secretLaw errorLaw m
   return (rlk, ct)
 
-/-- Four-hop concrete BFV IND-CPA bound with relinearization key: separates circular-security
-advantage (decoupling `rlk(s)` from `s`) from rank-1 `ModuleLWE` advantage. -/
-theorem relin_indcpa_advantage_le {d q t ℓ : ℕ} [NeZero q] (b : ℕ)
+/-- Four-hop concrete single-ciphertext BFV distinguishing advantage bound with an unscaled
+relinearization key: separates circular-security advantage (decoupling `rlk(s)` from `s`) from
+rank-1 `ModuleLWE` advantage. -/
+theorem relin_oneTime_advantage_le {d q t ℓ : ℕ} [NeZero q] (b : ℕ)
     (secretLaw errorLaw : PMF (Fin 1 → Fin d → ZMod q)) (m₀ m₁ : Negacyclic (ZMod t) d)
     (D : KeySwitchKey d q ℓ × Ciphertext d q → ProbComp Bool) :
     let evalD (p : PMF (KeySwitchKey d q ℓ × Ciphertext d q)) : Game :=
@@ -458,7 +481,7 @@ theorem relin_indcpa_advantage_le {d q t ℓ : ℕ} [NeZero q] (b : ℕ)
         (ciphertextLaw secP errP m).bind fun ct => ProbComp.eval (D_unif ct) := by
     simp only [evalD, withUniformRelinKeyLaw, uniformKSK, D_unif, pmf_norm, ProbComp.eval_uniform]
     pmf_swap
-  have hmid := indcpa_advantage_le secretLaw errorLaw m₀ m₁ D_unif
+  have hmid := oneTime_advantage_le secretLaw errorLaw m₀ m₁ D_unif
   rw [← hhyb_eq m₀, ← hhyb_eq m₁] at hmid
   have hchain : Game.advantage (evalD (withRelinKeyLaw ℓ b secP errP m₀))
       (evalD (withRelinKeyLaw ℓ b secP errP m₁)) ≤
@@ -515,16 +538,16 @@ used by BFV relinearization and is plausible for standard nondegenerate RLWE par
     (circularIdealEnsemble d q ℓ)
 
 /-- Encoded joint ensemble of BFV relinearization key `rlk` and encryption of `m`. -/
-noncomputable def relinEncodedEnsemble (d q t b ℓ : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+@[expose] noncomputable def relinEncodedEnsemble (d q t b ℓ : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ)))
     (m : (κ : ℕ) → Negacyclic (ZMod (t κ)) (d κ)) (κ : ℕ) : PMF (List Bool) :=
   (withRelinKeyLaw (ℓ κ) (b κ) (polyLaw (secret κ))
     (polyLaw (error κ)) (m κ)).map fun x => encodeRelinAndSample x.1 (encodeCiphertext x.2)
 
-/-- Step deriving asymptotic IND-CPA security with an unscaled BFV relinearization key from
-`CircularSecure`: the joint encoded distributions `(rlk, ct(m₀))` and `(rlk, ct(m₁))` are
-`ComputationallyIndistinguishable`. -/
-theorem relin_indcpa_of_circularSecure (d q t b ℓ : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+/-- Step deriving asymptotic single-ciphertext, fixed-two-message symmetric indistinguishability
+with an unscaled BFV relinearization key from `CircularSecure`: the joint encoded distributions
+`(rlk, ct(m₀))` and `(rlk, ct(m₁))` are `ComputationallyIndistinguishable`. -/
+theorem relin_oneTime_indistinguishable_of_circularSecure (d q t b ℓ : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ)))
     (m₀ m₁ : (κ : ℕ) → Negacyclic (ZMod (t κ)) (d κ))
     (hq : ComputableInPolyTime q encUnary encNat)
