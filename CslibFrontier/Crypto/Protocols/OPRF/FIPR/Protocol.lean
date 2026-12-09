@@ -114,13 +114,13 @@ open Cslib.Probability
   Answer _ := Fin.cases Unit (fun _ => Y)
 
 /-- Deterministic outputs of the ideal single-query OPRF functionality for `F : K → X → Y`. -/
-def oprfAnswer {K X Y : Type} (F : K → X → Y)
+@[expose] def oprfAnswer {K X Y : Type} (F : K → X → Y)
     (x : (i : Fin 2) → (oprfSpec K X Y).Query () i) :
     (i : Fin 2) → (oprfSpec K X Y).Answer () i :=
   Fin.cases (motive := (oprfSpec K X Y).Answer ()) () (fun _ => F (x 0) (x 1))
 
 /-- Ideal single-query OPRF functionality for `F : K → X → Y`. -/
-def oprfFunctionality {K X Y : Type} (F : K → X → Y) :
+@[expose] def oprfFunctionality {K X Y : Type} (F : K → X → Y) :
     Functionality 2 ((oprfSpec K X Y).Query ()) ((oprfSpec K X Y).Answer ()) :=
   Functionality.ofDeterministic (oprfAnswer F)
 
@@ -171,30 +171,30 @@ abbrev FIPRCoins (q L : ℕ) : Fin 2 → Type
 
 /-- Pack sender blinding coins `r` and empty receiver coins into `(i : Fin 2) → FIPRCoins q L i`.
 -/
-def fiprCoinsOf {q L : ℕ} (r : Fin L → (ZMod q)ˣ) : (i : Fin 2) → FIPRCoins q L i
+@[expose] def fiprCoinsOf {q L : ℕ} (r : Fin L → (ZMod q)ˣ) : (i : Fin 2) → FIPRCoins q L i
   | ⟨0, _⟩ => r
   | ⟨1, _⟩ => ()
 
 /-- Blinding product `(∏ j, z j : (ZMod q)ˣ)` as a scalar in `ZMod q`. -/
-def unitsProdScalar {q L : ℕ} (z : Fin L → (ZMod q)ˣ) : ZMod q :=
+private def unitsProdScalar {q L : ℕ} (z : Fin L → (ZMod q)ˣ) : ZMod q :=
   ((∏ j : Fin L, z j : (ZMod q)ˣ) : ZMod q)
 
 /-- Inverse blinding product `((∏ j, z j)⁻¹ : (ZMod q)ˣ)` as a scalar in `ZMod q`. -/
-def unitsProdInvScalar {q L : ℕ} (z : Fin L → (ZMod q)ˣ) : ZMod q :=
+private def unitsProdInvScalar {q L : ℕ} (z : Fin L → (ZMod q)ˣ) : ZMod q :=
   (((∏ j : Fin L, z j)⁻¹ : (ZMod q)ˣ) : ZMod q)
 
 /-- Masked receiver OT values `z j = r j * (if x j then k.factors j else 1)` in `(ZMod q)ˣ`. -/
-def fiprMaskedUnits {q L : ℕ} (k : NRUnitKey q L) (r : Fin L → (ZMod q)ˣ)
+@[expose] def fiprMaskedUnits {q L : ℕ} (k : NRUnitKey q L) (r : Fin L → (ZMod q)ˣ)
     (x : BitString L) : Fin L → (ZMod q)ˣ :=
   fun j => if x j then r j * k.factors j else r j
 
 /-- Sender's round-2 group element `(k.base * (∏ j, r j)⁻¹) • g`. -/
-def fiprSenderMsg {G : Type} [AddCommGroup G] {q L : ℕ} [Module (ZMod q) G]
+@[expose] def fiprSenderMsg {G : Type} [AddCommGroup G] {q L : ℕ} [Module (ZMod q) G]
     (g : G) (k : NRUnitKey q L) (r : Fin L → (ZMod q)ˣ) : G :=
-  (k.base * unitsProdInvScalar r) • g
+  (k.base * (((∏ j : Fin L, r j)⁻¹ : (ZMod q)ˣ) : ZMod q)) • g
 
 /-- Received transcript of party `i` along `fiprBatchOTSchedule G q L`. -/
-def fiprReceived {G : Type} {q L : ℕ} (z : Fin L → (ZMod q)ˣ) (h : G) (i : Fin 2) :
+@[expose] def fiprReceived {G : Type} {q L : ℕ} (z : Fin L → (ZMod q)ˣ) (h : G) (i : Fin 2) :
     (fiprBatchOTSchedule G q L).Received i :=
   (Round.deliverOracle (spec := batchOTSpec L (ZMod q)ˣ) (op := ()) (Function.Embedding.refl _)
       (Fin.cases (motive := (batchOTSpec L (ZMod q)ˣ).Answer ()) () (fun _ => z)) i,

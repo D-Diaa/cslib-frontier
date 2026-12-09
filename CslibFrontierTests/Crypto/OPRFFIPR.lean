@@ -19,6 +19,10 @@ Tests:
 * Executable `decide` checks for computable unit bit-decomposition round-tripping
   (`bitsToZModUnits`/`zmodUnitsToBits` via `BitString.equivFin`) in `(ZMod 5)ˣ` and `(ZMod 11)ˣ`,
   and unit-exponent Naor–Reingold evaluation (`nrUnitEval`) on `ZMod 5` and `ZMod 11`.
+* External `module` transparency checks (without `import all`) confirming clients can unfold
+  `oprfAnswer`, `oprfFunctionality`, `fiprCoinsOf`, `fiprMaskedUnits`, `fiprSenderMsg`,
+  `fiprReceived`, `encodedBitOTRoundAns`, `nrUnitFnRealGame`, `nrFnRealGame`, and
+  `nrUnitWordRealGame`.
 * Fixed-group non-vacuity witness on `G = ZMod 5`, `q = 5`, `g = 1`, `L = 2`, `B = 3` covering
   `perfectSemiHonestPrivate_fiprOPRFBatch`, `perfectSemiHonestPrivate_fiprOPRFGroupOT`,
   `semiHonestAdvantage_fiprOPRFDDHOT_eq_zero_of_ne_receiver`, and
@@ -66,6 +70,42 @@ example :
         factors := Fin.cases (sampleUnit11 2 (by decide)) (fun _ => sampleUnit11 5 (by decide)) }
     nrUnitEval (1 : ZMod 11) k (fun _ => true) = (8 : ZMod 11) := by
   decide
+
+/-! ### External `module` unfolding checks (without `import all`) -/
+
+example {K X Y : Type} (F : K → X → Y) (x : (i : Fin 2) → (oprfSpec K X Y).Query () i) :
+    oprfAnswer F x 0 = () ∧ oprfAnswer F x 1 = F (x 0) (x 1) ∧
+    oprfFunctionality F x = pure (oprfAnswer F x) :=
+  ⟨rfl, rfl, rfl⟩
+
+example (r : Fin 2 → (ZMod 5)ˣ) (k : NRUnitKey 5 2) (x : BitString 2) :
+    fiprCoinsOf r 0 = r ∧ fiprCoinsOf r 1 = () ∧
+    fiprMaskedUnits k r x 0 = (if x 0 then r 0 * k.factors 0 else r 0) ∧
+    fiprSenderMsg (1 : ZMod 5) k r =
+      (k.base * (((∏ j : Fin 2, r j)⁻¹ : (ZMod 5)ˣ) : ZMod 5)) • (1 : ZMod 5) ∧
+    (fiprReceived (G := ZMod 5) r (1 : ZMod 5) 1).2.1 rfl = (1 : ZMod 5) ∧
+    encodedBitOTRoundAns (1 : ZMod 5) (zmodUnitsToBits 5 3) 1 (r 0) 0 =
+      bitToGroup (1 : ZMod 5) (zmodUnitsToBits 5 3 (r 0) 0) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+example (F : PrimeOrderGroupFamily) (d : F.Desc) (L : ℕ)
+    (test : (BitString L → F.Carrier d) → PMF Bool) (setup : ℕ → PMF F.Desc) (inLen : ℕ → ℕ)
+    (adv : OracleDistinguisher) (n : ℕ) :
+    nrUnitFnRealGame F d L test =
+      (PMF.uniformOfFintype (NRUnitKey (F.order d) L)).bind
+        (fun k => test (nrUnitEval (F.generator d) k)) ∧
+    nrFnRealGame F d L test =
+      (PMF.uniformOfFintype (ZMod (F.order d))).bind (fun α₀ =>
+        (PMF.uniformOfFintype (Fin L → ZMod (F.order d))).bind fun α =>
+          test (F.naorReingoldEval d α₀ α)) ∧
+    nrUnitWordRealGame F setup inLen adv n =
+      (do
+        let d' ← setup n
+        let k ← PMF.uniformOfFintype (NRUnitKey (F.order d') (inLen n))
+        OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle fun request =>
+            PMF.pure (F.naorReingoldWordOracle d' (nrUnitEval (F.generator d') k) request.2))
+          (adv n (F.encDesc d'))) :=
+  ⟨rfl, rfl, rfl⟩
 
 /-! ### Unconditional fixed-group non-vacuity witnesses on `ZMod 5` and `ZMod 5 × ZMod 5` -/
 

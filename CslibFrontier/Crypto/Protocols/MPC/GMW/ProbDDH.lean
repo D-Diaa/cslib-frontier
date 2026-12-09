@@ -139,7 +139,7 @@ private theorem nthOracleSubCoalition_empty_ne_singleton {m : ℕ} {G : Type}
     (sc : Schedule m (otSpec G)) (j : ℕ) (p : Fin 2) :
     nthOracleSubCoalition (∅ : Finset (Fin m)) sc j ≠ some {p} := by
   induction sc generalizing j with
-  | nil => intro h; cases h
+  | nil => rintro ⟨⟩
   | cons step rest ih =>
     cases step with
     | message _ _ _ => exact ih j

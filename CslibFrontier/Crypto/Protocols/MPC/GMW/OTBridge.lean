@@ -191,7 +191,7 @@ theorem perfectSemiHonestPrivate_bitOTOfGroupOT {G : Type} [Zero G] [DecidableEq
   perfectSemiHonestPrivate_mappedOT (bitToGroup g) (groupToBit g) (groupToBit_leftInverse hg)
 
 /-- Per-round `otSpec G` answer of party `i` corresponding to ideal `OTOut M i` value `y`. -/
-def encodedBitOTRoundAns {G M : Type} [Zero G] (g : G) {B : ℕ} (enc : M → BitString B)
+@[expose] def encodedBitOTRoundAns {G M : Type} [Zero G] (g : G) {B : ℕ} (enc : M → BitString B)
     (i : Fin 2) (y : OTOut M i) (j : Fin B) : OTOut G i :=
   Fin.cases (motive := fun i => OTOut M i → OTOut G i)
     (fun _ => ()) (fun _ m => (bitToGroup g (enc m j) : G)) i y

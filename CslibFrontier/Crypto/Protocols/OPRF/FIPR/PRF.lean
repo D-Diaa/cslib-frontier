@@ -115,12 +115,12 @@ section NRUnitSecurity
 variable (F : PrimeOrderGroupFamily)
 
 /-- Real `NRUnitKey` function-test game for an arbitrary randomized test `test`. -/
-noncomputable def nrUnitFnRealGame (d : F.Desc) (L : ℕ)
+@[expose] noncomputable def nrUnitFnRealGame (d : F.Desc) (L : ℕ)
     (test : (BitString L → F.Carrier d) → PMF Bool) : Game :=
   (PMF.uniformOfFintype (NRUnitKey (F.order d) L)).bind fun k => test (nrUnitEval (F.generator d) k)
 
 /-- Full `ZMod (F.order d)` Naor–Reingold function-test game for `test`. -/
-noncomputable def nrFnRealGame (d : F.Desc) (L : ℕ)
+@[expose] noncomputable def nrFnRealGame (d : F.Desc) (L : ℕ)
     (test : (BitString L → F.Carrier d) → PMF Bool) : Game :=
   (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α₀ =>
     (PMF.uniformOfFintype (Fin L → ZMod (F.order d))).bind fun α =>
@@ -153,7 +153,7 @@ theorem advantage_nrUnitFn_nrFn_le (d : F.Desc) (L : ℕ)
 
 /-- Setup-parameterized word-level real `NRUnitKey` PRF game (ideal exact uniform key sampling)
 against `OracleDistinguisher`. -/
-noncomputable def nrUnitWordRealGame (setup : ℕ → PMF F.Desc) (inLen : ℕ → ℕ)
+@[expose] noncomputable def nrUnitWordRealGame (setup : ℕ → PMF F.Desc) (inLen : ℕ → ℕ)
     (adversary : OracleDistinguisher) (n : ℕ) : Game := do
   let d ← setup n
   let k ← PMF.uniformOfFintype (NRUnitKey (F.order d) (inLen n))
