@@ -54,6 +54,9 @@ size `N(n)` as `n → ∞` while privacy holds against uniform strict-PPT advers
   pointwise guarantees.
 * `SingleServerCPIRFamily.IsChosenIndexPrivate.isCompPrivate`: adaptive chosen-index privacy
   implies query privacy along polynomial-time index sequences.
+* `SingleServerCPIRFamily.isChosenIndexPrivate_of_serverQuery`: transfers adaptive chosen-index
+  privacy from a fixed-type word-indexed protocol `Q` whose server query agrees in law on encoded
+  indices `encIdx n i`.
 * `SingleServerCPIRFamily.wordINDCPA_chosenIndexPrivate_family`: `Encryption.WordINDCPA` implies
   adaptive chosen-index privacy for every family whose server query matches `pkCiphertextQuery` on
   a polynomial-time encoder with equal lengths on valid encoded indices `encIdx n i`.
@@ -290,6 +293,32 @@ theorem IsChosenIndexPrivate.isCompPrivate {P : SingleServerCPIRFamily ι β}
       realize_ppt
   simpa only [A, chosenIndexGame, distinguishingGame_eq_bind, Bool.false_eq_true, ↓reduceIte,
     pmf_norm] using h A hA
+
+/-- Transfer of adaptive chosen-index privacy: if a fixed-type protocol `Q` over index words is
+chosen-index private and `P`'s server query at `i` agrees in law with `Q`'s server query at
+`encIdx n i`, then `P` is chosen-index private. -/
+theorem isChosenIndexPrivate_of_serverQuery {γ : Type} {P : SingleServerCPIRFamily ι β}
+    {encIdx : ∀ n, ι n ↪ List Bool} {Q : SingleServerCPIR (List Bool) γ}
+    (hQ : Q.IsChosenIndexPrivate encBits)
+    (hq : ∀ n i, ProbComp.eval (P.serverQuery n i) =
+      ProbComp.eval (Q.serverQuery n (encIdx n i))) :
+    P.IsChosenIndexPrivate encIdx := by
+  intro A hA
+  let A' : ChosenIndexAdversary (List Bool) :=
+    { choose := fun n =>
+        (fun ((i₀, i₁), st) => ((encIdx n i₀, encIdx n i₁), st)) <$> A.choose n
+      guess := A.guess }
+  have hA' : A'.IsPPT encBits := hA
+  refine Eq.mp ?_ (hQ A' hA')
+  congr 1
+  funext n
+  have hgame : ∀ bit, ProbComp.eval (Q.chosenIndexGame A' bit n) =
+      ProbComp.eval (P.chosenIndexGame A bit n) := by
+    intro bit
+    simp only [SingleServerCPIR.chosenIndexGame_eq, chosenIndexGame_eq, A', pmf_norm]
+    congr 1 with c
+    cases bit <;> simp [hq]
+  exact congrArg₂ Game.advantage (hgame false) (hgame true)
 
 private def chosenIndexFamilyToWordAdversary (encIdx : ∀ n, ι n ↪ List Bool)
     (encodeWord : ℕ → List Bool → List Bool) (A : ChosenIndexAdversaryFamily ι) :
