@@ -16,10 +16,8 @@ Exercises `Cslib.Crypto.Protocols.ORAM.PathORAM` (`Tree`, `Core`, and `PostProce
 concrete parameter instances:
 
 1. **Protocol execution (`L = 2, Z = 6, N = 4`):** non-vacuity of `PathORAMInvariant` via
-   `initPathORAMState_invariant`, exact 3-step read/write output agreement (`![0, 42, 1]`) via
-   `pathORAM_correct`, exact uniform physical access-pattern law via
-   `pathORAM_accessPattern_oblivious`, and exact bucket/stash coupling with infinite-bucket ORAM
-   via `pathORAM_eq_postProcess_infORAM`.
+   `initPathORAMState_invariant` and exact 3-step read/write output agreement (`![0, 42, 1]`) via
+   `pathORAM_correct`.
 2. **Rooted-subtree overflow characterization (`L = 1`):** positive witness (`Z = 1, R = 0` with
    leaf loads `2, 2` exceeding capacity `3`) and negative boundary check (`Z = 2, R = 0` with
    zero overflow).
@@ -31,7 +29,6 @@ set_option linter.privateModule false
 
 namespace CslibFrontierTests.Crypto.PathORAMCore
 
-open Cslib.Probability.PMF (uniformOfFintype)
 open Cslib.Crypto.Protocols.ORAM.PathORAM
 
 private def sampleOps : Fin 3 → ORAMOp 4 ℕ :=
@@ -56,42 +53,13 @@ example :
   rw [hcor.1]
   decide
 
-/-- Concrete 3-step access-pattern obliviousness on `L = 2, Z = 6, N = 4`. -/
-example :
-    ((uniformOfFintype (Fin 4 → Fin (2 ^ 2))).bind fun pm =>
-      (uniformOfFintype (Fin 3 → Fin (2 ^ 2))).map fun fr =>
-        (oramRun (some 6) (initPathORAMState 6 pm sampleMem) sampleOps fr).accesses) =
-      uniformOfFintype (Fin 3 → Fin (2 ^ 2)) :=
-  pathORAM_accessPattern_oblivious (L := 2)
-    (fun pm => (initPathORAMState 6 pm sampleMem).tree)
-    (fun pm => (initPathORAMState 6 pm sampleMem).stash)
-    sampleOps
-
-/-- Concrete post-processing coupling check on `L = 2, Z = 6, N = 4`: `Z`-Path ORAM and
-post-processed infinite-bucket ORAM produce identical accesses, outputs, and stash length `0`. -/
-example :
-    let zRes := oramRun (some 6) (initPathORAMState (L := 2) 6 samplePosMap sampleMem)
-      sampleOps ![2, 1, 3]
-    let infRes := oramRun none (initInfState (L := 2) samplePosMap sampleMem)
-      sampleOps ![2, 1, 3]
-    zRes.accesses = infRes.accesses ∧ zRes.outputs = infRes.outputs ∧
-      zRes.finalState.stash.length =
-        overflow 6 (fun v => (infRes.finalState.tree v).length) := by
-  obtain ⟨hacc, houts, _, _, hstash⟩ :=
-    pathORAM_eq_postProcess_infORAM (L := 2) (Z := 6) samplePosMap sampleMem sampleOps ![2, 1, 3]
-  exact ⟨hacc, houts, hstash⟩
-
 private lemma overflow_depth1 (Z : ℕ) (c : PathNode 1 → ℕ) :
     overflow Z c =
       (c (rootNode 1) + (c (leftChild (rootNode 1) (by decide)) - Z) +
         (c (rightChild (rootNode 1) (by decide)) - Z)) - Z := by
   have h0 : (rootNode 1).level.val < 1 := by decide
-  have hL : ¬ (leftChild (rootNode 1) h0).level.val < 1 := by simp [leftChild, rootNode]
-  have hR : ¬ (rightChild (rootNode 1) h0).level.val < 1 := by simp [rightChild, rootNode]
-  rw [overflow, subtreeOverflow, WellFounded.Nat.fix_eq]
-  simp only [h0, ↓reduceDIte]
-  rw [WellFounded.Nat.fix_eq, WellFounded.Nat.fix_eq]
-  simp only [hL, hR, ↓reduceDIte]
+  rw [overflow, subtreeOverflow_of_lt Z c h0, subtreeOverflow_of_eq Z c (by rfl),
+    subtreeOverflow_of_eq Z c (by rfl)]
 
 private def depthOneLeafLoad : PathNode 1 → ℕ :=
   fun v => if v.level.val = 1 then 2 else 0

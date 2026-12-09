@@ -12,17 +12,15 @@ public import CslibFrontier.Crypto.Protocols.ORAM.PathORAM.Tree
 public import CslibFrontier.Init
 
 import CslibFrontier.Probability.PMF.Subsingleton
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.UniformRelabel
-import Mathlib.Data.Fintype.Pi
 
 /-!
 # Path ORAM Protocol, Invariants, Correctness, and Access-Pattern Obliviousness
 
 Protocol state, greedy bottom-up path eviction (`evictPath`), single-step and multi-step execution
 for both capacity-`Z` Path ORAM (`pathORAMStep`, `oramRun (some Z)`) and infinite-bucket ORAM
-(`infORAMStep`, `oramRun none`), invariant preservation (`pathORAM_invariant_preserved`), functional
-correctness (`pathORAM_correct`), and exact access-pattern obliviousness
+(`oramRun none`), invariant preservation (`pathORAM_invariant_preserved`), functional correctness
+(`pathORAM_correct`), and exact physical leaf-index uniformity
 (`pathORAM_accessPattern_oblivious`), following [StefanovEtAl2013] / [StefanovEtAl2018]
 (`arXiv:1202.5150v3` §3, Fig. 1 p. 7, and §3.6 p. 8).
 
@@ -31,10 +29,12 @@ correctness (`pathORAM_correct`), and exact access-pattern obliviousness
 * `Cslib.Crypto.Protocols.ORAM.PathORAM.Block`, `ORAMOp`, `PathORAMState`: protocol data types.
 * `Cslib.Crypto.Protocols.ORAM.PathORAM.ORAMInvariant`, `PathORAMInvariant`: bucket-capacity,
   uniqueness, and path-placement invariants relative to logical memory.
-* `Cslib.Crypto.Protocols.ORAM.PathORAM.oramStep`, `pathORAMStep`, `infORAMStep`, `oramRun`:
-  deterministic step and multi-step execution parameterized by fresh leaf choices.
+* `Cslib.Crypto.Protocols.ORAM.PathORAM.oramStep`, `pathORAMStep`, `oramRun`: deterministic step
+  and multi-step execution parameterized by fresh leaf choices.
 * `Cslib.Crypto.Protocols.ORAM.PathORAM.initInfState`: initial infinite-bucket tree placement.
-* `Cslib.Crypto.Protocols.ORAM.PathORAM.posMapTrace`: pure position-map leaf trace.
+* `Cslib.Crypto.Protocols.ORAM.PathORAM.PosMapTraceResult`, `posMapTrace`: pure position-map leaf
+  trace, exported together with `oramRun_correct`, `oramRun_posMap_eq_posMapTrace`, and
+  `posMapTrace_pmf_eq` for the downstream infinite-bucket MGF analysis.
 
 ## Main results
 
@@ -43,9 +43,23 @@ correctness (`pathORAM_correct`), and exact access-pattern obliviousness
 * `Cslib.Crypto.Protocols.ORAM.PathORAM.pathORAM_correct`: multi-step functional correctness
   against sequential memory evaluation `evalMem`.
 * `Cslib.Crypto.Protocols.ORAM.PathORAM.pathORAM_accessPattern_oblivious`: under a uniform
-  initial position map and independent uniform fresh leaves, the `q`-step physical leaf access
-  sequence is distributed as `uniformOfFintype (Fin q → Fin (2 ^ L))`, independent of `ops`
-  (`arXiv:1202.5150v3` §3.6, p. 8).
+  initial position map and independent uniform fresh leaves, the `q`-step physical leaf-index
+  access sequence is distributed as `uniformOfFintype (Fin q → Fin (2 ^ L))`, independent of
+  `ops` (`arXiv:1202.5150v3` §3.6, p. 8).
+
+## Scope
+
+* **Initialization**: `arXiv:1202.5150v3` §3.4 (p. 6) and §5 (p. 10) initialize an empty server
+  tree and empty stash and lazily insert blocks on first access with default value `0`. Here
+  `initInfState` pre-populates all `N` logical blocks at their mapped leaves (and
+  `initPathORAMState` in `PostProcess` post-processes them, which may begin with a nonempty stash
+  when `N` exceeds capacity), maintaining `ORAMInvariant.count_eq_one` from step `0`.
+* **Access-pattern obliviousness**: `pathORAM_accessPattern_oblivious` formalizes the exact
+  leaf-index uniformity step of `arXiv:1202.5150v3` §3.6 (p. 8, `Pr(p) = (1 / 2^L)^q` for a
+  fixed non-adaptive operation sequence `ops`). Full §3.6 ORAM security (Def. 1) additionally
+  requires dummy-padding buckets to size `Z` under randomized encryption (buckets here store
+  unencrypted, unpadded `List (Block N Val)` and are excluded from `.accesses`) together with the
+  exponential stash-overflow bound (Theorem 1).
 
 ## References
 
@@ -197,12 +211,6 @@ structure ORAMInvariant {L N : ℕ} {Val : Type*}
     (newLeaf : Fin (2 ^ L)) : StepResult L N Val :=
   oramStep (some Z) st op newLeaf
 
-/-- Single infinite-bucket ORAM step (`cap = none`). -/
-@[expose] def infORAMStep {L N : ℕ} {Val : Type*} [Inhabited Val]
-    (st : PathORAMState L N Val) (op : ORAMOp N Val)
-    (newLeaf : Fin (2 ^ L)) : StepResult L N Val :=
-  oramStep none st op newLeaf
-
 /-- Multi-step execution of `oramStep` over a sequence of operations and fresh leaves. -/
 @[expose] def oramRun {L N : ℕ} {Val : Type*} [Inhabited Val] (cap : Option ℕ) :
     ∀ {q : ℕ}, PathORAMState L N Val → (Fin q → ORAMOp N Val) → (Fin q → Fin (2 ^ L)) →
@@ -259,51 +267,12 @@ private lemma countP_partition {α : Type*} (p q : α → Bool) (l : List α) :
   | cons a _ ih =>
     by_cases hp : p a = true <;> by_cases hq : q a = true <;> simp [hp, hq, ih] <;> omega
 
-/-- Splitting a list with `take n` and `drop n` preserves `countP`. -/
-theorem countP_take_add_drop {α : Type*} (q : α → Bool) (n : ℕ) (l : List α) :
-    l.countP q = (l.take n).countP q + (l.drop n).countP q := by
-  have h := congrArg (List.countP q) (List.take_append_drop n l)
-  rw [List.countP_append] at h
-  omega
-
-private lemma countP_flatten {α : Type*} (q : α → Bool) (ls : List (List α)) :
-    ls.flatten.countP q = (ls.map (List.countP q)).sum := by
-  induction ls with
-  | nil => simp
-  | cons _ _ ih => simp [List.countP_append, ih]
-
-private lemma sum_finRange {α : Type*} [AddCommMonoid α] (n : ℕ) (f : Fin n → α) :
-    ((List.finRange n).map f).sum = ∑ i : Fin n, f i := by
-  have hto : (List.finRange n).toFinset = Finset.univ := by
-    ext i
-    simp
-  rw [← hto, ← List.sum_toFinset _ (List.nodup_finRange n)]
-
-/-- `countP` is positive iff some list element satisfies the predicate. -/
-theorem countP_pos_iff_exists {α : Type*} (q : α → Bool) (l : List α) :
-    0 < l.countP q ↔ ∃ x ∈ l, q x = true := by
-  induction l with
-  | nil => simp
-  | cons a _ ih => by_cases h : q a = true <;> simp [h, ih]
-
-private lemma find?_eq_some_of_countP_eq_one {α : Type*} (q : α → Bool) (l : List α)
-    (h1 : l.countP q = 1) : ∃ x ∈ l, q x = true ∧ l.find? q = some x := by
-  induction l with
-  | nil => simp at h1
-  | cons a t ih =>
-    by_cases ha : q a = true
-    · exact ⟨a, List.mem_cons_self, ha, by simp [ha]⟩
-    · simp only [List.countP_cons, ha, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at h1
-      obtain ⟨x, hxt, hqx, hfind⟩ := ih h1
-      exact ⟨x, List.mem_cons_of_mem _ hxt, hqx, by simp [ha, hfind]⟩
-
 private lemma mem_partition_iff {α : Type*} (p : α → Bool) (l : List α) (x : α) :
     (x ∈ (l.partition p).1 ↔ x ∈ l ∧ p x = true) ∧
       (x ∈ (l.partition p).2 ↔ x ∈ l ∧ p x = false) := by
   simp [List.partition_eq_filter_filter, List.mem_filter]
 
-/-- Block count in an initialized leaf bucket of `initInfState`. -/
-theorem countP_filterMap_leaf {L N : ℕ} {Val : Type*} (pm₀ : Fin N → Fin (2 ^ L))
+private lemma countP_filterMap_leaf {L N : ℕ} {Val : Type*} (pm₀ : Fin N → Fin (2 ^ L))
     (mem₀ : Fin N → Val) (i : Fin (2 ^ L)) (a : Fin N) :
     ∀ l : List (Fin N), l.Nodup →
       ((l.filterMap fun b => if pm₀ b = i then some (Block.mk b (mem₀ b)) else none).countP
@@ -334,14 +303,14 @@ theorem oramInv_exists_loc {L N : ℕ} {Val : Type*} {cap : Option ℕ} {mem : F
     inStash st a ∨ ∃ v, inBucket st a v := by
   have h1 := hinv.count_eq_one a
   by_cases hs : 0 < st.stash.countP (fun b => b.addr == a)
-  · obtain ⟨b, hb, hba⟩ := (countP_pos_iff_exists _ _).mp hs
+  · obtain ⟨b, hb, hba⟩ := List.countP_pos_iff.mp hs
     exact Or.inl ⟨b, hb, by simpa using hba⟩
   · rw [Nat.eq_zero_of_not_pos hs, zero_add] at h1
     have hsum_ne : ∑ u : PathNode L, (st.tree u).countP (fun b => b.addr == a) ≠ 0 := by
       rw [h1]
       omega
     obtain ⟨v, _, hne⟩ := Finset.exists_ne_zero_of_sum_ne_zero hsum_ne
-    obtain ⟨b, hb, hba⟩ := (countP_pos_iff_exists _ _).mp (Nat.pos_of_ne_zero hne)
+    obtain ⟨b, hb, hba⟩ := List.countP_pos_iff.mp (Nat.pos_of_ne_zero hne)
     exact Or.inr ⟨v, b, hb, by simpa using hba⟩
 
 /-- Under `ORAMInvariant`, a block cannot simultaneously appear in the stash and a tree bucket. -/
@@ -350,10 +319,10 @@ theorem oramInv_not_stash_and_bucket {L N : ℕ} {Val : Type*} {cap : Option ℕ
     {a : Fin N} {v : PathNode L} (hs : inStash st a) (hb : inBucket st a v) : False := by
   rcases hs with ⟨b₁, hb₁, rfl⟩
   rcases hb with ⟨b₂, hb₂, hb₂a⟩
-  have h1 := (countP_pos_iff_exists (fun b : Block N Val => b.addr == b₁.addr) st.stash).mpr
-    ⟨b₁, hb₁, by simp⟩
-  have h2 := (countP_pos_iff_exists (fun b : Block N Val => b.addr == b₁.addr) (st.tree v)).mpr
-    ⟨b₂, hb₂, by simp [hb₂a]⟩
+  have h1 := (List.countP_pos_iff (p := fun b : Block N Val => b.addr == b₁.addr)
+    (l := st.stash)).mpr ⟨b₁, hb₁, by simp⟩
+  have h2 := (List.countP_pos_iff (p := fun b : Block N Val => b.addr == b₁.addr)
+    (l := st.tree v)).mpr ⟨b₂, hb₂, by simp [hb₂a]⟩
   have hle := Finset.single_le_sum (f := fun u : PathNode L =>
     (st.tree u).countP (fun b => b.addr == b₁.addr)) (fun _ _ => Nat.zero_le _) (Finset.mem_univ v)
   have huniq := hinv.count_eq_one b₁.addr
@@ -366,10 +335,10 @@ theorem oramInv_bucket_eq {L N : ℕ} {Val : Type*} {cap : Option ℕ} {mem : Fi
   by_contra hne
   rcases hu with ⟨b₁, hb₁, hb₁a⟩
   rcases hv with ⟨b₂, hb₂, hb₂a⟩
-  have h1 := (countP_pos_iff_exists (fun b : Block N Val => b.addr == a) (st.tree u)).mpr
-    ⟨b₁, hb₁, by simp [hb₁a]⟩
-  have h2 := (countP_pos_iff_exists (fun b : Block N Val => b.addr == a) (st.tree v)).mpr
-    ⟨b₂, hb₂, by simp [hb₂a]⟩
+  have h1 := (List.countP_pos_iff (p := fun b : Block N Val => b.addr == a)
+    (l := st.tree u)).mpr ⟨b₁, hb₁, by simp [hb₁a]⟩
+  have h2 := (List.countP_pos_iff (p := fun b : Block N Val => b.addr == a)
+    (l := st.tree v)).mpr ⟨b₂, hb₂, by simp [hb₂a]⟩
   have hsum : (st.tree u).countP (fun b => b.addr == a) +
       (st.tree v).countP (fun b => b.addr == a) ≤
       ∑ w : PathNode L, (st.tree w).countP (fun b => b.addr == a) := by
@@ -420,10 +389,6 @@ structure EvictSpec {L N : ℕ} {Val : Type*} (cap : Option ℕ) (oldLeaf : Fin 
     b ∈ res.tree (pathNode oldLeaf ℓ') →
     ∀ ℓ ∈ ℓs, onPath (pm' b.addr) (pathNode oldLeaf ℓ) = true → ℓ.val ≤ ℓ'.val
 
-private lemma pairwise_lt_finRange (n : ℕ) :
-    (List.finRange n).Pairwise (fun a b : Fin n => a.val < b.val) :=
-  List.pairwise_iff_get.mpr fun _ _ hij => by simpa using hij
-
 private lemma evictStep_mem_pool {L N : ℕ} {Val : Type*} (cap : Option ℕ)
     (oldLeaf : Fin (2 ^ L)) (pm' : Fin N → Fin (2 ^ L)) (ℓ : Fin (L + 1))
     (acc : EvictState L N Val) {b : Block N Val}
@@ -451,8 +416,11 @@ private lemma evictStep_count_preserved {L N : ℕ} {Val : Type*} (cap : Option 
     rw [countP_partition (fun b => onPath (pm' b.addr) v) _ acc.pool, List.countP_append]
     rcases cap with _ | Z
     · simp [keep, ov, part]
-    · rw [countP_take_add_drop (fun b => b.addr == a) Z part.1]
-      simp only [keep, ov, part]
+    · have htd := congrArg (List.countP (fun b : Block N Val => b.addr == a))
+        (List.take_append_drop Z part.1)
+      rw [List.countP_append] at htd
+      simp only [keep, ov]
+      dsimp only [part] at htd ⊢
       omega
   have hsum : ∑ u : PathNode L, (if u = v then keep else acc.tree u).countP (fun b => b.addr == a) =
       keep.countP (fun b => b.addr == a) + ∑ u, (acc.tree u).countP (fun b => b.addr == a) := by
@@ -596,7 +564,7 @@ theorem evictPath_spec {L N : ℕ} {Val : Type*} (cap : Option ℕ) (oldLeaf : F
     EvictSpec cap oldLeaf pm' (List.finRange (L + 1)) pool tree
       (evictPath cap oldLeaf pm' pool tree) :=
   evictList_spec cap oldLeaf pm' (List.finRange (L + 1)) (List.nodup_finRange _)
-    (pairwise_lt_finRange _) pool tree fun ℓ _ => hempty ℓ
+    ((List.pairwise_lt_finRange _).imp fun h => h) pool tree fun ℓ _ => hempty ℓ
 
 /-! ### Invariant Preservation and Functional Correctness -/
 
@@ -674,7 +642,7 @@ private lemma readPathPool_count {L N : ℕ} {Val : Type*} (st : PathORAMState L
     st.stash.countP (fun b => b.addr == a) +
       ∑ v : PathNode L, (st.tree v).countP (fun b => b.addr == a) := by
   dsimp only
-  rw [List.countP_append, countP_flatten, List.map_map, sum_finRange]
+  rw [List.countP_append, List.countP_flatten, List.map_map, ← Fin.sum_univ_def]
   dsimp only [Function.comp_def]
   rw [path_nodes_sum oldLeaf (fun v => (st.tree v).countP (fun b => b.addr == a)), add_assoc,
     ← Finset.sum_add_distrib]
@@ -707,15 +675,18 @@ private lemma readPathPool_mem_and_out {L N : ℕ} {Val : Type*} [Inhabited Val]
     · simp [hv]
     · simp only [hv, Bool.false_eq_true, ↓reduceIte]
       by_contra hpos
-      obtain ⟨b, hb, hba⟩ := (countP_pos_iff_exists _ _).mp (Nat.pos_of_ne_zero hpos)
+      obtain ⟨b, hb, hba⟩ := List.countP_pos_iff.mp (Nat.pos_of_ne_zero hpos)
       exact hv (by simpa [show b.addr = addr by simpa using hba] using (hinv.tree_mem v b hb).1)
   have h1 := readPathPool_count st oldLeaf addr
   simp only [h0, Finset.sum_const_zero, add_zero] at h1
   have hcnt : pool₀.countP (fun b => b.addr == addr) = 1 := h1.trans (hinv.count_eq_one addr)
-  obtain ⟨b₀, hb₀, hb₀a, hfind⟩ := find?_eq_some_of_countP_eq_one _ _ hcnt
+  have hsome : (pool₀.find? (fun b => b.addr == addr)).isSome :=
+    List.find?_isSome.mpr (List.countP_pos_iff.mp (by omega))
+  obtain ⟨b₀, hfind⟩ := Option.isSome_iff_exists.mp hsome
   refine ⟨hmem, ?_⟩
   rw [hfind]
-  simp [hmem b₀ hb₀, show b₀.addr = addr by simpa using hb₀a]
+  simp [hmem b₀ (List.mem_of_find?_eq_some hfind),
+    show b₀.addr = addr by simpa using List.find?_some hfind]
 
 /-- Every `oramStep` returns `mem op.addr`, preserves `ORAMInvariant`, and leaves the stash empty
 when `cap = none`. -/
@@ -737,8 +708,7 @@ theorem oramStep_invariant_preserved {L N : ℕ} {Val : Type*} [Inhabited Val]
     if b.addr == op.addr then ⟨op.addr, op.writeVal.getD outVal⟩ else b)
   set mem' := Function.update mem op.addr (op.writeVal.getD (mem op.addr))
   have hpool₁_mem : ∀ b ∈ pool₁, b.val = mem' b.addr := fun b hb => by
-    rw [List.mem_map] at hb
-    obtain ⟨q, hq, rfl⟩ := hb
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hb
     by_cases hqa : q.addr = op.addr
     · simp [hqa, mem', hout]
     · simp only [beq_iff_eq, hqa, ↓reduceIte, mem']
@@ -757,7 +727,9 @@ theorem oramStep_invariant_preserved {L N : ℕ} {Val : Type*} [Inhabited Val]
   have houtTree : ∀ v, onPath oldLeaf v = false →
       (evictPath cap oldLeaf posMap' pool₁ cleared).tree v = st.tree v := fun v hv =>
     oramStep_out cap st op newLeaf hv
-  refine ⟨hout, ⟨?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨hout, ⟨?_, fun a => by
+      rw [hev.count_preserved a, hpool₁_cnt a, readPathPool_count, hinv.count_eq_one a],
+    fun b hb => hpool₁_mem b (hev.src_pool b hb), ?_⟩, ?_⟩
   · intro Z hcap v
     by_cases hv : onPath oldLeaf v = true
     · rw [eq_pathNode_of_onPath hv]
@@ -765,10 +737,6 @@ theorem oramStep_invariant_preserved {L N : ℕ} {Val : Type*} [Inhabited Val]
     · dsimp only
       rw [houtTree v (Bool.eq_false_iff.mpr hv)]
       exact hinv.bucket_le Z hcap v
-  · intro a
-    rw [hev.count_preserved a, hpool₁_cnt a, readPathPool_count st oldLeaf a, hinv.count_eq_one a]
-  · intro b hb
-    exact hpool₁_mem b (hev.src_pool b hb)
   · intro v b hb
     by_cases hv : onPath oldLeaf v = true
     · rw [eq_pathNode_of_onPath hv] at hb ⊢
@@ -781,13 +749,12 @@ theorem oramStep_invariant_preserved {L N : ℕ} {Val : Type*} [Inhabited Val]
       exact ⟨by simpa [posMap', Function.update_of_ne hne] using (hinv.tree_mem v b hb).1,
         by simpa [mem', Function.update_of_ne hne] using (hinv.tree_mem v b hb).2⟩
   · intro hcap
-    by_contra hne
-    obtain ⟨b, hb⟩ := List.exists_mem_of_ne_nil _ hne
+    refine List.eq_nil_iff_forall_not_mem.mpr fun b hb => ?_
     have hf := hev.none_out hcap b hb 0 (List.mem_finRange 0)
     have hrt : pathNode oldLeaf 0 = rootNode L :=
       PathNode.ext rfl (by simp [pathNode, leafAncestor, rootNode])
     rw [hrt, onPath_rootNode] at hf
-    simp at hf
+    cases hf
 
 /-- **Invariant preservation**: every `pathORAMStep` preserves `PathORAMInvariant` and returns
 the current logical memory value `mem op.addr`. -/
@@ -896,12 +863,6 @@ theorem oramRun_posMap_eq_posMapTrace {L N q : ℕ} {Val : Type*} [Inhabited Val
       (funext (Fin.cases rfl fun j => congrFun (congrArg PosMapTraceResult.accesses ih') j))
       (funext fun i => congrFun (congrArg PosMapTraceResult.finalPosMap ih') i)
 
-private def freshConsEquiv (α : Type*) (q : ℕ) : (Fin (q + 1) → α) ≃ α × (Fin q → α) where
-  toFun f := (f 0, fun i => f i.succ)
-  invFun p := Fin.cons p.1 p.2
-  left_inv _ := funext (Fin.cases rfl fun _ => rfl)
-  right_inv _ := Prod.ext rfl (funext fun _ => rfl)
-
 private def stepPosMapEquiv (L N : ℕ) (a : Fin N) :
     (Fin N → Fin (2 ^ L)) × Fin (2 ^ L) ≃ Fin (2 ^ L) × (Fin N → Fin (2 ^ L)) where
   toFun p := (p.1 a, Function.update p.1 a p.2)
@@ -912,41 +873,32 @@ private def stepPosMapEquiv (L N : ℕ) (a : Fin N) :
 /-- Under a uniform initial position map and uniform fresh leaves, the joint law of the `q`-step
 access trace and final position map is independent and uniform. -/
 theorem posMapTrace_pmf_eq {L N q : ℕ} (addrs : Fin q → Fin N) :
-    ((uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₀ =>
-      (uniformOfFintype (Fin q → Fin (2 ^ L))).map fun fresh =>
-        posMapTrace addrs pm₀ fresh) =
-      (uniformOfFintype (Fin q → Fin (2 ^ L))).bind fun ps =>
-        (uniformOfFintype (Fin N → Fin (2 ^ L))).map fun pm =>
-          PosMapTraceResult.mk ps pm := by
+    (do
+      let pm₀ ← uniformOfFintype (Fin N → Fin (2 ^ L))
+      let fresh ← uniformOfFintype (Fin q → Fin (2 ^ L))
+      pure (posMapTrace addrs pm₀ fresh)) =
+    (do
+      let ps ← uniformOfFintype (Fin q → Fin (2 ^ L))
+      let pm ← uniformOfFintype (Fin N → Fin (2 ^ L))
+      pure (PosMapTraceResult.mk ps pm)) := by
   induction q with
   | zero =>
     have h0 : uniformOfFintype (Fin 0 → Fin (2 ^ L)) = PMF.pure Fin.elim0 :=
       eq_of_subsingleton _ _
-    simp only [posMapTrace, h0, PMF.map, PMF.pure_bind, Function.comp_def]
+    simp only [posMapTrace, h0, PMF.pure_bind, Bind.bind, Pure.pure]
   | succ q ih =>
     have hsplit : ∀ {β : Type} (g : (Fin (q + 1) → Fin (2 ^ L)) → PMF β),
         (uniformOfFintype (Fin (q + 1) → Fin (2 ^ L))).bind g =
           (uniformOfFintype (Fin (2 ^ L))).bind fun v0 =>
             (uniformOfFintype (Fin q → Fin (2 ^ L))).bind fun vr =>
               g (Fin.cons v0 vr) := fun g => by
-      relabel_uniform (freshConsEquiv (Fin (2 ^ L)) q)
-      exact congrArg g ((freshConsEquiv (Fin (2 ^ L)) q).left_inv _).symm
-    have hstep :
-        ((uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₀ =>
-          (uniformOfFintype (Fin (2 ^ L))).bind fun f0 =>
-            (uniformOfFintype (Fin q → Fin (2 ^ L))).map fun vr =>
-              let r := posMapTrace (fun i => addrs i.succ)
-                (Function.update pm₀ (addrs 0) f0) vr
-              PosMapTraceResult.mk (Fin.cons (pm₀ (addrs 0)) r.accesses) r.finalPosMap) =
-        ((uniformOfFintype (Fin (2 ^ L))).bind fun p0 =>
-          (uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₁ =>
-            (uniformOfFintype (Fin q → Fin (2 ^ L))).map fun vr =>
-              let r := posMapTrace (fun i => addrs i.succ) pm₁ vr
-              PosMapTraceResult.mk (Fin.cons p0 r.accesses) r.finalPosMap) := by
-      relabel_uniform (stepPosMapEquiv L N (addrs 0))
-    calc ((uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₀ =>
-            (uniformOfFintype (Fin (q + 1) → Fin (2 ^ L))).map fun fresh =>
-              posMapTrace addrs pm₀ fresh)
+      relabel_uniform (Fin.consEquiv (fun _ : Fin (q + 1) => Fin (2 ^ L))).symm
+      exact congrArg g
+        ((Fin.consEquiv (fun _ : Fin (q + 1) => Fin (2 ^ L))).apply_symm_apply _).symm
+    calc (do
+            let pm₀ ← uniformOfFintype (Fin N → Fin (2 ^ L))
+            let fresh ← uniformOfFintype (Fin (q + 1) → Fin (2 ^ L))
+            pure (posMapTrace addrs pm₀ fresh))
         = (uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₀ =>
             (uniformOfFintype (Fin (2 ^ L))).bind fun f0 =>
               (uniformOfFintype (Fin q → Fin (2 ^ L))).map fun vr =>
@@ -955,13 +907,16 @@ theorem posMapTrace_pmf_eq {L N q : ℕ} (addrs : Fin q → Fin N) :
                 PosMapTraceResult.mk (Fin.cons (pm₀ (addrs 0)) r.accesses) r.finalPosMap := by
           congr 1
           funext pm₀
-          rw [PMF.map, hsplit]
+          change (uniformOfFintype (Fin (q + 1) → Fin (2 ^ L))).bind _ = _
+          rw [hsplit]
           simp only [PMF.map, Function.comp_def, Fin.cons_zero, Fin.cons_succ, posMapTrace]
+          rfl
       _ = (uniformOfFintype (Fin (2 ^ L))).bind fun p0 =>
             (uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₁ =>
               (uniformOfFintype (Fin q → Fin (2 ^ L))).map fun vr =>
                 let r := posMapTrace (fun i => addrs i.succ) pm₁ vr
-                PosMapTraceResult.mk (Fin.cons p0 r.accesses) r.finalPosMap := hstep
+                PosMapTraceResult.mk (Fin.cons p0 r.accesses) r.finalPosMap := by
+          relabel_uniform (stepPosMapEquiv L N (addrs 0))
       _ = (uniformOfFintype (Fin (2 ^ L))).bind fun p0 =>
             (uniformOfFintype (Fin q → Fin (2 ^ L))).bind fun ps =>
               (uniformOfFintype (Fin N → Fin (2 ^ L))).map fun pm =>
@@ -973,21 +928,25 @@ theorem posMapTrace_pmf_eq {L N q : ℕ} (addrs : Fin q → Fin N) :
               PosMapTraceResult.mk (Fin.cons p0 r.accesses) r.finalPosMap)
             (ih (fun i => addrs i.succ))
           simpa [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using ih'
-      _ = (uniformOfFintype (Fin (q + 1) → Fin (2 ^ L))).bind fun ps =>
-            (uniformOfFintype (Fin N → Fin (2 ^ L))).map fun pm =>
-              PosMapTraceResult.mk ps pm := by
+      _ = (do
+            let ps ← uniformOfFintype (Fin (q + 1) → Fin (2 ^ L))
+            let pm ← uniformOfFintype (Fin N → Fin (2 ^ L))
+            pure (PosMapTraceResult.mk ps pm)) := by
           symm
           exact hsplit _
 
-/-- **Access-pattern obliviousness** (`arXiv:1202.5150v3` §3.6, p. 8): starting from a uniform
-initial `posMap` and drawing independent uniform fresh leaves at each step, the `q`-step physical
-leaf-access sequence has law `uniformOfFintype (Fin q → Fin (2 ^ L))`, independent of `ops`. -/
+/-- **Access-pattern leaf-index uniformity** (`arXiv:1202.5150v3` §3.6, p. 8): starting from a
+uniform initial `posMap` and drawing independent uniform fresh leaves at each step, the `q`-step
+physical leaf-index sequence for any fixed non-adaptive operation sequence `ops` has law
+`uniformOfFintype (Fin q → Fin (2 ^ L))`, independent of `ops`. (Full §3.6 ORAM security also
+requires dummy-padding buckets under randomized encryption and the stash-overflow tail bound.) -/
 theorem pathORAM_accessPattern_oblivious {L N Z q : ℕ} {Val : Type*} [Inhabited Val]
     (tree₀ : (Fin N → Fin (2 ^ L)) → PathNode L → List (Block N Val))
     (stash₀ : (Fin N → Fin (2 ^ L)) → List (Block N Val)) (ops : Fin q → ORAMOp N Val) :
-    ((uniformOfFintype (Fin N → Fin (2 ^ L))).bind fun pm₀ =>
-      (uniformOfFintype (Fin q → Fin (2 ^ L))).map fun fresh =>
-        (oramRun (some Z) ⟨pm₀, tree₀ pm₀, stash₀ pm₀⟩ ops fresh).accesses) =
+    (do
+      let pm₀ ← uniformOfFintype (Fin N → Fin (2 ^ L))
+      let fresh ← uniformOfFintype (Fin q → Fin (2 ^ L))
+      pure (oramRun (some Z) ⟨pm₀, tree₀ pm₀, stash₀ pm₀⟩ ops fresh).accesses) =
       uniformOfFintype (Fin q → Fin (2 ^ L)) := by
   have h1 : ∀ pm₀ fresh, (oramRun (some Z) ⟨pm₀, tree₀ pm₀, stash₀ pm₀⟩ ops fresh).accesses =
       (posMapTrace (fun i => (ops i).addr) pm₀ fresh).accesses := fun pm₀ fresh =>

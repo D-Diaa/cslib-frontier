@@ -10,8 +10,6 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Data.Finset.Card
 public import Mathlib.Data.Fintype.Fin
-public import Mathlib.Data.Fintype.Powerset
-public import Mathlib.Data.Fintype.Sigma
 
 /-!
 # Binary Tree Model for Path ORAM
@@ -31,6 +29,10 @@ subtrees (`RootSubtree L`).
 * `Cslib.Crypto.Protocols.ORAM.PathORAM.isAncestor`: Boolean ancestor relation on `PathNode L`.
 * `Cslib.Crypto.Protocols.ORAM.PathORAM.RootSubtree`: nonempty upward-closed subtree rooted at
   `rootNode L`.
+* `Cslib.Crypto.Protocols.ORAM.PathORAM.SubtreeClosed`: upward-closed node subset below a given
+  root node, shared by `RootSubtree` and bottom-up overflow inductions.
+* `Cslib.Crypto.Protocols.ORAM.PathORAM.PathNode.ind`: bottom-up induction principle on
+  `PathNode L` (leaves `v.level.val = L`, internal nodes `v.level.val < L`).
 
 ## References
 
@@ -64,12 +66,14 @@ theorem PathNode.ext {L : ℕ} {u v : PathNode L}
   congr 1
   exact Fin.ext hidx
 
-instance (L : ℕ) : Fintype (PathNode L) :=
-  Fintype.ofEquiv (Σ ℓ : Fin (L + 1), Fin (2 ^ ℓ.val))
-    { toFun := fun ⟨ℓ, i⟩ => ⟨ℓ, i⟩
-      invFun := fun v => ⟨v.level, v.index⟩
-      left_inv := fun ⟨_, _⟩ => rfl
-      right_inv := fun _ => rfl }
+instance (L : ℕ) : Fintype (PathNode L) where
+  elems := (Finset.univ : Finset (Fin (L + 1))).biUnion fun ℓ =>
+    (Finset.univ : Finset (Fin (2 ^ ℓ.val))).map
+      ⟨fun i => ⟨ℓ, i⟩, fun _ _ h => by
+        cases h
+        rfl⟩
+  complete v := Finset.mem_biUnion.mpr ⟨v.level, Finset.mem_univ _,
+    Finset.mem_map.mpr ⟨v.index, Finset.mem_univ _, rfl⟩⟩
 
 /-- The root node at level `0`. -/
 @[expose] def rootNode (L : ℕ) : PathNode L :=
@@ -350,8 +354,42 @@ theorem isAncestor_parent_of_ne {L : ℕ} {c u : PathNode L}
     pow_succ', Nat.mul_comm 2, ← Nat.div_div_eq_div_mul, Nat.div_div_eq_div_mul,
     Nat.div_div_eq_div_mul, Nat.mul_comm 2]
 
-private lemma mem_of_isAncestor_closed {L : ℕ} {c : PathNode L} {S : Finset (PathNode L)}
-    (hcl : ∀ w ∈ S, w ≠ c → parentNode w ∈ S) :
+/-- Bottom-up induction principle on `PathNode L`: a property holds at every node if it holds
+at every leaf (`v.level.val = L`) and at every internal node (`h : v.level.val < L`) whenever it
+holds at `leftChild v h` and `rightChild v h`. -/
+theorem PathNode.ind {L : ℕ} {P : PathNode L → Prop}
+    (leaf : ∀ v : PathNode L, v.level.val = L → P v)
+    (node : ∀ (v : PathNode L) (h : v.level.val < L),
+      P (leftChild v h) → P (rightChild v h) → P v) (v : PathNode L) : P v := by
+  have hgen : ∀ d (u : PathNode L), L - u.level.val = d → P u := fun d => by
+    induction d using Nat.strong_induction_on with
+    | ind d ih =>
+      intro u hd
+      by_cases h : u.level.val < L
+      · have hL : L - (leftChild u h).level.val < d := by
+          simp only [leftChild]
+          omega
+        have hR : L - (rightChild u h).level.val < d := by
+          simp only [rightChild]
+          omega
+        exact node u h (ih _ hL (leftChild u h) rfl) (ih _ hR (rightChild u h) rfl)
+      · have huL : u.level.val = L := by
+          have := Nat.lt_succ_iff.mp u.level.isLt
+          omega
+        exact leaf u huL
+  exact hgen _ v rfl
+
+/-- A finite set of nodes under `root` that is upward-closed under `parentNode` below `root`. -/
+structure SubtreeClosed {L : ℕ} (root : PathNode L) (nodes : Finset (PathNode L)) : Prop where
+  /-- Every node in `nodes` lies in the subtree rooted at `root`. -/
+  isAncestor_root : ∀ u ∈ nodes, isAncestor root u = true
+  /-- Every node in `nodes` other than `root` has its parent in `nodes`. -/
+  closed_parent : ∀ u ∈ nodes, u ≠ root → parentNode u ∈ nodes
+
+/-- Any ancestor `c` of a node `u ∈ S` in a `SubtreeClosed root S` set belongs to `S` provided
+`root` is an ancestor of `c`. -/
+theorem SubtreeClosed.mem_of_isAncestor {L : ℕ} {root c : PathNode L} {S : Finset (PathNode L)}
+    (hcl : SubtreeClosed root S) (hrc : isAncestor root c = true) :
     ∀ {u}, isAncestor c u = true → u ∈ S → c ∈ S := by
   intro u hu hw
   suffices h : ∀ d w, w.level.val - c.level.val = d → isAncestor c w = true → w ∈ S → c ∈ S from
@@ -367,14 +405,26 @@ private lemma mem_of_isAncestor_closed {L : ℕ} {c : PathNode L} {S : Finset (P
     intro w hd hcw hw
     have h' := hcw
     rw [isAncestor, decide_eq_true_eq] at h'
-    have hne : w ≠ c := by
+    have hne_c : w ≠ c := by
       intro h
       subst h
       simp at hd
+    have hne_r : w ≠ root := by
+      intro h
+      subst h
+      have := isAncestor_antisymm hrc hcw
+      exact hne_c this
     have hsub : (parentNode w).level.val - c.level.val = d := by
       rw [parentNode_level_val]
       omega
-    exact ih (parentNode w) hsub (isAncestor_parent_of_ne hcw hne) (hcl w hw hne)
+    exact ih (parentNode w) hsub (isAncestor_parent_of_ne hcw hne_c)
+      (hcl.closed_parent w hw hne_r)
+
+/-- Any nonempty `SubtreeClosed root S` set contains `root`. -/
+theorem SubtreeClosed.mem_root {L : ℕ} {root : PathNode L} {S : Finset (PathNode L)}
+    (hcl : SubtreeClosed root S) (hne : S.Nonempty) : root ∈ S :=
+  let ⟨_, hu⟩ := hne
+  hcl.mem_of_isAncestor (isAncestor_refl root) (hcl.isAncestor_root _ hu) hu
 
 /-- A nonempty rooted subtree of the depth-`L` binary tree (upward-closed under `parentNode`). -/
 structure RootSubtree (L : ℕ) where
@@ -387,23 +437,21 @@ structure RootSubtree (L : ℕ) where
   deriving DecidableEq
 
 /-- Cardinality (number of nodes) of a rooted subtree. -/
-@[expose] def RootSubtree.card {L : ℕ} (T : RootSubtree L) : ℕ :=
+abbrev RootSubtree.card {L : ℕ} (T : RootSubtree L) : ℕ :=
   T.nodes.card
+
+/-- Every `RootSubtree L` is `SubtreeClosed` at `rootNode L`. -/
+theorem RootSubtree.subtreeClosed {L : ℕ} (T : RootSubtree L) :
+    SubtreeClosed (rootNode L) T.nodes :=
+  ⟨fun u _ => isAncestor_rootNode u, fun u hu _ => T.closed_parent u hu⟩
 
 /-- Rooted subtrees are upward-closed under `isAncestor`. -/
 theorem RootSubtree.mem_of_isAncestor {L : ℕ} (T : RootSubtree L) {u v : PathNode L}
     (huv : isAncestor u v = true) (hv : v ∈ T.nodes) : u ∈ T.nodes :=
-  mem_of_isAncestor_closed (fun w hw _ => T.closed_parent w hw) huv hv
+  T.subtreeClosed.mem_of_isAncestor (isAncestor_rootNode u) huv hv
 
 /-- Every rooted subtree contains the root node. -/
 theorem RootSubtree.root_mem {L : ℕ} (T : RootSubtree L) : rootNode L ∈ T.nodes :=
-  let ⟨_, hv⟩ := T.nonempty
-  T.mem_of_isAncestor (isAncestor_rootNode _) hv
-
-noncomputable instance {L : ℕ} : Fintype (RootSubtree L) :=
-  Fintype.ofInjective (fun T : RootSubtree L => T.nodes) fun T₁ T₂ h => by
-    cases T₁
-    cases T₂
-    simp_all
+  T.subtreeClosed.mem_root T.nonempty
 
 end Cslib.Crypto.Protocols.ORAM.PathORAM
