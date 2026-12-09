@@ -116,11 +116,31 @@ example :
   rw [hd]
   norm_num
 
+private def d23 : schnorrGroups.Desc := ⟨(23, 11, 2), {
+  prime_modulus := by decide
+  prime_order := by decide
+  one_lt_generator := by decide
+  generator_lt := by decide
+  generator_pow := by decide
+}⟩
+
+private def params11 : Shamir.Params (ZMod (schnorrGroups.order d23)) (Fin 5) :=
+  ({ threshold := 2
+     threshold_lt_card := by decide
+     point := fun i => ((i.val + 1 : ℕ) : ZMod 11)
+     point_injective := by
+       intro i j hij
+       fin_cases i <;> fin_cases j <;> first | rfl | exact absurd hij (by decide)
+     point_nonzero := by
+       intro i
+       fin_cases i <;> decide } : Shamir.Params (ZMod 11) (Fin 5))
+
 /-- Non-vacuity witness for the abstracted Phase-1 rushing `New-DKG` step on `schnorrGroups`
 (`p = 23`, `q = 11`, `g = 2`, `h = 3 • g`, `Party = Fin 5`, threshold `t = 2`, corrupt coalition
 `I = {0, 1}`, honest dealer `i₀ = 2`) with a genuinely input-reading rushing adversary `adv`: it
 inspects honest dealer `2`'s Phase-1 share for party `0`, dropping corrupt dealer `0` from `QUAL`
-iff that share is `0` and setting `out.secret 0` to that share value. Exercises
+iff that share is `0` and setting `out.secret 0` to that share value (verified non-constant on
+actual `phase1View` outputs from distinct `DealerCoins`). Exercises
 `newDKGPhase1_jointSecret_uniform_of_keepsHonest`,
 `newDKGPhase1_publicKey_uniform_of_keepsHonest`,
 `newDKGPhase1_realViewKeyDist_eq_simulated_of_keepsHonest`, and
@@ -136,7 +156,9 @@ example :
         (adv : Adversary params (schnorrGroups.Carrier d) I),
         h ≠ 0 ∧
         KeepsHonest adv ∧
-        (∃ v₁ v₂ : Phase1View params (schnorrGroups.Carrier d) I, adv v₁ ≠ adv v₂) ∧
+        (∃ ω₁ ω₂ : Fin 5 → DealerCoins params,
+          adv (phase1View params (schnorrGroups.generator d) h I ω₁) ≠
+            adv (phase1View params (schnorrGroups.generator d) h I ω₂)) ∧
         jointSecretDist params (schnorrGroups.generator d) h I adv =
           PMF.uniformOfFintype (ZMod (schnorrGroups.order d)) ∧
         publicKeyDist params (schnorrGroups.generator d) h I adv =
@@ -147,45 +169,25 @@ example :
         ∀ v y, realViewKeyDist params (schnorrGroups.generator d) h I adv (v, y) =
           (Fintype.card (schnorrGroups.Carrier d) : ℝ≥0∞)⁻¹ *
             simViewDist params (schnorrGroups.generator d) h I I i₀ adv y v := by
-  let d : schnorrGroups.Desc := ⟨(23, 11, 2), {
-    prime_modulus := by decide
-    prime_order := by decide
-    one_lt_generator := by decide
-    generator_lt := by decide
-    generator_pow := by decide
-  }⟩
-  let _ : Fintype (schnorrGroups.Carrier d) :=
-    Fintype.ofBijective _ (schnorrGroups.smul_generator_bijective d)
-  let params11 : Shamir.Params (ZMod 11) (Fin 5) := {
-    threshold := 2
-    threshold_lt_card := by decide
-    point := fun i => ((i.val + 1 : ℕ) : ZMod 11)
-    point_injective := by
-      intro i j hij
-      fin_cases i <;> fin_cases j <;> first | rfl | exact absurd hij (by decide)
-    point_nonzero := by
-      intro i
-      fin_cases i <;> decide
-  }
-  let params : Shamir.Params (ZMod (schnorrGroups.order d)) (Fin 5) := params11
-  let h : schnorrGroups.Carrier d := (3 : ZMod (schnorrGroups.order d)) • schnorrGroups.generator d
-  have h3 : (3 : ZMod (schnorrGroups.order d)) ≠ 0 := by
-    change (3 : ZMod 11) ≠ 0; decide
+  let _ : Fintype (schnorrGroups.Carrier d23) :=
+    Fintype.ofBijective _ (schnorrGroups.smul_generator_bijective d23)
+  let h : schnorrGroups.Carrier d23 :=
+    (3 : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23
+  have h3 : (3 : ZMod (schnorrGroups.order d23)) ≠ 0 := by change (3 : ZMod 11) ≠ 0; decide
   have hh : h ≠ 0 := fun h0 =>
-    h3 (schnorrGroups.smul_generator_injective d (by simpa [h] using h0))
+    h3 (schnorrGroups.smul_generator_injective d23 (by simpa [h] using h0))
   let I : Finset (Fin 5) := {0, 1}
-  have hI : I.card = params.threshold := by
-    change ({0, 1} : Finset (Fin 5)).card = 2; decide
+  have hI : I.card = params11.threshold := by change ({0, 1} : Finset (Fin 5)).card = 2; decide
   have h0I : (0 : Fin 5) ∈ I := by decide
   have h2H : (2 : Fin 5) ∈ (Finset.univ \ I : Finset (Fin 5)) := by decide
   have hi₀ : (2 : Fin 5) ∉ I := by decide
-  let outOf : Phase1View params (schnorrGroups.Carrier d) I →
-      Phase1Outcome (ZMod (schnorrGroups.order d)) (Fin 5) params.threshold := fun v =>
+  let outOf : Phase1View params11 (schnorrGroups.Carrier d23) I →
+      Phase1Outcome (ZMod (schnorrGroups.order d23)) (Fin 5) params11.threshold := fun v =>
     let s20 := ((v ⟨2, h2H⟩).shares ⟨0, h0I⟩).value
     { qual := if s20 = 0 then Finset.univ.erase 0 else Finset.univ
       secret := fun i => if i = 0 then s20 else 0
       tail := 0 }
-  let adv : Adversary params (schnorrGroups.Carrier d) I := fun v => PMF.pure (outOf v)
+  let adv : Adversary params11 (schnorrGroups.Carrier d23) I := fun v => PMF.pure (outOf v)
   have hadv : KeepsHonest adv := fun v out hout => by
     simp only [adv, PMF.mem_support_pure_iff] at hout
     rw [hout]
@@ -195,27 +197,31 @@ example :
       refine Finset.mem_erase.mpr ⟨fun h0 => ?_, Finset.mem_univ i⟩
       exact (Finset.mem_sdiff.mp hi).2 (h0 ▸ h0I)
     · exact Finset.subset_univ _
-  have hnonconst : ∃ v₁ v₂, adv v₁ ≠ adv v₂ := by
-    let v₁ : Phase1View params (schnorrGroups.Carrier d) I :=
-      fun _ => { commitments := fun _ => 0, shares := fun _ => ⟨0, 0⟩ }
-    let v₂ : Phase1View params (schnorrGroups.Carrier d) I :=
-      fun _ => { commitments := fun _ => 0, shares := fun _ => ⟨1, 0⟩ }
-    refine ⟨v₁, v₂, fun heq => ?_⟩
-    have hout : outOf v₁ ∈ (adv v₂).support := heq ▸ by simp [adv]
+  have hnonconst : ∃ ω₁ ω₂,
+      adv (phase1View params11 (schnorrGroups.generator d23) h I ω₁) ≠
+        adv (phase1View params11 (schnorrGroups.generator d23) h I ω₂) := by
+    let ω₁ : Fin 5 → DealerCoins params11 := fun _ => ⟨0, 0, 0, 0⟩
+    let ω₂ : Fin 5 → DealerCoins params11 := fun _ => ⟨1, 0, 0, 0⟩
+    refine ⟨ω₁, ω₂, fun heq => ?_⟩
+    have hout : outOf (phase1View params11 (schnorrGroups.generator d23) h I ω₁) ∈
+        (adv (phase1View params11 (schnorrGroups.generator d23) h I ω₂)).support :=
+      heq ▸ by simp [adv]
     simp only [adv, PMF.mem_support_pure_iff] at hout
     have hq := congrArg Phase1Outcome.qual hout
-    have h10 : (1 : ZMod (schnorrGroups.order d)) ≠ 0 := by
-      change (1 : ZMod 11) ≠ 0; decide
-    simp only [outOf, v₁, v₂, ↓reduceIte, h10] at hq
-    have hmem : (0 : Fin 5) ∈ Finset.univ.erase (0 : Fin 5) := hq.symm ▸ Finset.mem_univ (0 : Fin 5)
+    have h10 : (1 : ZMod (schnorrGroups.order d23)) ≠ 0 := by change (1 : ZMod 11) ≠ 0; decide
+    simp only [outOf, phase1View, ω₁, ω₂, Shamir.share, Shamir.Polynomial.sharingPolynomial,
+      Shamir.Polynomial.tailPolynomial, map_zero, ZeroMemClass.coe_zero, Polynomial.eval_C,
+      Polynomial.eval_zero, mul_zero, add_zero, ↓reduceIte, h10] at hq
+    have hmem : (0 : Fin 5) ∈ Finset.univ.erase (0 : Fin 5) :=
+      hq.symm ▸ Finset.mem_univ (0 : Fin 5)
     exact (Finset.mem_erase.mp hmem).1 rfl
-  have hsurj := schnorrGroups.smul_generator_surjective d
-  exact ⟨d, params, h, I, 2, adv, hh, hadv, hnonconst,
-    newDKGPhase1_jointSecret_uniform_of_keepsHonest params (schnorrGroups.generator d) h hI.le
+  have hsurj := schnorrGroups.smul_generator_surjective d23
+  exact ⟨d23, params11, h, I, 2, adv, hh, hadv, hnonconst,
+    newDKGPhase1_jointSecret_uniform_of_keepsHonest params11 (schnorrGroups.generator d23) h hI.le
       ⟨3, h3, rfl⟩ adv hadv,
-    newDKGPhase1_publicKey_uniform_of_keepsHonest params (schnorrGroups.generator d) h hsurj hI.le
-      ⟨3, h3, rfl⟩ adv hadv,
-    newDKGPhase1_realViewKeyDist_eq_simulated_of_keepsHonest params (schnorrGroups.generator d) h
-      hsurj ⟨3, h3, rfl⟩ Finset.Subset.rfl hI hi₀ adv hadv,
-    newDKGPhase1_viewDist_eq_simDist_of_keepsHonest params (schnorrGroups.generator d) h
+    newDKGPhase1_publicKey_uniform_of_keepsHonest params11 (schnorrGroups.generator d23) h hsurj
+      hI.le ⟨3, h3, rfl⟩ adv hadv,
+    newDKGPhase1_realViewKeyDist_eq_simulated_of_keepsHonest params11 (schnorrGroups.generator d23)
+      h hsurj ⟨3, h3, rfl⟩ Finset.Subset.rfl hI hi₀ adv hadv,
+    newDKGPhase1_viewDist_eq_simDist_of_keepsHonest params11 (schnorrGroups.generator d23) h
       hsurj ⟨3, h3, rfl⟩ Finset.Subset.rfl hI hi₀ adv hadv⟩
