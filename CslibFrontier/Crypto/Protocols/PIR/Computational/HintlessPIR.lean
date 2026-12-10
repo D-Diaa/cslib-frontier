@@ -19,9 +19,9 @@ Hub module for the HintlessPIR construction eliminating SimplePIR's query-indepe
 `R_Q = ℤ_Q[X] / (X^d + 1)` (`d = 2^m`, `1 ≤ m`, odd `Q > 2^w`):
 
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Basic`: parameter bundle
-  (`HintlessPIRParams`), scaled `ZMod.modulusSwitch` recovery (`modulusSwitch_scale_add_eq`),
-  deterministic query/answer/decode (`hintlessQuery`, `hintlessAnswer`, `hintlessDecodeHint`,
-  `hintlessDecode`), exact correctness (`hintlessDecodeHint_eq`, `hintlessPIR_correct`), exact
+  (`HintlessPIRParams`), deterministic query/answer/decode (`hintlessQuery`, `hintlessAnswer`,
+  `hintlessDecodeHint`, `hintlessDecode`), exact correctness (`hintlessDecodeHint_eq`,
+  `hintlessPIR_correct`), exact
   fixed-width online communication (`hintlessPIR_comm_bits`, `hintlessOnlineCommBits_le`), and
   sublinear IT-PIR separation against `Protocols.PIR.IndexedScheme` (`hintlessPIR_beats_itpir`).
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Pack`: end-to-end InspiRING 2-KSK
@@ -40,10 +40,13 @@ Hub module for the HintlessPIR construction eliminating SimplePIR's query-indepe
 This development proves deterministic worst-case correctness, unframed fixed-width online wire
 sizes with sublinear separation against single-server IT-PIR, end-to-end InspiRING packing
 correctness, and fixed-index uniform strict-PPT query privacy under `DecisionLWE` and rank-1
-`DecisionModuleLWEWith` / `DecisionModuleLWE`. Sampled-noise decryption failure probabilities,
-adaptive chosen-query PIR privacy, and honest-party machine runtime certificates are tracked under
-#12909. No primary-source internal theorem/section locators or `register_result` entries are
-claimed.
+`DecisionModuleLWEWith` / `DecisionModuleLWE`. The query-privacy theorems cover only the direct-RLWE
+query `hintlessQuery`, which sends no key-switching keys; privacy of the InspiRING-packed variant,
+whose client also sends an InspiRING `KeyBundle` and would additionally rely on
+`InspiRING.AutomorphCircularSecure`, is not proved here. That gap, sampled-noise decryption failure
+probabilities, adaptive chosen-query PIR privacy, and honest-party machine runtime certificates are
+tracked under #12909. No primary-source internal theorem/section locators or `register_result`
+entries are claimed.
 
 ## References
 

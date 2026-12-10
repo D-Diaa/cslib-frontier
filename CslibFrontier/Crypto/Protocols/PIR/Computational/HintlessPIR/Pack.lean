@@ -28,12 +28,15 @@ Formalizes the complete InspiRING-packed HintlessPIR variant over `R_Q = ℤ_Q[X
 * `hintlessPackedPIR_correct` derives the exact homomorphic slot phase and slot noise bound from
   the client query's LWE noise bound `B_lwe` (with no assumed slot-phase oracle), combines it with
   InspiRING's sharp `2^b - 1` packing noise bound `InspiRING.packNoiseBound`, and proves exact
-  recovery of `D (i, j)` via `modulusSwitch_scale_add_eq` and `simplePIROnline_correct`.
+  recovery of `D (i, j)` via `ZMod.modulusSwitch_scale_add_eq` and `simplePIROnline_correct`.
 
 ## Scope
 
 This module proves deterministic worst-case correctness of the end-to-end InspiRING-packed
-HintlessPIR server computation and client decoding. Sampled-noise failure probabilities and
+HintlessPIR server computation and client decoding. It proves no privacy statement: the query
+privacy theorems of `HintlessPIR.Security` cover only the direct-RLWE `hintlessQuery`, whereas the
+packed variant also gives the server an InspiRING `KeyBundle`, so its privacy would additionally
+rely on `InspiRING.AutomorphCircularSecure`. That gap, sampled-noise failure probabilities, and
 machine runtime certificates are tracked under #12909. No primary-source internal theorem/section
 locators or `register_result` entries are claimed.
 
@@ -217,7 +220,7 @@ theorem hintlessPackedPIR_correct (P : HintlessPIRParams) {ℓ B_ksk B_s B_lwe B
       (H *ᵥ s) i := by
     dsimp only [hintlessDecodeHint]
     rw [hcoeff]
-    exact (modulusSwitch_scale_add_eq hM_le he_tot hPack_noise).trans hM_mod
+    exact (ZMod.modulusSwitch_scale_add_eq hM_le he_tot hPack_noise).trans hM_mod
   exact hintlessDecode_eq_of_decodeHint P D A s e s_rlwe _ i j B_e hBw he hLWE_noise rfl hhint
 
 end Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR

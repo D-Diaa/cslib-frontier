@@ -14,8 +14,6 @@ public import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 
 import CslibFrontier.Crypto.Protocols.PIR.SingleServer
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.LinearCombination
-import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
@@ -25,10 +23,9 @@ Formalizes the deterministic algebraic core of HintlessPIR, eliminating SimplePI
 `H = D * A` (`r * n * w` bits) by homomorphically evaluating the hint-secret product `H *ᵥ s` over
 the negacyclic ring `R_Q = ℤ_Q[X] / (X^d + 1)` (`d = 2^m`, `1 ≤ m`, odd `Q > 2^w`):
 
-1. **Parameters & Scaled Modulus-Switch Recovery** (`HintlessPIRParams`,
-   `modulusSwitch_scale_add_eq`): bundles the outer SimplePIR dimensions `(r, c, n, B, w)`
-   (`q = 2^w`) and inner RLWE parameters `(m, Q)` (`d = 2^m`), and proves exact nearest-integer
-   recovery modulo `q` via `ZMod.modulusSwitch` for arbitrary bounded integer messages `|M| ≤ B_M`.
+1. **Parameters** (`HintlessPIRParams`): bundles the outer SimplePIR dimensions `(r, c, n, B, w)`
+   (`q = 2^w`) and inner RLWE parameters `(m, Q)` (`d = 2^m`); hint decoding uses
+   `ZMod.modulusSwitch` and its scaled-message recovery lemma `ZMod.modulusSwitch_scale_add_eq`.
 2. **Deterministic HintlessPIR Protocol & Exact Correctness** (`HintlessQuery`, `HintlessAnswer`,
    `hintBlockPoly`, `hintlessQuery`, `hintlessAnswer`, `hintlessDecodeHint`, `hintlessDecode`,
    `hintlessDecodeHint_eq`, `hintlessPIR_correct`): recovers `D (i, j)` exactly without an offline
@@ -50,7 +47,7 @@ theorem/section locators or `register_result` entries are claimed.
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.HintlessPIRParams`: parameter bundle with
-  `q`, `d`, `numBlocks`, `rlweScale`, and `Valid`.
+  `q`, `d`, `numBlocks`, and `rlweScale`.
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.HintlessQuery`, `HintlessAnswer`,
   `hintBlockPoly`, `hintlessQuery`, `hintlessAnswer`, `hintlessDecodeHint`, `hintlessDecode`:
   deterministic HintlessPIR protocol algorithms using `ZMod.modulusSwitch`.
@@ -60,9 +57,6 @@ theorem/section locators or `register_result` entries are claimed.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.modulusSwitch_scale_add_eq`: exact
-  `ZMod.modulusSwitch` recovery for arbitrary `|M| ≤ B_M` and `|e| ≤ B_e` under
-  `2 * (q * B_e + (Q % q) * B_M) < Q`.
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessDecodeHint_eq`,
   `hintlessPIR_correct`: exact homomorphic hint-secret recovery and full database entry recovery.
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessPIR_comm_bits`,
@@ -88,7 +82,7 @@ namespace Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.Protocols.PIR.Computational
 open scoped BigOperators _root_.Matrix
 
-/-! ### 1. Parameters and Scaled Modulus-Switch Recovery -/
+/-! ### 1. Parameters -/
 
 /-- Parameter bundle for HintlessPIR: outer SimplePIR matrix dimensions `(r, c)`, LWE secret
 dimension `n`, plaintext block bit-width `B`, LWE modulus bit-width `w` (`q = 2 ^ w`), inner RLWE
@@ -121,14 +115,7 @@ abbrev HintlessPIRParams.d (P : HintlessPIRParams) : ℕ := 2 ^ P.m
 /-- BFV plaintext scaling factor `Δ_Q = ⌊Q / q⌋` embedding `ZMod q` into `ZMod Q`. -/
 @[expose] def HintlessPIRParams.rlweScale (P : HintlessPIRParams) : ℕ := P.Q / P.q
 
-/-- Structural validity conditions on `HintlessPIRParams`: `B < w`, `1 ≤ m` (`d = 2^m ≥ 2`),
-odd inner RLWE modulus `Q`, and `q = 2 ^ w < Q`. -/
-@[expose] def HintlessPIRParams.Valid (P : HintlessPIRParams) : Prop :=
-  P.B < P.w ∧ 1 ≤ P.m ∧ Odd P.Q ∧ P.q < P.Q
-
 theorem HintlessPIRParams.d_pos (P : HintlessPIRParams) : 0 < P.d := Nat.two_pow_pos P.m
-
-theorem HintlessPIRParams.q_pos (P : HintlessPIRParams) : 0 < P.q := Nat.two_pow_pos P.w
 
 theorem HintlessPIRParams.row_div_lt_numBlocks (P : HintlessPIRParams) (i : Fin P.r) :
     i.val / P.d < P.numBlocks := by
@@ -138,51 +125,6 @@ theorem HintlessPIRParams.row_div_lt_numBlocks (P : HintlessPIRParams) (i : Fin 
   have h3 := Nat.div_le_div_right (c := P.d) h1
   unfold HintlessPIRParams.numBlocks
   omega
-
-/-- **Scaled-plaintext `ZMod.modulusSwitch` recovery**: for any integer plaintext `M` (`|M| ≤ B_M`)
-and noise `e` (`|e| ≤ B_e`) satisfying `2 * (q * B_e + (Q % q) * B_M) < Q`, applying
-`ZMod.modulusSwitch q` to `⌊Q / q⌋ * M + e (mod Q)` recovers `(M : ZMod q)`. Generalizes BFV
-coefficient recovery to arbitrary message lift bounds `B_M` (shared by direct HintlessPIR
-evaluation and InspiRING-packed hint recovery). -/
-theorem modulusSwitch_scale_add_eq {Q q B_M B_e : ℕ} {M e : ℤ}
-    (hM : |M| ≤ B_M) (he : |e| ≤ B_e) (hnoise : 2 * (q * B_e + (Q % q) * B_M) < Q) :
-    ZMod.modulusSwitch q ((((Q / q : ℕ) : ℤ) * M + e : ℤ) : ZMod Q) = (M : ZMod q) := by
-  have hQ_pos : 0 < Q := by omega
-  have hQ : (0 : ℚ) < (Q : ℚ) := Nat.cast_pos.mpr hQ_pos
-  have hQq : (q : ℚ) * ((Q / q : ℕ) : ℚ) + ((Q % q : ℕ) : ℚ) = (Q : ℚ) := by
-    exact_mod_cast Nat.div_add_mod Q q
-  rw [ZMod.modulusSwitch_intCast hQ_pos.ne']
-  have herr_int : 2 * |(q : ℤ) * e - ((Q % q : ℕ) : ℤ) * M| < (Q : ℤ) := by
-    have htri := abs_sub ((q : ℤ) * e) (((Q % q : ℕ) : ℤ) * M)
-    rw [abs_mul, abs_mul, abs_of_nonneg (Int.natCast_nonneg q),
-      abs_of_nonneg (Int.natCast_nonneg _)] at htri
-    have h1 := mul_le_mul_of_nonneg_left he (Int.natCast_nonneg q)
-    have h2 := mul_le_mul_of_nonneg_left hM (Int.natCast_nonneg (Q % q))
-    have hnoise' : 2 * ((q : ℤ) * B_e + ((Q % q : ℕ) : ℤ) * B_M) < (Q : ℤ) := by
-      exact_mod_cast hnoise
-    linarith
-  have herr_q : 2 * |((q : ℤ) * e - ((Q % q : ℕ) : ℤ) * M : ℚ)| < (Q : ℚ) := by
-    exact_mod_cast herr_int
-  have hsplit : (q : ℚ) / (Q : ℚ) * ((((Q / q : ℕ) : ℤ) * M + e : ℤ) : ℚ) =
-      (M : ℚ) + ((q : ℤ) * e - ((Q % q : ℕ) : ℤ) * M : ℚ) / (Q : ℚ) := by
-    have hne : (Q : ℚ) ≠ 0 := hQ.ne'
-    field_simp [hne]
-    simp only [Int.cast_add, Int.cast_mul, Int.cast_natCast]
-    linear_combination (M : ℚ) * hQq
-  have hround : round ((q : ℚ) / (Q : ℚ) * ((((Q / q : ℕ) : ℤ) * M + e : ℤ) : ℚ)) = M := by
-    rw [hsplit, round_eq_iff, Set.mem_Ico]
-    have habs := abs_lt.mp (show
-        |((q : ℤ) * e - ((Q % q : ℕ) : ℤ) * M : ℚ)| < (Q : ℚ) / 2 by linarith)
-    constructor
-    · have : -((1 : ℚ) / 2) ≤ ((q : ℤ) * e - ((Q % q : ℕ) : ℤ) * M : ℚ) / (Q : ℚ) := by
-        rw [le_div_iff₀ hQ]
-        linarith [habs.1]
-      linarith
-    · have : ((q : ℤ) * e - ((Q % q : ℕ) : ℤ) * M : ℚ) / (Q : ℚ) < (1 : ℚ) / 2 := by
-        rw [div_lt_iff₀ hQ]
-        linarith [habs.2]
-      linarith
-  rw [hround]
 
 /-! ### 2. Deterministic HintlessPIR Protocol and Exact Correctness -/
 
@@ -319,7 +261,7 @@ with `lweDecodeBlock`. -/
 
 /-- Exact RLWE phase identity for block `b`, slot `t` of the server-computed hint-product
 ciphertext `hintlessAnswer.ctH`. -/
-theorem phase_hintlessAnswer_ctH_coeffs (P : HintlessPIRParams)
+private theorem phase_hintlessAnswer_ctH_coeffs (P : HintlessPIRParams)
     (D : Fin P.r × Fin P.c → Fin (2 ^ P.B))
     (A : _root_.Matrix (Fin P.c) (Fin P.n) (ZMod P.q))
     (s : Fin P.n → ZMod P.q) (s_int : Fin P.n → ℤ) (e : Fin P.c → ℤ) (j : Fin P.c)
@@ -401,7 +343,7 @@ theorem hintlessDecodeHint_eq (P : HintlessPIRParams)
     sum_hintBlockPoly_mul_cast_eq P H s s_int i hs_cast
   dsimp only [hintlessDecodeHint]
   rw [phase_hintlessAnswer_ctH_coeffs P D A s s_int e j s_rlwe a_rlwe e_rlwe b t]
-  exact (modulusSwitch_scale_add_eq hM_le he_prod_le hQ_noise).trans hM_mod
+  exact (ZMod.modulusSwitch_scale_add_eq hM_le he_prod_le hQ_noise).trans hM_mod
 
 /-- Any `HintlessAnswer` whose SimplePIR component equals `simplePIROnlineAnswer D
 (simplePIROnlineQuery P.B A s e j)` and whose hint ciphertext decrypts to

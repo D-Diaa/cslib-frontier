@@ -51,11 +51,14 @@ with **zero circular-security assumption**:
 
 Proves fixed-index query privacy for poly-time computable column index families `j κ : Fin (c κ)`
 under standard `DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` (without
-circular-security assumptions). The asymptotic ensembles use canonical prefix-free `encProd` /
-`encList` encodings matching `ModuleLWE.encodeSample` and `LWE.realEnsemble`. Adaptive
-chosen-query PIR privacy and full machine runtime certificates are outside the scope of this
-module (tracked under #12909); no primary-source internal theorem/section locators or
-`register_result` entries are claimed.
+circular-security assumptions). These theorems cover only the direct-RLWE query `hintlessQuery`
+(SimplePIR matrix plus `n` RLWE ciphertexts, no key-switching keys); the InspiRING-packed variant of
+`HintlessPIR.Pack`, whose client also sends an InspiRING `KeyBundle`, is not covered and would
+additionally rely on `InspiRING.AutomorphCircularSecure`. The asymptotic ensembles use canonical
+prefix-free `encProd` / `encList` encodings matching `ModuleLWE.encodeSample` and
+`LWE.realEnsemble`. Packed-variant privacy, adaptive chosen-query PIR privacy, and full machine
+runtime certificates are outside the scope of this module (tracked under #12909); no primary-source
+internal theorem/section locators or `register_result` entries are claimed.
 
 ## Main definitions
 
