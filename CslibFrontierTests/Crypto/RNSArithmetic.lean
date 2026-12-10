@@ -22,7 +22,8 @@ External-module concrete witnesses for `CslibFrontier.Crypto.Computational.RLWE.
    dyadic simple scaling + complex scaling `Q → P = 11`, and BGV RNS `ModDown` dropping `q_last = 7`
    from `105` onto `B' = [3, 5]`.
 2. **Centered Overflow Sharpness Witness** (`witness_rns_centered_sharp_k4`): `B4 = [3, 5, 7, 11]`
-   (`Q = 1155`), attaining `α = -2` at `x = (443 : ZMod 1155)` (`|α| = 2 = (4 + 1) / 2`).
+   (`Q = 1155`), attaining `α = -2` at `x = (443 : ZMod 1155)` (`|α| = 2 = 4 / 2`), alongside
+   `behz_exactBconvSK_centered_eq` at the sharp threshold `k = 4, m_sk = 5` (`2 * (4 / 2) < 5`).
 3. **Polynomial & Ciphertext Decryption Tests**: concrete `d = 2` checks for `rnsPolyEquiv_phase`,
    `behz_exactBconvSKPoly_eq`, `hpsRNSBFVDecryptExact_eq_decrypt`,
    `hpsRNSBFVDecryptDyadic_correct`, `hps_complexScalingPoly_rns_eq_and_error`, and
@@ -49,7 +50,7 @@ private def rnsBasis35 : RNSBasis 2 where
   hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
 
 /-- Concrete 4-prime RNS basis `B4 = [3, 5, 7, 11]` (`Q = 1155`) witnessing sharpness of centered
-overflow `|α| = 2 = (4 + 1) / 2`. -/
+overflow `|α| = 2 = 4 / 2`. -/
 private def rnsBasis35711 : RNSBasis 4 where
   q := fun | ⟨0, _⟩ => 3 | ⟨1, _⟩ => 5 | ⟨2, _⟩ => 7 | ⟨3, _⟩ => 11
   hq i := by fin_cases i <;> decide
@@ -63,7 +64,7 @@ private theorem invZMod_eq_of_mul {k : ℕ} (B : RNSBasis k) (i : Fin k) (u : ZM
     _ = u := by rw [B.cofactorNat_mul_invZMod i, mul_one]
 
 private theorem witness_rns357_sum :
-    (∑ i : Fin 3, crtCoefficient (rnsBasis357.qInt i) (rnsBasis357.inv i) 4 *
+    (∑ i : Fin 3, rnsCoeffUnsigned rnsBasis357 4 i *
       rnsBasis357.cofactor i) = (4 % (rnsBasis357.Q : ℤ)) + 2 * (rnsBasis357.Q : ℤ) := by
   have hQ : rnsBasis357.Q = 105 := by decide
   rw [Fin.sum_univ_three, hQ]
@@ -79,7 +80,7 @@ private theorem witness_rns357_sum :
   have hi2 : rnsBasis357.invZMod 2 = 1 :=
     invZMod_eq_of_mul rnsBasis357 2 1 (by
       rw [show rnsBasis357.cofactorNat 2 = 15 by decide]; decide)
-  simp only [RNSBasis.inv, hi0, hi1, hi2, hc0, hc1, hc2]
+  simp only [rnsCoeffUnsigned, RNSBasis.inv, hi0, hi1, hi2, hc0, hc1, hc2]
   decide
 
 /-- Primary scalar & basis non-vacuity witness on `B = [3, 5, 7]` (`Q = 105`, `m_sk = 11`,
@@ -87,7 +88,7 @@ private theorem witness_rns357_sum :
 theorem witness_rns_3_5_7_msk11_t2 :
     rnsBasis357.Q = 105 ∧
     (rnsRingEquiv rnsBasis357).symm (rnsRingEquiv rnsBasis357 (4 : ZMod rnsBasis357.Q)) = 4 ∧
-    (∑ i : Fin 3, crtCoefficient (rnsBasis357.qInt i) (rnsBasis357.inv i) 4 *
+    (∑ i : Fin 3, rnsCoeffUnsigned rnsBasis357 4 i *
         rnsBasis357.cofactor i) = (4 % (rnsBasis357.Q : ℤ)) + 2 * (rnsBasis357.Q : ℤ) ∧
     (∀ p : ℕ, behzExactBconvSK rnsBasis357 11
       (fun i => ((4 : ℤ) : ZMod (rnsBasis357.q i))) ((4 : ℤ) : ZMod 11) p = ((4 : ℤ) : ZMod p)) ∧
@@ -117,16 +118,15 @@ theorem witness_rns_3_5_7_msk11_t2 :
   have hcop11 : Nat.Coprime rnsBasis357.Q 11 := by rw [hQ]; decide
   have hcop7 : Nat.Coprime rnsBasis35.Q 7 := by rw [hQ']; decide
   refine ⟨hQ, (rnsRingEquiv rnsBasis357).left_inv 4, witness_rns357_sum,
-    behz_exactBconvSK_eq rnsBasis357 11 (by decide) hcop11 (by decide)
-      (by decide) (by rw [hQ]; decide),
+    behz_exactBconvSK_eq rnsBasis357 11 hcop11 (by decide) (by decide) (by rw [hQ]; decide),
     behz_exactBconvSK_centered_eq rnsBasis357 11 hcop11 (by decide) (by rw [hQ]; decide),
     hps_simpleScaling_exact rnsBasis357 2 4 _ (rnsCoeffUnsigned_modEq rnsBasis357 4),
-    hps_simpleScaling_dyadic rnsBasis357 2 6 (by decide) (ε := (1 : ℚ) / 8) 4 _
+    hps_simpleScaling_dyadic rnsBasis357 2 6 (ε := (1 : ℚ) / 8) 4 _
       (rnsCoeffUnsigned_modEq rnsBasis357 4) (by norm_num) ?_,
     ⟨hps_complexScaling_mod_eq rnsBasis357 2 6 11 hcop11 200,
       hps_complexScaling_error rnsBasis357 2 6 200⟩,
     ⟨by rw [hQ'], bgvRNSModDown_dvd 2 7 (by decide) 37,
-      bgvRNSModDown_modEq_of_one 2 7 (by decide) (by decide) 37,
+      bgvRNSModDown_modEq_of_one 2 7 (by decide) 37,
       bgvRNSModDown_error_le 2 7 (by decide) (by decide) 37,
       bgvRNSModDown_eq_cast rnsBasis35 2 7 hcop7 (by decide) 37⟩⟩
   have hround : round (((((2 : ℕ) : ℤ) * 4 : ℤ) : ℚ) / (rnsBasis357.Q : ℕ)) = 0 := by
@@ -135,16 +135,27 @@ theorem witness_rns_3_5_7_msk11_t2 :
 
 /-- Sharpness witness for `fastBconv_overflow_centered` at `k = 4`, `B4 = [3, 5, 7, 11]`
 (`Q = 1155`): at `x = (443 : ZMod 1155)`, centered CRT reconstruction attains `α = -2`, meeting
-`|α| = 2 = (4 + 1) / 2` with equality. -/
+`|α| = 2 = 4 / 2` with equality; also verifies `behz_exactBconvSK_centered_eq` at `k = 4, m_sk = 5`
+on `[3, 7, 11, 13]` (`2 * (4 / 2) < 5`). -/
+private def rnsBasis371113 : RNSBasis 4 where
+  q := fun | ⟨0, _⟩ => 3 | ⟨1, _⟩ => 7 | ⟨2, _⟩ => 11 | ⟨3, _⟩ => 13
+  hq i := by fin_cases i <;> decide
+  hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
+
 theorem witness_rns_centered_sharp_k4 :
     rnsBasis35711.Q = 1155 ∧
-    let x : ZMod rnsBasis35711.Q := ((443 : ℤ) : ZMod rnsBasis35711.Q)
+    (let x : ZMod rnsBasis35711.Q := ((443 : ℤ) : ZMod rnsBasis35711.Q)
     let c := rnsCoeffCentered rnsBasis35711 (rnsRingEquiv rnsBasis35711 x)
     (∑ i : Fin 4, c i * rnsBasis35711.cofactor i) = x.valMinAbs + (-2) * (rnsBasis35711.Q : ℤ) ∧
-    |(-2 : ℤ)| = ((4 + 1) / 2 : ℕ) := by
+    |(-2 : ℤ)| = (4 / 2 : ℕ)) ∧
+    (∀ p : ℕ, behzExactBconvSKCentered rnsBasis371113 5
+      (fun i => ((-17 : ℤ) : ZMod (rnsBasis371113.q i))) ((-17 : ℤ) : ZMod 5) p =
+        ((-17 : ℤ) : ZMod p)) := by
   have hQ : rnsBasis35711.Q = 1155 := by decide
+  have hQ' : rnsBasis371113.Q = 3003 := by decide
   have : NeZero rnsBasis35711.Q := ⟨rnsBasis35711.Q_ne_zero⟩
-  refine ⟨hQ, ?_, by decide⟩
+  refine ⟨hQ, ⟨?_, by decide⟩, behz_exactBconvSK_centered_eq rnsBasis371113 5
+    (by rw [hQ']; decide) (by decide) (by rw [hQ']; decide)⟩
   have hvma : ((443 : ℤ) : ZMod rnsBasis35711.Q).valMinAbs = 443 :=
     (ZMod.valMinAbs_spec _ 443).mpr ⟨rfl, by rw [hQ]; constructor <;> norm_num⟩
   have hres : rnsRingEquiv rnsBasis35711 ((443 : ℤ) : ZMod rnsBasis35711.Q) =
@@ -198,9 +209,9 @@ theorem witness_poly_rns_bfv_decryption :
   refine ⟨rnsPolyEquiv_phase rnsBasis357 s ct 0,
     hpsRNSBFVDecryptExact_eq_decrypt rnsBasis357 2 s ct, ?_, ?_⟩
   · refine hpsRNSBFVDecryptDyadic_correct rnsBasis357 2 6 (ε := (1 : ℚ) / 8)
-      (by norm_num) (by norm_num) s ct m v hph fun j => ?_
+      (by norm_num) s ct m v hph fun j => ?_
     fin_cases j <;> simp [v, hQ] <;> norm_num
-  · refine behz_exactBconvSKPoly_eq rnsBasis357 11 (by decide) hcop11 (by decide)
+  · refine behz_exactBconvSKPoly_eq rnsBasis357 11 hcop11 (by decide)
       (Negacyclic.ofCoeffs ![4, 99]) ?_ ?_ 13 <;> intro j <;> fin_cases j <;> simp <;> omega
 
 /-- Concrete `d = 2` polynomial BGV RNS `ModDown` (`q_last = 7` dropped onto `B' = [3, 5]`) and
@@ -226,8 +237,7 @@ theorem witness_poly_rns_moddown_and_scaling :
         (fun i => castPoly (q := rnsBasis357.q i) a)
         (fun l => castPoly (q := rnsBasis1113.q l) a) =
       rnsPolyEquiv rnsBasis1113 2
-        (castPoly (q := rnsBasis1113.Q) (hpsComplexScalingPolyInt rnsBasis357 2 6 a))) ∧
-    (rnsSplitUnitsEquiv rnsBasis35 7 (by decide) 1 = (1, 1)) := by
+        (castPoly (q := rnsBasis1113.Q) (hpsComplexScalingPolyInt rnsBasis357 2 6 a))) := by
   intro a b s a' b'
   have hQ : rnsBasis357.Q = 105 := by decide
   have hQ' : rnsBasis35.Q = 15 := by decide
@@ -236,6 +246,6 @@ theorem witness_poly_rns_moddown_and_scaling :
   have hcop143 : Nat.Coprime rnsBasis357.Q rnsBasis1113.Q := by rw [hQ, hQ'']; decide
   have hmd := bgvRNSModDownPoly_phase_error_le rnsBasis35 2 7 (by decide) hcop7 (by decide) a b s
   have hsc := hps_complexScalingPoly_rns_eq_and_error rnsBasis357 rnsBasis1113 2 6 hcop143 a
-  exact ⟨hmd.1, hmd.2.2.1, hmd.2.2.2, hsc.1, map_one _⟩
+  exact ⟨hmd.1, hmd.2.2.1, hmd.2.2.2, hsc.1⟩
 
 end CslibFrontierTests.Crypto.RNSArithmetic
