@@ -881,6 +881,7 @@ public import CslibFrontier.Crypto.Computational.LWE.Regev.Security
 public import CslibFrontier.Foundations.BooleanAnalysis.TribesInfluence
 public import CslibFrontier.Algorithms.WordRAM.AKS.PolyPow
 public import CslibFrontier.Computability.Circuit.Decomposable
+public import CslibFrontier.Computability.Complexity.Classes.TFNP.Ramsey.Basic
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Frontend.Program
 public import CslibFrontier.Foundations.Combinatorics.Expander.FourthMoment
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Compaction
@@ -980,6 +981,7 @@ public import CslibFrontier.Crypto.Protocols.BurmesterDesmedt
 public import CslibFrontier.Computability.Communication.Lifting.RatioWitness
 public import CslibFrontier.Computability.Machines.Memory.Basic
 public import CslibFrontier.Computability.Circuit.Rational.Runtime.Point
+public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Ramsey.Small
 public import CslibFrontier.Computability.MCSP.XorLocality
 public import CslibFrontier.Foundations.Combinatorics.Expander.Reindex
 public import CslibFrontier.Foundations.GroupTheory.Perm.SelectedOrbitJoin
