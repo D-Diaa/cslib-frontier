@@ -78,6 +78,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Charpoly.TraceExpon
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Efficient.Verifier
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Lindsey
 public import CslibFrontier.Computability.PCP.BipartiteExpanderRankCeiling
+public import CslibFrontier.Languages.Probabilistic.UntilBad.Quadratic
 public import CslibFrontier.Computability.LogSpaceDerandomization.PilotRowStability
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Toeplitz
 public import CslibFrontier.Computability.Complexity.Classes.UniformDiagonalization
@@ -7950,7 +7951,6 @@ public import CslibFrontier.Computability.Machines.TagSystem.Basic
 public import CslibFrontier.DataStructure.SearchTree.PointerMachine.Structured.Seek
 public import CslibFrontier.Computability.Automata.Omega.UniversalTreesAndQuasiPolyParity
 public import CslibFrontier.Computability.Circuit.CriticalPath
-public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PFMDBasic
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 public import CslibFrontier.Foundations.Data.MvPolynomial.SetMultilinearProjectionProd
 public import CslibFrontier.Crypto.Computational.WeakPRF
@@ -9096,6 +9096,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Completene
 public import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.Calls
 public import CslibFrontier.Computability.Kolmogorov.ConditionalPartrec
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.GaussJordan
+public import CslibFrontier.Probability.PMF.WeightedCoupling
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Connectivity.EdgeConnectivity
 public import CslibFrontier.Computability.Kolmogorov.SpaceBounded
 public import CslibFrontier.Foundations.Combinatorics.Sunflower.Pluck
