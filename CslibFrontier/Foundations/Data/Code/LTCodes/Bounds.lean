@@ -530,20 +530,26 @@ theorem robustSoliton_release_ge_phase1B {K L : ℕ} {R δ : ℝ}
     (hL_lo : R / (8 * Real.log (R / δ)) ≤ (L : ℝ)) (hL_hi : (L : ℝ) ≤ R) :
     1 + (1 : ℝ) / 18 ≤
       (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) L := by
-  have hK64 : 64 ≤ K := by exact_mod_cast (by linarith : (64 : ℝ) ≤ (K : ℝ))
-  have hLK : L ≤ K - 1 := Nat.le_sub_one_of_lt (by exact_mod_cast (by linarith : (L : ℝ) < (K : ℝ)))
+  have hK64 : 64 ≤ K := by exact_mod_cast (by linarith only [hR8, h8RK] : (64 : ℝ) ≤ (K : ℝ))
+  have hLK : L ≤ K - 1 :=
+    Nat.le_sub_one_of_lt (by
+      exact_mod_cast (by linarith only [hL_hi, hR8, h8RK] : (L : ℝ) < (K : ℝ)))
   rw [robustSoliton_release_decomp hL hLK hδ hδR]
   set M := ⌊(K : ℝ) / R⌋₊
-  have hR0 : 0 < R := by linarith
-  have hK0 : (0 : ℝ) < (K : ℝ) := by linarith
+  have hR0 : 0 < R := by linarith only [hR8]
+  have hK0 : (0 : ℝ) < (K : ℝ) := by linarith only [hR8, h8RK]
   have hM8 : 8 ≤ M := Nat.le_floor (by exact_mod_cast ((le_div_iff₀ hR0).mpr h8RK))
   have hM_le : (M : ℝ) ≤ (K : ℝ) / R := Nat.floor_le (by positivity)
   have hMK8 : (M : ℝ) ≤ (K : ℝ) / 8 :=
     hM_le.trans (div_le_div_of_nonneg_left hK0.le (by norm_num) hR8)
+  have h8MK : 8 * (M : ℝ) ≤ (K : ℝ) := by
+    have := mul_le_mul_of_nonneg_left hMK8 (by norm_num : (0 : ℝ) ≤ 8)
+    linarith only [this]
   have hML : M + L ≤ K + 1 :=
-    Nat.le_succ_of_le (by exact_mod_cast (by linarith : (M : ℝ) + (L : ℝ) ≤ (K : ℝ)))
+    Nat.le_succ_of_le (by exact_mod_cast
+      (by linarith only [h8MK, hL_hi, h8RK, hR8] : (M : ℝ) + (L : ℝ) ≤ (K : ℝ)))
   have hKM78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - M : ℕ) : ℝ) := by
-    rw [Nat.cast_sub (by omega : M ≤ K)]; linarith
+    rw [Nat.cast_sub (by omega : M ≤ K)]; linarith only [h8MK]
   have hspike_le : (K : ℝ) * (robustSolitonTau K R δ M *
       (((L : ℝ) * ((K - L - 1).choose (M - 2) : ℝ)) / (K.choose M : ℝ))) ≤
       (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := by
@@ -559,10 +565,11 @@ theorem robustSoliton_release_ge_phase1B {K L : ℕ} {R δ : ℝ}
       have ha' := Finset.mem_range.mp ha
       have hle : ((L - 1 : ℕ) : ℝ) ≤ ((K - 2 - a : ℕ) : ℝ) := by
         exact_mod_cast (by omega : L - 1 ≤ K - 2 - a)
-      linarith [(div_le_one (Nat.cast_pos.mpr (by omega : 0 < K - 2 - a))).mpr hle]
+      exact sub_nonneg.mpr ((div_le_one (Nat.cast_pos.mpr (by omega : 0 < K - 2 - a))).mpr hle)
   have h1 := phase1B_falling_prod_bound hR0 h8RK hlog hM_le hL_lo hL_hi
-  have h2 := phase1B_pow_le_prod (L := L) hKM78 (by linarith) hK0
-  have h3 := phase1B_coef_le (L := L) hR0 (by omega) hM8 (Nat.lt_floor_add_one _).le (by linarith)
+  have h2 := phase1B_pow_le_prod (L := L) hKM78 (by linarith only [hL_hi, h8RK, hR8]) hK0
+  have h3 := phase1B_coef_le (L := L) hR0 (by omega) hM8 (Nat.lt_floor_add_one _).le
+    ((by norm_num : (0 : ℝ) ≤ 8).trans hlog)
   have h4 := choose_spike_ratio_ge hL (by omega : 2 ≤ M) hML
   have hM_real : (8 : ℝ) ≤ (M : ℝ) := by exact_mod_cast hM8
   have hfinal : (1 / 18 : ℝ) ≤ (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := by
@@ -573,9 +580,10 @@ theorem robustSoliton_release_ge_phase1B {K L : ℕ} {R δ : ℝ}
             (((L : ℝ) / ((K - 1 : ℕ) : ℝ)) *
               ∏ a ∈ Finset.range (M - 2), (1 - ((L - 1 : ℕ) : ℝ) / ((K - 2 - a : ℕ) : ℝ))) := by
         ring
-      _ ≤ _ := mul_le_mul_of_nonneg_left h4 (mul_nonneg (by positivity) (by nlinarith))
+      _ ≤ _ :=
+        mul_le_mul_of_nonneg_left h4 (mul_nonneg (by positivity) (by nlinarith only [hM_real]))
       _ ≤ (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := hspike_eq ▸ hspike_le
-  linarith only [hfinal]
+  exact add_le_add (le_refl 1) hfinal
 
 /-! ### Phase 2 Cumulative Coverage Lower Bound -/
 
