@@ -9603,6 +9603,14 @@ Alexander A. Sherstov.
 Checked against the open-access *Theory of Computing* PDF on 2026-12-10 UTC: §1 Theorem 1.1 (p. 654, `deg_{1/3}(AND_m ∘ OR_n) = Ω(√(mn))`), §1.2 (pp. 655–656, comparison of Sherstov's primal-dual operator with Bun and Thaler's purely dual composition), §2 Fact 2.1 (p. 656, dual characterization of approximate degree), §2 Theorem 2.3 (p. 657, Gavinsky–Sherstov one-sided dual polynomial for `OR_n`), and §3 Theorem 3.1 (p. 657).
 Cited in [DualComposition.lean](../CslibFrontier/Computability/QueryComplexity/ApproximateDegree/DualComposition.lean) for the tight `Ω(√(m · n))` approximate-degree lower bound for `AND_m ∘ OR_n` and `tribes`, automatic one-sidedness of `OR_n` dual witnesses, and the LP-duality bridge.
 
+<a id="sherstov2013halfspaces"></a>
+## sherstov2013halfspaces
+
+Alexander A. Sherstov.
+"The Intersection of Two Halfspaces Has High Threshold Degree."
+*SIAM Journal on Computing* 42(6), 2329–2374, 2013 (bibliography key `Sherstov2013Halfspaces`). https://doi.org/10.1137/100785260 . Bibliographic metadata only (`references.bib`); the journal full text was not inspected locally in this pass, so only paper-level citations are used and no theorem locators are attributed here.
+Cited at paper level in [TwoHalfspacesThresholdDegree.lean](../CslibFrontier/Foundations/BooleanAnalysis/TwoHalfspacesThresholdDegree.lean) for rational-approximation necessity, `MAJ_n ∧ MAJ_n = Θ(log n)`, and `Θ(min(√N, log W))` threshold-degree bounds for intersections of two halfspaces.
+
 <a id="shi03"></a>
 ## shi03
 
