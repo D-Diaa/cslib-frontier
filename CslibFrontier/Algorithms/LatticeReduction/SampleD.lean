@@ -7,23 +7,25 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Analysis.InnerProductSpace.GramSchmidtOrtho
 public import CslibFrontier.Foundations.Probability.Gaussian.Discrete
 public import CslibFrontier.Foundations.Probability.Gaussian.Int
 public import CslibFrontier.Foundations.Probability.Gaussian.SmoothingParameter
-public import CslibFrontier.Probability.StatisticalDistance.TotalVariation
-public import Mathlib.Analysis.InnerProductSpace.GramSchmidtOrtho
+public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
-import CslibFrontier.Algorithms.LatticeReduction.NearestPlane
 import CslibFrontier.Foundations.Probability.Gaussian.ShiftBounds
 import CslibFrontier.Tactic.ENNRealToReal
 
 /-!
-# Klein–GPV Randomized Nearest-Plane Sampler (`SampleD`)
+# Idealized Klein–GPV Randomized Nearest-Plane Sampler (`SampleD`)
 
-This module formalizes the randomized nearest-plane discrete Gaussian lattice sampler `SampleD`,
-customarily attributed to [GentryPeikertVaikuntanathan2008] (Theorem 4.1 / §4.1) and generalizing
-the randomized rounding algorithm of [Klein2000]. (Bibliographic metadata only was checked for
-those sources in this pass; full source PDFs were not inspected locally.)
+This module provides an idealized noncomputable `PMF`-level formalization of the randomized
+nearest-plane discrete Gaussian lattice sampler (`SampleD`, customarily attributed to
+[GentryPeikertVaikuntanathan2008] and generalizing [Klein2000]). It serves as a mathematical
+intermediate step using ideal `ZLattice.discreteGaussianInt` distributions rather than a strict-PPT
+algorithm calling `Cslib.Probability.sampleZ` (tracked together with downstream worst-case and
+signature landmarks in #6861, #1213, and #640; bibliographic metadata only was checked for the
+cited papers in this pass, and full source PDFs were not inspected locally).
 
 Given a linearly independent family `B : Fin n → E` in a finite-dimensional real inner product
 space `E`, width `s > 0`, and arbitrary center `c : E`,
@@ -34,22 +36,21 @@ Gram–Schmidt centers.
 
 ## Main definitions
 
-* `Cslib.Algorithms.LatticeReduction.gramSchmidtProj`: orthogonal projection onto
-  `span ℝ (Set.range B)` in Gram–Schmidt coordinates.
 * `Cslib.Algorithms.LatticeReduction.sampleDCenter`: descending Gram–Schmidt center `c'ᵢ(v)` seen
   at step `i` on path `v`.
-* `Cslib.Algorithms.LatticeReduction.sampleD`: descending randomized nearest-plane sampler returning
-  `PMF (Submodule.span ℤ (Set.range B))`.
+* `Cslib.Algorithms.LatticeReduction.sampleD`: idealized descending randomized nearest-plane
+  sampler returning `PMF (Submodule.span ℤ (Set.range B))`.
 
 ## Main results
 
 * `Cslib.Algorithms.LatticeReduction.spanInt_discreteTopology`: the integer span of any
   `ℝ`-linearly independent finite family is discrete.
-* `Cslib.Algorithms.LatticeReduction.sampleD_apply_toReal_proj` and
-  `Cslib.Algorithms.LatticeReduction.sampleD_apply_toReal`: exact pointwise product mass formula.
-* `Cslib.Algorithms.LatticeReduction.sampleD_closeTo_discreteGaussian` and
-  `Cslib.Algorithms.LatticeReduction.sampleD_tvDist_le`: closeness bound
-  `((1 + ε) / (1 - ε)) ^ n - 1` via the zero-covolume per-coordinate smoothing argument.
+* `Cslib.Algorithms.LatticeReduction.sampleD_apply_toReal_proj`: exact pointwise product mass
+  formula against `InnerProductSpace.gramSchmidtProj`.
+* `Cslib.Algorithms.LatticeReduction.sampleD_ge_ratio_mul_discreteGaussian`: pointwise ratio lower
+  bound `((1 - ε) / (1 + ε)) ^ n` against `ZLattice.discreteGaussian`.
+* `Cslib.Algorithms.LatticeReduction.sampleD_closeTo_discreteGaussian`: statistical closeness bound
+  `1 - ((1 - ε) / (1 + ε)) ^ n` via the zero-covolume per-coordinate smoothing argument.
 * `Cslib.Algorithms.LatticeReduction.sampleD_eq_discreteGaussian_one`: exact equality
   `sampleD = ZLattice.discreteGaussian` in dimension `n = 1`.
 
@@ -87,73 +88,15 @@ private theorem gaussianMass_intLatticeReal_mem_Icc {s ε : ℝ} (hs : 0 < s) (h
     ZLattice.intLatticeReal s hs ε hε hη c
   simpa only [Module.finrank_self, pow_one, ZLattice.covolume_intLatticeReal, div_one] using h
 
-/-! ### Gram–Schmidt projection and lattice coordinate equivalence -/
+/-! ### Lattice coordinate setup and discreteness -/
 
 section LatticeSetup
 
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {n : ℕ}
 
-/-- Orthogonal projection of `z` onto `span ℝ (Set.range B)` in the Gram–Schmidt basis. -/
-def gramSchmidtProj (B : Fin n → E) (z : E) : E :=
-  ∑ j : Fin n, (⟪gramSchmidt ℝ B j, z⟫ / ‖gramSchmidt ℝ B j‖ ^ 2) • gramSchmidt ℝ B j
-
 private theorem norm_gramSchmidt_pos {B : Fin n → E} (hB : LinearIndependent ℝ B) (i : Fin n) :
     0 < ‖gramSchmidt ℝ B i‖ :=
   norm_pos_iff.mpr (gramSchmidt_ne_zero i hB)
-
-private theorem inner_gramSchmidt_proj (B : Fin n → E) (z : E) (i : Fin n) :
-    ⟪gramSchmidt ℝ B i, gramSchmidtProj B z⟫ = ⟪gramSchmidt ℝ B i, z⟫ := by
-  rw [gramSchmidtProj, inner_sum, Finset.sum_eq_single_of_mem i (Finset.mem_univ i)]
-  · rw [inner_smul_right, real_inner_self_eq_norm_sq]
-    rcases eq_or_ne (gramSchmidt ℝ B i) 0 with h | h
-    · simp [h]
-    · field_simp [norm_ne_zero_iff.2 h]
-  · intro j _ hji
-    rw [inner_smul_right, gramSchmidt_orthogonal ℝ B hji.symm, mul_zero]
-
-private theorem norm_sq_gramSchmidtProj (B : Fin n → E) (z : E) :
-    ‖gramSchmidtProj B z‖ ^ 2 =
-      ∑ j : Fin n, ⟪gramSchmidt ℝ B j, z⟫ ^ 2 / ‖gramSchmidt ℝ B j‖ ^ 2 := by
-  rw [← real_inner_self_eq_norm_sq]
-  conv_lhs => arg 2; rw [gramSchmidtProj]
-  rw [sum_inner]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [real_inner_smul_left, real_inner_comm, inner_gramSchmidt_proj, real_inner_comm]
-  ring
-
-private theorem gramSchmidtProj_sub (B : Fin n → E) (x y : E) :
-    gramSchmidtProj B (x - y) = gramSchmidtProj B x - gramSchmidtProj B y := by
-  simp only [gramSchmidtProj, inner_sub_right, sub_div, sub_smul, Finset.sum_sub_distrib]
-
-private theorem gramSchmidtProj_eq_self_of_mem_span {B : Fin n → E} {w : E}
-    (hw : w ∈ Submodule.span ℝ (Set.range B)) :
-    gramSchmidtProj B w = w := by
-  obtain ⟨a, rfl⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1 (span_gramSchmidt ℝ B ▸ hw)
-  rw [gramSchmidtProj]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rcases eq_or_ne (gramSchmidt ℝ B j) 0 with h | h
-  · simp [h]
-  congr 1
-  rw [inner_sum, Finset.sum_eq_single_of_mem j (Finset.mem_univ j)]
-  · rw [inner_smul_right, real_inner_self_eq_norm_sq]
-    field_simp [norm_ne_zero_iff.2 h]
-  · intro i _ hij
-    rw [inner_smul_right, gramSchmidt_orthogonal ℝ B hij.symm, mul_zero]
-
-private theorem norm_sq_sub_eq_proj_add {B : Fin n → E} {v : E}
-    (hv : v ∈ Submodule.span ℝ (Set.range B)) (c : E) :
-    ‖v - c‖ ^ 2 = ‖v - gramSchmidtProj B c‖ ^ 2 + ‖c - gramSchmidtProj B c‖ ^ 2 := by
-  have hP : ⟪v - gramSchmidtProj B c, c - gramSchmidtProj B c⟫ = 0 := by
-    have hmem : v - gramSchmidtProj B c ∈ Submodule.span ℝ (Set.range B) :=
-      Submodule.sub_mem _ hv (Submodule.sum_mem _ fun j _ =>
-        Submodule.smul_mem _ _ (span_gramSchmidt ℝ B ▸ Submodule.subset_span ⟨j, rfl⟩))
-    obtain ⟨a, ha⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1 (span_gramSchmidt ℝ B ▸ hmem)
-    rw [← ha, sum_inner]
-    refine Finset.sum_eq_zero fun j _ => ?_
-    rw [real_inner_smul_left, inner_sub_right, inner_gramSchmidt_proj, sub_self, mul_zero]
-  have hsub : v - c = (v - gramSchmidtProj B c) - (c - gramSchmidtProj B c) := by abel
-  rw [hsub, norm_sub_sq_real, hP]
-  ring
 
 /-- The integer span of any `ℝ`-linearly independent finite family is discrete. -/
 theorem spanInt_discreteTopology {B : Fin n → E} (hB : LinearIndependent ℝ B) :
@@ -399,16 +342,6 @@ theorem sampleD_apply_toReal_proj (B : Fin n → E) (hB : LinearIndependent ℝ 
     sampleDCenter B hB c v i from fun _ => rfl, hterm, Finset.prod_div_distrib,
     prod_gaussianWeight_eq B hB s hs c v]
 
-/-- Exact pointwise product probability formula for `sampleD` when `c ∈ span ℝ (Set.range B)`. -/
-theorem sampleD_apply_toReal (B : Fin n → E) (hB : LinearIndependent ℝ B)
-    (s : ℝ) (hs : 0 < s) {c : E} (hc : c ∈ Submodule.span ℝ (Set.range B))
-    (v : Submodule.span ℤ (Set.range B)) :
-    (sampleD B hB s hs c v).toReal =
-      gaussianWeight s ((v : E) - c) /
-        ∏ i : Fin n, ZLattice.gaussianMass ZLattice.intLatticeReal
-          (s / ‖gramSchmidt ℝ B i‖) (sampleDCenter B hB c v i) := by
-  rw [sampleD_apply_toReal_proj, gramSchmidtProj_eq_self_of_mem_span hc]
-
 /-- Every lattice point lies in the support of `sampleD`. -/
 @[simp] theorem sampleD_support (B : Fin n → E) (hB : LinearIndependent ℝ B)
     (s : ℝ) (hs : 0 < s) (c : E) :
@@ -443,7 +376,7 @@ private theorem discreteGaussian_eq_proj (B : Fin n → E)
           gaussianWeight s ((v : E) - gramSchmidtProj B c) := by
     have hv : (v : E) ∈ Submodule.span ℝ (Set.range B) :=
       Submodule.span_le_restrictScalars ℤ ℝ (Set.range B) v.property
-    simp only [gaussianWeight, ← Real.exp_add, norm_sq_sub_eq_proj_add hv c]
+    simp only [gaussianWeight, ← Real.exp_add, norm_sq_sub_eq_gramSchmidtProj_add hv c]
     congr 1
     ring
   have hmass : ZLattice.gaussianMass L s c =
@@ -571,9 +504,10 @@ theorem sampleD_ge_ratio_mul_discreteGaussian (B : Fin n → E) (hB : LinearInde
     ← ENNReal.ofReal_mul (pow_nonneg (div_nonneg (by linarith) (by linarith)) n)]
   exact ENNReal.ofReal_le_ofReal hreal
 
-/-- Tight statistical closeness bound for `sampleD`: within `1 - ((1 - ε) / (1 + ε)) ^ n` of
-`ZLattice.discreteGaussian`. -/
-theorem sampleD_closeTo_discreteGaussian_tight (B : Fin n → E) (hB : LinearIndependent ℝ B)
+/-- Whenever `0 < ε < 1` and `s / ‖gramSchmidt ℝ B i‖ ≥ η_ε(ℤ)` for every `i`, `sampleD B hB s hs c`
+is within statistical distance `1 - ((1 - ε) / (1 + ε)) ^ n` (`< 1`) of
+`ZLattice.discreteGaussian (Submodule.span ℤ (Set.range B)) s hs c`. -/
+theorem sampleD_closeTo_discreteGaussian (B : Fin n → E) (hB : LinearIndependent ℝ B)
     [DiscreteTopology (Submodule.span ℤ (Set.range B))]
     (s : ℝ) (hs : 0 < s) (ε : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
     (hη : ∀ i : Fin n, ZLattice.smoothingParameter ZLattice.intLatticeReal ε ≤
@@ -588,48 +522,6 @@ theorem sampleD_closeTo_discreteGaussian_tight (B : Fin n → E) (hB : LinearInd
   refine CloseTo.of_le_apply (sub_nonneg.mpr hle1) fun v => ?_
   simpa only [sub_sub_cancel] using
     sampleD_ge_ratio_mul_discreteGaussian B hB s hs ε hε0 hε1 hη c v
-
-/-- Whenever `0 < ε < 1` and `s / ‖gramSchmidt ℝ B i‖ ≥ η_ε(ℤ)` for every `i`,
-`sampleD B hB s hs c` is within statistical distance `((1 + ε) / (1 - ε)) ^ n - 1` of
-`ZLattice.discreteGaussian (Submodule.span ℤ (Set.range B)) s hs c`. -/
-theorem sampleD_closeTo_discreteGaussian (B : Fin n → E) (hB : LinearIndependent ℝ B)
-    [DiscreteTopology (Submodule.span ℤ (Set.range B))]
-    (s : ℝ) (hs : 0 < s) (ε : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
-    (hη : ∀ i : Fin n, ZLattice.smoothingParameter ZLattice.intLatticeReal ε ≤
-      s / ‖gramSchmidt ℝ B i‖)
-    (c : E) :
-    CloseTo (sampleD B hB s hs c)
-      (ZLattice.discreteGaussian (Submodule.span ℤ (Set.range B)) s hs c)
-      (ENNReal.ofReal (((1 + ε) / (1 - ε)) ^ n - 1)) := by
-  refine (sampleD_closeTo_discreteGaussian_tight B hB s hs ε hε0 hε1 hη c).mono ?_
-  refine ENNReal.ofReal_le_ofReal ?_
-  have hr : 1 ≤ ((1 + ε) / (1 - ε)) ^ n :=
-    one_le_pow₀ ((one_le_div (by linarith)).mpr (by linarith))
-  have hinv : ((1 - ε) / (1 + ε)) ^ n * ((1 + ε) / (1 - ε)) ^ n = 1 := by
-    rw [← mul_pow]
-    have h1 : (1 - ε) / (1 + ε) * ((1 + ε) / (1 - ε)) = 1 := by
-      field_simp [show (1 + ε) ≠ 0 by linarith, show (1 - ε) ≠ 0 by linarith]
-    rw [h1, one_pow]
-  have hpos : 0 < ((1 - ε) / (1 + ε)) ^ n := pow_pos (div_pos (by linarith) (by linarith)) n
-  nlinarith
-
-/-- Total-variation closeness bound (`tvDist / 2 ≤ ((1 + ε) / (1 - ε)) ^ n - 1`). -/
-theorem sampleD_tvDist_le (B : Fin n → E) (hB : LinearIndependent ℝ B)
-    [DiscreteTopology (Submodule.span ℤ (Set.range B))]
-    [MeasurableSpace (Submodule.span ℤ (Set.range B))]
-    [MeasurableSingletonClass (Submodule.span ℤ (Set.range B))]
-    (s : ℝ) (hs : 0 < s) (ε : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
-    (hη : ∀ i : Fin n, ZLattice.smoothingParameter ZLattice.intLatticeReal ε ≤
-      s / ‖gramSchmidt ℝ B i‖)
-    (c : E) :
-    tvDist (sampleD B hB s hs c).toMeasure
-        (ZLattice.discreteGaussian (Submodule.span ℤ (Set.range B)) s hs c).toMeasure / 2 ≤
-      ((1 + ε) / (1 - ε)) ^ n - 1 := by
-  have hnonneg : 0 ≤ ((1 + ε) / (1 - ε)) ^ n - 1 :=
-    sub_nonneg.mpr (one_le_pow₀ ((one_le_div (by linarith)).mpr (by linarith)))
-  have htv := (closeTo_ofReal_iff_tvDist_le hnonneg).mp
-    (sampleD_closeTo_discreteGaussian B hB s hs ε hε0 hε1 hη c)
-  linarith
 
 end SampleDCloseness
 
