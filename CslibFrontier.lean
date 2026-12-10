@@ -616,6 +616,7 @@ public import CslibFrontier.Foundations.Quantum.Algebra.Consistency
 public import CslibFrontier.Computability.QueryComplexity.DegreeSeparation
 public import CslibFrontier.Computability.PolyTime.SparseMonomialJet
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.PolyClock
+public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMD
 public import CslibFrontier.Computability.Circuit.Boolean.Word.Rewire
 public import CslibFrontier.Logics.Propositional.CSP.Edge.DAGSurgery
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler.Codec
@@ -5143,6 +5144,7 @@ public import CslibFrontier.Computability.WordRAM.Signed.Arithmetic
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness.Kernel
 public import CslibFrontier.Logics.Propositional.Algebraic.CNF.ModQIncidence
 public import CslibFrontier.Languages.SQL.QueryEquiv
+public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PlainMD
 public import CslibFrontier.Foundations.Geometry.Polygonal.LocalSplitOrder
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.NthRoot
 public import CslibFrontier.Computability.Communication.Lifting.Dangerous
@@ -7948,6 +7950,7 @@ public import CslibFrontier.Computability.Machines.TagSystem.Basic
 public import CslibFrontier.DataStructure.SearchTree.PointerMachine.Structured.Seek
 public import CslibFrontier.Computability.Automata.Omega.UniversalTreesAndQuasiPolyParity
 public import CslibFrontier.Computability.Circuit.CriticalPath
+public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PFMDBasic
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 public import CslibFrontier.Foundations.Data.MvPolynomial.SetMultilinearProjectionProd
 public import CslibFrontier.Crypto.Computational.WeakPRF
@@ -9154,6 +9157,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Determinant.Project
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.Restriction
 public import CslibFrontier.Computability.Complexity.Classes.Space.TM2
 public import CslibFrontier.Computability.Circuit.Frontier.Projection
+public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.Basic
 public import CslibFrontier.Foundations.Data.Polynomial.SparseRealRoots
 public import CslibFrontier.Foundations.MeasureTheory.Integral.Lebesgue.Multiplicity
 public import CslibFrontier.Computability.Circuit.Boolean.Rectifier.Asymptotic
