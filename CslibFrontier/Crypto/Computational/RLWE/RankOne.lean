@@ -51,7 +51,8 @@ entries are claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.pairToCtEquiv`: rank-one sample-to-ciphertext equivalence.
+* `Cslib.Crypto.RLWE.pairToCtEquiv`, `Cslib.Crypto.RLWE.matPolyEquiv`: rank-one sample-to-ciphertext
+  and `1 × 1` matrix-to-polynomial equivalences.
 * `Cslib.Crypto.RLWE.polyLaw`, `Cslib.Crypto.RLWE.uniformCiphertext`,
   `Cslib.Crypto.RLWE.encodeCiphertext`, `Cslib.Crypto.RLWE.kskLaw`,
   `Cslib.Crypto.RLWE.uniformKSK`, `Cslib.Crypto.RLWE.encodeKSK`: lifted vector law, uniform
@@ -104,7 +105,8 @@ private def ctEquivProd (d q : ℕ) :
     (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
     pairToCtEquiv d q p = ⟨Negacyclic.ofCoeffs (p.1 0 0), Negacyclic.ofCoeffs (p.2 0)⟩ := rfl
 
-private def matPolyEquiv (d q : ℕ) :
+/-- Equivalence between `1 × 1` Module-LWE matrices and `Negacyclic (ZMod q) d`. -/
+@[expose] def matPolyEquiv (d q : ℕ) :
     Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) ≃ Negacyclic (ZMod q) d where
   toFun A := Negacyclic.ofCoeffs (A 0 0)
   invFun a := Matrix.of fun _ _ => a.coeffs

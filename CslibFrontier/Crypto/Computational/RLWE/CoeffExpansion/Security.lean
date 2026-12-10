@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.CoeffExpansion.Basic
-public import CslibFrontier.Crypto.Computational.RLWE.BFV.Security
+public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
 import CslibFrontier.Computability.Interactive.Security.Repeat
@@ -33,7 +33,7 @@ import CslibFrontier.Tactic.UniformRelabel
 
 Formalizes concrete and asymptotic single-query indistinguishability for oblivious RLWE coefficient
 expansion (`Cslib.Crypto.RLWE.CoeffExpansion`) over `Negacyclic (ZMod Q) (2 ^ m')`, stacked on
-rank-1 `ModuleLWE` and `CslibFrontier.Crypto.Computational.RLWE.BFV.Security`:
+rank-1 `ModuleLWE` and `CslibFrontier.Crypto.Computational.RLWE.RankOne`:
 
 1. **Key and ciphertext laws & concrete hybrid bounds** (`RawExpandKey`, `ExpandKey.ofRaw`,
    `uniformExpandKey`, `expandKSKLaw`, `withKeyLaw`, `withUniformKeyLaw`, `uniformLaw`,
@@ -49,7 +49,7 @@ rank-1 `ModuleLWE` and `CslibFrontier.Crypto.Computational.RLWE.BFV.Security`:
 3. **Novel Galois circular-security assumption and asymptotic indistinguishability steps**
    (`encodeExpandKey`, `encodeExpandAndSample`, `encodeExpandPair`, `circularRealEnsemble`,
    `circularIdealEnsemble`, `CircularSecure`, `realEnsemble`, `withUniformKeyEnsemble`,
-   `uniformEnsemble`, `scaledCoeffs`, `indistinguishable_withUniformKeyEnsemble_of_circularSecure`,
+   `uniformEnsemble`, `indistinguishable_withUniformKeyEnsemble_of_circularSecure`,
    `withUniformKeyEnsemble_indistinguishable_of_moduleLWEWith`,
    `indistinguishable_of_circularSecure_moduleLWEWith`,
    `indistinguishable_of_circularSecure_moduleLWE`): states the novel library assumption
@@ -78,8 +78,7 @@ Primary paper PDFs were not locally inspected for internal theorem or section lo
   for `(ct_s, ksks)`.
 * `Cslib.Crypto.RLWE.CoeffExpansion.encodeExpandKey`,
   `Cslib.Crypto.RLWE.CoeffExpansion.encodeExpandAndSample`,
-  `Cslib.Crypto.RLWE.CoeffExpansion.encodeExpandPair`,
-  `Cslib.Crypto.RLWE.CoeffExpansion.scaledCoeffs`: canonical word encodings and residue lists.
+  `Cslib.Crypto.RLWE.CoeffExpansion.encodeExpandPair`: canonical word encodings.
 * `Cslib.Crypto.RLWE.CoeffExpansion.circularRealEnsemble`,
   `Cslib.Crypto.RLWE.CoeffExpansion.circularIdealEnsemble`,
   `Cslib.Crypto.RLWE.CoeffExpansion.CircularSecure`,
@@ -183,13 +182,6 @@ with the `m` Galois expansion keys under the same secret `z`. -/
   let ksks ← uniformExpandKey m m' Q ℓ
   return (ct, ksks)
 
-private def mat1x1EquivPoly (d Q : ℕ) :
-    Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) ≃ Negacyclic (ZMod Q) d where
-  toFun A := Negacyclic.ofCoeffs (A 0 0)
-  invFun a := Matrix.of fun _ _ => a.coeffs
-  left_inv A := Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
-  right_inv _ := rfl
-
 private theorem withUniformKeyLaw_eq_moduleLWE_bind {m m' Q ℓ : ℕ} [NeZero Q]
     (secretLaw errorLaw : PMF (Fin 1 → Fin (2 ^ m') → ZMod Q))
     (m_scaled : Negacyclic (ZMod Q) (2 ^ m')) :
@@ -200,10 +192,10 @@ private theorem withUniformKeyLaw_eq_moduleLWE_bind {m m' Q ℓ : ℕ} [NeZero Q
   unfold withUniformKeyLaw ModuleLWE.sampleLaw
   simp only [pmf_norm]
   refine congrArg (PMF.bind _) (funext fun ksks => congrArg (PMF.bind _) (funext fun z => ?_))
-  relabel_uniform ← mat1x1EquivPoly (2 ^ m') Q with A
+  relabel_uniform ← matPolyEquiv (2 ^ m') Q with A
   refine congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_)
   refine Prod.ext (Ciphertext.ext rfl ?_) rfl
-  have hA : (mat1x1EquivPoly (2 ^ m') Q A).coeffs = A 0 0 := rfl
+  have hA : (matPolyEquiv (2 ^ m') Q A).coeffs = A 0 0 := rfl
   ext i
   simp [hA, shiftCt, pairToCtEquiv_apply, ModuleLWE.sample, moduleSISMap]
 
@@ -366,67 +358,6 @@ uniform `ExpandKey`. -/
     (κ : ℕ) : PMF (List Bool) :=
   (uniformLaw (m κ) (m' κ) (Q κ) (ℓ κ)).map fun x => encodeExpandPair x.1 x.2
 
-/-- Canonical residue list of `m_scaled` for word-level ciphertext shifting. -/
-@[expose] def scaledCoeffs {d' Q : ℕ} (m_scaled : Negacyclic (ZMod Q) d') : List ℕ :=
-  List.ofFn fun c : Fin (1 * d') =>
-    (flattenPolyVec (fun _ : Fin 1 => m_scaled.coeffs) c).val
-
-private def shiftSample {d' Q : ℕ} (m_scaled : Negacyclic (ZMod Q) d')
-    (p : Matrix (Fin 1) (Fin 1) (Fin d' → ZMod Q) × (Fin 1 → Fin d' → ZMod Q)) :
-    Matrix (Fin 1) (Fin 1) (Fin d' → ZMod Q) × (Fin 1 → Fin d' → ZMod Q) :=
-  (pairToCtEquiv d' Q).symm (shiftCt m_scaled (pairToCtEquiv d' Q p))
-
-private def shiftSampleWord (Q : ℕ) (coeffs : List ℕ) (word : List Bool) : List Bool :=
-  let p := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode word
-  let shiftedB := (List.range p.2.length).map fun idx => (p.2.getD idx 0 + coeffs.getD idx 0) % Q
-  encProd encBits (encList encNat) (p.1, shiftedB)
-
-private theorem shiftSampleWord_encodeSample {d' Q : ℕ} [NeZero Q]
-    (m_scaled : Negacyclic (ZMod Q) d')
-    (p : Matrix (Fin 1) (Fin 1) (Fin d' → ZMod Q) × (Fin 1 → Fin d' → ZMod Q)) :
-    shiftSampleWord Q (scaledCoeffs m_scaled) (ModuleLWE.encodeSample p) =
-      ModuleLWE.encodeSample (shiftSample m_scaled p) := by
-  rcases p with ⟨A, b⟩
-  unfold shiftSampleWord ModuleLWE.encodeSample
-  rw [Decoder.decode_enc]
-  refine congrArg (encProd encBits (encList encNat)) (Prod.ext ?_ ?_)
-  · refine congrArg ModuleSIS.encodeMatrix (Matrix.ext fun i j => ?_)
-    fin_cases i
-    fin_cases j
-    rfl
-  · refine List.ext_getElem (by simp) fun c hc _ => ?_
-    have hc' : c < 1 * d' := by simpa using hc
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, scaledCoeffs,
-      List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hc', Option.getD_some]
-    have hb : flattenPolyVec (shiftSample m_scaled (A, b)).2 ⟨c, hc'⟩ =
-        flattenPolyVec b ⟨c, hc'⟩ + flattenPolyVec (fun _ : Fin 1 => m_scaled.coeffs) ⟨c, hc'⟩ := by
-      simp only [flattenPolyVec, Function.comp_apply, Function.uncurry, shiftSample, shiftCt,
-        pairToCtEquiv]
-      rw [Fin.eq_zero (finProdFinEquiv.symm ⟨c, hc'⟩).1]
-      rfl
-    rw [hb]
-    simpa only [ZMod.val_natCast] using congrArg ZMod.val
-      (show (((flattenPolyVec b ⟨c, hc'⟩).val +
-          (flattenPolyVec (fun _ : Fin 1 => m_scaled.coeffs) ⟨c, hc'⟩).val : ℕ) : ZMod Q) =
-          flattenPolyVec b ⟨c, hc'⟩ +
-            flattenPolyVec (fun _ : Fin 1 => m_scaled.coeffs) ⟨c, hc'⟩ by simp [Nat.cast_add])
-
-private theorem computableInPolyTime_shiftSampleWord {Q : ℕ → ℕ} {coeffs : ℕ → List ℕ}
-    (hQ : ComputableInPolyTime Q encUnary encNat)
-    (hcoeffs : ComputableInPolyTime coeffs encUnary (encList encNat)) :
-    ComputableInPolyTime
-      (fun p : ℕ × List Bool => shiftSampleWord (Q p.1) (coeffs p.1) p.2)
-      (encProd encUnary encBits) encBits := by
-  let dec := Decoder.pair Decoder.bits (Decoder.list Decoder.nat)
-  have hmap : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        (List.range (dec.decode p.2).2.length).map fun idx =>
-          ((dec.decode p.2).2.getD idx 0 + (coeffs p.1).getD idx 0) % Q p.1)
-      (encProd encUnary encBits) (encList encNat) :=
-    ComputableInPolyTime.mapWithInput (by polytime) (by polytime)
-  dsimp only [shiftSampleWord]
-  polytime
-
 private theorem uniformCiphertext_map_encodeCiphertext (d Q : ℕ) [NeZero Q] :
     ((PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q))).map
         ModuleSIS.encodeMatrix).bind (fun aWord =>
@@ -436,7 +367,7 @@ private theorem uniformCiphertext_map_encodeCiphertext (d Q : ℕ) [NeZero Q] :
       (uniformCiphertext d Q).map encodeCiphertext := by
   let ePair : (Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) × (Fin d → ZMod Q)) ≃
       (Negacyclic (ZMod Q) d × Negacyclic (ZMod Q) d) :=
-    (mat1x1EquivPoly d Q).prodCongr
+    (matPolyEquiv d Q).prodCongr
       { toFun := Negacyclic.ofCoeffs, invFun := Negacyclic.coeffs
         left_inv := fun _ => rfl, right_inv := fun _ => rfl }
   rw [uniformCiphertext]
@@ -502,7 +433,7 @@ theorem exists_isPPTOn_approxUniformCiphertext :
         List.ofFn fun i : Fin d => (M 0 0 i).val)
     let g : (Fin d → ZMod Q) → List ℕ := fun v => List.ofFn fun i => (v i).val
     let eVec : Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) ≃ (Fin d → ZMod Q) :=
-      (mat1x1EquivPoly d Q).trans
+      (matPolyEquiv d Q).trans
         ⟨Negacyclic.coeffs, Negacyclic.ofCoeffs, fun _ => rfl, fun _ => rfl⟩
     have hL : (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q))).map
         (fun M => List.ofFn fun i : Fin d => (M 0 0 i).val) =
@@ -603,7 +534,7 @@ theorem exists_isPPTOn_approxUniformExpandKey (m m' Q ℓ : ℕ → ℕ) [∀ κ
         simp [one_div, ENNReal.inv_pow]
 
 /-- Step decoupling the expansion keys in `realEnsemble` to uniform under `CircularSecure`:
-shifting the Module-LWE sample word by `scaledCoeffs (m_scaled κ)` in polynomial time maps
+shifting the Module-LWE sample word by `coeffResidues (m_scaled κ)` in polynomial time maps
 `circularRealEnsemble` to `realEnsemble` and `circularIdealEnsemble` to
 `withUniformKeyEnsemble`. -/
 theorem indistinguishable_withUniformKeyEnsemble_of_circularSecure
@@ -611,15 +542,15 @@ theorem indistinguishable_withUniformKeyEnsemble_of_circularSecure
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (2 ^ m' κ) → ZMod (Q κ)))
     (m_scaled : (κ : ℕ) → Negacyclic (ZMod (Q κ)) (2 ^ m' κ))
     (hQ_pt : ComputableInPolyTime Q encUnary encNat)
-    (hms_pt : ComputableInPolyTime (fun κ => scaledCoeffs (m_scaled κ)) encUnary (encList encNat))
+    (hms_pt : ComputableInPolyTime (fun κ => coeffResidues (m_scaled κ)) encUnary (encList encNat))
     (hcirc : CircularSecure m m' Q b ℓ hm secret error) :
     ComputationallyIndistinguishable
       (realEnsemble m m' Q b ℓ hm secret error m_scaled)
       (withUniformKeyEnsemble m m' Q ℓ secret error m_scaled) := by
   let sw (p : ℕ × List Bool) : List Bool :=
-    shiftSampleWord (Q p.1) (scaledCoeffs (m_scaled p.1)) p.2
+    shiftWord (Q p.1) (coeffResidues (m_scaled p.1)) p.2
   have hsw : ComputableInPolyTime sw (encProd encUnary encBits) encBits :=
-    @computableInPolyTime_shiftSampleWord Q (fun κ => scaledCoeffs (m_scaled κ)) hQ_pt hms_pt
+    @computableInPolyTime_shiftWord Q (fun κ => coeffResidues (m_scaled κ)) hQ_pt hms_pt
   let postShift (κ : ℕ) (word : List Bool) : List Bool :=
     let pair := (Decoder.pair Decoder.bits Decoder.bits).decode word
     encProd encBits encBits (sw (κ, pair.1), pair.2)
@@ -639,18 +570,18 @@ theorem indistinguishable_withUniformKeyEnsemble_of_circularSecure
     refine congrArg (PMF.bind _) (funext fun z => congrArg (PMF.bind _) (funext fun ksks => ?_))
     have hmat : (PMF.uniformOfFintype
           (Matrix (Fin 1) (Fin 1) (Fin (2 ^ m' κ) → ZMod (Q κ)))).map
-          (mat1x1EquivPoly (2 ^ m' κ) (Q κ)) =
+          (matPolyEquiv (2 ^ m' κ) (Q κ)) =
         PMF.uniformOfFintype (Negacyclic (ZMod (Q κ)) (2 ^ m' κ)) :=
-      PMF.uniformOfFintype_map_equiv (mat1x1EquivPoly (2 ^ m' κ) (Q κ))
+      PMF.uniformOfFintype_map_equiv (matPolyEquiv (2 ^ m' κ) (Q κ))
     rw [← hmat, PMF.bind_map]
     dsimp only [Function.comp_def]
     refine congrArg (PMF.bind _) (funext fun A =>
       congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
     simp only [postShift, sw, encodeExpandAndSample, encodeExpandPair, Decoder.decode_enc,
-      shiftSampleWord_encodeSample]
+      shiftWord_encodeSample]
     refine congrArg (encProd encBits encBits) (Prod.ext (congrArg ModuleLWE.encodeSample
       (congrArg (pairToCtEquiv _ _).symm (Ciphertext.ext rfl ?_))) rfl)
-    have hmatA : (mat1x1EquivPoly (2 ^ m' κ) (Q κ) A).coeffs = A 0 0 := rfl
+    have hmatA : (matPolyEquiv (2 ^ m' κ) (Q κ) A).coeffs = A 0 0 := rfl
     ext i
     simp [hmatA, shiftCt, pairToCtEquiv_apply, ModuleLWE.sample, moduleSISMap]
   have hR : (fun κ => (circularIdealEnsemble m m' Q ℓ secret error κ).map (postShift κ)) =
@@ -662,7 +593,7 @@ theorem indistinguishable_withUniformKeyEnsemble_of_circularSecure
       congrArg (PMF.bind _) (funext fun A => congrArg (PMF.bind _) (funext fun e =>
         congrArg PMF.pure ?_))))
     simp only [postShift, sw, encodeExpandPair, encodeExpandAndSample, Decoder.decode_enc,
-      shiftSampleWord_encodeSample]
+      shiftWord_encodeSample]
     rfl
   rwa [hL, hR] at hmap
 
@@ -677,22 +608,22 @@ theorem withUniformKeyEnsemble_indistinguishable_of_moduleLWEWith
     (hd'_pt : ComputableInPolyTime (fun κ => 2 ^ m' κ) encUnary encUnary)
     (hℓ_pt : ComputableInPolyTime ℓ encUnary encUnary)
     (hQ_pt : ComputableInPolyTime Q encUnary encNat)
-    (hms_pt : ComputableInPolyTime (fun κ => scaledCoeffs (m_scaled κ)) encUnary (encList encNat))
+    (hms_pt : ComputableInPolyTime (fun κ => coeffResidues (m_scaled κ)) encUnary (encList encNat))
     (hlwe : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q secret error) :
     ComputationallyIndistinguishable
       (withUniformKeyEnsemble m m' Q ℓ secret error m_scaled)
       (uniformEnsemble m m' Q ℓ) := by
-  have hsw := @computableInPolyTime_shiftSampleWord Q (fun κ => scaledCoeffs (m_scaled κ))
+  have hsw := @computableInPolyTime_shiftWord Q (fun κ => coeffResidues (m_scaled κ))
     hQ_pt hms_pt
   obtain ⟨sampleKey, hsampleKey_ppt, hsampleKey_close⟩ :=
     exists_isPPTOn_approxUniformExpandKey m m' Q ℓ hm_pt hd'_pt hℓ_pt hQ_pt
   let procPair (κ : ℕ) (word : List Bool) : ProbComp (List Bool) :=
     (fun kskWord => encProd encBits encBits
-      (shiftSampleWord (Q κ) (scaledCoeffs (m_scaled κ)) word, kskWord)) <$> sampleKey κ
+      (shiftWord (Q κ) (coeffResidues (m_scaled κ)) word, kskWord)) <$> sampleKey κ
   have hprocPair_ppt : IsPPT encBits procPair := by
     have _ : ComputableInPolyTime
         (fun pair : (ℕ × List Bool) × List Bool =>
-          shiftSampleWord (Q pair.1.1) (scaledCoeffs (m_scaled pair.1.1)) pair.1.2)
+          shiftWord (Q pair.1.1) (coeffResidues (m_scaled pair.1.1)) pair.1.2)
         (encProd (encProd encUnary encBits) encBits) encBits :=
       hsw.comp (ComputableInPolyTime.fst _ _)
     exact (hsampleKey_ppt.preprocess (by polytime)).map_with (by polytime)
@@ -700,7 +631,7 @@ theorem withUniformKeyEnsemble_indistinguishable_of_moduleLWEWith
       (E.bind fun w => ProbComp.eval (procPair κ w)) =
         (ProbComp.eval (sampleKey κ)).bind fun kskWord =>
           E.map fun w => encProd encBits encBits
-            (shiftSampleWord (Q κ) (scaledCoeffs (m_scaled κ)) w, kskWord) := by
+            (shiftWord (Q κ) (coeffResidues (m_scaled κ)) w, kskWord) := by
     simp only [procPair, ProbComp.eval_map, PMF.map]
     exact PMF.bind_comm _ _ _
   have hclose_mid (κ : ℕ) : CloseTo (withUniformKeyEnsemble m m' Q ℓ secret error m_scaled κ)
@@ -711,12 +642,12 @@ theorem withUniformKeyEnsemble_indistinguishable_of_moduleLWEWith
         ((uniformExpandKey (m κ) (m' κ) (Q κ) (ℓ κ)).map encodeExpandKey).bind fun kskWord =>
           (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q
             secret error κ).map fun w => encProd encBits encBits
-              (shiftSampleWord (Q κ) (scaledCoeffs (m_scaled κ)) w, kskWord) := by
+              (shiftWord (Q κ) (coeffResidues (m_scaled κ)) w, kskWord) := by
       unfold withUniformKeyEnsemble ModuleLWE.realEnsemble
       rw [withUniformKeyLaw_eq_moduleLWE_bind, PMF.map_bind, PMF.bind_map]
       refine congrArg (PMF.bind _) (funext fun ksks => ?_)
       simp only [Function.comp_def, PMF.map_comp, encodeExpandPair, encodeExpandAndSample,
-        shiftSampleWord_encodeSample]
+        shiftWord_encodeSample]
       rfl
     rw [hL]
     exact (hsampleKey_close κ).bind_left _
@@ -729,10 +660,10 @@ theorem withUniformKeyEnsemble_indistinguishable_of_moduleLWEWith
         ((uniformExpandKey (m κ) (m' κ) (Q κ) (ℓ κ)).map encodeExpandKey).bind fun kskWord =>
           (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q κ).map
             fun w => encProd encBits encBits
-              (shiftSampleWord (Q κ) (scaledCoeffs (m_scaled κ)) w, kskWord) := by
+              (shiftWord (Q κ) (coeffResidues (m_scaled κ)) w, kskWord) := by
       unfold uniformEnsemble uniformLaw ModuleLWE.uniformEnsemble
       rw [← uniform_map_shiftCt (m_scaled κ)]
-      simp only [pmf_norm, encodeExpandPair, encodeExpandAndSample, shiftSampleWord_encodeSample]
+      simp only [pmf_norm, encodeExpandPair, encodeExpandAndSample, shiftWord_encodeSample]
       pmf_swap
     rw [hR]
     exact (hsampleKey_close κ).symm.bind_left _
@@ -752,7 +683,7 @@ theorem indistinguishable_of_circularSecure_moduleLWEWith
     (hd'_pt : ComputableInPolyTime (fun κ => 2 ^ m' κ) encUnary encUnary)
     (hℓ_pt : ComputableInPolyTime ℓ encUnary encUnary)
     (hQ_pt : ComputableInPolyTime Q encUnary encNat)
-    (hms_pt : ComputableInPolyTime (fun κ => scaledCoeffs (m_scaled κ)) encUnary (encList encNat))
+    (hms_pt : ComputableInPolyTime (fun κ => coeffResidues (m_scaled κ)) encUnary (encList encNat))
     (hlwe : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q secret error)
     (hcirc : CircularSecure m m' Q b ℓ hm secret error) :
     ComputationallyIndistinguishable
@@ -773,7 +704,7 @@ theorem indistinguishable_of_circularSecure_moduleLWE
     (hd'_pt : ComputableInPolyTime (fun κ => 2 ^ m' κ) encUnary encUnary)
     (hℓ_pt : ComputableInPolyTime ℓ encUnary encUnary)
     (hQ_pt : ComputableInPolyTime Q encUnary encNat)
-    (hms_pt : ComputableInPolyTime (fun κ => scaledCoeffs (m_scaled κ)) encUnary (encList encNat))
+    (hms_pt : ComputableInPolyTime (fun κ => coeffResidues (m_scaled κ)) encUnary (encList encNat))
     (hlwe : DecisionModuleLWE (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q noise)
     (hcirc : CircularSecure m m' Q b ℓ hm
       (fun κ => PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m' κ) → ZMod (Q κ)))
