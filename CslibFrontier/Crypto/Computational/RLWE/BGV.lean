@@ -24,8 +24,9 @@ on `CslibFrontier.Crypto.Computational.RLWE.KeySwitch` and the shared RLWE opera
   symmetric LSB encryption (`encryptMod`, `encrypt`), bounded-noise decryption (`decrypt`,
   `decrypt_correct`, `decrypt_encrypt`), ciphertext addition bounds (`add_correct`),
   multiplication with `t`-scaled relinearization keys (`mulRelin_phase_and_ksNoise_le`,
-  `mul_phase_and_noise_le`, `mul_correct`), and Galois automorphism key-switching correctness
-  (`automorphKeySwitch_correct`), all with `2^b - 1` digit bounds.
+  `mul_phase_and_noise_le`, `mul_correct`), and substitution key-switching correctness
+  (`automorphKeySwitch_correct`, a Galois key when `Nat.Coprime k d`), all with `2^b - 1` digit
+  bounds.
 * `CslibFrontier.Crypto.Computational.RLWE.BGV.ModSwitch`: pure-integer congruent rounding
   (`roundCongruent`) and residue-preserving BGV modulus switching (`modSwitch`) under
   `q' ≡ q [MOD t]` with the noise upper bound `(q' / q) * ‖v‖_∞ + (t / 2) * (1 + d * B_s)`.
