@@ -25,7 +25,6 @@ import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Probability.ProbabilityMassFunction.Constructions
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -43,8 +42,8 @@ schemes `toExplicitCoinPKE` and `kpke`:
   (`natAbs_valMinAbs_decompress_compress_sub_le`) with Hoeffding concentration
   (`pi_sum_abs_sub_mean_ge`) over the `2 * k * n * η₁` fair bits of centered-binomial noise.
   These are closed-form worst-case-plus-Hoeffding upper bounds (looser than the numerical
-  convolution failure probabilities tabulated in `[AvanziEtAl2021]` §4.3, yet non-trivial `< 1` on
-  the FIPS 203 parameter sets).
+  convolution failure probabilities tabulated in `[AvanziEtAl2021]` §1.4, Table 1, pp. 10–11,
+  yet non-trivial `< 1` on the FIPS 203 parameter sets).
 * Zero-failure regime (`mlkem_perfect_deltaCorrect_zero`, `mlkem_word_perfect_deltaCorrect_zero`)
   when `4 * mlkemDetNoiseBound P + 2 < P.q`.
 * Asymptotic negligibility (`mlkem_family_deltaCorrect_negligible`) for polynomial-time parameter
@@ -81,7 +80,8 @@ in the public key, rather than the SHAKE-derived `SampleNTT`/`PRF` expansion of 
 ## References
 
 * `[NISTFIPS203]` §5 (Algorithms 13–15, K-PKE) and §8 (Tables 2–3, parameter sets).
-* `[AvanziEtAl2021]` §4.3 (Kyber.CPAPKE noise and correctness background).
+* `[AvanziEtAl2021]` §1.4 (Table 1, pp. 10–11, tabulated Kyber failure probabilities) and §1.5
+  (p. 13, zero-vs-negligible decryption-failure rationale).
 * `[Hoeffding1963]` §2 Theorem 2, eq. (2.6) (concentration for sums of bounded independent
   variables).
 -/
