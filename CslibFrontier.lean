@@ -357,6 +357,7 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.MetricGraph.Bi
 public import CslibFrontier.Crypto.Protocols.MPC.Yao.Security
 public import CslibFrontier.Foundations.FieldTheory.Finite.FiniteType
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.NodeMemory
+public import CslibFrontier.Crypto.Protocols.MAYO.WhippedMap
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Gaussian.Coefficient
 public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.WordRAMHPV.Trace
 public import CslibFrontier.DataStructure.BTree.Lookup
@@ -1067,6 +1068,7 @@ public import CslibFrontier.Crypto.Protocols.LogUp.Concrete
 public import CslibFrontier.Foundations.Data.Fin.Prod
 public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Boruvka
 public import CslibFrontier.Probability.HashFamily.MultiplyShift
+public import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpNegSqTable
 public import CslibFrontier.MachineLearning.PACLearning.SampleComplexityLower
 public import CslibFrontier.Computability.Circuit.Quantum.AcceptOperator
 public import CslibFrontier.Logics.FirstOrder.Ordered.Radix.Multiplication
