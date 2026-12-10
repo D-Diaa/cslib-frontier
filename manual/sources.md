@@ -1765,6 +1765,15 @@ Elette Boyle, Nishanth Chandran, Niv Gilboa, Divya Gupta, Yuval Ishai, Nishant K
 "Function Secret Sharing for Mixed-Mode and Fixed-Point Secure Computation."
 *Advances in Cryptology -- EUROCRYPT 2021*, LNCS 12697, 871–900, Springer, 2021 (bibliography key `BoyleChandranGilboaGuptaIshaiKumarRathee2021`). https://doi.org/10.1007/978-3-030-77886-6_30 . Bibliographic metadata checked via DOI and secondary summaries on 2026-12-09 UTC; the published proceedings PDF was not inspected firsthand on disk, so no internal figure, section, or theorem locators are asserted.
 
+<a id="boylecouteaugilboaishaikohlscholl2019"></a>
+## boylecouteaugilboaishaikohlscholl2019
+
+Elette Boyle, Geoffroy Couteau, Niv Gilboa, Yuval Ishai, Lisa Kohl and Peter Scholl.
+"Efficient Pseudorandom Correlation Generators: Silent OT Extension and More."
+*Advances in Cryptology -- CRYPTO 2019*, LNCS 11694, 489–518, Springer, 2019 (bibliography key `BoyleCouteauGilboaIshaiKohlScholl2019`). https://doi.org/10.1007/978-3-030-26954-8_16 . Bibliographic metadata checked via Crossref (`10.1007/978-3-030-26954-8_16`) on 2026-12-09 UTC.
+Full version PDF inspected firsthand on disk via open-access HAL mirror `https://hal.science/hal-03373123v1` (86 pp.) on 2026-12-09 UTC.
+Verified §3.3 (pp. 15–16, Definition 6, Definition 7, Remark 8, Remark 9), §5.1 (pp. 24–25, Construction `G_sVOLE` / Fig. 3, Theorem 24), and §5.2 (pp. 26–27, Construction `G_OT` / Fig. 4, Definition 25, Theorem 26).
+
 <a id="boylegilboaishai2016"></a>
 ## boylegilboaishai2016
 

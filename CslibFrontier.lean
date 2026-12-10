@@ -3193,6 +3193,7 @@ public import CslibFrontier.Logics.Propositional.Resolution.TseitinAutomatabilit
 public import CslibFrontier.Crypto.Computational.FarIndistinguishable
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingEndpoint
 public import CslibFrontier.Algorithms.WordRAM.PPSZ.Amplify
+public import CslibFrontier.Crypto.Protocols.VOLE.PCG
 public import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Shamir
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.LastArgument
 public import CslibFrontier.GameTheory.Mechanism.CombinatorialAuction.Walrasian
@@ -13989,6 +13990,7 @@ public import CslibFrontier.GameTheory.Mechanism.Approximation.Wrapper
 public import CslibFrontier.Computability.Circuit.Boolean.AffineDisperser.Reduction
 public import CslibFrontier.Computability.WordRAM.Realization.Basic
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.PairStreamProg
+public import CslibFrontier.Crypto.Computational.DualLPN
 public import CslibFrontier.Algorithms.WordRAM.TwoSAT
 public import CslibFrontier.Algorithms.Lean.VertexCover.Matching
 public import CslibFrontier.Foundations.Combinatorics.CompositionMomentLinear
