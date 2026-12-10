@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Protocols.BulletproofIPA
 public import Cslib.Probability.PMF
 public import Mathlib.Algebra.Field.ZMod
-public import Mathlib.Data.FinEnum
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.LinearAlgebra.Vandermonde
 import Mathlib.Tactic.FieldSimp
@@ -33,14 +32,17 @@ the inner-product argument of `Cslib.Crypto.Protocols.BulletproofIPA` (which bui
 `t̂`, to show that the committed `(l(x), r(x))` has inner product `t̂`.
 
 The model is the interactive public-coin protocol with the verifier's challenges given as data.
-Completeness and perfect special honest-verifier zero knowledge are proved as stated by the
-source. For knowledge soundness the module provides the algebraic extraction step only: from a
-tree of accepting transcripts (`2 ^ k` challenges `y`, three `z` per `y`, three `x` per `(y, z)`,
-two `w` per leaf, and a `4 ^ k`-leaf inner-product tree with four distinct-square challenges per
-node), `Tree.extractIPA` computes an opening of `V` to a value in range, two distinct openings of
-`V`, or a non-trivial relation among the vector generators. Producing such a tree by rewinding a
-prover and the resulting witness-extended emulation under the discrete-logarithm assumption are
-tracked in #13446; the Fiat–Shamir transform and running time are outside this model.
+Perfect completeness is proved as stated by the source (Corollary 2, §4.1–4.2), together with
+exact-`PMF` distribution equality between honest proofs and the simulator's output under uniform
+coins (omitting the probabilistic polynomial-time simulator efficiency bound of Definition 12,
+since word-level encodings and running time are outside this algebraic model). For knowledge
+soundness the module provides the algebraic extraction step only: from a tree of accepting
+transcripts (`2 ^ k` challenges `y`, three `z` per `y`, three `x` per `(y, z)`, two `w` per leaf,
+and a `4 ^ k`-leaf inner-product tree with four distinct-square challenges per node),
+`Tree.extractIPA` computes an opening of `V` to a value in range, two distinct openings of `V`,
+or a non-trivial relation among the vector generators. Producing such a tree by rewinding a prover
+and the resulting witness-extended emulation under the discrete-logarithm assumption are tracked
+in #13446; the Fiat–Shamir transform and running time are outside this model.
 
 ## Main definitions
 
@@ -60,8 +62,9 @@ tracked in #13446; the Fiat–Shamir transform and running time are outside this
   exactly when it has a bit decomposition.
 * `t0_eq_of_isBitDecomp`: `t₀ = z² v + δ(y, z)` for a bit decomposition of `v`.
 * `verifies_prove`: perfect completeness.
-* `realPMF_eq_simPMF`: perfect special honest-verifier zero knowledge when `c ↦ c • h` is a
-  bijection `F ≃ G`.
+* `realPMF_eq_simPMF`: exact-`PMF` special honest-verifier zero-knowledge distribution equality
+  when `c ↦ c • h` is a bijection `F ≃ G` (omitting Definition 12's PPT simulator efficiency
+  bound).
 
 ## References
 
@@ -345,7 +348,7 @@ private theorem sum_hPrime (pp : Params G k) (y : Fˣ) (c : Fin (2 ^ k) → F) :
   simp only [Params.hPrime, smul_smul]
 
 private theorem inv_pow_mul_pow (y : Fˣ) (i : ℕ) : (y⁻¹ : Fˣ).val ^ i * y.val ^ i = 1 := by
-  rw [← mul_pow, ← Units.val_mul, inv_mul_cancel, Units.val_one, one_pow]
+  rw [← mul_pow, Units.inv_mul, one_pow]
 
 /-- For openings `A` of `(aL, aR)` and `S` of `(sL, sR)`, the verifier's `P` at blinding
 `α + ρ x` is the vector commitment to `(l(x), r(x))` under `(gVec, h')`. -/
@@ -444,13 +447,13 @@ instance : Nonempty (Coins F k) := ⟨⟨0, 0, 0, 0, 0, 0⟩⟩
 instance : Nonempty (SimCoins F k) := ⟨⟨0, 0, 0, 0, 0, 0⟩⟩
 
 /-- Distribution of honest proofs on witness `(v, γ)` under uniform prover coins. -/
-noncomputable def realPMF [Fintype F] (pp : Params G k) (v : ℕ) (γ : F) (ch : Challenges F k) :
-    PMF (Proof F G k) :=
+@[expose] noncomputable def realPMF [Fintype F] (pp : Params G k) (v : ℕ) (γ : F)
+    (ch : Challenges F k) : PMF (Proof F G k) :=
   (Cslib.Probability.PMF.uniformOfFintype (Coins F k)).map fun c => prove pp v γ c ch
 
 /-- Distribution of simulated proofs for commitment `V` under uniform simulator coins. -/
-noncomputable def simPMF [Fintype F] (pp : Params G k) (V : G) (ch : Challenges F k) :
-    PMF (Proof F G k) :=
+@[expose] noncomputable def simPMF [Fintype F] (pp : Params G k) (V : G)
+    (ch : Challenges F k) : PMF (Proof F G k) :=
   (Cslib.Probability.PMF.uniformOfFintype (SimCoins F k)).map (simulate pp V ch)
 
 /-- Mask removal `sL = x⁻¹ (l - (aL - z 1ⁿ))`, inverse to `sL ↦ lVec aL sL z x`. -/
@@ -465,27 +468,24 @@ private def unmaskR (aR : Fin (2 ^ k) → F) (ch : Challenges F k) (r : Fin (2 ^
   fun i => (ch.x⁻¹ : Fˣ).val *
     ((ch.y⁻¹ : Fˣ).val ^ (i : ℕ) * (r i - ch.z ^ 2 * 2 ^ (i : ℕ)) - (aR i + ch.z))
 
-private theorem mul_inv_val (x : Fˣ) : x.val * (x⁻¹ : Fˣ).val = 1 := by
-  rw [← Units.val_mul, mul_inv_cancel, Units.val_one]
-
 private theorem unmaskL_lVec (aL sL : Fin (2 ^ k) → F) (ch : Challenges F k) :
     unmaskL aL ch (lVec aL sL ch.z ch.x) = sL := by
   funext i
   simp only [unmaskL, lVec]
-  linear_combination sL i * mul_inv_val ch.x
+  linear_combination sL i * Units.mul_inv ch.x
 
 private theorem lVec_unmaskL (aL l : Fin (2 ^ k) → F) (ch : Challenges F k) :
     lVec aL (unmaskL aL ch l) ch.z ch.x = l := by
   funext i
   simp only [unmaskL, lVec]
-  linear_combination (l i - (aL i - ch.z)) * mul_inv_val ch.x
+  linear_combination (l i - (aL i - ch.z)) * Units.mul_inv ch.x
 
 private theorem unmaskR_rVec (aR sR : Fin (2 ^ k) → F) (ch : Challenges F k) :
     unmaskR aR ch (rVec aR sR ch.y ch.z ch.x) = sR := by
   funext i
   simp only [unmaskR, rVec]
   linear_combination (ch.x⁻¹ : Fˣ).val * (aR i + ch.z + ch.x * sR i) * inv_pow_mul_pow ch.y i +
-    sR i * mul_inv_val ch.x
+    sR i * Units.mul_inv ch.x
 
 private theorem rVec_unmaskR (aR r : Fin (2 ^ k) → F) (ch : Challenges F k) :
     rVec aR (unmaskR aR ch r) ch.y ch.z ch.x = r := by
@@ -493,7 +493,7 @@ private theorem rVec_unmaskR (aR r : Fin (2 ^ k) → F) (ch : Challenges F k) :
   simp only [unmaskR, rVec]
   have hy := inv_pow_mul_pow ch.y i
   linear_combination ch.y.val ^ (i : ℕ) * ((ch.y⁻¹ : Fˣ).val ^ (i : ℕ) *
-      (r i - ch.z ^ 2 * 2 ^ (i : ℕ)) - (aR i + ch.z)) * mul_inv_val ch.x +
+      (r i - ch.z ^ 2 * 2 ^ (i : ℕ)) - (aR i + ch.z)) * Units.mul_inv ch.x +
     (r i - ch.z ^ 2 * 2 ^ (i : ℕ)) * hy
 
 /-- The coin map sending honest prover coins to the simulator coins producing the same proof;
@@ -528,7 +528,7 @@ private theorem ofSim_toSim (pp : Params G k) (log : G → F) (aL aR : Fin (2 ^ 
   simp only [ofSim, toSim, unmaskL_lVec, unmaskR_rVec, add_sub_cancel_left]
   congr 1
   · ring
-  · linear_combination τ₁ * mul_inv_val ch.x
+  · linear_combination τ₁ * Units.mul_inv ch.x
 
 private theorem toSim_ofSim (pp : Params G k) (log : G → F) (aL aR : Fin (2 ^ k) → F) (γ : F)
     (ch : Challenges F k) (s : SimCoins F k) :
@@ -669,14 +669,29 @@ inductive ExtractResult (F : Type*) {G : Type*} [Field F] [AddCommGroup G] [Modu
   /-- A non-trivial relation among `(gVec, hVec, u)`. -/
   | baseRelation (rel : DLRelation (⟨pp.gVec, pp.hVec, pp.u⟩ : IPAGens F G (2 ^ k)))
 
-/-- A witness of a decidable predicate on a finitely enumerable type, or a proof that none
-exists. -/
-private def findWitness {ι : Type*} [FinEnum ι] (p : ι → Prop) [DecidablePred p] :
-    PSum {i // p i} (∀ i, ¬ p i) :=
-  match h : (FinEnum.toList ι).find? fun i => decide (p i) with
-  | some i => .inl ⟨i, by simpa using List.find?_some h⟩
-  | none => .inr fun i hi => by
-    simpa [hi] using List.find?_eq_none.mp h i (FinEnum.mem_toList i)
+/-- Find an element in a list covering `ι` satisfying `p`, or prove none exists. -/
+private def findWitness {ι : Type*} (xs : List ι) (hmem : ∀ i, i ∈ xs) (p : ι → Bool) :
+    PSum {i // p i = true} (∀ i, p i = false) :=
+  match h : xs.find? p with
+  | some i => .inl ⟨i, List.find?_some h⟩
+  | none => .inr fun i =>
+    Bool.eq_false_iff.mpr (List.find?_eq_none.mp h i (hmem i))
+
+/-- All pairs in `Fin a × Fin b`. -/
+private def finPairs (a b : ℕ) : List (Fin a × Fin b) :=
+  (List.finRange a).flatMap fun i => (List.finRange b).map (i, ·)
+
+private theorem mem_finPairs {a b : ℕ} (x : Fin a × Fin b) : x ∈ finPairs a b := by
+  rcases x with ⟨i, j⟩
+  simp [finPairs]
+
+/-- All triples in `Fin a × Fin b × Fin c`. -/
+private def finTriples (a b c : ℕ) : List (Fin a × Fin b × Fin c) :=
+  (List.finRange a).flatMap fun i => (finPairs b c).map (i, ·)
+
+private theorem mem_finTriples {a b c : ℕ} (x : Fin a × Fin b × Fin c) : x ∈ finTriples a b c := by
+  rcases x with ⟨i, y⟩
+  simp [finTriples, mem_finPairs]
 
 /-- A vanishing combination with a nonzero coefficient is a relation. -/
 private def relOfNe {n : ℕ} {gens : IPAGens F G n} (d : IPABasisDecomp F n)
@@ -929,21 +944,21 @@ collision, and a single opening is in range by interpolation in `z` and `y`. -/
 def Tree.extract [DecidableEq F] (pp : Params G k) (V : G)
     (t : Tree F G k (IPAWitness F (2 ^ k))) (ht : t.Accepts pp V pp.OpensVec) :
     ExtractResult F pp V :=
-  match findWitness fun i => t.discBad i = true with
+  match findWitness (finTriples (2 ^ k) 3 3) mem_finTriples t.discBad with
   | .inl ⟨(j, m, s), hbad⟩ =>
     .blindRelation (relOfNe _ (by simpa [Tree.discBad] using hbad)
       (t.ipaBasisCommit_discAt ht j m s))
   | .inr hdisc =>
     have hdisc' (j : Fin (2 ^ k)) (m s : Fin 3) : t.discAt j m s = ⟨0, 0, 0⟩ := by
       simpa [Tree.discBad] using hdisc (j, m, s)
-    match findWitness fun i => t.openBad i = true with
+    match findWitness (finPairs (2 ^ k) 3) mem_finPairs t.openBad with
     | .inl ⟨(j, m), hbad⟩ =>
       .collision _ _ _ _ (by simpa only [Tree.openBad, decide_eq_true_eq] using hbad)
         (t.eq_vAt_γAt ht (hdisc' j m)) (t.eq_vAt_γAt ht (hdisc' (j₀ k) 0))
     | .inr hopen =>
       have hconst (j : Fin (2 ^ k)) (m : Fin 3) : t.vAt j m = t.vAt (j₀ k) 0 := by
         have h := hopen (j, m)
-        simp only [Tree.openBad, ne_eq, decide_eq_true_eq, not_not, Prod.mk.injEq] at h
+        simp only [Tree.openBad, decide_eq_false_iff_not, ne_eq, not_not, Prod.mk.injEq] at h
         exact h.1
       have hspec := natOfBits_spec (t.isBitDecomp_vAt hconst)
       .opening (natOfBits t.asOpening.aL) (t.γAt (j₀ k) 0) hspec.1
@@ -1006,7 +1021,7 @@ private theorem opensVec_of_splitDisc (pp : Params G k) {P : G} {y w₀ w₁ : F
 private def ipaLeafVec [DecidableEq F] (pp : Params G k) {P : G} {y : Fˣ} {tHat : F}
     (lf : IPALeaf F G k) (h : pp.IPALeafAccepts P y tHat lf) :
     {w // pp.OpensVec P y tHat w} ⊕ DLRelation (⟨pp.gVec, pp.hVec, pp.u⟩ : IPAGens F G (2 ^ k)) :=
-  match ipaTreeExtract (lf.tree 0) _ _ (h 0), ipaTreeExtract (lf.tree 1) _ _ (h 1) with
+  match (lf.tree 0).extract _ _ (h 0), (lf.tree 1).extract _ _ (h 1) with
   | .relation r, _ => .inr (liftIpaGens pp r)
   | _, .relation r => .inr (liftIpaGens pp r)
   | .witness v₀ h₀, .witness v₁ h₁ =>
@@ -1023,12 +1038,12 @@ private def Tree.ipaBad [DecidableEq F] (t : Tree F G k (IPALeaf F G k)) (pp : P
 its witness-extended emulation (tracked in #13446, together with producing the tree by rewinding a
 prover): the algebraic extractor for a transcript tree with inner-product leaves. Each leaf carries
 two distinct scaling challenges `w`, each answered by a `4 ^ k`-leaf inner-product tree with four
-distinct-square challenges per node. Every inner-product tree is extracted by `ipaTreeExtract`; a
+distinct-square challenges per node. Every inner-product tree is extracted by `IPATree.extract`; a
 relation, or two different openings for the two `w`, gives a relation among `(gVec, hVec, u)`.
 Otherwise every leaf has a vector part `(l, r)` in the clear and `Tree.extract` finishes. -/
 def Tree.extractIPA [DecidableEq F] (pp : Params G k) (V : G) (t : Tree F G k (IPALeaf F G k))
     (ht : t.Accepts pp V pp.IPALeafAccepts) : ExtractResult F pp V :=
-  match findWitness fun i => t.ipaBad pp V ht i = true with
+  match findWitness (finTriples (2 ^ k) 3 3) mem_finTriples (t.ipaBad pp V ht) with
   | .inl ⟨(j, m, s), hbad⟩ =>
     .baseRelation ((ipaLeafVec pp (t.leaf j m s).vec (ht j m s).2).getRight hbad)
   | .inr hnone =>

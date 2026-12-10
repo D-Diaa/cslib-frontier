@@ -14,12 +14,15 @@ import CslibFrontier.Crypto.Computational.BulletproofRange
 
 register_result "bulletproofs-range-proof" where
   title := "Bulletproofs range proof with the inner-product argument: perfect completeness and \
-    perfect special honest-verifier zero knowledge"
+    exact-PMF special HVZK distribution equality"
   topic := "cryptography"
   sources := [
     { paper := BunzBootleBonehPoelstraWuilleMaxwell2018,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Corollary 2 (m = 1, single range proof) / Theorem 3 (completeness and \
+        perfect SHVZK distribution equality)",
+      locator := "Stanford author PDF (bulletproofs.pdf, June 20, 2018, SHA-256 f7b6c929): \
+        Definition 12 (p. 10), Definition 13 & §2.4 (p. 11), §4.1–4.2 & Corollary 2 (pp. 17–21), \
+        §4.3 & Theorem 3 (pp. 21–22), Appendix C (pp. 41–43)" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.BulletproofRange.verifies_prove,
@@ -34,13 +37,13 @@ register_result "bulletproofs-range-proof" where
     challenges (y, z, x, the scaling challenge w, and k halving challenges) given as data and \
     the vectors l(x), r(x) proved by the k-round inner-product argument of \
     Cslib.Crypto.Protocols.BulletproofIPA. Completeness holds for every value below 2 ^ n, \
-    blinding, prover coins, and challenges. Perfect special honest-verifier zero knowledge is an \
-    exact PMF equality between honest proofs under uniform prover coins and the simulator's \
-    output on V and the challenges, assuming c ↦ c • h is a bijection F ≃ G (discharged for \
-    h ≠ 0 in a PrimeOrderGroupFamily). Knowledge soundness (computational witness-extended \
-    emulation under the discrete-logarithm assumption) is not registered and is tracked in \
-    #13446: the library proves only the algebraic extraction step from a given transcript tree \
-    (Tree.extractIPA). The \
-    Fiat–Shamir transform and running time are not formalized. Primary-source locators are \
-    unverified: the IEEE text is paywalled and the IACR ePrint PDF was behind an anti-bot \
-    challenge."
+    blinding, prover coins, and challenges. Special honest-verifier zero knowledge is proved as \
+    exact PMF equality between honest proofs under uniform Coins and the simulator's output \
+    under uniform SimCoins given V and the challenges, assuming c ↦ c • h is a bijection F ≃ G \
+    (discharged for h ≠ 0 in a PrimeOrderGroupFamily); this omits Definition 12's PPT \
+    simulator efficiency bound (word-level encodings and running time are outside this model). \
+    Knowledge soundness (computational witness-extended emulation under the discrete-logarithm \
+    assumption) is not registered and is tracked in #13446: the library proves only the \
+    algebraic extraction step from a given transcript tree (Tree.extractIPA). The Fiat–Shamir \
+    transform is not formalized. IEEE S&P 2018 printed pagination (pp. 315–334) remains \
+    paywalled/unverified."

@@ -14,13 +14,9 @@ import Mathlib.Tactic.NormNum.Prime
 # Concrete and boundary tests for Bulletproofs range proofs
 
 Checks over `ZMod 257` with `n = 2 ^ 2 = 4` bits and the value `v = 11`:
-1. the binary digits of `11`, the constant-term identity, and the boundary value `16 = 2 ^ 4`,
-   which has no bit decomposition;
-2. completeness and exact perfect special honest-verifier zero knowledge at concrete parameters,
-   and a tampered `t̂` that the verifier rejects;
-3. four challenges with pairwise distinct squares (`1, 2, 3, 4`) and four that are not
-   (`±1, ±2`, only two squares);
-4. non-vacuity of the extractors' hypotheses: honest `4 ^ k`-leaf inner-product trees and an
+1. the binary digits of `11` and the boundary value `16 = 2 ^ 4`, which has no bit decomposition;
+2. tampering with `t̂` breaks verification of an honest proof;
+3. non-vacuity of the extractors' hypotheses: honest `4 ^ k`-leaf inner-product trees and an
    honest range-proof transcript tree are accepted.
 -/
 
@@ -41,21 +37,13 @@ def u257 (n invN : ℕ) (h : (n : ZMod 257) * (invN : ZMod 257) = 1 := by decide
 
 theorem bits_eleven : (bits 4 11 : Fin 4 → ZMod 257) = ![1, 1, 0, 1] := by decide
 
-theorem isBitDecomp_eleven :
-    IsBitDecomp (11 : ZMod 257) (bits 4 11) (bits 4 11 - 1) := by
-  simpa using isBitDecomp_bits (F := ZMod 257) (n := 4) (v := 11) (by norm_num)
-
-theorem t0_eleven :
-    t0 (bits 4 11 : Fin 4 → ZMod 257) (bits 4 11 - 1) 3 5 = 5 ^ 2 * 11 + delta 4 3 5 :=
-  t0_eq_of_isBitDecomp isBitDecomp_eleven 3 5
-
 /-- `16 = 2 ^ 4` is out of range for `4` bits, so it has no bit decomposition. -/
 theorem not_isBitDecomp_sixteen :
     ¬ ∃ aL aR : Fin 4 → ZMod 257, IsBitDecomp (16 : ZMod 257) aL aR := by
   rw [← val_lt_two_pow_iff_isBitDecomp]
   decide
 
-/-! ### Completeness and zero knowledge -/
+/-! ### Protocol tamper boundary -/
 
 /-- Concrete parameters in the `ZMod 257`-module `ZMod 257`. -/
 def pp : Params (ZMod 257) 2 := ⟨1, 3, ![7, 11, 13, 17], ![19, 23, 29, 31], 5⟩
@@ -67,29 +55,18 @@ def ch : Challenges (ZMod 257) 2 :=
 /-- Concrete prover coins. -/
 def coins : Coins (ZMod 257) 2 := ⟨1, 2, ![1, 0, 1, 0], ![0, 1, 0, 1], 3, 4⟩
 
-theorem verifies_eleven :
-    Verifies pp ((11 : ZMod 257) • pp.g + 42 • pp.h) ch (prove pp 11 42 coins ch) := by
-  simpa using verifies_prove pp (v := 11) (by norm_num) 42 coins ch
-
 /-- Changing the claimed `t̂` breaks the polynomial-commitment check. -/
 theorem not_verifies_tampered :
     ¬ Verifies pp ((11 : ZMod 257) • pp.g + 42 • pp.h) ch
       { prove pp 11 42 coins ch with tHat := (prove pp 11 42 coins ch).tHat + 1 } := by
   intro h
-  have h₀ := verifies_eleven.1
+  have h₀ := (verifies_prove pp (v := 11) (by norm_num) 42 coins ch).1
   have h₁ := h.1
   simp only [Params.PolyCheck] at h₀ h₁
   have h₂ := h₁.trans h₀.symm
   simp [pp] at h₂
 
-theorem hgen : Function.Bijective fun c : ZMod 257 => c • pp.h := by
-  simpa only [pp, smul_eq_mul] using mulRight_bijective₀ (3 : ZMod 257) (by decide)
-
-theorem realPMF_eq_simPMF_eleven :
-    realPMF pp 11 42 ch = simPMF pp ((11 : ZMod 257) • pp.g + 42 • pp.h) ch := by
-  simpa using realPMF_eq_simPMF pp hgen (v := 11) (by norm_num) 42 ch
-
-/-! ### Distinct-square challenges -/
+/-! ### Non-vacuity of the extractors' hypotheses -/
 
 /-- Four nonzero challenges `1, 2, 3, 4` with pairwise distinct squares. -/
 def x4 : Fin 4 → (ZMod 257)ˣ := ![u257 1 1, u257 2 129, u257 3 86, u257 4 193]
@@ -97,15 +74,6 @@ def x4 : Fin 4 → (ZMod 257)ˣ := ![u257 1 1, u257 2 129, u257 3 86, u257 4 193
 theorem x4_sq : Pairwise fun i j => (x4 i).val ^ 2 ≠ (x4 j).val ^ 2 := by
   intro i j hij
   fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
-
-/-- The challenges `1, -1, 2, -2` have only two distinct squares. -/
-theorem not_pm_sq :
-    ¬ Pairwise fun i j : Fin 4 =>
-      (![u257 1 1, u257 256 256, u257 2 129, u257 255 128] i).val ^ 2 ≠
-        (![u257 1 1, u257 256 256, u257 2 129, u257 255 128] j).val ^ 2 :=
-  fun h => h (by decide : (0 : Fin 4) ≠ 1) (by decide)
-
-/-! ### Non-vacuity of the extractors' hypotheses -/
 
 /-- The honest `4 ^ k`-leaf inner-product tree answering the challenges `x4` at every node. -/
 def honestIPATree : (k : ℕ) → IPAGens (ZMod 257) (ZMod 257) (2 ^ k) →

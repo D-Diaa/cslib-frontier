@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Computational.PedersenCommitment
 public import CslibFrontier.Crypto.Protocols.BulletproofRange
-import Mathlib.Tactic.Module
 
 /-!
 # Bulletproofs range proofs for Pedersen commitments over a prime-order group family
@@ -22,8 +21,9 @@ honest proofs are distributed exactly as the simulator's output.
 
 ## Main results
 
-* `Cslib.Crypto.PrimeOrderGroupFamily.realPMF_eq_simPMF_pedersenCommit`: perfect special
-  honest-verifier zero knowledge of the range proof for Pedersen commitments.
+* `Cslib.Crypto.PrimeOrderGroupFamily.realPMF_eq_simPMF_pedersenCommit`: exact-`PMF` special
+  honest-verifier zero-knowledge distribution equality of the range proof for Pedersen
+  commitments (without a PPT simulator efficiency bound).
 
 ## References
 
@@ -57,11 +57,6 @@ theorem realPMF_eq_simPMF_pedersenCommit (d : F.Desc) {h : F.Carrier d} (hh : h 
   have hgen : Function.Bijective fun c : ZMod (F.order d) => c • α • F.generator d := by
     simpa only [Function.comp_def, smul_smul] using
       (F.smul_generator_bijective d).comp (mulRight_bijective₀ α hα)
-  have hV : F.pedersenCommit d (α • F.generator d) v γ =
-      (v : ZMod (F.order d)) • F.generator d + γ • α • F.generator d := by
-    rw [F.pedersenCommit_smul_generator]
-    module
-  rw [hV]
   exact realPMF_eq_simPMF _ hgen hv γ ch
 
 end Cslib.Crypto.PrimeOrderGroupFamily

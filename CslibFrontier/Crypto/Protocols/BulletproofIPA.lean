@@ -40,7 +40,7 @@ generators `g, h : Fin n → G` and binding base `u : G` is defined by
 This module formalizes only deterministic completeness on fixed challenges (`ipaVerifies_ipaProve`,
 `ipaVerify_ipaProve_eq_true`), single-step 4-challenge algebraic extraction (`ipaExtract3_spec`,
 `ipaExtractStep`, `ipaExtractStep_of_foldWitness`, `foldWitness_of_ipaExtractStep_eq_witness`), and
-its recursive composition over a given `4 ^ k`-leaf accepting transcript tree (`ipaTreeExtract`):
+its recursive composition over a given `4 ^ k`-leaf accepting transcript tree (`IPATree.extract`):
 
 * Producing such a tree by rewinding a prover, interactive soundness / witness-extended emulation,
   Fiat–Shamir random-oracle security, and computational discrete-log reductions remain out of
@@ -80,7 +80,7 @@ its recursive composition over a given `4 ^ k`-leaf accepting transcript tree (`
 * `Cslib.Crypto.Protocols.BulletproofIPA.IPATree`,
   `Cslib.Crypto.Protocols.BulletproofIPA.IPATree.Accepts`,
   `Cslib.Crypto.Protocols.BulletproofIPA.DLRelation.ofFold`,
-  `Cslib.Crypto.Protocols.BulletproofIPA.ipaTreeExtract`: `4 ^ k`-leaf transcript trees with four
+  `Cslib.Crypto.Protocols.BulletproofIPA.IPATree.extract`: `4 ^ k`-leaf transcript trees with four
   distinct-square challenges per node, their acceptance, lifting of relations through one fold,
   and the recursive tree extractor returning an opening of `P` or a relation among `gens`.
 
@@ -1129,13 +1129,13 @@ which is tracked in #12979): from an accepting `4 ^ k`-leaf transcript tree, ret
 opening `w` of `P` under `gens` (with exact inner product) or a non-trivial relation among `gens`.
 Each node first extracts its four subtrees; a relation from any subtree is lifted by
 `DLRelation.ofFold`, and four openings are combined by `ipaExtractStep`. -/
-def ipaTreeExtract {F G : Type*} [Field F] [DecidableEq F] [AddCommGroup G] [Module F G] :
+def IPATree.extract {F G : Type*} [Field F] [DecidableEq F] [AddCommGroup G] [Module F G] :
     {k : ℕ} → (t : IPATree F G k) → (gens : IPAGens F G (2 ^ k)) → (P : G) →
       t.Accepts gens P → IPAExtractResult gens P
   | _, .leaf a b, _, _, h => .witness ⟨fun _ => a, fun _ => b⟩ h
   | _, .node round x hx children, gens, P, h =>
-    match ipaTreeExtract (children 0) _ _ (h 0), ipaTreeExtract (children 1) _ _ (h 1),
-        ipaTreeExtract (children 2) _ _ (h 2), ipaTreeExtract (children 3) _ _ (h 3) with
+    match (children 0).extract _ _ (h 0), (children 1).extract _ _ (h 1),
+        (children 2).extract _ _ (h 2), (children 3).extract _ _ (h 3) with
     | .relation r, _, _, _ => .relation r.ofFold
     | _, .relation r, _, _ => .relation r.ofFold
     | _, _, .relation r, _ => .relation r.ofFold
