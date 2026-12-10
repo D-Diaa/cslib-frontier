@@ -4076,6 +4076,7 @@ Craig Gentry, Chris Peikert, and Vinod Vaikuntanathan.
 "Trapdoors for Hard Lattices and New Cryptographic Constructions."
 *Proceedings of the 40th Annual ACM Symposium on Theory of Computing (STOC 2008)*, 197–206, 2008. https://doi.org/10.1145/1374376.1374407 . Full version (*How to Use a Short Basis: Trapdoors for Hard Lattices and New Cryptographic Constructions*, dated August 25, 2008, `https://eprint.iacr.org/2007/432`, SHA-256 `7e747881cddd16b7dcf82893682cb9b4c788d7cec5712f80aa4193f2bd30a5b3`) inspected on 2026-11-21: Section 4.1, Lemma 4.2 (1-D discrete Gaussian tail bound, printed p. 14) and Lemma 4.3 (`SampleZ` rejection sampler over `ℤ ∩ [c − s · t(n), c + s · t(n)]`, printed p. 15, including the capped-iteration remark at the end of its proof).
 In `Computability.Probabilistic.DiscreteGaussian1D`, `Cslib.Probability.sampleZ` implements the capped-trial strict-PPT variant over the padded integer proposal interval `[⌊c⌋ - R, ⌊c⌋ + R]` about `⌊c⌋` (`R = ⌊√⌊t² · s²⌋⌋ + 2`, containing the paper's window `ℤ ∩ [c − s · t, c + s · t]`) with explicit unary trial cap `maxTrials` and finite dyadic acceptance precision `prec`, proved in both dual-mass (`ρ_{1/s}(ℤ* \ {0}) ≤ ε ≤ 1/2`) and smoothing-parameter (`η_ε(ℤ) ≤ s`) forms.
+In `Algorithms.LatticeReduction.SampleD` and `Crypto.Computational.LWE.Trapdoor.SamplePre`, `sampleD` and `gpvSamplePre` cite STOC 2008 / ePrint `2007/432` following customary attribution without firsthand inspection of Section 4.1 Theorem 4.1 or Section 5 in this pass (`https://eprint.iacr.org/2007/432.pdf` returned HTTP 403 locally).
 
 <a id="gglrs00"></a>
 ## gglrs00
@@ -5915,6 +5916,14 @@ Annals of Mathematics (2) 59(3), 379–407, 1954. https://doi.org/10.2307/196970
 The manual attributes to it, following the customary attribution, the existence of two Turing-incomparable sets below `0′` by the finite extension method.
 No section or theorem locator is claimed.
 
+<a id="klein2000"></a>
+## klein2000
+
+Philip N. Klein.
+"Finding the Closest Lattice Vector When It's Unusually Close."
+*Proceedings of the Eleventh Annual ACM-SIAM Symposium on Discrete Algorithms (SODA 2000)*, 937–941, SIAM, 2000 (bibliography key `Klein2000`). https://dl.acm.org/doi/10.5555/350968.351042 . Bibliographic metadata only (`references.bib` and ACM Digital Library record checked); the full text was not inspected locally in this pass and no internal theorem locators are claimed.
+Cited in [SampleD.lean](../CslibFrontier/Algorithms/LatticeReduction/SampleD.lean) as the predecessor randomized nearest-plane rounding algorithm generalized by `sampleD`.
+
 <a id="kleinberg07"></a>
 ## kleinberg07
 
@@ -7146,6 +7155,14 @@ Jessica Ruth Metcalf-Burton.
 *Discrete Mathematics* 311(8–9), 651–662, 2011 (bibliography key `MetcalfBurton2011`). https://doi.org/10.1016/j.disc.2011.01.003; preprint arXiv:0809.3010v1, https://arxiv.org/pdf/0809.3010v1.pdf.
 Checked firsthand on 2026-12-09 UTC against the arXiv:0809.3010v1 PDF (10 pages, 123,396 bytes, SHA-256 `2dfa37504753e603c28cd86458f8ef32b79f2a7c7b0df273b89ae7830d541774`): Section 5 (p. 5, defining the Vámos matroid pairs `A, B, C, D`, the five circuit non-bases `AB, AC, BC, BD, CD`, and the two non-isomorphic ports `V_1` and `V_6`), Section 6, Theorem 9 (p. 8) and Section 7 (p. 10, proving `λ ≥ 2 / 17`, i.e., `shareRatio ≥ 19 / 17` and `infoRate ≤ 17 / 19`, for `V_6` via DFZ inequality (i)), and Section 6, Theorem 10 (pp. 8–9) and Section 7 (p. 10, proving `λ ≥ 2 / 19`, i.e., `shareRatio ≥ 21 / 19` and `infoRate ≤ 19 / 21`, for `V_1`); also reports [beimellivnepadro2008](#beimellivnepadro2008)'s earlier bounds `10 / 11` for `V_1` (`V_8`) and `9 / 10` for `V_6` (Abstract, Section 1 p. 2, and Section 6 p. 8).
 Cited in [VamosLowerBounds.lean](../CslibFrontier/Crypto/Protocols/SecretSharing/AccessStructure/VamosLowerBounds.lean) for `vamosRank`, `vamosV1Access`, `vamosV6Access`, `vamosV6_shareRatio_ge`, `vamosV1_shareRatio_ge`, and `AccessScheme.vamosPortAccess_exists_large_share`.
+
+<a id="miccianciopeikert2012"></a>
+## miccianciopeikert2012
+
+Daniele Micciancio and Chris Peikert.
+"Trapdoors for Lattices: Simpler, Tighter, Faster, Smaller."
+*Advances in Cryptology – EUROCRYPT 2012*, LNCS 7237, 700–718, Springer, 2012 (bibliography key `MicciancioPeikert2012`). https://doi.org/10.1007/978-3-642-29011-4_41 ; preprint https://eprint.iacr.org/2011/501 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass (`https://eprint.iacr.org/2011/501.pdf` returned HTTP 403 locally) and no internal theorem locators beyond customary attribution are verified here.
+Cited in [Trapdoor/Basic.lean](../CslibFrontier/Crypto/Computational/LWE/Trapdoor/Basic.lean), [Trapdoor/Gadget.lean](../CslibFrontier/Crypto/Computational/LWE/Trapdoor/Gadget.lean), and [Trapdoor/SamplePre.lean](../CslibFrontier/Crypto/Computational/LWE/Trapdoor/SamplePre.lean) (full-rank kernel basis `gpvMPFullBasis`, `gpvMPTrapdoor`, and `gpvMPTrapdoor_samplesShortPreimages`).
 
 <a id="micciancioregev2007"></a>
 ## micciancioregev2007
