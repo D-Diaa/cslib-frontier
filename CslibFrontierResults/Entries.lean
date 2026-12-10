@@ -3570,9 +3570,10 @@ register_result "fo-tc-nl" where
   scope := "A query defined by one FO(TC) sentence over a finite relational vocabulary with the \
     canonical numeric symbols, on Fin n with n ≥ 2, is in native NL under encStructure; \
     malformed tables and cardinalities below two are rejected. Closure is reflexive \
-    transitive closure on tuples of fixed width. Closures under negation are compiled \
-    directly by inductive counting rather than by appeal to NL = coNL. The converse, \
-    NL ⊆ FO(positive TC), is in the entry immerman-nl-capture."
+    transitive closure on tuples of fixed width. Membership is proved by structural induction \
+    in NL using L ⊆ NL for atomic formulas and shape checking, NL = coNL for negation, logspace \
+    truth-table closure for quantifiers, and polynomial-domain reachability closure for tuple TC. \
+    The converse, NL ⊆ FO(positive TC), is in the entry immerman-nl-capture."
 
 register_result "immerman-nl-capture" where
   title := "Immerman: FO(TC) and FO(positive TC) capture NL on ordered structures"
@@ -7980,9 +7981,7 @@ register_result "leftover-hash-secure-kdf" where
     lower bound qMin with 1/qMin negligible has such a KDF. linearHashKDF is polynomial time \
     whenever ℓ and b are (computableInPolyTime_linearHashKDF). DDH.withSeed, in the same \
     module, transfers DDH to the seeded family when the seed length is polynomial time; it has \
-    no counterpart in the book and is not listed. The hashed ElGamal corollary \
-    DDH.negligible_hashedElGamalCPAGame_ideal_linearHashKDF draws its exponents exactly and is \
-    a step, not part of this entry."
+    no counterpart in the book and is not listed."
 
 register_result "cramer-shoup-ddh-cca" where
   title := "Multiplicative Cramer–Shoup is CCA secure under DDH and a collision-resistant hash"
