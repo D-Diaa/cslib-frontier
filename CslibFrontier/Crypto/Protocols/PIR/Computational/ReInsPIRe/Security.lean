@@ -545,7 +545,7 @@ private theorem eval_sampleSecretResidues (F : ReInsPIReFamily) [∀ κ, NeZero 
 
 private theorem kskLaw_eq_bind {m q b_dec ℓ : ℕ} [NeZero q]
     (err : PMF (Negacyclic (ZMod q) (2 ^ m))) (s s_in : Negacyclic (ZMod q) (2 ^ m)) :
-    InspiRING.kskLaw b_dec ℓ err s s_in =
+    RLWE.kskLaw ℓ b_dec err s s_in =
       (PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) (2 ^ m))).bind fun kskA =>
         (PMF.pi fun _ : Fin ℓ => err).map fun e => ⟨fun j =>
           ⟨kskA j, kskA j * s + (2 ^ (j.val * b_dec) : ZMod q) • s_in + e j⟩⟩ := by
