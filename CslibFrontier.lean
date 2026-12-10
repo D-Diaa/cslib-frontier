@@ -10909,6 +10909,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.AffineDisperser
 public import CslibFrontier.Logics.Propositional.CNF.LocalLemma
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.PointCommutativity
 public import CslibFrontier.Computability.PCP.Approximation.LabelCover
+public import CslibFrontier.Crypto.Computational.RLWE.RNSArithmetic
 public import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson.AmpGeneratorCircuit
 public import CslibFrontier.Computability.Distributed.VectorClock.Clocks
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Word.PlanarDrawing
