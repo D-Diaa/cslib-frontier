@@ -6876,6 +6876,14 @@ Michael Luby.
 *SIAM Journal on Computing* 15(4), 1036–1053, 1986 (preliminary version in *STOC 1985*, 1–10). https://doi.org/10.1137/0215074 . Bibliographic metadata checked via DOI record on 2026-11-22 UTC; the paywalled SIAM journal PDF was not directly inspected, so internal theorem and page locators are not claimed.
 Credited for the randomized phase-based maximal independent set paradigm formalized in centralized random-priority form in [Algorithms/Lean/LubyMIS.lean](../CslibFrontier/Algorithms/Lean/LubyMIS.lean) and in synchronous `LOCAL` message-passing form (both the 2-round-per-phase random-priority variant and the 3-round-per-phase `1 / (2 d_H(v))` degree-weighted coin-flip variant following [Wattenhofer](#wattenhofer16), §7.2–§7.3, with the good-edge orientation argument also in [Alon, Babai and Itai](#alonbabaiitai1986), Lemma 4.4) in [LocalGraph/LubyMIS.lean](../CslibFrontier/Computability/Distributed/LocalGraph/LubyMIS.lean) (steps toward [#7505](https://github.com/cslib-community/cslib-frontier/issues/7505) and [#3270](https://github.com/cslib-community/cslib-frontier/issues/3270); Luby's pairwise-independent PRAM derandomization is not formalized).
 
+<a id="luby2002"></a>
+## luby2002
+
+Michael Luby.
+"LT Codes."
+*Proceedings of the 43rd Annual IEEE Symposium on Foundations of Computer Science (FOCS 2002)*, 271–280, 2002 (bibliography key `Luby2002`). https://doi.org/10.1109/SFCS.2002.1181950 . Bibliographic metadata checked via DOI record on 2026-12-10 UTC; the paywalled IEEE proceedings PDF was not directly inspected, so internal proposition, theorem, and page locators are not claimed.
+Formalized across three stacked layers tracked in [#13786](https://github.com/cslib-community/cslib-frontier/issues/13786): [LTCodes/Basic.lean](../CslibFrontier/Foundations/Data/Code/LTCodes/Basic.lean) defines the Ideal and Robust Soliton distributions (`idealSoliton`, `idealSolitonPMF`, `robustSoliton`, `robustSolitonPMF`) with exact normalization, logarithmic expected-degree bounds, overhead bounds, and single-step release / cumulative coverage identities (`idealSoliton_release_prob_eq`, `idealSoliton_cov_sum_eq`); [LTCodes/Peeling.lean](../CslibFrontier/Foundations/Data/Code/LTCodes/Peeling.lean) defines the bipartite LT encoder (`ltEncode`), deterministic degree-1 peeling decoder (`ltPeel`), soundness (`ltPeel_sound`), ripple-nonemptiness completeness (`ltPeel_complete_iff_ripple_nonempty`), stopping-set confluence (`ltPeelComplete_iff_no_stoppingSet`), and encoding injectivity / positive `Cslib.Code.minDist` (`ltEncode_injective_of_ltPeelComplete`); and [LTCodes/Bounds.lean](../CslibFrontier/Foundations/Data/Code/LTCodes/Bounds.lean) establishes the Phase 1A/1B release-rate lower bounds (`robustSoliton_release_ge_phase1A`, `robustSoliton_release_ge_phase1B`) and Phase 2 cumulative coverage bound (`robustSoliton_cov_sum_ge`).
+
 <a id="lundeliuslynch1984"></a>
 ## lundeliuslynch1984
 
