@@ -25,12 +25,10 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Computability.Probabilistic.PPT.Extension
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
-import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Repeat
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
-import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
@@ -232,12 +230,12 @@ instance {d q n_b l : ℕ} [NeZero q] : Fintype (BDLOPCommitment d q n_b l) :=
 instance {d q n_b l : ℕ} : Nonempty (BDLOPCommitment d q n_b l) :=
   ⟨⟨0, 0⟩⟩
 
-/-- A relaxed BDLOP opening `(f_bar, r, m)` of a commitment with relaxation factor `f_bar`,
+/-- A relaxed BDLOP opening `(fBar, r, m)` of a commitment with relaxation factor `fBar`,
 integer randomness `r`, and message `m`. -/
 @[ext]
 structure BDLOPRelaxedOpening (d q n_b l k : ℕ) where
-  /-- Integer relaxation polynomial `f_bar`. -/
-  f_bar : Fin d → ℤ
+  /-- Integer relaxation polynomial `fBar`. -/
+  fBar : Fin d → ℤ
   /-- Opening integer randomness vector `r`. -/
   r : Fin k → Fin d → ℤ
   /-- Committed message vector `m`. -/
@@ -260,24 +258,24 @@ structure BDLOPBindingOutput (d q n_b l k : ℕ) where
   t₁ := moduleSISMap key.A₁ r
   t₂ := moduleSISMap key.A₂ r + m
 
-/-- A relaxed (weak) BDLOP opening `op = ⟨f_bar, r, m⟩` of commitment `com` with bounds
-`(B_f, B_open)`: `Negacyclic.castPoly (Negacyclic.ofCoeffs f_bar)` is a unit in
-`Negacyclic (ZMod q) d`, `‖f_bar‖_∞ ≤ B_f`, `‖r‖_∞ ≤ B_open`, `A₁ · r = f_bar · com.t₁`, and
-`A₂ · r + f_bar · m = f_bar · com.t₂`. -/
+/-- A relaxed (weak) BDLOP opening `op = ⟨fBar, r, m⟩` of commitment `com` with bounds
+`(B_f, B_open)`: `Negacyclic.castPoly (Negacyclic.ofCoeffs fBar)` is a unit in
+`Negacyclic (ZMod q) d`, `‖fBar‖_∞ ≤ B_f`, `‖r‖_∞ ≤ B_open`, `A₁ · r = fBar · com.t₁`, and
+`A₂ · r + fBar · m = fBar · com.t₂`. -/
 @[expose] def IsBDLOPRelaxedOpening {d q n_b l k : ℕ}
     (key : BDLOPKey d q n_b l k) (com : BDLOPCommitment d q n_b l)
     (op : BDLOPRelaxedOpening d q n_b l k) (B_f B_open : ℕ) : Prop :=
-  IsUnit (Negacyclic.castPoly (q := q) (Negacyclic.ofCoeffs op.f_bar)) ∧
-  (∀ i, |op.f_bar i| ≤ B_f) ∧
+  IsUnit (Negacyclic.castPoly (q := q) (Negacyclic.ofCoeffs op.fBar)) ∧
+  (∀ i, |op.fBar i| ≤ B_f) ∧
   (∀ j i, |op.r j i| ≤ B_open) ∧
   moduleSISMap key.A₁ (fun j i => (op.r j i : ZMod q)) =
-    (fun i => negacyclicMul (fun t => (op.f_bar t : ZMod q)) (com.t₁ i)) ∧
+    (fun i => negacyclicMul (fun t => (op.fBar t : ZMod q)) (com.t₁ i)) ∧
   moduleSISMap key.A₂ (fun j i => (op.r j i : ZMod q)) +
-      (fun i => negacyclicMul (fun t => (op.f_bar t : ZMod q)) (op.m i)) =
-    (fun i => negacyclicMul (fun t => (op.f_bar t : ZMod q)) (com.t₂ i))
+      (fun i => negacyclicMul (fun t => (op.fBar t : ZMod q)) (op.m i)) =
+    (fun i => negacyclicMul (fun t => (op.fBar t : ZMod q)) (com.t₂ i))
 
 /-- Every honest BDLOP commitment with short integer randomness `‖r‖_∞ ≤ B_open` admits a relaxed
-opening with unit relaxation factor `f_bar = 1`. -/
+opening with unit relaxation factor `fBar = 1`. -/
 theorem bdlopCommit_isBDLOPRelaxedOpening {d q n_b l k B_f B_open : ℕ}
     (key : BDLOPKey d q n_b l k) (r : Fin k → Fin d → ℤ) (m : Fin l → Fin d → ZMod q)
     (hBf : 1 ≤ B_f) (hr : ∀ j i, |r j i| ≤ B_open) :
@@ -398,7 +396,7 @@ theorem bdlop_binding_of_moduleSIS {d q n_b l k B_f B_open : ℕ}
     (ho₂ : IsBDLOPRelaxedOpening key com op₂ B_f B_open)
     (hm : op₁.m ≠ op₂.m) :
     ModuleSIS.IsSolution key.A₁ (2 * d * B_f * B_open)
-      (fun j => negacyclicMul op₂.f_bar (op₁.r j) - negacyclicMul op₁.f_bar (op₂.r j)) :=
+      (fun j => negacyclicMul op₂.fBar (op₁.r j) - negacyclicMul op₁.fBar (op₂.r j)) :=
   bdlop_binding_of_isUnit key com ho₁.1 ho₂.1 ho₁.2.1 ho₂.2.1 ho₁.2.2.1 ho₂.2.2.1
     ho₁.2.2.2.1 ho₂.2.2.2.1 ho₁.2.2.2.2 ho₂.2.2.2.2 hm
 
@@ -436,7 +434,7 @@ theorem encodeBDLOPKey_injective {d q n_b l k : ℕ} [NeZero q] :
 @[expose] def encodeBDLOPRelaxedOpening {d q n_b l k : ℕ}
     (op : BDLOPRelaxedOpening d q n_b l k) : List Bool :=
   encProd (encList encIntBin) (encProd (encList (encList encIntBin)) (encList (encList encNat)))
-    (List.ofFn op.f_bar, List.ofFn fun j => List.ofFn (op.r j),
+    (List.ofFn op.fBar, List.ofFn fun j => List.ofFn (op.r j),
       List.ofFn fun j => List.ofFn fun i => (op.m j i).val)
 
 /-- Canonical prefix-free encoding of a `BDLOPBindingOutput`. -/
@@ -513,7 +511,7 @@ output contains two valid relaxed openings of `out.com` to distinct messages `m�
     IsBDLOPRelaxedOpening key out.com out.opening₂ β_f β_r)
 
 /-- Modular matrix sampler drawing independent entries via `ProbComp.sampleModNat width q`. -/
-@[expose] noncomputable def sampleModMatrix (rows cols deg width q : ℕ) [NeZero q] :
+@[expose] noncomputable def sampleModMatrix (rows cols deg width q : ℕ) :
     ProbComp (Matrix (Fin rows) (Fin cols) (Fin deg → ZMod q)) :=
   OracleComp.replicateFin rows (OracleComp.replicateFin cols
     (OracleComp.replicateFin deg ((Nat.cast : ℕ → ZMod q) <$> ProbComp.sampleModNat width q)))
@@ -537,14 +535,14 @@ on Hermite right block `A₁_right`, sample `A₂_right` via `ProbComp.sampleMod
 prec κ) (q κ)`, run `𝒜` on `bdlopSystematicKey A₁_right A₂_right`, and return
 `f₂ · r₁ - f₁ · r₂`. -/
 @[expose] noncomputable def bdlopBindingToHermiteSIS
-    (n_b l k_s d q prec : ℕ → ℕ) [∀ κ, NeZero (q κ)]
+    (n_b l k_s d q prec : ℕ → ℕ)
     (𝒜 : BDLOPBindingAdversary n_b l k_s d q)
     (κ : ℕ) (A₁_right : Matrix (Fin (n_b κ)) (Fin (l κ + k_s κ)) (Fin (d κ) → ZMod (q κ))) :
     ProbComp (Fin (n_b κ + (l κ + k_s κ)) → Fin (d κ) → ℤ) := do
   let A₂_right ← sampleModMatrix (l κ) (k_s κ) (d κ) ((q κ).size + prec κ) (q κ)
   let out ← 𝒜 κ (bdlopSystematicKey A₁_right A₂_right)
-  return fun j => negacyclicMul out.opening₂.f_bar (out.opening₁.r j) -
-    negacyclicMul out.opening₁.f_bar (out.opening₂.r j)
+  return fun j => negacyclicMul out.opening₂.fBar (out.opening₁.r j) -
+    negacyclicMul out.opening₁.fBar (out.opening₂.r j)
 
 private def unitPolyResidues (d q : ℕ) : List ℕ :=
   (List.range d).map fun t => if t = 0 then 1 % q else 0
@@ -566,7 +564,7 @@ private def a2Residues (n_b l d q : ℕ) (R : List (List (List ℕ))) :
       if j = i then unitPolyResidues d q else zeroPolyResidues d) ++
     R.getD i []
 
-private theorem polyResidues_unit {d q : ℕ} [NeZero q] :
+private theorem polyResidues_unit {d q : ℕ} :
     polyResidues ((1 : Negacyclic (ZMod q) d).coeffs) = unitPolyResidues d q := by
   apply List.ext_getElem (by simp [polyResidues, unitPolyResidues]) fun t ht _ => ?_
   have htd : t < d := by simpa [polyResidues] using ht
@@ -581,7 +579,7 @@ private theorem polyResidues_zero {d q : ℕ} :
   apply List.ext_getElem (by simp [polyResidues, zeroPolyResidues]) fun t ht _ => ?_
   simp [polyResidues, zeroPolyResidues]
 
-private theorem hermiteResidues_eq {n_b k d q : ℕ} [NeZero q]
+private theorem hermiteResidues_eq {n_b k d q : ℕ}
     (A : Matrix (Fin n_b) (Fin k) (Fin d → ZMod q)) :
     hermiteResidues n_b d q (List.ofFn fun i => polyVecResidues (A i)) =
       List.ofFn fun i => polyVecResidues (ModuleSIS.hermiteMatrix A i) := by
@@ -603,7 +601,7 @@ private theorem hermiteResidues_eq {n_b k d q : ℕ} [NeZero q]
     rw [show (⟨j, hjb⟩ : Fin (n_b + k)) = Fin.natAdd n_b ⟨j - n_b, hjk⟩ by ext; simp; omega,
       Fin.append_right]
 
-private theorem a2Residues_eq {n_b l k_s d q : ℕ} [NeZero q]
+private theorem a2Residues_eq {n_b l k_s d q : ℕ}
     (A₁_right : Matrix (Fin n_b) (Fin (l + k_s)) (Fin d → ZMod q))
     (A₂_right : Matrix (Fin l) (Fin k_s) (Fin d → ZMod q)) :
     a2Residues n_b l d q (List.ofFn fun i => polyVecResidues (A₂_right i)) =
@@ -726,21 +724,21 @@ private theorem flatten_ofFn_diff {k d : ℕ} (z : Fin k → Fin d → ℤ) :
 private theorem extractBindingDiffWord_encode {d q n_b l k : ℕ}
     (out : BDLOPBindingOutput d q n_b l k) :
     extractBindingDiffWord k d (encodeBDLOPBindingOutput out) =
-      ModuleSIS.encodeVec (fun j => negacyclicMul out.opening₂.f_bar (out.opening₁.r j) -
-        negacyclicMul out.opening₁.f_bar (out.opening₂.r j)) := by
+      ModuleSIS.encodeVec (fun j => negacyclicMul out.opening₂.fBar (out.opening₁.r j) -
+        negacyclicMul out.opening₁.fBar (out.opening₂.r j)) := by
   unfold extractBindingDiffWord ModuleSIS.encodeVec SIS.encodeVec
   simp only [encodeBDLOPBindingOutput, encodeBDLOPRelaxedOpening, Decoder.decode_enc]
   rw [List.take_of_length_le List.length_ofFn.le, List.take_of_length_le List.length_ofFn.le]
   have hrows : ((List.range k).map fun j =>
-      let p₁ := mulZJet (2 * d) (List.ofFn out.opening₂.f_bar)
+      let p₁ := mulZJet (2 * d) (List.ofFn out.opening₂.fBar)
         (((List.ofFn fun j => List.ofFn (out.opening₁.r j)).getD j []).take d)
-      let p₂ := mulZJet (2 * d) (List.ofFn out.opening₁.f_bar)
+      let p₂ := mulZJet (2 * d) (List.ofFn out.opening₁.fBar)
         (((List.ofFn fun j => List.ofFn (out.opening₂.r j)).getD j []).take d)
       (List.range d).map fun t => (p₁.getD t 0 - p₁.getD (d + t) 0) -
         (p₂.getD t 0 - p₂.getD (d + t) 0)) =
       List.ofFn fun j : Fin k => List.ofFn fun t : Fin d =>
-        negacyclicMul out.opening₂.f_bar (out.opening₁.r j) t -
-          negacyclicMul out.opening₁.f_bar (out.opening₂.r j) t := by
+        negacyclicMul out.opening₂.fBar (out.opening₁.r j) t -
+          negacyclicMul out.opening₁.fBar (out.opening₂.r j) t := by
     apply List.ext_getElem (by simp) fun j hj _ => ?_
     have hjk : j < k := by simpa using hj
     apply List.ext_getElem (by simp) fun t ht _ => ?_
@@ -897,11 +895,11 @@ theorem isPPT_bdlopBindingToHermiteSIS
         (W (κ, encodeBDLOPKey key)).eval from PMF.bind_pure_comp _ _, ← h𝒜w]
   rw [show ((𝒜 κ (bdlopSystematicKey x.matrix A₂)).eval.bind fun out =>
       PMF.map ModuleSIS.encodeVec (PMF.pure fun j =>
-        negacyclicMul out.opening₂.f_bar (out.opening₁.r j) -
-          negacyclicMul out.opening₁.f_bar (out.opening₂.r j))) =
+        negacyclicMul out.opening₂.fBar (out.opening₁.r j) -
+          negacyclicMul out.opening₁.fBar (out.opening₂.r j))) =
       PMF.map (fun out => ModuleSIS.encodeVec fun j =>
-        negacyclicMul out.opening₂.f_bar (out.opening₁.r j) -
-          negacyclicMul out.opening₁.f_bar (out.opening₂.r j)) (𝒜 κ key).eval from by
+        negacyclicMul out.opening₂.fBar (out.opening₁.r j) -
+          negacyclicMul out.opening₁.fBar (out.opening₂.r j)) (𝒜 κ key).eval from by
     rw [← PMF.bind_pure_comp]; congr 1; funext out
     rw [← PMF.bind_pure_comp, PMF.pure_bind]; rfl]
   refine congrArg (fun f => PMF.map f (ProbComp.eval (𝒜 κ key))) ?_
@@ -917,8 +915,8 @@ private theorem bdlop_binding_closeTo_hermite
       (ProbComp.eval (𝒜 κ (bdlopSystematicKey A₁ A₂))).bind fun out =>
         PMF.pure (decide (ModuleSIS.IsSolution (ModuleSIS.hermiteMatrix A₁)
           (2 * d κ * β_f κ * β_r κ)
-          (fun j => negacyclicMul out.opening₂.f_bar (out.opening₁.r j) -
-            negacyclicMul out.opening₁.f_bar (out.opening₂.r j))))) :
+          (fun j => negacyclicMul out.opening₂.fBar (out.opening₁.r j) -
+            negacyclicMul out.opening₁.fBar (out.opening₂.r j))))) :
     CloseTo
       ((PMF.uniformOfFintype _).bind fun A₁ => (PMF.uniformOfFintype _).bind fun A₂ =>
         test A₁ A₂)
@@ -966,8 +964,8 @@ theorem bdlop_binding_succProbability_le_hermiteExperiment
     (ProbComp.eval (𝒜 κ (bdlopSystematicKey A₁ A₂))).bind fun out =>
       PMF.pure (decide (ModuleSIS.IsSolution (ModuleSIS.hermiteMatrix A₁)
         (2 * d κ * β_f κ * β_r κ)
-        (fun j => negacyclicMul out.opening₂.f_bar (out.opening₁.r j) -
-          negacyclicMul out.opening₁.f_bar (out.opening₂.r j))))
+        (fun j => negacyclicMul out.opening₂.fBar (out.opening₁.r j) -
+          negacyclicMul out.opening₁.fBar (out.opening₂.r j))))
   have hmono :
       Game.succProbability (ProbComp.eval (bdlopBindingExperiment (β_f κ) (β_r κ) (𝒜 κ))) ≤
       Game.succProbability ((PMF.uniformOfFintype _).bind fun A₁ =>
@@ -1167,24 +1165,6 @@ private def bdlopRealEquiv {n_b l k_s d q : ℕ}
       exact sub_add_cancel _ _
     · simp
 
-private theorem uniformOfFintype_bind_prod {α β γ : Type*} [Fintype α] [Nonempty α]
-    [Fintype β] [Nonempty β] (k : α × β → PMF γ) :
-    (PMF.uniformOfFintype α).bind (fun a => (PMF.uniformOfFintype β).bind (fun b => k (a, b))) =
-      (PMF.uniformOfFintype (α × β)).bind k := by
-  rw [← PMF.uniformOfFintype_prod, PMF.bind_bind]
-  refine congrArg (PMF.bind _) (funext fun _ => ?_)
-  rw [PMF.bind_map]
-  rfl
-
-private theorem uniformOfFintype_bind_uncurry {α β γ : Type*} [Fintype α] [Nonempty α]
-    [Fintype β] [Nonempty β] (f : α → β → PMF γ) :
-    (PMF.uniformOfFintype α).bind (fun a => (PMF.uniformOfFintype β).bind (f a)) =
-      (PMF.uniformOfFintype (α × β)).bind (fun p => f p.1 p.2) := by
-  rw [← PMF.uniformOfFintype_prod, PMF.bind_bind]
-  refine congrArg (PMF.bind _) (funext fun _ => ?_)
-  rw [PMF.bind_map]
-  rfl
-
 private def bdlopRightSplitEquiv {n_b l k_s d q : ℕ} :
     ((Fin n_b → Fin l → Fin d → ZMod q) × Matrix (Fin n_b) (Fin k_s) (Fin d → ZMod q)) ≃
       Matrix (Fin n_b) (Fin (l + k_s)) (Fin d → ZMod q) where
@@ -1216,6 +1196,33 @@ private def bdlopTargetEquiv {n_b l d q : ℕ}
       exact sub_add_cancel _ _
     · simp
 
+private theorem uniform_bdlopRightSplit_bind {n_b l k_s d q : ℕ} [NeZero q] {γ : Type*}
+    (f : Matrix (Fin n_b) (Fin (l + k_s)) (Fin d → ZMod q) → PMF γ) :
+    (PMF.uniformOfFintype (Fin n_b → Fin l → Fin d → ZMod q)).bind (fun A₁₁ =>
+      (PMF.uniformOfFintype (Matrix (Fin n_b) (Fin k_s) (Fin d → ZMod q))).bind fun A₁₂ =>
+        f (bdlopRightSplitEquiv (n_b := n_b) (l := l) (k_s := k_s) (d := d) (q := q)
+          (A₁₁, A₁₂))) =
+      (PMF.uniformOfFintype (Matrix (Fin n_b) (Fin (l + k_s)) (Fin d → ZMod q))).bind f := by
+  relabel_uniform (bdlopRightSplitEquiv (n_b := n_b) (l := l) (k_s := k_s) (d := d) (q := q))
+
+private theorem uniform_bdlopReal_bind {n_b l k_s d q : ℕ} [NeZero q] {γ : Type*}
+    (A₁₁ : Fin n_b → Fin l → Fin d → ZMod q)
+    (f : Matrix (Fin n_b) (Fin k_s) (Fin d → ZMod q) →
+      Matrix (Fin l) (Fin k_s) (Fin d → ZMod q) → PMF γ) :
+    (PMF.uniformOfFintype (Matrix (Fin n_b) (Fin k_s) (Fin d → ZMod q))).bind (fun A₁₂ =>
+      (PMF.uniformOfFintype (Matrix (Fin l) (Fin k_s) (Fin d → ZMod q))).bind (f A₁₂)) =
+      (PMF.uniformOfFintype (Matrix (Fin (n_b + l)) (Fin k_s) (Fin d → ZMod q))).bind fun A =>
+        f (bdlopRealEquiv A₁₁ A).1 (bdlopRealEquiv A₁₁ A).2 := by
+  relabel_uniform ← (bdlopRealEquiv A₁₁)
+
+private theorem uniform_bdlopTarget_bind {n_b l d q : ℕ} [NeZero q] {γ : Type*}
+    (A₁₁ : Fin n_b → Fin l → Fin d → ZMod q) (m : Fin l → Fin d → ZMod q)
+    (f : BDLOPCommitment d q n_b l → PMF γ) :
+    (PMF.uniformOfFintype (Fin (n_b + l) → Fin d → ZMod q)).bind (fun b =>
+      f (bdlopTargetEquiv A₁₁ m b)) =
+      (PMF.uniformOfFintype (BDLOPCommitment d q n_b l)).bind f := by
+  relabel_uniform (bdlopTargetEquiv A₁₁ m)
+
 private theorem bdlopHidingGame_eq_moduleLWE_realGame {n_b l k_s d q : ℕ} [NeZero q]
     (r₁Law : PMF (Fin n_b → Fin d → ZMod q))
     (r₂Law : PMF (Fin l → Fin d → ZMod q))
@@ -1234,14 +1241,10 @@ private theorem bdlopHidingGame_eq_moduleLWE_realGame {n_b l k_s d q : ℕ} [NeZ
         D (bdlopSystematicKey A₁_right A_bot, ⟨b₁ + moduleSISMap A₁₁ b₂, b₂ + m⟩)) := by
   unfold bdlopHidingGame ModuleLWE.realGame bdlopCombineError
   simp only [ModuleLWE.eval_realExperiment, pmf_norm, ProbComp.eval_uniform]
-  rw [(Probability.PMF.uniformOfFintype_bind_bijective
-    (bdlopRightSplitEquiv (n_b := n_b) (l := l) (k_s := k_s) (d := d) (q := q)).bijective
-    fun _ => rfl).symm, ← uniformOfFintype_bind_prod]
+  rw [← uniform_bdlopRightSplit_bind]
   conv_lhs =>
     arg 2; ext A₁₁
-    rw [uniformOfFintype_bind_uncurry,
-      (Probability.PMF.uniformOfFintype_bind_bijective (bdlopRealEquiv A₁₁).bijective
-        fun _ => rfl).symm]
+    rw [uniform_bdlopReal_bind A₁₁]
   conv_rhs =>
     rw [show PMF.uniformOfFintype (Matrix (Fin n_b) (Fin l) (Fin d → ZMod q)) =
       PMF.uniformOfFintype (Fin n_b → Fin l → Fin d → ZMod q) from rfl]
@@ -1263,18 +1266,13 @@ private theorem bdlopUniformGame_eq_moduleLWE_randomGame {n_b l k_s d q : ℕ} [
         D (bdlopSystematicKey A₁_right A_bot, ⟨b₁ + moduleSISMap A₁₁ b₂, b₂ + m⟩)) := by
   unfold bdlopUniformGame ModuleLWE.randomGame
   simp only [ModuleLWE.eval_randomExperiment, pmf_norm, ProbComp.eval_uniform]
-  rw [(Probability.PMF.uniformOfFintype_bind_bijective
-    (bdlopRightSplitEquiv (n_b := n_b) (l := l) (k_s := k_s) (d := d) (q := q)).bijective
-    fun _ => rfl).symm, ← uniformOfFintype_bind_prod]
+  rw [← uniform_bdlopRightSplit_bind]
   conv_lhs =>
     arg 2; ext A₁₁; arg 2; ext A₁₂; arg 2; ext A₂
-    rw [(Probability.PMF.uniformOfFintype_bind_bijective (bdlopTargetEquiv A₁₁ m).bijective
-      fun _ => rfl).symm]
+    rw [← uniform_bdlopTarget_bind A₁₁ m]
   conv_lhs =>
     arg 2; ext A₁₁
-    rw [uniformOfFintype_bind_uncurry,
-      (Probability.PMF.uniformOfFintype_bind_bijective (bdlopRealEquiv A₁₁).bijective
-        fun _ => rfl).symm]
+    rw [uniform_bdlopReal_bind A₁₁]
   conv_rhs =>
     rw [show PMF.uniformOfFintype (Matrix (Fin n_b) (Fin l) (Fin d → ZMod q)) =
       PMF.uniformOfFintype (Fin n_b → Fin l → Fin d → ZMod q) from rfl]
@@ -1446,7 +1444,7 @@ private theorem bdlopHidingBuildWord_eq_A12 {n_b l k_s d q : ℕ} [NeZero q]
   rw [negacyclicInnerResidues_polyVecResidues, addResidues_polyResidues]
   rfl
 
-private theorem list_range_getD_ofFn_castAdd {α : Type*} [Inhabited α] (n_b l : ℕ) (dflt : α)
+private theorem list_range_getD_ofFn_castAdd {α : Type*} (n_b l : ℕ) (dflt : α)
     (f : Fin (n_b + l) → α) :
     (List.range n_b).map (fun i => (List.ofFn f).getD i dflt) =
       List.ofFn fun i : Fin n_b => f (Fin.castAdd l i) := by
@@ -1454,7 +1452,7 @@ private theorem list_range_getD_ofFn_castAdd {α : Type*} [Inhabited α] (n_b l 
   have hi' : i < n_b := by simpa using hi
   simp [List.getD_eq_getElem?_getD, List.getElem?_ofFn, show i < n_b + l by omega, Fin.castAdd]
 
-private theorem list_range_getD_ofFn_natAdd {α : Type*} [Inhabited α] (n_b l : ℕ) (dflt : α)
+private theorem list_range_getD_ofFn_natAdd {α : Type*} (n_b l : ℕ) (dflt : α)
     (f : Fin (n_b + l) → α) :
     (List.range l).map (fun i => (List.ofFn f).getD (n_b + i) dflt) =
       List.ofFn fun i : Fin l => f (Fin.natAdd n_b i) := by
@@ -1462,7 +1460,7 @@ private theorem list_range_getD_ofFn_natAdd {α : Type*} [Inhabited α] (n_b l :
   have hi' : i < l := by simpa using hi
   simp [List.getD_eq_getElem?_getD, List.getElem?_ofFn, hi', Fin.natAdd]
 
-private theorem bdlopHidingBuildWord_eq_key1 {n_b l k_s d q : ℕ} [NeZero q]
+private theorem bdlopHidingBuildWord_eq_key1 {n_b l k_s d q : ℕ}
     (A₁₁ : Matrix (Fin n_b) (Fin l) (Fin d → ZMod q))
     (A_lwe : Matrix (Fin (n_b + l)) (Fin k_s) (Fin d → ZMod q)) :
     let A_top : Matrix (Fin n_b) (Fin k_s) (Fin d → ZMod q) := fun i => A_lwe (Fin.castAdd l i)
@@ -1635,17 +1633,12 @@ private theorem bdlopHidingEnsemble_eq_cont (n_b l k_s d q : ℕ → ℕ) [∀ �
           (ModuleLWE.sampleLaw (r₃Law κ) (bdlopCombineError (r₁Law κ) (r₂Law κ))).map fun pair =>
             bdlopMkView (n_b κ) (l κ) (k_s κ) (d κ) (q κ) (m κ) A₁₁ pair.1 pair.2 := by
   unfold bdlopHidingEnsemble bdlopSystematicKeyLaw ModuleLWE.sampleLaw bdlopCombineError
-  simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-  rw [(Probability.PMF.uniformOfFintype_bind_bijective
-    (bdlopRightSplitEquiv (n_b := n_b κ) (l := l κ) (k_s := k_s κ) (d := d κ)
-      (q := q κ)).bijective fun _ => rfl).symm, ← uniformOfFintype_bind_prod]
+  simp only [pmf_norm, Function.comp_def]
+  rw [← uniform_bdlopRightSplit_bind]
   conv_lhs =>
     arg 2; ext A₁₁
-    rw [uniformOfFintype_bind_uncurry,
-      (Probability.PMF.uniformOfFintype_bind_bijective (bdlopRealEquiv A₁₁).bijective
-        fun _ => rfl).symm]
-  simp only [bdlopMkView, pmf_norm, ← PMF.bind_pure_comp, Function.comp_def, PMF.bind_bind,
-    PMF.pure_bind]
+    rw [uniform_bdlopReal_bind A₁₁]
+  simp only [bdlopMkView, pmf_norm, ← PMF.bind_pure_comp, Function.comp_def]
   pmf_swap
   refine congrArg PMF.pure (congrArg (encProd encBits encBits) (Prod.ext ?_ ?_))
   · exact congrArg encodeBDLOPKey rfl
@@ -1720,22 +1713,16 @@ private theorem bdlopUniformEnsemble_eq_cont (n_b l k_s d q : ℕ → ℕ) [∀ 
             (Fin (n_b κ + l κ) → Fin (d κ) → ZMod (q κ)))).map fun pair =>
             bdlopMkView (n_b κ) (l κ) (k_s κ) (d κ) (q κ) m A₁₁ pair.1 pair.2 := by
   unfold bdlopUniformEnsemble bdlopSystematicKeyLaw
-  simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def]
-  rw [(Probability.PMF.uniformOfFintype_bind_bijective
-    (bdlopRightSplitEquiv (n_b := n_b κ) (l := l κ) (k_s := k_s κ) (d := d κ)
-      (q := q κ)).bijective fun _ => rfl).symm, ← uniformOfFintype_bind_prod]
+  simp only [pmf_norm, Function.comp_def]
+  rw [← uniform_bdlopRightSplit_bind]
   conv_lhs =>
     arg 2; ext A₁₁; arg 2; ext A₁₂; arg 2; ext A₂
-    rw [← PMF.bind_pure_comp,
-      (Probability.PMF.uniformOfFintype_bind_bijective (bdlopTargetEquiv A₁₁ m).bijective
-        fun _ => rfl).symm]
+    rw [← PMF.bind_pure_comp, ← uniform_bdlopTarget_bind A₁₁ m]
   conv_lhs =>
     arg 2; ext A₁₁
-    rw [uniformOfFintype_bind_uncurry,
-      (Probability.PMF.uniformOfFintype_bind_bijective (bdlopRealEquiv A₁₁).bijective
-        fun _ => rfl).symm]
-  simp only [bdlopMkView, ← PMF.bind_pure_comp, Function.comp_def,
-    ← PMF.uniformOfFintype_prod, PMF.bind_bind]
+    rw [uniform_bdlopReal_bind A₁₁]
+  simp only [bdlopMkView, pmf_norm, ← PMF.bind_pure_comp, Function.comp_def,
+    ← PMF.uniformOfFintype_prod]
   pmf_swap
 
 private theorem bdlop_hiding_closeTo_uniform (n_b l k_s d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]

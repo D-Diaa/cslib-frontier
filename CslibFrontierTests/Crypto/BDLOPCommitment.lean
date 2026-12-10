@@ -133,8 +133,8 @@ example :
         IsBDLOPRelaxedOpening sampleKey com op₂ 1 40 ∧
         op₁.m ≠ op₂.m ∧
         ModuleSIS.IsSolution sampleKey.A₁ (2 * 1 * 1 * 40)
-          (fun j => negacyclicMul op₂.f_bar (op₁.r j) -
-            negacyclicMul op₁.f_bar (op₂.r j)) := by
+          (fun j => negacyclicMul op₂.fBar (op₁.r j) -
+            negacyclicMul op₁.fBar (op₂.r j)) := by
   intro m₁ m₂ com
   let r₁ := vec3 0 40 0
   let r₂ := vec3 0 0 1
@@ -490,9 +490,7 @@ example :
     exact isUnit_cast_const 1 1 (by decide)
   exact ⟨hsol, hunit, bdlop_relaxedOpening_of_augmentedSolution sampleKey com₁ hsol hunit⟩
 
-/-- Negative boundary witness: a zero relaxation factor `f_bar = 0` cannot satisfy
-`IsBDLOPRelaxedOpening`, and an invalid product commitment (`m₃' = 16 ≠ 3 * 5`) fails
-`BDLOPMulVerify` at nonzero challenge `c = 1`. -/
+/-- Evaluate `bdlopMaskedEval sampleKey cm` at unit challenge `c = 1`. -/
 private theorem bdlopMaskedEval_c1_eq (cm : BDLOPCommitment 1 65537 1 1)
     (a₁ b₁ c₁ a₂ b₂ c₂ : ℤ) :
     (bdlopMaskedEval sampleKey cm (fun _ => 1)
@@ -517,6 +515,9 @@ private theorem bdlopMaskedEval_c1_eq (cm : BDLOPCommitment 1 65537 1 1)
     · simp [vec3]
   rw [hr', moduleSISMap_sampleA2_vec3]
 
+/-- Negative boundary witness: a zero relaxation factor `fBar = 0` cannot satisfy
+`IsBDLOPRelaxedOpening`, and an invalid product commitment (`m₃' = 16 ≠ 3 * 5`) fails
+`BDLOPMulVerify` at nonzero challenge `c = 1`. -/
 example :
     let r₁ := vec3 1 1 0
     let r₂ := vec3 0 1 1
