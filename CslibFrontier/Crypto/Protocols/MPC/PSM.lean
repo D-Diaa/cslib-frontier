@@ -8,19 +8,20 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Computability.BranchingProgram.Basic
 public import CslibFrontier.Computability.BranchingProgram.MonoidProgram
-public import CslibFrontier.Computability.Circuit.Boolean.BarringtonClass
-public import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Characterization
-public import CslibFrontier.Foundations.GroupTheory.Perm.FiveCycle
-public import Mathlib.Algebra.Field.ZMod
+public import CslibFrontier.Computability.Circuit.Boolean.DepthClasses
+public import Cslib.Crypto.Protocols.PerfectSecrecy.Basic
+public import Mathlib.Algebra.Field.Defs
 public import Mathlib.Algebra.GroupWithZero.Units.Fintype
 public import Mathlib.Data.Fin.VecNotation
 public import Mathlib.Data.Fintype.Perm
 public import Mathlib.Data.Fintype.Pi
-public import Mathlib.Data.Nat.Log
 
+import CslibFrontier.Computability.Circuit.Boolean.BarringtonClass
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Characterization
+import CslibFrontier.Foundations.GroupTheory.Perm.FiveCycle
 import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Probability.PMF.Subsingleton
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.Symmetry
 import CslibFrontier.Probability.PMF.Uniform
@@ -31,12 +32,16 @@ import Mathlib.Tactic.Group
 import Mathlib.Tactic.Ring
 
 /-!
-# Private Simultaneous Messages (FKN '94) and Branching-Program `NC¹` Protocols (IK '97)
+# Private Simultaneous Messages (FKN '94) and Kilian-Randomized `NC¹` Monoid-Program PSM
 
 Formalizes the Private Simultaneous Messages (PSM) model of Feige, Kilian, and Naor
-[FeigeKilianNaor1994] and Ishai and Kushilevitz's branching-program randomization for `NC¹`
-[IshaiKushilevitz1997] via Barrington's `S₅` theorem [Barrington1989]. Conditional Disclosure of
-Secrets (CDS) and `AccessScheme` bridges are in `CslibFrontier/Crypto/Protocols/MPC/CDS.lean`.
+[FeigeKilianNaor1994] together with Kilian-style group randomization of `MonoidProgram`s
+(`kilianMonoidPSM`) instantiated via Barrington's `S₅` permutation-program theorem
+(`BarringtonClass`, [Barrington1989]) to obtain polynomial-length PSM protocols for `NC 1`
+(`barrington_nc1_psm`), inspired by Ishai and Kushilevitz's branching-program PSM framework
+[IshaiKushilevitz1997] (without formalizing PSM over general deterministic `BranchingProgram`
+DAGs). Conditional Disclosure of Secrets (CDS) and `AccessScheme` bridges live in
+`CslibFrontier/Crypto/Protocols/MPC/CDS.lean`.
 
 ## Main definitions
 
@@ -45,11 +50,11 @@ Secrets (CDS) and `AccessScheme` bridges are in `CslibFrontier/Crypto/Protocols/
 * `Cslib.Crypto.Protocols.MPC.psmOfEncScheme`: embedding of deterministic private-key encryption
   into 1-party PSM.
 * `Cslib.Crypto.Protocols.MPC.fknAddPSM`, `fknEqPSM`, `fknTruthTablePSM`: additive PSM over any
-  finite abelian group, equality PSM over `ZMod p` (`c ∈ (ZMod p)ˣ`), and universal 2-party
+  finite abelian group, equality PSM over any finite field `F` (`c ∈ Fˣ`), and universal 2-party
   truth-table PSM for arbitrary `f : X × Y → Bool` [FeigeKilianNaor1994].
-* `Cslib.Crypto.Protocols.MPC.kilianMonoidPSM`, `kilianFiberEquiv`, `kilianSim`,
-  `psmBranchingProgramOfMonoid`: group/monoid-program PSM with exact fiber bijection onto
-  `{g | prod g = P.eval x}` and layered `BranchingProgram` translation [IshaiKushilevitz1997].
+* `Cslib.Crypto.Protocols.MPC.kilianMonoidPSM`, `kilianFiberEquiv`, `kilianSim`:
+  Kilian-randomized group/monoid-program PSM with exact fiber bijection onto
+  `{g | prod g = P.eval x}`.
 
 ## Main results
 
@@ -57,18 +62,16 @@ Secrets (CDS) and `AccessScheme` bridges are in `CslibFrontier/Crypto/Protocols/
   `PSMScheme.isPerfectlyPrivate_iff_forall_toOuterMeasure`,
   `psmOfEncScheme_isPerfectlyPrivate_iff_perfectlySecret`: simulation privacy equivalences and
   connection to Shannon perfect secrecy ([BonehShoup2023], [KatzLindell2020]).
-* `Cslib.Crypto.Protocols.MPC.fknAddPSM_correct`, `fknAddPSM_private`,
-  `fknAddPSM_alice_perfectlySecret`: exact correctness, perfect privacy, and perfect secrecy of
-  Alice's additive share.
+* `Cslib.Crypto.Protocols.MPC.fknAddPSM_correct`, `fknAddPSM_private`: exact correctness and
+  perfect privacy for finite-abelian-group addition.
 * `Cslib.Crypto.Protocols.MPC.fknEqPSM_correct`, `fknEqPSM_private`: exact correctness and perfect
-  privacy for equality over `ZMod p` (guarded by `c ∈ (ZMod p)ˣ`).
-* `Cslib.Crypto.Protocols.MPC.fknTruthTablePSM_correct`, `fknTruthTablePSM_private`,
-  `fknTruthTablePSM_comm_card`, `fknTruthTablePSM_comm_bits`: exact correctness, perfect privacy,
-  and `|Y| + ⌈log₂ |Y|⌉ + 1`-bit communication bound for universal 2-party PSM.
+  privacy for equality over any finite field `F` (guarded by `c ∈ Fˣ`).
+* `Cslib.Crypto.Protocols.MPC.fknTruthTablePSM_correct`, `fknTruthTablePSM_private`: exact
+  correctness and perfect privacy for universal 2-party truth-table PSM.
 * `Cslib.Crypto.Protocols.MPC.kilianMonoidPSM_correct`, `kilianMonoidPSM_private`,
-  `psmBranchingProgramOfMonoid_spec`, `barrington_and_not_psm`, `barrington_nc1_psm`: correctness
-  and fiber-uniform privacy for monoid programs, and polynomial-length PSM for every language in
-  `NC 1` via [Barrington1989] over `Equiv.Perm (Fin 5)`.
+  `barrington_nc1_psm`: correctness and privacy for `MonoidProgram`s of arbitrary length `L ≥ 0`,
+  and polynomial-length PSM for every language in `NC 1` via [Barrington1989] over
+  `Equiv.Perm (Fin 5)`.
 
 ## Implementation notes
 
@@ -98,7 +101,7 @@ open Cslib.Crypto.Protocols.PerfectSecrecy
 open Cslib.Probability Cslib.Probability.PMF
 open scoped ENNReal
 
-/-! ### 0. Two-Party Dependent Tuple and Permutation Helpers -/
+/-! ### 0. Two-Party Dependent Tuple Family -/
 
 /-- Dependent two-party family assigning `A` to party `0` and `B` to party `1`. -/
 @[expose] def psmPairType.{u} (A B : Type u) : Fin 2 → Type u
@@ -195,15 +198,6 @@ theorem isPerfectlyPrivate_iff_eq_of_eval_eq [Nonempty (∀ i, M i)]
     rw [dite_eq_left_of_eq_true (eq_true hex)]
     exact h x hex.choose hex.choose_spec.symm
 
-/-- Corollary of `isPerfectlyPrivate_iff_eq_of_eval_eq` assuming nonempty input space. -/
-theorem isPerfectlyPrivate_iff_eq_of_eval_eq_of_nonempty_input [Nonempty (∀ i, X i)]
-    (S : PSMScheme ι X M R Y) (f : (∀ i, X i) → Y) :
-    S.IsPerfectlyPrivate f ↔ ∀ x x', f x = f x' → S.msgDist x = S.msgDist x' := by
-  obtain ⟨x₀⟩ := ‹Nonempty (∀ i, X i)›
-  obtain ⟨r₀, _⟩ := S.randDist.support_nonempty
-  have : Nonempty (∀ i, M i) := ⟨S.msg x₀ r₀⟩
-  exact S.isPerfectlyPrivate_iff_eq_of_eval_eq f
-
 /-- Event-probability characterization of PSM perfect privacy (cf. [BonehShoup2023], Theorem 2.3
 and `EncScheme.ciphertextIndist_iff_forall_toOuterMeasure`). -/
 theorem isPerfectlyPrivate_iff_forall_toOuterMeasure [Nonempty (∀ i, M i)]
@@ -259,7 +253,7 @@ section FKN94
 
 /-- **FKN '94 Additive PSM**: over any finite abelian group `G`, Alice sends `x + r` and Bob
 sends `y - r` for uniform shared `r : G`; the referee outputs their sum `x + y`. -/
-@[expose] noncomputable def fknAddPSM (G : Type*) [AddCommGroup G] [Fintype G] [Nonempty G] :
+@[expose] noncomputable def fknAddPSM (G : Type*) [AddCommGroup G] [Fintype G] :
     PSMScheme (Fin 2) (fun _ => G) (fun _ => G) G G where
   randDist := PMF.uniformOfFintype G
   enc
@@ -268,14 +262,14 @@ sends `y - r` for uniform shared `r : G`; the referee outputs their sum `x + y`.
   dec m := m 0 + m 1
 
 /-- `fknAddPSM` is exactly correct for group addition `x 0 + x 1`. -/
-theorem fknAddPSM_correct (G : Type*) [AddCommGroup G] [Fintype G] [Nonempty G] :
+theorem fknAddPSM_correct (G : Type*) [AddCommGroup G] [Fintype G] :
     (fknAddPSM G).IsCorrect (fun x : Fin 2 → G => x 0 + x 1) := by
   refine (fknAddPSM G).isCorrect_of_forall _ fun x r => ?_
   change (x 0 + r) + (x 1 - r) = x 0 + x 1
   abel
 
 /-- `fknAddPSM` is perfectly private for group addition `x 0 + x 1`. -/
-theorem fknAddPSM_private (G : Type*) [AddCommGroup G] [Fintype G] [Nonempty G] :
+theorem fknAddPSM_private (G : Type*) [AddCommGroup G] [Fintype G] :
     (fknAddPSM G).IsPerfectlyPrivate (fun x : Fin 2 → G => x 0 + x 1) := by
   refine ⟨fun s => (PMF.uniformOfFintype G).map (fun u => ![u, s - u]), fun x => ?_⟩
   dsimp only [PSMScheme.msgDist, fknAddPSM]
@@ -287,88 +281,73 @@ theorem fknAddPSM_private (G : Type*) [AddCommGroup G] [Fintype G] [Nonempty G] 
     change x 1 - r = x 0 + x 1 - (x 0 + r)
     abel
 
-/-- Alice's single message `x + r` in `fknAddPSM` is a perfectly secret additive one-time pad. -/
-theorem fknAddPSM_alice_perfectlySecret.{u} (G : Type u) [AddCommGroup G] [Fintype G]
-    [Nonempty G] :
-    (EncScheme.ofPure (PMF.uniformOfFintype G) (fun r x : G => x + r) (fun r c : G => c - r)
-      (fun r x => add_sub_cancel_right x r)).PerfectlySecret := by
-  rw [EncScheme.perfectlySecret_iff_ciphertextIndist]
-  refine EncScheme.ciphertextIndist_ofPure_uniformOfFintype_of_existsUnique _ _ _ fun x c => ?_
-  refine ⟨c - x, by abel, fun r hr => ?_⟩
-  have := congrArg (· - x) hr
-  simpa [add_sub_cancel_left] using this
-
-/-- **FKN '94 Equality PSM over `ZMod p`**: with `p` prime, parties draw uniform shared
-`(c, r) ∈ (ZMod p)ˣ × ZMod p` (`c` is a nonzero unit to preserve correctness on `x ≠ y`),
-Alice sends `c * x + r`, Bob sends `-c * y - r`, and the referee tests whether their sum is `0`. -/
-@[expose] noncomputable def fknEqPSM (p : ℕ) [Fact p.Prime] :
-    PSMScheme (Fin 2) (fun _ => ZMod p) (fun _ => ZMod p) ((ZMod p)ˣ × ZMod p) Bool where
-  randDist := PMF.uniformOfFintype ((ZMod p)ˣ × ZMod p)
+/-- **FKN '94 Equality PSM over any finite field `F`**: parties draw uniform shared
+`(c, r) ∈ Fˣ × F` (`c` is a nonzero unit so `c * (x - y) = 0 ↔ x = y`), Alice sends `c * x + r`,
+Bob sends `-c * y - r`, and the referee tests whether their sum is `0`. -/
+@[expose] noncomputable def fknEqPSM (F : Type*) [Field F] [Fintype F] [DecidableEq F] :
+    PSMScheme (Fin 2) (fun _ => F) (fun _ => F) (Fˣ × F) Bool where
+  randDist := PMF.uniformOfFintype (Fˣ × F)
   enc
-    | ⟨0, _⟩, x, cr => (cr.1 : ZMod p) * x + cr.2
-    | ⟨1, _⟩, y, cr => -((cr.1 : ZMod p) * y) - cr.2
+    | ⟨0, _⟩, x, cr => (cr.1 : F) * x + cr.2
+    | ⟨1, _⟩, y, cr => -((cr.1 : F) * y) - cr.2
   dec m := decide (m 0 + m 1 = 0)
 
 /-- `fknEqPSM` is exactly correct for equality `decide (x 0 = x 1)`. -/
-theorem fknEqPSM_correct (p : ℕ) [Fact p.Prime] :
-    (fknEqPSM p).IsCorrect (fun x : Fin 2 → ZMod p => decide (x 0 = x 1)) := by
-  refine (fknEqPSM p).isCorrect_of_forall _ fun x cr => ?_
-  change decide (((cr.1 : ZMod p) * x 0 + cr.2) + (-((cr.1 : ZMod p) * x 1) - cr.2) = 0) =
+theorem fknEqPSM_correct (F : Type*) [Field F] [Fintype F] [DecidableEq F] :
+    (fknEqPSM F).IsCorrect (fun x : Fin 2 → F => decide (x 0 = x 1)) := by
+  refine (fknEqPSM F).isCorrect_of_forall _ fun x cr => ?_
+  change decide (((cr.1 : F) * x 0 + cr.2) + (-((cr.1 : F) * x 1) - cr.2) = 0) =
     decide (x 0 = x 1)
-  have hsum : ((cr.1 : ZMod p) * x 0 + cr.2) + (-((cr.1 : ZMod p) * x 1) - cr.2) =
-      (cr.1 : ZMod p) * (x 0 - x 1) := by ring
+  have hsum : ((cr.1 : F) * x 0 + cr.2) + (-((cr.1 : F) * x 1) - cr.2) =
+      (cr.1 : F) * (x 0 - x 1) := by ring
   rw [hsum, Bool.eq_iff_iff, decide_eq_true_iff, decide_eq_true_iff, mul_eq_zero, sub_eq_zero]
   exact ⟨fun h => h.resolve_left cr.1.ne_zero, Or.inr⟩
 
-/-- Explicit simulator for `fknEqPSM`: on `true` outputs uniform `![a, -a]`; on `false` outputs
-`![a, c' - a]` for uniform `(c', a) ∈ (ZMod p)ˣ × ZMod p`. -/
-@[expose] noncomputable def fknEqSim (p : ℕ) [Fact p.Prime] (b : Bool) :
-    PMF (Fin 2 → ZMod p) :=
+private noncomputable def fknEqSim (F : Type*) [Field F] [Fintype F] [DecidableEq F]
+    (b : Bool) : PMF (Fin 2 → F) :=
   if b then
-    (PMF.uniformOfFintype (ZMod p)).map (fun a => ![a, -a])
+    (PMF.uniformOfFintype F).map (fun a => ![a, -a])
   else
-    (PMF.uniformOfFintype ((ZMod p)ˣ × ZMod p)).map
-      (fun p' => ![p'.2, (p'.1 : ZMod p) - p'.2])
+    (PMF.uniformOfFintype (Fˣ × F)).map (fun p' => ![p'.2, (p'.1 : F) - p'.2])
 
-private theorem fknEqPSM_msgDist_eq (p : ℕ) [Fact p.Prime] (x : Fin 2 → ZMod p)
-    (hx : x 0 = x 1) : (fknEqPSM p).msgDist x = fknEqSim p true := by
-  let e : (ZMod p)ˣ × ZMod p ≃ (ZMod p)ˣ × ZMod p :=
-    { toFun := fun cr => (cr.1, (cr.1 : ZMod p) * x 0 + cr.2)
-      invFun := fun ca => (ca.1, ca.2 - (ca.1 : ZMod p) * x 0)
+private theorem fknEqPSM_msgDist_eq (F : Type*) [Field F] [Fintype F] [DecidableEq F]
+    (x : Fin 2 → F) (hx : x 0 = x 1) : (fknEqPSM F).msgDist x = fknEqSim F true := by
+  let e : Fˣ × F ≃ Fˣ × F :=
+    { toFun := fun cr => (cr.1, (cr.1 : F) * x 0 + cr.2)
+      invFun := fun ca => (ca.1, ca.2 - (ca.1 : F) * x 0)
       left_inv := fun ⟨c, r⟩ => Prod.ext rfl (by ring)
       right_inv := fun ⟨c, a⟩ => Prod.ext rfl (by ring) }
-  have hcomp : (fknEqPSM p).msg x = (fun a => ![a, -a]) ∘ Prod.snd ∘ e := by
+  have hcomp : (fknEqPSM F).msg x = (fun a => ![a, -a]) ∘ Prod.snd ∘ e := by
     funext ⟨c, r⟩ ⟨i, hi⟩
     match i, hi with
     | 0, _ => rfl
     | 1, _ =>
-      change -((c : ZMod p) * x 1) - r = -((c : ZMod p) * x 0 + r)
+      change -((c : F) * x 1) - r = -((c : F) * x 0 + r)
       rw [hx]
       ring
   rw [PSMScheme.msgDist, hcomp, ← PMF.map_comp, ← PMF.map_comp]
   change PMF.map (fun a => ![a, -a])
-    (PMF.map Prod.snd ((PMF.uniformOfFintype ((ZMod p)ˣ × ZMod p)).map e)) = fknEqSim p true
+    (PMF.map Prod.snd ((PMF.uniformOfFintype (Fˣ × F)).map e)) = fknEqSim F true
   rw [PMF.uniformOfFintype_map_equiv, uniformOfFintype_prod_map_snd]
   rfl
 
-private theorem fknEqPSM_msgDist_ne (p : ℕ) [Fact p.Prime] (x : Fin 2 → ZMod p)
-    (hx : x 0 ≠ x 1) : (fknEqPSM p).msgDist x = fknEqSim p false := by
-  let ud : (ZMod p)ˣ := Units.mk0 (x 0 - x 1) (sub_ne_zero.mpr hx)
-  let e : (ZMod p)ˣ × ZMod p ≃ (ZMod p)ˣ × ZMod p :=
-    { toFun := fun cr => (cr.1 * ud, (cr.1 : ZMod p) * x 0 + cr.2)
-      invFun := fun ca => (ca.1 * ud⁻¹, ca.2 - ((ca.1 * ud⁻¹ : (ZMod p)ˣ) : ZMod p) * x 0)
+private theorem fknEqPSM_msgDist_ne (F : Type*) [Field F] [Fintype F] [DecidableEq F]
+    (x : Fin 2 → F) (hx : x 0 ≠ x 1) : (fknEqPSM F).msgDist x = fknEqSim F false := by
+  let ud : Fˣ := Units.mk0 (x 0 - x 1) (sub_ne_zero.mpr hx)
+  let e : Fˣ × F ≃ Fˣ × F :=
+    { toFun := fun cr => (cr.1 * ud, (cr.1 : F) * x 0 + cr.2)
+      invFun := fun ca => (ca.1 * ud⁻¹, ca.2 - ((ca.1 * ud⁻¹ : Fˣ) : F) * x 0)
       left_inv := fun ⟨c, r⟩ => Prod.ext (mul_inv_cancel_right c ud) (by
         simp only [mul_inv_cancel_right]
         ring)
       right_inv := fun ⟨c, a⟩ => Prod.ext (inv_mul_cancel_right c ud) (by ring) }
-  have hcomp : (fknEqPSM p).msg x =
-      (fun p' : (ZMod p)ˣ × ZMod p => ![p'.2, (p'.1 : ZMod p) - p'.2]) ∘ e := by
+  have hcomp : (fknEqPSM F).msg x =
+      (fun p' : Fˣ × F => ![p'.2, (p'.1 : F) - p'.2]) ∘ e := by
     funext ⟨c, r⟩ ⟨i, hi⟩
     match i, hi with
     | 0, _ => rfl
     | 1, _ =>
-      change -((c : ZMod p) * x 1) - r =
-        (((c * ud : (ZMod p)ˣ) : ZMod p)) - ((c : ZMod p) * x 0 + r)
+      change -((c : F) * x 1) - r = (((c * ud : Fˣ) : F)) - ((c : F) * x 0 + r)
       simp only [Units.val_mul, ud, Units.val_mk0]
       ring
   rw [PSMScheme.msgDist, hcomp]
@@ -377,19 +356,20 @@ private theorem fknEqPSM_msgDist_ne (p : ℕ) [Fact p.Prime] (x : Fin 2 → ZMod
   relabel_uniform e with cr
 
 /-- `fknEqPSM` is perfectly private for equality `decide (x 0 = x 1)`. -/
-theorem fknEqPSM_private (p : ℕ) [Fact p.Prime] :
-    (fknEqPSM p).IsPerfectlyPrivate (fun x : Fin 2 → ZMod p => decide (x 0 = x 1)) := by
-  refine ⟨fknEqSim p, fun x => ?_⟩
+theorem fknEqPSM_private (F : Type*) [Field F] [Fintype F] [DecidableEq F] :
+    (fknEqPSM F).IsPerfectlyPrivate (fun x : Fin 2 → F => decide (x 0 = x 1)) := by
+  refine ⟨fknEqSim F, fun x => ?_⟩
   by_cases hx : x 0 = x 1
   · simp only [hx, decide_true]
-    exact fknEqPSM_msgDist_eq p x hx
+    exact fknEqPSM_msgDist_eq F x hx
   · simp only [hx, decide_false]
-    exact fknEqPSM_msgDist_ne p x hx
+    exact fknEqPSM_msgDist_ne F x hx
 
 /-- **FKN '94 Universal 2-Party Truth-Table PSM**: for any Boolean function `f : X × Y → Bool`
 with finite `Y`, shared randomness is `(π, mask) ∈ Perm Y × (Y → Bool)`. Alice sends the masked
-permuted row `z ↦ mask z ⊕ f (x, π⁻¹ z)` (`|Y|` bits), Bob sends `(π y, mask (π y))`
-(`⌈log₂ |Y|⌉ + 1` bits), and the referee XORs `T (π y)` with `mask (π y)`. -/
+permuted row `z ↦ mask z ⊕ f (x, π⁻¹ z)` (alphabet `Y → Bool` of size `2 ^ |Y|`), Bob sends
+`(π y, mask (π y))` (alphabet `Y × Bool` of size `2 * |Y|`), and the referee XORs `T (π y)` with
+`mask (π y)`. -/
 @[expose] noncomputable def fknTruthTablePSM.{u} {X Y : Type u} [Fintype Y] [DecidableEq Y]
     (f : X × Y → Bool) :
     PSMScheme (Fin 2) (psmPairType X Y) (psmPairType (Y → Bool) (Y × Bool))
@@ -410,9 +390,7 @@ theorem fknTruthTablePSM_correct.{u} {X Y : Type u} [Fintype Y] [DecidableEq Y]
   rw [Equiv.symm_apply_apply]
   cases rm.2 (rm.1 y) <;> cases f (xy 0, y) <;> rfl
 
-/-- Explicit simulator for `fknTruthTablePSM`: draws uniform `(z, T) ∈ Y × (Y → Bool)` and
-outputs `(T, (z, T z ⊕ out))`. -/
-@[expose] noncomputable def fknTruthTableSim.{u} (Y : Type u) [Fintype Y] [DecidableEq Y]
+private noncomputable def fknTruthTableSim.{u} (Y : Type u) [Fintype Y] [DecidableEq Y]
     [Nonempty Y] (out : Bool) :
     PMF (∀ i : Fin 2, psmPairType (Y → Bool) (Y × Bool) i) :=
   (PMF.uniformOfFintype (Y × (Y → Bool))).map
@@ -441,15 +419,12 @@ theorem fknTruthTablePSM_private.{u} {X Y : Type u} [Fintype Y] [DecidableEq Y] 
   refine ⟨fknTruthTableSim Y, fun xy => ?_⟩
   let x : X := xy 0
   let y : Y := xy 1
-  let e : Equiv.Perm Y × (Y → Bool) ≃ Equiv.Perm Y × (Y → Bool) :=
-    { toFun := fun rm => (rm.1, fun z => xor (rm.2 z) (f (x, rm.1.symm z)))
-      invFun := fun rm => (rm.1, fun z => xor (rm.2 z) (f (x, rm.1.symm z)))
-      left_inv := fun ⟨π, mask⟩ => Prod.ext rfl (funext fun z => by
-        dsimp only
-        cases mask z <;> cases f (x, π.symm z) <;> rfl)
-      right_inv := fun ⟨π, mask⟩ => Prod.ext rfl (funext fun z => by
-        dsimp only
-        cases mask z <;> cases f (x, π.symm z) <;> rfl) }
+  let swap : Equiv.Perm Y × (Y → Bool) → Equiv.Perm Y × (Y → Bool) :=
+    fun rm => (rm.1, fun z => xor (rm.2 z) (f (x, rm.1.symm z)))
+  have hinv : Function.Involutive swap := fun ⟨π, mask⟩ => Prod.ext rfl (funext fun z => by
+    dsimp only [swap]
+    cases mask z <;> cases f (x, π.symm z) <;> rfl)
+  let e : Equiv.Perm Y × (Y → Bool) ≃ Equiv.Perm Y × (Y → Bool) := hinv.toPerm
   have hcomp : (fknTruthTablePSM f).msg xy =
       (fun zT : Y × (Y → Bool) => psmPair zT.2 (zT.1, xor (zT.2 zT.1) (f (x, y)))) ∘
         (fun rm : Equiv.Perm Y × (Y → Bool) => (rm.1 y, rm.2)) ∘ e := by
@@ -473,27 +448,9 @@ theorem fknTruthTablePSM_private.{u} {X Y : Type u} [Fintype Y] [DecidableEq Y] 
   rw [← PMF.map_comp, hrel, fknTruthTable_evalPerm_uniform y]
   rfl
 
-/-- Exact message-space cardinalities of `fknTruthTablePSM`: Alice sends one of `2 ^ |Y|` bit
-vectors and Bob sends one of `2 * |Y|` pairs `(index, mask bit)`. -/
-theorem fknTruthTablePSM_comm_card (Y : Type*) [Fintype Y] [DecidableEq Y] :
-    Fintype.card (Y → Bool) = 2 ^ Fintype.card Y ∧
-      Fintype.card (Y × Bool) = 2 * Fintype.card Y := by
-  simp [Fintype.card_prod, mul_comm]
-
-/-- Exact bit-complexity bound of `fknTruthTablePSM` (`Nonempty Y`): Alice transmits `|Y|` bits
-and Bob transmits `⌈log₂ |Y|⌉ + 1` bits. -/
-theorem fknTruthTablePSM_comm_bits (Y : Type*) [Fintype Y] [DecidableEq Y] [Nonempty Y] :
-    Nat.clog 2 (Fintype.card (Y → Bool)) = Fintype.card Y ∧
-      Nat.clog 2 (Fintype.card (Y × Bool)) = Nat.clog 2 (Fintype.card Y) + 1 := by
-  rw [(fknTruthTablePSM_comm_card Y).1, (fknTruthTablePSM_comm_card Y).2]
-  refine ⟨Nat.clog_pow 2 (Fintype.card Y) (by decide), ?_⟩
-  have hn : 1 ≤ Fintype.card Y := Fintype.card_pos
-  rw [Nat.clog_of_one_lt (by decide) (by omega),
-    show (2 * Fintype.card Y + 2 - 1) / 2 = Fintype.card Y by omega]
-
 end FKN94
 
-/-! ### 3. Kilian / IK '97 Monoid-Program PSM and Barrington `NC¹` Corollary -/
+/-! ### 3. Kilian-Randomized Monoid-Program PSM and Barrington `NC¹` Corollary -/
 
 section KilianIK97
 
@@ -507,8 +464,7 @@ section KilianIK97
     (r : Fin (L - 1) → G) (j : Fin L) : G :=
   (kilianBoundary r j.val)⁻¹ * a j * kilianBoundary r (j.val + 1)
 
-/-- Ordered product of the first `m` entries of `v : Fin L → G`. -/
-@[expose] def kilianPrefixProd {G : Type*} [Monoid G] {L : ℕ} (v : Fin L → G) (m : ℕ)
+private def kilianPrefixProd {G : Type*} [Monoid G] {L : ℕ} (v : Fin L → G) (m : ℕ)
     (hm : m ≤ L) : G :=
   (List.ofFn (fun i : Fin m => v ⟨i.val, Nat.lt_of_lt_of_le i.isLt hm⟩)).prod
 
@@ -620,6 +576,13 @@ def kilianFiberEquiv {G : Type*} [Group G] {L : ℕ} (a : Fin L → G) :
   left_inv := kilianFiberEquiv_left_inv a
   right_inv := kilianFiberEquiv_right_inv a
 
+/-- Forward evaluation equation of `kilianFiberEquiv`. -/
+@[simp]
+theorem kilianFiberEquiv_apply {G : Type*} [Group G] {L : ℕ} (a : Fin L → G)
+    (r : Fin (L - 1) → G) :
+    ((kilianFiberEquiv a) r).val = kilianStep a r := by
+  rfl
+
 /-- Party `i`'s message type in `kilianMonoidPSM`: one group element for each instruction of `P`
 reading party `i`'s coordinate. -/
 abbrev KilianMsg (k : ℕ) {α G : Type*} (P : MonoidProgram (Fin k) α G) (i : Fin k) : Type _ :=
@@ -637,7 +600,7 @@ group tuple. -/
     rfl
   right_inv _ := rfl
 
-/-- **Kilian / IK '97 Monoid-Program PSM**: given a `MonoidProgram` `P` over a finite group `G`
+/-- **Kilian-Randomized Monoid-Program PSM**: given a `MonoidProgram` `P` over a finite group `G`
 and target `σ : G`, parties share uniform `r : Fin (L - 1) → G`, party `I_j.var` sends
 `r_{j-1}⁻¹ * I_j.eval x * r_j`, and the referee outputs `decide (∏ g_j = σ)`. -/
 @[expose] noncomputable def kilianMonoidPSM {k : ℕ} {α G : Type*} [Group G] [Fintype G]
@@ -687,7 +650,7 @@ theorem kilianMonoidPSM_correct {k : ℕ} {α G : Type*} [Group G] [Fintype G] [
     (fun g => (kilianAssemble P).symm g.val)
 
 /-- The message distribution of `kilianMonoidPSM` on input `x` equals the fiber-uniform simulator
-evaluated at `f x`. -/
+evaluated at `f x` whenever `1 ≤ P.toList.length`. -/
 theorem kilianMonoidPSM_msgDist_eq_sim {k : ℕ} {α G : Type*} [Group G] [Fintype G] [DecidableEq G]
     {P : MonoidProgram (Fin k) α G} {σ : G} {f : (Fin k → α) → Bool}
     (hL : 1 ≤ P.toList.length) (hcomp : P.Computes σ f) (x : Fin k → α) :
@@ -713,143 +676,38 @@ theorem kilianMonoidPSM_msgDist_eq_sim {k : ℕ} {α G : Type*} [Group G] [Finty
   dsimp only [kilianMonoidPSM, kilianSim]
   relabel_uniform e with r
 
-/-- Exact perfect privacy of `kilianMonoidPSM` for any program of length `≥ 1` computing `f`. -/
+/-- Exact perfect privacy of `kilianMonoidPSM` for any program computing `f` (including the
+empty program `P.toList.length = 0`, where the message space is a nonempty subsingleton). -/
 theorem kilianMonoidPSM_private {k : ℕ} {α G : Type*} [Group G] [Fintype G] [DecidableEq G]
     {P : MonoidProgram (Fin k) α G} {σ : G} {f : (Fin k → α) → Bool}
-    (hL : 1 ≤ P.toList.length) (hcomp : P.Computes σ f) :
-    (kilianMonoidPSM P σ).IsPerfectlyPrivate f :=
-  ⟨kilianSim P σ hL, kilianMonoidPSM_msgDist_eq_sim hL hcomp⟩
+    (hcomp : P.Computes σ f) :
+    (kilianMonoidPSM P σ).IsPerfectlyPrivate f := by
+  by_cases hL : 1 ≤ P.toList.length
+  · exact ⟨kilianSim P σ hL, kilianMonoidPSM_msgDist_eq_sim hL hcomp⟩
+  · have h0 : P.toList.length = 0 := by omega
+    have : Subsingleton (∀ i : Fin k, KilianMsg k P i) :=
+      ⟨fun _ _ => funext fun _ => funext fun j => Fin.elim0 (h0 ▸ j.val)⟩
+    let m₀ : ∀ i : Fin k, KilianMsg k P i := fun _ j => Fin.elim0 (h0 ▸ j.val)
+    exact ⟨fun _ => PMF.pure m₀, fun _ => eq_of_subsingleton _ _⟩
 
-/-- Ranked DAG representation of a `MonoidProgram` over a finite monoid `G` with accepting state
-`σ`, bridging `MonoidProgram` to `Cslib.BranchingPrograms.BranchingProgram`. -/
-@[expose] def psmBranchingGraphOfMonoid {k : ℕ} {α G : Type*} [Monoid G] [DecidableEq G]
-    (P : MonoidProgram (Fin k) α G) (σ : G) :
-    BranchingProgram.Graph (Fin k) α (Fin (P.toList.length + 1) × G) where
-  start := (⟨0, Nat.zero_lt_succ _⟩, 1)
-  node v :=
-    if h : v.1.val < P.toList.length then
-      .branch (P.toList[v.1.val]).var fun a =>
-        (⟨v.1.val + 1, Nat.succ_lt_succ h⟩, v.2 * (P.toList[v.1.val]).select a)
-    else
-      .sink (decide (v.2 = σ))
-  rank v := P.toList.length - v.1.val
-  rank_lt v i next a hstep := by
-    by_cases h : v.1.val < P.toList.length
-    · simp only [h, ↓reduceDIte] at hstep
-      cases hstep
-      dsimp only
-      omega
-    · simp only [h, ↓reduceDIte] at hstep
-      cases hstep
-
-/-- Deterministic layered branching program of size `(L + 1) * |G|` equivalent to `P`. -/
-@[expose] noncomputable def psmBranchingProgramOfMonoid {k : ℕ} {α G : Type*} [Monoid G]
-    [Fintype G] [DecidableEq G] (P : MonoidProgram (Fin k) α G) (σ : G) :
-    BranchingProgram (Fin k) α :=
-  (psmBranchingGraphOfMonoid P σ).toBranchingProgram
-
-private theorem psmBranchingGraph_evalNode {k : ℕ} {α G : Type*} [Monoid G] [Fintype G]
-    [DecidableEq G] (P : MonoidProgram (Fin k) α G) (σ : G) (x : Fin k → α) :
-    ∀ (d : ℕ) (i : Fin (P.toList.length + 1)) (g : G),
-      P.toList.length - i.val = d →
-      (psmBranchingGraphOfMonoid P σ).evalNode x (i, g) =
-        decide (g * ((P.toList.drop i.val).map (·.eval x)).prod = σ)
-  | 0, i, g, hd => by
-    have hge : ¬ i.val < P.toList.length := by omega
-    have hdrop : P.toList.drop i.val = [] := List.drop_eq_nil_iff.mpr (by omega)
-    rw [(psmBranchingGraphOfMonoid P σ).evalNode_sink x (b := decide (g = σ))
-      (by simp [psmBranchingGraphOfMonoid, hge]), hdrop]
-    simp
-  | d + 1, i, g, hd => by
-    have hlt : i.val < P.toList.length := by omega
-    have hbr := (psmBranchingGraphOfMonoid P σ).evalNode_branch x
-      (v := (i, g)) (i := (P.toList[i.val]).var)
-      (next := fun a => (⟨i.val + 1, Nat.succ_lt_succ hlt⟩, g * (P.toList[i.val]).select a))
-      (by simp [psmBranchingGraphOfMonoid, hlt])
-    have hd' : P.toList.length - (⟨i.val + 1, Nat.succ_lt_succ hlt⟩ : Fin _).val = d := by
-      dsimp only
-      omega
-    rw [hbr, psmBranchingGraph_evalNode P σ x d ⟨i.val + 1, Nat.succ_lt_succ hlt⟩
-      (g * (P.toList[i.val]).select (x (P.toList[i.val]).var)) hd']
-    rw [List.drop_eq_getElem_cons hlt, List.map_cons, List.prod_cons, ← mul_assoc]
-    rfl
-
-/-- `psmBranchingProgramOfMonoid` computes `f` with size `(P.toList.length + 1) * Fintype.card G`
-whenever `P` `σ`-computes `f` (`σ ≠ 1`). -/
-theorem psmBranchingProgramOfMonoid_spec {k : ℕ} {α G : Type*} [Monoid G] [Fintype G]
-    [DecidableEq G] {P : MonoidProgram (Fin k) α G} {σ : G} {f : (Fin k → α) → Bool}
-    (hσ : σ ≠ 1) (hcomp : P.Computes σ f) :
-    (∀ x, (psmBranchingProgramOfMonoid P σ).eval x = f x) ∧
-      (psmBranchingProgramOfMonoid P σ).size = (P.toList.length + 1) * Fintype.card G := by
-  refine ⟨fun x => ?_, ?_⟩
-  · rw [psmBranchingProgramOfMonoid, BranchingProgram.Graph.eval_toBranchingProgram]
-    change (psmBranchingGraphOfMonoid P σ).evalNode x (⟨0, Nat.zero_lt_succ _⟩, 1) = f x
-    rw [psmBranchingGraph_evalNode P σ x P.toList.length ⟨0, Nat.zero_lt_succ _⟩ 1 (by simp)]
-    simp only [List.drop_zero, one_mul, ← MonoidProgram.eval_eq_prod, hcomp x]
-    cases f x <;> simp [hσ.symm]
-  · simp [psmBranchingProgramOfMonoid, Fintype.card_prod]
-
-/-- **Barrington `S₅` NOT & AND composition for Kilian PSM**: composing `MonoidProgram.Computes.not`
-and `MonoidProgram.Computes.and` over `Equiv.Perm (Fin 5)` yields correct and perfectly private
-Kilian PSM schemes for negation and conjunction with 5-cycle outputs ([Barrington1989],
-[IshaiKushilevitz1997]). -/
-theorem barrington_and_not_psm {k : ℕ} [NeZero k] {α : Type*}
-    {P Q : MonoidProgram (Fin k) α (Equiv.Perm (Fin 5))}
-    {σ τ : Equiv.Perm (Fin 5)} {f g : (Fin k → α) → Bool}
-    (hσ : Equiv.Perm.IsFiveCycle σ) (hcomm : Equiv.Perm.IsFiveCycle (σ * τ * σ⁻¹ * τ⁻¹))
-    (hP : P.Computes σ f) (hQ : Q.Computes τ g) (hL : 1 ≤ P.toList.length) :
-    let Pnot := MonoidProgram.mulLeft σ P.inv
-    let Pand := P * Q * P.inv * Q.inv
-    ((kilianMonoidPSM Pnot σ).IsCorrect (fun x => !f x) ∧
-      (kilianMonoidPSM Pnot σ).IsPerfectlyPrivate (fun x => !f x)) ∧
-    ((kilianMonoidPSM Pand (σ * τ * σ⁻¹ * τ⁻¹)).IsCorrect (fun x => f x && g x) ∧
-      (kilianMonoidPSM Pand (σ * τ * σ⁻¹ * τ⁻¹)).IsPerfectlyPrivate (fun x => f x && g x)) := by
-  have hPinv : P.inv.Computes σ⁻¹ f := fun x => by
-    rw [MonoidProgram.eval_inv, hP x]
-    cases f x <;> simp
-  have hnotComp : (MonoidProgram.mulLeft σ P.inv).Computes σ (fun x => !f x) :=
-    MonoidProgram.Computes.not hPinv
-  have hnotLen : 1 ≤ (MonoidProgram.mulLeft σ P.inv).toList.length := by
-    rw [MonoidProgram.length_mulLeft]
-    exact le_max_left 1 _
-  have handComp : (P * Q * P.inv * Q.inv).Computes (σ * τ * σ⁻¹ * τ⁻¹) (fun x => f x && g x) :=
-    MonoidProgram.Computes.and hP hQ
-  have handLen : 1 ≤ (P * Q * P.inv * Q.inv).toList.length := by
-    simp only [FreeMonoid.toList_mul, List.length_append, MonoidProgram.length_inv]
-    omega
-  exact ⟨⟨kilianMonoidPSM_correct hσ.ne_one hnotComp,
-      kilianMonoidPSM_private hnotLen hnotComp⟩,
-    ⟨kilianMonoidPSM_correct hcomm.ne_one handComp,
-      kilianMonoidPSM_private handLen handComp⟩⟩
-
-/-- **Barrington–IK '97 `NC¹` PSM Theorem**: every language `L ∈ NC 1` admits a polynomially
+/-- **Barrington–Kilian `NC¹` PSM Theorem**: every language `L ∈ NC 1` admits a polynomially
 bounded function `s : ℕ → ℕ` such that for every input length `n ≥ 1`, there is a permutation
-branching program `P` over `Equiv.Perm (Fin 5)` of length `1 ≤ L_P ≤ s n` whose `kilianMonoidPSM`
-is exactly correct and perfectly private for `L.slice n` ([Barrington1989],
+branching program `P` over `Equiv.Perm (Fin 5)` of length at most `s n` whose
+`kilianMonoidPSM` is exactly correct and perfectly private for `L.slice n` ([Barrington1989],
 [IshaiKushilevitz1997]). -/
 theorem barrington_nc1_psm {L : Language Bool} (hL : L ∈ NC 1) :
     ∃ s : ℕ → ℕ, Cslib.PolynomiallyBounded s ∧
       ∀ (n : ℕ) [NeZero n],
         ∃ (P : MonoidProgram (Fin n) Bool (Equiv.Perm (Fin 5))) (σ : Equiv.Perm (Fin 5)),
-          1 ≤ P.toList.length ∧ P.toList.length ≤ s n ∧
+          P.toList.length ≤ s n ∧
           (kilianMonoidPSM P σ).IsCorrect (L.slice n) ∧
           (kilianMonoidPSM P σ).IsPerfectlyPrivate (L.slice n) := by
   obtain ⟨s, hs, hbar⟩ := exists_monoidProgram_computes_of_mem_NC_one hL
   let σ : Equiv.Perm (Fin 5) := List.formPerm ([0, 1, 2, 3, 4] : List (Fin 5))
   have hσ : Equiv.Perm.IsFiveCycle σ := Equiv.Perm.isFiveCycle_formPerm (by decide) rfl
-  refine ⟨fun n => s n + 1, hs.add (Cslib.PolynomiallyBounded.const 1), fun n _ => ?_⟩
+  refine ⟨s, hs, fun n _ => ?_⟩
   obtain ⟨P, hPlen, hPcomp⟩ := hbar n σ hσ
-  let P' := MonoidProgram.mulLeft 1 P
-  have hP'len1 : 1 ≤ P'.toList.length := by
-    rw [MonoidProgram.length_mulLeft]
-    exact le_max_left 1 _
-  have hP'len2 : P'.toList.length ≤ s n + 1 := by
-    rw [MonoidProgram.length_mulLeft]
-    exact max_le (Nat.le_add_left 1 _) (hPlen.trans (Nat.le_succ _))
-  have hP'comp : P'.Computes σ (L.slice n) := fun x => by
-    simpa [P', MonoidProgram.eval_mulLeft] using hPcomp x
-  exact ⟨P', σ, hP'len1, hP'len2, kilianMonoidPSM_correct hσ.ne_one hP'comp,
-    kilianMonoidPSM_private hP'len1 hP'comp⟩
+  exact ⟨P, σ, hPlen, kilianMonoidPSM_correct hσ.ne_one hPcomp, kilianMonoidPSM_private hPcomp⟩
 
 end KilianIK97
 

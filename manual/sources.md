@@ -3465,7 +3465,7 @@ Cited for the Set Cover hardness threshold framework using separating partition 
 Uriel Feige, Joe Kilian and Moni Naor.
 "A minimal model for secure computation (extended abstract)."
 *Proceedings of the Twenty-Sixth Annual ACM Symposium on Theory of Computing (STOC '94)*, 554–563, ACM, 1994 (bibliography key `FeigeKilianNaor1994`). https://doi.org/10.1145/195058.195408 . Bibliographic metadata and DOI were verified via Crossref and OpenAlex (`W2021276494`) records; the primary PDF was not inspected locally on disk, so internal section, theorem, and page locators are not attributed here.
-Cited by [PSM.lean](../CslibFrontier/Crypto/Protocols/MPC/PSM.lean) for the Private Simultaneous Messages model (`PSMScheme`), simulation privacy characterization (`PSMScheme.isPerfectlyPrivate_iff_eq_of_eval_eq`), additive PSM (`fknAddPSM`), prime-field equality PSM (`fknEqPSM`), and universal 2-party permuted truth-table PSM (`fknTruthTablePSM`) with `|Y| + ⌈log₂ |Y|⌉ + 1` bit complexity (`fknTruthTablePSM_comm_bits`).
+Cited by [PSM.lean](../CslibFrontier/Crypto/Protocols/MPC/PSM.lean) for the Private Simultaneous Messages model (`PSMScheme`), simulation privacy characterization (`PSMScheme.isPerfectlyPrivate_iff_eq_of_eval_eq`), additive PSM (`fknAddPSM`), finite-field equality PSM (`fknEqPSM`), and universal 2-party permuted truth-table PSM (`fknTruthTablePSM`).
 
 <a id="feigenbaumpapadimitrioushenker2001"></a>
 ## feigenbaumpapadimitrioushenker2001
@@ -4011,7 +4011,7 @@ In `Computability.Probabilistic.DiscreteGaussian1D`, `Cslib.Probability.sampleZ`
 Yael Gertner, Yuval Ishai, Eyal Kushilevitz and Tal Malkin.
 "Protecting data privacy in private information retrieval schemes."
 *Proceedings of the Thirtieth Annual ACM Symposium on Theory of Computing (STOC '98)*, 151–160, ACM, 1998 (bibliography key `GertnerIshaiKushilevitzMalkin1998`). https://doi.org/10.1145/276698.276723 . Bibliographic metadata and DOI were verified via Crossref and OpenAlex (`W2065265824`) records; the primary PDF was not inspected locally on disk, so internal section, theorem, and page locators are not attributed here.
-Cited by [CDS.lean](../CslibFrontier/Crypto/Protocols/MPC/CDS.lean) for Conditional Disclosure of Secrets (`CDSScheme`), reductions from conditional-release and 1-bit PSM (`cds_of_psm`, `cds_of_psm_bool`), and bidirectional bridges with `AccessScheme` (`cds_of_accessScheme`, `accessScheme_of_cds_threshold`).
+Cited by [CDS.lean](../CslibFrontier/Crypto/Protocols/MPC/CDS.lean) for Conditional Disclosure of Secrets (`CDSScheme`), reductions from conditional-release and 1-bit PSM (`cds_of_psm`, `cds_of_psm_bool`), and bidirectional bridges with `AccessScheme` (`cds_of_accessScheme`, `accessSchemeOfCDS`).
 
 <a id="gglrs00"></a>
 ## gglrs00
@@ -5259,7 +5259,7 @@ The manual uses it only as the place where secondary sources say the determinist
 Yuval Ishai and Eyal Kushilevitz.
 "Private simultaneous messages protocols with applications."
 *Proceedings of the Fifth Israel Symposium on Theory of Computing and Systems (ISTCS '97)*, 174–183, IEEE, 1997 (bibliography key `IshaiKushilevitz1997`). https://doi.org/10.1109/ISTCS.1997.595170 . Bibliographic metadata and DOI were verified via Crossref and OpenAlex (`W2106476824`) records; the primary PDF was not inspected locally on disk, so internal section, theorem, and page locators are not attributed here.
-Cited by [PSM.lean](../CslibFrontier/Crypto/Protocols/MPC/PSM.lean) for Kilian-randomized group/monoid-program PSM (`kilianFiberEquiv`, `kilianMonoidPSM`) and the Barrington `NC¹` polynomial-length PSM corollary (`barrington_nc1_psm`).
+Cited by [PSM.lean](../CslibFrontier/Crypto/Protocols/MPC/PSM.lean) as inspiration for Kilian-randomized group/monoid-program PSM (`kilianFiberEquiv`, `kilianMonoidPSM`) and the Barrington `NC¹` polynomial-length PSM corollary (`barrington_nc1_psm`).
 
 <a id="itsyksonsmirnov2026"></a>
 ## itsyksonsmirnov2026
