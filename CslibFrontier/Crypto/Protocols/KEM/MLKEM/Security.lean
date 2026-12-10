@@ -827,6 +827,16 @@ private theorem eval_mlkemToFoLazy_eq_eager {PK SK M R Hk Z CT K : Type}
         by_cases hre : S.pke.encDet dk.pk m' (T (.inl (.inr m'))) = c <;>
           simp [hre, OracleComp.interpret_query]
 
+private noncomputable def secGTable {PK SK M R Hk CT K : Type}
+    [Fintype M] [Fintype Hk] [Finite R] [Finite K]
+    (pke : ExplicitCoinPKE PK SK M R CT) (sampleKey : ProbComp K) :
+    PMF (M × Hk → K × R) :=
+  pi fun _ => ProbComp.eval (Prod.mk <$> sampleKey <*> pke.sampleCoins)
+
+private noncomputable def secJTable {Z CT K : Type} [Fintype Z] [Fintype CT] [Finite K]
+    (sampleKey : ProbComp K) : PMF (Z × CT → K) :=
+  pi fun _ => ProbComp.eval sampleKey
+
 private theorem eval_play_mlkemToFo_eq_eager {P : WordPKE} {H : ℕ → List Bool → List Bool}
     {hkLen seedLen keyLen : ℕ → ℕ} {n : ℕ} [Fintype (P.Ciphertext n)] {k : ℕ} {Control : Type}
     (machine : _root_.Turing.MultiTapePTM k Bool Control MLKEMWordOp) (c d keyC keyD : ℕ)
@@ -839,8 +849,8 @@ private theorem eval_play_mlkemToFo_eq_eager {P : WordPKE} {H : ℕ → List Boo
     ProbComp.eval (B_t.play S.roIndCcaGame b) =
       (ProbComp.eval A_t.coins).bind fun ω =>
       (ProbComp.eval S.keyGenNotBot).bind fun ⟨pk, dk⟩ =>
-      (mlkemGTable (P.finitePKE n) S.sampleKey).bind fun gAux =>
-      (mlkemJTable S.sampleKey).bind fun jTbl =>
+      (secGTable (P.finitePKE n) S.sampleKey).bind fun gAux =>
+      (secJTable S.sampleKey).bind fun jTbl =>
       S.coinTable.bind fun G_fo =>
       (S.keyTable (Bool × BitString (P.msgLen n) × P.Ciphertext n)).bind fun H_fo =>
       (ProbComp.eval S.sampleMsg).bind fun mStar =>
@@ -854,13 +864,13 @@ private theorem eval_play_mlkemToFo_eq_eager {P : WordPKE} {H : ℕ → List Boo
   have hg : (ProbComp.eval (OracleComp.replicateFin
       (Fintype.card (BitString (P.msgLen n) × BitString (hkLen n)))
       (Prod.mk <$> ProbComp.uniform (BitString (keyLen n)) <*> (P.finitePKE n).sampleCoins))).map
-      (fun f x => f (Fintype.equivFin _ x)) = mlkemGTable (P.finitePKE n) S.sampleKey := by
+      (fun f x => f (Fintype.equivFin _ x)) = secGTable (P.finitePKE n) S.sampleKey := by
     rw [ProbComp.eval_replicateFin]
     exact pi_map_comp_equiv _ (Fintype.equivFin _)
   have hj : (ProbComp.eval (OracleComp.replicateFin
       (Fintype.card (BitString (seedLen n) × P.Ciphertext n))
       (ProbComp.uniform (BitString (keyLen n))))).map
-      (fun f x => f (Fintype.equivFin _ x)) = mlkemJTable S.sampleKey := by
+      (fun f x => f (Fintype.equivFin _ x)) = secJTable S.sampleKey := by
     rw [ProbComp.eval_replicateFin]
     exact pi_map_comp_equiv _ (Fintype.equivFin _)
   simp only [RandomizedROAdversary.play, S.eval_roIndCcaGame_eq_eagerIndCcaGame, B_t,
@@ -947,8 +957,8 @@ private theorem eval_run_mlkemToFoWord_eq {P : WordPKE} {H : ℕ → List Bool �
         [((false, mStar, (P.finitePKE n).encDet pk mStar rStar), kReal)]⟩))).bind
       (fun p => _root_.PMF.pure p.1) =
     (ProbComp.eval A_t.coins).bind fun ω =>
-    (mlkemGTable (P.finitePKE n) S.sampleKey).bind fun gAux =>
-    (mlkemJTable S.sampleKey).bind fun jTbl =>
+    (secGTable (P.finitePKE n) S.sampleKey).bind fun gAux =>
+    (secJTable S.sampleKey).bind fun jTbl =>
     (pi (Function.update (fun _ : BitString (P.msgLen n) => ProbComp.eval S.pke.sampleCoins)
       mStar (_root_.PMF.pure rStar))).bind fun G_fo =>
     (pi (Function.update (fun _ : Bool × BitString (P.msgLen n) × P.Ciphertext n =>
@@ -1043,9 +1053,9 @@ private theorem eval_romIndCcaGameWord_mlkemToFo_eq {P : WordPKE} {H : ℕ → L
   congr 1 with ω : 1
   congr 1 with fallback : 1
   let dk : ImplicitSK (List Bool) (List Bool) (BitString (P.msgLen n)) := ⟨sk, pk, fallback⟩
-  pmf_hoist (mlkemGTable (P.finitePKE n) S.sampleKey)
+  pmf_hoist (secGTable (P.finitePKE n) S.sampleKey)
   congr 1 with gAux : 1
-  pmf_hoist (mlkemJTable S.sampleKey)
+  pmf_hoist (secJTable S.sampleKey)
   congr 1 with jTbl : 1
   dsimp only [S, WordPKE.finiteScheme]
   pmf_hoist (ProbComp.eval (ProbComp.uniform (BitString (P.msgLen n))))
@@ -1125,7 +1135,7 @@ private theorem mlkem_advantage_word_le {P : WordPKE} {H : ℕ → List Bool →
   have hscheme : P.finiteScheme keyLen n =
       ⟨P.finitePKE n, ProbComp.uniform (BitString (P.msgLen n)),
         ProbComp.uniform (BitString (keyLen n))⟩ := rfl
-  dsimp only [mlkemIndCcaRomAdvantage, Experiment.advantage] at hAdv
+  dsimp only [mlkemIndCcaRomAdvantage, Scheme.indCcaRomAdvantage, Experiment.advantage] at hAdv
   rw [← hscheme] at hAdv
   rw [← eval_mlkemRomIndCcaGameWord_eq hfit hHlen machine c d keyC keyD hreplay false,
     ← eval_mlkemRomIndCcaGameWord_eq hfit hHlen machine c d keyC keyD hreplay true,
