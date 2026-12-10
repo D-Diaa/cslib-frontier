@@ -7750,6 +7750,7 @@ public import CslibFrontier.Foundations.Data.Nat.NthRootGrowth
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferencePatchAssembly
 public import CslibFrontier.Computability.Complexity.HPV.BlockTrajectory
 public import CslibFrontier.Foundations.Data.ZMod.CRTUnits
+public import CslibFrontier.Languages.Probabilistic.RandomOracle.Represents
 public import CslibFrontier.DataStructure.BTree.Insert
 public import CslibFrontier.Algorithms.WordRAM.Auction.Solve
 public import CslibFrontier.Foundations.Analysis.DiscreteChebyshev.GridsAndRodrigues
