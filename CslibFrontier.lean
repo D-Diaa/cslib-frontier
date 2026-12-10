@@ -5942,7 +5942,6 @@ public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.Correctness
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.PatersonZwick.OneStep
 public import CslibFrontier.GameTheory.Mechanism.BudgetedAuction.Impossibility
 public import CslibFrontier.Computability.WordRAM.Randomized.LoopSegment
-public import CslibFrontier.Probability.JensenShannonInfo
 public import CslibFrontier.Computability.MCSP.SuccinctNP.Words
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.GuessOverhead
 public import CslibFrontier.Crypto.Computational.Encryption.Basic
@@ -14185,7 +14184,6 @@ public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem
 public import CslibFrontier.GameTheory.Cooperative.MoulinCostSharing
 public import CslibFrontier.Logics.Propositional.Resolution.PigeonholeSpace
 public import CslibFrontier.Foundations.BooleanAnalysis.CoalitionalInfluence
-public import CslibFrontier.Computability.Circuit.Monotone.STConnectivityDepthLowerBound
 public import CslibFrontier.DataStructure.WordRAM.Resizable.Randomized.StateTransition
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.Simulation
 public import CslibFrontier.Foundations.Control.Monad.FilterM
