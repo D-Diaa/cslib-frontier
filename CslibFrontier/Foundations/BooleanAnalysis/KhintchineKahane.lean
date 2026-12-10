@@ -202,7 +202,7 @@ theorem sum_sq_le_two_mul_expect_abs_sum_mul_signVal_sq (w : ι → ℝ) :
     simp
   have hnorm (x : ι → Bool) : ‖∑ i, signVal (x i) • w i‖ = |∑ i, w i * signVal (x i)| := by
     simp only [Real.norm_eq_abs, smul_eq_mul, mul_comm]
-  simpa only [hnorm, Real.sq_sqrt, ← Real.sqrt_sq_eq_abs, sq_nonneg, hm2] using hkk
+  simpa only [hnorm, sq_abs, hm2] using hkk
 
 /-- **The constant `2` in the Khintchine–Kahane inequality is optimal, even for `V = ℝ`**
 [O'Donnell, Exercise 2.55(c)][ODonnell2014]: it is attained by `x₀ + x₁`. -/

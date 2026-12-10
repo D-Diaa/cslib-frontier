@@ -64,7 +64,7 @@ Divergences are in nats and entropies in bits, so the bridges divide by `log 2`.
 * `Cslib.Probability.PMF.ofReal_two_mul_dist_sq_le_klDiv`,
   `Cslib.Probability.PMF.dist_le_sqrt_toReal_klDiv_div_two`: Pinsker's inequality.
 * `Cslib.Probability.PMF.kl_change_of_measure_lower`: KL change-of-measure lower bound on an
-  event holding mass at least `1 / 2` under `Q`.
+  event holding mass at least `c > 0` under `Q`.
 
 ## References
 
@@ -419,13 +419,16 @@ theorem dist_le_sqrt_toReal_klDiv_div_two [MeasurableSpace α] [MeasurableSingle
   rw [toReal_klDiv_toMeasure h]
   exact Real.le_sqrt_of_sq_le (by linarith [two_mul_dist_sq_le_sum_mul_log_div h])
 
+end Pinsker
+
+section ChangeOfMeasure
+
 /-- Change-of-measure lower bound for finite distributions: if `Q.support ⊆ P.support` and
-`Q(E) ≥ 1 / 2`, then `P(E) ≥ (1 / 4) * exp (-2 * KL(Q ‖ P))`. -/
-theorem kl_change_of_measure_lower (Q P : PMF α)
-    (hsupp : Q.support ⊆ P.support) (E : Finset α)
-    (hQE : (1 / 2 : ℝ) ≤ ∑ a ∈ E, (Q a).toReal) :
-    (1 / 4 : ℝ) *
-        Real.exp (-2 * ∑ a, (Q a).toReal * Real.log ((Q a).toReal / (P a).toReal)) ≤
+`Q(E) ≥ c` with `0 < c`, then `P(E) ≥ exp (-(KL(Q ‖ P) + log 2) / c)`. -/
+theorem kl_change_of_measure_lower [Fintype α] (Q P : PMF α)
+    (hsupp : Q.support ⊆ P.support) (E : Finset α) {c : ℝ} (hc : 0 < c)
+    (hQE : c ≤ ∑ a ∈ E, (Q a).toReal) :
+    Real.exp (-(∑ a, (Q a).toReal * Real.log ((Q a).toReal / (P a).toReal) + Real.log 2) / c) ≤
       ∑ a ∈ E, (P a).toReal := by
   classical
   let _ : MeasurableSpace α := ⊤
@@ -470,18 +473,15 @@ theorem kl_change_of_measure_lower (Q P : PMF α)
     ring
   rw [hfQ, hfP] at hcm
   have hlog2 : Real.log (2 - pE) ≤ Real.log 2 := Real.log_le_log (by linarith) (by linarith)
-  have hhalf : (1 / 2 : ℝ) * (-Real.log pE) ≤ qE * (-Real.log pE) :=
-    mul_le_mul_of_nonneg_right hQE (neg_nonneg.mpr (Real.log_nonpos hpE_pos.le hpE_le))
-  have hlog4 : Real.log 4 = 2 * Real.log 2 := by
-    rw [show (4 : ℝ) = (2 : ℝ) ^ (2 : ℕ) by norm_num, Real.log_pow]
-    ring
-  calc (1 / 4 : ℝ) * Real.exp (-2 * KL)
-      = Real.exp (-2 * KL - Real.log 4) := by
-        rw [Real.exp_sub, Real.exp_log (by norm_num)]
-        ring
-    _ ≤ pE := (Real.exp_le_exp.mpr (by linarith)).trans_eq (Real.exp_log hpE_pos)
+  have hc_le : c * (-Real.log pE) ≤ KL + Real.log 2 :=
+    (mul_le_mul_of_nonneg_right hQE (neg_nonneg.mpr (Real.log_nonpos hpE_pos.le hpE_le))).trans
+      (by linarith)
+  have hlog_lb : -(KL + Real.log 2) / c ≤ Real.log pE := by
+    rw [div_le_iff₀ hc]
+    linarith
+  exact (Real.exp_le_exp.mpr hlog_lb).trans_eq (Real.exp_log hpE_pos)
 
-end Pinsker
+end ChangeOfMeasure
 
 end PMF
 
