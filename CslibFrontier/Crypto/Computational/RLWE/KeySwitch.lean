@@ -153,7 +153,7 @@ instance {d q : ℕ} : Sub (Ciphertext d q) :=
   ⟨fun c₁ c₂ => ⟨c₁.mask - c₂.mask, c₁.body - c₂.body⟩⟩
 instance {d q : ℕ} : SMul (ZMod q) (Ciphertext d q) :=
   ⟨fun r c => ⟨r • c.mask, r • c.body⟩⟩
-noncomputable instance {d q : ℕ} [NeZero q] : Fintype (Ciphertext d q) :=
+instance {d q : ℕ} [NeZero q] : Fintype (Ciphertext d q) :=
   Fintype.ofEquiv (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)
     { toFun := fun p => ⟨p.1, p.2⟩
       invFun := fun ct => (ct.mask, ct.body)

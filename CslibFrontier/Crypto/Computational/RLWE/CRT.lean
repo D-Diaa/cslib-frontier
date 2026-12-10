@@ -25,13 +25,13 @@ power-of-two negacyclic quotient rings `R_q = Negacyclic (ZMod q) (2 ^ m)` at pr
 moduli `q ≡ 1 (mod 2 * 2^m)`, together with the transitive Galois permutation action on CRT
 slots:
 
-1. **Primitive roots and negacyclic evaluation** (`negacyclicCRT_pow_eq_neg_one`,
-   `negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one`, `exists_negacyclic_root`, `negacyclicEvalAt`,
-   `negacyclicEval`, `negacyclicInvEval`, `negacyclicCRTEquiv`): whenever `q` is prime and
-   `ζ : ZMod q` is a primitive `2 * 2^m`-th root of unity (`ζ ^ (2^m) = -1`, existing whenever
-   `2 * 2^m ∣ q - 1`), multi-point evaluation `a ↦ (j ↦ ∑ i, a.coeffs i * (ζ ^ (2 * j + 1)) ^ i)`
-   matches the twisted DFT `Cslib.dft (ζ ^ 2)` (`negacyclicEval_eq_dft`) and is a computable ring
-   isomorphism `Negacyclic (ZMod q) (2 ^ m) ≃+* (Fin (2 ^ m) → ZMod q)`.
+1. **Primitive roots and negacyclic evaluation** (`negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one`,
+   `exists_negacyclic_root`, `negacyclicEvalAt`, `negacyclicEval`, `negacyclicInvEval`,
+   `negacyclicCRTEquiv`): whenever `q` is prime and `ζ : ZMod q` is a primitive `2 * 2^m`-th root
+   of unity (`ζ ^ (2^m) = -1`, existing whenever `2 * 2^m ∣ q - 1`), multi-point evaluation
+   `a ↦ (j ↦ ∑ i, a.coeffs i * (ζ ^ (2 * j + 1)) ^ i)` matches the twisted DFT `Cslib.dft (ζ ^ 2)`
+   (`negacyclicEval_eq_dft`) and is a computable ring isomorphism
+   `Negacyclic (ZMod q) (2 ^ m) ≃+* (Fin (2 ^ m) → ZMod q)`.
 2. **Transitive Galois action on CRT slots** (`slotPerm`, `galoisAutomorph_crt_permute`,
    `negacyclicCRTEquiv_galoisAutomorph`, `galois_transitive_on_slots`, `galoisRingEquiv`,
    `galoisAutomorph_bijective`): for odd `k`, the Galois automorphism `τ_k : X ↦ X^k` permutes CRT
@@ -94,7 +94,7 @@ open Cslib
 
 /-- A primitive `2 * 2^m`-th root of unity in `ZMod q` (for prime `q`) satisfies
 `ζ ^ (2^m) = -1`. -/
-theorem negacyclicCRT_pow_eq_neg_one {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
+private theorem negacyclicCRT_pow_eq_neg_one {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) : ζ ^ (2 ^ m) = -1 := by
   have hprim' : IsPrimitiveRoot ζ (2 ^ (m + 1)) := by rwa [pow_succ']
   exact hprim'.pow_two_pow_eq_neg_one
@@ -246,10 +246,9 @@ private theorem negacyclicCRT_two_pow_ne_zero {m q : ℕ} [Fact q.Prime] {ζ : Z
   simpa only [Nat.cast_pow, Nat.cast_ofNat] using pow_ne_zero m htwo_ne
 
 private theorem negacyclicCRT_root_ne_zero {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) : ζ ≠ 0 := fun h0 => by
-  have hneg := negacyclicCRT_pow_eq_neg_one hprim
-  rw [h0, zero_pow (pow_ne_zero m two_ne_zero)] at hneg
-  exact neg_ne_zero.mpr one_ne_zero hneg.symm
+    (hζ : ζ ^ (2 ^ m) = -1) : ζ ≠ 0 := fun h0 => by
+  rw [h0, zero_pow (pow_ne_zero m two_ne_zero)] at hζ
+  exact neg_ne_zero.mpr one_ne_zero hζ.symm
 
 /-- Explicit twisted inverse NTT recovering a polynomial in `Negacyclic (ZMod q) (2 ^ m)` from its
 CRT slot evaluations using `Cslib.dft (ζ ^ 2)`. -/
@@ -257,13 +256,13 @@ CRT slot evaluations using `Cslib.dft (ζ ^ 2)`. -/
     (y : Fin (2 ^ m) → ZMod q) : Negacyclic (ZMod q) (2 ^ m) :=
   Negacyclic.ofCoeffs fun i => ((2 ^ m : ZMod q)⁻¹ * (ζ⁻¹) ^ i.val) * Cslib.dft (ζ ^ 2) y (-i)
 
-theorem negacyclicInvEval_negacyclicEval {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (a : Negacyclic (ZMod q) (2 ^ m)) :
-    negacyclicInvEval ζ
-        (negacyclicEval ζ (negacyclicCRT_pow_eq_neg_one hprim) a) = a := by
-  have hprinc := isPrincipalRoot_sq_two_pow (negacyclicCRT_pow_eq_neg_one hprim)
+theorem negacyclicInvEval_negacyclicEval {m q : ℕ} [Fact q.Prime] (hq2 : q ≠ 2) {ζ : ZMod q}
+    (hζ : ζ ^ (2 ^ m) = -1) (a : Negacyclic (ZMod q) (2 ^ m)) :
+    negacyclicInvEval ζ (negacyclicEval ζ hζ a) = a := by
+  have hprim := negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one hq2 hζ
+  have hprinc := isPrincipalRoot_sq_two_pow hζ
   have hd_ne : (2 ^ m : ZMod q) ≠ 0 := by simpa using negacyclicCRT_two_pow_ne_zero hprim
-  have hζ_ne := negacyclicCRT_root_ne_zero hprim
+  have hζ_ne := negacyclicCRT_root_ne_zero hζ
   ext i
   simp only [negacyclicInvEval, Negacyclic.coeffs_ofCoeffs, negacyclicEval_eq_dft,
     Cslib.dft_dft_neg hprinc, Nat.cast_pow, Nat.cast_ofNat]
@@ -271,25 +270,39 @@ theorem negacyclicInvEval_negacyclicEval {m q : ℕ} [Fact q.Prime] {ζ : ZMod q
   rw [inv_pow]
   field_simp [hd_ne, hpow_ne]
 
-theorem negacyclicEval_negacyclicInvEval {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (y : Fin (2 ^ m) → ZMod q) :
-    negacyclicEval ζ (negacyclicCRT_pow_eq_neg_one hprim) (negacyclicInvEval ζ y) = y := by
-  have hinj := Function.LeftInverse.injective (negacyclicInvEval_negacyclicEval hprim)
+theorem negacyclicEval_negacyclicInvEval {m q : ℕ} [Fact q.Prime] (hq2 : q ≠ 2) {ζ : ZMod q}
+    (hζ : ζ ^ (2 ^ m) = -1) (y : Fin (2 ^ m) → ZMod q) :
+    negacyclicEval ζ hζ (negacyclicInvEval ζ y) = y := by
+  have hinj := Function.LeftInverse.injective (negacyclicInvEval_negacyclicEval hq2 hζ)
   have hcard : Fintype.card (Negacyclic (ZMod q) (2 ^ m)) = Fintype.card (Fin (2 ^ m) → ZMod q) :=
     Fintype.card_congr Negacyclic.coeffsEquiv
   obtain ⟨a, rfl⟩ := ((Fintype.bijective_iff_injective_and_card _).mpr ⟨hinj, hcard⟩).2 y
-  rw [negacyclicInvEval_negacyclicEval hprim a]
+  rw [negacyclicInvEval_negacyclicEval hq2 hζ a]
+
+private theorem ne_two_of_isPrimitiveRoot {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
+    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) : q ≠ 2 := by
+  intro hq2
+  have hne1 : ζ ^ (2 ^ m) ≠ 1 :=
+    hprim.pow_ne_one_of_pos_of_lt (pow_ne_zero m two_ne_zero) (by
+      have := Nat.two_pow_pos m
+      omega)
+  have hneg : ζ ^ (2 ^ m) = -1 := negacyclicCRT_pow_eq_neg_one hprim
+  subst hq2
+  exact hne1 (hneg.trans (neg_eq_iff_add_eq_zero.mpr
+    (by rw [one_add_one_eq_two]; exact ZMod.natCast_self 2)))
 
 /-- **Negacyclic CRT / NTT ring isomorphism**: for prime `q` and a primitive `2 * 2^m`-th root
 `ζ : ZMod q`, evaluation at `{ζ ^ (2 * j + 1) | j < 2^m}` is a computable ring isomorphism
 `Negacyclic (ZMod q) (2 ^ m) ≃+* (Fin (2 ^ m) → ZMod q)`. -/
-@[expose] def negacyclicCRTEquiv {m q : ℕ} [Fact q.Prime]
+def negacyclicCRTEquiv {m q : ℕ} [Fact q.Prime]
     (ζ : ZMod q) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) :
     Negacyclic (ZMod q) (2 ^ m) ≃+* (Fin (2 ^ m) → ZMod q) where
   toFun := negacyclicEval ζ (negacyclicCRT_pow_eq_neg_one hprim)
   invFun := negacyclicInvEval ζ
-  left_inv := negacyclicInvEval_negacyclicEval hprim
-  right_inv := negacyclicEval_negacyclicInvEval hprim
+  left_inv := negacyclicInvEval_negacyclicEval (ne_two_of_isPrimitiveRoot hprim)
+    (negacyclicCRT_pow_eq_neg_one hprim)
+  right_inv := negacyclicEval_negacyclicInvEval (ne_two_of_isPrimitiveRoot hprim)
+    (negacyclicCRT_pow_eq_neg_one hprim)
   map_mul' := map_mul _
   map_add' := map_add _
 
@@ -297,7 +310,16 @@ theorem negacyclicEval_negacyclicInvEval {m q : ℕ} [Fact q.Prime] {ζ : ZMod q
     (ζ : ZMod q) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (a : Negacyclic (ZMod q) (2 ^ m)) (j : Fin (2 ^ m)) :
     negacyclicCRTEquiv ζ hprim a j =
-      negacyclicEval ζ (negacyclicCRT_pow_eq_neg_one hprim) a j := rfl
+      ∑ i : Fin (2 ^ m), a.coeffs i * (ζ ^ (2 * j.val + 1)) ^ i.val := by
+  unfold negacyclicCRTEquiv
+  rfl
+
+@[simp] theorem negacyclicCRTEquiv_symm_apply {m q : ℕ} [Fact q.Prime]
+    (ζ : ZMod q) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
+    (y : Fin (2 ^ m) → ZMod q) :
+    (negacyclicCRTEquiv ζ hprim).symm y = negacyclicInvEval ζ y := by
+  unfold negacyclicCRTEquiv
+  rfl
 
 theorem negacyclicCRTEquiv_smul {m q : ℕ} [Fact q.Prime]
     (ζ : ZMod q) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
@@ -307,16 +329,15 @@ theorem negacyclicCRTEquiv_smul {m q : ℕ} [Fact q.Prime]
 
 /-! ### Transitive Galois Permutation on CRT Slots -/
 
-/-- The CRT slot index `j' : Fin d` such that `2 * j' + 1 ≡ (2 * j + 1) * k (mod 2 * d)` for
-odd `k`. -/
-@[expose] def slotPerm (d : ℕ) (k : ℕ) (_hk : Odd k) (j : Fin d) : Fin d :=
+/-- The CRT slot index `j' : Fin d` such that `2 * j' + 1 ≡ (2 * j + 1) * k (mod 2 * d)`. -/
+@[expose] def slotPerm (d k : ℕ) (j : Fin d) : Fin d :=
   ⟨(((2 * j.val + 1) * k) % (2 * d)) / 2, by
     have hlt : ((2 * j.val + 1) * k) % (2 * d) < 2 * d :=
       Nat.mod_lt _ (by have := j.isLt; omega)
     omega⟩
 
 private theorem two_mul_slotPerm_add_one (d k : ℕ) (hk : Odd k) (j : Fin d) :
-    2 * (slotPerm d k hk j).val + 1 = ((2 * j.val + 1) * k) % (2 * d) := by
+    2 * (slotPerm d k j).val + 1 = ((2 * j.val + 1) * k) % (2 * d) := by
   have hodd : Odd ((2 * j.val + 1) * k) := (odd_two_mul_add_one j.val).mul hk
   have hmod2 : (((2 * j.val + 1) * k) % (2 * d)) % 2 = 1 := by
     rw [Nat.mod_mod_of_dvd _ (dvd_mul_right 2 d)]
@@ -326,13 +347,13 @@ private theorem two_mul_slotPerm_add_one (d k : ℕ) (hk : Odd k) (j : Fin d) :
   omega
 
 /-- **Galois CRT slot permutation**: evaluating `τ_k(a)` at CRT slot `j` equals evaluating `a` at
-slot `slotPerm d k hk j`. -/
+slot `slotPerm d k j`. -/
 theorem galoisAutomorph_crt_permute {R : Type*} [CommRing R] {d : ℕ} [NeZero d]
     (ζ : R) (hζ : ζ ^ d = -1) (k : ℕ) (hk : Odd k) (a : Negacyclic R d) (j : Fin d) :
     negacyclicEval ζ hζ (galoisAutomorph k hk a) j =
-      negacyclicEval ζ hζ a (slotPerm d k hk j) := by
+      negacyclicEval ζ hζ a (slotPerm d k j) := by
   have h2d : ζ ^ (2 * d) = 1 := by rw [mul_comm, pow_mul, hζ]; ring
-  have hroot : (ζ ^ (2 * j.val + 1)) ^ k = ζ ^ (2 * (slotPerm d k hk j).val + 1) := by
+  have hroot : (ζ ^ (2 * j.val + 1)) ^ k = ζ ^ (2 * (slotPerm d k j).val + 1) := by
     rw [← pow_mul, two_mul_slotPerm_add_one d k hk j]
     conv_lhs =>
       rw [← Nat.div_add_mod ((2 * j.val + 1) * k) (2 * d), pow_add, pow_mul, h2d, one_pow,
@@ -346,22 +367,26 @@ theorem negacyclicCRTEquiv_galoisAutomorph {m q : ℕ} [Fact q.Prime]
     (ζ : ZMod q) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (k : ℕ) (hk : Odd k) (a : Negacyclic (ZMod q) (2 ^ m)) (j : Fin (2 ^ m)) :
     negacyclicCRTEquiv ζ hprim (galoisAutomorph k hk a) j =
-      negacyclicCRTEquiv ζ hprim a (slotPerm (2 ^ m) k hk j) :=
+      negacyclicCRTEquiv ζ hprim a (slotPerm (2 ^ m) k j) :=
   galoisAutomorph_crt_permute ζ (negacyclicCRT_pow_eq_neg_one hprim) k hk a j
 
+private theorem neZero_two_mul_two_pow (m : ℕ) : NeZero (2 * 2 ^ m) :=
+  ⟨Nat.mul_ne_zero two_ne_zero (pow_ne_zero m two_ne_zero)⟩
+
+private theorem coprime_two_mul_two_pow {m k : ℕ} (hk : Odd k) : Nat.Coprime k (2 * 2 ^ m) := by
+  rw [← pow_succ']
+  exact (Nat.coprime_two_right.mpr hk).pow_right (m + 1)
+
 /-- **Transitivity of Galois action on CRT slots**: for `d = 2 ^ m`, any slot `i` can be mapped
-to any slot `j` by `slotPerm d k hk` for some odd `k < 2 * d`. -/
+to any slot `j` by `slotPerm d k` for some odd `k < 2 * d`. -/
 theorem galois_transitive_on_slots (m : ℕ) :
-    ∀ i j : Fin (2 ^ m), ∃ (k : ℕ) (hk : Odd k), k < 2 * 2 ^ m ∧ slotPerm (2 ^ m) k hk i = j := by
+    ∀ i j : Fin (2 ^ m), ∃ (k : ℕ) (_hk : Odd k), k < 2 * 2 ^ m ∧ slotPerm (2 ^ m) k i = j := by
   intro i j
-  have : NeZero (2 * 2 ^ m) := ⟨Nat.mul_ne_zero two_ne_zero (pow_ne_zero m two_ne_zero)⟩
-  have h2m : 2 * 2 ^ m = 2 ^ (m + 1) := by rw [pow_succ']
-  have hcop_i : Nat.Coprime (2 * i.val + 1) (2 * 2 ^ m) := by
-    rw [h2m]
-    exact (Nat.coprime_two_right.mpr (odd_two_mul_add_one i.val)).pow_right (m + 1)
-  have hcop_j : Nat.Coprime (2 * j.val + 1) (2 * 2 ^ m) := by
-    rw [h2m]
-    exact (Nat.coprime_two_right.mpr (odd_two_mul_add_one j.val)).pow_right (m + 1)
+  have : NeZero (2 * 2 ^ m) := neZero_two_mul_two_pow m
+  have hcop_i : Nat.Coprime (2 * i.val + 1) (2 * 2 ^ m) :=
+    coprime_two_mul_two_pow (odd_two_mul_add_one i.val)
+  have hcop_j : Nat.Coprime (2 * j.val + 1) (2 * 2 ^ m) :=
+    coprime_two_mul_two_pow (odd_two_mul_add_one j.val)
   let ui : (ZMod (2 * 2 ^ m))ˣ := ZMod.unitOfCoprime (2 * i.val + 1) hcop_i
   let uj : (ZMod (2 * 2 ^ m))ˣ := ZMod.unitOfCoprime (2 * j.val + 1) hcop_j
   let u : (ZMod (2 * 2 ^ m))ˣ := ui⁻¹ * uj
@@ -386,29 +411,22 @@ theorem galois_transitive_on_slots (m : ℕ) :
   omega
 
 private def galoisInvExp (m k : ℕ) (hk : Odd k) : ℕ :=
-  have : NeZero (2 * 2 ^ m) := ⟨Nat.mul_ne_zero two_ne_zero (pow_ne_zero m two_ne_zero)⟩
-  have hcop : Nat.Coprime k (2 * 2 ^ m) := by
-    rw [← pow_succ']
-    exact (Nat.coprime_two_right.mpr hk).pow_right (m + 1)
-  (((ZMod.unitOfCoprime k hcop)⁻¹ : (ZMod (2 * 2 ^ m))ˣ) : ZMod (2 * 2 ^ m)).val
+  have : NeZero (2 * 2 ^ m) := neZero_two_mul_two_pow m
+  (((ZMod.unitOfCoprime k (coprime_two_mul_two_pow hk))⁻¹ :
+    (ZMod (2 * 2 ^ m))ˣ) : ZMod (2 * 2 ^ m)).val
 
 private theorem galoisInvExp_odd (m k : ℕ) (hk : Odd k) : Odd (galoisInvExp m k hk) := by
-  have : NeZero (2 * 2 ^ m) := ⟨Nat.mul_ne_zero two_ne_zero (pow_ne_zero m two_ne_zero)⟩
-  have hcop : Nat.Coprime k (2 * 2 ^ m) := by
-    rw [← pow_succ']
-    exact (Nat.coprime_two_right.mpr hk).pow_right (m + 1)
+  have : NeZero (2 * 2 ^ m) := neZero_two_mul_two_pow m
   exact Nat.coprime_two_right.mp (Nat.Coprime.coprime_dvd_right (dvd_mul_right 2 _)
-    (ZMod.val_coe_unit_coprime (ZMod.unitOfCoprime k hcop)⁻¹))
+    (ZMod.val_coe_unit_coprime (ZMod.unitOfCoprime k (coprime_two_mul_two_pow hk))⁻¹))
 
 private theorem galoisInvExp_mul_mod (m k : ℕ) (hk : Odd k) :
     (galoisInvExp m k hk * k) % (2 * 2 ^ m) = 1 % (2 * 2 ^ m) := by
-  have : NeZero (2 * 2 ^ m) := ⟨Nat.mul_ne_zero two_ne_zero (pow_ne_zero m two_ne_zero)⟩
-  have hcop : Nat.Coprime k (2 * 2 ^ m) := by
-    rw [← pow_succ']
-    exact (Nat.coprime_two_right.mpr hk).pow_right (m + 1)
+  have : NeZero (2 * 2 ^ m) := neZero_two_mul_two_pow m
   have h1 : ((galoisInvExp m k hk * k : ℕ) : ZMod (2 * 2 ^ m)) = ((1 : ℕ) : ZMod (2 * 2 ^ m)) := by
-    rw [Nat.cast_mul, galoisInvExp, ZMod.natCast_zmod_val, ← ZMod.coe_unitOfCoprime k hcop,
-      ← Units.val_mul, inv_mul_cancel, Units.val_one, Nat.cast_one]
+    rw [Nat.cast_mul, galoisInvExp, ZMod.natCast_zmod_val,
+      ← ZMod.coe_unitOfCoprime k (coprime_two_mul_two_pow hk), ← Units.val_mul, inv_mul_cancel,
+      Units.val_one, Nat.cast_one]
   simpa only [ZMod.val_natCast] using congrArg ZMod.val h1
 
 /-- For `d = 2 ^ m` and odd `k`, `galoisAutomorph` is a ring equivalence on

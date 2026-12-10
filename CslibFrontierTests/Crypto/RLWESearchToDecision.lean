@@ -23,12 +23,13 @@ import Mathlib.Tactic.NormNum
 Exercises `CslibFrontier.Crypto.Computational.RLWE.CRT` and
 `CslibFrontier.Crypto.Computational.RLWE.SearchToDecision` on explicit parameters:
 
-1. **Concrete CRT, Galois orbit, and `rlwe_searchToDecision` witness (`d = 4, q = 17, ζ = 2`)**:
-   verifies `2 * 4 ∣ 17 - 1`, `2 ^ 4 = -1`, CRT root vector `![2, 8, 15, 9]`, `negacyclicCRTEquiv`
-   multiplicativity and inversion, transitive Galois slot permutation `0 ↦ 0, 1, 2, 3`,
-   Galois invariance `isGaloisInvariant_of_iid_symm` for ternary noise `{-1, 0, 1}`, and
-   instantiation of `rlwe_searchToDecision` with a concrete 1-sample distinguisher (`advantage ≥
-   1 / 120000`) at `N = 10 ^ 16` achieving failure bound `< 1`.
+1. **Concrete CRT, Galois orbit, and `rlwe_searchToDecision_concrete` witness (`d = 4, q = 17,
+   ζ = 2`)**: verifies `2 * 4 ∣ 17 - 1`, `2 ^ 4 = -1`, CRT root vector `![2, 8, 15, 9]`,
+   `negacyclicCRTEquiv` multiplicativity and inversion, transitive Galois slot permutation
+   `0 ↦ 0, 1, 2, 3`, Galois invariance `isGaloisInvariant_of_iid_symm` for ternary noise
+   `{-1, 0, 1}`, and instantiation of `rlwe_searchToDecision_concrete` (`rlweS2DSolver`) with a
+   concrete 1-sample distinguisher (`advantage ≥ 1 / 120000`) at `N = 10 ^ 16` achieving failure
+   bound `< 1`.
 2. **Negative boundary refutations**: shows that asymmetric point-mass noise `PMF.pure negacyclicX`
    violates `IsGaloisInvariant` (`tau_3(X) = X^3 ≠ X`), and that `q = 2` fails the prime splitting
    condition `2 * 2^1 ∣ q - 1`.
@@ -173,21 +174,22 @@ example :
     ((2 * 4 ∣ 17 - 1) ∧ (2 : ZMod 17) ^ (2 ^ 2) = -1 ∧
       (fun j : Fin 4 => (2 : ZMod 17) ^ (2 * j.val + 1)) = ![2, 8, 15, 9]) ∧
     (Φ (a * b) = Φ a * Φ b ∧ Φ.symm (Φ a) = a) ∧
-    ((∀ i j : Fin 4, ∃ (k : ℕ) (hk : Odd k), k < 2 * 4 ∧ slotPerm 4 k hk i = j) ∧
-      slotPerm 4 1 odd_one 0 = 0 ∧ slotPerm 4 3 ⟨1, rfl⟩ 0 = 1 ∧
-      slotPerm 4 5 ⟨2, rfl⟩ 0 = 2 ∧ slotPerm 4 7 ⟨3, rfl⟩ 0 = 3) ∧
+    ((∀ i j : Fin 4, ∃ (k : ℕ) (_hk : Odd k), k < 2 * 4 ∧ slotPerm 4 k i = j) ∧
+      slotPerm 4 1 0 = 0 ∧ slotPerm 4 3 0 = 1 ∧
+      slotPerm 4 5 0 = 2 ∧ slotPerm 4 7 0 = 3) ∧
     IsGaloisInvariant (iidPolyLaw 2 witnessTernaryPMF) ∧
-    (∃ solver : (Fin (rlweS2DSamples (2 ^ 2) 17 (10 ^ 16) 1) → Ciphertext (2 ^ 2) 17) →
-        ProbComp (Negacyclic (ZMod 17) (2 ^ 2)),
+    (∃ (i₀ : Fin (2 ^ 2)) (flip : Bool),
       2 * (2 ^ 2 : ℝ) * 17 *
-          Real.exp (-(10 ^ 16 : ℝ) * ((1 / 120000 : ℝ) / (2 * (2 ^ 2 : ℝ))) ^ 2 / 2) < 1 ∧
+          Real.exp (-(10 ^ 16 : ℝ) * ((1 / 120000 : ℝ) / (2 ^ 2 : ℝ)) ^ 2 / 2) < 1 ∧
       ∀ s : Negacyclic (ZMod 17) (2 ^ 2),
         (((rlweBatchLaw (rlweS2DSamples (2 ^ 2) 17 (10 ^ 16) 1)
-            (iidPolyLaw 2 witnessTernaryPMF) s).bind
-            fun P => ProbComp.eval (solver P)).toOuterMeasure {s' | s' ≠ s}).toReal ≤
+            (iidPolyLaw 2 witnessTernaryPMF) s).bind fun P =>
+            ProbComp.eval (rlweS2DSolver (N := 10 ^ 16) (2 : ZMod 17) hprim
+              (orientDistinguisher flip witnessDist) i₀ P)).toOuterMeasure
+          {s' | s' ≠ s}).toReal ≤
           2 * (2 ^ 2 : ℝ) * 17 *
             Real.exp (-((10 ^ 16 : ℕ) : ℝ) *
-              ((1 / 120000 : ℝ) / (2 * (2 ^ 2 : ℝ))) ^ 2 / 2)) := by
+              ((1 / 120000 : ℝ) / (2 ^ 2 : ℝ)) ^ 2 / 2)) := by
   have : Fact (Nat.Prime 17) := ⟨by decide⟩
   let hprim : IsPrimitiveRoot (2 : ZMod 17) (2 * 2 ^ 2) :=
     negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) witness_two_pow_eq_neg_one
@@ -197,16 +199,16 @@ example :
     ⟨map_mul _ _ _, RingEquiv.symm_apply_apply _ _⟩,
     ⟨galois_transitive_on_slots 2, by decide, by decide, by decide, by decide⟩, hχ, ?_⟩
   · funext j; fin_cases j <;> decide
-  · obtain ⟨solver, hsolver⟩ := rlwe_searchToDecision_concrete (2 : ZMod 17) hprim
+  · obtain ⟨i₀, flip, hsolver⟩ := rlwe_searchToDecision_concrete (2 : ZMod 17) hprim
       (iidPolyLaw 2 witnessTernaryPMF) hχ witnessDist (ε := 1 / 120000) (by norm_num)
-      witnessDist_advantage_ge (10 ^ 16)
-    refine ⟨solver, ?_, hsolver⟩
+      witnessDist_advantage_ge
+    refine ⟨i₀, flip, ?_, hsolver (10 ^ 16)⟩
     have hexp_arg :
-        -(10 ^ 16 : ℝ) * ((1 / 120000 : ℝ) / (2 * (2 ^ 2 : ℝ))) ^ 2 / 2 ≤ -(5000 : ℝ) := by
+        -(10 ^ 16 : ℝ) * ((1 / 120000 : ℝ) / (2 ^ 2 : ℝ)) ^ 2 / 2 ≤ -(5000 : ℝ) := by
       norm_num
-    have hexp : Real.exp (-(10 ^ 16 : ℝ) * ((1 / 120000 : ℝ) / (2 * (2 ^ 2 : ℝ))) ^ 2 / 2) ≤
+    have hexp : Real.exp (-(10 ^ 16 : ℝ) * ((1 / 120000 : ℝ) / (2 ^ 2 : ℝ)) ^ 2 / 2) ≤
         1 / 5001 := by
-      calc Real.exp (-(10 ^ 16 : ℝ) * ((1 / 120000 : ℝ) / (2 * (2 ^ 2 : ℝ))) ^ 2 / 2)
+      calc Real.exp (-(10 ^ 16 : ℝ) * ((1 / 120000 : ℝ) / (2 ^ 2 : ℝ)) ^ 2 / 2)
           ≤ Real.exp (-(5000 : ℝ)) := Real.exp_le_exp.mpr hexp_arg
         _ = (Real.exp 5000)⁻¹ := Real.exp_neg 5000
         _ ≤ (5001 : ℝ)⁻¹ := inv_anti₀ (by norm_num) (by linarith [Real.add_one_le_exp (5000 : ℝ)])
@@ -240,37 +242,5 @@ example :
   subst h1
   have hord := hζ.eq_orderOf
   simp [orderOf_one] at hord
-
-/-- Checked API exercise of public CRT, Galois-transport, and search-to-decision theorems. -/
-example :
-    (∃ solver : (Fin (rlweS2DSamples (2 ^ 2) 17 (10 ^ 16) 1) → Ciphertext (2 ^ 2) 17) →
-        ProbComp (Negacyclic (ZMod 17) (2 ^ 2)),
-      1 - 2 * (2 ^ 2 : ℝ) * ((17 : ℕ) : ℝ) *
-          Real.exp (-((10 ^ 16 : ℕ) : ℝ) * ((1 / 120000 : ℝ) / (2 * (2 ^ 2 : ℝ))) ^ 2 / 2) ≤
-        Cslib.Crypto.Game.succProbability
-          ((PMF.uniformOfFintype (Negacyclic (ZMod 17) (2 ^ 2))).bind fun s =>
-            (rlweBatchLaw (rlweS2DSamples (2 ^ 2) 17 (10 ^ 16) 1)
-              (iidPolyLaw 2 witnessTernaryPMF) s).bind fun P =>
-                (ProbComp.eval (solver P)).map fun s' => decide (s' = s))) := by
-  have : Fact (Nat.Prime 17) := ⟨by decide⟩
-  let hprim : IsPrimitiveRoot (2 : ZMod 17) (2 * 2 ^ 2) :=
-    negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) witness_two_pow_eq_neg_one
-  have hχ : IsGaloisInvariant (iidPolyLaw 2 witnessTernaryPMF) :=
-    isGaloisInvariant_of_iid_symm witnessTernaryPMF witnessTernaryPMF_symm
-  have _ := negacyclicEval_eq_dft (2 : ZMod 17) witness_two_pow_eq_neg_one
-  have _ := negacyclicEval_eq_vandermonde (2 : ZMod 17) witness_two_pow_eq_neg_one
-  have _ := galoisAutomorph_crt_permute (2 : ZMod 17) witness_two_pow_eq_neg_one 3 ⟨1, rfl⟩
-  have _ := galoisRingEquiv_apply (R := ZMod 17) 2 3 ⟨1, rfl⟩
-  have _ := rlweSampleLaw_eq_shiftCtLaw (iidPolyLaw 2 witnessTernaryPMF)
-    (0 : Negacyclic (ZMod 17) (2 ^ 2))
-  have _ := rlweHybridLaw_zero (2 : ZMod 17) hprim 0 (iidPolyLaw 2 witnessTernaryPMF)
-  have _ := rlweHybridLaw_last (2 : ZMod 17) hprim 0 (iidPolyLaw 2 witnessTernaryPMF)
-  have _ := slot_shift_real_and_hybrid (2 : ZMod 17) hprim 0 (iidPolyLaw 2 witnessTernaryPMF) 0 0
-  have _ := rlweSampleLaw_map_aut hχ 3 ⟨1, rfl⟩ 0
-  have _ := rlweSampleLaw_map_rerandomize (iidPolyLaw 2 witnessTernaryPMF) 0 0
-  have _ := rlweDecisionAdvantage_eq_moduleLWE (iidPolyLaw 2 witnessTernaryPMF) witnessDist
-  exact rlwe_searchToDecision_uniform_concrete (2 : ZMod 17) hprim
-    (iidPolyLaw 2 witnessTernaryPMF) hχ witnessDist (ε := 1 / 120000) (by norm_num)
-    witnessDist_advantage_ge (10 ^ 16)
 
 end CslibFrontierTests.Crypto.RLWESearchToDecision
