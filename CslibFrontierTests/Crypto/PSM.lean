@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Additive
 import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Privacy
 import CslibFrontier.Probability.PMF.Uniform
 import Mathlib.Algebra.Field.ZMod
+import Mathlib.Data.Fin.VecNotation
 import Mathlib.GroupTheory.Perm.Cycle.Concrete
 
 /-!

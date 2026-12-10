@@ -30,7 +30,8 @@ and bidirectional bridges with secret sharing (`Cslib.Crypto.Protocols.SecretSha
   1-bit `PSMScheme` to `CDSScheme`.
 * `Cslib.Crypto.Protocols.MPC.cdsActiveCoalition`, `accessPred`, `cdsOfAccessScheme`,
   `accessSchemeOfCDS`: bidirectional translations between `AccessScheme` and silent-on-false
-  `CDSScheme`.
+  `CDSScheme` (with `@[simp]` accessors `accessSchemeOfCDS_access`, `accessSchemeOfCDS_sources`,
+  and `accessSchemeOfCDS_share`).
 
 ## Main results
 
@@ -40,9 +41,6 @@ and bidirectional bridges with secret sharing (`Cslib.Crypto.Protocols.SecretSha
   CDS built from conditional-release PSM.
 * `Cslib.Crypto.Protocols.MPC.cds_of_accessScheme`: correctness, privacy, and silent inactive
   parties for `cdsOfAccessScheme`.
-* `Cslib.Crypto.Protocols.MPC.accessSchemeOfCDS_access`, `accessSchemeOfCDS_sources`,
-  `accessSchemeOfCDS_share`: public accessor equations for the `AccessScheme` induced by a
-  silent-on-false `CDSScheme`.
 
 ## Implementation notes
 

@@ -45,7 +45,8 @@ that an honest user could have sent. This module formalizes that compiler on top
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.truthTableMsg`,
-  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.truthTableCDS`.
+  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.truthTableCDS` (with interface equations
+  `enc_truthTableCDS` and `dec_truthTableCDS`).
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.HonestQuery`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.pirCDSCompiler`.
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.maliciousTwoServerSPIR`,
@@ -54,9 +55,7 @@ that an honest user could have sent. This module formalizes that compiler on top
 ## Main results
 
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isCorrect_truthTableCDS`,
-  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isPrivate_truthTableCDS`,
-  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.enc_truthTableCDS`,
-  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.dec_truthTableCDS`.
+  `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isPrivate_truthTableCDS`.
 * `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isCorrect_pirCDSCompiler`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isTPrivate_pirCDSCompiler`,
   `Cslib.Crypto.Protocols.PIR.Symmetric.GIKM.isMaliciousDataPrivate_pirCDSCompiler`,

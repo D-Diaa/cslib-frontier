@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Circuit.Boolean.DepthClasses
 public import Cslib.Crypto.Protocols.PerfectSecrecy.Basic
 public import Mathlib.Algebra.Field.Defs
 public import Mathlib.Algebra.GroupWithZero.Units.Fintype
-public import Mathlib.Data.Fin.VecNotation
 public import Mathlib.Data.Fintype.Perm
 public import Mathlib.Data.Fintype.Pi
 
@@ -26,6 +25,7 @@ import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.Symmetry
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.UniformRelabel
+import Mathlib.Data.Fin.VecNotation
 import Mathlib.GroupTheory.Perm.Cycle.Concrete
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.Group

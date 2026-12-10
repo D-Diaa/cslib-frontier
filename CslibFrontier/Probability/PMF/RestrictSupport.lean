@@ -18,11 +18,11 @@ Packages any `p : PMF R` as a probability mass function on its support subtype
 
 ## Main definitions
 
-* `Cslib.Probability.PMF.restrictSupport`: restriction of a `PMF` to its support subtype.
+* `Cslib.Probability.PMF.restrictSupport`: restriction of a `PMF` to its support subtype (with
+  `@[simp]` accessor `restrictSupport_apply`).
 
 ## Main results
 
-* `Cslib.Probability.PMF.restrictSupport_apply`: probability mass on `{r : R // r ∈ p.support}`.
 * `Cslib.Probability.PMF.restrictSupport_map_val`: pushing `p.restrictSupport` forward along
   `Subtype.val` recovers `p`.
 -/
