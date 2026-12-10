@@ -616,16 +616,16 @@ This assumption is novel to this library. It requires *joint* pseudorandomness o
 pair `(rlk, autk)` (both `t`-scaled key-switching keys encrypting functions of `s` under `s`)
 together with a rank-1 sample `(a, a * s + e)` against uniform strict-PPT word distinguishers,
 including for odd non-invertible substitutions (for example `k = d = 3`, where `τ_3` sends `X`
-to `X ^ 3 = -1` and is not injective on `Negacyclic R 3`). No implication compares this
-assumption at a non-invertible index to its restriction at an invertible index
-(`Nat.Coprime k d`). Unlike `Encryption.CircularSecure` (bitwise self-encryption under a generic
-PKE), the payload here fixes a quadratic key-switching key and a ring-substitution key. By analogy
-with practical BGV schemes, invertible relinearization and Galois rotation keys play this role when
-the joint indistinguishability of the published evaluation keys and ciphertexts is stated as a
-separate assumption; fresh masks and errors by themselves give no guarantee about the correlated
-payload. The checked implication proved here is projecting out the sample component to recover
-rank-1 `DecisionModuleLWEWith` (`CircularSecure.decisionModuleLWEWith`), while the converse is not
-known to follow from `DecisionModuleLWEWith` alone. -/
+to `X ^ 3 = -1` and is not injective on `Negacyclic R 3`). This development establishes no
+comparison between premises at different indices. Unlike `Encryption.CircularSecure` (bitwise
+self-encryption under a generic PKE), the payload here fixes a quadratic key-switching key and a
+ring-substitution key. By analogy with practical BGV schemes, relinearization keys and rotation
+keys for invertible substitutions play this role when the joint indistinguishability of the
+published evaluation keys and ciphertexts is stated as a separate assumption; fresh masks and
+errors by themselves give no guarantee about the correlated payload. The checked implication
+proved here keeps the Module-LWE sample and discards the keys to recover rank-1
+`DecisionModuleLWEWith` (`CircularSecure.decisionModuleLWEWith`), while the converse is not known
+to follow from `DecisionModuleLWEWith` alone. -/
 def CircularSecure (d q t b ℓ k : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (hk : ∀ κ, Odd (k κ))
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ))) : Prop :=
