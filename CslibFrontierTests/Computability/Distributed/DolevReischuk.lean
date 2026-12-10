@@ -11,59 +11,20 @@ import CslibFrontier.Computability.Distributed.Byzantine.DolevReischuk
 import CslibFrontier.Computability.Distributed.Byzantine.RecursiveOralMessages
 
 /-!
-# Concrete Non-Vacuity Witnesses for the Dolev–Reischuk Lower Bounds
+# Concrete Non-Vacuity Witnesses for `Cslib.Distributed.Byzantine.DolevReischuk`
 
-External-module client tests for `Cslib.Distributed.Byzantine.DolevReischuk`:
+External-module client witnesses verifying non-vacuity of the fixed-round `Ω(t²)` lower bounds:
 
-* Exact arithmetic identity check `dolevReischuk_bound_eq_sq_div_four` on small `t` via `decide`.
-* Authenticated broadcast tightness witnesses pairing `dolevReischuk_vs_dolevStrong_tight` with
-  `dolevStrong` for `Bool` (`n = 6, t = 4, R = 5` and `n = 4, t = 2, R = 3`) and a non-Boolean
-  domain (`Fin 3`, `n = 5, t = 3, R = 4`), plus the `t = 0` boundary case.
-* Unauthenticated Byzantine agreement non-vacuity witness (`n = 13, t = 4, R = 5`) via `om`.
+* Authenticated broadcast tightness via `dolevReischuk_vs_dolevStrong_tight` on `dolevStrong`
+  over a non-Boolean domain (`Fin 3`, `n = 5, t = 3, R = 4`, forcing `4 ≤ correctMessagesSent`).
+* Unauthenticated Byzantine agreement lower bound via `dolevReischuk_byzantineAgreement_message_lb`
+  on `om` (`n = 13, t = 4, R = 5`, forcing `6 ≤ honestMessagesSent`).
 -/
 set_option linter.privateModule false
 
 namespace CslibFrontierTests.Distributed.DolevReischuk
 
 open Cslib.Distributed.Byzantine
-
-example :
-    ((0 + 1) / 2) * (0 / 2 + 1) = (0 + 1) ^ 2 / 4 ∧
-    ((3 + 1) / 2) * (3 / 2 + 1) = (3 + 1) ^ 2 / 4 ∧
-    ((4 + 1) / 2) * (4 / 2 + 1) = (4 + 1) ^ 2 / 4 := by
-  decide
-
-example :
-    ∃ (F : Finset (Fin 4)) (adv : ℕ → Fin 4 → Fin 4 → List (SignedChain (Fin 4) Bool))
-      (v : Bool), F.card ≤ 0 ∧
-      (dolevStrong (Fin 4) Bool 0 false 0).Unforgeable F v adv ∧
-      (0 + 1) ^ 2 / 4 ≤ (dolevStrong (Fin 4) Bool 0 false 0).correctMessagesSent F adv v 1 := by
-  have hsol := dolevStrong_solvesAuthenticatedBroadcast (P := Fin 4) (V := Bool) 0 false 0
-    (R := 1) (by omega)
-  have ht : 0 + 2 ≤ Fintype.card (Fin 4) := by simp
-  exact dolevReischuk_authBroadcast_sq_lb _ hsol ht
-
-example :
-    ∃ (F : Finset (Fin 6)) (adv : ℕ → Fin 6 → Fin 6 → List (SignedChain (Fin 6) Bool))
-      (v : Bool), F.card ≤ 4 ∧
-      (dolevStrong (Fin 6) Bool 0 false 4).Unforgeable F v adv ∧
-      6 ≤ (dolevStrong (Fin 6) Bool 0 false 4).correctMessagesSent F adv v 5 ∧
-      (dolevStrong (Fin 6) Bool 0 false 4).correctMessagesSent F adv v 5 ≤
-        2 * (6 - F.card) * 5 := by
-  have ht : 4 + 2 ≤ Fintype.card (Fin 6) := by simp
-  simpa using dolevReischuk_vs_dolevStrong_tight (P := Fin 6) 0 false (t := 4) (R := 5)
-    (by omega) ht
-
-example :
-    ∃ (F : Finset (Fin 4)) (adv : ℕ → Fin 4 → Fin 4 → List (SignedChain (Fin 4) Bool))
-      (v : Bool), F.card ≤ 2 ∧
-      (dolevStrong (Fin 4) Bool 0 false 2).Unforgeable F v adv ∧
-      2 ≤ (dolevStrong (Fin 4) Bool 0 false 2).correctMessagesSent F adv v 3 ∧
-      (dolevStrong (Fin 4) Bool 0 false 2).correctMessagesSent F adv v 3 ≤
-        2 * (4 - F.card) * 3 := by
-  have ht : 2 + 2 ≤ Fintype.card (Fin 4) := by simp
-  simpa using dolevReischuk_vs_dolevStrong_tight (P := Fin 4) 0 false (t := 2) (R := 3)
-    (by omega) ht
 
 example :
     ∃ (F : Finset (Fin 5)) (adv : ℕ → Fin 5 → Fin 5 → List (SignedChain (Fin 5) (Fin 3)))

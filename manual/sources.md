@@ -3116,7 +3116,7 @@ Cited by [ApproxAgreement/TrimmedMidpoint.lean](../CslibFrontier/Computability/D
 Danny Dolev and Rüdiger Reischuk.
 "Bounds on Information Exchange for Byzantine Agreement."
 *Journal of the ACM* 32(1), 191–204, 1985. https://doi.org/10.1145/2455.214112 . Bibliographic metadata verified via Crossref (`10.1145/2455.214112`); the primary journal PDF was not locally inspected for internal theorem or section locators.
-Cited by [Byzantine/DolevReischuk.lean](../CslibFrontier/Computability/Distributed/Byzantine/DolevReischuk.lean), which formalizes the `((t + 1) / 2) * (t / 2 + 1) = (t + 1)^2 / 4` honest point-to-point message lower bounds for deterministic synchronous authenticated broadcast (`AuthProtocol`) and unauthenticated Byzantine agreement (`Protocol`) on `n ≥ t + 2` processes using omission/silent-trace faults, together with simultaneous tightness against `dolevStrong` ([dolevstrong1983](#dolevstrong1983)).
+Cited by [Byzantine/DolevReischuk.lean](../CslibFrontier/Computability/Distributed/Byzantine/DolevReischuk.lean), which formalizes an intermediate fixed-round step: the `(t + 1)^2 / 4` honest inter-process (`i ≠ j`) point-to-point message lower bounds for deterministic fixed-round `R` authenticated broadcast (`AuthProtocol`) and unauthenticated Byzantine agreement (`SyncProtocol`) over arbitrary `[Nontrivial V]` on `n ≥ t + 2` processes using omission/silent-trace faults, together with simultaneous tightness against `dolevStrong` ([dolevstrong1983](#dolevstrong1983)); primary-source locator verification, `register_result` registration, arbitrary/early-stopping termination, and the paper's `Ω(n + t²)`, `Ω(nt)` signature, and `Ω(nt)` unauthenticated message bounds remain open.
 
 <a id="dolevstrong1983"></a>
 ## dolevstrong1983
