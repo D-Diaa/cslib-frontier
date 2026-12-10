@@ -514,7 +514,9 @@ private theorem rowInner_sub_hintMask_dot (prm : ReInsPIReParams) (D : ReInsPIRe
   simp only [Finset.mem_univ, ↓reduceIte, Int.cast_add, Int.cast_mul, Int.cast_natCast,
     Int.cast_sum, add_comm]
 
-private theorem abs_rowError_le (prm : ReInsPIReParams) [NeZero prm.p] (D : ReInsPIReDB prm)
+/-- Row-error bound: the `D`-weighted sum of per-row query errors at `(c, w)` has absolute value at
+most `N_max * (p - 1) * B_e`. -/
+theorem abs_rowError_le (prm : ReInsPIReParams) [NeZero prm.p] (D : ReInsPIReDB prm)
     (e : (c : Fin prm.P) → Fin (prm.N c) → ℤ) {B_e : ℕ} (he : ∀ c r, |e c r| ≤ B_e)
     (c : Fin prm.P) (w : Fin prm.W) :
     |∑ r : Fin (prm.N c), ((D c r w).val : ℤ) * e c r| ≤
@@ -557,6 +559,27 @@ private theorem reinspireSlotVal_lin {β : Type*} (prm : ReInsPIReParams)
       Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt w.isLt]
   simp only [hslot, hlin_lt, ↓reduceDIte]
   exact congr (congrArg f (Fin.ext hc_div)) (Fin.ext hw_mod)
+
+/-- **Packed slot phase**: at the linear slot of `(c, w)`, the packed body minus the packed mask
+applied to `s` is the `D`-weighted combination of the per-row phases
+`bodies c r - a c r ⬝ᵥ s.coeffs`, for arbitrary query bodies. -/
+theorem reinspireBlock_slot_phase (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
+    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
+    (bodies : (c : Fin prm.P) → Fin (prm.N c) → ZMod prm.q)
+    (s : Negacyclic (ZMod prm.q) prm.d) (c : Fin prm.P) (w : Fin prm.W) :
+    let lin := c.val * prm.W + w.val
+    let blk : Fin prm.numBlocks := ⟨lin / prm.d, linearSlot_div_d_lt_numBlocks prm c w⟩
+    let j : Fin prm.d := ⟨lin % prm.d, Nat.mod_lt lin (Nat.two_pow_pos prm.m)⟩
+    reinspireBlockBodies prm D bodies blk j - reinspireBlockMasks prm D a blk j ⬝ᵥ s.coeffs =
+      ∑ r : Fin (prm.N c), ((D c r w).val : ZMod prm.q) * (bodies c r - a c r ⬝ᵥ s.coeffs) := by
+  dsimp only [reinspireBlockBodies, reinspireBlockMasks]
+  rw [reinspireSlotVal_lin, reinspireSlotVal_lin]
+  have hmask : reinspireHintMask prm D a c w ⬝ᵥ s.coeffs =
+      ∑ r : Fin (prm.N c), ((D c r w).val : ZMod prm.q) * (a c r ⬝ᵥ s.coeffs) := by
+    simp only [reinspireHintMask, dotProduct, Finset.sum_mul, Finset.mul_sum, mul_assoc]
+    exact Finset.sum_comm
+  rw [hmask, reinspireRowInner, ← Finset.sum_sub_distrib]
+  simp only [mul_sub]
 
 /-- **Exact multi-table ReInsPIRe (`t = 1`) correctness**: under valid parameters and
 `2 * p * (N_max * (p - 1) * B_e + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`,
