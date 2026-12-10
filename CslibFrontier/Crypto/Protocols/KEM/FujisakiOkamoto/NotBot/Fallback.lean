@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.NotBot.Hybrids
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Programming
-import CslibFrontier.Languages.Probabilistic.Simulation
+import CslibFrontier.Languages.Probabilistic.Simulation.Log
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -72,9 +72,10 @@ private theorem pi_eq_bind_map_fbTable [DecidableEq M] [Fintype M] [Fintype CT] 
     pi (fun _ : Bool × M × CT => κ) =
       (pi fun _ : Bool × M × CT => κ).bind fun H =>
         (pi fun _ : CT => κ).map (fbTable eligible s H) :=
-  pi_eq_bind_map_resample_injective κ (e := fun c : CT => (false, s, c))
-    (fun _ _ h => by simpa using h) (fun x => x.1 = false ∧ x.2.1 = s ∧ eligible x.2.2)
-    (fun x => x.2.2) (fun ⟨t, m, c⟩ ⟨ht, hm, _⟩ => by subst ht hm; rfl)
+  pi_eq_bind_map_resample_injOn κ
+    (fun x : Bool × M × CT => x.1 = false ∧ x.2.1 = s ∧ eligible x.2.2)
+    (fun x : Bool × M × CT => x.2.2) fun ⟨_, _, _⟩ h₁ ⟨_, _, _⟩ h₂ hc => by
+      simp_all
 
 /-! ### The two oracles agree until the seed is queried -/
 

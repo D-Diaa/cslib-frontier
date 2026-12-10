@@ -33,8 +33,8 @@ constant, and the other coordinates stay uniform.
 * `Cslib.Probability.PMF.pi_map_restrict`, `Cslib.Probability.PMF.pi_map_comp_injective`:
   restricting an independent product, or reading it along an injection, gives the independent
   product of the selected factors.
-* `Cslib.Probability.PMF.pi_eq_bind_map_resample_injective`: resampling a subset of coordinates
-  along an injection preserves an i.i.d. product law.
+* `Cslib.Probability.PMF.pi_eq_bind_map_resample_injOn`: resampling a subset of coordinates along a
+  map injective on that subset preserves an i.i.d. product law.
 * `Cslib.Probability.PMF.pi_map_sumPiEquivProdPi`, `Cslib.Probability.PMF.bind_pi_sum`: an
   independent product over `ι ⊕ κ` is a pair of independent products over `ι` and `κ`.
 * `Cslib.Probability.PMF.filter_uniformOfFintype_eval_eq`: conditioning a uniform tuple on one
@@ -108,43 +108,35 @@ theorem pi_map_comp_injective {κ : Type*} [Fintype κ] (p : ∀ i, PMF (α i)) 
     (pi p).map (fun a k => a (e k)) = pi fun k => p (e k) :=
   pi_map_comp_subtypeEquiv (· ∈ Set.range e) p (Equiv.ofInjective e he)
 
-/-- Resampling any subset of coordinates selected by `p` along an injection `e : κ → ι` with left
-inverse `inv` on `{x | p x}` preserves an i.i.d. product law. -/
-theorem pi_eq_bind_map_resample_injective {κ : Type*} [Fintype κ] {γ : Type*} [Finite γ]
-    (μ : PMF γ) {e : κ → ι} (he : Function.Injective e) (p : ι → Prop) [DecidablePred p]
-    (inv : ι → κ) (hinv : ∀ x, p x → e (inv x) = x) :
+/-- Resampling any subset of coordinates selected by `p` along a map `inv : ι → κ` that is
+injective on `{x | p x}` preserves an i.i.d. product law. -/
+theorem pi_eq_bind_map_resample_injOn {κ : Type*} [Fintype κ] {γ : Type*} [Finite γ]
+    (μ : PMF γ) (p : ι → Prop) [DecidablePred p] (inv : ι → κ) (hinv : Set.InjOn inv {x | p x}) :
     pi (fun _ : ι => μ) =
       (pi fun _ : ι => μ).bind fun f =>
         (pi fun _ : κ => μ).map fun g x => if p x then g (inv x) else f x := by
-  have hfac : (fun _ : ι => μ) = fun x =>
-      (μ.bind fun a => μ.map (a, ·)).map (fun ab => if p x then ab.2 else ab.1) := by
-    funext x
-    split_ifs
-    · simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, PMF.bind_const]
-      exact (PMF.map_id μ).symm
-    · simp only [PMF.map_bind, PMF.map_comp, Function.comp_def]
-      conv_rhs => enter [2, a]; rw [show (fun _ : γ => a) = Function.const γ a from rfl,
-        PMF.map_const]
-      exact (PMF.bind_pure μ).symm
-  have hpair := pi_bind_pair (fun _ : ι => μ) (fun _ _ => μ)
-  have hrow := pi_map_comp_injective (fun _ : ι => μ) he
-  conv_lhs => rw [hfac, pi_map]
-  calc (pi fun _ : ι => μ.bind fun a => μ.map (a, ·)).map
-        (fun o x => if p x then (o x).2 else (o x).1)
-      = ((pi fun _ : ι => μ.bind fun a => μ.map (a, ·)).map
-          (fun o => (fun x => (o x).1, fun x => (o x).2))).map
-          (fun fg x => if p x then fg.2 x else fg.1 x) := by
-        rw [PMF.map_comp]
-        rfl
+  have hinj : Function.Injective fun x : {x // p x} => inv x.val := fun a b h =>
+    Subtype.ext (hinv a.property b.property h)
+  calc pi (fun _ : ι => μ)
+      = (pi fun _ : {i // p i} => μ).bind fun a =>
+          (pi fun _ : {i // ¬p i} => μ).map fun b =>
+            (Equiv.piEquivPiSubtypeProd p fun _ => γ).symm (a, b) :=
+        pi_eq_bind_map_piEquivPiSubtypeProd_symm p _
+    _ = (pi fun _ : {i // ¬p i} => μ).bind fun b =>
+          (pi fun _ : {i // p i} => μ).map fun a =>
+            (Equiv.piEquivPiSubtypeProd p fun _ => γ).symm (a, b) := by
+        simp only [PMF.map]
+        exact PMF.bind_comm _ _ _
+    _ = ((pi fun _ : ι => μ).map fun f (i : {i // ¬p i}) => f i).bind fun b =>
+          ((pi fun _ : κ => μ).map fun g (i : {i // p i}) => g (inv i.val)).map fun a =>
+            (Equiv.piEquivPiSubtypeProd p fun _ => γ).symm (a, b) := by
+        rw [pi_map_restrict (fun i => ¬p i), pi_map_comp_injective (fun _ : κ => μ) hinj]
     _ = _ := by
-        rw [hpair, PMF.map_bind]
+        rw [PMF.bind_map]
         congr 1 with f : 1
-        rw [PMF.map_comp, ← hrow, PMF.map_comp]
+        dsimp only [Function.comp_def]
+        rw [PMF.map_comp]
         congr 1 with g : 1
-        funext x
-        by_cases hx : p x
-        · simp only [hx, ↓reduceIte, Function.comp_apply, hinv x hx]
-        · simp only [hx, ↓reduceIte, Function.comp_apply]
 
 section Sum
 
