@@ -96,13 +96,10 @@ filters that agree on represented caches.
 * `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.isPPTOn_challengeWords`,
   `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.mem_support_challengeWords`: the challenge words
   are sampled in polynomial time and contain every honest challenge.
-* `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.withRO_queryG`,
-  `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.withRO_queryH`,
-  `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.represents_withRO_queryG`,
-  `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.represents_withRO_queryH`: one word `G` or `H`
-  query and the typed lazy oracle it represents.
 * `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.represents_ccaWordOracle_notBot`: the oracles of
   the `FO-notbot` word game are the typed lazy oracles, query by query.
+* `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.eval_run_withRO_encaps`: native encapsulation
+  against fresh random oracles draws uniform `(m, r, k)` and leaves the typed challenge caches.
 * `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.IsEfficient.exists_typedAdversary`: the word games
   are the typed games, and the native reductions' IND-CPA advantages are the typed reductions'.
 
@@ -206,7 +203,7 @@ parameter `n`. -/
 
 /-- The `H` request of the typed interface at parameter `n` named by a word: the triple
 `(false, m, c)` that the word encodes, when it is in the `H` domain (`isHQuery`). -/
-def typedHQuery (n : ℕ) (w : List Bool) :
+@[expose] def typedHQuery (n : ℕ) (w : List Bool) :
     Option (Bool × BitString (P.msgLen n) × P.Ciphertext n) :=
   match hQueryDecoder.decode w with
   | (b, m, c) =>
@@ -370,22 +367,17 @@ private theorem isHQuery_encHQuery (n : ℕ) (m : BitString (P.msgLen n)) (c : P
   rw [hQueryDecoder.decode_enc, hKeyEmb_apply]
   simp [c.property]
 
-/-- A word `G` query runs the word oracle `G` and reads `coinLen n` bits of its answer. -/
-theorem withRO_queryG (n : ℕ) (m : List Bool) :
+private theorem withRO_queryG (n : ℕ) (m : List Bool) :
     P.withRO keyLen n (P.queryG n m) =
       List.take (P.coinLen n) <$> P.roWordOracle keyLen n (.G, m) := by
   simp only [withRO, queryG, OracleComp.interpret_map, ProbOracleComp.interpret_query]
 
-/-- A word `H` query runs the word oracle `H` on the ordinary encoding and reads `keyLen n` bits of
-its answer. -/
-theorem withRO_queryH (n : ℕ) (x : List Bool × List Bool) :
+private theorem withRO_queryH (n : ℕ) (x : List Bool × List Bool) :
     P.withRO keyLen n (queryH keyLen n x) =
       List.take (keyLen n) <$> P.roWordOracle keyLen n (.H, encHQuery (false, x)) := by
   simp only [withRO, queryH, OracleComp.interpret_map, ProbOracleComp.interpret_query]
 
-/-- One `G` call: the typed lazy oracle `G` at `m` represents the word `G` query at
-`List.ofFn m`. -/
-theorem represents_withRO_queryG (n : ℕ) (m : BitString (P.msgLen n)) :
+private theorem represents_withRO_queryG (n : ℕ) (m : BitString (P.msgLen n)) :
     Represents (cacheRep P keyLen n) List.ofFn
       (roHashG (CT := P.Ciphertext n) (K := BitString (keyLen n))
         (ProbComp.uniform (BitString (P.coinLen n))) m)
@@ -394,9 +386,7 @@ theorem represents_withRO_queryG (n : ℕ) (m : BitString (P.msgLen n)) :
   exact (represents_roHashG n m).map_right.congr_fun fun r =>
     List.take_of_length_le (by simp)
 
-/-- One `H` call: the typed lazy oracle `H` at `(false, m, c)` represents the word `H` query at
-`(List.ofFn m, c)`. -/
-theorem represents_withRO_queryH (n : ℕ) (m : BitString (P.msgLen n))
+private theorem represents_withRO_queryH (n : ℕ) (m : BitString (P.msgLen n))
     (c : P.Ciphertext n) :
     Represents (cacheRep P keyLen n) List.ofFn
       (roHashH (M := BitString (P.msgLen n)) (R := BitString (P.coinLen n))
@@ -1000,7 +990,7 @@ private theorem eval_roHashH_nil {M R CT K : Type} [DecidableEq M] [DecidableEq 
 
 /-- **Native encapsulation against fresh random oracles** draws a uniform message, coins and
 key, and leaves the caches of the typed challenge, at a key whose ciphertexts fit. -/
-private theorem eval_run_withRO_encaps {n : ℕ} {pk : List Bool}
+theorem eval_run_withRO_encaps {n : ℕ} {pk : List Bool}
     (hfit : ∀ m r, m.length = P.msgLen n → r.length = P.coinLen n →
       (P.encDet n pk m r).length ≤ P.ctLen n) :
     ProbComp.eval ((P.withRO keyLen n (P.encaps keyLen n pk)).run {}) =

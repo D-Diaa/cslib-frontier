@@ -7,18 +7,18 @@ Authors: Diaa
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Crypto.Protocols.KEM.MLKEM.Security
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import Mathlib.Tactic.Ring
 
 /-!
-# Tests for Asymptotic ML-KEM ROM IND-CCA2 Security
+# Tests for Asymptotic Idealized-K-PKE `MLKEMTransform` ROM IND-CCA2 Security
 
-1. Non-vacuous FIPS 203 instantiation (`mlkem_standard_indcca2_le`) across `mlkem512`, `mlkem768`,
-   and `mlkem1024`, verifying `mlkemDeltaBound P 310 415 < 1`.
-2. Concrete polynomial-time zero-failure parameter family (`toyZeroFailParams`) with `δ = 0` and
-   exact zero-failure ROM IND-CCA2 bound.
-3. Instantiation check of `mlkem_rom_indcca2_of_moduleLWE`.
+1. Concrete polynomial-time zero-failure parameter family (`toyZeroFailParams`) with `δ = 0`.
+2. Asymptotic instantiation of
+   `mlkemTransform_kpkeIdealCoins_romINDCCA_of_decisionModuleLWEWith` on `toyZeroFailParams`,
+   discharging all computable/analytic/negligibility hypotheses so only the two
+   `DecisionModuleLWEWith` assumptions remain.
 -/
 
 set_option linter.privateModule false
@@ -40,7 +40,7 @@ private def toyZeroFailParams (κ : ℕ) : Params :=
     du := κ + 10
     dv := κ + 10 }
 
-private theorem toyZeroFailParams_neZero_q (κ : ℕ) : NeZero (toyZeroFailParams κ).q :=
+private instance (κ : ℕ) : NeZero (toyZeroFailParams κ).q :=
   ⟨by simp [toyZeroFailParams]⟩
 
 private theorem toyZeroFailParams_roundDiv_eq_zero (κ : ℕ) :
@@ -75,47 +75,51 @@ example : ComputableInPolyTime toyZeroFailParams encUnary encParams := by
 example (κ : ℕ) : ((kpke toyZeroFailParams).finitePKE κ).DeltaCorrect 0 :=
   mlkem_word_perfect_deltaCorrect_zero toyZeroFailParams κ (toyZeroFailParams_detNoise_lt κ)
 
-example : mlkemDeltaBound mlkem512 310 415 < 1 :=
-  standard_params_deltaBound_lt_one (Or.inl rfl)
-
-example : mlkemDeltaBound mlkem768 310 415 < 1 :=
-  standard_params_deltaBound_lt_one (Or.inr (Or.inl rfl))
-
-example : mlkemDeltaBound mlkem1024 310 415 < 1 :=
-  standard_params_deltaBound_lt_one (Or.inr (Or.inr rfl))
-
-example (H : PublicKey mlkem768 → Fin 256 → Bool)
-    (A : MLKEMRandomizedROAdversary (PublicKey mlkem768) (Fin mlkem768.n → Bool)
-      (Coins mlkem768) (Fin 256 → Bool) (Fin 256 → Bool) (Ciphertext mlkem768) (Fin 256 → Bool))
-    {qG qJ : ℕ} (hq : A.QueryBounds qG qJ) :
-    haveI : NeZero mlkem768.q := ⟨by decide⟩
-    let pke := toExplicitCoinPKE mlkem768
-    let S : Scheme (PublicKey mlkem768) (SecretKey mlkem768) (Fin mlkem768.n → Bool)
-      (Coins mlkem768) (Ciphertext mlkem768) (Fin 256 → Bool) :=
-      ⟨pke, ProbComp.uniform (Fin mlkem768.n → Bool), ProbComp.uniform (Fin 256 → Bool)⟩
-    let cred := S.romCpaReduction (mlkemToFoAdversary pke.encDet pke.sampleCoins
-      (ProbComp.uniform (Fin 256 → Bool)) H A)
-    (mlkemIndCcaRomAdvantage pke (ProbComp.uniform (Fin mlkem768.n → Bool))
-        (ProbComp.uniform (Fin 256 → Bool)) (ProbComp.uniform (Fin 256 → Bool)) H A : ℝ) ≤
-      2 * ((ModuleLWE.advantage (ProbComp.eval (sampleVecCBD mlkem768.k mlkem768.n mlkem768.q
-            mlkem768.η₁))
-          (ProbComp.eval (sampleVecCBD mlkem768.k mlkem768.n mlkem768.q mlkem768.η₁))
-          (mlweKeyReduction mlkem768 cred false) : ℝ) +
-        ModuleLWE.advantage (ProbComp.eval (sampleVecCBD mlkem768.k mlkem768.n mlkem768.q
-            mlkem768.η₁))
-          (ProbComp.eval (sampleVecCBD (mlkem768.k + 1) mlkem768.n mlkem768.q mlkem768.η₂))
-          (mlweReduction mlkem768 cred false) +
-        ModuleLWE.advantage (ProbComp.eval (sampleVecCBD mlkem768.k mlkem768.n mlkem768.q
-            mlkem768.η₁))
-          (ProbComp.eval (sampleVecCBD mlkem768.k mlkem768.n mlkem768.q mlkem768.η₁))
-          (mlweKeyReduction mlkem768 cred true) +
-        ModuleLWE.advantage (ProbComp.eval (sampleVecCBD mlkem768.k mlkem768.n mlkem768.q
-            mlkem768.η₁))
-          (ProbComp.eval (sampleVecCBD (mlkem768.k + 1) mlkem768.n mlkem768.q mlkem768.η₂))
-          (mlweReduction mlkem768 cred true)) +
-        2 * (qJ : ℝ) / 2 ^ 256 + 4 * (qG : ℝ) / 2 ^ 256 +
-        2 * ((2 * qG + 1 : ℕ) : ℝ) * mlkemDeltaBound mlkem768 310 415 ∧
-      mlkemDeltaBound mlkem768 310 415 < 1 :=
-  mlkem_standard_indcca2_le (Or.inr (Or.inl rfl)) H A hq
+theorem toyZeroFailParams_mlkemTransform_romINDCCA
+    (hkey : DecisionModuleLWEWith (fun κ => (toyZeroFailParams κ).k)
+      (fun κ => (toyZeroFailParams κ).k) (fun κ => (toyZeroFailParams κ).n)
+      (fun κ => (toyZeroFailParams κ).q)
+      (fun κ => cbdLaw (toyZeroFailParams κ).k (toyZeroFailParams κ).n
+        (toyZeroFailParams κ).q (toyZeroFailParams κ).η₁)
+      (fun κ => cbdLaw (toyZeroFailParams κ).k (toyZeroFailParams κ).n
+        (toyZeroFailParams κ).q (toyZeroFailParams κ).η₁))
+    (hct : DecisionModuleLWEWith (fun κ => (toyZeroFailParams κ).k + 1)
+      (fun κ => (toyZeroFailParams κ).k) (fun κ => (toyZeroFailParams κ).n)
+      (fun κ => (toyZeroFailParams κ).q)
+      (fun κ => cbdLaw (toyZeroFailParams κ).k (toyZeroFailParams κ).n
+        (toyZeroFailParams κ).q (toyZeroFailParams κ).η₁)
+      (fun κ => cbdLaw ((toyZeroFailParams κ).k + 1) (toyZeroFailParams κ).n
+        (toyZeroFailParams κ).q (toyZeroFailParams κ).η₂)) :
+    MLKEMROMINDCCA (kpke toyZeroFailParams) (fun _ _ => []) (fun _ => 0) (fun κ => κ)
+      (fun κ => κ) := by
+  refine mlkemTransform_kpkeIdealCoins_romINDCCA_of_decisionModuleLWEWith
+    (P := toyZeroFailParams) (B := fun κ => 4 * κ + 15) (B₁ := fun κ => (κ : ℝ) + 1)
+    (B₂ := fun κ => (κ : ℝ) + 1) (by fun_prop [toyZeroFailParams]) hkey hct
+    (fun κ => by
+      simp only [toyZeroFailParams]
+      omega)
+    (fun κ => by
+      rw [(toyZeroFailParams_roundDiv_eq_zero κ).2]
+      simp only [toyZeroFailParams]
+      norm_cast
+      omega)
+    (fun κ => by positivity) (fun κ => by positivity)
+    (fun κ _ => by
+      simp only [toyZeroFailParams]
+      push_cast
+      rw [le_div_iff₀ (by positivity)]
+      nlinarith)
+    (fun κ _ => by
+      rw [(toyZeroFailParams_roundDiv_eq_zero κ).1]
+      simp only [toyZeroFailParams]
+      push_cast
+      rw [le_div_iff₀ (by positivity)]
+      nlinarith)
+    (ComputableInPolyTime.const []) (fun _ _ => rfl) (ComputableInPolyTime.const 0)
+    ComputableInPolyTime.id' ComputableInPolyTime.id'
+    (negligible_inv_two_pow_comp_of_le (f := fun κ => (toyZeroFailParams κ).n) fun κ => by
+      dsimp only [toyZeroFailParams]
+      omega)
+    negligible_inv_two_pow
 
 end CslibFrontierTests.Crypto.MLKEMSecurity
