@@ -930,8 +930,8 @@ private lemma radTest_tail_small_var [Fintype Seed] [Nonempty Seed] [Fintype Out
   have hsupp : Q.support ⊆ P.support := fun r _ => PMF.mem_support_uniformOfFintype r
   have hkl : ∑ r, (Q r).toReal * Real.log ((Q r).toReal / (P r).toReal) ≤
       144 * (Fintype.card Seed : ℝ) * ε ^ 2 := by
-    have h1 := kl_pi_coin_uniform (Finset.univ.image (ext x)) (δ := 6 * ε) (by linarith)
-      (by linarith)
+    have h1 := kl_pi_coin_uniform (Finset.univ.image (ext x)) (δ := 6 * ε)
+      (abs_le.mpr ⟨by linarith, by linarith⟩)
     have hSx_le : ((Finset.univ.image (ext x)).card : ℝ) ≤ Fintype.card Seed := by
       exact_mod_cast Finset.card_image_le.trans (by simp only [Finset.card_univ, le_refl])
     calc ∑ r, (Q r).toReal * Real.log ((Q r).toReal / (P r).toReal)
