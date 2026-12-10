@@ -388,84 +388,6 @@ private theorem represents_mlkemToFoWord_J (P : WordPKE) (H : ℕ → List Bool 
       Bool.false_eq_true, ↓reduceIte]
     simp [StateT.run, StateT.pure_apply, _root_.PMF.map, pmf_norm]
 
-private theorem represents_mlkemToFoWord_decapsM (P : WordPKE) (keyLen : ℕ → ℕ) (n : ℕ)
-    (pk : List Bool) (dk : ImplicitSK (List Bool) (List Bool) (BitString (P.msgLen n)))
-    (hfit : ∀ m r, m.length = P.msgLen n → r.length = P.coinLen n →
-      (P.encDet n pk m r).length ≤ P.ctLen n)
-    (hdk : dk.pk = pk) {w : List Bool} (hw : w.length ≤ P.ctLen n) :
-    let dkWord : ImplicitSK (List Bool) (List Bool) (List Bool) :=
-      ⟨dk.sk, dk.pk, List.ofFn dk.fallback⟩
-    Represents (WordPKE.cacheRep P keyLen n) List.ofFn
-      (OracleComp.interpret (OracleComp.sumHandler
-        (roHashG (CT := P.Ciphertext n) (K := BitString (keyLen n))
-          (ProbComp.uniform (BitString (P.coinLen n))))
-        (roHashH (M := BitString (P.msgLen n)) (R := BitString (P.coinLen n))
-          (ProbComp.uniform (BitString (keyLen n)))))
-        ((P.finiteScheme keyLen n).decapsNotBotM
-          (fun m => OracleComp.query (Sum.inl m))
-          (fun x => OracleComp.query (Sum.inr (false, x))) dk (P.toCiphertext n w)))
-      (OracleComp.interpret (OracleComp.sumHandler
-        (fun k => StateT.lift (ProbComp.unifFin k)) (P.roWordOracle keyLen n))
-        ((P.scheme keyLen n).decapsNotBotM
-          (fun m => P.queryG n m) (fun mc => queryH keyLen n mc) dkWord w)) := by
-  intro dkWord
-  have hdec : (P.finitePKE n).dec dk.sk (P.toCiphertext n w) =
-      (P.dec n dk.sk w).bind fun m =>
-        if m.length = P.msgLen n then some (BitString.ofList _ m) else none := by
-    simp only [WordPKE.finitePKE, WordPKE.toCiphertext_val hw]
-  simp only [Scheme.decapsNotBotM_eq, WordPKE.finiteScheme, WordPKE.scheme,
-    WordPKE.toExplicitCoin, hdec]
-  cases hD : P.dec n dk.sk w with
-  | none =>
-    simp only [Option.bind_none, Option.filter_none, OracleComp.interpret_query]
-    convert represents_roHashH P keyLen n dk.fallback w hw using 1
-    simp only [queryH, OracleComp.interpret_map, ProbOracleComp.interpret_query, dkWord]
-  | some m =>
-    by_cases hm : m.length = P.msgLen n
-    · obtain ⟨m, rfl⟩ : ∃ m', m = List.ofFn m' := ⟨_, (BitString.ofFn_ofList hm).symm⟩
-      simp only [Option.bind_some, Option.filter_some, List.length_ofFn, ↓reduceIte,
-        BitString.ofList_ofFn, beq_self_eq_true, OracleComp.interpret_bind,
-        OracleComp.interpret_query, WordPKE.queryG, OracleComp.interpret_map]
-      have hGw' : Represents (WordPKE.cacheRep P keyLen n) List.ofFn
-          ((OracleComp.sumHandler
-            (roHashG (CT := P.Ciphertext n) (K := BitString (keyLen n))
-              (ProbComp.uniform (BitString (P.coinLen n))))
-            (roHashH (M := BitString (P.msgLen n)) (R := BitString (P.coinLen n))
-              (ProbComp.uniform (BitString (keyLen n))))) (Sum.inl m))
-          (List.take (P.coinLen n) <$> OracleComp.interpret (OracleComp.sumHandler
-            (fun k => StateT.lift (ProbComp.unifFin k)) (P.roWordOracle keyLen n))
-            (ProbOracleComp.query (.G, List.ofFn m))) := by
-        dsimp only [OracleComp.sumHandler]
-        simp only [ProbOracleComp.interpret_query]
-        exact represents_roHashG P keyLen n m
-      refine Represents.bind (hx := hGw') (k := fun r_w =>
-        OracleComp.interpret (OracleComp.sumHandler
-          (fun k => StateT.lift (ProbComp.unifFin k)) (P.roWordOracle keyLen n))
-          (if P.encDet n dkWord.pk (List.ofFn m) r_w = w then
-            queryH keyLen n (List.ofFn m, w)
-          else queryH keyLen n (dkWord.fallback, w))) fun r => ?_
-      have hiff := WordPKE.toCiphertext_inj (P := P) (hdk ▸ hfit _ _
-        (List.length_ofFn (f := m)) (List.length_ofFn (f := r))) hw
-      have hfe : (P.finitePKE n).encDet dk.pk m r = P.toCiphertext n w ↔
-          P.encDet n dkWord.pk (List.ofFn m) (List.ofFn r) = w := by
-        change P.toCiphertext n (P.encDet n dk.pk (List.ofFn m) (List.ofFn r)) =
-          P.toCiphertext n w ↔ _
-        exact hiff
-      split_ifs with h1 h2 h2
-      · simp only [OracleComp.interpret_query]
-        convert represents_roHashH P keyLen n m w hw using 1
-        simp only [queryH, OracleComp.interpret_map, ProbOracleComp.interpret_query]
-      · exact absurd (hfe.mp h1) h2
-      · exact absurd (hfe.mpr h2) h1
-      · simp only [OracleComp.interpret_query]
-        convert represents_roHashH P keyLen n dk.fallback w hw using 1
-        simp only [queryH, OracleComp.interpret_map, ProbOracleComp.interpret_query, dkWord]
-    · have hm' : (m.length == P.msgLen n) = false := by simpa using hm
-      simp only [Option.bind_some, Option.filter_some, hm, hm', ↓reduceIte,
-        Bool.false_eq_true, OracleComp.interpret_query]
-      convert represents_roHashH P keyLen n dk.fallback w hw using 1
-      simp only [queryH, OracleComp.interpret_map, ProbOracleComp.interpret_query, dkWord]
-
 private theorem represents_mlkemToFoWord_decaps (P : WordPKE) (H : ℕ → List Bool → List Bool)
     (hkLen seedLen keyLen : ℕ → ℕ) (n : ℕ) (pk : List Bool)
     (dk : ImplicitSK (List Bool) (List Bool) (BitString (P.msgLen n)))
@@ -498,31 +420,15 @@ private theorem represents_mlkemToFoWord_decaps (P : WordPKE) (H : ℕ → List 
           cStar (.decaps (P.toCiphertext n w)))
         (List.take (keyLen n + 1) <$>
           P.ccaWordOracle keyLen n (P.decapsNotBot keyLen n dkWord) cStar.val (.decaps, w)) := by
-      dsimp only [Scheme.romHandler]
-      rw [← Scheme.dispatch_eq_interpret_romProgram _ _ cStar (.decaps (P.toCiphertext n w))]
-      by_cases hc : w = cStar.val
-      · have hc' : P.toCiphertext n w = cStar :=
-          Subtype.ext (by rw [WordPKE.toCiphertext_val hw, hc])
-        intro ro
-        simp only [ROQuery.dispatch, hc', ↓reduceIte]
-        simp only [hc, ↓reduceIte, WordPKE.ccaWordOracle, StateT.run_map, StateT.run_pure,
-          ProbComp.eval_map, ProbComp.eval_pure, _root_.PMF.map, _root_.PMF.pure_bind,
-          Function.comp_def, Option.map_none, encSilentOption_none]
-        rfl
-      · have hc' : P.toCiphertext n w ≠ cStar :=
-          fun h => hc (by rw [← h, WordPKE.toCiphertext_val hw])
-        simp only [ROQuery.dispatch, hc', hc, ↓reduceIte, WordPKE.ccaWordOracle,
-          Scheme.notBotDecaps, WordPKE.decapsNotBot, WordPKE.withRO, hw]
-        intro ro
-        have hdM := represents_mlkemToFoWord_decapsM P keyLen n pk dk hfit hdk hw ro
-        simp only [OracleComp.interpret_map, StateT.run_map, ProbComp.eval_map,
-          WordPKE.finiteScheme, WordPKE.finitePKE, _root_.PMF.map_comp]
-        rw [← hdM, _root_.PMF.map_comp]
-        refine congrArg _ (funext fun ⟨k, _⟩ => ?_)
-        dsimp only [Function.comp_def]
-        refine congrArg _ (Prod.ext (Eq.symm ?_) rfl)
-        simp [encSilentOption_some,
-          List.take_of_length_le (show (List.ofFn k).length ≤ keyLen n by simp)]
+      have h := WordPKE.represents_ccaWordOracle_notBot (keyLen := keyLen) dk (hdk ▸ hfit) cStar
+        .decaps w
+      simp only [WordPKE.typedQuery, hw, ↓reduceIte, OracleComp.interpret_map,
+        OracleComp.interpret_query] at h
+      intro ro
+      rw [← (h.map_right (g := List.take (keyLen n + 1))) ro, StateT.run_map, ProbComp.eval_map,
+        _root_.PMF.map_comp]
+      refine congrArg (_root_.PMF.map · _) (funext fun ⟨k, _⟩ => ?_)
+      cases k <;> simp [encSilentOption_some, encSilentOption_none, List.take_of_length_le]
     intro ⟨s1, s2⟩
     have hro := (liftRO_represents P hkLen seedLen keyLen n _ _ hroDec).congr_fun
       (fun _ => rfl) ⟨s1, s2⟩
