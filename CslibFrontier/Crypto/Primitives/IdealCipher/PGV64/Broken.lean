@@ -45,8 +45,8 @@ outputs a collision of the iterated hash, of messages of at most `2` blocks, wit
 * `mem_pgvBroken_iff`: the seven families (of sizes `8, 8, 8, 5, 5, 5, 5`) partition
   `pgvBroken`.
 * `pgvBroken_all44_attacked`: every one of the 44 remaining schemes has a `2`-query adversary
-  winning `pgvMDCollisionGame` with probability `1` ([BlackRogawayShrimpton2002], Section 1 and
-  Appendix A, Figure 6, p. 14).
+  winning `pgvMDCollisionGame` with probability `1` ([BlackRogawayShrimpton2002], Section 1,
+  pp. 2–4; Figure 6, p. 13; Appendix A, p. 14).
 * `pgvGroup2_freeStart_broken`: every group-2 compression function has a `2`-query free-start
   collision finder winning `collisionGame` with probability `1` ([BlackRogawayShrimpton2002],
   Section 4, p. 9).
@@ -57,7 +57,8 @@ outputs a collision of the iterated hash, of messages of at most `2` blocks, wit
   Synthetic Approach*][PreneelGovaertsVandewalle1993], CRYPTO '93, pp. 368–378.
 * [J. Black, P. Rogaway, and T. Shrimpton, *Black-Box Analysis of the Block-Cipher-Based
   Hash-Function Constructions from PGV*][BlackRogawayShrimpton2002], CRYPTO 2002, pp. 320–335
-  (full version, May 31, 2002, Section 4, p. 9, and Appendix A / Figure 6, p. 14).
+  (full version, May 31, 2002, Figures 1–2, pp. 3–4; Section 4, p. 9; Figure 6, p. 13;
+  Appendix A, p. 14).
 -/
 
 public section
@@ -400,15 +401,16 @@ end Wins
 
 /-! ### All 44 broken schemes -/
 
-/-- **Two-query attacks on all 44 broken PGV schemes** ([BlackRogawayShrimpton2002], Section 1
-and Appendix A, Figure 6, p. 14): over a finite group of exponent `2` with two distinct blocks
-`u ≠ u'`, each of the 44 broken PGV schemes has an explicit adversary making at most `2` cipher
-queries that finds a collision of the fixed-IV iterated hash, with messages of at most `2`
+/-- **Two-query attacks on all 44 broken PGV schemes** ([BlackRogawayShrimpton2002], Section 1,
+pp. 2–4; Figure 6, p. 13; Appendix A, p. 14): over a nontrivial finite group of exponent `2`
+(`[Nontrivial B]`), each of the 44 broken PGV schemes has an explicit adversary making at most `2`
+cipher queries that finds a collision of the fixed-IV iterated hash, with messages of at most `2`
 blocks, with probability `1`. -/
-theorem pgvBroken_all44_attacked [AddCommGroup B] [Fintype B] [DecidableEq B]
-    (hB : ∀ x : B, x + x = 0) {u u' : B} (hu : u ≠ u') (v₀ h₀ : B) {s : PGVScheme}
-    (hs : s ∈ pgvBroken) : ∃ A : ProbOracleComp (Spec B B) (List B × List B),
+theorem pgvBroken_all44_attacked [AddCommGroup B] [Fintype B] [DecidableEq B] [Nontrivial B]
+    (hB : ∀ x : B, x + x = 0) (v₀ h₀ : B) {s : PGVScheme} (hs : s ∈ pgvBroken) :
+    ∃ A : ProbOracleComp (Spec B B) (List B × List B),
       A.IsQueryBounded 2 ∧ ∀ L, 2 ≤ L → pgvMDCollisionGame v₀ s h₀ L A = PMF.pure true := by
+  obtain ⟨u, u', hu⟩ := exists_pair_ne B
   rcases (mem_pgvBroken_iff s).1 hs with h | h | h | h | h | h | h
   · exact ⟨_, IsCostBounded.pure _ 2, fun L hL => pgvMIndepAdversary_wins hu h hL⟩
   · exact ⟨_, isQueryBounded_pgvFwdSolveAdversary v₀ s h₀ u,
@@ -448,7 +450,7 @@ theorem isQueryBounded_pgvGroup2FreeStartAdversary [AddCommGroup B] (v₀ : B) (
     IsCostBounded.bind (ProbOracleComp.IsQueryBounded.query _) fun _ => IsCostBounded.pure _ 0
 
 /-- For a group-2 scheme, the compression function at `s.decode k x` is `E_k(x) + κ(k)`. -/
-theorem pgvCompress_decode_of_mem_pgvGroup2 [AddCommGroup B] {s : PGVScheme}
+private theorem pgvCompress_decode_of_mem_pgvGroup2 [AddCommGroup B] {s : PGVScheme}
     (hs : s ∈ pgvGroup2) (v₀ : B) (E : B → Equiv.Perm B) (k x : B) :
     pgvCompress v₀ s E (s.decode k x) = E k x + pgvGroup2Mask v₀ s k := by
   obtain ⟨hk, hx⟩ := PGVScheme.decode_eval (isDecodable_of_mem_pgvGroup2 hs) v₀ k x
@@ -476,14 +478,16 @@ theorem pgvGroup2FreeStartAdversary_wins [AddCommGroup B] [Fintype B] [Decidable
     fun k x => (PGVScheme.decode_eval hd v₀ k x).1
   simpa [hkey] using congrArg (fun p : B × B => s.keyArg.eval v₀ p.1 p.2) h
 
-/-- **Group-2 free-start collisions** ([BlackRogawayShrimpton2002], Section 4, p. 9): every
-group-2 compression function has an explicit
-`2`-query collision finder winning the free-start collision game with probability `1`. -/
-theorem pgvGroup2_freeStart_broken [AddCommGroup B] [Fintype B] [DecidableEq B]
-    {k₁ k₂ : B} (hk : k₁ ≠ k₂) (v₀ y : B) {s : PGVScheme} (hs : s ∈ pgvGroup2) :
+/-- **Group-2 free-start collisions** ([BlackRogawayShrimpton2002], Section 4, p. 9): over any
+nontrivial finite additive commutative group (`[Nontrivial B]`), every group-2 compression function
+has an explicit `2`-query collision finder winning the free-start collision game with probability
+`1`. -/
+theorem pgvGroup2_freeStart_broken [AddCommGroup B] [Fintype B] [DecidableEq B] [Nontrivial B]
+    (v₀ : B) {s : PGVScheme} (hs : s ∈ pgvGroup2) :
     ∃ A : CollisionFinder B B, A.IsQueryBounded 2 ∧
-      collisionGame (pgvCompress v₀ s) A = PMF.pure true :=
-  ⟨_, isQueryBounded_pgvGroup2FreeStartAdversary v₀ s k₁ k₂ y,
-    pgvGroup2FreeStartAdversary_wins hk v₀ y hs⟩
+      collisionGame (pgvCompress v₀ s) A = PMF.pure true := by
+  obtain ⟨k₁, k₂, hk⟩ := exists_pair_ne B
+  exact ⟨_, isQueryBounded_pgvGroup2FreeStartAdversary v₀ s k₁ k₂ 0,
+    pgvGroup2FreeStartAdversary_wins hk v₀ 0 hs⟩
 
 end Cslib.IdealCipher

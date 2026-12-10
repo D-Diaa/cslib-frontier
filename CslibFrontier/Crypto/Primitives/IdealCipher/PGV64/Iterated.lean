@@ -12,17 +12,21 @@ public import CslibFrontier.Crypto.Primitives.IdealCipher.PGV64.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Notation
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Fixed-IV collision and preimage resistance of iterated PGV hashing
 
-[BlackRogawayShrimpton2002] (Section 4, Theorem 4.1, p. 9; Section 6, Theorem 6.4, p. 12) show that
-the 8 group-2 PGV schemes,
-although not collision resistant as compression functions, give an iterated hash
-`H(m₁ ⋯ mₗ) = f(⋯ f(h₀, m₁) ⋯, mₗ)` that is collision resistant from a fixed initial value `h₀` in
-the ideal-cipher model, with a birthday-type preimage bound. We prove both for every scheme whose
+[BlackRogawayShrimpton2002] (Section 4, Theorem 4.1, p. 10; Section 6, Theorem 6.4, p. 12) show
+that the 8 group-2 PGV schemes, although not collision resistant as compression functions, give an
+iterated hash `H(m₁ ⋯ mₗ) = f(⋯ f(h₀, m₁) ⋯, mₗ)` that is collision resistant from a fixed
+initial value `h₀` in the ideal-cipher model, with a birthday-type preimage bound (for nonempty
+output messages `M ≠ []`; unlike [BlackRogawayShrimpton2002] Definition 2.3, empty messages are
+excluded from `pgvMDPreimageGame` and `pgvMDInversionGame`). We prove both for every scheme whose
 key argument is `m` or `w` and whose key and input arguments are distinct elements of
 `{h, m, w}` (the 8 group-2 schemes and 8 of the group-1 schemes), over any finite additive
 commutative group of blocks.
@@ -45,14 +49,14 @@ the appended evaluation cannot exhibit a collision or a preimage.
 * `pgvMD_collision_le_of_keyArg`, `pgvGroup2_fixedIV_collision_le`: fixed-IV collision
   resistance, `(C(n, 2) + 2n(n + 1)) / |B|` with `n = Q + 2L`.
 * `pgvMD_preimage_le_of_keyArg`, `pgvGroup2_fixedIV_preimage_le`,
-  `pgvGroup2_fixedIV_inversion_le`: fixed-IV preimage (inversion) resistance,
-  `(C(n, 2) + n(2n + 3)) / |B|` with `n = Q + L`.
+  `pgvGroup2_fixedIV_inversion_le`: fixed-IV preimage (inversion) resistance for nonempty messages
+  `M ≠ []`, `(C(n, 2) + n(2n + 3)) / |B|` with `n = Q + L`.
 
 ## References
 
 * [J. Black, P. Rogaway, and T. Shrimpton, *Black-Box Analysis of the Block-Cipher-Based
   Hash-Function Constructions from PGV*][BlackRogawayShrimpton2002], CRYPTO 2002, pp. 320–335
-  (full version, May 31, 2002, Section 4, Theorem 4.1, p. 9, and Section 6, Theorem 6.4, p. 12).
+  (full version, May 31, 2002, Section 4, Theorem 4.1, p. 10, and Section 6, Theorem 6.4, p. 12).
 * [J. Black, P. Rogaway, T. Shrimpton, and M. Stam, *An Analysis of the Blockcipher-Based Hash
   Functions from PGV*][BlackRogawayShrimptonStam2010], J. Cryptology 23(4), pp. 519–545, 2010.
 -/
@@ -118,11 +122,6 @@ private theorem walk_ext {st st' : B → Cache B} (hext : Ext st st') {h z : B} 
     obtain ⟨y, hy, hw⟩ := walk_cons.mp hw
     exact walk_cons.mpr ⟨y, hext _ _ _ hy, ih hw⟩
 
-omit [AddCommGroup B] in
-private theorem mem_of_lookup {l : Cache B} {x y : B} (h : l.lookup x = some y) : (x, y) ∈ l := by
-  obtain ⟨l₁, l₂, rfl, -⟩ := List.lookup_eq_some_iff.mp h
-  simp
-
 /-- The endpoint of a walk is its start or the digest of a cached call. -/
 private theorem walk_endpoint (hs : s.IsDecodable) {st : B → Cache B} {h z : B} {M : List B}
     (hw : walk v₀ s st h M = some z) :
@@ -132,7 +131,7 @@ private theorem walk_endpoint (hs : s.IsDecodable) {st : B → Cache B} {h z : B
   | cons m M ih =>
     obtain ⟨y, hy, hw⟩ := walk_cons.mp hw
     rcases ih hw with ⟨rfl, rfl⟩ | hent
-    · refine Or.inr ⟨_, _, y, mem_of_lookup hy, ?_⟩
+    · refine Or.inr ⟨_, _, y, mem_of_lookup_eq_some hy, ?_⟩
       simp [entD, PGVScheme.decode_eval_eq hs]
     · exact Or.inr hent
 
@@ -198,7 +197,8 @@ private theorem walk_dead (hs : s.IsDecodable) {st : B → Cache B} {d z : B} {M
   | nil => exact ⟨rfl, (Option.some.inj hw).symm⟩
   | cons m M =>
     obtain ⟨y, hy, -⟩ := walk_cons.mp hw
-    exact absurd (by simp [entU, PGVScheme.decode_eval_eq hs]) (hdead _ _ _ (mem_of_lookup hy))
+    exact absurd (by simp [entU, PGVScheme.decode_eval_eq hs])
+      (hdead _ _ _ (mem_of_lookup_eq_some hy))
 
 variable [Fintype B]
 
@@ -256,7 +256,7 @@ private theorem walkInv_update_inverse (hs : s.IsDecodable) {h₀ : B} {T : Fins
   have hnone : (st k₀).lookup x₀ = none := by
     cases hl : (st k₀).lookup x₀ with
     | none => rfl
-    | some y => exact absurd (mem_valSet_of_mem (mem_of_lookup hl)).1 hfresh
+    | some y => exact absurd (mem_valSet_of_mem (mem_of_lookup_eq_some hl)).1 hfresh
   have hold : ∀ {M z}, walk v₀ s (Function.update st k₀ ((x₀, y₀) :: st k₀)) h₀ M = some z →
       walk v₀ s st h₀ M = some z := fun hw =>
     (walk_update hs hw).resolve_right fun ⟨_, _, _, h₁, _⟩ =>
@@ -285,9 +285,6 @@ private def freshHit (st : B → Cache B) (q : Query B B) (a : B) : Bool :=
 private noncomputable def flagAnswer (q : Query B B) :
     StateT ((B → Cache B) × Bool) PMF B := fun st =>
   (forgetfulAnswer q st.1).map fun r => (r.1, (r.2, st.2 || freshHit v₀ s T st.1 q r.1))
-
-/-- The total number of cached calls. -/
-private def cacheSize (st : B → Cache B) : ℕ := ∑ k, (st k).length
 
 variable {v₀ s T}
 
@@ -343,8 +340,8 @@ private theorem flag_step_good (hs : s.IsDecodable) {h₀ : B} (hT : h₀ ∈ T)
       exact ⟨hinv', ext_update hnone⟩
 
 private theorem card_valSet_le (st : B → Cache B) :
-    (valSet v₀ s T st).card ≤ T.card + 2 * cacheSize st := by
-  unfold valSet cacheSize
+    (valSet v₀ s T st).card ≤ T.card + 2 * ∑ k, (st k).length := by
+  unfold valSet
   refine (Finset.card_union_le _ _).trans (Nat.add_le_add_left ?_ _)
   refine Finset.card_biUnion_le.trans ?_
   rw [Finset.mul_sum]
@@ -362,11 +359,11 @@ private theorem entU_injective (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable) (k 
   cases a <;> cases b <;> simp_all [entU, PGVScheme.decode]
 
 /-- A step from a good state raises the flag with probability at most
-`(|T| + 2 · cacheSize st + 1) / |B|`. -/
+`(|T| + 2 · #cache + 1) / |B|`. -/
 private theorem flag_step_le (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable) (q : Query B B)
     (st : B → Cache B) :
     (flagAnswer v₀ s T q (st, false)).toOuterMeasure {x | x.2.2 = true} ≤
-      ((T.card + 2 * cacheSize st + 1 : ℕ) : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹ := by
+      ((T.card + 2 * ∑ k, (st k).length + 1 : ℕ) : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹ := by
   classical
   obtain ⟨k, pq⟩ := q
   have hcard := card_valSet_le (v₀ := v₀) (s := s) (T := T) st
@@ -407,29 +404,6 @@ private theorem flag_step_le (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable) (q : 
       intro x hx
       simpa [freshHit, hl, Function.comp_def] using hx
 
-omit [Fintype B] in
-private theorem cacheSize_le_of_mem [Fintype B] {q : Query B B} {st : B → Cache B}
-    {x : B × (B → Cache B)} (hx : x ∈ (forgetfulAnswer q st).support) :
-    cacheSize x.2 ≤ cacheSize st + 1 := by
-  rcases x with ⟨a, st'⟩
-  simp only [IdealCipher.forgetfulAnswer, PMF.mem_support_map_iff] at hx
-  obtain ⟨⟨b, c⟩, hbc, h_eq⟩ := hx
-  cases h_eq
-  have hc : c.length ≤ (st q.1).length + 1 := by
-    rcases RandomPermutation.mem_support_forgetfulAnswer hbc with ⟨-, hc⟩ | ⟨-, hc⟩ <;>
-      dsimp only at hc <;> simp [hc]
-  have h₁ : cacheSize (Function.update st q.1 c) =
-      c.length + ∑ k ∈ Finset.univ.erase q.1, (st k).length := by
-    rw [cacheSize, ← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ q.1)]
-    simp only [Function.update_self]
-    congr 1
-    exact Finset.sum_congr rfl fun k hk => by
-      simp [Function.update_of_ne (Finset.mem_erase.mp hk).1]
-  have h₂ : cacheSize st = (st q.1).length + ∑ k ∈ Finset.univ.erase q.1, (st k).length :=
-    (Finset.add_sum_erase Finset.univ (fun k => (st k).length) (Finset.mem_univ q.1)).symm
-  dsimp only
-  omega
-
 /-- The flag of an `n`-query program run from empty caches is raised with probability at most
 `n · ((|T| + 1) + 2n) / |B|`. -/
 private theorem flag_bad_le (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable) {β : Type}
@@ -440,9 +414,10 @@ private theorem flag_bad_le (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable) {β : 
         n * (2 * (Fintype.card B : ℝ≥0∞)⁻¹)) := by
   have h := toOuterMeasure_bad_le (handler := flagAnswer v₀ s T) (bad := fun st => st.2 = true)
     (fun _ => 1)
-    (fun st => ((T.card + 2 * cacheSize st.1 + 1 : ℕ) : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹)
+    (fun st => ((T.card + 2 * ∑ k, (st.1 k).length + 1 : ℕ) : ℝ≥0∞) *
+      (Fintype.card B : ℝ≥0∞)⁻¹)
     (2 * (Fintype.card B : ℝ≥0∞)⁻¹) ?_ ?_ hn hn (s := ((fun _ => []), false)) (by simp)
-  · simpa [cacheSize] using h
+  · simpa using h
   · rintro q ⟨st, b⟩ hb
     simp only [Bool.not_eq_true] at hb
     subst hb
@@ -451,11 +426,12 @@ private theorem flag_bad_le (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable) {β : 
     have hx' : (x.1, x.2.1) ∈ (forgetfulAnswer q st).support := by
       rw [← flagAnswer_map_fst (v₀ := v₀) (s := s) (T := T) q (st, b)]
       exact (PMF.mem_support_map_iff _ _ _).mpr ⟨x, hx, rfl⟩
-    have hle := cacheSize_le_of_mem hx'
-    calc ((T.card + 2 * cacheSize x.2.1 + 1 : ℕ) : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹
-        ≤ ((T.card + 2 * cacheSize st + 1 + 2 : ℕ) : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹ := by
+    have hle := IdealCipher.sum_length_le_of_mem_support_forgetfulAnswer q st (x.1, x.2.1) hx'
+    calc ((T.card + 2 * ∑ k, (x.2.1 k).length + 1 : ℕ) : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹
+        ≤ ((T.card + 2 * ∑ k, (st k).length + 1 + 2 : ℕ) : ℝ≥0∞) *
+            (Fintype.card B : ℝ≥0∞)⁻¹ := by
           refine mul_le_mul_of_nonneg_right (Nat.cast_le.mpr ?_) zero_le
-          simp only at hle
+          dsimp only at hle
           omega
       _ = _ := by
         push_cast
@@ -587,12 +563,6 @@ section Reduction
 
 variable {v₀ : B} {s : PGVScheme} [Fintype B]
 
-omit [AddCommGroup B] [DecidableEq B] [Fintype B] in
-private theorem map_fst_apply_le {σ' : Type} (p : PMF (Bool × σ')) (bad : Set (Bool × σ'))
-    (h : ∀ x ∈ p.support, x.1 = true → x ∈ bad) : (p.map Prod.fst) true ≤ p.toOuterMeasure bad := by
-  rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
-  exact p.toOuterMeasure_mono fun x ⟨hx, hsupp⟩ => h x hsupp hx
-
 /-- **Flag-to-cipher bound.** If a coin-fixed `n`-query check program can output `true` only when
 the flag is raised, it outputs `true` against an ideal cipher with probability at most
 `(C(n, 2) + n (|T| + 1 + 2n)) / |B|`. -/
@@ -613,7 +583,8 @@ private theorem uniform_le_of_flag (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable)
       n * (((T.card + 1 : ℕ) : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹ +
         n * (2 * (Fintype.card B : ℝ≥0∞)⁻¹)) := by
     rw [← hmap, PMF.map_comp]
-    exact (map_fst_apply_le _ {x | x.2.2 = true} hsupp).trans (flag_bad_le hkey hs hP)
+    exact (Cslib.Probability.PMF.map_apply_le_toOuterMeasure _ Prod.fst true
+      fun x hx hb => hsupp x hx hb).trans (flag_bad_le hkey hs hP)
   have h_forg : Pr[((interpret IdealCipher.forgetfulAnswer P).run fun _ => []).map Prod.fst] ≤
       n * ((T.card + 1 : ℕ) * (Fintype.card B : ℝ)⁻¹ + n * (2 * (Fintype.card B : ℝ)⁻¹)) := by
     ennreal_to_real using h_enn
@@ -647,8 +618,7 @@ private def mdCollisionCheck (v₀ : B) (s : PGVScheme) (h₀ : B) (L : ℕ) (M 
     return decide (M.1 ≠ M.2 ∧ z = z')
   else return false
 
-omit [AddCommGroup B] in
-private theorem isQueryBounded_mdCollisionCheck [AddCommGroup B] (h₀ : B) (L : ℕ)
+private theorem isQueryBounded_mdCollisionCheck (h₀ : B) (L : ℕ)
     (M : List B × List B) : IsQueryBounded (mdCollisionCheck v₀ s h₀ L M) (L + L) := by
   unfold mdCollisionCheck
   split_ifs with hL
@@ -691,8 +661,7 @@ private theorem mdCollisionCheck_false (hs : s.IsDecodable) (h₀ : B) (L : ℕ)
   intro x hx hxf
   unfold mdCollisionCheck at hx
   split_ifs at hx with hL
-  · simp only [interp_norm, pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hx
-    obtain ⟨y, hy, y', hy', rfl⟩ := hx
+  · supp_cases hx [interp_norm] with ⟨y, hy, y', hy', rfl⟩
     have hy'f : y'.2.2 = false := hxf
     have hyf : y.2.2 = false := by
       by_contra hyt
@@ -709,8 +678,7 @@ private theorem mdCollisionCheck_false (hs : s.IsDecodable) (h₀ : B) (L : ℕ)
     simp only [decide_eq_false_iff_not, not_and]
     intro hne heq
     exact absurd (hgood'.1.1 _ _ _ hw₁ (heq ▸ hw₂)) hne
-  · simp only [interp_norm, pmf_norm, PMF.mem_support_pure_iff] at hx
-    subst hx
+  · supp_cases hx [interp_norm]
     rfl
 
 /-- The collision game as an average, over the finder's coins, of the ideal-cipher execution of
@@ -726,13 +694,12 @@ private theorem pgvMDCollisionGame_eq (h₀ : B) (L : ℕ)
   simp_rw [← fun E : B → Equiv.Perm B =>
     ProbOracleComp.bind_interpret_fixCoins A fun (q : Query B B) => evalPerm (E q.1) q.2,
     PMF.map_bind]
-  rw [PMF.bind_comm]
-  refine congrArg _ (funext fun ω => congrArg _ (funext fun E => ?_))
+  pmf_swap with ω E
   rw [interpret_bind, Probability.PMF.monad_bind_eq_bind, ← PMF.bind_pure_comp]
   exact congrArg _ (funext fun M => (interpret_mdCollisionCheck E h₀ L M).symm)
 
 /-- **Fixed-IV collision resistance of the iterated hash** ([BlackRogawayShrimpton2002], Section 4,
-Theorem 4.1, p. 9, generalized to arbitrary finite additive commutative groups and every scheme
+Theorem 4.1, p. 10, generalized to arbitrary finite additive commutative groups and every scheme
 whose key is `m` or `w` and whose key and input arguments are distinct elements of `{h, m, w}`):
 an adversary making at most `Q` ideal-cipher queries finds two distinct messages of at most `L`
 blocks with equal `pgvMD` digests with probability at most
@@ -764,8 +731,9 @@ theorem pgvMD_collision_le_of_keyArg (hkey : s.keyArg ≠ .h) (hs : s.IsDecodabl
     ring
 
 /-- **Group-2 fixed-IV collision resistance** ([BlackRogawayShrimpton2002], Section 4,
-Theorem 4.1, p. 9): every group-2 scheme's iterated hash is
-collision resistant from a fixed IV, with advantage `O((Q + 2L)² / |B|)`. -/
+Theorem 4.1, p. 10): every group-2 scheme's iterated hash is
+collision resistant from a fixed IV, with advantage `O((Q + 2L)² / |B|)` (counting the `2L`
+evaluation queries explicitly on top of `Q`). -/
 theorem pgvGroup2_fixedIV_collision_le (hs : s ∈ pgvGroup2) (h₀ : B) (L : ℕ)
     {A : ProbOracleComp (Spec B B) (List B × List B)} {Q : ℕ} (hQ : A.IsQueryBounded Q) :
     Pr[pgvMDCollisionGame v₀ s h₀ L A] ≤
@@ -791,8 +759,7 @@ private def mdPreimageCheck (v₀ : B) (s : PGVScheme) (h₀ : B) (L : ℕ) (σ 
     return decide (z = σ)
   else return false
 
-omit [AddCommGroup B] in
-private theorem isQueryBounded_mdPreimageCheck [AddCommGroup B] (h₀ : B) (L : ℕ) (σ : B)
+private theorem isQueryBounded_mdPreimageCheck (h₀ : B) (L : ℕ) (σ : B)
     (M : List B) : IsQueryBounded (mdPreimageCheck v₀ s h₀ L σ M) L := by
   unfold mdPreimageCheck
   split_ifs with hL
@@ -824,8 +791,7 @@ private theorem mdPreimageCheck_false (hs : s.IsDecodable) (h₀ : B) (L : ℕ) 
   intro x hx hxf
   unfold mdPreimageCheck at hx
   split_ifs at hx with hL
-  · simp only [interp_norm, pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hx
-    obtain ⟨y, hy, rfl⟩ := hx
+  · supp_cases hx [interp_norm] with ⟨y, hy, rfl⟩
     have hyf : y.2.2 = false := hxf
     have hstf : st.2 = false := by
       by_contra hst'
@@ -835,8 +801,7 @@ private theorem mdPreimageCheck_false (hs : s.IsDecodable) (h₀ : B) (L : ℕ) 
     simp only [decide_eq_false_iff_not]
     intro heq
     exact hL.1 (hgood.1.2 _ _ hw (by simp [heq]))
-  · simp only [interp_norm, pmf_norm, PMF.mem_support_pure_iff] at hx
-    subst hx
+  · supp_cases hx [interp_norm]
     rfl
 
 private theorem pgvMDPreimageGame_eq (h₀ : B) (L : ℕ) (σ : B)
@@ -850,16 +815,15 @@ private theorem pgvMDPreimageGame_eq (h₀ : B) (L : ℕ) (σ : B)
   simp_rw [← fun E : B → Equiv.Perm B =>
     ProbOracleComp.bind_interpret_fixCoins A fun (q : Query B B) => evalPerm (E q.1) q.2,
     PMF.map_bind]
-  rw [PMF.bind_comm]
-  refine congrArg _ (funext fun ω => congrArg _ (funext fun E => ?_))
+  pmf_swap with ω E
   rw [interpret_bind, Probability.PMF.monad_bind_eq_bind, ← PMF.bind_pure_comp]
   exact congrArg _ (funext fun M => (interpret_mdPreimageCheck E h₀ L σ M).symm)
 
-/-- **Fixed-IV preimage resistance of the iterated hash** (birthday bound, for every scheme whose
-key is `m` or `w` and whose key and input arguments are distinct elements of `{h, m, w}`): for
-every target `σ`, an adversary making at most `Q` ideal-cipher queries finds a nonempty message of
-at most `L` blocks hashing to `σ` with probability at most `(C(n, 2) + n(2n + 3)) / |B|`, where
-`n = Q + L`. -/
+/-- **Fixed-IV preimage resistance of the iterated hash** (birthday bound for nonempty messages
+`M ≠ []`, for every scheme whose key is `m` or `w` and whose key and input arguments are distinct
+elements of `{h, m, w}`): for every fixed target `σ`, an adversary making at most `Q` ideal-cipher
+queries finds a nonempty message `M ≠ []` of at most `L` blocks hashing to `σ` with probability at
+most `(C(n, 2) + n(2n + 3)) / |B|`, where `n = Q + L`. -/
 theorem pgvMD_preimage_le_of_keyArg (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable) (h₀ : B)
     (L : ℕ) (σ : B) {A : ProbOracleComp (Spec B B) (List B)} {Q : ℕ} (hQ : A.IsQueryBounded Q) :
     Pr[pgvMDPreimageGame v₀ s h₀ L σ A] ≤
@@ -890,7 +854,8 @@ theorem pgvMD_preimage_le_of_keyArg (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable
     have hn : (0 : ℝ) ≤ (Q + L : ℕ) := Nat.cast_nonneg _
     nlinarith
 
-/-- **Group-2 fixed-IV preimage resistance** (birthday bound) at every target `σ`. -/
+/-- **Group-2 fixed-IV preimage resistance** (birthday bound for nonempty messages `M ≠ []`) at
+every fixed target `σ`. -/
 theorem pgvGroup2_fixedIV_preimage_le (hs : s ∈ pgvGroup2) (h₀ : B) (L : ℕ) (σ : B)
     {A : ProbOracleComp (Spec B B) (List B)} {Q : ℕ} (hQ : A.IsQueryBounded Q) :
     Pr[pgvMDPreimageGame v₀ s h₀ L σ A] ≤
@@ -900,8 +865,10 @@ theorem pgvGroup2_fixedIV_preimage_le (hs : s ∈ pgvGroup2) (h₀ : B) (L : ℕ
     (isDecodable_of_mem_pgvGroup2 hs) h₀ L σ hQ
 
 /-- **Group-2 fixed-IV inversion resistance** ([BlackRogawayShrimpton2002], Section 6,
-Theorem 6.4, p. 12, `Adv^inv_H`, uniformly random target): the
-same birthday bound. -/
+Theorem 6.4, p. 12, `Adv^inv_H`, uniformly random target): for nonempty output messages `M ≠ []`
+of at most `L` blocks, every adversary making at most `Q` queries succeeds with probability at most
+`(C(Q + L, 2) + (Q + L)(2(Q + L) + 3)) / |B|` (unlike BRS Definition 2.3, `pgvMDInversionGame`
+excludes the empty string `ε`, and counts the `L` evaluation queries explicitly via `Q + L`). -/
 theorem pgvGroup2_fixedIV_inversion_le (hs : s ∈ pgvGroup2) (h₀ : B) (L : ℕ)
     {A : B → ProbOracleComp (Spec B B) (List B)} {Q : ℕ} (hQ : ∀ σ, (A σ).IsQueryBounded Q) :
     Pr[pgvMDInversionGame v₀ s h₀ L A] ≤

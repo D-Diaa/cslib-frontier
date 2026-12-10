@@ -51,7 +51,7 @@ classification lemmas assume as `∀ x : B, x + x = 0`.
   Synthetic Approach*][PreneelGovaertsVandewalle1993], CRYPTO '93, pp. 368–378.
 * [J. Black, P. Rogaway, and T. Shrimpton, *Black-Box Analysis of the Block-Cipher-Based
   Hash-Function Constructions from PGV*][BlackRogawayShrimpton2002], CRYPTO 2002, pp. 320–335
-  (full version, May 31, 2002, Figures 1–3).
+  (full version, May 31, 2002, Figures 1–3, pp. 3–5, and Section 2, pp. 6–8).
 * [J. Black, P. Rogaway, T. Shrimpton, and M. Stam, *An Analysis of the Blockcipher-Based Hash
   Functions from PGV*][BlackRogawayShrimptonStam2010], J. Cryptology 23(4), pp. 519–545, 2010.
 
@@ -76,6 +76,7 @@ inductive PGVArg
   | m
   | w
   | v
+  deriving DecidableEq
 
 /-- A PGV scheme `f(h, m) = E_a(b) + c`: the choice of key `a`, cipher input `b`, and mask `c`. -/
 structure PGVScheme where
@@ -85,21 +86,6 @@ structure PGVScheme where
   inputArg : PGVArg
   /-- The feed-forward mask argument `c`. -/
   maskArg : PGVArg
-
-/-- The index of a PGV argument. -/
-@[expose]
-def PGVArg.toFin : PGVArg → Fin 4
-  | .h => 0
-  | .m => 1
-  | .w => 2
-  | .v => 3
-
-theorem PGVArg.toFin_injective : Function.Injective PGVArg.toFin := by
-  intro a b h
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
-
-instance : DecidableEq PGVArg := fun a b =>
-  decidable_of_iff (a.toFin = b.toFin) PGVArg.toFin_injective.eq_iff
 
 instance : Fintype PGVArg :=
   ⟨{.h, .m, .w, .v}, fun x => by cases x <;> decide⟩
@@ -239,17 +225,20 @@ theorem isDecodable_of_mem_pgvGroup2 {s : PGVScheme} (hs : s ∈ pgvGroup2) : s.
 
 /-! ### Named schemes -/
 
-/-- Davies–Meyer, `f(h, m) = E_m(h) + h` ([BlackRogawayShrimpton2002], Figure 3, `f₁`). -/
+/-- Davies–Meyer, `f(h, m) = E_m(h) + h` ([BlackRogawayShrimpton2002], Figure 1, p. 3, and
+Figure 3, p. 5: `f₅`, `f̂₂₅`). -/
 @[expose] def daviesMeyerScheme : PGVScheme := ⟨.m, .h, .h⟩
 
-/-- Matyas–Meyer–Oseas, `f(h, m) = E_h(m) + m` ([BlackRogawayShrimpton2002], Figure 3, `f₅`). -/
+/-- Matyas–Meyer–Oseas, `f(h, m) = E_h(m) + m` ([BlackRogawayShrimpton2002], Figure 1, p. 3, and
+Figure 3, p. 5: `f₁`, `f̂₆`). -/
 @[expose] def matyasMeyerOseasScheme : PGVScheme := ⟨.h, .m, .m⟩
 
-/-- Miyaguchi–Preneel, `f(h, m) = E_h(m) + w` ([BlackRogawayShrimpton2002], Figure 3, `f₇`). -/
+/-- Miyaguchi–Preneel, `f(h, m) = E_h(m) + w` ([BlackRogawayShrimpton2002], Figure 1, p. 3, and
+Figure 3, p. 5: `f₃`, `f̂₁₄`). -/
 @[expose] def miyaguchiPreneelScheme : PGVScheme := ⟨.h, .m, .w⟩
 
 /-- Rabin-type group-2 scheme `f(h, m) = E_m(h) + v` ([BlackRogawayShrimpton2002],
-Figure 3, `f₁₃`). -/
+Figure 1, p. 3, and Figure 3, p. 5: `f₁₅`, `f̂₁₇`). -/
 @[expose] def rabinScheme : PGVScheme := ⟨.m, .h, .v⟩
 
 theorem daviesMeyerScheme_mem_pgvGroup1 : daviesMeyerScheme ∈ pgvGroup1 := by decide
@@ -268,25 +257,24 @@ noncomputable def icRun {α : Type} (E : B → Equiv.Perm B) (A : ProbOracleComp
 
 variable [DecidableEq B] [Fintype B]
 
-/-- Inversion of a compression function `H` at a fixed target `σ` (the inner experiment of
-`Adv^inv` in [BlackRogawayShrimpton2002], Section 2): given `σ` and ideal-cipher access, the
-adversary wins if it outputs `p` with
-`H E p = σ`. -/
+/-- Inversion of a compression function `H` at a fixed target `σ` (the fixed-target preimage notion
+discussed in [BlackRogawayShrimpton2002], Section 2, p. 8): given `σ` and ideal-cipher access,
+the adversary wins if it outputs `p` with `H E p = σ`. -/
 @[expose]
 noncomputable def pgvPreimageGame (H : (B → Equiv.Perm B) → B × B → B) (σ : B)
     (A : ProbOracleComp (Spec B B) (B × B)) : PMF Bool :=
   (complete fun _ => []).bind fun E => (icRun E A).map fun p => decide (H E p = σ)
 
-/-- Inversion game `Adv^inv` ([BlackRogawayShrimpton2002], Section 2) for a compression
-function: a uniformly random target `σ`. -/
+/-- Inversion game `Adv^inv` ([BlackRogawayShrimpton2002], Section 2, Definition 2.3, p. 7) for a
+compression function: a uniformly random target `σ`. -/
 @[expose]
 noncomputable def pgvInversionGame [Nonempty B] (H : (B → Equiv.Perm B) → B × B → B)
     (A : B → ProbOracleComp (Spec B B) (B × B)) : PMF Bool :=
   (Cslib.Probability.PMF.uniformOfFintype B).bind fun σ => pgvPreimageGame H σ (A σ)
 
 /-- Collision resistance of the fixed-IV iterated hash `pgvMD` (`Adv^coll_H`,
-[BlackRogawayShrimpton2002], Section 2): the adversary
-wins if it outputs distinct messages of at most `L` blocks with equal digests. -/
+[BlackRogawayShrimpton2002], Section 2, Definition 2.1, p. 7): the adversary wins if it outputs
+distinct messages of at most `L` blocks with equal digests. -/
 @[expose]
 noncomputable def pgvMDCollisionGame [Add B] (v₀ : B) (s : PGVScheme) (h₀ : B) (L : ℕ)
     (A : ProbOracleComp (Spec B B) (List B × List B)) : PMF Bool :=
@@ -294,16 +282,19 @@ noncomputable def pgvMDCollisionGame [Add B] (v₀ : B) (s : PGVScheme) (h₀ : 
     decide (M.1 ≠ M.2 ∧ M.1.length ≤ L ∧ M.2.length ≤ L ∧
       pgvMD v₀ s E h₀ M.1 = pgvMD v₀ s E h₀ M.2)
 
-/-- Inversion of the fixed-IV iterated hash at a fixed target `σ`: the adversary wins if it outputs
-a nonempty message of at most `L` blocks hashing to `σ`. -/
+/-- Inversion of the fixed-IV iterated hash at a fixed target `σ` (Section 2, p. 8): the adversary
+wins if it outputs a **nonempty** message `M ≠ []` of at most `L` blocks hashing to `σ`. Unlike
+[BlackRogawayShrimpton2002] Definition 2.3 (which allows the empty string `ε` with `H(ε) = h₀`),
+empty messages are excluded here so `σ = h₀` cannot be inverted with zero queries. -/
 @[expose]
 noncomputable def pgvMDPreimageGame [Add B] (v₀ : B) (s : PGVScheme) (h₀ : B) (L : ℕ) (σ : B)
     (A : ProbOracleComp (Spec B B) (List B)) : PMF Bool :=
   (complete fun _ => []).bind fun E => (icRun E A).map fun M =>
     decide (M ≠ [] ∧ M.length ≤ L ∧ pgvMD v₀ s E h₀ M = σ)
 
-/-- Inversion game `Adv^inv_H` ([BlackRogawayShrimpton2002], Section 2) for the iterated hash: a
-uniformly random target `σ`. -/
+/-- Inversion game `Adv^inv_H` ([BlackRogawayShrimpton2002], Section 2, Definition 2.3, p. 7) for
+the iterated hash against a uniformly random target `σ`, restricted to nonempty output messages
+`M ≠ []` (cf. `pgvMDPreimageGame`). -/
 @[expose]
 noncomputable def pgvMDInversionGame [Add B] [Nonempty B] (v₀ : B) (s : PGVScheme) (h₀ : B) (L : ℕ)
     (A : B → ProbOracleComp (Spec B B) (List B)) : PMF Bool :=
@@ -350,7 +341,7 @@ theorem collisionGame_eq_pure_true {H : (B → Equiv.Perm B) → B × B → B}
 
 /-- An iterated-hash adversary that, against every cipher, deterministically outputs a collision of
 messages of at most `L` blocks wins `pgvMDCollisionGame` with probability `1`. -/
-theorem pgvMDCollisionGame_eq_pure_true [AddCommGroup B] {v₀ h₀ : B} {s : PGVScheme} {L : ℕ}
+theorem pgvMDCollisionGame_eq_pure_true [Add B] {v₀ h₀ : B} {s : PGVScheme} {L : ℕ}
     {A : ProbOracleComp (Spec B B) (List B × List B)}
     (out : (B → Equiv.Perm B) → List B × List B) (hrun : ∀ E, icRun E A = PMF.pure (out E))
     (hwin : ∀ E, (out E).1 ≠ (out E).2 ∧ (out E).1.length ≤ L ∧ (out E).2.length ≤ L ∧
