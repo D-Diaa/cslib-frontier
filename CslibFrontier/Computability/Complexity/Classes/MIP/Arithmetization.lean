@@ -1026,17 +1026,9 @@ theorem partialSum_tableauConstraintPoly_eq {Q L : ℕ} {F : Type} [Field F]
     Sumcheck.partialSum (tableauConstraintPoly c A r) Fin.elim0 =
       MvPolynomial.eval r (multilinearExtension fun y : Fin (Q + c.size) → Bool =>
         MvPolynomial.eval (bitPoint y) (gateTracePoly F c * clauseUnsatPoly c A)) := by
-  simp only [Sumcheck.partialSum, Nat.sub_zero, eval_multilinearExtension_eq_sum]
+  rw [Sumcheck.partialSum_zero_eq_sum, eval_multilinearExtension_eq_sum]
   refine Finset.sum_congr rfl fun y _ => ?_
-  have hpt : Sumcheck.point (n := Q + c.size) (Fin.elim0 : Fin 0 → F) y = bitPoint y := by
-    funext i
-    simp [Sumcheck.point, bitPoint, bitVal]
-  rw [hpt, tableauConstraintPoly, mul_assoc, map_mul,
-    mul_comm (MvPolynomial.eval (bitPoint y) (gateTracePoly F c * clauseUnsatPoly c A))]
-  congr 1
-  rw [eqPoly, map_prod, eval_indicatorPoly_apply]
-  refine Finset.prod_congr rfl fun i _ => ?_
-  cases hyi : y i <;> simp [hyi, bitPoint, bitVal]
+  rw [tableauConstraintPoly, mul_assoc, map_mul, eval_eqPoly_bitPoint, mul_comm]
 
 /-- **Completeness of Sumcheck for the arithmetized succinct 3CNF**: when `SuccinctVerifier.toCNF c`
 is satisfiable, some multilinear `A` makes
@@ -1291,7 +1283,7 @@ private theorem natCast_foldl_mulMod_zip_ofFn {p N : ℕ} (hp : 0 < p) (f g : Fi
 theorem natCast_eqCubeMod {p N : ℕ} (hp : 0 < p) (r z : Fin N → ℕ) :
     ((eqCubeMod p (List.ofFn r) (List.ofFn z) : ℕ) : ZMod p) =
       MvPolynomial.eval (fun i => (z i : ZMod p)) (eqPoly fun i => (r i : ZMod p)) := by
-  rw [eqCubeMod, natCast_foldl_mulMod_zip_ofFn hp, eqPoly, map_prod]
+  rw [eqCubeMod, natCast_foldl_mulMod_zip_ofFn hp, eval_eqPoly]
   refine Finset.prod_congr rfl fun i _ => ?_
   simp [natCast_eqBitMod hp, eqBit]
 

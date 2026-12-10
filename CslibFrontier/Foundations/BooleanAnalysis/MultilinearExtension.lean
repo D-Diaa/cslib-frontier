@@ -25,6 +25,7 @@ Its total degree is at most the dimension.
 * `Cslib.BitString.indicatorPoly`: the multilinear polynomial that is `1` at a point of the cube
   and `0` at every other point.
 * `Cslib.BitString.multilinearExtension`: the multilinear extension of a function on the cube.
+* `Cslib.BitString.eqPoly`: the multilinear equality indicator polynomial on `Fin s`.
 
 ## Main results
 
@@ -37,6 +38,10 @@ Its total degree is at most the dimension.
 * `Cslib.BitString.indicatorPoly_mem_restrictDegree`,
   `Cslib.BitString.multilinearExtension_mem_restrictDegree`: multilinear extensions have degree at
   most one in each variable.
+* `Cslib.BitString.eval_eqPoly`, `Cslib.BitString.eval_eqPoly_bitPoint`,
+  `Cslib.BitString.degreeOf_eqPoly_le_one`,
+  `Cslib.BitString.degreeOf_multilinearExtension_le_one`: evaluation and degree-1 bounds for
+  `eqPoly` and `multilinearExtension`.
 * `Cslib.BitString.map_multilinearExtension`: mapping the coefficient ring maps cube values.
 * `Cslib.BitString.rename_multilinearExtension`: renaming the coordinates along an equivalence
   gives the multilinear extension of the function read through the equivalence.
@@ -178,22 +183,10 @@ theorem eval_eqPoly {s : ℕ} {R : Type*} [CommRing R] (r z : Fin s → R) :
     MvPolynomial.eval z (eqPoly r) = ∏ i : Fin s, (r i * z i + (1 - r i) * (1 - z i)) := by
   simp only [eqPoly, map_prod, map_add, map_mul, map_sub, map_one, eval_C, eval_X]
 
-theorem eval_eqPoly_comm {s : ℕ} {R : Type*} [CommRing R] (r z : Fin s → R) :
-    MvPolynomial.eval z (eqPoly r) = MvPolynomial.eval r (eqPoly z) := by
-  simp only [eval_eqPoly]
-  refine Finset.prod_congr rfl fun i _ => ?_
-  ring
-
 theorem eval_eqPoly_bitPoint {s : ℕ} {R : Type*} [CommRing R] (r : Fin s → R)
     (b : Fin s → Bool) :
     MvPolynomial.eval (bitPoint b) (eqPoly r) = MvPolynomial.eval r (indicatorPoly b) := by
   rw [eval_eqPoly, eval_indicatorPoly_apply]
-  refine Finset.prod_congr rfl fun i _ => ?_
-  cases hbi : b i <;> simp [bitPoint, bitVal, hbi]
-
-theorem eqPoly_bitPoint {s : ℕ} {R : Type*} [CommRing R] (b : Fin s → Bool) :
-    eqPoly (bitPoint (R := R) b) = indicatorPoly b := by
-  unfold eqPoly indicatorPoly
   refine Finset.prod_congr rfl fun i _ => ?_
   cases hbi : b i <;> simp [bitPoint, bitVal, hbi]
 

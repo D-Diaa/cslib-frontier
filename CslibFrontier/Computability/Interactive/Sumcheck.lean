@@ -63,9 +63,9 @@ development.
   component theorems through the composition theorems. The soundness error `n * (d / |F|)` is the
   sum of the per-round errors, and no step of the composed protocol is reasoned about directly.
 * `Sumcheck.partialSum_zero_eq_sum`, `Sumcheck.samplers_iterate_round`,
-  `Sumcheck.verifier_iterate_round_eq`, `Sumcheck.bundleRounds_verifier`,
-  `Sumcheck.bundleRounds_complete`, `Sumcheck.bundleRounds_rbrSound`,
-  `Sumcheck.toOuterMeasure_eval_eq_zero_le`: shared sumcheck bundling and Schwartz–Zippel lemmas.
+  `Sumcheck.bundleRounds_verifier`, `Sumcheck.bundleRounds_complete`,
+  `Sumcheck.bundleRounds_rbrSound`, `Sumcheck.toOuterMeasure_eval_eq_zero_le`: shared sumcheck
+  bundling and Schwartz–Zippel lemmas.
 
 ## References
 
@@ -353,14 +353,7 @@ theorem samplers_iterate_round (k : ℕ) :
       PerChallenge.append _ _ (samplers F k) (ProbComp.uniform F, ())
     rw [ih]
 
-/-- A single sumcheck round's verifier depends only on `d` and not on the polynomial `P`. -/
-theorem round_verifier_eq {m : ℕ} (P : MvPolynomial (Fin n) F)
-    (Q : MvPolynomial (Fin m) F) (i : ℕ) :
-    (round d P i).verifier = (round d Q i).verifier :=
-  rfl
-
-/-- The verifier of `k` iterated sumcheck rounds depends only on `d` and `k`. -/
-theorem verifier_iterate_round_eq {m : ℕ} (P : MvPolynomial (Fin n) F)
+private theorem verifier_iterate_round_eq {m : ℕ} (P : MvPolynomial (Fin n) F)
     (Q : MvPolynomial (Fin m) F) (k : ℕ) :
     (Reduction.iterate (s := fun _ => roundSpec F) (S := Claim F) (W := fun _ => Unit)
         (round d P) k).verifier =
@@ -373,7 +366,8 @@ theorem verifier_iterate_round_eq {m : ℕ} (P : MvPolynomial (Fin n) F)
           (round d P) k).verifier).append (round d P k).verifier =
       ((Reduction.iterate (s := fun _ => roundSpec F) (S := Claim F) (W := fun _ => Unit)
           (round d Q) k).verifier).append (round d Q k).verifier
-    rw [ih, round_verifier_eq]
+    rw [ih]
+    rfl
 
 /-- Bundled `k`-round sumcheck reduction on a polynomial family `P : Θ → MvPolynomial (Fin n) F`. -/
 noncomputable def bundleRounds {Θ : Type} (P : Θ → MvPolynomial (Fin n) F) (k : ℕ) :

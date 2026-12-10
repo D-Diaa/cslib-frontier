@@ -14,8 +14,6 @@ import CslibFrontier.Foundations.FieldTheory.Finite.UnitSum
 import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.PolynomialAgreement
-import CslibFrontier.Probability.PMF.Uniform
-import CslibFrontier.Foundations.Data.MvPolynomial.SchwartzZippel
 import CslibFrontier.Tactic.SumRing
 
 /-!
@@ -270,10 +268,7 @@ noncomputable def sumcheckStage (W : (Fin (C.width i) → Bool) → F) :
     Reduction OracleSpec.empty OracleSpec.empty
       (iterSpec (fun _ => Sumcheck.roundSpec F) (C.sumcheckVars i)) (LayerClaim C F (i + 1)) Unit
       (SumcheckEnd C F i) Unit :=
-  Reduction.bundle
-    (Sumcheck.samplers F (C.sumcheckVars i))
-    fun z => Reduction.iterate (s := fun _ => Sumcheck.roundSpec F) (S := Sumcheck.Claim F)
-      (W := fun _ => Unit) (Sumcheck.round 2 (C.summand i W z)) (C.sumcheckVars i)
+  Sumcheck.bundleRounds 2 (C.summand i W) (C.sumcheckVars i)
 
 omit [Fintype F] [DecidableEq F] in
 /-- A round-`0` sumcheck claim on the summand is a claim about the multilinear extension of the
@@ -281,51 +276,28 @@ layer above. -/
 theorem mem_language_rel_zero (W : (Fin (C.width i) → Bool) → F) (x : LayerClaim C F (i + 1)) :
     x.claim ∈ language (Sumcheck.rel (C.summand i W x.point) 0) ↔
       x ∈ C.layerLang (i + 1) (C.step i W) := by
-  have hpoint (b : Fin (C.sumcheckVars i - 0) → Bool) :
-      Sumcheck.point x.claim.challenges b = bitPoint (R := F) b :=
-    funext fun _ => by simp [Sumcheck.point, bitPoint, bitVal]
-  simp only [language, Sumcheck.rel, Sumcheck.partialSum, hpoint, layerLang, Set.mem_ofPred_eq,
-    exists_const, ← C.sum_eval_summand i W x.point]
-  rfl
+  simp only [language, Sumcheck.rel, Subsingleton.elim x.claim.challenges Fin.elim0,
+    Sumcheck.partialSum_zero_eq_sum, layerLang, Set.mem_ofPred_eq, exists_const,
+    ← C.sum_eval_summand i W x.point]
 
 /-- The sumcheck stage is perfectly complete. -/
 theorem sumcheckStage_complete (W : (Fin (C.width i) → Bool) → F) :
     (C.sumcheckStage i W).Complete World.plain (fun x _ => x ∈ C.layerLang (i + 1) (C.step i W))
       (fun y _ => y ∈ C.endLang i W) 0 := by
-  have h := Reduction.Complete.bundle
-    (smp := Sumcheck.samplers F (C.sumcheckVars i))
-    (R := fun z => Reduction.iterate (s := fun _ => Sumcheck.roundSpec F) (S := Sumcheck.Claim F)
-      (W := fun _ => Unit) (Sumcheck.round 2 (C.summand i W z)) (C.sumcheckVars i))
-    (fun _ => Sumcheck.samplers_iterate_round 2 _ _)
-    (rel₁ := fun z => Sumcheck.rel (C.summand i W z) 0)
-    (rel₂ := fun z => Sumcheck.rel (C.summand i W z) (C.sumcheckVars i)) (ε := 0)
-    fun z => by
-      simpa using Reduction.Complete.iterate (rel := Sumcheck.rel (C.summand i W z))
-        (ε := fun _ => 0) (C.sumcheckVars i)
-        fun j hj => Sumcheck.round_complete 2 _ (C.degreeOf_summand_le i W z) hj
-  intro x w hxw
-  refine le_trans (le_of_eq (congrArg _ (Set.ext fun r => ?_))) (h x w ?_)
-  · simp only [Set.mem_ofPred_eq, endLang, language]
-    exact not_congr (and_congr_right fun _ => ⟨fun ⟨_, h⟩ => h, fun h => ⟨_, h⟩⟩)
-  · exact ((C.mem_language_rel_zero i W x).mpr hxw).choose_spec
+  dsimp only [sumcheckStage]
+  convert Sumcheck.bundleRounds_complete 2 (le_rfl (a := C.sumcheckVars i)) (C.summand i W)
+    (C.degreeOf_summand_le i W)
+  · exact (C.mem_language_rel_zero i W _).symm
+  · rfl
 
 /-- The sumcheck stage is round-by-round sound with error `2 / |F|` per round. -/
 theorem sumcheckStage_rbrSound (W : (Fin (C.width i) → Bool) → F) :
     (C.sumcheckStage i W).verifier.RbrSound (C.layerLang (i + 1) (C.step i W)) (C.endLang i W)
       (PerChallenge.iterate (fun _ => ((2 : ℝ≥0∞) / Fintype.card F, ())) (C.sumcheckVars i)) := by
-  convert Verifier.RbrSound.bundle
-    (smp := Sumcheck.samplers F (C.sumcheckVars i))
-    (V := fun z => (Reduction.iterate (s := fun _ => Sumcheck.roundSpec F)
-      (S := Sumcheck.Claim F) (W := fun _ => Unit) (Sumcheck.round 2 (C.summand i W z))
-      (C.sumcheckVars i)).verifier)
-    (fun _ => Sumcheck.samplers_iterate_round 2 _ _)
-    (L₁ := fun z => language (Sumcheck.rel (C.summand i W z) 0))
-    (L₂ := fun z => language (Sumcheck.rel (C.summand i W z) (C.sumcheckVars i)))
-    fun z => Verifier.RbrSound.iterate (L := fun j => language (Sumcheck.rel (C.summand i W z) j))
-      (C.sumcheckVars i) fun j hj =>
-        Sumcheck.round_rbrSound 2 _ (C.degreeOf_summand_le i W z) hj using 2
-  · rfl
-  · exact funext fun x => propext (C.mem_language_rel_zero i W x).symm
+  dsimp only [sumcheckStage]
+  convert Sumcheck.bundleRounds_rbrSound 2 (le_rfl (a := C.sumcheckVars i)) (C.summand i W)
+    (C.degreeOf_summand_le i W)
+  · exact (C.mem_language_rel_zero i W _).symm
   · rfl
 
 /-! ### The output and input steps -/

@@ -3262,7 +3262,7 @@ private theorem validStrat_protocol (C : LayeredCircuit) {p : ℕ} [Fact p.Prime
     have hv1 : ProverStrategy.ValidForCodecs (fun _ => True)
         (iterSpec (fun _ => Sumcheck.roundSpec (ZMod p)) (C.sumcheckVars i))
         (sumcheckCodecs p (C.sumcheckVars i)) st₁ := by
-      simp only [LayeredCircuit.sumcheckStage, Reduction.bundle,
+      simp only [LayeredCircuit.sumcheckStage, Sumcheck.bundleRounds, Reduction.bundle,
         OracleComp.mem_supportWith_bind_iff] at hst₁
       obtain ⟨st₀, hst₀, hbl⟩ := hst₁
       exact validStrat_bindLeaf _ _ st₀ _

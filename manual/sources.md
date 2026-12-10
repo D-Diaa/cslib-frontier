@@ -6436,7 +6436,7 @@ A full chapter-by-chapter primary-source coverage audit across Chapters 1–26 a
 
 Carsten Lund, Lance Fortnow, Howard Karloff and Noam Nisan.
 *Algebraic Methods for Interactive Proof Systems*.
-JACM 39(4), 859–868, 1992, https://doi.org/10.1145/146585.146605 .
+JACM 39(4), 859–868, 1992. https://doi.org/10.1145/146585.146605 .
 
 <a id="li2023"></a>
 ## li2023
@@ -9308,7 +9308,8 @@ Footnote 5 on p. 5 elides parity and integer rounding in §3; the Lean proof rep
 Srinath Setty.
 "Spartan: Efficient and General-Purpose zkSNARKs Without Trusted Setup."
 *Advances in Cryptology – CRYPTO 2020*, Lecture Notes in Computer Science, 704–737, Springer, 2020 (bibliography key `Setty2020`). https://doi.org/10.1007/978-3-030-56877-1_25 . Bibliographic metadata verified via Crossref (`10.1007/978-3-030-56877-1_25`); the full conference PDF was not inspected locally for internal section or theorem locators.
-Cited by [SpartanSumcheck.lean](../CslibFrontier/Crypto/Protocols/SpartanSumcheck.lean), which formalizes the 5-stage dense hypercube-indexed `SpartanR1CS` R1CS-to-Sumcheck polynomial IOP (`OracleSpec.empty`) against a fixed committed witness `PCS.commit (multilinearExtension Z) rand` (`ValidPoly (multilinearExtension Z)`, omitting sparse-matrix `Spark` encoding and Fiat–Shamir compilation), achieving perfect completeness (`spartanIOP_complete`) and soundness error `(6 * s + 1) / |F|` (`spartanIOP_sound_le`).
+Motivated by this paper, [SpartanSumcheck.lean](../CslibFrontier/Crypto/Protocols/SpartanSumcheck.lean) formalizes a standalone committed-witness dense hypercube-indexed `SpartanR1CS` R1CS-to-Sumcheck polynomial IOP step (`OracleSpec.empty`) against a pre-fixed honest commitment `PCS.commit (multilinearExtension Z) rand` (`ValidPoly (multilinearExtension Z)`) under perfect `PolyCommitScheme.EvaluationBinding` and homogeneous `SpartanR1CS.Sat` (`spartanIOP_complete`, `spartanIOP_sound_le`).
+Sparse-matrix `Spark` encoding, affine public-input wiring, extraction/knowledge soundness, zero-knowledge, and Fiat–Shamir compilation are out of scope (tracked in [#13571](https://github.com/cslib-community/cslib-frontier/issues/13571)); this is not a primary-source checked `register_result` claim.
 
 <a id="seymour1992"></a>
 ## seymour1992

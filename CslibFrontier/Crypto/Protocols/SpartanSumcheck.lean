@@ -19,13 +19,19 @@ import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.Ring
 
 /-!
-# Spartan R1CS-to-Sumcheck Polynomial IOP
+# Committed-Witness Dense R1CS-to-Sumcheck Polynomial IOP (`SpartanSumcheck`)
 
-This module formalizes the 5-stage R1CS-to-Sumcheck Polynomial Interactive Oracle Proof (IOP)
-from Setty ([Setty2020], CRYPTO 2020), built over the pinned `CslibFrontier` sumcheck protocol
-(`Cslib.Interactive.Sumcheck`) and polynomial commitment interface
-(`Cslib.Crypto.Protocols.PolyCommitScheme`), reusing `Cslib.BitString.multilinearExtension`,
-`Cslib.BitString.eqPoly`, `Cslib.Interactive.Sumcheck.bundleRounds`, and
+This module formalizes an algebraic **5-stage dense hypercube-indexed R1CS-to-Sumcheck polynomial
+interactive oracle proof (IOP) step** against a **pre-fixed honest polynomial commitment**
+`c_Z = PCS.commit (multilinearExtension Z) rand` under perfect
+`PolyCommitScheme.EvaluationBinding` and homogeneous `SpartanR1CS.Sat` (motivated by Setty
+([Setty2020], CRYPTO 2020); **not** the full Spartan zkSNARK/NIZK and **not** a primary-source
+checked `register_result` theorem — see
+`https://github.com/cslib-community/cslib-frontier/issues/13571` for sparse `Spark`, public-input
+wiring, extraction/knowledge soundness, zero knowledge, and Fiat–Shamir). It builds over
+`Cslib.Interactive.Sumcheck` and `Cslib.Crypto.Protocols.PolyCommitScheme`, reusing
+`Cslib.BitString.multilinearExtension`, `Cslib.BitString.eqPoly`,
+`Cslib.Interactive.Sumcheck.bundleRounds`, and
 `Cslib.Interactive.Sumcheck.toOuterMeasure_eval_eq_zero_le`.
 
 For a finite field `F` and hypercube dimension `s`, a dense hypercube-indexed R1CS instance
@@ -65,11 +71,13 @@ soundness bound `(6 * s + 1 : ℝ) / Fintype.card F` (`spartanIOP_sound_le`).
 * `SpartanR1CS.Sat` expresses the homogeneous matrix relation `(A Z)(x) * (B Z)(x) = (C Z)(x)`,
   which is unconditionally satisfied by `Z = 0`; affine instances / public inputs must be
   encoded via a constrained constant wire (outside this kernel predicate).
-* Formalizes the intermediate polynomial IOP (`OracleSpec.empty`) against a fixed committed
-  witness `c_Z = PCS.commit (multilinearExtension Z) rand` using an abstract `PolyCommitScheme`
-  under `EvalComplete`, `OpenValueCorrect`, `EvaluationBinding`, and
-  `ValidPoly (multilinearExtension Z)`; commitment extraction / knowledge soundness, Fiat–Shamir
-  ROM compilation, and concrete DLOG/lattice instantiations are out of scope.
+* Formalizes the intermediate polynomial IOP (`OracleSpec.empty`) against a pre-fixed honest
+  commitment `c_Z = PCS.commit (multilinearExtension Z) rand` using an abstract
+  `PolyCommitScheme` under `EvalComplete`, `OpenValueCorrect`, perfect unconditional
+  `EvaluationBinding`, and `ValidPoly (multilinearExtension Z)`; commitment extraction / knowledge
+  soundness, zero-knowledge blinding, Fiat–Shamir ROM compilation, concrete DLOG/lattice
+  instantiations, and full `[Setty2020]` protocol integration are tracked in
+  `https://github.com/cslib-community/cslib-frontier/issues/13571`.
 
 ## Main definitions
 
@@ -632,9 +640,10 @@ noncomputable def spartanVerifier
     (((innerFoldVerifier F s).append (innerSumcheckVerifier F s)).append
       (pcsEvalVerifier PCS inst cZ))
 
-/-- **The Spartan R1CS-to-Sumcheck Polynomial IOP** ([Setty2020], CRYPTO 2020) against a fixed
-committed witness `Z`: sequential composition of outer `τ` zero-check, degree-3 outer sumcheck,
-random linear fold, degree-2 inner sumcheck, and single `PolyCommitScheme` opening of `Z̃(r_y)`. -/
+/-- Five-stage dense R1CS-to-Sumcheck polynomial IOP step against a pre-fixed committed witness
+`Z` (motivated by [Setty2020]): sequential composition of outer `τ` zero-check, degree-3 outer
+sumcheck, random linear fold, degree-2 inner sumcheck, and single `PolyCommitScheme` opening of
+`Z̃(r_y)` against `PCS.commit (multilinearExtension Z) rand`. -/
 noncomputable def spartanIOP
     (PCS : PolyCommitScheme (MvPolynomial (Fin s) F) Rand (Fin s → F) F Commit Proof)
     (inst : SpartanR1CS F s) (Z : (Fin s → Bool) → F) (rand : Rand) :
@@ -676,8 +685,9 @@ private lemma sum_spartanRbrError :
   simp only [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, Nat.cast_one, div_eq_mul_inv]
   ring
 
-/-- **Completeness of Spartan IOP** ([Setty2020], CRYPTO 2020): when `inst.Sat Z`, the honest
-prover convinces `spartanVerifier` with probability `1` (failure probability `0`). -/
+/-- Perfect completeness of `spartanIOP` against a pre-fixed committed witness `Z` satisfying
+homogeneous `inst.Sat Z`: under `PCS.EvalComplete` and `PCS.OpenValueCorrect`, the honest prover
+convinces `spartanVerifier` with probability `1` (failure probability `0`). -/
 theorem spartanIOP_complete
     (PCS : PolyCommitScheme (MvPolynomial (Fin s) F) Rand (Fin s → F) F Commit Proof)
     (hEval : ∀ p z, PCS.eval p z = MvPolynomial.eval z p)
@@ -697,9 +707,10 @@ theorem spartanIOP_complete
   unfold spartanIOP outerSumcheckStage innerSumcheckStage
   simpa only [add_zero] using hAll
 
-/-- **Round-by-round soundness of Spartan IOP** against a fixed committed witness `Z`: the
-verifier `spartanVerifier` is round-by-round sound with per-challenge errors `s/|F|`, `3/|F|`
-(`s` times), `1/|F|`, `2/|F|` (`s` times). -/
+/-- Round-by-round soundness of `spartanVerifier` against a pre-fixed committed witness
+`PCS.commit (multilinearExtension Z) rand` under perfect `PCS.EvaluationBinding` and
+`PCS.EvalComplete`: per-challenge errors `s/|F|`, `3/|F|` (`s` times), `1/|F|`, and
+`2/|F|` (`s` times). -/
 theorem spartanIOP_rbrSound
     (PCS : PolyCommitScheme (MvPolynomial (Fin s) F) Rand (Fin s → F) F Commit Proof)
     (hEval : ∀ p z, PCS.eval p z = MvPolynomial.eval z p)
@@ -718,9 +729,11 @@ theorem spartanIOP_rbrSound
     (((innerFoldStep_rbrSound inst Z).append h4).append
       (pcsEvalStep_rbrSound PCS hEval hComp hBind inst Z rand hValid))
 
-/-- **Soundness of Spartan IOP (`ℝ≥0∞` form)** ([Setty2020], CRYPTO 2020): against every prover
-strategy, an unsatisfying committed witness `Z` is accepted with probability at most
-`(6 * s + 1) / |F|`. -/
+/-- Unconditional `ℝ≥0∞` soundness bound for `spartanVerifier` against a pre-fixed committed
+witness `PCS.commit (multilinearExtension Z) rand` under perfect `PCS.EvaluationBinding` and
+`PCS.EvalComplete`: against every plain-model prover strategy, an unsatisfying witness `Z` is
+accepted with probability at most `(6 * s + 1) / |F|` (committed-witness dense R1CS-to-Sumcheck IOP
+step, not full extraction-based zkSNARK soundness). -/
 theorem spartanIOP_sound
     (PCS : PolyCommitScheme (MvPolynomial (Fin s) F) Rand (Fin s → F) F Commit Proof)
     (hEval : ∀ p z, PCS.eval p z = MvPolynomial.eval z p)
@@ -733,10 +746,11 @@ theorem spartanIOP_sound
   rw [← sum_spartanRbrError (F := F) (Proof := Proof) (s := s)]
   exact (spartanIOP_rbrSound PCS hEval hComp hBind inst Z rand hValid).sound
 
-/-- **Soundness of Spartan IOP (real-valued bound)** ([Setty2020], CRYPTO 2020): if
-`¬ inst.Sat Z`, every prover strategy convinces `spartanVerifier` against the committed
-`multilinearExtension Z` with probability at most `(6 * s + 1 : ℝ) / Fintype.card F` (outer `τ`
-`s/|F|` + outer sumcheck `3s/|F|` + inner linear fold `1/|F|` + inner sumcheck `2s/|F|`). -/
+/-- Real-valued soundness bound for `spartanVerifier` against a pre-fixed committed witness
+`PCS.commit (multilinearExtension Z) rand` under perfect `PCS.EvaluationBinding` and
+`PCS.EvalComplete`: if `¬ inst.Sat Z`, every plain-model prover strategy convinces `spartanVerifier`
+with probability at most `(6 * s + 1 : ℝ) / Fintype.card F` (outer `τ` `s/|F|` + outer sumcheck
+`3s/|F|` + inner linear fold `1/|F|` + inner sumcheck `2s/|F|`). -/
 theorem spartanIOP_sound_le
     (PCS : PolyCommitScheme (MvPolynomial (Fin s) F) Rand (Fin s → F) F Commit Proof)
     (hEval : ∀ p z, PCS.eval p z = MvPolynomial.eval z p)
