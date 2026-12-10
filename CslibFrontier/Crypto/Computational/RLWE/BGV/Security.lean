@@ -92,8 +92,7 @@ No primary-source internal theorem/section locators or `register_result` entries
 
 ## References
 
-Background references for Ring-LWE BGV security and circular security (primary PDFs were not
-locally inspected for internal theorem/section locators):
+Background references for Ring-LWE BGV security and circular security:
 
 * [Z. Brakerski, C. Gentry, and V. Vaikuntanathan, *(Leveled) Fully Homomorphic Encryption without
   Bootstrapping*][BrakerskiGentryVaikuntanathan2014], ITCS 2012 / ACM TOCT 2014.

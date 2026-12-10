@@ -18,14 +18,13 @@ with a caller-supplied descending modulus chain `q 0 ≤ q 1 ≤ ... ≤ q L` sa
 
 1. **Parameter chain** (`LeveledParams`, `LeveledParams.ValidRelinKeys`,
    `LeveledParams.ValidFreshInputs`, `LeveledParams.SatisfiesChain`): enforces `2 ≤ t`,
-   `Nat.Coprime t (q ℓ)`, `1 < q ℓ`, `q ℓ ≤ q (ℓ + 1)`, `q ℓ ≡ q (ℓ + 1) [MOD t]`, and
-   `q ℓ ≤ 2 ^ (ksLen ℓ * b ℓ)`.
+   `0 < q ℓ`, `q ℓ ≤ q (ℓ + 1)`, `q ℓ ≡ q (ℓ + 1) [MOD t]`, and `q ℓ ≤ 2 ^ (ksLen ℓ * b ℓ)`;
+   relinearization keys satisfy the shared `Cslib.Crypto.RLWE.IsKSK` with `t`-scaled errors.
 2. **Leveled circuits & noise tracking** (`Circuit`, `Circuit.evalPlain`, `Circuit.evalCt`,
    `Circuit.noiseBound`, `Circuit.addFactor`, `Circuit.maxAddFactor`): supports level-`L` inputs,
    same-level ciphertext additions, multiply-relinearize-and-modSwitch (`mulModSwitch`), and
    standalone modulus switches (`modSwitch`).
-3. **Conditional correctness** (`mulModSwitch_phase_and_noise_le`,
-   `circuit_eval_phase_and_noise_le`, `Circuit.noiseBound_le_of_chain`,
+3. **Conditional correctness** (`circuit_eval_phase_and_noise_le`, `Circuit.noiseBound_le_of_chain`,
    `leveledEval_correct_of_chain`): inductive phase/noise invariant and conditional leveled
    evaluation correctness under caller-supplied compatible inputs and relinearization keys,
    `P.SatisfiesChain A B`, additive fan-in bound `c.maxAddFactor ≤ A`, and `2 * (A * B) < q 0`.
@@ -52,8 +51,6 @@ No primary-source internal theorem/section locators or `register_result` entries
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BGV.mulModSwitch_phase_and_noise_le`: single-step multiply + relinearize +
-  modulus-switch phase and noise invariant.
 * `Cslib.Crypto.RLWE.BGV.circuit_eval_phase_and_noise_le`: inductive phase and noise invariant for
   leveled BGV circuits.
 * `Cslib.Crypto.RLWE.BGV.Circuit.noiseBound_le_of_chain`,
@@ -62,8 +59,7 @@ No primary-source internal theorem/section locators or `register_result` entries
 
 ## References
 
-Background reference for leveled BGV circuit evaluation (primary PDF was not locally inspected for
-internal theorem/section locators):
+Background reference for leveled BGV circuit evaluation:
 
 * [Z. Brakerski, C. Gentry, and V. Vaikuntanathan, *(Leveled) Fully Homomorphic Encryption without
   Bootstrapping*][BrakerskiGentryVaikuntanathan2014], ITCS 2012 / ACM TOCT 2014.
@@ -79,8 +75,9 @@ open scoped Matrix
 /-! ### Leveled Parameter Chain and Circuit Model -/
 
 /-- Parameter chain for `L`-level BGV evaluation over `Negacyclic (ZMod t) d`: level `L` is the
-fresh level and level `0` is the bottom output level, enforcing `2 ≤ t`, `Nat.Coprime t (q ℓ)`,
-and `q ℓ ≡ q (ℓ + 1) [MOD t]`. -/
+fresh level and level `0` is the bottom output level, enforcing `2 ≤ t`, positive moduli, the
+descending chain `q ℓ ≤ q (ℓ + 1)`, and `q ℓ ≡ q (ℓ + 1) [MOD t]`. Coprimality of `t` and the
+moduli is needed only by the confidentiality reductions and is assumed there. -/
 structure LeveledParams (d t L : ℕ) where
   /-- Level moduli `q 0 ≤ q 1 ≤ ... ≤ q L`. -/
   q : ℕ → ℕ
@@ -96,10 +93,8 @@ structure LeveledParams (d t L : ℕ) where
   secretBd : ℕ
   /-- Plaintext modulus satisfies `2 ≤ t`. -/
   ht : 2 ≤ t
-  /-- Every level modulus `q ℓ` (`ℓ ≤ L`) is coprime to `t`. -/
-  hcop : ∀ ℓ ≤ L, Nat.Coprime t (q ℓ)
-  /-- Every level modulus exceeds `1`. -/
-  hq_gt_one : ∀ ℓ ≤ L, 1 < q ℓ
+  /-- Every level modulus is positive. -/
+  hq_pos : ∀ ℓ ≤ L, 0 < q ℓ
   /-- Level moduli are nondecreasing from bottom (`0`) to top (`L`). -/
   hq_mono : ∀ ℓ < L, q ℓ ≤ q (ℓ + 1)
   /-- Critical BGV modulus-switching congruence: `q ℓ ≡ q (ℓ + 1) [MOD t]`. -/
@@ -109,9 +104,8 @@ structure LeveledParams (d t L : ℕ) where
 
 /-- Every level modulus `q ℓ` (`ℓ ≤ L`) in `LeveledParams` is nonzero. -/
 theorem LeveledParams.q_ne_zero {d t L : ℕ} (P : LeveledParams d t L)
-    {ℓ : ℕ} (hℓ : ℓ ≤ L) : P.q ℓ ≠ 0 := by
-  have := P.hq_gt_one ℓ hℓ
-  omega
+    {ℓ : ℕ} (hℓ : ℓ ≤ L) : P.q ℓ ≠ 0 :=
+  (P.hq_pos ℓ hℓ).ne'
 
 /-- A leveled arithmetic circuit of depth `L` over `Negacyclic (ZMod t) d`, indexed by its output
 level `ℓ ≤ L`. -/
@@ -141,7 +135,7 @@ inductive Circuit (d t L : ℕ) : ℕ → Type
   | _, .add c₁ c₂ => c₁.evalCt P rlk cts + c₂.evalCt P rlk cts
   | ℓ, .mulModSwitch _ c₁ c₂ =>
       BGV.modSwitch t (P.q (ℓ + 1)) (P.q ℓ)
-        (BGV.mul (P.b (ℓ + 1)) (P.ksLen (ℓ + 1)) (rlk (ℓ + 1))
+        (mulRelin (P.b (ℓ + 1)) (P.ksLen (ℓ + 1)) (rlk (ℓ + 1))
           (c₁.evalCt P rlk cts) (c₂.evalCt P rlk cts))
   | ℓ, .modSwitch _ c => BGV.modSwitch t (P.q (ℓ + 1)) (P.q ℓ) (c.evalCt P rlk cts)
 
@@ -196,8 +190,8 @@ theorem Circuit.addFactor_le_maxAddFactor {d t L ℓ : ℕ} (c : Circuit d t L �
 @[expose] def LeveledParams.ValidRelinKeys {d t L : ℕ} (P : LeveledParams d t L)
     (s_int : Negacyclic ℤ d) (rlk : ∀ j, KeySwitchKey d (P.q j) (P.ksLen j))
     (e_rlk : ∀ j, Fin (P.ksLen j) → Negacyclic ℤ d) : Prop :=
-  (∀ j ≤ L, IsBGVKSK (t := t) (P.b j) (castPoly (q := P.q j) s_int)
-    ((castPoly (q := P.q j) s_int) ^ 2) (rlk j) (e_rlk j)) ∧
+  (∀ j ≤ L, IsKSK (P.b j) (castPoly (q := P.q j) s_int)
+    ((castPoly (q := P.q j) s_int) ^ 2) (rlk j) fun r => (t : ℤ) • e_rlk j r) ∧
   (∀ j ≤ L, ∀ r i, |(e_rlk j r).coeffs i| ≤ P.kskBd)
 
 /-- Fresh level-`L` ciphertexts validly encrypting `inputs` with `ℓ_∞` noise at most
@@ -254,13 +248,13 @@ private theorem abs_negacyclicMul_le_real {d : ℕ} {a b : Negacyclic ℤ d} {B�
 
 /-- Single-step BGV multiply + relinearize + modulus-switch invariant with real-valued noise
 bounds `B₁`, `B₂`. -/
-theorem mulModSwitch_phase_and_noise_le {d t q q' b ℓ B_ksk B_s : ℕ} [NeZero q]
-    (ht : 0 < t) (hq' : 1 < q') (hq : q' ≤ q) (hmod : q' ≡ q [MOD t])
+private theorem mulModSwitch_phase_and_noise_le {d t q q' b ℓ B_ksk B_s : ℕ} [NeZero q]
+    (ht : 0 < t) (hmod : q' ≡ q [MOD t])
     (hdecomp : q ≤ 2 ^ (ℓ * b)) (s_int : Negacyclic ℤ d)
     (hs : ∀ i : Fin d, |s_int.coeffs i| ≤ B_s)
     (rlk : KeySwitchKey d q ℓ) (e_rlk : Fin ℓ → Negacyclic ℤ d)
-    (hrlk : IsBGVKSK (t := t) b (castPoly (q := q) s_int)
-      ((castPoly (q := q) s_int) ^ 2) rlk e_rlk)
+    (hrlk : IsKSK b (castPoly (q := q) s_int) ((castPoly (q := q) s_int) ^ 2) rlk
+      fun r => (t : ℤ) • e_rlk r)
     (he : ∀ r i, |(e_rlk r).coeffs i| ≤ B_ksk)
     (ct₁ ct₂ : Ciphertext d q) (v₁ v₂ : Negacyclic ℤ d) (m₁ m₂ : Negacyclic (ZMod t) d)
     (hph₁ : ct₁.phase (castPoly (q := q) s_int) = castPoly v₁)
@@ -270,35 +264,31 @@ theorem mulModSwitch_phase_and_noise_le {d t q q' b ℓ B_ksk B_s : ℕ} [NeZero
     (hv₁ : ∀ i : Fin d, |(v₁.coeffs i : ℝ)| ≤ B₁)
     (hv₂ : ∀ i : Fin d, |(v₂.coeffs i : ℝ)| ≤ B₂) :
     ∃ v' : Negacyclic ℤ d,
-      (modSwitch t q q' (mul b ℓ rlk ct₁ ct₂)).phase (castPoly (q := q') s_int) = castPoly v' ∧
+      (modSwitch t q q' (mulRelin b ℓ rlk ct₁ ct₂)).phase (castPoly (q := q') s_int) =
+        castPoly v' ∧
       castPoly (q := t) v' = m₁ * m₂ ∧
       ∀ i : Fin d, |(v'.coeffs i : ℝ)| ≤
         ((q' : ℝ) / (q : ℝ)) *
             ((d : ℝ) * B₁ * B₂ +
               (t : ℝ) * (ℓ : ℝ) * (d : ℝ) * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) +
           ((t : ℝ) / 2) * (1 + (d : ℝ) * (B_s : ℝ)) := by
-  obtain ⟨hrelin_ph, hrelin_bd⟩ := relin_phase_and_noise_le (t := t) b ℓ B_ksk hdecomp
-    (castPoly (q := q) s_int) rlk e_rlk hrlk he (tensorMul ct₁ ct₂)
+  obtain ⟨hmul_ph, hmul_mod, hks_bd⟩ := mulRelin_phase_and_ksNoise_le b ℓ B_ksk hdecomp
+    (castPoly (q := q) s_int) rlk e_rlk hrlk he ct₁ ct₂ v₁ v₂ m₁ m₂ hph₁ hph₂ hm₁ hm₂
   let e_ks := polyDecomp b ℓ (ct₁.mask * ct₂.mask) ⬝ᵥ e_rlk
-  let v_mul := v₁ * v₂ + (t : ℤ) • e_ks
-  have hmul_ph : (mul b ℓ rlk ct₁ ct₂).phase (castPoly (q := q) s_int) = castPoly v_mul := by
-    rw [mul, hrelin_ph, phase_tensorMul, hph₁, hph₂, ← map_mul, ← map_add]
-    rfl
-  have hmul_mod : castPoly (q := t) v_mul = m₁ * m₂ := by
-    rw [map_add, map_mul, hm₁, hm₂, castPoly_smul_self, add_zero]
   let K : ℝ := (t : ℝ) * (ℓ : ℝ) * (d : ℝ) * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)
-  have hmul_bd (i : Fin d) : |(v_mul.coeffs i : ℝ)| ≤ (d : ℝ) * B₁ * B₂ + K := by
+  have hmul_bd (i : Fin d) :
+      |((v₁ * v₂ + (t : ℤ) • e_ks).coeffs i : ℝ)| ≤ (d : ℝ) * B₁ * B₂ + K := by
     have hprod := abs_negacyclicMul_le_real hv₁ hv₂ i
     have hks : |(((t : ℤ) • e_ks).coeffs i : ℝ)| ≤ K := by
       dsimp only [K]
-      exact_mod_cast hrelin_bd i
-    have htri : |(v_mul.coeffs i : ℝ)| ≤
+      exact_mod_cast hks_bd i
+    have htri : |((v₁ * v₂ + (t : ℤ) • e_ks).coeffs i : ℝ)| ≤
         |((v₁ * v₂).coeffs i : ℝ)| + |(((t : ℤ) • e_ks).coeffs i : ℝ)| := by
-      simpa only [v_mul, Negacyclic.coeffs_add, Pi.add_apply, Int.cast_add] using
+      simpa only [Negacyclic.coeffs_add, Pi.add_apply, Int.cast_add] using
         abs_add_le ((v₁ * v₂).coeffs i : ℝ) (((t : ℤ) • e_ks).coeffs i : ℝ)
     linarith
-  obtain ⟨v', hsw_ph, _, hsw_cast, hsw_bd⟩ :=
-    modSwitch_phase_and_noise_le ht hq' hq hmod s_int hs _ v_mul hmul_ph
+  obtain ⟨v', hsw_ph, hsw_cast, hsw_bd⟩ :=
+    modSwitch_phase_and_noise_le ht (Nat.pos_of_ne_zero (NeZero.ne q)) hmod s_int hs _ _ hmul_ph
   refine ⟨v', hsw_ph, hsw_cast.trans hmul_mod, fun i => ?_⟩
   have h1 := hsw_bd i
   have h2 := mul_le_mul_of_nonneg_left (hmul_bd i)
@@ -341,14 +331,14 @@ theorem circuit_eval_phase_and_noise_le {d t L ℓ : ℕ}
       obtain ⟨v₂, hph₂, hmod₂, hv₂⟩ := ih₂
       have hℓ1 : ℓ + 1 ≤ L := hℓ
       let : NeZero (P.q (ℓ + 1)) := ⟨P.q_ne_zero hℓ1⟩
-      exact mulModSwitch_phase_and_noise_le ht_pos (P.hq_gt_one ℓ hℓ.le) (P.hq_mono ℓ hℓ)
+      exact mulModSwitch_phase_and_noise_le ht_pos
         (P.hq_mod ℓ hℓ) (P.hq_decomp (ℓ + 1) hℓ1) s_int hs (rlk (ℓ + 1)) (e_rlk (ℓ + 1))
         (hrlk.1 (ℓ + 1) hℓ1) (hrlk.2 (ℓ + 1) hℓ1) (c₁.evalCt P rlk cts) (c₂.evalCt P rlk cts)
         v₁ v₂ (c₁.evalPlain inputs) (c₂.evalPlain inputs) hph₁ hph₂ hmod₁ hmod₂ hv₁ hv₂
   | @modSwitch ℓ hℓ c ih =>
       obtain ⟨v, hph, hmod, hv⟩ := ih
-      obtain ⟨v', hsw_ph, _, hsw_cast, hsw_bd⟩ := modSwitch_phase_and_noise_le ht_pos
-        (P.hq_gt_one ℓ hℓ.le) (P.hq_mono ℓ hℓ) (P.hq_mod ℓ hℓ) s_int hs _ v hph
+      obtain ⟨v', hsw_ph, hsw_cast, hsw_bd⟩ := modSwitch_phase_and_noise_le ht_pos
+        (P.hq_pos (ℓ + 1) hℓ) (P.hq_mod ℓ hℓ) s_int hs _ v hph
       refine ⟨v', hsw_ph, hsw_cast.trans hmod, fun i => ?_⟩
       have h1 := hsw_bd i
       have h2 := mul_le_mul_of_nonneg_left (hv i)

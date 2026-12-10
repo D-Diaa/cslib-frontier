@@ -27,7 +27,7 @@ on `CslibFrontier.Crypto.Computational.RLWE.KeySwitch`:
   and Galois automorphism key-switching correctness (`automorphKeySwitch_correct`), all with sharp
   `2^b - 1` digit bounds.
 * `CslibFrontier.Crypto.Computational.RLWE.BGV.ModSwitch`: pure-integer congruent rounding
-  (`roundCongruent`) and parity-preserving BGV modulus switching (`modSwitch`) under
+  (`roundCongruent`) and residue-preserving BGV modulus switching (`modSwitch`) under
   `q' ≡ q [MOD t]` with sharp noise shrinkage `(q' / q) * ‖v‖_∞ + (t / 2) * (1 + d * B_s)`.
 * `CslibFrontier.Crypto.Computational.RLWE.BGV.Leveled`: `L`-level modulus-chain parameters
   (`LeveledParams`), level-indexed expressions (`Circuit`), recursive noise tracking
@@ -56,8 +56,7 @@ No primary-source internal theorem/section locators or `register_result` entries
 
 ## References
 
-Background references for Ring-LWE BGV operations, modulus switching, and circular security
-(primary PDFs were not locally inspected for internal theorem/section locators):
+Background references for Ring-LWE BGV operations, modulus switching, and circular security:
 
 * [Z. Brakerski, C. Gentry, and V. Vaikuntanathan, *(Leveled) Fully Homomorphic Encryption without
   Bootstrapping*][BrakerskiGentryVaikuntanathan2014], ITCS 2012 / ACM TOCT 2014.
