@@ -16,10 +16,9 @@ public import CslibFrontier.Crypto.Protocols.Plonk.KZG
 Hub module re-exporting the PLONK 3-wire arithmetization, multiplicative-subgroup univariate PIOP,
 and KZG polynomial-commitment compilation:
 
-* `CslibFrontier.Crypto.Protocols.Plonk.PIOP`: circuit arithmetization, Lagrange subgroup domain,
-  bivariate permutation polynomial identity, cyclic grand-product conservation, and univariate PIOP
-  completeness and `(7 * n + 2) / |F|` soundness.
+* `CslibFrontier.Crypto.Protocols.Plonk.PIOP`: circuit arithmetization, bivariate permutation
+  polynomial identity, univariate PIOP completeness, and `(7 * n + 2) / |F|` soundness.
 * `CslibFrontier.Crypto.Protocols.Plonk.KZG`: KZG-compiled preprocessing, honest prover,
-  constant-size verifier, deterministic `τ`-free shifted-trapdoor extraction, and `(7 * n + 3) / q`
-  escape-probability bound.
+  constant-size proof and `O(1)`-pairing algebraic verifier, known-polynomial `τ`-free
+  shifted-trapdoor extraction, and known-polynomial `(7 * n + 3) / q` escape-probability bound.
 -/

@@ -246,6 +246,7 @@ public import CslibFrontier.Foundations.Probability.CoordinateExpectation
 public import CslibFrontier.Computability.LogSpaceDerandomization.CorrectionRowTasks
 public import CslibFrontier.Computability.WangTile.Robinson.Carrier.Borders
 public import CslibFrontier.Computability.WangTile.TilesPlaneOfEveryTileOccurs
+public import CslibFrontier.Crypto.Protocols.PolynomialIOP.Subgroup
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.Euler
 public import CslibFrontier.Algorithms.Lean.Simplex.IntegerTableau
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.Injective
