@@ -55,8 +55,6 @@ of the circuit, is not addressed: the verifier evaluates the wiring extensions d
 
 * `Cslib.Interactive.GKR.LayeredCircuit.protocol_complete`: perfect completeness.
 * `Cslib.Interactive.GKR.LayeredCircuit.protocol_sound`: soundness.
-* `Cslib.Interactive.GKR.LayeredCircuit.toOuterMeasure_eval_eq_zero_le`: Schwartz–Zippel at a
-  uniform point.
 
 ## References
 
@@ -266,22 +264,6 @@ theorem lineStep_rbrSound (W : (Fin (C.width i) → Bool) → F) :
 /-- The number of sumcheck variables of layer `i`. -/
 abbrev sumcheckVars (i : ℕ) : ℕ := C.width i + C.width i
 
-/-- The challenge samplers of `k` sumcheck rounds: one uniform field element per round. -/
-noncomputable def sumcheckSamplers :
-    (k : ℕ) → PerChallenge ProbComp (iterSpec (fun _ => Sumcheck.roundSpec F) k)
-  | 0 => ()
-  | k + 1 => PerChallenge.append _ _ (sumcheckSamplers k) (ProbComp.uniform F, ())
-
-/-- The challenge samplers of the iterated sumcheck rounds do not depend on the polynomial. -/
-theorem samplers_iterate_round {n : ℕ} (d : ℕ) (P : MvPolynomial (Fin n) F) (k : ℕ) :
-    (Reduction.iterate (s := fun _ => Sumcheck.roundSpec F) (S := Sumcheck.Claim F)
-      (W := fun _ => Unit) (Sumcheck.round d P) k).verifier.samplers = sumcheckSamplers k := by
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    simp only [Reduction.iterate, Reduction.append, Verifier.append, ih]
-    rfl
-
 /-- The sumcheck stage of layer `i`, for the values `W` of layer `i`: on a claim `(z, v)` about
 layer `i + 1`, sumcheck on the summand `f_z`, bundled over `z`. -/
 noncomputable def sumcheckStage (W : (Fin (C.width i) → Bool) → F) :
@@ -289,7 +271,7 @@ noncomputable def sumcheckStage (W : (Fin (C.width i) → Bool) → F) :
       (iterSpec (fun _ => Sumcheck.roundSpec F) (C.sumcheckVars i)) (LayerClaim C F (i + 1)) Unit
       (SumcheckEnd C F i) Unit :=
   Reduction.bundle
-    (sumcheckSamplers (F := F) (C.sumcheckVars i))
+    (Sumcheck.samplers F (C.sumcheckVars i))
     fun z => Reduction.iterate (s := fun _ => Sumcheck.roundSpec F) (S := Sumcheck.Claim F)
       (W := fun _ => Unit) (Sumcheck.round 2 (C.summand i W z)) (C.sumcheckVars i)
 
@@ -311,10 +293,10 @@ theorem sumcheckStage_complete (W : (Fin (C.width i) → Bool) → F) :
     (C.sumcheckStage i W).Complete World.plain (fun x _ => x ∈ C.layerLang (i + 1) (C.step i W))
       (fun y _ => y ∈ C.endLang i W) 0 := by
   have h := Reduction.Complete.bundle
-    (smp := sumcheckSamplers (F := F) (C.sumcheckVars i))
+    (smp := Sumcheck.samplers F (C.sumcheckVars i))
     (R := fun z => Reduction.iterate (s := fun _ => Sumcheck.roundSpec F) (S := Sumcheck.Claim F)
       (W := fun _ => Unit) (Sumcheck.round 2 (C.summand i W z)) (C.sumcheckVars i))
-    (fun z => samplers_iterate_round 2 _ _)
+    (fun _ => Sumcheck.samplers_iterate_round 2 _ _)
     (rel₁ := fun z => Sumcheck.rel (C.summand i W z) 0)
     (rel₂ := fun z => Sumcheck.rel (C.summand i W z) (C.sumcheckVars i)) (ε := 0)
     fun z => by
@@ -332,11 +314,11 @@ theorem sumcheckStage_rbrSound (W : (Fin (C.width i) → Bool) → F) :
     (C.sumcheckStage i W).verifier.RbrSound (C.layerLang (i + 1) (C.step i W)) (C.endLang i W)
       (PerChallenge.iterate (fun _ => ((2 : ℝ≥0∞) / Fintype.card F, ())) (C.sumcheckVars i)) := by
   convert Verifier.RbrSound.bundle
-    (smp := sumcheckSamplers (F := F) (C.sumcheckVars i))
+    (smp := Sumcheck.samplers F (C.sumcheckVars i))
     (V := fun z => (Reduction.iterate (s := fun _ => Sumcheck.roundSpec F)
       (S := Sumcheck.Claim F) (W := fun _ => Unit) (Sumcheck.round 2 (C.summand i W z))
       (C.sumcheckVars i)).verifier)
-    (fun z => samplers_iterate_round 2 _ _)
+    (fun _ => Sumcheck.samplers_iterate_round 2 _ _)
     (L₁ := fun z => language (Sumcheck.rel (C.summand i W z) 0))
     (L₂ := fun z => language (Sumcheck.rel (C.summand i W z) (C.sumcheckVars i)))
     fun z => Verifier.RbrSound.iterate (L := fun j => language (Sumcheck.rel (C.summand i W z) j))
@@ -381,34 +363,6 @@ noncomputable def inputStep (x : (Fin (C.width 0) → Bool) → F) :
       decide := fun y _ =>
         pure (if eval y.point (multilinearExtension x) = y.value then some () else none) }
 
-omit [DecidableEq F] in
-/-- **Schwartz–Zippel** at a uniform point: a nonzero polynomial of total degree at most `d`
-vanishes with probability at most `d / |F|`. -/
-theorem toOuterMeasure_eval_eq_zero_le {k d : ℕ} {p : MvPolynomial (Fin k) F} (hp : p ≠ 0)
-    (hdeg : p.totalDegree ≤ d) :
-    (ProbComp.eval (ProbComp.uniform (Fin k → F))).toOuterMeasure {r | eval r p = 0} ≤
-      (d : ℝ≥0∞) / Fintype.card F := by
-  classical
-  have hq0 : (Fintype.card F : ℝ≥0∞) ≠ 0 := mod_cast Fintype.card_pos.ne'
-  have hqt : (Fintype.card F : ℝ≥0∞) ≠ ⊤ := ENNReal.natCast_ne_top _
-  rw [ProbComp.eval_uniform, Probability.PMF.toOuterMeasure_uniformOfFintype, Fintype.card_fun,
-    Fintype.card_fin]
-  set N := (Finset.univ.filter (· ∈ {r : Fin k → F | eval r p = 0})).card
-  have hN' : (N : ℝ≥0∞) * Fintype.card F ≤ d * (Fintype.card F : ℝ≥0∞) ^ k :=
-    mod_cast (card_filter_eval_eq_zero_mul_card_le hp hdeg :
-      (Finset.univ.filter fun r : Fin k → F => eval r p = 0).card * Fintype.card F ≤ _)
-  push_cast
-  calc (N : ℝ≥0∞) * ((Fintype.card F : ℝ≥0∞) ^ k)⁻¹
-      = (N * Fintype.card F) * ((Fintype.card F : ℝ≥0∞) ^ k)⁻¹ * (Fintype.card F : ℝ≥0∞)⁻¹ := by
-        rw [mul_right_comm (N : ℝ≥0∞), mul_assoc (_ * _), ENNReal.mul_inv_cancel hq0 hqt, mul_one]
-    _ ≤ (d * (Fintype.card F : ℝ≥0∞) ^ k) * ((Fintype.card F : ℝ≥0∞) ^ k)⁻¹ *
-          (Fintype.card F : ℝ≥0∞)⁻¹ := by gcongr
-    _ = d / Fintype.card F := by
-        rw [mul_assoc (d : ℝ≥0∞),
-          ENNReal.mul_inv_cancel (pow_ne_zero _ hq0) (ENNReal.pow_ne_top hqt),
-          mul_one, div_eq_mul_inv]
-
-omit [DecidableEq F] in
 omit [Fintype F] [DecidableEq F] in
 theorem totalDegree_multilinearExtension_sub_le {k : ℕ} (D E : (Fin k → Bool) → F) :
     (multilinearExtension D - multilinearExtension E).totalDegree ≤ k :=
@@ -448,7 +402,7 @@ theorem outputStep_rbrSound (x : (Fin (C.width 0) → Bool) → F) :
     | some (r, _) => eval r (multilinearExtension D) = eval r (multilinearExtension (C.output x)),
     fun D hD h => hD h, fun D => ⟨fun hD => by
       simp only [← sub_eq_zero (a := eval _ (multilinearExtension D)), ← eval_sub]
-      exact toOuterMeasure_eval_eq_zero_le (multilinearExtension_sub_ne_zero hD)
+      exact Sumcheck.toOuterMeasure_eval_eq_zero_le (multilinearExtension_sub_ne_zero hD)
         (totalDegree_multilinearExtension_sub_le _ _),
     fun r hS ⟨_, hy, hout⟩ => hS (Option.some.inj hout ▸ hy).symm⟩⟩
 

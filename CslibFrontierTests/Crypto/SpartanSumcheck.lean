@@ -18,7 +18,7 @@ External-module tests for `CslibFrontier.Crypto.Protocols.SpartanSumcheck` (comp
 `import all`):
 
 * `mleDirectPCS`: transparent multilinear `PolyCommitScheme` over `MvPolynomial (Fin s) F`
-  satisfying `EvalComplete`, `OpenValueCorrect`, `CommitmentBinding`, and `EvaluationBinding`.
+  satisfying `EvalComplete`, `OpenValueCorrect`, and `EvaluationBinding`.
 * `spartanExampleR1CS`, `spartanExampleSatWitness`, `spartanExampleUnsatWitness`: concrete
   4-constraint cubic R1CS instance over `ZMod 17` (`s = 2`) with checked satisfiability
   (`spartanExample_sat`), non-satisfiability (`spartanExample_unsat`), perfect completeness
@@ -100,13 +100,6 @@ def spartanExampleUnsatWitness : (Fin 2 → Bool) → ZMod 17 :=
     | true,  false => 9
     | true,  true  => 11
 
-private lemma multilinearExtension_degreeOf_le_one {F : Type*} [CommRing F] {s : ℕ}
-    (f : (Fin s → Bool) → F) (i : Fin s) :
-    (multilinearExtension f).degreeOf i ≤ 1 := by
-  rw [degreeOf_le_iff]
-  intro m hm
-  exact (mem_restrictDegree _ _ _).mp (multilinearExtension_mem_restrictDegree f) m hm i
-
 theorem spartanExample_sat : spartanExampleR1CS.Sat spartanExampleSatWitness := by
   have h : ∀ x : Fin 2 → Bool,
       matVec spartanExampleR1CS.A spartanExampleSatWitness x *
@@ -126,7 +119,7 @@ theorem spartanExample_complete :
       World.plain (fun _ _ => spartanExampleR1CS.Sat spartanExampleSatWitness) Accept 0 := by
   exact spartanIOP_complete (mleDirectPCS (ZMod 17) 2) (fun _ _ => rfl)
     (mleDirectPCS_evalComplete (ZMod 17) 2) (mleDirectPCS_openValueCorrect (ZMod 17) 2)
-    spartanExampleR1CS spartanExampleSatWitness () (multilinearExtension_degreeOf_le_one _)
+    spartanExampleR1CS spartanExampleSatWitness () (degreeOf_multilinearExtension_le_one _)
 
 theorem spartanExample_sound_le {α : Type} :
     ∀ P : ProbOracleComp OracleSpec.empty
@@ -141,7 +134,8 @@ theorem spartanExample_sound_le {α : Type} :
   intro P
   have h := spartanIOP_sound_le (mleDirectPCS (ZMod 17) 2) (fun _ _ => rfl)
     (mleDirectPCS_evalComplete (ZMod 17) 2) (mleDirectPCS_evaluationBinding (ZMod 17) 2)
-    spartanExampleR1CS spartanExampleUnsatWitness () (multilinearExtension_degreeOf_le_one _)
+    spartanExampleR1CS spartanExampleUnsatWitness ()
+    (degreeOf_multilinearExtension_le_one _)
     spartanExample_unsat P
   refine h.trans_eq ?_
   rw [ZMod.card 17]

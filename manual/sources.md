@@ -6436,7 +6436,7 @@ A full chapter-by-chapter primary-source coverage audit across Chapters 1–26 a
 
 Carsten Lund, Lance Fortnow, Howard Karloff and Noam Nisan.
 *Algebraic Methods for Interactive Proof Systems*.
-JACM 39(4), 859–868, 1992, https://doi.org/10.1145/146585.146605 . Also cited in [SpartanSumcheck.lean](../CslibFrontier/Crypto/Protocols/SpartanSumcheck.lean) (`spartanOuterSumcheck_complete`, `spartanOuterSumcheck_sound`, `spartanInnerSumcheck_complete`, `spartanInnerSumcheck_sound`, invoking pinned `Sumcheck.proof` and `Sumcheck.round`).
+JACM 39(4), 859–868, 1992, https://doi.org/10.1145/146585.146605 .
 
 <a id="li2023"></a>
 ## li2023
@@ -9308,7 +9308,7 @@ Footnote 5 on p. 5 elides parity and integer rounding in §3; the Lean proof rep
 Srinath Setty.
 "Spartan: Efficient and General-Purpose zkSNARKs Without Trusted Setup."
 *Advances in Cryptology – CRYPTO 2020*, Lecture Notes in Computer Science, 704–737, Springer, 2020 (bibliography key `Setty2020`). https://doi.org/10.1007/978-3-030-56877-1_25 . Bibliographic metadata verified via Crossref (`10.1007/978-3-030-56877-1_25`); the full conference PDF was not inspected locally for internal section or theorem locators.
-Cited by [SpartanSumcheck.lean](../CslibFrontier/Crypto/Protocols/SpartanSumcheck.lean), which formalizes the 5-stage dense hypercube-indexed `SpartanR1CS` R1CS-to-Sumcheck polynomial IOP (`OracleSpec.empty`) against an abstract `PolyCommitScheme` (`ValidPoly (multilinearExtension Z)`, omitting sparse-matrix `Spark` encoding and Fiat–Shamir compilation), achieving perfect completeness (`spartanIOP_complete`) and soundness error `(6 * s + 1) / |F|` (`spartanIOP_sound_le`).
+Cited by [SpartanSumcheck.lean](../CslibFrontier/Crypto/Protocols/SpartanSumcheck.lean), which formalizes the 5-stage dense hypercube-indexed `SpartanR1CS` R1CS-to-Sumcheck polynomial IOP (`OracleSpec.empty`) against a fixed committed witness `PCS.commit (multilinearExtension Z) rand` (`ValidPoly (multilinearExtension Z)`, omitting sparse-matrix `Spark` encoding and Fiat–Shamir compilation), achieving perfect completeness (`spartanIOP_complete`) and soundness error `(6 * s + 1) / |F|` (`spartanIOP_sound_le`).
 
 <a id="seymour1992"></a>
 ## seymour1992

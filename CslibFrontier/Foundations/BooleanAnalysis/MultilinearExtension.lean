@@ -167,4 +167,63 @@ theorem rename_multilinearExtension [Fintype ι] [DecidableEq ι] [Fintype κ] [
   · simp [Equiv.arrowCongr, Function.comp_assoc]
   · exact Fintype.prod_equiv e _ _ fun i => by simp [Equiv.arrowCongr]
 
+/-- The multilinear equality indicator polynomial on `Fin s`, taking value
+`∏ i, (r i * z i + (1 - r i) * (1 - z i))`, which equals `1` at `bitPoint b = r` when both are
+Boolean. -/
+noncomputable def eqPoly {s : ℕ} {R : Type*} [CommRing R] (r : Fin s → R) :
+    MvPolynomial (Fin s) R :=
+  ∏ i : Fin s, (C (r i) * X i + C (1 - r i) * (1 - X i))
+
+theorem eval_eqPoly {s : ℕ} {R : Type*} [CommRing R] (r z : Fin s → R) :
+    MvPolynomial.eval z (eqPoly r) = ∏ i : Fin s, (r i * z i + (1 - r i) * (1 - z i)) := by
+  simp only [eqPoly, map_prod, map_add, map_mul, map_sub, map_one, eval_C, eval_X]
+
+theorem eval_eqPoly_comm {s : ℕ} {R : Type*} [CommRing R] (r z : Fin s → R) :
+    MvPolynomial.eval z (eqPoly r) = MvPolynomial.eval r (eqPoly z) := by
+  simp only [eval_eqPoly]
+  refine Finset.prod_congr rfl fun i _ => ?_
+  ring
+
+theorem eval_eqPoly_bitPoint {s : ℕ} {R : Type*} [CommRing R] (r : Fin s → R)
+    (b : Fin s → Bool) :
+    MvPolynomial.eval (bitPoint b) (eqPoly r) = MvPolynomial.eval r (indicatorPoly b) := by
+  rw [eval_eqPoly, eval_indicatorPoly_apply]
+  refine Finset.prod_congr rfl fun i _ => ?_
+  cases hbi : b i <;> simp [bitPoint, bitVal, hbi]
+
+theorem eqPoly_bitPoint {s : ℕ} {R : Type*} [CommRing R] (b : Fin s → Bool) :
+    eqPoly (bitPoint (R := R) b) = indicatorPoly b := by
+  unfold eqPoly indicatorPoly
+  refine Finset.prod_congr rfl fun i _ => ?_
+  cases hbi : b i <;> simp [bitPoint, bitVal, hbi]
+
+/-- Every variable in `eqPoly r` has individual degree at most `1`. -/
+theorem degreeOf_eqPoly_le_one {s : ℕ} {R : Type*} [CommRing R] (r : Fin s → R) (v : Fin s) :
+    (eqPoly r).degreeOf v ≤ 1 := by
+  rcases subsingleton_or_nontrivial R with hR | _
+  · simp [Subsingleton.elim (eqPoly r) 0]
+  · unfold eqPoly
+    refine (MvPolynomial.degreeOf_prod_le _ _ _).trans
+      (le_trans (Finset.sum_le_sum (g := fun i => if i = v then 1 else 0) fun i _ => ?_)
+        (by simp))
+    have h1 : (C (r i) * (X i : MvPolynomial (Fin s) R)).degreeOf v ≤ if i = v then 1 else 0 :=
+      (MvPolynomial.degreeOf_mul_le _ _ _).trans (by
+        rw [MvPolynomial.degreeOf_C, zero_add, MvPolynomial.degreeOf_X]
+        simp [eq_comm])
+    have h2 : (C (1 - r i) * (1 - X i : MvPolynomial (Fin s) R)).degreeOf v ≤
+        if i = v then 1 else 0 :=
+      (MvPolynomial.degreeOf_mul_le _ _ _).trans (by
+        rw [MvPolynomial.degreeOf_C, zero_add, sub_eq_add_neg]
+        refine (MvPolynomial.degreeOf_add_le _ _ _).trans ?_
+        rw [MvPolynomial.degreeOf_one, MvPolynomial.degreeOf_neg, MvPolynomial.degreeOf_X]
+        simp [eq_comm])
+    exact (MvPolynomial.degreeOf_add_le _ _ _).trans (max_le h1 h2)
+
+/-- Every variable in `multilinearExtension f` has individual degree at most `1`. -/
+theorem degreeOf_multilinearExtension_le_one {s : ℕ} {R : Type*} [CommRing R]
+    (f : (Fin s → Bool) → R) (v : Fin s) :
+    (multilinearExtension f).degreeOf v ≤ 1 :=
+  MvPolynomial.degreeOf_le_iff.mpr fun m hm =>
+    (MvPolynomial.mem_restrictDegree _ _ _).mp (multilinearExtension_mem_restrictDegree f) m hm v
+
 end Cslib.BitString
