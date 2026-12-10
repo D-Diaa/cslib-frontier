@@ -1474,6 +1474,22 @@ It outputs `tM/v`, where `v` is the `t`-th smallest value.
 Each tail is bounded by `1/6` via Chebyshev, plus `1/m` for collisions, and the median of `O(log(1/δ))` copies gives `O(1/ε² · log m · log(1/δ))` bits.
 The LNCS page numbers come from the DOI record and were not checked against the typeset volume.
 
+<a id="blackrogawayshrimpton2002"></a>
+## blackrogawayshrimpton2002
+
+John Black, Phillip Rogaway, and Thomas Shrimpton.
+"Black-Box Analysis of the Block-Cipher-Based Hash-Function Constructions from PGV."
+*Advances in Cryptology – CRYPTO 2002*, LNCS 2442, 320–335, Springer, 2002 (bibliography key `BlackRogawayShrimpton2002`). https://doi.org/10.1007/3-540-45708-9_21 ; full version (May 31, 2002) at https://web.cs.ucdavis.edu/~rogaway/papers/hash.pdf . Checked firsthand on 2026-12-10 UTC against that May 31, 2002 full version PDF: Section 1 (`f₁`–`f₂₀` / 64 schemes, p. 2), Figures 1–3 (`f₁`–`f₂₀` and all 64 PGV compression functions, pp. 3–5), Section 2 (Definitions 2.1–2.3, fixed-target preimage discussion, and query conventions, pp. 6–8), Section 3 (Lemma 3.3, p. 9), Section 4 (group-2 free-start break, p. 9; Theorem 4.1, p. 10), Section 6 (Lemma 6.3 and Theorem 6.4, p. 12), Figure 6 and Appendix A (p. 14).
+Cited in [PGV64.lean](../CslibFrontier/Crypto/Primitives/IdealCipher/PGV64.lean) and [PGV64/{Basic,Group1,Iterated,Broken}.lean](../CslibFrontier/Crypto/Primitives/IdealCipher/PGV64/Basic.lean).
+
+<a id="blackrogawayshrimptonstam2010"></a>
+## blackrogawayshrimptonstam2010
+
+John Black, Phillip Rogaway, Thomas Shrimpton, and Martijn Stam.
+"An Analysis of the Blockcipher-Based Hash Functions from PGV."
+*Journal of Cryptology* 23(4), 519–545, 2010 (bibliography key `BlackRogawayShrimptonStam2010`). https://doi.org/10.1007/s00145-010-9071-0 . Bibliographic metadata only (`references.bib`); the primary journal PDF was not inspected in this pass and no theorem locators from it are claimed.
+Cited in [PGV64.lean](../CslibFrontier/Crypto/Primitives/IdealCipher/PGV64.lean).
+
 <a id="bks13-prefix"></a>
 ## bks13-prefix
 
@@ -8627,6 +8643,14 @@ David Poulin.
 *Physical Review Letters* 95(23), 230504, 2005 (bibliography key `Poulin2005`). https://doi.org/10.1103/PhysRevLett.95.230504 ; preprint arXiv:quant-ph/0508131.
 Bibliographic metadata and the gauge-group formalism (Section II) were checked against arXiv/publisher records on 2026-12-07 UTC; the full published PDF was not inspected locally in this pass.
 Cited by [SubsystemCode.lean](../CslibFrontier/Foundations/Quantum/SubsystemCode.lean).
+
+<a id="preneelgovaertsvandewalle1993"></a>
+## preneelgovaertsvandewalle1993
+
+Bart Preneel, René Govaerts, and Joos Vandewalle.
+"Hash Functions Based on Block Ciphers: A Synthetic Approach."
+*Advances in Cryptology – CRYPTO '93*, LNCS 773, 368–378, Springer, 1993 (bibliography key `PreneelGovaertsVandewalle1993`). https://doi.org/10.1007/3-540-48329-2_31 . Bibliographic metadata only (`references.bib`); the proceedings PDF was not inspected in this pass and no numbered theorem or page locators from it are claimed.
+Cited in [PGV64.lean](../CslibFrontier/Crypto/Primitives/IdealCipher/PGV64.lean).
 
 <a id="procacciatennenholtz13"></a>
 ## procacciatennenholtz13
