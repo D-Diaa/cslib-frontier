@@ -88,17 +88,17 @@ not claimed), and no `register_result` entries are added.
   `Cslib.Crypto.RLWE.orientDistinguisher`: `n_samp`-sample batch laws, distinguishing advantage, and
   rank-1 Module-LWE equivalence.
 * `Cslib.Crypto.RLWE.rlweS2DTrial`, `Cslib.Crypto.RLWE.rlweS2DSamples`,
-  `Cslib.Crypto.RLWE.rlweS2DSolver`: Galois-transported trial, sample budget `d * q * N * n_samp`,
-  and concrete search-to-decision solver (exported for word-level lifting in #13743).
+  `Cslib.Crypto.RLWE.rlweS2DSolver`: exposed Galois-transported trial combinator (`#13743`),
+  sample budget `d * q * N * n_samp`, and the concrete idealized `ProbComp` solver specified by
+  `rlweS2DSolver_ne_le`.
 
 ## Main results
 
 * `Cslib.Crypto.RLWE.isGaloisInvariant_of_iid_symm`: i.i.d. sign-symmetric coordinatewise noise is
   Galois-invariant.
-* `Cslib.Crypto.RLWE.rlweSampleLaw_eq_shiftCtLaw`, `Cslib.Crypto.RLWE.rlweHybridLaw_zero`,
-  `Cslib.Crypto.RLWE.rlweHybridLaw_last`, `Cslib.Crypto.RLWE.rlweHybridBatchLaw_zero`,
-  `Cslib.Crypto.RLWE.rlweHybridBatchLaw_last`: agreement with `RankOne.shiftCtLaw` and CRT
-  hybrid chain endpoints (`rlweSampleLaw` and `uniformCiphertext`).
+* `Cslib.Crypto.RLWE.rlweHybridLaw_zero`, `Cslib.Crypto.RLWE.rlweHybridLaw_last`,
+  `Cslib.Crypto.RLWE.rlweHybridBatchLaw_zero`, `Cslib.Crypto.RLWE.rlweHybridBatchLaw_last`:
+  CRT hybrid chain endpoints (`rlweSampleLaw` and `uniformCiphertext`).
 * `Cslib.Crypto.RLWE.slot_shift_real_and_hybrid`: exact LPR single-slot shift identity between
   hybrids `i` and `i + 1`.
 * `Cslib.Crypto.RLWE.rlweSampleLaw_map_aut`, `Cslib.Crypto.RLWE.rlweSampleLaw_map_rerandomize`:
@@ -249,14 +249,7 @@ theorem rlweHybridLaw_last {m q : ℕ} [Fact q.Prime]
           (fun u => PMF.pure (⟨a, (negacyclicCRTEquiv ζ hprim).symm u⟩ : Ciphertext (2 ^ m) q)) =
         (PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))).bind fun b =>
           PMF.pure (⟨a, b⟩ : Ciphertext (2 ^ m) q) := by
-    have heq := PMF.uniformOfFintype_map_equiv (negacyclicCRTEquiv ζ hprim).symm.toEquiv
-    calc (PMF.uniformOfFintype (Fin (2 ^ m) → ZMod q)).bind
-            (fun u => PMF.pure (⟨a, (negacyclicCRTEquiv ζ hprim).symm u⟩ : Ciphertext (2 ^ m) q))
-        = ((PMF.uniformOfFintype (Fin (2 ^ m) → ZMod q)).map
-            (negacyclicCRTEquiv ζ hprim).symm.toEquiv).bind
-            (fun b => PMF.pure (⟨a, b⟩ : Ciphertext (2 ^ m) q)) := by
-          rw [PMF.bind_map]; rfl
-      _ = _ := by rw [heq]
+    relabel_uniform (negacyclicCRTEquiv ζ hprim).symm.toEquiv with b
   simp_rw [hinner]
   simp only [uniformCiphertext, PMF.map, Function.comp_def, ← PMF.uniformOfFintype_prod,
     PMF.bind_bind, PMF.pure_bind]
@@ -424,13 +417,10 @@ theorem rlweSampleLaw_map_aut {m q : ℕ} [NeZero q]
     (k : ℕ) (hk : Odd k) (s : Negacyclic (ZMod q) (2 ^ m)) :
     (rlweSampleLaw χ s).map (Ciphertext.mapAut k hk) =
       rlweSampleLaw χ (galoisAutomorph k hk s) := by
-  let τ := galoisAutomorph (R := ZMod q) (d := 2 ^ m) k hk
-  let eτ : Negacyclic (ZMod q) (2 ^ m) ≃ Negacyclic (ZMod q) (2 ^ m) :=
-    Equiv.ofBijective τ (galoisAutomorph_bijective m k hk)
   simp only [rlweSampleLaw, Ciphertext.mapAut, map_add, map_mul, pmf_norm]
   conv_rhs => rw [← hχ k hk]
-  simp only [pmf_norm]
-  relabel_uniform eτ with a
+  simp only [pmf_norm, ← galoisRingEquiv_apply (R := ZMod q) m k hk]
+  relabel_uniform (galoisRingEquiv (R := ZMod q) m k hk).toEquiv with a
 
 /-- Re-randomize an RLWE sample's secret from `s` to `s + s'` via `⟨a, b⟩ ↦ ⟨a, b + a * s'⟩`. -/
 @[expose] def rlweRerandomize {d q : ℕ} (s' : Negacyclic (ZMod q) d) (ct : Ciphertext d q) :
@@ -742,15 +732,9 @@ theorem rlweBatchLaw_bind_trial {m q n_samp : ℕ} [Fact q.Prime]
       (PMF.pi_bind (fun _ : Fin n_samp => rlweSampleLaw χ s) (fun _ ct => step s' ct)).symm
   rw [hswap]
   simp_rw [hpi]
-  split_ifs with hg
-  · rw [rlweHybridBatchLaw, PMF.bind_bind]
-    exact PMF.uniformOfFintype_bind_equiv (Equiv.addLeft τs)
-      (fun s0 => (PMF.pi fun _ : Fin n_samp => rlweHybridLaw ζ hprim s0 χ i₀.castSucc).bind
-        fun B' => ProbComp.eval (D' B'))
-  · rw [rlweHybridBatchLaw, PMF.bind_bind]
-    exact PMF.uniformOfFintype_bind_equiv (Equiv.addLeft τs)
-      (fun s0 => (PMF.pi fun _ : Fin n_samp => rlweHybridLaw ζ hprim s0 χ i₀.succ).bind
-        fun B' => ProbComp.eval (D' B'))
+  simp only [rlweHybridBatchLaw, PMF.bind_bind]
+  split_ifs
+  all_goals relabel_uniform (Equiv.addLeft τs) with s0
 
 /-! ### Multi-Trial Solver and Main Search-to-Decision Theorem -/
 

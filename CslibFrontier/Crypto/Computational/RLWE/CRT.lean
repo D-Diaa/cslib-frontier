@@ -62,8 +62,7 @@ are not claimed), and no `register_result` entries are added.
 
 * `Cslib.Crypto.RLWE.exists_negacyclic_root`: existence of a primitive `2 * 2^m`-th root `ζ`
   satisfying `ζ ^ (2 ^ m) = -1` whenever `q` is prime and `2 * 2^m ∣ q - 1`.
-* `Cslib.Crypto.RLWE.negacyclicEval_eq_dft`, `Cslib.Crypto.RLWE.negacyclicEval_eq_vandermonde`:
-  twisted-DFT and Vandermonde-matrix characterizations of `negacyclicEval`.
+* `Cslib.Crypto.RLWE.negacyclicEval_eq_dft`: twisted-DFT characterization of `negacyclicEval`.
 * `Cslib.Crypto.RLWE.negacyclicInvEval_negacyclicEval`,
   `Cslib.Crypto.RLWE.negacyclicEval_negacyclicInvEval`: exact two-sided inverse identities for
   the twisted NTT over `ZMod q`.
@@ -214,15 +213,6 @@ theorem negacyclicEval_eq_dft {R : Type*} [CommRing R] {d : ℕ} [NeZero d]
   congr 2
   ring
 
-/-- Vandermonde matrix form of `negacyclicEval`. -/
-theorem negacyclicEval_eq_vandermonde {R : Type*} [CommRing R] {d : ℕ} [NeZero d]
-    (ζ : R) (hζ : ζ ^ d = -1) (a : Negacyclic R d) :
-    negacyclicEval ζ hζ a =
-      (Matrix.vandermonde fun j : Fin d => ζ ^ (2 * j.val + 1)).mulVec a.coeffs := by
-  ext j
-  simp only [negacyclicEval_apply, Matrix.mulVec, dotProduct, Matrix.vandermonde_apply]
-  refine Finset.sum_congr rfl fun i _ => mul_comm _ _
-
 private theorem isPrincipalRoot_sq_two_pow {R : Type*} [CommRing R] {m : ℕ} {ζ : R}
     (hζ : ζ ^ (2 ^ m) = -1) : IsPrincipalRoot (ζ ^ 2) (2 ^ m) := by
   cases m with
@@ -234,16 +224,12 @@ private theorem isPrincipalRoot_sq_two_pow {R : Type*} [CommRing R] {m : ℕ} {�
     have hsq : (ζ ^ 2) ^ (2 ^ m') = -1 := by rw [← pow_mul, ← pow_succ']; exact hζ
     exact IsPrincipalRoot.of_pow_two_pow_eq_neg_one hsq
 
-private theorem negacyclicCRT_two_pow_ne_zero {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) : ((2 ^ m : ℕ) : ZMod q) ≠ 0 := by
-  have hneg : ζ ^ (2 ^ m) = -1 := negacyclicCRT_pow_eq_neg_one hprim
-  have hne1 : ζ ^ (2 ^ m) ≠ 1 :=
-    hprim.pow_ne_one_of_pos_of_lt (pow_ne_zero m two_ne_zero) (by
-      have := Nat.two_pow_pos m
-      omega)
-  have htwo_ne : (2 : ZMod q) ≠ 0 := fun h2 =>
-    hne1 (by rw [hneg]; exact eq_of_sub_eq_zero (by rw [sub_eq_add_neg]; linear_combination -h2))
-  simpa only [Nat.cast_pow, Nat.cast_ofNat] using pow_ne_zero m htwo_ne
+private theorem two_pow_ne_zero_of_ne_two {q : ℕ} [Fact q.Prime] (hq2 : q ≠ 2) (m : ℕ) :
+    ((2 ^ m : ℕ) : ZMod q) ≠ 0 := by
+  have htwo : (2 : ZMod q) ≠ 0 := fun h2 => hq2 <|
+    ((Nat.dvd_prime Nat.prime_two).mp ((ZMod.natCast_eq_zero_iff 2 q).mp h2)).resolve_left
+      (Fact.out : q.Prime).ne_one
+  simpa only [Nat.cast_pow, Nat.cast_ofNat] using pow_ne_zero m htwo
 
 private theorem negacyclicCRT_root_ne_zero {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
     (hζ : ζ ^ (2 ^ m) = -1) : ζ ≠ 0 := fun h0 => by
@@ -259,9 +245,9 @@ CRT slot evaluations using `Cslib.dft (ζ ^ 2)`. -/
 theorem negacyclicInvEval_negacyclicEval {m q : ℕ} [Fact q.Prime] (hq2 : q ≠ 2) {ζ : ZMod q}
     (hζ : ζ ^ (2 ^ m) = -1) (a : Negacyclic (ZMod q) (2 ^ m)) :
     negacyclicInvEval ζ (negacyclicEval ζ hζ a) = a := by
-  have hprim := negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one hq2 hζ
   have hprinc := isPrincipalRoot_sq_two_pow hζ
-  have hd_ne : (2 ^ m : ZMod q) ≠ 0 := by simpa using negacyclicCRT_two_pow_ne_zero hprim
+  have hd_ne : (2 ^ m : ZMod q) ≠ 0 := by
+    simpa only [Nat.cast_pow, Nat.cast_ofNat] using two_pow_ne_zero_of_ne_two hq2 m
   have hζ_ne := negacyclicCRT_root_ne_zero hζ
   ext i
   simp only [negacyclicInvEval, Negacyclic.coeffs_ofCoeffs, negacyclicEval_eq_dft,
