@@ -10450,6 +10450,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatroidIntersection.SearchAugment
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.TracePreservation
 public import CslibFrontier.Crypto.Protocols.BCS.ROM.VerifyBounds
 public import CslibFrontier.Foundations.BooleanAnalysis.MirrorSets
+public import CslibFrontier.Crypto.Protocols.BulletproofRange
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.ListSlice
 public import CslibFrontier.Computability.Circuit.Frontier.Rectangle
 public import CslibFrontier.Probability.RankDecoder
@@ -11615,6 +11616,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Oracle.ArthurMerlin
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxTable.Initialize
 public import CslibFrontier.Computability.PCP.Encoded.Amplification.Arithmetic
 public import CslibFrontier.Algorithms.WordRAM.Refuter4n.RefuterCode
+public import CslibFrontier.Crypto.Computational.BulletproofRange
 public import CslibFrontier.Crypto.Computational.KurosawaDesmedt
 public import CslibFrontier.Computability.DecisionTree.Fourier
 public import CslibFrontier.Crypto.Computational.Encryption.LoRCPA.Concrete
