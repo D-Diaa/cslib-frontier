@@ -120,14 +120,14 @@ theorem witness_threshFHE_d4_n3_t2_q2048 :
       castPoly ((BFV.delta 2048 2 : ℤ) • BFV.plainLift witnessM + witnessE) :=
     BFV.phase_encrypt 2 witnessS witnessA witnessE witnessM
   have hph_bgv : ct_bgv.phase witnessS =
-      castPoly (BGV.centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) :=
+      castPoly (centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) :=
     BGV.phase_encrypt 2 witnessS witnessA witnessE witnessM
   have hv_bgv : ∀ k : Fin 4,
-      |(BGV.centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE).coeffs k| ≤ (3 : ℤ) :=
+      |(centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE).coeffs k| ≤ (3 : ℤ) :=
     fun k => by fin_cases k <;> decide
   have hmod_bgv :
-      castPoly (q := 2) (BGV.centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) = witnessM := by
-    rw [map_add, BGV.castPoly_centerLiftPoly, castPoly_smul_self, add_zero]
+      castPoly (q := 2) (centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) = witnessM := by
+    rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero]
   have h4129 : (((4 : ℕ) : ℝ) * ((1 : ℕ) : ℝ)) / (2 * ((64 : ℕ) : ℝ) + 1) = (4 : ℝ) / 129 := by
     norm_num
   have hq_bfv_rep : 2 * (2 * (1 + S2.card * 64) + 2048 % 2 * (2 - 1)) < 2048 := by
@@ -138,13 +138,13 @@ theorem witness_threshFHE_d4_n3_t2_q2048 :
   · exact bfv_decrypt_correct witnessS witnessShares hsum ct_bfv
       witnessM witnessE witnessSmudge hph_bfv he hsm (by decide)
   · exact bgv_decrypt_correct witnessS witnessShares hsum ct_bgv
-      (BGV.centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) witnessM
+      (centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) witnessM
       witnessSmudge hph_bgv hmod_bgv hv_bgv hsm (by decide)
   · intro r
     exact ⟨bfv_replicated_decrypt_correct witnessAccess hEmpty S2 hS2 r
         witnessS ct_bfv witnessM witnessE witnessSmudge hph_bfv he (fun i _ => hsm i) hq_bfv_rep,
       bgv_replicated_decrypt_correct witnessAccess hEmpty S2 hS2 r
-        witnessS ct_bgv (BGV.centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) witnessM
+        witnessS ct_bgv (centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) witnessM
         witnessSmudge hph_bgv hmod_bgv hv_bgv (fun i _ => hsm i) hq_bgv_rep⟩
   · exact (polySmudging_castPoly_dist_le (q := 2048) (B_e := 1) (B_sm := 64)
       witnessE he).trans_eq h4129

@@ -211,7 +211,7 @@ uniformly and runs `additiveSimOfCorrupt`. -/
 @[expose] noncomputable def bgvAdditiveSim {d q n : ℕ} [NeZero q]
     (t B_sm : ℕ) (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d)
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ) : PMF (AdditiveView d q C) :=
-  additiveSim (t : ℤ) B_sm ct (castPoly (BGV.centerLiftPoly m)) C hC
+  additiveSim (t : ℤ) B_sm ct (castPoly (centerLiftPoly m)) C hC
 
 private def splitEraseEquiv {α : Type*} [DecidableEq α] {G : Type*} {U A : Finset α}
     (hAU : A ⊆ U) {x₀ : α} (hx₀A : x₀ ∉ A) :
@@ -401,17 +401,17 @@ theorem bfv_partialDecrypt_sim_dist_le {d t q n B_e B_sm : ℕ} [NeZero q] [NeZe
     (by simpa only [map_add, one_smul] using hphase) he C hC
 
 /-- Threshold BGV additive `n`-of-`n` simulation: for any proper corrupt coalition `C ≠ Finset.univ`
-and BGV phase `BGV.centerLiftPoly m + t • e` with `‖e‖_∞ ≤ B_e`, real and simulated BGV partial
+and BGV phase `centerLiftPoly m + t • e` with `‖e‖_∞ ≤ B_e`, real and simulated BGV partial
 decryptions have statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`. -/
 theorem bgv_partialDecrypt_sim_dist_le {d t q n B_e B_sm : ℕ} [NeZero q] [NeZero n]
     (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d)
     (e : Negacyclic ℤ d)
-    (hphase : ct.phase s = castPoly (BGV.centerLiftPoly m + (t : ℤ) • e))
+    (hphase : ct.phase s = castPoly (centerLiftPoly m + (t : ℤ) • e))
     (he : ∀ k : Fin d, |e.coeffs k| ≤ (B_e : ℤ))
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ) :
     dist (bgvAdditiveReal t B_sm s ct C) (bgvAdditiveSim t B_sm ct m C hC) ≤
       ((d : ℝ) * (B_e : ℝ)) / (2 * (B_sm : ℝ) + 1) :=
-  partialDecrypt_sim_dist_le (t : ℤ) s ct (castPoly (BGV.centerLiftPoly m)) e
+  partialDecrypt_sim_dist_le (t : ℤ) s ct (castPoly (centerLiftPoly m)) e
     (by simpa only [map_add] using hphase) he C hC
 
 /-! ### Part B: General Monotone Access Structure Simulation via `replicatedAccessScheme` -/
@@ -587,7 +587,7 @@ exact secret-independent distribution `(uniformOfFintype _).map (replicateView A
     (S : Finset Party) (hS : A.authorized S) (t B_sm : ℕ)
     (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d) (C : Finset Party) (hC : ¬ A.authorized C) :
     PMF (ReplicatedView A d q S C) :=
-  replicatedSim A S hS (t : ℤ) B_sm ct (castPoly (BGV.centerLiftPoly m)) C hC
+  replicatedSim A S hS (t : ℤ) B_sm ct (castPoly (centerLiftPoly m)) C hC
 
 /-- Exact conditional distribution of `replicatedAllShares` under uniform keys for any unauthorized
 coalition `C`: visible shares on `visibleShares A C` and remaining hidden shares outside `T*` are
@@ -904,14 +904,14 @@ theorem bgv_replicated_partialDecrypt_sim_dist_le {d t q B_e B_sm : ℕ} [NeZero
     (S : Finset Party) (hS : A.authorized S)
     (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d)
     (e : Negacyclic ℤ d)
-    (hphase : ct.phase s = castPoly (BGV.centerLiftPoly m + (t : ℤ) • e))
+    (hphase : ct.phase s = castPoly (centerLiftPoly m + (t : ℤ) • e))
     (he : ∀ k : Fin d, |e.coeffs k| ≤ (B_e : ℤ))
     (C : Finset Party) (hC : ¬ A.authorized C) :
     dist (bgvReplicatedReal A hempty S hS t B_sm s ct C)
         (bgvReplicatedSim A S hS t B_sm ct m C hC) ≤
       ((d : ℝ) * (B_e : ℝ)) / (2 * (B_sm : ℝ) + 1) :=
   replicated_partialDecrypt_sim_dist_le A hempty S hS (t : ℤ) s ct
-    (castPoly (BGV.centerLiftPoly m)) e (by simpa only [map_add] using hphase) he C hC
+    (castPoly (centerLiftPoly m)) e (by simpa only [map_add] using hphase) he C hC
 
 end ReplicatedSimulation
 
