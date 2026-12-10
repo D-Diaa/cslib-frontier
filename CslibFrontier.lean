@@ -3353,6 +3353,7 @@ public import CslibFrontier.Crypto.Computational.GenericGroup.Power
 public import CslibFrontier.Crypto.Computational.MLDSA.SparseDigestChallenges
 public import CslibFrontier.Languages.Probabilistic.Forking
 public import CslibFrontier.GameTheory.Strategic.CournotCompetition
+public import CslibFrontier.Crypto.Computational.LWR.PRF
 public import CslibFrontier.Probability.SmallBias.Code
 public import CslibFrontier.Computability.WordRAM.PackedFieldStream
 public import CslibFrontier.GameTheory.ResourceAllocation.WirelessScheduler
@@ -7532,6 +7533,7 @@ public import CslibFrontier.Foundations.Algebra.Group.StraightLineProgram
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.SpreadNecessity
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Adversary
 public import CslibFrontier.Computability.Circuit.Boolean.Rectifier
+public import CslibFrontier.Crypto.Computational.LWR.RoundingBorder
 public import CslibFrontier.Computability.WordRAM.Realization.RandomRules
 public import CslibFrontier.Computability.Circuit.Monotone.Set
 public import CslibFrontier.Computability.PropertyTesting.Majority.DirectAccess
@@ -14898,6 +14900,7 @@ public import CslibFrontier.Crypto.Computational.BlumGoldwasser.HardCore
 public import CslibFrontier.Crypto.Computational.MAC.MultiKey
 public import CslibFrontier.Foundations.Data.BitString.DeltaMatroid.Basic
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelStep.MapRel
+public import CslibFrontier.Crypto.Computational.LWR.Reduction
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.Subquadratic
 public import CslibFrontier.GameTheory.Mechanism.CriticalBid
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalCost
@@ -14912,6 +14915,7 @@ public import CslibFrontier.DataStructure.AVLTree.Basic
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.GlobalRO
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 public import CslibFrontier.DataStructure.FusionTree.WordRAM.Query.Program
+public import CslibFrontier.Crypto.Computational.LWR
 public import CslibFrontier.Algorithms.Lean.Sort.AdjacentTrace
 public import CslibFrontier.Computability.PCP.GapTheorem
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Product.Thin
