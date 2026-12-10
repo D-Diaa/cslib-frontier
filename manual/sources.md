@@ -842,6 +842,14 @@ Wojciech Banaszczyk.
 *Mathematische Annalen* 296(4), 625–635, 1993. https://doi.org/10.1007/BF01445125 . Verified locator for the shifted Gaussian tail bound: Lemma 1.5(ii), printed p. 630 (with the centered case in Lemma 1.5(i) and mass-scaling in Lemma 1.4).
 The formalized statements in `Gaussian.OffCenterTail` also cross-reference [micciancioregev2007](#micciancioregev2007) Lemma 2.10 and Regev (JACM 2009, `Regev2009` in `references.bib`) Lemmas 2.4–2.5.
 
+<a id="banerjeepeikertrosen2012"></a>
+## banerjeepeikertrosen2012
+
+Abhishek Banerjee, Chris Peikert, and Alon Rosen.
+"Pseudorandom Functions and Lattices."
+*Advances in Cryptology – EUROCRYPT 2012*, LNCS 7237, Springer, 2012, pp. 719–737 (bibliography key `BanerjeePeikertRosen2012`). https://doi.org/10.1007/978-3-642-29011-4_42 . Author-hosted full version of September 29, 2011 (26 pp., SHA-256 `c216374a14b27e0650cc2189f0939024dd2f895d7b2821ce4d9c32af0216ac00`) at https://web.eecs.umich.edu/~cpeikert/pubs/prf-lattice.pdf inspected on 2026-12-10 UTC for Equation (1.6) (printed p. 7 / PDF p. 7), Section 3 Definition 3.1 (printed p. 11 / PDF p. 11), and Section 3.1 Theorem 3.2 (printed pp. 12–13 / PDF pp. 12–13).
+Cited in [LWR.lean](../CslibFrontier/Crypto/Computational/LWR.lean), [LWR/RoundingBorder.lean](../CslibFrontier/Crypto/Computational/LWR/RoundingBorder.lean), [LWR/Reduction.lean](../CslibFrontier/Crypto/Computational/LWR/Reduction.lean), and [LWR/PRF.lean](../CslibFrontier/Crypto/Computational/LWR/PRF.lean).
+
 <a id="bapat1989"></a>
 ## bapat1989
 
@@ -1697,6 +1705,14 @@ Dan Boneh and Matthew Franklin.
 "Identity-Based Encryption from the Weil Pairing."
 *SIAM Journal on Computing* 32(3), 586–615, 2003 (bibliography key `BonehFranklin2003`). https://doi.org/10.1137/S0097539701398521 ; author full version https://crypto.stanford.edu/~dabo/papers/bfibe.pdf . Checked firsthand on 2026-12-07 UTC against `bfibe.pdf` (SHA-256 `1e4445a6d7a41253659855f5ec9fef672cf0c4c02e092a2840b40ff187997ee2`): Section 3.1 ("The Bilinear Diffie-Hellman Assumption (BDH)", pp. 8–9) for the computational Bilinear Diffie–Hellman problem and assumption.
 Cited in [CBDH.lean](../CslibFrontier/Crypto/Computational/Pairing/CBDH.lean) and [assumptions.md](programs-crypto-and-probability/assumptions.md).
+
+<a id="bonehlewimontgomeryraghunathan2013"></a>
+## bonehlewimontgomeryraghunathan2013
+
+Dan Boneh, Kevin Lewi, Hart William Montgomery, and Ananth Raghunathan.
+"Key Homomorphic PRFs and Their Applications."
+*Advances in Cryptology – CRYPTO 2013*, LNCS 8042, Springer, 2013, pp. 410–428 (bibliography key `BonehLewiMontgomeryRaghunathan2013`). https://doi.org/10.1007/978-3-642-40041-4_23 . Bibliographic metadata checked via Crossref / OpenAlex (`W2154059840`) on 2026-12-10 UTC; primary article PDF not inspected firsthand on disk, so no internal section, lemma, or theorem locators are asserted.
+Cited in [LWR/PRF.lean](../CslibFrontier/Crypto/Computational/LWR/PRF.lean) for the LWR-based random-oracle PRF construction and almost key-homomorphism observation.
 
 <a id="bonetbuss1994"></a>
 ## bonetbuss1994
