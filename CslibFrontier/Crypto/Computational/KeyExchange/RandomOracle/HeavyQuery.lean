@@ -42,9 +42,8 @@ across arbitrary rounds.
 * `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryEve_markov_tail`,
   `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.truncated_eve_recovery_loss_le`:
   Markov tail bound and truncation loss for budget-capped execution.
-* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryPick_valid_no_heavy`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.realRunWithCacheProb_eq_sum_H`:
-  round-halting no-heavy-query property and oracle-sum expansion of `realRunWithCacheProb`.
+* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryPick_valid_no_heavy`:
+  round-halting no-heavy-query property.
 * `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryEve_indep_intersection_le`:
   unconditional independent-intersection bound `≤ P.partyBudget false * δ` across arbitrary rounds.
 
@@ -273,7 +272,7 @@ theorem heavyQueryPick_valid_no_heavy (P : ROMKeyAgreement Query Digest Msg Key)
 
 /-- Expand `realRunWithCacheProb` at prefix length `k` into a finite sum over agreeing
 oracles `H`. -/
-theorem realRunWithCacheProb_eq_sum_H (P : ROMKeyAgreement Query Digest Msg Key)
+private theorem realRunWithCacheProb_eq_sum_H (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
     [Finite Msg] [Finite P.StateA] [Finite P.StateB]
     (k : ℕ) (hk : k ≤ P.rounds) (T_k : Fin k → Msg) (E : ROCache Query Digest)

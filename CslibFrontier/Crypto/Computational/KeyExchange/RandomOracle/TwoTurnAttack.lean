@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.HeavyQ
 
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
+import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.ENNRealToReal
@@ -456,73 +457,16 @@ private theorem twoTurn_alice_exec_marginal (P : ROMKeyAgreement Query Digest Ms
     (map_truncate_execPrefix P hk1 le_rfl H)
   rw [PMF.toOuterMeasure_map_apply, Cslib.Probability.PMF.toOuterMeasure_apply_toReal,
     Cslib.Probability.PMF.toOuterMeasure_apply_toReal] at heq
-  simp only [Fintype.sum_prod_type] at heq
-  have hR : (∑ T1 : Fin 1 → Msg, ∑ vA1' : PartyRun P false 1 hk1, ∑ vB1 : PartyRun P true 1 hk1,
-      if (T1, vA1', vB1) ∈ {y : (Fin 1 → Msg) × PartyRun P false 1 hk1 × PartyRun P true 1 hk1 |
-          let (T1, vA1', _) := y; T1 = (fun _ => m0) ∧ vA1' = vA1} then
-        (execPrefix P 1 hk1 H (T1, vA1', vB1)).toReal else 0) =
-      ∑ vB1 : PartyRun P true 1 hk1, (execPrefix P 1 hk1 H (fun _ => m0, vA1, vB1)).toReal := by
-    rw [Finset.sum_eq_single (fun _ => m0)]
-    · rw [Finset.sum_eq_single vA1]
-      · exact Finset.sum_congr rfl fun _ _ => by simp
-      · intro _ _ ha; exact Finset.sum_eq_zero fun _ _ => by simp [ha]
-      · intro h; exact absurd (Finset.mem_univ _) h
-    · intro _ _ ht; exact Finset.sum_eq_zero fun _ _ =>
-        Finset.sum_eq_zero fun _ _ => by simp [ht]
-    · intro h; exact absurd (Finset.mem_univ _) h
-  exact (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ =>
-    Finset.sum_congr rfl fun _ _ => by
-      simp only [Set.mem_preimage, Set.mem_ofPred_eq]).trans
-    (heq.trans ((Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ =>
-      Finset.sum_congr rfl fun _ _ => by congr 1).trans hR))
-
-/-- Marginalize `fullPrefixLaw` over Bob's turn-0 prefixes matching Alice's prefix `vA1`. -/
-private theorem twoTurn_alice_marginal_sum (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
-    [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA] [Fintype P.StateB]
-    (hk1 : 1 ≤ P.rounds) (m0 : Msg) (E1 : ROCache Query Digest)
-    (vA1 : PartyRun P false 1 hk1) :
-    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
-        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
-      let (H, T, vA, _) := x
-      open Classical in
-      if roAgreesCache H E1 ∧ truncateTranscript hk1 T = (fun _ => m0) ∧
-          vA.truncate hk1 le_rfl = vA1 then
-        (fullPrefixLaw P P.rounds le_rfl x).toReal else 0) =
-      ∑ vB1 : PartyRun P true 1 hk1, realRunWithCacheProb P 1 hk1 E1 (fun _ => m0) vA1 vB1 := by
-  classical
-  let μ := fullPrefixLaw P P.rounds le_rfl
-  simp only [Fintype.sum_prod_type]
-  have hstep1 : (∑ H, ∑ T, ∑ vA, ∑ vB, if roAgreesCache H E1 ∧
-        truncateTranscript hk1 T = (fun _ => m0) ∧ vA.truncate hk1 le_rfl = vA1 then
-        (μ (H, T, vA, vB)).toReal else 0) =
-      ∑ H, if roAgreesCache H E1 then (PMF.uniformOfFintype (Query → Digest) H).toReal *
-        ∑ vB1, (execPrefix P 1 hk1 H (fun _ => m0, vA1, vB1)).toReal else 0 := by
-    refine Finset.sum_congr rfl fun H _ => ?_
-    by_cases hH : roAgreesCache H E1
-    · simp only [hH, true_and, ↓reduceIte, ← twoTurn_alice_exec_marginal P hk1 m0 vA1 H,
-        Finset.mul_sum]
-      refine Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ =>
-        Finset.sum_congr rfl fun _ _ => by
-          simp only [μ, fullPrefixLaw, Cslib.Probability.PMF.bind_map_prodMk_apply,
-            ENNReal.toReal_mul]
-          split_ifs <;> ring
-    · simp [hH]
-  rw [hstep1, show (∑ H, if roAgreesCache H E1 then
-        (PMF.uniformOfFintype (Query → Digest) H).toReal *
-          ∑ vB1, (execPrefix P 1 hk1 H (fun _ => m0, vA1, vB1)).toReal else 0) =
-      ∑ vB1, ∑ H, if roAgreesCache H E1 then
-        (PMF.uniformOfFintype (Query → Digest) H).toReal *
-          (execPrefix P 1 hk1 H (fun _ => m0, vA1, vB1)).toReal else 0 by
-    rw [Finset.sum_comm]
-    refine Finset.sum_congr rfl fun H _ => by
-      by_cases hH : roAgreesCache H E1 <;> simp [hH, Finset.mul_sum]]
-  refine Finset.sum_congr rfl fun vB1 _ => ?_
-  rw [realRunWithCacheProb_eq_sum_H P 1 hk1 (fun _ => m0) E1 vA1 vB1]
-  refine Finset.sum_congr rfl fun H _ => ?_
-  by_cases hH : roAgreesCache H E1 <;>
-    simp only [hH, ↓reduceIte, fullPrefixLaw, Cslib.Probability.PMF.bind_map_prodMk_apply,
-      ENNReal.toReal_mul]
+  simp only [Fintype.sum_prod_type, Set.mem_preimage, Set.mem_ofPred_eq] at heq
+  dsimp only at heq
+  refine heq.trans ?_
+  rw [Finset.sum_eq_single (fun _ => m0)
+    (fun _ _ ht => Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ => by simp [ht])
+    (fun h => absurd (Finset.mem_univ _) h)]
+  rw [Finset.sum_eq_single vA1
+    (fun _ _ ha => Finset.sum_eq_zero fun _ _ => by simp [ha])
+    (fun h => absurd (Finset.mem_univ _) h)]
+  exact Finset.sum_congr rfl fun _ _ => by simp
 
 /-- Marginal turn-0 weight identity for `vA1` under `fullPrefixLaw`. -/
 private theorem twoTurn_alice_marginal_weight (P : ROMKeyAgreement Query Digest Msg Key)
@@ -541,27 +485,40 @@ private theorem twoTurn_alice_marginal_weight (P : ROMKeyAgreement Query Digest 
           vA.truncate hk1 le_rfl = vA1 then
         (fullPrefixLaw P P.rounds le_rfl x).toReal else 0 := by
   classical
-  rw [twoTurn_alice_marginal_sum P hk1 m0 E1 vA1]
   let vB0 : PartyRun P true 1 hk1 := ⟨fun _ => P.partyInit true, fun _ => BoundedLog.nil⟩
-  rw [Finset.sum_eq_single vB0]
-  · rw [realRunWithCacheProb_eq_sum_H P 1 hk1 (fun _ => m0) E1 vA1 vB0,
-      Cslib.Probability.PMF.toOuterMeasure_apply_toReal, Finset.mul_sum]
-    have hB0_wt : partyRunWeight P true 1 hk1 (fun _ => m0) vB0 = 1 := by
-      simp [partyRunWeight, vB0, hsp0]
-    have hB0_log : ∀ H, roAgreesLog H vB0.allLog := fun _ => by
-      simp [PartyRun.allLog, vB0, BoundedLog.nil, roAgreesLog]
-    refine Finset.sum_congr rfl fun H _ => ?_
-    simp only [Set.mem_ofPred_eq, fullPrefixLaw, Cslib.Probability.PMF.bind_map_prodMk_apply,
-      execPrefix_apply, hB0_wt, hB0_log H, mul_one, ENNReal.toReal_mul]
-    by_cases hE : roAgreesCache H E1 <;> by_cases hA : roAgreesLog H vA1.allLog <;>
-      simp [hE, hA, mul_comm]
-  · intro vB1 _ hne
-    rw [realRunWithCacheProb_eq_sum_H P 1 hk1 (fun _ => m0) E1 vA1 vB1]
-    exact Finset.sum_eq_zero fun H _ => by
-      simp only [fullPrefixLaw, Cslib.Probability.PMF.bind_map_prodMk_apply, execPrefix_apply,
-        twoTurn_bobRun_weight_zero P hk1 hsp0 _ vB1 hne, mul_zero, ENNReal.toReal_zero,
-        ite_self]
-  · intro h; exact absurd (Finset.mem_univ _) h
+  have hB0_wt : partyRunWeight P true 1 hk1 (fun _ => m0) vB0 = 1 := by
+    simp [partyRunWeight, vB0, hsp0]
+  have hB0_log : ∀ H, roAgreesLog H vB0.allLog := fun _ => by
+    simp [PartyRun.allLog, vB0, BoundedLog.nil, roAgreesLog]
+  rw [Cslib.Probability.PMF.toOuterMeasure_apply_toReal, Finset.mul_sum]
+  simp only [Set.mem_ofPred_eq, Fintype.sum_prod_type]
+  symm
+  refine Finset.sum_congr rfl fun H _ => ?_
+  by_cases hH : roAgreesCache H E1
+  · have hm := congrArg ((PMF.uniformOfFintype (Query → Digest) H).toReal * ·)
+      (twoTurn_alice_exec_marginal P hk1 m0 vA1 H)
+    rw [Finset.sum_eq_single vB0
+      (fun vB1 _ hne => by
+        simp [execPrefix_apply, twoTurn_bobRun_weight_zero P hk1 hsp0 _ vB1 hne])
+      (fun h => absurd (mem_univ _) h)] at hm
+    simp only [hH, true_and, fullPrefixLaw, Cslib.Probability.PMF.bind_map_prodMk_apply,
+      ENNReal.toReal_mul]
+    have hpull : (∑ T, ∑ vA, ∑ vB,
+          if truncateTranscript hk1 T = (fun _ => m0) ∧ vA.truncate hk1 le_rfl = vA1 then
+            (PMF.uniformOfFintype (Query → Digest) H).toReal *
+              (execPrefix P P.rounds le_rfl H (T, vA, vB)).toReal
+          else 0) =
+        (PMF.uniformOfFintype (Query → Digest) H).toReal *
+          ∑ T, ∑ vA, ∑ vB,
+            if truncateTranscript hk1 T = (fun _ => m0) ∧ vA.truncate hk1 le_rfl = vA1 then
+              (execPrefix P P.rounds le_rfl H (T, vA, vB)).toReal else 0 := by
+      simp_rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ =>
+        Finset.sum_congr rfl fun _ _ => by split_ifs <;> simp
+    refine hpull.trans (hm.trans ?_)
+    simp only [execPrefix_apply, hB0_wt, hB0_log H, mul_one, ENNReal.toReal_mul]
+    by_cases hA : roAgreesLog H vA1.allLog <;> simp [hA, mul_comm]
+  · simp [hH]
 
 /-- Single-step Bob execution hitting probability for `twoTurn_exec2_hit_gen`. -/
 private theorem twoTurn_exec2_step_hit_eq (P : ROMKeyAgreement Query Digest Msg Key)
@@ -751,53 +708,23 @@ private theorem twoTurn_complete_hit_union_le
             decide (q ∈ roLogQueries tr)) true).toReal else 0 := by
   classical
   intro dist
-  let μB (H : Query → Digest) := ProbComp.eval (progB.runLog fun q => pure (H q))
-  let hitOne (q : Query) : ℝ≥0∞ := ((Cslib.RandomOracle.complete dist E1).bind fun H =>
-    (μB H).map fun (_, tr) => decide (q ∈ roLogQueries tr)) true
-  have hENN : ((Cslib.RandomOracle.complete dist E1).bind fun H =>
-      (μB H).map fun (_, tr) =>
+  let p := (Cslib.RandomOracle.complete dist E1).bind fun H =>
+    ProbComp.eval (progB.runLog fun q => pure (H q))
+  have hENN : (p.map fun (_, tr) =>
         decide (∃ q ∈ roLogQueries tr, q ∈ S \ roCacheDom E1)) true ≤
-      ∑ q ∈ Finset.univ \ roCacheDom E1, if q ∈ S then hitOne q else 0 := by
-    simp only [PMF.bind_apply, tsum_fintype, hitOne]
-    calc (∑ H, Cslib.RandomOracle.complete dist E1 H *
-          ((μB H).map fun (_, tr) =>
-            decide (∃ q ∈ roLogQueries tr, q ∈ S \ roCacheDom E1)) true)
-        ≤ ∑ H, Cslib.RandomOracle.complete dist E1 H *
-            ∑ q ∈ Finset.univ \ roCacheDom E1, if q ∈ S then
-              ((μB H).map fun (_, tr) => decide (q ∈ roLogQueries tr)) true else 0 := by
-          refine Finset.sum_le_sum fun H _ => mul_le_mul_of_nonneg_left ?_ zero_le
-          have hpull : ∀ q : Query,
-              (if q ∈ S then
-                ((μB H).map fun (_, tr) => decide (q ∈ roLogQueries tr)) true else 0) =
-                ∑' p : α × List (Query × Digest),
-                  if q ∈ S ∧ q ∈ roLogQueries p.2 then μB H p else 0 := fun q => by
-            by_cases hq : q ∈ S <;> simp [hq, PMF.map_apply]
-          simp_rw [hpull]
-          simp only [PMF.map_apply]
-          rw [← Summable.tsum_finsetSum (fun _ _ => CompleteLattice.summable)]
-          refine tsum_le_tsum fun p => ?_
-          split_ifs with h
-          · have h' : ∃ q ∈ roLogQueries p.2, q ∈ S \ roCacheDom E1 := by
-              rcases p with ⟨_, tr⟩
-              simpa using h
-            rcases h' with ⟨q, hqp, hqs⟩
-            have hqU := mem_sdiff.mpr ⟨mem_univ q, (mem_sdiff.mp hqs).2⟩
-            have hcond : q ∈ S ∧ q ∈ roLogQueries p.2 := ⟨(mem_sdiff.mp hqs).1, hqp⟩
-            simpa [hcond] using Finset.single_le_sum
-              (f := fun q => if q ∈ S ∧ q ∈ roLogQueries p.2 then μB H p else 0)
-              (fun _ _ => zero_le) hqU
-          · exact zero_le
-      _ = _ := by
-          simp_rw [Finset.mul_sum]; rw [Finset.sum_comm]
-          exact Finset.sum_congr rfl fun q _ => by by_cases hq : q ∈ S <;> simp [hq]
-  have hfin (q : Query) : (if q ∈ S then hitOne q else 0) ≠ ⊤ := by
-    split_ifs
-    · exact PMF.apply_ne_top _ true
-    · exact ENNReal.zero_ne_top
+      ∑ q ∈ Finset.univ \ roCacheDom E1,
+        (p.map fun (_, tr) => decide (q ∈ S ∧ q ∈ roLogQueries tr)) true :=
+    Cslib.Probability.PMF.map_true_le_sum p (Finset.univ \ roCacheDom E1) fun (_, tr) _ h => by
+      obtain ⟨q, hqp, hqs⟩ := by simpa using h
+      exact ⟨q, mem_sdiff.mpr ⟨mem_univ q, (mem_sdiff.mp hqs).2⟩,
+        by simp [(mem_sdiff.mp hqs).1, hqp]⟩
+  dsimp only [p] at hENN
+  simp_rw [PMF.map_bind] at hENN
   ennreal_to_real at hENN
-  dsimp only [hitOne, μB] at hENN
   refine hENN.trans_eq (Finset.sum_congr rfl fun q _ => ?_)
-  by_cases hq : q ∈ S <;> simp [hq]
+  by_cases hq : q ∈ S
+  · simp [hq]
+  · simp [hq, PMF.bind_apply, PMF.map_apply]
 
 /-- Bob's turn-1 oracle-query sum outside `roCacheDom E1` is bounded by `P.partyBudget true`. -/
 private theorem twoTurn_complete_hit_sum_le (P : ROMKeyAgreement Query Digest Msg Key)
@@ -812,44 +739,32 @@ private theorem twoTurn_complete_hit_sum_le (P : ROMKeyAgreement Query Digest Ms
           decide (q ∈ roLogQueries tr)) true).toReal) ≤ (P.partyBudget true : ℝ) := by
   classical
   intro dist progB
-  let μB (H : Query → Digest) := ProbComp.eval (progB.runLog fun q => pure (H q))
-  let hitOne (q : Query) : ℝ≥0∞ := ((Cslib.RandomOracle.complete dist E1).bind fun H =>
-    (μB H).map fun (_, tr) => decide (q ∈ roLogQueries tr)) true
-  have hENN : (∑ q ∈ Finset.univ \ roCacheDom E1, hitOne q) ≤ (P.partyBudget true : ℝ≥0∞) := by
-    calc (∑ q ∈ Finset.univ \ roCacheDom E1, hitOne q)
-        = ∑ H, Cslib.RandomOracle.complete dist E1 H *
-            ∑' p, μB H p * ∑ q ∈ Finset.univ \ roCacheDom E1,
-              if true = decide (q ∈ roLogQueries p.2) then (1 : ℝ≥0∞) else 0 := by
-          simp only [hitOne, PMF.bind_apply, tsum_fintype, PMF.map_apply]
-          rw [Finset.sum_comm]
-          refine Finset.sum_congr rfl fun H _ => ?_
-          rw [← Finset.mul_sum, ← Summable.tsum_finsetSum (fun _ _ => CompleteLattice.summable)]
-          exact congrArg (_ * ·) (tsum_congr fun p => by
-            rw [Finset.mul_sum]
-            exact Finset.sum_congr rfl fun _ _ => by split_ifs <;> simp)
-      _ ≤ ∑ H, Cslib.RandomOracle.complete dist E1 H * (P.partyBudget true : ℝ≥0∞) := by
-          refine Finset.sum_le_sum fun H _ => mul_le_mul_of_nonneg_left ?_ zero_le
-          refine Cslib.Probability.PMF.tsum_mul_le_of_support (μB H) fun p hp => ?_
-          have hlen : p.2.length ≤ P.partyBudget true :=
-            ((P.bobStep_bounded ⟨1, by omega⟩ P.initB [m0] hsp1).length_runLog_le _ _ hp).trans
-              (by simpa [partyBudget, partyTurnBound, hsp1] using (Finset.single_le_sum
-                (f := P.partyTurnBound true) (fun _ _ => Nat.zero_le _)
-                (Finset.mem_univ (⟨1, by omega⟩ : Fin P.rounds))))
-          have hcard : (roLogQueries p.2).card ≤ P.partyBudget true :=
-            (List.toFinset_card_le _).trans (by simpa using hlen)
-          calc (∑ q ∈ Finset.univ \ roCacheDom E1,
-                  if true = decide (q ∈ roLogQueries p.2) then (1 : ℝ≥0∞) else 0)
-              = (((Finset.univ \ roCacheDom E1).filter
-                  fun q => q ∈ roLogQueries p.2).card : ℝ≥0∞) := by
-                rw [Finset.card_eq_sum_ones, Nat.cast_sum, Finset.sum_filter]
-                exact Finset.sum_congr rfl fun q _ => by
-                  by_cases h : q ∈ roLogQueries p.2 <;> simp [h]
-            _ ≤ ((roLogQueries p.2).card : ℝ≥0∞) :=
-                Nat.cast_le.mpr (Finset.card_le_card fun q hq => (Finset.mem_filter.mp hq).2)
-            _ ≤ (P.partyBudget true : ℝ≥0∞) := Nat.cast_le.mpr hcard
-      _ = (P.partyBudget true : ℝ≥0∞) := by
-          rw [← Finset.sum_mul, show (∑ H, Cslib.RandomOracle.complete dist E1 H) = 1 from by
-            simpa [tsum_fintype] using (Cslib.RandomOracle.complete dist E1).tsum_coe, one_mul]
+  let p := (Cslib.RandomOracle.complete dist E1).bind fun H =>
+    ProbComp.eval (progB.runLog fun q => pure (H q))
+  have hENN : (∑ q ∈ Finset.univ \ roCacheDom E1,
+        (p.map fun (_, tr) => decide (q ∈ roLogQueries tr)) true) ≤
+      (P.partyBudget true : ℝ≥0∞) := by
+    simp_rw [Cslib.Probability.PMF.map_apply_true]
+    rw [← Summable.tsum_finsetSum (fun _ _ => CompleteLattice.summable)]
+    have hsum : ∀ z : (Msg × P.StateB) × List (Query × Digest),
+        (∑ q ∈ Finset.univ \ roCacheDom E1,
+          p z * (if decide (q ∈ roLogQueries z.2) then (1 : ℝ≥0∞) else 0)) =
+          p z * ∑ q ∈ Finset.univ \ roCacheDom E1,
+            if q ∈ roLogQueries z.2 then (1 : ℝ≥0∞) else 0 := fun z => by
+      rw [← Finset.mul_sum]; exact congrArg (p z * ·) (Finset.sum_congr rfl fun _ _ => by simp)
+    simp_rw [hsum]
+    refine Cslib.Probability.PMF.tsum_mul_le_of_support p fun z hz => ?_
+    obtain ⟨H, _, hHz⟩ := (PMF.mem_support_bind_iff _ _ _).mp hz
+    have hlen : z.2.length ≤ P.partyBudget true :=
+      ((P.bobStep_bounded ⟨1, by omega⟩ P.initB [m0] hsp1).length_runLog_le _ _ hHz).trans
+        (by simpa [partyBudget, partyTurnBound, hsp1] using (Finset.single_le_sum
+          (f := P.partyTurnBound true) (fun _ _ => Nat.zero_le _)
+          (Finset.mem_univ (⟨1, by omega⟩ : Fin P.rounds))))
+    rw [← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul, mul_one]
+    exact Nat.cast_le.mpr ((Finset.card_le_card (fun _ h => (Finset.mem_filter.mp h).2)).trans
+      ((List.toFinset_card_le _).trans (by simpa using hlen)))
+  dsimp only [p] at hENN
+  simp_rw [PMF.map_bind] at hENN
   ennreal_to_real at hENN
   exact hENN
 
@@ -858,17 +773,17 @@ private theorem twoTurn_real_inter_fiber_lhs (P : ROMKeyAgreement Query Digest M
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
     [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [Fintype P.StateB]
     (hR : P.rounds = 2) (hsp0 : P.speaker ⟨0, by omega⟩ = false)
-    (hsp1 : P.speaker ⟨1, by omega⟩ = true) (m0 : Msg) (E1 : ROCache Query Digest) :
+    (hsp1 : P.speaker ⟨1, by omega⟩ = true) (T1 : Fin 1 → Msg) (E1 : ROCache Query Digest) :
     let hk1 : 1 ≤ P.rounds := by omega
     let μ := fullPrefixLaw P P.rounds le_rfl
-    let progB := P.bobStep ⟨1, by omega⟩ P.initB [m0]
+    let progB := P.bobStep ⟨1, by omega⟩ P.initB [T1 0]
     (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
         PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
       let (H, T, vA, vB) := x
       open Classical in
-      if roAgreesCache H E1 ∧ T ⟨0, by omega⟩ = m0 ∧
+      if roAgreesCache H E1 ∧ truncateTranscript hk1 T = T1 ∧
           HasIntersection vA.queries vB.queries (roCacheDom E1) then (μ x).toReal else 0) =
-    ∑ vA1 : PartyRun P false 1 hk1, (partyRunWeight P false 1 hk1 (fun _ => m0) vA1).toReal *
+    ∑ vA1 : PartyRun P false 1 hk1, (partyRunWeight P false 1 hk1 (fun _ => T1 0) vA1).toReal *
       ∑ H : Query → Digest,
         open Classical in
         if roAgreesCache H E1 ∧ roAgreesLog H vA1.allLog then
@@ -878,11 +793,14 @@ private theorem twoTurn_real_inter_fiber_lhs (P : ROMKeyAgreement Query Digest M
         else 0 := by
   classical
   intro hk1 μ progB
-  simp only [Fintype.sum_prod_type]
+  have htr (T : Fin P.rounds → Msg) : truncateTranscript hk1 T = T1 ↔ T ⟨0, by omega⟩ = T1 0 :=
+    ⟨fun h => by simpa [truncateTranscript] using congrFun h 0,
+      fun h => funext fun ⟨0, _⟩ => by simpa [truncateTranscript] using h⟩
+  simp only [Fintype.sum_prod_type, htr]
   have hH (H : Query → Digest) : (∑ T, ∑ vA, ∑ vB, if roAgreesCache H E1 ∧
-          T ⟨0, by omega⟩ = m0 ∧ HasIntersection vA.queries vB.queries (roCacheDom E1) then
+          T ⟨0, by omega⟩ = T1 0 ∧ HasIntersection vA.queries vB.queries (roCacheDom E1) then
           (μ (H, T, vA, vB)).toReal else 0) =
-      ∑ vA1 : PartyRun P false 1 hk1, (partyRunWeight P false 1 hk1 (fun _ => m0) vA1).toReal *
+      ∑ vA1 : PartyRun P false 1 hk1, (partyRunWeight P false 1 hk1 (fun _ => T1 0) vA1).toReal *
         if roAgreesCache H E1 ∧ roAgreesLog H vA1.allLog then
           (PMF.uniformOfFintype (Query → Digest) H).toReal *
             (((ProbComp.eval (progB.runLog fun q => pure (H q))).map fun (_, tr) =>
@@ -890,7 +808,7 @@ private theorem twoTurn_real_inter_fiber_lhs (P : ROMKeyAgreement Query Digest M
         else 0 := by
     by_cases hHE : roAgreesCache H E1
     · simp only [hHE, true_and]
-      have hstep1 : (∑ T, ∑ vA, ∑ vB, if T ⟨0, by omega⟩ = m0 ∧
+      have hstep1 : (∑ T, ∑ vA, ∑ vB, if T ⟨0, by omega⟩ = T1 0 ∧
             HasIntersection vA.queries vB.queries (roCacheDom E1) then
             (μ (H, T, vA, vB)).toReal else 0) =
           (PMF.uniformOfFintype (Query → Digest) H).toReal *
@@ -898,7 +816,7 @@ private theorem twoTurn_real_inter_fiber_lhs (P : ROMKeyAgreement Query Digest M
               {p : (Fin P.rounds → Msg) ×
                   PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl |
                 let (T, vA, vB) := p
-                T ⟨0, by omega⟩ = m0 ∧
+                T ⟨0, by omega⟩ = T1 0 ∧
                   HasIntersection vA.queries vB.queries (roCacheDom E1)}).toReal := by
         rw [Cslib.Probability.PMF.toOuterMeasure_apply_toReal, Finset.mul_sum]
         simp only [Fintype.sum_prod_type]
@@ -908,7 +826,7 @@ private theorem twoTurn_real_inter_fiber_lhs (P : ROMKeyAgreement Query Digest M
               Cslib.Probability.PMF.bind_map_prodMk_apply]
             ennreal_to_real
             split_ifs <;> ring
-      rw [hstep1, twoTurn_exec2_hit_gen P (by omega) hsp0 hsp1 m0 E1 H P.rounds le_rfl hR,
+      rw [hstep1, twoTurn_exec2_hit_gen P (by omega) hsp0 hsp1 (T1 0) E1 H P.rounds le_rfl hR,
         Finset.mul_sum]
       exact Finset.sum_congr rfl fun _ _ => by split_ifs <;> ring
     · simp [hHE]
@@ -916,29 +834,31 @@ private theorem twoTurn_real_inter_fiber_lhs (P : ROMKeyAgreement Query Digest M
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun _ _ => by rw [Finset.mul_sum]
 
-/-- Per-`(m0, E1)` fiber bound for 2-turn (`rounds = 2`, Alice then Bob) real intersection. -/
+/-- Per-`(T1, E1)` fiber bound for 2-turn (`rounds = 2`, Alice then Bob) real intersection. -/
 private theorem twoTurn_real_inter_fiber_le (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
     [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [Fintype P.StateB]
     (hR : P.rounds = 2) (hsp0 : P.speaker ⟨0, by omega⟩ = false)
     (hsp1 : P.speaker ⟨1, by omega⟩ = true)
-    (δ : ℝ) (hδ : 0 ≤ δ) (m0 : Msg) (E1 : ROCache Query Digest)
+    (δ : ℝ) (hδ : 0 ≤ δ) (T1 : Fin 1 → Msg) (E1 : ROCache Query Digest)
     (hnoHeavy : ∀ q ∉ roCacheDom E1,
-      realPrefixQueryProb P 1 (by omega) E1 (fun _ => m0) q ≤
-        δ * realPrefixCacheProb P 1 (by omega) E1 (fun _ => m0)) :
+      realPrefixQueryProb P 1 (by omega) E1 T1 q ≤
+        δ * realPrefixCacheProb P 1 (by omega) E1 T1) :
     let μ := fullPrefixLaw P P.rounds le_rfl
     (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
         PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
       let (H, T, vA, vB) := x
       open Classical in
-      if roAgreesCache H E1 ∧ T ⟨0, by omega⟩ = m0 ∧
+      if roAgreesCache H E1 ∧ truncateTranscript (by omega) T = T1 ∧
           HasIntersection vA.queries vB.queries (roCacheDom E1) then
         (μ x).toReal else 0) ≤
-      (P.partyBudget true : ℝ) * δ * realPrefixCacheProb P 1 (by omega) E1 (fun _ => m0) := by
+      (P.partyBudget true : ℝ) * δ * realPrefixCacheProb P 1 (by omega) E1 T1 := by
   classical
   intro μ
   have hk1 : 1 ≤ P.rounds := by omega
   have hk2 : 2 ≤ P.rounds := by omega
+  obtain ⟨m0, hm0⟩ : ∃ m0, T1 = fun _ => m0 := ⟨T1 0, funext fun ⟨0, _⟩ => rfl⟩
+  rw [hm0] at hnoHeavy ⊢
   let progB := P.bobStep ⟨1, by omega⟩ P.initB [m0]
   let dist : Query → PMF Digest := Function.const Query (PMF.uniformOfFintype Digest)
   let hitOne (q : Query) : ℝ := (((Cslib.RandomOracle.complete dist E1).bind fun H =>
@@ -956,7 +876,7 @@ private theorem twoTurn_real_inter_fiber_le (P : ROMKeyAgreement Query Digest Ms
   have hZ_nn : 0 ≤ realPrefixCacheProb P 1 hk1 E1 (fun _ => m0) :=
     Finset.sum_nonneg fun ⟨_, _, _, _⟩ _ => by
       dsimp only; split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
-  rw [twoTurn_real_inter_fiber_lhs P hR hsp0 hsp1 m0 E1]
+  rw [twoTurn_real_inter_fiber_lhs P hR hsp0 hsp1 (fun _ => m0) E1]
   dsimp only
   simp_rw [twoTurn_hit_indep_of_vA1 P E1, ← mul_assoc,
     twoTurn_alice_marginal_weight P hk1 hsp0 m0 E1]
@@ -993,22 +913,9 @@ private theorem twoTurn_real_inter_fiber_le (P : ROMKeyAgreement Query Digest Ms
 /-- **Two-Turn Real-Intersection Bound**: for any 2-turn (`rounds = 2`, Alice turn `0` then Bob
 turn `1`, with oracle-free final key derivation `aliceKey`/`bobKey`) protocol `P`,
 `Pr_real[HasIntersection Q_A Q_B (roCacheDom (heavyQueryEve P δ H T))] ≤ P.partyBudget true * δ`.
-
-Proof architecture (`546` lines across `13` single-use private helpers `≤ 57L` each):
-* **Route**: pass from final `heavyQueryEve` to turn-1 `evePrefixCache` by cache-domain
-  monotonicity (`evePhaseLoop_dom_subset`) and `evePrefix_expectation_le_of_fiber`; on each
-  valid `(T_1, E1)` fiber, factor `execPrefix` at turn `1` (`twoTurn_exec2_hit_gen`) and decouple
-  Alice's oracle log via `eager_complete_hit_eq_of_agree_outside` (`twoTurn_hit_indep_of_vA1`);
-  finally apply an `ℝ≥0∞` union bound over `q ∉ roCacheDom E1` (`twoTurn_complete_hit_union_le`),
-  commute the finite `vA1`/`q` sums (`twoTurn_alice_query_sum_le` + `hnoHeavy`), and bound Bob's
-  total turn-1 query weight via `Cslib.Probability.PMF.tsum_mul_le_of_support`
-  (`twoTurn_complete_hit_sum_le`).
-* **Key Facts**: `P.speaker ⟨0, _⟩ = false` forces Bob's turn-0 run to be idle
-  (`twoTurn_bobRun_weight_zero`); no uncached query on valid `(T_1, E1)` has weight `> δ * Z`
-  (`heavyQueryPick_valid_no_heavy`); every supported Bob turn-1 run logs at most
-  `P.partyBudget true` queries (`P.bobStep_bounded`).
-* **Tactics**: `classical`, `simp only`, `Finset.sum_comm`/`sum_eq_single`, `ennreal_to_real`,
-  `ring`. -/
+By cache monotonicity from turn `1` and identical-until-bad hitting invariance, Bob's turn-`1`
+oracle queries decouple from Alice's uncached queries, yielding a union bound by Bob's turn-`1`
+query budget. -/
 theorem heavyQueryEve_twoTurn_real_intersection_le (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
     [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
@@ -1050,33 +957,13 @@ theorem heavyQueryEve_twoTurn_real_intersection_le (P : ROMKeyAgreement Query Di
   refine hmono.trans (evePrefix_expectation_le_of_fiber P (heavyQueryPick P δ) 1 hk1
     (fun _ _ E vA vB => if HasIntersection vA.queries vB.queries (roCacheDom E) then 1 else 0)
     ((P.partyBudget true : ℝ) * δ) ?_)
-  rintro T_1 E1 ⟨T, hT, hv⟩
-  have hT1eq : T_1 = fun _ => T_1 0 := funext fun ⟨0, _⟩ => rfl
-  have htr (T' : Fin P.rounds → Msg) : truncateTranscript hk1 T' = T_1 ↔ T' ⟨0, by omega⟩ = T_1 0 :=
-    ⟨fun h => by simpa [truncateTranscript] using congrFun h 0, fun h => funext fun ⟨0, _⟩ => h⟩
-  have hfib : (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
-          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
-        let (H, T', vA, vB) := x
-        if roAgreesCache H E1 ∧ truncateTranscript hk1 T' = T_1 then
-          (fullPrefixLaw P P.rounds le_rfl x).toReal *
-            (if HasIntersection vA.queries vB.queries (roCacheDom E1) then 1 else 0) else 0) =
-      ∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
-          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
-        let (H, T', vA, vB) := x
-        if roAgreesCache H E1 ∧ T' ⟨0, by omega⟩ = T_1 0 ∧
-            HasIntersection vA.queries vB.queries (roCacheDom E1) then
-          (fullPrefixLaw P P.rounds le_rfl x).toReal else 0 :=
-    Finset.sum_congr rfl fun ⟨H, T', vA, vB⟩ _ => by
-      dsimp only; simp only [htr T']
-      by_cases h1 : roAgreesCache H E1 <;> by_cases h2 : T' ⟨0, by omega⟩ = T_1 0 <;>
-        by_cases h3 : HasIntersection vA.queries vB.queries (roCacheDom E1) <;> simp [h1, h2, h3]
-  rw [(Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only).trans hfib,
-    show realPrefixCacheProb P 1 hk1 E1 T_1 =
-      realPrefixCacheProb P 1 hk1 E1 (fun _ => T_1 0) from congrArg _ hT1eq]
-  refine twoTurn_real_inter_fiber_le P hR hsp0 hsp1 δ hδ (T_1 0) E1 fun q hq => ?_
-  have hno := heavyQueryPick_valid_no_heavy P ⟨0, hk1⟩ δ T E1 hv q hq
-  rw [show truncateTranscript hk1 T = fun _ => T_1 0 from hT.trans hT1eq] at hno
-  exact hno.le
+  rintro T1 E1 ⟨T, hT, hv⟩
+  refine le_trans (le_of_eq (Finset.sum_congr rfl fun ⟨H, T', vA, vB⟩ _ => ?_))
+    (twoTurn_real_inter_fiber_le P hR hsp0 hsp1 δ hδ T1 E1 fun q hq => by
+      simpa [hT] using (heavyQueryPick_valid_no_heavy P ⟨0, hk1⟩ δ T E1 hv q hq).le)
+  dsimp only
+  by_cases h1 : roAgreesCache H E1 <;> by_cases h2 : truncateTranscript hk1 T' = T1 <;>
+    by_cases h3 : HasIntersection vA.queries vB.queries (roCacheDom E1) <;> simp [h1, h2, h3]
 
 /-- **Two-Turn Key-Recovery Theorem for `heavyQueryEve δ`** (Layer 2 specialization toward
 `[ImpagliazzoRudich1989]` / `[BarakMahmoody2009]`, `#13735`): for any 2-turn (`rounds = 2`,
@@ -1177,13 +1064,11 @@ theorem heavyQueryEve_twoTurn_truncated_attack (P : ROMKeyAgreement Query Digest
           alicePosteriorKeyProb P E' T (P.bobKey vB.lastState (List.ofFn T)))
       (fun E' _ => mul_nonneg ENNReal.toReal_nonneg (by
         unfold alicePosteriorKeyProb aliceIndepTotal
-        dsimp only
         split_ifs
         · exact le_rfl
-        · refine div_nonneg (Finset.sum_nonneg fun _ _ => ?_) (Finset.sum_nonneg fun _ _ => ?_)
-          · split_ifs <;> [exact mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg;
-              exact le_rfl]
-          · exact mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg))
+        · exact div_nonneg (Finset.sum_nonneg fun _ _ => by
+            split_ifs <;> [exact mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg; exact le_rfl])
+            (Finset.sum_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg)))
       (Finset.mem_univ (heavyQueryEve P δ H T))) ENNReal.toReal_nonneg
   dsimp only [prTruncEve] at *
   have hqd : (P.totalBudget : ℝ) * δ = ε / 2 := by simp only [δ]; field_simp
