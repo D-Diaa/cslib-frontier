@@ -13,9 +13,9 @@ public import CslibFrontier.Foundations.Algebra.Negacyclic
 public import CslibFrontier.Probability.IID
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
+import CslibFrontier.Foundations.Data.Int.Interval
 import CslibFrontier.Probability.StatisticalDistance.Product
 import Mathlib.Data.Finset.Interval
-import Mathlib.Data.Int.Interval
 import Mathlib.Tactic.Positivity
 
 /-!
@@ -59,16 +59,11 @@ of cardinality `2 * B + 1`. -/
 @[expose] noncomputable def polyUniformPMF (d B : ℕ) : PMF (Negacyclic ℤ d) :=
   (PMF.iid (intUniformPMF B) d).map Negacyclic.ofCoeffs
 
-private theorem card_intBox1D (B : ℕ) :
-    (Finset.Icc (-(B : ℤ)) B).card = 2 * B + 1 := by
-  rw [Int.card_Icc]
-  omega
-
 /-- Explicit pointwise probability mass of `intUniformPMF B`. -/
 theorem intUniformPMF_apply (B : ℕ) (x : ℤ) :
     intUniformPMF B x =
       if x ∈ Finset.Icc (-(B : ℤ)) B then ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ else 0 := by
-  rw [intUniformPMF, PMF.uniformOfFinset_apply, card_intBox1D]
+  rw [intUniformPMF, PMF.uniformOfFinset_apply, Int.card_Icc_neg_natCast]
   split_ifs <;> rfl
 
 /-- Support characterization of `intUniformPMF B`: `x ∈ supp ↔ |x| ≤ B`. -/

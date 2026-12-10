@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Combinatorics.SharedSummaries
 public import CslibFrontier.Foundations.Combinatorics.SubsetPairCount
 public import CslibFrontier.Foundations.Data.BitString.Sign
+public import CslibFrontier.Foundations.Data.Int.Interval
 public import CslibFrontier.Foundations.Data.Polynomial.HermiteInterpolation
 public import Mathlib.Algebra.MvPolynomial.Degrees
 public import Mathlib.Algebra.MvPolynomial.Eval
@@ -18,7 +19,6 @@ public import Mathlib.Algebra.MvPolynomial.Polynomial
 public import Mathlib.Algebra.MvPolynomial.Rename
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.Data.Fintype.Pi
-public import Mathlib.Data.Int.Interval
 import CslibFrontier.Tactic.NatDegree
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -142,15 +142,11 @@ assignments when each row has `ℓ₁`-norm at most `D` ([OpenAI2026ETH], pp. 22
 @[expose] def intMeasurementBox (D c : ℕ) : Finset (Fin c → ℤ) :=
   Fintype.piFinset fun _ : Fin c => Icc (-(D : ℤ)) (D : ℤ)
 
-/-- `[-D, D] ∩ ℤ` has cardinality `2 * D + 1`. -/
-theorem card_Icc_neg_natCast (D : ℕ) : #(Icc (-(D : ℤ)) (D : ℤ)) = 2 * D + 1 := by
-  rw [Int.card_Icc]; omega
-
 /-- `intMeasurementBox D c` has cardinality `(2 * D + 1) ^ c`. -/
 @[simp] theorem card_intMeasurementBox (D c : ℕ) :
     #(intMeasurementBox D c) = (2 * D + 1) ^ c := by
-  simp only [intMeasurementBox, Fintype.card_piFinset, card_Icc_neg_natCast, prod_const, card_univ,
-    Fintype.card_fin]
+  simp only [intMeasurementBox, Fintype.card_piFinset, Int.card_Icc_neg_natCast, prod_const,
+    card_univ, Fintype.card_fin]
 
 /-- Any `{0, 1}` inner product against an integer row of `ℓ₁`-norm at most `D` lies in
 `[-D, D] ∩ ℤ`. -/
