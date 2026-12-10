@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.Encryption.IdentityBased
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # The Boneh–Boyen `BB₁` identity-based encryption scheme
@@ -32,12 +33,17 @@ With generators `g₀, g₁, g_T = e(g₀, g₁)`, the scheme is:
 
 Additively, this is the scheme of [BonehBoyen2004], with `g₂ = β • g` and `h = δ • g`
 written in the source groups of an asymmetric pairing so that every value of the security
-reduction is computable from a Decision BDH tuple `(α • g₀, α • g₁, β • g₀, γ • g₁, z)`.
+reduction is computable from a Decision BDH tuple `(α • g₀, α • g₁, β • g₀, γ • g₁, z)`. This
+development is an **unregistered step** after [BonehBoyen2004] (the primary EUROCRYPT 2004 PDF
+was not inspected locally, so no internal section or theorem locators are asserted; registration is
+tracked under `#5739`).
 
 ## Main definitions
 
-* `bb1TypedIBEWith`, `bb1TypedIBE`, `bb1ProbTypedIBE`: the typed scheme over a fixed group, with an
-  arbitrary exponent sampler, exact uniform exponents, or `PrimeOrderGroupFamily.sampleExp`.
+* `BB1MPK`, `BB1MSK`, `BB1SK`, `BB1CT`: typed master public/secret keys, identity secret keys, and
+  ciphertexts.
+* `bb1TypedIBEWith`, `bb1TypedIBE`: the typed scheme over a fixed group, with an arbitrary exponent
+  sampler or exact uniform exponents.
 * `isCanonicalIdWord`: the canonical binary words of identities in `ZMod q`.
 * `bb1WordIBE`: the word-level family of schemes (`Cslib.Crypto.Encryption.WordIBE`) on a group
   generator `gen`, with exponents drawn by `sampleExp`.
@@ -47,15 +53,15 @@ reduction is computable from a Decision BDH tuple `(α • g₀, α • g₁, β
 
 ## Main results
 
-* `bb1TypedIBEWith_correct`, `bb1TypedIBE_correct`, `bb1ProbTypedIBE_correct`: correctness with
-  zero error ([BonehShoup2023], Definition 15.8).
+* `bb1TypedIBEWith_correct`, `bb1TypedIBE_correct`: correctness with zero error
+  ([BonehShoup2023], Definition 15.8).
 * `bb1WordIBE_correct`: word-level correctness for canonical identities and `G_T` messages.
 * `isCanonicalIdWord_injective`: distinct canonical words name distinct identities.
 
 ## References
 
 * [D. Boneh, X. Boyen, *Efficient Selective-ID Secure Identity-Based Encryption Without Random
-  Oracles*, EUROCRYPT 2004][BonehBoyen2004].
+  Oracles*, EUROCRYPT 2004, pp. 223–238][BonehBoyen2004].
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
   Version 0.6][BonehShoup2023], Sections 15.4, 15.6.1–15.6.2, and 15.6.3.2.
 -/
@@ -71,65 +77,67 @@ variable (P : PairingGroupFamily)
 /-! ### The typed scheme over a fixed group -/
 
 /-- Master public key `(u₁, h₁, T) = (α • g₁, δ • g₁, (α * β) • g_T)`. -/
-abbrev BB1MPK (d : P.G₀.Desc) : Type :=
-  P.G₁.Carrier d × P.G₁.Carrier d × P.GT.Carrier d
+@[ext]
+structure BB1MPK (d : P.G₀.Desc) where
+  /-- Public element `u₁ = α • g₁ ∈ G₁`. -/
+  u₁ : P.G₁.Carrier d
+  /-- Blinding element `h₁ = δ • g₁ ∈ G₁`. -/
+  h₁ : P.G₁.Carrier d
+  /-- Target pairing element `T = (α * β) • g_T ∈ G_T`. -/
+  targetT : P.GT.Carrier d
 
 /-- Master secret key `(α, β, δ)`. -/
-abbrev BB1MSK (d : P.G₀.Desc) : Type :=
-  ZMod (P.G₀.order d) × ZMod (P.G₀.order d) × ZMod (P.G₀.order d)
+@[ext]
+structure BB1MSK (d : P.G₀.Desc) where
+  /-- Master exponent `α`. -/
+  α : ZMod (P.G₀.order d)
+  /-- Master exponent `β`. -/
+  β : ZMod (P.G₀.order d)
+  /-- Blinding exponent `δ`. -/
+  δ : ZMod (P.G₀.order d)
 
 /-- Identity secret key `(sk₀, sk₁) ∈ G₀ × G₀`. -/
-abbrev BB1SK (d : P.G₀.Desc) : Type :=
-  P.G₀.Carrier d × P.G₀.Carrier d
+@[ext]
+structure BB1SK (d : P.G₀.Desc) where
+  /-- Primary decryption component `(α * β + r * (id * α + δ)) • g₀`. -/
+  sk₀ : P.G₀.Carrier d
+  /-- Randomness component `r • g₀`. -/
+  sk₁ : P.G₀.Carrier d
 
 /-- Ciphertext `(c₀, c₁, c₂) ∈ G₁ × G₁ × G_T`. -/
-abbrev BB1CT (d : P.G₀.Desc) : Type :=
-  P.G₁.Carrier d × P.G₁.Carrier d × P.GT.Carrier d
-
-/-- Second coordinate `β` of a master secret key `(α, β, δ)`. -/
-abbrev BB1MSK.beta {d : P.G₀.Desc} (msk : BB1MSK P d) : ZMod (P.G₀.order d) :=
-  msk.2.1
-
-/-- Third coordinate `δ` of a master secret key `(α, β, δ)`. -/
-abbrev BB1MSK.delta {d : P.G₀.Desc} (msk : BB1MSK P d) : ZMod (P.G₀.order d) :=
-  msk.2.2
-
-/-- Second coordinate `h₁ = δ • g₁` of a master public key `(u₁, h₁, T)`. -/
-abbrev BB1MPK.h₁ {d : P.G₀.Desc} (mpk : BB1MPK P d) : P.G₁.Carrier d :=
-  mpk.2.1
-
-/-- Third coordinate `T = (α * β) • g_T` of a master public key `(u₁, h₁, T)`. -/
-abbrev BB1MPK.targetT {d : P.G₀.Desc} (mpk : BB1MPK P d) : P.GT.Carrier d :=
-  mpk.2.2
-
-/-- Second coordinate `c₁` of a ciphertext `(c₀, c₁, c₂)`. -/
-abbrev BB1CT.c₁ {d : P.G₀.Desc} (ct : BB1CT P d) : P.G₁.Carrier d :=
-  ct.2.1
-
-/-- Third coordinate `c₂` of a ciphertext `(c₀, c₁, c₂)`. -/
-abbrev BB1CT.c₂ {d : P.G₀.Desc} (ct : BB1CT P d) : P.GT.Carrier d :=
-  ct.2.2
+@[ext]
+structure BB1CT (d : P.G₀.Desc) where
+  /-- Ephemeral base component `s • g₁ ∈ G₁`. -/
+  c₀ : P.G₁.Carrier d
+  /-- Identity-bound component `s • (id • u₁ + h₁) ∈ G₁`. -/
+  c₁ : P.G₁.Carrier d
+  /-- Masked message component `s • T + m ∈ G_T`. -/
+  c₂ : P.GT.Carrier d
 
 /-- The master public key `(α • g₁, δ • g₁, (α * β) • g_T)` of the master secret key
 `(α, β, δ)`. -/
-@[expose] def bb1MPKOf {d : P.G₀.Desc} (msk : BB1MSK P d) : BB1MPK P d :=
-  (msk.1 • P.G₁.generator d, msk.delta • P.G₁.generator d,
-    (msk.1 * msk.beta) • P.GT.generator d)
+@[expose] def bb1MPKOf {d : P.G₀.Desc} (msk : BB1MSK P d) : BB1MPK P d where
+  u₁ := msk.α • P.G₁.generator d
+  h₁ := msk.δ • P.G₁.generator d
+  targetT := (msk.α * msk.β) • P.GT.generator d
 
 /-- The secret key `((α * β + r * (id * α + δ)) • g₀, r • g₀)` for `id` with randomness `r`. -/
 @[expose] def bb1SecretKey {d : P.G₀.Desc} (msk : BB1MSK P d) (id r : ZMod (P.G₀.order d)) :
-    BB1SK P d :=
-  ((msk.1 * msk.beta + r * (id * msk.1 + msk.delta)) • P.G₀.generator d, r • P.G₀.generator d)
+    BB1SK P d where
+  sk₀ := (msk.α * msk.β + r * (id * msk.α + msk.δ)) • P.G₀.generator d
+  sk₁ := r • P.G₀.generator d
 
 /-- The ciphertext `(s • g₁, s • (id • u₁ + h₁), s • T + m)` of `m` to `id` with randomness
 `s`. -/
 @[expose] def bb1Ciphertext {d : P.G₀.Desc} (mpk : BB1MPK P d) (id s : ZMod (P.G₀.order d))
-    (m : P.GT.Carrier d) : BB1CT P d :=
-  (s • P.G₁.generator d, s • (id • mpk.1 + mpk.h₁), s • mpk.targetT + m)
+    (m : P.GT.Carrier d) : BB1CT P d where
+  c₀ := s • P.G₁.generator d
+  c₁ := s • (id • mpk.u₁ + mpk.h₁)
+  c₂ := s • mpk.targetT + m
 
 /-- Decryption `c₂ - (e(sk₀, c₀) - e(sk₁, c₁))`. -/
 @[expose] def bb1Decrypt {d : P.G₀.Desc} (sk : BB1SK P d) (ct : BB1CT P d) : P.GT.Carrier d :=
-  ct.c₂ - (P.pair d sk.1 ct.1 - P.pair d sk.2 ct.c₁)
+  ct.c₂ - (P.pair d sk.sk₀ ct.c₀ - P.pair d sk.sk₁ ct.c₁)
 
 /-- **Exact decryption**: for all exponents, decrypting an encryption of `m` to `id` with a key for
 `id` returns `m`. -/
@@ -137,8 +145,7 @@ theorem bb1Decrypt_ciphertext {d : P.G₀.Desc} (msk : BB1MSK P d)
     (id r s : ZMod (P.G₀.order d)) (m : P.GT.Carrier d) :
     bb1Decrypt P (bb1SecretKey P msk id r) (bb1Ciphertext P (bb1MPKOf P msk) id s m) = m := by
   obtain ⟨a, b, δ⟩ := msk
-  simp only [bb1Decrypt, bb1SecretKey, bb1Ciphertext, bb1MPKOf, BB1MSK.beta, BB1MSK.delta,
-    BB1MPK.h₁, BB1MPK.targetT, BB1CT.c₁, BB1CT.c₂, smul_smul, ← add_smul]
+  simp only [bb1Decrypt, bb1SecretKey, bb1Ciphertext, bb1MPKOf, smul_smul, ← add_smul]
   rw [P.pair_smul_generator_smul_generator, P.pair_smul_generator_smul_generator]
   have h : (s * (a * b)) • P.GT.generator d -
       (((a * b + r * (id * a + δ)) * s) • P.GT.generator d -
@@ -157,7 +164,8 @@ theorem bb1Decrypt_ciphertext {d : P.G₀.Desc} (msk : BB1MSK P d)
     let a ← sample
     let b ← sample
     let δ ← sample
-    return (bb1MPKOf P (a, b, δ), (a, b, δ))
+    let msk : BB1MSK P d := ⟨a, b, δ⟩
+    return (bb1MPKOf P msk, msk)
   keyGen msk id := (fun r => bb1SecretKey P msk id r) <$> sample
   encrypt mpk id m := (fun s => bb1Ciphertext P mpk id s m) <$> sample
   decrypt sk ct := some (bb1Decrypt P sk ct)
@@ -167,13 +175,11 @@ exponent sampler. -/
 theorem bb1TypedIBEWith_correct (d : P.G₀.Desc) (sample : ProbComp (ZMod (P.G₀.order d))) :
     (bb1TypedIBEWith P d sample).Correct := by
   intro keys hkeys id m sk hsk c hc
-  simp only [bb1TypedIBEWith, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
-    PMF.mem_support_pure_iff] at hkeys
-  obtain ⟨a, -, b, -, δ, -, rfl⟩ := hkeys
-  simp only [bb1TypedIBEWith, ProbComp.eval_map, PMF.mem_support_map_iff] at hsk hc
-  obtain ⟨r, -, rfl⟩ := hsk
-  obtain ⟨s, -, rfl⟩ := hc
-  exact congrArg some (bb1Decrypt_ciphertext P (a, b, δ) id r s m)
+  simp only [bb1TypedIBEWith] at hkeys hsk hc
+  supp_cases hkeys with ⟨a, -, b, -, δ, -, rfl⟩
+  supp_cases hsk with ⟨r, -, rfl⟩
+  supp_cases hc with ⟨s, -, rfl⟩
+  exact congrArg some (bb1Decrypt_ciphertext P ⟨a, b, δ⟩ id r s m)
 
 /-- The typed `BB₁` scheme with exact uniform exponents. -/
 @[expose] noncomputable def bb1TypedIBE (d : P.G₀.Desc) :
@@ -181,19 +187,8 @@ theorem bb1TypedIBEWith_correct (d : P.G₀.Desc) (sample : ProbComp (ZMod (P.G�
       (BB1CT P d) :=
   bb1TypedIBEWith P d ($ᵗ ZMod (P.G₀.order d))
 
-/-- The typed `BB₁` scheme with exponents drawn by `sampleExp n d`, within statistical distance
-`1 / 2 ^ n` of uniform each. -/
-@[expose] noncomputable def bb1ProbTypedIBE (n : ℕ) (d : P.G₀.Desc) :
-    IBE (BB1MPK P d) (BB1MSK P d) (ZMod (P.G₀.order d)) (BB1SK P d) (P.GT.Carrier d)
-      (BB1CT P d) :=
-  bb1TypedIBEWith P d ((Nat.cast : ℕ → ZMod (P.G₀.order d)) <$> P.G₀.sampleExp n d)
-
 /-- Correctness of the typed scheme with uniform exponents. -/
 theorem bb1TypedIBE_correct (d : P.G₀.Desc) : (bb1TypedIBE P d).Correct :=
-  bb1TypedIBEWith_correct P d _
-
-/-- Correctness of the typed scheme with `sampleExp` exponents. -/
-theorem bb1ProbTypedIBE_correct (n : ℕ) (d : P.G₀.Desc) : (bb1ProbTypedIBE P n d).Correct :=
   bb1TypedIBEWith_correct P d _
 
 /-! ### Canonical identity words -/
@@ -227,33 +222,37 @@ theorem isCanonicalIdWord_injective {q : ℕ} {w₁ w₂ : List Bool}
 
 /-! ### Word encodings -/
 
-/-- Encoding of a master public key `(d, u₁, h₁, T)`, with encoded group elements. -/
+/-- Right-nested product encoding of a master public key `(d, u₁, h₁, T)` as encoded group words;
+`d`, `u₁`, and `h₁` are length-delimited (`encProd`) and `T` is trailing. -/
 abbrev encBB1MPK : P.G₀.Desc × List Bool × List Bool × List Bool ↪ List Bool :=
   encProd P.G₀.encDesc (encProd encBits (encProd encBits encBits))
 
-/-- Encoding of a master secret key `(d, α, β, δ)`, with binary exponents. -/
+/-- Right-nested product encoding of a master secret key `(d, α, β, δ)` with binary exponents
+(`encNat`); `d`, `α`, and `β` are length-delimited (`encProd`) and `δ` is trailing. -/
 abbrev encBB1MSK : P.G₀.Desc × ℕ × ℕ × ℕ ↪ List Bool :=
   encProd P.G₀.encDesc (encProd encNat (encProd encNat encNat))
 
-/-- Encoding of an identity secret key `(d, sk₀, sk₁)`, with encoded group elements. -/
+/-- Right-nested product encoding of an identity secret key `(d, sk₀, sk₁)` as encoded group words;
+`d` and `sk₀` are length-delimited (`encProd`) and `sk₁` is trailing. -/
 abbrev encBB1SK : P.G₀.Desc × List Bool × List Bool ↪ List Bool :=
   encProd P.G₀.encDesc (encProd encBits encBits)
 
-/-- Encoding of a ciphertext `(c₀, c₁, c₂)` of encoded group elements. -/
+/-- Right-nested product encoding of a ciphertext `(c₀, c₁, c₂)` as encoded group words; `c₀` and
+`c₁` are length-delimited (`encProd`) and `c₂` is trailing. -/
 abbrev encBB1CT : List Bool × List Bool × List Bool ↪ List Bool :=
   encProd encBits (encProd encBits encBits)
 
 /-- The master public key word of the exponents `(α, β, δ)`. -/
 @[expose] def bb1MPKWord (d : P.G₀.Desc) (a b δ : ℕ) : List Bool :=
-  let mpk := bb1MPKOf P ((a : ZMod (P.G₀.order d)), (b : ZMod (P.G₀.order d)),
-    (δ : ZMod (P.G₀.order d)))
-  encBB1MPK P (d, P.G₁.encode d mpk.1, P.G₁.encode d mpk.h₁, P.GT.encode d mpk.targetT)
+  let mpk := bb1MPKOf P ⟨(a : ZMod (P.G₀.order d)), (b : ZMod (P.G₀.order d)),
+    (δ : ZMod (P.G₀.order d))⟩
+  encBB1MPK P (d, P.G₁.encode d mpk.u₁, P.G₁.encode d mpk.h₁, P.GT.encode d mpk.targetT)
 
 /-- The secret key word for identity `id` with randomness `r` under exponents `(α, β, δ)`. -/
 @[expose] def bb1SKWord (d : P.G₀.Desc) (a b δ id r : ℕ) : List Bool :=
-  let sk := bb1SecretKey P ((a : ZMod (P.G₀.order d)), (b : ZMod (P.G₀.order d)),
-    (δ : ZMod (P.G₀.order d))) (id : ZMod (P.G₀.order d)) (r : ZMod (P.G₀.order d))
-  encBB1SK P (d, P.G₀.encode d sk.1, P.G₀.encode d sk.2)
+  let sk := bb1SecretKey P ⟨(a : ZMod (P.G₀.order d)), (b : ZMod (P.G₀.order d)),
+    (δ : ZMod (P.G₀.order d))⟩ (id : ZMod (P.G₀.order d)) (r : ZMod (P.G₀.order d))
+  encBB1SK P (d, P.G₀.encode d sk.sk₀, P.G₀.encode d sk.sk₁)
 
 /-- The ciphertext word of the message word `m` to the identity word `w` with randomness `s`,
 computed with the encoded group operations from the public key words `u₁, h₁, T`. -/
@@ -311,21 +310,19 @@ identity word for `ZMod q`, and both messages are accepted by the `G_T` membersh
 
 /-! ### Word-level correctness -/
 
-/-- Encrypting an encoded message under an honest master public key word computes the encoding of
-the typed ciphertext. -/
-theorem bb1EncryptWord_eq (d : P.G₀.Desc) (a b δ s : ℕ) (w : List Bool) (x : P.GT.Carrier d) :
-    let mpk := bb1MPKOf P ((a : ZMod (P.G₀.order d)), (b : ZMod (P.G₀.order d)),
-      (δ : ZMod (P.G₀.order d)))
+private theorem bb1EncryptWord_eq (d : P.G₀.Desc) (a b δ s : ℕ) (w : List Bool)
+    (x : P.GT.Carrier d) :
+    let mpk := bb1MPKOf P ⟨(a : ZMod (P.G₀.order d)), (b : ZMod (P.G₀.order d)),
+      (δ : ZMod (P.G₀.order d))⟩
     let ct := bb1Ciphertext P mpk (ofBits w : ZMod (P.G₀.order d)) (s : ZMod (P.G₀.order d)) x
-    bb1EncryptWord P d (P.G₁.encode d mpk.1) (P.G₁.encode d mpk.h₁) (P.GT.encode d mpk.targetT) w
-        (P.GT.encode d x) s =
-      encBB1CT (P.G₁.encode d ct.1, P.G₁.encode d ct.c₁, P.GT.encode d ct.c₂) := by
-  simp only [bb1EncryptWord, bb1Ciphertext, BB1CT.c₁, BB1CT.c₂, P.G₁.smul_encode,
+    bb1EncryptWord P d (P.G₁.encode d mpk.u₁) (P.G₁.encode d mpk.h₁) (P.GT.encode d mpk.targetT)
+        w (P.GT.encode d x) s =
+      encBB1CT (P.G₁.encode d ct.c₀, P.G₁.encode d ct.c₁, P.GT.encode d ct.c₂) := by
+  simp only [bb1EncryptWord, bb1Ciphertext, P.G₁.smul_encode,
     P.G₁.add_encode, P.GT.smul_encode, P.GT.add_encode]
 
-/-- Decrypting encoded keys and ciphertexts computes the encoding of the typed plaintext. -/
-theorem bb1DecryptWord_eq (d : P.G₀.Desc) (sk : BB1SK P d) (ct : BB1CT P d) :
-    bb1DecryptWord P d (P.G₀.encode d sk.1) (P.G₀.encode d sk.2) (P.G₁.encode d ct.1)
+private theorem bb1DecryptWord_eq (d : P.G₀.Desc) (sk : BB1SK P d) (ct : BB1CT P d) :
+    bb1DecryptWord P d (P.G₀.encode d sk.sk₀) (P.G₀.encode d sk.sk₁) (P.G₁.encode d ct.c₀)
         (P.G₁.encode d ct.c₁) (P.GT.encode d ct.c₂) =
       P.GT.encode d (bb1Decrypt P sk ct) := by
   simp only [bb1DecryptWord, P.pairEncoded_encode, P.GT.smul_encode, P.GT.add_encode,
@@ -347,16 +344,13 @@ theorem bb1WordIBE_correct (gen : ℕ → ProbComp P.G₀.Desc) (n : ℕ) :
             ∀ c ∈ (ProbComp.eval ((bb1WordIBE P gen n).encrypt keys.1 w (P.GT.encode d x))).support,
               (bb1WordIBE P gen n).decrypt sk c = some (P.GT.encode d x) := by
   intro keys hkeys
-  simp only [bb1WordIBE, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
-    PMF.mem_support_pure_iff] at hkeys
-  obtain ⟨d, -, a, -, b, -, δ, -, rfl⟩ := hkeys
+  simp only [bb1WordIBE] at hkeys
+  supp_cases hkeys with ⟨d, -, a, -, b, -, δ, -, rfl⟩
   refine ⟨d, a, b, δ, rfl, fun w x hw sk hsk c hc => ?_⟩
-  simp only [bb1WordIBE, Function.partialInv_left (encBB1MSK P).injective, hw, ↓reduceIte,
-    ProbComp.eval_map, PMF.mem_support_map_iff] at hsk
-  obtain ⟨r, -, rfl⟩ := hsk
-  simp only [bb1WordIBE, bb1MPKWord, Function.partialInv_left (encBB1MPK P).injective,
-    ProbComp.eval_map, PMF.mem_support_map_iff] at hc
-  obtain ⟨s, -, rfl⟩ := hc
+  simp only [bb1WordIBE, Function.partialInv_left (encBB1MSK P).injective, hw, ↓reduceIte] at hsk
+  supp_cases hsk with ⟨r, -, rfl⟩
+  simp only [bb1WordIBE, bb1MPKWord, Function.partialInv_left (encBB1MPK P).injective] at hc
+  supp_cases hc with ⟨s, -, rfl⟩
   simp only [bb1WordIBE, bb1SKWord, bb1EncryptWord_eq, Function.partialInv_left
     (encBB1SK P).injective, Function.partialInv_left (encBB1CT).injective, bb1DecryptWord_eq]
   rw [bb1Decrypt_ciphertext]
@@ -399,8 +393,7 @@ enc_structure encBB1SimCaller (P : PairingGroupFamily) : BB1SimCaller P where
 
 /-- The simulated secret key word for the identity word `w ≠ id*` with randomness `r'`:
 `(r' • ((id - id*) • u₀ + δ • g₀) - (δ * inv) • v₀, r' • g₀ - inv • v₀)` with
-`inv = (id - id*)⁻¹`, a real key with randomness `r = r' - β * inv` ([BonehBoyen2004],
-Theorem 4.1). -/
+`inv = (id - id*)⁻¹`, a real key with randomness `r = r' - β * inv` ([BonehBoyen2004]). -/
 @[expose] def bb1SimKeyWord (c : BB1SimCaller P) (w : List Bool) (r : ℕ) : List Bool :=
   let d := c.groupParameters
   let q := P.G₀.order d

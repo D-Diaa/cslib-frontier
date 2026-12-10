@@ -7,8 +7,7 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-public import CslibFrontier.Crypto.Computational.BonehBoyenIBE
-import CslibFrontier.Crypto.Computational.BonehBoyenIBE.Security
+import CslibFrontier.Crypto.Computational.BonehBoyenIBE
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
@@ -30,6 +29,8 @@ scheme, its admissibility predicate and its simulator behave as intended on conc
 * [D. Boneh, X. Boyen, *Efficient Selective-ID Secure Identity-Based Encryption Without Random
   Oracles*, EUROCRYPT 2004][BonehBoyen2004].
 -/
+
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.Crypto.BonehBoyenIBE
 
@@ -96,24 +97,14 @@ private noncomputable abbrev P11 : PairingGroupFamily where
 
 /-! ### The typed scheme -/
 
-example : (bb1TypedIBE P11 ()).Correct := bb1TypedIBE_correct P11 ()
-
-example (n : ℕ) : (bb1ProbTypedIBE P11 n ()).Correct := bb1ProbTypedIBE_correct P11 n ()
-
 /-- A concrete decryption, under the master secret key `(2, 5, 9)`, of the encryption of `7` to the
 identity `3`, with key randomness `4` and encryption randomness `6`. -/
 example :
-    bb1Decrypt P11 (bb1SecretKey P11 ((2, 5, 9) : BB1MSK P11 ()) 3 4)
-      (bb1Ciphertext P11 (bb1MPKOf P11 ((2, 5, 9) : BB1MSK P11 ())) 3 6 7) = 7 := by
+    bb1Decrypt P11 (bb1SecretKey P11 (⟨2, 5, 9⟩ : BB1MSK P11 ()) 3 4)
+      (bb1Ciphertext P11 (bb1MPKOf P11 (⟨2, 5, 9⟩ : BB1MSK P11 ())) 3 6 7) = 7 := by
   decide
 
-example (msk : BB1MSK P11 ()) (r s : ZMod 11) :
-    bb1Decrypt P11 (bb1SecretKey P11 msk 3 r) (bb1Ciphertext P11 (bb1MPKOf P11 msk) 3 s 7) = 7 :=
-  bb1Decrypt_ciphertext P11 msk 3 r s 7
-
 /-! ### The word-level scheme -/
-
-example (n : ℕ) := bb1WordIBE_correct P11 (fun _ => pure ()) n
 
 /-- The words of the master public key `(2 • g₁, 9 • g₁, 10 • g_T)` of `(α, β, δ) = (2, 5, 9)` and
 of the key `(4 • g₀, 4 • g₀)` for the identity `3` with randomness `4`. -/
@@ -140,11 +131,6 @@ example : isCanonicalIdWord 11 [true, false] = false := by decide
 /-- A canonical word of a natural number `≥ 11` is not an identity of `ZMod 11`. -/
 example : isCanonicalIdWord 11 (encNat 12) = false := by decide
 
-/-- The canonical word of the identity `3` is unique. -/
-example {w : List Bool} (hw : isCanonicalIdWord 11 w = true) (h : (ofBits w : ZMod 11) = 3) :
-    w = encNat 3 :=
-  isCanonicalIdWord_injective hw (by decide) (by rw [h, ofBits_encNat]; rfl)
-
 /-! ### The `G_T` membership test, the group generator and the reduction -/
 
 /-- Membership in `G_T = ZMod 11`: the canonical words of residues. -/
@@ -170,44 +156,20 @@ private noncomputable def gen11 (_ : ℕ) : ProbComp P11.G₀.Desc := pure ()
 private theorem gen11_isPPT : IsPPTOn encUnary P11.G₀.encDesc gen11 :=
   (ComputableInPolyTime.const ()).isPPTOn
 
-/-- **Joint satisfiability** of the hypotheses of `ibeSelectiveOn_bb1WordIBE` other than Decision
-BDH (which fails for every constant group generator). -/
-example :
-    IsPPTOn encUnary P11.G₀.encDesc gen11 ∧
-      ComputableInPolyTime isElem11 (encProd P11.G₀.encDesc encBits) encBool ∧
-      ∀ d w, isElem11 (d, w) = true → w ∈ Set.range (P11.GT.encode d) :=
-  ⟨gen11_isPPT, isElem11_polyTime, isElem11_sound⟩
-
-example (hDBDH : P11.DecisionBDH fun n => ProbComp.eval (gen11 n)) :
-    Encryption.IBESelectiveOn (bb1Valid P11 isElem11) encBits (bb1WordIBE P11 gen11) :=
-  ibeSelectiveOn_bb1WordIBE P11 gen11_isPPT hDBDH isElem11_polyTime isElem11_sound
-
 /-- Admissible challenges exist: the identity `3` with the messages `1` and `2`, under every honest
 master public key word. -/
-example (n : ℕ) (msk : BB1MSK P11 ()) :
-    bb1Valid P11 isElem11 n (bb1MPKWordZ P11 () msk) (encNat 3, encNat 1) (encNat 3, encNat 2) =
+example (n a b δ : ℕ) :
+    bb1Valid P11 isElem11 n (bb1MPKWord P11 () a b δ) (encNat 3, encNat 1) (encNat 3, encNat 2) =
       true := by
-  rw [bb1Valid_mpkWordZ]
+  simp only [bb1Valid, bb1MPKWord, Function.partialInv_left (encBB1MPK P11).injective]
   decide
 
 /-- Distinct challenge identities are not admissible. -/
-example (n : ℕ) (msk : BB1MSK P11 ()) :
-    bb1Valid P11 isElem11 n (bb1MPKWordZ P11 () msk) (encNat 3, encNat 1) (encNat 4, encNat 1) =
+example (n a b δ : ℕ) :
+    bb1Valid P11 isElem11 n (bb1MPKWord P11 () a b δ) (encNat 3, encNat 1) (encNat 4, encNat 1) =
       false := by
-  unfold bb1Valid
-  split
-  · simp only [show (encNat 3 == encNat 4) = false by decide, Bool.false_and]
-  · rfl
-
-/-- **Key simulation** at `id = 4 ≠ 3 = id*`. -/
-example (n b r : ℕ) (α β : ZMod 11) :
-    bb1SimKeyWord P11 ⟨n, (), P11.G₀.encode () (α • 1), P11.G₀.encode () (β • 1), b, encNat 3⟩
-        (encNat 4) r =
-      bb1SKEnc P11 () (bb1SecretKey P11 (α, β, (b : ZMod 11) - 3 * α) 4
-        ((r : ZMod 11) - β * (4 - 3)⁻¹)) := by
-  have h := bb1SimKeyWord_eq P11 n () α β b (w := encNat 4) (t := encNat 3) (by decide)
-    (by decide) (by decide) r
-  simpa [ofBits_encNat] using h
+  simp only [bb1Valid, bb1MPKWord, Function.partialInv_left (encBB1MPK P11).injective]
+  decide
 
 /-- The simulated key for `id = 4` with randomness `3`, on `u₀ = 2 • g₀`, `v₀ = 5 • g₀`, blinding
 exponent `7` and target `3`, is the real key for `4` under `(2, 5, 7 - 3 * 2)` with randomness
@@ -221,7 +183,7 @@ example :
 some pairing group family has a PPT group generator and a sound polynomial-time `G_T` membership
 test under which, at every security parameter and for every supported key pair of `bb1WordIBE`, a
 challenge with two distinct messages is admissible. -/
-public theorem exists_bb1WordIBE_admissible :
+private theorem exists_bb1WordIBE_admissible :
     ∃ (P : PairingGroupFamily) (gen : ℕ → ProbComp P.G₀.Desc)
       (isElemT : P.G₀.Desc × List Bool → Bool),
       IsPPTOn encUnary P.G₀.encDesc gen ∧
@@ -232,22 +194,7 @@ public theorem exists_bb1WordIBE_admissible :
   refine ⟨P11, gen11, isElem11, gen11_isPPT, isElem11_polyTime, isElem11_sound,
     fun n keys hkeys => ⟨encNat 3, encNat 1, encNat 2, by decide, ?_⟩⟩
   obtain ⟨⟨⟩, a, b, δ, rfl, -⟩ := bb1WordIBE_correct P11 gen11 n keys hkeys
-  rw [bb1MPKWord_eq, bb1Valid_mpkWordZ]
+  simp only [bb1Valid, bb1MPKWord, Function.partialInv_left (encBB1MPK P11).injective]
   decide
-
-/-- A constant selective adversary: target `3`, messages `1` and `2`, guess `false`. -/
-private noncomputable def constAdv : Encryption.SelectiveIBEAdversaryOf (List Bool) where
-  target _ := pure (encNat 3, [])
-  choose _ _ _ := pure ((encNat 1, encNat 2), [])
-  guess _ _ _ := pure false
-
-private theorem constAdv_isPPT : constAdv.IsPPT encBits where
-  target := (ComputableInPolyTime.const _).isPPTOn
-  choose := (ComputableInPolyTime.const _).isOraclePPTOn
-  guess := (ComputableInPolyTime.const _).isOraclePPTOn
-
-/-- The reduction is PPT on a concrete adversary and membership test. -/
-example (bit : Bool) : (bb1SelectiveToDBDH P11 isElem11 constAdv bit).IsPPT :=
-  isPPT_bb1SelectiveToDBDH P11 isElem11_polyTime constAdv_isPPT bit
 
 end CslibFrontierTests.Crypto.BonehBoyenIBE
