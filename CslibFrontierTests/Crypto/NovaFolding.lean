@@ -11,30 +11,34 @@ public import CslibFrontier.Crypto.Protocols.NovaFolding
 public import CslibFrontier.Probability.PMF.Uniform
 public import Mathlib.Algebra.Field.ZMod
 import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Ring
 
 /-!
-# Concrete and Boundary Tests for Nova IVC and Relaxed R1CS Folding
+# Concrete and Boundary Tests for Nova Relaxed R1CS Folding
 
-Concrete `ZMod 17` witnesses and boundary checks exercising
+Concrete `ZMod 17`, `PrimeOrderGroupFamily`, and free-module checks exercising
 `CslibFrontier.Crypto.Protocols.NovaFolding`:
 1. Satisfying two standard cubic R1CS instances (`x₀ = w₀³`) with nonzero cross-term
-   `T = ![16, 12]`, folding completeness at challenges `1, 2, 3`, and Vandermonde extraction
+   `T = ![16, 12]`, folding completeness (`nova_fold_complete`), and 3-challenge extraction
    recovering `(W₁, W₂, T, 4)`.
-2. Two-step IVC folding invariant from the trivial base accumulator yielding `u = 5`, `E ≠ 0`, and
-   agreement with `novaIVCVerifierFold`.
-3. Collision witness on `gW` exercising the `Sum.inr` discrete-log extraction branch of
-   `novaExtractThreeChallenge`.
-4. Free `ZMod 17`-module (`Fin 5 → ZMod 17`) instantiation witnessing
-   `∀ rel, ¬ IsNontrivialDLRelation` non-vacuously and firing
-   `nova_fold_interactive_soundness_le` on an unsatisfiable target.
+2. Two-step iterated folding completeness from `novaTrivialInstance` / `novaTrivialWitness`,
+   yielding `u = 5`, `E ≠ 0`, and agreement with `novaIVCVerifierFold`.
+3. Discrete-log collision branch on `gW`: both via
+   `novaExtractThreeChallenge_eq_inr_of_foldWitness_ne` and via a genuine 3-satisfying `ZMod 17`
+   colliding instance exercising `nova_fold_threeChallenge_extract` and
+   `nova_fold_threeChallenge_extract_standard`.
+4. `PrimeOrderGroupFamily` composition of `nova_fold_threeChallenge_extract` with
+   `extractDL_of_fin_one_dlRelation` and `extractDL_of_dlRelation`, plus
+   `vecPedersenLaw_perfectHiding`.
+5. Free `ZMod 17`-module (`Fin 5 → ZMod 17`) instantiation witnessing `ck.gW`-binding non-vacuously
+   and firing `nova_fold_accepting_card_le_two_of_gW_binding` and
+   `nova_fold_interactive_soundness_le_of_gW_binding` on an unsatisfiable target.
 -/
 
 @[expose] public section
 
 namespace CslibFrontierTests.Crypto.NovaFolding
 
-open Cslib.Crypto.Protocols.NovaFolding Cslib.Probability
+open Cslib.Crypto Cslib.Crypto.Protocols.NovaFolding Cslib.Probability
 open scoped ENNReal
 
 local instance : Fact (Nat.Prime 17) := ⟨by decide⟩
@@ -97,6 +101,8 @@ theorem novaFold_zmod17_complete_and_extract :
       (novaFoldInstance U₁ U₂ commT 2).IsSatisfied exR1CS17 exKey17 W'₁ ∧
       (novaFoldInstance U₁ U₂ commT 3).IsSatisfied exR1CS17 exKey17 W'₂ ∧
       novaExtractThreeChallenge (1 : ZMod 17) 2 3 W'₀ W'₁ W'₂ = Sum.inl (W₁, W₂, T, 4) ∧
+      novaExtractThreeChallengeStandard (1 : ZMod 17) 2 3 W'₀ W'₁ W'₂ =
+        Sum.inl (W₁, exW₂, 5) ∧
       T = ![16, 12] := by
   have hU₁ : (toCommittedRelaxed (m := 2) (vecPedersen exKey17.gW exKey17.h exW₁ 2)
       exX₁).IsSatisfied exR1CS17 exKey17 (toRelaxedWitness (m := 2) exW₁ 2) :=
@@ -104,12 +110,25 @@ theorem novaFold_zmod17_complete_and_extract :
   have hU₂ : (toCommittedRelaxed (m := 2) (vecPedersen exKey17.gW exKey17.h exW₂ 5)
       exX₂).IsSatisfied exR1CS17 exKey17 (toRelaxedWitness (m := 2) exW₂ 5) :=
     (isSatisfied_toCommittedRelaxed_iff exR1CS17 exKey17 _ exX₂ exW₂ 5).mpr ⟨rfl, ex_sat_standard₂⟩
-  exact ⟨nova_fold_complete exR1CS17 exKey17 _ _ _ _ hU₁ hU₂ 4 1,
+  have hExt : novaExtractThreeChallenge (1 : ZMod 17) 2 3
+      (novaFoldWitness (toRelaxedWitness exW₁ 2) (toRelaxedWitness exW₂ 5)
+        (novaCrossTerm exR1CS17 1 exX₁ exW₁ 1 exX₂ exW₂) 4 1)
+      (novaFoldWitness (toRelaxedWitness exW₁ 2) (toRelaxedWitness exW₂ 5)
+        (novaCrossTerm exR1CS17 1 exX₁ exW₁ 1 exX₂ exW₂) 4 2)
+      (novaFoldWitness (toRelaxedWitness exW₁ 2) (toRelaxedWitness exW₂ 5)
+        (novaCrossTerm exR1CS17 1 exX₁ exW₁ 1 exX₂ exW₂) 4 3) =
+      Sum.inl (toRelaxedWitness exW₁ 2, toRelaxedWitness exW₂ 5,
+        novaCrossTerm exR1CS17 1 exX₁ exW₁ 1 exX₂ exW₂, 4) :=
+    novaExtractThreeChallenge_novaFoldWitness
+      (by decide : (1 : ZMod 17) ≠ 2) (by decide) (by decide) _ _ _ _
+  refine ⟨nova_fold_complete exR1CS17 exKey17 _ _ _ _ hU₁ hU₂ 4 1,
     nova_fold_complete exR1CS17 exKey17 _ _ _ _ hU₁ hU₂ 4 2,
     nova_fold_complete exR1CS17 exKey17 _ _ _ _ hU₁ hU₂ 4 3,
-    novaExtractThreeChallenge_novaFoldWitness
-      (by decide : (1 : ZMod 17) ≠ 2) (by decide) (by decide) _ _ _ _,
-    ex_crossTerm_ne_zero.1⟩
+    hExt, ?_, ex_crossTerm_ne_zero.1⟩
+  dsimp only [novaExtractThreeChallengeStandard, toCommittedRelaxed]
+  rw [show (toRelaxedWitness (m := 2) (q := 17) exW₁ 2).W = exW₁ from rfl,
+    show (toRelaxedWitness (m := 2) (q := 17) exW₂ 5).W = exW₂ from rfl, hExt]
+  simp only [toRelaxedWitness, ↓reduceIte]
 
 theorem novaIVC_zmod17_twoStep_witness :
     let steps : List (NovaIVCStep 17 1 2) := [⟨exX₁, exW₁, 2, 1, 2⟩, ⟨exX₂, exW₂, 5, 4, 3⟩]
@@ -138,38 +157,100 @@ theorem novaIVC_zmod17_twoStep_witness :
   exact ⟨nova_ivc_from_trivial_invariant exR1CS17 exKey17 steps hsteps,
     novaIVCFold_fst_eq_verifierFold exR1CS17 exKey17 _ steps, hvals.1, hvals.2⟩
 
+/-- R1CS over `ZMod 17` (`m = 1, l = 1, n = 2`) with constraint `w₀ * u = u * x₀` (leaving `w₁`
+unconstrained), permitting a genuinely satisfying third folded witness carrying a `gW` collision. -/
+def colR1CS17 : R1CSInstance (ZMod 17) 1 1 2 where
+  A := ![![0, 0, 1, 0]]
+  B := ![![1, 0, 0, 0]]
+  C := ![![0, 1, 0, 0]]
+
+/-- Commitment key over `ZMod 17` with explicit collision `1 * gW 1 + 6 * h = 11 + 6 = 0`. -/
+def colKey17 : NovaCommitmentKey 17 (ZMod 17) 1 2 where
+  gW := ![1, 11]
+  gE := ![5]
+  h := 1
+
 theorem novaFold_zmod17_dlRelation_witness :
-    let W₁ : RelaxedR1CSWitness 17 2 2 := toRelaxedWitness exW₁ 2
-    let W₂ : RelaxedR1CSWitness 17 2 2 := toRelaxedWitness exW₂ 5
-    let T := novaCrossTerm exR1CS17 1 exX₁ exW₁ 1 exX₂ exW₂
+    let W₁ : RelaxedR1CSWitness 17 1 2 := toRelaxedWitness ![2, 0] 1
+    let W₂ : RelaxedR1CSWitness 17 1 2 := toRelaxedWitness ![3, 0] 2
+    let T := novaCrossTerm colR1CS17 1 ![2] W₁.W 1 ![3] W₂.W
+    let commT := vecPedersen colKey17.gE colKey17.h T 4
+    let U₁ : CommittedRelaxedR1CS 17 (ZMod 17) 1 1 :=
+      toCommittedRelaxed (vecPedersen colKey17.gW colKey17.h W₁.W 1) ![2]
+    let U₂ : CommittedRelaxedR1CS 17 (ZMod 17) 1 1 :=
+      toCommittedRelaxed (vecPedersen colKey17.gW colKey17.h W₂.W 2) ![3]
     let W'₀ := novaFoldWitness W₁ W₂ T 4 1
     let W'₁ := novaFoldWitness W₁ W₂ T 4 2
-    let W'₂_cheat : RelaxedR1CSWitness 17 2 2 :=
+    let W'₂_cheat : RelaxedR1CSWitness 17 1 2 :=
       { novaFoldWitness W₁ W₂ T 4 3 with
-        W := (novaFoldWitness W₁ W₂ T 4 3).W + ![11, 0]
-        rW := (novaFoldWitness W₁ W₂ T 4 3).rW + 16 }
-    ∃ rel : DLRelation 17 2 2,
-      novaExtractThreeChallenge (1 : ZMod 17) 2 3 W'₀ W'₁ W'₂_cheat = Sum.inr rel ∧
-      IsNontrivialDLRelation exKey17 rel ∧ rel.aW ≠ 0 := by
-  dsimp only
-  have hW_eq : novaExtractW (1 : ZMod 17) 2
-      (novaFoldWitness (toRelaxedWitness (m := 2) exW₁ 2) (toRelaxedWitness (m := 2) exW₂ 5)
-        (novaCrossTerm exR1CS17 1 exX₁ exW₁ 1 exX₂ exW₂) 4 1)
-      (novaFoldWitness (toRelaxedWitness (m := 2) exW₁ 2) (toRelaxedWitness (m := 2) exW₂ 5)
-        (novaCrossTerm exR1CS17 1 exX₁ exW₁ 1 exX₂ exW₂) 4 2) =
-      ((exW₁, 2), (exW₂, 5)) := by
-    have hinv : (2 - 1 : ZMod 17) = 1 := by decide
-    simp only [novaExtractW, vandermonde2Inv, novaFoldWitness, toRelaxedWitness, hinv, div_one,
-      Matrix.cons_val_zero, Matrix.cons_val_one]
-    refine Prod.ext (Prod.ext ?_ (by ring)) (Prod.ext ?_ (by ring))
-    · ext i; fin_cases i <;> simp <;> ring
-    · ext i; fin_cases i <;> simp <;> ring
-  refine ⟨⟨-![11, 0], 0, -16⟩, ?_, ⟨by unfold exKey17; decide, Or.inl (by decide)⟩, by decide⟩
-  unfold novaExtractThreeChallenge
-  rw [hW_eq]
-  have hne : ¬ (exW₁ + (3 : ZMod 17) • exW₂ = exW₁ + (3 : ZMod 17) • exW₂ + ![11, 0]) := by
-    unfold exW₁ exW₂; decide
-  simp only [novaFoldWitness, toRelaxedWitness, hne, ↓reduceIte, sub_add_cancel_left]
+        W := (novaFoldWitness W₁ W₂ T 4 3).W + ![0, 1]
+        rW := (novaFoldWitness W₁ W₂ T 4 3).rW + 6 }
+    (novaFoldInstance U₁ U₂ commT 1).IsSatisfied colR1CS17 colKey17 W'₀ ∧
+      (novaFoldInstance U₁ U₂ commT 2).IsSatisfied colR1CS17 colKey17 W'₁ ∧
+      (novaFoldInstance U₁ U₂ commT 3).IsSatisfied colR1CS17 colKey17 W'₂_cheat ∧
+      ∃ rel : DLRelation 17 1 2,
+        novaExtractThreeChallenge (1 : ZMod 17) 2 3 W'₀ W'₁ W'₂_cheat = Sum.inr rel ∧
+        IsNontrivialDLRelation colKey17 rel ∧ rel.aW ≠ 0 ∧ rel.aE = 0 := by
+  intro W₁ W₂ T commT U₁ U₂ W'₀ W'₁ W'₂_cheat
+  have hs₁ : colR1CS17.IsSatisfied ![2] ![2, 0] := by
+    unfold R1CSInstance.IsSatisfied colR1CS17 assembleZ; decide
+  have hs₂ : colR1CS17.IsSatisfied ![3] ![3, 0] := by
+    unfold R1CSInstance.IsSatisfied colR1CS17 assembleZ; decide
+  have hU₁ : U₁.IsSatisfied colR1CS17 colKey17 W₁ :=
+    (isSatisfied_toCommittedRelaxed_iff colR1CS17 colKey17 _ ![2] W₁.W 1).mpr ⟨rfl, hs₁⟩
+  have hU₂ : U₂.IsSatisfied colR1CS17 colKey17 W₂ :=
+    (isSatisfied_toCommittedRelaxed_iff colR1CS17 colKey17 _ ![3] W₂.W 2).mpr ⟨rfl, hs₂⟩
+  have hsat₀ := nova_fold_complete colR1CS17 colKey17 U₁ U₂ W₁ W₂ hU₁ hU₂ 4 1
+  have hsat₁ := nova_fold_complete colR1CS17 colKey17 U₁ U₂ W₁ W₂ hU₁ hU₂ 4 2
+  have hsat₂ : (novaFoldInstance U₁ U₂ commT 3).IsSatisfied colR1CS17 colKey17 W'₂_cheat := by
+    unfold CommittedRelaxedR1CS.IsSatisfied RelaxedR1CS.IsSatisfied novaFoldInstance W'₂_cheat
+      novaFoldWitness commT T U₁ U₂ W₁ W₂ toCommittedRelaxed toRelaxedWitness novaCrossTerm
+      colR1CS17 colKey17 assembleZ vecPedersen
+    decide
+  have hne : W₁.W + (3 : ZMod 17) • W₂.W ≠ W'₂_cheat.W := by
+    unfold W'₂_cheat novaFoldWitness W₁ W₂ toRelaxedWitness
+    decide
+  have hext_eq := novaExtractThreeChallenge_eq_inr_of_foldWitness_ne (q := 17) (r₂ := 3)
+    (by decide : (1 : ZMod 17) ≠ 2) W₁ W₂ T 4 W'₂_cheat hne
+  have hext_spec := nova_fold_threeChallenge_extract colR1CS17 colKey17 U₁ U₂ commT
+    (by decide : (1 : ZMod 17) ≠ 2) (by decide) (by decide) W'₀ W'₁ W'₂_cheat hsat₀ hsat₁ hsat₂
+  rw [hext_eq] at hext_spec
+  exact ⟨hsat₀, hsat₁, hsat₂, _, hext_eq, hext_spec⟩
+
+/-- End-to-end `PrimeOrderGroupFamily` composition: for `n = 1`, `gW = ![F.generator d]`, and
+`h = α • F.generator d` (`h ≠ 0`), vector Pedersen is perfectly hiding
+(`vecPedersenLaw_perfectHiding`) and any `Sum.inr` relation emitted by
+`nova_fold_threeChallenge_extract` recovers the trapdoor `α` via `extractDL_of_fin_one_dlRelation`
+and `extractDL_of_dlRelation`. -/
+theorem novaFold_primeOrder_dl_extract_and_hiding (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (α : ZMod (F.order d)) (hh : α • F.generator d ≠ 0) {m l : ℕ}
+    (S : R1CSInstance (ZMod (F.order d)) m l 1)
+    (γE : Fin m → ZMod (F.order d)) (U₁ U₂ : CommittedRelaxedR1CS (F.order d) (F.Carrier d) m l)
+    (commT : F.Carrier d) {r₀ r₁ r₂ : ZMod (F.order d)}
+    (h01 : r₀ ≠ r₁) (h02 : r₀ ≠ r₂) (h12 : r₁ ≠ r₂)
+    (W'₀ W'₁ W'₂ : RelaxedR1CSWitness (F.order d) m 1)
+    (hsat₀ : (novaFoldInstance U₁ U₂ commT r₀).IsSatisfied S
+      ⟨fun _ => 1 • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩ W'₀)
+    (hsat₁ : (novaFoldInstance U₁ U₂ commT r₁).IsSatisfied S
+      ⟨fun _ => 1 • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩ W'₁)
+    (hsat₂ : (novaFoldInstance U₁ U₂ commT r₂).IsSatisfied S
+      ⟨fun _ => 1 • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩ W'₂)
+    {rel : DLRelation (F.order d) m 1}
+    (hinr : novaExtractThreeChallenge r₀ r₁ r₂ W'₀ W'₁ W'₂ = Sum.inr rel) :
+    vecPedersenLaw F d (fun _ : Fin 1 => F.generator d) (α • F.generator d) ![0] =
+        vecPedersenLaw F d (fun _ : Fin 1 => F.generator d) (α • F.generator d) ![1] ∧
+      rel.b ≠ 0 ∧ (-rel.b)⁻¹ * rel.aW 0 = α ∧
+      (-rel.b)⁻¹ * ((∑ i, rel.aW i * 1) + ∑ j, rel.aE j * γE j) = α := by
+  have hext := nova_fold_threeChallenge_extract S
+    ⟨fun _ => 1 • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩
+    U₁ U₂ commT h01 h02 h12 W'₀ W'₁ W'₂ hsat₀ hsat₁ hsat₂
+  rw [hinr] at hext
+  rcases hext with ⟨hrel, haW, haE⟩
+  have hfin1 := extractDL_of_fin_one_dlRelation F d (fun j => γE j • F.generator d) α
+    (by simpa only [one_smul] using hrel.1) haE haW
+  have hgen := extractDL_of_dlRelation F d (fun _ => 1) γE α
+    (by simpa only [one_smul] using hrel.1) hfin1.1
+  exact ⟨vecPedersenLaw_perfectHiding F d _ hh ![0] ![1], hfin1.1, hfin1.2, hgen⟩
 
 /-- Standard-basis commitment key in the rank-5 free `ZMod 17`-module `Fin 5 → ZMod 17`. -/
 def freeKey17 : NovaCommitmentKey 17 (Fin 5 → ZMod 17) 2 2 where
@@ -177,23 +258,15 @@ def freeKey17 : NovaCommitmentKey 17 (Fin 5 → ZMod 17) 2 2 where
   gE j := Pi.single ⟨2 + j.val, by omega⟩ 1
   h := Pi.single 4 1
 
-theorem freeKey17_no_nontrivial_dl :
-    ∀ rel : DLRelation 17 2 2, ¬ IsNontrivialDLRelation freeKey17 rel := by
-  intro rel ⟨hzero, hne⟩
-  have h0 := congr_fun hzero 0
-  have h1 := congr_fun hzero 1
-  have h2 := congr_fun hzero 2
-  have h3 := congr_fun hzero 3
-  have h4 := congr_fun hzero 4
-  simp only [freeKey17, Fin.sum_univ_two, Fin.isValue, Pi.add_apply, Pi.smul_apply,
-    Pi.single_apply, smul_eq_mul, Pi.zero_apply] at h0 h1 h2 h3 h4
-  norm_num at h0 h1 h2 h3 h4
-  have haW : rel.aW = 0 := funext fun i => by fin_cases i <;> assumption
-  have haE : rel.aE = 0 := funext fun j => by fin_cases j <;> assumption
-  rcases hne with h | h | h
-  · exact h haW
-  · exact h haE
-  · exact h h4
+theorem freeKey17_gW_binding :
+    ∀ (v₁ v₂ : Fin 2 → ZMod 17) (r₁ r₂ : ZMod 17),
+      vecPedersen freeKey17.gW freeKey17.h v₁ r₁ = vecPedersen freeKey17.gW freeKey17.h v₂ r₂ →
+        v₁ = v₂ := by
+  intro v₁ v₂ r₁ r₂ heq
+  ext i
+  have hi := congr_fun heq ⟨i.val, by omega⟩
+  fin_cases i <;>
+    simpa [freeKey17, vecPedersen, Fin.sum_univ_two, Fin.isValue] using hi
 
 theorem novaFold_zmod17_freeModule_interactive_soundness :
     let U₁ : CommittedRelaxedR1CS 17 (Fin 5 → ZMod 17) 2 1 :=
@@ -203,30 +276,31 @@ theorem novaFold_zmod17_freeModule_interactive_soundness :
         (vecPedersen freeKey17.gW freeKey17.h (![1, 1] : Fin 2 → ZMod 17) (0 : ZMod 17))
         (![5] : Fin 1 → ZMod 17)
     ∀ (commT : Fin 5 → ZMod 17) (P : ZMod 17 → RelaxedR1CSWitness 17 2 2),
-      ((PMF.uniformOfFintype (ZMod 17)).map fun r =>
-          decide ((novaFoldInstance U₁ U_bad commT r).IsSatisfied exR1CS17 freeKey17 (P r))) true ≤
-        (2 : ENNReal) / 17 := by
+      (Finset.univ.filter fun r : ZMod 17 =>
+          (novaFoldInstance U₁ U_bad commT r).IsSatisfied exR1CS17 freeKey17 (P r)).card ≤ 2 ∧
+        ((PMF.uniformOfFintype (ZMod 17)).map fun r =>
+            decide ((novaFoldInstance U₁ U_bad commT r).IsSatisfied exR1CS17 freeKey17
+              (P r))) true ≤ (2 : ENNReal) / 17 := by
   intro U₁ U_bad commT P
-  refine nova_fold_interactive_soundness_le exR1CS17 freeKey17 U₁ U_bad commT
-    (Or.inr ?_) freeKey17_no_nontrivial_dl P
-  rintro ⟨W_bad, hE, hW, hR⟩
-  have hE0 : W_bad.E = 0 := by
-    have hE' : (∑ j : Fin 2, W_bad.E j • freeKey17.gE j) + W_bad.rE • freeKey17.h = 0 := by
-      simpa [U_bad, toCommittedRelaxed, vecPedersen] using hE
-    ext j
-    have hj := congr_fun hE' ⟨2 + j.val, by omega⟩
-    fin_cases j <;> simpa [freeKey17, Fin.sum_univ_two] using hj
-  have hWval : W_bad.W = (![1, 1] : Fin 2 → ZMod 17) := by
-    have hW' : (∑ i : Fin 2, W_bad.W i • freeKey17.gW i) + W_bad.rW • freeKey17.h =
-        vecPedersen freeKey17.gW freeKey17.h (![1, 1] : Fin 2 → ZMod 17) (0 : ZMod 17) := hW
-    ext i
-    have hi := congr_fun hW' ⟨i.val, by omega⟩
-    fin_cases i <;> simpa [freeKey17, vecPedersen, Fin.sum_univ_two] using hi
-  simp only [RelaxedR1CS.IsSatisfied, U_bad, toCommittedRelaxed, hE0, hWval,
-    one_smul, add_zero] at hR
-  have hrow1 := congr_fun hR 1
-  revert hrow1
-  unfold exR1CS17 assembleZ
-  decide
+  have hunsat : ¬ ∃ W_bad, U_bad.IsSatisfied exR1CS17 freeKey17 W_bad := by
+    rintro ⟨W_bad, hE, hW, hR⟩
+    have hE0 : W_bad.E = 0 := by
+      have hE' : (∑ j : Fin 2, W_bad.E j • freeKey17.gE j) + W_bad.rE • freeKey17.h = 0 := by
+        simpa [U_bad, toCommittedRelaxed, vecPedersen] using hE
+      ext j
+      have hj := congr_fun hE' ⟨2 + j.val, by omega⟩
+      fin_cases j <;> simpa [freeKey17, Fin.sum_univ_two] using hj
+    have hWval : W_bad.W = (![1, 1] : Fin 2 → ZMod 17) :=
+      freeKey17_gW_binding W_bad.W _ W_bad.rW 0 hW
+    simp only [RelaxedR1CS.IsSatisfied, U_bad, toCommittedRelaxed, hE0, hWval,
+      one_smul, add_zero] at hR
+    have hrow1 := congr_fun hR 1
+    revert hrow1
+    unfold exR1CS17 assembleZ
+    decide
+  exact ⟨nova_fold_accepting_card_le_two_of_gW_binding exR1CS17 freeKey17 U₁ U_bad commT
+      (Or.inr hunsat) freeKey17_gW_binding P,
+    nova_fold_interactive_soundness_le_of_gW_binding exR1CS17 freeKey17 U₁ U_bad commT
+      (Or.inr hunsat) freeKey17_gW_binding P⟩
 
 end CslibFrontierTests.Crypto.NovaFolding

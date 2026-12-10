@@ -7,60 +7,62 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.DiscreteLog
 public import CslibFrontier.Crypto.Computational.PedersenCommitment
-public import CslibFrontier.Crypto.Protocols.SigmaProtocol.ForkingReduction
-public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 
 import CslibFrontier.Probability.PMF
 import Mathlib.Algebra.Field.ZMod
-import Mathlib.Algebra.Polynomial.Roots
 import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
 import Mathlib.Tactic.Abel
-import Mathlib.Tactic.ComputeDegree
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Ring
 
 /-!
-# Nova IVC and Relaxed R1CS Folding
+# Nova Relaxed R1CS Folding and Iterated Accumulator Completeness
 
-Formalization of the Nova folding scheme for committed relaxed R1CS and its inductive
-incrementally verifiable computation (IVC) accumulator invariant motivated by Kothapalli, Setty,
+Formalization of the Nova folding scheme for committed relaxed R1CS and its iterated `N`-step
+accumulator-folding completeness over arbitrary `ZMod q`-modules, motivated by Kothapalli, Setty,
 and Tzialla ([KothapalliSettyTzialla2022]), using additively homomorphic vector Pedersen
-commitments ([Pedersen1991], Section 3, Theorem 3.1) and IVC accumulation ([Valiant2008]).
+commitments ([Pedersen1991], Section 3, Theorem 3.1) and accumulation ([Valiant2008]).
 
 ## Scope
 
 This module formalizes:
 
-1. Vector Pedersen commitments `vecPedersen`, linear/sum homomorphisms, and bridges to
-   `Cslib.Crypto.PrimeOrderGroupFamily` (`vecPedersenLaw_perfectHiding`,
-   `extractDL_of_fin_one_dlRelation`).
-2. Standard R1CS, relaxed R1CS, committed relaxed R1CS, trivial accumulators, and Nova folding maps
-   `novaCrossTerm`, `novaFoldInstance`, `novaFoldWitness`, proving completeness for every
-   challenge `r : ZMod q` (`nova_fold_complete`).
-3. Explicit `2 × 2` and `3 × 3` Vandermonde systems, quadratic root cancellation
-   (`quadratic_eq_zero_of_three_roots`), and deterministic 3-challenge special soundness
-   (`nova_fold_threeChallenge_extract`, `nova_fold_threeChallenge_extract_standard`) returning
-   either valid witnesses or an explicit nontrivial `DLRelation`.
-4. Interactive soundness `≤ 2 / q` (`nova_fold_accepting_card_le_two`,
-   `nova_fold_interactive_soundness_le`), Fiat–Shamir ROM forking bounds and fork-witness
-   extraction via `ForkingReduction` (`nova_fiatShamir_forking_bound`,
-   `nova_fiatShamir_fork_extractW`), and the inductive `N`-step IVC invariant with constant-size
-   per-step verifier accumulation (`nova_ivc_step_invariant`, `nova_ivc_from_trivial_invariant`,
+1. Vector Pedersen commitments `vecPedersen`, linear/sum homomorphisms, discrete-log collision
+   extraction, and bridges to `Cslib.Crypto.PrimeOrderGroupFamily`
+   (`extractDL_of_dlRelation`, `extractDL_of_fin_one_dlRelation`, `vecPedersenLaw_perfectHiding`).
+2. Standard R1CS (`R1CSInstance`), relaxed R1CS (`RelaxedR1CS`), committed relaxed R1CS
+   (`CommittedRelaxedR1CS`), trivial accumulators, and Nova folding (`novaCrossTerm`,
+   `novaFoldInstance`, `novaFoldWitness`), proving completeness for every challenge `r : ZMod q`
+   (`nova_fold_complete`). Compared to `Cslib.Crypto.Protocols.Groth16.R1CS` (over `ZMod q` on
+   `Fin (ℓ + n)` wires), `R1CSInstance` generalizes over `[CommRing F]` and isolates the
+   relaxation scalar wire `u` in `Fin (1 + l + n)`.
+3. Deterministic 3-challenge special soundness (`nova_fold_threeChallenge_extract`,
+   `nova_fold_threeChallenge_extract_standard`) via `3 × 3` Vandermonde inversion directly on
+   vectors, returning either valid witnesses or an explicit nontrivial `DLRelation` (with `aE = 0`
+   and `aW ≠ 0` in the general extractor), plus the information-theoretic perfectly-binding-key
+   soundness step `≤ 2 / q` assuming `ck.gW`-binding
+   (`nova_fold_accepting_card_le_two_of_gW_binding`,
+   `nova_fold_interactive_soundness_le_of_gW_binding`).
+4. Iterated `N`-step accumulator-folding completeness and transcript replay equivalence
+   (`nova_ivc_step_invariant`, `nova_ivc_from_trivial_invariant`,
    `novaIVCFold_fst_eq_verifierFold`).
 
 Model boundaries and out-of-scope items:
 
-* `nova_fold_accepting_card_le_two` and `nova_fold_interactive_soundness_le` hypothesize
-  `∀ rel : DLRelation q m n, ¬ IsNontrivialDLRelation ck rel`. This predicate holds in free
-  `ZMod q`-modules of rank at least `m + n + 1` (witnessed in
-  `CslibFrontierTests.Crypto.NovaFolding`), whereas in any prime-order group `F.Carrier d` with
-  `m + n ≥ 1` linear relations always exist; in prime-order groups, use the algebraic extractor
-  `nova_fold_threeChallenge_extract`, which outputs either valid openings or a `DLRelation`.
-* Zero-knowledge / witness hiding of the folded instance, circuit synthesis for the recursive IVC
-  verifier, cycle-of-curves instantiation, and PPT adversary reductions from ROM Fiat–Shamir forking
-  to computational discrete-log hardness remain out of scope.
+* `nova_fold_accepting_card_le_two_of_gW_binding` and
+  `nova_fold_interactive_soundness_le_of_gW_binding` are information-theoretic steps requiring
+  `vecPedersen ck.gW ck.h` to be perfectly binding on witness vectors (`v₁ = v₂` whenever
+  commitments collide). That hypothesis holds in free `ZMod q`-modules of rank `≥ n + 1`
+  (witnessed in `CslibFrontierTests.Crypto.NovaFolding`), and is always false in prime-order
+  groups `F.Carrier d` whenever `n ≥ 1`; over prime-order groups, use the deterministic
+  extractor `nova_fold_threeChallenge_extract` / `nova_fold_threeChallenge_extract_standard`, which
+  outputs either valid openings or an explicit `DLRelation`.
+* Section 8 proves iterated accumulator-folding completeness and `O(N)` `novaIVCVerifierFold`
+  transcript replay over lists of standard R1CS instances; it does **not** formalize
+  state-transition chaining `z_{i+1} = F(z_i)`, recursive verifier arithmetization, cycle-of-curves
+  instantiation, IVC knowledge soundness, Fiat–Shamir ROM compilation, or zero-knowledge
+  blinding/simulation.
 * [KothapalliSettyTzialla2022] and [Valiant2008] are cited from bibliographic metadata only without
   first-hand PDF inspection of internal section or theorem locators.
 
@@ -85,26 +87,19 @@ Model boundaries and out-of-scope items:
 * `Cslib.Crypto.Protocols.NovaFolding.novaCrossTerm`,
   `Cslib.Crypto.Protocols.NovaFolding.novaFoldInstance`,
   `Cslib.Crypto.Protocols.NovaFolding.novaFoldWitness`: Nova folding step.
-* `Cslib.Crypto.Protocols.NovaFolding.vandermonde2`,
-  `Cslib.Crypto.Protocols.NovaFolding.vandermonde2Inv`,
-  `Cslib.Crypto.Protocols.NovaFolding.vandermonde3`,
-  `Cslib.Crypto.Protocols.NovaFolding.vandermonde3Inv`,
-  `Cslib.Crypto.Protocols.NovaFolding.novaExtractW`,
+* `Cslib.Crypto.Protocols.NovaFolding.novaExtractW`,
   `Cslib.Crypto.Protocols.NovaFolding.novaExtractE`,
   `Cslib.Crypto.Protocols.NovaFolding.novaExtractThreeChallenge`,
-  `Cslib.Crypto.Protocols.NovaFolding.novaExtractThreeChallengeStandard`: Vandermonde matrices
-  and deterministic 3-challenge extractors.
-* `Cslib.Crypto.Protocols.NovaFolding.NovaFoldPair`,
-  `Cslib.Crypto.Protocols.NovaFolding.novaFiatShamirSigner`,
-  `Cslib.Crypto.Protocols.NovaFolding.novaFiatShamirCheck`,
-  `Cslib.Crypto.Protocols.NovaFolding.NovaIVCStep`,
+  `Cslib.Crypto.Protocols.NovaFolding.novaExtractThreeChallengeStandard`: deterministic 3-challenge
+  extractors.
+* `Cslib.Crypto.Protocols.NovaFolding.NovaIVCStep`,
   `Cslib.Crypto.Protocols.NovaFolding.NovaIVCVerifierStep`,
   `Cslib.Crypto.Protocols.NovaFolding.novaIVCFoldStep`,
   `Cslib.Crypto.Protocols.NovaFolding.novaIVCFold`,
   `Cslib.Crypto.Protocols.NovaFolding.novaIVCVerifierStep`,
   `Cslib.Crypto.Protocols.NovaFolding.novaIVCVerifierFold`,
-  `Cslib.Crypto.Protocols.NovaFolding.novaIVCProverTranscript`: Fiat–Shamir oracle reduction and
-  inductive IVC accumulator definitions.
+  `Cslib.Crypto.Protocols.NovaFolding.novaIVCProverTranscript`: iterated accumulator-folding
+  definitions.
 
 ## Main results
 
@@ -114,20 +109,18 @@ Model boundaries and out-of-scope items:
   discrete-log extraction in `PrimeOrderGroupFamily`.
 * `Cslib.Crypto.Protocols.NovaFolding.nova_fold_complete`: Nova folding completeness for all
   `r : ZMod q`.
-* `Cslib.Crypto.Protocols.NovaFolding.quadratic_eq_zero_of_three_roots`,
-  `Cslib.Crypto.Protocols.NovaFolding.nova_fold_threeChallenge_extract`,
-  `Cslib.Crypto.Protocols.NovaFolding.nova_fold_threeChallenge_extract_standard`: deterministic
-  3-special soundness with explicit witness or `DLRelation` extraction.
-* `Cslib.Crypto.Protocols.NovaFolding.nova_fold_accepting_card_le_two`,
-  `Cslib.Crypto.Protocols.NovaFolding.nova_fold_interactive_soundness_le`,
-  `Cslib.Crypto.Protocols.NovaFolding.nova_fiatShamir_forking_bound`,
-  `Cslib.Crypto.Protocols.NovaFolding.nova_fiatShamir_fork_extractW`: interactive `2 / q`
-  soundness bound and ROM Fiat–Shamir forking extraction.
-* `Cslib.Crypto.Protocols.NovaFolding.novaFoldInstance_of_toCommittedRelaxed`,
-  `Cslib.Crypto.Protocols.NovaFolding.nova_ivc_step_invariant`,
+* `Cslib.Crypto.Protocols.NovaFolding.nova_fold_threeChallenge_extract`,
+  `Cslib.Crypto.Protocols.NovaFolding.nova_fold_threeChallenge_extract_standard`,
+  `Cslib.Crypto.Protocols.NovaFolding.novaExtractThreeChallenge_novaFoldWitness`,
+  `Cslib.Crypto.Protocols.NovaFolding.novaExtractThreeChallenge_eq_inr_of_foldWitness_ne`:
+  deterministic 3-special soundness with explicit witness or `DLRelation` extraction.
+* `Cslib.Crypto.Protocols.NovaFolding.nova_fold_accepting_card_le_two_of_gW_binding`,
+  `Cslib.Crypto.Protocols.NovaFolding.nova_fold_interactive_soundness_le_of_gW_binding`:
+  information-theoretic `2 / q` soundness bound under perfectly `gW`-binding keys.
+* `Cslib.Crypto.Protocols.NovaFolding.nova_ivc_step_invariant`,
   `Cslib.Crypto.Protocols.NovaFolding.nova_ivc_from_trivial_invariant`,
-  `Cslib.Crypto.Protocols.NovaFolding.novaIVCFold_fst_eq_verifierFold`: inductive `N`-step IVC
-  satisfiability invariant and verifier consistency.
+  `Cslib.Crypto.Protocols.NovaFolding.novaIVCFold_fst_eq_verifierFold`: iterated `N`-step
+  accumulator-folding completeness and verifier transcript replay equivalence.
 
 ## References
 
@@ -251,53 +244,18 @@ section PrimeOrderBridge
 
 variable (F : PrimeOrderGroupFamily)
 
-/-- Scalar (`k = 1`) vector Pedersen commitment with base `F.generator d` coincides with
-`PrimeOrderGroupFamily.pedersenCommit`. -/
-theorem vecPedersen_fin_one_eq_pedersenCommit (d : F.Desc) (h : F.Carrier d)
-    (msg r : ZMod (F.order d)) :
-    vecPedersen (fun _ : Fin 1 => F.generator d) h (fun _ => msg) r =
-      F.pedersenCommit d h msg r := by
-  simp [vecPedersen, PrimeOrderGroupFamily.pedersenCommit]
-
-/-- Under generators `g i = γ i • F.generator d` and `h = α • F.generator d`, `vecPedersen`
-evaluates to `((∑ i, v i * γ i) + r * α) • F.generator d`. -/
-theorem vecPedersen_smul_generator {k : ℕ} (d : F.Desc) (γ : Fin k → ZMod (F.order d))
-    (α : ZMod (F.order d)) (v : Fin k → ZMod (F.order d)) (r : ZMod (F.order d)) :
-    vecPedersen (fun i => γ i • F.generator d) (α • F.generator d) v r =
-      ((∑ i, v i * γ i) + r * α) • F.generator d := by
-  simp only [vecPedersen, smul_smul, add_smul, Finset.sum_smul]
-
-/-- Every `NovaCommitmentKey` in a `PrimeOrderGroupFamily` group `F.Carrier d` admits unique
-discrete-logarithm exponents `(γW, γE, α)` relative to `F.generator d`. -/
-theorem novaCommitmentKey_existsUnique_exponents {m n : ℕ} (d : F.Desc)
-    (ck : NovaCommitmentKey (F.order d) (F.Carrier d) m n) :
-    ∃! exps : (Fin n → ZMod (F.order d)) × (Fin m → ZMod (F.order d)) × ZMod (F.order d),
-      let (γW, γE, α) := exps
-      (∀ i, γW i • F.generator d = ck.gW i) ∧
-      (∀ j, γE j • F.generator d = ck.gE j) ∧
-      α • F.generator d = ck.h := by
-  have hbij := F.smul_generator_bijective d
-  choose γW hγW using fun i => hbij.2 (ck.gW i)
-  choose γE hγE using fun j => hbij.2 (ck.gE j)
-  obtain ⟨α, hα⟩ := hbij.2 ck.h
-  refine ⟨(γW, γE, α), ⟨hγW, hγE, hα⟩, ?_⟩
-  rintro ⟨γW', γE', α'⟩ ⟨hW', hE', hα'⟩
-  refine Prod.ext (funext fun i => hbij.1 ((hW' i).trans (hγW i).symm))
-    (Prod.ext (funext fun j => hbij.1 ((hE' j).trans (hγE j).symm))
-      (hbij.1 (hα'.trans hα.symm)))
-
-/-- Extracting the discrete logarithm `α` of `h = α • F.generator d` from a discrete-log relation
-with `rel.b ≠ 0` when `gW, gE` have known exponents `γW, γE`. -/
+/-- Extracting the discrete logarithm `α` of `h = α • F.generator d` from a vanishing linear
+relation with `rel.b ≠ 0` when `gW, gE` have known exponents `γW, γE`. -/
 theorem extractDL_of_dlRelation {m n : ℕ} (d : F.Desc)
     (γW : Fin n → ZMod (F.order d)) (γE : Fin m → ZMod (F.order d)) (α : ZMod (F.order d))
     {rel : DLRelation (F.order d) m n}
-    (hrel : IsNontrivialDLRelation
-      ⟨fun i => γW i • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩ rel)
+    (hzero : (∑ i, rel.aW i • (γW i • F.generator d)) +
+      (∑ j, rel.aE j • (γE j • F.generator d)) + rel.b • (α • F.generator d) = 0)
     (hb : rel.b ≠ 0) :
     (-rel.b)⁻¹ * ((∑ i, rel.aW i * γW i) + ∑ j, rel.aE j * γE j) = α := by
   have h0 : ((∑ i, rel.aW i * γW i) + (∑ j, rel.aE j * γE j) + rel.b * α) • F.generator d =
       (0 : ZMod (F.order d)) • F.generator d := by
-    simpa only [smul_smul, add_smul, Finset.sum_smul, zero_smul] using hrel.1
+    simpa only [smul_smul, add_smul, Finset.sum_smul, zero_smul] using hzero
   have hsum : (∑ i, rel.aW i * γW i) + (∑ j, rel.aE j * γE j) + rel.b * α = 0 :=
     F.smul_generator_injective d h0
   have hneg : (-rel.b) * α = (∑ i, rel.aW i * γW i) + ∑ j, rel.aE j * γE j := by
@@ -305,18 +263,19 @@ theorem extractDL_of_dlRelation {m n : ℕ} (d : F.Desc)
   rw [← hneg, inv_mul_cancel_left₀ (neg_ne_zero.mpr hb)]
 
 /-- For a length-1 witness generator `gW = fun _ => F.generator d` and key `h = α • F.generator d`,
-any discrete-log relation with `aE = 0` and `aW ≠ 0` (the exact form emitted by 3-challenge Nova
-extraction) automatically has `rel.b ≠ 0` and recovers `α` via `PedersenCommitment`. -/
+any vanishing linear relation with `rel.aE = 0` and `rel.aW ≠ 0` (the form emitted by
+`nova_fold_threeChallenge_extract`) automatically has `rel.b ≠ 0` and recovers `α` via
+`PedersenCommitment`. -/
 theorem extractDL_of_fin_one_dlRelation {m : ℕ} (d : F.Desc)
     (gE : Fin m → F.Carrier d) (α : ZMod (F.order d)) {rel : DLRelation (F.order d) m 1}
-    (hrel : IsNontrivialDLRelation
-      ⟨fun _ => F.generator d, gE, α • F.generator d⟩ rel)
+    (hzero : (∑ i, rel.aW i • (fun _ : Fin 1 => F.generator d) i) +
+      (∑ j, rel.aE j • gE j) + rel.b • (α • F.generator d) = 0)
     (haE : rel.aE = 0) (haW : rel.aW ≠ 0) :
     rel.b ≠ 0 ∧ (-rel.b)⁻¹ * rel.aW 0 = α := by
   have haW0 : rel.aW 0 ≠ 0 := fun h0 => haW (funext fun i => by fin_cases i; exact h0)
   have hcomm : F.pedersenCommit d (α • F.generator d) (rel.aW 0) rel.b =
       F.pedersenCommit d (α • F.generator d) 0 0 := by
-    have h1 := hrel.1
+    have h1 := hzero
     rw [haE] at h1
     simpa only [PrimeOrderGroupFamily.pedersenCommit, Fin.sum_univ_one, Pi.zero_apply, zero_smul,
       Finset.sum_const_zero, add_zero] using h1
@@ -382,8 +341,8 @@ theorem assembleZ_smul {F : Type*} [Mul F] {l n : ℕ} (r u : F) (x : Fin l → 
     assembleZ (r * u) (fun j => r * x j) (fun k => r * W k) = fun i => r * assembleZ u x W i := by
   funext i; simp only [assembleZ]; split_ifs <;> rfl
 
-/-- Linear-combination formula for `assembleZ` over any ring `F`. -/
-theorem assembleZ_linearCombo {F : Type*} [Ring F] {l n : ℕ} (r u₁ u₂ : F)
+/-- Linear-combination formula for `assembleZ` over any semiring `F`. -/
+theorem assembleZ_linearCombo {F : Type*} [Semiring F] {l n : ℕ} (r u₁ u₂ : F)
     (x₁ x₂ : Fin l → F) (W₁ W₂ : Fin n → F) :
     assembleZ (u₁ + r * u₂) (x₁ + r • x₂) (W₁ + r • W₂) =
       assembleZ u₁ x₁ W₁ + r • assembleZ u₂ x₂ W₂ := by
@@ -407,7 +366,10 @@ theorem assembleZ_injective {F : Type*} {l n : ℕ} {u₁ u₂ : F}
     simpa only [assembleZ, hne, ↓reduceDIte, hge, Nat.add_sub_cancel_left] using hk
 
 /-- Rank-1 Constraint System (R1CS) structure `(A, B, C)` with `m` constraints, `l` public
-inputs, and `n` private witness variables over a ring `F`. -/
+inputs, and `n` private witness variables over a ring `F`. Unlike
+`Cslib.Crypto.Protocols.Groth16.R1CS` (over `ZMod q` on `Fin (ℓ + n)` wires), `R1CSInstance`
+generalizes over `[CommRing F]` and places the relaxation scalar wire `u` at coordinate `0` of
+`Fin (1 + l + n)`. -/
 structure R1CSInstance (F : Type*) (m l n : ℕ) where
   /-- Left constraint matrix `A ∈ F^{m × (1 + l + n)}`. -/
   A : Matrix (Fin m) (Fin (1 + l + n)) F
@@ -488,9 +450,12 @@ structure `S` and vector Pedersen commitment key `ck`. -/
 instance {q m l n : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n)
     (U : CommittedRelaxedR1CS q G m l) (W : RelaxedR1CSWitness q m n) :
-    Decidable (U.IsSatisfied S ck W) := by
-  unfold CommittedRelaxedR1CS.IsSatisfied RelaxedR1CS.IsSatisfied
-  infer_instance
+    Decidable (U.IsSatisfied S ck W) :=
+  inferInstanceAs (Decidable
+    (vecPedersen ck.gE ck.h W.E W.rE = U.commE ∧
+      vecPedersen ck.gW ck.h W.W W.rW = U.commW ∧
+      S.A.mulVec (assembleZ U.u U.x W.W) * S.B.mulVec (assembleZ U.u U.x W.W) =
+        U.u • S.C.mulVec (assembleZ U.u U.x W.W) + W.E))
 
 /-- Embed a standard committed R1CS instance `(commW, x)` with `commE = 0` and `u = 1`. -/
 @[expose] def toCommittedRelaxed {q m l : ℕ} {G : Type*} [Zero G]
@@ -625,23 +590,16 @@ end NovaFoldingScheme
 section Vandermonde
 
 /-- The `2 × 2` Vandermonde matrix for challenges `(r₀, r₁)`. -/
-@[expose] def vandermonde2 {F : Type*} [CommRing F] (r₀ r₁ : F) : Matrix (Fin 2) (Fin 2) F :=
+private def vandermonde2 {F : Type*} [CommRing F] (r₀ r₁ : F) : Matrix (Fin 2) (Fin 2) F :=
   ![![1, r₀], ![1, r₁]]
 
 /-- Explicit inverse of `vandermonde2 r₀ r₁` when `r₀ ≠ r₁`. -/
-@[expose] def vandermonde2Inv {F : Type*} [Field F] (r₀ r₁ : F) : Matrix (Fin 2) (Fin 2) F :=
+private def vandermonde2Inv {F : Type*} [Field F] (r₀ r₁ : F) : Matrix (Fin 2) (Fin 2) F :=
   let d := r₁ - r₀
   ![![r₁ / d, -r₀ / d], ![-1 / d, 1 / d]]
 
-/-- Determinant of the `2 × 2` Vandermonde matrix: `det = r₁ - r₀`. -/
-theorem det_vandermonde2 {F : Type*} [CommRing F] (r₀ r₁ : F) :
-    (vandermonde2 r₀ r₁).det = r₁ - r₀ := by
-  rw [Matrix.det_fin_two]
-  simp only [vandermonde2, Matrix.cons_val_zero, Matrix.cons_val_one]
-  ring
-
 /-- Left inverse identity for `vandermonde2Inv` when `r₀ ≠ r₁`. -/
-theorem vandermonde2Inv_mul {F : Type*} [Field F] {r₀ r₁ : F} (h01 : r₀ ≠ r₁) :
+private theorem vandermonde2Inv_mul {F : Type*} [Field F] {r₀ r₁ : F} (h01 : r₀ ≠ r₁) :
     vandermonde2Inv r₀ r₁ * vandermonde2 r₀ r₁ = 1 := by
   have hd : r₁ - r₀ ≠ 0 := sub_ne_zero.mpr h01.symm
   ext i j; rw [Matrix.mul_apply, Fin.sum_univ_two]
@@ -656,26 +614,16 @@ theorem vandermonde2Inv_mul {F : Type*} [Field F] {r₀ r₁ : F} (h01 : r₀ �
     field_simp [hd]; ring
 
 /-- Right inverse identity for `vandermonde2Inv` when `r₀ ≠ r₁`. -/
-theorem mul_vandermonde2Inv {F : Type*} [Field F] {r₀ r₁ : F} (h01 : r₀ ≠ r₁) :
-    vandermonde2 r₀ r₁ * vandermonde2Inv r₀ r₁ = 1 := by
-  have hd : r₁ - r₀ ≠ 0 := sub_ne_zero.mpr h01.symm
-  ext i j; rw [Matrix.mul_apply, Fin.sum_univ_two]
-  match i, j with
-  | 0, 0 | 1, 1 =>
-    rw [Matrix.one_apply_eq]
-    simp only [vandermonde2Inv, vandermonde2, Matrix.cons_val_zero, Matrix.cons_val_one]
-    field_simp [hd]; ring
-  | 0, 1 | 1, 0 =>
-    rw [Matrix.one_apply_ne (by decide)]
-    simp only [vandermonde2Inv, vandermonde2, Matrix.cons_val_zero, Matrix.cons_val_one]
-    field_simp [hd]; ring
+private theorem mul_vandermonde2Inv {F : Type*} [Field F] {r₀ r₁ : F} (h01 : r₀ ≠ r₁) :
+    vandermonde2 r₀ r₁ * vandermonde2Inv r₀ r₁ = 1 :=
+  mul_eq_one_comm.mp (vandermonde2Inv_mul h01)
 
 /-- The `3 × 3` Vandermonde matrix for challenges `(r₀, r₁, r₂)`. -/
-@[expose] def vandermonde3 {F : Type*} [CommRing F] (r₀ r₁ r₂ : F) : Matrix (Fin 3) (Fin 3) F :=
+private def vandermonde3 {F : Type*} [CommRing F] (r₀ r₁ r₂ : F) : Matrix (Fin 3) (Fin 3) F :=
   ![![1, r₀, r₀ ^ 2], ![1, r₁, r₁ ^ 2], ![1, r₂, r₂ ^ 2]]
 
 /-- Explicit Lagrange inverse of `vandermonde3 r₀ r₁ r₂` when `r₀, r₁, r₂` are pairwise distinct. -/
-@[expose] def vandermonde3Inv {F : Type*} [Field F] (r₀ r₁ r₂ : F) : Matrix (Fin 3) (Fin 3) F :=
+private def vandermonde3Inv {F : Type*} [Field F] (r₀ r₁ r₂ : F) : Matrix (Fin 3) (Fin 3) F :=
   let d₀ := (r₀ - r₁) * (r₀ - r₂)
   let d₁ := (r₁ - r₀) * (r₁ - r₂)
   let d₂ := (r₂ - r₀) * (r₂ - r₁)
@@ -683,14 +631,8 @@ theorem mul_vandermonde2Inv {F : Type*} [Field F] {r₀ r₁ : F} (h01 : r₀ �
     ![-(r₁ + r₂) / d₀, -(r₀ + r₂) / d₁, -(r₀ + r₁) / d₂],
     ![1 / d₀, 1 / d₁, 1 / d₂]]
 
-/-- Determinant of the `3 × 3` Vandermonde matrix: `det = (r₁ - r₀) * (r₂ - r₀) * (r₂ - r₁)`. -/
-theorem det_vandermonde3 {F : Type*} [CommRing F] (r₀ r₁ r₂ : F) :
-    (vandermonde3 r₀ r₁ r₂).det = (r₁ - r₀) * (r₂ - r₀) * (r₂ - r₁) := by
-  rw [Matrix.det_fin_three]
-  simp only [vandermonde3, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]; ring
-
 /-- Right inverse identity `vandermonde3 * vandermonde3Inv = 1` for pairwise distinct nodes. -/
-theorem mul_vandermonde3Inv {F : Type*} [Field F] {r₀ r₁ r₂ : F}
+private theorem mul_vandermonde3Inv {F : Type*} [Field F] {r₀ r₁ r₂ : F}
     (h01 : r₀ ≠ r₁) (h02 : r₀ ≠ r₂) (h12 : r₁ ≠ r₂) :
     vandermonde3 r₀ r₁ r₂ * vandermonde3Inv r₀ r₁ r₂ = 1 := by
   have hd₀ : (r₀ - r₁) * (r₀ - r₂) ≠ 0 := mul_ne_zero (sub_ne_zero.mpr h01) (sub_ne_zero.mpr h02)
@@ -712,46 +654,10 @@ theorem mul_vandermonde3Inv {F : Type*} [Field F] {r₀ r₁ r₂ : F}
     field_simp [hd₀, hd₁, hd₂]; ring
 
 /-- Left inverse identity `vandermonde3Inv * vandermonde3 = 1` for pairwise distinct nodes. -/
-theorem vandermonde3Inv_mul {F : Type*} [Field F] {r₀ r₁ r₂ : F}
+private theorem vandermonde3Inv_mul {F : Type*} [Field F] {r₀ r₁ r₂ : F}
     (h01 : r₀ ≠ r₁) (h02 : r₀ ≠ r₂) (h12 : r₁ ≠ r₂) :
     vandermonde3Inv r₀ r₁ r₂ * vandermonde3 r₀ r₁ r₂ = 1 :=
   mul_eq_one_comm.mp (mul_vandermonde3Inv h01 h02 h12)
-
-/-- A degree-at-most-2 polynomial `c₀ + c₁ X + c₂ X²` over a field vanishing at three pairwise
-distinct points `r₀, r₁, r₂` has all coefficients identically zero. -/
-theorem quadratic_eq_zero_of_three_roots {F : Type*} [Field F]
-    {c₀ c₁ c₂ r₀ r₁ r₂ : F} (h01 : r₀ ≠ r₁) (h02 : r₀ ≠ r₂) (h12 : r₁ ≠ r₂)
-    (he0 : c₀ + r₀ * c₁ + r₀ ^ 2 * c₂ = 0) (he1 : c₀ + r₁ * c₁ + r₁ ^ 2 * c₂ = 0)
-    (he2 : c₀ + r₂ * c₁ + r₂ ^ 2 * c₂ = 0) : c₀ = 0 ∧ c₁ = 0 ∧ c₂ = 0 := by
-  classical
-  let p : Polynomial F :=
-    Polynomial.C c₀ + Polynomial.C c₁ * Polynomial.X + Polynomial.C c₂ * Polynomial.X ^ 2
-  have hp_deg : p.natDegree ≤ 2 := by
-    change (Polynomial.C c₀ + Polynomial.C c₁ * Polynomial.X +
-      Polynomial.C c₂ * Polynomial.X ^ 2).natDegree ≤ 2
-    compute_degree!
-  have hp0 : p = 0 := by
-    by_contra hpne
-    have hroots : ({r₀, r₁, r₂} : Finset F) ⊆ p.roots.toFinset := by
-      intro x hx
-      rw [Multiset.mem_toFinset, Polynomial.mem_roots hpne, Polynomial.IsRoot.def]
-      simp only [Finset.mem_insert, Finset.mem_singleton] at hx
-      simp only [p, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C,
-        Polynomial.eval_X, Polynomial.eval_pow]
-      rcases hx with rfl | rfl | rfl
-      · linear_combination he0
-      · linear_combination he1
-      · linear_combination he2
-    have hcard3 : ({r₀, r₁, r₂} : Finset F).card = 3 := by
-      simp [Finset.card_insert_of_notMem, h01, h02, h12]
-    have hle := (Finset.card_le_card hroots).trans
-      ((Multiset.toFinset_card_le p.roots).trans (Polynomial.card_roots' p))
-    omega
-  have hcoeff (k : ℕ) : p.coeff k = 0 := by rw [hp0, Polynomial.coeff_zero]
-  have hc0 := hcoeff 0; have hc1 := hcoeff 1; have hc2 := hcoeff 2
-  simp only [p, Polynomial.coeff_add, Polynomial.coeff_C, Polynomial.coeff_C_mul_X,
-    Polynomial.coeff_C_mul_X_pow] at hc0 hc1 hc2
-  exact ⟨by simpa using hc0, by simpa using hc1, by simpa using hc2⟩
 
 end Vandermonde
 
@@ -763,7 +669,7 @@ variable {q m l n : ℕ} [Fact q.Prime]
 
 /-- Deterministic `2 × 2` Vandermonde witness extractor from two folded witnesses at distinct
 challenges `r₀, r₁ : ZMod q`, returning `((W₁, rW₁), (W₂, rW₂))`. -/
-@[expose] def novaExtractW (r₀ r₁ : ZMod q) (W'₀ W'₁ : RelaxedR1CSWitness q m n) :
+def novaExtractW (r₀ r₁ : ZMod q) (W'₀ W'₁ : RelaxedR1CSWitness q m n) :
     ((Fin n → ZMod q) × ZMod q) × ((Fin n → ZMod q) × ZMod q) :=
   let M := vandermonde2Inv r₀ r₁
   let W₁ := M 0 0 • W'₀.W + M 0 1 • W'₁.W
@@ -775,7 +681,7 @@ challenges `r₀, r₁ : ZMod q`, returning `((W₁, rW₁), (W₂, rW₂))`. -/
 /-- Deterministic `3 × 3` Vandermonde error-vector extractor from three folded witnesses at
 pairwise distinct challenges `r₀, r₁, r₂ : ZMod q`, returning
 `((E₁, rE₁), (T, rT), (E₂, rE₂))`. -/
-@[expose] def novaExtractE (r₀ r₁ r₂ : ZMod q) (W'₀ W'₁ W'₂ : RelaxedR1CSWitness q m n) :
+def novaExtractE (r₀ r₁ r₂ : ZMod q) (W'₀ W'₁ W'₂ : RelaxedR1CSWitness q m n) :
     ((Fin m → ZMod q) × ZMod q) ×
       ((Fin m → ZMod q) × ZMod q) ×
       ((Fin m → ZMod q) × ZMod q) :=
@@ -793,8 +699,8 @@ pairwise distinct challenges `r₀, r₁, r₂ : ZMod q`, returning
 /-- Full deterministic 3-challenge extractor for Nova folding: inverts the `2 × 2` Vandermonde
 system for `(W₁, W₂)` and the `3 × 3` Vandermonde system for `(E₁, T, E₂)`. If the third witness
 `W'₂.W` matches `W₁ + r₂ • W₂`, returns `Sum.inl (W₁_full, W₂_full, T, rT)`; otherwise returns
-`Sum.inr rel`, a nontrivial discrete-log relation on `(gW, gE, h)`. -/
-@[expose] def novaExtractThreeChallenge (r₀ r₁ r₂ : ZMod q)
+`Sum.inr rel`, a nontrivial discrete-log relation on `(gW, h)` with `aE = 0`. -/
+def novaExtractThreeChallenge (r₀ r₁ r₂ : ZMod q)
     (W'₀ W'₁ W'₂ : RelaxedR1CSWitness q m n) :
     (RelaxedR1CSWitness q m n × RelaxedR1CSWitness q m n × (Fin m → ZMod q) × ZMod q) ⊕
       DLRelation q m n :=
@@ -861,7 +767,7 @@ private theorem vandermonde3_invert_triple {V : Type*} [AddCommGroup V] [Module 
 
 /-- `novaExtractW` recovers exact Pedersen openings to `U₁.commW` and `U₂.commW` from any two
 folded witness openings at distinct challenges `r₀ ≠ r₁`. -/
-theorem novaExtractW_commitments {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
+private theorem novaExtractW_commitments {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     (gW : Fin n → G) (h commW₁ commW₂ : G) {r₀ r₁ : ZMod q} (h01 : r₀ ≠ r₁)
     (W'₀ W'₁ : RelaxedR1CSWitness q m n)
     (hc₀ : vecPedersen gW h W'₀.W W'₀.rW = commW₁ + r₀ • commW₂)
@@ -875,7 +781,7 @@ theorem novaExtractW_commitments {G : Type*} [AddCommGroup G] [Module (ZMod q) G
   · rw [vecPedersen_add, vecPedersen_smul, vecPedersen_smul, hc₀, hc₁, h1]
 
 /-- `novaExtractW` reconstructs both `W'₀.W` and `W'₁.W` as `W₁ + r_k • W₂`. -/
-theorem novaExtractW_reconstruct {r₀ r₁ : ZMod q} (h01 : r₀ ≠ r₁)
+private theorem novaExtractW_reconstruct {r₀ r₁ : ZMod q} (h01 : r₀ ≠ r₁)
     (W'₀ W'₁ : RelaxedR1CSWitness q m n) :
     let ((W₁, _), (W₂, _)) := novaExtractW r₀ r₁ W'₀ W'₁
     W₁ + r₀ • W₂ = W'₀.W ∧ W₁ + r₁ • W₂ = W'₁.W := by
@@ -899,7 +805,7 @@ theorem novaExtractW_reconstruct {r₀ r₁ : ZMod q} (h01 : r₀ ≠ r₁)
 
 /-- `novaExtractE` recovers exact Pedersen openings to `U₁.commE`, `commT`, and `U₂.commE` from
 three folded error openings at pairwise distinct challenges `r₀, r₁, r₂`. -/
-theorem novaExtractE_commitments {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
+private theorem novaExtractE_commitments {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     (gE : Fin m → G) (h commE₁ commT commE₂ : G) {r₀ r₁ r₂ : ZMod q}
     (h01 : r₀ ≠ r₁) (h02 : r₀ ≠ r₂) (h12 : r₁ ≠ r₂)
     (W'₀ W'₁ W'₂ : RelaxedR1CSWitness q m n)
@@ -925,7 +831,7 @@ theorem novaExtractE_commitments {G : Type*} [AddCommGroup G] [Module (ZMod q) G
 
 /-- `novaExtractE` reconstructs all three folded error vectors `W'₀.E`, `W'₁.E`, `W'₂.E` as
 `E₁ + r_k • T + (r_k ^ 2) • E₂`. -/
-theorem novaExtractE_reconstruct {r₀ r₁ r₂ : ZMod q}
+private theorem novaExtractE_reconstruct {r₀ r₁ r₂ : ZMod q}
     (h01 : r₀ ≠ r₁) (h02 : r₀ ≠ r₂) (h12 : r₁ ≠ r₂)
     (W'₀ W'₁ W'₂ : RelaxedR1CSWitness q m n) :
     let ((E₁, _), (T, _), (E₂, _)) := novaExtractE r₀ r₁ r₂ W'₀ W'₁ W'₂
@@ -978,28 +884,48 @@ theorem novaExtractThreeChallenge_novaFoldWitness {r₀ r₁ r₂ : ZMod q}
   rw [hW_eq, hE_eq]
   simp only [novaFoldWitness, ↓reduceIte]
 
-/-- Coordinate-wise vanishing of the folded quadratic residual when `W'` satisfies the folded
+/-- Exact discrete-log collision branch: when the first two challenges come from honestly folded
+witnesses and the third challenge deviates at `W'₂.W ≠ W₁.W + r₂ • W₂.W`,
+`novaExtractThreeChallenge` returns `Sum.inr` with the explicit `gW`-collision relation. -/
+theorem novaExtractThreeChallenge_eq_inr_of_foldWitness_ne {r₀ r₁ r₂ : ZMod q}
+    (h01 : r₀ ≠ r₁) (W₁ W₂ : RelaxedR1CSWitness q m n) (T : Fin m → ZMod q) (rT : ZMod q)
+    (W'₂ : RelaxedR1CSWitness q m n) (hne : W₁.W + r₂ • W₂.W ≠ W'₂.W) :
+    novaExtractThreeChallenge r₀ r₁ r₂ (novaFoldWitness W₁ W₂ T rT r₀)
+      (novaFoldWitness W₁ W₂ T rT r₁) W'₂ =
+      Sum.inr ⟨(W₁.W + r₂ • W₂.W) - W'₂.W, 0, (W₁.rW + r₂ * W₂.rW) - W'₂.rW⟩ := by
+  have ⟨h0W, h1W⟩ := vandermonde2_invert_pair h01 W₁.W W₂.W
+  have ⟨h0rW, h1rW⟩ := vandermonde2_invert_pair h01 W₁.rW W₂.rW
+  simp only [smul_eq_mul] at h0rW h1rW
+  have hW_eq : novaExtractW r₀ r₁ (novaFoldWitness W₁ W₂ T rT r₀)
+      (novaFoldWitness W₁ W₂ T rT r₁) = ((W₁.W, W₁.rW), (W₂.W, W₂.rW)) :=
+    Prod.ext (Prod.ext h0W h0rW) (Prod.ext h1W h1rW)
+  unfold novaExtractThreeChallenge
+  rw [hW_eq]
+  simp only [hne, ↓reduceIte]
+
+/-- Vector-level vanishing of the folded quadratic residual when `W'` satisfies the folded
 relaxed R1CS relation at challenge `r`. -/
-private theorem relaxed_residual_zero_at {S : R1CSInstance (ZMod q) m l n}
+private theorem fold_residual_zero_of_sat {S : R1CSInstance (ZMod q) m l n}
     {u₁ u₂ : ZMod q} {x₁ x₂ : Fin l → ZMod q} {W₁ W₂ : Fin n → ZMod q}
     {E₁ T E₂ : Fin m → ZMod q} {r : ZMod q} {W' : RelaxedR1CSWitness q m n}
     (hWeq : W₁ + r • W₂ = W'.W) (hEeq : E₁ + r • T + (r ^ 2) • E₂ = W'.E)
-    (hR : RelaxedR1CS.IsSatisfied S ⟨W'.E, u₁ + r * u₂, x₁ + r • x₂⟩ W'.W) (i : Fin m) :
+    (hR : RelaxedR1CS.IsSatisfied S ⟨W'.E, u₁ + r * u₂, x₁ + r • x₂⟩ W'.W) :
     (S.A.mulVec (assembleZ u₁ x₁ W₁) * S.B.mulVec (assembleZ u₁ x₁ W₁) -
-        (u₁ • S.C.mulVec (assembleZ u₁ x₁ W₁) + E₁)) i +
-      r * (novaCrossTerm S u₁ x₁ W₁ u₂ x₂ W₂ - T) i +
-      r ^ 2 * (S.A.mulVec (assembleZ u₂ x₂ W₂) * S.B.mulVec (assembleZ u₂ x₂ W₂) -
-        (u₂ • S.C.mulVec (assembleZ u₂ x₂ W₂) + E₂)) i = 0 := by
-  have hexp := congrFun (relaxed_fold_residual_expand S u₁ u₂ x₁ x₂ W₁ W₂ E₁ T E₂ r) i
+        (u₁ • S.C.mulVec (assembleZ u₁ x₁ W₁) + E₁)) +
+      r • (novaCrossTerm S u₁ x₁ W₁ u₂ x₂ W₂ - T) +
+      (r ^ 2) • (S.A.mulVec (assembleZ u₂ x₂ W₂) * S.B.mulVec (assembleZ u₂ x₂ W₂) -
+        (u₂ • S.C.mulVec (assembleZ u₂ x₂ W₂) + E₂)) = 0 := by
+  have hexp := relaxed_fold_residual_expand S u₁ u₂ x₁ x₂ W₁ W₂ E₁ T E₂ r
+  dsimp only at hexp
   simp only [RelaxedR1CS.IsSatisfied] at hR
   rw [hWeq, hEeq, sub_eq_zero.mpr hR] at hexp
-  simpa only [Pi.add_apply, Pi.smul_apply, Pi.zero_apply, smul_eq_mul] using hexp.symm
+  exact hexp.symm
 
 /-- **Nova 3-Special Soundness / Deterministic Extraction**:
 given three pairwise distinct challenges `r₀, r₁, r₂ : ZMod q` and three satisfying folded
 witnesses `W'₀, W'₁, W'₂`, `novaExtractThreeChallenge` deterministically produces EITHER
 `Sum.inl (W₁, W₂, T, rT)` (valid witnesses for `U₁`, `U₂`, and exact cross-term `T`) OR
-`Sum.inr rel` (a nontrivial discrete-log relation among `(ck.gW, ck.gE, ck.h)` with `aW ≠ 0`). -/
+`Sum.inr rel` (a nontrivial discrete-log relation with `rel.aW ≠ 0` and `rel.aE = 0`). -/
 theorem nova_fold_threeChallenge_extract {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n)
     (U₁ U₂ : CommittedRelaxedR1CS q G m l) (commT : G)
@@ -1012,7 +938,7 @@ theorem nova_fold_threeChallenge_extract {G : Type*} [AddCommGroup G] [Module (Z
     | Sum.inl (W₁, W₂, T, rT) =>
       U₁.IsSatisfied S ck W₁ ∧ U₂.IsSatisfied S ck W₂ ∧
         T = novaCrossTerm S U₁.u U₁.x W₁.W U₂.u U₂.x W₂.W ∧ vecPedersen ck.gE ck.h T rT = commT
-    | Sum.inr rel => IsNontrivialDLRelation ck rel ∧ rel.aW ≠ 0 := by
+    | Sum.inr rel => IsNontrivialDLRelation ck rel ∧ rel.aW ≠ 0 ∧ rel.aE = 0 := by
   rcases hsat₀ with ⟨hE₀, hW₀, hR₀⟩
   rcases hsat₁ with ⟨hE₁, hW₁, hR₁⟩
   rcases hsat₂ with ⟨hE₂, hW₂, hR₂⟩
@@ -1029,19 +955,27 @@ theorem nova_fold_threeChallenge_extract {G : Type*} [AddCommGroup G] [Module (Z
     set eTriple := novaExtractE r₀ r₁ r₂ W'₀ W'₁ W'₂
     rcases eTriple with ⟨⟨E₁, rE₁⟩, ⟨T, rT⟩, ⟨E₂, rE₂⟩⟩
     dsimp only at hEcomm hErec ⊢
-    have hquad (i : Fin m) := quadratic_eq_zero_of_three_roots h01 h02 h12
-      (relaxed_residual_zero_at hWrec.1 hErec.1 hR₀ i)
-      (relaxed_residual_zero_at hWrec.2 hErec.2.1 hR₁ i)
-      (relaxed_residual_zero_at hW2eq hErec.2.2 hR₂ i)
-    exact ⟨⟨hEcomm.1, hWcomm.1, funext fun i => sub_eq_zero.mp (hquad i).1⟩,
-      ⟨hEcomm.2.2, hWcomm.2, funext fun i => sub_eq_zero.mp (hquad i).2.2⟩,
-      (funext fun i => sub_eq_zero.mp (hquad i).2.1).symm, hEcomm.2.1⟩
+    have hz₀ := fold_residual_zero_of_sat hWrec.1 hErec.1 hR₀
+    have hz₁ := fold_residual_zero_of_sat hWrec.2 hErec.2.1 hR₁
+    have hz₂ := fold_residual_zero_of_sat hW2eq hErec.2.2 hR₂
+    have hinv := vandermonde3_invert_triple h01 h02 h12
+      (S.A.mulVec (assembleZ U₁.u U₁.x W₁) * S.B.mulVec (assembleZ U₁.u U₁.x W₁) -
+        (U₁.u • S.C.mulVec (assembleZ U₁.u U₁.x W₁) + E₁))
+      (novaCrossTerm S U₁.u U₁.x W₁ U₂.u U₂.x W₂ - T)
+      (S.A.mulVec (assembleZ U₂.u U₂.x W₂) * S.B.mulVec (assembleZ U₂.u U₂.x W₂) -
+        (U₂.u • S.C.mulVec (assembleZ U₂.u U₂.x W₂) + E₂))
+    dsimp only at hinv
+    simp only [Fin.sum_univ_three, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val,
+      hz₀, hz₁, hz₂, smul_zero, add_zero] at hinv
+    exact ⟨⟨hEcomm.1, hWcomm.1, sub_eq_zero.mp hinv.1.symm⟩,
+      ⟨hEcomm.2.2, hWcomm.2, sub_eq_zero.mp hinv.2.2.symm⟩,
+      (sub_eq_zero.mp hinv.2.1.symm).symm, hEcomm.2.1⟩
   · simp only [hW2eq, ↓reduceIte]
     simp only [novaFoldInstance] at hW₂
     have hcoll : vecPedersen ck.gW ck.h (W₁ + r₂ • W₂) (rW₁ + r₂ * rW₂) =
         vecPedersen ck.gW ck.h W'₂.W W'₂.rW := by
       rw [vecPedersen_linearCombo, hWcomm.1, hWcomm.2, hW₂]
-    exact ⟨isNontrivialDLRelation_of_gW_collision ck hW2eq hcoll, sub_ne_zero.mpr hW2eq⟩
+    exact ⟨isNontrivialDLRelation_of_gW_collision ck hW2eq hcoll, sub_ne_zero.mpr hW2eq, trivial⟩
 
 /-- Deterministic 3-challenge extractor specialized to folding a running accumulator `U₁` with a
 standard committed R1CS instance `(commW₂, x₂)` (`commE₂ = 0, u₂ = 1`). -/
@@ -1091,21 +1025,24 @@ theorem nova_fold_threeChallenge_extract_standard {G : Type*} [AddCommGroup G] [
 
 end Extraction
 
-/-! ### Section 7: Interactive `2 / q` Soundness and Fiat–Shamir Forking Reduction -/
+/-! ### Section 7: Information-Theoretic `2 / q` Soundness Under Perfectly `gW`-Binding Keys -/
 
-section SoundnessAndForking
+section BindingSoundness
 
 variable {q m l n : ℕ} [Fact q.Prime]
 
-/-- **3-Special Soundness Cardinality Bound**: if at least one of `(U₁, U₂)` is unsatisfiable and
-no nontrivial discrete-log relation exists for `ck`, then any deterministic prover response map
-`P : ZMod q → RelaxedR1CSWitness q m n` is accepted on at most `2` challenges in `ZMod q`. -/
-theorem nova_fold_accepting_card_le_two {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
-    [DecidableEq G]
+/-- **Information-Theoretic 3-Special Soundness Cardinality Bound**: information-theoretic
+perfectly-binding-key step (not computational soundness in prime-order Pedersen groups, where
+`ck.gW` admits discrete-log collisions whenever `n ≥ 1`). If at least one of `(U₁, U₂)` is
+unsatisfiable and `vecPedersen ck.gW ck.h` is binding on witness vectors, any deterministic prover
+response map `P : ZMod q → RelaxedR1CSWitness q m n` is accepted on at most `2` challenges. -/
+theorem nova_fold_accepting_card_le_two_of_gW_binding {G : Type*} [AddCommGroup G]
+    [Module (ZMod q) G] [DecidableEq G]
     (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n)
     (U₁ U₂ : CommittedRelaxedR1CS q G m l) (commT : G)
     (hunsat : ¬ (∃ W₁, U₁.IsSatisfied S ck W₁) ∨ ¬ (∃ W₂, U₂.IsSatisfied S ck W₂))
-    (hnoDL : ∀ rel : DLRelation q m n, ¬ IsNontrivialDLRelation ck rel)
+    (hgW : ∀ (v₁ v₂ : Fin n → ZMod q) (r₁ r₂ : ZMod q),
+      vecPedersen ck.gW ck.h v₁ r₁ = vecPedersen ck.gW ck.h v₂ r₂ → v₁ = v₂)
     (P : ZMod q → RelaxedR1CSWitness q m n) :
     (Finset.univ.filter fun r : ZMod q =>
       (novaFoldInstance U₁ U₂ commT r).IsSatisfied S ck (P r)).card ≤ 2 := by
@@ -1126,7 +1063,16 @@ theorem nova_fold_accepting_card_le_two {G : Type*} [AddCommGroup G] [Module (ZM
   have hext := nova_fold_threeChallenge_extract S ck U₁ U₂ commT h01 h02 h12
     (P r₀) (P r₁) (P r₂) hr₀ hr₁ hr₂
   cases hres : novaExtractThreeChallenge r₀ r₁ r₂ (P r₀) (P r₁) (P r₂) with
-  | inr rel => rw [hres] at hext; exact hnoDL rel hext.1
+  | inr rel =>
+    rw [hres] at hext
+    rcases hext with ⟨hrel, haW, haE⟩
+    have hcomm : vecPedersen ck.gW ck.h rel.aW rel.b =
+        vecPedersen ck.gW ck.h (0 : Fin n → ZMod q) (0 : ZMod q) := by
+      have h0 := hrel.1
+      rw [haE] at h0
+      simpa only [vecPedersen, vecPedersen_zero, Pi.zero_apply, zero_smul,
+        Finset.sum_const_zero, add_zero] using h0
+    exact haW (hgW rel.aW 0 rel.b 0 hcomm)
   | inl out =>
     rcases out with ⟨W₁, W₂, _, _⟩
     rw [hres] at hext
@@ -1134,21 +1080,24 @@ theorem nova_fold_accepting_card_le_two {G : Type*} [AddCommGroup G] [Module (ZM
     · exact h1 ⟨W₁, hext.1⟩
     · exact h2 ⟨W₂, hext.2.1⟩
 
-/-- **Interactive Soundness Error `≤ 2 / q`**: for a uniform random verifier challenge
-`r ← PMF.uniformOfFintype (ZMod q)`, if either input instance is unsatisfiable and `ck` has no
-nontrivial discrete-log relation, any prover response map `P` succeeds with probability at most
-`2 / q`. -/
-theorem nova_fold_interactive_soundness_le {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
-    [DecidableEq G]
+/-- **Information-Theoretic Soundness Error `≤ 2 / q` under `gW`-Binding**:
+information-theoretic perfectly-binding-key step (not computational soundness in prime-order
+Pedersen groups, where `ck.gW` admits discrete-log collisions whenever `n ≥ 1`). For a uniform
+random verifier challenge `r ← PMF.uniformOfFintype (ZMod q)`, if either input instance is
+unsatisfiable and `vecPedersen ck.gW ck.h` is binding on witness vectors, any prover response map
+`P` succeeds with probability at most `2 / q`. -/
+theorem nova_fold_interactive_soundness_le_of_gW_binding {G : Type*} [AddCommGroup G]
+    [Module (ZMod q) G] [DecidableEq G]
     (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n)
     (U₁ U₂ : CommittedRelaxedR1CS q G m l) (commT : G)
     (hunsat : ¬ (∃ W₁, U₁.IsSatisfied S ck W₁) ∨ ¬ (∃ W₂, U₂.IsSatisfied S ck W₂))
-    (hnoDL : ∀ rel : DLRelation q m n, ¬ IsNontrivialDLRelation ck rel)
+    (hgW : ∀ (v₁ v₂ : Fin n → ZMod q) (r₁ r₂ : ZMod q),
+      vecPedersen ck.gW ck.h v₁ r₁ = vecPedersen ck.gW ck.h v₂ r₂ → v₁ = v₂)
     (P : ZMod q → RelaxedR1CSWitness q m n) :
     ((PMF.uniformOfFintype (ZMod q)).map fun r =>
         decide ((novaFoldInstance U₁ U₂ commT r).IsSatisfied S ck (P r))) true ≤
       (2 : ℝ≥0∞) / q := by
-  have hcard := nova_fold_accepting_card_le_two S ck U₁ U₂ commT hunsat hnoDL P
+  have hcard := nova_fold_accepting_card_le_two_of_gW_binding S ck U₁ U₂ commT hunsat hgW P
   rw [PMF.map_apply, tsum_fintype]
   refine le_trans (le_of_eq ?_) (ENNReal.div_le_div_right (Nat.cast_le.mpr hcard) _)
   trans (∑ r ∈ Finset.univ.filter (fun r : ZMod q =>
@@ -1159,107 +1108,15 @@ theorem nova_fold_interactive_soundness_le {G : Type*} [AddCommGroup G] [Module 
       simp [hr, PMF.uniformOfFintype_apply, ZMod.card]
   · rw [Finset.sum_const, nsmul_eq_mul, div_eq_mul_inv]
 
-open Cslib.Crypto.Protocols.SigmaProtocol Cslib.Crypto.Protocols.ROMSignature
+end BindingSoundness
 
-/-- Pair of committed relaxed R1CS instances fed to Nova folding. -/
-abbrev NovaFoldPair (q : ℕ) (G : Type*) (m l : ℕ) :=
-  CommittedRelaxedR1CS q G m l × CommittedRelaxedR1CS q G m l
-
-/-- Trivial empty-signer oracle specification for Fiat–Shamir non-interactive Nova folding. -/
-@[expose] def novaFiatShamirSigner (q m l : ℕ) (G : Type) :
-    ForkingReduction.Signer Empty Empty (NovaFoldPair q G m l × G) (ZMod q) Empty Unit where
-  fallback := ()
-  step _ req := nomatch req
-
-/-- Fiat–Shamir check for non-interactive Nova folding: hashes `(U₁, U₂, commT)` and checks
-that `W'` satisfies `novaFoldInstance U₁ U₂ commT r`. -/
-@[expose] def novaFiatShamirCheck {G : Type} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
-    (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n) :
-    ForkingReduction.Check (NovaFoldPair q G m l) G (ZMod q) (RelaxedR1CSWitness q m n)
-      (NovaFoldPair q G m l × G) Empty where
-  point U commT := (U, commT)
-  accepts U commT r W' := decide ((novaFoldInstance U.1 U.2 commT r).IsSatisfied S ck W')
-  fresh _ _ _ := true
-
-/-- `novaFiatShamirSigner` has no signing queries, so `RejectsProgrammed` holds vacuously. -/
-theorem rejectsProgrammed_novaFiatShamir {G : Type} [AddCommGroup G] [Module (ZMod q) G]
-    [DecidableEq G] (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n) :
-    ForkingReduction.RejectsProgrammed (novaFiatShamirSigner q m l G)
-      (novaFiatShamirCheck S ck) :=
-  fun _ req => nomatch req
-
-/-- **Fiat–Shamir ROM Forking Bound for Nova Folding**: directly applies
-`ForkingReduction.toReal_le_add_sqrt_fork_of_le` to bound a `Qro`-query ROM adversary's winning
-probability in terms of `q` and its forking probability `succ`. -/
-theorem nova_fiatShamir_forking_bound {G Coins : Type} [AddCommGroup G] [Module (ZMod q) G]
-    [DecidableEq G] (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n)
-    (first : PMF Coins)
-    (A : Coins → Cslib.OracleComp (ForgerSpec Empty (NovaFoldPair q G m l × G) Empty (ZMod q))
-      (NovaFoldPair q G m l × (G × RelaxedR1CSWitness q m n)))
-    (samples : Coins → List Unit) {Qro : ℕ}
-    (hA : ∀ s, Cslib.OracleComp.IsCostBounded hashCost (A s) Qro)
-    {p ε succ : ℝ≥0∞} (hε : ε ≠ ⊤)
-    (hp : p ≤ first.bind (fun s =>
-      ((Cslib.OracleComp.interpret Cslib.OracleComp.countingUniform
-        (ForkingReduction.program (novaFiatShamirSigner q m l G)
-          (novaFiatShamirCheck S ck) (A s) (samples s))).run 0).map
-        fun ((_, outcome), _) => outcome.won) true + ε)
-    {fallback : ZMod q}
-    (hfork : (Forking.fork first (Cslib.OracleComp.forkingAlgorithm fallback (Qro + 1)
-      fun s => ForkingReduction.program (novaFiatShamirSigner q m l G)
-        (novaFiatShamirCheck S ck) (A s) (samples s))).map Option.isSome true ≤ succ)
-    (hsucc : succ ≠ ⊤) :
-    p.toReal ≤ (Qro + 1 : ℕ) / (q : ℝ) + √((Qro + 1 : ℕ) * succ.toReal) + ε.toReal := by
-  have h := ForkingReduction.toReal_le_add_sqrt_fork_of_le first
-    (novaFiatShamirSigner q m l G) (fun _ => novaFiatShamirCheck S ck)
-    (fun _ => rejectsProgrammed_novaFiatShamir S ck) A samples hA hε hp hfork hsucc
-  simpa only [ZMod.card] using h
-
-/-- **Witness-Commitment Extraction from a Fiat–Shamir Fork**: any successful fork of the
-Fiat–Shamir Nova folding reduction yields two accepting transcripts at the same `(U₁, U₂, commT)`
-with distinct challenges `r₀ ≠ r₁`, from which `novaExtractW` extracts valid openings of
-`U₁.commW` and `U₂.commW`. -/
-theorem nova_fiatShamir_fork_extractW {G Coins : Type} [AddCommGroup G] [Module (ZMod q) G]
-    [DecidableEq G] (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n)
-    {first : PMF Coins}
-    (A : Coins → Cslib.OracleComp (ForgerSpec Empty (NovaFoldPair q G m l × G) Empty (ZMod q))
-      (NovaFoldPair q G m l × (G × RelaxedR1CSWitness q m n)))
-    (samples : Coins → List Unit) {default : ZMod q} {k : ℕ} {j : Fin k}
-    {position position' : Option ℕ}
-    {outcome outcome' : ForkingReduction.Outcome (NovaFoldPair q G m l) G (ZMod q)
-      (RelaxedR1CSWitness q m n)}
-    {queries queries' : List (NovaFoldPair q G m l × G)}
-    (hfork : some (j, ((position, outcome), queries), ((position', outcome'), queries')) ∈
-      (Forking.fork first (Cslib.OracleComp.forkingAlgorithm default k
-        fun s => ForkingReduction.program (novaFiatShamirSigner q m l G)
-          (novaFiatShamirCheck S ck) (A s) (samples s))).support) :
-    outcome.message = outcome'.message ∧
-      outcome.commitment = outcome'.commitment ∧
-      outcome.challenge ≠ outcome'.challenge ∧
-      let ((W₁, rW₁), (W₂, rW₂)) :=
-        novaExtractW outcome.challenge outcome'.challenge outcome.response outcome'.response
-      vecPedersen ck.gW ck.h W₁ rW₁ = outcome.message.1.commW ∧
-        vecPedersen ck.gW ck.h W₂ rW₂ = outcome.message.2.commW := by
-  obtain ⟨_, -, hpt, hne, hacc, hacc'⟩ :=
-    ForkingReduction.exists_of_mem_support_fork (novaFiatShamirSigner q m l G)
-      (fun _ => novaFiatShamirCheck S ck) (fun _ => rejectsProgrammed_novaFiatShamir S ck)
-      A samples hfork
-  simp only [novaFiatShamirCheck, Prod.mk.injEq, decide_eq_true_eq] at hpt hacc hacc'
-  obtain ⟨hmsg, hcomm⟩ := hpt
-  rw [← hmsg, ← hcomm] at hacc'
-  exact ⟨hmsg, hcomm, hne,
-    novaExtractW_commitments ck.gW ck.h outcome.message.1.commW outcome.message.2.commW
-      hne outcome.response outcome'.response hacc.2.1 hacc'.2.1⟩
-
-end SoundnessAndForking
-
-/-! ### Section 8: Inductive `N`-Step IVC Folding Invariant -/
+/-! ### Section 8: Iterated `N`-Step Accumulator-Folding Completeness -/
 
 section IVCInvariant
 
 variable {q m l n : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
 
-/-- One IVC step input to be folded into the running committed relaxed R1CS accumulator: a
+/-- One standard-R1CS step input to fold into the running committed relaxed R1CS accumulator: a
 standard R1CS instance `x` with witness `(W, rW)`, prover cross-term blinding `rT`, and verifier
 folding challenge `r`. -/
 structure NovaIVCStep (q l n : ℕ) where
@@ -1274,9 +1131,9 @@ structure NovaIVCStep (q l n : ℕ) where
   /-- Verifier's folding challenge `r : ZMod q`. -/
   r : ZMod q
 
-/-- Verifier-visible transcript of one IVC folding step: `(commW, x, commT, r)`. Notice that its
-size and the verifier's update cost are independent of the witness size `n`, constraint count `m`,
-and total step count `N`. -/
+/-- Verifier-visible transcript of one accumulator folding step: `(commW, x, commT, r)`. Its
+size and the verifier's update cost scale only with `l`, independent of the witness size `n`,
+constraint count `m`, and step count `N`. -/
 structure NovaIVCVerifierStep (q : ℕ) (G : Type*) (l : ℕ) where
   /-- Commitment to the step's witness `W`. -/
   commW : G
@@ -1332,9 +1189,10 @@ single running committed relaxed R1CS accumulator. -/
     let commT := vecPedersen ck.gE ck.h T st.rT
     ⟨commW, st.x, commT, st.r⟩ :: novaIVCProverTranscript S ck (novaIVCFoldStep S ck acc st) rest
 
-/-- Constant verifier work per standard-R1CS folding step: since `commE₂ = 0` and `u₂ = 1`,
-updating the running accumulator requires only two group scalar multiplications (`r • commT`,
-`r • commW₂`) and two group additions, independent of `m`, `n`, and step count `N`. -/
+/-- Small-verifier work per standard-R1CS folding step: since `commE₂ = 0` and `u₂ = 1`, updating
+the running accumulator requires only two group scalar multiplications (`r • commT`, `r • commW₂`),
+two group additions, and a length-`l` public-input update (`U₁.x + r • x₂`), independent of `m`,
+`n`, and step count `N`. -/
 theorem novaFoldInstance_of_toCommittedRelaxed (U₁ : CommittedRelaxedR1CS q G m l)
     (commW₂ : G) (x₂ : Fin l → ZMod q) (commT : G) (r : ZMod q) :
     novaFoldInstance U₁ (toCommittedRelaxed commW₂ x₂) commT r =
@@ -1355,9 +1213,10 @@ theorem nova_ivc_singleStep_invariant (S : R1CSInstance (ZMod q) m l n)
     (isSatisfied_toCommittedRelaxed_iff S ck _ st.x st.W st.rW).mpr ⟨rfl, hst⟩
   exact nova_fold_complete S ck acc.1 _ acc.2 _ hacc hstep st.rT st.r
 
-/-- **Inductive `N`-Step Nova IVC Folding Invariant**:
-folding any sequence of `N = steps.length` satisfying standard R1CS instances `(u = 1, E = 0)`
-into a satisfying running committed relaxed R1CS accumulator preserves exact satisfiability. -/
+/-- **Iterated `N`-Step Accumulator-Folding Completeness**:
+folding any list of `N = steps.length` satisfying standard R1CS instances `(u = 1, E = 0)` into a
+satisfying running committed relaxed R1CS accumulator preserves exact satisfiability (without
+encoding state-transition linkage `z_{i+1} = F(z_i)` or recursive verifier arithmetization). -/
 theorem nova_ivc_step_invariant (S : R1CSInstance (ZMod q) m l n)
     (ck : NovaCommitmentKey q G m n)
     (acc : CommittedRelaxedR1CS q G m l × RelaxedR1CSWitness q m n)
@@ -1372,8 +1231,8 @@ theorem nova_ivc_step_invariant (S : R1CSInstance (ZMod q) m l n)
       (nova_ivc_singleStep_invariant S ck acc st hacc (hsteps st List.mem_cons_self))
       (fun s hs => hsteps s (List.mem_cons_of_mem st hs))
 
-/-- Starting from the trivial base accumulator `(0, 0, 0, 0)`, folding `N` satisfying standard
-R1CS steps produces a single satisfying committed relaxed R1CS accumulator. -/
+/-- Starting from the trivial base accumulator `(0, 0, 0, 0)`, iterated folding of `N` satisfying
+standard R1CS steps produces a single satisfying committed relaxed R1CS accumulator. -/
 theorem nova_ivc_from_trivial_invariant (S : R1CSInstance (ZMod q) m l n)
     (ck : NovaCommitmentKey q G m n) (steps : List (NovaIVCStep q l n))
     (hsteps : ∀ st ∈ steps, S.IsSatisfied st.x st.W) :
@@ -1382,8 +1241,9 @@ theorem nova_ivc_from_trivial_invariant (S : R1CSInstance (ZMod q) m l n)
   nova_ivc_step_invariant S ck (novaTrivialInstance, novaTrivialWitness) steps
     (novaTrivial_isSatisfied S ck) hsteps
 
-/-- **Verifier Consistency**: the final running instance computed by `novaIVCFold` equals the
-verifier-only fold `novaIVCVerifierFold` over the prover's constant-size per-step transcript. -/
+/-- **Verifier Transcript Replay Consistency**: the final running instance computed by
+`novaIVCFold` equals the verifier-only fold `novaIVCVerifierFold` replayed over the `O(N)` prover
+transcript (`novaIVCProverTranscript`). -/
 theorem novaIVCFold_fst_eq_verifierFold (S : R1CSInstance (ZMod q) m l n)
     (ck : NovaCommitmentKey q G m n)
     (acc : CommittedRelaxedR1CS q G m l × RelaxedR1CSWitness q m n)

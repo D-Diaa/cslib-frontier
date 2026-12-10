@@ -5989,8 +5989,8 @@ IACR Cryptology ePrint Archive Report 2022/1359 (bibliography key `KosugeXagawa2
 
 Abhiram Kothapalli, Srinath Setty and Ioanna Tzialla.
 "Nova: Recursive Zero-Knowledge Arguments from Folding Schemes."
-*Advances in Cryptology — CRYPTO 2022*, LNCS 13507, 359–388, Springer, 2022 (bibliography key `KothapalliSettyTzialla2022`). https://doi.org/10.1007/978-3-031-15985-5_13 . Bibliographic metadata only (`references.bib`); the full proceedings PDF was not inspected firsthand in this pass, so internal section, construction, and theorem locators remain unverified.
-Cited in [NovaFolding.lean](../CslibFrontier/Crypto/Protocols/NovaFolding.lean) for committed relaxed R1CS folding, three-challenge Vandermonde extraction, and the inductive `N`-step IVC accumulator invariant.
+*Advances in Cryptology — CRYPTO 2022*, Part IV, LNCS 13510, 359–388, Springer, 2022 (bibliography key `KothapalliSettyTzialla2022`). https://doi.org/10.1007/978-3-031-15985-5_13 . Bibliographic metadata only (`references.bib`); the full proceedings PDF was not inspected firsthand in this pass, so internal section, construction, and theorem locators remain unverified.
+Cited in [NovaFolding.lean](../CslibFrontier/Crypto/Protocols/NovaFolding.lean) for committed relaxed R1CS folding, three-challenge extraction, and iterated accumulator-folding completeness.
 
 <a id="koumarkowskyberman1981"></a>
 ## koumarkowskyberman1981
