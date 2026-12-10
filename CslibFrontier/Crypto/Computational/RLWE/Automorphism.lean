@@ -21,10 +21,12 @@ import Mathlib.RingTheory.ZMod.UnitsCyclic
 Formalizes the negacyclic polynomial-ring automorphisms and Galois trace identities shared by
 RLWE-based homomorphic encryption (BGV, BFV, CKKS) and ring-packing single-server PIR:
 
-1. **Coefficient ring maps and negacyclic monomials** (`mapPoly`, `castPoly`, `negacyclicMonomial`,
-   `negacyclicX`): computable polynomial-ring homomorphisms induced by coefficient maps and
-   negacyclic powers `X^e mod (X^d + 1)` over any commutative ring `R`, together with `ℓ_∞` bound
-   preservation under monomial multiplication (`abs_negacyclicMonomial_mul_le`).
+1. **Coefficient ring maps and negacyclic monomials** (`negacyclicMonomial`, `negacyclicX`, plus
+   `Cslib.Negacyclic.mapPoly` and `Cslib.Negacyclic.castPoly` re-exported from
+   `CslibFrontier.Foundations.Algebra.Negacyclic.Map`): computable polynomial-ring homomorphisms
+   induced by coefficient maps and negacyclic powers `X^e mod (X^d + 1)` over any commutative
+   ring `R`, together with `ℓ_∞` bound preservation under monomial multiplication
+   (`abs_negacyclicMonomial_mul_le`).
 2. **Galois automorphisms** (`galoisAutomorph`): for any odd `k : ℕ`, the computable ring
    endomorphism `τ_k : Negacyclic R d →+* Negacyclic R d` sending `X ↦ X^k`, matching
    `AdjoinRoot.lift` along `Cslib.Crypto.negacyclicEquiv` (`negacyclicEquiv_galoisAutomorph`),
@@ -48,8 +50,6 @@ this API.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.mapPoly`, `Cslib.Crypto.RLWE.castPoly`: coefficientwise ring homomorphisms
-  on `Negacyclic R d` and reduction modulo `q`.
 * `Cslib.Crypto.RLWE.negacyclicMonomial`, `Cslib.Crypto.RLWE.negacyclicX`: negacyclic powers
   `X^e mod (X^d + 1)` and indeterminate `X`.
 * `Cslib.Crypto.RLWE.galoisAutomorph`: computable Galois ring endomorphism `τ_k` for odd `k`.
