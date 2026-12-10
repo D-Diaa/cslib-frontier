@@ -18,7 +18,7 @@ register_result "pgv64-group1-compression-security" where
     { paper := BlackRogawayShrimpton2002,
       theorem := "Lemma 3.3, Lemma 6.3, and Section 2 fixed-target preimage discussion",
       locator := "Full version (May 31, 2002): Section 2 (p. 8), Section 3 Lemma 3.3 (p. 9), \
-        Section 6 Lemma 6.3 (p. 12), and Figures 1 and 3 (pp. 3 and 5)" }
+        Section 6 Lemma 6.3 (p. 12), and Figures 1–3 (pp. 3–5)" }
   ]
   theorems := [
     Cslib.IdealCipher.pgvGroup1_collision_le,
@@ -48,16 +48,14 @@ register_result "pgv64-group2-fixed-iv-security" where
     { paper := BlackRogawayShrimpton2002,
       theorem := "Theorems 4.1 and 6.4",
       locator := "Full version (May 31, 2002): Section 4 Theorem 4.1 (p. 10), Section 6 Theorem \
-        6.4 (p. 12), Definitions 2.1 and 2.3 (p. 7), and Figures 1 and 3 (pp. 3 and 5)" }
+        6.4 (p. 12), Definitions 2.1 and 2.3 (p. 7), and Figures 1–3 (pp. 3–5)" }
   ]
   theorems := [
+    Cslib.IdealCipher.pgvMD_collision_le_of_keyArg,
+    Cslib.IdealCipher.pgvMD_preimage_le_of_keyArg,
     Cslib.IdealCipher.pgvGroup2_fixedIV_collision_le,
     Cslib.IdealCipher.pgvGroup2_fixedIV_preimage_le,
     Cslib.IdealCipher.pgvGroup2_fixedIV_inversion_le
-  ]
-  corollaries := [
-    Cslib.IdealCipher.pgvMD_collision_le_of_keyArg,
-    Cslib.IdealCipher.pgvMD_preimage_le_of_keyArg
   ]
   review := .recorded
   reviewNote := "Statements compared against the May 31, 2002 BRS full version by the author; \
@@ -70,8 +68,9 @@ register_result "pgv64-group2-fixed-iv-security" where
     (C(n, 2) + n(2n + 3))/|B| for fixed-target preimage and random-target inversion vs BRS's \
     9(q + 3)^2/2^n. Model boundary: pgvMDPreimageGame and pgvMDInversionGame restrict outputs to \
     nonempty messages M ≠ [], whereas BRS Definition 2.3 permits the empty string ε with \
-    H^E(ε) = h₀. The corollaries generalize both upper bounds to all 16 decodable schemes with \
-    keyArg ≠ .h (the 8 group-2 schemes plus the 8 group-1 schemes f₅–f₁₂)."
+    H^E(ε) = h₀. The general keyArg ≠ .h parent theorems pgvMD_collision_le_of_keyArg and \
+    pgvMD_preimage_le_of_keyArg cover all 16 decodable schemes with keyArg ≠ .h (the 8 group-2 \
+    schemes plus the 8 group-1 schemes f₅–f₁₂), from which the pgvGroup2_fixedIV_* bounds follow."
 
 register_result "pgv64-broken-and-freestart-attacks" where
   title := "All 44 broken PGV iterated hashes fall to 2-query collision attacks, and all 8 \
@@ -81,7 +80,7 @@ register_result "pgv64-broken-and-freestart-attacks" where
     { paper := BlackRogawayShrimpton2002,
       theorem := "Section 1 classification attacks, Section 4 free-start attacks, and Appendix A",
       locator := "Full version (May 31, 2002): Section 1 (p. 2), Figures 1–2 (pp. 3–4), Section 4 \
-        (p. 9), Figure 6 (p. 13), and Appendix A (p. 14)" }
+        (p. 9), Figure 6 and Appendix A (p. 14)" }
   ]
   theorems := [
     Cslib.IdealCipher.pgvBroken_all44_attacked,
@@ -112,7 +111,7 @@ register_result "pgv64-ideal-cipher-classification" where
       theorem := "Figures 1–3, Lemma 3.3, Section 4 (Theorem 4.1), Section 6 (Lemma 6.3 and \
         Theorem 6.4), Figure 6, and Appendix A",
       locator := "Full version (May 31, 2002): Figures 1–3 (pp. 3–5), Section 3 Lemma 3.3 (p. 9), \
-        Section 4 (pp. 9–10), Section 6 (p. 12), Figure 6 (p. 13), and Appendix A (p. 14)" }
+        Section 4 (pp. 9–10), Section 6 (p. 12), Figure 6 and Appendix A (p. 14)" }
   ]
   theorems := [
     Cslib.IdealCipher.pgv_brs_classification

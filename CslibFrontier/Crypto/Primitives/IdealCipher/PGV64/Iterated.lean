@@ -475,16 +475,12 @@ private theorem lookup_of_mem_forward {k x a : B} {st st' : B → Cache B}
   simp only [IdealCipher.forgetfulAnswer, PMF.mem_support_map_iff] at h
   obtain ⟨⟨b, c⟩, hbc, h_eq⟩ := h
   cases h_eq
-  cases hl : (st k).lookup x with
-  | some y =>
-    rw [forgetfulAnswer_forward_of_some hl] at hbc
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hbc)
-    simpa using hl
-  | none =>
-    rw [forgetfulAnswer_forward_of_none hl] at hbc
-    obtain ⟨y, -, hy⟩ := (PMF.mem_support_map_iff _ _ _).mp hbc
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj hy
-    simp
+  rw [Function.update_self]
+  rcases RandomPermutation.mem_support_forgetfulAnswer hbc with ⟨hl, hc⟩ | ⟨_, hc⟩
+  · dsimp only at hc
+    simpa [hc, cachedAnswer] using hl
+  · dsimp only at hc
+    simp [hc]
 
 end Runs
 

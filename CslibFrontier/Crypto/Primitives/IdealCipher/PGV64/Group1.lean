@@ -294,31 +294,6 @@ private theorem digest_toCacheEntry_injective [AddCommGroup B] (pq : PermQuery B
       (PermQuery.toCacheEntry ⟨pq, a⟩).2 + (PermQuery.toCacheEntry ⟨pq, a⟩).1 := by
   cases pq <;> intro a b h <;> simpa [PermQuery.toCacheEntry] using h
 
-omit [DecidableEq B] in
-private theorem card_sub_length_le_card_filter {p : B → Prop} [DecidablePred p] (cache : Cache B)
-    (f : B × B → B) (h : ∀ y, ¬p y → ∃ e ∈ cache, f e = y) :
-    Fintype.card B - cache.length ≤ (Finset.univ.filter p).card := by
-  classical
-  have h1 := Finset.card_filter_add_card_filter_not (s := Finset.univ) p
-  have h2 : (Finset.univ.filter fun y => ¬p y).card ≤ cache.length :=
-    calc _ ≤ (cache.map f).toFinset.card := Finset.card_le_card fun y hy => by
-            obtain ⟨e, he, rfl⟩ := h y (Finset.mem_filter.mp hy).2
-            exact List.mem_toFinset.mpr (List.mem_map_of_mem he)
-      _ ≤ (cache.map f).length := List.toFinset_card_le _
-      _ = cache.length := List.length_map _
-  rw [Finset.card_univ] at h1
-  omega
-
-private theorem card_sub_length_le_card_freshAnswers (cache : Cache B) (pq : PermQuery B) :
-    Fintype.card B - cache.length ≤ (freshAnswers cache pq).card := by
-  cases pq with
-  | forward x =>
-    refine card_sub_length_le_card_filter cache Prod.snd fun y hy => ?_
-    simpa [invLookup_eq_none_iff] using hy
-  | inverse y =>
-    refine card_sub_length_le_card_filter cache Prod.fst fun x hx => ?_
-    simpa [lookup_eq_none_iff] using hx
-
 private theorem mem_of_mem_support_answer_forward [Nonempty B] {x b : B} {cache c : Cache B}
     (h : (b, c) ∈ (RandomPermutation.answer (.forward x) cache).support) : (x, b) ∈ c := by
   unfold RandomPermutation.answer at h
@@ -356,7 +331,8 @@ private theorem toOuterMeasure_dmHits_answer_le [AddCommGroup B] (σ : B) (q : Q
   have : Nonempty B := ⟨0⟩
   obtain ⟨k, pq⟩ := q
   dsimp only at hsz
-  have hcard := card_sub_length_le_card_freshAnswers (st k) pq
+  have hcard : Fintype.card B - (st k).length ≤ (freshAnswers (st k) pq).card := by
+    cases pq; exacts [card_unusedRange_ge (st k), card_unusedDomain_ge (st k)]
   simp only [IdealCipher.answer, PMF.toOuterMeasure_map_apply]
   cases h : cachedAnswer (st k) pq with
   | some a =>

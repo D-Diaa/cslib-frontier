@@ -46,7 +46,7 @@ outputs a collision of the iterated hash, of messages of at most `2` blocks, wit
   `pgvBroken`.
 * `pgvBroken_all44_attacked`: every one of the 44 remaining schemes has a `2`-query adversary
   winning `pgvMDCollisionGame` with probability `1` ([BlackRogawayShrimpton2002], Section 1,
-  pp. 2–4; Figure 6, p. 13; Appendix A, p. 14).
+  pp. 2–4; Figure 6 and Appendix A, p. 14).
 * `pgvGroup2_freeStart_broken`: every group-2 compression function has a `2`-query free-start
   collision finder winning `collisionGame` with probability `1` ([BlackRogawayShrimpton2002],
   Section 4, p. 9).
@@ -57,7 +57,7 @@ outputs a collision of the iterated hash, of messages of at most `2` blocks, wit
   Synthetic Approach*][PreneelGovaertsVandewalle1993], CRYPTO '93, pp. 368–378.
 * [J. Black, P. Rogaway, and T. Shrimpton, *Black-Box Analysis of the Block-Cipher-Based
   Hash-Function Constructions from PGV*][BlackRogawayShrimpton2002], CRYPTO 2002, pp. 320–335
-  (full version, May 31, 2002, Figures 1–2, pp. 3–4; Section 4, p. 9; Figure 6, p. 13;
+  (full version, May 31, 2002, Figures 1–2, pp. 3–4; Section 4, p. 9; Figure 6 and
   Appendix A, p. 14).
 -/
 
@@ -402,7 +402,7 @@ end Wins
 /-! ### All 44 broken schemes -/
 
 /-- **Two-query attacks on all 44 broken PGV schemes** ([BlackRogawayShrimpton2002], Section 1,
-pp. 2–4; Figure 6, p. 13; Appendix A, p. 14): over a nontrivial finite group of exponent `2`
+pp. 2–4; Figure 6 and Appendix A, p. 14): over a nontrivial finite group of exponent `2`
 (`[Nontrivial B]`), each of the 44 broken PGV schemes has an explicit adversary making at most `2`
 cipher queries that finds a collision of the fixed-IV iterated hash, with messages of at most `2`
 blocks, with probability `1`. -/
@@ -428,13 +428,11 @@ theorem pgvBroken_all44_attacked [AddCommGroup B] [Fintype B] [DecidableEq B] [N
 
 /-- The value `κ(k)` of the mask of a group-2 scheme with key value `k`: the constant `v₀` if the
 mask is `v`, and `k` itself otherwise (the mask equals the key). -/
-@[expose]
-def pgvGroup2Mask (v₀ : B) (s : PGVScheme) (k : B) : B :=
+private def pgvGroup2Mask (v₀ : B) (s : PGVScheme) (k : B) : B :=
   if s.maskArg = .v then v₀ else k
 
 /-- A free-start collision finder for a group-2 scheme: for keys `k₁, k₂` and target `y`, invert
 `E_{kᵢ}` at `y - κ(kᵢ)` and decode the key/input pairs into compression-function inputs. -/
-@[expose]
 def pgvGroup2FreeStartAdversary [AddCommGroup B] (v₀ : B) (s : PGVScheme) (k₁ k₂ y : B) :
     ProbOracleComp (Spec B B) ((B × B) × (B × B)) := do
   let x₁ ← ProbOracleComp.query (spec := Spec B B)

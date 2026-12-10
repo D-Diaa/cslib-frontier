@@ -35,7 +35,7 @@ ideal-cipher model and prove the `12 + 8 + 44` classification (`PGV64.Basic`, `P
   `M ≠ []`).
 * **The other 44** (`pgvBroken`): each has an explicit iterated-hash collision finder with at most
   `2` queries winning with probability `1` (`pgvBroken_all44_attacked`,
-  [BlackRogawayShrimpton2002], Figure 6, p. 13, and Appendix A, p. 14).
+  [BlackRogawayShrimpton2002], Figure 6 and Appendix A, p. 14).
 
 The partition itself is proved in `card_pgvScheme_eq_64`, `card_pgvGroup1_eq_12`,
 `card_pgvGroup2_eq_8`, `card_pgvBroken_eq_44`, and `pgv_partition_complete`. This hub collects the
@@ -70,7 +70,7 @@ open Cslib Cslib.OracleComp Cslib.Probability
 
 /-- **Ideal-cipher classification of the 64 PGV schemes** ([BlackRogawayShrimpton2002], full
 version: Section 3 Lemma 3.3 p. 9, Section 4 free-start break p. 9 & Theorem 4.1 p. 10, Section 6
-Lemma 6.3 & Theorem 6.4 p. 12, Figure 6 p. 13, and Appendix A p. 14; omitting iterated Group-1
+Lemma 6.3 & Theorem 6.4 p. 12, Figure 6 & Appendix A p. 14; omitting iterated Group-1
 Theorems 3.1/6.1 and Section 5 / Theorems 6.6–6.8 lower bounds), over any nontrivial finite
 additive commutative group of blocks of exponent `2` (`[Nontrivial B]`), constant `v₀`, and
 initial value `h₀`: group-1 schemes are free-start collision and inversion resistant as compression

@@ -177,14 +177,14 @@ theorem PGVScheme.decode_eval_eq [AddCommGroup B] {s : PGVScheme} (hs : s.IsDeco
 
 /-! ### The BRS classification -/
 
-/-- Group 1 ([BlackRogawayShrimpton2002], Figures 1 and 3, `f₁`–`f₁₂`): `a ∈ {h, m, w}` and
+/-- Group 1 ([BlackRogawayShrimpton2002], Figures 1–3, `f₁`–`f₁₂`): `a ∈ {h, m, w}` and
 `b, c ∈ {h, m, w} \ {a}`. -/
 @[expose]
 def pgvGroup1 : Finset PGVScheme :=
   Finset.univ.filter fun s => s.keyArg ≠ .v ∧ s.inputArg ≠ .v ∧ s.maskArg ≠ .v ∧
     s.inputArg ≠ s.keyArg ∧ s.maskArg ≠ s.keyArg
 
-/-- Group 2 ([BlackRogawayShrimpton2002], Figures 1 and 3, `f₁₃`–`f₂₀`): `a ∈ {m, w}`,
+/-- Group 2 ([BlackRogawayShrimpton2002], Figures 1–3, `f₁₃`–`f₂₀`): `a ∈ {m, w}`,
 `b ∈ {h, m, w} \ {a}`, and `c ∈ {a, v}`. -/
 @[expose]
 def pgvGroup2 : Finset PGVScheme :=
