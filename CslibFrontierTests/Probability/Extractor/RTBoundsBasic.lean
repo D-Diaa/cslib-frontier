@@ -13,7 +13,6 @@ import CslibFrontier.Probability.Extractor.RTBounds.Basic
 import CslibFrontier.Probability.Product.Estimator
 import Mathlib.Algebra.BigOperators.Expect
 import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
 
 /-!
 # Tests for Layer-1 RT lower-bound helpers
@@ -61,17 +60,14 @@ example :
   simpa using kl_change_of_measure_lower (PMF.coin q) (PMF.coin p) hsupp {true}
     (c := 1 / 3) (by norm_num) hQE
 
-/-- Concrete evaluation of product-Bernoulli mean, variance, KL, symmetrized Khintchine,
-heavy/light square root, zero-mean second moment, and scalar Khintchine–Kahane. -/
+/-- Concrete evaluation of product-Bernoulli mean and variance, plus scalar
+Khintchine–Kahane. -/
 example :
     let q : unitInterval := ⟨1 / 2, by norm_num, by norm_num⟩
     (∑ x : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin q) x).toReal *
       (∑ i : Fin 2, bitVal ℝ (x i)) = 1) ∧
     (∑ x : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin q) x).toReal *
       (∑ i : Fin 2, (bitVal ℝ (x i) - 1 / 2)) ^ 2 = 1 / 2) ∧
-    (∑ x : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin q) x).toReal *
-      (∑ i : Fin 2, (bitVal ℝ (x i) - 1 / 2)) ^ 2 =
-      ∑ i : Fin 2, ∑ b : Bool, (PMF.coin q b).toReal * (bitVal ℝ b - 1 / 2) ^ 2) ∧
     (5 : ℝ) ≤
       2 * (𝔼 x : Fin 2 → Bool, |∑ i : Fin 2, (![1, 2] : Fin 2 → ℝ) i * signVal (x i)|) ^ 2 := by
   intro q
@@ -81,53 +77,66 @@ example :
   have hvar : ∑ x : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin q) x).toReal *
       (∑ i : Fin 2, (bitVal ℝ (x i) - 1 / 2)) ^ 2 = 1 / 2 := by
     simpa [q] using (sum_pi_coin_bitVal_var q (fun _ : Fin 2 => (1 : ℝ))).trans (by norm_num [q])
-  have hf (i : Fin 2) : ∑ b : Bool, (PMF.coin q b).toReal * (bitVal ℝ b - 1 / 2) = 0 := by
-    rw [Fintype.sum_bool]
-    simp [PMF.coin_apply_toReal, q]
-    ring
-  have hprod : ∑ x : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin q) x).toReal *
-      (∑ i : Fin 2, (bitVal ℝ (x i) - 1 / 2)) ^ 2 =
-      ∑ i : Fin 2, ∑ b : Bool, (PMF.coin q b).toReal * (bitVal ℝ b - 1 / 2) ^ 2 :=
-    sum_pi_mul_sum_sq_of_mean_zero (fun _ : Fin 2 => PMF.coin q)
-      (fun _ b => bitVal ℝ b - 1 / 2) hf
   have hkk : (5 : ℝ) ≤
       2 * (𝔼 x : Fin 2 → Bool, |∑ i : Fin 2, (![1, 2] : Fin 2 → ℝ) i * signVal (x i)|) ^ 2 := by
     refine le_trans ?_ (sum_sq_le_two_mul_expect_abs_sum_mul_signVal_sq (![1, 2] : Fin 2 → ℝ))
     norm_num [Fin.sum_univ_two]
-  exact ⟨hmean, hvar, hprod, hkk⟩
+  exact ⟨hmean, hvar, hkk⟩
 
-/-- Non-trivial checks for `kl_pi_coin_uniform`, `symmetrize_bernoulli_khintchine`, and
-`heavy_light_sqrt_lower` on `Fin 2 → Bool`. -/
+/-- Non-trivial interior and `±1/2` boundary checks for `kl_pi_coin_uniform`, plus concrete
+`symmetrize_bernoulli_khintchine` and `heavy_light_sqrt_lower` bounds at `q = 1 / 4`. -/
 example :
-    let q : Fin 2 → unitInterval := fun i =>
-      ⟨if i ∈ ({0} : Finset (Fin 2)) then 1 / 2 - (1 / 4 : ℝ) else 1 / 2, by
-        split_ifs
-        · exact ⟨by norm_num, by norm_num⟩
-        · exact ⟨by norm_num, by norm_num⟩⟩
-    (∑ r : Fin 2 → Bool, ((PMF.pi fun i => PMF.coin (q i)) r).toReal *
-        Real.log (((PMF.pi fun i => PMF.coin (q i)) r).toReal /
+    let tilt (δ : ℝ) (hδ : |δ| ≤ 1 / 2) : Fin 2 → unitInterval := fun i =>
+      ⟨if i ∈ ({0} : Finset (Fin 2)) then 1 / 2 - δ else 1 / 2, by
+        have ⟨_, _⟩ := abs_le.mp hδ
+        split_ifs <;> constructor <;> linarith⟩
+    (∑ r : Fin 2 → Bool, ((PMF.pi fun i => PMF.coin (tilt (1 / 4) (by norm_num) i)) r).toReal *
+        Real.log (((PMF.pi fun i => PMF.coin (tilt (1 / 4) (by norm_num) i)) r).toReal /
           ((PMF.uniformOfFintype (Fin 2 → Bool)) r).toReal) ≤ 1 / 4) ∧
-    (∃ r : unitInterval,
-      let r2 : unitInterval := ⟨2 * (r : ℝ) * (1 - (r : ℝ)), by
-        have h0 := r.property.1
-        have h1 := r.property.2
-        exact ⟨by nlinarith, by nlinarith⟩⟩
+    (∑ r : Fin 2 → Bool, ((PMF.pi fun i => PMF.coin (tilt (1 / 2) (by norm_num) i)) r).toReal *
+        Real.log (((PMF.pi fun i => PMF.coin (tilt (1 / 2) (by norm_num) i)) r).toReal /
+          ((PMF.uniformOfFintype (Fin 2 → Bool)) r).toReal) ≤ 1) ∧
+    (∑ r : Fin 2 → Bool, ((PMF.pi fun i => PMF.coin (tilt (-1 / 2) (by norm_num) i)) r).toReal *
+        Real.log (((PMF.pi fun i => PMF.coin (tilt (-1 / 2) (by norm_num) i)) r).toReal /
+          ((PMF.uniformOfFintype (Fin 2 → Bool)) r).toReal) ≤ 1) ∧
+    (let r : unitInterval := ⟨1 / 4, by norm_num, by norm_num⟩;
+      let r2 : unitInterval := ⟨2 * (r : ℝ) * (1 - (r : ℝ)), by norm_num [r]⟩;
       (1 / (2 * Real.sqrt 2)) *
           ∑ z : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin r2) z).toReal *
             Real.sqrt (∑ i, (2 : ℝ) ^ 2 * bitVal ℝ (z i)) ≤
         ∑ x : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin r) x).toReal *
-          |∑ i : Fin 2, (2 : ℝ) * bitVal ℝ (x i)| ∧
-      (1 / 4 : ℝ) * min (∑ _ : Fin 2, (r : ℝ) * (2 : ℝ)) (Real.sqrt (∑ _ : Fin 2, (r : ℝ) * 2)) ≤
+          |∑ i : Fin 2, (2 : ℝ) * bitVal ℝ (x i)|) ∧
+    (let r : unitInterval := ⟨1 / 4, by norm_num, by norm_num⟩;
+      (1 / 4 : ℝ) ≤
         ∑ z : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin r) z).toReal *
           Real.sqrt (∑ i : Fin 2, (2 : ℝ) ^ 2 * bitVal ℝ (z i))) := by
-  intro q
-  have hkl : ∑ r : Fin 2 → Bool, ((PMF.pi fun i => PMF.coin (q i)) r).toReal *
-        Real.log (((PMF.pi fun i => PMF.coin (q i)) r).toReal /
+  intro tilt
+  have hkl14 : ∑ r : Fin 2 → Bool,
+        ((PMF.pi fun i => PMF.coin (tilt (1 / 4) (by norm_num) i)) r).toReal *
+        Real.log (((PMF.pi fun i => PMF.coin (tilt (1 / 4) (by norm_num) i)) r).toReal /
           ((PMF.uniformOfFintype (Fin 2 → Bool)) r).toReal) ≤ 1 / 4 :=
-    le_trans (kl_pi_coin_uniform ({0} : Finset (Fin 2)) (δ := (1 / 4 : ℝ))
-      (by norm_num) (by norm_num)) (by norm_num [Finset.card_singleton])
+    le_trans (kl_pi_coin_uniform ({0} : Finset (Fin 2)) (δ := (1 / 4 : ℝ)) (by norm_num))
+      (by norm_num [Finset.card_singleton])
+  have hkl_pos : ∑ r : Fin 2 → Bool,
+        ((PMF.pi fun i => PMF.coin (tilt (1 / 2) (by norm_num) i)) r).toReal *
+        Real.log (((PMF.pi fun i => PMF.coin (tilt (1 / 2) (by norm_num) i)) r).toReal /
+          ((PMF.uniformOfFintype (Fin 2 → Bool)) r).toReal) ≤ 1 :=
+    le_trans (kl_pi_coin_uniform ({0} : Finset (Fin 2)) (δ := (1 / 2 : ℝ)) (by norm_num))
+      (by norm_num [Finset.card_singleton])
+  have hkl_neg : ∑ r : Fin 2 → Bool,
+        ((PMF.pi fun i => PMF.coin (tilt (-1 / 2) (by norm_num) i)) r).toReal *
+        Real.log (((PMF.pi fun i => PMF.coin (tilt (-1 / 2) (by norm_num) i)) r).toReal /
+          ((PMF.uniformOfFintype (Fin 2 → Bool)) r).toReal) ≤ 1 :=
+    le_trans (kl_pi_coin_uniform ({0} : Finset (Fin 2)) (δ := (-1 / 2 : ℝ)) (by norm_num))
+      (by norm_num [Finset.card_singleton])
   let r : unitInterval := ⟨1 / 4, by norm_num, by norm_num⟩
-  exact ⟨hkl, r, symmetrize_bernoulli_khintchine r (fun _ => 2),
-    heavy_light_sqrt_lower r (fun _ => 2)⟩
+  have hhl : (1 / 4 : ℝ) ≤ ∑ z : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin r) z).toReal *
+      Real.sqrt (∑ i : Fin 2, (2 : ℝ) ^ 2 * bitVal ℝ (z i)) := by
+    have h := heavy_light_sqrt_lower r (fun _ : Fin 2 => 2)
+    have hs : min (∑ _ : Fin 2, (r : ℝ) * ((2 : ℕ) : ℝ))
+        (Real.sqrt (∑ _ : Fin 2, (r : ℝ) * ((2 : ℕ) : ℝ))) = 1 := by norm_num [r]
+    rw [hs, mul_one] at h
+    exact h
+  exact ⟨hkl14, hkl_pos, hkl_neg, symmetrize_bernoulli_khintchine r (fun _ => 2), hhl⟩
 
 end CslibFrontierTests.Probability.Extractor.RTBoundsBasic

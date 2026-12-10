@@ -421,6 +421,8 @@ theorem dist_le_sqrt_toReal_klDiv_div_two [MeasurableSpace α] [MeasurableSingle
 
 end Pinsker
 
+/-! ### Change of measure -/
+
 section ChangeOfMeasure
 
 /-- Change-of-measure lower bound for finite distributions: if `Q.support ⊆ P.support` and
