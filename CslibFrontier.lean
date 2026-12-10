@@ -6310,6 +6310,7 @@ public import CslibFrontier.Algorithms.Reachability.DoubleCounting.Controller
 public import CslibFrontier.Crypto.Protocols.MPC.Composition.HybridIndex
 public import CslibFrontier.Crypto.Computational.MLDSA.QuantumSigningPrefix
 public import CslibFrontier.Crypto.Protocols.Plonk
+public import CslibFrontier.Computability.Circuit.Boolean.Crown
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferenceStar
 public import CslibFrontier.Computability.PCP.LocalTest.DecisionTree
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.MetaSync
