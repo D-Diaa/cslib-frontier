@@ -1557,6 +1557,7 @@ public import CslibFrontier.Computability.PolyTime.CSP.Gadget.CertifiedRotation
 public import CslibFrontier.Foundations.Data.Finset.Density
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.Embedding.PolyTime.Fragments
 public import CslibFrontier.Computability.Circuit.Boolean.RepeatedSquaring.Encoding
+public import CslibFrontier.Probability.Uniform.CoordinateShift
 public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.Synthesis
 public import CslibFrontier.Computability.Communication.NIH.Disjointness
 public import CslibFrontier.Foundations.Analysis.MvPolynomial.CriticalDeterminantFeasibility

@@ -45,8 +45,6 @@ branch at `5ff69ca`.
   element uniform (the one-time pad).
 * `Cslib.Probability.PMF.uniformOfFintype_map_comp`: a uniform function read through an injection
   is uniform.
-* `Cslib.Probability.PMF.uniformOfFintype_map_eq_of_shift`: a map from a uniform input whose
-  values are fixed outside `U` and shift-invariant on `U` is uniform on `U`.
 * `Cslib.Probability.PMF.uniformOfFintype_map_sum`,
   `Cslib.Probability.PMF.uniformOfFintype_map_sum_pair`: subset sums are uniform and pairwise
   independent.
@@ -110,26 +108,6 @@ theorem uniformOfFintype_map_of_shift {ι G : Type*}
   apply (ENNReal.toReal_eq_toReal_iff' (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp
   rw [toReal_uniformOfFintype_map_apply, dens_filter_eq_of_shift hf]
   simp
-
-/-- A map from a uniform input whose values are fixed off a set `U` of coordinates, and whose
-translations on `U` are realized by permutations of the input, is uniform on `U`. -/
-theorem uniformOfFintype_map_eq_of_shift {Ω ι L : Type*} [Fintype Ω] [Nonempty Ω]
-    [Fintype ι] [DecidableEq ι] [AddCommGroup L] [Fintype L]
-    (U : ι → Prop) [DecidablePred U] (z : ι → L) (f : Ω → ι → L)
-    (hout : ∀ ω i, ¬ U i → f ω i = z i)
-    (hshift : ∀ c : ι → L, ∃ e : Equiv.Perm Ω, ∀ ω i, U i → f (e ω) i = f ω i + c i) :
-    (PMF.uniformOfFintype Ω).map f =
-      (PMF.uniformOfFintype ({i // U i} → L)).map fun u i => if h : U i then u ⟨i, h⟩ else z i := by
-  let extend : ({i // U i} → L) → ι → L := fun u i => if h : U i then u ⟨i, h⟩ else z i
-  have hf : f = extend ∘ fun ω (i : {i // U i}) => f ω i := by
-    funext ω i
-    by_cases h : U i
-    · simp [extend, h]
-    · simp [extend, h, hout ω i h]
-  rw [hf, ← PMF.map_comp, uniformOfFintype_map_of_shift]
-  intro c
-  obtain ⟨e, he⟩ := hshift (fun i => if h : U i then c ⟨i, h⟩ else 0)
-  exact ⟨e, fun ω => funext fun i => by simp [he _ _ i.property, i.property]⟩
 
 section Mask
 
