@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Computational.Encryption.IdentityBased
 public import CslibFrontier.Crypto.Computational.GPVIBE.IBEEager
 
-import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Tactic.GameHop
 
 /-!

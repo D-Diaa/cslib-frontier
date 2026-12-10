@@ -10,9 +10,7 @@ module
 import CslibFrontier.Crypto.Computational.GPVIBE
 import CslibFrontier.Crypto.Computational.LWE.DualRegev.Security
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Tactic.FinCases
 
 /-!
 # Checked witnesses for GPV '08 Dual-Regev IBE
