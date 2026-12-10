@@ -267,10 +267,12 @@ private theorem negligible_advantage_uniform_bind {α : Type*} [Fintype α] [Non
   exact Finset.single_le_sum (f := fun x => Game.advantage (g₁ x κ) (g₂ x κ))
     (fun _ _ => bot_le) (Finset.mem_univ a)
 
-/-- Intermediate step toward ideal exact-law vReinsPIRe query privacy under
+/-- Intermediate step toward PPT-sampler vReinsPIRe query privacy under
 `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`: the ideal exact-law
 client views `vReinsPIReIdealClientView` for any two target indices are computationally
-indistinguishable. -/
+indistinguishable. Here `vReinsPIReIdealClientView` samples from the exact laws
+(`InspiRING.clientViewEnsemble` and `PMF.uniformOfFintype`) rather than from a fair-coin
+strict-PPT protocol sampler (tracked under #12909). -/
 theorem vReinsPIRe_idealClient_private_of_automorphCircularSecure (F : ReInsPIReFamily)
     [∀ κ, NeZero (F.q κ)] [NeZero F.p]
     {κ_mac N : ℕ} (i₀ i₁ : Fin N) (hF : F.IsPolyTime)

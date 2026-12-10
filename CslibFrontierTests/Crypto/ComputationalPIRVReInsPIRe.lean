@@ -123,10 +123,11 @@ private def vParams : ReInsPIReParams where
   qA := 8192; qB := 4096; qReq := 65541; P := 3; N := fun _ => 4; W := 3
 
 /-- **vReinsPIRe witness**: the honest protocol is complete (here `p ∣ q`, so the carry term
-vanishes) and a fixed forged record passes with probability at most `1 / 49`. -/
+vanishes) and for fixed masked rows `v`, a fixed forged record passes with probability at most
+`1 / 49` over the residual mask `γ`. -/
 theorem witness_vReinsPIRe_p7_k2 (a : (c : Fin 3) → Fin 4 → Fin 4 → ZMod 65541)
     (ksk5A kskNegA : Fin 10 → Negacyclic (ZMod 65541) 4)
-    (y' : Fin 3 → ZMod 7) (z' : Fin 2 → Fin 3 → ZMod 7) :
+    (v : Fin 2 → Fin 4 → ZMod 7) (y' : Fin 3 → ZMod 7) (z' : Fin 2 → Fin 3 → ZMod 7) :
     let prm := vParams
     let : Fact (Nat.Prime 7) := ⟨by decide⟩
     let D : Matrix (Fin 4) (Fin 3) (ZMod 7) := !![1, 2, 3; 4, 5, 6; 2, 0, 4; 3, 6, 1]
@@ -146,12 +147,15 @@ theorem witness_vReinsPIRe_p7_k2 (a : (c : Fin 3) → Fin 4 → Fin 4 → ZMod 6
     let H := vReinsPIReDigest M D
     let qry := vReinsPIReQuery prm rfl (fun _ => rfl) s kb a (fun _ _ => 1) M γ iStar
     let yz := vReinsPIReDecode prm rfl rfl s (vReinsPIReAnswer prm (fun _ => rfl) rfl D a qry)
+    let e_i : Fin 4 → ZMod 7 := fun r => if r = iStar then 1 else 0
+    let M_of : (Fin 2 → ZMod 7) → Matrix (Fin 2) (Fin 4) (ZMod 7) :=
+      fun γ' => Matrix.of fun c => v c - γ' c • e_i
     (yz.1 = D iStar ∧ (∀ c : Fin 2, yz.2 c = H c + γ c • D iStar) ∧
       vReinsPIReVerify H γ yz.1 yz.2 = true) ∧
-    (y' ≠ D iStar → ((PMF.uniformOfFintype (Matrix (Fin 2) (Fin 4) (ZMod 7) ×
-      (Fin 2 → ZMod 7))).toOuterMeasure
-        {mg | vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true}).toReal ≤ 1 / 49) := by
-  extract_lets prm instP D M γ iStar s_int s e5 eNeg kb H qry yz
+    (y' ≠ D iStar → ((PMF.uniformOfFintype (Fin 2 → ZMod 7)).toOuterMeasure
+        {γ' | vReinsPIReVerify (vReinsPIReDigest (M_of γ') D) γ' y' z' = true}).toReal ≤
+      1 / 49) := by
+  extract_lets prm instP D M γ iStar s_int s e5 eNeg kb H qry yz e_i M_of
   have hval : prm.Valid :=
     ⟨by decide, ⟨32770, by decide⟩, by decide, by decide, by decide, by decide, by decide⟩
   have hkb : InspiRING.IsKeyBundle (m := 2) (q := 65541) (ℓ := 10) 2 s kb e5 eNeg := by
@@ -161,7 +165,7 @@ theorem witness_vReinsPIRe_p7_k2 (a : (c : Fin 3) → Fin 4 → Fin 4 → ZMod 6
     decide
   have hms : asymModSwitchNoiseBound 65541 8192 4096 4 1 = 24 := by decide
   have hpk : InspiRING.packNoiseBound 2 2 10 1 = 1440 := by decide
-  refine ⟨?_, fun hne => (vReinsPIRe_statistical_soundness_le D iStar y' z' hne).trans_eq
+  refine ⟨?_, fun hne => (vReinsPIRe_statistical_soundness_masked_le D iStar v y' z' hne).trans_eq
     (by norm_num)⟩
   refine vReinsPIRe_complete prm hval rfl (fun _ => rfl) rfl 1 1 1 s_int
     (fun i => by fin_cases i <;> decide) kb e5 eNeg hkb (fun _ i => by fin_cases i <;> decide)

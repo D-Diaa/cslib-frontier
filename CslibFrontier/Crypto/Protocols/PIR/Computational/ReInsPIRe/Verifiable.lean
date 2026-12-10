@@ -26,25 +26,25 @@ PIR built on them:
    with `P = 1 + κ` partitions holding the same database `D`, partition `0` retrieves
    `y = D iStar` and partition `1 + c` retrieves `z c = (M c + γ c • e_{iStar}) * D`; the client
    accepts iff `z c = H c + γ c • y` for the digest `H = M * D` (`vReinsPIReDigest`).
-3. **Completeness** (`vReinsPIRe_complete`) and **statistical soundness** over a prime field
-   (`vReinsPIRe_statistical_soundness_masked_le`, `vReinsPIRe_statistical_soundness_le`): a reply
-   with `y ≠ D iStar` chosen independently of the uniform MAC key `(M, γ)` (or of `γ` given
-   `v = M + γ • e_{iStar}`) passes with probability at most `(1 / p) ^ κ`.
+3. **Completeness** (`vReinsPIRe_complete`) and **masked statistical soundness** over a prime
+   field (`vReinsPIRe_statistical_soundness_masked_le`): for fixed masked MAC rows
+   `v = M + γ • e_{iStar}`, any fixed reply `(y', z')` with `y' ≠ D iStar` passes verification
+   with probability at most `(1 / p) ^ κ` over the residual uniform mask `γ`.
 
 ## Scope
 
-Correctness is deterministic and worst-case under explicit integer noise budgets. The soundness
-bounds here are information-theoretic for a forged plaintext reply chosen independently of the
-MAC key `(M, γ)` (or of the residual mask `γ` given masked MAC rows `v = M + γ • e_{iStar}` in
-`vReinsPIRe_statistical_soundness_masked_le`). Single-query masked-query / plaintext-reply
-statistical soundness (where the adversary sees an exact-law view factoring through
-`v = M + γ • e_{iStar}` and outputs plaintext `(y, z)`) and ideal client query privacy are proved
-in `ReInsPIRe.VerifiableSecurity`. The digest `H` is an honestly computed value available to the
-client: full ciphertext-level (`vReinsPIReDecode`-mediated) soundness, multi-query MAC-key reuse,
-PPT query sampling, digest commitment, preprocessing integrity, and machine runtime or
-communication certificates are not formalized (tracked under #12909). The vReinsPIRe composition
-is assembled here from the cited ingredients and is not claimed as a theorem of those papers; no
-primary-source internal theorem/section locators or `register_result` entries are claimed.
+Correctness is deterministic and worst-case under explicit integer noise budgets.
+`vReinsPIRe_statistical_soundness_masked_le` proves the information-theoretic per-query masked
+linear-equation bound over `γ` consumed in `ReInsPIRe.VerifiableSecurity` to establish
+unconditional single-query masked-query / plaintext-reply statistical soundness
+(`vReinsPIRe_singleQuery_masked_statistical_soundness_le` and
+`vReinsPIRe_singleQuery_idealClient_soundness_le`) and ideal client query privacy. The digest `H`
+is an honestly computed value available to the client: full ciphertext-level
+(`vReinsPIReDecode`-mediated) soundness, multi-query MAC-key reuse, PPT query sampling, digest
+commitment, preprocessing integrity, and machine runtime or communication certificates are not
+formalized (tracked under #12909). The vReinsPIRe composition is assembled here from the cited
+ingredients and is not claimed as a theorem of those papers; no primary-source internal
+theorem/section locators or `register_result` entries are claimed.
 
 ## Main definitions
 
@@ -60,7 +60,6 @@ primary-source internal theorem/section locators or `register_result` entries ar
 * `Cslib.Crypto.Protocols.PIR.Computational.reinspireLinearQuery_correct`
 * `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_complete`
 * `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_statistical_soundness_masked_le`
-* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_statistical_soundness_le`
 
 ## References
 
@@ -412,59 +411,5 @@ theorem vReinsPIRe_statistical_soundness_masked_le {p κ N W : ℕ} [Fact p.Prim
     exact mul_right_cancel₀ hw0
       ((hc γ1 (Finset.mem_filter.mp h1).2).trans (hc γ2 (Finset.mem_filter.mp h2).2).symm))
     (by positivity)
-
-/-- **Statistical soundness**: over a prime field `ZMod p`, for any fixed `(y', z')` with
-`y' ≠ D iStar` (independent of the uniform `(M, γ)`), `vReinsPIReVerify (M * D) γ y' z'`
-accepts with probability at most `(1 / p) ^ κ`. -/
-theorem vReinsPIRe_statistical_soundness_le {p κ N W : ℕ} [Fact p.Prime]
-    (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N)
-    (y' : Fin W → ZMod p) (z' : Fin κ → Fin W → ZMod p) (hne : y' ≠ D iStar) :
-    ((PMF.uniformOfFintype (Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p))).toOuterMeasure
-        {mg | vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true}).toReal ≤
-      (1 / (p : ℝ)) ^ κ := by
-  classical
-  let e_i : Fin N → ZMod p := fun r => if r = iStar then 1 else 0
-  let shift : (Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p)) ≃
-      ((Fin κ → Fin N → ZMod p) × (Fin κ → ZMod p)) :=
-    { toFun := fun mg => (fun c => mg.1 c + mg.2 c • e_i, mg.2)
-      invFun := fun vg => (Matrix.of fun c => vg.1 c - vg.2 c • e_i, vg.2)
-      left_inv := fun ⟨M, γ⟩ => Prod.ext (Matrix.ext fun c r => by simp) rfl
-      right_inv := fun ⟨v, γ⟩ => Prod.ext (funext fun c => funext fun r => by simp) rfl }
-  have hcard_eq :
-      (Finset.univ.filter fun mg : Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p) =>
-          vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true).card =
-        ∑ v : Fin κ → Fin N → ZMod p,
-          (Finset.univ.filter fun γ : Fin κ → ZMod p =>
-            vReinsPIReVerify (vReinsPIReDigest
-              (Matrix.of fun c => v c - γ c • e_i) D) γ y' z' = true).card := by
-    rw [Finset.card_filter, ← Fintype.sum_equiv shift.symm
-      (fun vg => if vReinsPIReVerify (vReinsPIReDigest (Matrix.of fun c => vg.1 c - vg.2 c • e_i) D)
-        vg.2 y' z' = true then 1 else 0)
-      (fun mg => if vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true then 1 else 0)
-      (fun ⟨_, _⟩ => rfl), Fintype.sum_prod_type]
-    exact Finset.sum_congr rfl fun v _ => (Finset.card_filter _ _).symm
-  have hcard_prod :
-      (Fintype.card (Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p)) : ℝ) =
-        (Fintype.card (Fin κ → ZMod p) : ℝ) *
-          (Fintype.card (Fin κ → Fin N → ZMod p) : ℝ) := by
-    rw [Fintype.card_prod, Nat.cast_mul, mul_comm]
-    rfl
-  have hpos_M : (0 : ℝ) < Fintype.card (Fin κ → Fin N → ZMod p) :=
-    Nat.cast_pos.mpr Fintype.card_pos
-  simp only [PMF.toOuterMeasure_uniformOfFintype_toReal, Set.mem_ofPred_eq]
-  rw [hcard_eq, hcard_prod, Nat.cast_sum, div_mul_eq_div_div, Finset.sum_div]
-  calc (∑ v : Fin κ → Fin N → ZMod p,
-          ((Finset.univ.filter fun γ : Fin κ → ZMod p =>
-            vReinsPIReVerify (vReinsPIReDigest (Matrix.of fun c => v c - γ c • e_i) D)
-              γ y' z' = true).card : ℝ) / (Fintype.card (Fin κ → ZMod p) : ℝ)) /
-        (Fintype.card (Fin κ → Fin N → ZMod p) : ℝ)
-      ≤ (∑ _v : Fin κ → Fin N → ZMod p, (1 / (p : ℝ)) ^ κ) /
-          (Fintype.card (Fin κ → Fin N → ZMod p) : ℝ) := by
-        refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun v _ => ?_) hpos_M.le
-        have hm := vReinsPIRe_statistical_soundness_masked_le D iStar v y' z' hne
-        dsimp only at hm
-        simpa only [PMF.toOuterMeasure_uniformOfFintype_toReal, Set.mem_ofPred_eq] using hm
-    _ = (1 / (p : ℝ)) ^ κ := by
-        rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_div_cancel_left₀ _ hpos_M.ne']
 
 end Cslib.Crypto.Protocols.PIR.Computational
