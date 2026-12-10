@@ -24,9 +24,8 @@ Concrete executable and theorem-level non-vacuity witnesses and negative boundar
 * **Elliptic-curve 2-to-1 `rx` symmetry witness**: instantiates
   `lindell_malformed_c3_verify_eq_decide` on the genuine non-injective 2-to-1 projection
   `rxSquare a = a ^ 2` (`rxSquare (-a) = rxSquare a`) over `ZMod 7`.
-* **Semi-honest Corrupt-Party-2 reduction witness**: instantiates `lindellParty2RealView`,
-  `lindellParty2SimView`, `eval_lindellParty2RealView_eq_hybrid`, `lindell_party2_indcpa_reduction`,
-  and `lindell_party2_dcr_reduction` at `q = 7, N = 1189`.
+* **Semi-honest Corrupt-Party-2 hybrid witness**: exercises `lindellParty2RealView`,
+  `lindellParty2HybridView`, and `eval_lindellParty2RealView_eq_hybrid` at `q = 7, N = 1189`.
 * **Negative boundaries**:
   - Violating `B_ρ * q + q ^ 2 ≤ N` (`B_ρ = 200` with `ρ = 180`) causes wraparound modulo `1189` so
     `lindell2PSign` disagrees with `ecdsaSign` and fails `ecdsaVerify`.
@@ -67,11 +66,23 @@ private theorem ecdsaSign_snd_ne_zero_zmod7 (rx : ZMod 7 → ZMod 7) (x k : (ZMo
   rw [ecdsaSign] at hmul
   dsimp only at hmul
   rw [mul_inv_cancel_left₀ (Units.ne_zero k)] at hmul
-  exact hnum hmul
+  simpa only [mul_assoc] using hnum hmul
 
 private theorem k1_mul_inv_k1k2_zmod7 (k₁ k₂ : (ZMod 7)ˣ) :
     (k₁ : ZMod 7) * ((k₁ * k₂ : (ZMod 7)ˣ) : ZMod 7)⁻¹ = (k₂ : ZMod 7)⁻¹ := by
   rw [Units.val_mul, mul_inv, mul_inv_cancel_left₀ (Units.ne_zero k₁)]
+
+private theorem two_mul_k1_ecdsaSign_ne_1189 (rx : ZMod 7 → ZMod 7) (x₁ x₂ k₁ : (ZMod 7)ˣ)
+    (h : 2 * (5 : ZMod 7) * (2 + rx (((k₁ * Units.mk0 (3 : ZMod 7) (by decide) : (ZMod 7)ˣ) :
+      ZMod 7) • (1 : ZMod 7)) * ((x₁ * x₂ : (ZMod 7)ˣ) : ZMod 7)) ≠ (1189 : ZMod 7)) :
+    2 * (k₁ : ZMod 7) * (ecdsaSign (1 : ZMod 7) rx (x₁ * x₂)
+      (k₁ * Units.mk0 (3 : ZMod 7) (by decide)) 2).2 ≠ (1189 : ZMod 7) := by
+  rw [mul_assoc, ecdsaSign]
+  dsimp only
+  rw [← mul_assoc (k₁ : ZMod 7), k1_mul_inv_k1k2_zmod7,
+    show ((Units.mk0 (3 : ZMod 7) (by decide) : (ZMod 7)ˣ) : ZMod 7)⁻¹ = 5 from
+      inv_eq_of_mul_eq_one_right (by decide)]
+  simpa only [mul_assoc] using h
 
 /-- Concrete non-vacuity witness at `q = 7`, `N = 29 * 41 = 1189`, `B_ρ = 140` over `G = ZMod 7`
 (`g = 1`, `rx = id`), certifying correctness, full-session Corrupt-Party-1 statistical simulation
@@ -120,24 +131,14 @@ theorem witness_lindell_q7_N1189 :
   have hs_lo_ne := ecdsaSign_snd_ne_zero_zmod7 id (x₁_lo * x₂) (k₁ * k₂) 2 (by decide)
   have hs_hi_ne := ecdsaSign_snd_ne_zero_zmod7 id (x₁_hi * x₂) (k₁ * k₂) 2 (by decide)
   have hne_neg_lo : 2 * (k₁ : ZMod 7) * (ecdsaSign (1 : ZMod 7) id (x₁_lo * x₂) (k₁ * k₂) 2).2 ≠
-      (1189 : ZMod 7) := by
-    rw [mul_assoc, ecdsaSign]
-    dsimp only
-    rw [← mul_assoc (k₁ : ZMod 7), k1_mul_inv_k1k2_zmod7]
-    rw [show (k₂ : ZMod 7)⁻¹ = 5 from inv_eq_of_mul_eq_one_right (by decide)]
-    decide
+      (1189 : ZMod 7) := two_mul_k1_ecdsaSign_ne_1189 id x₁_lo x₂ k₁ (by decide)
   have hne_neg_hi : 2 * (k₁ : ZMod 7) * (ecdsaSign (1 : ZMod 7) id (x₁_hi * x₂) (k₁ * k₂) 2).2 ≠
-      (1189 : ZMod 7) := by
-    rw [mul_assoc, ecdsaSign]
-    dsimp only
-    rw [← mul_assoc (k₁ : ZMod 7), k1_mul_inv_k1k2_zmod7]
-    rw [show (k₂ : ZMod 7)⁻¹ = 5 from inv_eq_of_mul_eq_one_right (by decide)]
-    decide
+      (1189 : ZMod 7) := two_mul_k1_ecdsaSign_ne_1189 id x₁_hi x₂ k₁ (by decide)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · exact lindell2PSign_correct hcop hguard (1 : ZMod 7) id hc_lo x₂ k₁ k₂ 2 ⟨50, by omega⟩ 1
       (hsig_eq ▸ hr_ne) (hsig_eq ▸ hs_lo_ne)
-  · exact (lindell_party1_session_view_stat_sim_le 1189 140 (1 : ZMod 7) id hc_lo k₁ 2).trans_eq
-      (by norm_num)
+  · exact (lindell_party1_session_view_stat_sim_le 1189 140 (1 : ZMod 7) id hcop hguard hc_lo k₁
+      2).trans_eq (by norm_num)
   · exact @lindell_modulus_sizing_bound 7 1189 140 4 ⟨by norm_num⟩ hguard (by norm_num)
   · exact (lindell_malformed_c3_verify_eq_decide hcop hndvd (by norm_num)
       (by decide) (by decide) (1 : ZMod 7) id hsym hc_lo x₂ k₁ k₂ 2 1 hr_ne hs_lo_ne
@@ -186,19 +187,11 @@ theorem witness_lindell_ec_rxSquare_q7_N1189 :
   have hs_lo_ne := ecdsaSign_snd_ne_zero_zmod7 rxSquare (x₁_lo * x₂) (k₁ * k₂) 2 (by decide)
   have hs_hi_ne := ecdsaSign_snd_ne_zero_zmod7 rxSquare (x₁_hi * x₂) (k₁ * k₂) 2 (by decide)
   have hne_neg_lo : 2 * (k₁ : ZMod 7) *
-      (ecdsaSign (1 : ZMod 7) rxSquare (x₁_lo * x₂) (k₁ * k₂) 2).2 ≠ (1189 : ZMod 7) := by
-    rw [mul_assoc, ecdsaSign]
-    dsimp only
-    rw [← mul_assoc (k₁ : ZMod 7), k1_mul_inv_k1k2_zmod7]
-    rw [show (k₂ : ZMod 7)⁻¹ = 5 from inv_eq_of_mul_eq_one_right (by decide)]
-    decide
+      (ecdsaSign (1 : ZMod 7) rxSquare (x₁_lo * x₂) (k₁ * k₂) 2).2 ≠ (1189 : ZMod 7) :=
+    two_mul_k1_ecdsaSign_ne_1189 rxSquare x₁_lo x₂ k₁ (by decide)
   have hne_neg_hi : 2 * (k₁ : ZMod 7) *
-      (ecdsaSign (1 : ZMod 7) rxSquare (x₁_hi * x₂) (k₁ * k₂) 2).2 ≠ (1189 : ZMod 7) := by
-    rw [mul_assoc, ecdsaSign]
-    dsimp only
-    rw [← mul_assoc (k₁ : ZMod 7), k1_mul_inv_k1k2_zmod7]
-    rw [show (k₂ : ZMod 7)⁻¹ = 5 from inv_eq_of_mul_eq_one_right (by decide)]
-    decide
+      (ecdsaSign (1 : ZMod 7) rxSquare (x₁_hi * x₂) (k₁ * k₂) 2).2 ≠ (1189 : ZMod 7) :=
+    two_mul_k1_ecdsaSign_ne_1189 rxSquare x₁_hi x₂ k₁ (by decide)
   refine ⟨fun hinj => absurd (hinj (a₁ := (1 : ZMod 7)) (a₂ := (6 : ZMod 7)) (by decide))
     (by decide), ?_, ?_⟩
   · exact (lindell_malformed_c3_verify_eq_decide coprime_1189_totient (by decide) (by norm_num)
@@ -208,29 +201,25 @@ theorem witness_lindell_ec_rxSquare_q7_N1189 :
       (by decide) (by decide) (1 : ZMod 7) rxSquare hsym hc_hi x₂ k₁ k₂ 2 1 hr_ne hs_hi_ne
       hne_neg_hi).trans (by decide)
 
-/-- Non-vacuity witness for Section 3B (`lindellParty2RealView`, `lindellParty2SimView`,
-`eval_lindellParty2RealView_eq_hybrid`, `lindell_party2_indcpa_reduction`, and
-`lindell_party2_dcr_reduction`) at `q = 7, N = 1189` checking `v.state.sig.2 = 4`. -/
+/-- Concrete non-vacuity witness for semi-honest Section 3B (`lindellParty2RealView`,
+`lindellParty2HybridView`, and `eval_lindellParty2RealView_eq_hybrid`) at `q = 7, N = 1189`: the
+real and Schnorr-HVZK hybrid view laws coincide, and any view in the hybrid support preserves
+`v.state.pk = x₂ • v.state.pk1`. -/
 theorem witness_lindell_party2_q7_N1189 :
     let x₂ : (ZMod 7)ˣ := Units.mk0 (3 : ZMod 7) (by decide)
     let k₂ : (ZMod 7)ˣ := Units.mk0 (3 : ZMod 7) (by decide)
     let ι : ZMod 7 ↪ ZMod 7 := Function.Embedding.refl (ZMod 7)
-    let D : LindellParty2View 1189 7 (ZMod 7) (ZMod 7) → Experiment :=
-      fun v => pure (decide (v.state.sig.2 = 4))
-    let A := lindellParty2ToPaillierCPA 1189 ι (1 : ZMod 7) id x₂ k₂ 2 D
     ProbComp.eval (lindellParty2RealView 1189 ι (1 : ZMod 7) id x₂ k₂ 2) =
         ProbComp.eval (lindellParty2HybridView 1189 ι (1 : ZMod 7) id x₂ k₂ 2) ∧
-      distAdvantage (lindellParty2RealView 1189 ι (1 : ZMod 7) id x₂ k₂ 2)
-          (lindellParty2SimView 1189 ι (1 : ZMod 7) id x₂ k₂ 2) D =
-        paillierCPAAdvantage 1189 A ∧
-      distAdvantage (lindellParty2RealView 1189 ι (1 : ZMod 7) id x₂ k₂ 2)
-          (lindellParty2SimView 1189 ι (1 : ZMod 7) id x₂ k₂ 2) D ≤
-        dcrAdvantage 1189 (paillierToDCR 1189 A false) +
-          dcrAdvantage 1189 (paillierToDCR 1189 A true) := by
-  intro x₂ k₂ ι D _
-  exact ⟨eval_lindellParty2RealView_eq_hybrid 1189 ι (1 : ZMod 7) id x₂ k₂ 2,
-    lindell_party2_indcpa_reduction 1189 ι (1 : ZMod 7) id x₂ k₂ 2 D,
-    lindell_party2_dcr_reduction 1189 ι (1 : ZMod 7) id x₂ k₂ 2 D⟩
+      ∀ v ∈ (ProbComp.eval (lindellParty2HybridView 1189 ι (1 : ZMod 7) id x₂ k₂ 2)).support,
+        v.state.pk = (x₂ : ZMod 7) • v.state.pk1 := by
+  intro x₂ k₂ ι
+  refine ⟨eval_lindellParty2RealView_eq_hybrid 1189 ι (1 : ZMod 7) id x₂ k₂ 2, fun v hv => ?_⟩
+  simp only [lindellParty2HybridView, ProbComp.eval_bind, ProbComp.eval_pure,
+    PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hv
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := hv
+  dsimp only
+  rw [smul_smul, mul_inv_cancel₀ (Units.ne_zero x₂), one_smul]
 
 /-- **Negative boundary (guard violation causes wraparound corruption)**: setting `B_ρ = 200` at
 `q = 7`, `N = 1189` violates `B_ρ * q + q ^ 2 ≤ N` (`200 * 7 + 49 = 1449 > 1189`), and at `ρ = 180`
