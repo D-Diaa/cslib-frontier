@@ -137,8 +137,8 @@ private theorem liftRO_represents (P : WordPKE) (hkLen seedLen keyLen : ℕ → 
     (x' : StateT (ROCache (BitString (P.msgLen n)) (BitString (P.coinLen n)) (P.Ciphertext n)
       (BitString (keyLen n))) ProbComp α)
     (x : StateT (ROCache (List Bool) (List Bool) (List Bool) (List Bool)) ProbComp (List Bool))
-    {f : α → List Bool} (hx : MLKEMRepresents (foCacheRep P keyLen n) f x' x) :
-    MLKEMRepresents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (foCacheRep P keyLen n)) f
+    {f : α → List Bool} (hx : RandomOracle.Represents (WordPKE.cacheRep P keyLen n) f x' x) :
+    RandomOracle.Represents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (WordPKE.cacheRep P keyLen n)) f
       (fun st => do let (a, ro') ← x' st.2; return (a, (st.1, ro')))
       (fun st => do let (a, ro') ← x st.2; return (a, (st.1, ro'))) := by
   intro ⟨s1, s2⟩
@@ -151,22 +151,23 @@ private theorem liftRO_represents (P : WordPKE) (hkLen seedLen keyLen : ℕ → 
 
 private theorem represents_roHashG (P : WordPKE) (keyLen : ℕ → ℕ) (n : ℕ)
     (m : BitString (P.msgLen n)) :
-    MLKEMRepresents (foCacheRep P keyLen n) List.ofFn
+    RandomOracle.Represents (WordPKE.cacheRep P keyLen n) List.ofFn
       (roHashG (CT := P.Ciphertext n) (K := BitString (keyLen n))
         (ProbComp.uniform (BitString (P.coinLen n))) m)
       (List.take (P.coinLen n) <$> P.roWordOracle keyLen n (.G, List.ofFn m)) := by
   simp only [roWordOracle_G, roHashG, List.length_ofFn, ↓reduceIte]
-  exact (mlkemRepresents_zoomMemoize_dec (foCacheRep P keyLen n) ROCache.gCache
+  exact (RandomOracle.represents_zoomMemoize (instKey := instBEqOfDecidableEq)
+      (instKey' := instBEqOfDecidableEq) (WordPKE.cacheRep P keyLen n) ROCache.gCache
     (fun st c => { st with gCache := c }) ROCache.gCache
-    (fun st c => { st with gCache := c }) (mlkemOfFnEmb _) List.ofFn
+    (fun st c => { st with gCache := c }) (BitString.ofFnEmb _) List.ofFn
     (fun _ => rfl) (fun _ _ => rfl) (ProbComp.uniform (BitString (P.coinLen n)))
     (BitString.sampleList (P.coinLen n))
-    (by rw [BitString.eval_sampleList, uniformList_eq_map_ofFn]) m).map_right
+    (by rw [BitString.eval_sampleList, BitString.uniformList_eq_map_ofFn]) m).map_right
     (g := List.take (P.coinLen n)) |>.congr_fun fun r => List.take_of_length_le (by simp)
 
 private theorem represents_roHashH (P : WordPKE) (keyLen : ℕ → ℕ) (n : ℕ)
     (m : BitString (P.msgLen n)) (w : List Bool) (hw : w.length ≤ P.ctLen n) :
-    MLKEMRepresents (foCacheRep P keyLen n) List.ofFn
+    RandomOracle.Represents (WordPKE.cacheRep P keyLen n) List.ofFn
       (roHashH (M := BitString (P.msgLen n)) (R := BitString (P.coinLen n))
         (ProbComp.uniform (BitString (keyLen n))) (false, m, P.toCiphertext n w))
       (List.take (keyLen n) <$>
@@ -176,14 +177,15 @@ private theorem represents_roHashH (P : WordPKE) (keyLen : ℕ → ℕ) (n : ℕ
     rw [hQueryDecoder.decode_enc]
     simp [hw]
   simp only [roWordOracle_H, roHashH, hx, ↓reduceIte, hQueryDecoder.decode_enc]
-  have hkey : mlkemFoHKeyEmb P n (false, m, P.toCiphertext n w) = (false, List.ofFn m, w) :=
+  have hkey : WordPKE.hKeyEmb P n (false, m, P.toCiphertext n w) = (false, List.ofFn m, w) :=
     Prod.ext rfl (Prod.ext rfl (WordPKE.toCiphertext_val hw))
-  have hm := (mlkemRepresents_zoomMemoize_dec (foCacheRep P keyLen n) ROCache.hCache
+  have hm := (RandomOracle.represents_zoomMemoize (instKey := instBEqOfDecidableEq)
+      (instKey' := instBEqOfDecidableEq) (WordPKE.cacheRep P keyLen n) ROCache.hCache
     (fun st c => { st with hCache := c }) ROCache.hCache
-    (fun st c => { st with hCache := c }) (mlkemFoHKeyEmb P n) List.ofFn
+    (fun st c => { st with hCache := c }) (WordPKE.hKeyEmb P n) List.ofFn
     (fun _ => rfl) (fun _ _ => rfl) (ProbComp.uniform (BitString (keyLen n)))
     (BitString.sampleList (keyLen n))
-    (by rw [BitString.eval_sampleList, uniformList_eq_map_ofFn])
+    (by rw [BitString.eval_sampleList, BitString.uniformList_eq_map_ofFn])
     (false, m, P.toCiphertext n w)).map_right
     (g := List.take (keyLen n)) |>.congr_fun fun k => List.take_of_length_le (by simp)
   rw [hkey] at hm
@@ -207,10 +209,10 @@ private theorem represents_mlkemToFoWord_G_hit_inner (P : WordPKE)
         ((P.finiteScheme keyLen n).notBotDecaps dk) cStar
         (.H (false, mt, (P.finiteScheme keyLen n).pke.encDet pk mt r))) ro1)).bind
       (fun x_1 => _root_.PMF.pure (encMLKEMPair (List.ofFn x_1.1, List.ofFn r),
-        mlkemCacheRep P hkLen seedLen keyLen n s1, foCacheRep P keyLen n x_1.2)) =
+        mlkemCacheRep P hkLen seedLen keyLen n s1, WordPKE.cacheRep P keyLen n x_1.2)) =
     ((P.ccaWordOracle keyLen n (P.decapsNotBot keyLen n dkWord) cStar.val
         (.H, encHQuery (false, m, P.encDet n pk m (List.take (P.coinLen n) (List.ofFn r))))).run
-        (foCacheRep P keyLen n ro1)).eval.bind fun ⟨k, ro2⟩ =>
+        (WordPKE.cacheRep P keyLen n ro1)).eval.bind fun ⟨k, ro2⟩ =>
         _root_.PMF.pure (encMLKEMPair (List.take (keyLen n) k,
           List.take (P.coinLen n) (List.ofFn r)),
           mlkemCacheRep P hkLen seedLen keyLen n s1, ro2) := by
@@ -229,10 +231,10 @@ private theorem represents_mlkemToFoWord_G_hit_inner (P : WordPKE)
       ROCache (BitString (P.msgLen n)) (BitString (P.coinLen n)) (P.Ciphertext n)
         (BitString (keyLen n)) =>
       _root_.PMF.pure (encMLKEMPair (List.ofFn x_1.1, List.ofFn r),
-        mlkemCacheRep P hkLen seedLen keyLen n s1, foCacheRep P keyLen n x_1.2)) =
+        mlkemCacheRep P hkLen seedLen keyLen n s1, WordPKE.cacheRep P keyLen n x_1.2)) =
     (fun p => _root_.PMF.pure (encMLKEMPair (p.1, List.ofFn r),
       mlkemCacheRep P hkLen seedLen keyLen n s1, p.2)) ∘
-      (fun p => (List.ofFn p.1, foCacheRep P keyLen n p.2)) from rfl,
+      (fun p => (List.ofFn p.1, WordPKE.cacheRep P keyLen n p.2)) from rfl,
     ← _root_.PMF.bind_map, hroH, _root_.PMF.bind_map]
   rfl
 
@@ -248,7 +250,7 @@ private theorem represents_mlkemToFoWord_G_hit (P : WordPKE) (H : ℕ → List B
     let ch := Encryption.encKEMChallenge (pk, List.ofFn kStar, cStar.val)
     let dkWord : ImplicitSK (List Bool) (List Bool) (List Bool) :=
       ⟨dk.sk, dk.pk, List.ofFn dk.fallback⟩
-    MLKEMRepresents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (foCacheRep P keyLen n)) id
+    RandomOracle.Represents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (WordPKE.cacheRep P keyLen n)) id
       (OracleComp.interpret (mlkemToFoLazyHandler P hkLen seedLen keyLen n
           (fun p => BitString.ofList _ (H n p)) pk dk cStar)
         (mlkemTypedQuery P hkLen seedLen keyLen n .G w))
@@ -271,7 +273,7 @@ private theorem represents_mlkemToFoWord_G_hit (P : WordPKE) (H : ℕ → List B
   simp only [hpkDec, hpk1, OracleComp.interpret_map, OracleComp.interpret_query]
   unfold mlkemToFoLazyHandlerGen
   intro ⟨s1, s2⟩
-  dsimp only [MLKEMRepresents]
+  dsimp only [RandomOracle.Represents]
   simp only [hpk2, ↓reduceIte, StateT.run_bind, StateT.run_map, StateT.run_pure,
     OracleComp.interpret_bind, OracleComp.interpret_map, ProbOracleComp.interpret_query,
     OracleComp.interpret_pure, Prod.map]
@@ -285,10 +287,10 @@ private theorem represents_mlkemToFoWord_G_hit (P : WordPKE) (H : ℕ → List B
           ((P.finiteScheme keyLen n).notBotDecaps dk) cStar
           (.H (false, mt, (P.finiteScheme keyLen n).pke.encDet pk mt x.1))) x.2)).bind
         fun x_1 => _root_.PMF.pure (encMLKEMPair (List.ofFn x_1.1, List.ofFn x.1),
-          mlkemCacheRep P hkLen seedLen keyLen n s1, foCacheRep P keyLen n x_1.2)) =
+          mlkemCacheRep P hkLen seedLen keyLen n s1, WordPKE.cacheRep P keyLen n x_1.2)) =
       ((ProbComp.eval (((P.finiteScheme keyLen n).romHandler
           ((P.finiteScheme keyLen n).notBotDecaps dk) cStar (.G mt)) s2)).map
-        (fun p => (List.ofFn p.1, foCacheRep P keyLen n p.2))).bind fun p =>
+        (fun p => (List.ofFn p.1, WordPKE.cacheRep P keyLen n p.2))).bind fun p =>
         ((P.ccaWordOracle keyLen n (P.decapsNotBot keyLen n dkWord) cStar.val
           (.H, encHQuery (false, m, P.encDet n pk m (List.take (P.coinLen n) p.1)))).run
           p.2).eval.bind fun ⟨k, ro2⟩ =>
@@ -300,8 +302,8 @@ private theorem represents_mlkemToFoWord_G_hit (P : WordPKE) (H : ℕ → List B
   rw [hL]
   have hg' : (ProbComp.eval (((P.finiteScheme keyLen n).romHandler
       ((P.finiteScheme keyLen n).notBotDecaps dk) cStar (.G mt)) s2)).map
-      (fun p => (List.ofFn p.1, foCacheRep P keyLen n p.2)) =
-      (ProbComp.eval (P.roWordOracle keyLen n (.G, m) (foCacheRep P keyLen n s2))).map
+      (fun p => (List.ofFn p.1, WordPKE.cacheRep P keyLen n p.2)) =
+      (ProbComp.eval (P.roWordOracle keyLen n (.G, m) (WordPKE.cacheRep P keyLen n s2))).map
         (fun p => (List.take (P.coinLen n) p.1, p.2)) := by
     have hg := represents_roHashG P keyLen n mt s2
     simp only [StateT.run_map, ProbComp.eval_map, hm_eq] at hg
@@ -324,7 +326,7 @@ private theorem represents_mlkemToFoWord_G (P : WordPKE) (H : ℕ → List Bool 
     let ch := Encryption.encKEMChallenge (pk, List.ofFn kStar, cStar.val)
     let dkWord : ImplicitSK (List Bool) (List Bool) (List Bool) :=
       ⟨dk.sk, dk.pk, List.ofFn dk.fallback⟩
-    MLKEMRepresents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (foCacheRep P keyLen n)) id
+    RandomOracle.Represents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (WordPKE.cacheRep P keyLen n)) id
       (OracleComp.interpret (mlkemToFoLazyHandler P hkLen seedLen keyLen n
           (fun p => BitString.ofList _ (H n p)) pk dk cStar)
         (mlkemTypedQuery P hkLen seedLen keyLen n .G w))
@@ -358,27 +360,27 @@ private theorem represents_mlkemToFoWord_G (P : WordPKE) (H : ℕ → List Bool 
       rw [hd]
       simp only [hpkDec, OracleComp.interpret_map, OracleComp.interpret_query]
       unfold mlkemToFoLazyHandlerGen
-      refine MLKEMRepresents.map_left ?_
+      refine RandomOracle.Represents.map_left ?_
       intro ⟨s1, s2⟩
-      dsimp only [MLKEMRepresents]
+      dsimp only [RandomOracle.Represents]
       simp only [hpk1', hpk2, ↓reduceIte, Bool.false_eq_true, ProbOracleComp.interpret_sample,
         OracleComp.run_interpret_lift, ProbComp.interpret_unifFin]
       dsimp only [StateT.run, WordPKE.finiteScheme, WordPKE.finitePKE, Prod.map, mlkemCacheRep]
       simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, id_eq, _root_.PMF.map,
         pmf_norm, Function.comp_def]
       have hg := congrArg
-        (_root_.PMF.map (fun q => (encMLKEMPair q.1, q.2, foCacheRep P keyLen n s2)))
+        (_root_.PMF.map (fun q => (encMLKEMPair q.1, q.2, WordPKE.cacheRep P keyLen n s2)))
         (represents_mlkemWordRO_G P hkLen seedLen keyLen n
           (BitString.ofList (P.msgLen n) m) (BitString.ofList (hkLen n) h) s1)
-      dsimp only [MLKEMRepresents, StateT.run, mlkemCacheRep] at hg
-      simp only [mlkemGKeyEmb, mlkemOfFnEmb, Function.Embedding.prodMap, Prod.map,
+      dsimp only [RandomOracle.Represents, StateT.run, mlkemCacheRep] at hg
+      simp only [mlkemGKeyEmb, BitString.ofFnEmb, Function.Embedding.prodMap, Prod.map,
         Function.Embedding.coeFn_mk, BitString.ofFn_ofList hm, BitString.ofFn_ofList hh,
         PMF.map_comp, Function.comp_def] at hg ⊢
       simpa [StateT.run_bind, StateT.run_pure, ProbComp.eval_bind, ProbComp.eval_pure,
         _root_.PMF.map, pmf_norm] using hg
   · simp only [mlkemTypedQuery, OracleComp.interpret_pure, mlkemToFoWordHandler, hq,
       Bool.false_eq_true, ↓reduceIte, ProbOracleComp.interpret_sample, StateT.run_pure]
-    exact MLKEMRepresents.pure (f := id) []
+    exact RandomOracle.Represents.pure (f := id) []
 
 private theorem represents_mlkemToFoWord_J (P : WordPKE) (H : ℕ → List Bool → List Bool)
     (hkLen seedLen keyLen : ℕ → ℕ) (n : ℕ) (pk : List Bool)
@@ -387,7 +389,7 @@ private theorem represents_mlkemToFoWord_J (P : WordPKE) (H : ℕ → List Bool 
     let ch := Encryption.encKEMChallenge (pk, List.ofFn kStar, cStar.val)
     let dkWord : ImplicitSK (List Bool) (List Bool) (List Bool) :=
       ⟨dk.sk, dk.pk, List.ofFn dk.fallback⟩
-    MLKEMRepresents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (foCacheRep P keyLen n)) id
+    RandomOracle.Represents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (WordPKE.cacheRep P keyLen n)) id
       (OracleComp.interpret (mlkemToFoLazyHandler P hkLen seedLen keyLen n
           (fun p => BitString.ofList _ (H n p)) pk dk cStar)
         (mlkemTypedQuery P hkLen seedLen keyLen n .J w))
@@ -406,22 +408,22 @@ private theorem represents_mlkemToFoWord_J (P : WordPKE) (H : ℕ → List Bool 
     rw [hd] at hy
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hy
     obtain ⟨⟨_, hz⟩, hc⟩ := hy
-    refine MLKEMRepresents.map_left ?_
+    refine RandomOracle.Represents.map_left ?_
     intro ⟨s1, s2⟩
     simp only [mlkemToFoLazyHandler, mlkemToFoWordHandler, hq, ↓reduceIte, hd]
     unfold mlkemToFoLazyHandlerGen
-    dsimp only [MLKEMRepresents]
+    dsimp only [RandomOracle.Represents]
     simp only [ProbOracleComp.interpret_sample, OracleComp.run_interpret_lift,
       ProbComp.interpret_unifFin]
     dsimp only [StateT.run, WordPKE.finiteScheme, Prod.map, mlkemCacheRep]
     simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, id_eq, _root_.PMF.map,
       pmf_norm, Function.comp_def]
     have hj := congrArg
-      (_root_.PMF.map (fun q => (q.1, (q.2.1, q.2.2), foCacheRep P keyLen n s2)))
+      (_root_.PMF.map (fun q => (q.1, (q.2.1, q.2.2), WordPKE.cacheRep P keyLen n s2)))
       (represents_mlkemWordRO_J P hkLen seedLen keyLen n
         (BitString.ofList _ z') (P.toCiphertext n c) s1)
-    dsimp only [MLKEMRepresents, StateT.run, mlkemCacheRep] at hj
-    simp only [mlkemJKeyEmb, mlkemOfFnEmb, Function.Embedding.prodMap, Prod.map,
+    dsimp only [RandomOracle.Represents, StateT.run, mlkemCacheRep] at hj
+    simp only [mlkemJKeyEmb, BitString.ofFnEmb, Function.Embedding.prodMap, Prod.map,
       Function.Embedding.coeFn_mk, Function.Embedding.subtype_apply,
       BitString.ofFn_ofList hz, WordPKE.toCiphertext_val hc, PMF.map_comp,
       Function.comp_def] at hj ⊢
@@ -433,7 +435,7 @@ private theorem represents_mlkemToFoWord_J (P : WordPKE) (H : ℕ → List Bool 
       _root_.PMF.map, pmf_norm] using hj
   · simp only [OracleComp.interpret_pure, mlkemToFoWordHandler, hq, Bool.false_eq_true,
       ↓reduceIte, ProbOracleComp.interpret_sample, StateT.run_pure]
-    exact MLKEMRepresents.pure (f := id) []
+    exact RandomOracle.Represents.pure (f := id) []
 
 private theorem represents_mlkemToFoWord_decapsM (P : WordPKE) (keyLen : ℕ → ℕ) (n : ℕ)
     (pk : List Bool) (dk : ImplicitSK (List Bool) (List Bool) (BitString (P.msgLen n)))
@@ -442,7 +444,7 @@ private theorem represents_mlkemToFoWord_decapsM (P : WordPKE) (keyLen : ℕ →
     (hdk : dk.pk = pk) {w : List Bool} (hw : w.length ≤ P.ctLen n) :
     let dkWord : ImplicitSK (List Bool) (List Bool) (List Bool) :=
       ⟨dk.sk, dk.pk, List.ofFn dk.fallback⟩
-    MLKEMRepresents (foCacheRep P keyLen n) List.ofFn
+    RandomOracle.Represents (WordPKE.cacheRep P keyLen n) List.ofFn
       (OracleComp.interpret (OracleComp.sumHandler
         (roHashG (CT := P.Ciphertext n) (K := BitString (keyLen n))
           (ProbComp.uniform (BitString (P.coinLen n))))
@@ -473,7 +475,7 @@ private theorem represents_mlkemToFoWord_decapsM (P : WordPKE) (keyLen : ℕ →
       simp only [Option.bind_some, Option.filter_some, List.length_ofFn, ↓reduceIte,
         BitString.ofList_ofFn, beq_self_eq_true, OracleComp.interpret_bind,
         OracleComp.interpret_query, WordPKE.queryG, OracleComp.interpret_map]
-      have hGw' : MLKEMRepresents (foCacheRep P keyLen n) List.ofFn
+      have hGw' : RandomOracle.Represents (WordPKE.cacheRep P keyLen n) List.ofFn
           ((OracleComp.sumHandler
             (roHashG (CT := P.Ciphertext n) (K := BitString (keyLen n))
               (ProbComp.uniform (BitString (P.coinLen n))))
@@ -485,7 +487,7 @@ private theorem represents_mlkemToFoWord_decapsM (P : WordPKE) (keyLen : ℕ →
         dsimp only [OracleComp.sumHandler]
         simp only [ProbOracleComp.interpret_query]
         exact represents_roHashG P keyLen n m
-      refine MLKEMRepresents.bind (hx := hGw') (k := fun r_w =>
+      refine RandomOracle.Represents.bind (hx := hGw') (k := fun r_w =>
         OracleComp.interpret (OracleComp.sumHandler
           (fun k => StateT.lift (ProbComp.unifFin k)) (P.roWordOracle keyLen n))
           (if P.encDet n dkWord.pk (List.ofFn m) r_w = w then
@@ -522,7 +524,7 @@ private theorem represents_mlkemToFoWord_decaps (P : WordPKE) (H : ℕ → List 
     let ch := Encryption.encKEMChallenge (pk, List.ofFn kStar, cStar.val)
     let dkWord : ImplicitSK (List Bool) (List Bool) (List Bool) :=
       ⟨dk.sk, dk.pk, List.ofFn dk.fallback⟩
-    MLKEMRepresents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (foCacheRep P keyLen n)) id
+    RandomOracle.Represents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (WordPKE.cacheRep P keyLen n)) id
       (OracleComp.interpret (mlkemToFoLazyHandler P hkLen seedLen keyLen n
           (fun p => BitString.ofList _ (H n p)) pk dk cStar)
         (mlkemTypedQuery P hkLen seedLen keyLen n .decaps w))
@@ -538,9 +540,9 @@ private theorem represents_mlkemToFoWord_decaps (P : WordPKE) (H : ℕ → List 
   by_cases hw : w.length ≤ P.ctLen n
   · simp only [hw, ↓reduceIte, OracleComp.interpret_map, OracleComp.interpret_query,
       mlkemToFoLazyHandler]
-    refine MLKEMRepresents.map_left ?_
-    have hroDec : MLKEMRepresents (foCacheRep P keyLen n)
-        (fun k => encOption encBits (Option.map List.ofFn k))
+    refine RandomOracle.Represents.map_left ?_
+    have hroDec : RandomOracle.Represents (WordPKE.cacheRep P keyLen n)
+        (fun k => encSilentOption encBits (Option.map List.ofFn k))
         ((P.finiteScheme keyLen n).romHandler ((P.finiteScheme keyLen n).notBotDecaps dk)
           cStar (.decaps (P.toCiphertext n w)))
         (List.take (keyLen n + 1) <$>
@@ -554,7 +556,7 @@ private theorem represents_mlkemToFoWord_decaps (P : WordPKE) (H : ℕ → List 
         simp only [ROQuery.dispatch, hc', ↓reduceIte]
         simp only [hc, ↓reduceIte, WordPKE.ccaWordOracle, StateT.run_map, StateT.run_pure,
           ProbComp.eval_map, ProbComp.eval_pure, _root_.PMF.map, _root_.PMF.pure_bind,
-          Function.comp_def, Option.map_none, encOption_none]
+          Function.comp_def, Option.map_none, encSilentOption_none]
         rfl
       · have hc' : P.toCiphertext n w ≠ cStar :=
           fun h => hc (by rw [← h, WordPKE.toCiphertext_val hw])
@@ -568,11 +570,11 @@ private theorem represents_mlkemToFoWord_decaps (P : WordPKE) (H : ℕ → List 
         refine congrArg _ (funext fun ⟨k, _⟩ => ?_)
         dsimp only [Function.comp_def]
         refine congrArg _ (Prod.ext (Eq.symm ?_) rfl)
-        simp [encOption_some, List.take_of_length_le (show (List.ofFn k).length ≤ keyLen n by simp)]
+        simp [encSilentOption_some, List.take_of_length_le (show (List.ofFn k).length ≤ keyLen n by simp)]
     intro ⟨s1, s2⟩
     have hro := (liftRO_represents P hkLen seedLen keyLen n _ _ hroDec).congr_fun
       (fun _ => rfl) ⟨s1, s2⟩
-    dsimp only [MLKEMRepresents, Prod.map] at hro ⊢
+    dsimp only [RandomOracle.Represents, Prod.map] at hro ⊢
     unfold mlkemToFoLazyHandlerGen
     simp only [ProbOracleComp.interpret_query, OracleComp.interpret_pure, StateT.run_bind,
       StateT.run_map, StateT.run_pure] at hro ⊢
@@ -583,13 +585,13 @@ private theorem represents_mlkemToFoWord_decaps (P : WordPKE) (H : ℕ → List 
     exact hro
   · have hc : w ≠ cStar.val := fun h => hw (h ▸ cStar.property)
     intro ⟨s1, s2⟩
-    dsimp only [MLKEMRepresents, Prod.map]
+    dsimp only [RandomOracle.Represents, Prod.map]
     simp only [hw, hc, ↓reduceIte, ProbOracleComp.interpret_query, WordPKE.ccaWordOracle,
       WordPKE.withRO, WordPKE.decapsNotBot, OracleComp.interpret_pure,
       StateT.run_bind, StateT.run_map, StateT.run_pure]
     dsimp only [StateT.run]
     simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, _root_.PMF.map,
-      _root_.PMF.pure_bind, Function.comp_def, encOption_none, List.take_nil, id_eq]
+      _root_.PMF.pure_bind, Function.comp_def, encSilentOption_none, List.take_nil, id_eq]
 
 private theorem represents_mlkemToFoWordComposed (P : WordPKE) (H : ℕ → List Bool → List Bool)
     (hkLen seedLen keyLen : ℕ → ℕ) (n : ℕ) (pk : List Bool)
@@ -601,7 +603,7 @@ private theorem represents_mlkemToFoWordComposed (P : WordPKE) (H : ℕ → List
     let ch := Encryption.encKEMChallenge (pk, List.ofFn kStar, cStar.val)
     let dkWord : ImplicitSK (List Bool) (List Bool) (List Bool) :=
       ⟨dk.sk, dk.pk, List.ofFn dk.fallback⟩
-    MLKEMRepresents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (foCacheRep P keyLen n)) id
+    RandomOracle.Represents (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (WordPKE.cacheRep P keyLen n)) id
       (OracleComp.interpret (mlkemToFoLazyHandler P hkLen seedLen keyLen n
           (fun p => BitString.ofList _ (H n p)) pk dk cStar)
         (mlkemTypedQuery P hkLen seedLen keyLen n op w))
@@ -916,12 +918,12 @@ private theorem eval_encapsWord_fo_eq (P : WordPKE) (keyLen : ℕ → ℕ) (n : 
       (ProbComp.eval (ProbComp.uniform (BitString (P.coinLen n)))).bind fun rStar =>
       (ProbComp.eval (ProbComp.uniform (BitString (keyLen n)))).bind fun kReal =>
         PMF.pure ((((P.finitePKE n).encDet pk mStar rStar).val, List.ofFn kReal),
-          foCacheRep P keyLen n
+          WordPKE.cacheRep P keyLen n
             ⟨[(mStar, rStar)],
               [((false, mStar, (P.finitePKE n).encDet pk mStar rStar), kReal)]⟩) := by
   rw [WordPKE.withRO, ProbOracleComp.eval_run_interpret_eq_runWith]
   simp only [WordPKE.encaps, ProbOracleComp.runWith_sample_bind, BitString.eval_sampleList,
-    uniformList_eq_map_ofFn, PMF.bind_map]
+    BitString.uniformList_eq_map_ofFn, PMF.bind_map]
   congr 1 with mStar : 1
   have hG : ProbOracleComp.runWith (fun q st => ProbComp.eval (P.roWordOracle keyLen n q st))
       (P.queryG n (List.ofFn mStar)) {} =
@@ -930,7 +932,7 @@ private theorem eval_encapsWord_fo_eq (P : WordPKE) (keyLen : ℕ → ℕ) (n : 
     simp only [WordPKE.queryG, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
       WordPKE.roWordOracle, List.length_ofFn, ↓reduceIte, roHashG, RandomOracle.zoomStateT,
       memoize, List.lookup, ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList,
-      uniformList_eq_map_ofFn, _root_.PMF.map, pmf_norm, Function.comp_def]
+      BitString.uniformList_eq_map_ofFn, _root_.PMF.map, pmf_norm, Function.comp_def]
     congr 1
     funext r
     simp [List.take_of_length_le (show (List.ofFn r).length ≤ P.coinLen n by simp)]
@@ -945,10 +947,10 @@ private theorem eval_encapsWord_fo_eq (P : WordPKE) (keyLen : ℕ → ℕ) (n : 
   simp only [queryH, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
     WordPKE.roWordOracle, hx, ↓reduceIte, hQueryDecoder.decode_enc, ProbOracleComp.runWith_pure,
     roHashH, RandomOracle.zoomStateT, memoize, List.lookup, ProbComp.eval_bind,
-    ProbComp.eval_pure, BitString.eval_sampleList, uniformList_eq_map_ofFn, _root_.PMF.map,
+    ProbComp.eval_pure, BitString.eval_sampleList, BitString.uniformList_eq_map_ofFn, _root_.PMF.map,
     pmf_norm, Function.comp_def]
   congr 1 with kReal : 1
-  simp only [foCacheRep, WordPKE.finitePKE, mlkemFoHKeyEmb, mlkemOfFnEmb,
+  simp only [WordPKE.cacheRep, WordPKE.finitePKE, WordPKE.hKeyEmb, BitString.ofFnEmb,
     Function.Embedding.prodMap, Function.Embedding.refl, Function.Embedding.subtype_apply,
     Function.Embedding.coeFn_mk, Prod.map, List.map, id_eq, WordPKE.toCiphertext_val hc,
     List.take_of_length_le (show (List.ofFn kReal).length ≤ keyLen n by simp)]
@@ -974,7 +976,7 @@ private theorem eval_run_mlkemToFoWord_eq {P : WordPKE} {H : ℕ → List Bool �
       (mlkemToFoWordAdversary P H hkLen seedLen keyLen A n
         (Encryption.encKEMChallenge (pk, if b = true then List.ofFn kRand else List.ofFn kReal,
           ((P.finitePKE n).encDet pk mStar rStar).val)))).run
-      (foCacheRep P keyLen n ⟨[(mStar, rStar)],
+      (WordPKE.cacheRep P keyLen n ⟨[(mStar, rStar)],
         [((false, mStar, (P.finitePKE n).encDet pk mStar rStar), kReal)]⟩))).bind
       (fun p => _root_.PMF.pure p.1) =
     (ProbComp.eval A_t.coins).bind fun ω =>
@@ -1000,7 +1002,7 @@ private theorem eval_run_mlkemToFoWord_eq {P : WordPKE} {H : ℕ → List Bool �
       (OracleComp.sumHandler (fun k => StateT.lift (ProbComp.unifFin k))
         (P.ccaWordOracle keyLen n (P.decapsNotBot keyLen n dkWord) cStar.val))
       (mlkemToFoWordAdversary P H hkLen seedLen keyLen A n ch)).run
-      (foCacheRep P keyLen n ⟨[(mStar, rStar)], [((false, mStar, cStar), kReal)]⟩))).map Prod.fst =
+      (WordPKE.cacheRep P keyLen n ⟨[(mStar, rStar)], [((false, mStar, cStar), kReal)]⟩))).map Prod.fst =
       (ProbOracleComp.runWith
         (fun q st => ProbComp.eval do
           let ((out, s1'), s2') ← (OracleComp.interpret
@@ -1009,23 +1011,20 @@ private theorem eval_run_mlkemToFoWord_eq {P : WordPKE} {H : ℕ → List Bool �
             (mlkemToFoWordHandler P H hkLen seedLen keyLen (n, ch) q st.1)).run st.2
           return (out, (s1', s2')))
         (A n ch)
-        (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (foCacheRep P keyLen n)
+        (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (WordPKE.cacheRep P keyLen n)
           ({ gCache := [], jCache := [] },
             ⟨[(mStar, rStar)], [((false, mStar, cStar), kReal)]⟩))).map Prod.fst := by
-    have hr := run_interpret_mlkemToFoWord
-      (mlkemToFoWordHandler P H hkLen seedLen keyLen (n, ch))
-      (P.ccaWordOracle keyLen n (P.decapsNotBot keyLen n dkWord) cStar.val)
-      (A n ch) ([], [])
-      (foCacheRep P keyLen n ⟨[(mStar, rStar)], [((false, mStar, cStar), kReal)]⟩)
-    simp only [mlkemToFoWordAdversary, OracleComp.interpret_bind, OracleComp.interpret_pure,
-      StateT.run_bind, StateT.run_pure, ProbComp.eval_bind, ProbComp.eval_pure, _root_.PMF.map,
-      pmf_norm, Function.comp_def] at hr ⊢
-    exact hr
+    rw [ProbOracleComp.eval_run_interpret_eq_runWith]
+    simp only [mlkemToFoWordAdversary, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure,
+      ProbOracleComp.runWith_run_interpret, ProbComp.eval_bind, ProbComp.eval_pure,
+      ProbOracleComp.eval_run_interpret_eq_runWith, StateT.run, pmf_norm, _root_.PMF.map,
+      Function.comp_def]
+    rfl
   have hct : cStar.val = P.encDet n pk (List.ofFn mStar) (List.ofFn rStar) :=
     WordPKE.toCiphertext_val (hfit' _ _ (by simp) (by simp))
   have hrep := hreplay pk cStar kCh
-    (by rw [hct]; exact mem_support_mlkemChallengeWords P keyLen hkeys mStar rStar _)
-    (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (foCacheRep P keyLen n))
+    (by rw [hct]; exact WordPKE.mem_support_challengeWords hkeys mStar rStar _)
+    (Prod.map (mlkemCacheRep P hkLen seedLen keyLen n) (WordPKE.cacheRep P keyLen n))
     (mlkemToFoLazyHandler P hkLen seedLen keyLen n H_typed pk ⟨sk, pk, fallback⟩ cStar)
     (fun q st => do
       let ((out, s1'), s2') ← (OracleComp.interpret
@@ -1062,7 +1061,7 @@ private theorem eval_romIndCcaGameWord_mlkemToFo_eq {P : WordPKE} {H : ℕ → L
   rw [eval_play_mlkemToFo_eq_eager machine c d keyC keyD b]
   simp only [WordPKE.romIndCcaGameWord, WordPKE.romIndCcaExperimentWord, WordPKE.keyGenNotBot,
     Scheme.keyGenNotBot, WordPKE.scheme, WordPKE.finitePKE,
-    BitString.eval_sampleList, uniformList_eq_map_ofFn, ProbComp.eval_bind, ProbComp.eval_pure,
+    BitString.eval_sampleList, BitString.uniformList_eq_map_ofFn, ProbComp.eval_bind, ProbComp.eval_pure,
     pmf_norm, Function.comp_def]
   rw [PMF.bind_comm (ProbComp.eval A_t.coins)]
   apply PMF.bind_congr_on_support
