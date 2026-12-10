@@ -247,6 +247,7 @@ public import CslibFrontier.Foundations.Probability.CoordinateExpectation
 public import CslibFrontier.Computability.LogSpaceDerandomization.CorrectionRowTasks
 public import CslibFrontier.Computability.WangTile.Robinson.Carrier.Borders
 public import CslibFrontier.Computability.WangTile.TilesPlaneOfEveryTileOccurs
+public import CslibFrontier.Crypto.Protocols.PolynomialIOP.Subgroup
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.Euler
 public import CslibFrontier.Algorithms.Lean.Simplex.IntegerTableau
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.Injective
@@ -1616,6 +1617,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.PortGrap
 public import CslibFrontier.Computability.Complexity.Classes.PH.Meyer
 public import CslibFrontier.Foundations.Data.BitString.List.LowBits
 public import CslibFrontier.Computability.PCP.TwoProverGame.PauliBraidingRounding
+public import CslibFrontier.Crypto.Protocols.Plonk.PIOP
 public import CslibFrontier.Computability.Circuit.Boolean.Hastad
 public import CslibFrontier.Computability.PCP.KPlayerXOR.Basic
 public import CslibFrontier.Computability.TreeEval.Ary.IncrementalBlockEval
@@ -5196,6 +5198,7 @@ public import CslibFrontier.Computability.BranchingProgram.BorodinCookSorting
 public import CslibFrontier.Computability.LogSpaceDerandomization.SamplerPrefix
 public import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainComposition.Concrete
 public import CslibFrontier.Logics.Propositional.CSP.PartitionFunction.Properties
+public import CslibFrontier.Crypto.Protocols.Plonk.KZG
 public import CslibFrontier.Logics.Propositional.CuttingPlanes.MonotoneReal
 public import CslibFrontier.Algorithms.WordRAM.AKS.PolyArray
 public import CslibFrontier.Computability.Complexity.Problems.TSP.Approximation
@@ -6464,6 +6467,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.D
 public import CslibFrontier.Algorithms.Reachability.DoubleCounting.Controller
 public import CslibFrontier.Crypto.Protocols.MPC.Composition.HybridIndex
 public import CslibFrontier.Crypto.Computational.MLDSA.QuantumSigningPrefix
+public import CslibFrontier.Crypto.Protocols.Plonk
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.ReferenceStar
 public import CslibFrontier.Computability.PCP.LocalTest.DecisionTree
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.MetaSync
