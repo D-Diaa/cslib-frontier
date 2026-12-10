@@ -7,12 +7,11 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.TwoDim
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Core
 import CslibFrontier.Probability.PMF.Uniform
 import Mathlib.Algebra.Field.ZMod
 
 import Mathlib.Tactic.LinearCombination
-import Mathlib.Tactic.Linarith
 
 /-!
 # vReinsPIRe: Linear-MAC Verifiable ReInsPIRe
@@ -28,9 +27,8 @@ PIR built on them:
    `y = D iStar` and partition `1 + c` retrieves `z c = (M c + γ c • e_{iStar}) * D`; the client
    accepts iff `z c = H c + γ c • y` for the digest `H = M * D` (`vReinsPIReDigest`).
 3. **Completeness** (`vReinsPIRe_complete`) and **statistical soundness** over a prime field
-   (`vReinsPIRe_statistical_soundness_le`, `vReinsPIRe_statistical_soundness_masked_le`): a reply
-   with `y ≠ D iStar` chosen independently of the uniform MAC key passes with probability at most
-   `(1 / p) ^ κ`.
+   (`vReinsPIRe_statistical_soundness_le`): a reply with `y ≠ D iStar` chosen independently of the
+   uniform MAC key passes with probability at most `(1 / p) ^ κ`.
 
 ## Scope
 
@@ -57,7 +55,6 @@ internal theorem/section locators or `register_result` entries are claimed.
 * `Cslib.Crypto.Protocols.PIR.Computational.reinspireLinearQuery_correct`
 * `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_complete`
 * `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_statistical_soundness_le`
-* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_statistical_soundness_masked_le`
 
 ## References
 
@@ -372,108 +369,12 @@ theorem vReinsPIRe_complete (prm : ReInsPIReParams) (hval : prm.Valid)
 
 /-! ### Statistical Soundness -/
 
-private theorem card_filter_vReinsPIReVerify_eq_zero_le {p κ N W : ℕ} [Fact p.Prime]
-    (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N) (z' : Fin κ → Fin W → ZMod p)
-    (hDne : D iStar ≠ 0) :
-    (Finset.univ.filter fun mg : Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p) =>
-        vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 0 z' = true).card ≤
-      p ^ (κ * (N - 1)) * p ^ κ := by
-  have ⟨w0, hw0⟩ : ∃ w0 : Fin W, D iStar w0 ≠ 0 := not_forall.mp fun h => hDne (funext h)
-  let dropCol : Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p) →
-      (Fin κ → {r : Fin N // r ≠ iStar} → ZMod p) × (Fin κ → ZMod p) :=
-    fun mg => (fun c r => mg.1 c r.val, mg.2)
-  let S := Finset.univ.filter fun mg : Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p) =>
-    vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 0 z' = true
-  have hinj : Set.InjOn dropCol (S : Set _) := by
-    intro ⟨M1, γ1⟩ h1 ⟨M2, γ2⟩ h2 heq
-    have hMrest : ∀ c r, r ≠ iStar → M1 c r = M2 c r :=
-      fun c r hr => congrFun (congrFun (congrArg Prod.fst heq) c) ⟨r, hr⟩
-    have hv (M : Matrix (Fin κ) (Fin N) (ZMod p)) (γ : Fin κ → ZMod p) (hm : (M, γ) ∈ S) c :
-        (M * D) c w0 = z' c w0 := by
-      simpa [vReinsPIReDigest] using
-        (congrFun (of_decide_eq_true (Finset.mem_filter.mp hm).2 c) w0).symm
-    refine Prod.ext (Matrix.ext fun c r => ?_) (congrArg Prod.snd heq : γ1 = γ2)
-    by_cases hr : r = iStar
-    · subst hr
-      have hsum : (∑ x : Fin N, M1 c x * D x w0) = ∑ x : Fin N, M2 c x * D x w0 := by
-        simpa only [Matrix.mul_apply] using (hv M1 γ1 h1 c).trans (hv M2 γ2 h2 c).symm
-      rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ r),
-          ← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ r),
-          Finset.sum_congr rfl fun x hx => by rw [hMrest c x (Finset.ne_of_mem_erase hx)]] at hsum
-      exact mul_right_cancel₀ hw0 (add_right_cancel hsum)
-    · exact hMrest c r hr
-  have hcard_le := Finset.card_le_card_of_injOn dropCol (fun _ _ => Finset.mem_univ _) hinj
-  have hcard_sub : Fintype.card {r : Fin N // r ≠ iStar} = N - 1 := by
-    rw [Fintype.card_subtype_compl, Fintype.card_fin, Fintype.card_unique]
-  simp only [Finset.card_univ, Fintype.card_prod, Fintype.card_pi, Finset.prod_const,
-    Fintype.card_fin, ZMod.card, hcard_sub, ← pow_mul, mul_comm (N - 1) κ] at hcard_le
-  exact hcard_le
-
-private theorem card_filter_vReinsPIReVerify_ne_zero_le {p κ N W : ℕ} [Fact p.Prime]
-    (D : Matrix (Fin N) (Fin W) (ZMod p)) (y' : Fin W → ZMod p) (z' : Fin κ → Fin W → ZMod p)
-    (hy0 : y' ≠ 0) :
-    (Finset.univ.filter fun mg : Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p) =>
-        vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true).card ≤ p ^ (κ * N) := by
-  have ⟨w0, hw0⟩ : ∃ w0 : Fin W, y' w0 ≠ 0 := not_forall.mp fun h => hy0 (funext h)
-  let S := Finset.univ.filter fun mg : Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p) =>
-    vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true
-  have hinj : Set.InjOn
-      (Prod.fst : Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p) → _) (S : Set _) := by
-    intro ⟨M1, γ1⟩ h1 ⟨M2, γ2⟩ h2 (hM : M1 = M2)
-    subst hM
-    refine Prod.ext rfl (funext fun c => ?_)
-    have hc1 := congrFun (of_decide_eq_true (Finset.mem_filter.mp h1).2 c) w0
-    have hc2 := congrFun (of_decide_eq_true (Finset.mem_filter.mp h2).2 c) w0
-    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul] at hc1 hc2
-    exact mul_right_cancel₀ hw0 (add_left_cancel (hc1.symm.trans hc2))
-  have hcard_le := Finset.card_le_card_of_injOn Prod.fst (fun _ _ => Finset.mem_univ _) hinj
-  dsimp only [S] at hcard_le
-  rw [Finset.card_univ, Fintype.card_congr Matrix.of.symm] at hcard_le
-  simpa [Fintype.card_fun, ZMod.card, ← pow_mul, mul_comm] using hcard_le
-
-/-- **Statistical soundness**: over a prime field `ZMod p`, for any fixed `(y', z')` with
-`y' ≠ D iStar` (independent of the uniform `(M, γ)`), `vReinsPIReVerify (M * D) γ y' z'`
-accepts with probability at most `(1 / p) ^ κ`. -/
-theorem vReinsPIRe_statistical_soundness_le {p κ N W : ℕ} [Fact p.Prime]
-    (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N)
-    (y' : Fin W → ZMod p) (z' : Fin κ → Fin W → ZMod p) (hne : y' ≠ D iStar) :
-    ((PMF.uniformOfFintype (Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p))).toOuterMeasure
-        {mg | vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true}).toReal ≤
-      (1 / (p : ℝ)) ^ κ := by
-  classical
-  have hp_pos : (0 : ℝ) < p := Nat.cast_pos.mpr (Fact.out : Nat.Prime p).pos
-  rw [PMF.toOuterMeasure_uniformOfFintype_toReal, one_div, inv_pow]
-  have hcard_tot : (Fintype.card (Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p)) : ℝ) =
-      (p : ℝ) ^ (κ * N) * (p : ℝ) ^ κ := by
-    rw [Fintype.card_prod, Fintype.card_congr Matrix.of.symm]
-    simp only [Fintype.card_fun, Fintype.card_fin, ZMod.card, ← pow_mul, mul_comm N κ]
-    push_cast
-    rfl
-  rw [hcard_tot, div_le_iff₀ (by positivity)]
-  have hfilter_le : ((Finset.univ.filter fun mg : Matrix (Fin κ) (Fin N) (ZMod p) ×
-      (Fin κ → ZMod p) =>
-      vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true).card : ℝ) ≤
-      (p : ℝ) ^ (κ * N) := by
-    by_cases hy0 : y' = 0
-    · subst hy0
-      have hle := card_filter_vReinsPIReVerify_eq_zero_le D iStar z' hne.symm
-      have hkN : κ * (N - 1) + κ = κ * N := by
-        calc κ * (N - 1) + κ = κ * (N - 1 + 1) := by ring
-          _ = κ * N := by rw [Nat.sub_add_cancel (Fin.pos iStar)]
-      calc _ ≤ ((p ^ (κ * (N - 1)) * p ^ κ : ℕ) : ℝ) := by exact_mod_cast hle
-        _ = (p : ℝ) ^ (κ * N) := by
-          push_cast
-          rw [← pow_add, hkN]
-    · exact_mod_cast card_filter_vReinsPIReVerify_ne_zero_le D y' z' hy0
-  calc _ ≤ (p : ℝ) ^ (κ * N) := hfilter_le
-    _ = ((p : ℝ) ^ κ)⁻¹ * ((p : ℝ) ^ (κ * N) * (p : ℝ) ^ κ) := by field_simp
-
 /-- **Masked statistical soundness**: for fixed vectors `v : Fin κ → Fin N → ZMod p` and
 `M γ c := v c - γ c • e_{iStar}` (so the MAC query rows `M γ c + γ c • e_{iStar} = v c` do not
 depend on `γ`), any fixed `(y', z')` with `y' ≠ D iStar` passes
 `vReinsPIReVerify (M γ * D) γ y' z'` with probability at most `(1 / p) ^ κ` over uniform `γ`:
 each coordinate `γ c` is the unique root of a nonzero linear equation. -/
-theorem vReinsPIRe_statistical_soundness_masked_le {p κ N W : ℕ} [Fact p.Prime]
+private theorem vReinsPIRe_statistical_soundness_masked_le {p κ N W : ℕ} [Fact p.Prime]
     (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N)
     (v : Fin κ → Fin N → ZMod p) (y' : Fin W → ZMod p) (z' : Fin κ → Fin W → ZMod p)
     (hne : y' ≠ D iStar) :
@@ -505,5 +406,59 @@ theorem vReinsPIRe_statistical_soundness_masked_le {p κ N W : ℕ} [Fact p.Prim
     exact mul_right_cancel₀ hw0
       ((hc γ1 (Finset.mem_filter.mp h1).2).trans (hc γ2 (Finset.mem_filter.mp h2).2).symm))
     (by positivity)
+
+/-- **Statistical soundness**: over a prime field `ZMod p`, for any fixed `(y', z')` with
+`y' ≠ D iStar` (independent of the uniform `(M, γ)`), `vReinsPIReVerify (M * D) γ y' z'`
+accepts with probability at most `(1 / p) ^ κ`. -/
+theorem vReinsPIRe_statistical_soundness_le {p κ N W : ℕ} [Fact p.Prime]
+    (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N)
+    (y' : Fin W → ZMod p) (z' : Fin κ → Fin W → ZMod p) (hne : y' ≠ D iStar) :
+    ((PMF.uniformOfFintype (Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p))).toOuterMeasure
+        {mg | vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true}).toReal ≤
+      (1 / (p : ℝ)) ^ κ := by
+  classical
+  let e_i : Fin N → ZMod p := fun r => if r = iStar then 1 else 0
+  let shift : (Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p)) ≃
+      ((Fin κ → Fin N → ZMod p) × (Fin κ → ZMod p)) :=
+    { toFun := fun mg => (fun c => mg.1 c + mg.2 c • e_i, mg.2)
+      invFun := fun vg => (Matrix.of fun c => vg.1 c - vg.2 c • e_i, vg.2)
+      left_inv := fun ⟨M, γ⟩ => Prod.ext (Matrix.ext fun c r => by simp) rfl
+      right_inv := fun ⟨v, γ⟩ => Prod.ext (funext fun c => funext fun r => by simp) rfl }
+  have hcard_eq :
+      (Finset.univ.filter fun mg : Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p) =>
+          vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true).card =
+        ∑ v : Fin κ → Fin N → ZMod p,
+          (Finset.univ.filter fun γ : Fin κ → ZMod p =>
+            vReinsPIReVerify (vReinsPIReDigest
+              (Matrix.of fun c => v c - γ c • e_i) D) γ y' z' = true).card := by
+    rw [Finset.card_filter, ← Fintype.sum_equiv shift.symm
+      (fun vg => if vReinsPIReVerify (vReinsPIReDigest (Matrix.of fun c => vg.1 c - vg.2 c • e_i) D)
+        vg.2 y' z' = true then 1 else 0)
+      (fun mg => if vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true then 1 else 0)
+      (fun ⟨_, _⟩ => rfl), Fintype.sum_prod_type]
+    exact Finset.sum_congr rfl fun v _ => (Finset.card_filter _ _).symm
+  have hcard_prod :
+      (Fintype.card (Matrix (Fin κ) (Fin N) (ZMod p) × (Fin κ → ZMod p)) : ℝ) =
+        (Fintype.card (Fin κ → ZMod p) : ℝ) *
+          (Fintype.card (Fin κ → Fin N → ZMod p) : ℝ) := by
+    rw [Fintype.card_prod, Nat.cast_mul, mul_comm]
+    rfl
+  have hpos_M : (0 : ℝ) < Fintype.card (Fin κ → Fin N → ZMod p) :=
+    Nat.cast_pos.mpr Fintype.card_pos
+  simp only [PMF.toOuterMeasure_uniformOfFintype_toReal, Set.mem_ofPred_eq]
+  rw [hcard_eq, hcard_prod, Nat.cast_sum, div_mul_eq_div_div, Finset.sum_div]
+  calc (∑ v : Fin κ → Fin N → ZMod p,
+          ((Finset.univ.filter fun γ : Fin κ → ZMod p =>
+            vReinsPIReVerify (vReinsPIReDigest (Matrix.of fun c => v c - γ c • e_i) D)
+              γ y' z' = true).card : ℝ) / (Fintype.card (Fin κ → ZMod p) : ℝ)) /
+        (Fintype.card (Fin κ → Fin N → ZMod p) : ℝ)
+      ≤ (∑ _v : Fin κ → Fin N → ZMod p, (1 / (p : ℝ)) ^ κ) /
+          (Fintype.card (Fin κ → Fin N → ZMod p) : ℝ) := by
+        refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun v _ => ?_) hpos_M.le
+        have hm := vReinsPIRe_statistical_soundness_masked_le D iStar v y' z' hne
+        dsimp only at hm
+        simpa only [PMF.toOuterMeasure_uniformOfFintype_toReal, Set.mem_ofPred_eq] using hm
+    _ = (1 / (p : ℝ)) ^ κ := by
+        rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_div_cancel_left₀ _ hpos_M.ne']
 
 end Cslib.Crypto.Protocols.PIR.Computational

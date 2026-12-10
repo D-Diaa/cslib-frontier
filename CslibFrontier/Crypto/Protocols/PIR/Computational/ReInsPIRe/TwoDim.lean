@@ -90,26 +90,6 @@ private theorem slot_phase_reinspireQuery (prm : ReInsPIReParams) (D : ReInsPIRe
   push_cast
   ring
 
-/-- Exact rounding of `m.val * ⌊q / p⌋ + e_row + e_mid + e_ms (mod q)` from three separately
-bounded integer noise terms. -/
-theorem modulusSwitch_scaled_add_three_eq {q p : ℕ} [NeZero p] (m : ZMod p)
-    (e_row e_mid e_ms : ℤ) {B_row B_mid B_ms : ℕ} (hr : |e_row| ≤ B_row) (hmid : |e_mid| ≤ B_mid)
-    (hms : |e_ms| ≤ B_ms) (hnoise : 2 * p * (B_row + B_mid + B_ms) + 2 * (p - 1) * (q % p) < q) :
-    ZMod.modulusSwitch p ((((m.val : ℤ) * (q / p : ℕ) + e_row : ℤ) : ZMod q) + (e_mid : ZMod q) +
-      (e_ms : ZMod q)) = m := by
-  have hnatAbs : (e_row + e_mid + e_ms).natAbs ≤ B_row + B_mid + B_ms := by
-    apply Int.ofNat_le.mp
-    rw [Int.natCast_natAbs]
-    have h1 := abs_add_le (e_row + e_mid) e_ms
-    have h2 := abs_add_le e_row e_mid
-    push_cast
-    linarith
-  rw [show (((m.val : ℤ) * (q / p : ℕ) + e_row : ℤ) : ZMod q) + (e_mid : ZMod q) +
-      (e_ms : ZMod q) = (((m.val : ℤ) * (q / p : ℕ) + (e_row + e_mid + e_ms) : ℤ) : ZMod q) by
-    push_cast
-    ring]
-  exact modulusSwitch_scaled_add_eq m _ (by have := Nat.mul_le_mul_left (2 * p) hnatAbs; omega)
-
 /-! ### CMux-Tree Folding -/
 
 /-- **Two-dimensional ReInsPIRe server answer (CMux tree)**: for every block, packs the `2 ^ k`

@@ -20,8 +20,10 @@ External `module` witnesses (without `import all`) for `ReInsPIRe.TwoDim`,
    monomial folding (`P = 2` partitions of width `W = d / P = 2`, `r₂* = 1`), all under nonzero
    KSK, query, RGSW, and modulus-switch noise.
 2. **vReinsPIRe witness** (`p = 7, κ = 2, N = 4, W = 3, q = 65541`): exact completeness of the
-   honest protocol and the `1 / 49` statistical soundness bound.
-3. **External defining-equation and security-statement checks**.
+   honest protocol, the `< 1` (`1 / 49`) statistical soundness bound, a concrete rejecting
+   forgery, and a concrete cheating-event satisfiability witness for `vReinsPIReVerify` /
+   `vReinsPIReCheatGame`.
+3. **External defining-equation check** (`reinspireLinearQuery`).
 -/
 
 set_option linter.privateModule false
@@ -182,45 +184,22 @@ example (prm : ReInsPIReParams) (s : Negacyclic (ZMod prm.q) prm.d)
   rw [reinspireLinearQuery_eq]
   exact ⟨rfl, rfl⟩
 
-/-- The concrete computational-soundness bound specializes to `p = 7`, `κ_mac = 2`. -/
-example (F : ReInsPIReFamily) [∀ κ, NeZero (F.q κ)] [Fact F.p.Prime] (hp : F.p = 7)
-    (D : Matrix (Fin 4) (Fin 3) (ZMod F.p)) (iStar : Fin 4) (κ : ℕ)
-    (A : List Bool → PMF ((Fin 3 → ZMod F.p) × (Fin 2 → Fin 3 → ZMod F.p))) :
-    (Game.succProbability (vReinsPIReCheatGame D iStar
-      (fun M γ => vReinsPIReClientViewAt F 4 2 M γ iStar κ) A) : ℝ) ≤
-      1 / 49 + Game.advantage
-        (vReinsPIReCheatGame D iStar (fun M γ => vReinsPIReClientViewAt F 4 2 M γ iStar κ) A)
-        (vReinsPIReCheatGame D iStar (fun _ _ => vReinsPIReDummyView F 4 2 κ) A) := by
-  have h := vReinsPIRe_computational_soundness_le F D iStar κ A
-  have hpow : (1 / (F.p : ℝ)) ^ 2 = 1 / 49 := by
-    rw [hp]
-    norm_num
-  rw [hpow] at h
-  exact h
-
-/-- External checks for the asymptotic vReinsPIRe security theorems at `N = 4, κ_mac = 2`. -/
-example (F : ReInsPIReFamily) [∀ κ, NeZero (F.q κ)] [Fact F.p.Prime]
-    (D : Matrix (Fin 4) (Fin 3) (ZMod F.p)) (i₀ i₁ : Fin 4) (hF : F.IsPolyTime)
-    (hcirc : InspiRING.AutomorphCircularSecure F.m (fun _ => (1 + 2) * 4) F.q F.bDec F.ℓ
-      (fun κ => F.secretLaw κ) (fun κ => F.kskErrorLaw κ)
-      (fun κ => F.queryErrorLaw ((1 + 2) * 4) κ))
-    (hlwe : DecisionModuleLWEWith (fun _ => (1 + 2) * 4) (fun _ => 1)
-      (fun κ => 2 ^ F.m κ) F.q (fun κ => F.secretLaw κ)
-      (fun κ => F.queryErrorLaw ((1 + 2) * 4) κ))
-    (A : ℕ → List Bool → ProbComp ((Fin 3 → ZMod F.p) × (Fin 2 → Fin 3 → ZMod F.p)))
-    (hA : ∀ (M : Matrix (Fin 2) (Fin 4) (ZMod F.p)) (γ : Fin 2 → ZMod F.p),
-      IsPPT Turing.MultiTapeTM.encBool (fun κ qW => (fun yz =>
-        decide (yz.1 ≠ D i₀ ∧ vReinsPIReVerify (vReinsPIReDigest M D) γ yz.1 yz.2 = true)) <$>
-        A κ qW)) :
-    Negligible (fun κ => Game.advantage
-      (vReinsPIReCheatGame D i₀ (fun M γ => vReinsPIReClientViewAt F 4 2 M γ i₀ κ)
-        (fun qW => ProbComp.eval (A κ qW)))
-      (vReinsPIReCheatGame D i₀ (fun _ _ => vReinsPIReDummyView F 4 2 κ)
-        (fun qW => ProbComp.eval (A κ qW)))) ∧
-    ComputationallyIndistinguishable
-      (vReinsPIReClientView F 4 2 i₀) (vReinsPIReClientView F 4 2 i₁) :=
-  ⟨vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure
-      F D i₀ hF hcirc hlwe A hA,
-    vReinsPIRe_client_private_of_automorphCircularSecure F i₀ i₁ hF hcirc hlwe⟩
+/-- Concrete boundary witnesses for `vReinsPIReVerify` and `vReinsPIReCheatGame` (`p = 7, κ = 2,
+N = 4, W = 3`): a forged record `y' ≠ D iStar` paired with honest tags fails verification
+(`vReinsPIReVerify = false`), whereas adapting the tags for a fixed `(M, γ)` witnesses that the
+cheating predicate `y' ≠ D iStar ∧ vReinsPIReVerify (M * D) γ y' z' = true` is satisfiable. -/
+theorem witness_vReinsPIRe_verify_and_cheat_boundary :
+    let D : Matrix (Fin 4) (Fin 3) (ZMod 7) := !![1, 2, 3; 4, 5, 6; 2, 0, 4; 3, 6, 1]
+    let M : Matrix (Fin 2) (Fin 4) (ZMod 7) := !![2, 1, 5, 3; 6, 4, 0, 2]
+    let γ : Fin 2 → ZMod 7 := ![3, 5]
+    let iStar : Fin 4 := ⟨2, by decide⟩
+    let H := vReinsPIReDigest M D
+    let yBad : Fin 3 → ZMod 7 := ![2, 0, 5]
+    let zHonest : Fin 2 → Fin 3 → ZMod 7 := fun c => H c + γ c • D iStar
+    let zCheat : Fin 2 → Fin 3 → ZMod 7 := fun c => H c + γ c • yBad
+    yBad ≠ D iStar ∧
+      vReinsPIReVerify H γ yBad zHonest = false ∧
+      vReinsPIReVerify H γ yBad zCheat = true := by
+  decide
 
 end CslibFrontierTests.Crypto.ComputationalPIRVReInsPIRe

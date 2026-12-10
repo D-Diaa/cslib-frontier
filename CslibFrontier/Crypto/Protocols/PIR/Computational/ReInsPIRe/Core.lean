@@ -25,11 +25,12 @@ Original 1D (`t = 1`) multi-table ReInsPIRe single-server cPIR core over
 and asymmetric `(q_a, q_b)` modulus switching (`ZMod.modulusSwitch`, `AsymRLWECt`,
 `asymModSwitch`, `asymModRescale`):
 
-1. **Asymmetric `(q_a, q_b)` modulus switching & `ZMod.modulusSwitch` decoding** (`ReInsPIReParams`,
-   `modulusSwitch_scaled_add_eq`, `AsymRLWECt`, `polyModSwitch`, `asymModSwitch`,
-   `asymModRescale`, `asymModSwitchNoiseBound`, `asymModSwitch_phase_error_le`): proves
-   `B_ms = err(q, q_b) + d * err(q, q_a) * B_s` for `q → (q_a, q_b) → q` rescaling and verifies
-   `asymModSwitch q' q'` agrees with rank-1 `moduleLWEModulusSwitch q'`.
+1. **Asymmetric `(q_a, q_b)` modulus switching & `ZMod.modulusSwitch` decoding**
+   (`ReInsPIReParams`, `modulusSwitch_scaled_add_eq`, `modulusSwitch_scaled_add_three_eq`,
+   `AsymRLWECt`, `polyModSwitch`, `asymModSwitch`, `asymModRescale`, `asymModSwitchNoiseBound`,
+   `asymModSwitch_phase_error_le`):
+   proves `B_ms = err(q, q_b) + d * err(q, q_a) * B_s` for `q → (q_a, q_b) → q` rescaling and
+   verifies `asymModSwitch q' q'` agrees with rank-1 `moduleLWEModulusSwitch q'`.
 2. **Shared-KSK multi-table `t = 1` protocol & exact correctness** (`reinspireQuery`,
    `reinspireBlockMasks`, `reinspireBlockBodies`, `reinspireAnswer`, `reinspireDecode`,
    `reinspire_correct`): shares 1 InspiRING 2-KSK bundle across `P` tables `N : Fin P → ℕ` of
@@ -195,6 +196,26 @@ theorem modulusSwitch_scaled_add_eq {q p : ℕ} [NeZero p] (m : ZMod p) (e : ℤ
   have hx_eq : (p : ℚ) / q * (((m.val : ℤ) * (q / p : ℕ) + e : ℤ) : ℚ) = x := by
     dsimp only [x]; push_cast; rfl
   rw [hx_eq, hround, Int.cast_natCast, ZMod.natCast_zmod_val]
+
+/-- Exact rounding of `m.val * ⌊q / p⌋ + e_row + e_mid + e_ms (mod q)` from three separately
+bounded integer noise terms. -/
+theorem modulusSwitch_scaled_add_three_eq {q p : ℕ} [NeZero p] (m : ZMod p)
+    (e_row e_mid e_ms : ℤ) {B_row B_mid B_ms : ℕ} (hr : |e_row| ≤ B_row) (hmid : |e_mid| ≤ B_mid)
+    (hms : |e_ms| ≤ B_ms) (hnoise : 2 * p * (B_row + B_mid + B_ms) + 2 * (p - 1) * (q % p) < q) :
+    ZMod.modulusSwitch p ((((m.val : ℤ) * (q / p : ℕ) + e_row : ℤ) : ZMod q) + (e_mid : ZMod q) +
+      (e_ms : ZMod q)) = m := by
+  have hnatAbs : (e_row + e_mid + e_ms).natAbs ≤ B_row + B_mid + B_ms := by
+    apply Int.ofNat_le.mp
+    rw [Int.natCast_natAbs]
+    have h1 := abs_add_le (e_row + e_mid) e_ms
+    have h2 := abs_add_le e_row e_mid
+    push_cast
+    linarith
+  rw [show (((m.val : ℤ) * (q / p : ℕ) + e_row : ℤ) : ZMod q) + (e_mid : ZMod q) +
+      (e_ms : ZMod q) = (((m.val : ℤ) * (q / p : ℕ) + (e_row + e_mid + e_ms) : ℤ) : ZMod q) by
+    push_cast
+    ring]
+  exact modulusSwitch_scaled_add_eq m _ (by have := Nat.mul_le_mul_left (2 * p) hnatAbs; omega)
 
 /-- Asymmetrically modulus-switched RLWE ciphertext `(mask, body) ∈ R_{q_a} × R_{q_b}`. -/
 @[ext]
@@ -626,23 +647,10 @@ theorem reinspire_correct (prm : ReInsPIReParams) (hval : prm.Valid) (B_s B_ksk 
   simp only [Negacyclic.coeffs_add, Pi.add_apply, coeffs_mapPoly, Int.coe_castRingHom,
     reinspireBlockMasks, reinspireBlockBodies]
   dsimp only [blk, j, lin]
-  rw [reinspireSlotVal_lin, reinspireSlotVal_lin, rowInner_sub_hintMask_dot prm D s kb a e idx c w,
-    show (((D c (idx c) w).val : ℤ) * (prm.delta : ℕ) + e_row : ℤ) +
-      (e_pack.coeffs j : ZMod prm.q) + (e_ms.coeffs j : ZMod prm.q) =
-      (((D c (idx c) w).val : ℤ) * (prm.delta : ℕ) +
-        (e_row + e_pack.coeffs j + e_ms.coeffs j) : ℤ) by push_cast; ring]
-  have hnatAbs : (e_row + e_pack.coeffs j + e_ms.coeffs j).natAbs ≤
-      prm.maxHeight * (prm.p - 1) * B_e +
-        InspiRING.packNoiseBound prm.m prm.bDec prm.ℓ B_ksk +
-        asymModSwitchNoiseBound prm.q prm.qA prm.qB prm.d B_s := by
-    apply Int.ofNat_le.mp
-    rw [Int.natCast_natAbs]
-    simpa only [Nat.cast_add] using ((abs_add_le _ _).trans
-      (add_le_add (abs_add_le _ _) le_rfl)).trans
-      (add_le_add (add_le_add (abs_rowError_le prm D e he c w) (hpack_bd j)) (hms_bd j))
+  rw [reinspireSlotVal_lin, reinspireSlotVal_lin, rowInner_sub_hintMask_dot prm D s kb a e idx c w]
   dsimp only at hnoise
-  exact modulusSwitch_scaled_add_eq (D c (idx c) w) _
-    (by have := Nat.mul_le_mul_left (2 * prm.p) hnatAbs; omega)
+  exact modulusSwitch_scaled_add_three_eq (D c (idx c) w) _ _ _
+    (abs_rowError_le prm D e he c w) (hpack_bd j) (hms_bd j) hnoise
 
 /-! ## Section 3: Fixed-Width Wire Serialization & Exact Communication Accounting -/
 

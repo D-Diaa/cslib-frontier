@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Security
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Verifiable
 
+import CslibFrontier.Computability.Probabilistic.PPT.Composition
+import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Algebra.Field.ZMod
 
@@ -36,8 +38,8 @@ server that sees the encrypted query:
 
 The views are the exact-law ensembles `InspiRING.clientViewEnsemble`, not the PPT samplers of
 `ReInsPIRe.Security`. The asymptotic statements keep `κ_mac`, `N`, `W`, and `D` fixed as the
-security parameter grows, and require the server's cheating predicate to be PPT for every fixed MAC
-key. Circular security and decision Module-LWE are explicit hypotheses. Concrete parameter
+security parameter grows, and require only that the server `A` itself be PPT (`IsPPT encOut A`).
+Circular security and decision Module-LWE are explicit hypotheses. Concrete parameter
 instantiation and the digest-integrity model are not formalized (tracked under #12909); no
 primary-source internal theorem/section locators or `register_result` entries are claimed.
 
@@ -138,10 +140,7 @@ theorem vReinsPIRe_computational_soundness_le (F : ReInsPIReFamily) [∀ κ, NeZ
         vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 yz.1 yz.2 = true)
   have hideal_comm : idealCheat = dummyOut.bind pVerify := by
     dsimp only [idealCheat, vReinsPIReCheatGame, dummyOut, pVerify, PMF.map]
-    rw [PMF.bind_comm, PMF.bind_bind]
-    refine congrArg (PMF.bind _) (funext fun qW => ?_)
-    rw [PMF.bind_comm]
-    rfl
+    pmf_swap
   have hpoint (yz : (Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p)) :
       (pVerify yz true).toReal ≤ (1 / (F.p : ℝ)) ^ κ_mac := by
     obtain ⟨y', z'⟩ := yz
@@ -213,8 +212,8 @@ private theorem negligible_advantage_uniform_bind {α : Type*} [Fintype α] [Non
     (fun _ _ => bot_le) (Finset.mem_univ a)
 
 /-- Intermediate step toward asymptotic vReinsPIRe soundness under
-`InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`: for any server `A` whose
-cheating predicate is PPT for every fixed MAC key, the real-versus-ideal cheating advantage in
+`InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`: for any PPT server `A`
+outputting replies over a finite encoding `encOut`, the real-versus-ideal cheating advantage in
 `vReinsPIRe_computational_soundness_le` is negligible. -/
 theorem vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure
     (F : ReInsPIReFamily)
@@ -226,11 +225,9 @@ theorem vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure
     (hlwe : DecisionModuleLWEWith (fun _ => (1 + κ_mac) * N) (fun _ => 1)
       (fun κ => 2 ^ F.m κ) F.q (fun κ => F.secretLaw κ)
       (fun κ => F.queryErrorLaw ((1 + κ_mac) * N) κ))
+    (encOut : ((Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p)) ↪ List Bool)
     (A : ℕ → List Bool → ProbComp ((Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p)))
-    (hA : ∀ (M : Matrix (Fin κ_mac) (Fin N) (ZMod F.p)) (γ : Fin κ_mac → ZMod F.p),
-      IsPPT encBool (fun κ qW => (fun yz =>
-        decide (yz.1 ≠ D iStar ∧ vReinsPIReVerify (vReinsPIReDigest M D) γ yz.1 yz.2 = true)) <$>
-        A κ qW)) :
+    (hA : IsPPT encOut A) :
     Negligible fun κ => Game.advantage
       (vReinsPIReCheatGame D iStar (fun M γ => vReinsPIReClientViewAt F N κ_mac M γ iStar κ)
         (fun qW => ProbComp.eval (A κ qW)))
@@ -255,7 +252,8 @@ theorem vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure
       (fun κ => F.queryErrorLaw ((1 + κ_mac) * N) κ) (vReinsPIRePlainMsg F N κ_mac mg.1 mg.2 iStar)
       (fun _ _ => 0) hF.d_poly (.const _) hF.ℓ_poly hF.q_poly
       (computableInPolyTime_vReinsPIRePlainMsg F hF.q_poly N κ_mac mg.1 mg.2 iStar)
-      (computableInPolyTime_zeroMsg F) hcirc hlwe _ (hA mg.1 mg.2)
+      (computableInPolyTime_zeroMsg F) hcirc hlwe _
+      (hA.on.map (ComputableInPolyTime.of_finite (pred mg.1 mg.2)))
 
 /-- Intermediate step toward vReinsPIRe query privacy under `InspiRING.AutomorphCircularSecure`
 and rank-1 `DecisionModuleLWEWith`: the vReinsPIRe client views for any two target indices are
