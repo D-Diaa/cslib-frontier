@@ -56,6 +56,20 @@ private def rnsBasis35711 : RNSBasis 4 where
   hq i := by fin_cases i <;> decide
   hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
 
+/-- Concrete 4-prime RNS basis `B_sharp = [3, 7, 11, 13]` (`Q = 3003`) for testing
+`behz_exactBconvSK_centered_eq` at the sharp threshold `k = 4, m_sk = 5`. -/
+private def rnsBasis371113 : RNSBasis 4 where
+  q := fun | ⟨0, _⟩ => 3 | ⟨1, _⟩ => 7 | ⟨2, _⟩ => 11 | ⟨3, _⟩ => 13
+  hq i := by fin_cases i <;> decide
+  hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
+
+/-- Concrete 2-prime RNS target basis `P = [11, 13]` (`Q'' = 143`, coprime to `[3, 5, 7]`) for
+RNS-to-RNS complex scaling tests. -/
+private def rnsBasis1113 : RNSBasis 2 where
+  q := fun | ⟨0, _⟩ => 11 | ⟨1, _⟩ => 13
+  hq i := by fin_cases i <;> decide
+  hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
+
 private theorem invZMod_eq_of_mul {k : ℕ} (B : RNSBasis k) (i : Fin k) (u : ZMod (B.q i))
     (h : (B.cofactorNat i : ZMod (B.q i)) * u = 1) : B.invZMod i = u := by
   calc B.invZMod i = 1 * B.invZMod i := (one_mul _).symm
@@ -137,11 +151,6 @@ theorem witness_rns_3_5_7_msk11_t2 :
 (`Q = 1155`): at `x = (443 : ZMod 1155)`, centered CRT reconstruction attains `α = -2`, meeting
 `|α| = 2 = 4 / 2` with equality; also verifies `behz_exactBconvSK_centered_eq` at `k = 4, m_sk = 5`
 on `[3, 7, 11, 13]` (`2 * (4 / 2) < 5`). -/
-private def rnsBasis371113 : RNSBasis 4 where
-  q := fun | ⟨0, _⟩ => 3 | ⟨1, _⟩ => 7 | ⟨2, _⟩ => 11 | ⟨3, _⟩ => 13
-  hq i := by fin_cases i <;> decide
-  hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
-
 theorem witness_rns_centered_sharp_k4 :
     rnsBasis35711.Q = 1155 ∧
     (let x : ZMod rnsBasis35711.Q := ((443 : ℤ) : ZMod rnsBasis35711.Q)
@@ -216,11 +225,6 @@ theorem witness_poly_rns_bfv_decryption :
 
 /-- Concrete `d = 2` polynomial BGV RNS `ModDown` (`q_last = 7` dropped onto `B' = [3, 5]`) and
 RNS-to-RNS complex scaling witness. -/
-private def rnsBasis1113 : RNSBasis 2 where
-  q := fun | ⟨0, _⟩ => 11 | ⟨1, _⟩ => 13
-  hq i := by fin_cases i <;> decide
-  hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
-
 theorem witness_poly_rns_moddown_and_scaling :
     let a : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![37, -19]
     let b : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![41, 25]

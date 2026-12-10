@@ -11,9 +11,8 @@ public import CslibFrontier.Crypto.Computational.RLWE.BFV.Basic
 public import CslibFrontier.Foundations.NumberTheory.CRTCircle
 public import CslibFrontier.Foundations.NumberTheory.CRTSign
 
-import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Data.Fintype.BigOperators
-import Mathlib.Data.ZMod.Units
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -406,25 +405,23 @@ theorem fastBconv_overflow_centered {k : ℕ} (B : RNSBasis k) (x : ZMod B.Q) :
       (∑ i : Fin k, c i * B.cofactor i) = x.valMinAbs + α * (B.Q : ℤ) ∧
       2 * |α| ≤ (k : ℤ) ∧ |α| ≤ (k / 2 : ℕ) := by
   intro c
-  have hres : rnsRingEquiv B x = fun j => (x.valMinAbs : ZMod (B.q j)) := by
-    funext j
-    rw [← rnsRingEquiv_intCast B x.valMinAbs j, ZMod.coe_valMinAbs]
-  have hc : ∀ i, c i * B.cofactor i ≡ x.valMinAbs [ZMOD B.qInt i] := fun i => by
-    simpa only [c, hres] using rnsCoeffCentered_modEq B x.valMinAbs i
-  obtain ⟨α, hα⟩ := rns_crt_sum_eq_add_mul B c x.valMinAbs hc
-  have : NeZero B.Q := ⟨B.Q_ne_zero⟩
   rcases Nat.eq_zero_or_pos k with rfl | hk
-  · have hQ1 : B.Q = 1 := by simp [RNSBasis.Q]
+  · have : NeZero B.Q := ⟨B.Q_ne_zero⟩
+    have hQ1 : B.Q = 1 := by simp [RNSBasis.Q]
     have hQZ : (B.Q : ℤ) = 1 := by exact_mod_cast hQ1
     have hx1 := (ZMod.valMinAbs_mem_Ioc x).1
     have hx2 := (ZMod.valMinAbs_mem_Ioc x).2
     rw [hQZ] at hx1 hx2
     have hx0 : x.valMinAbs = 0 := by omega
-    have hsum0 : (∑ i : Fin 0, c i * B.cofactor i) = 0 := rfl
-    rw [hsum0, hx0, hQ1] at hα
-    have hα0 : α = 0 := by omega
     exact ⟨0, by simp [hx0], by simp, by simp⟩
-  · have hQ : (0 : ℤ) < (B.Q : ℤ) := by exact_mod_cast B.Q_pos
+  · have hres : rnsRingEquiv B x = fun j => (x.valMinAbs : ZMod (B.q j)) := by
+      funext j
+      rw [← rnsRingEquiv_intCast B x.valMinAbs j, ZMod.coe_valMinAbs]
+    have hc : ∀ i, c i * B.cofactor i ≡ x.valMinAbs [ZMOD B.qInt i] := fun i => by
+      simpa only [c, hres] using rnsCoeffCentered_modEq B x.valMinAbs i
+    obtain ⟨α, hα⟩ := rns_crt_sum_eq_add_mul B c x.valMinAbs hc
+    have : NeZero B.Q := ⟨B.Q_ne_zero⟩
+    have hQ : (0 : ℤ) < (B.Q : ℤ) := by exact_mod_cast B.Q_pos
     have hx_ioc := ZMod.valMinAbs_mem_Ioc x
     have hterm : ∀ i : Fin k,
         -(B.Q : ℤ) < 2 * (c i * B.cofactor i) ∧ 2 * (c i * B.cofactor i) ≤ (B.Q : ℤ) := by
@@ -646,15 +643,10 @@ private theorem rnsPhase_coeff_crt_modEq {k d : ℕ} (B : RNSBasis k)
   rw [hres, rnsCoeffUnsignedOfRes_intCast]
   exact rnsCoeffUnsigned_modEq B x i
 
-private theorem modulusSwitch_eq_round_valMinAbs {Q : ℕ} (hQ : Q ≠ 0) (t : ℕ) (a : ZMod Q) :
+private theorem modulusSwitch_eq_round_valMinAbs {Q : ℕ} (t : ℕ) (a : ZMod Q) :
     ZMod.modulusSwitch t a = (round ((((t : ℤ) * a.valMinAbs : ℤ) : ℚ) / (Q : ℕ)) : ZMod t) := by
-  have : NeZero Q := ⟨hQ⟩
-  calc ZMod.modulusSwitch t a
-      = ZMod.modulusSwitch t (a.valMinAbs : ZMod Q) := by rw [ZMod.coe_valMinAbs]
-    _ = (round ((t : ℚ) / (Q : ℕ) * (a.valMinAbs : ℚ)) : ZMod t) :=
-      ZMod.modulusSwitch_intCast hQ a.valMinAbs
-    _ = (round ((((t : ℤ) * a.valMinAbs : ℤ) : ℚ) / (Q : ℕ)) : ZMod t) := by
-      congr 2; push_cast; ring
+  unfold ZMod.modulusSwitch
+  congr 2; push_cast; ring
 
 /-- **Exact bridge to `BFV.decrypt`**: HPS '19 exact RNS simple scaling on the RNS phase
 `rnsPolyEquiv B d (ct.phase s)` equals `BFV.decrypt t s ct` identically on every ciphertext. -/
@@ -663,7 +655,7 @@ theorem hpsRNSBFVDecryptExact_eq_decrypt {k d : ℕ} (B : RNSBasis k) (t : ℕ)
     hpsRNSBFVDecryptExact B t (rnsPolyEquiv B d (ct.phase s)) = BFV.decrypt t s ct := by
   ext j
   simp only [hpsRNSBFVDecryptExact, Negacyclic.coeffs_ofCoeffs, BFV.decrypt,
-    modulusSwitch_eq_round_valMinAbs B.Q_ne_zero]
+    modulusSwitch_eq_round_valMinAbs]
   exact (ZMod.intCast_eq_intCast_iff _ _ t).mpr
     (hps_simpleScaling_exact B t _ _ (rnsPhase_coeff_crt_modEq B s ct j))
 
@@ -738,7 +730,7 @@ theorem hpsRNSBFVDecryptDyadic_correct {k d : ℕ} (B : RNSBasis k) (t prec : �
   rw [← hdec]
   ext j
   simp only [hpsRNSBFVDecryptDyadic, Negacyclic.coeffs_ofCoeffs, BFV.decrypt,
-    modulusSwitch_eq_round_valMinAbs B.Q_ne_zero]
+    modulusSwitch_eq_round_valMinAbs]
   set x : ℤ := ((ct.phase s).coeffs j).valMinAbs
   have hdvd : (B.Q : ℤ) ∣
       x - ((BFV.delta B.Q t : ℤ) * (BFV.plainLift m).coeffs j + v.coeffs j) := by
