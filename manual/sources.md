@@ -6392,6 +6392,14 @@ Nutan Limaye, Srikanth Srinivasan and Sébastien Tavenas.
 *Journal of the ACM* 72(4), Article 26, 2025; preliminary version FOCS 2021 and ECCC TR21-081 (bibliography key `LimayeSrinivasanTavenas2021`); open-access HAL copy https://hal.science/hal-03367796v2/document . Checked firsthand on 2026-12-07 UTC against HAL `hal-03367796v2` (36 pp., SHA-256 `c42069ddc9b205bdf31321b60cc59c5b05f5267b26d6467a53a68cf09aa32f89`): Section 3 Lemma 10 (p. 26:10: homogenizing any `ΣΠΣ` circuit over a field of characteristic `0` or `> d` into a homogeneous `ΣΠΣΠΣ` circuit of size `poly(s) · exp(O(√d))`, citing [shpilkawigderson2001](#shpilkawigderson2001) Theorem 5.3 via Newton's identities and Gupta–Kamath–Kayal–Saptharishi 2016 Lemma 5.6) and Section 7 Lemma 19 (`Δ = 1`, pp. 26:16–26:17).
 Cited in [NewtonHomogenize.lean](../CslibFrontier/Computability/Circuit/Arithmetic/DepthThree/NewtonHomogenize.lean) alongside [shpilkawigderson2001](#shpilkawigderson2001).
 
+<a id="limicciancioraykovaschultzwu2024"></a>
+## limicciancioraykovaschultzwu2024
+
+Baiyu Li, Daniele Micciancio, Mariana Raykova, and Mark Schultz-Wu.
+"Hintless Single-Server Private Information Retrieval."
+*Advances in Cryptology – CRYPTO 2024*, Lecture Notes in Computer Science, 183–217, Springer, 2024. https://doi.org/10.1007/978-3-031-68400-5_6 . Bibliographic metadata verified via Crossref (`10.1007/978-3-031-68400-5_6`); the primary proceedings PDF was not locally inspected for internal theorem or section locators.
+Cited as a background reference by [HintlessPIR.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/HintlessPIR.lean), [HintlessPIR/Basic.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/HintlessPIR/Basic.lean), [HintlessPIR/Pack.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/HintlessPIR/Pack.lean), and [HintlessPIR/Security.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/HintlessPIR/Security.lean), which formalize deterministic HintlessPIR correctness and zero-hint communication bounds, InspiRING 2-KSK response packing integration, and fixed-index two-hybrid `DecisionLWE` + rank-1 `DecisionModuleLWEWith` query privacy without primary-source theorem registration.
+
 <a id="lindell17"></a>
 ## lindell17
 

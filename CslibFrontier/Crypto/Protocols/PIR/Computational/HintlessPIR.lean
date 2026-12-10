@@ -1,0 +1,62 @@
+/-
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Abdulrahman Diaa
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Basic
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Pack
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Security
+
+/-!
+# HintlessPIR: Hintless Single-Server Computational PIR
+
+Hub module for the HintlessPIR construction eliminating SimplePIR's query-independent offline hint
+`H = D * A` (`r * n * w` bits) by homomorphically evaluating `H *ᵥ s` over the negacyclic ring
+`R_Q = ℤ_Q[X] / (X^d + 1)` (`d = 2^m`, `1 ≤ m`, odd `Q > 2^w`):
+
+* `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Basic`: parameter bundle
+  (`HintlessPIRParams`, `hintSize = 0`), BFV rounding decoder (`bfvRoundDecode`,
+  `bfvRoundDecode_eq_of_bound`, `bfvRoundDecode_scale_add_eq`), deterministic query/answer/decode
+  (`hintlessQuery`, `hintlessAnswer`, `hintlessDecodeHint`, `hintlessDecode`), exact correctness
+  (`hintlessDecodeHint_eq`, `hintlessPIR_correct`), fixed-width online communication
+  (`hintlessPIR_zero_hint_comm`), and IT-PIR separation (`hintlessPIR_beats_itpir`).
+* `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Pack`: integration with InspiRING
+  2-KSK LWE-to-RLWE response packing (`hintlessPackResponse`, `hintlessPackedPIR_correct`).
+* `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Security`: concrete two-hybrid
+  advantage bound (`hintlessPIR_query_advantage_le`, `hintlessPIR_two_query_advantage_le`) and
+  asymptotic uniform strict-PPT fixed-index query privacy (`hintlessQuery_indistinguishable_hybrid`,
+  `hintlessHybrid_indistinguishable_uniform`, `hintlessPIR_query_indistinguishable_uniform`,
+  `hintlessPIR_query_private`, `hintlessPIR_query_private_of_decisionModuleLWE`) under `DecisionLWE`
+  and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` with zero circular-security assumption.
+
+## Scope
+
+This development proves deterministic worst-case correctness, unframed fixed-width online wire
+sizes, InspiRING packing correctness, and fixed-index uniform strict-PPT query privacy under
+`DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE`. It does not formalize
+sampled-noise decryption failure probabilities, adaptive chosen-query PIR privacy, or full
+end-to-end machine runtime certificates; full PIR objectives are tracked in
+[roadmap/cryptography.md](https://github.com/cslib-community/cslib-frontier/blob/main/roadmap/cryptography.md).
+No primary-source internal theorem/section locators or `register_result` entries are claimed.
+
+## References
+
+Background references (primary PDFs were not locally inspected for internal theorem/section
+locators):
+
+* [B. Li, D. Micciancio, M. Raykova, and M. Schultz-Wu, *Hintless Single-Server Private Information
+  Retrieval*][LiMicciancioRaykovaSchultzWu2024], CRYPTO 2024.
+* [A. Henzinger, M. M. Hong, H. Corrigan-Gibbs, S. Meiklejohn, and V. Vaikuntanathan, *One Server
+  for the Price of Two: Simple and Fast Single-Server Private Information
+  Retrieval*][HenzingerHongCorriganGibbsMeiklejohnVaikuntanathan2023], USENIX Security 2023.
+* [O. Regev, *On lattices, learning with errors, random linear codes, and cryptography*][Regev2009],
+  J. ACM 2009.
+* [V. Lyubashevsky, C. Peikert, and O. Regev, *On Ideal Lattices and Learning with Errors over
+  Rings*][LyubashevskyPeikertRegev2010], EUROCRYPT 2010.
+* [R. Akhavan Mahdavi, S. Patel, J. Y. Seo, and K. Yeo, *InsPIRe: Communication-Efficient PIR with
+  Server-Side Preprocessing*][AkhavanMahdaviPatelSeoYeo2026], IEEE S&P 2026.
+-/
