@@ -92,26 +92,26 @@ private def ctEquivProd (d q : ℕ) :
   left_inv _ := rfl
   right_inv _ := rfl
 
+/-- Equivalence between `1 × 1` Module-LWE matrices and `Negacyclic (ZMod q) d`. -/
+@[expose] def matPolyEquiv (d q : ℕ) :
+    Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) ≃ Negacyclic (ZMod q) d :=
+  (Matrix.of.symm.trans
+    ((Equiv.funUnique (Fin 1) _).trans (Equiv.funUnique (Fin 1) _))).trans
+    Negacyclic.coeffsEquiv.symm
+
 /-- Identification of rank-1, single-sample `(1 × 1)` Module-LWE pairs with `Ciphertext d q`. -/
 @[expose] def pairToCtEquiv (d q : ℕ) :
-    (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) ≃ Ciphertext d q where
-  toFun p := ⟨Negacyclic.ofCoeffs (p.1 0 0), Negacyclic.ofCoeffs (p.2 0)⟩
-  invFun ct := (Matrix.of fun _ _ => ct.mask.coeffs, fun _ => ct.body.coeffs)
-  left_inv p := Prod.ext (Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl)
-    (funext fun i => by fin_cases i; rfl)
-  right_inv _ := rfl
+    (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) ≃ Ciphertext d q :=
+  let e := (matPolyEquiv d q).prodCongr
+    ((Equiv.funUnique (Fin 1) _).trans Negacyclic.coeffsEquiv.symm)
+  { toFun p := ⟨(e p).1, (e p).2⟩
+    invFun ct := e.symm (ct.mask, ct.body)
+    left_inv := e.left_inv
+    right_inv _ := rfl }
 
 @[simp] theorem pairToCtEquiv_apply (d q : ℕ)
     (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
     pairToCtEquiv d q p = ⟨Negacyclic.ofCoeffs (p.1 0 0), Negacyclic.ofCoeffs (p.2 0)⟩ := rfl
-
-/-- Equivalence between `1 × 1` Module-LWE matrices and `Negacyclic (ZMod q) d`. -/
-@[expose] def matPolyEquiv (d q : ℕ) :
-    Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) ≃ Negacyclic (ZMod q) d where
-  toFun A := Negacyclic.ofCoeffs (A 0 0)
-  invFun a := Matrix.of fun _ _ => a.coeffs
-  left_inv A := Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
-  right_inv _ := rfl
 
 /-- The uniform `1 × 1` Module-LWE matrix law pushes forward to the uniform polynomial law. -/
 theorem uniform_map_ofCoeffs_mat {d q : ℕ} [NeZero q] :
@@ -201,10 +201,7 @@ theorem shiftWord_encodeSample {d q : ℕ} [NeZero q] (m_q : Negacyclic (ZMod q)
   unfold shiftWord ModuleLWE.encodeSample
   rw [Decoder.decode_enc]
   refine congrArg (encProd encBits (encList encNat)) (Prod.ext ?_ ?_)
-  · refine congrArg ModuleSIS.encodeMatrix (Matrix.ext fun i j => ?_)
-    fin_cases i
-    fin_cases j
-    rfl
+  · exact congrArg ModuleSIS.encodeMatrix ((matPolyEquiv d q).symm_apply_apply A).symm
   · refine List.ext_getElem (by simp) fun c hc _ => ?_
     have hc' : c < 1 * d := by simpa using hc
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, coeffResidues,
