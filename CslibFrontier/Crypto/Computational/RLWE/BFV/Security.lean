@@ -24,7 +24,8 @@ indistinguishability for the Brakerski–Fan–Vercauteren (BFV) scale-invariant
 over `Negacyclic (ZMod q) d`:
 
 1. **Rank-1 Module-LWE ciphertext law and concrete one-time bound** (`ciphertextLaw`,
-   `ciphertextLaw_eq_encrypt`, `ciphertextLaw_eq_moduleLWE_map`, `oneTime_advantage_le`): shifting
+   `ciphertextLaw_eq_encrypt`, `oneTime_advantage_le`, via the shared Module-LWE transport
+   `Cslib.Crypto.RLWE.shiftCtLaw_eq_moduleLWE_map`): shifting
    a rank-1 Module-LWE sample `(a, b) ↦ (a, b + Δ • m)` is a bijection on `Ciphertext d q` for
    **any** `[NeZero q]` (with no coprimality requirement between `t` and `q`, covering power-of-two
    moduli `q = 2^k` and `t = 2`), bounding single-ciphertext distinguishing advantage between two
@@ -67,10 +68,9 @@ inspected for internal theorem or section locators.
 ## Main results
 
 * `Cslib.Crypto.RLWE.BFV.ciphertextLaw_eq_encrypt`,
-  `Cslib.Crypto.RLWE.BFV.ciphertextLaw_eq_moduleLWE_map`,
   `Cslib.Crypto.RLWE.BFV.oneTime_advantage_le`:
-  encryption-law bridge, exact Module-LWE law transport, and concrete single-ciphertext advantage
-  bound.
+  encryption-law bridge (using `Cslib.Crypto.RLWE.shiftCtLaw_eq_moduleLWE_map` for Module-LWE
+  law transport) and concrete single-ciphertext advantage bound.
 * `Cslib.Crypto.RLWE.BFV.oneTime_indistinguishable_of_moduleLWEWith`,
   `Cslib.Crypto.RLWE.BFV.oneTime_indistinguishable_of_moduleLWE`: asymptotic single-ciphertext
   symmetric indistinguishability from rank-1 `DecisionModuleLWEWith` and `DecisionModuleLWE`.
@@ -128,15 +128,6 @@ theorem ciphertextLaw_eq_encrypt {d q t : ℕ} [NeZero q]
   simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, coeffs_mapPoly, Int.coe_castRingHom,
     Pi.add_apply, Pi.smul_apply, smul_eq_mul, Int.cast_mul, Int.cast_natCast]
   ring
-
-/-- BFV-to-ModuleLWE law identity: pushing forward rank-1 `ModuleLWE.sampleLaw` through
-`(a, b) ↦ (a, b + Δ • m)` yields `ciphertextLaw` for any modulus `q` (no coprimality needed). -/
-theorem ciphertextLaw_eq_moduleLWE_map {d q t : ℕ} [NeZero q]
-    (secretLaw errorLaw : PMF (Fin 1 → Fin d → ZMod q)) (m : Negacyclic (ZMod t) d) :
-    ciphertextLaw (polyLaw secretLaw) (polyLaw errorLaw) m =
-      (ModuleLWE.sampleLaw secretLaw errorLaw).map
-        (fun p => shiftCt (scalePlain (q := q) m) (pairToCtEquiv d q p)) :=
-  shiftCtLaw_eq_moduleLWE_map secretLaw errorLaw (scalePlain (q := q) m)
 
 /-- Concrete single-ciphertext, fixed-two-message symmetric distinguishing advantage bound for BFV
 from rank-1 `ModuleLWE`, valid for any modulus `q` (including powers of two `q = 2^k` with
