@@ -6273,6 +6273,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 public import CslibFrontier.Foundations.Combinatorics.PermutationPattern.ColumnPattern
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Host.Slow
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.TraceSteps
+public import CslibFrontier.Crypto.Computational.RLWE.BFV.Basic
 public import CslibFrontier.Computability.Communication.TopDown.Adversary
 public import CslibFrontier.Logics.Propositional.Resolution.PebblingSpace
 public import CslibFrontier.Foundations.Data.List.BalancedFold
@@ -8905,6 +8906,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Un
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
 public import CslibFrontier.Computability.MCSP.ZeroErrorAverageCase
 public import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
+public import CslibFrontier.Crypto.Computational.RLWE.BFV.Security
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.PurePower.CriticalValueCoeffNorm
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.CircuitLowerBound
 public import CslibFrontier.Computability.Complexity.Classes.BQP.Sampling
@@ -10029,6 +10031,7 @@ public import CslibFrontier.Computability.PolyTime.CSP.CrossTailTransposition
 public import CslibFrontier.Foundations.Data.BitString.Discriminator
 public import CslibFrontier.Foundations.Quantum.Algebra.BinomialTail
 public import CslibFrontier.Computability.PCP.ParallelRepetition.Embedding
+public import CslibFrontier.Crypto.Computational.RLWE.BFV
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Replay.ListOracle
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.PurePower.Residue
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.ZeroCoinTape
@@ -10918,6 +10921,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.ROABP.SplitRank
 public import CslibFrontier.Computability.Communication.Protocol.Balancing
 public import CslibFrontier.Foundations.Data.List.Finset
 public import CslibFrontier.Computability.Communication.ViewProtocol
+public import CslibFrontier.Crypto.Computational.RLWE.BFV.Eval
 public import CslibFrontier.MachineLearning.OnlineLearning.EntropicFTRL
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.VectorStep
 public import CslibFrontier.Algorithms.ThreeSum.ChanHe.Collisions
