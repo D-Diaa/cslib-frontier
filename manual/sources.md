@@ -715,6 +715,14 @@ Kenneth J. Arrow and Gerard Debreu.
 *Econometrica* 22(3), 265–290, 1954. https://doi.org/10.2307/1907353 . Bibliographic metadata only (library key `ArrowDebreu1954`); the journal PDF was not directly inspected, so internal theorem and page locators remain `unverified` in the results registry.
 Cited for the Arrow–Debreu competitive equilibrium and Pareto optimality (First Welfare Theorem) foundations in [Basic.lean](../CslibFrontier/GameTheory/Market/Basic.lean).
 
+<a id="asharovjainlopezalttromervaikuntanathanwichs2012"></a>
+## asharovjainlopezalttromervaikuntanathanwichs2012
+
+Gilad Asharov, Abhishek Jain, Adriana López-Alt, Eran Tromer, Vinod Vaikuntanathan, and Daniel Wichs.
+"Multiparty Computation with Low Communication, Computation and Interaction via Threshold FHE."
+*Advances in Cryptology – EUROCRYPT 2012*, LNCS 7237, Springer, 2012, pp. 483–501 (bibliography key `AsharovJainLopezAltTromerVaikuntanathanWichs2012`). https://doi.org/10.1007/978-3-642-29011-4_29 . Bibliographic metadata only (`references.bib`, OpenAlex `W198033559`); the full proceedings PDF was not inspected locally in this pass, so no internal section, lemma, or theorem locators are attributed here.
+Cited in [ThresholdFHE.lean](../CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE.lean), [ThresholdFHE/Smudging.lean](../CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Smudging.lean), [ThresholdFHE/Decrypt.lean](../CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Decrypt.lean), and [ThresholdFHE/Simulation.lean](../CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Simulation.lean) for polynomial noise smudging and 1-round threshold FHE partial-decryption simulation.
+
 <a id="aspnesbeigelfurstrudich1994"></a>
 ## aspnesbeigelfurstrudich1994
 
@@ -1611,6 +1619,14 @@ Dan Boneh, Xavier Boyen, and Eu-Jin Goh.
 "Hierarchical Identity Based Encryption with Constant Size Ciphertext."
 *Advances in Cryptology – EUROCRYPT 2005*, LNCS 3494, Springer, 2005, pp. 440–456 (bibliography key `BonehBoyenGoh2005`). https://doi.org/10.1007/11426639_27 . Bibliographic metadata checked via web/DOI summaries on 2026-12-09 UTC; full proceedings PDF not inspected firsthand on disk, so no internal section, theorem, or page locators are asserted.
 Cited in [BBGHIBE.lean](../CslibFrontier/Crypto/Computational/BBGHIBE.lean) and [BBGHIBE/Concrete.lean](../CslibFrontier/Crypto/Computational/BBGHIBE/Concrete.lean) for the constant-size-ciphertext HIBE construction and fixed-group selective-ID reduction step.
+
+<a id="bonehgennarogoldfederjainkimrasmussensahai2018"></a>
+## bonehgennarogoldfederjainkimrasmussensahai2018
+
+Dan Boneh, Rosario Gennaro, Steven Goldfeder, Aayush Jain, Sam Kim, Peter M. R. Rasmussen, and Amit Sahai.
+"Threshold Cryptosystems from Threshold Fully Homomorphic Encryption."
+*Advances in Cryptology – CRYPTO 2018*, LNCS 10991, Springer, 2018, pp. 565–596 (bibliography key `BonehGennaroGoldfederJainKimRasmussenSahai2018`). https://doi.org/10.1007/978-3-319-96884-1_19 . Bibliographic metadata only (`references.bib`, OpenAlex `W2794501668`); the full proceedings PDF was not inspected locally in this pass, so no internal section, lemma, or theorem locators are attributed here.
+Cited in [ThresholdFHE.lean](../CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE.lean), [ThresholdFHE/Decrypt.lean](../CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Decrypt.lean), and [ThresholdFHE/Simulation.lean](../CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Simulation.lean) for general monotone access-structure threshold FHE decryption via replicated secret sharing.
 
 <a id="bonetbuss1994"></a>
 ## bonetbuss1994

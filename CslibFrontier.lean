@@ -422,6 +422,7 @@ public import CslibFrontier.Foundations.NumberTheory.DeLaValleePoussinPNT
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Elaborate.Spec
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.QuotientTraceEvaluation
 public import CslibFrontier.Probability.PlantedClique.Recovery
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Smudging
 public import CslibFrontier.Computability.DecisionTree.Leaves
 public import CslibFrontier.Computability.Complexity.Reduction.Levin
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.PolyTime
@@ -6373,6 +6374,7 @@ public import CslibFrontier.Algorithms.WordRAM.Auction.Loop
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.GateSweep.QuadForm
 public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.BoxPartition
 public import CslibFrontier.Logics.Propositional.Algebraic.SumOfSquares.TseitinExpander
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 public import CslibFrontier.Probability.PMF.PolynomialAgreement
 public import CslibFrontier.GameTheory.Graphical.MarkovNetwork
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.Cost
@@ -8356,6 +8358,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Polynomial
 public import CslibFrontier.Crypto.Computational.Paillier.ModulusGeneration
 public import CslibFrontier.Computability.Kolmogorov.AverageCase
 public import CslibFrontier.Computability.Complexity.Problems.VertexCover.Approximation
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Sublist
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.ApproxAccel
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Gaussian.Matching
@@ -9692,6 +9695,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Bipartite.LogSpace
 public import CslibFrontier.Foundations.Data.Polynomial.TruncatedAlgebra
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.InputCursor.Correct
 public import CslibFrontier.Computability.Circuit.Boolean.HardCore.Holenstein
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Decrypt
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
 public import CslibFrontier.Foundations.Geometry.Orthogonal.Mirror
 public import CslibFrontier.DataStructure.Online.Randomized
