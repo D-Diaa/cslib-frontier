@@ -1621,6 +1621,14 @@ Hans L. Bodlaender, Bart M. P. Jansen and Stefan Kratsch.
 *SIAM Journal on Discrete Mathematics* 28(1), 277–305, 2014. https://doi.org/10.1137/120880240 . Inspected the arXiv version [1206.5941v1](https://arxiv.org/abs/1206.5941v1) on 2026-11-08: Definition 1 (kernelization, generalized kernelization, p. 4), Definition 2 (compression, p. 5), Proposition 1 (p. 5), Definition 4 (weak OR-distillation, p. 5), Theorem 2 (Fortnow–Santhanam, p. 6), Lemma 1 (complementary witness lemma, attributed to Dell and van Melkebeek, p. 7), Definition 8 (polynomial equivalence relation, p. 8), Definition 9 (and/or-cross-composition, p. 8), Theorem 5 and Corollary 2 (p. 9), Theorem 6 with its proof (pp. 10–11), the attribution of the k-Path kernel lower bound in Section 1 (p. 2) and the equivalence relation in the proof of Theorem 7 (p. 13).
 Locators follow that arXiv numbering; the journal numbering was not checked.
 
+<a id="bonehboyen2004"></a>
+## bonehboyen2004
+
+Dan Boneh and Xavier Boyen.
+"Efficient Selective-ID Secure Identity-Based Encryption Without Random Oracles."
+*Advances in Cryptology – EUROCRYPT 2004*, LNCS 3027, Springer, 2004, pp. 223–238 (bibliography key `BonehBoyen2004`). https://doi.org/10.1007/978-3-540-24676-3_14 . Bibliographic metadata checked via web/DOI summaries on 2026-12-10 UTC; full proceedings PDF not inspected firsthand on disk, so no internal section, theorem, or page locators are asserted.
+Cited in [BonehBoyenIBE.lean](../CslibFrontier/Crypto/Computational/BonehBoyenIBE.lean), [BonehBoyenIBE/Efficiency.lean](../CslibFrontier/Crypto/Computational/BonehBoyenIBE/Efficiency.lean), [BonehBoyenIBE/Security.lean](../CslibFrontier/Crypto/Computational/BonehBoyenIBE/Security.lean), and [BonehBoyenIBE.lean](../CslibFrontierTests/Crypto/BonehBoyenIBE.lean) for the `BB₁` identity-based encryption scheme and its selective-identity reduction to Decision BDH.
+
 <a id="bonehboyengoh2005"></a>
 ## bonehboyengoh2005
 
