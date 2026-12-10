@@ -11007,6 +11007,7 @@ public import CslibFrontier.Foundations.Data.Finset.Finpartition
 public import CslibFrontier.Computability.Complexity.FineGrained.PPZ
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.DrawingPolyTime
 public import CslibFrontier.Logics.SecondOrder.Horn.GuardElimination
+public import CslibFrontier.Crypto.Protocols.NovaFolding
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.GameOverhead
 public import CslibFrontier.Crypto.Primitives.PRF.PMAC0.MaskReduction
 public import CslibFrontier.Computability.Complexity.Problems.ExactThreeSAT
