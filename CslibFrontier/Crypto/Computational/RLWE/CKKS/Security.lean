@@ -20,7 +20,8 @@ indistinguishability for CKKS [CheonKimKimSong2017] over `Negacyclic (ZMod q) d`
 rank-1 Module-LWE [LyubashevskyPeikertRegev2010]:
 
 1. **Rank-1 Module-LWE ciphertext law and concrete one-time bound (`ciphertextLaw`,
-   `ciphertextLaw_eq_encrypt`, `ciphertextLaw_eq_moduleLWE_map`, `oneTime_advantage_le`)**:
+   `ciphertextLaw_eq_encrypt`, `oneTime_advantage_le`, via
+   `Cslib.Crypto.RLWE.shiftCtLaw_eq_moduleLWE_map`)**:
    shifting a rank-1 Module-LWE sample `(a, b) ↦ (a, b + castPoly m)` is a bijection on
    `Ciphertext d q` for any `[NeZero q]` and arbitrary secret/error distributions, bounding
    single-ciphertext distinguishing advantage between two fixed encoded plaintexts `m₀, m₁` by
@@ -51,8 +52,8 @@ whose bounds are separate from the uniform-secret specialization
 ## Main results
 
 * `Cslib.Crypto.RLWE.CKKS.ciphertextLaw_eq_encrypt`,
-  `Cslib.Crypto.RLWE.CKKS.ciphertextLaw_eq_moduleLWE_map`,
-  `Cslib.Crypto.RLWE.CKKS.oneTime_advantage_le`.
+  `Cslib.Crypto.RLWE.CKKS.oneTime_advantage_le` (with exact Module-LWE law transport given by
+  `Cslib.Crypto.RLWE.shiftCtLaw_eq_moduleLWE_map`).
 * `Cslib.Crypto.RLWE.CKKS.oneTime_indistinguishable_of_moduleLWEWith`,
   `Cslib.Crypto.RLWE.CKKS.oneTime_indistinguishable_of_moduleLWE`.
 
@@ -103,15 +104,6 @@ theorem ciphertextLaw_eq_encrypt {d q : ℕ} [NeZero q]
     congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_)))
   congr 1
   ring
-
-/-- CKKS-to-ModuleLWE law identity: pushing forward rank-1 `ModuleLWE.sampleLaw` through
-`(a, b) ↦ (a, b + castPoly m)` yields `ciphertextLaw` for any modulus `q`. -/
-theorem ciphertextLaw_eq_moduleLWE_map {d q : ℕ} [NeZero q]
-    (secretLaw errorLaw : PMF (Fin 1 → Fin d → ZMod q)) (m : Negacyclic ℤ d) :
-    ciphertextLaw (polyLaw secretLaw) (polyLaw errorLaw) m =
-      (ModuleLWE.sampleLaw secretLaw errorLaw).map
-        (fun p => shiftCt (castPoly m) (pairToCtEquiv d q p)) :=
-  shiftCtLaw_eq_moduleLWE_map secretLaw errorLaw (castPoly m)
 
 /-- Concrete single-ciphertext, fixed-two-message symmetric distinguishing advantage bound for CKKS
 from rank-1 `ModuleLWE`, valid for any modulus `q` and arbitrary secret/error distributions. -/
