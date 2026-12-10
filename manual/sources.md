@@ -8697,6 +8697,14 @@ Jaikumar Radhakrishnan.
 *Journal of Combinatorial Theory, Series A* 77(1), 161–164, 1997. https://doi.org/10.1006/jcta.1996.2727 . Bibliographic data from the DOI record.
 Cited only as an alternative proof; the library does not formalize it.
 
+<a id="radhakrishnantashma2000"></a>
+## radhakrishnantashma2000
+
+Jaikumar Radhakrishnan and Amnon Ta-Shma.
+"Bounds for Dispersers, Extractors, and Depth-Two Superconcentrators."
+*SIAM Journal on Discrete Mathematics* 13(1), 2–24, 2000 (bibliography key `RadhakrishnanTaShma2000`). https://doi.org/10.1137/s0895480197329508 . Bibliographic metadata checked via Crossref on 2026-12-10; the full text was not inspected on disk in this pass, so no internal section, theorem, or page locators are asserted here.
+Cited in [Basic.lean](../CslibFrontier/Probability/Extractor/RTBounds/Basic.lean) and [RTBounds.lean](../CslibFrontier/Probability/Extractor/RTBounds.lean) for the `(K, ε)`-disperser definition (`Cslib.Probability.IsDisperser`) and the non-asymptotic disperser seed-length, seeded-extractor seed-length, and seeded-extractor entropy-loss lower bounds.
+
 <a id="rado1946"></a>
 ## rado1946
 
