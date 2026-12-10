@@ -213,6 +213,7 @@ public import CslibFrontier.Computability.CostedIR.WordRAM.PersistentMap.Get
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.CriticalRootLabelEvaluation
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.UnrestrictedSubquad
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.Labeling
+public import CslibFrontier.Crypto.Protocols.MPC.RabinBenOr
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.TruthTable
 public import CslibFrontier.Computability.Complexity.Classes.BPP.Derandomization
 public import CslibFrontier.Foundations.FieldTheory.Finite.CodeArithmetic
