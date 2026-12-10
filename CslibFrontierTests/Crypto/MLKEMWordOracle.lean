@@ -1,80 +1,140 @@
 /-
-Copyright (c) 2026 Formal Papers Contributors. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Protocols.KEM.MLKEM.WordOracle
+public import CslibFrontier.Crypto.Protocols.KEM.MLKEM.WordOracle
+public import CslibFrontier.Foundations.Control.Monad.StateT
 
 /-!
-# Tests for Word-Level ML-KEM Oracles and PPT Simulation
+# Tests for the word-level ML-KEM oracles
 
-1. Domain checks `isMLKEMGQuery` and `isMLKEMJQuery` accept canonical encoded pairs of expected
-   lengths and reject mismatched lengths.
-2. `mlkemCacheRep` commutes with `MLKEMRepresents.pure`.
-3. `isOraclePPT_mlkemToFoWordAdversary` instantiates cleanly on an efficient `WordPKE` (`kpke`)
-   with a trivial `IsOraclePPT` adversary.
+The tests use `echoPKE`, whose messages and ciphertexts at parameter `n` are words of length `n`,
+with no coins: encryption returns the message and decryption returns the ciphertext.
+
+1. The domain tests `isMLKEMGQuery` and `isMLKEMJQuery` accept canonical pairs of the right
+   lengths, reject wrong lengths, and reject the non-canonical word `[]` even when every decoded
+   length is `0`.
+2. The decapsulation oracle of `mlkemRomIndCcaGameWord` refuses the challenge ciphertext and words
+   longer than `ctLen n` with the empty word, and rejects a ciphertext that decrypts to a message of
+   the wrong length implicitly, with the key cached for `J(z, c)`.
+3. `isOraclePPT_mlkemToFoWordAdversary` applies to `echoPKE` with an adversary that queries `G` on
+   its challenge word.
 -/
-
-set_option linter.privateModule false
 
 open Cslib Cslib.Crypto Cslib.Crypto.MLKEM Cslib.Crypto.Protocols
 open Cslib.Crypto.Protocols.FujisakiOkamoto
-open Cslib.Probability Cslib.Probability.PMF
+open Cslib.Probability
 open Turing.MultiTapeTM
+
+public section
 
 namespace CslibFrontierTests.Crypto.MLKEMWordOracle
 
-private def trivialPKE : WordPKE where
-  msgLen _ := 2
-  coinLen _ := 2
-  ctLen _ := 4
+/-- Messages and ciphertexts of length `n`, no coins; encryption and decryption are identities. -/
+def echoPKE : WordPKE where
+  msgLen n := n
+  coinLen _ := 0
+  ctLen n := n
   keyGen _ := pure ([true], [false])
-  encDet _ _ _ r := r ++ [false, false]
-  dec _ _ c := some (c.take 2)
+  encDet _ _ m _ := m
+  dec _ _ c := some c
 
-example : isMLKEMGQuery trivialPKE (fun _ => 3) 0
-    (encMLKEMPair ([true, false], [true, true, false])) = true := by
+theorem echoPKE_isEfficient : echoPKE.IsEfficient where
+  msgLen := ComputableInPolyTime.id'
+  coinLen := ComputableInPolyTime.const 0
+  ctLen := ComputableInPolyTime.id'
+  keyGen := (ComputableInPolyTime.const (([true], [false]) : List Bool × List Bool)).isPPTOn
+  encDet := by
+    simp only [echoPKE]
+    fun_prop
+  dec := by
+    simp only [echoPKE]
+    fun_prop
+
+/-! ### Domain tests -/
+
+example : isMLKEMGQuery echoPKE (fun _ => 3) 2 (encMLKEMPair ([true, false], [true, true, false]))
+    = true := by
   dsimp only [isMLKEMGQuery]
   rw [mlkemPairDecoder.decode_enc]
-  simp [trivialPKE]
+  simp [echoPKE]
 
-example : isMLKEMGQuery trivialPKE (fun _ => 3) 0
-    (encMLKEMPair ([true], [true, true, false])) = false := by
+example : isMLKEMGQuery echoPKE (fun _ => 3) 2 (encMLKEMPair ([true], [true, true, false]))
+    = false := by
   dsimp only [isMLKEMGQuery]
   rw [mlkemPairDecoder.decode_enc]
-  simp [trivialPKE]
+  simp [echoPKE]
 
-example : isMLKEMJQuery trivialPKE (fun _ => 2) 0
-    (encMLKEMPair ([true, false], [true, false, true])) = true := by
+example : isMLKEMJQuery echoPKE (fun _ => 2) 2 (encMLKEMPair ([true, false], [true]))
+    = true := by
   dsimp only [isMLKEMJQuery]
   rw [mlkemPairDecoder.decode_enc]
-  simp [trivialPKE]
+  simp [echoPKE]
 
-example : isMLKEMJQuery trivialPKE (fun _ => 2) 0
-    (encMLKEMPair ([true, false], [true, false, true, false, true])) = false := by
+example : isMLKEMJQuery echoPKE (fun _ => 2) 2 (encMLKEMPair ([true, false], [true, false, true]))
+    = false := by
   dsimp only [isMLKEMJQuery]
   rw [mlkemPairDecoder.decode_enc]
-  simp [trivialPKE]
+  simp [echoPKE]
 
-example (hkLen seedLen keyLen : ℕ → ℕ) (n : ℕ) (x : Bool) :
-    MLKEMRepresents (mlkemCacheRep trivialPKE hkLen seedLen keyLen n) id
-      (pure x) (pure x) :=
-  MLKEMRepresents.pure x
+/-- With `msgLen 0 = hkLen 0 = seedLen 0 = 0`, the empty word decodes to a pair of empty words of
+the expected lengths but is not their canonical encoding, so neither oracle domain contains it. -/
+example : isMLKEMGQuery echoPKE (fun _ => 0) 0 [] = false ∧
+    isMLKEMJQuery echoPKE (fun _ => 0) 0 [] = false := by
+  decide
 
-example {P : WordPKE} (hP : P.IsEfficient)
-    {H : ℕ → List Bool → List Bool}
-    (hH : ComputableInPolyTime (fun p : ℕ × List Bool => H p.1 p.2)
-      (encProd encUnary encBits) encBits)
-    {hkLen seedLen keyLen : ℕ → ℕ}
-    (hhk : ComputableInPolyTime hkLen encUnary encUnary)
-    (hseed : ComputableInPolyTime seedLen encUnary encUnary)
-    (hkey : ComputableInPolyTime keyLen encUnary encUnary)
-    {A : ℕ → List Bool → WordOracleComp MLKEMWordOp Bool} (hA : IsOraclePPT encBool A) :
-    IsOraclePPT encBool (mlkemToFoWordAdversary P H hkLen seedLen keyLen A) :=
-  isOraclePPT_mlkemToFoWordAdversary hP hH hhk hseed hkey hA
+/-! ### The decapsulation oracle -/
+
+/-- The secret key at parameter `2` with public-key hash `[]` and seed `[true, true]`. -/
+def dk : MLKEMTransform.DecapsKey (List Bool) (List Bool) (List Bool) (List Bool) :=
+  { sk := [false], pk := [true], pkHash := [], seed := [true, true] }
+
+/-- The challenge ciphertext is refused with the empty word, whatever the caches. -/
+example (st : MLKEMROCache (List Bool) (List Bool) (List Bool) (List Bool) (List Bool)
+      (List Bool)) :
+    ProbComp.eval (mlkemCcaWordOracle echoPKE (fun _ => 0) (fun _ => 2) (fun _ => 1) 2 dk
+      [true, false] (.decaps, [true, false]) st) = PMF.pure ([], st) := by
+  simp [mlkemCcaWordOracle, StateT.pure_apply]
+
+/-- A word longer than `ctLen 2 = 2` is rejected with the empty word, without an oracle call. -/
+example : mlkemDecapsWord echoPKE (fun _ => 1) 2 dk [true, true, true] = pure none := by
+  simp [mlkemDecapsWord, echoPKE]
+
+/-- `[false]` decrypts to a message of length `1 ≠ msgLen 2`, so it is rejected implicitly: the
+answer is the key cached for `J(z, [false])`, read to `keyLen 2 = 1` bit. -/
+example (k : Bool) :
+    let cache : MLKEMROCache (List Bool) (List Bool) (List Bool) (List Bool) (List Bool)
+        (List Bool) := { jCache := [(([true, true], [false]), [k])] }
+    ProbComp.eval (mlkemCcaWordOracle echoPKE (fun _ => 0) (fun _ => 2) (fun _ => 1) 2 dk
+      [true, false] (.decaps, [false]) cache) =
+      PMF.pure (encSilentOption encBits (some [k]), cache) := by
+  cases k <;> rfl
+
+/-! ### The reduction wrapper -/
+
+/-- An adversary that queries `G` on its challenge word and reports whether the reply is empty. -/
+def queryChallengeG (_ : ℕ) (challenge : List Bool) : WordOracleComp MLKEMWordOp Bool :=
+  (fun r : List Bool => r.isEmpty) <$> (List.take 1 <$>
+    ProbOracleComp.query (spec := fun _ : MLKEMWordOp × List Bool => List Bool)
+      (MLKEMWordOp.G, challenge))
+
+theorem isOraclePPT_queryChallengeG : IsOraclePPT encBool queryChallengeG :=
+  ((IsOraclePPTOn.query_take MLKEMWordOp.G (ComputableInPolyTime.snd encUnary encBits)
+    (ComputableInPolyTime.const 1)).map (by fun_prop)).isOraclePPT
+
+/-- Wrapping `queryChallengeG` for the FO game of `echoPKE` gives a uniform strict oracle PPT
+adversary. -/
+example : IsOraclePPT encBool (mlkemToFoWordAdversary echoPKE (fun _ _ => []) (fun _ => 0)
+    (fun n => n) (fun n => n) queryChallengeG) :=
+  isOraclePPT_mlkemToFoWordAdversary echoPKE_isEfficient (ComputableInPolyTime.const [])
+    (ComputableInPolyTime.const 0) ComputableInPolyTime.id' ComputableInPolyTime.id'
+    isOraclePPT_queryChallengeG
 
 end CslibFrontierTests.Crypto.MLKEMWordOracle
+
+end
