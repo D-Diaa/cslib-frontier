@@ -350,8 +350,7 @@ blocks. -/
     spongeSqueezeOracle k st
 
 /-- Eagerly sampled uniform random bijection `(P, P⁻¹)` on `α` (`PermQuery α → α`). -/
-@[expose] noncomputable def indiffEagerUniformPerm (α : Type) [Fintype α] [DecidableEq α]
-    [Nonempty α] :
+@[expose] noncomputable def indiffEagerUniformPerm (α : Type) [Fintype α] [DecidableEq α] :
     IndiffOracle (PermQuery α) α :=
   indiffEagerOracle (PMF.uniformOfFintype (Equiv.Perm α)) evalPerm
 

@@ -1712,8 +1712,8 @@ private theorem spongeFwdStep_preserves_goodInv_decode {M R C : Type} [Decidable
     rename_i yr yc
     have hfr : ¬spongeTouchedCap st.table yc := by
       rw [← spongeTouchedCapBool_eq_true_iff]
-      simp [spongeStepFwdDecodeMiss, hs] at hs'
-      simp [hs']
+      simp only [spongeStepFwdDecodeMiss, hs, Bool.false_or] at hs'
+      rw [hs']; exact Bool.false_ne_true
     refine spongeGoodInv_cons_fwd hpad hpadInv hinv hl hfr (((m, j), yr) :: st.cacheF) _ _
       (by simp [hct])
       (List.pairwise_cons.mpr
@@ -1740,8 +1740,8 @@ private theorem spongeFwdStep_preserves_goodInv_decode {M R C : Type} [Decidable
     rename_i yc
     have hfr : ¬spongeTouchedCap st.table yc := by
       rw [← spongeTouchedCapBool_eq_true_iff]
-      simp [spongeStepFwdOnTree, hs] at hs'
-      simp [hs']
+      simp only [spongeStepFwdOnTree, hs, Bool.false_or] at hs'
+      rw [hs']; exact Bool.false_ne_true
     exact spongeGoodInv_cons_fwd hpad hpadInv hinv hl hfr st.cacheF _ _
       (by simp [hct]) hinv.cacheF_nodup (fun _ _ h => h)
       (fun pR pr m' j' h1 h2 => by
@@ -1776,8 +1776,8 @@ theorem spongeFwdStep_preserves_goodInv {M R C : Type} [DecidableEq M]
       rename_i yr yc
       have hfr : ¬spongeTouchedCap st.table yc := by
         rw [← spongeTouchedCapBool_eq_true_iff]
-        simp [spongeStepFwdOffTree, hs] at hs'
-        simp [hs']
+        simp only [spongeStepFwdOffTree, hs, Bool.false_or] at hs'
+        rw [hs']; exact Bool.false_ne_true
       exact spongeGoodInv_cons_fwd hpad hpadInv hinv hl hfr st.cacheF st.capTree _
         (by simp [hct]) hinv.cacheF_nodup (fun _ _ h => h)
         (fun _ _ _ _ h => by rw [hct] at h; simp at h) (fun _ _ h => Or.inl h)
@@ -1794,8 +1794,8 @@ theorem spongeFwdStep_preserves_goodInv {M R C : Type} [DecidableEq M]
         rename_i yr yc
         have hfr : ¬spongeTouchedCap st.table yc := by
           rw [← spongeTouchedCapBool_eq_true_iff]
-          simp [spongeStepFwdOnTree, hs] at hs'
-          simp [hs']
+          simp only [spongeStepFwdOnTree, hs, Bool.false_or] at hs'
+          rw [hs']; exact Bool.false_ne_true
         exact spongeGoodInv_cons_fwd hpad hpadInv hinv hl hfr st.cacheF _ _
           (by simp [hct]) hinv.cacheF_nodup (fun _ _ h => h)
           (fun pR pr m j h1 h2 => by
@@ -1886,8 +1886,8 @@ theorem spongePhase1_preserves_goodInv {M R C : Type} [DecidableEq M]
       rename_i xr xc
       have hfr : ¬spongeTouchedCap st.table xc := by
         rw [← spongeTouchedCapBool_eq_true_iff]
-        simp [spongeStepInv, hs] at hs'
-        simp [hs']
+        simp only [spongeStepInv, hs, Bool.false_or] at hs'
+        rw [hs']; exact Bool.false_ne_true
       exact spongeGoodInv_cons_inv hinv hi hfr _
     · supp_cases hmem
       exact hinv
