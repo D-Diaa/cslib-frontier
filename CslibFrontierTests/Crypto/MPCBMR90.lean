@@ -1,130 +1,171 @@
 /-
-Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
+Copyright (c) 2026 D-Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Abdulrahman Diaa
+Authors: D-Diaa
 -/
-
 module
+
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Protocols.MPC.BMR90
+public import CslibFrontier.Crypto.Protocols.MPC.BMR90
+public import Cslib.Computability.Circuit.Boolean.Basic
 
 /-!
-# Concrete Non-Vacuity Tests for BMR '90 Constant-Round Multiparty Garbled Circuits
-
-Tests `CslibFrontier.Crypto.Protocols.MPC.BMR90` on a concrete 3-party, `κ = 4`, 2-gate circuit
-`(x₀ ∧ x₁) ⊕ x₂`:
-1. Full 0-round local evaluation correctness across all 8 inputs (`bmr90Witness_eval_all_inputs`),
-   plus direct kernel `decide` evaluation (`bmr90Witness_eval_computational`).
-2. Depth-independent degree-3 polynomial check (`bmr90Witness_degree_three`).
-3. Semi-honest privacy bound instantiation (`bmr90Witness_semiHonest_privacy_le`) for the proper
-   coalition `{0, 1}` with honest pivot `2 ∉ {0, 1}`.
+# Tests for `CslibFrontier.Crypto.Protocols.MPC.BMR90`
 -/
 
-set_option linter.privateModule false
+@[expose] public section
 
 namespace CslibFrontierTests.Crypto.MPCBMR90
 
-open Cslib Cslib.Crypto Cslib.Crypto.Protocols.MPC
-open scoped NNReal
+open Cslib.Circuits
+open Cslib.Crypto.Protocols.MPC
 
-/-- Concrete 2-gate, 3-input Boolean circuit computing `(x₀ ∧ x₁) ⊕ x₂`. -/
-def bmr90WitnessCircuit : BMRCircuit 3 2 where
-  left g := match g with | ⟨0, _⟩ => ⟨0, by simp⟩ | ⟨1, _⟩ => ⟨3, by simp⟩
-  right g := match g with | ⟨0, _⟩ => ⟨1, by simp⟩ | ⟨1, _⟩ => ⟨2, by simp⟩
-  op g := match g with | ⟨0, _⟩ => fun a b => a && b | ⟨1, _⟩ => fun a b => xor a b
-  outWire := ⟨4, by decide⟩
+/-- Non-constant toy PRF over `ZMod 2^2` used for executable `bmr90Eval` kernel tests. -/
+def toyPRF {nIn nOut s : ℕ} {τ : Circuit.Topology nIn nOut s} (n : ℕ) :
+    BMR90PRF n 2 τ :=
+  fun key inp idx =>
+    let gBit : ZMod 2 := if inp.slot.fst.fst.val % 2 = 0 then 1 else 0
+    let cBit : ZMod 2 := if inp.slot.fst.snd inp.slot.snd then 1 else 0
+    let aBit : ZMod 2 := if inp.slot.snd.val = 0 then 0 else 1
+    let tBit : ZMod 2 := match inp.target with
+      | none => 1
+      | some j => if j.val = idx.val then 0 else 1
+    let kIdx : Fin 2 := ⟨(idx.val + inp.slot.snd.val) % 2, Nat.mod_lt _ (by decide)⟩
+    key kIdx + gBit + cBit + aBit + tBit
 
-/-- Concrete toy PRF on `κ = 4`-bit keys for the 3-party, 2-gate witness. -/
-def bmr90WitnessPRF : BMR90PRF 3 4 2 :=
-  fun key ⟨g, α, β, side, slot⟩ b =>
-    let s : ℕ := match slot with | none => 0 | some j => j.val + 1
-    let idx : Fin 4 := ⟨(b.val + g.val + s) % 4, Nat.mod_lt _ (by omega)⟩
-    key idx + bmr90BoolToZMod2 (xor α (xor β side))
+/-- Non-zero wire seeds varying across parties, wires, and colours. -/
+def toySeeds (n nIn s : ℕ) : BMR90WireSeeds n 2 nIn s :=
+  fun p idx =>
+    let (i, w, c) := p
+    let wBit : ZMod 2 := if w.toNat % 2 = idx.val then 1 else 0
+    let iBit : ZMod 2 := if i.val = idx.val then 1 else 0
+    let cBit : ZMod 2 := if c then 1 else 0
+    wBit + iBit + cBit + 1
 
-/-- Concrete wire seeds for `n = 3` parties, `κ = 4` key bits, and 5 wires. -/
-def bmr90WitnessSeeds : BMR90WireSeeds 3 4 3 2 :=
-  fun i w c b => ((i.val + 2 * w.val + (if c then 1 else 0) + b.val : ℕ) : ZMod 2)
+/-- Non-trivial wire mask shares varying across parties and wires. -/
+def toyMasks (n nIn s : ℕ) : BMR90MaskShares n nIn s :=
+  fun i w => xor (decide (i.val = 0)) (decide (w.toNat % 2 = 1))
 
-/-- Concrete per-party mask shares for `n = 3` parties and 5 wires. -/
-def bmr90WitnessMasks : BMR90MaskShares 3 3 2 :=
-  fun i w => decide ((i.val + w.val) % 2 = 1)
+/-- Non-zero garbled-table filler rows used in `bmr90SimViewOf` evaluation tests. -/
+def toyFiller {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s) (n : ℕ) :
+    BMR90Table τ n 2 :=
+  fun r =>
+    { keys := fun j idx => if (r.fst.val + j.val + idx.val) % 2 = 0 then 1 else 0
+      bit := if decide (∃ arg, r.snd arg) then 1 else 0 }
 
-/-- The witness circuit computes `(x₀ ∧ x₁) ⊕ x₂` on all 8 inputs. -/
-theorem bmr90WitnessCircuit_eval (x : Fin 3 → Bool) :
-    bmr90WitnessCircuit.eval x = xor (x 0 && x 1) (x 2) := by
-  change bmr90WitnessCircuit.evalWire x (bmr90GateWire ⟨1, by decide⟩) = _
-  rw [BMRCircuit.evalWire_gate]
-  change xor (bmr90WitnessCircuit.evalWire x (bmr90GateWire ⟨0, by decide⟩))
-    (bmr90WitnessCircuit.evalWire x (bmr90InputWire ⟨2, by decide⟩)) = _
-  rw [BMRCircuit.evalWire_gate, BMRCircuit.evalWire_input]
-  exact congrArg (fun b => xor b (x 2)) (by
-    change (bmr90WitnessCircuit.evalWire x (bmr90InputWire ⟨0, by decide⟩) &&
-      bmr90WitnessCircuit.evalWire x (bmr90InputWire ⟨1, by decide⟩)) = _
-    rw [BMRCircuit.evalWire_input, BMRCircuit.evalWire_input]
-    rfl)
+/-- Witness circuit computing `(x 0 && x 1) || !(x 2)` over `Boolean.signature`. -/
+def bmr90WitnessCircuit : Circuit Boolean.signature 3 1 :=
+  ⟨((Program.empty.gate ⟨Boolean.Op.and, ![Wire.input 0, Wire.input 1]⟩).gate
+      ⟨Boolean.Op.not, ![Wire.input 2]⟩).gate
+      ⟨Boolean.Op.or, ![Wire.gate 0, Wire.gate 1]⟩,
+    ![Wire.gate 2]⟩
 
-/-- 0-round local evaluation of the garbled 3-party, `κ = 4` witness circuit matches
-`(x₀ ∧ x₁) ⊕ x₂` across all 8 Boolean inputs. -/
-theorem bmr90Witness_eval_all_inputs (x : Fin 3 → Bool) :
-    bmr90Eval bmr90WitnessPRF bmr90WitnessCircuit
-        (bmr90GarbleTable bmr90WitnessPRF bmr90WitnessSeeds bmr90WitnessMasks bmr90WitnessCircuit)
-        (fun i => bmr90ActiveBit bmr90WitnessMasks bmr90WitnessCircuit x (bmr90InputWire i))
-        (fun i => bmr90ActiveKey bmr90WitnessSeeds bmr90WitnessMasks bmr90WitnessCircuit x
-          (bmr90InputWire i))
-        (bmr90TotalMask bmr90WitnessMasks bmr90WitnessCircuit.outWire) =
-      xor (x 0 && x 1) (x 2) := by
-  rw [bmr90Eval_correct, bmr90WitnessCircuit_eval]
+/-- Evaluation predicate checking `bmr90Eval` on `bmr90WitnessCircuit` at input `x`. -/
+abbrev bmr90WitnessEvalOk (x : Fin 3 → Bool) : Prop :=
+  let table := bmr90GarbleTable bmr90WitnessCircuit (toyPRF 3)
+    Boolean.interpretation (toySeeds 3 3 3) (toyMasks 3 3 3)
+  let inLabels (i : Fin 3) :=
+    (bmr90ActiveKey bmr90WitnessCircuit Boolean.interpretation
+       (toySeeds 3 3 3) (toyMasks 3 3 3) x (.input i),
+     bmr90ActiveBit bmr90WitnessCircuit Boolean.interpretation
+       (toyMasks 3 3 3) x (.input i))
+  let outMasks (o : Fin 1) :=
+    bmr90TotalMask (toyMasks 3 3 3) (bmr90WitnessCircuit.outputs o)
+  bmr90Eval bmr90WitnessCircuit.topology (toyPRF 3) table inLabels outMasks =
+    ![(x 0 && x 1) || !(x 2)]
 
-/-- Direct computational check on input `(true, true, false)` via kernel `decide` (0-round local
-evaluation without invoking the general correctness theorem). -/
-theorem bmr90Witness_eval_computational :
-    bmr90Eval bmr90WitnessPRF bmr90WitnessCircuit
-        (bmr90GarbleTable bmr90WitnessPRF bmr90WitnessSeeds bmr90WitnessMasks bmr90WitnessCircuit)
-        (fun i => bmr90ActiveBit bmr90WitnessMasks bmr90WitnessCircuit (fun j => j.val ≠ 2)
-          (bmr90InputWire i))
-        (fun i => bmr90ActiveKey bmr90WitnessSeeds bmr90WitnessMasks bmr90WitnessCircuit
-          (fun j => j.val ≠ 2) (bmr90InputWire i))
-        (bmr90TotalMask bmr90WitnessMasks bmr90WitnessCircuit.outWire) = true := by
+/-- Exhaustive kernel `decide` check for `bmr90Eval` over all 8 inputs to `(x 0 && x 1) || !(x 2)`,
+together with concrete `false` and `true` witnesses. -/
+example :
+    (∀ x : Fin 3 → Bool, bmr90WitnessEvalOk x) ∧
+      bmr90WitnessCircuit.eval Boolean.interpretation ![true, false, true] = ![false] ∧
+      bmr90WitnessCircuit.eval Boolean.interpretation ![true, true, true] = ![true] := by
+  have hAll : ∀ b0 b1 b2 : Bool, bmr90WitnessEvalOk ![b0, b1, b2] := by decide
+  refine ⟨fun x => ?_, by decide, by decide⟩
+  rw [show x = ![x 0, x 1, x 2] from funext fun ⟨i, hi⟩ => match i, hi with
+    | 0, _ => rfl | 1, _ => rfl | 2, _ => rfl]
+  exact hAll (x 0) (x 1) (x 2)
+
+/-- Proper-coalition simulator view evaluation check (`I = {0, 1}` in `Fin 3`, honest `2 ∉ I`)
+covering both `y = ![false]` and `y = ![true]`. -/
+example :
+    let I : Finset (Fin 3) := {0, 1}
+    let z : BMR90WireBits 3 3 := fun w => decide (w.toNat % 2 = 1)
+    let cK : (i : I) → Wire 3 3 → Bool → BMR90Key 2 :=
+      fun i w c => toySeeds 3 3 3 (i.val, w, c)
+    let cM : (i : I) → Wire 3 3 → Bool := fun i w => toyMasks 3 3 3 i.val w
+    let hK : (j : {j : Fin 3 // j ∉ I}) → Wire 3 3 → BMR90Key 2 :=
+      fun j w => toySeeds 3 3 3 (j.val, w, z w)
+    let R := toyFiller bmr90WitnessCircuit.topology 3
+    let vFalse := bmr90SimViewOf bmr90WitnessCircuit.topology (toyPRF 3) I ![false] cK cM hK z R
+    let vTrue := bmr90SimViewOf bmr90WitnessCircuit.topology (toyPRF 3) I ![true] cK cM hK z R
+    (2 : Fin 3) ∉ I ∧
+      bmr90Eval bmr90WitnessCircuit.topology (toyPRF 3)
+        vFalse.table vFalse.inLabels vFalse.outMasks = ![false] ∧
+      bmr90Eval bmr90WitnessCircuit.topology (toyPRF 3)
+        vTrue.table vTrue.inLabels vTrue.outMasks = ![true] := by
   decide
 
-/-- The witness circuit uses 4 wires (`≤ 2 * 2 ≤ 3 * 2`) and admits proper coalition `{0, 1}`
-with honest pivot `2 ∉ {0, 1}`. -/
-theorem bmr90Witness_coalition_nonvacuous :
-    bmr90WitnessCircuit.usedWires.card = 4 ∧ (2 : Fin 3) ∉ ({0, 1} : Finset (Fin 3)) := by
+/-- Concrete `BMR90PRFInput` cardinality check on `bmr90WitnessCircuit`:
+`(4 * 2 + 2 * 1 + 4 * 2) * 4 = 72`. -/
+example : Fintype.card (BMR90PRFInput bmr90WitnessCircuit.topology 3) = 72 := by
   decide
 
-/-- Degree-3 polynomial check on row `⟨0, true, false⟩`, party `1`, bit `2`. -/
-theorem bmr90Witness_degree_three :
-    (bmr90GarbleRowKeyPoly 3 (bmr90WitnessCircuit.op 0) true false).totalDegree ≤ 3 ∧
-    (bmr90GarbleRowSignalPoly 3 (bmr90WitnessCircuit.op 0) true false).totalDegree ≤ 2 ∧
-    MvPolynomial.eval
-        (bmr90LocalKeyAssign bmr90WitnessPRF bmr90WitnessSeeds bmr90WitnessMasks
-          bmr90WitnessCircuit 0 true false 1 2)
-        (bmr90GarbleRowKeyPoly 3 (bmr90WitnessCircuit.op 0) true false) =
-      (bmrGarbleRow bmr90WitnessPRF bmr90WitnessSeeds bmr90WitnessMasks
-        bmr90WitnessCircuit 0 true false).1 1 2 ∧
-    MvPolynomial.eval
-        (bmr90LocalSignalAssign bmr90WitnessPRF bmr90WitnessSeeds bmr90WitnessMasks
-          bmr90WitnessCircuit 0 true false)
-        (bmr90GarbleRowSignalPoly 3 (bmr90WitnessCircuit.op 0) true false) =
-      (bmrGarbleRow bmr90WitnessPRF bmr90WitnessSeeds bmr90WitnessMasks
-        bmr90WitnessCircuit 0 true false).2 :=
-  bmr90_garbleRow_degree_three bmr90WitnessPRF bmr90WitnessSeeds bmr90WitnessMasks
-    bmr90WitnessCircuit 0 true false 1 2
+/-- Same-wire fan-out boundary circuit: binary `.and` gate with `left = right = .input 0`. -/
+def bmr90SameWireCircuit : Circuit Boolean.signature 1 1 :=
+  ⟨Program.empty.gate ⟨Boolean.Op.and, ![Wire.input 0, Wire.input 0]⟩, ![Wire.gate 0]⟩
 
-/-- Semi-honest privacy bound instantiated on `bmr90WitnessCircuit` for corrupt coalition
-`{0, 1}` and any distinguisher `D` under `IsQueryBounded` concrete PRF security. -/
-theorem bmr90Witness_semiHonest_privacy_le (x : Fin 3 → Bool)
-    (D : BMR90View 3 4 3 2 ({0, 1} : Finset (Fin 3)) → ProbComp Bool) (prfAdv : ℝ≥0)
-    (hprf : ∀ B : PRF.Adversary (BMR90PRFInput 3 2) (BMR90Key 4),
-      B.IsQueryBounded (Fintype.card (BMR90PRFInput 3 2)) →
-        PRF.advantage bmr90WitnessPRF B ≤ prfAdv) :
-    Game.advantage (bmr90RealGame bmr90WitnessPRF bmr90WitnessCircuit {0, 1} x D)
-        (bmr90SimGame bmr90WitnessPRF bmr90WitnessCircuit {0, 1} x D) ≤
-      6 * prfAdv := by
-  have h := bmr90_semiHonest_privacy_le bmr90WitnessPRF bmr90WitnessCircuit
-    ({0, 1} : Finset (Fin 3)) (h₀ := 2) x D (by decide) prfAdv hprf
-  simpa [BMRCircuit.numGates] using h
+example :
+    (∀ x : Fin 1 → Bool,
+      let table := bmr90GarbleTable bmr90SameWireCircuit (toyPRF 3)
+        Boolean.interpretation (toySeeds 3 1 1) (toyMasks 3 1 1)
+      let inLabels (i : Fin 1) :=
+        (bmr90ActiveKey bmr90SameWireCircuit Boolean.interpretation
+           (toySeeds 3 1 1) (toyMasks 3 1 1) x (.input i),
+         bmr90ActiveBit bmr90SameWireCircuit Boolean.interpretation
+           (toyMasks 3 1 1) x (.input i))
+      let outMasks (o : Fin 1) :=
+        bmr90TotalMask (toyMasks 3 1 1) (bmr90SameWireCircuit.outputs o)
+      bmr90Eval bmr90SameWireCircuit.topology (toyPRF 3) table inLabels outMasks = ![x 0]) ∧
+      ({ slot := ⟨⟨(0 : Fin 1), fun _ => false⟩, (0 : Fin 2)⟩, target := some 0 } :
+        BMR90PRFInput bmr90SameWireCircuit.topology 3) ≠
+      { slot := ⟨⟨(0 : Fin 1), fun _ => false⟩, (1 : Fin 2)⟩, target := some 0 } ∧
+      toyPRF (τ := bmr90SameWireCircuit.topology) 3 (fun _ => 1)
+        { slot := ⟨⟨(0 : Fin 1), fun _ => false⟩, (0 : Fin 2)⟩, target := some 0 } ≠
+      toyPRF (τ := bmr90SameWireCircuit.topology) 3 (fun _ => 1)
+        { slot := ⟨⟨(0 : Fin 1), fun _ => false⟩, (1 : Fin 2)⟩, target := some 0 } := by
+  refine ⟨by decide, fun h => ?_, by decide⟩
+  exact absurd (congrArg (fun p => p.slot.snd.val) h) (by decide)
+
+/-- Zero-gate pass-through circuit boundary (`outputs 0 = .input 0`). -/
+def bmr90PassThroughCircuit : Circuit Boolean.signature 1 1 :=
+  Circuit.wiring Boolean.signature id
+
+example :
+    (∀ x : Fin 1 → Bool,
+      let table := bmr90GarbleTable bmr90PassThroughCircuit (toyPRF 3)
+        Boolean.interpretation (toySeeds 3 1 0) (toyMasks 3 1 0)
+      let inLabels (i : Fin 1) :=
+        (bmr90ActiveKey bmr90PassThroughCircuit Boolean.interpretation
+           (toySeeds 3 1 0) (toyMasks 3 1 0) x (.input i),
+         bmr90ActiveBit bmr90PassThroughCircuit Boolean.interpretation
+           (toyMasks 3 1 0) x (.input i))
+      let outMasks (o : Fin 1) :=
+        bmr90TotalMask (toyMasks 3 1 0) (bmr90PassThroughCircuit.outputs o)
+      bmr90Eval bmr90PassThroughCircuit.topology (toyPRF 3) table inLabels outMasks = ![x 0]) ∧
+      (∀ y : Fin 1 → Bool,
+        let I : Finset (Fin 3) := {0, 1}
+        let z : BMR90WireBits 1 0 := fun _ => true
+        let cK : (i : I) → Wire 1 0 → Bool → BMR90Key 2 :=
+          fun i w c => toySeeds 3 1 0 (i.val, w, c)
+        let cM : (i : I) → Wire 1 0 → Bool := fun i w => toyMasks 3 1 0 i.val w
+        let hK : (j : {j : Fin 3 // j ∉ I}) → Wire 1 0 → BMR90Key 2 :=
+          fun j w => toySeeds 3 1 0 (j.val, w, z w)
+        let R := toyFiller bmr90PassThroughCircuit.topology 3
+        let v := bmr90SimViewOf bmr90PassThroughCircuit.topology (toyPRF 3) I y cK cM hK z R
+        bmr90Eval bmr90PassThroughCircuit.topology (toyPRF 3)
+          v.table v.inLabels v.outMasks = y) := by
+  decide
 
 end CslibFrontierTests.Crypto.MPCBMR90

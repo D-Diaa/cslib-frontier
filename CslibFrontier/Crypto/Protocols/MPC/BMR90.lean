@@ -8,1508 +8,1254 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Game
+public import CslibFrontier.Crypto.Primitives.Garbling.Basic
 public import CslibFrontier.Crypto.Primitives.PRF.Finite
-public import CslibFrontier.Crypto.Protocols.MPC.BGW
-public import CslibFrontier.Languages.Probabilistic.Oracle.Tabulate
+public import CslibFrontier.Foundations.Data.BitString.Sign
+public import Cslib.Computability.Circuit.Boolean.Basic
 public import Mathlib.Algebra.MvPolynomial.Basic
 public import Mathlib.Algebra.MvPolynomial.Degrees
 public import Mathlib.Data.Fintype.Option
 public import Mathlib.Data.Fintype.Pi
 public import Mathlib.Data.Fintype.Prod
 public import Mathlib.Data.ZMod.Basic
+import CslibFrontier.Computability.Circuit.Program
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
+import CslibFrontier.Languages.Probabilistic.Oracle.Tabulate
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.Product
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.TotalDegree
+import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# BMR '90 Constant-Round Multiparty Garbled Circuits
+# BMR '90 Multiparty Garbled-Table and Concrete Hybrid Privacy Steps
 
-Formalizes the Beaver–Micali–Rogaway constant-round multiparty garbled-circuit protocol
-[BeaverMicaliRogaway1990], extending Yao's garbled circuits [Yao1986] to `n` parties with
-constant-round garbling and 0-round local evaluation.
+Formalizes intermediate multiparty garbled-table, degree-3 row-polynomial, and concrete
+single-instance hybrid privacy building blocks after the Beaver–Micali–Rogaway constant-round MPC
+construction [BeaverMicaliRogaway1990], extending Yao's garbled-circuit framework [Yao1986] over
+`Cslib.Circuits.Circuit`.
 
-Each party `i : Fin n` holds wire seed pairs `k i w false, k i w true : BMR90Key κ`
-(`Fin κ → ZMod 2`, where `+` is bitwise XOR) and a mask share `mask i w : Bool` for each wire `w`
-of `C : BMRCircuit nIn nGates`. With total mask `Λ w = ⊕_i mask i w`, each gate row
-`⟨g, α, β⟩ : BMR90RowIdx nGates` encrypts the output super-key `j ↦ k j w χ` and external output
-bit `χ = C.op g (α ⊕ Λ u) (β ⊕ Λ v) ⊕ Λ w` under the sum of all `n` parties' PRF values keyed on
-`k i u α` (left slot) and `k i v β` (right slot).
+Each party `i : Fin n` holds wire seed pairs `k (i, w, false), k (i, w, true) : BMR90Key κ`
+(`Fin κ → ZMod 2`) and a mask share `mask i w : Bool` for each wire `w` of a circuit
+`C : Circuit σ nIn nOut`. With total mask `Λ w = ∑ i, mask i w`, each gate table row
+`r : Garbling.Row C.topology` encrypts the output super-key `j ↦ k (j, .gate r.1, χ)` and
+external output bit `χ` under the sum of all `n` parties' PRF evaluations keyed at the active
+argument keys and tagged with the argument slot `⟨r, arg⟩` (`Garbling.Slot C.topology`) and target
+party or signal slot.
 
 ## Scope and model boundary
 
-* **Ordered binary circuit representation**: `BMRCircuit nIn nGates` uses `Fin (nIn + g.val)`
-  indices for acyclicity in place of `Cslib.Crypto.Garbling` (`PointPermute`/`FreeXOR`/`BMR16`),
-  enabling clean fuel-bounded kernel evaluation alongside 0-round local evaluation (`bmr90Eval`).
-* **Constant-round garbling and two-round BGW step**: `bmr90_garbleRow_degree_three` expresses
-  every garbled row bit as a degree-`≤ 3` polynomial over `ZMod 2` independent of circuit depth `D`;
-  `bmr90_bgw_twoRound_rowMul_correct` reuses two sequential 1-round invocations of
-  `Cslib.Crypto.Protocols.MPC.BGW.bgwDegreeReductionProtocol` over any finite field `K` with
-  `2 * threshold < n`, leaving end-to-end multi-round `Cslib.Crypto.Protocols.MPC.Protocol`
-  garbling-phase composition for future work.
-* **Concrete single-instance semi-honest privacy**: `bmr90_semiHonest_privacy_le_sum`
-  bounds `Game.advantage (bmr90RealGame ...) (bmr90SimGame ...)` against any proper coalition
-  `I ⊂ Fin n` (`∃ h₀ ∉ I`) by the sum of `PRF.advantage F (bmr90Reduction ...)` over
-  `BMRCircuit.usedWires`, and `bmr90_semiHonest_privacy_le_two_mul` / `bmr90_semiHonest_privacy_le`
-  conclude `(2 * C.numGates) * prfAdv` and `(3 * C.numGates) * prfAdv` under concrete
-  `IsQueryBounded`-uniform PRF security of `F` (rather than asymptotic `IsOraclePPT` reductions).
+* **Intermediate building blocks (tracked in #13567 and #5293)**: this module does not construct
+  the interactive constant-round `Cslib.Crypto.Protocols.MPC.Protocol` garbling phase over secret
+  shares, nor does it prove asymptotic `PseudorandomFunction` / `ProtocolFamily.SemiHonestSecure`
+  security with `IsOraclePPT` reduction witnesses. Those milestones are tracked in issue #13567
+  (with concrete reduction tracking under #5293).
+* **0-round local evaluation (`bmr90Eval_correct`)**: reuses `Cslib.Circuits.Circuit`,
+  `Garbling.Row`, `Garbling.Slot`, `Garbling.decode`, and `Cslib.Circuits.IsLocal` over arbitrary
+  signatures and interpretations.
+* **Depth-independent degree-3 garbling (`bmr90GarbleRowKeyPoly_totalDegree`,
+  `bmr90_garbleRow_eval_keyPoly`, `bmr90_garbleRow_eval_signalPoly`)**: expresses every garbled
+  row bit of a `Boolean.signature` circuit as an explicit polynomial over `ZMod 2` of total degree
+  at most `3` (`≤ 2` for the signal bit) in parties' locally computable values `(mask, k, F(k))`,
+  independent of circuit depth; interactive BGW realization over characteristic-2 extension fields
+  is tracked in #13567.
+* **Concrete single-instance hybrid step (`bmr90_semiHonest_privacy_le_sum`)**: modeled on
+  `Cslib.Crypto.Garbling.advantage_realGame_simGame_le`, fixes concrete parameters `(n, κ, C, x, D)`
+  with trusted-dealer key/mask generation (`bmr90RealGame`) against any proper coalition `I`
+  (`∃ h₀ ∉ I`) and bounds `Game.advantage` by the sum of `PRF.advantage F (bmr90Reduction ... j)`
+  over `nIn + C.size` wire indices without an `MPC.Protocol` transcript, `PseudorandomFunction`
+  assumption, or `IsOraclePPT` witness.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.MPC.BMRCircuit`, `BMR90Key`, `BMR90Wire`, `BMR90WireSeeds`,
-  `BMR90MaskShares`, `BMR90Row`, `BMR90RowIdx`, `BMR90Table`: ordered binary circuits, per-party
-  wire keys/masks, and garbled tables.
-* `Cslib.Crypto.Protocols.MPC.bmrGarbleRow`, `bmr90GarbleTable`, `bmr90EvalGate`,
-  `bmr90EvalWire`, `bmr90Eval`: garbled gate rows and 0-round local circuit evaluation.
+* `Cslib.Crypto.Protocols.MPC.BMR90Key`, `BMR90WireSeeds`, `BMR90MaskShares`, `BMR90Row`,
+  `BMR90PRFInput`, `BMR90Table`: wire keys, uncurried seeds, mask shares, garbled row/PRF-domain
+  structures, and tables over `Garbling.Row` / `Garbling.Slot`.
+* `Cslib.Crypto.Protocols.MPC.bmr90GarbleRow`, `bmr90GarbleTable`, `bmr90EvalStep`,
+  `bmr90Evaluate`, `bmr90Eval`: multiparty garbled rows and 0-round local evaluation.
 * `Cslib.Crypto.Protocols.MPC.bmr90GarbleRowKeyPoly`, `bmr90GarbleRowSignalPoly`: explicit
-  degree-`≤ 3` polynomials over `ZMod 2` in the parties' locally computable values.
+  depth-independent degree-`≤ 3` polynomials over `ZMod 2` for `Boolean.Op` gates.
 * `Cslib.Crypto.Protocols.MPC.BMR90View`, `bmr90RealGame`, `bmr90Sim`, `bmr90SimGame`,
   `bmr90Reduction`: semi-honest coalition views, simulator, security games, and PRF hybrid
   reductions.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.MPC.bmr90Gate_eval_correct`, `bmr90Eval_correct`: exact evaluation of
-  `C.eval x` on every Boolean circuit `C` and input `x` via 0-round local evaluation.
-* `Cslib.Crypto.Protocols.MPC.bmr90_garbleRow_degree_three`, `bmr90_bgw_twoRound_rowMul_correct`:
-  depth-independent degree-3 polynomial representation of every garbled row and its
-  2-multiplication-round realization via `bgwDegreeReductionProtocol`.
-* `Cslib.Crypto.Protocols.MPC.bmr90_semiHonest_privacy_le_sum`, `bmr90_semiHonest_privacy_le`:
-  against any proper coalition `I ⊂ Fin n` (`∃ h₀ ∉ I`), simulating inactive rows as uniform random
-  entries yields `Game.advantage realGame simGame ≤ (3 * C.numGates) * prfAdv` (via
-  `≤ (2 * C.numGates) * prfAdv` over `C.usedWires` and `Cslib.Crypto.PRF.advantage`).
+* `Cslib.Crypto.Protocols.MPC.bmr90Eval_correct`, `bmr90Eval_simViewOf`: exact 0-round local
+  evaluation of `C.eval I x` and simulator output decoding on ordered topologies.
+* `Cslib.Crypto.Protocols.MPC.bmr90GarbleRowKeyPoly_totalDegree`,
+  `bmr90GarbleRowSignalPoly_totalDegree`, `bmr90_garbleRow_eval_keyPoly`,
+  `bmr90_garbleRow_eval_signalPoly`: degree-`≤ 3` / `≤ 2` polynomial bounds and exact evaluation
+  identities for `Boolean.signature` circuits.
+* `Cslib.Crypto.Protocols.MPC.bmr90_semiHonest_privacy_le_sum`: concrete per-instance hybrid
+  advantage bound over `Finset.range (nIn + C.size)` against proper coalitions.
 
 ## References
 
 * [D. Beaver, S. Micali, and P. Rogaway, *The Round Complexity of Secure
   Protocols*][BeaverMicaliRogaway1990], STOC 1990, pp. 503–513.
 * [A. C.-C. Yao, *How to Generate and Exchange Secrets*][Yao1986], FOCS 1986, pp. 162–167.
-* Reuses `Cslib.Crypto.Protocols.MPC.BGW.bgwDegreeReductionProtocol`
-  (`CslibFrontier/Crypto/Protocols/MPC/BGW.lean`) and `Cslib.Crypto.PRF.advantage`
-  (`CslibFrontier/Crypto/Primitives/PRF/Finite.lean`); cf.
-  `CslibFrontier/Crypto/Protocols/MPC/Yao.lean` and
-  `CslibFrontier/Crypto/Primitives/Garbling/Basic.lean`.
 -/
 
 public section
 
 namespace Cslib.Crypto.Protocols.MPC
 
-open Cslib Cslib.Crypto Cslib.Probability
+open Cslib Cslib.BitString Cslib.Circuits Cslib.Crypto Cslib.Probability
 open scoped NNReal
-/-! ### 1. Keys, Bit-Vector Algebra, and Ordered Boolean Circuits -/
+
+/-! ### 1. Keys, Rows, and PRF Domain -/
 
 /-- A `κ`-bit symmetric wire key (seed) modeled as a vector over `ZMod 2`, so `+` is XOR. -/
 abbrev BMR90Key (κ : ℕ) : Type := Fin κ → ZMod 2
 
-/-- Wire index in a circuit with `nIn` inputs (`0 .. nIn - 1`) and `nGates` gate outputs. -/
-abbrev BMR90Wire (nIn nGates : ℕ) : Type := Fin (nIn + nGates)
-
-/-- Input wire `i : Fin nIn` embedded into `BMR90Wire nIn nGates`. -/
-@[expose] def bmr90InputWire {nIn nGates : ℕ} (i : Fin nIn) : BMR90Wire nIn nGates :=
-  ⟨i.val, by omega⟩
-
-/-- Output wire of gate `g : Fin nGates` embedded into `BMR90Wire nIn nGates`. -/
-@[expose] def bmr90GateWire {nIn nGates : ℕ} (g : Fin nGates) : BMR90Wire nIn nGates :=
-  ⟨nIn + g.val, by omega⟩
-
-/-- Embed `Bool` into `ZMod 2` (`false ↦ 0`, `true ↦ 1`). -/
-@[expose] def bmr90BoolToZMod2 (b : Bool) : ZMod 2 := if b then 1 else 0
-
-/-- Project `ZMod 2` to `Bool` (`0 ↦ false`, `1 ↦ true`). -/
-@[expose] def bmr90ZMod2ToBool (z : ZMod 2) : Bool := decide (z = 1)
-
-private lemma bmr90ZMod2_add_self (a : ZMod 2) : a + a = 0 := by fin_cases a <;> decide
-private lemma bmr90ZMod2_add_cancel_right (a b : ZMod 2) : (a + b) + b = a := by
-  rw [add_assoc, bmr90ZMod2_add_self, add_zero]
-private lemma bmr90ZMod2_add_cancel_left (a b : ZMod 2) : a + (a + b) = b := by
-  rw [← add_assoc, bmr90ZMod2_add_self, zero_add]
-private lemma bmr90Key_add_cancel_right {κ : ℕ} (a b : BMR90Key κ) : (a + b) + b = a :=
-  funext fun i => bmr90ZMod2_add_cancel_right (a i) (b i)
-
-/-- Round-trip identity `bmr90ZMod2ToBool (bmr90BoolToZMod2 b) = b`. -/
-@[simp] theorem bmr90ZMod2ToBool_boolToZMod2 (b : Bool) :
-    bmr90ZMod2ToBool (bmr90BoolToZMod2 b) = b := by cases b <;> rfl
-
-/-- Round-trip identity `bmr90BoolToZMod2 (bmr90ZMod2ToBool z) = z`. -/
-@[simp] theorem bmr90BoolToZMod2_zmod2ToBool (z : ZMod 2) :
-    bmr90BoolToZMod2 (bmr90ZMod2ToBool z) = z := by fin_cases z <;> rfl
-
-/-- `bmr90BoolToZMod2` sends Boolean `xor` to addition in `ZMod 2`. -/
-theorem bmr90BoolToZMod2_xor (a b : Bool) :
-    bmr90BoolToZMod2 (xor a b) = bmr90BoolToZMod2 a + bmr90BoolToZMod2 b := by
-  cases a <;> cases b <;> decide
-
-/-- An ordered fan-in-2 Boolean circuit with `nIn` inputs and `nGates` binary gates.
-Typing gate inputs in `Fin (nIn + g.val)` enforces acyclicity and topological ordering by
-construction. -/
-structure BMRCircuit (nIn nGates : ℕ) where
-  /-- Left input wire index of gate `g`, strictly preceding wire `nIn + g`. -/
-  left : (g : Fin nGates) → Fin (nIn + g.val)
-  /-- Right input wire index of gate `g`, strictly preceding wire `nIn + g`. -/
-  right : (g : Fin nGates) → Fin (nIn + g.val)
-  /-- Binary Boolean gate operation computed by gate `g`. -/
-  op : Fin nGates → Bool → Bool → Bool
-  /-- Designated output wire of the circuit. -/
-  outWire : BMR90Wire nIn nGates
-
-section Circuit
-
-variable {nIn nGates : ℕ}
-
-/-- Number of binary gates in a `BMRCircuit`. -/
-@[expose] def BMRCircuit.numGates (_ : BMRCircuit nIn nGates) : ℕ := nGates
-
-/-- Left input wire of gate `g`, embedded in `BMR90Wire nIn nGates`. -/
-@[expose] def BMRCircuit.leftWire (C : BMRCircuit nIn nGates) (g : Fin nGates) :
-    BMR90Wire nIn nGates := ⟨(C.left g).val, by omega⟩
-
-/-- Right input wire of gate `g`, embedded in `BMR90Wire nIn nGates`. -/
-@[expose] def BMRCircuit.rightWire (C : BMRCircuit nIn nGates) (g : Fin nGates) :
-    BMR90Wire nIn nGates := ⟨(C.right g).val, by omega⟩
-
-/-- Output wire of gate `g` in `C`, embedded in `BMR90Wire nIn nGates`. -/
-@[expose] def BMRCircuit.gateWire (_ : BMRCircuit nIn nGates) (g : Fin nGates) :
-    BMR90Wire nIn nGates := bmr90GateWire g
-
-/-- The left input wire of gate `g` strictly precedes gate `g`'s output wire. -/
-theorem BMRCircuit.leftWire_lt_gateWire (C : BMRCircuit nIn nGates) (g : Fin nGates) :
-    (C.leftWire g).val < (C.gateWire g).val := (C.left g).isLt
-
-/-- The right input wire of gate `g` strictly precedes gate `g`'s output wire. -/
-theorem BMRCircuit.rightWire_lt_gateWire (C : BMRCircuit nIn nGates) (g : Fin nGates) :
-    (C.rightWire g).val < (C.gateWire g).val := (C.right g).isLt
-
-private lemma BMRCircuit.wire_pos_of_not_lt (C : BMRCircuit nIn nGates) {w : BMR90Wire nIn nGates}
-    (hIn : ¬ w.val < nIn) : 0 < w.val := by
-  have h : (C.left ⟨w.val - nIn, by omega⟩).val < nIn + (w.val - nIn) :=
-    (C.left ⟨w.val - nIn, by omega⟩).isLt
-  omega
-
-/-- Generic fuel-bounded fold over wires of a `BMRCircuit` (reduces cleanly in kernel `decide`). -/
-@[expose] def BMRCircuit.foldWireFuel {α : Type*} (C : BMRCircuit nIn nGates)
-    (base : Fin nIn → α) (step : Fin nGates → α → α → α) (default : α) :
-    ℕ → BMR90Wire nIn nGates → α
-  | 0, w => if hIn : w.val < nIn then base ⟨w.val, hIn⟩ else default
-  | fuel + 1, w =>
-    if hIn : w.val < nIn then base ⟨w.val, hIn⟩
-    else
-      let g : Fin nGates := ⟨w.val - nIn, by omega⟩
-      step g (C.foldWireFuel base step default fuel (C.leftWire g))
-        (C.foldWireFuel base step default fuel (C.rightWire g))
-
-private lemma BMRCircuit.foldWireFuel_eq {α : Type*} (C : BMRCircuit nIn nGates)
-    (base : Fin nIn → α) (step : Fin nGates → α → α → α) (default : α) :
-    ∀ {f₁ f₂ : ℕ} {w : BMR90Wire nIn nGates}, w.val ≤ f₁ → w.val ≤ f₂ →
-      C.foldWireFuel base step default f₁ w = C.foldWireFuel base step default f₂ w
-  | 0, 0, _, _, _ => rfl
-  | 0, _ + 1, w, h₁, _ => by
-    by_cases hIn : w.val < nIn
-    · simp only [BMRCircuit.foldWireFuel, hIn, ↓reduceDIte]
-    · exact absurd (C.wire_pos_of_not_lt hIn) (by omega)
-  | _ + 1, 0, _, h₁, h₂ => (C.foldWireFuel_eq base step default h₂ h₁).symm
-  | f₁ + 1, f₂ + 1, w, h₁, h₂ => by
-    by_cases hIn : w.val < nIn
-    · simp only [BMRCircuit.foldWireFuel, hIn, ↓reduceDIte]
-    · simp only [BMRCircuit.foldWireFuel, hIn, ↓reduceDIte]
-      have hl : (C.leftWire ⟨w.val - nIn, by omega⟩).val < w.val :=
-        Nat.lt_of_lt_of_eq (C.left ⟨w.val - nIn, by omega⟩).isLt
-          (Nat.add_sub_cancel' (Nat.le_of_not_lt hIn))
-      have hr : (C.rightWire ⟨w.val - nIn, by omega⟩).val < w.val :=
-        Nat.lt_of_lt_of_eq (C.right ⟨w.val - nIn, by omega⟩).isLt
-          (Nat.add_sub_cancel' (Nat.le_of_not_lt hIn))
-      rw [C.foldWireFuel_eq base step default (Nat.le_of_lt_succ (hl.trans_le h₁))
-            (Nat.le_of_lt_succ (hl.trans_le h₂)),
-          C.foldWireFuel_eq base step default (Nat.le_of_lt_succ (hr.trans_le h₁))
-            (Nat.le_of_lt_succ (hr.trans_le h₂))]
-
-/-- Fold over wires of `C` in topological order. -/
-@[expose] def BMRCircuit.foldWire {α : Type*} (C : BMRCircuit nIn nGates) (base : Fin nIn → α)
-    (step : Fin nGates → α → α → α) (default : α) (w : BMR90Wire nIn nGates) : α :=
-  C.foldWireFuel base step default w.val w
-
-private lemma BMRCircuit.foldWire_input {α : Type*} (C : BMRCircuit nIn nGates)
-    (base : Fin nIn → α) (step : Fin nGates → α → α → α) (default : α) (i : Fin nIn) :
-    C.foldWire base step default (bmr90InputWire i) = base i := by
-  unfold BMRCircuit.foldWire
-  cases (bmr90InputWire (nGates := nGates) i).val <;>
-    simp only [BMRCircuit.foldWireFuel, bmr90InputWire, i.isLt, ↓reduceDIte, Fin.eta]
-
-private lemma BMRCircuit.foldWire_gate {α : Type*} (C : BMRCircuit nIn nGates)
-    (base : Fin nIn → α) (step : Fin nGates → α → α → α) (default : α) (g : Fin nGates) :
-    C.foldWire base step default (bmr90GateWire g) =
-      step g (C.foldWire base step default (C.leftWire g))
-        (C.foldWire base step default (C.rightWire g)) := by
-  have hnot : ¬ nIn + g.val < nIn := by omega
-  obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt (C.wire_pos_of_not_lt
-    (w := bmr90GateWire g) hnot))
-  unfold BMRCircuit.foldWire
-  rw [hk, BMRCircuit.foldWireFuel]
-  have hsub : (⟨nIn + g.val - nIn, by omega⟩ : Fin nGates) = g :=
-    Fin.ext (Nat.add_sub_cancel_left nIn g.val)
-  simp only [bmr90GateWire, hnot, ↓reduceDIte, hsub]
-  have hl : (C.leftWire g).val ≤ k := by
-    have := C.leftWire_lt_gateWire g
-    dsimp only [BMRCircuit.gateWire] at this
-    omega
-  have hr : (C.rightWire g).val ≤ k := by
-    have := C.rightWire_lt_gateWire g
-    dsimp only [BMRCircuit.gateWire] at this
-    omega
-  rw [C.foldWireFuel_eq base step default hl le_rfl, C.foldWireFuel_eq base step default hr le_rfl]
-
-private lemma BMRCircuit.wire_induction (C : BMRCircuit nIn nGates)
-    {P : BMR90Wire nIn nGates → Prop} (hIn : ∀ i, P (bmr90InputWire i))
-    (hGate : ∀ g, P (C.leftWire g) → P (C.rightWire g) → P (bmr90GateWire g))
-    (w : BMR90Wire nIn nGates) : P w := by
-  obtain ⟨idx, hidx⟩ := w
-  induction idx using Nat.strong_induction_on with
-  | ind idx ih =>
-    by_cases h : idx < nIn
-    · exact hIn ⟨idx, h⟩
-    · let g : Fin nGates := ⟨idx - nIn, by omega⟩
-      have hw : (⟨idx, hidx⟩ : BMR90Wire nIn nGates) = bmr90GateWire g :=
-        Fin.ext (by
-          dsimp only [bmr90GateWire, g]
-          omega)
-      have hidxEq : (C.gateWire g).val = idx := by
-        dsimp only [BMRCircuit.gateWire, bmr90GateWire, g]
-        omega
-      rw [hw]
-      exact hGate g (ih _ (hidxEq ▸ C.leftWire_lt_gateWire g) (C.leftWire g).isLt)
-        (ih _ (hidxEq ▸ C.rightWire_lt_gateWire g) (C.rightWire g).isLt)
-
-/-- Plaintext Boolean value carried by wire `w` of circuit `C` on input `x`. -/
-@[expose] def BMRCircuit.evalWire (C : BMRCircuit nIn nGates) (x : Fin nIn → Bool)
-    (w : BMR90Wire nIn nGates) : Bool := C.foldWire x C.op false w
-
-/-- Evaluation of circuit `C` on Boolean input `x` (value on `C.outWire`). -/
-@[expose] def BMRCircuit.eval (C : BMRCircuit nIn nGates) (x : Fin nIn → Bool) : Bool :=
-  C.evalWire x C.outWire
-
-/-- On an input wire `i`, `C.evalWire x` returns `x i`. -/
-@[simp] theorem BMRCircuit.evalWire_input (C : BMRCircuit nIn nGates) (x : Fin nIn → Bool)
-    (i : Fin nIn) : C.evalWire x (bmr90InputWire i) = x i := C.foldWire_input x C.op false i
-
-/-- On a gate output wire `g`, `C.evalWire x` applies `C.op g` to the left and right wires. -/
-theorem BMRCircuit.evalWire_gate (C : BMRCircuit nIn nGates) (x : Fin nIn → Bool)
-    (g : Fin nGates) :
-    C.evalWire x (bmr90GateWire g) =
-      C.op g (C.evalWire x (C.leftWire g)) (C.evalWire x (C.rightWire g)) :=
-  C.foldWire_gate x C.op false g
-
-/-- The set of wires that appear as a left or right input to at least one gate of `C`. -/
-@[expose] def BMRCircuit.usedWires (C : BMRCircuit nIn nGates) : Finset (BMR90Wire nIn nGates) :=
-  Finset.univ.image C.leftWire ∪ Finset.univ.image C.rightWire
-
-/-- Every binary circuit uses at most `2 * C.numGates` distinct gate-input wires. -/
-theorem BMRCircuit.card_usedWires_le (C : BMRCircuit nIn nGates) :
-    C.usedWires.card ≤ 2 * C.numGates :=
-  (Finset.card_union_le _ _).trans <|
-    (Nat.add_le_add Finset.card_image_le Finset.card_image_le).trans_eq <| by
-      simp only [Finset.card_univ, Fintype.card_fin, BMRCircuit.numGates, two_mul]
-
-end Circuit
-
-/-! ### 2. Per-Party Seeds, Mask Shares, Garbled Rows, and 0-Round Local Evaluation -/
-
-/-- Per-party wire seed pairs: party `i` holds seeds `k i w false` and `k i w true` per wire. -/
-abbrev BMR90WireSeeds (n κ nIn nGates : ℕ) : Type :=
-  Fin n → BMR90Wire nIn nGates → Bool → BMR90Key κ
-
-/-- Per-party additive wire mask shares `mask i w : Bool` (`λ_w^{(i)}`). -/
-abbrev BMR90MaskShares (n nIn nGates : ℕ) : Type := Fin n → BMR90Wire nIn nGates → Bool
-
-/-- A super-key for a wire: the tuple of all `n` parties' active `κ`-bit keys. -/
+/-- All `n` parties' wire key shares on a single wire. -/
 abbrev BMR90SuperKey (n κ : ℕ) : Type := Fin n → BMR90Key κ
 
-/-- Domain of the BMR '90 PRF: `(g, α, β, side, slot)`, where `side` separates left (`false`) and
-right (`true`) gate inputs, and `slot` selects key share `some j` or signal bit `none`. -/
-abbrev BMR90PRFInput (n nGates : ℕ) : Type := Fin nGates × Bool × Bool × Bool × Option (Fin n)
+/-- Uncurried per-party wire seed table `(party, wire, colour) ↦ key` for `s` gates. -/
+abbrev BMR90WireSeeds (n κ nIn s : ℕ) : Type :=
+  (Fin n × Wire nIn s × Bool) → BMR90Key κ
 
-/-- A keyed pseudorandom function mapping a `κ`-bit wire seed and domain tag to a `κ`-bit mask. -/
-abbrev BMR90PRF (n κ nGates : ℕ) : Type := BMR90Key κ → BMR90PRFInput n nGates → BMR90Key κ
+/-- Per-party Boolean signal-mask shares on all `nIn + s` circuit wires. -/
+abbrev BMR90MaskShares (n nIn s : ℕ) : Type := Fin n → Wire nIn s → Bool
 
-/-- A single garbled gate row: `n` encrypted key shares plus `1` encrypted output signal bit. -/
-abbrev BMR90Row (n κ : ℕ) : Type := BMR90SuperKey n κ × ZMod 2
+/-- External (masked) signal bits on all circuit wires. -/
+abbrev BMR90WireBits (nIn s : ℕ) : Type := Wire nIn s → Bool
 
-/-- Index of a row in the BMR '90 garbled table: gate `gate` and external bits
-`(leftBit, rightBit)`. -/
-@[ext] structure BMR90RowIdx (nGates : ℕ) where
-  /-- Gate index in the circuit. -/
-  gate : Fin nGates
-  /-- Masked external bit of the left input wire. -/
-  leftBit : Bool
-  /-- Masked external bit of the right input wire. -/
-  rightBit : Bool
+/-- A single BMR '90 garbled gate table entry encrypting an output super-key and signal bit. -/
+@[ext] structure BMR90Row (n κ : ℕ) where
+  /-- Each party's encrypted share of the output wire's key. -/
+  keys : BMR90SuperKey n κ
+  /-- Encrypted external signal bit mask. -/
+  bit : ZMod 2
   deriving DecidableEq
 
-instance (nGates : ℕ) : Fintype (BMR90RowIdx nGates) :=
-  Fintype.ofEquiv (Fin nGates × Bool × Bool)
-    { toFun := fun ⟨g, α, β⟩ => ⟨g, α, β⟩
-      invFun := fun r => ⟨r.gate, r.leftBit, r.rightBit⟩
-      left_inv := fun ⟨_, _, _⟩ => rfl
-      right_inv := fun ⟨_, _, _⟩ => rfl }
+/-- Equivalence between `BMR90Row n κ` and a product of super-key and bit. -/
+@[expose] def BMR90Row.equiv (n κ : ℕ) : BMR90Row n κ ≃ BMR90SuperKey n κ × ZMod 2 where
+  toFun r := (r.keys, r.bit)
+  invFun p := ⟨p.fst, p.snd⟩
+  left_inv _ := rfl
+  right_inv _ := rfl
 
-/-- The complete BMR '90 garbled table: four rows `(g, α, β)` per gate `g`. -/
-abbrev BMR90Table (n κ nGates : ℕ) : Type := BMR90RowIdx nGates → BMR90Row n κ
+instance (n κ : ℕ) : Fintype (BMR90Row n κ) :=
+  Fintype.ofEquiv _ (BMR90Row.equiv n κ).symm
+
+instance (n κ : ℕ) : Zero (BMR90Row n κ) :=
+  ⟨⟨0, 0⟩⟩
+
+instance (n κ : ℕ) : Add (BMR90Row n κ) :=
+  ⟨fun a b => ⟨a.keys + b.keys, a.bit + b.bit⟩⟩
+
+instance (n κ : ℕ) : Neg (BMR90Row n κ) :=
+  ⟨fun a => ⟨-a.keys, -a.bit⟩⟩
+
+instance (n κ : ℕ) : Sub (BMR90Row n κ) :=
+  ⟨fun a b => ⟨a.keys - b.keys, a.bit - b.bit⟩⟩
+
+@[simp] theorem BMR90Row.zero_keys {n κ : ℕ} : (0 : BMR90Row n κ).keys = 0 := rfl
+
+@[simp] theorem BMR90Row.zero_bit {n κ : ℕ} : (0 : BMR90Row n κ).bit = 0 := rfl
+
+@[simp] theorem BMR90Row.add_keys {n κ : ℕ} (a b : BMR90Row n κ) :
+    (a + b).keys = a.keys + b.keys := rfl
+
+@[simp] theorem BMR90Row.add_bit {n κ : ℕ} (a b : BMR90Row n κ) :
+    (a + b).bit = a.bit + b.bit := rfl
+
+@[simp] theorem BMR90Row.neg_keys {n κ : ℕ} (a : BMR90Row n κ) : (-a).keys = -a.keys := rfl
+
+@[simp] theorem BMR90Row.neg_bit {n κ : ℕ} (a : BMR90Row n κ) : (-a).bit = -a.bit := rfl
+
+@[simp] theorem BMR90Row.sub_keys {n κ : ℕ} (a b : BMR90Row n κ) :
+    (a - b).keys = a.keys - b.keys := rfl
+
+@[simp] theorem BMR90Row.sub_bit {n κ : ℕ} (a b : BMR90Row n κ) :
+    (a - b).bit = a.bit - b.bit := rfl
+
+instance (n κ : ℕ) : AddCommGroup (BMR90Row n κ) where
+  add_assoc a b c := by ext <;> simp [add_assoc]
+  zero_add a := by ext <;> simp
+  add_zero a := by ext <;> simp
+  nsmul := nsmulRec
+  zsmul := zsmulRec
+  neg_add_cancel a := by ext <;> exact neg_add_cancel _
+  add_comm a b := by ext <;> simp [add_comm]
+  sub_eq_add_neg a b := by ext <;> simp [sub_eq_add_neg]
+
+/-- PRF domain input for BMR '90 row masking, distinguishing every argument slot and party. -/
+@[ext] structure BMR90PRFInput {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s) (n : ℕ) where
+  /-- Garbled table slot `(row, argumentIndex)`. -/
+  slot : Garbling.Slot τ
+  /-- Encrypted component: `some j` for party `j`'s key share, or `none` for the signal bit. -/
+  target : Option (Fin n)
+  deriving DecidableEq
+
+/-- Equivalence between `BMR90PRFInput τ n` and `Garbling.Slot τ × Option (Fin n)`. -/
+@[expose] def BMR90PRFInput.equiv {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s) (n : ℕ) :
+    BMR90PRFInput τ n ≃ Garbling.Slot τ × Option (Fin n) where
+  toFun x := (x.slot, x.target)
+  invFun p := ⟨p.fst, p.snd⟩
+  left_inv _ := rfl
+  right_inv _ := rfl
+
+instance {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s) (n : ℕ) :
+    Fintype (BMR90PRFInput τ n) :=
+  Fintype.ofEquiv _ (BMR90PRFInput.equiv τ n).symm
+
+/-- Type of concrete PRFs used to mask BMR '90 gate rows. -/
+abbrev BMR90PRF (n κ : ℕ) {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s) : Type :=
+  BMR90Key κ → BMR90PRFInput τ n → BMR90Key κ
+
+/-- Full BMR '90 garbled circuit table indexed by `Garbling.Row τ`. -/
+abbrev BMR90Table {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s) (n κ : ℕ) : Type :=
+  Garbling.Row τ → BMR90Row n κ
+
+private lemma zmod2_add_self (x : ZMod 2) : x + x = 0 := by
+  fin_cases x <;> decide
+
+private lemma bmr90Row_add_cancel_right {n κ : ℕ} (a b : BMR90Row n κ) :
+    (a + b) + b = a := by
+  ext j d
+  · simp [add_assoc, zmod2_add_self]
+  · simp [add_assoc, zmod2_add_self]
+
+private lemma bitVal_zmod2_add (a b : Bool) :
+    bitVal (ZMod 2) (a + b) = bitVal (ZMod 2) a + bitVal (ZMod 2) b := by
+  cases a <;> cases b <;> decide
+
+private lemma decide_bitVal_zmod2 (b : Bool) : decide (bitVal (ZMod 2) b = 1) = b := by
+  cases b <;> rfl
+
+private lemma bitVal_zmod2_sum {ι : Type*} [Fintype ι] (f : ι → Bool) :
+    bitVal (ZMod 2) (∑ i : ι, f i) = ∑ i : ι, bitVal (ZMod 2) (f i) :=
+  map_sum ({
+    toFun := bitVal (ZMod 2)
+    map_zero' := rfl
+    map_add' := bitVal_zmod2_add
+  } : Bool →+ ZMod 2) f Finset.univ
+
+/-! ### 2. BMR '90 Garbling and 0-Round Local Evaluation -/
 
 section GarbleEval
 
-variable {n κ nIn nGates : ℕ} (F : BMR90PRF n κ nGates) (k : BMR90WireSeeds n κ nIn nGates)
-  (mask : BMR90MaskShares n nIn nGates) (C : BMRCircuit nIn nGates)
+universe v
 
-/-- Total wire mask `Λ_w = ⊕_{i : Fin n} mask i w` for wire `w`. -/
-@[expose] def bmr90TotalMask (w : BMR90Wire nIn nGates) : Bool :=
-  bmr90ZMod2ToBool (∑ i : Fin n, bmr90BoolToZMod2 (mask i w))
+variable {σ : Signature.{v}} {n κ nIn nOut s : ℕ}
 
-/-- Embedding of `bmr90TotalMask` into `ZMod 2` equals the sum of party mask shares. -/
-theorem bmr90BoolToZMod2_totalMask (w : BMR90Wire nIn nGates) :
-    bmr90BoolToZMod2 (bmr90TotalMask mask w) = ∑ i : Fin n, bmr90BoolToZMod2 (mask i w) :=
-  bmr90BoolToZMod2_zmod2ToBool _
+/-- Total wire mask `Λ_w = ∑_i mask i w` (XOR over all `n` parties). -/
+@[expose] def bmr90TotalMask (mask : BMR90MaskShares n nIn s) (w : Wire nIn s) : Bool :=
+  ∑ i : Fin n, mask i w
 
-/-- Key-share PRF mask for row `(g, α, β)` and target party `j`, given super-keys `(ku, kv)`. -/
-@[expose] def bmr90MaskKey (ku kv : BMR90SuperKey n κ) (g : Fin nGates) (α β : Bool) (j : Fin n) :
-    BMR90Key κ :=
-  ∑ i : Fin n, (F (ku i) (g, α, β, false, some j) + F (kv i) (g, α, β, true, some j))
+/-- Multiparty PRF pad masking row `r` using all `n` parties' keys across its arguments. -/
+@[expose] def bmr90MaskRow [NeZero κ] {τ : Circuit.Topology nIn nOut s}
+    (F : BMR90PRF n κ τ) (k : BMR90WireSeeds n κ nIn s) (r : Garbling.Row τ) : BMR90Row n κ where
+  keys j := ∑ i : Fin n, ∑ arg : Fin (τ.arity r.fst),
+    F (k (i, τ.wires r.fst arg, r.snd arg)) ⟨⟨r, arg⟩, some j⟩
+  bit := ∑ i : Fin n, ∑ arg : Fin (τ.arity r.fst),
+    F (k (i, τ.wires r.fst arg, r.snd arg)) ⟨⟨r, arg⟩, none⟩ ⟨0, NeZero.pos κ⟩
 
-/-- Signal-bit PRF mask for row `(g, α, β)` (using coordinate `0 : Fin κ`), given `(ku, kv)`. -/
-@[expose] def bmr90MaskBit [NeZero κ] (ku kv : BMR90SuperKey n κ) (g : Fin nGates) (α β : Bool) :
-    ZMod 2 :=
-  ∑ i : Fin n, (F (ku i) (g, α, β, false, none) + F (kv i) (g, α, β, true, none)) ⟨0, NeZero.pos κ⟩
+/-- Unmasked plaintext payload of row `r`: the output wire's key for active colour `χ` and `χ`
+as a `ZMod 2` bit. -/
+@[expose] def bmr90PlainRow (C : Circuit σ nIn nOut) (Ieval : Interpretation σ Bool)
+    (k : BMR90WireSeeds n κ nIn C.size) (mask : BMR90MaskShares n nIn C.size)
+    (r : Garbling.Row C.topology) : BMR90Row n κ :=
+  let χ :=
+    Ieval (C.program.lines r.fst).op
+      (fun arg => r.snd arg + bmr90TotalMask mask (C.topology.wires r.fst arg)) +
+      bmr90TotalMask mask (.gate r.fst)
+  { keys := fun j => k (j, .gate r.fst, χ)
+    bit := bitVal (ZMod 2) χ }
 
-/-- External (masked) output bit `χ(g, α, β) = op_g(α ⊕ Λ_u, β ⊕ Λ_v) ⊕ Λ_w`. -/
-@[expose] def bmr90GateOutBit (g : Fin nGates) (α β : Bool) : Bool :=
-  xor (C.op g (xor α (bmr90TotalMask mask (C.leftWire g)))
-        (xor β (bmr90TotalMask mask (C.rightWire g))))
-      (bmr90TotalMask mask (bmr90GateWire g))
-
-/-- BMR '90 garbled gate row `(g, α, β)`: encrypts party `j`'s output wire seed
-`k j w (χ g α β)` under `bmr90MaskKey` and encrypts the external output bit `χ g α β` under
-`bmr90MaskBit`. -/
-@[expose] def bmrGarbleRow [NeZero κ] (g : Fin nGates) (α β : Bool) : BMR90Row n κ :=
-  let u := C.leftWire g
-  let v := C.rightWire g
-  let w := bmr90GateWire g
-  let χ := bmr90GateOutBit mask C g α β
-  (fun j => bmr90MaskKey F (fun i => k i u α) (fun i => k i v β) g α β j + k j w χ,
-   bmr90MaskBit F (fun i => k i u α) (fun i => k i v β) g α β + bmr90BoolToZMod2 χ)
+/-- A single encrypted row `r` of the BMR '90 garbled table. -/
+@[expose] def bmr90GarbleRow [NeZero κ] (C : Circuit σ nIn nOut) (F : BMR90PRF n κ C.topology)
+    (Ieval : Interpretation σ Bool) (k : BMR90WireSeeds n κ nIn C.size)
+    (mask : BMR90MaskShares n nIn C.size) (r : Garbling.Row C.topology) : BMR90Row n κ :=
+  bmr90PlainRow C Ieval k mask r + bmr90MaskRow F k r
 
 /-- Full BMR '90 garbled table for circuit `C`. -/
-@[expose] def bmr90GarbleTable [NeZero κ] : BMR90Table n κ nGates :=
-  fun r => bmrGarbleRow F k mask C r.gate r.leftBit r.rightBit
+@[expose] def bmr90GarbleTable [NeZero κ] (C : Circuit σ nIn nOut) (F : BMR90PRF n κ C.topology)
+    (Ieval : Interpretation σ Bool) (k : BMR90WireSeeds n κ nIn C.size)
+    (mask : BMR90MaskShares n nIn C.size) : BMR90Table C.topology n κ :=
+  bmr90GarbleRow C F Ieval k mask
 
-/-- Active external (masked) signal bit `z_w = v_w ⊕ Λ_w` on wire `w` for input `x`. -/
-@[expose] def bmr90ActiveBit (x : Fin nIn → Bool) (w : BMR90Wire nIn nGates) : Bool :=
-  xor (C.evalWire x w) (bmr90TotalMask mask w)
+/-- Active external (masked) signal bit `z_w = v_w + Λ_w` on wire `w` for input `x`. -/
+@[expose] def bmr90ActiveBit (C : Circuit σ nIn nOut) (Ieval : Interpretation σ Bool)
+    (mask : BMR90MaskShares n nIn C.size) (x : Fin nIn → Bool) (w : Wire nIn C.size) : Bool :=
+  C.program.trace Ieval x w + bmr90TotalMask mask w
 
-/-- Active super-key `K_w = (k_0,w,z_w, ..., k_{n-1},w,z_w)` on wire `w` for input `x`. -/
-@[expose] def bmr90ActiveKey (x : Fin nIn → Bool) (w : BMR90Wire nIn nGates) : BMR90SuperKey n κ :=
-  fun j => k j w (bmr90ActiveBit mask C x w)
+/-- Active super-key `K_w = (k_{0,w,z_w}, ..., k_{n-1,w,z_w})` on wire `w` for input `x`. -/
+@[expose] def bmr90ActiveKey (C : Circuit σ nIn nOut) (Ieval : Interpretation σ Bool)
+    (k : BMR90WireSeeds n κ nIn C.size) (mask : BMR90MaskShares n nIn C.size)
+    (x : Fin nIn → Bool) (w : Wire nIn C.size) : BMR90SuperKey n κ :=
+  fun j => k (j, w, bmr90ActiveBit C Ieval mask x w)
 
-/-- On the active input bits `(z_u, z_v)`, `bmr90GateOutBit` equals the active output bit `z_w`. -/
-theorem bmr90GateOutBit_active (x : Fin nIn → Bool) (g : Fin nGates) :
-    bmr90GateOutBit mask C g (bmr90ActiveBit mask C x (C.leftWire g))
-        (bmr90ActiveBit mask C x (C.rightWire g)) = bmr90ActiveBit mask C x (bmr90GateWire g) := by
-  simp only [bmr90GateOutBit, bmr90ActiveBit, Bool.xor_assoc, Bool.xor_self, Bool.xor_false,
-    C.evalWire_gate]
+private lemma bmr90PlainRow_trace (C : Circuit σ nIn nOut) (Ieval : Interpretation σ Bool)
+    (k : BMR90WireSeeds n κ nIn C.size) (mask : BMR90MaskShares n nIn C.size)
+    (x : Fin nIn → Bool) (g : Fin C.size) :
+    bmr90PlainRow C Ieval k mask
+        ⟨g, fun arg => bmr90ActiveBit C Ieval mask x (C.topology.wires g arg)⟩ =
+      { keys := bmr90ActiveKey C Ieval k mask x (.gate g)
+        bit := bitVal (ZMod 2) (bmr90ActiveBit C Ieval mask x (.gate g)) } := by
+  simp only [bmr90PlainRow, bmr90ActiveBit, add_assoc, BooleanRing.add_self, add_zero]
+  dsimp only [Circuit.topology]
+  rw [← C.program.trace_gate Ieval x g]
+  rfl
 
-/-- 0-round local evaluation of a single BMR '90 garbled gate `g`. -/
-@[expose] def bmr90EvalGate [NeZero κ] (table : BMR90Table n κ nGates) (g : Fin nGates)
-    (zu zv : Bool) (ku kv : BMR90SuperKey n κ) : BMR90SuperKey n κ × Bool :=
-  let row := table ⟨g, zu, zv⟩
-  (fun j => row.1 j + bmr90MaskKey F ku kv g zu zv j,
-   bmr90ZMod2ToBool (row.2 + bmr90MaskBit F ku kv g zu zv))
+/-- One local evaluation step of a BMR '90 garbled table on a wire labelling. -/
+@[expose] def bmr90EvalStep [NeZero κ] (τ : Circuit.Topology nIn nOut s)
+    (F : BMR90PRF n κ τ) (table : BMR90Table τ n κ)
+    (inLabels : Fin nIn → BMR90SuperKey n κ × Bool)
+    (labels : Wire nIn s → BMR90SuperKey n κ × Bool) :
+    Wire nIn s → BMR90SuperKey n κ × Bool
+  | .input i => inLabels i
+  | .gate g =>
+    let r : Garbling.Row τ := ⟨g, fun arg => (labels (τ.wires g arg)).snd⟩
+    let pad : BMR90Row n κ := {
+      keys := fun j => ∑ i : Fin n, ∑ arg : Fin (τ.arity g),
+        F ((labels (τ.wires g arg)).fst i) ⟨⟨r, arg⟩, some j⟩
+      bit := ∑ i : Fin n, ∑ arg : Fin (τ.arity g),
+        F ((labels (τ.wires g arg)).fst i) ⟨⟨r, arg⟩, none⟩ ⟨0, NeZero.pos κ⟩ }
+    let unmasked := table r + pad
+    (unmasked.keys, decide (unmasked.bit = 1))
 
-/-- **Single-gate correctness of BMR '90 evaluation**: evaluating gate `g` on active super-keys
-`(K_u, K_v)` and active external bits `(z_u, z_v)` recovers `(K_w, z_w)`. -/
-theorem bmr90Gate_eval_correct [NeZero κ] (x : Fin nIn → Bool) (g : Fin nGates) :
-    bmr90EvalGate F (bmr90GarbleTable F k mask C) g
-        (bmr90ActiveBit mask C x (C.leftWire g)) (bmr90ActiveBit mask C x (C.rightWire g))
-        (bmr90ActiveKey k mask C x (C.leftWire g)) (bmr90ActiveKey k mask C x (C.rightWire g)) =
-      (bmr90ActiveKey k mask C x (bmr90GateWire g), bmr90ActiveBit mask C x (bmr90GateWire g)) := by
-  unfold bmr90EvalGate bmr90GarbleTable bmrGarbleRow bmr90ActiveKey
-  dsimp only
-  rw [bmr90GateOutBit_active]
-  refine Prod.ext (funext fun j => ?_) ?_
-  · dsimp only
-    rw [add_comm _ (k j _ _), bmr90Key_add_cancel_right]
-  · dsimp only
-    rw [add_comm _ (bmr90BoolToZMod2 _), bmr90ZMod2_add_cancel_right, bmr90ZMod2ToBool_boolToZMod2]
+/-- Iterated 0-round local evaluation producing the active `(K_w, z_w)` label on each output. -/
+@[expose] def bmr90Evaluate [NeZero κ] (τ : Circuit.Topology nIn nOut s)
+    (F : BMR90PRF n κ τ) (table : BMR90Table τ n κ)
+    (inLabels : Fin nIn → BMR90SuperKey n κ × Bool) : Fin nOut → BMR90SuperKey n κ × Bool :=
+  fun o => (bmr90EvalStep τ F table inLabels)^[nIn + s] 0 (τ.outputs o)
 
-/-- 0-round local wire evaluation returning `(K_w, z_w)` on wire `w`. -/
-@[expose] def bmr90EvalWire [NeZero κ] (table : BMR90Table n κ nGates) (inBits : Fin nIn → Bool)
-    (inKeys : Fin nIn → BMR90SuperKey n κ) (w : BMR90Wire nIn nGates) : BMR90SuperKey n κ × Bool :=
-  C.foldWire (fun i => (inKeys i, inBits i))
-    (fun g lV rV => bmr90EvalGate F table g lV.2 rV.2 lV.1 rV.1) (0, false) w
+/-- **0-round local BMR '90 evaluation**: evaluates the garbled table on input labels and decodes
+each output wire using `outMasks`. -/
+@[expose] def bmr90Eval [NeZero κ] (τ : Circuit.Topology nIn nOut s)
+    (F : BMR90PRF n κ τ) (table : BMR90Table τ n κ)
+    (inLabels : Fin nIn → BMR90SuperKey n κ × Bool) (outMasks : Fin nOut → Bool) :
+    Fin nOut → Bool :=
+  Garbling.decode outMasks (bmr90Evaluate τ F table inLabels)
 
-/-- **0-round local BMR '90 evaluation**: evaluates the garbled circuit purely locally from the
-garbled table, active input bits, active input super-keys, and output wire mask. -/
-@[expose] def bmr90Eval [NeZero κ] (table : BMR90Table n κ nGates) (inBits : Fin nIn → Bool)
-    (inKeys : Fin nIn → BMR90SuperKey n κ) (outMask : Bool) : Bool :=
-  xor (bmr90EvalWire F C table inBits inKeys C.outWire).2 outMask
+/-- On an ordered topology, one round of BMR '90 evaluation is local. -/
+theorem isLocal_bmr90EvalStep [NeZero κ] {τ : Circuit.Topology nIn nOut s}
+    (hτ : τ.IsOrdered) (F : BMR90PRF n κ τ) (table : BMR90Table τ n κ)
+    (inLabels : Fin nIn → BMR90SuperKey n κ × Bool) :
+    IsLocal (bmr90EvalStep τ F table inLabels) := by
+  intro A B w h
+  cases w with
+  | input _ => rfl
+  | gate g =>
+    exact congrArg (fun a : Fin (τ.arity g) → BMR90SuperKey n κ × Bool =>
+      let r : Garbling.Row τ := ⟨g, fun arg => (a arg).snd⟩
+      let pad : BMR90Row n κ := {
+        keys := fun j => ∑ i : Fin n, ∑ arg : Fin (τ.arity g),
+          F ((a arg).fst i) ⟨⟨r, arg⟩, some j⟩
+        bit := ∑ i : Fin n, ∑ arg : Fin (τ.arity g),
+          F ((a arg).fst i) ⟨⟨r, arg⟩, none⟩ ⟨0, NeZero.pos κ⟩ }
+      let unmasked := table r + pad
+      (unmasked.keys, decide (unmasked.bit = 1)))
+      (funext fun arg => h _ (hτ g arg))
 
-/-- Unfolding `bmr90EvalWire` on an input wire. -/
-@[simp] theorem bmr90EvalWire_input [NeZero κ] (table : BMR90Table n κ nGates)
-    (inBits : Fin nIn → Bool) (inKeys : Fin nIn → BMR90SuperKey n κ) (i : Fin nIn) :
-    bmr90EvalWire F C table inBits inKeys (bmr90InputWire i) = (inKeys i, inBits i) :=
-  C.foldWire_input _ _ _ i
+/-- The active wire labelling is a fixed point of `bmr90EvalStep` on the garbled table. -/
+theorem bmr90EvalStep_active [NeZero κ] (C : Circuit σ nIn nOut) (F : BMR90PRF n κ C.topology)
+    (Ieval : Interpretation σ Bool) (k : BMR90WireSeeds n κ nIn C.size)
+    (mask : BMR90MaskShares n nIn C.size) (x : Fin nIn → Bool) (w : Wire nIn C.size) :
+    bmr90EvalStep C.topology F (bmr90GarbleTable C F Ieval k mask)
+        (fun i => (bmr90ActiveKey C Ieval k mask x (.input i),
+          bmr90ActiveBit C Ieval mask x (.input i)))
+        (fun w' => (bmr90ActiveKey C Ieval k mask x w', bmr90ActiveBit C Ieval mask x w')) w =
+      (bmr90ActiveKey C Ieval k mask x w, bmr90ActiveBit C Ieval mask x w) := by
+  cases w with
+  | input _ => rfl
+  | gate g =>
+    dsimp only [bmr90EvalStep, bmr90GarbleTable, bmr90GarbleRow]
+    have hrow :
+        bmr90PlainRow C Ieval k mask
+            ⟨g, fun arg => bmr90ActiveBit C Ieval mask x (C.topology.wires g arg)⟩ +
+          bmr90MaskRow F k
+            ⟨g, fun arg => bmr90ActiveBit C Ieval mask x (C.topology.wires g arg)⟩ +
+          { keys := fun j => ∑ i : Fin n, ∑ arg : Fin (C.topology.arity g),
+              F (bmr90ActiveKey C Ieval k mask x (C.topology.wires g arg) i)
+                ⟨⟨⟨g, fun arg => bmr90ActiveBit C Ieval mask x (C.topology.wires g arg)⟩, arg⟩,
+                  some j⟩
+            bit := ∑ i : Fin n, ∑ arg : Fin (C.topology.arity g),
+              F (bmr90ActiveKey C Ieval k mask x (C.topology.wires g arg) i)
+                ⟨⟨⟨g, fun arg => bmr90ActiveBit C Ieval mask x (C.topology.wires g arg)⟩, arg⟩,
+                  none⟩ ⟨0, NeZero.pos κ⟩ } =
+        bmr90PlainRow C Ieval k mask
+          ⟨g, fun arg => bmr90ActiveBit C Ieval mask x (C.topology.wires g arg)⟩ :=
+      bmr90Row_add_cancel_right _ _
+    have htr := hrow.trans (bmr90PlainRow_trace C Ieval k mask x g)
+    exact Prod.ext (congrArg BMR90Row.keys htr)
+      ((congrArg (fun u : BMR90Row n κ => decide (u.bit = 1)) htr).trans (decide_bitVal_zmod2 _))
 
-/-- Unfolding `bmr90EvalWire` on a gate output wire. -/
-theorem bmr90EvalWire_gate [NeZero κ] (table : BMR90Table n κ nGates) (inBits : Fin nIn → Bool)
-    (inKeys : Fin nIn → BMR90SuperKey n κ) (g : Fin nGates) :
-    bmr90EvalWire F C table inBits inKeys (bmr90GateWire g) =
-      bmr90EvalGate F table g
-        (bmr90EvalWire F C table inBits inKeys (C.leftWire g)).2
-        (bmr90EvalWire F C table inBits inKeys (C.rightWire g)).2
-        (bmr90EvalWire F C table inBits inKeys (C.leftWire g)).1
-        (bmr90EvalWire F C table inBits inKeys (C.rightWire g)).1 :=
-  C.foldWire_gate _ _ _ g
-
-/-- Wire-level correctness: 0-round local evaluation recovers `(K_w, z_w)` on every wire `w`. -/
-theorem bmr90EvalWire_correct [NeZero κ] (x : Fin nIn → Bool) (w : BMR90Wire nIn nGates) :
-    bmr90EvalWire F C (bmr90GarbleTable F k mask C)
-        (fun i => bmr90ActiveBit mask C x (bmr90InputWire i))
-        (fun i => bmr90ActiveKey k mask C x (bmr90InputWire i)) w =
-      (bmr90ActiveKey k mask C x w, bmr90ActiveBit mask C x w) := by
-  apply C.wire_induction _ _ w
-  · intro i
-    exact bmr90EvalWire_input F C _ _ _ i
-  · intro g hl hr
-    rw [bmr90EvalWire_gate, hl, hr]
-    exact bmr90Gate_eval_correct F k mask C x g
-
-/-- **Full circuit correctness of BMR '90**: for every Boolean circuit `C`, input `x`, PRF `F`,
-wire seeds `k`, and mask shares `mask`, 0-round local evaluation `bmr90Eval` returns `C.eval x`. -/
-theorem bmr90Eval_correct [NeZero κ] (x : Fin nIn → Bool) :
-    bmr90Eval F C (bmr90GarbleTable F k mask C)
-        (fun i => bmr90ActiveBit mask C x (bmr90InputWire i))
-        (fun i => bmr90ActiveKey k mask C x (bmr90InputWire i))
-        (bmr90TotalMask mask C.outWire) = C.eval x := by
-  rw [bmr90Eval, bmr90EvalWire_correct]
-  simp only [bmr90ActiveBit, BMRCircuit.eval, Bool.xor_assoc, Bool.xor_self, Bool.xor_false]
+/-- **Full circuit correctness of BMR '90 evaluation**: for every circuit `C`, input `x`, PRF
+`F`, wire seeds `k`, and mask shares `mask`, 0-round local evaluation returns `C.eval Ieval x`. -/
+theorem bmr90Eval_correct [NeZero κ] (C : Circuit σ nIn nOut) (F : BMR90PRF n κ C.topology)
+    (Ieval : Interpretation σ Bool) (k : BMR90WireSeeds n κ nIn C.size)
+    (mask : BMR90MaskShares n nIn C.size) (x : Fin nIn → Bool) :
+    bmr90Eval C.topology F (bmr90GarbleTable C F Ieval k mask)
+        (fun i => (bmr90ActiveKey C Ieval k mask x (.input i),
+          bmr90ActiveBit C Ieval mask x (.input i)))
+        (fun o => bmr90TotalMask mask (C.outputs o)) =
+      C.eval Ieval x := by
+  funext o
+  have hfix : (bmr90EvalStep C.topology F (bmr90GarbleTable C F Ieval k mask)
+      (fun i => (bmr90ActiveKey C Ieval k mask x (.input i),
+        bmr90ActiveBit C Ieval mask x (.input i))))^[nIn + C.size] 0 =
+      fun w => (bmr90ActiveKey C Ieval k mask x w, bmr90ActiveBit C Ieval mask x w) :=
+    (isLocal_bmr90EvalStep C.isOrdered_topology F _ _).iterate_eq_of_isFixed 0
+      (funext (bmr90EvalStep_active C F Ieval k mask x))
+  simp only [bmr90Eval, bmr90Evaluate, Garbling.decode, hfix]
+  change C.program.trace Ieval x (C.outputs o) + bmr90TotalMask mask (C.outputs o) +
+    bmr90TotalMask mask (C.outputs o) = C.program.trace Ieval x (C.outputs o)
+  rw [add_assoc, BooleanRing.add_self, add_zero]
 
 end GarbleEval
 
-/-! ### 3. Constant-Round Garbling: Degree-3 Polynomials and BGW Instantiation -/
-
-/-- Locally computable party inputs for a single garbled gate row bit. -/
-inductive BMR90LocalVar (n : ℕ) where
-  /-- Party `i`'s mask share `λ_u^{(i)}` on the gate's left input wire. -/
-  | maskLeft (i : Fin n)
-  /-- Party `i`'s mask share `λ_v^{(i)}` on the gate's right input wire. -/
-  | maskRight (i : Fin n)
-  /-- Party `i`'s mask share `λ_w^{(i)}` on the gate's output wire. -/
-  | maskOut (i : Fin n)
-  /-- Party `i`'s locally computed left-slot PRF output bit. -/
-  | prfLeft (i : Fin n)
-  /-- Party `i`'s locally computed right-slot PRF output bit. -/
-  | prfRight (i : Fin n)
-  /-- Target party `j`'s output wire seed bit for external bit `false`. -/
-  | outSeedFalse
-  /-- Target party `j`'s output wire seed bit for external bit `true`. -/
-  | outSeedTrue
-  deriving DecidableEq
+/-! ### 3. Depth-Independent Degree-3 Polynomial Representation (`Boolean.signature`) -/
 
 section DegreeThree
 
 open MvPolynomial
 
-/-- Algebraic normal form over `ZMod 2` of any binary Boolean gate `op` composed with `px, py`. -/
-@[expose] noncomputable def bmr90GatePoly {σ : Type*} (op : Bool → Bool → Bool)
-    (px py : MvPolynomial σ (ZMod 2)) : MvPolynomial σ (ZMod 2) :=
-  let c00 := bmr90BoolToZMod2 (op false false)
-  let c10 := bmr90BoolToZMod2 (op true false)
-  let c01 := bmr90BoolToZMod2 (op false true)
-  let c11 := bmr90BoolToZMod2 (op true true)
-  C c00 + C (c00 + c10) * px + C (c00 + c01) * py + C (c00 + c10 + c01 + c11) * (px * py)
+/-- Party-held local variables entering one bit of a `Boolean.signature` BMR '90 row. -/
+inductive BMR90LocalVar (n arity : ℕ) : Type
+  /-- Party `party`'s signal mask share on argument wire `arg`. -/
+  | maskArg (arg : Fin arity) (party : Fin n)
+  /-- Party `party`'s signal mask share on the gate output wire. -/
+  | maskOut (party : Fin n)
+  /-- Party `party`'s PRF pad bit evaluated at argument `arg`. -/
+  | prfArg (arg : Fin arity) (party : Fin n)
+  /-- Output key bit for colour `false`. -/
+  | outSeedFalse
+  /-- Output key bit for colour `true`. -/
+  | outSeedTrue
+  deriving DecidableEq
 
-private lemma bmr90GatePoly_eval {σ : Type*} (op : Bool → Bool → Bool)
-    (px py : MvPolynomial σ (ZMod 2)) (env : σ → ZMod 2) :
-    eval env (bmr90GatePoly op px py) =
-      bmr90BoolToZMod2 (op (bmr90ZMod2ToBool (eval env px)) (bmr90ZMod2ToBool (eval env py))) := by
-  have h4 : ∀ (a b c d x y : ZMod 2),
-      a + (a + b) * x + (a + c) * y + (a + b + c + d) * (x * y) =
-        if x = 1 then (if y = 1 then d else b) else (if y = 1 then c else a) := by
-    intro a b c d x y
-    fin_cases a <;> fin_cases b <;> fin_cases c <;> fin_cases d <;>
-      fin_cases x <;> fin_cases y <;> decide
-  simp only [bmr90GatePoly, map_add, map_mul, eval_C, h4, bmr90ZMod2ToBool]
-  split_ifs with hx hy hy <;> simp only [hx, hy, decide_true, decide_false]
+/-- Degree-`≤ 2` polynomial over `ZMod 2` computing a De Morgan gate `Boolean.Op`. -/
+@[expose] noncomputable def bmr90BoolOpPoly {σ' : Type*} (op : Boolean.Op)
+    (p : Fin (Boolean.signature.Arity op) → MvPolynomial σ' (ZMod 2)) : MvPolynomial σ' (ZMod 2) :=
+  match op with
+  | .const b => C (bitVal (ZMod 2) b)
+  | .not => 1 + p 0
+  | .and => p 0 * p 1
+  | .or => p 0 + p 1 + p 0 * p 1
 
-/-- Explicit degree-`≤ 2` polynomial over `ZMod 2` for `χ(g, α, β)` (depth-independent). -/
-@[expose] noncomputable def bmr90ChiPoly (n : ℕ) (op : Bool → Bool → Bool) (α β : Bool) :
-    MvPolynomial (BMR90LocalVar n) (ZMod 2) :=
-  let px := C (bmr90BoolToZMod2 α) + ∑ i : Fin n, X (.maskLeft i)
-  let py := C (bmr90BoolToZMod2 β) + ∑ i : Fin n, X (.maskRight i)
-  bmr90GatePoly op px py + ∑ i : Fin n, X (.maskOut i)
+private lemma bmr90BoolOpPoly_eval {σ' : Type*} (op : Boolean.Op)
+    (p : Fin (Boolean.signature.Arity op) → MvPolynomial σ' (ZMod 2)) (env : σ' → ZMod 2) :
+    eval env (bmr90BoolOpPoly op p) =
+      bitVal (ZMod 2) (Boolean.interpretation op fun arg => decide (eval env (p arg) = 1)) := by
+  cases op with
+  | const b => simp [bmr90BoolOpPoly, Boolean.interpretation]
+  | not =>
+    have hnot (a : ZMod 2) : 1 + a = bitVal (ZMod 2) (!decide (a = 1)) := by
+      fin_cases a <;> decide
+    simpa only [bmr90BoolOpPoly, map_add, map_one, Boolean.interpretation] using
+      hnot (eval env (p 0))
+  | and =>
+    have hand (a b : ZMod 2) : a * b = bitVal (ZMod 2) (decide (a = 1) && decide (b = 1)) := by
+      fin_cases a <;> fin_cases b <;> decide
+    simpa only [bmr90BoolOpPoly, map_mul, Boolean.interpretation] using
+      hand (eval env (p 0)) (eval env (p 1))
+  | or =>
+    have hor (a b : ZMod 2) :
+        a + b + a * b = bitVal (ZMod 2) (decide (a = 1) || decide (b = 1)) := by
+      fin_cases a <;> fin_cases b <;> decide
+    simpa only [bmr90BoolOpPoly, map_add, map_mul, Boolean.interpretation] using
+      hor (eval env (p 0)) (eval env (p 1))
+
+/-- Explicit degree-`≤ 2` polynomial over `ZMod 2` for masked output colour `χ` of row `colour`
+at a `Boolean.Op` gate (independent of circuit size and depth). -/
+@[expose] noncomputable def bmr90ChiPoly (n : ℕ) (op : Boolean.Op)
+    (colour : Fin (Boolean.signature.Arity op) → Bool) :
+    MvPolynomial (BMR90LocalVar n (Boolean.signature.Arity op)) (ZMod 2) :=
+  let p := fun arg =>
+    C (bitVal (ZMod 2) (colour arg)) + ∑ i : Fin n, X (.maskArg arg i)
+  bmr90BoolOpPoly op p + ∑ i : Fin n, X (.maskOut i)
 
 /-- Explicit degree-`≤ 3` polynomial over `ZMod 2` for bit `b` of party `j`'s encrypted output
-key share in row `(g, α, β)` (independent of circuit size and depth). -/
-@[expose] noncomputable def bmr90GarbleRowKeyPoly (n : ℕ) (op : Bool → Bool → Bool)
-    (α β : Bool) : MvPolynomial (BMR90LocalVar n) (ZMod 2) :=
-  (∑ i : Fin n, (X (.prfLeft i) + X (.prfRight i))) + X .outSeedFalse +
-    bmr90ChiPoly n op α β * (X .outSeedFalse + X .outSeedTrue)
+key share in a `Boolean.Op` gate row (independent of circuit size and depth; algebraic step toward
+constant-round `MPC.Protocol` garbling in #13567). -/
+@[expose] noncomputable def bmr90GarbleRowKeyPoly (n : ℕ) (op : Boolean.Op)
+    (colour : Fin (Boolean.signature.Arity op) → Bool) :
+    MvPolynomial (BMR90LocalVar n (Boolean.signature.Arity op)) (ZMod 2) :=
+  (∑ i : Fin n, ∑ arg : Fin (Boolean.signature.Arity op), X (.prfArg arg i)) +
+    X .outSeedFalse + bmr90ChiPoly n op colour * (X .outSeedFalse + X .outSeedTrue)
 
-/-- Explicit degree-`≤ 2` polynomial over `ZMod 2` for the encrypted output signal bit of
-row `(g, α, β)` (independent of circuit size and depth). -/
-@[expose] noncomputable def bmr90GarbleRowSignalPoly (n : ℕ) (op : Bool → Bool → Bool)
-    (α β : Bool) : MvPolynomial (BMR90LocalVar n) (ZMod 2) :=
-  (∑ i : Fin n, (X (.prfLeft i) + X (.prfRight i))) + bmr90ChiPoly n op α β
+/-- Explicit degree-`≤ 2` polynomial over `ZMod 2` for the encrypted output signal bit in a
+`Boolean.Op` gate row (independent of circuit size and depth). -/
+@[expose] noncomputable def bmr90GarbleRowSignalPoly (n : ℕ) (op : Boolean.Op)
+    (colour : Fin (Boolean.signature.Arity op) → Bool) :
+    MvPolynomial (BMR90LocalVar n (Boolean.signature.Arity op)) (ZMod 2) :=
+  (∑ i : Fin n, ∑ arg : Fin (Boolean.signature.Arity op), X (.prfArg arg i)) +
+    bmr90ChiPoly n op colour
 
-/-- Parties' local variable assignment for bit `b` of party `j`'s key share in row `(g, α, β)`. -/
-@[expose] def bmr90LocalKeyAssign {n κ nIn nGates : ℕ} (F : BMR90PRF n κ nGates)
-    (k : BMR90WireSeeds n κ nIn nGates) (mask : BMR90MaskShares n nIn nGates)
-    (C : BMRCircuit nIn nGates) (g : Fin nGates) (α β : Bool) (j : Fin n) (b : Fin κ) :
-    BMR90LocalVar n → ZMod 2
-  | .maskLeft i => bmr90BoolToZMod2 (mask i (C.leftWire g))
-  | .maskRight i => bmr90BoolToZMod2 (mask i (C.rightWire g))
-  | .maskOut i => bmr90BoolToZMod2 (mask i (bmr90GateWire g))
-  | .prfLeft i => F (k i (C.leftWire g) α) (g, α, β, false, some j) b
-  | .prfRight i => F (k i (C.rightWire g) β) (g, α, β, true, some j) b
-  | .outSeedFalse => k j (bmr90GateWire g) false b
-  | .outSeedTrue => k j (bmr90GateWire g) true b
+/-- Degree bound (`≤ 3`) on `bmr90GarbleRowKeyPoly`, independent of circuit size and depth. -/
+theorem bmr90GarbleRowKeyPoly_totalDegree (n : ℕ) (op : Boolean.Op)
+    (colour : Fin (Boolean.signature.Arity op) → Bool) :
+    (bmr90GarbleRowKeyPoly n op colour).totalDegree ≤ 3 := by
+  cases op <;> total_degree [bmr90GarbleRowKeyPoly, bmr90ChiPoly, bmr90BoolOpPoly]
 
-/-- Parties' local variable assignment for the encrypted signal bit of row `(g, α, β)`. -/
-@[expose] def bmr90LocalSignalAssign {n κ nIn nGates : ℕ} [NeZero κ] (F : BMR90PRF n κ nGates)
-    (k : BMR90WireSeeds n κ nIn nGates) (mask : BMR90MaskShares n nIn nGates)
-    (C : BMRCircuit nIn nGates) (g : Fin nGates) (α β : Bool) : BMR90LocalVar n → ZMod 2
-  | .maskLeft i => bmr90BoolToZMod2 (mask i (C.leftWire g))
-  | .maskRight i => bmr90BoolToZMod2 (mask i (C.rightWire g))
-  | .maskOut i => bmr90BoolToZMod2 (mask i (bmr90GateWire g))
-  | .prfLeft i => F (k i (C.leftWire g) α) (g, α, β, false, none) ⟨0, NeZero.pos κ⟩
-  | .prfRight i => F (k i (C.rightWire g) β) (g, α, β, true, none) ⟨0, NeZero.pos κ⟩
+/-- Degree bound (`≤ 2`) on `bmr90GarbleRowSignalPoly`, independent of circuit size and depth. -/
+theorem bmr90GarbleRowSignalPoly_totalDegree (n : ℕ) (op : Boolean.Op)
+    (colour : Fin (Boolean.signature.Arity op) → Bool) :
+    (bmr90GarbleRowSignalPoly n op colour).totalDegree ≤ 2 := by
+  cases op <;> total_degree [bmr90GarbleRowSignalPoly, bmr90ChiPoly, bmr90BoolOpPoly]
+
+/-- Local variable assignment for bit `b` of party `j`'s key share in row `⟨g, colour⟩`. -/
+@[expose] def bmr90LocalKeyAssign {n κ nIn nOut : ℕ}
+    (circ : Circuit Boolean.signature nIn nOut) (F : BMR90PRF n κ circ.topology)
+    (k : BMR90WireSeeds n κ nIn circ.size) (mask : BMR90MaskShares n nIn circ.size)
+    (g : Fin circ.size) (colour : Fin (circ.topology.arity g) → Bool) (j : Fin n) (b : Fin κ) :
+    BMR90LocalVar n (Boolean.signature.Arity (circ.program.lines g).op) → ZMod 2
+  | .maskArg arg i => bitVal (ZMod 2) (mask i ((circ.program.lines g).wires arg))
+  | .maskOut i => bitVal (ZMod 2) (mask i (.gate g))
+  | .prfArg arg i =>
+    F (k (i, (circ.program.lines g).wires arg, colour arg)) ⟨⟨⟨g, colour⟩, arg⟩, some j⟩ b
+  | .outSeedFalse => k (j, .gate g, false) b
+  | .outSeedTrue => k (j, .gate g, true) b
+
+/-- Local variable assignment for the encrypted signal bit in row `⟨g, colour⟩`. -/
+@[expose] def bmr90LocalSignalAssign {n κ nIn nOut : ℕ} [NeZero κ]
+    (circ : Circuit Boolean.signature nIn nOut) (F : BMR90PRF n κ circ.topology)
+    (k : BMR90WireSeeds n κ nIn circ.size) (mask : BMR90MaskShares n nIn circ.size)
+    (g : Fin circ.size) (colour : Fin (circ.topology.arity g) → Bool) :
+    BMR90LocalVar n (Boolean.signature.Arity (circ.program.lines g).op) → ZMod 2
+  | .maskArg arg i => bitVal (ZMod 2) (mask i ((circ.program.lines g).wires arg))
+  | .maskOut i => bitVal (ZMod 2) (mask i (.gate g))
+  | .prfArg arg i =>
+    F (k (i, (circ.program.lines g).wires arg, colour arg))
+      ⟨⟨⟨g, colour⟩, arg⟩, none⟩ ⟨0, NeZero.pos κ⟩
   | .outSeedFalse => 0
   | .outSeedTrue => 0
 
-private lemma bmr90ChiPoly_eval_of_masks {n nIn nGates : ℕ} (mask : BMR90MaskShares n nIn nGates)
-    (C : BMRCircuit nIn nGates) (g : Fin nGates) (α β : Bool) (env : BMR90LocalVar n → ZMod 2)
-    (hl : ∀ i, env (.maskLeft i) = bmr90BoolToZMod2 (mask i (C.leftWire g)))
-    (hr : ∀ i, env (.maskRight i) = bmr90BoolToZMod2 (mask i (C.rightWire g)))
-    (ho : ∀ i, env (.maskOut i) = bmr90BoolToZMod2 (mask i (bmr90GateWire g))) :
-    eval env (bmr90ChiPoly n (C.op g) α β) = bmr90BoolToZMod2 (bmr90GateOutBit mask C g α β) := by
-  simp only [bmr90ChiPoly, map_add, bmr90GatePoly_eval, eval_C, map_sum, eval_X, hl, hr, ho,
-    ← bmr90BoolToZMod2_totalMask, ← bmr90BoolToZMod2_xor, bmr90ZMod2ToBool_boolToZMod2,
-    bmr90GateOutBit]
+private lemma bmr90ChiPoly_eval_of_masks {n nIn nOut : ℕ}
+    (circ : Circuit Boolean.signature nIn nOut) (mask : BMR90MaskShares n nIn circ.size)
+    (g : Fin circ.size) (colour : Fin (Boolean.signature.Arity (circ.program.lines g).op) → Bool)
+    (env : BMR90LocalVar n (Boolean.signature.Arity (circ.program.lines g).op) → ZMod 2)
+    (harg : ∀ arg i, env (.maskArg arg i) =
+      bitVal (ZMod 2) (mask i ((circ.program.lines g).wires arg)))
+    (hout : ∀ i, env (.maskOut i) = bitVal (ZMod 2) (mask i (.gate g))) :
+    eval env (bmr90ChiPoly n (circ.program.lines g).op colour) =
+      bitVal (ZMod 2)
+        (Boolean.interpretation (circ.program.lines g).op
+          (fun arg => colour arg + bmr90TotalMask mask ((circ.program.lines g).wires arg)) +
+          bmr90TotalMask mask (.gate g)) := by
+  simp only [bmr90ChiPoly, map_add, bmr90BoolOpPoly_eval, eval_C, map_sum, eval_X, harg, hout,
+    bmr90TotalMask, ← bitVal_zmod2_sum, ← bitVal_zmod2_add, decide_bitVal_zmod2]
 
-/-- **Constant-round garbling theorem (BMR '90)**: every garbled gate row bit — both every key
-share bit `(bmrGarbleRow ...).1 j b` and the encrypted signal bit `(bmrGarbleRow ...).2` — is an
-exact evaluation of an explicit multivariate polynomial over `ZMod 2` in the parties' locally
-computable values `(mask, k, F(k))` of total degree at most `3` (and `≤ 2` for the signal bit),
-independent of circuit size `nGates` and circuit depth `D`. -/
-theorem bmr90_garbleRow_degree_three {n κ nIn nGates : ℕ} [NeZero κ] (F : BMR90PRF n κ nGates)
-    (k : BMR90WireSeeds n κ nIn nGates) (mask : BMR90MaskShares n nIn nGates)
-    (C : BMRCircuit nIn nGates) (g : Fin nGates) (α β : Bool) (j : Fin n) (b : Fin κ) :
-    (bmr90GarbleRowKeyPoly n (C.op g) α β).totalDegree ≤ 3 ∧
-    (bmr90GarbleRowSignalPoly n (C.op g) α β).totalDegree ≤ 2 ∧
-    eval (bmr90LocalKeyAssign F k mask C g α β j b) (bmr90GarbleRowKeyPoly n (C.op g) α β) =
-      (bmrGarbleRow F k mask C g α β).1 j b ∧
-    eval (bmr90LocalSignalAssign F k mask C g α β) (bmr90GarbleRowSignalPoly n (C.op g) α β) =
-      (bmrGarbleRow F k mask C g α β).2 := by
-  have hdegKey : (bmr90GarbleRowKeyPoly n (C.op g) α β).totalDegree ≤ 3 := by
-    total_degree [bmr90GarbleRowKeyPoly, bmr90ChiPoly, bmr90GatePoly]
-  have hdegSig : (bmr90GarbleRowSignalPoly n (C.op g) α β).totalDegree ≤ 2 := by
-    total_degree [bmr90GarbleRowSignalPoly, bmr90ChiPoly, bmr90GatePoly]
-  have hevalKey : eval (bmr90LocalKeyAssign F k mask C g α β j b)
-      (bmr90GarbleRowKeyPoly n (C.op g) α β) = (bmrGarbleRow F k mask C g α β).1 j b := by
-    have hchi := bmr90ChiPoly_eval_of_masks mask C g α β (bmr90LocalKeyAssign F k mask C g α β j b)
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    simp only [bmr90GarbleRowKeyPoly, map_add, map_mul, map_sum, eval_X, hchi, bmrGarbleRow,
-      bmr90MaskKey, Pi.add_apply, Finset.sum_apply, bmr90LocalKeyAssign]
-    rw [add_assoc]
-    congr 1
-    cases bmr90GateOutBit mask C g α β
-    · simp only [bmr90BoolToZMod2, Bool.false_eq_true, ↓reduceIte, zero_mul, add_zero]
-    · simp only [bmr90BoolToZMod2, ↓reduceIte, one_mul]
-      rw [← add_assoc, bmr90ZMod2_add_self, zero_add]
-  have hevalSig : eval (bmr90LocalSignalAssign F k mask C g α β)
-      (bmr90GarbleRowSignalPoly n (C.op g) α β) = (bmrGarbleRow F k mask C g α β).2 := by
-    have hchi := bmr90ChiPoly_eval_of_masks mask C g α β (bmr90LocalSignalAssign F k mask C g α β)
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    simp only [bmr90GarbleRowSignalPoly, map_add, map_sum, eval_X, hchi, bmrGarbleRow,
-      bmr90MaskBit, Pi.add_apply, bmr90LocalSignalAssign]
-  exact ⟨hdegKey, hdegSig, hevalKey, hevalSig⟩
+/-- **Polynomial evaluation for garbled row key shares** (algebraic step after
+[BeaverMicaliRogaway1990], tracked toward interactive `MPC.Protocol` garbling in #13567):
+evaluating `bmr90GarbleRowKeyPoly` on party-local values reproduces `(bmr90GarbleRow ...).keys j b`.
+-/
+theorem bmr90_garbleRow_eval_keyPoly {n κ nIn nOut : ℕ} [NeZero κ]
+    (circ : Circuit Boolean.signature nIn nOut) (F : BMR90PRF n κ circ.topology)
+    (k : BMR90WireSeeds n κ nIn circ.size) (mask : BMR90MaskShares n nIn circ.size)
+    (g : Fin circ.size) (colour : Fin (circ.topology.arity g) → Bool) (j : Fin n) (b : Fin κ) :
+    eval (bmr90LocalKeyAssign circ F k mask g colour j b)
+        (bmr90GarbleRowKeyPoly n (circ.program.lines g).op colour) =
+      (bmr90GarbleRow circ F Boolean.interpretation k mask ⟨g, colour⟩).keys j b := by
+  have hchi := bmr90ChiPoly_eval_of_masks circ mask g colour
+    (bmr90LocalKeyAssign circ F k mask g colour j b) (fun _ _ => rfl) (fun _ => rfl)
+  simp only [bmr90GarbleRowKeyPoly, map_add, map_mul, map_sum, eval_X, hchi, bmr90GarbleRow,
+    BMR90Row.add_keys, bmr90PlainRow, bmr90MaskRow, Pi.add_apply, Finset.sum_apply,
+    bmr90LocalKeyAssign]
+  dsimp only [Circuit.topology]
+  conv_rhs => rw [add_comm]
+  rw [add_assoc]
+  congr 1
+  cases Boolean.interpretation (circ.program.lines g).op
+      (fun arg => colour arg + bmr90TotalMask mask ((circ.program.lines g).wires arg)) +
+      bmr90TotalMask mask (.gate g)
+  · simp only [bitVal, Bool.false_eq_true, ↓reduceIte, zero_mul, add_zero]
+  · simp only [bitVal, ↓reduceIte, one_mul, ← add_assoc, zmod2_add_self, zero_add]
+
+/-- **Polynomial evaluation for the garbled row signal bit** (algebraic step after
+[BeaverMicaliRogaway1990]): evaluating `bmr90GarbleRowSignalPoly` on party-local values
+reproduces `(bmr90GarbleRow ...).bit`. -/
+theorem bmr90_garbleRow_eval_signalPoly {n κ nIn nOut : ℕ} [NeZero κ]
+    (circ : Circuit Boolean.signature nIn nOut) (F : BMR90PRF n κ circ.topology)
+    (k : BMR90WireSeeds n κ nIn circ.size) (mask : BMR90MaskShares n nIn circ.size)
+    (g : Fin circ.size) (colour : Fin (circ.topology.arity g) → Bool) :
+    eval (bmr90LocalSignalAssign circ F k mask g colour)
+        (bmr90GarbleRowSignalPoly n (circ.program.lines g).op colour) =
+      (bmr90GarbleRow circ F Boolean.interpretation k mask ⟨g, colour⟩).bit := by
+  have hchi := bmr90ChiPoly_eval_of_masks circ mask g colour
+    (bmr90LocalSignalAssign circ F k mask g colour) (fun _ _ => rfl) (fun _ => rfl)
+  simp only [bmr90GarbleRowSignalPoly, map_add, map_sum, eval_X, hchi, bmr90GarbleRow,
+    BMR90Row.add_bit, bmr90PlainRow, bmr90MaskRow, bmr90LocalSignalAssign, add_comm]
+  rfl
 
 end DegreeThree
 
-section BGWInstantiation
-
-open Cslib.Crypto.Protocols.MPC Cslib.Crypto.Protocols.MPC.BGW
-open Cslib.Crypto.Protocols.SecretSharing
-
-/-- **2-Multiplication-Round BGW Instantiation of BMR '90 Row Garbling**: over any finite field `K`
-with Shamir parameters `params : Shamir.Params K (Fin n)` satisfying `2 * params.threshold < n`,
-two sequential 1-round invocations of `bgwDegreeReductionProtocol params` evaluate the two nested
-products (`x_u * x_v` for `χ`, then `χ * (s₀ + s₁)` for the selected output key bit) of
-`bmr90GarbleRowKeyPoly`, independent of circuit depth `D`. -/
-theorem bmr90_bgw_twoRound_rowMul_correct {K : Type} [Field K] [Fintype K] {n : ℕ}
-    (params : Shamir.Params K (Fin n)) (h2t : 2 * params.threshold < n)
-    (r_u r_v r_χ r_d : Shamir.Randomness params) (x_u x_v c₀ c₁ c₂ c₃ l_w s₀ s₁ prfSum : K)
-    {res₁ : ((i : Fin n) → PartyView (fun _ => K × K) (fun _ => Shamir.Randomness params)
-        (allToAllSchedule n (spec := noOracleSpec) K) i) × (Fin n → K)}
-    (hres₁ : res₁ ∈ ((bgwDegreeReductionProtocol params).evalWith noOracleWorld
-        (fun i => (Shamir.share params r_u x_u i, Shamir.share params r_v x_v i))).support)
-    {res₂ : ((i : Fin n) → PartyView (fun _ => K × K) (fun _ => Shamir.Randomness params)
-        (allToAllSchedule n (spec := noOracleSpec) K) i) × (Fin n → K)}
-    (hres₂ : res₂ ∈ ((bgwDegreeReductionProtocol params).evalWith noOracleWorld
-        (fun i => (Shamir.share params r_χ
-            (c₀ + c₁ * x_u + c₂ * x_v + c₃ * (x_u * x_v) + l_w) i,
-          Shamir.share params r_d (s₀ + s₁) i))).support)
-    {S : Finset (Fin n)} (hS : Shamir.authorized params S) :
-    Shamir.reconstruct params S (S.restrict res₁.2) = x_u * x_v ∧
-    prfSum + s₀ + Shamir.reconstruct params S (S.restrict res₂.2) =
-      prfSum + s₀ + (c₀ + c₁ * x_u + c₂ * x_v + c₃ * (x_u * x_v) + l_w) * (s₀ + s₁) := by
-  refine ⟨reconstruct_output_bgwDegreeReductionProtocol_eq_mul
-      params h2t r_u r_v x_u x_v hres₁ hS, ?_⟩
-  rw [reconstruct_output_bgwDegreeReductionProtocol_eq_mul params h2t r_χ r_d _ (s₀ + s₁) hres₂ hS]
-
-end BGWInstantiation
-
-/-! ### 4. Semi-Honest Privacy Against Any Proper Corrupt Coalition `I ⊂ Fin n` -/
-
-/-- Corrupt parties' wire seed pairs for coalition `I`. -/
-abbrev BMR90CorruptSeeds (n κ nIn nGates : ℕ) (I : Finset (Fin n)) : Type :=
-  (i : I) → BMR90Wire nIn nGates → Bool → BMR90Key κ
-
-/-- Corrupt parties' wire mask shares for coalition `I`. -/
-abbrev BMR90CorruptMasks (n nIn nGates : ℕ) (I : Finset (Fin n)) : Type :=
-  (i : I) → BMR90Wire nIn nGates → Bool
-
-/-- Honest parties' active wire keys for coalition `I`. -/
-abbrev BMR90HonestActiveKeys (n κ nIn nGates : ℕ) (I : Finset (Fin n)) : Type :=
-  {j : Fin n // j ∉ I} → BMR90Wire nIn nGates → BMR90Key κ
-
-/-- External (masked) Boolean bit assignment across all circuit wires. -/
-abbrev BMR90WireBits (nIn nGates : ℕ) : Type := BMR90Wire nIn nGates → Bool
-
-/-- The semi-honest view of a corrupt coalition `I : Finset (Fin n)` in the BMR '90 protocol. -/
-@[ext] structure BMR90View (n κ nIn nGates : ℕ) (I : Finset (Fin n)) where
-  /-- Corrupt parties' full wire seed pairs. -/
-  corruptKeys : BMR90CorruptSeeds n κ nIn nGates I
-  /-- Corrupt parties' wire mask shares. -/
-  corruptMasks : BMR90CorruptMasks n nIn nGates I
-  /-- Active external masked bits revealed on input wires. -/
-  inputActiveBits : Fin nIn → Bool
-  /-- Active super-keys revealed on input wires. -/
-  inputActiveKeys : Fin nIn → BMR90SuperKey n κ
-  /-- Publicly opened garbled gate table. -/
-  table : BMR90Table n κ nGates
-  /-- Total mask of the output wire, enabling output decoding. -/
-  outputMask : Bool
+/-! ### 4. Views, Simulator, and Concrete Single-Instance Hybrid Privacy -/
 
 section Privacy
 
-variable {n κ nIn nGates : ℕ} (F : BMR90PRF n κ nGates) (C : BMRCircuit nIn nGates)
-  (I : Finset (Fin n))
+universe v
 
-/-- Real view of coalition `I` for circuit `C`, input `x`, seeds `k`, and mask shares `mask`. -/
-@[expose] def bmr90RealView [NeZero κ] (x : Fin nIn → Bool) (k : BMR90WireSeeds n κ nIn nGates)
-    (mask : BMR90MaskShares n nIn nGates) : BMR90View n κ nIn nGates I where
-  corruptKeys i := k i.val
-  corruptMasks i := mask i.val
-  inputActiveBits i := bmr90ActiveBit mask C x (bmr90InputWire i)
-  inputActiveKeys i := bmr90ActiveKey k mask C x (bmr90InputWire i)
-  table := bmr90GarbleTable F k mask C
-  outputMask := bmr90TotalMask mask C.outWire
+variable {σ : Signature.{v}} {n κ nIn nOut : ℕ}
 
-/-- The real semi-honest privacy experiment for coalition `I` and distinguisher `D`. -/
-@[expose] noncomputable def bmr90RealGame [NeZero κ] (x : Fin nIn → Bool)
-    (D : BMR90View n κ nIn nGates I → ProbComp Bool) : Game :=
+/-- Semi-honest view of coalition `I` for a BMR '90 garbled circuit over topology `τ`. -/
+@[ext] structure BMR90View {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s)
+    (n κ : ℕ) (I : Finset (Fin n)) where
+  /-- Corrupted parties' wire seed pairs. -/
+  corruptSeeds : (i : I) → Wire nIn s → Bool → BMR90Key κ
+  /-- Corrupted parties' signal mask shares. -/
+  corruptMasks : (i : I) → Wire nIn s → Bool
+  /-- Active input super-keys and external signal bits `(K_i, z_i)`. -/
+  inLabels : Fin nIn → BMR90SuperKey n κ × Bool
+  /-- Full BMR '90 garbled table. -/
+  table : BMR90Table τ n κ
+  /-- Total output wire masks `Λ_o` allowing output decoding. -/
+  outMasks : Fin nOut → Bool
+
+/-- Deterministic coalition view produced by running the real BMR '90 garbling procedure on input
+`x` with seeds `k` and masks `mask`. -/
+@[expose] def bmr90RealView [NeZero κ] (C : Circuit σ nIn nOut) (Ieval : Interpretation σ Bool)
+    (F : BMR90PRF n κ C.topology) (I : Finset (Fin n)) (x : Fin nIn → Bool)
+    (k : BMR90WireSeeds n κ nIn C.size) (mask : BMR90MaskShares n nIn C.size) :
+    BMR90View C.topology n κ I where
+  corruptSeeds i w c := k (i.val, w, c)
+  corruptMasks i w := mask i.val w
+  inLabels i :=
+    (bmr90ActiveKey C Ieval k mask x (.input i), bmr90ActiveBit C Ieval mask x (.input i))
+  table := bmr90GarbleTable C F Ieval k mask
+  outMasks o := bmr90TotalMask mask (C.outputs o)
+
+/-- The real semi-honest privacy experiment for coalition `I` and distinguisher `D` (trusted-dealer
+garbling view; no interactive `MPC.Protocol` transcript). -/
+@[expose] noncomputable def bmr90RealGame [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (x : Fin nIn → Bool) (D : BMR90View C.topology n κ I → ProbComp Bool) : Game :=
   ProbComp.eval do
-    let k ← ProbComp.uniform (BMR90WireSeeds n κ nIn nGates)
-    let mask ← ProbComp.uniform (BMR90MaskShares n nIn nGates)
-    D (bmr90RealView F C I x k mask)
+    let k ← ProbComp.uniform (BMR90WireSeeds n κ nIn C.size)
+    let mask ← ProbComp.uniform (BMR90MaskShares n nIn C.size)
+    D (bmr90RealView C Ieval F I x k mask)
 
-/-- Active super-key assembled by the simulator from corrupt seeds and honest active keys. -/
-@[expose] def bmr90SimActiveKey (cK : BMR90CorruptSeeds n κ nIn nGates I)
-    (hK : BMR90HonestActiveKeys n κ nIn nGates I) (z : BMR90WireBits nIn nGates)
-    (w : BMR90Wire nIn nGates) : BMR90SuperKey n κ :=
-  fun j => if hj : j ∈ I then cK ⟨j, hj⟩ w (z w) else hK ⟨j, hj⟩ w
+/-- Assemble the simulator's BMR '90 view from corrupt seeds `cK`, corrupt masks `cM`, one active
+key per honest party and wire `hK`, active wire bits `z`, and uniform filler rows `R`. -/
+@[expose] def bmr90SimViewOf [NeZero κ] {s : ℕ} (τ : Circuit.Topology nIn nOut s)
+    (F : BMR90PRF n κ τ) (I : Finset (Fin n)) (y : Fin nOut → Bool)
+    (cK : (i : I) → Wire nIn s → Bool → BMR90Key κ)
+    (cM : (i : I) → Wire nIn s → Bool)
+    (hK : (j : {j : Fin n // j ∉ I}) → Wire nIn s → BMR90Key κ)
+    (z : BMR90WireBits nIn s) (R : BMR90Table τ n κ) : BMR90View τ n κ I :=
+  let simActiveKey (w : Wire nIn s) (j : Fin n) : BMR90Key κ :=
+    if h : j ∈ I then cK ⟨j, h⟩ w (z w) else hK ⟨j, h⟩ w
+  let pad (r : Garbling.Row τ) : BMR90Row n κ := {
+    keys := fun j => ∑ i : Fin n, ∑ arg : Fin (τ.arity r.fst),
+      F (if h : i ∈ I then cK ⟨i, h⟩ (τ.wires r.fst arg) (r.snd arg)
+          else hK ⟨i, h⟩ (τ.wires r.fst arg)) ⟨⟨r, arg⟩, some j⟩
+    bit := ∑ i : Fin n, ∑ arg : Fin (τ.arity r.fst),
+      F (if h : i ∈ I then cK ⟨i, h⟩ (τ.wires r.fst arg) (r.snd arg)
+          else hK ⟨i, h⟩ (τ.wires r.fst arg)) ⟨⟨r, arg⟩, none⟩ ⟨0, NeZero.pos κ⟩ }
+  { corruptSeeds := cK
+    corruptMasks := cM
+    inLabels := fun i => (simActiveKey (.input i), z (.input i))
+    table := fun r =>
+      if r.snd = fun arg => z (τ.wires r.fst arg) then
+        { keys := simActiveKey (.gate r.fst), bit := bitVal (ZMod 2) (z (.gate r.fst)) } + pad r
+      else R r
+    outMasks := fun o => z (τ.outputs o) + y o }
 
-/-- Deterministic core of the BMR '90 semi-honest simulator: given ONLY the output `y` (no input
-`x`), builds active rows from simulated active keys and fills every inactive row
-`(α, β) ≠ (z_u, z_v)` with uniform random entries `R (g, α, β)`. -/
-@[expose] def bmr90SimViewOf [NeZero κ] (y : Bool) (cK : BMR90CorruptSeeds n κ nIn nGates I)
-    (cM : BMR90CorruptMasks n nIn nGates I) (hK : BMR90HonestActiveKeys n κ nIn nGates I)
-    (z : BMR90WireBits nIn nGates) (R : BMR90Table n κ nGates) : BMR90View n κ nIn nGates I where
-  corruptKeys := cK
-  corruptMasks := cM
-  inputActiveBits i := z (bmr90InputWire i)
-  inputActiveKeys i := bmr90SimActiveKey I cK hK z (bmr90InputWire i)
-  table r :=
-    let g := r.gate
-    let α := r.leftBit
-    let β := r.rightBit
-    if α = z (C.leftWire g) ∧ β = z (C.rightWire g) then
-      let ku := bmr90SimActiveKey I cK hK z (C.leftWire g)
-      let kv := bmr90SimActiveKey I cK hK z (C.rightWire g)
-      let kw := bmr90SimActiveKey I cK hK z (bmr90GateWire g)
-      (fun j => bmr90MaskKey F ku kv g α β j + kw j,
-       bmr90MaskBit F ku kv g α β + bmr90BoolToZMod2 (z (bmr90GateWire g)))
-    else R r
-  outputMask := xor (z C.outWire) y
-
-/-- Simulator correctness: 0-round local evaluation of any simulated view outputs `y`. -/
-theorem bmr90Eval_simViewOf [NeZero κ] (y : Bool) (cK : BMR90CorruptSeeds n κ nIn nGates I)
-    (cM : BMR90CorruptMasks n nIn nGates I) (hK : BMR90HonestActiveKeys n κ nIn nGates I)
-    (z : BMR90WireBits nIn nGates) (R : BMR90Table n κ nGates) :
-    let V := bmr90SimViewOf F C I y cK cM hK z R
-    bmr90Eval F C V.table V.inputActiveBits V.inputActiveKeys V.outputMask = y := by
+/-- Simulator correctness: on every ordered topology, every simulated view evaluates to `y`. -/
+theorem bmr90Eval_simViewOf [NeZero κ] {s : ℕ} {τ : Circuit.Topology nIn nOut s}
+    (hτ : τ.IsOrdered) (F : BMR90PRF n κ τ) (I : Finset (Fin n)) (y : Fin nOut → Bool)
+    (cK : (i : I) → Wire nIn s → Bool → BMR90Key κ) (cM : (i : I) → Wire nIn s → Bool)
+    (hK : (j : {j : Fin n // j ∉ I}) → Wire nIn s → BMR90Key κ)
+    (z : BMR90WireBits nIn s) (R : BMR90Table τ n κ) :
+    let V := bmr90SimViewOf τ F I y cK cM hK z R
+    bmr90Eval τ F V.table V.inLabels V.outMasks = y := by
   intro V
-  have hwire : ∀ w : BMR90Wire nIn nGates,
-      bmr90EvalWire F C V.table V.inputActiveBits V.inputActiveKeys w =
-        (bmr90SimActiveKey I cK hK z w, z w) :=
-    C.wire_induction (fun i => bmr90EvalWire_input F C _ _ _ i) fun g hl hr => by
-      rw [bmr90EvalWire_gate, hl, hr]
-      simp only [bmr90EvalGate, V, bmr90SimViewOf, and_self, ↓reduceIte]
-      refine Prod.ext (funext fun j => ?_) ?_
-      · dsimp only
-        rw [add_comm _ (bmr90SimActiveKey I cK hK z (bmr90GateWire g) j),
-          bmr90Key_add_cancel_right]
-      · dsimp only
-        rw [add_comm _ (bmr90BoolToZMod2 _), bmr90ZMod2_add_cancel_right,
-          bmr90ZMod2ToBool_boolToZMod2]
-  rw [bmr90Eval, hwire C.outWire]
-  simp only [V, bmr90SimViewOf, ← Bool.xor_assoc, Bool.xor_self, Bool.false_xor]
+  let A : Wire nIn s → BMR90SuperKey n κ × Bool := fun w =>
+    (fun j => if h : j ∈ I then cK ⟨j, h⟩ w (z w) else hK ⟨j, h⟩ w, z w)
+  have hfix : (bmr90EvalStep τ F V.table V.inLabels)^[nIn + s] 0 = A := by
+    refine (isLocal_bmr90EvalStep hτ F V.table V.inLabels).iterate_eq_of_isFixed 0
+      (funext fun w => ?_)
+    cases w with
+    | input _ => rfl
+    | gate g =>
+      dsimp only [bmr90EvalStep, V, bmr90SimViewOf, A]
+      simp only [ite_true]
+      rw [bmr90Row_add_cancel_right]
+      exact Prod.ext rfl (decide_bitVal_zmod2 _)
+  funext o
+  dsimp only [bmr90Eval, bmr90Evaluate, Garbling.decode]
+  rw [hfix]
+  simp only [V, bmr90SimViewOf]
+  rw [← add_assoc, BooleanRing.add_self, zero_add]
 
-/-- The BMR '90 semi-honest simulator, depending only on `(F, C, I, y)` and not on `x`. -/
-@[expose] noncomputable def bmr90Sim [NeZero κ] (y : Bool) :
-    ProbComp (BMR90View n κ nIn nGates I) := do
-  let cK ← ProbComp.uniform (BMR90CorruptSeeds n κ nIn nGates I)
-  let cM ← ProbComp.uniform (BMR90CorruptMasks n nIn nGates I)
-  let hK ← ProbComp.uniform (BMR90HonestActiveKeys n κ nIn nGates I)
-  let z ← ProbComp.uniform (BMR90WireBits nIn nGates)
-  let R ← ProbComp.uniform (BMR90Table n κ nGates)
-  return bmr90SimViewOf F C I y cK cM hK z R
+/-- Semi-honest BMR '90 simulator sampling uniform corrupt coins, one active key per honest wire,
+active wire bits `z`, and uniform filler rows `R`, knowing only the topology and output `y`. -/
+@[expose] noncomputable def bmr90Sim [NeZero κ] {s : ℕ} (τ : Circuit.Topology nIn nOut s)
+    (F : BMR90PRF n κ τ) (I : Finset (Fin n)) (y : Fin nOut → Bool) :
+    ProbComp (BMR90View τ n κ I) := do
+  let cK ← ProbComp.uniform ((i : I) → Wire nIn s → Bool → BMR90Key κ)
+  let cM ← ProbComp.uniform ((i : I) → Wire nIn s → Bool)
+  let hK ← ProbComp.uniform ((j : {j : Fin n // j ∉ I}) → Wire nIn s → BMR90Key κ)
+  let z ← ProbComp.uniform (BMR90WireBits nIn s)
+  let R ← ProbComp.uniform (BMR90Table τ n κ)
+  return bmr90SimViewOf τ F I y cK cM hK z R
 
 /-- The simulated semi-honest privacy experiment for coalition `I` and distinguisher `D`. -/
-@[expose] noncomputable def bmr90SimGame [NeZero κ] (x : Fin nIn → Bool)
-    (D : BMR90View n κ nIn nGates I → ProbComp Bool) : Game :=
+@[expose] noncomputable def bmr90SimGame [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (x : Fin nIn → Bool) (D : BMR90View C.topology n κ I → ProbComp Bool) : Game :=
   ProbComp.eval do
-    let V ← bmr90Sim F C I (C.eval x)
+    let V ← bmr90Sim C.topology F I (C.eval Ieval x)
     D V
 
-/-- Row `(g, α, β)` is hidden below wire index `j` if some input wire has index `< j` and
-carries an inactive colour. -/
-@[expose] def BMR90IsHidden (z : BMR90WireBits nIn nGates) (j : ℕ) (g : Fin nGates)
-    (α β : Bool) : Prop :=
-  (α ≠ z (C.leftWire g) ∧ (C.leftWire g).val < j) ∨
-    (β ≠ z (C.rightWire g) ∧ (C.rightWire g).val < j)
+private def BMR90IsHidden {s : ℕ} (τ : Circuit.Topology nIn nOut s)
+    (a : Wire nIn s → Bool) (j : ℕ) (r : Garbling.Row τ) : Prop :=
+  ∃ arg : Fin (τ.arity r.fst), r.snd arg ≠ a (τ.wires r.fst arg) ∧ (τ.wires r.fst arg).toNat < j
 
-instance (z : BMR90WireBits nIn nGates) (j : ℕ) (g : Fin nGates) (α β : Bool) :
-    Decidable (BMR90IsHidden C z j g α β) := by
+private instance {s : ℕ} (τ : Circuit.Topology nIn nOut s) (a : Wire nIn s → Bool)
+    (j : ℕ) (r : Garbling.Row τ) : Decidable (BMR90IsHidden τ a j r) := by
   unfold BMR90IsHidden
   infer_instance
 
-/-- Slot `side` (`false` = left, `true` = right) of row `(g, α, β)` is a target of hybrid step `j`
-when it reads wire `j` with its inactive colour. -/
-@[expose] def BMR90IsTarget (z : BMR90WireBits nIn nGates) (j : ℕ) (g : Fin nGates)
-    (α β side : Bool) : Prop :=
-  if side then β ≠ z (C.rightWire g) ∧ (C.rightWire g).val = j
-  else α ≠ z (C.leftWire g) ∧ (C.leftWire g).val = j
+private def BMR90IsTarget {s : ℕ} (τ : Circuit.Topology nIn nOut s)
+    (a : Wire nIn s → Bool) (j : ℕ) (r : Garbling.Row τ) (arg : Fin (τ.arity r.fst)) : Prop :=
+  r.snd arg ≠ a (τ.wires r.fst arg) ∧ (τ.wires r.fst arg).toNat = j
 
-instance (z : BMR90WireBits nIn nGates) (j : ℕ) (g : Fin nGates) (α β side : Bool) :
-    Decidable (BMR90IsTarget C z j g α β side) := by
+private instance {s : ℕ} (τ : Circuit.Topology nIn nOut s) (a : Wire nIn s → Bool)
+    (j : ℕ) (r : Garbling.Row τ) (arg : Fin (τ.arity r.fst)) :
+    Decidable (BMR90IsTarget τ a j r arg) := by
   unfold BMR90IsTarget
   infer_instance
 
-variable (h₀ : Fin n)
+private def bmr90RealOracle {s : ℕ} {τ : Circuit.Topology nIn nOut s}
+    (F : BMR90PRF n κ τ) (h₀ : Fin n) (k : BMR90WireSeeds n κ nIn s)
+    (p : BMR90PRFInput τ n) : BMR90Key κ :=
+  F (k (h₀, τ.wires p.slot.fst.fst p.slot.snd, p.slot.fst.snd p.slot.snd)) p
 
-/-- Single party/slot mask term inside `bmr90HybridRow`. -/
-@[expose] def bmr90HybridTerm (x : Fin nIn → Bool) (j : ℕ) (k : BMR90WireSeeds n κ nIn nGates)
-    (mask : BMR90MaskShares n nIn nGates) (O : BMR90PRFInput n nGates → BMR90Key κ)
-    (g : Fin nGates) (α β side : Bool) (i : Fin n) (slot : Option (Fin n)) : BMR90Key κ :=
-  if i = h₀ ∧ BMR90IsTarget C (bmr90ActiveBit mask C x) j g α β side then O (g, α, β, side, slot)
-  else if side then F (k i (C.rightWire g) β) (g, α, β, true, slot)
-  else F (k i (C.leftWire g) α) (g, α, β, false, slot)
+private def bmr90HybridMaskRow [NeZero κ] (C : Circuit σ nIn nOut)
+    (F : BMR90PRF n κ C.topology) (a : Wire nIn C.size → Bool) (h₀ : Fin n) (j : ℕ)
+    (k : BMR90WireSeeds n κ nIn C.size) (O : BMR90PRFInput C.topology n → BMR90Key κ)
+    (r : Garbling.Row C.topology) : BMR90Row n κ :=
+  let term (arg : Fin (C.topology.arity r.fst)) (i : Fin n) (slot : Option (Fin n)) :=
+    if i = h₀ ∧ BMR90IsTarget C.topology a j r arg then O ⟨⟨r, arg⟩, slot⟩
+    else F (k (i, C.topology.wires r.fst arg, r.snd arg)) ⟨⟨r, arg⟩, slot⟩
+  { keys := fun j' => ∑ i : Fin n, ∑ arg : Fin (C.topology.arity r.fst), term arg i (some j')
+    bit := ∑ i : Fin n, ∑ arg : Fin (C.topology.arity r.fst), term arg i none ⟨0, NeZero.pos κ⟩ }
 
-/-- Hybrid row `r = (g, α, β)` at step `j` with honest pivot `h₀` and external PRF oracle `O`. -/
-@[expose] def bmr90HybridRow [NeZero κ] (x : Fin nIn → Bool) (j : ℕ)
-    (k : BMR90WireSeeds n κ nIn nGates) (mask : BMR90MaskShares n nIn nGates)
-    (R : BMR90Table n κ nGates) (O : BMR90PRFInput n nGates → BMR90Key κ)
-    (r : BMR90RowIdx nGates) : BMR90Row n κ :=
-  let g := r.gate
-  let α := r.leftBit
-  let β := r.rightBit
-  if BMR90IsHidden C (bmr90ActiveBit mask C x) j g α β then R r
-  else
-    let χ := bmr90GateOutBit mask C g α β
-    (fun j' => (∑ i : Fin n,
-        (bmr90HybridTerm F C h₀ x j k mask O g α β false i (some j') +
-          bmr90HybridTerm F C h₀ x j k mask O g α β true i (some j'))) + k j' (bmr90GateWire g) χ,
-     (∑ i : Fin n, (bmr90HybridTerm F C h₀ x j k mask O g α β false i none +
-        bmr90HybridTerm F C h₀ x j k mask O g α β true i none) ⟨0, NeZero.pos κ⟩) +
-      bmr90BoolToZMod2 χ)
+private lemma bmr90HybridMaskRow_congr [NeZero κ] (C : Circuit σ nIn nOut)
+    (F : BMR90PRF n κ C.topology) (a : Wire nIn C.size → Bool) (h₀ : Fin n) (j : ℕ)
+    (k₁ k₂ : BMR90WireSeeds n κ nIn C.size)
+    (O₁ O₂ : BMR90PRFInput C.topology n → BMR90Key κ) (r : Garbling.Row C.topology)
+    (h : ∀ i arg slot,
+      (if i = h₀ ∧ BMR90IsTarget C.topology a j r arg then O₁ ⟨⟨r, arg⟩, slot⟩
+       else F (k₁ (i, C.topology.wires r.fst arg, r.snd arg)) ⟨⟨r, arg⟩, slot⟩) =
+      (if i = h₀ ∧ BMR90IsTarget C.topology a j r arg then O₂ ⟨⟨r, arg⟩, slot⟩
+       else F (k₂ (i, C.topology.wires r.fst arg, r.snd arg)) ⟨⟨r, arg⟩, slot⟩)) :
+    bmr90HybridMaskRow C F a h₀ j k₁ O₁ r = bmr90HybridMaskRow C F a h₀ j k₂ O₂ r := by
+  dsimp only [bmr90HybridMaskRow]
+  ext1
+  · funext j'; dsimp only
+    exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun arg _ => h i arg (some j')
+  · dsimp only
+    exact Finset.sum_congr rfl fun i _ =>
+      Finset.sum_congr rfl fun arg _ => congrFun (h i arg none) ⟨0, NeZero.pos κ⟩
 
-/-- Hybrid view `j` with honest pivot `h₀` and external PRF oracle `O`. -/
-@[expose] def bmr90HybridView [NeZero κ] (x : Fin nIn → Bool) (j : ℕ)
-    (k : BMR90WireSeeds n κ nIn nGates) (mask : BMR90MaskShares n nIn nGates)
-    (R : BMR90Table n κ nGates) (O : BMR90PRFInput n nGates → BMR90Key κ) :
-    BMR90View n κ nIn nGates I where
-  corruptKeys i := k i.val
-  corruptMasks i := mask i.val
-  inputActiveBits i := bmr90ActiveBit mask C x (bmr90InputWire i)
-  inputActiveKeys i := bmr90ActiveKey k mask C x (bmr90InputWire i)
-  table := bmr90HybridRow F C h₀ x j k mask R O
-  outputMask := bmr90TotalMask mask C.outWire
+private def bmr90HybridView [NeZero κ] (C : Circuit σ nIn nOut) (Ieval : Interpretation σ Bool)
+    (F : BMR90PRF n κ C.topology) (I : Finset (Fin n)) (h₀ : Fin n) (x : Fin nIn → Bool)
+    (j : ℕ) (k : BMR90WireSeeds n κ nIn C.size) (mask : BMR90MaskShares n nIn C.size)
+    (R : BMR90Table C.topology n κ) (O : BMR90PRFInput C.topology n → BMR90Key κ) :
+    BMR90View C.topology n κ I :=
+  let a := bmr90ActiveBit C Ieval mask x
+  { corruptSeeds := fun i w c => k (i.val, w, c)
+    corruptMasks := fun i w => mask i.val w
+    inLabels := fun i => (bmr90ActiveKey C Ieval k mask x (.input i), a (.input i))
+    table := fun r =>
+      if BMR90IsHidden C.topology a j r then R r
+      else bmr90PlainRow C Ieval k mask r + bmr90HybridMaskRow C F a h₀ j k O r
+    outMasks := fun o => bmr90TotalMask mask (C.outputs o) }
 
-/-- The real PRF oracle answers for honest pivot `h₀` under seed assignment `k`. -/
-@[expose] def bmr90RealOracle (k : BMR90WireSeeds n κ nIn nGates) :
-    BMR90PRFInput n nGates → BMR90Key κ
-  | (g, α, β, side, slot) =>
-    if side then F (k h₀ (C.rightWire g) β) (g, α, β, true, slot)
-    else F (k h₀ (C.leftWire g) α) (g, α, β, false, slot)
-
-/-- Hybrid experiment `j`: rows hidden below wire `j` are uniform filler; all other rows are
-real BMR '90 rows. -/
-@[expose] noncomputable def bmr90HybridGame [NeZero κ] (x : Fin nIn → Bool)
-    (D : BMR90View n κ nIn nGates I → ProbComp Bool) (j : ℕ) : Game :=
+private noncomputable def bmr90HybridGame [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (h₀ : Fin n) (x : Fin nIn → Bool) (D : BMR90View C.topology n κ I → ProbComp Bool)
+    (j : ℕ) : Game :=
   ProbComp.eval do
-    let k ← ProbComp.uniform (BMR90WireSeeds n κ nIn nGates)
-    let mask ← ProbComp.uniform (BMR90MaskShares n nIn nGates)
-    let R ← ProbComp.uniform (BMR90Table n κ nGates)
-    D (bmr90HybridView F C I h₀ x j k mask R (bmr90RealOracle F C h₀ k))
+    let k ← ProbComp.uniform (BMR90WireSeeds n κ nIn C.size)
+    let mask ← ProbComp.uniform (BMR90MaskShares n nIn C.size)
+    let R ← ProbComp.uniform (BMR90Table C.topology n κ)
+    D (bmr90HybridView C Ieval F I h₀ x j k mask R (bmr90RealOracle F h₀ k))
 
-/-- The PRF adversary for hybrid step `j`: embeds its PRF challenge key as honest party `h₀`'s
-inactive wire seed on wire `j`, tabulates the oracle across `BMR90PRFInput n nGates`, builds
-`bmr90HybridView`, and runs `D`. -/
-@[expose] noncomputable def bmr90Reduction [NeZero κ] (x : Fin nIn → Bool)
-    (D : BMR90View n κ nIn nGates I → ProbComp Bool) (j : ℕ) :
-    ProbOracleComp (fun _ : BMR90PRFInput n nGates => BMR90Key κ) Bool := do
-  let k ← ProbOracleComp.sample (ProbComp.uniform (BMR90WireSeeds n κ nIn nGates))
-  let mask ← ProbOracleComp.sample (ProbComp.uniform (BMR90MaskShares n nIn nGates))
-  let R ← ProbOracleComp.sample (ProbComp.uniform (BMR90Table n κ nGates))
-  let O ← ProbOracleComp.tabulate id (Finset.univ : Finset (BMR90PRFInput n nGates)).toList
-  ProbOracleComp.sample (D (bmr90HybridView F C I h₀ x j k mask R O))
+private lemma bmr90_hybridView_table_eq_garble [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (h₀ : Fin n) (x : Fin nIn → Bool) {j : ℕ} (k : BMR90WireSeeds n κ nIn C.size)
+    (mask : BMR90MaskShares n nIn C.size) (R : BMR90Table C.topology n κ)
+    (f : BMR90PRFInput C.topology n → BMR90Key κ) {r : Garbling.Row C.topology}
+    (hr : ¬ BMR90IsHidden C.topology (bmr90ActiveBit C Ieval mask x) (j + 1) r) :
+    (bmr90HybridView C Ieval F I h₀ x j k mask R f).table r =
+      bmr90GarbleTable C F Ieval k mask r := by
+  simp only [bmr90HybridView, bmr90GarbleTable, bmr90GarbleRow, bmr90HybridMaskRow, bmr90MaskRow]
+  rw [ite_eq_right fun ⟨arg, hne, hlt⟩ => hr ⟨arg, hne, Nat.lt_succ_of_lt hlt⟩]
+  refine congrArg (_ + ·) (BMR90Row.ext (funext fun j' => ?_) ?_)
+  · dsimp only
+    exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun arg _ =>
+      ite_eq_right fun ⟨_, hne, heq⟩ => hr ⟨arg, hne, heq ▸ Nat.lt_succ_self _⟩
+  · dsimp only
+    exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun arg _ =>
+      congrFun (ite_eq_right fun ⟨_, hne, heq⟩ => hr ⟨arg, hne, heq ▸ Nat.lt_succ_self _⟩) _
 
-section HybridProofs
-
-variable (x : Fin nIn → Bool)
-
-private lemma bmr90HybridTerm_realOracle (j : ℕ) (k : BMR90WireSeeds n κ nIn nGates)
-    (mask : BMR90MaskShares n nIn nGates) (g : Fin nGates) (α β side : Bool) (i : Fin n)
-    (slot : Option (Fin n)) :
-    bmr90HybridTerm F C h₀ x j k mask (bmr90RealOracle F C h₀ k) g α β side i slot =
-      if side then F (k i (C.rightWire g) β) (g, α, β, true, slot)
-      else F (k i (C.leftWire g) α) (g, α, β, false, slot) := by
-  unfold bmr90HybridTerm bmr90RealOracle
-  split_ifs <;> simp_all
-
-private lemma bmr90HybridRow_realOracle [NeZero κ] (j : ℕ) (k : BMR90WireSeeds n κ nIn nGates)
-    (mask : BMR90MaskShares n nIn nGates) (R : BMR90Table n κ nGates) (r : BMR90RowIdx nGates) :
-    bmr90HybridRow F C h₀ x j k mask R (bmr90RealOracle F C h₀ k) r =
-      if BMR90IsHidden C (bmr90ActiveBit mask C x) j r.gate r.leftBit r.rightBit then R r
-      else bmrGarbleRow F k mask C r.gate r.leftBit r.rightBit := by
-  unfold bmr90HybridRow
-  dsimp only
+private theorem bmr90_hybridView_realOracle [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (h₀ : Fin n) (x : Fin nIn → Bool) (j : ℕ) (k : BMR90WireSeeds n κ nIn C.size)
+    (mask : BMR90MaskShares n nIn C.size) (R : BMR90Table C.topology n κ) :
+    (bmr90HybridView C Ieval F I h₀ x j k mask R (bmr90RealOracle F h₀ k)).table =
+      fun r => if BMR90IsHidden C.topology (bmr90ActiveBit C Ieval mask x) j r then R r
+        else bmr90GarbleTable C F Ieval k mask r := by
+  funext r
+  dsimp only [bmr90HybridView, bmr90GarbleTable, bmr90GarbleRow, bmr90HybridMaskRow, bmr90MaskRow,
+    bmr90RealOracle]
   split_ifs
   · rfl
-  · simp only [bmr90HybridTerm_realOracle, Bool.false_eq_true, ↓reduceIte, bmrGarbleRow,
-      bmr90MaskKey, bmr90MaskBit]
+  · refine congrArg (_ + ·) (BMR90Row.ext (funext fun j' => ?_) ?_)
+    · dsimp only
+      refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun arg _ => ?_
+      split_ifs with ht <;> [exact congrArg (fun p => F (k (p, _, _)) _) ht.left.symm; rfl]
+    · dsimp only
+      refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun arg _ => ?_
+      split_ifs with ht <;> [exact congrArg (fun p => (F (k (p, _, _)) _) _) ht.left.symm; rfl]
 
-variable (D : BMR90View n κ nIn nGates I → ProbComp Bool)
+private theorem bmr90_hybridGame_zero [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (h₀ : Fin n) (x : Fin nIn → Bool) (D : BMR90View C.topology n κ I → ProbComp Bool) :
+    bmr90HybridGame C Ieval F I h₀ x D 0 = bmr90RealGame C Ieval F I x D := by
+  have hv : ∀ k mask R,
+      bmr90HybridView C Ieval F I h₀ x 0 k mask R (bmr90RealOracle F h₀ k) =
+        bmr90RealView C Ieval F I x k mask := fun k mask R => by
+    ext1
+    · rfl
+    · rfl
+    · rfl
+    · rw [bmr90_hybridView_realOracle]
+      funext r
+      exact ite_eq_right fun ⟨_, _, hlt⟩ => Nat.not_lt_zero _ hlt
+    · rfl
+  simp only [bmr90HybridGame, bmr90RealGame, hv, ProbComp.eval_bind, ProbComp.eval_uniform,
+    PMF.bind_const]
 
-/-- Each PRF hybrid reduction makes at most `Fintype.card (BMR90PRFInput n nGates)` queries. -/
-theorem bmr90_isQueryBounded_reduction [NeZero κ] (j : ℕ) :
-    (bmr90Reduction F C I h₀ x D j).IsQueryBounded (Fintype.card (BMR90PRFInput n nGates)) := by
-  have h := (ProbOracleComp.IsQueryBounded.sample (spec := fun _ : BMR90PRFInput n nGates =>
-      BMR90Key κ) (ProbComp.uniform (BMR90WireSeeds n κ nIn nGates))).bind fun k =>
-    (ProbOracleComp.IsQueryBounded.sample (ProbComp.uniform (BMR90MaskShares n nIn nGates))).bind
-      fun mask =>
-    (ProbOracleComp.IsQueryBounded.sample (ProbComp.uniform (BMR90Table n κ nGates))).bind fun R =>
+private def bmr90SimSplit_rest {n nIn s : ℕ} (I : Finset (Fin n)) (h₀ : Fin n)
+    (cM : (i : I) → Wire nIn s → Bool)
+    (hoM : (Iᶜ.erase h₀ : Finset (Fin n)) → Wire nIn s → Bool)
+    (i : Fin n) (w : Wire nIn s) : Bool :=
+  if hi : i ∈ I then cM ⟨i, hi⟩ w
+  else if hne : i = h₀ then false
+  else hoM ⟨i, Finset.mem_erase.mpr ⟨hne, Finset.mem_compl.mpr hi⟩⟩ w
+
+private def bmr90SimSplit_inv (C : Circuit σ nIn nOut) (Ieval : Interpretation σ Bool)
+    (I : Finset (Fin n)) (h₀ : Fin n) (x : Fin nIn → Bool)
+    (q : (((i : I) → Wire nIn C.size → Bool → BMR90Key κ) ×
+        ((i : I) → Wire nIn C.size → Bool) ×
+        ({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) ×
+        BMR90WireBits nIn C.size) ×
+      (({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) ×
+        ((Iᶜ.erase h₀ : Finset (Fin n)) → Wire nIn C.size → Bool))) :
+    BMR90WireSeeds n κ nIn C.size × BMR90MaskShares n nIn C.size :=
+  let ⟨⟨cK, cM, hK, z⟩, ⟨huK, hoM⟩⟩ := q
+  let rest := bmr90SimSplit_rest I h₀ cM hoM
+  let mask (i : Fin n) (w : Wire nIn C.size) : Bool :=
+    if i = h₀ then C.program.trace Ieval x w + z w + bmr90TotalMask rest w else rest i w
+  let k : BMR90WireSeeds n κ nIn C.size := fun ⟨i, w, c⟩ =>
+    if hi : i ∈ I then cK ⟨i, hi⟩ w c else if c = z w then hK ⟨i, hi⟩ w else huK ⟨i, hi⟩ w
+  (k, mask)
+
+private def bmr90SimSplit_toFun (C : Circuit σ nIn nOut) (Ieval : Interpretation σ Bool)
+    (I : Finset (Fin n)) (h₀ : Fin n) (x : Fin nIn → Bool)
+    (p : BMR90WireSeeds n κ nIn C.size × BMR90MaskShares n nIn C.size) :
+    (((i : I) → Wire nIn C.size → Bool → BMR90Key κ) ×
+      ((i : I) → Wire nIn C.size → Bool) ×
+      ({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) ×
+      BMR90WireBits nIn C.size) ×
+    (({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) ×
+      ((Iᶜ.erase h₀ : Finset (Fin n)) → Wire nIn C.size → Bool)) :=
+  let ⟨k, mask⟩ := p
+  ((fun i w c => k (i.val, w, c), fun i w => mask i.val w,
+    fun j' w => k (j'.val, w, bmr90ActiveBit C Ieval mask x w),
+    bmr90ActiveBit C Ieval mask x),
+   (fun j' w => k (j'.val, w, !(bmr90ActiveBit C Ieval mask x w)),
+    fun j' w => mask j'.val w))
+
+private theorem bmr90SimSplitEquiv_leftInv (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (I : Finset (Fin n)) {h₀ : Fin n} (hh₀ : h₀ ∉ I)
+    (x : Fin nIn → Bool) (p : BMR90WireSeeds n κ nIn C.size × BMR90MaskShares n nIn C.size) :
+    bmr90SimSplit_inv C Ieval I h₀ x (bmr90SimSplit_toFun C Ieval I h₀ x p) = p := by
+  rcases p with ⟨k, mask⟩
+  have hrest : ∀ i w, bmr90SimSplit_rest I h₀ (fun i w => mask i.val w)
+      (fun j' w => mask j'.val w) i w = if i = h₀ then false else mask i w := fun i w => by
+    dsimp only [bmr90SimSplit_rest]
+    by_cases hi : i ∈ I
+    · have hne : i ≠ h₀ := fun h => hh₀ (h ▸ hi)
+      rw [dite_eq_left hi, ite_eq_right fun h => (hne h).elim]
+    · simp only [hi, ↓reduceDIte, dite_eq_ite]
+  have hmask : (bmr90SimSplit_inv C Ieval I h₀ x
+      (bmr90SimSplit_toFun C Ieval I h₀ x (k, mask))).snd = mask :=
+    funext fun i => funext fun w => by
+      dsimp only [bmr90SimSplit_inv, bmr90SimSplit_toFun]
+      by_cases hne : i = h₀
+      · subst hne
+        have hsum : bmr90TotalMask (bmr90SimSplit_rest I i (fun j w => mask j.val w)
+            (fun j' w => mask j'.val w)) w = ∑ j ∈ Finset.univ.erase i, mask j w := by
+          dsimp only [bmr90TotalMask]
+          simp_rw [hrest]
+          rw [← Finset.add_sum_erase Finset.univ (fun j => if j = i then false else mask j w)
+            (Finset.mem_univ i), ite_eq_left rfl, show (false : Bool) = 0 from rfl, zero_add]
+          exact Finset.sum_congr rfl fun j hj => ite_eq_right fun h =>
+            ((Finset.mem_erase.mp hj).left h).elim
+        rw [ite_eq_left rfl, hsum, bmr90ActiveBit, bmr90TotalMask,
+          ← Finset.add_sum_erase Finset.univ (fun j => mask j w) (Finset.mem_univ i)]
+        simp only [← add_assoc, BooleanRing.add_self, zero_add]
+        simp only [add_assoc, BooleanRing.add_self, add_zero]
+      · rw [ite_eq_right hne, hrest, ite_eq_right hne]
+  refine Prod.ext (funext fun ⟨i, w, c⟩ => ?_) hmask
+  dsimp only [bmr90SimSplit_inv, bmr90SimSplit_toFun]
+  by_cases hi : i ∈ I
+  · rw [dite_eq_left hi]
+  · rw [dite_eq_right hi]
+    by_cases hc : c = bmr90ActiveBit C Ieval mask x w
+    · rw [ite_eq_left hc, hc]
+    · rw [ite_eq_right hc, Bool.eq_not_of_ne hc]
+
+private theorem bmr90SimSplitEquiv_rightInv (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (I : Finset (Fin n)) {h₀ : Fin n} (hh₀ : h₀ ∉ I)
+    (x : Fin nIn → Bool)
+    (q : (((i : I) → Wire nIn C.size → Bool → BMR90Key κ) ×
+        ((i : I) → Wire nIn C.size → Bool) ×
+        ({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) ×
+        BMR90WireBits nIn C.size) ×
+      (({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) ×
+        ((Iᶜ.erase h₀ : Finset (Fin n)) → Wire nIn C.size → Bool))) :
+    bmr90SimSplit_toFun C Ieval I h₀ x (bmr90SimSplit_inv C Ieval I h₀ x q) = q := by
+  rcases q with ⟨⟨cK, cM, hK, z⟩, ⟨huK, hoM⟩⟩
+  set rest := bmr90SimSplit_rest I h₀ cM hoM
+  set mask : BMR90MaskShares n nIn C.size := fun i w =>
+    if i = h₀ then C.program.trace Ieval x w + z w + bmr90TotalMask rest w else rest i w
+  have hact : bmr90ActiveBit C Ieval mask x = z := funext fun w => by
+    have h0 : rest h₀ w = false := by simp only [rest, bmr90SimSplit_rest, hh₀, ↓reduceDIte]
+    have hcong : ∑ j ∈ Finset.univ.erase h₀, mask j w = ∑ j ∈ Finset.univ.erase h₀, rest j w :=
+      Finset.sum_congr rfl fun j hj => by
+        dsimp only [mask]; exact ite_eq_right fun h => ((Finset.mem_erase.mp hj).left h).elim
+    have hsum : ∑ j ∈ Finset.univ.erase h₀, mask j w = bmr90TotalMask rest w := by
+      rw [hcong, bmr90TotalMask,
+        ← Finset.add_sum_erase Finset.univ (fun j => rest j w) (Finset.mem_univ h₀),
+        h0, show (false : Bool) = 0 from rfl, zero_add]
+    rw [bmr90ActiveBit, bmr90TotalMask,
+      ← Finset.add_sum_erase Finset.univ (fun i => mask i w) (Finset.mem_univ h₀)]
+    dsimp only [mask]
+    rw [ite_eq_left rfl, hsum]
+    simp only [add_assoc, BooleanRing.add_self, add_zero]
+    simp only [← add_assoc, BooleanRing.add_self, zero_add]
+  have hcm : (fun i w => mask i.val w) = cM := funext fun i => funext fun w => by
+    simp only [mask, show i.val ≠ h₀ from fun h => hh₀ (h ▸ i.property), ↓reduceIte, rest,
+      bmr90SimSplit_rest, i.property, ↓reduceDIte]
+  have hho : (fun j' w => mask j'.val w) = hoM := funext fun j' => funext fun w => by
+    obtain ⟨hne, hjI⟩ := Finset.mem_erase.mp j'.property
+    simp only [mask, hne, ↓reduceIte, rest, bmr90SimSplit_rest, Finset.mem_compl.mp hjI,
+      ↓reduceDIte]
+  refine Prod.ext (Prod.ext ?_ (Prod.ext hcm (Prod.ext ?_ hact))) (Prod.ext ?_ hho)
+  · funext i w c; exact dite_eq_left i.property
+  · funext j' w; dsimp only [bmr90SimSplit_toFun, bmr90SimSplit_inv]
+    rw [hact, dite_eq_right j'.property, ite_eq_left rfl]
+  · funext j' w; dsimp only [bmr90SimSplit_toFun, bmr90SimSplit_inv]
+    rw [hact, dite_eq_right j'.property, ite_eq_right fun h => (Bool.not_eq_self (z w)).mp h]
+
+private def bmr90SimSplitEquiv (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (I : Finset (Fin n)) {h₀ : Fin n} (hh₀ : h₀ ∉ I)
+    (x : Fin nIn → Bool) :
+    BMR90WireSeeds n κ nIn C.size × BMR90MaskShares n nIn C.size ≃
+      (((i : I) → Wire nIn C.size → Bool → BMR90Key κ) ×
+        ((i : I) → Wire nIn C.size → Bool) ×
+        ({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) ×
+        BMR90WireBits nIn C.size) ×
+      (({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) ×
+        ((Iᶜ.erase h₀ : Finset (Fin n)) → Wire nIn C.size → Bool)) where
+  toFun := bmr90SimSplit_toFun C Ieval I h₀ x
+  invFun := bmr90SimSplit_inv C Ieval I h₀ x
+  left_inv := bmr90SimSplitEquiv_leftInv C Ieval I hh₀ x
+  right_inv := bmr90SimSplitEquiv_rightInv C Ieval I hh₀ x
+
+private theorem bmr90_hybridGame_of_le [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    {h₀ : Fin n} (hh₀ : h₀ ∉ I) (x : Fin nIn → Bool)
+    (D : BMR90View C.topology n κ I → ProbComp Bool) {j : ℕ} (hj : nIn + C.size ≤ j) :
+    bmr90HybridGame C Ieval F I h₀ x D j = bmr90SimGame C Ieval F I x D := by
+  have hv : ∀ k mask R,
+      bmr90HybridView C Ieval F I h₀ x j k mask R (bmr90RealOracle F h₀ k) =
+        bmr90SimViewOf C.topology F I (C.eval Ieval x)
+          (fun i w c => k (i.val, w, c)) (fun i w => mask i.val w)
+          (fun j' w => k (j'.val, w, bmr90ActiveBit C Ieval mask x w))
+          (bmr90ActiveBit C Ieval mask x) R := fun k mask R => by
+    refine BMR90View.ext rfl rfl (funext fun i => ?_) (funext fun ⟨g, colour⟩ => ?_)
+      (funext fun o => ?_)
+    · exact Prod.ext (funext fun _ => by
+        simp only [bmr90HybridView, bmr90SimViewOf, bmr90ActiveKey, dite_eq_ite, ite_self]) rfl
+    · by_cases h : colour = fun arg => bmr90ActiveBit C Ieval mask x (C.topology.wires g arg)
+      · subst h
+        rw [bmr90_hybridView_table_eq_garble C Ieval F I h₀ x k mask R (bmr90RealOracle F h₀ k)
+          fun ⟨_, hne, _⟩ => hne rfl]
+        simp only [bmr90SimViewOf, bmr90GarbleTable, bmr90GarbleRow, bmr90PlainRow_trace,
+          bmr90MaskRow, dite_eq_ite, ite_self, ↓reduceIte]
+        rfl
+      · obtain ⟨arg, hne⟩ := Function.ne_iff.mp h
+        simp only [bmr90_hybridView_realOracle,
+          show BMR90IsHidden C.topology (bmr90ActiveBit C Ieval mask x) j ⟨g, colour⟩ from
+            ⟨arg, hne, (Wire.toNat_lt _).trans_le hj⟩, ↓reduceIte, bmr90SimViewOf, h]
+    · dsimp only [bmr90HybridView, bmr90SimViewOf, bmr90ActiveBit, Circuit.eval, Circuit.topology]
+      rw [Function.comp_apply, add_comm (C.program.trace Ieval x (C.outputs o)),
+        add_assoc, BooleanRing.add_self, add_zero]
+  simp only [bmr90HybridGame, bmr90SimGame, bmr90Sim, hv, bind_assoc, pure_bind, ProbComp.eval_bind,
+    ProbComp.eval_uniform]
+  let G : ((i : I) → Wire nIn C.size → Bool → BMR90Key κ) × ((i : I) → Wire nIn C.size → Bool) ×
+      ({j : Fin n // j ∉ I} → Wire nIn C.size → BMR90Key κ) × BMR90WireBits nIn C.size →
+      PMF Bool := fun ⟨cK, cM, hK, z⟩ =>
+    (PMF.uniformOfFintype (BMR90Table C.topology n κ)).bind fun R =>
+      ProbComp.eval (D (bmr90SimViewOf C.topology F I (C.eval Ieval x) cK cM hK z R))
+  change ((PMF.uniformOfFintype _).bind fun k => (PMF.uniformOfFintype _).bind fun mask =>
+      G (bmr90SimSplitEquiv C Ieval I hh₀ x (k, mask)).fst) = _
+  rw [Cslib.Probability.PMF.uniformOfFintype_bind_bind_fst_equiv
+    (bmr90SimSplitEquiv C Ieval I hh₀ x)]
+  relabel_uniform (Equiv.refl _) with p
+
+/-- The PRF hybrid adversary for wire index `j`: samples honest and corrupt seeds, masks, and
+filler rows `R`, tabulates all PRF slots, builds hybrid view `j`, and runs `D`. -/
+noncomputable def bmr90Reduction [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (h₀ : Fin n) (x : Fin nIn → Bool) (D : BMR90View C.topology n κ I → ProbComp Bool)
+    (j : ℕ) : ProbOracleComp (fun _ : BMR90PRFInput C.topology n => BMR90Key κ) Bool := do
+  let k ← ProbOracleComp.sample (ProbComp.uniform (BMR90WireSeeds n κ nIn C.size))
+  let mask ← ProbOracleComp.sample (ProbComp.uniform (BMR90MaskShares n nIn C.size))
+  let R ← ProbOracleComp.sample (ProbComp.uniform (BMR90Table C.topology n κ))
+  let O ← ProbOracleComp.tabulate id (Finset.univ : Finset (BMR90PRFInput C.topology n)).toList
+  ProbOracleComp.sample (D (bmr90HybridView C Ieval F I h₀ x j k mask R O))
+
+/-- Each PRF hybrid reduction makes at most `Fintype.card (BMR90PRFInput C.topology n)` queries. -/
+theorem bmr90_isQueryBounded_reduction [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (h₀ : Fin n) (x : Fin nIn → Bool) (D : BMR90View C.topology n κ I → ProbComp Bool)
+    (j : ℕ) :
+    (bmr90Reduction C Ieval F I h₀ x D j).IsQueryBounded
+      (Fintype.card (BMR90PRFInput C.topology n)) := by
+  refine ProbOracleComp.isCostBounded_sample_bind fun k =>
+    ProbOracleComp.isCostBounded_sample_bind fun mask =>
+      ProbOracleComp.isCostBounded_sample_bind fun R => ?_
+  simpa only [Finset.length_toList, Finset.card_univ] using
     (ProbOracleComp.isQueryBounded_tabulate (R := BMR90Key κ) id
-      (Finset.univ : Finset (BMR90PRFInput n nGates)).toList).bind fun O =>
-    ProbOracleComp.IsQueryBounded.sample (D (bmr90HybridView F C I h₀ x j k mask R O))
-  simp only [Finset.length_toList, Finset.card_univ, Nat.zero_add, Nat.add_zero] at h
-  exact h
+      (Finset.univ : Finset (BMR90PRFInput C.topology n)).toList).bind_zero_right fun O =>
+      ProbOracleComp.IsQueryBounded.sample (D (bmr90HybridView C Ieval F I h₀ x j k mask R O))
 
-private theorem bmr90_eval_run_reduction [NeZero κ] (j : ℕ)
-    (f : BMR90PRFInput n nGates → BMR90Key κ) :
-    ProbComp.eval ((bmr90Reduction F C I h₀ x D j).run fun inp => pure (f inp)) =
-      (PMF.uniformOfFintype (BMR90WireSeeds n κ nIn nGates)).bind fun k =>
-        (PMF.uniformOfFintype (BMR90MaskShares n nIn nGates)).bind fun mask =>
-          (PMF.uniformOfFintype (BMR90Table n κ nGates)).bind fun R =>
-            ProbComp.eval (D (bmr90HybridView F C I h₀ x j k mask R f)) := by
+private theorem bmr90_eval_run_reduction [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (h₀ : Fin n) (x : Fin nIn → Bool) (D : BMR90View C.topology n κ I → ProbComp Bool)
+    (j : ℕ) (f : BMR90PRFInput C.topology n → BMR90Key κ) :
+    ProbComp.eval ((bmr90Reduction C Ieval F I h₀ x D j).run fun inp => pure (f inp)) =
+      (PMF.uniformOfFintype (BMR90WireSeeds n κ nIn C.size)).bind fun k =>
+        (PMF.uniformOfFintype (BMR90MaskShares n nIn C.size)).bind fun mask =>
+          (PMF.uniformOfFintype (BMR90Table C.topology n κ)).bind fun R =>
+            ProbComp.eval (D (bmr90HybridView C Ieval F I h₀ x j k mask R f)) := by
   simp only [ProbOracleComp.run, bmr90Reduction, interp_norm, ProbOracleComp.interpret_tabulate,
     pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform, Finset.mem_toList, Finset.mem_univ,
     ite_true, id_eq]
 
-/-- Hybrid `0` equals the real BMR '90 privacy experiment. -/
-theorem bmr90_hybridGame_zero [NeZero κ] :
-    bmr90HybridGame F C I h₀ x D 0 = bmr90RealGame F C I x D := by
-  have hv : ∀ k mask R,
-      bmr90HybridView F C I h₀ x 0 k mask R (bmr90RealOracle F C h₀ k) =
-        bmr90RealView F C I x k mask := fun k mask R => by
-    ext1 <;> try rfl
-    funext r
-    dsimp only [bmr90HybridView, bmr90RealView, bmr90GarbleTable]
-    rw [bmr90HybridRow_realOracle]
-    have h0 : ¬ BMR90IsHidden C (bmr90ActiveBit mask C x) 0 r.gate r.leftBit r.rightBit := by
-      rintro (⟨_, hlt⟩ | ⟨_, hlt⟩) <;> exact Nat.not_lt_zero _ hlt
-    simp only [h0, ↓reduceIte]
-  simp only [bmr90HybridGame, bmr90RealGame, hv, ProbComp.eval_bind, ProbComp.eval_uniform,
-    PMF.bind_const]
-
-private def bmr90UpdateSeed (k : BMR90WireSeeds n κ nIn nGates)
-    (i₀ : Fin n) (w₀ : BMR90Wire nIn nGates) (c₀ : Bool) (val : BMR90Key κ) :
-    BMR90WireSeeds n κ nIn nGates :=
-  fun i w c => if i = i₀ ∧ w = w₀ ∧ c = c₀ then val else k i w c
-private theorem bmr90_uniformOfFintype_updateSeed {γ : Type*} (i₀ : Fin n)
-    (w₀ : BMR90Wire nIn nGates) (c₀ : Bool) (f : BMR90WireSeeds n κ nIn nGates → PMF γ) :
-    (PMF.uniformOfFintype (BMR90Key κ)).bind (fun val =>
-      (PMF.uniformOfFintype (BMR90WireSeeds n κ nIn nGates)).bind fun k =>
-        f (bmr90UpdateSeed k i₀ w₀ c₀ val)) =
-      (PMF.uniformOfFintype (BMR90WireSeeds n κ nIn nGates)).bind f := by
-  have hid : ∀ (k : BMR90WireSeeds n κ nIn nGates) (val : BMR90Key κ),
-      bmr90UpdateSeed (bmr90UpdateSeed k i₀ w₀ c₀ val) i₀ w₀ c₀ (k i₀ w₀ c₀) = k :=
-    fun k val => funext fun i => funext fun w => funext fun c => by
-      simp only [bmr90UpdateSeed]
-      split_ifs with h
-      · obtain ⟨rfl, rfl, rfl⟩ := h
-        rfl
-      · rfl
-  let e : (BMR90Key κ × BMR90WireSeeds n κ nIn nGates) ≃
-      (BMR90WireSeeds n κ nIn nGates × BMR90Key κ) :=
-    { toFun := fun p => (bmr90UpdateSeed p.2 i₀ w₀ c₀ p.1, p.2 i₀ w₀ c₀)
-      invFun := fun q => (q.1 i₀ w₀ c₀, bmr90UpdateSeed q.1 i₀ w₀ c₀ q.2)
-      left_inv := fun ⟨v, k⟩ => Prod.ext (by simp only [bmr90UpdateSeed, and_self, ↓reduceIte])
-        (hid k v)
-      right_inv := fun ⟨k, v⟩ => Prod.ext (hid k v)
-        (by simp only [bmr90UpdateSeed, and_self, ↓reduceIte]) }
-  exact Cslib.Probability.PMF.uniformOfFintype_bind_bind_fst_equiv e f
-private lemma bmr90HybridTerm_updateSeed {j : ℕ} (hj : j < nIn + nGates) (key₀ : BMR90Key κ)
-    (k : BMR90WireSeeds n κ nIn nGates) (mask : BMR90MaskShares n nIn nGates)
-    (g : Fin nGates) (α β side : Bool) (i : Fin n) (slot : Option (Fin n)) :
-    let w₀ : BMR90Wire nIn nGates := ⟨j, hj⟩
-    let k' := bmr90UpdateSeed k h₀ w₀ (!(bmr90ActiveBit mask C x w₀)) key₀
-    bmr90HybridTerm F C h₀ x j k mask (fun inp => F key₀ inp) g α β side i slot =
-      bmr90HybridTerm F C h₀ x j k' mask (bmr90RealOracle F C h₀ k') g α β side i slot := by
-  intro w₀ k'
-  have hiff : ∀ (w : BMR90Wire nIn nGates) (c : Bool),
-      (i = h₀ ∧ c ≠ bmr90ActiveBit mask C x w ∧ w.val = j) ↔
-        (i = h₀ ∧ w = w₀ ∧ c = !(bmr90ActiveBit mask C x w₀)) := fun w c =>
-    ⟨fun ⟨hi, hne, hv⟩ =>
-      have hw : w = w₀ := Fin.ext hv
-      ⟨hi, hw, hw ▸ Bool.eq_not_of_ne hne⟩,
-     fun ⟨hi, hw, hc⟩ => ⟨hi, hw ▸ hc ▸ (Bool.ne_not.mpr rfl).symm, congrArg Fin.val hw⟩⟩
-  rw [bmr90HybridTerm_realOracle]
-  unfold bmr90HybridTerm
-  cases side <;>
-    simp only [BMR90IsTarget, Bool.false_eq_true, ↓reduceIte, k', bmr90UpdateSeed, hiff] <;>
-    split_ifs <;> rfl
-private lemma bmr90HybridView_updateSeed [NeZero κ] (hh₀ : h₀ ∉ I) {j : ℕ} (hj : j < nIn + nGates)
-    (key₀ : BMR90Key κ) (k : BMR90WireSeeds n κ nIn nGates)
-    (mask : BMR90MaskShares n nIn nGates) (R : BMR90Table n κ nGates) :
-    let w₀ : BMR90Wire nIn nGates := ⟨j, hj⟩
-    let k' := bmr90UpdateSeed k h₀ w₀ (!(bmr90ActiveBit mask C x w₀)) key₀
-    bmr90HybridView F C I h₀ x j k mask R (fun inp => F key₀ inp) =
-      bmr90HybridView F C I h₀ x j k' mask R (bmr90RealOracle F C h₀ k') := by
-  intro w₀ k'
+private theorem bmr90_hybridView_update [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    {h₀ : Fin n} (hh₀ : h₀ ∉ I) (x : Fin nIn → Bool) (j : ℕ) (w : Wire nIn C.size)
+    (hw : w.toNat = j) (key₀ : BMR90Key κ) (k : BMR90WireSeeds n κ nIn C.size)
+    (mask : BMR90MaskShares n nIn C.size) (R : BMR90Table C.topology n κ) :
+    let k' := Function.update k (h₀, w, !(bmr90ActiveBit C Ieval mask x w)) key₀
+    bmr90HybridView C Ieval F I h₀ x j k mask R (fun inp => F key₀ inp) =
+      bmr90HybridView C Ieval F I h₀ x j k' mask R (bmr90RealOracle F h₀ k') := by
+  intro k'
+  let a := bmr90ActiveBit C Ieval mask x
+  have hk (p : Fin n) (w' : Wire nIn C.size) (c : Bool)
+      (hne : (p, w', c) ≠ (h₀, w, !(bmr90ActiveBit C Ieval mask x w))) :
+      k (p, w', c) = k' (p, w', c) := by
+    dsimp only [k']
+    exact (Function.update_of_ne hne key₀ k).symm
   ext1
-  · funext ⟨i, hi⟩ w c
-    simp only [bmr90HybridView, k', bmr90UpdateSeed,
-      show i ≠ h₀ from fun h => hh₀ (h ▸ hi), false_and, ↓reduceIte]
+  · funext i w' c
+    exact hk i.val w' c fun heq => hh₀ ((Prod.mk.inj heq).left ▸ i.property)
   · rfl
-  · rfl
-  · funext i p
-    simp only [bmr90HybridView, bmr90ActiveKey, k', bmr90UpdateSeed]
+  · funext i
+    refine Prod.ext (funext fun p => hk p (.input i) _ fun heq => ?_) rfl
+    rcases Prod.mk.inj (Prod.mk.inj heq).right with ⟨hweq, hceq⟩
+    exact (Bool.not_eq_self _).mp
+      ((congrArg (bmr90ActiveBit C Ieval mask x) hweq).symm.trans hceq).symm
+  · funext ⟨g, colour⟩
+    dsimp only [bmr90HybridView]
     split_ifs with h
-    · obtain ⟨_, hw, hχ⟩ := h
-      exact absurd (hw ▸ hχ) (Bool.ne_not.mpr rfl)
     · rfl
-  · funext ⟨g, α, β⟩
-    dsimp only [bmr90HybridView]
-    unfold bmr90HybridRow
-    dsimp only
-    split_ifs with hhid
-    · rfl
-    · have hout : ∀ j', k j' (bmr90GateWire g) (bmr90GateOutBit mask C g α β) =
-          k' j' (bmr90GateWire g) (bmr90GateOutBit mask C g α β) := fun j' => by
-        simp only [k', bmr90UpdateSeed]
-        split_ifs with h
-        · obtain ⟨_, hw, hχ⟩ := h
-          have hl : α = bmr90ActiveBit mask C x (C.leftWire g) := by
-            by_contra hne
-            exact hhid (Or.inl ⟨hne,
-              Nat.lt_of_lt_of_eq (C.leftWire_lt_gateWire g) (congrArg Fin.val hw)⟩)
-          have hr : β = bmr90ActiveBit mask C x (C.rightWire g) := by
-            by_contra hne
-            exact hhid (Or.inr ⟨hne,
-              Nat.lt_of_lt_of_eq (C.rightWire_lt_gateWire g) (congrArg Fin.val hw)⟩)
-          rw [hl, hr, bmr90GateOutBit_active, hw] at hχ
-          exact absurd hχ (Bool.ne_not.mpr rfl)
-        · rfl
-      refine Prod.ext (funext fun j' => ?_) ?_
-      · dsimp only
-        rw [hout j']
+    · refine congrArg₂ (· + ·) ?_
+        (bmr90HybridMaskRow_congr C F a h₀ j k k' _ _ _ fun i arg _ => ?_)
+      · simp only [bmr90PlainRow]
         congr 1
-        refine Finset.sum_congr rfl fun i _ => ?_
-        rw [bmr90HybridTerm_updateSeed F C h₀ x hj key₀ k mask g α β false i (some j'),
-          bmr90HybridTerm_updateSeed F C h₀ x hj key₀ k mask g α β true i (some j')]
-      · dsimp only
-        congr 1
-        refine Finset.sum_congr rfl fun i _ => ?_
-        rw [bmr90HybridTerm_updateSeed F C h₀ x hj key₀ k mask g α β false i none,
-          bmr90HybridTerm_updateSeed F C h₀ x hj key₀ k mask g α β true i none]
+        funext p
+        refine hk p (.gate g) _ fun heq => ?_
+        rcases Prod.mk.inj (Prod.mk.inj heq).right with ⟨hweq, hceq⟩
+        have hr : colour = fun arg => a (C.topology.wires g arg) := funext fun arg =>
+          Classical.byContradiction fun hne =>
+            h ⟨arg, hne, (hweq ▸ hw) ▸ C.isOrdered_topology g arg⟩
+        conv_lhs at hceq =>
+          simp only [hr, a, bmr90ActiveBit, add_assoc, BooleanRing.add_self, add_zero]
+          dsimp only [Circuit.topology]
+          rw [← C.program.trace_gate Ieval x g]
+        rw [← hweq] at hceq
+        exact (Bool.not_eq_self _).mp hceq.symm
+      · split_ifs with ht
+        · obtain ⟨rfl, hne, hidx⟩ := ht
+          dsimp only at hne
+          have hwi : C.topology.wires g arg = w := Wire.toNat_injective (hidx.trans hw.symm)
+          simp only [bmr90RealOracle, k', hwi, hwi ▸ Bool.eq_not_of_ne hne, a, Function.update_self]
+        · refine congrArg (fun u => F u _) (hk i _ _ fun heq => ?_)
+          rcases Prod.mk.inj heq with ⟨hi, hwc⟩
+          rcases Prod.mk.inj hwc with ⟨hweq, hceq⟩
+          refine ht ⟨hi, fun hc => ?_, hweq ▸ hw⟩
+          dsimp only [a] at hc
+          dsimp only at hceq
+          rw [hc, hweq] at hceq
+          exact (Bool.not_eq_self _).mp hceq.symm
   · rfl
 
-/-- Against the real PRF experiment, `bmr90Reduction ... j` plays hybrid experiment `j`. -/
-theorem bmr90_eval_realExperiment_reduction [NeZero κ] (hh₀ : h₀ ∉ I) {j : ℕ}
-    (hj : j < nIn + nGates) :
-    ProbComp.eval (PRF.realExperiment F (bmr90Reduction F C I h₀ x D j)) =
-      bmr90HybridGame F C I h₀ x D j := by
+private theorem bmr90_eval_realExperiment_reduction [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    {h₀ : Fin n} (hh₀ : h₀ ∉ I) (x : Fin nIn → Bool)
+    (D : BMR90View C.topology n κ I → ProbComp Bool) {j : ℕ} (hj : j < nIn + C.size) :
+    ProbComp.eval (PRF.realExperiment F (bmr90Reduction C Ieval F I h₀ x D j)) =
+      bmr90HybridGame C Ieval F I h₀ x D j := by
+  let w : Wire nIn C.size := Wire.ofNat j hj
+  have hw : w.toNat = j := Wire.toNat_ofNat j hj
   simp only [PRF.realExperiment, bmr90HybridGame, ProbComp.eval_bind, ProbComp.eval_uniform,
-    bmr90_eval_run_reduction F C I h₀ x D j]
-  simp_rw [bmr90HybridView_updateSeed F C I h₀ x hh₀ hj]
-  pmf_hoist (PMF.uniformOfFintype (BMR90MaskShares n nIn nGates))
+    bmr90_eval_run_reduction, bmr90_hybridView_update C Ieval F I hh₀ x j w hw]
+  pmf_hoist (PMF.uniformOfFintype (BMR90MaskShares n nIn C.size))
   congr 1 with mask : 1
-  exact bmr90_uniformOfFintype_updateSeed h₀ ⟨j, hj⟩ (!(bmr90ActiveBit mask C x ⟨j, hj⟩))
-    (fun k => (PMF.uniformOfFintype (BMR90Table n κ nGates)).bind fun R =>
-      ProbComp.eval (D (bmr90HybridView F C I h₀ x j k mask R (bmr90RealOracle F C h₀ k))))
+  conv_rhs =>
+    rw [← Cslib.Probability.PMF.uniformOfFintype_update
+      (h₀, w, !(bmr90ActiveBit C Ieval mask x w)) (γ := BMR90Key κ)]
+  simp only [pmf_norm]
 
-private lemma bmr90_uniform_split_fst {α β γ δ ε : Type*} [Fintype α] [Nonempty α]
-    [Fintype β] [Nonempty β] [Finite γ] [Nonempty γ] [Fintype δ] [Nonempty δ]
-    (e : δ ≃ (α × β) × γ) (f : α → β → PMF ε) :
-    ((PMF.uniformOfFintype δ).bind fun d => f (e d).1.1 (e d).1.2) =
-      (PMF.uniformOfFintype α).bind fun a => (PMF.uniformOfFintype β).bind fun b => f a b := by
-  have : Fintype γ := Fintype.ofFinite γ
-  have h1 : (PMF.uniformOfFintype δ).map (Prod.fst ∘ e) = PMF.uniformOfFintype (α × β) := by
-    rw [← PMF.map_comp, Cslib.Probability.PMF.uniformOfFintype_map_equiv e,
-      Cslib.Probability.PMF.uniformOfFintype_prod_map_fst]
-  have h2 : ((PMF.uniformOfFintype δ).bind fun d => f (e d).1.1 (e d).1.2) =
-      (PMF.uniformOfFintype (α × β)).bind fun p => f p.1 p.2 := by
-    rw [← h1, PMF.bind_map]
-    rfl
-  rw [h2, ← Cslib.Probability.PMF.uniformOfFintype_prod, PMF.bind_bind]
-  refine congrArg (PMF.bind _) (funext fun a => ?_)
-  rw [PMF.bind_map]
-  rfl
+private def BMR90IsFirstTarget {s : ℕ} (τ : Circuit.Topology nIn nOut s)
+    (a : Wire nIn s → Bool) (j : ℕ) (p : Garbling.Slot τ) : Prop :=
+  BMR90IsTarget τ a j p.fst p.snd ∧ ∀ arg, BMR90IsTarget τ a j p.fst arg → p.snd ≤ arg
 
-private theorem bmr90_uniform_pair_bind_eq_of_shift {α β ι L δ : Type}
-    [Fintype α] [Nonempty α] [Fintype β] [Nonempty β] [Finite ι] [AddCommGroup L] [Finite L]
-    (U : ι → Prop) (z : ι → L) (Tl Tr : α × β → ι → L) (G : (ι → L) → PMF δ)
-    (houtL : ∀ ω i, ¬ U i → Tl ω i = z i) (houtR : ∀ ω i, ¬ U i → Tr ω i = z i)
-    (hshiftL : ∀ c : ι → L, ∃ e : Equiv.Perm (α × β), ∀ ω i, U i → Tl (e ω) i = Tl ω i + c i)
-    (hshiftR : ∀ c : ι → L, ∃ e : Equiv.Perm (α × β), ∀ ω i, U i → Tr (e ω) i = Tr ω i + c i) :
-    ((PMF.uniformOfFintype α).bind fun a => (PMF.uniformOfFintype β).bind fun b => G (Tl (a, b))) =
-      ((PMF.uniformOfFintype α).bind fun a => (PMF.uniformOfFintype β).bind fun b =>
-        G (Tr (a, b))) := by
+private instance {s : ℕ} (τ : Circuit.Topology nIn nOut s) (a : Wire nIn s → Bool) (j : ℕ)
+    (p : Garbling.Slot τ) : Decidable (BMR90IsFirstTarget τ a j p) := by
+  unfold BMR90IsFirstTarget
+  infer_instance
+
+private def bmr90IdealDelta {s : ℕ} (τ : Circuit.Topology nIn nOut s)
+    (a : Wire nIn s → Bool) (j : ℕ) (c : BMR90Table τ n κ) (p : BMR90PRFInput τ n) :
+    BMR90Key κ :=
+  if ¬ BMR90IsHidden τ a j p.slot.fst ∧ BMR90IsFirstTarget τ a j p.slot then
+    match p.target with | some j' => (c p.slot.fst).keys j' | none => fun _ => (c p.slot.fst).bit
+  else 0
+
+private lemma bmr90IdealDelta_sum {s : ℕ} (τ : Circuit.Topology nIn nOut s)
+    (a : Wire nIn s → Bool) (j : ℕ) {r : Garbling.Row τ} (h : ¬ BMR90IsHidden τ a j r)
+    (hr : BMR90IsHidden τ a (j + 1) r) (c : BMR90Table τ n κ) (h₀ : Fin n)
+    (slot : Option (Fin n)) :
+    (∑ i : Fin n, ∑ arg : Fin (τ.arity r.fst),
+      if i = h₀ ∧ BMR90IsTarget τ a j r arg then bmr90IdealDelta τ a j c ⟨⟨r, arg⟩, slot⟩
+      else 0) = match slot with | some j' => (c r).keys j' | none => fun _ => (c r).bit := by
+  obtain ⟨arg₁, hne₁, _⟩ := hr
+  let S := Finset.univ.filter (BMR90IsTarget τ a j r)
+  have hS : S.Nonempty := ⟨arg₁, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hne₁,
+    Classical.byContradiction fun _ => h ⟨arg₁, hne₁, by omega⟩⟩⟩
+  have harg₀ : BMR90IsFirstTarget τ a j ⟨r, S.min' hS⟩ :=
+    ⟨(Finset.mem_filter.mp (S.min'_mem hS)).right,
+      fun arg ha => S.min'_le arg (Finset.mem_filter.mpr ⟨Finset.mem_univ _, ha⟩)⟩
+  rw [Fintype.sum_eq_single h₀ fun i hi => Finset.sum_eq_zero fun _ _ =>
+      ite_eq_right fun h0 => (hi h0.left).elim, Fintype.sum_eq_single (S.min' hS)]
+  · simp only [bmr90IdealDelta, h, harg₀, harg₀.left, not_false_eq_true, and_self, ↓reduceIte]
+  · refine fun arg hne => ite_eq_right_iff.mpr fun h₁ => ?_
+    rw [bmr90IdealDelta]
+    exact ite_eq_right fun h₂ =>
+      (hne (le_antisymm (h₂.right.right _ harg₀.left) (harg₀.right arg h₁.right))).elim
+
+private theorem bmr90_eval_idealExperiment_reduction [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    (h₀ : Fin n) (x : Fin nIn → Bool) (D : BMR90View C.topology n κ I → ProbComp Bool)
+    (j : ℕ) :
+    ProbComp.eval (PRF.idealExperiment (bmr90Reduction C Ieval F I h₀ x D j)) =
+      bmr90HybridGame C Ieval F I h₀ x D (j + 1) := by
   classical
-  have : Fintype ι := Fintype.ofFinite ι
-  have : Fintype L := Fintype.ofFinite L
-  have hpair : ∀ T : α × β → ι → L,
-      ((PMF.uniformOfFintype α).bind fun a => (PMF.uniformOfFintype β).bind fun b => G (T (a, b))) =
-        ((PMF.uniformOfFintype (α × β)).map T).bind G := fun T => by
-    rw [PMF.bind_map, ← Cslib.Probability.PMF.uniformOfFintype_prod]
-    simp only [pmf_norm]
-  have hmap : ∀ (T : α × β → ι → L), (∀ ω i, ¬ U i → T ω i = z i) →
-      (∀ c : ι → L, ∃ e : Equiv.Perm (α × β), ∀ ω i, U i → T (e ω) i = T ω i + c i) →
-      (PMF.uniformOfFintype (α × β)).map T =
-        (PMF.uniformOfFintype ({i // U i} → L)).map fun u i => if h : U i then u ⟨i, h⟩ else z i :=
-    fun T hout hshift => by
-      let ext : ({i // U i} → L) → ι → L := fun u i => if h : U i then u ⟨i, h⟩ else z i
-      have hT : T = ext ∘ fun ω (i : {i // U i}) => T ω i := funext fun ω => funext fun i => by
-        by_cases h : U i
-        · simp only [Function.comp_apply, ext, h, ↓reduceDIte]
-        · simp only [Function.comp_apply, ext, h, ↓reduceDIte, hout ω i h]
-      rw [hT, ← PMF.map_comp, Cslib.Probability.PMF.uniformOfFintype_map_of_shift]
-      intro c
-      obtain ⟨e, he⟩ := hshift (fun i => if h : U i then c ⟨i, h⟩ else 0)
-      exact ⟨e, fun ω => funext fun i => by
-        simp only [he _ _ i.property, i.property, ↓reduceDIte, Pi.add_apply]⟩
-  rw [hpair Tl, hpair Tr, hmap Tl houtL hshiftL, hmap Tr houtR hshiftR]
-private def bmr90OracleShift (z : BMR90WireBits nIn nGates) (j : ℕ)
-    (c : BMR90Table n κ nGates) : BMR90PRFInput n nGates → BMR90Key κ
-  | (g, α, β, side, slot) =>
-    if ¬ BMR90IsHidden C z j g α β ∧ BMR90IsTarget C z j g α β side ∧
-        (side = false ∨ ¬ BMR90IsTarget C z j g α β false) then
-      match slot with | some j' => (c ⟨g, α, β⟩).1 j' | none => fun _ => (c ⟨g, α, β⟩).2
-    else 0
-private lemma bmr90_hybridTerm_sum_shift (j : ℕ) (k : BMR90WireSeeds n κ nIn nGates)
-    (mask : BMR90MaskShares n nIn nGates) (c : BMR90Table n κ nGates)
-    (f : BMR90PRFInput n nGates → BMR90Key κ) (g : Fin nGates) (α β : Bool)
-    (hhid : ¬ BMR90IsHidden C (bmr90ActiveBit mask C x) j g α β)
-    (hr : BMR90IsHidden C (bmr90ActiveBit mask C x) (j + 1) g α β) (slot : Option (Fin n)) :
-    let δ := bmr90OracleShift C (bmr90ActiveBit mask C x) j c
-    (∑ i : Fin n, (bmr90HybridTerm F C h₀ x j k mask (f + δ) g α β false i slot +
-        bmr90HybridTerm F C h₀ x j k mask (f + δ) g α β true i slot)) =
-      (∑ i : Fin n, (bmr90HybridTerm F C h₀ x j k mask f g α β false i slot +
-          bmr90HybridTerm F C h₀ x j k mask f g α β true i slot)) +
-        match slot with | some j' => (c ⟨g, α, β⟩).1 j' | none => fun _ => (c ⟨g, α, β⟩).2 := by
-  intro δ
-  let z := bmr90ActiveBit mask C x
-  have htar : BMR90IsTarget C z j g α β false ∨ BMR90IsTarget C z j g α β true := by
-    rcases hr with ⟨hne, hlt⟩ | ⟨hne, hlt⟩
-    · refine Or.inl ⟨hne, ?_⟩
-      by_contra hne'
-      exact hhid (Or.inl ⟨hne, by omega⟩)
-    · refine Or.inr ⟨hne, ?_⟩
-      by_contra hne'
-      exact hhid (Or.inr ⟨hne, by omega⟩)
-  have hpair : (if BMR90IsTarget C z j g α β false then δ (g, α, β, false, slot) else 0) +
-      (if BMR90IsTarget C z j g α β true then δ (g, α, β, true, slot) else 0) =
-      match slot with | some j' => (c ⟨g, α, β⟩).1 j' | none => fun _ => (c ⟨g, α, β⟩).2 := by
-    by_cases hL : BMR90IsTarget C z j g α β false
-    · simp only [hL, ↓reduceIte, δ, bmr90OracleShift, z, hhid, not_false_eq_true, true_and,
-        true_or, Bool.true_eq_false, not_true_eq_false, or_self, and_false, ite_self, add_zero]
-    · simp only [hL, htar.resolve_left hL, ↓reduceIte, δ, bmr90OracleShift, z, hhid,
-        not_false_eq_true, true_and, or_true, zero_add]
-  have hsing : (if BMR90IsTarget C z j g α β false then δ (g, α, β, false, slot) else 0) +
-      (if BMR90IsTarget C z j g α β true then δ (g, α, β, true, slot) else 0) = ∑ i : Fin n,
-      ((if i = h₀ ∧ BMR90IsTarget C z j g α β false then δ (g, α, β, false, slot) else 0) +
-       (if i = h₀ ∧ BMR90IsTarget C z j g α β true then δ (g, α, β, true, slot) else 0)) := by
-    rw [Finset.sum_eq_single h₀]
-    · simp only [true_and]
-    · intro i _ hne
-      simp only [hne, false_and, ↓reduceIte, add_zero]
-    · intro habs
-      exact absurd (Finset.mem_univ h₀) habs
-  rw [← hpair, hsing, ← Finset.sum_add_distrib]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  unfold bmr90HybridTerm
-  simp only [Pi.add_apply, z]
-  split_ifs <;> abel
-private lemma bmr90_hybridRow_shift [NeZero κ] (j : ℕ) (k : BMR90WireSeeds n κ nIn nGates)
-    (mask : BMR90MaskShares n nIn nGates) (c : BMR90Table n κ nGates)
-    (f : BMR90PRFInput n nGates → BMR90Key κ) (R : BMR90Table n κ nGates)
-    (r : BMR90RowIdx nGates)
-    (hr : BMR90IsHidden C (bmr90ActiveBit mask C x) (j + 1) r.gate r.leftBit r.rightBit) :
-    bmr90HybridRow F C h₀ x j k mask (R + c)
-        (f + bmr90OracleShift C (bmr90ActiveBit mask C x) j c) r =
-      bmr90HybridRow F C h₀ x j k mask R f r + c r := by
-  rcases r with ⟨g, α, β⟩
-  by_cases hhid : BMR90IsHidden C (bmr90ActiveBit mask C x) j g α β
-  · simp only [bmr90HybridRow, hhid, ↓reduceIte, Pi.add_apply]
-  · simp only [bmr90HybridRow, hhid, ↓reduceIte]
-    refine Prod.ext (funext fun j' => ?_) ?_
-    · dsimp only [Prod.fst_add, Pi.add_apply]
-      rw [bmr90_hybridTerm_sum_shift F C h₀ x j k mask c f g α β hhid hr (some j'), add_right_comm]
-    · have hbit := congrFun
-        (bmr90_hybridTerm_sum_shift F C h₀ x j k mask c f g α β hhid hr none) ⟨0, NeZero.pos κ⟩
-      simp only [Finset.sum_apply, Pi.add_apply] at hbit
-      dsimp only [Prod.snd_add]
-      simp only [Pi.add_apply]
-      rw [hbit, add_right_comm]
-
-/-- Against the ideal random-function experiment, `bmr90Reduction ... j` plays hybrid
-experiment `j + 1`. -/
-theorem bmr90_eval_idealExperiment_reduction [NeZero κ] (j : ℕ) :
-    ProbComp.eval (PRF.idealExperiment (bmr90Reduction F C I h₀ x D j)) =
-      bmr90HybridGame F C I h₀ x D (j + 1) := by
   simp only [PRF.idealExperiment, bmr90HybridGame, ProbComp.eval_bind, ProbComp.eval_uniform,
-    bmr90_eval_run_reduction F C I h₀ x D j]
-  pmf_hoist (PMF.uniformOfFintype (BMR90WireSeeds n κ nIn nGates))
+    bmr90_eval_run_reduction]
+  pmf_hoist (PMF.uniformOfFintype (BMR90WireSeeds n κ nIn C.size))
   congr 1 with k : 1
-  pmf_hoist (PMF.uniformOfFintype (BMR90MaskShares n nIn nGates))
+  pmf_hoist (PMF.uniformOfFintype (BMR90MaskShares n nIn C.size))
   congr 1 with mask : 1
-  let G : BMR90Table n κ nGates → PMF Bool := fun tab =>
-    ProbComp.eval (D ⟨fun i => k i.val, fun i => mask i.val,
-      fun i => bmr90ActiveBit mask C x (bmr90InputWire i),
-      fun i => bmr90ActiveKey k mask C x (bmr90InputWire i), tab, bmr90TotalMask mask C.outWire⟩)
-  let Tl : (BMR90PRFInput n nGates → BMR90Key κ) × BMR90Table n κ nGates →
-      BMR90Table n κ nGates := fun ω => bmr90HybridRow F C h₀ x j k mask ω.2 ω.1
-  let Tr : (BMR90PRFInput n nGates → BMR90Key κ) × BMR90Table n κ nGates →
-      BMR90Table n κ nGates := fun ω =>
-    bmr90HybridRow F C h₀ x (j + 1) k mask ω.2 (bmr90RealOracle F C h₀ k)
-  let U : BMR90RowIdx nGates → Prop :=
-    fun r => BMR90IsHidden C (bmr90ActiveBit mask C x) (j + 1) r.gate r.leftBit r.rightBit
-  have houtL : ∀ ω r, ¬ U r → Tl ω r = bmr90GarbleTable F k mask C r := by
-    rintro ω ⟨g, α, β⟩ hr
-    dsimp only [U] at hr
-    have hnotj : ¬ BMR90IsHidden C (bmr90ActiveBit mask C x) j g α β := by
-      rintro (⟨h1, h2⟩ | ⟨h1, h2⟩)
-      · exact hr (Or.inl ⟨h1, Nat.lt_succ_of_lt h2⟩)
-      · exact hr (Or.inr ⟨h1, Nat.lt_succ_of_lt h2⟩)
-    have hnotL : ¬ BMR90IsTarget C (bmr90ActiveBit mask C x) j g α β false := fun ⟨h1, h2⟩ =>
-      hr (Or.inl ⟨h1, h2 ▸ Nat.lt_succ_self j⟩)
-    have hnotR : ¬ BMR90IsTarget C (bmr90ActiveBit mask C x) j g α β true := fun ⟨h1, h2⟩ =>
-      hr (Or.inr ⟨h1, h2 ▸ Nat.lt_succ_self j⟩)
-    simp only [Tl, bmr90HybridRow, bmr90HybridTerm, hnotj, hnotL, hnotR, and_false,
-      Bool.false_eq_true, ↓reduceIte, bmr90GarbleTable, bmrGarbleRow, bmr90MaskKey, bmr90MaskBit]
-  have houtR : ∀ ω r, ¬ U r → Tr ω r = bmr90GarbleTable F k mask C r := fun ω r hr => by
-    dsimp only [U] at hr
-    simp only [Tr, bmr90HybridRow_realOracle, hr, ↓reduceIte, bmr90GarbleTable]
-  have hshiftR : ∀ c : BMR90Table n κ nGates,
-      ∃ e : Equiv.Perm ((BMR90PRFInput n nGates → BMR90Key κ) × BMR90Table n κ nGates),
-        ∀ ω r, U r → Tr (e ω) r = Tr ω r + c r := fun c =>
-    ⟨Equiv.addRight (0, c), fun ω r hr => by
-      dsimp only [U] at hr
-      simp only [Tr, bmr90HybridRow_realOracle, hr, ↓reduceIte, Equiv.coe_addRight, Prod.snd_add,
-        Pi.add_apply]⟩
-  have hshiftL : ∀ c : BMR90Table n κ nGates,
-      ∃ e : Equiv.Perm ((BMR90PRFInput n nGates → BMR90Key κ) × BMR90Table n κ nGates),
-        ∀ ω r, U r → Tl (e ω) r = Tl ω r + c r := fun c =>
-    ⟨Equiv.addRight (bmr90OracleShift C (bmr90ActiveBit mask C x) j c, c), fun ω r hr =>
-      bmr90_hybridRow_shift F C h₀ x j k mask c ω.1 ω.2 r hr⟩
-  exact (bmr90_uniform_pair_bind_eq_of_shift U (bmr90GarbleTable F k mask C) Tl Tr G
-    houtL houtR hshiftL hshiftR).trans (by
-      dsimp only [Tr, G]
-      exact PMF.bind_const _ _)
+  let Ω := (BMR90PRFInput C.topology n → BMR90Key κ) × BMR90Table C.topology n κ
+  let a := bmr90ActiveBit C Ieval mask x
+  let G (tab : BMR90Table C.topology n κ) : PMF Bool :=
+    ProbComp.eval (D { bmr90HybridView C Ieval F I h₀ x j k mask
+      (bmr90GarbleTable C F Ieval k mask) (bmr90RealOracle F h₀ k) with table := tab })
+  let Tl (ω : Ω) := (bmr90HybridView C Ieval F I h₀ x j k mask ω.snd ω.fst).table
+  let Tr (ω : Ω) :=
+    (bmr90HybridView C Ieval F I h₀ x (j + 1) k mask ω.snd (bmr90RealOracle F h₀ k)).table
+  have hmap (Tfn : Ω → BMR90Table C.topology n κ) :
+      ((PMF.uniformOfFintype _).bind fun f => (PMF.uniformOfFintype _).bind fun R =>
+        G (Tfn (f, R))) = ((PMF.uniformOfFintype Ω).map Tfn).bind G := by
+    rw [← Cslib.Probability.PMF.uniformOfFintype_prod]
+    simp only [pmf_norm]
+  refine (hmap Tl).trans ((congrArg (fun μ => PMF.bind μ G) ?_).trans
+    ((PMF.bind_const _ _).symm.trans (hmap Tr)).symm)
+  have hshiftL : ∀ c : BMR90Table C.topology n κ, ∃ e : Equiv.Perm Ω,
+      ∀ ω r, BMR90IsHidden C.topology a (j + 1) r → Tl (e ω) r = Tl ω r + c r := fun c => by
+    let δ := bmr90IdealDelta C.topology a j c
+    refine ⟨Equiv.addRight (δ, c), fun ω r hr => ?_⟩
+    by_cases h : BMR90IsHidden C.topology a j r
+    · simp only [Tl, bmr90HybridView, a, Equiv.coe_addRight, h, ↓reduceIte,
+        Ω, Prod.snd_add, Pi.add_apply]
+    · simp only [Tl, bmr90HybridView, a, Equiv.coe_addRight, h, ↓reduceIte,
+        show (ω + (δ, c)).fst = ω.fst + δ from rfl, bmr90HybridMaskRow, add_assoc]
+      let fsum (g : BMR90PRFInput C.topology n → BMR90Key κ) (slot : Option (Fin n)) :=
+        ∑ i, ∑ arg, if i = h₀ ∧ BMR90IsTarget C.topology a j r arg then g ⟨⟨r, arg⟩, slot⟩
+          else F (k (i, C.topology.wires r.fst arg, r.snd arg)) ⟨⟨r, arg⟩, slot⟩
+      have hsum (slot : Option (Fin n)) : fsum (ω.fst + δ) slot = fsum ω.fst slot +
+          match slot with | some j' => (c r).keys j' | none => fun _ => (c r).bit := by
+        rw [← bmr90IdealDelta_sum C.topology a j h hr c h₀ slot, ← Finset.sum_add_distrib]
+        refine Finset.sum_congr rfl fun i _ =>
+          (Finset.sum_congr rfl fun arg _ => ?_).trans Finset.sum_add_distrib
+        split_ifs <;> simp only [Pi.add_apply, add_zero, δ]
+      refine congrArg (_ + ·) (BMR90Row.ext (funext fun j' => hsum (some j')) ?_)
+      have hb : _ = fsum ω.fst none ⟨0, NeZero.pos κ⟩ + (c r).bit := congrFun (hsum none) _
+      simp only [fsum, Finset.sum_apply] at hb
+      exact hb
+  rw [Cslib.Probability.PMF.uniformOfFintype_map_eq_of_shift (BMR90IsHidden C.topology a (j + 1))
+      (bmr90GarbleTable C F Ieval k mask) Tl
+      (fun ω r hr => bmr90_hybridView_table_eq_garble C Ieval F I h₀ x k mask ω.snd ω.fst hr)
+      hshiftL,
+    Cslib.Probability.PMF.uniformOfFintype_map_eq_of_shift (BMR90IsHidden C.topology a (j + 1))
+      (bmr90GarbleTable C F Ieval k mask) Tr
+      (fun ω r hr => by
+        dsimp only [a] at hr
+        simp only [Tr, bmr90_hybridView_realOracle, ite_eq_right fun h => hr h])
+      fun c => ⟨Equiv.addRight (0, c), fun ω r hr => by
+        simp only [Tr, bmr90_hybridView_realOracle, Equiv.coe_addRight, Ω, Prod.snd_add,
+          Pi.add_apply, ite_eq_left (show BMR90IsHidden _ (bmr90ActiveBit _ _ _ _) _ _ from hr)]⟩]
 
-private def bmr90MaskInvolution : Equiv.Perm (BMR90MaskShares n nIn nGates) :=
-  let φ : BMR90MaskShares n nIn nGates → BMR90MaskShares n nIn nGates :=
-    fun mask i w => if i = h₀ then bmr90ActiveBit mask C x w else mask i w
-  have hinv : Function.Involutive φ := fun mask => funext fun i => funext fun w => by
-    rcases eq_or_ne i h₀ with rfl | hi
-    · have hrest : ∑ j ∈ Finset.univ.erase i, bmr90BoolToZMod2 (φ mask j w) =
-          ∑ j ∈ Finset.univ.erase i, bmr90BoolToZMod2 (mask j w) :=
-        Finset.sum_congr rfl fun j hj => by simp only [φ, (Finset.mem_erase.mp hj).1, ↓reduceIte]
-      have htot : bmr90BoolToZMod2 (bmr90TotalMask (φ mask) w) =
-          bmr90BoolToZMod2 (C.evalWire x w) + bmr90BoolToZMod2 (mask i w) := by
-        rw [bmr90BoolToZMod2_totalMask, ← Finset.add_sum_erase _ _ (Finset.mem_univ i), hrest]
-        simp only [φ, ↓reduceIte, bmr90ActiveBit, bmr90BoolToZMod2_xor, bmr90BoolToZMod2_totalMask]
-        rw [← Finset.add_sum_erase _ (fun j => bmr90BoolToZMod2 (mask j w)) (Finset.mem_univ i),
-          add_assoc, add_assoc, bmr90ZMod2_add_self, add_zero]
-      have hres := congrArg bmr90ZMod2ToBool
-        (show bmr90BoolToZMod2 (xor (C.evalWire x w) (bmr90TotalMask (φ mask) w)) =
-            bmr90BoolToZMod2 (mask i w) by
-          rw [bmr90BoolToZMod2_xor, htot, bmr90ZMod2_add_cancel_left])
-      simp only [bmr90ZMod2ToBool_boolToZMod2] at hres
-      change (if i = i then xor (C.evalWire x w) (bmr90TotalMask (φ mask) w) else φ mask i w) = _
-      simp only [↓reduceIte, hres]
-    · simp only [φ, hi, ↓reduceIte]
-  { toFun := φ, invFun := φ, left_inv := hinv, right_inv := hinv }
-private def bmr90SeedInvolution (z : BMR90WireBits nIn nGates) :
-    Equiv.Perm (BMR90WireSeeds n κ nIn nGates) :=
-  let ψ : BMR90WireSeeds n κ nIn nGates → BMR90WireSeeds n κ nIn nGates :=
-    fun k j w c => if j ∈ I then k j w c else k j w (xor c (z w))
-  have hinv : Function.Involutive ψ := fun k => funext fun j => funext fun w => funext fun c => by
-    by_cases hj : j ∈ I <;> simp only [ψ, hj, ↓reduceIte, Bool.xor_assoc, Bool.xor_self,
-      Bool.xor_false]
-  { toFun := ψ, invFun := ψ, left_inv := hinv, right_inv := hinv }
-private lemma bmr90_uniformOfFintype_maskSplit {γ : Type*} (hh₀ : h₀ ∉ I)
-    (f : BMR90CorruptMasks n nIn nGates I → BMR90WireBits nIn nGates → PMF γ) :
-    ((PMF.uniformOfFintype (BMR90MaskShares n nIn nGates)).bind fun mask =>
-      f (fun i => mask i.val) (mask h₀)) =
-    (PMF.uniformOfFintype (BMR90CorruptMasks n nIn nGates I)).bind fun cM =>
-      (PMF.uniformOfFintype (BMR90WireBits nIn nGates)).bind fun z => f cM z := by
-  let S : Finset (Fin n) := insert h₀ I
-  let g : ((i : S) → BMR90WireBits nIn nGates) → PMF γ := fun mS =>
-    f (fun i => mS ⟨i.val, Finset.mem_insert_of_mem i.property⟩)
-      (mS ⟨h₀, Finset.mem_insert_self h₀ I⟩)
-  change ((PMF.uniformOfFintype (BMR90MaskShares n nIn nGates)).bind fun mask =>
-    g (S.restrict mask)) = _
-  rw [Cslib.Probability.PMF.uniformOfFintype_pi_bind_restrict
-    (π := fun _ : Fin n => BMR90WireBits nIn nGates) S g]
-  let e : ((i : S) → BMR90WireBits nIn nGates) ≃
-      (BMR90CorruptMasks n nIn nGates I × BMR90WireBits nIn nGates) :=
-    { toFun := fun mS =>
-        (fun i => mS ⟨i.val, Finset.mem_insert_of_mem i.property⟩,
-          mS ⟨h₀, Finset.mem_insert_self h₀ I⟩)
-      invFun := fun ⟨mI, z⟩ ⟨i, hi⟩ =>
-        if h : i = h₀ then z else mI ⟨i, (Finset.mem_insert.mp hi).resolve_left h⟩
-      left_inv := fun _ => funext fun ⟨i, _⟩ => by
-        rcases eq_or_ne i h₀ with rfl | h <;> simp only [*, ↓reduceDIte]
-      right_inv := fun _ => Prod.ext (funext fun ⟨i, hi⟩ => by
-        simp only [show i ≠ h₀ from fun h => hh₀ (h ▸ hi), ↓reduceDIte])
-        (by simp only [↓reduceDIte]) }
-  rw [← Cslib.Probability.PMF.uniformOfFintype_bind_bind_equiv e.symm g]
-  refine congrArg (PMF.bind _) (funext fun cM => congrArg (PMF.bind _) (funext fun z => ?_))
-  have h1 := e.apply_symm_apply (cM, z)
-  exact congrArg₂ f (congrArg Prod.fst h1) (congrArg Prod.snd h1)
-private lemma bmr90_uniformOfFintype_seedSplit {γ : Type*}
-    (f : BMR90CorruptSeeds n κ nIn nGates I → BMR90HonestActiveKeys n κ nIn nGates I → PMF γ) :
-    ((PMF.uniformOfFintype (BMR90WireSeeds n κ nIn nGates)).bind fun k =>
-      f (fun i => k i.val) (fun j w => k j.val w false)) =
-    (PMF.uniformOfFintype (BMR90CorruptSeeds n κ nIn nGates I)).bind fun cK =>
-      (PMF.uniformOfFintype (BMR90HonestActiveKeys n κ nIn nGates I)).bind fun hK => f cK hK := by
-  let e1 := Equiv.piEquivPiSubtypeProd (fun j : Fin n => j ∈ I)
-    (fun _ => BMR90Wire nIn nGates → Bool → BMR90Key κ)
-  let e2 : ({j : Fin n // j ∉ I} → BMR90Wire nIn nGates → Bool → BMR90Key κ) ≃
-      (BMR90HonestActiveKeys n κ nIn nGates I × BMR90HonestActiveKeys n κ nIn nGates I) :=
-    { toFun := fun kh => (fun j w => kh j w false, fun j w => kh j w true)
-      invFun := fun ⟨k0, k1⟩ j w b => if b then k1 j w else k0 j w
-      left_inv := fun _ => funext fun _ => funext fun _ => funext fun b => by cases b <;> rfl
-      right_inv := fun _ => Prod.ext rfl rfl }
-  exact bmr90_uniform_split_fst
-    ((e1.trans (Equiv.prodCongr (Equiv.refl _) e2)).trans (Equiv.prodAssoc _ _ _).symm) f
-private lemma bmr90HybridView_end_eq_simViewOf [NeZero κ] (hh₀ : h₀ ∉ I)
-    (k : BMR90WireSeeds n κ nIn nGates) (mask : BMR90MaskShares n nIn nGates)
-    (R : BMR90Table n κ nGates) :
-    let mask' := bmr90MaskInvolution C h₀ x mask
-    let z := mask h₀
-    let k' := bmr90SeedInvolution I z k
-    bmr90HybridView F C I h₀ x (nIn + nGates) k' mask' R (bmr90RealOracle F C h₀ k') =
-      bmr90SimViewOf F C I (C.eval x) (fun i => k i.val) (fun i => mask i.val)
-        (fun j w => k j.val w false) z R := by
-  intro mask' z k'
-  have hz : ∀ w, bmr90ActiveBit mask' C x w = z w := fun w => by
-    have hinv := congrFun (congrFun ((bmr90MaskInvolution C h₀ x).left_inv mask) h₀) w
-    change (if h₀ = h₀ then bmr90ActiveBit mask' C x w else mask' h₀ w) = z w at hinv
-    simpa only [↓reduceIte] using hinv
-  have hact : ∀ w, bmr90ActiveKey k' mask' C x w =
-      bmr90SimActiveKey I (fun i => k i.val) (fun j w => k j.val w false) z w := fun w =>
-    funext fun j => by
-      simp only [bmr90ActiveKey, hz, k', bmr90SeedInvolution, Equiv.coe_fn_mk, bmr90SimActiveKey]
-      split_ifs <;> simp only [Bool.xor_self]
-  ext1
-  · funext ⟨i, hi⟩ w c
-    simp only [bmr90HybridView, bmr90SimViewOf, k', bmr90SeedInvolution,
-      Equiv.coe_fn_mk, hi, ↓reduceIte]
-  · funext ⟨i, hi⟩ w
-    simp only [bmr90HybridView, bmr90SimViewOf, mask', bmr90MaskInvolution,
-      Equiv.coe_fn_mk, show i ≠ h₀ from fun h => hh₀ (h ▸ hi), ↓reduceIte]
-  · funext i
-    simp only [bmr90HybridView, bmr90SimViewOf, hz]
-  · funext i
-    simp only [bmr90HybridView, bmr90SimViewOf, hact]
-  · funext ⟨g, α, β⟩
-    change bmr90HybridRow F C h₀ x (nIn + nGates) k' mask' R
-      (bmr90RealOracle F C h₀ k') ⟨g, α, β⟩ = _
-    rw [bmr90HybridRow_realOracle]
-    simp only [bmr90SimViewOf]
-    by_cases h : α = z (C.leftWire g) ∧ β = z (C.rightWire g)
-    · obtain ⟨rfl, rfl⟩ := h
-      have hnot : ¬ BMR90IsHidden C (bmr90ActiveBit mask' C x) (nIn + nGates) g
-          (z (C.leftWire g)) (z (C.rightWire g)) := by
-        rintro (⟨hne, _⟩ | ⟨hne, _⟩) <;> exact hne (hz _).symm
-      have hk' : ∀ w, (fun i => k' i w (z w)) =
-          bmr90SimActiveKey I (fun i => k i.val) (fun j w => k j.val w false) z w := fun w => by
-        rw [← hact w]
-        funext i
-        simp only [bmr90ActiveKey, hz]
-      have hχ : bmr90GateOutBit mask' C g (z (C.leftWire g)) (z (C.rightWire g)) =
-          z (bmr90GateWire g) := by
-        rw [← hz (C.leftWire g), ← hz (C.rightWire g), bmr90GateOutBit_active, hz]
-      simp only [hnot, and_self, ↓reduceIte, bmrGarbleRow]
-      rw [hk', hk', hχ]
-      exact Prod.ext (funext fun j => by
-        dsimp only
-        rw [← congrFun (hk' _) j]) rfl
-    · have hhid : BMR90IsHidden C (bmr90ActiveBit mask' C x) (nIn + nGates) g α β := by
-        by_cases h1 : α = z (C.leftWire g)
-        · exact Or.inr ⟨(hz _).symm ▸ fun h2 => h ⟨h1, h2⟩, (C.rightWire g).isLt⟩
-        · exact Or.inl ⟨(hz _).symm ▸ h1, (C.leftWire g).isLt⟩
-      simp only [h, hhid, ↓reduceIte]
-  · simp only [bmr90HybridView, bmr90SimViewOf, BMRCircuit.eval]
-    have hout := hz C.outWire
-    simp only [bmr90ActiveBit] at hout
-    rw [← hout, Bool.xor_comm (C.evalWire x C.outWire), Bool.xor_assoc, Bool.xor_self,
-      Bool.xor_false]
-
-/-- Hybrid `nIn + nGates` equals the simulated BMR '90 privacy experiment whenever `h₀ ∉ I`. -/
-theorem bmr90_hybridGame_end [NeZero κ] (hh₀ : h₀ ∉ I) :
-    bmr90HybridGame F C I h₀ x D (nIn + nGates) = bmr90SimGame F C I x D := by
-  simp only [bmr90HybridGame, bmr90SimGame, bmr90Sim, ProbComp.eval_bind, ProbComp.eval_uniform,
-    bind_assoc, pure_bind]
-  rw [PMF.bind_comm (PMF.uniformOfFintype _) (PMF.uniformOfFintype (BMR90MaskShares n nIn nGates)),
-    ← Cslib.Probability.PMF.uniformOfFintype_bind_equiv (bmr90MaskInvolution C h₀ x)]
-  let cont (cM : BMR90CorruptMasks n nIn nGates I) (z : BMR90WireBits nIn nGates) : PMF Bool :=
-    (PMF.uniformOfFintype (BMR90WireSeeds n κ nIn nGates)).bind fun k =>
-      (PMF.uniformOfFintype (BMR90Table n κ nGates)).bind fun R =>
-        ProbComp.eval (D (bmr90SimViewOf F C I (C.eval x) (fun i => k i.val) cM
-          (fun j w => k j.val w false) z R))
-  have hstep : ((PMF.uniformOfFintype (BMR90MaskShares n nIn nGates)).bind fun mask =>
-      (PMF.uniformOfFintype (BMR90WireSeeds n κ nIn nGates)).bind fun k =>
-        (PMF.uniformOfFintype (BMR90Table n κ nGates)).bind fun R => ProbComp.eval
-          (D (bmr90HybridView F C I h₀ x (nIn + nGates) k (bmr90MaskInvolution C h₀ x mask) R
-            (bmr90RealOracle F C h₀ k)))) =
-      ((PMF.uniformOfFintype (BMR90MaskShares n nIn nGates)).bind fun mask =>
-        cont (fun i => mask i.val) (mask h₀)) := by
-    refine congrArg (PMF.bind _) (funext fun mask => ?_)
-    rw [← Cslib.Probability.PMF.uniformOfFintype_bind_equiv (bmr90SeedInvolution I (mask h₀))]
-    refine congrArg (PMF.bind _) (funext fun k => congrArg (PMF.bind _) (funext fun R => ?_))
-    rw [bmr90HybridView_end_eq_simViewOf F C I h₀ x hh₀ k mask R]
-  rw [hstep, bmr90_uniformOfFintype_maskSplit I h₀ hh₀ cont]
-  have hcomm : ∀ cM, ((PMF.uniformOfFintype (BMR90WireBits nIn nGates)).bind fun z => cont cM z) =
-      ((PMF.uniformOfFintype (BMR90CorruptSeeds n κ nIn nGates I)).bind fun cK =>
-        (PMF.uniformOfFintype (BMR90HonestActiveKeys n κ nIn nGates I)).bind fun hK =>
-          (PMF.uniformOfFintype (BMR90WireBits nIn nGates)).bind fun z =>
-            (PMF.uniformOfFintype (BMR90Table n κ nGates)).bind fun R =>
-              ProbComp.eval (D (bmr90SimViewOf F C I (C.eval x) cK cM hK z R))) := fun cM => by
-    have hsplit : ∀ z, cont cM z = _ := fun z => bmr90_uniformOfFintype_seedSplit I
-      (fun cK hK => (PMF.uniformOfFintype (BMR90Table n κ nGates)).bind fun R =>
-        ProbComp.eval (D (bmr90SimViewOf F C I (C.eval x) cK cM hK z R)))
-    simp only [hsplit]
-    pmf_swap
-  simp only [hcomm]
-  pmf_swap
-
-/-- Wires that do not feed any gate require zero PRF hybrid hops: hybrid `w + 1` equals
-hybrid `w` identically. -/
-theorem bmr90_hybridGame_succ_of_not_used [NeZero κ] {j : ℕ} (hj : j < nIn + nGates)
-    (hnot : (⟨j, hj⟩ : BMR90Wire nIn nGates) ∉ C.usedWires) :
-    bmr90HybridGame F C I h₀ x D (j + 1) = bmr90HybridGame F C I h₀ x D j := by
-  have hneq : ∀ g : Fin nGates, (C.leftWire g).val ≠ j ∧ (C.rightWire g).val ≠ j := fun g =>
-    ⟨fun h => hnot (Finset.mem_union_left _ (Finset.mem_image.mpr ⟨g, Finset.mem_univ g,
-      Fin.ext h⟩)), fun h => hnot (Finset.mem_union_right _ (Finset.mem_image.mpr
-      ⟨g, Finset.mem_univ g, Fin.ext h⟩))⟩
-  have hv : ∀ k mask R,
-      bmr90HybridView F C I h₀ x (j + 1) k mask R (bmr90RealOracle F C h₀ k) =
-        bmr90HybridView F C I h₀ x j k mask R (bmr90RealOracle F C h₀ k) := fun k mask R => by
-    ext1 <;> try rfl
-    funext r
-    dsimp only [bmr90HybridView]
-    rw [bmr90HybridRow_realOracle, bmr90HybridRow_realOracle]
-    have hiff : BMR90IsHidden C (bmr90ActiveBit mask C x) (j + 1) r.gate r.leftBit r.rightBit ↔
-        BMR90IsHidden C (bmr90ActiveBit mask C x) j r.gate r.leftBit r.rightBit := by
-      obtain ⟨hl, hr⟩ := hneq r.gate
-      unfold BMR90IsHidden
-      constructor <;> rintro (⟨h1, h2⟩ | ⟨h1, h2⟩)
-      · exact Or.inl ⟨h1, by omega⟩
-      · exact Or.inr ⟨h1, by omega⟩
-      · exact Or.inl ⟨h1, Nat.lt_succ_of_lt h2⟩
-      · exact Or.inr ⟨h1, Nat.lt_succ_of_lt h2⟩
-    simp only [hiff]
-  simp only [bmr90HybridGame, hv]
-
-/-- **Per-wire hybrid sum bound for BMR '90 semi-honest privacy**: against any proper corrupt
-coalition `I ⊂ Fin n` with honest party `h₀ ∉ I`, the distinguishing advantage between real and
-simulated views is bounded by the sum of `PRF.advantage F (bmr90Reduction ... w.val)` over the
-used wires `w ∈ C.usedWires`. -/
-theorem bmr90_semiHonest_privacy_le_sum [NeZero κ] (hh₀ : h₀ ∉ I) :
-    Game.advantage (bmr90RealGame F C I x D) (bmr90SimGame F C I x D) ≤
-      ∑ w ∈ C.usedWires, PRF.advantage F (bmr90Reduction F C I h₀ x D w.val) := by
-  rw [← bmr90_hybridGame_zero F C I h₀ x D, ← bmr90_hybridGame_end F C I h₀ x D hh₀]
-  refine (Game.advantage_hybrid_le_sum (bmr90HybridGame F C I h₀ x D) (nIn + nGates)).trans ?_
-  rw [← Fin.sum_univ_eq_sum_range]
-  have hle : (∑ w : BMR90Wire nIn nGates,
-      Game.advantage (bmr90HybridGame F C I h₀ x D w.val)
-        (bmr90HybridGame F C I h₀ x D (w.val + 1))) ≤
-      ∑ w : BMR90Wire nIn nGates,
-        if w ∈ C.usedWires then PRF.advantage F (bmr90Reduction F C I h₀ x D w.val) else 0 :=
-    Finset.sum_le_sum fun w _ => by
-      by_cases hw : w ∈ C.usedWires
-      · simp only [hw, ↓reduceIte, PRF.advantage,
-          bmr90_eval_realExperiment_reduction F C I h₀ x D hh₀ w.isLt,
-          bmr90_eval_idealExperiment_reduction F C I h₀ x D w.val, le_rfl]
-      · simp only [hw, ↓reduceIte, bmr90_hybridGame_succ_of_not_used F C I h₀ x D w.isLt hw,
-          Game.advantage_self, le_rfl]
-  exact hle.trans (by simp only [Finset.sum_ite_mem, Finset.univ_inter, le_rfl])
-
-/-- Sharp `2 * C.numGates` hybrid privacy bound for BMR '90 against any proper coalition `I`. -/
-theorem bmr90_semiHonest_privacy_le_two_mul [NeZero κ] (hh₀ : h₀ ∉ I) (prfAdv : ℝ≥0)
-    (hprf : ∀ B : PRF.Adversary (BMR90PRFInput n nGates) (BMR90Key κ),
-      B.IsQueryBounded (Fintype.card (BMR90PRFInput n nGates)) → PRF.advantage F B ≤ prfAdv) :
-    Game.advantage (bmr90RealGame F C I x D) (bmr90SimGame F C I x D) ≤
-      (2 * C.numGates : ℕ) * prfAdv := by
-  refine (bmr90_semiHonest_privacy_le_sum F C I h₀ x D hh₀).trans ?_
-  have hsum : (∑ w ∈ C.usedWires, PRF.advantage F (bmr90Reduction F C I h₀ x D w.val)) ≤
-      ∑ _w ∈ C.usedWires, prfAdv :=
-    Finset.sum_le_sum fun w _ =>
-      hprf (bmr90Reduction F C I h₀ x D w.val)
-        (bmr90_isQueryBounded_reduction F C I h₀ x D w.val)
-  refine hsum.trans ?_
-  simp only [Finset.sum_const, nsmul_eq_mul]
-  exact mul_le_mul_of_nonneg_right (Nat.cast_le.mpr C.card_usedWires_le) zero_le
-
-/-- **Semi-Honest Privacy of BMR '90 Multiparty Garbled Circuits**: against any proper corrupt
-coalition `I ⊂ Fin n` (`∃ h₀ ∉ I`), simulating all inactive rows `(α, β) ≠ (z_u, z_v)` as uniform
-random entries yields distinguishing advantage at most `(3 * C.numGates) * prfAdv`, via
-`Cslib.Crypto.PRF.advantage` keyed on honest party `h₀`'s inactive wire seeds under concrete
-`IsQueryBounded` PRF security of `F`. -/
-theorem bmr90_semiHonest_privacy_le [NeZero κ] (hh₀ : h₀ ∉ I) (prfAdv : ℝ≥0)
-    (hprf : ∀ B : PRF.Adversary (BMR90PRFInput n nGates) (BMR90Key κ),
-      B.IsQueryBounded (Fintype.card (BMR90PRFInput n nGates)) → PRF.advantage F B ≤ prfAdv) :
-    Game.advantage (bmr90RealGame F C I x D) (bmr90SimGame F C I x D) ≤
-      (3 * C.numGates : ℕ) * prfAdv :=
-  (bmr90_semiHonest_privacy_le_two_mul F C I h₀ x D hh₀ prfAdv hprf).trans
-    (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr (by omega)) zero_le)
-
-end HybridProofs
+/-- **Concrete single-instance semi-honest privacy of the BMR '90 garbled table**: an
+intermediate step (not an asymptotic `PseudorandomFunction` / `MPC.Protocol` theorem; tracked in
+#13567 and #5293), modeled on `Cslib.Crypto.Garbling.advantage_realGame_simGame_le`. For fixed
+circuit `C`, input `x`, proper coalition `I` (`∃ h₀ ∉ I`), and distinguisher `D`, the
+distinguishing advantage between the trusted-dealer real view and the simulator is bounded by the
+sum over the `nIn + C.size` wire indices of the PRF advantage of `bmr90Reduction` against `F`. -/
+theorem bmr90_semiHonest_privacy_le_sum [NeZero κ] (C : Circuit σ nIn nOut)
+    (Ieval : Interpretation σ Bool) (F : BMR90PRF n κ C.topology) (I : Finset (Fin n))
+    {h₀ : Fin n} (hh₀ : h₀ ∉ I) (x : Fin nIn → Bool)
+    (D : BMR90View C.topology n κ I → ProbComp Bool) :
+    Game.advantage (bmr90RealGame C Ieval F I x D) (bmr90SimGame C Ieval F I x D) ≤
+      ∑ j ∈ Finset.range (nIn + C.size),
+        PRF.advantage F (bmr90Reduction C Ieval F I h₀ x D j) := by
+  rw [← bmr90_hybridGame_zero C Ieval F I h₀ x D,
+    ← bmr90_hybridGame_of_le C Ieval F I hh₀ x D le_rfl]
+  refine (Game.advantage_hybrid_le_sum _ _).trans (Finset.sum_le_sum fun j hj => ?_)
+  rw [Finset.mem_range] at hj
+  rw [PRF.advantage, bmr90_eval_realExperiment_reduction C Ieval F I hh₀ x D hj,
+    bmr90_eval_idealExperiment_reduction]
 
 end Privacy
 
