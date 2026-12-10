@@ -11368,6 +11368,7 @@ public import CslibFrontier.Computability.Complexity.Classes.PNPRounds
 public import CslibFrontier.Languages.LambdaCalculus.PureTypeSystem.Syntax
 public import CslibFrontier.Computability.Circuit.Boolean.SemiCircuit.Equation
 public import CslibFrontier.Probability.PMF.Filter
+public import CslibFrontier.Foundations.Algebra.Negacyclic.Map
 public import CslibFrontier.Probability.PMF.UniformPowerset
 public import CslibFrontier.Logics.Propositional.CNF.TwoCNF
 public import CslibFrontier.GameTheory.Bayesian.Mediated
