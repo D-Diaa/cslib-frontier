@@ -10,10 +10,10 @@ module
 import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe
 
 /-!
-# Concrete Non-Vacuity Witnesses for ReInsPIRe (`t = 1`) Partitioned cPIR
+# Concrete Non-Vacuity Witnesses for ReInsPIRe (`t = 1`) Core
 
 External `module` witnesses (without `import all`) for
-`CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe`:
+`CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe` (`ReInsPIRe.Core`):
 
 1. **Multi-table `d = 4, P = 2, N = ![2, 3], W = 2, p = 2, q = 65537` witness**: verifies
    `ReInsPIReParams.Valid`, `asymModSwitchNoiseBound = 64`, `InspiRING.packNoiseBound = 9072`,
@@ -31,7 +31,6 @@ set_option linter.privateModule false
 namespace CslibFrontierTests.Crypto.ComputationalPIRReInsPIRe
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.Protocols.PIR.Computational
-open Turing.MultiTapeTM
 open scoped BigOperators
 
 /-- Concrete ReInsPIRe (`t = 1`) witness parameters (`d=4, P=2, N=![2,3], W=2, p=2, q=65537`). -/
@@ -123,15 +122,13 @@ example (prm : ReInsPIReParams) (s : Negacyclic (ZMod prm.q) prm.d)
     (qry : ReInsPIReQuery prm) (blk : Fin prm.numBlocks)
     (ans : Fin prm.numBlocks → AsymRLWECt prm.d prm.qA prm.qB)
     (c : Fin prm.P) (w : Fin prm.W) (ct : Ciphertext prm.d prm.q)
-    (F : ReInsPIReFamily) {P : ℕ} (N : Fin P → ℕ) (W κ : ℕ) [NeZero (F.q κ)] (cP : Fin P)
-    (idxN : Fin (N cP)) (Dsingle : Fin (N cP) → Fin W → ZMod F.p)
-    (kbS : InspiRING.KeyBundle (F.d κ) (F.q κ) (F.ℓ κ))
-    (qsS : InspiRING.LWEQueries (N cP) (F.d κ) (F.q κ))
-    (sS : Negacyclic (ZMod (F.q κ)) (F.d κ)) (aWord : List Bool)
+    (act : AsymRLWECt prm.d prm.qA prm.qB)
     (hm : Negacyclic (ZMod prm.q) prm.d) (j : Fin prm.d) :
     (polyModSwitch prm.qA hm).coeffs j = ZMod.modulusSwitch prm.qA (hm.coeffs j) ∧
     (asymModSwitch prm.qA prm.qB ct).mask = polyModSwitch prm.qA ct.mask ∧
     (asymModSwitch prm.qA prm.qB ct).body = polyModSwitch prm.qB ct.body ∧
+    (asymModRescale prm.q act).mask = polyModSwitch prm.q act.mask ∧
+    (asymModRescale prm.q act).body = polyModSwitch prm.q act.body ∧
     (reinspireQuery prm s kb a e idx).kb = kb ∧
     (reinspireBlockMasks prm D a blk j =
       if h : blk.val * prm.d + j.val < prm.P * prm.W then
@@ -156,21 +153,11 @@ example (prm : ReInsPIReParams) (s : Negacyclic (ZMod prm.q) prm.d)
       (((asymModRescale prm.q (ans ⟨(c.val * prm.W + w.val) / prm.d,
         linearSlot_div_d_lt_numBlocks prm c w⟩)).phase s).coeffs
         ⟨(c.val * prm.W + w.val) % prm.d,
-          Nat.mod_lt (c.val * prm.W + w.val) (Nat.two_pow_pos prm.m)⟩) ∧
-    (reinspirePartitionedCPIR F N W).proto cP = reinspireSingleServerCPIR F (N cP) W ∧
-    ((reinspireSingleServerCPIR F (N cP) W).answer κ Dsingle
-        (InspiRING.encodeClientView (kbS, qsS)) =
-      encodeReInsPIReDownload (F.singleParams (N cP) W κ)
-        (reinspireAnswer (F.singleParams (N cP) W κ) (fun _ => Dsingle) (fun _ => qsS.masks)
-          ⟨kbS, fun _ => qsS.bodies⟩)) ∧
-    (reinspireSingleServerCPIR F (N cP) W).reconstruct κ idxN
-        (encList encNat (polyResidues sS.coeffs)) aWord =
-      reinspireDecode (F.singleParams (N cP) W κ) sS
-        (decodeReInsPIReDownload (F.singleParams (N cP) W κ) aWord) ⟨0, Nat.zero_lt_one⟩ := by
+          Nat.mod_lt (c.val * prm.W + w.val) (Nat.two_pow_pos prm.m)⟩) := by
   exact ⟨polyModSwitch_coeffs .., asymModSwitch_mask .., asymModSwitch_body ..,
+    asymModRescale_mask .., asymModRescale_body ..,
     congrArg ReInsPIReQuery.kb (reinspireQuery_eq ..),
     reinspireBlockMasks_apply .., reinspireBlockBodies_apply ..,
-    reinspireAnswer_apply .., reinspireDecode_apply .., reinspirePartitionedCPIR_proto ..,
-    reinspireSingleServerCPIR_answer_encode .., reinspireSingleServerCPIR_reconstruct_encode ..⟩
+    reinspireAnswer_apply .., reinspireDecode_apply ..⟩
 
 end CslibFrontierTests.Crypto.ComputationalPIRReInsPIRe

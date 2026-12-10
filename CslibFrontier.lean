@@ -5216,6 +5216,7 @@ public import CslibFrontier.Crypto.Protocols.SelectiveFailure
 public import CslibFrontier.MachineLearning.PACBayes.KL
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Soundness
 public import CslibFrontier.Algorithms.Lean.EdgeCSP.Blossom.Contraction
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Core
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Step
 public import CslibFrontier.Foundations.Quantum.DensityMatrix.Linear
 public import CslibFrontier.Computability.WordRAM.PackedFieldScan
