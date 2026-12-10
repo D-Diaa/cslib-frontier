@@ -6516,6 +6516,7 @@ public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.ParameterExc
 public import CslibFrontier.Computability.Complexity.FineGrained.ExhaustiveSearch
 public import CslibFrontier.Foundations.Analysis.Convex.ExtendedFormulation.Cut
 public import CslibFrontier.Computability.PCP.Encoded.Power
+public import CslibFrontier.Crypto.Protocols.KEM.MLKEM.FOTransform
 public import CslibFrontier.Computability.Machines.Memory.DPDA
 public import CslibFrontier.Logics.SecondOrder.WordMSO.BuchiOmega
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeLemmas
