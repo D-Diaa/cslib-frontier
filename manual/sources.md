@@ -4078,6 +4078,7 @@ Craig Gentry, Chris Peikert, and Vinod Vaikuntanathan.
 In `Computability.Probabilistic.DiscreteGaussian1D`, `Cslib.Probability.sampleZ` implements the capped-trial strict-PPT variant over the padded integer proposal interval `[⌊c⌋ - R, ⌊c⌋ + R]` about `⌊c⌋` (`R = ⌊√⌊t² · s²⌋⌋ + 2`, containing the paper's window `ℤ ∩ [c − s · t, c + s · t]`) with explicit unary trial cap `maxTrials` and finite dyadic acceptance precision `prec`, proved in both dual-mass (`ρ_{1/s}(ℤ* \ {0}) ≤ ε ≤ 1/2`) and smoothing-parameter (`η_ε(ℤ) ≤ s`) forms.
 In `Algorithms.LatticeReduction.SampleD` and `Crypto.Computational.LWE.Trapdoor.SamplePre`, `sampleD` and `gpvSamplePre` follow customary attribution to STOC 2008 / ePrint `2007/432` as idealized noncomputable `PMF`-level intermediate steps without firsthand inspection of those sections (`https://eprint.iacr.org/2007/432.pdf` returned HTTP 403 locally; PPT realization and remaining gaps are tracked in #6861, #1213, and #640).
 In `Crypto.Computational.GPVSignature`, `gpvSigScheme` and `gpv_euf_cma_to_sis` likewise follow customary attribution to Section 6 (Theorem 6.1) of STOC 2008 / ePrint `2007/432` without firsthand inspection of Section 6 in this pass.
+In `Crypto.Computational.GPVIBE`, `gpvIBE` and `gpvIBE_ind_id_cpa_advantage_le` likewise follow customary attribution to Section 7.2 of STOC 2008 / ePrint `2007/432` without firsthand inspection of Section 7.2 in this pass.
 
 <a id="gglrs00"></a>
 ## gglrs00
