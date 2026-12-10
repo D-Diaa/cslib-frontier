@@ -343,13 +343,14 @@ noncomputable def progPrivIdealGame {σ : Type} (P : ProgrammablePRF MasterKey P
   else
     pure false
 
-/-- **The distinguishing bound of functional programming privacy for a given sampler `sim`**:
-every uniform strict-PPT two-stage adversary, which chooses a point and a member of `F` and then
-receives a programmed key, distinguishes `progPrivRealGame` from `progPrivIdealGame sim` with
-advantage at most `ε n` plus a negligible function. It says nothing about the cost of `sim`;
-functional programming privacy (`FunctionalProgPrivate`) also asks `sim` to be strict PPT, so a
-result stated with this predicate for a named simulator claims privacy only together with a
-strict-PPT certificate for that simulator. -/
+/-- **The distinguishing bound of functional programming privacy for a given sampler `sim`**
+([GhoshalZhouShiPeng2025], Definition 4.2 and Figure 1, without the requirement that the
+simulator be PPT): every uniform strict-PPT two-stage adversary, which chooses a point and a
+member of `F` and then receives a programmed key, distinguishes `progPrivRealGame` from
+`progPrivIdealGame sim` with advantage at most `ε n` plus a negligible function. It says nothing
+about the cost of `sim`; functional programming privacy (`FunctionalProgPrivate`) also asks `sim`
+to be strict PPT, so a result stated with this predicate for a named simulator claims privacy
+only together with a strict-PPT certificate for that simulator. -/
 def FunctionalProgPrivateWith (encProgKey : ProgKey ↪ List Bool)
     (P : ProgrammablePRF MasterKey ProgKey) (encIndex : Index ↪ List Bool)
     (F : FunctionFamily Index) (sim : ℕ → ProbComp ProgKey) (ε : ℕ → ℝ≥0) : Prop :=
