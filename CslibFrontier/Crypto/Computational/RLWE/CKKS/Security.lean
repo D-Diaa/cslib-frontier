@@ -12,12 +12,6 @@ public import CslibFrontier.Crypto.Computational.LWE.Module
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Eval
 public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
-import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
-import CslibFrontier.Tactic.PolyTime
-import CslibFrontier.Tactic.UniformRelabel
-
 /-!
 # CKKS Single-Ciphertext Indistinguishability from Rank-1 Module-LWE
 
@@ -82,11 +76,8 @@ open scoped NNReal
 /-- Distribution of a CKKS ciphertext `⟨a, a * s + e + castPoly m⟩` encrypting `m`. -/
 noncomputable def ciphertextLaw {d q : ℕ} [NeZero q]
     (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d))
-    (m : Negacyclic ℤ d) : PMF (Ciphertext d q) := do
-  let s ← secretLaw
-  let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
-  let e ← errorLaw
-  return ⟨a, a * s + e + castPoly m⟩
+    (m : Negacyclic ℤ d) : PMF (Ciphertext d q) :=
+  shiftCtLaw secretLaw errorLaw (castPoly m)
 
 theorem ciphertextLaw_eq {d q : ℕ} [NeZero q]
     (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d)) (m : Negacyclic ℤ d) :
@@ -106,7 +97,8 @@ theorem ciphertextLaw_eq_encrypt {d q : ℕ} [NeZero q]
       let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
       let e ← errorIntLaw
       return encrypt s a m e := by
-  simp only [ciphertextLaw, encrypt_eq, pmf_norm]
+  simp only [ciphertextLaw, shiftCtLaw, encrypt_eq, PMF.monad_bind_eq_bind,
+    PMF.monad_pure_eq_pure, PMF.bind_map, Function.comp_def]
   refine congrArg (PMF.bind _) (funext fun s => congrArg (PMF.bind _) (funext fun a =>
     congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_)))
   congr 1
@@ -118,19 +110,8 @@ theorem ciphertextLaw_eq_moduleLWE_map {d q : ℕ} [NeZero q]
     (secretLaw errorLaw : PMF (Fin 1 → Fin d → ZMod q)) (m : Negacyclic ℤ d) :
     ciphertextLaw (polyLaw secretLaw) (polyLaw errorLaw) m =
       (ModuleLWE.sampleLaw secretLaw errorLaw).map
-        (fun p => shiftCt (castPoly m) (pairToCtEquiv d q p)) := by
-  unfold ciphertextLaw ModuleLWE.sampleLaw
-  simp only [pmf_norm]
-  refine congrArg (PMF.bind _) (funext fun s => ?_)
-  rw [← uniform_map_ofCoeffs_mat, PMF.bind_map]
-  dsimp only [Function.comp_def]
-  refine congrArg (PMF.bind _) (funext fun A =>
-    congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
-  change (⟨Negacyclic.ofCoeffs (A 0 0),
-      Negacyclic.ofCoeffs (A 0 0) * Negacyclic.ofCoeffs (s 0) + Negacyclic.ofCoeffs (e 0) +
-        castPoly m⟩ : Ciphertext d q) =
-    ⟨Negacyclic.ofCoeffs (A 0 0), Negacyclic.ofCoeffs (ModuleLWE.sample A s e 0) + castPoly m⟩
-  rw [ofCoeffs_sample_one]
+        (fun p => shiftCt (castPoly m) (pairToCtEquiv d q p)) :=
+  shiftCtLaw_eq_moduleLWE_map secretLaw errorLaw (castPoly m)
 
 /-- Concrete single-ciphertext, fixed-two-message symmetric distinguishing advantage bound for CKKS
 from rank-1 `ModuleLWE`, valid for any modulus `q` and arbitrary secret/error distributions. -/
@@ -145,31 +126,8 @@ theorem oneTime_advantage_le {d q : ℕ} [NeZero q]
       ModuleLWE.advantage secretLaw errorLaw (fun A b =>
         D (shiftCt (castPoly m₀) (pairToCtEquiv d q (A, b)))) +
       ModuleLWE.advantage secretLaw errorLaw (fun A b =>
-        D (shiftCt (castPoly m₁) (pairToCtEquiv d q (A, b)))) := by
-  have hgame (m : Negacyclic ℤ d) :
-      (ciphertextLaw (polyLaw secretLaw) (polyLaw errorLaw) m).bind
-          (fun ct => ProbComp.eval (D ct)) =
-        ModuleLWE.realGame secretLaw errorLaw (fun A b =>
-          D (shiftCt (castPoly m) (pairToCtEquiv d q (A, b)))) := by
-    rw [ciphertextLaw_eq_moduleLWE_map]
-    simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw]
-    pmf_swap
-  have hhop (m : Negacyclic ℤ d) :
-      Game.advantage
-          (ModuleLWE.realGame secretLaw errorLaw (fun A b =>
-            D (shiftCt (castPoly m) (pairToCtEquiv d q (A, b)))))
-          ((uniformCiphertext d q).bind fun ct => ProbComp.eval (D ct)) ≤
-        ModuleLWE.advantage secretLaw errorLaw (fun A b =>
-          D (shiftCt (castPoly m) (pairToCtEquiv d q (A, b)))) := by
-    have hrand : (uniformCiphertext d q).bind (fun ct => ProbComp.eval (D ct)) =
-        ModuleLWE.randomGame (fun A b =>
-          D (shiftCt (castPoly m) (pairToCtEquiv d q (A, b)))) := by
-      rw [← uniform_map_shiftCt (castPoly m), PMF.bind_map, ModuleLWE.randomGame_eq]
-      rfl
-    rw [hrand]
-    exact le_rfl
-  rw [hgame m₀, hgame m₁]
-  game_trans using [hhop m₀, hhop m₁]
+        D (shiftCt (castPoly m₁) (pairToCtEquiv d q (A, b)))) :=
+  shiftCt_oneTime_advantage_le secretLaw errorLaw (castPoly m₀) (castPoly m₁) D
 
 /-! ### Asymptotic Single-Ciphertext Indistinguishability from Rank-1 Module-LWE -/
 
@@ -200,19 +158,9 @@ theorem oneTime_indistinguishable_of_moduleLWEWith (d q : ℕ → ℕ) [∀ κ, 
     (hlwe : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) d q secret error) :
     ComputationallyIndistinguishable
       (encodedEnsemble d q (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m₀)
-      (encodedEnsemble d q (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m₁) := by
-  have h_unif (m : (κ : ℕ) → Negacyclic ℤ (d κ))
-      (hm : ComputableInPolyTime (fun κ => coeffResidues (castPoly (q := q κ) (m κ)))
-        encUnary (encList encNat)) :
-      ComputationallyIndistinguishable
-        (encodedEnsemble d q (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m)
-        (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q) := by
-    convert shiftCt_indistinguishable_uniform_of_moduleLWEWith d q hlwe
-      (fun κ => castPoly (q := q κ) (m κ)) hq hm using 1
-    funext κ
-    rw [encodedEnsemble, ciphertextLaw_eq_moduleLWE_map, PMF.map_comp]
-    rfl
-  exact (h_unif m₀ hm₀).trans (h_unif m₁ hm₁).symm
+      (encodedEnsemble d q (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m₁) :=
+  shiftCtLaw_indistinguishable_of_moduleLWEWith d q hlwe
+    (fun κ => castPoly (q := q κ) (m₀ κ)) (fun κ => castPoly (q := q κ) (m₁ κ)) hq hm₀ hm₁
 
 /-- Asymptotic single-ciphertext, fixed-two-message symmetric indistinguishability of CKKS from
 rank-1 `DecisionModuleLWE` (uniform secret and independent polynomial errors). -/
