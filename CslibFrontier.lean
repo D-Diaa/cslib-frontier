@@ -13674,6 +13674,7 @@ public import CslibFrontier.Probability.Entropy.Submodularity
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.ActivityBounds
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.IncidenceCoordinates
 public import CslibFrontier.Foundations.Data.MvPolynomial.PolynomialEvaluationBounds
+public import CslibFrontier.Crypto.Computational.RLWE.CRT
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.OpenBitNetwork
 public import CslibFrontier.Computability.Complexity.Reduction.Isomorphism.Paddable
 public import CslibFrontier.Foundations.Combinatorics.SharedSummaries
@@ -13689,6 +13690,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.Matching.Com
 public import CslibFrontier.Probability.SmallBias.AlmostIndependent
 public import CslibFrontier.Algorithms.Lean.MaxFlow.Preflow
 public import CslibFrontier.Computability.Complexity.Classes.Time.Sublinear
+public import CslibFrontier.Crypto.Computational.RLWE.SearchToDecision
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.RadixSortProg
 public import CslibFrontier.Computability.Communication.BinarySearch
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctChainOps
