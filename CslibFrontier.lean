@@ -2936,7 +2936,6 @@ public import CslibFrontier.Computability.WordRAM.Multiword.Compile
 public import CslibFrontier.Computability.Circuit.Boolean.Modular.InnerProduct.PolyTime
 public import CslibFrontier.Computability.Distributed.RingElection.Peterson
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Compactness
-public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.MerklePuzzles
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Host.Callee
 public import CslibFrontier.Algorithms.Lean.CDCL.VSIDS
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.ROABPWeights

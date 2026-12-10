@@ -7,15 +7,12 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
+public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 public import CslibFrontier.Languages.Probabilistic.RandomOracle
 public import Mathlib.Data.Fintype.Pi
 
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
-import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
 import CslibFrontier.Probability.PMF.Event
-import CslibFrontier.Probability.PMF.Map
-import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.Positivity
 
@@ -23,43 +20,38 @@ import Mathlib.Tactic.Positivity
 # Random-Oracle Caches, Logged `ProbOracleComp` Executions, and Exact Factorization
 
 This module provides foundational random-oracle machinery for modeling interactive key-exchange
-protocols and passive eavesdroppers in the random oracle model ([ImpagliazzoRudich1989],
-[BarakMahmoody2009]):
+protocols in the random oracle model (Layer 1 of the Impagliazzo–Rudich / Barak–Mahmoody roadmap
+tracked at https://github.com/cslib-community/cslib-frontier/issues/13735):
 
 ## Main definitions
 
 * `Cslib.Crypto.KeyExchange.RandomOracle.ROSpec`,
   `Cslib.Crypto.KeyExchange.RandomOracle.ROCache`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roUniformDist`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roUniformOracle`,
   `Cslib.Crypto.KeyExchange.RandomOracle.roCacheDom`,
   `Cslib.Crypto.KeyExchange.RandomOracle.roAgreesCache`,
   `Cslib.Crypto.KeyExchange.RandomOracle.roLogQueries`,
   `Cslib.Crypto.KeyExchange.RandomOracle.roAgreesLog`,
   `Cslib.Crypto.KeyExchange.RandomOracle.HasIntersection`: random-oracle caches, chronological
   query logs, oracle agreement predicates, and the unseen-intersection event.
-* `Cslib.Crypto.KeyExchange.RandomOracle.roLogHandler`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roRunLog`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roIntrinsicWeight`: chronological logging execution of a
-  `ProbOracleComp` and its oracle-free intrinsic coin weight.
+* `Cslib.Crypto.KeyExchange.RandomOracle.roIntrinsicWeight`: oracle-free intrinsic coin weight
+  for a `ProbOracleComp` executed via `Cslib.ProbOracleComp.runLog`.
 * `Cslib.Crypto.KeyExchange.RandomOracle.BoundedLog`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.boundedLogEquiv`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.BoundedLog.nil`: finite carriers for length-bounded
-  query-answer logs.
+  `Cslib.Crypto.KeyExchange.RandomOracle.BoundedLog.nil`: finite length-bounded query logs.
 
 ## Main results
 
-* `Cslib.Crypto.KeyExchange.RandomOracle.roComplete_agree_set_prob`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roAgreesCache_prob_toReal`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roAgreesLog_prod_factorization`: exact agreement
-  probabilities under `Cslib.RandomOracle.complete` and the disjoint-log product factorization.
-* `Cslib.Crypto.KeyExchange.RandomOracle.roRunLog_apply_eq_intrinsicWeight`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roIntrinsicWeight_le_one`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roRunLog_length_le_of_isQueryBounded`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.roRunLog_uniform_eq_lazy`: exact decomposition into
-  agreement indicator and intrinsic weight, query-count bounds, and eager/lazy equivalence.
+* `Cslib.Crypto.KeyExchange.RandomOracle.roAgreesCache_prob_toReal`: exact agreement probability
+  `(|Digest| ^ |dom(E)|)⁻¹` under a uniform random oracle.
+* `Cslib.Crypto.KeyExchange.RandomOracle.roAgreesLog_prod_factorization`: exact product
+  factorization under `RandomOracle.complete` when `Q_A ∩ Q_B ⊆ dom(E)`.
+* `Cslib.Crypto.KeyExchange.RandomOracle.eval_runLog_apply_eq_intrinsicWeight`,
+  `Cslib.Crypto.KeyExchange.RandomOracle.roIntrinsicWeight_le_one`: pointwise decomposition of
+  `ProbComp.eval (prog.runLog fun q => pure (H q))` into log agreement and intrinsic weight.
 
 ## References
+
+Citations use bibliographic metadata only (`references.bib`); full texts were not inspected
+locally and no paper-internal numbering is claimed:
 
 * [R. Impagliazzo, S. Rudich, *Limits on the Provable Consequences of One-Way
   Permutations*][ImpagliazzoRudich1989], STOC 1989, 44–61.
@@ -84,17 +76,6 @@ abbrev ROSpec (Query Digest : Type) : OracleSpec Query :=
 abbrev ROCache (Query Digest : Type) : Type :=
   Cslib.RandomOracle.Cache (ROSpec Query Digest)
 
-/-- Per-coordinate uniform digest distribution for a random oracle. -/
-@[expose] noncomputable def roUniformDist (Query Digest : Type) [Fintype Digest] [Nonempty Digest] :
-    Query → PMF Digest :=
-  Function.const Query (PMF.uniformOfFintype Digest)
-
-/-- Uniform distribution over all functions `Query → Digest`. -/
-@[expose] noncomputable def roUniformOracle (Query Digest : Type)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] :
-    PMF (Query → Digest) :=
-  PMF.uniformOfFintype (Query → Digest)
-
 /-- Domain of a partial oracle cache `E`: queries whose answer is fixed in `E`. -/
 @[expose] def roCacheDom {Query Digest : Type} [Fintype Query]
     (E : ROCache Query Digest) : Finset Query :=
@@ -115,6 +96,11 @@ abbrev ROCache (Query Digest : Type) : Type :=
     (H : Query → Digest) (L : List (Query × Digest)) : Prop :=
   ∀ entry ∈ L, H entry.1 = entry.2
 
+instance instDecidableRoAgreesLog {Query Digest : Type} [DecidableEq Digest]
+    (H : Query → Digest) (L : List (Query × Digest)) : Decidable (roAgreesLog H L) :=
+  decidable_of_iff (L.all (fun e => decide (H e.1 = e.2)) = true) <| by
+    simp [roAgreesLog, List.all_eq_true]
+
 /-- Alice and Bob share an intersection query that Eve has not learned. -/
 @[expose] def HasIntersection {Query : Type} (Q_A Q_B Q_E : Finset Query) : Prop :=
   ∃ x, x ∈ Q_A ∧ x ∈ Q_B ∧ x ∉ Q_E
@@ -132,13 +118,11 @@ theorem not_hasIntersection_iff_inter_subset {Query : Type} [DecidableEq Query]
   exact ⟨fun h x ⟨ha, hb⟩ => h x ha hb, fun h x ha hb => h ⟨ha, hb⟩⟩
 
 /-- Cardinality decomposition of `Q_A ∪ Q_B ∪ Q_E` when `Q_A ∩ Q_B ⊆ Q_E`. -/
-theorem roCard_union_union_eq_of_inter_subset {Query : Type} [DecidableEq Query]
+private theorem card_union_union_eq_of_inter_subset {Query : Type} [DecidableEq Query]
     {Q_A Q_B Q_E : Finset Query} (h : Q_A ∩ Q_B ⊆ Q_E) :
     (Q_A ∪ Q_B ∪ Q_E).card = Q_E.card + (Q_A \ Q_E).card + (Q_B \ Q_E).card := by
   have h1 : Q_A ∪ Q_B ∪ Q_E = Q_E ∪ (Q_A \ Q_E) ∪ (Q_B \ Q_E) := by
-    ext x
-    simp only [Finset.mem_union, Finset.mem_sdiff]
-    tauto
+    ext x; simp only [Finset.mem_union, Finset.mem_sdiff]; tauto
   have hd1 : Disjoint Q_E (Q_A \ Q_E) := Finset.disjoint_sdiff
   have hd2 : Disjoint (Q_E ∪ (Q_A \ Q_E)) (Q_B \ Q_E) := by
     rw [Finset.disjoint_left]
@@ -150,19 +134,19 @@ theorem roCard_union_union_eq_of_inter_subset {Query : Type} [DecidableEq Query]
   rw [h1, Finset.card_union_of_disjoint hd2, Finset.card_union_of_disjoint hd1]
 
 /-- Completing the empty cache yields the uniform random oracle `Query → Digest`. -/
-theorem roComplete_empty_eq_uniform (Query Digest : Type)
+private theorem complete_empty_eq_uniform (Query Digest : Type)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] :
-    Cslib.RandomOracle.complete (roUniformDist Query Digest) (fun _ => none) =
-      roUniformOracle Query Digest := by
-  rw [Cslib.RandomOracle.complete_empty, roUniformOracle]
+    Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest))
+        (fun _ => none) = PMF.uniformOfFintype (Query → Digest) := by
+  rw [Cslib.RandomOracle.complete_empty]
   exact Cslib.Probability.PMF.pi_uniformOfFintype
 
 /-- Pointwise mass of `RandomOracle.complete` on a table `H` agreeing with `E`. -/
-theorem roComplete_apply_eq {Query Digest : Type} [Fintype Query]
+private theorem complete_apply_eq {Query Digest : Type} [Fintype Query]
     [Fintype Digest] [Nonempty Digest]
     (E : ROCache Query Digest) (H : Query → Digest) :
-    open scoped Classical in
-    Cslib.RandomOracle.complete (roUniformDist Query Digest) E H =
+    Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest)) E H =
+      open Classical in
       if roAgreesCache H E then
         ((Fintype.card Digest : ℝ≥0∞) ^ (Fintype.card Query - (roCacheDom E).card))⁻¹
       else 0 := by
@@ -170,7 +154,8 @@ theorem roComplete_apply_eq {Query Digest : Type} [Fintype Query]
   rw [Cslib.RandomOracle.complete, Cslib.Probability.PMF.pi_apply]
   by_cases hA : roAgreesCache H E
   · simp only [hA, ↓reduceIte]
-    have hsplit : (∏ q : Query, (E q).elim (roUniformDist Query Digest q) PMF.pure (H q)) =
+    have hsplit : (∏ q : Query,
+          (E q).elim (Function.const Query (PMF.uniformOfFintype Digest) q) PMF.pure (H q)) =
         (∏ _q ∈ roCacheDom E, (1 : ℝ≥0∞)) *
           ∏ _q ∈ Finset.univ \ roCacheDom E, (Fintype.card Digest : ℝ≥0∞)⁻¹ := by
       rw [← Finset.prod_sdiff (Finset.subset_univ (roCacheDom E)), mul_comm]
@@ -179,9 +164,8 @@ theorem roComplete_apply_eq {Query Digest : Type} [Fintype Query]
         obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp (Finset.mem_filter.mp hq).2
         simp [hd, hA q d hd]
       · refine Finset.prod_congr rfl fun q hq => ?_
-        have hnone : E q = none := by
-          simpa [roCacheDom] using (Finset.mem_sdiff.mp hq).2
-        simp [hnone, roUniformDist, PMF.uniformOfFintype_apply]
+        have hnone : E q = none := by simpa [roCacheDom] using (Finset.mem_sdiff.mp hq).2
+        simp [hnone, PMF.uniformOfFintype_apply]
     rw [hsplit, Finset.prod_const_one, one_mul, Finset.prod_const,
       Finset.card_sdiff, Finset.inter_univ, Finset.card_univ, ENNReal.inv_pow]
   · simp only [hA, ↓reduceIte]
@@ -199,8 +183,7 @@ private theorem card_agree_set {Query Digest : Type} [Fintype Query] [DecidableE
   have hcard : Fintype.card rest = Fintype.card Query - S.card := by
     rw [Fintype.card_subtype_compl, Fintype.card_coe]
   rw [← hcard, ← Fintype.card_fun]
-  refine Finset.card_bij (fun H _ x => H x.val) ?_ ?_ ?_
-  · intro _ _; exact Finset.mem_univ _
+  refine Finset.card_bij (fun H _ x => H x.val) (fun _ _ => Finset.mem_univ _) ?_ ?_
   · intro H₁ h₁ H₂ h₂ hEq
     funext x
     by_cases hx : x ∈ S
@@ -208,9 +191,8 @@ private theorem card_agree_set {Query Digest : Type} [Fintype Query] [DecidableE
     · exact congrFun hEq ⟨x, hx⟩
   · intro f _
     refine ⟨fun x => if hx : x ∈ S then val x else f ⟨x, hx⟩, ?_, ?_⟩
-    · refine Finset.mem_filter.mpr ⟨Finset.mem_univ _, fun x hx => by simp [hx]⟩
-    · funext ⟨x, hx⟩
-      simp [hx]
+    · exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, fun x hx => by simp [hx]⟩
+    · funext ⟨x, hx⟩; simp [hx]
 
 /-- Equivalence between agreeing on `S` and `E` versus agreeing on `S ∪ dom(E)`. -/
 private theorem agrees_set_and_cache_iff {Query Digest : Type} [Fintype Query] [DecidableEq Query]
@@ -230,11 +212,12 @@ private theorem agrees_set_and_cache_iff {Query Digest : Type} [Fintype Query] [
     exact (hall x (Finset.mem_union_right _ hxE)).trans (hE x d hd)
 
 /-- Probability under `complete E` that `H` agrees with witness `H₀` on `S`. -/
-theorem roComplete_agree_set_prob {Query Digest : Type} [Fintype Query] [DecidableEq Query]
+private theorem complete_agree_set_prob {Query Digest : Type} [Fintype Query] [DecidableEq Query]
     [Fintype Digest] [Nonempty Digest]
     (E : ROCache Query Digest) (S : Finset Query) (H₀ : Query → Digest)
     (hE : roAgreesCache H₀ E) :
-    ((Cslib.RandomOracle.complete (roUniformDist Query Digest) E).toOuterMeasure
+    ((Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest))
+        E).toOuterMeasure
       {H | ∀ x ∈ S, H x = H₀ x}).toReal =
         ((Fintype.card Digest : ℝ) ^ (S \ roCacheDom E).card)⁻¹ := by
   classical
@@ -243,7 +226,7 @@ theorem roComplete_agree_set_prob {Query Digest : Type} [Fintype Query] [Decidab
       if ∀ x ∈ S ∪ roCacheDom E, H x = H₀ x then
         ((Fintype.card Digest : ℝ) ^ (Fintype.card Query - (roCacheDom E).card))⁻¹ else 0)
       fun H _ => ?_).trans ?_
-  · rw [roComplete_apply_eq E H]
+  · rw [complete_apply_eq E H]
     simp only [Set.mem_ofPred_eq]
     have hiff := agrees_set_and_cache_iff E S H₀ H hE
     by_cases h1 : ∀ x ∈ S, H x = H₀ x
@@ -275,7 +258,7 @@ theorem roComplete_agree_set_prob {Query Digest : Type} [Fintype Query] [Decidab
 /-- Probability under the uniform random oracle that `H` agrees with partial cache `E`. -/
 theorem roAgreesCache_prob_toReal {Query Digest : Type} [Fintype Query] [DecidableEq Query]
     [Fintype Digest] [Nonempty Digest] (E : ROCache Query Digest) :
-    ((roUniformOracle Query Digest).toOuterMeasure {H | roAgreesCache H E}).toReal =
+    ((PMF.uniformOfFintype (Query → Digest)).toOuterMeasure {H | roAgreesCache H E}).toReal =
       ((Fintype.card Digest : ℝ) ^ (roCacheDom E).card)⁻¹ := by
   let d0 : Digest := Classical.choice inferInstance
   let H0 : Query → Digest := fun x => (E x).getD d0
@@ -288,10 +271,9 @@ theorem roAgreesCache_prob_toReal {Query Digest : Type} [Fintype Query] [Decidab
     · intro h x hx
       obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hx
       simp [hd, h x d hd]
-    · intro h x d hd
-      simpa [hd] using h x (by simp [hd])
-  rw [← roComplete_empty_eq_uniform, hset]
-  have h := roComplete_agree_set_prob (fun _ => none) (roCacheDom E) H0 (fun _ _ h => by cases h)
+    · intro h x d hd; simpa [hd] using h x (by simp [hd])
+  rw [← complete_empty_eq_uniform, hset]
+  have h := complete_agree_set_prob (fun _ => none) (roCacheDom E) H0 (fun _ _ h => by cases h)
   simpa [roCacheDom] using h
 
 /-- Construct a joint witness oracle from consistent Alice and Bob witnesses when their query
@@ -333,24 +315,28 @@ private theorem complete_agreesLog_eq_zero_of_not_exists {Query Digest : Type}
     [Fintype Query] [Fintype Digest] [Nonempty Digest]
     (E : ROCache Query Digest) (L : List (Query × Digest))
     (hnone : ¬ ∃ H, roAgreesLog H L ∧ roAgreesCache H E) :
-    (Cslib.RandomOracle.complete (roUniformDist Query Digest) E).toOuterMeasure
+    (Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest))
+        E).toOuterMeasure
       {H | roAgreesLog H L} = 0 := by
   rw [PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
   intro H hsupp hH
   exact hnone ⟨H, hH, fun x d hd =>
-    Cslib.RandomOracle.complete_agrees (roUniformDist Query Digest) E H hsupp x d hd⟩
+    Cslib.RandomOracle.complete_agrees
+      (Function.const Query (PMF.uniformOfFintype Digest)) E H hsupp x d hd⟩
 
 /-- Exact random-oracle factorization for two query logs whose intersection lies inside `dom(E)`. -/
 theorem roAgreesLog_prod_factorization {Query Digest : Type} [Fintype Query] [DecidableEq Query]
     [Fintype Digest] [Nonempty Digest]
     (E : ROCache Query Digest) (L_A L_B : List (Query × Digest))
     (hdisj : roLogQueries L_A ∩ roLogQueries L_B ⊆ roCacheDom E) :
-    ((roUniformOracle Query Digest).toOuterMeasure
+    ((PMF.uniformOfFintype (Query → Digest)).toOuterMeasure
         {H | roAgreesLog H L_A ∧ roAgreesLog H L_B ∧ roAgreesCache H E}).toReal =
-      ((roUniformOracle Query Digest).toOuterMeasure {H | roAgreesCache H E}).toReal *
-        ((Cslib.RandomOracle.complete (roUniformDist Query Digest) E).toOuterMeasure
+      ((PMF.uniformOfFintype (Query → Digest)).toOuterMeasure {H | roAgreesCache H E}).toReal *
+        ((Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest))
+            E).toOuterMeasure
           {H | roAgreesLog H L_A}).toReal *
-        ((Cslib.RandomOracle.complete (roUniformDist Query Digest) E).toOuterMeasure
+        ((Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest))
+            E).toOuterMeasure
           {H | roAgreesLog H L_B}).toReal := by
   by_cases hA : ∃ H_A, roAgreesLog H_A L_A ∧ roAgreesCache H_A E
   · by_cases hB : ∃ H_B, roAgreesLog H_B L_B ∧ roAgreesCache H_B E
@@ -368,45 +354,26 @@ theorem roAgreesLog_prod_factorization {Query Digest : Type} [Fintype Query] [De
           rw [hEqA H, hEqB H]
           simp [Finset.mem_union, or_imp, forall_and]
         simpa only [Set.mem_ofPred_eq, and_assoc] using (and_congr_left' hAB).trans hU
-      rw [hEqAll, hEqA, hEqB, ← roComplete_empty_eq_uniform,
-        roComplete_agree_set_prob (fun _ => none) _ H0 (fun _ _ h => by cases h),
-        roComplete_empty_eq_uniform, roAgreesCache_prob_toReal E,
-        roComplete_agree_set_prob E _ H0 hH0_E, roComplete_agree_set_prob E _ H0 hH0_E]
+      rw [hEqAll, hEqA, hEqB, ← complete_empty_eq_uniform,
+        complete_agree_set_prob (fun _ => none) _ H0 (fun _ _ h => by cases h),
+        complete_empty_eq_uniform, roAgreesCache_prob_toReal E,
+        complete_agree_set_prob E _ H0 hH0_E, complete_agree_set_prob E _ H0 hH0_E]
       have hempty : roCacheDom (fun _ : Query => (none : Option Digest)) = ∅ := by
         ext x; simp [roCacheDom]
-      rw [hempty, Finset.sdiff_empty, roCard_union_union_eq_of_inter_subset hdisj,
+      rw [hempty, Finset.sdiff_empty, card_union_union_eq_of_inter_subset hdisj,
         pow_add, pow_add, mul_inv, mul_inv]
-    · have h0L : (roUniformOracle Query Digest).toOuterMeasure
+    · have h0L : (PMF.uniformOfFintype (Query → Digest)).toOuterMeasure
           {H | roAgreesLog H L_A ∧ roAgreesLog H L_B ∧ roAgreesCache H E} = 0 := by
         rw [PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
         intro H _ hH; exact hB ⟨H, hH.2.1, hH.2.2⟩
       simp [h0L, complete_agreesLog_eq_zero_of_not_exists E L_B hB]
-  · have h0L : (roUniformOracle Query Digest).toOuterMeasure
+  · have h0L : (PMF.uniformOfFintype (Query → Digest)).toOuterMeasure
         {H | roAgreesLog H L_A ∧ roAgreesLog H L_B ∧ roAgreesCache H E} = 0 := by
       rw [PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
       intro H _ hH; exact hA ⟨H, hH.1, hH.2.2⟩
     simp [h0L, complete_agreesLog_eq_zero_of_not_exists E L_A hA]
 
-/-! ### Logged `ProbOracleComp` execution and oracle-free intrinsic weights -/
-
-/-- Chronological logging handler against a fixed oracle `H`. -/
-@[expose] noncomputable def roLogHandler {Query Digest : Type} (H : Query → Digest) :
-    (q : Query) → StateT (List (Query × Digest)) PMF Digest :=
-  fun q log => PMF.pure (H q, log ++ [(q, H q)])
-
-/-- Execute a `ProbOracleComp` against `H`, returning its output and chronological query log. -/
-@[expose] noncomputable def roRunLog {Query Digest α : Type} (H : Query → Digest)
-    (prog : ProbOracleComp (ROSpec Query Digest) α) : PMF (α × List (Query × Digest)) :=
-  ProbOracleComp.runWith (roLogHandler H) prog []
-
-/-- Prepending an existing log prefix commutes with `roLogHandler`. -/
-private theorem roRunLog_append {Query Digest α : Type} (H : Query → Digest)
-    (prog : ProbOracleComp (ROSpec Query Digest) α) (pref : List (Query × Digest)) :
-    ProbOracleComp.runWith (roLogHandler H) prog pref =
-      (roRunLog H prog).map fun p => (p.1, pref ++ p.2) := by
-  have h := ProbOracleComp.runWith_map_state (roLogHandler H) (roLogHandler H) (pref ++ ·)
-    (fun q s => by simp [roLogHandler, List.append_assoc]) prog []
-  simpa only [roRunLog, List.append_nil] using h.symm
+/-! ### Logged `ProbOracleComp.runLog` execution and oracle-free intrinsic weights -/
 
 /-- Intrinsic (oracle-free) coin-probability weight for `prog` to yield output `a` on query log
 `tr` when oracle queries are answered sequentially from `tr`. -/
@@ -435,8 +402,7 @@ private theorem roIntrinsicWeight_sample_bind {Query Digest α : Type}
     (a : α) (tr : List (Query × Digest)) :
     roIntrinsicWeight (ProbOracleComp.sample (ProbComp.unifFin n) >>= cont) a tr =
       (n + 1 : ℝ≥0∞)⁻¹ * ∑ i : Fin (n + 1), roIntrinsicWeight (cont i) a tr := by
-  rw [ProbOracleComp.sample_unifFin]
-  rfl
+  rw [ProbOracleComp.sample_unifFin]; rfl
 
 /-- Simplification of `roIntrinsicWeight` on an external oracle query. -/
 private theorem roIntrinsicWeight_query_bind {Query Digest α : Type}
@@ -453,27 +419,38 @@ private theorem roIntrinsicWeight_query_bind {Query Digest α : Type}
   rw [h]
   cases tr <;> rfl
 
-/-- Query-step case of `roRunLog_apply_eq_intrinsicWeight`. -/
-private theorem roRunLog_query_bind_apply {Query Digest α : Type}
+/-- Query-step case of `eval_runLog_apply_eq_intrinsicWeight`. -/
+private theorem eval_runLog_query_bind_apply {Query Digest α : Type}
     [DecidableEq Query] [DecidableEq Digest] [DecidableEq α]
     (H : Query → Digest) (q : Query) (cont : Digest → ProbOracleComp (ROSpec Query Digest) α)
     (a : α)
     (ih : ∀ d tr,
-      open scoped Classical in
-      roRunLog H (cont d) (a, tr) =
+      ProbComp.eval ((cont d).runLog fun q' => pure (H q')) (a, tr) =
         if roAgreesLog H tr then roIntrinsicWeight (cont d) a tr else 0)
     (tr : List (Query × Digest)) :
-    open scoped Classical in
-    roRunLog H (ProbOracleComp.query q >>= cont) (a, tr) =
+    ProbComp.eval ((ProbOracleComp.query q >>= cont).runLog fun q' => pure (H q')) (a, tr) =
       if roAgreesLog H tr then
         roIntrinsicWeight (ProbOracleComp.query q >>= cont) a tr
       else 0 := by
-  classical
-  have hstep : roRunLog H (ProbOracleComp.query q >>= cont) =
-      (roRunLog H (cont (H q))).map fun p => (p.1, (q, H q) :: p.2) := by
-    rw [roRunLog, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, roLogHandler,
-      PMF.pure_bind, List.nil_append, roRunLog_append]
-    rfl
+  have hstep : ProbComp.eval ((ProbOracleComp.query q >>= cont).runLog fun q' => pure (H q')) =
+      (ProbComp.eval ((cont (H q)).runLog fun q' => pure (H q'))).map
+        fun p => (p.1, (q, H q) :: p.2) := by
+    rw [ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
+      StateT.run_bind,
+      show StateT.run (σ := List (Query × Digest)) (m := ProbComp) (α := Digest)
+        ((fun q' log => (fun r => (r, log ++ [(q', r)])) <$> (pure (H q') : ProbComp Digest)) q)
+        [] = pure (H q, [(q, H q)]) from by simp [StateT.run],
+      pure_bind, ProbOracleComp.eval_runState]
+    have heval : (fun q' (log : List (Query × Digest)) =>
+        ProbComp.eval ((fun r => (r, log ++ [(q', r)])) <$> (pure (H q') : ProbComp Digest))) =
+        fun q' log => PMF.pure (H q', log ++ [(q', H q')]) :=
+      funext fun _ => funext fun _ => by simp [ProbComp.eval_pure]
+    rw [heval]
+    have hmap := ProbOracleComp.runWith_map_state
+      (fun q' log => PMF.pure (H q', log ++ [(q', H q')]))
+      (fun q' log => PMF.pure (H q', log ++ [(q', H q')]))
+      ((q, H q) :: ·) (fun _ _ => by simp) (cont (H q)) []
+    simpa [ProbOracleComp.runLog, ProbOracleComp.eval_runState, heval] using hmap.symm
   rw [hstep, PMF.map_apply, roIntrinsicWeight_query_bind]
   rcases tr with _ | ⟨⟨q', d⟩, rest⟩
   · simp
@@ -483,47 +460,47 @@ private theorem roRunLog_query_bind_apply {Query Digest α : Type}
       · subst hdH
         have htsum : (∑' p : α × List (Query × Digest),
             if (a, (q', H q') :: rest) = (p.1, (q', H q') :: p.2) then
-              roRunLog H (cont (H q')) p else 0) = roRunLog H (cont (H q')) (a, rest) := by
-          refine (tsum_eq_single (a, rest) ?_).trans (by simp)
-          rintro ⟨a', r'⟩ hne
-          simp only [Prod.mk.injEq, List.cons.injEq, true_and, ite_eq_right_iff]
-          intro ⟨h1, h2⟩
-          exact absurd (Prod.ext h1.symm h2.symm) hne
-        have hag : roAgreesLog H ((q', H q') :: rest) ↔ roAgreesLog H rest := by
-          simp [roAgreesLog]
-        simpa [hag] using htsum.trans (ih (H q') rest)
-      · have hag : ¬ roAgreesLog H ((q', d) :: rest) := fun h =>
-          hdH (h (q', d) (List.mem_cons_self ..))
-        simp [Ne.symm hdH, hag]
+              ProbComp.eval ((cont (H q')).runLog fun q'' => pure (H q'')) p else 0) =
+            ProbComp.eval ((cont (H q')).runLog fun q'' => pure (H q'')) (a, rest) := by
+          refine (tsum_eq_single (a, rest) fun ⟨a', r'⟩ hne => by
+            simp only [Prod.mk.injEq, List.cons.injEq, true_and, ite_eq_right_iff]
+            rintro ⟨rfl, rfl⟩
+            exact absurd rfl hne).trans (by simp)
+        simpa [show roAgreesLog H ((q', H q') :: rest) ↔ roAgreesLog H rest from by
+          simp [roAgreesLog]] using htsum.trans (ih (H q') rest)
+      · simp only [Prod.mk.injEq, List.cons.injEq, Ne.symm hdH, false_and, and_false, ↓reduceIte,
+          tsum_zero, show ¬ roAgreesLog H ((q', d) :: rest) from
+            fun h => hdH (h _ (List.mem_cons_self ..))]
     · simp [hq]
 
-/-- Exact factorization of `roRunLog H prog` into the oracle-consistency indicator and the
-oracle-independent `roIntrinsicWeight`. -/
-theorem roRunLog_apply_eq_intrinsicWeight {Query Digest α : Type}
+/-- Exact factorization of `ProbComp.eval (prog.runLog fun q => pure (H q))` into the
+oracle-consistency indicator and the oracle-independent `roIntrinsicWeight`. -/
+theorem eval_runLog_apply_eq_intrinsicWeight {Query Digest α : Type}
     [DecidableEq Query] [DecidableEq Digest] [DecidableEq α]
     (H : Query → Digest) (prog : ProbOracleComp (ROSpec Query Digest) α)
     (a : α) (tr : List (Query × Digest)) :
-    open scoped Classical in
-    roRunLog H prog (a, tr) =
+    ProbComp.eval (prog.runLog fun q => pure (H q)) (a, tr) =
       if roAgreesLog H tr then roIntrinsicWeight prog a tr else 0 := by
-  classical
   induction prog using ProbOracleComp.induction generalizing tr with
   | pure b =>
-    rw [roRunLog, ProbOracleComp.runWith_pure, PMF.pure_apply, roIntrinsicWeight_pure]
+    rw [ProbOracleComp.runLog, ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure,
+      PMF.pure_apply, roIntrinsicWeight_pure]
     by_cases h : a = b ∧ tr = []
     · rcases h with ⟨rfl, rfl⟩; simp [roAgreesLog]
-    · simp only [Prod.mk.injEq, h, ↓reduceIte]
-      split_ifs <;> rfl
+    · simp only [Prod.mk.injEq, h, ↓reduceIte]; split_ifs <;> rfl
   | sample_bind n cont ih =>
-    rw [roRunLog, ProbOracleComp.runWith_sample_bind, ProbComp.eval_unifFin, PMF.bind_apply,
-      tsum_fintype, roIntrinsicWeight_sample_bind]
-    simp_rw [show ∀ i, ProbOracleComp.runWith (roLogHandler H) (cont i) [] = roRunLog H (cont i)
-      from fun _ => rfl, ih, PMF.uniformOfFintype_apply, Fintype.card_fin]
-    by_cases hag : roAgreesLog H tr
-    · simp only [hag, ↓reduceIte, Finset.mul_sum, Nat.cast_add, Nat.cast_one]
-    · simp [hag]
+    have hs : ProbComp.eval
+        ((ProbOracleComp.sample (ProbComp.unifFin n) >>= cont).runLog fun q => pure (H q)) =
+        (PMF.uniformOfFintype (Fin (n + 1))).bind fun i =>
+          ProbComp.eval ((cont i).runLog fun q => pure (H q)) := by
+      rw [ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_sample,
+        StateT.run_bind, StateT.run_lift]
+      simp [bind_pure_comp, ProbComp.eval_unifFin, ProbComp.eval_bind, ProbOracleComp.runLog]
+    rw [hs, PMF.bind_apply, tsum_fintype, roIntrinsicWeight_sample_bind]
+    simp_rw [ih, PMF.uniformOfFintype_apply, Fintype.card_fin]
+    by_cases hag : roAgreesLog H tr <;> simp [hag, Finset.mul_sum]
   | query_bind q cont ih =>
-    exact roRunLog_query_bind_apply H q cont a ih tr
+    exact eval_runLog_query_bind_apply H q cont a ih tr
 
 /-- Intrinsic weights are bounded by `1`. -/
 theorem roIntrinsicWeight_le_one {Query Digest α : Type}
@@ -533,9 +510,7 @@ theorem roIntrinsicWeight_le_one {Query Digest α : Type}
   induction prog using ProbOracleComp.induction generalizing tr with
   | pure b =>
     rw [roIntrinsicWeight_pure]
-    split_ifs
-    · exact le_rfl
-    · exact zero_le
+    split_ifs <;> [exact le_rfl; exact zero_le]
   | sample_bind n cont ih =>
     rw [roIntrinsicWeight_sample_bind]
     calc (n + 1 : ℝ≥0∞)⁻¹ * ∑ i : Fin (n + 1), roIntrinsicWeight (cont i) a tr
@@ -550,52 +525,7 @@ theorem roIntrinsicWeight_le_one {Query Digest α : Type}
     | cons hd rest =>
       rcases hd with ⟨q', d⟩
       dsimp only
-      split_ifs
-      · exact ih d rest
-      · exact zero_le
-
-/-- Every supported run of a `k`-query-bounded program logs at most `k` queries. -/
-theorem roRunLog_length_le_of_isQueryBounded {Query Digest α : Type}
-    (H : Query → Digest) {prog : ProbOracleComp (ROSpec Query Digest) α} {k : ℕ}
-    (hb : prog.IsQueryBounded k) {a : α} {tr : List (Query × Digest)}
-    (hmem : (a, tr) ∈ (roRunLog H prog).support) : tr.length ≤ k := by
-  let eager : (q : Query) → StateT PUnit PMF Digest := fun q _ => PMF.pure (H q, PUnit.unit)
-  have hrel : (ProbOracleComp.runWith (OracleComp.withTranscript eager) prog (PUnit.unit, [])).map
-      (fun x => (x.1, x.2.2.reverse.map fun e => (e.1, e.2))) = roRunLog H prog := by
-    have hmap := ProbOracleComp.runWith_map_state (OracleComp.withTranscript eager) (roLogHandler H)
-      (fun s => s.2.reverse.map fun e => (e.1, e.2))
-      (fun q s => by simp [OracleComp.withTranscript, eager, roLogHandler]) prog (PUnit.unit, [])
-    simpa [roRunLog] using hmap
-  rw [← hrel, PMF.mem_support_map_iff] at hmem
-  obtain ⟨⟨a', u', raw⟩, hraw, heq⟩ := hmem
-  have htr : tr = raw.reverse.map fun e => (e.1, e.2) := (Prod.mk.inj heq).2.symm
-  rw [htr, List.length_map, List.length_reverse]
-  exact hb.length_transcript_le eager hraw
-
-/-- Forgetting the query log and averaging over a uniform random oracle matches `RandomOracle`
-lazy evaluation (`uniform_interpret_prob_eq_lazy`). -/
-theorem roRunLog_uniform_eq_lazy {Query Digest α : Type}
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
-    (prog : ProbOracleComp (ROSpec Query Digest) α) :
-    (roUniformOracle Query Digest).bind (fun H => (roRunLog H prog).map Prod.fst) =
-      (ProbOracleComp.runWith
-        (Cslib.RandomOracle.answer (roUniformDist Query Digest)) prog (fun _ => none)).map
-          Prod.fst := by
-  have hf (H : Query → Digest) : (roRunLog H prog).map Prod.fst =
-      OracleComp.interpret
-        (OracleComp.sumHandler ProbComp.unifOracle (fun q => PMF.pure (H q))) prog := by
-    have hmap := ProbOracleComp.runWith_map_state (roLogHandler H)
-      (fun q (s : PUnit) => (PMF.pure (H q)).map (·, s)) (fun _ => PUnit.unit)
-      (fun q _ => by simp [roLogHandler]) prog []
-    have h1 := congrArg (PMF.map Prod.fst) hmap
-    simp only [PMF.map_comp, Function.comp_def] at h1
-    change (roRunLog H prog).map Prod.fst = _ at h1
-    rw [h1, ProbOracleComp.runWith_memoryless, PMF.map_comp, OracleComp.evalWith_eq_interpret]
-    exact PMF.map_id _
-  simp_rw [hf]
-  unfold roUniformOracle roUniformDist Function.const
-  simpa only [PMF.monad_bind_eq_bind] using
-    Cslib.RandomOracle.uniform_interpret_prob_eq_lazy (Response := ROSpec Query Digest) prog
+      split_ifs <;> [exact ih d rest; exact zero_le]
 
 /-! ### Bounded query-answer logs (finite carriers) -/
 
@@ -607,30 +537,25 @@ structure BoundedLog (Query Digest : Type) (b : ℕ) where
   length_le : entries.length ≤ b
   deriving DecidableEq
 
-/-- Equivalence between `BoundedLog Query Digest b` and `(k : Fin (b + 1)) × (Fin k → Q × D)`. -/
-@[expose] def boundedLogEquiv (Query Digest : Type) (b : ℕ) :
-    BoundedLog Query Digest b ≃ (k : Fin (b + 1)) × (Fin k.val → Query × Digest) where
-  toFun L := ⟨⟨L.entries.length, Nat.lt_succ_of_le L.length_le⟩, fun i => L.entries.get i⟩
-  invFun p := ⟨List.ofFn p.2, by rw [List.length_ofFn]; exact Nat.le_of_lt_succ p.1.isLt⟩
-  left_inv L := by
-    cases L with
-    | mk entries hle =>
-      simp only [BoundedLog.mk.injEq]
-      exact List.ofFn_get entries
-  right_inv p := by
-    rcases p with ⟨⟨k, hk⟩, f⟩
-    have hlen : (List.ofFn f).length = k := List.length_ofFn
-    refine Sigma.ext (Fin.ext hlen) ?_
-    exact Function.hfunext (congrArg Fin hlen) fun i j hij => by
-      have hij' : i.val = j.val := (Fin.heq_ext_iff hlen).mp hij
-      have hget : (List.ofFn f).get i = f j := by
-        rw [List.get_eq_getElem, List.getElem_ofFn]
-        exact congrArg f (Fin.ext hij')
-      exact heq_of_eq hget
-
 instance instFintypeBoundedLog (Query Digest : Type) (b : ℕ) [Fintype Query] [Fintype Digest] :
     Fintype (BoundedLog Query Digest b) :=
-  Fintype.ofEquiv _ (boundedLogEquiv Query Digest b).symm
+  let eqv : BoundedLog Query Digest b ≃ (k : Fin (b + 1)) × (Fin k.val → Query × Digest) :=
+    { toFun := fun L =>
+        ⟨⟨L.entries.length, Nat.lt_succ_of_le L.length_le⟩, fun i => L.entries.get i⟩
+      invFun := fun p => ⟨List.ofFn p.2, by rw [List.length_ofFn]; exact Nat.le_of_lt_succ p.1.isLt⟩
+      left_inv := fun L => by
+        cases L with
+        | mk entries hle => simp only [BoundedLog.mk.injEq]; exact List.ofFn_get entries
+      right_inv := fun p => by
+        rcases p with ⟨⟨k, hk⟩, f⟩
+        have hlen : (List.ofFn f).length = k := List.length_ofFn
+        refine Sigma.ext (Fin.ext hlen) ?_
+        exact Function.hfunext (congrArg Fin hlen) fun i j hij => by
+          have hij' : i.val = j.val := (Fin.heq_ext_iff hlen).mp hij
+          have hget : (List.ofFn f).get i = f j := by
+            rw [List.get_eq_getElem, List.getElem_ofFn]; exact congrArg f (Fin.ext hij')
+          exact heq_of_eq hget }
+  Fintype.ofEquiv _ eqv.symm
 
 /-- Empty bounded log. -/
 @[expose] def BoundedLog.nil {Query Digest : Type} {b : ℕ} : BoundedLog Query Digest b :=

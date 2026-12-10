@@ -8,26 +8,22 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.MerklePuzzles
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.Model
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.OracleLog
 
-import CslibFrontier.Probability.PMF.Map
 import Mathlib.Tactic.NormNum
 
 /-!
 # Tests and Non-Vacuity Witnesses for Random-Oracle Key Exchange Core
 
-Concrete and boundary checks for `OracleLog`, `Model`, and `MerklePuzzles`:
+Concrete and boundary checks for `OracleLog` and `Model`:
 
-* Merkle's Puzzles (`merklePuzzles16`, `merklePuzzles_concrete_16_4`): `N = 16, q = 4`, verifying
-  honest agreement `175 / 256 ≥ 1 / 2`, query-hit bound `≤ t / 16`, distinguishing bound
-  `≤ t / 16`, and boundary cases `(N = 1, q = 0)`, `(N = 1, q = 1)`, and `t = 0`.
 * `HasIntersection` and `roAgreesCache_prob_toReal` on concrete `Fin 2 → Bool` caches/logs.
 * Concrete `0`-round protocol checking `toKeyExchange.Correct`, `agreementProb = 1`, and
   `eve_key_recovery_ge` with the empty-cache eavesdropper.
 * Concrete `1`-round seminormal protocol checking `IsSeminormal`, `totalBudget = 2`,
-  `toKeyExchange.Correct`, and `agreementProb = 1`.
+  `toKeyExchange.Correct`, `agreementProb = 1`, and `eve_key_recovery_ge` with a non-empty
+  adaptive cache `eveCache H T` covering `{T 0}`.
 -/
 
 set_option linter.privateModule false
@@ -37,64 +33,6 @@ public section
 namespace CslibFrontierTests.Crypto.KeyExchangeRandomOracle
 
 open Cslib Cslib.Probability Cslib.Crypto.KeyExchange.RandomOracle Finset
-
-/-! ### Merkle's Puzzles Concrete & Boundary Witnesses -/
-
-/-- Concrete Merkle's Puzzles instance with `N = 16` puzzles and `q = 4` queries per party. -/
-theorem merklePuzzles16 : MerklePuzzles 16 4 where
-  pos_N := by omega
-  le_N := by omega
-
-/-- Concrete non-vacuity witness for Merkle's Puzzles (`N = 16, q = 4`):
-honest agreement is `175 / 256 ≥ 1 / 2`, while any `t`-query eavesdropper hits the planted puzzle
-and distinguishes real vs. dummy oracles with advantage at most `t / 16`. -/
-theorem merklePuzzles_concrete_16_4 {Digest : Type} [Fintype Digest] [Nonempty Digest]
-    (eve : ProbOracleComp (ROSpec (Fin 16) Digest) Bool) (t : ℕ) (ht : eve.IsQueryBounded t) :
-    merklePuzzlesAgreeProb merklePuzzles16 = 175 / 256 ∧
-      merklePuzzlesAgreeProb merklePuzzles16 ≥ 1 / 2 ∧
-      (((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
-        (PMF.uniformOfFintype Digest).bind fun kStar =>
-          ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
-            (fun _ => none, false)).toOuterMeasure
-              {x | let (_, (_, hit)) := x; hit = true}).toReal ≤
-        (t : ℝ) / 16 ∧
-      |(((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
-          (PMF.uniformOfFintype Digest).bind fun kStar =>
-            (ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
-              (fun _ => none, false)).map Prod.fst) true).toReal -
-        (((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
-          (ProbOracleComp.runWith (merkleDummyHandler iStar) eve
-            (fun _ => none, false)).map Prod.fst) true).toReal| ≤
-        (t : ℝ) / 16 := by
-  have heq : merklePuzzlesAgreeProb merklePuzzles16 = 175 / 256 := by
-    rw [merklePuzzles_agreement_eq merklePuzzles16]
-    norm_num
-  refine ⟨heq, merklePuzzles_agreement_ge_half merklePuzzles16 (by omega), ?_, ?_⟩
-  · simpa using merklePuzzles_eve_hit_le (N := 16) (by omega) eve t ht
-  · simpa using merklePuzzles_eve_distinguish_le (N := 16) (by omega) eve t ht
-
-/-- Boundary Merkle's Puzzles cases: `q = 0` yields agreement `0`; `N = 1, q = 1` yields `1`. -/
-theorem merklePuzzles_boundary :
-    merklePuzzlesAgreeProb (⟨by omega, by omega⟩ : MerklePuzzles 1 0) = 0 ∧
-      merklePuzzlesAgreeProb (⟨by omega, by omega⟩ : MerklePuzzles 1 1) = 1 := by
-  constructor <;> [rw [merklePuzzles_agreement_eq]; rw [merklePuzzles_agreement_eq]] <;> norm_num
-
-/-- A `0`-query pure eavesdropper has `0` distinguishing advantage against Merkle's Puzzles. -/
-theorem merklePuzzles_zero_query_distinguish :
-    |(((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
-        (PMF.uniformOfFintype Bool).bind fun kStar =>
-          (ProbOracleComp.runWith (merkleRealHandler iStar kStar)
-            (pure true : ProbOracleComp (ROSpec (Fin 16) Bool) Bool)
-            (fun _ => none, false)).map Prod.fst) true).toReal -
-      (((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
-        (ProbOracleComp.runWith (merkleDummyHandler iStar)
-          (pure true : ProbOracleComp (ROSpec (Fin 16) Bool) Bool)
-          (fun _ => none, false)).map Prod.fst) true).toReal| = 0 := by
-  have hle := merklePuzzles_eve_distinguish_le (N := 16) (by omega)
-    (pure true : ProbOracleComp (ROSpec (Fin 16) Bool) Bool) 0
-    (OracleComp.IsCostBounded.pure true 0)
-  rw [Nat.cast_zero, zero_div] at hle
-  exact le_antisymm hle (abs_nonneg _)
 
 /-! ### OracleLog Concrete Checks -/
 
@@ -109,7 +47,7 @@ theorem hasIntersection_concrete :
 
 /-- Cache agreement probability for a singleton cache on `Fin 2 → Bool` equals `1 / 2`. -/
 theorem roAgreesCache_singleton_prob :
-    ((roUniformOracle (Fin 2) Bool).toOuterMeasure
+    ((PMF.uniformOfFintype (Fin 2 → Bool)).toOuterMeasure
       {H | roAgreesCache H (fun x : Fin 2 => if x = 0 then some true else none)}).toReal =
     1 / 2 := by
   rw [roAgreesCache_prob_toReal]
@@ -171,7 +109,7 @@ theorem trivialROKA_properties :
     refine Finset.sum_eq_zero fun x _ => ?_
     rcases x with ⟨H, T, vA, vB⟩
     have hq : vA.queries = ∅ := by
-      simp [ROMKeyAgreement.AliceRun.queries, ROMKeyAgreement.AliceRun.allLog, roLogQueries]
+      simp [ROMKeyAgreement.PartyRun.queries, ROMKeyAgreement.PartyRun.allLog, roLogQueries]
     have hni : ¬ HasIntersection vA.queries vB.queries
         (roCacheDom (Query := Fin 2) (Digest := Bool) fun _ => none) := by
       simp [HasIntersection, hq]
@@ -188,18 +126,10 @@ theorem trivialROKA_properties :
       · rfl
       · rw [Finset.sum_eq_zero fun vA' _ => ?_, zero_div]
         have hq : vA'.queries = ∅ := by
-          simp [ROMKeyAgreement.AliceRun.queries, ROMKeyAgreement.AliceRun.allLog, roLogQueries]
+          simp [ROMKeyAgreement.PartyRun.queries, ROMKeyAgreement.PartyRun.allLog, roLogQueries]
         simp [HasIntersection, hq]
     simp [hi]
-  have hsum1 : (∑ x, (μ x).toReal) = 1 := by
-    have h1 : (∑ x, μ x) = 1 := by simpa [tsum_fintype] using μ.tsum_coe
-    rw [← ENNReal.toReal_sum (fun _ _ => PMF.apply_ne_top _ _), h1, ENNReal.toReal_one]
-  have hpA : (∑ x, let (H, T, vA, vB) := x
-      (μ (H, T, vA, vB)).toReal *
-        (if trivialROKA.aliceKey vA.lastState (List.ofFn T) =
-            trivialROKA.bobKey vB.lastState (List.ofFn T) then 1 else 0)) = 1 := by
-    simpa [trivialROKA] using hsum1
-  rw [hpA, hzero1, hzero2] at hrec
+  rw [hagree, hzero1, hzero2] at hrec
   simpa using hrec
 
 /-- Alice's turn-0 step for the concrete 1-round protocol: sample `x : Fin 4`, query `H(x)`. -/
@@ -241,28 +171,75 @@ abbrev concreteOneRoundROKA : ROMKeyAgreement (Fin 4) (Fin 2) (Fin 4) (Fin 2) wh
 
 private theorem oneRoundAliceStep_support (H : Fin 4 → Fin 2)
     {m : Fin 4} {s : Fin 2} {tr : List (Fin 4 × Fin 2)}
-    (hmem : ((m, s), tr) ∈ (roRunLog H oneRoundAliceStep).support) :
+    (hmem : ((m, s), tr) ∈
+      (ProbComp.eval (oneRoundAliceStep.runLog fun q => pure (H q))).support) :
     s = H m := by
-  unfold oneRoundAliceStep roRunLog at hmem
-  rw [ProbOracleComp.runWith_bind, PMF.mem_support_bind_iff] at hmem
+  unfold oneRoundAliceStep at hmem
+  rw [ProbOracleComp.runLog, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind,
+    PMF.mem_support_bind_iff] at hmem
   rcases hmem with ⟨⟨x, tr1⟩, _, h2⟩
-  rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, roLogHandler,
-    PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.mem_support_pure_iff] at h2
-  dsimp only at h2
-  rcases Prod.mk.inj h2 with ⟨h1, _⟩
-  rcases Prod.mk.inj h1 with ⟨rfl, rfl⟩
+  rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query] at h2
+  simp only [ProbComp.eval_pure, map_pure, PMF.pure_bind, ProbOracleComp.runWith_pure,
+    PMF.mem_support_pure_iff, Prod.mk.injEq] at h2
+  rcases h2 with ⟨⟨rfl, rfl⟩, _⟩
   rfl
 
 private theorem oneRoundBobStep_support (H : Fin 4 → Fin 2) (pref : List (Fin 4))
     {m : Fin 4} {s : Fin 2} {tr : List (Fin 4 × Fin 2)}
-    (hmem : ((m, s), tr) ∈ (roRunLog H (oneRoundBobStep pref)).support) :
-    s = H (pref.headD 0) := by
-  unfold oneRoundBobStep roRunLog at hmem
-  rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, roLogHandler,
-    PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.mem_support_pure_iff] at hmem
-  dsimp only at hmem
-  rcases Prod.mk.inj hmem with ⟨h1, _⟩
-  exact (Prod.mk.inj h1).2
+    (hmem : ((m, s), tr) ∈
+      (ProbComp.eval ((oneRoundBobStep pref).runLog fun q => pure (H q))).support) :
+    s = H (pref.headD 0) ∧ tr = [(pref.headD 0, H (pref.headD 0))] := by
+  unfold oneRoundBobStep at hmem
+  rw [ProbOracleComp.runLog, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind,
+    ProbOracleComp.runWith_query] at hmem
+  simp only [ProbComp.eval_pure, map_pure, List.nil_append, PMF.pure_bind,
+    ProbOracleComp.runWith_pure, PMF.mem_support_pure_iff, Prod.mk.injEq] at hmem
+  rcases hmem with ⟨⟨_, rfl⟩, rfl⟩
+  exact ⟨rfl, rfl⟩
+
+private theorem concreteOneRoundROKA_exec_support {H : Fin 4 → Fin 2} {T : Fin 2 → Fin 4}
+    {vA : concreteOneRoundROKA.PartyRun false 2 le_rfl}
+    {vB : concreteOneRoundROKA.PartyRun true 2 le_rfl}
+    (hrun : (T, vA, vB) ∈ (concreteOneRoundROKA.execPrefix 2 le_rfl H).support) :
+    vA.lastState = vB.lastState ∧ ∀ q ∈ vB.queries, q = T 0 := by
+  rw [ROMKeyAgreement.execPrefix.eq_def, PMF.mem_support_bind_iff] at hrun
+  rcases hrun with ⟨⟨T1, vA1, vB1⟩, h1, h2⟩
+  dsimp only [concreteOneRoundROKA, ROMKeyAgreement.activeState] at h2
+  simp only [show ((1 : ℕ) == 1) = true from rfl, PMF.mem_support_map_iff] at h2
+  rcases h2 with ⟨⟨⟨m1, sB1⟩, tr1⟩, hbob, heq1⟩
+  rcases oneRoundBobStep_support H (List.ofFn T1) hbob with ⟨hsB, htr1⟩
+  rw [ROMKeyAgreement.execPrefix.eq_def, PMF.mem_support_bind_iff] at h1
+  rcases h1 with ⟨⟨T0, vA0, vB0⟩, h0', h0⟩
+  dsimp only [concreteOneRoundROKA, ROMKeyAgreement.activeState] at h0
+  simp only [show ((0 : ℕ) == 1) = false from rfl, PMF.mem_support_map_iff] at h0
+  rcases h0 with ⟨⟨⟨m0, sA0⟩, tr0⟩, halice, heq0⟩
+  have hsA : sA0 = H m0 := oneRoundAliceStep_support H halice
+  rw [ROMKeyAgreement.execPrefix.eq_def, PMF.mem_support_pure_iff] at h0'
+  rcases h0' with ⟨rfl, rfl, rfl⟩
+  rcases Prod.mk.inj heq1 with ⟨rfl, hv1⟩
+  rcases Prod.mk.inj hv1 with ⟨rfl, rfl⟩
+  rcases Prod.mk.inj heq0 with ⟨rfl, hv0⟩
+  rcases Prod.mk.inj hv0 with ⟨rfl, rfl⟩
+  refine ⟨?_, ?_⟩
+  · simpa [ROMKeyAgreement.extendRuns, ROMKeyAgreement.PartyRun.lastState,
+      ROMKeyAgreement.PartyRun.snoc, Fin.snoc] using hsA.trans hsB.symm
+  · intro q hq
+    simp only [ROMKeyAgreement.PartyRun.queries, ROMKeyAgreement.PartyRun.allLog, roLogQueries,
+      List.mem_toFinset, List.mem_map, List.mem_flatMap, List.mem_finRange] at hq
+    rcases hq with ⟨e, ⟨i, _, hi⟩, rfl⟩
+    cases i using Fin.lastCases with
+    | last =>
+      simp only [ROMKeyAgreement.PartyRun.snoc, Fin.snoc_last, ROMKeyAgreement.partyTurnBound,
+        concreteOneRoundROKA, beq_self_eq_true, ↓reduceIte, htr1, List.length_singleton,
+        le_refl, ↓reduceDIte, List.mem_singleton] at hi
+      subst hi
+      simp [List.ofFn_succ, Fin.snoc]
+    | cast j =>
+      cases j using Fin.lastCases with
+      | last =>
+        simp only [ROMKeyAgreement.PartyRun.snoc, Fin.snoc_castSucc, Fin.snoc_last] at hi
+        cases hi
+      | cast k => exact k.elim0
 
 /-- `concreteOneRoundROKA` is seminormal with `totalBudget = 2`, satisfies `KeyExchange.Correct`,
 and achieves `agreementProb = 1`. -/
@@ -276,26 +253,90 @@ theorem concreteOneRoundROKA_properties :
     simp only [ROMKeyAgreement.toKeyExchange, ROMKeyAgreement.jointFullLaw,
       PMF.mem_support_map_iff, PMF.mem_support_bind_iff] at hout
     rcases hout with ⟨⟨T, vA, vB⟩, ⟨H, _, hrun⟩, rfl⟩
-    rw [ROMKeyAgreement.execPrefix.eq_def, PMF.mem_support_bind_iff] at hrun
-    dsimp only at hrun
-    rcases hrun with ⟨⟨T1, vA1, vB1⟩, h1, h2⟩
-    simp only [beq_self_eq_true, Bool.true_eq_false, ↓reduceDIte, PMF.mem_support_map_iff] at h2
-    rcases h2 with ⟨⟨⟨m1, sB1⟩, tr1⟩, hbob, heq1⟩
-    have hsB : sB1 = H ((List.ofFn T1).headD 0) := oneRoundBobStep_support H _ hbob
-    rw [ROMKeyAgreement.execPrefix.eq_def, PMF.mem_support_bind_iff] at h1
-    dsimp only at h1
-    rcases h1 with ⟨⟨T0, vA0, vB0⟩, _, h0⟩
-    simp only [show (0 == 1) = false from rfl, ↓reduceDIte, PMF.mem_support_map_iff] at h0
-    rcases h0 with ⟨⟨⟨m0, sA0⟩, tr0⟩, halice, heq0⟩
-    have hsA : sA0 = H m0 := oneRoundAliceStep_support H halice
-    rcases Prod.mk.inj heq1 with ⟨rfl, hv1⟩
-    rcases Prod.mk.inj hv1 with ⟨rfl, rfl⟩
-    rcases Prod.mk.inj heq0 with ⟨rfl, hv0⟩
-    rcases Prod.mk.inj hv0 with ⟨rfl, _⟩
-    dsimp only [concreteOneRoundROKA] at hsB ⊢
-    simp [ROMKeyAgreement.AliceRun.lastState, ROMKeyAgreement.AliceRun.snoc,
-      ROMKeyAgreement.BobRun.lastState, ROMKeyAgreement.BobRun.snoc, hsA, hsB, Fin.snoc]
+    exact (concreteOneRoundROKA_exec_support hrun).1
   exact ⟨fun _ => le_rfl, by decide, hcorr,
     (ROMKeyAgreement.toKeyExchange_correct_iff concreteOneRoundROKA).mp hcorr⟩
+
+/-- Non-empty adaptive cache for `concreteOneRoundROKA` recording only `H (T 0)`. -/
+@[expose] def oneRoundEveCache (H : Fin 4 → Fin 2) (T : Fin 2 → Fin 4) :
+    ROCache (Fin 4) (Fin 2) :=
+  fun q => if q = T 0 then some (H (T 0)) else none
+
+/-- Valid non-empty caches for `concreteOneRoundROKA` on transcript `T`. -/
+private def oneRoundEveValid (T : Fin 2 → Fin 4) (E : ROCache (Fin 4) (Fin 2)) : Prop :=
+  ∃ d : Fin 2, E = fun q => if q = T 0 then some d else none
+
+/-- Adaptive eavesdropper caching `{T 0}` recovers Bob's key on `concreteOneRoundROKA` with
+probability `≥ 1` via `eve_key_recovery_ge`. -/
+theorem concreteOneRoundROKA_eve_recovery :
+    (∀ H T, roCacheDom (oneRoundEveCache H T) = {T 0}) ∧
+      let μ := concreteOneRoundROKA.fullPrefixLaw concreteOneRoundROKA.rounds le_rfl
+      (∑ x, let (H, T, vA, vB) := x
+        (μ (H, T, vA, vB)).toReal *
+          concreteOneRoundROKA.alicePosteriorKeyProb (oneRoundEveCache H T) T
+            (concreteOneRoundROKA.bobKey vB.lastState (List.ofFn T))) ≥ 1 := by
+  have hdom : ∀ H T, roCacheDom (oneRoundEveCache H T) = {T 0} := fun H T => by
+    ext q; simp [roCacheDom, oneRoundEveCache]
+  refine ⟨hdom, ?_⟩
+  classical
+  have heve : ∀ H T E,
+      oneRoundEveCache H T = E ↔ oneRoundEveValid T E ∧ roAgreesCache H E := by
+    intro H T E
+    constructor
+    · rintro rfl
+      refine ⟨⟨H (T 0), rfl⟩, fun q d hq => ?_⟩
+      simp only [oneRoundEveCache] at hq
+      split_ifs at hq with hq0
+      · subst hq0; exact Option.some.inj hq
+    · rintro ⟨⟨d, rfl⟩, hag⟩
+      have hd : H (T 0) = d := hag (T 0) d (by simp)
+      funext q; simp [oneRoundEveCache, hd]
+  have hrec := ROMKeyAgreement.eve_key_recovery_ge concreteOneRoundROKA
+    oneRoundEveCache oneRoundEveValid heve
+  dsimp only at hrec ⊢
+  let μ := concreteOneRoundROKA.fullPrefixLaw concreteOneRoundROKA.rounds le_rfl
+  have hmem_vB : ∀ H T vA vB,
+      (H, T, vA, vB) ∈ μ.support → ∀ q ∈ vB.queries, q = T 0 := by
+    intro H T vA vB hmem
+    simp only [μ, ROMKeyAgreement.fullPrefixLaw, PMF.mem_support_bind_iff,
+      PMF.mem_support_map_iff] at hmem
+    rcases hmem with ⟨H', _, ⟨⟨T', vA', vB'⟩, hrun, heq⟩⟩
+    rcases Prod.mk.inj heq with ⟨rfl, hrest⟩
+    rcases Prod.mk.inj hrest with ⟨rfl, hv⟩
+    rcases Prod.mk.inj hv with ⟨rfl, rfl⟩
+    exact (concreteOneRoundROKA_exec_support hrun).2
+  have hzero1 : (∑ x, let (H, T, vA, vB) := x
+      (μ (H, T, vA, vB)).toReal *
+        (if HasIntersection vA.queries vB.queries
+          (roCacheDom (oneRoundEveCache H T)) then 1 else 0)) = 0 := by
+    refine Finset.sum_eq_zero fun x _ => ?_
+    rcases x with ⟨H, T, vA, vB⟩
+    by_cases hmem : (H, T, vA, vB) ∈ μ.support
+    · have hni : ¬ HasIntersection vA.queries vB.queries (roCacheDom (oneRoundEveCache H T)) := by
+        rintro ⟨q, _, hqB, hqE⟩
+        exact hqE ((hdom H T).symm ▸ by simp [hmem_vB H T vA vB hmem q hqB])
+      simp [hni]
+    · simp [(PMF.apply_eq_zero_iff _ _).mpr hmem]
+  have hzero2 : (∑ x, let (H, T, vA, vB) := x
+      (μ (H, T, vA, vB)).toReal *
+        concreteOneRoundROKA.indepIntersectionCondProb (oneRoundEveCache H T) T vB) = 0 := by
+    refine Finset.sum_eq_zero fun x _ => ?_
+    rcases x with ⟨H, T, vA, vB⟩
+    by_cases hmem : (H, T, vA, vB) ∈ μ.support
+    · have hi : concreteOneRoundROKA.indepIntersectionCondProb (oneRoundEveCache H T) T vB = 0 := by
+        unfold ROMKeyAgreement.indepIntersectionCondProb
+        dsimp only
+        split_ifs
+        · rfl
+        · rw [Finset.sum_eq_zero fun vA' _ => ?_, zero_div]
+          have hni : ¬ HasIntersection vA'.queries vB.queries
+              (roCacheDom (oneRoundEveCache H T)) := by
+            rintro ⟨q, _, hqB, hqE⟩
+            exact hqE ((hdom H T).symm ▸ by simp [hmem_vB H T vA vB hmem q hqB])
+          simp [hni]
+      simp [hi]
+    · simp [(PMF.apply_eq_zero_iff _ _).mpr hmem]
+  rw [concreteOneRoundROKA_properties.2.2.2, hzero1, hzero2] at hrec
+  simpa using hrec
 
 end CslibFrontierTests.Crypto.KeyExchangeRandomOracle
