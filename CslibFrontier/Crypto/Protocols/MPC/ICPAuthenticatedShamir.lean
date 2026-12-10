@@ -276,23 +276,20 @@ private lemma exists_corrupt_forgery_of_reconstruct_ne {F : Type} [Field F] [Dec
   let st := icAuthStateOf (Shamir.share params r s) y b
   let votes := icAuthVotes C adv st
   have hauth := icAuth_acceptedSet_authorized params h2t C hC adv (Shamir.share params r s) y b
-  obtain ⟨i, hiA, hiNe⟩ :
-      ∃ i ∈ icAuthAcceptedSet params votes,
-        (icAuthOpenSigs C adv st i).val ≠ Shamir.share params r s i := by
-    by_contra hall
-    push Not at hall
-    exact hne <| by
-      rw [icAuthReconstruct, show (fun x : icAuthAcceptedSet params votes =>
-            (icAuthOpenSigs C adv st x.val).val) = fun x => Shamir.share params r s x.val from
-          funext fun x => hall x.val x.property]
-      exact Shamir.reconstruct_share_eq_secret params r s hauth
+  obtain ⟨i, hiA, hiNe⟩ : ∃ i ∈ icAuthAcceptedSet params votes,
+      (icAuthOpenSigs C adv st i).val ≠ Shamir.share params r s i := by
+    by_contra! hall
+    refine hne ?_
+    rw [icAuthReconstruct, show (fun x : icAuthAcceptedSet params votes =>
+          (icAuthOpenSigs C adv st x.val).val) = fun x => Shamir.share params r s x.val from
+        funext fun x => hall x.val x.property]
+    exact Shamir.reconstruct_share_eq_secret params r s hauth
   have hiC : i ∈ C := by
-    by_contra hiNotC
-    exact hiNe (by simp [icAuthOpenSigs, st, icAuthStateOf, hiNotC])
+    by_contra h
+    exact hiNe (by simp [icAuthOpenSigs, st, icAuthStateOf, h])
   obtain ⟨j, hjF, hjNotC⟩ : ∃ j ∈ Finset.univ.filter (fun j => votes j i = true), j ∉ C := by
-    by_contra hallJ
-    push Not at hallJ
-    have hle := Finset.card_le_card fun j hj => hallJ j hj
+    by_contra! hallJ
+    have hle := Finset.card_le_card hallJ
     have hacc : params.threshold + 1 ≤ (Finset.univ.filter fun j => votes j i = true).card := by
       simpa [icAuthAccepted] using (Finset.mem_filter.mp hiA).2
     omega
@@ -334,51 +331,33 @@ private lemma icAuth_auth_reconstruct_sound_ennreal_le
     ← PMF.uniformOfFintype_prod]
   refine PMF.toOuterMeasure_bind_le _ _ _ fun y => ?_
   rw [PMF.toOuterMeasure_map_apply]
-  have hsub :
-      (fun b : Fin n × Fin n → Fˣ =>
-          icAuthReconstruct params (icAuthVotes C adv (icAuthStateOf sh y b))
-            (icAuthOpenSigs C adv (icAuthStateOf sh y b))) ⁻¹' {s' | s' ≠ s} ⊆
-        ⋃ ij ∈ C ×ˢ Cᶜ, badPair y ij := by
-    intro b hb
-    obtain ⟨i, hiC, j, hjCc, h1, h2⟩ :=
-      exists_corrupt_forgery_of_reconstruct_ne params h2t C hC adv r s y b hb
-    exact Set.mem_biUnion (x := (i, j)) (Finset.mem_product.mpr ⟨hiC, hjCc⟩) ⟨h1, h2⟩
-  refine ((PMF.uniformOfFintype _).toOuterMeasure.mono hsub).trans
+  refine ((PMF.uniformOfFintype _).toOuterMeasure.mono fun b hb => ?_).trans
     ((MeasureTheory.measure_biUnion_finset_le
       (μ := (PMF.uniformOfFintype (Fin n × Fin n → Fˣ)).toOuterMeasure)
-      (C ×ˢ Cᶜ) (badPair y)).trans ?_)
-  have hpair : ∀ ij ∈ C ×ˢ Cᶜ,
-      (PMF.uniformOfFintype (Fin n × Fin n → Fˣ)).toOuterMeasure (badPair y ij) ≤
-        ((Fintype.card F - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
-    rintro ⟨i₀, j₀⟩ hij
-    obtain ⟨_, hjCc⟩ := Finset.mem_product.mp hij
-    have hj₀ : j₀ ∉ C := Finset.mem_compl.mp hjCc
-    refine PMF.toOuterMeasure_uniformOfFintype_pi_le_of_update (i₀, j₀) (badPair y (i₀, j₀))
+      (C ×ˢ Cᶜ) (badPair y)).trans
+      ((Finset.sum_le_card_nsmul _ _ (((Fintype.card F - 1 : ℕ) : ℝ≥0∞)⁻¹)
+        fun ij hij => ?_).trans ?_))
+  · obtain ⟨i, hiC, j, hjCc, h1, h2⟩ :=
+      exists_corrupt_forgery_of_reconstruct_ne params h2t C hC adv r s y b hb
+    exact Set.mem_biUnion (x := (i, j)) (Finset.mem_product.mpr ⟨hiC, hjCc⟩) ⟨h1, h2⟩
+  · have hj₀ : ij.2 ∉ C := Finset.mem_compl.mp (Finset.mem_product.mp hij).2
+    refine PMF.toOuterMeasure_uniformOfFintype_pi_le_of_update ij (badPair y ij)
       (q := ((Fintype.card F - 1 : ℕ) : ℝ≥0∞)⁻¹) fun b => ?_
     refine (PMF.toOuterMeasure_uniformOfFintype_le_of_subsingleton ?_).trans_eq
       (by rw [Fintype.card_units])
     let oS := icAuthOpenSigs C adv (icAuthStateOf sh y b)
     have hoS (u : Fˣ) :
-        icAuthOpenSigs C adv (icAuthStateOf sh y (Function.update b (i₀, j₀) u)) = oS := by
+        icAuthOpenSigs C adv (icAuthStateOf sh y (Function.update b ij u)) = oS := by
       funext i
       simp only [icAuthOpenSigs, icAuthViewOf_update_of_not_mem C sh y b hj₀ u, oS]
       split_ifs <;> rfl
-    by_cases hne : (oS i₀).val ≠ sh i₀
-    · refine (verify_forge_subsingleton ⟨sh i₀, y i₀ j₀⟩
-          ⟨(oS i₀).val, (oS i₀).masks j₀⟩ hne).anti fun u hu => ?_
-      simp only [Set.mem_ofPred_eq, badPair] at hu
-      rw [hoS u] at hu
-      simpa [icAuthStateOf] using hu.2
-    · intro u hu
-      simp only [Set.mem_ofPred_eq, badPair] at hu
-      rw [hoS u] at hu
-      exact (hne hu.1).elim
-  have hcard_le : (C ×ˢ Cᶜ).card ≤ params.threshold * (n - params.threshold) := by
-    rw [Finset.card_product, Finset.card_compl, Fintype.card_fin]
-    exact mul_sub_le_threshold hC h2t
-  refine (Finset.sum_le_sum hpair).trans ?_
-  rw [Finset.sum_const, nsmul_eq_mul]
-  gcongr
+    intro u₁ hu₁ u₂ hu₂
+    simp only [Set.mem_ofPred_eq, badPair, hoS] at hu₁ hu₂
+    exact verify_forge_subsingleton ⟨sh ij.1, y ij.1 ij.2⟩
+      ⟨(oS ij.1).val, (oS ij.1).masks ij.2⟩ hu₁.1
+      (by simpa [icAuthStateOf] using hu₁.2) (by simpa [icAuthStateOf] using hu₂.2)
+  · rw [nsmul_eq_mul, Finset.card_product, Finset.card_compl, Fintype.card_fin]
+    exact mul_le_mul' (Nat.cast_le.mpr (mul_sub_le_threshold hC h2t)) le_rfl
 
 /-- **Fixed-Randomness Robust Reconstruction Soundness (`t < n / 2`)**: for any fixed
 degree-`t` Shamir randomness `r` and secret `s`, authenticating `Shamir.share params r s` with
