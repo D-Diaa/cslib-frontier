@@ -236,7 +236,7 @@ theorem modSwitch_phase_and_noise_le {d t q q' B_s : ℕ}
 
 /-- Decryption correctness after `modSwitch` whenever
 `2 * ((q' / q) * B_v + (t / 2) * (1 + d * B_s)) < q'`. -/
-theorem modSwitch_correct {d t q q' B_s : ℕ} [NeZero q']
+theorem modSwitch_correct {d t q q' B_s : ℕ}
     (ht : 0 < t) (hq : 0 < q) (hmod : q' ≡ q [MOD t])
     (s_int : Negacyclic ℤ d) (hs : ∀ i : Fin d, |s_int.coeffs i| ≤ B_s)
     (ct : Ciphertext d q) (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)

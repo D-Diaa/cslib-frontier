@@ -141,7 +141,7 @@ reduced modulo `t`. -/
 
 /-- General BGV decryption correctness: any ciphertext with phase `castPoly v` where `v` reduces
 to `m` modulo `t` and satisfies `2 * ‖v‖_∞ < q` decrypts to `m`. -/
-theorem decrypt_of_phase {d t q : ℕ} [NeZero q] (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q)
+theorem decrypt_of_phase {d t q : ℕ} (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q)
     (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) (hphase : ct.phase s = castPoly v)
     (hmod : castPoly (q := t) v = m) (hnoise : ∀ i : Fin d, 2 * |v.coeffs i| < q) :
     decrypt t s ct = m := by
@@ -149,7 +149,7 @@ theorem decrypt_of_phase {d t q : ℕ} [NeZero q] (s : Negacyclic (ZMod q) d) (c
 
 /-- BGV decryption correctness: if `ct.phase s = castPoly (m_int + t • e)` and
 `2 * ‖m_int + t • e‖_∞ < q`, then `decrypt t s ct = castPoly (q := t) m_int`. -/
-theorem decrypt_correct {d t q : ℕ} [NeZero q]
+theorem decrypt_correct {d t q : ℕ}
     (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (m_int e : Negacyclic ℤ d)
     (hphase : ct.phase s = castPoly (m_int + (t : ℤ) • e))
     (hnoise : ∀ i : Fin d, 2 * |(m_int + (t : ℤ) • e).coeffs i| < q) :
@@ -164,7 +164,7 @@ private theorem two_mul_abs_lt_of_le {a : ℤ} {B q : ℕ} (ha : |a| ≤ B) (hq 
 
 /-- Fresh BGV encryption decrypts to `m` whenever `‖e‖_∞ ≤ B_e` and
 `2 * (t / 2 + t * B_e) < q`. -/
-theorem decrypt_encrypt {d t q B_e : ℕ} [NeZero t] [NeZero q]
+theorem decrypt_encrypt {d t q B_e : ℕ} [NeZero t]
     (s a : Negacyclic (ZMod q) d) (e : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)
     (he : ∀ i : Fin d, |e.coeffs i| ≤ B_e) (hq : 2 * (t / 2 + t * B_e) < q) :
     decrypt t s (encrypt t s a e m) = m := by
@@ -203,7 +203,7 @@ theorem add_phase_and_noise_le {d t q B₁ B₂ : ℕ} (s : Negacyclic (ZMod q) 
 
 /-- BGV homomorphic addition correctness: if `2 * (B₁ + B₂) < q`, then `ct₁ + ct₂` decrypts to
 `m₁ + m₂`. -/
-theorem add_correct {d t q B₁ B₂ : ℕ} [NeZero q] (s : Negacyclic (ZMod q) d)
+theorem add_correct {d t q B₁ B₂ : ℕ} (s : Negacyclic (ZMod q) d)
     (ct₁ ct₂ : Ciphertext d q) (v₁ v₂ : Negacyclic ℤ d) (m₁ m₂ : Negacyclic (ZMod t) d)
     (hph₁ : ct₁.phase s = castPoly v₁) (hph₂ : ct₂.phase s = castPoly v₂)
     (hm₁ : castPoly (q := t) v₁ = m₁) (hm₂ : castPoly (q := t) v₂ = m₂)
