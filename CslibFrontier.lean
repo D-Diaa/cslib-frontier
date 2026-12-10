@@ -9822,6 +9822,7 @@ public import CslibFrontier.Computability.Probabilistic.PPT.Composition
 public import CslibFrontier.DataStructure.SplayTree.BSTModel
 public import CslibFrontier.Crypto.Computational.SIS.MLKEM.Encoding
 public import CslibFrontier.Algorithms.WordRAM.EdmondsKarp.Spec
+public import CslibFrontier.Crypto.Protocols.SpartanSumcheck
 public import CslibFrontier.Probability.Guessing.UniformList
 public import CslibFrontier.GameTheory.Mechanism.Approximation.RelatedSchedulingApprox
 public import CslibFrontier.Computability.QueryComplexity.Degree
