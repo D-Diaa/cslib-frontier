@@ -8,6 +8,9 @@ module
 
 import CslibFrontier.Foundations.Data.Code.LTCodes.Basic
 import CslibFrontier.Foundations.Data.Code.LTCodes.Bounds
+import CslibFrontier.Foundations.Data.Code.LTCodes.Coupling
+import CslibFrontier.Foundations.Data.Code.LTCodes.Coverage
+import CslibFrontier.Foundations.Data.Code.LTCodes.Ensemble
 import CslibFrontier.Foundations.Data.Code.LTCodes.Peeling
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Data.ZMod.Basic
@@ -27,6 +30,11 @@ Checked concrete witnesses for `Cslib.Code.LTCodes`:
 3. `witness_robustSoliton_bounds_params`: concrete non-vacuous parameters (`K = 2 ^ 46`,
    `R = 2 ^ 34`, `δ = 1 / 4`) satisfying the Robust Soliton overhead, expected-degree,
    Phase 1A/1B release, and Phase 2 coverage bounds.
+4. `witness_releaseTimePMF_K3`: concrete `releaseStep` checks by `decide` and exact
+   `releaseTimePMF` marginal evaluations `1 / 3` under `idealSolitonPMF` at `K = 3`.
+5. `witness_abstractRippleFail_late_params`: concrete `(K = 2 ^ 46, R = 2 ^ 34, δ = 1 / 4,
+   N = 2 ^ 46 + 2 ^ 40)` witnesses instantiating `ltGraphPMF_peelFail_eq_abstractRippleFail` and
+   `abstractRippleFail_late_le` (`≤ 1 / 16`).
 -/
 
 namespace CslibFrontierTests.Code.LTCodes
@@ -136,5 +144,83 @@ theorem witness_robustSoliton_bounds_params :
       dsimp [R]; nlinarith)
   exact ⟨hK, hδ, hδR, hov', hdeg',
     by convert h1A using 2; norm_num, h1B, by convert h2 using 2; norm_num⟩
+
+/-- **Concrete Witness 4 (Release Step and `releaseTimePMF` at `K = 3`)**: checks
+`releaseStep` directly by `decide` and verifies `releaseTimePMF` assigns mass `1 / 3` at steps
+`0` and `1` under `idealSolitonPMF`. -/
+theorem witness_releaseTimePMF_K3 :
+    let hK : 1 ≤ 3 := by decide
+    releaseStep hK ({0} : Finset (Fin 3)) = 0 ∧
+    releaseStep hK ({0, 2} : Finset (Fin 3)) = 1 ∧
+    (releaseTimePMF hK (idealSolitonPMF hK) 0).toReal = 1 / 3 ∧
+    (releaseTimePMF hK (idealSolitonPMF hK) 1).toReal = 1 / 3 := by
+  intro hK
+  have hzero : (releaseTimePMF hK (idealSolitonPMF hK) 0).toReal = 1 / 3 := by
+    change (releaseTimePMF hK (idealSolitonPMF hK) ⟨0, hK⟩).toReal = 1 / 3
+    rw [releaseTimePMF_zero_toReal hK (idealSolitonPMF hK), idealSolitonPMF, PMF.ofFintype_apply,
+      ENNReal.toReal_ofReal (idealSoliton_nonneg 3 1)]
+    norm_num [idealSoliton]
+  have hsucc : (releaseTimePMF hK (idealSolitonPMF hK) 1).toReal = 1 / 3 := by
+    rw [releaseTimePMF_succ_toReal hK (idealSolitonPMF hK) (t := 1) (by decide)]
+    rw [show 3 - (1 : Fin 3).val = 2 by decide]
+    have hw : ltReleaseProb 3 (fun d => if h : d ∈ Finset.Icc 1 3 then
+          (idealSolitonPMF hK ⟨d, h⟩).toReal else 0) 2 =
+        ltReleaseProb 3 (idealSoliton 3) 2 := by
+      refine Finset.sum_congr rfl fun d hd => ?_
+      have hd' := Finset.mem_Icc.mp hd
+      have hm : d ∈ Finset.Icc 1 3 := Finset.mem_Icc.mpr ⟨by omega, by omega⟩
+      simp only [hm, ↓reduceDIte, idealSolitonPMF, PMF.ofFintype_apply,
+        ENNReal.toReal_ofReal (idealSoliton_nonneg 3 d)]
+    rw [hw]
+    simpa using idealSoliton_release_prob_eq (K := 3) (L := 2) (by decide) (by decide)
+  exact ⟨by decide, by decide, hzero, hsucc⟩
+
+/-- **Concrete Witness 5 (Coupling and Phase-2 Late-Step Failure Bound)**:
+instantiates `ltGraphPMF_peelFail_eq_abstractRippleFail` at `K = 3, N = 4` and proves that
+concrete parameters `K = 2 ^ 46`, `R = 2 ^ 34`, `δ = 1 / 4`, `N = 2 ^ 46 + 2 ^ 40` (~1.56%
+overhead) satisfy every hypothesis of `abstractRippleFail_late_le`, giving late-step ripple
+failure probability at most `1 / 16`. -/
+theorem witness_abstractRippleFail_late_params :
+    (ltGraphPMF 4 (idealSolitonPMF (by decide : 1 ≤ 3))).toOuterMeasure {G | ¬ ltPeelComplete G} =
+      (abstractRipplePMF 4 (by decide : 1 ≤ 3) (idealSolitonPMF (by decide : 1 ≤ 3))).toOuterMeasure
+        {fin | ∃ s : Fin 3, ¬ (fin.histRipple s).Nonempty} ∧
+    let K : ℕ := 2 ^ 46
+    let R : ℝ := (2 ^ 34 : ℝ)
+    let δ : ℝ := (1 / 4 : ℝ)
+    let N : ℕ := 2 ^ 46 + 2 ^ 40
+    ∃ (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R),
+      ((abstractRipplePMF N hK (robustSolitonPMF hK hδ hδR)).toOuterMeasure
+        {fin | ∃ s : Fin K, K - ⌊R / (4 * Real.log (R / δ))⌋₊ < s.val ∧
+          ¬ (fin.histRipple s).Nonempty}).toReal ≤ (1 / 16 : ℝ) := by
+  refine ⟨ltGraphPMF_peelFail_eq_abstractRippleFail (by decide : 1 ≤ 3) _, ?_⟩
+  intro K R δ N
+  have hlog2_lo : (1 / 2 : ℝ) ≤ Real.log 2 := by linarith [Real.log_two_gt_d9]
+  have hlog2_hi : Real.log 2 ≤ 1 := by linarith [Real.log_two_lt_d9]
+  have hK : 1 ≤ K := by norm_num [K]
+  have hδ : 0 < δ := by norm_num [δ]
+  have hδR : δ < R := by norm_num [δ, R]
+  have hlogRδ : Real.log (R / δ) = 36 * Real.log 2 := by
+    rw [show R / δ = (2 : ℝ) ^ (36 : ℕ) by norm_num [R, δ], Real.log_pow]; norm_num
+  have hlogKδ : Real.log (4 * (K : ℝ) ^ 2 / δ) = 96 * Real.log 2 := by
+    rw [show 4 * (K : ℝ) ^ 2 / δ = (2 : ℝ) ^ (96 : ℕ) by norm_num [K, δ], Real.log_pow]; norm_num
+  have hlogKR : Real.log ((K : ℝ) / R) = 12 * Real.log 2 := by
+    rw [show (K : ℝ) / R = (2 : ℝ) ^ (12 : ℕ) by norm_num [K, R], Real.log_pow]; norm_num
+  have hlog : 8 ≤ Real.log (R / δ) := by rw [hlogRδ]; linarith
+  have hRK_log : R * Real.log (R / δ) ≤ (K : ℝ) / 4 := by
+    rw [hlogRδ]; dsimp [K, R]; nlinarith
+  have hR_lad : 400000 * Real.log (R / δ) * Real.log (4 * (K : ℝ) ^ 2 / δ) ≤ R := by
+    rw [hlogRδ, hlogKδ]; dsimp [R]; nlinarith
+  have hN : robustSolitonNorm K R δ * (K : ℝ) ≤ (N : ℝ) := by
+    have hov := robustSoliton_overhead_le hK hδ hδR (by norm_num [K, R] : R ≤ (K : ℝ))
+    rw [hlogKR, hlogRδ] at hov
+    have hK0 : (0 : ℝ) < (K : ℝ) := by norm_num [K]
+    have hmul := mul_le_mul_of_nonneg_right hov hK0.le
+    have hsimp : (1 + R / (K : ℝ) * (1 + 12 * Real.log 2 + 36 * Real.log 2)) * (K : ℝ) =
+        (K : ℝ) + R * (1 + 48 * Real.log 2) := by field_simp [hK0.ne']; ring
+    rw [hsimp] at hmul
+    dsimp [K, R, N] at hmul ⊢; nlinarith
+  have hlate :=
+    abstractRippleFail_late_le (N := N) hK hδ hδR (by norm_num [R]) hlog hRK_log hR_lad hN
+  exact ⟨hK, hδ, hδR, hlate.trans (by norm_num [δ])⟩
 
 end CslibFrontierTests.Code.LTCodes
