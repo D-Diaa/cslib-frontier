@@ -302,14 +302,12 @@ theorem phase_keySwitch {d q : ℕ} [NeZero q] (b ℓ : ℕ) (hq : q ≤ 2 ^ (�
   simp only [Ciphertext.phase, keySwitch, neg_mul, sub_neg_eq_add]
   linear_combination -hsum
 
-/-- Integer-lifted RLWE key-switching phase identity and sharp `ℓ_∞` noise bound
+/-- Integer-lifted RLWE key-switching phase identity and `ℓ_∞` noise upper bound
 `‖e_ks‖_∞ ≤ ℓ * d * (2 ^ b - 1) * B_ksk`. -/
 theorem phase_keySwitch_noise_le {d q : ℕ} [NeZero q] (b ℓ B_ksk : ℕ)
     (hq : q ≤ 2 ^ (ℓ * b))
     (s s_in : Negacyclic (ZMod q) d) (ksk : KeySwitchKey d q ℓ)
-    (e_int : Fin ℓ → Negacyclic ℤ d)
-    (hksk : ∀ j : Fin ℓ,
-      (ksk.entries j).phase s = (2 ^ (j.val * b) : ZMod q) • s_in + castPoly (e_int j))
+    (e_int : Fin ℓ → Negacyclic ℤ d) (hksk : IsKSK b s s_in ksk e_int)
     (he : ∀ j i, |(e_int j).coeffs i| ≤ B_ksk) (ct : Ciphertext d q) :
     let e_ks := polyDecomp b ℓ ct.mask ⬝ᵥ e_int
     (keySwitch b ℓ ksk ct).phase s = ct.phase s_in - castPoly e_ks ∧
@@ -334,16 +332,14 @@ theorem phase_automorphKeySwitch {d q : ℕ} [NeZero q] (b ℓ : ℕ)
     Ciphertext.phase_mapAut]
   rfl
 
-/-- RLWE automorphism key-switching phase identity and sharp `ℓ_∞` noise bound:
+/-- RLWE automorphism key-switching phase identity and `ℓ_∞` noise upper bound:
 applying `automorphKeySwitch` yields phase `τ_k (ct.phase s) - castPoly e_ks` with
 `‖e_ks‖_∞ ≤ ℓ * d * (2 ^ b - 1) * B_ksk`. -/
 theorem phase_automorphKeySwitch_noise_le {d q : ℕ} [NeZero q] (b ℓ B_ksk : ℕ)
     (hq : q ≤ 2 ^ (ℓ * b)) (k : ℕ) (hk : Odd k)
     (s : Negacyclic (ZMod q) d) (ksk : KeySwitchKey d q ℓ)
     (e_int : Fin ℓ → Negacyclic ℤ d)
-    (hksk : ∀ j : Fin ℓ,
-      (ksk.entries j).phase s =
-        (2 ^ (j.val * b) : ZMod q) • galoisAutomorph k hk s + castPoly (e_int j))
+    (hksk : IsKSK b s (galoisAutomorph k hk s) ksk e_int)
     (he : ∀ j i, |(e_int j).coeffs i| ≤ B_ksk) (ct : Ciphertext d q) :
     let e_ks := polyDecomp b ℓ (galoisAutomorph k hk ct.mask) ⬝ᵥ e_int
     (automorphKeySwitch b ℓ k hk ksk ct).phase s =
