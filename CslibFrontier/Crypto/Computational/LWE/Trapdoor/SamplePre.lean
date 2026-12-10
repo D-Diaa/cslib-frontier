@@ -29,16 +29,18 @@ preimage sampler (`SamplePre`, customarily attributed to [GentryPeikertVaikuntan
 of `Cslib.Algorithms.LatticeReduction.sampleD`, together with the full-rank `q`-ary kernel basis
 `S_A` customarily attributed to [MicciancioPeikert2012] extending
 `Cslib.Crypto.LWE.Trapdoor.extendedGadgetBasis`. It places `extendedGadgetBasis` (`Fin n × Fin w`)
-before the `mbar` correction columns `[I + R W; W]` (`S_A = [R S | I + R W; S | W]`) so the
-correction vectors project orthogonal to `span([R; I])` onto `[I; 0]` (the Gram–Schmidt norm bound
-on `S_A` itself is not yet proved here). It also proves the support guard showing untrimmed
+before the `mbar` correction columns `[I + R W; W]` (`S_A = [R S | I + R W; S | W]`): when
+`R ≠ 0`, `[I; 0]` is not orthogonal to `span([R; I])`; rather, `[I + R W; W]` differs from
+`[I; 0]` by `[R; I] W ∈ span([R; I])`, so its orthogonal projection onto `span([R; I])ᗮ`
+coincides with that of `[I; 0]` (the Gram–Schmidt norm bound on `S_A` itself is not yet proved
+here). It also proves the support guard showing untrimmed
 `SamplePre` cannot satisfy worst-case `DualRegev.GPVTrapdoor.SamplesShortPreimages`, and builds
 the rejection-truncated `gpvSamplePreBounded` (`PMF`) and lookup-table quantized `gpvMPTrapdoor`
 (`DualRegev.GPVTrapdoor`, returning `ProbComp`, noncomputable over the bounded box of size
 `(2 * bound + 1) ^ m`). Remaining PPT realization, the `S_A` Gram–Schmidt norm bound, and
 source-checked `CslibFrontierResults/` registration are tracked in #6861, #1213, and #640;
-bibliographic metadata only was checked for the cited papers in this pass, and full source PDFs
-were not inspected locally.
+bibliographic metadata only was checked for the cited papers, and full source PDFs were not
+inspected locally.
 
 ## Main definitions
 
@@ -313,7 +315,7 @@ private theorem gpvTaggedMatrix_mul_mpRightBlock {n mbar w : ℕ}
 private theorem gpvMPBlockBasis_generates {n mbar w : ℕ}
     (Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ)
-    {H Hinv : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))} (hH : H * Hinv = 1) (hH' : Hinv * H = 1)
+    {H Hinv : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))} (hH : H * Hinv = 1)
     {x : Fin mbar ⊕ (Fin n × Fin w) → ℤ}
     (hx : InKernelLattice (taggedMatrix w Abar R H) x) :
     ∃ c : (Fin n × Fin w) ⊕ Fin mbar → ℤ, gpvMPBlockBasis Abar R Hinv *ᵥ c = x := by
@@ -350,7 +352,8 @@ private theorem gpvMPBlockBasis_generates {n mbar w : ℕ}
       rw [hsub, Matrix.mulVec_sub, hx, hright0, sub_zero]
     unfold InKernelLattice
     calc gadgetMatrix w *ᵥ (Int.cast ∘ y₂)
-        = (Hinv * H) *ᵥ (gadgetMatrix w *ᵥ (Int.cast ∘ y₂)) := by rw [hH', Matrix.one_mulVec]
+        = (Hinv * H) *ᵥ (gadgetMatrix w *ᵥ (Int.cast ∘ y₂)) := by
+            rw [mul_eq_one_comm.mp hH, Matrix.one_mulVec]
       _ = Hinv *ᵥ (H *ᵥ (gadgetMatrix w *ᵥ (Int.cast ∘ y₂))) := by rw [← Matrix.mulVec_mulVec]
       _ = 0 := by rw [hlift, Matrix.mulVec_zero]
   obtain ⟨c₁, hc₁⟩ := gadgetBasis_generates w hkerG
@@ -412,7 +415,7 @@ private theorem gpvMPFullBasis_linearIndependent {n mbar w : ℕ}
 private theorem gpvMPFullBasis_span_eq {n mbar w : ℕ}
     (Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ)
-    {H Hinv : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))} (hH : H * Hinv = 1) (hH' : Hinv * H = 1) :
+    {H Hinv : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))} (hH : H * Hinv = 1) :
     Submodule.span ℤ (Set.range (fun j => gpvIntToEuclid fun i =>
       gpvMPBlockBasis Abar R Hinv (gpvMPIndexEquiv n mbar w i) (gpvMPColEquiv n mbar w j))) =
       gpvKernelLattice (gpvMPToDualRegevMatrix (taggedMatrix w Abar R H)) := by
@@ -436,7 +439,7 @@ private theorem gpvMPFullBasis_span_eq {n mbar w : ℕ}
   · intro x hx
     obtain ⟨v, hv, rfl⟩ := (mem_gpvKernelLattice_iff _ x).mp hx
     rw [gpvCastVector_vecMul_mpToDual] at hv
-    obtain ⟨c, hc⟩ := gpvMPBlockBasis_generates Abar R hH hH' hv
+    obtain ⟨c, hc⟩ := gpvMPBlockBasis_generates Abar R hH hv
     rw [Submodule.mem_span_range_iff_exists_fun]
     refine ⟨c ∘ gpvMPColEquiv n mbar w, ?_⟩
     ext i
@@ -454,13 +457,13 @@ private theorem gpvMPFullBasis_span_eq {n mbar w : ℕ}
 def gpvMPFullBasis {n mbar w : ℕ}
     (Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
     (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ)
-    {H Hinv : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))} (hH : H * Hinv = 1) (hH' : Hinv * H = 1) :
+    {H Hinv : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))} (hH : H * Hinv = 1) :
     GPVKernelBasis (gpvMPToDualRegevMatrix (taggedMatrix w Abar R H)) where
   vecs := fun j =>
     gpvIntToEuclid fun i =>
       gpvMPBlockBasis Abar R Hinv (gpvMPIndexEquiv n mbar w i) (gpvMPColEquiv n mbar w j)
   linearIndependent := gpvMPFullBasis_linearIndependent Abar R Hinv
-  span_eq := gpvMPFullBasis_span_eq Abar R hH hH'
+  span_eq := gpvMPFullBasis_span_eq Abar R hH
 
 /-- Deterministic Micciancio–Peikert syndrome inversion transported to `DualRegev` index type
 `Fin (mbar + n * w)`. -/
@@ -511,8 +514,9 @@ section SamplePreCore
 
 variable {n m w : ℕ}
 
-/-- GPV `SamplePre`: given a basis `T` of `gpvKernelLattice A`, width `s > 0`, and any preimage `t`
-of `u`, sample `v ← sampleD T.vecs T.linearIndependent s hs (-gpvIntToEuclid t)` and return
+/-- Idealized `PMF`-level GPV `SamplePre`: given a basis `T` of `gpvKernelLattice A`, width
+`s > 0`, and any preimage `t` of `u`, sample
+`v ← sampleD T.vecs T.linearIndependent s hs (-gpvIntToEuclid t)` and return
 `t + gpvEuclidToInt v.val`. -/
 def gpvSamplePre {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) (t : Fin m → ℤ) : PMF (Fin m → ℤ) :=
@@ -944,7 +948,7 @@ def gpvMPTrapdoor (n mbar w η_R bound N : ℕ) (hN : 0 < N)
     let A := gpvMPToDualRegevMatrix (untaggedMatrix w Abar R)
     let t := gpvMPInvertSyndrome (1 : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))) R u
     if ht : ∀ i, (t i).natAbs ≤ bound then
-      let T := gpvMPFullBasis Abar R (mul_one _) (mul_one _)
+      let T := gpvMPFullBasis Abar R (mul_one _)
       let p := gpvSamplePreBounded T s hs t bound ht
       let S := gpvBoundedPreimageFinset A bound u
       have hu : castVector w t ᵥ* A = u :=
@@ -984,9 +988,9 @@ theorem gpvMPTrapdoor_samplePre_closeTo_cosetGaussian (n mbar w η_R bound N : �
       (ProbComp.eval (gpvMPTrapdoor n mbar w η_R bound N hN s hs).trapGen).support)
     (u : Fin n → ZMod (2 ^ w)) (ε : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
     (hη : ∀ i : Fin (mbar + n * w), ZLattice.smoothingParameter ZLattice.intLatticeReal ε ≤
-      s / ‖gramSchmidt ℝ (gpvMPFullBasis Abar R (mul_one _) (mul_one _)).vecs i‖) :
+      s / ‖gramSchmidt ℝ (gpvMPFullBasis Abar R (mul_one _)).vecs i‖) :
     let t := gpvMPInvertSyndrome (1 : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))) R u
-    let T := gpvMPFullBasis Abar R (mul_one _) (mul_one _)
+    let T := gpvMPFullBasis Abar R (mul_one _)
     CloseTo (ProbComp.eval ((gpvMPTrapdoor n mbar w η_R bound N hN s hs).samplePre ⟨Abar, R⟩ u))
       (gpvCosetGaussian A s hs t)
       (ENNReal.ofReal (((2 * bound + 1 : ℕ) ^ (mbar + n * w) : ℝ) / (N : ℝ)) +

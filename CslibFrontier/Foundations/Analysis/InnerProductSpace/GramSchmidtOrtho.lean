@@ -283,9 +283,6 @@ theorem inner_gramSchmidt_gramSchmidtProj (f : ι → E) (z : E) (i : ι) :
   · intro j _ hji
     rw [inner_smul_right, gramSchmidt_orthogonal ℝ f hji.symm, mul_zero]
 
-theorem inner_gramSchmidtProj_gramSchmidt (f : ι → E) (z : E) (i : ι) :
-    inner ℝ (gramSchmidtProj f z) (gramSchmidt ℝ f i) = inner ℝ z (gramSchmidt ℝ f i) := by
-  rw [real_inner_comm, inner_gramSchmidt_gramSchmidtProj, real_inner_comm]
 
 theorem gramSchmidtProj_add (f : ι → E) (x y : E) :
     gramSchmidtProj f (x + y) = gramSchmidtProj f x + gramSchmidtProj f y := by
@@ -311,7 +308,9 @@ theorem norm_sq_eq_norm_sq_sub_add_norm_sq_gramSchmidtProj (f : ι → E) (z : E
     conv_lhs => arg 3; rw [gramSchmidtProj]
     rw [inner_sum]
     refine Finset.sum_eq_zero fun j _ => ?_
-    rw [inner_smul_right, inner_sub_left, inner_gramSchmidtProj_gramSchmidt, sub_self, mul_zero]
+    rw [inner_smul_right, inner_sub_left, real_inner_comm (gramSchmidt ℝ f j) z,
+      real_inner_comm (gramSchmidt ℝ f j) (gramSchmidtProj f z),
+      inner_gramSchmidt_gramSchmidtProj, sub_self, mul_zero]
   simpa only [sq, sub_add_cancel] using
     norm_add_sq_eq_norm_sq_add_norm_sq_of_inner_eq_zero (z - gramSchmidtProj f z)
       (gramSchmidtProj f z) hP

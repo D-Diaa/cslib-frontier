@@ -25,7 +25,7 @@ nearest-plane discrete Gaussian lattice sampler (`SampleD`, customarily attribut
 intermediate step using ideal `ZLattice.discreteGaussianInt` distributions rather than a strict-PPT
 algorithm calling `Cslib.Probability.sampleZ` (tracked together with downstream worst-case and
 signature landmarks in #6861, #1213, and #640; bibliographic metadata only was checked for the
-cited papers in this pass, and full source PDFs were not inspected locally).
+cited papers, and full source PDFs were not inspected locally).
 
 Given a linearly independent family `B : Fin n → E` in a finite-dimensional real inner product
 space `E`, width `s > 0`, and arbitrary center `c : E`,
@@ -181,8 +181,8 @@ private def sampleDCoords (B : Fin n → E) (hB : LinearIndependent ℝ B)
       (sampleDCoords B hB s hs k (Nat.le_of_succ_le hk) (c - a • B idx)).map
         (fun rest => Fin.snoc rest a)
 
-/-- Klein–GPV randomized nearest-plane sampler `SampleD(B, s, c)` returning a `PMF` on the
-lattice `Submodule.span ℤ (Set.range B)`. -/
+/-- Idealized `PMF`-level Klein–GPV randomized nearest-plane sampler `SampleD(B, s, c)` returning a
+`PMF` on the lattice `Submodule.span ℤ (Set.range B)`. -/
 def sampleD (B : Fin n → E) (hB : LinearIndependent ℝ B)
     (s : ℝ) (hs : 0 < s) (c : E) : PMF (Submodule.span ℤ (Set.range B)) :=
   (sampleDCoords B hB s hs n le_rfl c).map (intCombEquiv B hB)

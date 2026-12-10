@@ -87,7 +87,7 @@ example :
 never satisfies any worst-case coordinatewise bound `bound`. -/
 example (s : ℝ) (hs : 0 < s) (t : Fin 3 → ℤ) (bound : ℕ) :
     ¬ ∀ e ∈ (gpvSamplePre (gpvMPFullBasis (n := 1) (mbar := 1) (w := 2) 0 0
-        (mul_one _) (mul_one _)) s hs t).support, ∀ i, (e i).natAbs ≤ bound :=
+        (mul_one _)) s hs t).support, ∀ i, (e i).natAbs ≤ bound :=
   gpvSamplePre_not_bounded (by decide) _ s hs t bound
 
 /-- Non-vacuous `gpvSamplePre_closeTo_cosetGaussian` witness with instantiated basis and smoothing
@@ -142,9 +142,9 @@ example (s : ℝ) (hs : 0 < s)
     (u : Fin 1 → ZMod (2 ^ 2))
     (hη : ∀ i : Fin (1 + 1 * 2), ZLattice.smoothingParameter ZLattice.intLatticeReal (1 / 16) ≤
       s / ‖InnerProductSpace.gramSchmidt ℝ
-        (gpvMPFullBasis Abar R (mul_one _) (mul_one _)).vecs i‖) :
+        (gpvMPFullBasis Abar R (mul_one _)).vecs i‖) :
     let t := gpvMPInvertSyndrome (1 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2))) R u
-    let T := gpvMPFullBasis Abar R (mul_one _) (mul_one _)
+    let T := gpvMPFullBasis Abar R (mul_one _)
     CloseTo (ProbComp.eval ((gpvMPTrapdoor 1 1 2 1 2 512 (by decide) s hs).samplePre ⟨Abar, R⟩ u))
       (gpvCosetGaussian A s hs t)
       (ENNReal.ofReal (((2 * 2 + 1 : ℕ) ^ (1 + 1 * 2) : ℝ) / (512 : ℝ)) +
