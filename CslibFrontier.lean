@@ -128,6 +128,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.In
 public import CslibFrontier.Computability.WordRAM.Multiword.Transfer
 public import CslibFrontier.Crypto.Computational.MLDSA.KeySeedSearch
 public import CslibFrontier.Foundations.Data.BitString.List.Injectivity
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe
 public import CslibFrontier.Computability.PolyTime.CSP.MetadataRuns
 public import CslibFrontier.Algorithms.WordRAM.EditDistance.SubquadraticEditDistance
 public import CslibFrontier.Algorithms.Lean.DFS.Basic
@@ -5204,6 +5205,7 @@ public import CslibFrontier.Crypto.Protocols.SelectiveFailure
 public import CslibFrontier.MachineLearning.PACBayes.KL
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Soundness
 public import CslibFrontier.Algorithms.Lean.EdgeCSP.Blossom.Contraction
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Core
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Step
 public import CslibFrontier.Foundations.Quantum.DensityMatrix.Linear
 public import CslibFrontier.Computability.WordRAM.PackedFieldScan
