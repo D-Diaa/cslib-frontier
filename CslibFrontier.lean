@@ -1896,6 +1896,7 @@ public import CslibFrontier.Computability.LocallyDecodable.Smoothing
 public import CslibFrontier.Computability.Catalytic.AbelianShiftSocleCrux
 public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.Guarded
 public import CslibFrontier.DataStructure.KServer.Basic
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.PushdownPassCompiler
 public import CslibFrontier.Computability.Complexity.Problems.STCON.Header
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.DifferenceAttachment
 public import CslibFrontier.Computability.Circuit.Monotone.DepthHierarchy
@@ -5758,6 +5759,7 @@ public import CslibFrontier.Probability.HypothesisSelection.Tournament
 public import CslibFrontier.Computability.PolyTime.Int.ExactDiv
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.FrozenReferencePaths
 public import CslibFrontier.Computability.PCP.Approximation.Hastad
+public import CslibFrontier.Computability.Complexity.Classes.AuxPDASpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.RewardBound
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Finite
 public import CslibFrontier.Foundations.Data.PFun
