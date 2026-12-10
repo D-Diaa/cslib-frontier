@@ -2647,6 +2647,7 @@ public import CslibFrontier.Foundations.Data.Finset.KthLargest.Moment
 public import CslibFrontier.Crypto.Computational.TreeSignature.ForgerEfficiency
 public import CslibFrontier.Algorithms.WordRAM.TwoSAT.Extract
 public import CslibFrontier.Computability.Circuit.Boolean.MassProduction.FineParameters
+public import CslibFrontier.GameTheory.Polymatrix.ModularThreshold
 public import CslibFrontier.Computability.Circuit.Boolean.Sorting
 public import CslibFrontier.Computability.Circuit.Arithmetic.Adjugate
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.QuerySpec
