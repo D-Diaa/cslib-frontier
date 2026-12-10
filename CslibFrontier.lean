@@ -10975,6 +10975,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.RankCond
 public import CslibFrontier.Crypto.Primitives.HQC.SupportCircuit.Resolve
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.OuterSearchSpace
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Endpoint
+public import CslibFrontier.Crypto.Protocols.KEM.MLKEM.Failure
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.ScriptSize
 public import CslibFrontier.Computability.Circuit.Arithmetic.Waring
 public import CslibFrontier.Computability.Circuit.Boolean.Smolensky.RankProperty.Useful
