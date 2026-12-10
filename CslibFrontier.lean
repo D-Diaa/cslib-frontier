@@ -4354,6 +4354,7 @@ public import CslibFrontier.Tactic.FirstOrder.Init
 public import CslibFrontier.Foundations.Combinatorics.WeightBudget
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingPowerSearch
 public import CslibFrontier.Computability.Communication.Lifting.UnsafeWitness
+public import CslibFrontier.Crypto.Protocols.KEM.MLKEM.WordOracle
 public import CslibFrontier.Logics.FirstOrder.Operator.Relabel
 public import CslibFrontier.Computability.Complexity.Classes.Sparse.Kadin
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.MajorityPolarityKhrapchenko
