@@ -65,20 +65,17 @@ the stored preimage `e'` for `(m*, r*)` is drawn independently from `gpvCondPre 
 * `Cslib.Crypto.GPVSignature.gpvSyndromeOf`, `Cslib.Crypto.GPVSignature.gpvJointDist`,
   `Cslib.Crypto.GPVSignature.gpvSyndromeDist`, `Cslib.Crypto.GPVSignature.gpvCondPre`:
   trapdoor-free syndrome and conditional preimage distributions.
-* `Cslib.Crypto.GPVSignature.gpvSisSolver`, `Cslib.Crypto.GPVSignature.gpvSisProb`,
-  `Cslib.Crypto.GPVSignature.gpvSisProbUnder`: explicit trapdoor-free `PMF` SIS solver and
-  concrete success probabilities.
+* `Cslib.Crypto.GPVSignature.gpvSisSolver`, `Cslib.Crypto.GPVSignature.gpvSisProb`:
+  explicit trapdoor-free `PMF` SIS solver and concrete success probability.
 
 ## Main results
 
 * `Cslib.Crypto.GPVSignature.gpvSig_correct`: zero-error completeness of `gpvSigScheme` under
   `T.SamplesShortPreimages`.
-* `Cslib.Crypto.GPVSignature.gpvCosetGaussian_apply_le`: pointwise max-probability bound `p_max` for
-  coset Gaussians.
 * `Cslib.Crypto.GPVSignature.gpvSIS_norm_le`: Euclidean norm bound `‖z‖ ≤ 2 * √m * bound` for
   `SIS.IsSolution A (2 * bound)`.
-* `Cslib.Crypto.GPVSignature.gpv_euf_cma_to_sis_under_trapGen`,
-  `Cslib.Crypto.GPVSignature.gpv_euf_cma_to_sis`: tight concrete EUF-CMA → SIS reductions.
+* `Cslib.Crypto.GPVSignature.gpv_euf_cma_to_sis`: idealized concrete `PMF` / `OracleComp`
+  EUF-CMA → SIS reduction.
 
 ## References
 
@@ -142,7 +139,7 @@ private theorem gpvClampVec_val_eq_self {m bound : ℕ} {e : Fin m → ℤ}
   funext fun i => gpvClampInt_eq_self (he i)
 
 /-- Coordinatewise `ℓ_∞` bound `B` implies Euclidean norm bound `√m * B`. -/
-theorem gpvNorm_le_of_natAbs_le {m B : ℕ} {z : Fin m → ℤ} (hz : ∀ i, (z i).natAbs ≤ B) :
+private theorem gpvNorm_le_of_natAbs_le {m B : ℕ} {z : Fin m → ℤ} (hz : ∀ i, (z i).natAbs ≤ B) :
     ‖gpvIntToEuclid z‖ ≤ Real.sqrt m * B := by
   have hsq : ‖gpvIntToEuclid z‖ ^ 2 ≤ (Real.sqrt m * B) ^ 2 := by
     rw [EuclideanSpace.norm_sq_eq, mul_pow, Real.sq_sqrt (Nat.cast_nonneg m)]
@@ -169,69 +166,6 @@ theorem gpvSIS_norm_le {n m w bound : ℕ} {A : Matrix (Fin n) (Fin m) (ZMod (2 
     _ = 2 * (Real.sqrt m * bound) := by
         push_cast
         ring
-
-private theorem gpvCosetGaussian_apply_eq_zero {n m w : ℕ}
-    (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (s : ℝ) (hs : 0 < s) (t e : Fin m → ℤ)
-    (he : castVector w e ᵥ* A ≠ castVector w t ᵥ* A) :
-    gpvCosetGaussian A s hs t e = 0 := by
-  have hmass_pos := ZLattice.gaussianMass_pos (gpvKernelLattice A) s hs (-gpvIntToEuclid t)
-  let f (v : gpvKernelLattice A) : Fin m → ℤ :=
-    t + Classical.choose ((mem_gpvKernelLattice_iff A v.val).mp v.property)
-  have hf_spec (v : gpvKernelLattice A) :=
-    Classical.choose_spec ((mem_gpvKernelLattice_iff A v.val).mp v.property)
-  have hf_syn (v : gpvKernelLattice A) : castVector w (f v) ᵥ* A = castVector w t ᵥ* A := by
-    have hadd : castVector w (f v) =
-        castVector w t + castVector w (Classical.choose ((mem_gpvKernelLattice_iff A v.val).mp
-          v.property)) := funext fun i => by simp [f, castVector]
-    rw [hadd, Matrix.add_vecMul, (hf_spec v).1, add_zero]
-  have hf_inj : Function.Injective f := fun v₁ v₂ hfw =>
-    Subtype.ext ((hf_spec v₁).2.symm.trans (by rw [add_left_cancel hfw, (hf_spec v₂).2]))
-  have hf_term (v : gpvKernelLattice A) : gpvCosetGaussian A s hs t (f v) =
-      ENNReal.ofReal (ProbabilityTheory.gaussianWeight s (v.val - -gpvIntToEuclid t)) *
-        (ENNReal.ofReal (ZLattice.gaussianMass (gpvKernelLattice A) s (-gpvIntToEuclid t)))⁻¹ := by
-    rw [gpvCosetGaussian_apply s hs t (f v) (hf_syn v), div_eq_mul_inv]
-    have harg : gpvIntToEuclid (f v) = v.val - -gpvIntToEuclid t := by
-      ext i
-      simpa [gpvIntToEuclid, f, sub_neg_eq_add, add_comm] using
-        congrArg (fun x : EuclideanSpace ℝ (Fin m) => x i) (hf_spec v).2
-    rw [harg]
-  let g : (Fin m → ℤ) → ℝ≥0∞ := fun x => if x = e then 0 else gpvCosetGaussian A s hs t x
-  have hsum1 : ∑' v : gpvKernelLattice A, g (f v) = 1 := by
-    have hfg (v : gpvKernelLattice A) : g (f v) = gpvCosetGaussian A s hs t (f v) :=
-      ite_eq_right (fun h : f v = e => he (h ▸ hf_syn v))
-    simp_rw [hfg, hf_term]
-    rw [ENNReal.tsum_mul_right, ← ENNReal.ofReal_tsum_of_nonneg
-      (fun _ => (ProbabilityTheory.gaussianWeight_pos s _).le)
-      (ZLattice.summable_gaussianWeight (gpvKernelLattice A) s hs (-gpvIntToEuclid t))]
-    exact ENNReal.mul_inv_cancel (ENNReal.ofReal_pos.mpr hmass_pos).ne' ENNReal.ofReal_ne_top
-  have hle : 1 ≤ ∑' x, g x := hsum1.symm.trans_le (tsum_comp_le_tsum_of_injective hf_inj g)
-  have hsingle : gpvCosetGaussian A s hs t e =
-      ∑' x, if x = e then gpvCosetGaussian A s hs t x else 0 :=
-    (tsum_ite_eq e (gpvCosetGaussian A s hs t)).symm
-  have hsplit : ∑' x, g x + gpvCosetGaussian A s hs t e = 1 := by
-    rw [hsingle, ← tsum_add, ← (gpvCosetGaussian A s hs t).tsum_coe]
-    exact tsum_congr fun x => by by_cases h : x = e <;> simp [g, h]
-  by_contra hne
-  have hlt : 1 < ∑' x, g x + gpvCosetGaussian A s hs t e :=
-    lt_of_lt_of_le (by simpa only [add_zero] using
-      ENNReal.add_lt_add_left ENNReal.one_ne_top (pos_iff_ne_zero.mpr hne)) (add_le_add hle le_rfl)
-  exact hlt.ne.symm hsplit
-
-/-- Pointwise upper bound on the coset discrete Gaussian probability mass `p_max(D_{Λ_q^u, s})`. -/
-theorem gpvCosetGaussian_apply_le {n m w : ℕ} (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
-    (s : ℝ) (hs : 0 < s) (t e : Fin m → ℤ) :
-    gpvCosetGaussian A s hs t e ≤
-      ENNReal.ofReal (1 / ZLattice.gaussianMass (gpvKernelLattice A) s (-gpvIntToEuclid t)) := by
-  by_cases he : castVector w e ᵥ* A = castVector w t ᵥ* A
-  · rw [gpvCosetGaussian_apply s hs t e he]
-    have hmass_pos := ZLattice.gaussianMass_pos (gpvKernelLattice A) s hs (-gpvIntToEuclid t)
-    rw [← ENNReal.ofReal_div_of_pos hmass_pos]
-    refine ENNReal.ofReal_le_ofReal ((div_le_div_iff_of_pos_right hmass_pos).mpr ?_)
-    refine Real.exp_le_one_iff.mpr ?_
-    rw [neg_mul, neg_div]
-    exact neg_nonpos.mpr (div_nonneg (mul_nonneg Real.pi_pos.le (sq_nonneg _)) (sq_nonneg _))
-  · rw [gpvCosetGaussian_apply_eq_zero A s hs t e he]
-    exact bot_le
 
 /-! ### Salted GPV hash-and-sign signature scheme -/
 
@@ -383,7 +317,7 @@ noncomputable def gpvSisProb {n m w lam : ℕ} {M : Type} [DecidableEq M]
     return decide (SIS.IsSolution A_sis (2 * bound) z)
 
 /-- Success probability of `gpvSisSolver` on transposed trapdoor-generated matrices `Aᵀ`. -/
-noncomputable def gpvSisProbUnder {n m w lam : ℕ} {Trapdoor M : Type} [DecidableEq M]
+private noncomputable def gpvSisProbUnder {n m w lam : ℕ} {Trapdoor M : Type} [DecidableEq M]
     (T : GPVTrapdoor n m w Trapdoor) (bound : ℕ) (D : PMF (Fin m → ℤ))
     (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
       (M × GPVSalt lam) (Fin n → ZMod (2 ^ w))) : ℝ≥0 :=
@@ -1145,8 +1079,8 @@ private theorem gpv_euf_cma_to_sis_per_key {n m w lam bound q_s q_h : ℕ} {Trap
 whose success probability on `Aᵀ` (`A ← T.trapGen`) is within
 `q_s * ε_pre + (q_s + q_h) * ε_syn + q_s * (q_s + q_h) / 2 ^ lam + max p_max (2 ^ (w * n))⁻¹`
 of the forger's EUF-CMA success probability. -/
-theorem gpv_euf_cma_to_sis_under_trapGen {n m w lam bound q_s q_h : ℕ} {Trapdoor M : Type}
-    [DecidableEq M]
+private theorem gpv_euf_cma_to_sis_under_trapGen {n m w lam bound q_s q_h : ℕ}
+    {Trapdoor M : Type} [DecidableEq M]
     (T : GPVTrapdoor n m w Trapdoor) (hT : T.SamplesShortPreimages bound)
     (D : PMF (Fin m → ℤ)) (hD : ∀ e ∈ D.support, ∀ i, (e i).natAbs ≤ bound)
     (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
@@ -1197,10 +1131,12 @@ theorem gpv_euf_cma_to_sis_under_trapGen {n m w lam bound q_s q_h : ℕ} {Trapdo
   · change ProbComp.eval T.trapGen keys * _ ≤ _
     simp [(PMF.apply_eq_zero_iff _ _).mpr hkeys]
 
-/-- Concrete EUF-CMA reduction against uniform SIS matrices `A_sis ∈ ℤ_{2^w}^{n × m}`: adding
-statistical distance `ε_keyGen` between `T.trapGen.fst` and uniform yields a concrete EUF-CMA
-bound in terms of `gpvSisProb` (every winning `z` satisfies `SIS.IsSolution A_sis (2 * bound) z`
-and `‖gpvIntToEuclid z‖ ≤ 2 * (√m * bound)` via `gpvSIS_norm_le`). -/
+/-- Idealized concrete `PMF` / `OracleComp` EUF-CMA reduction against uniform SIS matrices
+`A_sis ∈ ℤ_{2^w}^{n × m}` (not the machine-level PPT word-level
+[GentryPeikertVaikuntanathan2008] Theorem 6.1, which remains open under #6861, #1213, and #640):
+adding statistical distance `ε_keyGen` between `T.trapGen.fst` and uniform yields a concrete
+EUF-CMA bound in terms of `gpvSisProb` (every winning `z` satisfies `SIS.IsSolution A_sis
+(2 * bound) z` and `‖gpvIntToEuclid z‖ ≤ 2 * (√m * bound)` via `gpvSIS_norm_le`). -/
 theorem gpv_euf_cma_to_sis {n m w lam bound q_s q_h : ℕ} {Trapdoor M : Type} [DecidableEq M]
     (T : GPVTrapdoor n m w Trapdoor) (hT : T.SamplesShortPreimages bound)
     (D : PMF (Fin m → ℤ)) (hD : ∀ e ∈ D.support, ∀ i, (e i).natAbs ≤ bound)
