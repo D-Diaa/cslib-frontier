@@ -6306,6 +6306,7 @@ public import CslibFrontier.Probability.LocalitySensitiveHash.SimHash
 public import CslibFrontier.Algorithms.WordRAM.Schoening.Counter
 public import CslibFrontier.Computability.Complexity.Classes.AWPP
 public import CslibFrontier.Algorithms.PlantedClique.EigenvectorPolyTime
+public import CslibFrontier.Crypto.Quantum.Microcrypt.DistToWeakCore
 public import CslibFrontier.Crypto.Computational.RainbowTable.RunCost
 public import CslibFrontier.Computability.Circuit.Boolean.ACC0.EvalTable
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.Adapt
