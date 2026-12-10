@@ -4424,6 +4424,7 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.GraphBall
 public import CslibFrontier.Foundations.Combinatorics.Additive.BkSequence
 public import CslibFrontier.DataStructure.AVLTree.PointerMachine.DictionaryRepresentation
 public import CslibFrontier.Foundations.Data.Nat.Radix.Reversal
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.HeavyQuery
 public import CslibFrontier.Foundations.NumberTheory.DoublingSign
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.Amplification
 public import CslibFrontier.Foundations.Data.List.Swap
@@ -7962,6 +7963,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Permanent.VNPComple
 public import CslibFrontier.Logics.SecondOrder.Encoding
 public import CslibFrontier.GameTheory.Reputation.WhitewashingWelfare
 public import CslibFrontier.Algorithms.Lean.AhoCorasick.Basic
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.AdaptiveEve
 public import CslibFrontier.Foundations.RingTheory.NoetherNormalizationCohenSeidenbergAndLaskerNoether
 public import CslibFrontier.Computability.Circuit.Prefix.OptimalDepth
 public import CslibFrontier.Algorithms.WordRAM.CSP.BinaryCSP
@@ -8181,6 +8183,7 @@ public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.Variable
 public import CslibFrontier.Crypto.Computational.LinearHomomorphicSig.Concrete
 public import CslibFrontier.Computability.Circuit.Boolean.NaturalProof.Generator
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.ApproxOrder
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.OneRoundAttack
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Declarations
 public import CslibFrontier.Computability.Catalytic.VertexEqualityNative
 public import CslibFrontier.Crypto.Computational.CMAC.SingleMaskConcrete

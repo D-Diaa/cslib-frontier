@@ -8,22 +8,32 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Init
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.AdaptiveEve
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.HeavyQuery
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.Model
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.OneRoundAttack
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.OracleLog
 
+import CslibFrontier.Tactic.ENNRealToReal
+import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
 /-!
-# Tests and Non-Vacuity Witnesses for Random-Oracle Key Exchange Core
+# Tests and Non-Vacuity Witnesses for Random-Oracle Key Exchange Core and One-Round Attack
 
-Concrete and boundary checks for `OracleLog` and `Model`:
+Concrete and boundary checks for `OracleLog`, `Model`, `AdaptiveEve`, `HeavyQuery`, and
+`OneRoundAttack`:
 
 * `HasIntersection` and `roAgreesCache_prob_toReal` on concrete `Fin 2 → Bool` caches/logs.
 * Concrete `0`-round protocol checking `toKeyExchange.Correct`, `agreementProb = 1`, and
   `eve_key_recovery_ge` with the empty-cache eavesdropper.
-* Concrete `1`-round protocol checking `totalBudget = 2`, `toKeyExchange.Correct`,
-  `agreementProb = 1`, and `eve_key_recovery_ge` with a non-empty adaptive cache
-  `eveCache H T` covering `{T 0}`.
+* Concrete `1`-round protocol checking `totalBudget = 2`, `toKeyExchange.Correct`, `agreementProb = 1`,
+  `eve_key_recovery_ge` with a non-empty adaptive cache `eveCache H T` covering `{T 0}`,
+  `heavyQueryEve` (`δ = 1 / 8`, expected queries `≤ 16`, success `≥ 3 / 4`), and the
+  Markov-truncated `IsQueryBounded 256` one-round attack (`ε = 1 / 4`, expected queries `≤ 32`,
+  success `≥ 3 / 4`).
+* Concrete adaptive-loop, stopping-time, eager-completion, and `Q_max = 0` budget-truncation
+  boundary checks.
 -/
 
 set_option linter.privateModule false
@@ -338,5 +348,153 @@ theorem concreteOneRoundROKA_eve_recovery :
     · simp [(PMF.apply_eq_zero_iff _ _).mpr hmem]
   rw [concreteOneRoundROKA_properties.2.2, hzero1, hzero2] at hrec
   simpa using hrec
+
+/-- Non-vacuous witness for `heavyQueryEve` on `concreteOneRoundROKA` (`δ = 1 / 8`): expected
+queries `≤ 16` and key-recovery probability `≥ 3 / 4` (beating random `Fin 2` guessing `1 / 2`). -/
+theorem concreteOneRoundROKA_heavyQuery_witness :
+    let μ := ROMKeyAgreement.fullPrefixLaw concreteOneRoundROKA concreteOneRoundROKA.rounds le_rfl
+    (∑ x : (Fin 4 → Fin 2) × (Fin 2 → Fin 4) ×
+        concreteOneRoundROKA.PartyRun false 2 le_rfl ×
+        concreteOneRoundROKA.PartyRun true 2 le_rfl,
+      let (H, T, _, _) := x
+      (μ x).toReal *
+        ((roCacheDom (ROMKeyAgreement.heavyQueryEve concreteOneRoundROKA (1 / 8) H T)).card : ℝ)) ≤
+      16 ∧
+    (∑ x : (Fin 4 → Fin 2) × (Fin 2 → Fin 4) ×
+        concreteOneRoundROKA.PartyRun false 2 le_rfl ×
+        concreteOneRoundROKA.PartyRun true 2 le_rfl,
+      let (H, T, _, vB) := x
+      (μ x).toReal *
+        ROMKeyAgreement.alicePosteriorKeyProb concreteOneRoundROKA
+          (ROMKeyAgreement.heavyQueryEve concreteOneRoundROKA (1 / 8) H T) T
+          (concreteOneRoundROKA.bobKey vB.lastState (List.ofFn T))) ≥ 3 / 4 := by
+  intro μ
+  have hbud : concreteOneRoundROKA.totalBudget = 2 := concreteOneRoundROKA_properties.2.1
+  have hq := ROMKeyAgreement.heavyQueryEve_expected_queries_le concreteOneRoundROKA (1 / 8)
+    (by norm_num)
+  have hs := ROMKeyAgreement.heavyQueryEve_oneRound_success_ge concreteOneRoundROKA rfl rfl rfl
+    (1 / 8) (by norm_num)
+  have hagree := concreteOneRoundROKA_properties.2.2.2
+  dsimp only [μ] at hq hs hagree ⊢
+  rw [hbud] at hq hs
+  norm_num at hq hs
+  exact ⟨hq, by linarith⟩
+
+/-- Concrete witness for `heavyQueryEve_oneRound_truncated_attack` and
+`heavyQueryEve_expected_queries_quad` on `concreteOneRoundROKA` (`ε = 1 / 4`): strictly
+`IsQueryBounded 256` eavesdropper achieving key recovery `≥ 3 / 4`. -/
+theorem concreteOneRoundROKA_truncated_attack_witness :
+    let δ := (1 / 4 : ℝ) / (2 * (concreteOneRoundROKA.totalBudget : ℝ))
+    let Q_max := Nat.ceil (4 * (concreteOneRoundROKA.totalBudget : ℝ) ^ 2 / (1 / 4 : ℝ) ^ 2)
+    let μ := ROMKeyAgreement.fullPrefixLaw concreteOneRoundROKA concreteOneRoundROKA.rounds le_rfl
+    Q_max = 256 ∧
+    (∑ x : (Fin 4 → Fin 2) × (Fin 2 → Fin 4) ×
+        concreteOneRoundROKA.PartyRun false 2 le_rfl ×
+        concreteOneRoundROKA.PartyRun true 2 le_rfl,
+      let (H, T, _, _) := x
+      (μ x).toReal *
+        ((roCacheDom (ROMKeyAgreement.heavyQueryEve concreteOneRoundROKA δ H T)).card : ℝ)) ≤
+      32 ∧
+    (∀ T, (ROMKeyAgreement.eveTruncatedOracleComp concreteOneRoundROKA
+      (ROMKeyAgreement.heavyQueryPick concreteOneRoundROKA δ) T Q_max).IsQueryBounded Q_max) ∧
+    (∑ x : (Fin 4 → Fin 2) × (Fin 2 → Fin 4) ×
+        concreteOneRoundROKA.PartyRun false 2 le_rfl ×
+        concreteOneRoundROKA.PartyRun true 2 le_rfl,
+      let (H, T, _, vB) := x
+      (μ x).toReal *
+        (((ProbComp.eval ((ROMKeyAgreement.eveTruncatedOracleComp concreteOneRoundROKA
+            (ROMKeyAgreement.heavyQueryPick concreteOneRoundROKA δ) T Q_max).runLog
+            fun q => pure (H q))).map Prod.fst)
+          (ROMKeyAgreement.heavyQueryEve concreteOneRoundROKA δ H T)).toReal *
+          ROMKeyAgreement.alicePosteriorKeyProb concreteOneRoundROKA
+            (ROMKeyAgreement.heavyQueryEve concreteOneRoundROKA δ H T) T
+            (concreteOneRoundROKA.bobKey vB.lastState (List.ofFn T))) ≥ 3 / 4 := by
+  intro δ Q_max μ
+  have hbud : concreteOneRoundROKA.totalBudget = 2 := concreteOneRoundROKA_properties.2.1
+  have hbudR : (concreteOneRoundROKA.totalBudget : ℝ) = 2 := by rw [hbud]; norm_num
+  have hQ : Q_max = 256 := by simp only [Q_max, hbudR]; norm_num
+  have hqQuad := ROMKeyAgreement.heavyQueryEve_expected_queries_quad concreteOneRoundROKA (1 / 4)
+    (by norm_num) (by rw [hbud]; omega)
+  have ⟨hb, hrec⟩ := ROMKeyAgreement.heavyQueryEve_oneRound_truncated_attack concreteOneRoundROKA
+    rfl rfl rfl (1 / 4) (by norm_num) (by rw [hbud]; omega)
+  have hagree := concreteOneRoundROKA_properties.2.2.2
+  refine ⟨hQ, ?_, hb, ?_⟩
+  · dsimp only [δ, μ] at hqQuad ⊢
+    rw [hbudR] at hqQuad
+    norm_num at hqQuad
+    exact hqQuad
+  · dsimp only [δ, Q_max, μ] at hrec hagree ⊢
+    linarith only [hrec, hagree]
+
+/-- Concrete check of `eager_complete_hit_eq_of_agree_outside`: caches agreeing outside `{0}` yield
+identical eager-completion hitting probabilities on `{0}`. -/
+theorem concrete_eager_complete_hit_eq (prog : ProbOracleComp (ROSpec (Fin 2) (Fin 2)) Unit) :
+    let E1 : ROCache (Fin 2) (Fin 2) := fun q => if q = 0 then some 1 else none
+    let E2 : ROCache (Fin 2) (Fin 2) := ROMKeyAgreement.roEmptyCache (Fin 2) (Fin 2)
+    ((Cslib.RandomOracle.complete
+        (Function.const (Fin 2) (PMF.uniformOfFintype (Fin 2))) E1).bind fun H =>
+      (ProbComp.eval (prog.runLog fun q => pure (H q))).map
+        fun (_, tr) => decide (∃ x ∈ roLogQueries tr, x ∈ ({0} : Finset (Fin 2)))) true =
+    ((Cslib.RandomOracle.complete
+        (Function.const (Fin 2) (PMF.uniformOfFintype (Fin 2))) E2).bind fun H =>
+      (ProbComp.eval (prog.runLog fun q => pure (H q))).map
+        fun (_, tr) => decide (∃ x ∈ roLogQueries tr, x ∈ ({0} : Finset (Fin 2)))) true := by
+  intro E1 E2
+  exact ROMKeyAgreement.eager_complete_hit_eq_of_agree_outside E1 E2 {0}
+    (fun q hq => by simp [E1, E2, ROMKeyAgreement.roEmptyCache, hq]) prog
+
+/-- Concrete check of `eveStopPhaseLoop_stopping_le` on `concreteOneRoundROKA` at `k = 0`:
+stopping as soon as query `0` enters the cache is bounded by the true event probability. -/
+theorem concrete_eveStopPhaseLoop_stopping :
+    let μ := concreteOneRoundROKA.fullPrefixLaw concreteOneRoundROKA.rounds le_rfl
+    let stop : ROCache (Fin 4) (Fin 2) → Bool := fun E => (E 0).isSome
+    let pick : ROCache (Fin 4) (Fin 2) → Option (Fin 4) := fun _ => some 0
+    let Bad : (Fin 4 → Fin 2) × (Fin concreteOneRoundROKA.rounds → Fin 4) ×
+        concreteOneRoundROKA.PartyRun false concreteOneRoundROKA.rounds le_rfl ×
+        concreteOneRoundROKA.PartyRun true concreteOneRoundROKA.rounds le_rfl → Prop :=
+      fun _ => True
+    (1 : ℝ) * (∑ x : (Fin 4 → Fin 2) × (Fin concreteOneRoundROKA.rounds → Fin 4) ×
+        concreteOneRoundROKA.PartyRun false concreteOneRoundROKA.rounds le_rfl ×
+        concreteOneRoundROKA.PartyRun true concreteOneRoundROKA.rounds le_rfl,
+      let (H, T, _, _) := x
+      open Classical in
+      if roAgreesCache H (ROMKeyAgreement.roEmptyCache (Fin 4) (Fin 2)) ∧
+          ROMKeyAgreement.truncateTranscript (Nat.zero_le _) T = Fin.elim0 ∧
+          (ROMKeyAgreement.eveStopPhaseLoop stop pick H 1
+            (ROMKeyAgreement.roEmptyCache (Fin 4) (Fin 2))).2 = true then
+        (μ x).toReal else 0) ≤
+      ∑ x : (Fin 4 → Fin 2) × (Fin concreteOneRoundROKA.rounds → Fin 4) ×
+        concreteOneRoundROKA.PartyRun false concreteOneRoundROKA.rounds le_rfl ×
+        concreteOneRoundROKA.PartyRun true concreteOneRoundROKA.rounds le_rfl,
+        let (H, T, _, _) := x
+        open Classical in
+        if roAgreesCache H (ROMKeyAgreement.roEmptyCache (Fin 4) (Fin 2)) ∧
+            ROMKeyAgreement.truncateTranscript (Nat.zero_le _) T = Fin.elim0 ∧ Bad x then
+          (μ x).toReal else 0 := by
+  intro μ stop pick Bad
+  refine ROMKeyAgreement.eveStopPhaseLoop_stopping_le concreteOneRoundROKA 0 (Nat.zero_le _)
+    Fin.elim0 Bad stop pick 1 (fun E _ => ?_) 1 (ROMKeyAgreement.roEmptyCache (Fin 4) (Fin 2))
+  rw [one_mul, ROMKeyAgreement.realPrefixCacheProb]
+  exact le_of_eq (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by
+    dsimp only [Bad]
+    by_cases h1 : roAgreesCache _ E <;>
+      by_cases h2 : ROMKeyAgreement.truncateTranscript (Nat.zero_le _) _ = Fin.elim0 <;>
+      simp [h1, h2])
+
+/-- Boundary test for `evePhaseLoop` and `eveTruncatedOracleComp`: zero fuel stops at the empty
+cache, fuel `1` queries at most one entry, and `Q_max = 0` executes zero oracle queries. -/
+theorem concrete_evePhaseLoop_boundary (H : Fin 2 → Fin 2) :
+    let pick : ROCache (Fin 2) (Fin 2) → Option (Fin 2) :=
+      fun E => if E 0 = none then some 0 else none
+    let E0 := ROMKeyAgreement.roEmptyCache (Fin 2) (Fin 2)
+    ROMKeyAgreement.evePhaseLoop pick H 0 E0 0 = none ∧
+    ROMKeyAgreement.evePhaseLoop pick H 1 E0 0 = some (H 0) ∧
+    ROMKeyAgreement.evePhaseLoop pick H 1 E0 1 = none ∧
+    (∀ T, (ROMKeyAgreement.eveTruncatedOracleComp concreteOneRoundROKA
+      (fun _ _ _ => none) T 0).IsQueryBounded 0) := by
+  refine ⟨rfl, ?_, ?_, fun T =>
+    ROMKeyAgreement.eveTruncatedOracleComp_isQueryBounded concreteOneRoundROKA _ T 0⟩
+  · simp [ROMKeyAgreement.evePhaseLoop, ROMKeyAgreement.roEmptyCache]
+  · simp [ROMKeyAgreement.evePhaseLoop, ROMKeyAgreement.roEmptyCache]
 
 end CslibFrontierTests.Crypto.KeyExchangeRandomOracle
