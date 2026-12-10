@@ -10,7 +10,6 @@ module
 import CslibFrontier.Foundations.BooleanAnalysis.KhintchineKahane
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Extractor.RTBounds.Basic
-import CslibFrontier.Probability.Product.Estimator
 import Mathlib.Algebra.BigOperators.Expect
 import Mathlib.Tactic.NormNum
 
@@ -18,8 +17,7 @@ import Mathlib.Tactic.NormNum
 # Tests for Layer-1 RT lower-bound helpers
 
 Concrete sanity and boundary witnesses exercising the shared probability helpers
-(`Cslib.Probability.PMF.sum_pi_mul_sum_sq_of_mean_zero`,
-`Cslib.Probability.PMF.kl_change_of_measure_lower`,
+(`Cslib.Probability.PMF.kl_change_of_measure_lower`,
 `Cslib.BitString.sum_sq_le_two_mul_expect_abs_sum_mul_signVal_sq`) and all public lemmas in
 `Cslib.Probability.RTBounds`.
 -/
@@ -47,7 +45,7 @@ example :
     let p : unitInterval := ⟨1 / 6, by norm_num, by norm_num⟩
     Real.exp (-((∑ a : Bool, (PMF.coin q a).toReal *
       Real.log ((PMF.coin q a).toReal / (PMF.coin p a).toReal)) + Real.log 2) / (1 / 3)) ≤
-      (PMF.coin p true).toReal := by
+      (1 / 6 : ℝ) := by
   intro q p
   have hsupp : (PMF.coin q).support ⊆ (PMF.coin p).support := fun b _ => by
     rw [PMF.mem_support_iff]
@@ -57,8 +55,8 @@ example :
     · simp [PMF.coin_apply, p]
   have hQE : (1 / 3 : ℝ) ≤ ∑ a ∈ ({true} : Finset Bool), (PMF.coin q a).toReal := by
     simp [PMF.coin_apply_toReal, q]
-  simpa using kl_change_of_measure_lower (PMF.coin q) (PMF.coin p) hsupp {true}
-    (c := 1 / 3) (by norm_num) hQE
+  simpa [PMF.coin_apply_toReal, p] using kl_change_of_measure_lower (PMF.coin q) (PMF.coin p) hsupp
+    {true} (c := 1 / 3) (by norm_num) hQE
 
 /-- Concrete evaluation of product-Bernoulli mean and variance, plus scalar
 Khintchine–Kahane. -/
@@ -83,8 +81,8 @@ example :
     norm_num [Fin.sum_univ_two]
   exact ⟨hmean, hvar, hkk⟩
 
-/-- Non-trivial interior and `±1/2` boundary checks for `kl_pi_coin_uniform`, plus concrete
-`symmetrize_bernoulli_khintchine` and `heavy_light_sqrt_lower` bounds at `q = 1 / 4`. -/
+/-- Non-trivial interior and `±1/2` boundary checks for `kl_pi_coin_uniform`, plus a concrete
+`heavy_light_sqrt_lower` bound at `q = 1 / 4`. -/
 example :
     let tilt (δ : ℝ) (hδ : |δ| ≤ 1 / 2) : Fin 2 → unitInterval := fun i =>
       ⟨if i ∈ ({0} : Finset (Fin 2)) then 1 / 2 - δ else 1 / 2, by
@@ -99,13 +97,6 @@ example :
     (∑ r : Fin 2 → Bool, ((PMF.pi fun i => PMF.coin (tilt (-1 / 2) (by norm_num) i)) r).toReal *
         Real.log (((PMF.pi fun i => PMF.coin (tilt (-1 / 2) (by norm_num) i)) r).toReal /
           ((PMF.uniformOfFintype (Fin 2 → Bool)) r).toReal) ≤ 1) ∧
-    (let r : unitInterval := ⟨1 / 4, by norm_num, by norm_num⟩;
-      let r2 : unitInterval := ⟨2 * (r : ℝ) * (1 - (r : ℝ)), by norm_num [r]⟩;
-      (1 / (2 * Real.sqrt 2)) *
-          ∑ z : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin r2) z).toReal *
-            Real.sqrt (∑ i, (2 : ℝ) ^ 2 * bitVal ℝ (z i)) ≤
-        ∑ x : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin r) x).toReal *
-          |∑ i : Fin 2, (2 : ℝ) * bitVal ℝ (x i)|) ∧
     (let r : unitInterval := ⟨1 / 4, by norm_num, by norm_num⟩;
       (1 / 4 : ℝ) ≤
         ∑ z : Fin 2 → Bool, ((PMF.pi fun _ : Fin 2 => PMF.coin r) z).toReal *
@@ -137,6 +128,6 @@ example :
         (Real.sqrt (∑ _ : Fin 2, (r : ℝ) * ((2 : ℕ) : ℝ))) = 1 := by norm_num [r]
     rw [hs, mul_one] at h
     exact h
-  exact ⟨hkl14, hkl_pos, hkl_neg, symmetrize_bernoulli_khintchine r (fun _ => 2), hhl⟩
+  exact ⟨hkl14, hkl_pos, hkl_neg, hhl⟩
 
 end CslibFrontierTests.Probability.Extractor.RTBoundsBasic

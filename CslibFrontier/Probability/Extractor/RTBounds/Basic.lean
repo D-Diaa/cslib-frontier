@@ -15,6 +15,7 @@ public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Analysis.SpecialFunctions.Exp
 public import Mathlib.Topology.UnitInterval
 import CslibFrontier.Foundations.BooleanAnalysis.KhintchineKahane
+import CslibFrontier.Foundations.Data.Nat.Choose
 import CslibFrontier.Probability.Divergence.Pi
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.ToReal
@@ -24,8 +25,6 @@ import CslibFrontier.Probability.Product.Estimator
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Data.Nat.Choose.Bounds
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.GCongr
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -103,39 +102,31 @@ lemma sum_pi_coin_bitVal_var {ι : Type*} [Fintype ι] [DecidableEq ι]
   simp only [PMF.coin_apply_toReal, bitVal_true, bitVal_false, Bool.false_eq_true, ↓reduceIte]
   ring
 
-private lemma sum_pi_cylinder {ι : Type*} [Fintype ι] [DecidableEq ι] (q : unitInterval)
-    (A C : Finset ι) (hdisj : Disjoint A C) :
-    ∑ x : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) x).toReal *
-        (if (∀ i ∈ A, x i = true) ∧ (∀ i ∈ C, x i = false) then (1 : ℝ) else 0) =
-      (q : ℝ) ^ A.card * (1 - q : ℝ) ^ C.card := by
-  let g : ι → Bool → ℝ := fun i b =>
-    if i ∈ A then (if b = true then 1 else 0) else if i ∈ C then (if b = false then 1 else 0) else 1
-  have hind (x : ι → Bool) :
-      (if (∀ i ∈ A, x i = true) ∧ (∀ i ∈ C, x i = false) then (1 : ℝ) else 0) = ∏ i, g i (x i) := by
-    have hA : ∏ i ∈ A, g i (x i) = if ∀ i ∈ A, x i = true then (1 : ℝ) else 0 := by
-      rw [Finset.prod_congr rfl fun i hi =>
-        show g i (x i) = if x i = true then (1 : ℝ) else 0 from ite_eq_left hi,
-        Finset.prod_boole]
-      convert rfl
-    have hC : ∏ i ∈ C, g i (x i) = if ∀ i ∈ C, x i = false then (1 : ℝ) else 0 := by
-      rw [Finset.prod_congr rfl fun i hi => show g i (x i) = if x i = false then (1 : ℝ) else 0
-        from by simp [g, Finset.disjoint_right.mp hdisj hi, hi], Finset.prod_boole]
-      convert rfl
-    rw [← Finset.prod_subset (Finset.subset_univ (A ∪ C)) (fun i _ hi => by simp_all [g]),
-      Finset.prod_union hdisj, hA, hC]
-    split_ifs <;> simp_all
+private lemma sum_pi_coin_unique_hit {ι : Type*} [Fintype ι] [DecidableEq ι]
+    (q : unitInterval) (H : Finset ι) {i : ι} (hiH : i ∈ H) :
+    ∑ z : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
+        (if z i = true ∧ ∀ j ∈ H.erase i, z j = false then (1 : ℝ) else 0) =
+      (q : ℝ) * (1 - (q : ℝ)) ^ (H.card - 1) := by
+  let g : ι → Bool → ℝ := fun j b =>
+    if j ∈ H then
+      (if j = i then (if b = true then 1 else 0) else (if b = false then 1 else 0))
+    else 1
+  have hind (z : ι → Bool) :
+      (if z i = true ∧ ∀ j ∈ H.erase i, z j = false then (1 : ℝ) else 0) = ∏ j, g j (z j) := by
+    rw [← Finset.prod_subset (Finset.subset_univ H) fun j _ hj => by simp [g, hj],
+      ← Finset.mul_prod_erase H _ hiH, Finset.prod_congr rfl fun j hj => show
+        g j (z j) = if z j = false then (1 : ℝ) else 0 from
+          by simp [g, (Finset.mem_erase.mp hj).1, (Finset.mem_erase.mp hj).2],
+      Finset.prod_boole]
+    by_cases hzi : z i = true <;> simp [g, hiH, hzi]
   simp_rw [hind, sum_pi_mul_prod]
-  have hpA : ∏ i ∈ A, ∑ b : Bool, (PMF.coin q b).toReal * g i b = (q : ℝ) ^ A.card := by
-    rw [Finset.prod_congr rfl fun i hi => show ∑ b : Bool, (PMF.coin q b).toReal * g i b = (q : ℝ)
-      from by simp [g, hi, PMF.coin_apply_toReal], Finset.prod_const]
-  have hpC : ∏ i ∈ C, ∑ b : Bool, (PMF.coin q b).toReal * g i b = (1 - (q : ℝ)) ^ C.card := by
-    rw [Finset.prod_congr rfl fun i hi =>
-        show ∑ b : Bool, (PMF.coin q b).toReal * g i b = 1 - (q : ℝ) from by
-          simp [g, Finset.disjoint_right.mp hdisj hi, hi, PMF.coin_apply_toReal],
-      Finset.prod_const]
-  rw [← Finset.prod_subset (Finset.subset_univ (A ∪ C)) (fun i _ hi => by
-        simp_all [g, PMF.coin_apply_toReal]),
-    Finset.prod_union hdisj, hpA, hpC]
+  rw [← Finset.prod_subset (Finset.subset_univ H) fun j _ hj => by
+      simp [g, hj, PMF.coin_apply_toReal],
+    ← Finset.mul_prod_erase H _ hiH, Finset.prod_congr rfl fun j hj => show
+      ∑ b : Bool, (PMF.coin q b).toReal * g j b = 1 - (q : ℝ) from by
+        simp [g, (Finset.mem_erase.mp hj).1, (Finset.mem_erase.mp hj).2, PMF.coin_apply_toReal],
+    Finset.prod_const, Finset.card_erase_of_mem hiH]
+  simp [g, hiH, PMF.coin_apply_toReal]
 
 end ProductBernoulli
 
@@ -361,60 +352,27 @@ private lemma sum_sq_cube_le_sum_sq_mul_fourth {α : Type*} [Fintype α] (p : PM
     (f : α → ℝ) (hf : ∀ a, 0 ≤ f a) :
     (∑ a, (p a).toReal * f a ^ 2) ^ 3 ≤
       (∑ a, (p a).toReal * f a) ^ 2 * (∑ a, (p a).toReal * f a ^ 4) := by
+  have hnn (k : ℕ) (a : α) : 0 ≤ (p a).toReal * f a ^ k :=
+    mul_nonneg ENNReal.toReal_nonneg (pow_nonneg (hf a) k)
   have hcs (k : ℕ) : (∑ a, (p a).toReal * f a ^ (k + 1)) ^ 2 ≤
       (∑ a, (p a).toReal * f a ^ k) * (∑ a, (p a).toReal * f a ^ (k + 2)) := by
-    simpa only [← Real.sqrt_mul (mul_nonneg ENNReal.toReal_nonneg (pow_nonneg (hf _) _)),
+    simpa only [← Real.sqrt_mul (hnn k _),
       show ∀ a, (p a).toReal * f a ^ k * ((p a).toReal * f a ^ (k + 2)) =
         ((p a).toReal * f a ^ (k + 1)) ^ 2 from fun a => by ring,
-      Real.sqrt_sq (mul_nonneg ENNReal.toReal_nonneg (pow_nonneg (hf _) _)),
-      Real.sq_sqrt (mul_nonneg ENNReal.toReal_nonneg (pow_nonneg (hf _) _))] using
+      Real.sqrt_sq (hnn _ _), Real.sq_sqrt (hnn _ _)] using
       Finset.sum_mul_sq_le_sq_mul_sq Finset.univ
         (fun a => Real.sqrt ((p a).toReal * f a ^ k))
         (fun a => Real.sqrt ((p a).toReal * f a ^ (k + 2)))
   set m2 := ∑ a, (p a).toReal * f a ^ 2
-  rcases (Finset.sum_nonneg fun a _ =>
-      mul_nonneg ENNReal.toReal_nonneg (sq_nonneg _) : 0 ≤ m2).eq_or_lt with h0 | hpos
-  · change 0 = m2 at h0
-    rw [← h0, zero_pow (by norm_num)]
-    positivity
-  · have h4 : m2 ^ 4 ≤ (∑ a, (p a).toReal * f a) ^ 2 * (m2 * ∑ a, (p a).toReal * f a ^ 4) :=
+  rcases (Finset.sum_nonneg fun a _ => hnn 2 a : 0 ≤ m2).eq_or_lt with h0 | hpos
+  · change 0 = m2 at h0; rw [← h0, zero_pow (by norm_num)]; positivity
+  · have h1 := hcs 1; simp_rw [pow_one] at h1
+    have h4 : m2 ^ 4 ≤ (∑ a, (p a).toReal * f a) ^ 2 * (m2 * ∑ a, (p a).toReal * f a ^ 4) :=
       calc m2 ^ 4 = (m2 ^ 2) ^ 2 := by ring
-        _ ≤ ((∑ a, (p a).toReal * f a) * ∑ a, (p a).toReal * f a ^ 3) ^ 2 :=
-            pow_le_pow_left₀ (sq_nonneg _) (by simpa only [pow_one] using hcs 1) 2
+        _ ≤ _ := pow_le_pow_left₀ (sq_nonneg _) h1 2
         _ = (∑ a, (p a).toReal * f a) ^ 2 * (∑ a, (p a).toReal * f a ^ 3) ^ 2 := by ring
-        _ ≤ (∑ a, (p a).toReal * f a) ^ 2 * (m2 * ∑ a, (p a).toReal * f a ^ 4) :=
-            mul_le_mul_of_nonneg_left (hcs 2) (sq_nonneg _)
+        _ ≤ _ := mul_le_mul_of_nonneg_left (hcs 2) (sq_nonneg _)
     exact le_of_mul_le_mul_right (by linarith : m2 ^ 3 * m2 ≤ _ * m2) hpos
-
-private lemma pi_coin_hit_prob_ge {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (q : unitInterval) (H : Finset ι) (hqH : (1 / 2 : ℝ) ≤ (q : ℝ) * H.card) :
-    (1 / 3 : ℝ) ≤ ∑ z : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
-      (if ∃ i ∈ H, z i = true then (1 : ℝ) else 0) := by
-  have hcompl : ∑ z : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
-      (if ∀ i ∈ H, z i = false then (1 : ℝ) else 0) = (1 - (q : ℝ)) ^ H.card := by
-    simpa only [Finset.notMem_empty, false_imp_iff, implies_true, true_and, Finset.card_empty,
-      pow_zero, one_mul] using sum_pi_cylinder q ∅ H (Finset.disjoint_empty_left H)
-  have h1 : (1 - (q : ℝ)) ^ H.card ≤ Real.exp (-(1 / 2 : ℝ)) :=
-    calc (1 - (q : ℝ)) ^ H.card
-        ≤ (Real.exp (-(q : ℝ))) ^ H.card :=
-          pow_le_pow_left₀ (sub_nonneg.mpr q.property.2)
-            (by linarith [Real.add_one_le_exp (-(q : ℝ))]) _
-      _ = Real.exp (-((q : ℝ) * H.card)) := by rw [← Real.exp_natCast_mul]; congr 1; ring
-      _ ≤ Real.exp (-(1 / 2 : ℝ)) := Real.exp_le_exp.mpr (by linarith)
-  have h2 : Real.exp (-(1 / 2 : ℝ)) ≤ 2 / 3 := by
-    rw [Real.exp_neg, inv_le_comm₀ (Real.exp_pos _) (by norm_num)]
-    linarith [Real.add_one_le_exp (1 / 2 : ℝ)]
-  simp_rw [show ∀ z : ι → Bool, (if ∃ i ∈ H, z i = true then (1 : ℝ) else 0) =
-      1 - if ∀ i ∈ H, z i = false then 1 else 0 from fun z => by
-        by_cases h : ∃ i ∈ H, z i = true
-        · obtain ⟨i, hi, hzi⟩ := h
-          rw [ite_eq_left ⟨i, hi, hzi⟩,
-            ite_eq_right fun hall => by have := hall i hi; simp [hzi] at this, sub_zero]
-        · have hall : ∀ i ∈ H, z i = false :=
-            fun i hi => Bool.eq_false_iff.mpr fun hzi => h ⟨i, hi, hzi⟩
-          rw [ite_eq_right h, ite_eq_left hall, sub_self],
-    mul_sub, mul_one, Finset.sum_sub_distrib, sum_toReal, hcompl]
-  linarith
 
 private lemma sq_le_sum_sq_mul_bitVal {ι : Type*} [Fintype ι] (d : ι → ℕ) (z : ι → Bool)
     {i : ι} (hi : z i = true) :
@@ -422,32 +380,6 @@ private lemma sq_le_sum_sq_mul_bitVal {ι : Type*} [Fintype ι] (d : ι → ℕ)
   simpa only [bitVal_true, hi, mul_one] using
     Finset.single_le_sum (f := fun j => (d j : ℝ) ^ 2 * bitVal ℝ (z j))
       (fun j _ => mul_nonneg (sq_nonneg _) (by cases z j <;> simp)) (Finset.mem_univ i)
-
-private lemma heavy_sqrt_lower_dense {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (q : unitInterval) (d : ι → ℕ)
-    (hqH : (1 / 2 : ℝ) ≤ (q : ℝ) *
-      (Finset.univ.filter (fun i => Real.sqrt (∑ j, (q : ℝ) * (d j : ℝ)) < (d i : ℝ))).card) :
-    (1 / 4 : ℝ) * Real.sqrt (∑ i, (q : ℝ) * (d i : ℝ)) ≤
-      ∑ z : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
-        Real.sqrt (∑ i, (d i : ℝ) ^ 2 * bitVal ℝ (z i)) := by
-  set s := ∑ i, (q : ℝ) * (d i : ℝ)
-  set H := Finset.univ.filter (fun i => Real.sqrt s < (d i : ℝ))
-  calc (1 / 4 : ℝ) * Real.sqrt s
-      ≤ (1 / 3 : ℝ) * Real.sqrt s := mul_le_mul_of_nonneg_right (by norm_num) (Real.sqrt_nonneg _)
-    _ ≤ (∑ z, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
-          (if ∃ i ∈ H, z i = true then (1 : ℝ) else 0)) * Real.sqrt s :=
-        mul_le_mul_of_nonneg_right (pi_coin_hit_prob_ge q H hqH) (Real.sqrt_nonneg s)
-    _ = ∑ z, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
-          ((if ∃ i ∈ H, z i = true then (1 : ℝ) else 0) * Real.sqrt s) := by
-        rw [Finset.sum_mul]; exact Finset.sum_congr rfl fun z _ => by ring
-    _ ≤ _ := Finset.sum_le_sum fun z _ => mul_le_mul_of_nonneg_left (by
-        by_cases h : ∃ i ∈ H, z i = true
-        · obtain ⟨i, hiH, hzi⟩ := h
-          rw [ite_eq_left ⟨i, hiH, hzi⟩, one_mul]
-          exact ((Finset.mem_filter.mp hiH).2.le.trans_eq
-            (Real.sqrt_sq (Nat.cast_nonneg _)).symm).trans
-            (Real.sqrt_le_sqrt (sq_le_sum_sq_mul_bitVal d z hzi))
-        · rw [ite_eq_right h, zero_mul]; exact Real.sqrt_nonneg _) ENNReal.toReal_nonneg
 
 private lemma heavy_sparse_pointwise {ι : Type*} [Fintype ι] [DecidableEq ι]
     (d : ι → ℕ) (H : Finset ι) (z : ι → Bool) :
@@ -483,12 +415,6 @@ private lemma heavy_sqrt_lower_sparse {ι : Type*} [Fintype ι] [DecidableEq ι]
     rw [← sub_eq_add_neg] at h1
     have hsub : H.card - 1 ≤ H.card := Nat.sub_le H.card 1
     cast_nlinarith [q.property.1]
-  have hcyl (i : ι) (hiH : i ∈ H) :
-      ∑ z : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
-          (if z i = true ∧ ∀ j ∈ H.erase i, z j = false then (1 : ℝ) else 0) =
-        (q : ℝ) * (1 - (q : ℝ)) ^ (H.card - 1) := by
-    simpa only [Finset.mem_singleton, forall_eq, Finset.card_singleton, pow_one,
-      Finset.card_erase_of_mem hiH] using sum_pi_cylinder q {i} (H.erase i) (by simp)
   calc (1 / 4 : ℝ) * (∑ i, (q : ℝ) * (d i : ℝ))
       ≤ (1 - (q : ℝ)) ^ (H.card - 1) * ∑ i ∈ H, (q : ℝ) * (d i : ℝ) :=
         (by linarith : (1 / 4 : ℝ) * _ ≤ (1 / 2 : ℝ) * ∑ i ∈ H, _).trans
@@ -496,7 +422,8 @@ private lemma heavy_sqrt_lower_sparse {ι : Type*} [Fintype ι] [DecidableEq ι]
             (Finset.sum_nonneg fun _ _ => mul_nonneg q.property.1 (Nat.cast_nonneg _)))
     _ = ∑ i ∈ H, (d i : ℝ) * ∑ z : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
           (if z i = true ∧ ∀ j ∈ H.erase i, z j = false then (1 : ℝ) else 0) := by
-        rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun i hi => by rw [hcyl i hi]; ring
+        rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun i hi => by
+          rw [sum_pi_coin_unique_hit q H hi]; ring
     _ = ∑ z : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
           ∑ i ∈ H, (d i : ℝ) *
             (if z i = true ∧ ∀ j ∈ H.erase i, z j = false then (1 : ℝ) else 0) := by
@@ -504,95 +431,68 @@ private lemma heavy_sqrt_lower_sparse {ι : Type*} [Fintype ι] [DecidableEq ι]
     _ ≤ _ := Finset.sum_le_sum fun z _ =>
         mul_le_mul_of_nonneg_left (heavy_sparse_pointwise d H z) ENNReal.toReal_nonneg
 
-private lemma light_second_moment_le {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (q : unitInterval) (d : ι → ℕ)
-    (hs_pos : 0 < ∑ i, (q : ℝ) * (d i : ℝ))
-    (hL_half : (∑ i, (q : ℝ) * (d i : ℝ)) / 2 ≤
-      ∑ i ∈ Finset.univ.filter (fun i => (d i : ℝ) ≤ Real.sqrt (∑ j, (q : ℝ) * (d j : ℝ))),
-        (q : ℝ) * (d i : ℝ)) :
-    let s := ∑ i, (q : ℝ) * (d i : ℝ)
-    let L := Finset.univ.filter (fun i => (d i : ℝ) ≤ Real.sqrt s)
-    let W : (ι → Bool) → ℝ := fun z => ∑ i, (if i ∈ L then (d i : ℝ) ^ 2 else 0) * bitVal ℝ (z i)
+private lemma min_weight_second_moment_le {ι : Type*} [Fintype ι] [DecidableEq ι]
+    (q : unitInterval) {s : ℝ} (w : ι → ℝ) (hw : ∀ i, 0 ≤ w i ∧ w i ≤ s) :
     let μ := PMF.pi fun _ : ι => PMF.coin q
-    s / 2 ≤ (∑ z, (μ z).toReal * W z) ∧
-      ∑ z, (μ z).toReal * (W z) ^ 2 ≤ 3 * (∑ z, (μ z).toReal * W z) ^ 2 := by
-  intro s L W μ
-  let w : ι → ℝ := fun i => if i ∈ L then (d i : ℝ) ^ 2 else 0
-  have hE_eq : ∑ z, (μ z).toReal * W z = (q : ℝ) * ∑ i, w i := sum_pi_coin_bitVal_mean q w
-  have hE_ge : s / 2 ≤ ∑ z, (μ z).toReal * W z := by
-    calc s / 2 ≤ ∑ i ∈ L, (q : ℝ) * (d i : ℝ) := hL_half
-      _ ≤ ∑ i ∈ L, (q : ℝ) * (d i : ℝ) ^ 2 :=
-          Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (by
-            have h := Nat.le_mul_self (d i)
-            simpa only [sq, Nat.cast_mul] using (Nat.cast_le (α := ℝ)).mpr h) q.property.1
-      _ = ∑ z, (μ z).toReal * W z := by
-          rw [hE_eq]; simp only [w, Finset.mul_sum, Finset.sum_ite_mem, Finset.univ_inter]
-  refine ⟨hE_ge, ?_⟩
-  set E := ∑ z, (μ z).toReal * W z
-  have hw2 (i : ι) : (w i) ^ 2 ≤ s * w i := by
-    by_cases hi : i ∈ L
-    · have hdi2 : (d i : ℝ) ^ 2 ≤ s :=
-        (pow_le_pow_left₀ (Nat.cast_nonneg _) (Finset.mem_filter.mp hi).2 2).trans_eq
-          (Real.sq_sqrt hs_pos.le)
-      simp only [w, hi, ↓reduceIte]; nlinarith [sq_nonneg (d i : ℝ)]
-    · simp [w, hi]
+    let W : (ι → Bool) → ℝ := fun z => ∑ i, w i * bitVal ℝ (z i)
+    let E := ∑ z, (μ z).toReal * W z
+    ∑ z, (μ z).toReal * (W z) ^ 2 ≤ E ^ 2 + s * E := by
+  intro μ W E
+  have hE_eq : E = (q : ℝ) * ∑ i, w i := sum_pi_coin_bitVal_mean q w
   have hVar : ∑ z, (μ z).toReal * (W z - E) ^ 2 = (q : ℝ) * (1 - (q : ℝ)) * ∑ i, (w i) ^ 2 := by
     simp_rw [show ∀ z, W z - E = ∑ i, w i * (bitVal ℝ (z i) - (q : ℝ)) from fun z => by
-      rw [show E = (q : ℝ) * ∑ i, w i from hE_eq]
-      dsimp [W]; simp_rw [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul]; ring]
+      dsimp [W]; rw [hE_eq]; simp_rw [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul]; ring]
     exact sum_pi_coin_bitVal_var q w
-  have hle := mul_le_mul_of_nonneg_left
-    (Finset.sum_le_sum (s := Finset.univ) fun i _ => hw2 i) q.property.1
-  rw [← Finset.mul_sum, mul_left_comm, ← hE_eq] at hle
-  have hnn : 0 ≤ (q : ℝ) * ∑ i, (w i) ^ 2 :=
-    mul_nonneg q.property.1 (Finset.sum_nonneg fun _ _ => sq_nonneg _)
-  have h1m : (1 - (q : ℝ)) * ((q : ℝ) * ∑ i, (w i) ^ 2) ≤ (q : ℝ) * ∑ i, (w i) ^ 2 :=
-    mul_le_of_le_one_left hnn (by linarith [q.property.1])
-  rw [show (q : ℝ) * (1 - (q : ℝ)) * ∑ i, (w i) ^ 2 =
-    (1 - (q : ℝ)) * ((q : ℝ) * ∑ i, (w i) ^ 2) from by ring] at hVar
+  have hw2 : (q : ℝ) * ∑ i, (w i) ^ 2 ≤ s * E := by
+    rw [hE_eq, mul_left_comm]
+    refine mul_le_mul_of_nonneg_left ?_ q.property.1
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun i _ =>
+      (sq (w i)).trans_le (mul_le_mul_of_nonneg_right (hw i).2 (hw i).1)
+  have h1 : (q : ℝ) * (1 - (q : ℝ)) * ∑ i, (w i) ^ 2 ≤ (q : ℝ) * ∑ i, (w i) ^ 2 :=
+    mul_le_mul_of_nonneg_right
+      (mul_le_of_le_one_right q.property.1 (by linarith [q.property.1]))
+      (Finset.sum_nonneg fun _ _ => sq_nonneg _)
   have hexp : ∑ z, (μ z).toReal * (W z - E) ^ 2 = (∑ z, (μ z).toReal * (W z) ^ 2) - E ^ 2 :=
     PMF.variance_eq_expect_sq_sub_sq μ W
-  have hE_nn : 0 ≤ E := by linarith
-  nlinarith
+  linarith
 
-private lemma light_sqrt_lower {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (q : unitInterval) (d : ι → ℕ)
-    (hs_pos : 0 < ∑ i, (q : ℝ) * (d i : ℝ))
-    (hL_half : (∑ i, (q : ℝ) * (d i : ℝ)) / 2 ≤
-      ∑ i ∈ Finset.univ.filter (fun i => (d i : ℝ) ≤ Real.sqrt (∑ j, (q : ℝ) * (d j : ℝ))),
-        (q : ℝ) * (d i : ℝ)) :
+private lemma min_weight_sqrt_lower {ι : Type*} [Fintype ι] [DecidableEq ι]
+    (q : unitInterval) (d : ι → ℕ) (hs_pos : 0 < ∑ i, (q : ℝ) * (d i : ℝ))
+    (hE_ge : (∑ i, (q : ℝ) * (d i : ℝ)) / 2 ≤
+      (q : ℝ) * ∑ i, min ((d i : ℝ) ^ 2) (∑ j, (q : ℝ) * (d j : ℝ))) :
     (1 / 4 : ℝ) * Real.sqrt (∑ i, (q : ℝ) * (d i : ℝ)) ≤
       ∑ z : ι → Bool, ((PMF.pi fun _ : ι => PMF.coin q) z).toReal *
         Real.sqrt (∑ i, (d i : ℝ) ^ 2 * bitVal ℝ (z i)) := by
   set s := ∑ i, (q : ℝ) * (d i : ℝ)
-  set L := Finset.univ.filter (fun i => (d i : ℝ) ≤ Real.sqrt s)
   set μ := PMF.pi fun _ : ι => PMF.coin q
-  let W : (ι → Bool) → ℝ := fun z => ∑ i, (if i ∈ L then (d i : ℝ) ^ 2 else 0) * bitVal ℝ (z i)
-  have hW_nn (z : ι → Bool) : 0 ≤ W z := Finset.sum_nonneg fun i _ =>
-    mul_nonneg (by split_ifs <;> positivity) (by cases z i <;> simp)
-  obtain ⟨hE_ge, hE2_le⟩ := light_second_moment_le q d hs_pos hL_half
+  let w : ι → ℝ := fun i => min ((d i : ℝ) ^ 2) s
+  let W : (ι → Bool) → ℝ := fun z => ∑ i, w i * bitVal ℝ (z i)
+  have hw (i : ι) : 0 ≤ w i ∧ w i ≤ s := ⟨le_min (sq_nonneg _) hs_pos.le, min_le_right _ _⟩
+  have hW_nn (z : ι → Bool) : 0 ≤ W z :=
+    Finset.sum_nonneg fun i _ => mul_nonneg (hw i).1 (by cases z i <;> simp)
   set E := ∑ z, (μ z).toReal * W z
+  have hE_eq : E = (q : ℝ) * ∑ i, w i := sum_pi_coin_bitVal_mean q w
+  have hE2_le : ∑ z, (μ z).toReal * (W z) ^ 2 ≤ 3 * E ^ 2 := by
+    have := min_weight_second_moment_le q w hw; nlinarith [hE_ge, hE_eq]
   have hcs := sum_sq_cube_le_sum_sq_mul_fourth μ (fun z => Real.sqrt (W z)) fun _ =>
     Real.sqrt_nonneg _
   simp_rw [Real.sq_sqrt (hW_nn _), show ∀ z, Real.sqrt (W z) ^ 4 = (W z) ^ 2 from fun z => by
     rw [show (4 : ℕ) = 2 * 2 from rfl, pow_mul, Real.sq_sqrt (hW_nn z)]] at hcs
   set A := ∑ z, (μ z).toReal * Real.sqrt (W z)
   have hA_ge : (1 / 4 : ℝ) * Real.sqrt s ≤ A := by
-    have hE_pos : 0 < E := by linarith
-    have hcomb : E ^ 3 ≤ A ^ 2 * (3 * E ^ 2) :=
-      hcs.trans (mul_le_mul_of_nonneg_left hE2_le (sq_nonneg A))
+    have hE_pos : 0 < E := by linarith [hE_eq]
     have hA2 : E ≤ 3 * A ^ 2 :=
-      le_of_mul_le_mul_right (by linarith : E * E ^ 2 ≤ 3 * A ^ 2 * E ^ 2) (sq_pos_of_pos hE_pos)
+      le_of_mul_le_mul_right (by nlinarith [hcs, hE2_le] : E * E ^ 2 ≤ 3 * A ^ 2 * E ^ 2)
+        (sq_pos_of_pos hE_pos)
     have hA_nn : 0 ≤ A :=
       Finset.sum_nonneg fun z _ => mul_nonneg ENNReal.toReal_nonneg (Real.sqrt_nonneg _)
-    simpa only [Real.sqrt_sq (by positivity : 0 ≤ (1 / 4 : ℝ) * Real.sqrt s),
-      Real.sqrt_sq hA_nn] using Real.sqrt_le_sqrt (show ((1 / 4 : ℝ) * Real.sqrt s) ^ 2 ≤ A ^ 2 by
-        rw [mul_pow, Real.sq_sqrt hs_pos.le]; linarith)
-  refine hA_ge.trans (Finset.sum_le_sum fun z _ => mul_le_mul_of_nonneg_left
-    (Real.sqrt_le_sqrt (Finset.sum_le_sum fun i _ => ?_)) ENNReal.toReal_nonneg)
-  split_ifs
-  · exact le_rfl
-  · simp only [zero_mul]; exact mul_nonneg (sq_nonneg _) (by cases z i <;> simp)
+    rw [← Real.sqrt_sq (by positivity : 0 ≤ (1 / 4 : ℝ) * Real.sqrt s), ← Real.sqrt_sq hA_nn]
+    exact Real.sqrt_le_sqrt (by rw [mul_pow, Real.sq_sqrt hs_pos.le]; linarith [hE_eq])
+  exact hA_ge.trans (Finset.sum_le_sum fun z _ => mul_le_mul_of_nonneg_left
+    (Real.sqrt_le_sqrt (Finset.sum_le_sum fun i _ =>
+      mul_le_mul_of_nonneg_right (min_le_left _ _) (by cases z i <;> simp)))
+    ENNReal.toReal_nonneg)
 
 /-- **Heavy/light square-root lower bound** for integer-weighted i.i.d. Bernoulli sums:
 `E[√(∑ d_i^2 B_i)] ≥ (1 / 4) * min s (√s)` where `s = ∑ q * d_i`. -/
@@ -606,64 +506,44 @@ lemma heavy_light_sqrt_lower {ι : Type*} [Fintype ι] [DecidableEq ι]
   rcases hs_nn.eq_or_lt with h0 | hs_pos
   · rw [← h0, Real.sqrt_zero, min_self, mul_zero]
     exact Finset.sum_nonneg fun z _ => mul_nonneg ENNReal.toReal_nonneg (Real.sqrt_nonneg _)
-  · have hsplit :
-        (∑ i ∈ Finset.univ.filter (fun i => Real.sqrt s < (d i : ℝ)), (q : ℝ) * (d i : ℝ)) +
-        (∑ i ∈ Finset.univ.filter (fun i => (d i : ℝ) ≤ Real.sqrt s), (q : ℝ) * (d i : ℝ)) = s := by
+  · set H := Finset.univ.filter (fun i => Real.sqrt s < (d i : ℝ))
+    set L := Finset.univ.filter (fun i => (d i : ℝ) ≤ Real.sqrt s)
+    have hsplit : (∑ i ∈ H, (q : ℝ) * (d i : ℝ)) + (∑ i ∈ L, (q : ℝ) * (d i : ℝ)) = s := by
       simpa only [not_lt] using Finset.sum_filter_add_sum_filter_not Finset.univ
         (fun i => Real.sqrt s < (d i : ℝ)) (fun i => (q : ℝ) * (d i : ℝ))
-    by_cases hH : s / 2 ≤
-        ∑ i ∈ Finset.univ.filter (fun i => Real.sqrt s < (d i : ℝ)), (q : ℝ) * (d i : ℝ)
-    · by_cases hqH : (1 / 2 : ℝ) ≤ (q : ℝ) *
-          (Finset.univ.filter (fun i => Real.sqrt s < (d i : ℝ))).card
-      · exact (mul_le_mul_of_nonneg_left (min_le_right _ _) (by norm_num)).trans
-          (heavy_sqrt_lower_dense q d hqH)
-      · exact (mul_le_mul_of_nonneg_left (min_le_left _ _) (by norm_num)).trans
-          (heavy_sqrt_lower_sparse q d hH (not_le.mp hqH))
-    · exact (mul_le_mul_of_nonneg_left (min_le_right _ _) (by norm_num)).trans
-        (light_sqrt_lower q d hs_pos (by linarith))
+    by_cases hsparse : s / 2 ≤ ∑ i ∈ H, (q : ℝ) * (d i : ℝ) ∧ (q : ℝ) * H.card < 1 / 2
+    · exact (mul_le_mul_of_nonneg_left (min_le_left _ _) (by norm_num)).trans
+        (heavy_sqrt_lower_sparse q d hsparse.1 hsparse.2)
+    · refine (mul_le_mul_of_nonneg_left (min_le_right _ _) (by norm_num)).trans
+        (min_weight_sqrt_lower q d hs_pos ?_)
+      have hmin_nn (i : ι) : 0 ≤ (q : ℝ) * min ((d i : ℝ) ^ 2) s :=
+        mul_nonneg q.property.1 (le_min (sq_nonneg _) hs_pos.le)
+      rw [Finset.mul_sum]
+      by_cases hqH : (1 / 2 : ℝ) ≤ (q : ℝ) * H.card
+      · refine le_trans (by nlinarith [hs_pos.le] : s / 2 ≤ ((q : ℝ) * H.card) * s) ?_
+        rw [show ((q : ℝ) * H.card) * s = ∑ _i ∈ H, (q : ℝ) * s from by
+          rw [Finset.sum_const, nsmul_eq_mul]; ring]
+        exact (Finset.sum_le_sum fun i hi => mul_le_mul_of_nonneg_left (le_min
+          (by nlinarith [Real.sqrt_nonneg s, Real.sq_sqrt hs_pos.le, (Finset.mem_filter.mp hi).2])
+          le_rfl) q.property.1).trans
+          (Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ H) fun _ _ _ => hmin_nn _)
+      · have hL : s / 2 ≤ ∑ i ∈ L, (q : ℝ) * (d i : ℝ) := by
+          have : ¬ s / 2 ≤ ∑ i ∈ H, (q : ℝ) * (d i : ℝ) := fun h => hsparse ⟨h, not_le.mp hqH⟩
+          linarith
+        have hL_le : ∑ i ∈ L, (q : ℝ) * (d i : ℝ) ≤
+            ∑ i ∈ L, (q : ℝ) * min ((d i : ℝ) ^ 2) s := by
+          refine Finset.sum_le_sum fun i hi => mul_le_mul_of_nonneg_left ?_ q.property.1
+          have hd2 : (d i : ℝ) ≤ (d i : ℝ) ^ 2 := by
+            simpa only [sq, Nat.cast_mul] using (Nat.cast_le (α := ℝ)).mpr (Nat.le_mul_self (d i))
+          have hdi_nn : (0 : ℝ) ≤ d i := Nat.cast_nonneg _
+          have hdi_le : (d i : ℝ) ≤ Real.sqrt s := (Finset.mem_filter.mp hi).2
+          exact le_min hd2 (by nlinarith [Real.sq_sqrt hs_pos.le])
+        exact hL.trans (hL_le.trans
+          (Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ L) fun _ _ _ => hmin_nn _))
 
 end HeavyLightSqrt
 
 section BinomialRatio
-
-private theorem choose_div_choose_le_exp_small {M D t : ℕ} (ht : 1 ≤ t)
-    (hsmall : 4 * (D + t) ≤ 3 * M) :
-    (Nat.choose M t : ℝ) / (Nat.choose (M - D) t : ℝ) ≤
-      Real.exp (4 * (D : ℝ) * t / M) := by
-  have hMpos : (0 : ℝ) < M := by cast_linarith
-  have htfac_pos : (0 : ℝ) < Nat.factorial t := by exact_mod_cast Nat.factorial_pos t
-  have hdesc (n : ℕ) (hn : t ≤ n) :
-      (Nat.factorial t : ℝ) * Nat.choose n t = ∏ i ∈ Finset.range t, ((n : ℝ) - i) := by
-    rw [← Nat.cast_mul, ← Nat.descFactorial_eq_factorial_mul_choose,
-      Nat.descFactorial_eq_prod_range, Nat.cast_prod]
-    exact Finset.prod_congr rfl fun i hi => Nat.cast_sub (by have := Finset.mem_range.mp hi; omega)
-  have hratio : (Nat.choose M t : ℝ) / (Nat.choose (M - D) t : ℝ) =
-      ∏ i ∈ Finset.range t, ((M - i : ℝ) / (M - D - i : ℝ)) := by
-    have h2 : (Nat.factorial t : ℝ) * Nat.choose (M - D) t =
-        ∏ i ∈ Finset.range t, (M - D - i : ℝ) := by
-      rw [hdesc (M - D) (by omega), Nat.cast_sub (by omega : D ≤ M)]
-    rw [Finset.prod_div_distrib, ← hdesc M (by omega), ← h2]
-    exact (mul_div_mul_left _ _ htfac_pos.ne').symm
-  rw [hratio]
-  have hterm (i : ℕ) (hi : i ∈ Finset.range t) :
-      (M - i : ℝ) / (M - D - i : ℝ) ≤ Real.exp (4 * (D : ℝ) / M) := by
-    have hi' : i < t := Finset.mem_range.mp hi
-    have hden_ge : (M : ℝ) / 4 ≤ (M : ℝ) - D - i := by cast_linarith
-    have hden_pos : 0 < (M : ℝ) - D - i := by linarith
-    have hsplit : (M - i : ℝ) / (M - D - i : ℝ) = 1 + (D : ℝ) / (M - D - i : ℝ) := by
-      field_simp [hden_pos.ne']; ring
-    rw [hsplit]
-    have hfrac : (D : ℝ) / (M - D - i : ℝ) ≤ 4 * (D : ℝ) / M := by
-      calc (D : ℝ) / (M - D - i : ℝ) ≤ (D : ℝ) / ((M : ℝ) / 4) := by gcongr
-        _ = 4 * (D : ℝ) / M := by ring
-    linarith [Real.add_one_le_exp (4 * (D : ℝ) / M)]
-  calc ∏ i ∈ Finset.range t, ((M - i : ℝ) / (M - D - i : ℝ))
-      ≤ ∏ _i ∈ Finset.range t, Real.exp (4 * (D : ℝ) / M) :=
-        Finset.prod_le_prod₀ (fun i hi => by
-          have hi' := Finset.mem_range.mp hi
-          exact div_nonneg (by cast_linarith) (by cast_linarith)) hterm
-    _ = Real.exp (4 * (D : ℝ) * t / M) := by
-        rw [Finset.prod_const, Finset.card_range, ← Real.exp_natCast_mul]; congr 1; ring
 
 /-- Ratio of binomial coefficients bounded exponentially under `2 * D ≤ M` and `2 * t ≤ M`. -/
 lemma choose_div_choose_le_exp {M D t : ℕ} (hDM : 2 * D ≤ M) (htM : 2 * t ≤ M) :
@@ -674,10 +554,42 @@ lemma choose_div_choose_le_exp {M D t : ℕ} (hDM : 2 * D ≤ M) (htM : 2 * t �
       Real.exp_zero, le_refl]
   · have hMposR : (0 : ℝ) < M := by cast_linarith
     by_cases hsmall : 4 * (D + t) ≤ 3 * M
-    · refine (choose_div_choose_le_exp_small ht hsmall).trans (Real.exp_le_exp.mpr ?_)
-      have hnn : (0 : ℝ) ≤ (D : ℝ) * t / M := by positivity
-      linarith [show 4 * (D : ℝ) * t / M = 4 * ((D : ℝ) * t / M) by ring,
-        show 16 * (D : ℝ) * t / M = 16 * ((D : ℝ) * t / M) by ring]
+    · have hpowR : ((M - D + 1 - t : ℕ) : ℝ) ^ t * (M.choose t : ℝ) ≤
+          ((M - D).choose t : ℝ) * ((M + 1 - t : ℕ) : ℝ) ^ t := by
+        exact_mod_cast Nat.pow_mul_choose_le_choose_mul_pow (Nat.sub_le M D) (s := t)
+      have hsub1 : ((M - D + 1 - t : ℕ) : ℝ) = (M : ℝ) - D + 1 - t := by
+        rw [Nat.cast_sub (by omega), Nat.cast_add, Nat.cast_sub (by omega), Nat.cast_one]
+      have hsub2 : ((M + 1 - t : ℕ) : ℝ) = (M : ℝ) + 1 - t := by
+        rw [Nat.cast_sub (by omega), Nat.cast_add, Nat.cast_one]
+      rw [hsub1, hsub2] at hpowR
+      have hden_pos : 0 < (M : ℝ) - D + 1 - t := by cast_linarith
+      have hden_ch : (0 : ℝ) < (M - D).choose t := by exact_mod_cast Nat.choose_pos (by omega)
+      have hratio : (M.choose t : ℝ) / ((M - D).choose t : ℝ) ≤
+          (((M : ℝ) + 1 - t) / ((M : ℝ) - D + 1 - t)) ^ t := by
+        rw [div_pow, div_le_div_iff₀ hden_ch (pow_pos hden_pos t)]
+        calc (M.choose t : ℝ) * ((M : ℝ) - D + 1 - t) ^ t
+            = ((M : ℝ) - D + 1 - t) ^ t * (M.choose t : ℝ) := mul_comm _ _
+          _ ≤ ((M - D).choose t : ℝ) * ((M : ℝ) + 1 - t) ^ t := hpowR
+          _ = ((M : ℝ) + 1 - t) ^ t * ((M - D).choose t : ℝ) := mul_comm _ _
+      have hbase : ((M : ℝ) + 1 - t) / ((M : ℝ) - D + 1 - t) ≤ Real.exp (4 * (D : ℝ) / M) := by
+        have hsplit : ((M : ℝ) + 1 - t) / ((M : ℝ) - D + 1 - t) =
+            1 + (D : ℝ) / ((M : ℝ) - D + 1 - t) := by
+          rw [div_eq_iff hden_pos.ne', add_mul, one_mul, div_mul_cancel₀ _ hden_pos.ne']
+          ring
+        have hfrac : (D : ℝ) / ((M : ℝ) - D + 1 - t) ≤ 4 * (D : ℝ) / M := by
+          rw [div_le_div_iff₀ hden_pos hMposR]
+          nlinarith [show (M : ℝ) ≤ 4 * ((M : ℝ) - D + 1 - t) by cast_linarith,
+            (Nat.cast_nonneg D : (0 : ℝ) ≤ D)]
+        linarith [Real.add_one_le_exp (4 * (D : ℝ) / M)]
+      calc (M.choose t : ℝ) / ((M - D).choose t : ℝ)
+          ≤ (((M : ℝ) + 1 - t) / ((M : ℝ) - D + 1 - t)) ^ t := hratio
+        _ ≤ (Real.exp (4 * (D : ℝ) / M)) ^ t :=
+            pow_le_pow_left₀ (div_nonneg (by cast_linarith) hden_pos.le) hbase t
+        _ = Real.exp (4 * (D : ℝ) * t / M) := by
+            rw [← Real.exp_natCast_mul]; congr 1; ring
+        _ ≤ Real.exp (16 * (D : ℝ) * t / M) := Real.exp_le_exp.mpr
+            (div_le_div_of_nonneg_right (by nlinarith [(by positivity : (0 : ℝ) ≤ (D : ℝ) * t)])
+              hMposR.le)
     · have hden_ge1 : (1 : ℝ) ≤ Nat.choose (M - D) t := by
         exact_mod_cast Nat.choose_pos (by omega : t ≤ M - D)
       have hch_le : (Nat.choose M t : ℝ) ≤ (2 : ℝ) ^ M := by

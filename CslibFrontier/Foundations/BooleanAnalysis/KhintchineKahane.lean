@@ -184,7 +184,6 @@ theorem expect_norm_sum_sq_le_two_mul_sq {V : Type*} [SeminormedAddCommGroup V] 
 `∑ᵢ wᵢ² ≤ 2 (𝔼 |∑ᵢ wᵢ signVal (xᵢ)|)²`. -/
 theorem sum_sq_le_two_mul_expect_abs_sum_mul_signVal_sq (w : ι → ℝ) :
     ∑ i, w i ^ 2 ≤ 2 * (𝔼 x : ι → Bool, |∑ i, w i * signVal (x i)|) ^ 2 := by
-  classical
   have hkk := expect_norm_sum_sq_le_two_mul_sq (V := ℝ) w
   have hm2 : 𝔼 x : ι → Bool, (∑ i, w i * signVal (x i)) ^ 2 = ∑ i, w i ^ 2 :=
     expect_sq_sum_mul_signVal w
