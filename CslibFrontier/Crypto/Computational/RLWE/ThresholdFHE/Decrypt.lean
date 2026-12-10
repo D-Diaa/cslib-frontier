@@ -180,7 +180,7 @@ theorem bfv_decrypt_correct_of_dvd {d t q n B_e B_sm : ℕ} [NeZero t] [NeZero q
 
 /-- General coalition threshold BGV decryption correctness: any coalition `S` holding additive
 shares `∑ i ∈ S, s_share i = s` recovers `m` whenever `2 * (B_e + S.card * t * B_sm) < q`. -/
-theorem bgv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ} [NeZero q]
+theorem bgv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ}
     {ι : Type*} (S : Finset ι) (s : Negacyclic (ZMod q) d)
     (s_share : ι → Negacyclic (ZMod q) d) (hs : ∑ i ∈ S, s_share i = s)
     (ct : Ciphertext d q) (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)
@@ -210,7 +210,7 @@ theorem bgv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ} [NeZero q]
 
 /-- Additive `n`-of-`n` threshold BGV decryption correctness: for `s = ∑ i : Fin n, s_share i`,
 recovers `m` whenever `2 * (B_e + n * t * B_sm) < q`. -/
-theorem bgv_decrypt_correct {d t q n B_e B_sm : ℕ} [NeZero q]
+theorem bgv_decrypt_correct {d t q n B_e B_sm : ℕ}
     (s : Negacyclic (ZMod q) d) (s_share : Fin n → Negacyclic (ZMod q) d)
     (hs : ∑ i : Fin n, s_share i = s) (ct : Ciphertext d q)
     (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) (e_sm : Fin n → Negacyclic ℤ d)
@@ -317,7 +317,7 @@ theorem bfv_replicated_decrypt_correct {d t q B_e B_sm : ℕ} [NeZero t] [NeZero
 /-- General monotone access structure threshold BGV decryption correctness: any authorized
 coalition `S` under `replicatedAccessScheme` recovers `m` in 1 round whenever
 `2 * (B_e + S.card * t * B_sm) < q`. -/
-theorem bgv_replicated_decrypt_correct {d t q B_e B_sm : ℕ} [NeZero q]
+theorem bgv_replicated_decrypt_correct {d t q B_e B_sm : ℕ}
     (A : AccessStructure Party) [DecidablePred A.authorized] (hempty : ¬ A.authorized ∅)
     (S : Finset Party) (hS : A.authorized S)
     (r : ReplicatedKey A (Negacyclic (ZMod q) d)) (s : Negacyclic (ZMod q) d)
