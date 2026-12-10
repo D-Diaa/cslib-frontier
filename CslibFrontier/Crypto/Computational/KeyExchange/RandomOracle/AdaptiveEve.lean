@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.Model
 
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.Linarith
@@ -572,15 +571,13 @@ private theorem evePhaseLoop_eq_self_of_card_le [Fintype Query] [DecidableEq Que
     cases hp : pick E0 with
     | none => rfl
     | some x =>
-      rw [hp] at hdom_eq
       by_cases hx : E0 x = none
       · exfalso
-        simp only [hx, ↓reduceIte] at hdom_eq
-        have hx_in : x ∈ roCacheDom
-            (evePhaseLoop pick H fuel (Function.update E0 x (some (H x)))) :=
-          evePhaseLoop_dom_subset pick H fuel _ (by simp [roCacheDom])
-        rw [← hdom_eq] at hx_in
-        simp [roCacheDom, hx] at hx_in
+        simp only [hp, hx, ↓reduceIte] at hdom_eq
+        have hmem : x ∈ roCacheDom E0 := by
+          rw [hdom_eq]
+          exact evePhaseLoop_dom_subset pick H fuel _ (by simp [roCacheDom])
+        exact absurd hmem (by simp [roCacheDom, hx])
       · simp [hx]
 
 /-- Running `evePhaseOracleComp` against `H` matches `evePhaseLoop` when the budget suffices. -/
@@ -595,21 +592,17 @@ private theorem evePhaseOracleComp_eval_eq [Fintype Query] [DecidableEq Query]
         budget - ((roCacheDom (evePhaseLoop pick H fuel E0)).card - (roCacheDom E0).card)) := by
   induction budget generalizing fuel E0 with
   | zero =>
-    have hEq := evePhaseLoop_eq_self_of_card_le pick H fuel E0
-      (Nat.sub_eq_zero_iff_le.mp (Nat.le_zero.mp hfit))
-    simp [evePhaseOracleComp, hEq, eval_runLog_pure]
+    simp [evePhaseOracleComp, eval_runLog_pure, evePhaseLoop_eq_self_of_card_le pick H fuel E0
+      (Nat.sub_eq_zero_iff_le.mp (Nat.le_zero.mp hfit))]
   | succ budget ih =>
     cases fuel with
     | zero =>
-      have hcard : (roCacheDom E0).card = Fintype.card Query :=
-        le_antisymm (Finset.card_le_univ _) (Nat.sub_eq_zero_iff_le.mp (Nat.le_zero.mp hfuel))
       have hall : ∀ x, E0 x ≠ none := fun x => by
-        have hx : x ∈ roCacheDom E0 := (Finset.eq_univ_of_card _ hcard) ▸ Finset.mem_univ x
+        have hcard : (roCacheDom E0).card = Fintype.card Query :=
+          le_antisymm (Finset.card_le_univ _) (Nat.sub_eq_zero_iff_le.mp (Nat.le_zero.mp hfuel))
+        have hx : x ∈ roCacheDom E0 := (Finset.eq_univ_of_card _ hcard).symm ▸ Finset.mem_univ x
         simpa [roCacheDom, Option.isSome_iff_ne_none] using hx
-      simp only [evePhaseOracleComp, evePhaseLoop]
-      cases pick E0 with
-      | none => simp [eval_runLog_pure]
-      | some x => simp [hall x, eval_runLog_pure]
+      cases hp : pick E0 <;> simp [evePhaseOracleComp, evePhaseLoop, hp, hall, eval_runLog_pure]
     | succ fuel =>
       simp only [evePhaseOracleComp, evePhaseLoop]
       cases hp : pick E0 with
@@ -623,14 +616,10 @@ private theorem evePhaseOracleComp_eval_eq [Fintype Query] [DecidableEq Query]
           have hcard1 : (roCacheDom E1).card = (roCacheDom E0).card + 1 := by
             rw [roCacheDom_update_some, Finset.card_insert_of_notMem (by simp [roCacheDom, hx])]
           have hsub := Finset.card_le_card (evePhaseLoop_dom_subset pick H fuel E1)
-          have hrun : (ProbComp.eval ((ProbOracleComp.query x >>= fun d =>
-              evePhaseOracleComp pick budget (Function.update E0 x (some d))).runLog
-                fun q => pure (H q))).map Prod.fst =
-              (ProbComp.eval ((evePhaseOracleComp pick budget E1).runLog
-                fun q => pure (H q))).map Prod.fst := by
-            rw [eval_runLog_bind_map_fst, eval_runLog_query, PMF.pure_bind]
-          rw [hrun, ih fuel E1 (by omega) (by omega)]
-          congr 1; refine Prod.ext rfl ?_; dsimp only [E1] at hcard1 hsub ⊢; omega
+          rw [eval_runLog_bind_map_fst, eval_runLog_query, PMF.pure_bind]
+          dsimp only
+          rw [ih fuel E1 (by omega) (by omega)]
+          exact congrArg PMF.pure (Prod.ext rfl (by dsimp only [E1] at hcard1 hsub ⊢; omega))
         · simp [hx, eval_runLog_pure]
 
 /-- Prefix induction step for `eveTruncatedOracleComp_eq_of_card_le`. -/
@@ -644,32 +633,26 @@ private theorem evePrefixOracleComp_eval_eq (P : ROMKeyAgreement Query Digest Ms
       PMF.pure (evePrefixCache P pick H T k hk,
         Q_max - (roCacheDom (evePrefixCache P pick H T k hk)).card) := by
   induction k with
-  | zero =>
-    simp [evePrefixOracleComp, evePrefixCache, eval_runLog_pure, roCacheDom, roEmptyCache]
+  | zero => simp [evePrefixOracleComp, evePrefixCache, eval_runLog_pure, roCacheDom, roEmptyCache]
   | succ k ih =>
-    have hdef : evePrefixCache P pick H T (k + 1) hk =
-        evePhaseLoop (pick ⟨k, hk⟩ (truncateTranscript hk T)) H (Fintype.card Query)
-          (evePrefixCache P pick H T k (Nat.le_of_succ_le hk)) := rfl
     have hcard_prev := Finset.card_le_card
       (evePhaseLoop_dom_subset (pick ⟨k, hk⟩ (truncateTranscript hk T)) H (Fintype.card Query)
         (evePrefixCache P pick H T k (Nat.le_of_succ_le hk)))
-    simp only [evePrefixOracleComp]
-    rw [eval_runLog_bind_map_fst]
-    have hstep : ((ProbComp.eval ((evePrefixOracleComp P pick T k (Nat.le_of_succ_le hk) Q_max
+    rw [evePrefixOracleComp, eval_runLog_bind_map_fst,
+      show ((ProbComp.eval ((evePrefixOracleComp P pick T k (Nat.le_of_succ_le hk) Q_max
           (roEmptyCache Query Digest)).runLog fun q => pure (H q))).bind fun ((E', rem), _) =>
             (ProbComp.eval ((evePhaseOracleComp (pick ⟨k, hk⟩ (truncateTranscript hk T))
               rem E').runLog fun q => pure (H q))).map Prod.fst) =
         ((ProbComp.eval ((evePrefixOracleComp P pick T k (Nat.le_of_succ_le hk) Q_max
             (roEmptyCache Query Digest)).runLog fun q => pure (H q))).map Prod.fst).bind
-          fun (E', rem) =>
-            (ProbComp.eval ((evePhaseOracleComp (pick ⟨k, hk⟩ (truncateTranscript hk T))
-              rem E').runLog fun q => pure (H q))).map Prod.fst := by
-      rw [PMF.bind_map]; exact congrArg (PMF.bind _) (funext fun ⟨⟨_, _⟩, _⟩ => rfl)
-    rw [hstep, ih (Nat.le_of_succ_le hk) (hcard_prev.trans hfit), PMF.pure_bind]
+          fun (E', rem) => (ProbComp.eval ((evePhaseOracleComp (pick ⟨k, hk⟩
+            (truncateTranscript hk T)) rem E').runLog fun q => pure (H q))).map Prod.fst from by
+        rw [PMF.bind_map]; exact congrArg (PMF.bind _) (funext fun ⟨⟨_, _⟩, _⟩ => rfl),
+      ih (Nat.le_of_succ_le hk) (hcard_prev.trans hfit), PMF.pure_bind]
     dsimp only
-    rw [hdef] at hfit ⊢
+    dsimp only [evePrefixCache] at hfit ⊢
     rw [evePhaseOracleComp_eval_eq _ H (Fintype.card Query) _ _ (by omega) (Nat.sub_le _ _)]
-    congr 1; refine Prod.ext rfl ?_; omega
+    exact congrArg PMF.pure (Prod.ext rfl (by omega))
 
 /-- When the total cache size fits within `Q_max`, `eveTruncatedOracleComp` outputs the exact
 untruncated cache `eveMultiRoundCache` with probability `1`. -/
@@ -683,17 +666,19 @@ theorem eveTruncatedOracleComp_eq_of_card_le (P : ROMKeyAgreement Query Digest M
       PMF.pure (eveMultiRoundCache P pick H T) := by
   unfold eveTruncatedOracleComp
   unfold eveMultiRoundCache at hfit ⊢
-  rw [eval_runLog_bind_map_fst]
-  have hstep : ((ProbComp.eval ((evePrefixOracleComp P pick T P.rounds le_rfl Q_max
+  rw [eval_runLog_bind_map_fst,
+    show ((ProbComp.eval ((evePrefixOracleComp P pick T P.rounds le_rfl Q_max
         (roEmptyCache Query Digest)).runLog fun q => pure (H q))).bind fun ((E', _), _) =>
-          (ProbComp.eval ((pure E' :
-            ProbOracleComp (ROSpec Query Digest) (ROCache Query Digest)).runLog
-              fun q => pure (H q))).map Prod.fst) =
+          (ProbComp.eval ((pure E' : ProbOracleComp (ROSpec Query Digest)
+            (ROCache Query Digest)).runLog fun q => pure (H q))).map Prod.fst) =
       ((ProbComp.eval ((evePrefixOracleComp P pick T P.rounds le_rfl Q_max
-        (roEmptyCache Query Digest)).runLog fun q => pure (H q))).map Prod.fst).map Prod.fst := by
-    rw [PMF.map_comp, PMF.map]
-    exact congrArg (PMF.bind _) (funext fun ⟨⟨_, _⟩, _⟩ => by simp [eval_runLog_pure, PMF.pure_map])
-  rw [hstep, evePrefixOracleComp_eval_eq P pick H T Q_max P.rounds le_rfl hfit, PMF.pure_map]
+        (roEmptyCache Query Digest)).runLog fun q => pure (H q))).map Prod.fst).map Prod.fst
+      from by
+        rw [PMF.map_comp]
+        dsimp only [PMF.map]
+        exact congrArg (PMF.bind _)
+          (funext fun ⟨⟨_, _⟩, _⟩ => by simp [eval_runLog_pure]),
+    evePrefixOracleComp_eval_eq P pick H T Q_max P.rounds le_rfl hfit, PMF.pure_map]
 
 /-! ### Prefix-Fiber Probabilities, Potential Submartingale, and Stopping-Time Lemma -/
 
@@ -1085,36 +1070,27 @@ private theorem adaptiveEve_potential_nonneg (P : ROMKeyAgreement Query Digest M
     simp [prefixPot, evePrefixCache, roCacheDom, roEmptyCache]
   | succ k ih =>
     refine (ih (Nat.le_of_succ_le hk)).trans ?_
-    have hgoal2 : (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
-          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
-        let (H, T, vA, vB) := x
-        (fullPrefixLaw P P.rounds le_rfl x).toReal *
-          prefixPot P δ (evePrefixCache P pick H T (k + 1) hk) vA vB) = _ :=
-      evePrefix_fiber_partition P pick k (Nat.le_of_succ_le hk) (fun H T E vA vB =>
-        prefixPot P δ (evePhaseLoop (pick ⟨k, hk⟩ (truncateTranscript hk T)) H
-          (Fintype.card Query) E) vA vB)
     rw [evePrefix_fiber_partition P pick k (Nat.le_of_succ_le hk)
-        (fun _ _ E vA vB => prefixPot P δ E vA vB), hgoal2]
+        (fun _ _ E vA vB => prefixPot P δ E vA vB)]
+    conv_rhs =>
+      arg 2
+      ext x
+      dsimp only
+      rw [evePrefixCache]
+    rw [evePrefix_fiber_partition P pick k (Nat.le_of_succ_le hk) (fun H T E vA vB =>
+        prefixPot P δ (evePhaseLoop (pick ⟨k, hk⟩ (truncateTranscript hk T)) H
+          (Fintype.card Query) E) vA vB)]
     refine Finset.sum_le_sum fun T_k _ => Finset.sum_le_sum fun E _ => ?_
     split_ifs
     · rw [fullPrefix_fiber_split_msg P hk E T_k, fullPrefix_fiber_split_msg P hk E T_k]
       refine Finset.sum_le_sum fun m _ => ?_
-      have hcongr : (∑ x, let (H, T, vA, vB) := x
-            if roAgreesCache H E ∧ truncateTranscript hk T = Fin.snoc T_k m then
-              (fullPrefixLaw P P.rounds le_rfl x).toReal * prefixPot P δ
-                (evePhaseLoop (pick ⟨k, hk⟩ (truncateTranscript hk T)) H
-                  (Fintype.card Query) E) vA vB else 0) =
-          ∑ x, let (H, T, vA, vB) := x
-            if roAgreesCache H E ∧ truncateTranscript hk T = Fin.snoc T_k m then
-              (fullPrefixLaw P P.rounds le_rfl x).toReal * prefixPot P δ
-                (evePhaseLoop (pick ⟨k, hk⟩ (Fin.snoc T_k m)) H (Fintype.card Query) E) vA vB
-            else 0 :=
-        Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by
-          dsimp only; split_ifs with h <;> [rw [h.2]; rfl]
-      rw [hcongr]
-      exact evePhaseLoop_potential_submartingale P (k + 1) hk (Fin.snoc T_k m)
+      exact (evePhaseLoop_potential_submartingale P (k + 1) hk (Fin.snoc T_k m)
         (pick ⟨k, hk⟩ (Fin.snoc T_k m)) δ (hheavy ⟨k, hk⟩ (Fin.snoc T_k m))
-        (Fintype.card Query) E
+        (Fintype.card Query) E).trans_eq (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by
+          dsimp only
+          split_ifs with h
+          · simp only [prefixPot, h.2]
+          · rfl)
     · exact le_rfl
 
 /-- **Generic Potential-Function Expected Query Bound**: if every query made by `pick` at round
@@ -1139,30 +1115,28 @@ theorem adaptiveEve_expected_queries_le (P : ROMKeyAgreement Query Digest Msg Ke
   intro μ
   have hfinal := adaptiveEve_potential_nonneg P pick δ hheavy P.rounds le_rfl
   have hsum1 : ∑ x, (μ x).toReal = 1 := by
-    have h := show (∑ x, μ x) = 1 from by simpa [tsum_fintype] using μ.tsum_coe
-    ennreal_to_real at h; exact h
+    have h : ∑ x, μ x = 1 := by simpa [tsum_fintype] using μ.tsum_coe
+    ennreal_to_real at h
+    exact h
   have hupper : (∑ x, let (H, T, vA, vB) := x
       (μ x).toReal * (((vA.queries ∪ vB.queries) ∩
-        roCacheDom (eveMultiRoundCache P pick H T)).card : ℝ)) ≤ (P.totalBudget : ℝ) := calc
-    _ ≤ ∑ x, (μ x).toReal * (P.totalBudget : ℝ) := Finset.sum_le_sum fun ⟨H, T, vA, vB⟩ _ =>
-        mul_le_mul_of_nonneg_left (by
-          exact_mod_cast (Finset.card_le_card Finset.inter_subset_left).trans
-            (card_union_queries_le vA vB)) ENNReal.toReal_nonneg
-    _ = (∑ x, (μ x).toReal) * (P.totalBudget : ℝ) := (Finset.sum_mul _ _ _).symm
-    _ = (P.totalBudget : ℝ) := by rw [hsum1, one_mul]
-  have hrew : (∑ x, let (H, T, vA, vB) := x
-        (μ x).toReal * prefixPot P δ (eveMultiRoundCache P pick H T) vA vB) =
-      (∑ x, let (H, T, vA, vB) := x
-        (μ x).toReal * (((vA.queries ∪ vB.queries) ∩
-          roCacheDom (eveMultiRoundCache P pick H T)).card : ℝ)) -
-      δ * (∑ x, let (H, T, _, _) := x
-        (μ x).toReal * ((roCacheDom (eveMultiRoundCache P pick H T)).card : ℝ)) := by
-    simp only [prefixPot, mul_sub, Finset.sum_sub_distrib, Finset.mul_sum]
-    congr 1; exact Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by ring
-  change 0 ≤ ∑ x, let (H, T, vA, vB) := x
-    (μ x).toReal * prefixPot P δ (eveMultiRoundCache P pick H T) vA vB at hfinal
-  rw [hrew] at hfinal
-  rw [le_div_iff₀ hδ]; linarith
+        roCacheDom (eveMultiRoundCache P pick H T)).card : ℝ)) ≤ (P.totalBudget : ℝ) :=
+    (Finset.sum_le_sum fun ⟨_, _, vA, vB⟩ _ => mul_le_mul_of_nonneg_left
+      (Nat.cast_le.mpr ((Finset.card_le_card Finset.inter_subset_left).trans
+        (card_union_queries_le vA vB))) ENNReal.toReal_nonneg).trans_eq
+      (by rw [← Finset.sum_mul, hsum1, one_mul])
+  unfold eveMultiRoundCache at hupper ⊢
+  dsimp only [μ, prefixPot] at hfinal hupper ⊢
+  simp only [mul_sub, Finset.sum_sub_distrib, ← mul_assoc] at hfinal
+  have hswap : (∑ x, (fullPrefixLaw P P.rounds le_rfl x).toReal * δ *
+        ((roCacheDom (evePrefixCache P pick x.1 x.2.1 P.rounds le_rfl)).card : ℝ)) =
+      δ * ∑ x, (fullPrefixLaw P P.rounds le_rfl x).toReal *
+        ((roCacheDom (evePrefixCache P pick x.1 x.2.1 P.rounds le_rfl)).card : ℝ) := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+  rw [hswap] at hfinal
+  rw [le_div_iff₀ hδ]
+  linarith
 
 /-! ### Stopping-Time Lemma (`[ImpagliazzoRudich1989]`, `#13735`) -/
 
