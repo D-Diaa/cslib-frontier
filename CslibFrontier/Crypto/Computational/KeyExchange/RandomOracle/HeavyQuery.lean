@@ -39,13 +39,12 @@ across arbitrary rounds.
 * `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryEve_expected_queries_le`,
   `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryEve_expected_queries_quad`:
   expected-query upper bounds for `heavyQueryEve`.
-* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.markov_tail_of_expected_le`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryEve_markov_tail`,
-  `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.alicePosteriorKeyProb_bounds`,
+* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryEve_markov_tail`,
   `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.truncated_eve_recovery_loss_le`:
-  Markov tail bound, posterior bounds, and truncation loss for budget-capped execution.
-* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryPick_valid_no_heavy`:
-  round-halting guarantee that no uncached query remains `δ`-heavy after a valid phase.
+  Markov tail bound and truncation loss for budget-capped execution.
+* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryPick_valid_no_heavy`,
+  `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.realRunWithCacheProb_eq_sum_H`:
+  round-halting no-heavy-query property and oracle-sum expansion of `realRunWithCacheProb`.
 * `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.heavyQueryEve_indep_intersection_le`:
   unconditional independent-intersection bound `≤ P.partyBudget false * δ` across arbitrary rounds.
 
@@ -127,30 +126,6 @@ theorem heavyQueryEve_expected_queries_quad (P : ROMKeyAgreement Query Digest Ms
   refine (heavyQueryEve_expected_queries_le P δ hδ).trans_eq ?_
   simp only [δ]; field_simp
 
-/-- Finite `ℕ` Markov tail bound via `Cslib.Probability.PMF.mul_toOuterMeasure_le_tsum`:
-if `E[f] ≤ B`, then `Pr[Q_max < f] ≤ B / Q_max`. -/
-theorem markov_tail_of_expected_le {α : Type} [Fintype α]
-    (μ : PMF α) (f : α → ℕ) (B : ℝ) (hE : (∑ x, (μ x).toReal * (f x : ℝ)) ≤ B)
-    (Q_max : ℕ) (hQ : 0 < Q_max) :
-    (μ.toOuterMeasure {x | Q_max < f x}).toReal ≤ B / (Q_max : ℝ) := by
-  have hQR : (0 : ℝ) < Q_max := Nat.cast_pos.mpr hQ
-  have hmarkov : (Q_max : ℝ≥0∞) * μ.toOuterMeasure {x | Q_max < f x} ≤
-      ∑ x, μ x * (f x : ℝ≥0∞) := by
-    calc (Q_max : ℝ≥0∞) * μ.toOuterMeasure {x | Q_max < f x}
-        ≤ (Q_max : ℝ≥0∞) * μ.toOuterMeasure {x | (Q_max : ℝ≥0∞) ≤ (f x : ℝ≥0∞)} :=
-          mul_le_mul_of_nonneg_left
-            (μ.toOuterMeasure.mono fun _ hx =>
-              show (Q_max : ℝ≥0∞) ≤ (f _ : ℝ≥0∞) from Nat.cast_le.mpr (Nat.le_of_lt hx)) zero_le
-      _ ≤ ∑' x, μ x * (f x : ℝ≥0∞) :=
-          Cslib.Probability.PMF.mul_toOuterMeasure_le_tsum μ (fun x => (f x : ℝ≥0∞)) Q_max
-      _ = ∑ x, μ x * (f x : ℝ≥0∞) := tsum_fintype _
-  have hne : ∑ x, μ x * (f x : ℝ≥0∞) ≠ ⊤ :=
-    ENNReal.sum_ne_top.mpr fun x _ =>
-      ENNReal.mul_ne_top (PMF.apply_ne_top _ _) (ENNReal.natCast_ne_top _)
-  ennreal_to_real at hmarkov
-  rw [le_div_iff₀ hQR, mul_comm]
-  exact hmarkov.trans hE
-
 /-- Markov tail bound: probability that `heavyQueryEve δ` exceeds `Q_max` queries is at most
 `P.totalBudget / (δ * Q_max)`. -/
 theorem heavyQueryEve_markov_tail (P : ROMKeyAgreement Query Digest Msg Key)
@@ -165,13 +140,31 @@ theorem heavyQueryEve_markov_tail (P : ROMKeyAgreement Query Digest Msg Key)
         Q_max < (roCacheDom (heavyQueryEve P δ H T)).card}).toReal ≤
       (P.totalBudget : ℝ) / (δ * (Q_max : ℝ)) := by
   intro μ
-  refine (markov_tail_of_expected_le μ
-    (fun x => let (H, T, _, _) := x; (roCacheDom (heavyQueryEve P δ H T)).card)
-    ((P.totalBudget : ℝ) / δ) (heavyQueryEve_expected_queries_le P δ hδ) Q_max hQ).trans_eq ?_
-  rw [div_div]
+  have hQR : (0 : ℝ) < Q_max := Nat.cast_pos.mpr hQ
+  have hmarkov : (Q_max : ℝ≥0∞) * μ.toOuterMeasure
+        {x | let (H, T, _, _) := x; Q_max < (roCacheDom (heavyQueryEve P δ H T)).card} ≤
+      ∑ x, μ x * ((roCacheDom (heavyQueryEve P δ x.1 x.2.1)).card : ℝ≥0∞) := by
+    calc (Q_max : ℝ≥0∞) * μ.toOuterMeasure
+          {x | let (H, T, _, _) := x; Q_max < (roCacheDom (heavyQueryEve P δ H T)).card}
+        ≤ (Q_max : ℝ≥0∞) * μ.toOuterMeasure
+            {x | (Q_max : ℝ≥0∞) ≤ ((roCacheDom (heavyQueryEve P δ x.1 x.2.1)).card : ℝ≥0∞)} :=
+          mul_le_mul_of_nonneg_left
+            (μ.toOuterMeasure.mono fun _ hx =>
+              show (Q_max : ℝ≥0∞) ≤ ((roCacheDom _).card : ℝ≥0∞) from
+                Nat.cast_le.mpr (Nat.le_of_lt hx)) zero_le
+      _ ≤ ∑' x, μ x * ((roCacheDom (heavyQueryEve P δ x.1 x.2.1)).card : ℝ≥0∞) :=
+          Cslib.Probability.PMF.mul_toOuterMeasure_le_tsum μ
+            (fun x => ((roCacheDom (heavyQueryEve P δ x.1 x.2.1)).card : ℝ≥0∞)) Q_max
+      _ = ∑ x, μ x * ((roCacheDom (heavyQueryEve P δ x.1 x.2.1)).card : ℝ≥0∞) := tsum_fintype _
+  have hne : ∑ x, μ x * ((roCacheDom (heavyQueryEve P δ x.1 x.2.1)).card : ℝ≥0∞) ≠ ⊤ :=
+    ENNReal.sum_ne_top.mpr fun _ _ =>
+      ENNReal.mul_ne_top (PMF.apply_ne_top _ _) (ENNReal.natCast_ne_top _)
+  ennreal_to_real at hmarkov
+  rw [← div_div, le_div_iff₀ hQR, mul_comm]
+  exact hmarkov.trans (heavyQueryEve_expected_queries_le P δ hδ)
 
 /-- Posterior key probability always lies in `[0, 1]`. -/
-theorem alicePosteriorKeyProb_bounds (P : ROMKeyAgreement Query Digest Msg Key)
+private theorem alicePosteriorKeyProb_bounds (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA] [DecidableEq Key]
     (E : ROCache Query Digest) (T : Fin P.rounds → Msg) (k : Key) :
@@ -278,16 +271,17 @@ theorem heavyQueryPick_valid_no_heavy (P : ROMKeyAgreement Query Digest Msg Key)
       some (Classical.choose hex) := by unfold heavyQueryPick; simp [hex]
   exact hhalted _ hpick (Classical.choose_spec hex).1
 
-/-- Expand `realRunWithCacheProb` into a finite sum over agreeing oracles `H`. -/
-private theorem realRunWithCacheProb_eq_sum_H (P : ROMKeyAgreement Query Digest Msg Key)
+/-- Expand `realRunWithCacheProb` at prefix length `k` into a finite sum over agreeing
+oracles `H`. -/
+theorem realRunWithCacheProb_eq_sum_H (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
     [Finite Msg] [Finite P.StateA] [Finite P.StateB]
-    (T : Fin P.rounds → Msg) (E : ROCache Query Digest)
-    (vA : PartyRun P false P.rounds le_rfl) (vB : PartyRun P true P.rounds le_rfl) :
-    realRunWithCacheProb P P.rounds le_rfl E T vA vB =
+    (k : ℕ) (hk : k ≤ P.rounds) (T_k : Fin k → Msg) (E : ROCache Query Digest)
+    (vA : PartyRun P false k hk) (vB : PartyRun P true k hk) :
+    realRunWithCacheProb P k hk E T_k vA vB =
       ∑ H : Query → Digest,
         open Classical in
-        if roAgreesCache H E then (fullPrefixLaw P P.rounds le_rfl (H, T, vA, vB)).toReal
+        if roAgreesCache H E then (fullPrefixLaw P k hk (H, T_k, vA, vB)).toReal
           else 0 := by
   classical
   have := Fintype.ofFinite Msg
@@ -296,7 +290,7 @@ private theorem realRunWithCacheProb_eq_sum_H (P : ROMKeyAgreement Query Digest 
   unfold realRunWithCacheProb
   rw [Cslib.Probability.PMF.toOuterMeasure_apply_toReal, Fintype.sum_prod_type]
   refine Finset.sum_congr rfl fun H _ => ?_
-  rw [Finset.sum_eq_single (T, vA, vB) (fun _ _ hy => by simp [hy])
+  rw [Finset.sum_eq_single (T_k, vA, vB) (fun _ _ hy => by simp [hy])
     (fun h => absurd (Finset.mem_univ _) h)]
   simp only [Set.mem_ofPred_eq, and_true]
 
@@ -309,91 +303,25 @@ private theorem bob_query_sum_le_realPrefixQueryProb (P : ROMKeyAgreement Query 
         ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0) ≤
       realPrefixQueryProb P P.rounds le_rfl E T q := by
   classical
-  simp_rw [realRunWithCacheProb_eq_sum_H P T E, realPrefixQueryProb, Fintype.sum_prod_type]
-  have hpush : (∑ vB : PartyRun P true P.rounds le_rfl, if q ∈ vB.queries then
+  simp_rw [realRunWithCacheProb_eq_sum_H P P.rounds le_rfl T E, realPrefixQueryProb,
+    Fintype.sum_prod_type]
+  have h1 (vB : PartyRun P true P.rounds le_rfl) : (if q ∈ vB.queries then
         ∑ vA : PartyRun P false P.rounds le_rfl, ∑ H, if roAgreesCache H E then
           (fullPrefixLaw P P.rounds le_rfl (H, T, vA, vB)).toReal else 0 else 0) =
-      ∑ H : Query → Digest, ∑ vA : PartyRun P false P.rounds le_rfl,
-        ∑ vB : PartyRun P true P.rounds le_rfl, if roAgreesCache H E ∧ q ∈ vB.queries then
-          (fullPrefixLaw P P.rounds le_rfl (H, T, vA, vB)).toReal else 0 := by
-    have h1 : ∀ vB : PartyRun P true P.rounds le_rfl, (if q ∈ vB.queries then
-          ∑ vA : PartyRun P false P.rounds le_rfl, ∑ H, if roAgreesCache H E then
-            (fullPrefixLaw P P.rounds le_rfl (H, T, vA, vB)).toReal else 0 else 0) =
-        ∑ vA : PartyRun P false P.rounds le_rfl, ∑ H, if roAgreesCache H E ∧ q ∈ vB.queries then
-          (fullPrefixLaw P P.rounds le_rfl (H, T, vA, vB)).toReal else 0 := fun vB => by
-      by_cases hqB : q ∈ vB.queries <;> simp [hqB]
-    simp_rw [h1]
-    rw [Finset.sum_congr rfl fun _ _ => Finset.sum_comm, Finset.sum_comm]
-    exact Finset.sum_congr rfl fun _ _ => Finset.sum_comm
-  rw [hpush]
-  refine Finset.sum_le_sum fun H _ => ?_
-  conv_rhs =>
-    rw [Finset.sum_comm]
-    arg 2
-    ext vA
-    rw [Finset.sum_comm]
-  refine Finset.sum_le_sum fun vA _ => Finset.sum_le_sum fun vB _ => ?_
-  have hsing := Finset.single_le_sum (f := fun T' : Fin P.rounds → Msg =>
-    if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T ∧ q ∈ vA.queries ∪ vB.queries then
-      (fullPrefixLaw P P.rounds le_rfl (H, T', vA, vB)).toReal else 0)
-    (fun _ _ => by split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl])
-    (Finset.mem_univ T)
-  refine le_trans ?_ hsing
+      ∑ H, ∑ vA : PartyRun P false P.rounds le_rfl, if roAgreesCache H E ∧ q ∈ vB.queries then
+        (fullPrefixLaw P P.rounds le_rfl (H, T, vA, vB)).toReal else 0 := by
+    rw [Finset.sum_comm]; by_cases hqB : q ∈ vB.queries <;> simp [hqB]
+  simp_rw [h1]; rw [Finset.sum_comm]
+  refine Finset.sum_le_sum fun H _ => Finset.sum_comm.le.trans ((sum_le_sum fun vA _ =>
+    sum_le_sum fun vB _ => ?_).trans (Finset.single_le_sum (f := fun T' : Fin P.rounds → Msg =>
+      ∑ vA : PartyRun P false P.rounds le_rfl, ∑ vB : PartyRun P true P.rounds le_rfl,
+        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T ∧ q ∈ vA.queries ∪ vB.queries then
+          (fullPrefixLaw P P.rounds le_rfl (H, T', vA, vB)).toReal else 0)
+      (fun _ _ => sum_nonneg fun _ _ => sum_nonneg fun _ _ => by
+        split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]) (mem_univ T)))
   by_cases h : roAgreesCache H E ∧ q ∈ vB.queries
   · simp [h.1, h.2, show truncateTranscript le_rfl T = T from funext fun _ => rfl]
-  · simp only [h, ↓reduceIte]
-    split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
-
-/-- Per-`(vA')` union bound inside `heavyQueryEve_indep_fiber_le`. -/
-private theorem heavyQueryEve_indep_inner_le (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
-    [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
-    (δ : ℝ) (hδ : 0 ≤ δ) (T : Fin P.rounds → Msg) (E : ROCache Query Digest)
-    (hnoHeavy : ∀ q ∉ roCacheDom E,
-      realPrefixQueryProb P P.rounds le_rfl E T q ≤
-        δ * realPrefixCacheProb P P.rounds le_rfl E T)
-    (vA' : PartyRun P false P.rounds le_rfl) :
-    (∑ vB, if HasIntersection vA'.queries vB.queries (roCacheDom E) then
-        ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0) ≤
-      (P.partyBudget false : ℝ) * δ * realPrefixCacheProb P P.rounds le_rfl E T := by
-  classical
-  let Z := realPrefixCacheProb P P.rounds le_rfl E T
-  have hZ_nn : 0 ≤ Z :=
-    Finset.sum_nonneg fun ⟨_, _, _, _⟩ _ => by
-      dsimp only; split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
-  have hunion (vB : PartyRun P true P.rounds le_rfl) :
-      (if HasIntersection vA'.queries vB.queries (roCacheDom E) then
-        ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0) ≤
-      ∑ q ∈ vA'.queries \ roCacheDom E, if q ∈ vB.queries then
-        ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0 := by
-    by_cases hi : HasIntersection vA'.queries vB.queries (roCacheDom E)
-    · rcases hi with ⟨q, hqA, hqB, hqE⟩
-      simp only [show HasIntersection vA'.queries vB.queries (roCacheDom E) from ⟨q, hqA, hqB, hqE⟩,
-        ↓reduceIte]
-      simpa [hqB] using Finset.single_le_sum (f := fun q => if q ∈ vB.queries then
-          ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0)
-        (fun _ _ => by
-          split_ifs
-          · exact Finset.sum_nonneg fun _ _ => ENNReal.toReal_nonneg
-          · exact le_rfl)
-        (mem_sdiff.mpr ⟨hqA, hqE⟩)
-    · simp only [hi, ↓reduceIte]
-      exact Finset.sum_nonneg fun _ _ => by
-        split_ifs
-        · exact Finset.sum_nonneg fun _ _ => ENNReal.toReal_nonneg
-        · exact le_rfl
-  calc _ ≤ ∑ vB, ∑ q ∈ vA'.queries \ roCacheDom E, if q ∈ vB.queries then
-            ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0 :=
-          Finset.sum_le_sum fun vB _ => hunion vB
-    _ = ∑ q ∈ vA'.queries \ roCacheDom E, ∑ vB, if q ∈ vB.queries then
-            ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0 := Finset.sum_comm
-    _ ≤ ∑ q ∈ vA'.queries \ roCacheDom E, δ * Z := Finset.sum_le_sum fun q hq =>
-          (bob_query_sum_le_realPrefixQueryProb P T E q).trans (hnoHeavy q (mem_sdiff.mp hq).2)
-    _ = ((vA'.queries \ roCacheDom E).card : ℝ) * (δ * Z) := by rw [Finset.sum_const, nsmul_eq_mul]
-    _ ≤ (P.partyBudget false : ℝ) * δ * Z := by
-        rw [mul_assoc]
-        refine mul_le_mul_of_nonneg_right ?_ (mul_nonneg hδ hZ_nn)
-        exact_mod_cast (Finset.card_le_card Finset.sdiff_subset).trans vA'.card_queries_le
+  · simp only [h, ↓reduceIte]; split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
 
 /-- Per-fiber independent-intersection bound for `heavyQueryEve P δ`. -/
 private theorem heavyQueryEve_indep_fiber_le (P : ROMKeyAgreement Query Digest Msg Key)
@@ -407,51 +335,52 @@ private theorem heavyQueryEve_indep_fiber_le (P : ROMKeyAgreement Query Digest M
       indepIntersectionCondProb P E T vB) ≤
       (P.partyBudget false : ℝ) * δ * realPrefixCacheProb P P.rounds le_rfl E T := by
   classical
-  let w := fun vA => partyIndepWeight P false P.rounds le_rfl E T vA
-  let p := fun vA vB => realRunWithCacheProb P P.rounds le_rfl E T vA vB
-  let Z := realPrefixCacheProb P P.rounds le_rfl E T
-  have hw_nn : ∀ vA, 0 ≤ w vA := fun _ => mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg
-  have hZ_nn : 0 ≤ Z :=
-    Finset.sum_nonneg fun ⟨_, _, _, _⟩ _ => by
-      dsimp only; split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
+  let w := partyIndepWeight P false P.rounds le_rfl E T
+  have hZ_nn : 0 ≤ realPrefixCacheProb P P.rounds le_rfl E T := Finset.sum_nonneg fun _ _ => by
+    dsimp only; split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
   by_cases ha0 : ∑ vA, w vA = 0
-  · have hz : (∑ vA, ∑ vB, p vA vB * indepIntersectionCondProb P E T vB) = 0 :=
-      Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ => by
-        simp [indepIntersectionCondProb, aliceIndepTotal, w, ha0]
-    rw [hz]; exact mul_nonneg (mul_nonneg (Nat.cast_nonneg _) hδ) hZ_nn
-  · have haPos : 0 < ∑ vA, w vA :=
-      lt_of_le_of_ne (Finset.sum_nonneg fun vA _ => hw_nn vA) (Ne.symm ha0)
-    have hrew : (∑ vA, ∑ vB, p vA vB * indepIntersectionCondProb P E T vB) =
-        ∑ vA', (w vA' / ∑ vA, w vA) *
-          (∑ vB, if HasIntersection vA'.queries vB.queries (roCacheDom E) then
-            ∑ vA, p vA vB else 0) := by
-      have h1 : (∑ vA, ∑ vB, p vA vB * indepIntersectionCondProb P E T vB) =
-          ∑ vA', ∑ vB, if HasIntersection vA'.queries vB.queries (roCacheDom E) then
-            (w vA' / ∑ vA, w vA) * ∑ vA, p vA vB else 0 := by
-        rw [Finset.sum_comm]; conv_rhs => rw [Finset.sum_comm]
-        refine Finset.sum_congr rfl fun vB _ => ?_
-        simp only [indepIntersectionCondProb, aliceIndepTotal, w, ha0, ↓reduceIte]
-        rw [← Finset.sum_mul, mul_comm, Finset.sum_div, Finset.sum_mul]
-        exact Finset.sum_congr rfl fun _ _ => by split_ifs <;> ring
-      rw [h1]; refine Finset.sum_congr rfl fun vA' _ => ?_
-      rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun _ _ => by split_ifs <;> ring
-    rw [hrew]
-    calc _ ≤ ∑ vA', (w vA' / ∑ vA, w vA) * ((P.partyBudget false : ℝ) * δ * Z) :=
-          Finset.sum_le_sum fun vA' _ => mul_le_mul_of_nonneg_left
-            (heavyQueryEve_indep_inner_le P δ hδ T E hnoHeavy vA')
-            (div_nonneg (hw_nn vA') haPos.le)
-      _ = ((∑ vA', w vA') / ∑ vA, w vA) * ((P.partyBudget false : ℝ) * δ * Z) := by
-          rw [← Finset.sum_mul, Finset.sum_div]
-      _ = (P.partyBudget false : ℝ) * δ * Z := by rw [div_self ha0, one_mul]
+  · exact (Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ => by
+      simp only [indepIntersectionCondProb, aliceIndepTotal, w, ha0, ↓reduceIte, mul_zero]).le.trans
+      (mul_nonneg (mul_nonneg (Nat.cast_nonneg _) hδ) hZ_nn)
+  · have hinner (vA' : PartyRun P false P.rounds le_rfl) :
+        (∑ vB, if HasIntersection vA'.queries vB.queries (roCacheDom E) then
+            ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0) ≤
+          (P.partyBudget false : ℝ) * δ * realPrefixCacheProb P P.rounds le_rfl E T := by
+      refine (Finset.sum_le_sum (g := fun vB => ∑ q ∈ vA'.queries \ roCacheDom E,
+        if q ∈ vB.queries then ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0)
+        fun vB _ => ?_).trans ?_
+      · have hnn : ∀ q ∈ vA'.queries \ roCacheDom E, 0 ≤ if q ∈ vB.queries then
+            ∑ vA, realRunWithCacheProb P P.rounds le_rfl E T vA vB else 0 := fun _ _ => by
+          split_ifs <;> [exact sum_nonneg fun _ _ => ENNReal.toReal_nonneg; exact le_rfl]
+        split_ifs with hi
+        · rcases hi with ⟨q, hqA, hqB, hqE⟩
+          simpa [hqB] using Finset.single_le_sum hnn (mem_sdiff.mpr ⟨hqA, hqE⟩)
+        · exact sum_nonneg hnn
+      rw [Finset.sum_comm]
+      refine (Finset.sum_le_sum fun q hq => (bob_query_sum_le_realPrefixQueryProb P T E q).trans
+        (hnoHeavy q (mem_sdiff.mp hq).2)).trans ?_
+      rw [Finset.sum_const, nsmul_eq_mul, mul_assoc]
+      exact mul_le_mul_of_nonneg_right
+        (by exact_mod_cast (Finset.card_le_card Finset.sdiff_subset).trans vA'.card_queries_le)
+        (mul_nonneg hδ hZ_nn)
+    have hw_nn (vA) : 0 ≤ w vA := mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg
+    rw [Finset.sum_comm]
+    simp_rw [← Finset.sum_mul]
+    simp only [indepIntersectionCondProb, aliceIndepTotal, w, ha0, ↓reduceIte,
+      Finset.sum_div, Finset.mul_sum]
+    rw [Finset.sum_comm, ← one_mul (_ * _ * _), ← div_self ha0, Finset.sum_div, Finset.sum_mul]
+    refine sum_le_sum fun vA' _ => (le_of_eq ?_).trans (mul_le_mul_of_nonneg_left (hinner vA')
+      (div_nonneg (hw_nn vA') (sum_nonneg fun vA _ => hw_nn vA)))
+    rw [Finset.mul_sum]
+    exact sum_congr rfl fun _ _ => by split_ifs <;> ring
 
 /-- **Unconditional Independent-Intersection Bound for `heavyQueryEve δ`**: for every protocol `P`
-with `P.rounds > 0` and `δ ≥ 0`,
-`Pr_indep[HasIntersection Q_A' Q_B (roCacheDom (heavyQueryEve P δ H T))]`
+and `δ ≥ 0`, `Pr_indep[HasIntersection Q_A' Q_B (roCacheDom (heavyQueryEve P δ H T))]`
 is at most `P.partyBudget false * δ`. -/
 theorem heavyQueryEve_indep_intersection_le (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA] [Fintype P.StateB]
-    (hR : 0 < P.rounds) (δ : ℝ) (hδ : 0 ≤ δ) :
+    (δ : ℝ) (hδ : 0 ≤ δ) :
     let μ := fullPrefixLaw P P.rounds le_rfl
     (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
         PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
@@ -459,61 +388,39 @@ theorem heavyQueryEve_indep_intersection_le (P : ROMKeyAgreement Query Digest Ms
       (μ x).toReal * indepIntersectionCondProb P (heavyQueryEve P δ H T) T vB) ≤
       (P.partyBudget false : ℝ) * δ := by
   classical
-  refine evePrefix_expectation_le_of_fiber P (heavyQueryPick P δ) P.rounds le_rfl
-    (fun _ T E _ vB => indepIntersectionCondProb P E T vB) ((P.partyBudget false : ℝ) * δ) ?_
-  rintro T E ⟨T', hT', hv⟩
-  have hTT : T' = T := funext fun i => congrFun hT' i
-  subst hTT
-  have htr : ∀ T1, truncateTranscript le_rfl T1 = T' ↔ T1 = T' := fun _ =>
-    ⟨fun h => funext fun i => congrFun h i, fun h => h ▸ rfl⟩
-  have hfib : (∑ x, let (H, T1, vA, vB) := x
-      if roAgreesCache H E ∧ truncateTranscript le_rfl T1 = T' then
-        (fullPrefixLaw P P.rounds le_rfl x).toReal * indepIntersectionCondProb P E T1 vB else 0) =
-      ∑ vA, ∑ vB, realRunWithCacheProb P P.rounds le_rfl E T' vA vB *
-        indepIntersectionCondProb P E T' vB := by
-    simp only [Fintype.sum_prod_type]
-    have h1 : (∑ H, ∑ T1, ∑ vA, ∑ vB, if roAgreesCache H E ∧ truncateTranscript le_rfl T1 = T' then
-          (fullPrefixLaw P P.rounds le_rfl (H, T1, vA, vB)).toReal *
-            indepIntersectionCondProb P E T1 vB else 0) =
-        ∑ H, ∑ vA, ∑ vB, if roAgreesCache H E then
-          (fullPrefixLaw P P.rounds le_rfl (H, T', vA, vB)).toReal *
-            indepIntersectionCondProb P E T' vB else 0 :=
-      Finset.sum_congr rfl fun H _ => by
-        rw [Finset.sum_eq_single T']
-        · exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by simp [htr]
-        · intro T1 _ hne
-          exact Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ => by simp [htr, hne]
-        · intro h
-          exact absurd (Finset.mem_univ _) h
-    rw [h1, Finset.sum_comm]
-    refine Finset.sum_congr rfl fun vA _ => ?_
-    rw [Finset.sum_comm]
-    refine Finset.sum_congr rfl fun vB _ => ?_
-    rw [realRunWithCacheProb_eq_sum_H P T' E vA vB, Finset.sum_mul]
-    exact Finset.sum_congr rfl fun H _ => by split_ifs <;> simp
-  rw [(Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; congr 1).trans hfib]
-  refine heavyQueryEve_indep_fiber_le P δ hδ T' E fun q hq => ?_
-  let rLast : Fin P.rounds := ⟨P.rounds - 1, by omega⟩
-  have hvLast : evePrefixValid P (heavyQueryPick P δ) T' (rLast.val + 1) rLast.isLt E := by
-    have hgen (n : ℕ) (hn : n ≤ P.rounds) (h : n = P.rounds) :
-        evePrefixValid P (heavyQueryPick P δ) T' n hn E := by
-      subst h
-      exact hv
-    exact hgen (rLast.val + 1) rLast.isLt (by dsimp [rLast]; omega)
-  have hno := heavyQueryPick_valid_no_heavy P rLast δ T' E hvLast q hq
-  have hlast_tr : ∀ T1 : Fin P.rounds → Msg,
-      truncateTranscript rLast.isLt T1 = truncateTranscript rLast.isLt T' ↔ T1 = T' := fun T1 =>
-    ⟨fun h => funext fun i => by
-      simpa [truncateTranscript] using congrFun h ⟨i.val, by simp [rLast]; omega⟩, fun h => h ▸ rfl⟩
-  have hC : realPrefixCacheProb P (rLast.val + 1) rLast.isLt E (truncateTranscript rLast.isLt T') =
-      realPrefixCacheProb P P.rounds le_rfl E T' :=
-    Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; simp [hlast_tr, htr]
-  have hQ :
-      realPrefixQueryProb P (rLast.val + 1) rLast.isLt E (truncateTranscript rLast.isLt T') q =
-      realPrefixQueryProb P P.rounds le_rfl E T' q :=
-    Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; simp [hlast_tr, htr]
-  rw [hC, hQ] at hno
-  exact hno.le
+  by_cases hR : P.rounds = 0
+  · have hnil : List.finRange P.rounds = [] :=
+      List.eq_nil_iff_forall_not_mem.mpr fun i _ => absurd i.isLt (by omega)
+    exact (Finset.sum_eq_zero fun ⟨_, _, _, _⟩ _ => by
+      simp [indepIntersectionCondProb, HasIntersection, PartyRun.queries, PartyRun.allLog, hnil,
+        roLogQueries]).le.trans (mul_nonneg (Nat.cast_nonneg _) hδ)
+  · refine evePrefix_expectation_le_of_fiber P (heavyQueryPick P δ) P.rounds le_rfl
+      (fun _ T E _ vB => indepIntersectionCondProb P E T vB) ((P.partyBudget false : ℝ) * δ) ?_
+    rintro T E ⟨T', hT', hv⟩
+    have hTT : T' = T := funext (congrFun hT')
+    subst hTT
+    have htr (k : ℕ) (hk : k ≤ P.rounds) (heq : k = P.rounds) (T1 : Fin P.rounds → Msg) :
+        truncateTranscript hk T1 = truncateTranscript hk T' ↔ T1 = T' :=
+      ⟨fun h => funext fun i => by simpa [truncateTranscript] using congrFun h ⟨i.val, by omega⟩,
+        fun h => h ▸ rfl⟩
+    have htr0 : ∀ T1, truncateTranscript le_rfl T1 = T' ↔ T1 = T' := fun T1 =>
+      (show truncateTranscript le_rfl T' = T' from funext fun _ => rfl) ▸ htr P.rounds le_rfl rfl T1
+    refine le_trans (le_of_eq ?_) (heavyQueryEve_indep_fiber_le P δ hδ T' E fun q hq => ?_)
+    · dsimp only
+      simp only [Fintype.sum_prod_type, htr0]
+      rw [Finset.sum_comm, Finset.sum_eq_single T' (fun _ _ hne => by simp [hne])
+        (fun h => absurd (mem_univ _) h), Finset.sum_comm]
+      refine Finset.sum_congr rfl fun vA _ => Finset.sum_comm.trans ?_
+      exact Finset.sum_congr rfl fun vB _ => by
+        rw [realRunWithCacheProb_eq_sum_H P P.rounds le_rfl T' E vA vB, Finset.sum_mul]
+        exact Finset.sum_congr rfl fun H _ => by by_cases hH : roAgreesCache H E <;> simp [hH]
+    · let rLast : Fin P.rounds := ⟨P.rounds - 1, Nat.sub_lt (Nat.pos_of_ne_zero hR) zero_lt_one⟩
+      have hvLast : evePrefixValid P (heavyQueryPick P δ) T' (rLast.val + 1) rLast.isLt E :=
+        (show ∀ n hn, n = P.rounds → evePrefixValid P (heavyQueryPick P δ) T' n hn E from
+          fun n hn h => by cases h; exact hv) (rLast.val + 1) rLast.isLt (by dsimp [rLast]; omega)
+      simpa [realPrefixCacheProb, realPrefixQueryProb, htr0,
+        htr (rLast.val + 1) rLast.isLt (by dsimp [rLast]; omega)] using
+        (heavyQueryPick_valid_no_heavy P rLast δ T' E hvLast q hq).le
 
 end ROMKeyAgreement
 

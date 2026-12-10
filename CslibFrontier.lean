@@ -4889,6 +4889,7 @@ public import CslibFrontier.GameTheory.Bimatrix.SymmetricLemkeHowson
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.NonnegMulVec
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.EmbeddingNecessity
 public import CslibFrontier.Computability.Complexity.Problems.QuantifiedSAT.Tableau
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.TwoTurnAttack
 public import CslibFrontier.GameTheory.NetworkFormation.LocalConnection
 public import CslibFrontier.Foundations.RingTheory.Teichmuller
 public import CslibFrontier.Languages.Probabilistic.Norm
@@ -8183,7 +8184,6 @@ public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.Variable
 public import CslibFrontier.Crypto.Computational.LinearHomomorphicSig.Concrete
 public import CslibFrontier.Computability.Circuit.Boolean.NaturalProof.Generator
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.ApproxOrder
-public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.OneRoundAttack
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.Declarations
 public import CslibFrontier.Computability.Catalytic.VertexEqualityNative
 public import CslibFrontier.Crypto.Computational.CMAC.SingleMaskConcrete
