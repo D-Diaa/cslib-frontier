@@ -21,9 +21,9 @@ Concrete and boundary checks for `OracleLog` and `Model`:
 * `HasIntersection` and `roAgreesCache_prob_toReal` on concrete `Fin 2 → Bool` caches/logs.
 * Concrete `0`-round protocol checking `toKeyExchange.Correct`, `agreementProb = 1`, and
   `eve_key_recovery_ge` with the empty-cache eavesdropper.
-* Concrete `1`-round seminormal protocol checking `IsSeminormal`, `totalBudget = 2`,
-  `toKeyExchange.Correct`, `agreementProb = 1`, and `eve_key_recovery_ge` with a non-empty
-  adaptive cache `eveCache H T` covering `{T 0}`.
+* Concrete `1`-round protocol checking `totalBudget = 2`, `toKeyExchange.Correct`,
+  `agreementProb = 1`, and `eve_key_recovery_ge` with a non-empty adaptive cache
+  `eveCache H T` covering `{T 0}`.
 -/
 
 set_option linter.privateModule false
@@ -142,7 +142,8 @@ def oneRoundBobStep (pref : List (Fin 4)) :
     ProbOracleComp (ROSpec (Fin 4) (Fin 2)) (Fin 4 × Fin 2) :=
   ProbOracleComp.query (pref.headD 0) >>= fun d => pure (0, d)
 
-/-- Concrete 1-round (2-turn) seminormal ROM key-agreement protocol over `Fin 4 → Fin 2`. -/
+/-- Concrete 1-round (2-turn) ROM key-agreement protocol over `Fin 4 → Fin 2`
+(`stepBound _ = 1`). -/
 abbrev concreteOneRoundROKA : ROMKeyAgreement (Fin 4) (Fin 2) (Fin 4) (Fin 2) where
   rounds := 2
   speaker r := r.val == 1
@@ -241,11 +242,10 @@ private theorem concreteOneRoundROKA_exec_support {H : Fin 4 → Fin 2} {T : Fin
         cases hi
       | cast k => exact k.elim0
 
-/-- `concreteOneRoundROKA` is seminormal with `totalBudget = 2`, satisfies `KeyExchange.Correct`,
+/-- `concreteOneRoundROKA` has `totalBudget = 2`, satisfies `KeyExchange.Correct`,
 and achieves `agreementProb = 1`. -/
 theorem concreteOneRoundROKA_properties :
-    concreteOneRoundROKA.IsSeminormal ∧
-      concreteOneRoundROKA.totalBudget = 2 ∧
+    concreteOneRoundROKA.totalBudget = 2 ∧
       concreteOneRoundROKA.toKeyExchange.Correct ∧
       concreteOneRoundROKA.agreementProb = 1 := by
   have hcorr : concreteOneRoundROKA.toKeyExchange.Correct := by
@@ -254,7 +254,7 @@ theorem concreteOneRoundROKA_properties :
       PMF.mem_support_map_iff, PMF.mem_support_bind_iff] at hout
     rcases hout with ⟨⟨T, vA, vB⟩, ⟨H, _, hrun⟩, rfl⟩
     exact (concreteOneRoundROKA_exec_support hrun).1
-  exact ⟨fun _ => le_rfl, by decide, hcorr,
+  exact ⟨by decide, hcorr,
     (ROMKeyAgreement.toKeyExchange_correct_iff concreteOneRoundROKA).mp hcorr⟩
 
 /-- Non-empty adaptive cache for `concreteOneRoundROKA` recording only `H (T 0)`. -/
@@ -336,7 +336,7 @@ theorem concreteOneRoundROKA_eve_recovery :
           simp [hni]
       simp [hi]
     · simp [(PMF.apply_eq_zero_iff _ _).mpr hmem]
-  rw [concreteOneRoundROKA_properties.2.2.2, hzero1, hzero2] at hrec
+  rw [concreteOneRoundROKA_properties.2.2, hzero1, hzero2] at hrec
   simpa using hrec
 
 end CslibFrontierTests.Crypto.KeyExchangeRandomOracle

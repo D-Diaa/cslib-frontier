@@ -12,7 +12,8 @@ public import CslibFrontier.Languages.Probabilistic.RandomOracle
 public import Mathlib.Data.Fintype.Pi
 
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
-import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Probability.PMF.UniformPattern
+import CslibFrontier.Probability.Product
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.Positivity
 
@@ -123,93 +124,28 @@ private theorem card_union_union_eq_of_inter_subset {Query : Type} [DecidableEq 
     (Q_A ∪ Q_B ∪ Q_E).card = Q_E.card + (Q_A \ Q_E).card + (Q_B \ Q_E).card := by
   have h1 : Q_A ∪ Q_B ∪ Q_E = Q_E ∪ (Q_A \ Q_E) ∪ (Q_B \ Q_E) := by
     ext x; simp only [Finset.mem_union, Finset.mem_sdiff]; tauto
-  have hd1 : Disjoint Q_E (Q_A \ Q_E) := Finset.disjoint_sdiff
-  have hd2 : Disjoint (Q_E ∪ (Q_A \ Q_E)) (Q_B \ Q_E) := by
-    rw [Finset.disjoint_left]
-    intro x hx1 hx2
-    rcases Finset.mem_sdiff.mp hx2 with ⟨hB, hnotE⟩
-    rcases Finset.mem_union.mp hx1 with hE | hAs
-    · exact hnotE hE
-    · exact hnotE (h (Finset.mem_inter.mpr ⟨(Finset.mem_sdiff.mp hAs).1, hB⟩))
-  rw [h1, Finset.card_union_of_disjoint hd2, Finset.card_union_of_disjoint hd1]
+  have hd2 : Disjoint (Q_E ∪ (Q_A \ Q_E)) (Q_B \ Q_E) :=
+    Finset.disjoint_left.mpr fun x hx1 hx2 => by
+      rcases Finset.mem_sdiff.mp hx2 with ⟨hB, hnotE⟩
+      rcases Finset.mem_union.mp hx1 with hE | hAs
+      · exact hnotE hE
+      · exact hnotE (h (Finset.mem_inter.mpr ⟨(Finset.mem_sdiff.mp hAs).1, hB⟩))
+  rw [h1, Finset.card_union_of_disjoint hd2, Finset.card_union_of_disjoint Finset.disjoint_sdiff]
 
-/-- Completing the empty cache yields the uniform random oracle `Query → Digest`. -/
-private theorem complete_empty_eq_uniform (Query Digest : Type)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] :
-    Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest))
-        (fun _ => none) = PMF.uniformOfFintype (Query → Digest) := by
-  rw [Cslib.RandomOracle.complete_empty]
-  exact Cslib.Probability.PMF.pi_uniformOfFintype
-
-/-- Pointwise mass of `RandomOracle.complete` on a table `H` agreeing with `E`. -/
-private theorem complete_apply_eq {Query Digest : Type} [Fintype Query]
-    [Fintype Digest] [Nonempty Digest]
-    (E : ROCache Query Digest) (H : Query → Digest) :
-    Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest)) E H =
-      open Classical in
-      if roAgreesCache H E then
-        ((Fintype.card Digest : ℝ≥0∞) ^ (Fintype.card Query - (roCacheDom E).card))⁻¹
-      else 0 := by
-  classical
-  rw [Cslib.RandomOracle.complete, Cslib.Probability.PMF.pi_apply]
-  by_cases hA : roAgreesCache H E
-  · simp only [hA, ↓reduceIte]
-    have hsplit : (∏ q : Query,
-          (E q).elim (Function.const Query (PMF.uniformOfFintype Digest) q) PMF.pure (H q)) =
-        (∏ _q ∈ roCacheDom E, (1 : ℝ≥0∞)) *
-          ∏ _q ∈ Finset.univ \ roCacheDom E, (Fintype.card Digest : ℝ≥0∞)⁻¹ := by
-      rw [← Finset.prod_sdiff (Finset.subset_univ (roCacheDom E)), mul_comm]
-      congr 1
-      · refine Finset.prod_congr rfl fun q hq => ?_
-        obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp (Finset.mem_filter.mp hq).2
-        simp [hd, hA q d hd]
-      · refine Finset.prod_congr rfl fun q hq => ?_
-        have hnone : E q = none := by simpa [roCacheDom] using (Finset.mem_sdiff.mp hq).2
-        simp [hnone, PMF.uniformOfFintype_apply]
-    rw [hsplit, Finset.prod_const_one, one_mul, Finset.prod_const,
-      Finset.card_sdiff, Finset.inter_univ, Finset.card_univ, ENNReal.inv_pow]
-  · simp only [hA, ↓reduceIte]
-    simp only [roAgreesCache, not_forall] at hA
-    obtain ⟨q, d, hEq, hne⟩ := hA
-    refine Finset.prod_eq_zero (Finset.mem_univ q) ?_
-    simp [hEq, PMF.pure_apply, hne]
-
-/-- Count of functions `H : Query → Digest` agreeing with a witness `val` on `S`. -/
-private theorem card_agree_set {Query Digest : Type} [Fintype Query] [DecidableEq Query]
-    [Fintype Digest] [DecidableEq Digest] (S : Finset Query) (val : Query → Digest) :
-    (Finset.univ.filter fun H : Query → Digest => ∀ x ∈ S, H x = val x).card =
-      (Fintype.card Digest) ^ (Fintype.card Query - S.card) := by
-  let rest := {x : Query // x ∉ S}
-  have hcard : Fintype.card rest = Fintype.card Query - S.card := by
-    rw [Fintype.card_subtype_compl, Fintype.card_coe]
-  rw [← hcard, ← Fintype.card_fun]
-  refine Finset.card_bij (fun H _ x => H x.val) (fun _ _ => Finset.mem_univ _) ?_ ?_
-  · intro H₁ h₁ H₂ h₂ hEq
-    funext x
-    by_cases hx : x ∈ S
-    · exact ((Finset.mem_filter.mp h₁).2 x hx).trans ((Finset.mem_filter.mp h₂).2 x hx).symm
-    · exact congrFun hEq ⟨x, hx⟩
-  · intro f _
-    refine ⟨fun x => if hx : x ∈ S then val x else f ⟨x, hx⟩, ?_, ?_⟩
-    · exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, fun x hx => by simp [hx]⟩
-    · funext ⟨x, hx⟩; simp [hx]
-
-/-- Equivalence between agreeing on `S` and `E` versus agreeing on `S ∪ dom(E)`. -/
-private theorem agrees_set_and_cache_iff {Query Digest : Type} [Fintype Query] [DecidableEq Query]
-    (E : ROCache Query Digest) (S : Finset Query) (H₀ H : Query → Digest)
-    (hE : roAgreesCache H₀ E) :
-    ((∀ x ∈ S, H x = H₀ x) ∧ roAgreesCache H E) ↔
-      ∀ x ∈ S ∪ roCacheDom E, H x = H₀ x := by
-  constructor
-  · intro ⟨hS, hHE⟩ x hx
-    rcases Finset.mem_union.mp hx with hxS | hxE
-    · exact hS x hxS
-    · obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp (Finset.mem_filter.mp hxE).2
-      exact (hHE x d hd).trans (hE x d hd).symm
-  · intro hall
-    refine ⟨fun x hx => hall x (Finset.mem_union_left _ hx), fun x d hd => ?_⟩
-    have hxE : x ∈ roCacheDom E := Finset.mem_filter.mpr ⟨Finset.mem_univ _, by simp [hd]⟩
-    exact (hall x (Finset.mem_union_right _ hxE)).trans (hE x d hd)
+/-- Extending uniform oracle draws pointwise along a partial cache `E` produces `complete E`. -/
+private theorem complete_eq_map (Query Digest : Type)
+    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
+    (E : ROCache Query Digest) :
+    Cslib.RandomOracle.complete (Function.const Query (PMF.uniformOfFintype Digest)) E =
+      (PMF.uniformOfFintype (Query → Digest)).map fun H q => (E q).getD (H q) := by
+  rw [Cslib.RandomOracle.complete, ← Cslib.Probability.PMF.pi_uniformOfFintype,
+    ← Cslib.Probability.PMF.pi_map]
+  refine congr_arg Cslib.Probability.PMF.pi (funext fun q => ?_)
+  cases hq : E q with
+  | none => exact (PMF.map_id _).symm
+  | some val =>
+    change PMF.pure val = (PMF.uniformOfFintype Digest).map fun _ => val
+    exact (PMF.map_const _ _).symm
 
 /-- Probability under `complete E` that `H` agrees with witness `H₀` on `S`. -/
 private theorem complete_agree_set_prob {Query Digest : Type} [Fintype Query] [DecidableEq Query]
@@ -220,61 +156,36 @@ private theorem complete_agree_set_prob {Query Digest : Type} [Fintype Query] [D
         E).toOuterMeasure
       {H | ∀ x ∈ S, H x = H₀ x}).toReal =
         ((Fintype.card Digest : ℝ) ^ (S \ roCacheDom E).card)⁻¹ := by
-  classical
-  rw [Cslib.Probability.PMF.toOuterMeasure_apply_toReal]
-  refine (Finset.sum_congr rfl (g := fun H =>
-      if ∀ x ∈ S ∪ roCacheDom E, H x = H₀ x then
-        ((Fintype.card Digest : ℝ) ^ (Fintype.card Query - (roCacheDom E).card))⁻¹ else 0)
-      fun H _ => ?_).trans ?_
-  · rw [complete_apply_eq E H]
-    simp only [Set.mem_ofPred_eq]
-    have hiff := agrees_set_and_cache_iff E S H₀ H hE
-    by_cases h1 : ∀ x ∈ S, H x = H₀ x
-    · by_cases h2 : roAgreesCache H E
-      · have h3 := hiff.mp ⟨h1, h2⟩
-        simp only [eq_true h1, h2, eq_true h3, ↓reduceIte]
-        ennreal_to_real
-      · have h3 : ¬ ∀ x ∈ S ∪ roCacheDom E, H x = H₀ x := fun h => h2 (hiff.mpr h).2
-        simp only [eq_true h1, h2, eq_false h3, ↓reduceIte, ENNReal.toReal_zero]
-    · have h3 : ¬ ∀ x ∈ S ∪ roCacheDom E, H x = H₀ x := fun h => h1 (hiff.mpr h).1
-      simp only [eq_false h1, eq_false h3, ↓reduceIte]
-  rw [← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul,
-    card_agree_set (S ∪ roCacheDom E) H₀]
-  have hpos : (0 : ℝ) < (Fintype.card Digest : ℝ) := Nat.cast_pos.mpr Fintype.card_pos
-  have hcard : (S ∪ roCacheDom E).card = (roCacheDom E).card + (S \ roCacheDom E).card := by
-    rw [Finset.union_comm, ← Finset.union_sdiff_self_eq_union,
-      Finset.card_union_of_disjoint Finset.disjoint_sdiff]
-  let nQ := Fintype.card Query
-  let nE := (roCacheDom E).card
-  let nS := (S \ roCacheDom E).card
-  have hle : nE + nS ≤ nQ := hcard ▸ Finset.card_le_univ (S ∪ roCacheDom E)
-  have hexp : nQ - nE = (nQ - (nE + nS)) + nS := by omega
-  rw [Nat.cast_pow]
-  change (Fintype.card Digest : ℝ) ^ (nQ - (S ∪ roCacheDom E).card) *
-      ((Fintype.card Digest : ℝ) ^ (nQ - nE))⁻¹ = ((Fintype.card Digest : ℝ) ^ nS)⁻¹
-  rw [hcard, hexp, pow_add, mul_inv, ← mul_assoc,
-    mul_inv_cancel₀ (pow_ne_zero _ hpos.ne'), one_mul]
+  rw [complete_eq_map, PMF.toOuterMeasure_map_apply]
+  have hpre : (fun (H : Query → Digest) q => (E q).getD (H q)) ⁻¹' {H | ∀ x ∈ S, H x = H₀ x} =
+      {H : Query → Digest | ∀ x ∈ S \ roCacheDom E, H x = H₀ x} := by
+    ext H
+    simp only [Set.mem_preimage, Set.mem_ofPred_eq, Finset.mem_sdiff, roCacheDom,
+      Finset.mem_filter, Finset.mem_univ, true_and]
+    refine ⟨fun h x ⟨hx, hnot⟩ => ?_, fun h x hx => ?_⟩
+    · have hnone : E x = none := Option.not_isSome_iff_eq_none.mp hnot
+      simpa [hnone] using h x hx
+    · cases hq : E x with
+      | none => exact h x ⟨hx, by simp [hq]⟩
+      | some d => simp [hE x d hq]
+  rw [hpre, Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_pi_eqOn]
+  ennreal_to_real
 
 /-- Probability under the uniform random oracle that `H` agrees with partial cache `E`. -/
 theorem roAgreesCache_prob_toReal {Query Digest : Type} [Fintype Query] [DecidableEq Query]
     [Fintype Digest] [Nonempty Digest] (E : ROCache Query Digest) :
     ((PMF.uniformOfFintype (Query → Digest)).toOuterMeasure {H | roAgreesCache H E}).toReal =
       ((Fintype.card Digest : ℝ) ^ (roCacheDom E).card)⁻¹ := by
-  let d0 : Digest := Classical.choice inferInstance
-  let H0 : Query → Digest := fun x => (E x).getD d0
+  let H0 : Query → Digest := fun x => (E x).getD (Classical.choice inferInstance)
   have hset : {H : Query → Digest | roAgreesCache H E} =
       {H | ∀ x ∈ roCacheDom E, H x = H0 x} := by
     ext H
     simp only [Set.mem_ofPred_eq, roAgreesCache, roCacheDom, Finset.mem_filter, Finset.mem_univ,
       true_and, H0]
-    constructor
-    · intro h x hx
-      obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hx
-      simp [hd, h x d hd]
-    · intro h x d hd; simpa [hd] using h x (by simp [hd])
-  rw [← complete_empty_eq_uniform, hset]
-  have h := complete_agree_set_prob (fun _ => none) (roCacheDom E) H0 (fun _ _ h => by cases h)
-  simpa [roCacheDom] using h
+    exact ⟨fun h x hx => let ⟨d, hd⟩ := Option.isSome_iff_exists.mp hx; by simp [hd, h x d hd],
+      fun h x d hd => by simpa [hd] using h x (by simp [hd])⟩
+  rw [hset, Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_pi_eqOn]
+  ennreal_to_real
 
 /-- Construct a joint witness oracle from consistent Alice and Bob witnesses when their query
 intersection lies inside `dom(E)`. -/
@@ -286,19 +197,15 @@ private theorem exists_joint_witness {Query Digest : Type} [Fintype Query] [Deci
     ∃ H0 : Query → Digest, roAgreesLog H0 L_A ∧ roAgreesLog H0 L_B ∧ roAgreesCache H0 E := by
   obtain ⟨H_A, hLA, hEA⟩ := hA
   obtain ⟨H_B, hLB, hEB⟩ := hB
-  refine ⟨fun x => if x ∈ roLogQueries L_A then H_A x else H_B x, ?_, ?_, ?_⟩
-  · intro e he
-    have hx : e.1 ∈ roLogQueries L_A := List.mem_toFinset.mpr (List.mem_map_of_mem he)
-    simp [hx, hLA e he]
-  · intro e he
-    by_cases hx : e.1 ∈ roLogQueries L_A
-    · have hxB : e.1 ∈ roLogQueries L_B := List.mem_toFinset.mpr (List.mem_map_of_mem he)
-      have hxE : e.1 ∈ roCacheDom E := hdisj (Finset.mem_inter.mpr ⟨hx, hxB⟩)
-      obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp (Finset.mem_filter.mp hxE).2
-      simp [hx, hEA e.1 d hd, (hEB e.1 d hd).symm.trans (hLB e he)]
-    · simp [hx, hLB e he]
-  · intro x d hx
-    by_cases h : x ∈ roLogQueries L_A <;> simp [h, hEA x d hx, hEB x d hx]
+  refine ⟨fun x => if x ∈ roLogQueries L_A then H_A x else H_B x, fun e he => by
+      have hx : e.1 ∈ roLogQueries L_A := List.mem_toFinset.mpr (List.mem_map_of_mem he)
+      simp [hx, hLA e he], fun e he => ?_,
+    fun x d hx => by by_cases h : x ∈ roLogQueries L_A <;> simp [h, hEA x d hx, hEB x d hx]⟩
+  by_cases hx : e.1 ∈ roLogQueries L_A
+  · have hxE := hdisj (Finset.mem_inter.mpr ⟨hx, List.mem_toFinset.mpr (List.mem_map_of_mem he)⟩)
+    obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp (Finset.mem_filter.mp hxE).2
+    simp [hx, hEA e.1 d hd, (hEB e.1 d hd).symm.trans (hLB e he)]
+  · simp [hx, hLB e he]
 
 /-- When a witness `H0` agrees with a log `L`, agreeing with `L` equals agreeing with `H0` on
 `roLogQueries L`. -/
@@ -347,21 +254,19 @@ theorem roAgreesLog_prod_factorization {Query Digest : Type} [Fintype Query] [De
             roAgreesCache H E} =
           {H | ∀ x ∈ roLogQueries L_A ∪ roLogQueries L_B ∪ roCacheDom E, H x = H0 x} := by
         ext H
-        have hU := agrees_set_and_cache_iff E (roLogQueries L_A ∪ roLogQueries L_B) H0 H hH0_E
-        have hAB : (roAgreesLog H L_A ∧ roAgreesLog H L_B) ↔
-            ∀ x ∈ roLogQueries L_A ∪ roLogQueries L_B, H x = H0 x := by
-          simp only [Set.ext_iff, Set.mem_ofPred_eq] at hEqA hEqB
-          rw [hEqA H, hEqB H]
-          simp [Finset.mem_union, or_imp, forall_and]
-        simpa only [Set.mem_ofPred_eq, and_assoc] using (and_congr_left' hAB).trans hU
-      rw [hEqAll, hEqA, hEqB, ← complete_empty_eq_uniform,
-        complete_agree_set_prob (fun _ => none) _ H0 (fun _ _ h => by cases h),
-        complete_empty_eq_uniform, roAgreesCache_prob_toReal E,
-        complete_agree_set_prob E _ H0 hH0_E, complete_agree_set_prob E _ H0 hH0_E]
-      have hempty : roCacheDom (fun _ : Query => (none : Option Digest)) = ∅ := by
-        ext x; simp [roCacheDom]
-      rw [hempty, Finset.sdiff_empty, card_union_union_eq_of_inter_subset hdisj,
-        pow_add, pow_add, mul_inv, mul_inv]
+        simp only [Set.ext_iff, Set.mem_ofPred_eq] at hEqA hEqB
+        simp only [Set.mem_ofPred_eq, hEqA H, hEqB H, Finset.mem_union, or_imp, forall_and]
+        have hE : roAgreesCache H E ↔ ∀ x ∈ roCacheDom E, H x = H0 x := by
+          simp only [roAgreesCache, roCacheDom, Finset.mem_filter, Finset.mem_univ, true_and]
+          exact ⟨fun h x hx => let ⟨d, hd⟩ := Option.isSome_iff_exists.mp hx;
+              (h x d hd).trans (hH0_E x d hd).symm,
+            fun h x d hd => (h x (by simp [hd])).trans (hH0_E x d hd)⟩
+        rw [hE, and_assoc]
+      rw [hEqAll, hEqA, hEqB, Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_pi_eqOn,
+        roAgreesCache_prob_toReal E, complete_agree_set_prob E _ H0 hH0_E,
+        complete_agree_set_prob E _ H0 hH0_E]
+      ennreal_to_real
+      rw [card_union_union_eq_of_inter_subset hdisj, pow_add, pow_add, mul_inv, mul_inv]
     · have h0L : (PMF.uniformOfFintype (Query → Digest)).toOuterMeasure
           {H | roAgreesLog H L_A ∧ roAgreesLog H L_B ∧ roAgreesCache H E} = 0 := by
         rw [PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
@@ -436,8 +341,7 @@ private theorem eval_runLog_query_bind_apply {Query Digest α : Type}
       (ProbComp.eval ((cont (H q)).runLog fun q' => pure (H q'))).map
         fun p => (p.1, (q, H q) :: p.2) := by
     rw [ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-      StateT.run_bind,
-      show StateT.run (σ := List (Query × Digest)) (m := ProbComp) (α := Digest)
+      StateT.run_bind, show StateT.run (σ := List (Query × Digest)) (m := ProbComp) (α := Digest)
         ((fun q' log => (fun r => (r, log ++ [(q', r)])) <$> (pure (H q') : ProbComp Digest)) q)
         [] = pure (H q, [(q, H q)]) from by simp [StateT.run],
       pure_bind, ProbOracleComp.eval_runState]
@@ -445,12 +349,11 @@ private theorem eval_runLog_query_bind_apply {Query Digest α : Type}
         ProbComp.eval ((fun r => (r, log ++ [(q', r)])) <$> (pure (H q') : ProbComp Digest))) =
         fun q' log => PMF.pure (H q', log ++ [(q', H q')]) :=
       funext fun _ => funext fun _ => by simp [ProbComp.eval_pure]
-    rw [heval]
-    have hmap := ProbOracleComp.runWith_map_state
-      (fun q' log => PMF.pure (H q', log ++ [(q', H q')]))
-      (fun q' log => PMF.pure (H q', log ++ [(q', H q')]))
-      ((q, H q) :: ·) (fun _ _ => by simp) (cont (H q)) []
-    simpa [ProbOracleComp.runLog, ProbOracleComp.eval_runState, heval] using hmap.symm
+    simpa [ProbOracleComp.runLog, ProbOracleComp.eval_runState, heval] using
+      (ProbOracleComp.runWith_map_state
+        (fun q' log => PMF.pure (H q', log ++ [(q', H q')]))
+        (fun q' log => PMF.pure (H q', log ++ [(q', H q')]))
+        ((q, H q) :: ·) (fun _ _ => by simp) (cont (H q)) []).symm
   rw [hstep, PMF.map_apply, roIntrinsicWeight_query_bind]
   rcases tr with _ | ⟨⟨q', d⟩, rest⟩
   · simp
@@ -461,11 +364,10 @@ private theorem eval_runLog_query_bind_apply {Query Digest α : Type}
         have htsum : (∑' p : α × List (Query × Digest),
             if (a, (q', H q') :: rest) = (p.1, (q', H q') :: p.2) then
               ProbComp.eval ((cont (H q')).runLog fun q'' => pure (H q'')) p else 0) =
-            ProbComp.eval ((cont (H q')).runLog fun q'' => pure (H q'')) (a, rest) := by
-          refine (tsum_eq_single (a, rest) fun ⟨a', r'⟩ hne => by
+            ProbComp.eval ((cont (H q')).runLog fun q'' => pure (H q'')) (a, rest) :=
+          (tsum_eq_single (a, rest) fun ⟨a', r'⟩ hne => by
             simp only [Prod.mk.injEq, List.cons.injEq, true_and, ite_eq_right_iff]
-            rintro ⟨rfl, rfl⟩
-            exact absurd rfl hne).trans (by simp)
+            rintro ⟨rfl, rfl⟩; exact absurd rfl hne).trans (by simp)
         simpa [show roAgreesLog H ((q', H q') :: rest) ↔ roAgreesLog H rest from by
           simp [roAgreesLog]] using htsum.trans (ih (H q') rest)
       · simp only [Prod.mk.injEq, List.cons.injEq, Ne.symm hdH, false_and, and_false, ↓reduceIte,
