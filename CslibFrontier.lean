@@ -4117,6 +4117,7 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
 public import CslibFrontier.Probability.Entropy
 public import CslibFrontier.Foundations.Data.BitString.List.Single
 public import CslibFrontier.Crypto.Game.Repeat
+public import CslibFrontier.Crypto.Computational.Commitment.BDLOP
 public import CslibFrontier.Algorithms.ExactTriangle.Lopsided
 public import CslibFrontier.Crypto.Protocols.MPC.Malicious.Concrete
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.SentinelIteration
