@@ -165,14 +165,6 @@ each `H(m)` call costs `(pf m).length` compression calls, and each `P(h, b)` cal
 
 /-! ### Internal partial table walks, touched values, and coupled state -/
 
-private theorem mdIndiffPrefix_append_singleton {α : Type} {l a : List α} {b : α}
-    (h : l <+: a ++ [b]) : l <+: a ∨ l = a ++ [b] := by
-  obtain ⟨t, ht⟩ := h
-  rcases List.eq_nil_or_concat t with rfl | ⟨t', c, rfl⟩
-  · exact Or.inr (by simpa using ht)
-  · have hcat : (l ++ t') ++ [c] = a ++ [b] := by simpa [List.append_assoc] using ht
-    exact Or.inl ⟨t', List.append_inj_left' hcat rfl⟩
-
 private def mdIndiffWalk {H B : Type} [DecidableEq H] [DecidableEq B]
     (T : List ((H × B) × H)) : H → List B → Option H
   | h, [] => some h
@@ -1136,11 +1128,11 @@ private theorem mdIndiffGoodInv_cons_nonleaf_tree_walk {M H B : Type}
       · subst hvy
         simp only [Function.update_self, Option.some.injEq] at htv
         subst htv
-        rcases mdIndiffPrefix_append_singleton hpre with hpre' | heq
-        · exact hinv.tree_no_leaf p.1 pref htp m hpre'
+        rcases List.prefix_concat_iff.mp hpre with heq | hpre'
         · have h1 := (hpfInv (pref ++ [p.2]) m).mpr heq
           rw [hnonleaf pref htp] at h1
           simp at h1
+        · exact hinv.tree_no_leaf p.1 pref htp m hpre'
       · rw [Function.update_of_ne hvy] at htv
         exact hinv.tree_no_leaf v blks htv m hpre
 
