@@ -41,6 +41,8 @@ concentration bound `Cslib.Probability.PMF.le_toOuterMeasure_productEstimate`.
 
 * `Cslib.Probability.PMF.sum_pi_mul_prod`: the mean of a product of coordinate functions under an
   independent product is the product of the means.
+* `Cslib.Probability.PMF.sum_pi_mul_sq_sum`: the second moment of a sum of independent
+  zero-mean coordinate functions.
 * `Cslib.Probability.PMF.sum_pi_mul_sum_sq`: the second moment of a sum of i.i.d. terms.
 * `Cslib.Probability.PMF.sum_pi_mul_empiricalFrequency`,
   `Cslib.Probability.PMF.sum_pi_mul_empiricalFrequency_sq`: the mean and the second moment of an
@@ -76,6 +78,32 @@ theorem sum_pi_mul_prod (p : ∀ i, PMF (α i)) (f : ∀ i, α i → ℝ) :
   rw [Fintype.prod_sum]
   refine Finset.sum_congr rfl fun x _ => ?_
   rw [pi_apply, ENNReal.toReal_prod, ← Finset.prod_mul_distrib]
+
+/-- The second moment of a sum of independent zero-mean coordinate functions under `pi p` is the
+sum of their second moments. -/
+theorem sum_pi_mul_sq_sum (p : ∀ i, PMF (α i)) (f : ∀ i, α i → ℝ)
+    (hf : ∀ i, ∑ a, (p i a).toReal * f i a = 0) :
+    ∑ x : ∀ i, α i, (pi p x).toReal * (∑ i, f i (x i)) ^ 2 =
+      ∑ i, ∑ a, (p i a).toReal * f i a ^ 2 := by
+  have hpair (i j : ι) :
+      ∑ x : ∀ k, α k, (pi p x).toReal * (f i (x i) * f j (x j)) =
+        if i = j then ∑ a, (p i a).toReal * f i a ^ 2 else 0 := by
+    split_ifs with hij
+    · subst hij
+      simpa only [sq] using sum_pi_mul_eval p i fun a => f i a * f i a
+    · let g : ∀ k, α k → ℝ := fun k a => if k = i then f k a else if k = j then f k a else 1
+      have hprod (x : ∀ k, α k) : ∏ k, g k (x k) = f i (x i) * f j (x j) := by
+        rw [Finset.prod_eq_mul i j hij (fun k _ hk => by simp [g, hk.1, hk.2]) (by simp) (by simp)]
+        simp [g, Ne.symm hij]
+      have h0 : ∑ a, (p i a).toReal * g i a = 0 := by simpa [g] using hf i
+      calc ∑ x : ∀ k, α k, (pi p x).toReal * (f i (x i) * f j (x j))
+          = ∑ x : ∀ k, α k, (pi p x).toReal * ∏ k, g k (x k) := by simp_rw [hprod]
+        _ = ∏ k, ∑ a, (p k a).toReal * g k a := sum_pi_mul_prod p g
+        _ = 0 := Finset.prod_eq_zero (Finset.mem_univ i) h0
+  calc ∑ x : ∀ k, α k, (pi p x).toReal * (∑ i, f i (x i)) ^ 2
+      = ∑ i, ∑ j, ∑ x : ∀ k, α k, (pi p x).toReal * (f i (x i) * f j (x j)) := by sum_ring
+    _ = ∑ i, ∑ j, if i = j then ∑ a, (p i a).toReal * f i a ^ 2 else 0 := by simp_rw [hpair]
+    _ = ∑ i, ∑ a, (p i a).toReal * f i a ^ 2 := by simp
 
 end Prod
 

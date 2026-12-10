@@ -26,12 +26,17 @@ Radhakrishnan–Ta-Shma seed and entropy-loss lower bounds:
   `m = 6`, `K = 2 ^ 18`, `ε = 1 / 16`) satisfying every hypothesis of
   `strongExtractor_seed_lower_bound` and `strongExtractor_entropy_loss_lower_bound` with a
   strictly positive lower bound.
+* `concrete_strongExtractor_entropyLoss_sharp`: a concrete small-error strong extractor (`n = 26`,
+  `m = 1`, `k = 24`, `K = 2 ^ 24`, `ε = 1 / 1024`) exercising
+  `strongExtractor_entropy_loss_lower_bound` with `262144 * K * ε ^ 2 < K`, plus
+  `concrete_entropyLoss_log_nonvacuous` (`n = 26`, `m = 1`, `k = 23`, `ε = 1 / 1024`) exercising
+  `strongExtractor_entropy_loss_log_lower_bound` and `extractor_entropy_loss_log_lower_bound`.
 * `concrete_weakExtractor_disperser_nonvacuous`: a concrete seed-outputting weak extractor
   simultaneously satisfying every hypothesis of `disperser_choose_bound`,
   `disperser_seed_lower_bound`, `extractor_seed_lower_bound`, and
   `extractor_entropy_loss_lower_bound`.
-* Boundary checks for `weakExtractor_seed_passthrough` (`D = M`) and a constant-map refutation
-  `¬ IsDisperser`.
+* Boundary checks for `weakExtractor_seed_passthrough` (`D = M`), a `K = 1` disperser refutation
+  via `disperser_choose_bound`, and a constant-map refutation `¬ IsDisperser`.
 -/
 
 set_option linter.privateModule false
@@ -86,8 +91,89 @@ theorem concrete_strongExtractor_nonvacuous :
     refine div_pos (Real.log_pos ?_) (by positivity)
     rw [hcardI]; norm_num [K]
   exact ⟨ext, hext, hK1, hK2, hk, hKN2, hKN4, hM, hε0, hε16, hε2, hlog_pos,
-    strongExtractor_seed_lower_bound hext hK1 hk hKN2 hM hε0 hε16,
-    strongExtractor_entropy_loss_lower_bound hext hK2 hk hKN4 hM hε0 hε2⟩
+    strongExtractor_seed_lower_bound hext hK1 hk hKN2 hM hε16,
+    strongExtractor_entropy_loss_lower_bound hext hK2 hk hKN4 hM hε2⟩
+
+/-- Sharp small-error strong-extractor witness (`n = 26`, `m = 1`, `k = 24`, `K = 2 ^ 24`,
+`ε = 1 / 1024`): exercises `strongExtractor_entropy_loss_lower_bound` in the non-trivial regime
+`262144 * K * ε ^ 2 < K`. -/
+theorem concrete_strongExtractor_entropyLoss_sharp :
+    let Input := Fin 26 → Bool
+    let Seed := Fin 1 → Fin 26 → Bool
+    let Output := Fin 1 → Bool
+    let K : ℕ := 2 ^ 24
+    let ε : ℝ := 1 / 1024
+    ∃ ext : Input → Seed → Output,
+      IsStrongExtractor ext 24 ε ∧
+      131072 ≤ K ∧ (24 : ℝ) ≤ Real.logb 2 K ∧ 4 * K ≤ Fintype.card Input ∧
+      2 ≤ Fintype.card Output ∧ ε ≤ 1 / 2 ∧
+      (Fintype.card Output : ℝ) ≤ 262144 * K * ε ^ 2 ∧
+      262144 * (K : ℝ) * ε ^ 2 < K := by
+  intro Input Seed Output K ε
+  let ext : Input → Seed → Output := fun x s => Cslib.BitString.LinearHash.hash s x
+  have hlog512 : Real.logb 2 ((1 / 512 : ℝ)⁻¹) = 9 := by
+    rw [show ((1 / 512 : ℝ)⁻¹) = (2 : ℝ) ^ (9 : ℕ) by norm_num, Real.logb_pow,
+      Real.logb_self_eq_one (by norm_num)]
+    norm_num
+  have hext : IsStrongExtractor ext 24 ε := by
+    have h := Cslib.BitString.LinearHash.isStrongExtractor 26 1 (δ := 1 / 512) (by norm_num)
+      (k := 24) (by rw [hlog512]; norm_num)
+    rw [show (1 / 512 : ℝ) / 2 = ε by norm_num [ε]] at h
+    exact h
+  have hK2 : 131072 ≤ K := by norm_num [K]
+  have hk : (24 : ℝ) ≤ Real.logb 2 K := by
+    rw [show (K : ℝ) = (2 : ℝ) ^ (24 : ℕ) by norm_num [K], Real.logb_pow,
+      Real.logb_self_eq_one (by norm_num)]
+    norm_num
+  have hcardI : Fintype.card Input = 2 ^ 26 := by simp [Input]
+  have hcardO : Fintype.card Output = 2 := by simp [Output]
+  have hKN4 : 4 * K ≤ Fintype.card Input := by rw [hcardI]; norm_num [K]
+  have hM : 2 ≤ Fintype.card Output := by rw [hcardO]
+  have hε2 : ε ≤ 1 / 2 := by norm_num [ε]
+  have hsharp : 262144 * (K : ℝ) * ε ^ 2 < K := by
+    have hKpos : (0 : ℝ) < K := by exact_mod_cast (by norm_num [K] : 0 < K)
+    have h1 : (262144 : ℝ) * ε ^ 2 = 1 / 4 := by dsimp only [ε]; norm_num
+    rw [mul_right_comm, h1]
+    linarith
+  exact ⟨ext, hext, hK2, hk, hKN4, hM, hε2,
+    strongExtractor_entropy_loss_lower_bound hext hK2 hk hKN4 hM hε2, hsharp⟩
+
+/-- Concrete logarithmic entropy-loss witness (`n = 26`, `m = 1`, `k = 23`, `ε = 1 / 1024`):
+exercises both `strongExtractor_entropy_loss_log_lower_bound` and
+`extractor_entropy_loss_log_lower_bound`. -/
+theorem concrete_entropyLoss_log_nonvacuous :
+    let Input := Fin 26 → Bool
+    let Seed := Fin 1 → Fin 26 → Bool
+    let Output := Fin 1 → Bool
+    let ε : ℝ := 1 / 1024
+    ∃ ext : Input → Seed → Output,
+      IsStrongExtractor ext 23 ε ∧
+      Real.logb 2 (Fintype.card Output) ≤ (23 : ℝ) - 2 * Real.logb 2 (1 / ε) + 19 ∧
+      Real.logb 2 (Fintype.card (Seed × Output)) ≤
+        (23 : ℝ) + Real.logb 2 (Fintype.card Seed) - 2 * Real.logb 2 (1 / ε) + 19 := by
+  intro Input Seed Output ε
+  let ext : Input → Seed → Output := fun x s => Cslib.BitString.LinearHash.hash s x
+  have hlog512 : Real.logb 2 ((1 / 512 : ℝ)⁻¹) = 9 := by
+    rw [show ((1 / 512 : ℝ)⁻¹) = (2 : ℝ) ^ (9 : ℕ) by norm_num, Real.logb_pow,
+      Real.logb_self_eq_one (by norm_num)]
+    norm_num
+  have hext : IsStrongExtractor ext 23 ε := by
+    have h := Cslib.BitString.LinearHash.isStrongExtractor 26 1 (δ := 1 / 512) (by norm_num)
+      (k := 23) (by rw [hlog512]; norm_num)
+    rw [show (1 / 512 : ℝ) / 2 = ε by norm_num [ε]] at h
+    exact h
+  have hk_lo : (131072 : ℝ) ≤ (2 : ℝ) ^ (23 : ℝ) := by norm_num
+  have hcardI : Fintype.card Input = 2 ^ 26 := by simp [Input]
+  have hk_hi : 8 * (2 : ℝ) ^ (23 : ℝ) ≤ Fintype.card Input := by rw [hcardI]; norm_num
+  have hM : 2 ≤ Fintype.card Output := by simp [Output]
+  have hDM : 2 * Fintype.card Seed ≤ Fintype.card (Seed × Output) := by
+    rw [Fintype.card_prod, mul_comm (Fintype.card Seed)]
+    exact Nat.mul_le_mul_right _ hM
+  have hε2 : ε ≤ 1 / 2 := by norm_num [ε]
+  exact ⟨ext, hext,
+    strongExtractor_entropy_loss_log_lower_bound hext hk_lo hk_hi hM hε2,
+    extractor_entropy_loss_log_lower_bound (ext := fun x s => (s, ext x s)) hext hk_lo hk_hi
+      hDM hε2⟩
 
 /-- Concrete weak extractor and disperser witness (`Output = Seed × (Fin 6 → Bool)`):
 simultaneously satisfies every hypothesis of `disperser_choose_bound`,
@@ -108,8 +194,8 @@ theorem concrete_weakExtractor_disperser_nonvacuous :
       0 < Fintype.card Input *
         Nat.choose (Fintype.card Output - Fintype.card Seed) (⌊ε * Fintype.card Output⌋₊ + 1) ∧
       Fintype.card Input *
-          Nat.choose (Fintype.card Output - Fintype.card Seed) (⌊ε * Fintype.card Output⌋₊ + 1) <
-        K * Nat.choose (Fintype.card Output) (⌊ε * Fintype.card Output⌋₊ + 1) ∧
+          Nat.choose (Fintype.card Output - Fintype.card Seed) (⌊ε * Fintype.card Output⌋₊ + 1) ≤
+        (K - 1) * Nat.choose (Fintype.card Output) (⌊ε * Fintype.card Output⌋₊ + 1) ∧
       0 < Real.log ((Fintype.card Input : ℝ) / K) / (32 * ε) ∧
       Real.log ((Fintype.card Input : ℝ) / K) / (32 * ε) ≤ Fintype.card Seed ∧
       Real.log ((Fintype.card Input : ℝ) / K) / (864 * ε ^ 2) ≤ Fintype.card Seed ∧
@@ -144,16 +230,31 @@ theorem concrete_weakExtractor_disperser_nonvacuous :
     have hcardI : Fintype.card Input = 2 ^ 21 := by simp [Input]
     rw [hcardI]; norm_num [K]
   exact ⟨ext, hext, hdisp, hε0, hε1, hεM, hDM, htD, htM, hch_pos,
-    disperser_choose_bound hdisp hε0 hε1 htD, hlog32_pos,
-    disperser_seed_lower_bound hdisp hε0 hε1 hεM hDM htM,
-    extractor_seed_lower_bound hext hK1 hk hKN2 hDM hε0 hε16,
-    extractor_entropy_loss_lower_bound hext hK2 hk hKN4 hDM hε0 hε2⟩
+    disperser_choose_bound hdisp, hlog32_pos,
+    disperser_seed_lower_bound hdisp hεM hDM htM,
+    extractor_seed_lower_bound hext hK1 hk hKN2 hDM hε16,
+    extractor_entropy_loss_lower_bound hext hK2 hk hKN4 hDM hε2⟩
 
 /-- Sharpness boundary check: `weakExtractor_seed_passthrough` produces a valid `(0, 0)`-extractor
 with `Output = Seed` (`M = D`), violating the `2 * D ≤ M` hypothesis. -/
 example : IsExtractor (fun (_ : Fin 4 → Bool) (s : Bool) => s) 0 0 ∧
     ¬ (2 * Fintype.card Bool ≤ Fintype.card Bool) :=
   ⟨weakExtractor_seed_passthrough _ _, by decide⟩
+
+/-- No `(1, 1 / 4)`-disperser can map `Fin 2 → Bool` into `Fin 4 → Bool` using a 1-bit seed,
+witnessed directly via the strengthened `(K - 1) * C(M, t)` bound in `disperser_choose_bound`. -/
+example (disp : (Fin 2 → Bool) → (Fin 1 → Bool) → (Fin 4 → Bool)) :
+    ¬ IsDisperser disp 1 (1 / 4) := by
+  intro hdisp
+  have h := disperser_choose_bound hdisp
+  have hcard : Fintype.card (Fin 4 → Bool) = 16 := by simp
+  have hD : Fintype.card (Fin 1 → Bool) = 2 := by simp
+  have hI : Fintype.card (Fin 2 → Bool) = 4 := by simp
+  have hfl : ⌊(1 / 4 : ℝ) * ((16 : ℕ) : ℝ)⌋₊ = 4 := by norm_num
+  rw [hcard, hD, hI, hfl] at h
+  have hpos : 0 < 4 * Nat.choose (16 - 2) (4 + 1) :=
+    Nat.mul_pos (by norm_num) (Nat.choose_pos (by decide))
+  omega
 
 open Classical in
 /-- Non-disperser refutation check: a constant function onto `Fin 4` is not `(1, 1 / 2)`-dispersing.

@@ -48,6 +48,7 @@ Khintchine's inequality for real coefficients with the constants of hypercontrac
 * `Cslib.BitString.two_mul_expect_sub_expect_sq_le_totalInfluence_of_even`: `2 Var[g] ≤ I[g]` for
   even `g`.
 * `Cslib.BitString.expect_norm_sum_sq_le_two_mul_sq`: the Khintchine–Kahane inequality.
+* `Cslib.BitString.sum_sq_le_two_mul_expect_abs_sum_mul_signVal_sq`: scalar real form.
 * `Cslib.BitString.two_le_of_forall_expect_norm_sum_sq_le`: its constant `2` is optimal.
 * `Cslib.BitString.expect_signVal_none_mul_add_sum_eq`: affine forms have the moments of linear
   forms.
@@ -177,6 +178,31 @@ theorem expect_norm_sum_sq_le_two_mul_sq {V : Type*} [SeminormedAddCommGroup V] 
   have hvar := two_mul_expect_sub_expect_sq_le_totalInfluence_of_even (g := g) (norm_sum_not w)
   rw [Fintype.expect_sub_expect_sq] at hvar
   linarith
+
+/-- Scalar **Khintchine–Kahane inequality**: for real coefficients `w : ι → ℝ`,
+`∑ᵢ wᵢ² ≤ 2 (𝔼 |∑ᵢ wᵢ signVal (xᵢ)|)²`. -/
+theorem sum_sq_le_two_mul_expect_abs_sum_mul_signVal_sq (w : ι → ℝ) :
+    ∑ i, w i ^ 2 ≤ 2 * (𝔼 x : ι → Bool, |∑ i, w i * signVal (x i)|) ^ 2 := by
+  have hkk := expect_norm_sum_sq_le_two_mul_sq (V := ℝ) w
+  let c : Finset ι → ℝ := fun S => ∑ i, if S = {i} then w i else 0
+  have hexp (x : ι → Bool) : (∑ i, w i * signVal (x i)) = ∑ S, c S * chi ℝ S x := by
+    simp only [c, Finset.sum_mul, ite_mul, zero_mul]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    simp [chi_singleton]
+  have hm2 : 𝔼 x : ι → Bool, (∑ i, w i * signVal (x i)) ^ 2 = ∑ i, w i ^ 2 := by
+    simp_rw [hexp, expect_sq_eq_sum_fourierCoeff_sq, fourierCoeff_sum_mul_chi]
+    have hc (T : Finset ι) : c T ^ 2 = ∑ i, if T = {i} then w i ^ 2 else 0 := by
+      by_cases hex : ∃ i, T = {i}
+      · obtain ⟨i, rfl⟩ := hex
+        simp [c, Finset.singleton_injective.eq_iff]
+      · simp [c, Finset.sum_eq_zero fun i _ => ite_eq_right fun h => hex ⟨i, h⟩]
+    simp_rw [hc]
+    rw [Finset.sum_comm]
+    simp
+  have hnorm (x : ι → Bool) : ‖∑ i, signVal (x i) • w i‖ = |∑ i, w i * signVal (x i)| := by
+    simp only [Real.norm_eq_abs, smul_eq_mul, mul_comm]
+  simpa only [hnorm, Real.sq_sqrt, ← Real.sqrt_sq_eq_abs, sq_nonneg, hm2] using hkk
 
 /-- **The constant `2` in the Khintchine–Kahane inequality is optimal, even for `V = ℝ`**
 [O'Donnell, Exercise 2.55(c)][ODonnell2014]: it is attained by `x₀ + x₁`. -/
