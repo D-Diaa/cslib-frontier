@@ -11305,6 +11305,7 @@ public import CslibFrontier.Probability.MarkovChain.Coloring.Ratio
 public import CslibFrontier.Computability.Circuit.Boolean.SymmetricCircuit.Basic
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.VertexFibers
 public import CslibFrontier.Computability.PolyTime.CSP.Edge.Solver.Step
+public import CslibFrontier.Languages.Probabilistic.Simulation.Log
 public import CslibFrontier.Computability.Complexity.FineGrained.ContractionPartitionFunction
 public import CslibFrontier.GameTheory.Congestion.PLS
 public import CslibFrontier.Crypto.Protocols.UC.PPT
