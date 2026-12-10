@@ -65,6 +65,7 @@ import CslibFrontierResults.Entries.MCSPAC0LowerBound
 import CslibFrontierResults.Entries.RangeAvoidance
 import CslibFrontierResults.Entries.SubsetSumPC
 import CslibFrontierResults.Entries.QuantumLLL
+import CslibFrontierResults.Entries.DirectSum
 import CslibFrontierResults.Entries.ChapmanWilliamsNaturalProofs
 import CslibFrontierResults.Entries.PointerFunction
 import CslibFrontierResults.Entries.HennieStearns
@@ -299,6 +300,7 @@ import CslibFrontierResults.Entries.OrderedPFPCapturesPSPACE
 import CslibFrontierResults.Entries.KPlayerXORParallelRepetitionSteps
 import CslibFrontierResults.Entries.LoRCPAFromSingle
 import CslibFrontierResults.Entries.KoiranSequence
+import CslibFrontierResults.Entries.PGV64
 import CslibFrontierResults.Entries.MonotoneMatrixMult
 import CslibFrontierResults.Entries.NoncommutativeABP
 import CslibFrontierResults.Entries.WrapperMechanisms
@@ -348,6 +350,7 @@ import CslibFrontierResults.Entries.IndirectRevelation
 import CslibFrontierResults.Entries.MasonLogConcavity
 import CslibFrontierResults.Entries.PureReductionMagnification
 import CslibFrontierResults.Entries.PotentialPolymatrix
+import CslibFrontierResults.Entries.DualComposition
 import CslibFrontierResults.Entries.SatTimeSpace
 import CslibFrontierResults.Entries.PolyLogSpaceSeparation
 import CslibFrontierResults.Entries.SemanticSetMultilinearIMM

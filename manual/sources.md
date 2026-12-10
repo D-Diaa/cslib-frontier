@@ -624,7 +624,7 @@ The price inequality of Lemma 15 is not formalized there; it remains open in #86
 The priced spaces allow nonnegative scales, have prices invariant under grouping legs and adding one-dimensional slots, and bound each wire price by its length.
 The rules (P1) follow from the axioms of spectral points, and the transport rule (P2) of Lemma 2.1 follows by moving each leg along a wire.
 The cover inequality gives the charge `D_z log L` for a cover by `L` tensors at the abstract placement scale `D_z`.
-[Price/System.lean](../CslibFrontier/Foundations/LinearAlgebra/Tensor/Party/Price/System.lean) constructs the spectral-space instance of `PricedSpace` and proves that its wire prices realize the site distances exactly.
+[Price/Exact.lean](../CslibFrontier/Foundations/LinearAlgebra/Tensor/Party/Price/Exact.lean) constructs the spectral-space instance of `PricedSpace` and proves that its wire prices realize the site distances exactly.
 Its cover inequality gives the charge `δ(A) log L` of Equation (2.2), where `A` is the set of occupied sites.
 The priced-cone instance and Zariski closedness of price sublevels remain open in [#8623](https://github.com/cslib-community/cslib-frontier/issues/8623).
 [VandermondeDictionary/ParityCorrection.lean](../CslibFrontier/Computability/Circuit/Arithmetic/VandermondeDictionary/ParityCorrection.lean) proves the inequality of Lemma 15 in every priced space, a step toward Lemma 15: the exterior value of a matrix is at most the weighted price of its minor table plus `d log 2`, and at most that weighted price in characteristic two, there for any placement of the columns.
@@ -1029,6 +1029,17 @@ ASIACRYPT 2018, Lecture Notes in Computer Science 11274, 222–249. https://doi.
 The primary text was not inspected, and no theorem number is claimed.
 The manual attributes to this paper only the package calculus: packages composed sequentially and side by side, and the reduction and hybrid steps built from them.
 
+<a id="bealsbuhrmanclevemoscadewolf2001"></a>
+## bealsbuhrmanclevemoscadewolf2001
+
+Robert Beals, Harry Buhrman, Richard Cleve, Michele Mosca, and Ronald de Wolf.
+"Quantum Lower Bounds by Polynomials."
+*Journal of the ACM* 48(4), 778–797, 2001 (bibliography key `BealsBuhrmanCleveMoscaDeWolf2001`).
+DOI: [10.1145/502090.502097](https://doi.org/10.1145/502090.502097); preprint `arXiv:quant-ph/9802049` (https://arxiv.org/pdf/quant-ph/9802049.pdf).
+Checked firsthand on 2026-12-10 UTC against `arXiv:quant-ph/9802049` (SHA-256 `afec116657493976b70df7dcb8b174c8c0be55a9337d9e035afd5f1fc4d9cd4c`): Section 3.1 Lemma 3.2 (p. 3) for Minsky–Papert symmetrization used in promise-domain degree lower bounds (unlike BBCMW's bounded partial-function approximate degree, `Promise.lean` leaves approximating polynomials unconstrained off the promise domain, and neither quantum lower bounds nor Corollary 5.5 are formalized there).
+Journal publication details are taken from `references.bib`; only the `arXiv:quant-ph/9802049` preprint PDF was inspected directly.
+Cited in [Promise.lean](../CslibFrontier/Computability/QueryComplexity/Randomized/Promise.lean).
+
 <a id="bealsnishinotanaka1998"></a>
 ## bealsnishinotanaka1998
 
@@ -1137,6 +1148,15 @@ Amos Beimel, Noam Livne, and Carles Padró.
 In *Theory of Cryptography (TCC 2008)*, Lecture Notes in Computer Science 4948, 194–212, Springer, 2008 (bibliography key `BeimelLivnePadro2008`). https://doi.org/10.1007/978-3-540-78524-8_12.
 Bibliographic metadata was verified via Crossref on 2026-12-09 UTC; the paywalled SpringerLink proceedings PDF was not inspected locally, so internal theorem and page locators are not attributed here.
 Cited in [VamosLowerBounds.lean](../CslibFrontier/Crypto/Protocols/SecretSharing/AccessStructure/VamosLowerBounds.lean) for the Zhang–Yeung information-rate upper bounds `9 / 10` on `V_6` and `10 / 11` on `V_1` (`V_8`), consulted via [metcalfburton2011](#metcalfburton2011) (Abstract, Section 1 p. 2, and Section 6 p. 8).
+
+<a id="beimelorlov2011"></a>
+## beimelorlov2011
+
+Amos Beimel and Ilan Orlov.
+"Secret Sharing and Non-Shannon Information Inequalities."
+*IEEE Transactions on Information Theory* 57(9), 5634–5649, September 2011 (bibliography key `BeimelOrlov2011`). https://doi.org/10.1109/TIT.2011.2162183.
+Bibliographic metadata was verified via Crossref on 2026-12-10 UTC; the paywalled IEEE Xplore article text was not inspected locally, so internal theorem and page locators are not attributed here.
+Cited as background motivation in [BeimelOrlovCeiling.lean](../CslibFrontier/Crypto/Protocols/SecretSharing/AccessStructure/BeimelOrlovCeiling.lean) for the $O(n)$ polymatroidal secret-sharing barrier against $4$-variable (and, in the unformalized scope of that paper, $5$-variable and known $>5$-variable) non-Shannon information inequalities; [BeimelOrlovCeiling.lean](../CslibFrontier/Crypto/Protocols/SecretSharing/AccessStructure/BeimelOrlovCeiling.lean) constructs the explicit diagonal-inclusive polymatroid `boVecLE 3 Γ` giving a `3 * n + 1` ($\le 4 * n$) ceiling against `AlmostEntropicCone 4` together with an extension to Kinser's $5$-subspace rank inequality `kinserExpr (by decide : 4 ≤ 5)` ([kinser2011](#kinser2011)).
 
 <a id="bellareboldyrevamicali2000"></a>
 ## bellareboldyrevamicali2000
@@ -1471,6 +1491,22 @@ It outputs `tM/v`, where `v` is the `t`-th smallest value.
 Each tail is bounded by `1/6` via Chebyshev, plus `1/m` for collisions, and the median of `O(log(1/δ))` copies gives `O(1/ε² · log m · log(1/δ))` bits.
 The LNCS page numbers come from the DOI record and were not checked against the typeset volume.
 
+<a id="blackrogawayshrimpton2002"></a>
+## blackrogawayshrimpton2002
+
+John Black, Phillip Rogaway, and Thomas Shrimpton.
+"Black-Box Analysis of the Block-Cipher-Based Hash-Function Constructions from PGV."
+*Advances in Cryptology – CRYPTO 2002*, LNCS 2442, 320–335, Springer, 2002 (bibliography key `BlackRogawayShrimpton2002`). https://doi.org/10.1007/3-540-45708-9_21 ; full version (May 31, 2002) at https://web.cs.ucdavis.edu/~rogaway/papers/hash.pdf . Checked firsthand on 2026-12-10 UTC against that May 31, 2002 full version PDF: Section 1 (`f₁`–`f₂₀` / 64 schemes, p. 2), Figures 1–3 (`f₁`–`f₂₀` and all 64 PGV compression functions, pp. 3–5), Section 2 (Definitions 2.1–2.3, fixed-target preimage discussion, and query conventions, pp. 6–8), Section 3 (Lemma 3.3, p. 9), Section 4 (group-2 free-start break, p. 9; Theorem 4.1, p. 10), Section 6 (Lemma 6.3 and Theorem 6.4, p. 12), Figure 6 and Appendix A (p. 14).
+Cited in [PGV64.lean](../CslibFrontier/Crypto/Primitives/IdealCipher/PGV64.lean) and [PGV64/{Basic,Group1,Iterated,Broken}.lean](../CslibFrontier/Crypto/Primitives/IdealCipher/PGV64/Basic.lean).
+
+<a id="blackrogawayshrimptonstam2010"></a>
+## blackrogawayshrimptonstam2010
+
+John Black, Phillip Rogaway, Thomas Shrimpton, and Martijn Stam.
+"An Analysis of the Blockcipher-Based Hash Functions from PGV."
+*Journal of Cryptology* 23(4), 519–545, 2010 (bibliography key `BlackRogawayShrimptonStam2010`). https://doi.org/10.1007/s00145-010-9071-0 . Bibliographic metadata only (`references.bib`); the primary journal PDF was not inspected in this pass and no theorem locators from it are claimed.
+Cited in [PGV64.lean](../CslibFrontier/Crypto/Primitives/IdealCipher/PGV64.lean).
+
 <a id="bks13-prefix"></a>
 ## bks13-prefix
 
@@ -1636,6 +1672,14 @@ Andrej Bogdanov, Kenji Obata and Luca Trevisan.
 "A Lower Bound for Testing 3-Colorability in Bounded-Degree Graphs."
 *Proceedings of the 43rd Annual IEEE Symposium on Foundations of Computer Science (FOCS)*, 93–102, 2002 (bibliography key `BogdanovObataTrevisan2002`). https://doi.org/10.1109/SFCS.2002.1181886 . Bibliographic metadata checked via DOI and secondary records; the proceedings full text was not inspected firsthand, so only paper-level citations are used.
 Cited at paper level in [BogdanovObataTrevisan.lean](../CslibFrontier/Computability/PropertyTesting/BoundedDegree/BogdanovObataTrevisan.lean) for bounded-degree `3-LIN₂` and `3-CNF` adaptive two-sided property-testing lower bounds.
+
+<a id="bonehboyen2004"></a>
+## bonehboyen2004
+
+Dan Boneh and Xavier Boyen.
+"Efficient Selective-ID Secure Identity-Based Encryption Without Random Oracles."
+*Advances in Cryptology – EUROCRYPT 2004*, LNCS 3027, Springer, 2004, pp. 223–238 (bibliography key `BonehBoyen2004`). https://doi.org/10.1007/978-3-540-24676-3_14 . Bibliographic metadata checked via web/DOI summaries on 2026-12-10 UTC; full proceedings PDF not inspected firsthand on disk, so no internal section, theorem, or page locators are asserted.
+Cited in [BonehBoyenIBE.lean](../CslibFrontier/Crypto/Computational/BonehBoyenIBE.lean), [BonehBoyenIBE/Efficiency.lean](../CslibFrontier/Crypto/Computational/BonehBoyenIBE/Efficiency.lean), [BonehBoyenIBE/Security.lean](../CslibFrontier/Crypto/Computational/BonehBoyenIBE/Security.lean), and [BonehBoyenIBE.lean](../CslibFrontierTests/Crypto/BonehBoyenIBE.lean) for the `BB₁` identity-based encryption scheme and its selective-identity reduction to Decision BDH.
 
 <a id="bonehboyengoh2005"></a>
 ## bonehboyengoh2005
@@ -2025,6 +2069,16 @@ Mark Bun and Thomas Steinke.
 "Concentrated Differential Privacy: Simplifications, Extensions, and Lower Bounds."
 *Theory of Cryptography (TCC 2016-B, Part I)*, Lecture Notes in Computer Science 9985, 635–658, Springer, 2016. https://doi.org/10.1007/978-3-662-53641-4_24 ; preprint arXiv:1605.02065v1, https://arxiv.org/abs/1605.02065v1 . Checked against the arXiv:1605.02065v1 LaTeX source (`main.tex`, SHA-256 `5bf5affdf21fa0b5fe2bdd6c1056220c58ceed1cf8ea18b3234eb271c9728dcc`) on 2026-11-22: §1.2.1 Proposition 1.4 (`prop:PDPtoCDP-intro`), §2 Definition of Rényi divergence `D_α(P ‖ Q)` and Lemma `lem:Renyi`, and §3.1 Proposition 3.3 (`prop:EpsSquared`: if `D_∞(P ‖ Q) ≤ ε` and `D_∞(Q ‖ P) ≤ ε`, then `D_α(P ‖ Q) ≤ α ε² / 2` for all `α > 1`).
 LNCS volume, page numbers, and DOI were taken from the bibliographic record.
+
+<a id="bunthaler2015"></a>
+## bunthaler2015
+
+Mark Bun and Justin Thaler.
+"Dual Lower Bounds for Approximate Degree and Markov–Bernstein Inequalities."
+*Information and Computation* 243, 2–25, 2015 (bibliography key `BunThaler2015`). https://doi.org/10.1016/j.ic.2014.12.003 ; preprint arXiv:1302.6191v3, https://arxiv.org/pdf/1302.6191v3.pdf (SHA-256 `aa88ba13b148a8495574242c93a0e7e82294c005ca833c315787c9c1a8d6f76f`).
+Checked against the arXiv:1302.6191v3 PDF on 2026-12-10 UTC: §2.1 Theorem 1 (p. 3, LP duality for approximate degree), §3 Theorem 2 (p. 4, `Θ(√(MN))` approximate degree of `AND-OR`), §3.2 (pp. 5–7, Lemma 4 on p. 5, dual block-composition operator eq. (12)–(17) on pp. 6–7, Proposition 5 and Remark 6 on p. 7), and §4.6 Proposition 14 (pp. 15–16, explicit scaled-quadratic-grid dual polynomial for `OR_n` at arbitrary constant correlation `ε ∈ (0, 1)`).
+Journal volume, pagination, and DOI were taken from the bibliographic record and remain unverified against the paywalled publisher PDF.
+Cited in [DualComposition.lean](../CslibFrontier/Computability/QueryComplexity/ApproximateDegree/DualComposition.lean) for the LP-duality bridge, the dual block-composition operator `dualComp`, one-sided dual composition, explicit symmetrized dual witnesses `orDualPoly` / `andDualPoly`, and tight `Ω(√(m · n))` approximate-degree lower bounds for `AND_m ∘ OR_n` and `tribes`.
 
 <a id="bunzbootlebonehpoelstrawuillemaxwell2018"></a>
 ## bunzbootlebonehpoelstrawuillemaxwell2018
@@ -5271,6 +5325,17 @@ DOI: [10.1016/j.apal.2019.102722](https://doi.org/10.1016/j.apal.2019.102722).
 Bibliographic metadata only (`references.bib`); the paywalled journal PDF was not inspected locally in this pass, so internal section and theorem locators remain unverified.
 Referenced as related work in [ResLin.lean](../CslibFrontier/Logics/Propositional/Resolution/ResLin.lean) (not in `sources` of `res-lin-tseitin-and-separations`: Itsykson–Sokolov studies the semantic-weakening $\mathrm{Res}(\oplus)$ system, whereas `ResLin.lean` formalizes syntactic weakening, so its upper bounds hold *a fortiori* there).
 
+<a id="jainklaucksantha2010"></a>
+## jainklaucksantha2010
+
+Rahul Jain, Hartmut Klauck, and Miklos Santha.
+"Optimal Direct Sum Results for Deterministic and Randomized Decision Tree Complexity."
+*Information Processing Letters* 110(20), 893–897, 2010 (bibliography key `JainKlauckSantha2010`).
+DOI: [10.1016/j.ipl.2010.07.020](https://doi.org/10.1016/j.ipl.2010.07.020); preprint `arXiv:1004.0105v1` (https://arxiv.org/pdf/1004.0105v1.pdf).
+Checked firsthand on 2026-12-10 UTC against `arXiv:1004.0105v1` (SHA-256 `253b1cd091c3752bec863af01f5fdffc5bc55ed6acdf6977b2be244fcc459039`): Section 3 Theorem 1 (p. 3; Claims 1–2 on pp. 4–5) for the deterministic direct sum lower bound on coordinate-independent relations, Corollary 1 (p. 5) for exact deterministic additivity on tensor powers, and Section 4 Theorem 2 (p. 5; proof on pp. 5–6) for the bounded-error randomized direct sum bound `R_ε(f^{⊗ k}) ≥ δ² · k · R_{ε / (1 - δ) + δ}(f)`.
+Journal publication details are taken from `references.bib`; only the `arXiv:1004.0105v1` preprint PDF was inspected directly.
+Cited in [DirectSum.lean](../CslibFrontier/Computability/QueryComplexity/DirectSum.lean) (registered as `jain-klauck-santha-decision-tree-direct-sum`).
+
 <a id="jainmahdian07"></a>
 ## jainmahdian07
 
@@ -5750,7 +5815,7 @@ As an unregistered milestone step toward `#9320`, [GarsiaWachs.lean](../CslibFro
 Ryan Kinser.
 "New inequalities for subspace arrangements."
 *Journal of Combinatorial Theory, Series A* 118(1), 152–161, 2011. https://doi.org/10.1016/j.jcta.2009.10.014 ; open preprint arXiv:0905.1519v3, https://arxiv.org/pdf/0905.1519 . Bibliographic metadata verified via Crossref and checked firsthand on 2026-12-07 UTC against the arXiv:0905.1519v3 PDF (11 pages, 171,220 bytes, SHA-256 `ccad4442407c9b14bdafaea1dc18542ce775f54cc7e2c3927077585ca95352e4`): Section 1.2, eq. (1), p. 2 (Ingleton's inequality for arrangements of four subspaces and the realizable cone $R_n$), Theorem 1, eq. (2), p. 2 and Section 3.1, pp. 4–5 (the infinite family of $n$-subspace rank inequalities $I_n$ for $n \ge 4$), Section 2, Lemma 2(a), pp. 3–4 (finite-field closure of the subspace-rank cone under union-preserving pullbacks), and Section 3.2, Proposition 3, pp. 5–6 (the almost-realizable polymatroid $T_n$, Ingleton separation for $n \ge 5$, and independence of $I_n$ from all inequalities on fewer than $n$ subspaces).
-Cited in [SubspaceRankEntropy.lean](../CslibFrontier/Probability/SubspaceRankEntropy.lean), [KinserSubspaceInequality.lean](../CslibFrontier/Probability/KinserSubspaceInequality.lean), and [IngletonConeFour.lean](../CslibFrontier/Probability/IngletonConeFour.lean).
+Cited in [SubspaceRankEntropy.lean](../CslibFrontier/Probability/SubspaceRankEntropy.lean), [KinserSubspaceInequality.lean](../CslibFrontier/Probability/KinserSubspaceInequality.lean), [IngletonConeFour.lean](../CslibFrontier/Probability/IngletonConeFour.lean), and [BeimelOrlovCeiling.lean](../CslibFrontier/Crypto/Protocols/SecretSharing/AccessStructure/BeimelOrlovCeiling.lean).
 
 <a id="kirchberger1903"></a>
 ## kirchberger1903
@@ -7926,7 +7991,7 @@ This is the lemma's order bound `O(r √(log n))`, from the paper's choice `t = 
 The proof is the second half of the paper's, with the vertices of a cube `{-c, c}^j` as the base set in place of a finite net of a ball, before letting `j → ∞`.
 The derivation of the patch formula from the flat law of *Euclidean Geometry in the Asymptotic Spectrum of Tensors* and the submodularity taken from that paper remain open in [#8623](https://github.com/cslib-community/cslib-frontier/issues/8623).
 [Diagonal price in a ball](https://github.com/openai/math/blob/3344da59991ed94f9ba711217b29c1d760badfa6/preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/prices.tex#L183-L267).
-[System.lean](../CslibFrontier/Foundations/LinearAlgebra/Tensor/Party/Price/System.lean) constructs a priced space from spectral points and the nonnegative rate of the occupied sites.
+[Exact.lean](../CslibFrontier/Foundations/LinearAlgebra/Tensor/Party/Price/Exact.lean) constructs a priced space from spectral points and the nonnegative rate of the occupied sites.
 In the instance the price of the two-valued diagonal identifies the rate of the occupied sites.
 The transport bound sums the wire-distance charges, and a cover by `L` tensors pays an additional diagonal rate times `log L`.
 The Lean construction uses multiplicative upper functionals with cover subadditivity, pseudometric placements and real price zero for a zero array.
@@ -8622,6 +8687,14 @@ David Poulin.
 Bibliographic metadata and the gauge-group formalism (Section II) were checked against arXiv/publisher records on 2026-12-07 UTC; the full published PDF was not inspected locally in this pass.
 Cited by [SubsystemCode.lean](../CslibFrontier/Foundations/Quantum/SubsystemCode.lean).
 
+<a id="preneelgovaertsvandewalle1993"></a>
+## preneelgovaertsvandewalle1993
+
+Bart Preneel, René Govaerts, and Joos Vandewalle.
+"Hash Functions Based on Block Ciphers: A Synthetic Approach."
+*Advances in Cryptology – CRYPTO '93*, LNCS 773, 368–378, Springer, 1993 (bibliography key `PreneelGovaertsVandewalle1993`). https://doi.org/10.1007/3-540-48329-2_31 . Bibliographic metadata only (`references.bib`); the proceedings PDF was not inspected in this pass and no numbered theorem or page locators from it are claimed.
+Cited in [PGV64.lean](../CslibFrontier/Crypto/Primitives/IdealCipher/PGV64.lean).
+
 <a id="procacciatennenholtz13"></a>
 ## procacciatennenholtz13
 
@@ -8655,6 +8728,16 @@ Edward Pyne and Salil Vadhan.
 *36th Computational Complexity Conference (CCC 2021)*, LIPIcs 200, 33:1–33:15, 2021 (bibliography key `PyneVadhan2021`). https://doi.org/10.4230/LIPIcs.CCC.2021.33 . Checked firsthand on 2026-12-07 against the open-access LIPIcs PDF (15 pp., SHA-256 prefix `3fe1ac14d09fc358`): Section 3 Lemma 7 (preconditioned Richardson iteration, p. 33:7).
 Cited in [Richardson.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/Richardson.lean) and [WeightedRichardson.lean](../CslibFrontier/Crypto/Primitives/PRG/WeightedRichardson.lean) for preconditioned Richardson iteration and Richardson-based weighted pseudorandom generators.
 
+<a id="qruov2026"></a>
+## qruov2026
+
+Hiroki Furue, Yasuhiko Ikematsu, Fumitaka Hoshino, Tsuyoshi Takagi, Renma Sugai, Hiroshi Amagasa, Naofumi Homma, Rei Ueno, Kosuke Sakata, Haruhisa Kosuge, Kimihiro Yamakoshi, Koha Kinjo, Rika Akiyama, Satoshi Nakamura, Shingo Orihara and Yuto Kawahara.
+*QR-UOV: Round-3 Specification*.
+NIST Post-Quantum Cryptography Additional Digital Signature Schemes project, August 31, 2026 (bibliography key `QRUOV2026`).
+[Official PDF](https://csrc.nist.gov/csrc/media/Projects/pqc-dig-sig/documents/qruov_specifications.pdf), SHA-256 `23100e20c4b442c6e30ee449def82158c7b6ac5e4eb5c77869587075ddba9958`.
+Checked on 2026-11-13: §3.2, Theorem 1 and its proof (printed p. 13: the multiplication-matrix symmetrizer and its construction from a nonzero linear functional); §4.1, Proposition 1 (printed p. 16) and the block pull-back construction (printed p. 17); and Tables 1–3 (printed p. 22: `q = 127`, the degree-3 modulus `x³ - x - 1`, and `W = diag(J₁, J₂)`).
+Cited in [MultiplicationForm.lean](../CslibFrontier/Foundations/LinearAlgebra/MultiplicationForm.lean), [SLIField.lean](../CslibFrontier/Crypto/Primitives/QRUOV/SLIField.lean), and [BlockEmbedding.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/BlockEmbedding.lean); the current field-extension milestone proves only the division-algebra/field-extension nondegeneracy and symmetrizer construction and the exact degree-3 coefficient matrix, and does not cover Theorem 1 for arbitrary reducible quotient rings, the block pull-back, QR-UOV algorithms, distributions, rank-failure analysis, or the security theorem.
+
 <a id="rabin1981"></a>
 ## rabin1981
 
@@ -8672,6 +8755,15 @@ Michael O. Rabin.
 *Journal of the ACM* 36(2), 335–348, 1989. https://doi.org/10.1145/62044.62050 ; scan at https://web.archive.org/web/20100628214521id_/http://discovery.csc.ncsu.edu/~aliu3/reading_group/p335-rabin.pdf . Bibliography key `Rabin1989`.
 Section 2 (pp. 337–338) decomposes the file into blocks of `m` symbols and reconstructs a block from any `m` selected rows, p. 339 instantiates the dispersal vectors as Vandermonde rows `(1, α_i, …, α_i^(m - 1))` at distinct evaluation points `α_i`, and p. 340 notes possible disclosure of partial information from fewer than `m` pieces.
 Formalized for a single field-symbol block over arbitrary fields (using `Cslib.Code.reedSolomonEncode` and `Cslib.Code.reedSolomonErasureDecode` via Lagrange interpolation in [ReedSolomon.lean](../CslibFrontier/Foundations/Data/Code/ReedSolomon.lean)); multi-block packing, matrix inversion, partial-disclosure analysis, bit-length accounting, and computational bounds stay open.
+
+<a id="rabinbenor1989"></a>
+## rabinbenor1989
+
+Tal Rabin and Michael Ben-Or.
+"Verifiable Secret Sharing and Multiparty Protocols with Honest Majority."
+*Proceedings of the Twenty-First Annual ACM Symposium on Theory of Computing (STOC '89)*, 73–85, 1989 (bibliography key `RabinBenOr1989`). https://doi.org/10.1145/73007.73014 ; OpenAlex `W1965492831`.
+Bibliographic metadata was verified via Crossref and OpenAlex on 2026-12-10 UTC; the ACM full-text PDF is gated behind an anti-bot challenge and was not inspected locally in this pass, so internal section and theorem locators are not cited against the primary PDF.
+Cited as background motivation by [ICSignature.lean](../CslibFrontier/Crypto/Protocols/MPC/ICSignature.lean) and [ICPAuthenticatedShamir.lean](../CslibFrontier/Crypto/Protocols/MPC/ICPAuthenticatedShamir.lean), which generalize unit-key IC-signatures to finite fields and formalize the intermediate honest-dealer ICP-authenticated `(t, n)` Shamir sharing and reconstruction step (`2t + 1 ≤ n`, rushing corrupt openings); corrupt-dealer weak secret sharing, dealer consistency/dispute resolution, and active honest-majority MPC multiplication remain open under [#10426](https://github.com/cslib-community/cslib-frontier/issues/10426).
 
 <a id="radhakrishnan97"></a>
 ## radhakrishnan97
@@ -9344,6 +9436,15 @@ Igor S. Sergeev.
 Formalized in [Code/HammingCode.lean](../CslibFrontier/Foundations/Data/Code/HammingCode.lean) (`exists_partition_minDist_three`), [Combinatorics/LovaszSteinCover.lean](../CslibFrontier/Foundations/Combinatorics/LovaszSteinCover.lean) (`exists_subset_cover_card_le_of_uniform`), [Nondeterministic/PartitionCover.lean](../CslibFrontier/Computability/Communication/Nondeterministic/PartitionCover.lean) (`IsPartitionCover`, `partitionCoverNumber`, `partitionCoverNumber_eq_iInf_nonnegRank_nat`), and [Nondeterministic/UniqueDisjointnessUpper.lean](../CslibFrontier/Computability/Communication/Nondeterministic/UniqueDisjointnessUpper.lean) (`partitionCoverNumber_uniqueDisjointnessRel_le`, `exists_partitionCoverNumber_uniqueDisjointnessRel_le_rpow`, `eventually_partitionCoverNumber_uniqueDisjointnessRel_lt`, `exists_coverNumber_uniqueDisjointnessRel_le`, `two_pow_mul_coverNumber_uniqueDisjointnessRel_le`, and `exists_poly_coverNumber_uniqueDisjointnessRel`).
 Footnote 5 on p. 5 elides parity and integer rounding in §3; the Lean proof replaces asymptotic entropy / Stirling estimates with exact integer division parameters (`x_0 = p + q - ⌊n / 2⌋`, `m_1 = ⌊n p / (p + q)⌋`, `z_0 = ⌊p q / (n - p)⌋`) and Vandermonde hypergeometric mode bounds, eliminating Case I (`β ≤ 0.1` or `α ≥ 0.9`) and establishing `rk_∨ U_n ≤ 8 (n + 1)^7 (3 / 2)^n` unconditionally for all `n`.
 
+<a id="setty2020"></a>
+## setty2020
+
+Srinath Setty.
+"Spartan: Efficient and General-Purpose zkSNARKs Without Trusted Setup."
+*Advances in Cryptology – CRYPTO 2020*, Lecture Notes in Computer Science, 704–737, Springer, 2020 (bibliography key `Setty2020`). https://doi.org/10.1007/978-3-030-56877-1_25 . Bibliographic metadata verified via Crossref (`10.1007/978-3-030-56877-1_25`); the full conference PDF was not inspected locally for internal section or theorem locators.
+Motivated by this paper, [SpartanSumcheck.lean](../CslibFrontier/Crypto/Protocols/SpartanSumcheck.lean) formalizes a standalone committed-witness dense hypercube-indexed `SpartanR1CS` R1CS-to-Sumcheck polynomial IOP step (`OracleSpec.empty`) against a pre-fixed honest commitment `PCS.commit (multilinearExtension Z) rand` (`ValidPoly (multilinearExtension Z)`) under perfect `PolyCommitScheme.EvaluationBinding` and homogeneous `SpartanR1CS.Sat` (`spartanIOP_complete`, `spartanIOP_sound_le`).
+Sparse-matrix `Spark` encoding, affine public-input wiring, extraction/knowledge soundness, zero-knowledge, and Fiat–Shamir compilation are out of scope (tracked in [#13571](https://github.com/cslib-community/cslib-frontier/issues/13571)); this is not a primary-source checked `register_result` claim.
+
 <a id="seymour1992"></a>
 ## seymour1992
 
@@ -9447,6 +9548,15 @@ G. C. Shephard.
 "Combinatorial properties of associated zonotopes."
 *Canadian Journal of Mathematics* 26(2), 302–321, 1974 (bibliography key `Shephard1974`). https://doi.org/10.4153/CJM-1974-032-5 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 Cited in [OrderedFieldTverbergAndZonotopeEhrhart.lean](../CslibFrontier/Foundations/Combinatorics/Convexity/OrderedFieldTverbergAndZonotopeEhrhart.lean).
+
+<a id="sherstov2013andor"></a>
+## sherstov2013andor
+
+Alexander A. Sherstov.
+"Approximating the AND-OR Tree."
+*Theory of Computing* 9(20), 653–663, 2013 (bibliography key `Sherstov2013AndOr`). https://doi.org/10.4086/toc.2013.v009a020 ; open-access journal PDF https://theoryofcomputing.org/articles/v009a020/v009a020.pdf (SHA-256 `a52d3698487be51b5d2694e632a6ef8e2a0e89a04a0a587b3a0b38aa5eda1be7`).
+Checked against the open-access *Theory of Computing* PDF on 2026-12-10 UTC: §1 Theorem 1.1 (p. 654, `deg_{1/3}(AND_m ∘ OR_n) = Ω(√(mn))`), §1.2 (pp. 655–656, comparison of Sherstov's primal-dual operator with Bun and Thaler's purely dual composition), §2 Fact 2.1 (p. 656, dual characterization of approximate degree), §2 Theorem 2.3 (p. 657, Gavinsky–Sherstov one-sided dual polynomial for `OR_n`), and §3 Theorem 3.1 (p. 657).
+Cited in [DualComposition.lean](../CslibFrontier/Computability/QueryComplexity/ApproximateDegree/DualComposition.lean) for the tight `Ω(√(m · n))` approximate-degree lower bound for `AND_m ∘ OR_n` and `tribes`, automatic one-sidedness of `OR_n` dual witnesses, and the LP-duality bridge.
 
 <a id="shi03"></a>
 ## shi03
@@ -9596,6 +9706,15 @@ Robert I. Soare.
 Perspectives in Mathematical Logic, Springer, 1987. https://doi.org/10.1007/978-3-662-02460-7 . Bibliographic metadata checked on 2026-11-08; the book was not inspected, and no open copy was used.
 It is cited as a standard reference for oracle computations, the use principle and finite extension constructions.
 No chapter or theorem locator is claimed.
+
+<a id="spalek2008"></a>
+## spalek2008
+
+Robert Špalek.
+"A Dual Polynomial for OR."
+Preprint arXiv:0803.4516v1, 2008 (bibliography key `Spalek2008`). https://arxiv.org/pdf/0803.4516v1.pdf (SHA-256 `2a7b0bc4a1015f5b02832dbc1e39b2d532e1ab37f93194dc647cdde7b5e83aa1`).
+Checked against the arXiv:0803.4516v1 PDF on 2026-12-10 UTC: §2.2 Theorem 1 (pp. 2–3) and Corollary 2 (p. 3, symmetric LP duality for approximate degree), and §3 Definition 3 / Lemma 4 (p. 3), Theorem 6 (`‖P‖₁ < 27`, p. 4), and Theorem 7 (`(1/14)`-approximate degree of `OR_n` is at least `√n`, p. 4).
+Cited in [DualComposition.lean](../CslibFrontier/Computability/QueryComplexity/ApproximateDegree/DualComposition.lean) for LP duality and the explicit symmetrized quadratic-grid dual polynomial construction for `OR_n` (`orDualPoly`).
 
 <a id="spira1971"></a>
 ## spira1971
