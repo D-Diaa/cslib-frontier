@@ -13751,6 +13751,7 @@ public import CslibFrontier.Computability.Communication.BinarySearch
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctChainOps
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Metric
 public import CslibFrontier.Algorithms.Quantum.PhaseInterference
+public import CslibFrontier.Probability.PMF.ConditionalBool
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.DepthTwo
 public import CslibFrontier.Computability.Circuit.Boolean.Iteration.AffineController
 public import CslibFrontier.Computability.Complexity.Classes.GameShape
