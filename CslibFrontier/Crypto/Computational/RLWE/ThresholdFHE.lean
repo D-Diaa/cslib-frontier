@@ -18,16 +18,14 @@ Hub module re-exporting 1-round threshold decryption and unconditional statistic
 for Ring-LWE BFV and BGV ciphertexts over `Negacyclic (ZMod q) d`:
 
 * `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Smudging`: 1D integer smudging
-  (`intUniformPMF`, `intUniform_shift_closeTo`, `intUniform_shift_tvDist_le`,
-  `intUniform_shift_dist_le`) and `d`-dimensional polynomial noise smudging (`polyUniformPMF`,
-  `polySmudging_closeTo`, `polySmudging_sub_closeTo`, `polySmudging_dist_le`,
-  `polySmudging_castPoly_dist_le`) with statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`.
+  (`intUniformPMF`, `intUniform_shift_closeTo`) and `d`-dimensional polynomial noise smudging
+  (`polyUniformPMF`, `polySmudging_closeTo`, `polySmudging_sub_closeTo`) with statistical distance
+  `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`.
 * `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Decrypt`: 1-round threshold BFV and BGV
   partial decryption and combination for additive `n`-of-`n` secret sharing
-  (`bfv_decrypt_correct`, `bfv_decrypt_correct_of_dvd`, `bgv_decrypt_correct`) and arbitrary
-  monotone access structures via `replicatedAccessScheme` (`replicatedOwner`,
-  `replicatedEffectiveShare`, `bfv_replicated_decrypt_correct`,
-  `bgv_replicated_decrypt_correct`).
+  (`bfv_decrypt_correct`, `bgv_decrypt_correct`) and arbitrary monotone access structures via
+  `replicatedAccessScheme` (`replicatedOwner`, `replicatedEffectiveShare`,
+  `bfv_replicated_decrypt_correct`, `bgv_replicated_decrypt_correct`).
 * `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation`: unconditional statistical
   simulation of 1-round partial-decryption transcripts for both additive `n`-of-`n` sharing
   (`partialDecrypt_sim_dist_le`, `bfv_partialDecrypt_sim_dist_le`,

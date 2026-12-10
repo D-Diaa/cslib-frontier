@@ -9,17 +9,13 @@ module
 
 public import CslibFrontier.Init
 public import Cslib.Probability.PMF
-public import Cslib.Probability.StatisticalDistance
-public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch
 public import CslibFrontier.Foundations.Algebra.Negacyclic
 public import CslibFrontier.Probability.IID
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
-public import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 
 import CslibFrontier.Probability.StatisticalDistance.Product
 import Mathlib.Data.Finset.Interval
 import Mathlib.Data.Int.Interval
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
 /-!
@@ -31,11 +27,10 @@ polynomial noise smudging (`polyUniformPMF`) for threshold Ring-LWE decryption:
 * `intUniformPMF B`: uniform distribution on `[-B, B] = Finset.Icc (-B : ℤ) B` (size `2 * B + 1`).
 * `polyUniformPMF d B`: `d` independent draws from `intUniformPMF B` assembled into
   `Negacyclic ℤ d`.
-* `intUniform_shift_closeTo`, `intUniform_shift_tvDist_le`, `intUniform_shift_dist_le`:
+* `intUniform_shift_closeTo`:
   shifting `intUniformPMF B` by any `δ : ℤ` incurs statistical distance `≤ |δ| / (2 * B + 1)`.
-* `polySmudging_closeTo`, `polySmudging_sub_closeTo`, `polySmudging_dist_le`,
-  `polySmudging_castPoly_dist_le`: shifting `polyUniformPMF d B_sm` by `± e` with `‖e‖_∞ ≤ B_e`
-  incurs statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`.
+* `polySmudging_closeTo`, `polySmudging_sub_closeTo`: shifting `polyUniformPMF d B_sm` by `± e`
+  with `‖e‖_∞ ≤ B_e` incurs statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`.
 
 ## References
 
@@ -149,23 +144,6 @@ theorem intUniform_shift_closeTo (B : ℕ) (δ : ℤ) :
     push_cast
     rfl
 
-/-- 1D integer smudging (total variation): half the Mathlib `tvDist` between `intUniformPMF B`
-and its shift by `δ` is at most `|δ| / (2 * B + 1)`. -/
-theorem intUniform_shift_tvDist_le (B : ℕ) (δ : ℤ) :
-    MeasureTheory.tvDist (intUniformPMF B).toMeasure
-        ((intUniformPMF B).map (· + δ)).toMeasure / 2 ≤
-      (|δ| : ℝ) / (2 * (B : ℝ) + 1) := by
-  have hnn : (0 : ℝ) ≤ (|δ| : ℝ) / (2 * (B : ℝ) + 1) := by positivity
-  have h := (closeTo_ofReal_iff_tvDist_le hnn).mp (intUniform_shift_closeTo B δ)
-  linarith
-
-/-- 1D integer smudging (`dist` on any finite postprocessing): pushing `intUniformPMF B` and
-its `δ`-shift through any map into a `Fintype` incurs statistical distance `≤ |δ| / (2 * B + 1)`. -/
-theorem intUniform_shift_dist_le {β : Type*} [Fintype β] (B : ℕ) (δ : ℤ) (f : ℤ → β) :
-    dist ((intUniformPMF B).map f) (((intUniformPMF B).map (· + δ)).map f) ≤
-      (|δ| : ℝ) / (2 * (B : ℝ) + 1) :=
-  (closeTo_ofReal_iff_dist_le (by positivity)).mp ((intUniform_shift_closeTo B δ).map f)
-
 /-- Polynomial smudging (`CloseTo`): for any `e : Negacyclic ℤ d` with `‖e‖_∞ ≤ B_e`,
 shifting `polyUniformPMF d B_sm` by `+ e` incurs statistical distance at most
 `(d * B_e : ℝ) / (2 * B_sm + 1)`. -/
@@ -206,23 +184,5 @@ theorem polySmudging_sub_closeTo {d B_e B_sm : ℕ} (e : Negacyclic ℤ d)
     funext fun x => sub_eq_add_neg x e
   rw [hsub]
   exact polySmudging_closeTo (-e) hneg
-
-/-- Polynomial smudging (`dist` on any finite postprocessing): pushing `polyUniformPMF d B_sm`
-and its `e`-shift through any map `f : Negacyclic ℤ d → β` into a `Fintype` satisfies
-`dist ≤ (d * B_e : ℝ) / (2 * B_sm + 1)`. -/
-theorem polySmudging_dist_le {β : Type*} [Fintype β] {d B_e B_sm : ℕ} (e : Negacyclic ℤ d)
-    (he : ∀ i : Fin d, |e.coeffs i| ≤ (B_e : ℤ)) (f : Negacyclic ℤ d → β) :
-    dist ((polyUniformPMF d B_sm).map f) (((polyUniformPMF d B_sm).map (· + e)).map f) ≤
-      ((d : ℝ) * (B_e : ℝ)) / (2 * (B_sm : ℝ) + 1) :=
-  (closeTo_ofReal_iff_dist_le (by positivity)).mp ((polySmudging_closeTo e he).map f)
-
-/-- Modular polynomial smudging: pushing `polyUniformPMF d B_sm` and its `e`-shift modulo `q`
-via `castPoly` incurs statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`. -/
-theorem polySmudging_castPoly_dist_le {d q B_e B_sm : ℕ} [NeZero q] (e : Negacyclic ℤ d)
-    (he : ∀ i : Fin d, |e.coeffs i| ≤ (B_e : ℤ)) :
-    dist ((polyUniformPMF d B_sm).map (castPoly (q := q)))
-        (((polyUniformPMF d B_sm).map (· + e)).map (castPoly (q := q))) ≤
-      ((d : ℝ) * (B_e : ℝ)) / (2 * (B_sm : ℝ) + 1) :=
-  polySmudging_dist_le e he (castPoly (q := q))
 
 end Cslib.Crypto.RLWE.ThresholdFHE

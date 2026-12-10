@@ -23,9 +23,9 @@ ciphertexts over `Negacyclic (ZMod q) d`, supporting both:
 
 1. **Additive `n`-of-`n` secret sharing** (`partialScaled`, `bfvPartial`, `bgvPartial`, `combine`,
    `bfvDecrypt`, `bgvDecrypt`, `bfv_decrypt_correct_of_sum`, `bfv_decrypt_correct`,
-   `bfv_decrypt_correct_of_dvd`, `bgv_decrypt_correct_of_sum`, `bgv_decrypt_correct`): exact
-   recovery whenever `2 * (t * (B_e + |S| * B_sm) + (q % t) * (t - 1)) < q` (BFV) or
-   `2 * (B_e + |S| * t * B_sm) < q` (BGV).
+   `bgv_decrypt_correct_of_sum`, `bgv_decrypt_correct`): exact recovery whenever
+   `2 * (t * (B_e + |S| * B_sm) + (q % t) * (t - 1)) < q` (BFV) or `2 * (B_e + |S| * t * B_sm) < q`
+   (BGV).
 2. **General monotone access structures via CNF / replicated secret sharing**
    (`replicatedOwner`, `replicatedEffectiveShare`, `sum_replicatedEffectiveShare_ofAdditive`,
    `sum_replicatedEffectiveShare`, `bfv_replicated_decrypt_correct`,
@@ -77,10 +77,6 @@ theorem partialScaled_one {d q : ℕ} (ct : Ciphertext d q)
     (s_i : Negacyclic (ZMod q) d) (e_sm : Negacyclic ℤ d) :
     partialScaled 1 ct s_i e_sm = bfvPartial ct s_i e_sm := by
   simp [partialScaled, bfvPartial]
-
-theorem partialScaled_nat (t : ℕ) {d q : ℕ} (ct : Ciphertext d q)
-    (s_i : Negacyclic (ZMod q) d) (e_sm : Negacyclic ℤ d) :
-    partialScaled (t : ℤ) ct s_i e_sm = bgvPartial t ct s_i e_sm := rfl
 
 /-- Combine partial decryption shares over a participating coalition `S`:
 `ct.body - ∑ i ∈ S, partials i`. -/
@@ -164,20 +160,6 @@ theorem bfv_decrypt_correct {d t q n B_e B_sm : ℕ} [NeZero t]
   bfv_decrypt_correct_of_sum Finset.univ s s_share hs ct m e e_sm hphase he
     (fun i _ => hsm i) (by simpa using hq)
 
-/-- Additive `n`-of-`n` threshold BFV decryption correctness when `t ∣ q`: simplifies the noise
-budget to `2 * (t * (B_e + n * B_sm)) < q`. -/
-theorem bfv_decrypt_correct_of_dvd {d t q n B_e B_sm : ℕ} [NeZero t]
-    (hdvd : t ∣ q) (s : Negacyclic (ZMod q) d) (s_share : Fin n → Negacyclic (ZMod q) d)
-    (hs : ∑ i : Fin n, s_share i = s) (ct : Ciphertext d q)
-    (m : Negacyclic (ZMod t) d) (e : Negacyclic ℤ d) (e_sm : Fin n → Negacyclic ℤ d)
-    (hphase : ct.phase s = castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m + e))
-    (he : ∀ k : Fin d, |e.coeffs k| ≤ (B_e : ℤ))
-    (hsm : ∀ i : Fin n, ∀ k : Fin d, |(e_sm i).coeffs k| ≤ (B_sm : ℤ))
-    (hq : 2 * (t * (B_e + n * B_sm)) < q) :
-    bfvDecrypt t Finset.univ ct (fun i => bfvPartial ct (s_share i) (e_sm i)) = m :=
-  bfv_decrypt_correct s s_share hs ct m e e_sm hphase he hsm
-    (by rw [Nat.mod_eq_zero_of_dvd hdvd, zero_mul, add_zero]; exact hq)
-
 /-- General coalition threshold BGV decryption correctness: any coalition `S` holding additive
 shares `∑ i ∈ S, s_share i = s` recovers `m` whenever `2 * (B_e + S.card * t * B_sm) < q`. -/
 theorem bgv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ}
@@ -192,8 +174,9 @@ theorem bgv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ}
   let v_tot : Negacyclic ℤ d := v - (t : ℤ) • ∑ i ∈ S, e_sm i
   have hph : (⟨0, combine S ct (fun i => bgvPartial t ct (s_share i) (e_sm i))⟩ :
       Ciphertext d q).phase 0 = castPoly v_tot := by
-    have hc := combine_scaled_eq S (t : ℤ) s s_share hs ct e_sm
-    simp only [partialScaled_nat] at hc
+    have hc : combine S ct (fun i => bgvPartial t ct (s_share i) (e_sm i)) =
+        ct.phase s - castPoly ((t : ℤ) • ∑ i ∈ S, e_sm i) :=
+      combine_scaled_eq S (t : ℤ) s s_share hs ct e_sm
     rw [Ciphertext.phase, mul_zero, sub_zero, hc, hphase, ← map_sub]
   have hmod' : castPoly (q := t) v_tot = m := by
     rw [map_sub, hmod, castPoly_smul_self, sub_zero]

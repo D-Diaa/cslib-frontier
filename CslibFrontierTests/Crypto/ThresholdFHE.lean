@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE
+import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum
@@ -22,8 +23,10 @@ B_sm = 64, q = 2048`:
 1. 3-party additive threshold BFV decryption (`772 < 2048`) and BGV decryption (`774 < 2048`).
 2. `(2, 3)` replicated-SS threshold BFV and BGV decryption for authorized coalition `S = {0, 1}`.
 3. Modular polynomial smudging statistical distance `≤ 4 / 129`.
-4. Unconditional statistical simulation distance `≤ 4 / 129` for both additive 3-party BFV/BGV
-   (corrupt `{0, 1}`) and `(2, 3)` replicated-SS BFV/BGV (corrupt `{2}`, authorized `{0, 1}`).
+4. Unconditional statistical simulation distance `≤ 4 / 129` for additive 3-party BFV/BGV
+   (corrupt `{0, 1}`), disjoint `(2, 3)` replicated-SS BFV/BGV (corrupt `{2}`, authorized
+   `{0, 1}`), and overlapping `(2, 3)` replicated-SS BFV/BGV (corrupt `{0}`, authorized
+   `{0, 1}`).
 -/
 
 set_option linter.privateModule false
@@ -66,10 +69,13 @@ theorem witness_threshFHE_d4_n3_t2_q2048 :
     let ct_bgv := BGV.encrypt 2 witnessS witnessA witnessE witnessM
     let S2 : Finset (Fin 3) := {0, 1}
     let C1 : Finset (Fin 3) := {2}
+    let C1_overlap : Finset (Fin 3) := {0}
     let C2 : Finset (Fin 3) := {0, 1}
     have hEmpty : ¬ witnessAccess.authorized ∅ := by simp [witnessAccess]
     have hS2 : witnessAccess.authorized S2 := by simp [witnessAccess, S2]
     have hC1 : ¬ witnessAccess.authorized C1 := by simp [witnessAccess, C1]
+    have hC1_overlap : ¬ witnessAccess.authorized C1_overlap := by
+      simp [witnessAccess, C1_overlap]
     have hC2 : C2 ≠ Finset.univ := by decide
     bfvDecrypt 2 Finset.univ ct_bfv
         (fun i => bfvPartial ct_bfv (witnessShares i) (witnessSmudge i)) = witnessM ∧
@@ -97,16 +103,25 @@ theorem witness_threshFHE_d4_n3_t2_q2048 :
         (bfvReplicatedSim witnessAccess S2 hS2 64 ct_bfv witnessM C1 hC1) ≤ (4 : ℝ) / 129 ∧
     dist (bgvReplicatedReal witnessAccess hEmpty S2 hS2 2 64 witnessS ct_bgv C1)
         (bgvReplicatedSim witnessAccess S2 hS2 2 64 ct_bgv witnessM C1 hC1) ≤
+        (4 : ℝ) / 129 ∧
+    dist (bfvReplicatedReal witnessAccess hEmpty S2 hS2 64 witnessS ct_bfv C1_overlap)
+        (bfvReplicatedSim witnessAccess S2 hS2 64 ct_bfv witnessM C1_overlap hC1_overlap) ≤
+        (4 : ℝ) / 129 ∧
+    dist (bgvReplicatedReal witnessAccess hEmpty S2 hS2 2 64 witnessS ct_bgv C1_overlap)
+        (bgvReplicatedSim witnessAccess S2 hS2 2 64 ct_bgv witnessM C1_overlap hC1_overlap) ≤
         (4 : ℝ) / 129 := by
   dsimp only
   set ct_bfv := BFV.encrypt 2 witnessS witnessA witnessE witnessM
   set ct_bgv := BGV.encrypt 2 witnessS witnessA witnessE witnessM
   let S2 : Finset (Fin 3) := {0, 1}
   let C1 : Finset (Fin 3) := {2}
+  let C1_overlap : Finset (Fin 3) := {0}
   let C2 : Finset (Fin 3) := {0, 1}
   have hEmpty : ¬ witnessAccess.authorized ∅ := by simp [witnessAccess]
   have hS2 : witnessAccess.authorized S2 := by simp [witnessAccess, S2]
   have hC1 : ¬ witnessAccess.authorized C1 := by simp [witnessAccess, C1]
+  have hC1_overlap : ¬ witnessAccess.authorized C1_overlap := by
+    simp [witnessAccess, C1_overlap]
   have hC2 : C2 ≠ Finset.univ := by decide
   have hS2_card : S2.card = 2 := by decide
   have hsum : ∑ i : Fin 3, witnessShares i = witnessS := by
@@ -134,7 +149,7 @@ theorem witness_threshFHE_d4_n3_t2_q2048 :
     rw [hS2_card]; norm_num
   have hq_bgv_rep : 2 * (3 + S2.card * 2 * 64) < 2048 := by
     rw [hS2_card]; norm_num
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact bfv_decrypt_correct witnessS witnessShares hsum ct_bfv
       witnessM witnessE witnessSmudge hph_bfv he hsm (by decide)
   · exact bgv_decrypt_correct witnessS witnessShares hsum ct_bgv
@@ -146,8 +161,8 @@ theorem witness_threshFHE_d4_n3_t2_q2048 :
       bgv_replicated_decrypt_correct witnessAccess hEmpty S2 hS2 r
         witnessS ct_bgv (centerLiftPoly witnessM + ((2 : ℕ) : ℤ) • witnessE) witnessM
         witnessSmudge hph_bgv hmod_bgv hv_bgv (fun i _ => hsm i) hq_bgv_rep⟩
-  · exact (polySmudging_castPoly_dist_le (q := 2048) (B_e := 1) (B_sm := 64)
-      witnessE he).trans_eq h4129
+  · exact (Cslib.Probability.closeTo_ofReal_iff_dist_le (by positivity)).mp
+      ((polySmudging_closeTo witnessE he).map (castPoly (q := 2048))) |>.trans_eq h4129
   · exact (bfv_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
       witnessS ct_bfv witnessM witnessE hph_bfv he C2 hC2).trans_eq h4129
   · exact (bgv_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
@@ -158,5 +173,11 @@ theorem witness_threshFHE_d4_n3_t2_q2048 :
   · exact (bgv_replicated_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
       witnessAccess hEmpty S2 hS2 witnessS ct_bgv witnessM witnessE hph_bgv he C1 hC1).trans_eq
       h4129
+  · exact (bfv_replicated_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
+      witnessAccess hEmpty S2 hS2 witnessS ct_bfv witnessM witnessE hph_bfv he
+      C1_overlap hC1_overlap).trans_eq h4129
+  · exact (bgv_replicated_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
+      witnessAccess hEmpty S2 hS2 witnessS ct_bgv witnessM witnessE hph_bgv he
+      C1_overlap hC1_overlap).trans_eq h4129
 
 end CslibFrontierTests.Crypto.ThresholdFHE
