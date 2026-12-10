@@ -21,5 +21,5 @@ Umbrella module re-exporting the GIKM multi-server information-theoretic SPIR de
   semi-honest two-server, subcube, and Shamir SPIR instances.
 * `CslibFrontier.Crypto.Protocols.PIR.Symmetric.GIKM.Malicious`: truth-table CDS built on
   `Cslib.Crypto.Protocols.MPC.CDSScheme`, the PIR + CDS malicious-user SPIR compiler, and
-  malicious-user two-server and Shamir SPIR instances.
+  truth-table malicious-user two-server and Shamir SPIR instances.
 -/
