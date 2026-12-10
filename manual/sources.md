@@ -8730,6 +8730,15 @@ Michael O. Rabin.
 Section 2 (pp. 337–338) decomposes the file into blocks of `m` symbols and reconstructs a block from any `m` selected rows, p. 339 instantiates the dispersal vectors as Vandermonde rows `(1, α_i, …, α_i^(m - 1))` at distinct evaluation points `α_i`, and p. 340 notes possible disclosure of partial information from fewer than `m` pieces.
 Formalized for a single field-symbol block over arbitrary fields (using `Cslib.Code.reedSolomonEncode` and `Cslib.Code.reedSolomonErasureDecode` via Lagrange interpolation in [ReedSolomon.lean](../CslibFrontier/Foundations/Data/Code/ReedSolomon.lean)); multi-block packing, matrix inversion, partial-disclosure analysis, bit-length accounting, and computational bounds stay open.
 
+<a id="rabinbenor1989"></a>
+## rabinbenor1989
+
+Tal Rabin and Michael Ben-Or.
+"Verifiable Secret Sharing and Multiparty Protocols with Honest Majority."
+*Proceedings of the Twenty-First Annual ACM Symposium on Theory of Computing (STOC '89)*, 73–85, 1989 (bibliography key `RabinBenOr1989`). https://doi.org/10.1145/73007.73014 ; OpenAlex `W1965492831`.
+Bibliographic metadata was verified via Crossref and OpenAlex on 2026-12-10 UTC; the ACM full-text PDF is gated behind an anti-bot challenge and was not inspected locally in this pass, so internal section and theorem locators are not cited against the primary PDF.
+Cited as background motivation by [ICSignature.lean](../CslibFrontier/Crypto/Protocols/MPC/ICSignature.lean) and [ICPAuthenticatedShamir.lean](../CslibFrontier/Crypto/Protocols/MPC/ICPAuthenticatedShamir.lean), which generalize unit-key IC-signatures to finite fields and formalize the intermediate honest-dealer ICP-authenticated `(t, n)` Shamir sharing and reconstruction step (`2t + 1 ≤ n`, rushing corrupt openings); corrupt-dealer weak secret sharing, dealer consistency/dispute resolution, and active honest-majority MPC multiplication remain open under [#10426](https://github.com/cslib-community/cslib-frontier/issues/10426).
+
 <a id="radhakrishnan97"></a>
 ## radhakrishnan97
 
