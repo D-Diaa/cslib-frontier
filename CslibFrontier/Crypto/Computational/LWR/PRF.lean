@@ -23,7 +23,6 @@ import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
 import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Computability.Probabilistic.PPT.Composition
 import CslibFrontier.Crypto.Computational.LWE.Module.Native
-import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
@@ -93,8 +92,13 @@ This module formalizes three pseudorandom-function constructions from Learning W
   `s ∈ {0, 1}^κ` so `lwrPRG` depends only on the `κ`-bit seed; neither `FixedMatrixBinaryLWR` nor
   random-matrix `DecisionModuleLWRWith` is proved to imply the other without fixing `A` and taking
   binary secrets, and `FixedMatrixBinaryLWR` is marked `novel to this library`.
-* For the ROM PRF, queries are fixed-width `inLen κ`-bit words with `encList encNat` / `encNat`
-  wire encodings (`lwrRomWordOracle`), rejecting malformed words with `[]`.
+* For the BLMR '13 results (`Cslib.Crypto.lwr_almostKeyHomomorphic`,
+  `Cslib.Crypto.lwrRomWordPRF_secure_of_decisionModuleLWRWith`),
+  `[BonehLewiMontgomeryRaghunathan2013]` relies on Crossref/OpenAlex bibliographic metadata only
+  (primary PDF not inspected locally, so internal BLMR '13 theorem/page locators remain unverified
+  and its results registry entry `"blmr13-lwr-prf"` stays at `review := .recorded`).
+* For the ROM PRF, queries are fixed-width `inLen κ`-bit words with `encList encNat` /
+  `encNat` wire encodings (`lwrRomWordOracle`), rejecting malformed words with `[]`.
 
 ## References
 
@@ -102,7 +106,8 @@ This module formalizes three pseudorandom-function constructions from Learning W
   Lattices*][BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 (PDF p. 7) and Section 3,
   Definition 3.1, printed p. 11 (PDF p. 11 in the September 29, 2011 version).
 * [D. Boneh, K. Lewi, H. Montgomery, A. Raghunathan, *Key Homomorphic PRFs and Their
-  Applications*][BonehLewiMontgomeryRaghunathan2013].
+  Applications*][BonehLewiMontgomeryRaghunathan2013] (bibliographic metadata verified only; internal
+  theorem/page locators unverified).
 * [O. Goldreich, S. Goldwasser, S. Micali, *How to Construct Random Functions*][GGM1986],
   Sections 3.2–3.3, Theorem 3.
 -/
@@ -149,8 +154,9 @@ theorem lwr_modulusSwitch_almostAdd {q p : ℕ} (hq : q ≠ 0) (x y : ZMod q) :
   simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hmem ⊢
   rcases hmem with h | h | h <;> simp [h]
 
-/-- **BLMR '13 Almost Key-Homomorphism** ([BonehLewiMontgomeryRaghunathan2013]): for all
-`s₁, s₂, a : Fin d → ZMod q` (`q ≠ 0`),
+/-- Almost key-homomorphism over `ZMod p` (registered at `review := .recorded` under
+`"blmr13-lwr-prf"`, primary PDF of `[BonehLewiMontgomeryRaghunathan2013]` not inspected locally):
+for all `s₁, s₂, a : Fin d → ZMod q` (`q ≠ 0`),
 `⌊(p/q) · ⟨a, s₁⟩⌉ + ⌊(p/q) · ⟨a, s₂⟩⌉ - ⌊(p/q) · ⟨a, s₁ + s₂⟩⌉ ∈ {-1, 0, 1} ⊆ ZMod p`. -/
 theorem lwr_almostKeyHomomorphic {d q p : ℕ} (hq : q ≠ 0) (s₁ s₂ a : Fin d → ZMod q) :
     (ZMod.modulusSwitch p (a ⬝ᵥ s₁) + ZMod.modulusSwitch p (a ⬝ᵥ s₂) -

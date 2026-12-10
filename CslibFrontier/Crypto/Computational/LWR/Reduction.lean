@@ -65,9 +65,10 @@ via the two explicit reductions `ModuleLWR.roundedDistinguisher` and
   `ℤ_q[X] / (X^n + 1)` rather than unstructured `LWE_{n,q,χ}` / `LWR_{n,q,p}` (`n = 1`) or
   `RLWR_{R,q,p}` (`d = 1`), and assumes binary polynomial-time schedules `q, p, B` plus explicit
   negligibility of the border-collision and modulus-switching uniformity terms.
-* Rather than testing a `2B`-expanded border around `b = A s + e`, the reduction directly tests
-  `Border_B` via `isRoundingBorder_of_add_modulusSwitch_ne`, halving the border term from
-  `4mnBp/q` to `2mnBp/q`.
+* The rounding-border predicate `IsRoundingBorder q p B` matches `[BanerjeePeikertRosen2012]`'s
+  bad event `BAD := ⌊b + [-B, B]⌉_p ≠ {⌊b⌉_p}` (`Section 3.1, Theorem 3.2`, pp. 12–13), with a
+  slightly tighter per-coordinate border cardinality bound `2 * B * p / q` in place of
+  `(2 * B + 1) * p / q`.
 * The concrete error bound handles `B`-bounded errors deterministically on the distribution
   support rather than allowing an extra `negl(n)` error tail above `B`.
 
