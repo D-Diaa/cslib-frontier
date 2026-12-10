@@ -33,12 +33,19 @@ development:
    `prefixFreeMD_stopBitEncode_indifferentiable` (after [CoronDodisMalinaudPuniya2005]).
 4. **Sponge Indifferentiability**
    (`CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.Sponge`):
-   `simSpongeRF`, `simSpongeRP`, `spongeRF_indifferentiable` (`Q² / |C|`),
+   `simSpongeRF`, `simSpongeRP`, `simSpongeRF_queryBounded`, `simSpongeRP_queryBounded`,
+   `spongeRF_indifferentiable` (`Q² / |C|`),
    `spongeRP_indifferentiable` (`Q² / |C| + Q (Q - 1) / (2 |R| |C|)`), and instantiations with
    `Cslib.BitString.pad10star` (after [BertoniDaemenPeetersVanAssche2008]).
 
 ## Scope
 
+* **Information-theoretic / query-bounded model:** `plainMD_not_indifferentiable`,
+  `prefixFreeMD_indifferentiable`, `spongeRF_indifferentiable`, and `spongeRP_indifferentiable`
+  are information-theoretic query-bounded results (`IndiffDistinguisher.CostBounded` and
+  `IndiffSimulator.QueryBounded`) with no computational runtime restrictions; `QueryBounded 1` for
+  `simPrefixFreeMD`, `simSpongeRF`, and `simSpongeRP` bounds ideal-functionality `F`-queries **per
+  `P`-call**.
 * **Citation status (unregistered hub):** `[MaurerRennerHolenstein2004]`,
   `[CoronDodisMalinaudPuniya2005]`, and `[BertoniDaemenPeetersVanAssche2008]` are cited as
   background from bibliographic metadata only; primary PDFs were not inspected locally, so internal
