@@ -170,10 +170,8 @@ with the `m` Galois expansion keys under the same secret `z`. -/
     (m_scaled : Negacyclic (ZMod Q) (2 ^ m')) :
     PMF (Ciphertext (2 ^ m') Q × ExpandKey m m' Q ℓ) := do
   let ksks ← uniformExpandKey m m' Q ℓ
-  let z ← secretLaw
-  let a ← PMF.uniformOfFintype (Negacyclic (ZMod Q) (2 ^ m'))
-  let e ← errorLaw
-  return (⟨a, a * z + e + m_scaled⟩, ksks)
+  let ct ← shiftCtLaw secretLaw errorLaw m_scaled
+  return (ct, ksks)
 
 /-- Ideal uniform joint law `(ct_unif, ksks_unif)` on `Ciphertext (2 ^ m') Q × ExpandKey`. -/
 @[expose] noncomputable def uniformLaw (m m' Q ℓ : ℕ) [NeZero Q] :
@@ -189,15 +187,8 @@ private theorem withUniformKeyLaw_eq_moduleLWE_bind {m m' Q ℓ : ℕ} [NeZero Q
       (uniformExpandKey m m' Q ℓ).bind fun ksks =>
         (ModuleLWE.sampleLaw secretLaw errorLaw).map fun p =>
           (shiftCt m_scaled (pairToCtEquiv (2 ^ m') Q p), ksks) := by
-  unfold withUniformKeyLaw ModuleLWE.sampleLaw
-  simp only [pmf_norm]
-  refine congrArg (PMF.bind _) (funext fun ksks => congrArg (PMF.bind _) (funext fun z => ?_))
-  relabel_uniform ← matPolyEquiv (2 ^ m') Q with A
-  refine congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_)
-  refine Prod.ext (Ciphertext.ext rfl ?_) rfl
-  have hA : (matPolyEquiv (2 ^ m') Q A).coeffs = A 0 0 := rfl
-  ext i
-  simp [hA, shiftCt, pairToCtEquiv_apply, ModuleLWE.sample, moduleSISMap]
+  simp only [withUniformKeyLaw, shiftCtLaw_eq_moduleLWE_map, pmf_norm]
+  rfl
 
 /-- Concrete hybrid advantage bound for `(ct_s, ksks)` vs uniform: decomposes the distinguishing
 advantage into the circular-security gap of the `m` Galois keys `{2^{m'} / 2^r + 1}` and a single
@@ -367,18 +358,13 @@ private theorem uniformCiphertext_map_encodeCiphertext (d Q : ℕ) [NeZero Q] :
       (uniformCiphertext d Q).map encodeCiphertext := by
   let ePair : (Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) × (Fin d → ZMod Q)) ≃
       (Negacyclic (ZMod Q) d × Negacyclic (ZMod Q) d) :=
-    (matPolyEquiv d Q).prodCongr
-      { toFun := Negacyclic.ofCoeffs, invFun := Negacyclic.coeffs
-        left_inv := fun _ => rfl, right_inv := fun _ => rfl }
+    (matPolyEquiv d Q).prodCongr Negacyclic.coeffsEquiv.symm
   rw [uniformCiphertext]
   simp only [pmf_norm]
   relabel_uniform ePair with p
   rcases p with ⟨A, v⟩
   refine congrArg (encProd encBits (encList encNat)) (Prod.ext ?_ ?_)
-  · refine congrArg ModuleSIS.encodeMatrix (Matrix.ext fun i j => ?_)
-    fin_cases i
-    fin_cases j
-    rfl
+  · exact congrArg ModuleSIS.encodeMatrix ((matPolyEquiv d Q).symm_apply_apply A).symm
   · refine List.ext_getElem (by simp) fun c hc _ => ?_
     have hc' : c < d := by simpa using hc
     have hidx : (⟨c, by simpa using hc'⟩ : Fin (1 * d)) = finProdFinEquiv (0, ⟨c, hc'⟩) := by
@@ -433,8 +419,7 @@ theorem exists_isPPTOn_approxUniformCiphertext :
         List.ofFn fun i : Fin d => (M 0 0 i).val)
     let g : (Fin d → ZMod Q) → List ℕ := fun v => List.ofFn fun i => (v i).val
     let eVec : Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q) ≃ (Fin d → ZMod Q) :=
-      (matPolyEquiv d Q).trans
-        ⟨Negacyclic.coeffs, Negacyclic.ofCoeffs, fun _ => rfl, fun _ => rfl⟩
+      (matPolyEquiv d Q).trans Negacyclic.coeffsEquiv
     have hL : (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod Q))).map
         (fun M => List.ofFn fun i : Fin d => (M 0 0 i).val) =
         (PMF.uniformOfFintype (Fin d → ZMod Q)).map g := by
@@ -568,22 +553,15 @@ theorem indistinguishable_withUniformKeyEnsemble_of_circularSecure
     unfold circularRealEnsemble realEnsemble withKeyLaw
     simp only [pmf_norm]
     refine congrArg (PMF.bind _) (funext fun z => congrArg (PMF.bind _) (funext fun ksks => ?_))
-    have hmat : (PMF.uniformOfFintype
-          (Matrix (Fin 1) (Fin 1) (Fin (2 ^ m' κ) → ZMod (Q κ)))).map
-          (matPolyEquiv (2 ^ m' κ) (Q κ)) =
-        PMF.uniformOfFintype (Negacyclic (ZMod (Q κ)) (2 ^ m' κ)) :=
-      PMF.uniformOfFintype_map_equiv (matPolyEquiv (2 ^ m' κ) (Q κ))
-    rw [← hmat, PMF.bind_map]
+    rw [← uniform_map_ofCoeffs_mat, PMF.bind_map]
     dsimp only [Function.comp_def]
     refine congrArg (PMF.bind _) (funext fun A =>
       congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
     simp only [postShift, sw, encodeExpandAndSample, encodeExpandPair, Decoder.decode_enc,
       shiftWord_encodeSample]
     refine congrArg (encProd encBits encBits) (Prod.ext (congrArg ModuleLWE.encodeSample
-      (congrArg (pairToCtEquiv _ _).symm (Ciphertext.ext rfl ?_))) rfl)
-    have hmatA : (matPolyEquiv (2 ^ m' κ) (Q κ) A).coeffs = A 0 0 := rfl
-    ext i
-    simp [hmatA, shiftCt, pairToCtEquiv_apply, ModuleLWE.sample, moduleSISMap]
+      (congrArg (pairToCtEquiv _ _).symm ?_)) rfl)
+    simp only [shiftCt, pairToCtEquiv_apply, ofCoeffs_sample_one]
   have hR : (fun κ => (circularIdealEnsemble m m' Q ℓ secret error κ).map (postShift κ)) =
       withUniformKeyEnsemble m m' Q ℓ secret error m_scaled := funext fun κ => by
     unfold circularIdealEnsemble withUniformKeyEnsemble
