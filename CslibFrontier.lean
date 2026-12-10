@@ -4901,6 +4901,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.OddForm
 public import CslibFrontier.Computability.Complexity.Classes.P
 public import CslibFrontier.Computability.Complexity.Classes.BPP.Derandomization.Generator
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.StreamBatch
+public import CslibFrontier.Computability.WordRAM.Resizable.RegisterReduce
 public import CslibFrontier.Probability.OptimalStopping.Basic
 public import CslibFrontier.Computability.PCP.BinaryAlphabetConstraint
 public import CslibFrontier.Computability.Circuit.Boolean.Karatsuba
@@ -8341,6 +8342,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Iteration.TransientWin
 public import CslibFrontier.Computability.Complexity.Classes.ParityP
 public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin
 public import CslibFrontier.Computability.Complexity.Classes.BPP
+public import CslibFrontier.Computability.WordRAM.Resizable.RandomizedRename
 public import CslibFrontier.DataStructure.RangeAggregate.LazyProduct
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.ReadSymbol
 public import CslibFrontier.Foundations.Combinatorics.VanDerWaerdenSchrijver
