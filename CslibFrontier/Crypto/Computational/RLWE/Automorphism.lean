@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Algebra.Negacyclic.Map
 public import CslibFrontier.Crypto.Computational.SIS.Polynomial
 public import Mathlib.Data.ZMod.Basic
 
@@ -93,39 +94,7 @@ open Cslib
 
 /-! ### Coefficient Ring Maps and Negacyclic Monomials -/
 
-/-- Lift a coefficient ring homomorphism `f : R →+* S` coefficientwise to a ring homomorphism
-`Negacyclic R d →+* Negacyclic S d`. -/
-@[expose] def mapPoly {R S : Type*} [CommRing R] [CommRing S] {d : ℕ} (f : R →+* S) :
-    Negacyclic R d →+* Negacyclic S d where
-  toFun p := Negacyclic.ofCoeffs (f ∘ p.coeffs)
-  map_one' := by
-    ext i
-    simp only [Function.comp_apply, Negacyclic.coeffs_one]
-    split_ifs <;> simp
-  map_mul' p q := by
-    ext i
-    simpa only [Negacyclic.coeffs_ofCoeffs, Negacyclic.coeffs_mul] using
-      congrFun (map_negacyclicMul f p.coeffs q.coeffs) i
-  map_zero' := by
-    ext i
-    simp
-  map_add' p q := by
-    ext i
-    simp
-
-@[simp] theorem coeffs_mapPoly {R S : Type*} [CommRing R] [CommRing S] {d : ℕ}
-    (f : R →+* S) (p : Negacyclic R d) (i : Fin d) :
-    (mapPoly f p).coeffs i = f (p.coeffs i) := rfl
-
-/-- Coefficientwise reduction of an integer negacyclic polynomial modulo `q`. -/
-abbrev castPoly {d q : ℕ} : Negacyclic ℤ d →+* Negacyclic (ZMod q) d :=
-  mapPoly (Int.castRingHom (ZMod q))
-
-theorem mapPoly_smul {R S : Type*} [CommRing R] [CommRing S] {d : ℕ}
-    (f : R →+* S) (r : R) (p : Negacyclic R d) :
-    mapPoly f (r • p) = f r • mapPoly f p := by
-  ext i
-  simp
+export Cslib.Negacyclic (mapPoly coeffs_mapPoly castPoly mapPoly_smul)
 
 /-- The monomial `X^e mod (X^d + 1)` in `Negacyclic R d`: coefficient `(-1)^(e / d)` at degree
 `e % d` and `0` elsewhere. -/
