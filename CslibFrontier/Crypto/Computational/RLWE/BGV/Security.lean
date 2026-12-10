@@ -33,8 +33,8 @@ encryption over `Negacyclic (ZMod q) d`:
    preserving uniformity.
 2. **Asymptotic fixed-message confidentiality from rank-1 `DecisionModuleLWEWith` /
    `DecisionModuleLWE`** (`fixedMessage_of_moduleLWEWith`, `fixedMessage_of_moduleLWE`): a private
-   polynomial-time word realization of the scale-and-shift map feeds the shared rank-one transport
-   `Cslib.Crypto.RLWE.indistinguishable_uniform_of_moduleLWEWith_map`, proving computational
+   polynomial-time word realization of the scale-and-shift map transports
+   `DecisionModuleLWEWith.encoded` (`ComputationallyIndistinguishable.map`), proving computational
    indistinguishability of single encryptions of any two preselected poly-time computable
    plaintext families.
 3. **Evaluation-key joint pseudorandomness and fixed-message confidentiality** (`EvalKeyPair`,
@@ -421,17 +421,30 @@ theorem fixedMessage_of_moduleLWEWith (d q t : ℕ → ℕ) [∀ κ, NeZero (q �
         (encodedEnsemble d q t (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m)
         (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q) := by
     let mq κ : Negacyclic (ZMod (q κ)) (d κ) := castPoly (centerLiftPoly (m κ))
-    refine indistinguishable_uniform_of_moduleLWEWith_map d q hlwe
-      (W := fun κ => scaleShiftWord (q κ) (t κ) (coeffResidues (mq κ)))
-      (computableInPolyTime_scaleShiftWord hq ht hm) (fun κ => ?_) (fun κ => ?_)
-    · rw [ModuleLWE.realEnsemble, encodedEnsemble, ciphertextLaw_eq_moduleLWE_map (hcop κ),
+    have hreal : ∀ κ,
+        (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) d q secret error κ).map
+            (scaleShiftWord (q κ) (t κ) (coeffResidues (mq κ))) =
+          encodedEnsemble d q t (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m κ :=
+      fun κ => by
+      rw [ModuleLWE.realEnsemble, encodedEnsemble, ciphertextLaw_eq_moduleLWE_map (hcop κ),
         PMF.map_comp, PMF.map_comp]
       exact congrArg (PMF.map · _) (scaleShiftWord_comp_encodeSample (m κ))
-    · rw [ModuleLWE.uniformEnsemble, PMF.map_comp,
+    have hunif : ∀ κ,
+        (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ).map
+            (scaleShiftWord (q κ) (t κ) (coeffResidues (mq κ))) =
+          ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ := fun κ => by
+      rw [ModuleLWE.uniformEnsemble, PMF.map_comp,
         show (scaleShiftWord (q κ) (t κ) (coeffResidues (mq κ)) ∘ ModuleLWE.encodeSample) =
           (ModuleLWE.encodeSample ∘ scaleShiftSample (t κ) (mq κ)) from
           funext fun p => scaleShiftWord_encodeSample (m κ) p,
         ← PMF.map_comp, uniform_map_scaleShiftSample (hcop κ) (mq κ)]
+    have hmap := hlwe.encoded.map
+      (f := fun κ => scaleShiftWord (q κ) (t κ) (coeffResidues (mq κ)))
+      (computableInPolyTime_scaleShiftWord hq ht hm)
+    rwa [show (fun κ => (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) d q secret error κ).map
+        (scaleShiftWord (q κ) (t κ) (coeffResidues (mq κ)))) = _ from funext hreal,
+      show (fun κ => (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ).map
+        (scaleShiftWord (q κ) (t κ) (coeffResidues (mq κ)))) = _ from funext hunif] at hmap
   exact (h_unif m₀ hm₀).trans (h_unif m₁ hm₁).symm
 
 /-- Asymptotic single-ciphertext fixed-message confidentiality of BGV from rank-1

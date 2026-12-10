@@ -12,6 +12,7 @@ import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.PPT
+import CslibFrontierTests.Crypto.RLWEZeroSecret
 
 /-!
 # Concrete Witnesses and Assumption Nonvacuity for BGV Evaluation and Confidentiality
@@ -248,9 +249,6 @@ theorem witness_leveled_d4_t2_L1 :
 
 /-! ### Nonvacuity of `BGV.CircularSecure` -/
 
-private noncomputable def zeroRank1Law : ℕ → PMF (Fin 1 → Fin 1 → ZMod 2) :=
-  fun _ => PMF.pure 0
-
 private def firstBPos (_ : ℕ) (word : List Bool) : ProbComp Bool :=
   pure (decide (0 < ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode word).2.headD 0))
 
@@ -275,15 +273,11 @@ private theorem distinguishingGame_zeroReal (κ : ℕ) :
       (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) (fun _ => 1) (fun _ => 2)
         zeroRank1Law zeroRank1Law κ)
       (firstBPos κ) = PMF.pure false := by
-  have hsample (A : Matrix (Fin 1) (Fin 1) (Fin 1 → ZMod 2)) :
-      ModuleLWE.sample A (0 : Fin 1 → Fin 1 → ZMod 2) 0 = 0 := by
-    ext i j
-    simp [ModuleLWE.sample]
   have hzero (A : Matrix (Fin 1) (Fin 1) (Fin 1 → ZMod 2)) :
       decide (0 < ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode
         (ModuleLWE.encodeSample (A, ModuleLWE.sample A (0 : Fin 1 → Fin 1 → ZMod 2) 0))).2.headD 0)
       = false := by
-    rw [firstBPos_decode, hsample]
+    rw [firstBPos_decode, zeroSecret_sample_eq_zero]
     rfl
   simp only [distinguishingGame_eq_bind, ModuleLWE.realEnsemble, ModuleLWE.sampleLaw, zeroRank1Law,
     firstBPos, pmf_norm, hzero, PMF.bind_const]
@@ -292,32 +286,10 @@ private theorem distinguishingGame_uniform_apply (κ : ℕ) :
     distinguishingGame
       (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) (fun _ => 1) (fun _ => 2) κ)
       (firstBPos κ) true = 2⁻¹ := by
-  simp only [distinguishingGame_eq_bind, ModuleLWE.uniformEnsemble, firstBPos,
-    PMF.monad_bind_eq_bind, PMF.bind_map, Function.comp_def, ProbComp.eval_pure, PMF.bind_apply,
-    tsum_fintype, PMF.uniformOfFintype_apply, firstBPos_decode]
-  rw [← Finset.mul_sum]
-  have hcard :
-      Fintype.card (Matrix (Fin 1) (Fin 1) (Fin 1 → ZMod 2) × (Fin 1 → Fin 1 → ZMod 2)) = 4 := by
-    decide
-  have hfilt :
-      (Finset.univ.filter fun p :
-          Matrix (Fin 1) (Fin 1) (Fin 1 → ZMod 2) × (Fin 1 → Fin 1 → ZMod 2) =>
-        true = decide (0 < (p.2 0 0).val)).card = 2 := by
-    decide
-  have hsum :
-      (∑ p : Matrix (Fin 1) (Fin 1) (Fin 1 → ZMod 2) × (Fin 1 → Fin 1 → ZMod 2),
-        PMF.pure (decide (0 < (p.2 0 0).val)) true) = 2 := by
-    have h1 :
-        (∑ p : Matrix (Fin 1) (Fin 1) (Fin 1 → ZMod 2) × (Fin 1 → Fin 1 → ZMod 2),
-          PMF.pure (decide (0 < (p.2 0 0).val)) true) =
-        ∑ p : Matrix (Fin 1) (Fin 1) (Fin 1 → ZMod 2) × (Fin 1 → Fin 1 → ZMod 2),
-          if true = decide (0 < (p.2 0 0).val) then (1 : ENNReal) else 0 :=
-      Finset.sum_congr rfl fun p _ => by simp [PMF.pure_apply]
-    rw [h1, Finset.sum_boole]
-    exact_mod_cast hfilt
-  rw [hcard, hsum, Nat.cast_ofNat, show (4 : ENNReal) = 2 * 2 by norm_num,
-    ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by simp)), mul_assoc,
-    ENNReal.inv_mul_cancel (by norm_num) (by simp), mul_one]
+  simpa only [distinguishingGame_eq_bind, ModuleLWE.uniformEnsemble, firstBPos,
+    PMF.monad_bind_eq_bind, PMF.bind_map, Function.comp_def, ProbComp.eval_pure,
+    firstBPos_decode] using uniform_rank1_mod2_prob_half (fun p => decide (0 < (p.2 0 0).val))
+    (by decide)
 
 /-- `BGV.CircularSecure` fails when the secret and error laws are point-mass zero at
 `d = 1, q = 2`: projecting to rank-1 `DecisionModuleLWEWith` gives constant distinguishing
