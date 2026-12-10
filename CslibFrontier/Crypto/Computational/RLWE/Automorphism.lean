@@ -131,10 +131,8 @@ theorem mapPoly_smul {R S : Type*} [CommRing R] [CommRing S] {d : ℕ}
 /-- Multiplying an integer negacyclic polynomial by `q` vanishes modulo `q`. -/
 theorem castPoly_smul_self {d q : ℕ} (p : Negacyclic ℤ d) :
     castPoly (q := q) ((q : ℤ) • p) = 0 := by
-  ext i
-  simp only [coeffs_mapPoly, Int.coe_castRingHom, Negacyclic.coeffs_smul, Pi.smul_apply,
-    smul_eq_mul, Int.cast_mul, Int.cast_natCast, ZMod.natCast_self, zero_mul,
-    Negacyclic.coeffs_zero, Pi.zero_apply]
+  rw [castPoly, mapPoly_smul]
+  simp
 
 /-- The monomial `X^e mod (X^d + 1)` in `Negacyclic R d`: coefficient `(-1)^(e / d)` at degree
 `e % d` and `0` elsewhere. -/
