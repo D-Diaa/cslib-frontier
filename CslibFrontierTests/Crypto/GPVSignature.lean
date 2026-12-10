@@ -19,7 +19,7 @@ Exercises:
 * Concrete Euclidean norm bound `gpvSIS_norm_le` for a nontrivial `SIS.IsSolution`;
 * Pointwise coset-Gaussian max-probability bound `gpvCosetGaussian_apply_le`;
 * Concrete `(1, 1)`-call-bounded ROM forger and two-vector `ProbComp` sampler exercising
-  `gpvSisProb_eq_sisAdvantage`, `gpv_euf_cma_to_sis`, and `gpv_euf_cma_to_sisAdvantage`.
+  `gpv_euf_cma_to_sis` with `gpvSisProb`.
 -/
 
 set_option linter.privateModule false
@@ -105,12 +105,6 @@ private theorem sampleConcreteForger_callBounded :
         OracleComp.IsCostBounded.liftBind_iff.mpr
           ⟨by simp [ROMSignature.hashCost], fun _ => OracleComp.IsCostBounded.pure _ 0⟩⟩
 
-example :
-    gpvSisProb 2 (ProbComp.eval twoVecPreProg) sampleConcreteForger =
-      sisAdvantage (2 ^ 2) (2 * 2)
-        (gpvSisSolverProbComp twoVecPreProg sampleConcreteForger (pure ())) :=
-  gpvSisProb_eq_sisAdvantage twoVecPreProg sampleConcreteForger (pure ()) rfl
-
 example (s : ℝ) (hs : 0 < s) {ε_keyGen ε_pre ε_syn p_max : ℝ≥0}
     (hkey : CloseTo
       ((ProbComp.eval (testMPTrapdoor s hs).trapGen).map Prod.fst)
@@ -126,11 +120,10 @@ example (s : ℝ) (hs : 0 < s) {ε_keyGen ε_pre ε_syn p_max : ℝ≥0}
       gpvCondPre (ProbComp.eval twoVecPreProg) keys.1 u e ≤ p_max) :
     Game.succProbability (ROMSignature.eufCmaGame
       (gpvSigScheme (testMPTrapdoor s hs) (Fin 2) 2 2) sampleConcreteForger) ≤
-      sisAdvantage (2 ^ 2) (2 * 2)
-        (gpvSisSolverProbComp twoVecPreProg sampleConcreteForger (pure ())) +
+      gpvSisProb 2 (ProbComp.eval twoVecPreProg) sampleConcreteForger +
         ε_keyGen + ((1 : ℕ) : ℝ≥0) * ε_pre + ((1 + 1 : ℕ) : ℝ≥0) * ε_syn +
         ((1 * (1 + 1) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ 2 +
         max p_max ((2 : ℝ≥0) ^ (2 * 1))⁻¹ :=
-  gpv_euf_cma_to_sisAdvantage (testMPTrapdoor s hs) (testMPTrapdoor_short s hs)
-    twoVecPreProg twoVecPreProg_bounded sampleConcreteForger (pure ()) rfl
+  gpv_euf_cma_to_sis (testMPTrapdoor s hs) (testMPTrapdoor_short s hs)
+    (ProbComp.eval twoVecPreProg) twoVecPreProg_bounded sampleConcreteForger
     sampleConcreteForger_callBounded hkey hpre hsyn hpmax

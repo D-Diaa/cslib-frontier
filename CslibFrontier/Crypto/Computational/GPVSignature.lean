@@ -27,11 +27,13 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # GPV Salted Hash-and-Sign Signatures and Tight EUF-CMA → SIS Reduction
 
-This module formalizes the salted lattice hash-and-sign signature scheme customarily attributed to
-[GentryPeikertVaikuntanathan2008] (Section 6 / Theorem 6.1) as an instance of
-`Cslib.Crypto.Protocols.ROMSignature.Scheme`, and proves both zero-error completeness
-(`Cslib.Crypto.GPVSignature.gpvSig_correct`) and a tight concrete EUF-CMA reduction to the Short
-Integer Solution (`SIS`) problem (`gpv_euf_cma_to_sis`, `gpv_euf_cma_to_sisAdvantage`).
+This module formalizes an idealized concrete `PMF` / `OracleComp` step toward the salted lattice
+hash-and-sign signature scheme customarily attributed to [GentryPeikertVaikuntanathan2008]
+(Section 6 / Theorem 6.1) as an instance of `Cslib.Crypto.Protocols.ROMSignature.Scheme`, and proves
+zero-error completeness (`Cslib.Crypto.GPVSignature.gpvSig_correct`) together with a tight concrete
+EUF-CMA reduction to the Short Integer Solution (`SIS`) problem (`gpv_euf_cma_to_sis`).
+Machine-level PPT realization, word-level `ROMSignature.EUFCMA` under `SIS`, and
+source-checked `CslibFrontierResults/` registration are deferred alongside #6861, #1213, and #640.
 (Bibliographic metadata only was checked for Section 6 in this pass; the full source PDF was not
 inspected locally.)
 
@@ -63,8 +65,9 @@ the stored preimage `e'` for `(m*, r*)` is drawn independently from `gpvCondPre 
 * `Cslib.Crypto.GPVSignature.gpvSyndromeOf`, `Cslib.Crypto.GPVSignature.gpvJointDist`,
   `Cslib.Crypto.GPVSignature.gpvSyndromeDist`, `Cslib.Crypto.GPVSignature.gpvCondPre`:
   trapdoor-free syndrome and conditional preimage distributions.
-* `Cslib.Crypto.GPVSignature.gpvSisSolver`, `Cslib.Crypto.GPVSignature.gpvSisSolverProbComp`,
-  `Cslib.Crypto.GPVSignature.gpvSisProb`: explicit trapdoor-free SIS solvers.
+* `Cslib.Crypto.GPVSignature.gpvSisSolver`, `Cslib.Crypto.GPVSignature.gpvSisProb`,
+  `Cslib.Crypto.GPVSignature.gpvSisProbUnder`: explicit trapdoor-free `PMF` SIS solver and
+  concrete success probabilities.
 
 ## Main results
 
@@ -75,9 +78,7 @@ the stored preimage `e'` for `(m*, r*)` is drawn independently from `gpvCondPre 
 * `Cslib.Crypto.GPVSignature.gpvSIS_norm_le`: Euclidean norm bound `‖z‖ ≤ 2 * √m * bound` for
   `SIS.IsSolution A (2 * bound)`.
 * `Cslib.Crypto.GPVSignature.gpv_euf_cma_to_sis_under_trapGen`,
-  `Cslib.Crypto.GPVSignature.gpv_euf_cma_to_sis`,
-  `Cslib.Crypto.GPVSignature.gpv_euf_cma_to_sisAdvantage`: tight concrete EUF-CMA → SIS
-  reductions.
+  `Cslib.Crypto.GPVSignature.gpv_euf_cma_to_sis`: tight concrete EUF-CMA → SIS reductions.
 
 ## References
 
@@ -107,11 +108,14 @@ instance {m bound : ℕ} : DecidableEq (GPVBoundedVec m bound) := fun a b =>
   decidable_of_iff (a.val = b.val)
     ⟨GPVBoundedVec.ext, congrArg GPVBoundedVec.val⟩
 
-instance {m bound : ℕ} : Finite (GPVBoundedVec m bound) :=
-  Finite.of_injective
+instance {m bound : ℕ} : Finite (GPVBoundedVec m bound) := by
+  let box : Finset (Fin m → ℤ) :=
+    Fintype.piFinset fun _ => Finset.Icc (-(bound : ℤ)) (bound : ℤ)
+  refine Finite.of_injective
     (fun v : GPVBoundedVec m bound =>
-      (⟨v.val, (gpvMem_boundedBoxFinset_iff v.val).mpr v.bounded⟩ :
-        {e // e ∈ gpvBoundedBoxFinset m bound}))
+      (⟨v.val, Fintype.mem_piFinset.mpr fun i => Finset.mem_Icc.mpr (abs_le.mp
+        (Int.abs_eq_natAbs (v.val i) ▸ Int.ofNat_le.mpr (v.bounded i)))⟩ :
+        {e // e ∈ box}))
     (fun _ _ h => GPVBoundedVec.ext (congrArg Subtype.val h))
 
 /-- Clamp an integer to the symmetric interval `[-bound, bound]`. -/
@@ -166,6 +170,53 @@ theorem gpvSIS_norm_le {n m w bound : ℕ} {A : Matrix (Fin n) (Fin m) (ZMod (2 
         push_cast
         ring
 
+private theorem gpvCosetGaussian_apply_eq_zero {n m w : ℕ}
+    (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (s : ℝ) (hs : 0 < s) (t e : Fin m → ℤ)
+    (he : castVector w e ᵥ* A ≠ castVector w t ᵥ* A) :
+    gpvCosetGaussian A s hs t e = 0 := by
+  have hmass_pos := ZLattice.gaussianMass_pos (gpvKernelLattice A) s hs (-gpvIntToEuclid t)
+  let f (v : gpvKernelLattice A) : Fin m → ℤ :=
+    t + Classical.choose ((mem_gpvKernelLattice_iff A v.val).mp v.property)
+  have hf_spec (v : gpvKernelLattice A) :=
+    Classical.choose_spec ((mem_gpvKernelLattice_iff A v.val).mp v.property)
+  have hf_syn (v : gpvKernelLattice A) : castVector w (f v) ᵥ* A = castVector w t ᵥ* A := by
+    have hadd : castVector w (f v) =
+        castVector w t + castVector w (Classical.choose ((mem_gpvKernelLattice_iff A v.val).mp
+          v.property)) := funext fun i => by simp [f, castVector]
+    rw [hadd, Matrix.add_vecMul, (hf_spec v).1, add_zero]
+  have hf_inj : Function.Injective f := fun v₁ v₂ hfw =>
+    Subtype.ext ((hf_spec v₁).2.symm.trans (by rw [add_left_cancel hfw, (hf_spec v₂).2]))
+  have hf_term (v : gpvKernelLattice A) : gpvCosetGaussian A s hs t (f v) =
+      ENNReal.ofReal (ProbabilityTheory.gaussianWeight s (v.val - -gpvIntToEuclid t)) *
+        (ENNReal.ofReal (ZLattice.gaussianMass (gpvKernelLattice A) s (-gpvIntToEuclid t)))⁻¹ := by
+    rw [gpvCosetGaussian_apply s hs t (f v) (hf_syn v), div_eq_mul_inv]
+    have harg : gpvIntToEuclid (f v) = v.val - -gpvIntToEuclid t := by
+      ext i
+      simpa [gpvIntToEuclid, f, sub_neg_eq_add, add_comm] using
+        congrArg (fun x : EuclideanSpace ℝ (Fin m) => x i) (hf_spec v).2
+    rw [harg]
+  let g : (Fin m → ℤ) → ℝ≥0∞ := fun x => if x = e then 0 else gpvCosetGaussian A s hs t x
+  have hsum1 : ∑' v : gpvKernelLattice A, g (f v) = 1 := by
+    have hfg (v : gpvKernelLattice A) : g (f v) = gpvCosetGaussian A s hs t (f v) :=
+      ite_eq_right (fun h : f v = e => he (h ▸ hf_syn v))
+    simp_rw [hfg, hf_term]
+    rw [ENNReal.tsum_mul_right, ← ENNReal.ofReal_tsum_of_nonneg
+      (fun _ => (ProbabilityTheory.gaussianWeight_pos s _).le)
+      (ZLattice.summable_gaussianWeight (gpvKernelLattice A) s hs (-gpvIntToEuclid t))]
+    exact ENNReal.mul_inv_cancel (ENNReal.ofReal_pos.mpr hmass_pos).ne' ENNReal.ofReal_ne_top
+  have hle : 1 ≤ ∑' x, g x := hsum1.symm.trans_le (tsum_comp_le_tsum_of_injective hf_inj g)
+  have hsingle : gpvCosetGaussian A s hs t e =
+      ∑' x, if x = e then gpvCosetGaussian A s hs t x else 0 :=
+    (tsum_ite_eq e (gpvCosetGaussian A s hs t)).symm
+  have hsplit : ∑' x, g x + gpvCosetGaussian A s hs t e = 1 := by
+    rw [hsingle, ← tsum_add, ← (gpvCosetGaussian A s hs t).tsum_coe]
+    exact tsum_congr fun x => by by_cases h : x = e <;> simp [g, h]
+  by_contra hne
+  have hlt : 1 < ∑' x, g x + gpvCosetGaussian A s hs t e :=
+    lt_of_lt_of_le (by simpa only [add_zero] using
+      ENNReal.add_lt_add_left ENNReal.one_ne_top (pos_iff_ne_zero.mpr hne)) (add_le_add hle le_rfl)
+  exact hlt.ne.symm hsplit
+
 /-- Pointwise upper bound on the coset discrete Gaussian probability mass `p_max(D_{Λ_q^u, s})`. -/
 theorem gpvCosetGaussian_apply_le {n m w : ℕ} (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
     (s : ℝ) (hs : 0 < s) (t e : Fin m → ℤ) :
@@ -173,28 +224,13 @@ theorem gpvCosetGaussian_apply_le {n m w : ℕ} (A : Matrix (Fin m) (Fin n) (ZMo
       ENNReal.ofReal (1 / ZLattice.gaussianMass (gpvKernelLattice A) s (-gpvIntToEuclid t)) := by
   by_cases he : castVector w e ᵥ* A = castVector w t ᵥ* A
   · rw [gpvCosetGaussian_apply s hs t e he]
-    let : DiscreteTopology (gpvKernelLattice A) := gpvKernelLattice_discreteTopology A
-    have hmass_pos :
-        0 < ZLattice.gaussianMass (gpvKernelLattice A) s (-gpvIntToEuclid t) :=
-      ZLattice.gaussianMass_pos (gpvKernelLattice A) s hs (-gpvIntToEuclid t)
+    have hmass_pos := ZLattice.gaussianMass_pos (gpvKernelLattice A) s hs (-gpvIntToEuclid t)
     rw [← ENNReal.ofReal_div_of_pos hmass_pos]
-    refine ENNReal.ofReal_le_ofReal ?_
-    rw [div_le_div_iff_of_pos_right hmass_pos]
-    unfold ProbabilityTheory.gaussianWeight
+    refine ENNReal.ofReal_le_ofReal ((div_le_div_iff_of_pos_right hmass_pos).mpr ?_)
     refine Real.exp_le_one_iff.mpr ?_
     rw [neg_mul, neg_div]
     exact neg_nonpos.mpr (div_nonneg (mul_nonneg Real.pi_pos.le (sq_nonneg _)) (sq_nonneg _))
-  · have hz : gpvCosetGaussian A s hs t e = 0 := by
-      let : DiscreteTopology (gpvKernelLattice A) := gpvKernelLattice_discreteTopology A
-      rw [gpvCosetGaussian, PMF.map_apply]
-      refine (tsum_congr fun v => ?_).trans tsum_zero
-      refine ite_eq_right fun hEq => he ?_
-      have hv_ker := (gpvMem_kernelLattice_iff A v.val).mp v.property
-      obtain ⟨wvec, hwvec, hveq⟩ := hv_ker
-      have hdec : gpvEuclidToInt v.val = wvec := by
-        rw [← hveq, gpvEuclidToInt_intToEuclid]
-      rw [hEq, hdec, gpvCastVector_add, Matrix.add_vecMul, hwvec, add_zero]
-    rw [hz]
+  · rw [gpvCosetGaussian_apply_eq_zero A s hs t e he]
     exact bot_le
 
 /-! ### Salted GPV hash-and-sign signature scheme -/
@@ -355,77 +391,6 @@ noncomputable def gpvSisProbUnder {n m w lam : ℕ} {Trapdoor M : Type} [Decidab
     let keys ← ProbComp.eval T.trapGen
     let z ← gpvSisSolver D forger keys.1ᵀ
     return decide (SIS.IsSolution keys.1ᵀ (2 * bound) z)
-
-private noncomputable def gpvSisHandlerProbComp {n m w lam : ℕ} {M : Type} [DecidableEq M]
-    (preProg : ProbComp (Fin m → ℤ)) (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) :
-    (q : M ⊕ (M × GPVSalt lam)) →
-      StateT (GPVSisCache n m w lam M × List M) ProbComp
-        (ROMSignature.ForgerSpec M (M × GPVSalt lam) (GPVSig m lam) (Fin n → ZMod (2 ^ w)) q)
-  | .inl msg => fun (cache, signed) => do
-    let r ← ProbComp.uniform (GPVSalt lam)
-    let e ← preProg
-    return ((r, e), (((msg, r), (gpvSyndromeOf A e, none)) :: cache, msg :: signed))
-  | .inr x => fun (cache, signed) =>
-    match cache.lookup x with
-    | some (u, _) => pure (u, (cache, signed))
-    | none => do
-      let e ← preProg
-      return (gpvSyndromeOf A e, ((x, (gpvSyndromeOf A e, some e)) :: cache, signed))
-
-/-- `ProbComp` SIS solver directly compatible with `Cslib.Crypto.sisAdvantage`. -/
-noncomputable def gpvSisSolverProbComp {n m w lam : ℕ} {M : Type} [DecidableEq M]
-    (preProg : ProbComp (Fin m → ℤ))
-    (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
-      (M × GPVSalt lam) (Fin n → ZMod (2 ^ w)))
-    (coinsProg : ProbComp forger.Coins)
-    (A_sis : Matrix (Fin n) (Fin m) (ZMod (2 ^ w))) : ProbComp (Fin m → ℤ) := do
-  let coins ← coinsProg
-  let res ← (OracleComp.interpret (gpvSisHandlerProbComp preProg A_sisᵀ)
-    (forger.forge A_sisᵀ coins)).run ([], [])
-  let (msig, cache, _) := res
-  return gpvSisExtract cache msig
-
-private theorem eval_gpvSisHandlerProbComp {n m w lam : ℕ} {M : Type} [DecidableEq M]
-    (preProg : ProbComp (Fin m → ℤ)) (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
-    (q : M ⊕ (M × GPVSalt lam)) (st : GPVSisCache n m w lam M × List M) :
-    ProbComp.eval (gpvSisHandlerProbComp preProg A q st) =
-      gpvSisHandler (ProbComp.eval preProg) A q st := by
-  cases q with
-  | inl msg =>
-    simp only [gpvSisHandlerProbComp, gpvSisHandler, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_uniform, PMF.map]
-    rfl
-  | inr x =>
-    simp only [gpvSisHandlerProbComp, gpvSisHandler]
-    cases st.1.lookup x with
-    | some v => simp [ProbComp.eval_pure]
-    | none =>
-      simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map]
-      rfl
-
-/-- When `D` and `forger.coins` are realized by `ProbComp` programs, `gpvSisProb` equals
-`Cslib.Crypto.sisAdvantage`. -/
-theorem gpvSisProb_eq_sisAdvantage {n m w lam bound : ℕ} {M : Type} [DecidableEq M]
-    (preProg : ProbComp (Fin m → ℤ))
-    (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
-      (M × GPVSalt lam) (Fin n → ZMod (2 ^ w)))
-    (coinsProg : ProbComp forger.Coins) (hcoins : ProbComp.eval coinsProg = forger.coins) :
-    gpvSisProb bound (ProbComp.eval preProg) forger =
-      sisAdvantage (2 ^ w) (2 * bound) (gpvSisSolverProbComp preProg forger coinsProg) := by
-  unfold gpvSisProb sisAdvantage sisExperiment
-  congr 1
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
-  refine PMF.bind_congr_on_support _ _ _ fun A_sis _ => ?_
-  congr 1
-  simp only [gpvSisSolverProbComp, gpvSisSolver, ProbComp.eval_bind, ProbComp.eval_pure, hcoins,
-    PMF.map, Function.comp_def]
-  refine PMF.bind_congr_on_support _ _ _ fun c _ => ?_
-  rw [OracleComp.map_run_interpret ProbComp.isMonadHom_eval]
-  have hEq : gpvSisHandler (M := M) (lam := lam) (ProbComp.eval preProg) A_sisᵀ =
-      fun q st => ProbComp.eval (gpvSisHandlerProbComp preProg A_sisᵀ q st) :=
-    funext fun q => funext fun st => (eval_gpvSisHandlerProbComp preProg A_sisᵀ q st).symm
-  rw [hEq]
 
 /-! ### Game-hopping security proof (Hops 0 → 4) -/
 
@@ -784,6 +749,25 @@ private theorem gpvExpandCache_lookup_of_true (D : PMF (Fin m → ℤ))
       exact PMF.bind_congr_on_support _ _ _ fun e _ =>
         PMF.map_const (gpvExpandCache D A tl) (some (u₀, some e))
 
+private theorem gpvBind_expandCache_comm {n m w lam : ℕ} {M α : Type}
+    (D : PMF (Fin m → ℤ)) (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
+    (cache : List (GPVQuery M lam × (GPVDigest n w × Bool)))
+    (f : GPVDigest n w → (Fin m → ℤ) → GPVSisCache n m w lam M → α) :
+    (gpvSyndromeDist D A).bind (fun u =>
+      (gpvCondPre D A u).bind fun e =>
+        (gpvExpandCache D A cache).map fun c' => f u e c') =
+      (gpvExpandCache D A cache).bind fun c' =>
+        (gpvSyndromeDist D A).bind fun u =>
+          (gpvCondPre D A u).map fun e => f u e c' := by
+  have h2 : ∀ u, (gpvCondPre D A u).bind (fun e =>
+      (gpvExpandCache D A cache).map fun c' => f u e c') =
+      (gpvExpandCache D A cache).bind fun c' =>
+        (gpvCondPre D A u).map fun e => f u e c' := fun u => by
+    simp only [PMF.map, Function.comp_def]
+    rw [PMF.bind_comm]
+  simp_rw [h2]
+  rw [PMF.bind_comm]
+
 private theorem gpvHandler3Tagged_step_sis_sign (D : PMF (Fin m → ℤ))
     (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (msg : M)
     (cache : List (GPVQuery M lam × (GPVDigest n w × Bool))) (signed : List M) :
@@ -802,25 +786,7 @@ private theorem gpvHandler3Tagged_step_sis_sign (D : PMF (Fin m → ℤ))
           (gpvSyndromeDist D A).bind fun u =>
             (gpvCondPre D A u).map fun e =>
               ((r, e), (((msg, r), (u, none)) :: c', msg :: signed)) := by
-    have h1 : ∀ r, (gpvSyndromeDist D A).bind (fun u =>
-        (gpvCondPre D A u).bind fun e =>
-          (gpvExpandCache D A cache).map fun c' =>
-            ((r, e), (((msg, r), (u, none)) :: c', msg :: signed))) =
-        (gpvExpandCache D A cache).bind fun c' =>
-          (gpvSyndromeDist D A).bind fun u =>
-            (gpvCondPre D A u).map fun e =>
-              ((r, e), (((msg, r), (u, none)) :: c', msg :: signed)) := fun r => by
-      have h2 : ∀ u, (gpvCondPre D A u).bind (fun e =>
-          (gpvExpandCache D A cache).map fun c' =>
-            ((r, e), (((msg, r), (u, none)) :: c', msg :: signed))) =
-          (gpvExpandCache D A cache).bind fun c' =>
-            (gpvCondPre D A u).map fun e =>
-              ((r, e), (((msg, r), (u, none)) :: c', msg :: signed)) := fun u => by
-        simp only [PMF.map, Function.comp_def]
-        rw [PMF.bind_comm]
-      simp_rw [h2]
-      rw [PMF.bind_comm]
-    simp_rw [h1]
+    simp_rw [gpvBind_expandCache_comm]
     rw [PMF.bind_comm]
   rw [hcomm]
   refine PMF.bind_congr_on_support _ _ _ fun c' _ =>
@@ -852,22 +818,7 @@ private theorem gpvHandler3Tagged_step_sis_hash (D : PMF (Fin m → ℤ))
   | none =>
     simp only [gpvHandler3Tagged, hlook, gpvExpandCache, PMF.bind_map, PMF.map_bind,
       PMF.map_comp, Function.comp_def]
-    have hcomm :
-        (gpvSyndromeDist D A).bind (fun u =>
-          (gpvCondPre D A u).bind fun e =>
-            (gpvExpandCache D A cache).map fun c' => (u, ((x, (u, some e)) :: c', signed))) =
-        (gpvExpandCache D A cache).bind fun c' =>
-          (gpvSyndromeDist D A).bind fun u =>
-            (gpvCondPre D A u).map fun e => (u, ((x, (u, some e)) :: c', signed)) := by
-      have h1 : ∀ u, (gpvCondPre D A u).bind (fun e =>
-          (gpvExpandCache D A cache).map fun c' => (u, ((x, (u, some e)) :: c', signed))) =
-          (gpvExpandCache D A cache).bind fun c' =>
-            (gpvCondPre D A u).map fun e => (u, ((x, (u, some e)) :: c', signed)) := fun u => by
-        simp only [PMF.map, Function.comp_def]
-        rw [PMF.bind_comm]
-      simp_rw [h1]
-      rw [PMF.bind_comm]
-    rw [hcomm]
+    rw [gpvBind_expandCache_comm]
     refine PMF.bind_congr_on_support _ _ _ fun c' hc' => ?_
     have hlc' := gpvExpandCache_lookup_eq_fst D A cache hc' x
     rw [hlook] at hlc'
@@ -1302,35 +1253,5 @@ theorem gpv_euf_cma_to_sis {n m w lam bound q_s q_h : ℕ} {Trapdoor M : Type} [
             ((q_s * (q_s + q_h) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ lam +
             max p_max ((2 : ℝ≥0) ^ (w * n))⁻¹ := hbase
     _ ≤ _ := by gcongr
-
-/-- Concrete EUF-CMA bound directly in terms of `Cslib.Crypto.sisAdvantage` when `D` and
-`forger.coins` are `ProbComp` programs. -/
-theorem gpv_euf_cma_to_sisAdvantage {n m w lam bound q_s q_h : ℕ} {Trapdoor M : Type}
-    [DecidableEq M]
-    (T : GPVTrapdoor n m w Trapdoor) (hT : T.SamplesShortPreimages bound)
-    (preProg : ProbComp (Fin m → ℤ))
-    (hD : ∀ e ∈ (ProbComp.eval preProg).support, ∀ i, (e i).natAbs ≤ bound)
-    (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
-      (M × GPVSalt lam) (Fin n → ZMod (2 ^ w)))
-    (coinsProg : ProbComp forger.Coins) (hcoins : ProbComp.eval coinsProg = forger.coins)
-    (hcall : forger.CallBounded q_s q_h)
-    {ε_keyGen ε_pre ε_syn p_max : ℝ≥0}
-    (hkey : CloseTo ((ProbComp.eval T.trapGen).map Prod.fst)
-      (PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))) ε_keyGen)
-    (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support, ∀ u,
-      CloseTo (ProbComp.eval (T.samplePre keys.2 u))
-        (gpvCondPre (ProbComp.eval preProg) keys.1 u) ε_pre)
-    (hsyn : ∀ keys ∈ (ProbComp.eval T.trapGen).support,
-      CloseTo (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
-        (gpvSyndromeDist (ProbComp.eval preProg) keys.1) ε_syn)
-    (hpmax : ∀ keys ∈ (ProbComp.eval T.trapGen).support, ∀ u e,
-      gpvCondPre (ProbComp.eval preProg) keys.1 u e ≤ p_max) :
-    Game.succProbability (ROMSignature.eufCmaGame (gpvSigScheme T M lam bound) forger) ≤
-      sisAdvantage (2 ^ w) (2 * bound) (gpvSisSolverProbComp preProg forger coinsProg) +
-        ε_keyGen + (q_s : ℝ≥0) * ε_pre + ((q_s + q_h : ℕ) : ℝ≥0) * ε_syn +
-        ((q_s * (q_s + q_h) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ lam +
-        max p_max ((2 : ℝ≥0) ^ (w * n))⁻¹ := by
-  rw [← gpvSisProb_eq_sisAdvantage preProg forger coinsProg hcoins]
-  exact gpv_euf_cma_to_sis T hT (ProbComp.eval preProg) hD forger hcall hkey hpre hsyn hpmax
 
 end Cslib.Crypto.GPVSignature
