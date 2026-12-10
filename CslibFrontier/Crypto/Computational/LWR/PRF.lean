@@ -39,18 +39,22 @@ import Mathlib.Tactic.Ring
 /-!
 # LWR Almost Key-Homomorphism, Random-Oracle PRF, and GGM PRF
 
-This module formalizes three pseudorandom-function constructions from Learning With Rounding:
+This module formalizes three pseudorandom-function constructions from Learning With Rounding (note
+that the constructions patterned on `[BonehLewiMontgomeryRaghunathan2013]` are **unregistered
+intermediate steps** pending primary-source PDF inspection, not source-registered BLMR '13
+endpoints):
 
-1. **Almost key-homomorphism** ([BonehLewiMontgomeryRaghunathan2013]): coordinatewise nearest
-   rounding satisfies `⌊(p/q) · ⟨a, s₁⟩⌉ + ⌊(p/q) · ⟨a, s₂⟩⌉ - ⌊(p/q) · ⟨a, s₁ + s₂⟩⌉ ∈
-   {-1, 0, 1}` modulo `p` (`lwr_modulusSwitch_almostAdd`, `lwr_almostKeyHomomorphic`).
-2. **Random-oracle PRF security** ([BonehLewiMontgomeryRaghunathan2013],
-   [BanerjeePeikertRosen2012]): for the keyed function `F_s(x) = ⌊(p/q) · ⟨H(x), s⟩⌉` on
-   `inLen κ`-bit queries in the random-oracle model, `lwrRomWordDistinguisher` reduces every
-   uniform strict oracle-PPT adversary making at most `Q κ` queries to `Q κ`-sample rank-`d κ`
-   decision Module-LWR (`n = 1`), yielding both the concrete advantage bound
-   (`lwrRomWordPRF_advantage_le`) and asymptotic security
-   (`lwrRomWordPRF_secure_of_decisionModuleLWRWith`).
+1. **Almost key-homomorphism** (unregistered helper after [BonehLewiMontgomeryRaghunathan2013]):
+   coordinatewise nearest rounding satisfies `⌊(p/q) · ⟨a, s₁⟩⌉ + ⌊(p/q) · ⟨a, s₂⟩⌉ -
+   ⌊(p/q) · ⟨a, s₁ + s₂⟩⌉ ∈ {-1, 0, 1}` modulo `p` (`lwr_modulusSwitch_almostAdd`,
+   `lwr_almostKeyHomomorphic`).
+2. **Random-oracle PRF security** (unregistered intermediate step after
+   [BonehLewiMontgomeryRaghunathan2013] and [BanerjeePeikertRosen2012], Section 3, Definition 3.1,
+   printed p. 11 / PDF p. 11): for `F_s(x) = ⌊(p/q) · ⟨H(x), s⟩⌉` on `inLen κ`-bit queries in
+   the random-oracle model, `lwrRomWordDistinguisher` reduces every uniform strict oracle-PPT
+   adversary making at most `Q κ` queries to `Q κ`-sample rank-`d κ` decision Module-LWR
+   (`n = 1`), yielding both the concrete advantage bound (`lwrRomWordPRF_advantage_le`) and
+   asymptotic security (`lwrRomWordPRF_secure_of_decisionModuleLWRWith`).
 3. **Standard-model GGM PRF from fixed-matrix binary-secret LWR** ([GGM1986], Sections 3.2–3.3,
    Theorem 3; [BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 7): bit-packing
    `lwrPRG m q wp A` gives a deterministic polynomial-time length-doubling generator
@@ -72,13 +76,15 @@ This module formalizes three pseudorandom-function constructions from Learning W
 
 ## Main results
 
-* `Cslib.Crypto.lwr_modulusSwitch_almostAdd`, `Cslib.Crypto.lwr_almostKeyHomomorphic`: BLMR '13
-  almost key-homomorphism over `ZMod p`.
+* `Cslib.Crypto.lwr_modulusSwitch_almostAdd`, `Cslib.Crypto.lwr_almostKeyHomomorphic`:
+  unregistered almost key-homomorphism lemmas over `ZMod p` (after
+  `[BonehLewiMontgomeryRaghunathan2013]`, pending primary-source inspection).
 * `Cslib.Crypto.isPPT_lwrRomWordDistinguisher`: uniform strict PPT certification of
   `lwrRomWordDistinguisher`.
 * `Cslib.Crypto.lwrRomWordPRF_advantage_le`,
-  `Cslib.Crypto.lwrRomWordPRF_secure_of_decisionModuleLWRWith`: concrete and asymptotic ROM PRF
-  security from `DecisionModuleLWRWith`.
+  `Cslib.Crypto.lwrRomWordPRF_secure_of_decisionModuleLWRWith`: unregistered concrete and asymptotic
+  ROM PRF security steps from `DecisionModuleLWRWith` (after `[BonehLewiMontgomeryRaghunathan2013]`,
+  pending primary-source inspection).
 * `Cslib.Crypto.computableInPolyTime_lwrPRG`,
   `Cslib.Crypto.lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR`:
   polynomial-time evaluation and GGM adaptive PRF security of `lwrPRG`.
@@ -92,11 +98,12 @@ This module formalizes three pseudorandom-function constructions from Learning W
   `s ∈ {0, 1}^κ` so `lwrPRG` depends only on the `κ`-bit seed; neither `FixedMatrixBinaryLWR` nor
   random-matrix `DecisionModuleLWRWith` is proved to imply the other without fixing `A` and taking
   binary secrets, and `FixedMatrixBinaryLWR` is marked `novel to this library`.
-* For the BLMR '13 results (`Cslib.Crypto.lwr_almostKeyHomomorphic`,
-  `Cslib.Crypto.lwrRomWordPRF_secure_of_decisionModuleLWRWith`),
-  `[BonehLewiMontgomeryRaghunathan2013]` relies on Crossref/OpenAlex bibliographic metadata only
-  (primary PDF not inspected locally, so internal BLMR '13 theorem/page locators remain unverified
-  and its results registry entry `"blmr13-lwr-prf"` stays at `review := .recorded`).
+* `Cslib.Crypto.lwr_almostKeyHomomorphic`, `Cslib.Crypto.lwrRomWordPRF_advantage_le`, and
+  `Cslib.Crypto.lwrRomWordPRF_secure_of_decisionModuleLWRWith` are **unregistered intermediate
+  steps** (not source-registered BLMR '13 endpoints): `[BonehLewiMontgomeryRaghunathan2013]` relies
+  on Crossref/OpenAlex bibliographic metadata only, because the primary article PDF was not
+  inspected locally (ePrint anti-bot gate), so internal BLMR '13 theorem/page locators remain
+  unverified.
 * For the ROM PRF, queries are fixed-width `inLen κ`-bit words with `encList encNat` /
   `encNat` wire encodings (`lwrRomWordOracle`), rejecting malformed words with `[]`.
 
@@ -154,9 +161,9 @@ theorem lwr_modulusSwitch_almostAdd {q p : ℕ} (hq : q ≠ 0) (x y : ZMod q) :
   simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hmem ⊢
   rcases hmem with h | h | h <;> simp [h]
 
-/-- Almost key-homomorphism over `ZMod p` (registered at `review := .recorded` under
-`"blmr13-lwr-prf"`, primary PDF of `[BonehLewiMontgomeryRaghunathan2013]` not inspected locally):
-for all `s₁, s₂, a : Fin d → ZMod q` (`q ≠ 0`),
+/-- Unregistered almost key-homomorphism lemma over `ZMod p` (after
+`[BonehLewiMontgomeryRaghunathan2013]`; primary PDF not inspected locally, awaiting primary-source
+check): for all `s₁, s₂, a : Fin d → ZMod q` (`q ≠ 0`),
 `⌊(p/q) · ⟨a, s₁⟩⌉ + ⌊(p/q) · ⟨a, s₂⟩⌉ - ⌊(p/q) · ⟨a, s₁ + s₂⟩⌉ ∈ {-1, 0, 1} ⊆ ZMod p`. -/
 theorem lwr_almostKeyHomomorphic {d q p : ℕ} (hq : q ≠ 0) (s₁ s₂ a : Fin d → ZMod q) :
     (ZMod.modulusSwitch p (a ⬝ᵥ s₁) + ZMod.modulusSwitch p (a ⬝ᵥ s₂) -
@@ -729,10 +736,11 @@ theorem lwrRomWordIdealGame_eq (Q d q p inLen : ℕ → ℕ) [∀ κ, NeZero (q 
       congrArg₂ (fun a b => ModuleLWR.encodeSample (a, b)) h1 h2]
     simp [lwrRomWordDistinguisher]
 
-/-- **Concrete BLMR '13 ROM PRF security from `Q`-sample Module-LWR (`n = 1`)**
-([BonehLewiMontgomeryRaghunathan2013]): any word-level adversary `A` making at most `Q κ` oracle
-queries has ROM PRF advantage against `F_s(x) = ⌊(p/q) · ⟨H(x), s⟩⌉` equal to (hence bounded by) the
-advantage of `lwrRomWordDistinguisher` against `Q κ`-sample Module-LWR (`n = 1`). -/
+/-- Unregistered concrete ROM PRF security step from `Q`-sample Module-LWR (`n = 1`), patterned
+on `[BonehLewiMontgomeryRaghunathan2013]` (primary PDF not inspected locally): any word-level
+adversary `A` making at most `Q κ` oracle queries has ROM PRF advantage against
+`F_s(x) = ⌊(p/q) · ⟨H(x), s⟩⌉` bounded by `lwrRomWordDistinguisher` against `Q κ`-sample
+Module-LWR (`n = 1`). -/
 theorem lwrRomWordPRF_advantage_le (Q d q p inLen : ℕ → ℕ) [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)]
     (secretLaw : (κ : ℕ) → PMF (Fin (d κ) → ZMod (q κ))) (A : LWRRomAdversary) (κ : ℕ)
     (hQ : (A κ []).IsQueryBounded (Q κ)) :
@@ -743,12 +751,13 @@ theorem lwrRomWordPRF_advantage_le (Q d q p inLen : ℕ → ℕ) [∀ κ, NeZero
   rw [ModuleLWR.advantage, lwrRomWordRealGame_eq Q d q p inLen secretLaw A κ hQ,
     lwrRomWordIdealGame_eq Q d q p inLen A κ hQ]
 
-/-- **Asymptotic BLMR '13 ROM PRF security from `DecisionModuleLWRWith`**
-([BonehLewiMontgomeryRaghunathan2013]; [BanerjeePeikertRosen2012], Section 3, Definition 3.1,
-printed p. 11 / PDF p. 11): for any polynomial-time input-width schedule `inLen`, if
-`DecisionModuleLWRWith` holds at rank `d` (`n = 1`) for every polynomially bounded sample count `m`,
-then no uniform strict oracle-PPT adversary distinguishes `F_s(x) = ⌊(p/q) · ⟨H(x), s⟩⌉` from a
-random function in the random-oracle model. -/
+/-- Unregistered asymptotic ROM PRF security step from `DecisionModuleLWRWith`, patterned on
+`[BonehLewiMontgomeryRaghunathan2013]` (primary PDF not inspected locally, awaiting primary-source
+check) and `[BanerjeePeikertRosen2012]` (Section 3, Definition 3.1, printed p. 11 / PDF p. 11):
+for any polynomial-time input-width schedule `inLen`, if `DecisionModuleLWRWith` holds at rank `d`
+(`n = 1`) for every polynomially bounded sample count `m`, then no uniform strict oracle-PPT
+adversary distinguishes `F_s(x) = ⌊(p/q) · ⟨H(x), s⟩⌉` from a random function in the
+random-oracle model. -/
 theorem lwrRomWordPRF_secure_of_decisionModuleLWRWith {d q p inLen : ℕ → ℕ}
     [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)]
     {secretLaw : (κ : ℕ) → PMF (Fin (d κ) → ZMod (q κ))}

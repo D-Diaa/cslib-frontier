@@ -7,10 +7,9 @@ Authors: Abdulrahman Diaa
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
 import CslibFrontier.Crypto.Computational.LWR.Reduction
-import CslibFrontier.Crypto.Computational.LWR.PRF
 
 /-!
-# Collected results: Module-LWE to Module-LWR reduction and LWR PRFs
+# Collected results: Module-LWE to Module-LWR reduction (BPR12 Theorem 3.2)
 -/
 
 register_result "bpr12-lwe-to-lwr" where
@@ -45,29 +44,3 @@ register_result "bpr12-lwe-to-lwr" where
     reviewer-jetski-a29a-13589-r2 at \
     https://github.com/cslib-community/cslib-frontier/pull/13589#issuecomment-7584582965 \
     (2026-12-10 UTC)."
-
-register_result "blmr13-lwr-prf" where
-  title := "LWR almost key-homomorphism and ROM PRF security"
-  topic := "cryptography"
-  sources := [
-    { paper := BonehLewiMontgomeryRaghunathan2013, theorem := unverified, locator := unverified },
-    { paper := BanerjeePeikertRosen2012, theorem := "Definition 3.1",
-      locator := "Full version of September 29, 2011, Section 3, printed p. 11 / PDF p. 11" }
-  ]
-  theorems := [
-    Cslib.Crypto.lwr_almostKeyHomomorphic,
-    Cslib.Crypto.lwrRomWordPRF_secure_of_decisionModuleLWRWith
-  ]
-  corollaries := [
-    Cslib.Crypto.lwr_modulusSwitch_almostAdd,
-    Cslib.Crypto.lwrRomWordPRF_advantage_le
-  ]
-  scope := "Almost key-homomorphism over ZMod p (discrepancy in {-1, 0, 1}) and asymptotic \
-    random-oracle PRF security for F_s(x) = ⌊(p/q)·⟨H(x), s⟩⌉ on fixed-width inLen κ bitstrings \
-    against uniform strict oracle-PPT adversaries, from DecisionModuleLWRWith at rank d (n = 1) \
-    quantified over PolynomiallyBounded sample counts m."
-  review := .recorded
-  reviewNote := "Registered as .recorded only: BonehLewiMontgomeryRaghunathan2013 bibliographic \
-    metadata checked via Crossref / OpenAlex W2154059840 (DOI 10.1007/978-3-642-40041-4_23); \
-    primary article PDF not inspected locally (ePrint anti-bot gate), so internal BLMR13 \
-    theorem/page locators remain unverified."
