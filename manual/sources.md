@@ -1885,6 +1885,14 @@ William G. Brown.
 *Canadian Mathematical Bulletin* 9(3), 281–285, 1966. https://doi.org/10.4153/CMB-1966-036-2 ; PDF https://web.vu.lt/mif/s.jukna/Knizka/Brown.pdf . Inspected the 5-page article PDF (pp. 281–285, SHA-256 `ff5a85c14c64cebc4d71a5054eee9a63449dc365299cd36fad8026a8b4d81e94`) on 2026-11-23 UTC for §2 (pp. 282–283): equation `(2.1)` defines the graph `G` on the `p^3` points of `EG(3, p)` with `y ∈ S(x)` iff `∑_{i=1}^3 (x_i - y_i)^2 = α`, where `α ∈ GF(p)` is chosen to be a nonzero quadratic residue when `p ≡ 3 (mod 4)` (so `α = 1` is an allowed radius parameter), giving `|S(x)| = p^2 - p` and `(p^5 - p^4)/2` undirected edges, and the radical-plane reduction `(2.2)` together with `(2.3) LEMMA` ("No three points of `S(x)` are collinear", p. 283) prove that `G` contains no `K_{3,3}`.
 [BrownMatrix.lean](../CslibFrontier/Foundations/Combinatorics/BrownMatrix.lean) specializes equation `(2.1)` at `α = 1` (`Cslib.brownMatrix` over `Fin 3 → ZMod p` for primes `p ≡ 3 (mod 4)`), so each row of the `p^3 × p^3` adjacency matrix has `p^2 - p = p(p - 1)` ones and the matrix weight `p^5 - p^4 = p^4(p - 1)` is twice Brown's undirected edge count `(p^5 - p^4)/2`.
 
+<a id="brry2014"></a>
+## brry2014
+
+Mark Braverman, Anup Rao, Ran Raz, and Amir Yehudayoff.
+"Pseudorandom Generators for Regular Branching Programs."
+*SIAM Journal on Computing* 43(3), 973–986, 2014 (bibliography key `BRRY2014`). https://doi.org/10.1137/120875673 ; ECCC TR10-035 https://eccc.weizmann.ac.il/report/2010/035/ . Checked firsthand on 2026-12-07 UTC against ECCC TR10-035 (SHA-256 `540369dd9cd47919cb108ab44f95af73b062d295d043b9f38148a64dc8c8f801`): Section 4, Lemma 4 (p. 6), Theorem 5 (p. 7), and Theorem 6 (p. 9) for the recursive small-bias PRG fooling regular read-once branching programs.
+Cited in [BRRY.lean](../CslibFrontier/Crypto/Primitives/PRG/BRRY.lean).
+
 <a id="bs23"></a>
 ## bs23
 
@@ -3736,6 +3744,14 @@ Michael L. Fredman.
 "How Good Is the Information Theory Bound in Sorting?"
 *Theoretical Computer Science* 1(4), 355–361, 1976 (bibliography key `Fredman1976Sort`). https://doi.org/10.1016/0304-3975(76)90078-5 . Bibliographic metadata checked via DOI/search records on 2026-12-07 UTC; the full text was not inspected on disk, so no internal theorem or page locator is asserted.
 Cited in [LinearDecisionTree.lean](../CslibFrontier/Algorithms/Lean/Query/ThreeSum/LinearDecisionTree.lean) for sorting under a restricted family `Γ` of permutations in at most `⌊log₂ |Γ|⌋ + 2 (m - 1)` comparisons (`fredmanSort`, `eval_fredmanSort`, `countQueries_fredmanSort_le`).
+
+<a id="freedmanishaipinkasreingold2005"></a>
+## freedmanishaipinkasreingold2005
+
+Michael J. Freedman, Yuval Ishai, Benny Pinkas, and Omer Reingold.
+"Keyword Search and Oblivious Pseudorandom Functions."
+*Theory of Cryptography (TCC 2005)*, Lecture Notes in Computer Science 3378, 303–324, Springer, 2005 (bibliography key `FreedmanIshaiPinkasReingold2005`). https://doi.org/10.1007/978-3-540-30576-7_17 . Bibliographic metadata verified via Crossref DOI record on 2026-12-09 UTC; the full proceedings text was not inspected on disk, so no internal section or theorem locators are claimed.
+Cited in [Protocol.lean](../CslibFrontier/Crypto/Protocols/OPRF/FIPR/Protocol.lean), [DDHOT.lean](../CslibFrontier/Crypto/Protocols/OPRF/FIPR/DDHOT.lean), [PRF.lean](../CslibFrontier/Crypto/Protocols/OPRF/FIPR/PRF.lean), and [FIPR.lean](../CslibFrontier/Crypto/Protocols/OPRF/FIPR.lean) for the standard-model semi-honest Naor–Reingold oblivious pseudorandom function protocol and its OT-hybrid and DDH-OT instantiations.
 
 <a id="freivalds79"></a>
 ## freivalds79
