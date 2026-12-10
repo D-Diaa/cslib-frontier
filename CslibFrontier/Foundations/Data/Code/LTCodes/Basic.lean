@@ -9,11 +9,12 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
-public import Mathlib.Data.Nat.Choose.Sum
-public import Mathlib.NumberTheory.Harmonic.Bounds
+public import Mathlib.NumberTheory.Harmonic.Defs
 public import Mathlib.Probability.ProbabilityMassFunction.Constructions
 
 import CslibFrontier.Tactic.LinarithCast
+import Mathlib.Data.Nat.Choose.Sum
+import Mathlib.NumberTheory.Harmonic.Bounds
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -340,20 +341,25 @@ theorem idealSoliton_cov_sum_eq {K L : ℕ} (hL : 1 ≤ L) (hLK : L ≤ K) :
 
 /-! ### Robust Soliton Distribution -/
 
-/-- The Robust Soliton augmentation `τ(d)` with parameters `R, δ`:
-`τ(d) = R / (d * K)` for `1 ≤ d < ⌊K / R⌋₊`, `R * log (R / δ) / K` at `d = ⌊K / R⌋₊`,
-and `0` otherwise [Luby2002]. -/
+/-- The Robust Soliton augmentation `τ(d)` with free real parameters `R, δ : ℝ`:
+`τ(d) = R / (d * K)` for `1 ≤ d < ⌊K / R⌋₊`, `R * log (R / δ) / K` at the spike degree
+`M = ⌊K / R⌋₊`, and `0` otherwise. Unlike [Luby2002]—which sets `R = c * log (K / δ) * √K`
+with `K / R` treated as an integer—this parameterized variant allows arbitrary positive reals
+`R, δ` and drops the spike from `robustSolitonNorm` when `⌊K / R⌋₊ ∉ Finset.Icc 1 K` (i.e. when
+`R > K` or `R < 1`). -/
 @[expose] noncomputable def robustSolitonTau (K : ℕ) (R δ : ℝ) (d : ℕ) : ℝ :=
   if K = 0 then 0
   else if 1 ≤ d ∧ d < ⌊(K : ℝ) / R⌋₊ then R / ((d : ℝ) * (K : ℝ))
   else if d = ⌊(K : ℝ) / R⌋₊ ∧ 1 ≤ d then R * Real.log (R / δ) / (K : ℝ)
   else 0
 
-/-- The Robust Soliton normalization constant `β = 1 + ∑_{d=1}^K τ(d)`. -/
+/-- The Robust Soliton normalization constant `β = 1 + ∑_{d=1}^K τ(d)` (omitting the spike at
+`⌊K / R⌋₊` when `⌊K / R⌋₊ ∉ Finset.Icc 1 K`). -/
 @[expose] noncomputable def robustSolitonNorm (K : ℕ) (R δ : ℝ) : ℝ :=
   1 + ∑ d ∈ Finset.Icc 1 K, robustSolitonTau K R δ d
 
-/-- The **Robust Soliton Distribution** `μ(d) = (ρ(d) + τ(d)) / β` [Luby2002]. -/
+/-- The **Robust Soliton Distribution** `μ(d) = (ρ(d) + τ(d)) / β` for free positive reals
+`R, δ : ℝ` [Luby2002]. -/
 @[expose] noncomputable def robustSoliton (K : ℕ) (R δ : ℝ) (d : ℕ) : ℝ :=
   (idealSoliton K d + robustSolitonTau K R δ d) / robustSolitonNorm K R δ
 

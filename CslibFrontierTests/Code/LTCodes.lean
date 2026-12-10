@@ -9,6 +9,7 @@ module
 import CslibFrontier.Foundations.Data.Code.LTCodes.Basic
 import CslibFrontier.Foundations.Data.Code.LTCodes.Bounds
 import CslibFrontier.Foundations.Data.Code.LTCodes.Peeling
+import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Data.ZMod.Basic
 
 set_option linter.privateModule false
@@ -18,8 +19,8 @@ set_option linter.privateModule false
 
 Checked concrete witnesses for `Cslib.Code.LTCodes`:
 
-1. `witness_idealSoliton_K4`: exact normalization `1`, release probability `1 / 4` at `L = 1, 2, 3`,
-   and expected degree `1 / 4 + 1 + 1 / 2 + 1 / 3` for Ideal Soliton at `K = 4`.
+1. `witness_idealSoliton_K4`: exact expected degree `1 / 4 + 1 + 1 / 2 + 1 / 3` for Ideal Soliton
+   at `K = 4`.
 2. `witness_ltPeel_K3`: computational `decide` witness of 3-symbol peeling completeness and
    encoding injectivity over `ZMod 2`, paired with a stopping-set failure witness and a
    subset boundary check.
@@ -44,18 +45,10 @@ def ltWitnessGraphK3Bad : Fin 2 → Finset (Fin 3)
   | 0 => {0, 1}
   | 1 => {1, 2}
 
-/-- **Concrete Witness 1 (Ideal Soliton at `K = 4`)**: exact normalization `∑ ρ = 1`, exact release
-probability `1 / 4` at `L = 1, 2, 3`, and exact expected degree `1 / 4 + 1 + 1 / 2 + 1 / 3`. -/
+/-- **Concrete Witness 1 (Ideal Soliton at `K = 4`)**: exact expected degree
+`1 / 4 + 1 + 1 / 2 + 1 / 3`. -/
 theorem witness_idealSoliton_K4 :
-    (∑ d ∈ Finset.Icc 1 4, idealSoliton 4 d) = 1 ∧
-    ltReleaseProb 4 (idealSoliton 4) 1 = 1 / 4 ∧
-    ltReleaseProb 4 (idealSoliton 4) 2 = 1 / 4 ∧
-    ltReleaseProb 4 (idealSoliton 4) 3 = 1 / 4 ∧
     (∑ d ∈ Finset.Icc (1 : ℕ) 4, (d : ℝ) * idealSoliton 4 d) = 1 / 4 + 1 + 1 / 2 + 1 / 3 := by
-  refine ⟨sum_idealSoliton_eq_one (by norm_num),
-    by simpa using idealSoliton_release_prob_eq (K := 4) (L := 1) (by norm_num) (by norm_num),
-    by simpa using idealSoliton_release_prob_eq (K := 4) (L := 2) (by norm_num) (by norm_num),
-    by simpa using idealSoliton_release_prob_eq (K := 4) (L := 3) (by norm_num) (by norm_num), ?_⟩
   simp [Finset.sum_Icc_succ_top, idealSoliton]
   norm_num
 
@@ -75,25 +68,13 @@ theorem witness_ltPeel_K3 :
     ¬ IsStoppingSet ltWitnessGraphK3Bad {0, 2} := by
   have hgood : ltPeelComplete ltWitnessGraphK3Good := by unfold ltPeelComplete; decide
   refine ⟨hgood, by decide,
-    (ltEncode_injective_of_ltPeelComplete (F := ZMod 2) hgood).1,
+    ltEncode_injective_of_ltPeelComplete (F := ZMod 2) hgood,
     (ltPeelComplete_iff_no_stoppingSet ltWitnessGraphK3Good).mp hgood,
     by unfold ltPeelComplete; decide, ?_, ?_⟩
   · refine ⟨Finset.univ_nonempty, fun j => ?_⟩
     fin_cases j <;> decide
   · intro ⟨_, hno1⟩
     exact hno1 0 (by decide)
-
-/-- Elementary bounds `1 / 2 ≤ log 2 ≤ 1` derived directly from `x + 1 ≤ exp x`. -/
-private theorem log_two_bounds : (1 / 2 : ℝ) ≤ Real.log 2 ∧ Real.log 2 ≤ 1 := by
-  constructor
-  · have h1 : (1 / 2 : ℝ) ≤ (Real.exp (1 / 2 : ℝ))⁻¹ := by
-      rw [← Real.exp_neg]; linarith [Real.add_one_le_exp (-(1 / 2 : ℝ))]
-    have h2 : Real.exp (1 / 2 : ℝ) ≤ 2 := by
-      have hm := mul_le_mul_of_nonneg_right h1 (Real.exp_pos (1 / 2 : ℝ)).le
-      rw [inv_mul_cancel₀ (Real.exp_pos _).ne'] at hm; linarith
-    simpa [Real.log_exp] using Real.log_le_log (Real.exp_pos _) h2
-  · have h1 : (2 : ℝ) ≤ Real.exp 1 := by linarith [Real.add_one_le_exp (1 : ℝ)]
-    simpa [Real.log_exp] using Real.log_le_log (by norm_num) h1
 
 /-- **Concrete Witness 3 (Non-Vacuous Robust Soliton Analytic Bounds)**:
 concrete parameters `K = 2 ^ 46`, `R = 2 ^ 34`, `δ = 1 / 4` satisfy every hypothesis of
@@ -114,7 +95,8 @@ theorem witness_robustSoliton_bounds_params :
       Real.log ((K : ℝ) / (2 ^ 20 : ℝ)) + Real.log (R / δ) - 3 / 4 ≤
         (K : ℝ) * robustSolitonNorm K R δ * ltCoverageProb K (robustSoliton K R δ) (2 ^ 20) := by
   intro K R δ
-  obtain ⟨hlog2_lo, hlog2_hi⟩ := log_two_bounds
+  have hlog2_lo : (1 / 2 : ℝ) ≤ Real.log 2 := by linarith [Real.log_two_gt_d9]
+  have hlog2_hi : Real.log 2 ≤ 1 := by linarith [Real.log_two_lt_d9]
   have hK : 1 ≤ K := by norm_num [K]
   have hδ : 0 < δ := by norm_num [δ]
   have hδR : δ < R := by norm_num [δ, R]

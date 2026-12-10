@@ -8,8 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Data.Code.Basic
 public import Mathlib.Data.Finset.Card
+public import Mathlib.Data.Finset.Max
 public import Mathlib.Data.Fintype.BigOperators
 
 import Mathlib.Data.Finset.Sort
@@ -17,16 +17,17 @@ import Mathlib.Data.Finset.Sort
 /-!
 # LT Codes: Bipartite Peeling Decoder, Soundness, Completeness, and Stopping Sets
 
-This module formalizes the bipartite LT encoder (`ltEncode`) and iterative degree-1 peeling
-decoder (`ltPeel`) over any `[AddCommGroup F]` [Luby2002], proving:
+This module formalizes the bipartite LT encoder (`ltEncode`) and iterative least-index degree-1
+peeling decoder (`ltPeel`) [Luby2002] over any `[AddCommGroup F]`, proving:
 
 * `ltPeel_sound`: every recovered symbol equals the true input `x i`.
 * `ltPeel_complete_iff_ripple_nonempty`: `ltPeel` recovers all `K` input symbols iff the ripple
   stays nonempty at every step `0 ≤ r < K`.
-* `ltPeelComplete_iff_no_stoppingSet`: peeling succeeds iff the bipartite neighbor graph admits
-  no nonempty stopping set (order-independence / confluence of peeling).
+* `ltPeelComplete_iff_no_stoppingSet`: peeling-completeness of the canonical least-index
+  `ltPeelGraphStep` schedule is equivalent to the absence of a nonempty stopping set
+  (`IsStoppingSet`, the standard BEC stopping-set condition rather than [Luby2002]).
 * `ltEncode_injective_of_ltPeelComplete`: peeling completeness implies injectivity of the LT
-  encoding map and positive minimum distance in `Cslib.Code`.
+  encoding payload map `x ↦ fun j => (ltEncode G x j).value`.
 
 ## References
 
@@ -299,8 +300,8 @@ theorem ltPeel_complete_iff_ripple_nonempty {K N : ℕ} {F : Type*} [AddCommGrou
   rw [heq_univ, hcard]
   exact forall_congr' fun r => imp_congr_right fun _ => by rw [ltRipple_ltPeelAt_eq G x r]
 
-/-- A **stopping set** for bipartite graph `G` is a nonempty subset `U ⊆ Fin K` such that no
-coded symbol has degree `1` inside `U`. -/
+/-- Standard erasure-channel **stopping set** for bipartite graph `G`: a nonempty subset
+`U ⊆ Fin K` such that no coded symbol has degree `1` inside `U`. -/
 @[expose] def IsStoppingSet {K N : ℕ} (G : Fin N → Finset (Fin K)) (U : Finset (Fin K)) : Prop :=
   U.Nonempty ∧ ∀ j : Fin N, (G j ∩ U).card ≠ 1
 
@@ -345,8 +346,9 @@ private theorem not_isStoppingSet_of_ltPeelComplete {K N : ℕ} {G : Fin N → F
     exact hno1 j (by rw [hcap, Finset.card_singleton])
   · exact hr.2 hprev
 
-/-- **Stopping-Set Characterization of Peeling**: `ltPeelComplete G` holds iff `G` admits no
-nonempty stopping set (proving order-independence / confluence of peeling). -/
+/-- **Stopping-Set Characterization of Least-Index Peeling**: peeling-completeness of the
+canonical least-index `ltPeelGraphStep` schedule (`ltPeelComplete G`) holds iff `G` admits no
+nonempty stopping set. -/
 theorem ltPeelComplete_iff_no_stoppingSet {K N : ℕ} (G : Fin N → Finset (Fin K)) :
     ltPeelComplete G ↔ ∀ U : Finset (Fin K), ¬ IsStoppingSet G U := by
   refine ⟨not_isStoppingSet_of_ltPeelComplete, fun hnostop => ?_⟩
@@ -374,23 +376,18 @@ theorem ltPeelComplete_iff_no_stoppingSet {K N : ℕ} (G : Fin N → Finset (Fin
   rw [hemp] at him
   exact Finset.notMem_empty i him
 
-/-- Peeling-completeness implies injectivity of the LT payload map `x ↦ fun j => ∑ i ∈ G j, x i`
-and therefore positive minimum distance of the induced linear code in `Cslib.Code`. -/
+/-- Peeling-completeness implies injectivity of the LT payload map
+`x ↦ fun j => (ltEncode G x j).value`. -/
 theorem ltEncode_injective_of_ltPeelComplete {K N : ℕ} {F : Type*} [AddCommGroup F]
-    [DecidableEq F] {G : Fin N → Finset (Fin K)} (hG : ltPeelComplete G) :
-    Function.Injective (fun x : Fin K → F => fun j : Fin N => (ltEncode G x j).value) ∧
-      (1 : ℕ∞) ≤ Cslib.Code.minDist
-        (Set.range fun x : Fin K → F => fun j : Fin N => (ltEncode G x j).value) := by
-  refine ⟨fun x y hxy => ?_, ?_⟩
-  · have henc : ltEncode G x = ltEncode G y := by
-      funext j
-      exact LTCodedSymbol.ext rfl (congrFun hxy j)
-    funext i
-    have hsome := (ltPeel_all_isSome_iff_ltPeelComplete G x).mpr hG i
-    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hsome
-    exact (ltPeel_sound G x hv).symm.trans (ltPeel_sound G y (henc ▸ hv))
-  · rw [Cslib.Code.le_minDist_iff]
-    intro c₁ _ c₂ _ hne
-    exact_mod_cast hammingDist_pos.mpr hne
+    {G : Fin N → Finset (Fin K)} (hG : ltPeelComplete G) :
+    Function.Injective (fun x : Fin K → F => fun j : Fin N => (ltEncode G x j).value) := by
+  intro x y hxy
+  have henc : ltEncode G x = ltEncode G y := by
+    funext j
+    exact LTCodedSymbol.ext rfl (congrFun hxy j)
+  funext i
+  have hsome := (ltPeel_all_isSome_iff_ltPeelComplete G x).mpr hG i
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hsome
+  exact (ltPeel_sound G x hv).symm.trans (ltPeel_sound G y (henc ▸ hv))
 
 end Cslib.Code.LTCodes
