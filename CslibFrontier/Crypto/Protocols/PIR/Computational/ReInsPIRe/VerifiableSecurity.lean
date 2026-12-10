@@ -10,52 +10,58 @@ module
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Security
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Verifiable
 
-import CslibFrontier.Computability.Probabilistic.PPT.Composition
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
-import Mathlib.Algebra.Field.ZMod
 
 /-!
-# vReinsPIRe: Computational Soundness and Client Privacy
+# vReinsPIRe: Single-Query Masked Soundness and Ideal Client Privacy
 
-Security of the linear-MAC verifiable ReInsPIRe protocol of `ReInsPIRe.Verifiable` against a
-server that sees the encrypted query:
+Single-query soundness and ideal query privacy for the linear-MAC verifiable ReInsPIRe protocol of
+`ReInsPIRe.Verifiable`:
 
-* `vReinsPIReClientViewAt` / `vReinsPIReClientView`: the client view is the InspiRING client-view
-  ensemble (`InspiRING.clientViewEnsemble`: key bundle plus encrypted LWE queries) of the flattened
-  plaintext `vReinsPIRePlainMsg`, for a fixed or uniformly sampled MAC key `(M, γ)`.
-* `vReinsPIRe_computational_soundness_le`: a malicious server cheats with probability at most
-  `(1 / p) ^ κ_mac` plus its advantage between the real cheating game and the ideal one, in which it
-  sees the key-independent `vReinsPIReDummyView` (reduction to
-  `vReinsPIRe_statistical_soundness_le`).
-* `vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure`: under
-  `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`, that advantage is
-  negligible.
-* `vReinsPIRe_client_private_of_automorphCircularSecure`: the client views for any two target
-  indices are computationally indistinguishable under the same assumptions.
+* `vReinsPIReIdealClientViewAt` / `vReinsPIReIdealClientView`: exact-law client view
+  (`InspiRING.clientViewEnsemble`: key bundle plus encrypted LWE queries) of the flattened plaintext
+  `vReinsPIRePlainMsg`, for a fixed or uniformly sampled MAC key `(M, γ)`.
+* `vReinsPIRe_singleQuery_masked_statistical_soundness_le` and
+  `vReinsPIRe_singleQuery_idealClient_soundness_le`: in the single-query plaintext-reply cheating
+  game `vReinsPIReCheatGame`, any server view factoring through `v c = M c + γ c • e_{iStar}`
+  (in particular `vReinsPIReIdealClientViewAt`) satisfies an unconditional `(1 / p) ^ κ_mac`
+  cheating probability bound against every computationally unbounded plaintext adversary `A`
+  (direct reduction to `vReinsPIRe_statistical_soundness_masked_le`).
+* `vReinsPIRe_idealClient_private_of_automorphCircularSecure`: the ideal client views
+  `vReinsPIReIdealClientView` for any two target indices are computationally indistinguishable under
+  `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`.
 
 ## Scope
 
-The views are the exact-law ensembles `InspiRING.clientViewEnsemble`, not the PPT samplers of
-`ReInsPIRe.Security`. The asymptotic statements keep `κ_mac`, `N`, `W`, and `D` fixed as the
-security parameter grows, and require only that the server `A` itself be PPT (`IsPPT encOut A`).
-Circular security and decision Module-LWE are explicit hypotheses. Concrete parameter
-instantiation and the digest-integrity model are not formalized (tracked under #12909); no
-primary-source internal theorem/section locators or `register_result` entries are claimed.
+* **Single-query plaintext-reply soundness only**: `vReinsPIReCheatGame` draws a fresh uniform MAC
+  key `(M, γ)` for a single query and lets `A` output plaintext `(y, z)` directly, omitting
+  `vReinsPIReDecode` and the RLWE secret key `s`. Because `vReinsPIRePlainMsg` depends on `(M, γ)`
+  solely through `v c = M c + γ c • e_{iStar}`, soundness in this model is unconditional and
+  information-theoretic; full ciphertext-level (`vReinsPIReDecode`-mediated) soundness and
+  multi-query MAC-key reuse are not formalized (tracked under #12909).
+* **Exact-law views**: `vReinsPIReIdealClientView` samples from `InspiRING.clientViewEnsemble` and
+  `PMF.uniformOfFintype`, rather than a fair-coin strict-PPT sampler as in `ReInsPIRe.Security`.
+  The privacy statement keeps `κ_mac` and `N` fixed as `κ` grows, leaving
+  `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith` as explicit hypotheses.
+* **Unformalized gaps**: PPT query sampling for `vReinsPIRe`, concrete parameter instantiation,
+  digest commitment, preprocessing integrity, and runtime certificates are not formalized (tracked
+  under #12909); no primary-source internal theorem/section locators or `register_result` entries
+  are claimed.
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRePlainMsg`
-* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReClientViewAt`,
-  `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReClientView`,
-  `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReDummyView`
+* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReIdealClientViewAt`,
+  `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReIdealClientView`
 * `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReCheatGame`
 
 ## Main results (in `Cslib.Crypto.Protocols.PIR.Computational`)
 
-* `vReinsPIRe_computational_soundness_le`
-* `vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure`
-* `vReinsPIRe_client_private_of_automorphCircularSecure`
+* `vReinsPIRe_singleQuery_masked_statistical_soundness_le`
+* `vReinsPIRe_singleQuery_idealClient_soundness_le`
+* `vReinsPIRe_idealClient_private_of_automorphCircularSecure`
 
 ## References
 
@@ -73,7 +79,7 @@ public section
 namespace Cslib.Crypto.Protocols.PIR.Computational
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Probability Turing.MultiTapeTM
-open scoped BigOperators NNReal
+open scoped BigOperators ENNReal NNReal
 
 /-- Flattened `(1 + κ_mac) * N` plaintext message of the vReinsPIRe query in `ZMod (q κ)`: entry
 `(c, r)` is `(vReinsPIRePlainVec M γ iStar c r).val * ⌊q κ / p⌋`. -/
@@ -83,31 +89,24 @@ open scoped BigOperators NNReal
   (((vReinsPIRePlainVec M γ iStar (finProdFinEquiv.symm idx).1
     (finProdFinEquiv.symm idx).2).val * (F.q κ / F.p) : ℕ) : ZMod (F.q κ))
 
-/-- Client view of vReinsPIRe for fixed MAC key `(M, γ)` and target `iStar`: the InspiRING
-client-view ensemble (key bundle plus encrypted queries) of `vReinsPIRePlainMsg`. -/
-@[expose] noncomputable def vReinsPIReClientViewAt (F : ReInsPIReFamily)
+/-- Ideal exact-law client view of vReinsPIRe for fixed MAC key `(M, γ)` and target `iStar`:
+the `InspiRING.clientViewEnsemble` (key bundle plus encrypted queries) of `vReinsPIRePlainMsg`. -/
+@[expose] noncomputable def vReinsPIReIdealClientViewAt (F : ReInsPIReFamily)
     [∀ κ, NeZero (F.q κ)] (N κ_mac : ℕ) (M : Matrix (Fin κ_mac) (Fin N) (ZMod F.p))
     (γ : Fin κ_mac → ZMod F.p) (iStar : Fin N) (κ : ℕ) : PMF (List Bool) :=
   InspiRING.clientViewEnsemble F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
     (fun k => F.secretLaw k) (fun k => F.kskErrorLaw k)
     (fun k => F.queryErrorLaw ((1 + κ_mac) * N) k) (vReinsPIRePlainMsg F N κ_mac M γ iStar) κ
 
-/-- Client view of vReinsPIRe with a uniformly sampled MAC key `(M, γ)`. -/
-@[expose] noncomputable def vReinsPIReClientView (F : ReInsPIReFamily)
+/-- Ideal exact-law client view of vReinsPIRe with a uniformly sampled MAC key `(M, γ)`. -/
+@[expose] noncomputable def vReinsPIReIdealClientView (F : ReInsPIReFamily)
     [∀ κ, NeZero (F.q κ)] [NeZero F.p] (N κ_mac : ℕ) (iStar : Fin N) (κ : ℕ) : PMF (List Bool) :=
   (PMF.uniformOfFintype (Matrix (Fin κ_mac) (Fin N) (ZMod F.p) × (Fin κ_mac → ZMod F.p))).bind
-    fun mg => vReinsPIReClientViewAt F N κ_mac mg.1 mg.2 iStar κ
+    fun mg => vReinsPIReIdealClientViewAt F N κ_mac mg.1 mg.2 iStar κ
 
-/-- Ideal reference view: the InspiRING client view of the all-zero message, independent of the
-MAC key. -/
-@[expose] noncomputable def vReinsPIReDummyView (F : ReInsPIReFamily)
-    [∀ κ, NeZero (F.q κ)] (N κ_mac : ℕ) (κ : ℕ) : PMF (List Bool) :=
-  InspiRING.clientViewEnsemble F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
-    (fun k => F.secretLaw k) (fun k => F.kskErrorLaw k)
-    (fun k => F.queryErrorLaw ((1 + κ_mac) * N) k) (fun _ _ => 0) κ
-
-/-- Cheating game: sample a uniform MAC key `(M, γ)`, give the server a view drawn from
-`qDist M γ`, and accept iff its reply `(y, z)` has `y ≠ D iStar` yet passes `vReinsPIReVerify`. -/
+/-- Single-query plaintext-reply cheating game: sample a uniform MAC key `(M, γ)`, give the server a
+view drawn from `qDist M γ`, and accept iff its plaintext reply `(y, z)` has `y ≠ D iStar` yet
+passes `vReinsPIReVerify` (`vReinsPIReDecode` and the RLWE secret key `s` are omitted). -/
 @[expose] noncomputable def vReinsPIReCheatGame {p κ_mac N W : ℕ} [NeZero p]
     (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N)
     (qDist : Matrix (Fin κ_mac) (Fin N) (ZMod p) → (Fin κ_mac → ZMod p) → PMF (List Bool))
@@ -116,56 +115,124 @@ MAC key. -/
     fun mg => (qDist mg.1 mg.2).bind fun qW => (A qW).map fun yz =>
       decide (yz.1 ≠ D iStar ∧ vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 yz.1 yz.2 = true)
 
-/-- **Computational soundness (concrete)**: any malicious server `A` cheats with probability at most
-`(1 / p) ^ κ_mac` plus its advantage in distinguishing the real cheating game from the ideal one in
-which it sees the key-independent `vReinsPIReDummyView`. -/
-theorem vReinsPIRe_computational_soundness_le (F : ReInsPIReFamily) [∀ κ, NeZero (F.q κ)]
-    [Fact F.p.Prime] {κ_mac N W : ℕ} (D : Matrix (Fin N) (Fin W) (ZMod F.p)) (iStar : Fin N)
-    (κ : ℕ) (A : List Bool → PMF ((Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p))) :
-    let realCheat := vReinsPIReCheatGame D iStar
-      (fun M γ => vReinsPIReClientViewAt F N κ_mac M γ iStar κ) A
-    let idealCheat := vReinsPIReCheatGame D iStar (fun _ _ => vReinsPIReDummyView F N κ_mac κ) A
-    (Game.succProbability realCheat : ℝ) ≤
-      (1 / (F.p : ℝ)) ^ κ_mac + Game.advantage realCheat idealCheat := by
-  intro realCheat idealCheat
-  have htri : (Game.succProbability realCheat : ℝ) ≤
-      (Game.succProbability idealCheat : ℝ) + (Game.advantage realCheat idealCheat : ℝ) := by
-    rw [Game.coe_advantage]
-    linarith [le_abs_self ((Game.succProbability realCheat : ℝ) - Game.succProbability idealCheat)]
-  refine htri.trans (add_le_add ?_ le_rfl)
-  let dummyOut := (vReinsPIReDummyView F N κ_mac κ).bind A
-  let pVerify : ((Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p)) → PMF Bool :=
-    fun yz => (PMF.uniformOfFintype (Matrix (Fin κ_mac) (Fin N) (ZMod F.p) ×
-      (Fin κ_mac → ZMod F.p))).map fun mg => decide (yz.1 ≠ D iStar ∧
-        vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 yz.1 yz.2 = true)
-  have hideal_comm : idealCheat = dummyOut.bind pVerify := by
-    dsimp only [idealCheat, vReinsPIReCheatGame, dummyOut, pVerify, PMF.map]
+/-- **Single-query masked-query plaintext-reply statistical soundness**: in the single-query
+plaintext-outputting cheating game `vReinsPIReCheatGame`, if the server's view depends on `(M, γ)`
+only through the masked MAC rows `v c := M c + γ c • e_{iStar}` (as `view v`), then every
+computationally unbounded plaintext adversary `A` cheats with probability at most `(1 / p) ^ κ_mac`
+unconditionally.
+
+Full ciphertext-level (`vReinsPIReDecode`-mediated) soundness and multi-query MAC-key reuse are not
+formalized here (tracked under #12909). -/
+theorem vReinsPIRe_singleQuery_masked_statistical_soundness_le {p κ_mac N W : ℕ} [Fact p.Prime]
+    (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N)
+    (view : (Fin κ_mac → Fin N → ZMod p) → PMF (List Bool))
+    (A : List Bool → PMF ((Fin W → ZMod p) × (Fin κ_mac → Fin W → ZMod p))) :
+    let e_i : Fin N → ZMod p := fun r => if r = iStar then 1 else 0
+    (Game.succProbability
+      (vReinsPIReCheatGame D iStar (fun M γ => view fun c => M c + γ c • e_i) A) : ℝ) ≤
+      (1 / (p : ℝ)) ^ κ_mac := by
+  intro e_i
+  let M_of (v : Fin κ_mac → Fin N → ZMod p) (γ : Fin κ_mac → ZMod p) :=
+    Matrix.of fun c => v c - γ c • e_i
+  let shift : (Matrix (Fin κ_mac) (Fin N) (ZMod p) × (Fin κ_mac → ZMod p)) ≃
+      ((Fin κ_mac → Fin N → ZMod p) × (Fin κ_mac → ZMod p)) :=
+    { toFun := fun mg => (fun c => mg.1 c + mg.2 c • e_i, mg.2)
+      invFun := fun vg => (M_of vg.1 vg.2, vg.2)
+      left_inv := fun ⟨_, _⟩ => Prod.ext (Matrix.ext fun _ _ => by simp [M_of]) rfl
+      right_inv := fun ⟨_, _⟩ => Prod.ext (funext fun _ => funext fun _ => by simp [M_of]) rfl }
+  let chk (v : Fin κ_mac → Fin N → ZMod p)
+      (yz : (Fin W → ZMod p) × (Fin κ_mac → Fin W → ZMod p)) : PMF Bool :=
+    (PMF.uniformOfFintype (Fin κ_mac → ZMod p)).map fun γ =>
+      decide (yz.1 ≠ D iStar ∧
+        vReinsPIReVerify (vReinsPIReDigest (M_of v γ) D) γ yz.1 yz.2 = true)
+  have hshift (v : Fin κ_mac → Fin N → ZMod p) (γ : Fin κ_mac → ZMod p) :
+      (fun c => (M_of v γ) c + γ c • e_i) = v :=
+    funext fun _ => funext fun _ => sub_add_cancel _ _
+  let f : (Matrix (Fin κ_mac) (Fin N) (ZMod p) × (Fin κ_mac → ZMod p)) → PMF Bool :=
+    fun mg => (view fun c => mg.1 c + mg.2 c • e_i).bind fun qW => (A qW).map fun yz =>
+      decide (yz.1 ≠ D iStar ∧ vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 yz.1 yz.2 = true)
+  have hgame :
+      vReinsPIReCheatGame D iStar (fun M γ => view fun c => M c + γ c • e_i) A =
+        (PMF.uniformOfFintype (Fin κ_mac → Fin N → ZMod p)).bind fun v =>
+          ((view v).bind A).bind (chk v) := by
+    change (PMF.uniformOfFintype _).bind f = _
+    rw [← PMF.uniformOfFintype_bind_bind_equiv shift.symm f]
+    refine congrArg (PMF.bind _) (funext fun v => ?_)
+    change (PMF.uniformOfFintype _).bind (fun γ => f (M_of v γ, γ)) = _
+    dsimp only [f, chk]
+    simp_rw [hshift v]
     pmf_swap
-  have hpoint (yz : (Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p)) :
-      (pVerify yz true).toReal ≤ (1 / (F.p : ℝ)) ^ κ_mac := by
+  have hpoint (v : Fin κ_mac → Fin N → ZMod p)
+      (yz : (Fin W → ZMod p) × (Fin κ_mac → Fin W → ZMod p)) :
+      chk v yz true ≤ ENNReal.ofReal ((1 / (p : ℝ)) ^ κ_mac) := by
+    refine (ENNReal.le_ofReal_iff_toReal_le (PMF.apply_ne_top _ _) (by positivity)).mpr ?_
     obtain ⟨y', z'⟩ := yz
     by_cases hy : y' = D iStar
-    · simp [pVerify, hy, PMF.map_apply]
-    have hev : pVerify (y', z') true = (PMF.uniformOfFintype (Matrix (Fin κ_mac) (Fin N)
-        (ZMod F.p) × (Fin κ_mac → ZMod F.p))).toOuterMeasure
-          {mg | vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true} := by
+    · simp [chk, hy, PMF.map_apply]
+    have hev : chk v (y', z') true =
+        (PMF.uniformOfFintype (Fin κ_mac → ZMod p)).toOuterMeasure
+          {γ | vReinsPIReVerify (vReinsPIReDigest (M_of v γ) D) γ y' z' = true} := by
       classical
       rw [PMF.map_apply, PMF.toOuterMeasure_apply]
-      refine tsum_congr fun mg => ?_
-      by_cases hv : vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 y' z' = true <;>
+      refine tsum_congr fun γ => ?_
+      by_cases hv : vReinsPIReVerify (vReinsPIReDigest (M_of v γ) D) γ y' z' = true <;>
         simp [hy, hv]
     rw [hev]
-    exact vReinsPIRe_statistical_soundness_le D iStar y' z' hy
-  rw [hideal_comm, Game.coe_succProbability]
+    exact vReinsPIRe_statistical_soundness_masked_le D iStar v y' z' hy
+  have hbind {α : Type} (μ : PMF α) (g : α → PMF Bool) {c : ℝ≥0∞} (hg : ∀ x, g x true ≤ c) :
+      (μ.bind g) true ≤ c := by
+    rw [PMF.bind_apply]
+    exact (tsum_le_tsum fun x => mul_le_mul_of_nonneg_left (hg x) zero_le).trans_eq
+      (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
+  rw [Game.coe_succProbability, hgame]
   refine ENNReal.toReal_le_of_le_ofReal (by positivity) ?_
-  calc (dummyOut.bind pVerify) true
-      = ∑' yz, dummyOut yz * pVerify yz true := PMF.bind_apply _ _ _
-    _ ≤ ∑' yz, dummyOut yz * ENNReal.ofReal ((1 / (F.p : ℝ)) ^ κ_mac) :=
-        tsum_le_tsum fun yz => mul_le_mul_of_nonneg_left
-          ((ENNReal.le_ofReal_iff_toReal_le (PMF.apply_ne_top _ _) (by positivity)).mpr
-            (hpoint yz)) (by positivity)
-    _ = ENNReal.ofReal ((1 / (F.p : ℝ)) ^ κ_mac) := by
-        rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+  refine hbind (PMF.uniformOfFintype (Fin κ_mac → Fin N → ZMod p))
+    (fun v => ((view v).bind A).bind (chk v)) fun v => ?_
+  exact hbind ((view v).bind A) (chk v) fun yz => hpoint v yz
+
+/-- **Single-query ideal-view plaintext-reply statistical soundness**: against the exact-law ideal
+client view `vReinsPIReIdealClientViewAt`, every (computationally unbounded) plaintext adversary `A`
+cheats in a single-query `vReinsPIReCheatGame` with probability at most `(1 / p) ^ κ_mac`
+unconditionally (no LWE, circular-security, or PPT assumption needed because `vReinsPIRePlainMsg`
+exposes `(M, γ)` solely through `M + γ • e_{iStar}`).
+
+Full ciphertext-level (`vReinsPIReDecode`-mediated) soundness and multi-query MAC-key reuse are not
+formalized here (tracked under #12909). -/
+theorem vReinsPIRe_singleQuery_idealClient_soundness_le (F : ReInsPIReFamily)
+    [∀ κ, NeZero (F.q κ)] [Fact F.p.Prime] {κ_mac N W : ℕ}
+    (D : Matrix (Fin N) (Fin W) (ZMod F.p)) (iStar : Fin N) (κ : ℕ)
+    (A : List Bool → PMF ((Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p))) :
+    (Game.succProbability
+      (vReinsPIReCheatGame D iStar
+        (fun M γ => vReinsPIReIdealClientViewAt F N κ_mac M γ iStar κ) A) : ℝ) ≤
+      (1 / (F.p : ℝ)) ^ κ_mac := by
+  let e_i : Fin N → ZMod F.p := fun r => if r = iStar then 1 else 0
+  let maskedVec (v : Fin κ_mac → Fin N → ZMod F.p) : Fin (1 + κ_mac) → Fin N → ZMod F.p :=
+    fun c r => if hc : c.val = 0 then e_i r else v ⟨c.val - 1, by omega⟩ r
+  let view (v : Fin κ_mac → Fin N → ZMod F.p) : PMF (List Bool) :=
+    InspiRING.clientViewEnsemble F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
+      (fun k => F.secretLaw k) (fun k => F.kskErrorLaw k)
+      (fun k => F.queryErrorLaw ((1 + κ_mac) * N) k)
+      (fun κ' idx =>
+        (((maskedVec v (finProdFinEquiv.symm idx).1 (finProdFinEquiv.symm idx).2).val *
+          (F.q κ' / F.p) : ℕ) : ZMod (F.q κ')))
+      κ
+  have hview (M : Matrix (Fin κ_mac) (Fin N) (ZMod F.p)) (γ : Fin κ_mac → ZMod F.p) :
+      vReinsPIReIdealClientViewAt F N κ_mac M γ iStar κ =
+        view fun c => M c + γ c • e_i := by
+    have hvec : vReinsPIRePlainVec M γ iStar = maskedVec fun c => M c + γ c • e_i := by
+      funext c r
+      dsimp only [vReinsPIRePlainVec, maskedVec, e_i]
+      by_cases hc : c.val = 0 <;> simp only [hc, ↓reduceDIte, Pi.add_apply, Pi.smul_apply,
+        smul_eq_mul]
+    refine congrArg
+      (fun msg => InspiRING.clientViewEnsemble F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
+        (fun k => F.secretLaw k) (fun k => F.kskErrorLaw k)
+        (fun k => F.queryErrorLaw ((1 + κ_mac) * N) k) msg κ) ?_
+    funext κ' idx
+    simp only [vReinsPIRePlainMsg, hvec]
+  simp_rw [hview]
+  exact vReinsPIRe_singleQuery_masked_statistical_soundness_le D iStar view A
 
 private theorem computableInPolyTime_vReinsPIRePlainMsg (F : ReInsPIReFamily)
     (hq : ComputableInPolyTime F.q encUnary encNat) (N κ_mac : ℕ)
@@ -189,17 +256,6 @@ private theorem computableInPolyTime_vReinsPIRePlainMsg (F : ReInsPIReFamily)
       (encList encNat) := .const vals
   realize_ppt
 
-private theorem computableInPolyTime_zeroMsg (F : ReInsPIReFamily) {Q : ℕ} :
-    ComputableInPolyTime (fun κ => InspiRING.msgCoeffs (fun _ : Fin Q => (0 : ZMod (F.q κ))))
-      encUnary (encList encNat) := by
-  have heq : (fun κ => InspiRING.msgCoeffs (fun _ : Fin Q => (0 : ZMod (F.q κ)))) =
-      fun _ => List.replicate Q 0 := by
-    funext κ
-    exact List.ext_getElem (by simp [InspiRING.msgCoeffs]) fun _ _ _ => by
-      simp [InspiRING.msgCoeffs]
-  rw [heq]
-  exact .const _
-
 /-- Averaging over a fixed finite uniform key preserves negligible advantage. -/
 private theorem negligible_advantage_uniform_bind {α : Type*} [Fintype α] [Nonempty α]
     (g₁ g₂ : α → ℕ → Game) (h : ∀ a, Negligible fun κ => Game.advantage (g₁ a κ) (g₂ a κ)) :
@@ -211,54 +267,11 @@ private theorem negligible_advantage_uniform_bind {α : Type*} [Fintype α] [Non
   exact Finset.single_le_sum (f := fun x => Game.advantage (g₁ x κ) (g₂ x κ))
     (fun _ _ => bot_le) (Finset.mem_univ a)
 
-/-- Intermediate step toward asymptotic vReinsPIRe soundness under
-`InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`: for any PPT server `A`
-outputting replies over a finite encoding `encOut`, the real-versus-ideal cheating advantage in
-`vReinsPIRe_computational_soundness_le` is negligible. -/
-theorem vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure
-    (F : ReInsPIReFamily)
-    [∀ κ, NeZero (F.q κ)] [Fact F.p.Prime] {κ_mac N W : ℕ}
-    (D : Matrix (Fin N) (Fin W) (ZMod F.p)) (iStar : Fin N) (hF : F.IsPolyTime)
-    (hcirc : InspiRING.AutomorphCircularSecure F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
-      (fun κ => F.secretLaw κ) (fun κ => F.kskErrorLaw κ)
-      (fun κ => F.queryErrorLaw ((1 + κ_mac) * N) κ))
-    (hlwe : DecisionModuleLWEWith (fun _ => (1 + κ_mac) * N) (fun _ => 1)
-      (fun κ => 2 ^ F.m κ) F.q (fun κ => F.secretLaw κ)
-      (fun κ => F.queryErrorLaw ((1 + κ_mac) * N) κ))
-    (encOut : ((Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p)) ↪ List Bool)
-    (A : ℕ → List Bool → ProbComp ((Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p)))
-    (hA : IsPPT encOut A) :
-    Negligible fun κ => Game.advantage
-      (vReinsPIReCheatGame D iStar (fun M γ => vReinsPIReClientViewAt F N κ_mac M γ iStar κ)
-        (fun qW => ProbComp.eval (A κ qW)))
-      (vReinsPIReCheatGame D iStar (fun _ _ => vReinsPIReDummyView F N κ_mac κ)
-        (fun qW => ProbComp.eval (A κ qW))) := by
-  let pred (M : Matrix (Fin κ_mac) (Fin N) (ZMod F.p)) (γ : Fin κ_mac → ZMod F.p)
-      (yz : (Fin W → ZMod F.p) × (Fin κ_mac → Fin W → ZMod F.p)) : Bool :=
-    decide (yz.1 ≠ D iStar ∧ vReinsPIReVerify (vReinsPIReDigest M D) γ yz.1 yz.2 = true)
-  have hrew (qDist : Matrix (Fin κ_mac) (Fin N) (ZMod F.p) → (Fin κ_mac → ZMod F.p) →
-      PMF (List Bool)) (κ : ℕ) :
-      vReinsPIReCheatGame D iStar qDist (fun qW => ProbComp.eval (A κ qW)) =
-        (PMF.uniformOfFintype (Matrix (Fin κ_mac) (Fin N) (ZMod F.p) ×
-          (Fin κ_mac → ZMod F.p))).bind fun mg =>
-            distinguishingGame (qDist mg.1 mg.2) fun qW => pred mg.1 mg.2 <$> A κ qW := by
-    refine congrArg (PMF.bind _) (funext fun mg => ?_)
-    simp only [pred, distinguishingGame_eq_bind, ProbComp.eval_map]
-    rfl
-  simp only [hrew]
-  exact negligible_advantage_uniform_bind _ _ fun mg =>
-    InspiRING.fixedQueries_indistinguishable_of_automorphCircularSecure F.m
-      (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ (fun κ => F.secretLaw κ) (fun κ => F.kskErrorLaw κ)
-      (fun κ => F.queryErrorLaw ((1 + κ_mac) * N) κ) (vReinsPIRePlainMsg F N κ_mac mg.1 mg.2 iStar)
-      (fun _ _ => 0) hF.d_poly (.const _) hF.ℓ_poly hF.q_poly
-      (computableInPolyTime_vReinsPIRePlainMsg F hF.q_poly N κ_mac mg.1 mg.2 iStar)
-      (computableInPolyTime_zeroMsg F) hcirc hlwe _
-      (hA.on.map (ComputableInPolyTime.of_finite (pred mg.1 mg.2)))
-
-/-- Intermediate step toward vReinsPIRe query privacy under `InspiRING.AutomorphCircularSecure`
-and rank-1 `DecisionModuleLWEWith`: the vReinsPIRe client views for any two target indices are
-computationally indistinguishable. -/
-theorem vReinsPIRe_client_private_of_automorphCircularSecure (F : ReInsPIReFamily)
+/-- Intermediate step toward ideal exact-law vReinsPIRe query privacy under
+`InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`: the ideal exact-law
+client views `vReinsPIReIdealClientView` for any two target indices are computationally
+indistinguishable. -/
+theorem vReinsPIRe_idealClient_private_of_automorphCircularSecure (F : ReInsPIReFamily)
     [∀ κ, NeZero (F.q κ)] [NeZero F.p]
     {κ_mac N : ℕ} (i₀ i₁ : Fin N) (hF : F.IsPolyTime)
     (hcirc : InspiRING.AutomorphCircularSecure F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
@@ -268,14 +281,14 @@ theorem vReinsPIRe_client_private_of_automorphCircularSecure (F : ReInsPIReFamil
       (fun κ => 2 ^ F.m κ) F.q (fun κ => F.secretLaw κ)
       (fun κ => F.queryErrorLaw ((1 + κ_mac) * N) κ)) :
     ComputationallyIndistinguishable
-      (vReinsPIReClientView F N κ_mac i₀) (vReinsPIReClientView F N κ_mac i₁) := by
+      (vReinsPIReIdealClientView F N κ_mac i₀) (vReinsPIReIdealClientView F N κ_mac i₁) := by
   intro adv hadv
   have hrew (i : Fin N) (κ : ℕ) :
-      distinguishingGame (vReinsPIReClientView F N κ_mac i κ) (adv κ) =
+      distinguishingGame (vReinsPIReIdealClientView F N κ_mac i κ) (adv κ) =
         (PMF.uniformOfFintype (Matrix (Fin κ_mac) (Fin N) (ZMod F.p) ×
           (Fin κ_mac → ZMod F.p))).bind fun mg =>
-            distinguishingGame (vReinsPIReClientViewAt F N κ_mac mg.1 mg.2 i κ) (adv κ) := by
-    simp only [distinguishingGame_eq_bind, vReinsPIReClientView]
+            distinguishingGame (vReinsPIReIdealClientViewAt F N κ_mac mg.1 mg.2 i κ) (adv κ) := by
+    simp only [distinguishingGame_eq_bind, vReinsPIReIdealClientView]
     exact PMF.bind_bind _ _ _
   simp only [hrew]
   exact negligible_advantage_uniform_bind _ _ fun mg =>

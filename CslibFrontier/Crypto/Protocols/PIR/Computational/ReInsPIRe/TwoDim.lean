@@ -104,6 +104,18 @@ def reinspire2DAnswer (prm : ReInsPIReParams) (k : ℕ) (D2 : Fin (2 ^ k) → Re
       (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm (D2 r2) a blk) qry.kb)
       (reinspireBlockBodies prm (D2 r2) qry.bodies blk))
 
+/-- Unfolding equation for `reinspire2DAnswer`. -/
+theorem reinspire2DAnswer_apply (prm : ReInsPIReParams) (k : ℕ)
+    (D2 : Fin (2 ^ k) → ReInsPIReDB prm)
+    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
+    (sel : Fin k → RGSWCiphertext prm.d prm.q prm.ℓ) (qry : ReInsPIReQuery prm)
+    (blk : Fin prm.numBlocks) :
+    reinspire2DAnswer prm k D2 a sel qry blk =
+      asymModSwitch prm.qA prm.qB (cmuxTree prm.bDec prm.ℓ k sel fun r2 =>
+        InspiRING.pack
+          (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm (D2 r2) a blk) qry.kb)
+          (reinspireBlockBodies prm (D2 r2) qry.bodies blk)) := by rfl
+
 /-- **Two-dimensional ReInsPIRe correctness (CMux tree)**: if the RGSW selectors encrypt the
 LSB-first bits of `r₂*` and
 `2 * p * (N_max * (p - 1) * B_e + B_pack + k * B_ext + B_ms) + 2 * (p - 1) * (q % p) < q`, with
@@ -265,6 +277,16 @@ def reinspireMonoAnswer (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
   asymModSwitch prm.qA prm.qB (rgswExternalProduct prm.bDec prm.ℓ C_mono
     (InspiRING.pack (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm D a blk) qry.kb)
       (reinspireBlockBodies prm D qry.bodies blk)))
+
+/-- Unfolding equation for `reinspireMonoAnswer`. -/
+theorem reinspireMonoAnswer_apply (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
+    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
+    (C_mono : RGSWCiphertext prm.d prm.q prm.ℓ) (qry : ReInsPIReQuery prm)
+    (blk : Fin prm.numBlocks) :
+    reinspireMonoAnswer prm D a C_mono qry blk =
+      asymModSwitch prm.qA prm.qB (rgswExternalProduct prm.bDec prm.ℓ C_mono
+        (InspiRING.pack (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm D a blk) qry.kb)
+          (reinspireBlockBodies prm D qry.bodies blk))) := by rfl
 
 /-- **Two-dimensional ReInsPIRe correctness (monomial folding)**: if the `P` partitions of width
 `W = d / P` exactly fill one packed ciphertext, `C_mono` encrypts `X^{2d - r₂* (d / P)}`, and

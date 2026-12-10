@@ -14,7 +14,7 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Verifia
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.VerifiableSecurity
 
 /-!
-# ReInsPIRe (`t = 1`) Partitioned-DB Single-Server cPIR
+# ReInsPIRe Partitioned-DB, Two-Dimensional, and Verifiable Single-Server cPIR
 
 Hub module re-exporting:
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Core` (asymmetric `(q_a, q_b)`
@@ -26,5 +26,5 @@ Hub module re-exporting:
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Verifiable` (linear queries and
   linear-MAC verifiable vReinsPIRe: completeness and statistical soundness).
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.VerifiableSecurity` (vReinsPIRe
-  computational soundness and client privacy).
+  single-query masked-query statistical soundness and ideal client privacy).
 -/
