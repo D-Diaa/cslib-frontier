@@ -16,12 +16,17 @@ import Mathlib.Tactic.NormNum
 External-module client tests for `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR`:
 
 * Direct HintlessPIR non-vacuity witness at `r = 4, c = 4, n = 2, d = 4, B = 1, q = 32, Q = 65537`
-  verifying `Valid`, `hintSize = 0` (eliminating SimplePIR's 40-bit hint), exact online
-  communication `448` bits, and `hintlessPIR_correct` with nonzero LWE and RLWE noise (`B_e = 1`,
-  `B_rlwe = 1`).
-* InspiRING 2-KSK response-packing witness at `r = 4, c = 4, n = 2, d = 4, B = 1, q = 32`,
-  `Q = 1048575` (`b_dec = 5, ℓ = 4, B_ksk = 1, B_slot = 1`) verifying `hintlessPackedPIR_correct`
-  with nonzero KSK, slot, and SimplePIR noise.
+  verifying `Valid`, exact server-side SimplePIR hint size (`40` bits, not sent to the client),
+  exact online communication (`448` bits), and `hintlessPIR_correct` with nonzero LWE and RLWE
+  noise (`B_e = 1, B_s = 31, B_rlwe = 1`).
+* End-to-end InspiRING-packed HintlessPIR witness at `r = 4, c = 4, n = 2, d = 4, B = 1, q = 32`,
+  `Q = 1048575` (`b_dec = 5, ℓ = 4, B_ksk = 1, B_lwe = 1, B_s = 31, B_e = 1`) running the actual
+  client `hintlessPackedQuery`, server `hintlessPackedAnswer`, and `hintlessDecode` (with no
+  secret-dependent slot oracle).
+* Joint sublinear IT-PIR separation witness at `r = 1024, c = 1024, n = 2, d = 4, B = 1, w = 16`,
+  `Q = 2 ^ 36 + 1`, simultaneously verifying `Valid`, `hintlessPIR_correct` with nonzero noise
+  (`B_e = 1, B_s = 65535, B_rlwe = 1`), `hintlessOnlineCommBits P = 109136 < 1048576 = r * c * B`,
+  and strict separation against every single-server IT-PIR `IndexedScheme`.
 -/
 set_option linter.privateModule false
 
@@ -40,7 +45,7 @@ private def hintlessWitnessParams : HintlessPIRParams where
   m := 2
   Q := 65537
 
-/-- Concrete non-vacuity witness for `hintlessPIR_correct` and `hintlessPIR_zero_hint_comm` at
+/-- Concrete non-vacuity witness for `hintlessPIR_correct` and `hintlessPIR_comm_bits` at
 `r = 4, c = 4, n = 2, d = 4, B = 1, q = 32, Q = 65537` with nonzero LWE/RLWE errors. -/
 example
     (D : Fin 4 × Fin 4 → Fin (2 ^ 1))
@@ -54,7 +59,7 @@ example
     let e_rlwe : Fin 2 → Negacyclic ℤ (2 ^ 2) :=
       ![Negacyclic.ofCoeffs ![1, 0, -1, 1], Negacyclic.ofCoeffs ![0, -1, 1, 0]]
     let q := hintlessQuery P A s (fun k => ((s k).val : ℤ)) e j s_rlwe a_rlwe e_rlwe
-    P.Valid ∧ P.hintSize = 0 ∧
+    P.Valid ∧
       (Cslib.Matrix.toBinary (simplePIRHint D A)).length = 40 ∧
       (serializeHintlessQueryFixed q).length +
         (serializeHintlessAnswerFixed (hintlessAnswer P D A q)).length = 448 ∧
@@ -62,12 +67,13 @@ example
   dsimp only
   have hvalid : hintlessWitnessParams.Valid :=
     ⟨by decide, by decide, ⟨32768, by decide⟩, by decide⟩
-  have : NeZero hintlessWitnessParams.Q := HintlessPIRParams.neZero_Q hvalid
-  have hcomm := hintlessPIR_zero_hint_comm hintlessWitnessParams D A
+  have hcomm := hintlessPIR_comm_bits hintlessWitnessParams D A
     (hintlessQuery hintlessWitnessParams A s (fun k => ((s k).val : ℤ)) ![-1, 1, -1, 1] j
       s_rlwe a_rlwe ![Negacyclic.ofCoeffs ![1, 0, -1, 1], Negacyclic.ofCoeffs ![0, -1, 1, 0]])
+  have hhint40 : hintlessWitnessParams.r * hintlessWitnessParams.n * hintlessWitnessParams.w = 40 :=
+    by decide
   have hcomm448 : hintlessOnlineCommBits hintlessWitnessParams = 448 := by decide
-  refine ⟨hvalid, hcomm.1, by simp, hcomm.2.2.2.2.trans hcomm448, ?_⟩
+  refine ⟨hvalid, hcomm.1.trans hhint40, hcomm.2.2.2.trans hcomm448, ?_⟩
   refine hintlessPIR_correct hintlessWitnessParams D A s (fun k => ((s k).val : ℤ))
     ![-1, 1, -1, 1] s_rlwe a_rlwe
     ![Negacyclic.ofCoeffs ![1, 0, -1, 1], Negacyclic.ofCoeffs ![0, -1, 1, 0]]
@@ -80,15 +86,16 @@ example
     omega
   · intro k t; fin_cases k <;> fin_cases t <;> decide
 
-/-- Concrete non-vacuity witness for `hintlessPackedPIR_correct` (InspiRING 2-KSK packing) at
+/-- End-to-end non-vacuity witness for `hintlessPackedPIR_correct` (InspiRING 2-KSK packing) at
 `r = 4, c = 4, n = 2, d = 4, B = 1, q = 32, Q = 1048575` (`b_dec = 5`, `ℓ = 4`, `B_ksk = 1`,
-`B_slot = 1`), with sharp packing noise `≤ 5952` and combined bound `382914 < 1048575`. -/
+`B_lwe = 1`, `B_s = 31`, `B_e = 1`), running the actual client `hintlessPackedQuery`, server
+`hintlessPackedAnswer`, and `hintlessDecode`. -/
 example
     (D : Fin 4 × Fin 4 → Fin (2 ^ 1))
     (A : _root_.Matrix (Fin 4) (Fin 2) (ZMod (2 ^ 5)))
     (s : Fin 2 → ZMod (2 ^ 5)) (i j : Fin 4)
     (s_rlwe : Negacyclic (ZMod 1048575) (2 ^ 2))
-    (a_crs : Fin (2 ^ 2) → Fin (2 ^ 2) → ZMod 1048575)
+    (a_lwe : Fin 2 → Fin (2 ^ 2) → ZMod 1048575)
     (ksk5A kskNegA : Fin 4 → Negacyclic (ZMod 1048575) (2 ^ 2)) :
     let P : HintlessPIRParams := ⟨4, 4, 2, 1, 5, 2, 1048575⟩
     let e5 : Fin 4 → Negacyclic ℤ (2 ^ 2) := fun _ => Negacyclic.ofCoeffs ![1, 0, -1, 0]
@@ -103,29 +110,67 @@ example
             (2 ^ (r.val * 5) : ZMod 1048575) •
               galoisAutomorph (2 * 2 ^ 2 - 1) (odd_two_mul_two_pow_sub_one 2) s_rlwe +
             castPoly (eNeg r)⟩⟩ }
-    let b_online : Fin (2 ^ 2) → ZMod 1048575 := fun t =>
-      a_crs t ⬝ᵥ s_rlwe.coeffs +
-        (((P.rlweScale : ℤ) * (((simplePIRHint D A *ᵥ s) t).val : ℤ) + 1 : ℤ) : ZMod 1048575)
-    let ct_packed := hintlessPackResponse P 5 a_crs kb b_online
-    let hint_rec : ZMod P.q :=
-      (bfvRoundDecode P.Q P.q ((ct_packed.phase s_rlwe).coeffs i).val : ZMod P.q)
-    let ans := simplePIROnlineAnswer D (simplePIROnlineQuery P.B A s (fun _ => -1) j)
-    let res := (ans i - hint_rec).val
-    (⟨lweDecodeBlock P.w P.B res, lweDecodeBlock_lt P.w P.B res⟩ : Fin (2 ^ 1)) = D (i, j) := by
-  intro P e5 eNeg kb b_online ct_packed hint_rec ans res
-  have hvalid : P.Valid := ⟨by decide, by decide, ⟨524287, by decide⟩, by decide⟩
-  have hti : (⟨i.val % P.d, Nat.mod_lt _ P.d_pos⟩ : Fin (2 ^ 2)) = i :=
-    Fin.ext (Nat.mod_eq_of_lt i.isLt)
-  have hres := hintlessPackedPIR_correct P (ℓ := 4) (B_ksk := 1) (B_slot := 1)
-    (B_e := 1) hvalid 5 (by norm_num [P]) D A s (fun _ => -1) i j s_rlwe kb e5 eNeg
-    ⟨fun _ => by simp only [kb, Ciphertext.phase]; abel,
-      fun _ => by simp only [kb, Ciphertext.phase]; abel⟩
+    let q := hintlessPackedQuery P A s (fun k => ((s k).val : ℤ)) (fun _ => -1) j
+      s_rlwe a_lwe ![1, -1]
+    hintlessDecode P s_rlwe (hintlessPackedAnswer P 5 D A kb q) i = D (i, j) := by
+  intro P e5 eNeg kb q
+  refine hintlessPackedPIR_correct P (ℓ := 4) (B_ksk := 1) (B_s := 31) (B_lwe := 1) (B_e := 1)
+    5 (by decide) (by decide) ⟨524287, by decide⟩ (by norm_num [P]) D A s
+    (fun k => ((s k).val : ℤ)) (fun _ => -1)
+    i j s_rlwe a_lwe ![1, -1] kb e5 eNeg
+    ⟨fun _ => by simp only [kb, P, Ciphertext.phase, add_assoc, add_sub_cancel_left],
+      fun _ => by simp only [kb, P, Ciphertext.phase, add_assoc, add_sub_cancel_left]⟩
     (fun _ t => by fin_cases t <;> decide) (fun _ t => by fin_cases t <;> decide)
-    a_crs b_online 1 (by dsimp only [b_online]; rw [add_sub_cancel_left, hti]; rfl)
-    (by decide) (fun _ => by decide) (by norm_num [P]) (by norm_num [P, packNoiseBound])
-  apply Fin.ext
-  have hval := congrArg Fin.val hres
-  dsimp only [ct_packed, hint_rec, ans, res] at hval ⊢
-  rwa [hti] at hval
+    (fun _ => by decide)
+    (fun k => (Int.cast_natCast (s k).val).trans (ZMod.natCast_zmod_val (s k)))
+    (fun k => by
+      have hlt : (s k).val < 32 := ZMod.val_lt (s k)
+      rw [abs_of_nonneg (Int.natCast_nonneg _)]
+      omega)
+    (fun k => by fin_cases k <;> decide)
+    (by decide) (by norm_num [P, packNoiseBound])
+
+/-- Joint sublinear IT-PIR separation witness at `r = 1024, c = 1024, n = 2, d = 4, B = 1`,
+`w = 16, Q = 2 ^ 36 + 1`: simultaneously satisfies `Valid`, exact correctness
+(`hintlessPIR_correct`) with nonzero noise (`B_e = 1, B_s = 65535, B_rlwe = 1`),
+`hintlessOnlineCommBits P = 109136 < 1048576 = r * c * B`, and strict communication separation
+against every single-server IT-PIR `IndexedScheme`. -/
+example {S R : Type} {QMsg AMsg : S → Type}
+    [Fintype S] [Unique S] [∀ srv, Fintype (QMsg srv)] [∀ srv, Fintype (AMsg srv)]
+    (P_pir : Protocols.PIR.IndexedScheme (Fin 1024 × Fin 1024 × Fin 1) S R QMsg AMsg)
+    (hcorr : P_pir.IsCorrect) (hpriv : P_pir.IsPrivate)
+    (D : Fin 1024 × Fin 1024 → Fin (2 ^ 1))
+    (A : _root_.Matrix (Fin 1024) (Fin 2) (ZMod (2 ^ 16)))
+    (s : Fin 2 → ZMod (2 ^ 16))
+    (s_rlwe : Negacyclic (ZMod (2 ^ 36 + 1)) (2 ^ 2))
+    (a_rlwe : Fin 2 → Negacyclic (ZMod (2 ^ 36 + 1)) (2 ^ 2))
+    (i j : Fin 1024) :
+    let P : HintlessPIRParams := ⟨1024, 1024, 2, 1, 16, 2, 2 ^ 36 + 1⟩
+    let e_rlwe : Fin 2 → Negacyclic ℤ (2 ^ 2) :=
+      ![Negacyclic.ofCoeffs ![1, 0, -1, 1], Negacyclic.ofCoeffs ![0, -1, 1, 0]]
+    let q := hintlessQuery P A s (fun k => ((s k).val : ℤ)) (fun _ => -1) j s_rlwe a_rlwe e_rlwe
+    P.Valid ∧
+      hintlessOnlineCommBits P < P.r * P.c * P.B ∧
+      hintlessOnlineCommBits P < Protocols.PIR.indexedCommunication S QMsg AMsg ∧
+      hintlessDecode P s_rlwe (hintlessAnswer P D A q) i = D (i, j) := by
+  intro P e_rlwe q
+  have hQsize : P.Q.size = 37 := by decide
+  have hvalid : P.Valid := ⟨by decide, by decide, ⟨2 ^ 35, by norm_num [P]⟩, by norm_num [P]⟩
+  have hlt : hintlessOnlineCommBits P < P.r * P.c * P.B := by
+    simp only [hintlessOnlineCommBits, HintlessPIRParams.numBlocks, hQsize]
+    norm_num [P]
+  have hsep : hintlessOnlineCommBits P < Protocols.PIR.indexedCommunication S QMsg AMsg :=
+    hintlessPIR_beats_itpir P hcorr hpriv (by norm_num [P]) (by rw [hQsize]; norm_num [P])
+      (by rw [hQsize]; norm_num [P])
+  refine ⟨hvalid, hlt, hsep, ?_⟩
+  refine hintlessPIR_correct P D A s (fun k => ((s k).val : ℤ)) (fun _ => -1) s_rlwe a_rlwe e_rlwe
+    i j 1 65535 1 (by decide) (fun _ => by decide)
+    (fun k => (Int.cast_natCast (s k).val).trans (ZMod.natCast_zmod_val (s k)))
+    (fun k => by
+      have hlt : (s k).val < 65536 := ZMod.val_lt (s k)
+      rw [abs_of_nonneg (Int.natCast_nonneg _)]
+      omega)
+    (fun k t => by fin_cases k <;> fin_cases t <;> decide)
+    (by norm_num [P]) (by norm_num [P])
 
 end CslibFrontierTests.Crypto.HintlessPIR

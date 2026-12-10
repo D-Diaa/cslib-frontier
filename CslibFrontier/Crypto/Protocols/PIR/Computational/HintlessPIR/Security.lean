@@ -17,7 +17,6 @@ import CslibFrontier.Computability.Probabilistic.Repeat
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
-import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
@@ -33,10 +32,10 @@ import CslibFrontier.Tactic.UniformRelabel
 Formalizes concrete and asymptotic uniform strict-PPT fixed-index query privacy for HintlessPIR
 with **zero circular-security assumption**:
 
-1. **Typed query laws & concrete two-hybrid bound** (`moduleLWEPairToRLWECtVec`,
-   `hintlessQueryLaw`, `hintlessHybridQueryLaw`, `hintlessUniformQueryLaw`,
-   `hintlessPIR_query_advantage_le`, `hintlessPIR_two_query_advantage_le`): bounds the
-   distinguishing advantage between real HintlessPIR server queries `(qMat, ctS)` and the
+1. **Typed query laws, protocol bridge & concrete two-hybrid bound** (`moduleLWEPairToRLWECtVec`,
+   `hintlessQueryLaw`, `hintlessQueryLaw_eq_hintlessQuery`, `hintlessHybridQueryLaw`,
+   `hintlessUniformQueryLaw`, `hintlessPIR_query_advantage_le`): ties `hintlessQueryLaw` directly to
+   the server view of `Basic.hintlessQuery` and bounds the distinguishing advantage against the
    index-independent uniform law by `ModuleLWE.advantage` (hiding the LWE secret `s` inside `ctS`)
    plus `LWE.advantage` (hiding the queried column `j` inside `qMat`).
 2. **Asymptotic uniform strict-PPT query privacy** (`encodeRLWECtVec`, `encodeRLWECtVec_injective`,
@@ -55,8 +54,8 @@ under standard `DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModul
 circular-security assumptions). The asymptotic ensembles use canonical prefix-free `encProd` /
 `encList` encodings matching `ModuleLWE.encodeSample` and `LWE.realEnsemble`. Adaptive
 chosen-query PIR privacy and full machine runtime certificates are outside the scope of this
-module; no primary-source internal theorem/section locators or `register_result` entries are
-claimed.
+module (tracked under #12909); no primary-source internal theorem/section locators or
+`register_result` entries are claimed.
 
 ## Main definitions
 
@@ -71,8 +70,9 @@ claimed.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessPIR_query_advantage_le`,
-  `hintlessPIR_two_query_advantage_le`: concrete two-hybrid distinguishing advantage bounds.
+* `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessQueryLaw_eq_hintlessQuery`,
+  `hintlessPIR_query_advantage_le`: protocol bridge to `Basic.hintlessQuery` and concrete
+  two-hybrid distinguishing advantage bound.
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessQuery_indistinguishable_hybrid`,
   `hintlessHybrid_indistinguishable_uniform`, `hintlessPIR_query_indistinguishable_uniform`,
   `hintlessPIR_query_private`, `hintlessPIR_query_private_of_decisionModuleLWE`: asymptotic
@@ -101,37 +101,6 @@ open Cslib.Probability Turing.MultiTapeTM
 open scoped BigOperators _root_.Matrix ENNReal NNReal
 
 /-! ### 1. Typed Query Distributions and Concrete Two-Hybrid Bound -/
-
-/-- Shift entry `(j, 0)` of a `c × (n + 1)` augmented LWE matrix by `lweBlockScale w B`. -/
-@[expose] def shiftCol0Matrix {c n w : ℕ} (B j : ℕ)
-    (M : _root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w))) :
-    _root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w)) :=
-  M + _root_.Matrix.of fun (k : Fin c) (col : Fin (n + 1)) =>
-    if k.val = j ∧ col = 0 then lweBlockScale w B else 0
-
-private theorem addScaleToCol0_toBinary {c n w : ℕ} (B j : ℕ)
-    (M : _root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w))) :
-    addScaleToCol0 n c w B j (Cslib.Matrix.toBinary M) =
-      Cslib.Matrix.toBinary (shiftCol0Matrix B j M) := by
-  conv_rhs => rw [Cslib.Matrix.toBinary_eq]
-  simp only [addScaleToCol0, List.flatMap_def, List.map_range_eq_ofFn]
-  refine congrArg List.flatten (congrArg List.ofFn (funext fun k =>
-    congrArg List.flatten (congrArg List.ofFn (funext fun col => ?_))))
-  by_cases h : k.val = j ∧ col = 0
-  · rcases h with ⟨hk, rfl⟩
-    simp only [hk, Fin.val_zero, and_self, decide_true, ↓reduceIte,
-      Cslib.BitString.lowBits_eq_ofFn_val, shiftCol0Matrix, _root_.Matrix.add_apply,
-      _root_.Matrix.of_apply, lweBlockScale]
-    congr 1 with t; congr 2
-    rw [ZMod.natCast_mod, Nat.cast_add, Nat.cast_pow, Nat.cast_ofNat, ← hk]
-    simpa [Fin.val_zero] using
-      congrArg (· + (2 ^ (w - B) : ZMod (2 ^ w))) (Cslib.Matrix.binaryEntry_toBinary M k 0)
-  · have h' : ¬(k.val = j ∧ col.val = 0) := fun ⟨hk, hcol⟩ => h ⟨hk, Fin.ext hcol⟩
-    simp only [h', decide_false, Bool.false_eq_true, ↓reduceIte,
-      Cslib.BitString.lowBits_eq_ofFn_val, shiftCol0Matrix, _root_.Matrix.add_apply,
-      _root_.Matrix.of_apply, h, add_zero]
-    congr 1 with t; congr 2
-    exact Cslib.Matrix.binaryEntry_toBinary M k col
 
 /-- Lift a rank-1 `n × 1` Module-LWE pair `(A_rlwe, b_rlwe)` into `n` RLWE ciphertexts encrypting
 the scaled LWE secret `(Q / 2^w) · (s k).val` in the constant coefficient of slot `k`. -/
@@ -180,6 +149,53 @@ SimplePIR augmented LWE matrix `[A *ᵥ s + e + Δ · e_j | A]` with `n` RLWE en
   let keys ← ProbComp.eval (LWE.keyGen n c w η)
   let rlwePair ← ModuleLWE.sampleLaw rlweSecretLaw rlweErrorLaw
   return (shiftCol0Matrix B j.val keys.1, moduleLWEPairToRLWECtVec keys.2 rlwePair)
+
+/-- **Protocol bridge**: sampling LWE key inputs `(A, s, e)` via `LWE.sampleKeyInputs` and rank-1
+Module-LWE inputs `(s_r, A_r, e_r)`, running `Basic.hintlessQuery` with canonical unsigned secret
+lift `s_int k = (s k).val`, and returning the server view `(LWE.augmentedMatrix A q.qVec, q.ctS)`
+induces exactly `hintlessQueryLaw`. -/
+theorem hintlessQueryLaw_eq_hintlessQuery (P : HintlessPIRParams) [NeZero P.Q] (η : ℕ)
+    (rlweSecretLaw : PMF (Fin 1 → Fin P.d → ZMod P.Q))
+    (rlweErrorLaw : PMF (Fin P.n → Fin P.d → ZMod P.Q)) (j : Fin P.c) :
+    (do
+      let inputs ← ProbComp.eval (LWE.sampleKeyInputs P.n P.c P.w η)
+      let s_r ← rlweSecretLaw
+      let A_r ← PMF.uniformOfFintype (_root_.Matrix (Fin P.n) (Fin 1) (Fin P.d → ZMod P.Q))
+      let e_r ← rlweErrorLaw
+      let q := hintlessQuery P inputs.publicPart inputs.secret
+        (fun k => ((inputs.secret k).val : ℤ)) inputs.error j
+        (Negacyclic.ofCoeffs (s_r 0)) (fun k => Negacyclic.ofCoeffs (A_r k 0))
+        (fun k => Negacyclic.ofCoeffs fun t => (e_r k t).valMinAbs)
+      return (LWE.augmentedMatrix inputs.publicPart q.qVec, q.ctS)) =
+      hintlessQueryLaw P.w P.B η rlweSecretLaw rlweErrorLaw j := by
+  have hct (s : Fin P.n → ZMod P.q) (s_r : Fin 1 → Fin P.d → ZMod P.Q)
+      (A_r : _root_.Matrix (Fin P.n) (Fin 1) (Fin P.d → ZMod P.Q))
+      (e_r : Fin P.n → Fin P.d → ZMod P.Q) :
+      (fun k : Fin P.n =>
+        { mask := Negacyclic.ofCoeffs (A_r k 0)
+          body := Negacyclic.ofCoeffs (A_r k 0) * Negacyclic.ofCoeffs (s_r 0) +
+            algebraMap (ZMod P.Q) (Negacyclic (ZMod P.Q) P.d)
+              ((P.rlweScale : ZMod P.Q) * (((s k).val : ℤ) : ZMod P.Q)) +
+            castPoly (Negacyclic.ofCoeffs fun t => (e_r k t).valMinAbs) : Ciphertext P.d P.Q }) =
+        moduleLWEPairToRLWECtVec s (A_r, ModuleLWE.sample A_r s_r e_r) := by
+    funext k
+    refine Ciphertext.ext rfl (Negacyclic.ext (funext fun t => ?_))
+    have hmul : (Negacyclic.ofCoeffs (A_r k 0) * Negacyclic.ofCoeffs (s_r 0)).coeffs t =
+        moduleSISMap A_r s_r k t := by
+      have h := congrFun (congrArg Negacyclic.coeffs
+        (congrFun (ofCoeffs_comp_moduleSISMap A_r s_r) k)) t
+      simp only [Function.comp_apply, Negacyclic.coeffs_ofCoeffs, _root_.Matrix.mulVec, dotProduct,
+        Fin.sum_univ_one, _root_.Matrix.map_apply] at h
+      exact h.symm
+    simp only [moduleLWEPairToRLWECtVec, ModuleLWE.sample, Negacyclic.coeffs_add, Pi.add_apply,
+      Negacyclic.coeffs_ofCoeffs, hmul, Algebra.algebraMap_eq_smul_one, Negacyclic.coeffs_smul,
+      Pi.smul_apply, smul_eq_mul, Negacyclic.coeffs_one, castPoly, coeffs_mapPoly,
+      Int.coe_castRingHom, ZMod.coe_valMinAbs, Int.cast_natCast, HintlessPIRParams.rlweScale,
+      mul_ite, mul_one, mul_zero]
+    exact add_right_comm _ _ _
+  unfold hintlessQueryLaw ModuleLWE.sampleLaw LWE.keyGen
+  simp only [pmf_norm, hintlessQuery, simplePIROnlineQuery, LWE.publicMatrixInt,
+    LWE.publicMatrix_eq_augmentedMatrix, shiftCol0Matrix_augmentedMatrix, hct]
 
 /-- Hybrid typed query distribution: real SimplePIR query `[A *ᵥ s + e + Δ · e_j | A]` paired
 with an independent uniform vector of `n` RLWE ciphertexts. -/
@@ -253,41 +269,12 @@ theorem hintlessPIR_query_advantage_le {c n d Q : ℕ} [NeZero Q] (w B η : ℕ)
           let p ← ProbComp.uniform ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))
           D (shiftCol0Matrix B j.val (LWE.augmentedMatrix A_l b_l), rlweCtVecOfCoeffs p)) := by
     unfold hintlessUniformQueryLaw uniformRLWECtVecLaw LWE.randomGame
-    have hshift :
-        (PMF.uniformOfFintype (_root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w)))).map
-            (shiftCol0Matrix B j.val) =
-          PMF.uniformOfFintype (_root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w))) :=
-      PMF.uniformOfFintype_map_equiv
-        (Equiv.addRight (_root_.Matrix.of fun (k : Fin c) (col : Fin (n + 1)) =>
-          if k.val = j.val ∧ col = 0 then lweBlockScale w B else 0))
-    rw [← hshift, ← LWE.uniformOfFintype_augmentedMatrix]
+    rw [← map_shiftCol0Matrix_uniform c n w B j.val, ← LWE.uniformOfFintype_augmentedMatrix]
     simp only [LWE.eval_randomExperiment, pmf_norm, ProbComp.eval_uniform]
   rw [hReal, hUnif]
-  refine (Game.advantage_triangle _
-    ((hintlessHybridQueryLaw (d := d) (Q := Q) w B η j).bind fun v => ProbComp.eval (D v)) _).trans
-      ?_
-  rw [hHyb1]
-  refine add_le_add le_rfl ?_
-  rw [← hHyb1, hHyb2]
+  game_trans [(hintlessHybridQueryLaw (d := d) (Q := Q) w B η j).bind fun v => ProbComp.eval (D v)]
+    using [by rw [hHyb1], by rw [hHyb2]]
   exact le_rfl
-
-/-- Concrete two-index query-privacy advantage bound via triangle inequality through
-`hintlessUniformQueryLaw`. -/
-theorem hintlessPIR_two_query_advantage_le {c n d Q : ℕ} [NeZero Q] (w B η : ℕ)
-    (rlweSecretLaw : PMF (Fin 1 → Fin d → ZMod Q))
-    (rlweErrorLaw : PMF (Fin n → Fin d → ZMod Q)) (j₀ j₁ : Fin c)
-    (D : _root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w)) × (Fin n → Ciphertext d Q) →
-      ProbComp Bool) :
-    let evalD p := p.bind fun v => ProbComp.eval (D v)
-    Game.advantage (evalD (hintlessQueryLaw w B η rlweSecretLaw rlweErrorLaw j₀))
-        (evalD (hintlessQueryLaw w B η rlweSecretLaw rlweErrorLaw j₁)) ≤
-      Game.advantage (evalD (hintlessQueryLaw w B η rlweSecretLaw rlweErrorLaw j₀))
-        (evalD (hintlessUniformQueryLaw c n w d Q)) +
-      Game.advantage (evalD (hintlessQueryLaw w B η rlweSecretLaw rlweErrorLaw j₁))
-        (evalD (hintlessUniformQueryLaw c n w d Q)) := by
-  dsimp only
-  game_trans [(hintlessUniformQueryLaw c n w d Q).bind fun v => ProbComp.eval (D v)]
-    using [le_rfl, le_rfl]
 
 /-! ### 2. Asymptotic Uniform Strict-PPT Query Privacy -/
 

@@ -19,29 +19,31 @@ Hub module for the HintlessPIR construction eliminating SimplePIR's query-indepe
 `R_Q = ℤ_Q[X] / (X^d + 1)` (`d = 2^m`, `1 ≤ m`, odd `Q > 2^w`):
 
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Basic`: parameter bundle
-  (`HintlessPIRParams`, `hintSize = 0`), BFV rounding decoder (`bfvRoundDecode`,
-  `bfvRoundDecode_eq_of_bound`, `bfvRoundDecode_scale_add_eq`), deterministic query/answer/decode
-  (`hintlessQuery`, `hintlessAnswer`, `hintlessDecodeHint`, `hintlessDecode`), exact correctness
-  (`hintlessDecodeHint_eq`, `hintlessPIR_correct`), fixed-width online communication
-  (`hintlessPIR_zero_hint_comm`), and IT-PIR separation (`hintlessPIR_beats_itpir`).
-* `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Pack`: integration with InspiRING
-  2-KSK LWE-to-RLWE response packing (`hintlessPackResponse`, `hintlessPackedPIR_correct`).
-* `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Security`: concrete two-hybrid
-  advantage bound (`hintlessPIR_query_advantage_le`, `hintlessPIR_two_query_advantage_le`) and
-  asymptotic uniform strict-PPT fixed-index query privacy (`hintlessQuery_indistinguishable_hybrid`,
-  `hintlessHybrid_indistinguishable_uniform`, `hintlessPIR_query_indistinguishable_uniform`,
-  `hintlessPIR_query_private`, `hintlessPIR_query_private_of_decisionModuleLWE`) under `DecisionLWE`
-  and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` with zero circular-security assumption.
+  (`HintlessPIRParams`), scaled `ZMod.modulusSwitch` recovery (`modulusSwitch_scale_add_eq`),
+  deterministic query/answer/decode (`hintlessQuery`, `hintlessAnswer`, `hintlessDecodeHint`,
+  `hintlessDecode`), exact correctness (`hintlessDecodeHint_eq`, `hintlessPIR_correct`), exact
+  fixed-width online communication (`hintlessPIR_comm_bits`, `hintlessOnlineCommBits_le`), and
+  sublinear IT-PIR separation against `Protocols.PIR.IndexedScheme` (`hintlessPIR_beats_itpir`).
+* `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Pack`: end-to-end InspiRING 2-KSK
+  response-packing variant (`hintlessPackedQuery`, `hintSlotMask`, `hintSlotBody`,
+  `hintlessPackedAnswer`, `phase_hintlessPackedAnswer_slot`, `hintlessPackedPIR_correct`).
+* `CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Security`: protocol bridge
+  (`hintlessQueryLaw_eq_hintlessQuery`), concrete two-hybrid advantage bound
+  (`hintlessPIR_query_advantage_le`), and asymptotic uniform strict-PPT fixed-index query privacy
+  (`hintlessQuery_indistinguishable_hybrid`, `hintlessHybrid_indistinguishable_uniform`,
+  `hintlessPIR_query_indistinguishable_uniform`, `hintlessPIR_query_private`,
+  `hintlessPIR_query_private_of_decisionModuleLWE`) under `DecisionLWE` and rank-1
+  `DecisionModuleLWEWith` / `DecisionModuleLWE` with zero circular-security assumption.
 
 ## Scope
 
 This development proves deterministic worst-case correctness, unframed fixed-width online wire
-sizes, InspiRING packing correctness, and fixed-index uniform strict-PPT query privacy under
-`DecisionLWE` and rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE`. It does not formalize
-sampled-noise decryption failure probabilities, adaptive chosen-query PIR privacy, or full
-end-to-end machine runtime certificates; full PIR objectives are tracked in
-[roadmap/cryptography.md](https://github.com/cslib-community/cslib-frontier/blob/main/roadmap/cryptography.md).
-No primary-source internal theorem/section locators or `register_result` entries are claimed.
+sizes with sublinear separation against single-server IT-PIR, end-to-end InspiRING packing
+correctness, and fixed-index uniform strict-PPT query privacy under `DecisionLWE` and rank-1
+`DecisionModuleLWEWith` / `DecisionModuleLWE`. Sampled-noise decryption failure probabilities,
+adaptive chosen-query PIR privacy, and honest-party machine runtime certificates are tracked under
+#12909. No primary-source internal theorem/section locators or `register_result` entries are
+claimed.
 
 ## References
 
