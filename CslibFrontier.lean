@@ -2936,6 +2936,7 @@ public import CslibFrontier.Computability.WordRAM.Multiword.Compile
 public import CslibFrontier.Computability.Circuit.Boolean.Modular.InnerProduct.PolyTime
 public import CslibFrontier.Computability.Distributed.RingElection.Peterson
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Compactness
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.MerklePuzzles
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Host.Callee
 public import CslibFrontier.Algorithms.Lean.CDCL.VSIDS
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.ROABPWeights
@@ -6746,6 +6747,7 @@ public import CslibFrontier.Foundations.Analysis.LpNormMeasure
 public import CslibFrontier.Computability.Interactive.Efficient
 public import CslibFrontier.Logics.Propositional.Frege.Completeness
 public import CslibFrontier.Computability.WordRAM.MemoryWindow
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.Model
 public import CslibFrontier.Computability.LogSpaceDerandomization.PilotCorrection
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.SaksZhou.Entry
 public import CslibFrontier.MachineLearning.Boosting.Margin
@@ -10512,6 +10514,7 @@ public import CslibFrontier.Algorithms.PlantedClique.Correctness
 public import CslibFrontier.Crypto.Computational.Kilian.Micali
 public import CslibFrontier.Computability.PCP.WrappedDeBruijnRouting
 public import CslibFrontier.Algorithms.LinearAlgebra.SparseDescriptorCertificate
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.OracleLog
 public import CslibFrontier.Computability.Circuit.Boolean.WordConstant.PolyTime
 public import CslibFrontier.Computability.Communication.Lifting.DiscrepancyLifting
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.Postpone

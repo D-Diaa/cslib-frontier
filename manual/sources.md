@@ -875,6 +875,16 @@ Boaz Barak, Moritz Hardt and Satyen Kale.
 *Proceedings of the Twentieth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA 2009)*, 1193–1200, 2009 (bibliography key `BarakHardtKale2009`). https://doi.org/10.1137/1.9781611973068.129 ; author PDF https://www.boazbarak.org/Papers/hardcore.pdf . Checked firsthand on 2026-12-07 UTC against the author PDF (9 pages, SHA-256 `6f24dbbcbbb2f72eea0e99497764c2a5b3a36a68a0e1d67082a0500b348d353b`): Theorem 1.1 (uniform smooth hard-core boosting), Theorem 3.1 (Bregman's Pythagorean inequality for KL projection), Lemma 3.1 (capped-scaling characterization `P_δ N = min(1, c · N)`), and Section 5.2 (improving the agreement bound from `1 - δ` to `1 - δ/2`).
 Cited by [Holenstein.lean](../CslibFrontier/Computability/Circuit/Boolean/HardCore/Holenstein.lean) for the non-uniform exact-projection round-count analysis and optimal `2δ`-density hard-core lemma; the uniform approximate-projection algorithm (Lemma 3.2 and runtime analysis) is out of scope there.
 
+<a id="barakmahmoody2009"></a>
+## barakmahmoody2009
+
+Boaz Barak and Mohammad Mahmoody-Ghidary.
+"Merkle Puzzles Are Optimal -- An O(n²)-Query Attack on Any Key Exchange from a Random Oracle."
+*Advances in Cryptology -- CRYPTO 2009*, Lecture Notes in Computer Science 5677, Springer, 374–390, 2009 (bibliography key `BarakMahmoody2009`).
+DOI: [10.1007/978-3-642-03356-8_22](https://doi.org/10.1007/978-3-642-03356-8_22); OpenAlex `W2100993438`.
+Bibliographic metadata only (`references.bib`); the paper was not inspected locally and no numbered result is claimed.
+Cited by [OracleLog.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/OracleLog.lean), [Model.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/Model.lean), and [MerklePuzzles.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/MerklePuzzles.lean).
+
 <a id="barany1982"></a>
 ## barany1982
 
@@ -5282,6 +5292,16 @@ The all-variable consequence bound of Lemma 3.1 in the [ECCC preprint TR97-042](
 In [SubsetSum.lean](../CslibFrontier/Logics/Propositional/Algebraic/SubsetSum.lean), `PC.not_refutableInDegree_subsetSumPoly` formalizes manuscript §5 Theorem 5.1 (ECCC TR97-042 §4, extended from `ℝ` to any field with `⌈n/2⌉! ≠ 0`), `PC.refutableInDegree_subsetSumPoly_one` extends the variable-splitting upper bound of manuscript §4 Theorem 4.2, p. 10 ([ECCC TR97-042, §3 Theorem 3.2, pp. 7–8](https://eccc.weizmann.ac.il/report/1997/042/download/#page=7)) to arbitrary fields `F` and arbitrary targets `m : F` satisfying `∀ j ≤ n, (j : F) ≠ m` (covering the degree-0 empty case and handling repeated roots via coprimality and degree-bounded Euclidean reduction inside `PC.derivable`), and `PC.refutableInDegree_subsetSumPoly_one_iff` combines them to pin the exact PC degree threshold `⌈n/2⌉ + 1` when `n ≥ 1`, `∀ j ≤ n, (j : F) ≠ m`, and `⌈n/2⌉! ≠ 0`.
 Together with `NS.refutableInDegree_subsetSumPoly_one_iff` (see [forbesshpilkatzameretwigderson2021](#forbesshpilkatzameretwigderson2021)), the exact thresholds under the stated hypotheses are `⌈n/2⌉ + 1` for PC and `n + 1` for static Nullstellensatz, whose ratio approaches `2` as `n → ∞`.
 
+<a id="impagliazzorudich1989"></a>
+## impagliazzorudich1989
+
+Russell Impagliazzo and Steven Rudich.
+"Limits on the Provable Consequences of One-Way Permutations."
+*Proceedings of the Twenty-First Annual ACM Symposium on Theory of Computing (STOC 1989)*, ACM, 44–61, 1989 (bibliography key `ImpagliazzoRudich1989`).
+DOI: [10.1145/73007.73012](https://doi.org/10.1145/73007.73012); OpenAlex `W2004881597`.
+Bibliographic metadata only (`references.bib`); the paper was not inspected locally and no numbered result is claimed.
+Cited by [OracleLog.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/OracleLog.lean) and [Model.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/Model.lean).
+
 <a id="impagliazzowigderson01"></a>
 ## impagliazzowigderson01
 
@@ -7138,6 +7158,16 @@ Karl Menger.
 "Zur allgemeinen Kurventheorie."
 *Fundamenta Mathematicae* 10, 96–115, 1927.
 Cited for attribution only: the paper was not consulted, and the formal statements follow [schrijver17](#schrijver17) and [diestel25](#diestel25).
+
+<a id="merkle1978"></a>
+## merkle1978
+
+Ralph C. Merkle.
+"Secure Communications Over Insecure Channels."
+*Communications of the ACM* 21(4), 294–299, 1978 (bibliography key `Merkle1978`).
+DOI: [10.1145/359460.359473](https://doi.org/10.1145/359460.359473); OpenAlex `W2047925852`.
+Bibliographic metadata only (`references.bib`); the paper was not inspected locally and no numbered result is claimed.
+Cited by [MerklePuzzles.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/MerklePuzzles.lean).
 
 <a id="metcalfburton2011"></a>
 ## metcalfburton2011
