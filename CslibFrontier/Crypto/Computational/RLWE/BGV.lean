@@ -17,18 +17,18 @@ public import CslibFrontier.Crypto.Computational.RLWE.BGV.Security
 
 Hub module for conditional leveled-evaluation correctness and fixed-message confidentiality of the
 Ring-LWE Brakerski–Gentry–Vaikuntanathan (BGV) operations over `R_q = ℤ_q[X] / (X^d + 1)`, stacked
-on `CslibFrontier.Crypto.Computational.RLWE.KeySwitch`:
+on `CslibFrontier.Crypto.Computational.RLWE.KeySwitch` and the shared RLWE operations
+(`RLWE.CenterLift`, `RLWE.Tensor`, `RLWE.RankOne`):
 
-* `CslibFrontier.Crypto.Computational.RLWE.BGV.Basic`: centered lift `centerLiftPoly`, shared
-  modular-error and integer-error symmetric LSB encryption (`encryptMod`, `encrypt`),
-  bounded-noise decryption (`decrypt`, `decrypt_correct`, `decrypt_encrypt`), `t`-scaled
-  key-switching keys (`IsBGVKSK`), ciphertext addition bounds (`add_correct`), quadratic tensor
-  multiplication and base-`2^b` relinearization (`QuadCiphertext`, `tensorMul`, `relin`, `mul`),
-  and Galois automorphism key-switching correctness (`automorphKeySwitch_correct`), all with sharp
-  `2^b - 1` digit bounds.
+* `CslibFrontier.Crypto.Computational.RLWE.BGV.Basic`: shared modular-error and integer-error
+  symmetric LSB encryption (`encryptMod`, `encrypt`), bounded-noise decryption (`decrypt`,
+  `decrypt_correct`, `decrypt_encrypt`), ciphertext addition bounds (`add_correct`),
+  multiplication with `t`-scaled relinearization keys (`mulRelin_phase_and_ksNoise_le`,
+  `mul_phase_and_noise_le`, `mul_correct`), and Galois automorphism key-switching correctness
+  (`automorphKeySwitch_correct`), all with `2^b - 1` digit bounds.
 * `CslibFrontier.Crypto.Computational.RLWE.BGV.ModSwitch`: pure-integer congruent rounding
   (`roundCongruent`) and residue-preserving BGV modulus switching (`modSwitch`) under
-  `q' ≡ q [MOD t]` with sharp noise shrinkage `(q' / q) * ‖v‖_∞ + (t / 2) * (1 + d * B_s)`.
+  `q' ≡ q [MOD t]` with the noise upper bound `(q' / q) * ‖v‖_∞ + (t / 2) * (1 + d * B_s)`.
 * `CslibFrontier.Crypto.Computational.RLWE.BGV.Leveled`: `L`-level modulus-chain parameters
   (`LeveledParams`), level-indexed expressions (`Circuit`), recursive noise tracking
   (`Circuit.noiseBound`), and conditional leveled-evaluation correctness
