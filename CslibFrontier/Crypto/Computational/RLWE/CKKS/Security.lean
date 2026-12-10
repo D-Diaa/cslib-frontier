@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.LWE.Module
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Eval
+public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Tactic.GameHop
@@ -49,11 +50,11 @@ whose bounds are separate from the uniform-secret specialization
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.CKKS.pairToCtEquiv`, `Cslib.Crypto.RLWE.CKKS.shiftCt`,
-  `Cslib.Crypto.RLWE.CKKS.polyLaw`, `Cslib.Crypto.RLWE.CKKS.uniformCiphertext`,
-  `Cslib.Crypto.RLWE.CKKS.ciphertextLaw`.
-* `Cslib.Crypto.RLWE.CKKS.msgCoeffs`, `Cslib.Crypto.RLWE.CKKS.encodeCiphertext`,
-  `Cslib.Crypto.RLWE.CKKS.encodedEnsemble`.
+* `Cslib.Crypto.RLWE.CKKS.shiftCt`, `Cslib.Crypto.RLWE.CKKS.ciphertextLaw`: ciphertext shift and
+  law, applied to the shared rank-1 bridge `Cslib.Crypto.RLWE.pairToCtEquiv`,
+  `Cslib.Crypto.RLWE.polyLaw`, `Cslib.Crypto.RLWE.uniformCiphertext`, and
+  `Cslib.Crypto.RLWE.encodeCiphertext`.
+* `Cslib.Crypto.RLWE.CKKS.msgCoeffs`, `Cslib.Crypto.RLWE.CKKS.encodedEnsemble`.
 
 ## Main results
 
@@ -80,15 +81,6 @@ open scoped NNReal
 
 /-! ### Rank-1 Module-LWE Ciphertext Law and Concrete One-Time Bound -/
 
-/-- Identification of rank-1, single-sample `(1 × 1)` Module-LWE pairs with `Ciphertext d q`. -/
-@[expose] def pairToCtEquiv (d q : ℕ) :
-    (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) ≃ Ciphertext d q where
-  toFun p := ⟨Negacyclic.ofCoeffs (p.1 0 0), Negacyclic.ofCoeffs (p.2 0)⟩
-  invFun ct := (Matrix.of fun _ _ => ct.mask.coeffs, fun _ => ct.body.coeffs)
-  left_inv p := Prod.ext (Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl)
-    (funext fun i => by fin_cases i; rfl)
-  right_inv _ := rfl
-
 /-- Shift an RLWE ciphertext `(mask, body)` by a modular polynomial `m`:
 `(mask, body) ↦ (mask, body + m)`. -/
 @[expose] def shiftCt {d q : ℕ} (m : Negacyclic (ZMod q) d)
@@ -106,20 +98,6 @@ private def shiftSample {d q : ℕ} (m : Negacyclic (ZMod q) d)
     (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
     Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q) :=
   (pairToCtEquiv d q).symm (shiftCt m (pairToCtEquiv d q p))
-
-/-- Lift a rank-1 `ModuleLWE` vector law to `Negacyclic (ZMod q) d`. -/
-noncomputable abbrev polyLaw {d q : ℕ} (L : PMF (Fin 1 → Fin d → ZMod q)) :
-    PMF (Negacyclic (ZMod q) d) :=
-  L.map fun v => Negacyclic.ofCoeffs (v 0)
-
-/-- Uniform distribution over `Ciphertext d q`. -/
-noncomputable def uniformCiphertext (d q : ℕ) [NeZero q] : PMF (Ciphertext d q) :=
-  (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map fun p => ⟨p.1, p.2⟩
-
-theorem uniformCiphertext_eq (d q : ℕ) [NeZero q] :
-    uniformCiphertext d q =
-      (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map
-        fun p => ⟨p.1, p.2⟩ := by rfl
 
 /-- Distribution of a CKKS ciphertext `⟨a, a * s + e + castPoly m⟩` encrypting `m`. -/
 noncomputable def ciphertextLaw {d q : ℕ} [NeZero q]
@@ -154,24 +132,6 @@ theorem ciphertextLaw_eq_encrypt {d q : ℕ} [NeZero q]
   congr 1
   ring
 
-private theorem uniform_map_mat {d q : ℕ} [NeZero q] :
-    (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q))).map
-        (fun A => Negacyclic.ofCoeffs (A 0 0)) =
-      PMF.uniformOfFintype (Negacyclic (ZMod q) d) := by
-  let eMat : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) ≃ Negacyclic (ZMod q) d :=
-    { toFun := fun A => Negacyclic.ofCoeffs (A 0 0)
-      invFun := fun a => Matrix.of fun _ _ => a.coeffs
-      left_inv := fun A => Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
-      right_inv := fun _ => rfl }
-  exact PMF.uniformOfFintype_map_equiv eMat
-
-private theorem ofCoeffs_sample_one {d q : ℕ}
-    (A : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q)) (s e : Fin 1 → Fin d → ZMod q) :
-    Negacyclic.ofCoeffs (ModuleLWE.sample A s e 0) =
-      Negacyclic.ofCoeffs (A 0 0) * Negacyclic.ofCoeffs (s 0) + Negacyclic.ofCoeffs (e 0) := by
-  ext i
-  simp [ModuleLWE.sample, moduleSISMap]
-
 private theorem uniform_map_shiftSample {d q : ℕ} [NeZero q] (m : Negacyclic (ZMod q) d) :
     (PMF.uniformOfFintype
         (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q))).map
@@ -191,7 +151,7 @@ theorem ciphertextLaw_eq_moduleLWE_map {d q : ℕ} [NeZero q]
   unfold ciphertextLaw ModuleLWE.sampleLaw
   simp only [pmf_norm]
   refine congrArg (PMF.bind _) (funext fun s => ?_)
-  rw [← uniform_map_mat, PMF.bind_map]
+  rw [← uniform_map_ofCoeffs_mat, PMF.bind_map]
   dsimp only [Function.comp_def]
   refine congrArg (PMF.bind _) (funext fun A =>
     congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
@@ -208,12 +168,7 @@ theorem uniform_map_shiftCt {d q : ℕ} [NeZero q] (m : Negacyclic (ZMod q) d) :
         (fun p => shiftCt m (pairToCtEquiv d q p)) =
       uniformCiphertext d q := by
   unfold uniformCiphertext
-  let eProd : Ciphertext d q ≃ Negacyclic (ZMod q) d × Negacyclic (ZMod q) d :=
-    { toFun := fun ct => (ct.mask, ct.body)
-      invFun := fun p => ⟨p.1, p.2⟩
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
-  relabel_uniform ((pairToCtEquiv d q).trans ((shiftCtEquiv m).trans eProd))
+  relabel_uniform ((pairToCtEquiv d q).trans ((shiftCtEquiv m).trans (ctEquivProd d q)))
 
 /-- Concrete single-ciphertext, fixed-two-message symmetric distinguishing advantage bound for CKKS
 from rank-1 `ModuleLWE`, valid for any modulus `q` and arbitrary secret/error distributions. -/
@@ -315,13 +270,6 @@ private theorem computableInPolyTime_shiftWord
       (encProd encUnary encBits) (encList encNat) :=
     ComputableInPolyTime.mapWithInput (by polytime) (by polytime)
   polytime
-
-/-- Canonical word-level encoding of a CKKS ciphertext via `ModuleLWE.encodeSample`. -/
-def encodeCiphertext {d q : ℕ} (ct : Ciphertext d q) : List Bool :=
-  ModuleLWE.encodeSample ((pairToCtEquiv d q).symm ct)
-
-theorem encodeCiphertext_eq {d q : ℕ} (ct : Ciphertext d q) :
-    encodeCiphertext ct = ModuleLWE.encodeSample ((pairToCtEquiv d q).symm ct) := by rfl
 
 /-- Encoded CKKS ciphertext ensemble encrypting integer plaintext family `m κ` at security
 parameter `κ`. -/

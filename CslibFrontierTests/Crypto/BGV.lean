@@ -149,9 +149,9 @@ theorem witness_d4_t2_q1021_q127 :
   have hph₁ : ct₁.phase s₁ = castPoly v₁ := phase_encrypt 2 s₁ _ _ _
   have hph₂ : ct₂.phase s₁ = castPoly v₂ := phase_encrypt 2 s₁ _ _ _
   have hm₁_mod : castPoly (q := 2) v₁ = witnessM₁ := by
-    rw [map_add, castPoly_centerLiftPoly, castPoly_smul_mod_self, add_zero]
+    rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero]
   have hm₂_mod : castPoly (q := 2) v₂ = witnessM₂ := by
-    rw [map_add, castPoly_centerLiftPoly, castPoly_smul_mod_self, add_zero]
+    rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero]
   obtain ⟨hmul_ph, hmul_mod, hmul_bd⟩ := mul_phase_and_noise_le (t := 2) 2 5 1 3 3
     (by decide) s₁ witnessRlk witnessERlk hrlk herlk_bd ct₁ ct₂ v₁ v₂ _ _
     hph₁ hph₂ hm₁_mod hm₂_mod hv₁_bd hv₂_bd
@@ -248,7 +248,7 @@ theorem witness_leveled_d4_t2_L1 :
   have hfresh : P.ValidFreshInputs witnessS inputs cts := fun idx => by
     refine ⟨centerLiftPoly (inputs idx) + ((2 : ℕ) : ℤ) • witnessE₁,
       phase_encrypt 2 _ _ _ _,
-      by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_mod_self, add_zero],
+      by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero],
       fun i => ?_⟩
     dsimp only [inputs, P, leveledParams1]
     by_cases hidx : idx = 0

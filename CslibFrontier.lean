@@ -6029,6 +6029,7 @@ public import CslibFrontier.Foundations.Combinatorics.Digraph.Layered.Subdivisio
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimapReplace
 public import CslibFrontier.Computability.Complexity.Classes.TFNP.CoNP
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness
+public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.VertexJoinComponents
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.DisjointConjunction
 public import CslibFrontier.Computability.Circuit.Frontier.Correlation.Circuit

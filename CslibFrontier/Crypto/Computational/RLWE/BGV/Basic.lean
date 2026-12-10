@@ -128,11 +128,6 @@ theorem castPoly_smul_nat {d q : ℕ} (c : ℕ) (p : Negacyclic ℤ d) :
   simpa only [Int.coe_castRingHom, Int.cast_natCast] using
     mapPoly_smul (Int.castRingHom (ZMod q)) (c : ℤ) p
 
-/-- Any integer multiple of `t` vanishes under `castPoly (q := t)`. -/
-theorem castPoly_smul_mod_self {d t : ℕ} (e : Negacyclic ℤ d) :
-    castPoly (q := t) ((t : ℤ) • e) = 0 := by
-  rw [castPoly_smul_nat, ZMod.natCast_self, zero_smul]
-
 /-- Coefficientwise congruence modulo `t` is equivalent to equality under `castPoly (q := t)`. -/
 theorem modEq_iff_castPoly_eq {d t : ℕ} (p₁ p₂ : Negacyclic ℤ d) :
     (∀ i : Fin d, p₁.coeffs i ≡ p₂.coeffs i [ZMOD t]) ↔
@@ -199,7 +194,7 @@ theorem decrypt_correct {d t q : ℕ} [NeZero q]
     (hnoise : ∀ i : Fin d, 2 * |(m_int + (t : ℤ) • e).coeffs i| < q) :
     decrypt t s ct = castPoly (q := t) m_int :=
   decrypt_of_phase s ct (m_int + (t : ℤ) • e) (castPoly (q := t) m_int) hphase
-    (by rw [map_add, castPoly_smul_mod_self, add_zero]) hnoise
+    (by rw [map_add, castPoly_smul_self, add_zero]) hnoise
 
 private theorem two_mul_abs_lt_of_le {a : ℤ} {B q : ℕ} (ha : |a| ≤ B) (hq : 2 * B < q) :
     2 * |a| < q := by
@@ -363,7 +358,7 @@ theorem mul_phase_and_noise_le {d t q : ℕ} [NeZero q] (b ℓ B_ksk B₁ B₂ :
       ∀ i : Fin d, |v_mul.coeffs i| ≤ (d * B₁ * B₂ + t * ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) := by
   obtain ⟨hrelin_ph, hrelin_bd⟩ :=
     relin_phase_and_noise_le b ℓ B_ksk hq s rlk e_int hrlk he (tensorMul ct₁ ct₂)
-  refine ⟨?_, by rw [map_add, map_mul, hm₁, hm₂, castPoly_smul_mod_self, add_zero], fun i => ?_⟩
+  refine ⟨?_, by rw [map_add, map_mul, hm₁, hm₂, castPoly_smul_self, add_zero], fun i => ?_⟩
   · rw [mul, hrelin_ph, phase_tensorMul, hph₁, hph₂, ← map_mul, ← map_add]
     rfl
   · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add]
@@ -412,7 +407,7 @@ theorem automorphKeySwitch_phase_and_noise_le {d t q : ℕ} [NeZero q]
   have hks := phase_automorphKeySwitch b ℓ hq k hk s autk
     (fun j => (t : ZMod q) • castPoly (e_int j)) haut ct
   refine ⟨by rw [hks, hph, ← mapPoly_galoisAutomorph, castPoly_t_dotProduct_sum, ← map_sub],
-    by rw [map_sub, mapPoly_galoisAutomorph, hm, castPoly_smul_mod_self, sub_zero], fun i => ?_⟩
+    by rw [map_sub, mapPoly_galoisAutomorph, hm, castPoly_smul_self, sub_zero], fun i => ?_⟩
   rw [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add]
   have htau := abs_galoisAutomorph_le hk hcop hv i
   have hsc := abs_t_dotProduct_le (t := t) b (galoisAutomorph k hk ct.mask) he i

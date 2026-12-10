@@ -179,7 +179,7 @@ theorem modSwitch_phase_and_noise_int {d t q q' B_s : ℕ}
       castPoly_roundCongruentPoly_mod, hq_mod]
     rw [← hsub]
     simp only [map_sub, map_mul, castPoly_smul_nat]
-  refine ⟨v', by simp only [v', map_sub, map_mul, castPoly_smul_mod_self, sub_zero]; rfl,
+  refine ⟨v', by simp only [v', map_sub, map_mul, castPoly_smul_self, sub_zero]; rfl,
     (modEq_iff_castPoly_eq v' v).mpr hcast, hcast, fun i => ?_⟩
   let δ_b := (2 : ℤ) • ((q : ℤ) • b'_int - (q' : ℤ) • b_int)
   let δ_a := (2 : ℤ) • ((q : ℤ) • a'_int - (q' : ℤ) • a_int)

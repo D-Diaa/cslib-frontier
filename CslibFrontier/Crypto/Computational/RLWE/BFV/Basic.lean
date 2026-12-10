@@ -131,14 +131,6 @@ theorem abs_plainLift_le {d t : ℕ} [NeZero t] (m : Negacyclic (ZMod t) d) (i :
   rw [abs_of_nonneg (plainLift_nonneg m i)]
   exact plainLift_le m i
 
-/-- Multiplying an integer negacyclic polynomial by `q` vanishes modulo `q`. -/
-theorem castPoly_smul_self {d q : ℕ} (p : Negacyclic ℤ d) :
-    castPoly (q := q) ((q : ℤ) • p) = 0 := by
-  ext i
-  simp only [coeffs_mapPoly, Int.coe_castRingHom, Negacyclic.coeffs_smul, Pi.smul_apply,
-    smul_eq_mul, Int.cast_mul, Int.cast_natCast, ZMod.natCast_self, zero_mul,
-    Negacyclic.coeffs_zero, Pi.zero_apply]
-
 /-- Two integer polynomials with equal reductions modulo `m` differ by a multiple of `m`. -/
 theorem exists_quot_of_castPoly_eq {d : ℕ} (m : ℕ) (p₁ p₂ : Negacyclic ℤ d)
     (h : castPoly (q := m) p₁ = castPoly (q := m) p₂) :

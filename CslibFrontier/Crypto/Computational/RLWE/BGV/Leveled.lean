@@ -285,7 +285,7 @@ theorem mulModSwitch_phase_and_noise_le {d t q q' b ℓ B_ksk B_s : ℕ} [NeZero
     rw [mul, hrelin_ph, phase_tensorMul, hph₁, hph₂, ← map_mul, ← map_add]
     rfl
   have hmul_mod : castPoly (q := t) v_mul = m₁ * m₂ := by
-    rw [map_add, map_mul, hm₁, hm₂, castPoly_smul_mod_self, add_zero]
+    rw [map_add, map_mul, hm₁, hm₂, castPoly_smul_self, add_zero]
   let K : ℝ := (t : ℝ) * (ℓ : ℝ) * (d : ℝ) * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)
   have hmul_bd (i : Fin d) : |(v_mul.coeffs i : ℝ)| ≤ (d : ℝ) * B₁ * B₂ + K := by
     have hprod := abs_negacyclicMul_le_real hv₁ hv₂ i

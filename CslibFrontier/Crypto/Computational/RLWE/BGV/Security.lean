@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.LWE.Module
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Basic
+public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Tactic.GameHop
@@ -128,33 +129,6 @@ open scoped NNReal
       smul_eq_mul, smul_eq_mul, ← ZMod.coe_unitOfCoprime t hcop]
     exact (Units.mulLeft (ZMod.unitOfCoprime t hcop)).right_inv (p.coeffs i)
 
-/-- Equivalence between `Ciphertext d q` and pairs of negacyclic polynomials. -/
-@[expose] def ctEquivProd (d q : ℕ) :
-    Ciphertext d q ≃ Negacyclic (ZMod q) d × Negacyclic (ZMod q) d where
-  toFun ct := (ct.mask, ct.body)
-  invFun p := ⟨p.1, p.2⟩
-  left_inv _ := rfl
-  right_inv _ := rfl
-
-/-- Identification of rank-1, single-sample `(1 × 1)` Module-LWE pairs with `Ciphertext d q`. -/
-@[expose] def pairToCtEquiv (d q : ℕ) :
-    (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) ≃ Ciphertext d q where
-  toFun p := ⟨Negacyclic.ofCoeffs (p.1 0 0), Negacyclic.ofCoeffs (p.2 0)⟩
-  invFun ct := (Matrix.of fun _ _ => ct.mask.coeffs, fun _ => ct.body.coeffs)
-  left_inv p := by
-    rcases p with ⟨A, b⟩
-    refine Prod.ext (Matrix.ext fun i j => ?_) (funext fun i => ?_)
-    · fin_cases i
-      fin_cases j
-      rfl
-    · fin_cases i
-      rfl
-  right_inv _ := rfl
-
-@[simp] theorem pairToCtEquiv_apply (d q : ℕ)
-    (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
-    pairToCtEquiv d q p = ⟨Negacyclic.ofCoeffs (p.1 0 0), Negacyclic.ofCoeffs (p.2 0)⟩ := rfl
-
 /-- Scale an RLWE ciphertext `(mask, body)` by `t` and shift `body` by `m_q`. -/
 @[expose] def scaleShiftCt {d q : ℕ} (t : ℕ) (m_q : Negacyclic (ZMod q) d)
     (ct : Ciphertext d q) : Ciphertext d q where
@@ -175,34 +149,11 @@ open scoped NNReal
     Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q) :=
   (pairToCtEquiv d q).symm (scaleShiftCt t m_q (pairToCtEquiv d q p))
 
-/-- Lift a rank-1 `ModuleLWE` vector law to `Negacyclic (ZMod q) d`. -/
-noncomputable abbrev polyLaw {d q : ℕ} (L : PMF (Fin 1 → Fin d → ZMod q)) :
-    PMF (Negacyclic (ZMod q) d) :=
-  L.map fun v => Negacyclic.ofCoeffs (v 0)
-
-/-- Uniform distribution on `Ciphertext d q` induced from uniform pairs in
-`Negacyclic (ZMod q) d × Negacyclic (ZMod q) d`. -/
-noncomputable def uniformCiphertext (d q : ℕ) [NeZero q] : PMF (Ciphertext d q) :=
-  (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map
-    (ctEquivProd d q).symm
-
 private theorem uniform_map_smul_mat {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t q) :
     (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q))).map
         (fun A => (t : ZMod q) • Negacyclic.ofCoeffs (A 0 0)) =
-      PMF.uniformOfFintype (Negacyclic (ZMod q) d) := by
-  let eMat : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) ≃ Negacyclic (ZMod q) d :=
-    { toFun := fun A => Negacyclic.ofCoeffs (A 0 0)
-      invFun := fun a => Matrix.of fun _ _ => a.coeffs
-      left_inv := fun A => Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
-      right_inv := fun _ => rfl }
-  exact PMF.uniformOfFintype_map_equiv (eMat.trans (smulPolyUnitEquiv t hcop))
-
-private theorem ofCoeffs_sample_one {d q : ℕ}
-    (A : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q)) (s e : Fin 1 → Fin d → ZMod q) :
-    Negacyclic.ofCoeffs (ModuleLWE.sample A s e 0) =
-      Negacyclic.ofCoeffs (A 0 0) * Negacyclic.ofCoeffs (s 0) + Negacyclic.ofCoeffs (e 0) := by
-  ext i
-  simp [ModuleLWE.sample, moduleSISMap]
+      PMF.uniformOfFintype (Negacyclic (ZMod q) d) :=
+  PMF.uniformOfFintype_map_equiv ((matPolyEquiv d q).trans (smulPolyUnitEquiv t hcop))
 
 private theorem uniform_map_scaleShiftSample {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t q)
     (m_q : Negacyclic (ZMod q) d) :
@@ -443,10 +394,6 @@ private theorem computableInPolyTime_scaleShiftWord
       (encProd encUnary encBits) (encList encNat) := by
     polytime
   exact ((hscaledRows.of_enc_eq fun _ => rfl).prod hshiftedB).of_enc_eq fun _ => rfl
-
-/-- Canonical word-level encoding of a BGV ciphertext via `ModuleLWE.encodeSample`. -/
-@[expose] def encodeCiphertext {d q : ℕ} (ct : Ciphertext d q) : List Bool :=
-  ModuleLWE.encodeSample ((pairToCtEquiv d q).symm ct)
 
 /-- Encoded BGV ciphertext ensemble encrypting plaintext family `m κ` at security parameter `κ`. -/
 noncomputable def encodedEnsemble (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
