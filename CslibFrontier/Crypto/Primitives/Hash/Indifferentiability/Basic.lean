@@ -53,6 +53,8 @@ together with the single-stage game composition theorem (`indiff_composition`, a
 
 ## Main results
 
+* `Cslib.Crypto.indiffRunSingleStage_eq_distinguisherOf`: exact single-stage game distribution
+  identity underlying `indiff_composition`.
 * `Cslib.Crypto.indiff_composition`: single-stage composition identity — for any single-stage game
   `G` and adversary `A`, the real-vs-ideal game probability gap equals
   `indiffAdvantage C P F S (distinguisherOf G A)`.
