@@ -124,7 +124,7 @@ private theorem abs_sum_poly_le {d B : ℕ} {ι : Type*} (S : Finset ι)
 /-- General coalition threshold BFV decryption correctness: any coalition `S` holding additive
 shares `∑ i ∈ S, s_share i = s` recovers `m` whenever
 `2 * (t * (B_e + S.card * B_sm) + (q % t) * (t - 1)) < q`. -/
-theorem bfv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ} [NeZero t] [NeZero q]
+theorem bfv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ} [NeZero t]
     {ι : Type*} (S : Finset ι) (s : Negacyclic (ZMod q) d)
     (s_share : ι → Negacyclic (ZMod q) d) (hs : ∑ i ∈ S, s_share i = s)
     (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d) (e : Negacyclic ℤ d)
@@ -152,7 +152,7 @@ theorem bfv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ} [NeZero t] [NeZero q]
 
 /-- Additive `n`-of-`n` threshold BFV decryption correctness: for `s = ∑ i : Fin n, s_share i`,
 recovers `m` whenever `2 * (t * (B_e + n * B_sm) + (q % t) * (t - 1)) < q`. -/
-theorem bfv_decrypt_correct {d t q n B_e B_sm : ℕ} [NeZero t] [NeZero q]
+theorem bfv_decrypt_correct {d t q n B_e B_sm : ℕ} [NeZero t]
     (s : Negacyclic (ZMod q) d) (s_share : Fin n → Negacyclic (ZMod q) d)
     (hs : ∑ i : Fin n, s_share i = s) (ct : Ciphertext d q)
     (m : Negacyclic (ZMod t) d) (e : Negacyclic ℤ d) (e_sm : Fin n → Negacyclic ℤ d)
@@ -166,7 +166,7 @@ theorem bfv_decrypt_correct {d t q n B_e B_sm : ℕ} [NeZero t] [NeZero q]
 
 /-- Additive `n`-of-`n` threshold BFV decryption correctness when `t ∣ q`: simplifies the noise
 budget to `2 * (t * (B_e + n * B_sm)) < q`. -/
-theorem bfv_decrypt_correct_of_dvd {d t q n B_e B_sm : ℕ} [NeZero t] [NeZero q]
+theorem bfv_decrypt_correct_of_dvd {d t q n B_e B_sm : ℕ} [NeZero t]
     (hdvd : t ∣ q) (s : Negacyclic (ZMod q) d) (s_share : Fin n → Negacyclic (ZMod q) d)
     (hs : ∑ i : Fin n, s_share i = s) (ct : Ciphertext d q)
     (m : Negacyclic (ZMod t) d) (e : Negacyclic ℤ d) (e_sm : Fin n → Negacyclic ℤ d)
@@ -296,7 +296,7 @@ theorem sum_replicatedEffectiveShare (A : AccessStructure Party) [DecidablePred 
 /-- General monotone access structure threshold BFV decryption correctness: any authorized
 coalition `S` under `replicatedAccessScheme` recovers `m` in 1 round whenever
 `2 * (t * (B_e + S.card * B_sm) + (q % t) * (t - 1)) < q`. -/
-theorem bfv_replicated_decrypt_correct {d t q B_e B_sm : ℕ} [NeZero t] [NeZero q]
+theorem bfv_replicated_decrypt_correct {d t q B_e B_sm : ℕ} [NeZero t]
     (A : AccessStructure Party) [DecidablePred A.authorized] (hempty : ¬ A.authorized ∅)
     (S : Finset Party) (hS : A.authorized S)
     (r : ReplicatedKey A (Negacyclic (ZMod q) d)) (s : Negacyclic (ZMod q) d)
