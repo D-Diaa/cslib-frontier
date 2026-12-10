@@ -7,6 +7,7 @@ Authors: Diaa
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Computational.SIS.MLKEM.Security
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.NotBot -- shake: keep
 public import CslibFrontier.Crypto.Protocols.KEM.MLKEM
 public import CslibFrontier.Crypto.Protocols.KEM.MLKEM.Failure
@@ -616,10 +617,10 @@ private theorem mlkem_advantage_eagerIndCcaGame_eagerFbGame_le {PK SK M R Hk Z C
     simp only [mlkemEagerIndCcaGame, expect, runReal, MLKEMTransform.keyGenWith,
       MLKEMTransform.encapsWith, mlkemGTable, mlkemJTable, ProbComp.eval_bind, ProbComp.eval_pure,
       monad_bind_eq_bind, _root_.PMF.bind_bind, _root_.PMF.pure_bind]
-    congr 1 with ⟨pk, sk⟩ : 1; congr 1 with z : 1; congr 1 with G : 1
-    conv_lhs => rw [_root_.PMF.bind_comm _ (ProbComp.eval sampleMsg)]
-    conv_rhs => enter [2, J]; rw [_root_.PMF.bind_comm _ (ProbComp.eval sampleMsg)]
-    conv_rhs => rw [_root_.PMF.bind_comm _ (ProbComp.eval sampleMsg)]
+    congr 1 with ⟨pk, sk⟩ : 1
+    congr 1 with z : 1
+    congr 1 with G : 1
+    pmf_hoist (ProbComp.eval sampleMsg)
     congr 1 with m : 1
     conv_lhs =>
       rw [mlkem_pi_eq_bind_map_fbTable _
@@ -807,12 +808,8 @@ private theorem mlkemGlueG_law {PK SK M R Hk CT K : Type}
         pi fun _ : {x : M × Hk // ¬P x} => μ :=
     pi_map_restrict (fun x => ¬P x) (fun _ => μ)
   conv_rhs => rw [hrecomb, ← mlkemGlueG_part1 S H pk, ← hpart2]
-  simp only [_root_.PMF.bind_map, _root_.PMF.bind_bind]
-  congr 1 with G_fo : 1; congr 1 with H_fo : 1
-  simp only [_root_.PMF.map_comp, Function.comp_def]
-  apply congrArg (_root_.PMF.map · (pi fun _ => μ))
-  funext gAux ⟨m, h⟩
-  by_cases hh : h = H pk <;> simp [mlkemGlueG, P, hh, Equiv.piEquivPiSubtypeProd]
+  simp only [pmf_norm, Function.comp_def]
+  congr 1 with G_fo : 1
 
 private theorem mlkemToFoHandler_interpret_eq {PK SK M R Hk Z CT K : Type}
     [DecidableEq Hk] [DecidableEq CT]
@@ -889,8 +886,7 @@ private theorem mlkem_eagerFbGame_eq_fo_eagerFbGame {PK SK M R Hk Z CT K : Type}
       (mlkemJTable sampleKey).bind f := fun f => by rw [← hj, _root_.PMF.bind_map]; rfl
   dsimp only [mlkemGTable, mlkemJTable, S] at *
   rw [← mlkemGlueG_law ⟨pke, sampleMsg, sampleKey⟩ H pk]
-  simp only [Scheme.coinTable, Scheme.keyTable, _root_.PMF.bind_map, _root_.PMF.bind_bind,
-    Function.comp_def]
+  simp only [Scheme.coinTable, Scheme.keyTable, pmf_norm, Function.comp_def]
   conv_lhs => enter [2, G_fo, 2, H_fo]; rw [← hreidx_g]
   conv_lhs => enter [2, G_fo, 2, H_fo, 2, gAux]; rw [← hreidx_j]
   pmf_hoist (ProbComp.eval (OracleComp.replicateFin (Fintype.card (M × Hk))
