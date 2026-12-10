@@ -18,7 +18,6 @@ import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # LT Codes: Random Code Ensemble, Subset Splitting, and Release-Time Law
