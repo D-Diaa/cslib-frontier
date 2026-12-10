@@ -11,8 +11,6 @@ public import CslibFrontier.Crypto.Computational.Encryption.IdentityBased
 public import CslibFrontier.Crypto.Computational.GPVIBE.IBEEager
 
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Probability.PMF.Uniform
-import CslibFrontier.Probability.StatisticalDistance
 import CslibFrontier.Tactic.GameHop
 
 /-!
@@ -83,16 +81,21 @@ theorem gpvIBE_correct {n m w bound η : ℕ} {Trapdoor ID : Type}
 private theorem gpvGame4_to_lwe_le {n m w η q_1 q_2 : ℕ} {ID : Type} [DecidableEq ID]
     (D : PMF (Fin m → ℤ)) (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2)
     {ε_syn : ℝ≥0}
-    (hsyn : ∀ A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)),
-      CloseTo (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) (gpvSyndromeDist D A) ε_syn) :
+    (hsyn : CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).map (A, ·))
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (gpvSyndromeDist D A).map (A, ·)) ε_syn) :
     Game.advantage (gpvIBEGame4 D η q_1 adv false) (gpvIBEGame4 D η q_1 adv true) ≤
       2 * ε_syn + 2 * gpvIBELWEProb η q_1 D adv := by
   let gSlot (b : Bool) := gpvIBEGamePreSlot D η q_1 (gpvSyndromeDist D) adv b
   let gUnif (b : Bool) := gpvIBEGamePreSlot D η q_1 (fun _ => PMF.uniformOfFintype _) adv b
   have h4_eq (b : Bool) : gpvIBEGame4 D η q_1 adv b = gSlot b :=
     (gpvIBE_game4_eq_game4a D adv hq b).trans (gpvIBE_game4a_eq_preSlot D adv hq b)
-  have hslot_close (b : Bool) : CloseTo (gSlot b) (gUnif b) ε_syn :=
-    CloseTo.bind_right _ fun A _ => (hsyn A).symm.bind_left _
+  have hslot_close (b : Bool) : CloseTo (gSlot b) (gUnif b) ε_syn := by
+    simpa [gSlot, gUnif, gpvIBEGamePreSlot, one_mul] using
+      gpvSyndrome_bind_right_tsum D hsyn 1 fun _ _ hA => by
+        simpa only [one_mul] using hA.symm.bind_left _
   have hf : Game.advantage (gSlot false) (gUnif false) ≤ ε_syn :=
     Game.closeTo_iff_advantage_le.mp (hslot_close false)
   have ht : Game.advantage (gSlot true) (gUnif true) ≤ ε_syn :=
@@ -102,10 +105,12 @@ private theorem gpvGame4_to_lwe_le {n m w η q_1 q_2 : ℕ} {ID : Type} [Decidab
     [hf, gpvIBE_preSlot_unif_to_lwe_le η D adv hq, ht]
 
 /-- **GPV '08 Dual-Regev IBE Adaptive ROM IND-ID-CPA Security**
-([GentryPeikertVaikuntanathan2008], Section 7.2): any `(q_1, q_2)`-query-bounded adaptive ROM
-adversary `adv` against `gpvIBEGame T η adv` reduces directly via `gpvIBELWEAdv` /
-`gpvIBELWEProb` to `(m + 1)`-sample Decision LWE, losing a `(q_1 + 1)` target-slot guessing
-factor plus the trapdoor, preimage, and syndrome statistical distances. -/
+([GentryPeikertVaikuntanathan2008], Section 7.2): idealized concrete `PMF` / `OracleComp`
+reduction (not the PPT word-level security theorem, which remains deferred alongside #6861,
+#1213, and #640): any `(q_1, q_2)`-query-bounded adaptive ROM adversary `adv` against
+`gpvIBEGame T η adv` reduces directly via `gpvIBELWEAdv` / `gpvIBELWEProb` to `(m + 1)`-sample
+Decision LWE, losing a `(q_1 + 1)` target-slot guessing factor plus the trapdoor, preimage, and
+joint leftover-hash syndrome statistical distances. -/
 theorem gpvIBE_ind_id_cpa_advantage_le {n m w η q_1 q_2 : ℕ} {Trapdoor ID : Type}
     [DecidableEq ID] (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin m → ℤ))
     (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2)
@@ -114,8 +119,11 @@ theorem gpvIBE_ind_id_cpa_advantage_le {n m w η q_1 q_2 : ℕ} {Trapdoor ID : T
       (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))) ε_keyGen)
     (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support, ∀ u,
       CloseTo (ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1 u) ε_pre)
-    (hsyn : ∀ A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)),
-      CloseTo (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) (gpvSyndromeDist D A) ε_syn) :
+    (hsyn : CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).map (A, ·))
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (gpvSyndromeDist D A).map (A, ·)) ε_syn) :
     Game.advantage (gpvIBEGame T η adv false) (gpvIBEGame T η adv true) ≤
       2 * ε_keyGen +
       2 * ((q_1 + q_2 : ℕ) : ℝ≥0) * ε_pre +

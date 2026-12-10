@@ -9,6 +9,8 @@ module
 
 import CslibFrontier.Crypto.Computational.GPVIBE
 import CslibFrontier.Crypto.Computational.LWE.DualRegev.Security
+import CslibFrontier.Crypto.Game.CloseTo
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.FinCases
 
@@ -22,8 +24,12 @@ Exercises:
 * Small-parameter decryption margin (`witness_gpvIBE_small_margin`):
   `4 * (4 * (4 * 2) + 2) < 2 ^ 12`.
 * Pigeonhole lower bound (`witness_gpvIBE_pigeonhole_bound`): `2 ^ (w * n) ≤ (2 * bound + 1) ^ m`.
-* Concrete `(1, 1)`-query-bounded adaptive ROM adversary and two-vector `ProbComp` sampler
-  exercising `gpvIBE_ind_id_cpa_advantage_le` with `gpvIBELWEProb`.
+* Concrete `(n = 1, m = 6, w = 1, η = 1)` adaptive ROM IND-ID-CPA witness
+  (`witness_gpvIBE_ind_id_cpa`): `(1, 1)`-query-bounded adversary `sampleConcreteIBEAdv` and
+  concrete trapdoor/sampler `concreteIBETrapdoor` / `concreteIBED` exercising
+  `gpvIBE_ind_id_cpa_advantage_le` with `hkey` (`1 / 64`), `hpre` (`0`), `hsyn` (`1 / 64`),
+  `QueryBounded 1 1`, and `SamplesShortPreimages 1` all discharged by proof and total additive
+  statistical slack `3 / 16 < 1`.
 -/
 
 set_option linter.privateModule false
@@ -108,19 +114,243 @@ private theorem witness_gpvIBE_pigeonhole_bound {n m w bound : ℕ} {Trapdoor : 
     simp [box, Fintype.card_piFinset, hcard_Icc]
   rwa [hcard_u, hcard_b] at hle
 
-private noncomputable def twoVecIBEPreProg : ProbComp (Fin (1 + 1 * 2) → ℤ) := do
-  let b ← ProbComp.uniform Bool
-  return fun i : Fin (1 + 1 * 2) =>
-    if b then (if i.val = 0 then 1 else if i.val = 1 then 0 else -1)
-    else (if i.val = 1 then 1 else 0)
+private def concreteIBEPickOne (A : _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))) : Fin 6 :=
+  if A 0 0 = 1 then 0
+  else if A 1 0 = 1 then 1
+  else if A 2 0 = 1 then 2
+  else if A 3 0 = 1 then 3
+  else if A 4 0 = 1 then 4
+  else 5
+
+private theorem concreteIBEPickOne_eq_one {A : _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))}
+    (hne : A ≠ 0) : A (concreteIBEPickOne A) 0 = 1 := by
+  have hcases : ∀ z : ZMod (2 ^ 1), z = 0 ∨ z = 1 := by decide
+  have hex : ∃ i, A i 0 = 1 := by
+    by_contra h
+    apply hne
+    ext i j
+    fin_cases j
+    rcases hcases (A i 0) with h0 | h1
+    · exact h0
+    · exact absurd ⟨i, h1⟩ h
+  obtain ⟨i, hi⟩ := hex
+  unfold concreteIBEPickOne
+  split_ifs <;> first | assumption | (fin_cases i <;> simp_all)
+
+private def concreteIBERepair (A : _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))) :
+    _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)) :=
+  if A = 0 then fun i _ => if i = 0 then 1 else 0 else A
+
+private theorem concreteIBERepair_ne_zero (A : _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))) :
+    concreteIBERepair A ≠ 0 := by
+  by_cases h : A = 0
+  · intro heq
+    have h0 := congrFun (congrFun heq 0) 0
+    simp [concreteIBERepair, h] at h0
+  · simp [concreteIBERepair, h]
+
+private def concreteIBEFill (A : _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))
+    (u : Fin 1 → ZMod (2 ^ 1)) (v : Fin 6 → ZMod (2 ^ 1)) : Fin 6 → ZMod (2 ^ 1) :=
+  let i₀ := concreteIBEPickOne A
+  let rest := ∑ i ∈ Finset.univ.erase i₀, v i * A i 0
+  Function.update v i₀ (u 0 - rest)
+
+private def concreteIBEIntOf (v : Fin 6 → ZMod (2 ^ 1)) : Fin 6 → ℤ :=
+  fun i => ((v i).val : ℤ)
+
+private theorem concreteIBEFill_syndrome {A : _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))}
+    (hne : A ≠ 0) (u : Fin 1 → ZMod (2 ^ 1)) (v : Fin 6 → ZMod (2 ^ 1)) :
+    gpvSyndromeOf A (concreteIBEIntOf (concreteIBEFill A u v)) = u := by
+  have hone := concreteIBEPickOne_eq_one hne
+  funext j
+  fin_cases j
+  simp only [Fin.zero_eta, Fin.isValue]
+  set i₀ := concreteIBEPickOne A
+  set rest := ∑ i ∈ Finset.univ.erase i₀, v i * A i 0
+  have hcast : castVector 1 (concreteIBEIntOf (concreteIBEFill A u v)) = concreteIBEFill A u v := by
+    funext i
+    simp [castVector, concreteIBEIntOf]
+  rw [gpvSyndromeOf, hcast, _root_.Matrix.vecMul, dotProduct]
+  rw [← Finset.add_sum_erase Finset.univ (fun i => concreteIBEFill A u v i * A i 0)
+    (Finset.mem_univ i₀)]
+  have hsum : (∑ i ∈ Finset.univ.erase i₀, concreteIBEFill A u v i * A i 0) = rest := by
+    refine Finset.sum_congr rfl fun i hi => ?_
+    simp only [concreteIBEFill, i₀, Function.update_of_ne (Finset.mem_erase.mp hi).1]
+  rw [hsum]
+  simp only [concreteIBEFill, i₀, rest, Function.update_self, hone, mul_one]
+  ring
+
+private noncomputable def concreteIBETrapdoor :
+    GPVTrapdoor 1 6 1 (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))) where
+  trapGen := do
+    let A ← LWE.sampleMatrix 6 1 1
+    return (concreteIBERepair A, concreteIBERepair A)
+  samplePre A u := do
+    let v ← LWE.sampleVector 6 1
+    return concreteIBEIntOf (concreteIBEFill A u v)
+
+private theorem concreteIBETrapdoor_short :
+    concreteIBETrapdoor.SamplesShortPreimages 1 := by
+  intro keys hkeys u e he
+  supp_cases hkeys [concreteIBETrapdoor, LWE.eval_sampleMatrix] with ⟨A, -, rfl⟩
+  supp_cases he [concreteIBETrapdoor, LWE.eval_sampleVector] with ⟨v, -, rfl⟩
+  refine ⟨?_, fun i => ?_⟩
+  · simpa [gpvSyndromeOf] using concreteIBEFill_syndrome (concreteIBERepair_ne_zero A) u v
+  · have hlt : (concreteIBEFill (concreteIBERepair A) u v i).val < 2 := ZMod.val_lt _
+    simp only [concreteIBEIntOf]
+    omega
+
+private noncomputable def concreteIBED : PMF (Fin 6 → ℤ) :=
+  (PMF.uniformOfFintype (Fin 6 → ZMod (2 ^ 1))).map concreteIBEIntOf
+
+private theorem concreteIBEJoint_eq {A : _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))}
+    (hne : A ≠ 0) :
+    gpvJointDist concreteIBED A =
+      (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).bind fun u =>
+        (ProbComp.eval (concreteIBETrapdoor.samplePre A u)).map (u, ·) := by
+  have hone := concreteIBEPickOne_eq_one hne
+  let i₀ := concreteIBEPickOne A
+  let ψ :
+      ((Fin 1 → ZMod (2 ^ 1)) × (Fin 6 → ZMod (2 ^ 1))) ≃
+        ((Fin 1 → ZMod (2 ^ 1)) × (Fin 6 → ZMod (2 ^ 1))) :=
+    { toFun := fun p => (fun _ => p.2 i₀, concreteIBEFill A p.1 p.2)
+      invFun := fun q => (fun _ => ∑ i, q.2 i * A i 0, Function.update q.2 i₀ (q.1 0))
+      left_inv := fun ⟨u, v⟩ => by
+        ext j
+        · fin_cases j
+          simpa [gpvSyndromeOf, castVector, concreteIBEIntOf, _root_.Matrix.vecMul, dotProduct]
+            using congrFun (concreteIBEFill_syndrome hne u v) 0
+        · simp only [concreteIBEFill, i₀]
+          by_cases hj : j = i₀
+          · subst hj
+            simp
+          · simp
+      right_inv := fun ⟨x, w⟩ => by
+        ext j
+        · fin_cases j
+          simp [i₀]
+        · by_cases hj : j = i₀
+          · subst hj
+            have hsum :
+                (∑ i ∈ Finset.univ.erase i₀, Function.update w i₀ (x 0) i * A i 0) =
+                  ∑ i ∈ Finset.univ.erase i₀, w i * A i 0 :=
+              Finset.sum_congr rfl fun i hi => by
+                rw [Function.update_of_ne (Finset.mem_erase.mp hi).1]
+            simp only [concreteIBEFill, i₀, Function.update_self, hsum]
+            rw [← Finset.add_sum_erase Finset.univ (fun i => w i * A i 0) (Finset.mem_univ i₀),
+              hone, mul_one]
+            ring
+          · simp [concreteIBEFill, i₀, hj] }
+  symm
+  calc
+    (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).bind (fun u =>
+        (ProbComp.eval (concreteIBETrapdoor.samplePre A u)).map (u, ·))
+      = (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).bind (fun u =>
+          (PMF.uniformOfFintype (Fin 6 → ZMod (2 ^ 1))).map fun w =>
+            (u, concreteIBEIntOf (concreteIBEFill A u w))) := by
+          congr 1
+          funext u
+          simp [concreteIBETrapdoor, LWE.eval_sampleVector, PMF.map_comp, Function.comp_def]
+    _ = (PMF.uniformOfFintype ((Fin 1 → ZMod (2 ^ 1)) × (Fin 6 → ZMod (2 ^ 1)))).map
+          (fun p => (p.1, concreteIBEIntOf (concreteIBEFill A p.1 p.2))) :=
+          PMF.uniformOfFintype_bind_map _
+    _ = ((PMF.uniformOfFintype ((Fin 1 → ZMod (2 ^ 1)) × (Fin 6 → ZMod (2 ^ 1)))).map ψ).map
+          (fun q => (gpvSyndromeOf A (concreteIBEIntOf q.2), concreteIBEIntOf q.2)) := by
+          rw [PMF.map_comp]
+          congr 1
+          funext p
+          exact Prod.ext (concreteIBEFill_syndrome hne p.1 p.2).symm rfl
+    _ = (PMF.uniformOfFintype ((Fin 1 → ZMod (2 ^ 1)) × (Fin 6 → ZMod (2 ^ 1)))).map
+          (fun q => (gpvSyndromeOf A (concreteIBEIntOf q.2), concreteIBEIntOf q.2)) := by
+          rw [PMF.uniformOfFintype_map_equiv]
+    _ = ((PMF.uniformOfFintype ((Fin 1 → ZMod (2 ^ 1)) × (Fin 6 → ZMod (2 ^ 1)))).map
+          Prod.snd).map (fun v => (gpvSyndromeOf A (concreteIBEIntOf v), concreteIBEIntOf v)) := by
+          rw [PMF.map_comp]
+          rfl
+    _ = gpvJointDist concreteIBED A := by
+          rw [PMF.uniformOfFintype_prod_map_snd]
+          simp [gpvJointDist, concreteIBED, PMF.map_comp, Function.comp_def]
+
+private theorem concreteIBESyndrome_eq_uniform {A : _root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))}
+    (hne : A ≠ 0) :
+    gpvSyndromeDist concreteIBED A = PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1)) := by
+  rw [gpvSyndromeDist, concreteIBEJoint_eq hne, PMF.map_bind]
+  calc
+    (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).bind (fun u =>
+        ((ProbComp.eval (concreteIBETrapdoor.samplePre A u)).map (u, ·)).map Prod.fst)
+      = (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).bind PMF.pure := by
+          congr 1 with u : 1
+          rw [PMF.map_comp]
+          exact PMF.map_const _ _
+    _ = PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1)) := PMF.bind_pure _
+
+private theorem concreteIBE_hkey :
+    CloseTo ((ProbComp.eval concreteIBETrapdoor.trapGen).map Prod.fst)
+      (PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))) (1 / 64 : ℝ≥0) := by
+  refine Game.closeTo_iff_forall_advantage_map_le.mpr fun f => ?_
+  have hL : ((ProbComp.eval concreteIBETrapdoor.trapGen).map Prod.fst).map f =
+      (PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).bind fun A =>
+        PMF.pure (f (concreteIBERepair A)) := by
+    simp only [concreteIBETrapdoor, ProbComp.eval_bind, ProbComp.eval_pure, LWE.eval_sampleMatrix,
+      PMF.map_bind, PMF.pure_map]
+  have hR : (PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).map f =
+      (PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).bind fun A =>
+        PMF.pure (f A) :=
+    (PMF.bind_pure_comp f _).symm
+  rw [hL, hR]
+  refine (Game.advantage_bind_uniformOfFintype_of_notMem_le {0}
+      (fun A => PMF.pure (f (concreteIBERepair A))) (fun A => PMF.pure (f A))
+      fun A hnot => ?_).trans_eq
+      (by
+        have hcard : Fintype.card (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))) = 64 := by
+          rw [Fintype.card_congr _root_.Matrix.of.symm]
+          simp only [Fintype.card_fun, ZMod.card, Fintype.card_fin]
+          norm_num
+        rw [Finset.card_singleton, hcard]
+        norm_num)
+  rw [Finset.mem_singleton] at hnot
+  simp [concreteIBERepair, hnot]
+
+private theorem concreteIBE_hsyn :
+    CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).bind fun A =>
+        (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).map (A, ·))
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).bind fun A =>
+        (gpvSyndromeDist concreteIBED A).map (A, ·)) (1 / 64 : ℝ≥0) := by
+  refine Game.closeTo_iff_forall_advantage_map_le.mpr fun f => ?_
+  have hL :
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).bind fun A =>
+          (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).map (A, ·)).map f =
+        (PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).bind fun A =>
+          (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).map fun u => f (A, u) := by
+    simp [PMF.map_bind, PMF.map_comp, Function.comp_def]
+  have hR :
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).bind fun A =>
+          (gpvSyndromeDist concreteIBED A).map (A, ·)).map f =
+        (PMF.uniformOfFintype (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1)))).bind fun A =>
+          (gpvSyndromeDist concreteIBED A).map fun u => f (A, u) := by
+    simp [PMF.map_bind, PMF.map_comp, Function.comp_def]
+  rw [hL, hR]
+  refine (Game.advantage_bind_uniformOfFintype_of_notMem_le {0}
+    (fun A => (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1))).map fun u => f (A, u))
+    (fun A => (gpvSyndromeDist concreteIBED A).map fun u => f (A, u)) fun A hnot => ?_).trans_eq
+      (by
+        have hcard : Fintype.card (_root_.Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 1))) = 64 := by
+          rw [Fintype.card_congr _root_.Matrix.of.symm]
+          simp only [Fintype.card_fun, ZMod.card, Fintype.card_fin]
+          norm_num
+        rw [Finset.card_singleton, hcard]
+        norm_num)
+  rw [Finset.mem_singleton] at hnot
+  rw [concreteIBESyndrome_eq_uniform hnot]
 
 private noncomputable def sampleConcreteIBEAdv :
-    GPVIBEAdversary 1 (1 + 1 * 2) 2 (Fin 2) where
+    GPVIBEAdversary 1 6 1 (Fin 2) where
   choose _ := do
-    let _ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 (1 + 1 * 2) 2 (Fin 2)) (Sum.inr 0)
+    let _ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 6 1 (Fin 2)) (Sum.inr 0)
     return ((1, false, true), [])
   guess _ _ := do
-    let _ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 (1 + 1 * 2) 2 (Fin 2)) (Sum.inl 0)
+    let _ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 6 1 (Fin 2)) (Sum.inl 0)
     return false
 
 private theorem sampleConcreteIBEAdv_queryBounded :
@@ -131,28 +361,30 @@ private theorem sampleConcreteIBEAdv_queryBounded :
   · refine (ProbOracleComp.isCostBounded_query (fun _ => 1)
       (Sum.inl (0 : Fin 2))).bind fun _ => OracleComp.IsCostBounded.pure _ 0
 
-example (s : ℝ) (hs : 0 < s) {ε_keyGen ε_pre ε_syn : ℝ≥0}
-    (hkey : CloseTo
-      ((ProbComp.eval (gpvMPTrapdoor 1 1 2 1 2 16 (by decide) s hs).trapGen).map Prod.fst)
-      (PMF.uniformOfFintype (_root_.Matrix (Fin (1 + 1 * 2)) (Fin 1) (ZMod (2 ^ 2)))) ε_keyGen)
-    (hpre : ∀ keys ∈
-        (ProbComp.eval (gpvMPTrapdoor 1 1 2 1 2 16 (by decide) s hs).trapGen).support, ∀ u,
-      CloseTo
-        (ProbComp.eval
-          ((gpvMPTrapdoor 1 1 2 1 2 16 (by decide) s hs).samplePre keys.2 u))
-        (gpvCondPre (ProbComp.eval twoVecIBEPreProg) keys.1 u) ε_pre)
-    (hsyn : ∀ A : _root_.Matrix (Fin (1 + 1 * 2)) (Fin 1) (ZMod (2 ^ 2)),
-      CloseTo (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 2)))
-        (gpvSyndromeDist (ProbComp.eval twoVecIBEPreProg) A) ε_syn) :
-    Game.advantage (gpvIBEGame (gpvMPTrapdoor 1 1 2 1 2 16 (by decide) s hs) 1
-        sampleConcreteIBEAdv false)
-      (gpvIBEGame (gpvMPTrapdoor 1 1 2 1 2 16 (by decide) s hs) 1
-        sampleConcreteIBEAdv true) ≤
-      2 * ε_keyGen +
-      2 * ((1 + 1 : ℕ) : ℝ≥0) * ε_pre +
-      2 * ((1 + 1 + 1 : ℕ) : ℝ≥0) * ε_syn +
-      ((1 + 1 : ℕ) : ℝ≥0) *
-        (2 * ε_syn + 2 * gpvIBELWEProb 1 1 (ProbComp.eval twoVecIBEPreProg) sampleConcreteIBEAdv) :=
-  gpvIBE_ind_id_cpa_advantage_le (gpvMPTrapdoor 1 1 2 1 2 16 (by decide) s hs)
-    (ProbComp.eval twoVecIBEPreProg) sampleConcreteIBEAdv sampleConcreteIBEAdv_queryBounded
-    hkey hpre hsyn
+private theorem witness_gpvIBE_ind_id_cpa :
+    concreteIBETrapdoor.SamplesShortPreimages 1 ∧
+      Game.advantage (gpvIBEGame concreteIBETrapdoor 1 sampleConcreteIBEAdv false)
+          (gpvIBEGame concreteIBETrapdoor 1 sampleConcreteIBEAdv true) ≤
+        (3 / 16 : ℝ≥0) + 4 * gpvIBELWEProb 1 1 concreteIBED sampleConcreteIBEAdv ∧
+      (3 / 16 : ℝ≥0) < 1 := by
+  have hpre : ∀ keys ∈ (ProbComp.eval concreteIBETrapdoor.trapGen).support, ∀ u,
+      CloseTo (ProbComp.eval (concreteIBETrapdoor.samplePre keys.2 u))
+        (gpvCondPre concreteIBED keys.1 u) 0 := by
+    intro keys hkeys u
+    supp_cases hkeys [concreteIBETrapdoor, LWE.eval_sampleMatrix] with ⟨A, -, rfl⟩
+    have heq : ProbComp.eval (concreteIBETrapdoor.samplePre (concreteIBERepair A) u) =
+        gpvCondPre concreteIBED (concreteIBERepair A) u := by
+      rw [gpvCondPre, concreteIBEJoint_eq (concreteIBERepair_ne_zero A)]
+      exact (PMF.conditionalSnd_bind_pair (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 1)))
+        (fun u' => ProbComp.eval (concreteIBETrapdoor.samplePre (concreteIBERepair A) u')) u
+        (PMF.mem_support_uniformOfFintype u)).symm
+    rw [heq]
+    exact CloseTo.refl _
+  have hbound :=
+    gpvIBE_ind_id_cpa_advantage_le (η := 1) concreteIBETrapdoor concreteIBED sampleConcreteIBEAdv
+      sampleConcreteIBEAdv_queryBounded concreteIBE_hkey hpre concreteIBE_hsyn
+  refine ⟨concreteIBETrapdoor_short, hbound.trans_eq ?_, by
+    rw [← NNReal.coe_lt_coe]; push_cast; norm_num⟩
+  rw [← NNReal.coe_inj]
+  push_cast
+  ring

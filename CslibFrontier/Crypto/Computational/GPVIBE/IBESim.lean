@@ -18,7 +18,8 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Probability.Conditioning
 import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.StatisticalDistance
+import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
 
@@ -51,8 +52,10 @@ full source PDF was not inspected locally.)
 
 ## Main results
 
-* `Cslib.Crypto.GPVIBE.gpvIBE_hop03_advantage_le`, `Cslib.Crypto.GPVIBE.gpvIBE_game3_eq_mul_game4`:
-  modular game-hopping steps for `gpvIBE_ind_id_cpa_advantage_le`.
+* `Cslib.Crypto.GPVIBE.gpvSyndrome_bind_right_tsum`,
+  `Cslib.Crypto.GPVIBE.gpvIBE_hop03_advantage_le`,
+  `Cslib.Crypto.GPVIBE.gpvIBE_game3_eq_mul_game4`: modular game-hopping steps for
+  `gpvIBE_ind_id_cpa_advantage_le`.
 
 ## References
 
@@ -65,7 +68,7 @@ public section
 namespace Cslib.Crypto.GPVIBE
 
 open Cslib Cslib.Probability Cslib.Crypto Cslib.Crypto.DualRegev Cslib.Crypto.GPVSignature
-open scoped BigOperators ENNReal NNReal _root_.Matrix
+open scoped BigOperators ENNReal NNReal Cslib.Probability.PMF _root_.Matrix
 
 /-! ### `ProbOracleComp` State-Size Helper -/
 
@@ -456,6 +459,48 @@ private theorem gpvIBEGameCore_closeTo_hDist
   (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
     gpvIBEGameCore η A (gpvSyndromeDist D A) (gpvCondPre D A) adv bit
 
+/-- Averaging per-matrix syndrome closeness over uniform `A` lifts a joint closeness hypothesis
+`hsyn` for `(A, Unif)` vs `(A, gpvSyndromeDist D A)` to any constant amplification `c * ε_syn`. -/
+theorem gpvSyndrome_bind_right_tsum {n m w : ℕ} {α : Type}
+    (D : PMF (Fin m → ℤ)) {ε_syn : ℝ≥0}
+    (hsyn : CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).map (A, ·))
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (gpvSyndromeDist D A).map (A, ·)) ε_syn)
+    (c : ℝ≥0∞) {f g : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)) → PMF α}
+    (hstep : ∀ A err,
+      CloseTo (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) (gpvSyndromeDist D A) err →
+      CloseTo (f A) (g A) (c * err)) :
+    CloseTo ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind f)
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind g)
+      (c * ε_syn) := by
+  classical
+  let μ := PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
+  let unifU := PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))
+  let err : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)) → ℝ≥0∞ :=
+    fun A => ENNReal.ofReal (dist unifU (gpvSyndromeDist D A))
+  have hbind : CloseTo (μ.bind f) (μ.bind g) (∑' A, μ A * (c * err A)) :=
+    CloseTo.bind_right_tsum μ fun A _ =>
+      hstep A (err A) (closeTo_iff_ofReal_dist_le.mpr le_rfl)
+  have hdist_tsum :
+      (∑' A, μ A * err A) =
+        ENNReal.ofReal (∑ A, (μ A).toReal * dist unifU (gpvSyndromeDist D A)) := by
+    simp only [err, tsum_fintype]
+    rw [ENNReal.ofReal_sum_of_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg dist_nonneg]
+    refine Finset.sum_congr rfl fun A _ => ?_
+    rw [ENNReal.ofReal_mul ENNReal.toReal_nonneg, ENNReal.ofReal_toReal (PMF.apply_ne_top _ _)]
+  have herr_le : (∑' A, μ A * (c * err A)) ≤ c * ε_syn := by
+    calc ∑' A, μ A * (c * err A)
+        = c * ∑' A, μ A * err A := by
+            simp_rw [← mul_assoc, mul_comm _ c, mul_assoc, ENNReal.tsum_mul_left]
+      _ = c * ENNReal.ofReal (dist (μ.bind fun A => unifU.map (A, ·))
+            (μ.bind fun A => (gpvSyndromeDist D A).map (A, ·))) := by
+            rw [hdist_tsum, PMF.dist_bind_pair μ (fun _ => unifU) (gpvSyndromeDist D)]
+      _ ≤ c * ε_syn :=
+            mul_le_mul_of_nonneg_left (closeTo_iff_ofReal_dist_le.mp hsyn) bot_le
+  exact hbind.mono herr_le
+
 /-- Combined Hop 0 → 3 advantage bound replacing `T.samplePre`, `T.trapGen`, and uniform `H`. -/
 theorem gpvIBE_hop03_advantage_le
     (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin m → ℤ))
@@ -465,8 +510,11 @@ theorem gpvIBE_hop03_advantage_le
       (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))) ε_keyGen)
     (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support, ∀ u,
       CloseTo (ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1 u) ε_pre)
-    (hsyn : ∀ A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)),
-      CloseTo (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) (gpvSyndromeDist D A) ε_syn) :
+    (hsyn : CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).map (A, ·))
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (gpvSyndromeDist D A).map (A, ·)) ε_syn) :
     Game.advantage (gpvIBEGame T η adv false) (gpvIBEGame T η adv true) ≤
       Game.advantage (gpvIBEGame3 D η adv false) (gpvIBEGame3 D η adv true) +
         2 * ε_keyGen + 2 * ((q_1 + q_2 : ℕ) : ℝ≥0) * ε_pre +
@@ -489,8 +537,8 @@ theorem gpvIBE_hop03_advantage_le
       rw [hg1]
       exact hkey.bind_left _
     have h23 : CloseTo g2 (gpvIBEGame3 D η adv bit) (((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn) :=
-      CloseTo.bind_right _ fun A _ =>
-        gpvIBEGameCore_closeTo_hDist A _ _ _ adv hq bit (hsyn A)
+      gpvSyndrome_bind_right_tsum D hsyn ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) fun A _ hA =>
+        gpvIBEGameCore_closeTo_hDist A _ _ _ adv hq bit hA
     simpa [ENNReal.coe_add, ENNReal.coe_mul, ENNReal.coe_natCast] using (h01.trans h12).trans h23
   have hf := Game.closeTo_iff_advantage_le.mp (hclose false)
   have ht := Game.closeTo_iff_advantage_le.mp (hclose true)
