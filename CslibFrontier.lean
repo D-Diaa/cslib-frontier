@@ -464,6 +464,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Wo
 public import CslibFrontier.Probability.HashFamily.PolynomialBirthday
 public import CslibFrontier.Crypto.Computational.BonehFranklinIBE
 public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.ParityPrelude
+public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.PSIOraclePPT
 public import CslibFrontier.Computability.Circuit.Linear.AffineComplexity
 public import CslibFrontier.Computability.Circuit.Frontier.Compiler.GateSweep.Steiner
 public import CslibFrontier.Computability.Circuit.Boolean.UniformNC.BerkowitzDeterminant
@@ -14081,6 +14082,7 @@ public import CslibFrontier.Computability.Circuit.Approximation.Hamming
 public import CslibFrontier.Foundations.NumberTheory.AKS.Introspective
 public import CslibFrontier.Computability.PCP.ParallelRepetition.Projection
 public import CslibFrontier.Logics.Propositional.CNF.Moser
+public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.PSIAsymptotic
 public import CslibFrontier.Computability.Complexity.Classes.MIP.Challenges
 public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.Consolidation
 public import CslibFrontier.Computability.Circuit.Boolean.SuccinctVerifier
