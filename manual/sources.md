@@ -8638,7 +8638,7 @@ Tal Rabin and Michael Ben-Or.
 "Verifiable Secret Sharing and Multiparty Protocols with Honest Majority."
 *Proceedings of the Twenty-First Annual ACM Symposium on Theory of Computing (STOC '89)*, 73–85, 1989 (bibliography key `RabinBenOr1989`). https://doi.org/10.1145/73007.73014 ; OpenAlex `W1965492831`.
 Bibliographic metadata was verified via Crossref and OpenAlex on 2026-12-10 UTC; the ACM full-text PDF is gated behind an anti-bot challenge and was not inspected locally in this pass, so internal section and theorem locators are not cited against the primary PDF.
-[RabinBenOr.lean](../CslibFrontier/Crypto/Protocols/MPC/RabinBenOr.lean) formalizes the finite-field Information-Checking Protocol (`icpGen`, `icpVerify`), Check-Vector Verifiable Secret Sharing (`rb89VSSShare`, `rb89VSSReconstruct`, `rb89VSS_privacy`, `rb89VSS_reconstruct_sound_le`), and active honest-majority multiplication (`2t + 1 ≤ n`, `rb89HonestMajorityMul`, `rb89_honestMajority_mul_sound_le`), with non-rushing corrupt opening strategies and fresh-ICP re-authentication on challenge linear combinations.
+Cited as background motivation by [ICSignature.lean](../CslibFrontier/Crypto/Protocols/MPC/ICSignature.lean) and [ICPAuthenticatedShamir.lean](../CslibFrontier/Crypto/Protocols/MPC/ICPAuthenticatedShamir.lean), which generalize unit-key IC-signatures to finite fields and formalize the intermediate honest-dealer ICP-authenticated `(t, n)` Shamir sharing and reconstruction step (`2t + 1 ≤ n`, rushing corrupt openings); corrupt-dealer weak secret sharing, dealer consistency/dispute resolution, and active honest-majority MPC multiplication remain open under [#10426](https://github.com/cslib-community/cslib-frontier/issues/10426).
 
 <a id="radhakrishnan97"></a>
 ## radhakrishnan97
