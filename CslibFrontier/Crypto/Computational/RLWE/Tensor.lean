@@ -23,7 +23,7 @@ Degree-2 RLWE ciphertexts and the relinearization step shared by the RLWE scheme
    a₁ * a₂)`, whose quadratic phase is the product of the input phases.
 3. **Relinearization** (`relin`, `mulRelin`, `relin_phase_and_noise_le`): key-switching the
    quadratic component from `s ^ 2` back to `s` with any key satisfying `IsKSK`, with the exact
-   phase identity and the `ℓ_∞` key-switching noise bound `ℓ * d * (2 ^ b - 1) * B_ksk`.
+   phase identity and the `ℓ_∞` key-switching noise upper bound `ℓ * d * (2 ^ b - 1) * B_ksk`.
 
 ## Scope
 
@@ -102,7 +102,7 @@ theorem phase_tensorMul {d q : ℕ} (s : Negacyclic (ZMod q) d) (ct₁ ct₂ : C
     (ct₁ ct₂ : Ciphertext d q) : Ciphertext d q :=
   relin b ℓ rlk (tensorMul ct₁ ct₂)
 
-/-- Exact phase identity and sharp `ℓ_∞` noise bound `≤ ℓ * d * (2^b - 1) * B_ksk` for
+/-- Exact phase identity and `ℓ_∞` noise upper bound `≤ ℓ * d * (2^b - 1) * B_ksk` for
 relinearization with a key satisfying `IsKSK b s (s ^ 2) rlk e_int`. -/
 theorem relin_phase_and_noise_le {d q : ℕ} [NeZero q] (b ℓ B_ksk : ℕ)
     (hq : q ≤ 2 ^ (ℓ * b))

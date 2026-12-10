@@ -20,8 +20,9 @@ Coefficientwise facts about reduction `castPoly : Negacyclic ℤ d →+* Negacyc
 by the RLWE schemes (BFV, CKKS, and their evaluators):
 
 1. **Centered lift** (`centerLiftPoly`, `castPoly_centerLiftPoly`, `abs_centerLiftPoly_le`,
-   `centerLiftPoly_castPoly_eq`): the coefficientwise `ZMod.valMinAbs` lift into `(-q/2, q/2]`,
-   which reduces back to its argument, has coefficients of magnitude at most `q / 2`, and inverts
+   `centerLiftPoly_castPoly_eq`): the coefficientwise `ZMod.valMinAbs` lift (mapping into
+   `(-q/2, q/2]` when `q ≠ 0`, and equal to the identity when `q = 0`), which reduces back to its
+   argument, has coefficients of magnitude at most `q / 2` (for `[NeZero q]`), and inverts
    `castPoly` on integer polynomials with `2 * |v_i| < q`.
 2. **Kernel of `castPoly`** (`exists_quot_of_castPoly_eq`): two integer polynomials with the same
    reduction modulo `m` differ by `m` times an integer polynomial.
@@ -50,8 +51,8 @@ namespace Cslib.Crypto.RLWE
 
 open Cslib
 
-/-- Coefficientwise centered integer lift `(-q/2, q/2]` of a polynomial in
-`Negacyclic (ZMod q) d`. -/
+/-- Coefficientwise centered integer lift of a polynomial in `Negacyclic (ZMod q) d` (mapping into
+`(-q/2, q/2]` when `q ≠ 0`, and equal to the identity when `q = 0`). -/
 @[expose] def centerLiftPoly {d q : ℕ} (p : Negacyclic (ZMod q) d) : Negacyclic ℤ d :=
   Negacyclic.ofCoeffs fun i => (p.coeffs i).valMinAbs
 
@@ -80,20 +81,12 @@ theorem centerLiftPoly_castPoly_eq {d q : ℕ} {v : Negacyclic ℤ d}
   have hvi := hv i
   have hq : 0 < q := by have := abs_nonneg (v.coeffs i); omega
   have : NeZero q := ⟨hq.ne'⟩
-  obtain ⟨k, hk⟩ : (q : ℤ) ∣ ZMod.valMinAbs (v.coeffs i : ZMod q) - v.coeffs i := by
-    rw [← ZMod.intCast_zmod_eq_zero_iff_dvd, Int.cast_sub, ZMod.coe_valMinAbs, sub_self]
-  have hle : 2 * |ZMod.valMinAbs (v.coeffs i : ZMod q)| ≤ (q : ℤ) := by
-    have hnat := ZMod.natAbs_valMinAbs_le (v.coeffs i : ZMod q)
-    simpa only [Nat.cast_mul, Nat.cast_ofNat, Int.natCast_natAbs] using
-      (Int.ofNat_le.mpr (by omega) :
-        ((2 * (ZMod.valMinAbs (v.coeffs i : ZMod q)).natAbs : ℕ) : ℤ) ≤ (q : ℤ))
-  have habs : |ZMod.valMinAbs (v.coeffs i : ZMod q) - v.coeffs i| < (q : ℤ) := by
-    linarith [abs_sub (ZMod.valMinAbs (v.coeffs i : ZMod q)) (v.coeffs i)]
-  rw [hk, abs_mul, abs_of_pos (Int.natCast_pos.mpr hq)] at habs
-  have hk_bounds := abs_lt.mp (by nlinarith : |k| < 1)
-  have hk0 : k = 0 := by omega
-  rw [hk0, mul_zero] at hk
-  linarith
+  refine (ZMod.valMinAbs_spec _ _).mpr ⟨rfl, Set.mem_Ioc.mpr ?_⟩
+  rcases le_or_gt 0 (v.coeffs i) with h | h
+  · rw [abs_of_nonneg h] at hvi
+    omega
+  · rw [abs_of_neg h] at hvi
+    omega
 
 /-- Two integer polynomials with equal reductions modulo `m` differ by a multiple of `m`. -/
 theorem exists_quot_of_castPoly_eq {d : ℕ} (m : ℕ) (p₁ p₂ : Negacyclic ℤ d)
