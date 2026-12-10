@@ -21,12 +21,12 @@ for `CslibFrontier.Crypto.Computational.RLWE.BGV`:
 
 1. **Direct computable evaluations** (proved by `decide` without theorem rewriting):
    centered lifting across the `q / 2` wraparound boundary, `roundCongruent` for `t = 2` and
-   `t = 3`, and direct concrete `encrypt` / `decrypt` / `+` / `mul` / `modSwitch` /
+   `t = 3`, and direct concrete `encrypt` / `decrypt` / `+` / `mulRelin` / `modSwitch` /
    `automorphKeySwitch` evaluations.
 2. **Concrete multi-premise BGV witness at `d = 4, t = 2, q₁ = 1021, q₀ = 127`**
-   (`witness_d4_t2_q1021_q127`): verifies fresh decryption, homomorphic addition, multiplication
-   with nonzero `2`-scaled relinearization noise `e_ks ≠ 0` and sharp bound `‖v_mul‖_∞ ≤ 156`,
-   and parity-preserving modulus switching with strict noise shrinkage `‖v'‖_∞ < 25 < 156`.
+   (`witness_d4_t2_q1021_q127`): multiplication with nonzero `2`-scaled relinearization noise
+   `e_ks ≠ 0` and bound `‖v_mul‖_∞ ≤ 156`, and residue-preserving modulus switching with strict
+   noise shrinkage `‖v'‖_∞ < 25 < 156`.
 3. **Concrete 1-level `LeveledParams` & `leveledEval_correct_of_chain` witness at
    `d = 4, t = 2, L = 1, q₁ = 15001, q₀ = 127`** (`witness_leveled_d4_t2_L1`): instantiates
    `LeveledParams`, proves `SatisfiesChain 1 10` and `2 * (1 * 10) < 127`, and evaluates a depth-1
@@ -88,14 +88,14 @@ private def witnessAutk : KeySwitchKey 4 1021 5 where
     ⟨witnessRlkA j, witnessRlkA j * s₁ + (2 ^ (j.val * 2) : ZMod 1021) •
       galoisAutomorph 5 ⟨2, rfl⟩ s₁ + (2 : ZMod 1021) • castPoly (witnessERlk j)⟩
 
-/-- Direct computable checks of `decrypt`, `+`, `mul`, `modSwitch`, and `automorphKeySwitch` on
+/-- Direct computable checks of `decrypt`, `+`, `mulRelin`, `modSwitch`, and `automorphKeySwitch` on
 the concrete `d = 4, t = 2, q₁ = 1021, q₀ = 127` ciphertexts (without theorem rewriting). -/
 example :
     let s₁ : Negacyclic (ZMod 1021) 4 := castPoly witnessS
     let s₀ : Negacyclic (ZMod 127) 4 := castPoly witnessS
     let ct₁ := encrypt 2 s₁ witnessA₁ witnessE₁ witnessM₁
     let ct₂ := encrypt 2 s₁ witnessA₂ witnessE₂ witnessM₂
-    let ct_mul := mul 2 5 witnessRlk ct₁ ct₂
+    let ct_mul := mulRelin 2 5 witnessRlk ct₁ ct₂
     decrypt 2 s₁ ct₁ = witnessM₁ ∧
       decrypt 2 s₁ (ct₁ + ct₂) = witnessM₁ + witnessM₂ ∧
       decrypt 2 s₁ ct_mul = witnessM₁ * witnessM₂ ∧
@@ -105,42 +105,38 @@ example :
   decide
 
 /-- Concrete multi-premise witness at `d = 4, t = 2, q₁ = 1021, q₀ = 127` exercising
-`decrypt_encrypt`, `add_correct`, `mul_phase_and_noise_le`, `mul_correct`, and
-`modSwitch_phase_and_noise_le` with nonzero `e_ks` (`‖v_mul‖_∞ ≤ 156`) and strict noise shrinkage
-(`‖v'‖_∞ < 25 < 156`). -/
+`mul_phase_and_noise_le` and `modSwitch_phase_and_noise_le` with nonzero `e_ks`
+(`‖v_mul‖_∞ ≤ 156`) and strict noise shrinkage (`‖v'‖_∞ < 25 < 156`); decryption of the same
+ciphertexts is checked directly by the `decide` example above. -/
 theorem witness_d4_t2_q1021_q127 :
     let s₁ : Negacyclic (ZMod 1021) 4 := castPoly witnessS
     let s₀ : Negacyclic (ZMod 127) 4 := castPoly witnessS
     let ct₁ := encrypt 2 s₁ witnessA₁ witnessE₁ witnessM₁
     let ct₂ := encrypt 2 s₁ witnessA₂ witnessE₂ witnessM₂
-    let ct_mul := mul 2 5 witnessRlk ct₁ ct₂
+    let ct_mul := mulRelin 2 5 witnessRlk ct₁ ct₂
     let ct_sw := modSwitch 2 1021 127 ct_mul
     let e_ks := polyDecomp 2 5 (ct₁.mask * ct₂.mask) ⬝ᵥ witnessERlk
     e_ks ≠ 0 ∧
-      (decrypt 2 s₁ ct₁ = witnessM₁ ∧ decrypt 2 s₁ ct₂ = witnessM₂) ∧
-      decrypt 2 s₁ (ct₁ + ct₂) = witnessM₁ + witnessM₂ ∧
-      (decrypt 2 s₁ ct_mul = witnessM₁ * witnessM₂ ∧
-        ∃ v_mul : Negacyclic ℤ 4, ct_mul.phase s₁ = castPoly v_mul ∧
-          castPoly (q := 2) v_mul = witnessM₁ * witnessM₂ ∧
-          ∀ i : Fin 4, |v_mul.coeffs i| ≤ 156) ∧
-      (decrypt 2 s₀ ct_sw = witnessM₁ * witnessM₂ ∧
-        ∃ v' : Negacyclic ℤ 4, ct_sw.phase s₀ = castPoly v' ∧
-          castPoly (q := 2) v' = witnessM₁ * witnessM₂ ∧
-          ∀ i : Fin 4, |(v'.coeffs i : ℝ)| < 25) := by
+      (∃ v_mul : Negacyclic ℤ 4, ct_mul.phase s₁ = castPoly v_mul ∧
+        castPoly (q := 2) v_mul = witnessM₁ * witnessM₂ ∧
+        ∀ i : Fin 4, |v_mul.coeffs i| ≤ 156) ∧
+      (∃ v' : Negacyclic ℤ 4, ct_sw.phase s₀ = castPoly v' ∧
+        castPoly (q := 2) v' = witnessM₁ * witnessM₂ ∧
+        ∀ i : Fin 4, |(v'.coeffs i : ℝ)| < 25) := by
   dsimp only
   set s₁ : Negacyclic (ZMod 1021) 4 := castPoly witnessS
   set s₀ : Negacyclic (ZMod 127) 4 := castPoly witnessS
   set ct₁ := encrypt 2 s₁ witnessA₁ witnessE₁ witnessM₁
   set ct₂ := encrypt 2 s₁ witnessA₂ witnessE₂ witnessM₂
-  set ct_mul := mul 2 5 witnessRlk ct₁ ct₂
+  set ct_mul := mulRelin 2 5 witnessRlk ct₁ ct₂
   set ct_sw := modSwitch 2 1021 127 ct_mul
   have hs_bd : ∀ i : Fin 4, |witnessS.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
-  have he₁_bd : ∀ i : Fin 4, |witnessE₁.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
-  have he₂_bd : ∀ i : Fin 4, |witnessE₂.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
   have herlk_bd : ∀ (j : Fin 5) (i : Fin 4), |(witnessERlk j).coeffs i| ≤ (1 : ℕ) :=
     fun j i => by fin_cases j <;> fin_cases i <;> decide
-  have hrlk : IsBGVKSK (t := 2) 2 s₁ (s₁ ^ 2) witnessRlk witnessERlk := fun j => by
-    simp only [Ciphertext.phase, witnessRlk, s₁, Nat.cast_ofNat]
+  have hrlk : IsKSK 2 s₁ (s₁ ^ 2) witnessRlk fun j => ((2 : ℕ) : ℤ) • witnessERlk j := fun j => by
+    simp only [Ciphertext.phase, witnessRlk, s₁]
+    rw [castPoly_smul_nat]
+    simp only [Nat.cast_ofNat]
     abel
   let v₁ : Negacyclic ℤ 4 := centerLiftPoly witnessM₁ + ((2 : ℕ) : ℤ) • witnessE₁
   let v₂ : Negacyclic ℤ 4 := centerLiftPoly witnessM₂ + ((2 : ℕ) : ℤ) • witnessE₂
@@ -159,27 +155,16 @@ theorem witness_d4_t2_q1021_q127 :
     v₁ * v₂ + ((2 : ℕ) : ℤ) • (polyDecomp 2 5 (ct₁.mask * ct₂.mask) ⬝ᵥ witnessERlk)
   have hv_mul_bd : ∀ i : Fin 4, |v_mul.coeffs i| ≤ 156 := fun i =>
     (hmul_bd i).trans (by decide : ((4 * 3 * 3 + 2 * 5 * 4 * (2 ^ 2 - 1) * 1 : ℕ) : ℤ) ≤ 156)
-  obtain ⟨v', hsw_ph, _, hsw_cast, hsw_bd⟩ := modSwitch_phase_and_noise_le (t := 2)
-    (q := 1021) (q' := 127) (B_s := 1) (by decide) (by decide) (by decide) (by decide)
+  obtain ⟨v', hsw_ph, hsw_cast, hsw_bd⟩ := modSwitch_phase_and_noise_le (t := 2)
+    (q := 1021) (q' := 127) (B_s := 1) (by decide) (by decide) (by decide)
     witnessS hs_bd ct_mul v_mul hmul_ph
   have hv'_lt : ∀ i : Fin 4, |(v'.coeffs i : ℝ)| < 25 := fun i => by
     have h1 := hsw_bd i
     have h2 : |(v_mul.coeffs i : ℝ)| ≤ 156 := by exact_mod_cast hv_mul_bd i
     have h3 := mul_le_mul_of_nonneg_left h2 (show (0 : ℝ) ≤ (127 : ℝ) / 1021 by positivity)
     linarith
-  refine ⟨by decide,
-    ⟨decrypt_encrypt s₁ _ _ _ he₁_bd (by decide),
-      decrypt_encrypt s₁ _ _ _ he₂_bd (by decide)⟩,
-    add_correct s₁ ct₁ ct₂ v₁ v₂ _ _ hph₁ hph₂ hm₁_mod hm₂_mod hv₁_bd hv₂_bd (by decide),
-    ⟨mul_correct 2 5 1 3 3 (by decide) s₁ witnessRlk witnessERlk hrlk
-        herlk_bd ct₁ ct₂ v₁ v₂ _ _ hph₁ hph₂ hm₁_mod hm₂_mod hv₁_bd hv₂_bd (by decide),
-      ⟨v_mul, hmul_ph, hmul_mod, hv_mul_bd⟩⟩,
-    ⟨decrypt_of_phase s₀ ct_sw v' (witnessM₁ * witnessM₂) hsw_ph
-        (hsw_cast.trans hmul_mod) fun i => by
-          have hi := hv'_lt i
-          have hlt : (2 : ℝ) * |(v'.coeffs i : ℝ)| < 127 := by linarith
-          exact_mod_cast hlt,
-      ⟨v', hsw_ph, hsw_cast.trans hmul_mod, hv'_lt⟩⟩⟩
+  exact ⟨by decide, ⟨v_mul, hmul_ph, hmul_mod, hv_mul_bd⟩,
+    ⟨v', hsw_ph, hsw_cast.trans hmul_mod, hv'_lt⟩⟩
 
 /-! ### Concrete 1-Level `LeveledParams` & `leveledEval_correct_of_chain` Witness -/
 
@@ -191,8 +176,7 @@ private def leveledParams1 : LeveledParams 4 2 1 where
   kskBd := 1
   secretBd := 1
   ht := by decide
-  hcop ℓ hℓ := by interval_cases ℓ <;> decide
-  hq_gt_one ℓ hℓ := by interval_cases ℓ <;> decide
+  hq_pos ℓ hℓ := by interval_cases ℓ <;> decide
   hq_mono ℓ hℓ := by interval_cases ℓ; decide
   hq_mod ℓ hℓ := by interval_cases ℓ; decide
   hq_decomp ℓ hℓ := by interval_cases ℓ <;> decide
@@ -240,7 +224,9 @@ theorem witness_leveled_d4_t2_L1 :
     fin_cases i <;> decide
   have hrlk : P.ValidRelinKeys witnessS rlk e_rlk :=
     ⟨fun j _ r => by
-      simp only [Ciphertext.phase, rlk, Nat.cast_ofNat]
+      simp only [Ciphertext.phase, rlk]
+      rw [castPoly_smul_nat]
+      simp only [Nat.cast_ofNat]
       abel,
      fun _ _ _ i => by
        dsimp only [e_rlk, P, leveledParams1]

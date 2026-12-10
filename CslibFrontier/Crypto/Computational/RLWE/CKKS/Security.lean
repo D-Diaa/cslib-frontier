@@ -31,11 +31,11 @@ rank-1 Module-LWE [LyubashevskyPeikertRegev2010]:
    `Ciphertext d q` for any `[NeZero q]` and arbitrary secret/error distributions, bounding
    single-ciphertext distinguishing advantage between two fixed encoded plaintexts `m₀, m₁` by
    twice the rank-1 `ModuleLWE.advantage`.
-2. **Asymptotic single-ciphertext indistinguishability (`msgCoeffs`, `encodeCiphertext`,
-   `encodedEnsemble`, `oneTime_indistinguishable_of_moduleLWEWith`,
-   `oneTime_indistinguishable_of_moduleLWE`)**: realizes ciphertext shifting on
-   `ModuleLWE.encodeSample` words in strict polynomial time (`ComputableInPolyTime`) and derives
-   `ComputationallyIndistinguishable` single-ciphertext ensembles from rank-1
+2. **Asymptotic single-ciphertext indistinguishability (`encodedEnsemble`,
+   `oneTime_indistinguishable_of_moduleLWEWith`, `oneTime_indistinguishable_of_moduleLWE`)**:
+   instantiates the shared body-shift transport
+   `Cslib.Crypto.RLWE.shiftCt_indistinguishable_uniform_of_moduleLWEWith` at `castPoly m` and
+   derives `ComputationallyIndistinguishable` single-ciphertext ensembles from rank-1
    `DecisionModuleLWEWith` / `DecisionModuleLWE`.
 
 ## Scope
@@ -50,17 +50,15 @@ whose bounds are separate from the uniform-secret specialization
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.CKKS.shiftCt`, `Cslib.Crypto.RLWE.CKKS.ciphertextLaw`: ciphertext shift and
-  law, applied to the shared rank-1 bridge `Cslib.Crypto.RLWE.pairToCtEquiv`,
-  `Cslib.Crypto.RLWE.polyLaw`, `Cslib.Crypto.RLWE.uniformCiphertext`, and
-  `Cslib.Crypto.RLWE.encodeCiphertext`.
-* `Cslib.Crypto.RLWE.CKKS.msgCoeffs`, `Cslib.Crypto.RLWE.CKKS.encodedEnsemble`.
+* `Cslib.Crypto.RLWE.CKKS.ciphertextLaw`, `Cslib.Crypto.RLWE.CKKS.encodedEnsemble`: ciphertext
+  law and encoded ensemble, built on the shared rank-1 bridge and body shift
+  `Cslib.Crypto.RLWE.shiftCt`.
 
 ## Main results
 
 * `Cslib.Crypto.RLWE.CKKS.ciphertextLaw_eq_encrypt`,
   `Cslib.Crypto.RLWE.CKKS.ciphertextLaw_eq_moduleLWE_map`,
-  `Cslib.Crypto.RLWE.CKKS.uniform_map_shiftCt`, `Cslib.Crypto.RLWE.CKKS.oneTime_advantage_le`.
+  `Cslib.Crypto.RLWE.CKKS.oneTime_advantage_le`.
 * `Cslib.Crypto.RLWE.CKKS.oneTime_indistinguishable_of_moduleLWEWith`,
   `Cslib.Crypto.RLWE.CKKS.oneTime_indistinguishable_of_moduleLWE`.
 
@@ -80,24 +78,6 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Probability Turing.MultiTapeTM
 open scoped NNReal
 
 /-! ### Rank-1 Module-LWE Ciphertext Law and Concrete One-Time Bound -/
-
-/-- Shift an RLWE ciphertext `(mask, body)` by a modular polynomial `m`:
-`(mask, body) ↦ (mask, body + m)`. -/
-@[expose] def shiftCt {d q : ℕ} (m : Negacyclic (ZMod q) d)
-    (ct : Ciphertext d q) : Ciphertext d q :=
-  ⟨ct.mask, ct.body + m⟩
-
-private def shiftCtEquiv {d q : ℕ} (m : Negacyclic (ZMod q) d) :
-    Ciphertext d q ≃ Ciphertext d q where
-  toFun := shiftCt m
-  invFun ct := ⟨ct.mask, ct.body - m⟩
-  left_inv ct := by simp [shiftCt]
-  right_inv ct := by simp [shiftCt]
-
-private def shiftSample {d q : ℕ} (m : Negacyclic (ZMod q) d)
-    (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
-    Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q) :=
-  (pairToCtEquiv d q).symm (shiftCt m (pairToCtEquiv d q p))
 
 /-- Distribution of a CKKS ciphertext `⟨a, a * s + e + castPoly m⟩` encrypting `m`. -/
 noncomputable def ciphertextLaw {d q : ℕ} [NeZero q]
@@ -132,15 +112,6 @@ theorem ciphertextLaw_eq_encrypt {d q : ℕ} [NeZero q]
   congr 1
   ring
 
-private theorem uniform_map_shiftSample {d q : ℕ} [NeZero q] (m : Negacyclic (ZMod q) d) :
-    (PMF.uniformOfFintype
-        (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q))).map
-        (shiftSample m) =
-      PMF.uniformOfFintype
-        (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :=
-  PMF.uniformOfFintype_map_equiv
-    (((pairToCtEquiv d q).trans (shiftCtEquiv m)).trans (pairToCtEquiv d q).symm)
-
 /-- CKKS-to-ModuleLWE law identity: pushing forward rank-1 `ModuleLWE.sampleLaw` through
 `(a, b) ↦ (a, b + castPoly m)` yields `ciphertextLaw` for any modulus `q`. -/
 theorem ciphertextLaw_eq_moduleLWE_map {d q : ℕ} [NeZero q]
@@ -160,15 +131,6 @@ theorem ciphertextLaw_eq_moduleLWE_map {d q : ℕ} [NeZero q]
         castPoly m⟩ : Ciphertext d q) =
     ⟨Negacyclic.ofCoeffs (A 0 0), Negacyclic.ofCoeffs (ModuleLWE.sample A s e 0) + castPoly m⟩
   rw [ofCoeffs_sample_one]
-
-/-- Pushing forward a uniform rank-1 pair under `shiftCt m` yields `uniformCiphertext`. -/
-theorem uniform_map_shiftCt {d q : ℕ} [NeZero q] (m : Negacyclic (ZMod q) d) :
-    (PMF.uniformOfFintype
-        (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q))).map
-        (fun p => shiftCt m (pairToCtEquiv d q p)) =
-      uniformCiphertext d q := by
-  unfold uniformCiphertext
-  relabel_uniform ((pairToCtEquiv d q).trans ((shiftCtEquiv m).trans (ctEquivProd d q)))
 
 /-- Concrete single-ciphertext, fixed-two-message symmetric distinguishing advantage bound for CKKS
 from rank-1 `ModuleLWE`, valid for any modulus `q` and arbitrary secret/error distributions. -/
@@ -211,66 +173,6 @@ theorem oneTime_advantage_le {d q : ℕ} [NeZero q]
 
 /-! ### Asymptotic Single-Ciphertext Indistinguishability from Rank-1 Module-LWE -/
 
-/-- Canonical residue list of `castPoly (q := q) m` for rank-1 `flattenPolyVec`. -/
-@[expose] def msgCoeffs {d : ℕ} (q : ℕ) (m : Negacyclic ℤ d) : List ℕ :=
-  List.ofFn fun c : Fin (1 * d) =>
-    (flattenPolyVec (fun _ : Fin 1 => (castPoly (q := q) m).coeffs) c).val
-
-private def shiftWord (q : ℕ) (mCoeffs : List ℕ) (word : List Bool) : List Bool :=
-  let p := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode word
-  let shiftedB := (List.range p.2.length).map fun idx =>
-    (p.2.getD idx 0 + mCoeffs.getD idx 0) % q
-  encProd encBits (encList encNat) (p.1, shiftedB)
-
-private theorem shiftWord_encodeSample {d q : ℕ} [NeZero q] (m : Negacyclic ℤ d)
-    (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
-    shiftWord q (msgCoeffs q m) (ModuleLWE.encodeSample p) =
-      ModuleLWE.encodeSample (shiftSample (castPoly (q := q) m) p) := by
-  rcases p with ⟨A, b⟩
-  let m_mod : Negacyclic (ZMod q) d := castPoly m
-  unfold shiftWord ModuleLWE.encodeSample
-  rw [Decoder.decode_enc]
-  refine congrArg (encProd encBits (encList encNat)) (Prod.ext ?_ ?_)
-  · refine congrArg ModuleSIS.encodeMatrix (Matrix.ext fun i j => ?_)
-    fin_cases i
-    fin_cases j
-    rfl
-  · refine List.ext_getElem (by simp) fun c hc _ => ?_
-    have hc' : c < 1 * d := by simpa using hc
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, msgCoeffs,
-      List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hc', Option.getD_some]
-    have hb : flattenPolyVec (shiftSample m_mod (A, b)).2 ⟨c, hc'⟩ =
-        flattenPolyVec b ⟨c, hc'⟩ + flattenPolyVec (fun _ : Fin 1 => m_mod.coeffs) ⟨c, hc'⟩ := by
-      simp only [flattenPolyVec, Function.comp_apply, Function.uncurry, shiftSample,
-        shiftCt, pairToCtEquiv]
-      rw [Fin.eq_zero (finProdFinEquiv.symm ⟨c, hc'⟩).1]
-      rfl
-    rw [hb]
-    simpa only [ZMod.val_natCast] using congrArg ZMod.val
-      (show (((flattenPolyVec b ⟨c, hc'⟩).val +
-          (flattenPolyVec (fun _ : Fin 1 => m_mod.coeffs) ⟨c, hc'⟩).val : ℕ) : ZMod q) =
-          flattenPolyVec b ⟨c, hc'⟩ +
-            flattenPolyVec (fun _ : Fin 1 => m_mod.coeffs) ⟨c, hc'⟩ by simp [Nat.cast_add])
-
-private theorem computableInPolyTime_shiftWord
-    {q : ℕ → ℕ} {mCoeffs : ℕ → List ℕ}
-    (hq : ComputableInPolyTime q encUnary encNat)
-    (hm : ComputableInPolyTime mCoeffs encUnary (encList encNat)) :
-    ComputableInPolyTime
-      (fun p : ℕ × List Bool => shiftWord (q p.1) (mCoeffs p.1) p.2)
-      (encProd encUnary encBits) encBits := by
-  unfold shiftWord
-  have hshiftedB : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        (List.range
-            ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).2.length).map
-          fun idx =>
-            (((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).2.getD idx 0 +
-              (mCoeffs p.1).getD idx 0) % q p.1)
-      (encProd encUnary encBits) (encList encNat) :=
-    ComputableInPolyTime.mapWithInput (by polytime) (by polytime)
-  polytime
-
 /-- Encoded CKKS ciphertext ensemble encrypting integer plaintext family `m κ` at security
 parameter `κ`. -/
 noncomputable def encodedEnsemble (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
@@ -291,36 +193,25 @@ theorem oneTime_indistinguishable_of_moduleLWEWith (d q : ℕ → ℕ) [∀ κ, 
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ)))
     (m₀ m₁ : (κ : ℕ) → Negacyclic ℤ (d κ))
     (hq : ComputableInPolyTime q encUnary encNat)
-    (hm₀ : ComputableInPolyTime (fun κ => msgCoeffs (q κ) (m₀ κ)) encUnary (encList encNat))
-    (hm₁ : ComputableInPolyTime (fun κ => msgCoeffs (q κ) (m₁ κ)) encUnary (encList encNat))
+    (hm₀ : ComputableInPolyTime (fun κ => coeffResidues (castPoly (q := q κ) (m₀ κ)))
+      encUnary (encList encNat))
+    (hm₁ : ComputableInPolyTime (fun κ => coeffResidues (castPoly (q := q κ) (m₁ κ)))
+      encUnary (encList encNat))
     (hlwe : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) d q secret error) :
     ComputationallyIndistinguishable
       (encodedEnsemble d q (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m₀)
       (encodedEnsemble d q (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m₁) := by
   have h_unif (m : (κ : ℕ) → Negacyclic ℤ (d κ))
-      (hm : ComputableInPolyTime (fun κ => msgCoeffs (q κ) (m κ)) encUnary (encList encNat)) :
+      (hm : ComputableInPolyTime (fun κ => coeffResidues (castPoly (q := q κ) (m κ)))
+        encUnary (encList encNat)) :
       ComputationallyIndistinguishable
         (encodedEnsemble d q (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m)
         (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q) := by
-    have hmap := (DecisionModuleLWEWith.encoded hlwe).map
-      (f := fun κ word => shiftWord (q κ) (msgCoeffs (q κ) (m κ)) word)
-      (@computableInPolyTime_shiftWord q (fun κ => msgCoeffs (q κ) (m κ)) hq hm)
-    have hL : (fun κ => (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) d q secret error κ).map
-          (shiftWord (q κ) (msgCoeffs (q κ) (m κ)))) =
-        encodedEnsemble d q (fun κ => polyLaw (secret κ)) (fun κ => polyLaw (error κ)) m :=
-      funext fun κ => by
-        rw [ModuleLWE.realEnsemble, encodedEnsemble, ciphertextLaw_eq_moduleLWE_map,
-          PMF.map_comp, PMF.map_comp]
-        exact congrArg (PMF.map · _) (funext (shiftWord_encodeSample (m κ)))
-    have hR : (fun κ => (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ).map
-          (shiftWord (q κ) (msgCoeffs (q κ) (m κ)))) =
-        ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q := funext fun κ => by
-      rw [ModuleLWE.uniformEnsemble, PMF.map_comp,
-        show (shiftWord (q κ) (msgCoeffs (q κ) (m κ)) ∘ ModuleLWE.encodeSample) =
-          (ModuleLWE.encodeSample ∘ shiftSample (castPoly (q := q κ) (m κ))) from
-          funext fun p => shiftWord_encodeSample (m κ) p,
-        ← PMF.map_comp, uniform_map_shiftSample (castPoly (q := q κ) (m κ))]
-    rwa [hL, hR] at hmap
+    convert shiftCt_indistinguishable_uniform_of_moduleLWEWith d q hlwe
+      (fun κ => castPoly (q := q κ) (m κ)) hq hm using 1
+    funext κ
+    rw [encodedEnsemble, ciphertextLaw_eq_moduleLWE_map, PMF.map_comp]
+    rfl
   exact (h_unif m₀ hm₀).trans (h_unif m₁ hm₁).symm
 
 /-- Asymptotic single-ciphertext, fixed-two-message symmetric indistinguishability of CKKS from
@@ -329,8 +220,10 @@ theorem oneTime_indistinguishable_of_moduleLWE (d q : ℕ → ℕ) [∀ κ, NeZe
     (noise : (κ : ℕ) → PMF (Fin (d κ) → ZMod (q κ)))
     (m₀ m₁ : (κ : ℕ) → Negacyclic ℤ (d κ))
     (hq : ComputableInPolyTime q encUnary encNat)
-    (hm₀ : ComputableInPolyTime (fun κ => msgCoeffs (q κ) (m₀ κ)) encUnary (encList encNat))
-    (hm₁ : ComputableInPolyTime (fun κ => msgCoeffs (q κ) (m₁ κ)) encUnary (encList encNat))
+    (hm₀ : ComputableInPolyTime (fun κ => coeffResidues (castPoly (q := q κ) (m₀ κ)))
+      encUnary (encList encNat))
+    (hm₁ : ComputableInPolyTime (fun κ => coeffResidues (castPoly (q := q κ) (m₁ κ)))
+      encUnary (encList encNat))
     (hlwe : DecisionModuleLWE (fun _ => 1) (fun _ => 1) d q noise) :
     ComputationallyIndistinguishable
       (encodedEnsemble d q

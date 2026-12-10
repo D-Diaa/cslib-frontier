@@ -44,9 +44,9 @@ and circular/KDM assumptions for key-switching keys belong to scheme modules sta
 * `Cslib.Crypto.RLWE.Ciphertext`, `Cslib.Crypto.RLWE.Ciphertext.phase`,
   `Cslib.Crypto.RLWE.Ciphertext.mulConst`, `Cslib.Crypto.RLWE.Ciphertext.mapAut`: RLWE ciphertext
   record, decryption phase, plaintext-polynomial scaling, and Galois automorphism action.
-* `Cslib.Crypto.RLWE.KeySwitchKey`, `Cslib.Crypto.RLWE.keySwitch`,
-  `Cslib.Crypto.RLWE.automorphKeySwitch`: base-`2^b` key-switching key, key-switching, and
-  automorphism key-switching.
+* `Cslib.Crypto.RLWE.KeySwitchKey`, `Cslib.Crypto.RLWE.IsKSK`, `Cslib.Crypto.RLWE.keySwitch`,
+  `Cslib.Crypto.RLWE.automorphKeySwitch`: base-`2^b` key-switching key, its key relation with
+  integer errors, key-switching, and automorphism key-switching.
 
 ## Main results
 
@@ -228,6 +228,13 @@ end Ciphertext
 structure KeySwitchKey (d q ℓ : ℕ) where
   /-- The `ℓ` key-switching ciphertexts, indexed by gadget digit position `j : Fin ℓ`. -/
   entries : Fin ℓ → Ciphertext d q
+
+/-- `ksk` is a base-`2^b` key-switching key from `s_in` to `s` with integer error polynomials
+`e_int`: `(ksk.entries j).phase s = 2^(j * b) • s_in + castPoly (e_int j)` for every digit `j`.
+Keys whose errors carry a scale (such as `t • e`) use the scaled polynomials as `e_int`. -/
+@[expose] def IsKSK {d q ℓ : ℕ} (b : ℕ) (s s_in : Negacyclic (ZMod q) d)
+    (ksk : KeySwitchKey d q ℓ) (e_int : Fin ℓ → Negacyclic ℤ d) : Prop :=
+  ∀ j : Fin ℓ, (ksk.entries j).phase s = (2 ^ (j.val * b) : ZMod q) • s_in + castPoly (e_int j)
 
 /-- Base-`2^b` RLWE key-switching of `ct` using key-switching key `ksk`. -/
 @[expose] def keySwitch {d q : ℕ} (b ℓ : ℕ) (ksk : KeySwitchKey d q ℓ)

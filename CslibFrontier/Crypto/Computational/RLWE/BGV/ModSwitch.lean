@@ -10,8 +10,10 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Basic
 public import Mathlib.Basic.Real.Basic
 
+import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
+
 /-!
-# BGV Parity-Preserving Modulus Switching
+# BGV Residue-Preserving Modulus Switching
 
 Formalizes pure-integer congruent rounding and BGV modulus switching over
 `Negacyclic (ZMod q) d`:
@@ -20,10 +22,12 @@ Formalizes pure-integer congruent rounding and BGV modulus switching over
    `two_mul_abs_roundCongruent_error_le`): rounds `(q' / q) * x` to the closest integer
    congruent to `x` modulo `t`, with exact Euclidean bound `2 * |q * x' - q' * x| ≤ q * t`.
 2. **BGV modulus switching** (`modSwitch`, `modSwitch_phase_and_noise_int`,
-   `modSwitch_phase_and_noise_le`, `modSwitch_correct`): under `0 < t`, `1 < q' ≤ q`, and
-   `q' ≡ q [MOD t]`, switches `ct : Ciphertext d q` to `Ciphertext d q'` preserving
-   `v' ≡ v [ZMOD t]` with the sharp noise bound
-   `|(v'.coeffs i : ℝ)| ≤ (q' / q) * |(v.coeffs i : ℝ)| + (t / 2) * (1 + d * B_s)`.
+   `modSwitch_phase_and_noise_le`, `modSwitch_correct`): under `0 < t`, `0 < q`, and
+   `q' ≡ q [MOD t]`, switches `ct : Ciphertext d q` to `Ciphertext d q'` preserving the residue
+   `castPoly (q := t) v' = castPoly (q := t) v`, with the noise upper bound
+   `|(v'.coeffs i : ℝ)| ≤ (q' / q) * |(v.coeffs i : ℝ)| + (t / 2) * (1 + d * B_s)`, whose additive
+   term bounds the rounding contribution. Descending moduli `q' ≤ q` belong to the evaluation
+   model in `Leveled`, not to the switch itself.
 
 ## Scope
 
@@ -50,8 +54,7 @@ worst-case `ℓ_∞` bounds are proved here; no primary-source internal theorem/
 
 ## References
 
-Background reference for BGV modulus switching (primary PDF was not locally inspected for internal
-theorem/section locators):
+Background reference for BGV modulus switching:
 
 * [Z. Brakerski, C. Gentry, and V. Vaikuntanathan, *(Leveled) Fully Homomorphic Encryption without
   Bootstrapping*][BrakerskiGentryVaikuntanathan2014], ITCS 2012 / ACM TOCT 2014.
@@ -82,31 +85,34 @@ theorem roundCongruent_modEq (t q q' : ℕ) (x : ℤ) :
   · rfl
   · exact Int.modEq_add_fac_self
 
-/-- Sharp pure-integer rounding bound: `2 * |q * x' - q' * x| ≤ q * t` for `0 < t`, `0 < q`. -/
+/-- Pure-integer rounding bound `2 * |q * x' - q' * x| ≤ q * t` for `0 < t`, `0 < q`: the Euclidean
+quotient is `round ((q' - q) * x / (q * t))` (`ZMod.round_scale_eq_div`), so the error is
+`q * t` times a nearest-integer residual (`abs_sub_round`). -/
 theorem two_mul_abs_roundCongruent_error_le {t q : ℕ} (ht : 0 < t) (hq : 0 < q)
     (q' : ℕ) (x : ℤ) :
     2 * |(q : ℤ) * roundCongruent t q q' x - (q' : ℤ) * x| ≤ (q : ℤ) * (t : ℤ) := by
-  unfold roundCongruent
-  rw [ite_eq_right (by omega : ¬ (t = 0 ∨ q = 0))]
-  dsimp only
-  set D : ℤ := (q : ℤ) * (t : ℤ)
-  set N : ℤ := ((q' : ℤ) - (q : ℤ)) * x
-  have hD : 0 < D := mul_pos (Int.natCast_pos.mpr hq) (Int.natCast_pos.mpr ht)
-  have h2D : 0 < 2 * D := by linarith
-  have hdiv := Int.mul_ediv_add_emod (2 * N + D) (2 * D)
-  have hr0 := Int.emod_nonneg (2 * N + D) h2D.ne'
-  have hrlt := Int.emod_lt_of_pos (2 * N + D) h2D
-  have herr : 2 * ((q : ℤ) * (x + (t : ℤ) * ((2 * N + D) / (2 * D))) - (q' : ℤ) * x) =
-      D - (2 * N + D) % (2 * D) := by
-    have : (q : ℤ) * (x + (t : ℤ) * ((2 * N + D) / (2 * D))) - (q' : ℤ) * x =
-        D * ((2 * N + D) / (2 * D)) - N := by
-      simp only [D, N]
-      ring
-    linarith
-  have habs : |2 * ((q : ℤ) * (x + (t : ℤ) * ((2 * N + D) / (2 * D))) - (q' : ℤ) * x)| ≤ D := by
-    rw [herr, abs_le]
-    constructor <;> linarith
-  simpa only [abs_mul, abs_of_nonneg (show (0 : ℤ) ≤ 2 by decide)] using habs
+  have hD : 0 < q * t := Nat.mul_pos hq ht
+  set N : ℤ := ((q' : ℤ) - (q : ℤ)) * x with hN
+  set y : ℚ := ((1 : ℕ) : ℚ) / ((q * t : ℕ) : ℚ) * N with hy
+  have hround : roundCongruent t q q' x = x + (t : ℤ) * round y := by
+    rw [hy, ZMod.round_scale_eq_div hD 1 N]
+    unfold roundCongruent
+    rw [ite_eq_right (by omega : ¬ (t = 0 ∨ q = 0)), hN]
+    push_cast
+    ring_nf
+  have herr : (((q : ℤ) * roundCongruent t q q' x - (q' : ℤ) * x : ℤ) : ℚ) =
+      ((q * t : ℕ) : ℚ) * ((round y : ℚ) - y) := by
+    have hqt : ((q * t : ℕ) : ℚ) ≠ 0 := by exact_mod_cast hD.ne'
+    rw [hround, hy, hN]
+    push_cast
+    field_simp
+    ring
+  have hbound := abs_sub_round y
+  have key : (2 : ℚ) * |(((q : ℤ) * roundCongruent t q q' x - (q' : ℤ) * x : ℤ) : ℚ)| ≤
+      ((q * t : ℕ) : ℚ) := by
+    rw [herr, abs_mul, abs_of_nonneg (by positivity), abs_sub_comm]
+    nlinarith
+  exact_mod_cast key
 
 /-- Apply `roundCongruent t q q'` coefficientwise to an integer negacyclic polynomial. -/
 @[expose] def roundCongruentPoly {d : ℕ} (t q q' : ℕ) (p : Negacyclic ℤ d) :
@@ -130,47 +136,29 @@ coefficient to the nearest integer congruent modulo `t` to `(q' / q) * x`, and r
   mask := castPoly (q := q') (roundCongruentPoly t q q' (centerLiftPoly ct.mask))
   body := castPoly (q := q') (roundCongruentPoly t q q' (centerLiftPoly ct.body))
 
-private theorem exists_carry_of_phase {d q : ℕ} (s_int : Negacyclic ℤ d)
-    (ct : Ciphertext d q) (v : Negacyclic ℤ d)
-    (hphase : ct.phase (castPoly (q := q) s_int) = castPoly (q := q) v) :
-    ∃ k : Negacyclic ℤ d,
-      (q : ℤ) • k = centerLiftPoly ct.body - centerLiftPoly ct.mask * s_int - v := by
-  have hdvd (i : Fin d) :
-      (q : ℤ) ∣ (centerLiftPoly ct.body - centerLiftPoly ct.mask * s_int - v).coeffs i := by
-    rw [← ZMod.intCast_zmod_eq_zero_iff_dvd]
-    have hdiff : castPoly (q := q)
-        (centerLiftPoly ct.body - centerLiftPoly ct.mask * s_int - v) = 0 := by
-      rw [map_sub, map_sub, map_mul, castPoly_centerLiftPoly, castPoly_centerLiftPoly]
-      change ct.phase (castPoly (q := q) s_int) - castPoly (q := q) v = 0
-      rw [hphase, sub_self]
-    simpa only [coeffs_mapPoly, Int.coe_castRingHom, Negacyclic.coeffs_zero, Pi.zero_apply] using
-      congrArg (fun p : Negacyclic (ZMod q) d => p.coeffs i) hdiff
-  refine ⟨Negacyclic.ofCoeffs fun i =>
-    (centerLiftPoly ct.body - centerLiftPoly ct.mask * s_int - v).coeffs i / q, ?_⟩
-  ext i
-  exact Int.mul_ediv_cancel' (hdvd i)
-
-/-- Pure-integer BGV modulus-switching phase identity, mod-`t` plaintext preservation, and sharp
-scaled integer noise bound
+/-- Pure-integer BGV modulus-switching phase identity, mod-`t` residue preservation, and scaled
+integer noise upper bound
 `2 * q * |v'.coeffs i| ≤ 2 * q' * |v.coeffs i| + q * t * (1 + d * B_s)`. -/
 theorem modSwitch_phase_and_noise_int {d t q q' B_s : ℕ}
-    (ht : 0 < t) (hq' : 1 < q') (hq : q' ≤ q) (hmod : q' ≡ q [MOD t])
+    (ht : 0 < t) (hq : 0 < q) (hmod : q' ≡ q [MOD t])
     (s_int : Negacyclic ℤ d) (hs : ∀ i : Fin d, |s_int.coeffs i| ≤ B_s)
     (ct : Ciphertext d q) (v : Negacyclic ℤ d)
     (hphase : ct.phase (castPoly (q := q) s_int) = castPoly (q := q) v) :
     ∃ v' : Negacyclic ℤ d,
       (modSwitch t q q' ct).phase (castPoly (q := q') s_int) = castPoly (q := q') v' ∧
-      (∀ i : Fin d, v'.coeffs i ≡ v.coeffs i [ZMOD t]) ∧
       castPoly (q := t) v' = castPoly (q := t) v ∧
       ∀ i : Fin d,
         2 * (q : ℤ) * |v'.coeffs i| ≤
           2 * (q' : ℤ) * |v.coeffs i| + (q : ℤ) * (t : ℤ) * (1 + (d : ℤ) * (B_s : ℤ)) := by
-  have hq_pos : 0 < q := by omega
+  have hq_pos : 0 < q := hq
   let a_int := centerLiftPoly ct.mask
   let b_int := centerLiftPoly ct.body
   let a'_int := roundCongruentPoly t q q' a_int
   let b'_int := roundCongruentPoly t q q' b_int
-  obtain ⟨k, hk_eq⟩ := exists_carry_of_phase s_int ct v hphase
+  obtain ⟨k, hk⟩ := exists_quot_of_castPoly_eq q (b_int - a_int * s_int) v (by
+    rw [map_sub, map_mul, castPoly_centerLiftPoly, castPoly_centerLiftPoly]
+    exact hphase)
+  have hk_eq : (q : ℤ) • k = b_int - a_int * s_int - v := by rw [hk]; abel
   let v' : Negacyclic ℤ d := b'_int - a'_int * s_int - (q' : ℤ) • k
   have hcast : castPoly (q := t) v' = castPoly (q := t) v := by
     have hq_mod : (q' : ZMod t) = (q : ZMod t) := (ZMod.natCast_eq_natCast_iff q' q t).mpr hmod
@@ -180,7 +168,7 @@ theorem modSwitch_phase_and_noise_int {d t q q' B_s : ℕ}
     rw [← hsub]
     simp only [map_sub, map_mul, castPoly_smul_nat]
   refine ⟨v', by simp only [v', map_sub, map_mul, castPoly_smul_self, sub_zero]; rfl,
-    (modEq_iff_castPoly_eq v' v).mpr hcast, hcast, fun i => ?_⟩
+    hcast, fun i => ?_⟩
   let δ_b := (2 : ℤ) • ((q : ℤ) • b'_int - (q' : ℤ) • b_int)
   let δ_a := (2 : ℤ) • ((q : ℤ) • a'_int - (q' : ℤ) • a_int)
   have h2qv' : (2 : ℤ) • ((q : ℤ) • v') = (2 : ℤ) • ((q' : ℤ) • v) + δ_b - δ_a * s_int := by
@@ -189,7 +177,6 @@ theorem modSwitch_phase_and_noise_int {d t q q' B_s : ℕ}
     have h1 : (q : ℤ) • v' = (q : ℤ) • b'_int - ((q : ℤ) • a'_int) * s_int -
         (q' : ℤ) • (b_int - a_int * s_int - v) := by
       simp only [v', smul_sub, smul_mul_assoc, hcomm, hk_eq]
-      rfl
     rw [h1]
     simp only [δ_b, δ_a, smul_sub, smul_mul_assoc, sub_mul]
     abel
@@ -218,27 +205,26 @@ theorem modSwitch_phase_and_noise_int {d t q q' B_s : ℕ}
   rw [← habs_lhs, hi_eq]
   nlinarith
 
-/-- BGV modulus-switching phase preservation and sharp real noise shrinkage: under `0 < t`,
-`1 < q' ≤ q`, and `q' ≡ q [MOD t]`, switching `ct` from `q` to `q'` yields integer phase `v'`
-satisfying `v' ≡ v [ZMOD t]` and
+/-- BGV modulus-switching phase preservation and real noise upper bound: under `0 < t`, `0 < q`,
+and `q' ≡ q [MOD t]`, switching `ct` from `q` to `q'` yields integer phase `v'` with the same
+residue modulo `t` as `v` and
 `|(v'.coeffs i : ℝ)| ≤ (q' / q) * |(v.coeffs i : ℝ)| + (t / 2) * (1 + d * B_s)`. -/
 theorem modSwitch_phase_and_noise_le {d t q q' B_s : ℕ}
-    (ht : 0 < t) (hq' : 1 < q') (hq : q' ≤ q) (hmod : q' ≡ q [MOD t])
+    (ht : 0 < t) (hq : 0 < q) (hmod : q' ≡ q [MOD t])
     (s_int : Negacyclic ℤ d) (hs : ∀ i : Fin d, |s_int.coeffs i| ≤ B_s)
     (ct : Ciphertext d q) (v : Negacyclic ℤ d)
     (hphase : ct.phase (castPoly (q := q) s_int) = castPoly (q := q) v) :
     ∃ v' : Negacyclic ℤ d,
       (modSwitch t q q' ct).phase (castPoly (q := q') s_int) = castPoly (q := q') v' ∧
-      (∀ i : Fin d, v'.coeffs i ≡ v.coeffs i [ZMOD t]) ∧
       castPoly (q := t) v' = castPoly (q := t) v ∧
       ∀ i : Fin d,
         |(v'.coeffs i : ℝ)| ≤
           ((q' : ℝ) / (q : ℝ)) * |(v.coeffs i : ℝ)| +
             ((t : ℝ) / 2) * (1 + (d : ℝ) * (B_s : ℝ)) := by
-  obtain ⟨v', hph', hmod', hcast', hint⟩ :=
-    modSwitch_phase_and_noise_int ht hq' hq hmod s_int hs ct v hphase
-  refine ⟨v', hph', hmod', hcast', fun i => ?_⟩
-  have hq_pos : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr (by omega)
+  obtain ⟨v', hph', hcast', hint⟩ :=
+    modSwitch_phase_and_noise_int ht hq hmod s_int hs ct v hphase
+  refine ⟨v', hph', hcast', fun i => ?_⟩
+  have hq_pos : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr hq
   have h2q_pos : (0 : ℝ) < 2 * (q : ℝ) := by positivity
   have hreal : (2 * (q : ℝ)) * |(v'.coeffs i : ℝ)| ≤
       2 * (q' : ℝ) * |(v.coeffs i : ℝ)| + (q : ℝ) * (t : ℝ) * (1 + (d : ℝ) * (B_s : ℝ)) := by
@@ -250,8 +236,8 @@ theorem modSwitch_phase_and_noise_le {d t q q' B_s : ℕ}
 
 /-- Decryption correctness after `modSwitch` whenever
 `2 * ((q' / q) * B_v + (t / 2) * (1 + d * B_s)) < q'`. -/
-theorem modSwitch_correct {d t q q' B_s : ℕ} [NeZero q']
-    (ht : 0 < t) (hq' : 1 < q') (hq : q' ≤ q) (hmod : q' ≡ q [MOD t])
+theorem modSwitch_correct {d t q q' B_s : ℕ}
+    (ht : 0 < t) (hq : 0 < q) (hmod : q' ≡ q [MOD t])
     (s_int : Negacyclic ℤ d) (hs : ∀ i : Fin d, |s_int.coeffs i| ≤ B_s)
     (ct : Ciphertext d q) (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)
     (hphase : ct.phase (castPoly (q := q) s_int) = castPoly (q := q) v)
@@ -259,8 +245,8 @@ theorem modSwitch_correct {d t q q' B_s : ℕ} [NeZero q']
     (hdec : 2 * (((q' : ℝ) / (q : ℝ)) * B_v +
       ((t : ℝ) / 2) * (1 + (d : ℝ) * (B_s : ℝ))) < q') :
     decrypt t (castPoly (q := q') s_int) (modSwitch t q q' ct) = m := by
-  obtain ⟨v', hph', _, hcast', hbd⟩ :=
-    modSwitch_phase_and_noise_le ht hq' hq hmod s_int hs ct v hphase
+  obtain ⟨v', hph', hcast', hbd⟩ :=
+    modSwitch_phase_and_noise_le ht hq hmod s_int hs ct v hphase
   refine decrypt_of_phase (castPoly (q := q') s_int) (modSwitch t q q' ct) v' m
     hph' (hcast'.trans hm) fun i => ?_
   have h1 := hbd i
