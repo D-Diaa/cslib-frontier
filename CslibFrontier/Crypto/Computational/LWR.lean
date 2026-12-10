@@ -15,7 +15,7 @@ public import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 
 The decision Module Learning With Rounding (Module-LWR) games and hardness assumptions over
 the negacyclic polynomial ring `R_q = ℤ_q[X] / (X^n + 1)` rounded to `R_p = ℤ_p[X] / (X^n + 1)`
-([BanerjeePeikertRosen2012], Section 3, Definition 3.1, printed p. 11 / PDF p. 12).
+([BanerjeePeikertRosen2012], Section 3, Definition 3.1, printed p. 11 / PDF p. 11).
 
 ## Main definitions
 
@@ -32,7 +32,7 @@ the negacyclic polynomial ring `R_q = ℤ_q[X] / (X^n + 1)` rounded to `R_p = �
 
 ## Deviations from [BanerjeePeikertRosen2012]
 
-* Definition 3.1 (printed p. 11 / PDF p. 12) states `decision-LWR_{n,q,p}` for vectors over `ℤ_q`
+* Definition 3.1 (printed p. 11 / PDF p. 11) states `decision-LWR_{n,q,p}` for vectors over `ℤ_q`
   and `decision-RLWR_{R,q,p}` for a cyclotomic ring `R`; `DecisionModuleLWRWith` and
   `DecisionModuleLWR` unify both as rank-`d` module matrices over `ℤ_q[X] / (X^n + 1)` (matching
   `DecisionModuleLWEWith` / `DecisionModuleLWE`), recovering `decision-LWR` at `n = 1` and
@@ -44,11 +44,11 @@ the negacyclic polynomial ring `R_q = ℤ_q[X] / (X^n + 1)` rounded to `R_p = �
 ## References
 
 * [A. Banerjee, C. Peikert, A. Rosen, *Pseudorandom Functions and
-  Lattices*][BanerjeePeikertRosen2012], Section 3, Definition 3.1, printed p. 11 (PDF p. 12 in the
+  Lattices*][BanerjeePeikertRosen2012], Section 3, Definition 3.1, printed p. 11 (PDF p. 11 in the
   September 29, 2011 version).
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.Crypto
 
@@ -58,18 +58,18 @@ open scoped _root_.Matrix NNReal
 namespace ModuleLWR
 
 /-- Coordinatewise nearest-integer modulus switching on a module polynomial vector. -/
-def roundPolyVec (p : ℕ) {m n q : ℕ}
+@[expose] def roundPolyVec (p : ℕ) {m n q : ℕ}
     (v : Fin m → Fin n → ZMod q) : Fin m → Fin n → ZMod p :=
   fun i j => ZMod.modulusSwitch p (v i j)
 
 /-- Deterministic Module-LWR sample `⌊(p / q) · (A · s)⌉` over `ℤ_p[X] / (X^n + 1)`. -/
-def sample (p : ℕ) {m d n q : ℕ}
+@[expose] def sample (p : ℕ) {m d n q : ℕ}
     (A : Matrix (Fin m) (Fin d) (Fin n → ZMod q))
     (s : Fin d → Fin n → ZMod q) : Fin m → Fin n → ZMod p :=
   roundPolyVec p (moduleSISMap A s)
 
 /-- Real Module-LWR game for secret law `secretLaw`. -/
-noncomputable def realGame {m d n q : ℕ} [NeZero q] (p : ℕ)
+@[expose] noncomputable def realGame {m d n q : ℕ} [NeZero q] (p : ℕ)
     (secretLaw : PMF (Fin d → Fin n → ZMod q))
     (D : Matrix (Fin m) (Fin d) (Fin n → ZMod q) → (Fin m → Fin n → ZMod p) → ProbComp Bool) :
     Game :=
@@ -78,7 +78,7 @@ noncomputable def realGame {m d n q : ℕ} [NeZero q] (p : ℕ)
     D A (sample p A s)
 
 /-- Random Module-LWR game: uniform matrix `A` over `ZMod q` and uniform `b` over `ZMod p`. -/
-noncomputable def randomGame {m d n q : ℕ} [NeZero q] (p : ℕ) [NeZero p]
+@[expose] noncomputable def randomGame {m d n q : ℕ} [NeZero q] (p : ℕ) [NeZero p]
     (D : Matrix (Fin m) (Fin d) (Fin n → ZMod q) → (Fin m → Fin n → ZMod p) → ProbComp Bool) :
     Game :=
   ProbComp.eval do
@@ -86,7 +86,7 @@ noncomputable def randomGame {m d n q : ℕ} [NeZero q] (p : ℕ) [NeZero p]
     D A (← ProbComp.uniform (Fin m → Fin n → ZMod p))
 
 /-- Distinguishing advantage between the real and random Module-LWR games. -/
-noncomputable def advantage {m d n q : ℕ} [NeZero q] (p : ℕ) [NeZero p]
+@[expose] noncomputable def advantage {m d n q : ℕ} [NeZero q] (p : ℕ) [NeZero p]
     (secretLaw : PMF (Fin d → Fin n → ZMod q))
     (D : Matrix (Fin m) (Fin d) (Fin n → ZMod q) → (Fin m → Fin n → ZMod p) → ProbComp Bool) :
     ℝ≥0 :=
@@ -94,7 +94,7 @@ noncomputable def advantage {m d n q : ℕ} [NeZero q] (p : ℕ) [NeZero p]
 
 /-- Binary sample word `(A, b)`: framed bit string of `ModuleSIS.encodeMatrix A` followed by
 the flattened `ZMod p` residues of `b`. -/
-def encodeSample {m d n q p : ℕ}
+@[expose] def encodeSample {m d n q p : ℕ}
     (pair : Matrix (Fin m) (Fin d) (Fin n → ZMod q) × (Fin m → Fin n → ZMod p)) :
     List Bool :=
   encProd encBits (encList encNat)
@@ -123,7 +123,7 @@ variable {m d n q p : ℕ → ℕ}
 
 /-- The words read by a decision Module-LWR distinguisher machine: the unary security parameter and
 `encodeSample (matrix, target)`. -/
-def Input.words (x : Input m d n q p) : ℕ × List Bool :=
+@[expose] def Input.words (x : Input m d n q p) : ℕ × List Bool :=
   (x.secParam, encodeSample (x.matrix, x.target))
 
 /-- A decision Module-LWR input is determined by its words. -/
@@ -139,7 +139,7 @@ variable (m d n q p)
 
 /-- Encoding of a decision Module-LWR input: `encUnary x.secParam` is length-delimited (`encProd`)
 and `encodeSample (x.matrix, x.target)` is trailing. -/
-def encInput [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)] : Input m d n q p ↪ List Bool :=
+@[expose] def encInput [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)] : Input m d n q p ↪ List Bool :=
   (⟨Input.words, Input.words_injective⟩ : Input m d n q p ↪ _).trans
     (encProd encUnary encBits)
 
@@ -150,27 +150,28 @@ abbrev Distinguisher : Type :=
 
 variable {m d n q p} in
 /-- A decision Module-LWR distinguisher is uniform strict PPT on `encInput`. -/
-def Distinguisher.IsPPT [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)]
+@[expose] def Distinguisher.IsPPT [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)]
     (D : Distinguisher m d n q p) : Prop :=
   IsPPTOn (encInput m d n q p) encBool fun x => D x.secParam x.matrix x.target
 
 end ModuleLWR
 
 /-- Asymptotic decision Module-LWR assumption (`[BanerjeePeikertRosen2012]`, Section 3,
-Definition 3.1, printed p. 11 / PDF p. 12) for secret law `secret`: every uniform classical
+Definition 3.1, printed p. 11 / PDF p. 11) for secret law `secret`: every uniform classical
 strict PPT distinguisher has negligible advantage between `ModuleLWR.realGame` and
 `ModuleLWR.randomGame`. Generalized from vector `LWR_{n,q,p}` and ring `RLWR_{R,q,p}` to rank-`d`
 modules over `ℤ_q[X] / (X^n + 1)` with arbitrary parameter schedules `m, d, n, q, p`. -/
-def DecisionModuleLWRWith (m d n q p : ℕ → ℕ) [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)]
+@[expose] def DecisionModuleLWRWith (m d n q p : ℕ → ℕ) [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)]
     (secret : (κ : ℕ) → PMF (Fin (d κ) → Fin (n κ) → ZMod (q κ))) : Prop :=
   Game.Indistinguishable
     (fun (D : ModuleLWR.Distinguisher m d n q p) κ => ModuleLWR.realGame (p κ) (secret κ) (D κ))
     (fun D κ => ModuleLWR.randomGame (p κ) (D κ)) ModuleLWR.Distinguisher.IsPPT
 
 /-- Uniform-secret asymptotic decision Module-LWR assumption (`[BanerjeePeikertRosen2012]`,
-Section 3, Definition 3.1, printed p. 11 / PDF p. 12): `DecisionModuleLWRWith` with uniform secret
+Section 3, Definition 3.1, printed p. 11 / PDF p. 11): `DecisionModuleLWRWith` with uniform secret
 over `(Fin n → ZMod q)^d`. -/
-def DecisionModuleLWR (m d n q p : ℕ → ℕ) [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)] : Prop :=
+@[expose] def DecisionModuleLWR (m d n q p : ℕ → ℕ)
+    [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)] : Prop :=
   DecisionModuleLWRWith m d n q p fun κ =>
     PMF.uniformOfFintype (Fin (d κ) → Fin (n κ) → ZMod (q κ))
 

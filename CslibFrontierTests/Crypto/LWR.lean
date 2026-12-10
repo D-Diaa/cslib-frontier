@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
 public import CslibFrontier.Crypto.Computational.LWR
 public import CslibFrontier.Crypto.Computational.LWR.RoundingBorder
@@ -27,10 +28,12 @@ External-module witnesses and failing-instance refutations for
    verifies `4 ∣ 16`, exact uniformity (`dist = 0`), border cardinality `8 ≤ 2 * 1 * 4`, and
    explicit almost key-homomorphic error vectors attaining both nonzero outcomes `-1` and `+1` in
    `{-1, 0, 1} ⊆ ZMod 4`.
-2. **Joint hypothesis satisfiability** (`lwr_reduction_params_satisfiable`,
-   `lwr_ggm_params_satisfiable`): verifies every non-hardness hypothesis of
-   `decisionModuleLWR_of_decisionModuleLWE` and
-   `lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR` on explicit polynomial-time schedules.
+2. **Joint satisfiability and theorem instantiation** (`lwr_reduction_params_satisfiable`,
+   `lwr_ggm_params_satisfiable`, `lwr_romPRF_params_satisfiable`): verifies every non-hardness
+   hypothesis of `decisionModuleLWR_of_decisionModuleLWE`,
+   `lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR`, and
+   `lwrRomWordPRF_secure_of_decisionModuleLWRWith` on explicit polynomial-time schedules and
+   instantiates each theorem end-to-end.
 3. **Failing-instance non-vacuity refutations**:
    - `not_decisionModuleLWRWith_zeroDim` & `not_decisionModuleLWR_zeroDim`: at rank `d = 0`
      (`m = 1`, `n = 1`, `q = 2`, `p = 2`), every real sample has target `0`, so a strict-PPT
@@ -104,10 +107,11 @@ theorem witness_lwr_q16_p4_B1 :
 
 /-- All non-hardness side conditions of `decisionModuleLWR_of_decisionModuleLWE` are jointly
 satisfiable at `m κ = κ + 1`, `d κ = κ + 1`, `n κ = 1`, `p κ = 4`, `B κ = 1`, `q κ = 2 ^ (κ + 4)`,
-with uniform `{-1, 0, 1}` error. -/
+with uniform `{-1, 0, 1}` error, and directly imply `DecisionModuleLWR m d n q p` from
+`DecisionModuleLWE m d n q noise`. -/
 theorem lwr_reduction_params_satisfiable :
     let m : ℕ → ℕ := fun κ => κ + 1
-    let _d : ℕ → ℕ := fun κ => κ + 1
+    let d : ℕ → ℕ := fun κ => κ + 1
     let n : ℕ → ℕ := fun _ => 1
     let q : ℕ → ℕ := fun κ => 2 ^ (κ + 4)
     let p : ℕ → ℕ := fun _ => 4
@@ -123,8 +127,9 @@ theorem lwr_reduction_params_satisfiable :
     ComputableInPolyTime B encUnary encNat ∧
     Negligible (fun κ => ((m κ * n κ : ℕ) : ℝ≥0) * ((B κ * p κ : ℕ) : ℝ≥0) / q κ) ∧
     Negligible (fun κ =>
-      ((m κ * n κ : ℕ) : ℝ≥0) * (if p κ ∣ q κ then 0 else (p κ : ℝ≥0) / q κ)) := by
-  intro m _d n q p B noise
+      ((m κ * n κ : ℕ) : ℝ≥0) * (if p κ ∣ q κ then 0 else (p κ : ℝ≥0) / q κ)) ∧
+    (DecisionModuleLWE m d n q noise → DecisionModuleLWR m d n q p) := by
+  intro m d n q p B noise
   have hpow4 : ∀ κ, 16 ≤ 2 ^ (κ + 4) := fun κ => by
     calc (16 : ℕ) = 2 ^ 4 := by decide
       _ ≤ 2 ^ (κ + 4) := Nat.pow_le_pow_right (by omega) (by omega)
@@ -171,10 +176,12 @@ theorem lwr_reduction_params_satisfiable :
     rw [h0]
     exact negligible_zero
   exact ⟨hpq, hbound, hq, ComputableInPolyTime.const 4, ComputableInPolyTime.const 1,
-    hborder, hunif⟩
+    hborder, hunif, fun hlwe => decisionModuleLWR_of_decisionModuleLWE hlwe hpq hbound
+      hq (ComputableInPolyTime.const 4) (ComputableInPolyTime.const 1) hborder hunif⟩
 
 /-- All non-hardness side conditions of `lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR`
-hold for `m κ = κ`, `wp κ = 2`, `q κ = 16`, and the constant all-`1` matrix. -/
+hold for `m κ = κ`, `wp κ = 2`, `q κ = 16`, and the constant all-`1` matrix, yielding a
+`PseudorandomFunction` under `FixedMatrixBinaryLWR m q wp A`. -/
 theorem lwr_ggm_params_satisfiable :
     let m : ℕ → ℕ := id
     let wp : ℕ → ℕ := fun _ => 2
@@ -187,7 +194,8 @@ theorem lwr_ggm_params_satisfiable :
       (fun κ => List.ofFn fun i : Fin (m κ) => List.ofFn fun j : Fin κ => (A κ i j).val)
       encUnary (encList (encList encNat)) ∧
     ComputableInPolyTime (lwrPRG m q wp A) encBits encBits ∧
-    ∀ seed : List Bool, (lwrPRG m q wp A seed).length = 2 * seed.length := by
+    (∀ seed : List Bool, (lwrPRG m q wp A seed).length = 2 * seed.length) ∧
+    (FixedMatrixBinaryLWR m q wp A → PseudorandomFunction (GGM.eval (lwrPRG m q wp A))) := by
   intro m wp q A
   have hmwp : ∀ κ, m κ * wp κ = 2 * κ := fun κ => by dsimp [m, wp]; ring
   have hq : ComputableInPolyTime q encUnary encNat := ComputableInPolyTime.const 16
@@ -207,7 +215,34 @@ theorem lwr_ggm_params_satisfiable :
         encUnary (encList (encList encNat)) :=
       ComputableInPolyTime.replicate idUnary hinner
     exact houter.of_enc_eq fun κ => congrArg (encList (encList encNat)) (congrFun hval κ)
-  exact ⟨hmwp, hq, hwp, hA, computableInPolyTime_lwrPRG A hq hwp hA, length_lwrPRG A hmwp⟩
+  exact ⟨hmwp, hq, hwp, hA, computableInPolyTime_lwrPRG A hq hwp hA, length_lwrPRG A hmwp,
+    fun hprg => lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR A hq hwp hmwp hA hprg⟩
+
+/-- The non-hardness input-length side condition `ComputableInPolyTime inLen encUnary encUnary`
+of `lwrRomWordPRF_secure_of_decisionModuleLWRWith` holds at `inLen κ = κ + 1`, instantiating the
+asymptotic ROM PRF security theorem end-to-end. -/
+theorem lwr_romPRF_params_satisfiable :
+    let d : ℕ → ℕ := fun κ => κ + 1
+    let q : ℕ → ℕ := fun κ => 2 ^ (κ + 4)
+    let p : ℕ → ℕ := fun _ => 4
+    let inLen : ℕ → ℕ := fun κ => κ + 1
+    let secretLaw : (κ : ℕ) → PMF (Fin (d κ) → ZMod (q κ)) :=
+      fun κ => PMF.uniformOfFintype (Fin (d κ) → ZMod (q κ))
+    haveI : ∀ κ, NeZero (q κ) := fun κ => ⟨by positivity⟩
+    ComputableInPolyTime inLen encUnary encUnary ∧
+    ((∀ {m : ℕ → ℕ}, PolynomiallyBounded m →
+        DecisionModuleLWRWith m d (fun _ => 1) q p
+          (fun κ => (secretLaw κ).map fun s j _ => s j)) →
+      Game.Indistinguishable
+        (lwrRomWordRealGame d q p inLen secretLaw)
+        (lwrRomWordIdealGame d q p inLen)
+        (IsOraclePPT encBool)) := by
+  intro d q p inLen secretLaw
+  have idUnary : ComputableInPolyTime (fun κ : ℕ => κ) encUnary encUnary :=
+    ComputableInPolyTime.of_eq fun _ => rfl
+  have hinLen : ComputableInPolyTime inLen encUnary encUnary :=
+    ComputableInPolyTime.unary_add.comp (idUnary.prod (ComputableInPolyTime.const 1))
+  exact ⟨hinLen, fun hlwr => lwrRomWordPRF_secure_of_decisionModuleLWRWith hlwr hinLen⟩
 
 /-! ### Failing-Instance Non-Vacuity Refutations -/
 

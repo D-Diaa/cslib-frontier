@@ -838,7 +838,7 @@ The formalized statements in `Gaussian.OffCenterTail` also cross-reference [micc
 
 Abhishek Banerjee, Chris Peikert, and Alon Rosen.
 "Pseudorandom Functions and Lattices."
-*Advances in Cryptology – EUROCRYPT 2012*, LNCS 7237, Springer, 2012, pp. 719–737 (bibliography key `BanerjeePeikertRosen2012`). https://doi.org/10.1007/978-3-642-29011-4_42 . Author-hosted full version of September 29, 2011 (26 pp., SHA-256 `c216374a14b27e0650cc2189f0939024dd2f895d7b2821ce4d9c32af0216ac00`) at https://web.eecs.umich.edu/~cpeikert/pubs/prf-lattice.pdf inspected on 2026-12-10 UTC for Equation (1.6) (printed p. 7 / PDF p. 8), Section 3 Definition 3.1 (printed p. 11 / PDF p. 12), and Theorem 3.2 (printed pp. 11–13 / PDF pp. 12–14).
+*Advances in Cryptology – EUROCRYPT 2012*, LNCS 7237, Springer, 2012, pp. 719–737 (bibliography key `BanerjeePeikertRosen2012`). https://doi.org/10.1007/978-3-642-29011-4_42 . Author-hosted full version of September 29, 2011 (26 pp., SHA-256 `c216374a14b27e0650cc2189f0939024dd2f895d7b2821ce4d9c32af0216ac00`) at https://web.eecs.umich.edu/~cpeikert/pubs/prf-lattice.pdf inspected on 2026-12-10 UTC for Equation (1.6) (printed p. 7 / PDF p. 7), Section 3 Definition 3.1 (printed p. 11 / PDF p. 11), and Section 3.1 Theorem 3.2 (printed pp. 12–13 / PDF pp. 12–13).
 Cited in [LWR.lean](../CslibFrontier/Crypto/Computational/LWR.lean), [LWR/RoundingBorder.lean](../CslibFrontier/Crypto/Computational/LWR/RoundingBorder.lean), [LWR/Reduction.lean](../CslibFrontier/Crypto/Computational/LWR/Reduction.lean), and [LWR/PRF.lean](../CslibFrontier/Crypto/Computational/LWR/PRF.lean).
 
 <a id="bapat1989"></a>
@@ -1658,7 +1658,7 @@ Cited in [CBDH.lean](../CslibFrontier/Crypto/Computational/Pairing/CBDH.lean) an
 
 Dan Boneh, Kevin Lewi, Hart William Montgomery, and Ananth Raghunathan.
 "Key Homomorphic PRFs and Their Applications."
-*Advances in Cryptology – CRYPTO 2013*, LNCS, Springer, 2013, pp. 410–428 (bibliography key `BonehLewiMontgomeryRaghunathan2013`). https://doi.org/10.1007/978-3-642-40041-4_23 . Bibliographic metadata checked via OpenAlex (`W2154059840`) on 2026-12-10 UTC; primary article PDF not inspected firsthand on disk, so no internal section, lemma, or theorem locators are asserted.
+*Advances in Cryptology – CRYPTO 2013*, LNCS 8042, Springer, 2013, pp. 410–428 (bibliography key `BonehLewiMontgomeryRaghunathan2013`). https://doi.org/10.1007/978-3-642-40041-4_23 . Bibliographic metadata checked via Crossref / OpenAlex (`W2154059840`) on 2026-12-10 UTC; primary article PDF not inspected firsthand on disk, so no internal section, lemma, or theorem locators are asserted.
 Cited in [LWR/PRF.lean](../CslibFrontier/Crypto/Computational/LWR/PRF.lean) for the LWR-based random-oracle PRF construction and almost key-homomorphism observation.
 
 <a id="bonetbuss1994"></a>

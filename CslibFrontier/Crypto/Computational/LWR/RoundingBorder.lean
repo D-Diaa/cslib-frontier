@@ -7,14 +7,13 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
+public import Cslib.Computability.Encoding.Basic
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
 public import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 public import CslibFrontier.Probability.StatisticalDistance
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Probability.Product
-import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
+import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -23,15 +22,15 @@ import Mathlib.Tactic.Ring
 
 This module establishes the finite combinatorics, decidability, and uniformity bounds underlying
 the secret-agnostic LWE-to-LWR reduction of [BanerjeePeikertRosen2012] (Section 3.1, printed
-pp. 11–13 / PDF pp. 12–14):
+pp. 12–13 / PDF pp. 12–13):
 
 * `IsRoundingBorder q p B x`: `x : ZMod q` lies within `B` steps of a jump of
   `ZMod.modulusSwitch p`.
 * `lwrIsBorderBool q p B x`: executable polynomial-time Boolean decision test for
   `IsRoundingBorder` when `0 < p ≤ q` (`lwrIsBorderBool_eq_true_iff`,
-  `computableInPolyTime_lwrIsBorderBool`).
-* `isRoundingBorder_two_mul_of_add`: if `x` lies on the `B`-rounding border and `|e| ≤ B`, then
-  `x + e` lies on the `2B`-rounding border (`Border_{2B}` testability).
+  `ComputableInPolyTime.lwrIsBorderBool`).
+* `isRoundingBorder_of_add_modulusSwitch_ne`: if `|e| ≤ B` and `x + e` changes
+  `ZMod.modulusSwitch p`, then `x + e` already lies on the `B`-rounding border.
 * `card_isRoundingBorder_le`: at most `2 * B * p` elements of `ZMod q` lie on the `B`-border
   when `0 < p ≤ q`.
 * `dist_modulusSwitch_uniform_eq_zero`, `dist_modulusSwitch_uniform_le`,
@@ -40,8 +39,7 @@ pp. 11–13 / PDF pp. 12–14):
 
 ## Main definitions
 
-* `Cslib.Crypto.lwrRoundInt`, `Cslib.Crypto.lwrFiberLeft`: integer nearest-rounding and left
-  fiber endpoints for `ZMod.modulusSwitch`.
+* `Cslib.Crypto.lwrRoundInt`: integer nearest-rounding for `ZMod.modulusSwitch`.
 * `Cslib.Crypto.IsRoundingBorder`, `Cslib.Crypto.lwrIsBorderBool`: `B`-rounding border and its
   executable Boolean test.
 
@@ -50,8 +48,8 @@ pp. 11–13 / PDF pp. 12–14):
 * `Cslib.Crypto.lwrIsBorderBool_eq_true_iff`,
   `Turing.MultiTapeTM.ComputableInPolyTime.lwrIsBorderBool`: characterization and polynomial-time
   computability of `lwrIsBorderBool`.
-* `Cslib.Crypto.isRoundingBorder_two_mul_of_add`,
-  `Cslib.Crypto.isRoundingBorder_two_mul_of_modulusSwitch_ne`: `Border_{2B}` shift lemmas.
+* `Cslib.Crypto.isRoundingBorder_of_add_modulusSwitch_ne`: `B`-border membership after a
+  `B`-bounded modulus-switching jump.
 * `Cslib.Crypto.card_isRoundingBorder_le`: rounding-border cardinality bound `≤ 2 * B * p`.
 * `Cslib.Crypto.dist_modulusSwitch_uniform_eq_zero`, `Cslib.Crypto.dist_modulusSwitch_uniform_le`,
   `Cslib.Crypto.dist_modulusSwitch_uniform_ite_le`: uniformity of nearest-integer modulus switching.
@@ -59,7 +57,7 @@ pp. 11–13 / PDF pp. 12–14):
 ## References
 
 * [A. Banerjee, C. Peikert, A. Rosen, *Pseudorandom Functions and
-  Lattices*][BanerjeePeikertRosen2012], Section 3.1, printed pp. 11–13 (PDF pp. 12–14 in the
+  Lattices*][BanerjeePeikertRosen2012], Section 3.1, printed pp. 12–13 (PDF pp. 12–13 in the
   September 29, 2011 version).
 -/
 
@@ -75,7 +73,7 @@ open scoped ENNReal Cslib.Probability.PMF
   (2 * (p : ℤ) * a + q) / (2 * (q : ℤ))
 
 /-- Left integer endpoint of the fiber `{a : ℤ | lwrRoundInt q p a = k}`. -/
-@[expose] def lwrFiberLeft (q p : ℕ) (k : ℤ) : ℤ :=
+private def lwrFiberLeft (q p : ℕ) (k : ℤ) : ℤ :=
   ((2 * k - 1) * (q : ℤ) + 2 * (p : ℤ) - 1) / (2 * (p : ℤ))
 
 private theorem modulusSwitch_intCast_eq_lwrRoundInt {q : ℕ} (hq : 0 < q) (p : ℕ) (a : ℤ) :
@@ -189,24 +187,14 @@ theorem lwrIsBorderBool_eq_true_iff {q p B : ℕ} (hp : 0 < p) (hpq : p ≤ q) (
       have := lwrRoundInt_mono (p := p) hq (a := (x.val : ℤ) + e) (b := x.val) (by omega)
       omega
 
-/-- **Shift lemma (`Border_{2B}`)**: if `x` lies on the `B`-rounding border and `|e| ≤ B`,
-then `x + e` lies on the `2B`-rounding border (testable on `x + e` alone). -/
-theorem isRoundingBorder_two_mul_of_add {q p B : ℕ} {x e : ZMod q}
-    (hx : IsRoundingBorder q p B x) (he : |e.valMinAbs| ≤ B) :
-    IsRoundingBorder q p (2 * B) (x + e) := by
-  obtain ⟨δ, hδ, hne⟩ := hx
-  by_cases hxe : ZMod.modulusSwitch p (x + e) = ZMod.modulusSwitch p x
-  · refine ⟨δ - e.valMinAbs, by have := abs_sub δ e.valMinAbs; push_cast; linarith, ?_⟩
-    rwa [show x + e + ((δ - e.valMinAbs : ℤ) : ZMod q) = x + (δ : ZMod q) by push_cast; ring, hxe]
-  · refine ⟨-e.valMinAbs, by rw [abs_neg]; push_cast; linarith [abs_nonneg e.valMinAbs], ?_⟩
-    rw [show x + e + ((-e.valMinAbs : ℤ) : ZMod q) = x by push_cast; ring]
-    exact Ne.symm hxe
-
-/-- If a `B`-bounded error `e` changes `ZMod.modulusSwitch p`, then `x + e` is on `Border_{2B}`. -/
-theorem isRoundingBorder_two_mul_of_modulusSwitch_ne {q p B : ℕ} {x e : ZMod q}
+/-- If a `B`-bounded perturbation `e` changes `ZMod.modulusSwitch p`, then `x + e` already lies
+on the `B`-rounding border `IsRoundingBorder q p B`. -/
+theorem isRoundingBorder_of_add_modulusSwitch_ne {q p B : ℕ} {x e : ZMod q}
     (he : |e.valMinAbs| ≤ B) (hne : ZMod.modulusSwitch p (x + e) ≠ ZMod.modulusSwitch p x) :
-    IsRoundingBorder q p (2 * B) (x + e) :=
-  isRoundingBorder_two_mul_of_add ⟨e.valMinAbs, he, by rwa [ZMod.coe_valMinAbs]⟩ he
+    IsRoundingBorder q p B (x + e) :=
+  ⟨-e.valMinAbs, by simpa only [abs_neg] using he, by
+    rw [Int.cast_neg, ZMod.coe_valMinAbs, add_neg_cancel_right]
+    exact hne.symm⟩
 
 private theorem card_lwrJumpSet {q p : ℕ} (hp : 0 < p) (hpq : p ≤ q) :
     letI : NeZero q := ⟨(lt_of_lt_of_le hp hpq).ne'⟩
@@ -431,7 +419,7 @@ theorem dist_modulusSwitch_uniform_eq_zero {q p : ℕ} [NeZero q] [NeZero p] (hd
     have ⟨hlo, hhi⟩ := lwrFiber_mul_bounds (q := q) (NeZero.pos p) y.val
     rw [show (q : ℤ) = (p : ℤ) * t by exact_mod_cast ht] at hlo hhi
     nlinarith
-  refine (ENNReal.toReal_eq_toReal_iff' (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp ?_
+  ennreal_to_real
   rw [toReal_map_modulusSwitch_apply, hfiber, PMF.uniformOfFintype_apply, ZMod.card,
     ENNReal.toReal_inv, ENNReal.toReal_natCast]
   have ht0 : (t : ℝ) ≠ 0 := by
@@ -493,6 +481,7 @@ private theorem lwrRoundInt_polyTime :
   · simp [lwrRoundInt, hq]
   · exact (ZMod.round_scale_eq_div hq a.1.2 a.2).symm
 
+@[local fun_prop]
 private theorem intBin_ne' {α : Type} {enc : α ↪ List Bool} {f g : α → ℤ}
     (hf : ComputableInPolyTime f enc encIntBin) (hg : ComputableInPolyTime g enc encIntBin) :
     ComputableInPolyTime (fun a => decide (f a ≠ g a)) enc encBool :=
@@ -508,18 +497,6 @@ theorem lwrIsBorderBool {α : Type} {enc : α ↪ List Bool}
     (hx : ComputableInPolyTime x enc encNat) :
     ComputableInPolyTime (fun a => Cslib.Crypto.lwrIsBorderBool (q a) (p a) (B a) (x a))
       enc encBool := by
-  have hp2 : ComputableInPolyTime (fun a => decide (2 ≤ p a)) enc encBool :=
-    binary_le' (const 2) hp
-  have hround (f : α → ℤ) (hf : ComputableInPolyTime f enc encIntBin) :
-      ComputableInPolyTime (fun a => lwrRoundInt (q a) (p a) (f a)) enc encIntBin :=
-    lwrRoundInt_polyTime.comp ((hq.prod hp).prod hf)
-  have hxZ : ComputableInPolyTime (fun a => (x a : ℤ)) enc encIntBin := intBin_natCast.comp hx
-  have hBZ : ComputableInPolyTime (fun a => (B a : ℤ)) enc encIntBin := intBin_natCast.comp hB
-  have hpos := intBin_ne' (hround _ (intBin_add' hxZ hBZ)) (hround _ hxZ)
-  have hneg := intBin_ne' (hround _ (intBin_sub' hxZ hBZ)) (hround _ hxZ)
-  have hor := (of_finite (encIn := encProd encBool encBool) (encOut := encBool)
-    fun b => b.1 || b.2).comp (hpos.prod hneg)
-  exact ((of_finite (encIn := encProd encBool encBool) (encOut := encBool)
-    fun b => b.1 && b.2).comp (hp2.prod hor)).of_enc_eq fun _ => rfl
+  realize_ppt [Cslib.Crypto.lwrIsBorderBool]
 
 end Turing.MultiTapeTM.ComputableInPolyTime

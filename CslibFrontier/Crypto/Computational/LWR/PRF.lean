@@ -24,11 +24,16 @@ import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Computability.Probabilistic.PPT.Composition
 import CslibFrontier.Crypto.Computational.LWE.Module.Native
 import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
+import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
+import CslibFrontier.Probability.BitString.ZModPow2
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Product
 import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -48,7 +53,7 @@ This module formalizes three pseudorandom-function constructions from Learning W
    (`lwrRomWordPRF_advantage_le`) and asymptotic security
    (`lwrRomWordPRF_secure_of_decisionModuleLWRWith`).
 3. **Standard-model GGM PRF from fixed-matrix binary-secret LWR** ([GGM1986], Sections 3.2–3.3,
-   Theorem 3; [BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 8): bit-packing
+   Theorem 3; [BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 7): bit-packing
    `lwrPRG m q wp A` gives a deterministic polynomial-time length-doubling generator
    (`computableInPolyTime_lwrPRG`) whose GGM tree is a `PseudorandomFunction` under
    `FixedMatrixBinaryLWR` (`lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR`).
@@ -82,18 +87,20 @@ This module formalizes three pseudorandom-function constructions from Learning W
 ## Deviations from [BanerjeePeikertRosen2012] and [BonehLewiMontgomeryRaghunathan2013]
 
 * For `lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR`, `[BanerjeePeikertRosen2012]` Eq. (1.6)
-  (printed p. 7 / PDF p. 8) defines `G_A(s) = ⌊A^t · s⌉_p` for a fresh random matrix `A`, whereas
-  `FixedMatrixBinaryLWR` hardcodes a fixed polynomial-time computable matrix family `A κ` in
-  `lwrPRG` so the deterministic generator depends only on the `κ`-bit seed; this fixed-matrix
-  variant is therefore marked `novel to this library`.
+  (printed p. 7 / PDF p. 7) uses a uniform secret `s ∈ ℤ_q^n` (rather than binary `s ∈ {0, 1}^κ`)
+  and derives LWR pseudorandomness from random-matrix LWE parameters, whereas `FixedMatrixBinaryLWR`
+  fixes a deterministic polynomial-time computable matrix family `A κ` and draws binary secrets
+  `s ∈ {0, 1}^κ` so `lwrPRG` depends only on the `κ`-bit seed; neither `FixedMatrixBinaryLWR` nor
+  random-matrix `DecisionModuleLWRWith` is proved to imply the other without fixing `A` and taking
+  binary secrets, and `FixedMatrixBinaryLWR` is marked `novel to this library`.
 * For the ROM PRF, queries are fixed-width `inLen κ`-bit words with `encList encNat` / `encNat`
   wire encodings (`lwrRomWordOracle`), rejecting malformed words with `[]`.
 
 ## References
 
 * [A. Banerjee, C. Peikert, A. Rosen, *Pseudorandom Functions and
-  Lattices*][BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 (PDF p. 8) and Section 3,
-  Definition 3.1, printed p. 11 (PDF p. 12 in the September 29, 2011 version).
+  Lattices*][BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 (PDF p. 7) and Section 3,
+  Definition 3.1, printed p. 11 (PDF p. 11 in the September 29, 2011 version).
 * [D. Boneh, K. Lewi, H. Montgomery, A. Raghunathan, *Key Homomorphic PRFs and Their
   Applications*][BonehLewiMontgomeryRaghunathan2013].
 * [O. Goldreich, S. Goldwasser, S. Micali, *How to Construct Random Functions*][GGM1986],
@@ -220,13 +227,6 @@ def lwrRomWordDistinguisher (Q d q p inLen : ℕ → ℕ) (A : LWRRomAdversary) 
         (fun req cache => pure (lwrRomWordCacheStep (inLen κ) rows pair.2 req cache)))
       (A κ [])).run []
 
-private theorem length_le_encList_nat (l : List ℕ) : l.length ≤ (encList encNat l).length := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    simp only [List.length_cons, encList_cons, List.length_append, length_delimit]
-    omega
-
 private theorem length_flat_le_encInput {Q d q p : ℕ → ℕ} [∀ κ, NeZero (q κ)]
     [∀ κ, NeZero (p κ)] (x : ModuleLWR.Input Q d (fun _ => 1) q p) :
     (ModuleLWE.sampleDecoder.decode (ModuleLWR.encodeSample (x.matrix, x.target))).2.length ≤
@@ -234,21 +234,15 @@ private theorem length_flat_le_encInput {Q d q p : ℕ → ℕ} [∀ κ, NeZero 
   have hdec : (ModuleLWE.sampleDecoder.decode (ModuleLWR.encodeSample (x.matrix, x.target))).2 =
       List.ofFn fun c : Fin (Q x.secParam * 1) => (flattenPolyVec x.target c).val := by
     rw [ModuleLWR.encodeSample, ModuleLWE.sampleDecoder.decode_enc]
-  have h1 := length_le_encList_nat
-    (ModuleLWE.sampleDecoder.decode (ModuleLWR.encodeSample (x.matrix, x.target))).2
+  have h1 := length_le_length_encList encNat
+    (List.ofFn fun c : Fin (Q x.secParam * 1) => (flattenPolyVec x.target c).val)
+  rw [hdec]
   have h2 : (encList encNat (List.ofFn fun c : Fin (Q x.secParam * 1) =>
         (flattenPolyVec x.target c).val)).length ≤
-      (ModuleLWR.encodeSample (x.matrix, x.target)).length := by
-    simp only [ModuleLWR.encodeSample, encProd, encBits, id_eq, Function.Embedding.coe_refl,
-      Function.Embedding.coeFn_mk, List.length_append]
-    omega
-  have h3 : (ModuleLWR.encodeSample (x.matrix, x.target)).length ≤
       (ModuleLWR.encInput Q d (fun _ => 1) q p x).length := by
     simp only [ModuleLWR.encInput, Function.Embedding.trans_apply, Function.Embedding.coeFn_mk,
-      ModuleLWR.Input.words, encProd, encBits, id_eq, Function.Embedding.coe_refl,
-      List.length_append]
-    omega
-  rw [hdec] at h1 ⊢
+      ModuleLWR.Input.words, ModuleLWR.encodeSample]
+    enc_len
   omega
 
 private theorem lwrRomWordDistinguisher_entry_le
@@ -275,11 +269,8 @@ private theorem lwrRomWordDistinguisher_entry_le
       · simp only [hslot, ↓reduceIte]
         refine Or.inr ⟨(req.2, cache.length), rfl, ?_⟩
         have hflat := length_flat_le_encInput x
-        have hlenEntry : (encProd encBits encUnary (req.2, cache.length)).length =
-            2 * req.2.length + 1 + cache.length := by
-          simp only [encProd, encBits, encUnary_apply, id_eq, Function.Embedding.coe_refl,
-            Function.Embedding.coeFn_mk, List.length_append, length_delimit, List.length_replicate]
-        omega
+        enc_len [encProd, encBits, encUnary_apply, Function.Embedding.coeFn_mk,
+          Function.Embedding.coe_refl, id_eq]
       · simp [hslot]
     · simp
   · simp [hlen]
@@ -338,206 +329,16 @@ theorem isPPT_lwrRomWordDistinguisher (Q d q p inLen : ℕ → ℕ)
         (by simpa only [ProbComp.eval_pure, PMF.mem_support_pure_iff] using hres))).map
     (ComputableInPolyTime.fst _ _)
 
-private abbrev LWRRomSpec (X : Type) (d q p : ℕ) : X ⊕ X → Type :=
-  Sum.rec (motive := fun _ => Type) (fun _ => Fin d → ZMod q) (fun _ => ZMod p)
+private def lwrReply (op : Bool) {d q p : ℕ} (v : (Fin d → ZMod q) × ZMod p) : List Bool :=
+  if op then encNat v.2.val else encList encNat (List.ofFn fun j => (v.1 j).val)
 
-private def lwrAllocOracle {X V : Type} [DecidableEq X] {Q : ℕ}
-    (defaultV : V) (samples : Fin Q → V) (x : X) :
-    StateT (ℕ × (X → Option (Fin Q))) ProbComp V := fun st =>
-  match st.2 x with
-  | some i => pure (samples i, st)
-  | none =>
-    if h : st.1 < Q then
-      pure (samples ⟨st.1, h⟩, (st.1 + 1, Function.update st.2 x (some ⟨st.1, h⟩)))
-    else pure (defaultV, st)
-
-private def lwrRomLift {X : Type} {d q p : ℕ} {α : Type}
-    (A : ProbOracleComp (LWRRomSpec X d q p) α) :
-    ProbOracleComp (fun _ : X => (Fin d → ZMod q) × ZMod p) α :=
-  ProbOracleComp.simulate (fun
-    | Sum.inl x => (fun pair : (Fin d → ZMod q) × ZMod p => pair.1) <$> ProbOracleComp.query x
-    | Sum.inr x => (fun pair : (Fin d → ZMod q) × ZMod p => pair.2) <$> ProbOracleComp.query x) A
-
-private def lwrWordToTyped (inLen d q p : ℕ) :
-    Bool × List Bool → ProbOracleComp (LWRRomSpec (BitString inLen) d q p) (List Bool)
-  | (false, x) =>
+private def lwrWordQuery (inLen d q p : ℕ) :
+    Bool × List Bool →
+      ProbOracleComp (fun _ : BitString inLen => (Fin d → ZMod q) × ZMod p) (List Bool)
+  | (op, x) =>
     if x.length = inLen then
-      (fun v : Fin d → ZMod q => encList encNat (List.ofFn fun j => (v j).val)) <$>
-        ProbOracleComp.query (Sum.inl (BitString.ofList inLen x))
+      lwrReply op <$> ProbOracleComp.query (BitString.ofList inLen x)
     else pure []
-  | (true, x) =>
-    if x.length = inLen then
-      (fun y : ZMod p => encNat y.val) <$>
-        ProbOracleComp.query (Sum.inr (BitString.ofList inLen x))
-    else pure []
-
-private theorem isQueryBounded_simulate_lwrWordToTyped {inLen d q p : ℕ}
-    {prog : WordOracleComp Bool Bool} {Q : ℕ} (hQ : prog.IsQueryBounded Q) :
-    (ProbOracleComp.simulate (lwrWordToTyped inLen d q p) prog).IsQueryBounded Q := by
-  rw [ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
-  refine hQ.interpret ?_
-  rintro (n | ⟨b, x⟩)
-  · exact ProbOracleComp.IsQueryBounded.sample _
-  · cases b <;> simp only [lwrWordToTyped] <;> split_ifs
-    · exact (OracleComp.IsCostBounded.query
-          (spec := probOracleSpec (LWRRomSpec (BitString inLen) d q p))
-          (Sum.inr (Sum.inl (BitString.ofList inLen x)))).bind fun _ =>
-        OracleComp.IsCostBounded.pure _ 0
-    · exact OracleComp.IsCostBounded.pure _ 1
-    · exact (OracleComp.IsCostBounded.query
-          (spec := probOracleSpec (LWRRomSpec (BitString inLen) d q p))
-          (Sum.inr (Sum.inr (BitString.ofList inLen x)))).bind fun _ =>
-        OracleComp.IsCostBounded.pure _ 0
-    · exact OracleComp.IsCostBounded.pure _ 1
-
-private theorem lwrRomLift_isQueryBounded {X : Type} {d q p Q : ℕ}
-    {A : ProbOracleComp (LWRRomSpec X d q p) Bool} (hQ : A.IsQueryBounded Q) :
-    (lwrRomLift A).IsQueryBounded Q := by
-  rw [lwrRomLift, ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
-  refine hQ.interpret ?_
-  rintro (n | (x | x))
-  · exact ProbOracleComp.IsQueryBounded.sample _
-  · simpa using ProbOracleComp.IsQueryBounded.query
-      (spec := fun _ : X => (Fin d → ZMod q) × ZMod p) x
-  · simpa using ProbOracleComp.IsQueryBounded.query
-      (spec := fun _ : X => (Fin d → ZMod q) × ZMod p) x
-
-private noncomputable def lwrCompleteFrom {Q : ℕ} {V : Type} [Finite V]
-    (dist : PMF V) (k : ℕ) (pre : Fin Q → V) : PMF (Fin Q → V) :=
-  PMF.pi fun i : Fin Q => if i.val < k then PMF.pure (pre i) else dist
-
-private theorem lwrCompleteFrom_update {Q : ℕ} {V : Type}
-    (dist : PMF V) {k : ℕ} (hkt : k < Q) (pre : Fin Q → V) (v : V) :
-    Function.update (fun i : Fin Q => if i.val < k then PMF.pure (pre i) else dist)
-      ⟨k, hkt⟩ (PMF.pure v) =
-    fun i : Fin Q =>
-      if i.val < k + 1 then PMF.pure (Function.update pre ⟨k, hkt⟩ v i) else dist := by
-  funext i
-  by_cases hij : i = ⟨k, hkt⟩
-  · subst hij
-    simp
-  · have : i.val ≠ k := fun h => hij (Fin.ext h)
-    simp [Function.update_of_ne hij, show (i.val < k + 1) ↔ (i.val < k) by omega]
-
-private theorem lwrAlloc_cache_update {X V : Type} [DecidableEq X] {Q k : ℕ}
-    (hkt : k < Q) {idx : X → Option (Fin Q)} (hdom : ∀ y i, idx y = some i → i.val < k)
-    (pre : Fin Q → V) (x : X) (v : V) :
-    (fun y => (Function.update idx x (some ⟨k, hkt⟩) y).map (Function.update pre ⟨k, hkt⟩ v)) =
-      Function.update (fun y => (idx y).map pre) x (some v) := by
-  funext y
-  by_cases hyx : y = x
-  · subst hyx
-    simp
-  · rw [Function.update_of_ne hyx, Function.update_of_ne hyx]
-    cases hiy : idx y with
-    | none => rfl
-    | some i =>
-      have hij : i ≠ ⟨k, hkt⟩ := fun h => by
-        have := hdom y i hiy
-        rw [h] at this
-        exact lt_irrefl k this
-      simp [Function.update_of_ne hij]
-
-private theorem lwrAlloc_bind_some {X V α : Type} [DecidableEq X] [Finite V] {Q k : ℕ}
-    (defaultV : V) (dist : PMF V) (idx : X → Option (Fin Q)) (pre : Fin Q → V)
-    {x : X} {i : Fin Q} (hix : idx x = some i) (hik : i.val < k)
-    (F : (Fin Q → V) → V × (ℕ × (X → Option (Fin Q))) → PMF α) :
-    (lwrCompleteFrom dist k pre).bind (fun samples =>
-      (ProbComp.eval (lwrAllocOracle defaultV samples x (k, idx))).bind (F samples)) =
-      (lwrCompleteFrom dist k pre).bind (fun samples => F samples (pre i, k, idx)) := by
-  ext b
-  simp only [PMF.bind_apply]
-  refine tsum_congr fun samples => ?_
-  by_cases hs : samples ∈ (lwrCompleteFrom dist k pre).support
-  · have hsi : samples i = pre i := by
-      simpa [lwrCompleteFrom, hik] using (PMF.mem_support_pi_iff _ _).mp hs i
-    simp [lwrAllocOracle, hix, hsi]
-  · simp [(PMF.apply_eq_zero_iff _ _).mpr hs]
-
-private theorem lwrAlloc_eq_lazy {X V α : Type} [DecidableEq X] [Finite V] {Q : ℕ}
-    (defaultV : V) (dist : PMF V) {prog : ProbOracleComp (fun _ : X => V) α} {rem : ℕ}
-    (hrem : prog.IsQueryBounded rem) :
-    ∀ (k : ℕ) (idx : X → Option (Fin Q)) (pre : Fin Q → V),
-      k + rem ≤ Q → (∀ x i, idx x = some i → i.val < k) →
-      (lwrCompleteFrom dist k pre).bind (fun samples =>
-          (ProbOracleComp.runWith (fun x st => ProbComp.eval (lwrAllocOracle defaultV samples x st))
-            prog (k, idx)).map Prod.fst) =
-        (ProbOracleComp.runWith (RandomOracle.answer fun _ => dist) prog
-          (fun x => (idx x).map pre)).map Prod.fst := by
-  let runA (samples : Fin Q → V) (p : ProbOracleComp (fun _ : X => V) α) st : PMF α :=
-    (ProbOracleComp.runWith (fun x s => ProbComp.eval (lwrAllocOracle defaultV samples x s))
-      p st).map Prod.fst
-  induction hrem with
-  | pure a _ =>
-    intro k idx pre _ _
-    simp [ProbOracleComp.runWith_pure, PMF.bind_const]
-  | liftBind q cont n _ ih =>
-    intro k idx pre hk hdom
-    cases q with
-    | inl m =>
-      simp only [(ProbOracleComp.sample_unifFin m).symm, ProbOracleComp.runWith_bind,
-        ProbOracleComp.runWith_sample, ProbComp.eval_unifFin, PMF.map_bind, PMF.bind_map,
-        Function.comp_def]
-      rw [PMF.bind_comm]
-      exact congrArg (PMF.bind _) (funext fun r => ih r k idx pre (by simp at hk; omega) hdom)
-    | inr x =>
-      have hq : (OracleComp.query (Sum.inr x) : ProbOracleComp (fun _ : X => V) V) =
-          ProbOracleComp.query x := rfl
-      simp only [hq, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.map_bind]
-      cases hix : idx x with
-      | some i =>
-        rw [lwrAlloc_bind_some defaultV dist idx pre hix (hdom x i hix)
-            (fun samples res => runA samples (cont res.1) res.2),
-          ih (pre i) k idx pre (by simp at hk; omega) hdom]
-        simp [RandomOracle.answer, hix]
-      | none =>
-        have hkt : k < Q := by simp at hk; omega
-        let j : Fin Q := ⟨k, hkt⟩
-        rw [show (lwrCompleteFrom dist k pre).bind (fun s =>
-              (ProbComp.eval (lwrAllocOracle defaultV s x (k, idx))).bind fun res =>
-                runA s (cont res.1) res.2) =
-              (lwrCompleteFrom dist k pre).bind (fun s =>
-                runA s (cont (s j)) (k + 1, Function.update idx x (some j))) from
-            congrArg (PMF.bind _) (funext fun s => by simp [runA, lwrAllocOracle, hix, hkt, j]),
-          lwrCompleteFrom, ← PMF.bind_pi_update (F := fun v s =>
-            runA s (cont v) (k + 1, Function.update idx x (some j))) _ j]
-        simp only [j, lt_self_iff_false, ite_false, RandomOracle.answer, hix, Option.map_none,
-          PMF.bind_map, Function.comp_def]
-        refine congrArg (PMF.bind dist) (funext fun v => ?_)
-        rw [lwrCompleteFrom_update dist hkt pre v, ← lwrAlloc_cache_update hkt hdom pre x v]
-        refine ih v (k + 1) _ (Function.update pre ⟨k, hkt⟩ v)
-          (by simp at hk; omega) fun y i hy => ?_
-        by_cases hyx : y = x
-        · subst hyx
-          simp only [Function.update_self, Option.some.injEq] at hy
-          subst hy
-          simp
-        · rw [Function.update_of_ne hyx] at hy
-          exact Nat.lt_succ_of_lt (hdom y i hy)
-
-private theorem lwrRom_alloc_eq_eager {X : Type} [Fintype X] [DecidableEq X] {Q d q p : ℕ}
-    [NeZero q] [NeZero p] (A : ProbOracleComp (LWRRomSpec X d q p) Bool) (hQ : A.IsQueryBounded Q)
-    (dist : PMF ((Fin d → ZMod q) × ZMod p)) :
-    (PMF.pi fun _ : Fin Q => dist).bind (fun samples =>
-      ProbComp.eval (Prod.fst <$> (OracleComp.interpret
-        (OracleComp.sumHandler (fun n => StateT.lift (ProbComp.unifFin n))
-          (lwrAllocOracle (0, 0) samples)) (lwrRomLift A)).run (0, fun _ => none))) =
-    (PMF.pi fun _ : X => dist).bind (fun table =>
-      ProbComp.eval (A.run fun
-        | Sum.inl x => pure (table x).1
-        | Sum.inr x => pure (table x).2)) := by
-  have h1 := lwrAlloc_eq_lazy (X := X) (Q := Q) ((0 : Fin d → ZMod q), (0 : ZMod p)) dist
-    (lwrRomLift_isQueryBounded hQ) 0 (fun _ => none) (fun _ => (0, 0))
-    (by omega) (fun _ _ h => by simp at h)
-  simp only [lwrCompleteFrom, Nat.not_lt_zero, ite_false, Option.map_none] at h1
-  simp only [ProbComp.eval_map, ProbOracleComp.eval_run_interpret_eq_runWith]
-  rw [h1, ← RandomOracle.interpret_prob_eq_lazy (fun _ : X => dist) (lwrRomLift A)]
-  refine congrArg (PMF.bind _) (funext fun table => ?_)
-  have hpure : (fun x => PMF.pure (table x)) = (fun x => ProbComp.eval (pure (table x))) := rfl
-  rw [hpure, ← ProbOracleComp.eval_run, lwrRomLift, ProbOracleComp.run_simulate]
-  congr 2
-  funext r
-  cases r <;> simp
 
 private theorem decode_encodeMatrix_one_getD {Q d q : ℕ}
     (mat : Matrix (Fin Q) (Fin d) (Fin 1 → ZMod q)) (slot : ℕ) (hslot : slot < Q) :
@@ -563,57 +364,64 @@ private theorem flatten_one_getD {Q p : ℕ}
     Fin.ext (by simp [finProdFinEquiv_apply_val])
   simp [List.getD_eq_getElem?_getD, hslot, hc, flattenPolyVec_apply]
 
-private theorem lwrRomLift_wordToTyped_false {inLen d q p : ℕ} {req : List Bool}
-    (hlen : req.length = inLen) :
-    lwrRomLift (lwrWordToTyped inLen d q p (false, req)) =
-      (fun pair : (Fin d → ZMod q) × ZMod p =>
-          encList encNat (List.ofFn fun j => (pair.1 j).val)) <$>
-        ProbOracleComp.query (BitString.ofList inLen req) := by
-  dsimp only [lwrRomLift, lwrWordToTyped]
-  simp only [hlen, ↓reduceIte]
-  rw [ProbOracleComp.simulate_map, ProbOracleComp.simulate_query]
-  dsimp only
-  rw [Functor.map_map]
-
-private theorem lwrRomLift_wordToTyped_true {inLen d q p : ℕ} {req : List Bool}
-    (hlen : req.length = inLen) :
-    lwrRomLift (lwrWordToTyped inLen d q p (true, req)) =
-      (fun pair : (Fin d → ZMod q) × ZMod p => encNat pair.2.val) <$>
-        ProbOracleComp.query (BitString.ofList inLen req) := by
-  dsimp only [lwrRomLift, lwrWordToTyped]
-  simp only [hlen, ↓reduceIte]
-  rw [ProbOracleComp.simulate_map, ProbOracleComp.simulate_query]
-  dsimp only
-  rw [Functor.map_map]
-
-private theorem lwrRomLift_wordToTyped_invalid {inLen d q p : ℕ} {op : Bool} {req : List Bool}
-    (hlen : req.length ≠ inLen) :
-    lwrRomLift (lwrWordToTyped inLen d q p (op, req)) = pure [] := by
-  cases op <;> simp [lwrRomLift, lwrWordToTyped, hlen]
-
-private theorem lwrRomLift_simulate_query_bind {inLen d q p : ℕ} (op : Bool) (req : List Bool)
-    (cont : List Bool → WordOracleComp Bool Bool) :
-    lwrRomLift (ProbOracleComp.simulate (lwrWordToTyped inLen d q p)
-        (ProbOracleComp.query (op, req) >>= cont)) =
-      (lwrRomLift (lwrWordToTyped inLen d q p (op, req))) >>= fun r =>
-        lwrRomLift (ProbOracleComp.simulate (lwrWordToTyped inLen d q p) (cont r)) := by
-  simp only [lwrRomLift, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query]
-
 private theorem lwrRomWordCache_reply_eq {Q d q p : ℕ}
     (mat : Matrix (Fin Q) (Fin d) (Fin 1 → ZMod q)) (b : Fin Q → Fin 1 → ZMod p)
     (op : Bool) (slot : ℕ) (hslot : slot < Q) :
     let rows := (Decoder.list (Decoder.list Decoder.nat)).decode (ModuleSIS.encodeMatrix mat)
     let flat := List.ofFn fun c : Fin (Q * 1) => (flattenPolyVec b c).val
     (if op then encNat (flat.getD slot 0) else encList encNat (rows.getD slot [])) =
-      (if op then encNat (b ⟨slot, hslot⟩ 0).val
-        else encList encNat (List.ofFn fun j => (mat ⟨slot, hslot⟩ j 0).val)) := by
+      lwrReply op (fun j => mat ⟨slot, hslot⟩ j 0, b ⟨slot, hslot⟩ 0) := by
   cases op
-  · dsimp only
+  · dsimp only [lwrReply]
     rw [decode_encodeMatrix_one_getD mat slot hslot]
     rfl
-  · dsimp only
+  · dsimp only [lwrReply]
     rw [flatten_one_getD b slot hslot]
     rfl
+
+private noncomputable def lwrCompleteFrom {Q : ℕ} {V : Type} [Finite V]
+    (dist : PMF V) (k : ℕ) (pre : Fin Q → V) : PMF (Fin Q → V) :=
+  PMF.pi fun i : Fin Q => if i.val < k then PMF.pure (pre i) else dist
+
+private theorem lwrCompleteFrom_update {Q : ℕ} {V : Type}
+    (dist : PMF V) {k : ℕ} (hkt : k < Q) (pre : Fin Q → V) (v : V) :
+    Function.update (fun i : Fin Q => if i.val < k then PMF.pure (pre i) else dist)
+      ⟨k, hkt⟩ (PMF.pure v) =
+    fun i : Fin Q =>
+      if i.val < k + 1 then PMF.pure (Function.update pre ⟨k, hkt⟩ v i) else dist := by
+  funext i
+  by_cases hij : i = ⟨k, hkt⟩
+  · subst hij
+    simp
+  · have : i.val ≠ k := fun h => hij (Fin.ext h)
+    simp [Function.update_of_ne hij, show (i.val < k + 1) ↔ (i.val < k) by omega]
+
+private def lwrROCache {inLen Q : ℕ} {V : Type}
+    (cache : List (List Bool × ℕ)) (pre : Fin Q → V) : BitString inLen → Option V :=
+  fun y => (cache.lookup (List.ofFn y)).bind fun s =>
+    if h : s < Q then some (pre ⟨s, h⟩) else none
+
+private theorem lwrROCache_update {inLen Q : ℕ} {V : Type} {w : List Bool}
+    {cache : List (List Bool × ℕ)} {pre : Fin Q → V}
+    (hlen : w.length = inLen) (hkt : cache.length < Q)
+    (hinv : ∀ x s, cache.lookup x = some s → x.length = inLen ∧ s < cache.length) (v : V) :
+    Function.update (lwrROCache cache pre) (BitString.ofList inLen w) (some v) =
+      lwrROCache ((w, cache.length) :: cache) (Function.update pre ⟨cache.length, hkt⟩ v) := by
+  funext z
+  simp only [lwrROCache, List.lookup_cons]
+  by_cases hz : z = BitString.ofList inLen w
+  · subst hz
+    simp [BitString.ofFn_ofList hlen, hkt]
+  · have hne : (List.ofFn z == w) = false := beq_false_of_ne fun heq => hz <| by
+      simpa only [BitString.ofList_ofFn] using congrArg (BitString.ofList inLen) heq
+    rw [Function.update_of_ne hz, hne]
+    cases hlook : cache.lookup (List.ofFn z) with
+    | none => simp [lwrROCache, hlook]
+    | some s =>
+      have hs := (hinv _ _ hlook).2
+      have hlt : s < Q := hs.trans hkt
+      have hneIdx : (⟨s, hlt⟩ : Fin Q) ≠ ⟨cache.length, hkt⟩ := by simp [Fin.ext_iff]; omega
+      simp only [lwrROCache, hlook, Option.bind_some, hlt, dite_true, Function.update_of_ne hneIdx]
 
 private theorem lwrRomWordCache_inv1_cons {inLen : ℕ} {req : List Bool}
     {cache : List (List Bool × ℕ)} (hlen : req.length = inLen)
@@ -628,122 +436,126 @@ private theorem lwrRomWordCache_inv1_cons {inLen : ℕ} {req : List Bool}
     subst hx
     exact ⟨(beq_iff_eq.mp hxr) ▸ hlen, by simp⟩
 
-private theorem lwrRomWordCache_inv2_cons {inLen Q : ℕ} {req : List Bool}
-    {cache : List (List Bool × ℕ)} {idx : BitString inLen → Option (Fin Q)}
-    (hlen : req.length = inLen) (hslotQ : cache.length < Q)
-    (hinv2 : ∀ y : BitString inLen, idx y =
-      (cache.lookup (List.ofFn y)).bind fun s =>
-        if h : s < Q then some ⟨s, h⟩ else none) :
-    let y := BitString.ofList inLen req
-    ∀ z : BitString inLen, Function.update idx y (some ⟨cache.length, hslotQ⟩) z =
-      (((req, cache.length) :: cache).lookup (List.ofFn z)).bind fun s =>
-        if h : s < Q then some ⟨s, h⟩ else none := by
-  intro y z
-  simp only [List.lookup_cons]
-  by_cases hz : z = y
-  · subst hz
-    simp [y, BitString.ofFn_ofList hlen, hslotQ]
-  · have hne : (List.ofFn z == req) = false := beq_false_of_ne fun heq => hz <| by
-      simpa only [BitString.ofList_ofFn] using congrArg (BitString.ofList inLen) heq
-    simp [Function.update_of_ne hz, hne, hinv2 z]
+private def lwrSamplesMat {Q d q p : ℕ}
+    (samples : Fin Q → (Fin d → ZMod q) × ZMod p) : Matrix (Fin Q) (Fin d) (Fin 1 → ZMod q) :=
+  fun i j _ => (samples i).1 j
 
-private theorem lwrRomLift_wordToTyped_query {inLen d q p : ℕ} {op : Bool} {req : List Bool}
-    (hlen : req.length = inLen) :
-    lwrRomLift (lwrWordToTyped inLen d q p (op, req)) =
-      (fun pair : (Fin d → ZMod q) × ZMod p =>
-        if op then encNat pair.2.val
-        else encList encNat (List.ofFn fun j => (pair.1 j).val)) <$>
-        ProbOracleComp.query (BitString.ofList inLen req) := by
-  cases op
-  · exact lwrRomLift_wordToTyped_false hlen
-  · exact lwrRomLift_wordToTyped_true hlen
+private def lwrSamplesVec {Q d q p : ℕ}
+    (samples : Fin Q → (Fin d → ZMod q) × ZMod p) : Fin Q → Fin 1 → ZMod p :=
+  fun i _ => (samples i).2
 
-private theorem lwrRomWordCache_eq_alloc {inLen Q d q p : ℕ}
-    (mat : Matrix (Fin Q) (Fin d) (Fin 1 → ZMod q)) (b : Fin Q → Fin 1 → ZMod p)
-    {prog : WordOracleComp Bool Bool} {rem : ℕ} (hrem : prog.IsQueryBounded rem) :
-    let rows := (Decoder.list (Decoder.list Decoder.nat)).decode (ModuleSIS.encodeMatrix mat)
-    let flat := List.ofFn fun c : Fin (Q * 1) => (flattenPolyVec b c).val
-    let samples : Fin Q → (Fin d → ZMod q) × ZMod p := fun i => (fun j => mat i j 0, b i 0)
-    ∀ (cache : List (List Bool × ℕ)) (idx : BitString inLen → Option (Fin Q)),
+private def lwrCacheStep (inLen : ℕ) {Q d q p : ℕ}
+    (samples : Fin Q → (Fin d → ZMod q) × ZMod p)
+    (req : Bool × List Bool) (cache : List (List Bool × ℕ)) :
+    List Bool × List (List Bool × ℕ) :=
+  lwrRomWordCacheStep inLen
+    ((Decoder.list (Decoder.list Decoder.nat)).decode
+      (ModuleSIS.encodeMatrix (lwrSamplesMat samples)))
+    (List.ofFn fun c : Fin (Q * 1) => (flattenPolyVec (lwrSamplesVec samples) c).val)
+    req cache
+
+private theorem lwrCacheStep_invalid {inLen Q d q p : ℕ}
+    (samples : Fin Q → (Fin d → ZMod q) × ZMod p) {op : Bool} {req : List Bool}
+    (cache : List (List Bool × ℕ)) (hlen : req.length ≠ inLen) :
+    lwrCacheStep inLen samples (op, req) cache = ([], cache) := by
+  simp only [lwrCacheStep, lwrRomWordCacheStep, beq_false_of_ne hlen,
+    Bool.false_eq_true, ↓reduceIte]
+
+private theorem lwrCacheStep_some {inLen Q d q p : ℕ}
+    (samples : Fin Q → (Fin d → ZMod q) × ZMod p) {op : Bool} {req : List Bool}
+    {cache : List (List Bool × ℕ)} {slot : ℕ} (hlen : req.length = inLen)
+    (hlook : cache.lookup req = some slot) (hslotQ : slot < Q) :
+    lwrCacheStep inLen samples (op, req) cache = (lwrReply op (samples ⟨slot, hslotQ⟩), cache) := by
+  simp only [lwrCacheStep, lwrRomWordCacheStep, beq_iff_eq, hlen, ↓reduceIte, hlook]
+  exact congrArg (·, cache) (lwrRomWordCache_reply_eq (lwrSamplesMat samples)
+    (lwrSamplesVec samples) op slot hslotQ)
+
+private theorem lwrCacheStep_none {inLen Q d q p : ℕ}
+    (samples : Fin Q → (Fin d → ZMod q) × ZMod p) {op : Bool} {req : List Bool}
+    {cache : List (List Bool × ℕ)} (hlen : req.length = inLen)
+    (hlook : cache.lookup req = none) (hkt : cache.length < Q) :
+    lwrCacheStep inLen samples (op, req) cache =
+      (lwrReply op (samples ⟨cache.length, hkt⟩), (req, cache.length) :: cache) := by
+  have hflat : (List.ofFn fun c : Fin (Q * 1) =>
+      (flattenPolyVec (lwrSamplesVec samples) c).val).length = Q := by simp
+  simp only [lwrCacheStep, lwrRomWordCacheStep, beq_iff_eq, hlen, ↓reduceIte, hlook, hflat, hkt]
+  exact congrArg (·, (req, cache.length) :: cache) (lwrRomWordCache_reply_eq (lwrSamplesMat samples)
+    (lwrSamplesVec samples) op cache.length hkt)
+
+private theorem lwrRomWordCache_eq_lazy {inLen Q d q p : ℕ} [NeZero q] [NeZero p]
+    (dist : PMF ((Fin d → ZMod q) × ZMod p)) {prog : WordOracleComp Bool Bool} {rem : ℕ}
+    (hrem : prog.IsQueryBounded rem) :
+    ∀ (cache : List (List Bool × ℕ)) (pre : Fin Q → (Fin d → ZMod q) × ZMod p),
       cache.length + rem ≤ Q →
       (∀ x s, cache.lookup x = some s → x.length = inLen ∧ s < cache.length) →
-      (∀ y : BitString inLen, idx y =
-        (cache.lookup (List.ofFn y)).bind fun s =>
-          if h : s < Q then some ⟨s, h⟩ else none) →
-      (ProbOracleComp.runWith (fun req st => PMF.pure (lwrRomWordCacheStep inLen rows flat req st))
-        prog cache).map Prod.fst =
-      (ProbOracleComp.runWith (fun x st =>
-          ProbComp.eval (lwrAllocOracle (0, 0) samples x st))
-        (lwrRomLift (ProbOracleComp.simulate (lwrWordToTyped inLen d q p) prog))
-        (cache.length, idx)).map Prod.fst := by
-  intro rows flat samples
-  have hflatLen : flat.length = Q := by simp [flat]
+      (lwrCompleteFrom dist cache.length pre).bind (fun samples =>
+        (ProbOracleComp.runWith (fun req st => PMF.pure (lwrCacheStep inLen samples req st))
+          prog cache).map Prod.fst) =
+      (ProbOracleComp.runWith (RandomOracle.answer fun _ => dist)
+        (ProbOracleComp.simulate (lwrWordQuery inLen d q p) prog)
+        (lwrROCache cache pre)).map Prod.fst := by
   induction hrem with
-  | pure a _ => intro cache idx _ _ _; simp [ProbOracleComp.runWith_pure, lwrRomLift]
+  | pure a _ =>
+    intro cache pre _ _
+    simp [ProbOracleComp.runWith_pure, ProbOracleComp.simulate_pure]
   | liftBind req cont n _ ih =>
-    intro cache idx hk hinv1 hinv2
+    intro cache pre hk hinv
     cases req with
     | inl m =>
       simp only [(ProbOracleComp.sample_unifFin m).symm, ProbOracleComp.runWith_bind,
-        ProbOracleComp.runWith_sample, lwrRomLift, ProbOracleComp.simulate_bind,
+        ProbOracleComp.runWith_sample, ProbOracleComp.simulate_bind,
         ProbOracleComp.simulate_sample, ProbComp.eval_unifFin, PMF.map_bind, PMF.bind_map,
         Function.comp_def]
-      exact congrArg (PMF.bind _) (funext fun r =>
-        ih r cache idx (by simp at hk; omega) hinv1 hinv2)
+      pmf_swap with r
+      exact ih r cache pre (by simp at hk; omega) hinv
     | inr request =>
       rcases request with ⟨op, req⟩
       have hq : (OracleComp.query (Sum.inr (op, req)) : WordOracleComp Bool (List Bool)) =
           ProbOracleComp.query (op, req) := rfl
       rw [hq]
-      conv_lhs => rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.pure_bind]
-      conv_rhs => rw [lwrRomLift_simulate_query_bind]
+      conv_lhs =>
+        simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.pure_bind,
+          PMF.map_bind]
+      conv_rhs =>
+        simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, lwrWordQuery]
       by_cases hlen : req.length = inLen
-      · let y := BitString.ofList inLen req
-        conv_rhs => rw [lwrRomLift_wordToTyped_query hlen, ProbOracleComp.runWith_bind,
-          ProbOracleComp.runWith_map, ProbOracleComp.runWith_query]
+      · simp only [hlen, ↓reduceIte, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
+          ProbOracleComp.runWith_query, PMF.map_bind]
         cases hlook : cache.lookup req with
         | some slot =>
-          have hslotQ : slot < Q := by have := (hinv1 req slot hlook).2; simp at hk; omega
-          have hidx : idx y = some ⟨slot, hslotQ⟩ := by
-            rw [hinv2 y, BitString.ofFn_ofList hlen, hlook]; simp [hslotQ]
-          have hstep : lwrRomWordCacheStep inLen rows flat (op, req) cache =
-              (if op then encNat (samples ⟨slot, hslotQ⟩).2.val
-                else encList encNat (List.ofFn fun j => ((samples ⟨slot, hslotQ⟩).1 j).val),
-                cache) := by
-            simp only [lwrRomWordCacheStep, beq_iff_eq, hlen, ite_true, hlook, samples]
-            dsimp only [rows, flat]
-            rw [lwrRomWordCache_reply_eq mat b op slot hslotQ]
-          have hstepR : ProbComp.eval (lwrAllocOracle (0, 0) samples y (cache.length, idx)) =
-              PMF.pure (samples ⟨slot, hslotQ⟩, cache.length, idx) := by
-            simp only [lwrAllocOracle, hidx, ProbComp.eval_pure]
-          rw [hstep, hstepR]
-          simp only [PMF.bind_map, PMF.pure_bind, Function.comp_def, Prod.map_apply, id_eq]
-          exact ih _ cache idx (by simp at hk; omega) hinv1 hinv2
+          have hslotC : slot < cache.length := (hinv req slot hlook).2
+          have hslotQ : slot < Q := by simp at hk; omega
+          have hro : lwrROCache cache pre (BitString.ofList inLen req) =
+              some (pre ⟨slot, hslotQ⟩) := by
+            simp [lwrROCache, BitString.ofFn_ofList hlen, hlook, hslotQ]
+          conv_rhs =>
+            simp only [RandomOracle.answer, hro, PMF.bind_map, PMF.pure_bind, Function.comp_def,
+              Prod.map_apply, id_eq]
+          rw [← ih (lwrReply op (pre ⟨slot, hslotQ⟩)) cache pre (by simp at hk; omega) hinv]
+          refine PMF.bind_congr_on_support _ _ _ fun samples hs => ?_
+          have hpre : samples ⟨slot, hslotQ⟩ = pre ⟨slot, hslotQ⟩ := by
+            simpa [lwrCompleteFrom, hslotC] using
+              (PMF.mem_support_pi_iff _ _).mp hs ⟨slot, hslotQ⟩
+          rw [lwrCacheStep_some samples hlen hlook hslotQ, hpre]
         | none =>
-          have hslotQ : cache.length < Q := by simp at hk; omega
-          have hidx : idx y = none := by rw [hinv2 y, BitString.ofFn_ofList hlen, hlook]; rfl
-          let j : Fin Q := ⟨cache.length, hslotQ⟩
-          have hstep : lwrRomWordCacheStep inLen rows flat (op, req) cache =
-              (if op then encNat (samples j).2.val
-                else encList encNat (List.ofFn fun j_1 => ((samples j).1 j_1).val),
-                (req, cache.length) :: cache) := by
-            simp only [lwrRomWordCacheStep, beq_iff_eq, hlen, ite_true, hlook, hflatLen, hslotQ,
-              samples]
-            dsimp only [rows, flat]
-            rw [lwrRomWordCache_reply_eq mat b op cache.length hslotQ]
-          have hstepR : ProbComp.eval (lwrAllocOracle (0, 0) samples y (cache.length, idx)) =
-              PMF.pure (samples j, (cache.length + 1, Function.update idx y (some j))) := by
-            simp only [lwrAllocOracle, hidx, hslotQ, dite_true, ProbComp.eval_pure, j]
-          rw [hstep, hstepR]
-          simp only [PMF.bind_map, PMF.pure_bind, Function.comp_def, Prod.map_apply, id_eq]
-          simpa only [List.length_cons] using ih _ ((req, cache.length) :: cache)
-            (Function.update idx y (some j)) (by simp only [List.length_cons]; simp at hk; omega)
-            (lwrRomWordCache_inv1_cons hlen hinv1) (lwrRomWordCache_inv2_cons hlen hslotQ hinv2)
-      · have hstep : lwrRomWordCacheStep inLen rows flat (op, req) cache = ([], cache) := by
-          simp only [lwrRomWordCacheStep, beq_false_of_ne hlen, Bool.false_eq_true, ite_false]
-        conv_rhs => rw [lwrRomLift_wordToTyped_invalid hlen, pure_bind]
-        rw [hstep]
-        exact ih _ cache idx (by simp at hk; omega) hinv1 hinv2
+          have hkt : cache.length < Q := by simp at hk; omega
+          let j : Fin Q := ⟨cache.length, hkt⟩
+          have hro : lwrROCache cache pre (BitString.ofList inLen req) = none := by
+            simp [lwrROCache, BitString.ofFn_ofList hlen, hlook]
+          simp only [RandomOracle.answer, hro, PMF.bind_map, Function.comp_def, Prod.map_apply,
+            id_eq, lwrCacheStep_none _ hlen hlook hkt]
+          rw [lwrCompleteFrom, ← PMF.bind_pi_update (F := fun v samples =>
+            (ProbOracleComp.runWith (fun req st => PMF.pure (lwrCacheStep inLen samples req st))
+              (cont (lwrReply op v)) ((req, cache.length) :: cache)).map Prod.fst) _ j]
+          simp only [j, lt_self_iff_false, ↓reduceIte]
+          refine congrArg (PMF.bind dist) (funext fun v => ?_)
+          rw [lwrCompleteFrom_update dist hkt pre v, lwrROCache_update hlen hkt hinv v]
+          simpa only [List.length_cons, lwrCompleteFrom] using
+            ih (lwrReply op v) ((req, cache.length) :: cache) (Function.update pre j v)
+              (by simp only [List.length_cons]; simp at hk; omega)
+              (lwrRomWordCache_inv1_cons hlen hinv)
+      · simp only [hlen, ↓reduceIte, lwrCacheStep_invalid _ _ hlen]
+        exact ih [] cache pre (by simp at hk; omega) hinv
 
 private theorem moduleSISMap_one_dotProduct {m d q : ℕ}
     (mat : Matrix (Fin m) (Fin d) (Fin 1 → ZMod q)) (s : Fin d → ZMod q) (i : Fin m) :
@@ -767,10 +579,14 @@ private theorem lwrRomWordPRF_eq_lwr_core {Q d q p inLen : ℕ} [NeZero q] [NeZe
       ProbComp.eval ((A κ []).run fun req =>
         pure (lwrRomWordOracle inLen d q p
           (fun x => (table x).1) (fun x => (table x).2) req))) := by
-  let typedA := ProbOracleComp.simulate (lwrWordToTyped inLen d q p) (A κ [])
-  have htypedQ : typedA.IsQueryBounded Q := isQueryBounded_simulate_lwrWordToTyped hQ
-  have halloc := lwrRom_alloc_eq_eager typedA htypedQ dist
-  have hcache (samples : Fin Q → (Fin d → ZMod q) × ZMod p) :
+  have hcache := lwrRomWordCache_eq_lazy (inLen := inLen) (Q := Q) dist hQ []
+    (fun _ => ((0 : Fin d → ZMod q), (0 : ZMod p))) (by simp) (fun _ _ h => by simp at h)
+  rw [show lwrCompleteFrom dist ([] : List (List Bool × ℕ)).length
+      (fun _ => ((0 : Fin d → ZMod q), (0 : ZMod p))) = PMF.pi fun _ => dist by
+    simp [lwrCompleteFrom],
+    show lwrROCache ([] : List (List Bool × ℕ)) (Q := Q)
+      (fun _ => ((0 : Fin d → ZMod q), (0 : ZMod p))) = fun _ => none from rfl] at hcache
+  have hlhs : (PMF.pi fun _ : Fin Q => dist).bind (fun samples =>
       let mat : Matrix (Fin Q) (Fin d) (Fin 1 → ZMod q) := fun i j _ => (samples i).1 j
       let b : Fin Q → Fin 1 → ZMod p := fun i _ => (samples i).2
       let pair := ModuleLWE.sampleDecoder.decode
@@ -779,47 +595,27 @@ private theorem lwrRomWordPRF_eq_lwr_core {Q d q p inLen : ℕ} [NeZero q] [NeZe
       ProbComp.eval (Prod.fst <$> (OracleComp.interpret
         (OracleComp.sumHandler (fun n => StateT.lift (ProbComp.unifFin n))
           (fun req cache => pure (lwrRomWordCacheStep inLen rows pair.2 req cache)))
-        (A κ [])).run []) =
-      ProbComp.eval (Prod.fst <$> (OracleComp.interpret
-        (OracleComp.sumHandler (fun n => StateT.lift (ProbComp.unifFin n))
-          (lwrAllocOracle (0, 0) samples)) (lwrRomLift typedA)).run (0, fun _ => none)) := by
-    intro mat b pair rows
-    simp only [ProbComp.eval_map, ProbOracleComp.eval_run_interpret_eq_runWith, ProbComp.eval_pure]
-    have hdec : pair =
-        (ModuleSIS.encodeMatrix (d := Q) (k := d) (n := 1) (q := q) mat,
-          List.ofFn fun c : Fin (Q * 1) => (flattenPolyVec b c).val) := by
-      dsimp only [pair]
-      rw [ModuleLWR.encodeSample, ModuleLWE.sampleDecoder.decode_enc]
-    dsimp only [rows]
-    rw [hdec]
-    simpa only [List.length_nil] using
-      lwrRomWordCache_eq_alloc (inLen := inLen) (mat := mat) (b := b) hQ [] (fun _ => none)
-        (by simp) (fun _ _ h => by simp at h) (fun _ => rfl)
-  rw [congrArg (PMF.bind _) (funext hcache), halloc]
+        (A κ [])).run [])) =
+      (PMF.pi fun _ : Fin Q => dist).bind (fun samples =>
+        (ProbOracleComp.runWith (fun req st => PMF.pure (lwrCacheStep inLen samples req st))
+          (A κ []) []).map Prod.fst) := by
+    refine congrArg (PMF.bind _) (funext fun samples => ?_)
+    simp only [ProbComp.eval_map, ProbOracleComp.eval_run_interpret_eq_runWith, ProbComp.eval_pure,
+      ModuleLWR.encodeSample, ModuleLWE.sampleDecoder.decode_enc]
+    rfl
+  rw [hlhs, hcache, ← RandomOracle.interpret_prob_eq_lazy (fun _ : BitString inLen => dist)
+    (ProbOracleComp.simulate (lwrWordQuery inLen d q p) (A κ []))]
   refine congrArg (PMF.bind _) (funext fun table => ?_)
-  have hpure : (fun x =>
-      pure (lwrRomWordOracle inLen d q p (fun x => (table x).1) (fun x => (table x).2) x) :
+  have hpure : (fun req => pure (lwrRomWordOracle inLen d q p
+      (fun x => (table x).1) (fun x => (table x).2) req) :
         Bool × List Bool → ProbComp (List Bool)) =
-      fun req => (lwrWordToTyped inLen d q p req).run fun
-        | Sum.inl x => pure (table x).1
-        | Sum.inr x => pure (table x).2 := by
+      fun req => (lwrWordQuery inLen d q p req).run fun x => pure (table x) := by
     funext ⟨op, x⟩
-    cases op <;> by_cases hx : x.length = inLen
-    · dsimp only [lwrRomWordOracle, lwrWordToTyped]
-      simp only [hx, ite_true]
-      rw [ProbOracleComp.run_map, ProbOracleComp.run_query]
-      simp
-    · simp [lwrRomWordOracle, lwrWordToTyped, hx]
-    · dsimp only [lwrRomWordOracle, lwrWordToTyped]
-      simp only [hx, ite_true]
-      rw [ProbOracleComp.run_map, ProbOracleComp.run_query]
-      simp
-    · simp [lwrRomWordOracle, lwrWordToTyped, hx]
-  dsimp only [typedA]
-  rw [hpure, ← ProbOracleComp.run_simulate]
-  congr 2
-  funext x
-  cases x <;> rfl
+    dsimp only [lwrRomWordOracle, lwrWordQuery, lwrReply]
+    cases op <;> by_cases hx : x.length = inLen <;>
+      simp [hx, ProbOracleComp.run_map, ProbOracleComp.run_query, lwrReply]
+  rw [hpure, ← ProbOracleComp.run_simulate, ProbOracleComp.eval_run]
+  rfl
 
 /-- Real-world game identity equating `lwrRomWordRealGame` with `ModuleLWR.realGame` for
 `lwrRomWordDistinguisher`. -/
@@ -845,7 +641,11 @@ theorem lwrRomWordRealGame_eq (Q d q p inLen : ℕ → ℕ) [∀ κ, NeZero (q �
     ⟨fun M i j => M i j 0, fun M i j _ => M i j,
       fun M => funext fun i => funext fun j => funext fun k => by rw [Fin.eq_zero k],
       fun _ => rfl⟩
-  rw [← PMF.uniformOfFintype_map_equiv eM, PMF.bind_map]
+  have hM : PMF.uniformOfFintype (Fin (Q κ) → Fin (d κ) → ZMod (q κ)) =
+      (PMF.uniformOfFintype (Matrix (Fin (Q κ)) (Fin (d κ)) (Fin 1 → ZMod (q κ)))).map eM := by
+    rw [← PMF.map_id (PMF.uniformOfFintype (Fin (Q κ) → Fin (d κ) → ZMod (q κ)))]
+    relabel_uniform eM.symm with M
+  rw [hM, PMF.bind_map]
   refine congrArg (PMF.bind _) (funext fun M => ?_)
   have hM1 : (fun i j _ => (f (eM M i)).1 j) = M :=
     funext fun i => funext fun j => funext fun k => by rw [Fin.eq_zero k]; rfl
@@ -883,20 +683,45 @@ theorem lwrRomWordIdealGame_eq (Q d q p inLen : ℕ → ℕ) [∀ κ, NeZero (q 
         (funext fun i => funext fun j => funext fun k => by rw [Fin.eq_zero k])
         (funext fun i => funext fun k => by rw [Fin.eq_zero k]),
       fun _ => rfl⟩
-  rw [← PMF.uniformOfFintype_map_equiv eX, PMF.bind_map, ← PMF.uniformOfFintype_prod,
-    ← PMF.uniformOfFintype_map_equiv eQ, PMF.bind_map, ← PMF.uniformOfFintype_prod] at hb
+  have hX : (PMF.uniformOfFintype (BitString (inLen κ) → Fin (d κ) → ZMod (q κ))).bind (fun H =>
+        (PMF.uniformOfFintype (BitString (inLen κ) → ZMod (p κ))).map (eX ⟨H, ·⟩)) =
+      PMF.uniformOfFintype (BitString (inLen κ) → (Fin (d κ) → ZMod (q κ)) × ZMod (p κ)) := by
+    have hX' : (PMF.uniformOfFintype
+          ((BitString (inLen κ) → Fin (d κ) → ZMod (q κ)) ×
+            (BitString (inLen κ) → ZMod (p κ)))).map eX =
+        PMF.uniformOfFintype (BitString (inLen κ) → (Fin (d κ) → ZMod (q κ)) × ZMod (p κ)) := by
+      rw [← PMF.map_id (PMF.uniformOfFintype (BitString (inLen κ) → _))]
+      relabel_uniform eX with u
+    rw [← PMF.uniformOfFintype_prod, PMF.map_bind] at hX'
+    simpa only [PMF.map_comp, Function.comp_def] using hX'
+  have hQ' : (PMF.uniformOfFintype (Matrix (Fin (Q κ)) (Fin (d κ)) (Fin 1 → ZMod (q κ)))).bind
+        (fun M => (PMF.uniformOfFintype (Fin (Q κ) → Fin 1 → ZMod (p κ))).map (eQ ⟨M, ·⟩)) =
+      PMF.uniformOfFintype (Fin (Q κ) → (Fin (d κ) → ZMod (q κ)) × ZMod (p κ)) := by
+    have hQ'' : (PMF.uniformOfFintype
+          (Matrix (Fin (Q κ)) (Fin (d κ)) (Fin 1 → ZMod (q κ)) ×
+            (Fin (Q κ) → Fin 1 → ZMod (p κ)))).map eQ =
+        PMF.uniformOfFintype (Fin (Q κ) → (Fin (d κ) → ZMod (q κ)) × ZMod (p κ)) := by
+      rw [← PMF.map_id (PMF.uniformOfFintype (Fin (Q κ) → _))]
+      relabel_uniform eQ with u
+    rw [← PMF.uniformOfFintype_prod, PMF.map_bind] at hQ''
+    simpa only [PMF.map_comp, Function.comp_def] using hQ''
+  rw [← hX, ← hQ'] at hb
+  simp only [pmf_norm] at hb
   refine (?_ : _ = _).trans (hb.symm.trans ?_)
-  · rw [lwrRomWordIdealGame, PMF.bind_bind]
-    simp only [PMF.bind_map, Function.comp_def, eX, Equiv.coe_fn_mk]
-  · rw [PMF.bind_bind]
-    simp only [PMF.bind_map, Function.comp_def, ModuleLWR.randomGame, ProbComp.eval_bind,
-      ProbComp.eval_uniform]
+  · rw [lwrRomWordIdealGame]
+    rfl
+  · simp only [ModuleLWR.randomGame, ProbComp.eval_bind, ProbComp.eval_uniform]
     refine congrArg (PMF.bind _) (funext fun M => congrArg (PMF.bind _) (funext fun v => ?_))
-    have h1 : (fun i j (_ : Fin 1) => (eQ (M, v) i).1 j) = M :=
+    have h1 : (fun i j (_ : Fin 1) => (eQ (M, v) i).1 j) =
+        (M : Fin (Q κ) → Fin (d κ) → Fin 1 → ZMod (q κ)) :=
       funext fun i => funext fun j => funext fun k => by rw [Fin.eq_zero k]; rfl
     have h2 : (fun i (_ : Fin 1) => (eQ (M, v) i).2) = v :=
       funext fun i => funext fun k => by rw [Fin.eq_zero k]; rfl
-    simp only [lwrRomWordDistinguisher, h1, h2]
+    rw [show (ModuleLWR.encodeSample (m := Q κ) (d := d κ) (n := 1) (q := q κ) (p := p κ)
+        (fun i j _ => (eQ (M, v) i).1 j, fun i _ => (eQ (M, v) i).2)) =
+        ModuleLWR.encodeSample (M, v) from
+      congrArg₂ (fun a b => ModuleLWR.encodeSample (a, b)) h1 h2]
+    simp [lwrRomWordDistinguisher]
 
 /-- **Concrete BLMR '13 ROM PRF security from `Q`-sample Module-LWR (`n = 1`)**
 ([BonehLewiMontgomeryRaghunathan2013]): any word-level adversary `A` making at most `Q κ` oracle
@@ -914,15 +739,16 @@ theorem lwrRomWordPRF_advantage_le (Q d q p inLen : ℕ → ℕ) [∀ κ, NeZero
 
 /-- **Asymptotic BLMR '13 ROM PRF security from `DecisionModuleLWRWith`**
 ([BonehLewiMontgomeryRaghunathan2013]; [BanerjeePeikertRosen2012], Section 3, Definition 3.1,
-printed p. 11 / PDF p. 12): for any polynomial-time input-width schedule `inLen`, if
-`DecisionModuleLWRWith` holds at rank `d` (`n = 1`) for every polynomial sample count `m`, then no
-uniform strict oracle-PPT adversary distinguishes `F_s(x) = ⌊(p/q) · ⟨H(x), s⟩⌉` from a random
-function in the random-oracle model. -/
+printed p. 11 / PDF p. 11): for any polynomial-time input-width schedule `inLen`, if
+`DecisionModuleLWRWith` holds at rank `d` (`n = 1`) for every polynomially bounded sample count `m`,
+then no uniform strict oracle-PPT adversary distinguishes `F_s(x) = ⌊(p/q) · ⟨H(x), s⟩⌉` from a
+random function in the random-oracle model. -/
 theorem lwrRomWordPRF_secure_of_decisionModuleLWRWith {d q p inLen : ℕ → ℕ}
     [∀ κ, NeZero (q κ)] [∀ κ, NeZero (p κ)]
     {secretLaw : (κ : ℕ) → PMF (Fin (d κ) → ZMod (q κ))}
-    (hlwr : ∀ {m : ℕ → ℕ}, DecisionModuleLWRWith m d (fun _ => 1) q p
-      (fun κ => (secretLaw κ).map fun s j _ => s j))
+    (hlwr : ∀ {m : ℕ → ℕ}, PolynomiallyBounded m →
+      DecisionModuleLWRWith m d (fun _ => 1) q p
+        (fun κ => (secretLaw κ).map fun s j _ => s j))
     (hinLen : ComputableInPolyTime inLen encUnary encUnary) :
     Game.Indistinguishable
       (lwrRomWordRealGame d q p inLen secretLaw)
@@ -933,8 +759,14 @@ theorem lwrRomWordPRF_secure_of_decisionModuleLWRWith {d q p inLen : ℕ → ℕ
   let Q : ℕ → ℕ := fun κ => c * (κ + 2) ^ e
   have hQ : ∀ κ, (A κ []).IsQueryBounded (Q κ) := fun κ => by
     simpa [Q] using (hbounds κ []).1
+  have hQPoly : PolynomiallyBounded Q :=
+    Cslib.polynomiallyBounded_iff_le.mpr ⟨c * 2 ^ e, e, fun κ => by
+      have h2 : κ + 2 ≤ 2 * (κ + 1) := by omega
+      calc c * (κ + 2) ^ e ≤ c * (2 * (κ + 1)) ^ e :=
+            Nat.mul_le_mul_left c (Nat.pow_le_pow_left h2 e)
+        _ = c * 2 ^ e * (κ + 1) ^ e := by rw [mul_pow, mul_assoc]⟩
   exact negligible_of_le
-    (hlwr _ (isPPT_lwrRomWordDistinguisher Q d q p inLen hinLen hA))
+    (hlwr hQPoly _ (isPPT_lwrRomWordDistinguisher Q d q p inLen hinLen hA))
     (fun κ => lwrRomWordPRF_advantage_le Q d q p inLen secretLaw A κ (hQ κ))
 
 end ROMPRF
@@ -948,7 +780,7 @@ section GGMPRF
   fun j => if seed[j] then 1 else 0
 
 /-- Algebraic LWR PRG output `s ↦ (i ↦ ZMod.modulusSwitch (2 ^ wp κ) (A κ i ⬝ᵥ s))`
-([BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 8). -/
+([BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 7). -/
 @[expose] def lwrPRGVec (m q wp : ℕ → ℕ)
     (A : (κ : ℕ) → Matrix (Fin (m κ)) (Fin κ) (ZMod (q κ))) (seed : List Bool) :
     Fin (m seed.length) → ZMod (2 ^ wp seed.length) := fun i =>
@@ -959,7 +791,7 @@ section GGMPRF
   (List.ofFn fun i => BitString.lowBits wp (v i).val).flatten
 
 /-- Bit-level LWR PRG obtained by packing `lwrPRGVec m q wp A seed` into `2 * seed.length` bits
-([BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 8). -/
+([BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 7). -/
 @[expose] def lwrPRG (m q wp : ℕ → ℕ)
     (A : (κ : ℕ) → Matrix (Fin (m κ)) (Fin κ) (ZMod (q κ))) (seed : List Bool) : List Bool :=
   lwrPackModPow2Vec (wp seed.length) (lwrPRGVec m q wp A seed)
@@ -980,23 +812,6 @@ theorem length_lwrPRG {m q wp : ℕ → ℕ}
     BitString.length_lowBits, List.sum_ofFn, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
     smul_eq_mul, hmwp]
 
-private theorem map_lowBits_uniform (wp : ℕ) :
-    (PMF.uniformOfFintype (ZMod (2 ^ wp))).map (fun x => BitString.lowBits wp x.val) =
-      BitString.uniformList wp := by
-  let f : ZMod (2 ^ wp) → (Fin wp → Bool) := fun x j => x.val.testBit j.val
-  have hbij : Function.Bijective f := (Fintype.bijective_iff_injective_and_card f).mpr
-    ⟨fun x y h => ZMod.val_injective (2 ^ wp) <| Nat.eq_of_testBit_eq fun k => by
-        by_cases hk : k < wp
-        · exact congrFun h ⟨k, hk⟩
-        · have hle : 2 ^ wp ≤ 2 ^ k := Nat.pow_le_pow_right two_pos (by omega)
-          rw [Nat.testBit_lt_two_pow ((ZMod.val_lt x).trans_le hle),
-            Nat.testBit_lt_two_pow ((ZMod.val_lt y).trans_le hle)],
-      by simp [ZMod.card]⟩
-  rw [show (fun x : ZMod (2 ^ wp) => BitString.lowBits wp x.val) =
-      List.ofFn ∘ Equiv.ofBijective f hbij from funext fun x => BitString.lowBits_eq_ofFn wp x.val,
-    ← PMF.map_comp, PMF.uniformOfFintype_map_equiv]
-  rfl
-
 /-- Packing a uniform vector in `(ZMod (2 ^ wp))^m` gives `BitString.uniformList (m * wp)`. -/
 theorem map_lwrPackModPow2Vec_uniform (m wp : ℕ) :
     (PMF.uniformOfFintype (Fin m → ZMod (2 ^ wp))).map (lwrPackModPow2Vec wp) =
@@ -1005,8 +820,8 @@ theorem map_lwrPackModPow2Vec_uniform (m wp : ℕ) :
   | zero => simp [lwrPackModPow2Vec, PMF.map, Function.comp_def]
   | succ m ih =>
     rw [show (m + 1) * wp = wp + m * wp by ring, BitString.uniformList_add,
-      ← PMF.pi_uniformOfFintype, PMF.pi_fin_succ, PMF.map_bind, ← map_lowBits_uniform wp,
-      PMF.bind_map]
+      ← PMF.pi_uniformOfFintype, PMF.pi_fin_succ, PMF.map_bind,
+      ← BitString.uniformOfFintype_map_lowBits wp, PMF.bind_map]
     refine congrArg (PMF.bind _) (funext fun hd => ?_)
     simp only [PMF.map_comp, PMF.pi_uniformOfFintype, ← ih, Function.comp_def]
     exact congrArg (PMF.map · _) (funext fun tl => by simp [lwrPackModPow2Vec, List.ofFn_succ])
@@ -1063,39 +878,22 @@ private theorem computableInPolyTime_lwrPRGWord {q wp : ℕ → ℕ} {rows : ℕ
     (hrows : ComputableInPolyTime rows encUnary (encList (encList encNat))) :
     ComputableInPolyTime (lwrPRGWord q wp rows) encBits encBits := by
   let E := encProd encBits (encList encNat)
-  have hlen := ComputableInPolyTime.length_bits
-  have hs := ComputableInPolyTime.fst encBits (encList encNat)
-  have hrows' : ComputableInPolyTime (fun seed : List Bool => rows seed.length)
-      encBits (encList (encList encNat)) := by simpa only [Function.comp_def] using hrows.comp hlen
   have hmask : ComputableInPolyTime (fun p : ℕ × Bool => if p.2 then p.1 else 0)
-      (encProd encNat encBool) encNat :=
-    (ComputableInPolyTime.snd encNat encBool).ite' (ComputableInPolyTime.fst encNat encBool)
-      (ComputableInPolyTime.const 0)
+      (encProd encNat encBool) encNat := by
+    realize_ppt
   have hzip : ComputableInPolyTime (fun z : List Bool × List ℕ => z.2.zip z.1)
       E (encList (encProd encNat encBool)) := by
-    simpa only [Function.comp_def] using (ComputableInPolyTime.zip encNat encBool).comp
-      ((ComputableInPolyTime.snd encBits (encList encNat)).prod
-        (ComputableInPolyTime.bitsToList.comp hs))
+    realize_ppt
   have hsumZ : ComputableInPolyTime
       (fun z : List Bool × List ℕ =>
         Int.ofNat ((z.2.zip z.1).map fun p => if p.2 then p.1 else 0).sum) E encIntBin := by
     simpa only [Function.comp_def, Int.ofNat_eq_natCast] using
       ComputableInPolyTime.intBin_natCast.comp
         (ComputableInPolyTime.binary_sum.comp ((ComputableInPolyTime.map hmask).comp hzip))
-  have hl : ComputableInPolyTime (fun z : List Bool × List ℕ => z.1.length) E encUnary := by
-    simpa only [Function.comp_def] using hlen.comp hs
-  have hq' : ComputableInPolyTime (fun z : List Bool × List ℕ => q z.1.length) E encNat := by
-    simpa only [Function.comp_def] using hq.comp hl
-  have hwp' : ComputableInPolyTime (fun z : List Bool × List ℕ => wp z.1.length) E encUnary := by
-    simpa only [Function.comp_def] using hwp.comp hl
-  have hp' : ComputableInPolyTime (fun z : List Bool × List ℕ => 2 ^ wp z.1.length) E encNat := by
-    simpa only [Function.comp_def] using ComputableInPolyTime.binary_two_pow.comp hwp'
-  have hres : ComputableInPolyTime
-      (fun z : List Bool × List ℕ => ZMod.modulusSwitchResidue (q z.1.length) (2 ^ wp z.1.length)
-        (Int.ofNat ((z.2.zip z.1).map fun p => if p.2 then p.1 else 0).sum)) E encNat := by
-    simpa only [Function.comp_def] using
-      ComputableInPolyTime.modulusSwitchResidue.comp ((hq'.prod hp').prod hsumZ)
-  exact ComputableInPolyTime.flatMapToBitsWithInput hrows' (ComputableInPolyTime.bitsLow hwp' hres)
+  have _ := hq
+  have _ := hwp
+  have _ := hrows
+  realize_ppt [lwrPRGWord]
 
 /-- Evaluating `lwrPRG m q wp A` is deterministic polynomial time. -/
 @[fun_prop]
@@ -1110,9 +908,13 @@ theorem computableInPolyTime_lwrPRG {m q wp : ℕ → ℕ} [∀ κ, NeZero (q κ
     congrArg encBits (lwrPRG_eq_lwrPRGWord A seed)
 
 /-- Fixed-matrix binary-secret LWR pseudorandom-generator hardness assumption (novel to this
-library; closest source: [BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 8): for
+library; closest source: [BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 7): for
 uniform binary secrets `s ∈ {0, 1}^κ`, `lwrPRGOutputDist m q wp A κ` is computationally
-indistinguishable from uniform over `(ZMod (2^{wp κ}))^{m κ}` (encoded via `encList encNat`). -/
+indistinguishable from uniform over `(ZMod (2^{wp κ}))^{m κ}` (encoded via `encList encNat`).
+Differs from Eq. (1.6) (uniform secrets `s ∈ ℤ_q^n`, random-matrix LWE parameters) by fixing a
+deterministic matrix family `A κ` and restricting to binary secrets; neither form implies the other
+without fixing `A` and taking binary secrets, and plausibility holds for well-chosen hard `A κ`
+(not for degenerate `A = 0`). -/
 @[expose] def FixedMatrixBinaryLWR (m q wp : ℕ → ℕ)
     (A : (κ : ℕ) → Matrix (Fin (m κ)) (Fin κ) (ZMod (q κ))) : Prop :=
   ComputationallyIndistinguishable
@@ -1124,7 +926,7 @@ indistinguishable from uniform over `(ZMod (2^{wp κ}))^{m κ}` (encoded via `en
 /-- Fixed-matrix binary-secret LWR GGM instantiation step under `FixedMatrixBinaryLWR`: whenever
 `m * wp = 2κ`, `q, wp, A` are polynomial-time computable, and `FixedMatrixBinaryLWR m q wp A`
 holds, instantiating the GGM construction ([GGM1986]) with `lwrPRG` (patterned on
-[BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 8) yields a `PseudorandomFunction`. -/
+[BanerjeePeikertRosen2012], Eq. (1.6), printed p. 7 / PDF p. 7) yields a `PseudorandomFunction`. -/
 theorem lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR
     {m q wp : ℕ → ℕ} [∀ κ, NeZero (q κ)]
     (A : (κ : ℕ) → Matrix (Fin (m κ)) (Fin κ) (ZMod (q κ)))
@@ -1138,14 +940,9 @@ theorem lwrGGM_pseudorandomFunction_of_fixedMatrixBinaryLWR
   let pack (κ : ℕ) (w : List Bool) : List Bool :=
     ((Decoder.list Decoder.nat).decode w).flatMap (BitString.lowBits (wp κ))
   have hpack : ComputableInPolyTime (fun p : ℕ × List Bool => pack p.1 p.2)
-      (encProd encUnary encBits) encBits :=
-    ComputableInPolyTime.flatMapToBitsWithInput
-      ((Decoder.list Decoder.nat).computableInPolyTime.comp
-        (ComputableInPolyTime.snd encUnary encBits))
-      (ComputableInPolyTime.bitsLow
-        (hwp.comp ((ComputableInPolyTime.fst encUnary encBits).comp
-          (ComputableInPolyTime.fst (encProd encUnary encBits) encNat)))
-        (ComputableInPolyTime.snd (encProd encUnary encBits) encNat))
+      (encProd encUnary encBits) encBits := by
+    have _ := hwp
+    realize_ppt [pack]
   have hmap (κ : ℕ) (μ : PMF (Fin (m κ) → ZMod (2 ^ wp κ))) :
       (μ.map fun v => encList encNat (List.ofFn fun i => (v i).val)).map (pack κ) =
         μ.map (lwrPackModPow2Vec (wp κ)) := by
