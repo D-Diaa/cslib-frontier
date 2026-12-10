@@ -81,7 +81,7 @@ public section
 open Cslib Cslib.Crypto Cslib.Crypto.Protocols
 open Cslib.Crypto.Protocols.FujisakiOkamoto
 open Cslib.Probability Cslib.Probability.PMF
-open Cslib.RandomOracle (Represents Represents.pure Represents.bind Represents.map_left)
+open Cslib.RandomOracle (Represents Represents.pure Represents.map_left)
 open Turing.MultiTapeTM
 open scoped ENNReal NNReal
 
@@ -797,7 +797,6 @@ theorem mlkem_rom_indcca2_of_indCPA {P : WordPKE} (hcpa : P.INDCPA) (hP : P.IsEf
     (hH : ComputableInPolyTime (fun p : ℕ × List Bool => H p.1 p.2)
       (encProd encUnary encBits) encBits)
     {hkLen seedLen keyLen : ℕ → ℕ} (hHlen : ∀ n pk, (H n pk).length = hkLen n)
-    (hhk : ComputableInPolyTime hkLen encUnary encUnary)
     (hseed : ComputableInPolyTime seedLen encUnary encUnary)
     (hkeyLen : ComputableInPolyTime keyLen encUnary encUnary)
     {δ : ℕ → ℝ≥0} (hδ : P.DeltaCorrect δ) (hδneg : Negligible δ)
@@ -805,6 +804,10 @@ theorem mlkem_rom_indcca2_of_indCPA {P : WordPKE} (hcpa : P.INDCPA) (hP : P.IsEf
     (hseedNeg : Negligible fun n => ((2 : ℝ≥0) ^ seedLen n)⁻¹) :
     MLKEMROMINDCCA P H hkLen seedLen keyLen := by
   intro A hA
+  have hhk : ComputableInPolyTime hkLen encUnary encUnary := by
+    rw [show hkLen = fun n => (H n []).length from funext fun n => (hHlen n []).symm]
+    exact ComputableInPolyTime.length_bits.comp
+      (hH.comp (ComputableInPolyTime.id'.prod (ComputableInPolyTime.const [])))
   obtain ⟨k, Control, _, machine, c, d, keyC, keyD, hreplay⟩ :=
     exists_mlkemSavedCoins hP hkeyLen hkLen seedLen hA
   have hfoNeg : Negligible (fun n => Game.advantage
@@ -861,7 +864,6 @@ theorem mlkemTransform_kpkeIdealCoins_romINDCCA_of_decisionModuleLWEWith {P : �
     (hH : ComputableInPolyTime (fun p : ℕ × List Bool => H p.1 p.2)
       (encProd encUnary encBits) encBits)
     {hkLen seedLen keyLen : ℕ → ℕ} (hHlen : ∀ n pk, (H n pk).length = hkLen n)
-    (hhk : ComputableInPolyTime hkLen encUnary encUnary)
     (hseed : ComputableInPolyTime seedLen encUnary encUnary)
     (hkeyLen : ComputableInPolyTime keyLen encUnary encUnary)
     (hmsgNeg : Negligible fun κ => ((2 : ℝ≥0) ^ (P κ).n)⁻¹)
@@ -869,7 +871,7 @@ theorem mlkemTransform_kpkeIdealCoins_romINDCCA_of_decisionModuleLWEWith {P : �
     MLKEMROMINDCCA (kpke P) H hkLen seedLen keyLen :=
   have ⟨hδ, hδneg⟩ := mlkem_family_deltaCorrect_negligible hP hB hsum hB₁ hB₂ htail1 htail2
   mlkem_rom_indcca2_of_indCPA (indCPA_kpkeIdealCoins_of_decisionModuleLWEWith hP hkey hct)
-    (kpke_isEfficient hP) (kpke_ciphertextFits P) hH hHlen hhk hseed hkeyLen hδ hδneg
+    (kpke_isEfficient hP) (kpke_ciphertextFits P) hH hHlen hseed hkeyLen hδ hδneg
     hmsgNeg hseedNeg
 
 end Cslib.Crypto.MLKEM

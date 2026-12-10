@@ -14,20 +14,19 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 /-!
 # Tests for Asymptotic Idealized-K-PKE `MLKEMTransform` ROM IND-CCA2 Security
 
-1. Concrete polynomial-time zero-failure parameter family (`toyZeroFailParams`) with `δ = 0`.
-2. Asymptotic instantiation of
-   `mlkemTransform_kpkeIdealCoins_romINDCCA_of_decisionModuleLWEWith` on `toyZeroFailParams`,
-   discharging all computable/analytic/negligibility hypotheses so only the two
-   `DecisionModuleLWEWith` assumptions remain.
+Instantiates `mlkemTransform_kpkeIdealCoins_romINDCCA_of_decisionModuleLWEWith` on the toy
+parameter family `toyZeroFailParams` (`toyZeroFailParams_mlkemTransform_romINDCCA`), discharging
+all computable, analytic, and negligibility hypotheses so only the two `DecisionModuleLWEWith`
+assumptions remain. Note that `toyZeroFailParams` witnesses joint satisfiability of the
+*non-hardness* hypotheses only: `DecisionModuleLWEWith` fails on `toyZeroFailParams` for odd `κ`
+via `X = -1` evaluation with advantage `Ω(1 / κ)`.
 -/
 
 set_option linter.privateModule false
 
-open Cslib Cslib.Crypto Cslib.Crypto.MLKEM Cslib.Crypto.Protocols
-open Cslib.Crypto.Protocols.FujisakiOkamoto
-open Cslib.Probability Cslib.Probability.PMF
+open Cslib Cslib.Crypto Cslib.Crypto.MLKEM
 open Turing.MultiTapeTM
-open scoped ENNReal NNReal
+open scoped NNReal
 
 namespace CslibFrontierTests.Crypto.MLKEMSecurity
 
@@ -60,20 +59,6 @@ private theorem toyZeroFailParams_roundDiv_eq_zero (κ : ℕ) :
     exact Nat.div_eq_of_lt (by omega)
   simp only [toyZeroFailParams]
   exact ⟨hr, hr⟩
-
-private theorem toyZeroFailParams_detNoise_lt (κ : ℕ) :
-    4 * mlkemDetNoiseBound (toyZeroFailParams κ) + 2 < (toyZeroFailParams κ).q := by
-  have hr := toyZeroFailParams_roundDiv_eq_zero κ
-  dsimp only [mlkemDetNoiseBound]
-  rw [hr.1, hr.2]
-  simp only [toyZeroFailParams]
-  omega
-
-example : ComputableInPolyTime toyZeroFailParams encUnary encParams := by
-  fun_prop [toyZeroFailParams]
-
-example (κ : ℕ) : ((kpke toyZeroFailParams).finitePKE κ).DeltaCorrect 0 :=
-  mlkem_word_perfect_deltaCorrect_zero toyZeroFailParams κ (toyZeroFailParams_detNoise_lt κ)
 
 theorem toyZeroFailParams_mlkemTransform_romINDCCA
     (hkey : DecisionModuleLWEWith (fun κ => (toyZeroFailParams κ).k)
@@ -115,7 +100,7 @@ theorem toyZeroFailParams_mlkemTransform_romINDCCA
       push_cast
       rw [le_div_iff₀ (by positivity)]
       nlinarith)
-    (ComputableInPolyTime.const []) (fun _ _ => rfl) (ComputableInPolyTime.const 0)
+    (ComputableInPolyTime.const []) (fun _ _ => rfl)
     ComputableInPolyTime.id' ComputableInPolyTime.id'
     (negligible_inv_two_pow_comp_of_le (f := fun κ => (toyZeroFailParams κ).n) fun κ => by
       dsimp only [toyZeroFailParams]
