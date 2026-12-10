@@ -1628,6 +1628,7 @@ public import CslibFrontier.Crypto.Protocols.UC.TypedPush.Simulation
 public import CslibFrontier.Computability.Kolmogorov.TimeBounded
 public import CslibFrontier.Privacy.DifferentialPrivacy.Basic
 public import CslibFrontier.Computability.Communication.Disjointness
+public import CslibFrontier.Computability.Circuit.Encoding.LogSpace
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.DyadicParameters.SourceBounds
 public import CslibFrontier.Computability.Circuit.Decomposable.Peeling
 public import CslibFrontier.Logics.Propositional.Algebraic.CNF
@@ -10465,6 +10466,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cuts.Uni
 public import CslibFrontier.Algorithms.Lean.SteinerTree.Hardness
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.Concrete
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Frontend.Time
+public import CslibFrontier.Computability.Circuit.Boolean.Modular.LogSpace
 public import CslibFrontier.Computability.Complexity.Classes.A0PP
 public import CslibFrontier.Foundations.Probability.Combinatorics.BinomialRandomGraph.ConnectivityThreshold
 public import CslibFrontier.Foundations.Data.Finset.SymmDiff
