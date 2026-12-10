@@ -11623,6 +11623,7 @@ public import CslibFrontier.Computability.Kolmogorov.CanonicalMatcher
 public import CslibFrontier.Foundations.GroupTheory.Calibration.Basic
 public import CslibFrontier.Algorithms.Lean.LexBFS.Chordal
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.CSP.NodeStep
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Security
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.HittingSet
 public import CslibFrontier.Algorithms.WordRAM.ClauseCode
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
