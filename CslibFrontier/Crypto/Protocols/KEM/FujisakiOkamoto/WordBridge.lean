@@ -96,6 +96,11 @@ filters that agree on represented caches.
 * `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.isPPTOn_challengeWords`,
   `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.mem_support_challengeWords`: the challenge words
   are sampled in polynomial time and contain every honest challenge.
+* `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.withRO_queryG`,
+  `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.withRO_queryH`,
+  `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.represents_withRO_queryG`,
+  `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.represents_withRO_queryH`: one word `G` or `H`
+  query and the typed lazy oracle it represents.
 * `Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.IsEfficient.exists_typedAdversary`: the word games
   are the typed games, and the native reductions' IND-CPA advantages are the typed reductions'.
 
@@ -363,17 +368,22 @@ private theorem isHQuery_encHQuery (n : ℕ) (m : BitString (P.msgLen n)) (c : P
   rw [hQueryDecoder.decode_enc, hKeyEmb_apply]
   simp [c.property]
 
-private theorem withRO_queryG (n : ℕ) (m : List Bool) :
+/-- A word `G` query runs the word oracle `G` and reads `coinLen n` bits of its answer. -/
+theorem withRO_queryG (n : ℕ) (m : List Bool) :
     P.withRO keyLen n (P.queryG n m) =
       List.take (P.coinLen n) <$> P.roWordOracle keyLen n (.G, m) := by
   simp only [withRO, queryG, OracleComp.interpret_map, ProbOracleComp.interpret_query]
 
-private theorem withRO_queryH (n : ℕ) (x : List Bool × List Bool) :
+/-- A word `H` query runs the word oracle `H` on the ordinary encoding and reads `keyLen n` bits of
+its answer. -/
+theorem withRO_queryH (n : ℕ) (x : List Bool × List Bool) :
     P.withRO keyLen n (queryH keyLen n x) =
       List.take (keyLen n) <$> P.roWordOracle keyLen n (.H, encHQuery (false, x)) := by
   simp only [withRO, queryH, OracleComp.interpret_map, ProbOracleComp.interpret_query]
 
-private theorem represents_withRO_queryG (n : ℕ) (m : BitString (P.msgLen n)) :
+/-- One `G` call: the typed lazy oracle `G` at `m` represents the word `G` query at
+`List.ofFn m`. -/
+theorem represents_withRO_queryG (n : ℕ) (m : BitString (P.msgLen n)) :
     Represents (cacheRep P keyLen n) List.ofFn
       (roHashG (CT := P.Ciphertext n) (K := BitString (keyLen n))
         (ProbComp.uniform (BitString (P.coinLen n))) m)
@@ -382,7 +392,9 @@ private theorem represents_withRO_queryG (n : ℕ) (m : BitString (P.msgLen n)) 
   exact (represents_roHashG n m).map_right.congr_fun fun r =>
     List.take_of_length_le (by simp)
 
-private theorem represents_withRO_queryH (n : ℕ) (m : BitString (P.msgLen n))
+/-- One `H` call: the typed lazy oracle `H` at `(false, m, c)` represents the word `H` query at
+`(List.ofFn m, c)`. -/
+theorem represents_withRO_queryH (n : ℕ) (m : BitString (P.msgLen n))
     (c : P.Ciphertext n) :
     Represents (cacheRep P keyLen n) List.ofFn
       (roHashH (M := BitString (P.msgLen n)) (R := BitString (P.coinLen n))
