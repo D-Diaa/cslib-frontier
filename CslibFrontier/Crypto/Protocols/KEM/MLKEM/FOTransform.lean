@@ -21,7 +21,7 @@ import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Programming
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Represented
-import CslibFrontier.Languages.Probabilistic.Simulation
+import CslibFrontier.Languages.Probabilistic.Simulation.Log
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -645,10 +645,9 @@ private theorem mlkem_advantage_eagerIndCcaGame_eagerFbGame_le {PK SK M R Hk Z C
     pmf_hoist (ProbComp.eval sampleMsg)
     peel_binds m
     conv_lhs =>
-      rw [pi_eq_bind_map_resample_injective (ProbComp.eval sampleKey)
-        (e := fun ct : CT => (z, ct)) (fun _ _ h => by simpa using h)
-        (fun x => x.1 = z ∧ mlkemElig pke H ks.1 ks.2 G m x.2) Prod.snd
-        (fun ⟨z', c⟩ ⟨hz, _⟩ => by subst hz; rfl), _root_.PMF.bind_bind]
+      rw [pi_eq_bind_map_resample_injOn (ProbComp.eval sampleKey)
+        (fun x : Z × CT => x.1 = z ∧ mlkemElig pke H ks.1 ks.2 G m x.2) Prod.snd
+        (fun ⟨_, _⟩ h₁ ⟨_, _⟩ h₂ hc => by simp_all), _root_.PMF.bind_bind]
     peel_binds J
     rw [_root_.PMF.bind_map]
     peel_binds Jfb
@@ -878,18 +877,10 @@ private theorem advantage_bind_le_of_pointwise {Ω : Type} (μ : PMF Ω)
     (h : ∀ ω b, (Game.advantage (G₁ ω b) (G₂ ω b) : ℝ) ≤ ε) :
     (Game.advantage (μ.bind (G₁ · false)) (μ.bind (G₁ · true)) : ℝ) ≤
       (Game.advantage (μ.bind (G₂ · false)) (μ.bind (G₂ · true)) : ℝ) + 2 * (ε : ℝ) := by
-  have hbd (b : Bool) : (Game.advantage (μ.bind (G₁ · b)) (μ.bind (G₂ · b)) : ℝ) ≤ ε := by
-    have hsum : (∑' ω, μ ω * (ε : ℝ≥0∞)) = ε := by
-      rw [ENNReal.tsum_mul_right, _root_.PMF.tsum_coe, one_mul]
-    have hcl : CloseTo (μ.bind (G₁ · b)) (μ.bind (G₂ · b)) ε := by
-      rw [← hsum]
-      refine CloseTo.bind_right_tsum _ fun ω _ => Game.closeTo_iff_coe_advantage_le.mpr ?_
-      exact (ENNReal.ofReal_coe_nnreal.symm.trans_le
-        (ENNReal.ofReal_le_ofReal (h ω b))).trans_eq ENNReal.ofReal_coe_nnreal
-    have hc := Game.closeTo_iff_coe_advantage_le.mp hcl
-    ennreal_to_real using hc
   have htri := Game.advantage_four_le (fun b => μ.bind (G₁ · b)) (fun b => μ.bind (G₂ · b))
-    (hbd false) (le_refl _) (hbd true)
+    (Game.advantage_bind_le μ (G₁ · false) (G₂ · false) (fun ω => h ω false))
+    (le_refl _)
+    (Game.advantage_bind_le μ (G₁ · true) (G₂ · true) (fun ω => h ω true))
   linarith
 
 /-- **Concrete per-instance classical-ROM IND-CCA2 advantage bound for `MLKEMTransform`**
