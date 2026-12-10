@@ -198,4 +198,29 @@ example (F : ReInsPIReFamily) [∀ κ, NeZero (F.q κ)] [Fact F.p.Prime] (hp : F
   rw [hpow] at h
   exact h
 
+/-- External checks for the asymptotic vReinsPIRe security theorems at `N = 4, κ_mac = 2`. -/
+example (F : ReInsPIReFamily) [∀ κ, NeZero (F.q κ)] [Fact F.p.Prime]
+    (D : Matrix (Fin 4) (Fin 3) (ZMod F.p)) (i₀ i₁ : Fin 4) (hF : F.IsPolyTime)
+    (hcirc : InspiRING.AutomorphCircularSecure F.m (fun _ => (1 + 2) * 4) F.q F.bDec F.ℓ
+      (fun κ => F.secretLaw κ) (fun κ => F.kskErrorLaw κ)
+      (fun κ => F.queryErrorLaw ((1 + 2) * 4) κ))
+    (hlwe : DecisionModuleLWEWith (fun _ => (1 + 2) * 4) (fun _ => 1)
+      (fun κ => 2 ^ F.m κ) F.q (fun κ => F.secretLaw κ)
+      (fun κ => F.queryErrorLaw ((1 + 2) * 4) κ))
+    (A : ℕ → List Bool → ProbComp ((Fin 3 → ZMod F.p) × (Fin 2 → Fin 3 → ZMod F.p)))
+    (hA : ∀ (M : Matrix (Fin 2) (Fin 4) (ZMod F.p)) (γ : Fin 2 → ZMod F.p),
+      IsPPT Turing.MultiTapeTM.encBool (fun κ qW => (fun yz =>
+        decide (yz.1 ≠ D i₀ ∧ vReinsPIReVerify (vReinsPIReDigest M D) γ yz.1 yz.2 = true)) <$>
+        A κ qW)) :
+    Negligible (fun κ => Game.advantage
+      (vReinsPIReCheatGame D i₀ (fun M γ => vReinsPIReClientViewAt F 4 2 M γ i₀ κ)
+        (fun qW => ProbComp.eval (A κ qW)))
+      (vReinsPIReCheatGame D i₀ (fun _ _ => vReinsPIReDummyView F 4 2 κ)
+        (fun qW => ProbComp.eval (A κ qW)))) ∧
+    ComputationallyIndistinguishable
+      (vReinsPIReClientView F 4 2 i₀) (vReinsPIReClientView F 4 2 i₁) :=
+  ⟨vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure
+      F D i₀ hF hcirc hlwe A hA,
+    vReinsPIRe_client_private_of_automorphCircularSecure F i₀ i₁ hF hcirc hlwe⟩
+
 end CslibFrontierTests.Crypto.ComputationalPIRVReInsPIRe

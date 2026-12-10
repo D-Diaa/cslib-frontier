@@ -26,10 +26,11 @@ server that sees the encrypted query:
   `(1 / p) ^ κ_mac` plus its advantage between the real cheating game and the ideal one, in which it
   sees the key-independent `vReinsPIReDummyView` (reduction to
   `vReinsPIRe_statistical_soundness_le`).
-* `vReinsPIRe_computational_soundness_negligible`: under `InspiRING.AutomorphCircularSecure` and
-  rank-1 `DecisionModuleLWEWith`, that advantage is negligible.
-* `vReinsPIRe_client_private`: the client views for any two target indices are computationally
-  indistinguishable under the same assumptions.
+* `vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure`: under
+  `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`, that advantage is
+  negligible.
+* `vReinsPIRe_client_private_of_automorphCircularSecure`: the client views for any two target
+  indices are computationally indistinguishable under the same assumptions.
 
 ## Scope
 
@@ -48,11 +49,11 @@ primary-source internal theorem/section locators or `register_result` entries ar
   `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReDummyView`
 * `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReCheatGame`
 
-## Main results
+## Main results (in `Cslib.Crypto.Protocols.PIR.Computational`)
 
-* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_computational_soundness_le`
-* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_computational_soundness_negligible`
-* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRe_client_private`
+* `vReinsPIRe_computational_soundness_le`
+* `vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure`
+* `vReinsPIRe_client_private_of_automorphCircularSecure`
 
 ## References
 
@@ -211,11 +212,12 @@ private theorem negligible_advantage_uniform_bind {α : Type*} [Fintype α] [Non
   exact Finset.single_le_sum (f := fun x => Game.advantage (g₁ x κ) (g₂ x κ))
     (fun _ _ => bot_le) (Finset.mem_univ a)
 
-/-- **Computational soundness (asymptotic)**: under InspiRING automorphism circular security and
-rank-1 decision Module-LWE, for any server `A` whose cheating predicate is PPT for every fixed MAC
-key, the real-versus-ideal cheating advantage in `vReinsPIRe_computational_soundness_le` is
-negligible. -/
-theorem vReinsPIRe_computational_soundness_negligible (F : ReInsPIReFamily)
+/-- Intermediate step toward asymptotic vReinsPIRe soundness under
+`InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`: for any server `A` whose
+cheating predicate is PPT for every fixed MAC key, the real-versus-ideal cheating advantage in
+`vReinsPIRe_computational_soundness_le` is negligible. -/
+theorem vReinsPIRe_computational_soundness_negligible_of_automorphCircularSecure
+    (F : ReInsPIReFamily)
     [∀ κ, NeZero (F.q κ)] [Fact F.p.Prime] {κ_mac N W : ℕ}
     (D : Matrix (Fin N) (Fin W) (ZMod F.p)) (iStar : Fin N) (hF : F.IsPolyTime)
     (hcirc : InspiRING.AutomorphCircularSecure F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
@@ -255,10 +257,11 @@ theorem vReinsPIRe_computational_soundness_negligible (F : ReInsPIReFamily)
       (computableInPolyTime_vReinsPIRePlainMsg F hF.q_poly N κ_mac mg.1 mg.2 iStar)
       (computableInPolyTime_zeroMsg F) hcirc hlwe _ (hA mg.1 mg.2)
 
-/-- **Client query privacy**: under InspiRING automorphism circular security and rank-1 decision
-Module-LWE, the vReinsPIRe client views for any two target indices are computationally
-indistinguishable. -/
-theorem vReinsPIRe_client_private (F : ReInsPIReFamily) [∀ κ, NeZero (F.q κ)] [NeZero F.p]
+/-- Intermediate step toward vReinsPIRe query privacy under `InspiRING.AutomorphCircularSecure`
+and rank-1 `DecisionModuleLWEWith`: the vReinsPIRe client views for any two target indices are
+computationally indistinguishable. -/
+theorem vReinsPIRe_client_private_of_automorphCircularSecure (F : ReInsPIReFamily)
+    [∀ κ, NeZero (F.q κ)] [NeZero F.p]
     {κ_mac N : ℕ} (i₀ i₁ : Fin N) (hF : F.IsPolyTime)
     (hcirc : InspiRING.AutomorphCircularSecure F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
       (fun κ => F.secretLaw κ) (fun κ => F.kskErrorLaw κ)
