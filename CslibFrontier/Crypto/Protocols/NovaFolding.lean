@@ -54,10 +54,11 @@ Model boundaries and out-of-scope items:
   `nova_fold_interactive_soundness_le_of_gW_binding` are information-theoretic steps requiring
   `vecPedersen ck.gW ck.h` to be perfectly binding on witness vectors (`v₁ = v₂` whenever
   commitments collide). That hypothesis holds in free `ZMod q`-modules of rank `≥ n + 1`
-  (witnessed in `CslibFrontierTests.Crypto.NovaFolding`), and is always false in prime-order
-  groups `F.Carrier d` whenever `n ≥ 1`; over prime-order groups, use the deterministic
-  extractor `nova_fold_threeChallenge_extract` / `nova_fold_threeChallenge_extract_standard`, which
-  outputs either valid openings or an explicit `DLRelation`.
+  (witnessed in `CslibFrontierTests.Crypto.NovaFolding`), and fails in prime-order groups
+  `F.Carrier d` whenever `n ≥ 1` with `h ≠ 0` (every hiding Pedersen key) or whenever `n ≥ 2`;
+  over prime-order groups, use the deterministic extractor `nova_fold_threeChallenge_extract` /
+  `nova_fold_threeChallenge_extract_standard`, which outputs either valid openings or an explicit
+  `DLRelation`.
 * Section 8 proves iterated accumulator-folding completeness and `O(N)` `novaIVCVerifierFold`
   transcript replay over lists of standard R1CS instances; it does **not** formalize
   state-transition chaining `z_{i+1} = F(z_i)`, recursive verifier arithmetization, cycle-of-curves
@@ -87,9 +88,7 @@ Model boundaries and out-of-scope items:
 * `Cslib.Crypto.Protocols.NovaFolding.novaCrossTerm`,
   `Cslib.Crypto.Protocols.NovaFolding.novaFoldInstance`,
   `Cslib.Crypto.Protocols.NovaFolding.novaFoldWitness`: Nova folding step.
-* `Cslib.Crypto.Protocols.NovaFolding.novaExtractW`,
-  `Cslib.Crypto.Protocols.NovaFolding.novaExtractE`,
-  `Cslib.Crypto.Protocols.NovaFolding.novaExtractThreeChallenge`,
+* `Cslib.Crypto.Protocols.NovaFolding.novaExtractThreeChallenge`,
   `Cslib.Crypto.Protocols.NovaFolding.novaExtractThreeChallengeStandard`: deterministic 3-challenge
   extractors.
 * `Cslib.Crypto.Protocols.NovaFolding.NovaIVCStep`,
@@ -669,7 +668,7 @@ variable {q m l n : ℕ} [Fact q.Prime]
 
 /-- Deterministic `2 × 2` Vandermonde witness extractor from two folded witnesses at distinct
 challenges `r₀, r₁ : ZMod q`, returning `((W₁, rW₁), (W₂, rW₂))`. -/
-def novaExtractW (r₀ r₁ : ZMod q) (W'₀ W'₁ : RelaxedR1CSWitness q m n) :
+private def novaExtractW (r₀ r₁ : ZMod q) (W'₀ W'₁ : RelaxedR1CSWitness q m n) :
     ((Fin n → ZMod q) × ZMod q) × ((Fin n → ZMod q) × ZMod q) :=
   let M := vandermonde2Inv r₀ r₁
   let W₁ := M 0 0 • W'₀.W + M 0 1 • W'₁.W
@@ -681,7 +680,7 @@ def novaExtractW (r₀ r₁ : ZMod q) (W'₀ W'₁ : RelaxedR1CSWitness q m n) :
 /-- Deterministic `3 × 3` Vandermonde error-vector extractor from three folded witnesses at
 pairwise distinct challenges `r₀, r₁, r₂ : ZMod q`, returning
 `((E₁, rE₁), (T, rT), (E₂, rE₂))`. -/
-def novaExtractE (r₀ r₁ r₂ : ZMod q) (W'₀ W'₁ W'₂ : RelaxedR1CSWitness q m n) :
+private def novaExtractE (r₀ r₁ r₂ : ZMod q) (W'₀ W'₁ W'₂ : RelaxedR1CSWitness q m n) :
     ((Fin m → ZMod q) × ZMod q) ×
       ((Fin m → ZMod q) × ZMod q) ×
       ((Fin m → ZMod q) × ZMod q) :=
@@ -1033,9 +1032,10 @@ variable {q m l n : ℕ} [Fact q.Prime]
 
 /-- **Information-Theoretic 3-Special Soundness Cardinality Bound**: information-theoretic
 perfectly-binding-key step (not computational soundness in prime-order Pedersen groups, where
-`ck.gW` admits discrete-log collisions whenever `n ≥ 1`). If at least one of `(U₁, U₂)` is
-unsatisfiable and `vecPedersen ck.gW ck.h` is binding on witness vectors, any deterministic prover
-response map `P : ZMod q → RelaxedR1CSWitness q m n` is accepted on at most `2` challenges. -/
+`vecPedersen ck.gW ck.h` admits discrete-log collisions whenever `n ≥ 1` with `ck.h ≠ 0` — i.e.,
+every hiding Pedersen key — or whenever `n ≥ 2`). If at least one of `(U₁, U₂)` is unsatisfiable
+and `vecPedersen ck.gW ck.h` is binding on witness vectors, any deterministic prover response map
+`P : ZMod q → RelaxedR1CSWitness q m n` is accepted on at most `2` challenges. -/
 theorem nova_fold_accepting_card_le_two_of_gW_binding {G : Type*} [AddCommGroup G]
     [Module (ZMod q) G] [DecidableEq G]
     (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n)
@@ -1082,10 +1082,11 @@ theorem nova_fold_accepting_card_le_two_of_gW_binding {G : Type*} [AddCommGroup 
 
 /-- **Information-Theoretic Soundness Error `≤ 2 / q` under `gW`-Binding**:
 information-theoretic perfectly-binding-key step (not computational soundness in prime-order
-Pedersen groups, where `ck.gW` admits discrete-log collisions whenever `n ≥ 1`). For a uniform
-random verifier challenge `r ← PMF.uniformOfFintype (ZMod q)`, if either input instance is
-unsatisfiable and `vecPedersen ck.gW ck.h` is binding on witness vectors, any prover response map
-`P` succeeds with probability at most `2 / q`. -/
+Pedersen groups, where `vecPedersen ck.gW ck.h` admits discrete-log collisions whenever `n ≥ 1`
+with `ck.h ≠ 0` — i.e., every hiding Pedersen key — or whenever `n ≥ 2`). For a uniform random
+verifier challenge `r ← PMF.uniformOfFintype (ZMod q)`, if either input instance is unsatisfiable
+and `vecPedersen ck.gW ck.h` is binding on witness vectors, any prover response map `P` succeeds
+with probability at most `2 / q`. -/
 theorem nova_fold_interactive_soundness_le_of_gW_binding {G : Type*} [AddCommGroup G]
     [Module (ZMod q) G] [DecidableEq G]
     (S : R1CSInstance (ZMod q) m l n) (ck : NovaCommitmentKey q G m n)

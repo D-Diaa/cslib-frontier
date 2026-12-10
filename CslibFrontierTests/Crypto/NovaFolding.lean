@@ -7,10 +7,11 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-public import CslibFrontier.Crypto.Protocols.NovaFolding
-public import CslibFrontier.Probability.PMF.Uniform
-public import Mathlib.Algebra.Field.ZMod
+import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
+import CslibFrontier.Crypto.Protocols.NovaFolding
+import Mathlib.Algebra.Field.ZMod
 import Mathlib.Tactic.FinCases
+import Mathlib.Tactic.NormNum.Prime
 
 /-!
 # Concrete and Boundary Tests for Nova Relaxed R1CS Folding
@@ -26,15 +27,15 @@ Concrete `ZMod 17`, `PrimeOrderGroupFamily`, and free-module checks exercising
    `novaExtractThreeChallenge_eq_inr_of_foldWitness_ne` and via a genuine 3-satisfying `ZMod 17`
    colliding instance exercising `nova_fold_threeChallenge_extract` and
    `nova_fold_threeChallenge_extract_standard`.
-4. `PrimeOrderGroupFamily` composition of `nova_fold_threeChallenge_extract` with
-   `extractDL_of_fin_one_dlRelation` and `extractDL_of_dlRelation`, plus
+4. Concrete `schnorrGroups` `(23, 11, 2)` witness composing `nova_fold_threeChallenge_extract`,
+   `extractDL_of_fin_one_dlRelation`, `extractDL_of_dlRelation`, and
    `vecPedersenLaw_perfectHiding`.
 5. Free `ZMod 17`-module (`Fin 5 → ZMod 17`) instantiation witnessing `ck.gW`-binding non-vacuously
    and firing `nova_fold_accepting_card_le_two_of_gW_binding` and
    `nova_fold_interactive_soundness_le_of_gW_binding` on an unsatisfiable target.
 -/
 
-@[expose] public section
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.Crypto.NovaFolding
 
@@ -190,6 +191,7 @@ theorem novaFold_zmod17_dlRelation_witness :
       (novaFoldInstance U₁ U₂ commT 3).IsSatisfied colR1CS17 colKey17 W'₂_cheat ∧
       ∃ rel : DLRelation 17 1 2,
         novaExtractThreeChallenge (1 : ZMod 17) 2 3 W'₀ W'₁ W'₂_cheat = Sum.inr rel ∧
+        novaExtractThreeChallengeStandard (1 : ZMod 17) 2 3 W'₀ W'₁ W'₂_cheat = Sum.inr rel ∧
         IsNontrivialDLRelation colKey17 rel ∧ rel.aW ≠ 0 ∧ rel.aE = 0 := by
   intro W₁ W₂ T commT U₁ U₂ W'₀ W'₁ W'₂_cheat
   have hs₁ : colR1CS17.IsSatisfied ![2] ![2, 0] := by
@@ -212,45 +214,126 @@ theorem novaFold_zmod17_dlRelation_witness :
     decide
   have hext_eq := novaExtractThreeChallenge_eq_inr_of_foldWitness_ne (q := 17) (r₂ := 3)
     (by decide : (1 : ZMod 17) ≠ 2) W₁ W₂ T 4 W'₂_cheat hne
+  have hext_std_eq : novaExtractThreeChallengeStandard (1 : ZMod 17) 2 3 W'₀ W'₁ W'₂_cheat =
+      Sum.inr ⟨W₁.W + (3 : ZMod 17) • W₂.W - W'₂_cheat.W, 0,
+        W₁.rW + (3 : ZMod 17) * W₂.rW - W'₂_cheat.rW⟩ := by
+    dsimp only [W'₀, W'₁]
+    simp only [novaExtractThreeChallengeStandard, hext_eq]
   have hext_spec := nova_fold_threeChallenge_extract colR1CS17 colKey17 U₁ U₂ commT
     (by decide : (1 : ZMod 17) ≠ 2) (by decide) (by decide) W'₀ W'₁ W'₂_cheat hsat₀ hsat₁ hsat₂
+  have hext_std := nova_fold_threeChallenge_extract_standard colR1CS17 colKey17 U₁
+    (vecPedersen colKey17.gW colKey17.h W₂.W 2) ![3] commT
+    (by decide : (1 : ZMod 17) ≠ 2) (by decide) (by decide) W'₀ W'₁ W'₂_cheat hsat₀ hsat₁ hsat₂
   rw [hext_eq] at hext_spec
-  exact ⟨hsat₀, hsat₁, hsat₂, _, hext_eq, hext_spec⟩
+  rw [hext_std_eq] at hext_std
+  exact ⟨hsat₀, hsat₁, hsat₂, _, hext_eq, hext_std_eq, hext_std, hext_spec.2.1, hext_spec.2.2⟩
 
-/-- End-to-end `PrimeOrderGroupFamily` composition: for `n = 1`, `gW = ![F.generator d]`, and
-`h = α • F.generator d` (`h ≠ 0`), vector Pedersen is perfectly hiding
-(`vecPedersenLaw_perfectHiding`) and any `Sum.inr` relation emitted by
-`nova_fold_threeChallenge_extract` recovers the trapdoor `α` via `extractDL_of_fin_one_dlRelation`
-and `extractDL_of_dlRelation`. -/
-theorem novaFold_primeOrder_dl_extract_and_hiding (F : PrimeOrderGroupFamily) (d : F.Desc)
-    (α : ZMod (F.order d)) (hh : α • F.generator d ≠ 0) {m l : ℕ}
-    (S : R1CSInstance (ZMod (F.order d)) m l 1)
-    (γE : Fin m → ZMod (F.order d)) (U₁ U₂ : CommittedRelaxedR1CS (F.order d) (F.Carrier d) m l)
-    (commT : F.Carrier d) {r₀ r₁ r₂ : ZMod (F.order d)}
-    (h01 : r₀ ≠ r₁) (h02 : r₀ ≠ r₂) (h12 : r₁ ≠ r₂)
-    (W'₀ W'₁ W'₂ : RelaxedR1CSWitness (F.order d) m 1)
-    (hsat₀ : (novaFoldInstance U₁ U₂ commT r₀).IsSatisfied S
-      ⟨fun _ => 1 • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩ W'₀)
-    (hsat₁ : (novaFoldInstance U₁ U₂ commT r₁).IsSatisfied S
-      ⟨fun _ => 1 • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩ W'₁)
-    (hsat₂ : (novaFoldInstance U₁ U₂ commT r₂).IsSatisfied S
-      ⟨fun _ => 1 • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩ W'₂)
-    {rel : DLRelation (F.order d) m 1}
-    (hinr : novaExtractThreeChallenge r₀ r₁ r₂ W'₀ W'₁ W'₂ = Sum.inr rel) :
-    vecPedersenLaw F d (fun _ : Fin 1 => F.generator d) (α • F.generator d) ![0] =
-        vecPedersenLaw F d (fun _ : Fin 1 => F.generator d) (α • F.generator d) ![1] ∧
-      rel.b ≠ 0 ∧ (-rel.b)⁻¹ * rel.aW 0 = α ∧
-      (-rel.b)⁻¹ * ((∑ i, rel.aW i * 1) + ∑ j, rel.aE j * γE j) = α := by
-  have hext := nova_fold_threeChallenge_extract S
-    ⟨fun _ => 1 • F.generator d, fun j => γE j • F.generator d, α • F.generator d⟩
-    U₁ U₂ commT h01 h02 h12 W'₀ W'₁ W'₂ hsat₀ hsat₁ hsat₂
-  rw [hinr] at hext
-  rcases hext with ⟨hrel, haW, haE⟩
-  have hfin1 := extractDL_of_fin_one_dlRelation F d (fun j => γE j • F.generator d) α
-    (by simpa only [one_smul] using hrel.1) haE haW
-  have hgen := extractDL_of_dlRelation F d (fun _ => 1) γE α
-    (by simpa only [one_smul] using hrel.1) hfin1.1
-  exact ⟨vecPedersenLaw_perfectHiding F d _ hh ![0] ![1], hfin1.1, hfin1.2, hgen⟩
+private def schnorrDesc23 : schnorrGroups.Desc :=
+  ⟨(23, 11, 2), ⟨by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩⟩
+
+private abbrev Q23 : Type := ZMod (schnorrGroups.order schnorrDesc23)
+
+private abbrev G23 : Type := schnorrGroups.Carrier schnorrDesc23
+
+private def schnorrKey23 : NovaCommitmentKey (schnorrGroups.order schnorrDesc23) G23 1 1 where
+  gW _ := (1 : Q23) • schnorrGroups.generator schnorrDesc23
+  gE _ := (1 : Q23) • schnorrGroups.generator schnorrDesc23
+  h := (2 : Q23) • schnorrGroups.generator schnorrDesc23
+
+private def zeroR1CS11 : R1CSInstance Q23 1 1 1 where
+  A := 0
+  B := 0
+  C := 0
+
+/-- Concrete `schnorrGroups` (`(23, 11, 2)`) witness discharging all hypotheses of
+`nova_fold_threeChallenge_extract`, `extractDL_of_fin_one_dlRelation`, `extractDL_of_dlRelation`,
+and `vecPedersenLaw_perfectHiding` for trapdoor `α = 2` and `γE = ![1]`. -/
+theorem novaFold_schnorr23_dl_extract_and_hiding :
+    let g := schnorrGroups.generator schnorrDesc23
+    let W₁ : RelaxedR1CSWitness (schnorrGroups.order schnorrDesc23) 1 1 :=
+      toRelaxedWitness ![3] 1
+    let W₂ : RelaxedR1CSWitness (schnorrGroups.order schnorrDesc23) 1 1 :=
+      toRelaxedWitness ![4] 2
+    let U₁ : CommittedRelaxedR1CS (schnorrGroups.order schnorrDesc23) G23 1 1 :=
+      toCommittedRelaxed (vecPedersen schnorrKey23.gW schnorrKey23.h W₁.W 1) ![3]
+    let U₂ : CommittedRelaxedR1CS (schnorrGroups.order schnorrDesc23) G23 1 1 :=
+      toCommittedRelaxed (vecPedersen schnorrKey23.gW schnorrKey23.h W₂.W 2) ![4]
+    let commT : G23 := 0
+    let W'₀ := novaFoldWitness W₁ W₂ 0 0 1
+    let W'₁ := novaFoldWitness W₁ W₂ 0 0 2
+    let W'₂_cheat : RelaxedR1CSWitness (schnorrGroups.order schnorrDesc23) 1 1 :=
+      { novaFoldWitness W₁ W₂ 0 0 3 with
+        W := (novaFoldWitness W₁ W₂ 0 0 3).W + ![2]
+        rW := (novaFoldWitness W₁ W₂ 0 0 3).rW + (-1) }
+    vecPedersenLaw schnorrGroups schnorrDesc23 (fun _ : Fin 1 => g) ((2 : Q23) • g) ![0] =
+        vecPedersenLaw schnorrGroups schnorrDesc23 (fun _ : Fin 1 => g) ((2 : Q23) • g) ![1] ∧
+      (novaFoldInstance U₁ U₂ commT 1).IsSatisfied zeroR1CS11 schnorrKey23 W'₀ ∧
+      (novaFoldInstance U₁ U₂ commT 2).IsSatisfied zeroR1CS11 schnorrKey23 W'₁ ∧
+      (novaFoldInstance U₁ U₂ commT 3).IsSatisfied zeroR1CS11 schnorrKey23 W'₂_cheat ∧
+      ∃ rel : DLRelation (schnorrGroups.order schnorrDesc23) 1 1,
+        novaExtractThreeChallenge (1 : Q23) 2 3 W'₀ W'₁ W'₂_cheat = Sum.inr rel ∧
+        IsNontrivialDLRelation schnorrKey23 rel ∧ rel.aE = 0 ∧ rel.b ≠ 0 ∧
+        (-rel.b)⁻¹ * rel.aW 0 = (2 : Q23) ∧
+        (-rel.b)⁻¹ * ((∑ i, rel.aW i * (1 : Q23)) + ∑ j, rel.aE j * (1 : Q23)) =
+          (2 : Q23) := by
+  intro g W₁ W₂ U₁ U₂ commT W'₀ W'₁ W'₂_cheat
+  have hh : (2 : Q23) • g ≠ 0 := by
+    intro h0
+    have h0' : (2 : Q23) • schnorrGroups.generator schnorrDesc23 =
+        (0 : Q23) • schnorrGroups.generator schnorrDesc23 := by
+      simpa only [zero_smul] using h0
+    exact (by decide : (2 : Q23) ≠ 0)
+      (schnorrGroups.smul_generator_injective schnorrDesc23 h0')
+  have hU₁ : U₁.IsSatisfied zeroR1CS11 schnorrKey23 W₁ :=
+    (isSatisfied_toCommittedRelaxed_iff zeroR1CS11 schnorrKey23 _ ![3] W₁.W 1).mpr
+      ⟨rfl, by simp [R1CSInstance.IsSatisfied, zeroR1CS11]⟩
+  have hU₂ : U₂.IsSatisfied zeroR1CS11 schnorrKey23 W₂ :=
+    (isSatisfied_toCommittedRelaxed_iff zeroR1CS11 schnorrKey23 _ ![4] W₂.W 2).mpr
+      ⟨rfl, by simp [R1CSInstance.IsSatisfied, zeroR1CS11]⟩
+  have hT0 : (0 : Fin 1 → Q23) = novaCrossTerm zeroR1CS11 U₁.u U₁.x W₁.W U₂.u U₂.x W₂.W := by
+    ext i; simp [novaCrossTerm, zeroR1CS11]
+  have hcommT0 : commT = vecPedersen schnorrKey23.gE schnorrKey23.h (0 : Fin 1 → Q23) 0 := by
+    simp [commT]
+  have hsat₀ : (novaFoldInstance U₁ U₂ commT 1).IsSatisfied zeroR1CS11 schnorrKey23 W'₀ := by
+    simpa only [← hT0, ← hcommT0] using
+      nova_fold_complete zeroR1CS11 schnorrKey23 U₁ U₂ W₁ W₂ hU₁ hU₂ 0 1
+  have hsat₁ : (novaFoldInstance U₁ U₂ commT 2).IsSatisfied zeroR1CS11 schnorrKey23 W'₁ := by
+    simpa only [← hT0, ← hcommT0] using
+      nova_fold_complete zeroR1CS11 schnorrKey23 U₁ U₂ W₁ W₂ hU₁ hU₂ 0 2
+  have hsat₂_honest : (novaFoldInstance U₁ U₂ commT 3).IsSatisfied zeroR1CS11 schnorrKey23
+      (novaFoldWitness W₁ W₂ 0 0 3) := by
+    simpa only [← hT0, ← hcommT0] using
+      nova_fold_complete zeroR1CS11 schnorrKey23 U₁ U₂ W₁ W₂ hU₁ hU₂ 0 3
+  have hshift0 : vecPedersen schnorrKey23.gW schnorrKey23.h (![2] : Fin 1 → Q23) (-1) = 0 := by
+    have hcoeff : ((2 : Q23) * 1 + (-1 : Q23) * 2) = 0 := by decide
+    calc vecPedersen schnorrKey23.gW schnorrKey23.h (![2] : Fin 1 → Q23) (-1)
+        = (2 : Q23) • ((1 : Q23) • g) + (-1 : Q23) • ((2 : Q23) • g) := by
+            simp [vecPedersen, schnorrKey23, g]
+      _ = ((2 : Q23) * 1 + (-1 : Q23) * 2) • g := by
+            rw [smul_smul, smul_smul, add_smul]
+      _ = 0 := by rw [hcoeff, zero_smul]
+  have hsat₂ : (novaFoldInstance U₁ U₂ commT 3).IsSatisfied zeroR1CS11 schnorrKey23 W'₂_cheat := by
+    rcases hsat₂_honest with ⟨hE, hW, -⟩
+    refine ⟨hE, ?_, by
+      simp [RelaxedR1CS.IsSatisfied, zeroR1CS11, W'₂_cheat, novaFoldWitness, W₁, W₂,
+        toRelaxedWitness]⟩
+    simpa only [W'₂_cheat, vecPedersen_add, hshift0, add_zero] using hW
+  have hne : W₁.W + (3 : Q23) • W₂.W ≠ W'₂_cheat.W := by
+    unfold W'₂_cheat novaFoldWitness W₁ W₂ toRelaxedWitness
+    decide
+  have hext_eq := novaExtractThreeChallenge_eq_inr_of_foldWitness_ne
+    (q := schnorrGroups.order schnorrDesc23) (r₂ := 3)
+    (by decide : (1 : Q23) ≠ 2) W₁ W₂ 0 0 W'₂_cheat hne
+  have hext_spec := nova_fold_threeChallenge_extract zeroR1CS11 schnorrKey23 U₁ U₂ commT
+    (by decide : (1 : Q23) ≠ 2) (by decide) (by decide) W'₀ W'₁ W'₂_cheat hsat₀ hsat₁ hsat₂
+  rw [hext_eq] at hext_spec
+  rcases hext_spec with ⟨hrel, haW, haE⟩
+  have hfin1 := extractDL_of_fin_one_dlRelation schnorrGroups schnorrDesc23
+    (fun j => (1 : Q23) • g) 2 (by simpa only [schnorrKey23, one_smul] using hrel.1) haE haW
+  have hgen := extractDL_of_dlRelation schnorrGroups schnorrDesc23 (fun _ => 1) (fun _ => 1) 2
+    (by simpa only [schnorrKey23] using hrel.1) hfin1.1
+  exact ⟨vecPedersenLaw_perfectHiding schnorrGroups schnorrDesc23 _ hh ![0] ![1],
+    hsat₀, hsat₁, hsat₂, _, hext_eq, hrel, haE, hfin1.1, hfin1.2, hgen⟩
 
 /-- Standard-basis commitment key in the rank-5 free `ZMod 17`-module `Fin 5 → ZMod 17`. -/
 def freeKey17 : NovaCommitmentKey 17 (Fin 5 → ZMod 17) 2 2 where
