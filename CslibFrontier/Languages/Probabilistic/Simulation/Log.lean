@@ -1,15 +1,13 @@
 /-
-Copyright (c) 2026 Formal Papers Contributors. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger, Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Diaa
+Authors: Samuel Schlesinger, Abdulrahman Diaa
 -/
 
 module
 -- upstream: candidate
 
 public import CslibFrontier.Languages.Probabilistic.Basic
-import CslibFrontier.Languages.Probabilistic.Simulation
-import CslibFrontier.Probability.PMF.Bind
 
 /-!
 # Write-only logging projection for `OracleComp.interpret`
@@ -38,7 +36,7 @@ theorem map_fst_run_interpret_log {ι : Type u} {spec : OracleSpec.{u, v} ι} {�
       program).run s).map Prod.fst = interpret oracle program := by
   induction program using OracleComp.induction generalizing s with
   | pure a =>
-    rw [run_interpret_pure, interpret_pure, Probability.PMF.monad_pure_eq_pure,
+    rw [interpret_pure, StateT.run_pure, interpret_pure, Probability.PMF.monad_pure_eq_pure,
       Probability.PMF.monad_pure_eq_pure, PMF.pure_map]
   | query_bind q cont ih =>
     simp only [PFunctor.FreeM.bind_eq_bind, interpret_bind, interpret_query, StateT.run_bind,
