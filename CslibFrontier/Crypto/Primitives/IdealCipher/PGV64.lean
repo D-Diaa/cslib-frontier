@@ -40,7 +40,7 @@ classification in `pgv_brs_classification`; it reuses `daviesMeyer` from
 `CollisionFinder`, and `collisionGame` from `IdealCipher.Compression`
 (cf. `CslibFrontier.Crypto.Primitives.IdealCipher.CompressionVariants` for non-iterated 2-query
 attacks on `keyMasked` and `keyMaskedInput`). Concrete 4-bit witnesses live in
-`CslibFrontierTests/Crypto/PGV64.lean`.
+`CslibFrontierTests.Crypto.PGV64`.
 
 ## Main results
 
