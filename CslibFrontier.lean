@@ -6020,6 +6020,7 @@ public import CslibFrontier.Foundations.Combinatorics.Digraph.Layered.Subdivisio
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimapReplace
 public import CslibFrontier.Computability.Complexity.Classes.TFNP.CoNP
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.RecordWitness
+public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.VertexJoinComponents
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.DisjointConjunction
 public import CslibFrontier.Computability.Circuit.Frontier.Correlation.Circuit
@@ -12308,6 +12309,7 @@ public import CslibFrontier.Crypto.Computational.BGN
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.Game
 public import CslibFrontier.Foundations.Combinatorics.ImprovedSunflower
 public import CslibFrontier.Logics.Propositional.CuttingPlanes.SemanticLowerBound
+public import CslibFrontier.Crypto.Computational.RLWE.Tensor
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.DHKeyExchange.MultiSession.Certificates
 public import CslibFrontier.Computability.Complexity.Classes.BQP.Amplification
 public import CslibFrontier.GameTheory.Cooperative.Basic
@@ -14132,6 +14134,7 @@ public import CslibFrontier.Foundations.Data.Option
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpTickHealProg.StepDispatch
 public import CslibFrontier.Algorithms.PlantedClique.Encoding
 public import CslibFrontier.Crypto.Protocols.Quantum.Concrete
+public import CslibFrontier.Crypto.Computational.RLWE.CenterLift
 public import CslibFrontier.Languages.Electrical.Port
 public import CslibFrontier.Computability.Complexity.Classes.Advice
 public import CslibFrontier.Computability.WordRAM.ExactNotation

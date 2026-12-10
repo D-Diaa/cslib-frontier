@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.LWE.Module
 public import CslibFrontier.Crypto.Computational.RLWE.BFV.Basic
+public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Tactic.GameHop
@@ -36,7 +37,8 @@ over `Negacyclic (ZMod q) d`:
    realizes ciphertext shifting on `ModuleLWE.encodeSample` words in strict polynomial time
    (`ComputableInPolyTime`) and derives `ComputationallyIndistinguishable` single-ciphertext
    ensembles for fixed deterministic plaintext families `m₀, m₁`.
-3. **Explicit relinearization circular security** (`kskLaw`, `withRelinKeyLaw`,
+3. **Explicit relinearization circular security** (shared `Cslib.Crypto.RLWE.kskLaw`,
+   `withRelinKeyLaw`,
    `withUniformRelinKeyLaw`, `relin_oneTime_advantage_le`, `CircularSecure`,
    `relin_oneTime_indistinguishable_of_circularSecure`): separates the concrete four-hop joint
    `(rlk, ct)` distinguishing advantage into circular-security and Module-LWE terms, and states the
@@ -56,16 +58,15 @@ inspected for internal theorem or section locators.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BFV.pairToCtEquiv`, `Cslib.Crypto.RLWE.BFV.shiftCt`: rank-1 Module-LWE pair
-  identification and ciphertext shift.
-* `Cslib.Crypto.RLWE.BFV.polyLaw`, `Cslib.Crypto.RLWE.BFV.scalePlain`,
-  `Cslib.Crypto.RLWE.BFV.uniformCiphertext`, `Cslib.Crypto.RLWE.BFV.ciphertextLaw`: ciphertext
+* `Cslib.Crypto.RLWE.BFV.shiftCt`: ciphertext shift by a scaled plaintext, applied to the shared
+  rank-1 bridge `Cslib.Crypto.RLWE.pairToCtEquiv`, `Cslib.Crypto.RLWE.polyLaw`,
+  `Cslib.Crypto.RLWE.uniformCiphertext`, and `Cslib.Crypto.RLWE.encodeCiphertext`.
+* `Cslib.Crypto.RLWE.BFV.scalePlain`, `Cslib.Crypto.RLWE.BFV.ciphertextLaw`: ciphertext
   distributions over `Ciphertext d q`.
-* `Cslib.Crypto.RLWE.BFV.scaledMsgCoeffs`, `Cslib.Crypto.RLWE.BFV.encodeCiphertext`,
-  `Cslib.Crypto.RLWE.BFV.encodedEnsemble`: canonical word-level ciphertext encodings and ensembles.
-* `Cslib.Crypto.RLWE.BFV.kskLaw`, `Cslib.Crypto.RLWE.BFV.uniformKSK`,
-  `Cslib.Crypto.RLWE.BFV.withRelinKeyLaw`, `Cslib.Crypto.RLWE.BFV.withUniformRelinKeyLaw`,
-  `Cslib.Crypto.RLWE.BFV.encodeKSK`, `Cslib.Crypto.RLWE.BFV.encodeRelinAndSample`,
+* `Cslib.Crypto.RLWE.BFV.scaledMsgCoeffs`, `Cslib.Crypto.RLWE.BFV.encodedEnsemble`: canonical
+  scaled message residues and encoded ciphertext ensembles.
+* `Cslib.Crypto.RLWE.BFV.withRelinKeyLaw`, `Cslib.Crypto.RLWE.BFV.withUniformRelinKeyLaw`,
+  `Cslib.Crypto.RLWE.BFV.encodeRelinAndSample`,
   `Cslib.Crypto.RLWE.BFV.circularRealEnsemble`, `Cslib.Crypto.RLWE.BFV.circularIdealEnsemble`,
   `Cslib.Crypto.RLWE.BFV.CircularSecure`, `Cslib.Crypto.RLWE.BFV.relinEncodedEnsemble`: unscaled
   relinearization-key laws and the novel circular-security assumption.
@@ -106,19 +107,6 @@ open scoped NNReal
 
 /-! ### Rank-1 Module-LWE Bridge and Concrete Single-Ciphertext Indistinguishability -/
 
-/-- Identification of rank-1, single-sample `(1 × 1)` Module-LWE pairs with `Ciphertext d q`. -/
-@[expose] def pairToCtEquiv (d q : ℕ) :
-    (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) ≃ Ciphertext d q where
-  toFun p := ⟨Negacyclic.ofCoeffs (p.1 0 0), Negacyclic.ofCoeffs (p.2 0)⟩
-  invFun ct := (Matrix.of fun _ _ => ct.mask.coeffs, fun _ => ct.body.coeffs)
-  left_inv p := Prod.ext (Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl)
-    (funext fun i => by fin_cases i; rfl)
-  right_inv _ := rfl
-
-@[simp] theorem pairToCtEquiv_apply (d q : ℕ)
-    (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
-    pairToCtEquiv d q p = ⟨Negacyclic.ofCoeffs (p.1 0 0), Negacyclic.ofCoeffs (p.2 0)⟩ := rfl
-
 /-- Shift an RLWE ciphertext `(mask, body)` by a scaled message `m_scaled`:
 `(mask, body) ↦ (mask, body + m_scaled)`. -/
 @[expose] def shiftCt {d q : ℕ} (m_scaled : Negacyclic (ZMod q) d)
@@ -137,18 +125,9 @@ private def shiftSample {d q : ℕ} (m_scaled : Negacyclic (ZMod q) d)
     Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q) :=
   (pairToCtEquiv d q).symm (shiftCt m_scaled (pairToCtEquiv d q p))
 
-/-- Lift a rank-1 `ModuleLWE` vector law to `Negacyclic (ZMod q) d`. -/
-noncomputable abbrev polyLaw {d q : ℕ} (L : PMF (Fin 1 → Fin d → ZMod q)) :
-    PMF (Negacyclic (ZMod q) d) :=
-  L.map fun v => Negacyclic.ofCoeffs (v 0)
-
 /-- Scaled plaintext embedding `Δ • castPoly (plainLift m)` in `Negacyclic (ZMod q) d`. -/
 @[expose] def scalePlain {d q t : ℕ} (m : Negacyclic (ZMod t) d) : Negacyclic (ZMod q) d :=
   (delta q t : ZMod q) • castPoly (plainLift m)
-
-/-- Uniform distribution over `Ciphertext d q`. -/
-@[expose] noncomputable def uniformCiphertext (d q : ℕ) [NeZero q] : PMF (Ciphertext d q) :=
-  (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map fun p => ⟨p.1, p.2⟩
 
 /-- Distribution of a BFV ciphertext `(a, a * s + e + Δ • m)` encrypting `m`. -/
 @[expose] noncomputable def ciphertextLaw {d q t : ℕ} [NeZero q]
@@ -178,24 +157,6 @@ theorem ciphertextLaw_eq_encrypt {d q t : ℕ} [NeZero q]
     Pi.add_apply, Pi.smul_apply, smul_eq_mul, Int.cast_mul, Int.cast_natCast]
   ring
 
-private theorem uniform_map_mat {d q : ℕ} [NeZero q] :
-    (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q))).map
-        (fun A => Negacyclic.ofCoeffs (A 0 0)) =
-      PMF.uniformOfFintype (Negacyclic (ZMod q) d) := by
-  let eMat : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) ≃ Negacyclic (ZMod q) d :=
-    { toFun := fun A => Negacyclic.ofCoeffs (A 0 0)
-      invFun := fun a => Matrix.of fun _ _ => a.coeffs
-      left_inv := fun A => Matrix.ext fun i j => by fin_cases i; fin_cases j; rfl
-      right_inv := fun _ => rfl }
-  exact PMF.uniformOfFintype_map_equiv eMat
-
-private theorem ofCoeffs_sample_one {d q : ℕ}
-    (A : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q)) (s e : Fin 1 → Fin d → ZMod q) :
-    Negacyclic.ofCoeffs (ModuleLWE.sample A s e 0) =
-      Negacyclic.ofCoeffs (A 0 0) * Negacyclic.ofCoeffs (s 0) + Negacyclic.ofCoeffs (e 0) := by
-  ext i
-  simp [ModuleLWE.sample, moduleSISMap]
-
 private theorem uniform_map_shiftSample {d q : ℕ} [NeZero q]
     (m_scaled : Negacyclic (ZMod q) d) :
     (PMF.uniformOfFintype
@@ -216,7 +177,7 @@ theorem ciphertextLaw_eq_moduleLWE_map {d q t : ℕ} [NeZero q]
   unfold ciphertextLaw ModuleLWE.sampleLaw
   simp only [pmf_norm]
   refine congrArg (PMF.bind _) (funext fun s => ?_)
-  rw [← uniform_map_mat, PMF.bind_map]
+  rw [← uniform_map_ofCoeffs_mat, PMF.bind_map]
   dsimp only [Function.comp_def]
   refine congrArg (PMF.bind _) (funext fun A =>
     congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
@@ -229,12 +190,7 @@ theorem uniform_map_shiftCt {d q : ℕ} [NeZero q] (m_scaled : Negacyclic (ZMod 
         (fun p => shiftCt m_scaled (pairToCtEquiv d q p)) =
       uniformCiphertext d q := by
   unfold uniformCiphertext
-  let eProd : Ciphertext d q ≃ Negacyclic (ZMod q) d × Negacyclic (ZMod q) d :=
-    { toFun := fun ct => (ct.mask, ct.body)
-      invFun := fun p => ⟨p.1, p.2⟩
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
-  relabel_uniform ((pairToCtEquiv d q).trans ((shiftCtEquiv m_scaled).trans eProd))
+  relabel_uniform ((pairToCtEquiv d q).trans ((shiftCtEquiv m_scaled).trans (ctEquivProd d q)))
 
 /-- Concrete single-ciphertext, fixed-two-message symmetric distinguishing advantage bound for BFV
 from rank-1 `ModuleLWE`, valid for any modulus `q` (including powers of two `q = 2^k` with
@@ -339,10 +295,6 @@ private theorem computableInPolyTime_shiftWord
     ComputableInPolyTime.mapWithInput (by polytime) (by polytime)
   polytime
 
-/-- Canonical word-level encoding of a BFV ciphertext via `ModuleLWE.encodeSample`. -/
-@[expose] def encodeCiphertext {d q : ℕ} (ct : Ciphertext d q) : List Bool :=
-  ModuleLWE.encodeSample ((pairToCtEquiv d q).symm ct)
-
 /-- Encoded BFV ciphertext ensemble encrypting plaintext family `m κ` at security parameter `κ`. -/
 @[expose] noncomputable def encodedEnsemble (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (d κ)))
@@ -415,22 +367,6 @@ theorem oneTime_indistinguishable_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, Ne
 
 /-! ### Explicit BFV Relinearization Circular Security -/
 
-/-- Distribution of an unscaled BFV KSK encrypting `2^(j * b) • s_in` under secret `s`
-(no `t` factor on errors). -/
-@[expose] noncomputable def kskLaw {d q : ℕ} (ℓ : ℕ) [NeZero q] (b : ℕ)
-    (errorLaw : PMF (Negacyclic (ZMod q) d))
-    (s s_in : Negacyclic (ZMod q) d) : PMF (KeySwitchKey d q ℓ) :=
-  (PMF.pi fun j : Fin ℓ => do
-    let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
-    let e ← errorLaw
-    return (a, a * s + (2 ^ (j.val * b) : ZMod q) • s_in + e)).map fun f =>
-    ⟨fun j => ⟨(f j).1, (f j).2⟩⟩
-
-/-- Uniform distribution over `KeySwitchKey d q ℓ`. -/
-@[expose] noncomputable def uniformKSK (d q ℓ : ℕ) [NeZero q] : PMF (KeySwitchKey d q ℓ) :=
-  (PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map fun f =>
-    ⟨fun j => ⟨(f j).1, (f j).2⟩⟩
-
 /-- Joint distribution of an unscaled BFV relinearization key (`s^2 → s`) paired with a BFV
 encryption of `m` under the same secret `s`. -/
 @[expose] noncomputable def withRelinKeyLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b : ℕ)
@@ -496,10 +432,6 @@ theorem relin_oneTime_advantage_le {d q t ℓ : ℕ} [NeZero q] (b : ℕ)
     game_trans [evalD (withUniformRelinKeyLaw ℓ secP errP m₀),
       evalD (withUniformRelinKeyLaw ℓ secP errP m₁)] using [le_rfl, hmid, le_rfl]
   exact hchain.trans_eq (by ac_rfl)
-
-/-- Canonical encoding of a BFV key-switching key `ksk : KeySwitchKey d q ℓ`. -/
-@[expose] def encodeKSK {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ) : List Bool :=
-  encList encBits (List.ofFn fun j : Fin ℓ => encodeCiphertext (ksk.entries j))
 
 /-- Canonical encoding of `(rlk, sampleWord)`. -/
 @[expose] def encodeRelinAndSample {d q ℓ : ℕ} (rlk : KeySwitchKey d q ℓ)
@@ -583,7 +515,7 @@ theorem relin_oneTime_indistinguishable_of_circularSecure (d q t b ℓ : ℕ →
       unfold circularRealEnsemble relinEncodedEnsemble withRelinKeyLaw
       simp only [pmf_norm]
       refine congrArg (PMF.bind _) (funext fun s => congrArg (PMF.bind _) (funext fun rlk => ?_))
-      rw [← uniform_map_mat, PMF.bind_map]
+      rw [← uniform_map_ofCoeffs_mat, PMF.bind_map]
       dsimp only [Function.comp_def]
       refine congrArg (PMF.bind _) (funext fun A =>
         congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
