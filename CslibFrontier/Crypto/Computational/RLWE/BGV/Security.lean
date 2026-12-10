@@ -42,7 +42,8 @@ encryption over `Negacyclic (ZMod q) d`:
    `CircularSecure.decisionModuleLWEWith`, `evalKey_fixedMessage_of_circularSecure`): four-hop
    concrete bound separating evaluation-key joint pseudorandomness from rank-1 Module-LWE, plus an
    explicit single-key joint pseudorandomness assumption (`CircularSecure`, novel to this library)
-   for relinearization and Galois automorphism keys paired with a rank-1 sample. Keys are drawn
+   for relinearization and substitution key-switching keys (Galois keys when `Nat.Coprime k d`)
+   paired with a rank-1 sample. Keys are drawn
    with the shared `Cslib.Crypto.RLWE.kskLaw` from the `t`-scaled error law and encoded with
    `Cslib.Crypto.RLWE.encodeKSK`.
 
@@ -54,10 +55,11 @@ evaluation keys, rather than adaptive public-key IND-CPA where an adversary insp
 public key before choosing its challenge. Ciphertext-only confidentiality
 (`fixedMessage_of_moduleLWEWith`, `fixedMessage_of_moduleLWE`) reduces directly to the existing
 standard rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE` assumptions with arbitrary secret and
-error laws. Joint confidentiality with single-key relinearization and automorphism keys
-(`evalKey_fixedMessage_of_circularSecure`) rests on the explicit joint pseudorandomness assumption
-`CircularSecure`, which is novel to this library and implies rank-1 `DecisionModuleLWEWith`
-(`CircularSecure.decisionModuleLWEWith`). Full public-key CPA security, parameter/key generation,
+error laws. Joint confidentiality with single-key relinearization and substitution keys
+(`evalKey_fixedMessage_of_circularSecure`, using Galois keys when `Nat.Coprime k d`) rests on the
+explicit joint pseudorandomness assumption `CircularSecure`, which is novel to this library and
+implies rank-1 `DecisionModuleLWEWith` (`CircularSecure.decisionModuleLWEWith`). Full public-key
+CPA security, parameter/key generation,
 and uniform polynomial scheme runtime certificates belong to the [packed BFV/BGV roadmap
 objective](https://github.com/cslib-community/cslib-frontier/blob/main/roadmap/cryptography.md).
 No primary-source internal theorem/section locators or `register_result` entries are claimed.
@@ -472,13 +474,13 @@ theorem fixedMessage_of_moduleLWE (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
 
 /-! ### Evaluation-Key Joint Pseudorandomness and Fixed-Message Confidentiality -/
 
-/-- Pair of BGV relinearization (`s^2 → s`) and Galois automorphism (`τ_k(s) → s`) key-switching
-keys. -/
+/-- Pair of BGV relinearization (`s^2 → s`) and substitution (`τ_k(s) → s`, Galois when
+`Nat.Coprime k d`) key-switching keys. -/
 @[ext]
 structure EvalKeyPair (d q ℓ : ℕ) where
   /-- Relinearization key switching `s^2 → s`. -/
   rlk : KeySwitchKey d q ℓ
-  /-- Automorphism key switching `τ_k(s) → s`. -/
+  /-- Substitution key switching `τ_k(s) → s` (a Galois key when `Nat.Coprime k d`). -/
   autk : KeySwitchKey d q ℓ
 
 instance {d q ℓ : ℕ} [NeZero q] : Fintype (EvalKeyPair d q ℓ) :=
@@ -496,9 +498,9 @@ instance {d q ℓ : ℕ} [NeZero q] : Fintype (EvalKeyPair d q ℓ) :=
 instance {d q ℓ : ℕ} : Nonempty (EvalKeyPair d q ℓ) :=
   ⟨⟨⟨fun _ => 0⟩, ⟨fun _ => 0⟩⟩⟩
 
-/-- Joint distribution of BGV relinearization (`s^2 → s`) and Galois automorphism (`τ_k(s) → s`)
-evaluation keys paired with a BGV encryption of `m` sampled via `encryptLaw` under the same secret
-`s`. -/
+/-- Joint distribution of BGV relinearization (`s^2 → s`) and substitution (`τ_k(s) → s`, Galois
+when `Nat.Coprime k d`) evaluation keys paired with a BGV encryption of `m` sampled via
+`encryptLaw` under the same secret `s`. -/
 noncomputable def withEvalKeysLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b k : ℕ)
     (hk : Odd k) (secretLaw errorLaw : PMF (Negacyclic (ZMod q) d))
     (m : Negacyclic (ZMod t) d) : PMF (EvalKeyPair d q ℓ × Ciphertext d q) := do
@@ -532,7 +534,7 @@ noncomputable def withUniformEvalKeysLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q]
   let ct ← ciphertextLaw secretLaw errorLaw m
   return (evk, ct)
 
-/-- Four-hop concrete fixed-message confidentiality bound with BGV relinearization and automorphism
+/-- Four-hop concrete fixed-message confidentiality bound with BGV relinearization and substitution
 evaluation keys: separates evaluation-key decoupling from rank-1 `ModuleLWE` advantage (hiding
 preselected `m₀, m₁` via `Nat.Coprime t q`). -/
 theorem evalKey_fixedMessage_advantage_le {d q t ℓ : ℕ} [NeZero q]
@@ -607,25 +609,23 @@ noncomputable def circularIdealEnsemble (d q ℓ : ℕ → ℕ) [∀ κ, NeZero 
   return encodeEvalAndSample evk (ModuleLWE.encodeSample p)
 
 /-- Explicit BGV circular-security assumption for single-key relinearization (`s^2 → s`) and
-Galois automorphism (`τ_k(s) → s`) evaluation keys paired with a rank-1 Module-LWE sample.
+substitution (`τ_k(s) → s`, a Galois key when `Nat.Coprime k d`) evaluation keys paired with a
+rank-1 Module-LWE sample.
 
-This assumption is novel to this library. It asserts that the *joint* payload — `t`-scaled gadget
-encryptions of the quadratic function `s^2` (relinearization) and of the substitution `τ_k(s)`
-(automorphism key), both under `s`, together with a rank-1 sample `(a, a * s + e)` — is
-computationally indistinguishable from uniform. Its plausibility rests on two observations, not on
-a reduction: every component is individually an RLWE-style sample under `s` with fresh uniform
-masks and fresh errors, and BGV-style schemes publish exactly this pair of keys in practice
-(relinearization keys for `s^2` and key-switching keys for `τ_k(s)`), with no known attack that
-exploits their combination beyond attacking RLWE itself. Unlike `Encryption.CircularSecure` (bitwise
-self-encryption under a generic PKE), the payload here is a fixed degree-2 polynomial map and a
-ring substitution of the key. For odd `k` with `Nat.Coprime k d`, `τ_k` permutes coefficients up
-to sign (`coeffs_galoisAutomorph`), so it is an invertible Galois automorphism preserving
-coefficient bounds. The definition only requires `k` odd, which also admits non-invertible ring
-endomorphisms (for example `k = d = 3`, where `τ_3` sends `X` to `X ^ 3 = -1` and is not
-injective on `Negacyclic R 3`), and the assumption is correspondingly stronger for such `k`.
-Dropping the evaluation keys recovers rank-1 `DecisionModuleLWEWith`
-(`CircularSecure.decisionModuleLWEWith`); the converse is not known to follow from
-`DecisionModuleLWEWith` alone because `rlk` and `autk` encrypt functions of `s` under `s`. -/
+This assumption is novel to this library. It requires *joint* pseudorandomness of the encoded
+pair `(rlk, autk)` (both `t`-scaled key-switching keys encrypting functions of `s` under `s`)
+together with a rank-1 sample `(a, a * s + e)` against uniform strict-PPT word distinguishers,
+including for odd non-invertible substitutions (for example `k = d = 3`, where `τ_3` sends `X`
+to `X ^ 3 = -1` and is not injective on `Negacyclic R 3`). No implication compares this
+assumption at a non-invertible index to its restriction at an invertible index
+(`Nat.Coprime k d`). Unlike `Encryption.CircularSecure` (bitwise self-encryption under a generic
+PKE), the payload here fixes a quadratic key-switching key and a ring-substitution key. By analogy
+with practical BGV schemes, invertible relinearization and Galois rotation keys play this role when
+the joint indistinguishability of the published evaluation keys and ciphertexts is stated as a
+separate assumption; fresh masks and errors by themselves give no guarantee about the correlated
+payload. The checked implication proved here is projecting out the sample component to recover
+rank-1 `DecisionModuleLWEWith` (`CircularSecure.decisionModuleLWEWith`), while the converse is not
+known to follow from `DecisionModuleLWEWith` alone. -/
 def CircularSecure (d q t b ℓ k : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (hk : ∀ κ, Odd (k κ))
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ))) : Prop :=
@@ -669,11 +669,11 @@ noncomputable def evalKeyEncodedEnsemble (d q t b ℓ k : ℕ → ℕ) [∀ κ, 
   (withEvalKeysLaw (ℓ κ) (b κ) (k κ) (hk κ) (polyLaw (secret κ))
     (polyLaw (error κ)) (m κ)).map fun x => encodeEvalAndSample x.1 (encodeCiphertext x.2)
 
-/-- Fixed-message confidentiality step with BGV relinearization and automorphism keys: under the
-novel joint pseudorandomness assumption `CircularSecure` and `Nat.Coprime (t κ) (q κ)`, the joint
-encoded distributions of `(rlk, autk, ct(m₀))` and `(rlk, autk, ct(m₁))` for two preselected
-poly-time computable message families `m₀, m₁` (independent of the sampled evaluation keys) are
-`ComputationallyIndistinguishable`. -/
+/-- Fixed-message confidentiality step with BGV relinearization and substitution keys (Galois
+keys when `Nat.Coprime k d`): under the novel joint pseudorandomness assumption `CircularSecure` and
+`Nat.Coprime (t κ) (q κ)`, the joint encoded distributions of `(rlk, autk, ct(m₀))` and
+`(rlk, autk, ct(m₁))` for two preselected poly-time computable message families `m₀, m₁`
+(independent of the sampled evaluation keys) are `ComputationallyIndistinguishable`. -/
 theorem evalKey_fixedMessage_of_circularSecure (d q t b ℓ k : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (hk : ∀ κ, Odd (k κ))
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ)))
