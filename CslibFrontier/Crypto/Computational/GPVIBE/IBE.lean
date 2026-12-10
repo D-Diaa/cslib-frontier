@@ -14,17 +14,26 @@ import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Tactic.GameHop
 
 /-!
-# GPV '08 Dual-Regev IBE Scheme, Correctness, and Adaptive ROM IND-ID-CPA Security
+# Idealized GPV '08 Dual-Regev IBE Scheme, Correctness, and Adaptive ROM Step
 
-This module formalizes the Gentry–Peikert–Vaikuntanathan identity-based encryption scheme
-([GentryPeikertVaikuntanathan2008], Section 7.2) built from a `DualRegev.GPVTrapdoor`, proves
-zero-error correctness (`gpvIBE_correct`), and completes the adaptive random-oracle IND-ID-CPA
-security reduction to `(m + 1)`-sample Decision LWE (`gpvIBE_ind_id_cpa_advantage_le` in terms of
-`gpvIBELWEProb`).
+This module formalizes an idealized concrete `PMF` / `OracleComp` intermediate step toward the
+Gentry–Peikert–Vaikuntanathan identity-based encryption scheme ([GentryPeikertVaikuntanathan2008],
+Section 7.2) built from an abstract `DualRegev.GPVTrapdoor`, proves zero-error correctness
+(`gpvIBE_correct`), and completes a fixed-parameter query-bounded adaptive random-oracle
+IND-ID-CPA reduction (`gpvIBE_ideal_ind_id_cpa_advantage_le`) in terms of the `noncomputable`
+`(m + 1)`-sample Decision-LWE advantage `gpvIBELWEProb`.
 
-Machine-level PPT realization and source-checked `CslibFrontierResults/` registration are deferred
-alongside #6861, #1213, and #640. (Bibliographic metadata only was checked for Section 7.2; the
-full source PDF was not inspected locally.)
+Scope notes relative to [GentryPeikertVaikuntanathan2008], Section 7.2:
+* Encryption uses modulus `2 ^ w` and centered-binomial error `LWE.noiseLaw w η` instead of a
+  general modulus `q` and discrete-Gaussian encryption noise.
+* `gpvIBE.keyGen` calls `T.samplePre` freshly per invocation, whereas `gpvIBEHandler`
+  (`IBESim.lean`) memoizes `Extract(id)` in `kCache` so repeated queries return identical keys
+  and do not leak distinct short preimages.
+* Machine-level `IsOraclePPT` / `IsPPT` realization, asymptotic `Negligible` / `DecisionLWE`
+  lifting, concrete `hkey`/`hpre`/`hsyn` instantiation on `gpvMPTrapdoor`, and source-checked
+  `CslibFrontierResults/` registration remain deferred in #13801 alongside #6861, #1213, and #640.
+  (Bibliographic metadata only was checked for Section 7.2; the full source PDF was not inspected
+  locally.)
 
 ## Main definitions
 
@@ -33,9 +42,10 @@ full source PDF was not inspected locally.)
 ## Main results
 
 * `gpvIBE_correct`: zero-error `IBE.Correct` under `4 * (m * (bound * η) + η) < 2 ^ w`.
-* `gpvIBE_ind_id_cpa_advantage_le`: concrete adaptive ROM IND-ID-CPA reduction from
-  `gpvIBEGame T η adv` to `gpvIBELWEProb η q_1 D adv`, losing a `(q_1 + 1)` target-slot guessing
-  factor plus the trapdoor, preimage, and syndrome statistical distances.
+* `gpvIBE_ideal_ind_id_cpa_advantage_le`: idealized fixed-parameter adaptive ROM IND-ID-CPA step
+  reducing `gpvIBEGame T η adv` for `QueryBounded q_1 q_2` adversaries to `gpvIBELWEProb η q_1 D`
+  `adv`, losing a `(q_1 + 1)` target-slot guessing factor plus the trapdoor, preimage, and
+  syndrome statistical distances.
 
 ## References
 
@@ -53,7 +63,9 @@ open scoped BigOperators ENNReal NNReal _root_.Matrix
 /-! ### GPV '08 Dual-Regev IBE Scheme and Zero-Error Correctness -/
 
 /-- The GPV '08 Dual-Regev identity-based encryption scheme
-([GentryPeikertVaikuntanathan2008], Section 7.2) built from a `DualRegev.GPVTrapdoor`. -/
+([GentryPeikertVaikuntanathan2008], Section 7.2) built from a `DualRegev.GPVTrapdoor`.
+Note that `gpvIBE.keyGen` samples via `T.samplePre` statelessly per call, whereas the adaptive ROM
+game `gpvIBEGame` (`IBESim.lean`) wraps `T.samplePre` with `kCache` memoization per identity. -/
 @[expose] noncomputable def gpvIBE {n m w : ℕ} {Trapdoor ID : Type}
     (T : GPVTrapdoor n m w Trapdoor) (η : ℕ) (H : ID → Fin n → ZMod (2 ^ w)) :
     IBE (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) Trapdoor ID (Fin m → ℤ) Bool
@@ -104,14 +116,15 @@ private theorem gpvGame4_to_lwe_le {n m w η q_1 q_2 : ℕ} {ID : Type} [Decidab
   game_trans [gUnif false, gUnif true] using
     [hf, gpvIBE_preSlot_unif_to_lwe_le η D adv hq, ht]
 
-/-- **GPV '08 Dual-Regev IBE Adaptive ROM IND-ID-CPA Security**
-([GentryPeikertVaikuntanathan2008], Section 7.2): idealized concrete `PMF` / `OracleComp`
-reduction (not the PPT word-level security theorem, which remains deferred alongside #6861,
-#1213, and #640): any `(q_1, q_2)`-query-bounded adaptive ROM adversary `adv` against
-`gpvIBEGame T η adv` reduces directly via `gpvIBELWEAdv` / `gpvIBELWEProb` to `(m + 1)`-sample
-Decision LWE, losing a `(q_1 + 1)` target-slot guessing factor plus the trapdoor, preimage, and
-joint leftover-hash syndrome statistical distances. -/
-theorem gpvIBE_ind_id_cpa_advantage_le {n m w η q_1 q_2 : ℕ} {Trapdoor ID : Type}
+/-- **Idealized Concrete GPV '08 Dual-Regev IBE Adaptive ROM IND-ID-CPA Step**
+([GentryPeikertVaikuntanathan2008], Section 7.2): fixed-parameter `PMF` / `OracleComp` reduction
+over an abstract `T : GPVTrapdoor` and query-only `QueryBounded` adversary `adv` (`noncomputable`
+`gpvIBELWEAdv` / `gpvIBELWEProb` carry no `IsPPT` or `IsOraclePPT` certificates; PPT word-level
+realization, asymptotic `DecisionLWE` lifting, and concrete `gpvMPTrapdoor` instantiation remain
+tracked in #13801 alongside #6861, #1213, and #640): reduces `gpvIBEGame T η adv` directly to
+`(m + 1)`-sample Decision LWE, losing a `(q_1 + 1)` target-slot guessing factor plus the
+trapdoor, preimage, and joint leftover-hash syndrome statistical distances. -/
+theorem gpvIBE_ideal_ind_id_cpa_advantage_le {n m w η q_1 q_2 : ℕ} {Trapdoor ID : Type}
     [DecidableEq ID] (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin m → ℤ))
     (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2)
     {ε_keyGen ε_pre ε_syn : ℝ≥0}

@@ -24,10 +24,10 @@ import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# GPV '08 IBE Adaptive ROM Game Hops (Hops 0 → 3 and Target-Slot Guess 4)
+# Idealized GPV '08 IBE Adaptive ROM Game Hops (Hops 0 → 3 and Target-Slot Guess 4)
 
-This module formalizes an idealized `PMF` / `OracleComp` adaptive random-oracle IND-ID-CPA game
-`gpvIBEGame` for the Dual-Regev IBE scheme customarily attributed to
+This module formalizes an idealized fixed-parameter `PMF` / `OracleComp` adaptive random-oracle
+IND-ID-CPA game `gpvIBEGame` toward the Dual-Regev IBE scheme customarily attributed to
 [GentryPeikertVaikuntanathan2008] (Section 7.2), together with the first game hops reducing
 `gpvIBEGame` to the target-slot guessing game `gpvIBEGame4`:
 
@@ -35,15 +35,22 @@ This module formalizes an idealized `PMF` / `OracleComp` adaptive random-oracle 
    uniform `A`, and uniform digests by `gpvSyndromeDist D A`.
 2. `gpvIBE_game3_eq_mul_game4`: exact `(q_1 + 1)` target-slot guessing identity.
 
-Machine-level PPT realization and source-checked `CslibFrontierResults/` registration are deferred
-alongside #6861, #1213, and #640. (Bibliographic metadata only was checked for Section 7.2; the
-full source PDF was not inspected locally.)
+Scope notes relative to [GentryPeikertVaikuntanathan2008], Section 7.2:
+* Encryption uses Dual-Regev mod `2 ^ w` with centered-binomial errors (`LWE.noiseLaw w η`) rather
+  than general modulus `q` and discrete-Gaussian noise.
+* `gpvIBEHandler` memoizes `Extract(id)` per identity in `kCache` (in contrast to stateless
+  `gpvIBE.keyGen`), which is necessary in multi-query adaptive ROM security so repeated
+  `Extract(id)` queries return identical keys and do not leak independent kernel preimages.
+* Machine-level PPT realization (`IsOraclePPT` / `IsPPT`), concrete `gpvMPTrapdoor` instantiation,
+  and source-checked `CslibFrontierResults/` registration are deferred in #13801 alongside #6861,
+  #1213, and #640. (Bibliographic metadata only was checked for Section 7.2; the full source PDF
+  was not inspected locally.)
 
 ## Main definitions
 
-* `Cslib.Crypto.GPVIBE.GPVIBEOracleSpec`, `Cslib.Crypto.GPVIBE.GPVIBEAdversary`,
-  `Cslib.Crypto.GPVIBE.GPVIBEAdversary.QueryBounded`, `Cslib.Crypto.GPVIBE.GPVIBEState`: adaptive
-  ROM IND-ID-CPA adversary interface.
+* `Cslib.Crypto.GPVIBE.GPVIBEOracleSpec`, `Cslib.Crypto.GPVIBE.GPVIBEChallenge`,
+  `Cslib.Crypto.GPVIBE.GPVIBEAdversary`, `Cslib.Crypto.GPVIBE.GPVIBEAdversary.QueryBounded`,
+  `Cslib.Crypto.GPVIBE.GPVIBEState`: adaptive ROM IND-ID-CPA query-only adversary interface.
 * `Cslib.Crypto.GPVIBE.gpvIBEHandler`, `Cslib.Crypto.GPVIBE.gpvIBEGameCore`,
   `Cslib.Crypto.GPVIBE.gpvIBEGame`, `Cslib.Crypto.GPVIBE.gpvTargetSlot`,
   `Cslib.Crypto.GPVIBE.gpvIsTargetKey`: memoized ROM IBE game and canonical target-slot indexing.
@@ -55,7 +62,7 @@ full source PDF was not inspected locally.)
 * `Cslib.Crypto.GPVIBE.gpvSyndrome_bind_right_tsum`,
   `Cslib.Crypto.GPVIBE.gpvIBE_hop03_advantage_le`,
   `Cslib.Crypto.GPVIBE.gpvIBE_game3_eq_mul_game4`: modular game-hopping steps for
-  `gpvIBE_ind_id_cpa_advantage_le`.
+  `gpvIBE_ideal_ind_id_cpa_advantage_le`.
 
 ## References
 
@@ -70,32 +77,6 @@ namespace Cslib.Crypto.GPVIBE
 open Cslib Cslib.Probability Cslib.Crypto Cslib.Crypto.DualRegev Cslib.Crypto.GPVSignature
 open scoped BigOperators ENNReal NNReal Cslib.Probability.PMF _root_.Matrix
 
-/-! ### `ProbOracleComp` State-Size Helper -/
-
-section ProbOracleHelpers
-
-/-- If every external call grows `size` by at most `1`, then a `B`-query `ProbOracleComp` grows
-`size` by at most `B`. -/
-theorem gpvMeasure_le_of_probQueryBounded {Query State α : Type} {spec : Query → Type}
-    (h : (q : Query) → StateT State PMF (spec q)) (size : State → ℕ)
-    (hstep : ∀ q s res s', (res, s') ∈ (h q s).support → size s' ≤ size s + 1)
-    {prog : ProbOracleComp spec α} {B : ℕ} (hB : prog.IsQueryBounded B)
-    {s s' : State} {res : α} (hmem : (res, s') ∈ (ProbOracleComp.runWith h prog s).support) :
-    size s' ≤ size s + B := by
-  rw [ProbOracleComp.runWith_eq_run_interpret] at hmem
-  refine OracleComp.IsCostBounded.measure_le hB _ size (fun q st a st' ha => ?_) hmem
-  cases q with
-  | inl n =>
-    simp only [Sum.elim_inl, OracleComp.sumHandler] at ha ⊢
-    change (a, st') ∈ ((ProbComp.unifOracle n).map (·, st)).support at ha
-    supp_cases ha with ⟨_, -, -, rfl⟩
-    omega
-  | inr q =>
-    simp only [Sum.elim_inr, OracleComp.sumHandler] at ha ⊢
-    exact hstep q st a st' ha
-
-end ProbOracleHelpers
-
 /-! ### Adaptive ROM IND-ID-CPA Game Definitions -/
 
 /-- Oracle interface of an adaptive ROM IBE adversary: `.inl id` queries key extraction
@@ -103,12 +84,25 @@ end ProbOracleHelpers
 abbrev GPVIBEOracleSpec (n m w : ℕ) (ID : Type) : OracleSpec (ID ⊕ ID) :=
   (fun _ : ID => Fin m → ℤ) ⊕ₒ (fun _ : ID => Fin n → ZMod (2 ^ w))
 
+/-- Phase 1 challenge choice of a `GPVIBEAdversary`: target identity `idStar`, challenge bits
+`(m₀, m₁)`, and saved state `state`. -/
+@[ext]
+structure GPVIBEChallenge (ID : Type) where
+  /-- Target challenge identity `id*`. -/
+  idStar : ID
+  /-- Challenge plaintext for `bit = false`. -/
+  m₀ : Bool
+  /-- Challenge plaintext for `bit = true`. -/
+  m₁ : Bool
+  /-- Saved adversary state passed to Phase 2. -/
+  state : List Bool
+
 /-- A two-stage adaptive ROM IND-ID-CPA adversary against `gpvIBE`. -/
 structure GPVIBEAdversary (n m w : ℕ) (ID : Type) where
   /-- Phase 1: given master public key `A`, query `Extract` and `H` and choose
-  `((id*, m₀, m₁), state)`. -/
+  `(id*, m₀, m₁, state)`. -/
   choose : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)) →
-    ProbOracleComp (GPVIBEOracleSpec n m w ID) ((ID × Bool × Bool) × List Bool)
+    ProbOracleComp (GPVIBEOracleSpec n m w ID) (GPVIBEChallenge ID)
   /-- Phase 2: given saved state and challenge ciphertext, query `Extract` and `H` and output a
   distinguishing bit. -/
   guess : List Bool → Ciphertext m w → ProbOracleComp (GPVIBEOracleSpec n m w ID) Bool
@@ -119,23 +113,29 @@ structure GPVIBEAdversary (n m w : ℕ) (ID : Type) where
   (∀ A, (adv.choose A).IsQueryBounded q_1) ∧
   (∀ st ct, (adv.guess st ct).IsQueryBounded q_2)
 
-/-- Combined `(H, Extract)` state `(hCache, kCache)` for the memoized ROM IBE game. -/
-abbrev GPVIBEState (n m w : ℕ) (ID : Type) :=
-  List (ID × (Fin n → ZMod (2 ^ w))) × List (ID × (Fin m → ℤ))
+/-- Combined `(H, Extract)` cache state `(hCache, kCache)` for the memoized ROM IBE game. -/
+@[ext]
+structure GPVIBEState (n m w : ℕ) (ID : Type) where
+  /-- Random-oracle digest cache mapping queried identities to `H(id)`. -/
+  hCache : List (ID × (Fin n → ZMod (2 ^ w))) := []
+  /-- Secret-key extraction cache mapping queried identities to `sk_id`. -/
+  kCache : List (ID × (Fin m → ℤ)) := []
 
 /-- Parameterized memoized `(Extract, H)` oracle handler: `H` draws fresh digests from `hDist`,
-and `Extract` draws fresh secret keys from `kSampler u` and memoizes per identity. -/
+and `Extract` draws secret keys from `kSampler u` on first query and caches them in `kCache`
+(in contrast to stateless `gpvIBE.keyGen`, so repeated `Extract(id)` calls do not leak distinct
+short preimages). -/
 @[expose] noncomputable def gpvIBEHandler {n m w : ℕ} {ID : Type} [DecidableEq ID]
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) :
     (q : ID ⊕ ID) → StateT (GPVIBEState n m w ID) PMF (GPVIBEOracleSpec n m w ID q)
-  | .inl id => fun (hCache, kCache) =>
+  | .inl id => fun ⟨hCache, kCache⟩ =>
     (memoize (fun _ => hDist) id hCache).bind fun (u, hCache') =>
       match kCache.lookup id with
-      | some e => PMF.pure (e, (hCache', kCache))
-      | none => (kSampler u).map fun e => (e, (hCache', (id, e) :: kCache))
-  | .inr id => fun (hCache, kCache) =>
-    (memoize (fun _ => hDist) id hCache).map fun (u, hCache') => (u, (hCache', kCache))
+      | some e => PMF.pure (e, ⟨hCache', kCache⟩)
+      | none => (kSampler u).map fun e => (e, ⟨hCache', (id, e) :: kCache⟩)
+  | .inr id => fun ⟨hCache, kCache⟩ =>
+    (memoize (fun _ => hDist) id hCache).map fun (u, hCache') => (u, ⟨hCache', kCache⟩)
 
 /-- Generic two-stage ROM IND-ID-CPA game core for a fixed public matrix `A`, digest distribution
 `hDist`, and key-extraction kernel `kSampler`. -/
@@ -144,17 +144,17 @@ and `Extract` draws fresh secret keys from `kSampler u` and memoizes per identit
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
     (adv : GPVIBEAdversary n m w ID) (bit : Bool) : Game :=
-  (ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) (adv.choose A) ([], [])).bind
-    fun (((idStar, m₀, m₁), st), (hCache₁, kCache₁)) =>
+  (ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) (adv.choose A) ⟨[], []⟩).bind
+    fun (⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩) =>
       (memoize (fun _ => hDist) idStar hCache₁).bind fun (uStar, hCache₁') =>
         (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m₁ else m₀))).bind fun ct =>
           (ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) (adv.guess st ct)
-            (hCache₁', kCache₁)).map fun (b, (_, kCache₂)) =>
-              if (kCache₂.lookup idStar).isSome then false else b
+            ⟨hCache₁', kCache₁⟩).map fun (b, st₂) =>
+              if (st₂.kCache.lookup idStar).isSome then false else b
 
-/-- The adaptive ROM IND-ID-CPA security game for `gpvIBE T η`
-([GentryPeikertVaikuntanathan2008], Section 7.2), using `T.trapGen`, `T.samplePre`, and
-`DualRegev.encrypt η`. -/
+/-- The idealized fixed-parameter adaptive ROM IND-ID-CPA security game for `gpvIBE T η`
+([GentryPeikertVaikuntanathan2008], Section 7.2), using `T.trapGen`, memoized `T.samplePre`, and
+mod-`2 ^ w` centered-binomial `DualRegev.encrypt η` for query-bounded adversaries. -/
 @[expose] noncomputable def gpvIBEGame {n m w : ℕ} {Trapdoor ID : Type} [DecidableEq ID]
     (T : GPVTrapdoor n m w Trapdoor) (η : ℕ) (adv : GPVIBEAdversary n m w ID) (bit : Bool) :
     Game :=
@@ -185,20 +185,6 @@ section SlotLemmas
 
 variable {n w q_1 : ℕ} {ID : Type} [DecidableEq ID]
 
-/-- `List.lookup` returns `none` iff the key is absent from `Prod.fst`. -/
-theorem gpvLookup_eq_none_iff_not_mem {α β : Type} [DecidableEq α]
-    {l : List (α × β)} (k : α) : l.lookup k = none ↔ k ∉ l.map Prod.fst := by
-  induction l with
-  | nil => simp
-  | cons hd tl ih =>
-    rcases hd with ⟨a, b⟩
-    simp only [List.lookup_cons, List.map_cons, List.mem_cons, not_or]
-    cases hbeq : (k == a)
-    · have hne : k ≠ a := by simpa using hbeq
-      simp [hne, ih]
-    · have heq : k = a := eq_of_beq hbeq
-      simp [heq]
-
 /-- Supported `memoize` transition preserves `(Prod.fst).Nodup` and characterizes hit vs. miss. -/
 theorem gpvMemoize_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (id : ID) {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
@@ -213,8 +199,9 @@ theorem gpvMemoize_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
     exact ⟨Or.inl ⟨rfl, rfl⟩, hnd, Nat.le_succ _⟩
   | none =>
     supp_cases hm [memoize_of_none _ _ _ hlk, pmf_norm] with ⟨u₀, -, rfl, rfl⟩
-    exact ⟨Or.inr ⟨rfl, rfl⟩, List.nodup_cons.mpr ⟨(gpvLookup_eq_none_iff_not_mem id).mp hlk, hnd⟩,
-      le_rfl⟩
+    refine ⟨Or.inr ⟨rfl, rfl⟩, List.nodup_cons.mpr ⟨fun hmem => ?_, hnd⟩, le_rfl⟩
+    obtain ⟨p, hp, he⟩ := List.mem_map.mp hmem
+    exact bne_iff_ne.mp (List.lookup_eq_none_iff.mp hlk p hp) he.symm
 
 /-- Extending a cache preserves target-key status at earlier slots. -/
 theorem gpvIsTargetKey_mono_cons {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
@@ -245,10 +232,9 @@ theorem gpvIsTargetKey_cons_self {hCache : List (ID × (Fin n → ZMod (2 ^ w)))
       simp only [List.reverse_cons]
       exact List.getElem_append_left (by simpa using hlt)
     rw [hget]
-    have hmem := List.mem_map_of_mem (f := Prod.fst)
-      (List.mem_reverse.mp (List.getElem_mem (by simpa using hlt)))
     have hne : (hCache.reverse[iStar.val]'(by simpa using hlt)).1 ≠ id := fun heq =>
-      (gpvLookup_eq_none_iff_not_mem id).mp hnone (heq ▸ hmem)
+      bne_iff_ne.mp (List.lookup_eq_none_iff.mp hnone _
+        (List.mem_reverse.mp (List.getElem_mem (by simpa using hlt)))) heq.symm
     simp only [decide_eq_false hne, decide_eq_false (Nat.ne_of_gt hlt)]
   · by_cases heq : hCache.length = iStar.val
     · have hlt' : iStar.val < ((id, u) :: hCache).length := by simp [← heq]
@@ -300,8 +286,9 @@ private theorem gpvTargetSlot_eq_iff_isTargetKey_mem
     rw [← hrev_len]
     exact List.idxOf_lt_length_iff.mpr (List.mem_reverse.mpr hmem)
   rw [dite_eq_left ⟨lt_of_lt_of_le hidx_lt hlen, hmem⟩]
-  have hlook_ne : hCache.lookup idStar ≠ none :=
-    fun h => (gpvLookup_eq_none_iff_not_mem idStar).mp h hmem
+  have hlook_ne : hCache.lookup idStar ≠ none := fun h => by
+    obtain ⟨p, hp, he⟩ := List.mem_map.mp hmem
+    exact bne_iff_ne.mp (List.lookup_eq_none_iff.mp h p hp) he.symm
   constructor
   · intro heq
     have hval : (hCache.map Prod.fst).reverse.idxOf idStar = iStar.val := congrArg Fin.val heq
@@ -351,7 +338,8 @@ theorem gpvTargetSlot_eq_iff_isTargetKey
   · exact gpvTargetSlot_eq_iff_isTargetKey_mem hnd hlen iStar idStar hmem
   · unfold gpvTargetSlot gpvIsTargetKey
     rw [dite_eq_right (fun h => hmem h.2)]
-    have hlook : hCache.lookup idStar = none := (gpvLookup_eq_none_iff_not_mem idStar).mpr hmem
+    have hlook : hCache.lookup idStar = none := List.lookup_eq_none_iff.mpr fun p hp =>
+      bne_iff_ne.mpr fun he => hmem (List.mem_map.mpr ⟨p, hp, he.symm⟩)
     constructor
     · intro heq
       right
@@ -385,23 +373,22 @@ private theorem gpvIBEHandler_closeTo_kSampler
     | none => exact (hk u).map _
   · exact (CloseTo.refl _).mono bot_le
 
+private theorem gpvMemoize_closeTo
+    (h₁ h₂ : PMF (Fin n → ZMod (2 ^ w))) {ε : ℝ≥0∞}
+    (hh : CloseTo h₁ h₂ ε) (id : ID) (hCache : List (ID × (Fin n → ZMod (2 ^ w)))) :
+    CloseTo (memoize (fun _ => h₁) id hCache) (memoize (fun _ => h₂) id hCache) ε := by
+  cases hlook : hCache.lookup id with
+  | some _ => simp only [memoize_of_some _ _ _ _ hlook]; exact (CloseTo.refl _).mono bot_le
+  | none => simp only [memoize_of_none _ _ _ hlook]; exact hh.bind_left _
+
 private theorem gpvIBEHandler_closeTo_hDist
     (h₁ h₂ : PMF (Fin n → ZMod (2 ^ w)))
     (k : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) {ε : ℝ≥0∞}
     (hh : CloseTo h₁ h₂ ε) (q : ID ⊕ ID) (st : GPVIBEState n m w ID) :
     CloseTo (gpvIBEHandler h₁ k q st) (gpvIBEHandler h₂ k q st) ε := by
-  have hmem (id : ID) (hCache : List (ID × (Fin n → ZMod (2 ^ w)))) :
-      CloseTo (memoize (fun _ => h₁) id hCache) (memoize (fun _ => h₂) id hCache) ε := by
-    cases hlook : hCache.lookup id with
-    | some u =>
-      simp only [memoize_of_some _ _ _ _ hlook]
-      exact (CloseTo.refl _).mono bot_le
-    | none =>
-      simp only [memoize_of_none _ _ _ hlook]
-      exact hh.bind_left _
-  rcases q, st with ⟨id | id, hCache, kCache⟩
-  · exact (hmem id hCache).bind_left _
-  · exact (hmem id hCache).map _
+  rcases q, st with ⟨id | id, ⟨hCache, kCache⟩⟩
+  · exact (gpvMemoize_closeTo h₁ h₂ hh id hCache).bind_left _
+  · exact (gpvMemoize_closeTo h₁ h₂ hh id hCache).map _
 
 private theorem gpvIBEGameCore_closeTo_kSampler
     (A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
@@ -412,11 +399,11 @@ private theorem gpvIBEGameCore_closeTo_kSampler
     CloseTo (gpvIBEGameCore η A hDist k₁ adv bit) (gpvIBEGameCore η A hDist k₂ adv bit)
       (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε) := by
   have h1 := ProbOracleComp.closeTo_runWith_of_isQueryBounded
-    (gpvIBEHandler_closeTo_kSampler hDist k₁ k₂ hk) (hq.1 A) ([], [])
+    (gpvIBEHandler_closeTo_kSampler hDist k₁ k₂ hk) (hq.1 A) ⟨[], []⟩
   have hcomb : CloseTo (gpvIBEGameCore η A hDist k₁ adv bit) (gpvIBEGameCore η A hDist k₂ adv bit)
       ((q_1 : ℝ≥0∞) * ε + (q_2 : ℝ≥0∞) * ε) := by
     dsimp only [gpvIBEGameCore]
-    refine h1.bind fun ⟨⟨⟨idStar, m₀, m₁⟩, st⟩, hCache₁, kCache₁⟩ _ => ?_
+    refine h1.bind fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩⟩ _ => ?_
     peel_binds
     exact (ProbOracleComp.closeTo_runWith_of_isQueryBounded
       (gpvIBEHandler_closeTo_kSampler hDist k₁ k₂ hk) (hq.2 _ _) _).map _
@@ -431,30 +418,21 @@ private theorem gpvIBEGameCore_closeTo_hDist
     CloseTo (gpvIBEGameCore η A h₁ k adv bit) (gpvIBEGameCore η A h₂ k adv bit)
       (((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε) := by
   have h1 := ProbOracleComp.closeTo_runWith_of_isQueryBounded
-    (gpvIBEHandler_closeTo_hDist h₁ h₂ k hh) (hq.1 A) ([], [])
+    (gpvIBEHandler_closeTo_hDist h₁ h₂ k hh) (hq.1 A) ⟨[], []⟩
   have hcomb : CloseTo (gpvIBEGameCore η A h₁ k adv bit) (gpvIBEGameCore η A h₂ k adv bit)
       ((q_1 : ℝ≥0∞) * ε + (ε + (q_2 : ℝ≥0∞) * ε)) := by
     dsimp only [gpvIBEGameCore]
-    refine h1.bind fun ⟨⟨⟨idStar, m₀, m₁⟩, st⟩, hCache₁, kCache₁⟩ _ => ?_
-    have hch : CloseTo (memoize (fun _ => h₁) idStar hCache₁)
-        (memoize (fun _ => h₂) idStar hCache₁) ε := by
-      cases hlook : hCache₁.lookup idStar with
-      | some u =>
-        simp only [memoize_of_some _ _ _ _ hlook]
-        exact (CloseTo.refl _).mono bot_le
-      | none =>
-        simp only [memoize_of_none _ _ _ hlook]
-        exact hh.bind_left _
-    refine hch.bind fun ⟨uStar, hCache₁'⟩ _ => ?_
+    refine h1.bind fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩⟩ _ => ?_
+    refine (gpvMemoize_closeTo h₁ h₂ hh idStar hCache₁).bind fun ⟨uStar, hCache₁'⟩ _ => ?_
     refine CloseTo.bind_right _ fun ct _ => ?_
     exact (ProbOracleComp.closeTo_runWith_of_isQueryBounded
-      (gpvIBEHandler_closeTo_hDist h₁ h₂ k hh) (hq.2 st ct) (hCache₁', kCache₁)).map _
+      (gpvIBEHandler_closeTo_hDist h₁ h₂ k hh) (hq.2 st ct) ⟨hCache₁', kCache₁⟩).map _
   refine hcomb.mono (le_of_eq ?_)
   push_cast
   ring
 
 /-- Game 3: uniform `A`, all digests from `gpvSyndromeDist D A`, all keys from `gpvCondPre D A`. -/
-@[expose] noncomputable def gpvIBEGame3 (D : PMF (Fin m → ℤ)) (η : ℕ)
+noncomputable def gpvIBEGame3 (D : PMF (Fin m → ℤ)) (η : ℕ)
     (adv : GPVIBEAdversary n m w ID) (bit : Bool) : Game :=
   (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
     gpvIBEGameCore η A (gpvSyndromeDist D A) (gpvCondPre D A) adv bit
@@ -558,13 +536,13 @@ variable {n m w η q_1 : ℕ} {ID : Type} [DecidableEq ID]
   (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
     (PMF.uniformOfFintype (Fin (q_1 + 1))).bind fun iStar =>
       (ProbOracleComp.runWith (gpvIBEHandler (gpvSyndromeDist D A) (gpvCondPre D A))
-        (adv.choose A) ([], [])).bind fun (((idStar, m₀, m₁), st), (hCache₁, kCache₁)) =>
+        (adv.choose A) ⟨[], []⟩).bind fun (⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩) =>
           (memoize (fun _ => gpvSyndromeDist D A) idStar hCache₁).bind fun (uStar, hCache₁') =>
             (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m₁ else m₀))).bind fun ct =>
               (ProbOracleComp.runWith (gpvIBEHandler (gpvSyndromeDist D A) (gpvCondPre D A))
-                (adv.guess st ct) (hCache₁', kCache₁)).map fun (b, (_, kCache₂)) =>
+                (adv.guess st ct) ⟨hCache₁', kCache₁⟩).map fun (b, st₂) =>
                   decide (gpvTargetSlot q_1 (hCache₁.map Prod.fst) idStar = iStar) &&
-                    if (kCache₂.lookup idStar).isSome then false else b
+                    if (st₂.kCache.lookup idStar).isSome then false else b
 
 /-- Exact `(q_1 + 1)`-scaling between Game 3 and Game 4. -/
 theorem gpvIBE_game3_eq_mul_game4 (D : PMF (Fin m → ℤ)) (adv : GPVIBEAdversary n m w ID) :
@@ -582,7 +560,7 @@ theorem gpvIBE_game3_eq_mul_game4 (D : PMF (Fin m → ℤ)) (adv : GPVIBEAdversa
     rw [← mul_assoc, mul_comm ((q_1 + 1 : ℕ) : ℝ≥0∞)⁻¹, mul_assoc]
     congr 1
     rw [PMF.bind_comm, PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_mul_left]
-    refine tsum_congr fun ⟨⟨⟨idStar, m₀, m₁⟩, st⟩, hCache₁, kCache₁⟩ => ?_
+    refine tsum_congr fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩⟩ => ?_
     rw [← mul_assoc, mul_comm ((q_1 + 1 : ℕ) : ℝ≥0∞)⁻¹, mul_assoc]
     congr 1
     let slot := gpvTargetSlot q_1 (hCache₁.map Prod.fst) idStar
@@ -590,16 +568,16 @@ theorem gpvIBE_game3_eq_mul_game4 (D : PMF (Fin m → ℤ)) (adv : GPVIBEAdversa
       fun (uStar, hCache₁') =>
         (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m₁ else m₀))).bind fun ct =>
           (ProbOracleComp.runWith (gpvIBEHandler (gpvSyndromeDist D A) (gpvCondPre D A))
-            (adv.guess st ct) (hCache₁', kCache₁)).map fun (b, (_, kCache₂)) =>
-              if (kCache₂.lookup idStar).isSome then false else b
+            (adv.guess st ct) ⟨hCache₁', kCache₁⟩).map fun (b, st₂) =>
+              if (st₂.kCache.lookup idStar).isSome then false else b
     have hcomm :
         ((PMF.uniformOfFintype (Fin (q_1 + 1))).bind fun iStar =>
           (memoize (fun _ => gpvSyndromeDist D A) idStar hCache₁).bind fun (uStar, hCache₁') =>
             (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m₁ else m₀))).bind fun ct =>
               (ProbOracleComp.runWith (gpvIBEHandler (gpvSyndromeDist D A) (gpvCondPre D A))
-                (adv.guess st ct) (hCache₁', kCache₁)).map fun (b, (_, kCache₂)) =>
+                (adv.guess st ct) ⟨hCache₁', kCache₁⟩).map fun (b, st₂) =>
                   decide (slot = iStar) &&
-                    if (kCache₂.lookup idStar).isSome then false else b) true =
+                    if (st₂.kCache.lookup idStar).isSome then false else b) true =
         ((PMF.uniformOfFintype (Fin (q_1 + 1))).bind fun iStar =>
           inner.map fun r => decide (slot = iStar) && r) true := by
       congr 1

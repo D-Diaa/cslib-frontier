@@ -9,10 +9,12 @@ module
 
 public import CslibFrontier.Crypto.Computational.GPVIBE.IBESim
 
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.RandomOracle
+import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
@@ -25,19 +27,19 @@ This module proves the exact game equivalences transforming the target-slot gues
 reduction ([GentryPeikertVaikuntanathan2008], Section 7.2):
 
 1. `gpvIBE_game4_eq_game4a`: replaces passive tracking of target-identity extraction with active
-   abort (`gpvGame4aHandler1`, `gpvGame4aHandler2`).
+   abort (`gpvGame4aHandler2`).
 2. `gpvIBE_game4a_eq_preSlot`: pre-samples the target-slot digest `uSlot` up front and plugs it
    into slot `iStar` via `gpvGame4bHandler1`.
 
-Machine-level PPT realization and source-checked `CslibFrontierResults/` registration are deferred
-alongside #6861, #1213, and #640. (Bibliographic metadata only was checked for Section 7.2; the
-full source PDF was not inspected locally.)
+Machine-level PPT realization, concrete `gpvMPTrapdoor` instantiation, and source-checked
+`CslibFrontierResults/` registration are deferred in #13801 alongside #6861, #1213, and #640.
+(Bibliographic metadata only was checked for Section 7.2; the full source PDF was not inspected
+locally.)
 
 ## Main definitions
 
-* `Cslib.Crypto.GPVIBE.gpvGame4aHandler1`, `Cslib.Crypto.GPVIBE.gpvGame4aHandler2`,
-  `Cslib.Crypto.GPVIBE.gpvGame4bHandler1`: active-abort and target-slot pre-sampling oracle
-  handlers.
+* `Cslib.Crypto.GPVIBE.gpvGame4aHandler2`, `Cslib.Crypto.GPVIBE.gpvGame4bHandler1`:
+  active-abort and target-slot pre-sampling oracle handlers.
 * `Cslib.Crypto.GPVIBE.gpvIBEGame4a`, `Cslib.Crypto.GPVIBE.gpvIBEGamePreSlot`: active-abort and
   pre-sampled target-slot games.
 
@@ -61,95 +63,40 @@ namespace Cslib.Crypto.GPVIBE
 open Cslib Cslib.Probability Cslib.Crypto Cslib.Crypto.DualRegev Cslib.Crypto.GPVSignature
 open scoped BigOperators ENNReal NNReal _root_.Matrix
 
-/-! ### Abort-Masking Simulation Helper -/
+/-! ### Identical-Until-Bad Simulation Helper -/
 
 section AbortMask
 
 variable {Query State α : Type} {spec : Query → Type}
 
-private def gpvAbortMask {α S : Type} : α × (S × Bool) → Option (α × S)
-  | (_, (_, true)) => none
-  | (a, (s, false)) => some (a, s)
-
-private theorem gpvRunWith_mask_true
-    (h : (q : Query) → StateT (State × Bool) PMF (spec q))
-    (hmono : ∀ q s a s' b', (a, (s', b')) ∈ (h q (s, true)).support → b' = true)
-    (prog : ProbOracleComp spec α) (s : State) :
-    (ProbOracleComp.runWith h prog (s, true)).map gpvAbortMask = PMF.pure none := by
-  have hinv : ∀ (res : α) (st' : State × Bool),
-      (res, st') ∈ (ProbOracleComp.runWith h prog (s, true)).support → st'.2 = true :=
-    fun res st' hmem =>
-      ProbOracleComp.runWith_invariant h (fun st => st.2 = true)
-        (fun q ⟨s₀, b₀⟩ hst a ⟨s₁, b₁⟩ hstep => by
-          dsimp only at hst ⊢
-          subst hst
-          exact hmono q s₀ a s₁ b₁ hstep)
-        prog (s, true) rfl res st' hmem
-  have hmap : (ProbOracleComp.runWith h prog (s, true)).map gpvAbortMask =
-      (ProbOracleComp.runWith h prog (s, true)).map (Function.const _ none) := by
-    simp only [PMF.map, Function.comp_def]
-    refine PMF.bind_congr_on_support _ _ _ fun ⟨res, s', b'⟩ hmem => ?_
-    have hb : b' = true := hinv res (s', b') hmem
-    subst hb
-    rfl
-  rw [hmap, PMF.map_const]
-
-private theorem gpvRunWith_mask_step_rewrite
-    (h : (q : Query) → StateT (State × Bool) PMF (spec q))
-    (hmono : ∀ q s a s' b', (a, (s', b')) ∈ (h q (s, true)).support → b' = true)
-    (q : Query) (cont : spec q → ProbOracleComp spec α) (s : State) :
-    (h q (s, false)).bind (fun x =>
-      ((OracleComp.interpret
-        (OracleComp.sumHandler (fun n => StateT.lift (ProbComp.unifOracle n)) h)
-        (cont x.1)).run x.2).map gpvAbortMask) =
-      ((h q (s, false)).map gpvAbortMask).bind fun
-        | none => PMF.pure none
-        | some (a, s') => (ProbOracleComp.runWith h (cont a) (s', false)).map gpvAbortMask := by
-  rw [PMF.bind_map]
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨a, s', b'⟩ _ => ?_
+private theorem gpvRunWith_bind_eq_of_identicalUntilBad {ι σ α β : Type} {spec : ι → Type}
+    {h₁ h₂ : (q : ι) → StateT (σ × Bool) PMF (spec q)}
+    (hid : ProbOracleComp.IdenticalUntilBad h₁ h₂ OracleComp.FlagBad)
+    (prog : ProbOracleComp spec α) (s : σ) (post : α × (σ × Bool) → PMF β)
+    (c : PMF β) (hc : ∀ a s', post (a, (s', true)) = c) :
+    (ProbOracleComp.runWith h₁ prog (s, false)).bind post =
+      (ProbOracleComp.runWith h₂ prog (s, false)).bind post := by
+  classical
+  ext y
+  let μ₁ := ProbOracleComp.runWith h₁ prog (s, false)
+  let μ₂ := ProbOracleComp.runWith h₂ prog (s, false)
+  have hsplit (μ : PMF (α × (σ × Bool))) :
+      (μ.bind post) y =
+        (∑' x, if x.2.2 = false then μ x * post x y else 0) +
+          μ.toOuterMeasure {x | OracleComp.FlagBad x.2} * c y := by
+    rw [PMF.bind_apply, PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_right, ← tsum_add]
+    refine tsum_congr fun ⟨a, s', b'⟩ => ?_
+    cases b' with
+    | false => simp [OracleComp.FlagBad]
+    | true => simp [OracleComp.FlagBad, hc a s']
+  rw [hsplit μ₁, hsplit μ₂, hid.bad_eq prog (s, false)]
+  congr 1
+  refine tsum_congr fun ⟨a, s', b'⟩ => ?_
   cases b' with
-  | false => simp [gpvAbortMask, ProbOracleComp.runWith_eq_run_interpret]
-  | true =>
-    simpa [gpvAbortMask, ProbOracleComp.runWith_eq_run_interpret] using
-      gpvRunWith_mask_true h hmono (cont a) s'
-
-private theorem gpvRunWith_mask_eq_of_abort
-    (h₁ h₂ : (q : Query) → StateT (State × Bool) PMF (spec q))
-    (inv : State → Prop)
-    (hmono₁ : ∀ q s a s' b', (a, (s', b')) ∈ (h₁ q (s, true)).support → b' = true)
-    (hmono₂ : ∀ q s a s' b', (a, (s', b')) ∈ (h₂ q (s, true)).support → b' = true)
-    (hpres₁ : ∀ q s a s', inv s → (a, (s', false)) ∈ (h₁ q (s, false)).support → inv s')
-    (hstep : ∀ q s, inv s →
-      (h₁ q (s, false)).map gpvAbortMask = (h₂ q (s, false)).map gpvAbortMask)
-    (prog : ProbOracleComp spec α) (s : State) (hs : inv s) :
-    (ProbOracleComp.runWith h₁ prog (s, false)).map gpvAbortMask =
-      (ProbOracleComp.runWith h₂ prog (s, false)).map gpvAbortMask := by
-  induction prog using OracleComp.induction generalizing s with
-  | pure a => simp [ProbOracleComp.runWith_eq_run_interpret]
-  | query_bind q cont ih =>
-    cases q with
-    | inl n =>
-      simp only [ProbOracleComp.runWith_eq_run_interpret, PFunctor.FreeM.bind_eq_bind,
-        OracleComp.run_interpret_bind, OracleComp.run_interpret_query, OracleComp.sumHandler,
-        StateT.lift, pmf_norm, PMF.map_bind]
-      refine PMF.bind_congr_on_support _ _ _ fun a _ => ?_
-      simpa [ProbOracleComp.runWith_eq_run_interpret] using ih a s hs
-    | inr q =>
-      simp only [ProbOracleComp.runWith_eq_run_interpret, PFunctor.FreeM.bind_eq_bind,
-        OracleComp.run_interpret_bind, OracleComp.run_interpret_query, OracleComp.sumHandler,
-        pmf_norm, PMF.map_bind]
-      rw [gpvRunWith_mask_step_rewrite h₁ hmono₁ q cont s,
-        gpvRunWith_mask_step_rewrite h₂ hmono₂ q cont s, ← hstep q s hs]
-      refine PMF.bind_congr_on_support _ _ _ fun opt hopt => ?_
-      cases opt with
-      | none => rfl
-      | some p =>
-        supp_cases hopt with ⟨⟨a', s', b'⟩, hmem, heq⟩
-        cases b' with
-        | true => simp [gpvAbortMask] at heq
-        | false =>
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj heq)
-          exact ih p.1 p.2 (hpres₁ q s p.1 p.2 hs hmem)
+  | false =>
+    simp only [μ₁, μ₂, ↓reduceIte,
+      hid.run_apply prog (s, false) a (s', false) (by simp [OracleComp.FlagBad])]
+  | true => simp
 
 end AbortMask
 
@@ -159,19 +106,25 @@ section Hops4PreSlot
 
 variable {n m w η q_1 q_2 : ℕ} {ID : Type} [DecidableEq ID]
 
-private noncomputable def gpvGame4PassiveHandler
-    (hDist : PMF (Fin n → ZMod (2 ^ w)))
+private noncomputable def gpvGame4PassiveStep (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
     (abFn : List (ID × (Fin n → ZMod (2 ^ w))) → ID → Bool) :
-    (q : ID ⊕ ID) → StateT (GPVIBEState n m w ID × Bool) PMF (GPVIBEOracleSpec n m w ID q)
-  | .inl id => fun ((hCache, kCache), aborted) =>
+    (q : ID ⊕ ID) → GPVIBEState n m w ID →
+      PMF (GPVIBEOracleSpec n m w ID q × (GPVIBEState n m w ID × Bool))
+  | .inl id => fun ⟨hCache, kCache⟩ =>
     (memoize (fun _ => hDist) id hCache).bind fun (u, hCache') =>
-      let ab' := aborted || abFn hCache' id
       match kCache.lookup id with
-      | some e => PMF.pure (e, ((hCache', kCache), ab'))
-      | none => (kSampler u).map fun e => (e, ((hCache', (id, e) :: kCache), ab'))
-  | .inr id => fun ((hCache, kCache), aborted) =>
-    (memoize (fun _ => hDist) id hCache).map fun (u, hCache') => (u, ((hCache', kCache), aborted))
+      | some e => PMF.pure (e, (⟨hCache', kCache⟩, abFn hCache' id))
+      | none => (kSampler u).map fun e => (e, (⟨hCache', (id, e) :: kCache⟩, abFn hCache' id))
+  | .inr id => fun ⟨hCache, kCache⟩ =>
+    (memoize (fun _ => hDist) id hCache).map fun (u, hCache') =>
+      (u, (⟨hCache', kCache⟩, false))
+
+private noncomputable def gpvGame4PassiveHandler (hDist : PMF (Fin n → ZMod (2 ^ w)))
+    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
+    (abFn : List (ID × (Fin n → ZMod (2 ^ w))) → ID → Bool) :
+    (q : ID ⊕ ID) → StateT (GPVIBEState n m w ID × Bool) PMF (GPVIBEOracleSpec n m w ID q) :=
+  OracleComp.withBadFlag (gpvGame4PassiveStep hDist kSampler abFn)
 
 private noncomputable abbrev gpvGame4PassiveHandler1
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
@@ -180,20 +133,20 @@ private noncomputable abbrev gpvGame4PassiveHandler1
   gpvGame4PassiveHandler hDist kSampler (fun hCache' id => gpvIsTargetKey hCache' iStar id)
 
 /-- Active-abort stage-1 handler for Game 4a. -/
-@[expose] noncomputable def gpvGame4aHandler1
+private noncomputable def gpvGame4aHandler1
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1)) :
     (q : ID ⊕ ID) → StateT (GPVIBEState n m w ID × Bool) PMF (GPVIBEOracleSpec n m w ID q)
-  | .inl id => fun ((hCache, kCache), aborted) =>
+  | .inl id => fun (⟨hCache, kCache⟩, aborted) =>
     (memoize (fun _ => hDist) id hCache).bind fun (u, hCache') =>
       if gpvIsTargetKey hCache' iStar id then
-        PMF.pure (0, ((hCache', kCache), true))
+        PMF.pure (0, (⟨hCache', kCache⟩, true))
       else
         match kCache.lookup id with
-        | some e => PMF.pure (e, ((hCache', kCache), aborted))
-        | none => (kSampler u).map fun e => (e, ((hCache', (id, e) :: kCache), aborted))
-  | .inr id => fun ((hCache, kCache), aborted) =>
-    (memoize (fun _ => hDist) id hCache).map fun (u, hCache') => (u, ((hCache', kCache), aborted))
+        | some e => PMF.pure (e, (⟨hCache', kCache⟩, aborted))
+        | none => (kSampler u).map fun e => (e, (⟨hCache', (id, e) :: kCache⟩, aborted))
+  | .inr id => fun (⟨hCache, kCache⟩, aborted) =>
+    (memoize (fun _ => hDist) id hCache).map fun (u, hCache') => (u, (⟨hCache', kCache⟩, aborted))
 
 private noncomputable abbrev gpvGame4PassiveHandler2
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
@@ -206,16 +159,16 @@ private noncomputable abbrev gpvGame4PassiveHandler2
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (idStar : ID) :
     (q : ID ⊕ ID) → StateT (GPVIBEState n m w ID × Bool) PMF (GPVIBEOracleSpec n m w ID q)
-  | .inl id => fun ((hCache, kCache), aborted) =>
+  | .inl id => fun (⟨hCache, kCache⟩, aborted) =>
     if id = idStar then
-      PMF.pure (0, ((hCache, kCache), true))
+      PMF.pure (0, (⟨hCache, kCache⟩, true))
     else
       (memoize (fun _ => hDist) id hCache).bind fun (u, hCache') =>
         match kCache.lookup id with
-        | some e => PMF.pure (e, ((hCache', kCache), aborted))
-        | none => (kSampler u).map fun e => (e, ((hCache', (id, e) :: kCache), aborted))
-  | .inr id => fun ((hCache, kCache), aborted) =>
-    (memoize (fun _ => hDist) id hCache).map fun (u, hCache') => (u, ((hCache', kCache), aborted))
+        | some e => PMF.pure (e, (⟨hCache', kCache⟩, aborted))
+        | none => (kSampler u).map fun e => (e, (⟨hCache', (id, e) :: kCache⟩, aborted))
+  | .inr id => fun (⟨hCache, kCache⟩, aborted) =>
+    (memoize (fun _ => hDist) id hCache).map fun (u, hCache') => (u, (⟨hCache', kCache⟩, aborted))
 
 /-- Pre-sampled target-slot stage-1 handler plugging `uSlot` at slot `iStar`. -/
 @[expose] noncomputable def gpvGame4bHandler1
@@ -223,40 +176,41 @@ private noncomputable abbrev gpvGame4PassiveHandler2
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
     (uSlot : Fin n → ZMod (2 ^ w)) (iStar : Fin (q_1 + 1)) :
     (q : ID ⊕ ID) → StateT (GPVIBEState n m w ID × Bool) PMF (GPVIBEOracleSpec n m w ID q)
-  | .inl id => fun ((hCache, kCache), aborted) =>
+  | .inl id => fun (⟨hCache, kCache⟩, aborted) =>
     match hCache.lookup id with
     | some u =>
       if gpvIsTargetKey hCache iStar id then
-        PMF.pure (0, ((hCache, kCache), true))
+        PMF.pure (0, (⟨hCache, kCache⟩, true))
       else
         match kCache.lookup id with
-        | some e => PMF.pure (e, ((hCache, kCache), aborted))
-        | none => (kSampler u).map fun e => (e, ((hCache, (id, e) :: kCache), aborted))
+        | some e => PMF.pure (e, (⟨hCache, kCache⟩, aborted))
+        | none => (kSampler u).map fun e => (e, (⟨hCache, (id, e) :: kCache⟩, aborted))
     | none =>
       if hCache.length = iStar.val then
-        PMF.pure (0, (((id, uSlot) :: hCache, kCache), true))
+        PMF.pure (0, (⟨(id, uSlot) :: hCache, kCache⟩, true))
       else
         hDist.bind fun u =>
           match kCache.lookup id with
-          | some e => PMF.pure (e, (((id, u) :: hCache, kCache), aborted))
-          | none => (kSampler u).map fun e => (e, (((id, u) :: hCache, (id, e) :: kCache), aborted))
-  | .inr id => fun ((hCache, kCache), aborted) =>
+          | some e => PMF.pure (e, (⟨(id, u) :: hCache, kCache⟩, aborted))
+          | none =>
+            (kSampler u).map fun e => (e, (⟨(id, u) :: hCache, (id, e) :: kCache⟩, aborted))
+  | .inr id => fun (⟨hCache, kCache⟩, aborted) =>
     match hCache.lookup id with
-    | some u => PMF.pure (u, ((hCache, kCache), aborted))
+    | some u => PMF.pure (u, (⟨hCache, kCache⟩, aborted))
     | none =>
       if hCache.length = iStar.val then
-        PMF.pure (uSlot, (((id, uSlot) :: hCache, kCache), aborted))
+        PMF.pure (uSlot, (⟨(id, uSlot) :: hCache, kCache⟩, aborted))
       else
-        hDist.map fun u => (u, (((id, u) :: hCache, kCache), aborted))
+        hDist.map fun u => (u, (⟨(id, u) :: hCache, kCache⟩, aborted))
 
 /-- Game 4a: active-abort version of Game 4. -/
-@[expose] noncomputable def gpvIBEGame4a (D : PMF (Fin m → ℤ)) (η q_1 : ℕ)
+noncomputable def gpvIBEGame4a (D : PMF (Fin m → ℤ)) (η q_1 : ℕ)
     (adv : GPVIBEAdversary n m w ID) (bit : Bool) : Game :=
   (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
     (PMF.uniformOfFintype (Fin (q_1 + 1))).bind fun iStar =>
       (ProbOracleComp.runWith (gpvGame4aHandler1 (gpvSyndromeDist D A) (gpvCondPre D A) iStar)
-        (adv.choose A) (([], []), false)).bind
-        fun (((idStar, m₀, m₁), st), ((hCache₁, kCache₁), ab₁)) =>
+        (adv.choose A) (⟨[], []⟩, false)).bind
+        fun (⟨idStar, m₀, m₁, st⟩, (⟨hCache₁, kCache₁⟩, ab₁)) =>
           if ab₁ || !decide (gpvTargetSlot q_1 (hCache₁.map Prod.fst) idStar = iStar) then
             PMF.pure false
           else
@@ -265,7 +219,7 @@ private noncomputable abbrev gpvGame4PassiveHandler2
                 fun ct =>
                   (ProbOracleComp.runWith
                     (gpvGame4aHandler2 (gpvSyndromeDist D A) (gpvCondPre D A) idStar)
-                    (adv.guess st ct) ((hCache₁', kCache₁), false)).map
+                    (adv.guess st ct) (⟨hCache₁', kCache₁⟩, false)).map
                     fun (b, (_, ab₂)) => if ab₂ then false else b
 
 /-- Pre-sampled target-slot game parameterized by the slot digest distribution `uDist`. -/
@@ -277,8 +231,8 @@ private noncomputable abbrev gpvGame4PassiveHandler2
       (PMF.uniformOfFintype (Fin (q_1 + 1))).bind fun iStar =>
         (ProbOracleComp.runWith
           (gpvGame4bHandler1 (gpvSyndromeDist D A) (gpvCondPre D A) uSlot iStar)
-          (adv.choose A) (([], []), false)).bind
-          fun (((idStar, m₀, m₁), st), ((hCache₁, kCache₁), ab₁)) =>
+          (adv.choose A) (⟨[], []⟩, false)).bind
+          fun (⟨idStar, m₀, m₁, st⟩, (⟨hCache₁, kCache₁⟩, ab₁)) =>
             if ab₁ || !decide (gpvTargetSlot q_1 (hCache₁.map Prod.fst) idStar = iStar) then
               PMF.pure false
             else
@@ -290,19 +244,49 @@ private noncomputable abbrev gpvGame4PassiveHandler2
                 fun ct =>
                   (ProbOracleComp.runWith
                     (gpvGame4aHandler2 (gpvSyndromeDist D A) (gpvCondPre D A) idStar)
-                    (adv.guess st ct) ((hCache₁', kCache₁), false)).map
+                    (adv.guess st ct) (⟨hCache₁', kCache₁⟩, false)).map
                     fun (b, (_, ab₂)) => if ab₂ then false else b
 
 private def GPVPassiveInv1 (iStar : Fin (q_1 + 1)) (p : GPVIBEState n m w ID × Bool) : Prop :=
-  (p.1.1.map Prod.fst).Nodup ∧
-  (∀ id, (p.1.2.lookup id).isSome = true → (p.1.1.lookup id).isSome = true) ∧
-  (p.2 = true ↔ ∃ id, gpvIsTargetKey p.1.1 iStar id = true ∧ (p.1.2.lookup id).isSome = true)
+  (p.1.hCache.map Prod.fst).Nodup ∧
+  (∀ id, (p.1.kCache.lookup id).isSome = true → (p.1.hCache.lookup id).isSome = true) ∧
+  (p.2 = true ↔
+    ∃ id, gpvIsTargetKey p.1.hCache iStar id = true ∧ (p.1.kCache.lookup id).isSome = true)
 
-private theorem gpvLookup_cons_isSome {α : Type} {l : List (ID × α)}
-    {x y : ID} (v : α) (hx : (l.lookup x).isSome = true) :
-    (((y, v) :: l).lookup x).isSome = true := by
-  rw [List.lookup_cons]
-  cases (x == y) <;> [exact hx; rfl]
+private theorem gpvGame4PassiveHandler1_mem (hDist : PMF (Fin n → ZMod (2 ^ w)))
+    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
+    {q : ID ⊕ ID} {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
+    {kCache : List (ID × (Fin m → ℤ))} {ab : Bool} {a h' k' ab'}
+    (hm : (a, (⟨h', k'⟩, ab')) ∈
+      (gpvGame4PassiveHandler1 hDist kSampler iStar q (⟨hCache, kCache⟩, ab)).support) :
+    ∃ (id : ID) (u : Fin n → ZMod (2 ^ w)),
+      (u, h') ∈ (memoize (fun _ => hDist) id hCache).support ∧
+      ((k' = kCache ∧ ab' = ab) ∨
+        ((k' = kCache ∧ (kCache.lookup id).isSome = true ∨ ∃ e, k' = (id, e) :: kCache) ∧
+          ab' = (ab || gpvIsTargetKey h' iStar id))) := by
+  rw [gpvGame4PassiveHandler1, gpvGame4PassiveHandler, OracleComp.withBadFlag,
+    PMF.mem_support_map_iff] at hm
+  rcases hm with ⟨⟨a₀, s₀, b₀⟩, hm₀, heq⟩
+  cases heq
+  cases q with
+  | inr id =>
+    dsimp only [gpvGame4PassiveStep] at hm₀
+    rw [PMF.mem_support_map_iff] at hm₀
+    rcases hm₀ with ⟨⟨u, h0⟩, hms, h1⟩
+    cases h1
+    exact ⟨id, u, hms, Or.inl ⟨rfl, Bool.or_false ab⟩⟩
+  | inl id =>
+    dsimp only [gpvGame4PassiveStep] at hm₀
+    rw [PMF.mem_support_bind_iff] at hm₀
+    rcases hm₀ with ⟨⟨u, h0⟩, hms, hkstep⟩
+    cases hkl : kCache.lookup id <;> rw [hkl] at hkstep
+    · rw [PMF.mem_support_map_iff] at hkstep
+      rcases hkstep with ⟨e, _, h1⟩
+      cases h1
+      exact ⟨id, u, hms, Or.inr ⟨Or.inr ⟨_, rfl⟩, rfl⟩⟩
+    · rw [PMF.mem_support_pure_iff] at hkstep
+      cases hkstep
+      exact ⟨id, u, hms, Or.inr ⟨Or.inl ⟨rfl, by simp [hkl]⟩, rfl⟩⟩
 
 private theorem gpvPassiveInv1_preserve (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
@@ -313,183 +297,152 @@ private theorem gpvPassiveInv1_preserve (hDist : PMF (Fin n → ZMod (2 ^ w)))
   rcases p with ⟨⟨hCache, kCache⟩, ab⟩
   rcases p' with ⟨⟨h', k'⟩, ab'⟩
   obtain ⟨hnd, hsub, hiff⟩ := hp
-  obtain ⟨id, u, hstep, hk_case⟩ : ∃ (id : ID) (u : Fin n → ZMod (2 ^ w)),
-      (u, h') ∈ (memoize (fun _ => hDist) id hCache).support ∧
-      ((k' = kCache ∧ ab' = ab) ∨
-        ((k' = kCache ∧ (kCache.lookup id).isSome = true ∨ ∃ e, k' = (id, e) :: kCache) ∧
-          ab' = (ab || gpvIsTargetKey h' iStar id))) := by
-    cases q with
-    | inr id =>
-      supp_cases hm [gpvGame4PassiveHandler1, gpvGame4PassiveHandler] with
-        ⟨⟨u, _⟩, hms, -, ⟨hh, rfl⟩, rfl⟩
-      exact ⟨id, u, hh ▸ hms, Or.inl ⟨rfl, rfl⟩⟩
-    | inl id =>
-      supp_cases hm [gpvGame4PassiveHandler1, gpvGame4PassiveHandler] with ⟨⟨u, _⟩, hms, hkstep⟩
-      cases hkl : kCache.lookup id <;> rw [hkl] at hkstep
-      · supp_cases hkstep [pmf_norm] with ⟨e, -, he, ⟨hh, hk⟩, hab⟩
-        subst hh
-        exact ⟨id, u, hms, Or.inr ⟨Or.inr ⟨a, he ▸ hk.symm⟩, hab.symm⟩⟩
-      · supp_cases hkstep [pmf_norm] with ⟨_, ⟨hh, hk⟩, hab⟩
-        subst hh
-        exact ⟨id, u, hms, Or.inr ⟨Or.inl ⟨hk, by simp [hkl]⟩, hab⟩⟩
+  obtain ⟨id, u, hstep, hk_case⟩ := gpvGame4PassiveHandler1_mem hDist kSampler iStar hm
   obtain ⟨hg, hnd', -⟩ := gpvMemoize_step hDist id hnd hstep
-  have hsub_h : ∀ x, (hCache.lookup x).isSome = true → (h'.lookup x).isSome = true := fun x hx => by
-    rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> [exact hx; exact gpvLookup_cons_isSome u hx]
-  have htar_m : ∀ x, gpvIsTargetKey hCache iStar x = true → gpvIsTargetKey h' iStar x = true :=
-    fun x hx => by
-      rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> [exact hx; exact gpvIsTargetKey_mono_cons _ hx]
-  have htar_ne : ∀ x, x ≠ id → gpvIsTargetKey h' iStar x = gpvIsTargetKey hCache iStar x :=
-    fun x hne => by
-      rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> [rfl; exact gpvIsTargetKey_cons_ne hne u iStar]
+  have hsub_h {x} (hx : (hCache.lookup x).isSome = true) : (h'.lookup x).isSome = true := by
+    rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩
+    · exact hx
+    · rw [List.lookup_cons_eq_ite]
+      split_ifs <;> simp [hx]
+  have htar_m {x} (hx : gpvIsTargetKey hCache iStar x = true) :
+      gpvIsTargetKey h' iStar x = true := by
+    rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> [exact hx; exact gpvIsTargetKey_mono_cons _ hx]
+  have htar_ne {x} (hne : x ≠ id) : gpvIsTargetKey h' iStar x = gpvIsTargetKey hCache iStar x := by
+    rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> [rfl; exact gpvIsTargetKey_cons_ne hne u iStar]
   rcases hk_case with ⟨rfl, rfl⟩ | ⟨hk_only, rfl⟩
-  · refine ⟨hnd', fun x hx => hsub_h x (hsub x hx), ⟨fun hab => ?_, fun ⟨x, ht, hk⟩ => ?_⟩⟩
+  · refine ⟨hnd', fun x hx => hsub_h (hsub x hx), ⟨fun hab => ?_, fun ⟨x, ht, hk⟩ => ?_⟩⟩
     · obtain ⟨x, ht, hk⟩ := hiff.mp hab
-      exact ⟨x, htar_m x ht, hk⟩
+      exact ⟨x, htar_m ht, hk⟩
     · by_cases hxeq : x = id
       · rcases hg with ⟨rfl, _⟩ | ⟨rfl, hnone⟩ <;>
           [exact hiff.mpr ⟨x, ht, hk⟩; exact absurd (hsub x hk) (by simp [hxeq, hnone])]
-      · exact hiff.mpr ⟨x, (htar_ne x hxeq) ▸ ht, hk⟩
-  · refine ⟨hnd', fun x hx => ?_, ⟨fun hab => ?_, fun ⟨x, ht, hk⟩ => ?_⟩⟩
+      · exact hiff.mpr ⟨x, (htar_ne hxeq) ▸ ht, hk⟩
+  · have hk_ne {x} (hne : x ≠ id) : k'.lookup x = kCache.lookup x := by
+      rcases hk_only with ⟨rfl, _⟩ | ⟨_, rfl⟩
+      · rfl
+      · simp [List.lookup_cons_eq_ite, hne]
+    refine ⟨hnd', fun x hx => ?_, ⟨fun hab => ?_, fun ⟨x, ht, hk⟩ => ?_⟩⟩
     · by_cases hxeq : x = id
       · rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp_all
-      · rcases hk_only with ⟨rfl, _⟩ | ⟨_, rfl⟩
-        · exact hsub_h x (hsub x hx)
-        · exact hsub_h x (hsub x (by simpa [List.lookup_cons, beq_false_of_ne hxeq] using hx))
+      · exact hsub_h (hsub x ((hk_ne hxeq) ▸ hx))
     · rcases Bool.or_eq_true_iff.mp hab with hab | htar
       · obtain ⟨x, ht, hk⟩ := hiff.mp hab
-        refine ⟨x, htar_m x ht, ?_⟩
-        rcases hk_only with ⟨rfl, _⟩ | ⟨_, rfl⟩ <;> [exact hk; exact gpvLookup_cons_isSome _ hk]
-      · refine ⟨id, htar, ?_⟩
-        rcases hk_only with ⟨rfl, hs⟩ | ⟨_, rfl⟩ <;> [exact hs; simp]
+        refine ⟨x, htar_m ht, ?_⟩
+        rcases hk_only with ⟨rfl, _⟩ | ⟨_, rfl⟩
+        · exact hk
+        · rw [List.lookup_cons_eq_ite]
+          split_ifs <;> simp [hk]
+      · rcases hk_only with ⟨rfl, hs⟩ | ⟨_, rfl⟩ <;> exact ⟨id, htar, by simp [*]⟩
     · by_cases hxeq : x = id
       · exact Bool.or_eq_true_iff.mpr (Or.inr (hxeq ▸ ht))
-      · rcases hk_only with ⟨rfl, _⟩ | ⟨_, rfl⟩
-        · exact Bool.or_eq_true_iff.mpr (Or.inl (hiff.mpr ⟨x, (htar_ne x hxeq) ▸ ht, hk⟩))
-        · exact Bool.or_eq_true_iff.mpr (Or.inl (hiff.mpr ⟨x, (htar_ne x hxeq) ▸ ht,
-            by simpa [List.lookup_cons, beq_false_of_ne hxeq] using hk⟩))
+      · exact Bool.or_eq_true_iff.mpr
+          (Or.inl (hiff.mpr ⟨x, (htar_ne hxeq) ▸ ht, (hk_ne hxeq) ▸ hk⟩))
 
-private theorem gpvGame4Passive_abort_mono (hDist : PMF (Fin n → ZMod (2 ^ w)))
-    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
-    (abFn : List (ID × (Fin n → ZMod (2 ^ w))) → ID → Bool)
-    (q : ID ⊕ ID) (hC : List (ID × (Fin n → ZMod (2 ^ w)))) (kC : List (ID × (Fin m → ℤ)))
-    (a : GPVIBEOracleSpec n m w ID q) (s' : GPVIBEState n m w ID) (b' : Bool)
-    (hm : (a, s', b') ∈
-      (gpvGame4PassiveHandler hDist kSampler abFn q ((hC, kC), true)).support) :
-    b' = true := by
-  cases q with
-  | inl id =>
-    supp_cases hm [gpvGame4PassiveHandler] with ⟨⟨u, h0⟩, -, hk⟩
-    cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> simp
-  | inr id =>
-    supp_cases hm [gpvGame4PassiveHandler]
-    rfl
+private theorem gpvGame4a1_identicalUntilBad (hDist : PMF (Fin n → ZMod (2 ^ w)))
+    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1)) :
+    ProbOracleComp.IdenticalUntilBad
+      (gpvGame4PassiveHandler1 (ID := ID) hDist kSampler iStar)
+      (gpvGame4aHandler1 (ID := ID) hDist kSampler iStar) OracleComp.FlagBad := by
+  refine ProbOracleComp.IdenticalUntilBad.of_flag
+    (OracleComp.isFlagMonotone_withBadFlag _) ?_ ?_
+  · rintro q ⟨hC, kC⟩ ⟨a, ⟨h', k'⟩, b'⟩ hm
+    cases q with
+    | inl id =>
+      supp_cases hm [gpvGame4aHandler1] with ⟨⟨u, h0⟩, -, hk⟩
+      rcases hk with ⟨_, _, _, rfl⟩ | ⟨_, hk⟩
+      · rfl
+      · cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> rfl
+    | inr id =>
+      supp_cases hm [gpvGame4aHandler1]
+      rfl
+  · rintro q ⟨hC, kC⟩ a ⟨h', k'⟩
+    dsimp only [gpvGame4PassiveHandler1, gpvGame4PassiveHandler, gpvGame4aHandler1]
+    rw [OracleComp.withBadFlag_false]
+    cases q with
+    | inr id => rfl
+    | inl id =>
+      dsimp only [gpvGame4PassiveStep]
+      rw [PMF.bind_apply, PMF.bind_apply]
+      refine tsum_congr fun (u, h0) => ?_
+      congr 1
+      by_cases htar : gpvIsTargetKey h0 iStar id = true
+      · simp only [htar, ↓reduceIte, PMF.pure_apply, Prod.mk.injEq, Bool.false_eq_true,
+          and_false]
+        cases kC.lookup id <;> simp [PMF.map_apply]
+      · simp [htar]
 
-private theorem gpvAbortMask_kLookup_const
-    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (id : ID) (u : Fin n → ZMod (2 ^ w))
-    (h' : List (ID × (Fin n → ZMod (2 ^ w)))) (kC : List (ID × (Fin m → ℤ))) :
-    (match kC.lookup id with
-      | some e => PMF.pure (e, ((h', kC), true))
-      | none => (kSampler u).map fun e => (e, ((h', (id, e) :: kC), true))).map gpvAbortMask =
-      PMF.pure none := by
-  cases kC.lookup id with
-  | none =>
-    rw [PMF.map_comp]
-    exact PMF.map_const (kSampler u) none
-  | some e => simp [gpvAbortMask]
-
-private theorem gpvStage1_mask_eq (hDist : PMF (Fin n → ZMod (2 ^ w)))
-    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
-    (prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) ((ID × Bool × Bool) × List Bool)) :
-    (ProbOracleComp.runWith (gpvGame4PassiveHandler1 hDist kSampler iStar) prog
-        (([], []), false)).map gpvAbortMask =
-      (ProbOracleComp.runWith (gpvGame4aHandler1 hDist kSampler iStar) prog
-        (([], []), false)).map gpvAbortMask := by
-  refine gpvRunWith_mask_eq_of_abort _ _ (fun _ => True)
-    (fun q ⟨hC, kC⟩ =>
-      gpvGame4Passive_abort_mono hDist kSampler (fun h' id => gpvIsTargetKey h' iStar id) q hC kC)
-    (fun q ⟨hC, kC⟩ a ⟨h', k'⟩ b' hm => by
-      cases q with
-      | inl id =>
-        supp_cases hm [gpvGame4aHandler1] with ⟨⟨u, h0⟩, -, hk⟩
-        rcases hk with ⟨_, _, _, rfl⟩ | ⟨_, hk⟩
-        · rfl
-        · cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> rfl
-      | inr id =>
-        supp_cases hm [gpvGame4aHandler1]
-        rfl)
-    (fun _ _ _ _ _ _ => trivial)
-    (fun q ⟨hC, kC⟩ _ => by
-      cases q with
-      | inl id =>
-        simp only [gpvGame4PassiveHandler1, gpvGame4PassiveHandler, gpvGame4aHandler1,
-          Bool.false_or, PMF.map_bind]
-        refine PMF.bind_congr_on_support _ _ _ fun ⟨u, h'⟩ _ => ?_
-        cases htar : gpvIsTargetKey h' iStar id with
-        | true =>
-          simp only [↓reduceIte, PMF.pure_map, gpvAbortMask]
-          exact gpvAbortMask_kLookup_const kSampler id u h' kC
-        | false => rfl
-      | inr id => simp [gpvGame4PassiveHandler1, gpvGame4PassiveHandler, gpvGame4aHandler1])
-    prog ([], []) trivial
-
-private theorem gpvStage2_mask_eq (hDist : PMF (Fin n → ZMod (2 ^ w)))
-    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (idStar : ID)
-    (st₀ : GPVIBEState n m w ID) (prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) Bool) :
-    (ProbOracleComp.runWith (gpvGame4PassiveHandler2 hDist kSampler idStar) prog
-        (st₀, false)).map gpvAbortMask =
-      (ProbOracleComp.runWith (gpvGame4aHandler2 hDist kSampler idStar) prog
-        (st₀, false)).map gpvAbortMask := by
-  refine gpvRunWith_mask_eq_of_abort _ _ (fun _ => True)
-    (fun q ⟨hC, kC⟩ =>
-      gpvGame4Passive_abort_mono hDist kSampler (fun _ id => decide (id = idStar)) q hC kC)
-    (fun q ⟨hC, kC⟩ a ⟨h', k'⟩ b' hm => by
-      cases q with
-      | inl id =>
-        dsimp only [gpvGame4aHandler2] at hm
-        split_ifs at hm
-        · supp_cases hm [pmf_norm]
-          rfl
-        · supp_cases hm with ⟨⟨u, h0⟩, -, hk⟩
-          cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> rfl
-      | inr id =>
-        supp_cases hm [gpvGame4aHandler2]
-        rfl)
-    (fun _ _ _ _ _ _ => trivial)
-    (fun q ⟨hC, kC⟩ _ => by
-      cases q with
-      | inl id =>
-        by_cases hid : id = idStar
-        · subst hid
-          simp only [gpvGame4PassiveHandler2, gpvGame4PassiveHandler, gpvGame4aHandler2,
-            ↓reduceIte, decide_true, Bool.or_true, PMF.map_bind, PMF.pure_map, gpvAbortMask]
-          rw [PMF.bind_congr_on_support _ _ _ fun p _ =>
-            gpvAbortMask_kLookup_const kSampler id p.1 p.2 kC, PMF.bind_const]
-        · simp only [gpvGame4PassiveHandler2, gpvGame4PassiveHandler, gpvGame4aHandler2, hid,
-            ↓reduceIte, decide_false, Bool.or_false, PMF.map_bind]
-          rfl
-      | inr id => simp [gpvGame4PassiveHandler2, gpvGame4PassiveHandler, gpvGame4aHandler2])
-    prog st₀ trivial
+private theorem gpvGame4a2_identicalUntilBad (hDist : PMF (Fin n → ZMod (2 ^ w)))
+    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (idStar : ID) :
+    ProbOracleComp.IdenticalUntilBad
+      (gpvGame4PassiveHandler2 hDist kSampler idStar)
+      (gpvGame4aHandler2 hDist kSampler idStar) OracleComp.FlagBad := by
+  refine ProbOracleComp.IdenticalUntilBad.of_flag
+    (OracleComp.isFlagMonotone_withBadFlag _) ?_ ?_
+  · rintro q ⟨hC, kC⟩ ⟨a, ⟨h', k'⟩, b'⟩ hm
+    cases q with
+    | inl id =>
+      dsimp only [gpvGame4aHandler2] at hm
+      split_ifs at hm
+      · supp_cases hm [pmf_norm]; rfl
+      · supp_cases hm with ⟨⟨u, h0⟩, -, hk⟩
+        cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> rfl
+    | inr id =>
+      supp_cases hm [gpvGame4aHandler2]
+      rfl
+  · rintro q ⟨hC, kC⟩ a ⟨h', k'⟩
+    dsimp only [gpvGame4PassiveHandler2, gpvGame4PassiveHandler, gpvGame4aHandler2]
+    rw [OracleComp.withBadFlag_false]
+    cases q with
+    | inr id => rfl
+    | inl id =>
+      dsimp only [gpvGame4PassiveStep]
+      by_cases hid : id = idStar
+      · simp only [hid, ↓reduceIte, PMF.pure_apply, Prod.mk.injEq, Bool.false_eq_true,
+          and_false]
+        rw [PMF.apply_eq_zero_iff]
+        intro hmem
+        rw [PMF.mem_support_bind_iff] at hmem
+        rcases hmem with ⟨⟨u, h0⟩, -, hk⟩
+        cases hkl : kC.lookup idStar <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm]
+      · simp only [hid, ↓reduceIte, decide_false]
+        rfl
 
 private theorem gpvStage2_passive_inv (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (idStar : ID)
-    (st₀ : GPVIBEState n m w ID) (hnot : (st₀.2.lookup idStar).isSome = false)
+    (st₀ : GPVIBEState n m w ID) (hnot : (st₀.kCache.lookup idStar).isSome = false)
     (prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) Bool) {b st' ab'}
     (hm : (b, (st', ab')) ∈ (ProbOracleComp.runWith
       (gpvGame4PassiveHandler2 hDist kSampler idStar) prog (st₀, false)).support) :
-    ab' = (st'.2.lookup idStar).isSome :=
+    ab' = (st'.kCache.lookup idStar).isSome :=
   ProbOracleComp.runWith_invariant (gpvGame4PassiveHandler2 hDist kSampler idStar)
-    (fun p : GPVIBEState n m w ID × Bool => p.2 = (p.1.2.lookup idStar).isSome)
+    (fun p : GPVIBEState n m w ID × Bool => p.2 = (p.1.kCache.lookup idStar).isSome)
     (fun q ⟨⟨hC, kC⟩, ab⟩ heq a ⟨⟨h', k'⟩, ab''⟩ hstep => by
-      dsimp only at heq
+      dsimp only at heq ⊢
+      rw [gpvGame4PassiveHandler2, gpvGame4PassiveHandler, OracleComp.withBadFlag,
+        PMF.mem_support_map_iff] at hstep
+      rcases hstep with ⟨⟨a₀, s₀, b₀⟩, hm₀, hpair⟩
+      cases hpair
       cases q with
-      | inr id => supp_cases hstep [gpvGame4PassiveHandler2, gpvGame4PassiveHandler]; exact heq
+      | inr id =>
+        dsimp only [gpvGame4PassiveStep] at hm₀
+        rw [PMF.mem_support_map_iff] at hm₀
+        rcases hm₀ with ⟨⟨u, h0⟩, -, h1⟩
+        cases h1
+        simpa using heq
       | inl id =>
-        supp_cases hstep [gpvGame4PassiveHandler2, gpvGame4PassiveHandler] with ⟨⟨u, h0⟩, -, hk⟩
-        by_cases hid : id = idStar
-        · subst hid
-          cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> simp [hkl]
-        · cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm]
-          · simp [hid, heq, List.lookup_cons, beq_false_of_ne (Ne.symm hid)]
+        dsimp only [gpvGame4PassiveStep] at hm₀
+        rw [PMF.mem_support_bind_iff] at hm₀
+        rcases hm₀ with ⟨⟨u, h0⟩, -, hk⟩
+        cases hkl : kC.lookup id <;> rw [hkl] at hk
+        · rw [PMF.mem_support_map_iff] at hk
+          rcases hk with ⟨e, -, h1⟩
+          cases h1
+          by_cases hid : id = idStar <;> simp [hid, heq, List.lookup_cons_eq_ite, Ne.symm]
+        · rw [PMF.mem_support_pure_iff] at hk
+          cases hk
+          by_cases hid : id = idStar
+          · subst hid
+            simp [heq, hkl]
           · simp [hid, heq])
     prog (st₀, false) hnot.symm b (st', ab') hm
 
@@ -498,109 +451,102 @@ private theorem gpvGame4Passive_proj {α : Type} (hDist : PMF (Fin n → ZMod (2
     (abFn : List (ID × (Fin n → ZMod (2 ^ w))) → ID → Bool)
     (prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) α) (st₀ : GPVIBEState n m w ID) :
     (ProbOracleComp.runWith (gpvGame4PassiveHandler hDist kSampler abFn) prog
-        (st₀, false)).map (fun (a, p) => (a, p.1)) =
-      ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) prog st₀ := by
-  refine ProbOracleComp.runWith_map_state _ _ Prod.fst
-    (fun q p => by
-      rcases p with ⟨⟨hC, kC⟩, _⟩
+        (st₀, false)).map (Prod.map id Prod.fst) =
+      ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) prog st₀ :=
+  ProbOracleComp.runWith_withBadFlag_map_fst (gpvGame4PassiveStep hDist kSampler abFn)
+    (gpvIBEHandler hDist kSampler) (fun q ⟨hC, kC⟩ => by
       cases q with
       | inl id =>
-        simp only [gpvGame4PassiveHandler, gpvIBEHandler, PMF.map_bind]
+        simp only [gpvGame4PassiveStep, gpvIBEHandler, PMF.map_bind]
         refine PMF.bind_congr_on_support _ _ _ fun ⟨u, h'⟩ _ => ?_
         cases kC.lookup id <;> simp [PMF.map_comp, Function.comp_def]
-      | inr id => simp [gpvGame4PassiveHandler, gpvIBEHandler, PMF.map_comp, Function.comp_def])
-    _ _
+      | inr id =>
+        simp [gpvGame4PassiveStep, gpvIBEHandler, PMF.map_comp, Function.comp_def])
+    prog st₀ false
 
 private theorem gpvStage2_eq_abort (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (idStar : ID)
-    (st₀ : GPVIBEState n m w ID) (hnot : (st₀.2.lookup idStar).isSome = false)
+    (st₀ : GPVIBEState n m w ID) (hnot : (st₀.kCache.lookup idStar).isSome = false)
     (prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) Bool) :
     (ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) prog st₀).map
-        (fun (b, (_, k₂)) => if (k₂.lookup idStar).isSome then false else b) =
+        (fun (b, st₂) => if (st₂.kCache.lookup idStar).isSome then false else b) =
       (ProbOracleComp.runWith (gpvGame4aHandler2 hDist kSampler idStar) prog (st₀, false)).map
         (fun (b, (_, ab₂)) => if ab₂ then false else b) := by
   have h1 : (ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) prog st₀).map
-      (fun (b, (_, k₂)) => if (k₂.lookup idStar).isSome then false else b) =
-      ((ProbOracleComp.runWith (gpvGame4PassiveHandler2 hDist kSampler idStar) prog
-        (st₀, false)).map gpvAbortMask).map (fun | none => false | some (b, _) => b) := by
+      (fun (b, st₂) => if (st₂.kCache.lookup idStar).isSome then false else b) =
+      (ProbOracleComp.runWith (gpvGame4PassiveHandler2 hDist kSampler idStar) prog
+        (st₀, false)).map (fun (b, (_, ab₂)) => if ab₂ then false else b) := by
     rw [← gpvGame4Passive_proj hDist kSampler (fun _ id => decide (id = idStar)) prog st₀,
-      PMF.map_comp, PMF.map_comp]
+      PMF.map_comp]
     simp only [PMF.map, Function.comp_def]
     refine PMF.bind_congr_on_support _ _ _ fun ⟨b, st', ab'⟩ hm => ?_
-    have hab := gpvStage2_passive_inv hDist kSampler idStar st₀ hnot prog hm
-    cases ab' <;> simp [gpvAbortMask, ← hab]
-  rw [h1, gpvStage2_mask_eq, PMF.map_comp]
-  congr 1
-  funext ⟨b, _, ab₂⟩
-  cases ab₂ <;> rfl
+    simp only [Prod.map_apply, id_eq, gpvStage2_passive_inv hDist kSampler idStar st₀ hnot prog hm]
+  rw [h1]
+  simpa only [PMF.map, Function.comp_def] using gpvRunWith_bind_eq_of_identicalUntilBad
+    (gpvGame4a2_identicalUntilBad hDist kSampler idStar) prog st₀
+    (fun (b, (_, ab₂)) => PMF.pure (if ab₂ then false else b)) (PMF.pure false)
+    (fun _ _ => rfl)
 
 private theorem gpvStage2_eq_false_of_extracted (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (idStar : ID)
-    (st₀ : GPVIBEState n m w ID) (hk₀ : (st₀.2.lookup idStar).isSome = true)
+    (st₀ : GPVIBEState n m w ID) (hk₀ : (st₀.kCache.lookup idStar).isSome = true)
     (prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) Bool) :
     (ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) prog st₀).map
-        (fun (b, (_, k₂)) => if (k₂.lookup idStar).isSome then false else b) =
+        (fun (b, st₂) => if (st₂.kCache.lookup idStar).isSome then false else b) =
       PMF.pure false := by
-    simp only [PMF.map, Function.comp_def]
-    refine (PMF.bind_congr_on_support _ _ _ fun ⟨b, h₂, k₂⟩ hm => ?_).trans (PMF.bind_const _ _)
-    simp [ProbOracleComp.runWith_invariant (gpvIBEHandler hDist kSampler)
-      (fun st : GPVIBEState n m w ID => (st.2.lookup idStar).isSome = true)
-      (fun q ⟨hC, kC⟩ hs a ⟨h', k'⟩ hst => by
-        cases q with
-        | inl id =>
-          supp_cases hst [gpvIBEHandler] with ⟨⟨u, h1⟩, -, hk⟩
-          cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;>
-            first | exact hs | (rw [List.lookup_cons]; cases (idStar == id) <;> [exact hs; rfl])
-        | inr id => supp_cases hst [gpvIBEHandler] with ⟨⟨u, h1⟩, -, -, -, -, rfl⟩; exact hs)
-      prog st₀ hk₀ b (h₂, k₂) hm]
+  simp only [PMF.map, Function.comp_def]
+  refine (PMF.bind_congr_on_support _ _ _ fun ⟨b, st₂⟩ hm => ?_).trans (PMF.bind_const _ _)
+  simp [ProbOracleComp.runWith_invariant (gpvIBEHandler hDist kSampler)
+    (fun st : GPVIBEState n m w ID => (st.kCache.lookup idStar).isSome = true)
+    (fun q ⟨hC, kC⟩ hs a ⟨h', k'⟩ hst => by
+      cases q with
+      | inl id =>
+        supp_cases hst [gpvIBEHandler] with ⟨⟨u, h1⟩, -, hk⟩
+        cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;>
+          first | exact hs | (rw [List.lookup_cons_eq_ite]; split_ifs <;> simp [hs])
+      | inr id => supp_cases hst [gpvIBEHandler] with ⟨⟨u, h1⟩, -, -, -, -, rfl⟩; exact hs)
+    prog st₀ hk₀ b st₂ hm]
 
 private theorem gpvGame4Passive_hCache_len_le (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
     {α : Type} {prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) α}
     (hq : prog.IsQueryBounded q_1) {a hC₁ kC₁ ab₁}
-    (hm : (a, ((hC₁, kC₁), ab₁)) ∈
+    (hm : (a, (⟨hC₁, kC₁⟩, ab₁)) ∈
       (ProbOracleComp.runWith (gpvGame4PassiveHandler1 hDist kSampler iStar)
-        prog (([], []), false)).support) :
+        prog (⟨[], []⟩, false)).support) :
     hC₁.length ≤ q_1 := by
-  simpa using gpvMeasure_le_of_probQueryBounded (gpvGame4PassiveHandler1 hDist kSampler iStar)
-    (fun p => p.1.1.length) (fun q ⟨⟨hC, kC⟩, ab⟩ a ⟨⟨h', k'⟩, ab'⟩ hs => by
-      cases q with
-      | inl id =>
-        supp_cases hs [gpvGame4PassiveHandler1, gpvGame4PassiveHandler] with ⟨⟨u, h0⟩, hms, hks⟩
-        have hle := RandomOracle.length_le_of_mem_support_memoize _ id hC hms
-        cases hkl : kC.lookup id <;> rw [hkl] at hks <;> supp_cases hks [pmf_norm] <;> exact hle
-      | inr id =>
-        supp_cases hs [gpvGame4PassiveHandler1, gpvGame4PassiveHandler] with
-          ⟨⟨u, h0⟩, hms, _, ⟨hh, -⟩, -⟩
-        rw [← hh]
-        exact RandomOracle.length_le_of_mem_support_memoize _ id hC hms) hq hm
+  have hle := ProbOracleComp.IsCostBounded.measure_runWith_le hq
+    (gpvGame4PassiveHandler1 hDist kSampler iStar) (fun p => p.1.hCache.length)
+    (fun q ⟨⟨hC, kC⟩, ab⟩ a ⟨⟨h', k'⟩, ab'⟩ hs => by
+      obtain ⟨id, u, hstep, -⟩ := gpvGame4PassiveHandler1_mem hDist kSampler iStar hs
+      exact RandomOracle.length_le_of_mem_support_memoize _ id hC hstep) hm
+  simpa using hle
 
 private theorem gpvGame4_stage1_post_eq (D : PMF (Fin m → ℤ))
     (adv : GPVIBEAdversary n m w ID) (bit : Bool) (A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
     (iStar : Fin (q_1 + 1)) {idStar m₀ m₁ st hC₁ kC₁ ab₁}
-    (hinv : GPVPassiveInv1 iStar ((hC₁, kC₁), ab₁)) (hlen : hC₁.length ≤ q_1) :
+    (hinv : GPVPassiveInv1 iStar (⟨hC₁, kC₁⟩, ab₁)) (hlen : hC₁.length ≤ q_1) :
     ((memoize (fun _ => gpvSyndromeDist D A) idStar hC₁).bind fun (uStar, hC₁') =>
         (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m₁ else m₀))).bind fun ct =>
           (ProbOracleComp.runWith (gpvIBEHandler (gpvSyndromeDist D A) (gpvCondPre D A))
-            (adv.guess st ct) (hC₁', kC₁)).map fun (b, (_, kC₂)) =>
+            (adv.guess st ct) ⟨hC₁', kC₁⟩).map fun (b, st₂) =>
               decide (gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar) &&
-                if (kC₂.lookup idStar).isSome then false else b) =
-      match gpvAbortMask (((idStar, m₀, m₁), st), ((hC₁, kC₁), ab₁)) with
-      | none => PMF.pure false
-      | some (((idS, m0, m1), st'), (h1, k1)) =>
-        if !decide (gpvTargetSlot q_1 (h1.map Prod.fst) idS = iStar) then PMF.pure false
-        else (memoize (fun _ => gpvSyndromeDist D A) idS h1).bind fun (uStar, h1') =>
-          (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m1 else m0))).bind fun ct =>
+                if (st₂.kCache.lookup idStar).isSome then false else b) =
+      (if ab₁ || !decide (gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar) then
+        PMF.pure false
+      else
+        (memoize (fun _ => gpvSyndromeDist D A) idStar hC₁).bind fun (uStar, hC₁') =>
+          (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m₁ else m₀))).bind fun ct =>
             (ProbOracleComp.runWith
-              (gpvGame4aHandler2 (gpvSyndromeDist D A) (gpvCondPre D A) idS)
-              (adv.guess st' ct) ((h1', k1), false)).map fun (b, (_, ab₂)) =>
-                if ab₂ then false else b := by
+              (gpvGame4aHandler2 (gpvSyndromeDist D A) (gpvCondPre D A) idStar)
+              (adv.guess st ct) (⟨hC₁', kC₁⟩, false)).map fun (b, (_, ab₂)) =>
+                if ab₂ then false else b) := by
   let hD := gpvSyndromeDist D A
   let kS := gpvCondPre D A
   by_cases hslot : gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar
   · cases ab₁ with
     | true =>
-      simp only [gpvAbortMask, hslot, decide_true, Bool.true_and]
+      simp only [hslot, decide_true, Bool.not_true, Bool.or_false, ↓reduceIte]
       obtain ⟨id₀, htar₀, hk₀⟩ := hinv.2.2.mp rfl
       have hid_eq : idStar = id₀ := by
         rcases (gpvTargetSlot_eq_iff_isTargetKey hinv.1 hlen iStar idStar).mp hslot with
@@ -616,11 +562,10 @@ private theorem gpvGame4_stage1_post_eq (D : PMF (Fin m → ℤ))
       subst hid_eq
       exact (PMF.bind_congr_on_support _ _ _ fun ⟨_, h'⟩ _ =>
         (PMF.bind_congr_on_support _ _ _ fun ct _ =>
-          gpvStage2_eq_false_of_extracted hD kS idStar (h', kC₁) hk₀ (adv.guess st ct)).trans
+          gpvStage2_eq_false_of_extracted hD kS idStar ⟨h', kC₁⟩ hk₀ (adv.guess st ct)).trans
         (PMF.bind_const _ _)).trans (PMF.bind_const _ _)
     | false =>
-      simp only [gpvAbortMask, hslot, decide_true, Bool.true_and, Bool.not_true, Bool.false_eq_true,
-        ↓reduceIte]
+      simp only [hslot, decide_true, Bool.false_or, Bool.not_true, Bool.true_and]
       have hk_none : (kC₁.lookup idStar).isSome = false := by
         rcases (gpvTargetSlot_eq_iff_isTargetKey hinv.1 hlen iStar idStar).mp hslot with
           ⟨_, htar⟩ | ⟨_, hnone⟩
@@ -630,11 +575,11 @@ private theorem gpvGame4_stage1_post_eq (D : PMF (Fin m → ℤ))
             [rfl; exact absurd (hinv.2.1 idStar hk1) (by simp [hnone])]
       exact PMF.bind_congr_on_support _ _ _ fun ⟨_, h'⟩ _ =>
         PMF.bind_congr_on_support _ _ _ fun ct _ =>
-          gpvStage2_eq_abort hD kS idStar (h', kC₁) hk_none (adv.guess st ct)
+          gpvStage2_eq_abort hD kS idStar ⟨h', kC₁⟩ hk_none (adv.guess st ct)
   · have hf : decide (gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar) = false :=
       decide_eq_false hslot
     cases ab₁ <;>
-      (simp only [gpvAbortMask, hf, Bool.false_and, Bool.not_false, ↓reduceIte]
+      (simp only [hf, Bool.not_false, Bool.or_true, ↓reduceIte, Bool.false_and]
        exact (PMF.bind_congr_on_support _ _ _ fun ⟨_, h'⟩ _ =>
          (PMF.bind_congr_on_support _ _ _ fun ct _ => PMF.map_const _ false).trans
          (PMF.bind_const _ _)).trans (PMF.bind_const _ _))
@@ -648,57 +593,55 @@ theorem gpvIBE_game4_eq_game4a (D : PMF (Fin m → ℤ))
     PMF.bind_congr_on_support _ _ _ fun iStar _ => ?_
   let hD := gpvSyndromeDist D A
   let kS := gpvCondPre D A
-  let post : Option (((ID × Bool × Bool) × List Bool) × GPVIBEState n m w ID) → PMF Bool
-    | none => PMF.pure false
-    | some (((idS, m0, m1), st), (h1, k1)) =>
-      if !decide (gpvTargetSlot q_1 (h1.map Prod.fst) idS = iStar) then PMF.pure false
+  let post : GPVIBEChallenge ID × (GPVIBEState n m w ID × Bool) → PMF Bool
+    | (⟨idS, m0, m1, st⟩, (⟨h1, k1⟩, ab₁)) =>
+      if ab₁ || !decide (gpvTargetSlot q_1 (h1.map Prod.fst) idS = iStar) then PMF.pure false
       else (memoize (fun _ => hD) idS h1).bind fun (uStar, h1') =>
         (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m1 else m0))).bind fun ct =>
           (ProbOracleComp.runWith (gpvGame4aHandler2 hD kS idS)
-            (adv.guess st ct) ((h1', k1), false)).map fun (b, (_, ab₂)) =>
+            (adv.guess st ct) (⟨h1', k1⟩, false)).map fun (b, (_, ab₂)) =>
               if ab₂ then false else b
   have hL :
-      (ProbOracleComp.runWith (gpvIBEHandler hD kS) (adv.choose A) ([], [])).bind
-        (fun (((idStar, m₀, m₁), st), (hC₁, kC₁)) =>
+      (ProbOracleComp.runWith (gpvIBEHandler hD kS) (adv.choose A) ⟨[], []⟩).bind
+        (fun (⟨idStar, m₀, m₁, st⟩, ⟨hC₁, kC₁⟩) =>
           (memoize (fun _ => hD) idStar hC₁).bind fun (uStar, hC₁') =>
             (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m₁ else m₀))).bind fun ct =>
-              (ProbOracleComp.runWith (gpvIBEHandler hD kS) (adv.guess st ct) (hC₁', kC₁)).map
-                fun (b, (_, kC₂)) => decide (gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar) &&
-                  if (kC₂.lookup idStar).isSome then false else b) =
-      ((ProbOracleComp.runWith (gpvGame4PassiveHandler1 hD kS iStar) (adv.choose A)
-        (([], []), false)).map gpvAbortMask).bind post := by
+              (ProbOracleComp.runWith (gpvIBEHandler hD kS) (adv.guess st ct) ⟨hC₁', kC₁⟩).map
+                fun (b, st₂) => decide (gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar) &&
+                  if (st₂.kCache.lookup idStar).isSome then false else b) =
+      (ProbOracleComp.runWith (gpvGame4PassiveHandler1 hD kS iStar) (adv.choose A)
+        (⟨[], []⟩, false)).bind post := by
     rw [← gpvGame4Passive_proj hD kS (fun h' id => gpvIsTargetKey h' iStar id)
-      (adv.choose A) ([], []), PMF.bind_map, PMF.bind_map]
-    refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨⟨idStar, m₀, m₁⟩, st⟩, ⟨hC₁, kC₁⟩, ab₁⟩ hm => ?_
+      (adv.choose A) ⟨[], []⟩, PMF.bind_map]
+    refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hC₁, kC₁⟩, ab₁⟩ hm => ?_
     have hinv := ProbOracleComp.runWith_invariant (gpvGame4PassiveHandler1 hD kS iStar)
       (GPVPassiveInv1 iStar) (gpvPassiveInv1_preserve hD kS iStar)
-      (adv.choose A) (([], []), false)
+      (adv.choose A) (⟨[], []⟩, false)
       ⟨List.nodup_nil, fun _ h => by simp at h, ⟨fun h => Bool.noConfusion h, fun ⟨_, ht, _⟩ => by
         simp [gpvIsTargetKey] at ht⟩⟩ _ _ hm
     exact gpvGame4_stage1_post_eq D adv bit A iStar hinv
       (gpvGame4Passive_hCache_len_le hD kS iStar (hq.1 A) hm)
-  rw [hL, gpvStage1_mask_eq, PMF.bind_map]
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨⟨idStar, m₀, m₁⟩, st⟩, ⟨hC₁, kC₁⟩, ab₁⟩ _ => ?_
-  cases ab₁ <;> simp only [Function.comp_def, gpvAbortMask, post, Bool.true_or, Bool.false_or,
-    ↓reduceIte, hD, kS]
+  rw [hL]
+  exact gpvRunWith_bind_eq_of_identicalUntilBad (gpvGame4a1_identicalUntilBad hD kS iStar)
+    (adv.choose A) ⟨[], []⟩ post (PMF.pure false) fun ⟨_, _, _, _⟩ ⟨_, _⟩ => by simp [post]
 
 private noncomputable def gpvRelatePreSlot (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (iStar : Fin (q_1 + 1)) :
     GPVIBEState n m w ID × Bool → PMF ((Fin n → ZMod (2 ^ w)) × (GPVIBEState n m w ID × Bool))
-  | ((hCache, kCache), ab) =>
+  | (⟨hCache, kCache⟩, ab) =>
     if h : iStar.val < hCache.length then
-      PMF.pure ((hCache.reverse[iStar.val]'(by simpa using h)).2, ((hCache, kCache), ab))
+      PMF.pure ((hCache.reverse[iStar.val]'(by simpa using h)).2, (⟨hCache, kCache⟩, ab))
     else
-      hDist.map fun uSlot => (uSlot, ((hCache, kCache), ab))
+      hDist.map fun uSlot => (uSlot, (⟨hCache, kCache⟩, ab))
 
 omit [DecidableEq ID] in
 private theorem gpvRelatePreSlot_cons_ne (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (iStar : Fin (q_1 + 1)) (hC : List (ID × (Fin n → ZMod (2 ^ w))))
     (kC k' : List (ID × (Fin m → ℤ))) (ab ab' : Bool) (id : ID) (u : Fin n → ZMod (2 ^ w))
     (hne : hC.length ≠ iStar.val) :
-    gpvRelatePreSlot hDist iStar (((id, u) :: hC, k'), ab') =
-      (gpvRelatePreSlot hDist iStar ((hC, kC), ab)).map
-        fun (uSlot, _) => (uSlot, (((id, u) :: hC, k'), ab')) := by
+    gpvRelatePreSlot hDist iStar (⟨(id, u) :: hC, k'⟩, ab') =
+      (gpvRelatePreSlot hDist iStar (⟨hC, kC⟩, ab)).map
+        fun (uSlot, _) => (uSlot, (⟨(id, u) :: hC, k'⟩, ab')) := by
   unfold gpvRelatePreSlot
   dsimp only
   by_cases hlt : iStar.val < hC.length
@@ -717,25 +660,36 @@ private theorem gpvRelatePreSlot_cons_ne (hDist : PMF (Fin n → ZMod (2 ^ w)))
 
 private theorem gpvGame4a_nodup_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
-    (q : ID ⊕ ID) (st : GPVIBEState n m w ID × Bool) (hnd : (st.1.1.map Prod.fst).Nodup)
+    (q : ID ⊕ ID) (st : GPVIBEState n m w ID × Bool) (hnd : (st.1.hCache.map Prod.fst).Nodup)
     (a : GPVIBEOracleSpec n m w ID q) (st' : GPVIBEState n m w ID × Bool)
     (hm : (a, st') ∈ (gpvGame4aHandler1 hDist kSampler iStar q st).support) :
-    (st'.1.1.map Prod.fst).Nodup ∧ st'.1.1.length ≤ st.1.1.length + 1 := by
+    (st'.1.hCache.map Prod.fst).Nodup := by
   rcases st with ⟨⟨hC, kC⟩, ab⟩
   rcases st' with ⟨⟨h', k'⟩, ab'⟩
   cases q with
   | inl id =>
-    supp_cases hm [gpvGame4aHandler1] with ⟨⟨u, h0⟩, hms, hks⟩
-    obtain ⟨-, hnd', hle⟩ := gpvMemoize_step hDist id hnd hms
-    rcases hks with ⟨_, _, ⟨hh, -⟩, -⟩ | ⟨_, hks⟩
-    · rw [hh]
-      exact ⟨hnd', hle⟩
-    · cases hkl : kC.lookup id <;> rw [hkl] at hks <;>
-        supp_cases hks [pmf_norm] <;> exact ⟨hnd', hle⟩
+    dsimp only [gpvGame4aHandler1] at hm
+    rw [PMF.mem_support_bind_iff] at hm
+    rcases hm with ⟨⟨u, h0⟩, hms, hks⟩
+    obtain ⟨-, hnd', -⟩ := gpvMemoize_step hDist id hnd hms
+    split_ifs at hks
+    · rw [PMF.mem_support_pure_iff] at hks
+      cases hks
+      exact hnd'
+    · cases hkl : kC.lookup id <;> rw [hkl] at hks
+      · rw [PMF.mem_support_map_iff] at hks
+        rcases hks with ⟨e, -, h1⟩
+        cases h1
+        exact hnd'
+      · rw [PMF.mem_support_pure_iff] at hks
+        cases hks
+        exact hnd'
   | inr id =>
-    supp_cases hm [gpvGame4aHandler1] with ⟨⟨u, h0⟩, hms, _, ⟨hh, -⟩, -⟩
-    rw [← hh]
-    exact (gpvMemoize_step hDist id hnd hms).2
+    dsimp only [gpvGame4aHandler1] at hm
+    rw [PMF.mem_support_map_iff] at hm
+    rcases hm with ⟨⟨u, h0⟩, hms, h1⟩
+    cases h1
+    exact (gpvMemoize_step hDist id hnd hms).2.1
 
 /-- For an active target slot `iStar < hC₁.length`, `gpvIsTargetKey` identifies the slot key and
 `hC₁.lookup` finds its corresponding value. -/
@@ -773,9 +727,9 @@ omit [DecidableEq ID] in
 private theorem gpvRelatePreSlot_set_k (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (iStar : Fin (q_1 + 1)) (hC : List (ID × (Fin n → ZMod (2 ^ w))))
     (kC k' : List (ID × (Fin m → ℤ))) (ab ab' : Bool) :
-    gpvRelatePreSlot hDist iStar ((hC, k'), ab') =
-      (gpvRelatePreSlot hDist iStar ((hC, kC), ab)).map
-        fun (uSlot, _) => (uSlot, ((hC, k'), ab')) := by
+    gpvRelatePreSlot hDist iStar (⟨hC, k'⟩, ab') =
+      (gpvRelatePreSlot hDist iStar (⟨hC, kC⟩, ab)).map
+        fun (uSlot, _) => (uSlot, (⟨hC, k'⟩, ab')) := by
   unfold gpvRelatePreSlot
   dsimp only
   by_cases hlt : iStar.val < hC.length <;> simp [hlt, PMF.map_comp, Function.comp_def]
@@ -785,8 +739,8 @@ private theorem gpvRelatePreSlot_cons_eq (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (iStar : Fin (q_1 + 1)) (hC : List (ID × (Fin n → ZMod (2 ^ w))))
     (k' : List (ID × (Fin m → ℤ))) (ab' : Bool) (id : ID) (u : Fin n → ZMod (2 ^ w))
     (heq : hC.length = iStar.val) :
-    gpvRelatePreSlot hDist iStar (((id, u) :: hC, k'), ab') =
-      PMF.pure (u, (((id, u) :: hC, k'), ab')) := by
+    gpvRelatePreSlot hDist iStar (⟨(id, u) :: hC, k'⟩, ab') =
+      PMF.pure (u, (⟨(id, u) :: hC, k'⟩, ab')) := by
   unfold gpvRelatePreSlot
   dsimp only
   have hlt : iStar.val < ((id, u) :: hC).length := by simp [← heq]
@@ -810,10 +764,10 @@ private theorem gpvRelatePreSlot_bind_cons_ne {α β : Type} (hDist : PMF (Fin n
     (hC : List (ID × (Fin n → ZMod (2 ^ w)))) (kC : List (ID × (Fin m → ℤ)))
     (k' : α → List (ID × (Fin m → ℤ))) (ab : Bool) (id : ID)
     (u : α → Fin n → ZMod (2 ^ w)) (hne : hC.length ≠ iStar.val) :
-    dist.bind (fun a => (gpvRelatePreSlot hDist iStar (((id, u a) :: hC, k' a), ab)).map
+    dist.bind (fun a => (gpvRelatePreSlot hDist iStar (⟨(id, u a) :: hC, k' a⟩, ab)).map
         (f a, ·)) =
-      (gpvRelatePreSlot hDist iStar ((hC, kC), ab)).bind fun (uSlot, _) =>
-        dist.map fun a => (f a, (uSlot, (((id, u a) :: hC, k' a), ab))) := by
+      (gpvRelatePreSlot hDist iStar (⟨hC, kC⟩, ab)).bind fun (uSlot, _) =>
+        dist.map fun a => (f a, (uSlot, (⟨(id, u a) :: hC, k' a⟩, ab))) := by
   simp_rw [gpvRelatePreSlot_cons_ne hDist iStar hC kC _ ab ab id _ hne]
   simp only [PMF.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind]
   exact PMF.bind_comm _ _ _
@@ -822,15 +776,15 @@ private theorem gpvGame4a_step_preSlot_inr (hDist : PMF (Fin n → ZMod (2 ^ w))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
     (id : ID) (hC : List (ID × (Fin n → ZMod (2 ^ w)))) (kC : List (ID × (Fin m → ℤ)))
     (ab : Bool) :
-    (gpvGame4aHandler1 hDist kSampler iStar (.inr id) ((hC, kC), ab)).bind
+    (gpvGame4aHandler1 hDist kSampler iStar (.inr id) (⟨hC, kC⟩, ab)).bind
         (fun (a, st') => (gpvRelatePreSlot hDist iStar st').map (a, ·)) =
-      (gpvRelatePreSlot hDist iStar ((hC, kC), ab)).bind fun (uSlot, st) =>
+      (gpvRelatePreSlot hDist iStar (⟨hC, kC⟩, ab)).bind fun (uSlot, st) =>
         (gpvGame4bHandler1 hDist kSampler uSlot iStar (.inr id) st).map
           fun (a, st') => (a, (uSlot, st')) := by
   cases hlk : hC.lookup id with
   | some u =>
     simp only [gpvGame4aHandler1, memoize_of_some _ _ _ _ hlk, pmf_norm, PMF.map, Function.comp_def]
-    refine (gpvRelatePreSlot_bind_eq hDist iStar ((hC, kC), ab) _ _ fun uSlot => ?_).symm
+    refine (gpvRelatePreSlot_bind_eq hDist iStar (⟨hC, kC⟩, ab) _ _ fun uSlot => ?_).symm
     simp [gpvGame4bHandler1, hlk]
   | none =>
     simp only [gpvGame4aHandler1, memoize_of_none _ _ _ hlk, pmf_norm, PMF.map_bind]
@@ -843,16 +797,16 @@ private theorem gpvGame4a_step_preSlot_inr (hDist : PMF (Fin n → ZMod (2 ^ w))
       simp [gpvGame4bHandler1, hlk, heq, PMF.pure_map, Function.comp_def]
     · rw [gpvRelatePreSlot_bind_cons_ne hDist iStar hDist (fun a => a) hC kC (fun _ => kC) ab id
         (fun a => a) heq]
-      refine gpvRelatePreSlot_bind_eq hDist iStar ((hC, kC), ab) _ _ fun uSlot => ?_
+      refine gpvRelatePreSlot_bind_eq hDist iStar (⟨hC, kC⟩, ab) _ _ fun uSlot => ?_
       simp [gpvGame4bHandler1, hlk, heq, PMF.map, Function.comp_def]
 
 private theorem gpvGame4a_step_preSlot_inl (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
     (id : ID) (hC : List (ID × (Fin n → ZMod (2 ^ w)))) (kC : List (ID × (Fin m → ℤ)))
     (ab : Bool) :
-    (gpvGame4aHandler1 hDist kSampler iStar (.inl id) ((hC, kC), ab)).bind
+    (gpvGame4aHandler1 hDist kSampler iStar (.inl id) (⟨hC, kC⟩, ab)).bind
         (fun (a, st') => (gpvRelatePreSlot hDist iStar st').map (a, ·)) =
-      (gpvRelatePreSlot hDist iStar ((hC, kC), ab)).bind fun (uSlot, st) =>
+      (gpvRelatePreSlot hDist iStar (⟨hC, kC⟩, ab)).bind fun (uSlot, st) =>
         (gpvGame4bHandler1 hDist kSampler uSlot iStar (.inl id) st).map
           fun (a, st') => (a, (uSlot, st')) := by
   cases hlk : hC.lookup id with
@@ -862,20 +816,20 @@ private theorem gpvGame4a_step_preSlot_inl (hDist : PMF (Fin n → ZMod (2 ^ w))
     · simp only [htar, ↓reduceIte, PMF.pure_bind,
         gpvRelatePreSlot_set_k hDist iStar hC kC kC ab true, PMF.map, PMF.bind_bind,
         PMF.pure_bind, Function.comp_def]
-      refine (gpvRelatePreSlot_bind_eq hDist iStar ((hC, kC), ab) _ _ fun uSlot => ?_).symm
+      refine (gpvRelatePreSlot_bind_eq hDist iStar (⟨hC, kC⟩, ab) _ _ fun uSlot => ?_).symm
       simp [gpvGame4bHandler1, hlk, htar]
     · simp only [htar, Bool.false_eq_true, ↓reduceIte]
       cases hkl : kC.lookup id with
       | some e =>
         simp only [PMF.pure_bind, PMF.map, Function.comp_def]
-        refine (gpvRelatePreSlot_bind_eq hDist iStar ((hC, kC), ab) _ _ fun uSlot => ?_).symm
+        refine (gpvRelatePreSlot_bind_eq hDist iStar (⟨hC, kC⟩, ab) _ _ fun uSlot => ?_).symm
         simp [gpvGame4bHandler1, hlk, htar, hkl]
       | none =>
         simp_rw [PMF.bind_map, Function.comp_def,
           gpvRelatePreSlot_set_k hDist iStar hC kC ((id, _) :: kC) ab ab]
         simp only [PMF.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind]
         rw [PMF.bind_comm]
-        refine gpvRelatePreSlot_bind_eq hDist iStar ((hC, kC), ab) _ _ fun uSlot => ?_
+        refine gpvRelatePreSlot_bind_eq hDist iStar (⟨hC, kC⟩, ab) _ _ fun uSlot => ?_
         simp [gpvGame4bHandler1, hlk, htar, hkl, PMF.map, Function.comp_def]
   | none =>
     simp only [gpvGame4aHandler1, memoize_of_none _ _ _ hlk, pmf_norm]
@@ -898,24 +852,24 @@ private theorem gpvGame4a_step_preSlot_inl (hDist : PMF (Fin n → ZMod (2 ^ w))
         simp only [Bool.false_eq_true, ↓reduceIte, PMF.pure_bind]
         rw [gpvRelatePreSlot_bind_cons_ne hDist iStar hDist (fun _ => e) hC kC (fun _ => kC) ab id
           (fun a => a) heq]
-        refine gpvRelatePreSlot_bind_eq hDist iStar ((hC, kC), ab) _ _ fun uSlot => ?_
+        refine gpvRelatePreSlot_bind_eq hDist iStar (⟨hC, kC⟩, ab) _ _ fun uSlot => ?_
         simp [gpvGame4bHandler1, hlk, heq, hkl, PMF.map, Function.comp_def]
       | none =>
         simp only [Bool.false_eq_true, ↓reduceIte, PMF.bind_map, Function.comp_def]
         simp_rw [fun u => gpvRelatePreSlot_bind_cons_ne hDist iStar (kSampler u) (fun e => e) hC kC
           (fun e => (id, e) :: kC) ab id (fun _ => u) heq]
         rw [PMF.bind_comm]
-        refine gpvRelatePreSlot_bind_eq hDist iStar ((hC, kC), ab) _ _ fun uSlot => ?_
+        refine gpvRelatePreSlot_bind_eq hDist iStar (⟨hC, kC⟩, ab) _ _ fun uSlot => ?_
         simp [gpvGame4bHandler1, hlk, heq, hkl, PMF.map, Function.comp_def]
 
 private theorem gpvGame4a_simulates_preSlot (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
-    (prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) ((ID × Bool × Bool) × List Bool)) :
-    (ProbOracleComp.runWith (gpvGame4aHandler1 hDist kSampler iStar) prog (([], []), false)).bind
+    (prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) (GPVIBEChallenge ID)) :
+    (ProbOracleComp.runWith (gpvGame4aHandler1 hDist kSampler iStar) prog (⟨[], []⟩, false)).bind
         (fun (a, st') => (gpvRelatePreSlot hDist iStar st').map (a, ·)) =
       hDist.bind fun uSlot =>
         (ProbOracleComp.runWith (gpvGame4bHandler1 hDist kSampler uSlot iStar) prog
-          (([], []), false)).map (fun (a, st') => (a, (uSlot, st'))) := by
+          (⟨[], []⟩, false)).map (fun (a, st') => (a, (uSlot, st'))) := by
   let h4b : (q : ID ⊕ ID) →
       StateT ((Fin n → ZMod (2 ^ w)) × (GPVIBEState n m w ID × Bool)) PMF
         (GPVIBEOracleSpec n m w ID q) :=
@@ -923,20 +877,20 @@ private theorem gpvGame4a_simulates_preSlot (hDist : PMF (Fin n → ZMod (2 ^ w)
       fun (a, st') => (a, (uSlot, st'))
   have hsim := ProbOracleComp.runWith_simulation_of_invariant
     (gpvGame4aHandler1 hDist kSampler iStar) h4b (gpvRelatePreSlot hDist iStar)
-    (fun st => (st.1.1.map Prod.fst).Nodup)
-    (fun q st hnd a st' hm => (gpvGame4a_nodup_step hDist kSampler iStar q st hnd a st' hm).1)
+    (fun st => (st.1.hCache.map Prod.fst).Nodup)
+    (gpvGame4a_nodup_step hDist kSampler iStar)
     (fun q ⟨⟨hC, kC⟩, ab⟩ _ => by
       cases q with
       | inr id => exact gpvGame4a_step_preSlot_inr hDist kSampler iStar id hC kC ab
       | inl id => exact gpvGame4a_step_preSlot_inl hDist kSampler iStar id hC kC ab)
-    prog (([], []), false) List.nodup_nil
-  have hinit : gpvRelatePreSlot hDist iStar ((([], []) : GPVIBEState n m w ID), false) =
-      hDist.map fun uSlot => (uSlot, ((([], []) : GPVIBEState n m w ID), false)) := by
+    prog (⟨[], []⟩, false) List.nodup_nil
+  have hinit : gpvRelatePreSlot hDist iStar ((⟨[], []⟩ : GPVIBEState n m w ID), false) =
+      hDist.map fun uSlot => (uSlot, ((⟨[], []⟩ : GPVIBEState n m w ID), false)) := by
     simp [gpvRelatePreSlot]
   have hrhs (uSlot : Fin n → ZMod (2 ^ w)) :
-      ProbOracleComp.runWith h4b prog (uSlot, (([], []), false)) =
+      ProbOracleComp.runWith h4b prog (uSlot, (⟨[], []⟩, false)) =
       (ProbOracleComp.runWith (gpvGame4bHandler1 hDist kSampler uSlot iStar) prog
-        (([], []), false)).map (fun (a, st') => (a, (uSlot, st'))) :=
+        (⟨[], []⟩, false)).map (fun (a, st') => (a, (uSlot, st'))) :=
     (ProbOracleComp.runWith_map_state _ h4b (fun st => (uSlot, st)) (fun _ _ => rfl) prog _).symm
   rw [hsim, hinit, PMF.bind_map]
   exact PMF.bind_congr_on_support _ _ _ fun uSlot _ => hrhs uSlot
@@ -945,53 +899,59 @@ private theorem gpvGame4a_hCache_len_le (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
     {α : Type} {prog : ProbOracleComp (GPVIBEOracleSpec n m w ID) α}
     (hq : prog.IsQueryBounded q_1) {a hC₁ kC₁ ab₁}
-    (hm : (a, ((hC₁, kC₁), ab₁)) ∈
+    (hm : (a, (⟨hC₁, kC₁⟩, ab₁)) ∈
       (ProbOracleComp.runWith (gpvGame4aHandler1 hDist kSampler iStar)
-        prog (([], []), false)).support) :
+        prog (⟨[], []⟩, false)).support) :
     hC₁.length ≤ q_1 := by
-  simpa using gpvMeasure_le_of_probQueryBounded (gpvGame4aHandler1 hDist kSampler iStar)
-    (fun p => p.1.1.length) (fun q ⟨⟨hC, kC⟩, ab⟩ a ⟨⟨h', k'⟩, ab'⟩ hs => by
+  have hle := ProbOracleComp.IsCostBounded.measure_runWith_le hq
+    (gpvGame4aHandler1 hDist kSampler iStar) (fun p => p.1.hCache.length)
+    (fun q ⟨⟨hC, kC⟩, ab⟩ a ⟨⟨h', k'⟩, ab'⟩ hs => by
       cases q with
       | inl id =>
-        supp_cases hs [gpvGame4aHandler1] with ⟨⟨u, h0⟩, hms, hks⟩
-        have hle := RandomOracle.length_le_of_mem_support_memoize _ id hC hms
-        rcases hks with ⟨_, _, ⟨hh, -⟩, -⟩ | ⟨_, hks⟩
-        · rw [hh]
-          exact hle
-        · cases hkl : kC.lookup id <;> rw [hkl] at hks <;> supp_cases hks [pmf_norm] <;> exact hle
+        dsimp only [gpvGame4aHandler1] at hs
+        rw [PMF.mem_support_bind_iff] at hs
+        rcases hs with ⟨⟨u, h0⟩, hms, hks⟩
+        have hlen := RandomOracle.length_le_of_mem_support_memoize _ id hC hms
+        split_ifs at hks
+        · rw [PMF.mem_support_pure_iff] at hks; cases hks; exact hlen
+        · cases hkl : kC.lookup id <;> rw [hkl] at hks
+          · rw [PMF.mem_support_map_iff] at hks; rcases hks with ⟨e, -, h1⟩; cases h1; exact hlen
+          · rw [PMF.mem_support_pure_iff] at hks; cases hks; exact hlen
       | inr id =>
-        supp_cases hs [gpvGame4aHandler1] with ⟨⟨u, h0⟩, hms, _, ⟨hh, -⟩, -⟩
-        rw [← hh]
-        exact RandomOracle.length_le_of_mem_support_memoize _ id hC hms) hq hm
+        dsimp only [gpvGame4aHandler1] at hs
+        rw [PMF.mem_support_map_iff] at hs
+        rcases hs with ⟨⟨u, h0⟩, hms, h1⟩
+        cases h1
+        exact RandomOracle.length_le_of_mem_support_memoize _ id hC hms) hm
+  simpa using hle
 
 private theorem gpvIBE_game4a_eq_preSlot_live (D : PMF (Fin m → ℤ))
     (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2) (bit : Bool)
     (A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (iStar : Fin (q_1 + 1))
     {idStar m₀ m₁ st hC₁ kC₁ ab₁}
-    (hm : (((idStar, m₀, m₁), st), (hC₁, kC₁), ab₁) ∈ (ProbOracleComp.runWith
+    (hm : (⟨idStar, m₀, m₁, st⟩, (⟨hC₁, kC₁⟩, ab₁)) ∈ (ProbOracleComp.runWith
       (gpvGame4aHandler1 (gpvSyndromeDist D A) (gpvCondPre D A) iStar)
-      (adv.choose A) (([], []), false)).support)
+      (adv.choose A) (⟨[], []⟩, false)).support)
     (hab : ¬(ab₁ || !decide (gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar)) = true) :
     ((memoize (fun _ => gpvSyndromeDist D A) idStar hC₁).bind fun (uStar, hC₁') =>
         (ProbComp.eval (DualRegev.encrypt η ⟨A, uStar⟩ (if bit then m₁ else m₀))).bind fun ct =>
           (ProbOracleComp.runWith
             (gpvGame4aHandler2 (gpvSyndromeDist D A) (gpvCondPre D A) idStar)
-            (adv.guess st ct) ((hC₁', kC₁), false)).map fun (b, (_, ab₂)) =>
+            (adv.guess st ct) (⟨hC₁', kC₁⟩, false)).map fun (b, (_, ab₂)) =>
               if ab₂ then false else b) =
-      (gpvRelatePreSlot (gpvSyndromeDist D A) iStar ((hC₁, kC₁), ab₁)).bind fun p =>
-        let h1' := match p.2.1.1.lookup idStar with
-          | some _ => p.2.1.1 | none => (idStar, p.1) :: p.2.1.1
+      (gpvRelatePreSlot (gpvSyndromeDist D A) iStar (⟨hC₁, kC₁⟩, ab₁)).bind fun p =>
+        let h1' := match p.2.1.hCache.lookup idStar with
+          | some _ => p.2.1.hCache | none => (idStar, p.1) :: p.2.1.hCache
         (ProbComp.eval (DualRegev.encrypt η ⟨A, p.1⟩ (if bit then m₁ else m₀))).bind fun ct =>
           (ProbOracleComp.runWith
             (gpvGame4aHandler2 (gpvSyndromeDist D A) (gpvCondPre D A) idStar)
-            (adv.guess st ct) ((h1', p.2.1.2), false)).map fun (b, (_, ab₂)) =>
+            (adv.guess st ct) (⟨h1', p.2.1.kCache⟩, false)).map fun (b, (_, ab₂)) =>
               if ab₂ then false else b := by
   have hnd : (hC₁.map Prod.fst).Nodup := ProbOracleComp.runWith_invariant
     (gpvGame4aHandler1 (gpvSyndromeDist D A) (gpvCondPre D A) iStar)
-    (fun st => (st.1.1.map Prod.fst).Nodup)
-    (fun q st hnd0 a st' hs =>
-      (gpvGame4a_nodup_step (gpvSyndromeDist D A) (gpvCondPre D A) iStar q st hnd0 a st' hs).1)
-    (adv.choose A) (([], []), false) List.nodup_nil _ _ hm
+    (fun st => (st.1.hCache.map Prod.fst).Nodup)
+    (gpvGame4a_nodup_step (gpvSyndromeDist D A) (gpvCondPre D A) iStar)
+    (adv.choose A) (⟨[], []⟩, false) List.nodup_nil _ _ hm
   have hlen := gpvGame4a_hCache_len_le (gpvSyndromeDist D A) (gpvCondPre D A) iStar (hq.1 A) hm
   have hslot : gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar := by
     cases h : decide (gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar)
@@ -1018,26 +978,26 @@ theorem gpvIBE_game4a_eq_preSlot (D : PMF (Fin m → ℤ))
   refine PMF.bind_congr_on_support _ _ _ fun A _ => ?_
   rw [PMF.bind_comm (gpvSyndromeDist D A) (PMF.uniformOfFintype (Fin (q_1 + 1)))]
   refine PMF.bind_congr_on_support _ _ _ fun iStar _ => ?_
-  let cont : (((ID × Bool × Bool) × List Bool) × ((Fin n → ZMod (2 ^ w)) ×
-      (GPVIBEState n m w ID × Bool))) → PMF Bool
-    | (((idS, m0, m1), st), (uSlot, ((h1, k1), ab₁))) =>
+  let cont : GPVIBEChallenge ID × ((Fin n → ZMod (2 ^ w)) ×
+      (GPVIBEState n m w ID × Bool)) → PMF Bool
+    | (⟨idS, m0, m1, st⟩, (uSlot, (⟨h1, k1⟩, ab₁))) =>
       if ab₁ || !decide (gpvTargetSlot q_1 (h1.map Prod.fst) idS = iStar) then PMF.pure false
       else
         let h1' := match h1.lookup idS with | some _ => h1 | none => (idS, uSlot) :: h1
         (ProbComp.eval (DualRegev.encrypt η ⟨A, uSlot⟩ (if bit then m1 else m0))).bind fun ct =>
           (ProbOracleComp.runWith (gpvGame4aHandler2 (gpvSyndromeDist D A) (gpvCondPre D A) idS)
-            (adv.guess st ct) ((h1', k1), false)).map fun (b, (_, ab₂)) => if ab₂ then false else b
+            (adv.guess st ct) (⟨h1', k1⟩, false)).map fun (b, (_, ab₂)) => if ab₂ then false else b
   let rhsCore := (gpvSyndromeDist D A).bind fun uSlot =>
     (ProbOracleComp.runWith
       (gpvGame4bHandler1 (gpvSyndromeDist D A) (gpvCondPre D A) uSlot iStar)
-      (adv.choose A) (([], []), false)).map fun (a, st') => (a, (uSlot, st'))
+      (adv.choose A) (⟨[], []⟩, false)).map fun (a, st') => (a, (uSlot, st'))
   refine Eq.trans ?_ (by
     simp only [rhsCore, pmf_norm]
     rfl : rhsCore.bind cont = _)
   dsimp only [rhsCore]
   rw [← gpvGame4a_simulates_preSlot (gpvSyndromeDist D A) (gpvCondPre D A) iStar (adv.choose A),
     PMF.bind_bind]
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨⟨idStar, m₀, m₁⟩, st⟩, ⟨hC₁, kC₁⟩, ab₁⟩ hm => ?_
+  refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hC₁, kC₁⟩, ab₁⟩ hm => ?_
   rw [PMF.bind_map]
   by_cases hab : (ab₁ || !decide (gpvTargetSlot q_1 (hC₁.map Prod.fst) idStar = iStar)) = true
   · unfold gpvRelatePreSlot
@@ -1047,24 +1007,18 @@ theorem gpvIBE_game4a_eq_preSlot (D : PMF (Fin m → ℤ))
       simp only [cont, hab, ↓reduceIte, Function.comp_def, PMF.pure_bind]
     · rw [dite_eq_right hlt]
       simp only [cont, hab, ↓reduceIte, Function.comp_def, PMF.bind_map, PMF.bind_const]
-  · have hR2 : (gpvRelatePreSlot (gpvSyndromeDist D A) iStar ((hC₁, kC₁), ab₁)).bind
-        (fun p => cont (((idStar, m₀, m₁), st), p)) =
-        (gpvRelatePreSlot (gpvSyndromeDist D A) iStar ((hC₁, kC₁), ab₁)).bind fun p =>
-          let h1' := match p.2.1.1.lookup idStar with
-            | some _ => p.2.1.1 | none => (idStar, p.1) :: p.2.1.1
+  · have hR2 : (gpvRelatePreSlot (gpvSyndromeDist D A) iStar (⟨hC₁, kC₁⟩, ab₁)).bind
+        (fun p => cont (⟨idStar, m₀, m₁, st⟩, p)) =
+        (gpvRelatePreSlot (gpvSyndromeDist D A) iStar (⟨hC₁, kC₁⟩, ab₁)).bind fun p =>
+          let h1' := match p.2.1.hCache.lookup idStar with
+            | some _ => p.2.1.hCache | none => (idStar, p.1) :: p.2.1.hCache
           (ProbComp.eval (DualRegev.encrypt η ⟨A, p.1⟩ (if bit then m₁ else m₀))).bind fun ct =>
             (ProbOracleComp.runWith
               (gpvGame4aHandler2 (gpvSyndromeDist D A) (gpvCondPre D A) idStar)
-              (adv.guess st ct) ((h1', p.2.1.2), false)).map fun (b, (_, ab₂)) =>
+              (adv.guess st ct) (⟨h1', p.2.1.kCache⟩, false)).map fun (b, (_, ab₂)) =>
                 if ab₂ then false else b :=
       PMF.bind_congr_on_support _ _ _ fun ⟨u, st'⟩ hp => by
-        have hst_eq : st' = ((hC₁, kC₁), ab₁) := by
-          unfold gpvRelatePreSlot at hp
-          dsimp only at hp
-          split_ifs at hp
-          · exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hp)).2
-          · supp_cases hp with ⟨_, -, rfl, rfl⟩
-            rfl
+        have hst_eq := gpvRelatePreSlot_snd (gpvSyndromeDist D A) iStar hp
         subst hst_eq
         simp only [cont, hab, Bool.false_eq_true, ↓reduceIte]
     dsimp only
