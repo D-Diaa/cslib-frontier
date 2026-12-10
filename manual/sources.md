@@ -2228,6 +2228,13 @@ Journal of the ACM 21(3), 403–424, 1974. https://doi.org/10.1145/321832.321839
 The manual attributes the incompleteness theorem for program-size complexity to it, following the customary attribution; its theorem numbers and the exact form of its bound are unverified.
 The Lean docstrings also cite the textbook treatment in Li and Vitányi, *An Introduction to Kolmogorov Complexity and Its Applications*, 4th edition (Springer, 2019), Chapter 2; the section and theorem locator within that chapter was not checked.
 
+<a id="chakaravarthyroy2006"></a>
+## chakaravarthyroy2006
+
+Venkatesan T. Chakaravarthy and Sambuddha Roy.
+"Oblivious Symmetric Alternation."
+*STACS 2006, 23rd Annual Symposium on Theoretical Aspects of Computer Science*, Lecture Notes in Computer Science 3884, 230–241, Springer, 2006. https://doi.org/10.1007/11672142_18 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+
 <a id="chakrabarti25"></a>
 ## chakrabarti25
 
@@ -3865,6 +3872,13 @@ Ariel Gabizon, Zachary J. Williamson, and Oana Ciobotaru.
 "PLONK: Permutations over Lagrange-bases for Oecumenical Noninteractive arguments of Knowledge."
 IACR Cryptology ePrint Archive, Paper 2019/953, 2019 (bibliography key `GabizonWilliamsonCiobotaru2019`). https://eprint.iacr.org/2019/953 . Bibliographic metadata checked from secondary records; the primary PDF was not inspected locally on disk, so no internal section, page, or theorem locators are attributed here.
 Cited as background motivation in [PIOP.lean](../CslibFrontier/Crypto/Protocols/Plonk/PIOP.lean) and [KZG.lean](../CslibFrontier/Crypto/Protocols/Plonk/KZG.lean) for PLONK 3-wire gate/copy arithmetization, multiplicative-subgroup univariate PIOP completeness and `(7n + 2) / |F|` soundness, and batched KZG compilation with shifted-trapdoor extraction and `(7n + 3) / |F|` escape probability (AGM knowledge soundness, Fiat–Shamir compilation, zero-knowledge blinding, and computational `t`-SDH PPT reductions are out of scope).
+
+<a id="gajulapallilivolkovich2024"></a>
+## gajulapallilivolkovich2024
+
+Karthik Gajulapalli, Zeyong Li, and Ilya Volkovich.
+"Oblivious Complexity Classes Revisited: Lower Bounds and Hierarchies."
+*44th IARCS Annual Conference on Foundations of Software Technology and Theoretical Computer Science (FSTTCS 2024)*, LIPIcs 323, 23:1–23:19, 2024. https://doi.org/10.4230/LIPIcs.FSTTCS.2024.23 . Locators checked against the open-access LIPIcs PDF on 2026-12-10 UTC: Definitions 8 & 10 (p. 23:9, `S₂TIME`/`S₂E` and `O₂TIME`/`O₂E`), Lemma 31 (p. 23:13, `O₂TIME(t) ⊆ SIZE(O(t log t))`), Lemma 35 (pp. 23:14–23:15), and Corollary 37 (p. 23:15, `S₂E = O₂E`).
 
 <a id="gal2001"></a>
 ## gal2001
