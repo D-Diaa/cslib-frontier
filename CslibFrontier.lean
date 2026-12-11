@@ -9992,6 +9992,7 @@ public import CslibFrontier.Crypto.Protocols.Threshold.Decryption
 public import CslibFrontier.Algorithms.WordRAM.HamiltonianCount
 public import CslibFrontier.GameTheory.Strategic.Universality.DattaBinary
 public import CslibFrontier.Computability.PCP.TwoProverGame.CheckedAnswerInformation
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMTruncated
 public import CslibFrontier.Crypto.Computational.MLDSA.PrivateMaskSeedGame
 public import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson.BitPolynomial
 public import CslibFrontier.Crypto.Computational.SIS.ModulusSwitch.Failure
