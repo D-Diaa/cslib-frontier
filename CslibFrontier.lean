@@ -1120,6 +1120,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Noncommutative.Dete
 public import CslibFrontier.Crypto.Computational.Encryption.IdentityBased
 public import CslibFrontier.Computability.Complexity.Classes.IP.TQBF.ValueInstance
 public import CslibFrontier.Foundations.BooleanAnalysis.DeterministicEstimation
+public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.DigitCodes
 public import CslibFrontier.Foundations.Data.ZMod.Multiples
 public import CslibFrontier.Computability.WordRAM.Power.Rename
 public import CslibFrontier.Computability.Circuit.Boolean.CarryLookahead
@@ -8660,6 +8661,7 @@ public import CslibFrontier.Logics.Propositional.Algebraic.FunctionalPigeonhole.
 public import CslibFrontier.Computability.Interactive.GKR.TableEvaluation
 public import CslibFrontier.Crypto.Protocols.DHPSI
 public import CslibFrontier.Computability.Complexity.Fagin.Tableau.Semantics
+public import CslibFrontier.Algorithms.MatrixMultiplication.Schonhage.DenseRect
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.GapL
 public import CslibFrontier.Probability.NonShannon
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Reduction.PolyTime
