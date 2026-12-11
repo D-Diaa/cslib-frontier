@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Abdulrahman Diaa
 -/
 
 module
@@ -20,11 +20,20 @@ A finite graph whose maximum degree is less than `q` has a proper `q`-coloring
 has fewer than `q` neighbors, so some color is unused among the neighbors colored so far. Hence
 `χ(G) ≤ Δ(G) + 1` (`SimpleGraph.chromaticNumber_le_maxDegree_add_one`).
 
+## Main definitions
+
+* `SimpleGraph.mex`, `SimpleGraph.usedColors`, `SimpleGraph.greedyStage`,
+  `SimpleGraph.greedyColorNat`, `SimpleGraph.greedyColoring`: computable greedy `(ρ + 1)`-coloring
+  over `SimpleGraph (Fin n)`.
+
 ## Main results
 
 * `SimpleGraph.colorable_of_maxDegree_lt`: a graph of maximum degree less than `q` is
   `q`-colorable.
 * `SimpleGraph.chromaticNumber_le_maxDegree_add_one`: `χ(G) ≤ Δ(G) + 1`.
+* `SimpleGraph.greedyColorNat_le_degree`, `SimpleGraph.greedyColorNat_ne_of_adj`,
+  `SimpleGraph.greedyColoring_ne_of_adj`: degree bound and properness of the computable greedy
+  coloring.
 -/
 
 public section
@@ -63,5 +72,105 @@ theorem colorable_of_maxDegree_lt {q : ℕ} (hq : G.maxDegree < q) : G.Colorable
 /-- **Greedy coloring bound**: `χ(G) ≤ Δ(G) + 1`. -/
 theorem chromaticNumber_le_maxDegree_add_one : G.chromaticNumber ≤ G.maxDegree + 1 := by
   exact_mod_cast (G.colorable_of_maxDegree_lt (Nat.lt_succ_self _)).chromaticNumber_le
+
+section ComputableFin
+
+/-- The least natural number in `0, …, S.card` absent from `S`. -/
+@[expose] def mex (S : Finset ℕ) : ℕ :=
+  ((List.range (S.card + 1)).find? fun m ↦ decide (m ∉ S)).getD 0
+
+private theorem mex_spec (S : Finset ℕ) : mex S ∉ S ∧ mex S ≤ S.card := by
+  have hex : ∃ m, m ∈ List.range (S.card + 1) ∧ decide (m ∉ S) = true := by
+    by_contra h
+    push Not at h
+    have hsub : Finset.range (S.card + 1) ⊆ S := fun m hm ↦ by
+      simpa using h m (List.mem_range.2 (Finset.mem_range.1 hm))
+    simpa using Finset.card_le_card hsub
+  obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 (List.find?_isSome.2 hex)
+  have hmS : decide (m ∉ S) = true := List.find?_some (p := fun x ↦ decide (x ∉ S)) hm
+  have hmr := List.mem_range.1 (List.mem_of_find?_eq_some hm)
+  simp only [mex, hm, Option.getD_some]
+  exact ⟨of_decide_eq_true hmS, Nat.lt_succ_iff.1 hmr⟩
+
+variable {n : ℕ} (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+
+/-- Colors `g j` assigned to earlier neighbors `j < i` of `i`. -/
+@[expose] def usedColors (g : Fin n → ℕ) (i : Fin n) : Finset ℕ :=
+  (Finset.univ.filter fun j ↦ j < i ∧ G.Adj j i).image g
+
+/-- Stage `k` of greedy coloring: vertices `< k` are colored in order with the least color unused
+by earlier neighbors. -/
+@[expose] def greedyStage : ℕ → Fin n → ℕ
+  | 0 => fun _ ↦ 0
+  | k + 1 => fun j ↦ if j.val = k then mex (usedColors G (greedyStage k) j) else greedyStage k j
+
+/-- The greedy color assigned to vertex `i` in `ℕ`. -/
+@[expose] def greedyColorNat (i : Fin n) : ℕ :=
+  greedyStage G (i.val + 1) i
+
+private theorem greedyStage_stable {k : ℕ} {j : Fin n} (h : j.val < k) :
+    greedyStage G k j = greedyColorNat G j := by
+  induction k with
+  | zero => omega
+  | succ k ih =>
+    rcases Nat.lt_succ_iff_lt_or_eq.1 h with h | h
+    · simp [greedyStage, Nat.ne_of_lt h, ih h]
+    · subst h
+      rfl
+
+private theorem greedyColorNat_eq (i : Fin n) :
+    greedyColorNat G i = mex (usedColors G (greedyColorNat G) i) := by
+  have hcongr : usedColors G (greedyStage G i.val) i = usedColors G (greedyColorNat G) i :=
+    Finset.image_congr fun j hj ↦
+      greedyStage_stable G (Fin.lt_def.1 (Finset.mem_filter.1 hj).2.1)
+  rw [← hcongr]
+  exact ite_eq_left rfl
+
+private theorem card_usedColors_le (g : Fin n → ℕ) (i : Fin n) :
+    (usedColors G g i).card ≤ G.degree i := by
+  refine Finset.card_image_le.trans ?_
+  rw [← G.card_neighborFinset_eq_degree, G.neighborFinset_eq_filter]
+  exact Finset.card_le_card fun j hj ↦ by
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
+    exact G.adj_symm hj.2
+
+/-- Every vertex's greedy color is at most its graph degree. -/
+theorem greedyColorNat_le_degree (i : Fin n) : greedyColorNat G i ≤ G.degree i := by
+  rw [greedyColorNat_eq]
+  exact (mex_spec _).2.trans (card_usedColors_le G _ i)
+
+private theorem greedyColorNat_ne_of_lt {i j : Fin n} (hij : i < j) (h : G.Adj i j) :
+    greedyColorNat G i ≠ greedyColorNat G j := by
+  intro heq
+  have hmem : greedyColorNat G i ∈ usedColors G (greedyColorNat G) j :=
+    Finset.mem_image.2 ⟨i, Finset.mem_filter.2 ⟨Finset.mem_univ _, hij, h⟩, rfl⟩
+  have hnot := (mex_spec (usedColors G (greedyColorNat G) j)).1
+  rw [← greedyColorNat_eq, ← heq] at hnot
+  exact hnot hmem
+
+/-- `greedyColorNat` is a proper coloring of `G`. -/
+theorem greedyColorNat_ne_of_adj {i j : Fin n} (h : G.Adj i j) :
+    greedyColorNat G i ≠ greedyColorNat G j := by
+  rcases lt_trichotomy i j with hij | rfl | hij
+  · exact greedyColorNat_ne_of_lt G hij h
+  · exact absurd h G.irrefl
+  · exact (greedyColorNat_ne_of_lt G hij (G.adj_symm h)).symm
+
+/-- Total computable greedy coloring truncated to `Fin (ρ + 1)` (untruncated whenever every vertex
+has degree `≤ ρ`). -/
+@[expose] def greedyColoring (ρ : ℕ) (i : Fin n) : Fin (ρ + 1) :=
+  ⟨min (greedyColorNat G i) ρ, Nat.lt_succ_of_le (min_le_right _ _)⟩
+
+private theorem greedyColoring_val {ρ : ℕ} (hdeg : ∀ i, G.degree i ≤ ρ) (i : Fin n) :
+    (greedyColoring G ρ i).val = greedyColorNat G i :=
+  min_eq_left ((greedyColorNat_le_degree G i).trans (hdeg i))
+
+/-- When every vertex has degree `≤ ρ`, `greedyColoring G ρ` is a proper `(ρ + 1)`-coloring. -/
+theorem greedyColoring_ne_of_adj {ρ : ℕ} (hdeg : ∀ i, G.degree i ≤ ρ) {i j : Fin n}
+    (h : G.Adj i j) : greedyColoring G ρ i ≠ greedyColoring G ρ j := fun heq ↦
+  greedyColorNat_ne_of_adj G h (by
+    rw [← greedyColoring_val G hdeg, ← greedyColoring_val G hdeg, heq])
+
+end ComputableFin
 
 end SimpleGraph
