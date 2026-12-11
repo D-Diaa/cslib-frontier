@@ -6119,6 +6119,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.M
 public import CslibFrontier.Logics.Propositional.CNF.PolyTime
 public import CslibFrontier.Computability.Circuit.SpanProgram.EliminationSynthesis
 public import CslibFrontier.GameTheory.PredictionMarket.LMSR
+public import CslibFrontier.Crypto.Protocols.ObliviousRoutingPSI.DyadicCover
 public import CslibFrontier.Crypto.Protocols.MAC.PolynomialEvaluation
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.ClippedError
 public import CslibFrontier.Probability.IID.CollisionCount
