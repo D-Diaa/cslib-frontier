@@ -7,15 +7,16 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Foundations.Data.Code.LTCodes.Coverage
+public import CslibFrontier.Foundations.Data.Code.LTCodes.Coupling
 
 import CslibFrontier.Probability.Chernoff
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
-import CslibFrontier.Probability.PMF.ToReal
+import CslibFrontier.Probability.Product.Resample
 import CslibFrontier.Tactic.FinsetCard
+import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -29,6 +30,9 @@ and independent Bernoulli "good-hit" indicators [Luby2002]:
 * Deterministic padding (`padFinset`) and single-step / multi-step coupled arrival processes
   (`coupledArrStep`, `coupledArrFoldAux`, `coupledRunFrom`) whose first marginal matches
   `rippleRunFrom` and whose second marginal is a product of independent coins (`goodHitPMF`).
+
+## Main results
+
 * `step0_fail_le`: step-`0` ripple initialization concentration bound.
 * `interval_drop_prob_le`: Chernoff lower-tail bound for ripple drops over an arbitrary step
   interval `(s, t]` under a uniform per-step good-hit drift lower bound.
@@ -44,8 +48,8 @@ public section
 namespace Cslib.Code.LTCodes
 
 open scoped BigOperators ENNReal
-open Cslib.Probability.PMF (coin coin_apply_toReal uniformOfFinset uniformOfFinset_apply
-  mem_support_uniformOfFinset_iff)
+open Cslib.Probability.PMF (coin coin_apply coin_apply_toReal uniformOfFinset
+  uniformOfFinset_apply mem_support_uniformOfFinset_iff)
 
 /-! ### Helper Lemmas and Deterministic Padding -/
 
@@ -56,6 +60,88 @@ private theorem card_univ_sdiff_eq {K : ℕ} (P : Finset (Fin K)) :
     finset_card [Finset.subset_univ P]
   rwa [Finset.card_univ, Fintype.card_fin] at hcard
 
+/-- Splitting a uniform draw from `U` via a coin for `U \ S` vs `S` (both nonempty). -/
+private theorem uniformOfFinset_split_subset {α : Type*} [DecidableEq α] {U S : Finset α}
+    (hSU : S ⊆ U) (hS : S.Nonempty) (hUS : (U \ S).Nonempty) :
+    uniformOfFinset U (hS.mono hSU) =
+      (coin (natRatioI (U.card - S.card) U.card (Nat.sub_le _ _))).bind
+        fun g => if g then uniformOfFinset (U \ S) hUS else uniformOfFinset S hS := by
+  have hUpos : 0 < U.card := (hS.mono hSU).card_pos
+  have hSpos : 0 < S.card := hS.card_pos
+  have hUScard : (U \ S).card = U.card - S.card := Finset.card_sdiff_of_subset hSU
+  have hUSpos : 0 < U.card - S.card := hUScard ▸ hUS.card_pos
+  have hSUc : S.card ≤ U.card := Finset.card_le_card hSU
+  ext y
+  rw [PMF.bind_apply, tsum_bool]
+  simp only [Bool.false_eq_true, ↓reduceIte, coin_apply, uniformOfFinset_apply, hUScard]
+  rw [one_sub_natRatioI (Nat.sub_le _ _) hUpos, Nat.sub_sub_self hSUc,
+    show (natRatioI (U.card - S.card) U.card (Nat.sub_le _ _) : ℝ) =
+      ((U.card - S.card : ℕ) : ℝ) / (U.card : ℝ) from rfl]
+  by_cases hyU : y ∈ U
+  · by_cases hyS : y ∈ S
+    · have hnm : y ∉ U \ S := fun hm => (Finset.mem_sdiff.mp hm).2 hyS
+      simp only [hyU, hyS, hnm, ↓reduceIte, mul_zero, add_zero]
+      rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_natCast,
+        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hSpos),
+        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUpos),
+        ← ENNReal.ofReal_mul (by positivity)]
+      congr 1
+      field_simp [(Nat.cast_pos.mpr hUpos).ne', (Nat.cast_pos.mpr hSpos).ne']
+    · have hm : y ∈ U \ S := Finset.mem_sdiff.mpr ⟨hyU, hyS⟩
+      simp only [hyU, hyS, hm, ↓reduceIte, mul_zero, zero_add]
+      rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_natCast,
+        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUSpos),
+        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUpos),
+        ← ENNReal.ofReal_mul (by positivity)]
+      congr 1
+      field_simp [(Nat.cast_pos.mpr hUpos).ne', (Nat.cast_pos.mpr hUSpos).ne']
+  · have hnm1 : y ∉ S := fun hm => hyU (hSU hm)
+    have hnm2 : y ∉ U \ S := fun hm => hyU (Finset.mem_sdiff.mp hm).1
+    simp [hyU, hnm1, hnm2]
+
+/-- Independent product of point masses equals `PMF.pure`. -/
+private theorem pi_pure_eq_pure {ι α : Type*} [Fintype ι] [Finite α]
+    (f : ι → α) :
+    Cslib.Probability.PMF.pi (fun i => PMF.pure (f i)) = PMF.pure f := by
+  ext h
+  rw [Cslib.Probability.PMF.pi_apply, PMF.pure_apply]
+  by_cases heq : h = f
+  · subst heq
+    simp
+  · simp only [heq, ↓reduceIte]
+    obtain ⟨j, hj⟩ : ∃ j, h j ≠ f j := by
+      by_contra hall
+      push Not at hall
+      exact heq (funext hall)
+    exact Finset.prod_eq_zero (Finset.mem_univ j) (by simp [PMF.pure_apply, hj])
+
+/-- Splitting `{i ∈ S | i.val < k + 1}` at index `⟨k, hk⟩`. -/
+private theorem filter_lt_succ_eq {N : ℕ} (S : Finset (Fin N)) (k : ℕ) (hk : k < N) :
+    (S.filter fun i : Fin N => i.val < k + 1) =
+      if (⟨k, hk⟩ : Fin N) ∈ S then insert ⟨k, hk⟩ (S.filter fun i : Fin N => i.val < k)
+      else S.filter fun i : Fin N => i.val < k := by
+  by_cases hS : (⟨k, hk⟩ : Fin N) ∈ S
+  · simp only [hS, ↓reduceIte]
+    ext i
+    simp only [Finset.mem_filter, Finset.mem_insert, Fin.ext_iff]
+    constructor
+    · rintro ⟨hiS, hlt⟩
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hlt with h | h
+      · exact Or.inr ⟨hiS, h⟩
+      · exact Or.inl h
+    · rintro (heq | ⟨hiS, hlt⟩)
+      · have hi : i = ⟨k, hk⟩ := Fin.ext heq
+        subst hi
+        exact ⟨hS, Nat.lt_succ_self k⟩
+      · exact ⟨hiS, Nat.lt_succ_of_lt hlt⟩
+  · simp only [hS, ↓reduceIte]
+    ext i
+    simp only [Finset.mem_filter]
+    refine ⟨fun ⟨hiS, hlt⟩ => ⟨hiS, ?_⟩, fun ⟨hiS, hlt⟩ => ⟨hiS, Nat.lt_succ_of_lt hlt⟩⟩
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hlt with h | heq
+    · exact h
+    · exact absurd ((Fin.ext heq : i = ⟨k, hk⟩) ▸ hiS) hS
+
 /-- Independence of coordinate `j` in `PMF.pi p` for maps ignoring coordinate `j`. -/
 private theorem bind_eval_map_pi_indep {ι α γ : Type*} [Fintype ι] [Finite α]
     (p : ι → PMF α) (j : ι) (g : α → (ι → α) → γ)
@@ -63,74 +149,61 @@ private theorem bind_eval_map_pi_indep {ι α γ : Type*} [Fintype ι] [Finite �
     (p j).bind (fun v => (Cslib.Probability.PMF.pi p).map (g v)) =
       (Cslib.Probability.PMF.pi p).map (fun y => g (y j) y) := by
   classical
-  have hmap (v : α) :
-      (Cslib.Probability.PMF.pi p).map (g v) =
-        (Cslib.Probability.PMF.pi (Function.update p j (PMF.pure v))).map (g v) := by
-    have h1 : Cslib.Probability.PMF.pi (Function.update p j (PMF.pure v)) =
-        (Cslib.Probability.PMF.pi p).map (fun y => fun i => if _ : i = j then v else y i) := by
-      rw [← Cslib.Probability.PMF.pi_map (f := fun i x => if _ : i = j then v else x)]
-      congr 1
-      funext i
-      by_cases h : i = j
-      · subst h
-        simp only [Function.update_self, ↓reduceDIte]
-        exact (PMF.map_const (p i) v).symm
-      · simp only [Function.update_of_ne h, h, ↓reduceDIte]
-        exact (PMF.map_id (p i)).symm
-    rw [h1, PMF.map_comp]
-    congr 1
-    funext y
-    exact hg v y _ fun i hi => by simp [hi]
-  calc
-    (p j).bind (fun v => (Cslib.Probability.PMF.pi p).map (g v))
-        = (p j).bind (fun v =>
-            (Cslib.Probability.PMF.pi (Function.update p j (PMF.pure v))).bind
-              (fun y => PMF.pure (g v y))) := by
-          congr 1
-          funext v
-          rw [hmap v]
-          rfl
-    _ = (Cslib.Probability.PMF.pi p).bind (fun y => PMF.pure (g (y j) y)) :=
-          Cslib.Probability.PMF.bind_pi_update p j fun v y => PMF.pure (g v y)
-    _ = (Cslib.Probability.PMF.pi p).map (fun y => g (y j) y) := rfl
+  have hfn (v : α) (rest : ι → α) :
+      g v rest = g ((Function.update rest j v) j) (Function.update rest j v) := by
+    rw [Function.update_self]
+    exact hg v rest _ fun i hi => (Function.update_of_ne hi v rest).symm
+  have hbind := Cslib.Probability.PMF.bind_pi_function_update p j (p j)
+    (fun z => PMF.pure (g (z j) z))
+  rw [Function.update_eq_self] at hbind
+  simpa [PMF.map, Function.comp_def, hfn] using hbind
 
-/-- Deterministically pad `S ⊆ U` by adding `k` smallest elements of `U \ S`. -/
-private def padFinsetAux {K : ℕ} (U : Finset (Fin K)) :
-    ℕ → Finset (Fin K) → Finset (Fin K)
-  | 0, S => S
-  | k + 1, S =>
-    if h : (U \ S).Nonempty then padFinsetAux U k (insert ((U \ S).min' h) S) else S
+/-- Existence of an intermediate `B`-element subset `R ⊆ S ⊆ U` (`R.card ≤ B ≤ U.card`). -/
+private theorem exists_subset_between_card_eq {K : ℕ} {U R : Finset (Fin K)} {B : ℕ}
+    (hRU : R ⊆ U) (hRB : R.card ≤ B) (hBU : B ≤ U.card) :
+    ∃ S, R ⊆ S ∧ S ⊆ U ∧ S.card = B := by
+  have hcard : B - R.card ≤ (U \ R).card := by
+    have : (U \ R).card = U.card - R.card := by finset_card [hRU]
+    omega
+  obtain ⟨T, hTU, hTc⟩ := Finset.exists_subset_card_eq hcard
+  have hdisj : Disjoint R T := Finset.disjoint_left.mpr fun x hxR hxT =>
+    (Finset.mem_sdiff.mp (hTU hxT)).2 hxR
+  refine ⟨R ∪ T, Finset.subset_union_left,
+    Finset.union_subset hRU (hTU.trans Finset.sdiff_subset), ?_⟩
+  rw [Finset.card_union_of_disjoint hdisj, hTc]
+  omega
 
-/-- Deterministically pad `R ⊆ U` (with `R.card ≤ B ≤ U.card`) to a `B`-element subset of `U`. -/
-private def padFinset {K : ℕ} (U R : Finset (Fin K)) (B : ℕ) : Finset (Fin K) :=
-  padFinsetAux U (B - R.card) R
-
-/-- Specification of `padFinsetAux`. -/
-private theorem padFinsetAux_spec {K : ℕ} (U : Finset (Fin K)) (k : ℕ) :
-    ∀ S : Finset (Fin K), S ⊆ U → S.card + k ≤ U.card →
-      S ⊆ padFinsetAux U k S ∧ padFinsetAux U k S ⊆ U ∧ (padFinsetAux U k S).card = S.card + k := by
-  induction k with
-  | zero => intro S hSU _; exact ⟨Finset.Subset.rfl, hSU, rfl⟩
-  | succ k ih =>
-    intro S hSU hle
-    have hne : (U \ S).Nonempty := by
-      have hcard : (U \ S).card = U.card - S.card := by finset_card [hSU]
-      exact Finset.card_pos.mp (by omega)
-    have hmem := Finset.mem_sdiff.mp (Finset.min'_mem (U \ S) hne)
-    have hsub : insert ((U \ S).min' hne) S ⊆ U := Finset.insert_subset_iff.mpr ⟨hmem.1, hSU⟩
-    have hcard : (insert ((U \ S).min' hne) S).card = S.card + 1 :=
-      Finset.card_insert_of_notMem hmem.2
-    unfold padFinsetAux; simp only [hne, ↓reduceDIte]
-    have hrec := ih _ hsub (by omega)
-    exact ⟨(Finset.subset_insert _ S).trans hrec.1, hrec.2.1, by omega⟩
+/-- Deterministic superset padding of `R ⊆ U` to cardinality `B` (`R.card ≤ B ≤ U.card`). -/
+private noncomputable def padFinset {K : ℕ} (U R : Finset (Fin K)) (B : ℕ) : Finset (Fin K) :=
+  if h : R ⊆ U ∧ R.card ≤ B ∧ B ≤ U.card then
+    (exists_subset_between_card_eq h.1 h.2.1 h.2.2).choose
+  else U
 
 /-- Specification of `padFinset`: `R ⊆ padFinset U R B ⊆ U` and `(padFinset U R B).card = B`. -/
 private theorem padFinset_spec {K : ℕ} {U R : Finset (Fin K)} {B : ℕ}
     (hRU : R ⊆ U) (hRB : R.card ≤ B) (hBU : B ≤ U.card) :
     R ⊆ padFinset U R B ∧ padFinset U R B ⊆ U ∧ (padFinset U R B).card = B := by
-  unfold padFinset
-  have h := padFinsetAux_spec U (B - R.card) R hRU (by omega)
-  exact ⟨h.1, h.2.1, by omega⟩
+  simp only [padFinset, hRU, hRB, hBU, and_self, ↓reduceDIte]
+  exact (exists_subset_between_card_eq hRU hRB hBU).choose_spec
+
+/-- Nonemptiness of `padFinset U R B` when `1 ≤ B ≤ U.card`. -/
+private theorem padFinset_nonempty {K : ℕ} {U R : Finset (Fin K)} {B : ℕ}
+    (hRU : R ⊆ U) (hRB : R.card ≤ B) (hBU : B ≤ U.card) (hB1 : 1 ≤ B) :
+    (padFinset U R B).Nonempty :=
+  Finset.card_pos.mp (by
+    rw [(padFinset_spec hRU hRB hBU).2.2]
+    omega)
+
+/-- Nonemptiness of `U \ padFinset U R B` when `B < U.card`. -/
+private theorem sdiff_padFinset_nonempty {K : ℕ} {U R : Finset (Fin K)} {B : ℕ}
+    (hRU : R ⊆ U) (hRB : R.card ≤ B) (hBU : B < U.card) :
+    (U \ padFinset U R B).Nonempty := by
+  have hSpec := padFinset_spec hRU hRB hBU.le
+  have hcard : (U \ padFinset U R B).card = U.card - (padFinset U R B).card := by
+    finset_card [hSpec.2.1]
+  exact Finset.card_pos.mp (by
+    rw [hcard, hSpec.2.2]
+    omega)
 
 /-- Single-symbol coupled arrival step for index `j : Fin N` at step set `A` on universe `U`. -/
 private noncomputable def coupledArrStep {K N : ℕ} (A : Finset (Fin N)) (U : Finset (Fin K))
@@ -139,15 +212,12 @@ private noncomputable def coupledArrStep {K N : ℕ} (A : Finset (Fin N)) (U : F
   if j ∈ A then
     (coin (natRatioI (U.card - B) U.card (Nat.sub_le _ _))).bind fun gj =>
       (if h : R ⊆ U ∧ R.card ≤ B then
-        let S := padFinset U R B
-        have hSpec := padFinset_spec h.1 h.2 (by omega)
-        have hSne : S.Nonempty := Finset.card_pos.mp (by rw [hSpec.2.2]; omega)
-        have hUScard : (U \ S).card = U.card - S.card := by finset_card [hSpec.2.1]
-        have hUSne : (U \ S).Nonempty := Finset.card_pos.mp (by
-          rw [hUScard]; dsimp [S]; rw [hSpec.2.2]; omega)
-        if gj then uniformOfFinset (U \ S) hUSne else uniformOfFinset S hSne
-      else uniformOfFinset U (Finset.card_pos.mp (by omega))).map fun yj =>
-        (insert yj R, Function.update g j gj)
+        if gj then
+          uniformOfFinset (U \ padFinset U R B) (sdiff_padFinset_nonempty h.1 h.2 hBU)
+        else
+          uniformOfFinset (padFinset U R B) (padFinset_nonempty h.1 h.2 hBU.le hB1)
+      else uniformOfFinset U (Finset.card_pos.mp (lt_of_le_of_lt (Nat.zero_le B) hBU))).map
+        fun yj => (insert yj R, Function.update g j gj)
   else PMF.pure (R, Function.update g j false)
 
 /-- First marginal of `coupledArrStep`: drawing `yj` uniformly from `U` when `j ∈ A`. -/
@@ -167,19 +237,20 @@ private theorem coupledArrStep_fst {K N : ℕ} (A : Finset (Fin N)) (U : Finset 
     simp_rw [hfn]
     by_cases h : R ⊆ U ∧ R.card ≤ B
     · simp only [h, and_self, ↓reduceDIte]
-      have hSpec := padFinset_spec h.1 h.2 (by omega)
-      have hSne : (padFinset U R B).Nonempty := Finset.card_pos.mp (by rw [hSpec.2.2]; omega)
-      have hUScard : (U \ padFinset U R B).card = U.card - (padFinset U R B).card := by
-        finset_card [hSpec.2.1]
-      have hUSne : (U \ padFinset U R B).Nonempty := Finset.card_pos.mp (by omega)
+      have hSpec := padFinset_spec h.1 h.2 hBU.le
+      have hSne := padFinset_nonempty h.1 h.2 hBU.le hB1
+      have hUSne := sdiff_padFinset_nonempty h.1 h.2 hBU
       have hsp := uniformOfFinset_split_subset hSpec.2.1 hSne hUSne
       have hEq : (coin (natRatioI (U.card - B) U.card (Nat.sub_le _ _))).bind
           (fun gj => if gj then uniformOfFinset (U \ padFinset U R B) hUSne
             else uniformOfFinset (padFinset U R B) hSne) =
           uniformOfFinset U (Finset.card_pos.mp (by omega)) := by
-        rw [hsp]; congr 1; simp [natRatioI, hSpec.2.2]
+        rw [hsp]
+        congr 1
+        simp [natRatioI, hSpec.2.2]
       rw [← hEq, PMF.map_bind]
-    · simp only [h, ↓reduceDIte]; exact PMF.bind_const _ _
+    · simp only [h, ↓reduceDIte]
+      exact PMF.bind_const _ _
   · simp [hj, PMF.map]
 
 /-- Second marginal of `coupledArrStep`: flipping an independent coin at coordinate `j`. -/
@@ -192,7 +263,10 @@ private theorem coupledArrStep_snd {K N : ℕ} (A : Finset (Fin N)) (U : Finset 
   unfold coupledArrStep
   by_cases hj : j ∈ A
   · simp only [hj, ↓reduceIte, PMF.map_bind, PMF.map_comp]
-    rw [PMF.map]; congr 1; funext gj; exact PMF.map_const _ _
+    rw [PMF.map]
+    congr 1
+    funext gj
+    exact PMF.map_const _ _
   · simp [hj, PMF.map]
 
 /-- Support invariant of `coupledArrStep`: preserves `R ⊆ R' ⊆ U`, preserves other `g` entries, and
@@ -206,27 +280,31 @@ private theorem coupledArrStep_support {K N : ℕ} (A : Finset (Fin N)) (U : Fin
     (R ⊆ U → p.1.card < B → R.card + (if j ∈ A ∧ p.2 j = true then 1 else 0) ≤ p.1.card) := by
   unfold coupledArrStep at hp
   by_cases hj : j ∈ A
-  · simp only [hj, ↓reduceIte, PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hp
-    obtain ⟨gj, _, yj, hyj, hpeq⟩ := hp; subst hpeq
-    have hyU : yj ∈ U := by
-      split_ifs at hyj with h hgj
-      · exact (Finset.mem_sdiff.mp ((mem_support_uniformOfFinset_iff _ _).mp hyj)).1
-      · exact (padFinset_spec h.1 h.2 (by omega)).2.1 ((mem_support_uniformOfFinset_iff _ _).mp hyj)
-      · exact (mem_support_uniformOfFinset_iff _ _).mp hyj
-    refine ⟨fun hRU => ⟨Finset.subset_insert yj R, Finset.insert_subset_iff.mpr ⟨hyU, hRU⟩⟩,
-      fun i hi => Function.update_of_ne hi gj g, fun hRU hlt => ?_⟩
-    simp only [hj, true_and, Function.update_self]
-    have hRB : R.card ≤ B := le_trans (Finset.card_le_card (Finset.subset_insert yj R)) hlt.le
-    cases gj
-    · simp only [Bool.false_eq_true, ↓reduceIte, add_zero]
-      exact Finset.card_le_card (Finset.subset_insert yj R)
-    · simp only [↓reduceIte]
-      simp only [hRU, hRB, and_self, ↓reduceDIte, ↓reduceIte,
-        mem_support_uniformOfFinset_iff] at hyj
-      have hSpec := padFinset_spec hRU hRB (by omega)
-      have hnm : yj ∉ R := fun hm => (Finset.mem_sdiff.mp hyj).2 (hSpec.1 hm)
+  · simp only [hj, ↓reduceIte] at hp
+    supp_cases hp with ⟨gj, _, yj, hbr, hpeq⟩
+    subst hpeq
+    rcases hbr with ⟨h, ⟨rfl, hy⟩ | ⟨hgj, hy⟩⟩ | ⟨h, hy⟩
+    · have hyU : yj ∈ U := (Finset.mem_sdiff.mp ((mem_support_uniformOfFinset_iff _ _).mp hy)).1
+      refine ⟨fun hRU => ⟨Finset.subset_insert yj R, Finset.insert_subset_iff.mpr ⟨hyU, hRU⟩⟩,
+        fun i hi => Function.update_of_ne hi true g, fun hRU hlt => ?_⟩
+      simp only [hj, true_and, Function.update_self, ↓reduceIte]
+      have hRB : R.card ≤ B := le_trans (Finset.card_le_card (Finset.subset_insert yj R)) hlt.le
+      have hSpec := padFinset_spec hRU hRB hBU.le
+      have hnm : yj ∉ R := fun hm =>
+        (Finset.mem_sdiff.mp ((mem_support_uniformOfFinset_iff _ _).mp hy)).2 (hSpec.1 hm)
       rw [Finset.card_insert_of_notMem hnm]
-  · simp only [hj, ↓reduceIte, PMF.mem_support_pure_iff] at hp; subst hp
+    · have hyU : yj ∈ U :=
+        (padFinset_spec h.1 h.2 hBU.le).2.1 ((mem_support_uniformOfFinset_iff _ _).mp hy)
+      refine ⟨fun hRU => ⟨Finset.subset_insert yj R, Finset.insert_subset_iff.mpr ⟨hyU, hRU⟩⟩,
+        fun i hi => Function.update_of_ne hi gj g, fun hRU _ => ?_⟩
+      simp only [hj, true_and, Function.update_self, hgj]
+      exact Finset.card_le_card (Finset.subset_insert yj R)
+    · have hyU : yj ∈ U := (mem_support_uniformOfFinset_iff _ _).mp hy
+      refine ⟨fun hRU => ⟨Finset.subset_insert yj R, Finset.insert_subset_iff.mpr ⟨hyU, hRU⟩⟩,
+        fun i hi => Function.update_of_ne hi gj g, fun hRU hlt =>
+          absurd ⟨hRU, le_trans (Finset.card_le_card (Finset.subset_insert yj R)) hlt.le⟩ h⟩
+  · simp only [hj, ↓reduceIte] at hp
+    supp_cases hp
     exact ⟨fun hRU => ⟨Finset.Subset.rfl, hRU⟩, fun i hi => Function.update_of_ne hi false g,
       fun _ _ => by simp [hj]⟩
 
@@ -266,32 +344,16 @@ private theorem coupledArrFoldAux_fst_step {K N : ℕ} (A : Finset (Fin N)) (U :
     rw [hind]
     congr 1
     funext y
-    have hfilt : A.filter (fun i : Fin N => i.val < k + 1) =
-        insert j (A.filter fun i : Fin N => i.val < k) := by
-      ext i
-      simp only [Finset.mem_filter, Finset.mem_insert, Fin.ext_iff, j]
-      refine ⟨fun ⟨hiA, hlt⟩ => ?_, ?_⟩
-      · rcases Nat.lt_succ_iff_lt_or_eq.mp hlt with h | h
-        · exact Or.inr ⟨hiA, h⟩
-        · exact Or.inl h
-      · rintro (heq | ⟨hiA, hlt⟩)
-        · have hi : i = j := Fin.ext heq
-          subst hi
-          exact ⟨hj, Nat.lt_succ_self k⟩
-        · exact ⟨hiA, Nat.lt_succ_of_lt hlt⟩
+    have hfilt := filter_lt_succ_eq A k hk
+    simp only [show (⟨k, hk⟩ : Fin N) ∈ A from hj, ↓reduceIte] at hfilt
     rw [hfilt, Finset.image_insert, Finset.union_insert, Finset.insert_union]
   · simp only [hj, ↓reduceIte, PMF.pure_bind]
     congr 1
     funext y
     congr 2
-    ext i
-    simp only [Finset.mem_filter]
-    refine ⟨fun ⟨h1, h2⟩ => ⟨h1, Nat.lt_succ_of_lt h2⟩, ?_⟩
-    rintro ⟨h1, h2⟩
-    refine ⟨h1, ?_⟩
-    rcases Nat.lt_succ_iff_lt_or_eq.mp h2 with h | h
-    · exact h
-    · exact absurd ((Fin.ext h : i = j) ▸ h1) hj
+    have hfilt := filter_lt_succ_eq A k hk
+    simp only [show ¬ (⟨k, hk⟩ : Fin N) ∈ A from hj, ↓reduceIte] at hfilt
+    exact hfilt.symm
 
 /-- First marginal of `coupledArrFoldAux`: uniform `U`-targets for `{j ∈ A | j < k}`. -/
 private theorem coupledArrFoldAux_fst {K N : ℕ} (A : Finset (Fin N)) (U : Finset (Fin K))
@@ -333,18 +395,7 @@ private theorem coupledArrFoldAux_snd {K N : ℕ} (A : Finset (Fin N)) (U : Fins
   | zero =>
     simp only [coupledArrFoldAux, PMF.map, PMF.pure_bind, Function.comp_apply, Nat.not_lt_zero,
       ↓reduceIte]
-    ext h
-    rw [PMF.pure_apply, Cslib.Probability.PMF.pi_apply]
-    by_cases heq : h = g
-    · subst heq
-      simp
-    · simp only [heq, ↓reduceIte]
-      obtain ⟨j, hj⟩ : ∃ j, h j ≠ g j := by
-        by_contra hall
-        push Not at hall
-        exact heq (funext hall)
-      symm
-      exact Finset.prod_eq_zero (Finset.mem_univ j) (by simp [PMF.pure_apply, hj])
+    exact (pi_pure_eq_pure g).symm
   | succ k ih =>
     rw [coupledArrFoldAux, PMF.map_bind]
     have hrec : (fun p : Finset (Fin K) × (Fin N → Bool) =>
@@ -387,29 +438,22 @@ private theorem filter_lt_succ_card {N : ℕ} (A : Finset (Fin N)) (k : ℕ) (hk
     (Finset.univ.filter fun i : Fin N => i.val < k + 1 ∧ i ∈ A ∧ p i = true).card =
       (Finset.univ.filter fun i : Fin N => i.val < k ∧ i ∈ A ∧ p i = true).card +
         (if (⟨k, hk⟩ : Fin N) ∈ A ∧ p ⟨k, hk⟩ = true then 1 else 0) := by
+  let S : Finset (Fin N) := Finset.univ.filter fun i : Fin N => i ∈ A ∧ p i = true
+  have hS (m : ℕ) : (Finset.univ.filter fun i : Fin N => i.val < m ∧ i ∈ A ∧ p i = true) =
+      S.filter fun i : Fin N => i.val < m := by
+    ext i
+    simp only [S, Finset.mem_filter, Finset.mem_univ, true_and]
+    tauto
+  rw [hS (k + 1), hS k, filter_lt_succ_eq S k hk]
   by_cases hgood : (⟨k, hk⟩ : Fin N) ∈ A ∧ p ⟨k, hk⟩ = true
-  · simp only [hgood, and_self, ↓reduceIte]
-    have heq : (Finset.univ.filter fun i : Fin N => i.val < k + 1 ∧ i ∈ A ∧ p i = true) =
-        insert ⟨k, hk⟩ (Finset.univ.filter fun i : Fin N => i.val < k ∧ i ∈ A ∧ p i = true) := by
-      ext i; simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert,
-        Fin.ext_iff]
-      constructor
-      · rintro ⟨hlt, hiA, hp2⟩; rcases Nat.lt_succ_iff_lt_or_eq.mp hlt with h | h
-        · exact Or.inr ⟨h, hiA, hp2⟩
-        · exact Or.inl h
-      · rintro (heq | ⟨hlt, hiA, hp2⟩)
-        · have hi : i = ⟨k, hk⟩ := Fin.ext heq
-          subst hi; exact ⟨Nat.lt_succ_self k, hgood.1, hgood.2⟩
-        · exact ⟨Nat.lt_succ_of_lt hlt, hiA, hp2⟩
-    rw [heq, Finset.card_insert_of_notMem (by simp)]
-  · simp only [hgood, ↓reduceIte, add_zero]
-    congr 1; ext i; simp only [Finset.mem_filter, Finset.mem_univ, true_and]
-    refine ⟨fun ⟨hlt, hiA, hp2⟩ => ⟨?_, hiA, hp2⟩,
-      fun ⟨hlt, hiA, hp2⟩ => ⟨Nat.lt_succ_of_lt hlt, hiA, hp2⟩⟩
-    rcases Nat.lt_succ_iff_lt_or_eq.mp hlt with h | h
-    · exact h
-    · have hi : i = ⟨k, hk⟩ := Fin.ext h
-      exact absurd ⟨hi ▸ hiA, hi ▸ hp2⟩ hgood
+  · have hmem : (⟨k, hk⟩ : Fin N) ∈ S := by
+      simp [S, hgood.1, hgood.2]
+    have hnot : (⟨k, hk⟩ : Fin N) ∉ S.filter fun i : Fin N => i.val < k := by
+      simp
+    simp only [hgood, hmem, ↓reduceIte, Finset.card_insert_of_notMem hnot, and_self]
+  · have hnot : (⟨k, hk⟩ : Fin N) ∉ S := by
+      simp [S, hgood]
+    simp [hgood, hnot]
 
 /-- Support invariant of `coupledArrFoldAux`. -/
 private theorem coupledArrFoldAux_support {K N : ℕ} (A : Finset (Fin N)) (U : Finset (Fin K))
@@ -497,8 +541,8 @@ private theorem coupledRunFrom_fst {K N : ℕ} (τ : Fin N → Fin K) (B : ℕ) 
     rw [hfilt]
     have hupd : rippleUpdate s' st
         (st.ripplePre ∪ (Finset.univ.filter fun j : Fin N => (τ j).val = s').image y) =
-        rippleUpdate s' st ((Finset.univ.filter fun j : Fin N => (τ j).val = s').image y) := by
-      unfold rippleUpdate; simp only [← Finset.union_assoc, Finset.union_self]
+        rippleUpdate s' st ((Finset.univ.filter fun j : Fin N => (τ j).val = s').image y) :=
+      rippleUpdate_union_self s' st _
     simp only [Function.comp_apply, hupd]
 
 /-- Helper: merging step-`s'` coins with `[s' + 1, s' + 1 + m)` coins in `coupledRunFrom_snd`. -/
@@ -560,14 +604,14 @@ private theorem coupledRunFrom_snd {K N : ℕ} (τ : Fin N → Fin K) (B : ℕ) 
   induction m generalizing s' st with
   | zero =>
     simp only [coupledRunFrom, PMF.map, PMF.pure_bind, Function.comp_apply, add_zero]
-    ext g; rw [PMF.pure_apply, Cslib.Probability.PMF.pi_apply]
-    by_cases hg : g = fun _ => false
-    · subst hg; simp [show ∀ j : Fin N, ¬ (s' ≤ (τ j).val ∧ (τ j).val < s') by intro j; omega]
-    · simp only [hg, ↓reduceIte]
-      obtain ⟨j, hj⟩ : ∃ j, g j ≠ false := by
-        by_contra hall; push Not at hall; exact hg (funext hall)
-      symm; exact Finset.prod_eq_zero (Finset.mem_univ j) (by
-        simp [show ¬ (s' ≤ (τ j).val ∧ (τ j).val < s') by omega, PMF.pure_apply, hj])
+    have hfn : (fun j : Fin N =>
+        if s' ≤ (τ j).val ∧ (τ j).val < s' then
+          coin (natRatioI (K - (τ j).val - B) (K - (τ j).val) (Nat.sub_le _ _))
+        else PMF.pure false) = fun _ => PMF.pure false := by
+      funext j
+      simp [show ¬ (s' ≤ (τ j).val ∧ (τ j).val < s') by omega]
+    rw [hfn]
+    exact (pi_pure_eq_pure fun _ : Fin N => false).symm
   | succ m ih =>
     have hUcard : (Finset.univ \ st.processed).card = K - s' := by
       rw [card_univ_sdiff_eq, hPc]
@@ -653,8 +697,8 @@ private theorem coupledRunFrom_support_inv {K N : ℕ} (τ : Fin N → Fin K) (B
     have hBU : B < (Finset.univ \ st.processed).card := hUcard ▸ hBK s' le_rfl (by omega)
     have hUne : (Finset.univ \ st.processed).Nonempty := Finset.card_pos.mp (by omega)
     rw [coupledRunFrom] at hres
-    simp only [hBU, ↓reduceDIte, PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hres
-    obtain ⟨p, hp, q, hq_sup, rfl⟩ := hres
+    simp only [hBU, ↓reduceDIte] at hres
+    supp_cases hres with ⟨p, hp, q, hq_sup, rfl⟩
     have hpsup := coupledArrFoldAux_support _ _ B hBU hB1 N le_rfl st.ripplePre _ hp
     have hinv := rippleUpdate_inv_of_subset s' st p.1 hPc hRU hUne (hpsup.1 hRU).2
     have hq_fst : q.1 ∈ (rippleRunFrom τ (s' + 1) m (rippleUpdate s' st p.1)).support := by
@@ -803,31 +847,38 @@ private theorem step0_per_tau_le {K N B : ℕ} (hK : 1 ≤ K) (hB1 : 1 ≤ B) (h
     (1 - (1 / 2 : ℝ)) * (2 * (B : ℝ))
   linarith
 
-/-- **Step-0 Ripple Initialization Bound**: if `1 ≤ B < K` and the expected good hits at step `0`
+/-- **Step-0 Ripple Initialization Bound**: if `B < K` and the expected good hits at step `0`
 are at least `2 * B`, then `Pr[|R_0| < B] ≤ exp (-B / 4)`. -/
-theorem step0_fail_le {K N B : ℕ} (hK : 1 ≤ K) (hB1 : 1 ≤ B) (hBK : B < K)
+theorem step0_fail_le {K N B : ℕ} (hK : 1 ≤ K) (hBK : B < K)
     (μ : PMF (Finset.Icc 1 K))
     (hmean : 2 * (B : ℝ) ≤
       (N : ℝ) * (releaseTimePMF hK μ ⟨0, hK⟩).toReal * (((K - B : ℕ) : ℝ) / (K : ℝ))) :
     ((abstractRipplePMF N hK μ).toOuterMeasure
       {fin | (fin.histRipple ⟨0, hK⟩).card < B}).toReal ≤ Real.exp (-(B : ℝ) / 4) := by
-  rw [abstractRipplePMF, Cslib.Probability.PMF.toOuterMeasure_bind_toReal]
-  refine (Finset.sum_le_sum fun τ _ =>
-    mul_le_mul_of_nonneg_left (step0_per_tau_le hK hB1 hBK τ) ENNReal.toReal_nonneg).trans ?_
-  rw [← Cslib.Probability.PMF.toOuterMeasure_bind_toReal,
-    ← Cslib.Probability.PMF.pi_bind (kernel := fun (_ : Fin N) (r : Fin K) =>
-      if 0 ≤ r.val ∧ r.val < 0 + 1 then
-        coin (natRatioI (K - r.val - B) (K - r.val) (Nat.sub_le _ _))
-      else PMF.pure false)]
-  have hmean' : 2 * (B : ℝ) ≤ (N : ℝ) * (goodHitPMF hK μ 0 1 B true).toReal := by
-    rw [goodHitPMF_true_toReal, Finset.sum_eq_single (⟨0, hK⟩ : Fin K)]
-    · simpa [mul_assoc] using hmean
-    · intro r _ hr
-      simp [show r.val ≠ 0 from fun h => hr (Fin.ext h)]
-    · intro h
-      exact absurd (Finset.mem_univ _) h
-  have hch := goodHit_chernoff_le (N := N) hK μ 0 1 B hmean' (by norm_num : (0 : ℝ) ≤ 1 / 2)
-  exact hch.trans (Real.exp_le_exp.mpr (by linarith))
+  rcases Nat.eq_zero_or_pos B with rfl | hB1
+  · have hzero : (abstractRipplePMF N hK μ).toOuterMeasure
+        {fin | (fin.histRipple ⟨0, hK⟩).card < 0} = 0 :=
+      Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun _ _ h =>
+        Nat.not_lt_zero _ h
+    rw [hzero, ENNReal.toReal_zero]
+    exact (Real.exp_pos _).le
+  · rw [abstractRipplePMF, Cslib.Probability.PMF.toOuterMeasure_bind_toReal]
+    refine (Finset.sum_le_sum fun τ _ =>
+      mul_le_mul_of_nonneg_left (step0_per_tau_le hK hB1 hBK τ) ENNReal.toReal_nonneg).trans ?_
+    rw [← Cslib.Probability.PMF.toOuterMeasure_bind_toReal,
+      ← Cslib.Probability.PMF.pi_bind (kernel := fun (_ : Fin N) (r : Fin K) =>
+        if 0 ≤ r.val ∧ r.val < 0 + 1 then
+          coin (natRatioI (K - r.val - B) (K - r.val) (Nat.sub_le _ _))
+        else PMF.pure false)]
+    have hmean' : 2 * (B : ℝ) ≤ (N : ℝ) * (goodHitPMF hK μ 0 1 B true).toReal := by
+      rw [goodHitPMF_true_toReal, Finset.sum_eq_single (⟨0, hK⟩ : Fin K)]
+      · simpa [mul_assoc] using hmean
+      · intro r _ hr
+        simp [show r.val ≠ 0 from fun h => hr (Fin.ext h)]
+      · intro h
+        exact absurd (Finset.mem_univ _) h
+    have hch := goodHit_chernoff_le (N := N) hK μ 0 1 B hmean' (by norm_num : (0 : ℝ) ≤ 1 / 2)
+    exact hch.trans (Real.exp_le_exp.mpr (by linarith))
 
 /-! ### Interval-Drop Chernoff Bound -/
 
@@ -1064,12 +1115,12 @@ private theorem interval_goodHit_mean_ge {K N s t B : ℕ} (hK : 1 ≤ K) (hst :
         mul_nonneg (Nat.cast_nonneg N)
           (mul_nonneg ENNReal.toReal_nonneg (by split_ifs <;> positivity))
 
-/-- **Interval-Drop Chernoff Bound**: for `s < t < K`, `1 ≤ B < K - t`, `C_lo < B`, if every
+/-- **Interval-Drop Chernoff Bound**: for `s < t < K`, `B < K - t`, `C_lo < B`, if every
 step `u ∈ (s, t]` has expected good-hit rate `≥ 1`, then the probability that the ripple starts
 `≥ B` at `s`, stays `< B` on `(s, t]`, and ends `≤ C_lo` at `t` is at most
 `exp (-(B - C_lo)² / (2 (t - s)))`. -/
 theorem interval_drop_prob_le {K N s t B C_lo : ℕ} (hK : 1 ≤ K) (hst : s < t) (htK : t < K)
-    (hB1 : 1 ≤ B) (hBK : B < K - t) (hCB : C_lo < B) (μ : PMF (Finset.Icc 1 K))
+    (hBK : B < K - t) (hCB : C_lo < B) (μ : PMF (Finset.Icc 1 K))
     (hrate : ∀ u : Fin K, s < u.val → u.val ≤ t →
       (1 : ℝ) ≤ (N : ℝ) * (releaseTimePMF hK μ u).toReal *
         (((K - u.val - B : ℕ) : ℝ) / ((K - u.val : ℕ) : ℝ))) :
@@ -1078,6 +1129,7 @@ theorem interval_drop_prob_le {K N s t B C_lo : ℕ} (hK : 1 ≤ K) (hst : s < t
         (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
         (fin.histRipple ⟨t, htK⟩).card ≤ C_lo}).toReal ≤
       Real.exp (-(((B - C_lo : ℕ) : ℝ) ^ 2 / (2 * ((t - s : ℕ) : ℝ)))) := by
+  have hB1 : 1 ≤ B := by omega
   by_cases hm_lt : t - s < B - C_lo
   · rw [interval_drop_impossible hK hst htK hB1 hBK hm_lt μ, ENNReal.toReal_zero]
     exact (Real.exp_pos _).le
