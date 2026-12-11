@@ -8039,6 +8039,7 @@ public import CslibFrontier.Computability.PCP.TwoProverGame.PauliBraidingGame
 public import CslibFrontier.Probability.MatrixCalculus
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSignature
 public import CslibFrontier.Crypto.Primitives.Garbling.MixedModulus
+public import CslibFrontier.Computability.Circuit.Arithmetic.HamiltonianCycle.SwitchGadget.Tour
 public import CslibFrontier.Computability.Circuit.Boolean.Threshold
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Cuts.Rows
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.ChaikenMatrixTreeAndPrufer.CayleyDegreeSeq
@@ -12213,6 +12214,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.SparseIncidence
 public import CslibFrontier.Computability.Circuit.Boolean.Unbounded.MultiSwitchingHastadTal
 public import CslibFrontier.Foundations.Data.Finset.UniqueTail
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.Midpoint
+public import CslibFrontier.Computability.Circuit.Arithmetic.HamiltonianCycle.SwitchGadget.Graph
 public import CslibFrontier.Crypto.Computational.ChaumPedersenProtocol
 public import CslibFrontier.Tactic.PMFSwap
 public import CslibFrontier.Computability.Circuit.Boolean.BitListSynthesis
@@ -14356,6 +14358,7 @@ public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.Geome
 public import CslibFrontier.Crypto.Computational.DiscreteLog.WordSub
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Classes
 public import CslibFrontier.Probability.BitString.BinarySymmetricChannel.Converse
+public import CslibFrontier.Computability.Circuit.Arithmetic.HamiltonianCycle.SwitchGadget.CycleAnalysis
 public import CslibFrontier.Foundations.Combinatorics.SoulesPermanent
 public import CslibFrontier.Crypto.Game.RepeatedInversion
 public import CslibFrontier.Computability.Complexity.Problems.SharpTwoSATParity
