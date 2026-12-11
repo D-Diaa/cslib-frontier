@@ -98,18 +98,20 @@ private theorem negacyclicCRT_pow_eq_neg_one {m q : ℕ} [Fact q.Prime] {ζ : ZM
   have hprim' : IsPrimitiveRoot ζ (2 ^ (m + 1)) := by rwa [pow_succ']
   exact hprim'.pow_two_pow_eq_neg_one
 
+private theorem two_pow_ne_zero_of_ne_two {q : ℕ} [Fact q.Prime] (hq2 : q ≠ 2) (m : ℕ) :
+    ((2 ^ m : ℕ) : ZMod q) ≠ 0 := by
+  have htwo : (2 : ZMod q) ≠ 0 := fun h2 => hq2 <|
+    ((Nat.dvd_prime Nat.prime_two).mp ((ZMod.natCast_eq_zero_iff 2 q).mp h2)).resolve_left
+      (Fact.out : q.Prime).ne_one
+  simpa only [Nat.cast_pow, Nat.cast_ofNat] using pow_ne_zero m htwo
+
 /-- For prime `q ≠ 2`, any `ζ : ZMod q` with `ζ ^ (2^m) = -1` is a primitive `2 * 2^m`-th root
 of unity. -/
 theorem negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one {m q : ℕ} [Fact q.Prime]
     (hq2 : q ≠ 2) {ζ : ZMod q} (hζ : ζ ^ (2 ^ m) = -1) : IsPrimitiveRoot ζ (2 * 2 ^ m) := by
   have hprinc : IsPrincipalRoot ζ (2 ^ (m + 1)) := IsPrincipalRoot.of_pow_two_pow_eq_neg_one hζ
-  have hne : ((2 ^ (m + 1) : ℕ) : ZMod q) ≠ 0 := by
-    intro h0
-    have hdvd : q ∣ 2 ^ (m + 1) := (ZMod.natCast_eq_zero_iff _ q).mp h0
-    have hq_dvd_two : q ∣ 2 := (Fact.out : q.Prime).dvd_of_dvd_pow hdvd
-    exact hq2 ((Nat.prime_dvd_prime_iff_eq (Fact.out : q.Prime) Nat.prime_two).mp hq_dvd_two)
   rw [← pow_succ']
-  exact hprinc.isPrimitiveRoot hne
+  exact hprinc.isPrimitiveRoot (two_pow_ne_zero_of_ne_two hq2 (m + 1))
 
 /-- Existence of a primitive `2 * 2^m`-th root `ζ : ZMod q` with `ζ ^ (2^m) = -1` whenever `q`
 is prime and `2 * 2^m ∣ q - 1`. -/
@@ -223,13 +225,6 @@ private theorem isPrincipalRoot_sq_two_pow {R : Type*} [CommRing R] {m : ℕ} {�
   | succ m' =>
     have hsq : (ζ ^ 2) ^ (2 ^ m') = -1 := by rw [← pow_mul, ← pow_succ']; exact hζ
     exact IsPrincipalRoot.of_pow_two_pow_eq_neg_one hsq
-
-private theorem two_pow_ne_zero_of_ne_two {q : ℕ} [Fact q.Prime] (hq2 : q ≠ 2) (m : ℕ) :
-    ((2 ^ m : ℕ) : ZMod q) ≠ 0 := by
-  have htwo : (2 : ZMod q) ≠ 0 := fun h2 => hq2 <|
-    ((Nat.dvd_prime Nat.prime_two).mp ((ZMod.natCast_eq_zero_iff 2 q).mp h2)).resolve_left
-      (Fact.out : q.Prime).ne_one
-  simpa only [Nat.cast_pow, Nat.cast_ofNat] using pow_ne_zero m htwo
 
 private theorem negacyclicCRT_root_ne_zero {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
     (hζ : ζ ^ (2 ^ m) = -1) : ζ ≠ 0 := fun h0 => by

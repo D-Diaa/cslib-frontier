@@ -58,8 +58,8 @@ search-to-decision reduction for power-of-two cyclotomic Ring-LWE over
    `rlweBatchLaw_bind_trial`, `rlweS2DSolver_ne_le`, `rlwe_searchToDecision_concrete`,
    `rlwe_searchToDecision_uniform_concrete`): `rlweDecisionAdvantage` coincides identically with
    rank-1 `ModuleLWE.advantage`, and any `n_samp`-sample RLWE distinguisher `D` with advantage
-   `ε ≥ 0` for a Galois-invariant noise law `χ` yields explicit `i₀, flip` whose solver
-   `rlweS2DSolver` uses `2^m * q * N * n_samp` samples from `RLWE(s)` and recovers every
+   `ε ≥ 0` for a Galois-invariant noise law `χ` yields non-uniform existential `(i₀, flip)` whose
+   solver `rlweS2DSolver` uses `2^m * q * N * n_samp` samples from `RLWE(s)` and recovers every
    secret `s` with failure probability at most `2 * 2^m * q * Real.exp (-N * (ε / 2^m) ^ 2 / 2)`.
 
 ## Scope
@@ -67,10 +67,15 @@ search-to-decision reduction for power-of-two cyclotomic Ring-LWE over
 This module proves only the **idealized concrete `PMF` / `ProbComp` search-to-decision step** over
 `Ciphertext (2 ^ m) q` (a step toward `[LyubashevskyPeikertRegev2010]` /
 `[LyubashevskyPeikertRegev2013]`, leaving the full asymptotic / general-cyclotomic endpoint open,
-tracked under #13743 and #5293). Unlike
-`CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Efficient`, it does not yet lift
-`rlweS2DSolver`, `rlweS2DTrial`, `rlweS2DSamples`, and `Cslib.Crypto.PrimeLWE.trueCount` to
-word-level `IsOraclePPT` Turing-machine certificates (#13743). Background provenance is
+tracked under #13743 and #5293). In particular, `rlwe_searchToDecision_concrete` and
+`rlwe_searchToDecision_uniform_concrete` stop at non-uniform post-adversary `∃ (i₀, flip)`
+advice (eliminating this advice—e.g. via uniform sampling or searching over `(i₀, flip)` on top
+of `rlweS2DSolver_ne_le`—remains open under #13743). Unlike
+`CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Efficient`, this module does not lift
+exposed `rlweSlotShiftDet`, `rlweSlotShift`, `rlweRerandomize`, `rlweS2DTrial`, `rlweS2DSamples`,
+and `Cslib.Crypto.PrimeLWE.trueCount` to word-level `IsOraclePPT` Turing-machine certificates
+(#13743; opaque `rlweS2DSolver` is the idealized `ProbComp` solver specified by
+`rlweS2DSolver_ne_le`). Background provenance is
 metadata-only (primary PDFs were not opened locally, so internal section and theorem locators are
 not claimed), and no `register_result` entries are added.
 
@@ -582,18 +587,6 @@ private theorem toReal_orientDistinguisher {α : Type} (μ : PMF α) (flip : Boo
         (μ.bind fun x => ProbComp.eval (D x)) false := by rw [PMF.map_apply, tsum_bool]; simp
     simp only [orientDistinguisher, ↓reduceIte, hmap, hfalse, PMF.toReal_false_eq_one_sub]
 
-private theorem exists_ge_div_of_le_sum {d : ℕ} (hd : 0 < d) (f : Fin d → ℝ) {ε : ℝ}
-    (hsum : ε ≤ ∑ i : Fin d, f i) : ∃ i₀ : Fin d, ε / (d : ℝ) ≤ f i₀ := by
-  have : Nonempty (Fin d) := ⟨⟨0, hd⟩⟩
-  by_contra hall
-  push Not at hall
-  have hlt : (∑ i : Fin d, f i) < ∑ _i : Fin d, ε / (d : ℝ) :=
-    Finset.sum_lt_sum_of_nonempty Finset.univ_nonempty fun i _ => hall i
-  have hd_ne : (d : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hd.ne'
-  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-    mul_div_cancel₀ _ hd_ne] at hlt
-  linarith
-
 /-- By the hybrid triangle inequality across `H_0, …, H_{2^m}`, any distinguisher with advantage
 `≥ ε` has an adjacent hybrid step `i₀` and Boolean orientation achieving bias `≥ ε / 2^m`. -/
 theorem exists_rlweHybrid_gap {m q n_samp : ℕ} [Fact q.Prime]
@@ -629,13 +622,18 @@ theorem exists_rlweHybrid_gap {m q n_samp : ℕ} [Fact q.Prime]
       exact_mod_cast htri
     rw [← Fin.sum_univ_eq_sum_range] at htriR
     exact hε.trans htriR
-  obtain ⟨i₀, hi₀⟩ := exists_ge_div_of_le_sum (Nat.two_pow_pos m) _ hsum
+  obtain ⟨i₀, -, hi₀⟩ := Finset.exists_le_of_sum_le (f := fun _ => ε / (2 ^ m : ℝ))
+    (g := fun i : Fin (2 ^ m) => (Cslib.Crypto.Game.advantage (H i.val) (H (i.val + 1)) : ℝ))
+    Finset.univ_nonempty (by
+      rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_pow,
+        Nat.cast_ofNat, mul_div_cancel₀ _ (by positivity)]
+      exact hsum)
   have hHi₀ : H i₀.val = (rlweHybridBatchLaw ζ hprim χ n_samp i₀.castSucc).bind
       fun B => ProbComp.eval (D B) := by simp only [H, i₀.isLt.le, ↓reduceDIte]; rfl
   have hHi₀' : H (i₀.val + 1) = (rlweHybridBatchLaw ζ hprim χ n_samp i₀.succ).bind
       fun B => ProbComp.eval (D B) := by simp only [H, Nat.succ_le_of_lt i₀.isLt, ↓reduceDIte]; rfl
   rw [hHi₀, hHi₀', Cslib.Crypto.Game.coe_advantage, Cslib.Crypto.Game.coe_succProbability,
-    Cslib.Crypto.Game.coe_succProbability, Nat.cast_pow, Nat.cast_ofNat] at hi₀
+    Cslib.Crypto.Game.coe_succProbability] at hi₀
   set p0 := ((rlweHybridBatchLaw ζ hprim χ n_samp i₀.castSucc).bind
     (fun B => ProbComp.eval (D B)) true).toReal
   set p1 := ((rlweHybridBatchLaw ζ hprim χ n_samp i₀.succ).bind
