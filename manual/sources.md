@@ -7647,7 +7647,7 @@ Ralph C. Merkle.
 *Communications of the ACM* 21(4), 294–299, 1978 (bibliography key `Merkle1978`).
 DOI: [10.1145/359460.359473](https://doi.org/10.1145/359460.359473).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally and no numbered result is claimed.
-Cited by [MerklePuzzles.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/MerklePuzzles.lean).
+Cited by [MerklePuzzles.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/MerklePuzzles.lean) (standalone birthday subset-hit and planted-point ROR query bounds; no `ROMKeyAgreement` protocol instantiation).
 
 <a id="metcalfburton2011"></a>
 ## metcalfburton2011

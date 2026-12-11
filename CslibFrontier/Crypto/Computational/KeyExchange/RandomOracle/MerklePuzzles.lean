@@ -12,12 +12,8 @@ public import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Event
-import CslibFrontier.Probability.PMF.Map
-import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.SuppCases
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Tactic.Linarith
@@ -26,24 +22,27 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Merkle's Puzzles: Optimality Witness for Random-Oracle Key Agreement
+# Birthday Subset-Hit and Planted-Point Random-Oracle Bounds (Merkle Puzzles Preliminaries)
 
-This module formalizes Merkle's puzzle key-exchange protocol (`MerklePuzzles`) over `N` puzzles
-with `q` queries for each honest party (`q ≤ N`), companion to the interactive random-oracle
-key-agreement roadmap tracked at https://github.com/cslib-community/cslib-frontier/issues/13735:
+This module formalizes standalone preliminary building blocks toward the Merkle Puzzles
+random-oracle key-agreement optimality roadmap in `KeyExchange/RandomOracle` (without yet
+instantiating `ROMKeyAgreement` or modeling public puzzle-tag transcripts):
 
-- Alice selects a uniformly random `q`-element subset `S_A ⊆ Fin N` (`q` distinct puzzle queries).
-- Bob selects `q` independent uniformly random puzzle indices `b : Fin q → Fin N`.
-- Exact agreement probability (`merklePuzzles_agreement_eq`):
-  `merklePuzzlesAgreeProb M = 1 - (1 - q / N) ^ q`.
-- Sharp lower bound (`merklePuzzles_agreement_ge`, `merklePuzzles_agreement_ge_half`):
-  `merklePuzzlesAgreeProb M ≥ 1 - (1 - 1 / N) ^ (q ^ 2)`, and whenever `N ≤ q ^ 2`,
-  `merklePuzzlesAgreeProb M ≥ 1 / 2`.
-- Eve query-resistance upper bounds (`merklePuzzles_eve_hit_le`,
-  `merklePuzzles_eve_distinguish_le`): via `Cslib.ProbOracleComp.IdenticalUntilBad`, any adaptive
-  `t`-query eavesdropper (`ProbOracleComp.IsQueryBounded eve t`) hits the planted shared puzzle
-  with probability at most `t / N` (`= t / q ^ 2` when `N = q ^ 2`) and distinguishes the shared
-  puzzle key from an independent uniform key with advantage at most `t / N`.
+- **Birthday subset-hit bounds (`birthdaySubsetJoint`, `birthdaySubsetHitProb`)**:
+  Alice draws a uniformly random `q`-element subset `S_A ⊆ Fin N` and Bob draws `q` independent
+  uniform indices `b : Fin q → Fin N` (`q ≤ N`):
+  - Exact hit probability (`birthdaySubsetHitProb_eq`):
+    `birthdaySubsetHitProb N q hle = 1 - (1 - q / N) ^ q`.
+  - Lower bounds (`birthdaySubsetHitProb_ge`, `birthdaySubsetHitProb_ge_half`):
+    `birthdaySubsetHitProb N q hle ≥ 1 - (1 - 1 / N) ^ (q ^ 2)`, and whenever `N ≤ q ^ 2`,
+    `birthdaySubsetHitProb N q hle ≥ 1 / 2`.
+- **Planted-point random-oracle hitting and ROR bounds (`plantedPoint_hit_le`,
+  `plantedPoint_ror_distinguish_le`)**: against a uniformly planted index `iStar : Fin N` and
+  uniform key `kStar : Digest` in a lazy random oracle `Fin N → Digest`, any `t`-query adaptive
+  adversary `eve : Digest → ProbOracleComp (ROSpec (Fin N) Digest) Bool` hits `iStar` with
+  probability at most `t / N` and distinguishes `(iStar, kStar)` from `(iStar, kRand)` against a
+  pure lazy random oracle with advantage at most `t / N` (proved via
+  `ProbOracleComp.IdenticalUntilBad`).
 
 ## References
 
@@ -63,129 +62,110 @@ namespace Cslib.Crypto.KeyExchange.RandomOracle
 open Cslib Cslib.Probability Finset
 open scoped BigOperators ENNReal
 
-/-! ### Merkle's Puzzles Protocol and Agreement Probability -/
+/-! ### Birthday Subset-Hit Probability -/
 
-/-- Type of `q`-element puzzle subsets of `Fin N` chosen by Alice. -/
-abbrev MerkleAliceChoice (N q : ℕ) : Type :=
+/-- Type of `q`-element subsets of `Fin N`. -/
+abbrev BirthdaySubsetChoice (N q : ℕ) : Type :=
   {S : Finset (Fin N) // S.card = q}
 
-/-- Type of `q` independent puzzle indices chosen by Bob. -/
-abbrev MerkleBobChoice (N q : ℕ) : Type :=
+/-- Type of `q` independent uniform draws in `Fin N`. -/
+abbrev BirthdayDrawChoice (N q : ℕ) : Type :=
   Fin q → Fin N
 
-/-- Specification of Merkle's puzzle protocol with `N` puzzles and `q` queries per party. -/
-structure MerklePuzzles (N q : ℕ) where
-  /-- Positivity of puzzle space `N`. -/
-  pos_N : 0 < N
-  /-- Alice's query count fits within the `N` puzzles. -/
-  le_N : q ≤ N
-
-/-- Nonemptiness of `MerkleAliceChoice N q` when `q ≤ N`. -/
-theorem merkleAliceChoice_nonempty {N q : ℕ} (hq : q ≤ N) :
-    Nonempty (MerkleAliceChoice N q) := by
+private theorem birthdaySubsetChoice_nonempty {N q : ℕ} (hq : q ≤ N) :
+    Nonempty (BirthdaySubsetChoice N q) := by
   have hcard : q ≤ (Finset.univ : Finset (Fin N)).card := by simpa using hq
   rcases Finset.exists_subset_card_eq hcard with ⟨S, _, hSc⟩
   exact ⟨⟨S, hSc⟩⟩
 
-/-- Nonemptiness of `MerkleBobChoice N q` when `0 < N`. -/
-theorem merkleBobChoice_nonempty {N q : ℕ} (hN : 0 < N) : Nonempty (MerkleBobChoice N q) :=
-  ⟨fun _ => ⟨0, hN⟩⟩
+private theorem birthdayDrawChoice_nonempty {N q : ℕ} [NeZero N] :
+    Nonempty (BirthdayDrawChoice N q) :=
+  ⟨fun _ => 0⟩
 
-/-- Joint distribution of Alice's `q`-subset `S_A` and Bob's `q` uniform puzzle draws `b`. -/
-@[expose] noncomputable def merklePuzzlesJoint {N q : ℕ} (M : MerklePuzzles N q) :
-    PMF (MerkleAliceChoice N q × MerkleBobChoice N q) :=
-  haveI : Nonempty (MerkleAliceChoice N q) := merkleAliceChoice_nonempty M.le_N
-  haveI : Nonempty (MerkleBobChoice N q) := merkleBobChoice_nonempty M.pos_N
-  PMF.uniformOfFintype (MerkleAliceChoice N q × MerkleBobChoice N q)
+/-- Joint uniform distribution of a `q`-subset `S` and `q` independent draws `b : Fin q → Fin N`. -/
+noncomputable def birthdaySubsetJoint (N q : ℕ) [NeZero N] (hle : q ≤ N) :
+    PMF (BirthdaySubsetChoice N q × BirthdayDrawChoice N q) :=
+  haveI : Nonempty (BirthdaySubsetChoice N q) := birthdaySubsetChoice_nonempty hle
+  haveI : Nonempty (BirthdayDrawChoice N q) := birthdayDrawChoice_nonempty
+  PMF.uniformOfFintype (BirthdaySubsetChoice N q × BirthdayDrawChoice N q)
 
-/-- Event that Alice and Bob share at least one puzzle index. -/
-@[expose] def merklePuzzlesAgree {N q : ℕ}
-    (p : MerkleAliceChoice N q × MerkleBobChoice N q) : Prop :=
+/-- Event that at least one of the `q` draws `b j` falls in the `q`-subset `S`. -/
+@[expose] def birthdaySubsetHit {N q : ℕ}
+    (p : BirthdaySubsetChoice N q × BirthdayDrawChoice N q) : Prop :=
   ∃ j : Fin q, p.2 j ∈ p.1.val
 
-/-- Agreement probability of Merkle's puzzle protocol. -/
-@[expose] noncomputable def merklePuzzlesAgreeProb {N q : ℕ} (M : MerklePuzzles N q) : ℝ :=
-  ((merklePuzzlesJoint M).toOuterMeasure {p | merklePuzzlesAgree p}).toReal
+/-- Probability that `q` uniform draws in `Fin N` hit a uniform `q`-subset. -/
+@[expose] noncomputable def birthdaySubsetHitProb (N q : ℕ) [NeZero N] (hle : q ≤ N) : ℝ :=
+  ((birthdaySubsetJoint N q hle).toOuterMeasure {p | birthdaySubsetHit p}).toReal
 
-/-- Number of Bob choices `b : Fin q → Fin N` avoiding a fixed `q`-subset `S`. -/
-private theorem card_bob_avoiding {N q : ℕ} (S : Finset (Fin N)) (hS : S.card = q) :
-    (Finset.univ.filter fun b : Fin q → Fin N => ∀ j : Fin q, b j ∉ S).card =
+/-- Number of draw tuples `b : Fin q → Fin N` avoiding a fixed `q`-subset `S`. -/
+private theorem card_draws_avoiding {N q : ℕ} (S : Finset (Fin N)) (hS : S.card = q) :
+    (Finset.univ.filter fun b : BirthdayDrawChoice N q => ∀ j : Fin q, b j ∉ S).card =
       (N - q) ^ q := by
   have hcompl : (Finset.univ.filter fun x : Fin N => x ∉ S).card = N - q := by
-    have h1 : (Finset.univ.filter fun x : Fin N => x ∉ S) = Finset.univ \ S := by
-      ext x; simp
-    rw [h1, Finset.card_sdiff, Finset.inter_univ, Finset.card_univ, Fintype.card_fin, hS]
-  have hpi : (Finset.univ.filter fun b : Fin q → Fin N => ∀ j : Fin q, b j ∉ S) =
+    rw [← Finset.sdiff_eq_filter, Finset.card_sdiff_of_subset (Finset.subset_univ S),
+      Finset.card_univ, Fintype.card_fin, hS]
+  have hpi : (Finset.univ.filter fun b : BirthdayDrawChoice N q => ∀ j : Fin q, b j ∉ S) =
       Fintype.piFinset fun _ : Fin q => Finset.univ.filter fun x : Fin N => x ∉ S := by
     ext b; simp [Fintype.mem_piFinset]
   rw [hpi, Fintype.card_piFinset, Finset.prod_const, Finset.card_univ, Fintype.card_fin, hcompl]
 
-/-- Exact probability that Alice and Bob fail to share a puzzle in `MerklePuzzles`. -/
-private theorem merklePuzzles_miss_eq {N q : ℕ} (M : MerklePuzzles N q) :
-    ((merklePuzzlesJoint M).toOuterMeasure {p | ¬ merklePuzzlesAgree p}).toReal =
+/-- Exact probability that `q` uniform draws avoid a uniform `q`-subset. -/
+private theorem birthdaySubsetHit_miss_eq {N q : ℕ} [NeZero N] (hle : q ≤ N) :
+    ((birthdaySubsetJoint N q hle).toOuterMeasure {p | ¬ birthdaySubsetHit p}).toReal =
       (1 - (q : ℝ) / (N : ℝ)) ^ q := by
   classical
-  have : Nonempty (MerkleAliceChoice N q) := merkleAliceChoice_nonempty M.le_N
-  have : Nonempty (MerkleBobChoice N q) := merkleBobChoice_nonempty M.pos_N
+  have : Nonempty (BirthdaySubsetChoice N q) := birthdaySubsetChoice_nonempty hle
+  have : Nonempty (BirthdayDrawChoice N q) := birthdayDrawChoice_nonempty
   rw [Cslib.Probability.PMF.toOuterMeasure_apply_toReal]
-  refine (Finset.sum_congr rfl (g := fun p : MerkleAliceChoice N q × MerkleBobChoice N q =>
+  refine (Finset.sum_congr rfl (g := fun p : BirthdaySubsetChoice N q × BirthdayDrawChoice N q =>
       if ∀ j : Fin q, p.2 j ∉ p.1.val then
-        ((Fintype.card (MerkleAliceChoice N q) : ℝ) * (N : ℝ) ^ q)⁻¹ else 0)
+        ((Fintype.card (BirthdaySubsetChoice N q) : ℝ) * (N : ℝ) ^ q)⁻¹ else 0)
       fun p _ => ?_).trans ?_
-  · simp only [Set.mem_ofPred_eq, merklePuzzlesAgree, not_exists, merklePuzzlesJoint,
+  · simp only [Set.mem_ofPred_eq, birthdaySubsetHit, not_exists, birthdaySubsetJoint,
       PMF.uniformOfFintype_apply, ENNReal.toReal_inv, Fintype.card_prod,
       Fintype.card_fun, Fintype.card_fin, Nat.cast_mul, Nat.cast_pow]
     split_ifs <;> rfl
   rw [Fintype.sum_prod_type]
-  have hinner (S : MerkleAliceChoice N q) :
-      (∑ b : MerkleBobChoice N q, if ∀ j : Fin q, b j ∉ S.val then
-        ((Fintype.card (MerkleAliceChoice N q) : ℝ) * (N : ℝ) ^ q)⁻¹ else 0) =
+  have hinner (S : BirthdaySubsetChoice N q) :
+      (∑ b : BirthdayDrawChoice N q, if ∀ j : Fin q, b j ∉ S.val then
+        ((Fintype.card (BirthdaySubsetChoice N q) : ℝ) * (N : ℝ) ^ q)⁻¹ else 0) =
       ((N - q : ℕ) : ℝ) ^ q *
-        ((Fintype.card (MerkleAliceChoice N q) : ℝ) * (N : ℝ) ^ q)⁻¹ := by
-    rw [← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul, card_bob_avoiding S.val S.property,
+        ((Fintype.card (BirthdaySubsetChoice N q) : ℝ) * (N : ℝ) ^ q)⁻¹ := by
+    rw [← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul, card_draws_avoiding S.val S.property,
       Nat.cast_pow]
   simp_rw [hinner, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
-  have hApos : (0 : ℝ) < Fintype.card (MerkleAliceChoice N q) :=
+  have hApos : (0 : ℝ) < Fintype.card (BirthdaySubsetChoice N q) :=
     Nat.cast_pos.mpr Fintype.card_pos
-  have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr M.pos_N
+  have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr (NeZero.pos N)
   have hsub : ((N - q : ℕ) : ℝ) / (N : ℝ) = 1 - (q : ℝ) / (N : ℝ) := by
-    rw [Nat.cast_sub M.le_N, sub_div, div_self hNpos.ne']
+    rw [Nat.cast_sub hle, sub_div, div_self hNpos.ne']
   rw [← hsub, div_pow]
   field_simp [hApos.ne', hNpos.ne']
 
-/-- **Exact Agreement Probability of Merkle's Puzzles**:
-`Pr[agree] = 1 - (1 - q / N) ^ q`. -/
-theorem merklePuzzles_agreement_eq {N q : ℕ} (M : MerklePuzzles N q) :
-    merklePuzzlesAgreeProb M = 1 - (1 - (q : ℝ) / (N : ℝ)) ^ q := by
-  let S : Set (MerkleAliceChoice N q × MerkleBobChoice N q) := {p | merklePuzzlesAgree p}
-  have hadd := Cslib.Probability.PMF.toOuterMeasure_toReal_add_compl (merklePuzzlesJoint M) S
-  have hcompl : Sᶜ = {p | ¬ merklePuzzlesAgree p} := rfl
-  rw [hcompl, merklePuzzles_miss_eq M] at hadd
-  unfold merklePuzzlesAgreeProb; linarith
+/-- **Exact Birthday Subset-Hit Probability**:
+`birthdaySubsetHitProb N q hle = 1 - (1 - q / N) ^ q`. -/
+theorem birthdaySubsetHitProb_eq {N q : ℕ} [NeZero N] (hle : q ≤ N) :
+    birthdaySubsetHitProb N q hle = 1 - (1 - (q : ℝ) / (N : ℝ)) ^ q := by
+  let S : Set (BirthdaySubsetChoice N q × BirthdayDrawChoice N q) := {p | birthdaySubsetHit p}
+  have hadd := Cslib.Probability.PMF.toOuterMeasure_toReal_add_compl (birthdaySubsetJoint N q hle) S
+  have hcompl : Sᶜ = {p | ¬ birthdaySubsetHit p} := rfl
+  rw [hcompl, birthdaySubsetHit_miss_eq hle] at hadd
+  unfold birthdaySubsetHitProb; linarith
 
-/-- Elementary Bernoulli inequality `1 - n * x ≤ (1 - x) ^ n` for `x ≤ 1`. -/
-private theorem one_sub_mul_le_pow_of_le_one {x : ℝ} (hx1 : x ≤ 1) (n : ℕ) :
-    1 - (n : ℝ) * x ≤ (1 - x) ^ n := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    rw [pow_succ, Nat.cast_add, Nat.cast_one]
-    have h1 : (1 - (n : ℝ) * x) * (1 - x) ≤ (1 - x) ^ n * (1 - x) :=
-      mul_le_mul_of_nonneg_right ih (by linarith)
-    nlinarith [sq_nonneg x, Nat.cast_nonneg (α := ℝ) n]
-
-/-- **Merkle's Puzzles Agreement Lower Bound**:
-`Pr[agree] ≥ 1 - (1 - 1 / N) ^ (q ^ 2)`. -/
-theorem merklePuzzles_agreement_ge {N q : ℕ} (M : MerklePuzzles N q) :
-    merklePuzzlesAgreeProb M ≥ 1 - (1 - 1 / (N : ℝ)) ^ (q ^ 2) := by
-  rw [merklePuzzles_agreement_eq M]
-  have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr M.pos_N
-  have hN1 : (1 : ℝ) ≤ N := by exact_mod_cast M.pos_N
-  have hbern := one_sub_mul_le_pow_of_le_one (x := 1 / (N : ℝ)) ((div_le_one hNpos).mpr hN1) q
+/-- **Birthday Subset-Hit Lower Bound**:
+`birthdaySubsetHitProb N q hle ≥ 1 - (1 - 1 / N) ^ (q ^ 2)`. -/
+theorem birthdaySubsetHitProb_ge {N q : ℕ} [NeZero N] (hle : q ≤ N) :
+    birthdaySubsetHitProb N q hle ≥ 1 - (1 - 1 / (N : ℝ)) ^ (q ^ 2) := by
+  rw [birthdaySubsetHitProb_eq hle]
+  have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr (NeZero.pos N)
+  have hN1 : (1 : ℝ) ≤ N := by exact_mod_cast NeZero.pos N
   have h1 : 1 - (q : ℝ) / (N : ℝ) ≤ (1 - 1 / (N : ℝ)) ^ q := by
-    rwa [mul_one_div] at hbern
+    have hbern := one_add_mul_le_pow (a := -(1 / (N : ℝ))) (by
+      linarith [(div_le_one hNpos).mpr hN1]) q
+    simpa [sub_eq_add_neg, mul_neg, div_eq_mul_inv] using hbern
   have hnn : 0 ≤ 1 - (q : ℝ) / (N : ℝ) := by
-    have hqle : (q : ℝ) ≤ N := by exact_mod_cast M.le_N
+    have hqle : (q : ℝ) ≤ N := by exact_mod_cast hle
     linarith [(div_le_one hNpos).mpr hqle]
   have hpow : (1 - (q : ℝ) / (N : ℝ)) ^ q ≤ (1 - 1 / (N : ℝ)) ^ (q ^ 2) := by
     calc (1 - (q : ℝ) / (N : ℝ)) ^ q
@@ -194,11 +174,11 @@ theorem merklePuzzles_agreement_ge {N q : ℕ} (M : MerklePuzzles N q) :
       _ = (1 - 1 / (N : ℝ)) ^ (q ^ 2) := by rw [sq]
   linarith
 
-/-- Whenever `N ≤ q ^ 2`, Merkle's puzzles achieve agreement probability at least `1 / 2`. -/
-theorem merklePuzzles_agreement_ge_half {N q : ℕ} (M : MerklePuzzles N q) (hsq : N ≤ q ^ 2) :
-    merklePuzzlesAgreeProb M ≥ 1 / 2 := by
-  have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr M.pos_N
-  have hN1 : (1 : ℝ) ≤ N := by exact_mod_cast M.pos_N
+/-- Whenever `N ≤ q ^ 2`, `q` uniform draws hit a uniform `q`-subset with probability `≥ 1 / 2`. -/
+theorem birthdaySubsetHitProb_ge_half {N q : ℕ} [NeZero N] (hle : q ≤ N) (hsq : N ≤ q ^ 2) :
+    birthdaySubsetHitProb N q hle ≥ 1 / 2 := by
+  have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr (NeZero.pos N)
+  have hN1 : (1 : ℝ) ≤ N := by exact_mod_cast NeZero.pos N
   have hbase_nn : 0 ≤ 1 - 1 / (N : ℝ) := by linarith [(div_le_one hNpos).mpr hN1]
   have hexp : 1 - 1 / (N : ℝ) ≤ Real.exp (-(1 / (N : ℝ))) := by
     linarith [Real.add_one_le_exp (-(1 / (N : ℝ)))]
@@ -213,35 +193,35 @@ theorem merklePuzzles_agreement_ge_half {N q : ℕ} (M : MerklePuzzles N q) (hsq
           linarith [show ((q ^ 2 : ℕ) : ℝ) * (-(1 / (N : ℝ))) =
             -(((q ^ 2 : ℕ) : ℝ) / (N : ℝ)) by ring]
   have hhalf := Real.exp_neg_one_lt_half
-  linarith [merklePuzzles_agreement_ge M]
+  linarith [birthdaySubsetHitProb_ge hle]
 
-/-! ### Query-Resistance Lower Bound Against Any `t`-Query Eavesdropper -/
+/-! ### Planted-Point Random-Oracle Query and ROR Distinguishing Bounds -/
 
-/-- Planted-puzzle real oracle handler: answers `iStar` with planted key `kStar` and sets
-`hit := true`, while answering all other puzzle indices uniformly and lazily. -/
-@[expose] noncomputable def merkleRealHandler {N : ℕ} {Digest : Type}
+/-- Planted-point real oracle handler: answers `iStar` with planted digest `kStar` (recording it in
+the cache) and sets `bad := true`, while answering all other indices uniformly and lazily. -/
+@[expose] noncomputable def plantedPointRealHandler {N : ℕ} {Digest : Type}
     [Fintype Digest] [Nonempty Digest] (iStar : Fin N) (kStar : Digest) :
     (q : Fin N) → StateT (ROCache (Fin N) Digest × Bool) PMF Digest :=
   OracleComp.withBadFlag fun q c =>
-    if q = iStar then PMF.pure (kStar, (c, true))
+    if q = iStar then PMF.pure (kStar, (Function.update c iStar (some kStar), true))
     else (Cslib.RandomOracle.answer (Function.const _ (PMF.uniformOfFintype Digest)) q c).map
       fun (d, c') => (d, (c', false))
 
-/-- Ideal dummy oracle handler: ignores `iStar` and `kStar` when answering queries (pure lazy
-random oracle), while still latching `hit := true` if `q = iStar`. -/
-@[expose] noncomputable def merkleDummyHandler {N : ℕ} {Digest : Type}
+/-- Ideal lazy random-oracle handler: ignores `iStar` and `kStar` when answering queries (pure
+lazy random oracle), while still latching `bad := true` if `q = iStar`. -/
+@[expose] noncomputable def plantedPointDummyHandler {N : ℕ} {Digest : Type}
     [Fintype Digest] [Nonempty Digest] (iStar : Fin N) :
     (q : Fin N) → StateT (ROCache (Fin N) Digest × Bool) PMF Digest :=
   OracleComp.withBadFlag fun q c =>
     (Cslib.RandomOracle.answer (Function.const _ (PMF.uniformOfFintype Digest)) q c).map
       fun (d, c') => (d, (c', decide (q = iStar)))
 
-/-- `merkleRealHandler` and `merkleDummyHandler` are `ProbOracleComp.IdenticalUntilBad` for
-`OracleComp.FlagBad`. -/
-theorem merkle_identicalUntilBad {N : ℕ} {Digest : Type}
+/-- `plantedPointRealHandler` and `plantedPointDummyHandler` are `ProbOracleComp.IdenticalUntilBad`
+for `OracleComp.FlagBad`. -/
+theorem plantedPoint_identicalUntilBad {N : ℕ} {Digest : Type}
     [Fintype Digest] [Nonempty Digest] (iStar : Fin N) (kStar : Digest) :
-    ProbOracleComp.IdenticalUntilBad (merkleRealHandler iStar kStar)
-      (merkleDummyHandler iStar) OracleComp.FlagBad := by
+    ProbOracleComp.IdenticalUntilBad (plantedPointRealHandler iStar kStar)
+      (plantedPointDummyHandler iStar) OracleComp.FlagBad := by
   refine ProbOracleComp.identicalUntilBad_withBadFlag _ _ fun q c a c' => ?_
   by_cases hq : q = iStar
   · simp [hq, PMF.map_apply]
@@ -249,7 +229,7 @@ theorem merkle_identicalUntilBad {N : ℕ} {Digest : Type}
 
 /-- Any supported cache produced by a `t`-query `ProbOracleComp` against lazy `answer` has domain
 size at most `t`. -/
-private theorem merkleDummy_cache_card_le {N : ℕ} {Digest α : Type}
+private theorem plantedPoint_dummy_cache_card_le {N : ℕ} {Digest α : Type}
     [Fintype Digest] [Nonempty Digest]
     (eve : ProbOracleComp (ROSpec (Fin N) Digest) α) (t : ℕ) (ht : eve.IsQueryBounded t)
     (x : α × ROCache (Fin N) Digest)
@@ -257,53 +237,35 @@ private theorem merkleDummy_cache_card_le {N : ℕ} {Digest α : Type}
       (Cslib.RandomOracle.answer (Function.const _ (PMF.uniformOfFintype Digest)))
       eve (fun _ => none)).support) :
     (roCacheDom x.2).card ≤ t := by
-  have hinv := ProbOracleComp.runWith_invariant
-    (OracleComp.withTranscript
-      (Cslib.RandomOracle.answer (Function.const _ (PMF.uniformOfFintype Digest))))
-    (fun (c, tr) => (roCacheDom c).card ≤ tr.length)
-    (fun q ⟨c, tr⟩ hle d ⟨c', tr'⟩ hstep => by
-      simp only [OracleComp.withTranscript, PMF.mem_support_map_iff] at hstep
-      rcases hstep with ⟨⟨d', c''⟩, hmem, heq⟩
-      rcases Prod.mk.inj heq with ⟨_, hst⟩
-      rcases Prod.mk.inj hst with ⟨rfl, rfl⟩
-      cases h : c q with
-      | some v =>
-        rw [Cslib.RandomOracle.answer_of_some _ _ _ _ h, PMF.mem_support_pure_iff] at hmem
-        rcases Prod.mk.inj hmem with ⟨_, rfl⟩
-        simp only [List.length_cons]; omega
-      | none =>
-        rw [Cslib.RandomOracle.answer_of_none _ _ _ h, PMF.mem_support_map_iff] at hmem
-        rcases hmem with ⟨v, _, heq'⟩
-        rcases Prod.mk.inj heq' with ⟨_, rfl⟩
-        have hsub : roCacheDom (Function.update c q (some v)) ⊆ insert q (roCacheDom c) := by
-          intro z hz
-          simp only [roCacheDom, mem_filter, mem_univ, true_and, mem_insert] at hz ⊢
-          rcases eq_or_ne z q with rfl | hne
-          · exact Or.inl rfl
-          · exact Or.inr (by simpa [Function.update_of_ne hne] using hz)
-        have hdom := (Finset.card_le_card hsub).trans (Finset.card_insert_le _ _)
-        simp only [List.length_cons]; omega)
-    eve (fun _ => none, []) (by simp [roCacheDom])
-  rw [← ProbOracleComp.run_interpret_withTranscript _ eve (fun _ => none) [],
+  let dist : Fin N → PMF Digest := Function.const _ (PMF.uniformOfFintype Digest)
+  rw [← Cslib.RandomOracle.ofList_nil (Query := Fin N) (Value := Digest),
+    ← Cslib.RandomOracle.run_interpret_memoize_prob dist eve [],
     PMF.mem_support_map_iff] at hx
-  rcases hx with ⟨⟨a, c, tr⟩, hmem, rfl⟩
-  exact (hinv a (c, tr) hmem).trans (ht.length_transcript_le _ hmem)
+  rcases hx with ⟨⟨res, cache'⟩, hmem, heq⟩
+  have hlen := (Cslib.RandomOracle.memoize_cache_bounds_prob dist eve (fun _ => 0) t 0 ht
+    (ProbOracleComp.QueriesSatisfy.of_forall (fun _ => le_rfl) eve) [] cache' res hmem).1
+  have hcard : (roCacheDom (Cslib.RandomOracle.ofList cache')).card ≤ cache'.length := by
+    refine le_trans (Finset.card_le_card fun q hq => ?_)
+      (Cslib.RandomOracle.card_filter_lookup_isSome_le cache')
+    exact Finset.mem_filter.mpr ⟨Finset.mem_univ q, (Finset.mem_filter.mp hq).2⟩
+  rw [← congrArg Prod.snd heq]
+  exact hcard.trans (by simpa using hlen)
 
-/-- Relate `merkleDummyHandler iStar` hitting `true` to `(c iStar).isSome` in the `iStar`-free
-lazy oracle run. -/
-private theorem merkleDummy_hit_eq_isSome {N : ℕ} {Digest α : Type}
+/-- Relate `plantedPointDummyHandler iStar` hitting `FlagBad` to `(c iStar).isSome` in the
+`iStar`-free lazy oracle run. -/
+private theorem plantedPoint_dummy_hit_eq_isSome {N : ℕ} {Digest α : Type}
     [Fintype Digest] [Nonempty Digest]
     (eve : ProbOracleComp (ROSpec (Fin N) Digest) α) (iStar : Fin N) :
-    (ProbOracleComp.runWith (merkleDummyHandler iStar) eve
-        (fun _ => none, false)).toOuterMeasure {x | x.2.2 = true} =
+    (ProbOracleComp.runWith (plantedPointDummyHandler iStar) eve
+        (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2} =
       (ProbOracleComp.runWith
         (Cslib.RandomOracle.answer (Function.const _ (PMF.uniformOfFintype Digest)))
         eve (fun _ => none)).toOuterMeasure {x | (x.2 iStar).isSome} := by
   have hmap := ProbOracleComp.runWith_map_state
     (Cslib.RandomOracle.answer (Function.const _ (PMF.uniformOfFintype Digest)))
-    (merkleDummyHandler iStar) (fun c => (c, (c iStar).isSome))
+    (plantedPointDummyHandler iStar) (fun c => (c, (c iStar).isSome))
     (fun q c => by
-      simp only [merkleDummyHandler, OracleComp.withBadFlag]
+      simp only [plantedPointDummyHandler, OracleComp.withBadFlag]
       cases h : c q with
       | some d =>
         rw [Cslib.RandomOracle.answer_of_some _ _ _ _ h]
@@ -323,180 +285,221 @@ private theorem merkleDummy_hit_eq_isSome {N : ℕ} {Digest α : Type}
   rw [← hmap, PMF.toOuterMeasure_map_apply]
   rfl
 
-/-- Average dummy-game hit probability over a uniform planted puzzle `iStar : Fin N` is bounded by
-`t / N` for any `t`-query `ProbOracleComp`. -/
-private theorem merkleDummy_avg_hit_le {N : ℕ} {Digest α : Type}
-    [Fintype Digest] [Nonempty Digest] (hN : 0 < N)
+/-- Average dummy-game hit probability in `ℝ≥0∞` over a uniform planted index `iStar : Fin N`
+is bounded by `t / N`. -/
+private theorem plantedPoint_dummy_avg_hit_ennreal_le {N : ℕ} {Digest α : Type}
+    [Fintype Digest] [Nonempty Digest] [NeZero N]
     (eve : ProbOracleComp (ROSpec (Fin N) Digest) α) (t : ℕ) (ht : eve.IsQueryBounded t) :
-    haveI : Nonempty (Fin N) := ⟨⟨0, hN⟩⟩
-    (((PMF.uniformOfFintype (Fin N)).bind fun iStar =>
-      ProbOracleComp.runWith (merkleDummyHandler iStar) eve (fun _ => none, false)).toOuterMeasure
-      {x | x.2.2 = true}).toReal ≤ (t : ℝ) / (N : ℝ) := by
-  classical
-  have : Nonempty (Fin N) := ⟨⟨0, hN⟩⟩
-  rw [PMF.toOuterMeasure_bind_apply, tsum_fintype,
-    ENNReal.toReal_sum (fun _ _ => ENNReal.mul_ne_top (PMF.apply_ne_top _ _)
-      (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _))]
-  simp_rw [merkleDummy_hit_eq_isSome eve, PMF.uniformOfFintype_apply, Fintype.card_fin,
-    ENNReal.toReal_mul, ENNReal.toReal_inv, ENNReal.toReal_natCast, ← Finset.mul_sum]
+    ((PMF.uniformOfFintype (Fin N)).bind fun iStar =>
+      ProbOracleComp.runWith (plantedPointDummyHandler iStar) eve
+        (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2} ≤
+      (t : ℝ≥0∞) / (N : ℝ≥0∞) := by
   let ρ := ProbOracleComp.runWith
     (Cslib.RandomOracle.answer (Function.const _ (PMF.uniformOfFintype Digest)))
     eve (fun _ => none)
-  have hρ_summ : Summable fun x => (ρ x).toReal :=
-    ENNReal.summable_toReal (by rw [ρ.tsum_coe]; exact ENNReal.one_ne_top)
-  have hsum_le : (∑ iStar : Fin N, (ρ.toOuterMeasure {x | (x.2 iStar).isSome}).toReal) ≤ t := by
-    have h1 (iStar : Fin N) : (ρ.toOuterMeasure {x | (x.2 iStar).isSome}).toReal =
-        ∑' x, if (x.2 iStar).isSome then (ρ x).toReal else 0 := by
-      rw [PMF.toOuterMeasure_apply, ENNReal.tsum_toReal_eq (fun _ => by
-        rw [Set.indicator_apply]; split_ifs <;> simp [PMF.apply_ne_top])]
-      exact tsum_congr fun x => by
-        simp only [Set.indicator_apply, Set.mem_ofPred_eq]; split_ifs <;> simp
-    simp_rw [h1]
-    have hsumm (iStar : Fin N) :
-        Summable fun x => if (x.2 iStar).isSome then (ρ x).toReal else 0 :=
-      Summable.of_nonneg_of_le
-        (fun _ => by split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl])
-        (fun _ => by split_ifs <;> [exact le_rfl; exact ENNReal.toReal_nonneg]) hρ_summ
-    rw [← Summable.tsum_finsetSum (fun iStar _ => hsumm iStar)]
-    have hpt : ∀ x, (∑ iStar : Fin N, if (x.2 iStar).isSome then (ρ x).toReal else 0) ≤
-        (ρ x).toReal * (t : ℝ) := fun x => by
-      by_cases hx : x ∈ ρ.support
-      · rw [← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul, mul_comm]
-        exact mul_le_mul_of_nonneg_left
-          (Nat.cast_le.mpr (merkleDummy_cache_card_le eve t ht x hx)) ENNReal.toReal_nonneg
-      · simp [(PMF.apply_eq_zero_iff _ _).mpr hx]
-    have htsum1 : (∑' x, (ρ x).toReal) = 1 := by
-      rw [← ENNReal.tsum_toReal_eq (fun _ => PMF.apply_ne_top _ _), ρ.tsum_coe, ENNReal.toReal_one]
-    calc _ ≤ ∑' x, (ρ x).toReal * (t : ℝ) := Summable.tsum_le_tsum hpt
-            (summable_sum fun iStar _ => hsumm iStar) (hρ_summ.mul_right _)
-      _ = (t : ℝ) := by rw [tsum_mul_right, htsum1, one_mul]
-  rw [div_eq_inv_mul]
-  exact mul_le_mul_of_nonneg_left hsum_le (by positivity)
+  have hsum : ∑ iStar : Fin N, ρ.toOuterMeasure {x | (x.2 iStar).isSome} ≤ (t : ℝ≥0∞) := by
+    have h1 (iStar : Fin N) :
+        ρ.toOuterMeasure {x | (x.2 iStar).isSome} =
+          ∑' x, if (x.2 iStar).isSome then ρ x else 0 := by
+      rw [PMF.toOuterMeasure_apply]
+      exact tsum_congr fun x => by simp only [Set.indicator_apply, Set.mem_ofPred_eq]
+    simp_rw [h1, ← Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]
+    calc ∑' x, ∑ iStar : Fin N, (if (x.2 iStar).isSome then ρ x else 0)
+        ≤ ∑' x, ρ x * (t : ℝ≥0∞) := tsum_le_tsum fun x => by
+          by_cases hx : x ∈ ρ.support
+          · rw [Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const,
+              nsmul_eq_mul, mul_comm]
+            have hle : (Finset.univ.filter fun iStar : Fin N =>
+                ((x.2 iStar).isSome : Prop)).card ≤ t := by
+              refine (Finset.card_le_card fun q hq => ?_).trans
+                (plantedPoint_dummy_cache_card_le eve t ht x hx)
+              simpa [roCacheDom] using hq
+            exact mul_le_mul_of_nonneg_left (Nat.cast_le.mpr hle) zero_le
+          · have hx0 : ρ x = 0 := not_not.mp (mt (PMF.mem_support_iff ρ x).mp hx)
+            simp [hx0]
+      _ = (t : ℝ≥0∞) := by rw [ENNReal.tsum_mul_right, ρ.tsum_coe, one_mul]
+  rw [PMF.toOuterMeasure_bind_apply, tsum_fintype]
+  simp_rw [plantedPoint_dummy_hit_eq_isSome eve, PMF.uniformOfFintype_apply, Fintype.card_fin,
+    ← Finset.mul_sum]
+  rw [ENNReal.div_eq_inv_mul]
+  exact mul_le_mul_of_nonneg_left hsum zero_le
 
-/-- **Merkle's Puzzles Eve Hit Bound**: against a uniformly planted shared puzzle `(iStar, kStar)`
-among `N` puzzles, ANY adaptive `t`-query eavesdropper `eve` queries `iStar` with probability at
-most `t / N` (`= t / q ^ 2` when `N = q ^ 2`). -/
-theorem merklePuzzles_eve_hit_le {N : ℕ} {Digest α : Type}
-    [Fintype Digest] [Nonempty Digest] (hN : 0 < N)
+/-- **Planted-Point Random-Oracle Hit Bound**: against a uniformly planted index and digest
+`(iStar, kStar)` in `Fin N × Digest`, any adaptive `t`-query program queries `iStar` with
+probability at most `t / N`. -/
+theorem plantedPoint_hit_le {N : ℕ} {Digest α : Type}
+    [Fintype Digest] [Nonempty Digest] [NeZero N]
     (eve : ProbOracleComp (ROSpec (Fin N) Digest) α) (t : ℕ) (ht : eve.IsQueryBounded t) :
-    haveI : Nonempty (Fin N) := ⟨⟨0, hN⟩⟩
     (((PMF.uniformOfFintype (Fin N)).bind fun iStar =>
       (PMF.uniformOfFintype Digest).bind fun kStar =>
-        ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
-          (fun _ => none, false)).toOuterMeasure {x | let (_, _, bad) := x; bad = true}).toReal ≤
+        ProbOracleComp.runWith (plantedPointRealHandler iStar kStar) eve
+          (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2}).toReal ≤
       (t : ℝ) / (N : ℝ) := by
-  have : Nonempty (Fin N) := ⟨⟨0, hN⟩⟩
   have heq : ((PMF.uniformOfFintype (Fin N)).bind fun iStar =>
       (PMF.uniformOfFintype Digest).bind fun kStar =>
-        ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
-          (fun _ => none, false)).toOuterMeasure {x | let (_, _, bad) := x; bad = true} =
+        ProbOracleComp.runWith (plantedPointRealHandler iStar kStar) eve
+          (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2} =
       ((PMF.uniformOfFintype (Fin N)).bind fun iStar =>
-        ProbOracleComp.runWith (merkleDummyHandler iStar) eve
-          (fun _ => none, false)).toOuterMeasure {x | x.2.2 = true} := by
+        ProbOracleComp.runWith (plantedPointDummyHandler iStar) eve
+          (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2} := by
     simp only [PMF.toOuterMeasure_bind_apply]
     refine tsum_congr fun iStar => congrArg _ ?_
-    have hbad (kStar : Digest) :
-        (ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
-          (fun _ => none, false)).toOuterMeasure {x | x.2.2 = true} =
-        (ProbOracleComp.runWith (merkleDummyHandler iStar) eve
-          (fun _ => none, false)).toOuterMeasure {x | x.2.2 = true} :=
-      (merkle_identicalUntilBad iStar kStar).bad_eq eve (fun _ => none, false)
-    simp_rw [hbad, ENNReal.tsum_mul_right, (PMF.uniformOfFintype Digest).tsum_coe, one_mul]
-  rw [heq]
-  exact merkleDummy_avg_hit_le hN eve t ht
+    simp_rw [fun kStar =>
+      (plantedPoint_identicalUntilBad iStar kStar).bad_eq eve (fun _ => none, false),
+      ENNReal.tsum_mul_right, (PMF.uniformOfFintype Digest).tsum_coe, one_mul]
+  have hgoal : _ ≤ ENNReal.ofReal ((t : ℝ) / (N : ℝ)) :=
+    heq.trans_le ((plantedPoint_dummy_avg_hit_ennreal_le eve t ht).trans_eq (by
+      rw [ENNReal.ofReal_div_of_pos (Nat.cast_pos.mpr (NeZero.pos N)),
+        ENNReal.ofReal_natCast, ENNReal.ofReal_natCast]))
+  ennreal_to_real using hgoal
 
-/-- **Merkle's Puzzles Distinguishing Bound** (via `ProbOracleComp.IdenticalUntilBad`): any
-adaptive `t`-query eavesdropper `eve` distinguishes the planted shared-puzzle oracle from an
-independent uniform oracle with advantage at most `t / N`. -/
-theorem merklePuzzles_eve_distinguish_le {N : ℕ} {Digest : Type}
-    [Fintype Digest] [Nonempty Digest] (hN : 0 < N)
-    (eve : ProbOracleComp (ROSpec (Fin N) Digest) Bool) (t : ℕ) (ht : eve.IsQueryBounded t) :
-    haveI : Nonempty (Fin N) := ⟨⟨0, hN⟩⟩
+/-- **Planted-Point ROR Distinguishing Bound** (via `ProbOracleComp.IdenticalUntilBad`):
+given challenge key `kChallenge : Digest`, any adaptive `t`-query distinguisher
+`eve : Digest → ProbOracleComp (ROSpec (Fin N) Digest) Bool` distinguishes the planted-point real
+oracle (`kChallenge = kStar`) from an independent uniform challenge (`kChallenge = kRand`) against
+the pure lazy random oracle with advantage at most `t / N`. -/
+theorem plantedPoint_ror_distinguish_le {N : ℕ} {Digest : Type}
+    [Fintype Digest] [Nonempty Digest] [NeZero N]
+    (eve : Digest → ProbOracleComp (ROSpec (Fin N) Digest) Bool) (t : ℕ)
+    (ht : ∀ k, (eve k).IsQueryBounded t) :
     |(((PMF.uniformOfFintype (Fin N)).bind fun iStar =>
         (PMF.uniformOfFintype Digest).bind fun kStar =>
-          (ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
+          (ProbOracleComp.runWith (plantedPointRealHandler iStar kStar) (eve kStar)
             (fun _ => none, false)).map Prod.fst) true).toReal -
       (((PMF.uniformOfFintype (Fin N)).bind fun iStar =>
-        (ProbOracleComp.runWith (merkleDummyHandler iStar) eve
-          (fun _ => none, false)).map Prod.fst) true).toReal| ≤
+        (PMF.uniformOfFintype Digest).bind fun kRand =>
+          (ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eve kRand)
+            (fun _ => none, false)).map Prod.fst) true).toReal| ≤
       (t : ℝ) / (N : ℝ) := by
-  have : Nonempty (Fin N) := ⟨⟨0, hN⟩⟩
   let uI := PMF.uniformOfFintype (Fin N)
   let uK := PMF.uniformOfFintype Digest
-  let μ (iStar : Fin N) : PMF Bool :=
-    uK.bind fun kStar =>
-      (ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
-        (fun _ => none, false)).map Prod.fst
-  let ν (iStar : Fin N) : PMF Bool :=
-    (ProbOracleComp.runWith (merkleDummyHandler iStar) eve (fun _ => none, false)).map Prod.fst
-  let δ (iStar : Fin N) : ℝ≥0∞ :=
-    (ProbOracleComp.runWith (merkleDummyHandler iStar) eve
-      (fun _ => none, false)).toOuterMeasure {x | x.2.2 = true}
-  have hclose (iStar : Fin N) : CloseTo (μ iStar) (ν iStar) (δ iStar) := by
-    change CloseTo (uK.bind _) (ν iStar) (δ iStar)
-    rw [← PMF.bind_const uK (ν iStar)]
-    refine CloseTo.bind_right uK fun kStar _ => ?_
-    rw [show δ iStar = _ from
-      ((merkle_identicalUntilBad iStar kStar).bad_eq eve (fun _ => none, false)).symm]
-    exact ((merkle_identicalUntilBad iStar kStar).closeTo_run eve (fun _ => none, false)).map
-      Prod.fst
-  have habs (iStar : Fin N) :
-      |(μ iStar true).toReal - (ν iStar true).toReal| ≤ (δ iStar).toReal := by
-    have h1 := hclose iStar {true}
-    have h2 := (hclose iStar).symm {true}
-    simp only [PMF.toOuterMeasure_apply_singleton] at h1 h2
-    ennreal_to_real at h1 h2
-    exact abs_le.mpr ⟨by linarith, by linarith⟩
-  have hexp (f : Fin N → PMF Bool) :
-      ((uI.bind f) true).toReal = ∑ iStar : Fin N, (uI iStar).toReal * (f iStar true).toReal := by
-    rw [PMF.bind_apply, tsum_fintype,
-      ENNReal.toReal_sum fun _ _ => ENNReal.mul_ne_top (PMF.apply_ne_top _ _)
-        (PMF.apply_ne_top _ _)]
-    exact Finset.sum_congr rfl fun _ _ => ENNReal.toReal_mul
-  change |((uI.bind μ) true).toReal - ((uI.bind ν) true).toReal| ≤ _
-  rw [hexp μ, hexp ν, ← Finset.sum_sub_distrib]
-  calc |∑ iStar : Fin N, ((uI iStar).toReal * (μ iStar true).toReal -
-          (uI iStar).toReal * (ν iStar true).toReal)|
-      ≤ ∑ iStar : Fin N, |(uI iStar).toReal * ((μ iStar true).toReal - (ν iStar true).toReal)| :=
-        (Finset.abs_sum_le_sum_abs _ _).trans
-          (le_of_eq (Finset.sum_congr rfl fun _ _ => by ring_nf))
-    _ ≤ ∑ iStar : Fin N, (uI iStar).toReal * (δ iStar).toReal := by
-        refine Finset.sum_le_sum fun iStar _ => ?_
-        rw [abs_mul, abs_of_nonneg ENNReal.toReal_nonneg]
-        exact mul_le_mul_of_nonneg_left (habs iStar) ENNReal.toReal_nonneg
-    _ = ((uI.bind fun iStar => ProbOracleComp.runWith (merkleDummyHandler iStar) eve
-          (fun _ => none, false)).toOuterMeasure {x | x.2.2 = true}).toReal := by
-        rw [PMF.toOuterMeasure_bind_apply, tsum_fintype,
-          ENNReal.toReal_sum fun _ _ => ENNReal.mul_ne_top (PMF.apply_ne_top _ _)
-            (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _)]
-        exact Finset.sum_congr rfl fun _ _ => ENNReal.toReal_mul.symm
-    _ ≤ (t : ℝ) / (N : ℝ) := merkleDummy_avg_hit_le hN eve t ht
+  let μ := uI.bind fun iStar => uK.bind fun kStar =>
+    (ProbOracleComp.runWith (plantedPointRealHandler iStar kStar) (eve kStar)
+      (fun _ => none, false)).map Prod.fst
+  let ν := uI.bind fun iStar => uK.bind fun kRand =>
+    (ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eve kRand)
+      (fun _ => none, false)).map Prod.fst
+  have hclose : CloseTo μ ν (ENNReal.ofReal ((t : ℝ) / (N : ℝ))) := fun E => by
+    have hpt (iStar : Fin N) (k : Digest) :
+        ((ProbOracleComp.runWith (plantedPointRealHandler iStar k) (eve k)
+            (fun _ => none, false)).map Prod.fst).toOuterMeasure E ≤
+          ((ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eve k)
+            (fun _ => none, false)).map Prod.fst).toOuterMeasure E +
+          (ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eve k)
+            (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2} := by
+      rw [← (plantedPoint_identicalUntilBad iStar k).bad_eq (eve k) (fun _ => none, false)]
+      exact ((plantedPoint_identicalUntilBad iStar k).closeTo_run (eve k) _).map Prod.fst E
+    calc μ.toOuterMeasure E
+        = ∑' iStar, uI iStar * ∑' k, uK k *
+            ((ProbOracleComp.runWith (plantedPointRealHandler iStar k) (eve k)
+              (fun _ => none, false)).map Prod.fst).toOuterMeasure E := by
+          simp only [μ, PMF.toOuterMeasure_bind_apply]
+      _ ≤ ∑' iStar, uI iStar * ∑' k, uK k *
+            (((ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eve k)
+              (fun _ => none, false)).map Prod.fst).toOuterMeasure E +
+              (ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eve k)
+                (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2}) :=
+          tsum_le_tsum fun iStar => mul_le_mul_of_nonneg_left (tsum_le_tsum fun k =>
+            mul_le_mul_of_nonneg_left (hpt iStar k) zero_le) zero_le
+      _ = ν.toOuterMeasure E + ∑' k, uK k *
+            (uI.bind fun iStar => ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eve k)
+              (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2} := by
+          simp only [mul_add, tsum_add]
+          dsimp only [ν]
+          simp only [PMF.toOuterMeasure_bind_apply]
+          congr 1
+          simp_rw [← ENNReal.tsum_mul_left]
+          rw [tsum_comm]
+          exact tsum_congr fun k => tsum_congr fun b => mul_left_comm (uI b) (uK k) _
+      _ ≤ ν.toOuterMeasure E + ∑' k, uK k * ((t : ℝ≥0∞) / (N : ℝ≥0∞)) := by
+          gcongr
+          exact plantedPoint_dummy_avg_hit_ennreal_le (eve _) t (ht _)
+      _ = ν.toOuterMeasure E + ENNReal.ofReal ((t : ℝ) / (N : ℝ)) := by
+          rw [ENNReal.tsum_mul_right, uK.tsum_coe, one_mul,
+            ENNReal.ofReal_div_of_pos (Nat.cast_pos.mpr (NeZero.pos N)),
+            ENNReal.ofReal_natCast, ENNReal.ofReal_natCast]
+  simpa only [PMF.toOuterMeasure_apply_singleton] using
+    hclose.abs_toReal_sub_le (by positivity) {true}
 
-/-! ### Non-Vacuity Witness (`N = 16, q = 4`) -/
+/-! ### Concrete Non-Vacuity and Positive-Advantage Witness (`N = 16, q = 4, t = 1`) -/
 
-private example {Digest : Type} [Fintype Digest] [Nonempty Digest]
-    (eve : ProbOracleComp (ROSpec (Fin 16) Digest) Bool) (t : ℕ) (ht : eve.IsQueryBounded t) :
-    let M : MerklePuzzles 16 4 := ⟨by omega, by omega⟩
-    merklePuzzlesAgreeProb M = 175 / 256 ∧
-      merklePuzzlesAgreeProb M ≥ 1 / 2 ∧
+private def eveQueryZero (k : Bool) : ProbOracleComp (ROSpec (Fin 16) Bool) Bool :=
+  ProbOracleComp.query (0 : Fin 16) >>= fun d => pure (decide (d = k))
+
+private example :
+    birthdaySubsetHitProb 16 4 (by omega) = 175 / 256 ∧
+      birthdaySubsetHitProb 16 4 (by omega) ≥ 1 / 2 ∧
+      (∀ k, (eveQueryZero k).IsQueryBounded 1) ∧
       (((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
-        (PMF.uniformOfFintype Digest).bind fun kStar =>
-          ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
-            (fun _ => none, false)).toOuterMeasure {x | x.2.2 = true}).toReal ≤
-        (t : ℝ) / 16 ∧
+        (PMF.uniformOfFintype Bool).bind fun kStar =>
+          ProbOracleComp.runWith (plantedPointRealHandler iStar kStar) (eveQueryZero true)
+            (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2}).toReal ≤
+        1 / 16 ∧
       |(((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
-          (PMF.uniformOfFintype Digest).bind fun kStar =>
-            (ProbOracleComp.runWith (merkleRealHandler iStar kStar) eve
+          (PMF.uniformOfFintype Bool).bind fun kStar =>
+            (ProbOracleComp.runWith (plantedPointRealHandler iStar kStar) (eveQueryZero kStar)
               (fun _ => none, false)).map Prod.fst) true).toReal -
         (((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
-          (ProbOracleComp.runWith (merkleDummyHandler iStar) eve
-            (fun _ => none, false)).map Prod.fst) true).toReal| ≤
-        (t : ℝ) / 16 := by
-  intro M
-  have heq : merklePuzzlesAgreeProb M = 175 / 256 := by
-    rw [merklePuzzles_agreement_eq M]; norm_num
-  exact ⟨heq, merklePuzzles_agreement_ge_half M (by omega),
-    by simpa using merklePuzzles_eve_hit_le (N := 16) (by omega) eve t ht,
-    by simpa using merklePuzzles_eve_distinguish_le (N := 16) (by omega) eve t ht⟩
+          (PMF.uniformOfFintype Bool).bind fun kRand =>
+            (ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eveQueryZero kRand)
+              (fun _ => none, false)).map Prod.fst) true).toReal| =
+        1 / 32 := by
+  have heq : birthdaySubsetHitProb 16 4 (by omega) = 175 / 256 := by
+    rw [birthdaySubsetHitProb_eq]; norm_num
+  have hbd : ∀ k, (eveQueryZero k).IsQueryBounded 1 := fun k => by
+    simpa [eveQueryZero] using
+      (ProbOracleComp.IsQueryBounded.query (spec := ROSpec (Fin 16) Bool) 0).bind fun d =>
+        OracleComp.IsCostBounded.pure (decide (d = k)) 0
+  have hhit : (((PMF.uniformOfFintype (Fin 16)).bind fun iStar =>
+      (PMF.uniformOfFintype Bool).bind fun kStar =>
+        ProbOracleComp.runWith (plantedPointRealHandler iStar kStar) (eveQueryZero true)
+          (fun _ => none, false)).toOuterMeasure {x | OracleComp.FlagBad x.2}).toReal ≤ 1 / 16 := by
+    simpa using plantedPoint_hit_le (N := 16) (Digest := Bool) (eveQueryZero true) 1 (hbd true)
+  have hmap_none (k : Bool) :
+      ((Cslib.RandomOracle.answer (Function.const (Fin 16) (PMF.uniformOfFintype Bool)) 0
+          (fun _ => none)).bind fun x => PMF.pure (decide (x.1 = k))) true = (2 : ℝ≥0∞)⁻¹ := by
+    rw [Cslib.RandomOracle.answer_of_none _ _ _ rfl, PMF.bind_map]
+    simp only [Function.comp_def, PMF.bind_apply, tsum_fintype, PMF.pure_apply]
+    cases k <;> simp
+  have hreal_i (iStar : Fin 16) (k : Bool) :
+      ((ProbOracleComp.runWith (plantedPointRealHandler iStar k) (eveQueryZero k)
+          (fun _ => none, false)).map Prod.fst) true =
+        if iStar = 0 then 1 else (2 : ℝ≥0∞)⁻¹ := by
+    simp only [eveQueryZero, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, plantedPointRealHandler, OracleComp.withBadFlag_false,
+      PMF.map_bind, PMF.pure_map]
+    by_cases h0 : iStar = 0
+    · simp [h0]
+    · simp only [h0, show (0 : Fin 16) ≠ iStar from Ne.symm h0, ↓reduceIte,
+        PMF.bind_map, Function.comp_def]
+      exact hmap_none k
+  have hid_i (iStar : Fin 16) (k : Bool) :
+      ((ProbOracleComp.runWith (plantedPointDummyHandler iStar) (eveQueryZero k)
+          (fun _ => none, false)).map Prod.fst) true = (2 : ℝ≥0∞)⁻¹ := by
+    simp only [eveQueryZero, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, plantedPointDummyHandler, OracleComp.withBadFlag_false,
+      PMF.map_bind, PMF.pure_map, PMF.bind_map, Function.comp_def]
+    exact hmap_none k
+  refine ⟨heq, birthdaySubsetHitProb_ge_half (by omega) (by omega), hbd, hhit, ?_⟩
+  simp only [PMF.bind_apply, tsum_fintype, hreal_i, hid_i, PMF.uniformOfFintype_apply,
+    Fintype.card_fin, Fintype.card_bool, Fintype.sum_bool, Nat.cast_ofNat]
+  rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : Fin 16))]
+  have her : (∑ x ∈ Finset.univ.erase (0 : Fin 16),
+      (16 : ℝ≥0∞)⁻¹ * (((2 : ℝ≥0∞)⁻¹ * if x = 0 then (1 : ℝ≥0∞) else 2⁻¹) +
+        (2 : ℝ≥0∞)⁻¹ * if x = 0 then (1 : ℝ≥0∞) else 2⁻¹)) =
+      (15 : ℝ≥0∞) * ((16 : ℝ≥0∞)⁻¹ * (((2 : ℝ≥0∞)⁻¹ * 2⁻¹) + ((2 : ℝ≥0∞)⁻¹ * 2⁻¹))) := by
+    refine (Finset.sum_congr rfl (g := fun _ =>
+      (16 : ℝ≥0∞)⁻¹ * (((2 : ℝ≥0∞)⁻¹ * 2⁻¹) + ((2 : ℝ≥0∞)⁻¹ * 2⁻¹))) fun x hx => by
+      simp only [Finset.ne_of_mem_erase hx, ↓reduceIte]).trans ?_
+    simp
+  have hid_sum : (∑ _ : Fin 16,
+      ((16 : ℝ≥0∞)⁻¹ * ((2 : ℝ≥0∞)⁻¹ * (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * (2 : ℝ≥0∞)⁻¹))) =
+      (16 : ℝ≥0∞) *
+        ((16 : ℝ≥0∞)⁻¹ * ((2 : ℝ≥0∞)⁻¹ * (2 : ℝ≥0∞)⁻¹ + (2 : ℝ≥0∞)⁻¹ * (2 : ℝ≥0∞)⁻¹)) := by
+    simp
+  rw [her, hid_sum]
+  simp only [↓reduceIte, mul_one]
+  ennreal_to_real
+  norm_num
 
 end Cslib.Crypto.KeyExchange.RandomOracle
