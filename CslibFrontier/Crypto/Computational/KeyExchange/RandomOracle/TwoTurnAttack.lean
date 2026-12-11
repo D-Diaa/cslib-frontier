@@ -458,7 +458,6 @@ private theorem twoTurn_alice_exec_marginal (P : ROMKeyAgreement Query Digest Ms
   rw [PMF.toOuterMeasure_map_apply, Cslib.Probability.PMF.toOuterMeasure_apply_toReal,
     Cslib.Probability.PMF.toOuterMeasure_apply_toReal] at heq
   simp only [Fintype.sum_prod_type, Set.mem_preimage, Set.mem_ofPred_eq] at heq
-  dsimp only at heq
   refine heq.trans ?_
   rw [Finset.sum_eq_single (fun _ => m0)
     (fun _ _ ht => Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ => by simp [ht])
@@ -715,9 +714,8 @@ private theorem twoTurn_complete_hit_union_le
       ∑ q ∈ Finset.univ \ roCacheDom E1,
         (p.map fun (_, tr) => decide (q ∈ S ∧ q ∈ roLogQueries tr)) true :=
     Cslib.Probability.PMF.map_true_le_sum p (Finset.univ \ roCacheDom E1) fun (_, tr) _ h => by
-      obtain ⟨q, hqp, hqs⟩ := by simpa using h
-      exact ⟨q, mem_sdiff.mpr ⟨mem_univ q, (mem_sdiff.mp hqs).2⟩,
-        by simp [(mem_sdiff.mp hqs).1, hqp]⟩
+      obtain ⟨q, hqp, hqs1, hqs2⟩ := by simpa using h
+      exact ⟨q, mem_sdiff.mpr ⟨mem_univ q, hqs2⟩, by simp [hqs1, hqp]⟩
   dsimp only [p] at hENN
   simp_rw [PMF.map_bind] at hENN
   ennreal_to_real at hENN
@@ -1064,11 +1062,16 @@ theorem heavyQueryEve_twoTurn_truncated_attack (P : ROMKeyAgreement Query Digest
           alicePosteriorKeyProb P E' T (P.bobKey vB.lastState (List.ofFn T)))
       (fun E' _ => mul_nonneg ENNReal.toReal_nonneg (by
         unfold alicePosteriorKeyProb aliceIndepTotal
+        dsimp only
         split_ifs
         · exact le_rfl
-        · exact div_nonneg (Finset.sum_nonneg fun _ _ => by
-            split_ifs <;> [exact mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg; exact le_rfl])
-            (Finset.sum_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg)))
+        · exact div_nonneg
+            (Finset.sum_nonneg fun _ _ => by
+              split_ifs
+              · exact mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg
+              · exact le_rfl)
+            (Finset.sum_nonneg fun _ _ =>
+              mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg)))
       (Finset.mem_univ (heavyQueryEve P δ H T))) ENNReal.toReal_nonneg
   dsimp only [prTruncEve] at *
   have hqd : (P.totalBudget : ℝ) * δ = ε / 2 := by simp only [δ]; field_simp

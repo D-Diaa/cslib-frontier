@@ -472,8 +472,8 @@ theorem concrete_eveTruncatedOracleComp_truncates (H : Fin 4 → Fin 2) (T : Fin
     have hrun : (ROMKeyAgreement.eveTruncatedOracleComp concreteOneRoundROKA pick T 1).runLog
         (fun q => pure (H q)) = pure (ETrunc, [(0, H 0)]) := by
       rw [hprog, ProbOracleComp.runLog]
-      simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-        ProbOracleComp.runState_pure, bind_pure_comp, map_pure, StateT.run_map]
+      simp only [bind_pure_comp, ProbOracleComp.runState_map, ProbOracleComp.runState_query,
+        map_pure, StateT.run_map]
       simp [StateT.run, ETrunc]
     rw [hrun, ProbComp.eval_pure, PMF.map_apply, tsum_eq_single (ETrunc, [(0, H 0)])]
     · simp [PMF.pure_apply]
