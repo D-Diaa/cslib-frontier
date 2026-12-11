@@ -253,16 +253,6 @@ theorem sum_replicatedOwner_ite {α G : Type*} [Fintype α] [AddCommMonoid G]
   · intro h
     exact absurd (replicatedOwner_mem A S hS (u x)) h
 
-/-- Unfolding equation expressing `replicatedShare` as `replicatedShareOfAdditive` applied to
-`replicatedAllShares`. -/
-theorem replicatedShare_eq_ofAdditive (A : AccessStructure Party) [DecidablePred A.authorized]
-    {G : Type*} [AddCommGroup G] (r : ReplicatedKey A G) (s : G) (i : Party) :
-    replicatedShare A r s i = replicatedShareOfAdditive A (replicatedAllShares A r s) i := by
-  ext T
-  have h := congrFun (congrFun (replicatedShare_view_eq_replicateView A r s {i})
-    ⟨i, Finset.mem_singleton_self i⟩) T
-  simpa [replicateView, replicatedShareOfAdditive] using h
-
 /-- Summing `replicatedEffectiveShare` over an authorized coalition `S` for `replicatedAccessScheme`
 recovers the shared secret `s` exactly. -/
 theorem sum_replicatedEffectiveShare (A : AccessStructure Party) [DecidablePred A.authorized]

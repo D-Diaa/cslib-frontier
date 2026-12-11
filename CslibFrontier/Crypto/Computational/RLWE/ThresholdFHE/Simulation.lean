@@ -10,8 +10,8 @@ module
 public import CslibFrontier.Init
 public import Cslib.Probability.StatisticalDistance
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Decrypt
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Smudging
 
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Smudging
 import CslibFrontier.Languages.Probabilistic.Sharing
 import CslibFrontier.Probability.IID.Fintype
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
