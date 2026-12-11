@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.Automorphism
 public import CslibFrontier.Foundations.Algebra.DFT
 public import Mathlib.Data.ZMod.Basic
 
-import CslibFrontier.Foundations.RingTheory.RootsOfUnity.Principal
 import Mathlib.RingTheory.ZMod.UnitsCyclic
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Ring
@@ -223,7 +222,9 @@ private theorem isPrincipalRoot_sq_two_pow {R : Type*} [CommRing R] {m : ℕ} {�
     simp only [pow_zero, pow_one] at hζ ⊢
     rw [sq, hζ, neg_one_mul, neg_neg]
   | succ m' =>
-    have hsq : (ζ ^ 2) ^ (2 ^ m') = -1 := by rw [← pow_mul, ← pow_succ']; exact hζ
+    have hsq : (ζ ^ 2) ^ (2 ^ m') = -1 := by
+      rw [← pow_mul, ← pow_succ']
+      exact hζ
     exact IsPrincipalRoot.of_pow_two_pow_eq_neg_one hsq
 
 private theorem negacyclicCRT_root_ne_zero {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
@@ -269,8 +270,9 @@ private theorem ne_two_of_isPrimitiveRoot {m q : ℕ} [Fact q.Prime] {ζ : ZMod 
       omega)
   have hneg : ζ ^ (2 ^ m) = -1 := negacyclicCRT_pow_eq_neg_one hprim
   subst hq2
-  exact hne1 (hneg.trans (neg_eq_iff_add_eq_zero.mpr
-    (by rw [one_add_one_eq_two]; exact ZMod.natCast_self 2)))
+  exact hne1 (hneg.trans (neg_eq_iff_add_eq_zero.mpr (by
+    rw [one_add_one_eq_two]
+    exact ZMod.natCast_self 2)))
 
 /-- **Negacyclic CRT / NTT ring isomorphism**: for prime `q` and a primitive `2 * 2^m`-th root
 `ζ : ZMod q`, evaluation at `{ζ ^ (2 * j + 1) | j < 2^m}` is a computable ring isomorphism
@@ -313,8 +315,9 @@ theorem negacyclicCRTEquiv_smul {m q : ℕ} [Fact q.Prime]
 /-- The CRT slot index `j' : Fin d` such that `2 * j' + 1 ≡ (2 * j + 1) * k (mod 2 * d)`. -/
 @[expose] def slotPerm (d k : ℕ) (j : Fin d) : Fin d :=
   ⟨(((2 * j.val + 1) * k) % (2 * d)) / 2, by
-    have hlt : ((2 * j.val + 1) * k) % (2 * d) < 2 * d :=
-      Nat.mod_lt _ (by have := j.isLt; omega)
+    have hlt : ((2 * j.val + 1) * k) % (2 * d) < 2 * d := by
+      have hj := j.isLt
+      exact Nat.mod_lt _ (by omega)
     omega⟩
 
 private theorem two_mul_slotPerm_add_one (d k : ℕ) (hk : Odd k) (j : Fin d) :
@@ -333,7 +336,9 @@ theorem galoisAutomorph_crt_permute {R : Type*} [CommRing R] {d : ℕ} [NeZero d
     (ζ : R) (hζ : ζ ^ d = -1) (k : ℕ) (hk : Odd k) (a : Negacyclic R d) (j : Fin d) :
     negacyclicEval ζ hζ (galoisAutomorph k hk a) j =
       negacyclicEval ζ hζ a (slotPerm d k j) := by
-  have h2d : ζ ^ (2 * d) = 1 := by rw [mul_comm, pow_mul, hζ]; ring
+  have h2d : ζ ^ (2 * d) = 1 := by
+    rw [mul_comm, pow_mul, hζ]
+    ring
   have hroot : (ζ ^ (2 * j.val + 1)) ^ k = ζ ^ (2 * (slotPerm d k j).val + 1) := by
     rw [← pow_mul, two_mul_slotPerm_add_one d k hk j]
     conv_lhs =>
@@ -384,7 +389,9 @@ theorem galois_transitive_on_slots (m : ℕ) :
     rw [hmul]
     exact ZMod.coe_unitOfCoprime (2 * j.val + 1) hcop_j
   have hval := congrArg ZMod.val hprod_zmod
-  have hjlt : 2 * j.val + 1 < 2 * 2 ^ m := by have := j.isLt; omega
+  have hjlt : 2 * j.val + 1 < 2 * 2 ^ m := by
+    have hj := j.isLt
+    omega
   rw [ZMod.val_natCast, ZMod.val_natCast, Nat.mod_eq_of_lt hjlt] at hval
   ext
   change (((2 * i.val + 1) * k) % (2 * 2 ^ m)) / 2 = j.val
