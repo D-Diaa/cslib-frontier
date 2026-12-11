@@ -1462,8 +1462,8 @@ private theorem concreteSyndrome_fiber_card {A : Matrix (Fin 6) (Fin 1) (ZMod (2
   let eVec := concreteVecEquiv hi₀₁
   let tgt : (rest → Fin 4) → ZMod (2 ^ 3) := fun r =>
     u 0 - ∑ j : rest, ((r j).val : ZMod (2 ^ 3)) * A j.val 0
-  let qFib : (Fin 4 × Fin 4) × (rest → Fin 4) → Prop := fun x =>
-    (x.1.1.val : ZMod (2 ^ 3)) * A i₀ 0 + (x.1.2.val : ZMod (2 ^ 3)) * A i₁ 0 = tgt x.2
+  let qFib : (Fin 4 × Fin 4) × (rest → Fin 4) → Prop
+    | ((a, b), r) => (a.val : ZMod (2 ^ 3)) * A i₀ 0 + (b.val : ZMod (2 ^ 3)) * A i₁ 0 = tgt r
   have hiff (v : Fin 6 → Fin 4) :
       gpvSyndromeOf A (concreteIntOf v) = u ↔ qFib (eVec v) := by
     rw [funext_iff, Fin.forall_fin_one, concreteSyndrome_sum_split hi₀₁ v]
@@ -1477,10 +1477,10 @@ private theorem concreteSyndrome_fiber_card {A : Matrix (Fin 6) (Fin 1) (ZMod (2
       {x : (Fin 4 × Fin 4) × (rest → Fin 4) // qFib x} ≃
         Σ r : rest → Fin 4, {p : Fin 4 × Fin 4 //
           (p.1.val : ZMod (2 ^ 3)) * A i₀ 0 + (p.2.val : ZMod (2 ^ 3)) * A i₁ 0 = tgt r} :=
-    { toFun := fun x => ⟨x.val.2, ⟨x.val.1, x.property⟩⟩
-      invFun := fun ⟨r, p⟩ => ⟨(p.val, r), p.property⟩
-      left_inv := fun _ => rfl
-      right_inv := fun ⟨_, _⟩ => rfl }
+    { toFun := fun ⟨((a, b), r), hp⟩ => ⟨r, ⟨(a, b), hp⟩⟩
+      invFun := fun ⟨r, ⟨(a, b), hp⟩⟩ => ⟨((a, b), r), hp⟩
+      left_inv := fun ⟨((_, _), _), _⟩ => rfl
+      right_inv := fun ⟨_, ⟨(_, _), _⟩⟩ => rfl }
   rw [← Fintype.card_subtype, Fintype.card_congr (eFib1.trans eFib2), Fintype.card_sigma]
   have hpair (r : rest → Fin 4) :
       Fintype.card {p : Fin 4 × Fin 4 //
@@ -1686,34 +1686,28 @@ private theorem concreteBadSet_card_le : concreteBadSet.card ≤ 19721 := by
     rcases hnot with h | h
     · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨Finset.mem_univ A, h⟩)
     · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨Finset.mem_univ A, h⟩)
+  have colCard (P : ZMod (2 ^ 3) → Prop) [DecidablePred P] :
+      (Finset.univ.filter fun A : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3)) =>
+        ∀ i, P (A i 0)).card ≤ (Fintype.card {z : ZMod (2 ^ 3) // P z}) ^ 6 := by
+    let S := Finset.univ.filter fun A : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3)) =>
+      ∀ i, P (A i 0)
+    let f : ↥S → Fin 6 → {z : ZMod (2 ^ 3) // P z} :=
+      fun A i => ⟨A.val i 0, (Finset.mem_filter.mp A.property).2 i⟩
+    have hinj : Function.Injective f := fun A B hAB => Subtype.ext <| by
+      ext i j
+      fin_cases j
+      exact congrArg Subtype.val (congr_fun hAB i)
+    calc S.card = Fintype.card ↥S := (Fintype.card_coe S).symm
+      _ ≤ Fintype.card (Fin 6 → {z : ZMod (2 ^ 3) // P z}) :=
+          Fintype.card_le_of_injective f hinj
+      _ = (Fintype.card {z : ZMod (2 ^ 3) // P z}) ^ 6 := by
+          rw [Fintype.card_fun, Fintype.card_fin]
   have hnoOdd : badNoOdd.card ≤ 4096 := by
     have h4 : Fintype.card {z : ZMod (2 ^ 3) // z.val % 2 ≠ 1} = 4 := by decide
-    let f : ↥badNoOdd → Fin 6 → {z : ZMod (2 ^ 3) // z.val % 2 ≠ 1} :=
-      fun A i => ⟨A.val i 0, (Finset.mem_filter.mp A.property).2 i⟩
-    have hinj : Function.Injective f := fun A B hAB => Subtype.ext <| by
-      ext i j
-      fin_cases j
-      exact congrArg Subtype.val (congr_fun hAB i)
-    calc badNoOdd.card = Fintype.card ↥badNoOdd := (Fintype.card_coe badNoOdd).symm
-      _ ≤ Fintype.card (Fin 6 → {z : ZMod (2 ^ 3) // z.val % 2 ≠ 1}) :=
-          Fintype.card_le_of_injective f hinj
-      _ = 4096 := by
-          rw [Fintype.card_fun, Fintype.card_fin, h4]
-          norm_num
+    exact (colCard _).trans_eq (by rw [h4])
   have hnoEven : badNoEven.card ≤ 15625 := by
     have h5 : Fintype.card {z : ZMod (2 ^ 3) // ¬ (z ≠ 0 ∧ z.val % 2 = 0)} = 5 := by decide
-    let f : ↥badNoEven → Fin 6 → {z : ZMod (2 ^ 3) // ¬ (z ≠ 0 ∧ z.val % 2 = 0)} :=
-      fun A i => ⟨A.val i 0, (Finset.mem_filter.mp A.property).2 i⟩
-    have hinj : Function.Injective f := fun A B hAB => Subtype.ext <| by
-      ext i j
-      fin_cases j
-      exact congrArg Subtype.val (congr_fun hAB i)
-    calc badNoEven.card = Fintype.card ↥badNoEven := (Fintype.card_coe badNoEven).symm
-      _ ≤ Fintype.card (Fin 6 → {z : ZMod (2 ^ 3) // ¬ (z ≠ 0 ∧ z.val % 2 = 0)}) :=
-          Fintype.card_le_of_injective f hinj
-      _ = 15625 := by
-          rw [Fintype.card_fun, Fintype.card_fin, h5]
-          norm_num
+    exact (colCard _).trans_eq (by rw [h5])
   calc concreteBadSet.card ≤ (badNoOdd ∪ badNoEven).card := Finset.card_le_card hsub
     _ ≤ badNoOdd.card + badNoEven.card := Finset.card_union_le _ _
     _ ≤ 19721 := by omega

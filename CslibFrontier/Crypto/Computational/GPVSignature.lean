@@ -14,6 +14,7 @@ public import CslibFrontier.Probability.Conditioning
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
 import CslibFrontier.Computability.Interactive.Security.Oracle
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Programming
@@ -494,17 +495,7 @@ private theorem gpvHop23_closeTo (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin 
   · simp [ROMSignature.signingCost, gpvHopHandler]
 
 private def gpvStripTags (st : GPVTaggedState n w lam M) : GPVBasicState n w lam M :=
-  (st.1.map fun e => (e.1, e.2.1), st.2)
-
-private theorem gpvLookup_stripTags (cache : List (GPVQuery M lam × (GPVDigest n w × Bool)))
-    (x : GPVQuery M lam) :
-    (cache.map fun e => (e.1, e.2.1)).lookup x = (cache.lookup x).map Prod.fst := by
-  induction cache with
-  | nil => rfl
-  | cons hd tl ih =>
-    rcases hd with ⟨k, v⟩
-    simp only [List.map_cons, List.lookup_cons]
-    cases (x == k) <;> simp [ih]
+  (st.1.map fun e => (e.1, Prod.fst e.2), st.2)
 
 private theorem gpvHandler3Tagged_map_strip (D : PMF (Fin m → ℤ))
     (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
@@ -523,13 +514,13 @@ private theorem gpvHandler3Tagged_map_strip (D : PMF (Fin m → ℤ))
   · simp only [gpvHandler3Tagged, gpvHopHandler, gpvStripTags]
     cases hlook : cache.lookup x with
     | some v =>
-      have hlook' : (cache.map fun e => (e.1, e.2.1)).lookup x = some v.1 := by
-        rw [gpvLookup_stripTags, hlook]
+      have hlook' : (cache.map fun e => (e.1, Prod.fst e.2)).lookup x = some v.1 := by
+        rw [List.lookup_map_snd, hlook]
         rfl
       simp [memoize_of_some _ _ _ _ hlook']
     | none =>
-      have hlook' : (cache.map fun e => (e.1, e.2.1)).lookup x = none := by
-        rw [gpvLookup_stripTags, hlook]
+      have hlook' : (cache.map fun e => (e.1, Prod.fst e.2)).lookup x = none := by
+        rw [List.lookup_map_snd, hlook]
         rfl
       simp [memoize_of_none _ _ _ hlook', PMF.map, PMF.bind_bind, PMF.pure_bind,
         Function.comp_def]
@@ -632,6 +623,16 @@ private theorem gpvExpandCache_lookup_of_true (D : PMF (Fin m → ℤ))
       exact PMF.bind_congr_on_support _ _ _ fun e _ =>
         PMF.map_const (gpvExpandCache D A tl) (some (u₀, some e))
 
+private theorem gpvJointDist_condPre_map {α : Type} (D : PMF (Fin m → ℤ))
+    (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (f : GPVDigest n w × (Fin m → ℤ) → α) :
+    ((gpvSyndromeDist D A).bind fun u => (gpvCondPre D A u).bind fun e => PMF.pure (f (u, e))) =
+      D.bind (PMF.pure ∘ fun e => f (gpvSyndromeOf A e, e)) := by
+  have h : (gpvSyndromeDist D A).bind (fun u => (gpvCondPre D A u).map (u, ·)) =
+      gpvJointDist D A := PMF.bind_conditionalSnd (gpvJointDist D A)
+  have hmap := congrArg (fun p : PMF (GPVDigest n w × (Fin m → ℤ)) => p.map f) h
+  simpa [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using
+    hmap.trans (by simp [gpvJointDist, PMF.map, Function.comp_def])
+
 private theorem gpvHandler3Tagged_step_sis_sign (D : PMF (Fin m → ℤ))
     (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (msg : M)
     (cache : List (GPVQuery M lam × (GPVDigest n w × Bool))) (signed : List M) :
@@ -642,12 +643,8 @@ private theorem gpvHandler3Tagged_step_sis_sign (D : PMF (Fin m → ℤ))
   pmf_hoist (gpvExpandCache D A cache)
   refine PMF.bind_congr_on_support _ _ _ fun c' _ =>
     PMF.bind_congr_on_support _ _ _ fun r _ => ?_
-  have hcond :
-      (gpvSyndromeDist D A).bind (fun u => (gpvCondPre D A u).map (u, ·)) = gpvJointDist D A :=
-    PMF.bind_conditionalSnd (gpvJointDist D A)
-  have hjoint := congrArg (fun p : PMF (GPVDigest n w × (Fin m → ℤ)) =>
-    p.map fun pe => ((r, pe.2), (((msg, r), (pe.1, none)) :: c', msg :: signed))) hcond
-  simpa [gpvJointDist, PMF.map, PMF.map_bind, PMF.map_comp, Function.comp_def] using hjoint
+  exact gpvJointDist_condPre_map D A fun pe =>
+    ((r, pe.2), (((msg, r), (pe.1, none)) :: c', msg :: signed))
 
 private theorem gpvHandler3Tagged_step_sis_hash (D : PMF (Fin m → ℤ))
     (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (x : GPVQuery M lam)
@@ -677,12 +674,8 @@ private theorem gpvHandler3Tagged_step_sis_hash (D : PMF (Fin m → ℤ))
     rw [hlook] at hlc'
     have hnone : c'.lookup x = none := Option.map_eq_none_iff.mp hlc'
     simp only [gpvSisHandler, hnone]
-    have hcond :
-        (gpvSyndromeDist D A).bind (fun u => (gpvCondPre D A u).map (u, ·)) = gpvJointDist D A :=
-      PMF.bind_conditionalSnd (gpvJointDist D A)
-    have hjoint := congrArg (fun p : PMF (GPVDigest n w × (Fin m → ℤ)) =>
-      p.map fun pe => (pe.1, ((x, (pe.1, some pe.2)) :: c', signed))) hcond
-    simpa [gpvJointDist, PMF.map, PMF.map_bind, PMF.map_comp, Function.comp_def] using hjoint
+    exact gpvJointDist_condPre_map D A fun pe =>
+      (pe.1, ((x, (pe.1, some pe.2)) :: c', signed))
 
 private theorem gpvHandler3Tagged_simulates_sis (D : PMF (Fin m → ℤ))
     (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
@@ -709,7 +702,7 @@ private theorem gpvHop34_pointwise_none (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w
     gpvVerifyPost A bound ((msg, (r, eStar)), gpvStripTags (cache, signed)) true ≤
       ((2 : ℝ≥0∞) ^ (w * n))⁻¹ := by
   have hlook' : (gpvStripTags (cache, signed)).1.lookup (msg, r) = none := by
-    simp [gpvStripTags, gpvLookup_stripTags, hlook]
+    simp [gpvStripTags, List.lookup_map_snd, hlook]
   rw [gpvVerifyPost, ROMSignature.run_oracle_of_lookup_eq_none hlook']
   have hcard : ((2 : ℝ≥0∞) ^ (w * n))⁻¹ = (Fintype.card (GPVDigest n w) : ℝ≥0∞)⁻¹ := by
     simp [GPVDigest, ← pow_mul]
@@ -774,7 +767,7 @@ private theorem gpvHop34_pointwise_some (D : PMF (Fin m → ℤ))
   subst hb
   have hu_supp : u ∈ (gpvSyndromeDist D A).support := (hinv (msg, r) u true hmem_cache).2
   have hlook' : (gpvStripTags (cache, signed)).1.lookup (msg, r) = some u := by
-    simp [gpvStripTags, gpvLookup_stripTags, hlook]
+    simp [gpvStripTags, List.lookup_map_snd, hlook]
   have hverify : gpvVerifyPost A bound ((msg, (r, eStar)), gpvStripTags (cache, signed)) true =
       if gpvSyndromeOf A eStar = u ∧ ∀ i, (eStar i).natAbs ≤ bound then 1 else 0 := by
     rw [gpvVerifyPost, ROMSignature.run_oracle_of_lookup_eq_some hlook']
@@ -834,8 +827,8 @@ private theorem gpvHop34_succ_le (D : PMF (Fin m → ℤ))
       (M × GPVSig m lam)) :
     (((OracleComp.interpret (gpvHopHandler (gpvSyndromeDist D A) (gpvCondPre D A)) prog).run
         ([], [])).bind (gpvVerifyPost A bound)) true ≤
-      (((OracleComp.interpret (gpvSisHandler D A) prog).run ([], [])).map fun res =>
-        decide (SIS.IsSolution Aᵀ (2 * bound) (gpvSisExtract res.2.1 res.1))) true +
+      (((OracleComp.interpret (gpvSisHandler D A) prog).run ([], [])).map fun (sig, st) =>
+        decide (SIS.IsSolution Aᵀ (2 * bound) (gpvSisExtract st.1 sig))) true +
       max p_max ((2 : ℝ≥0∞) ^ (w * n))⁻¹ := by
   rw [← gpvHandler3Tagged_map_strip D A prog, PMF.bind_map,
     ← gpvHandler3Tagged_simulates_sis D A prog, PMF.map_bind]
@@ -863,8 +856,8 @@ private theorem gpvPerKey_succ_le (T : GPVTrapdoor n m w Trapdoor)
     (c : forger.Coins) :
     (((OracleComp.interpret (ROMSignature.handler (gpvSigSchemeIdeal T M lam bound) tr)
         (forger.forge A c)).run ([], [])).bind (gpvVerifyPost A bound)) true ≤
-      (((OracleComp.interpret (gpvSisHandler D A) (forger.forge A c)).run ([], [])).map fun res =>
-        decide (SIS.IsSolution Aᵀ (2 * bound) (gpvSisExtract res.2.1 res.1))) true +
+      (((OracleComp.interpret (gpvSisHandler D A) (forger.forge A c)).run ([], [])).map
+        fun (sig, st) => decide (SIS.IsSolution Aᵀ (2 * bound) (gpvSisExtract st.1 sig))) true +
       ((q_s : ℝ≥0∞) * ε_pre + ((q_s + q_h : ℕ) : ℝ≥0∞) * ε_syn +
         (q_s * (q_s + q_h) : ℕ) * ((2 : ℝ≥0∞) ^ lam)⁻¹ +
         max p_max ((2 : ℝ≥0∞) ^ (w * n))⁻¹) := by
@@ -895,8 +888,8 @@ private theorem gpvPerKey_succ_le (T : GPVTrapdoor n m w Trapdoor)
       (hrun.bind_left (gpvVerifyPost A bound)) {true}
   refine h03_true.trans ?_
   calc _ ≤ (((OracleComp.interpret (gpvSisHandler D A) (forger.forge A c)).run ([], [])).map
-            fun res => decide (SIS.IsSolution Aᵀ (2 * bound)
-              (gpvSisExtract res.2.1 res.1))) true +
+            fun (sig, st) => decide (SIS.IsSolution Aᵀ (2 * bound)
+              (gpvSisExtract st.1 sig))) true +
           max p_max ((2 : ℝ≥0∞) ^ (w * n))⁻¹ +
           ((q_s * (q_s + q_h) : ℕ) * ((2 : ℝ≥0∞) ^ lam)⁻¹ + ((q_s + q_h : ℕ) : ℝ≥0∞) * ε_syn +
             (q_s : ℝ≥0∞) * ε_pre) :=
@@ -970,9 +963,12 @@ bound in terms of `gpvSisProb` (every winning `z` satisfies `SIS.IsSolution A_si
 and its Euclidean norm bound `≤ 2 * (√m * bound)` follows from
 `Cslib.Crypto.SIS.IsSolution.isEll2Solution`; the non-trivial SIS regime requires
 `2 * bound < 2 ^ w`).
-Note that trapdoors with a small bad-key tail (e.g., fallback wrapping on bad keys) absorb that tail
-into `ε_keyGen` while preserving the worst-case `keys ∈ (ProbComp.eval T.trapGen).support` bounds on
-`hpre`, `hsyn`, and `hpmax`. -/
+Note that trapdoors with a small bad-key tail `δ` wrapped into a fallback scheme `T_wrapped` absorb
+`δ` into `ε_keyGen` for `T_wrapped` while preserving worst-case
+`keys ∈ (ProbComp.eval T_wrapped.trapGen).support` bounds on `hpre`, `hsyn`, and `hpmax` (whereas
+bridging an unwrapped `T_raw` to `T_wrapped` incurs an extra `δ` on the EUF-CMA side, `2δ` total).
+Also note the additive `max p_max ((2 : ℝ≥0) ^ (w * n))⁻¹` bound targets negligible `p_max`
+(as opposed to the tighter `(1 - p_max)` factor for constant `p_max`). -/
 theorem gpv_ideal_euf_cma_to_sis {n m w lam bound q_s q_h : ℕ} {Trapdoor M : Type}
     [DecidableEq M]
     (T : GPVTrapdoor n m w Trapdoor) (hT : T.SamplesShortPreimages bound)
