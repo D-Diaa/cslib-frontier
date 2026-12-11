@@ -13,8 +13,9 @@ public import CslibFrontier.Probability.Conditioning
 # Conditioning on a deterministic observation
 
 Observe `f ω` for an outcome drawn from a discrete law `ν`. For an observation of positive
-probability, `mem_support_conditionalSnd_map_iff` identifies the surviving outcomes and
-`conditionalSnd_map_prodMk_apply` gives their renormalized weights.
+probability, `mem_support_conditionalSnd_map_iff` identifies the surviving outcomes,
+`conditionalSnd_map_prodMk_apply` gives their renormalized weights, and
+`bind_pure_eq_bind_conditionalSnd_map` resamples from the conditional law.
 -/
 
 public section
@@ -56,5 +57,17 @@ theorem conditionalSnd_map_prodMk_apply [DecidableEq β] (ν : PMF Ω) (f : Ω �
   congr 1
   rw [tsum_eq_single ω fun ω' hω' => by simp [Ne.symm hω']]
   simp only [Prod.mk.injEq, eq_self, and_true, eq_comm (a := c) (b := f ω)]
+
+/-- Resampling an observation `f ω` through `conditionalSnd` reconstructs any joint function
+`g (f ω) ω` with no finiteness assumptions. -/
+theorem bind_pure_eq_bind_conditionalSnd_map {γ : Type*} (ν : PMF Ω) (f : Ω → β)
+    (g : β → Ω → γ) :
+    ν.bind (fun ω => PMF.pure (g (f ω) ω)) =
+      (ν.map f).bind fun c => (conditionalSnd (ν.map fun ω => (f ω, ω)) c).map (g c) := by
+  have h := congrArg (PMF.map fun p : β × Ω => g p.1 p.2)
+    (bind_conditionalSnd (ν.map fun ω => (f ω, ω)))
+  rw [map_fst_map_prodMk, PMF.map_bind] at h
+  simp only [PMF.map_comp, Function.comp_def] at h ⊢
+  exact h.symm
 
 end Cslib.Probability.PMF

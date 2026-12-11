@@ -7802,7 +7802,6 @@ public import CslibFrontier.Computability.PCP.Encoded.Preprocess
 public import CslibFrontier.MachineLearning.UniformLearning.LowDegreeClasses
 public import CslibFrontier.Computability.PCP.Completeness
 public import CslibFrontier.Logics.FirstOrder.Ordered.QFNumeric.Tuple
-public import CslibFrontier.Crypto.Protocols.PIR.Symmetric.Preprocessing.CoinOblivious.Basic
 public import CslibFrontier.Crypto.Protocols.MPC.Composition.Hybrid
 public import CslibFrontier.Algorithms.Sorting.NonDominated.OrdinalRankSort
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.GuardedGame
