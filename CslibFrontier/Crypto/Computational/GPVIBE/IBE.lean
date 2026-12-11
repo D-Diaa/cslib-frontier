@@ -133,8 +133,9 @@ theorem gpvIBE_ideal_ind_id_cpa_advantage_le {n m w η q_1 q_2 : ℕ} {Trapdoor 
     {ε_keyGen ε_pre ε_syn : ℝ≥0}
     (hkey : CloseTo ((ProbComp.eval T.trapGen).map Prod.fst)
       (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))) ε_keyGen)
-    (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support, ∀ u,
-      CloseTo (ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1 u) ε_pre)
+    (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support,
+      ∀ u ∈ (gpvSyndromeDist D keys.1).support,
+        CloseTo (ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1 u) ε_pre)
     (hsyn : CloseTo
       ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
         (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).map (A, ·))

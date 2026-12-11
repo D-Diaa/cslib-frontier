@@ -354,7 +354,13 @@ private theorem gpvGame4a1_identicalUntilBad (hDist : PMF (Fin n → ZMod (2 ^ w
       supp_cases hm [gpvGame4aHandler1] with ⟨⟨u, h0⟩, -, hk⟩
       rcases hk with ⟨_, _, _, rfl⟩ | ⟨_, hk⟩
       · rfl
-      · cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> rfl
+      · cases hkl : kC.lookup id <;> simp only [hkl] at hk
+        · supp_cases hk with ⟨e, -, -, _, hb⟩
+          subst hb
+          rfl
+        · supp_cases hk with ⟨-, _, hb⟩
+          subst hb
+          rfl
     | inr id =>
       supp_cases hm [gpvGame4aHandler1]
       rfl
@@ -390,7 +396,13 @@ private theorem gpvGame4a2_identicalUntilBad (hDist : PMF (Fin n → ZMod (2 ^ w
       · supp_cases hm [pmf_norm]
         rfl
       · supp_cases hm with ⟨⟨u, h0⟩, -, hk⟩
-        cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> rfl
+        cases hkl : kC.lookup id <;> simp only [hkl] at hk
+        · supp_cases hk with ⟨e, -, -, _, hb⟩
+          subst hb
+          rfl
+        · supp_cases hk with ⟨-, _, hb⟩
+          subst hb
+          rfl
     | inr id =>
       supp_cases hm [gpvGame4aHandler2]
       rfl

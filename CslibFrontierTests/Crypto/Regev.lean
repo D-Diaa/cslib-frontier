@@ -527,13 +527,17 @@ private noncomputable def concreteIBED : PMF (Fin 36 → ℤ) :=
 
 open Classical in
 private theorem concreteIBE_hpre :
-    ∀ keys ∈ (ProbComp.eval concreteIBETrapdoor.trapGen).support, ∀ u,
-      CloseTo (ProbComp.eval (concreteIBETrapdoor.samplePre keys.2 u))
-        (gpvCondPre concreteIBED keys.1 u) 0 := by
-  intro keys hkeys u
+    ∀ keys ∈ (ProbComp.eval concreteIBETrapdoor.trapGen).support,
+      ∀ u ∈ (gpvSyndromeDist concreteIBED keys.1).support,
+        CloseTo (ProbComp.eval (concreteIBETrapdoor.samplePre keys.2 u))
+          (gpvCondPre concreteIBED keys.1 u) 0 := by
+  intro keys hkeys u hu
   supp_cases hkeys [concreteIBETrapdoor, LWE.eval_sampleMatrix] with ⟨A, -, rfl⟩
   set R := concreteIBERepair A
-  obtain ⟨b₀, hb₀⟩ := concreteIBERepair_good A u
+  have hmem : u ∈ ((PMF.uniformOfFintype (Fin 36 → Bool)).map
+      fun b => gpvSyndromeOf R (concreteIBEBitVec b)).support := by
+    simpa [gpvSyndromeDist, gpvJointDist, concreteIBED, PMF.map_comp, Function.comp_def] using hu
+  obtain ⟨b₀, -, hb₀⟩ := (PMF.mem_support_map_iff _ _ _).mp hmem
   let fib := {b : Fin 36 → Bool // gpvSyndromeOf R (concreteIBEBitVec b) = u}
   have hne : Nonempty fib := ⟨⟨b₀, hb₀⟩⟩
   have heval : ProbComp.eval (concreteIBETrapdoor.samplePre R u) =
@@ -666,18 +670,13 @@ private theorem concreteIBE_hkey :
     simp only [concreteIBETrapdoor, ProbComp.eval_bind, ProbComp.eval_pure,
       LWE.eval_sampleMatrix, PMF.map_bind, PMF.pure_map, Function.comp_def, μM]
     rfl
-  exact CloseTo.symm (by
-    rw [closeTo_iff_tsum_tsub_le, hfst]
-    refine (tsum_le_tsum fun A => ?_).trans (PMF.toOuterMeasure_apply μM badSet ▸ hbad)
-    by_cases hA : A ∈ badSet
-    · rw [Set.indicator_of_mem hA]
-      exact tsub_le_self
-    · rw [Set.indicator_of_notMem hA]
-      have hrep : concreteIBERepair A = A := by
-        classical
-        simp [concreteIBERepair, show concreteIBEGoodMatrix A by simpa [badSet] using hA]
-      exact (tsub_eq_zero_of_le
-        ((PMF.le_map_apply μM concreteIBERepair A).trans_eq (congrArg _ hrep))).le)
+  have hclose : CloseTo μM (μM.map concreteIBERepair) ((1 / 128 : ℝ≥0) : ℝ≥0∞) := by
+    refine (CloseTo.of_le_off_event badSet fun A hA => ?_).mono hbad
+    have hrep : concreteIBERepair A = A := by
+      classical
+      simp [concreteIBERepair, show concreteIBEGoodMatrix A by simpa [badSet] using hA]
+    exact (PMF.le_map_apply μM concreteIBERepair A).trans_eq (congrArg _ hrep)
+  exact hfst ▸ hclose.symm
 
 private theorem concreteIBE_noise_ne_uniform :
     LWE.noiseLaw 8 1 ≠ PMF.uniformOfFintype (ZMod (2 ^ 8)) := by
@@ -759,7 +758,7 @@ private theorem witness_gpvIBE_exposed_unfold
   intro zeroAdv
   have hadv_fun : gpvIBELWEAdv 1 concreteIBED zeroAdv =
       fun _ => PMF.uniformOfFintype Bool := funext fun N => by
-    simp only [gpvIBELWEAdv, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
+    simp only [gpvIBELWEAdv, gpvIBESimPhase, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
       PMF.bind_const, ite_self, Bool.false_xor, PMF.bind_pure]
   refine ⟨?_, congrFun hadv_fun M, ?_, ?_⟩
   · simp only [gpvIBELWEProb, hadv_fun, PMF.bind_const, Game.advantage_self]
@@ -767,48 +766,5 @@ private theorem witness_gpvIBE_exposed_unfold
       ite_self, PMF.bind_const]
   · simp only [gpvIBEGame4a, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
       PMF.bind_const, ite_self]
-
-/-- **ROM `Extract(id)` Memoization Boundary Witness**: repeated `Extract(0)` queries through
-`gpvIBEHandler` always return identical cached preimages (never resampling `gpvIBE.keyGen`). -/
-private theorem witness_gpvIBE_extract_memoized
-    (hDist : PMF (Fin 1 → ZMod (2 ^ 8)))
-    (kSampler : (Fin 1 → ZMod (2 ^ 8)) → PMF (Fin 36 → ℤ)) :
-    let prog : ProbOracleComp (GPVIBEOracleSpec 1 36 8 (Fin 2)) Bool := do
-      let k₁ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 36 8 (Fin 2)) (Sum.inl 0)
-      let k₂ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 36 8 (Fin 2)) (Sum.inl 0)
-      return decide (k₁ = k₂)
-    (ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) prog ⟨[], []⟩).map Prod.fst =
-      PMF.pure true := by
-  simp [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-    gpvIBEHandler, memoize, PMF.map_bind, PMF.bind_map, PMF.bind_const]
-
-/-- **ROM `Extract(idStar)` Disqualification Boundary Witness**: an adversary querying
-`Extract(idStar)` in Phase 2 is disqualified (`false`) for either `bit`, giving zero advantage. -/
-private theorem witness_gpvIBE_extract_idStar_disqualified :
-    let adv : GPVIBEAdversary 1 36 8 (Fin 2) :=
-      { choose := fun _ => pure ⟨1, false, true, []⟩
-        guess := fun _ _ => do
-          let _ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 36 8 (Fin 2)) (Sum.inl 1)
-          return true }
-    Game.advantage (gpvIBEGame concreteIBETrapdoor 1 adv false)
-        (gpvIBEGame concreteIBETrapdoor 1 adv true) = 0 := by
-  intro adv
-  have hfalse (bit : Bool) : gpvIBEGame concreteIBETrapdoor 1 adv bit = PMF.pure false := by
-    simp [gpvIBEGame, gpvIBEGameCore, adv, gpvIBEHandler, memoize, Function.comp_def,
-      PMF.map, PMF.bind_const]
-  rw [hfalse false, hfalse true, Game.advantage_self]
-
-/-- **Phase-1-Queried Target Slot Boundary Witness**: exercises `gpvTargetSlot` and
-`gpvIsTargetKey` both when `idStar` is queried in Phase 1 (reverse-chronological index `< q_1`)
-and when `idStar` is unqueried (fallback slot `q_1`). -/
-private theorem witness_gpvIBE_phase1_target_slot :
-    gpvTargetSlot 2 ([0, 1] : List (Fin 3)) 1 = ⟨0, by decide⟩ ∧
-      gpvTargetSlot 2 ([0, 1] : List (Fin 3)) 0 = ⟨1, by decide⟩ ∧
-      gpvTargetSlot 2 ([0, 1] : List (Fin 3)) 2 = ⟨2, by decide⟩ ∧
-      gpvIsTargetKey [((1 : Fin 3), (0 : Fin 1 → ZMod (2 ^ 8))), ((0 : Fin 3), 0)]
-        (⟨0, by decide⟩ : Fin 3) 0 = true ∧
-      gpvIsTargetKey [((1 : Fin 3), (0 : Fin 1 → ZMod (2 ^ 8))), ((0 : Fin 3), 0)]
-        (⟨1, by decide⟩ : Fin 3) 1 = true := by
-  decide
 
 end CslibFrontierTests.GPVIBE

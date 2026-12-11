@@ -11,7 +11,12 @@ public import CslibFrontier.Crypto.Computational.LWE.DualRegev
 public import CslibFrontier.Crypto.Computational.GPVSignature.Security
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 
+import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.SortedAssoc
+import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
+import CslibFrontier.Languages.Probabilistic.Simulation.CloseTo
+import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
@@ -24,8 +29,9 @@ IND-ID-CPA game `gpvIBEGame` toward the Dual-Regev IBE scheme customarily attrib
 [GentryPeikertVaikuntanathan2008], together with the first game hops reducing
 `gpvIBEGame` to the target-slot guessing game `gpvIBEGame4`:
 
-1. `gpvIBE_hop03_advantage_le`: replaces `T.samplePre` by `gpvCondPre D A`, `T.trapGen.fst` by
-   uniform `A`, and uniform digests by `gpvSyndromeDist D A`.
+1. `gpvIBE_hop03_advantage_le`: replaces uniform digests by `gpvSyndromeDist D A`, `T.samplePre`
+   on supported syndromes `u ∈ (gpvSyndromeDist D keys.1).support` by `gpvCondPre D keys.1 u`,
+   and `T.trapGen.fst` by uniform `A`.
 2. `gpvIBE_game3_eq_mul_game4`: exact `(q_1 + 1)` target-slot guessing identity.
 
 Scope notes relative to [GentryPeikertVaikuntanathan2008]:
@@ -155,6 +161,40 @@ mod-`2 ^ w` centered-binomial `DualRegev.encrypt η` for query-bounded adversari
     gpvIBEGameCore η A (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
       (fun u => ProbComp.eval (T.samplePre tr u)) adv bit
 
+private example (hDist : PMF (Fin 1 → ZMod (2 ^ 8)))
+    (kSampler : (Fin 1 → ZMod (2 ^ 8)) → PMF (Fin 36 → ℤ)) :
+    let prog : ProbOracleComp (GPVIBEOracleSpec 1 36 8 (Fin 2)) Bool := do
+      let k₁ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 36 8 (Fin 2)) (Sum.inl 0)
+      let k₂ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 36 8 (Fin 2)) (Sum.inl 0)
+      return decide (k₁ = k₂)
+    (ProbOracleComp.runWith (gpvIBEHandler hDist kSampler) prog ⟨[], []⟩).map Prod.fst =
+      PMF.pure true := by
+  simp [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    gpvIBEHandler, memoize, PMF.map_bind, PMF.bind_map, PMF.bind_const]
+
+private example {Trapdoor : Type} (T : GPVTrapdoor 1 1 1 Trapdoor) :
+    let adv₁ : GPVIBEAdversary 1 1 1 (Fin 2) :=
+      { choose := fun _ => do
+          let _ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 1 1 (Fin 2)) (Sum.inl 1)
+          return ⟨1, false, true, []⟩
+        guess := fun _ _ => return true }
+    let adv₂ : GPVIBEAdversary 1 1 1 (Fin 2) :=
+      { choose := fun _ => pure ⟨1, false, true, []⟩
+        guess := fun _ _ => do
+          let _ ← ProbOracleComp.query (spec := GPVIBEOracleSpec 1 1 1 (Fin 2)) (Sum.inl 1)
+          return true }
+    Game.advantage (gpvIBEGame T 1 adv₁ false) (gpvIBEGame T 1 adv₁ true) = 0 ∧
+      Game.advantage (gpvIBEGame T 1 adv₂ false) (gpvIBEGame T 1 adv₂ true) = 0 := by
+  intro adv₁ adv₂
+  have h1 (bit : Bool) : gpvIBEGame T 1 adv₁ bit = PMF.pure false := by
+    simp [gpvIBEGame, gpvIBEGameCore, adv₁, gpvIBEHandler, memoize, Function.comp_def,
+      PMF.map, PMF.bind_const]
+  have h2 (bit : Bool) : gpvIBEGame T 1 adv₂ bit = PMF.pure false := by
+    simp [gpvIBEGame, gpvIBEGameCore, adv₂, gpvIBEHandler, memoize, Function.comp_def,
+      PMF.map, PMF.bind_const]
+  exact ⟨by rw [h1 false, h1 true, Game.advantage_self],
+    by rw [h2 false, h2 true, Game.advantage_self]⟩
+
 /-- Canonical target slot in `Fin (q_1 + 1)`: if `idStar` appears in `keys`, returns its
 chronological insertion index in `keys.reverse`; otherwise returns `q_1`. -/
 @[expose] def gpvTargetSlot {ID : Type} [DecidableEq ID] (q_1 : ℕ) (keys : List ID)
@@ -171,6 +211,16 @@ chronological insertion index in `keys.reverse`; otherwise returns `q_1`. -/
   if h : iStar.val < hCache.length then
     decide ((hCache.reverse[iStar.val]'(by simpa using h)).1 = id)
   else false
+
+private example :
+    gpvTargetSlot 2 ([0, 1] : List (Fin 3)) 1 = ⟨0, by decide⟩ ∧
+      gpvTargetSlot 2 ([0, 1] : List (Fin 3)) 0 = ⟨1, by decide⟩ ∧
+      gpvTargetSlot 2 ([0, 1] : List (Fin 3)) 2 = ⟨2, by decide⟩ ∧
+      gpvIsTargetKey [((1 : Fin 3), (0 : Fin 1 → ZMod (2 ^ 8))), ((0 : Fin 3), 0)]
+        (⟨0, by decide⟩ : Fin 3) 0 = true ∧
+      gpvIsTargetKey [((1 : Fin 3), (0 : Fin 1 → ZMod (2 ^ 8))), ((0 : Fin 3), 0)]
+        (⟨1, by decide⟩ : Fin 3) 1 = true := by
+  decide
 
 /-! ### List, Memoization, and Target-Slot Lemmas -/
 
@@ -339,17 +389,60 @@ section Hops03
 
 variable {n m w η q_1 q_2 : ℕ} {Trapdoor ID : Type} [DecidableEq ID]
 
+private theorem gpvMemoize_mem_support
+    (hDist : PMF (Fin n → ZMod (2 ^ w))) (id : ID)
+    {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
+    (hst : ∀ p ∈ hCache, p.2 ∈ hDist.support)
+    {u : Fin n → ZMod (2 ^ w)} {h' : List (ID × (Fin n → ZMod (2 ^ w)))}
+    (hm : (u, h') ∈ (memoize (fun _ => hDist) id hCache).support) :
+    u ∈ hDist.support ∧ ∀ p ∈ h', p.2 ∈ hDist.support := by
+  cases hlk : hCache.lookup id with
+  | some u₀ =>
+    supp_cases hm [memoize_of_some _ _ _ _ hlk, pmf_norm] with ⟨rfl, rfl⟩
+    exact ⟨hst (id, u) (List.mem_of_lookup_eq_some hlk), hst⟩
+  | none =>
+    supp_cases hm [memoize_of_none _ _ _ hlk, pmf_norm] with ⟨u₀, hu₀, rfl, rfl⟩
+    refine ⟨hu₀, fun p hp => ?_⟩
+    rcases List.mem_cons.mp hp with rfl | hp'
+    · exact hu₀
+    · exact hst p hp'
+
+private theorem gpvIBEHandler_preserve_hCache
+    (hDist : PMF (Fin n → ZMod (2 ^ w)))
+    (k : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
+    (q : ID ⊕ ID) (st : GPVIBEState n m w ID)
+    (hst : ∀ p ∈ st.hCache, p.2 ∈ hDist.support)
+    {res : GPVIBEOracleSpec n m w ID q} {st' : GPVIBEState n m w ID}
+    (hmem : (res, st') ∈ (gpvIBEHandler hDist k q st).support) :
+    ∀ p ∈ st'.hCache, p.2 ∈ hDist.support := by
+  rcases q, st with ⟨id | id, ⟨hCache, kCache⟩⟩
+  · supp_cases hmem [gpvIBEHandler] with ⟨⟨u, h'⟩, hm, hk⟩
+    have hnext := (gpvMemoize_mem_support hDist id hst hm).2
+    cases hlk : kCache.lookup id <;> simp only [hlk] at hk
+    · supp_cases hk with ⟨e, -, -, hst'⟩
+      subst hst'
+      exact hnext
+    · supp_cases hk with ⟨-, hst'⟩
+      subst hst'
+      exact hnext
+  · supp_cases hmem [gpvIBEHandler] with ⟨⟨u, h'⟩, hm, _, hst'⟩
+    subst hst'
+    exact (gpvMemoize_mem_support hDist id hst hm).2
+
 private theorem gpvIBEHandler_closeTo_kSampler
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (k₁ k₂ : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) {ε : ℝ≥0∞}
-    (hk : ∀ u, CloseTo (k₁ u) (k₂ u) ε) (q : ID ⊕ ID) (st : GPVIBEState n m w ID) :
+    (hk : ∀ u ∈ hDist.support, CloseTo (k₁ u) (k₂ u) ε)
+    (q : ID ⊕ ID) (st : GPVIBEState n m w ID)
+    (hst : ∀ p ∈ st.hCache, p.2 ∈ hDist.support) :
     CloseTo (gpvIBEHandler hDist k₁ q st) (gpvIBEHandler hDist k₂ q st) ε := by
   rcases q, st with ⟨id | id, hCache, kCache⟩
   · simp only [gpvIBEHandler]
-    refine CloseTo.bind_right _ fun ⟨u, h'⟩ _ => ?_
+    refine CloseTo.bind_right _ fun ⟨u, h'⟩ hm => ?_
+    have hu := (gpvMemoize_mem_support hDist id hst hm).1
     cases kCache.lookup id with
     | some e => exact (CloseTo.refl _).mono bot_le
-    | none => exact (hk u).map _
+    | none => exact (hk u hu).map _
   · exact (CloseTo.refl _).mono bot_le
 
 private theorem gpvMemoize_closeTo
@@ -373,23 +466,75 @@ private theorem gpvIBEHandler_closeTo_hDist
   · exact (gpvMemoize_closeTo h₁ h₂ hh id hCache).bind_left _
   · exact (gpvMemoize_closeTo h₁ h₂ hh id hCache).map _
 
+private theorem gpvIBE_runWith_closeTo_kSampler {α : Type}
+    (hDist : PMF (Fin n → ZMod (2 ^ w)))
+    (k₁ k₂ : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) {ε : ℝ≥0∞}
+    (hk : ∀ u ∈ hDist.support, CloseTo (k₁ u) (k₂ u) ε)
+    {comp : ProbOracleComp (GPVIBEOracleSpec n m w ID) α} {Q : ℕ}
+    (hQ : comp.IsQueryBounded Q) {st : GPVIBEState n m w ID}
+    (hst : ∀ p ∈ st.hCache, p.2 ∈ hDist.support) :
+    CloseTo (ProbOracleComp.runWith (gpvIBEHandler hDist k₁) comp st)
+      (ProbOracleComp.runWith (gpvIBEHandler hDist k₂) comp st) (Q * ε) := by
+  let cost : (ℕ ⊕ (ID ⊕ ID)) → ℕ := Sum.elim (fun _ => 0) (fun _ => 1)
+  let o₁ := OracleComp.sumHandler (fun n => StateT.lift (ProbComp.unifOracle n))
+    (gpvIBEHandler (ID := ID) hDist k₁)
+  let o₂ := OracleComp.sumHandler (fun n => StateT.lift (ProbComp.unifOracle n))
+    (gpvIBEHandler (ID := ID) hDist k₂)
+  have hpres : ∀ q s, (∀ p ∈ s.hCache, p.2 ∈ hDist.support) →
+      ∀ a s', (a, s') ∈ (o₁ q s).support → ∀ p ∈ s'.hCache, p.2 ∈ hDist.support := by
+    rintro (k | q) s hs a s' hmem
+    · simp only [o₁, OracleComp.sumHandler] at hmem
+      supp_cases hmem [StateT.lift, ProbComp.unifOracle] with ⟨_, _, _, rfl⟩
+      exact hs
+    · exact gpvIBEHandler_preserve_hCache hDist k₁ q s hs hmem
+  have hstep : ∀ q s, (∀ p ∈ s.hCache, p.2 ∈ hDist.support) →
+      CloseTo ((o₁ q s).bind fun x => (PMF.pure x.2).map (x.1, ·))
+        ((PMF.pure s).bind (o₂ q)) (cost q * ε) := by
+    rintro (k | q) s hs
+    · simp only [cost, Sum.elim_inl, Nat.cast_zero, zero_mul, o₁, o₂,
+        OracleComp.sumHandler, PMF.pure_map, PMF.pure_bind, Prod.mk.eta, PMF.bind_pure]
+      exact (CloseTo.refl _).mono bot_le
+    · simp only [cost, Sum.elim_inr, Nat.cast_one, one_mul, o₁, o₂,
+        OracleComp.sumHandler, PMF.pure_map, PMF.pure_bind, Prod.mk.eta, PMF.bind_pure]
+      exact gpvIBEHandler_closeTo_kSampler hDist k₁ k₂ hk q s hs
+  have hsim := OracleComp.closeTo_run_interpret_simulation_of_invariant cost o₁ o₂
+    PMF.pure (fun s => ∀ p ∈ s.hCache, p.2 ∈ hDist.support) ε hpres hstep comp hQ st hst
+  simpa only [ProbOracleComp.runWith_eq_run_interpret, PMF.pure_map, PMF.pure_bind,
+    Prod.mk.eta, PMF.bind_pure] using hsim
+
+private theorem gpvRunWith_hCache_invariant {α : Type}
+    (hDist : PMF (Fin n → ZMod (2 ^ w)))
+    (k : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
+    (comp : ProbOracleComp (GPVIBEOracleSpec n m w ID) α)
+    {st : GPVIBEState n m w ID} (hst : ∀ p ∈ st.hCache, p.2 ∈ hDist.support)
+    {res : α} {st' : GPVIBEState n m w ID}
+    (hmem : (res, st') ∈ (ProbOracleComp.runWith (gpvIBEHandler hDist k) comp st).support) :
+    ∀ p ∈ st'.hCache, p.2 ∈ hDist.support :=
+  ProbOracleComp.runWith_invariant (gpvIBEHandler hDist k)
+    (fun s => ∀ p ∈ s.hCache, p.2 ∈ hDist.support)
+    (fun q s hs _ _ hm => gpvIBEHandler_preserve_hCache hDist k q s hs hm)
+    comp st hst res st' hmem
+
 private theorem gpvIBEGameCore_closeTo_kSampler
     (A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (k₁ k₂ : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
     (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2) (bit : Bool)
-    {ε : ℝ≥0∞} (hk : ∀ u, CloseTo (k₁ u) (k₂ u) ε) :
+    {ε : ℝ≥0∞} (hk : ∀ u ∈ hDist.support, CloseTo (k₁ u) (k₂ u) ε) :
     CloseTo (gpvIBEGameCore η A hDist k₁ adv bit) (gpvIBEGameCore η A hDist k₂ adv bit)
       (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε) := by
-  have h1 := ProbOracleComp.closeTo_runWith_of_isQueryBounded
-    (gpvIBEHandler_closeTo_kSampler hDist k₁ k₂ hk) (hq.1 A) ⟨[], []⟩
+  have h1 := gpvIBE_runWith_closeTo_kSampler hDist k₁ k₂ hk (hq.1 A)
+    (st := (⟨[], []⟩ : GPVIBEState n m w ID)) (by simp)
   have hcomb : CloseTo (gpvIBEGameCore η A hDist k₁ adv bit) (gpvIBEGameCore η A hDist k₂ adv bit)
       ((q_1 : ℝ≥0∞) * ε + (q_2 : ℝ≥0∞) * ε) := by
     dsimp only [gpvIBEGameCore]
-    refine h1.bind fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩⟩ _ => ?_
+    refine h1.bind fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩⟩ hm1 => ?_
+    have hinv1 := gpvRunWith_hCache_invariant hDist k₂ (adv.choose A) (by simp) hm1
+    refine CloseTo.bind_right _ fun ⟨uStar, hCache₁'⟩ hm2 => ?_
+    have hinv2 := (gpvMemoize_mem_support hDist idStar hinv1 hm2).2
     peel_binds
-    exact (ProbOracleComp.closeTo_runWith_of_isQueryBounded
-      (gpvIBEHandler_closeTo_kSampler hDist k₁ k₂ hk) (hq.2 _ _) _).map _
+    exact (gpvIBE_runWith_closeTo_kSampler hDist k₁ k₂ hk (hq.2 _ _)
+      (st := ⟨hCache₁', kCache₁⟩) hinv2).map _
   exact hcomb.mono (le_of_eq (by rw [Nat.cast_add, add_mul]))
 
 private theorem gpvIBEGameCore_closeTo_hDist
@@ -421,6 +566,29 @@ noncomputable def gpvIBEGame3 (D : PMF (Fin m → ℤ)) (η : ℕ)
   (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
     gpvIBEGameCore η A (gpvSyndromeDist D A) (gpvCondPre D A) adv bit
 
+private theorem gpvSyndrome_err_tsum_le {n m w : ℕ}
+    (D : PMF (Fin m → ℤ)) {ε_syn : ℝ≥0}
+    (hsyn : CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).map (A, ·))
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (gpvSyndromeDist D A).map (A, ·)) ε_syn) :
+    (∑' A, PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) A *
+      ENNReal.ofReal (dist (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
+        (gpvSyndromeDist D A))) ≤ ε_syn := by
+  classical
+  let μ := PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
+  let unifU := PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))
+  have hdist_tsum :
+      (∑' A, μ A * ENNReal.ofReal (dist unifU (gpvSyndromeDist D A))) =
+        ENNReal.ofReal (∑ A, (μ A).toReal * dist unifU (gpvSyndromeDist D A)) := by
+    rw [tsum_fintype, ENNReal.ofReal_sum_of_nonneg fun _ _ =>
+      mul_nonneg ENNReal.toReal_nonneg dist_nonneg]
+    refine Finset.sum_congr rfl fun A _ => ?_
+    rw [ENNReal.ofReal_mul ENNReal.toReal_nonneg, ENNReal.ofReal_toReal (PMF.apply_ne_top _ _)]
+  rw [hdist_tsum, ← PMF.dist_bind_pair μ (fun _ => unifU) (gpvSyndromeDist D)]
+  exact closeTo_iff_ofReal_dist_le.mp hsyn
+
 /-- Averaging per-matrix syndrome closeness over uniform `A` lifts a joint closeness hypothesis
 `hsyn` for `(A, Unif)` vs `(A, gpvSyndromeDist D A)` to any constant amplification `c * ε_syn`. -/
 theorem gpvSyndrome_bind_right_tsum {n m w : ℕ} {α : Type}
@@ -437,41 +605,163 @@ theorem gpvSyndrome_bind_right_tsum {n m w : ℕ} {α : Type}
     CloseTo ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind f)
       ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind g)
       (c * ε_syn) := by
-  classical
   let μ := PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
-  let unifU := PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))
-  let err : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)) → ℝ≥0∞ :=
-    fun A => ENNReal.ofReal (dist unifU (gpvSyndromeDist D A))
+  let err : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)) → ℝ≥0∞ := fun A =>
+    ENNReal.ofReal (dist (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) (gpvSyndromeDist D A))
   have hbind : CloseTo (μ.bind f) (μ.bind g) (∑' A, μ A * (c * err A)) :=
     CloseTo.bind_right_tsum μ fun A _ =>
       hstep A (err A) (closeTo_iff_ofReal_dist_le.mpr le_rfl)
-  have hdist_tsum :
-      (∑' A, μ A * err A) =
-        ENNReal.ofReal (∑ A, (μ A).toReal * dist unifU (gpvSyndromeDist D A)) := by
-    simp only [err, tsum_fintype]
-    rw [ENNReal.ofReal_sum_of_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg dist_nonneg]
-    refine Finset.sum_congr rfl fun A _ => ?_
-    rw [ENNReal.ofReal_mul ENNReal.toReal_nonneg, ENNReal.ofReal_toReal (PMF.apply_ne_top _ _)]
-  have herr_le : (∑' A, μ A * (c * err A)) ≤ c * ε_syn := by
-    calc ∑' A, μ A * (c * err A)
-        = c * ∑' A, μ A * err A := by
-            simp_rw [← mul_assoc, mul_comm _ c, mul_assoc, ENNReal.tsum_mul_left]
-      _ = c * ENNReal.ofReal (dist (μ.bind fun A => unifU.map (A, ·))
-            (μ.bind fun A => (gpvSyndromeDist D A).map (A, ·))) := by
-            rw [hdist_tsum, PMF.dist_bind_pair μ (fun _ => unifU) (gpvSyndromeDist D)]
-      _ ≤ c * ε_syn :=
-            mul_le_mul_of_nonneg_left (closeTo_iff_ofReal_dist_le.mp hsyn) bot_le
-  exact hbind.mono herr_le
+  refine hbind.mono ?_
+  calc ∑' A, μ A * (c * err A)
+      = c * ∑' A, μ A * err A := by
+          simp_rw [← mul_assoc, mul_comm _ c, mul_assoc, ENNReal.tsum_mul_left]
+    _ ≤ c * ε_syn := mul_le_mul_of_nonneg_left (gpvSyndrome_err_tsum_le D hsyn) bot_le
 
-/-- Combined Hop 0 → 3 advantage bound replacing `T.samplePre`, `T.trapGen`, and uniform `H`. -/
+private theorem gpvTsum_mul_le_of_closeTo {α : Type} {μ ν : PMF α} {ε : ℝ≥0∞}
+    (h : CloseTo μ ν ε) (f : α → ℝ≥0∞) (hf : ∀ a, f a ≤ 1) :
+    ∑' a, μ a * f a ≤ ∑' a, ν a * f a + ε := by
+  calc ∑' a, μ a * f a
+      ≤ ∑' a, (ν a * f a + (μ a - ν a)) := by
+        refine tsum_le_tsum fun a => ?_
+        calc μ a * f a ≤ (ν a + (μ a - ν a)) * f a := by
+              gcongr
+              exact le_add_tsub
+          _ = ν a * f a + (μ a - ν a) * f a := add_mul _ _ _
+          _ ≤ ν a * f a + (μ a - ν a) := by
+              gcongr
+              exact mul_le_of_le_one_right zero_le (hf a)
+    _ = ∑' a, ν a * f a + ∑' a, (μ a - ν a) := tsum_add
+    _ ≤ ∑' a, ν a * f a + ε := add_le_add le_rfl (closeTo_iff_tsum_tsub_le.1 h)
+
+private theorem gpvIBE_hop03_pointwise_le
+    (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin m → ℤ))
+    (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2)
+    {ε_pre : ℝ≥0}
+    (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support,
+      ∀ u ∈ (gpvSyndromeDist D keys.1).support,
+        CloseTo (ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1 u) ε_pre)
+    (bit ev : Bool) (keys : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)) × Trapdoor)
+    (hkeys : keys ∈ (ProbComp.eval T.trapGen).support) :
+    gpvIBEGameCore η keys.1 (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
+        (fun u => ProbComp.eval (T.samplePre keys.2 u)) adv bit ev ≤
+      min 1 (gpvIBEGameCore η keys.1 (gpvSyndromeDist D keys.1) (gpvCondPre D keys.1) adv bit ev +
+        ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) *
+          ENNReal.ofReal (dist (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
+            (gpvSyndromeDist D keys.1))) +
+      ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
+  let unifU := PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))
+  let err := ENNReal.ofReal (dist unifU (gpvSyndromeDist D keys.1))
+  let g0 := gpvIBEGameCore η keys.1 unifU (fun u => ProbComp.eval (T.samplePre keys.2 u)) adv bit
+  let g3 := gpvIBEGameCore η keys.1 (gpvSyndromeDist D keys.1) (gpvCondPre D keys.1) adv bit
+  have h01 := (gpvIBEGameCore_closeTo_hDist (η := η) keys.1 unifU (gpvSyndromeDist D keys.1)
+    (fun u => ProbComp.eval (T.samplePre keys.2 u)) adv hq bit
+    (closeTo_iff_ofReal_dist_le.mpr le_rfl)) {ev}
+  have h12 := (gpvIBEGameCore_closeTo_kSampler (η := η) keys.1 (gpvSyndromeDist D keys.1)
+    (fun u => ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1) adv hq bit
+    (hpre keys hkeys)) {ev}
+  simp only [PMF.toOuterMeasure_apply_singleton] at h01 h12
+  rcases le_total 1 (g3 ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err) with h1 | h1
+  · rw [min_eq_left h1]
+    exact (PMF.coe_le_one g0 ev).trans le_self_add
+  · rw [min_eq_right h1]
+    calc g0 ev
+        ≤ g3 ev + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err :=
+          h01.trans (add_le_add h12 le_rfl)
+      _ = g3 ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
+          ac_rfl
+
+private theorem gpvIBE_hop03_apply_le
+    (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin m → ℤ))
+    (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2)
+    {ε_keyGen ε_pre ε_syn : ℝ≥0}
+    (hkey : CloseTo ((ProbComp.eval T.trapGen).map Prod.fst)
+      (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))) ε_keyGen)
+    (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support,
+      ∀ u ∈ (gpvSyndromeDist D keys.1).support,
+        CloseTo (ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1 u) ε_pre)
+    (hsyn : CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).map (A, ·))
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
+        (gpvSyndromeDist D A).map (A, ·)) ε_syn)
+    (bit ev : Bool) :
+    gpvIBEGame T η adv bit ev ≤ gpvIBEGame3 D η adv bit ev +
+      (ε_keyGen : ℝ≥0∞) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre +
+      ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn := by
+  classical
+  let μT := ProbComp.eval T.trapGen
+  let unifA := PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
+  let unifU := PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))
+  let err (A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) : ℝ≥0∞ :=
+    ENNReal.ofReal (dist unifU (gpvSyndromeDist D A))
+  let g0 (keys : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)) × Trapdoor) :=
+    gpvIBEGameCore η keys.1 unifU (fun u => ProbComp.eval (T.samplePre keys.2 u)) adv bit
+  let g3 (A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) :=
+    gpvIBEGameCore η A (gpvSyndromeDist D A) (gpvCondPre D A) adv bit
+  let f (A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) : ℝ≥0∞ :=
+    min 1 (g3 A ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err A)
+  have hpoint : ∀ keys, μT keys * g0 keys ev ≤
+      μT keys * f keys.1 + μT keys * (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre) := by
+    intro keys
+    by_cases hkeys : keys ∈ μT.support
+    · have hle := gpvIBE_hop03_pointwise_le (η := η) T D adv hq hpre bit ev keys hkeys
+      calc μT keys * g0 keys ev
+          ≤ μT keys * (f keys.1 + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre) :=
+            mul_le_mul_of_nonneg_left hle bot_le
+        _ = μT keys * f keys.1 + μT keys * (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre) := mul_add _ _ _
+    · have h0 : μT keys = 0 := (PMF.apply_eq_zero_iff _ _).mpr hkeys
+      simp [h0]
+  have hsum_map : (∑' keys, μT keys * f keys.1) = ∑' A, (μT.map Prod.fst) A * f A := by
+    simp only [PMF.map_apply, ← ENNReal.tsum_mul_right]
+    rw [tsum_comm]
+    refine tsum_congr fun keys => ?_
+    rw [tsum_eq_single keys.1]
+    · simp
+    · intro A hA
+      simp [hA]
+  calc gpvIBEGame T η adv bit ev
+      = ∑' keys, μT keys * g0 keys ev := PMF.bind_apply _ _ _
+    _ ≤ ∑' keys, (μT keys * f keys.1 + μT keys * (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre)) :=
+        tsum_le_tsum hpoint
+    _ = (∑' keys, μT keys * f keys.1) +
+          (∑' keys, μT keys) * (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre) := by
+        rw [tsum_add, ENNReal.tsum_mul_right]
+    _ = (∑' A, (μT.map Prod.fst) A * f A) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
+        rw [hsum_map, μT.tsum_coe, one_mul]
+    _ ≤ ((∑' A, unifA A * f A) + ε_keyGen) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre :=
+        add_le_add (gpvTsum_mul_le_of_closeTo hkey f fun _ => min_le_left _ _) le_rfl
+    _ ≤ (∑' A, unifA A * (g3 A ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err A)) + ε_keyGen +
+          ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
+        gcongr with A
+        exact min_le_right _ _
+    _ = gpvIBEGame3 D η adv bit ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * (∑' A, unifA A * err A) +
+          ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
+        have hpull : (∑' A, unifA A * (((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err A)) =
+            ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ∑' A, unifA A * err A := by
+          simp_rw [mul_left_comm (unifA _) _ _, ENNReal.tsum_mul_left]
+        simp_rw [mul_add, tsum_add]
+        rw [← PMF.bind_apply unifA g3 ev,
+          show (unifA.bind g3) ev = gpvIBEGame3 D η adv bit ev from rfl, hpull]
+    _ ≤ gpvIBEGame3 D η adv bit ev + ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre +
+          ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn := by
+        have herr := gpvSyndrome_err_tsum_le D hsyn
+        calc gpvIBEGame3 D η adv bit ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * (∑' A, unifA A * err A) +
+              ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre
+            ≤ gpvIBEGame3 D η adv bit ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn +
+                ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by gcongr
+          _ = _ := by ac_rfl
+
+/-- Combined Hop 0 → 3 advantage bound replacing uniform `H`, `T.samplePre` on supported
+syndromes `u ∈ (gpvSyndromeDist D keys.1).support`, and `T.trapGen`. -/
 theorem gpvIBE_hop03_advantage_le
     (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin m → ℤ))
     (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2)
     {ε_keyGen ε_pre ε_syn : ℝ≥0}
     (hkey : CloseTo ((ProbComp.eval T.trapGen).map Prod.fst)
       (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))) ε_keyGen)
-    (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support, ∀ u,
-      CloseTo (ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1 u) ε_pre)
+    (hpre : ∀ keys ∈ (ProbComp.eval T.trapGen).support,
+      ∀ u ∈ (gpvSyndromeDist D keys.1).support,
+        CloseTo (ProbComp.eval (T.samplePre keys.2 u)) (gpvCondPre D keys.1 u) ε_pre)
     (hsyn : CloseTo
       ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
         (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).map (A, ·))
@@ -481,30 +771,36 @@ theorem gpvIBE_hop03_advantage_le
       Game.advantage (gpvIBEGame3 D η adv false) (gpvIBEGame3 D η adv true) +
         2 * ε_keyGen + 2 * ((q_1 + q_2 : ℕ) : ℝ≥0) * ε_pre +
         2 * ((q_1 + q_2 + 1 : ℕ) : ℝ≥0) * ε_syn := by
-  have hclose (bit : Bool) : CloseTo (gpvIBEGame T η adv bit) (gpvIBEGame3 D η adv bit)
-      ((((q_1 + q_2 : ℕ) : ℝ≥0) * ε_pre + ε_keyGen +
-        ((q_1 + q_2 + 1 : ℕ) : ℝ≥0) * ε_syn : ℝ≥0) : ℝ≥0∞) := by
-    let g1 := (ProbComp.eval T.trapGen).bind fun keys =>
-      gpvIBEGameCore η keys.1 (PMF.uniformOfFintype _) (gpvCondPre D keys.1) adv bit
-    let g2 := (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
-      gpvIBEGameCore η A (PMF.uniformOfFintype _) (gpvCondPre D A) adv bit
-    have h01 : CloseTo (gpvIBEGame T η adv bit) g1 (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre) :=
-      CloseTo.bind_right _ fun keys hkeys =>
-        gpvIBEGameCore_closeTo_kSampler keys.1 _ _ _ adv hq bit (hpre keys hkeys)
-    have h12 : CloseTo g1 g2 ε_keyGen := by
-      have hg1 : g1 = ((ProbComp.eval T.trapGen).map Prod.fst).bind fun A =>
-          gpvIBEGameCore η A (PMF.uniformOfFintype _) (gpvCondPre D A) adv bit := by
-        simp only [g1, PMF.bind_map]
-        rfl
-      rw [hg1]
-      exact hkey.bind_left _
-    have h23 : CloseTo g2 (gpvIBEGame3 D η adv bit) (((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn) :=
-      gpvSyndrome_bind_right_tsum D hsyn ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) fun A _ hA =>
-        gpvIBEGameCore_closeTo_hDist A _ _ _ adv hq bit hA
-    simpa [ENNReal.coe_add, ENNReal.coe_mul, ENNReal.coe_natCast] using (h01.trans h12).trans h23
-  have hf := Game.closeTo_iff_advantage_le.mp (hclose false)
-  have ht := Game.closeTo_iff_advantage_le.mp (hclose true)
-  game_trans [gpvIBEGame3 D η adv false, gpvIBEGame3 D η adv true] using [hf, le_rfl, ht]
+  let δ : ℝ≥0 := ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0) * ε_pre + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0) * ε_syn
+  have hbit (bit : Bool) :
+      |((gpvIBEGame T η adv bit) true).toReal - ((gpvIBEGame3 D η adv bit) true).toReal| ≤
+        (δ : ℝ) := by
+    have ht := gpvIBE_hop03_apply_le (η := η) T D adv hq hkey hpre hsyn bit true
+    have hf := gpvIBE_hop03_apply_le (η := η) T D adv hq hkey hpre hsyn bit false
+    have hδ : (δ : ℝ≥0∞) = (ε_keyGen : ℝ≥0∞) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre +
+        ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn := by
+      simp [δ]
+    simp only [add_assoc] at ht hf hδ
+    rw [← hδ] at ht hf
+    have htR := ENNReal.toReal_mono
+      (ENNReal.add_ne_top.mpr ⟨PMF.apply_ne_top _ _, ENNReal.coe_ne_top⟩) ht
+    have hfR := ENNReal.toReal_mono
+      (ENNReal.add_ne_top.mpr ⟨PMF.apply_ne_top _ _, ENNReal.coe_ne_top⟩) hf
+    have hsum0 := PMF.toReal_true_add_toReal_false (gpvIBEGame T η adv bit)
+    have hsum3 := PMF.toReal_true_add_toReal_false (gpvIBEGame3 D η adv bit)
+    rw [ENNReal.toReal_add (PMF.apply_ne_top _ _) ENNReal.coe_ne_top, ENNReal.coe_toReal] at htR hfR
+    rw [abs_le]
+    constructor <;> linarith
+  have hF := hbit false
+  have hT := hbit true
+  rw [abs_le] at hF hT
+  rw [← NNReal.coe_le_coe, Game.coe_advantage, NNReal.coe_add, NNReal.coe_add, NNReal.coe_add,
+    Game.coe_advantage]
+  push_cast [δ] at hF hT ⊢
+  rw [abs_le]
+  constructor <;> linarith [le_abs_self ((gpvIBEGame3 D η adv false true).toReal -
+    (gpvIBEGame3 D η adv true true).toReal), neg_le_abs ((gpvIBEGame3 D η adv false true).toReal -
+    (gpvIBEGame3 D η adv true true).toReal)]
 
 end Hops03
 
