@@ -26,7 +26,7 @@ and asymmetric `(q_a, q_b)` modulus switching (`ZMod.modulusSwitch`, `AsymRLWECt
 `asymModSwitch`, `asymModRescale`):
 
 1. **Asymmetric `(q_a, q_b)` modulus switching & `ZMod.modulusSwitch` decoding**
-   (`ReInsPIReParams`, `modulusSwitch_scaled_add_eq`, `modulusSwitch_scaled_add_three_eq`,
+   (`ReInsPIReParams`, `modulusSwitch_scaled_add_eq`,
    `AsymRLWECt`, `polyModSwitch`, `asymModSwitch`, `asymModRescale`, `asymModSwitchNoiseBound`,
    `asymModSwitch_phase_error_le`):
    proves `B_ms = err(q, q_b) + d * err(q, q_a) * B_s` for `q → (q_a, q_b) → q` rescaling and
@@ -201,7 +201,7 @@ theorem modulusSwitch_scaled_add_eq {q p : ℕ} [NeZero p] (m : ZMod p) (e : ℤ
 
 /-- Exact rounding of `m.val * ⌊q / p⌋ + e_row + e_mid + e_ms (mod q)` from three separately
 bounded integer noise terms. -/
-theorem modulusSwitch_scaled_add_three_eq {q p : ℕ} [NeZero p] (m : ZMod p)
+private theorem modulusSwitch_scaled_add_three_eq {q p : ℕ} [NeZero p] (m : ZMod p)
     (e_row e_mid e_ms : ℤ) {B_row B_mid B_ms : ℕ} (hr : |e_row| ≤ B_row) (hmid : |e_mid| ≤ B_mid)
     (hms : |e_ms| ≤ B_ms) (hnoise : 2 * p * (B_row + B_mid + B_ms) + 2 * (p - 1) * (q % p) < q) :
     ZMod.modulusSwitch p ((((m.val : ℤ) * (q / p : ℕ) + e_row : ℤ) : ZMod q) + (e_mid : ZMod q) +
