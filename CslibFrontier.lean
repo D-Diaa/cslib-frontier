@@ -7259,6 +7259,7 @@ public import CslibFrontier.Crypto.Game.Forgery
 public import CslibFrontier.Foundations.Combinatorics.Expander.BipartiteTanner
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.GeometryProfilesData
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Matrix
+public import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Untyped.Normalization
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Decision.VisitorInvariant
 public import CslibFrontier.Computability.Circuit.Frontier.Reduction
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.PointVariance
@@ -13266,6 +13267,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Time.SigmaTwoChain
 public import CslibFrontier.Crypto.Protocols.UC.TypedPush.ThreeRole
 public import CslibFrontier.DataStructure.BTree.Basic
 public import CslibFrontier.Foundations.Quantum.PauliStoneVonNeumann
+public import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.DecidableBeta
 public import CslibFrontier.Crypto.Protocols.SSP.ParFinLazy
 public import CslibFrontier.Computability.Circuit.Quantum.RandomTag
 public import CslibFrontier.Computability.Catalytic.Comparison
