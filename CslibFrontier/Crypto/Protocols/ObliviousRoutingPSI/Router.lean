@@ -7,25 +7,52 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Protocols.MPC.BatchOT
 public import CslibFrontier.Crypto.Protocols.ObliviousRoutingPSI.DyadicCover
 public import CslibFrontier.Probability.PMF.Uniform
 
 /-!
-# Oblivious Protocol Routing, Key-Masked Batch OT, and Binary Prefix/Ball Routers
+# Oblivious Protocol Routing and Binary Prefix/Ball Routers
 
-Abstract oblivious protocol routing cover families (`ObliviousRouter`) and their 1D binary
-prefix and fuzzy-ball instantiations over
-`CslibFrontier.Crypto.Protocols.ObliviousRoutingPSI.DyadicCover` ([RichardsonRosulekXu2024],
-ePrint 2024/1642; cf. Garimella–Rosulek–Singh, CRYPTO 2022):
+Standalone abstract oblivious protocol routing cover family (`ObliviousRouter`) and its 1D binary
+prefix and fuzzy-ball instantiations (`prefixRouter`, `ballRouter`) over `DyadicCover`
+(`DyadicBlock`, `NatInterval`), built toward `#14000` (motivated by
+[RichardsonRosulekXu2024], ePrint 2024/1642, whose Sections 4.1 and 4.4 study bucket hashing and
+garbled distance comparisons rather than this prefix router verbatim).
 
-* `ObliviousRouter`, `hitSlot`, `route`, `map_route_uniform`, `pi`, `pi_near_iff`: cover/probe
-  families with `(cover y ∩ Probe x).card ≤ 1` and exact uniform routed slot distributions.
-* `routingQuery`, `route_eq_batchOTAnswer`: identification of key-masked routing with the ideal
-  chooser answer of batched 1-out-of-2 OT (`Cslib.Crypto.Protocols.MPC.batchOTAnswer`).
-* `prefixRouter`, `prefixRouter_unique_hit`, `ballRouter`, `ballRouter_card_cover_le`: `w + 1`
-  prefix probes, unique canonical hit on `[lo, hi]`, and `≤ 2 * (Nat.log 2 (2 * δ + 1) + 1)`
-  receiver cover size for 1D `δ`-balls.
+## Main definitions
+
+* `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter`: abstract `(cover, probe)` cover
+  family satisfying `(cover y ∩ Probe x).card ≤ 1`, with `hitSlot`, `route`, `comap`, and `pi`.
+* `Cslib.Crypto.Protocols.ObliviousRoutingPSI.NatInterval`,
+  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.prefixProbe`,
+  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.prefixRouter`,
+  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ballRouter`: 1D interval and `δ`-ball routers on
+  `Fin (2 ^ w)` using canonical `DyadicBlock` addresses.
+
+## Main results
+
+* `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.hitSlot_eq_some_iff`,
+  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.hitSlot_eq_none_iff`: full
+  specification of the unique hit slot.
+* `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.route_unique_hit`,
+  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.route_of_not_near`,
+  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.map_route_uniform`: exact key-masked
+  slot routing and uniform routed slot distribution over independent key and pads `(k, u)`.
+* `Cslib.Crypto.Protocols.ObliviousRoutingPSI.prefixRouter_unique_hit`,
+  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ballRouter_near_iff`,
+  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ballRouter_card_cover_le`: interval membership
+  routing and `≤ 2 * (Nat.log 2 (2 * δ + 1) + 1)` receiver cover size.
+
+## Scope and limitations
+
+* Models the abstract ideal key-masked routing primitive `ObliviousRouter.route` over key-and-pad
+  coins `(k, u)`; cryptographic instantiation via OPRF, OKVS, or two-party OT is deferred to
+  `#14000`.
+
+## References
+
+* [M. Richardson, M. Rosulek, K. Xu, *Privacy-Preserving Fuzzy Matching*, Cryptology ePrint Archive,
+  Paper 2024/1642][RichardsonRosulekXu2024]
 -/
 
 public section
@@ -76,15 +103,13 @@ variable (ρ : ObliviousRouter X Y Addr ι)
 /-- Routed closeness: `∃ a ∈ cover y, a ∈ probeSet x`. -/
 @[expose] def near (x : X) (y : Y) : Prop := ∃ a ∈ ρ.cover y, a ∈ ρ.probeSet x
 
-theorem near_iff {x : X} {y : Y} : ρ.near x y ↔ ∃ a ∈ ρ.cover y, a ∈ ρ.probeSet x := Iff.rfl
-
 /-- `|probeSet x| = |ι|`. -/
 theorem card_probeSet (x : X) : (ρ.probeSet x).card = Fintype.card ι :=
   (Finset.card_image_of_injective _ (ρ.probe_injective x)).trans Finset.card_univ
 
 /-- Slot form of closeness. -/
 theorem near_iff_exists_slot {x : X} {y : Y} : ρ.near x y ↔ ∃ l, ρ.probe x l ∈ ρ.cover y := by
-  rw [ρ.near_iff, probeSet]
+  rw [near, probeSet]
   exact ⟨fun ⟨a, ha, hx⟩ => by
       obtain ⟨l, -, rfl⟩ := Finset.mem_image.1 hx
       exact ⟨l, ha⟩,
@@ -144,7 +169,7 @@ theorem route_of_not_near {x : X} {y : Y} (h : ¬ ρ.near x y) (k : G) (u : ι �
   simp [route, routeSlot, ρ.hitSlot_eq_none_iff.2 h]
 
 /-- Re-parametrization equivalence of coin pairs `(k, u)` exposing `routeSlot o k u`. -/
-def slotEquiv : Option ι → (G × (ι → G) ≃ (ι → G) × G)
+@[expose] def slotEquiv : Option ι → (G × (ι → G) ≃ (ι → G) × G)
   | none => Equiv.prodComm _ _
   | some l =>
     { toFun := fun p => (Function.update p.2 l p.1, p.2 l)
@@ -181,26 +206,6 @@ theorem map_route_uniform [Fintype G] [Nonempty G] (x : X) (y : Y) :
       uniformOfFintype (ι → G) :=
   map_routeSlot_uniform _
 
-/-- The level-wise key-masked batched-OT query realizing `route`: the key holder offers
-`(mask, key)` at each slot and the probe-membership bit selects. -/
-def routingQuery {n : ℕ} {L : Type} (ρ : ObliviousRouter X Y Addr (Fin n)) (x : X) (y : Y)
-    (k : L) (u : Fin n → L) :
-    (s : Fin 2) → (Cslib.Crypto.Protocols.MPC.batchOTSpec n L).Query () s :=
-  Fin.cases (motive := fun s => (Cslib.Crypto.Protocols.MPC.batchOTSpec n L).Query () s)
-    (fun l b => if b then k else u l)
-    (fun _ l => decide (ρ.probe x l ∈ ρ.cover y))
-
-/-- `route` is the chooser's answer of the ideal batched OT on `routingQuery`. -/
-theorem route_eq_batchOTAnswer {n : ℕ} {L : Type} (ρ : ObliviousRouter X Y Addr (Fin n))
-    (x : X) (y : Y) (k : L) (u : Fin n → L) :
-    ρ.route x y k u = Cslib.Crypto.Protocols.MPC.batchOTAnswer (routingQuery ρ x y k u) 1 := by
-  funext l
-  change routeSlot (ρ.hitSlot x y) k u l = if decide (ρ.probe x l ∈ ρ.cover y) then k else u l
-  by_cases hl : ρ.probe x l ∈ ρ.cover y
-  · simp [routeSlot, ρ.hitSlot_eq_some_iff.2 hl, hl]
-  · have : ρ.hitSlot x y ≠ some l := fun e => hl (ρ.hitSlot_eq_some_iff.1 e)
-    simp [routeSlot, this, hl]
-
 /-- Pull back a router along a map of receiver items. -/
 @[expose] def comap {Y' : Type*} (f : Y' → Y) : ObliviousRouter X Y' Addr ι where
   cover y := ρ.cover (f y)
@@ -209,7 +214,7 @@ theorem route_eq_batchOTAnswer {n : ℕ} {L : Type} (ρ : ObliviousRouter X Y Ad
   card_inter_le_one x y := ρ.card_inter_le_one x (f y)
 
 /-- **Multi-dimensional product router** (`L_∞` boxes): coordinatewise covers and probes. -/
-def pi (d : ℕ) : ObliviousRouter (Fin d → X) (Fin d → Y) (Fin d → Addr) (Fin d → ι) :=
+@[expose] def pi (d : ℕ) : ObliviousRouter (Fin d → X) (Fin d → Y) (Fin d → Addr) (Fin d → ι) :=
   ofSlots (fun y => Fintype.piFinset fun c => ρ.cover (y c))
     (fun x l c => ρ.probe (x c) (l c))
     (fun x _ _ h => funext fun c => ρ.probe_injective (x c) (congrFun h c))
@@ -229,23 +234,38 @@ theorem pi_near_iff (d : ℕ) {x : Fin d → X} {y : Fin d → Y} :
 
 end ObliviousRouter
 
-/-- The `w + 1` binary ancestor prefixes `(level, x / 2 ^ level)` of `x`. -/
-@[expose] def prefixProbe (w x : ℕ) (l : Fin (w + 1)) : ℕ × ℕ := ((l : ℕ), x / 2 ^ (l : ℕ))
+/-- Closed natural-number interval `[lo, hi]` for `prefixRouter`. -/
+@[ext]
+structure NatInterval where
+  /-- Lower endpoint `lo`. -/
+  lo : ℕ
+  /-- Upper endpoint `hi`. -/
+  hi : ℕ
+  deriving Repr
 
-private theorem prefix_near_iff (w : ℕ) (x : Fin (2 ^ w)) (I : ℕ × ℕ) :
-    (I.1 ≤ x ∧ (x : ℕ) ≤ I.2) ↔
-      ∃ l, prefixProbe w x l ∈ dyadicCover I.1 (min I.2 (2 ^ w - 1)) := by
+instance : DecidableEq NatInterval := fun a b =>
+  decidable_of_iff (a.lo = b.lo ∧ a.hi = b.hi)
+    ⟨fun h => NatInterval.ext h.1 h.2, fun h => h ▸ ⟨rfl, rfl⟩⟩
+
+/-- The `w + 1` binary ancestor prefixes `⟨level, x / 2 ^ level⟩` of `x`. -/
+@[expose] def prefixProbe (w x : ℕ) (l : Fin (w + 1)) : DyadicBlock :=
+  ⟨(l : ℕ), x / 2 ^ (l : ℕ)⟩
+
+private theorem prefix_near_iff (w : ℕ) (x : Fin (2 ^ w)) (I : NatInterval) :
+    (I.lo ≤ x ∧ (x : ℕ) ≤ I.hi) ↔
+      ∃ l, prefixProbe w x l ∈ dyadicCover I.lo (min I.hi (2 ^ w - 1)) := by
   have hx := x.isLt
-  have hiff : (I.1 ≤ x ∧ (x : ℕ) ≤ I.2) ↔ (I.1 ≤ x ∧ (x : ℕ) ≤ min I.2 (2 ^ w - 1)) := by
+  have hiff : (I.lo ≤ x ∧ (x : ℕ) ≤ I.hi) ↔
+      (I.lo ≤ x ∧ (x : ℕ) ≤ min I.hi (2 ^ w - 1)) := by
     omega
   rw [hiff]
   constructor
   · intro h
     obtain ⟨J, ⟨hJ, hin⟩, -⟩ := (dyadicCover_partition _ _ _).1 h
     have hp := pow_le_of_mem_dyadicCover hJ
-    have hw : J.1 ≤ w := (Nat.pow_le_pow_iff_right (a := 2) (by decide)).1 (by omega)
-    refine ⟨⟨J.1, by omega⟩, ?_⟩
-    have : prefixProbe w x ⟨J.1, by omega⟩ = J := Prod.ext rfl hin
+    have hw : J.step ≤ w := (Nat.pow_le_pow_iff_right (a := 2) (by decide)).1 (by omega)
+    refine ⟨⟨J.step, by omega⟩, ?_⟩
+    have : prefixProbe w x ⟨J.step, by omega⟩ = J := DyadicBlock.ext rfl hin
     rw [this]
     exact hJ
   · rintro ⟨l, hl⟩
@@ -255,39 +275,40 @@ private theorem prefix_near_iff (w : ℕ) (x : Fin (2 ^ w)) (I : ℕ × ℕ) :
 canonical dyadic cover (clipped to the domain), sender points probe their `w + 1` ancestor
 prefixes. -/
 @[expose] def prefixRouter (w : ℕ) :
-    ObliviousRouter (Fin (2 ^ w)) (ℕ × ℕ) (ℕ × ℕ) (Fin (w + 1)) :=
-  ObliviousRouter.ofSlots (fun I => dyadicCover I.1 (min I.2 (2 ^ w - 1)))
-    (fun x => prefixProbe w x) (fun _ _ _ h => Fin.ext (congrArg Prod.fst h))
+    ObliviousRouter (Fin (2 ^ w)) NatInterval DyadicBlock (Fin (w + 1)) :=
+  ObliviousRouter.ofSlots (fun I => dyadicCover I.lo (min I.hi (2 ^ w - 1)))
+    (fun x => prefixProbe w x) (fun _ _ _ h => Fin.ext (congrArg DyadicBlock.step h))
     (fun x I l l' h h' => by
       have hx := mem_Icc_of_mem_dyadicCover h rfl
       have huniq := ((dyadicCover_partition _ _ _).1 hx).unique ⟨h, rfl⟩ ⟨h', rfl⟩
-      exact Fin.ext (congrArg Prod.fst huniq))
+      exact Fin.ext (congrArg DyadicBlock.step huniq))
 
 /-- The prefix router routes exactly interval membership `x ∈ [lo, hi]`. -/
-theorem prefixRouter_near_iff {w : ℕ} {x : Fin (2 ^ w)} {I : ℕ × ℕ} :
-    (prefixRouter w).near x I ↔ I.1 ≤ x ∧ (x : ℕ) ≤ I.2 :=
+theorem prefixRouter_near_iff {w : ℕ} {x : Fin (2 ^ w)} {I : NatInterval} :
+    (prefixRouter w).near x I ↔ I.lo ≤ x ∧ (x : ℕ) ≤ I.hi :=
   (prefixRouter w).near_iff_exists_slot.trans (prefix_near_iff w x I).symm
 
 /-- **Prefix-router unique hit**: if `x ∈ [lo, hi]`, exactly one of the `w + 1` levels hits and
 returns the routing key while the other `w` levels return their masks; otherwise all `w + 1`
 levels return their masks. -/
 theorem prefixRouter_unique_hit {G : Type*} (w lo hi : ℕ) (x : Fin (2 ^ w)) :
-    ((lo ≤ x ∧ (x : ℕ) ≤ hi) → ∃! l, prefixProbe w x l ∈ (prefixRouter w).cover (lo, hi) ∧
-        ∀ (k : G) u, (prefixRouter w).route x (lo, hi) k u = Function.update u l k) ∧
-      (¬ (lo ≤ x ∧ (x : ℕ) ≤ hi) → ∀ (k : G) u, (prefixRouter w).route x (lo, hi) k u = u) :=
+    ((lo ≤ x ∧ (x : ℕ) ≤ hi) → ∃! l, prefixProbe w x l ∈ (prefixRouter w).cover ⟨lo, hi⟩ ∧
+        ∀ (k : G) u, (prefixRouter w).route x ⟨lo, hi⟩ k u = Function.update u l k) ∧
+      (¬ (lo ≤ x ∧ (x : ℕ) ≤ hi) → ∀ (k : G) u, (prefixRouter w).route x ⟨lo, hi⟩ k u = u) :=
   ⟨fun h => (prefixRouter w).route_unique_hit (prefixRouter_near_iff.2 h),
     fun h k u => (prefixRouter w).route_of_not_near (mt prefixRouter_near_iff.1 h) k u⟩
 
 /-- **1D fuzzy ball router**: receiver centers `y` with radius `δ`, routed as the interval
 `[y - δ, y + δ]` through `prefixRouter`. -/
-@[expose] def ballRouter (w δ : ℕ) : ObliviousRouter (Fin (2 ^ w)) ℕ (ℕ × ℕ) (Fin (w + 1)) :=
-  (prefixRouter w).comap fun y => (y - δ, y + δ)
+@[expose] def ballRouter (w δ : ℕ) : ObliviousRouter (Fin (2 ^ w)) ℕ DyadicBlock (Fin (w + 1)) :=
+  (prefixRouter w).comap fun y => ⟨y - δ, y + δ⟩
 
 /-- `ballRouter w δ` routes exactly the pairs at distance at most `δ`. -/
 theorem ballRouter_near_iff {w δ : ℕ} {x : Fin (2 ^ w)} {y : ℕ} :
     (ballRouter w δ).near x y ↔ (x : ℕ) ≤ y + δ ∧ y ≤ x + δ := by
-  change (prefixRouter w).near x (y - δ, y + δ) ↔ _
+  change (prefixRouter w).near x ⟨y - δ, y + δ⟩ ↔ _
   rw [prefixRouter_near_iff]
+  dsimp only
   omega
 
 /-- **`O(log δ)` receiver cover**: each ball publishes at most `2 * (Nat.log 2 (2 * δ + 1) + 1)`
@@ -302,11 +323,11 @@ theorem ballRouter_card_cover_le (w δ y : ℕ) :
 
 /-- Concrete cover and hit-slot witness (`w = 4, y = 7, δ = 3`). -/
 private example :
-    (ballRouter 4 3).cover 7 = {(0, 10), (1, 4), (2, 1)} ∧
+    (ballRouter 4 3).cover 7 = {⟨0, 10⟩, ⟨1, 4⟩, ⟨2, 1⟩} ∧
       (ballRouter 4 3).cover 7 = dyadicCover 4 10 ∧
       (ballRouter 4 3).hitSlot (6 : Fin (2 ^ 4)) 7 = some 2 ∧
       (ballRouter 4 3).hitSlot (12 : Fin (2 ^ 4)) 7 = none := by
-  have hcov : dyadicCover 4 10 = {(0, 10), (1, 4), (2, 1)} := by decide
+  have hcov : dyadicCover 4 10 = {⟨0, 10⟩, ⟨1, 4⟩, ⟨2, 1⟩} := by decide
   have hcov7 : (ballRouter 4 3).cover 7 = dyadicCover 4 10 := rfl
   refine ⟨hcov7.trans hcov, hcov7, ?_, ?_⟩
   · refine (ballRouter 4 3).hitSlot_eq_some_iff.2 ?_

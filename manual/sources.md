@@ -9263,8 +9263,8 @@ The module does not claim pseudorandomness, constant-time execution, RSA functio
 
 David Richardson, Mike Rosulek, and Jiayu Xu.
 "Fuzzy PSI via Oblivious Protocol Routing."
-*Cryptology ePrint Archive*, Paper 2024/1642, 2024 (bibliography key `RichardsonRosulekXu2024`). https://eprint.iacr.org/2024/1642 . Bibliographic metadata checked against the IACR ePrint 2024/1642 record; internal theorem/page locators are not claimed.
-Formalized in [ObliviousRoutingPSI/DyadicCover.lean](../CslibFrontier/Crypto/Protocols/ObliviousRoutingPSI/DyadicCover.lean) (canonical dyadic interval partition `dyadicCover`, `dyadicCover_partition`, `card_dyadicCover_le_log`) and [ObliviousRoutingPSI/Router.lean](../CslibFrontier/Crypto/Protocols/ObliviousRoutingPSI/Router.lean) (`ObliviousRouter`, `route_eq_batchOTAnswer`, `ObliviousRouter.pi`, `prefixRouter`, `ballRouter`).
+*Cryptology ePrint Archive*, Paper 2024/1642, 2024 (bibliography key `RichardsonRosulekXu2024`). https://eprint.iacr.org/2024/1642 . Sections 4.1 and 4.4 of ePrint 2024/1642 describe bucket hashing and garbled distance comparisons rather than defining these maximal dyadic covers or routers verbatim.
+[ObliviousRoutingPSI/DyadicCover.lean](../CslibFrontier/Crypto/Protocols/ObliviousRoutingPSI/DyadicCover.lean) provides a standalone canonical maximal dyadic interval decomposition (`DyadicBlock`, `dyadicCover`, `dyadicCover_partition`, `card_dyadicCover_le_log`) toward `#14000` (motivated by RRX24), bounding both candidate enumeration and output cardinality by `2 * (Nat.log 2 (hi - lo + 1) + 1)`; [ObliviousRoutingPSI/Router.lean](../CslibFrontier/Crypto/Protocols/ObliviousRoutingPSI/Router.lean) builds the abstract `ObliviousRouter` / `NatInterval` / `prefixRouter` / `ballRouter` cover infrastructure over it.
 
 <a id="robertsonseymour1986"></a>
 ## robertsonseymour1986
