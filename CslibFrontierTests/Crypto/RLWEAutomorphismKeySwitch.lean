@@ -7,12 +7,9 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Computational.RLWE.KeySwitch
 import CslibFrontier.Crypto.Computational.RLWE.SearchToDecision
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Map
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith

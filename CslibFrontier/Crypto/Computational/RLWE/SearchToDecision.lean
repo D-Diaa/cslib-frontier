@@ -23,7 +23,6 @@ import CslibFrontier.Probability.Product.Reindex
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.UniformRelabel
-import Mathlib.FieldTheory.Finite.Basic
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -489,7 +488,6 @@ batches over `Ciphertext d q`. -/
     refine Prod.ext ?_ rfl
     funext t c
     rw [Subsingleton.elim c 0]
-    rfl
   right_inv _ := by
     funext t
     rfl
