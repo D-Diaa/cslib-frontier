@@ -23,10 +23,11 @@ Correctness of the two second-dimension folding strategies of ReInsPIRe over
    `t = 2 ^ k` first-dimension databases `D2 r₂` with InspiRING, folds the `t` packed ciphertexts
    into one with the `k` RGSW bit-selectors of the target `r₂*` (`cmuxTree`), and modulus-switches;
    the client decodes the exact rows `D2 r₂* c (idx c)`.
-2. **Monomial folding** (`reinspireMonoAnswer`, `reinspireMono_correct`): when the `P = t`
-   partitions of width `W = d / t` exactly fill one packed ciphertext, a single RGSW external
-   product with an encryption of `X^{2d - r₂* (d / t)}` rotates partition `r₂*` into coefficients
-   `0 .. d / t - 1`, from which the client decodes the record `D r₂* (idx r₂*)`.
+2. **Monomial folding** (`reinspireMonoAnswer`, `reinspireMono_correct`): when `W = d / P`
+   (so `P` partitions of width `W` fit into one packed ciphertext, zero-padded on any remainder
+   slots `≥ P * (d / P)`), a single RGSW external product with an encryption of
+   `X^{2d - r₂* (d / P)}` rotates partition `r₂*` into coefficients `0 .. d / P - 1`, from which
+   the client decodes the record `D r₂* (idx r₂*)`.
 
 ## Scope
 
@@ -175,59 +176,24 @@ private theorem strided_lt {d t : ℕ} (r : Fin t) (w : Fin (d / t)) :
     _ ≤ t * (d / t) := Nat.mul_le_mul_right (d / t) r.isLt
     _ ≤ d := Nat.mul_div_le d t
 
-/-- With `t ∣ d`, a coefficient vector over `Fin d` regroups into `t` strided partitions of
-width `d / t`. -/
-private theorem ofCoeffs_eq_sum_strided {R : Type*} [CommRing R] {d t : ℕ} (hdvd : t ∣ d)
-    (g : Fin d → R) :
+/-- A coefficient vector over `Fin d` supported on the first `t * (d / t)` indices regroups into
+`t` strided partitions of width `d / t`. -/
+private theorem ofCoeffs_eq_sum_strided {R : Type*} [CommRing R] {d t : ℕ}
+    (g : Fin d → R) (hzero : ∀ i : Fin d, t * (d / t) ≤ i.val → g i = 0) :
     Negacyclic.ofCoeffs g = ∑ r : Fin t, ∑ w : Fin (d / t),
       g ⟨r.val * (d / t) + w.val, strided_lt r w⟩ •
         negacyclicMonomial (r.val * (d / t) + w.val) := by
-  let σ : Fin t × Fin (d / t) ≃ Fin d :=
-    finProdFinEquiv.trans (finCongr (Nat.mul_div_cancel' hdvd))
+  let hk : t * (d / t) + (d - t * (d / t)) = d := Nat.add_sub_cancel' (Nat.mul_div_le d t)
   conv_lhs => rw [eq_sum_coeffs_smul_negacyclicMonomial (Negacyclic.ofCoeffs g)]
-  rw [← σ.sum_comp, Fintype.sum_prod_type]
-  refine Finset.sum_congr rfl fun r _ => Finset.sum_congr rfl fun w _ => ?_
-  have hσ : σ (r, w) = ⟨r.val * (d / t) + w.val, strided_lt r w⟩ := by
-    ext
-    simp only [σ, Equiv.trans_apply, finCongr_apply, Fin.val_cast, finProdFinEquiv_apply_val]
-    ring
-  rw [hσ, Negacyclic.coeffs_ofCoeffs]
-
-/-- When the `P` partitions of width `W = d / P` exactly fill one block, the packed phase of the
-one-hot query at the strided slot `r * (d / P) + w` is `(D r (idx r) w).val * Δ` plus the
-`D`-weighted row error. -/
-private theorem strided_phase_reinspireQuery (prm : ReInsPIReParams) (hdvd : prm.P ∣ prm.d)
-    (hW : prm.W = prm.d / prm.P) (D : ReInsPIReDB prm)
-    (s : Negacyclic (ZMod prm.q) prm.d) (kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ)
-    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
-    (e : (c : Fin prm.P) → Fin (prm.N c) → ℤ) (idx : (c : Fin prm.P) → Fin (prm.N c))
-    (blk : Fin prm.numBlocks) (r : Fin prm.P) (w : Fin prm.W) :
-    let j : Fin prm.d := ⟨r.val * (prm.d / prm.P) + w.val, strided_lt r (Fin.cast hW w)⟩
-    reinspireBlockBodies prm D (reinspireQuery prm s kb a e idx).bodies blk j -
-        reinspireBlockMasks prm D a blk j ⬝ᵥ s.coeffs =
-      (((D r (idx r) w).val : ℤ) * (prm.delta : ℕ) +
-        ∑ r' : Fin (prm.N r), ((D r r' w).val : ℤ) * e r r' : ℤ) := by
-  intro j
-  have hlt : r.val * prm.W + w.val < prm.d := by
-    simpa only [Fin.val_cast, ← hW] using strided_lt r (Fin.cast hW w)
-  have hdpos : 0 < prm.d := Nat.two_pow_pos prm.m
-  have hblk0 : blk.val = 0 := by
-    have hb := blk.isLt
-    have hPW : prm.P * prm.W = prm.d := hW ▸ Nat.mul_div_cancel' hdvd
-    change blk.val < (prm.P * prm.W + prm.d - 1) / prm.d at hb
-    have h2 : (prm.d + prm.d - 1) / prm.d < 2 := Nat.div_lt_of_lt_mul (by omega)
-    rw [hPW] at hb
-    omega
-  have hb : (⟨(r.val * prm.W + w.val) / prm.d, linearSlot_div_d_lt_numBlocks prm r w⟩ :
-      Fin prm.numBlocks) = blk := Fin.ext (by simp [hblk0, Nat.div_eq_of_lt hlt])
-  have hj : (⟨(r.val * prm.W + w.val) % prm.d, Nat.mod_lt _ hdpos⟩ : Fin prm.d) = j :=
-    Fin.ext (by
-      dsimp [j]
-      rw [Nat.mod_eq_of_lt hlt]
-      exact congrArg (fun x => r.val * x + w.val) hW)
-  have hslot := reinspireQuery_slot_phase prm D s kb a e idx r w
-  dsimp only at hslot
-  rwa [hb, hj] at hslot
+  rw [← (finCongr hk).sum_comp, Fin.sum_trunc _ fun j => ?_,
+    ← finProdFinEquiv.sum_comp, Fintype.sum_prod_type]
+  · refine Finset.sum_congr rfl fun r _ => Finset.sum_congr rfl fun w _ => ?_
+    rw [show (finCongr hk) (Fin.castAdd (d - t * (d / t)) (finProdFinEquiv (r, w))) =
+        ⟨r.val * (d / t) + w.val, strided_lt r w⟩ from
+      Fin.ext (by simp [finProdFinEquiv_apply_val, Nat.mul_comm, Nat.add_comm]),
+      Negacyclic.coeffs_ofCoeffs]
+  · rw [Negacyclic.coeffs_ofCoeffs, hzero _ (by
+      simp only [finCongr_apply, Fin.val_cast, Fin.val_natAdd, Nat.le_add_right]), zero_smul]
 
 /-- **Two-dimensional ReInsPIRe server answer (monomial folding)**: for every block, packs the
 first-dimension database with InspiRING, multiplies the packed ciphertext by the RGSW encryption
@@ -250,13 +216,14 @@ theorem reinspireMonoAnswer_apply (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
         (InspiRING.pack (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm D a blk) qry.kb)
           (reinspireBlockBodies prm D qry.bodies blk))) := by rfl
 
-/-- **Two-dimensional ReInsPIRe correctness (monomial folding)**: if the `P` partitions of width
-`W = d / P` exactly fill one packed ciphertext, `C_mono` encrypts `X^{2d - r₂* (d / P)}`, and
+/-- **Two-dimensional ReInsPIRe correctness (monomial folding)**: if `W = d / P` (so the `P`
+partitions fit in one packed ciphertext, zero-padded on remainder slots `≥ P * (d / P)`), `C_mono`
+encrypts `X^{2d - r₂* (d / P)}`, and
 `2 * p * (N_max * (p - 1) * B_e + B_pack + B_ext + B_ms) + 2 * (p - 1) * (q % p) < q` with
 `B_ext = 2 * ℓ * d * (2 ^ b_dec - 1) * B_rgsw`, then rounding coefficient `w` of the answer
 recovers the record `D r₂* (idx r₂*) w` of partition `r₂*`. -/
 theorem reinspireMono_correct (prm : ReInsPIReParams) (hval : prm.Valid)
-    (hdvd : prm.P ∣ prm.d) (hW : prm.W = prm.d / prm.P) (B_s B_ksk B_e B_rgsw : ℕ)
+    (hW : prm.W = prm.d / prm.P) (B_s B_ksk B_e B_rgsw : ℕ)
     (s_int : Negacyclic ℤ prm.d) (hs : ∀ i : Fin prm.d, |s_int.coeffs i| ≤ B_s)
     (kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ) (e5 eNeg : Fin prm.ℓ → Negacyclic ℤ prm.d)
     (hkb : InspiRING.IsKeyBundle prm.bDec (castPoly (q := prm.q) s_int) kb e5 eNeg)
@@ -289,11 +256,20 @@ theorem reinspireMono_correct (prm : ReInsPIReParams) (hval : prm.Valid)
   set packed := InspiRING.pack (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm D a blk)
     kb) (reinspireBlockBodies prm D qry.bodies blk)
   set e_pack := InspiRING.packNoise prm.bDec (reinspireBlockMasks prm D a blk) kb e5 eNeg
+  have hblk0 : blk.val = 0 := by
+    have hPW : prm.P * prm.W ≤ prm.d := hW ▸ Nat.mul_div_le prm.d prm.P
+    have hdpos : 0 < prm.d := Nat.two_pow_pos prm.m
+    have h2 : prm.numBlocks < 2 := Nat.div_lt_of_lt_mul (by omega)
+    exact Nat.lt_one_iff.mp (Nat.lt_of_lt_of_le blk.isLt (Nat.lt_succ_iff.mp h2))
+  have hzero : ∀ i : Fin prm.d, prm.P * (prm.d / prm.P) ≤ i.val → g i = 0 := fun i hi => by
+    have hnot : ¬ (blk.val * prm.d + i.val < prm.P * prm.W) := by rw [hblk0, hW]; omega
+    simp only [g, reinspireBlockBodies_apply, reinspireBlockMasks_apply, dite_eq_right hnot,
+      dotProduct, Pi.zero_apply, zero_mul, Finset.sum_const_zero, sub_self]
   have hpack_ph : packed.phase s = (∑ r : Fin prm.P, ∑ w : Fin (prm.d / prm.P),
       g ⟨r.val * (prm.d / prm.P) + w.val, strided_lt r w⟩ •
         negacyclicMonomial (r.val * (prm.d / prm.P) + w.val)) + castPoly e_pack := by
     rw [InspiRING.pack_phase hval.mPos hval.qOdd prm.bDec hval.qDecomp s kb e5 eNeg hkb,
-      ← ofCoeffs_eq_sum_strided hdvd]
+      ← ofCoeffs_eq_sum_strided g hzero]
   obtain ⟨hmono_ph, hmono_bd⟩ := rgswExternalProduct_monomialFold_correct prm.bDec prm.ℓ B_rgsw
     (InspiRING.packNoiseBound prm.m prm.bDec prm.ℓ B_ksk) hval.qDecomp s r2Star C_mono e₀ e₁ hC
     he₀ he₁ packed _ e_pack hpack_ph
@@ -303,21 +279,26 @@ theorem reinspireMono_correct (prm : ReInsPIReParams) (hval : prm.Valid)
     e_pack + rgswExtNoise prm.bDec prm.ℓ packed e₀ e₁
   set j : Fin prm.d := ⟨w.val, lt_of_lt_of_le w.isLt (by rw [hW]; exact Nat.div_le_self _ _)⟩
   have hmono := hmono_ph (Fin.cast hW w)
-  simp only [Fin.val_cast] at hmono
-  have hkb_eq : qry.kb = kb := by
-    change (reinspireQuery prm s kb a e idx).kb = kb
-    rw [reinspireQuery_eq]
+  simp only [Fin.val_cast, g] at hmono
   have hmid : |e_out.coeffs j| ≤ (InspiRING.packNoiseBound prm.m prm.bDec prm.ℓ B_ksk +
       2 * prm.ℓ * prm.d * (2 ^ prm.bDec - 1 : ℕ) * B_rgsw : ℕ) := by
-    have ho := hmono_bd j
-    push_cast at ho ⊢
-    linarith
-  rw [reinspireMonoAnswer_apply, hkb_eq]
+    have ho := hmono_bd j; push_cast at ho ⊢; linarith
+  rw [reinspireMonoAnswer_apply, congrArg ReInsPIReQuery.kb (reinspireQuery_eq prm s kb a e idx)]
   refine reinspireDecode_postPack_of_phase prm hval B_s _ _ s_int hs folded j
     (D r2Star (idx r2Star) w) _ (e_out.coeffs j) (abs_rowError_le prm D e he r2Star w) hmid ?_
     (lt_of_le_of_lt (le_of_eq (by ring)) hnoise)
-  rw [hmono]
-  simp only [coeffs_mapPoly, Int.coe_castRingHom, g]
-  rw [strided_phase_reinspireQuery prm hdvd hW D s kb a e idx blk r2Star w]
+  have hlt : r2Star.val * prm.W + w.val < prm.d := by
+    simpa only [Fin.val_cast, ← hW] using strided_lt r2Star (Fin.cast hW w)
+  have hb : ⟨_, linearSlot_div_d_lt_numBlocks prm r2Star w⟩ = blk :=
+    Fin.ext (by simp [hblk0, Nat.div_eq_of_lt hlt])
+  have hj : ⟨_, Nat.mod_lt _ (Nat.two_pow_pos prm.m)⟩ =
+      (⟨r2Star.val * (prm.d / prm.P) + w.val, strided_lt r2Star (Fin.cast hW w)⟩ : Fin prm.d) :=
+    Fin.ext (by
+      dsimp only
+      exact (Nat.mod_eq_of_lt hlt).trans (congrArg (fun x => r2Star.val * x + w.val) hW))
+  have hslot := reinspireQuery_slot_phase prm D s kb a e idx r2Star w
+  dsimp only at hslot
+  rw [hb, hj] at hslot
+  rw [hmono, coeffs_mapPoly, Int.coe_castRingHom, hslot]
 
 end Cslib.Crypto.Protocols.PIR.Computational

@@ -34,9 +34,9 @@ and asymmetric `(q_a, q_b)` modulus switching (`ZMod.modulusSwitch`, `AsymRLWECt
 2. **Shared-KSK multi-table `t = 1` protocol & exact correctness** (`reinspireQuery`,
    `reinspireBlockMasks`, `reinspireBlockBodies`, `reinspireAnswer`, `reinspireDecode`,
    `reinspireBlock_slot_phase`, `reinspireQuery_slot_phase`, `reinspireDecode_postPack_of_phase`,
-   `reinspireDecode_answer_of_slot_phase`, `reinspire_correct`): shares 1 InspiRING 2-KSK bundle
-   across `P` tables `N : Fin P → ℕ` of record width `W`, packs `P * W` slots across
-   `⌈(P * W) / d⌉` response ciphertexts, and recovers every target row `D c (idx c)` via
+   `reinspireDecode_answer_of_slot_phase`, `abs_rowError_le`, `reinspire_correct`): shares 1
+   InspiRING 2-KSK bundle across `P` tables `N : Fin P → ℕ` of record width `W`, packs `P * W` slots
+   across `⌈(P * W) / d⌉` response ciphertexts, and recovers every target row `D c (idx c)` via
    `ZMod.modulusSwitch prm.p` whenever
    `2 * p * (N_max * (p - 1) * B_e + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`.
 3. **Fixed-width wire serialization & exact bit accounting** (`ReInsPIReUploadWire`,

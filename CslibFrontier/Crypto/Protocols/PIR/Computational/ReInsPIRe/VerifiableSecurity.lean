@@ -32,7 +32,7 @@ Single-query soundness and ideal query privacy for the linear-MAC verifiable ReI
   (direct reduction to `vReinsPIRe_statistical_soundness_masked_le`).
 * `vReinsPIRe_idealClient_private_of_automorphCircularSecure`: the ideal client views
   `vReinsPIReIdealClientView` for any two target indices are computationally indistinguishable under
-  `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`.
+  our novel `InspiRING.AutomorphCircularSecure` assumption and rank-1 `DecisionModuleLWEWith`.
 
 ## Scope
 
@@ -47,8 +47,10 @@ Single-query soundness and ideal query privacy for the linear-MAC verifiable ReI
   under #12909).
 * **Exact-law views**: `vReinsPIReIdealClientView` samples from `InspiRING.clientViewEnsemble` and
   `PMF.uniformOfFintype`, rather than a fair-coin strict-PPT sampler as in `ReInsPIRe.Security`.
-  The privacy statement keeps `κ_mac` and `N` fixed as `κ` grows, leaving
-  `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith` as explicit hypotheses.
+* **Novel assumption**: `InspiRING.AutomorphCircularSecure` is marked novel
+  (`CslibFrontier/Crypto/assumptions.md`). The privacy statement keeps `κ_mac` and `N` fixed as `κ`
+  grows, leaving `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith` as
+  explicit hypotheses.
 * **Unformalized gaps**: PPT query sampling for `vReinsPIRe`, concrete parameter instantiation,
   non-private/public or server-verifiable digests, preprocessing integrity, and runtime certificates
   are not formalized (tracked under #12909); no primary-source internal theorem/section locators
@@ -83,7 +85,7 @@ public section
 namespace Cslib.Crypto.Protocols.PIR.Computational
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Probability Turing.MultiTapeTM
-open scoped BigOperators ENNReal NNReal
+open scoped NNReal
 
 /-- Flattened `(1 + κ_mac) * N` plaintext message of the vReinsPIRe query in `ZMod (q κ)`: entry
 `(c, r)` is `(vReinsPIRePlainVec M γ iStar c r).val * ⌊q κ / p⌋`. -/
@@ -264,9 +266,9 @@ private theorem computableInPolyTime_vReinsPIRePlainMsg (F : ReInsPIReFamily)
       (encList encNat) := .const vals
   realize_ppt
 
-/-- Intermediate step toward PPT-sampler vReinsPIRe query privacy under
-`InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`: the ideal exact-law
-client views `vReinsPIReIdealClientView` for any two target indices are computationally
+/-- Intermediate step toward PPT-sampler vReinsPIRe query privacy under our novel
+`InspiRING.AutomorphCircularSecure` assumption and rank-1 `DecisionModuleLWEWith`: the ideal
+exact-law client views `vReinsPIReIdealClientView` for any two target indices are computationally
 indistinguishable. Here `vReinsPIReIdealClientView` samples from the exact laws
 (`InspiRING.clientViewEnsemble` and `PMF.uniformOfFintype`) rather than from a fair-coin
 strict-PPT protocol sampler (tracked under #12909). -/

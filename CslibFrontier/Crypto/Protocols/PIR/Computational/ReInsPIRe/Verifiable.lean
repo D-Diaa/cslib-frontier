@@ -51,8 +51,10 @@ theorem/section locators or `register_result` entries are claimed.
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.PIR.Computational.reinspireLinearQuery`: linear ReInsPIRe query.
-* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReDigest`,
-  `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReVerify`: digest and verification check.
+* `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIRePlainVec`,
+  `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReDigest`,
+  `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReVerify`: plaintext query vectors, secret
+  digest, and verification check.
 * `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReQuery`,
   `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReAnswer`,
   `Cslib.Crypto.Protocols.PIR.Computational.vReinsPIReDecode`: the protocol messages.
@@ -350,7 +352,6 @@ theorem vReinsPIRe_statistical_soundness_masked_le {p κ N W : ℕ} [Fact p.Prim
       (1 / (p : ℝ)) ^ κ := by
   classical
   dsimp only
-  have hp_pos : (0 : ℝ) < p := Nat.cast_pos.mpr (Fact.out : Nat.Prime p).pos
   obtain ⟨w0, h0⟩ := not_forall.mp fun h => hne (funext h)
   have hw0 : y' w0 - D iStar w0 ≠ 0 := sub_ne_zero.mpr h0
   rw [PMF.toOuterMeasure_uniformOfFintype_toReal, Fintype.card_pi, Finset.prod_const,
