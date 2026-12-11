@@ -1869,7 +1869,6 @@ public import CslibFrontier.Computability.Complexity.Reduction.CountingTuring
 public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy.Space
 public import CslibFrontier.Algorithms.Lean.KCenter.DominatingSet
 public import CslibFrontier.Foundations.Data.List.FlatMapPositions
-public import CslibFrontier.Computability.WordRAM.Resizable.LoopDist
 public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.GLAmpCircuit
 public import CslibFrontier.Computability.Circuit.Boolean.FirstOrder
 public import CslibFrontier.Foundations.LinearAlgebra.LinearSolve
@@ -8197,6 +8196,7 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Pack
 public import CslibFrontier.DataStructure.VanEmdeBoas.WordRAM.Predecessor
 public import CslibFrontier.Crypto.Computational.MLDSA.FIPS204Signing
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Transfer
+public import CslibFrontier.Probability.PMF.LoopExit
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.BitstreamSample
 public import CslibFrontier.Crypto.Protocols.MPC.AllToAll
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Pruned.Kernel
