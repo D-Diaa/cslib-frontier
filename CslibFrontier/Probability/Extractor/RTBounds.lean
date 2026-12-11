@@ -13,28 +13,17 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.Data.Finset.Basic
 public import Mathlib.Data.Fintype.Basic
 import CslibFrontier.Foundations.BooleanAnalysis.KhintchineKahane
-import CslibFrontier.Foundations.Data.BitString.Sign
-import CslibFrontier.Foundations.Data.Finset.PaleyZygmund
-import CslibFrontier.Probability.BitString.Rademacher
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Extractor.RTBounds.Basic
-import CslibFrontier.Probability.MinEntropy
 import CslibFrontier.Probability.PMF.Chebyshev
-import CslibFrontier.Probability.PMF.Coin
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Expect
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformBridge
-import CslibFrontier.Probability.Product
 import CslibFrontier.Probability.Product.Estimator
-import CslibFrontier.Probability.StatisticalDistance
 import CslibFrontier.Probability.StatisticalDistance.Event
+import CslibFrontier.Probability.StatisticalDistance.L2Uniformity
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Analysis.SpecialFunctions.Exp
-import Mathlib.Data.Nat.Choose.Basic
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.GCongr
 import Mathlib.Tactic.Linarith
@@ -55,10 +44,11 @@ corresponding to Radhakrishnan and Ta-Shma [RadhakrishnanTaShma2000] (*SIAM J. D
    `M = |Output|`) to match `Cslib.Probability.IsExtractor`'s non-strict `dist ≤ ε` (whereas
    [RadhakrishnanTaShma2000, Def. 1.2, p. 3] uses strict `>` and [Prop. 1.4, p. 4] sets
    `K = 2 ^ k`). Setting `t = ⌊ε * M⌋₊ + 1` gives `N * C(M - D, t) ≤ (K - 1) * C(M, t)`
-   ([eq. (2.2), p. 6]) and `D ≥ log (N / K) / (32 * ε)` for the `1 / M ≤ ε < 1 / 2` branch of
-   [Theorem 1.5(a), p. 4; App. A, pp. 15–16] (`htM : 2 * (⌊ε * M⌋₊ + 1) ≤ M` forces `ε < 1 / 2`;
-   the `ε > 1 / 2` branch of Theorem 1.5(a) and Theorem 1.5(b) are not covered and are tracked in
-   #13959).
+   ([eq. (2.2), p. 6]) and `D ≥ log (N / K) / (32 * ε)` for the full `1 / M ≤ ε < 1 / 2` branch of
+   [Theorem 1.5(a), p. 4; App. A, pp. 15–16] (`disperser_seed_lower_bound_t` keeps the stronger
+   guard `2 * (⌊ε * M⌋₊ + 1) ≤ M`, forcing `ε < ⌊M / 2⌋ / M`; `ε = 1 / 2` fails under non-strict
+   `IsDisperser`, and the `ε > 1 / 2` branch of Theorem 1.5(a) and Theorem 1.5(b) are not covered
+   and are tracked in #13959).
 2. **Extractor seed lower bound (`extractor_seed_lower_bound`):**
    Formalizes [Theorem 1.9(a), p. 5] over the full open range **`0 < ε < 1 / 2`**: for
    `ε ≤ 1 / 16` via a Rademacher / KL change-of-measure proof, and for `1 / 16 < ε < 1 / 2`
@@ -79,8 +69,9 @@ corresponding to Radhakrishnan and Ta-Shma [RadhakrishnanTaShma2000] (*SIAM J. D
    Immediate corollaries derived from the weak-extractor theorems via the revealed-seed map
    `s ↦ (s, ext x s)` (`[RadhakrishnanTaShma2000]` treats only weak extractors), replacing
    `2 * D ≤ M` by `2 ≤ M` and cancelling `D`.
-5. **Seed-length sharpness (`weakExtractor_seed_passthrough`):**
-   `ext x s = s` (`M = D`) is a `(0, 0)`-extractor, showing `D < M` is necessary for weak bounds.
+5. **Seed-length and threshold sharpness (inline boundary examples):**
+   `ext x s = s` (`M = D`) is a `(0, 0)`-extractor, showing `D < M` is necessary for weak bounds,
+   and `ext x () = true` (`D = 1`, `M = 2`) shows non-strict `ε = 1 / 2` escapes both lower bounds.
 
 ## Main definitions
 
@@ -92,8 +83,7 @@ corresponding to Radhakrishnan and Ta-Shma [RadhakrishnanTaShma2000] (*SIAM J. D
   `(K, ε)`-disperser.
 * `Cslib.Probability.disperser_choose_bound`, `Cslib.Probability.disperser_seed_lower_bound_t`,
   `Cslib.Probability.disperser_seed_lower_bound`: binomial and logarithmic disperser bounds for
-  the `ε < 1 / 2` regime.
-* `Cslib.Probability.weakExtractor_seed_passthrough`: sharpness witness with `M = D`.
+  the `1 / M ≤ ε < 1 / 2` regime.
 * `Cslib.Probability.extractor_seed_lower_bound`,
   `Cslib.Probability.strongExtractor_seed_lower_bound`: seed lower bounds for weak extractors
   (`ε < 1 / 2`) and their strong-extractor corollaries.
@@ -198,16 +188,6 @@ private lemma extDist_apply_toReal [Fintype Seed] [Nonempty Seed] [DecidableEq O
       ennreal_to_real
   rw [hterm, ← Finset.mul_sum]
 
-private lemma uniform_output_toReal_eq [Fintype Input] [Nonempty Input]
-    [Fintype Seed] [Nonempty Seed] [DecidableEq Output]
-    (ext : Input → Seed → Output) (y : Output) :
-    (((PMF.uniformOfFintype Input).bind fun x =>
-        (PMF.uniformOfFintype Seed).map fun s => ext x s) y).toReal =
-      ((Fintype.card Input : ℝ) * Fintype.card Seed)⁻¹ * ∑ x : Input, (extDeg ext x y : ℝ) := by
-  rw [PMF.uniformOfFintype, extDist_apply_toReal ext Finset.univ Finset.univ_nonempty y]
-  simp only [Finset.card_univ, extProb, div_eq_mul_inv, ← Finset.sum_mul]
-  ring
-
 private lemma subsetDev_eq_sum_filter [Fintype Input] [Fintype Seed] [Fintype Output]
     [DecidableEq Output] (ext : Input → Seed → Output) (y : Output) (f : Input → Bool) :
     subsetDev ext y f = ∑ x ∈ Finset.univ.filter (fun x : Input => f x = true),
@@ -220,88 +200,6 @@ private lemma subsetDev_eq_sum_filter [Fintype Input] [Fintype Seed] [Fintype Ou
     cases f x <;> simp only [bitVal_true, bitVal_false, mul_one, mul_zero, ↓reduceIte,
       Bool.false_eq_true]
   simp_rw [hpt, Finset.sum_ite, Finset.sum_const_zero, add_zero]
-
-private lemma sum_abs_subsetDev_le_trivial [Fintype Input] [Fintype Seed] [Fintype Output]
-    [Nonempty Output] [DecidableEq Output] (ext : Input → Seed → Output) (f : Input → Bool) :
-    ∑ y : Output, |subsetDev ext y f| ≤
-      2 * (Fintype.card Seed : ℝ) * (Finset.univ.filter fun x : Input => f x = true).card := by
-  set A := Finset.univ.filter fun x : Input => f x = true
-  have h1 (y : Output) : |subsetDev ext y f| ≤
-      ∑ x ∈ A, ((extDeg ext x y : ℝ) + (Fintype.card Seed : ℝ) / Fintype.card Output) := by
-    rw [subsetDev_eq_sum_filter]
-    refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun x _ => ?_)
-    have hnn1 : (0 : ℝ) ≤ extDeg ext x y := Nat.cast_nonneg _
-    have hnn2 : (0 : ℝ) ≤ (Fintype.card Seed : ℝ) / Fintype.card Output := by positivity
-    exact (abs_sub _ _).trans (by rw [abs_of_nonneg hnn1, abs_of_nonneg hnn2])
-  calc ∑ y : Output, |subsetDev ext y f|
-      ≤ ∑ y : Output, ∑ x ∈ A,
-          ((extDeg ext x y : ℝ) + (Fintype.card Seed : ℝ) / Fintype.card Output) :=
-        Finset.sum_le_sum fun y _ => h1 y
-    _ = ∑ x ∈ A, ((∑ y : Output, (extDeg ext x y : ℝ)) +
-          ∑ _y : Output, (Fintype.card Seed : ℝ) / Fintype.card Output) := by
-        rw [Finset.sum_comm]; exact Finset.sum_congr rfl fun x _ => Finset.sum_add_distrib
-    _ = 2 * (Fintype.card Seed : ℝ) * A.card := by
-        have hM0 : (Fintype.card Output : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-        have hrow (x : Input) (_ : x ∈ A) : (∑ y : Output, (extDeg ext x y : ℝ)) +
-            ∑ _y : Output, (Fintype.card Seed : ℝ) / Fintype.card Output =
-              2 * (Fintype.card Seed : ℝ) := by
-          rw [← Nat.cast_sum, sum_extDeg, Finset.sum_const, Finset.card_univ, nsmul_eq_mul,
-            mul_div_cancel₀ _ hM0]; ring
-        rw [Finset.sum_congr rfl hrow, Finset.sum_const, nsmul_eq_mul]; ring
-
-private noncomputable def halfMeanCoin (Input : Type*) [Fintype Input] {K : ℕ}
-    (hK : 1 ≤ K) (hKN : 4 * K ≤ Fintype.card Input) : unitInterval :=
-  ⟨(2 * (K : ℝ)) / Fintype.card Input,
-    ⟨by positivity, (div_le_one (by cast_linarith)).mpr (by cast_linarith)⟩⟩
-
-private lemma halfMeanCoin_mul_card [Fintype Input] {K : ℕ}
-    (hK : 1 ≤ K) (hKN : 4 * K ≤ Fintype.card Input) :
-    ((halfMeanCoin Input hK hKN : unitInterval) : ℝ) * Fintype.card Input = 2 * K := by
-  have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith
-  dsimp [halfMeanCoin]; field_simp [hNpos.ne']
-
-private lemma bernoulli_card_lt_half_mean_prob [Fintype Input] [DecidableEq Input]
-    {K : ℕ} (hK : 1 ≤ K) (hKN : 4 * K ≤ Fintype.card Input) :
-    let p := halfMeanCoin Input hK hKN
-    (K : ℝ) * ∑ f : Input → Bool, ((PMF.pi fun _ : Input => PMF.coin p) f).toReal *
-        (if (Finset.univ.filter fun x => f x = true).card < K then (1 : ℝ) else 0) ≤ 2 := by
-  intro p
-  set π := PMF.pi fun _ : Input => PMF.coin p
-  have hKpos : (0 : ℝ) < K := by cast_linarith
-  have hpN := halfMeanCoin_mul_card hK hKN
-  have hcheb := sum_mul_ite_le_sum_mul_sq_div π (fun f => ∑ x : Input, bitVal ℝ (f x))
-    (2 * K) hKpos (fun f => (Finset.univ.filter fun x => f x = true).card < K) fun f hf => by
-      have hsum : ∑ x : Input, bitVal ℝ (f x) =
-          ((Finset.univ.filter fun x => f x = true).card : ℝ) := by
-        rw [Finset.card_filter, Nat.cast_sum]
-        exact Finset.sum_congr rfl fun x _ => by cases f x <;> simp
-      rw [hsum, abs_sub_comm, abs_of_nonneg (by cast_linarith)]; cast_linarith
-  have hvar_eq : ∑ f : Input → Bool, (π f).toReal * ((∑ x, bitVal ℝ (f x)) - 2 * K) ^ 2 =
-      (p : ℝ) * (1 - (p : ℝ)) * Fintype.card Input := by
-    have hdiff (f : Input → Bool) :
-        (∑ x : Input, bitVal ℝ (f x)) - 2 * K =
-          ∑ x : Input, (1 : ℝ) * (bitVal ℝ (f x) - (p : ℝ)) := by
-      simp only [one_mul, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
-      dsimp only [p]
-      rw [mul_comm _ ((halfMeanCoin Input hK hKN : unitInterval) : ℝ), hpN]
-    simp_rw [hdiff]
-    simpa only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, one_pow, mul_one] using
-      sum_pi_coin_bitVal_var p (fun _ : Input => (1 : ℝ))
-  have hvar_le : ∑ f, (π f).toReal * ((∑ x, bitVal ℝ (f x)) - 2 * K) ^ 2 ≤ 2 * (K : ℝ) := by
-    rw [hvar_eq, show (p : ℝ) * (1 - (p : ℝ)) * Fintype.card Input = (1 - (p : ℝ)) * (2 * K) by
-      rw [← hpN]; ring]
-    nlinarith [p.property.1]
-  have h1 : (K : ℝ) * ((K : ℝ) * ∑ f, (π f).toReal *
-      (if (Finset.univ.filter fun x => f x = true).card < K then (1 : ℝ) else 0)) ≤
-      (K : ℝ) * 2 := by
-    have h2 : ∑ f, (π f).toReal *
-        (if (Finset.univ.filter fun x => f x = true).card < K then (1 : ℝ) else 0) ≤
-        2 * (K : ℝ) / (K : ℝ) ^ 2 :=
-      hcheb.trans (div_le_div_of_nonneg_right hvar_le (sq_nonneg _))
-    have h3 := mul_le_mul_of_nonneg_left h2 (sq_nonneg (K : ℝ))
-    rw [mul_div_cancel₀ _ (sq_pos_of_pos hKpos).ne'] at h3
-    linarith
-  exact le_of_mul_le_mul_left h1 hKpos
 
 private lemma sqrt_extDeg_le_two_mul_centered [Fintype Input] [Fintype Seed] [Fintype Output]
     [Nonempty Output] [DecidableEq Output] (ext : Input → Seed → Output)
@@ -381,11 +279,10 @@ section Dispersers
 
 variable {Input Seed Output : Type*}
 
-open Classical in
 /-- A **`(K, ε)`-disperser** over `Input → Seed → Output` (graph-style non-strict version of
 [RadhakrishnanTaShma2000, Def. 1.2, p. 3]): every set `A` of at least `K` inputs has image of size
 at least `(1 - ε) * |Output|` under all seeds. -/
-@[expose] def IsDisperser [Fintype Seed] [Fintype Output]
+@[expose] def IsDisperser [Fintype Seed] [Fintype Output] [DecidableEq Output]
     (disp : Input → Seed → Output) (K : ℕ) (ε : ℝ) : Prop :=
   ∀ A : Finset Input, K ≤ A.card →
     (1 - ε) * Fintype.card Output ≤ (A.biUnion fun x => Finset.univ.image (disp x)).card
@@ -400,7 +297,7 @@ private lemma extractor_eps_nonneg [Fintype Input] [Fintype Seed] [Nonempty Seed
 
 /-- Every `(k, ε)`-extractor with `k ≤ log₂ K` (`1 ≤ K`) is a `(K, ε)`-disperser. -/
 theorem isExtractor_isDisperser [Fintype Seed] [Nonempty Seed] [Fintype Output] [Nonempty Output]
-    {ext : Input → Seed → Output} {k ε : ℝ} {K : ℕ}
+    [DecidableEq Output] {ext : Input → Seed → Output} {k ε : ℝ} {K : ℕ}
     (hext : IsExtractor ext k ε) (hK : 1 ≤ K) (hk : k ≤ Real.logb 2 K) :
     IsDisperser ext K ε := by
   classical
@@ -438,7 +335,7 @@ theorem isExtractor_isDisperser [Fintype Seed] [Nonempty Seed] [Fintype Output] 
 
 open Classical in
 private theorem disperser_avoid_card_lt [Fintype Input] [Fintype Seed] [Fintype Output]
-    {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
+    [DecidableEq Output] {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
     (hdisp : IsDisperser disp K ε) (T : Finset Output)
     (hT : T.card = ⌊ε * Fintype.card Output⌋₊ + 1) :
     (Finset.univ.filter fun x : Input =>
@@ -466,7 +363,7 @@ private theorem disperser_avoid_card_lt [Fintype Input] [Fintype Seed] [Fintype 
 any `(K, ε)`-disperser satisfies `N * C(M - D, t) ≤ (K - 1) * C(M, t)` where
 `t = ⌊ε * M⌋₊ + 1`. -/
 theorem disperser_choose_bound [Fintype Input] [Fintype Seed] [Fintype Output]
-    {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
+    [DecidableEq Output] {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
     (hdisp : IsDisperser disp K ε) :
     Fintype.card Input *
         Nat.choose (Fintype.card Output - Fintype.card Seed) (⌊ε * Fintype.card Output⌋₊ + 1) ≤
@@ -511,7 +408,7 @@ theorem disperser_choose_bound [Fintype Input] [Fintype Seed] [Fintype Output]
   omega
 
 private lemma disperser_ratio_lt [Fintype Input] [Nonempty Input] [Fintype Seed]
-    [Fintype Output] {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
+    [Fintype Output] [DecidableEq Output] {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
     (hdisp : IsDisperser disp K ε)
     (htD : ⌊ε * Fintype.card Output⌋₊ + 1 ≤ Fintype.card Output - Fintype.card Seed) :
     2 ≤ K ∧ (Fintype.card Input : ℝ) / K <
@@ -543,11 +440,13 @@ private lemma disperser_ratio_lt [Fintype Input] [Nonempty Input] [Fintype Seed]
   exact_mod_cast (by simpa only [mul_comm] using hch_strict :
     N * Nat.choose (M - D) t < Nat.choose M t * K)
 
-/-- Non-asymptotic logarithmic seed lower bound for dispersers (`t`-form) for the `ε < 1 / 2`
-branch of [RadhakrishnanTaShma2000, Theorem 1.5(a), p. 4; App. A, pp. 15–16]. Note that
-`htM : 2 * (⌊ε * M⌋₊ + 1) ≤ M` forces `ε < 1 / 2` (vacuous for `ε ≥ 1 / 2`). -/
+/-- Non-asymptotic logarithmic seed lower bound for dispersers (`t`-form) for the
+`0 ≤ ε < ⌊M / 2⌋ / M` guard of [RadhakrishnanTaShma2000, Theorem 1.5(a), p. 4; App. A, pp. 15–16].
+Note that `htM : 2 * (⌊ε * M⌋₊ + 1) ≤ M` requires `ε < ⌊M / 2⌋ / M` (strictly stronger than
+`ε < 1 / 2` for odd `M`; `disperser_seed_lower_bound` covers the full `1 / M ≤ ε < 1 / 2`
+branch). -/
 theorem disperser_seed_lower_bound_t [Fintype Input] [Nonempty Input] [Fintype Seed]
-    [Fintype Output] {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
+    [Fintype Output] [DecidableEq Output] {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
     (hdisp : IsDisperser disp K ε)
     (hDM : 2 * Fintype.card Seed ≤ Fintype.card Output)
     (htM : 2 * (⌊ε * Fintype.card Output⌋₊ + 1) ≤ Fintype.card Output) :
@@ -561,44 +460,61 @@ theorem disperser_seed_lower_bound_t [Fintype Input] [Nonempty Input] [Fintype S
   have hlog := Real.log_lt_log (div_pos hNpos hKpos) (hratio_lt.trans_le hexp)
   rwa [Real.log_exp] at hlog
 
-/-- Explicit non-asymptotic disperser seed lower bound `D ≥ log (N / K) / (32 * ε)` for the
+/-- Explicit non-asymptotic disperser seed lower bound `D ≥ log (N / K) / (32 * ε)` for the full
 `1 / M ≤ ε < 1 / 2` branch of [RadhakrishnanTaShma2000, Theorem 1.5(a), p. 4; App. A, pp. 15–16],
-assuming `1 ≤ ε * M`, `2 * D ≤ M`, and `2 * t ≤ M` (`t = ⌊ε * M⌋₊ + 1`, forcing `ε < 1 / 2`).
-The `ε > 1 / 2` branch of Theorem 1.5(a) and Theorem 1.5(b) are not covered and are tracked in
-#13959. -/
+assuming `1 ≤ ε * M`, `2 * D ≤ M`, and `ε < 1 / 2` (`ε = 1 / 2` fails under non-strict
+`IsDisperser`; the `ε > 1 / 2` branch of Theorem 1.5(a) and Theorem 1.5(b) are not covered and are
+tracked in #13959). -/
 theorem disperser_seed_lower_bound [Fintype Input] [Nonempty Input] [Fintype Seed]
-    [Fintype Output] {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
+    [Fintype Output] [DecidableEq Output] {disp : Input → Seed → Output} {K : ℕ} {ε : ℝ}
     (hdisp : IsDisperser disp K ε) (hεM : 1 ≤ ε * Fintype.card Output)
-    (hDM : 2 * Fintype.card Seed ≤ Fintype.card Output)
-    (htM : 2 * (⌊ε * Fintype.card Output⌋₊ + 1) ≤ Fintype.card Output) :
+    (hDM : 2 * Fintype.card Seed ≤ Fintype.card Output) (hε1 : ε < 1 / 2) :
     Real.log ((Fintype.card Input : ℝ) / K) / (32 * ε) ≤ Fintype.card Seed := by
-  have hlt := disperser_seed_lower_bound_t hdisp hDM htM
   set M := Fintype.card Output
   set D := Fintype.card Seed
+  set t := ⌊ε * M⌋₊ + 1
+  have hMpos_nat : 1 ≤ M := by
+    by_contra h0
+    have hM0 : M = 0 := by omega
+    have hMR : (Fintype.card Output : ℝ) = 0 := by exact_mod_cast hM0
+    rw [hMR, mul_zero] at hεM
+    linarith
   have hMpos : (0 : ℝ) < M := by cast_linarith
   have hε0 : 0 < ε := by
     by_contra hle
-    have hle' : ε ≤ 0 := not_lt.mp hle
-    have : ε * M ≤ 0 := mul_nonpos_of_nonpos_of_nonneg hle' hMpos.le
+    have : ε * M ≤ 0 := mul_nonpos_of_nonpos_of_nonneg (not_lt.mp hle) hMpos.le
     linarith
-  have ht_le : ((⌊ε * M⌋₊ + 1 : ℕ) : ℝ) ≤ 2 * ε * M := by
-    cast_linarith [Nat.floor_le (show (0 : ℝ) ≤ ε * M by positivity)]
-  have hupper : 16 * (D : ℝ) * (⌊ε * M⌋₊ + 1 : ℕ) / M ≤ 32 * ε * D := by
-    rw [div_le_iff₀ hMpos]
-    have hDnn : (0 : ℝ) ≤ D := Nat.cast_nonneg D
-    nlinarith
-  exact (div_le_iff₀ (by positivity : (0 : ℝ) < 32 * ε)).mpr (by linarith)
-
-/-- **Sharpness witness for weak extractors**: outputting the seed unchanged
-(`ext x s = s`, with `Output = Seed`, so `M = D`) is a `(0, 0)`-extractor for any input space.
-This shows `D < M` (such as `2 * D ≤ M`) is strictly necessary for weak extractor lower bounds. -/
-theorem weakExtractor_seed_passthrough (Input Seed : Type*) [Fintype Seed] [Nonempty Seed] :
-    IsExtractor (fun (_ : Input) (s : Seed) => s) 0 0 := by
-  intro source _
-  have heq : (source.bind fun _ => (PMF.uniformOfFintype Seed).map fun s => s) =
-      PMF.uniformOfFintype Seed := by
-    rw [show (fun s : Seed => s) = id from rfl, PMF.map_id, PMF.bind_const]
-  rw [heq, dist_self]
+  have ht0_lt : 2 * (t - 1) < M := by
+    have hltR : (2 : ℝ) * (⌊ε * M⌋₊ : ℝ) < M := by
+      nlinarith [Nat.floor_le (show (0 : ℝ) ≤ ε * M by positivity)]
+    have hltN : 2 * ⌊ε * M⌋₊ < M := by exact_mod_cast hltR
+    simpa [t] using hltN
+  by_cases htM : 2 * t ≤ M
+  · have hlt := disperser_seed_lower_bound_t hdisp hDM htM
+    have ht_le : ((⌊ε * M⌋₊ + 1 : ℕ) : ℝ) ≤ 2 * ε * M := by
+      cast_linarith [Nat.floor_le (show (0 : ℝ) ≤ ε * M by positivity)]
+    have hupper : 16 * (D : ℝ) * (⌊ε * M⌋₊ + 1 : ℕ) / M ≤ 32 * ε * D := by
+      rw [div_le_iff₀ hMpos]
+      have hDnn : (0 : ℝ) ≤ D := Nat.cast_nonneg D
+      nlinarith
+    exact (div_le_iff₀ (by positivity : (0 : ℝ) < 32 * ε)).mpr (by linarith)
+  · obtain ⟨hK_ge2, hratio_lt⟩ := disperser_ratio_lt hdisp (by omega : t ≤ M - D)
+    have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith [Fintype.card_pos (α := Input)]
+    have hKpos : (0 : ℝ) < K := by cast_linarith
+    have hexp9 := choose_div_choose_odd_le_exp hDM (by omega : 1 ≤ t) (not_le.mp htM) ht0_lt
+    have ht1_nat : 1 ≤ t - 1 :=
+      show 1 ≤ ⌊ε * M⌋₊ from Nat.le_floor (by simpa only [Nat.cast_one] using hεM)
+    have hM_le_3d : (M : ℝ) ≤ 3 * ((t - 1 : ℕ) : ℝ) := by
+      exact_mod_cast (by omega : M ≤ 3 * (t - 1))
+    have hfl_ge : ((t - 1 : ℕ) : ℝ) ≤ ε * M := by
+      simpa [t] using Nat.floor_le (by positivity : (0 : ℝ) ≤ ε * M)
+    have hε3 : 1 / 3 ≤ ε := by nlinarith
+    have hexp : (Nat.choose M t : ℝ) / (Nat.choose (M - D) t : ℝ) ≤ Real.exp (32 * ε * D) :=
+      hexp9.trans (Real.exp_le_exp.mpr
+        (by have hDnn : (0 : ℝ) ≤ D := Nat.cast_nonneg D; nlinarith))
+    have hlog := Real.log_lt_log (div_pos hNpos hKpos) (hratio_lt.trans_le hexp)
+    rw [Real.log_exp] at hlog
+    exact (div_le_iff₀ (by positivity : (0 : ℝ) < 32 * ε)).mpr (by linarith)
 
 end Dispersers
 
@@ -644,85 +560,6 @@ private lemma extractor_radTest_sum_le [Fintype Seed] [Nonempty Seed]
       ≤ (A.card : ℝ) * (2 * ε) := mul_le_mul_of_nonneg_left habs (Nat.cast_nonneg _)
     _ = 2 * ε * A.card := by ring
 
-private lemma extractor_sum_abs_radTest_le [Fintype Input] [Fintype Seed] [Nonempty Seed]
-    [Fintype Output] [Nonempty Output] [DecidableEq Output]
-    {ext : Input → Seed → Output} {k ε : ℝ} {K : ℕ}
-    (hext : IsExtractor ext k ε) (hK : 1 ≤ K) (hk : k ≤ Real.logb 2 K)
-    (hKN : 2 * K ≤ Fintype.card Input) (r : Output → Bool) :
-    ∑ x : Input, |radTest ext x r| ≤ 6 * ε * Fintype.card Input := by
-  set P := Finset.univ.filter fun x : Input => 0 ≤ radTest ext x r
-  set Q := Finset.univ.filter fun x : Input => ¬0 ≤ radTest ext x r
-  have hPQ_card : P.card + Q.card = Fintype.card Input := by
-    rw [Finset.card_filter_add_card_filter_not, Finset.card_univ]
-  set Spos := ∑ x ∈ P, radTest ext x r
-  set Sneg := ∑ x ∈ Q, (-radTest ext x r)
-  have hSneg_nn : 0 ≤ Sneg := Finset.sum_nonneg fun x hx => by
-    have := not_le.mp (Finset.mem_filter.mp hx).2; linarith
-  have habs_sum : ∑ x : Input, |radTest ext x r| = Spos + Sneg := by
-    have hsplit := Finset.sum_filter_add_sum_filter_not Finset.univ
-      (fun x : Input => 0 ≤ radTest ext x r) (fun x => |radTest ext x r|)
-    have h1 : ∑ x ∈ P, |radTest ext x r| = Spos :=
-      Finset.sum_congr rfl fun x hx => abs_of_nonneg (Finset.mem_filter.mp hx).2
-    have h2 : ∑ x ∈ Q, |radTest ext x r| = Sneg :=
-      Finset.sum_congr rfl fun x hx => abs_of_neg (not_le.mp (Finset.mem_filter.mp hx).2)
-    linarith
-  have hdiff_sum : ∑ x : Input, radTest ext x r = Spos - Sneg := by
-    have hsplit := Finset.sum_filter_add_sum_filter_not Finset.univ
-      (fun x : Input => 0 ≤ radTest ext x r) (fun x => radTest ext x r)
-    have hneg : ∑ x ∈ Q, radTest ext x r = -Sneg := by
-      simp only [Sneg, Finset.sum_neg_distrib, neg_neg]
-    linarith
-  have hall := extractor_radTest_sum_le hext hK hk
-    (by simp only [Finset.card_univ]; omega : K ≤ (Finset.univ : Finset Input).card) r
-  simp only [Finset.card_univ] at hall; rw [hdiff_sum] at hall
-  have hall_b := abs_le.mp hall
-  have hε_nn : 0 ≤ ε := extractor_eps_nonneg hext hK hk (by omega)
-  by_cases hP : K ≤ P.card
-  · have hPb := (abs_le.mp (extractor_radTest_sum_le hext hK hk hP r)).2
-    have hPle : (P.card : ℝ) ≤ Fintype.card Input := by exact_mod_cast Finset.card_le_univ P
-    cast_nlinarith [Finset.card_le_univ P]
-  · have hQ : K ≤ Q.card := by omega
-    have hQb := extractor_radTest_sum_le hext hK hk hQ r
-    have h1 : |∑ x ∈ Q, radTest ext x r| = Sneg := by
-      rw [show ∑ x ∈ Q, radTest ext x r = -Sneg by
-          simp only [Sneg, Finset.sum_neg_distrib, neg_neg], abs_neg, abs_of_nonneg hSneg_nn]
-    rw [h1] at hQb
-    cast_nlinarith [Finset.card_le_univ Q]
-
-private lemma extBias_sq_sum_ge [Fintype Seed] [Nonempty Seed] [Fintype Output] [Nonempty Output]
-    [DecidableEq Output] (ext : Input → Seed → Output) (x : Input)
-    (hDM : 2 * Fintype.card Seed ≤ Fintype.card Output) :
-    (2 * (Fintype.card Seed : ℝ))⁻¹ ≤ ∑ y : Output, (extBias ext x y) ^ 2 := by
-  have hid : ∑ y : Output, (extBias ext x y) ^ 2 =
-      (∑ y : Output, (extProb ext x y) ^ 2) - (Fintype.card Output : ℝ)⁻¹ := by
-    have hexp (y : Output) : (extBias ext x y) ^ 2 =
-        (extProb ext x y) ^ 2 - 2 * (Fintype.card Output : ℝ)⁻¹ * extProb ext x y +
-          ((Fintype.card Output : ℝ)⁻¹) ^ 2 := by dsimp [extBias]; ring
-    simp_rw [hexp, Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.mul_sum, sum_extProb,
-      Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
-    have hM0 : (Fintype.card Output : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-    field_simp [hM0]; ring
-  set Sx : Finset Output := Finset.univ.image (ext x)
-  have hSx_card : (Sx.card : ℝ) ≤ Fintype.card Seed := by
-    exact_mod_cast Finset.card_image_le.trans (by simp only [Finset.card_univ, le_refl])
-  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Sx (fun _ => (1 : ℝ)) (fun y => extProb ext x y)
-  simp only [one_mul, one_pow, Finset.sum_const, nsmul_eq_mul, mul_one] at hcs
-  rw [show ∑ y ∈ Sx, extProb ext x y = 1 from sum_extProb_image ext x, one_pow] at hcs
-  have hsub : ∑ y ∈ Sx, (extProb ext x y) ^ 2 ≤ ∑ y : Output, (extProb ext x y) ^ 2 :=
-    Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ Sx) fun _ _ _ => sq_nonneg _
-  have hDpos : (0 : ℝ) < Fintype.card Seed := by cast_linarith [Fintype.card_pos (α := Seed)]
-  have hp2_ge : (Fintype.card Seed : ℝ)⁻¹ ≤ ∑ y : Output, (extProb ext x y) ^ 2 := by
-    rw [inv_le_iff_one_le_mul₀' hDpos]
-    calc (1 : ℝ) ≤ (Sx.card : ℝ) * ∑ y ∈ Sx, (extProb ext x y) ^ 2 := hcs
-      _ ≤ (Fintype.card Seed : ℝ) * ∑ y : Output, (extProb ext x y) ^ 2 :=
-          mul_le_mul hSx_card hsub (Finset.sum_nonneg fun _ _ => sq_nonneg _) hDpos.le
-  have hMinv : (Fintype.card Output : ℝ)⁻¹ ≤ (2 * (Fintype.card Seed : ℝ))⁻¹ :=
-    inv_anti₀ (by positivity) (by exact_mod_cast hDM)
-  have hhalf : (2 * (Fintype.card Seed : ℝ))⁻¹ =
-      (Fintype.card Seed : ℝ)⁻¹ - (2 * (Fintype.card Seed : ℝ))⁻¹ := by
-    field_simp [hDpos.ne']; ring
-  linarith
-
 private lemma extractor_one_le_mul_eps_sq [Fintype Input] [Fintype Seed] [Nonempty Seed]
     [Fintype Output] [Nonempty Output]
     {ext : Input → Seed → Output} {k ε : ℝ} {K : ℕ}
@@ -732,6 +569,7 @@ private lemma extractor_one_le_mul_eps_sq [Fintype Input] [Fintype Seed] [Nonemp
   classical
   have hDpos : (0 : ℝ) < Fintype.card Seed := by cast_linarith [Fintype.card_pos (α := Seed)]
   have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith
+  have hε_nn : 0 ≤ ε := extractor_eps_nonneg hext hK hk (by omega)
   have hkh (x : Input) : (Real.sqrt (4 * (Fintype.card Seed : ℝ)))⁻¹ ≤
       ∑ r : Output → Bool, ((PMF.uniformOfFintype (Output → Bool)) r).toReal *
         |radTest ext x r| := by
@@ -740,15 +578,22 @@ private lemma extractor_one_le_mul_eps_sq [Fintype Input] [Fintype Seed] [Nonemp
     set L := ∑ r : Output → Bool, ((PMF.uniformOfFintype (Output → Bool)) r).toReal *
       |radTest ext x r|
     have hL : 0 ≤ L := Finset.sum_nonneg fun _ _ => mul_nonneg ENNReal.toReal_nonneg (abs_nonneg _)
-    have hkk' : ∑ y : Output, (extBias ext x y) ^ 2 ≤ 2 * L ^ 2 := hkk
-    have h2 := extBias_sq_sum_ge ext x hDM
-    have hsq : ((Real.sqrt (4 * (Fintype.card Seed : ℝ)))⁻¹) ^ 2 ≤ L ^ 2 := by
-      rw [inv_pow, Real.sq_sqrt (by positivity)]
-      have hinv : (4 * (Fintype.card Seed : ℝ))⁻¹ = (2 * (Fintype.card Seed : ℝ))⁻¹ / 2 := by
-        field_simp [hDpos.ne']; norm_num
-      linarith
-    have h1 := Real.sqrt_le_sqrt hsq
-    rwa [Real.sqrt_sq (by positivity), Real.sqrt_sq hL] at h1
+    have h2 : (2 * (Fintype.card Seed : ℝ))⁻¹ ≤ ∑ y : Output, (extBias ext x y) ^ 2 := by
+      simpa only [extBias, one_div] using inv_two_mul_le_sum_sq_sub_uniform (extProb ext x)
+        (Finset.univ.image (ext x)) (sum_extProb ext x) (sum_extProb_image ext x)
+        Fintype.card_pos
+        (Finset.card_image_le.trans (by simp only [Finset.card_univ, le_refl])) hDM
+    have hsq : (4 * (Fintype.card Seed : ℝ))⁻¹ ≤ L ^ 2 := by
+      have hkk' : ∑ y : Output, (extBias ext x y) ^ 2 ≤ 2 * L ^ 2 := hkk
+      linarith [show (4 * (Fintype.card Seed : ℝ))⁻¹ = (2 * (Fintype.card Seed : ℝ))⁻¹ / 2 by
+        field_simp [hDpos.ne']; norm_num]
+    rw [← Real.sqrt_inv, ← Real.sqrt_sq hL]
+    exact Real.sqrt_le_sqrt hsq
+  have habs_rad (r : Output → Bool) :
+      ∑ x : Input, |radTest ext x r| ≤ 6 * ε * Fintype.card Input := by
+    simpa only [show (3 : ℝ) * (2 * ε) * Fintype.card Input = 6 * ε * Fintype.card Input by ring]
+      using sum_abs_le_three_mul_of_subset_sum_le (u := fun x => radTest ext x r)
+        (by linarith) hKN fun A hA => extractor_radTest_sum_le hext hK hk hA r
   have havg : (Fintype.card Input : ℝ) * (Real.sqrt (4 * (Fintype.card Seed : ℝ)))⁻¹ ≤
       6 * ε * Fintype.card Input := by
     calc (Fintype.card Input : ℝ) * (Real.sqrt (4 * (Fintype.card Seed : ℝ)))⁻¹
@@ -763,73 +608,13 @@ private lemma extractor_one_le_mul_eps_sq [Fintype Input] [Fintype Seed] [Nonemp
       _ ≤ ∑ r : Output → Bool, ((PMF.uniformOfFintype (Output → Bool)) r).toReal *
             (6 * ε * Fintype.card Input) :=
           Finset.sum_le_sum fun r _ =>
-            mul_le_mul_of_nonneg_left (extractor_sum_abs_radTest_le hext hK hk hKN r)
-              ENNReal.toReal_nonneg
+            mul_le_mul_of_nonneg_left (habs_rad r) ENNReal.toReal_nonneg
       _ = 6 * ε * Fintype.card Input := by rw [← Finset.sum_mul, sum_toReal, one_mul]
   have hinv_le : (Real.sqrt (4 * (Fintype.card Seed : ℝ)))⁻¹ ≤ 6 * ε := by nlinarith
-  have hsq : ((Real.sqrt (4 * (Fintype.card Seed : ℝ)))⁻¹) ^ 2 ≤ (6 * ε) ^ 2 :=
-    pow_le_pow_left₀ (by positivity) hinv_le 2
-  rw [inv_pow, Real.sq_sqrt (by positivity : (0 : ℝ) ≤ 4 * Fintype.card Seed)] at hsq
-  have hmul := mul_le_mul_of_nonneg_left hsq (by positivity : (0 : ℝ) ≤ 4 * Fintype.card Seed)
-  rw [mul_inv_cancel₀ (by positivity : (4 : ℝ) * Fintype.card Seed ≠ 0)] at hmul
-  linarith
-
-private lemma radTest_tail_large_var [Fintype Seed] [Fintype Output] [DecidableEq Output]
-    (ext : Input → Seed → Output) (x : Input) {ε : ℝ} (hε0 : 0 < ε)
-    (hV : 8 * ε ^ 2 ≤ ∑ y : Output, (extBias ext x y) ^ 2) :
-    (1 / 24 : ℝ) ≤ ∑ r ∈ Finset.univ.filter (fun r : Output → Bool => 2 * ε < radTest ext x r),
-      ((PMF.uniformOfFintype (Output → Bool)) r).toReal := by
-  set V := ∑ y : Output, (extBias ext x y) ^ 2
-  have hm2 : 𝔼 r : Output → Bool, (radTest ext x r) ^ 2 = V :=
-    expect_sq_sum_mul_signVal (extBias ext x)
-  have hm4 : 𝔼 r : Output → Bool, (radTest ext x r) ^ 4 ≤
-      3 * (𝔼 r : Output → Bool, (radTest ext x r) ^ 2) ^ 2 := by
-    rw [hm2]; simpa only [radTest] using expect_sum_mul_signVal_pow_four_le (extBias ext x)
-  have hVpos : 0 < 𝔼 r : Output → Bool, (radTest ext x r) ^ 2 := by
-    rw [hm2]; exact lt_of_lt_of_le (by positivity : (0 : ℝ) < 8 * ε ^ 2) hV
-  have hsqrt2 : (0 : ℝ) < Real.sqrt 2 := Real.sqrt_pos.mpr (by norm_num)
-  have hpz := Fintype.sq_one_sub_sq_le_mul_dens_of_expect_pow_four_le hm4 hVpos
-    (t := 1 / Real.sqrt 2) (by positivity)
-    ((div_le_one hsqrt2).mpr (Real.one_le_sqrt.mpr (by norm_num)))
-  rw [hm2, div_pow, one_pow, Real.sq_sqrt (by norm_num)] at hpz
-  set Gpos := Finset.univ.filter (fun r : Output → Bool => 2 * ε < radTest ext x r)
-  set Gneg := Finset.univ.filter (fun r : Output → Bool => radTest ext x r < -(2 * ε))
-  have hsub : Finset.univ.filter (fun r : Output → Bool =>
-      1 / Real.sqrt 2 * Real.sqrt V < |radTest ext x r|) ⊆ Gpos ∪ Gneg := by
-    intro r hr
-    have hgt := (Finset.mem_filter.mp hr).2
-    have h2ε_le : 2 * ε ≤ 1 / Real.sqrt 2 * Real.sqrt V := by
-      have hV_nn : 0 ≤ V := Finset.sum_nonneg fun _ _ => sq_nonneg _
-      have hsq : (2 * ε) ^ 2 ≤ (1 / Real.sqrt 2 * Real.sqrt V) ^ 2 := by
-        rw [mul_pow, mul_pow, div_pow, one_pow, Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2),
-          Real.sq_sqrt hV_nn]
-        linarith
-      have h1 := Real.sqrt_le_sqrt hsq
-      rwa [Real.sqrt_sq (by linarith), Real.sqrt_sq (by positivity)] at h1
-    rcases lt_abs.mp (h2ε_le.trans_lt hgt) with hpos | hneg
-    · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hpos⟩)
-    · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _, by linarith⟩)
-  have hdens_le : (1 / 12 : ℝ) ≤ (Finset.univ.filter (fun r : Output → Bool =>
-      1 / Real.sqrt 2 * Real.sqrt V < |radTest ext x r|)).dens := by linarith
-  have hdens_eq (S : Finset (Output → Bool)) : (S.dens : ℝ) =
-      ∑ r ∈ S, ((PMF.uniformOfFintype (Output → Bool)) r).toReal := by
-    simp only [Finset.nnratCast_dens, Finset.sum_const, nsmul_eq_mul,
-      PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast, div_eq_mul_inv]
-  have hsym : ∑ r ∈ Gneg, ((PMF.uniformOfFintype (Output → Bool)) r).toReal =
-      ∑ r ∈ Gpos, ((PMF.uniformOfFintype (Output → Bool)) r).toReal := by
-    let negR : (Output → Bool) → (Output → Bool) := fun r y => !(r y)
-    have hinv : Function.Involutive negR := fun r => by ext y; simp only [negR, Bool.not_not]
-    have hrad_neg (r : Output → Bool) : radTest ext x (negR r) = -radTest ext x r := by
-      simp only [radTest, negR, signVal_not, mul_neg, Finset.sum_neg_distrib]
-    refine Finset.sum_nbij negR (fun r hr => ?_) (fun _ _ _ _ h => hinv.injective h)
-      (fun r hr => ⟨negR r, ?_, hinv r⟩) (fun _ _ => by simp only [PMF.uniformOfFintype_apply]) <;>
-    · simp only [Gpos, Gneg, Finset.mem_coe, Finset.mem_filter, Finset.mem_univ, true_and,
-        hrad_neg] at hr ⊢
-      linarith
-  have hle := (hdens_le.trans_eq (hdens_eq _)).trans
-    (Finset.sum_le_sum_of_subset_of_nonneg hsub fun _ _ _ => ENNReal.toReal_nonneg)
-  rw [Finset.sum_union (by rw [Finset.disjoint_filter]; intro r _ h1 h2; linarith), hsym] at hle
-  linarith
+  have hsq : (4 * (Fintype.card Seed : ℝ))⁻¹ ≤ (6 * ε) ^ 2 := by
+    simpa only [inv_pow, Real.sq_sqrt (by positivity : (0 : ℝ) ≤ 4 * Fintype.card Seed)] using
+      pow_le_pow_left₀ (by positivity) hinv_le 2
+  linarith [(inv_le_iff_one_le_mul₀' (by positivity : (0 : ℝ) < 4 * Fintype.card Seed)).mp hsq]
 
 private lemma radTest_tilted_mean_eq [Fintype Seed] [Fintype Output] [DecidableEq Output]
     (ext : Input → Seed → Output) (x : Input) {ε : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1 / 16) :
@@ -957,26 +742,24 @@ private lemma radTest_tail_small_var [Fintype Seed] [Nonempty Seed] [Fintype Out
       _ ≤ 4 * (Fintype.card Seed : ℝ) * (6 * ε) ^ 2 := by gcongr
       _ = 144 * (Fintype.card Seed : ℝ) * ε ^ 2 := by ring
   have hcm := kl_change_of_measure_lower Q P hsupp E (c := 1 / 2) (by norm_num) hQE
+  have hlog4 : Real.log 4 = 2 * Real.log 2 := by
+    rw [show (4 : ℝ) = 2 ^ 2 by norm_num, Real.log_pow]; norm_num
   have hcm_eq : Real.exp (-((∑ r, (Q r).toReal * Real.log ((Q r).toReal / (P r).toReal)) +
       Real.log 2) / (1 / 2)) =
       (1 / 4 : ℝ) * Real.exp (-2 * ∑ r, (Q r).toReal * Real.log ((Q r).toReal / (P r).toReal)) := by
     rw [show -((∑ r, (Q r).toReal * Real.log ((Q r).toReal / (P r).toReal)) + Real.log 2) /
-        (1 / 2) = -Real.log (2 ^ 2) +
-          (-2 * ∑ r, (Q r).toReal * Real.log ((Q r).toReal / (P r).toReal)) by
-        rw [Real.log_pow]
-        norm_num
-        ring,
+        (1 / 2) = -Real.log 4 +
+          (-2 * ∑ r, (Q r).toReal * Real.log ((Q r).toReal / (P r).toReal)) by linarith,
       Real.exp_add, Real.exp_neg, Real.exp_log (by norm_num)]
     norm_num
   rw [hcm_eq] at hcm
   have hexp_mono : Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) ≤
       Real.exp (-2 * ∑ r, (Q r).toReal * Real.log ((Q r).toReal / (P r).toReal)) :=
     Real.exp_le_exp.mpr (by linarith)
-  have h124 : (1 / 24 : ℝ) * Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) ≤
-      (1 / 4 : ℝ) * Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) := by
-    have : 0 ≤ Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) := (Real.exp_pos _).le
-    linarith
-  exact h124.trans ((mul_le_mul_of_nonneg_left hexp_mono (by norm_num)).trans hcm)
+  exact (show (1 / 24 : ℝ) * Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) ≤
+      (1 / 4 : ℝ) * Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) by
+    have := (Real.exp_pos (-288 * (Fintype.card Seed : ℝ) * ε ^ 2)).le; linarith).trans
+    ((mul_le_mul_of_nonneg_left hexp_mono (by norm_num)).trans hcm)
 
 private lemma extractor_double_count_lt [Fintype Input] [Fintype Seed] [Nonempty Seed]
     [Fintype Output] [Nonempty Output]
@@ -990,13 +773,19 @@ private lemma extractor_double_count_lt [Fintype Input] [Fintype Seed] [Nonempty
       (1 / 24 : ℝ) * Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) ≤
         ∑ r ∈ Finset.univ.filter (fun r : Output → Bool => 2 * ε < radTest ext x r),
           ((PMF.uniformOfFintype (Output → Bool)) r).toReal := by
+    have hdens_eq (S : Finset (Output → Bool)) : (S.dens : ℝ) =
+        ∑ r ∈ S, ((PMF.uniformOfFintype (Output → Bool)) r).toReal := by
+      rw [Finset.dens_eq_card_div_card, NNRat.cast_div, NNRat.cast_natCast, NNRat.cast_natCast]
+      simp only [Finset.sum_const, nsmul_eq_mul, PMF.uniformOfFintype_apply, ENNReal.toReal_inv,
+        ENNReal.toReal_natCast, div_eq_mul_inv]
     by_cases hV : 8 * ε ^ 2 ≤ ∑ y : Output, (extBias ext x y) ^ 2
     · have hexp_le : Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) ≤ 1 := by
         rw [Real.exp_le_one_iff]
-        have hnn : (0 : ℝ) ≤ 288 * (Fintype.card Seed : ℝ) * ε ^ 2 := by positivity
+        have : (0 : ℝ) ≤ 288 * Fintype.card Seed * ε ^ 2 := by positivity
         linarith
       exact (show (1 / 24 : ℝ) * Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) ≤ 1 / 24 by
-        linarith).trans (radTest_tail_large_var ext x hε0 hV)
+          linarith).trans
+        ((rademacher_one_sided_tail_ge (extBias ext x) hε0 hV).trans_eq (hdens_eq _))
     · exact radTest_tail_small_var ext x hDM hε0 hε1 (not_le.mp hV)
   have hbad_lt (r : Output → Bool) :
       ((Finset.univ.filter fun x : Input => 2 * ε < radTest ext x r).card : ℝ) < K := by
@@ -1029,108 +818,43 @@ private lemma extractor_double_count_lt [Fintype Input] [Fintype Seed] [Nonempty
           mul_lt_mul_of_pos_left (hbad_lt r) (by simp [PMF.uniformOfFintype_apply])
     _ = K := by rw [← Finset.sum_mul, sum_toReal, one_mul]
 
-private lemma extractor_seed_lower_bound_small_eps [Fintype Input] [Fintype Seed] [Nonempty Seed]
-    [Fintype Output] [Nonempty Output]
+private lemma extractor_seed_lower_bound_small_eps [Fintype Input] [Nonempty Input]
+    [Fintype Seed] [Nonempty Seed] [Fintype Output] [Nonempty Output]
     {ext : Input → Seed → Output} {k ε : ℝ} {K : ℕ}
     (hext : IsExtractor ext k ε) (hK : 1 ≤ K) (hk : k ≤ Real.logb 2 K)
-    (hKN : 2 * K ≤ Fintype.card Input) (hDM : 2 * Fintype.card Seed ≤ Fintype.card Output)
-    (hε0 : 0 < ε) (hε1 : ε ≤ 1 / 16) :
+    (hDM : 2 * Fintype.card Seed ≤ Fintype.card Output)
+    (hε0 : 0 < ε) (hε1 : ε ≤ 1 / 16)
+    (h1 : 1 ≤ 144 * (Fintype.card Seed : ℝ) * ε ^ 2) :
     Real.log ((Fintype.card Input : ℝ) / K) / (864 * ε ^ 2) ≤ Fintype.card Seed := by
   classical
-  have h1 := extractor_one_le_mul_eps_sq hext hK hk hKN hDM
   have hdouble := extractor_double_count_lt hext hK hk hDM hε0 hε1
   have hKpos : (0 : ℝ) < K := by cast_linarith
-  have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith
+  have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith [Fintype.card_pos (α := Input)]
   have hNK_lt : (Fintype.card Input : ℝ) / K <
       24 * Real.exp (288 * (Fintype.card Seed : ℝ) * ε ^ 2) := by
     rw [div_lt_iff₀ hKpos]
-    have hexp_inv : Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) =
+    have hexp : Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2) =
         (Real.exp (288 * (Fintype.card Seed : ℝ) * ε ^ 2))⁻¹ := by
-      rw [← Real.exp_neg]
-      congr 1
-      ring
-    rw [hexp_inv] at hdouble
-    have hepos := Real.exp_pos (288 * (Fintype.card Seed : ℝ) * ε ^ 2)
+      rw [← Real.exp_neg]; congr 1; ring
     have hmul := mul_lt_mul_of_pos_right hdouble
       (show 0 < 24 * Real.exp (288 * (Fintype.card Seed : ℝ) * ε ^ 2) by positivity)
-    have hlhs : (Fintype.card Input : ℝ) * ((1 / 24 : ℝ) *
-        (Real.exp (288 * (Fintype.card Seed : ℝ) * ε ^ 2))⁻¹) *
-        (24 * Real.exp (288 * (Fintype.card Seed : ℝ) * ε ^ 2)) = Fintype.card Input := by
-      field_simp [hepos.ne']
-    linarith
+    calc (Fintype.card Input : ℝ)
+        = (Fintype.card Input : ℝ) * ((1 / 24 : ℝ) *
+            Real.exp (-288 * (Fintype.card Seed : ℝ) * ε ^ 2)) *
+            (24 * Real.exp (288 * (Fintype.card Seed : ℝ) * ε ^ 2)) := by
+          rw [hexp]; field_simp [(Real.exp_pos _).ne']
+      _ < K * (24 * Real.exp (288 * (Fintype.card Seed : ℝ) * ε ^ 2)) := hmul
+      _ = 24 * Real.exp (288 * (Fintype.card Seed : ℝ) * ε ^ 2) * K := mul_comm _ _
   have hlog_lt : Real.log ((Fintype.card Input : ℝ) / K) <
       Real.log 24 + 288 * (Fintype.card Seed : ℝ) * ε ^ 2 := by
     have h := Real.log_lt_log (div_pos hNpos hKpos) hNK_lt
     rwa [Real.log_mul (by norm_num) (Real.exp_pos _).ne', Real.log_exp] at h
   have hlog24 : Real.log 24 < 4 := by
-    have he : (5 / 2 : ℝ) < Real.exp 1 := (by norm_num : (5 / 2 : ℝ) < 2.7182818283).trans
-      Real.exp_one_gt_d9
-    have h24 : (24 : ℝ) < Real.exp 4 := by
-      calc (24 : ℝ) < (5 / 2 : ℝ) ^ 4 := by norm_num
-        _ < (Real.exp 1) ^ 4 := pow_lt_pow_left₀ he (by norm_num) (by norm_num)
-        _ = Real.exp 4 := by rw [← Real.exp_natCast_mul]; norm_num
-    simpa [Real.log_exp] using Real.log_lt_log (by norm_num) h24
-  have hbound : Real.log ((Fintype.card Input : ℝ) / K) ≤
-      864 * (Fintype.card Seed : ℝ) * ε ^ 2 := by linarith
+    have h := Real.log_lt_log (by positivity : (0 : ℝ) < 24) (by norm_num : (24 : ℝ) < 2 ^ 5)
+    rw [Real.log_pow] at h
+    norm_num at h
+    linarith [Real.log_two_lt_d9]
   exact (div_le_iff₀ (by positivity : (0 : ℝ) < 864 * ε ^ 2)).mpr (by linarith)
-
-private lemma disperser_choose_odd_step [Fintype Seed] [Nonempty Seed] [Fintype Output]
-    {t : ℕ} (hDM : 2 * Fintype.card Seed ≤ Fintype.card Output)
-    (ht1 : 1 ≤ t) (ht_gt : Fintype.card Output < 2 * t)
-    (ht0_lt : 2 * (t - 1) < Fintype.card Output) :
-    (Nat.choose (Fintype.card Output) t : ℝ) /
-        (Nat.choose (Fintype.card Output - Fintype.card Seed) t : ℝ) ≤
-      Real.exp (9 * Fintype.card Seed) := by
-  set M := Fintype.card Output
-  set D := Fintype.card Seed
-  set d := t - 1
-  have ht_eq : t = d + 1 := by omega
-  have hM_eq : M = 2 * d + 1 := by omega
-  have hDpos : 1 ≤ D := Fintype.card_pos
-  have hDd : D ≤ d := by omega
-  have hsymM : Nat.choose M (d + 1) = Nat.choose M d := by
-    rw [← Nat.choose_symm (by omega : d + 1 ≤ M), show M - (d + 1) = d by omega]
-  have hden0 : (0 : ℝ) < Nat.choose (M - D) d := by
-    exact_mod_cast Nat.choose_pos (by omega : d ≤ M - D)
-  have hden1 : (0 : ℝ) < Nat.choose (M - D) (d + 1) := by
-    exact_mod_cast Nat.choose_pos (by omega : d + 1 ≤ M - D)
-  have hrem1 : (1 : ℝ) ≤ ((d + 1 - D : ℕ) : ℝ) := by
-    exact_mod_cast (by omega : 1 ≤ d + 1 - D)
-  have hpasMD : (Nat.choose (M - D) d : ℝ) / (Nat.choose (M - D) (d + 1) : ℝ) =
-      (d + 1 : ℝ) / ((d + 1 - D : ℕ) : ℝ) := by
-    rw [div_eq_div_iff hden1.ne' (by linarith)]
-    have h := Nat.choose_succ_right_eq (M - D) d
-    rw [show M - D - d = d + 1 - D by omega, mul_comm ((M - D).choose (d + 1))] at h
-    exact_mod_cast h.symm
-  have hratio : (Nat.choose M t : ℝ) / (Nat.choose (M - D) t : ℝ) =
-      ((d + 1 : ℝ) / ((d + 1 - D : ℕ) : ℝ)) *
-        ((Nat.choose M d : ℝ) / (Nat.choose (M - D) d : ℝ)) := by
-    rw [ht_eq, hsymM, ← hpasMD, mul_comm ((Nat.choose (M - D) d : ℝ) / _),
-      div_mul_div_cancel₀ hden0.ne']
-  have hstep : (d + 1 : ℝ) / ((d + 1 - D : ℕ) : ℝ) ≤ Real.exp D := by
-    refine le_trans ?_ (by simpa only [add_comm] using Real.add_one_le_exp (D : ℝ))
-    rw [div_le_iff₀ (by linarith)]
-    have hsub : ((d + 1 - D : ℕ) : ℝ) = (d : ℝ) + 1 - D := by
-      rw [Nat.cast_sub (by omega)]
-      push_cast
-      ring
-    have hDnn : (0 : ℝ) ≤ D := Nat.cast_nonneg _
-    nlinarith
-  have hexp2 : (Nat.choose M d : ℝ) / (Nat.choose (M - D) d : ℝ) ≤ Real.exp (8 * D) := by
-    refine (choose_div_choose_le_exp hDM (by omega : 2 * d ≤ M)).trans (Real.exp_le_exp.mpr ?_)
-    have hMpos : (0 : ℝ) < M := by cast_linarith
-    rw [div_le_iff₀ hMpos]
-    have hDnn : (0 : ℝ) ≤ D := Nat.cast_nonneg _
-    cast_nlinarith [show 2 * d ≤ M by omega]
-  rw [hratio]
-  calc ((d + 1 : ℝ) / ((d + 1 - D : ℕ) : ℝ)) *
-          ((Nat.choose M d : ℝ) / (Nat.choose (M - D) d : ℝ))
-      ≤ Real.exp D * Real.exp (8 * D) :=
-        mul_le_mul hstep hexp2 (by positivity) (Real.exp_pos _).le
-    _ = Real.exp (9 * D) := by
-        rw [← Real.exp_add]
-        congr 1
-        ring
 
 private lemma disperser_seed_lower_bound_large_eps [Fintype Input] [Nonempty Input] [Fintype Seed]
     [Nonempty Seed] [Fintype Output] [Nonempty Output]
@@ -1139,59 +863,30 @@ private lemma disperser_seed_lower_bound_large_eps [Fintype Input] [Nonempty Inp
     (hDM : 2 * Fintype.card Seed ≤ Fintype.card Output)
     (hε16 : 1 / 16 < ε) (hε1 : ε < 1 / 2) :
     Real.log ((Fintype.card Input : ℝ) / K) / (864 * ε ^ 2) ≤ Fintype.card Seed := by
+  classical
   set M := Fintype.card Output
   set D := Fintype.card Seed
-  set N := Fintype.card Input
-  set t := ⌊ε * M⌋₊ + 1
   have hdisp : IsDisperser ext K ε := isExtractor_isDisperser hext hK hk
-  have hDnn : (0 : ℝ) ≤ D := Nat.cast_nonneg _
-  have hNpos : (0 : ℝ) < N := by cast_linarith [Fintype.card_pos (α := Input)]
-  have hKpos : (0 : ℝ) < K := by cast_linarith
-  have hDpos : 1 ≤ D := Fintype.card_pos
-  have ht0_lt : 2 * (t - 1) < M := by
-    have hfl := Nat.floor_le (by positivity : (0 : ℝ) ≤ ε * M)
-    have hMpos : (0 : ℝ) < M := by cast_linarith
-    have hltR : (2 : ℝ) * (⌊ε * M⌋₊ : ℝ) < M := by nlinarith
-    have hltN : 2 * ⌊ε * M⌋₊ < M := by exact_mod_cast hltR
-    simpa [t] using hltN
-  have htD : ⌊ε * Fintype.card Output⌋₊ + 1 ≤ Fintype.card Output - Fintype.card Seed := by
-    change t ≤ M - D
-    omega
-  by_cases htM : 2 * t ≤ M
-  · by_cases hεM : 1 ≤ ε * M
-    · have hlog := (div_le_iff₀ (by positivity : (0 : ℝ) < 32 * ε)).mp
-        (disperser_seed_lower_bound hdisp hεM hDM htM)
-      have hsq : 1 / 16 * ε ≤ ε ^ 2 := by nlinarith
-      exact (div_le_iff₀ (by positivity : (0 : ℝ) < 864 * ε ^ 2)).mpr (by
-        dsimp only [N, D]
-        nlinarith)
-    · obtain ⟨_, hratio_lt⟩ := disperser_ratio_lt hdisp htD
-      have ht1 : t = 1 := by simp [t, Nat.floor_eq_zero.mpr (not_le.mp hεM)]
-      rw [show ⌊ε * (Fintype.card Output : ℝ)⌋₊ + 1 = t from rfl, ht1,
-        Nat.choose_one_right, Nat.choose_one_right] at hratio_lt
-      have h2 : (M : ℝ) / ((M - D : ℕ) : ℝ) ≤ 2 := by
-        rw [div_le_iff₀ (by exact_mod_cast (by omega : 0 < M - D)), Nat.cast_sub (by omega)]
-        cast_linarith
-      have he2 : (2 : ℝ) ≤ Real.exp 1 :=
-        (by norm_num : (2 : ℝ) ≤ 2.7182818283).trans Real.exp_one_gt_d9.le
-      have hexp : (M : ℝ) / ((M - D : ℕ) : ℝ) ≤ Real.exp (864 * D * ε ^ 2) :=
-        h2.trans (he2.trans (Real.exp_le_exp.mpr (by cast_nlinarith [hDpos])))
-      have hlog := Real.log_lt_log (div_pos hNpos hKpos) (hratio_lt.trans_le hexp)
-      rw [Real.log_exp] at hlog
-      exact (div_le_iff₀ (by positivity : (0 : ℝ) < 864 * ε ^ 2)).mpr (by linarith)
-  · obtain ⟨_, hratio_lt⟩ := disperser_ratio_lt hdisp htD
-    have hexp9 := disperser_choose_odd_step hDM (by omega) (not_le.mp htM) ht0_lt
-    have ht_ge2 : 2 ≤ t := by omega
-    have hd_pos : (0 : ℝ) < (t - 1 : ℕ) := by exact_mod_cast (by omega : 0 < t - 1)
-    have hM_le_3d : (M : ℝ) ≤ 3 * ((t - 1 : ℕ) : ℝ) := by
-      exact_mod_cast (by omega : M ≤ 3 * (t - 1))
-    have hfl_ge : ((t - 1 : ℕ) : ℝ) ≤ ε * M := by
-      simpa [t] using Nat.floor_le (by positivity : (0 : ℝ) ≤ ε * M)
-    have hε3 : 1 / 3 ≤ ε := by nlinarith
-    have hε2 : (1 / 9 : ℝ) ≤ ε ^ 2 := by nlinarith
-    have hexp : (Nat.choose M t : ℝ) / (Nat.choose (M - D) t : ℝ) ≤
-        Real.exp (864 * D * ε ^ 2) :=
-      hexp9.trans (Real.exp_le_exp.mpr (by dsimp only [D]; nlinarith))
+  by_cases hεM : 1 ≤ ε * M
+  · have hlog := (div_le_iff₀ (by positivity : (0 : ℝ) < 32 * ε)).mp
+      (disperser_seed_lower_bound hdisp hεM hDM hε1)
+    have hsq : 1 / 16 * ε ≤ ε ^ 2 := by nlinarith
+    have hDnn : (0 : ℝ) ≤ Fintype.card Seed := Nat.cast_nonneg _
+    exact (div_le_iff₀ (by positivity : (0 : ℝ) < 864 * ε ^ 2)).mpr (by nlinarith)
+  · have hDpos : 1 ≤ D := Fintype.card_pos
+    have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith [Fintype.card_pos (α := Input)]
+    have hKpos : (0 : ℝ) < K := by cast_linarith
+    have ht1 : ⌊ε * M⌋₊ + 1 = 1 := by simp [Nat.floor_eq_zero.mpr (not_le.mp hεM)]
+    have htD : ⌊ε * Fintype.card Output⌋₊ + 1 ≤ Fintype.card Output - Fintype.card Seed := by
+      change ⌊ε * M⌋₊ + 1 ≤ M - D; omega
+    obtain ⟨_, hratio_lt⟩ := disperser_ratio_lt hdisp htD
+    rw [ht1, Nat.choose_one_right, Nat.choose_one_right] at hratio_lt
+    have h2 : (M : ℝ) / ((M - D : ℕ) : ℝ) ≤ 2 := by
+      rw [div_le_iff₀ (by exact_mod_cast (by omega : 0 < M - D)), Nat.cast_sub (by omega)]
+      cast_linarith
+    have he2 : (2 : ℝ) ≤ Real.exp 1 := by linarith [Real.add_one_le_exp (1 : ℝ)]
+    have hexp : (M : ℝ) / ((M - D : ℕ) : ℝ) ≤ Real.exp (864 * D * ε ^ 2) :=
+      h2.trans (he2.trans (Real.exp_le_exp.mpr (by cast_nlinarith [hDpos])))
     have hlog := Real.log_lt_log (div_pos hNpos hKpos) (hratio_lt.trans_le hexp)
     rw [Real.log_exp] at hlog
     exact (div_le_iff₀ (by positivity : (0 : ℝ) < 864 * ε ^ 2)).mpr (by linarith)
@@ -1212,7 +907,7 @@ theorem extractor_seed_lower_bound [Fintype Input] [Fintype Seed] [Nonempty Seed
   have h1 := extractor_one_le_mul_eps_sq hext hK hk hKN hDM
   have hε0 : 0 < ε := lt_of_le_of_ne hε_nn fun h0 => by rw [← h0] at h1; norm_num at h1
   by_cases hε16 : ε ≤ 1 / 16
-  · exact extractor_seed_lower_bound_small_eps hext hK hk hKN hDM hε0 hε16
+  · exact extractor_seed_lower_bound_small_eps hext hK hk hDM hε0 hε16 h1
   · exact disperser_seed_lower_bound_large_eps hext hK hk hDM (not_le.mp hε16) hε1
 
 /-- **Strong-extractor seed lower bound corollary**: applying `extractor_seed_lower_bound` to the
@@ -1269,20 +964,9 @@ private lemma sum_abs_subsetDev_le [Fintype Input] [Fintype Seed] [Nonempty Seed
     rw [Finset.card_filter, Nat.cast_sum]
     exact Finset.sum_congr rfl fun x _ => by
       cases f x <;> simp only [bitVal_true, bitVal_false] <;> norm_num
-  by_cases hlt : A.card < K
-  · rw [ite_eq_left hlt]
-    have htri := sum_abs_subsetDev_le_trivial ext f
-    have hnn : 0 ≤ 2 * ε * Fintype.card Seed * ∑ x : Input, bitVal ℝ (f x) := by
-      rw [hAcard]; positivity
-    have hDnn : (0 : ℝ) ≤ Fintype.card Seed := Nat.cast_nonneg _
-    cast_nlinarith [hlt.le]
-  · rw [ite_eq_right hlt, add_zero, hAcard]
-    have hAge : K ≤ A.card := Nat.le_of_not_lt hlt
-    have hAne : A.Nonempty := Finset.card_pos.mp (by omega)
-    set qA := (PMF.uniformOfFinset A hAne).bind fun x =>
+  by_cases hAne : A.Nonempty
+  · set qA := (PMF.uniformOfFinset A hAne).bind fun x =>
       (PMF.uniformOfFintype Seed).map fun s => ext x s
-    have hdist : dist qA (PMF.uniformOfFintype Output) ≤ ε :=
-      extractor_uniformFinset_dist_le hext hK hk hAge hAne
     have hAD : (0 : ℝ) < (A.card : ℝ) * Fintype.card Seed :=
       mul_pos (Nat.cast_pos.mpr hAne.card_pos) (Nat.cast_pos.mpr Fintype.card_pos)
     have hscale (y : Output) : |subsetDev ext y f| =
@@ -1295,10 +979,31 @@ private lemma sum_abs_subsetDev_le [Fintype Input] [Fintype Seed] [Nonempty Seed
       have hD0 : (Fintype.card Seed : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
       simp only [extProb, Finset.sum_sub_distrib, Finset.sum_const, nsmul_eq_mul, ← Finset.sum_div]
       field_simp [hA0, hD0]; dsimp only [A]; ring
-    simp_rw [hscale, ← Finset.mul_sum]
-    have hsum_eq : ∑ y : Output, |(qA y).toReal - ((PMF.uniformOfFintype Output) y).toReal| =
-        2 * dist qA (PMF.uniformOfFintype Output) := by rw [dist_eq]; ring
-    rw [hsum_eq]; nlinarith
+    have hsum_dist : ∑ y : Output, |subsetDev ext y f| =
+        2 * (A.card : ℝ) * Fintype.card Seed * dist qA (PMF.uniformOfFintype Output) := by
+      simp_rw [hscale, ← Finset.mul_sum]
+      rw [show ∑ y : Output, |(qA y).toReal - ((PMF.uniformOfFintype Output) y).toReal| =
+          2 * dist qA (PMF.uniformOfFintype Output) by rw [dist_eq]; ring]
+      ring
+    rw [hsum_dist, hAcard]
+    by_cases hlt : A.card < K
+    · rw [ite_eq_left hlt]
+      have h1 : 2 * (A.card : ℝ) * Fintype.card Seed * dist qA (PMF.uniformOfFintype Output) ≤
+          2 * (Fintype.card Seed : ℝ) * A.card := by
+        nlinarith [dist_le_one qA (PMF.uniformOfFintype Output)]
+      have h2 : (A.card : ℝ) ≤ K := by exact_mod_cast hlt.le
+      have hDnn : (0 : ℝ) ≤ Fintype.card Seed := Nat.cast_nonneg _
+      nlinarith [hAD.le]
+    · rw [ite_eq_right hlt, add_zero]
+      have hdist := extractor_uniformFinset_dist_le hext hK hk (Nat.le_of_not_lt hlt) hAne
+      nlinarith [hAD.le]
+  · have hA0 : A = ∅ := Finset.not_nonempty_iff_eq_empty.mp hAne
+    have hlt : A.card < K := by rw [hA0, Finset.card_empty]; omega
+    have hsub0 (y : Output) : subsetDev ext y f = 0 := by
+      rw [subsetDev_eq_sum_filter,
+        show Finset.univ.filter (fun x : Input => f x = true) = ∅ from hA0, Finset.sum_empty]
+    simp only [hsub0, abs_zero, Finset.sum_const_zero, ite_eq_left hlt, hAcard]
+    positivity
 
 private lemma entropyLoss_upper_expectation [Fintype Input] [DecidableEq Input]
     [Fintype Seed] [Nonempty Seed] [Fintype Output] [Nonempty Output] [DecidableEq Output]
@@ -1384,35 +1089,6 @@ private lemma entropyLoss_coord_lower [Fintype Input] [DecidableEq Input]
   rw [h16]
   exact (mul_le_mul_of_nonneg_left hcomb (by positivity)).trans hsym
 
-private lemma entropyLoss_bad_output_gap [Fintype Input] [Nonempty Input]
-    [Fintype Seed] [Nonempty Seed] [Fintype Output] [Nonempty Output] [DecidableEq Output]
-    (ext : Input → Seed → Output) {K : ℕ} (hK : 1 ≤ K) {y : Output}
-    (hlt : (2 * (K : ℝ) / Fintype.card Input) * ∑ x : Input, (extDeg ext x y : ℝ) <
-      (K : ℝ) * Fintype.card Seed / Fintype.card Output) :
-    (2 * (Fintype.card Output : ℝ))⁻¹ ≤
-      ((PMF.uniformOfFintype Output) y).toReal -
-        (((PMF.uniformOfFintype Input).bind fun x =>
-          (PMF.uniformOfFintype Seed).map fun s => ext x s) y).toReal := by
-  have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith [Fintype.card_pos (α := Input)]
-  have hDpos : (0 : ℝ) < Fintype.card Seed := by cast_linarith [Fintype.card_pos (α := Seed)]
-  have hMpos : (0 : ℝ) < Fintype.card Output := by cast_linarith [Fintype.card_pos (α := Output)]
-  have hKpos : (0 : ℝ) < K := by cast_linarith
-  rw [uniform_output_toReal_eq, PMF.uniformOfFintype_apply, ENNReal.toReal_inv,
-    ENNReal.toReal_natCast]
-  have hq_lt : ((Fintype.card Input : ℝ) * Fintype.card Seed)⁻¹ *
-      ∑ x : Input, (extDeg ext x y : ℝ) < (2 * (Fintype.card Output : ℝ))⁻¹ := by
-    have hrel : (2 * (K : ℝ) / Fintype.card Input) * ∑ x : Input, (extDeg ext x y : ℝ) =
-        (2 * K * Fintype.card Seed) * (((Fintype.card Input : ℝ) * Fintype.card Seed)⁻¹ *
-          ∑ x : Input, (extDeg ext x y : ℝ)) := by field_simp [hNpos.ne', hDpos.ne']
-    have hrhs : (K : ℝ) * Fintype.card Seed / Fintype.card Output =
-        (2 * K * Fintype.card Seed) * (2 * (Fintype.card Output : ℝ))⁻¹ := by
-      field_simp [hMpos.ne']
-    rw [hrel, hrhs] at hlt
-    exact lt_of_mul_lt_mul_left hlt (by positivity)
-  have hhalf : (Fintype.card Output : ℝ)⁻¹ - (2 * (Fintype.card Output : ℝ))⁻¹ =
-      (2 * (Fintype.card Output : ℝ))⁻¹ := by field_simp [hMpos.ne']; ring
-  linarith
-
 private lemma entropyLoss_good_outputs [Fintype Input] [Nonempty Input]
     [Fintype Seed] [Nonempty Seed] [Fintype Output] [Nonempty Output] [DecidableEq Output]
     {ext : Input → Seed → Output} {k ε : ℝ} {K : ℕ}
@@ -1429,19 +1105,46 @@ private lemma entropyLoss_good_outputs [Fintype Input] [Nonempty Input]
   set G := Finset.univ.filter fun y : Output =>
     (K : ℝ) * Fintype.card Seed / Fintype.card Output ≤
       (2 * (K : ℝ) / Fintype.card Input) * ∑ x : Input, (extDeg ext x y : ℝ)
+  have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith [Fintype.card_pos (α := Input)]
+  have hDpos : (0 : ℝ) < Fintype.card Seed := by cast_linarith [Fintype.card_pos (α := Seed)]
   have hMpos : (0 : ℝ) < Fintype.card Output := by cast_linarith [Fintype.card_pos (α := Output)]
-  have hsum_le : ∑ y ∈ Gᶜ, (((PMF.uniformOfFintype Output) y).toReal - (qU y).toReal) ≤ ε := by
-    have h1 := abs_sum_sub_le_dist_finset (PMF.uniformOfFintype Output) qU Gᶜ
-    rw [dist_comm] at h1
-    exact (le_abs_self _).trans (h1.trans hdist)
-  have hbad : (Gᶜ.card : ℝ) / (2 * Fintype.card Output) ≤ ε := by
+  have hKpos : (0 : ℝ) < K := by cast_linarith
+  have hgap (y : Output) (hy : y ∈ Gᶜ) :
+      (2 * (Fintype.card Output : ℝ))⁻¹ ≤
+        ((PMF.uniformOfFintype Output) y).toReal - (qU y).toReal := by
+    have hlt : (2 * (K : ℝ) / Fintype.card Input) * ∑ x : Input, (extDeg ext x y : ℝ) <
+        (K : ℝ) * Fintype.card Seed / Fintype.card Output := by
+      simpa [G] using Finset.mem_compl.mp hy
+    have hqU_eq : (qU y).toReal =
+        ((Fintype.card Input : ℝ) * Fintype.card Seed)⁻¹ *
+          ∑ x : Input, (extDeg ext x y : ℝ) := by
+      dsimp only [qU]
+      rw [PMF.uniformOfFintype, extDist_apply_toReal ext Finset.univ Finset.univ_nonempty y]
+      simp only [Finset.card_univ, extProb, div_eq_mul_inv, ← Finset.sum_mul]; ring
+    have hq_lt : (qU y).toReal < (2 * (Fintype.card Output : ℝ))⁻¹ := by
+      have hrel : (2 * (K : ℝ) / Fintype.card Input) * ∑ x : Input, (extDeg ext x y : ℝ) =
+          (2 * K * Fintype.card Seed) * (qU y).toReal := by
+        rw [hqU_eq]; field_simp [hNpos.ne', hDpos.ne']
+      have hrhs : (K : ℝ) * Fintype.card Seed / Fintype.card Output =
+          (2 * K * Fintype.card Seed) * (2 * (Fintype.card Output : ℝ))⁻¹ := by
+        field_simp [hMpos.ne']
+      rw [hrel, hrhs] at hlt
+      exact lt_of_mul_lt_mul_left hlt (by positivity)
+    rw [PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast]
+    have hhalf : (Fintype.card Output : ℝ)⁻¹ - (2 * (Fintype.card Output : ℝ))⁻¹ =
+        (2 * (Fintype.card Output : ℝ))⁻¹ := by field_simp [hMpos.ne']; ring
+    linarith
+  have hbad : (Gᶜ.card : ℝ) / (2 * Fintype.card Output) ≤ ε :=
     calc (Gᶜ.card : ℝ) / (2 * Fintype.card Output)
         = ∑ _y ∈ Gᶜ, (2 * (Fintype.card Output : ℝ))⁻¹ := by
           rw [Finset.sum_const, nsmul_eq_mul, div_eq_mul_inv]
       _ ≤ ∑ y ∈ Gᶜ, (((PMF.uniformOfFintype Output) y).toReal - (qU y).toReal) :=
-          Finset.sum_le_sum fun y hy => entropyLoss_bad_output_gap ext hK (by
-            have := Finset.mem_compl.mp hy; simpa [G] using this)
-      _ ≤ ε := hsum_le
+          Finset.sum_le_sum hgap
+      _ ≤ dist qU (PMF.uniformOfFintype Output) := by
+          have h1 := abs_sum_sub_le_dist_finset (PMF.uniformOfFintype Output) qU Gᶜ
+          rw [dist_comm] at h1
+          exact (le_abs_self _).trans h1
+      _ ≤ ε := hdist
   have hGc_le : (Gᶜ.card : ℝ) ≤ (Fintype.card Output : ℝ) / 2 := by
     rw [div_le_iff₀ (by positivity : (0 : ℝ) < 2 * Fintype.card Output)] at hbad
     nlinarith
@@ -1518,7 +1221,6 @@ theorem extractor_entropy_loss_lower_bound [Fintype Input] [Fintype Seed] [Nonem
     nlinarith [show (2 : ℝ) ≤ 262144 * ε ^ 2 by linarith]
   · have hε_le : ε ≤ 1 / 4 := not_lt.mp hε_big
     have : Nonempty Input := Fintype.card_pos_iff.mp (by omega)
-    have hMpos : (0 : ℝ) < Fintype.card Output := by cast_linarith [Fintype.card_pos (α := Output)]
     have hDpos : (0 : ℝ) < Fintype.card Seed := by cast_linarith [Fintype.card_pos (α := Seed)]
     have hKpos : (0 : ℝ) < K := by cast_linarith
     have hup := entropyLoss_upper_expectation hext hK1 hk hKN
@@ -1626,5 +1328,64 @@ theorem strongExtractor_entropy_loss_log_lower_bound [Fintype Input] [Fintype Se
   linarith
 
 end EntropyLossBounds
+
+section BoundaryExamples
+
+/-- Sharpness: outputting the seed (`M = D`) is a `(0, 0)`-extractor for any input space. -/
+example (Input Seed : Type*) [Fintype Seed] [Nonempty Seed] :
+    IsExtractor (fun (_ : Input) (s : Seed) => s) 0 0 := by
+  intro source _
+  have heq : (source.bind fun _ => (PMF.uniformOfFintype Seed).map fun s => s) =
+      PMF.uniformOfFintype Seed := by
+    rw [show (fun s : Seed => s) = id from rfl, PMF.map_id, PMF.bind_const]
+  rw [heq, dist_self]
+
+/-- At `K = 1`, a constant map can still be a `(1, 1 / 2)`-disperser (`M = 2`), so `2 ≤ K`
+in `disperser_ratio_lt` cannot be relaxed to `1 ≤ K`. -/
+example : IsDisperser (fun (_ : Bool) (_ : Unit) => true) 1 (1 / 2) := by
+  intro A hA
+  obtain ⟨x, hx⟩ := Finset.card_pos.mp (by omega : 0 < A.card)
+  have hsub : ({true} : Finset Bool) ⊆
+      A.biUnion fun _ => Finset.univ.image (fun _ : Unit => true) := by
+    intro y hy
+    rw [Finset.mem_singleton] at hy; subst hy
+    exact Finset.mem_biUnion.mpr ⟨x, hx, Finset.mem_image.mpr ⟨(), Finset.mem_univ _, rfl⟩⟩
+  have hcard : (1 : ℝ) ≤ (A.biUnion fun _ => Finset.univ.image (fun _ : Unit => true)).card := by
+    exact_mod_cast (by simpa only [Finset.card_singleton] using Finset.card_le_card hsub)
+  exact (by norm_num : (1 - 1 / 2 : ℝ) * Fintype.card Bool ≤ 1).trans hcard
+
+/-- Constant maps fail `IsDisperser` at `ε = 0` (`M = 2`): `A = {true}` has image `{true}` of
+size `1 < 2`. -/
+example : ¬ IsDisperser (fun (_ : Bool) (_ : Unit) => true) 1 0 := by
+  intro hdisp
+  have h := hdisp {true} (by norm_num)
+  norm_num at h
+
+/-- Sharpness at `ε = 1 / 2`: under non-strict `IsExtractor` / `IsDisperser`, the constant map
+`ext _ () = true` (`D = 1`, `M = 2`) is both a `(0, 1 / 2)`-extractor and a `(1, 1 / 2)`-disperser
+while violating `log (N / 1) / (864 * (1 / 2) ^ 2) ≤ 1`. -/
+example :
+    let ext : Fin (2 ^ 400) → Unit → Bool := fun _ _ => true
+    IsExtractor ext 0 (1 / 2) ∧ IsDisperser ext 1 (1 / 2) ∧
+      (Fintype.card Unit : ℝ) <
+        Real.log ((Fintype.card (Fin (2 ^ 400)) : ℝ) / 1) / (864 * (1 / 2 : ℝ) ^ 2) := by
+  intro ext
+  have hext : IsExtractor ext 0 (1 / 2) := by
+    intro source _
+    have hbind : (source.bind fun _ => (PMF.uniformOfFintype Unit).map fun _ => true) =
+        PMF.pure true := by
+      rw [show (fun (_ : Unit) => true) = Function.const Unit true from rfl, PMF.map_const,
+        PMF.bind_const]
+    rw [hbind, dist_eq, Fintype.sum_bool]
+    simp only [PMF.pure_apply, PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat,
+      ENNReal.toReal_inv, ENNReal.toReal_ofNat, ↓reduceIte, Bool.false_eq_true,
+      ENNReal.toReal_one, ENNReal.toReal_zero]
+    norm_num
+  refine ⟨hext, isExtractor_isDisperser hext le_rfl (by norm_num), ?_⟩
+  rw [Fintype.card_unit, Fintype.card_fin, Nat.cast_one, div_one, Nat.cast_pow, Nat.cast_ofNat,
+    Real.log_pow]
+  linarith [Real.log_two_gt_d9]
+
+end BoundaryExamples
 
 end Cslib.Probability
