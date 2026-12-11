@@ -18,12 +18,11 @@ Original combinatorial conflict-coloring foundations and non-disjointness failur
 for bounded-radius fuzzy PSI, motivated by Singh, Jia, and Kate ([SinghJiaKate2026], IACR ePrint
 2026/441):
 
-1. **Symmetric metric distances, conflict graphs, and `ρ`-low density (`SymmDist`,
-   `SymmDist.intAbs`, `conflictGraph`, `IsLowDensity`, `IsSeparated`, `IsSeparatedColoring`)**:
-   `ℕ`-valued distance functions satisfying reflexivity (`d a a = 0`), symmetry (`d a b = d b a`),
-   and the triangle inequality (`d a c ≤ d a b + d b c`). On `IsSeparated d δ S`
-   (`∀ i ≠ j, 2 * δ < d (S i) (S j)`), the triangle inequality ensures closed `δ`-balls are
-   pairwise disjoint.
+1. **Pseudometric distances, conflict graphs, and `ρ`-low density (`SymmDist`, `SymmDist.intAbs`,
+   `conflictGraph`, `IsLowDensity`, `IsSeparated`, `IsSeparatedColoring`)**: `ℕ`-valued
+   pseudometrics satisfying reflexivity (`d a a = 0`), symmetry (`d a b = d b a`), and the triangle
+   inequality (`d a c ≤ d a b + d b c`). On `IsSeparated d δ S` (`∀ i ≠ j, 2 * δ < d (S i) (S j)`),
+   the triangle inequality ensures closed `δ`-balls are pairwise disjoint.
 2. **Computable greedy `(ρ + 1)`-coloring and clique lower bound (`lowDensityColoring`,
    `lowDensityColoring_separated`, `colorable_of_lowDensity`, `chromatic_lower_bound_clique`)**:
    delegates computable vertex coloring on `SimpleGraph (Fin n)` to
@@ -32,22 +31,21 @@ for bounded-radius fuzzy PSI, motivated by Singh, Jia, and Kate ([SinghJiaKate20
 3. **Non-disjointness failure counterexamples (`IsSoundCellEncoder`, `IsCorrectOn`,
    `nonDisjoint_cellCollision_falseNegative`, `nonDisjoint_multiplicity_leakage_eq_one`)**:
    when `2δ`-separation fails (`{0, 1}` at `δ = 1`), any sound one-per-cell `gridCell` encoder
-   necessarily suffers a concrete false negative (`dec (enc {0, 1}) y = false` for some `y` within
-   distance `1`), and any view recovering `matchCount` on `![0, 1]` and `![0, 10]` distinguishes
-   them with statistical distance `1`.
+   that works on `∅`, `{0}`, and `{1}` suffers a concrete false negative
+   (`dec (enc {0, 1}) y = false` for some `y` within distance `1`), and any view recovering
+   `matchCount` on `![0, 1]` and `![0, 10]` distinguishes them with statistical distance `1`.
 
 ## Model scope vs. Singh–Jia–Kate (ePrint 2026/441)
 
-* Internal locators of `[SinghJiaKate2026]` are not claimed here (PDF not directly opened; only
-  bibliographic metadata and the open ePrint `2026/441` abstract were consulted). Compared with the
+* Internal locators of `[SinghJiaKate2026]` are not claimed here. Compared with the paper's open
   abstract, this module formalizes closed `≤ δ` receiver-side membership (`fuzzyInter`) and
-  sender-side conflict coloring over discrete `ℕ`-valued `SymmDist` metrics rather than strict
-  `< δ` matching or higher-dimensional lifting.
+  sender-side conflict coloring over discrete `ℕ`-valued pseudometrics `SymmDist` rather than
+  strict `< δ` matching or higher-dimensional lifting.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.LowDensityFPSI.SymmDist`: reflexive, symmetric, `ℕ`-valued metric
-  distance satisfying the triangle inequality, with `SymmDist.intAbs` on `ℤ`.
+* `Cslib.Crypto.Protocols.LowDensityFPSI.SymmDist`: reflexive, symmetric, `ℕ`-valued pseudometric
+  satisfying the triangle inequality, with `SymmDist.intAbs` on `ℤ`.
 * `Cslib.Crypto.Protocols.LowDensityFPSI.conflictGraph`: `2δ`-conflict graph on `Fin n` where
   distinct centers are adjacent iff `d (X i) (X j) ≤ 2 * δ`.
 * `Cslib.Crypto.Protocols.LowDensityFPSI.IsLowDensity`: predicate that every vertex in
@@ -65,7 +63,6 @@ for bounded-radius fuzzy PSI, motivated by Singh, Jia, and Kate ([SinghJiaKate20
 
 ## Main results
 
-* `SymmDist.self_zero`, `SymmDist.symm`, `SymmDist.triangle`: metric axioms.
 * `isLowDensity_iff`, `isSeparatedColoring_iff`, `not_close_both_of_isSeparated`: conflict-graph
   characterizations and `δ`-ball disjointness on `IsSeparated` families.
 * `lowDensityColoring_separated`, `colorable_of_lowDensity`, `chromatic_lower_bound_clique`:
@@ -86,9 +83,10 @@ namespace Cslib.Crypto.Protocols.LowDensityFPSI
 open Cslib.Crypto.Protocols.StructureAwarePSI
 open scoped Cslib.Probability.PMF
 
-/-! ### 1. Symmetric metric distances, conflict graphs, and `ρ`-low density -/
+/-! ### 1. Pseudometric distances, conflict graphs, and `ρ`-low density -/
 
-/-- A reflexive, symmetric, `ℕ`-valued metric distance on `α` satisfying the triangle inequality. -/
+/-- A reflexive, symmetric, `ℕ`-valued pseudometric on `α` satisfying the triangle inequality
+(without requiring `toFun a b = 0 → a = b`). -/
 structure SymmDist (α : Type*) where
   /-- The underlying distance function. -/
   toFun : α → α → ℕ
@@ -106,7 +104,7 @@ variable {α : Type*}
 instance : CoeFun (SymmDist α) (fun _ ↦ α → α → ℕ) := ⟨SymmDist.toFun⟩
 
 /-- Reflexivity of a `SymmDist`. -/
-theorem self_zero (d : SymmDist α) (a : α) : d a a = 0 := d.self_zero' a
+@[simp] theorem self_zero (d : SymmDist α) (a : α) : d a a = 0 := d.self_zero' a
 
 /-- Symmetry of a `SymmDist`. -/
 theorem symm (d : SymmDist α) (a b : α) : d a b = d b a := d.symm' a b
@@ -288,8 +286,8 @@ sets `{0}`, `{1}`, `∅` necessarily produces a false negative on `{0, 1}`: ther
 distance `1` of `{0, 1}` with `dec (enc {0, 1}) y = false`. -/
 theorem nonDisjoint_cellCollision_falseNegative (enc : Finset ℤ → (Fin 1 → ℤ) → Option ℤ)
     (dec : ((Fin 1 → ℤ) → Option ℤ) → ℤ → Bool) (hsound : IsSoundCellEncoder 1 enc)
-    (hsep : ∀ X : Finset ℤ, (∀ x ∈ X, ∀ x' ∈ X, x ≠ x' → 2 < (x - x').natAbs) →
-      IsCorrectOn enc dec 1 X) :
+    (h0 : IsCorrectOn enc dec 1 ∅) (h0s : IsCorrectOn enc dec 1 {0})
+    (h1s : IsCorrectOn enc dec 1 {1}) :
     ∃ y : ℤ, (∃ x ∈ ({0, 1} : Finset ℤ), (y - x).natAbs ≤ 1) ∧ dec (enc {0, 1}) y = false := by
   by_contra hno
   push Not at hno
@@ -303,29 +301,28 @@ theorem nonDisjoint_cellCollision_falseNegative (enc : Finset ℤ → (Fin 1 →
   have hitEmpty : enc {0, 1} ![0] ≠ none := fun hnone ↦ by
     have heq := cellEnc_ext hsound (subset_rfl : ({0, 1} : Finset ℤ) ⊆ {0, 1})
       (Finset.empty_subset _) (hnone.trans hE.symm)
-    have h0 := (hsep ∅ (by simp) 0).1 (heq ▸ hdec0)
-    simp at h0
-  have hitSingle : ∀ (x y : ℤ), ({x} : Finset ℤ) ⊆ {0, 1} → enc {0, 1} ![0] = some x →
-      dec (enc {0, 1}) y = true → ¬ (y - x).natAbs ≤ 1 → False := fun x y hxS hx0 hdy hfar ↦ by
-    have hcx : IsCorrectOn enc dec 1 {x} := hsep {x} (by simp)
-    have hne : enc {x} ![0] ≠ none := fun hnone ↦ by
-      have heq := cellEnc_ext hsound hxS (Finset.empty_subset _) (hnone.trans hE.symm)
-      have hx0' := (hsep ∅ (by simp) x).1
-        (heq ▸ (hcx x).2 ⟨x, Finset.mem_singleton_self x, by simp⟩)
-      simp at hx0'
-    obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.1 hne
-    have hcx' : c = x := Finset.mem_singleton.1 (hsound {x} ![0] c hc).1
-    subst hcx'
-    have heq := cellEnc_ext hsound (subset_rfl : ({0, 1} : Finset ℤ) ⊆ {0, 1}) hxS
-      (hx0.trans hc.symm)
-    obtain ⟨z, hz, hzy⟩ := (hcx y).1 (heq ▸ hdy)
-    rw [Finset.mem_singleton.1 hz] at hzy
-    exact hfar hzy
+    have hempty := (h0 0).1 (heq ▸ hdec0)
+    simp at hempty
+  have hitSingle : ∀ (x y : ℤ), ({x} : Finset ℤ) ⊆ {0, 1} → IsCorrectOn enc dec 1 {x} →
+      enc {0, 1} ![0] = some x → dec (enc {0, 1}) y = true → ¬ (y - x).natAbs ≤ 1 → False :=
+    fun x y hxS hcx hx0 hdy hfar ↦ by
+      have hne : enc {x} ![0] ≠ none := fun hnone ↦ by
+        have heq := cellEnc_ext hsound hxS (Finset.empty_subset _) (hnone.trans hE.symm)
+        have hx0' := (h0 x).1 (heq ▸ (hcx x).2 ⟨x, Finset.mem_singleton_self x, by simp⟩)
+        simp at hx0'
+      obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.1 hne
+      have hcx' : c = x := Finset.mem_singleton.1 (hsound {x} ![0] c hc).1
+      subst hcx'
+      have heq := cellEnc_ext hsound (subset_rfl : ({0, 1} : Finset ℤ) ⊆ {0, 1}) hxS
+        (hx0.trans hc.symm)
+      obtain ⟨z, hz, hzy⟩ := (hcx y).1 (heq ▸ hdy)
+      rw [Finset.mem_singleton.1 hz] at hzy
+      exact hfar hzy
   obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.1 hitEmpty
   have hx01 : x = 0 ∨ x = 1 := by simpa using (hsound {0, 1} ![0] x hx).1
   rcases hx01 with rfl | rfl
-  · exact hitSingle 0 2 (by simp) hx hdec2 (by decide)
-  · exact hitSingle 1 (-1) (by simp) hx hdecm1 (by decide)
+  · exact hitSingle 0 2 (by simp) h0s hx hdec2 (by decide)
+  · exact hitSingle 1 (-1) (by simp) h1s hx hdecm1 (by decide)
 
 private theorem dist_eq_one_of_reveals {V β : Type*} [Fintype V] {p q : PMF V} (f : V → β)
     {a b : β} (hab : a ≠ b) (hp : ∀ v ∈ p.support, f v = a) (hq : ∀ v ∈ q.support, f v = b) :
@@ -369,7 +366,7 @@ theorem nonDisjoint_multiplicity_leakage_eq_one {V : Type*} [Fintype V]
 
 end FailureModes
 
-/-- Concrete boundary witness: greedy `3`-coloring on `[0, 1, 2, 10]`, `3`-clique infeasibility
+/- Concrete boundary witness: greedy `3`-coloring on `[0, 1, 2, 10]`, `3`-clique infeasibility
 with `2` colors, `StructureAwarePSI.gridCell` negative `Int.ediv` boundary, and checked
 satisfiability witnesses for both non-disjointness failure-mode theorems. -/
 private example :
@@ -398,53 +395,36 @@ private example :
     intro S cell c hc
     have hc' := List.find?_some (p := fun z ↦ decide (gridCell 1 ![z] = cell)) hc
     exact ⟨(S.mem_sort (· ≤ ·)).1 (List.mem_of_find?_eq_some hc), of_decide_eq_true hc'⟩
-  have hsep : ∀ S : Finset ℤ, (∀ x ∈ S, ∀ x' ∈ S, x ≠ x' → 2 < (x - x').natAbs) →
+  have hdecCorrect : ∀ S : Finset ℤ, (∀ c ∈ S, enc S (gridCell 1 ![c]) = some c) →
       IsCorrectOn enc dec 1 S := fun S hS y ↦ by
-    constructor
-    · intro hdec
-      obtain ⟨d, -, hd⟩ := List.any_eq_true.1 hdec
+    refine ⟨fun hdec ↦ ?_, fun ⟨c, hcS, hyc⟩ ↦ ?_⟩
+    · obtain ⟨d, -, hd⟩ := List.any_eq_true.1 hdec
       cases htab : enc S (gridCell 1 ![y + d]) with
       | none => simp [htab] at hd
       | some c =>
         simp only [htab] at hd
         exact ⟨c, (hsound S _ c htab).1, of_decide_eq_true hd⟩
-    · rintro ⟨c, hcS, hyc⟩
-      refine List.any_eq_true.2 ⟨c - y, ?_, ?_⟩
+    · refine List.any_eq_true.2 ⟨c - y, ?_, ?_⟩
       · have hle : -1 ≤ c - y ∧ c - y ≤ 1 := by omega
         simp only [List.mem_cons, List.not_mem_nil, or_false]
         omega
-      · have hcy : y + (c - y) = c := by omega
-        rw [hcy]
-        cases htab : enc S (gridCell 1 ![c]) with
-        | none =>
-          exfalso
-          exact absurd (decide_eq_true (rfl : gridCell 1 ![c] = gridCell 1 ![c]))
-            (List.find?_eq_none.1 htab c ((S.mem_sort (· ≤ ·)).2 hcS))
-        | some c' =>
-          obtain ⟨hc'S, hc'cell⟩ := hsound S _ c' htab
-          have hcc' : c = c' := by
-            by_contra hne
-            have hlt := hS c hcS c' hc'S hne
-            have hle := StructureAwarePSI.distLinf_le_of_gridCell_eq hc'cell.symm
-            rw [StructureAwarePSI.distLinf_le_iff] at hle
-            have h0 := hle 0
-            simp at h0
-            omega
-          simpa [← hcc'] using hyc
-  have hfn := nonDisjoint_cellCollision_falseNegative enc dec hsound hsep
+      · rw [show y + (c - y) = c by omega, hS c hcS]
+        simpa using hyc
+  have h0 : IsCorrectOn enc dec 1 ∅ := hdecCorrect ∅ (by simp)
+  have h0s : IsCorrectOn enc dec 1 {0} := hdecCorrect {0} (by simp [enc])
+  have h1s : IsCorrectOn enc dec 1 {1} := hdecCorrect {1} (by simp [enc])
+  have hfn := nonDisjoint_cellCollision_falseNegative enc dec hsound h0 h0s h1s
   let reveal : Bool → ℕ := fun b ↦ if b then 2 else 1
-  have hv1 : ∀ v ∈ (view ![0, 1]).support, reveal v = matchCount SymmDist.intAbs 1 ![0, 1] 0 := by
-    intro v hv
+  have hv : ∀ (S : Fin 2 → ℤ),
+      matchCount SymmDist.intAbs 1 S 0 = 2 ∨ matchCount SymmDist.intAbs 1 S 0 = 1 →
+        ∀ v ∈ (view S).support, reveal v = matchCount SymmDist.intAbs 1 S 0 := by
+    intro S hS v hv
     simp only [view, PMF.support_pure, Set.mem_singleton_iff] at hv
     subst hv
-    decide
-  have hv2 : ∀ v ∈ (view ![0, 10]).support, reveal v = matchCount SymmDist.intAbs 1 ![0, 10] 0 := by
-    intro v hv
-    simp only [view, PMF.support_pure, Set.mem_singleton_iff] at hv
-    subst hv
-    decide
-  have hleak := nonDisjoint_multiplicity_leakage_eq_one view reveal hv1 hv2
+    rcases hS with hS | hS <;> simp [reveal, hS]
+  obtain ⟨_, _, _, _, _, hdist, _⟩ := nonDisjoint_multiplicity_leakage_eq_one view reveal
+    (hv ![0, 1] (.inl (by decide))) (hv ![0, 10] (.inr (by decide)))
   exact ⟨hlow, hclq, by decide, colorable_of_lowDensity hlow, chromatic_lower_bound_clique hclq,
-    by decide, hfn, hleak.2.2.2.2.2.1⟩
+    by decide, hfn, hdist⟩
 
 end Cslib.Crypto.Protocols.LowDensityFPSI
