@@ -286,7 +286,7 @@ theorem roAgreesCache_prob_toReal_pos [Fintype Query] [DecidableEq Query]
   have hd : (0 : ℝ) < Fintype.card Digest := Nat.cast_pos.mpr Fintype.card_pos
   positivity
 
-private theorem partyIndepWeight_nonneg (P : ROMKeyAgreement Query Digest Msg Key)
+theorem partyIndepWeight_nonneg (P : ROMKeyAgreement Query Digest Msg Key)
     (party : Bool) [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
     [DecidableEq Digest] [DecidableEq Msg] [DecidableEq (P.partyState party)]
     (k : ℕ) (hk : k ≤ P.rounds) (E : ROCache Query Digest)
@@ -294,7 +294,7 @@ private theorem partyIndepWeight_nonneg (P : ROMKeyAgreement Query Digest Msg Ke
     0 ≤ partyIndepWeight P party k hk E T_k v :=
   mul_nonneg ENNReal.toReal_nonneg ENNReal.toReal_nonneg
 
-private theorem hasIntersection_comm (S₁ S₂ Q : Finset Query) :
+theorem hasIntersection_comm (S₁ S₂ Q : Finset Query) :
     HasIntersection S₁ S₂ Q ↔ HasIntersection S₂ S₁ Q :=
   ⟨fun ⟨q, h1, h2, hq⟩ => ⟨q, h2, h1, hq⟩, fun ⟨q, h1, h2, hq⟩ => ⟨q, h2, h1, hq⟩⟩
 
@@ -427,7 +427,7 @@ theorem bmGood_side_query_sums_le (P : ROMKeyAgreement Query Digest Msg Key)
         · exact le_rfl
 
 /-- Unified Alice/Bob non-adjacency bound for `bmGraph_minDegree_ge` on a non-heavy fiber. -/
-private theorem bmGood_nonAdj_party_le (P : ROMKeyAgreement Query Digest Msg Key) (party : Bool)
+theorem bmGood_nonAdj_party_le (P : ROMKeyAgreement Query Digest Msg Key) (party : Bool)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [DecidableEq Msg]
     [Fintype (P.partyState party)] [DecidableEq (P.partyState party)]
