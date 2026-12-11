@@ -4852,6 +4852,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.PolyTime.E
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.RootIsolation
 public import CslibFrontier.Crypto.Primitives.AuthCodes.EntropyBounds
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.ExtendBlock
+public import CslibFrontier.Computability.CostedIR.WordRAM.PersistentMap.Set
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.SelectorNetwork.Emission
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.UniformGram
 public import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainDDHOT.DrawnTransfer
@@ -11561,6 +11562,7 @@ public import CslibFrontier.Foundations.Data.Nat.MasterTheorem
 public import CslibFrontier.Computability.Circuit.Arithmetic.BorderDeterminantal
 public import CslibFrontier.Computability.Complexity.Classes.Alternation.SavitchEndpoints
 public import CslibFrontier.Probability.Extractor.Trevisan.WeakDesign
+public import CslibFrontier.Computability.CostedIR.WordRAM.PersistentMap.Descend
 public import CslibFrontier.Crypto.Computational.Homomorphic.Layered
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.BoxProduct
 public import CslibFrontier.Computability.Complexity.Classes.Alternation
