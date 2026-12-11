@@ -50,8 +50,8 @@ and 4.4 study bucket hashing and garbled distance comparisons rather than this p
   `nS * nR * |ι| / |G|`.
 * `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.idealRoutedFuzzyPSI_receiver_private`:
   exact uniformity (and hence receiver-set independence) of the sender's routed answers.
-* `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.receiverView_eq_sim`,
-  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.idealRoutedFuzzyPSI_sender_private`:
+* `ObliviousRouter.receiverView_eq_sim`,
+  `ObliviousRouter.idealRoutedFuzzyPSI_sender_private_of_matchPattern`:
   exact simulation of the receiver's view from the pairwise incidence `matchPattern` alone (hiding
   which probe slot hit) and joint view-plus-output bound `≤ nS * nR * |ι| / |G|`.
 
@@ -94,15 +94,15 @@ structure RoutingPair (ι G : Type*) where
   /-- Ideal routing functionality's private per-slot random pads. -/
   pad : ι → G
 
-/-- Equivalence between `RoutingPair ι G` and `G × (ι → G)`. -/
-@[expose] def routingPairEquiv (ι G : Type*) : RoutingPair ι G ≃ G × (ι → G) where
+private def routingPairEquiv (ι G : Type*) : RoutingPair ι G ≃ G × (ι → G) where
   toFun p := (p.key, p.pad)
   invFun p := ⟨p.1, p.2⟩
   left_inv _ := rfl
   right_inv _ := rfl
 
 instance : Fintype (RoutingPair ι G) :=
-  Fintype.ofEquiv (G × (ι → G)) (routingPairEquiv ι G).symm
+  Fintype.ofEquiv (G × (ι → G))
+    ⟨fun p => ⟨p.1, p.2⟩, fun p => (p.key, p.pad), fun _ => rfl, fun _ => rfl⟩
 
 instance : Nonempty (RoutingPair ι G) :=
   ⟨⟨Classical.arbitrary G, fun _ => Classical.arbitrary G⟩⟩
@@ -135,6 +135,7 @@ instance : Fintype (ReceiverJoint nS nR G) :=
     ⟨fun p => ⟨p.1, p.2⟩, fun j => (j.view, j.output), fun _ => rfl, fun _ => rfl⟩
 
 /-- Full transcript of one ideal routing-hybrid fuzzy PSI execution. -/
+@[ext]
 structure Transcript (nS nR : ℕ) (ι G : Type*) where
   /-- Receiver's routing keys, one per `(sender slot, receiver item)` pair. -/
   keys : Fin nS → Fin nR → G
@@ -153,10 +154,13 @@ private def simSlot [Nonempty ι] (b : Bool) (k : G) (v : ι → G) : ι → G :
   ObliviousRouter.routeSlot (if b then some (Classical.arbitrary ι) else none) k v
 
 /-- Simulated receiver view from the pairwise match pattern `M` alone (fresh keys, planted tags). -/
-def simReceiverView [Nonempty ι] (M : Fin nS → Fin nR → Bool) :
+@[expose] def simReceiverView [Nonempty ι] (M : Fin nS → Fin nR → Bool) :
     PMF (ReceiverView nS nR G) :=
   (uniformOfFintype (Coins nS nR ι G)).map fun ω =>
-    ⟨fun i j => (ω i j).key, fun i j => Finset.univ.image (simSlot (M i j) (ω i j).key (ω i j).pad)⟩
+    ⟨fun i j => (ω i j).key,
+      fun i j => Finset.univ.image
+        (ObliviousRouter.routeSlot (if M i j then some (Classical.arbitrary ι) else none)
+          (ω i j).key (ω i j).pad)⟩
 
 /-- Ideal receiver joint distribution: simulated view together with the ideal output `out`. -/
 @[expose] def idealReceiverJoint [Nonempty ι] (M : Fin nS → Fin nR → Bool) (out : Finset (Fin nS)) :
@@ -172,13 +176,18 @@ private def transcript (R : Fin nR → Y) (S : Fin nS → X) (ω : Coins nS nR �
   keys i j := (ω i j).key
   answers i j := ρ.route (S i) (R j) (ω i j).key (ω i j).pad
   tags i j := Finset.univ.image (ρ.route (S i) (R j) (ω i j).key (ω i j).pad)
-  output := psiDecide (fun i j => (ω i j).key)
-    fun i j => Finset.univ.image (ρ.route (S i) (R j) (ω i j).key (ω i j).pad)
+  output := Finset.univ.filter fun i =>
+    ∃ j, (ω i j).key ∈ Finset.univ.image (ρ.route (S i) (R j) (ω i j).key (ω i j).pad)
 
 /-- **Unified execution distribution** of ideal routing-hybrid fuzzy PSI, shared by correctness and
 both privacy statements. -/
-def idealRoutedFuzzyPSI (R : Fin nR → Y) (S : Fin nS → X) : PMF (Transcript nS nR ι G) :=
-  (uniformOfFintype (Coins nS nR ι G)).map (ρ.transcript R S)
+@[expose] def idealRoutedFuzzyPSI (R : Fin nR → Y) (S : Fin nS → X) : PMF (Transcript nS nR ι G) :=
+  (uniformOfFintype (Coins nS nR ι G)).map fun ω =>
+    { keys := fun i j => (ω i j).key
+      answers := fun i j => ρ.route (S i) (R j) (ω i j).key (ω i j).pad
+      tags := fun i j => Finset.univ.image (ρ.route (S i) (R j) (ω i j).key (ω i j).pad)
+      output := Finset.univ.filter fun i =>
+        ∃ j, (ω i j).key ∈ Finset.univ.image (ρ.route (S i) (R j) (ω i j).key (ω i j).pad) }
 
 open Classical in
 /-- Ideal fuzzy intersection: sender slots near some receiver item. -/
@@ -227,19 +236,23 @@ omit [DecidableEq ι] in
   simp
 
 omit [Fintype G] [Nonempty G] in
+private theorem fuzzyInter_subset_transcript_output (R : Fin nR → Y) (S : Fin nS → X)
+    (ω : Coins nS nR ι G) :
+    ρ.fuzzyInter R S ⊆ (ρ.transcript R S ω).output := fun i hi => by
+  obtain ⟨j, hj⟩ := ρ.mem_fuzzyInter.1 hi
+  obtain ⟨l, ⟨-, hroute⟩, -⟩ := ρ.route_unique_hit (G := G) hj
+  simp only [transcript, Finset.mem_filter, Finset.mem_univ, true_and]
+  exact ⟨j, Finset.mem_image.2 ⟨l, Finset.mem_univ _, by simp [hroute]⟩⟩
+
+omit [Fintype G] [Nonempty G] in
 private theorem output_ne_subset (R : Fin nR → Y) (S : Fin nS → X) :
     {ω : Coins nS nR ι G | (ρ.transcript R S ω).output ≠ ρ.fuzzyInter R S} ⊆
       ⋃ p ∈ (Finset.univ : Finset (Fin nS × Fin nR × ι)),
-        {ω | (ω p.1 p.2.1).pad p.2.2 = (ω p.1 p.2.1).key} := by
+        (fun (i, j, l) => {ω | (ω i j).pad l = (ω i j).key}) p := by
   intro ω hne
-  have hsub : ρ.fuzzyInter R S ⊆ (ρ.transcript R S ω).output := fun i hi => by
-    obtain ⟨j, hj⟩ := ρ.mem_fuzzyInter.1 hi
-    obtain ⟨l, ⟨-, hroute⟩, -⟩ := ρ.route_unique_hit (G := G) hj
-    simp only [transcript, psiDecide, Finset.mem_filter, Finset.mem_univ, true_and]
-    exact ⟨j, Finset.mem_image.2 ⟨l, Finset.mem_univ _, by simp [hroute]⟩⟩
-  obtain ⟨i, hio, hif⟩ :=
-    Finset.not_subset.1 fun hcon => hne (Finset.Subset.antisymm hcon hsub)
-  simp only [transcript, psiDecide, Finset.mem_filter, Finset.mem_univ, true_and] at hio
+  obtain ⟨i, hio, hif⟩ := Finset.not_subset.1 fun hcon =>
+    hne (Finset.Subset.antisymm hcon (ρ.fuzzyInter_subset_transcript_output R S ω))
+  simp only [transcript, Finset.mem_filter, Finset.mem_univ, true_and] at hio
   obtain ⟨j, hj⟩ := hio
   have hnear : ¬ ρ.near (S i) (R j) := fun h => hif (ρ.mem_fuzzyInter.2 ⟨j, h⟩)
   rw [ρ.route_of_not_near hnear] at hj
@@ -253,37 +266,24 @@ private theorem prob_slot_collision (i : Fin nS) (j : Fin nR) (l : ι) :
     ((uniformOfFintype (Coins nS nR ι G)).toOuterMeasure
       {ω | (ω i j).pad l = (ω i j).key}).toReal = 1 / Fintype.card G := by
   classical
-  have hset : {ω : Coins nS nR ι G | (ω i j).pad l = (ω i j).key} =
-      (fun ω => ω i j) ⁻¹' {p | p.pad l = p.key} := rfl
   have hmap : (uniformOfFintype (Coins nS nR ι G)).map (fun ω => ω i j) =
       uniformOfFintype (RoutingPair ι G) := by
     rw [show (fun ω : Coins nS nR ι G => ω i j) = (fun f => f j) ∘ (fun ω => ω i) from rfl,
       ← PMF.map_comp, Cslib.Probability.PMF.uniformOfFintype_pi_map_eval,
       Cslib.Probability.PMF.uniformOfFintype_pi_map_eval]
-  have hprod : (uniformOfFintype (RoutingPair ι G)).map (routingPairEquiv ι G) =
-      uniformOfFintype (G × (ι → G)) := uniformOfFintype_map_equiv _
-  have hpre : {p : RoutingPair ι G | p.pad l = p.key} =
-      routingPairEquiv ι G ⁻¹' {q : G × (ι → G) | q.2 l = q.1} := rfl
-  rw [hset, ← PMF.toOuterMeasure_map_apply, hmap, hpre, ← PMF.toOuterMeasure_map_apply, hprod,
+  have hprod : (uniformOfFintype (RoutingPair ι G)).map (fun p => (p.pad, p.key)) =
+      uniformOfFintype ((ι → G) × G) := by
+    rw [← PMF.map_id (uniformOfFintype ((ι → G) × G))]
+    relabel_uniform ((routingPairEquiv ι G).trans (Equiv.prodComm G (ι → G)))
+  change ((uniformOfFintype (Coins nS nR ι G)).toOuterMeasure
+    ((fun ω => ω i j) ⁻¹' ((fun p => (p.pad, p.key)) ⁻¹' {q : (ι → G) × G | q.1 l = q.2}))).toReal =
+    _
+  rw [← PMF.toOuterMeasure_map_apply, hmap, ← PMF.toOuterMeasure_map_apply, hprod,
     ← Cslib.Probability.PMF.bind_pure_decide_apply_true,
     ← Cslib.Probability.PMF.uniformOfFintype_prod, PMF.bind_bind]
-  have hinner : ∀ k : G,
-      ((uniformOfFintype (ι → G)).bind fun u => PMF.pure (decide (u l = k))) true =
-        (Fintype.card G : ℝ≥0∞)⁻¹ := fun k => by
-    have hpull :
-        ((uniformOfFintype (ι → G)).bind fun u => PMF.pure (decide (u l = k))) =
-          (uniformOfFintype G).bind fun g => PMF.pure (decide (k = g)) := by
-      rw [← Cslib.Probability.PMF.uniformOfFintype_pi_map_eval (π := fun _ : ι => G) l,
-        PMF.bind_map]
-      simp [Function.comp_def, @eq_comm G]
-    rw [hpull, Cslib.Probability.PMF.uniformOfFintype_bind_decide_eq_apply_true k]
-  have hconst :
-      (((uniformOfFintype G).bind fun k =>
-          (uniformOfFintype (ι → G)).bind fun u => PMF.pure (decide (u l = k))) true).toReal =
-        ((Fintype.card G : ℝ≥0∞)⁻¹).toReal := by
-    rw [PMF.bind_apply]
-    simp only [hinner, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
-  simpa [one_div] using hconst
+  simp only [PMF.bind_map]
+  rw [PMF.bind_apply]
+  simp [one_div]
 
 namespace ObliviousRouter
 
@@ -297,13 +297,10 @@ theorem idealRoutedFuzzyPSI_correct (R : Fin nR → Y) (S : Fin nS → X) :
       ((ρ.idealRoutedFuzzyPSI (G := G) R S).toOuterMeasure
           {t | t.output ≠ ρ.fuzzyInter R S}).toReal ≤
         ((nS : ℝ) * nR * Fintype.card ι) / Fintype.card G := by
-  refine ⟨fun t ht i hi => ?_, ?_⟩
+  refine ⟨fun t ht => ?_, ?_⟩
   · rw [idealRoutedFuzzyPSI, PMF.support_map] at ht
     obtain ⟨ω, -, rfl⟩ := ht
-    obtain ⟨j, hj⟩ := ρ.mem_fuzzyInter.1 hi
-    obtain ⟨l, ⟨-, hroute⟩, -⟩ := ρ.route_unique_hit (G := G) hj
-    simp only [transcript, psiDecide, Finset.mem_filter, Finset.mem_univ, true_and]
-    exact ⟨j, Finset.mem_image.2 ⟨l, Finset.mem_univ _, by simp [hroute]⟩⟩
+    exact ρ.fuzzyInter_subset_transcript_output R S ω
   · rw [idealRoutedFuzzyPSI, PMF.toOuterMeasure_map_apply]
     refine (Cslib.Probability.PMF.toOuterMeasure_toReal_mono _ (ρ.output_ne_subset R S)).trans
       ((Cslib.Probability.PMF.toOuterMeasure_toReal_biUnion_finset_le _ _ _).trans (le_of_eq ?_))
@@ -326,7 +323,9 @@ theorem idealRoutedFuzzyPSI_receiver_private (R : Fin nR → Y) (S : Fin nS → 
   have h : Transcript.answers ∘ ρ.transcript (G := G) R S = Prod.fst ∘ (E.trans F) := by
     funext ω i j
     exact (slotEquiv_fst _ ((ω i j).key, (ω i j).pad)).symm
-  rw [senderView, idealRoutedFuzzyPSI, PMF.map_comp, h, ← PMF.map_comp, uniformOfFintype_map_equiv,
+  rw [senderView, idealRoutedFuzzyPSI, PMF.map_comp]
+  change (PMF.map (Transcript.answers ∘ ρ.transcript (G := G) R S) (uniformOfFintype _)) = _
+  rw [h, ← PMF.map_comp, uniformOfFintype_map_equiv,
     Cslib.Probability.PMF.uniformOfFintype_prod_map_fst]
 
 end ObliviousRouter
@@ -397,13 +396,17 @@ theorem receiverView_eq_sim [Nonempty ι] (R : Fin nR → Y) (S : Fin nS → X) 
         (slotPerm _ (ω i j)).pad)
     rw [slotPerm_key, matchPattern_eq_isSome]
     exact image_routeSlot_eq _ _ _
-  rw [receiverView, idealRoutedFuzzyPSI, simReceiverView, PMF.map_comp, h]
+  rw [receiverView, idealRoutedFuzzyPSI, simReceiverView, PMF.map_comp]
+  change PMF.map ((fun t : Transcript nS nR ι G => (⟨t.keys, t.tags⟩ : ReceiverView nS nR G)) ∘
+      ρ.transcript (G := G) R S) (uniformOfFintype _) =
+    PMF.map simF (uniformOfFintype _)
+  rw [h]
   relabel_uniform P
 
 /-- **Sender privacy up to `matchPattern` in the ideal routing-hybrid model**: the receiver's joint
 view and output is within `nS * nR * |ι| / |G|` of `idealReceiverJoint`, pairing `simReceiverView`
 with `fuzzyInter`. -/
-theorem idealRoutedFuzzyPSI_sender_private [Nonempty ι]
+theorem idealRoutedFuzzyPSI_sender_private_of_matchPattern [Nonempty ι]
     (R : Fin nR → Y) (S : Fin nS → X) :
     dist (ρ.receiverJoint (G := G) R S)
         (idealReceiverJoint (ι := ι) (G := G) (ρ.matchPattern R S) (ρ.fuzzyInter R S)) ≤
@@ -427,7 +430,7 @@ theorem idealRoutedFuzzyPSI_sender_private [Nonempty ι]
 
 end ObliviousRouter
 
-/-- Non-degenerate non-vacuity witness (`w = 4`, `R = ![7]`, `S = ![6, 12]`, `δ = 3`,
+/- Non-degenerate non-vacuity witness (`w = 4`, `R = ![7]`, `S = ![6, 12]`, `δ = 3`,
 `G = Fin 29`): verifies `fuzzyInter = {0}` (`6` hits `7` while `12` misses), exact `matchPattern`
 entries `(true, false)`, false-positive bound `≤ 10 / 29 < 1`, exact uniform sender view, and
 joint receiver simulation distance `≤ 10 / 29`. -/
@@ -461,7 +464,7 @@ private example :
       {t | t.output ≠ ρ.fuzzyInter R S}).toReal ≤ 10 / 29 := by
     have := (ρ.idealRoutedFuzzyPSI_correct (G := Fin 29) R S).2
     simpa [Fintype.card_fin] using (this.trans_eq (by norm_num))
-  have hsim := ρ.idealRoutedFuzzyPSI_sender_private (G := Fin 29) R S
+  have hsim := ρ.idealRoutedFuzzyPSI_sender_private_of_matchPattern (G := Fin 29) R S
   have hsim' : dist (ρ.receiverJoint (G := Fin 29) R S)
       (idealReceiverJoint (ι := Fin 5) (G := Fin 29) (ρ.matchPattern R S) (ρ.fuzzyInter R S)) ≤
       10 / 29 := by
