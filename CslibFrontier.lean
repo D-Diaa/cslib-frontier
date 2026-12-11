@@ -2610,6 +2610,7 @@ public import CslibFrontier.Foundations.Analysis.Normed.UnitSphere
 public import CslibFrontier.Probability.PairwiseIndependentHash.ComponentGap
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.AndreevCubic
 public import CslibFrontier.Computability.Languages.QuantumContextFree
+public import CslibFrontier.Languages.Electrical.BodeFano
 public import CslibFrontier.Computability.Complexity.Reduction.LocalSelfReducibility.RuntimeAccess
 public import CslibFrontier.Computability.PolyTime.CSP.Gadget.ConstructionCompiler
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.CompileEdge
