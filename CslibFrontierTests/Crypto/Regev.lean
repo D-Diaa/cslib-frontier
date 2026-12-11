@@ -451,32 +451,29 @@ private theorem concreteIBEGadgetMatrix_syndrome (u : Fin 1 → ZMod (2 ^ 8)) :
   cases Subsingleton.elim j 0
   have hdec : ∀ c : Fin 256, (∑ k : Fin 8, (c.val.testBit k.val).toNat * 2 ^ k.val) = c.val := by
     decide +kernel
-  have hcast : ∀ i : Fin 36, (castVector 8 (concreteIBEBitVec b) i : ZMod (2 ^ 8)) =
-      (((b i).toNat : ℕ) : ZMod (2 ^ 8)) := fun _ => rfl
-  simp only [gpvSyndromeOf, _root_.Matrix.vecMul, dotProduct, hcast]
-  have hcast36 : 8 + 28 = 36 := rfl
-  have hsplit :
-      (∑ i : Fin 36, ((b i).toNat : ZMod (2 ^ 8)) * concreteIBEGadgetMatrix i 0) =
-        ∑ i : Fin (8 + 28),
-          ((b (Fin.cast hcast36 i)).toNat : ZMod (2 ^ 8)) *
-            concreteIBEGadgetMatrix (Fin.cast hcast36 i) 0 :=
-    (Fintype.sum_equiv (finCongr hcast36) _ _ fun _ => rfl).symm
-  rw [hsplit, Fin.sum_univ_add]
-  have htail :
-      (∑ k : Fin 28,
-        ((b (Fin.cast hcast36 (Fin.natAdd 8 k))).toNat : ZMod (2 ^ 8)) *
-          concreteIBEGadgetMatrix (Fin.cast hcast36 (Fin.natAdd 8 k)) 0) = 0 := by
-    refine Finset.sum_eq_zero fun k _ => ?_
-    simp [b]
-  have hhead :
-      (∑ k : Fin 8,
-        ((b (Fin.cast hcast36 (Fin.castAdd 28 k))).toNat : ZMod (2 ^ 8)) *
-          concreteIBEGadgetMatrix (Fin.cast hcast36 (Fin.castAdd 28 k)) 0) =
-        (((∑ k : Fin 8, ((u 0).val.testBit k.val).toNat * 2 ^ k.val) : ℕ) : ZMod (2 ^ 8)) := by
-    push_cast
-    refine Finset.sum_congr rfl fun k _ => ?_
-    simp [b, concreteIBEGadgetMatrix]
-  rw [htail, add_zero, hhead, hdec ⟨(u 0).val, ZMod.val_lt (u 0)⟩, ZMod.natCast_zmod_val]
+  have hfilt : (∑ i : Fin 36, (castVector 8 (concreteIBEBitVec b) i : ZMod (2 ^ 8)) *
+      concreteIBEGadgetMatrix i 0) =
+      ∑ i ∈ (Finset.univ : Finset (Fin 36)).filter (·.val < 8),
+        (castVector 8 (concreteIBEBitVec b) i : ZMod (2 ^ 8)) *
+          concreteIBEGadgetMatrix i 0 :=
+    (Finset.sum_filter_of_ne (p := fun i : Fin 36 => i.val < 8) fun i _ hi => by
+      by_contra h
+      simp [concreteIBEGadgetMatrix, h] at hi).symm
+  rw [gpvSyndromeOf, _root_.Matrix.vecMul, dotProduct, hfilt]
+  have hbij : (∑ i ∈ (Finset.univ : Finset (Fin 36)).filter (·.val < 8),
+      (castVector 8 (concreteIBEBitVec b) i : ZMod (2 ^ 8)) *
+        concreteIBEGadgetMatrix i 0) =
+      ∑ k : Fin 8, (((u 0).val.testBit k.val).toNat : ZMod (2 ^ 8)) *
+        (2 ^ k.val : ZMod (2 ^ 8)) := by
+    refine Eq.symm (Finset.sum_bij (fun (k : Fin 8) _ => Fin.castLE (by decide) k)
+      (fun k _ => by simp)
+      (fun _ _ _ _ h => Fin.ext (by simpa using congrArg Fin.val h))
+      (fun i hi => ⟨⟨i.val, (Finset.mem_filter.mp hi).2⟩, Finset.mem_univ _, Fin.ext rfl⟩)
+      fun k _ => ?_)
+    simp [castVector, concreteIBEBitVec, b, concreteIBEGadgetMatrix]
+  have hval := congrArg (Nat.cast : ℕ → ZMod (2 ^ 8)) (hdec ⟨(u 0).val, ZMod.val_lt (u 0)⟩)
+  push_cast at hval
+  exact hbij.trans (hval.trans (ZMod.natCast_zmod_val (u 0)))
 
 private def concreteIBEGoodMatrix (A : _root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8))) : Prop :=
   ∀ u : Fin 1 → ZMod (2 ^ 8), ∃ b : Fin 36 → Bool, gpvSyndromeOf A (concreteIBEBitVec b) = u
@@ -566,15 +563,15 @@ private theorem concreteIBE_hpre :
         PMF.map_apply_of_injective Q hinj (u, b)
       rw [hP, hq, ← PMF.conditionalSnd_apply Q u hsuppQ b,
         PMF.map_apply_of_injective _ concreteIBEBitVec_injective]
-    · have hP0 : (gpvJointDist concreteIBED R) (u, y) = 0 :=
-        (PMF.apply_eq_zero_iff _ _).mpr fun h => by
-          obtain ⟨p, _, hp⟩ := (PMF.mem_support_map_iff _ _ _).mp (hP ▸ h)
-          exact hy ⟨p.2, congrArg Prod.snd hp⟩
-      have hQ0 : ((PMF.conditionalSnd Q u).map concreteIBEBitVec) y = 0 :=
-        (PMF.apply_eq_zero_iff _ _).mpr fun h => by
-          obtain ⟨b, _, hb⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-          exact hy ⟨b, hb⟩
-      rw [hP0, ENNReal.zero_div, hQ0]
+    · simp only [hP, PMF.map_apply, Prod.map, Prod.mk.injEq]
+      refine Eq.trans ?_ (tsum_eq_zero_iff.mpr fun b => ?_).symm
+      · refine ENNReal.div_eq_zero_iff.mpr (Or.inl (tsum_eq_zero_iff.mpr fun p => ?_))
+        split_ifs with h
+        · exact False.elim (hy ⟨p.2, h.2.symm⟩)
+        · rfl
+      · split_ifs with h
+        · exact False.elim (hy ⟨b, h.symm⟩)
+        · rfl
   rw [heval, hcond_eq,
     PMF.conditionalSnd_uniform_map (fun b => gpvSyndromeOf R (concreteIBEBitVec b)) u]
   convert CloseTo.refl _
@@ -742,29 +739,21 @@ private theorem witness_gpvIBE_ind_id_cpa :
   push_cast
   ring
 
-/-- Ordinary-import unfolding witness confirming `@[expose]` transparency for `gpvIBELWEProb`,
-`gpvIBELWEAdv`, `gpvIBEGame3`, and `gpvIBEGame4a` outside `Cslib.Crypto.GPVIBE`. -/
+/-- Ordinary-import unfolding witness confirming `@[expose]` transparency for `gpvIBELWEProb` and
+`gpvIBELWEAdv` outside `Cslib.Crypto.GPVIBE`. -/
 private theorem witness_gpvIBE_exposed_unfold
     (M : _root_.Matrix (Fin 37) (Fin 2) (ZMod (2 ^ 8))) :
     let zeroAdv : GPVIBEAdversary 1 36 8 (Fin 2) :=
       { choose := fun _ => pure ⟨(0 : Fin 2), false, true, []⟩
         guess := fun _ _ => pure false }
     gpvIBELWEProb 1 1 concreteIBED zeroAdv = 0 ∧
-      gpvIBELWEAdv 1 concreteIBED zeroAdv M = PMF.uniformOfFintype Bool ∧
-      gpvIBEGame3 (n := 1) (m := 36) (w := 8) (ID := Fin 2) concreteIBED 1 zeroAdv false =
-        PMF.pure false ∧
-      gpvIBEGame4a (n := 1) (m := 36) (w := 8) (ID := Fin 2) concreteIBED 1 1 zeroAdv false =
-        PMF.pure false := by
+      gpvIBELWEAdv 1 concreteIBED zeroAdv M = PMF.uniformOfFintype Bool := by
   intro zeroAdv
   have hadv_fun : gpvIBELWEAdv 1 concreteIBED zeroAdv =
       fun _ => PMF.uniformOfFintype Bool := funext fun N => by
     simp only [gpvIBELWEAdv, gpvIBESimPhase, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
       PMF.bind_const, ite_self, Bool.false_xor, PMF.bind_pure]
-  refine ⟨?_, congrFun hadv_fun M, ?_, ?_⟩
-  · simp only [gpvIBELWEProb, hadv_fun, PMF.bind_const, Game.advantage_self]
-  · simp only [gpvIBEGame3, gpvIBEGameCore, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
-      ite_self, PMF.bind_const]
-  · simp only [gpvIBEGame4a, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
-      PMF.bind_const, ite_self]
+  refine ⟨?_, congrFun hadv_fun M⟩
+  simp only [gpvIBELWEProb, hadv_fun, PMF.bind_const, Game.advantage_self]
 
 end CslibFrontierTests.GPVIBE

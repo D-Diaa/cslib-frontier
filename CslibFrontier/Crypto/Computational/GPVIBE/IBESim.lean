@@ -7,18 +7,14 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.LWE.DualRegev
 public import CslibFrontier.Crypto.Computational.GPVSignature.Security
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 
-import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Foundations.Data.List.SortedAssoc
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Languages.Probabilistic.Simulation.CloseTo
 import CslibFrontier.Probability.PMF.Bool
+import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
-import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
 
@@ -326,30 +322,19 @@ private theorem gpvTargetSlot_eq_iff_isTargetKey_mem
     left
     refine ⟨hval ▸ hidx_lt, ?_⟩
     rw [dite_eq_left (hval ▸ hidx_lt)]
-    have hget0 : ((hCache.map Prod.fst).reverse[iStar.val]'(by simpa using hval ▸ hidx_lt)) =
-        idStar := by
-      have h1 := List.getElem_idxOf (xs := (hCache.map Prod.fst).reverse)
+    have h1 : (hCache.reverse.map Prod.fst)[iStar.val]'(by simp [hval ▸ hidx_lt]) = idStar := by
+      have hidx := List.getElem_idxOf (xs := (hCache.map Prod.fst).reverse)
         (h := by simpa [hrev_len] using hidx_lt)
-      have h2 : (hCache.map Prod.fst).reverse[iStar.val]'(by simpa using hval ▸ hidx_lt) =
+      simpa only [← List.map_reverse] using
+        (show (hCache.map Prod.fst).reverse[iStar.val]'(by simpa using hval ▸ hidx_lt) =
           (hCache.map Prod.fst).reverse[(hCache.map Prod.fst).reverse.idxOf idStar]'(by
-            simpa [hrev_len] using hidx_lt) := by
-        congr 1
-        exact hval.symm
-      exact h2.trans h1
-    have hget1 : (hCache.reverse.map Prod.fst)[iStar.val]'(by simpa using hval ▸ hidx_lt) =
-        idStar := by
-      simpa only [List.map_reverse] using hget0
-    rw [List.getElem_map] at hget1
-    exact decide_eq_true hget1
+            simpa [hrev_len] using hidx_lt) from by congr 1; exact hval.symm).trans hidx
+    rw [List.getElem_map] at h1
+    exact decide_eq_true h1
   · rintro (⟨hlt, htar⟩ | ⟨_, hnone⟩)
     · rw [dite_eq_left hlt] at htar
-      have heq_id : (hCache.reverse[iStar.val]'(by simpa using hlt)).1 = idStar :=
-        of_decide_eq_true htar
-      have hget1 : (hCache.reverse.map Prod.fst)[iStar.val]'(by simp [hlt]) = idStar := by
-        rw [List.getElem_map]
-        exact heq_id
       have hget : ((hCache.map Prod.fst).reverse)[iStar.val]'(by simp [hlt]) = idStar := by
-        simpa only [List.map_reverse] using hget1
+        simpa [List.map_reverse, List.getElem_map] using of_decide_eq_true htar
       exact Fin.ext (by
         have h := hrev_nd.idxOf_getElem iStar.val (by simp [hlt])
         rwa [hget] at h)
@@ -400,7 +385,8 @@ private theorem gpvMemoize_mem_support
   cases hlk : hCache.lookup id with
   | some u₀ =>
     supp_cases hm [memoize_of_some _ _ _ _ hlk, pmf_norm] with ⟨rfl, rfl⟩
-    exact ⟨hst (id, u) (List.mem_of_lookup_eq_some hlk), hst⟩
+    obtain ⟨l₁, l₂, rfl, -⟩ := List.lookup_eq_some_iff.mp hlk
+    exact ⟨hst (id, u) (by simp), hst⟩
   | none =>
     supp_cases hm [memoize_of_none _ _ _ hlk, pmf_norm] with ⟨u₀, hu₀, rfl, rfl⟩
     refine ⟨hu₀, fun p hp => ?_⟩
@@ -561,7 +547,6 @@ private theorem gpvIBEGameCore_closeTo_hDist
   ring
 
 /-- Game 3: uniform `A`, all digests from `gpvSyndromeDist D A`, all keys from `gpvCondPre D A`. -/
-@[expose]
 noncomputable def gpvIBEGame3 (D : PMF (Fin m → ℤ)) (η : ℕ)
     (adv : GPVIBEAdversary n m w ID) (bit : Bool) : Game :=
   (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
@@ -709,11 +694,6 @@ private theorem gpvIBE_hop03_apply_le
       exact (mul_le_mul_of_nonneg_left hle bot_le).trans_eq (mul_add _ _ _)
     · have h0 : μT keys = 0 := (PMF.apply_eq_zero_iff _ _).mpr hkeys
       simp [h0]
-  have hsum_map : (∑' keys, μT keys * f keys.1) = ∑' A, (μT.map Prod.fst) A * f A := by
-    simp only [PMF.map_apply, ← ENNReal.tsum_mul_right]
-    rw [tsum_comm]
-    refine tsum_congr fun keys => ((tsum_eq_single keys.1 fun A hA => by simp [hA]).trans
-      (by simp)).symm
   calc gpvIBEGame T η adv bit ev
       = ∑' keys, μT keys * g0 keys ev := PMF.bind_apply _ _ _
     _ ≤ ∑' keys, (μT keys * f keys.1 + μT keys * (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre)) :=
@@ -722,7 +702,7 @@ private theorem gpvIBE_hop03_apply_le
           (∑' keys, μT keys) * (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre) := by
         rw [tsum_add, ENNReal.tsum_mul_right]
     _ = (∑' A, (μT.map Prod.fst) A * f A) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
-        rw [hsum_map, μT.tsum_coe, one_mul]
+        rw [PMF.tsum_map_mul, μT.tsum_coe, one_mul]
     _ ≤ ((∑' A, unifA A * f A) + ε_keyGen) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre :=
         add_le_add (gpvTsum_mul_le_of_closeTo hkey f fun _ => min_le_left _ _) le_rfl
     _ ≤ (∑' A, unifA A * (g3 A ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err A)) + ε_keyGen +
@@ -764,31 +744,33 @@ theorem gpvIBE_hop03_advantage_le
         2 * ε_keyGen + 2 * ((q_1 + q_2 : ℕ) : ℝ≥0) * ε_pre +
         2 * ((q_1 + q_2 + 1 : ℕ) : ℝ≥0) * ε_syn := by
   let δ : ℝ≥0 := ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0) * ε_pre + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0) * ε_syn
-  have hbit (bit : Bool) :
-      |((gpvIBEGame T η adv bit) true).toReal - ((gpvIBEGame3 D η adv bit) true).toReal| ≤
-        (δ : ℝ) := by
-    have ht := gpvIBE_hop03_apply_le (η := η) T D adv hq hkey hpre hsyn bit true
-    have hf := gpvIBE_hop03_apply_le (η := η) T D adv hq hkey hpre hsyn bit false
-    have hδ : (δ : ℝ≥0∞) = (ε_keyGen : ℝ≥0∞) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre +
-        ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn := by
-      simp [δ]
-    simp only [add_assoc] at ht hf hδ
-    rw [← hδ] at ht hf
-    ennreal_to_real at ht hf
-    have hsum0 := PMF.toReal_true_add_toReal_false (gpvIBEGame T η adv bit)
-    have hsum3 := PMF.toReal_true_add_toReal_false (gpvIBEGame3 D η adv bit)
-    rw [abs_le]
-    constructor <;> linarith
-  have hF := hbit false
-  have hT := hbit true
-  rw [abs_le] at hF hT
-  rw [← NNReal.coe_le_coe, Game.coe_advantage, NNReal.coe_add, NNReal.coe_add, NNReal.coe_add,
-    Game.coe_advantage]
-  push_cast [δ] at hF hT ⊢
-  rw [abs_le]
-  constructor <;> linarith [le_abs_self ((gpvIBEGame3 D η adv false true).toReal -
-    (gpvIBEGame3 D η adv true true).toReal), neg_le_abs ((gpvIBEGame3 D η adv false true).toReal -
-    (gpvIBEGame3 D η adv true true).toReal)]
+  have hadv (bit : Bool) :
+      Game.advantage (gpvIBEGame T η adv bit) (gpvIBEGame3 D η adv bit) ≤ δ := by
+    have ht : (gpvIBEGame T η adv bit) true ≤ (gpvIBEGame3 D η adv bit) true + (δ : ℝ≥0∞) :=
+      (gpvIBE_hop03_apply_le (η := η) T D adv hq hkey hpre hsyn bit true).trans_eq
+        (by push_cast [δ]; ac_rfl)
+    have hf : (gpvIBEGame T η adv bit) false ≤
+        (gpvIBEGame3 D η adv bit) false + (δ : ℝ≥0∞) :=
+      (gpvIBE_hop03_apply_le (η := η) T D adv hq hkey hpre hsyn bit false).trans_eq
+        (by push_cast [δ]; ac_rfl)
+    have hrev : (gpvIBEGame3 D η adv bit) true ≤ (gpvIBEGame T η adv bit) true + (δ : ℝ≥0∞) := by
+      have hsum0 := PMF.apply_true_add_apply_false (gpvIBEGame T η adv bit)
+      have hsum3 := PMF.apply_true_add_apply_false (gpvIBEGame3 D η adv bit)
+      refine (ENNReal.add_le_add_iff_right
+        (PMF.apply_ne_top (gpvIBEGame3 D η adv bit) false)).mp ?_
+      calc (gpvIBEGame3 D η adv bit) true + (gpvIBEGame3 D η adv bit) false
+          = (gpvIBEGame T η adv bit) true + (gpvIBEGame T η adv bit) false := hsum3.trans hsum0.symm
+        _ ≤ (gpvIBEGame T η adv bit) true + ((gpvIBEGame3 D η adv bit) false + δ) :=
+            add_le_add le_rfl hf
+        _ = ((gpvIBEGame T η adv bit) true + δ) + (gpvIBEGame3 D η adv bit) false := by ac_rfl
+    simpa only [← NNReal.coe_le_coe, ENNReal.coe_toReal] using
+      Game.advantage_le_of_apply_le ENNReal.coe_ne_top ht hrev
+  have hchain :
+      Game.advantage (gpvIBEGame T η adv false) (gpvIBEGame T η adv true) ≤
+        δ + Game.advantage (gpvIBEGame3 D η adv false) (gpvIBEGame3 D η adv true) + δ := by
+    game_trans [gpvIBEGame3 D η adv false, gpvIBEGame3 D η adv true] using
+      [hadv false, le_rfl, hadv true]
+  exact hchain.trans_eq (by ring)
 
 end Hops03
 
