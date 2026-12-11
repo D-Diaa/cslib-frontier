@@ -9,11 +9,9 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Bool
 public import CslibFrontier.Crypto.Computational.Basic
-public import CslibFrontier.Crypto.Game.Hybrid
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
-public import CslibFrontier.Languages.Probabilistic.Vector
 
-import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.SuppCases
@@ -33,14 +31,14 @@ Offline preprocessing is factored into four explicit stages:
 
 1. `sampleCRS`: samples a database-independent public CRS `crs : CRS κ`.
 2. `clientSetup`: runs on `crs` alone (no database access), producing `(cst0, setupUploadWire)`.
-3. `serverPreprocess`: runs on `(D, crs, setupUploadWire)`, producing `(sst0, hintWire)`.
+3. `serverPreprocess`: deterministically computes `(sst0, hintWire)` from `(D, crs, setupUploadWire)`.
 4. `clientInit`: deterministically initializes online client state from `(cst0, crs, hintWire)`.
 
 Consequently, `hintWire : List Bool` is the **only** channel carrying database-dependent
-information from `D` to `ClientState`. When `HasHintBound 0` holds, every supported `hintWire` is
-`[]`, so `clientInit` is provably independent of `D` (`clientInit_db_indep_of_hintBound_zero`). All
-four wire channels (`setupUploadWire`, `hintWire`, `queryWire`, `answerWire`) are concrete
-`List Bool` strings consumed by `serverPreprocess`, `clientInit`, `answer`, and `reconstruct`.
+information from `D` to `ClientState`, and `serverPreprocess` introduces no hidden unrecorded
+randomness. When `HasHintBound 0` holds, every supported `hintWire` is `[]`, so `clientInit`
+is provably independent of `D` (`clientInit_db_indep_of_hintBound_zero`). Furthermore, `ServerView`
+includes `hintWire` alongside `(crs, setupUploadWire, queryWires)`, blocking hint-pad smuggling.
 
 ## Shared-distribution guarantee
 
@@ -51,11 +49,13 @@ reason about the exact same samplers and state transitions.
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.PIR.Computational.OfflineOnlineCPIR`: unified offline-online cPIR
-  protocol record with `κ`-indexed state types and concrete `List Bool` wires.
+  protocol record with deterministic `serverPreprocess`, `κ`-indexed state types, and concrete
+  `List Bool` wires.
 * `Cslib.Crypto.Protocols.PIR.Computational.AdaptiveQueryStrategy`: adaptive `Q`-query index
-  strategy observing `(crs, setupUploadWire)` and prior query wires.
-* `Cslib.Crypto.Protocols.PIR.Computational.ExecutionTrace`: full concrete wire and output
-  transcript of a `Q`-query execution, with `ExecutionTrace.totalComm`.
+  strategy observing `(crs, setupUploadWire, hintWire)` and prior query wires.
+* `Cslib.Crypto.Protocols.PIR.Computational.ExecutionTrace`,
+  `Cslib.Crypto.Protocols.PIR.Computational.ServerView`: full wire/output transcript and
+  server-observable view `(crs, setupUploadWire, hintWire, queryWires)`.
 * `Cslib.Crypto.Protocols.PIR.Computational.OfflineOnlineCPIR.runAdaptiveTrace`,
   `runTrace`, `runQueries`, `runSingle`, `multiQueryServerView`: shared-distribution execution
   and server-view laws.
@@ -70,18 +70,17 @@ reason about the exact same samplers and state transitions.
 
 * `Cslib.Crypto.Protocols.PIR.Computational.OfflineOnlineCPIR.totalComm_le_of_bounds`: exact
   amortized total wire bound `B_setup κ + B_hint κ + Q * (B_up κ + B_down κ)`.
-* `Cslib.Crypto.Protocols.PIR.Computational.OfflineOnlineCPIR.clientInit_db_indep_of_hintBound_zero`
-  anti-smuggling theorem showing `HasHintBound 0` forces `clientInit` to be independent of `D`.
 * `Cslib.Crypto.Protocols.PIR.Computational.OfflineOnlineCPIR.multiQueryAdvantage_ideal_le_sum`,
   `stateless_multiQueryAdvantage_le`: generic stateless `Q`-query adaptive hybrid lifting.
 
 ## Scope and modeling boundaries
 
-* **Security model**: Models an honest-but-curious (semi-honest) server observing the public CRS,
-  client offline setup upload `setupUploadWire`, and all `Q` online query wires; malicious servers
-  and verifiable PIR are outside scope.
-* **Fixed database shape and honest efficiency**: Database index and entry types `(ι, β)` and
-  query count `Q` are fixed outside `κ`; growing families and honest-party machine runtime
+* **Security model**: Models an honest-but-curious (semi-honest) server observing
+  `(crs, setupUploadWire, hintWire, queryWires)`; malicious servers and verifiable PIR are outside
+  scope. `AdaptiveQueryStrategy` chooses each index deterministically from `(crs, setupUploadWire,
+  hintWire, priorQueryWires)` without shared randomness/state with the word-level distinguisher.
+* **Fixed database shape and query count**: Database index and entry types `(ι, β)` and query
+  count `Q` are fixed constants outside `κ`; growing families and honest-party machine runtime
   certificates remain tracked under `#12909`.
 * **Original formalization**: This module provides an original Lean interface and generic hybrid
   lifting framework (no specific internal theorem locators from external papers are claimed).
@@ -93,39 +92,6 @@ namespace Cslib.Crypto.Protocols.PIR.Computational
 
 open Cslib Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
 open scoped BigOperators ENNReal NNReal
-
-/-- `List.ofFn` on `Fin.snoc` appends the final element. -/
-theorem ofFn_snoc {α : Type*} {k : ℕ} (f : Fin k → α) (x : α) :
-    List.ofFn (Fin.snoc (α := fun _ => α) f x) = List.ofFn f ++ [x] := by
-  refine List.ext_getElem (by simp) fun i hi _ => ?_
-  simp only [List.length_ofFn] at hi
-  rw [List.getElem_ofFn]
-  by_cases hik : i < k
-  · rw [List.getElem_append_left (by simp [hik]), List.getElem_ofFn]
-    exact Fin.snoc_castSucc (α := fun _ => α) x f ⟨i, hik⟩
-  · have hiEq : i = k := by omega
-    subst hiEq
-    rw [List.getElem_append_right (by simp)]
-    simp only [List.length_ofFn, Nat.sub_self, List.getElem_cons_zero]
-    exact Fin.snoc_last (α := fun _ => α) x f
-
-/-- A finite sum of negligible functions is negligible. -/
-theorem negligible_finset_sum {α : Type*} (s : Finset α) (f : α → ℕ → ℝ≥0)
-    (hf : ∀ a ∈ s, Negligible (f a)) :
-    Negligible (fun κ => ∑ a ∈ s, f a κ) := by
-  classical
-  induction s using Finset.induction with
-  | empty =>
-    intro d
-    simp
-  | insert a s ha ih =>
-    have h1 := hf a (Finset.mem_insert_self a s)
-    have h2 := ih fun b hb => hf b (Finset.mem_insert_of_mem hb)
-    have hadd : (fun κ => ∑ b ∈ insert a s, f b κ) = f a + fun κ => ∑ b ∈ s, f b κ :=
-      funext fun κ => Finset.sum_insert ha
-    rw [hadd]
-    exact h1.add h2
-
 
 /-! ### 1. Core Unified Interface -/
 
@@ -148,8 +114,9 @@ structure OfflineOnlineCPIR (ι : Type) (β : Type := Bool) where
   sampleCRS : (κ : ℕ) → ProbComp (CRS κ)
   /-- Database-independent client offline setup returning `(cst0, setupUploadWire)`. -/
   clientSetup : (κ : ℕ) → CRS κ → ProbComp (ClientSetupState κ × List Bool)
-  /-- Server offline preprocessing on `(D, crs, setupUploadWire)`, returning `(sst0, hintWire)`. -/
-  serverPreprocess : (κ : ℕ) → (ι → β) → CRS κ → List Bool → ProbComp (ServerState κ × List Bool)
+  /-- Deterministic server offline preprocessing on `(D, crs, setupUploadWire)`, returning
+  `(sst0, hintWire)`. -/
+  serverPreprocess : (κ : ℕ) → (ι → β) → CRS κ → List Bool → ServerState κ × List Bool
   /-- Deterministic client online state initialization from `(cst0, crs, hintWire)`. -/
   clientInit : (κ : ℕ) → ClientSetupState κ → CRS κ → List Bool → ClientState κ
   /-- Online client query generation returning `(cst', qst, queryWire)`. -/
@@ -160,17 +127,18 @@ structure OfflineOnlineCPIR (ι : Type) (β : Type := Bool) where
   /-- Deterministic client reconstruction from `(i, cst, qst, answerWire)`. -/
   reconstruct : (κ : ℕ) → ι → ClientState κ → QueryState κ → List Bool → β
 
-/-- Adaptive `Q`-query index selection strategy for an `OfflineOnlineCPIR` protocol at security
-parameter `κ`: chooses the `k`-th queried index from `(crs, setupUploadWire)` and the previous `k`
-online query wires. -/
+/-- Deterministic adaptive `Q`-query index selection strategy for an `OfflineOnlineCPIR` protocol
+at security parameter `κ`: chooses the `k`-th queried index from `(crs, setupUploadWire, hintWire)`
+and the previous `k` online query wires (with no coins shared with the distinguisher). -/
 structure AdaptiveQueryStrategy {ι β : Type} (P : OfflineOnlineCPIR ι β) (κ Q : ℕ) where
-  /-- Select the `k`-th target index from the CRS, setup upload wire, and prior query wires. -/
-  choose : (k : Fin Q) → P.CRS κ → List Bool → (Fin k.val → List Bool) → ι
+  /-- Select the `k`-th target index from the CRS, setup upload wire, hint wire, and prior query
+  wires. -/
+  choose : (k : Fin Q) → P.CRS κ → List Bool → List Bool → (Fin k.val → List Bool) → ι
 
 /-- Lift a fixed static query sequence `is : Fin Q → ι` to an `AdaptiveQueryStrategy`. -/
 @[expose] def AdaptiveQueryStrategy.ofStatic {ι β : Type} {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
     (is : Fin Q → ι) : AdaptiveQueryStrategy P κ Q where
-  choose k _ _ _ := is k
+  choose k _ _ _ _ := is k
 
 /-- Complete concrete wire and output transcript of a `Q`-query execution of `P`. -/
 structure ExecutionTrace {ι β : Type} (P : OfflineOnlineCPIR ι β) (κ Q : ℕ) where
@@ -186,6 +154,18 @@ structure ExecutionTrace {ι β : Type} (P : OfflineOnlineCPIR ι β) (κ Q : �
   answerWires : Fin Q → List Bool
   /-- Reconstructed database entries for steps `0, …, Q - 1`. -/
   outputs : Fin Q → β
+
+/-- Server-observable execution view `(crs, setupUploadWire, hintWire, queryWires)` across `Q`
+adaptive queries. -/
+@[expose] structure ServerView {ι β : Type} (P : OfflineOnlineCPIR ι β) (κ Q : ℕ) where
+  /-- Sampled database-independent public CRS. -/
+  crs : P.CRS κ
+  /-- Client-to-server offline setup upload wire. -/
+  setupUploadWire : List Bool
+  /-- Server-to-client offline database hint wire. -/
+  hintWire : List Bool
+  /-- Online client-to-server query wires sent in steps `0, …, Q - 1`. -/
+  queryWires : Fin Q → List Bool
 
 /-- Total concrete wire communication (in bits) across offline setup, hint download, and `Q` online
 query-answer rounds. -/
@@ -216,13 +196,15 @@ variable {ι β : Type}
 /-- Execute the first `k ≤ Q` online query-answer-reconstruct rounds under adaptive strategy
 `strat`, threading `(clientState, serverState)` and accumulating all concrete wires and outputs. -/
 @[expose] def runAdaptiveLoop (P : OfflineOnlineCPIR ι β) (κ : ℕ) (D : ι → β)
-    (crs : P.CRS κ) (setupWire : List Bool) (cst0 : P.ClientState κ) (sst0 : P.ServerState κ)
+    (crs : P.CRS κ) (setupWire hintWire : List Bool)
+    (cst0 : P.ClientState κ) (sst0 : P.ServerState κ)
     {Q : ℕ} (strat : AdaptiveQueryStrategy P κ Q) :
     (k : ℕ) → k ≤ Q → ProbComp (LoopState P κ k)
   | 0, _ => pure ⟨cst0, sst0, Fin.elim0, Fin.elim0, Fin.elim0⟩
   | k + 1, hk => do
-      let st ← P.runAdaptiveLoop κ D crs setupWire cst0 sst0 strat k (Nat.le_of_succ_le hk)
-      let idx := strat.choose ⟨k, hk⟩ crs setupWire st.queryWires
+      let st ← P.runAdaptiveLoop κ D crs setupWire hintWire cst0 sst0 strat k
+        (Nat.le_of_succ_le hk)
+      let idx := strat.choose ⟨k, hk⟩ crs setupWire hintWire st.queryWires
       let (cst', qst, qW) ← P.query κ st.clientState idx
       let (sst', aW) := P.answer κ D st.serverState qW
       let out := P.reconstruct κ idx st.clientState qst aW
@@ -235,9 +217,9 @@ clientInit`, followed by `Q` online rounds of `runAdaptiveLoop`. -/
     (strat : AdaptiveQueryStrategy P κ Q) : ProbComp (ExecutionTrace P κ Q) := do
   let crs ← P.sampleCRS κ
   let (cst0, setupWire) ← P.clientSetup κ crs
-  let (sst0, hintWire) ← P.serverPreprocess κ D crs setupWire
+  let (sst0, hintWire) := P.serverPreprocess κ D crs setupWire
   let cst := P.clientInit κ cst0 crs hintWire
-  let st ← P.runAdaptiveLoop κ D crs setupWire cst sst0 strat Q le_rfl
+  let st ← P.runAdaptiveLoop κ D crs setupWire hintWire cst sst0 strat Q le_rfl
   return ⟨crs, setupWire, hintWire, st.queryWires, st.answerWires, st.outputs⟩
 
 /-- Full `Q`-query execution trace for a static query vector `is : Fin Q → ι`. -/
@@ -258,31 +240,30 @@ entries. -/
 /-- Query-only adaptive online loop tracking `(clientState, queryWires)` without computing server
 answers or client reconstructions. -/
 @[expose] def runQueryLoop (P : OfflineOnlineCPIR ι β) (κ : ℕ)
-    (crs : P.CRS κ) (setupWire : List Bool) (cst0 : P.ClientState κ)
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (cst0 : P.ClientState κ)
     {Q : ℕ} (strat : AdaptiveQueryStrategy P κ Q) :
     (k : ℕ) → k ≤ Q → ProbComp (P.ClientState κ × (Fin k → List Bool))
   | 0, _ => pure (cst0, Fin.elim0)
   | k + 1, hk => do
-      let (cst, qs) ← P.runQueryLoop κ crs setupWire cst0 strat k (Nat.le_of_succ_le hk)
-      let idx := strat.choose ⟨k, hk⟩ crs setupWire qs
+      let (cst, qs) ← P.runQueryLoop κ crs setupWire hintWire cst0 strat k (Nat.le_of_succ_le hk)
+      let idx := strat.choose ⟨k, hk⟩ crs setupWire hintWire qs
       let (cst', _, qW) ← P.query κ cst idx
       return (cst', Fin.snoc qs qW)
 
-/-- Server's view `(crs, setupUploadWire, queryWires)` across `Q` adaptive queries under `strat`,
-defined directly as a projection of `runAdaptiveTrace` (shared distribution with `runQueries`). -/
+/-- Server's view `⟨crs, setupUploadWire, hintWire, queryWires⟩` across `Q` adaptive queries under
+`strat`, defined directly as a projection of `runAdaptiveTrace`. -/
 @[expose] def multiQueryServerView (P : OfflineOnlineCPIR ι β) (κ : ℕ) (D : ι → β) (Q : ℕ)
-    (strat : AdaptiveQueryStrategy P κ Q) :
-    ProbComp (P.CRS κ × List Bool × (Fin Q → List Bool)) :=
-  (fun tr => (tr.crs, tr.setupUploadWire, tr.queryWires)) <$> P.runAdaptiveTrace κ D Q strat
+    (strat : AdaptiveQueryStrategy P κ Q) : ProbComp (ServerView P κ Q) :=
+  (fun tr => ⟨tr.crs, tr.setupUploadWire, tr.hintWire, tr.queryWires⟩) <$>
+    P.runAdaptiveTrace κ D Q strat
 
-/-- Projecting `runAdaptiveLoop` to `(clientState, queryWires)` has the exact law of
-`runQueryLoop`. -/
-theorem eval_map_runAdaptiveLoop_eq_runQueryLoop (P : OfflineOnlineCPIR ι β) (κ : ℕ) (D : ι → β)
-    (crs : P.CRS κ) (setupWire : List Bool) (cst0 : P.ClientState κ) (sst0 : P.ServerState κ)
+private theorem eval_map_runAdaptiveLoop_eq_runQueryLoop (P : OfflineOnlineCPIR ι β) (κ : ℕ)
+    (D : ι → β) (crs : P.CRS κ) (setupWire hintWire : List Bool)
+    (cst0 : P.ClientState κ) (sst0 : P.ServerState κ)
     {Q : ℕ} (strat : AdaptiveQueryStrategy P κ Q) (k : ℕ) (hk : k ≤ Q) :
-    (ProbComp.eval (P.runAdaptiveLoop κ D crs setupWire cst0 sst0 strat k hk)).map
+    (ProbComp.eval (P.runAdaptiveLoop κ D crs setupWire hintWire cst0 sst0 strat k hk)).map
         (fun st => (st.clientState, st.queryWires)) =
-      ProbComp.eval (P.runQueryLoop κ crs setupWire cst0 strat k hk) := by
+      ProbComp.eval (P.runQueryLoop κ crs setupWire hintWire cst0 strat k hk) := by
   induction k with
   | zero => simp [runAdaptiveLoop, runQueryLoop, pmf_norm]
   | succ k ih =>
@@ -298,17 +279,17 @@ theorem eval_multiQueryServerView (P : OfflineOnlineCPIR ι β) (κ : ℕ) (D : 
       ProbComp.eval (do
         let crs ← P.sampleCRS κ
         let (cst0, setupWire) ← P.clientSetup κ crs
-        let (_, hintWire) ← P.serverPreprocess κ D crs setupWire
+        let (_, hintWire) := P.serverPreprocess κ D crs setupWire
         let cst := P.clientInit κ cst0 crs hintWire
-        let (_, qs) ← P.runQueryLoop κ crs setupWire cst strat Q le_rfl
-        return (crs, setupWire, qs)) := by
+        let (_, qs) ← P.runQueryLoop κ crs setupWire hintWire cst strat Q le_rfl
+        return ⟨crs, setupWire, hintWire, qs⟩) := by
   simp only [multiQueryServerView, runAdaptiveTrace, pmf_norm]
   refine congrArg (ProbComp.eval (P.sampleCRS κ)).bind (funext fun crs => ?_)
   refine congrArg (ProbComp.eval (P.clientSetup κ crs)).bind (funext fun ⟨cst0, setupWire⟩ => ?_)
-  refine congrArg (ProbComp.eval (P.serverPreprocess κ D crs setupWire)).bind
-    (funext fun ⟨sst0, hintWire⟩ => ?_)
   rw [← P.eval_map_runAdaptiveLoop_eq_runQueryLoop κ D crs setupWire
-    (P.clientInit κ cst0 crs hintWire) sst0 strat Q le_rfl, PMF.bind_map]
+    (P.serverPreprocess κ D crs setupWire).2
+    (P.clientInit κ cst0 crs (P.serverPreprocess κ D crs setupWire).2)
+    (P.serverPreprocess κ D crs setupWire).1 strat Q le_rfl, PMF.bind_map]
   rfl
 
 /-- Perfect `Q`-query correctness: for every `κ`, database `D`, and query sequence `is : Fin Q → ι`,
@@ -317,12 +298,13 @@ theorem eval_multiQueryServerView (P : OfflineOnlineCPIR ι β) (κ : ℕ) (D : 
   ∀ κ D (is : Fin Q → ι), ProbComp.eval (P.runQueries κ D Q is) = PMF.pure (fun k => D (is k))
 
 /-- Per-database perfect `Q`-query correctness on a fixed database `D`. -/
-@[expose] def IsCorrectForOn (P : OfflineOnlineCPIR ι β) (D : ι → β) (Q : ℕ) : Prop :=
+def IsCorrectForOn (P : OfflineOnlineCPIR ι β) (D : ι → β) (Q : ℕ) : Prop :=
   ∀ κ (is : Fin Q → ι), ProbComp.eval (P.runQueries κ D Q is) = PMF.pure (fun k => D (is k))
 
-/-- `δ`-statistical `Q`-query correctness: for every `κ`, `D`, and `is`, the output distribution
-of `runQueries` is within statistical distance `δ κ` of `PMF.pure (fun k => D (is k))`. -/
-@[expose] def IsStatCorrectFor (P : OfflineOnlineCPIR ι β) (Q : ℕ) (δ : ℕ → ℝ≥0) : Prop :=
+/-- `δ`-statistical `Q`-query correctness (over static sequences `is : Fin Q → ι` in `runTrace`):
+for every `κ`, `D`, and `is`, the output distribution of `runQueries` is within statistical
+distance `δ κ` of `PMF.pure (fun k => D (is k))`. -/
+def IsStatCorrectFor (P : OfflineOnlineCPIR ι β) (Q : ℕ) (δ : ℕ → ℝ≥0) : Prop :=
   ∀ κ D (is : Fin Q → ι),
     CloseTo (ProbComp.eval (P.runQueries κ D Q is)) (PMF.pure (fun k => D (is k))) (δ κ)
 
@@ -363,22 +345,23 @@ is preserved by every supported query-answer step while reconstructing `D idx`, 
 supported `LoopState` at step `k` satisfies `Inv` and reconstructs `D (is j)` for every
 `j : Fin k`. -/
 theorem mem_support_runAdaptiveLoop_invariant {P : OfflineOnlineCPIR ι β} {κ Q : ℕ} {D : ι → β}
-    {crs : P.CRS κ} {setupWire : List Bool} {cst0 : P.ClientState κ} {sst0 : P.ServerState κ}
+    {crs : P.CRS κ} {setupWire hintWire : List Bool}
+    {cst0 : P.ClientState κ} {sst0 : P.ServerState κ}
     {strat : AdaptiveQueryStrategy P κ Q}
     (Inv : ℕ → P.ClientState κ → P.ServerState κ → Prop)
     (hinit : Inv 0 cst0 sst0)
     (hstep : ∀ k (hk : k < Q) cst sst (qs : Fin k → List Bool),
       Inv k cst sst →
-      let idx := strat.choose ⟨k, hk⟩ crs setupWire qs
+      let idx := strat.choose ⟨k, hk⟩ crs setupWire hintWire qs
       ∀ cst' qst qW, (cst', qst, qW) ∈ (ProbComp.eval (P.query κ cst idx)).support →
         let (sst', aW) := P.answer κ D sst qW
         Inv (k + 1) cst' sst' ∧ P.reconstruct κ idx cst qst aW = D idx)
     (k : ℕ) (hk : k ≤ Q) (st : LoopState P κ k)
     (hst : st ∈
-      (ProbComp.eval (P.runAdaptiveLoop κ D crs setupWire cst0 sst0 strat k hk)).support) :
+      (ProbComp.eval (P.runAdaptiveLoop κ D crs setupWire hintWire cst0 sst0 strat k hk)).support) :
     Inv k st.clientState st.serverState ∧
       ∀ j : Fin k, st.outputs j =
-        D (strat.choose ⟨j.val, lt_of_lt_of_le j.isLt hk⟩ crs setupWire
+        D (strat.choose ⟨j.val, lt_of_lt_of_le j.isLt hk⟩ crs setupWire hintWire
           (fun m : Fin j.val => st.queryWires ⟨m.val, lt_trans m.isLt j.isLt⟩)) := by
   induction k with
   | zero =>
@@ -414,23 +397,22 @@ theorem mem_support_runAdaptiveLoop_invariant {P : OfflineOnlineCPIR ι β} {κ 
     (cst0, setupWire) ∈ (ProbComp.eval (P.clientSetup κ crs)).support →
     setupWire.length ≤ B κ
 
-/-- Worst-case server-to-client offline database hint bound `B : ℕ → ℕ`: every supported `hintWire`
-has bit length at most `B κ`. -/
+/-- Worst-case server-to-client offline database hint bound `B : ℕ → ℕ`: `hintWire` returned by
+`serverPreprocess` has bit length at most `B κ` on every supported `(crs, setupUploadWire)`. -/
 @[expose] def HasHintBound (P : OfflineOnlineCPIR ι β) (B : ℕ → ℕ) : Prop :=
-  ∀ κ D crs cst0 setupWire sst0 hintWire,
+  ∀ κ D crs cst0 setupWire,
     crs ∈ (ProbComp.eval (P.sampleCRS κ)).support →
     (cst0, setupWire) ∈ (ProbComp.eval (P.clientSetup κ crs)).support →
-    (sst0, hintWire) ∈ (ProbComp.eval (P.serverPreprocess κ D crs setupWire)).support →
-    hintWire.length ≤ B κ
+    (P.serverPreprocess κ D crs setupWire).2.length ≤ B κ
 
-/-- Worst-case per-query online upload bound `B : ℕ → ℕ` across `Q` queries: every supported
-execution trace has `(tr.queryWires k).length ≤ B κ` for all `k : Fin Q`. -/
+/-- Worst-case per-query online upload bound `B : ℕ → ℕ` across `Q` static queries (`runTrace`):
+every supported execution trace has `(tr.queryWires k).length ≤ B κ` for all `k : Fin Q`. -/
 @[expose] def HasUploadBound (P : OfflineOnlineCPIR ι β) (Q : ℕ) (B : ℕ → ℕ) : Prop :=
   ∀ κ D (is : Fin Q → ι) tr, tr ∈ (ProbComp.eval (P.runTrace κ D Q is)).support →
     ∀ k : Fin Q, (tr.queryWires k).length ≤ B κ
 
-/-- Worst-case per-query online download bound `B : ℕ → ℕ` across `Q` queries: every supported
-execution trace has `(tr.answerWires k).length ≤ B κ` for all `k : Fin Q`. -/
+/-- Worst-case per-query online download bound `B : ℕ → ℕ` across `Q` static queries (`runTrace`):
+every supported execution trace has `(tr.answerWires k).length ≤ B κ` for all `k : Fin Q`. -/
 @[expose] def HasDownloadBound (P : OfflineOnlineCPIR ι β) (Q : ℕ) (B : ℕ → ℕ) : Prop :=
   ∀ κ D (is : Fin Q → ι) tr, tr ∈ (ProbComp.eval (P.runTrace κ D Q is)).support →
     ∀ k : Fin Q, (tr.answerWires k).length ≤ B κ
@@ -439,15 +421,15 @@ execution trace has `(tr.answerWires k).length ≤ B κ` for all `k : Fin Q`. -/
 length `≤ B_up` and every corresponding answer wire has length `≤ B_down`, then every supported
 `LoopState` satisfies both bounds coordinatewise. -/
 theorem mem_support_runAdaptiveLoop_wireBounds {P : OfflineOnlineCPIR ι β} {κ Q B_up B_down : ℕ}
-    {D : ι → β} {crs : P.CRS κ} {setupWire : List Bool} {cst0 : P.ClientState κ}
+    {D : ι → β} {crs : P.CRS κ} {setupWire hintWire : List Bool} {cst0 : P.ClientState κ}
     {sst0 : P.ServerState κ} {strat : AdaptiveQueryStrategy P κ Q}
     (hstep : ∀ k (hk : k < Q) cst sst (qs : Fin k → List Bool),
-      let idx := strat.choose ⟨k, hk⟩ crs setupWire qs
+      let idx := strat.choose ⟨k, hk⟩ crs setupWire hintWire qs
       ∀ cst' qst qW, (cst', qst, qW) ∈ (ProbComp.eval (P.query κ cst idx)).support →
         qW.length ≤ B_up ∧ (P.answer κ D sst qW).2.length ≤ B_down)
     (k : ℕ) (hk : k ≤ Q) (st : LoopState P κ k)
     (hst : st ∈
-      (ProbComp.eval (P.runAdaptiveLoop κ D crs setupWire cst0 sst0 strat k hk)).support) :
+      (ProbComp.eval (P.runAdaptiveLoop κ D crs setupWire hintWire cst0 sst0 strat k hk)).support) :
     (∀ j : Fin k, (st.queryWires j).length ≤ B_up) ∧
       (∀ j : Fin k, (st.answerWires j).length ≤ B_down) := by
   induction k with
@@ -480,11 +462,11 @@ theorem totalComm_le_of_bounds {P : OfflineOnlineCPIR ι β} {Q : ℕ}
     tr.totalComm ≤ B_setup κ + B_hint κ + Q * (B_up κ + B_down κ) := by
   have htr' := htr
   simp only [runTrace, runAdaptiveTrace] at htr'
-  supp_cases htr' with ⟨crs, hcrs, cs, hcs, ss, hss, st, _, rfl⟩
+  supp_cases htr' with ⟨crs, hcrs, cs, hcs, st, _, rfl⟩
   rcases cs with ⟨cst0, setupWire⟩
-  rcases ss with ⟨sst0, hintWire⟩
   have h1 : setupWire.length ≤ B_setup κ := hSetup κ crs cst0 setupWire hcrs hcs
-  have h2 : hintWire.length ≤ B_hint κ := hHint κ D crs cst0 setupWire sst0 hintWire hcrs hcs hss
+  have h2 : (P.serverPreprocess κ D crs setupWire).2.length ≤ B_hint κ :=
+    hHint κ D crs cst0 setupWire hcrs hcs
   have h3 : ∑ k : Fin Q, ((st.queryWires k).length + (st.answerWires k).length) ≤
       Q * (B_up κ + B_down κ) := by
     calc ∑ k : Fin Q, ((st.queryWires k).length + (st.answerWires k).length)
@@ -497,50 +479,50 @@ theorem totalComm_le_of_bounds {P : OfflineOnlineCPIR ι β} {Q : ℕ}
   dsimp only
   omega
 
-/-- **Anti-smuggling theorem**: if `P.HasHintBound 0`, every supported `hintWire` is `[]`, so
+/-- **Anti-smuggling theorem**: if `P.HasHintBound 0`, `hintWire` is `[]`, so
 `P.clientInit κ cst0 crs hintWire` equals `P.clientInit κ cst0 crs []` and is provably independent
 of the database `D`. -/
 theorem clientInit_db_indep_of_hintBound_zero {P : OfflineOnlineCPIR ι β}
     (hHint : P.HasHintBound 0) {κ : ℕ} {D : ι → β} {crs : P.CRS κ}
     {cst0 : P.ClientSetupState κ} {setupWire : List Bool}
-    {sst0 : P.ServerState κ} {hintWire : List Bool}
     (hcrs : crs ∈ (ProbComp.eval (P.sampleCRS κ)).support)
-    (hsetup : (cst0, setupWire) ∈ (ProbComp.eval (P.clientSetup κ crs)).support)
-    (hprep : (sst0, hintWire) ∈ (ProbComp.eval (P.serverPreprocess κ D crs setupWire)).support) :
-    P.clientInit κ cst0 crs hintWire = P.clientInit κ cst0 crs [] := by
-  have hlen : hintWire.length ≤ 0 := hHint κ D crs cst0 setupWire sst0 hintWire hcrs hsetup hprep
+    (hsetup : (cst0, setupWire) ∈ (ProbComp.eval (P.clientSetup κ crs)).support) :
+    P.clientInit κ cst0 crs (P.serverPreprocess κ D crs setupWire).2 =
+      P.clientInit κ cst0 crs [] := by
+  have hlen : (P.serverPreprocess κ D crs setupWire).2.length ≤ 0 :=
+    hHint κ D crs cst0 setupWire hcrs hsetup
   rw [List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero hlen)]
 
 /-! ### 4. Multi-Query Adaptive Privacy (Concrete and Asymptotic) -/
 
 /-- Concrete multi-query adaptive distinguishing advantage between two `Q`-query strategies
-`strat₀` and `strat₁` for distinguisher `Adv` observing `(crs, setupUploadWire, queryWires)`. -/
+`strat₀` and `strat₁` for distinguisher `Adv` observing
+`ServerView P κ Q = ⟨crs, setupUploadWire, hintWire, queryWires⟩`. -/
 @[expose] noncomputable def multiQueryAdvantage (P : OfflineOnlineCPIR ι β)
     (κ : ℕ) (D : ι → β) (Q : ℕ)
     (strat₀ strat₁ : AdaptiveQueryStrategy P κ Q)
-    (Adv : P.CRS κ × List Bool × (Fin Q → List Bool) → ProbComp Bool) : ℝ≥0 :=
+    (Adv : ServerView P κ Q → ProbComp Bool) : ℝ≥0 :=
   Game.advantage
     ((ProbComp.eval (P.multiQueryServerView κ D Q strat₀)).bind fun v => ProbComp.eval (Adv v))
     ((ProbComp.eval (P.multiQueryServerView κ D Q strat₁)).bind fun v => ProbComp.eval (Adv v))
 
-/-- Encodes a serialized offline-online server view `(crsWord, setupUploadWire, queryWires)`:
-framed `crsWord`, followed by framed `setupUploadWire`, followed by the framed list of online
-query wires. -/
-abbrev encServerViewWords : List Bool × List Bool × List (List Bool) ↪ List Bool :=
-  encProd encBits (encProd encBits (encList encBits))
+/-- Encodes a serialized offline-online server view
+`(crsWord, setupUploadWire, hintWire, queryWires)`. -/
+abbrev encServerViewWords : List Bool × List Bool × List Bool × List (List Bool) ↪ List Bool :=
+  encProd encBits (encProd encBits (encProd encBits (encList encBits)))
 
-/-- Encodes the input `(κ, crsWord, setupUploadWire, priorQueryWires)` to an adaptive strategy:
-framed unary `κ`, framed `crsWord`, framed `setupUploadWire`, followed by the list of prior
-query wires. -/
-abbrev encAdaptiveInput : ℕ × List Bool × List Bool × List (List Bool) ↪ List Bool :=
-  encProd encUnary (encProd encBits (encProd encBits (encList encBits)))
+/-- Encodes the input `(κ, crsWord, setupUploadWire, hintWire, priorQueryWires)` to an adaptive
+strategy: framed unary `κ`, framed `crsWord`, framed `setupUploadWire`, framed `hintWire`, followed
+by the list of prior query wires. -/
+abbrev encAdaptiveInput : ℕ × List Bool × List Bool × List Bool × List (List Bool) ↪ List Bool :=
+  encProd encUnary (encProd encBits (encProd encBits (encProd encBits (encList encBits))))
 
-/-- Canonical word encoding of a `Q`-query server view `(crs, setupUploadWire, queryWires)`. -/
+/-- Canonical word encoding of a `Q`-query `ServerView P κ Q`. -/
 @[expose] def encodeMultiQueryServerView {P : OfflineOnlineCPIR ι β}
     (encCRS : ∀ κ, P.CRS κ ↪ List Bool) {κ Q : ℕ}
-    (view : P.CRS κ × List Bool × (Fin Q → List Bool)) : List Bool :=
-  let (crs, setupWire, qs) := view
-  encServerViewWords (encCRS κ crs, setupWire, List.ofFn qs)
+    (view : ServerView P κ Q) : List Bool :=
+  encServerViewWords (encCRS κ view.crs, view.setupUploadWire, view.hintWire,
+    List.ofFn view.queryWires)
 
 /-- Uniform polynomial-time realizability of a `Q`-query adaptive strategy family under
 `(encCRS, encIdx)`: for each slot `k : Fin Q`, a uniform polynomial-time function on
@@ -548,21 +530,24 @@ abbrev encAdaptiveInput : ℕ × List Bool × List Bool × List (List Bool) ↪ 
 @[expose] def AdaptiveQueryStrategy.IsPolyTime {P : OfflineOnlineCPIR ι β} {Q : ℕ}
     (encCRS : ∀ κ, P.CRS κ ↪ List Bool) (encIdx : ι ↪ List Bool)
     (strat : ∀ κ, AdaptiveQueryStrategy P κ Q) : Prop :=
-  ∀ k : Fin Q, ∃ f : ℕ × List Bool × List Bool × List (List Bool) → ι,
+  ∀ k : Fin Q, ∃ f : ℕ × List Bool × List Bool × List Bool × List (List Bool) → ι,
     ComputableInPolyTime f encAdaptiveInput encIdx ∧
-    ∀ κ (crs : P.CRS κ) (setupWire : List Bool) (hist : Fin k.val → List Bool),
-      f (κ, encCRS κ crs, setupWire, List.ofFn hist) = (strat κ).choose k crs setupWire hist
+    ∀ κ (crs : P.CRS κ) (setupWire hintWire : List Bool) (hist : Fin k.val → List Bool),
+      f (κ, encCRS κ crs, setupWire, hintWire, List.ofFn hist) =
+        (strat κ).choose k crs setupWire hintWire hist
 
 /-- Every static query sequence `is : Fin Q → ι` induces a polynomial-time adaptive strategy. -/
 theorem AdaptiveQueryStrategy.isPolyTime_ofStatic {P : OfflineOnlineCPIR ι β} {Q : ℕ}
     (encCRS : ∀ κ, P.CRS κ ↪ List Bool) (encIdx : ι ↪ List Bool) (is : Fin Q → ι) :
     AdaptiveQueryStrategy.IsPolyTime encCRS encIdx (fun _ => AdaptiveQueryStrategy.ofStatic is) :=
-  fun k => ⟨fun _ => is k, ComputableInPolyTime.const (is k), fun _ _ _ _ => rfl⟩
+  fun k => ⟨fun _ => is k, ComputableInPolyTime.const (is k), fun _ _ _ _ _ => rfl⟩
 
 /-- Asymptotic uniform strict-PPT multi-query adaptive computational privacy, novel to this
-library: for fixed database `D` and query count `Q`, any two polynomial-time adaptive strategy
-families `strat₀, strat₁` induce `ComputationallyIndistinguishable` encoded server-view ensembles
-`(crs, setupUploadWire, queryWires)` against uniform strict-PPT distinguishers. -/
+library (registered in `assumptions.md`): for fixed `(ι, β)`, fixed database `D`, and constant
+query count `Q` (outside `κ`), any two polynomial-time deterministic adaptive strategy families
+`strat₀, strat₁` (observing `(crs, setupUploadWire, hintWire, priorQueryWires)` without shared
+coins/state with the distinguisher) induce `ComputationallyIndistinguishable` encoded server-view
+ensembles `ServerView P κ Q` against uniform strict-PPT distinguishers. -/
 @[expose] def IsMultiQueryCompPrivate (P : OfflineOnlineCPIR ι β)
     (encCRS : ∀ κ, P.CRS κ ↪ List Bool) (encIdx : ι ↪ List Bool)
     (D : ι → β) (Q : ℕ) : Prop :=
@@ -580,13 +565,13 @@ families `strat₀, strat₁` induce `ComputationallyIndistinguishable` encoded 
 /-- Stateless adaptive query loop driven by a per-query wire distribution `qLaw : ι → ProbComp
 (List Bool)` depending only on the chosen index (with CRS fixed in the environment). -/
 @[expose] def runStatelessLoop {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    (crs : P.CRS κ) (setupWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
     (qLaw : ι → ProbComp (List Bool)) :
     (k : ℕ) → k ≤ Q → ProbComp (Fin k → List Bool)
   | 0, _ => pure Fin.elim0
   | k + 1, hk => do
-      let qs ← runStatelessLoop crs setupWire strat qLaw k (Nat.le_of_succ_le hk)
-      let qW ← qLaw (strat.choose ⟨k, hk⟩ crs setupWire qs)
+      let qs ← runStatelessLoop crs setupWire hintWire strat qLaw k (Nat.le_of_succ_le hk)
+      let qW ← qLaw (strat.choose ⟨k, hk⟩ crs setupWire hintWire qs)
       return Fin.snoc qs qW
 
 /-- Ideal `k`-query loop drawing `k` independent query wires from an index-independent simulator
@@ -598,67 +583,67 @@ families `strat₀, strat₁` induce `ComputationallyIndistinguishable` encoded 
       let qW ← sim
       return Fin.snoc qs qW
 
-/-- `t`-th hybrid query loop: slots `< t` draw from `sim` and slots `≥ t` draw from `qLaw` on the
-adaptively chosen index. -/
-@[expose] def runHybridLoop {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    (crs : P.CRS κ) (setupWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
+private def runHybridLoop {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
     (qLaw : ι → ProbComp (List Bool)) (sim : ProbComp (List Bool)) (t : ℕ) :
     (k : ℕ) → k ≤ Q → ProbComp (Fin k → List Bool)
   | 0, _ => pure Fin.elim0
   | k + 1, hk => do
-      let qs ← runHybridLoop crs setupWire strat qLaw sim t k (Nat.le_of_succ_le hk)
-      let qW ← if k < t then sim else qLaw (strat.choose ⟨k, hk⟩ crs setupWire qs)
+      let qs ← runHybridLoop crs setupWire hintWire strat qLaw sim t k (Nat.le_of_succ_le hk)
+      let qW ← if k < t then sim else qLaw (strat.choose ⟨k, hk⟩ crs setupWire hintWire qs)
       return Fin.snoc qs qW
 
 /-- Stateless adaptive suffix loop starting from an `m`-query history `hist` and executing `rem`
 additional queries (`m + rem ≤ Q`) under `strat` and `qLaw`. -/
 @[expose] def runStatelessSuffix {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    (crs : P.CRS κ) (setupWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
     (qLaw : ι → ProbComp (List Bool)) :
     (m rem : ℕ) → m + rem ≤ Q → (Fin m → List Bool) → ProbComp (Fin (m + rem) → List Bool)
   | _, 0, _, hist => pure hist
   | m, rem + 1, hle, hist => do
-      let qs ← runStatelessSuffix crs setupWire strat qLaw m rem (by omega) hist
-      let qW ← qLaw (strat.choose ⟨m + rem, hle⟩ crs setupWire qs)
+      let qs ← runStatelessSuffix crs setupWire hintWire strat qLaw m rem (by omega) hist
+      let qW ← qLaw (strat.choose ⟨m + rem, hle⟩ crs setupWire hintWire qs)
       return Fin.snoc qs qW
 
-/-- Ideal multi-query server view replacing all `Q` online queries by i.i.d. draws from
-`sim crs`. -/
-@[expose] def idealMultiQueryView (P : OfflineOnlineCPIR ι β) (κ Q : ℕ)
-    (sim : P.CRS κ → ProbComp (List Bool)) :
-    ProbComp (P.CRS κ × List Bool × (Fin Q → List Bool)) := do
+/-- Ideal multi-query server view keeping honest `(crs, setupUploadWire, hintWire)` and replacing
+all `Q` online queries by i.i.d. draws from `sim crs`. -/
+@[expose] def idealMultiQueryView (P : OfflineOnlineCPIR ι β) (κ : ℕ) (D : ι → β) (Q : ℕ)
+    (sim : P.CRS κ → ProbComp (List Bool)) : ProbComp (ServerView P κ Q) := do
   let crs ← P.sampleCRS κ
   let (_, setupWire) ← P.clientSetup κ crs
+  let (_, hintWire) := P.serverPreprocess κ D crs setupWire
   let qs ← runIdealLoop (sim crs) Q
-  return (crs, setupWire, qs)
+  return ⟨crs, setupWire, hintWire, qs⟩
 
 /-- Single-slot hybrid game at index `t : Fin Q`: slots `< t` use `sim`, slot `t` uses `sim` when
 `useSim = true` and real `qLaw` when `useSim = false`, and slots `> t` use real `qLaw`. -/
-@[expose] noncomputable def hybridStepGame (P : OfflineOnlineCPIR ι β) (κ Q : ℕ)
+@[expose] noncomputable def hybridStepGame (P : OfflineOnlineCPIR ι β)
+    (κ : ℕ) (D : ι → β) (Q : ℕ)
     (strat : AdaptiveQueryStrategy P κ Q)
     (qLaw : P.CRS κ → ι → ProbComp (List Bool))
     (sim : P.CRS κ → ProbComp (List Bool))
-    (Adv : P.CRS κ × List Bool × (Fin Q → List Bool) → ProbComp Bool)
+    (Adv : ServerView P κ Q → ProbComp Bool)
     (t : Fin Q) (useSim : Bool) : Game :=
   ProbComp.eval do
     let crs ← P.sampleCRS κ
     let (_, setupWire) ← P.clientSetup κ crs
+    let (_, hintWire) := P.serverPreprocess κ D crs setupWire
     let hist ← runIdealLoop (sim crs) t.val
-    let q_t ← if useSim then sim crs else qLaw crs (strat.choose t crs setupWire hist)
-    let qs ← runStatelessSuffix crs setupWire strat (qLaw crs) (t.val + 1) (Q - (t.val + 1))
-      (by omega) (Fin.snoc hist q_t)
-    Adv (crs, setupWire, fun k => qs (Fin.cast (by omega) k))
+    let q_t ← if useSim then sim crs else qLaw crs (strat.choose t crs setupWire hintWire hist)
+    let qs ← runStatelessSuffix crs setupWire hintWire strat (qLaw crs)
+      (t.val + 1) (Q - (t.val + 1)) (by omega) (Fin.snoc hist q_t)
+    Adv ⟨crs, setupWire, hintWire, fun k => qs (Fin.cast (by omega) k)⟩
 
 /-- If `P.query κ cst i` leaves `cst` unchanged and has query-wire marginal `qLaw i`, then
 `runQueryLoop` factors as `(cst, runStatelessLoop)`. -/
 theorem eval_runQueryLoop_eq_runStatelessLoop {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    {crs : P.CRS κ} {setupWire : List Bool} {cst : P.ClientState κ}
+    {crs : P.CRS κ} {setupWire hintWire : List Bool} {cst : P.ClientState κ}
     {strat : AdaptiveQueryStrategy P κ Q} {qLaw : ι → ProbComp (List Bool)}
     (hq : ∀ i, (ProbComp.eval (P.query κ cst i)).map (fun (cst', _, qW) => (cst', qW)) =
       (ProbComp.eval (qLaw i)).map (fun qW => (cst, qW)))
     (k : ℕ) (hk : k ≤ Q) :
-    ProbComp.eval (P.runQueryLoop κ crs setupWire cst strat k hk) =
-      (ProbComp.eval (runStatelessLoop crs setupWire strat qLaw k hk)).map
+    ProbComp.eval (P.runQueryLoop κ crs setupWire hintWire cst strat k hk) =
+      (ProbComp.eval (runStatelessLoop crs setupWire hintWire strat qLaw k hk)).map
         (fun qs => (cst, qs)) := by
   induction k with
   | zero => simp [runQueryLoop, runStatelessLoop, pmf_norm]
@@ -669,15 +654,15 @@ theorem eval_runQueryLoop_eq_runStatelessLoop {P : OfflineOnlineCPIR ι β} {κ 
     have hq' := congrArg
       (PMF.map fun p : P.ClientState κ × List Bool =>
         (p.1, Fin.snoc (α := fun _ => List Bool) qs p.2))
-      (hq (strat.choose ⟨k, hk⟩ crs setupWire qs))
+      (hq (strat.choose ⟨k, hk⟩ crs setupWire hintWire qs))
     simpa only [pmf_norm, PMF.map, Function.comp_def] using hq'
 
 /-- For a query-stateless `OfflineOnlineCPIR` protocol whose `query` at `clientInit κ cst0 crs
 hintWire` depends only on `(crs, i)`, `multiQueryServerView` simplifies to `sampleCRS → clientSetup
-→ runStatelessLoop` (dropping `serverPreprocess`). -/
+→ serverPreprocess → runStatelessLoop` (retaining `hintWire` while dropping `cst0`). -/
 theorem eval_multiQueryServerView_of_stateless {P : OfflineOnlineCPIR ι β} {κ Q : ℕ} {D : ι → β}
     {strat : AdaptiveQueryStrategy P κ Q} {qLaw : P.CRS κ → ι → ProbComp (List Bool)}
-    (hstateless : ∀ crs cst0 (_setupWire hintWire : List Bool) i,
+    (hstateless : ∀ crs cst0 (setupWire hintWire : List Bool) i,
       let cst := P.clientInit κ cst0 crs hintWire
       (ProbComp.eval (P.query κ cst i)).map (fun (cst', _, qW) => (cst', qW)) =
         (ProbComp.eval (qLaw crs i)).map (fun qW => (cst, qW))) :
@@ -685,28 +670,22 @@ theorem eval_multiQueryServerView_of_stateless {P : OfflineOnlineCPIR ι β} {κ
       ProbComp.eval (do
         let crs ← P.sampleCRS κ
         let (_, setupWire) ← P.clientSetup κ crs
-        let qs ← runStatelessLoop crs setupWire strat (qLaw crs) Q le_rfl
-        return (crs, setupWire, qs)) := by
+        let (_, hintWire) := P.serverPreprocess κ D crs setupWire
+        let qs ← runStatelessLoop crs setupWire hintWire strat (qLaw crs) Q le_rfl
+        return ⟨crs, setupWire, hintWire, qs⟩) := by
   rw [eval_multiQueryServerView]
   simp only [pmf_norm]
   refine congrArg (ProbComp.eval (P.sampleCRS κ)).bind (funext fun crs => ?_)
   refine congrArg (ProbComp.eval (P.clientSetup κ crs)).bind (funext fun ⟨cst0, setupWire⟩ => ?_)
-  have hinner : ∀ p : P.ServerState κ × List Bool,
-      (ProbComp.eval (P.runQueryLoop κ crs setupWire
-          (P.clientInit κ cst0 crs p.2) strat Q le_rfl)).bind
-        (fun x => PMF.pure (crs, setupWire, x.2)) =
-      (ProbComp.eval (runStatelessLoop crs setupWire strat (qLaw crs) Q le_rfl)).bind
-        (fun qs => PMF.pure (crs, setupWire, qs)) := fun ⟨_, hintWire⟩ => by
-    rw [eval_runQueryLoop_eq_runStatelessLoop (hstateless crs cst0 setupWire hintWire),
-      PMF.bind_map]
-    rfl
-  simp only [hinner, PMF.bind_const]
+  rw [eval_runQueryLoop_eq_runStatelessLoop
+      (hstateless crs cst0 setupWire (P.serverPreprocess κ D crs setupWire).2), PMF.bind_map]
+  rfl
 
 private theorem runHybridLoop_zero {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    (crs : P.CRS κ) (setupWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
     (qLaw : ι → ProbComp (List Bool)) (sim : ProbComp (List Bool)) (k : ℕ) (hk : k ≤ Q) :
-    runHybridLoop crs setupWire strat qLaw sim 0 k hk =
-      runStatelessLoop crs setupWire strat qLaw k hk := by
+    runHybridLoop crs setupWire hintWire strat qLaw sim 0 k hk =
+      runStatelessLoop crs setupWire hintWire strat qLaw k hk := by
   induction k with
   | zero => rfl
   | succ k ih =>
@@ -714,10 +693,10 @@ private theorem runHybridLoop_zero {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
       ih (Nat.le_of_succ_le hk)]
 
 private theorem runHybridLoop_of_le {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    (crs : P.CRS κ) (setupWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
     (qLaw : ι → ProbComp (List Bool)) (sim : ProbComp (List Bool))
     (t k : ℕ) (hkt : k ≤ t) (hk : k ≤ Q) :
-    runHybridLoop crs setupWire strat qLaw sim t k hk = runIdealLoop sim k := by
+    runHybridLoop crs setupWire hintWire strat qLaw sim t k hk = runIdealLoop sim k := by
   induction k with
   | zero => rfl
   | succ k ih =>
@@ -726,43 +705,32 @@ private theorem runHybridLoop_of_le {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
       ih (Nat.le_of_succ_le hkt) (Nat.le_of_succ_le hk)]
 
 private theorem eval_runHybridLoop_split {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    (crs : P.CRS κ) (setupWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
     (qLaw : ι → ProbComp (List Bool)) (sim : ProbComp (List Bool))
     (t : Fin Q) (useSim : Bool) (rem : ℕ) (hle : t.val + 1 + rem ≤ Q) :
-    ProbComp.eval (runHybridLoop crs setupWire strat qLaw sim
+    ProbComp.eval (runHybridLoop crs setupWire hintWire strat qLaw sim
         (if useSim then t.val + 1 else t.val) (t.val + 1 + rem) hle) =
       ProbComp.eval (do
         let hist ← runIdealLoop sim t.val
-        let q_t ← if useSim then sim else qLaw (strat.choose t crs setupWire hist)
-        runStatelessSuffix crs setupWire strat qLaw (t.val + 1) rem hle (Fin.snoc hist q_t)) := by
+        let q_t ← if useSim then sim else qLaw (strat.choose t crs setupWire hintWire hist)
+        runStatelessSuffix crs setupWire hintWire strat qLaw (t.val + 1) rem hle
+          (Fin.snoc hist q_t)) := by
   induction rem with
   | zero =>
-    cases useSim
-    · have hpre := runHybridLoop_of_le crs setupWire strat qLaw sim t.val t.val le_rfl (by omega)
+    have hpre := runHybridLoop_of_le crs setupWire hintWire strat qLaw sim
+      (if useSim then t.val + 1 else t.val) t.val (by cases useSim <;> omega) (by omega)
+    cases useSim <;>
       simp only [Nat.add_zero, Bool.false_eq_true, ↓reduceIte, runHybridLoop, runStatelessSuffix,
-        lt_self_iff_false, hpre, pmf_norm]
-    · have hpre := runHybridLoop_of_le crs setupWire strat qLaw sim (t.val + 1) t.val (by omega)
-        (by omega)
-      simp only [Nat.add_zero, ↓reduceIte, runHybridLoop, runStatelessSuffix,
-        Nat.lt_succ_self, hpre, pmf_norm]
+        lt_self_iff_false, Nat.lt_succ_self, hpre, pmf_norm]
   | succ rem ih =>
-    cases useSim
-    · have hnot : ¬ (t.val + 1 + rem < t.val) := by omega
-      have ih' := ih (by omega)
-      simp only [Bool.false_eq_true, ↓reduceIte] at ih'
-      change ProbComp.eval (runHybridLoop crs setupWire strat qLaw sim _ ((t.val + 1 + rem) + 1)
-        hle) = _
-      simp only [Bool.false_eq_true, ↓reduceIte, runHybridLoop, hnot, runStatelessSuffix, pmf_norm]
-      rw [ih']
-      simp only [pmf_norm]
-    · have hnot : ¬ (t.val + 1 + rem < t.val + 1) := by omega
-      have ih' := ih (by omega)
-      simp only [↓reduceIte] at ih'
-      change ProbComp.eval (runHybridLoop crs setupWire strat qLaw sim _ ((t.val + 1 + rem) + 1)
-        hle) = _
-      simp only [↓reduceIte, runHybridLoop, hnot, runStatelessSuffix, pmf_norm]
-      rw [ih']
-      simp only [pmf_norm]
+    have hnot : ¬ (t.val + 1 + rem < if useSim then t.val + 1 else t.val) := by
+      cases useSim <;> omega
+    have ih' := ih (by omega)
+    change ProbComp.eval (runHybridLoop crs setupWire hintWire strat qLaw sim
+      (if useSim then t.val + 1 else t.val) ((t.val + 1 + rem) + 1) hle) = _
+    simp only [runHybridLoop, hnot, ↓reduceIte, runStatelessSuffix, pmf_norm]
+    rw [ih']
+    simp only [pmf_norm]
 
 /-- **Generic stateless adaptive hybrid telescope (`multiQueryAdvantage_ideal_le_sum`)**: for any
 query-stateless `OfflineOnlineCPIR` protocol and index-independent query simulator `sim`, the
@@ -772,48 +740,52 @@ theorem multiQueryAdvantage_ideal_le_sum {P : OfflineOnlineCPIR ι β} {κ Q : �
     {strat : AdaptiveQueryStrategy P κ Q}
     {qLaw : P.CRS κ → ι → ProbComp (List Bool)}
     {sim : P.CRS κ → ProbComp (List Bool)}
-    {Adv : P.CRS κ × List Bool × (Fin Q → List Bool) → ProbComp Bool}
-    (hstateless : ∀ crs cst0 (_setupWire hintWire : List Bool) i,
+    {Adv : ServerView P κ Q → ProbComp Bool}
+    (hstateless : ∀ crs cst0 (setupWire hintWire : List Bool) i,
       let cst := P.clientInit κ cst0 crs hintWire
       (ProbComp.eval (P.query κ cst i)).map (fun (cst', _, qW) => (cst', qW)) =
         (ProbComp.eval (qLaw crs i)).map (fun qW => (cst, qW))) :
     Game.advantage
         ((ProbComp.eval (P.multiQueryServerView κ D Q strat)).bind fun v => ProbComp.eval (Adv v))
-        ((ProbComp.eval (P.idealMultiQueryView κ Q sim)).bind fun v => ProbComp.eval (Adv v)) ≤
+        ((ProbComp.eval (P.idealMultiQueryView κ D Q sim)).bind fun v => ProbComp.eval (Adv v)) ≤
       ∑ t : Fin Q,
         Game.advantage
-          (P.hybridStepGame κ Q strat qLaw sim Adv t false)
-          (P.hybridStepGame κ Q strat qLaw sim Adv t true) := by
+          (P.hybridStepGame κ D Q strat qLaw sim Adv t false)
+          (P.hybridStepGame κ D Q strat qLaw sim Adv t true) := by
   let hyb (t : ℕ) : Game := ProbComp.eval do
     let crs ← P.sampleCRS κ
     let (_, setupWire) ← P.clientSetup κ crs
-    let qs ← runHybridLoop crs setupWire strat (qLaw crs) (sim crs) t Q le_rfl
-    Adv (crs, setupWire, qs)
+    let (_, hintWire) := P.serverPreprocess κ D crs setupWire
+    let qs ← runHybridLoop crs setupWire hintWire strat (qLaw crs) (sim crs) t Q le_rfl
+    Adv ⟨crs, setupWire, hintWire, qs⟩
   have h0 : hyb 0 = (ProbComp.eval (P.multiQueryServerView κ D Q strat)).bind
       (fun v => ProbComp.eval (Adv v)) := by
     rw [eval_multiQueryServerView_of_stateless hstateless]
     simp only [hyb, runHybridLoop_zero, pmf_norm]
-  have hQ : hyb Q = (ProbComp.eval (P.idealMultiQueryView κ Q sim)).bind
+  have hQ : hyb Q = (ProbComp.eval (P.idealMultiQueryView κ D Q sim)).bind
       (fun v => ProbComp.eval (Adv v)) := by
-    simp only [hyb, idealMultiQueryView, runHybridLoop_of_le _ _ _ _ _ Q Q le_rfl le_rfl, pmf_norm]
+    simp only [hyb, idealMultiQueryView, runHybridLoop_of_le _ _ _ _ _ _ Q Q le_rfl le_rfl,
+      pmf_norm]
   have hstep (t : Fin Q) (b : Bool) :
-      hyb (if b then t.val + 1 else t.val) = P.hybridStepGame κ Q strat qLaw sim Adv t b := by
+      hyb (if b then t.val + 1 else t.val) = P.hybridStepGame κ D Q strat qLaw sim Adv t b := by
     have hEq : t.val + 1 + (Q - (t.val + 1)) = Q := by omega
     simp only [hyb, hybridStepGame, pmf_norm]
     refine congrArg (ProbComp.eval (P.sampleCRS κ)).bind (funext fun crs => ?_)
     refine congrArg (ProbComp.eval (P.clientSetup κ crs)).bind (funext fun ⟨_, setupWire⟩ => ?_)
-    have hsp := eval_runHybridLoop_split crs setupWire strat (qLaw crs) (sim crs) t b
+    let hintWire := (P.serverPreprocess κ D crs setupWire).2
+    have hsp := eval_runHybridLoop_split crs setupWire hintWire strat (qLaw crs) (sim crs) t b
       (Q - (t.val + 1)) hEq.le
     have hcast : ∀ (n : ℕ) (hn : n = Q) (hle : n ≤ Q) (m : ℕ),
-        (ProbComp.eval (runHybridLoop crs setupWire strat (qLaw crs) (sim crs) m n hle)).bind
-          (fun qs => ProbComp.eval (Adv (crs, setupWire, fun k => qs (Fin.cast hn.symm k)))) =
-        (ProbComp.eval (runHybridLoop crs setupWire strat (qLaw crs) (sim crs) m Q le_rfl)).bind
-          (fun qs => ProbComp.eval (Adv (crs, setupWire, qs))) := by
+        (ProbComp.eval (runHybridLoop crs setupWire hintWire strat (qLaw crs) (sim crs) m n hle)).bind
+          (fun qs =>
+            ProbComp.eval (Adv ⟨crs, setupWire, hintWire, fun k => qs (Fin.cast hn.symm k)⟩)) =
+        (ProbComp.eval (runHybridLoop crs setupWire hintWire strat (qLaw crs) (sim crs) m Q le_rfl)).bind
+          (fun qs => ProbComp.eval (Adv ⟨crs, setupWire, hintWire, qs⟩)) := by
       intro n hn _ m
       subst hn
       rfl
     rw [← hcast _ hEq hEq.le _, hsp]
-    cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm]
+    simp only [pmf_norm]
   rw [← h0, ← hQ]
   refine (Game.advantage_hybrid_le_sum hyb Q).trans_eq ?_
   rw [← Fin.sum_univ_eq_sum_range]
@@ -828,23 +800,23 @@ theorem stateless_multiQueryAdvantage_le {P : OfflineOnlineCPIR ι β} {κ Q : �
     {strat₀ strat₁ : AdaptiveQueryStrategy P κ Q}
     {qLaw : P.CRS κ → ι → ProbComp (List Bool)}
     {sim : P.CRS κ → ProbComp (List Bool)}
-    {Adv : P.CRS κ × List Bool × (Fin Q → List Bool) → ProbComp Bool}
-    (hstateless : ∀ crs cst0 (_setupWire hintWire : List Bool) i,
+    {Adv : ServerView P κ Q → ProbComp Bool}
+    (hstateless : ∀ crs cst0 (setupWire hintWire : List Bool) i,
       let cst := P.clientInit κ cst0 crs hintWire
       (ProbComp.eval (P.query κ cst i)).map (fun (cst', _, qW) => (cst', qW)) =
         (ProbComp.eval (qLaw crs i)).map (fun qW => (cst, qW))) :
     P.multiQueryAdvantage κ D Q strat₀ strat₁ Adv ≤
       (∑ t : Fin Q,
         Game.advantage
-          (P.hybridStepGame κ Q strat₀ qLaw sim Adv t false)
-          (P.hybridStepGame κ Q strat₀ qLaw sim Adv t true)) +
+          (P.hybridStepGame κ D Q strat₀ qLaw sim Adv t false)
+          (P.hybridStepGame κ D Q strat₀ qLaw sim Adv t true)) +
       (∑ t : Fin Q,
         Game.advantage
-          (P.hybridStepGame κ Q strat₁ qLaw sim Adv t false)
-          (P.hybridStepGame κ Q strat₁ qLaw sim Adv t true)) := by
+          (P.hybridStepGame κ D Q strat₁ qLaw sim Adv t false)
+          (P.hybridStepGame κ D Q strat₁ qLaw sim Adv t true)) := by
   unfold multiQueryAdvantage
   refine (Game.advantage_triangle _
-    ((ProbComp.eval (P.idealMultiQueryView κ Q sim)).bind fun v => ProbComp.eval (Adv v)) _).trans
+    ((ProbComp.eval (P.idealMultiQueryView κ D Q sim)).bind fun v => ProbComp.eval (Adv v)) _).trans
     (add_le_add (multiQueryAdvantage_ideal_le_sum hstateless) ?_)
   rw [Game.advantage_comm]
   exact multiQueryAdvantage_ideal_le_sum hstateless

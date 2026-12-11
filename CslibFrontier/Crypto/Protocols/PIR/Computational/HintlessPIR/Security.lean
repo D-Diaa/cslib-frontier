@@ -105,15 +105,22 @@ open scoped BigOperators _root_.Matrix ENNReal NNReal
 
 /-! ### 1. Typed Query Distributions and Concrete Two-Hybrid Bound -/
 
-/-- Lift a rank-1 `n × 1` Module-LWE pair `(A_rlwe, b_rlwe)` into `n` RLWE ciphertexts encrypting
-the scaled LWE secret `(Q / 2^w) · (s k).val` in the constant coefficient of slot `k`. -/
-@[expose] def moduleLWEPairToRLWECtVec {n d w Q : ℕ} (s : Fin n → ZMod (2 ^ w))
+/-- Generalized rank-1 `n × 1` Module-LWE pair `(A_rlwe, b_rlwe)` lift into `n` RLWE ciphertexts
+encrypting `(Q / 2^w) · s_int k` in the constant coefficient of slot `k`. -/
+@[expose] def moduleLWEPairToRLWECtVecOf {n d Q : ℕ} (w : ℕ) (s_int : Fin n → ℤ)
     (p : _root_.Matrix (Fin n) (Fin 1) (Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q)) :
     Fin n → Ciphertext d Q :=
   fun k =>
     { mask := Negacyclic.ofCoeffs (p.1 k 0)
       body := Negacyclic.ofCoeffs fun t : Fin d =>
-        p.2 k t + if t.val = 0 then ((Q / 2 ^ w : ℕ) : ZMod Q) * ((s k).val : ZMod Q) else 0 }
+        p.2 k t + if t.val = 0 then ((Q / 2 ^ w : ℕ) : ZMod Q) * (s_int k : ZMod Q) else 0 }
+
+/-- Lift a rank-1 `n × 1` Module-LWE pair `(A_rlwe, b_rlwe)` into `n` RLWE ciphertexts encrypting
+the scaled LWE secret `(Q / 2^w) · (s k).val` in the constant coefficient of slot `k`. -/
+@[expose] def moduleLWEPairToRLWECtVec {n d w Q : ℕ} (s : Fin n → ZMod (2 ^ w))
+    (p : _root_.Matrix (Fin n) (Fin 1) (Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q)) :
+    Fin n → Ciphertext d Q :=
+  moduleLWEPairToRLWECtVecOf w (fun k => ((s k).val : ℤ)) p
 
 /-- View a pair of `n × d` coefficient arrays over `ZMod Q` as `n` RLWE ciphertexts. -/
 @[expose] def rlweCtVecOfCoeffs {n d Q : ℕ}
@@ -126,21 +133,61 @@ the scaled LWE secret `(Q / 2^w) · (s k).val` in the constant coefficient of sl
   (PMF.uniformOfFintype ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))).map
     rlweCtVecOfCoeffs
 
+/-- Uniformity of `moduleLWEPairToRLWECtVecOf w s_int` under uniform `(A_rlwe, b_rlwe)`. -/
+theorem moduleLWEPairToRLWECtVecOf_uniform_eq {n d Q : ℕ} [NeZero Q]
+    (w : ℕ) (s_int : Fin n → ℤ) :
+    (PMF.uniformOfFintype
+        (_root_.Matrix (Fin n) (Fin 1) (Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))).map
+        (moduleLWEPairToRLWECtVecOf w s_int) =
+      uniformRLWECtVecLaw n d Q := by
+  let col0 : _root_.Matrix (Fin n) (Fin 1) (Fin d → ZMod Q) ≃ (Fin n → Fin d → ZMod Q) :=
+    { toFun := fun A k => A k 0
+      invFun := fun a => _root_.Matrix.of fun k _ => a k
+      left_inv := fun A => by
+        ext k j t
+        rw [Fin.eq_zero j]
+        rfl
+      right_inv := fun _ => rfl }
+  let e := Equiv.prodCongr col0 (Equiv.addRight fun (k : Fin n) (t : Fin d) =>
+    if t.val = 0 then ((Q / 2 ^ w : ℕ) : ZMod Q) * (s_int k : ZMod Q) else 0)
+  rw [uniformRLWECtVecLaw]
+  relabel_uniform e
+
 private theorem moduleLWEPairToRLWECtVec_uniform_eq {n d w Q : ℕ} [NeZero Q]
     (s : Fin n → ZMod (2 ^ w)) :
     (PMF.uniformOfFintype
         (_root_.Matrix (Fin n) (Fin 1) (Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))).map
         (moduleLWEPairToRLWECtVec s) =
-      uniformRLWECtVecLaw n d Q := by
-  let col0 : _root_.Matrix (Fin n) (Fin 1) (Fin d → ZMod Q) ≃ (Fin n → Fin d → ZMod Q) :=
-    { toFun := fun A k => A k 0
-      invFun := fun a => _root_.Matrix.of fun k _ => a k
-      left_inv := fun A => by ext k j t; rw [Fin.eq_zero j]; rfl
-      right_inv := fun _ => rfl }
-  let e := Equiv.prodCongr col0 (Equiv.addRight fun (k : Fin n) (t : Fin d) =>
-    if t.val = 0 then ((Q / 2 ^ w : ℕ) : ZMod Q) * ((s k).val : ZMod Q) else 0)
-  rw [uniformRLWECtVecLaw]
-  relabel_uniform e
+      uniformRLWECtVecLaw n d Q :=
+  moduleLWEPairToRLWECtVecOf_uniform_eq w (fun k => ((s k).val : ℤ))
+
+/-- Algebraic identity equating the RLWE component `q.ctS` of `hintlessQuery` (for any integer
+lift `s_int`) with `moduleLWEPairToRLWECtVecOf P.w s_int` on `ModuleLWE.sample`. -/
+theorem hintlessQuery_ctS_eq_moduleLWEPairOf (P : HintlessPIRParams)
+    (A : _root_.Matrix (Fin P.c) (Fin P.n) (ZMod P.q))
+    (s : Fin P.n → ZMod P.q) (s_int : Fin P.n → ℤ) (e : Fin P.c → ℤ) (j : Fin P.c)
+    (s_r : Fin 1 → Fin P.d → ZMod P.Q)
+    (A_r : _root_.Matrix (Fin P.n) (Fin 1) (Fin P.d → ZMod P.Q))
+    (e_r : Fin P.n → Fin P.d → ℤ) :
+    (hintlessQuery P A s s_int e j
+      (Negacyclic.ofCoeffs (s_r 0)) (fun k => Negacyclic.ofCoeffs (A_r k 0))
+      (fun k => Negacyclic.ofCoeffs (e_r k))).ctS =
+      moduleLWEPairToRLWECtVecOf P.w s_int
+        (A_r, ModuleLWE.sample A_r s_r fun k t => (e_r k t : ZMod P.Q)) := by
+  funext k
+  refine Ciphertext.ext rfl (Negacyclic.ext (funext fun t => ?_))
+  have hmul : (Negacyclic.ofCoeffs (A_r k 0) * Negacyclic.ofCoeffs (s_r 0)).coeffs t =
+      moduleSISMap A_r s_r k t := by
+    have h := congrFun (congrArg Negacyclic.coeffs
+      (congrFun (ofCoeffs_comp_moduleSISMap A_r s_r) k)) t
+    simp only [Function.comp_apply, Negacyclic.coeffs_ofCoeffs, _root_.Matrix.mulVec, dotProduct,
+      Fin.sum_univ_one, _root_.Matrix.map_apply] at h
+    exact h.symm
+  simp only [hintlessQuery, moduleLWEPairToRLWECtVecOf, ModuleLWE.sample, Negacyclic.coeffs_add,
+    Pi.add_apply, Negacyclic.coeffs_ofCoeffs, hmul, Algebra.algebraMap_eq_smul_one,
+    Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, Negacyclic.coeffs_one, castPoly,
+    coeffs_mapPoly, Int.coe_castRingHom, HintlessPIRParams.rlweScale, mul_ite, mul_one, mul_zero]
+  exact add_right_comm _ _ _
 
 /-- Real typed HintlessPIR server query distribution for target column `j : Fin c`: pairs the
 SimplePIR augmented LWE matrix `[A *ᵥ s + e + Δ · e_j | A]` with `n` RLWE encryptions of
@@ -181,21 +228,10 @@ theorem hintlessQueryLaw_eq_hintlessQuery (P : HintlessPIRParams) [NeZero P.Q] (
               ((P.rlweScale : ZMod P.Q) * (((s k).val : ℤ) : ZMod P.Q)) +
             castPoly (Negacyclic.ofCoeffs fun t => (e_r k t).valMinAbs) : Ciphertext P.d P.Q }) =
         moduleLWEPairToRLWECtVec s (A_r, ModuleLWE.sample A_r s_r e_r) := by
-    funext k
-    refine Ciphertext.ext rfl (Negacyclic.ext (funext fun t => ?_))
-    have hmul : (Negacyclic.ofCoeffs (A_r k 0) * Negacyclic.ofCoeffs (s_r 0)).coeffs t =
-        moduleSISMap A_r s_r k t := by
-      have h := congrFun (congrArg Negacyclic.coeffs
-        (congrFun (ofCoeffs_comp_moduleSISMap A_r s_r) k)) t
-      simp only [Function.comp_apply, Negacyclic.coeffs_ofCoeffs, _root_.Matrix.mulVec, dotProduct,
-        Fin.sum_univ_one, _root_.Matrix.map_apply] at h
-      exact h.symm
-    simp only [moduleLWEPairToRLWECtVec, ModuleLWE.sample, Negacyclic.coeffs_add, Pi.add_apply,
-      Negacyclic.coeffs_ofCoeffs, hmul, Algebra.algebraMap_eq_smul_one, Negacyclic.coeffs_smul,
-      Pi.smul_apply, smul_eq_mul, Negacyclic.coeffs_one, castPoly, coeffs_mapPoly,
-      Int.coe_castRingHom, ZMod.coe_valMinAbs, Int.cast_natCast, HintlessPIRParams.rlweScale,
-      mul_ite, mul_one, mul_zero]
-    exact add_right_comm _ _ _
+    simpa only [hintlessQuery, ZMod.coe_valMinAbs, moduleLWEPairToRLWECtVec] using
+      (hintlessQuery_ctS_eq_moduleLWEPairOf P (_root_.Matrix.of fun _ _ => 0) s
+        (fun k => ((s k).val : ℤ)) (fun _ => 0) j s_r A_r
+        (fun k t => (e_r k t).valMinAbs))
   unfold hintlessQueryLaw ModuleLWE.sampleLaw LWE.keyGen
   simp only [pmf_norm, hintlessQuery, simplePIROnlineQuery, LWE.publicMatrixInt,
     LWE.publicMatrix_eq_augmentedMatrix, shiftCol0Matrix_augmentedMatrix, hct]

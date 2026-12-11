@@ -13,7 +13,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
 import CslibFrontier.Computability.Probabilistic.Repeat
-import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -53,8 +52,9 @@ Re-exports the core `OfflineOnlineCPIR` interface from `OfflineOnline.Core` and 
   and `toOfflineOnline_isMultiQueryCompPrivate_of_isChosenIndexPrivate`,
   `toOfflineOnline_isMultiQueryCompPrivate_of_isCompPrivate`,
   `toOfflineOnline_isMultiQueryCompPrivate_one_of_isChosenIndexPrivate`,
-  `toOfflineOnline_isMultiQueryCompPrivate_one_of_isCompPrivate`: concrete and uniform strict-PPT
-  multi-query adaptive privacy lifting.
+  `toOfflineOnline_isMultiQueryCompPrivate_one_of_isCompPrivate`,
+  `isCompPrivate_of_toOfflineOnline_one`: concrete and uniform strict-PPT
+  multi-query adaptive privacy lifting and `Q = 1` converse compatibility.
 
 ## Scope and modeling boundaries
 
@@ -85,10 +85,10 @@ theorem ofFn_cast_eq {α : Type*} {n₁ n₂ : ℕ} (hn : n₁ = n₂) (qs : Fin
   rfl
 
 private theorem choose_cast_eq {P : OfflineOnlineCPIR ι β} {κ Q n₁ n₂ : ℕ}
-    (crs : P.CRS κ) (setupWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
     (hn : n₁ = n₂) (hn₁ : n₁ < Q) (hn₂ : n₂ < Q) (qs : Fin n₁ → List Bool) :
-    strat.choose ⟨n₁, hn₁⟩ crs setupWire qs =
-      strat.choose ⟨n₂, hn₂⟩ crs setupWire (fun j => qs (Fin.cast hn.symm j)) := by
+    strat.choose ⟨n₁, hn₁⟩ crs setupWire hintWire qs =
+      strat.choose ⟨n₂, hn₂⟩ crs setupWire hintWire (fun j => qs (Fin.cast hn.symm j)) := by
   subst hn
   rfl
 
@@ -100,15 +100,15 @@ private theorem snoc_cast_eq {α : Type*} {n₁ n₂ : ℕ} (hn : n₁ = n₂)
   rfl
 
 /-- Splitting off the first query of `runStatelessSuffix` (generic over any `OfflineOnlineCPIR`). -/
-theorem eval_runStatelessSuffix_cons {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    (crs : P.CRS κ) (setupWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
+private theorem eval_runStatelessSuffix_cons {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
+    (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
     (qLaw : ι → ProbComp (List Bool))
     (m r : ℕ) (h : m + 1 + r ≤ Q) (h' : m + (r + 1) ≤ Q) (h0 : Fin m → List Bool) :
-    (ProbComp.eval (qLaw (strat.choose ⟨m, by omega⟩ crs setupWire h0))).bind
-      (fun q0 => (ProbComp.eval (runStatelessSuffix crs setupWire strat qLaw
+    (ProbComp.eval (qLaw (strat.choose ⟨m, by omega⟩ crs setupWire hintWire h0))).bind
+      (fun q0 => (ProbComp.eval (runStatelessSuffix crs setupWire hintWire strat qLaw
         (m + 1) r h (Fin.snoc h0 q0))).map fun qs (j : Fin (m + (r + 1))) =>
           qs (Fin.cast (by omega) j)) =
-    ProbComp.eval (runStatelessSuffix crs setupWire strat qLaw
+    ProbComp.eval (runStatelessSuffix crs setupWire hintWire strat qLaw
       m (r + 1) h' h0) := by
   induction r with
   | zero =>
@@ -126,7 +126,7 @@ theorem eval_runStatelessSuffix_cons {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
     refine congrArg (ProbComp.eval _).bind (funext fun q0 => ?_)
     refine congrArg (ProbComp.eval _).bind (funext fun qs => ?_)
     have hn : m + 1 + r = m + (r + 1) := by omega
-    rw [choose_cast_eq crs setupWire strat hn h h' qs]
+    rw [choose_cast_eq crs setupWire hintWire strat hn h h' qs]
     refine congrArg (ProbComp.eval _).bind (funext fun w => ?_)
     exact congrArg PMF.pure (snoc_cast_eq hn qs w)
 
@@ -134,14 +134,14 @@ theorem eval_runStatelessSuffix_cons {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
 `qWordSamp κ crsWord idx`. -/
 @[expose] def runStatelessSuffixList {ι : Type}
     (qWordSamp : ℕ → List Bool → ι → ProbComp (List Bool))
-    (fs : List (ℕ × List Bool × List Bool × List (List Bool) → ι))
-    (κ : ℕ) (crsWord setupWire : List Bool) (hist : List (List Bool)) :
+    (fs : List (ℕ × List Bool × List Bool × List Bool × List (List Bool) → ι))
+    (κ : ℕ) (crsWord setupWire hintWire : List Bool) (hist : List (List Bool)) :
     ProbComp (List (List Bool)) :=
   match fs with
   | [] => pure hist
   | f :: rest => do
-      let qW ← qWordSamp κ crsWord (f (κ, crsWord, setupWire, hist))
-      runStatelessSuffixList qWordSamp rest κ crsWord setupWire (hist ++ [qW])
+      let qW ← qWordSamp κ crsWord (f (κ, crsWord, setupWire, hintWire, hist))
+      runStatelessSuffixList qWordSamp rest κ crsWord setupWire hintWire (hist ++ [qW])
 
 /-- Uniform strict-PPT realizability of `runStatelessSuffixList` when `qWordSamp` is PPT and every
 step function in `fs` is polynomial-time on `encAdaptiveInput`. -/
@@ -149,10 +149,10 @@ theorem isPPT_runStatelessSuffixList {ι : Type} {encIdx : ι ↪ List Bool}
     {qWordSamp : ℕ → List Bool → ι → ProbComp (List Bool)}
     (hqPPT : IsPPTOn (encProd encUnary (encProd encBits encIdx)) encBits
       (fun p => qWordSamp p.1 p.2.1 p.2.2))
-    (fs : List (ℕ × List Bool × List Bool × List (List Bool) → ι))
+    (fs : List (ℕ × List Bool × List Bool × List Bool × List (List Bool) → ι))
     (hfs : ∀ f ∈ fs, ComputableInPolyTime f encAdaptiveInput encIdx) :
     IsPPTOn encAdaptiveInput (encList encBits)
-      (fun p => runStatelessSuffixList qWordSamp fs p.1 p.2.1 p.2.2.1 p.2.2.2) := by
+      (fun p => runStatelessSuffixList qWordSamp fs p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2) := by
   induction fs with
   | nil =>
     unfold encAdaptiveInput
@@ -162,15 +162,16 @@ theorem isPPT_runStatelessSuffixList {ι : Type} {encIdx : ι ↪ List Bool}
     have hf := hfs f List.mem_cons_self
     have hrest := ih fun g hg => hfs g (List.mem_cons_of_mem f hg)
     have harg : ComputableInPolyTime
-        (fun p : ℕ × List Bool × List Bool × List (List Bool) => (p.1, p.2.1, f p))
+        (fun p : ℕ × List Bool × List Bool × List Bool × List (List Bool) =>
+          (p.1, p.2.1, f p))
         encAdaptiveInput (encProd encUnary (encProd encBits encIdx)) := by
       have h1 : ComputableInPolyTime
-          (fun p : ℕ × List Bool × List Bool × List (List Bool) => p.1)
+          (fun p : ℕ × List Bool × List Bool × List Bool × List (List Bool) => p.1)
           encAdaptiveInput encUnary := by
         unfold encAdaptiveInput
         realize_ppt
       have h2 : ComputableInPolyTime
-          (fun p : ℕ × List Bool × List Bool × List (List Bool) => p.2.1)
+          (fun p : ℕ × List Bool × List Bool × List Bool × List (List Bool) => p.2.1)
           encAdaptiveInput encBits := by
         unfold encAdaptiveInput
         realize_ppt
@@ -178,10 +179,11 @@ theorem isPPT_runStatelessSuffixList {ι : Type} {encIdx : ι ↪ List Bool}
     have hstep := hqPPT.preprocess harg
     have hrec : IsPPTOn (encProd encAdaptiveInput encBits) (encList encBits)
         (fun x => runStatelessSuffixList qWordSamp rest x.1.1 x.1.2.1 x.1.2.2.1
-          (x.1.2.2.2 ++ [x.2])) := by
+          x.1.2.2.2.1 (x.1.2.2.2.2 ++ [x.2])) := by
       refine hrest.preprocess
-        (prepare := fun x : (ℕ × List Bool × List Bool × List (List Bool)) × List Bool =>
-          (x.1.1, x.1.2.1, x.1.2.2.1, x.1.2.2.2 ++ [x.2])) ?_
+        (prepare := fun x : (ℕ × List Bool × List Bool × List Bool × List (List Bool)) ×
+            List Bool =>
+          (x.1.1, x.1.2.1, x.1.2.2.1, x.1.2.2.2.1, x.1.2.2.2.2 ++ [x.2])) ?_
       unfold encAdaptiveInput
       realize_ppt
     simpa only [runStatelessSuffixList] using hstep.bind_with hrec
@@ -189,19 +191,20 @@ theorem isPPT_runStatelessSuffixList {ι : Type} {encIdx : ι ↪ List Bool}
 /-- Distributional equivalence between `runStatelessSuffixList` and `List.ofFn <$>
 runStatelessSuffix`. -/
 theorem eval_runStatelessSuffixList_eq_ofFn {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
-    {crs : P.CRS κ} {crsWord setupWire : List Bool}
+    {crs : P.CRS κ} {crsWord setupWire hintWire : List Bool}
     {strat : AdaptiveQueryStrategy P κ Q}
     {qWordSamp : ℕ → List Bool → ι → ProbComp (List Bool)}
     {qLaw : ι → ProbComp (List Bool)}
     (hqEq : ∀ i, ProbComp.eval (qWordSamp κ crsWord i) = ProbComp.eval (qLaw i))
-    {fs : (k : Fin Q) → ℕ × List Bool × List Bool × List (List Bool) → ι}
+    {fs : (k : Fin Q) → ℕ × List Bool × List Bool × List Bool × List (List Bool) → ι}
     (hfs : ∀ k (hist : Fin k.val → List Bool),
-      fs k (κ, crsWord, setupWire, List.ofFn hist) = strat.choose k crs setupWire hist)
+      fs k (κ, crsWord, setupWire, hintWire, List.ofFn hist) =
+        strat.choose k crs setupWire hintWire hist)
     (m rem : ℕ) (hle : m + rem ≤ Q) (hist : Fin m → List Bool) :
     ProbComp.eval (runStatelessSuffixList qWordSamp
         (List.ofFn fun r : Fin rem => fs ⟨m + r.val, by omega⟩)
-        κ crsWord setupWire (List.ofFn hist)) =
-      (ProbComp.eval (runStatelessSuffix crs setupWire strat qLaw m rem hle hist)).map
+        κ crsWord setupWire hintWire (List.ofFn hist)) =
+      (ProbComp.eval (runStatelessSuffix crs setupWire hintWire strat qLaw m rem hle hist)).map
         List.ofFn := by
   induction rem generalizing m with
   | zero =>
@@ -217,10 +220,12 @@ theorem eval_runStatelessSuffixList_eq_ofFn {P : OfflineOnlineCPIR ι β} {κ Q 
       omega
     rw [h1]
     simp only [runStatelessSuffixList, hfs ⟨m, by omega⟩ hist, pmf_norm, hqEq]
-    rw [← eval_runStatelessSuffix_cons crs setupWire strat qLaw m rem (by omega) hle hist]
+    rw [← eval_runStatelessSuffix_cons crs setupWire hintWire strat qLaw m rem (by omega) hle hist]
     simp only [pmf_norm]
     refine congrArg (ProbComp.eval _).bind (funext fun qW => ?_)
-    rw [← ofFn_snoc hist qW, ih (m + 1) (by omega) (Fin.snoc hist qW)]
+    have hsnoc : List.ofFn hist ++ [qW] = List.ofFn (Fin.snoc hist qW) := by
+      simp only [List.ofFn_succ_last, Fin.snoc_castSucc, Fin.snoc_last]
+    rw [hsnoc, ih (m + 1) (by omega) (Fin.snoc hist qW)]
     refine congrArg (PMF.map · _) (funext fun qs => ?_)
     exact (ofFn_cast_eq (by omega) qs).symm
 
@@ -246,7 +251,8 @@ theorem eval_replicate_eq_ofFn_runIdealLoop (p : ProbComp (List Bool)) (k : ℕ)
   | zero => simp [OracleComp.replicate, runIdealLoop, pmf_norm]
   | succ k ih =>
     rw [eval_replicate_snoc, ih, PMF.bind_map]
-    simp only [runIdealLoop, pmf_norm, PMF.map, ofFn_snoc]
+    simp only [runIdealLoop, pmf_norm, PMF.map, List.ofFn_succ_last, Fin.snoc_castSucc,
+      Fin.snoc_last]
 
 end OfflineOnlineCPIR
 
@@ -255,15 +261,6 @@ end OfflineOnlineCPIR
 namespace SingleServerCPIR
 
 variable {ι β : Type}
-
-private theorem ennreal_tsum_finset_sum {α γ : Type*} (s : Finset α) (f : α → γ → ℝ≥0∞) :
-    ∑ a ∈ s, ∑' b, f a b = ∑' b, ∑ a ∈ s, f a b := by
-  classical
-  induction s using Finset.induction with
-  | empty => simp
-  | insert a s ha ih =>
-    simp only [Finset.sum_insert ha, ih]
-    exact (CompleteLattice.summable.tsum_add CompleteLattice.summable).symm
 
 /-- Embed any stateless one-round `SingleServerCPIR` protocol into `OfflineOnlineCPIR` with
 `CRS = Unit`, zero setup upload, and zero offline hint. -/
@@ -275,7 +272,7 @@ private theorem ennreal_tsum_finset_sum {α γ : Type*} (s : Finset α) (f : α 
   QueryState := fun _ => List Bool
   sampleCRS := fun _ => pure ()
   clientSetup := fun _ _ => pure ((), [])
-  serverPreprocess := fun _ _ _ _ => pure ((), [])
+  serverPreprocess := fun _ _ _ _ => ((), [])
   clientInit := fun _ _ _ _ => ()
   query := fun κ _ i => do
     let (st, q) ← P.query κ i
@@ -286,11 +283,11 @@ private theorem ennreal_tsum_finset_sum {α γ : Type*} (s : Finset α) (f : α 
 private theorem mem_support_runTrace_toOfflineOnline_iff {P : SingleServerCPIR ι β} {κ Q : ℕ}
     {D : ι → β} {is : Fin Q → ι} {tr : ExecutionTrace P.toOfflineOnline κ Q} :
     tr ∈ (ProbComp.eval (P.toOfflineOnline.runTrace κ D Q is)).support ↔
-      ∃ st ∈ (ProbComp.eval (P.toOfflineOnline.runAdaptiveLoop κ D () [] () ()
+      ∃ st ∈ (ProbComp.eval (P.toOfflineOnline.runAdaptiveLoop κ D () [] [] () ()
         (.ofStatic is) Q le_rfl)).support,
         tr = ⟨(), [], [], st.queryWires, st.answerWires, st.outputs⟩ := by
   have hrun : ProbComp.eval (P.toOfflineOnline.runTrace κ D Q is) =
-      (ProbComp.eval (P.toOfflineOnline.runAdaptiveLoop κ D () [] () ()
+      (ProbComp.eval (P.toOfflineOnline.runAdaptiveLoop κ D () [] [] () ()
         (.ofStatic is) Q le_rfl)).map
         (fun st => ⟨(), [], [], st.queryWires, st.answerWires, st.outputs⟩) := by
     simp only [OfflineOnlineCPIR.runTrace, OfflineOnlineCPIR.runAdaptiveTrace,
@@ -313,14 +310,13 @@ theorem hasSetupUploadBound_toOfflineOnline (P : SingleServerCPIR ι β) :
 /-- `P.toOfflineOnline` sends zero offline hint bits. -/
 theorem hasHintBound_toOfflineOnline (P : SingleServerCPIR ι β) :
     P.toOfflineOnline.HasHintBound 0 := by
-  intro κ D crs cst0 setupWire sst0 hintWire _ _ hhint
-  simp only [toOfflineOnline, ProbComp.eval_pure, PMF.support_pure] at hhint
-  simp [(Prod.mk.inj (Set.mem_singleton_iff.mp hhint)).2]
+  intro κ D crs cst0 setupWire _ _
+  simp [toOfflineOnline]
 
 private theorem toOfflineOnline_wireBounds_aux {P : SingleServerCPIR ι β} {B : ℕ → ℕ}
     (hB : P.HasCommBound B) (κ : ℕ) (D : ι → β) (Q : ℕ) (is : Fin Q → ι) :
     ∀ k (hk : k ≤ Q) (st : LoopState P.toOfflineOnline κ k),
-      st ∈ (ProbComp.eval (P.toOfflineOnline.runAdaptiveLoop κ D () [] () ()
+      st ∈ (ProbComp.eval (P.toOfflineOnline.runAdaptiveLoop κ D () [] [] () ()
         (.ofStatic is) k hk)).support →
       ∀ j : Fin k, (st.queryWires j).length + (st.answerWires j).length ≤ B κ := by
   intro k hk st hst
@@ -396,31 +392,17 @@ theorem isCorrect_toOfflineOnline_iff (P : SingleServerCPIR ι β) :
     rw [OfflineOnlineCPIR.isCorrectFor_iff_forall_mem_support]
     intro κ D is tr htr
     obtain ⟨st, hst, rfl⟩ := mem_support_runTrace_toOfflineOnline_iff.mp htr
-    have hloop : ∀ k (hk : k ≤ Q) (s : LoopState P.toOfflineOnline κ k),
-        s ∈ (ProbComp.eval (P.toOfflineOnline.runAdaptiveLoop κ D () [] () ()
-          (.ofStatic is) k hk)).support →
-        s.outputs = fun j => D (is ⟨j.val, by omega⟩) := by
-      intro k hk s hs
-      induction k with
-      | zero =>
-        funext j
-        exact Fin.elim0 j
-      | succ k ih =>
-        simp only [OfflineOnlineCPIR.runAdaptiveLoop] at hs
-        supp_cases hs with ⟨prev, hprev, r, hr, rfl⟩
-        simp only [toOfflineOnline] at hr
-        supp_cases hr with ⟨rq, hrq, rfl⟩
-        have hstep : P.reconstruct κ (is ⟨k, hk⟩) rq.1 (P.answer κ D rq.2) = D (is ⟨k, hk⟩) := by
-          have hmem : P.reconstruct κ (is ⟨k, hk⟩) rq.1 (P.answer κ D rq.2) ∈
-              (ProbComp.eval (P.run κ D (is ⟨k, hk⟩))).support := by
-            rw [SingleServerCPIR.run_eq, ProbComp.eval_bind, PMF.mem_support_bind_iff]
-            exact ⟨rq, hrq, by simp⟩
-          simpa [h κ D (is ⟨k, hk⟩)] using hmem
-        funext j
-        refine Fin.lastCases ?_ (fun j' => ?_) j
-        · simp [Fin.snoc_last, toOfflineOnline, AdaptiveQueryStrategy.ofStatic, hstep]
-        · simpa [Fin.snoc_castSucc] using congrFun (ih (Nat.le_of_succ_le hk) prev hprev) j'
-    exact hloop Q le_rfl st hst
+    refine funext fun j => (OfflineOnlineCPIR.mem_support_runAdaptiveLoop_invariant
+      (fun _ _ _ => True) trivial (fun k hk _ _ _ _ _ qst qW hq => ?_) Q le_rfl st hst).2 j
+    simp only [toOfflineOnline, AdaptiveQueryStrategy.ofStatic] at hq ⊢
+    supp_cases hq with ⟨rq, hrq, hreq⟩
+    rcases hreq with rfl
+    refine ⟨trivial, ?_⟩
+    have hmem : P.reconstruct κ (is ⟨k, hk⟩) rq.1 (P.answer κ D rq.2) ∈
+        (ProbComp.eval (P.run κ D (is ⟨k, hk⟩))).support := by
+      rw [SingleServerCPIR.run_eq, ProbComp.eval_bind, PMF.mem_support_bind_iff]
+      exact ⟨rq, hrq, by simp⟩
+    simpa [h κ D (is ⟨k, hk⟩)] using hmem
 
 private theorem toOfflineOnline_stateless (P : SingleServerCPIR ι β) (κ : ℕ) :
     ∀ (crs : P.toOfflineOnline.CRS κ) (cst0 : P.toOfflineOnline.ClientSetupState κ)
@@ -436,49 +418,49 @@ index `iRef : ι`, obtained directly from `stateless_multiQueryAdvantage_le`. -/
 theorem toOfflineOnline_multiQueryAdvantage_le (P : SingleServerCPIR ι β)
     (κ : ℕ) (D : ι → β) (Q : ℕ) (iRef : ι)
     (strat₀ strat₁ : AdaptiveQueryStrategy P.toOfflineOnline κ Q)
-    (Adv : Unit × List Bool × (Fin Q → List Bool) → ProbComp Bool) :
+    (Adv : OfflineOnlineCPIR.ServerView P.toOfflineOnline κ Q → ProbComp Bool) :
     P.toOfflineOnline.multiQueryAdvantage κ D Q strat₀ strat₁ Adv ≤
       (∑ t : Fin Q,
         Game.advantage
-          (P.toOfflineOnline.hybridStepGame κ Q strat₀ (fun _ => P.serverQuery κ)
+          (P.toOfflineOnline.hybridStepGame κ D Q strat₀ (fun _ => P.serverQuery κ)
             (fun _ => P.serverQuery κ iRef) Adv t false)
-          (P.toOfflineOnline.hybridStepGame κ Q strat₀ (fun _ => P.serverQuery κ)
+          (P.toOfflineOnline.hybridStepGame κ D Q strat₀ (fun _ => P.serverQuery κ)
             (fun _ => P.serverQuery κ iRef) Adv t true)) +
       (∑ t : Fin Q,
         Game.advantage
-          (P.toOfflineOnline.hybridStepGame κ Q strat₁ (fun _ => P.serverQuery κ)
+          (P.toOfflineOnline.hybridStepGame κ D Q strat₁ (fun _ => P.serverQuery κ)
             (fun _ => P.serverQuery κ iRef) Adv t false)
-          (P.toOfflineOnline.hybridStepGame κ Q strat₁ (fun _ => P.serverQuery κ)
+          (P.toOfflineOnline.hybridStepGame κ D Q strat₁ (fun _ => P.serverQuery κ)
             (fun _ => P.serverQuery κ iRef) Adv t true)) :=
   OfflineOnlineCPIR.stateless_multiQueryAdvantage_le (toOfflineOnline_stateless P κ)
 
 /-! #### Asymptotic Multi-Query Adaptive Lifting for `SingleServerCPIR.toOfflineOnline` -/
 
 private def stepChosenIndexAdversary {P : SingleServerCPIR ι β} {Q : ℕ}
-    (iRef : ι) (fs : (k : Fin Q) → ℕ × List Bool × List Bool × List (List Bool) → ι)
+    (iRef : ι) (fs : (k : Fin Q) → ℕ × List Bool × List Bool × List Bool × List (List Bool) → ι)
     (t : Fin Q) (Adv : Crypto.Distinguisher) : ChosenIndexAdversary ι where
   choose κ := do
     let hist ← OracleComp.replicate t.val (P.serverQuery κ iRef)
-    return ((fs t (κ, encUnit (), [], hist), iRef), encList encBits hist)
+    return ((fs t (κ, encUnit (), [], [], hist), iRef), encList encBits hist)
   guess κ st q_t := do
     let hist := (Decoder.list Decoder.bits).decode st
     let tailFs := List.ofFn fun r : Fin (Q - (t.val + 1)) => fs ⟨t.val + 1 + r.val, by omega⟩
     let qs ← OfflineOnlineCPIR.runStatelessSuffixList (fun κ _ idx => P.serverQuery κ idx)
-      tailFs κ (encUnit ()) [] (hist ++ [q_t])
-    Adv κ (OfflineOnlineCPIR.encServerViewWords (encUnit (), [], qs))
+      tailFs κ (encUnit ()) [] [] (hist ++ [q_t])
+    Adv κ (OfflineOnlineCPIR.encServerViewWords (encUnit (), [], [], qs))
 
 private theorem isPPT_stepChosenIndexAdversary {P : SingleServerCPIR ι β} {encIdx : ι ↪ List Bool}
     {Q : ℕ}
     (hQueryPPT : IsPPTOn (encProd encUnary encIdx) encBits (fun p => P.serverQuery p.1 p.2))
-    (iRef : ι) {fs : (k : Fin Q) → ℕ × List Bool × List Bool × List (List Bool) → ι}
+    (iRef : ι) {fs : (k : Fin Q) → ℕ × List Bool × List Bool × List Bool × List (List Bool) → ι}
     (hfs : ∀ k, ComputableInPolyTime (fs k) OfflineOnlineCPIR.encAdaptiveInput encIdx)
     (t : Fin Q) {Adv : Crypto.Distinguisher} (hAdv : IsPPT encBool Adv) :
     (stepChosenIndexAdversary (P := P) iRef fs t Adv).IsPPT encIdx := by
   have hqRef : IsPPTOn encUnary encBits (fun κ => P.serverQuery κ iRef) :=
-    hQueryPPT.preprocess (ComputableInPolyTime.id'.prod (ComputableInPolyTime.const iRef))
+    hQueryPPT.preprocess (by realize_ppt)
   have hrep := hqRef.replicate (ComputableInPolyTime.const t.val)
   have hfst : ComputableInPolyTime
-      (fun p : ℕ × List (List Bool) => fs t (p.1, encUnit (), [], p.2))
+      (fun p : ℕ × List (List Bool) => fs t (p.1, encUnit (), [], [], p.2))
       (encProd encUnary (encList encBits)) encIdx := by
     refine (hfs t).comp ?_
     unfold OfflineOnlineCPIR.encAdaptiveInput
@@ -488,14 +470,12 @@ private theorem isPPT_stepChosenIndexAdversary {P : SingleServerCPIR ι β} {enc
     unfold Encryption.encChoiceOut stepChosenIndexAdversary
     dsimp only
     simpa only [bind_pure_comp] using hrep.map_with
-      (f := fun κ hist => ((fs t (κ, encUnit (), [], hist), iRef), encList encBits hist))
+      (f := fun κ hist => ((fs t (κ, encUnit (), [], [], hist), iRef), encList encBits hist))
       ((hfst.prod (ComputableInPolyTime.const iRef)).prod
         ((ComputableInPolyTime.snd _ _).encoding_comp))
   have hqWrap : IsPPTOn (encProd encUnary (encProd encBits encIdx)) encBits
       (fun p => P.serverQuery p.1 p.2.2) :=
-    hQueryPPT.preprocess (prepare := fun p : ℕ × List Bool × ι => (p.1, p.2.2))
-      ((ComputableInPolyTime.fst _ _).prod
-        ((ComputableInPolyTime.snd _ _).comp (ComputableInPolyTime.snd _ _)))
+    hQueryPPT.preprocess (by realize_ppt)
   have htail := OfflineOnlineCPIR.isPPT_runStatelessSuffixList
     (qWordSamp := fun κ _ idx => P.serverQuery κ idx) hqWrap
     (List.ofFn fun r : Fin (Q - (t.val + 1)) => fs ⟨t.val + 1 + r.val, by omega⟩)
@@ -509,13 +489,14 @@ private theorem isPPT_stepChosenIndexAdversary {P : SingleServerCPIR ι β} {enc
     dsimp only
     have hprep : ComputableInPolyTime
         (fun p : ℕ × List Bool × List Bool =>
-          (p.1, encUnit (), ([] : List Bool), (Decoder.list Decoder.bits).decode p.2.1 ++ [p.2.2]))
+          (p.1, encUnit (), ([] : List Bool), ([] : List Bool),
+            (Decoder.list Decoder.bits).decode p.2.1 ++ [p.2.2]))
         (encProd encUnary (encProd encBits encBits)) OfflineOnlineCPIR.encAdaptiveInput := by
       unfold OfflineOnlineCPIR.encAdaptiveInput
       realize_ppt
     refine (htail.preprocess hprep).bind_with (hAdv.on.preprocess
       (prepare := fun pair : (ℕ × List Bool × List Bool) × List (List Bool) =>
-        (pair.1.1, OfflineOnlineCPIR.encServerViewWords (encUnit (), [], pair.2))) ?_)
+        (pair.1.1, OfflineOnlineCPIR.encServerViewWords (encUnit (), [], [], pair.2))) ?_)
     unfold OfflineOnlineCPIR.encServerViewWords
     realize_ppt
   exact ⟨hchoose, hguess⟩
@@ -524,17 +505,17 @@ private theorem isMultiQueryCompPrivate_toOfflineOnline_of_chosenIndex_step
     {P : SingleServerCPIR ι β} {encIdx : ι ↪ List Bool} {Q : ℕ}
     (hPriv : P.IsChosenIndexPrivate encIdx)
     (hQueryPPT : IsPPTOn (encProd encUnary encIdx) encBits (fun p => P.serverQuery p.1 p.2))
-    (iRef : ι) (strat : ∀ κ, AdaptiveQueryStrategy P.toOfflineOnline κ Q)
+    (iRef : ι) (D : ι → β) (strat : ∀ κ, AdaptiveQueryStrategy P.toOfflineOnline κ Q)
     (hstrat : OfflineOnlineCPIR.AdaptiveQueryStrategy.IsPolyTime
       (fun _ => encUnit) encIdx strat)
     (t : Fin Q) (Adv : Crypto.Distinguisher) (hAdv : IsPPT encBool Adv) :
     Negligible (fun κ =>
       Game.advantage
-        (P.toOfflineOnline.hybridStepGame κ Q (strat κ) (fun _ => P.serverQuery κ)
+        (P.toOfflineOnline.hybridStepGame κ D Q (strat κ) (fun _ => P.serverQuery κ)
           (fun _ => P.serverQuery κ iRef)
           (fun v => Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView
             (P := P.toOfflineOnline) (fun _ => encUnit) v)) t false)
-        (P.toOfflineOnline.hybridStepGame κ Q (strat κ) (fun _ => P.serverQuery κ)
+        (P.toOfflineOnline.hybridStepGame κ D Q (strat κ) (fun _ => P.serverQuery κ)
           (fun _ => P.serverQuery κ iRef)
           (fun v => Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView
             (P := P.toOfflineOnline) (fun _ => encUnit) v)) t true)) := by
@@ -543,7 +524,7 @@ private theorem isMultiQueryCompPrivate_toOfflineOnline_of_chosenIndex_step
   have hA : A.IsPPT encIdx := isPPT_stepChosenIndexAdversary hQueryPPT iRef hfs_pt t hAdv
   have hEq (bit : Bool) (κ : ℕ) :
       ProbComp.eval (P.chosenIndexGame A bit κ) =
-        P.toOfflineOnline.hybridStepGame κ Q (strat κ) (fun _ => P.serverQuery κ)
+        P.toOfflineOnline.hybridStepGame κ D Q (strat κ) (fun _ => P.serverQuery κ)
           (fun _ => P.serverQuery κ iRef)
           (fun v => Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView
             (P := P.toOfflineOnline) (fun _ => encUnit) v)) t bit := by
@@ -557,40 +538,35 @@ private theorem isMultiQueryCompPrivate_toOfflineOnline_of_chosenIndex_step
         (ProbComp.eval (OfflineOnlineCPIR.runStatelessSuffixList
             (fun κ _ idx => P.serverQuery κ idx)
             (List.ofFn fun r : Fin (Q - (t.val + 1)) => fs ⟨t.val + 1 + r.val, by omega⟩)
-            κ (encUnit ()) [] (List.ofFn hist ++ [q_t]))).bind
+            κ (encUnit ()) [] [] (List.ofFn hist ++ [q_t]))).bind
           (fun a => ProbComp.eval (Adv κ (OfflineOnlineCPIR.encServerViewWords
-            (encUnit (), [], a)))) =
+            (encUnit (), [], [], a)))) =
         (ProbComp.eval (OfflineOnlineCPIR.runStatelessSuffix (P := P.toOfflineOnline)
-            u [] (strat κ) (P.serverQuery κ) (t.val + 1) (Q - (t.val + 1))
+            u [] [] (strat κ) (P.serverQuery κ) (t.val + 1) (Q - (t.val + 1))
             hQeq.le (Fin.snoc hist q_t))).bind
           (fun qs => ProbComp.eval (Adv κ (OfflineOnlineCPIR.encServerViewWords
-            (encUnit (), [], List.ofFn fun k => qs (Fin.cast hQeq.symm k))))) := by
+            (encUnit (), [], [], List.ofFn fun k => qs (Fin.cast hQeq.symm k))))) := by
       have hfs' : ∀ k (h : Fin k.val → List Bool),
-          fs k (κ, encUnit (), [], List.ofFn h) = (strat κ).choose k u [] h :=
-        fun k h => hfs_eq k κ u [] h
-      rw [← ofFn_snoc hist q_t, OfflineOnlineCPIR.eval_runStatelessSuffixList_eq_ofFn
+          fs k (κ, encUnit (), [], [], List.ofFn h) = (strat κ).choose k u [] [] h :=
+        fun k h => hfs_eq k κ u [] [] h
+      have hsnoc : List.ofFn hist ++ [q_t] = List.ofFn (Fin.snoc hist q_t) := by
+        simp only [List.ofFn_succ_last, Fin.snoc_castSucc, Fin.snoc_last]
+      rw [hsnoc, OfflineOnlineCPIR.eval_runStatelessSuffixList_eq_ofFn
         (qWordSamp := fun κ _ idx => P.serverQuery κ idx) (crsWord := encUnit ())
         (fun _ => rfl) hfs'
         (t.val + 1) (Q - (t.val + 1)) hQeq.le (Fin.snoc hist q_t), PMF.bind_map]
       refine congrArg (ProbComp.eval _).bind (funext fun qs => ?_)
       rw [OfflineOnlineCPIR.ofFn_cast_eq hQeq qs]
       rfl
-    cases bit
-    · simp only [SingleServerCPIR.chosenIndexGame_eq, A, stepChosenIndexAdversary,
+    cases bit <;>
+      simp only [SingleServerCPIR.chosenIndexGame_eq, A, stepChosenIndexAdversary,
         OfflineOnlineCPIR.hybridStepGame, OfflineOnlineCPIR.encodeMultiQueryServerView,
         Bool.false_eq_true, ↓reduceIte, pmf_norm, h1, h2,
-        OfflineOnlineCPIR.eval_replicate_eq_ofFn_runIdealLoop, Decoder.decode_enc]
+        OfflineOnlineCPIR.eval_replicate_eq_ofFn_runIdealLoop, Decoder.decode_enc] <;>
       refine congrArg (ProbComp.eval _).bind (funext fun hist => ?_)
-      have ht : fs t (κ, encUnit (), [], List.ofFn hist) = (strat κ).choose t u [] hist :=
-        hfs_eq t κ u [] hist
-      rw [ht]
+    · rw [hfs_eq t κ u [] [] hist]
       exact congrArg (ProbComp.eval _).bind (funext fun q_t => htail hist q_t)
-    · simp only [SingleServerCPIR.chosenIndexGame_eq, A, stepChosenIndexAdversary,
-        OfflineOnlineCPIR.hybridStepGame, OfflineOnlineCPIR.encodeMultiQueryServerView,
-        ↓reduceIte, pmf_norm, h1, h2, OfflineOnlineCPIR.eval_replicate_eq_ofFn_runIdealLoop,
-        Decoder.decode_enc]
-      refine congrArg (ProbComp.eval _).bind (funext fun hist => ?_)
-      exact congrArg (ProbComp.eval _).bind (funext fun q_t => htail hist q_t)
+    · exact congrArg (ProbComp.eval _).bind (funext fun q_t => htail hist q_t)
   simpa only [hEq false, hEq true] using hPriv A hA
 
 /-- Lifting step: for any `SingleServerCPIR` protocol satisfying
@@ -620,17 +596,17 @@ theorem toOfflineOnline_isMultiQueryCompPrivate_of_isChosenIndexPrivate
           (OfflineOnlineCPIR.encodeMultiQueryServerView (fun _ => encUnit))) (Adv κ))
       (IsPPT encBool) Adv hAdv
   | succ Q =>
-    let iRef : ι := (strat₀ 0).choose ⟨0, Nat.zero_lt_succ Q⟩ () [] Fin.elim0
+    let iRef : ι := (strat₀ 0).choose ⟨0, Nat.zero_lt_succ Q⟩ () [] [] Fin.elim0
     let encV (κ : ℕ) :
-        P.toOfflineOnline.CRS κ × List Bool × (Fin (Q + 1) → List Bool) → List Bool :=
+        OfflineOnlineCPIR.ServerView P.toOfflineOnline κ (Q + 1) → List Bool :=
       OfflineOnlineCPIR.encodeMultiQueryServerView (P := P.toOfflineOnline) (κ := κ)
         (fun _ => encUnit)
     let stepAdv (st : ∀ κ, AdaptiveQueryStrategy P.toOfflineOnline κ (Q + 1)) (t : Fin (Q + 1))
         (κ : ℕ) : ℝ≥0 :=
       Game.advantage
-        (P.toOfflineOnline.hybridStepGame κ (Q + 1) (st κ) (fun _ => P.serverQuery κ)
+        (P.toOfflineOnline.hybridStepGame κ D (Q + 1) (st κ) (fun _ => P.serverQuery κ)
           (fun _ => P.serverQuery κ iRef) (fun v => Adv κ (encV κ v)) t false)
-        (P.toOfflineOnline.hybridStepGame κ (Q + 1) (st κ) (fun _ => P.serverQuery κ)
+        (P.toOfflineOnline.hybridStepGame κ D (Q + 1) (st κ) (fun _ => P.serverQuery κ)
           (fun _ => P.serverQuery κ iRef) (fun v => Adv κ (encV κ v)) t true)
     have hbound (κ : ℕ) :
         Game.advantage
@@ -652,111 +628,13 @@ theorem toOfflineOnline_isMultiQueryCompPrivate_of_isChosenIndexPrivate
       rw [hbind (strat₀ κ), hbind (strat₁ κ)]
       exact toOfflineOnline_multiQueryAdvantage_le P κ D (Q + 1) iRef (strat₀ κ) (strat₁ κ)
         (fun v => Adv κ (encV κ v))
-    have hsum0 := negligible_finset_sum Finset.univ (stepAdv strat₀) fun t _ =>
-      isMultiQueryCompPrivate_toOfflineOnline_of_chosenIndex_step hPriv hQueryPPT' iRef strat₀ h0
+    have hsum0 := Negligible.sum Finset.univ fun t _ =>
+      isMultiQueryCompPrivate_toOfflineOnline_of_chosenIndex_step hPriv hQueryPPT' iRef D strat₀ h0
         t Adv hAdv
-    have hsum1 := negligible_finset_sum Finset.univ (stepAdv strat₁) fun t _ =>
-      isMultiQueryCompPrivate_toOfflineOnline_of_chosenIndex_step hPriv hQueryPPT' iRef strat₁ h1
+    have hsum1 := Negligible.sum Finset.univ fun t _ =>
+      isMultiQueryCompPrivate_toOfflineOnline_of_chosenIndex_step hPriv hQueryPPT' iRef D strat₁ h1
         t Adv hAdv
     exact negligible_of_le (hsum0.add hsum1) hbound
-
-private theorem isPPT_pairCondDistinguisher [DecidableEq ι] {encIdx : ι ↪ List Bool}
-    {A : ChosenIndexAdversary ι} (hA : A.IsPPT encIdx) (p : ι × ι) :
-    IsPPT encBool (fun κ q => do
-      let ((i₀, i₁), st) ← A.choose κ
-      if i₀ = p.1 ∧ i₁ = p.2 then A.guess κ st q else pure false) := by
-  rcases hA with ⟨hchoose, hguess⟩
-  unfold Encryption.encChoiceOut at hchoose
-  unfold Encryption.encGuessInput at hguess
-  have hcoord (proj : ι × ι → ι) (hproj : ComputableInPolyTime proj (encProd encIdx encIdx) encIdx)
-      (target : ι) :
-      ComputableInPolyTime
-        (fun x : (ℕ × List Bool) × ((ι × ι) × List Bool) =>
-          decide (encIdx (proj x.2.1) = encIdx target))
-        (encProd (encProd encUnary encBits) (encProd (encProd encIdx encIdx) encBits)) encBool :=
-    ComputableInPolyTime.decide_eq'
-      ((hproj.comp ((ComputableInPolyTime.fst _ _).comp
-        (ComputableInPolyTime.snd _ _))).encoding_comp)
-      (ComputableInPolyTime.const (encIdx target))
-  have h1 := hcoord Prod.fst (ComputableInPolyTime.fst encIdx encIdx) p.1
-  have h2 := hcoord Prod.snd (ComputableInPolyTime.snd encIdx encIdx) p.2
-  have hdec : ComputableInPolyTime
-      (fun x : (ℕ × List Bool) × ((ι × ι) × List Bool) => decide (x.2.1.1 = p.1 ∧ x.2.1.2 = p.2))
-      (encProd (encProd encUnary encBits) (encProd (encProd encIdx encIdx) encBits)) encBool := by
-    simpa only [Function.comp_def, EmbeddingLike.apply_eq_iff_eq, Bool.decide_and] using
-      ComputableInPolyTime.bool_and.comp (h1.prod h2)
-  have hch := hchoose.preprocess (ComputableInPolyTime.fst encUnary encBits)
-  have hcond : IsPPTOn
-      (encProd (encProd encUnary encBits) (encProd (encProd encIdx encIdx) encBits)) encBool
-      (fun x => if x.2.1.1 = p.1 ∧ x.2.1.2 = p.2 then A.guess x.1.1 x.2.2 x.1.2
-        else pure false) :=
-    IsPPTOn.ite hdec
-      (hguess.preprocess
-        (prepare := fun x : (ℕ × List Bool) × ((ι × ι) × List Bool) => (x.1.1, x.2.2, x.1.2))
-        (by realize_ppt))
-      (ComputableInPolyTime.const false).isPPTOn
-  exact hch.bind_with hcond
-
-/-- Helper: on any finite index type `ι`, static pairwise `SingleServerCPIR.IsCompPrivate` implies
-adaptive `SingleServerCPIR.IsChosenIndexPrivate` for every index encoding `encIdx`. -/
-theorem isChosenIndexPrivate_of_isCompPrivate_of_finite [Finite ι]
-    {P : SingleServerCPIR ι β} (encIdx : ι ↪ List Bool) (hPriv : P.IsCompPrivate) :
-    P.IsChosenIndexPrivate encIdx := by
-  classical
-  have : Fintype ι := Fintype.ofFinite ι
-  intro A hA
-  let Dpair (p : ι × ι) : Crypto.Distinguisher := fun κ q => do
-    let ((i₀, i₁), st) ← A.choose κ
-    if i₀ = p.1 ∧ i₁ = p.2 then A.guess κ st q else pure false
-  have hsum_succ (bit : Bool) (κ : ℕ) :
-      (Game.succProbability (ProbComp.eval (P.chosenIndexGame A bit κ)) : ℝ) =
-        ∑ p : ι × ι, (Game.succProbability (distinguishingGame
-          (ProbComp.eval (P.serverQuery κ (if bit then p.2 else p.1))) (Dpair p κ)) : ℝ) := by
-    simp only [Game.succProbability, ENNReal.coe_toNNReal_eq_toReal,
-      SingleServerCPIR.chosenIndexGame_eq, distinguishingGame_eq_bind, Dpair, pmf_norm]
-    rw [← ENNReal.toReal_sum fun _ _ => PMF.apply_ne_top _ _]
-    congr 1
-    have hterm (p : ι × ι) :
-        ((ProbComp.eval (P.serverQuery κ (if bit then p.2 else p.1))).bind fun q =>
-          (ProbComp.eval (A.choose κ)).bind fun c =>
-            ProbComp.eval (if c.1.1 = p.1 ∧ c.1.2 = p.2 then A.guess κ c.2 q else pure false)
-          ) true =
-        ((ProbComp.eval (A.choose κ)).bind fun c =>
-          if c.1 = p then (ProbComp.eval (P.serverQuery κ (if bit then c.1.2 else c.1.1))).bind
-            fun q => ProbComp.eval (A.guess κ c.2 q)
-          else PMF.pure false) true := by
-      rw [PMF.bind_comm]
-      congr 1
-      congr 1
-      funext ⟨⟨i₀, i₁⟩, st⟩
-      by_cases hp : (i₀, i₁) = p
-      · subst hp
-        simp
-      · have hne : ¬ (i₀ = p.1 ∧ i₁ = p.2) := fun ⟨h1, h2⟩ => hp (Prod.ext h1 h2)
-        simp [hp, hne, PMF.bind_const]
-    rw [Finset.sum_congr rfl fun p _ => hterm p]
-    simp only [PMF.bind_apply]
-    rw [ennreal_tsum_finset_sum]
-    refine tsum_congr fun c => ?_
-    rw [← Finset.mul_sum, Finset.sum_eq_single c.1]
-    · simp
-    · intro b _ hb
-      simp [Ne.symm hb]
-    · intro hc
-      exact (hc (Finset.mem_univ _)).elim
-  have hle (κ : ℕ) :
-      Game.advantage (ProbComp.eval (P.chosenIndexGame A false κ))
-          (ProbComp.eval (P.chosenIndexGame A true κ)) ≤
-        ∑ p : ι × ι,
-          Game.advantage
-            (distinguishingGame (ProbComp.eval (P.serverQuery κ p.1)) (Dpair p κ))
-            (distinguishingGame (ProbComp.eval (P.serverQuery κ p.2)) (Dpair p κ)) := by
-    rw [← NNReal.coe_le_coe, Game.coe_advantage, hsum_succ false κ, hsum_succ true κ,
-      ← Finset.sum_sub_distrib, NNReal.coe_sum]
-    refine (Finset.abs_sum_le_sum_abs _ _).trans_eq ?_
-    refine Finset.sum_congr rfl fun p _ => (Game.coe_advantage _ _).symm
-  exact negligible_of_le (negligible_finset_sum Finset.univ _ fun p _ =>
-    hPriv p.1 p.2 (Dpair p) (isPPT_pairCondDistinguisher hA p)) hle
 
 /-- Lifting step: on any finite index type `ι`, static `SingleServerCPIR.IsCompPrivate` together
 with a PPT server-query sampler implies `P.toOfflineOnline.IsMultiQueryCompPrivate` for every
@@ -780,11 +658,13 @@ theorem toOfflineOnline_isMultiQueryCompPrivate_one_of_isChosenIndexPrivate
   obtain ⟨f₀, hf₀, heq₀⟩ := h0 0
   obtain ⟨f₁, hf₁, heq₁⟩ := h1 0
   let A : ChosenIndexAdversary ι :=
-    { choose := fun κ => pure ((f₀ (κ, encUnit (), [], []), f₁ (κ, encUnit (), [], [])), [])
-      guess := fun κ _ q => Adv κ (OfflineOnlineCPIR.encServerViewWords (encUnit (), [], [q])) }
+    { choose := fun κ =>
+        pure ((f₀ (κ, encUnit (), [], [], []), f₁ (κ, encUnit (), [], [], [])), [])
+      guess := fun κ _ q =>
+        Adv κ (OfflineOnlineCPIR.encServerViewWords (encUnit (), [], [], [q])) }
   have hA : A.IsPPT encIdx := by
     have harg : ComputableInPolyTime
-        (fun κ : ℕ => (κ, encUnit (), ([] : List Bool), ([] : List (List Bool))))
+        (fun κ : ℕ => (κ, encUnit (), ([] : List Bool), ([] : List Bool), ([] : List (List Bool))))
         encUnary OfflineOnlineCPIR.encAdaptiveInput := by
       unfold OfflineOnlineCPIR.encAdaptiveInput
       realize_ppt
@@ -794,7 +674,7 @@ theorem toOfflineOnline_isMultiQueryCompPrivate_one_of_isChosenIndexPrivate
         (ComputableInPolyTime.const [])).isPPTOn
     · unfold Encryption.encGuessInput
       refine hAdv.on.preprocess (prepare := fun p : ℕ × List Bool × List Bool =>
-        (p.1, OfflineOnlineCPIR.encServerViewWords (encUnit (), [], [p.2.2]))) ?_
+        (p.1, OfflineOnlineCPIR.encServerViewWords (encUnit (), [], [], [p.2.2]))) ?_
       unfold OfflineOnlineCPIR.encServerViewWords
       realize_ppt
   have hEq (bit : Bool) (κ : ℕ) :
@@ -811,21 +691,18 @@ theorem toOfflineOnline_isMultiQueryCompPrivate_one_of_isChosenIndexPrivate
       fun _ => ProbComp.eval_pure _
     simp only [SingleServerCPIR.chosenIndexGame_eq, A, distinguishingGame_eq_bind,
       OfflineOnlineCPIR.runStatelessLoop, OfflineOnlineCPIR.encodeMultiQueryServerView,
-      pmf_norm, h1, h2, ofFn_snoc, List.ofFn_zero, List.nil_append]
+      toOfflineOnline, pmf_norm, h1, h2, List.ofFn_succ_last, Fin.snoc_castSucc, Fin.snoc_last,
+      List.ofFn_zero, List.nil_append]
     cases bit
-    · have h : f₀ (κ, encUnit (), [], []) =
-          (strat₀ κ).choose ⟨0, Nat.zero_lt_one⟩ u [] Fin.elim0 := by
-        have h' := heq₀ κ u [] Fin.elim0
-        simp only [List.ofFn_zero] at h'
-        exact h'
-      simp only [Bool.false_eq_true, ↓reduceIte, h]
+    · rw [show f₀ (κ, encUnit (), [], [], []) =
+          (strat₀ κ).choose ⟨0, Nat.zero_lt_one⟩ u [] [] Fin.elim0 by
+        simpa only [List.ofFn_zero] using heq₀ κ u [] [] Fin.elim0]
+      simp only [Bool.false_eq_true, ↓reduceIte]
       rfl
-    · have h : f₁ (κ, encUnit (), [], []) =
-          (strat₁ κ).choose ⟨0, Nat.zero_lt_one⟩ u [] Fin.elim0 := by
-        have h' := heq₁ κ u [] Fin.elim0
-        simp only [List.ofFn_zero] at h'
-        exact h'
-      simp only [↓reduceIte, h]
+    · rw [show f₁ (κ, encUnit (), [], [], []) =
+          (strat₁ κ).choose ⟨0, Nat.zero_lt_one⟩ u [] [] Fin.elim0 by
+        simpa only [List.ofFn_zero] using heq₁ κ u [] [] Fin.elim0]
+      simp only [↓reduceIte]
       rfl
   simpa only [hEq false, hEq true, Bool.false_eq_true, ↓reduceIte] using hPriv A hA
 
@@ -838,6 +715,42 @@ theorem toOfflineOnline_isMultiQueryCompPrivate_one_of_isCompPrivate [Finite ι]
     P.toOfflineOnline.IsMultiQueryCompPrivate (fun _ => encUnit) encIdx D 1 :=
   toOfflineOnline_isMultiQueryCompPrivate_one_of_isChosenIndexPrivate
     (isChosenIndexPrivate_of_isCompPrivate_of_finite encIdx hPriv) D
+
+/-- Converse compatibility: `1`-query `IsMultiQueryCompPrivate` of `P.toOfflineOnline` recovers
+static pairwise `SingleServerCPIR.IsCompPrivate` for `P`. -/
+theorem isCompPrivate_of_toOfflineOnline_one {P : SingleServerCPIR ι β}
+    {encIdx : ι ↪ List Bool} {D : ι → β}
+    (hPriv : P.toOfflineOnline.IsMultiQueryCompPrivate (fun _ => encUnit) encIdx D 1) :
+    P.IsCompPrivate := by
+  intro i₀ i₁ Adv hAdv
+  have h1 := hPriv (fun _ => .ofStatic fun _ => i₀) (fun _ => .ofStatic fun _ => i₁)
+    (OfflineOnlineCPIR.AdaptiveQueryStrategy.isPolyTime_ofStatic _ _ _)
+    (OfflineOnlineCPIR.AdaptiveQueryStrategy.isPolyTime_ofStatic _ _ _)
+  let dec := Decoder.pair Decoder.bits
+    (Decoder.pair Decoder.bits (Decoder.pair Decoder.bits (Decoder.list Decoder.bits)))
+  let Adv' : Crypto.Distinguisher := fun κ w => Adv κ ((dec.decode w).2.2.2.headD [])
+  have hdec := dec.computableInPolyTime
+  have hAdv' : IsPPT encBool Adv' := by
+    dsimp only [Adv']
+    have hprep : ComputableInPolyTime
+        (fun x : ℕ × List Bool => (x.1, (dec.decode x.2).2.2.2.headD []))
+        (encProd encUnary encBits) (encProd encUnary encBits) := by
+      realize_ppt
+    exact hAdv.on.preprocess hprep
+  have hEq (i : ι) (κ : ℕ) :
+      distinguishingGame
+          ((ProbComp.eval (P.toOfflineOnline.multiQueryServerView κ D 1
+            (.ofStatic fun _ => i))).map
+            (OfflineOnlineCPIR.encodeMultiQueryServerView (fun _ => encUnit))) (Adv' κ) =
+        distinguishingGame (ProbComp.eval (P.serverQuery κ i)) (Adv κ) := by
+    rw [OfflineOnlineCPIR.eval_multiQueryServerView]
+    simp only [distinguishingGame_eq_bind, Adv', dec, OfflineOnlineCPIR.runQueryLoop,
+      SingleServerCPIR.toOfflineOnline, SingleServerCPIR.serverQuery_eq,
+      OfflineOnlineCPIR.encodeMultiQueryServerView, OfflineOnlineCPIR.encServerViewWords,
+      OfflineOnlineCPIR.AdaptiveQueryStrategy.ofStatic, pmf_norm, List.ofFn_succ_last,
+      Fin.snoc_castSucc, Fin.snoc_last, List.ofFn_zero, List.nil_append, Decoder.decode_enc,
+      List.headD_cons]
+  simpa only [hEq i₀, hEq i₁] using h1 Adv' hAdv'
 
 end SingleServerCPIR
 

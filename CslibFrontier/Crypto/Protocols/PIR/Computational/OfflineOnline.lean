@@ -27,8 +27,8 @@ Layer 1 lattice instantiations, tracked under `#12909`:
   (`multiQueryAdvantage_ideal_le_sum`, `stateless_multiQueryAdvantage_le`).
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Basic`:
   stateless word-level adaptive suffix-list simulation helpers and the zero-setup, zero-hint
-  `SingleServerCPIR.toOfflineOnline` bridge (correctness equivalence, wire bounds, and multi-query
-  adaptive privacy lifting).
+  `SingleServerCPIR.toOfflineOnline` bridge (correctness equivalence, wire bounds, concrete
+  `Q`-term chosen-index advantage bound, and asymptotic `IsMultiQueryCompPrivate` lifting).
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.SimplePIR`:
   true offline-hint SimplePIR (`simplePIROfflineOnline`) with `0` setup upload, `r * n κ * w κ`
   offline DB hint, `c * w κ` online upload, `r * w κ` online download, unbounded-query exact
@@ -36,10 +36,11 @@ Layer 1 lattice instantiations, tracked under `#12909`:
   strict-PPT `IsMultiQueryCompPrivate` under `DecisionLWE`.
 * `CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.HintlessPIR`:
   zero-hint HintlessPIR (`hintlessPIROfflineOnline`) with `0` setup upload, `0` offline DB hint
-  (server-cached `simplePIRHint D A`), exact fixed-width wire codecs (`hintlessUploadBits P`
-  upload, `hintlessDownloadBits P` download), unbounded-query exact correctness, and concrete
-  `2 * Q`-term `ModuleLWE.advantage + LWE.advantage` adaptive privacy bound with zero circular
-  security.
+  (server-cached `simplePIRHint D A`), exact fixed-width wire codecs (`hintlessUploadBits`
+  upload, `hintlessDownloadBits` download), unbounded-query exact correctness, concrete `2 * Q`-term
+  `ModuleLWE.advantage + LWE.advantage` adaptive privacy bound, and asymptotic uniform strict-PPT
+  `IsMultiQueryCompPrivate` under `DecisionLWE` and rank-1 `DecisionModuleLWE` with zero
+  circular security.
 
 ## Scope and modeling boundaries
 
