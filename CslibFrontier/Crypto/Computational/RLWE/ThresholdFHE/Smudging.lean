@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Algebra.Negacyclic
-public import CslibFrontier.Probability.IID
 public import CslibFrontier.Probability.StatisticalDistance.BoxSmudging
 
 import CslibFrontier.Probability.PMF.Pointwise
@@ -22,8 +21,8 @@ Formalizes `d`-dimensional negacyclic polynomial noise smudging (`polyUniformPMF
 wrapper over the shared uniform box sampler `Cslib.Probability.sampleBox`:
 
 * `polyUniformPMF d B`: `(ProbComp.eval (sampleBox (Fin d) B)).map Negacyclic.ofCoeffs`.
-* `polyUniformPMF_apply`, `polyUniformPMF_eq_iid`, `mem_support_polyUniformPMF`: coefficientwise
-  i.i.d. uniform distribution on `[-B, B]` and support characterization `∀ i, |p.coeffs i| ≤ B`.
+* `polyUniformPMF_apply`, `mem_support_polyUniformPMF`: uniform mass on `[-B, B]^d` and support
+  characterization `∀ i, |p.coeffs i| ≤ B` transported from `mem_support_eval_sampleBox_iff`.
 * `polySmudging_closeTo`, `polySmudging_sub_closeTo`: shifting `polyUniformPMF d B_sm` by `± e`
   with `‖e‖_∞ ≤ B_e` incurs statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`.
 
@@ -58,40 +57,12 @@ theorem polyUniformPMF_apply (d B : ℕ) (p : Negacyclic ℤ d) :
     eval_sampleBox_apply, Fintype.card_fin]
   split_ifs <;> rfl
 
-/-- Pushing `polyUniformPMF d B` to coefficient vectors equals `d` independent draws of the
-1-dimensional uniform `[-B, B]` distribution `(ProbComp.eval (sampleBox Unit B)).map (· ())`. -/
-theorem polyUniformPMF_eq_iid (d B : ℕ) :
-    (polyUniformPMF d B).map Negacyclic.coeffs =
-      PMF.iid ((ProbComp.eval (sampleBox Unit B)).map (· ())) d := by
-  ext v
-  rw [PMF.map_apply_eq_of_unique _ (a₀ := Negacyclic.ofCoeffs v) rfl
-      (fun _ _ h => congrArg Negacyclic.ofCoeffs h),
-    polyUniformPMF_apply, PMF.iid_apply]
-  by_cases hv : ∀ i : Fin d, |v i| ≤ (B : ℤ)
-  · have h1 : ∀ i : Fin d,
-        ((ProbComp.eval (sampleBox Unit B)).map (· ())) (v i) =
-          ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ := fun i => by
-      rw [PMF.map_apply_eq_of_unique _ (a₀ := fun _ => v i) rfl
-          (fun f _ hf => funext fun _ => hf),
-        eval_sampleBox_apply]
-      simp [hv i]
-    simp only [hv, forall_true_iff, ↓reduceIte, h1, Finset.prod_const, Finset.card_univ,
-      Fintype.card_fin, ENNReal.inv_pow, Nat.cast_pow]
-  · simp only [hv, ↓reduceIte]
-    obtain ⟨i, hi⟩ := not_forall.mp hv
-    refine (Finset.prod_eq_zero (Finset.mem_univ i) ?_).symm
-    rw [PMF.map_apply_eq_of_unique _ (a₀ := fun _ => v i) rfl
-        (fun f _ hf => funext fun _ => hf),
-      eval_sampleBox_apply]
-    simp [hi]
-
-/-- Support characterization of `polyUniformPMF d B`: `p ∈ supp ↔ ∀ i, |p.coeffs i| ≤ B`. -/
+/-- Support characterization of `polyUniformPMF d B`: `p ∈ supp ↔ ∀ i, |p.coeffs i| ≤ B`,
+transported from `mem_support_eval_sampleBox_iff` along `Negacyclic.ofCoeffs`. -/
 theorem mem_support_polyUniformPMF (d B : ℕ) (p : Negacyclic ℤ d) :
     p ∈ (polyUniformPMF d B).support ↔ ∀ i : Fin d, |p.coeffs i| ≤ (B : ℤ) := by
-  rw [_root_.PMF.mem_support_iff, polyUniformPMF_apply]
-  split_ifs with hp
-  · exact iff_of_true (ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)) hp
-  · simp [hp]
+  simp only [polyUniformPMF, _root_.PMF.mem_support_map_iff, mem_support_eval_sampleBox_iff]
+  exact ⟨fun ⟨v, hv, hp⟩ i => hp ▸ hv i, fun hp => ⟨p.coeffs, hp, Negacyclic.ofCoeffs_coeffs p⟩⟩
 
 /-- Polynomial smudging (`CloseTo`): for any `e : Negacyclic ℤ d` with `‖e‖_∞ ≤ B_e`,
 shifting `polyUniformPMF d B_sm` by `+ e` incurs statistical distance at most

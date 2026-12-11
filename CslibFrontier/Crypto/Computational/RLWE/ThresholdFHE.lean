@@ -23,9 +23,9 @@ Hub module re-exporting 1-round threshold decryption and unconditional statistic
 for Ring-LWE BFV and BGV ciphertexts over `Negacyclic (ZMod q) d`:
 
 * `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Smudging`: `d`-dimensional polynomial
-  noise smudging (`polyUniformPMF`, `polyUniformPMF_apply`, `polyUniformPMF_eq_iid`,
-  `mem_support_polyUniformPMF`, `polySmudging_closeTo`, `polySmudging_sub_closeTo`) wrapping
-  `Cslib.Probability.sampleBox` with statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`.
+  noise smudging (`polyUniformPMF`, `polyUniformPMF_apply`, `mem_support_polyUniformPMF`,
+  `polySmudging_closeTo`, `polySmudging_sub_closeTo`) wrapping `Cslib.Probability.sampleBox` with
+  statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`.
 * `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Decrypt`: 1-round threshold BFV and BGV
   partial decryption and combination for additive `n`-of-`n` secret sharing
   (`bfv_decrypt_correct`, `bgv_decrypt_correct`) and arbitrary monotone access structures via

@@ -234,22 +234,20 @@ coalition `S`: party `i` sums the replicated components `T` for which it is the 
         ⟨T.property, h ▸ replicatedOwner_not_mem A S hS T⟩⟩
     else 0
 
-/-- Summing `replicatedEffectiveShare` over an authorized coalition `S` recovers the exact sum of
-the underlying additive shares `shares : maxUnqual A → G`. -/
-private theorem sum_replicatedEffectiveShare_ofAdditive (A : AccessStructure Party)
-    [DecidablePred A.authorized] {G : Type*} [AddCommGroup G]
-    (S : Finset Party) (hS : A.authorized S) (shares : maxUnqual A → G) :
-    ∑ i ∈ S, replicatedEffectiveShare A S hS i (replicatedShareOfAdditive A shares i) =
-      ∑ T : maxUnqual A, shares T := by
-  simp only [replicatedEffectiveShare, replicatedShareOfAdditive, dite_eq_ite, Subtype.eta]
+/-- Summing values `f x` routed to owners `replicatedOwner A S hS (u x) ∈ S` over `i ∈ S`
+recovers `∑ x, f x`. -/
+theorem sum_replicatedOwner_ite {α G : Type*} [Fintype α] [AddCommMonoid G]
+    (A : AccessStructure Party) [DecidablePred A.authorized]
+    (S : Finset Party) (hS : A.authorized S) (u : α → maxUnqual A) (f : α → G) :
+    ∑ i ∈ S, (∑ x : α, if replicatedOwner A S hS (u x) = i then f x else 0) = ∑ x : α, f x := by
   rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun T _ => ?_
-  rw [Finset.sum_eq_single (replicatedOwner A S hS T)]
+  refine Finset.sum_congr rfl fun x _ => ?_
+  rw [Finset.sum_eq_single (replicatedOwner A S hS (u x))]
   · simp
   · intro i _ hne
     simp [hne.symm]
   · intro h
-    exact absurd (replicatedOwner_mem A S hS T) h
+    exact absurd (replicatedOwner_mem A S hS (u x)) h
 
 /-- Unfolding equation expressing `replicatedShare` as `replicatedShareOfAdditive` applied to
 `replicatedAllShares`. -/
@@ -268,8 +266,10 @@ theorem sum_replicatedEffectiveShare (A : AccessStructure Party) [DecidablePred 
     (S : Finset Party) (hS : A.authorized S) (r : ReplicatedKey A G) (s : G) :
     ∑ i ∈ S, replicatedEffectiveShare A S hS i
         ((replicatedAccessScheme A G hempty).share r s i) = s := by
-  simp_rw [replicatedAccessScheme, replicatedShare_eq_ofAdditive]
-  rw [sum_replicatedEffectiveShare_ofAdditive A S hS, sum_replicatedAllShares A hempty r s]
+  simp only [replicatedAccessScheme, replicatedShare_eq_ofAdditive,
+    replicatedEffectiveShare, replicatedShareOfAdditive, dite_eq_ite, Subtype.eta]
+  rw [sum_replicatedOwner_ite A S hS id (replicatedAllShares A r s),
+    sum_replicatedAllShares A hempty r s]
 
 /-- General monotone access structure threshold BFV decryption correctness: any authorized
 coalition `S` under `replicatedAccessScheme` recovers `m` in 1 round whenever
