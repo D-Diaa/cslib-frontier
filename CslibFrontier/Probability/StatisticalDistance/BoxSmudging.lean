@@ -61,7 +61,7 @@ theorem eval_sampleBox_apply {ι : Type*} [Fintype ι] [DecidableEq ι] (B : ℕ
       if ∀ p, |e p| ≤ (B : ℤ) then (((2 * B + 1 : ℕ) ^ Fintype.card ι : ℕ) : ℝ≥0∞)⁻¹ else 0 := by
   classical
   set N := 2 * B + 1 with hN
-  haveI : NeZero N := ⟨by omega⟩
+  have : NeZero N := ⟨by omega⟩
   let c : (ι → ZMod N) → ι → ℤ := fun x p => ((x p).val : ℤ) - B
   have hbox : ProbComp.eval (sampleBox ι B) = (PMF.uniformOfFintype (ι → ZMod N)).map c := by
     simp only [sampleBox, ProbComp.eval_map, ProbComp.eval_uniform]
@@ -86,13 +86,13 @@ theorem eval_sampleBox_apply {ι : Type*} [Fintype ι] [DecidableEq ι] (B : ℕ
         exact ZMod.val_injective N (Int.natCast_inj.mp hxp)
     rw [PMF.map_apply_eq_of_unique _ hx₀ huniq, PMF.uniformOfFintype_apply,
       Fintype.card_fun, ZMod.card, hN]
-  · rw [PMF.map_apply, ENNReal.tsum_eq_zero]
+  · rw [PMF.map_apply, tsum_eq_zero_iff]
     intro x
     refine ite_eq_right fun hcx => False.elim <| he fun p => ?_
     have hval := ZMod.val_lt (x p)
     have h1 := congrFun hcx p
     simp only [c] at h1
-    omega
+    exact abs_le.mpr ⟨by omega, by omega⟩
 
 /-- Exact support characterization of `sampleBox ι B`: `e ∈ supp ↔ ∀ p, |e p| ≤ B`. -/
 theorem mem_support_eval_sampleBox_iff {ι : Type*} [Fintype ι] [DecidableEq ι] {B : ℕ}
@@ -100,14 +100,15 @@ theorem mem_support_eval_sampleBox_iff {ι : Type*} [Fintype ι] [DecidableEq ι
     e ∈ (ProbComp.eval (sampleBox ι B)).support ↔ ∀ p, |e p| ≤ (B : ℤ) := by
   rw [_root_.PMF.mem_support_iff, eval_sampleBox_apply]
   split_ifs with he
-  · simp [he, ENNReal.natCast_ne_top]
+  · exact iff_of_true (ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)) he
   · simp [he]
 
 /-- Every coordinate of a box sample lies in `[-B, B]`. -/
 theorem natAbs_le_of_mem_support_sampleBox {ι : Type*} [Fintype ι] [DecidableEq ι] {B : ℕ}
     {e : ι → ℤ} (he : e ∈ (ProbComp.eval (sampleBox ι B)).support) (p : ι) :
-    (e p).natAbs ≤ B :=
-  Int.natAbs_le.mpr ((mem_support_eval_sampleBox_iff.mp he) p)
+    (e p).natAbs ≤ B := by
+  have hp := abs_le.mp ((mem_support_eval_sampleBox_iff.mp he) p)
+  omega
 
 private theorem closeTo_map_of_eq_off {α β : Type*} (μ : _root_.PMF α) {f g : α → β} (s : Set α)
     (h : ∀ x ∉ s, f x = g x) : CloseTo (μ.map f) (μ.map g) (μ.toOuterMeasure s) := by
