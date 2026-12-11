@@ -2323,6 +2323,7 @@ public import CslibFrontier.Computability.Complexity.Classes.CountingHierarchy.D
 public import CslibFrontier.MachineLearning.OnlineLearning.DoublingTrick
 public import CslibFrontier.Probability.PlantedClique.Problem
 public import CslibFrontier.Foundations.Data.BitString.Support.Equiv
+public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Carving.DepthOne
 public import CslibFrontier.Logics.Propositional.Resolution.TseitinAutomatability.RegularUB
 public import CslibFrontier.Foundations.Quantum.Algebra.TracialGNS
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.PKEConcrete
@@ -11239,6 +11240,7 @@ public import CslibFrontier.Computability.DecisionTree.AffineScore
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.FibonacciHeap.BasicOps
 public import CslibFrontier.Probability.MarkovChain.MetricSmoothing
 public import CslibFrontier.Computability.Complexity.Classes.AverageCase.Collapse
+public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Carving.Subtree
 public import CslibFrontier.Computability.Circuit.Boolean.ProbabilisticPoly.SparsityLowerBounds.DisjCompLowerBounds
 public import CslibFrontier.Crypto.Primitives.PRG.WeightedRichardson.Basic
 public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Truncation
@@ -14067,6 +14069,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.DHKeyExchange.Cert
 public import CslibFrontier.Computability.Complexity.Classes.EXP.SelfSim
 public import CslibFrontier.Crypto.Computational.Encryption.PolyTime
 public import CslibFrontier.Foundations.Probability.Gaussian.OffCenterTail
+public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Carving.LevelZero
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.TalAndreev
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBufferTrieProg.Insert
 public import CslibFrontier.Crypto.Computational.MLDSA.SplitMatrix
