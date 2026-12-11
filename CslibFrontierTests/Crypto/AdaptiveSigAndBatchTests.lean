@@ -1950,7 +1950,8 @@ private theorem witness_concrete_euf_cma_to_sis :
         gpvSisProb 3 concreteD sampleConcreteForger + (1 : ℝ≥0) / 3 := by
   have htriv : ∀ A : Matrix (Fin 1) (Fin 6) (ZMod (2 ^ 3)),
       ¬ SIS.IsSolution A (2 * 3) (Pi.single 0 ((2 ^ 3 : ℕ) : ℤ)) := fun A h => by
-    have h0 := h.2.1 0
+    obtain ⟨_, hnorm, _⟩ := h
+    have h0 := hnorm 0
     simp at h0
   have hsyn : ∀ keys ∈ (ProbComp.eval concreteTrapdoor.trapGen).support,
       CloseTo (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 3)))
@@ -1988,7 +1989,6 @@ private theorem witness_concrete_euf_cma_to_sis :
     by norm_num, hsis, hbound⟩
   rw [hsucc]
   norm_num
-
 
 end CslibFrontierTests.Crypto.GPVSignature
 
