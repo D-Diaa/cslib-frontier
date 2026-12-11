@@ -18,6 +18,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Languages.Probabilistic.Simulation.CloseTo
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
+import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
 
@@ -705,20 +706,14 @@ private theorem gpvIBE_hop03_apply_le
     intro keys
     by_cases hkeys : keys ∈ μT.support
     · have hle := gpvIBE_hop03_pointwise_le (η := η) T D adv hq hpre bit ev keys hkeys
-      calc μT keys * g0 keys ev
-          ≤ μT keys * (f keys.1 + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre) :=
-            mul_le_mul_of_nonneg_left hle bot_le
-        _ = μT keys * f keys.1 + μT keys * (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre) := mul_add _ _ _
+      exact (mul_le_mul_of_nonneg_left hle bot_le).trans_eq (mul_add _ _ _)
     · have h0 : μT keys = 0 := (PMF.apply_eq_zero_iff _ _).mpr hkeys
       simp [h0]
   have hsum_map : (∑' keys, μT keys * f keys.1) = ∑' A, (μT.map Prod.fst) A * f A := by
     simp only [PMF.map_apply, ← ENNReal.tsum_mul_right]
     rw [tsum_comm]
-    refine tsum_congr fun keys => ?_
-    rw [tsum_eq_single keys.1]
-    · simp
-    · intro A hA
-      simp [hA]
+    refine tsum_congr fun keys => ((tsum_eq_single keys.1 fun A hA => by simp [hA]).trans
+      (by simp)).symm
   calc gpvIBEGame T η adv bit ev
       = ∑' keys, μT keys * g0 keys ev := PMF.bind_apply _ _ _
     _ ≤ ∑' keys, (μT keys * f keys.1 + μT keys * (((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre)) :=
@@ -734,22 +729,19 @@ private theorem gpvIBE_hop03_apply_le
           ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
         gcongr with A
         exact min_le_right _ _
-    _ = gpvIBEGame3 D η adv bit ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * (∑' A, unifA A * err A) +
-          ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
+    _ = gpvIBEGame3 D η adv bit ev + ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre +
+          ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * (∑' A, unifA A * err A) := by
         have hpull : (∑' A, unifA A * (((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err A)) =
             ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ∑' A, unifA A * err A := by
           simp_rw [mul_left_comm (unifA _) _ _, ENNReal.tsum_mul_left]
         simp_rw [mul_add, tsum_add]
         rw [← PMF.bind_apply unifA g3 ev,
           show (unifA.bind g3) ev = gpvIBEGame3 D η adv bit ev from rfl, hpull]
+        ac_rfl
     _ ≤ gpvIBEGame3 D η adv bit ev + ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre +
           ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn := by
         have herr := gpvSyndrome_err_tsum_le D hsyn
-        calc gpvIBEGame3 D η adv bit ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * (∑' A, unifA A * err A) +
-              ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre
-            ≤ gpvIBEGame3 D η adv bit ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * ε_syn +
-                ε_keyGen + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by gcongr
-          _ = _ := by ac_rfl
+        gcongr
 
 /-- Combined Hop 0 → 3 advantage bound replacing uniform `H`, `T.samplePre` on supported
 syndromes `u ∈ (gpvSyndromeDist D keys.1).support`, and `T.trapGen`. -/
@@ -782,13 +774,9 @@ theorem gpvIBE_hop03_advantage_le
       simp [δ]
     simp only [add_assoc] at ht hf hδ
     rw [← hδ] at ht hf
-    have htR := ENNReal.toReal_mono
-      (ENNReal.add_ne_top.mpr ⟨PMF.apply_ne_top _ _, ENNReal.coe_ne_top⟩) ht
-    have hfR := ENNReal.toReal_mono
-      (ENNReal.add_ne_top.mpr ⟨PMF.apply_ne_top _ _, ENNReal.coe_ne_top⟩) hf
+    ennreal_to_real at ht hf
     have hsum0 := PMF.toReal_true_add_toReal_false (gpvIBEGame T η adv bit)
     have hsum3 := PMF.toReal_true_add_toReal_false (gpvIBEGame3 D η adv bit)
-    rw [ENNReal.toReal_add (PMF.apply_ne_top _ _) ENNReal.coe_ne_top, ENNReal.coe_toReal] at htR hfR
     rw [abs_le]
     constructor <;> linarith
   have hF := hbit false
