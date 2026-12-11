@@ -586,6 +586,7 @@ public import CslibFrontier.Computability.WordRAM.AddressSpace.BridgeRand
 public import CslibFrontier.Foundations.Combinatorics.StirlingBellTouchardBernoulliAndVonStaudtClausen
 public import CslibFrontier.Computability.Complexity.Fagin.Small
 public import CslibFrontier.Logics.Propositional.CNF.ExactOne.ThreeEncoding
+public import CslibFrontier.Languages.Probabilistic.QueryCount.Uniform
 public import CslibFrontier.Computability.Probabilistic.Presample
 public import CslibFrontier.MachineLearning.PACLearning.MDL
 public import CslibFrontier.Computability.Circuit.Boolean.FermatNegacyclicB2
