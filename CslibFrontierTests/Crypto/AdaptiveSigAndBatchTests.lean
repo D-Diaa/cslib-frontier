@@ -1509,18 +1509,11 @@ private theorem concreteSyndrome_eq_uniform {A : Matrix (Fin 6) (Fin 1) (ZMod (2
     rfl
   rw [hmap]
   ext u
-  rw [PMF.map_apply, tsum_fintype, PMF.uniformOfFintype_apply]
-  simp only [PMF.uniformOfFintype_apply, ← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul]
-  have hfilt : (((Finset.univ.filter fun v : Fin 6 → Fin 4 =>
-      u = gpvSyndromeOf A (concreteIntOf v)).card : ℕ) : ℝ≥0∞) = 512 := by
-    rw [show (Finset.univ.filter fun v : Fin 6 → Fin 4 =>
-        u = gpvSyndromeOf A (concreteIntOf v)).card = 512 from by
-      simpa only [eq_comm] using concreteSyndrome_fiber_card hA u]
-    norm_num
-  have hcard4 : (Fintype.card (Fin 6 → Fin 4) : ℝ≥0∞) = 4096 := by norm_num
-  have hcard8 : (Fintype.card (Fin 1 → ZMod (2 ^ 3)) : ℝ≥0∞) = 8 := by simp [ZMod.card]
-  rw [hfilt, hcard4, hcard8]
-  rw [show (4096 : ℝ≥0∞) = 512 * 8 by norm_num,
+  rw [PMF.uniformOfFintype_map_apply, Nat.card_eq_fintype_card, Fintype.card_subtype,
+    concreteSyndrome_fiber_card hA u]
+  simp only [PMF.uniformOfFintype_apply, Fintype.card_fun, Fintype.card_fin, ZMod.card]
+  norm_num
+  rw [div_eq_mul_inv, show (4096 : ℝ≥0∞) = 512 * 8 by norm_num,
     ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num)),
     ← mul_assoc, ENNReal.mul_inv_cancel (by norm_num) (by norm_num), one_mul]
 
@@ -1561,84 +1554,46 @@ private theorem concreteTrapdoor_short : concreteTrapdoor.SamplesShortPreimages 
   obtain ⟨v, _, rfl⟩ := he
   exact ⟨v.property, fun i => concreteIntOf_bounded v.val i⟩
 
-private theorem concreteCondPre_apply {A : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))}
-    (hA : concreteGood A) (u : Fin 1 → ZMod (2 ^ 3)) (e : Fin 6 → ℤ) :
-    gpvCondPre concreteD A u e =
-      if ∃ v : Fin 6 → Fin 4, concreteIntOf v = e ∧ gpvSyndromeOf A e = u then
-        (512 : ℝ≥0∞)⁻¹
-      else 0 := by
-  have hu : u ∈ (gpvSyndromeDist concreteD A).support := by
-    rw [concreteSyndrome_eq_uniform hA]
-    exact PMF.mem_support_uniformOfFintype u
-  rw [gpvCondPre, PMF.conditionalSnd_apply (gpvJointDist concreteD A) u hu]
-  change (gpvJointDist concreteD A) (u, e) / (gpvSyndromeDist concreteD A) u = _
-  rw [concreteSyndrome_eq_uniform hA, PMF.uniformOfFintype_apply]
-  have hjoint : gpvJointDist concreteD A =
-      (PMF.uniformOfFintype (Fin 6 → Fin 4)).map fun v =>
-        (gpvSyndromeOf A (concreteIntOf v), concreteIntOf v) := by
-    simp only [gpvJointDist, concreteD, PMF.map_comp]
-    rfl
-  rw [hjoint, PMF.map_apply, tsum_fintype]
-  simp only [PMF.uniformOfFintype_apply]
-  have hcard4 : (Fintype.card (Fin 6 → Fin 4) : ℝ≥0∞) = 4096 := by norm_num
-  have hcard8 : (Fintype.card (Fin 1 → ZMod (2 ^ 3)) : ℝ≥0∞) = 8 := by simp [ZMod.card]
-  rw [hcard4, hcard8]
-  by_cases h : ∃ v : Fin 6 → Fin 4, concreteIntOf v = e ∧ gpvSyndromeOf A e = u
-  · simp only [h, ↓reduceIte]
-    obtain ⟨v₀, rfl, hsyn⟩ := h
-    rw [Finset.sum_eq_single v₀]
-    · simp only [hsyn, ↓reduceIte, div_eq_mul_inv, inv_inv]
-      rw [show (4096 : ℝ≥0∞) = 8 * 512 by norm_num,
-        ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num)),
-        mul_comm (8 : ℝ≥0∞)⁻¹, mul_assoc, ENNReal.inv_mul_cancel (by norm_num) (by norm_num),
-        mul_one]
-    · intro v _ hne
-      have hne' : concreteIntOf v₀ ≠ concreteIntOf v :=
-        concreteIntOf_injective.ne hne.symm
-      simp [hne']
-    · intro hmem
-      exact (hmem (Finset.mem_univ v₀)).elim
-  · simp only [h, ↓reduceIte]
-    rw [Finset.sum_eq_zero]
-    · simp
-    · intro v _
-      by_cases heq : (u, e) = (gpvSyndromeOf A (concreteIntOf v), concreteIntOf v)
-      · obtain ⟨hu_eq, he_eq⟩ := Prod.mk.inj heq
-        exact (h ⟨v, he_eq.symm, by rw [he_eq, ← hu_eq]⟩).elim
-      · simp [heq]
-
 open Classical in
-private theorem concreteSamplePre_apply {A : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))}
-    (hA : concreteGood A) (u : Fin 1 → ZMod (2 ^ 3)) (e : Fin 6 → ℤ) :
-    ProbComp.eval (concreteTrapdoor.samplePre ⟨A, hA⟩ u) e =
-      if ∃ v : Fin 6 → Fin 4, concreteIntOf v = e ∧ gpvSyndromeOf A e = u then
-        (512 : ℝ≥0∞)⁻¹
-      else 0 := by
-  have : Nonempty {v : Fin 6 → Fin 4 // gpvSyndromeOf A (concreteIntOf v) = u} :=
-    concreteGood_surjective hA u
-  dsimp only [concreteTrapdoor]
-  rw [ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_apply, tsum_fintype]
-  have hcard : Fintype.card {v : Fin 6 → Fin 4 // gpvSyndromeOf A (concreteIntOf v) = u} = 512 := by
-    rw [Fintype.card_subtype]
-    convert concreteSyndrome_fiber_card hA u
-  simp only [PMF.uniformOfFintype_apply, hcard]
-  by_cases h : ∃ v : Fin 6 → Fin 4, concreteIntOf v = e ∧ gpvSyndromeOf A e = u
-  · simp only [h, ↓reduceIte]
-    obtain ⟨v₀, rfl, hsyn⟩ := h
-    let v₀' : {v : Fin 6 → Fin 4 // gpvSyndromeOf A (concreteIntOf v) = u} := ⟨v₀, hsyn⟩
-    rw [Finset.sum_eq_single v₀']
-    · simp [v₀']
-    · intro v _ hne
-      have hne' : concreteIntOf v₀'.val ≠ concreteIntOf v.val :=
-        concreteIntOf_injective.ne (fun heq => hne (Subtype.ext heq.symm))
-      simp [v₀', hne']
-    · intro hmem
-      exact (hmem (Finset.mem_univ v₀')).elim
-  · simp only [h, ↓reduceIte]
-    refine Finset.sum_eq_zero fun v _ => ?_
-    by_cases heq : e = concreteIntOf v.val
-    · exact (h ⟨v.val, heq.symm, heq ▸ v.property⟩).elim
-    · simp [heq]
+private theorem concreteCondPre_eq_map {A : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))}
+    (u : Fin 1 → ZMod (2 ^ 3))
+    [hne : Nonempty {v : Fin 6 → Fin 4 // gpvSyndromeOf A (concreteIntOf v) = u}] :
+    gpvCondPre concreteD A u =
+      ((PMF.uniformOfFintype {v : Fin 6 → Fin 4 // gpvSyndromeOf A (concreteIntOf v) = u}).map
+        Subtype.val).map concreteIntOf := by
+  let Q : PMF ((Fin 1 → ZMod (2 ^ 3)) × (Fin 6 → Fin 4)) :=
+    (PMF.uniformOfFintype (Fin 6 → Fin 4)).map fun v => (gpvSyndromeOf A (concreteIntOf v), v)
+  have hP : gpvJointDist concreteD A = Q.map (Prod.map id concreteIntOf) := by
+    simp [gpvJointDist, concreteD, Q, PMF.map_comp, Function.comp_def, Prod.map]
+  have hsuppQ : u ∈ (Q.map Prod.fst).support := by
+    obtain ⟨v₀, hv₀⟩ := hne
+    simp only [Q, PMF.map_comp, Function.comp_def, PMF.mem_support_map_iff]
+    exact ⟨v₀, PMF.mem_support_uniformOfFintype v₀, hv₀⟩
+  have hPQ_fst : (gpvJointDist concreteD A).map Prod.fst = Q.map Prod.fst := by
+    simp [hP, PMF.map_comp, Function.comp_def]
+  have hcond : gpvCondPre concreteD A u = (PMF.conditionalSnd Q u).map concreteIntOf := by
+    ext e
+    rw [gpvCondPre, PMF.conditionalSnd_apply _ u (hPQ_fst ▸ hsuppQ), hPQ_fst]
+    by_cases he : ∃ v, concreteIntOf v = e
+    · obtain ⟨v, rfl⟩ := he
+      have hinj :
+          Function.Injective (Prod.map (id : (Fin 1 → ZMod (2 ^ 3)) → _) concreteIntOf) :=
+        Function.Injective.prodMap Function.injective_id concreteIntOf_injective
+      have hq : (PMF.map (Prod.map id concreteIntOf) Q) (u, concreteIntOf v) = Q (u, v) :=
+        PMF.map_apply_of_injective Q hinj (u, v)
+      rw [hP, hq, ← PMF.conditionalSnd_apply Q u hsuppQ v,
+        PMF.map_apply_of_injective _ concreteIntOf_injective]
+    · have h0 : (gpvJointDist concreteD A) (u, e) = 0 :=
+        (PMF.apply_eq_zero_iff _ _).mpr fun h => by
+          obtain ⟨p, _, hp⟩ := (PMF.mem_support_map_iff _ _ _).mp (hP ▸ h)
+          exact he ⟨p.2, congrArg Prod.snd hp⟩
+      have h1 : ((PMF.conditionalSnd Q u).map concreteIntOf) e = 0 :=
+        (PMF.apply_eq_zero_iff _ _).mpr fun h => by
+          obtain ⟨v, _, hv⟩ := (PMF.mem_support_map_iff _ _ _).mp h
+          exact he ⟨v, hv⟩
+      rw [h0, ENNReal.zero_div, h1]
+  rw [hcond, PMF.conditionalSnd_uniform_map (fun v => gpvSyndromeOf A (concreteIntOf v)) u]
+  convert rfl
 
 open Classical in
 private theorem concrete_hpre
@@ -1652,13 +1607,17 @@ private theorem concrete_hpre
   rcases keys with ⟨A, ⟨A', hA'⟩⟩
   simp only at hEq
   subst hEq
-  have heq :
-      ProbComp.eval (concreteTrapdoor.samplePre ⟨A', hA'⟩ u) = gpvCondPre concreteD A' u := by
-    ext e
-    rw [concreteSamplePre_apply hA', concreteCondPre_apply hA']
-  rw [heq]
+  have : Nonempty {v : Fin 6 → Fin 4 // gpvSyndromeOf A' (concreteIntOf v) = u} :=
+    concreteGood_surjective hA' u
+  have heval : ProbComp.eval (concreteTrapdoor.samplePre ⟨A', hA'⟩ u) =
+      ((PMF.uniformOfFintype {v : Fin 6 → Fin 4 // gpvSyndromeOf A' (concreteIntOf v) = u}).map
+        Subtype.val).map concreteIntOf := by
+    simp only [concreteTrapdoor, ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_comp]
+    rfl
+  rw [heval, concreteCondPre_eq_map u]
   exact CloseTo.refl _
 
+open Classical in
 private theorem concreteD_hpmax
     {keys : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3)) ×
       {A : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3)) // concreteGood A}}
@@ -1666,8 +1625,29 @@ private theorem concreteD_hpmax
     (u : Fin 1 → ZMod (2 ^ 3)) (e : Fin 6 → ℤ) :
     gpvCondPre concreteD keys.1 u e ≤ (((512 : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) := by
   obtain ⟨_, hgood⟩ := concreteTrapdoor_trapGen_good hkeys
-  rw [concreteCondPre_apply hgood]
-  split_ifs <;> simp [ENNReal.coe_inv]
+  have : Nonempty {v : Fin 6 → Fin 4 // gpvSyndromeOf keys.1 (concreteIntOf v) = u} :=
+    concreteGood_surjective hgood u
+  have hcard : Fintype.card {v : Fin 6 → Fin 4 // gpvSyndromeOf keys.1 (concreteIntOf v) = u} =
+      512 := by
+    rw [Fintype.card_subtype]
+    exact concreteSyndrome_fiber_card hgood u
+  rw [concreteCondPre_eq_map u, PMF.map_comp]
+  by_cases he : ∃ v : {v : Fin 6 → Fin 4 // gpvSyndromeOf keys.1 (concreteIntOf v) = u},
+      concreteIntOf v.val = e
+  · obtain ⟨v, rfl⟩ := he
+    change (PMF.map (concreteIntOf ∘ Subtype.val)
+        (PMF.uniformOfFintype {v : Fin 6 → Fin 4 // gpvSyndromeOf keys.1 (concreteIntOf v) = u}))
+      ((concreteIntOf ∘ Subtype.val) v) ≤ _
+    rw [PMF.map_apply_of_injective _ (concreteIntOf_injective.comp Subtype.val_injective) v,
+      PMF.uniformOfFintype_apply, hcard]
+    simp [ENNReal.coe_inv]
+  · have hzero : (PMF.map (concreteIntOf ∘ Subtype.val)
+        (PMF.uniformOfFintype {v : Fin 6 → Fin 4 // gpvSyndromeOf keys.1 (concreteIntOf v) = u}))
+          e = 0 :=
+      (PMF.apply_eq_zero_iff _ _).mpr fun h => by
+        obtain ⟨v, _, hv⟩ := (PMF.mem_support_map_iff _ _ _).mp h
+        exact he ⟨v, hv⟩
+    simp [hzero]
 
 private def concreteBadSet : Finset (Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))) :=
   Finset.univ.filter fun A => ¬ concreteGood A
@@ -1788,30 +1768,15 @@ private noncomputable def sampleConcreteForger :
 
 private theorem sampleConcreteForger_callBounded : sampleConcreteForger.CallBounded 1 1 := by
   intro A _
-  dsimp only [sampleConcreteForger]
-  let q₁ : Fin 2 ⊕ Fin 2 × GPVSalt 4 := .inl 0
-  let q₂ : Fin 2 ⊕ Fin 2 × GPVSalt 4 := .inr ((1 : Fin 2), fun _ => false)
-  constructor
-  · refine ((OracleComp.IsCostBounded.query
-        (spec := ROMSignature.ForgerSpec (Fin 2) (Fin 2 × GPVSalt 4) (GPVSig 6 4)
-          (Fin 1 → ZMod (2 ^ 3)))
-        (cost := ROMSignature.signingCost) q₁).bind fun _ =>
+  have mkCost (cost : Fin 2 ⊕ Fin 2 × GPVSalt 4 → ℕ)
+      (hsum : cost (.inl 0) + cost (.inr ((1 : Fin 2), fun _ => false)) ≤ 1) :
+      OracleComp.IsCostBounded cost (sampleConcreteForger.forge A ()) 1 :=
+    ((OracleComp.IsCostBounded.query (cost := cost) (.inl 0)).bind fun _ =>
       (OracleComp.isCostBounded_map_iff _ _ _).mpr
-        (OracleComp.IsCostBounded.query
-          (spec := ROMSignature.ForgerSpec (Fin 2) (Fin 2 × GPVSalt 4) (GPVSig 6 4)
-            (Fin 1 → ZMod (2 ^ 3)))
-          (cost := ROMSignature.signingCost) q₂)).mono
-      (by simp [ROMSignature.signingCost, q₁, q₂])
-  · refine ((OracleComp.IsCostBounded.query
-        (spec := ROMSignature.ForgerSpec (Fin 2) (Fin 2 × GPVSalt 4) (GPVSig 6 4)
-          (Fin 1 → ZMod (2 ^ 3)))
-        (cost := ROMSignature.hashCost) q₁).bind fun _ =>
-      (OracleComp.isCostBounded_map_iff _ _ _).mpr
-        (OracleComp.IsCostBounded.query
-          (spec := ROMSignature.ForgerSpec (Fin 2) (Fin 2 × GPVSalt 4) (GPVSig 6 4)
-            (Fin 1 → ZMod (2 ^ 3)))
-          (cost := ROMSignature.hashCost) q₂)).mono
-      (by simp [ROMSignature.hashCost, q₁, q₂])
+        (OracleComp.IsCostBounded.query (cost := cost)
+          (.inr ((1 : Fin 2), fun _ => false)))).mono hsum
+  exact ⟨mkCost ROMSignature.signingCost (by simp [ROMSignature.signingCost]),
+    mkCost ROMSignature.hashCost (by simp [ROMSignature.hashCost])⟩
 
 private theorem mem_support_eufCmaGame_sampleConcreteForger {b : Bool}
     (hb : b ∈ (ROMSignature.eufCmaGame (gpvSigSchemeIdeal concreteTrapdoor (Fin 2) 4 3)
@@ -1880,7 +1845,7 @@ private theorem witness_concrete_euf_cma_to_sis :
     rw [concreteSyndrome_eq_uniform (concreteTrapdoor_trapGen_good hkeys).2]
     exact CloseTo.refl _
   have hred := gpv_ideal_euf_cma_to_sis (n := 1) (m := 6) (w := 3) (lam := 4) (bound := 3)
-    (q_s := 1) (q_h := 1) (p_max := (512 : ℝ≥0)⁻¹) concreteTrapdoor concreteTrapdoor_short
+    (q_s := 1) (q_h := 1) (p_max := (512 : ℝ≥0)⁻¹) concreteTrapdoor
     concreteD concreteD_bounded sampleConcreteForger sampleConcreteForger_callBounded
     concreteTrapdoor_hkey (fun _ hkeys u _ => concrete_hpre hkeys u) hsyn
     (fun _ hkeys u _ e => concreteD_hpmax hkeys u e)
