@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.LWE.DualRegev
 public import CslibFrontier.Crypto.Computational.SIS.Ell2
 public import CslibFrontier.Crypto.Protocols.Signature.RandomOracle
 public import CslibFrontier.Probability.Conditioning
+public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
 import CslibFrontier.Computability.Interactive.Security.Oracle
 import CslibFrontier.Crypto.Game.CloseTo
@@ -119,28 +120,18 @@ instance {m bound : ℕ} : Finite (GPVBoundedVec m bound) := by
         {e // e ∈ box}))
     (fun _ _ h => GPVBoundedVec.ext (congrArg Subtype.val h))
 
-private def gpvClampInt (bound : ℕ) (z : ℤ) : ℤ :=
-  max (-(bound : ℤ)) (min (bound : ℤ) z)
-
-private theorem gpvClampInt_natAbs_le (bound : ℕ) (z : ℤ) :
-    (gpvClampInt bound z).natAbs ≤ bound := by
-  unfold gpvClampInt
-  omega
-
-private theorem gpvClampInt_eq_self {bound : ℕ} {z : ℤ} (hz : z.natAbs ≤ bound) :
-    gpvClampInt bound z = z := by
-  unfold gpvClampInt
-  omega
-
 /-- Clamp an integer vector coordinatewise into `GPVBoundedVec m bound` (every coordinate maps
 into `[-bound, bound]`, acting as the identity on vectors already satisfying `|e i| ≤ bound`). -/
 @[expose] def gpvClampVec {m : ℕ} (bound : ℕ) (e : Fin m → ℤ) : GPVBoundedVec m bound :=
-  ⟨fun i => gpvClampInt bound (e i), fun i => gpvClampInt_natAbs_le bound (e i)⟩
+  ⟨fun i => max (-(bound : ℤ)) (min (bound : ℤ) (e i)), fun _ => by omega⟩
 
 private theorem gpvClampVec_val_eq_self {m bound : ℕ} {e : Fin m → ℤ}
     (he : ∀ i, (e i).natAbs ≤ bound) :
     (gpvClampVec bound e).val = e :=
-  funext fun i => gpvClampInt_eq_self (he i)
+  funext fun i => by
+    have hi := he i
+    dsimp only [gpvClampVec]
+    omega
 
 /-- Every `ℓ_∞`-bounded SIS solution for `2 * bound` has Euclidean norm at most
 `2 * (√m * bound)` (reusing `Cslib.Crypto.SIS.IsSolution.isEll2Solution`). The non-trivial SIS
@@ -419,7 +410,7 @@ private theorem gpvOverwrite_eq_handler1 (T : GPVTrapdoor n m w Trapdoor)
         rw [gpvClampVec_val_eq_self (hT (A, tr) hkeys u e he).2, id_eq]
     rw [← heval]
     simp [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
-  · simp only [RandomOracle.overwriteProgramHandler, gpvHopHandler, ROMSignature.oracle]
+  · simp only [RandomOracle.overwriteProgramHandler, gpvHopHandler]
 
 private theorem gpvHop01_closeTo (T : GPVTrapdoor n m w Trapdoor)
     (hT : T.SamplesShortPreimages bound) {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))} {tr : Trapdoor}
