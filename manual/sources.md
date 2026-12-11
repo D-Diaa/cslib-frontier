@@ -2129,6 +2129,15 @@ Unpublished manuscript, 2006 (bibliography key `BureshOppenheim2006`).
 Bibliographic data from `references.bib`; the manuscript text was not inspected on disk in this pass.
 Cited in [FactoringPPA.lean](../CslibFrontier/Computability/Complexity/Classes/TFNP/FactoringPPA.lean) alongside [jerabek2016](#jerabek2016) for placing finding a square root of `-1` modulo `N ≡ 1 [MOD 4]` or a proper factor of `N` in `PPA`.
 
+<a id="burlacu2022"></a>
+## burlacu2022
+
+Bogdan Burlacu.
+"Rank-based Non-dominated Sorting."
+Preprint arXiv:2203.13654v2 (28 March 2022), https://arxiv.org/abs/2203.13654 (bibliography key `Burlacu2022`).
+Checked firsthand against the arXiv:2203.13654v2 PDF (13 pp., SHA-256 `efe848101e6e4330b83305f8898e784f7527a79b0ba29febb371943b76d62ffa`) on 2026-12-10 UTC: §3 (p. 3, Eqs. (5)–(7) and the total-rank-updates observation), §3.1 (p. 4, Eqs. (8)–(12); §3.1.1, p. 4 on duplicate objective vectors; Algorithm 1 `RankOrdinal`, p. 5, lines 5–11; §3.1.3, pp. 5–6, Eqs. (13)–(18) on worst-case single-front and per-element-front inner-loop iteration counts, where Eq. (18) sums `1..N` rather than the `N - 1, …, 0` counts of Eq. (17) giving exact 0-indexed total `N * (N - 1) / 2`), and §3.2 (pp. 8–9, Eq. (20) and Algorithm 2 `RankIntersect`, p. 9, lines 12–25).
+Cited in [OrdinalRankSort.lean](../CslibFrontier/Algorithms/Sorting/NonDominated/OrdinalRankSort.lean) for the functional specifications `rankOrdinal`, `rankOrdinalDupSafe`, and `rankIntersect`, exact rank-update accounting, and combinatorial inner-loop iteration counts (not machine running-time bounds).
+
 <a id="burnslynch1993"></a>
 ## burnslynch1993
 
@@ -4193,7 +4202,7 @@ Craig Gentry, Chris Peikert, and Vinod Vaikuntanathan.
 *Proceedings of the 40th Annual ACM Symposium on Theory of Computing (STOC 2008)*, 197–206, 2008. https://doi.org/10.1145/1374376.1374407 . Full version (*How to Use a Short Basis: Trapdoors for Hard Lattices and New Cryptographic Constructions*, dated August 25, 2008, `https://eprint.iacr.org/2007/432`, SHA-256 `7e747881cddd16b7dcf82893682cb9b4c788d7cec5712f80aa4193f2bd30a5b3`) inspected on 2026-11-21: Section 4.1, Lemma 4.2 (1-D discrete Gaussian tail bound, printed p. 14) and Lemma 4.3 (`SampleZ` rejection sampler over `ℤ ∩ [c − s · t(n), c + s · t(n)]`, printed p. 15, including the capped-iteration remark at the end of its proof).
 In `Computability.Probabilistic.DiscreteGaussian1D`, `Cslib.Probability.sampleZ` implements the capped-trial strict-PPT variant over the padded integer proposal interval `[⌊c⌋ - R, ⌊c⌋ + R]` about `⌊c⌋` (`R = ⌊√⌊t² · s²⌋⌋ + 2`, containing the paper's window `ℤ ∩ [c − s · t, c + s · t]`) with explicit unary trial cap `maxTrials` and finite dyadic acceptance precision `prec`, proved in both dual-mass (`ρ_{1/s}(ℤ* \ {0}) ≤ ε ≤ 1/2`) and smoothing-parameter (`η_ε(ℤ) ≤ s`) forms.
 In `Algorithms.LatticeReduction.SampleD` and `Crypto.Computational.LWE.Trapdoor.SamplePre`, `sampleD` and `gpvSamplePreIdeal` (with `gpvSamplePreBoundedIdeal` and `gpvMPTrapdoorIdeal`) follow customary attribution to STOC 2008 / ePrint `2007/432` as idealized noncomputable `PMF`-level intermediate steps without firsthand inspection of those sections (`https://eprint.iacr.org/2007/432.pdf` returned HTTP 403 locally; PPT realization and remaining gaps are tracked in #6861, #1213, and #640).
-In `Crypto.Computational.GPVSignature`, `gpvSigScheme` and `gpv_euf_cma_to_sis` likewise follow customary attribution to STOC 2008 / ePrint `2007/432` as idealized `PMF` / `OracleComp` intermediate steps without firsthand PDF inspection in this pass (non-trivial SIS regime `2 * bound < 2 ^ w`; PPT realization and remaining gaps are tracked in #6861, #1213, and #640).
+In `Crypto.Computational.GPVSignature`, `gpvSigSchemeIdeal` and `gpv_ideal_euf_cma_to_sis` likewise follow customary attribution to STOC 2008 / ePrint `2007/432` as idealized `PMF` / `OracleComp` intermediate steps without firsthand PDF inspection in this pass (non-trivial SIS regime `2 * bound < 2 ^ w`; PPT realization and remaining gaps are tracked in #6861, #1213, and #640).
 In `Crypto.Computational.GPVIBE`, `gpvIBE` and `gpvIBE_ideal_ind_id_cpa_advantage_le` likewise follow customary attribution to STOC 2008 / ePrint `2007/432` as idealized fixed-parameter `PMF` / `OracleComp` intermediate steps without firsthand PDF inspection of the IBE construction in this pass (remaining PPT realization, concrete `gpvMPTrapdoorIdeal` instantiation, and primary-source verification are tracked in #13801 alongside #6861, #1213, and #640).
 
 <a id="gertnerishaikushilevitzmalkin1998"></a>
@@ -5653,6 +5662,15 @@ William B. Johnson, Joram Lindenstrauss.
 In *Conference in Modern Analysis and Probability (New Haven, Conn., 1982)*, Contemporary Mathematics 26, 189–206.
 American Mathematical Society, 1984. https://doi.org/10.1090/conm/026/737400 . Bibliographic data from the DOI record; the manual attributes only the existence of low-distortion linear embeddings of `n` points into `O(log n / ε²)` dimensions to this paper.
 
+<a id="johnsonmenezesvanstone01"></a>
+## johnsonmenezesvanstone01
+
+Don Johnson, Alfred Menezes and Scott Vanstone.
+"The Elliptic Curve Digital Signature Algorithm (ECDSA)."
+*International Journal of Information Security* 1(1), 36–63, 2001 (bibliography key `JohnsonMenezesVanstone2001`, https://doi.org/10.1007/s102070100002).
+Bibliographic metadata verified via Crossref; the primary journal PDF was not inspected locally, so internal section and equation locators are omitted.
+Cited as a background ECDSA specification in [LindellECDSA.lean](../CslibFrontier/Crypto/Protocols/Threshold/LindellECDSA.lean).
+
 <a id="jrr25"></a>
 ## jrr25
 
@@ -6818,6 +6836,24 @@ Cited as a background reference by [HintlessPIR.lean](../CslibFrontier/Crypto/Pr
 Yehuda Lindell.
 *How To Simulate It – A Tutorial on the Simulation Proof Technique*.
 Electronic Colloquium on Computational Complexity, Report TR17-112, 2017. https://eccc.weizmann.ac.il/report/2017/112/ . The ECCC PDF dated June 27, 2017 was read for Section 2 (computational indistinguishability against non-uniform polynomial-time distinguishers with one negligible function for all inputs, p. 3), Section 4.2 (Definition 4.1, security against static semi-honest adversaries for two parties, p. 7) and the remark on auxiliary information (p. 9); page numbers are those printed in the report.
+
+<a id="lindell17ecdsa"></a>
+## lindell17ecdsa
+
+Yehuda Lindell.
+"Fast Secure Two-Party ECDSA Signing."
+*Advances in Cryptology – CRYPTO 2017*, Lecture Notes in Computer Science, 613–644, Springer, 2017 (bibliography key `Lindell2017ECDSA`, https://doi.org/10.1007/978-3-319-63715-0_21; journal version [lindell21ecdsa](#lindell21ecdsa)).
+Bibliographic metadata verified via Crossref; the primary proceedings PDF was not inspected locally, so internal section, protocol, and theorem locators are omitted.
+Cited in [LindellECDSA.lean](../CslibFrontier/Crypto/Protocols/Threshold/LindellECDSA.lean), which formalizes the fixed-instance prime-order-group algebraic execution (`lindell2PSign`, `lindell2PSign_correct` under `B_ρ * q + q ^ 2 ≤ N`), Corrupt-Party-1 statistical simulation (`lindell_party1_session_view_stat_sim_le` under `N.Coprime N.totient` and `B_ρ * q + q ^ 2 ≤ N`, bound `q / B_ρ`), semi-honest Corrupt-Party-2 Schnorr HVZK hybrid equivalence (`eval_lindellParty2RealView_eq_hybrid`), and the active selective-failure overflow counterexample without ZK checks (`lindell_malformed_c3_leakage`, `lindell_malformed_c3_verify_eq_decide`); the interactive state machine, ZK well-formedness/range proofs, Paillier IND-CPA/DCR ciphertext hybridization, and asymptotic PPT simulation remain open ([#13744](https://github.com/cslib-community/cslib-frontier/issues/13744)).
+
+<a id="lindell21ecdsa"></a>
+## lindell21ecdsa
+
+Yehuda Lindell.
+"Fast Secure Two-Party ECDSA Signing."
+*Journal of Cryptology* 34(4), Article 44, 2021 (bibliography key `Lindell2021ECDSA`, https://doi.org/10.1007/s00145-021-09409-9; conference version [lindell17ecdsa](#lindell17ecdsa)).
+Bibliographic metadata verified via Crossref; the primary journal PDF was not inspected locally, so internal section, protocol, and theorem locators are omitted.
+Cited alongside [lindell17ecdsa](#lindell17ecdsa) in [LindellECDSA.lean](../CslibFrontier/Crypto/Protocols/Threshold/LindellECDSA.lean) ([#13744](https://github.com/cslib-community/cslib-frontier/issues/13744)).
 
 <a id="linialshraibman2009"></a>
 ## linialshraibman2009
@@ -8611,6 +8647,15 @@ Andy Ozment and Stuart E. Schechter.
 *Proceedings of the Fifth Workshop on the Economics of Information Security (WEIS 2006)*, June 2006.
 Bibliographic metadata comes from the Chapter 25 bibliography of [andersonmoorenagarajaozment07](#andersonmoorenagarajaozment07) (printed p. 649); the workshop paper was not directly inspected.
 Cited as background motivation by [Security/ProtocolAdoption.lean](../CslibFrontier/GameTheory/Security/ProtocolAdoption.lean), following the security-protocol deployment exposition verified in [andersonmoorenagarajaozment07](#andersonmoorenagarajaozment07), §25.2.2, p. 636.
+
+<a id="paillier99"></a>
+## paillier99
+
+Pascal Paillier.
+"Public-Key Cryptosystems Based on Composite Degree Residuosity Classes."
+*Advances in Cryptology – EUROCRYPT '99*, Lecture Notes in Computer Science, 223–238, Springer, 1999 (bibliography key `Paillier1999`, https://doi.org/10.1007/3-540-48910-x_16).
+Bibliographic metadata verified via Crossref; the primary proceedings PDF was not inspected locally, so internal section and theorem locators are omitted.
+Cited as background reference in [LindellECDSA.lean](../CslibFrontier/Crypto/Protocols/Threshold/LindellECDSA.lean), whose formalized Paillier operations come from [CslibFrontier/Crypto/Computational/Paillier/](../CslibFrontier/Crypto/Computational/Paillier.lean) following [katzlindell20](#katzlindell20).
 
 <a id="panov1985"></a>
 ## panov1985

@@ -14,13 +14,9 @@ public import CslibFrontier.Probability.Conditioning
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
 import CslibFrontier.Computability.Interactive.Security.Oracle
-import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Programming
-import CslibFrontier.Probability.PMF
-import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
 
@@ -30,12 +26,12 @@ import CslibFrontier.Tactic.SuppCases
 This module formalizes an idealized noncomputable `PMF` / `OracleComp` step toward the salted
 lattice hash-and-sign signature scheme customarily attributed to [GentryPeikertVaikuntanathan2008]
 as an instance of `Cslib.Crypto.Protocols.ROMSignature.Scheme`, and proves zero-error completeness
-(`Cslib.Crypto.GPVSignature.gpvSig_correct`) together with a tight EUF-CMA reduction to the Short
-Integer Solution (`SIS`) problem (`gpv_euf_cma_to_sis`).
-Notice that `gpvSigScheme`'s `SignCoins` draws a clamped `2 ^ (w * n)` preimage table via `PMF.pi`
-per signing call, so it is a distributional-only `PMF` construction (exponential in `w * n`, not
-directly PPT-realizable), and the non-trivial SIS regime requires `2 * bound < 2 ^ w` (when
-`2 ^ w ≤ 2 * bound` and `m > 0`, `Pi.single 0 (2 ^ w : ℤ)` is a trivial solution).
+(`Cslib.Crypto.GPVSignature.gpvSigSchemeIdeal_correct`) together with a tight EUF-CMA reduction to
+the Short Integer Solution (`SIS`) problem (`gpv_ideal_euf_cma_to_sis`).
+Notice that `gpvSigSchemeIdeal`'s `SignCoins` draws a clamped `2 ^ (w * n)` preimage table via
+`PMF.pi` per signing call, so it is a distributional-only `PMF` construction (exponential in
+`w * n`, not directly PPT-realizable), and the non-trivial SIS regime requires `2 * bound < 2 ^ w`
+(when `2 ^ w ≤ 2 * bound` and `m > 0`, `Pi.single 0 (2 ^ w : ℤ)` is a trivial solution).
 Machine-level PPT realization, word-level `ROMSignature.EUFCMA` under `SIS`, and
 source-checked `CslibFrontierResults/` registration are deferred alongside #6861, #1213, and #640.
 
@@ -65,8 +61,9 @@ the stored preimage `e'` for `(m*, r*)` is drawn independently from `gpvCondPre 
 * `Cslib.Crypto.GPVSignature.GPVBoundedVec`, `Cslib.Crypto.GPVSignature.gpvClampVec`: bounded
   integer vectors in `[-bound, bound]^m` and coordinatewise clamping into `[-bound, bound]^m`.
 * `Cslib.Crypto.GPVSignature.GPVSalt`, `Cslib.Crypto.GPVSignature.GPVSig`,
-  `Cslib.Crypto.GPVSignature.gpvSyndromeOf`, `Cslib.Crypto.GPVSignature.gpvSigScheme`: idealized
-  salted GPV `ROMSignature.Scheme` (distributional `2 ^ (w * n)` preimage table in `SignCoins`).
+  `Cslib.Crypto.GPVSignature.gpvSyndromeOf`, `Cslib.Crypto.GPVSignature.gpvSigSchemeIdeal`:
+  idealized salted GPV `ROMSignature.Scheme` (distributional `2 ^ (w * n)` preimage table in
+  `SignCoins`).
 * `Cslib.Crypto.GPVSignature.gpvJointDist`, `Cslib.Crypto.GPVSignature.gpvSyndromeDist`,
   `Cslib.Crypto.GPVSignature.gpvCondPre`: trapdoor-free syndrome and conditional preimage
   distributions.
@@ -75,11 +72,11 @@ the stored preimage `e'` for `(m*, r*)` is drawn independently from `gpvCondPre 
 
 ## Main results
 
-* `Cslib.Crypto.GPVSignature.gpvSig_correct`: zero-error completeness of `gpvSigScheme` under
-  `T.SamplesShortPreimages`.
+* `Cslib.Crypto.GPVSignature.gpvSigSchemeIdeal_correct`: zero-error completeness of
+  `gpvSigSchemeIdeal` under `T.SamplesShortPreimages`.
 * `Cslib.Crypto.GPVSignature.gpvSIS_norm_le`: Euclidean norm bound `‖z‖ ≤ 2 * √m * bound` for
   `SIS.IsSolution A (2 * bound)`.
-* `Cslib.Crypto.GPVSignature.gpv_euf_cma_to_sis`: idealized noncomputable `PMF` / `OracleComp`
+* `Cslib.Crypto.GPVSignature.gpv_ideal_euf_cma_to_sis`: idealized noncomputable `PMF` / `OracleComp`
   EUF-CMA → SIS reduction.
 
 ## References
@@ -166,7 +163,7 @@ abbrev GPVSig (m lam : ℕ) := GPVSalt lam × (Fin m → ℤ)
 `2 ^ (w * n)` syndromes via `PMF.pi` per signing call (distributional-only, exponential in
 `w * n`, not directly PPT-realizable; PPT realization and clamping removal remain tracked in
 `#6861`, `#1213`, and `#640`). -/
-@[expose] noncomputable def gpvSigScheme {n m w : ℕ} {Trapdoor : Type}
+@[expose] noncomputable def gpvSigSchemeIdeal {n m w : ℕ} {Trapdoor : Type}
     (T : GPVTrapdoor n m w Trapdoor) (M : Type) (lam bound : ℕ) :
     ROMSignature.Scheme (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) Trapdoor M (GPVSig m lam)
       (M × GPVSalt lam) (Fin n → ZMod (2 ^ w)) where
@@ -182,16 +179,16 @@ abbrev GPVSig (m lam : ℕ) := GPVSalt lam × (Fin m → ℤ)
     let u ← OracleComp.query (msg, sig.1)
     return decide (gpvSyndromeOf A sig.2 = u ∧ ∀ i, (sig.2 i).natAbs ≤ bound)
 
-/-- Zero-error completeness of `gpvSigScheme`: whenever `T.SamplesShortPreimages bound`, every
-honest signature verifies with probability `1` against any initial random-oracle cache. -/
-theorem gpvSig_correct {n m w lam bound : ℕ} {Trapdoor M : Type} [DecidableEq M]
+/-- Zero-error completeness of `gpvSigSchemeIdeal`: whenever `T.SamplesShortPreimages bound`,
+every honest signature verifies with probability `1` against any initial random-oracle cache. -/
+theorem gpvSigSchemeIdeal_correct {n m w lam bound : ℕ} {Trapdoor M : Type} [DecidableEq M]
     (T : GPVTrapdoor n m w Trapdoor) (hT : T.SamplesShortPreimages bound) :
-    (gpvSigScheme T M lam bound).Correct := by
+    (gpvSigSchemeIdeal T M lam bound).Correct := by
   intro keys hkeys msg coins hcoins cache signed hsigned verified hverified
   rcases coins with ⟨r, table⟩
-  supp_cases hcoins [gpvSigScheme] with ⟨r', table', htable, heq⟩
+  supp_cases hcoins [gpvSigSchemeIdeal] with ⟨r', table', htable, heq⟩
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
-  simp only [gpvSigScheme, OracleComp.run_interpret_bind, OracleComp.run_interpret_query,
+  simp only [gpvSigSchemeIdeal, OracleComp.run_interpret_bind, OracleComp.run_interpret_query,
     OracleComp.run_interpret_pure, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure] at hsigned
   supp_cases hsigned with ⟨⟨u, cache'⟩, horacle, rfl⟩
   have hlookup : cache'.lookup (msg, r') = some u := by
@@ -205,7 +202,7 @@ theorem gpvSig_correct {n m w lam bound : ℕ} {Trapdoor M : Type} [DecidableEq 
   have hval : (table' u).val = e := by
     rw [← he_eq]
     exact gpvClampVec_val_eq_self hshort
-  simp only [gpvSigScheme, OracleComp.run_interpret_bind, OracleComp.run_interpret_query,
+  simp only [gpvSigSchemeIdeal, OracleComp.run_interpret_bind, OracleComp.run_interpret_query,
     OracleComp.run_interpret_pure, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure] at hverified
   change verified ∈ (((ROMSignature.oracle (Fin n → ZMod (2 ^ w)) (msg, r')).run cache').bind
     fun x => PMF.pure (decide (gpvSyndromeOf keys.1 (table' u).val = x.1 ∧
@@ -273,19 +270,45 @@ private def gpvSisExtract {n m w lam : ℕ} {M : Type} [DecidableEq M]
 /-- Explicit trapdoor-free SIS solver from any `ROMSignature.Forger` and short sampler `D`:
 given `A_sis ∈ ℤ_{2^w}^{n × m}`, runs `forger` on public key `A_sisᵀ` with a programmed preimage
 cache and returns `e* - e'`. -/
-noncomputable def gpvSisSolver {n m w lam : ℕ} {M : Type} [DecidableEq M]
+@[expose] noncomputable def gpvSisSolver {n m w lam : ℕ} {M : Type} [DecidableEq M]
     (D : PMF (Fin m → ℤ))
     (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
       (M × GPVSalt lam) (Fin n → ZMod (2 ^ w)))
     (A_sis : Matrix (Fin n) (Fin m) (ZMod (2 ^ w))) : PMF (Fin m → ℤ) :=
+  let handler : (q : M ⊕ (M × GPVSalt lam)) →
+      StateT (List ((M × GPVSalt lam) × ((Fin n → ZMod (2 ^ w)) × Option (Fin m → ℤ))) ×
+        List M) PMF
+        (ROMSignature.ForgerSpec M (M × GPVSalt lam) (GPVSig m lam) (Fin n → ZMod (2 ^ w)) q)
+    | .inl msg => fun (cache, signed) =>
+      (PMF.uniformOfFintype (GPVSalt lam)).bind fun r =>
+        D.map fun e =>
+          ((r, e), (((msg, r), (gpvSyndromeOf A_sisᵀ e, none)) :: cache, msg :: signed))
+    | .inr x => fun (cache, signed) =>
+      match cache.lookup x with
+      | some (u, _) => PMF.pure (u, (cache, signed))
+      | none => D.map fun e =>
+        (gpvSyndromeOf A_sisᵀ e, ((x, (gpvSyndromeOf A_sisᵀ e, some e)) :: cache, signed))
   forger.coins.bind fun coins =>
-    ((OracleComp.interpret (gpvSisHandler D A_sisᵀ)
-      (forger.forge A_sisᵀ coins)).run ([], [])).map fun res =>
-        let (msig, cache, _) := res
-        gpvSisExtract cache msig
+    ((OracleComp.interpret handler (forger.forge A_sisᵀ coins)).run ([], [])).map
+      fun ((msg, salt, eStar), cache, _) =>
+        match cache.lookup (msg, salt) with
+        | some (_, some e') => eStar - e'
+        | _ => 0
+
+private theorem gpvSisSolver_eq_private {n m w lam : ℕ} {M : Type} [DecidableEq M]
+    (D : PMF (Fin m → ℤ))
+    (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
+      (M × GPVSalt lam) (Fin n → ZMod (2 ^ w)))
+    (A_sis : Matrix (Fin n) (Fin m) (ZMod (2 ^ w))) :
+    gpvSisSolver D forger A_sis =
+      forger.coins.bind fun coins =>
+        ((OracleComp.interpret (gpvSisHandler D A_sisᵀ)
+          (forger.forge A_sisᵀ coins)).run ([], [])).map fun res =>
+            gpvSisExtract res.2.1 res.1 := by
+  rfl
 
 /-- Success probability of `gpvSisSolver` under uniform SIS matrices `A_sis ∈ ℤ_{2^w}^{n × m}`. -/
-noncomputable def gpvSisProb {n m w lam : ℕ} {M : Type} [DecidableEq M]
+@[expose] noncomputable def gpvSisProb {n m w lam : ℕ} {M : Type} [DecidableEq M]
     (bound : ℕ) (D : PMF (Fin m → ℤ))
     (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
       (M × GPVSalt lam) (Fin n → ZMod (2 ^ w))) : ℝ≥0 :=
@@ -317,7 +340,7 @@ private abbrev GPVBasicState (n w lam : ℕ) (M : Type) :=
 private abbrev GPVTaggedState (n w lam : ℕ) (M : Type) :=
   List (GPVQuery M lam × (GPVDigest n w × Bool)) × List M
 
-/-- Final verification continuation of `ROMSignature.eufCmaGame` for `gpvSigScheme`. -/
+/-- Final verification continuation of `ROMSignature.eufCmaGame` for `gpvSigSchemeIdeal`. -/
 private noncomputable def gpvVerifyPost (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (bound : ℕ) :
     (M × GPVSig m lam) × GPVBasicState n w lam M → PMF Bool
   | ((msg, sig), (cache, signed)) =>
@@ -360,15 +383,15 @@ private noncomputable def gpvHandler3Tagged (D : PMF (Fin m → ℤ))
       (u, ((x, (u, true)) :: cache, signed))
 
 private theorem gpvHandler_eq_lazyProgram (T : GPVTrapdoor n m w Trapdoor) (tr : Trapdoor) :
-    ROMSignature.handler (gpvSigScheme T M lam bound) tr =
+    ROMSignature.handler (gpvSigSchemeIdeal T M lam bound) tr =
       RandomOracle.lazyProgramHandler (PMF.uniformOfFintype (GPVDigest n w))
         (fun _ : M => true) (fun _ h => absurd rfl (Bool.eq_false_iff.mp h))
-        (fun msg => (gpvSigScheme T M lam bound).signCoins tr msg)
+        (fun msg => (gpvSigSchemeIdeal T M lam bound).signCoins tr msg)
         (fun msg coins => (msg, coins.1))
         (fun msg coins u signed => ((coins.1, (coins.2 u).val), msg :: signed)) := by
   funext q st
   rcases q, st with ⟨msg | x, cache, signed⟩
-  · simp only [ROMSignature.handler, gpvSigScheme, RandomOracle.lazyProgramHandler, dite_true,
+  · simp only [ROMSignature.handler, gpvSigSchemeIdeal, RandomOracle.lazyProgramHandler, dite_true,
       ROMSignature.oracle, OracleComp.run_interpret_bind, OracleComp.run_interpret_query,
       OracleComp.run_interpret_pure, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
       PMF.bind_bind, PMF.pure_bind]
@@ -381,14 +404,14 @@ private theorem gpvOverwrite_eq_handler1 (T : GPVTrapdoor n m w Trapdoor)
     (hkeys : (A, tr) ∈ (ProbComp.eval T.trapGen).support) :
     RandomOracle.overwriteProgramHandler (PMF.uniformOfFintype (GPVDigest n w))
       (fun _ : M => true) (fun _ h => absurd rfl (Bool.eq_false_iff.mp h))
-      (fun msg => (gpvSigScheme T M lam bound).signCoins tr msg)
+      (fun msg => (gpvSigSchemeIdeal T M lam bound).signCoins tr msg)
       (fun msg coins => (msg, coins.1))
       (fun msg coins u signed => ((coins.1, (coins.2 u).val), msg :: signed)) =
     gpvHopHandler (PMF.uniformOfFintype (GPVDigest n w))
       (fun u => ProbComp.eval (T.samplePre tr u)) := by
   funext q st
   rcases q, st with ⟨msg | x, cache, signed⟩
-  · simp only [RandomOracle.overwriteProgramHandler, dite_true, gpvSigScheme, gpvHopHandler,
+  · simp only [RandomOracle.overwriteProgramHandler, dite_true, gpvSigSchemeIdeal, gpvHopHandler,
       pmf_norm]
     refine PMF.bind_congr_on_support _ _ _ fun r _ => ?_
     rw [PMF.bind_comm]
@@ -421,24 +444,25 @@ private theorem gpvHop01_closeTo (T : GPVTrapdoor n m w Trapdoor)
     (hqS : OracleComp.IsCostBounded ROMSignature.signingCost prog q_s)
     (hqH : OracleComp.IsCostBounded ROMSignature.hashCost prog q_h) :
     CloseTo
-      ((OracleComp.interpret (ROMSignature.handler (gpvSigScheme T M lam bound) tr) prog).run
+      ((OracleComp.interpret (ROMSignature.handler (gpvSigSchemeIdeal T M lam bound) tr) prog).run
         ([], []))
       ((OracleComp.interpret (gpvHopHandler (PMF.uniformOfFintype (GPVDigest n w))
         (fun u => ProbComp.eval (T.samplePre tr u))) prog).run ([], []))
       ((q_s * (q_s + q_h) : ℕ) * ((2 : ℝ≥0∞) ^ lam)⁻¹) := by
   rw [gpvHandler_eq_lazyProgram, ← gpvOverwrite_eq_handler1 T hT hkeys]
   have hminEnt : ∀ msg : M, true = true → ∀ q : GPVQuery M lam,
-      (((gpvSigScheme T M lam bound).signCoins tr msg).map fun coins => (msg, coins.1)) q ≤
+      (((gpvSigSchemeIdeal T M lam bound).signCoins tr msg).map fun coins => (msg, coins.1)) q ≤
         ((2 : ℝ≥0∞) ^ lam)⁻¹ := by
     intro msg _ q
-    have hfst : ((gpvSigScheme T M lam bound).signCoins tr msg).map Prod.fst =
+    have hfst : ((gpvSigSchemeIdeal T M lam bound).signCoins tr msg).map Prod.fst =
         PMF.uniformOfFintype (GPVSalt lam) := by
-      simp only [gpvSigScheme, PMF.map_bind, PMF.map_comp, Function.comp_def]
+      simp only [gpvSigSchemeIdeal, PMF.map_bind, PMF.map_comp, Function.comp_def]
       change (PMF.uniformOfFintype (GPVSalt lam)).bind
         (fun r => (PMF.pi _).map (Function.const _ r)) = _
       simp only [PMF.map_const, PMF.bind_pure]
-    have hcomp : ((gpvSigScheme T M lam bound).signCoins tr msg).map (fun c => (msg, c.1)) =
-        (((gpvSigScheme T M lam bound).signCoins tr msg).map Prod.fst).map (msg, ·) :=
+    have hcomp :
+        ((gpvSigSchemeIdeal T M lam bound).signCoins tr msg).map (fun c => (msg, c.1)) =
+          (((gpvSigSchemeIdeal T M lam bound).signCoins tr msg).map Prod.fst).map (msg, ·) :=
       (PMF.map_comp _ _ _).symm
     rw [hcomp, hfst]
     refine RandomOracle.map_comp_apply_le_of_injective (g := id)
@@ -453,7 +477,7 @@ private theorem gpvHop01_closeTo (T : GPVTrapdoor n m w Trapdoor)
     RandomOracle.closeTo_run_lazyProgramHandler_overwriteProgramHandler
       (PMF.uniformOfFintype (GPVDigest n w))
       (fun _ : M => true) (fun _ h => absurd rfl (Bool.eq_false_iff.mp h))
-      (fun msg => (gpvSigScheme T M lam bound).signCoins tr msg)
+      (fun msg => (gpvSigSchemeIdeal T M lam bound).signCoins tr msg)
       (fun msg coins => (msg, coins.1))
       (fun msg coins u signed => ((coins.1, (coins.2 u).val), msg :: signed))
       hminEnt hqS' hqH' [] []
@@ -951,7 +975,7 @@ private theorem gpvPerKey_succ_le (T : GPVTrapdoor n m w Trapdoor)
     {q_s q_h : ℕ}
     (hqS : OracleComp.IsCostBounded ROMSignature.signingCost prog q_s)
     (hqH : OracleComp.IsCostBounded ROMSignature.hashCost prog q_h) :
-    (((OracleComp.interpret (ROMSignature.handler (gpvSigScheme T M lam bound) tr) prog).run
+    (((OracleComp.interpret (ROMSignature.handler (gpvSigSchemeIdeal T M lam bound) tr) prog).run
         ([], [])).bind (gpvVerifyPost A bound)) true ≤
       (((OracleComp.interpret (gpvSisHandler D A) prog).run ([], [])).map fun res =>
         decide (SIS.IsSolution Aᵀ (2 * bound) (gpvSisExtract res.2.1 res.1))) true +
@@ -965,7 +989,7 @@ private theorem gpvPerKey_succ_le (T : GPVTrapdoor n m w Trapdoor)
   have h12 := gpvHop12_closeTo T D hpre hqS
   have h23 := gpvHop23_closeTo D hsyn hQ
   have hrun : CloseTo
-      ((OracleComp.interpret (ROMSignature.handler (gpvSigScheme T M lam bound) tr) prog).run
+      ((OracleComp.interpret (ROMSignature.handler (gpvSigSchemeIdeal T M lam bound) tr) prog).run
         ([], []))
       ((OracleComp.interpret (gpvHopHandler (gpvSyndromeDist D A) (gpvCondPre D A)) prog).run
         ([], []))
@@ -978,16 +1002,18 @@ private theorem gpvPerKey_succ_le (T : GPVTrapdoor n m w Trapdoor)
         (gpvCondPre D A)) prog).run ([], [])]
       using [h01, h12, h23]
   have h03 : CloseTo
-      (((OracleComp.interpret (ROMSignature.handler (gpvSigScheme T M lam bound) tr) prog).run
-        ([], [])).bind (gpvVerifyPost A bound))
+      (((OracleComp.interpret
+        (ROMSignature.handler (gpvSigSchemeIdeal T M lam bound) tr) prog).run ([], [])).bind
+        (gpvVerifyPost A bound))
       (((OracleComp.interpret (gpvHopHandler (gpvSyndromeDist D A) (gpvCondPre D A)) prog).run
         ([], [])).bind (gpvVerifyPost A bound))
       ((q_s * (q_s + q_h) : ℕ) * ((2 : ℝ≥0∞) ^ lam)⁻¹ + (q_s : ℝ≥0∞) * ε_pre +
         ((q_s + q_h : ℕ) : ℝ≥0∞) * ε_syn) :=
     hrun.bind_left _
   have h03_true :
-      (((OracleComp.interpret (ROMSignature.handler (gpvSigScheme T M lam bound) tr) prog).run
-        ([], [])).bind (gpvVerifyPost A bound)) true ≤
+      (((OracleComp.interpret
+        (ROMSignature.handler (gpvSigSchemeIdeal T M lam bound) tr) prog).run ([], [])).bind
+        (gpvVerifyPost A bound)) true ≤
       (((OracleComp.interpret (gpvHopHandler (gpvSyndromeDist D A) (gpvCondPre D A)) prog).run
         ([], [])).bind (gpvVerifyPost A bound)) true +
       ((q_s * (q_s + q_h) : ℕ) * ((2 : ℝ≥0∞) ^ lam)⁻¹ + (q_s : ℝ≥0∞) * ε_pre +
@@ -1018,10 +1044,10 @@ private theorem gpv_euf_cma_to_sis_per_key {n m w lam bound q_s q_h : ℕ} {Trap
     (hsyn : CloseTo (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) (gpvSyndromeDist D keys.1) ε_syn)
     (hpmax : ∀ u e, gpvCondPre D keys.1 u e ≤ p_max) :
     (forger.coins.bind fun c =>
-      ((OracleComp.interpret (ROMSignature.handler (gpvSigScheme T M lam bound) keys.2)
+      ((OracleComp.interpret (ROMSignature.handler (gpvSigSchemeIdeal T M lam bound) keys.2)
           (forger.forge keys.1 c)).run ([], [])).bind fun forged =>
         ((OracleComp.interpret (ROMSignature.oracle (Fin n → ZMod (2 ^ w)))
-            ((gpvSigScheme T M lam bound).verify keys.1 forged.1.1 forged.1.2)).run
+            ((gpvSigSchemeIdeal T M lam bound).verify keys.1 forged.1.1 forged.1.2)).run
             forged.2.1).bind fun verified =>
           PMF.pure (verified.1 && !forged.2.2.contains forged.1.1)) true ≤
     ((gpvSisSolver D forger keys.1ᵀ).bind fun z =>
@@ -1035,7 +1061,7 @@ private theorem gpv_euf_cma_to_sis_per_key {n m w lam bound q_s q_h : ℕ} {Trap
       max (p_max : ℝ≥0∞) ((2 : ℝ≥0∞) ^ (w * n))⁻¹
   have herr_c : ∑' c, forger.coins c * err = err := by
     rw [ENNReal.tsum_mul_right, forger.coins.tsum_coe, one_mul]
-  simp only [gpvSisSolver, Matrix.transpose_transpose, pmf_norm, PMF.bind_apply]
+  simp only [gpvSisSolver_eq_private, Matrix.transpose_transpose, pmf_norm, PMF.bind_apply]
   change _ ≤ _ + err
   rw [← herr_c, ← tsum_add]
   refine tsum_le_tsum fun c => ?_
@@ -1044,8 +1070,8 @@ private theorem gpv_euf_cma_to_sis_per_key {n m w lam bound q_s q_h : ℕ} {Trap
   exact gpvPerKey_succ_le T hT D hD hkeys hpre hsyn hpmax (hcall keys.1 c).1 (hcall keys.1 c).2
 
 /-- Concrete EUF-CMA reduction under `T.trapGen`: any `(q_s, q_h)`-call-bounded ROM forger against
-`gpvSigScheme T M lam bound` yields an explicit trapdoor-free SIS solver `gpvSisSolver D forger`
-whose success probability on `Aᵀ` (`A ← T.trapGen`) is within
+`gpvSigSchemeIdeal T M lam bound` yields an explicit trapdoor-free SIS solver
+`gpvSisSolver D forger` whose success probability on `Aᵀ` (`A ← T.trapGen`) is within
 `q_s * ε_pre + (q_s + q_h) * ε_syn + q_s * (q_s + q_h) / 2 ^ lam + max p_max (2 ^ (w * n))⁻¹`
 of the forger's EUF-CMA success probability. -/
 private theorem gpv_euf_cma_to_sis_under_trapGen {n m w lam bound q_s q_h : ℕ}
@@ -1061,7 +1087,7 @@ private theorem gpv_euf_cma_to_sis_under_trapGen {n m w lam bound q_s q_h : ℕ}
     (hsyn : ∀ keys ∈ (ProbComp.eval T.trapGen).support,
       CloseTo (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) (gpvSyndromeDist D keys.1) ε_syn)
     (hpmax : ∀ keys ∈ (ProbComp.eval T.trapGen).support, ∀ u e, gpvCondPre D keys.1 u e ≤ p_max) :
-    Game.succProbability (ROMSignature.eufCmaGame (gpvSigScheme T M lam bound) forger) ≤
+    Game.succProbability (ROMSignature.eufCmaGame (gpvSigSchemeIdeal T M lam bound) forger) ≤
       gpvSisProbUnder T bound D forger +
         (q_s : ℝ≥0) * ε_pre + ((q_s + q_h : ℕ) : ℝ≥0) * ε_syn +
         ((q_s * (q_s + q_h) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ lam +
@@ -1080,7 +1106,7 @@ private theorem gpv_euf_cma_to_sis_under_trapGen {n m w lam bound q_s q_h : ℕ}
     (q_s : ℝ≥0∞) * ε_pre + ((q_s + q_h : ℕ) : ℝ≥0∞) * ε_syn +
       (q_s * (q_s + q_h) : ℕ) * ((2 : ℝ≥0∞) ^ lam)⁻¹ +
       max (p_max : ℝ≥0∞) ((2 : ℝ≥0∞) ^ (w * n))⁻¹
-  suffices h : (ROMSignature.eufCmaGame (gpvSigScheme T M lam bound) forger) true ≤
+  suffices h : (ROMSignature.eufCmaGame (gpvSigSchemeIdeal T M lam bound) forger) true ≤
       ((ProbComp.eval T.trapGen).bind fun keys =>
         (gpvSisSolver D forger keys.1ᵀ).bind fun z =>
           PMF.pure (decide (SIS.IsSolution keys.1ᵀ (2 * bound) z))) true + err by
@@ -1107,7 +1133,8 @@ statistical distance `ε_keyGen` between `T.trapGen.fst` and uniform yields a co
 bound in terms of `gpvSisProb` (every winning `z` satisfies `SIS.IsSolution A_sis (2 * bound) z`
 and `‖WithLp.toLp 2 (fun i => (z i : ℝ))‖ ≤ 2 * (√m * bound)` via `gpvSIS_norm_le`; the
 non-trivial SIS regime requires `2 * bound < 2 ^ w`). -/
-theorem gpv_euf_cma_to_sis {n m w lam bound q_s q_h : ℕ} {Trapdoor M : Type} [DecidableEq M]
+theorem gpv_ideal_euf_cma_to_sis {n m w lam bound q_s q_h : ℕ} {Trapdoor M : Type}
+    [DecidableEq M]
     (T : GPVTrapdoor n m w Trapdoor) (hT : T.SamplesShortPreimages bound)
     (D : PMF (Fin m → ℤ)) (hD : ∀ e ∈ D.support, ∀ i, (e i).natAbs ≤ bound)
     (forger : ROMSignature.Forger (Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) M (GPVSig m lam)
@@ -1121,7 +1148,7 @@ theorem gpv_euf_cma_to_sis {n m w lam bound q_s q_h : ℕ} {Trapdoor M : Type} [
     (hsyn : ∀ keys ∈ (ProbComp.eval T.trapGen).support,
       CloseTo (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) (gpvSyndromeDist D keys.1) ε_syn)
     (hpmax : ∀ keys ∈ (ProbComp.eval T.trapGen).support, ∀ u e, gpvCondPre D keys.1 u e ≤ p_max) :
-    Game.succProbability (ROMSignature.eufCmaGame (gpvSigScheme T M lam bound) forger) ≤
+    Game.succProbability (ROMSignature.eufCmaGame (gpvSigSchemeIdeal T M lam bound) forger) ≤
       gpvSisProb bound D forger + ε_keyGen +
         (q_s : ℝ≥0) * ε_pre + ((q_s + q_h : ℕ) : ℝ≥0) * ε_syn +
         ((q_s * (q_s + q_h) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ lam +

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger, Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Abdulrahman Diaa
 -/
 
 module
@@ -10,22 +10,24 @@ module
 import CslibFrontier.Crypto.Computational.GPVSignature
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.FinCases
 
 /-!
-# Checked witnesses for GPV salted hash-and-sign signatures
+# Checked witnesses for idealized GPV salted hash-and-sign signatures
 
 Exercises:
 * Concrete Euclidean norm bound `gpvSIS_norm_le` for a nontrivial `SIS.IsSolution` in the
   non-trivial SIS regime `2 * bound < 2 ^ w` (and refutation of the trivial `2 ^ w` vector);
-* Completeness `gpvSig_correct` of `gpvSigScheme` instantiated with `concreteTrapdoor`;
+* Completeness `gpvSigSchemeIdeal_correct` of `gpvSigSchemeIdeal` instantiated with
+  `concreteTrapdoor`;
 * A concrete `(n = 1, m = 6, w = 3, bound = 3, lam = 4)` trapdoor (`2 * bound = 6 < 8 = 2 ^ w`),
   bounded preimage distribution `concreteD` with uniform syndrome (`ε_pre = ε_syn = 0`), and a
   `(1, 1)`-call-bounded `ROMSignature.Forger` making one signing query (`0 : Fin 2`) and one
   hash query (`1 : Fin 2`) and winning `eufCmaGame` with probability `1`, forcing
-  `2 / 3 ≤ gpvSisProb 3 concreteD sampleConcreteForger` with total additive error `< 1 / 3 < 1`.
+  `2 / 3 ≤ gpvSisProb 3 concreteD sampleConcreteForger` with total additive error `< 1 / 3 < 1`;
+* Ordinary-import unfolding of `@[expose]` definitions `gpvSisProb` and `gpvSisSolver`
+  (`witness_gpvSisProb_unfold`).
 -/
 
 set_option linter.privateModule false
@@ -166,7 +168,9 @@ private theorem concreteSyndrome_fiber_card {A : Matrix (Fin 6) (Fin 1) (ZMod (2
       gpvSyndromeOf A (concreteIntOf v) = u).card = 512 := by
   classical
   obtain ⟨⟨i₀, hi₀⟩, ⟨i₁, hi₁_ne, hi₁_even⟩⟩ := hA
-  have hi₀₁ : i₀ ≠ i₁ := by rintro rfl; omega
+  have hi₀₁ : i₀ ≠ i₁ := by
+    rintro rfl
+    omega
   let rest := {i : Fin 6 // i ≠ i₀ ∧ i ≠ i₁}
   have hcard_rest : Fintype.card rest = 4 := by
     have hc := Fintype.card_congr (concreteSumEquiv hi₀₁)
@@ -276,8 +280,8 @@ private theorem concreteTrapdoor_short : concreteTrapdoor.SamplesShortPreimages 
   exact ⟨v.property, fun i => concreteIntOf_bounded v.val i⟩
 
 private theorem witness_gpvSig_correct :
-    (gpvSigScheme concreteTrapdoor (Fin 2) 4 3).Correct :=
-  gpvSig_correct concreteTrapdoor concreteTrapdoor_short
+    (gpvSigSchemeIdeal concreteTrapdoor (Fin 2) 4 3).Correct :=
+  gpvSigSchemeIdeal_correct concreteTrapdoor concreteTrapdoor_short
 
 private theorem concreteCondPre_apply {A : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))}
     (hA : concreteGood A) (u : Fin 1 → ZMod (2 ^ 3)) (e : Fin 6 → ℤ) :
@@ -415,7 +419,9 @@ private theorem concreteBadSet_card_le : concreteBadSet.card ≤ 19721 := by
     calc badNoOdd.card = Fintype.card ↥badNoOdd := (Fintype.card_coe badNoOdd).symm
       _ ≤ Fintype.card (Fin 6 → {z : ZMod (2 ^ 3) // z.val % 2 ≠ 1}) :=
           Fintype.card_le_of_injective f hinj
-      _ = 4096 := by rw [Fintype.card_fun, Fintype.card_fin, h4]; norm_num
+      _ = 4096 := by
+          rw [Fintype.card_fun, Fintype.card_fin, h4]
+          norm_num
   have hnoEven : badNoEven.card ≤ 15625 := by
     have h5 : Fintype.card {z : ZMod (2 ^ 3) // ¬ (z ≠ 0 ∧ z.val % 2 = 0)} = 5 := by decide
     let f : ↥badNoEven → Fin 6 → {z : ZMod (2 ^ 3) // ¬ (z ≠ 0 ∧ z.val % 2 = 0)} :=
@@ -427,7 +433,9 @@ private theorem concreteBadSet_card_le : concreteBadSet.card ≤ 19721 := by
     calc badNoEven.card = Fintype.card ↥badNoEven := (Fintype.card_coe badNoEven).symm
       _ ≤ Fintype.card (Fin 6 → {z : ZMod (2 ^ 3) // ¬ (z ≠ 0 ∧ z.val % 2 = 0)}) :=
           Fintype.card_le_of_injective f hinj
-      _ = 15625 := by rw [Fintype.card_fun, Fintype.card_fin, h5]; norm_num
+      _ = 15625 := by
+          rw [Fintype.card_fun, Fintype.card_fin, h5]
+          norm_num
   calc concreteBadSet.card ≤ (badNoOdd ∪ badNoEven).card := Finset.card_le_card hsub
     _ ≤ badNoOdd.card + badNoEven.card := Finset.card_union_le _ _
     _ ≤ 19721 := by omega
@@ -534,10 +542,10 @@ private theorem sampleConcreteForger_callBounded : sampleConcreteForger.CallBoun
       (by simp [ROMSignature.hashCost, q₁, q₂])
 
 private theorem mem_support_eufCmaGame_sampleConcreteForger {b : Bool}
-    (hb : b ∈ (ROMSignature.eufCmaGame (gpvSigScheme concreteTrapdoor (Fin 2) 4 3)
+    (hb : b ∈ (ROMSignature.eufCmaGame (gpvSigSchemeIdeal concreteTrapdoor (Fin 2) 4 3)
       sampleConcreteForger).support) : b = true := by
   unfold ROMSignature.eufCmaGame at hb
-  simp only [gpvSigScheme, sampleConcreteForger, PMF.monad_bind_eq_bind,
+  simp only [gpvSigSchemeIdeal, sampleConcreteForger, PMF.monad_bind_eq_bind,
     PMF.monad_pure_eq_pure, PMF.pure_bind] at hb
   supp_cases hb with ⟨keys, hkeys, forged, hforged, verified, hverified, rfl⟩
   have hgood : concreteGood keys.1 := (concreteTrapdoor_trapGen_good hkeys).2
@@ -561,9 +569,9 @@ private theorem mem_support_eufCmaGame_sampleConcreteForger {b : Bool}
   simp [concreteSolve_syndrome hgood, concreteSolve_bounded]
 
 private theorem sampleConcreteForger_succProbability_eq_one :
-    Game.succProbability (ROMSignature.eufCmaGame (gpvSigScheme concreteTrapdoor (Fin 2) 4 3)
+    Game.succProbability (ROMSignature.eufCmaGame (gpvSigSchemeIdeal concreteTrapdoor (Fin 2) 4 3)
       sampleConcreteForger) = 1 := by
-  let g := ROMSignature.eufCmaGame (gpvSigScheme concreteTrapdoor (Fin 2) 4 3)
+  let g := ROMSignature.eufCmaGame (gpvSigSchemeIdeal concreteTrapdoor (Fin 2) 4 3)
     sampleConcreteForger
   have hfalse : g false = 0 :=
     (PMF.apply_eq_zero_iff g false).mpr fun h =>
@@ -578,49 +586,43 @@ private theorem witness_concrete_euf_cma_to_sis :
         ¬ SIS.IsSolution A (2 * 3) (Pi.single 0 ((2 ^ 3 : ℕ) : ℤ))) ∧
       (1 : ℝ≥0) / 3 <
         Game.succProbability
-          (ROMSignature.eufCmaGame (gpvSigScheme concreteTrapdoor (Fin 2) 4 3)
+          (ROMSignature.eufCmaGame (gpvSigSchemeIdeal concreteTrapdoor (Fin 2) 4 3)
             sampleConcreteForger) ∧
       (1 : ℝ≥0) / 3 < (1 : ℝ≥0) ∧
       (2 : ℝ≥0) / 3 ≤ gpvSisProb 3 concreteD sampleConcreteForger ∧
       Game.succProbability
-        (ROMSignature.eufCmaGame (gpvSigScheme concreteTrapdoor (Fin 2) 4 3)
+        (ROMSignature.eufCmaGame (gpvSigSchemeIdeal concreteTrapdoor (Fin 2) 4 3)
           sampleConcreteForger) ≤
         gpvSisProb 3 concreteD sampleConcreteForger + (1 : ℝ≥0) / 3 := by
   have htriv : ∀ A : Matrix (Fin 1) (Fin 6) (ZMod (2 ^ 3)),
-      ¬ SIS.IsSolution A (2 * 3) (Pi.single 0 ((2 ^ 3 : ℕ) : ℤ)) := by
-    intro A h
+      ¬ SIS.IsSolution A (2 * 3) (Pi.single 0 ((2 ^ 3 : ℕ) : ℤ)) := fun A h => by
     have h0 := h.2.1 0
     simp at h0
   have hsyn : ∀ keys ∈ (ProbComp.eval concreteTrapdoor.trapGen).support,
       CloseTo (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 3)))
-        (gpvSyndromeDist concreteD keys.1) 0 := by
-    intro keys hkeys
+        (gpvSyndromeDist concreteD keys.1) 0 := fun _ hkeys => by
     rw [concreteSyndrome_eq_uniform (concreteTrapdoor_trapGen_good hkeys).2]
     exact CloseTo.refl _
-  have hpmax : ∀ keys ∈ (ProbComp.eval concreteTrapdoor.trapGen).support, ∀ u e,
-      gpvCondPre concreteD keys.1 u e ≤ (((512 : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) :=
-    fun _ hkeys u e => concreteD_hpmax hkeys u e
-  have hred := gpv_euf_cma_to_sis (n := 1) (m := 6) (w := 3) (lam := 4) (bound := 3)
+  have hred := gpv_ideal_euf_cma_to_sis (n := 1) (m := 6) (w := 3) (lam := 4) (bound := 3)
     (q_s := 1) (q_h := 1) (p_max := (512 : ℝ≥0)⁻¹) concreteTrapdoor concreteTrapdoor_short
     concreteD concreteD_bounded sampleConcreteForger sampleConcreteForger_callBounded
-    concreteTrapdoor_hkey (fun _ hkeys u => concrete_hpre hkeys u) hsyn hpmax
+    concreteTrapdoor_hkey (fun _ hkeys u => concrete_hpre hkeys u) hsyn
+    (fun _ hkeys u e => concreteD_hpmax hkeys u e)
+  have hmax : ((512 : ℝ≥0)⁻¹ : ℝ≥0) ≤ ((2 : ℝ≥0) ^ (3 * 1))⁻¹ := by
+    rw [← NNReal.coe_le_coe]
+    push_cast
+    norm_num
   have herr : (19721 / 262144 : ℝ≥0) + ((1 : ℕ) : ℝ≥0) * 0 + ((1 + 1 : ℕ) : ℝ≥0) * 0 +
       ((1 * (1 + 1) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ 4 +
       max ((512 : ℝ≥0)⁻¹) ((2 : ℝ≥0) ^ (3 * 1))⁻¹ ≤ (1 : ℝ≥0) / 3 := by
-    rw [max_eq_right (by rw [← NNReal.coe_le_coe]; push_cast; norm_num), ← NNReal.coe_le_coe]
+    rw [max_eq_right hmax, ← NNReal.coe_le_coe]
     push_cast
     norm_num
   have hbound :
-      Game.succProbability (ROMSignature.eufCmaGame (gpvSigScheme concreteTrapdoor (Fin 2) 4 3)
+      Game.succProbability (ROMSignature.eufCmaGame (gpvSigSchemeIdeal concreteTrapdoor (Fin 2) 4 3)
         sampleConcreteForger) ≤
-      gpvSisProb 3 concreteD sampleConcreteForger + (1 : ℝ≥0) / 3 := by
-    calc _ ≤ gpvSisProb 3 concreteD sampleConcreteForger +
-          ((19721 / 262144 : ℝ≥0) + ((1 : ℕ) : ℝ≥0) * 0 + ((1 + 1 : ℕ) : ℝ≥0) * 0 +
-            ((1 * (1 + 1) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ 4 +
-            max ((512 : ℝ≥0)⁻¹) ((2 : ℝ≥0) ^ (3 * 1))⁻¹) := by
-          simpa only [add_assoc] using hred
-      _ ≤ gpvSisProb 3 concreteD sampleConcreteForger + (1 : ℝ≥0) / 3 :=
-          add_le_add le_rfl herr
+      gpvSisProb 3 concreteD sampleConcreteForger + (1 : ℝ≥0) / 3 :=
+    le_trans (by simpa only [add_assoc] using hred) (add_le_add le_rfl herr)
   have hsucc := sampleConcreteForger_succProbability_eq_one
   have hsis : (2 : ℝ≥0) / 3 ≤ gpvSisProb 3 concreteD sampleConcreteForger := by
     have hb' := hbound
@@ -631,3 +633,21 @@ private theorem witness_concrete_euf_cma_to_sis :
   refine ⟨by decide, htriv, ?_, by norm_num, hsis, hbound⟩
   rw [hsucc]
   norm_num
+
+private theorem witness_gpvSisProb_unfold :
+    (2 : ℝ≥0) / 3 ≤
+      Game.succProbability (do
+        let A_sis ← PMF.uniformOfFintype (Matrix (Fin 1) (Fin 6) (ZMod (2 ^ 3)))
+        let z ← gpvSisSolver concreteD sampleConcreteForger A_sis
+        return decide (SIS.IsSolution A_sis (2 * 3) z)) ∧
+      (∀ A_sis : Matrix (Fin 1) (Fin 6) (ZMod (2 ^ 3)),
+        let zeroForger : ROMSignature.Forger (Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))) (Fin 2)
+            (GPVSig 6 4) (Fin 2 × GPVSalt 4) (Fin 1 → ZMod (2 ^ 3)) :=
+          { Coins := Unit, coins := PMF.pure (),
+            forge := fun _ _ => pure (0, (fun _ => false, 0)) }
+        gpvSisSolver concreteD zeroForger A_sis = PMF.pure 0) := by
+  have hprob := witness_concrete_euf_cma_to_sis.2.2.2.2.1
+  unfold gpvSisProb at hprob
+  refine ⟨hprob, fun A_sis => ?_⟩
+  unfold gpvSisSolver
+  simp [List.lookup]
