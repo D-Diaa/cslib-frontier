@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Computational.GPVSignature
 public import CslibFrontier.Crypto.Computational.SIS.Basic
-public import CslibFrontier.Probability.Conditioning
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
 import CslibFrontier.Computability.Interactive.Security.Oracle
@@ -360,9 +359,12 @@ private theorem gpvHop23_closeTo (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin 
     exact (hclamp ▸ (hpre u u_mem).map fun e => (gpvClampVec bound e).val).map _
   · simp [ROMSignature.signingCost, gpvHopHandler]
 
+private def gpvStripTag {n w : ℕ} : GPVDigest n w × Bool → GPVDigest n w
+  | (u, _) => u
+
 private def gpvStripTags (st : GPVTaggedState n w lam M) : GPVBasicState n w lam M :=
   let (cache, signed) := st
-  (cache.map fun e => (e.1, let (u, _) := e.2; u), signed)
+  (cache.map fun e => (e.1, gpvStripTag e.2), signed)
 
 private theorem gpvHandler3Tagged_map_strip (D : PMF (Fin m → ℤ))
     (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
@@ -376,11 +378,11 @@ private theorem gpvHandler3Tagged_map_strip (D : PMF (Fin m → ℤ))
     (gpvHopHandler (gpvSyndromeDist D A) (gpvCondPre D A)) gpvStripTags (fun q st => ?_) prog
     ([], [])
   rcases q, st with ⟨msg | x, cache, signed⟩
-  · simp only [gpvHandler3Tagged, gpvHopHandler, gpvStripTags, PMF.map_bind, PMF.map_comp,
-      Function.comp_def, List.map_cons]
+  · simp only [gpvHandler3Tagged, gpvHopHandler, gpvStripTags, gpvStripTag, PMF.map_bind,
+      PMF.map_comp, Function.comp_def, List.map_cons]
   · cases hlook : cache.lookup x <;>
-      simp [gpvHandler3Tagged, gpvHopHandler, gpvStripTags, memoize, List.lookup_map_snd, hlook,
-        pmf_norm, PMF.map, Function.comp_def]
+      simp [gpvHandler3Tagged, gpvHopHandler, gpvStripTags, gpvStripTag, memoize,
+        List.lookup_map_snd, hlook, pmf_norm, PMF.map, Function.comp_def]
 
 private def GPVTaggedInv (D : PMF (Fin m → ℤ)) (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
     (st : GPVTaggedState n w lam M) : Prop :=
@@ -441,13 +443,11 @@ private theorem gpvExpandCache_lookup_eq_fst (D : PMF (Fin m → ℤ))
     rfl
   | cons hd tl ih =>
     rcases hd with ⟨k, u, b⟩
-    cases b with
-    | false =>
-      supp_cases hc' [gpvExpandCache] with ⟨tl', htl', rfl⟩
+    cases b
+    · supp_cases hc' [gpvExpandCache] with ⟨tl', htl', rfl⟩
       simp only [List.lookup_cons]
       cases (x == k) <;> [exact ih htl'; rfl]
-    | true =>
-      supp_cases hc' [gpvExpandCache] with ⟨e, -, tl', htl', rfl⟩
+    · supp_cases hc' [gpvExpandCache] with ⟨e, -, tl', htl', rfl⟩
       simp only [List.lookup_cons]
       cases (x == k) <;> [exact ih htl'; rfl]
 
@@ -556,7 +556,7 @@ private theorem gpvHop34_pointwise_none (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w
     gpvVerifyPost A bound ((msg, (r, eStar)), gpvStripTags (cache, signed)) true ≤
       ((2 : ℝ≥0∞) ^ (w * n))⁻¹ := by
   have hlook' : (gpvStripTags (cache, signed)).1.lookup (msg, r) = none := by
-    simp [gpvStripTags, List.lookup_map_snd, hlook]
+    simp [gpvStripTags, gpvStripTag, List.lookup_map_snd, hlook]
   rw [gpvVerifyPost, ROMSignature.run_oracle_of_lookup_eq_none hlook']
   have hcard : ((2 : ℝ≥0∞) ^ (w * n))⁻¹ = (Fintype.card (GPVDigest n w) : ℝ≥0∞)⁻¹ := by
     simp [GPVDigest, ← pow_mul]
@@ -566,7 +566,9 @@ private theorem gpvHop34_pointwise_none (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w
       decide (gpvSyndromeOf A eStar = u ∧ ∀ i, (eStar i).natAbs ≤ bound) &&
         !signed.contains msg) fun u₁ hu₁ u₂ hu₂ => by
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hu₁ hu₂
-          exact hu₁.1.1.symm.trans hu₂.1.1
+          obtain ⟨⟨hu₁, -⟩, -⟩ := hu₁
+          obtain ⟨⟨hu₂, -⟩, -⟩ := hu₂
+          exact hu₁.symm.trans hu₂
 
 private theorem gpvHop34_valid_sol_sum_le (D : PMF (Fin m → ℤ))
     (hD : ∀ e ∈ D.support, ∀ i, (e i).natAbs ≤ bound)
@@ -614,14 +616,12 @@ private theorem gpvHop34_pointwise_some (D : PMF (Fin m → ℤ))
       p_max := by
   have hnotmem : msg ∉ signed := by simpa [List.contains_eq_mem] using hfresh
   have hmem_cache : ((msg, r), (u, b)) ∈ cache := List.mem_of_lookup_eq_some hlook
-  have hb : b = true := by
-    cases b with
-    | true => rfl
-    | false => exact absurd ((hinv (msg, r) u false hmem_cache).1 rfl) hnotmem
-  subst hb
+  cases b with
+  | false => exact absurd ((hinv (msg, r) u false hmem_cache).1 rfl) hnotmem
+  | true =>
   have hu_supp : u ∈ (gpvSyndromeDist D A).support := (hinv (msg, r) u true hmem_cache).2
   have hlook' : (gpvStripTags (cache, signed)).1.lookup (msg, r) = some u := by
-    simp [gpvStripTags, List.lookup_map_snd, hlook]
+    simp [gpvStripTags, gpvStripTag, List.lookup_map_snd, hlook]
   have hverify : gpvVerifyPost A bound ((msg, (r, eStar)), gpvStripTags (cache, signed)) true =
       if gpvSyndromeOf A eStar = u ∧ ∀ i, (eStar i).natAbs ≤ bound then 1 else 0 := by
     rw [gpvVerifyPost, ROMSignature.run_oracle_of_lookup_eq_some hlook']
@@ -631,8 +631,7 @@ private theorem gpvHop34_pointwise_some (D : PMF (Fin m → ℤ))
   split_ifs with hvalid
   · have hmap : ((gpvExpandCache D A cache).map fun cache' =>
         decide (SIS.IsSolution Aᵀ (2 * bound) (gpvSisExtract cache' (msg, (r, eStar))))) =
-      (gpvCondPre D A u).map fun e' =>
-        decide (SIS.IsSolution Aᵀ (2 * bound) (eStar - e')) := by
+      (gpvCondPre D A u).map fun e' => decide (SIS.IsSolution Aᵀ (2 * bound) (eStar - e')) := by
       change (gpvExpandCache D A cache).map
         ((fun opt : Option (GPVDigest n w × Option (Fin m → ℤ)) =>
           decide (SIS.IsSolution Aᵀ (2 * bound)
@@ -837,11 +836,8 @@ theorem gpv_ideal_euf_cma_to_sis {n m w lam bound q_s q_h : ℕ} {Trapdoor M : T
     ENNReal.coe_natCast, ENNReal.coe_max, div_eq_mul_inv,
     ENNReal.coe_inv (by positivity : (2 : ℝ≥0) ^ lam ≠ 0),
     ENNReal.coe_inv (by positivity : (2 : ℝ≥0) ^ (w * n) ≠ 0), ENNReal.coe_pow,
-    ENNReal.coe_ofNat, add_assoc]
-  have hunder := gpv_euf_cma_to_sis_under_trapGen T D hD forger hcall hpre hsyn hpmax
-  simp only [add_assoc] at hunder
-  exact hunder.trans (by
-    simp only [← add_assoc]
-    gcongr)
+    ENNReal.coe_ofNat]
+  exact (gpv_euf_cma_to_sis_under_trapGen T D hD forger hcall hpre hsyn hpmax).trans
+    (by gcongr)
 
 end Cslib.Crypto.GPVSignature
