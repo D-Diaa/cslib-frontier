@@ -8169,6 +8169,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.
 public import CslibFrontier.GameTheory.Market.Tatonnement
 public import CslibFrontier.Foundations.FieldTheory.Finite.Subfield
 public import CslibFrontier.DataStructure.Dictionary.SuccinctBucket
+public import CslibFrontier.Crypto.Protocols.LowDensityFPSI
 public import CslibFrontier.Probability.Isolation
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Fast
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.ConstantDepth
