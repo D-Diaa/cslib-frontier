@@ -9586,6 +9586,7 @@ public import CslibFrontier.Computability.Complexity.Classes.TFNP.Oracle.EgidyGl
 public import CslibFrontier.Crypto.Protocols.PietrzakVDF
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Planar.PlaneWord.Reduction
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.AlonPerturbedIdentityAndXorSplitting
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.TwoDim
 public import CslibFrontier.Languages.Probabilistic.Traverse.FindM
 public import CslibFrontier.Computability.PCP.TwoProverGame.Naimark
 public import CslibFrontier.Crypto.Protocols.UOV.HashAndSignPolyTime.Conservation
