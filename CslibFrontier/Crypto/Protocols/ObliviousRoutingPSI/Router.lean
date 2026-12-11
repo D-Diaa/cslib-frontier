@@ -22,7 +22,7 @@ garbled distance comparisons rather than this prefix router verbatim).
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter`: abstract `(cover, probe)` cover
-  family satisfying `(cover y ∩ Probe x).card ≤ 1`, with `hitSlot`, `route`, `comap`, and `pi`.
+  family satisfying `(cover y ∩ Probe x).card ≤ 1`, with `hitSlot`, `route`, and `comap`.
 * `Cslib.Crypto.Protocols.ObliviousRoutingPSI.NatInterval`,
   `Cslib.Crypto.Protocols.ObliviousRoutingPSI.prefixProbe`,
   `Cslib.Crypto.Protocols.ObliviousRoutingPSI.prefixRouter`,
@@ -38,8 +38,7 @@ garbled distance comparisons rather than this prefix router verbatim).
   `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.route_of_not_near`,
   `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ObliviousRouter.map_route_uniform`: exact key-masked
   slot routing and uniform routed slot distribution over independent key and pads `(k, u)`.
-* `Cslib.Crypto.Protocols.ObliviousRoutingPSI.prefixRouter_unique_hit`,
-  `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ballRouter_near_iff`,
+* `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ballRouter_near_iff`,
   `Cslib.Crypto.Protocols.ObliviousRoutingPSI.ballRouter_card_cover_le`: interval membership
   routing and `≤ 2 * (Nat.log 2 (2 * δ + 1) + 1)` receiver cover size.
 
@@ -51,8 +50,8 @@ garbled distance comparisons rather than this prefix router verbatim).
 
 ## References
 
-* [M. Richardson, M. Rosulek, K. Xu, *Privacy-Preserving Fuzzy Matching*, Cryptology ePrint Archive,
-  Paper 2024/1642][RichardsonRosulekXu2024]
+* [D. Richardson, M. Rosulek, J. Xu, *Fuzzy PSI via Oblivious Protocol Routing*,
+  Cryptology ePrint Archive, Paper 2024/1642][RichardsonRosulekXu2024]
 -/
 
 public section
@@ -102,10 +101,6 @@ variable (ρ : ObliviousRouter X Y Addr ι)
 
 /-- Routed closeness: `∃ a ∈ cover y, a ∈ probeSet x`. -/
 @[expose] def near (x : X) (y : Y) : Prop := ∃ a ∈ ρ.cover y, a ∈ ρ.probeSet x
-
-/-- `|probeSet x| = |ι|`. -/
-theorem card_probeSet (x : X) : (ρ.probeSet x).card = Fintype.card ι :=
-  (Finset.card_image_of_injective _ (ρ.probe_injective x)).trans Finset.card_univ
 
 /-- Slot form of closeness. -/
 theorem near_iff_exists_slot {x : X} {y : Y} : ρ.near x y ↔ ∃ l, ρ.probe x l ∈ ρ.cover y := by
@@ -190,21 +185,15 @@ theorem slotEquiv_fst (o : Option ι) (p : G × (ι → G)) :
     simp only [slotEquiv, Equiv.coe_fn_mk, routeSlot, Option.some_inj, Function.update_apply,
       eq_comm]
 
-/-- Routed slots are exactly uniform: with a uniform key and uniform masks, every routing
-pattern yields uniform answers. -/
-theorem map_routeSlot_uniform [Fintype G] [Nonempty G] (o : Option ι) :
-    (uniformOfFintype (G × (ι → G))).map (fun p => routeSlot o p.1 p.2) =
-      uniformOfFintype (ι → G) := by
-  have h : (fun p : G × (ι → G) => routeSlot o p.1 p.2) = Prod.fst ∘ slotEquiv o :=
-    funext fun p => (slotEquiv_fst o p).symm
-  rw [h, ← PMF.map_comp, uniformOfFintype_map_equiv,
-    Cslib.Probability.PMF.uniformOfFintype_prod_map_fst]
-
 /-- Uniformity of the routing functionality for any sender/receiver pair. -/
 theorem map_route_uniform [Fintype G] [Nonempty G] (x : X) (y : Y) :
     (uniformOfFintype (G × (ι → G))).map (fun p => ρ.route x y p.1 p.2) =
-      uniformOfFintype (ι → G) :=
-  map_routeSlot_uniform _
+      uniformOfFintype (ι → G) := by
+  have h : (fun p : G × (ι → G) => ρ.route x y p.1 p.2) =
+      Prod.fst ∘ slotEquiv (ρ.hitSlot x y) :=
+    funext fun p => (slotEquiv_fst (ρ.hitSlot x y) p).symm
+  rw [h, ← PMF.map_comp, uniformOfFintype_map_equiv,
+    Cslib.Probability.PMF.uniformOfFintype_prod_map_fst]
 
 /-- Pull back a router along a map of receiver items. -/
 @[expose] def comap {Y' : Type*} (f : Y' → Y) : ObliviousRouter X Y' Addr ι where
@@ -212,25 +201,6 @@ theorem map_route_uniform [Fintype G] [Nonempty G] (x : X) (y : Y) :
   probe := ρ.probe
   probe_injective := ρ.probe_injective
   card_inter_le_one x y := ρ.card_inter_le_one x (f y)
-
-/-- **Multi-dimensional product router** (`L_∞` boxes): coordinatewise covers and probes. -/
-@[expose] def pi (d : ℕ) : ObliviousRouter (Fin d → X) (Fin d → Y) (Fin d → Addr) (Fin d → ι) :=
-  ofSlots (fun y => Fintype.piFinset fun c => ρ.cover (y c))
-    (fun x l c => ρ.probe (x c) (l c))
-    (fun x _ _ h => funext fun c => ρ.probe_injective (x c) (congrFun h c))
-    (fun _ _ _ _ h h' => funext fun c =>
-      ρ.hit_unique (Fintype.mem_piFinset.1 h c) (Fintype.mem_piFinset.1 h' c))
-
-omit [DecidableEq ι] in
-/-- The product router routes exactly the coordinatewise-near (`L_∞`-box) pairs. -/
-theorem pi_near_iff (d : ℕ) {x : Fin d → X} {y : Fin d → Y} :
-    (ρ.pi d).near x y ↔ ∀ c, ρ.near (x c) (y c) := by
-  rw [near_iff_exists_slot]
-  simp only [ρ.near_iff_exists_slot]
-  change (∃ l : Fin d → ι, (fun c => ρ.probe (x c) (l c)) ∈
-    Fintype.piFinset fun c => ρ.cover (y c)) ↔ _
-  simp only [Fintype.mem_piFinset]
-  exact (Classical.skolem (p := fun c l => ρ.probe (x c) l ∈ ρ.cover (y c))).symm
 
 end ObliviousRouter
 
@@ -287,16 +257,6 @@ prefixes. -/
 theorem prefixRouter_near_iff {w : ℕ} {x : Fin (2 ^ w)} {I : NatInterval} :
     (prefixRouter w).near x I ↔ I.lo ≤ x ∧ (x : ℕ) ≤ I.hi :=
   (prefixRouter w).near_iff_exists_slot.trans (prefix_near_iff w x I).symm
-
-/-- **Prefix-router unique hit**: if `x ∈ [lo, hi]`, exactly one of the `w + 1` levels hits and
-returns the routing key while the other `w` levels return their masks; otherwise all `w + 1`
-levels return their masks. -/
-theorem prefixRouter_unique_hit {G : Type*} (w lo hi : ℕ) (x : Fin (2 ^ w)) :
-    ((lo ≤ x ∧ (x : ℕ) ≤ hi) → ∃! l, prefixProbe w x l ∈ (prefixRouter w).cover ⟨lo, hi⟩ ∧
-        ∀ (k : G) u, (prefixRouter w).route x ⟨lo, hi⟩ k u = Function.update u l k) ∧
-      (¬ (lo ≤ x ∧ (x : ℕ) ≤ hi) → ∀ (k : G) u, (prefixRouter w).route x ⟨lo, hi⟩ k u = u) :=
-  ⟨fun h => (prefixRouter w).route_unique_hit (prefixRouter_near_iff.2 h),
-    fun h k u => (prefixRouter w).route_of_not_near (mt prefixRouter_near_iff.1 h) k u⟩
 
 /-- **1D fuzzy ball router**: receiver centers `y` with radius `δ`, routed as the interval
 `[y - δ, y + δ]` through `prefixRouter`. -/
