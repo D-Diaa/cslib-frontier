@@ -208,7 +208,10 @@ noncomputable def additiveReal {d q n : ℕ} [NeZero q]
 
 /-- Simulator for honest partial decryptions given only `(ct, target_pub, s_C)` (no knowledge of
 `s` or ciphertext error `e`): draws fresh uniform shares outside `{h*} ∪ C` and sets `h*`'s
-partial decryption so that all partial decryptions combine to `ct.body - target_pub + smudging`. -/
+partial decryption so that, together with partial decryptions `partialScaled scale ct (s_j) e_sm_j`
+for all `j ≠ h*`, the partial decryptions sum to
+`ct.body - target_pub + castPoly (scale • ∑ j, e_sm_j)` and `combine` yields
+`target_pub - castPoly (scale • ∑ j, e_sm_j)`. -/
 private noncomputable def additiveSimOfCorrupt {d q n : ℕ} [NeZero q]
     (scale : ℤ) (B_sm : ℕ) (ct : Ciphertext d q) (target_pub : Negacyclic (ZMod q) d)
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ)
@@ -461,8 +464,11 @@ noncomputable def replicatedReal {d q : ℕ} [NeZero q]
 
 /-- Simulator for honest partial decryptions in `replicatedAccessScheme` given only
 `(ct, target_pub, s_C)` (no knowledge of `s` or ciphertext error `e`): extracts `vis` from `s_C`,
-samples remaining hidden shares outside `T*` uniformly, and sets `h*`'s partial decryption so that
-the total combines to `ct.body - target_pub + castPoly (scale • e_sm_{h*})`. -/
+samples remaining hidden shares outside `T*` uniformly, and sets `h*`'s partial decryption so that,
+together with `partialScaled scale ct (eff j) (e_sm j)` on `S.erase h*`, the sum over the
+combining set `S` equals `ct.body - target_pub + castPoly (scale • ∑ j ∈ S, e_sm j)` and
+`combine` evaluates to `target_pub - castPoly (scale • ∑ j ∈ S, e_sm j)`, including every
+participating party's smudging term. -/
 private noncomputable def replicatedSimOfCorrupt {d q : ℕ} [NeZero q]
     (A : AccessStructure Party) [DecidablePred A.authorized]
     (S : Finset Party) (hS : A.authorized S) (scale : ℤ) (B_sm : ℕ)
