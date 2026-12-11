@@ -535,57 +535,45 @@ private theorem concreteIBE_hpre :
   set R := concreteIBERepair A
   obtain ⟨b₀, hb₀⟩ := concreteIBERepair_good A u
   let fib := {b : Fin 36 → Bool // gpvSyndromeOf R (concreteIBEBitVec b) = u}
-  have : Nonempty fib := ⟨⟨b₀, hb₀⟩⟩
-  have hne : Nonempty {b : Fin 36 → Bool // gpvSyndromeOf R (concreteIBEBitVec b) = u} :=
-    ⟨⟨b₀, hb₀⟩⟩
+  have hne : Nonempty fib := ⟨⟨b₀, hb₀⟩⟩
   have heval : ProbComp.eval (concreteIBETrapdoor.samplePre R u) =
       ((PMF.uniformOfFintype fib).map Subtype.val).map concreteIBEBitVec := by
     simp only [concreteIBETrapdoor, fib]
     rw [dite_eq_left hne, ProbComp.eval_map, ProbComp.eval_uniform]
     exact (PMF.map_comp _ _ _).symm
-  let P : PMF ((Fin 1 → ZMod (2 ^ 8)) × (Fin 36 → ℤ)) :=
-    (PMF.uniformOfFintype (Fin 36 → Bool)).map fun b =>
-      (gpvSyndromeOf R (concreteIBEBitVec b), concreteIBEBitVec b)
   let Q : PMF ((Fin 1 → ZMod (2 ^ 8)) × (Fin 36 → Bool)) :=
-    (PMF.uniformOfFintype (Fin 36 → Bool)).map fun b =>
-      (gpvSyndromeOf R (concreteIBEBitVec b), b)
-  have hP : gpvJointDist concreteIBED R = P := by
-    simp [gpvJointDist, concreteIBED, P, PMF.map_comp, Function.comp_def]
-  have hPQ_fst : P.map Prod.fst = Q.map Prod.fst := by
-    simp [P, Q, PMF.map_comp, Function.comp_def]
+    (PMF.uniformOfFintype (Fin 36 → Bool)).map fun b => (gpvSyndromeOf R (concreteIBEBitVec b), b)
+  have hP : gpvJointDist concreteIBED R = Q.map (Prod.map id concreteIBEBitVec) := by
+    simp [gpvJointDist, concreteIBED, Q, PMF.map_comp, Function.comp_def, Prod.map]
   have hsuppQ : u ∈ (Q.map Prod.fst).support := by
     simp only [Q, PMF.map_comp, Function.comp_def, PMF.mem_support_map_iff]
     exact ⟨b₀, PMF.mem_support_uniformOfFintype b₀, hb₀⟩
-  have hsuppP : u ∈ (P.map Prod.fst).support := hPQ_fst ▸ hsuppQ
-  have hcond_eq : PMF.conditionalSnd P u = (PMF.conditionalSnd Q u).map concreteIBEBitVec := by
+  have hPQ_fst : (gpvJointDist concreteIBED R).map Prod.fst = Q.map Prod.fst := by
+    simp [hP, PMF.map_comp, Function.comp_def]
+  have hcond_eq : gpvCondPre concreteIBED R u = (PMF.conditionalSnd Q u).map concreteIBEBitVec := by
     ext y
-    rw [PMF.conditionalSnd_apply P u hsuppP y, hPQ_fst]
-    conv_rhs => rw [PMF.map_apply]
+    rw [gpvCondPre, PMF.conditionalSnd_apply _ u (hPQ_fst ▸ hsuppQ), hPQ_fst]
     by_cases hy : ∃ b, concreteIBEBitVec b = y
     · rcases hy with ⟨b, rfl⟩
-      have hPQ_apply : P (u, concreteIBEBitVec b) = Q (u, b) := by
-        simp only [P, Q, PMF.map_apply]
-        refine tsum_congr fun b' => ?_
-        simp only [Prod.mk.injEq, concreteIBEBitVec_injective.eq_iff]
-      rw [hPQ_apply, ← PMF.conditionalSnd_apply Q u hsuppQ b]
-      symm
-      simp only [concreteIBEBitVec_injective.eq_iff, tsum_ite_eq']
-    · have hP0 : P (u, y) = 0 := by
-        simp only [P, PMF.map_apply]
-        exact tsum_eq_zero_iff.mpr fun b' =>
-          ite_eq_right fun h => hy ⟨b', (congrArg Prod.snd h).symm⟩
-      rw [hP0, ENNReal.zero_div]
-      symm
-      exact tsum_eq_zero_iff.mpr fun b' => ite_eq_right fun h => hy ⟨b', h.symm⟩
-  have hfib := PMF.conditionalSnd_uniform_map (fun b => gpvSyndromeOf R (concreteIBEBitVec b)) u
-  rw [gpvCondPre, hP, heval, hcond_eq, hfib]
-  have hclose : ∀ (I₁ I₂ : Fintype fib) (N₁ N₂ : Nonempty fib),
-      CloseTo (((@PMF.uniformOfFintype fib I₁ N₁).map Subtype.val).map concreteIBEBitVec)
-        (((@PMF.uniformOfFintype fib I₂ N₂).map Subtype.val).map concreteIBEBitVec) 0 := by
-    intro I₁ I₂ N₁ N₂
-    cases Subsingleton.elim I₁ I₂
-    exact CloseTo.refl _
-  exact hclose _ _ _ _
+      have hinj : Function.Injective (Prod.map (id : (Fin 1 → ZMod (2 ^ 8)) → _)
+          concreteIBEBitVec) := Function.Injective.prodMap Function.injective_id
+        concreteIBEBitVec_injective
+      have hq : (PMF.map (Prod.map id concreteIBEBitVec) Q) (u, concreteIBEBitVec b) = Q (u, b) :=
+        PMF.map_apply_of_injective Q hinj (u, b)
+      rw [hP, hq, ← PMF.conditionalSnd_apply Q u hsuppQ b,
+        PMF.map_apply_of_injective _ concreteIBEBitVec_injective]
+    · have hP0 : (gpvJointDist concreteIBED R) (u, y) = 0 :=
+        (PMF.apply_eq_zero_iff _ _).mpr fun h => by
+          obtain ⟨p, _, hp⟩ := (PMF.mem_support_map_iff _ _ _).mp (hP ▸ h)
+          exact hy ⟨p.2, congrArg Prod.snd hp⟩
+      have hQ0 : ((PMF.conditionalSnd Q u).map concreteIBEBitVec) y = 0 :=
+        (PMF.apply_eq_zero_iff _ _).mpr fun h => by
+          obtain ⟨b, _, hb⟩ := (PMF.mem_support_map_iff _ _ _).mp h
+          exact hy ⟨b, hb⟩
+      rw [hP0, ENNReal.zero_div, hQ0]
+  rw [heval, hcond_eq,
+    PMF.conditionalSnd_uniform_map (fun b => gpvSyndromeOf R (concreteIBEBitVec b)) u]
+  convert CloseTo.refl _
 
 private theorem concreteIBE_hsyn :
     CloseTo
@@ -626,96 +614,70 @@ private theorem concreteIBE_hsyn :
     norm_num
   exact (PMF.dist_map_le _ _ (f ∘ pkPair)).trans (hdist.trans_eq (by norm_num))
 
-private theorem concreteIBE_badSet_le :
-    (PMF.uniformOfFintype (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8)))).toOuterMeasure
-      {A | ¬ concreteIBEGoodMatrix A} ≤ ((1 / 128 : ℝ≥0) : ℝ≥0∞) := by
-  let μM := PMF.uniformOfFintype (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8)))
-  let badSet : Set (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8))) :=
-    {A | ¬ concreteIBEGoodMatrix A}
-  let E : Set (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8)) × (Fin 1 → ZMod (2 ^ 8))) :=
-    {p | gpvSyndromeDist concreteIBED p.1 p.2 = 0}
-  have hsyn0 :
-      (μM.bind fun A => (gpvSyndromeDist concreteIBED A).map (A, ·)).toOuterMeasure E = 0 := by
-    rw [PMF.toOuterMeasure_apply]
-    refine tsum_eq_zero_iff.mpr fun p => ?_
-    by_cases hp : p ∈ E
-    · simp only [Set.indicator_of_mem hp, PMF.bind_apply, PMF.map_apply, tsum_eq_zero_iff,
-        mul_eq_zero, ite_eq_right_iff]
-      intro A
-      right
-      intro u hpu
-      subst hpu
-      exact hp
-    · simp [Set.indicator_of_notMem hp]
-  have hleft :
-      μM.toOuterMeasure badSet * (256 : ℝ≥0∞)⁻¹ ≤
-        (μM.bind fun A =>
-          (PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 8))).map (A, ·)).toOuterMeasure E := by
-    rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_right]
-    refine tsum_le_tsum fun A => ?_
-    by_cases hA : A ∈ badSet
-    · rw [Set.indicator_of_mem hA]
-      gcongr
-      have hex : ∃ u, gpvSyndromeDist concreteIBED A u = 0 := by
-        obtain ⟨u, hu⟩ := not_forall.mp hA
-        refine ⟨u, ?_⟩
-        simp only [gpvSyndromeDist, gpvJointDist, concreteIBED, PMF.map_comp,
-          Function.comp_def, PMF.map_apply]
-        exact tsum_eq_zero_iff.mpr fun b => ite_eq_right fun heq => hu ⟨b, heq.symm⟩
-      obtain ⟨u, hu⟩ := hex
-      have hsing : ((PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 8))).map (A, ·)) (A, u) =
-          (256 : ℝ≥0∞)⁻¹ := by
-        simp [PMF.map_apply, Prod.mk.injEq, PMF.uniformOfFintype_apply]
-      calc (256 : ℝ≥0∞)⁻¹
-          = ((PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 8))).map (A, ·)).toOuterMeasure
-              {(A, u)} :=
-            by rw [PMF.toOuterMeasure_apply_singleton, hsing]
-        _ ≤ ((PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 8))).map (A, ·)).toOuterMeasure E :=
-            ((PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 8))).map (A, ·)).toOuterMeasure.mono
-              (Set.singleton_subset_iff.mpr hu)
-    · simp [Set.indicator_of_notMem hA]
-  have hmul := (hleft.trans (concreteIBE_hsyn E)).trans_eq (by rw [hsyn0, zero_add])
-  have hrhs : ((1 / 32768 : ℝ≥0) : ℝ≥0∞) =
-      ((1 / 128 : ℝ≥0) : ℝ≥0∞) * (256 : ℝ≥0∞)⁻¹ := by
-    rw [show (256 : ℝ≥0∞) = ((256 : ℝ≥0) : ℝ≥0∞) by norm_cast, ← ENNReal.coe_inv (by norm_num),
-      ← ENNReal.coe_mul, ENNReal.coe_inj]
-    norm_num
-  rw [hrhs, mul_comm (μM.toOuterMeasure badSet),
-    mul_comm ((1 / 128 : ℝ≥0) : ℝ≥0∞)] at hmul
-  exact (ENNReal.mul_le_mul_iff_right (a := (256 : ℝ≥0∞)⁻¹) (by simp) (by simp)).mp hmul
-
 private theorem concreteIBE_hkey :
     CloseTo ((ProbComp.eval concreteIBETrapdoor.trapGen).map Prod.fst)
       (PMF.uniformOfFintype (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8))))
       ((1 / 128 : ℝ≥0) : ℝ≥0∞) := by
   let μM := PMF.uniformOfFintype (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8)))
-  let badSet : Set (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8))) :=
-    {A | ¬ concreteIBEGoodMatrix A}
-  have hsymm : CloseTo μM ((ProbComp.eval concreteIBETrapdoor.trapGen).map Prod.fst)
-      ((1 / 128 : ℝ≥0) : ℝ≥0∞) := by
-    rw [closeTo_iff_tsum_tsub_le]
-    have hfst : (ProbComp.eval concreteIBETrapdoor.trapGen).map Prod.fst =
-        μM.map concreteIBERepair := by
-      simp only [concreteIBETrapdoor, ProbComp.eval_bind, ProbComp.eval_pure,
-        LWE.eval_sampleMatrix, PMF.map_bind, PMF.pure_map, Function.comp_def, μM]
-      rfl
-    rw [hfst]
-    calc ∑' A, (μM A - (μM.map concreteIBERepair) A)
-        ≤ ∑' A, Set.indicator badSet μM A := by
-          refine tsum_le_tsum fun A => ?_
-          by_cases hA : A ∈ badSet
-          · rw [Set.indicator_of_mem hA]
-            exact tsub_le_self
-          · rw [Set.indicator_of_notMem hA]
-            have hgood : concreteIBEGoodMatrix A := by
-              simpa [badSet] using hA
-            have hrep : concreteIBERepair A = A := by classical simp [concreteIBERepair, hgood]
-            have hle : μM A ≤ (μM.map concreteIBERepair) A := by
-              simpa [hrep] using PMF.le_map_apply μM concreteIBERepair A
-            exact (tsub_eq_zero_of_le hle).le
-      _ = μM.toOuterMeasure badSet := (PMF.toOuterMeasure_apply μM badSet).symm
-      _ ≤ ((1 / 128 : ℝ≥0) : ℝ≥0∞) := concreteIBE_badSet_le
-  exact hsymm.symm
+  let μU := PMF.uniformOfFintype (Fin 1 → ZMod (2 ^ 8))
+  let badSet : Set _ := {A | ¬ concreteIBEGoodMatrix A}
+  let E : Set (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8)) × (Fin 1 → ZMod (2 ^ 8))) :=
+    {p | gpvSyndromeDist concreteIBED p.1 p.2 = 0}
+  have hsyn0 : (μM.bind fun A => (gpvSyndromeDist concreteIBED A).map (A, ·)).toOuterMeasure E =
+      0 := by
+    rw [PMF.toOuterMeasure_apply]
+    refine tsum_eq_zero_iff.mpr fun ⟨A, u⟩ => ?_
+    by_cases hp : (A, u) ∈ E
+    · simp only [Set.indicator_of_mem hp, PMF.bind_apply, PMF.map_apply, tsum_eq_zero_iff,
+        mul_eq_zero, ite_eq_right_iff]
+      exact fun _ => Or.inr fun _ hpu => by
+        cases hpu
+        exact hp
+    · simp [Set.indicator_of_notMem hp]
+  have hleft : μM.toOuterMeasure badSet * (256 : ℝ≥0∞)⁻¹ ≤
+      (μM.bind fun A => μU.map (A, ·)).toOuterMeasure E := by
+    rw [PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_right]
+    refine tsum_le_tsum fun A => ?_
+    by_cases hA : A ∈ badSet
+    · obtain ⟨u, hu⟩ := not_forall.mp hA
+      have huE : (A, u) ∈ E := (PMF.apply_eq_zero_iff _ _).mpr fun hm => by
+        simp only [gpvSyndromeDist, gpvJointDist, concreteIBED, PMF.map_comp,
+          Function.comp_def, PMF.mem_support_map_iff] at hm
+        obtain ⟨b, _, hb⟩ := hm
+        exact hu ⟨b, hb⟩
+      rw [Set.indicator_of_mem hA]
+      gcongr
+      exact (by
+        rw [PMF.toOuterMeasure_apply_singleton]
+        simp [μU, PMF.map_apply, Prod.mk.injEq, PMF.uniformOfFintype_apply] :
+          (256 : ℝ≥0∞)⁻¹ = (μU.map (A, ·)).toOuterMeasure {(A, u)}).trans_le
+        ((μU.map (A, ·)).toOuterMeasure.mono (Set.singleton_subset_iff.mpr huE))
+    · simp [Set.indicator_of_notMem hA]
+  have hmul := (hleft.trans (concreteIBE_hsyn E)).trans_eq (by rw [hsyn0, zero_add])
+  have hrhs : ((1 / 32768 : ℝ≥0) : ℝ≥0∞) = (256 : ℝ≥0∞)⁻¹ * ((1 / 128 : ℝ≥0) : ℝ≥0∞) := by
+    rw [show (256 : ℝ≥0∞) = ((256 : ℝ≥0) : ℝ≥0∞) by norm_cast, ← ENNReal.coe_inv (by norm_num),
+      ← ENNReal.coe_mul, ENNReal.coe_inj]
+    norm_num
+  rw [hrhs, mul_comm (μM.toOuterMeasure badSet)] at hmul
+  have hbad : μM.toOuterMeasure badSet ≤ ((1 / 128 : ℝ≥0) : ℝ≥0∞) :=
+    (ENNReal.mul_le_mul_iff_right (a := (256 : ℝ≥0∞)⁻¹) (by simp) (by simp)).mp hmul
+  have hfst : (ProbComp.eval concreteIBETrapdoor.trapGen).map Prod.fst =
+      μM.map concreteIBERepair := by
+    simp only [concreteIBETrapdoor, ProbComp.eval_bind, ProbComp.eval_pure,
+      LWE.eval_sampleMatrix, PMF.map_bind, PMF.pure_map, Function.comp_def, μM]
+    rfl
+  exact CloseTo.symm (by
+    rw [closeTo_iff_tsum_tsub_le, hfst]
+    refine (tsum_le_tsum fun A => ?_).trans (PMF.toOuterMeasure_apply μM badSet ▸ hbad)
+    by_cases hA : A ∈ badSet
+    · rw [Set.indicator_of_mem hA]
+      exact tsub_le_self
+    · rw [Set.indicator_of_notMem hA]
+      have hrep : concreteIBERepair A = A := by
+        classical
+        simp [concreteIBERepair, show concreteIBEGoodMatrix A by simpa [badSet] using hA]
+      exact (tsub_eq_zero_of_le
+        ((PMF.le_map_apply μM concreteIBERepair A).trans_eq (congrArg _ hrep))).le)
 
 private theorem concreteIBE_noise_ne_uniform :
     LWE.noiseLaw 8 1 ≠ PMF.uniformOfFintype (ZMod (2 ^ 8)) := by
@@ -788,28 +750,21 @@ private theorem witness_gpvIBE_exposed_unfold
     let zeroAdv : GPVIBEAdversary 1 36 8 (Fin 2) :=
       { choose := fun _ => pure ⟨(0 : Fin 2), false, true, []⟩
         guess := fun _ _ => pure false }
-    gpvIBELWEProb 1 1 concreteIBED sampleConcreteIBEAdv =
-      Game.advantage
-        ((LWE.publicMatrixLaw 1 37 (LWE.noiseLaw 8 1)).bind
-          (gpvIBELWEAdv 1 concreteIBED sampleConcreteIBEAdv))
-        ((PMF.uniformOfFintype (_root_.Matrix (Fin 37) (Fin 2) (ZMod (2 ^ 8)))).bind
-          (gpvIBELWEAdv 1 concreteIBED sampleConcreteIBEAdv)) ∧
+    gpvIBELWEProb 1 1 concreteIBED zeroAdv = 0 ∧
       gpvIBELWEAdv 1 concreteIBED zeroAdv M = PMF.uniformOfFintype Bool ∧
-      (gpvIBEGame3 (n := 1) (m := 36) (w := 8) (ID := Fin 2) concreteIBED 1
-        sampleConcreteIBEAdv false =
-        (PMF.uniformOfFintype (_root_.Matrix (Fin 36) (Fin 1) (ZMod (2 ^ 8)))).bind fun A =>
-          gpvIBEGameCore 1 A (gpvSyndromeDist concreteIBED A)
-            (gpvCondPre concreteIBED A) sampleConcreteIBEAdv false) ∧
+      gpvIBEGame3 (n := 1) (m := 36) (w := 8) (ID := Fin 2) concreteIBED 1 zeroAdv false =
+        PMF.pure false ∧
       gpvIBEGame4a (n := 1) (m := 36) (w := 8) (ID := Fin 2) concreteIBED 1 1 zeroAdv false =
         PMF.pure false := by
   intro zeroAdv
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · unfold gpvIBELWEProb
-    rfl
-  · simp only [gpvIBELWEAdv, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
+  have hadv_fun : gpvIBELWEAdv 1 concreteIBED zeroAdv =
+      fun _ => PMF.uniformOfFintype Bool := funext fun N => by
+    simp only [gpvIBELWEAdv, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
       PMF.bind_const, ite_self, Bool.false_xor, PMF.bind_pure]
-  · unfold gpvIBEGame3
-    rfl
+  refine ⟨?_, congrFun hadv_fun M, ?_, ?_⟩
+  · simp only [gpvIBELWEProb, hadv_fun, PMF.bind_const, Game.advantage_self]
+  · simp only [gpvIBEGame3, gpvIBEGameCore, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
+      ite_self, PMF.bind_const]
   · simp only [gpvIBEGame4a, zeroAdv, ProbOracleComp.runWith_pure, PMF.pure_map,
       PMF.bind_const, ite_self]
 

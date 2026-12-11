@@ -196,6 +196,12 @@ theorem gpvMemoize_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
     obtain ⟨p, hp, he⟩ := List.mem_map.mp hmem
     exact bne_iff_ne.mp (List.lookup_eq_none_iff.mp hlk p hp) he.symm
 
+private theorem gpvReverse_cons_getElem {α : Type} (x : α) (xs : List α) {i : ℕ}
+    (h : i < xs.length) :
+    ((x :: xs).reverse[i]'(by simp [Nat.lt_succ_of_lt h])) = xs.reverse[i]'(by simpa using h) := by
+  simp only [List.reverse_cons]
+  exact List.getElem_append_left (by simpa using h)
+
 /-- Extending a cache preserves target-key status at earlier slots. -/
 theorem gpvIsTargetKey_mono_cons {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
     {iStar : Fin (q_1 + 1)} {id : ID} (x : ID × (Fin n → ZMod (2 ^ w)))
@@ -204,12 +210,8 @@ theorem gpvIsTargetKey_mono_cons {hCache : List (ID × (Fin n → ZMod (2 ^ w)))
   unfold gpvIsTargetKey at h ⊢
   split_ifs at h with hlt
   have hlt' : iStar.val < (x :: hCache).length := Nat.lt_succ_of_lt hlt
-  rw [dite_eq_left hlt']
-  have hget : ((x :: hCache).reverse[iStar.val]'(by simpa using hlt')) =
-      hCache.reverse[iStar.val]'(by simpa using hlt) := by
-    simp only [List.reverse_cons]
-    exact List.getElem_append_left (by simpa using hlt)
-  rwa [hget]
+  rw [dite_eq_left hlt', gpvReverse_cons_getElem x hCache hlt]
+  exact h
 
 /-- Prepending a fresh key matches `gpvIsTargetKey` iff `hCache.length = iStar.val`. -/
 theorem gpvIsTargetKey_cons_self {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
@@ -219,22 +221,14 @@ theorem gpvIsTargetKey_cons_self {hCache : List (ID × (Fin n → ZMod (2 ^ w)))
   unfold gpvIsTargetKey
   by_cases hlt : iStar.val < hCache.length
   · have hlt' : iStar.val < ((id, u) :: hCache).length := Nat.lt_succ_of_lt hlt
-    rw [dite_eq_left hlt']
-    have hget : (((id, u) :: hCache).reverse[iStar.val]'(by simpa using hlt')) =
-        hCache.reverse[iStar.val]'(by simpa using hlt) := by
-      simp only [List.reverse_cons]
-      exact List.getElem_append_left (by simpa using hlt)
-    rw [hget]
+    rw [dite_eq_left hlt', gpvReverse_cons_getElem (id, u) hCache hlt]
     have hne : (hCache.reverse[iStar.val]'(by simpa using hlt)).1 ≠ id := fun heq =>
       bne_iff_ne.mp (List.lookup_eq_none_iff.mp hnone _
         (List.mem_reverse.mp (List.getElem_mem (by simpa using hlt)))) heq.symm
     simp only [decide_eq_false hne, decide_eq_false (Nat.ne_of_gt hlt)]
   · by_cases heq : hCache.length = iStar.val
-    · have hlt' : iStar.val < ((id, u) :: hCache).length := by simp [← heq]
-      rw [dite_eq_left hlt']
-      have hget : (((id, u) :: hCache).reverse[iStar.val]'(by simpa using hlt')).1 = id := by
-        simp [List.reverse_cons, ← heq]
-      simp only [hget, decide_true, heq]
+    · rw [dite_eq_left (by simp [← heq] : iStar.val < ((id, u) :: hCache).length)]
+      simp [List.reverse_cons, ← heq]
     · have hnot : ¬(iStar.val < ((id, u) :: hCache).length) := by
         simp only [List.length_cons]
         omega
@@ -248,21 +242,14 @@ theorem gpvIsTargetKey_cons_ne {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
   unfold gpvIsTargetKey
   by_cases hlt : iStar.val < hCache.length
   · have hlt' : iStar.val < ((id, u) :: hCache).length := Nat.lt_succ_of_lt hlt
-    rw [dite_eq_left hlt', dite_eq_left hlt]
-    have hget : (((id, u) :: hCache).reverse[iStar.val]'(by simpa using hlt')) =
-        hCache.reverse[iStar.val]'(by simpa using hlt) := by
-      simp only [List.reverse_cons]
-      exact List.getElem_append_left (by simpa using hlt)
-    rw [hget]
+    rw [dite_eq_left hlt', dite_eq_left hlt, gpvReverse_cons_getElem (id, u) hCache hlt]
   · rw [dite_eq_right hlt]
     by_cases hlt' : iStar.val < ((id, u) :: hCache).length
     · have heq : iStar.val = hCache.length := by
         simp only [List.length_cons] at hlt'
         omega
       rw [dite_eq_left hlt']
-      have hget : (((id, u) :: hCache).reverse[iStar.val]'(by simpa using hlt')).1 = id := by
-        simp [List.reverse_cons, heq]
-      simp only [hget, decide_eq_false (Ne.symm hne)]
+      simp [List.reverse_cons, heq, decide_eq_false (Ne.symm hne)]
     · rw [dite_eq_right hlt']
 
 private theorem gpvTargetSlot_eq_iff_isTargetKey_mem
@@ -291,13 +278,10 @@ private theorem gpvTargetSlot_eq_iff_isTargetKey_mem
     have hget0 : ((hCache.map Prod.fst).reverse[iStar.val]'(by simpa using hval ▸ hidx_lt)) =
         idStar := by
       have h1 := List.getElem_idxOf (xs := (hCache.map Prod.fst).reverse)
-        (h := by
-          rw [hrev_len]
-          exact hidx_lt)
+        (h := by simpa [hrev_len] using hidx_lt)
       have h2 : (hCache.map Prod.fst).reverse[iStar.val]'(by simpa using hval ▸ hidx_lt) =
           (hCache.map Prod.fst).reverse[(hCache.map Prod.fst).reverse.idxOf idStar]'(by
-            rw [hrev_len]
-            exact hidx_lt) := by
+            simpa [hrev_len] using hidx_lt) := by
         congr 1
         exact hval.symm
       exact h2.trans h1
@@ -310,15 +294,14 @@ private theorem gpvTargetSlot_eq_iff_isTargetKey_mem
     · rw [dite_eq_left hlt] at htar
       have heq_id : (hCache.reverse[iStar.val]'(by simpa using hlt)).1 = idStar :=
         of_decide_eq_true htar
-      apply Fin.ext
-      dsimp only
       have hget1 : (hCache.reverse.map Prod.fst)[iStar.val]'(by simp [hlt]) = idStar := by
         rw [List.getElem_map]
         exact heq_id
       have hget : ((hCache.map Prod.fst).reverse)[iStar.val]'(by simp [hlt]) = idStar := by
         simpa only [List.map_reverse] using hget1
-      have hidx_eq := hrev_nd.idxOf_getElem iStar.val (by simp [hlt])
-      rwa [hget] at hidx_eq
+      exact Fin.ext (by
+        have h := hrev_nd.idxOf_getElem iStar.val (by simp [hlt])
+        rwa [hget] at h)
     · exact absurd hnone hlook_ne
 
 /-- Exact characterization of `gpvTargetSlot = iStar` in terms of `gpvIsTargetKey` and cache

@@ -697,9 +697,10 @@ private theorem gpvGame4a2_simulates_sim2 (D : PMF (Fin m → ℤ))
                   (gpvExpandSimCache_props_none D A kC t2 hlk hc').1])
     prog (st₀, false) hst₀
   have hmap := congrArg (PMF.map fun (b, (_, ab₂)) => if ab₂ then false else b) hsim
-  have hconst (a : Bool × (GPVIBEState n m w ID × Bool)) :
-      (gpvExpandSimCache D A a.2.1.kCache t2 a.2.1.hCache).map
-        (fun _ => if a.2.2 then false else a.1) = PMF.pure (if a.2.2 then false else a.1) :=
+  have hconst (b : Bool) (hC : List (ID × (Fin n → ZMod (2 ^ w))))
+      (kC : List (ID × (Fin m → ℤ))) (ab₂ : Bool) :
+      (gpvExpandSimCache D A kC t2 hC).map
+        (fun _ => if ab₂ then false else b) = PMF.pure (if ab₂ then false else b) :=
     PMF.map_const _ _
   simpa [t2, PMF.map_bind, PMF.bind_map, PMF.map_comp, Function.comp_def, hconst, PMF.map] using
     hmap
@@ -928,8 +929,9 @@ private theorem gpvIBE_realLWE_eq_xor (η q_1 : ℕ) (D : PMF (Fin m → ℤ))
   simp only [LWE.noiseLaw, LWE.publicMatrix, Fin.cons_zero, Fin.cons_succ, pmf_norm]
   simp_rw [← DualRegev.uniform_split_publicKey_bind]
   pmf_swap with bit B iStar out
+  rcases out with ⟨⟨idS, m₀, m₁, st⟩, hC, ab⟩
   by_cases hcond :
-      (out.2.2 || !decide (gpvTargetSlot q_1 (out.2.1.map Prod.fst) out.1.idStar = iStar)) = true
+      (ab || !decide (gpvTargetSlot q_1 (hC.map Prod.fst) idS = iStar)) = true
   · simp [hcond, PMF.bind_const]
   · simp only [hcond, Bool.false_eq_true, ↓reduceIte, PMF.map_bind]
     pmf_swap with s x x₀
@@ -945,11 +947,12 @@ private theorem gpvIBE_unifLWE_eq_xor (q_1 : ℕ) (D : PMF (Fin m → ℤ))
   simp only [gpvIBELWEAdv, gpvIBEIdealCipherGame, _root_.Matrix.of_apply, Fin.cons_zero,
     Fin.cons_succ, pmf_norm]
   pmf_swap with bit A uSlot iStar out
+  rcases out with ⟨⟨idS, m₀, m₁, st⟩, hC, ab⟩
   by_cases hcond :
-      (out.2.2 || !decide (gpvTargetSlot q_1 (out.2.1.map Prod.fst) out.1.idStar = iStar)) = true
+      (ab || !decide (gpvTargetSlot q_1 (hC.map Prod.fst) idS = iStar)) = true
   · simp [hcond, PMF.bind_const]
   · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
-    let pad := LWE.encodeBit w (if bit then out.1.m₁ else out.1.m₀)
+    let pad := LWE.encodeBit w (if bit then m₁ else m₀)
     relabel_uniform (Equiv.mk
       (fun c : DualRegev.Ciphertext m w => (⟨c.vector, c.scalar + pad⟩ : DualRegev.Ciphertext m w))
       (fun c => ⟨c.vector, c.scalar - pad⟩)

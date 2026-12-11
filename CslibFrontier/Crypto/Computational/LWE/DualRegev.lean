@@ -335,7 +335,7 @@ theorem uniform_split_lweMatrix_pair {m n w : ℕ} :
   let e :
       ((Matrix (Fin m) (Fin n) (ZMod (2 ^ w)) × (Fin n → ZMod (2 ^ w))) × Ciphertext m w) ≃
         PublicKey n m w × Ciphertext m w :=
-    ⟨fun p => (⟨p.1.1, p.1.2⟩, p.2), fun p => ((p.1.matrix, p.1.syndrome), p.2),
+    ⟨fun ((A, uSlot), c) => (⟨A, uSlot⟩, c), fun (pk, c) => ((pk.matrix, pk.syndrome), c),
       fun ⟨⟨_, _⟩, _⟩ => rfl, fun ⟨_, _⟩ => rfl⟩
   rw [← uniform_split_lweMatrix (m := m) (n := n) (w := w)]
   symm
