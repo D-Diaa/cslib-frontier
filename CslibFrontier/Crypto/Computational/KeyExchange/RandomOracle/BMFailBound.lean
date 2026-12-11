@@ -552,7 +552,7 @@ private theorem bmValid_prefix_prob_sum_eq_one (P : ROMKeyAgreement Query Digest
       · rfl
 
 /-- Weighted sum of valid prefix-`k` fiber probabilities equals the scalar factor `c`. -/
-private theorem bmValid_prefix_const_prob_sum (P : ROMKeyAgreement Query Digest Msg Key)
+theorem bmValid_prefix_const_prob_sum (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
     [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
     (δ c : ℝ) (k : ℕ) (hk : k ≤ P.rounds) :
