@@ -30,10 +30,11 @@ tracked under `#12909`:
 * `adaptiveStrategy_hintAndHistory_isPolyTime`: `Q = 2` input-reading
   `AdaptiveQueryStrategy.IsPolyTime` witness branching dynamically on `hintWire` and prior
   `queryWires`.
-* `indexLeakingOfflineOnline_multiQueryAdvantage_eq_one`, `not_isMultiQueryCompPrivate_indexLeaking`,
-  and `not_isMultiQueryCompPrivate_hintPadLeaking`: negative privacy witnesses linked from
-  `manual/programs-crypto-and-probability/assumptions.md`, verifying that `IsMultiQueryCompPrivate`
-  rejects both direct index leakage and OTP mask smuggling through `(setupUploadWire, hintWire)`.
+* `indexLeakingOfflineOnline_multiQueryAdvantage_eq_one`,
+  `not_isMultiQueryCompPrivate_indexLeaking`, and `not_isMultiQueryCompPrivate_hintPadLeaking`:
+  negative privacy witnesses linked from `manual/programs-crypto-and-probability/assumptions.md`,
+  verifying that `IsMultiQueryCompPrivate` rejects both direct index leakage and OTP mask smuggling
+  through `(setupUploadWire, hintWire)`.
 -/
 
 set_option linter.privateModule false
@@ -155,16 +156,15 @@ private def fin2OfBool (b : Bool) : Fin 2 := if b then 1 else 0
 `hintWire.headD false`, and query 1 branches on the prior query wire `(hist 0).headD false`. -/
 private theorem adaptiveStrategy_hintAndHistory_isPolyTime
     {P : OfflineOnlineCPIR (Fin 2) Bool} (encCRS : ∀ κ, P.CRS κ ↪ List Bool) :
-    OfflineOnlineCPIR.AdaptiveQueryStrategy.IsPolyTime encCRS encFin2 fun _ =>
+    OfflineOnlineCPIR.AdaptiveQueryStrategy.IsPolyTime (Q := 2) encCRS encFin2 fun _ =>
       { choose := fun k _ _ hintWire hist =>
-          match k with
-          | ⟨0, _⟩ => fin2OfBool (hintWire.headD false)
-          | ⟨1, _⟩ => fin2OfBool ((hist ⟨0, by omega⟩).headD false) } := by
+          if h : k.val = 0 then fin2OfBool (hintWire.headD false)
+          else fin2OfBool ((hist ⟨0, Nat.pos_of_ne_zero h⟩).headD false) } := by
   have hfin2 : ComputableInPolyTime fin2OfBool encBool encFin2 := by
     refine ComputableInPolyTime.of_finite (encOut := encFin2) fin2OfBool
   intro k
   fin_cases k
-  · refine ⟨fun p => fin2OfBool (p.2.2.2.1.headD false), ?_, fun κ crs sw hw hist => rfl⟩
+  · refine ⟨fun p => fin2OfBool (p.2.2.2.1.headD false), ?_, fun κ crs sw hw hist => by simp⟩
     unfold OfflineOnlineCPIR.encAdaptiveInput
     realize_ppt
   · refine ⟨fun p => fin2OfBool ((p.2.2.2.2.headD []).headD false), ?_,
@@ -202,12 +202,14 @@ private theorem isCorrect_indexLeakingOfflineOnline : indexLeakingOfflineOnline.
   supp_cases htr with ⟨u, st, hst, rfl⟩
   cases u
   refine funext fun j => (OfflineOnlineCPIR.mem_support_runAdaptiveLoop_invariant
-    (P := indexLeakingOfflineOnline) (fun _ _ _ => True) trivial (fun k hk _ _ _ _ cst' qst qW hq => by
+    (P := indexLeakingOfflineOnline) (fun _ _ _ => True) trivial
+    (fun k hk _ _ _ _ cst' qst qW hq => by
       simp only [indexLeakingOfflineOnline, AdaptiveQueryStrategy.ofStatic, ProbComp.eval_pure,
-        PMF.support_pure, Set.mem_singleton_iff] at hq
+        PMF.support_pure] at hq
       rcases hq with ⟨rfl, rfl, rfl⟩
       refine ⟨trivial, ?_⟩
-      simp [indexLeakingOfflineOnline, Nat.mod_eq_of_lt (is ⟨k, hk⟩).isLt])
+      simp only [indexLeakingOfflineOnline, AdaptiveQueryStrategy.ofStatic, Decoder.decode_enc,
+        Nat.mod_eq_of_lt (is ⟨k, hk⟩).isLt, Fin.eta, List.headD_cons])
     Q le_rfl st hst).2 j
 
 /-- Concrete negative privacy witness: `indexLeakingOfflineOnline` has `multiQueryAdvantage = 1`
@@ -222,7 +224,8 @@ private theorem indexLeakingOfflineOnline_multiQueryAdvantage_eq_one (κ : ℕ) 
       PMF.pure (decide (i = 1)) := by
     rw [OfflineOnlineCPIR.eval_multiQueryServerView]
     simp only [indexLeakingOfflineOnline, OfflineOnlineCPIR.runQueryLoop,
-      AdaptiveQueryStrategy.ofStatic, pmf_norm, Fin.snoc_last]
+      AdaptiveQueryStrategy.ofStatic, pmf_norm, show (0 : Fin 1) = Fin.last 0 from rfl,
+      Fin.snoc_last]
     cases i using Fin.cases with
     | zero => simp
     | succ j => rw [Fin.eq_zero j]; simp
@@ -275,7 +278,7 @@ private theorem not_isMultiQueryCompPrivate_indexLeaking (D : Fin 2 → Bool) :
 /-- Insecure scheme whose query bit `xor r (i = 1)` is marginally uniform in isolation, while
 `clientSetup` sends `r` in `setupUploadWire` and `serverPreprocess` copies it into `hintWire`.
 Demonstrates that `ServerView` / `IsMultiQueryCompPrivate` catches setup/hint mask smuggling. -/
-private def hintPadLeakingOfflineOnline : OfflineOnlineCPIR (Fin 2) Bool where
+private noncomputable def hintPadLeakingOfflineOnline : OfflineOnlineCPIR (Fin 2) Bool where
   CRS _ := Unit
   ClientSetupState _ := Bool
   ServerState _ := Unit

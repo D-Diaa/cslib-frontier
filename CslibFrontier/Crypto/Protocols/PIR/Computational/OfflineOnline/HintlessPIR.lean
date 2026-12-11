@@ -16,6 +16,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Probabilistic.CenteredBinomial
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Computability.Probabilistic.Repeat
@@ -24,6 +25,7 @@ import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Crypto.Game.StatisticalIndistinguishability
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.Uniform
@@ -46,14 +48,15 @@ deterministic algebraic protocol, fixed-width codecs, and security infrastructur
 * **CRS**: uniform public matrix `A : Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ))` (`sampleCRS :=
   LWE.sampleMatrix c (n κ) (w κ)`), database-independent.
 * **Client setup upload**: empty (`HasSetupUploadBound 0`).
-* **Server preprocessing / DB hint**: deterministic `serverPreprocess` caches `H = simplePIRHint D A`
-  inside `ServerState` and sends `hintWire = []` (**`HasHintBound 0`**, so
+* **Server preprocessing / DB hint**: deterministic `serverPreprocess` caches
+  `H = simplePIRHint D A` inside `ServerState` and sends `hintWire = []` (**`HasHintBound 0`**, so
   `clientInit_db_indep_of_hintBound_zero` proves `clientInit` is completely independent of `D`).
 * **Online upload / download**: exact unframed fixed-width wire bounds `hintlessUploadBits` and
-  `hintlessDownloadBits` per query via `serializeHintlessQueryFixed` / `serializeHintlessAnswerFixed`
-  and total deserializers (`deserializeHintlessQueryFixed`, `deserializeHintlessAnswerFixed`).
-* **Asymptotic adaptive privacy**: `isMultiQueryCompPrivate_hintlessPIROfflineOnline` establishes full
-  uniform strict-PPT multi-query adaptive privacy `IsMultiQueryCompPrivate` under standard
+  `hintlessDownloadBits` per query via `serializeHintlessQueryFixed` /
+  `serializeHintlessAnswerFixed` and total deserializers (`deserializeHintlessQueryFixed`,
+  `deserializeHintlessAnswerFixed`).
+* **Asymptotic adaptive privacy**: `isMultiQueryCompPrivate_hintlessPIROfflineOnline` establishes
+  full uniform strict-PPT multi-query adaptive privacy `IsMultiQueryCompPrivate` under standard
   `DecisionLWE`, rank-1 `DecisionModuleLWE`, `ProbComp.sampleModNat` RLWE approximation, and zero
   circular-security assumptions.
 
@@ -104,7 +107,8 @@ deterministic algebraic protocol, fixed-width codecs, and security infrastructur
 * **Original formalization**: Fixed-width codecs, `OfflineOnlineCPIR` packaging, adaptive
   `Q`-query two-hybrid reduction, and uniform strict-PPT `sampleModNat` lifting are original
   formalizations (no internal theorem numbers from [LiMicciancioRaykovaSchultzWu2024] are claimed);
-  growing database/query families and honest-party runtime certificates remain tracked under `#12909`.
+  growing database/query families and honest-party runtime certificates remain tracked under
+  `#12909`.
 
 ## References
 
@@ -121,13 +125,13 @@ namespace Cslib.Crypto.Protocols.PIR.Computational
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR
 open Cslib.Probability Turing.MultiTapeTM
-open scoped BigOperators _root_.Matrix NNReal
+open scoped BigOperators _root_.Matrix NNReal ENNReal
 
 /-! ### 1. Zero-Hint HintlessPIR `OfflineOnlineCPIR` Definition -/
 
 /-- Parameter record `HintlessPIRParams` at security parameter `κ` for fixed `(r, c, B)` and
 parameter schedules `(n, w, m, Q)`. -/
-@[expose] abbrev hintlessParams (n w m Q : ℕ → ℕ) (r c B : ℕ) (κ : ℕ) : HintlessPIRParams :=
+abbrev hintlessParams (n w m Q : ℕ → ℕ) (r c B : ℕ) (κ : ℕ) : HintlessPIRParams :=
   { r := r, c := c, n := n κ, B := B, w := w κ, m := m κ, Q := Q κ }
 
 /-- Scaled-parameter zero-hint HintlessPIR instantiated as an `OfflineOnlineCPIR` protocol on a
@@ -301,17 +305,19 @@ theorem isCorrect_hintlessPIROfflineOnline {n w η m Q η_rlwe : ℕ → ℕ} [�
     fun e t => (e t : ZMod Q)
 
 /-- Product centered-binomial Module-LWE error law over `Fin n → Fin d → ZMod Q`. -/
-@[expose] noncomputable def hintlessRLWEErrorLaw (n d Q η_rlwe : ℕ) :
+@[expose] noncomputable def hintlessRLWEErrorLaw (n d Q η_rlwe : ℕ) [NeZero Q] :
     PMF (Fin n → Fin d → ZMod Q) :=
   PMF.pi fun _ : Fin n => hintlessRLWEPolyNoise d Q η_rlwe
 
-private theorem eval_hintlessRLWEErrorLaw (n d Q η_rlwe : ℕ) :
+private theorem eval_hintlessRLWEErrorLaw (n d Q η_rlwe : ℕ) [NeZero Q] :
     (ProbComp.eval (OracleComp.replicateFin n
       (OracleComp.replicateFin d (ProbComp.sampleCenteredBinomial η_rlwe)))).map
         (fun e k t => (e k t : ZMod Q)) =
       hintlessRLWEErrorLaw n d Q η_rlwe := by
-  rw [← ProbComp.eval_replicateFin_map_coords, ProbComp.eval_replicateFin]
-  simp only [hintlessRLWEErrorLaw, hintlessRLWEPolyNoise, ProbComp.eval_map]
+  rw [hintlessRLWEErrorLaw]
+  conv_rhs =>
+    simp only [hintlessRLWEPolyNoise, ← ProbComp.eval_map]
+    rw [← ProbComp.eval_replicateFin, ProbComp.eval_replicateFin_map_coords]
 
 /-- Stateless per-query wire sampler for `hintlessPIROfflineOnline` on public matrix `A`. -/
 @[expose] noncomputable def hintlessQueryWordLaw {r : ℕ} (n w η m Q η_rlwe c B : ℕ) [NeZero Q]
@@ -368,6 +374,7 @@ private theorem hintlessQueryWordLaw_eq_moduleLWE {r : ℕ} (n w η m Q η_rlwe 
       let e_r ← OracleComp.replicateFin n
         (OracleComp.replicateFin (2 ^ m) (ProbComp.sampleCenteredBinomial η_rlwe))
       return serializeHintlessQueryFixed
+        (P := { r := r, c := c, n := n, B := B, w := w, m := m, Q := Q })
         ⟨simplePIROnlineQuery B A s e idx.2,
           moduleLWEPairToRLWECtVecOf w (fun k => (s k).valMinAbs)
             (A_r, ModuleLWE.sample A_r s_r fun k t => (e_r k t : ZMod Q))⟩) := by
@@ -380,13 +387,14 @@ private theorem hintlessQueryWordLaw_eq_moduleLWE {r : ℕ} (n w η m Q η_rlwe 
   have hct := hintlessQuery_ctS_eq_moduleLWEPairOf
     { r := r, c := c, n := n, B := B, w := w, m := m, Q := Q }
     A s (fun k => (s k).valMinAbs) e idx.2 s_r A_r e_r
-  refine congrArg serializeHintlessQueryFixed ?_
+  refine congrArg (fun q => pure (serializeHintlessQueryFixed q)) ?_
   cases hq : hintlessQuery { r := r, c := c, n := n, B := B, w := w, m := m, Q := Q }
       A s (fun k => (s k).valMinAbs) e idx.2 (Negacyclic.ofCoeffs (s_r 0))
       (fun k => Negacyclic.ofCoeffs (A_r k 0)) (fun k => Negacyclic.ofCoeffs (e_r k)) with
   | mk qv ct =>
     have hqv : qv = simplePIROnlineQuery B A s e idx.2 := congrArg HintlessQuery.qVec hq.symm
-    have hct' : ct = _ := by simpa only [hq] using hct
+    have hct' := hct
+    simp only [hq] at hct'
     subst hqv
     subst hct'
     rfl
@@ -399,7 +407,7 @@ real LWE query `A *ᵥ s + e + Δ · e_{j*}`. -/
     (qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
       Fin r × Fin c → ProbComp (List Bool))
     (sim : ProbComp (List Bool)) (ctSamp : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) : Game := ProbComp.eval do
   let A ← LWE.sampleMatrix c (n κ) (w κ)
@@ -421,7 +429,7 @@ real LWE query `A *ᵥ s + e + Δ · e_{j*}`. -/
     (qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
       Fin r × Fin c → ProbComp (List Bool))
     (sim : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries)
     (A_r : _root_.Matrix (Fin (n κ)) (Fin 1) (Fin (2 ^ m κ) → ZMod (Q κ)))
@@ -432,7 +440,7 @@ real LWE query `A *ᵥ s + e + Δ · e_{j*}`. -/
   let s ← LWE.sampleVector (n κ) (w κ)
   let e ← OracleComp.replicateFin c (ProbComp.sampleCenteredBinomial (η κ))
   let q_t := serializeHintlessQueryFixed
-    { r := r, c := c, n := n κ, B := B, w := w κ, m := m κ, Q := Q κ }
+    (P := { r := r, c := c, n := n κ, B := B, w := w κ, m := m κ, Q := Q κ })
     ⟨simplePIROnlineQuery B A s e idx_t.2,
       moduleLWEPairToRLWECtVecOf (w κ) (fun k => (s k).valMinAbs) (A_r, b_r)⟩
   let qs ← OfflineOnlineCPIR.runStatelessSuffix
@@ -447,7 +455,7 @@ real LWE query `A *ᵥ s + e + Δ · e_{j*}`. -/
     (qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
       Fin r × Fin c → ProbComp (List Bool))
     (sim : ProbComp (List Bool)) (ctSamp : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries)
     (A : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)))
@@ -466,7 +474,7 @@ private theorem eval_hintless_step_mlweReal {n w η m Q η_rlwe : ℕ → ℕ}
     [∀ κ, NeZero (Q κ)] {r c B κ numQueries : ℕ} {D : Fin r × Fin c → Fin (2 ^ B)}
     (strat : AdaptiveQueryStrategy (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries)
     (sim : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) :
     (hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries strat
@@ -476,16 +484,9 @@ private theorem eval_hintless_step_mlweReal {n w η m Q η_rlwe : ℕ → ℕ}
         (hintlessRLWEErrorLaw (n κ) (2 ^ m κ) (Q κ) (η_rlwe κ))
         (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries strat
           (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B) sim Adv t) := by
-  have h1 : ProbComp.eval ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).sampleCRS κ) =
-      PMF.uniformOfFintype (_root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ))) :=
-    LWE.eval_sampleMatrix c (n κ) (w κ)
-  have h2 : ∀ A, ProbComp.eval
-      ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).clientSetup κ A) =
-      @PMF.pure ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).ClientSetupState κ ×
-        List Bool) ((), []) := fun _ => ProbComp.eval_pure _
   simp only [OfflineOnlineCPIR.hybridStepGame, hintlessPIROfflineOnline, ModuleLWE.realGame,
     ModuleLWE.eval_realExperiment, ← eval_hintlessRLWEErrorLaw, hintlessStepMLWEDist,
-    Bool.false_eq_true, ↓reduceIte, pmf_norm, h1, h2, LWE.eval_sampleMatrix]
+    Bool.false_eq_true, ↓reduceIte, pmf_norm, LWE.eval_sampleMatrix]
   pmf_swap
   rw [hintlessQueryWordLaw_eq_moduleLWE]
   simp only [pmf_norm, ProbComp.eval_uniform]
@@ -497,7 +498,7 @@ private theorem eval_hintlessStepMidGame_eq_mlweRandom {n w η m Q η_rlwe : ℕ
     (qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
       Fin r × Fin c → ProbComp (List Bool))
     (sim : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) :
     hintlessStepMidGame n w η m Q η_rlwe r c B κ numQueries strat qLawTail sim
@@ -507,7 +508,7 @@ private theorem eval_hintlessStepMidGame_eq_mlweRandom {n w η m Q η_rlwe : ℕ
       ModuleLWE.randomGame (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries strat
         qLawTail sim Adv t) := by
   rw [ModuleLWE.randomGame_eq]
-  simp only [hintlessStepMidGame, hintlessStepMLWEDist, serializeHintlessQueryFixed, LWE.serializeSecret,
+  simp only [hintlessStepMidGame, hintlessStepMLWEDist, serializeHintlessQueryFixed,
     pmf_norm, ProbComp.eval_uniform]
   pmf_swap
   rename_i A hist s e
@@ -529,13 +530,14 @@ private theorem eval_hintlessStepMidGame_eq_lweReal {n w η m Q η_rlwe : ℕ �
     (qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
       Fin r × Fin c → ProbComp (List Bool))
     (sim ctSamp : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) :
     hintlessStepMidGame n w η m Q η_rlwe r c B κ numQueries strat qLawTail sim ctSamp Adv t =
       LWE.realGame (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
         (PMF.pi fun _ : Fin c => LWE.noiseLaw (w κ) (η κ))
-        (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries strat qLawTail sim ctSamp Adv t) := by
+        (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries strat qLawTail sim ctSamp Adv
+          t) := by
   simp only [hintlessStepMidGame, LWE.realGame, LWE.eval_realExperiment, hintlessStepLWEDist,
     ← LWE.eval_errorVector_mod c (w κ) (η κ), LWE.eval_sampleMatrix, LWE.eval_sampleVector,
     simplePIROnlineQuery, pmf_norm]
@@ -547,35 +549,33 @@ private theorem eval_hintless_step_lweRandom {n w η m Q η_rlwe : ℕ → ℕ}
     {qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
       Fin r × Fin c → ProbComp (List Bool)}
     (ctSamp : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) :
     (hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries strat
         qLawTail (fun _ => hintlessSimOf c (w κ) ctSamp) Adv t true =
       LWE.randomGame (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries strat
         qLawTail (hintlessSimOf c (w κ) ctSamp) ctSamp Adv t) := by
-  have h1 : ProbComp.eval ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).sampleCRS κ) =
-      PMF.uniformOfFintype (_root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ))) :=
-    LWE.eval_sampleMatrix c (n κ) (w κ)
-  have h2 : ∀ A, ProbComp.eval
-      ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).clientSetup κ A) =
-      @PMF.pure ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).ClientSetupState κ ×
-        List Bool) ((), []) := fun _ => ProbComp.eval_pure _
   simp only [OfflineOnlineCPIR.hybridStepGame, hintlessPIROfflineOnline, LWE.randomGame,
-    LWE.eval_randomExperiment, hintlessSimOf, hintlessStepLWEDist, ↓reduceIte, pmf_norm, h1, h2,
-    LWE.eval_sampleVector]
+    LWE.eval_randomExperiment, hintlessSimOf, hintlessStepLWEDist, ↓reduceIte, pmf_norm,
+    LWE.eval_sampleMatrix, LWE.eval_sampleVector]
   refine congrArg (PMF.bind _) (funext fun A => ?_)
   conv_rhs => rw [PMF.bind_comm]
   refine congrArg (PMF.bind _) (funext fun hist => ?_)
-  pmf_swap
   let shift : Fin c → ZMod (2 ^ w κ) :=
     fun k => if k = (strat.choose t A [] [] hist).2 then lweBlockScale (w κ) B else 0
-  exact (PMF.uniformOfFintype_bind_equiv (Equiv.addRight shift) fun u => _).symm
+  exact (PMF.uniformOfFintype_bind_equiv (Equiv.addRight shift) fun u =>
+    (ProbComp.eval ctSamp).bind fun ctW =>
+      (ProbComp.eval (OfflineOnlineCPIR.runStatelessSuffix
+        (P := hintlessPIROfflineOnline n w η m Q η_rlwe r c B) A [] [] strat (qLawTail A)
+        (t.val + 1) (numQueries - (t.val + 1)) (by omega)
+        (Fin.snoc hist (LWE.serializeSecret u ++ ctW)))).bind fun qs =>
+          ProbComp.eval (Adv ⟨A, [], [], fun k => qs (Fin.cast (by omega) k)⟩)).symm
 
 private theorem hintlessPIROfflineOnline_step_advantage_le (n w η m Q η_rlwe : ℕ → ℕ)
     [∀ κ, NeZero (Q κ)] (r c B κ numQueries : ℕ) (D : Fin r × Fin c → Fin (2 ^ B))
     (strat : AdaptiveQueryStrategy (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries)
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) :
     Game.advantage
@@ -606,7 +606,8 @@ private theorem hintlessPIROfflineOnline_step_advantage_le (n w η m Q η_rlwe :
     (hintlessSimQueryWord (n κ) (w κ) (m κ) (Q κ) c) ctSamp Adv t
   rw [eval_hintless_step_mlweReal, hintlessSimQueryWord, eval_hintless_step_lweRandom]
   game_trans [mid] using
-    [by rw [eval_hintlessStepMidGame_eq_mlweRandom], by rw [eval_hintlessStepMidGame_eq_lweReal]]
+    [by dsimp only [mid]; rw [eval_hintlessStepMidGame_eq_mlweRandom],
+     by dsimp only [mid]; rw [eval_hintlessStepMidGame_eq_lweReal]]
   exact le_rfl
 
 /-- Concrete `2 * Q`-term ideal-view adaptive privacy bound for `hintlessPIROfflineOnline`
@@ -615,7 +616,7 @@ private theorem hintlessPIROfflineOnline_step_advantage_le (n w η m Q η_rlwe :
 theorem hintlessPIROfflineOnline_ideal_advantage_le (n w η m Q η_rlwe : ℕ → ℕ)
     [∀ κ, NeZero (Q κ)] (r c B κ numQueries : ℕ) (D : Fin r × Fin c → Fin (2 ^ B))
     (strat : AdaptiveQueryStrategy (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries)
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool) :
     Game.advantage
         ((ProbComp.eval ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).multiQueryServerView
@@ -649,7 +650,7 @@ theorem hintlessPIROfflineOnline_multiQueryAdvantage_le (n w η m Q η_rlwe : �
     [∀ κ, NeZero (Q κ)] (r c B κ numQueries : ℕ) (D : Fin r × Fin c → Fin (2 ^ B))
     (strat₀ strat₁ :
       AdaptiveQueryStrategy (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries)
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool) :
     (hintlessPIROfflineOnline n w η m Q η_rlwe r c B).multiQueryAdvantage κ D numQueries
         strat₀ strat₁ Adv ≤
@@ -708,14 +709,11 @@ theorem encodeRLWEPairList_eq_serialize {n d Q : ℕ}
         (List.ofFn fun k => List.ofFn fun t => (p.1 k t).val)
         (List.ofFn fun k => List.ofFn fun t => (p.2 k t).val) =
       serializeRLWECtVecFixed (rlweCtVecOfCoeffs p) := by
-  have hflat : ∀ {m : ℕ} (g : Fin m → List Bool),
-      (List.finRange m).flatMap g = (List.ofFn g).flatten := fun g => by
-    rw [List.flatMap_def, ← List.ofFn_eq_map]
   simp only [encodeRLWEPairList, serializeRLWECtVecFixed, rlweCtVecOfCoeffs, List.flatMap_def,
-    List.map_range_eq_ofFn, hflat]
+    List.map_range_eq_ofFn, ← List.ofFn_eq_map]
   refine congrArg List.flatten (congrArg List.ofFn (funext fun k => ?_))
   simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, k.isLt, ↓reduceDIte, Option.getD_some,
-    List.map_ofFn, Function.comp_def, Negacyclic.coeffs_ofCoeffs]
+    List.map_ofFn, Function.comp_def]
 
 /-- Uniform strict-PPT sampler producing `2 * n * d` approximate uniform residues modulo `Q` via
 `ProbComp.sampleModNat (Q.size + prec) Q` in `serializeRLWECtVecFixed` wire format. -/
@@ -753,7 +751,9 @@ private theorem closeTo_exact_approxRLWECtVecFixed (n d Q prec : ℕ) [NeZero Q]
   rw [show (uniformRLWECtVecLaw n d Q).map serializeRLWECtVecFixed =
       (PMF.uniformOfFintype ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))).map encArr by
         rw [uniformRLWECtVecLaw, PMF.map_comp]
-        exact congrArg (·.map _) (funext encodeRLWEPairList_eq_serialize).symm,
+        exact congrArg (fun f => PMF.map f
+          (PMF.uniformOfFintype ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))))
+          (funext encodeRLWEPairList_eq_serialize).symm,
     show ProbComp.eval (sampleApproxRLWECtVecFixed n d Q prec) =
       ((PMF.pi fun _ : Fin n => PMF.pi fun _ : Fin d => coeffLaw).bind fun a =>
         (PMF.pi fun _ : Fin n => PMF.pi fun _ : Fin d => coeffLaw).map fun b => (a, b)).map
@@ -767,13 +767,23 @@ private theorem closeTo_exact_approxRLWECtVecFixed (n d Q prec : ℕ) [NeZero Q]
   ring_nf
   rfl
 
+/-- Canonical word encoding for lists of unsigned-residue coefficient lists representing RLWE
+polynomial vectors. -/
+abbrev encRLWENatPolyList : List (List ℕ) ↪ List Bool :=
+  encList (encList encNat)
+
+/-- Canonical word encoding for lists of centered integer coefficient lists representing RLWE error
+polynomial vectors. -/
+abbrev encRLWEIntPolyList : List (List ℤ) ↪ List Bool :=
+  encList (encList encIntBin)
+
 /-- `encodeRLWEPairList` is computable in uniform polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_encodeRLWEPairList {α : Type} {input : α ↪ List Bool}
     {n Q : α → ℕ} {aList bList : α → List (List ℕ)}
     (hn : ComputableInPolyTime n input encUnary)
     (hQ : ComputableInPolyTime Q input encNat)
-    (ha : ComputableInPolyTime aList input (encList (encList encNat)))
-    (hb : ComputableInPolyTime bList input (encList (encList encNat))) :
+    (ha : ComputableInPolyTime aList input encRLWENatPolyList)
+    (hb : ComputableInPolyTime bList input encRLWENatPolyList) :
     ComputableInPolyTime
       (fun a => encodeRLWEPairList (n a) (Q a) (aList a) (bList a)) input encBits := by
   unfold encodeRLWEPairList
@@ -876,15 +886,12 @@ theorem extractCenteredRLWECtVecFixed_encodeSample {n d w Q : ℕ} [NeZero Q] (h
         (⟨k * d + t, hidx⟩ : Fin (n * d)) = finProdFinEquiv (⟨k, hk⟩, ⟨t, ht⟩) :=
     ⟨by have : (k + 1) * d ≤ n * d := Nat.mul_le_mul_right d hk; nlinarith,
       by ext; simp [finProdFinEquiv]; ring⟩
-  have hflat : ∀ {m : ℕ} (g : Fin m → List Bool),
-      (List.finRange m).flatMap g = (List.ofFn g).flatten := fun g => by
-    rw [List.flatMap_def, ← List.ofFn_eq_map]
   unfold extractCenteredRLWECtVecFixed ModuleLWE.encodeSample ModuleSIS.encodeMatrix
     SIS.encodeMatrix
   simp only [Decoder.decode_enc, List.flatMap_def, List.map_range_eq_ofFn,
-    serializeRLWECtVecFixed, hflat]
+    serializeRLWECtVecFixed, ← List.ofFn_eq_map]
   refine congrArg List.flatten (congrArg List.ofFn (funext fun k => ?_))
-  congr 1
+  refine congrArg₂ (· ++ ·) ?_ ?_
   · refine congrArg List.flatten (congrArg List.ofFn (funext fun t => ?_))
     obtain ⟨hidx, hp⟩ := hfinIdx k t k.isLt t.isLt
     have h0 : 0 < 1 * d := by omega
@@ -895,7 +902,7 @@ theorem extractCenteredRLWECtVecFixed_encodeSample {n d w Q : ℕ} [NeZero Q] (h
     change Cslib.BitString.lowBits Q.size (expandModuleMatrix A ⟨k.val * d + t.val, hidx⟩
       ⟨0, h0⟩).val = _
     rw [hp, hc, expandModuleMatrix_apply]
-    simp [rotMatrix]
+    simp [rotMatrix, show (⟨0, hpos⟩ : Fin d) ≤ t from Nat.zero_le t.val]
   · refine congrArg List.flatten (congrArg List.ofFn (funext fun t => ?_))
     obtain ⟨hidx, hp⟩ := hfinIdx k t k.isLt t.isLt
     simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hidx, Option.getD_some,
@@ -910,17 +917,29 @@ theorem extractCenteredRLWECtVecFixed_encodeSample {n d w Q : ℕ} [NeZero Q] (h
       rwa [ZMod.val_natCast, Nat.mod_eq_of_lt (Cslib.Matrix.binaryEntry_lt n w _ 0 k.val)] at hval
     have hsInt : (if decide (2 * (s k).val ≤ 2 ^ w) then ((s k).val : ℤ)
         else ((s k).val : ℤ) - (2 ^ w : ℤ)) = (s k).valMinAbs := by
-      rw [ZMod.valMinAbs]
+      have : NeZero (2 ^ w) := ⟨(Nat.two_pow_pos w).ne'⟩
+      rw [ZMod.valMinAbs_def_pos]
       have hle : (2 * (s k).val ≤ 2 ^ w) ↔ (s k).val ≤ 2 ^ w / 2 := by omega
-      simp only [hle]
+      simp only [hle, decide_eq_true_eq]
       split_ifs <;> rfl
     by_cases ht0 : t.val = 0
-    · simp only [rlweCtEntryShift, ht0, decide_true, ↓reduceIte, hsk, hsInt,
+    · have ht : t = ⟨0, hpos⟩ := Fin.ext ht0
+      subst ht
+      simp only [rlweCtEntryShift, decide_true, ↓reduceIte, hsk, hsInt,
         moduleLWEPairToRLWECtVecOf, Negacyclic.coeffs_ofCoeffs]
-      simpa only [← ZMod.val_intCast (R := ZMod Q)] using congrArg ZMod.val
-        (show ((((b k 0).val : ℤ) + ((Q / 2 ^ w : ℕ) : ℤ) * (s k).valMinAbs : ℤ) : ZMod Q) =
-            b k 0 + ((Q / 2 ^ w : ℕ) : ZMod Q) * ((s k).valMinAbs : ZMod Q) by
-          simp [Int.cast_add, Int.cast_mul])
+      let z : ℤ := ((b k ⟨0, hpos⟩).val : ℤ) + ((Q / 2 ^ w : ℕ) : ℤ) * (s k).valMinAbs
+      have hnn : 0 ≤ z % (Q : ℤ) :=
+        Int.emod_nonneg _ (Int.natCast_ne_zero.mpr (NeZero.ne Q))
+      have hlt : (z % (Q : ℤ)).toNat < Q :=
+        Int.ofNat_lt.mp (by
+          rw [Int.toNat_of_nonneg hnn]
+          exact Int.emod_lt_of_pos _ (Int.natCast_pos.mpr (NeZero.pos Q)))
+      have hZ : ((z % (Q : ℤ)).toNat : ZMod Q) =
+          b k ⟨0, hpos⟩ + ((Q / 2 ^ w : ℕ) : ZMod Q) * ((s k).valMinAbs : ZMod Q) := by
+        rw [← Int.cast_natCast (R := ZMod Q), Int.toNat_of_nonneg hnn, ZMod.intCast_mod]
+        simp only [z, Int.cast_add, Int.cast_mul, Int.cast_natCast, ZMod.natCast_zmod_val]
+      have hval := congrArg ZMod.val hZ
+      rwa [ZMod.val_natCast, Nat.mod_eq_of_lt hlt] at hval
     · simp only [rlweCtEntryShift, ht0, decide_false, Bool.false_eq_true, ↓reduceIte,
         moduleLWEPairToRLWECtVecOf, Negacyclic.coeffs_ofCoeffs, add_zero]
 
@@ -937,8 +956,34 @@ theorem extractCenteredRLWECtVecFixed_encodeSample {n d w Q : ℕ} [NeZero Q] (h
     ComputableInPolyTime
       (fun a => rlweCtEntryShift (n a) (w a) (Q a) (sWord a) (k a) (t a) (cur a))
       input encNat := by
-  unfold rlweCtEntryShift
-  polytime
+  have hsk : ComputableInPolyTime
+      (fun a => Cslib.Matrix.binaryEntry (n a) (w a) (sWord a) 0 (k a)) input encNat := by
+    polytime
+  have hsInt : ComputableInPolyTime
+      (fun a =>
+        let sk := Cslib.Matrix.binaryEntry (n a) (w a) (sWord a) 0 (k a)
+        if decide (2 * sk ≤ 2 ^ w a) then (sk : ℤ) else (sk : ℤ) - (2 ^ w a : ℤ))
+      input encIntBin := by
+    have _ := hsk; polytime
+  have hdiv : ComputableInPolyTime (fun a => Q a / 2 ^ w a) input encNat :=
+    ComputableInPolyTime.binary_div' hQ (ComputableInPolyTime.binary_two_pow.comp hw)
+  have hnum : ComputableInPolyTime
+      (fun a => (cur a : ℤ) + ((Q a / 2 ^ w a : ℕ) : ℤ) *
+        (let sk := Cslib.Matrix.binaryEntry (n a) (w a) (sWord a) 0 (k a)
+         if decide (2 * sk ≤ 2 ^ w a) then (sk : ℤ) else (sk : ℤ) - (2 ^ w a : ℤ)))
+      input encIntBin :=
+    ComputableInPolyTime.intBin_add' (ComputableInPolyTime.intBin_natCast.comp hcur)
+      (ComputableInPolyTime.intBin_mul' (ComputableInPolyTime.intBin_natCast.comp hdiv) hsInt)
+  have hmod : ComputableInPolyTime
+      (fun a => (((cur a : ℤ) + ((Q a / 2 ^ w a : ℕ) : ℤ) *
+        (let sk := Cslib.Matrix.binaryEntry (n a) (w a) (sWord a) 0 (k a)
+         if decide (2 * sk ≤ 2 ^ w a) then (sk : ℤ) else (sk : ℤ) - (2 ^ w a : ℤ))) %
+        (Q a : ℤ)).toNat)
+      input encNat :=
+    ComputableInPolyTime.intBin_emodNat' hnum hQ
+  have ht0 := ComputableInPolyTime.unary_beq ht (ComputableInPolyTime.const 0)
+  exact (ht0.ite' hmod hcur).of_enc_eq fun a => congrArg encNat (by
+    by_cases h : t a = 0 <;> simp [rlweCtEntryShift, h])
 
 /-- `extractCenteredRLWECtVecFixed` is computable in uniform polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_extractCenteredRLWECtVecFixed {α : Type}
@@ -957,11 +1002,13 @@ theorem extractCenteredRLWECtVecFixed_encodeSample {n d w Q : ℕ} [NeZero Q] (h
   unfold extractCenteredRLWECtVecFixed
   refine ComputableInPolyTime.flatMapToBitsWithInput (enc := encUnary)
     (ComputableInPolyTime.range.comp hn) ?_
-  have hd1 := hd.comp (ComputableInPolyTime.fst input encUnary)
-  have hQ1 := hQ.comp (ComputableInPolyTime.fst input encUnary)
+  have h1 := ComputableInPolyTime.fst input encUnary
+  have h11 := h1.comp (ComputableInPolyTime.fst (encProd input encUnary) encUnary)
+  have hd1 := hd.comp h1
+  have hQ1 := hQ.comp h1
   have hQsize1 : ComputableInPolyTime (fun x : (α × ℕ) × ℕ => (Q x.1.1).size)
       (encProd (encProd input encUnary) encUnary) encUnary :=
-    ComputableInPolyTime.binary_size.comp (hQ.comp (by realize_ppt))
+    ComputableInPolyTime.binary_size.comp (hQ.comp h11)
   have hmask : ComputableInPolyTime
       (fun p : α × ℕ => (List.range (d p.1)).flatMap fun t =>
         Cslib.BitString.lowBits (Q p.1).size
@@ -972,8 +1019,8 @@ theorem extractCenteredRLWECtVecFixed_encodeSample {n d w Q : ℕ} [NeZero Q] (h
     refine ComputableInPolyTime.flatMapToBitsWithInput (enc := encUnary)
       (ComputableInPolyTime.range.comp hd1) ?_
     refine ComputableInPolyTime.bitsLow hQsize1 ?_
-    have _ := hrlwe.comp (by realize_ppt)
-    have _ := hd.comp (by realize_ppt)
+    have _ := hrlwe.comp h11
+    have _ := hd.comp h11
     polytime
   have hbody : ComputableInPolyTime
       (fun p : α × ℕ => (List.range (d p.1)).flatMap fun t =>
@@ -985,12 +1032,12 @@ theorem extractCenteredRLWECtVecFixed_encodeSample {n d w Q : ℕ} [NeZero Q] (h
     refine ComputableInPolyTime.flatMapToBitsWithInput (enc := encUnary)
       (ComputableInPolyTime.range.comp hd1) ?_
     refine ComputableInPolyTime.bitsLow hQsize1 ?_
-    have _ := hn.comp (by realize_ppt)
-    have _ := hw.comp (by realize_ppt)
-    have _ := hQ.comp (by realize_ppt)
-    have _ := hsWord.comp (by realize_ppt)
-    have _ := hrlwe.comp (by realize_ppt)
-    have _ := hd.comp (by realize_ppt)
+    have _ := hn.comp h11
+    have _ := hw.comp h11
+    have _ := hQ.comp h11
+    have _ := hsWord.comp h11
+    have _ := hrlwe.comp h11
+    have _ := hd.comp h11
     polytime
   exact ComputableInPolyTime.bitsAppend hmask hbody
 
@@ -1040,14 +1087,13 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
           e j (Negacyclic.ofCoeffs fun t => (s_r t : ZMod Q))
           (fun k => Negacyclic.ofCoeffs fun t => (A_r k t : ZMod Q))
           (fun k => Negacyclic.ofCoeffs (e_r k))) := by
-  have hflat : ∀ {k : ℕ} (g : Fin k → List Bool),
-      (List.finRange k).flatMap g = (List.ofFn g).flatten := fun g => by
-    rw [List.flatMap_def, ← List.ofFn_eq_map]
-  simp only [computeHintlessQueryWord, serializeHintlessQueryFixed, computeSimplePIRQueryWord_eq,
-    LWE.serializeSecret, _root_.Matrix.of_eq]
-  congr 1
+  simp only [computeHintlessQueryWord, serializeHintlessQueryFixed, computeSimplePIRQueryWord_eq]
+  refine congrArg₂ (· ++ ·) (by
+    unfold LWE.serializeSecret
+    rw [Cslib.Matrix.toBinary_eq (fun _ : Fin 1 => _), Cslib.Matrix.toBinary_eq]
+    simp only [_root_.Matrix.of_apply, hintlessQuery]) ?_
   simp only [computeCenteredRLWECtVecFixed, serializeRLWECtVecFixed, List.flatMap_def,
-    List.map_range_eq_ofFn, hflat]
+    List.map_range_eq_ofFn, ← List.ofFn_eq_map]
   refine congrArg List.flatten (congrArg List.ofFn (funext fun k => ?_))
   have hsk : Cslib.Matrix.binaryEntry n w sWord 0 k.val = (LWE.decodeSecret n w sWord k).val := by
     simp only [LWE.decodeSecret, Cslib.Matrix.ofBinary_apply, ZMod.val_natCast]
@@ -1056,10 +1102,11 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
       then (Cslib.Matrix.binaryEntry n w sWord 0 k.val : ℤ)
       else (Cslib.Matrix.binaryEntry n w sWord 0 k.val : ℤ) - (2 ^ w : ℤ)) =
       (LWE.decodeSecret n w sWord k).valMinAbs := by
-    rw [hsk, ZMod.valMinAbs]
+    have : NeZero (2 ^ w) := ⟨(Nat.two_pow_pos w).ne'⟩
+    rw [hsk, ZMod.valMinAbs_def_pos]
     have hle : (2 * (LWE.decodeSecret n w sWord k).val ≤ 2 ^ w) ↔
         (LWE.decodeSecret n w sWord k).val ≤ 2 ^ w / 2 := by omega
-    simp only [hle]
+    simp only [hle, decide_eq_true_eq]
     split_ifs <;> rfl
   congr 1
   · refine congrArg List.flatten (congrArg List.ofFn (funext fun t => ?_))
@@ -1067,63 +1114,75 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
       Option.getD_some, hintlessQuery, Negacyclic.coeffs_ofCoeffs, ZMod.val_natCast]
   · refine congrArg List.flatten (congrArg List.ofFn (funext fun t => ?_))
     refine congrArg (Cslib.BitString.lowBits Q.size) ?_
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, k.isLt, ↓reduceDIte,
-      Option.getD_some, hsInt, hintlessQuery, negacyclicMulBodyEntry, List.map_range_eq_ofFn,
-      List.sum_ofFn, Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_mul, negacyclicMul,
-      _root_.Matrix.mulVec, dotProduct, Negacyclic.coeffs_ofCoeffs, castPoly, coeffs_mapPoly,
-      Algebra.algebraMap_eq_smul_one, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul,
-      Negacyclic.coeffs_one, Int.coe_castRingHom]
-    have hZ : (((((∑ u : Fin (2 ^ m),
-        if decide (u.val ≤ t.val) then
-          ((A_r k ⟨t.val - u.val, by omega⟩ : ℕ) : ℤ) * ((s_r u : ℕ) : ℤ)
-        else -(((A_r k ⟨2 ^ m + t.val - u.val, by omega⟩ : ℕ) : ℤ) * ((s_r u : ℕ) : ℤ))) +
-        e_r k t +
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, k.isLt, t.isLt, ↓reduceDIte,
+      Option.getD_some, hsInt, hintlessQuery, HintlessPIRParams.rlweScale,
+      negacyclicMulBodyEntry, List.map_range_eq_ofFn, List.sum_ofFn, Negacyclic.coeffs_add,
+      Pi.add_apply, Negacyclic.coeffs_mul, negacyclicMul, _root_.Matrix.mulVec, dotProduct,
+      castPoly, coeffs_mapPoly, Algebra.algebraMap_eq_smul_one, Negacyclic.coeffs_smul,
+      Pi.smul_apply, smul_eq_mul, Negacyclic.coeffs_one, Int.coe_castRingHom]
+    let convZ : ℤ := ∑ u : Fin (2 ^ m),
+      if hle : u.val ≤ t.val then
+        ((A_r k ⟨t.val - u.val, by omega⟩ : ℕ) : ℤ) * ((s_r u : ℕ) : ℤ)
+      else -(((A_r k ⟨2 ^ m + t.val - u.val, by omega⟩ : ℕ) : ℤ) * ((s_r u : ℕ) : ℤ))
+    have hconv_eq : (∑ u : Fin (2 ^ m),
+        if decide (u.val ≤ t.val) = true then
+          (((if h : t.val - u.val < 2 ^ m then some (A_r k ⟨t.val - u.val, h⟩)
+              else none).getD 0 : ℕ) : ℤ) *
+            (((if h : u.val < 2 ^ m then some (s_r ⟨u.val, h⟩) else none).getD 0 : ℕ) : ℤ)
+        else
+          -((((if h : 2 ^ m + t.val - u.val < 2 ^ m then some (A_r k ⟨2 ^ m + t.val - u.val, h⟩)
+                else none).getD 0 : ℕ) : ℤ) *
+            (((if h : u.val < 2 ^ m then some (s_r ⟨u.val, h⟩) else none).getD 0 : ℕ) : ℤ))) =
+        convZ := by
+      dsimp only [convZ]
+      refine Finset.sum_congr rfl fun u _ => ?_
+      by_cases hle : u.val ≤ t.val
+      · simp [hle, u.isLt, show t.val - u.val < 2 ^ m by omega]
+      · simp [hle, u.isLt, show 2 ^ m + t.val - u.val < 2 ^ m by omega]
+    rw [hconv_eq]
+    have hsum : (convZ : ZMod Q) =
+        ∑ u : Fin (2 ^ m), rotMatrix (fun x => (A_r k x : ZMod Q)) t u * (s_r u : ZMod Q) := by
+      simp only [convZ, Int.cast_sum]
+      refine Finset.sum_congr rfl fun u _ => ?_
+      by_cases hle : u.val ≤ t.val
+      · simp only [hle, ↓reduceDIte, rotMatrix, _root_.Matrix.of_apply, Int.cast_mul,
+          Int.cast_natCast]
+      · simp only [hle, ↓reduceDIte, rotMatrix, _root_.Matrix.of_apply, Int.cast_neg, Int.cast_mul,
+          Int.cast_natCast, neg_mul]
+    have hscale : ((if decide (t.val = 0) then
+          ((Q / 2 ^ w : ℕ) : ℤ) * (LWE.decodeSecret n w sWord k).valMinAbs
+        else 0 : ℤ) : ZMod Q) =
+        ((Q / 2 ^ w : ℕ) : ZMod Q) * ((LWE.decodeSecret n w sWord k).valMinAbs : ZMod Q) *
+          (if t.val = 0 then 1 else 0) := by
+      by_cases ht0 : t.val = 0
+      · simp only [ht0, decide_true, ↓reduceIte, Int.cast_mul, Int.cast_natCast, mul_one]
+      · simp only [ht0, decide_false, Bool.false_eq_true, ↓reduceIte, Int.cast_zero, mul_zero]
+    have hZ : ((((convZ + e_r k t +
         if decide (t.val = 0) then
           ((Q / 2 ^ w : ℕ) : ℤ) * (LWE.decodeSecret n w sWord k).valMinAbs
         else 0) : ℤ) % (Q : ℤ)).toNat : ZMod Q) =
-        (∑ u : Fin (2 ^ m), rotMatrix (fun x => (A_r k x : ZMod Q)) t u * (s_r u : ZMod Q)) +
-          (e_r k t : ZMod Q) +
-          (if t = 0 then 1 else 0) * ((Q / 2 ^ w : ℕ) : ZMod Q) *
-            ((LWE.decodeSecret n w sWord k).valMinAbs : ZMod Q) := by
-      have hnn : 0 ≤ ((((∑ u : Fin (2 ^ m),
-          if decide (u.val ≤ t.val) then
-            ((A_r k ⟨t.val - u.val, by omega⟩ : ℕ) : ℤ) * ((s_r u : ℕ) : ℤ)
-          else -(((A_r k ⟨2 ^ m + t.val - u.val, by omega⟩ : ℕ) : ℤ) * ((s_r u : ℕ) : ℤ))) +
-          e_r k t +
+        (∑ u : Fin (2 ^ m), rotMatrix (fun x => (A_r k x : ZMod Q)) t u * (s_r u : ZMod Q) +
+          ((Q / 2 ^ w : ℕ) : ZMod Q) * ((LWE.decodeSecret n w sWord k).valMinAbs : ZMod Q) *
+            (if t.val = 0 then 1 else 0)) +
+          (e_r k t : ZMod Q) := by
+      have hnn : 0 ≤ (convZ + e_r k t +
           if decide (t.val = 0) then
             ((Q / 2 ^ w : ℕ) : ℤ) * (LWE.decodeSecret n w sWord k).valMinAbs
-          else 0) : ℤ) % (Q : ℤ)) :=
+          else 0) % (Q : ℤ) :=
         Int.emod_nonneg _ (Int.natCast_ne_zero.mpr (NeZero.ne Q))
-      rw [← Int.cast_natCast (R := ZMod Q), Int.toNat_of_nonneg hnn, ZMod.intCast_mod]
-      push_cast [rotMatrix]
-      congr 1
-      · congr 1
-        refine Finset.sum_congr rfl fun u _ => ?_
-        by_cases hle : u.val ≤ t.val <;> simp [hle, neg_mul]
-      · by_cases ht0 : t = 0 <;> simp [ht0, Fin.ext_iff, mul_assoc]
-    have hlt : ((((∑ u : Fin (2 ^ m),
-        if decide (u.val ≤ t.val) then
-          ((A_r k ⟨t.val - u.val, by omega⟩ : ℕ) : ℤ) * ((s_r u : ℕ) : ℤ)
-        else -(((A_r k ⟨2 ^ m + t.val - u.val, by omega⟩ : ℕ) : ℤ) * ((s_r u : ℕ) : ℤ))) +
-        e_r k t +
+      rw [← Int.cast_natCast (R := ZMod Q), Int.toNat_of_nonneg hnn, ZMod.intCast_mod,
+        Int.cast_add, Int.cast_add, hsum, hscale, add_right_comm]
+    have hlt : ((convZ + e_r k t +
         if decide (t.val = 0) then
           ((Q / 2 ^ w : ℕ) : ℤ) * (LWE.decodeSecret n w sWord k).valMinAbs
-        else 0) : ℤ) % (Q : ℤ)).toNat < Q := by
+        else 0) % (Q : ℤ)).toNat < Q := by
       have hpos : (0 : ℤ) < Q := Int.natCast_pos.mpr (NeZero.pos Q)
       exact Int.ofNat_lt.mp (by
         rw [Int.toNat_of_nonneg (Int.emod_nonneg _ hpos.ne')]
         exact Int.emod_lt_of_pos _ hpos)
     have hval := congrArg ZMod.val hZ
     rw [ZMod.val_natCast, Nat.mod_eq_of_lt hlt] at hval
-    convert hval using 2
-    · refine Finset.sum_congr rfl fun u _ => ?_
-      have hu : u.val < 2 ^ m := u.isLt
-      by_cases hle : u.val ≤ t.val
-      · have hlt' : t.val - u.val < 2 ^ m := by omega
-        simp [hle, hlt', hu]
-      · have hlt' : 2 ^ m + t.val - u.val < 2 ^ m := by omega
-        simp [hle, hlt', hu]
-    · simp [t.isLt]
+    exact hval
 
 /-- `negacyclicMulBodyEntry` is computable in uniform polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_negacyclicMulBodyEntry {α : Type}
@@ -1142,17 +1201,29 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
         (sInt a) (t a))
       input encNat := by
   unfold negacyclicMulBodyEntry
+  have h1 := ComputableInPolyTime.fst input encUnary
+  have hp2 := ComputableInPolyTime.snd input encUnary
+  have hbj : ComputableInPolyTime (fun p : α × ℕ => ((sList p.1).getD p.2 0 : ℤ))
+      (encProd input encUnary) encIntBin :=
+    ComputableInPolyTime.intBin_natCast.comp (by have _ := hs.comp h1; polytime)
+  have ha1 : ComputableInPolyTime (fun p : α × ℕ => ((aList p.1).getD (t p.1 - p.2) 0 : ℤ))
+      (encProd input encUnary) encIntBin :=
+    ComputableInPolyTime.intBin_natCast.comp
+      (by have _ := ha.comp h1; have _ := ht.comp h1; polytime)
+  have ha2 : ComputableInPolyTime
+      (fun p : α × ℕ => ((aList p.1).getD (d p.1 + t p.1 - p.2) 0 : ℤ))
+      (encProd input encUnary) encIntBin :=
+    ComputableInPolyTime.intBin_natCast.comp
+      (by have _ := hd.comp h1; have _ := ha.comp h1; have _ := ht.comp h1; polytime)
   have hmap : ComputableInPolyTime
       (fun p : α × ℕ =>
         let bj : ℤ := ((sList p.1).getD p.2 0 : ℤ)
         if decide (p.2 ≤ t p.1) then ((aList p.1).getD (t p.1 - p.2) 0 : ℤ) * bj
         else -(((aList p.1).getD (d p.1 + t p.1 - p.2) 0 : ℤ) * bj))
-      (encProd input encUnary) encIntBin := by
-    have _ := hd.comp (ComputableInPolyTime.fst _ _)
-    have _ := ha.comp (ComputableInPolyTime.fst _ _)
-    have _ := hs.comp (ComputableInPolyTime.fst _ _)
-    have _ := ht.comp (ComputableInPolyTime.fst _ _)
-    polytime
+      (encProd input encUnary) encIntBin :=
+    (ComputableInPolyTime.unary_le' hp2 (ht.comp h1)).ite'
+      (ComputableInPolyTime.intBin_mul' ha1 hbj)
+      (ComputableInPolyTime.intBin_neg.comp (ComputableInPolyTime.intBin_mul' ha2 hbj))
   have hconv : ComputableInPolyTime
       (fun a => ((List.range (d a)).map fun j =>
         let bj : ℤ := ((sList a).getD j 0 : ℤ)
@@ -1161,7 +1232,20 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
       input encIntBin :=
     ComputableInPolyTime.intBin_sum.comp
       (ComputableInPolyTime.mapWithInput (ComputableInPolyTime.range.comp hd) hmap)
-  polytime
+  have her_t : ComputableInPolyTime (fun a => (erList a).getD (t a) 0) input encIntBin := by
+    polytime
+  have hdiv : ComputableInPolyTime (fun a => Q a / 2 ^ w a) input encNat :=
+    ComputableInPolyTime.binary_div' hQ (ComputableInPolyTime.binary_two_pow.comp hw)
+  have hterm : ComputableInPolyTime
+      (fun a => if t a == 0 then ((Q a / 2 ^ w a : ℕ) : ℤ) * sInt a else 0)
+      input encIntBin :=
+    (ComputableInPolyTime.unary_beq ht (ComputableInPolyTime.const 0)).ite'
+      (ComputableInPolyTime.intBin_mul' (ComputableInPolyTime.intBin_natCast.comp hdiv) hsInt)
+      (ComputableInPolyTime.const 0)
+  exact (ComputableInPolyTime.intBin_emodNat'
+    (ComputableInPolyTime.intBin_add' (ComputableInPolyTime.intBin_add' hconv her_t) hterm)
+    hQ).of_enc_eq fun a => congrArg encNat (by
+      by_cases h : t a = 0 <;> simp [h])
 
 /-- `computeCenteredRLWECtVecFixed` is computable in uniform polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_computeCenteredRLWECtVecFixed {α : Type}
@@ -1173,8 +1257,8 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
     (hQ : ComputableInPolyTime Q input encNat)
     (hsWord : ComputableInPolyTime sWord input encBits)
     (hsr : ComputableInPolyTime srList input (encList encNat))
-    (hAr : ComputableInPolyTime ArList input (encList (encList encNat)))
-    (her : ComputableInPolyTime erList input (encList (encList encIntBin))) :
+    (hAr : ComputableInPolyTime ArList input encRLWENatPolyList)
+    (her : ComputableInPolyTime erList input encRLWEIntPolyList) :
     ComputableInPolyTime
       (fun a => computeCenteredRLWECtVecFixed (n a) (d a) (w a) (Q a) (sWord a)
         (srList a) (ArList a) (erList a))
@@ -1182,29 +1266,31 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
   unfold computeCenteredRLWECtVecFixed
   refine ComputableInPolyTime.flatMapToBitsWithInput (enc := encUnary)
     (ComputableInPolyTime.range.comp hn) ?_
-  have hd1 := hd.comp (ComputableInPolyTime.fst input encUnary)
+  have h1 := ComputableInPolyTime.fst input encUnary
+  have h11 := h1.comp (ComputableInPolyTime.fst (encProd input encUnary) encUnary)
+  have hd1 := hd.comp h1
   have hQsize1 : ComputableInPolyTime (fun x : (α × ℕ) × ℕ => (Q x.1.1).size)
       (encProd (encProd input encUnary) encUnary) encUnary :=
-    ComputableInPolyTime.binary_size.comp (hQ.comp (by realize_ppt))
+    ComputableInPolyTime.binary_size.comp (hQ.comp h11)
   have hak : ComputableInPolyTime (fun p : α × ℕ => (ArList p.1).getD p.2 [])
       (encProd input encUnary) (encList encNat) := by
-    have _ := hAr.comp (ComputableInPolyTime.fst _ _); realize_ppt
+    have _ := hAr.comp h1; realize_ppt
   have hek : ComputableInPolyTime (fun p : α × ℕ => (erList p.1).getD p.2 [])
       (encProd input encUnary) (encList encIntBin) := by
-    have _ := her.comp (ComputableInPolyTime.fst _ _); realize_ppt
+    have _ := her.comp h1; realize_ppt
   have hsk : ComputableInPolyTime
       (fun p : α × ℕ => Cslib.Matrix.binaryEntry (n p.1) (w p.1) (sWord p.1) 0 p.2)
       (encProd input encUnary) encNat := by
-    have _ := hn.comp (ComputableInPolyTime.fst _ _)
-    have _ := hw.comp (ComputableInPolyTime.fst _ _)
-    have _ := hsWord.comp (ComputableInPolyTime.fst _ _)
+    have _ := hn.comp h1
+    have _ := hw.comp h1
+    have _ := hsWord.comp h1
     polytime
   have hsInt : ComputableInPolyTime
       (fun p : α × ℕ =>
         let sk := Cslib.Matrix.binaryEntry (n p.1) (w p.1) (sWord p.1) 0 p.2
         if decide (2 * sk ≤ 2 ^ w p.1) then (sk : ℤ) else (sk : ℤ) - (2 ^ w p.1 : ℤ))
       (encProd input encUnary) encIntBin := by
-    have _ := hw.comp (ComputableInPolyTime.fst _ _); polytime
+    have _ := hw.comp h1; polytime
   have hmask : ComputableInPolyTime
       (fun p : α × ℕ => (List.range (d p.1)).flatMap fun t =>
         Cslib.BitString.lowBits (Q p.1).size (((ArList p.1).getD p.2 []).getD t 0 % Q p.1))
@@ -1212,8 +1298,10 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
     ComputableInPolyTime.flatMapToBitsWithInput (enc := encUnary)
       (ComputableInPolyTime.range.comp hd1)
       (ComputableInPolyTime.bitsLow hQsize1 (ComputableInPolyTime.binary_mod'
-        (by have _ := hak.comp (ComputableInPolyTime.fst _ _); polytime)
-        (hQ.comp (by realize_ppt))))
+        (by
+          have _ := hak.comp (ComputableInPolyTime.fst (encProd input encUnary) encUnary)
+          polytime)
+        (hQ.comp h11)))
   have hbody : ComputableInPolyTime
       (fun p : α × ℕ => (List.range (d p.1)).flatMap fun t =>
         Cslib.BitString.lowBits (Q p.1).size
@@ -1224,13 +1312,13 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
       (encProd input encUnary) encBits := by
     refine ComputableInPolyTime.flatMapToBitsWithInput (enc := encUnary)
       (ComputableInPolyTime.range.comp hd1) (ComputableInPolyTime.bitsLow hQsize1 ?_)
-    have _ := hd1.comp (ComputableInPolyTime.fst _ _)
-    have _ := (hw.comp (ComputableInPolyTime.fst _ _)).comp (ComputableInPolyTime.fst _ _)
-    have _ := hQ.comp (by realize_ppt)
-    have _ := hak.comp (ComputableInPolyTime.fst _ _)
-    have _ := hsr.comp (by realize_ppt)
-    have _ := hek.comp (ComputableInPolyTime.fst _ _)
-    have _ := hsInt.comp (ComputableInPolyTime.fst _ _)
+    have _ := hd1.comp (ComputableInPolyTime.fst (encProd input encUnary) encUnary)
+    have _ := hw.comp h11
+    have _ := hQ.comp h11
+    have _ := hak.comp (ComputableInPolyTime.fst (encProd input encUnary) encUnary)
+    have _ := hsr.comp h11
+    have _ := hek.comp (ComputableInPolyTime.fst (encProd input encUnary) encUnary)
+    have _ := hsInt.comp (ComputableInPolyTime.fst (encProd input encUnary) encUnary)
     realize_ppt
   exact ComputableInPolyTime.bitsAppend hmask hbody
 
@@ -1248,8 +1336,8 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
     (hsWord : ComputableInPolyTime sWord input encBits)
     (he : ComputableInPolyTime eList input (encList encIntBin))
     (hsr : ComputableInPolyTime srList input (encList encNat))
-    (hAr : ComputableInPolyTime ArList input (encList (encList encNat)))
-    (her : ComputableInPolyTime erList input (encList (encList encIntBin))) :
+    (hAr : ComputableInPolyTime ArList input encRLWENatPolyList)
+    (her : ComputableInPolyTime erList input encRLWEIntPolyList) :
     ComputableInPolyTime
       (fun a => computeHintlessQueryWord (n a) (w a) (m a) (Q a) c B (j a)
         (crsWord a) (sWord a) (eList a) (srList a) (ArList a) (erList a))
@@ -1258,13 +1346,15 @@ theorem computeHintlessQueryWord_eq {r c B n w m Q : ℕ} [NeZero Q]
     (computableInPolyTime_computeSimplePIRQueryWord c B hn hw hj hcrs hsWord he)
     (computableInPolyTime_computeCenteredRLWECtVecFixed hn hd hw hQ hsWord hsr hAr her)
 
-/-- PPT sampler for the approximate RLWE secret, mask, and error lists `(srList, ArList, erList)`. -/
+/-- PPT sampler for the approximate RLWE secret, mask, and error lists `(srList, ArList, erList)`.
+-/
 @[expose] noncomputable def sampleHintlessRLWEParts (n d Q η_rlwe prec : ℕ) :
     ProbComp (List ℕ × List (List ℕ) × List (List ℤ)) := do
   let polyMod := OracleComp.replicate d (ProbComp.sampleModNat (Q.size + prec) Q)
   let srList ← polyMod
   let ArList ← OracleComp.replicate n polyMod
-  let erList ← OracleComp.replicate n (OracleComp.replicate d (ProbComp.sampleCenteredBinomial η_rlwe))
+  let erList ← OracleComp.replicate n
+    (OracleComp.replicate d (ProbComp.sampleCenteredBinomial η_rlwe))
   return (srList, ArList, erList)
 
 /-- Uniform strict-PPT realizability of `sampleHintlessRLWEParts`. -/
@@ -1275,7 +1365,8 @@ theorem isPPTOn_sampleHintlessRLWEParts {α : Type} {input : α ↪ List Bool}
     (hQ : ComputableInPolyTime Q input encNat)
     (hη_rlwe : ComputableInPolyTime η_rlwe input encUnary)
     (hprec : ComputableInPolyTime prec input encUnary) :
-    IsPPTOn input (encProd (encList encNat) (encProd (encList (encList encNat)) (encList (encList encIntBin))))
+    IsPPTOn input
+      (encProd (encList encNat) (encProd encRLWENatPolyList encRLWEIntPolyList))
       (fun a => sampleHintlessRLWEParts (n a) (d a) (Q a) (η_rlwe a) (prec a)) := by
   have hmod : IsPPTOn input encNat (fun a => ProbComp.sampleModNat ((Q a).size + prec a) (Q a)) :=
     isPPTOn_sampleModNat (by have _ := ComputableInPolyTime.binary_size.comp hQ; realize_ppt) hQ
@@ -1288,13 +1379,14 @@ theorem isPPTOn_sampleHintlessRLWEParts {α : Type} {input : α ↪ List Bool}
     (r c B : ℕ) (κ : ℕ) (crsWord : List Bool) (idx : Fin r × Fin c) : ProbComp (List Bool) := do
   let sWord ← BitString.sampleList (n κ * w κ)
   let eList ← OracleComp.replicate c (ProbComp.sampleCenteredBinomial (η κ))
-  let rlwe ← sampleHintlessRLWEParts (n κ) (2 ^ m κ) (Q κ) (η_rlwe κ) κ
+  let (s_rList, A_rList, e_rList) ←
+    sampleHintlessRLWEParts (n κ) (2 ^ m κ) (Q κ) (η_rlwe κ) κ
   return computeHintlessQueryWord (n κ) (w κ) (m κ) (Q κ) c B idx.2.val crsWord sWord eList
-    rlwe.1 rlwe.2.1 rlwe.2.2
+    s_rList A_rList e_rList
 
 /-- Approximate per-query wire distribution replacing exact uniform `ZMod (Q κ)` sampling in
 `hintlessQueryWordLaw` with `ProbComp.sampleModNat ((Q κ).size + κ) (Q κ)`. -/
-@[expose] noncomputable def hintlessApproxQueryWordLaw {r : ℕ} (n w η m Q η_rlwe : ℕ) [NeZero Q]
+@[expose] noncomputable def hintlessApproxQueryWordLaw {r : ℕ} (n w η m Q η_rlwe : ℕ)
     (c B prec : ℕ) (A : _root_.Matrix (Fin c) (Fin n) (ZMod (2 ^ w)))
     (idx : Fin r × Fin c) : ProbComp (List Bool) := do
   let s ← LWE.sampleVector n w
@@ -1318,10 +1410,40 @@ theorem eval_hintlessQueryWordSamp_eq {n w η m Q η_rlwe : ℕ → ℕ} [∀ κ
     ProbComp.eval (hintlessQueryWordSamp n w η m Q η_rlwe r c B κ (Cslib.Matrix.toBinary A) idx) =
       ProbComp.eval (hintlessApproxQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ)
         c B κ A idx) := by
+  have hsr_law : ProbComp.eval (OracleComp.replicateFin (2 ^ m κ)
+      ((Nat.cast : ℕ → ZMod (Q κ)) <$> ProbComp.sampleModNat ((Q κ).size + κ) (Q κ))) =
+    (ProbComp.eval (OracleComp.replicateFin (2 ^ m κ)
+      (ProbComp.sampleModNat ((Q κ).size + κ) (Q κ)))).map
+      (fun v t => (v t : ZMod (Q κ))) :=
+    ProbComp.eval_replicateFin_map_coords (2 ^ m κ) _ Nat.cast
+  have hAr_law : ProbComp.eval (OracleComp.replicateFin (n κ) (OracleComp.replicateFin (2 ^ m κ)
+      ((Nat.cast : ℕ → ZMod (Q κ)) <$> ProbComp.sampleModNat ((Q κ).size + κ) (Q κ)))) =
+    (ProbComp.eval (OracleComp.replicateFin (n κ) (OracleComp.replicateFin (2 ^ m κ)
+      (ProbComp.sampleModNat ((Q κ).size + κ) (Q κ))))).map
+      (fun M k t => (M k t : ZMod (Q κ))) := by
+    rw [ProbComp.eval_replicateFin, hsr_law, ← ProbComp.eval_map, ← ProbComp.eval_replicateFin,
+      ProbComp.eval_replicateFin_map_coords]
+  have hAr_ofFn : ProbComp.eval (OracleComp.replicateFin (n κ)
+      (List.ofFn <$> OracleComp.replicateFin (2 ^ m κ)
+        (ProbComp.sampleModNat ((Q κ).size + κ) (Q κ)))) =
+    (ProbComp.eval (OracleComp.replicateFin (n κ) (OracleComp.replicateFin (2 ^ m κ)
+      (ProbComp.sampleModNat ((Q κ).size + κ) (Q κ))))).map (fun M k => List.ofFn (M k)) :=
+    ProbComp.eval_replicateFin_map_coords (n κ) _ List.ofFn
+  have her_ofFn : ProbComp.eval (OracleComp.replicateFin (n κ)
+      (List.ofFn <$> OracleComp.replicateFin (2 ^ m κ)
+        (ProbComp.sampleCenteredBinomial (η_rlwe κ)))) =
+    (ProbComp.eval (OracleComp.replicateFin (n κ) (OracleComp.replicateFin (2 ^ m κ)
+      (ProbComp.sampleCenteredBinomial (η_rlwe κ))))).map (fun M k => List.ofFn (M k)) :=
+    ProbComp.eval_replicateFin_map_coords (n κ) _ List.ofFn
   simp only [hintlessQueryWordSamp, hintlessApproxQueryWordLaw, sampleHintlessRLWEParts,
     BitString.eval_sampleList, ← OracleComp.map_ofFn_replicateFin, LWE.eval_sampleVector,
-    ← map_ofRowWord_uniformList (n κ) (w κ), pmf_norm, ProbComp.eval_replicateFin_map_coords,
-    computeHintlessQueryWord_eq]
+    ← map_ofRowWord_uniformList (n κ) (w κ), hsr_law, hAr_law, hAr_ofFn, her_ofFn, pmf_norm]
+  refine congrArg (PMF.bind _) (funext fun sWord => ?_)
+  refine congrArg (PMF.bind _) (funext fun e => ?_)
+  refine congrArg (PMF.bind _) (funext fun s_r => ?_)
+  refine congrArg (PMF.bind _) (funext fun A_r => ?_)
+  refine congrArg (PMF.bind _) (funext fun e_r => ?_)
+  exact congrArg PMF.pure (computeHintlessQueryWord_eq A sWord e idx.2 s_r A_r e_r)
 
 /-- `hintlessQueryWordSamp` is uniform strict-PPT. -/
 theorem isPPT_hintlessQueryWordSamp {n w η m Q η_rlwe : ℕ → ℕ} {r c B : ℕ}
@@ -1340,32 +1462,86 @@ theorem isPPT_hintlessQueryWordSamp {n w η m Q η_rlwe : ℕ → ℕ} {r c B : 
     ComputableInPolyTime.finite_cases (tag := fun p : ℕ × List Bool × (Fin r × Fin c) => p.2.2)
       (tagEncoding := encIdx) (branch := fun idx _ => idx.2.val) (by realize_ppt)
       fun _ => ComputableInPolyTime.const _
+  let h1 := ComputableInPolyTime.fst encUnary (encProd encBits encIdx)
   have hs : IsPPTOn encP encBits (fun p => BitString.sampleList (n p.1 * w p.1)) :=
     ComputableInPolyTime.sampleList (by
-      have _ := hn.comp (ComputableInPolyTime.fst _ _); have _ := hw.comp (ComputableInPolyTime.fst _ _)
+      have _ := hn.comp h1; have _ := hw.comp h1
       realize_ppt)
   have he : IsPPTOn (encProd encP encBits) (encList encIntBin)
       (fun x => OracleComp.replicate c (ProbComp.sampleCenteredBinomial (η x.1.1))) :=
-    (ComputableInPolyTime.sampleCenteredBinomial (hη.comp (by realize_ppt))).replicate
+    (ComputableInPolyTime.sampleCenteredBinomial
+      (hη.comp (h1.comp (ComputableInPolyTime.fst encP encBits)))).replicate
       (ComputableInPolyTime.const c)
+  have h111 := h1.comp ((ComputableInPolyTime.fst encP encBits).comp
+    (ComputableInPolyTime.fst (encProd encP encBits) (encList encIntBin)))
   have hrlwe := isPPTOn_sampleHintlessRLWEParts
-    (n := fun x : (ℕ × List Bool × (Fin r × Fin c)) × List Bool × List ℤ => n x.1.1.1)
+    (n := fun x : ((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ => n x.1.1.1)
     (d := fun x => 2 ^ m x.1.1.1) (Q := fun x => Q x.1.1.1) (η_rlwe := fun x => η_rlwe x.1.1.1)
     (prec := fun x => x.1.1.1)
-    (hn.comp (by realize_ppt)) (hd.comp (by realize_ppt)) (hQ.comp (by realize_ppt))
-    (hη_rlwe.comp (by realize_ppt)) (by realize_ppt)
+    (hn.comp h111) (hd.comp h111) (hQ.comp h111) (hη_rlwe.comp h111) h111
+  let encX := encProd (encProd encP encBits) (encList encIntBin)
+  let encRlwe := encProd (encList encNat) (encProd encRLWENatPolyList encRLWEIntPolyList)
+  let encY := encProd encX encRlwe
+  have hy3 : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) => y.1.1.1)
+      encY (encProd encUnary (encProd encBits encIdx)) :=
+    (ComputableInPolyTime.fst encP encBits).comp
+      ((ComputableInPolyTime.fst (encProd encP encBits) (encList encIntBin)).comp
+        (ComputableInPolyTime.fst encX encRlwe))
+  have hyκ : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) => y.1.1.1.1)
+      encY encUnary := h1.comp hy3
+  have hyCrs : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) => y.1.1.1.2.1)
+      encY encBits :=
+    (ComputableInPolyTime.fst encBits encIdx).comp
+      ((ComputableInPolyTime.snd encUnary (encProd encBits encIdx)).comp hy3)
+  have hyS : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) => y.1.1.2)
+      encY encBits :=
+    (ComputableInPolyTime.snd encP encBits).comp
+      ((ComputableInPolyTime.fst (encProd encP encBits) (encList encIntBin)).comp
+        (ComputableInPolyTime.fst encX encRlwe))
+  have hyE : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) => y.1.2)
+      encY (encList encIntBin) :=
+    (ComputableInPolyTime.snd (encProd encP encBits) (encList encIntBin)).comp
+      (ComputableInPolyTime.fst encX encRlwe)
+  have hyR := ComputableInPolyTime.snd encX encRlwe
+  have hySr : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) => y.2.1)
+      encY (encList encNat) :=
+    (ComputableInPolyTime.fst (encList encNat)
+      (encProd (encList (encList encNat)) (encList (encList encIntBin)))).comp hyR
+  have hyR2 := (ComputableInPolyTime.snd (encList encNat)
+    (encProd (encList (encList encNat)) (encList (encList encIntBin)))).comp hyR
+  have hyAr : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) => y.2.2.1)
+      encY (encList (encList encNat)) :=
+    (ComputableInPolyTime.fst (encList (encList encNat)) (encList (encList encIntBin))).comp hyR2
+  have hyEr : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) => y.2.2.2)
+      encY (encList (encList encIntBin)) :=
+    (ComputableInPolyTime.snd (encList (encList encNat)) (encList (encList encIntBin))).comp hyR2
   have hcomp : ComputableInPolyTime
-      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool × List ℤ) ×
-          (List ℕ × List (List ℕ) × List (List ℤ))) =>
+      (fun y : (((ℕ × List Bool × (Fin r × Fin c)) × List Bool) × List ℤ) ×
+          (List ℕ × List (List ℕ) × List (List ℤ)) =>
         computeHintlessQueryWord (n y.1.1.1.1) (w y.1.1.1.1) (m y.1.1.1.1) (Q y.1.1.1.1) c B
           y.1.1.1.2.2.2.val y.1.1.1.2.1 y.1.1.2 y.1.2 y.2.1 y.2.2.1 y.2.2.2)
-      _ encBits :=
+      encY encBits :=
     computableInPolyTime_computeHintlessQueryWord c B
-      (hn.comp (by realize_ppt)) (hw.comp (by realize_ppt)) (hd.comp (by realize_ppt))
-      (hQ.comp (by realize_ppt)) (hcol.comp (by realize_ppt)) (by realize_ppt)
-      (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-  have _ := hs; have _ := he; have _ := hrlwe; have _ := hcomp
-  realize_ppt [hintlessQueryWordSamp]
+      (hn.comp hyκ) (hw.comp hyκ) (hd.comp hyκ) (hQ.comp hyκ) (hcol.comp hy3)
+      hyCrs hyS hyE hySr hyAr hyEr
+  simpa only [hintlessQueryWordSamp, bind_pure_comp] using
+    hs.bind_with (he.bind_with (hrlwe.map_with hcomp))
 
 private theorem closeTo_hintlessQueryWordLaw_approx {r : ℕ} (n w η m Q η_rlwe c B prec : ℕ)
     [NeZero Q] (A : _root_.Matrix (Fin c) (Fin n) (ZMod (2 ^ w))) (idx : Fin r × Fin c) :
@@ -1383,34 +1559,71 @@ private theorem closeTo_hintlessQueryWordLaw_approx {r : ℕ} (n w η m Q η_rlw
         (fun v _ => v))
       (((2 ^ m : ℕ) : ℝ≥0∞) / 2 ^ prec) := by
     have hs := (hcoeff.iid (2 ^ m)).map (fun (v : Fin (2 ^ m) → ZMod Q) (_ : Fin 1) => v)
-    rw [PMF.iid_eq_pi, PMF.pi_uniformOfFintype,
+    rw [show (fun (v : Fin (2 ^ m) → ZMod Q) (_ : Fin 1) => v) =
+      ⇑(Equiv.funUnique (Fin 1) (Fin (2 ^ m) → ZMod Q)).symm from rfl,
+      PMF.iid_eq_pi, PMF.pi_uniformOfFintype,
       PMF.uniformOfFintype_map_equiv (Equiv.funUnique (Fin 1) (Fin (2 ^ m) → ZMod Q)).symm] at hs
-    simpa only [ProbComp.eval_replicateFin, ProbComp.eval_map, coeffLaw, one_mul] using hs
+    change CloseTo (PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m) → ZMod Q))
+      ((PMF.iid coeffLaw (2 ^ m)).map fun v _ => v) _ at hs
+    simpa only [PMF.iid_eq_pi, ProbComp.eval_replicateFin, ProbComp.eval_map, coeffLaw,
+      mul_one_div] using hs
+  let eM : (Fin n → Fin (2 ^ m) → ZMod Q) ≃
+      _root_.Matrix (Fin n) (Fin 1) (Fin (2 ^ m) → ZMod Q) :=
+    { toFun := fun M k _ => M k
+      invFun := fun M k => M k 0
+      left_inv := fun _ => rfl
+      right_inv := fun M => by ext k j; rw [Fin.eq_zero j] }
   have hAr : CloseTo
       (PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin 1) (Fin (2 ^ m) → ZMod Q)))
       ((ProbComp.eval (OracleComp.replicateFin n (OracleComp.replicateFin (2 ^ m)
-        ((Nat.cast : ℕ → ZMod Q) <$> ProbComp.sampleModNat (Q.size + prec) Q)))).map
-        (fun M k _ => M k))
+        ((Nat.cast : ℕ → ZMod Q) <$> ProbComp.sampleModNat (Q.size + prec) Q)))).map eM)
       (((n * 2 ^ m : ℕ) : ℝ≥0∞) / 2 ^ prec) := by
-    let eM : (Fin n → Fin (2 ^ m) → ZMod Q) ≃
-        _root_.Matrix (Fin n) (Fin 1) (Fin (2 ^ m) → ZMod Q) :=
-      { toFun := fun M k _ => M k
-        invFun := fun M k => M k 0
-        left_inv := fun _ => rfl
-        right_inv := fun M => by ext k j; rw [Fin.eq_zero j]; rfl }
     have hA := ((hcoeff.iid (2 ^ m)).iid n).map eM
-    rw [PMF.iid_eq_pi, PMF.pi_uniformOfFintype, PMF.pi_uniformOfFintype,
-      PMF.uniformOfFintype_map_equiv eM] at hA
-    simpa only [ProbComp.eval_replicateFin, ProbComp.eval_map, coeffLaw, eM,
-      ← mul_assoc, mul_one] using hA
+    simp only [PMF.iid_eq_pi, PMF.pi_uniformOfFintype, PMF.uniformOfFintype_map_equiv] at hA
+    have hpi : (PMF.pi fun _ : Fin n => PMF.pi fun _ : Fin (2 ^ m) => coeffLaw) =
+        ProbComp.eval (OracleComp.replicateFin n (OracleComp.replicateFin (2 ^ m)
+          ((Nat.cast : ℕ → ZMod Q) <$> ProbComp.sampleModNat (Q.size + prec) Q))) := by
+      simp only [ProbComp.eval_replicateFin, ProbComp.eval_map, coeffLaw]
+    rw [hpi] at hA
+    refine hA.mono ?_
+    rw [mul_one_div, ← mul_div_assoc, ← Nat.cast_mul]
   simp only [hintlessQueryWordLaw, hintlessApproxQueryWordLaw, pmf_norm, ProbComp.eval_uniform]
-  refine CloseTo.bind_right _ fun _ _ => CloseTo.bind_right _ fun _ _ => ?_
-  have htail := (hsr.bind fun _ _ => hAr.bind_right _ fun _ _ => CloseTo.refl _).mono (by
-    push_cast [ENNReal.coe_div (pow_ne_zero _ two_ne_zero)]
-    simp only [div_eq_mul_inv, Nat.cast_add, Nat.cast_mul, Nat.cast_one, add_mul, one_mul,
-      add_comm]
-    rfl)
-  simpa only [PMF.bind_map, Function.comp_def] using htail
+  refine CloseTo.bind_right _ fun s _ => CloseTo.bind_right _ fun e _ => ?_
+  have hinner (v : Fin (2 ^ m) → ZMod Q) :
+      CloseTo
+        ((PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin 1) (Fin (2 ^ m) → ZMod Q))).bind
+          fun a_1 => (ProbComp.eval (OracleComp.replicateFin n (OracleComp.replicateFin (2 ^ m)
+            (ProbComp.sampleCenteredBinomial η_rlwe)))).bind fun a_2 =>
+            PMF.pure (serializeHintlessQueryFixed
+              (hintlessQuery { r := r, c := c, n := n, B := B, w := w, m := m, Q := Q } A s
+                (fun k => (s k).valMinAbs) e idx.2 { coeffs := v }
+                (fun k => { coeffs := a_1 k 0 }) fun k => { coeffs := a_2 k })))
+        ((ProbComp.eval (OracleComp.replicateFin n (OracleComp.replicateFin (2 ^ m)
+          ((Nat.cast : ℕ → ZMod Q) <$> ProbComp.sampleModNat (Q.size + prec) Q)))).bind
+          fun a_1 => (ProbComp.eval (OracleComp.replicateFin n (OracleComp.replicateFin (2 ^ m)
+            (ProbComp.sampleCenteredBinomial η_rlwe)))).bind fun a_2 =>
+            PMF.pure (serializeHintlessQueryFixed
+              (hintlessQuery { r := r, c := c, n := n, B := B, w := w, m := m, Q := Q } A s
+                (fun k => (s k).valMinAbs) e idx.2 { coeffs := v }
+                (fun k => { coeffs := a_1 k }) fun k => { coeffs := a_2 k })))
+        (((n * 2 ^ m : ℕ) : ℝ≥0∞) / 2 ^ prec) := by
+    have h1 := hAr.bind fun a_1 _ => CloseTo.refl
+      ((ProbComp.eval (OracleComp.replicateFin n (OracleComp.replicateFin (2 ^ m)
+        (ProbComp.sampleCenteredBinomial η_rlwe)))).bind fun a_2 =>
+        PMF.pure (serializeHintlessQueryFixed
+          (hintlessQuery { r := r, c := c, n := n, B := B, w := w, m := m, Q := Q } A s
+            (fun k => (s k).valMinAbs) e idx.2 { coeffs := v }
+            (fun k => { coeffs := a_1 k 0 }) fun k => { coeffs := a_2 k })))
+    rw [PMF.bind_map, add_zero] at h1
+    exact h1
+  have hstep := hsr.bind fun a _ => hinner (a 0)
+  rw [PMF.bind_map] at hstep
+  simp only [Function.comp_def] at hstep
+  refine hstep.mono ?_
+  simp only [← ENNReal.add_div, ← Nat.cast_add]
+  rw [show (2 ^ m + n * 2 ^ m : ℕ) = (1 + n) * 2 ^ m by ring]
+  push_cast [ENNReal.coe_div (pow_ne_zero _ two_ne_zero)]
+  exact le_rfl
 
 private theorem closeTo_runStatelessSuffix_approx {ι β : Type} {P : OfflineOnlineCPIR ι β}
     {κ numQueries : ℕ} (crs : P.CRS κ) (setupWire hintWire : List Bool)
@@ -1433,17 +1646,18 @@ private theorem closeTo_runStatelessSuffix_approx {ι β : Type} {P : OfflineOnl
     push_cast [Nat.cast_add, Nat.cast_one, add_mul, one_mul]
     exact le_rfl
 
-/-- Word-level Module-LWE distinguisher simulating `hintlessStepMLWEDist` with `hintlessApproxSimQueryWord`
-and `hintlessApproxQueryWordLaw`. -/
+/-- Word-level Module-LWE distinguisher simulating `hintlessStepMLWEDist` with
+`hintlessApproxSimQueryWord` and `hintlessApproxQueryWordLaw`. -/
 @[expose] noncomputable def hintlessStepMLWEWordDistinguisher
-    (n w η m Q η_rlwe : ℕ → ℕ) [∀ κ, NeZero (Q κ)] (r c B numQueries : ℕ)
+    (n w η m Q η_rlwe : ℕ → ℕ) (r c B numQueries : ℕ)
     (fs : (k : Fin numQueries) →
       ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
     (t : Fin numQueries) (Adv : Crypto.Distinguisher) : Crypto.Distinguisher :=
   fun κ sw => do
     let keys ← LWE.keyGenSerialized (n κ) c (w κ) (η κ)
     let crsWord := extractSimplePIRCRSWord c (n κ) (w κ) keys.1
-    let hist ← OracleComp.replicate t.val (hintlessSimQueryWordSamp n w m Q c κ)
+    let hist ← OracleComp.replicate t.val
+      (hintlessSimQueryWordSamp (n κ) (w κ) (m κ) (Q κ) c κ)
     let idx_t := fs t (κ, crsWord, [], [], hist)
     let qVecWord := extractSimplePIRQueryWord c (n κ) (w κ) B idx_t.2.val keys.1
     let ctSWord := extractCenteredRLWECtVecFixed (n κ) (2 ^ m κ) (w κ) (Q κ) keys.2 sw
@@ -1457,7 +1671,7 @@ and `hintlessApproxQueryWordLaw`. -/
 
 /-- `hintlessStepMLWEWordDistinguisher` is uniform strict-PPT. -/
 theorem isPPT_hintlessStepMLWEWordDistinguisher {n w η m Q η_rlwe : ℕ → ℕ}
-    [∀ κ, NeZero (Q κ)] {r c B numQueries : ℕ}
+    {r c B numQueries : ℕ}
     (encIdx : Fin r × Fin c ↪ List Bool)
     (hn : ComputableInPolyTime n encUnary encUnary)
     (hw : ComputableInPolyTime w encUnary encUnary)
@@ -1469,43 +1683,109 @@ theorem isPPT_hintlessStepMLWEWordDistinguisher {n w η m Q η_rlwe : ℕ → �
       ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c}
     (hfs : ∀ k, ComputableInPolyTime (fs k) OfflineOnlineCPIR.encAdaptiveInput encIdx)
     (t : Fin numQueries) {Adv : Crypto.Distinguisher} (hAdv : IsPPT encBool Adv) :
-    IsPPT encBool (hintlessStepMLWEWordDistinguisher n w η m Q η_rlwe r c B numQueries fs t Adv) := by
+    IsPPT encBool
+      (hintlessStepMLWEWordDistinguisher n w η m Q η_rlwe r c B numQueries fs t Adv) := by
   let encP := encProd encUnary encBits
-  have hkeys : IsPPTOn encP (encProd encBits encBits)
+  let encKeys := encProd encBits encBits
+  let encX := encProd encP encKeys
+  let encY := encProd encX (encList encBits)
+  let encZ := encProd encY (encList encBits)
+  have hkeys : IsPPTOn encP encKeys
       (fun p => LWE.keyGenSerialized (n p.1) c (w p.1) (η p.1)) :=
     LWE.isPPTOn_keyGenSerialized (hn.comp (.fst _ _)) (.const c) (hw.comp (.fst _ _))
       (hη.comp (.fst _ _))
-  have hhist : IsPPTOn (encProd encP (encProd encBits encBits)) (encList encBits)
-      (fun p => OracleComp.replicate t.val (hintlessSimQueryWordSamp n w m Q c p.1.1)) :=
-    ((isPPT_hintlessSimQueryWordSamp c hn hw hd hQ).preprocess (by realize_ppt)).replicate
+  have hhist : IsPPTOn encX (encList encBits)
+      (fun p => OracleComp.replicate t.val
+        (hintlessSimQueryWordSamp (n p.1.1) (w p.1.1) (m p.1.1) (Q p.1.1) c p.1.1)) :=
+    ((isPPT_hintlessSimQueryWordSamp c hn hw hd hQ).preprocess
+      ((ComputableInPolyTime.fst encUnary encBits).comp
+        (ComputableInPolyTime.fst encP encKeys))).replicate
       (.const t.val)
   have htail := OfflineOnlineCPIR.isPPT_runStatelessSuffixList
     (qWordSamp := hintlessQueryWordSamp n w η m Q η_rlwe r c B)
     (isPPT_hintlessQueryWordSamp encIdx hn hw hη hd hQ hη_rlwe)
     (List.ofFn fun u : Fin (numQueries - (t.val + 1)) => fs ⟨t.val + 1 + u.val, by omega⟩)
     fun f hf => by obtain ⟨u, rfl⟩ := List.mem_ofFn.mp hf; exact hfs _
+  have hκY : ComputableInPolyTime
+      (fun x : ((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool) => x.1.1.1)
+      encY encUnary :=
+    (ComputableInPolyTime.fst encUnary encBits).comp
+      ((ComputableInPolyTime.fst encP encKeys).comp
+        (ComputableInPolyTime.fst encX (encList encBits)))
+  have hkeys1Y : ComputableInPolyTime
+      (fun x : ((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool) => x.1.2.1)
+      encY encBits :=
+    (ComputableInPolyTime.fst encBits encBits).comp
+      ((ComputableInPolyTime.snd encP encKeys).comp
+        (ComputableInPolyTime.fst encX (encList encBits)))
+  have hkeys2Y : ComputableInPolyTime
+      (fun x : ((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool) => x.1.2.2)
+      encY encBits :=
+    (ComputableInPolyTime.snd encBits encBits).comp
+      ((ComputableInPolyTime.snd encP encKeys).comp
+        (ComputableInPolyTime.fst encX (encList encBits)))
+  have hswY : ComputableInPolyTime
+      (fun x : ((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool) => x.1.1.2)
+      encY encBits :=
+    (ComputableInPolyTime.snd encUnary encBits).comp
+      ((ComputableInPolyTime.fst encP encKeys).comp
+        (ComputableInPolyTime.fst encX (encList encBits)))
+  have hhistY : ComputableInPolyTime
+      (fun x : ((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool) => x.2)
+      encY (encList encBits) :=
+    ComputableInPolyTime.snd encX (encList encBits)
   have hft : ComputableInPolyTime
       (fun x : ((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool) =>
         fs t (x.1.1.1, extractSimplePIRCRSWord c (n x.1.1.1) (w x.1.1.1) x.1.2.1, [], [], x.2))
-      (encProd (encProd encP (encProd encBits encBits)) (encList encBits)) encIdx := by
+      encY encIdx := by
     refine (hfs t).comp ?_
     unfold OfflineOnlineCPIR.encAdaptiveInput
-    have _ := hn.comp (by realize_ppt)
-    have _ := hw.comp (by realize_ppt)
+    have _ := hn.comp hκY
+    have _ := hw.comp hκY
+    have _ := hkeys1Y
+    have _ := hhistY
     realize_ppt
   have hidx := ComputableInPolyTime.finite_cases (output := encUnary) (tag := _)
     (tagEncoding := encIdx) (branch := fun idx _ => idx.2.val) hft fun _ => .const _
-  have _ := hkeys
-  have _ := hhist
-  have _ := htail
-  have _ := hidx
-  have _ := hAdv.on
-  have _ := hn.comp (by realize_ppt)
-  have _ := hw.comp (by realize_ppt)
-  have _ := hd.comp (by realize_ppt)
-  have _ := hQ.comp (by realize_ppt)
-  unfold OfflineOnlineCPIR.encAdaptiveInput OfflineOnlineCPIR.encServerViewWords at *
-  realize_ppt [hintlessStepMLWEWordDistinguisher]
+  have hprep : ComputableInPolyTime
+      (fun x : ((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool) =>
+        (x.1.1.1, extractSimplePIRCRSWord c (n x.1.1.1) (w x.1.1.1) x.1.2.1, [], [],
+          x.2 ++ [extractSimplePIRQueryWord c (n x.1.1.1) (w x.1.1.1) B
+              (fs t (x.1.1.1, extractSimplePIRCRSWord c (n x.1.1.1) (w x.1.1.1) x.1.2.1,
+                [], [], x.2)).2.val x.1.2.1 ++
+            extractCenteredRLWECtVecFixed (n x.1.1.1) (2 ^ m x.1.1.1) (w x.1.1.1) (Q x.1.1.1)
+              x.1.2.2 x.1.1.2]))
+      encY OfflineOnlineCPIR.encAdaptiveInput := by
+    unfold OfflineOnlineCPIR.encAdaptiveInput
+    have _ := hn.comp hκY
+    have _ := hw.comp hκY
+    have _ := hd.comp hκY
+    have _ := hQ.comp hκY
+    have _ := hkeys1Y
+    have _ := hkeys2Y
+    have _ := hswY
+    have _ := hhistY
+    have _ := hidx
+    realize_ppt
+  have hκZ : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool)) ×
+          List (List Bool) => y.1.1.1.1)
+      encZ encUnary :=
+    hκY.comp (ComputableInPolyTime.fst encY (encList encBits))
+  have hadvPrep : ComputableInPolyTime
+      (fun y : (((ℕ × List Bool) × (List Bool × List Bool)) × List (List Bool)) ×
+          List (List Bool) =>
+        (y.1.1.1.1, OfflineOnlineCPIR.encServerViewWords
+          (extractSimplePIRCRSWord c (n y.1.1.1.1) (w y.1.1.1.1) y.1.1.2.1, [], [], y.2)))
+      encZ encP := by
+    unfold OfflineOnlineCPIR.encServerViewWords
+    have _ := hn.comp hκZ
+    have _ := hw.comp hκZ
+    have _ := hkeys1Y.comp (ComputableInPolyTime.fst encY (encList encBits))
+    have _ := ComputableInPolyTime.snd encY (encList encBits)
+    realize_ppt
+  exact hkeys.bind_with (hhist.bind_with ((htail.preprocess hprep).bind_with
+    (hAdv.on.preprocess hadvPrep)))
 
 /-- Distributional equality between `hintlessStepMLWEWordDistinguisher` on
 `ModuleLWE.encodeSample (A_r, b_r)` and `hintlessStepMLWEDist` with approximate simulator/tail. -/
@@ -1531,7 +1811,8 @@ theorem eval_hintlessStepMLWEWordDistinguisher_eq {n w η m Q η_rlwe : ℕ → 
           (fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)) v))
         t A_r b_r) := by
   have hQeq : t.val + 1 + (numQueries - (t.val + 1)) = numQueries := by omega
-  have hrep : ProbComp.eval (OracleComp.replicate t.val (hintlessSimQueryWordSamp n w m Q c κ)) =
+  have hrep : ProbComp.eval (OracleComp.replicate t.val
+      (hintlessSimQueryWordSamp (n κ) (w κ) (m κ) (Q κ) c κ)) =
       (ProbComp.eval (OfflineOnlineCPIR.runIdealLoop
         (hintlessApproxSimQueryWord (n κ) (w κ) (m κ) (Q κ) c κ) t.val)).map List.ofFn := by
     rw [OfflineOnlineCPIR.eval_replicate_eq_ofFn_runIdealLoop]
@@ -1542,7 +1823,8 @@ theorem eval_hintlessStepMLWEWordDistinguisher_eq {n w η m Q η_rlwe : ℕ → 
       simp only [OfflineOnlineCPIR.runIdealLoop, pmf_norm, ih, eval_hintlessSimQueryWordSamp_eq]
   simp only [hintlessStepMLWEWordDistinguisher, hintlessStepMLWEDist, LWE.eval_keyGenSerialized,
     LWE.keyGen, LWE.eval_sampleKeyInputs, LWE.serializePublicMatrix, LWE.publicMatrixInt,
-    LWE.publicMatrix_eq_augmentedMatrix, extractSimplePIRCRSWord_eq, hrep, pmf_norm]
+    LWE.publicMatrix_eq_augmentedMatrix, extractSimplePIRCRSWord_eq, LWE.eval_sampleMatrix,
+    LWE.eval_sampleVector, hrep, pmf_norm]
   pmf_swap
   rename_i A hist s e
   have hsnoc : List.ofFn hist ++
@@ -1553,15 +1835,18 @@ theorem eval_hintlessStepMLWEWordDistinguisher_eq {n w η m Q η_rlwe : ℕ → 
         extractCenteredRLWECtVecFixed (n κ) (2 ^ m κ) (w κ) (Q κ) (LWE.serializeSecret s)
           (ModuleLWE.encodeSample (A_r, b_r))] =
       List.ofFn (Fin.snoc hist (serializeHintlessQueryFixed
-        { r := r, c := c, n := n κ, B := B, w := w κ, m := m κ, Q := Q κ }
+        (P := { r := r, c := c, n := n κ, B := B, w := w κ, m := m κ, Q := Q κ })
         ⟨simplePIROnlineQuery B A s e (strat.choose t A [] [] hist).2,
           moduleLWEPairToRLWECtVecOf (w κ) (fun k => (s k).valMinAbs) (A_r, b_r)⟩)) := by
     rw [hfs t A [] [] hist, extractSimplePIRQueryWord_eq,
       extractCenteredRLWECtVecFixed_encodeSample (Nat.two_pow_pos (m κ)).ne',
       List.ofFn_succ_last]
-    simp only [Fin.snoc_castSucc, Fin.snoc_last, serializeHintlessQueryFixed, LWE.serializeSecret,
-      _root_.Matrix.of_eq, simplePIROnlineQuery]
-  rw [hsnoc, hfs t A [] [] hist, OfflineOnlineCPIR.eval_runStatelessSuffixList_eq_ofFn
+    simp only [Fin.snoc_castSucc, Fin.snoc_last, serializeHintlessQueryFixed, simplePIROnlineQuery]
+    refine congrArg₂ (· ++ ·) rfl (congrArg (fun x => [x]) (congrArg₂ (· ++ ·) (by
+      unfold LWE.serializeSecret
+      rw [Cslib.Matrix.toBinary_eq (fun _ : Fin 1 => _), Cslib.Matrix.toBinary_eq]
+      simp only [_root_.Matrix.of_apply]) rfl))
+  rw [hsnoc, OfflineOnlineCPIR.eval_runStatelessSuffixList_eq_ofFn
     (P := hintlessPIROfflineOnline n w η m Q η_rlwe r c B) (crs := A)
     (crsWord := Cslib.Matrix.toBinary A) (hintWire := [])
     (fun i => eval_hintlessQueryWordSamp_eq A i) (fun k h => hfs k A [] [] h)
@@ -1574,13 +1859,14 @@ theorem eval_hintlessStepMLWEWordDistinguisher_eq {n w η m Q η_rlwe : ℕ → 
 /-- Word-level LWE distinguisher simulating `hintlessStepLWEDist` with `hintlessApproxSimQueryWord`,
 `sampleApproxRLWECtVecFixed`, and `hintlessApproxQueryWordLaw`. -/
 @[expose] noncomputable def hintlessStepLWEWordDistinguisher
-    (n w η m Q η_rlwe : ℕ → ℕ) [∀ κ, NeZero (Q κ)] (r c B numQueries : ℕ)
+    (n w η m Q η_rlwe : ℕ → ℕ) (r c B numQueries : ℕ)
     (fs : (k : Fin numQueries) →
       ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
     (t : Fin numQueries) (Adv : Crypto.Distinguisher) : Crypto.Distinguisher :=
   fun κ matWord => do
     let crsWord := extractSimplePIRCRSWord c (n κ) (w κ) matWord
-    let hist ← OracleComp.replicate t.val (hintlessSimQueryWordSamp n w m Q c κ)
+    let hist ← OracleComp.replicate t.val
+      (hintlessSimQueryWordSamp (n κ) (w κ) (m κ) (Q κ) c κ)
     let idx_t := fs t (κ, crsWord, [], [], hist)
     let qVecWord := extractSimplePIRQueryWord c (n κ) (w κ) B idx_t.2.val matWord
     let ctSWord ← sampleApproxRLWECtVecFixed (n κ) (2 ^ m κ) (Q κ) κ
@@ -1594,7 +1880,7 @@ theorem eval_hintlessStepMLWEWordDistinguisher_eq {n w η m Q η_rlwe : ℕ → 
 
 /-- `hintlessStepLWEWordDistinguisher` is uniform strict-PPT. -/
 theorem isPPT_hintlessStepLWEWordDistinguisher {n w η m Q η_rlwe : ℕ → ℕ}
-    [∀ κ, NeZero (Q κ)] {r c B numQueries : ℕ}
+    {r c B numQueries : ℕ}
     (encIdx : Fin r × Fin c ↪ List Bool)
     (hn : ComputableInPolyTime n encUnary encUnary)
     (hw : ComputableInPolyTime w encUnary encUnary)
@@ -1606,15 +1892,31 @@ theorem isPPT_hintlessStepLWEWordDistinguisher {n w η m Q η_rlwe : ℕ → ℕ
       ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c}
     (hfs : ∀ k, ComputableInPolyTime (fs k) OfflineOnlineCPIR.encAdaptiveInput encIdx)
     (t : Fin numQueries) {Adv : Crypto.Distinguisher} (hAdv : IsPPT encBool Adv) :
-    IsPPT encBool (hintlessStepLWEWordDistinguisher n w η m Q η_rlwe r c B numQueries fs t Adv) := by
+    IsPPT encBool
+      (hintlessStepLWEWordDistinguisher n w η m Q η_rlwe r c B numQueries fs t Adv) := by
   let encP := encProd encUnary encBits
+  let encX := encProd encP (encList encBits)
+  let encY := encProd encX encBits
+  let encZ := encProd encY (encList encBits)
   have hhist : IsPPTOn encP (encList encBits)
-      (fun p => OracleComp.replicate t.val (hintlessSimQueryWordSamp n w m Q c p.1)) :=
+      (fun p => OracleComp.replicate t.val
+        (hintlessSimQueryWordSamp (n p.1) (w p.1) (m p.1) (Q p.1) c p.1)) :=
     ((isPPT_hintlessSimQueryWordSamp c hn hw hd hQ).preprocess (.fst _ _)).replicate
       (.const t.val)
-  have hct : IsPPTOn (encProd encP (encList encBits)) encBits
+  have hκX : ComputableInPolyTime (fun x : (ℕ × List Bool) × List (List Bool) => x.1.1)
+      encX encUnary :=
+    (ComputableInPolyTime.fst encUnary encBits).comp
+      (ComputableInPolyTime.fst encP (encList encBits))
+  have hmatX : ComputableInPolyTime (fun x : (ℕ × List Bool) × List (List Bool) => x.1.2)
+      encX encBits :=
+    (ComputableInPolyTime.snd encUnary encBits).comp
+      (ComputableInPolyTime.fst encP (encList encBits))
+  have hhistX : ComputableInPolyTime (fun x : (ℕ × List Bool) × List (List Bool) => x.2)
+      encX (encList encBits) :=
+    ComputableInPolyTime.snd encP (encList encBits)
+  have hct : IsPPTOn encX encBits
       (fun x => sampleApproxRLWECtVecFixed (n x.1.1) (2 ^ m x.1.1) (Q x.1.1) x.1.1) :=
-    (isPPTOn_sampleApproxRLWECtVecFixed hn hd hQ).preprocess (by realize_ppt)
+    (isPPTOn_sampleApproxRLWECtVecFixed hn hd hQ).preprocess hκX
   have htail := OfflineOnlineCPIR.isPPT_runStatelessSuffixList
     (qWordSamp := hintlessQueryWordSamp n w η m Q η_rlwe r c B)
     (isPPT_hintlessQueryWordSamp encIdx hn hw hη hd hQ hη_rlwe)
@@ -1623,23 +1925,52 @@ theorem isPPT_hintlessStepLWEWordDistinguisher {n w η m Q η_rlwe : ℕ → ℕ
   have hft : ComputableInPolyTime
       (fun x : (ℕ × List Bool) × List (List Bool) =>
         fs t (x.1.1, extractSimplePIRCRSWord c (n x.1.1) (w x.1.1) x.1.2, [], [], x.2))
-      (encProd encP (encList encBits)) encIdx := by
+      encX encIdx := by
     refine (hfs t).comp ?_
     unfold OfflineOnlineCPIR.encAdaptiveInput
-    have _ := hn.comp (by realize_ppt)
-    have _ := hw.comp (by realize_ppt)
+    have _ := hn.comp hκX
+    have _ := hw.comp hκX
+    have _ := hmatX
+    have _ := hhistX
     realize_ppt
   have hidx := ComputableInPolyTime.finite_cases (output := encUnary) (tag := _)
     (tagEncoding := encIdx) (branch := fun idx _ => idx.2.val) hft fun _ => .const _
-  have _ := hhist
-  have _ := hct
-  have _ := htail
-  have _ := hidx
-  have _ := hAdv.on
-  have _ := hn.comp (by realize_ppt)
-  have _ := hw.comp (by realize_ppt)
-  unfold OfflineOnlineCPIR.encAdaptiveInput OfflineOnlineCPIR.encServerViewWords at *
-  realize_ppt [hintlessStepLWEWordDistinguisher]
+  have hprep : ComputableInPolyTime
+      (fun y : ((ℕ × List Bool) × List (List Bool)) × List Bool =>
+        (y.1.1.1, extractSimplePIRCRSWord c (n y.1.1.1) (w y.1.1.1) y.1.1.2, [], [],
+          y.1.2 ++ [extractSimplePIRQueryWord c (n y.1.1.1) (w y.1.1.1) B
+              (fs t (y.1.1.1, extractSimplePIRCRSWord c (n y.1.1.1) (w y.1.1.1) y.1.1.2,
+                [], [], y.1.2)).2.val y.1.1.2 ++ y.2]))
+      encY OfflineOnlineCPIR.encAdaptiveInput := by
+    unfold OfflineOnlineCPIR.encAdaptiveInput
+    have h1 := ComputableInPolyTime.fst encX encBits
+    have _ := hn.comp (hκX.comp h1)
+    have _ := hw.comp (hκX.comp h1)
+    have _ := hmatX.comp h1
+    have _ := hhistX.comp h1
+    have _ := hidx.comp h1
+    have _ := ComputableInPolyTime.snd encX encBits
+    realize_ppt
+  have hκZ : ComputableInPolyTime
+      (fun z : (((ℕ × List Bool) × List (List Bool)) × List Bool) × List (List Bool) =>
+        z.1.1.1.1)
+      encZ encUnary :=
+    hκX.comp ((ComputableInPolyTime.fst encX encBits).comp
+      (ComputableInPolyTime.fst encY (encList encBits)))
+  have hadvPrep : ComputableInPolyTime
+      (fun z : (((ℕ × List Bool) × List (List Bool)) × List Bool) × List (List Bool) =>
+        (z.1.1.1.1, OfflineOnlineCPIR.encServerViewWords
+          (extractSimplePIRCRSWord c (n z.1.1.1.1) (w z.1.1.1.1) z.1.1.1.2, [], [], z.2)))
+      encZ encP := by
+    unfold OfflineOnlineCPIR.encServerViewWords
+    have _ := hn.comp hκZ
+    have _ := hw.comp hκZ
+    have _ := hmatX.comp ((ComputableInPolyTime.fst encX encBits).comp
+      (ComputableInPolyTime.fst encY (encList encBits)))
+    have _ := ComputableInPolyTime.snd encY (encList encBits)
+    realize_ppt
+  exact hhist.bind_with (hct.bind_with ((htail.preprocess hprep).bind_with
+    (hAdv.on.preprocess hadvPrep)))
 
 /-- Distributional equality between `hintlessStepLWEWordDistinguisher` on serialized `LWE`
 augmented matrices and `hintlessStepLWEDist` with approximate simulator/tail. -/
@@ -1665,7 +1996,8 @@ theorem eval_hintlessStepLWEWordDistinguisher_eq {n w η m Q η_rlwe : ℕ → �
           (fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)) v))
         t A b) := by
   have hQeq : t.val + 1 + (numQueries - (t.val + 1)) = numQueries := by omega
-  have hrep : ProbComp.eval (OracleComp.replicate t.val (hintlessSimQueryWordSamp n w m Q c κ)) =
+  have hrep : ProbComp.eval (OracleComp.replicate t.val
+      (hintlessSimQueryWordSamp (n κ) (w κ) (m κ) (Q κ) c κ)) =
       (ProbComp.eval (OfflineOnlineCPIR.runIdealLoop
         (hintlessApproxSimQueryWord (n κ) (w κ) (m κ) (Q κ) c κ) t.val)).map List.ofFn := by
     rw [OfflineOnlineCPIR.eval_replicate_eq_ofFn_runIdealLoop]
@@ -1687,7 +2019,7 @@ theorem eval_hintlessStepLWEWordDistinguisher_eq {n w η m Q η_rlwe : ℕ → �
         ctSWord)) := by
     rw [hfs t A [] [] hist, extractSimplePIRQueryWord_eq, List.ofFn_succ_last]
     simp only [Fin.snoc_castSucc, Fin.snoc_last]
-  rw [hsnoc, hfs t A [] [] hist, OfflineOnlineCPIR.eval_runStatelessSuffixList_eq_ofFn
+  rw [hsnoc, OfflineOnlineCPIR.eval_runStatelessSuffixList_eq_ofFn
     (P := hintlessPIROfflineOnline n w η m Q η_rlwe r c B) (crs := A)
     (crsWord := Cslib.Matrix.toBinary A) (hintWire := [])
     (fun i => eval_hintlessQueryWordSamp_eq A i) (fun k h => hfs k A [] [] h)
@@ -1701,7 +2033,7 @@ private theorem hintlessStep_bridge_mlweReal {n w η m Q η_rlwe : ℕ → ℕ}
     [∀ κ, NeZero (Q κ)] {r c B κ numQueries : ℕ}
     (strat : AdaptiveQueryStrategy (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries)
     (sim : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) :
     Game.advantage
@@ -1717,15 +2049,20 @@ private theorem hintlessStep_bridge_mlweReal {n w η m Q η_rlwe : ℕ → ℕ}
       (((numQueries - (t.val + 1)) * ((1 + n κ) * 2 ^ m κ) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ κ := by
   refine Game.closeTo_iff_advantage_le.mp ?_
   simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, hintlessStepMLWEDist, pmf_norm]
-  refine CloseTo.bind_right _ fun _ _ => CloseTo.bind_right _ fun _ _ =>
-    CloseTo.bind_right _ fun _ _ => CloseTo.bind_right _ fun A _ =>
-    CloseTo.bind_right _ fun hist _ => CloseTo.bind_right _ fun _ _ =>
-    CloseTo.bind_right _ fun _ _ => ?_
+  refine CloseTo.bind_right _ fun s_r _ => CloseTo.bind_right _ fun e_r _ =>
+    CloseTo.bind_right _ fun A_r _ => CloseTo.bind_right _ fun A _ =>
+    CloseTo.bind_right _ fun hist _ => CloseTo.bind_right _ fun s _ =>
+    CloseTo.bind_right _ fun e _ => ?_
   have hs := closeTo_runStatelessSuffix_approx A [] [] strat
     (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B A)
     (hintlessApproxQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B κ A)
     (fun i => closeTo_hintlessQueryWordLaw_approx _ _ _ _ _ _ _ _ _ A i)
-    (t.val + 1) (numQueries - (t.val + 1)) (by omega) (Fin.snoc hist _)
+    (t.val + 1) (numQueries - (t.val + 1)) (by omega)
+    (Fin.snoc hist (serializeHintlessQueryFixed
+      (P := { r := r, c := c, n := n κ, B := B, w := w κ, m := m κ, Q := Q κ })
+      ⟨simplePIROnlineQuery B A s e (strat.choose t A [] [] hist).2,
+        moduleLWEPairToRLWECtVecOf (w κ) (fun k => (s k).valMinAbs)
+          (A_r, ModuleLWE.sample A_r s_r e_r)⟩))
   refine (hs.bind_left _).mono ?_
   push_cast [Nat.cast_mul, mul_div_assoc]
   exact le_rfl
@@ -1736,7 +2073,7 @@ private theorem hintlessStep_bridge_mid {n w η m Q η_rlwe : ℕ → ℕ}
     (qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
       Fin r × Fin c → ProbComp (List Bool))
     (sim : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) :
     Game.advantage
@@ -1753,7 +2090,6 @@ private theorem hintlessStep_bridge_mid {n w η m Q η_rlwe : ℕ → ℕ}
         (Fin (n κ) → Fin (2 ^ m κ) → ZMod (Q κ)))) =
       (uniformRLWECtVecLaw (n κ) (2 ^ m κ) (Q κ)).map serializeRLWECtVecFixed := by
     simp only [uniformRLWECtVecLaw, ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_comp]
-    rfl
   unfold hintlessStepMidGame
   simp only [ProbComp.eval_bind]
   refine CloseTo.bind_right _ fun _ _ => CloseTo.bind_right _ fun _ _ =>
@@ -1765,7 +2101,7 @@ private theorem hintlessStep_bridge_lweRandom {n w η m Q η_rlwe : ℕ → ℕ}
     [∀ κ, NeZero (Q κ)] {r c B κ numQueries : ℕ} {D : Fin r × Fin c → Fin (2 ^ B)}
     (strat : AdaptiveQueryStrategy (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries)
     (sim : ProbComp (List Bool))
-    (Adv : OfflineOnlineCPIR.ServerView
+    (Adv : ServerView
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries → ProbComp Bool)
     (t : Fin numQueries) :
     Game.advantage
@@ -1780,12 +2116,12 @@ private theorem hintlessStep_bridge_lweRandom {n w η m Q η_rlwe : ℕ → ℕ}
   simp only [OfflineOnlineCPIR.hybridStepGame, hintlessPIROfflineOnline, ↓reduceIte, pmf_norm,
     ProbComp.eval_pure]
   refine CloseTo.bind_right _ fun A _ => CloseTo.bind_right _ fun hist _ =>
-    CloseTo.bind_right _ fun _ _ => ?_
+    CloseTo.bind_right _ fun q_t _ => ?_
   have hs := closeTo_runStatelessSuffix_approx A [] [] strat
     (hintlessApproxQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B κ A)
     (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B A)
     (fun i => (closeTo_hintlessQueryWordLaw_approx _ _ _ _ _ _ _ _ _ A i).symm)
-    (t.val + 1) (numQueries - (t.val + 1)) (by omega) (Fin.snoc hist _)
+    (t.val + 1) (numQueries - (t.val + 1)) (by omega) (Fin.snoc hist q_t)
   refine (hs.bind_left _).mono ?_
   push_cast [Nat.cast_mul, mul_div_assoc]
   exact le_rfl
@@ -1821,9 +2157,13 @@ private theorem hintlessPIROfflineOnline_step_negligible {n w η m Q η_rlwe : �
             (fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)) v)) t true)) := by
   choose fs hfs_pt hfs_eq using hstrat
   let encCRS (κ : ℕ) := Cslib.Matrix.encBinary c (n κ) (w κ)
-  let AdvV (κ : ℕ) v := Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS v)
+  let AdvV (κ : ℕ) (v : ServerView (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ
+      numQueries) :=
+    Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView
+      (P := hintlessPIROfflineOnline n w η m Q η_rlwe r c B) encCRS v)
   let sim (κ : ℕ) := hintlessApproxSimQueryWord (n κ) (w κ) (m κ) (Q κ) c κ
-  let aqL (κ : ℕ) := hintlessApproxQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B κ
+  let aqL (κ : ℕ) :=
+    hintlessApproxQueryWordLaw (r := r) (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B κ
   let approxCT (κ : ℕ) := sampleApproxRLWECtVecFixed (n κ) (2 ^ m κ) (Q κ) κ
   have hHop1 : Negligible (fun κ => Game.advantage
       (ModuleLWE.realGame (PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m κ) → ZMod (Q κ)))
@@ -1833,9 +2173,12 @@ private theorem hintlessPIROfflineOnline_step_negligible {n w η m Q η_rlwe : �
       (ModuleLWE.randomGame
         (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
           (AdvV κ) t))) := by
-    have hMLWE' := ((decisionModuleLWE_iff_decisionModuleLWEWith _ _ _ _ _).mp hMLWE).encoded _
-      (isPPT_hintlessStepMLWEWordDistinguisher encIdx hn hw hη hd hQ hη_rlwe hfs_pt t hAdv)
-    simpa only [ModuleLWE.distinguishingGame_realEnsemble, ModuleLWE.distinguishingGame_uniformEnsemble,
+    have hMLWE' := ((decisionModuleLWE_iff_decisionModuleLWEWith _ _ _ _ _).mp hMLWE).encoded
+      (hintlessStepMLWEWordDistinguisher n w η m Q η_rlwe r c B numQueries fs t Adv)
+      (isPPT_hintlessStepMLWEWordDistinguisher (B := B) encIdx hn hw hη hd hQ hη_rlwe hfs_pt t
+        hAdv)
+    simpa only [ModuleLWE.distinguishingGame_realEnsemble,
+      ModuleLWE.distinguishingGame_uniformEnsemble,
       ModuleLWE.Distinguisher.ofWords, ModuleLWE.realGame, ModuleLWE.randomGame,
       ModuleLWE.eval_realExperiment, ModuleLWE.eval_randomExperiment, hintlessRLWEErrorLaw,
       eval_hintlessStepMLWEWordDistinguisher_eq (fun k A s hw h => hfs_eq k _ A s hw h) t Adv]
@@ -1848,8 +2191,10 @@ private theorem hintlessPIROfflineOnline_step_negligible {n w η m Q η_rlwe : �
       (LWE.randomGame
         (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
           (approxCT κ) (AdvV κ) t))) := by
-    have hLWE' := hLWE.encoded _
-      (isPPT_hintlessStepLWEWordDistinguisher encIdx hn hw hη hd hQ hη_rlwe hfs_pt t hAdv)
+    have hLWE' := hLWE.encoded
+      (hintlessStepLWEWordDistinguisher n w η m Q η_rlwe r c B numQueries fs t Adv)
+      (isPPT_hintlessStepLWEWordDistinguisher (B := B) encIdx hn hw hη hd hQ hη_rlwe hfs_pt t
+        hAdv)
     simpa only [LWE.distinguishingGame_realEnsemble, LWE.distinguishingGame_uniformEnsemble,
       LWE.Distinguisher.ofWords, LWE.realGame, LWE.randomGame,
       LWE.eval_realExperiment, LWE.eval_randomExperiment,
@@ -1881,22 +2226,89 @@ private theorem hintlessPIROfflineOnline_step_negligible {n w η m Q η_rlwe : �
             (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
               (approxCT κ) (AdvV κ) t)) +
         ((((numQueries - (t.val + 1)) * ((1 + n κ) * 2 ^ m κ) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ κ) := by
-    have hb1 := hintlessStep_bridge_mlweReal (strat κ) (sim κ) (AdvV κ) t
-    rw [← eval_hintless_step_mlweReal (D := D)] at hb1
-    have hb2 := hintlessStep_bridge_mid (strat κ) (aqL κ) (sim κ) (AdvV κ) t
-    rw [eval_hintlessStepMidGame_eq_mlweRandom, eval_hintlessStepMidGame_eq_lweReal] at hb2
-    have hb3 := hintlessStep_bridge_lweRandom (D := D) (strat κ) (sim κ) (AdvV κ) t
-    rw [show sim κ = hintlessSimOf c (w κ) (approxCT κ) from rfl,
-      eval_hintless_step_lweRandom (D := D)] at hb3
-    calc Game.advantage _ _
-        ≤ Game.advantage _ (ModuleLWE.realGame _ _ _) +
-            Game.advantage (ModuleLWE.realGame _ _ _) _ := Game.advantage_triangle _ _ _
-      _ ≤ _ := add_le_add hb1 (Game.advantage_triangle _ (ModuleLWE.randomGame _) _)
-      _ ≤ _ := by
-          refine add_le_add le_rfl (add_le_add le_rfl ?_)
-          exact (Game.advantage_triangle _ (LWE.realGame _ _ _) _).trans
-            (add_le_add hb2 ((Game.advantage_triangle _ (LWE.randomGame _) _).trans
-              (add_le_add le_rfl hb3)))
+    have hb1 : Game.advantage
+          ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries (strat κ)
+            (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B)
+            (fun _ => sim κ) (AdvV κ) t false)
+          (ModuleLWE.realGame (PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m κ) → ZMod (Q κ)))
+            (hintlessRLWEErrorLaw (n κ) (2 ^ m κ) (Q κ) (η_rlwe κ))
+            (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+              (AdvV κ) t)) ≤
+        ((((numQueries - (t.val + 1)) * ((1 + n κ) * 2 ^ m κ) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ κ) := by
+      have hb1' := hintlessStep_bridge_mlweReal (strat κ) (sim κ) (AdvV κ) t
+      rwa [← eval_hintless_step_mlweReal (D := D)] at hb1'
+    have hb2 : Game.advantage
+          (ModuleLWE.randomGame
+            (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+              (AdvV κ) t))
+          (LWE.realGame (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
+            (PMF.pi fun _ : Fin c => LWE.noiseLaw (w κ) (η κ))
+            (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+              (approxCT κ) (AdvV κ) t)) ≤
+        (((2 * n κ * 2 ^ m κ : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ κ : ℝ≥0) := by
+      have hb2' := hintlessStep_bridge_mid (strat κ) (aqL κ) (sim κ) (AdvV κ) t
+      rwa [eval_hintlessStepMidGame_eq_mlweRandom, eval_hintlessStepMidGame_eq_lweReal] at hb2'
+    have hb3 : Game.advantage
+          (LWE.randomGame
+            (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+              (approxCT κ) (AdvV κ) t))
+          ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries (strat κ)
+            (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B)
+            (fun _ => sim κ) (AdvV κ) t true) ≤
+        ((((numQueries - (t.val + 1)) * ((1 + n κ) * 2 ^ m κ) : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ κ) := by
+      have hb3' := hintlessStep_bridge_lweRandom (D := D) (strat κ) (sim κ) (AdvV κ) t
+      rw [show sim κ = hintlessSimOf c (w κ) (approxCT κ) from rfl,
+        eval_hintless_step_lweRandom (D := D)] at hb3'
+      exact hb3'
+    have htr1 := Game.advantage_triangle
+      ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries (strat κ)
+        (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B)
+        (fun _ => sim κ) (AdvV κ) t false)
+      (ModuleLWE.realGame (PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m κ) → ZMod (Q κ)))
+        (hintlessRLWEErrorLaw (n κ) (2 ^ m κ) (Q κ) (η_rlwe κ))
+        (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+          (AdvV κ) t))
+      ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries (strat κ)
+        (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B)
+        (fun _ => sim κ) (AdvV κ) t true)
+    have htr2 := Game.advantage_triangle
+      (ModuleLWE.realGame (PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m κ) → ZMod (Q κ)))
+        (hintlessRLWEErrorLaw (n κ) (2 ^ m κ) (Q κ) (η_rlwe κ))
+        (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+          (AdvV κ) t))
+      (ModuleLWE.randomGame
+        (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+          (AdvV κ) t))
+      ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries (strat κ)
+        (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B)
+        (fun _ => sim κ) (AdvV κ) t true)
+    have htr3 := Game.advantage_triangle
+      (ModuleLWE.randomGame
+        (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+          (AdvV κ) t))
+      (LWE.realGame (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
+        (PMF.pi fun _ : Fin c => LWE.noiseLaw (w κ) (η κ))
+        (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+          (approxCT κ) (AdvV κ) t))
+      ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries (strat κ)
+        (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B)
+        (fun _ => sim κ) (AdvV κ) t true)
+    have htr4 := Game.advantage_triangle
+      (LWE.realGame (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
+        (PMF.pi fun _ : Fin c => LWE.noiseLaw (w κ) (η κ))
+        (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+          (approxCT κ) (AdvV κ) t))
+      (LWE.randomGame
+        (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries (strat κ) (aqL κ) (sim κ)
+          (approxCT κ) (AdvV κ) t))
+      ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).hybridStepGame κ D numQueries (strat κ)
+        (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B)
+        (fun _ => sim κ) (AdvV κ) t true)
+    have h4 := htr4.trans (add_le_add le_rfl hb3)
+    have h3 := htr3.trans (add_le_add hb2 h4)
+    have h2 := htr2.trans (add_le_add le_rfl h3)
+    have h1 := htr1.trans (add_le_add hb1 h2)
+    simpa only [add_assoc] using h1
   exact negligible_of_le
     ((((((by negligible : Negligible _).add hHop1).add (by negligible)).add hHop2).add
       (by negligible))) hbound
@@ -1923,7 +2335,10 @@ theorem isMultiQueryCompPrivate_hintlessPIROfflineOnline {n w η m Q η_rlwe : �
       (fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)) encIdx D numQueries := by
   intro strat₀ strat₁ h0 h1 Adv hAdv
   let encCRS (κ : ℕ) := Cslib.Matrix.encBinary c (n κ) (w κ)
-  let AdvV (κ : ℕ) v := Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS v)
+  let AdvV (κ : ℕ) (v : ServerView (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ
+      numQueries) :=
+    Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView
+      (P := hintlessPIROfflineOnline n w η m Q η_rlwe r c B) encCRS v)
   let stepAdv (strat : ∀ κ, AdaptiveQueryStrategy
       (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ numQueries)
       (t : Fin numQueries) (κ : ℕ) : ℝ≥0 :=
@@ -1944,7 +2359,8 @@ theorem isMultiQueryCompPrivate_hintlessPIROfflineOnline {n w η m Q η_rlwe : �
             ((ProbComp.eval ((hintlessPIROfflineOnline n w η m Q η_rlwe r c B).multiQueryServerView
               κ D numQueries (strat₁ κ))).map
               (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS)) (Adv κ)) ≤
-        (∑ t : Fin numQueries, stepAdv strat₀ t κ) + (∑ t : Fin numQueries, stepAdv strat₁ t κ) := by
+          (∑ t : Fin numQueries, stepAdv strat₀ t κ) +
+            (∑ t : Fin numQueries, stepAdv strat₁ t κ) := by
     have hbind (st : AdaptiveQueryStrategy (hintlessPIROfflineOnline n w η m Q η_rlwe r c B) κ
         numQueries) :
         distinguishingGame
@@ -1955,16 +2371,20 @@ theorem isMultiQueryCompPrivate_hintlessPIROfflineOnline {n w η m Q η_rlwe : �
             κ D numQueries st)).bind fun v => ProbComp.eval (AdvV κ v) := by
       rw [distinguishingGame_eq_bind]
       simp only [PMF.monad_bind_eq_bind, PMF.bind_map, Function.comp_def]
+      rfl
     rw [hbind (strat₀ κ), hbind (strat₁ κ)]
     exact OfflineOnlineCPIR.stateless_multiQueryAdvantage_le
       (hintlessPIROfflineOnline_stateless n w η m Q η_rlwe r c B κ)
-  exact negligible_of_le
-    ((Negligible.sum Finset.univ fun t _ =>
-        hintlessPIROfflineOnline_step_negligible encIdx D hn hw hη hd hQ hη_rlwe hLWE hMLWE
-          strat₀ h0 t Adv hAdv).add
-      (Negligible.sum Finset.univ fun t _ =>
-        hintlessPIROfflineOnline_step_negligible encIdx D hn hw hη hd hQ hη_rlwe hLWE hMLWE
-          strat₁ h1 t Adv hAdv))
-    hbound
+  have hsum₀ : Negligible (fun κ => ∑ t : Fin numQueries, stepAdv strat₀ t κ) := by
+    rw [← Finset.sum_fn]
+    exact Negligible.sum Finset.univ fun t _ =>
+      hintlessPIROfflineOnline_step_negligible encIdx D hn hw hη hd hQ hη_rlwe hLWE hMLWE
+        strat₀ h0 t Adv hAdv
+  have hsum₁ : Negligible (fun κ => ∑ t : Fin numQueries, stepAdv strat₁ t κ) := by
+    rw [← Finset.sum_fn]
+    exact Negligible.sum Finset.univ fun t _ =>
+      hintlessPIROfflineOnline_step_negligible encIdx D hn hw hη hd hQ hη_rlwe hLWE hMLWE
+        strat₁ h1 t Adv hAdv
+  exact negligible_of_le (hsum₀.add hsum₁) hbound
 
 end Cslib.Crypto.Protocols.PIR.Computational
