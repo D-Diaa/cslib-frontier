@@ -12967,6 +12967,7 @@ public import CslibFrontier.Foundations.Data.Code.AdditiveFoldedReedSolomon
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Protocol
 public import CslibFrontier.Computability.Circuit.SpanProgram.Elimination
 public import CslibFrontier.Crypto.Protocols.MPC.IKNP
+public import CslibFrontier.Computability.Complexity.FineGrained.ArbitraryDensityCounter
 public import CslibFrontier.Crypto.Computational.MLDSA.RandomXofMask
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.EdgeSubgraph
 public import CslibFrontier.Foundations.Combinatorics.Additive.EllenbergGijswijtCapSetAndNaslundSawin
@@ -13655,6 +13656,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.LevelOneInequality
 public import CslibFrontier.Computability.Complexity.Reduction.Isomorphism
 public import CslibFrontier.Foundations.Geometry.PuncturedPaths
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Tasks
+public import CslibFrontier.Computability.Complexity.FineGrained.SharpCountingExponent
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.AppendScope
 public import CslibFrontier.Logics.Propositional.Algebraic.SumOfSquares.Tseitin
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.IterateUntil
