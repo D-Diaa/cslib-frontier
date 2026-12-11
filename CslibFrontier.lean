@@ -176,6 +176,7 @@ public import CslibFrontier.Crypto.Protocols.UC.DynamicMultiSessionConcrete
 public import CslibFrontier.Algorithms.WordRAM.OddCycleTransversal.Layout
 public import CslibFrontier.GameTheory.Congestion.Basic
 public import CslibFrontier.Computability.PCP.Approximation.ParitySearch
+public import CslibFrontier.Crypto.Protocols.MPC.RandomOTConcrete
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.GateInterpolation
 public import CslibFrontier.Crypto.Computational.GoldreichLevin.Nonuniform
 public import CslibFrontier.Computability.WordRAM.Realization.Absorb
@@ -10614,6 +10615,7 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.IndepNum
 public import CslibFrontier.Probability.MarkovChain.PaddedWalk
 public import CslibFrontier.Computability.PCP.Approximation.MaxCSP.UpperBounds
 public import CslibFrontier.Crypto.Protocols.BCS.ROM
+public import CslibFrontier.Crypto.Game.UniformGuess
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RouterEvalProg
 public import CslibFrontier.Probability.PairwiseIndependentHash.ValidatedWords
 public import CslibFrontier.Computability.WordRAM.Multiword.Workspace
