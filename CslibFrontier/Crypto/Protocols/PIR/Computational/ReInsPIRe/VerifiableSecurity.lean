@@ -48,9 +48,9 @@ Single-query soundness and ideal query privacy for the linear-MAC verifiable ReI
 * **Exact-law views**: `vReinsPIReIdealClientView` samples from `InspiRING.clientViewEnsemble` and
   `PMF.uniformOfFintype`, rather than a fair-coin strict-PPT sampler as in `ReInsPIRe.Security`.
 * **Novel assumption**: `InspiRING.AutomorphCircularSecure` is marked novel
-  (`CslibFrontier/Crypto/assumptions.md`). The privacy statement keeps `κ_mac` and `N` fixed as `κ`
-  grows, leaving `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith` as
-  explicit hypotheses.
+  (`manual/programs-crypto-and-probability/assumptions.md`). The privacy statement keeps `κ_mac` and
+  `N` fixed as `κ` grows, leaving `InspiRING.AutomorphCircularSecure` and rank-1
+  `DecisionModuleLWEWith` as explicit hypotheses.
 * **Unformalized gaps**: PPT query sampling for `vReinsPIRe`, concrete parameter instantiation,
   non-private/public or server-verifiable digests, preprocessing integrity, and runtime certificates
   are not formalized (tracked under #12909); no primary-source internal theorem/section locators

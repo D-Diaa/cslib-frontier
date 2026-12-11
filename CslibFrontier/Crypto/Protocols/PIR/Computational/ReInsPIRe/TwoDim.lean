@@ -282,7 +282,9 @@ theorem reinspireMono_correct (prm : ReInsPIReParams) (hval : prm.Valid)
   simp only [Fin.val_cast, g] at hmono
   have hmid : |e_out.coeffs j| ≤ (InspiRING.packNoiseBound prm.m prm.bDec prm.ℓ B_ksk +
       2 * prm.ℓ * prm.d * (2 ^ prm.bDec - 1 : ℕ) * B_rgsw : ℕ) := by
-    have ho := hmono_bd j; push_cast at ho ⊢; linarith
+    have ho := hmono_bd j
+    push_cast at ho ⊢
+    linarith
   rw [reinspireMonoAnswer_apply, congrArg ReInsPIReQuery.kb (reinspireQuery_eq prm s kb a e idx)]
   refine reinspireDecode_postPack_of_phase prm hval B_s _ _ s_int hs folded j
     (D r2Star (idx r2Star) w) _ (e_out.coeffs j) (abs_rowError_le prm D e he r2Star w) hmid ?_

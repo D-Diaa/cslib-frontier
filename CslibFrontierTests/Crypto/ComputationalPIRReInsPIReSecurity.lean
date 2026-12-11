@@ -10,7 +10,7 @@ module
 import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe
 
 /-!
-# Concrete Non-Vacuity Witnesses for ReInsPIRe (`t = 1`) Security
+# Concrete Non-Vacuity Witnesses for ReInsPIRe (`t = 1`, `2D`) and vReinsPIRe Security
 
 External `module` witnesses (without `import all`) for
 `CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Security` and
@@ -35,7 +35,7 @@ namespace CslibFrontierTests.Crypto.ComputationalPIRReInsPIReSecurity
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.Protocols.PIR.Computational
 open Cslib.Probability Turing.MultiTapeTM Encoding
-open scoped BigOperators NNReal
+open scoped NNReal
 
 /-- Concrete constant-parameter `ReInsPIReFamily` (`d=4, q=65537, p=2, B_s=B_ksk=B_e=1`). -/
 private def witnessFamily : ReInsPIReFamily where
@@ -133,7 +133,7 @@ theorem witness_vReinsPIRe_cheatGame_p2_tight :
         (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (ZMod 2) × (Fin 1 → ZMod 2))).map
           fun mg => decide (yBad2 ≠ D2 0 ∧
             vReinsPIReVerify (vReinsPIReDigest mg.1 D2) mg.2 yBad2 zZero = true) := by
-    simp [vReinsPIReCheatGame, PMF.map]
+    simp only [vReinsPIReCheatGame, PMF.map, PMF.pure_bind]
     rfl
   have htot : Fintype.card (Matrix (Fin 1) (Fin 1) (ZMod 2) × (Fin 1 → ZMod 2)) = 4 := by decide
   have hcnt : (Finset.univ.filter fun mg : Matrix (Fin 1) (Fin 1) (ZMod 2) × (Fin 1 → ZMod 2) =>
