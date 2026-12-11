@@ -10790,6 +10790,7 @@ public import CslibFrontier.DataStructure.Dictionary.PerfectHashing.WordRAM.Cell
 public import CslibFrontier.Computability.MCSP.Magnification.AntiChecker
 public import CslibFrontier.Foundations.Analysis.InnerProductSpace.PiL2
 public import CslibFrontier.Foundations.Algebra.BigOperators.Sym
+public import CslibFrontier.Computability.PCP.WrappedDeBruijnCNF
 public import CslibFrontier.Foundations.Order.BoundedPotential.Repair
 public import CslibFrontier.Foundations.Data.Nat.Quasipolynomial
 public import CslibFrontier.Crypto.Primitives.Garbling.Concrete
