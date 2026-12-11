@@ -9982,7 +9982,7 @@ This is the checked exposition for `KleenePostJump`; the original Kleene–Post 
 Satvinder Singh, Yanxue Jia, and Aniket Kate.
 "Fuzzy Private Set Intersection for Real-World Datasets."
 Cryptology ePrint Archive, Paper 2026/441, 2026 (bibliography key `SinghJiaKate2026`). https://eprint.iacr.org/2026/441 . Bibliographic metadata checked against the IACR Cryptology ePrint Archive record; internal theorem/page locators are not claimed.
-Formalized in [LowDensityFPSI/ConflictColoring.lean](../CslibFrontier/Crypto/Protocols/LowDensityFPSI/ConflictColoring.lean) (`ρ`-low-density conflict coloring, greedy `(ρ + 1)`-coloring, and non-disjointness failure modes).
+Formalized in [LowDensityFPSI/ConflictColoring.lean](../CslibFrontier/Crypto/Protocols/LowDensityFPSI/ConflictColoring.lean) (`ρ`-low-density conflict coloring, greedy `(ρ + 1)`-coloring, and non-disjointness failure modes) and [LowDensityFPSI.lean](../CslibFrontier/Crypto/Protocols/LowDensityFPSI.lean) (`SharedSepFPSI`, `liftSeparatedFPSI`, and `idealShared`).
 
 <a id="sipser13"></a>
 ## sipser13
