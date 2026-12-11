@@ -10,7 +10,6 @@ module
 import CslibFrontier.Crypto.Computational.BonehBoyenSig.FullAdaptive
 import CslibFrontier.Crypto.Computational.CamenischLysyanskayaSig.Concrete
 import CslibFrontier.Crypto.Computational.GPVSignature.Security
-import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Forgery
 import CslibFrontier.Crypto.Protocols.BatchVerify
 import CslibFrontier.Crypto.Protocols.DesignatedVerifierSig.Concrete
@@ -18,6 +17,7 @@ import CslibFrontier.Crypto.Protocols.Threshold.DKGConcrete
 import CslibFrontier.Crypto.Protocols.UndeniableSig.Concrete
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Languages.Probabilistic.RandomOracle.Programming
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Support
@@ -1768,22 +1768,9 @@ private theorem concreteD_hpmax
     rw [Fintype.card_subtype]
     exact concreteSyndrome_fiber_card hgood u
   rw [concreteCondPre_eq_map u, PMF.map_comp]
-  by_cases he : ∃ v : {v : Fin 6 → Fin 4 // gpvSyndromeOf keys.1 (concreteIntOf v) = u},
-      concreteIntOf v.val = e
-  · obtain ⟨v, rfl⟩ := he
-    change (PMF.map (concreteIntOf ∘ Subtype.val)
-        (PMF.uniformOfFintype {v : Fin 6 → Fin 4 // gpvSyndromeOf keys.1 (concreteIntOf v) = u}))
-      ((concreteIntOf ∘ Subtype.val) v) ≤ _
-    rw [PMF.map_apply_of_injective _ (concreteIntOf_injective.comp Subtype.val_injective) v,
-      PMF.uniformOfFintype_apply, hcard]
-    simp [ENNReal.coe_inv]
-  · have hzero : (PMF.map (concreteIntOf ∘ Subtype.val)
-        (PMF.uniformOfFintype {v : Fin 6 → Fin 4 // gpvSyndromeOf keys.1 (concreteIntOf v) = u}))
-          e = 0 :=
-      (PMF.apply_eq_zero_iff _ _).mpr fun h => by
-        obtain ⟨v, _, hv⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-        exact he ⟨v, hv⟩
-    simp [hzero]
+  refine RandomOracle.map_comp_apply_le_of_injective (g := id)
+    (concreteIntOf_injective.comp Subtype.val_injective) (fun v => ?_) e
+  simp [PMF.uniformOfFintype_apply, hcard, ENNReal.coe_inv]
 
 private def concreteBadSet : Finset (Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))) :=
   Finset.univ.filter fun A => ¬ concreteGood A
@@ -1837,33 +1824,23 @@ private theorem concreteTrapdoor_hkey :
     simp only [concreteTrapdoor, ProbComp.eval_bind, ProbComp.eval_pure,
       ProbComp.eval_uniform, PMF.map_bind, PMF.pure_map]
     rfl
-  rw [hfst, ENNReal.coe_div (by norm_num), Game.closeTo_iff_forall_coe_advantage_map_le]
-  intro f
-  rw [← ENNReal.coe_div (by norm_num), ENNReal.coe_le_coe]
-  have hagree : ∀ A, A ∉ concreteBadSet →
-      PMF.pure (f (pickGoodA A)) = PMF.pure (f A) := by
-    intro A hA
-    have hgood : concreteGood A := by
-      by_contra hneg
-      exact hA (Finset.mem_filter.mpr ⟨Finset.mem_univ A, hneg⟩)
-    simp [pickGoodA, hgood]
-  have hadv := Game.advantage_bind_uniformOfFintype_of_notMem_le concreteBadSet
-    (fun A => PMF.pure (f (pickGoodA A))) (fun A => PMF.pure (f A)) hagree
-  have hL : ((PMF.uniformOfFintype (Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3)))).map pickGoodA).map f =
-      (PMF.uniformOfFintype _).bind fun A => PMF.pure (f (pickGoodA A)) := by
-    rw [PMF.map_comp]
-    rfl
-  have hR : (PMF.uniformOfFintype (Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3)))).map f =
-      (PMF.uniformOfFintype _).bind fun A => PMF.pure (f A) := rfl
-  rw [← hL, ← hR] at hadv
-  have hcard : (Fintype.card (Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))) : ℝ≥0) = 262144 := by
-    rw [Fintype.card_congr
-      (Matrix.of (α := ZMod (2 ^ 3)) (m := Fin 6) (n := Fin 1)).symm,
-      Fintype.card_fun, Fintype.card_fun, Fintype.card_fin, Fintype.card_fin, ZMod.card]
+  rw [hfst]
+  refine (CloseTo.of_le_off_event (concreteBadSet : Set _) fun A hA => ?_).symm.mono ?_
+  · have hgood : concreteGood A :=
+      by_contra fun hneg => hA (Finset.mem_filter.mpr ⟨Finset.mem_univ A, hneg⟩)
+    simpa [pickGoodA, hgood] using
+      PMF.le_map_apply (PMF.uniformOfFintype (Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3)))) pickGoodA A
+  · rw [PMF.toOuterMeasure_apply_finset]
+    have hcard : (Fintype.card (Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3))) : ℝ≥0∞) = 262144 := by
+      rw [Fintype.card_congr
+        (Matrix.of (α := ZMod (2 ^ 3)) (m := Fin 6) (n := Fin 1)).symm,
+        Fintype.card_fun, Fintype.card_fun, Fintype.card_fin, Fintype.card_fin, ZMod.card]
+      norm_num
+    simp only [PMF.uniformOfFintype_apply, Finset.sum_const, nsmul_eq_mul, hcard]
+    have hbad : (concreteBadSet.card : ℝ≥0∞) ≤ 19721 := by exact_mod_cast concreteBadSet_card_le
+    refine (mul_le_mul_of_nonneg_right hbad bot_le).trans_eq ?_
+    rw [ENNReal.coe_div (by norm_num), div_eq_mul_inv]
     norm_num
-  refine hadv.trans ?_
-  rw [hcard]
-  exact div_le_div_of_nonneg_right (Nat.cast_le.mpr concreteBadSet_card_le) zero_le
 
 open Classical in
 private noncomputable def concreteSolve (A : Matrix (Fin 6) (Fin 1) (ZMod (2 ^ 3)))
