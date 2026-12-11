@@ -9264,7 +9264,7 @@ The module does not claim pseudorandomness, constant-time execution, RSA functio
 David Richardson, Mike Rosulek, and Jiayu Xu.
 "Fuzzy PSI via Oblivious Protocol Routing."
 *Cryptology ePrint Archive*, Paper 2024/1642, 2024 (bibliography key `RichardsonRosulekXu2024`). https://eprint.iacr.org/2024/1642 . Bibliographic metadata checked against the IACR ePrint 2024/1642 record; internal theorem/page locators are not claimed.
-Formalized in [ObliviousRoutingPSI/DyadicCover.lean](../CslibFrontier/Crypto/Protocols/ObliviousRoutingPSI/DyadicCover.lean) (canonical dyadic interval partition `dyadicCover`, `dyadicCover_partition`, `card_dyadicCover_le_log`).
+Formalized in [ObliviousRoutingPSI/DyadicCover.lean](../CslibFrontier/Crypto/Protocols/ObliviousRoutingPSI/DyadicCover.lean) (canonical dyadic interval partition `dyadicCover`, `dyadicCover_partition`, `card_dyadicCover_le_log`) and [ObliviousRoutingPSI/Router.lean](../CslibFrontier/Crypto/Protocols/ObliviousRoutingPSI/Router.lean) (`ObliviousRouter`, `route_eq_batchOTAnswer`, `ObliviousRouter.pi`, `prefixRouter`, `ballRouter`).
 
 <a id="robertsonseymour1986"></a>
 ## robertsonseymour1986

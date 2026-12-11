@@ -368,6 +368,7 @@ public import CslibFrontier.Computability.PolyTime.CSP.Table
 public import CslibFrontier.Computability.Communication.Lifting.ParameterSpecialization
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.RootReserveOutput
 public import CslibFrontier.Logics.FirstOrder.Operator.DeterministicTransitiveClosure
+public import CslibFrontier.Crypto.Protocols.ObliviousRoutingPSI.Router
 public import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses.OctahedralTucker
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.FingerprintRootLabelEvaluation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Finite
