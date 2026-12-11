@@ -34,14 +34,16 @@ This module formalizes the degree distributions of Luby Transform (LT) codes [Lu
 ## Main results
 
 * `release_kernel_eq`: binomial rewrite of the single-term LT release kernel.
-* `idealSoliton_nonneg`, `sum_idealSoliton_eq_one`, `expectedDegree_idealSoliton_eq`,
-  `expectedDegree_idealSoliton`, `idealSoliton_release_prob_eq`, `ltCoverageProb_eq_sum_release`,
-  `idealSoliton_cov_sum_eq`: Ideal Soliton normalization, logarithmic expected degree, exact `1 / K`
+* `idealSoliton_nonneg`, `sum_idealSoliton_eq_one`, `idealSolitonPMF_apply`,
+  `idealSolitonPMF_toReal`, `expectedDegree_idealSoliton_eq`, `expectedDegree_idealSoliton`,
+  `idealSoliton_release_prob_eq`, `ltCoverageProb_eq_sum_release`, `idealSoliton_cov_sum_eq`:
+  Ideal Soliton normalization, `PMF` evaluation, logarithmic expected degree, exact `1 / K`
   release identity, and exact cumulative coverage sum.
 * `robustSolitonTau_nonneg`, `one_le_robustSolitonNorm`, `robustSoliton_nonneg`,
-  `sum_robustSoliton_eq_one`, `robustSoliton_overhead_le`, `expectedDegree_robustSoliton_le`,
+  `sum_robustSoliton_eq_one`, `robustSolitonPMF_apply`, `robustSolitonPMF_toReal`,
+  `robustSoliton_overhead_le`, `expectedDegree_robustSoliton_le`,
   `expectedDegree_robustSoliton_le_log`: Robust Soliton nonnegativity, unit-mass normalization,
-  overhead upper bound, and logarithmic expected degree bounds.
+  `PMF` evaluation, overhead upper bound, and logarithmic expected degree bounds.
 
 ## References
 
@@ -176,13 +178,28 @@ theorem sum_idealSoliton_eq_one {K : ℕ} (hK : 1 ≤ K) :
   rw [h1, hrest, sum_inv_mul_pred hK]
   ring
 
+/-- Verification proof that nonnegative weights `w` summing to `1` on `Icc 1 K` yield unit `PMF`
+mass. -/
+private theorem pmfOfIcc_sum_eq {K : ℕ} (w : ℕ → ℝ) (hw0 : ∀ d, 0 ≤ w d)
+    (hw1 : ∑ d ∈ Finset.Icc 1 K, w d = 1) :
+    ∑ d : Finset.Icc 1 K, ENNReal.ofReal (w d.val) = 1 := by
+  rw [← ENNReal.ofReal_sum_of_nonneg (fun d _ => hw0 d.val),
+    show ∑ d : Finset.Icc 1 K, w d.val = ∑ d ∈ Finset.Icc 1 K, w d from
+      Finset.sum_coe_sort _ _,
+    hw1, ENNReal.ofReal_one]
+
 /-- The Ideal Soliton distribution as a `PMF` on `Finset.Icc 1 K`. -/
 @[expose] noncomputable def idealSolitonPMF {K : ℕ} (hK : 1 ≤ K) : PMF (Finset.Icc 1 K) :=
-  PMF.ofFintype (fun d => ENNReal.ofReal (idealSoliton K d.val)) (by
-    rw [← ENNReal.ofReal_sum_of_nonneg (fun d _ => idealSoliton_nonneg K d.val)]
-    have hsum : ∑ d : Finset.Icc 1 K, idealSoliton K d.val =
-        ∑ d ∈ Finset.Icc 1 K, idealSoliton K d := Finset.sum_coe_sort _ _
-    rw [hsum, sum_idealSoliton_eq_one hK, ENNReal.ofReal_one])
+  PMF.ofFintype (fun d => ENNReal.ofReal (idealSoliton K d.val))
+    (by exact pmfOfIcc_sum_eq (idealSoliton K) (idealSoliton_nonneg K) (sum_idealSoliton_eq_one hK))
+
+@[simp] theorem idealSolitonPMF_apply {K : ℕ} (hK : 1 ≤ K) (d : Finset.Icc 1 K) :
+    idealSolitonPMF hK d = ENNReal.ofReal (idealSoliton K d.val) := by
+  rw [idealSolitonPMF, PMF.ofFintype_apply]
+
+theorem idealSolitonPMF_toReal {K : ℕ} (hK : 1 ≤ K) (d : Finset.Icc 1 K) :
+    (idealSolitonPMF hK d).toReal = idealSoliton K d.val := by
+  rw [idealSolitonPMF_apply, ENNReal.toReal_ofReal (idealSoliton_nonneg K d.val)]
 
 /-- Exact expected degree under the Ideal Soliton distribution: `E[d] = 1 / K + H_{K - 1}`. -/
 theorem expectedDegree_idealSoliton_eq {K : ℕ} (hK : 1 ≤ K) :
@@ -334,10 +351,13 @@ theorem idealSoliton_cov_sum_eq {K L : ℕ} (hL : 1 ≤ L) (hLK : L ≤ K) :
     refine Finset.sum_congr rfl fun m hm => ?_
     have hm' := Finset.mem_Icc.mp hm
     rw [idealSoliton_release_prob_eq (by omega) hm'.2]
-  rw [h1, hsum, mul_add, Finset.mul_sum,
-    show Finset.Icc L K = Finset.Icc L ((K - 1) + 1) by congr 1; omega,
-    Finset.sum_Icc_succ_top (by omega : L ≤ (K - 1) + 1), show K - 1 + 1 = K by omega]
-  rw [show (K : ℝ) * ((1 : ℝ) / (K : ℝ) / (K : ℝ)) = (1 : ℝ) / (K : ℝ) by field_simp [hK0]]
+  have hKsplit : ∑ m ∈ Finset.Icc L K, (1 : ℝ) / (m : ℝ) =
+      (1 : ℝ) / (K : ℝ) + ∑ m ∈ Finset.Icc L (K - 1), (1 : ℝ) / (m : ℝ) := by
+    rw [show Finset.Icc L K = Finset.Icc L ((K - 1) + 1) by congr 1; omega,
+      Finset.sum_Icc_succ_top (by omega : L ≤ (K - 1) + 1), show K - 1 + 1 = K by omega,
+      add_comm]
+  rw [h1, hsum, hKsplit, mul_add, Finset.mul_sum,
+    show (K : ℝ) * ((1 : ℝ) / (K : ℝ) / (K : ℝ)) = (1 : ℝ) / (K : ℝ) by field_simp [hK0]]
   congr 1
   refine Finset.sum_congr rfl fun m _ => ?_
   field_simp [hK0]
@@ -345,13 +365,14 @@ theorem idealSoliton_cov_sum_eq {K L : ℕ} (hL : 1 ≤ L) (hLK : L ≤ K) :
 /-! ### Robust Soliton Distribution -/
 
 /-- The Robust Soliton augmentation `τ(d)` with free real parameters `R, δ : ℝ`:
-`τ(d) = R / (d * K)` for `1 ≤ d < ⌊K / R⌋₊`, `R * log (R / δ) / K` at the spike degree
-`M = ⌊K / R⌋₊`, and `0` otherwise. Unlike [Luby2002]—which sets `R = c * log (K / δ) * √K`
-with `K / R` treated as an integer—this parameterized variant allows arbitrary positive reals
-`R, δ` and drops the spike from `robustSolitonNorm` when `⌊K / R⌋₊ ∉ Finset.Icc 1 K` (i.e., for
-`K ≥ 1` and `R > 0`, when `R > K` or `R ≤ K / (K + 1)`, while `R ≤ 0` gives `⌊K / R⌋₊ = 0`). -/
+`τ(d) = R / (d * K)` for `1 ≤ d ≤ K` with `d < ⌊K / R⌋₊`, `R * log (R / δ) / K` at the spike
+degree `M = ⌊K / R⌋₊` when `1 ≤ M ≤ K`, and `0` otherwise. Unlike [Luby2002]—which sets
+`R = c * log (K / δ) * √K` with `K / R` treated as an integer—this parameterized variant allows
+arbitrary positive reals `R, δ` and drops the spike from `robustSolitonNorm` (while keeping
+`τ(d) = 0` for `d > K`) when `⌊K / R⌋₊ ∉ Finset.Icc 1 K` (i.e., for `K ≥ 1` and `R > 0`, when
+`R > K` or `R ≤ K / (K + 1)`, while `R ≤ 0` gives `⌊K / R⌋₊ = 0`). -/
 @[expose] noncomputable def robustSolitonTau (K : ℕ) (R δ : ℝ) (d : ℕ) : ℝ :=
-  if K = 0 then 0
+  if K = 0 ∨ K < d then 0
   else if 1 ≤ d ∧ d < ⌊(K : ℝ) / R⌋₊ then R / ((d : ℝ) * (K : ℝ))
   else if d = ⌊(K : ℝ) / R⌋₊ ∧ 1 ≤ d then R * Real.log (R / δ) / (K : ℝ)
   else 0
@@ -400,11 +421,20 @@ theorem sum_robustSoliton_eq_one {K : ℕ} {R δ : ℝ} (hK : 1 ≤ K) (hδ : 0 
 /-- The Robust Soliton distribution as a `PMF` on `Finset.Icc 1 K`. -/
 @[expose] noncomputable def robustSolitonPMF {K : ℕ} {R δ : ℝ}
     (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R) : PMF (Finset.Icc 1 K) :=
-  PMF.ofFintype (fun d => ENNReal.ofReal (robustSoliton K R δ d.val)) (by
-    rw [← ENNReal.ofReal_sum_of_nonneg (fun d _ => robustSoliton_nonneg hδ hδR d.val)]
-    have hsum : ∑ d : Finset.Icc 1 K, robustSoliton K R δ d.val =
-        ∑ d ∈ Finset.Icc 1 K, robustSoliton K R δ d := Finset.sum_coe_sort _ _
-    rw [hsum, sum_robustSoliton_eq_one hK hδ hδR, ENNReal.ofReal_one])
+  PMF.ofFintype (fun d => ENNReal.ofReal (robustSoliton K R δ d.val))
+    (by
+      exact pmfOfIcc_sum_eq (robustSoliton K R δ) (robustSoliton_nonneg hδ hδR)
+        (sum_robustSoliton_eq_one hK hδ hδR))
+
+@[simp] theorem robustSolitonPMF_apply {K : ℕ} {R δ : ℝ}
+    (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R) (d : Finset.Icc 1 K) :
+    robustSolitonPMF hK hδ hδR d = ENNReal.ofReal (robustSoliton K R δ d.val) := by
+  rw [robustSolitonPMF, PMF.ofFintype_apply]
+
+theorem robustSolitonPMF_toReal {K : ℕ} {R δ : ℝ}
+    (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R) (d : Finset.Icc 1 K) :
+    (robustSolitonPMF hK hδ hδR d).toReal = robustSoliton K R δ d.val := by
+  rw [robustSolitonPMF_apply, ENNReal.toReal_ofReal (robustSoliton_nonneg hδ hδR d.val)]
 
 /-- Helper upper bound on the harmonic part of `∑ τ(d)`. -/
 private theorem sum_tau_body_le {K n : ℕ} {R : ℝ} (hR : 0 < R) (hRK : R ≤ (K : ℝ))
@@ -454,19 +484,20 @@ theorem robustSoliton_overhead_le {K : ℕ} {R δ : ℝ}
         congr 1
         · refine Finset.sum_congr rfl fun d hd => ?_
           have hd' := Finset.mem_Icc.mp hd
-          simp [robustSolitonTau, hKne, hd'.1, show d < M by omega, M]
-        · simp [robustSolitonTau, hKne, hM1, M]
+          simp [robustSolitonTau, hKne, show ¬ K < d by omega, hd'.1, show d < M by omega, M]
+        · simp [robustSolitonTau, hKne, show ¬ K < M by omega, hM1, M]
       · intro d hd hnot
         have hd' := Finset.mem_Icc.mp hd
         have hgt : M < d := by simp only [Finset.mem_Icc] at hnot; omega
-        simp [robustSolitonTau, hKne, show ¬ (d < M) by omega, show d ≠ M by omega, M]
+        simp [robustSolitonTau, hKne, show ¬ K < d by omega, show ¬ (d < M) by omega,
+          show d ≠ M by omega, M]
     rw [hsum_eq, halg]
     linarith [sum_tau_body_le (K := K) (n := M - 1) hR hRK (Nat.sub_le M 1)]
   · have hsum_eq : ∑ d ∈ Finset.Icc 1 K, robustSolitonTau K R δ d =
         ∑ d ∈ Finset.Icc 1 K, R / ((d : ℝ) * (K : ℝ)) := by
       refine Finset.sum_congr rfl fun d hd => ?_
       have hd' := Finset.mem_Icc.mp hd
-      simp [robustSolitonTau, hKne, hd'.1, show d < M by omega, M]
+      simp [robustSolitonTau, hKne, show ¬ K < d by omega, hd'.1, show d < M by omega, M]
     rw [hsum_eq, halg]
     have hsp : 0 ≤ R * Real.log (R / δ) / (K : ℝ) := by positivity
     linarith [sum_tau_body_le (K := K) (n := K) hR hRK (by omega)]
@@ -490,8 +521,10 @@ private theorem sum_mul_tau_body_le {K : ℕ} {R δ : ℝ} (hK : 1 ≤ K) (hδ :
     refine Finset.sum_congr rfl fun d hd => ?_
     have hd' := Finset.mem_filter.mp hd
     have hd1 := (Finset.mem_Icc.mp hd'.1).1
+    have hdK := (Finset.mem_Icc.mp hd'.1).2
     have hd0 : (d : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-    simp only [robustSolitonTau, hKne, ↓reduceIte, hd1, hd'.2, and_self, M]
+    simp only [robustSolitonTau, hKne, show ¬ K < d by omega, or_self, ↓reduceIte, hd1, hd'.2,
+      and_self, M]
     field_simp [hd0]
   rw [hconst, Finset.sum_const, nsmul_eq_mul]
   have hcard : ((Finset.Icc 1 K).filter (· < M)).card ≤ M := by
@@ -516,7 +549,9 @@ private theorem sum_mul_tau_spike_le {K : ℕ} {R δ : ℝ} (hK : 1 ≤ K) (hδ 
   by_cases hM : M ∈ Finset.Icc 1 K
   · rw [Finset.sum_eq_single M]
     · have hM1 : 1 ≤ M := (Finset.mem_Icc.mp hM).1
-      simp only [robustSolitonTau, hKne, ↓reduceIte, lt_irrefl, and_false, hM1, and_self, M]
+      have hMK : M ≤ K := (Finset.mem_Icc.mp hM).2
+      simp only [robustSolitonTau, hKne, show ¬ K < M by omega, or_self, ↓reduceIte, lt_irrefl,
+        and_false, hM1, and_self, M]
       calc
         (M : ℝ) * (R * Real.log (R / δ) / (K : ℝ))
             = ((M : ℝ) * R / (K : ℝ)) * Real.log (R / δ) := by ring
@@ -524,13 +559,16 @@ private theorem sum_mul_tau_spike_le {K : ℕ} {R δ : ℝ} (hK : 1 ≤ K) (hδ 
           mul_le_mul_of_nonneg_right (floor_div_mul_le hK hR) hlogRd.le
         _ = Real.log (R / δ) := one_mul _
     · intro d hd hdM
-      simp [robustSolitonTau, hKne, (Finset.mem_filter.mp hd).2, hdM, M]
+      have hdK := (Finset.mem_Icc.mp (Finset.mem_filter.mp hd).1).2
+      simp [robustSolitonTau, hKne, show ¬ K < d by omega, (Finset.mem_filter.mp hd).2, hdM, M]
     · intro hnot; exact absurd (Finset.mem_filter.mpr ⟨hM, lt_irrefl M⟩) hnot
   · rw [Finset.sum_eq_zero]
     · exact hlogRd.le
     · intro d hd
       have hd' := Finset.mem_filter.mp hd
-      simp [robustSolitonTau, hKne, hd'.2, show d ≠ M from fun heq => hM (heq ▸ hd'.1), M]
+      have hdK := (Finset.mem_Icc.mp hd'.1).2
+      simp [robustSolitonTau, hKne, show ¬ K < d by omega, hd'.2,
+        show d ≠ M from fun heq => hM (heq ▸ hd'.1), M]
 
 /-- **Expected Degree Bound for Robust Soliton**:
 `E_μ[d] ≤ 2 + log K + log (R / δ)` for all `1 ≤ K` and `0 < δ < R`. -/
