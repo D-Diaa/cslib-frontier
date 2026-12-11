@@ -10,19 +10,23 @@ module
 import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe
 
 /-!
-# Concrete Non-Vacuity Witnesses for ReInsPIRe (`t = 1`) Core
+# Concrete Non-Vacuity Witnesses for ReInsPIRe (`t = 1` and `2D`)
 
 External `module` witnesses (without `import all`) for
-`CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe` (`ReInsPIRe.Core`):
+`CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe` (`Core` and `TwoDim`):
 
 1. **Multi-table `d = 4, P = 2, N = ![2, 3], W = 2, p = 2, q = 65537` witness**: verifies
    `ReInsPIReParams.Valid`, `asymModSwitchNoiseBound = 64`, `InspiRING.packNoiseBound = 9072`,
    exact multi-table retrieval under nonzero KSK/query/modulus-switch noise, and exact `901` upload
    and `88` download bit counts.
-2. **Symmetric specialization & non-divisible `ZMod.modulusSwitch` wraparound witness**: exercises
+2. **Two-dimensional witness (`witness_reinspire2D_d4_p2`)**: exact end-to-end decoding on
+   `reinspireWitnessParams` through a depth-1 RGSW CMux tree (`r₂* = 1`) and through monomial
+   folding (`P = 2`, `W = d / P = 2`, `r₂* = 1`), all under nonzero KSK, query, RGSW, and
+   modulus-switch noise.
+3. **Symmetric specialization & non-divisible `ZMod.modulusSwitch` wraparound witness**: exercises
    `asymModSwitch_eq_moduleLWEModulusSwitch` and `modulusSwitch_scaled_add_eq` on `p = 3, q = 257`
    with negative noise.
-3. **External defining-equation check**: exercises all non-exposed defining equations without
+4. **External defining-equation check**: exercises all non-exposed defining equations without
    `import all`.
 -/
 
@@ -33,10 +37,18 @@ namespace CslibFrontierTests.Crypto.ComputationalPIRReInsPIRe
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.Protocols.PIR.Computational
 open scoped BigOperators
 
-/-- Concrete ReInsPIRe (`t = 1`) witness parameters (`d=4, P=2, N=![2,3], W=2, p=2, q=65537`). -/
+/-- Concrete ReInsPIRe (`t = 1` / `2D`) witness parameters
+(`d = 4, P = 2, N = ![2, 3], W = 2, p = 2, q = 65537`). -/
 private def reinspireWitnessParams : ReInsPIReParams where
   m := 2; q := 65537; p := 2; bDec := 6; ℓ := 3
   qA := 4096; qB := 1024; qReq := 65537; P := 2; N := ![2, 3]; W := 2
+
+private theorem reinspireWitnessParams_valid : reinspireWitnessParams.Valid :=
+  ⟨by decide, ⟨32768, by decide⟩, by decide, by decide, by decide, by decide, by decide⟩
+
+private theorem reinspireWitnessParams_maxHeight : reinspireWitnessParams.maxHeight = 3 := by
+  change Finset.univ.sup (![2, 3] : Fin 2 → ℕ) = 3
+  decide
 
 /-- **Concrete non-vacuity witness (`witness_reinspire_d4_p2`)**: verifies exact multi-table
 retrieval with `B_e = B_ksk = B_s = 1`, asymmetric `(4096, 1024)` switch (`B_ms = 64`),
@@ -69,9 +81,6 @@ theorem witness_reinspire_d4_p2
       (encodeReInsPIReUpload prm u).length = 901 ∧
       (encodeReInsPIReDownload prm ans).length = 88) := by
   extract_lets prm s_int s e5 eNeg kb qry ans u
-  have hval : prm.Valid := ⟨by decide, ⟨32768, by decide⟩, by decide, by decide, by decide,
-    by decide, by decide⟩
-  have hmax : prm.maxHeight = 3 := by change Finset.univ.sup (![2, 3] : Fin 2 → ℕ) = 3; decide
   have htot : prm.totalRows = 5 := by change ∑ c : Fin 2, (![2, 3] : Fin 2 → ℕ) c = 5; decide
   have hclog_q : Nat.clog 2 65537 = 17 := le_antisymm (Nat.clog_le_of_le_pow (by decide)) (by
     by_contra hlt; have h16 : Nat.clog 2 65537 ≤ 16 := by omega
@@ -82,11 +91,12 @@ theorem witness_reinspire_d4_p2
   have hpk : InspiRING.packNoiseBound 2 6 3 1 = 9072 := by decide
   have hkb : InspiRING.IsKeyBundle (m := 2) (q := 65537) (ℓ := 3) 6 s kb e5 eNeg := by
     constructor <;> (intro _; simp only [kb, Ciphertext.phase]; rw [add_assoc, add_sub_cancel_left])
-  refine ⟨⟨by decide, htot, hmax, hms, hpk⟩, ?_, ?_⟩
-  · refine reinspire_correct prm hval 1 1 1 s_int (fun i => by fin_cases i <;> decide) kb e5 eNeg
-      hkb (fun _ i => by fin_cases i <;> decide) (fun _ i => by fin_cases i <;> decide)
+  refine ⟨⟨by decide, htot, reinspireWitnessParams_maxHeight, hms, hpk⟩, ?_, ?_⟩
+  · refine reinspire_correct prm reinspireWitnessParams_valid 1 1 1 s_int
+      (fun i => by fin_cases i <;> decide) kb e5 eNeg hkb
+      (fun _ i => by fin_cases i <;> decide) (fun _ i => by fin_cases i <;> decide)
       D a (fun _ _ => 1) (fun _ _ => by decide) idx ?_
-    rw [hmax]
+    rw [reinspireWitnessParams_maxHeight]
     change 2 * 2 * (3 * (2 - 1) * 1 + InspiRING.packNoiseBound 2 6 3 1 +
       asymModSwitchNoiseBound 65537 4096 1024 4 1) + 2 * (2 - 1) * (65537 % 2) < 65537
     rw [hms, hpk]; decide
@@ -159,5 +169,75 @@ example (prm : ReInsPIReParams) (s : Negacyclic (ZMod prm.q) prm.d)
     congrArg ReInsPIReQuery.kb (reinspireQuery_eq ..),
     reinspireBlockMasks_apply .., reinspireBlockBodies_apply ..,
     reinspireAnswer_apply .., reinspireDecode_apply ..⟩
+
+/-- **Two-dimensional witness**: CMux-tree folding (`k = 1`, budget
+`4 * (3 + 9072 + 1512 + 64) + 2 = 42606 < 65537`) and monomial folding (same budget with one
+external product) both decode exactly on `reinspireWitnessParams`. -/
+theorem witness_reinspire2D_d4_p2
+    (D2 : Fin (2 ^ 1) → ReInsPIReDB reinspireWitnessParams)
+    (D : ReInsPIReDB reinspireWitnessParams)
+    (a : (c : Fin 2) → Fin ((![2, 3] : Fin 2 → ℕ) c) → Fin 4 → ZMod 65537)
+    (ksk5A kskNegA selA₀ selA₁ monoA₀ monoA₁ : Fin 3 → Negacyclic (ZMod 65537) 4)
+    (idx : (c : Fin 2) → Fin ((![2, 3] : Fin 2 → ℕ) c)) :
+    let prm := reinspireWitnessParams
+    let s_int : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![1, 0, -1, 1]
+    let s : Negacyclic (ZMod 65537) 4 := castPoly s_int
+    let e5 : Fin 3 → Negacyclic ℤ 4 := fun _ => Negacyclic.ofCoeffs ![1, 0, -1, 0]
+    let eNeg : Fin 3 → Negacyclic ℤ 4 := fun _ => Negacyclic.ofCoeffs ![0, 1, 0, -1]
+    let e₀ : Fin 3 → Negacyclic ℤ 4 := fun _ => Negacyclic.ofCoeffs ![1, 0, 0, -1]
+    let e₁ : Fin 3 → Negacyclic ℤ 4 := fun _ => Negacyclic.ofCoeffs ![0, -1, 1, 0]
+    let kb : InspiRING.KeyBundle 4 65537 3 :=
+      { ksk5 := ⟨fun j => ⟨ksk5A j, ksk5A j * s + (2 ^ (j.val * 6) : ZMod 65537) •
+          galoisAutomorph 5 InspiRING.odd_five s + castPoly (e5 j)⟩⟩
+        kskNeg := ⟨fun j => ⟨kskNegA j, kskNegA j * s + (2 ^ (j.val * 6) : ZMod 65537) •
+          galoisAutomorph (2 * 2 ^ 2 - 1) (InspiRING.odd_two_mul_two_pow_sub_one 2) s +
+            castPoly (eNeg j)⟩⟩ }
+    let r2Star : Fin 2 := ⟨1, by decide⟩
+    let sel : Fin 1 → RGSWCiphertext 4 65537 3 := fun _ => rgswEncrypt 6 s 1 selA₀ selA₁ e₀ e₁
+    let C_mono : RGSWCiphertext 4 65537 3 :=
+      rgswEncrypt 6 s (negacyclicMonomial (2 * 4 - 1 * (4 / 2))) monoA₀ monoA₁ e₀ e₁
+    let qry := reinspireQuery prm s kb a (fun _ _ => 1) idx
+    (reinspireDecode prm s (reinspire2DAnswer prm 1 D2 a sel qry) = fun c => D2 r2Star c (idx c)) ∧
+    (∀ (blk : Fin prm.numBlocks) (w : Fin prm.W),
+      ZMod.modulusSwitch prm.p (((asymModRescale prm.q
+        (reinspireMonoAnswer prm D a C_mono qry blk)).phase s).coeffs
+          ⟨w.val, by have := w.isLt; change w.val < 2 at this; change w.val < 4; omega⟩) =
+        D r2Star (idx r2Star) w) := by
+  extract_lets prm s_int s e5 eNeg e₀ e₁ kb r2Star sel C_mono qry
+  have hs : ∀ i : Fin 4, |s_int.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
+  have he₀ : ∀ j i, |(e₀ j).coeffs i| ≤ (1 : ℕ) := fun _ i => by fin_cases i <;> decide
+  have he₁ : ∀ j i, |(e₁ j).coeffs i| ≤ (1 : ℕ) := fun _ i => by fin_cases i <;> decide
+  have hkb : InspiRING.IsKeyBundle (m := 2) (q := 65537) (ℓ := 3) 6 s kb e5 eNeg := by
+    constructor <;> (intro _; simp only [kb, Ciphertext.phase]; rw [add_assoc, add_sub_cancel_left])
+  have hms : asymModSwitchNoiseBound 65537 4096 1024 4 1 = 64 := by decide
+  have hpk : InspiRING.packNoiseBound 2 6 3 1 = 9072 := by decide
+  have hsel : ∀ lvl : Fin 1, IsRGSW 6 s (if r2Star.val.testBit lvl.val then 1 else 0) (sel lvl)
+      e₀ e₁ := by
+    intro lvl
+    fin_cases lvl
+    simp only [r2Star, sel, Fin.zero_eta, Nat.testBit_one_zero, ite_true]
+    exact isRGSW_rgswEncrypt 6 s 1 selA₀ selA₁ e₀ e₁
+  refine ⟨?_, ?_⟩
+  · refine reinspire2D_correct prm reinspireWitnessParams_valid 1 1 1 1 1 s_int hs kb e5 eNeg hkb
+      (fun _ i => by fin_cases i <;> decide) (fun _ i => by fin_cases i <;> decide) D2 a
+      (fun _ _ => 1) (fun _ _ => by decide) idx r2Star sel (fun _ => e₀) (fun _ => e₁)
+      hsel (fun _ => he₀) (fun _ => he₁) ?_
+    rw [reinspireWitnessParams_maxHeight]
+    change 2 * 2 * (3 * (2 - 1) * 1 + InspiRING.packNoiseBound 2 6 3 1 +
+      1 * (2 * 3 * 4 * (2 ^ 6 - 1) * 1) + asymModSwitchNoiseBound 65537 4096 1024 4 1) +
+        2 * (2 - 1) * (65537 % 2) < 65537
+    rw [hms, hpk]
+    decide
+  · refine reinspireMono_correct prm reinspireWitnessParams_valid (by decide) 1 1 1 1 s_int hs
+      kb e5 eNeg hkb (fun _ i => by fin_cases i <;> decide)
+      (fun _ i => by fin_cases i <;> decide) D a
+      (fun _ _ => 1) (fun _ _ => by decide) idx r2Star C_mono e₀ e₁
+      (isRGSW_rgswEncrypt 6 s _ monoA₀ monoA₁ e₀ e₁) he₀ he₁ ?_
+    rw [reinspireWitnessParams_maxHeight]
+    change 2 * 2 * (3 * (2 - 1) * 1 + InspiRING.packNoiseBound 2 6 3 1 +
+      2 * 3 * 4 * (2 ^ 6 - 1) * 1 + asymModSwitchNoiseBound 65537 4096 1024 4 1) +
+        2 * (2 - 1) * (65537 % 2) < 65537
+    rw [hms, hpk]
+    decide
 
 end CslibFrontierTests.Crypto.ComputationalPIRReInsPIRe
