@@ -89,6 +89,7 @@ import CslibFrontierResults.Entries.BinaryXorComplexity
 import CslibFrontierResults.Entries.FDivergence
 import CslibFrontierResults.Entries.STConnectivity
 import CslibFrontierResults.Entries.SubquadraticEditDistance
+import CslibFrontierResults.Entries.ParityLearningLowerBound
 import CslibFrontierResults.Entries.AdlerPLL
 import CslibFrontierResults.Entries.SpanningForestAndPRAM
 import CslibFrontierResults.Entries.BravermanPolyHash
@@ -136,6 +137,7 @@ import CslibFrontierResults.Entries.DistributedVectorClock
 import CslibFrontierResults.Entries.MACVerificationQueries
 import CslibFrontierResults.Entries.CBDH
 import CslibFrontierResults.Entries.ODonnellStableInfluenceBound
+import CslibFrontierResults.Entries.ValiantDepthReduction
 import CslibFrontierResults.Entries.AlmostEntropicCone
 import CslibFrontierResults.Entries.PlanarBooleanCSP
 import CslibFrontierResults.Entries.LowBasis
@@ -364,6 +366,7 @@ import CslibFrontierResults.Entries.LangeMcKenzieTapp
 import CslibFrontierResults.Entries.EvolutionaryRoutingDynamics
 import CslibFrontierResults.Entries.AlternatingTimeSpace
 import CslibFrontierResults.Entries.IndirectRevelation
+import CslibFrontierResults.Entries.KernelMethods
 import CslibFrontierResults.Entries.MasonLogConcavity
 import CslibFrontierResults.Entries.PureReductionMagnification
 import CslibFrontierResults.Entries.PotentialPolymatrix
@@ -450,6 +453,7 @@ import CslibFrontierResults.Entries.CircuitBounds
 import CslibFrontierResults.Entries.SetFamily
 import CslibFrontierResults.Entries.MatrixRigidity
 import CslibFrontierResults.Entries.OracleQMABarriersAndSeparations
+import CslibFrontierResults.Entries.BarringtonAperiodic
 import CslibFrontierResults.Entries.BoppanaPippengerFischer
 import CslibFrontierResults.Entries.CeqPRobustness
 import CslibFrontierResults.Entries.HardTruthTable
@@ -461,4 +465,5 @@ import CslibFrontierResults.Entries.ODonnellBiasedFourier
 import CslibFrontierResults.Entries.LonelyFactoringPPA
 import CslibFrontierResults.Entries.MajorityMultiplicativeComplexity
 import CslibFrontierResults.Entries.BimatrixNashHardness
+import CslibFrontierResults.Entries.MarkovFischerInverter
 import CslibFrontierResults.Entries.SatisfiabilityHypothesis
