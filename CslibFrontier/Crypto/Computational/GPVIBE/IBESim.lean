@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.LWE.DualRegev
-public import CslibFrontier.Crypto.Computational.GPVSignature
+public import CslibFrontier.Crypto.Computational.GPVSignature.Security
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
