@@ -415,6 +415,7 @@ public import CslibFrontier.Computability.Complexity.Classes.SharpP
 public import CslibFrontier.GameTheory.Strategic.Semialgebraic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Deterministic
 public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.ReplayQuery
+public import CslibFrontier.Crypto.Computational.GeneratorPaddingConcrete
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BatchSubstitution
 public import CslibFrontier.Foundations.GroupTheory.Perm.SelectedOrbits
 public import CslibFrontier.MachineLearning.OnlineLearning.Bandits.UCB1
@@ -7389,6 +7390,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.FiniteSimulation
 public import CslibFrontier.DataStructure.StateTransition.SeedCoupled
 public import CslibFrontier.DataStructure.FusionTree.WordRAM.Preprocessing
 public import CslibFrontier.Computability.PolyTime.CNF.DeclaredInput
+public import CslibFrontier.Crypto.Computational.Control
 public import CslibFrontier.Crypto.Protocols.UOV.HashAndSignPolyTime.SaltedPrograms
 public import CslibFrontier.Logics.FirstOrder.Subformula
 public import CslibFrontier.Foundations.Order.WellQuasiOrdersHigmanLemmaAndKruskalTreeTheorem
