@@ -10661,6 +10661,7 @@ public import CslibFrontier.Computability.Distributed.LocalGraph.Coloring
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.Closure
 public import CslibFrontier.Algorithms.WordRAM.CostScalingMinCostFlow.MaxFlow
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.PackedSlice
+public import CslibFrontier.Probability.StatisticalDistance.BoolBias
 public import CslibFrontier.Probability.PMF.Coin
 public import CslibFrontier.GameTheory.MixedStrategy
 public import CslibFrontier.Foundations.Data.MvPolynomial.CoefficientDegree
