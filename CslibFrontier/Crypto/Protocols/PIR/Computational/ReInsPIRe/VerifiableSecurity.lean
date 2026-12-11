@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Verifia
 
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 
@@ -185,11 +186,11 @@ theorem vReinsPIRe_singleQuery_masked_statistical_soundness_le {p κ_mac N W : �
     have hev : chk v (y', z') true =
         (PMF.uniformOfFintype (Fin κ_mac → ZMod p)).toOuterMeasure
           {γ | vReinsPIReVerify (vReinsPIReDigest (M_of v γ) D) γ y' z' = true} := by
-      classical
-      rw [PMF.map_apply, PMF.toOuterMeasure_apply]
-      refine tsum_congr fun γ => ?_
-      by_cases hv : vReinsPIReVerify (vReinsPIReDigest (M_of v γ) D) γ y' z' = true <;>
-        simp [hy, hv]
+      have hpt := Cslib.Probability.PMF.bind_pure_decide_apply_true
+        (PMF.uniformOfFintype (Fin κ_mac → ZMod p))
+        (fun γ => y' ≠ D iStar ∧ vReinsPIReVerify (vReinsPIReDigest (M_of v γ) D) γ y' z' = true)
+      simpa only [chk, PMF.map, Function.comp_def, hy, ne_eq, not_false_eq_true, true_and] using
+        hpt
     rw [hev]
     exact vReinsPIRe_statistical_soundness_masked_le D iStar v y' z' hy
   rw [hgame]
@@ -198,6 +199,14 @@ theorem vReinsPIRe_singleQuery_masked_statistical_soundness_le {p κ_mac N W : �
   rw [← Real.coe_toNNReal ((1 / (p : ℝ)) ^ κ_mac) (by positivity)]
   exact_mod_cast Game.succProbability_bind_le_of_support _ _ fun v _ =>
     Game.succProbability_bind_le_of_support _ _ fun yz _ => hpoint v yz
+
+private noncomputable def vReinsPIReViewOfVec (F : ReInsPIReFamily) [∀ κ, NeZero (F.q κ)]
+    (N κ_mac : ℕ) (vec : Fin (1 + κ_mac) → Fin N → ZMod F.p) (κ : ℕ) : PMF (List Bool) :=
+  InspiRING.clientViewEnsemble F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
+    (fun k => F.secretLaw k) (fun k => F.kskErrorLaw k)
+    (fun k => F.queryErrorLaw ((1 + κ_mac) * N) k)
+    (fun κ' idx => (((vec (finProdFinEquiv.symm idx).1
+      (finProdFinEquiv.symm idx).2).val * (F.q κ' / F.p) : ℕ) : ZMod (F.q κ'))) κ
 
 /-- **Single-query ideal-view plaintext-reply statistical soundness**: against the exact-law ideal
 client view `vReinsPIReIdealClientViewAt`, every (computationally unbounded) plaintext adversary `A`
@@ -219,30 +228,16 @@ theorem vReinsPIRe_singleQuery_idealClient_soundness_le (F : ReInsPIReFamily)
   let e_i : Fin N → ZMod F.p := fun r => if r = iStar then 1 else 0
   let maskedVec (v : Fin κ_mac → Fin N → ZMod F.p) : Fin (1 + κ_mac) → Fin N → ZMod F.p :=
     fun c r => if hc : c.val = 0 then e_i r else v ⟨c.val - 1, by omega⟩ r
-  let view (v : Fin κ_mac → Fin N → ZMod F.p) : PMF (List Bool) :=
-    InspiRING.clientViewEnsemble F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
-      (fun k => F.secretLaw k) (fun k => F.kskErrorLaw k)
-      (fun k => F.queryErrorLaw ((1 + κ_mac) * N) k)
-      (fun κ' idx =>
-        (((maskedVec v (finProdFinEquiv.symm idx).1 (finProdFinEquiv.symm idx).2).val *
-          (F.q κ' / F.p) : ℕ) : ZMod (F.q κ')))
-      κ
   have hview (M : Matrix (Fin κ_mac) (Fin N) (ZMod F.p)) (γ : Fin κ_mac → ZMod F.p) :
       vReinsPIReIdealClientViewAt F N κ_mac M γ iStar κ =
-        view fun c => M c + γ c • e_i := by
-    have hvec : vReinsPIRePlainVec M γ iStar = maskedVec fun c => M c + γ c • e_i := by
-      funext c r
-      dsimp only [vReinsPIRePlainVec, maskedVec, e_i]
-      by_cases hc : c.val = 0 <;> simp only [hc, ↓reduceDIte, Pi.add_apply, Pi.smul_apply,
-        smul_eq_mul]
-    refine congrArg
-      (fun msg => InspiRING.clientViewEnsemble F.m (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ
-        (fun k => F.secretLaw k) (fun k => F.kskErrorLaw k)
-        (fun k => F.queryErrorLaw ((1 + κ_mac) * N) k) msg κ) ?_
-    funext κ' idx
-    simp only [vReinsPIRePlainMsg, hvec]
+        vReinsPIReViewOfVec F N κ_mac (maskedVec fun c => M c + γ c • e_i) κ := by
+    refine congrArg (vReinsPIReViewOfVec F N κ_mac · κ) (funext fun c => funext fun r => ?_)
+    dsimp only [vReinsPIRePlainVec, maskedVec, e_i]
+    by_cases hc : c.val = 0 <;>
+      simp only [hc, ↓reduceDIte, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
   simp_rw [hview]
-  exact vReinsPIRe_singleQuery_masked_statistical_soundness_le D iStar view A
+  exact vReinsPIRe_singleQuery_masked_statistical_soundness_le D iStar
+    (fun v => vReinsPIReViewOfVec F N κ_mac (maskedVec v) κ) A
 
 private theorem computableInPolyTime_vReinsPIRePlainMsg (F : ReInsPIReFamily)
     (hq : ComputableInPolyTime F.q encUnary encNat) (N κ_mac : ℕ)

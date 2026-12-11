@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Core
-import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.UniformPoint
 import Mathlib.Algebra.Field.ZMod
 
 import Mathlib.Tactic.LinearCombination
@@ -351,25 +351,24 @@ theorem vReinsPIRe_statistical_soundness_masked_le {p κ N W : ℕ} [Fact p.Prim
         {γ | vReinsPIReVerify (vReinsPIReDigest (M_of γ) D) γ y' z' = true}).toReal ≤
       (1 / (p : ℝ)) ^ κ := by
   classical
-  dsimp only
+  intro e_i M_of
   obtain ⟨w0, h0⟩ := not_forall.mp fun h => hne (funext h)
   have hw0 : y' w0 - D iStar w0 ≠ 0 := sub_ne_zero.mpr h0
-  rw [PMF.toOuterMeasure_uniformOfFintype_toReal, Fintype.card_pi, Finset.prod_const,
-    Finset.card_univ, Fintype.card_fin, ZMod.card, Nat.cast_pow, one_div, inv_pow, inv_eq_one_div]
-  refine div_le_div_of_nonneg_right (by
-    norm_cast
-    refine Finset.card_le_one.mpr fun γ1 h1 γ2 h2 => funext fun c => ?_
-    have hc (γ : Fin κ → ZMod p) (hv : vReinsPIReVerify (vReinsPIReDigest (Matrix.of fun c =>
-        v c - γ c • fun r => ((if r = iStar then 1 else 0 : ℕ) : ZMod p)) D) γ y' z' = true) :
+  have hsub : {γ : Fin κ → ZMod p |
+      vReinsPIReVerify (vReinsPIReDigest (M_of γ) D) γ y' z' = true}.Subsingleton := by
+    intro γ1 h1 γ2 h2
+    funext c
+    have hc (γ : Fin κ → ZMod p)
+        (hv : vReinsPIReVerify (vReinsPIReDigest (M_of γ) D) γ y' z' = true) :
         γ c * (y' w0 - D iStar w0) = z' c w0 - ∑ r : Fin N, v c r * D r w0 := by
       have hcw := congrFun ((of_decide_eq_true hv) c) w0
-      simp only [vReinsPIReDigest, Matrix.mul_apply, Matrix.of_apply, Pi.sub_apply, Pi.smul_apply,
-        smul_eq_mul, Pi.add_apply, sub_mul, Finset.sum_sub_distrib, mul_ite, mul_one, mul_zero,
-        ite_mul, zero_mul, Nat.cast_ite, Nat.cast_one, Nat.cast_zero, Finset.sum_ite_eq',
-        Finset.mem_univ, ↓reduceIte] at hcw
+      simp only [vReinsPIReDigest, M_of, e_i, Matrix.mul_apply, Matrix.of_apply, Pi.sub_apply,
+        Pi.smul_apply, smul_eq_mul, Pi.add_apply, sub_mul, Finset.sum_sub_distrib, mul_ite, mul_one,
+        mul_zero, ite_mul, zero_mul, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte] at hcw
       linear_combination -hcw
-    exact mul_right_cancel₀ hw0
-      ((hc γ1 (Finset.mem_filter.mp h1).2).trans (hc γ2 (Finset.mem_filter.mp h2).2).symm))
-    (by positivity)
+    exact mul_right_cancel₀ hw0 ((hc γ1 h1).trans (hc γ2 h2).symm)
+  refine (ENNReal.toReal_mono (by simp [(Fact.out : Nat.Prime p).ne_zero])
+    (Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_le_of_subsingleton hsub)).trans_eq ?_
+  simp [Fintype.card_pi, ZMod.card, one_div, inv_pow]
 
 end Cslib.Crypto.Protocols.PIR.Computational
