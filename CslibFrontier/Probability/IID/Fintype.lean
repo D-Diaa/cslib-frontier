@@ -1,5 +1,5 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger and Abdulrahman Diaa. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger, Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger, Abdulrahman Diaa
 -/
@@ -23,8 +23,7 @@ together with:
 * `Cslib.Probability.PMF.tsum_piFintype_decouple`: swapping one coordinate with an independent copy
   leaves expectations invariant when `g w y` is insensitive to `w e`.
 * `Cslib.Probability.PMF.combineFinsetElem`, `Cslib.Probability.PMF.piFintype_finset_eq_bind_erase`:
-  peeling a single distinguished element `x₀ : I` out of `piFintype (fun _ : I => μ)` over a
-  `Finset α`.
+  peeling a single distinguished element `x₀ : I` out of `piFintype μ` over a `Finset α`.
 -/
 
 @[expose] public section
@@ -128,13 +127,13 @@ def combineFinsetElem {α : Type*} [DecidableEq α] {β : Type*}
   fun i => if h : i = x₀ then y
     else rest ⟨i.val, Finset.mem_erase.mpr ⟨fun heq => h (Subtype.ext heq), i.property⟩⟩
 
-/-- Splitting a single coordinate `x₀ : I` out of an i.i.d. `Finset`-indexed product
-`piFintype (fun _ : I => μ)`. -/
+/-- Splitting a single coordinate `x₀ : I` out of a `Finset`-indexed product `piFintype μ`. -/
 theorem piFintype_finset_eq_bind_erase {α : Type*} [DecidableEq α] {β : Type*}
-    {I : Finset α} (x₀ : I) (μ : PMF β) :
-    piFintype (fun _ : I => μ) =
-      (piFintype (fun _ : ↥(I.erase x₀.val) => μ)).bind fun rest =>
-        μ.map fun y => combineFinsetElem x₀ y rest := by
+    {I : Finset α} (x₀ : I) (μ : I → PMF β) :
+    piFintype μ =
+      (piFintype (fun i : ↥(I.erase x₀.val) =>
+          μ ⟨i.val, (Finset.mem_erase.mp i.property).2⟩)).bind fun rest =>
+        (μ x₀).map fun y => combineFinsetElem x₀ y rest := by
   ext f
   let rest₀ : ↥(I.erase x₀.val) → β := fun i => f ⟨i.val, (Finset.mem_erase.mp i.property).2⟩
   have hcomb : combineFinsetElem x₀ (f x₀) rest₀ = f := by
@@ -150,19 +149,17 @@ theorem piFintype_finset_eq_bind_erase {α : Type*} [DecidableEq α] {β : Type*
     · simpa [combineFinsetElem] using congrFun h x₀
   rw [piFintype_apply, PMF.bind_apply, tsum_eq_single rest₀]
   · rw [PMF.map_apply, tsum_eq_single (f x₀), ite_eq_left hcomb.symm, piFintype_apply, mul_comm]
-    · rw [← Finset.mul_prod_erase Finset.univ (fun i : I => μ (f i)) (Finset.mem_univ x₀)]
+    · rw [← Finset.mul_prod_erase Finset.univ (fun i : I => μ i (f i)) (Finset.mem_univ x₀)]
       congr 1
-      refine (Finset.prod_bij
-        (fun (i : ↥(I.erase x₀.val)) _ => (⟨i.val, (Finset.mem_erase.mp i.property).2⟩ : I))
-        ?_ ?_ ?_ fun _ _ => rfl).symm
-      · intro ⟨i, hi⟩ _
-        exact Finset.mem_erase.mpr
-          ⟨fun h => (Finset.mem_erase.mp hi).1 (congrArg Subtype.val h), Finset.mem_univ _⟩
-      · intro ⟨i₁, _⟩ _ ⟨i₂, _⟩ _ h
-        exact Subtype.ext (congrArg (fun x : I => x.val) h)
-      · intro ⟨i, hi⟩ hmem
-        exact ⟨⟨i, Finset.mem_erase.mpr
-          ⟨fun heq => (Finset.mem_erase.mp hmem).1 (Subtype.ext heq), hi⟩⟩, Finset.mem_univ _, rfl⟩
+      let eqv : ↥(I.erase x₀.val) ≃ ↥(Finset.univ.erase x₀) :=
+        { toFun := fun ⟨i, hi⟩ => ⟨⟨i, (Finset.mem_erase.mp hi).2⟩, Finset.mem_erase.mpr
+            ⟨fun heq => (Finset.mem_erase.mp hi).1 (congrArg Subtype.val heq), Finset.mem_univ _⟩⟩
+          invFun := fun ⟨i, hi⟩ => ⟨i.val, Finset.mem_erase.mpr
+            ⟨fun h => (Finset.mem_erase.mp hi).1 (Subtype.ext h), i.property⟩⟩
+          left_inv := fun _ => rfl
+          right_inv := fun _ => rfl }
+      rw [← Finset.prod_attach (Finset.univ.erase x₀)]
+      exact (Fintype.prod_equiv eqv _ _ fun _ => rfl).symm
     · intro y hy
       exact ite_eq_right fun h => hy (huniq rest₀ y h.symm).2
   · intro rest hrest
