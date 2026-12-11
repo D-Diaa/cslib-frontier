@@ -8000,6 +8000,7 @@ public import CslibFrontier.Logics.SecondOrder.Encoding
 public import CslibFrontier.Algorithms.WordRAM.OrthogonalVectors.SplitZetaPartialMatch.TernaryYates
 public import CslibFrontier.GameTheory.Reputation.WhitewashingWelfare
 public import CslibFrontier.Algorithms.Lean.AhoCorasick.Basic
+public import CslibFrontier.Languages.Electrical.LosslessTwoPort
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.AdaptiveEve
 public import CslibFrontier.Foundations.RingTheory.NoetherNormalizationCohenSeidenbergAndLaskerNoether
 public import CslibFrontier.Computability.Circuit.Prefix.OptimalDepth
