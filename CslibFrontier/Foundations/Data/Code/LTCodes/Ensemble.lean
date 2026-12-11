@@ -451,6 +451,9 @@ private theorem card_powersetCard_releaseStep {K d : ℕ} (hK : 1 ≤ K) {t : Fi
         A.filter fun s : Fin K => s.val < t.val - 1)
     let recomp : Fin K × Finset (Fin K) → Finset (Fin K) := fun ⟨b, H⟩ =>
       insert b (insert ⟨t.val - 1, by omega⟩ H)
+    have hne_of : ∀ {A : Finset (Fin K)}, releaseStep hK A = t →
+        (A.filter fun s : Fin K => t.val ≤ s.val).Nonempty := fun hA =>
+      Finset.card_pos.mp (((releaseStep_eq_iff hK _ ht).mp hA).2.symm ▸ Nat.one_pos)
     have hbij : (((Finset.univ : Finset (Fin K)).powersetCard d).filter
         fun A => releaseStep hK A = t).card =
         ((Finset.univ.filter fun s : Fin K => t.val ≤ s.val) ×ˢ
@@ -459,35 +462,23 @@ private theorem card_powersetCard_releaseStep {K d : ℕ} (hK : 1 ≤ K) {t : Fi
       · intro A hA
         have hA' := Finset.mem_filter.mp hA
         have hdm := releaseStep_decomp_mem hK ht (Finset.mem_powersetCard.mp hA'.1).2 hA'.2
-        have hne : (A.filter fun s : Fin K => t.val ≤ s.val).Nonempty := by
-          have := ((releaseStep_eq_iff hK A ht).mp hA'.2).2
-          exact Finset.card_pos.mp (by omega)
-        dsimp only [decomp]
-        simp only [hne, ↓reduceDIte]
+        simp only [decomp, hne_of hA'.2, ↓reduceDIte]
         exact hdm.1
       · intro ⟨b, H⟩ hmem
         exact (releaseStep_recomp_mem hK ht hd hmem).1
       · intro A hA
         have hA' := Finset.mem_filter.mp hA
         have hdm := releaseStep_decomp_mem hK ht (Finset.mem_powersetCard.mp hA'.1).2 hA'.2
-        have hne : (A.filter fun s : Fin K => t.val ≤ s.val).Nonempty := by
-          have := ((releaseStep_eq_iff hK A ht).mp hA'.2).2
-          exact Finset.card_pos.mp (by omega)
-        dsimp only [decomp, recomp]
-        simp only [hne, ↓reduceDIte]
+        simp only [decomp, recomp, hne_of hA'.2, ↓reduceDIte]
         exact hdm.2
       · rintro ⟨b, H⟩ hmem
         obtain ⟨_, hAf, hAh⟩ := releaseStep_recomp_mem hK ht hd hmem
-        have hne : ((recomp (b, H)).filter fun s : Fin K => t.val ≤ s.val).Nonempty :=
-          Finset.card_pos.mp (by
-            rw [show recomp (b, H) = insert b (insert ⟨t.val - 1, by omega⟩ H) from rfl,
-              hAf, Finset.card_singleton]
-            omega)
+        have hne : ((recomp (b, H)).filter fun s : Fin K => t.val ≤ s.val).Nonempty := by
+          rw [show recomp (b, H) = insert b (insert ⟨t.val - 1, by omega⟩ H) from rfl, hAf]
+          exact Finset.singleton_nonempty b
         have hmin : ((recomp (b, H)).filter fun s : Fin K => t.val ≤ s.val).min' hne = b :=
           Finset.mem_singleton.mp (hAf ▸ Finset.min'_mem _ hne)
-        dsimp only [decomp]
-        simp only [hne, ↓reduceDIte]
-        rw [hmin]
+        simp only [decomp, hne, ↓reduceDIte, hmin]
         exact Prod.ext rfl hAh
     rw [hbij, Finset.card_product, Finset.card_powersetCard,
       Cslib.ForMathlib.Fin.card_filter_le_val, Fin.card_filter_val_lt_of_le (by omega)]
@@ -499,7 +490,10 @@ private theorem card_powersetCard_releaseStep {K d : ℕ} (hK : 1 ≤ K) {t : Fi
     have hbF : b ∈ A.filter (fun s : Fin K => t.val ≤ s.val) :=
       hb.symm ▸ Finset.mem_singleton_self b
     have hne : (⟨t.val - 1, by omega⟩ : Fin K) ≠ b := fun he => by
-      have h1 := congrArg Fin.val he; have h2 := (Finset.mem_filter.mp hbF).2; dsimp at h1; omega
+      have h1 := congrArg Fin.val he
+      have h2 := (Finset.mem_filter.mp hbF).2
+      dsimp at h1
+      omega
     have h2 : 2 ≤ A.card := Finset.one_lt_card.mpr
       ⟨⟨t.val - 1, by omega⟩, hr.1, b, (Finset.mem_filter.mp hbF).1, hne⟩
     omega

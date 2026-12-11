@@ -9,7 +9,6 @@ module
 
 import CslibFrontier.Foundations.Data.Code.LTCodes.Ensemble
 import CslibFrontier.Foundations.Data.Code.LTCodes.Peeling
-import Mathlib.Data.ZMod.Basic
 
 set_option linter.privateModule false
 
