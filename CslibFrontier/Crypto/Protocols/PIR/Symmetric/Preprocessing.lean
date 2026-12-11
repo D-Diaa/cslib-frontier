@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Game.Experiment
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.ENNRealToReal
 
@@ -62,9 +61,10 @@ The distinguishing games `Scheme.privacyGame` and `Scheme.dataPrivacyGame` are b
   deterministic; all client randomness is sampled during `setup` and stored in `st : St`.
   Definition 6.1 lets `Query` be an interactive two-party protocol, and the proof of Theorem 6.2
   places the client's online coins in a common random string. Fixing those coins does not preserve
-  privacy in general, so randomized online clients are covered only by the weaker bound
-  `RandomizedScheme.correct_le_card_mul_card_div_two_pow`, which has an extra `Fintype.card Ω`
-  factor and is not stated in the source.
+  privacy in general, so this base module proves only the weaker bound
+  `RandomizedScheme.correct_le_card_mul_card_div_two_pow` with an extra `Fintype.card Ω` factor;
+  the coin-oblivious bound `ε ≤ Fintype.card St / 2 ^ k` for arbitrary `Ω` is proved via posterior
+  coin resampling in `Symmetric.Preprocessing.CoinOblivious.Basic`.
 * **Perfect, information-theoretic notions.** `Scheme.IsPerfectlyPrivate` and
   `Scheme.IsPerfectlyDataPrivate` are exact equalities of view distributions. They hold against
   every distinguisher, with no computational assumption. Definition 6.1 defines `δ`-privacy and
@@ -723,9 +723,11 @@ theorem not_exists_scheme_of_lt {n k s : ℕ} {R St Toff Tu Td : Type} [Fintype 
 is not part of the client's preprocessing state `st : St` in `clientView`.
 
 In the plain model without placing online client coins in a shared common random string,
-conditioning on fixed online coins need not preserve privacy; instead, counting over
-`(st, ω) : St × Ω` gives the explicit bound `ε ≤ Fintype.card St * Fintype.card Ω / 2 ^ k`
-(`RandomizedScheme.correct_le_card_mul_card_div_two_pow`). -/
+conditioning on fixed online coins need not preserve privacy; counting over `(st, ω) : St × Ω`
+gives `ε ≤ Fintype.card St * Fintype.card Ω / 2 ^ k`
+(`RandomizedScheme.correct_le_card_mul_card_div_two_pow`), while posterior coin resampling in
+`Symmetric.Preprocessing.CoinOblivious.Basic` strengthens this to `ε ≤ Fintype.card St / 2 ^ k`
+for arbitrary `Ω`. -/
 structure RandomizedScheme (n k : ℕ) (R St Ω Toff Tu Td : Type) where
   /-- Distribution of the shared offline/online server randomness `R`. -/
   rLaw : ProbComp R
@@ -755,7 +757,7 @@ variable (P : RandomizedScheme n k R St Ω Toff Tu Td)
   pure (P.reconstruct st ω Q τd)
 
 /-- Server view `(r, τoff, τu, τd)` on database `D` and query tuple `Q`. -/
-def serverView (D : Fin n → Bool) (Q : Fin k → Fin n) :
+@[expose] def serverView (D : Fin n → Bool) (Q : Fin k → Fin n) :
     ProbComp (R × Toff × Tu × Td) := do
   let r ← P.rLaw
   let (st, τoff) ← P.setup D r
@@ -766,7 +768,7 @@ def serverView (D : Fin n → Bool) (Q : Fin k → Fin n) :
 
 /-- Client view `(st, τoff, τu, τd)` on database `D` and query tuple `Q` (without ephemeral
 online coins `ω`, matching Definition 6.1). -/
-def clientView (D : Fin n → Bool) (Q : Fin k → Fin n) :
+@[expose] def clientView (D : Fin n → Bool) (Q : Fin k → Fin n) :
     ProbComp (St × Toff × Tu × Td) := do
   let r ← P.rLaw
   let (st, τoff) ← P.setup D r
@@ -776,7 +778,7 @@ def clientView (D : Fin n → Bool) (Q : Fin k → Fin n) :
   pure (st, τoff, τu, τd)
 
 /-- Online transcript `τon = (τu, τd)` on database `D` and query tuple `Q`. -/
-def onlineTranscript (D : Fin n → Bool) (Q : Fin k → Fin n) :
+@[expose] def onlineTranscript (D : Fin n → Bool) (Q : Fin k → Fin n) :
     ProbComp (Tu × Td) := do
   let r ← P.rLaw
   let (st, _) ← P.setup D r
