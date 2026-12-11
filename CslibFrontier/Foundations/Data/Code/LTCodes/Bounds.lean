@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Foundations.Data.Code.LTCodes.Basic
 
 import CslibFrontier.Foundations.Algebra.BigOperators.OneSubProd
+import CslibFrontier.Tactic.LinarithCast
+import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -93,7 +95,7 @@ private theorem sum_Icc_sub_mul_choose (m k : ℕ) :
   | succ m ih =>
     rcases lt_or_ge (m + 1) k with hlt | hge
     · rw [Finset.Icc_eq_empty (by omega), Finset.sum_empty, Nat.choose_eq_zero_of_lt (by omega)]
-    · rw [Finset.sum_Icc_succ_top (by omega : k ≤ m + 1), Nat.sub_self, zero_mul, zero_add]
+    · rw [Finset.sum_Icc_succ_top (by omega : k ≤ m + 1), Nat.sub_self, zero_mul, add_zero]
       have hterm : ∑ j ∈ Finset.Icc k m, (m + 1 - j) * j.choose k =
           ∑ j ∈ Finset.Icc k m, (m - j) * j.choose k + ∑ j ∈ Finset.Icc k m, j.choose k := by
         rw [← Finset.sum_add_distrib]
@@ -256,7 +258,8 @@ private theorem tau_body_term_eq {K L d : ℕ} {R δ : ℝ} (hL : 1 ≤ L) (hd :
   have hd0 : (d : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
   have hcL : ((K - 1).choose L : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
   rw [release_kernel_eq hL hd hdL]
-  simp only [robustSolitonTau, hKne, ↓reduceIte, show 1 ≤ d by omega, hdM, and_self]
+  simp only [robustSolitonTau, hKne, show ¬ K < d by omega, or_self, ↓reduceIte,
+    show 1 ≤ d by omega, hdM, and_self]
   rw [Nat.cast_sub (by omega : 1 ≤ d), Nat.cast_one]
   field_simp [hK0, hd0, hcL]
 
@@ -270,8 +273,8 @@ private theorem tau_spike_term_eq {K L M : ℕ} {R δ : ℝ} (hL : 1 ≤ L) (hM2
   have hK0 : (K : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
   have hKne : K ≠ 0 := by omega
   rw [release_kernel_eq hL hM2 hML]
-  simp only [robustSolitonTau, hKne, ↓reduceIte, ← hM_eq, lt_irrefl, and_false,
-    show 1 ≤ M by omega, and_self]
+  simp only [robustSolitonTau, hKne, show ¬ K < M by omega, or_self, ↓reduceIte, ← hM_eq,
+    lt_irrefl, and_false, show 1 ≤ M by omega, and_self]
   field_simp [hK0]
 
 /-- Tail-sum identity splitting `∑_{d=2}^{K-L+1} (d-1) C(K-d, L-1)` at `M`. -/
@@ -528,9 +531,7 @@ theorem robustSoliton_release_ge_phase1B {K L : ℕ} {R δ : ℝ}
   have hδR : δ < R := lt_of_log_ge_eight hR0 hδ hlog
   have hL : 1 ≤ L :=
     Nat.cast_pos.mp (lt_of_lt_of_le (div_pos hR0 (by linarith only [hlog])) hL_lo)
-  have hLK : L ≤ K - 1 :=
-    Nat.le_sub_one_of_lt (by
-      exact_mod_cast (by linarith only [hL_hi, hR8, h8RK] : (L : ℝ) < (K : ℝ)))
+  have hLK : L ≤ K - 1 := Nat.le_sub_one_of_lt (by cast_linarith [hL_hi, hR8, h8RK])
   rw [robustSoliton_release_decomp hL hLK hδ hδR]
   set M := ⌊(K : ℝ) / R⌋₊
   have hK0 : (0 : ℝ) < (K : ℝ) := by linarith only [hR8, h8RK]
@@ -541,9 +542,7 @@ theorem robustSoliton_release_ge_phase1B {K L : ℕ} {R δ : ℝ}
   have h8MK : 8 * (M : ℝ) ≤ (K : ℝ) := by
     have := mul_le_mul_of_nonneg_left hMK8 (by norm_num : (0 : ℝ) ≤ 8)
     linarith only [this]
-  have hML : M + L ≤ K + 1 :=
-    Nat.le_succ_of_le (by exact_mod_cast
-      (by linarith only [h8MK, hL_hi, h8RK, hR8] : (M : ℝ) + (L : ℝ) ≤ (K : ℝ)))
+  have hML : M + L ≤ K + 1 := Nat.le_succ_of_le (by cast_linarith [h8MK, hL_hi, h8RK, hR8])
   have hKM78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - M : ℕ) : ℝ) := by
     rw [Nat.cast_sub (by omega : M ≤ K)]
     linarith only [h8MK]
@@ -570,8 +569,9 @@ theorem robustSoliton_release_ge_phase1B {K L : ℕ} {R δ : ℝ}
   have h4 : (((K - M).choose (L - 1) : ℕ) : ℝ) / (((K - 1).choose L : ℕ) : ℝ) =
       ((L : ℝ) / ((K - 1 : ℕ) : ℝ)) *
         ∏ a ∈ Finset.range (M - 2), (1 - ((L - 1 : ℕ) : ℝ) / ((K - 2 - a : ℕ) : ℝ)) := by
-    simpa [Nat.sub_sub] using
-      choose_spike_ratio_eq (n := K - 1) (k := L) (t := M - 1) hL (by omega) (by omega)
+    have h := choose_spike_ratio_eq (n := K - 1) (k := L) (t := M - 1) hL (by omega) (by omega)
+    simp only [Nat.sub_sub, show 1 + (M - 1) = M by omega, show 1 + 1 = 2 by omega] at h ⊢
+    exact h
   have hfinal : (1 / 18 : ℝ) ≤ (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := by
     calc (1 / 18 : ℝ)
         ≤ _ := h1.trans (mul_le_mul_of_nonneg_left h2 (by positivity))
@@ -674,19 +674,18 @@ theorem robustSoliton_cov_sum_ge {K L : ℕ} {R δ : ℝ}
     Real.log ((K : ℝ) / (L : ℝ)) + Real.log (R / δ) - 3 / 4 ≤
       (K : ℝ) * robustSolitonNorm K R δ * ltCoverageProb K (robustSoliton K R δ) L := by
   have hlog4 : 0 < 4 * Real.log (R / δ) := by linarith
-  have hL1R : (1 : ℝ) ≤ R / (4 * Real.log (R / δ)) :=
-    (by exact_mod_cast hL : (1 : ℝ) ≤ (L : ℝ)).trans hL_hi
+  have hL1R : (1 : ℝ) ≤ R / (4 * Real.log (R / δ)) := hL_hi.trans' (by cast_linarith [hL])
   have hR32 : 32 ≤ R := by linarith [(le_div_iff₀ hlog4).mp hL1R]
   have hR8 : 8 ≤ R := by linarith
   have hR0 : 0 < R := by linarith
   have hδR : δ < R := lt_of_log_ge_eight hR0 hδ hlog
   have hK0 : (0 : ℝ) < (K : ℝ) := by nlinarith
-  have hK64 : 64 ≤ K := by exact_mod_cast (by nlinarith : (64 : ℝ) ≤ (K : ℝ))
+  have hK64 : 64 ≤ K := by cast_linarith [hR32, hK0, show 64 ≤ (K : ℝ) by nlinarith]
   have hKne : K ≠ 0 := by omega
   have h32RK : 32 * R ≤ (K : ℝ) := by nlinarith
   have hLK : L ≤ K := by
     have : (L : ℝ) ≤ R := hL_hi.trans (div_le_self hR0.le (by linarith))
-    exact_mod_cast (by linarith : (L : ℝ) ≤ (K : ℝ))
+    cast_linarith [this, h32RK]
   have hKL78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - L : ℕ) : ℝ) := by
     have : (L : ℝ) ≤ R := hL_hi.trans (div_le_self hR0.le (by linarith))
     rw [Nat.cast_sub hLK]; linarith
@@ -709,7 +708,7 @@ theorem robustSoliton_cov_sum_ge {K L : ℕ} {R δ : ℝ}
     have h1 : (M : ℝ) ≤ (K : ℝ) / 8 :=
       hM_le.trans (div_le_div_of_nonneg_left hK0.le (by norm_num) hR8)
     have h2 : (L : ℝ) ≤ R := hL_hi.trans (div_le_self hR0.le (by linarith))
-    exact Nat.le_succ_of_le (by exact_mod_cast (by linarith : (M : ℝ) + (L : ℝ) ≤ (K : ℝ)))
+    exact Nat.le_succ_of_le (by cast_linarith [h1, h2])
   have hspike_le : (R * Real.log (R / δ)) *
       ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ)) ≤
       (K : ℝ) * ltCoverageProb K (robustSolitonTau K R δ) L := by
@@ -717,8 +716,8 @@ theorem robustSoliton_cov_sum_ge {K L : ℕ} {R δ : ℝ}
         ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ)) =
         (K : ℝ) * (robustSolitonTau K R δ M *
           ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ))) := by
-      simp only [robustSolitonTau, hKne, ↓reduceIte, lt_irrefl, and_false, show 1 ≤ M by omega,
-        and_self, M]
+      simp only [robustSolitonTau, hKne, show ¬ K < M by omega, or_self, ↓reduceIte, lt_irrefl,
+        and_false, show 1 ≤ M by omega, and_self, M]
       field_simp [hK0.ne']
     rw [heq, ltCoverageProb, Finset.mul_sum]
     exact Finset.single_le_sum (f := fun d => (K : ℝ) * (robustSolitonTau K R δ d *
@@ -729,5 +728,63 @@ theorem robustSoliton_cov_sum_ge {K L : ℕ} {R δ : ℝ}
   have hsp_ge := cov_spike_term_ge hL (by omega) hML hR0 hK0 hlog hRK_log hL_hi hKL78
     (by linarith [Nat.lt_floor_add_one ((K : ℝ) / R)]) hM_le
   linarith
+
+-- Non-vacuous parameter witness showing `K = 2 ^ 46`, `R = 2 ^ 34`, `δ = 1 / 4` simultaneously
+-- satisfy overhead, expected-degree, Phase 1A, Phase 1B, and Phase 2 bounds.
+private example :
+    let K : ℕ := 2 ^ 46
+    let R : ℝ := (2 ^ 34 : ℝ)
+    let δ : ℝ := (1 / 4 : ℝ)
+    robustSolitonNorm K R δ ≤ 1 + (1 + 48 * Real.log 2) / 2 ^ 12 ∧
+      ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSoliton K R δ d ≤ 2 + 96 * Real.log 2 ∧
+      1 + R / ((2 ^ 35 : ℝ) + 1) ≤
+        (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) (2 ^ 35) ∧
+      1 + (1 : ℝ) / 18 ≤
+        (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) (2 ^ 33) ∧
+      Real.log ((K : ℝ) / (2 ^ 20 : ℝ)) + Real.log (R / δ) - 3 / 4 ≤
+        (K : ℝ) * robustSolitonNorm K R δ * ltCoverageProb K (robustSoliton K R δ) (2 ^ 20) := by
+  intro K R δ
+  have hlog2_lo : (1 / 2 : ℝ) ≤ Real.log 2 := by linarith [Real.log_two_gt_d9]
+  have hlog2_hi : Real.log 2 ≤ 1 := by linarith [Real.log_two_lt_d9]
+  have hδ : 0 < δ := by norm_num [δ]
+  have hδR : δ < R := by norm_num [δ, R]
+  have hR8 : 8 ≤ R := by norm_num [R]
+  have hRK : R ≤ (K : ℝ) := by norm_num [K, R]
+  have hlogRδ : Real.log (R / δ) = 36 * Real.log 2 := by
+    rw [show R / δ = (2 : ℝ) ^ (36 : ℕ) by norm_num [R, δ], Real.log_pow]
+    norm_num
+  have hlogKR : Real.log ((K : ℝ) / R) = 12 * Real.log 2 := by
+    rw [show (K : ℝ) / R = (2 : ℝ) ^ (12 : ℕ) by norm_num [K, R], Real.log_pow]
+    norm_num
+  have hlogKδ : Real.log ((K : ℝ) / δ) = 48 * Real.log 2 := by
+    rw [show (K : ℝ) / δ = (2 : ℝ) ^ (48 : ℕ) by norm_num [K, δ], Real.log_pow]
+    norm_num
+  have hlog : 8 ≤ Real.log (R / δ) := by rw [hlogRδ]; linarith
+  have hov := robustSoliton_overhead_le hδ hδR hRK
+  rw [hlogKR, hlogRδ] at hov
+  have hov' : robustSolitonNorm K R δ ≤ 1 + (1 + 48 * Real.log 2) / 2 ^ 12 := by
+    convert hov using 2; dsimp [K, R]; ring
+  have hdeg := expectedDegree_robustSoliton_le_log hδ (by norm_num [δ]) hδR hRK
+  rw [hlogKδ] at hdeg
+  have hdeg' : ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSoliton K R δ d ≤ 2 + 96 * Real.log 2 := by
+    linarith
+  have h1A := robustSoliton_release_ge_phase1A (K := K) (L := 2 ^ 35) (R := R) (δ := δ)
+    (by norm_num [K]) hδ hδR (by norm_num [R]) (by norm_num [K, R]) hlog
+  have h1B := robustSoliton_release_ge_phase1B (K := K) (L := 2 ^ 33) (R := R) (δ := δ)
+    hδ hR8 (by norm_num [K, R]) hlog
+    (by
+      rw [hlogRδ]
+      have hpos : (0 : ℝ) < 8 * (36 * Real.log 2) := by positivity
+      rw [div_le_iff₀ hpos]
+      dsimp [R]; nlinarith)
+    (by norm_num [R])
+  have h2 := robustSoliton_cov_sum_ge (K := K) (L := 2 ^ 20) (R := R) (δ := δ)
+    (by norm_num) hδ hlog (by rw [hlogRδ]; dsimp [K, R]; nlinarith)
+    (by
+      rw [hlogRδ]
+      have hpos : (0 : ℝ) < 4 * (36 * Real.log 2) := by positivity
+      rw [le_div_iff₀ hpos]
+      dsimp [R]; nlinarith)
+  exact ⟨hov', hdeg', by convert h1A using 2; norm_num, h1B, by convert h2 using 2; norm_num⟩
 
 end Cslib.Code.LTCodes

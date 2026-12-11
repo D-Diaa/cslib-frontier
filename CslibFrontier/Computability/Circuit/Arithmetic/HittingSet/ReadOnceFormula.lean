@@ -11,13 +11,10 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.Defs
 public import CslibFrontier.Computability.Circuit.Arithmetic.SyntacticMultilinear.RazLowerBound
 public import Mathlib.Algebra.MvPolynomial.PDeriv
-public import Mathlib.Data.Nat.Log
 public import Mathlib.LinearAlgebra.Lagrange
 import CslibFrontier.Foundations.Data.MvPolynomial.DisjointVars
 import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Combinatorics.Nullstellensatz
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Ring
 
 /-!
 # Black-box hitting sets and structural zero test for read-once arithmetic formulas
@@ -234,23 +231,6 @@ private theorem Formula.gate_mul_eq_gate₂ {F : Type*} {n : ℕ}
       Formula.gate₂ (σ := arithSignature F) .mul rfl (args 0) (args 1) := by
   dsimp only [Formula.gate₂]
   congr 1; funext a; fin_cases a <;> rfl
-
-private theorem Formula.arithPoly_input {F : Type*} [CommSemiring F] {n : ℕ} (i : Fin n) :
-    (Formula.input i : Formula (arithSignature F) n).arithPoly = X i := rfl
-
-private theorem Formula.arithPoly_const {F : Type*} [CommSemiring F] {n : ℕ} (c : F)
-    (args : Fin 0 → Formula (arithSignature F) n) :
-    (Formula.gate (ArithOp.const c) args).arithPoly = C c := rfl
-
-private theorem Formula.arithPoly_add {F : Type*} [CommSemiring F] {n : ℕ}
-    (args : Fin 2 → Formula (arithSignature F) n) :
-    (Formula.gate (ArithOp.add : ArithOp F) args).arithPoly =
-      (args 0).arithPoly + (args 1).arithPoly := rfl
-
-private theorem Formula.arithPoly_mul {F : Type*} [CommSemiring F] {n : ℕ}
-    (args : Fin 2 → Formula (arithSignature F) n) :
-    (Formula.gate (ArithOp.mul : ArithOp F) args).arithPoly =
-      (args 0).arithPoly * (args 1).arithPoly := rfl
 
 private theorem Formula.arithPoly_gate₂_add {F : Type*} [CommSemiring F] {n : ℕ}
     (Φ₁ Φ₂ : Formula (arithSignature F) n) :

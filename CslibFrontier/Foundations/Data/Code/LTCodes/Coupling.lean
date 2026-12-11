@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.Code.LTCodes.Peeling
 
 import CslibFrontier.Foundations.Data.Fin.CardFilter
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.PMFSwap
 import Mathlib.Tactic.Tauto
@@ -24,6 +25,23 @@ This module defines the abstract dart-throwing ripple process (`RippleState`, `r
 times from `releaseTimePMF hK μ` [Luby2002], and proves the exact deferred-decision coupling
 theorem (`ltGraphPMF_peelFail_eq_abstractRippleFail`): the peeling failure probability of `ltPeel`
 on `ltGraphPMF N μ` equals the probability that the abstract ripple becomes empty at some step.
+
+## Main definitions
+
+* `RippleState`, `rippleInit`, `rippleUpdate`: state and deterministic single-step transition of
+  the abstract dart-throwing ripple process.
+* `rippleStepPMF`, `rippleRunFrom`, `abstractRipplePMF`: one-step and `K`-step Markov transition
+  kernels for the abstract ripple process.
+
+## Main results
+
+* `rippleUpdate_histRipple_eq`, `rippleUpdate_processed_eq`, `rippleUpdate_ripplePre_eq`,
+  `rippleUpdate_union_self`, `rippleUpdate_inv_of_subset`: projection, absorption, and invariant
+  lemmas for `rippleUpdate`.
+* `rippleRunFrom_preserves_hist`, `rippleRunFrom_support_inv`: history-preservation and support
+  invariants along `rippleRunFrom`.
+* `ltGraphPMF_peelFail_eq_abstractRippleFail`: exact deferred-decision coupling between
+  `ltGraphPMF` peeling failure and `abstractRipplePMF` ripple emptiness.
 
 ## References
 
@@ -57,7 +75,7 @@ deriving DecidableEq
   ⟨∅, ∅, fun _ => ∅⟩
 
 /-- Deterministic state update at step `t` given arrived targets `arrSet ⊆ univ \ st.processed`. -/
-@[expose] def rippleUpdate {K : ℕ} (t : ℕ) (st : RippleState K)
+def rippleUpdate {K : ℕ} (t : ℕ) (st : RippleState K)
     (arrSet : Finset (Fin K)) : RippleState K :=
   let R := st.ripplePre ∪ arrSet
   let U := Finset.univ \ st.processed
@@ -104,6 +122,18 @@ theorem rippleUpdate_ripplePre_eq {K : ℕ} (t : ℕ) (st : RippleState K) (arr 
   by_cases hR : (st.ripplePre ∪ arr).Nonempty <;>
     by_cases hU : (Finset.univ \ st.processed).Nonempty <;> simp [hR, hU]
 
+/-- Absorbing `st.ripplePre` into `arr` does not change `rippleUpdate t st arr`. -/
+theorem rippleUpdate_union_self {K : ℕ} (t : ℕ) (st : RippleState K) (arr : Finset (Fin K)) :
+    rippleUpdate t st (st.ripplePre ∪ arr) = rippleUpdate t st arr := by
+  simp only [rippleUpdate, ← Finset.union_assoc, Finset.union_self]
+
+/-- Helper: erasing `x` from `R' ⊆ univ \ P` keeps `R'.erase x ⊆ univ \ insert x P`. -/
+private theorem erase_subset_sdiff_insert {K : ℕ} {P R' : Finset (Fin K)} {x : Fin K}
+    (hR' : R' ⊆ Finset.univ \ P) : R'.erase x ⊆ Finset.univ \ insert x P := fun z hz => by
+  have hz' := Finset.mem_erase.mp hz
+  exact Finset.mem_sdiff.mpr ⟨Finset.mem_univ z, fun hm =>
+    (Finset.mem_insert.mp hm).elim hz'.1 (Finset.mem_sdiff.mp (hR' hz'.2)).2⟩
+
 /-- Single-step invariant preservation for `rippleUpdate` on `ripplePre ⊆ univ \ processed`. -/
 theorem rippleUpdate_inv_of_subset {K : ℕ} (t : ℕ) (st : RippleState K)
     (arr : Finset (Fin K)) (hPc : st.processed.card = t)
@@ -116,16 +146,10 @@ theorem rippleUpdate_inv_of_subset {K : ℕ} (t : ℕ) (st : RippleState K)
   by_cases hR : (st.ripplePre ∪ arr).Nonempty
   · simp only [hR, ↓reduceDIte]
     have hx := Finset.mem_sdiff.mp (hRsub (Finset.min'_mem _ hR))
-    refine ⟨by rw [Finset.card_insert_of_notMem hx.2, hPc], fun z hz => ?_⟩
-    have hz' := Finset.mem_erase.mp hz
-    exact Finset.mem_sdiff.mpr ⟨Finset.mem_univ z, fun hm =>
-      (Finset.mem_insert.mp hm).elim hz'.1 (Finset.mem_sdiff.mp (hRsub hz'.2)).2⟩
+    exact ⟨by rw [Finset.card_insert_of_notMem hx.2, hPc], erase_subset_sdiff_insert hRsub⟩
   · simp only [hR, hUne, ↓reduceDIte]
     have hx := Finset.mem_sdiff.mp (Finset.min'_mem _ hUne)
-    refine ⟨by rw [Finset.card_insert_of_notMem hx.2, hPc], fun z hz => ?_⟩
-    have hz' := Finset.mem_erase.mp hz
-    exact Finset.mem_sdiff.mpr ⟨Finset.mem_univ z, fun hm =>
-      (Finset.mem_insert.mp hm).elim hz'.1 (Finset.mem_sdiff.mp (hRsub hz'.2)).2⟩
+    exact ⟨by rw [Finset.card_insert_of_notMem hx.2, hPc], erase_subset_sdiff_insert hRsub⟩
 
 /-- Single random step of the abstract ripple process at step `t` under release schedule `τ`. -/
 @[expose] noncomputable def rippleStepPMF {K N : ℕ} (τ : Fin N → Fin K) (t : ℕ)
@@ -775,6 +799,21 @@ private theorem rippleRunFrom_map_check_indep_hist {K N : ℕ} (τ₁ τ₂ : Fi
         omega
       rw [rippleRunFrom_map_check_triv τ₁ t m _ hK_le, rippleRunFrom_map_check_triv τ₂ t m _ hK_le]
 
+/-- Helper: `releaseStep hK (insert ⟨t, _⟩ T) = ⟨t + 1, _⟩` when `T` is a singleton above
+`t + 1`. -/
+private theorem releaseStep_insert_tFin_eq {K : ℕ} (hK : 1 ≤ K) {t : ℕ} (ht1 : t + 1 < K)
+    {T : Finset (Fin K)} (hTT' : T ⊆ Finset.univ.filter fun s : Fin K => t + 1 ≤ s.val)
+    (hTc : T.card = 1) :
+    releaseStep hK (insert (⟨t, by omega⟩ : Fin K) T) = ⟨t + 1, ht1⟩ :=
+  (releaseStep_eq_iff hK (insert ⟨t, by omega⟩ T) (t := ⟨t + 1, ht1⟩) (by dsimp; omega)).mpr
+    ⟨Finset.mem_insert_self _ _, by
+      have hf : (insert (⟨t, by omega⟩ : Fin K) T).filter (fun s : Fin K => t + 1 ≤ s.val) = T := by
+        ext s
+        simp only [Finset.mem_filter, Finset.mem_insert]
+        exact ⟨fun ⟨h1, h2⟩ => h1.elim (fun e => by subst e; dsimp at h2; omega) id,
+          fun hs => ⟨Or.inr hs, (Finset.mem_filter.mp (hTT' hs)).2⟩⟩
+      rw [hf, hTc]⟩
+
 /-- On the support of `pi (splitKer Tail' tFin)`, the set of indices with `releaseStep = t + 1`
 is deterministically `{j | c j = 2 ∧ b j = true}`. -/
 private theorem absRem_rel_eq {K N t m' : ℕ} (hK : 1 ≤ K) (htm : t + (m' + 2) = K)
@@ -800,17 +839,7 @@ private theorem absRem_rel_eq {K N t m' : ℕ} (hK : 1 ≤ K) (htm : t + (m' + 2
       rw [← hAT]
       by_cases hc2 : c j = 2
       · simp only [hc2, hbj, and_self, iff_true]
-        have hr : releaseStep hK (insert tFin T) = ⟨t + 1, by omega⟩ :=
-          (releaseStep_eq_iff hK (insert tFin T) (t := ⟨t + 1, by omega⟩) (by dsimp; omega)).mpr
-            ⟨Finset.mem_insert_self _ _, by
-              have hf : (insert tFin T).filter (fun s : Fin K => t + 1 ≤ s.val) = T := by
-                ext s
-                simp only [Finset.mem_filter, Finset.mem_insert]
-                exact ⟨fun ⟨h1, h2⟩ => h1.elim (fun e => by subst e; dsimp [tFin] at h2; omega) id,
-                  fun hs => ⟨Or.inr hs, (Finset.mem_filter.mp (hTT' hs)).2⟩⟩
-              rw [hf]
-              omega⟩
-        exact congrArg Fin.val hr
+        exact congrArg Fin.val (releaseStep_insert_tFin_eq hK (by omega) hTT' (by omega))
       · simp only [hc2, false_and, iff_false]
         rw [releaseStep_insert_lt hK (by omega) (fun s hs => by
           change t < s.val
@@ -926,14 +955,7 @@ private theorem absRem_step_nonempty {K N t m' : ℕ} (hK : 1 ≤ K) (htm : t + 
       have hA'0 : A' j = ∅ := by simpa [stepNextC, hrel] using hA'j
       have hr1 : releaseStep hK (A j) = ⟨t + 1, by omega⟩ := by
         rw [← hAT]
-        exact (releaseStep_eq_iff hK (insert tFin T) (t := ⟨t + 1, by omega⟩)
-          (by dsimp; omega)).mpr ⟨Finset.mem_insert_self _ _, by
-            have hf : (insert tFin T).filter (fun s : Fin K => t + 1 ≤ s.val) = T := by
-              ext s
-              simp only [Finset.mem_filter, Finset.mem_insert]
-              exact ⟨fun ⟨h1, h2⟩ => h1.elim (fun e => by subst e; dsimp [tFin] at h2; omega) id,
-                fun hs => ⟨Or.inr hs, (Finset.mem_filter.mp (hTT' hs)).2⟩⟩
-            rw [hf, hTc]⟩
+        exact releaseStep_insert_tFin_eq hK (by omega) hTT' hTc
       have hr2 : releaseStep hK (A' j) = ⟨0, hK⟩ := by
         rw [hA'0]
         simp [releaseStep]
@@ -1012,7 +1034,7 @@ private theorem abstractRemPMF_step {K N : ℕ} (hK : 1 ≤ K) {t m : ℕ} {P R 
   set tFin : Fin K := ⟨t, by omega⟩
   have htTail : tFin ∈ Tail := Finset.mem_filter.mpr ⟨Finset.mem_univ _, le_rfl⟩
   have hTcard : Tail.card = m + 1 := by
-    have hTc : Tail.card = K - t := Fin.card_filter_le_val t
+    have hTc : Tail.card = K - t := Cslib.ForMathlib.Fin.card_filter_le_val t
     omega
   set Tail' : Finset (Fin K) := Finset.univ.filter fun s : Fin K => t + 1 ≤ s.val
   have hT'eq : Tail.erase tFin = Tail' := by
@@ -1076,10 +1098,7 @@ private theorem realRemPMF_eq_abstractRemPMF {K N : ℕ} (hK : 1 ≤ K) (m : ℕ
         have hR'sub : (R.erase x) ∪
             (Finset.univ.filter fun j : Fin N => c j = 2 ∧ b j = true).image y ⊆
             Finset.univ \ insert x P := Finset.union_subset
-          (fun z hz => by
-            have hz' := Finset.mem_erase.mp hz
-            exact Finset.mem_sdiff.mpr ⟨Finset.mem_univ z, fun hm =>
-              (Finset.mem_insert.mp hm).elim hz'.1 (Finset.mem_sdiff.mp (hRU hz'.2)).2⟩)
+          (erase_subset_sdiff_insert hRU)
           (fun z hz => by
             obtain ⟨j, _, rfl⟩ := Finset.mem_image.mp hz
             exact (mem_support_uniformOfFinset_iff _ _).mp
@@ -1341,20 +1360,14 @@ theorem ltGraphPMF_peelFail_eq_abstractRippleFail {K N : ℕ} (hK : 1 ≤ K)
         · exact Nat.zero_le K)
   have h1 : (ltGraphPMF N μ).toOuterMeasure {G | ¬ ltPeelComplete G} =
       ((ltGraphPMF N μ).map (fun G => decide (ltPeelGraphAt G K = Finset.univ))) false := by
-    rw [PMF.toOuterMeasure_apply, PMF.map_apply]
-    refine tsum_congr fun G => ?_
-    by_cases hG : ltPeelGraphAt G K = Finset.univ <;> simp [ltPeelComplete, hG]
+    rw [Cslib.Probability.PMF.map_decide_apply_false]
+    rfl
   have h2 : (abstractRipplePMF N hK μ).toOuterMeasure
         {fin | ∃ s : Fin K, ¬ (fin.histRipple s).Nonempty} =
       ((abstractRipplePMF N hK μ).map
         (fun fin => decide (∀ s : Fin K, (fin.histRipple s).Nonempty))) false := by
-    rw [PMF.toOuterMeasure_apply, PMF.map_apply]
-    refine tsum_congr fun fin => ?_
-    by_cases hfin : ∀ s : Fin K, (fin.histRipple s).Nonempty
-    · have hne : ¬ ∃ s : Fin K, ¬ (fin.histRipple s).Nonempty := fun ⟨s, hs⟩ => hs (hfin s)
-      rw [Set.indicator_of_notMem hne, decide_eq_true hfin]; simp
-    · have hex : ∃ s : Fin K, ¬ (fin.histRipple s).Nonempty := not_forall.mp hfin
-      rw [Set.indicator_of_mem hex, decide_eq_false hfin]; simp
+    rw [Cslib.Probability.PMF.map_decide_apply_false]
+    simp only [not_forall]
   rw [h1, h2, congrArg (fun p => p false) hbool]
 
 end Cslib.Code.LTCodes

@@ -305,8 +305,10 @@ theorem ltPeel_complete_iff_ripple_nonempty {K N : ℕ} {F : Type*} [AddCommGrou
   have hcard := (card_ltPeelGraphAt_le_and_eq_iff G K).2
   have heq_univ : ltPeelGraphAt G K = Finset.univ ↔ (ltPeelGraphAt G K).card = K := by
     constructor
-    · intro h; rw [h, Finset.card_univ, Fintype.card_fin]
-    · intro h; exact Finset.eq_univ_of_card _ (by simpa [Fintype.card_fin] using h)
+    · intro h
+      rw [h, Finset.card_univ, Fintype.card_fin]
+    · intro h
+      exact Finset.eq_univ_of_card _ (by simpa [Fintype.card_fin] using h)
   rw [heq_univ, hcard]
   exact forall_congr' fun r => imp_congr_right fun _ => by rw [ltRipple_ltPeelAt_eq G x r]
 
@@ -370,7 +372,9 @@ theorem ltPeelComplete_iff_no_stoppingSet {K N : ℕ} (G : Fin N → Finset (Fin
       hne_univ (Finset.eq_univ_of_card _ (by simpa [Fintype.card_fin] using hc))
     omega
   have hnotall : ¬ ∀ s < K, (ltGraphRipple G (ltPeelGraphAt G s)).Nonempty := by
-    intro hall; have := (card_ltPeelGraphAt_le_and_eq_iff G K).2.mpr hall; omega
+    intro hall
+    have := (card_ltPeelGraphAt_le_and_eq_iff G K).2.mpr hall
+    omega
   push Not at hnotall
   obtain ⟨s, hsK, hemp⟩ := hnotall
   set U := Finset.univ \ ltPeelGraphAt G s
@@ -380,7 +384,10 @@ theorem ltPeelComplete_iff_no_stoppingSet {K N : ℕ} (G : Fin N → Finset (Fin
     omega
   refine hnostop U ⟨Finset.card_pos.mp hUcard, fun j hc1 => ?_⟩
   obtain ⟨i, hi⟩ := Finset.card_eq_one.mp hc1
-  have hdiff : G j \ ltPeelGraphAt G s = {i} := by rw [← hi]; ext k; simp [U]
+  have hdiff : G j \ ltPeelGraphAt G s = {i} := by
+    rw [← hi]
+    ext k
+    simp [U]
   have him : i ∈ ltGraphRipple G (ltPeelGraphAt G s) :=
     Finset.mem_filter.mpr ⟨Finset.mem_univ i, j, hdiff⟩
   rw [hemp] at him
