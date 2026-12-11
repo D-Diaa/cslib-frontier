@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.HeavyQ
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.SuppCases

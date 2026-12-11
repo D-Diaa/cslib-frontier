@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.AdaptiveEve
 
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Markov
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.Linarith
