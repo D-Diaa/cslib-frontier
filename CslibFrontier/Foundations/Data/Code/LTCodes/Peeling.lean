@@ -12,20 +12,30 @@ public import Mathlib.Data.Finset.Card
 public import Mathlib.Data.Finset.Max
 public import Mathlib.Data.Fintype.BigOperators
 
-import Mathlib.Data.Finset.Sort
-
 /-!
 # LT Codes: Bipartite Peeling Decoder, Soundness, Completeness, and Stopping Sets
 
 This module formalizes the bipartite LT encoder (`ltEncode`) and iterative least-index degree-1
-peeling decoder (`ltPeel`) [Luby2002] over any `[AddCommGroup F]`, proving:
+peeling decoder (`ltPeel`) [Luby2002] over any `[AddCommGroup F]`.
+
+## Main definitions
+
+* `LTCodedSymbol`, `ltEncode`: LT coded symbol record and bipartite linear encoding.
+* `LTPeelState`, `ltPeelInit`, `ltRipple`, `ltPeelStep`, `ltPeelAt`, `ltPeel`: stateful least-index
+  peeling decoder over coded symbol streams.
+* `ltGraphRipple`, `ltPeelGraphStep`, `ltPeelGraphAt`, `ltPeelComplete`: pure-graph peeling
+  schedule and completeness predicate.
+* `IsStoppingSet`: standard erasure-channel nonempty stopping set predicate (not from [Luby2002]).
+
+## Main results
 
 * `ltPeel_sound`: every recovered symbol equals the true input `x i`.
-* `ltPeel_complete_iff_ripple_nonempty`: `ltPeel` recovers all `K` input symbols iff the ripple
-  stays nonempty at every step `0 ≤ r < K`.
+* `card_ltPeelGraphAt_le_and_eq_iff`: cardinality bound and ripple-nonemptiness characterization
+  for pure-graph peeling.
+* `ltPeel_all_isSome_iff_ltPeelComplete`, `ltPeel_complete_iff_ripple_nonempty`: `ltPeel` recovers
+  all `K` input symbols iff `ltPeelComplete G` holds iff the ripple stays nonempty at steps `< K`.
 * `ltPeelComplete_iff_no_stoppingSet`: peeling-completeness of the canonical least-index
-  `ltPeelGraphStep` schedule is equivalent to the absence of a nonempty stopping set
-  (`IsStoppingSet`, the standard BEC stopping-set condition rather than [Luby2002]).
+  `ltPeelGraphStep` schedule is equivalent to the absence of a nonempty stopping set.
 * `ltEncode_injective_of_ltPeelComplete`: peeling completeness implies injectivity of the LT
   encoding payload map `x ↦ fun j => (ltEncode G x j).value`.
 

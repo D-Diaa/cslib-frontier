@@ -482,7 +482,7 @@ theorem abstractRippleFail_late_le {K N : ℕ} {R δ : ℝ}
   rw [hw_eq] at hexp_le
   have hcov_nn : 0 ≤ ltCoverageProb K (robustSoliton K R δ) L_final :=
     Finset.sum_nonneg fun d _ => mul_nonneg (robustSoliton_nonneg hδ hδR d) (by positivity)
-  have hcov_ge := robustSoliton_cov_sum_ge hL1 hδ hδR hR8 hlog hRK_log hL_hi
+  have hcov_ge := robustSoliton_cov_sum_ge hL1 hδ hlog hRK_log hL_hi
   have hN_cov : Real.log ((K : ℝ) / (L_final : ℝ)) + Real.log (R / δ) - 3 / 4 ≤
       (N : ℝ) * ltCoverageProb K (robustSoliton K R δ) L_final := by
     have hmul := mul_le_mul_of_nonneg_right hN hcov_nn

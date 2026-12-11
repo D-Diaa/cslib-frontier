@@ -215,7 +215,7 @@ private theorem phase1A_rate_ge {K N : ℕ} {R δ : ℝ}
     (by exact_mod_cast (by omega : ⌊R⌋₊ + 1 ≤ L))
   have hL0 : (0 : ℝ) < (L : ℝ) := by linarith
   have hC₀L : C₀ ≤ L := by exact_mod_cast (by linarith : (C₀ : ℝ) ≤ (L : ℝ))
-  have hq := robustSoliton_release_ge_phase1A (K := K) (L := L) (by omega) (by omega)
+  have hq := robustSoliton_release_ge_phase1A (K := K) (L := L) (by omega)
     hδ hδR hRL (by linarith) hlog
   have hq0 : 0 ≤ ltReleaseProb K (robustSoliton K R δ) L :=
     Finset.sum_nonneg fun d _ => mul_nonneg (robustSoliton_nonneg hδ hδR d) (by positivity)
@@ -423,7 +423,7 @@ private theorem ladder_rate_ge {K N H : ℕ} {R δ : ℝ}
     linarith
   have hL1 : 1 ≤ L := le_trans (Nat.le_floor (by
     rw [le_div_iff₀ (by positivity)]; nlinarith)) hL_ge
-  have hq := robustSoliton_release_ge_phase1B (K := K) (L := L) hL1 hδ hδR hR8
+  have hq := robustSoliton_release_ge_phase1B (K := K) (L := L) hδ hR8
     (by linarith) hlog hL_lo hL_hi
   have hq0 : 0 ≤ ltReleaseProb K (robustSoliton K R δ) L :=
     Finset.sum_nonneg fun d _ => mul_nonneg (robustSoliton_nonneg hδ hδR d) (by positivity)
