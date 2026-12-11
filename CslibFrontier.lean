@@ -2768,6 +2768,7 @@ public import CslibFrontier.Computability.Probabilistic.Oracle.Guard
 public import CslibFrontier.Foundations.Probability.Gaussian.Projection
 public import CslibFrontier.Computability.Distributed.LocalGraph.LubyMIS
 public import CslibFrontier.Logics.Propositional.ClauseSet.Sparsification.CountingUnits
+public import CslibFrontier.Foundations.RingTheory.PowerSeries.FurstenbergDiagonal
 public import CslibFrontier.Foundations.Order.Changes
 public import CslibFrontier.Computability.PCP.TwoProverGame.AlmostSynchronousReduction
 public import CslibFrontier.Foundations.BooleanAnalysis.MinskyPapert
