@@ -10604,6 +10604,7 @@ public import CslibFrontier.Foundations.Combinatorics.Packing.DyadicSeats
 public import CslibFrontier.Probability.OptimalStopping.ProphetSample
 public import CslibFrontier.Computability.Complexity.Parameterized
 public import CslibFrontier.Computability.Complexity.Classes.PP.Oracle.Closure
+public import CslibFrontier.Computability.QueryComplexity.Quantum.XorOracle
 public import CslibFrontier.Computability.Complexity.ExplicitRamsey
 public import CslibFrontier.GameTheory.Congestion.Nonatomic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.BitWord
@@ -12533,6 +12534,7 @@ public import CslibFrontier.Crypto.Computational.MLDSA.SigningQueryComparison
 public import CslibFrontier.Computability.Complexity.Reduction.FirstOrderString
 public import CslibFrontier.Probability.PMF.MultiplyHigh
 public import CslibFrontier.Crypto.Protocols.HessIBS.Concrete
+public import CslibFrontier.Computability.Circuit.Quantum.QueryEnergy
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Sort.Words
 public import CslibFrontier.Crypto.Computational.Homomorphic.BitEncryption
 public import CslibFrontier.Computability.PCP.Encoded.CloudRotation
