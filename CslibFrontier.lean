@@ -10160,6 +10160,7 @@ public import CslibFrontier.Computability.TreeEval.Reader.Cert.Residue
 public import CslibFrontier.Computability.PolyTime.BooleanAnalysis.SparsePolyCounter
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 public import CslibFrontier.Computability.LogSpaceDerandomization.RowCompression.Clamp
+public import CslibFrontier.Computability.Complexity.FineGrained.Theorem11BoundedDensity
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.ApproxBack
 public import CslibFrontier.Computability.Complexity.Classes.US
 public import CslibFrontier.Computability.Communication.TopDown.Rectangle
@@ -11835,6 +11836,7 @@ public import CslibFrontier.Foundations.Data.BitString.Sign.Parity
 public import CslibFrontier.Computability.Circuit.Boolean.FormalComplexityMeasure.Certificate
 public import CslibFrontier.MachineLearning.PACLearning.EpsilonApproximation
 public import CslibFrontier.Foundations.Combinatorics.PacketPacking
+public import CslibFrontier.Computability.Complexity.FineGrained.BoundedDensityExponent
 public import CslibFrontier.Computability.LogSpaceDerandomization.InitialPilotScore
 public import CslibFrontier.Computability.Complexity.Classes.MIP.Arithmetization
 public import CslibFrontier.Foundations.Data.List.Countdown
