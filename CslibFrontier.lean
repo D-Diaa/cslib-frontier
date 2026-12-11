@@ -631,6 +631,7 @@ public import CslibFrontier.Foundations.Combinatorics.FunctionPlaces
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.SliceCommutativity
 public import CslibFrontier.Foundations.Combinatorics.SetFamily.ShadowDegeneracy
 public import CslibFrontier.DataStructure.BTree.Comparisons.Query
+public import CslibFrontier.Computability.Languages.Parikh
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerNative
 public import CslibFrontier.Crypto.Protocols.KZG
 public import CslibFrontier.Computability.PCP.TwoProverGame.Symmetrize
