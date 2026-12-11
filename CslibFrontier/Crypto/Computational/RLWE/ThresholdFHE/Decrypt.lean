@@ -27,10 +27,9 @@ ciphertexts over `Negacyclic (ZMod q) d`, supporting both:
    `2 * (t * (B_e + |S| * B_sm) + (q % t) * (t - 1)) < q` (BFV) or `2 * (B_e + |S| * t * B_sm) < q`
    (BGV).
 2. **General monotone access structures via CNF / replicated secret sharing**
-   (`replicatedOwner`, `replicatedEffectiveShare`, `sum_replicatedEffectiveShare_ofAdditive`,
-   `sum_replicatedEffectiveShare`, `bfv_replicated_decrypt_correct`,
-   `bgv_replicated_decrypt_correct`): local conversion of `replicatedAccessScheme` shares into
-   effective additive shares for any authorized coalition `S`.
+   (`replicatedOwner`, `replicatedEffectiveShare`, `sum_replicatedEffectiveShare`,
+   `bfv_replicated_decrypt_correct`, `bgv_replicated_decrypt_correct`): local conversion of
+   `replicatedAccessScheme` shares into effective additive shares for any authorized coalition `S`.
 
 ## References
 
@@ -73,7 +72,7 @@ specializes to BFV at `scale = 1` and BGV at `scale = t`. -/
     (s_i : Negacyclic (ZMod q) d) (e_sm : Negacyclic ℤ d) : Negacyclic (ZMod q) d :=
   ct.mask * s_i + castPoly ((t : ℤ) • e_sm)
 
-theorem partialScaled_one {d q : ℕ} (ct : Ciphertext d q)
+private theorem partialScaled_one {d q : ℕ} (ct : Ciphertext d q)
     (s_i : Negacyclic (ZMod q) d) (e_sm : Negacyclic ℤ d) :
     partialScaled 1 ct s_i e_sm = bfvPartial ct s_i e_sm := by
   simp [partialScaled, bfvPartial]
@@ -107,11 +106,7 @@ theorem combine_scaled_eq {d q : ℕ} {ι : Type*} (S : Finset ι) (scale : ℤ)
 private theorem abs_sum_poly_le {d B : ℕ} {ι : Type*} (S : Finset ι)
     (e_sm : ι → Negacyclic ℤ d) (he : ∀ i ∈ S, ∀ k : Fin d, |(e_sm i).coeffs k| ≤ (B : ℤ))
     (k : Fin d) : |(∑ i ∈ S, e_sm i).coeffs k| ≤ (S.card : ℤ) * (B : ℤ) := by
-  have hcoeff : (∑ i ∈ S, e_sm i).coeffs k = ∑ i ∈ S, (e_sm i).coeffs k := by
-    induction S using Finset.cons_induction with
-    | empty => simp
-    | cons a s ha _ => simp [Finset.sum_cons]
-  rw [hcoeff]
+  rw [Negacyclic.coeffs_sum]
   refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
   calc ∑ i ∈ S, |(e_sm i).coeffs k|
       ≤ ∑ _i ∈ S, (B : ℤ) := Finset.sum_le_sum fun i hi => he i hi k
@@ -241,7 +236,7 @@ coalition `S`: party `i` sums the replicated components `T` for which it is the 
 
 /-- Summing `replicatedEffectiveShare` over an authorized coalition `S` recovers the exact sum of
 the underlying additive shares `shares : maxUnqual A → G`. -/
-theorem sum_replicatedEffectiveShare_ofAdditive (A : AccessStructure Party)
+private theorem sum_replicatedEffectiveShare_ofAdditive (A : AccessStructure Party)
     [DecidablePred A.authorized] {G : Type*} [AddCommGroup G]
     (S : Finset Party) (hS : A.authorized S) (shares : maxUnqual A → G) :
     ∑ i ∈ S, replicatedEffectiveShare A S hS i (replicatedShareOfAdditive A shares i) =

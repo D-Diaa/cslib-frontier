@@ -8,27 +8,22 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import Cslib.Probability.PMF
 public import CslibFrontier.Foundations.Algebra.Negacyclic
 public import CslibFrontier.Probability.IID
-public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+public import CslibFrontier.Probability.StatisticalDistance.BoxSmudging
 
-import CslibFrontier.Foundations.Data.Int.Interval
-import CslibFrontier.Probability.StatisticalDistance.Product
-import Mathlib.Data.Finset.Interval
+import CslibFrontier.Probability.PMF.Pointwise
 import Mathlib.Tactic.Positivity
 
 /-!
 # Polynomial Noise Smudging (Flooding) over `Negacyclic ℤ d`
 
-Formalizes 1-dimensional integer smudging (`intUniformPMF`) and `d`-dimensional negacyclic
-polynomial noise smudging (`polyUniformPMF`) for threshold Ring-LWE decryption:
+Formalizes `d`-dimensional negacyclic polynomial noise smudging (`polyUniformPMF`) as a thin
+wrapper over the shared uniform box sampler `Cslib.Probability.sampleBox`:
 
-* `intUniformPMF B`: uniform distribution on `[-B, B] = Finset.Icc (-B : ℤ) B` (size `2 * B + 1`).
-* `polyUniformPMF d B`: `d` independent draws from `intUniformPMF B` assembled into
-  `Negacyclic ℤ d`.
-* `intUniform_shift_closeTo`:
-  shifting `intUniformPMF B` by any `δ : ℤ` incurs statistical distance `≤ |δ| / (2 * B + 1)`.
+* `polyUniformPMF d B`: `(ProbComp.eval (sampleBox (Fin d) B)).map Negacyclic.ofCoeffs`.
+* `polyUniformPMF_apply`, `polyUniformPMF_eq_iid`, `mem_support_polyUniformPMF`: coefficientwise
+  i.i.d. uniform distribution on `[-B, B]` and support characterization `∀ i, |p.coeffs i| ≤ B`.
 * `polySmudging_closeTo`, `polySmudging_sub_closeTo`: shifting `polyUniformPMF d B_sm` by `± e`
   with `‖e‖_∞ ≤ B_e` incurs statistical distance `≤ (d * B_e : ℝ) / (2 * B_sm + 1)`.
 
@@ -49,95 +44,53 @@ namespace Cslib.Crypto.RLWE.ThresholdFHE
 open Cslib Cslib.Crypto.RLWE Cslib.Probability Cslib.Probability.PMF
 open scoped ENNReal NNReal Cslib.Probability.PMF
 
-/-- Uniform distribution on the symmetric integer interval `[-B, B] = Finset.Icc (-B : ℤ) B`
-of cardinality `2 * B + 1`. -/
-@[expose] noncomputable def intUniformPMF (B : ℕ) : PMF ℤ :=
-  PMF.uniformOfFinset (Finset.Icc (-(B : ℤ)) B) (Finset.nonempty_Icc.mpr (by omega))
-
-/-- Uniform distribution on the integer polynomial box `[-B, B]^d ⊆ Negacyclic ℤ d`, sampled as
-`d` independent draws from `intUniformPMF B`. -/
+/-- Uniform distribution on the integer polynomial box `[-B, B]^d ⊆ Negacyclic ℤ d`, wrapping
+`Cslib.Probability.sampleBox (Fin d) B`. -/
 @[expose] noncomputable def polyUniformPMF (d B : ℕ) : PMF (Negacyclic ℤ d) :=
-  (PMF.iid (intUniformPMF B) d).map Negacyclic.ofCoeffs
+  (ProbComp.eval (sampleBox (Fin d) B)).map Negacyclic.ofCoeffs
 
-/-- Explicit pointwise probability mass of `intUniformPMF B`. -/
-theorem intUniformPMF_apply (B : ℕ) (x : ℤ) :
-    intUniformPMF B x =
-      if x ∈ Finset.Icc (-(B : ℤ)) B then ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ else 0 := by
-  rw [intUniformPMF, PMF.uniformOfFinset_apply, Int.card_Icc_neg_natCast]
-  split_ifs <;> rfl
+/-- Explicit pointwise probability mass of `polyUniformPMF d B`: uniform over `[-B, B]^d`. -/
+theorem polyUniformPMF_apply (d B : ℕ) (p : Negacyclic ℤ d) :
+    polyUniformPMF d B p =
+      if ∀ i : Fin d, |p.coeffs i| ≤ (B : ℤ) then (((2 * B + 1 : ℕ) ^ d : ℕ) : ℝ≥0∞)⁻¹ else 0 := by
+  rw [polyUniformPMF, _root_.PMF.map_apply_eq_of_unique _ (a₀ := p.coeffs) rfl
+      (fun _ _ h => congrArg Negacyclic.coeffs h),
+    eval_sampleBox_apply, Fintype.card_fin]
 
-/-- Support characterization of `intUniformPMF B`: `x ∈ supp ↔ |x| ≤ B`. -/
-theorem mem_support_intUniformPMF (B : ℕ) (x : ℤ) :
-    x ∈ (intUniformPMF B).support ↔ |x| ≤ (B : ℤ) := by
-  rw [intUniformPMF, PMF.mem_support_uniformOfFinset_iff, Finset.mem_Icc, abs_le]
+/-- Pushing `polyUniformPMF d B` to coefficient vectors equals `d` independent draws of the
+1-dimensional uniform `[-B, B]` distribution `(ProbComp.eval (sampleBox Unit B)).map (· ())`. -/
+theorem polyUniformPMF_eq_iid (d B : ℕ) :
+    (polyUniformPMF d B).map Negacyclic.coeffs =
+      PMF.iid ((ProbComp.eval (sampleBox Unit B)).map (· ())) d := by
+  ext v
+  rw [_root_.PMF.map_apply_eq_of_unique _ (a₀ := Negacyclic.ofCoeffs v) rfl
+      (fun _ _ h => congrArg Negacyclic.ofCoeffs h),
+    polyUniformPMF_apply, PMF.iid_apply]
+  by_cases hv : ∀ i : Fin d, |v i| ≤ (B : ℤ)
+  · have h1 : ∀ i : Fin d,
+        ((ProbComp.eval (sampleBox Unit B)).map (· ())) (v i) =
+          ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ := fun i => by
+      rw [_root_.PMF.map_apply_eq_of_unique _ (a₀ := fun _ => v i) rfl
+          (fun f _ hf => funext fun _ => hf),
+        eval_sampleBox_apply]
+      simp [hv i]
+    simp only [hv, ↓reduceIte, h1, Finset.prod_const, Finset.card_univ, Fintype.card_fin,
+      ENNReal.inv_pow, Nat.cast_pow]
+  · simp only [hv, ↓reduceIte]
+    obtain ⟨i, hi⟩ := not_forall.mp hv
+    refine (Finset.prod_eq_zero (Finset.mem_univ i) ?_).symm
+    rw [_root_.PMF.map_apply_eq_of_unique _ (a₀ := fun _ => v i) rfl
+        (fun f _ hf => funext fun _ => hf),
+      eval_sampleBox_apply]
+    simp [hi]
 
 /-- Support characterization of `polyUniformPMF d B`: `p ∈ supp ↔ ∀ i, |p.coeffs i| ≤ B`. -/
 theorem mem_support_polyUniformPMF (d B : ℕ) (p : Negacyclic ℤ d) :
     p ∈ (polyUniformPMF d B).support ↔ ∀ i : Fin d, |p.coeffs i| ≤ (B : ℤ) := by
-  simp only [polyUniformPMF, PMF.mem_support_map_iff, ← PMF.piFin_const,
-    PMF.mem_support_piFin_iff, mem_support_intUniformPMF]
-  refine ⟨?_, fun h => ⟨p.coeffs, h, rfl⟩⟩
-  rintro ⟨v, hv, rfl⟩ i
-  exact hv i
-
-private theorem map_add_intUniformPMF_apply (B : ℕ) (δ x : ℤ) :
-    ((intUniformPMF B).map (· + δ)) x = intUniformPMF B (x - δ) := by
-  rw [PMF.map_apply, tsum_eq_single (x - δ)]
-  · simp
-  · intro y hy
-    exact ite_eq_right fun h => hy (by omega)
-
-private theorem card_filter_shift_le (B : ℕ) (δ : ℤ) :
-    ((Finset.Icc (-(B : ℤ)) B).filter fun x => x - δ ∉ Finset.Icc (-(B : ℤ)) B).card ≤
-      δ.natAbs := by
-  rcases le_or_gt 0 δ with hδ | hδ
-  · have hsub : (Finset.Icc (-(B : ℤ)) B).filter (fun x => x - δ ∉ Finset.Icc (-(B : ℤ)) B) ⊆
-        Finset.Ico (-(B : ℤ)) (-(B : ℤ) + δ) := fun x hx => by
-      simp only [Finset.mem_filter, Finset.mem_Icc, not_and_or, not_le, Finset.mem_Ico] at hx ⊢
-      omega
-    exact (Finset.card_le_card hsub).trans (by rw [Int.card_Ico]; omega)
-  · have hsub : (Finset.Icc (-(B : ℤ)) B).filter (fun x => x - δ ∉ Finset.Icc (-(B : ℤ)) B) ⊆
-        Finset.Ioc ((B : ℤ) + δ) (B : ℤ) := fun x hx => by
-      simp only [Finset.mem_filter, Finset.mem_Icc, not_and_or, not_le, Finset.mem_Ioc] at hx ⊢
-      omega
-    exact (Finset.card_le_card hsub).trans (by rw [Int.card_Ioc]; omega)
-
-/-- 1D integer smudging (`CloseTo`): shifting `intUniformPMF B` by `δ : ℤ` incurs statistical
-distance at most `|δ| / (2 * B + 1)`. -/
-theorem intUniform_shift_closeTo (B : ℕ) (δ : ℤ) :
-    CloseTo (intUniformPMF B) ((intUniformPMF B).map (· + δ))
-      (ENNReal.ofReal ((|δ| : ℝ) / (2 * (B : ℝ) + 1))) := by
-  rw [closeTo_iff_tsum_tsub_le]
-  let S : Finset ℤ := Finset.Icc (-(B : ℤ)) B
-  let D : Finset ℤ := S.filter fun x => x - δ ∉ S
-  have hpt (x : ℤ) :
-      intUniformPMF B x - ((intUniformPMF B).map (· + δ)) x =
-        if x ∈ D then ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ else 0 := by
-    rw [map_add_intUniformPMF_apply, intUniformPMF_apply, intUniformPMF_apply]
-    change (if x ∈ S then ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ else 0) -
-        (if x - δ ∈ S then ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ else 0) =
-      if x ∈ D then ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ else 0
-    by_cases hx : x ∈ S <;> by_cases hxd : x - δ ∈ S <;>
-      simp only [D, Finset.mem_filter, hx, hxd, and_self, and_true, and_false, not_true_eq_false,
-        not_false_eq_true, ↓reduceIte, tsub_self, tsub_zero, zero_tsub]
-  have htsum :
-      ∑' x : ℤ, (intUniformPMF B x - ((intUniformPMF B).map (· + δ)) x) =
-        (D.card : ℝ≥0∞) * ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ := by
-    simp_rw [hpt]
-    rw [tsum_eq_sum (s := D) (fun x hx => by simp [hx])]
-    simp only [Finset.sum_ite_mem, Finset.inter_self, Finset.sum_const, nsmul_eq_mul]
-  rw [htsum]
-  have hcard : (D.card : ℝ≥0∞) ≤ (δ.natAbs : ℝ≥0∞) := Nat.cast_le.mpr (card_filter_shift_le B δ)
-  have hle : (D.card : ℝ≥0∞) * ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ ≤
-      (δ.natAbs : ℝ≥0∞) * ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ := by gcongr
-  refine hle.trans_eq ?_
-  have hden : (0 : ℝ) < 2 * (B : ℝ) + 1 := by positivity
-  rw [ENNReal.ofReal_div_of_pos hden, div_eq_mul_inv]
-  congr 1
-  · rw [← Int.cast_abs, ← Int.natCast_natAbs, Int.cast_natCast, ENNReal.ofReal_natCast]
-  · rw [← ENNReal.ofReal_natCast (2 * B + 1)]
-    push_cast
-    rfl
+  rw [_root_.PMF.mem_support_iff, polyUniformPMF_apply]
+  split_ifs with hp
+  · simp [hp, ENNReal.natCast_ne_top]
+  · simp [hp]
 
 /-- Polynomial smudging (`CloseTo`): for any `e : Negacyclic ℤ d` with `‖e‖_∞ ≤ B_e`,
 shifting `polyUniformPMF d B_sm` by `+ e` incurs statistical distance at most
@@ -146,26 +99,20 @@ theorem polySmudging_closeTo {d B_e B_sm : ℕ} (e : Negacyclic ℤ d)
     (he : ∀ i : Fin d, |e.coeffs i| ≤ (B_e : ℤ)) :
     CloseTo (polyUniformPMF d B_sm) ((polyUniformPMF d B_sm).map (· + e))
       (ENNReal.ofReal (((d : ℝ) * (B_e : ℝ)) / (2 * (B_sm : ℝ) + 1))) := by
-  have hcoord : ∀ j : Fin d,
-      CloseTo (intUniformPMF B_sm) ((intUniformPMF B_sm).map (· + e.coeffs j))
-        (ENNReal.ofReal ((B_e : ℝ) / (2 * (B_sm : ℝ) + 1))) := fun j =>
-    (intUniform_shift_closeTo B_sm (e.coeffs j)).mono <|
-      ENNReal.ofReal_le_ofReal <| div_le_div_of_nonneg_right
-        (by exact_mod_cast he j) (by positivity)
-  have hmap := (CloseTo.piFin hcoord).map Negacyclic.ofCoeffs
-  have hlhs : (PMF.piFin fun _ : Fin d => intUniformPMF B_sm).map Negacyclic.ofCoeffs =
-      polyUniformPMF d B_sm := by
-    rw [PMF.piFin_const]
+  have h := (smudging_closeTo B_sm e.coeffs fun i => Int.natAbs_le.mpr (he i)).symm.map
+    Negacyclic.ofCoeffs
+  have hrhs : ((ProbComp.eval (sampleBox (Fin d) B_sm)).map (· + e.coeffs)).map
+      Negacyclic.ofCoeffs = (polyUniformPMF d B_sm).map (· + e) := by
+    rw [polyUniformPMF, _root_.PMF.map_comp, _root_.PMF.map_comp]
     rfl
-  have hrhs :
-      (PMF.piFin fun j : Fin d => (intUniformPMF B_sm).map (· + e.coeffs j)).map
-          Negacyclic.ofCoeffs =
-        (polyUniformPMF d B_sm).map (· + e) := by
-    rw [PMF.piFin_map, PMF.map_comp, polyUniformPMF, PMF.map_comp, PMF.piFin_const]
-    congr 1
-  rw [hlhs, hrhs] at hmap
-  refine hmap.mono (le_of_eq ?_)
-  rw [← ENNReal.ofReal_natCast d, ← ENNReal.ofReal_mul (Nat.cast_nonneg d), mul_div_assoc]
+  rw [hrhs] at h
+  refine h.mono (le_of_eq ?_)
+  rw [Fintype.card_fin, ENNReal.coe_div (by positivity), ENNReal.ofReal_div_of_pos (by positivity)]
+  congr 1
+  · rw [ENNReal.coe_natCast, ← Nat.cast_mul, ENNReal.ofReal_natCast]
+  · rw [ENNReal.coe_natCast, ← ENNReal.ofReal_natCast (2 * B_sm + 1)]
+    push_cast
+    rfl
 
 /-- Polynomial smudging with subtraction (`CloseTo`): shifting `polyUniformPMF d B_sm` by `- e`
 has the same statistical distance bound `(d * B_e : ℝ) / (2 * B_sm + 1)`. -/
