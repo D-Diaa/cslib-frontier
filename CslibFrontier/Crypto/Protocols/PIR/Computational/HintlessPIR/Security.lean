@@ -218,7 +218,9 @@ theorem hintlessQueryLaw_eq_hintlessQuery (P : HintlessPIRParams) [NeZero P.Q] (
         (fun k => Negacyclic.ofCoeffs fun t => (e_r k t).valMinAbs)
       return (LWE.augmentedMatrix inputs.publicPart q.qVec, q.ctS)) =
       hintlessQueryLaw P.w P.B η rlweSecretLaw rlweErrorLaw j := by
-  have hct (s : Fin P.n → ZMod P.q) (s_r : Fin 1 → Fin P.d → ZMod P.Q)
+  have hct (A : _root_.Matrix (Fin P.c) (Fin P.n) (ZMod (2 ^ P.w)))
+      (s : Fin P.n → ZMod P.q) (e : Fin P.c → ℤ)
+      (s_r : Fin 1 → Fin P.d → ZMod P.Q)
       (A_r : _root_.Matrix (Fin P.n) (Fin 1) (Fin P.d → ZMod P.Q))
       (e_r : Fin P.n → Fin P.d → ZMod P.Q) :
       (fun k : Fin P.n =>
@@ -229,12 +231,13 @@ theorem hintlessQueryLaw_eq_hintlessQuery (P : HintlessPIRParams) [NeZero P.Q] (
             castPoly (Negacyclic.ofCoeffs fun t => (e_r k t).valMinAbs) : Ciphertext P.d P.Q }) =
         moduleLWEPairToRLWECtVec s (A_r, ModuleLWE.sample A_r s_r e_r) := by
     simpa only [hintlessQuery, ZMod.coe_valMinAbs, moduleLWEPairToRLWECtVec] using
-      (hintlessQuery_ctS_eq_moduleLWEPairOf P (_root_.Matrix.of fun _ _ => 0) s
-        (fun k => ((s k).val : ℤ)) (fun _ => 0) j s_r A_r
+      (hintlessQuery_ctS_eq_moduleLWEPairOf P A s (fun k => ((s k).val : ℤ)) e j s_r A_r
         (fun k t => (e_r k t).valMinAbs))
   unfold hintlessQueryLaw ModuleLWE.sampleLaw LWE.keyGen
   simp only [pmf_norm, hintlessQuery, simplePIROnlineQuery, LWE.publicMatrixInt,
-    LWE.publicMatrix_eq_augmentedMatrix, shiftCol0Matrix_augmentedMatrix, hct]
+    LWE.publicMatrix_eq_augmentedMatrix, shiftCol0Matrix_augmentedMatrix]
+  refine congrArg (PMF.bind _) (funext fun inputs => ?_)
+  simp only [hct inputs.publicPart inputs.secret inputs.error]
 
 /-- Hybrid typed query distribution: real SimplePIR query `[A *ᵥ s + e + Δ · e_j | A]` paired
 with an independent uniform vector of `n` RLWE ciphertexts. -/
@@ -408,7 +411,7 @@ private theorem extractShiftedRLWECtVecWord_encodeSample {n d w Q : ℕ} [NeZero
       Option.getD_some]
     change (expandModuleMatrix A ⟨k * d + t, hidx⟩ ⟨0, h0⟩).val = _
     rw [hp, hc, expandModuleMatrix_apply]
-    simp [rotMatrix, moduleLWEPairToRLWECtVec]
+    simp [rotMatrix, moduleLWEPairToRLWECtVec, moduleLWEPairToRLWECtVecOf]
   · refine List.ext_getElem (by simp) fun k hk _ => ?_
     have hkn : k < n := by simpa using hk
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn]
@@ -427,13 +430,13 @@ private theorem extractShiftedRLWECtVecWord_encodeSample {n d w Q : ℕ} [NeZero
       rwa [ZMod.val_natCast, Nat.mod_eq_of_lt (Cslib.Matrix.binaryEntry_lt n w _ 0 k)] at hval
     by_cases ht0 : t = 0
     · simp only [ht0, decide_true, ↓reduceIte, hsk, moduleLWEPairToRLWECtVec,
-        Negacyclic.coeffs_ofCoeffs]
+        moduleLWEPairToRLWECtVecOf, Negacyclic.coeffs_ofCoeffs, Int.cast_natCast]
       simpa only [ZMod.val_natCast] using congrArg ZMod.val
         (show (((b ⟨k, hkn⟩ ⟨0, hpos⟩).val + (Q / 2 ^ w) * (s ⟨k, hkn⟩).val : ℕ) : ZMod Q) =
             b ⟨k, hkn⟩ ⟨0, hpos⟩ + ((Q / 2 ^ w : ℕ) : ZMod Q) * ((s ⟨k, hkn⟩).val : ZMod Q) by
           simp [Nat.cast_add, Nat.cast_mul])
     · simp only [ht0, decide_false, Bool.false_eq_true, ↓reduceIte, moduleLWEPairToRLWECtVec,
-        Negacyclic.coeffs_ofCoeffs, add_zero]
+        moduleLWEPairToRLWECtVecOf, Negacyclic.coeffs_ofCoeffs, add_zero]
 
 @[fun_prop]
 private theorem computableInPolyTime_extractShiftedRLWECtVecWord

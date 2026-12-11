@@ -307,7 +307,8 @@ private theorem phase_hintlessAnswer_ctH_coeffs (P : HintlessPIRParams)
         ∑ k : Fin P.n,
           (((hintlessQuery P A s s_int e j s_rlwe a_rlwe e_rlwe).ctS k).mulConst
             (castPoly (hintBlockPoly P H b k))).phase s_rlwe := by
-      simp only [hintlessAnswer, Ciphertext.phase, Finset.sum_mul, Finset.sum_sub_distrib]
+      simp only [hintlessAnswer, hintlessAnswerOfHint, Ciphertext.phase, Finset.sum_mul,
+        Finset.sum_sub_distrib]
       rfl
     rw [hph]
     refine Finset.sum_congr rfl fun k _ => ?_
@@ -460,20 +461,21 @@ private theorem serializeRLWECtVecFixed_eq_toBinary {k d Q : ℕ} [NeZero Q]
   have hQ : Q < 2 ^ Q.size := Nat.size_le.mp le_rfl
   have hval (x : ZMod Q) : ((x.val : ZMod (2 ^ Q.size)).val) = x.val :=
     ZMod.val_natCast_of_lt ((ZMod.val_lt x).trans hQ)
-  have hflat : ∀ {n : ℕ} (g : Fin n → List Bool), (List.finRange n).flatMap g = (List.ofFn g).flatten :=
-    fun g => by rw [List.flatMap_def, ← List.ofFn_eq_map]
+  have hflat : ∀ {n : ℕ} (g : Fin n → List Bool),
+      (List.finRange n).flatMap g = (List.ofFn g).flatten := fun g => by
+    rw [List.flatMap_def, ← List.ofFn_eq_map]
   simp only [serializeRLWECtVecFixed, Cslib.Matrix.toBinary_eq, hflat]
   refine congrArg List.flatten (congrArg List.ofFn (funext fun r => ?_))
   rw [List.ofFn_add, List.flatten_append]
   congr 1
   · refine congrArg List.flatten (congrArg List.ofFn (funext fun t => ?_))
     rw [Cslib.BitString.lowBits_eq_ofFn]
-    simp only [rlweCtVecToMatrix, Fin.coe_castAdd, t.isLt, ↓reduceDIte, hval]
+    simp only [rlweCtVecToMatrix, Fin.val_castLE, t.isLt, ↓reduceDIte, hval]
   · refine congrArg List.flatten (congrArg List.ofFn (funext fun t => ?_))
     rw [Cslib.BitString.lowBits_eq_ofFn]
     have hge : ¬ (d + t.val < d) := by omega
     have hsub : d + t.val - d = t.val := by omega
-    simp only [rlweCtVecToMatrix, Fin.coe_natAdd, hge, ↓reduceDIte, hsub, Fin.eta, hval]
+    simp only [rlweCtVecToMatrix, Fin.val_natAdd, hge, ↓reduceDIte, hsub, Fin.eta, hval]
 
 /-- Total fixed-width binary deserializer for `k` RLWE ciphertexts over `Negacyclic (ZMod Q) d`,
 matching `serializeRLWECtVecFixed`. -/

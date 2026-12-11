@@ -31,7 +31,8 @@ Offline preprocessing is factored into four explicit stages:
 
 1. `sampleCRS`: samples a database-independent public CRS `crs : CRS κ`.
 2. `clientSetup`: runs on `crs` alone (no database access), producing `(cst0, setupUploadWire)`.
-3. `serverPreprocess`: deterministically computes `(sst0, hintWire)` from `(D, crs, setupUploadWire)`.
+3. `serverPreprocess`: deterministically computes `(sst0, hintWire)` from `(D, crs,
+   setupUploadWire)`.
 4. `clientInit`: deterministically initializes online client state from `(cst0, crs, hintWire)`.
 
 Consequently, `hintWire : List Bool` is the **only** channel carrying database-dependent
@@ -157,7 +158,7 @@ structure ExecutionTrace {ι β : Type} (P : OfflineOnlineCPIR ι β) (κ Q : �
 
 /-- Server-observable execution view `(crs, setupUploadWire, hintWire, queryWires)` across `Q`
 adaptive queries. -/
-@[expose] structure ServerView {ι β : Type} (P : OfflineOnlineCPIR ι β) (κ Q : ℕ) where
+structure ServerView {ι β : Type} (P : OfflineOnlineCPIR ι β) (κ Q : ℕ) where
   /-- Sampled database-independent public CRS. -/
   crs : P.CRS κ
   /-- Client-to-server offline setup upload wire. -/
@@ -476,8 +477,7 @@ theorem totalComm_le_of_bounds {P : OfflineOnlineCPIR ι β} {Q : ℕ}
       _ = Q * (B_up κ + B_down κ) := by
           rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul]
   unfold ExecutionTrace.totalComm
-  dsimp only
-  omega
+  exact Nat.add_le_add (Nat.add_le_add h1 h2) h3
 
 /-- **Anti-smuggling theorem**: if `P.HasHintBound 0`, `hintWire` is `[]`, so
 `P.clientInit κ cst0 crs hintWire` equals `P.clientInit κ cst0 crs []` and is provably independent
@@ -662,7 +662,7 @@ hintWire` depends only on `(crs, i)`, `multiQueryServerView` simplifies to `samp
 → serverPreprocess → runStatelessLoop` (retaining `hintWire` while dropping `cst0`). -/
 theorem eval_multiQueryServerView_of_stateless {P : OfflineOnlineCPIR ι β} {κ Q : ℕ} {D : ι → β}
     {strat : AdaptiveQueryStrategy P κ Q} {qLaw : P.CRS κ → ι → ProbComp (List Bool)}
-    (hstateless : ∀ crs cst0 (setupWire hintWire : List Bool) i,
+    (hstateless : ∀ crs cst0 (_setupWire hintWire : List Bool) i,
       let cst := P.clientInit κ cst0 crs hintWire
       (ProbComp.eval (P.query κ cst i)).map (fun (cst', _, qW) => (cst', qW)) =
         (ProbComp.eval (qLaw crs i)).map (fun qW => (cst, qW))) :
@@ -715,22 +715,25 @@ private theorem eval_runHybridLoop_split {P : OfflineOnlineCPIR ι β} {κ Q : �
         let q_t ← if useSim then sim else qLaw (strat.choose t crs setupWire hintWire hist)
         runStatelessSuffix crs setupWire hintWire strat qLaw (t.val + 1) rem hle
           (Fin.snoc hist q_t)) := by
+  have ht : t.val < Q := t.isLt
   induction rem with
   | zero =>
-    have hpre := runHybridLoop_of_le crs setupWire hintWire strat qLaw sim
-      (if useSim then t.val + 1 else t.val) t.val (by cases useSim <;> omega) (by omega)
+    have hlt : t.val < t.val + 1 := Nat.lt_succ_self t.val
+    have hnlt : ¬ (t.val < t.val) := lt_irrefl t.val
     cases useSim <;>
       simp only [Nat.add_zero, Bool.false_eq_true, ↓reduceIte, runHybridLoop, runStatelessSuffix,
-        lt_self_iff_false, Nat.lt_succ_self, hpre, pmf_norm]
+        hlt, hnlt, Fin.eta, pmf_norm]
+    · rw [runHybridLoop_of_le _ _ _ _ _ _ _ _ le_rfl (Nat.le_of_lt ht)]
+    · rw [runHybridLoop_of_le _ _ _ _ _ _ _ _ (Nat.le_succ _) (Nat.le_of_lt ht)]
   | succ rem ih =>
     have hnot : ¬ (t.val + 1 + rem < if useSim then t.val + 1 else t.val) := by
-      cases useSim <;> omega
+      cases useSim <;> dsimp <;> omega
     have ih' := ih (by omega)
     change ProbComp.eval (runHybridLoop crs setupWire hintWire strat qLaw sim
       (if useSim then t.val + 1 else t.val) ((t.val + 1 + rem) + 1) hle) = _
     simp only [runHybridLoop, hnot, ↓reduceIte, runStatelessSuffix, pmf_norm]
     rw [ih']
-    simp only [pmf_norm]
+    cases useSim <;> simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm]
 
 /-- **Generic stateless adaptive hybrid telescope (`multiQueryAdvantage_ideal_le_sum`)**: for any
 query-stateless `OfflineOnlineCPIR` protocol and index-independent query simulator `sim`, the
@@ -741,7 +744,7 @@ theorem multiQueryAdvantage_ideal_le_sum {P : OfflineOnlineCPIR ι β} {κ Q : �
     {qLaw : P.CRS κ → ι → ProbComp (List Bool)}
     {sim : P.CRS κ → ProbComp (List Bool)}
     {Adv : ServerView P κ Q → ProbComp Bool}
-    (hstateless : ∀ crs cst0 (setupWire hintWire : List Bool) i,
+    (hstateless : ∀ crs cst0 (_setupWire hintWire : List Bool) i,
       let cst := P.clientInit κ cst0 crs hintWire
       (ProbComp.eval (P.query κ cst i)).map (fun (cst', _, qW) => (cst', qW)) =
         (ProbComp.eval (qLaw crs i)).map (fun qW => (cst, qW))) :
@@ -776,22 +779,22 @@ theorem multiQueryAdvantage_ideal_le_sum {P : OfflineOnlineCPIR ι β} {κ Q : �
     have hsp := eval_runHybridLoop_split crs setupWire hintWire strat (qLaw crs) (sim crs) t b
       (Q - (t.val + 1)) hEq.le
     have hcast : ∀ (n : ℕ) (hn : n = Q) (hle : n ≤ Q) (m : ℕ),
-        (ProbComp.eval (runHybridLoop crs setupWire hintWire strat (qLaw crs) (sim crs) m n hle)).bind
-          (fun qs =>
-            ProbComp.eval (Adv ⟨crs, setupWire, hintWire, fun k => qs (Fin.cast hn.symm k)⟩)) =
-        (ProbComp.eval (runHybridLoop crs setupWire hintWire strat (qLaw crs) (sim crs) m Q le_rfl)).bind
+        (ProbComp.eval
+            (runHybridLoop crs setupWire hintWire strat (qLaw crs) (sim crs) m n hle)).bind
+          (fun qs => ProbComp.eval (Adv ⟨crs, setupWire, hintWire,
+            fun k => qs (Fin.cast hn.symm k)⟩)) =
+        (ProbComp.eval
+            (runHybridLoop crs setupWire hintWire strat (qLaw crs) (sim crs) m Q le_rfl)).bind
           (fun qs => ProbComp.eval (Adv ⟨crs, setupWire, hintWire, qs⟩)) := by
       intro n hn _ m
       subst hn
       rfl
     rw [← hcast _ hEq hEq.le _, hsp]
-    simp only [pmf_norm]
+    cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm, hintWire]
   rw [← h0, ← hQ]
   refine (Game.advantage_hybrid_le_sum hyb Q).trans_eq ?_
   rw [← Fin.sum_univ_eq_sum_range]
-  refine Finset.sum_congr rfl fun t _ => ?_
-  rw [← hstep t false, ← hstep t true]
-  rfl
+  exact Finset.sum_congr rfl fun t _ => by rw [← hstep t false, ← hstep t true]; rfl
 
 /-- **Generic stateless `Q`-query adaptive privacy lifting (`stateless_multiQueryAdvantage_le`)**:
 triangle inequality through `idealMultiQueryView sim` bounds `multiQueryAdvantage` by the sum of
@@ -801,7 +804,7 @@ theorem stateless_multiQueryAdvantage_le {P : OfflineOnlineCPIR ι β} {κ Q : �
     {qLaw : P.CRS κ → ι → ProbComp (List Bool)}
     {sim : P.CRS κ → ProbComp (List Bool)}
     {Adv : ServerView P κ Q → ProbComp Bool}
-    (hstateless : ∀ crs cst0 (setupWire hintWire : List Bool) i,
+    (hstateless : ∀ crs cst0 (_setupWire hintWire : List Bool) i,
       let cst := P.clientInit κ cst0 crs hintWire
       (ProbComp.eval (P.query κ cst i)).map (fun (cst', _, qW) => (cst', qW)) =
         (ProbComp.eval (qLaw crs i)).map (fun qW => (cst, qW))) :

@@ -67,9 +67,8 @@ live in `CslibFrontier.Crypto.Protocols.PIR.Computational.Family`.
   privacy for any scheme whose server query matches `pkCiphertextQuery` on a polynomial-time (or
   fixed finite-domain) valid index encoding.
 * `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsChosenIndexPrivate.isCompPrivate`,
-  `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.isChosenIndexPrivate_of_isCompPrivate_of_finite`:
-  equivalence between adaptive chosen-index privacy and static pairwise query privacy on finite
-  index types.
+  `SingleServerCPIR.isChosenIndexPrivate_of_isCompPrivate_of_finite`: equivalence between adaptive
+  chosen-index privacy and static pairwise query privacy on finite index types.
 * `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.isCorrect_iff_forall_mem_support`:
   support characterization of perfect correctness.
 * `Cslib.Crypto.Protocols.PIR.Computational.SingleServerCPIR.IsCorrect.comap`,
@@ -575,19 +574,20 @@ theorem SingleServerCPIR.IsChosenIndexPrivate.isCompPrivate {ι β : Type}
   simpa only [A, SingleServerCPIR.chosenIndexGame, distinguishingGame_eq_bind,
     Bool.false_eq_true, ↓reduceIte, pmf_norm] using h A hA
 
-private theorem isPPT_pairCondDistinguisher [Finite ι] [DecidableEq ι]
+private theorem isPPT_pairCondDistinguisher {ι : Type} [Finite ι] [DecidableEq ι]
     {encIdx : ι ↪ List Bool} {A : ChosenIndexAdversary ι} (hA : A.IsPPT encIdx) (p : ι × ι) :
     IsPPT encBool (fun κ q => do
       let ((i₀, i₁), st) ← A.choose κ
       if i₀ = p.1 ∧ i₁ = p.2 then A.guess κ st q else pure false) := by
-  haveI : Fintype ι := Fintype.ofFinite ι
+  have : Fintype ι := Fintype.ofFinite ι
   rcases hA with ⟨hchoose, hguess⟩
   unfold Encryption.encChoiceOut at hchoose
   unfold Encryption.encGuessInput at hguess
   have _ : ComputableInPolyTime
       (fun x : (ℕ × List Bool) × ((ι × ι) × List Bool) => decide (x.2.1.1 = p.1 ∧ x.2.1.2 = p.2))
       (encProd (encProd encUnary encBits) (encProd (encProd encIdx encIdx) encBits)) encBool :=
-    ComputableInPolyTime.finite_cases (tag := fun x => x.2.1)
+    ComputableInPolyTime.finite_cases
+      (tag := fun x : (ℕ × List Bool) × ((ι × ι) × List Bool) => x.2.1)
       (tagEncoding := encProd encIdx encIdx)
       (branch := fun q _ => decide (q.1 = p.1 ∧ q.2 = p.2))
       ((ComputableInPolyTime.fst _ _).comp (ComputableInPolyTime.snd _ _))
@@ -600,7 +600,7 @@ theorem SingleServerCPIR.isChosenIndexPrivate_of_isCompPrivate_of_finite {ι β 
     {P : SingleServerCPIR ι β} (encIdx : ι ↪ List Bool) (hPriv : P.IsCompPrivate) :
     P.IsChosenIndexPrivate encIdx := by
   classical
-  haveI : Fintype ι := Fintype.ofFinite ι
+  have : Fintype ι := Fintype.ofFinite ι
   intro A hA
   let Dpair (p : ι × ι) : Crypto.Distinguisher := fun κ q => do
     let ((i₀, i₁), st) ← A.choose κ
@@ -623,7 +623,8 @@ theorem SingleServerCPIR.isChosenIndexPrivate_of_isCompPrivate_of_finite {ι β 
             fun q => ProbComp.eval (A.guess κ c.2 q)
           else PMF.pure false) true := by
       rw [PMF.bind_comm]
-      refine congrArg (· true) (congrArg (PMF.bind _) (funext fun ⟨⟨i₀, i₁⟩, st⟩ => ?_))
+      refine congrArg (· true) (congrArg (PMF.bind _) (funext fun x => ?_))
+      rcases x with ⟨⟨i₀, i₁⟩, st⟩
       by_cases hp : (i₀, i₁) = p
       · subst hp
         simp
@@ -631,14 +632,11 @@ theorem SingleServerCPIR.isChosenIndexPrivate_of_isCompPrivate_of_finite {ι β 
         simp [hp, hne, PMF.bind_const]
     rw [Finset.sum_congr rfl fun p _ => hterm p]
     simp only [PMF.bind_apply]
-    rw [Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]
+    rw [← Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]
     refine tsum_congr fun c => ?_
-    rw [← Finset.mul_sum, Finset.sum_eq_single c.1]
-    · simp
-    · intro b _ hb
-      simp [Ne.symm hb]
-    · intro hc
-      exact (hc (Finset.mem_univ _)).elim
+    rw [← Finset.mul_sum, Finset.sum_eq_single_of_mem c.1 (Finset.mem_univ _) fun b _ hb => by
+      simp [Ne.symm hb]]
+    simp
   have hle (κ : ℕ) :
       Game.advantage (ProbComp.eval (P.chosenIndexGame A false κ))
           (ProbComp.eval (P.chosenIndexGame A true κ)) ≤
@@ -648,10 +646,13 @@ theorem SingleServerCPIR.isChosenIndexPrivate_of_isCompPrivate_of_finite {ι β 
             (distinguishingGame (ProbComp.eval (P.serverQuery κ p.2)) (Dpair p κ)) := by
     rw [← NNReal.coe_le_coe, Game.coe_advantage, hsum_succ false κ, hsum_succ true κ,
       ← Finset.sum_sub_distrib, NNReal.coe_sum]
-    refine (Finset.abs_sum_le_sum_abs _ _).trans_eq ?_
-    exact Finset.sum_congr rfl fun p _ => (Game.coe_advantage _ _).symm
-  exact negligible_of_le (Negligible.sum Finset.univ fun p _ =>
-    hPriv p.1 p.2 (Dpair p) (isPPT_pairCondDistinguisher hA p)) hle
+    exact (Finset.abs_sum_le_sum_abs _ _).trans_eq
+      (Finset.sum_congr rfl fun p _ => (Game.coe_advantage _ _).symm)
+  exact negligible_of_le (by
+    rw [show (fun κ => ∑ p : ι × ι, _) = ∑ p : ι × ι, (fun κ => Game.advantage _ _) from
+      (Finset.sum_fn _ _).symm]
+    exact Negligible.sum Finset.univ fun p _ =>
+      hPriv p.1 p.2 (Dpair p) (isPPT_pairCondDistinguisher hA p)) hle
 
 /-! ### 3. Indicator-Vector Helpers -/
 

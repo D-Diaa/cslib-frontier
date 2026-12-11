@@ -52,11 +52,8 @@ Instantiates the unified `OfflineOnlineCPIR` interface with true offline-hint Si
 * `Cslib.Crypto.Protocols.PIR.Computational.simplePIRStepLWEDist`,
   `Cslib.Crypto.Protocols.PIR.Computational.extractSimplePIRCRSWord`,
   `Cslib.Crypto.Protocols.PIR.Computational.extractSimplePIRQueryWord`,
-  `Cslib.Crypto.Protocols.PIR.Computational.computeSimplePIRHintWord`,
-  `Cslib.Crypto.Protocols.PIR.Computational.computeSimplePIRQueryWord`,
-  `Cslib.Crypto.Protocols.PIR.Computational.simplePIRQueryWordSamp`,
-  `Cslib.Crypto.Protocols.PIR.Computational.simplePIRStepWordDistinguisher`: word-level LWE
-  hybrid reduction components.
+  `Cslib.Crypto.Protocols.PIR.Computational.computeSimplePIRQueryWord`: word-level LWE hybrid
+  reduction components.
 
 ## Main results
 
@@ -392,21 +389,21 @@ theorem extractSimplePIRCRSWord_eq {c n w : ℕ}
 
 /-- Row-wise raw integer dot product `(D * A)_{i, col}` computed from the serialized CRS word
 `crsWord`. -/
-@[expose] def simplePIRHintEntry {r c : ℕ} (n w B : ℕ) (D : Fin r × Fin c → Fin (2 ^ B))
+private def simplePIRHintEntry {r c : ℕ} (n w B : ℕ) (D : Fin r × Fin c → Fin (2 ^ B))
     (crsWord : List Bool) (i : Fin r) (col : ℕ) : ℕ :=
   ((List.finRange c).map fun j : Fin c =>
     (D (i, j)).val * Cslib.Matrix.binaryEntry n w crsWord j.val col).sum
 
 /-- Recompute the serialized offline database hint word `Cslib.Matrix.toBinary (simplePIRHint D A)`
 in polynomial time from the serialized CRS word `crsWord` and fixed database `D`. -/
-@[expose] def computeSimplePIRHintWord {r c B : ℕ} (n w : ℕ)
+private def computeSimplePIRHintWord {r c B : ℕ} (n w : ℕ)
     (D : Fin r × Fin c → Fin (2 ^ B)) (crsWord : List Bool) : List Bool :=
   ((List.finRange r).map fun i : Fin r =>
     (List.range n).flatMap fun col =>
       Cslib.BitString.lowBits w (simplePIRHintEntry n w B D crsWord i col)).flatten
 
 /-- `computeSimplePIRHintWord` matches `Cslib.Matrix.toBinary (simplePIRHint D A)`. -/
-theorem computeSimplePIRHintWord_eq {r c B n w : ℕ} (D : Fin r × Fin c → Fin (2 ^ B))
+private theorem computeSimplePIRHintWord_eq {r c B n w : ℕ} (D : Fin r × Fin c → Fin (2 ^ B))
     (A : _root_.Matrix (Fin c) (Fin n) (ZMod (2 ^ w))) :
     computeSimplePIRHintWord n w D (Cslib.Matrix.toBinary A) =
       Cslib.Matrix.toBinary (simplePIRHint D A) := by
@@ -503,7 +500,7 @@ theorem computeSimplePIRQueryWord_eq {n w c B : ℕ}
     simp [hrow, hval, _root_.Matrix.mulVec, dotProduct, Cslib.Matrix.ofBinary_apply]
 
 /-- Polynomial-time word-level query sampler matching `simplePIRQueryWordLaw`. -/
-@[expose] noncomputable def simplePIRQueryWordSamp (n w η : ℕ → ℕ) (r c B : ℕ)
+private noncomputable def simplePIRQueryWordSamp (n w η : ℕ → ℕ) (r c B : ℕ)
     (κ : ℕ) (crsWord : List Bool) (idx : Fin r × Fin c) : ProbComp (List Bool) := do
   let sWord ← BitString.sampleList (n κ * w κ)
   let eList ← OracleComp.replicate c (ProbComp.sampleCenteredBinomial (η κ))
@@ -511,7 +508,7 @@ theorem computeSimplePIRQueryWord_eq {n w c B : ℕ}
 
 /-- `simplePIRQueryWordSamp` has the exact same law as `simplePIRQueryWordLaw` on serialized
 CRS matrices. -/
-theorem eval_simplePIRQueryWordSamp_eq {n w η : ℕ → ℕ} {r c B κ : ℕ}
+private theorem eval_simplePIRQueryWordSamp_eq {n w η : ℕ → ℕ} {r c B κ : ℕ}
     (A : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ))) (idx : Fin r × Fin c) :
     ProbComp.eval (simplePIRQueryWordSamp n w η r c B κ (Cslib.Matrix.toBinary A) idx) =
       ProbComp.eval (simplePIRQueryWordLaw (n κ) (w κ) (η κ) c B A idx) := by
@@ -540,7 +537,7 @@ theorem eval_simplePIRQueryWordSamp_eq {n w η : ℕ → ℕ} {r c B κ : ℕ}
   realize_ppt
 
 /-- `computeSimplePIRHintWord` is computable in uniform polynomial time on fixed `D`. -/
-@[fun_prop] theorem computableInPolyTime_computeSimplePIRHintWord {α : Type}
+@[fun_prop] private theorem computableInPolyTime_computeSimplePIRHintWord {α : Type}
     {input : α ↪ List Bool} {r c B : ℕ} {n w : α → ℕ} {crsWord : α → List Bool}
     (D : Fin r × Fin c → Fin (2 ^ B))
     (hn : ComputableInPolyTime n input encUnary)
@@ -639,7 +636,7 @@ private theorem computableInPolyTime_rowShift {α : Type} {input : α ↪ List B
       (ComputableInPolyTime.binary_two_pow.comp (hw.comp h1)))
 
 /-- `simplePIRQueryWordSamp` is uniform strict-PPT. -/
-theorem isPPT_simplePIRQueryWordSamp {n w η : ℕ → ℕ} {r c B : ℕ}
+private theorem isPPT_simplePIRQueryWordSamp {n w η : ℕ → ℕ} {r c B : ℕ}
     (encIdx : Fin r × Fin c ↪ List Bool)
     (hn : ComputableInPolyTime n encUnary encUnary)
     (hw : ComputableInPolyTime w encUnary encUnary)
@@ -676,7 +673,7 @@ theorem isPPT_simplePIRQueryWordSamp {n w η : ℕ → ℕ} {r c B : ℕ}
 
 /-- Word-level LWE distinguisher simulating `simplePIRStepLWEDist` in uniform strict-PPT given
 encoded `LWE` sample matrix `matWord`. -/
-@[expose] noncomputable def simplePIRStepWordDistinguisher (n w η : ℕ → ℕ) (r c B Q : ℕ)
+private noncomputable def simplePIRStepWordDistinguisher (n w η : ℕ → ℕ) (r c B Q : ℕ)
     (D : Fin r × Fin c → Fin (2 ^ B))
     (fs : (k : Fin Q) → ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
     (t : Fin Q) (Adv : Crypto.Distinguisher) : Crypto.Distinguisher := fun κ matWord => do
@@ -691,7 +688,7 @@ encoded `LWE` sample matrix `matWord`. -/
   Adv κ (OfflineOnlineCPIR.encServerViewWords (crsWord, [], hintWord, qs))
 
 /-- `simplePIRStepWordDistinguisher` is uniform strict-PPT. -/
-theorem isPPT_simplePIRStepWordDistinguisher {n w η : ℕ → ℕ} {r c B Q : ℕ}
+private theorem isPPT_simplePIRStepWordDistinguisher {n w η : ℕ → ℕ} {r c B Q : ℕ}
     (encIdx : Fin r × Fin c ↪ List Bool) (D : Fin r × Fin c → Fin (2 ^ B))
     (hn : ComputableInPolyTime n encUnary encUnary)
     (hw : ComputableInPolyTime w encUnary encUnary)
@@ -761,7 +758,7 @@ theorem isPPT_simplePIRStepWordDistinguisher {n w η : ℕ → ℕ} {r c B Q : �
 
 /-- Distributional equality between `simplePIRStepWordDistinguisher` on serialized `LWE` augmented
 matrices and `simplePIRStepLWEDist` composed with encoded `ServerView`. -/
-theorem eval_simplePIRStepWordDistinguisher_eq {n w η : ℕ → ℕ} {r c B Q κ : ℕ}
+private theorem eval_simplePIRStepWordDistinguisher_eq {n w η : ℕ → ℕ} {r c B Q κ : ℕ}
     {D : Fin r × Fin c → Fin (2 ^ B)}
     {strat : AdaptiveQueryStrategy (simplePIROfflineOnline n w η r c B) κ Q}
     {fs : (k : Fin Q) → ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c}
@@ -839,11 +836,6 @@ theorem isMultiQueryCompPrivate_simplePIROfflineOnline {n w η : ℕ → ℕ} {r
         (simplePIRStepWordDistinguisher n w η r c B Q D fs t Adv κ))
       (distinguishingGame (LWE.uniformEnsemble n (fun _ => c) w κ)
         (simplePIRStepWordDistinguisher n w η r c B Q D fs t Adv κ))
-  have hStep (fs : (k : Fin Q) →
-      ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
-      (hfs_pt : ∀ k, ComputableInPolyTime (fs k) OfflineOnlineCPIR.encAdaptiveInput encIdx)
-      (t : Fin Q) : Negligible (stepAdv fs t) :=
-    hLWE.encoded _ (isPPT_simplePIRStepWordDistinguisher encIdx D hn hw hη hfs_pt t hAdv)
   have hterm (strat : ∀ κ, AdaptiveQueryStrategy (simplePIROfflineOnline n w η r c B) κ Q)
       (fs : (k : Fin Q) →
         ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
@@ -870,27 +862,20 @@ theorem isMultiQueryCompPrivate_simplePIROfflineOnline {n w η : ℕ → ℕ} {r
             ((ProbComp.eval ((simplePIROfflineOnline n w η r c B).multiQueryServerView κ D Q
               (strat₁ κ))).map (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS)) (Adv κ)) ≤
         (∑ t : Fin Q, stepAdv fs₀ t κ) + (∑ t : Fin Q, stepAdv fs₁ t κ) := by
-    have hbind (st : AdaptiveQueryStrategy (simplePIROfflineOnline n w η r c B) κ Q) :
-        distinguishingGame
-            ((ProbComp.eval ((simplePIROfflineOnline n w η r c B).multiQueryServerView κ D Q
-              st)).map (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS)) (Adv κ) =
-          (ProbComp.eval ((simplePIROfflineOnline n w η r c B).multiQueryServerView κ D Q st)).bind
-            fun v => ProbComp.eval
-              (Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS v)) := by
-      rw [distinguishingGame_eq_bind]
-      simp only [PMF.monad_bind_eq_bind, PMF.bind_map, Function.comp_def]
-    rw [hbind (strat₀ κ), hbind (strat₁ κ)]
+    simp only [distinguishingGame_eq_bind, PMF.monad_bind_eq_bind, PMF.bind_map,
+      Function.comp_def]
     refine (simplePIROfflineOnline_multiQueryAdvantage_le n w η r c B κ Q D (strat₀ κ) (strat₁ κ)
       (fun v => Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS v))).trans_eq ?_
     exact congrArg₂ (· + ·)
       (Finset.sum_congr rfl fun t _ => hterm strat₀ fs₀ hfs₀_eq κ t)
       (Finset.sum_congr rfl fun t _ => hterm strat₁ fs₁ hfs₁_eq κ t)
-  have hsum₀ : Negligible (fun κ => ∑ t : Fin Q, stepAdv fs₀ t κ) := by
+  have hsum (fs : (k : Fin Q) →
+        ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
+      (hfs_pt : ∀ k, ComputableInPolyTime (fs k) OfflineOnlineCPIR.encAdaptiveInput encIdx) :
+      Negligible (fun κ => ∑ t : Fin Q, stepAdv fs t κ) := by
     rw [← Finset.sum_fn]
-    exact Negligible.sum Finset.univ fun t _ => hStep fs₀ hfs₀_pt t
-  have hsum₁ : Negligible (fun κ => ∑ t : Fin Q, stepAdv fs₁ t κ) := by
-    rw [← Finset.sum_fn]
-    exact Negligible.sum Finset.univ fun t _ => hStep fs₁ hfs₁_pt t
-  exact negligible_of_le (hsum₀.add hsum₁) hbound
+    exact Negligible.sum Finset.univ fun t _ =>
+      hLWE.encoded _ (isPPT_simplePIRStepWordDistinguisher encIdx D hn hw hη hfs_pt t hAdv)
+  exact negligible_of_le ((hsum fs₀ hfs₀_pt).add (hsum fs₁ hfs₁_pt)) hbound
 
 end Cslib.Crypto.Protocols.PIR.Computational
