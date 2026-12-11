@@ -40,20 +40,20 @@ open Cslib.Crypto.LWE.Trapdoor Cslib.Probability Cslib.Probability.PMF
 open scoped ENNReal NNReal _root_.Matrix
 
 /-- **Concrete Non-Vacuous MP12–GPV IBE Witness**: at `n = 2, mbar = 4, w = 13, η_R = 1`
-(giving `m = 4 + 2 * 13 = 30`), `bound = 26`, `η = 2`, the concrete trapdoor `gpvMPTrapdoor`
-unconditionally satisfies `SamplesShortPreimages 26`, `(gpvIBE T 2 H).Correct` (margin
-`4 * (30 * (26 * 2) + 2) = 6248 < 8192 = 2 ^ 13`), and non-trivial hiding error
-`DualRegev.hidingError 2 30 13 = 1 / 4 < 1`. -/
+(giving `m = 4 + 2 * 13 = 30`), `bound = 26`, `η = 2`, the concrete trapdoor
+`gpvMPTrapdoorIdeal` unconditionally satisfies `SamplesShortPreimages 26`,
+`(gpvIBE T 2 H).Correct` (margin `4 * (30 * (26 * 2) + 2) = 6248 < 8192 = 2 ^ 13`), and
+non-trivial hiding error `DualRegev.hidingError 2 30 13 = 1 / 4 < 1`. -/
 private theorem witness_gpvIBE_params {ID : Type} (H : ID → Fin 2 → ZMod (2 ^ 13))
     (s : ℝ) (hs : 0 < s) (N : ℕ) (hN : 0 < N) :
-    let T := gpvMPTrapdoor 2 4 13 1 26 N hN s hs
+    let T := gpvMPTrapdoorIdeal 2 4 13 1 26 N hN s hs
     T.SamplesShortPreimages 26 ∧
     (gpvIBE T 2 H).Correct ∧
     DualRegev.hidingError 2 30 13 = (1 : ℝ≥0) / 4 ∧
     DualRegev.hidingError 2 30 13 < 1 := by
   intro T
   have hshort : T.SamplesShortPreimages 26 :=
-    gpvMPTrapdoor_samplesShortPreimages 2 4 13 1 26 N hN s hs (by decide)
+    gpvMPTrapdoorIdeal_samplesShortPreimages 2 4 13 1 26 N hN s hs (by decide)
   have hcorr : (gpvIBE T 2 H).Correct :=
     gpvIBE_correct T H (by decide) hshort (by decide)
   have hhid : DualRegev.hidingError 2 30 13 = (1 : ℝ≥0) / 4 := by

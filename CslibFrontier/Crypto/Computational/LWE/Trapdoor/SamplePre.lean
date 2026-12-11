@@ -12,14 +12,12 @@ public import CslibFrontier.Crypto.Computational.LWE.DualRegev
 public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Basic
 
 import CslibFrontier.Foundations.Probability.Gaussian.DiscreteTail
+import CslibFrontier.Probability.RejectionSampling
 import CslibFrontier.Probability.StatisticalDistance.Filter
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Analysis.InnerProductSpace.PiL2
-import Mathlib.Data.Fin.Tuple.Basic
-import Mathlib.Data.Int.Interval
 
 /-!
 # Idealized GPV `SamplePre`, Micciancio–Peikert Kernel Basis, and `DualRegev.GPVTrapdoor`
@@ -33,14 +31,12 @@ before the `mbar` correction columns `[I + R W; W]` (`S_A = [R S | I + R W; S | 
 `R ≠ 0`, `[I; 0]` is not orthogonal to `span([R; I])`; rather, `[I + R W; W]` differs from
 `[I; 0]` by `[R; I] W ∈ span([R; I])`, so its orthogonal projection onto `span([R; I])ᗮ`
 coincides with that of `[I; 0]` (the Gram–Schmidt norm bound on `S_A` itself is not yet proved
-here). It also proves the support guard showing untrimmed
-`SamplePre` cannot satisfy worst-case `DualRegev.GPVTrapdoor.SamplesShortPreimages`, and builds
-the rejection-truncated `gpvSamplePreBounded` (`PMF`) and lookup-table quantized `gpvMPTrapdoor`
-(`DualRegev.GPVTrapdoor`, returning `ProbComp`, noncomputable over the bounded box of size
-`(2 * bound + 1) ^ m`). Remaining PPT realization, the `S_A` Gram–Schmidt norm bound, and
-source-checked `CslibFrontierResults/` registration are tracked in #6861, #1213, and #640;
-bibliographic metadata only was checked for the cited papers, and full source PDFs were not
-inspected locally.
+here). It also proves the support guard showing untrimmed `gpvSamplePreIdeal` cannot satisfy
+worst-case `DualRegev.GPVTrapdoor.SamplesShortPreimages`, and builds the idealized noncomputable
+rejection-truncated `gpvSamplePreBoundedIdeal` (`PMF`) and lookup-table quantized
+`gpvMPTrapdoorIdeal` (`DualRegev.GPVTrapdoor`, returning `ProbComp`, noncomputable over the bounded
+box of size `(2 * bound + 1) ^ m`). Remaining PPT realization, the `S_A` Gram–Schmidt norm bound,
+and source-checked `CslibFrontierResults/` registration are tracked in #6861, #1213, and #640.
 
 ## Main definitions
 
@@ -50,33 +46,30 @@ inspected locally.
 * `Cslib.Crypto.LWE.Trapdoor.gpvMPToDualRegevMatrix`,
   `Cslib.Crypto.LWE.Trapdoor.gpvMPFullBasis`, `Cslib.Crypto.LWE.Trapdoor.gpvMPInvertSyndrome`:
   `DualRegev`-oriented matrix adapter, full-rank kernel basis `S_A`, and syndrome inversion.
-* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePre`: idealized `PMF`-level `SamplePre` sampler.
+* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePreIdeal`: idealized `PMF`-level `SamplePre` sampler.
 * `Cslib.Crypto.LWE.Trapdoor.gpvCosetGaussian`: exact coset discrete Gaussian `D_{Λ_q^u(A), s}` on
   `t + Λ_q^⊥(A)`.
-* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePreBounded`: rejection-truncated `gpvSamplePre` conditioned on
-  `∀ i, (e i).natAbs ≤ bound`.
-* `Cslib.Crypto.LWE.Trapdoor.GPVMPTrapdoorData`, `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoor`:
-  trapdoor record and concrete `Cslib.Crypto.DualRegev.GPVTrapdoor` backed by
-  `sampleMatrix`/`sampleTrapdoorMatrix` and quantized bounded `SamplePre`.
+* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePreBoundedIdeal`: idealized rejection-truncated
+  `gpvSamplePreIdeal` conditioned on `∀ i, (e i).natAbs ≤ bound`.
+* `Cslib.Crypto.LWE.Trapdoor.GPVMPTrapdoorData`, `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoorIdeal`:
+  trapdoor record and idealized noncomputable `Cslib.Crypto.DualRegev.GPVTrapdoor` intermediate step
+  backed by `sampleMatrix`/`sampleTrapdoorMatrix` and finite-table quantized
+  `gpvSamplePreBoundedIdeal`.
 
 ## Main results
 
-* `Cslib.Crypto.LWE.Trapdoor.mem_gpvKernelLattice_iff`: characterization of `gpvKernelLattice A`.
-* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePre_syndrome_eq`: every sampled preimage satisfies
+* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePreIdeal_syndrome_eq`: every sampled preimage satisfies
   `castVector w e ᵥ* A = u`.
-* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePre_closeTo_cosetGaussian`: `gpvSamplePre` is within
-  `1 - ((1 - ε) / (1 + ε)) ^ m` of `D_{Λ_q^u(A), s}`.
-* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePre_tail_le`: explicit Euclidean tail bound via
+* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePreIdeal_closeTo_cosetGaussian`: `gpvSamplePreIdeal` is
+  within `1 - ((1 - ε) / (1 + ε)) ^ m` of `D_{Λ_q^u(A), s}`.
+* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePreIdeal_tail_le`: explicit Euclidean tail bound via
   `ZLattice.discreteGaussian_norm_ge_le`.
-* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePre_not_bounded`: guard showing untrimmed `gpvSamplePre`
-  violates worst-case `|e i| ≤ bound` for `m > 0`.
-* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePreBounded_closeTo_samplePre`: conditioning on the bounded box
-  moves `gpvSamplePre` by at most the discarded tail probability (reusing
-  `Cslib.Probability.closeTo_self_filter_of_le`).
-* `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoor_samplesShortPreimages`: proves
-  `gpvMPTrapdoor.SamplesShortPreimages bound` for `max 1 (n * w * η_R) ≤ bound`.
-* `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoor_samplePre_closeTo_cosetGaussian`: decomposed closeness
-  bound into quantization error `(2 * bound + 1) ^ m / N`, truncation tail, and `SampleD`
+* `Cslib.Crypto.LWE.Trapdoor.gpvSamplePreIdeal_not_bounded`: guard showing untrimmed
+  `gpvSamplePreIdeal` violates worst-case `|e i| ≤ bound` for `m > 0`.
+* `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoorIdeal_samplesShortPreimages`: proves
+  `(gpvMPTrapdoorIdeal ...).SamplesShortPreimages bound` for `max 1 (n * w * η_R) ≤ bound`.
+* `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoorIdeal_samplePre_closeTo_cosetGaussian`: decomposed
+  closeness bound into quantization error `(2 * bound + 1) ^ m / N`, truncation tail, and `SampleD`
   smoothing error `1 - ((1 - ε) / (1 + ε)) ^ m`.
 
 ## References
@@ -465,6 +458,26 @@ def gpvMPFullBasis {n mbar w : ℕ}
   linearIndependent := gpvMPFullBasis_linearIndependent Abar R Hinv
   span_eq := gpvMPFullBasis_span_eq Abar R hH
 
+/-- Basis-vector specification of `gpvMPFullBasis Abar R hH`: each vector is the Euclidean
+embedding of the corresponding column of `[R S | I + R W; S | W]` with
+`W = gadgetDecompMatrix w (-(Hinv * Abar))`. -/
+theorem gpvMPFullBasis_vecs {n mbar w : ℕ}
+    (Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
+    (R : Matrix (Fin mbar) (Fin n × Fin w) ℤ)
+    {H Hinv : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))} (hH : H * Hinv = 1)
+    (j : Fin (mbar + n * w)) :
+    (gpvMPFullBasis Abar R hH).vecs j =
+      gpvIntToEuclid fun i =>
+        (Matrix.fromCols (extendedGadgetBasis w R)
+          (Matrix.fromRows (1 + R * gadgetDecompMatrix w (-(Hinv * Abar)))
+            (gadgetDecompMatrix w (-(Hinv * Abar)))))
+          (finSumFinEquiv.symm.trans (Equiv.sumCongr (Equiv.refl _) finProdFinEquiv.symm) i)
+          ((finCongr (add_comm mbar (n * w))).trans
+            (finSumFinEquiv.symm.trans
+              (Equiv.sumCongr finProdFinEquiv.symm (Equiv.refl _))) j) := by
+  unfold gpvMPFullBasis gpvMPBlockBasis gpvMPRightBlock gpvMPIndexEquiv gpvMPColEquiv
+  rfl
+
 /-- Deterministic Micciancio–Peikert syndrome inversion transported to `DualRegev` index type
 `Fin (mbar + n * w)`. -/
 @[expose] def gpvMPInvertSyndrome {n mbar w : ℕ}
@@ -514,11 +527,11 @@ section SamplePreCore
 
 variable {n m w : ℕ}
 
-/-- Idealized `PMF`-level GPV `SamplePre`: given a basis `T` of `gpvKernelLattice A`, width
-`s > 0`, and any preimage `t` of `u`, sample
-`v ← sampleD T.vecs T.linearIndependent s hs (-gpvIntToEuclid t)` and return
-`t + gpvEuclidToInt v.val`. -/
-def gpvSamplePre {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
+/-- Idealized noncomputable `PMF`-level GPV `SamplePre` step: given a basis `T` of
+`gpvKernelLattice A`, width `s > 0`, and any preimage `t` of `u`, sample from noncomputable
+`sampleD T.vecs T.linearIndependent s hs (-gpvIntToEuclid t)` and return `t + gpvEuclidToInt v`
+(PPT realization tracked in `#6861`, `#1213`, and `#640`). -/
+def gpvSamplePreIdeal {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) (t : Fin m → ℤ) : PMF (Fin m → ℤ) :=
   (sampleD T.vecs T.linearIndependent s hs (-gpvIntToEuclid t)).map
     fun (v : Submodule.span ℤ (Set.range T.vecs)) => t + gpvEuclidToInt v.val
@@ -581,24 +594,27 @@ theorem gpvCosetGaussian_eq_of_syndrome_eq {A : Matrix (Fin m) (Fin n) (ZMod (2 
         add_zero]
     rw [hzero t₁ he, hzero t₂ (ht ▸ he)]
 
-/-- Every preimage sampled by `gpvSamplePre` satisfies `castVector w e ᵥ* A = u` unconditionally. -/
-theorem gpvSamplePre_syndrome_eq {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
+/-- Idealized `PMF`-level preimage syndrome guarantee: every preimage sampled by
+`gpvSamplePreIdeal` satisfies `castVector w e ᵥ* A = u` unconditionally. -/
+theorem gpvSamplePreIdeal_syndrome_eq {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) {t : Fin m → ℤ} {u : Fin n → ZMod (2 ^ w)}
     (ht : castVector w t ᵥ* A = u) {e : Fin m → ℤ}
-    (he : e ∈ (gpvSamplePre T s hs t).support) :
+    (he : e ∈ (gpvSamplePreIdeal T s hs t).support) :
     castVector w e ᵥ* A = u := by
-  supp_cases he [gpvSamplePre] with ⟨v, _, rfl⟩
+  supp_cases he [gpvSamplePreIdeal] with ⟨v, _, rfl⟩
   have hv : v.val ∈ gpvKernelLattice A := T.span_eq ▸ v.property
   rw [gpvCastVector_add, Matrix.add_vecMul, ht, gpvCastVector_euclidToInt_vecMul hv, add_zero]
 
-/-- `gpvSamplePre` is within statistical distance `1 - ((1 - ε) / (1 + ε)) ^ m` of the coset
-discrete Gaussian `gpvCosetGaussian A s hs t`. -/
-theorem gpvSamplePre_closeTo_cosetGaussian {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
+/-- Idealized `PMF`-level closeness step: `gpvSamplePreIdeal` (built over noncomputable
+`sampleD`) is within statistical distance `1 - ((1 - ε) / (1 + ε)) ^ m` of the exact coset
+discrete Gaussian `gpvCosetGaussian A s hs t` (PPT realization tracked in `#6861`, `#1213`,
+and `#640`). -/
+theorem gpvSamplePreIdeal_closeTo_cosetGaussian {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) (ε : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
     (hη : ∀ i : Fin m, ZLattice.smoothingParameter ZLattice.intLatticeReal ε ≤
       s / ‖gramSchmidt ℝ T.vecs i‖)
     (t : Fin m → ℤ) :
-    CloseTo (gpvSamplePre T s hs t) (gpvCosetGaussian A s hs t)
+    CloseTo (gpvSamplePreIdeal T s hs t) (gpvCosetGaussian A s hs t)
       (ENNReal.ofReal (1 - ((1 - ε) / (1 + ε)) ^ m)) := by
   let : DiscreteTopology (Submodule.span ℤ (Set.range T.vecs)) :=
     spanInt_discreteTopology T.linearIndependent
@@ -631,7 +647,7 @@ theorem gpvSamplePre_closeTo_cosetGaussian {A : Matrix (Fin m) (Fin n) (ZMod (2 
         exact ite_eq_right fun hEq => hv (eSub.injective (by simpa using hEq.symm))
     rw [gpvCosetGaussian, ← hmap, PMF.map_comp]
     rfl
-  rw [gpvSamplePre, ← hcast]
+  rw [gpvSamplePreIdeal, ← hcast]
   exact hD.map _
 
 /-- Explicit Euclidean tail bound for `gpvCosetGaussian` via
@@ -653,30 +669,31 @@ theorem gpvCosetGaussian_tail_le {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
   exact ZLattice.discreteGaussian_norm_ge_le (gpvKernelLattice A) s hs tw hst (-gpvIntToEuclid t)
     R hR
 
-/-- Explicit Euclidean tail bound for `gpvSamplePre` combining `gpvSamplePre_closeTo_cosetGaussian`
-and `gpvCosetGaussian_tail_le`. -/
-theorem gpvSamplePre_tail_le {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
+/-- Idealized `PMF`-level Euclidean tail bound for `gpvSamplePreIdeal` (combining noncomputable
+`gpvSamplePreIdeal_closeTo_cosetGaussian` and `gpvCosetGaussian_tail_le`). -/
+theorem gpvSamplePreIdeal_tail_le {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) (tw : ℝ) (hst : s < tw)
     (ε : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
     (hη : ∀ i : Fin m, ZLattice.smoothingParameter ZLattice.intLatticeReal ε ≤
       s / ‖gramSchmidt ℝ T.vecs i‖)
     (t : Fin m → ℤ) (R : ℝ) (hR : 0 ≤ R) :
-    (gpvSamplePre T s hs t).toOuterMeasure {e : Fin m → ℤ | R ≤ ‖gpvIntToEuclid e‖} ≤
+    (gpvSamplePreIdeal T s hs t).toOuterMeasure {e : Fin m → ℤ | R ≤ ‖gpvIntToEuclid e‖} ≤
       ENNReal.ofReal (Real.exp (-Real.pi * (1 / s ^ 2 - 1 / tw ^ 2) * R ^ 2) *
         (ZLattice.gaussianMass (gpvKernelLattice A) tw (-gpvIntToEuclid t) /
           ZLattice.gaussianMass (gpvKernelLattice A) s (-gpvIntToEuclid t))) +
         ENNReal.ofReal (1 - ((1 - ε) / (1 + ε)) ^ m) :=
-  ((gpvSamplePre_closeTo_cosetGaussian T s hs ε hε0 hε1 hη t)
+  ((gpvSamplePreIdeal_closeTo_cosetGaussian T s hs ε hε0 hε1 hη t)
     {e | R ≤ ‖gpvIntToEuclid e‖}).trans
     (add_le_add (gpvCosetGaussian_tail_le s hs tw hst t R hR) le_rfl)
 
-/-- Support of untrimmed `gpvSamplePre` is the entire coset `{e | castVector w e ᵥ* A = u}`. -/
-theorem gpvSamplePre_support_eq_coset {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
+/-- Idealized support characterization: the support of untrimmed `gpvSamplePreIdeal` is the entire
+coset `{e | castVector w e ᵥ* A = castVector w t ᵥ* A}`. -/
+theorem gpvSamplePreIdeal_support_eq_coset {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) (t : Fin m → ℤ) :
-    (gpvSamplePre T s hs t).support =
+    (gpvSamplePreIdeal T s hs t).support =
       {e : Fin m → ℤ | castVector w e ᵥ* A = castVector w t ᵥ* A} := by
   ext e
-  refine ⟨fun he => gpvSamplePre_syndrome_eq T s hs rfl he, fun he => ?_⟩
+  refine ⟨fun he => gpvSamplePreIdeal_syndrome_eq T s hs rfl he, fun he => ?_⟩
   have hmem : gpvIntToEuclid (e - t) ∈ Submodule.span ℤ (Set.range T.vecs) := by
     rw [T.span_eq]
     refine (mem_gpvKernelLattice_iff A _).mpr ⟨e - t, ?_, rfl⟩
@@ -687,12 +704,12 @@ theorem gpvSamplePre_support_eq_coset {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))
     trivial
   · simp only [gpvEuclidToInt_intToEuclid, add_sub_cancel]
 
-/-- **Critical Guard**: for `m > 0`, untrimmed `gpvSamplePre` never satisfies a worst-case
-infinity-norm bound `∀ e ∈ support, ∀ i, (e i).natAbs ≤ bound`, because its support is the entire
-infinite coset `t + Λ_q^⊥(A)`. -/
-theorem gpvSamplePre_not_bounded {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))} (hm : 0 < m)
+/-- Idealized support guard: for `m > 0`, untrimmed `gpvSamplePreIdeal` never satisfies a
+worst-case infinity-norm bound `∀ e ∈ support, ∀ i, (e i).natAbs ≤ bound`, because its support is
+the entire infinite coset `t + Λ_q^⊥(A)`. -/
+theorem gpvSamplePreIdeal_not_bounded {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))} (hm : 0 < m)
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) (t : Fin m → ℤ) (bound : ℕ) :
-    ¬ ∀ e ∈ (gpvSamplePre T s hs t).support, ∀ i, (e i).natAbs ≤ bound := by
+    ¬ ∀ e ∈ (gpvSamplePreIdeal T s hs t).support, ∀ i, (e i).natAbs ≤ bound := by
   intro hall
   let i₀ : Fin m := ⟨0, hm⟩
   let k : ℤ := (bound + (t i₀).natAbs + 1 : ℕ)
@@ -707,8 +724,8 @@ theorem gpvSamplePre_not_bounded {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))} (hm
         simp [castVector, e, hq]
       · simp [castVector, e, hi]
     rw [hcast]
-  have hmem : e ∈ (gpvSamplePre T s hs t).support := by
-    rw [gpvSamplePre_support_eq_coset]
+  have hmem : e ∈ (gpvSamplePreIdeal T s hs t).support := by
+    rw [gpvSamplePreIdeal_support_eq_coset]
     exact hsyn
   have hle := hall e hmem i₀
   have hqpos : (1 : ℤ) ≤ (2 ^ w : ℤ) := mod_cast Nat.one_le_two_pow
@@ -725,62 +742,50 @@ theorem gpvSamplePre_not_bounded {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))} (hm
 
 end SamplePreCore
 
-/-! ### Rejection-truncated `SamplePreBounded`, quantization to `ProbComp`, and `GPVTrapdoor` -/
+/-! ### Idealized bounded `SamplePre`, quantization to `ProbComp`, and `GPVTrapdoor` -/
 
 section BoundedAndTrapdoor
 
-/-- Rejection-truncated `SamplePre` conditioned on `∀ i, (e i).natAbs ≤ bound`. -/
-def gpvSamplePreBounded {n m w : ℕ} {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
+/-- Idealized noncomputable `PMF`-level step: rejection-truncated `gpvSamplePreIdeal` conditioned
+on `∀ i, (e i).natAbs ≤ bound`. -/
+def gpvSamplePreBoundedIdeal {n m w : ℕ} {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) (t : Fin m → ℤ) (bound : ℕ)
     (ht : ∀ i, (t i).natAbs ≤ bound) : PMF (Fin m → ℤ) :=
-  (gpvSamplePre T s hs t).filter {e | ∀ i, (e i).natAbs ≤ bound}
-    ⟨t, ht, by rw [gpvSamplePre_support_eq_coset]; rfl⟩
+  (gpvSamplePreIdeal T s hs t).filter {e | ∀ i, (e i).natAbs ≤ bound}
+    ⟨t, ht, by rw [gpvSamplePreIdeal_support_eq_coset]; rfl⟩
 
-/-- Every output of `gpvSamplePreBounded` satisfies both the syndrome equation and the entrywise
-bound `|e i| ≤ bound`. -/
-theorem gpvSamplePreBounded_support {n m w : ℕ} {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
+/-- Idealized `PMF`-level bounded support guarantee: every output of `gpvSamplePreBoundedIdeal`
+satisfies both the syndrome equation and the entrywise bound `|e i| ≤ bound`. -/
+theorem gpvSamplePreBoundedIdeal_support {n m w : ℕ}
+    {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) {t : Fin m → ℤ} {u : Fin n → ZMod (2 ^ w)}
     (hu : castVector w t ᵥ* A = u) (bound : ℕ) (ht : ∀ i, (t i).natAbs ≤ bound)
-    {e : Fin m → ℤ} (he : e ∈ (gpvSamplePreBounded T s hs t bound ht).support) :
+    {e : Fin m → ℤ} (he : e ∈ (gpvSamplePreBoundedIdeal T s hs t bound ht).support) :
     castVector w e ᵥ* A = u ∧ ∀ i, (e i).natAbs ≤ bound := by
-  supp_cases he [gpvSamplePreBounded, PMF.mem_support_filter_iff] with ⟨hbd, hsupp⟩
-  exact ⟨gpvSamplePre_syndrome_eq T s hs hu hsupp, hbd⟩
+  supp_cases he [gpvSamplePreBoundedIdeal, PMF.mem_support_filter_iff] with ⟨hbd, hsupp⟩
+  exact ⟨gpvSamplePreIdeal_syndrome_eq T s hs hu hsupp, hbd⟩
 
-/-- `gpvSamplePreBounded` is within the discarded tail probability (hence `≤ 2 * tailProb`) of
-untrimmed `gpvSamplePre`. -/
-theorem gpvSamplePreBounded_closeTo_samplePre {n m w : ℕ}
+/-- Idealized `PMF`-level conditioning bound: `gpvSamplePreBoundedIdeal` is within the discarded
+tail probability of untrimmed `gpvSamplePreIdeal`. -/
+theorem gpvSamplePreBoundedIdeal_closeTo_samplePreIdeal {n m w : ℕ}
     {A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))}
     (T : GPVKernelBasis A) (s : ℝ) (hs : 0 < s) (t : Fin m → ℤ) (bound : ℕ)
     (ht : ∀ i, (t i).natAbs ≤ bound) :
-    CloseTo (gpvSamplePre T s hs t) (gpvSamplePreBounded T s hs t bound ht)
-      ((gpvSamplePre T s hs t).toOuterMeasure {e | ∀ i, (e i).natAbs ≤ bound}ᶜ) :=
+    CloseTo (gpvSamplePreIdeal T s hs t) (gpvSamplePreBoundedIdeal T s hs t bound ht)
+      ((gpvSamplePreIdeal T s hs t).toOuterMeasure {e | ∀ i, (e i).natAbs ≤ bound}ᶜ) :=
   closeTo_self_filter_of_le _ _ _ le_rfl
-
-private def gpvBoundedBoxFinset (m bound : ℕ) : Finset (Fin m → ℤ) :=
-  Fintype.piFinset fun _ : Fin m => Finset.Icc (-(bound : ℤ)) (bound : ℤ)
-
-@[simp] private theorem gpvMem_boundedBoxFinset_iff {m bound : ℕ} (e : Fin m → ℤ) :
-    e ∈ gpvBoundedBoxFinset m bound ↔ ∀ i, (e i).natAbs ≤ bound := by
-  simp only [gpvBoundedBoxFinset, Fintype.mem_piFinset, Finset.mem_Icc]
-  exact forall_congr' fun i => by omega
-
-private theorem gpvCard_boundedBoxFinset (m bound : ℕ) :
-    (gpvBoundedBoxFinset m bound).card = (2 * bound + 1) ^ m := by
-  simp only [gpvBoundedBoxFinset, Fintype.card_piFinset, Finset.prod_const, Finset.card_univ,
-    Fintype.card_fin, Int.card_Icc]
-  congr 1
-  omega
 
 private def gpvBoundedPreimageFinset {n m w : ℕ} (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
     (bound : ℕ) (u : Fin n → ZMod (2 ^ w)) : Finset (Fin m → ℤ) :=
-  (gpvBoundedBoxFinset m bound).filter fun e => castVector w e ᵥ* A = u
+  (intBox (Fin m) bound).filter fun e => castVector w e ᵥ* A = u
 
 @[simp] private theorem gpvMem_boundedPreimageFinset_iff {n m w : ℕ}
     (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (bound : ℕ) (u : Fin n → ZMod (2 ^ w))
     (e : Fin m → ℤ) :
     e ∈ gpvBoundedPreimageFinset A bound u ↔
       (∀ i, (e i).natAbs ≤ bound) ∧ castVector w e ᵥ* A = u := by
-  simp [gpvBoundedPreimageFinset]
+  simp only [gpvBoundedPreimageFinset, Finset.mem_filter, mem_intBox, abs_le]
+  exact and_congr_left' (forall_congr' fun _ => ⟨fun _ => by omega, fun _ => by omega⟩)
 
 private def gpvQuantWeight {α : Type} [DecidableEq α] (S : Finset α) (p : PMF α)
     (x₀ : α) (N : ℕ) (x : α) : ℕ :=
@@ -926,7 +931,8 @@ private theorem gpvCloseTo_quantizePMF {α : Type} [DecidableEq α] (S : Finset 
         rw [Finset.sum_const, nsmul_eq_mul, ← ENNReal.ofReal_natCast,
           ← ENNReal.ofReal_mul (Nat.cast_nonneg _), mul_one_div]
 
-/-- Trapdoor data for the concrete Micciancio–Peikert `GPVTrapdoor`. -/
+/-- Trapdoor data `(Abar, R)` for the idealized Micciancio–Peikert `DualRegev.GPVTrapdoor`
+(`gpvMPTrapdoorIdeal`). -/
 @[ext]
 structure GPVMPTrapdoorData (n mbar w : ℕ) where
   /-- Left parity-check matrix block `Abar ∈ ℤ_{2^w}^{n × mbar}`. -/
@@ -934,10 +940,12 @@ structure GPVMPTrapdoorData (n mbar w : ℕ) where
   /-- Short `G`-trapdoor matrix `R ∈ ℤ^{mbar × (n × w)}`. -/
   R : Matrix (Fin mbar) (Fin n × Fin w) ℤ
 
-/-- Concrete `DualRegev.GPVTrapdoor` backed by `sampleMatrix`, `sampleTrapdoorMatrix`,
-full-rank basis `gpvMPFullBasis`, rejection-truncated `gpvSamplePreBounded`, and the noncomputable
-lookup-table quantizer at precision `N > 0`. -/
-def gpvMPTrapdoor (n mbar w η_R bound N : ℕ) (hN : 0 < N)
+/-- Idealized noncomputable `DualRegev.GPVTrapdoor` intermediate step backed by `sampleMatrix`,
+`sampleTrapdoorMatrix`, `gpvMPFullBasis`, rejection-truncated `gpvSamplePreBoundedIdeal`, and a
+noncomputable finite-table `ProbComp` quantizer over the bounded box `(2 * bound + 1) ^ m` at
+precision `N > 0` (PPT realization and the MP12 Gram–Schmidt norm bound remain tracked in `#6861`,
+`#1213`, and `#640`). -/
+def gpvMPTrapdoorIdeal (n mbar w η_R bound N : ℕ) (hN : 0 < N)
     (s : ℝ) (hs : 0 < s) :
     DualRegev.GPVTrapdoor n (mbar + n * w) w (GPVMPTrapdoorData n mbar w) where
   trapGen := do
@@ -949,55 +957,92 @@ def gpvMPTrapdoor (n mbar w η_R bound N : ℕ) (hN : 0 < N)
     let t := gpvMPInvertSyndrome (1 : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))) R u
     if ht : ∀ i, (t i).natAbs ≤ bound then
       let T := gpvMPFullBasis Abar R (mul_one _)
-      let p := gpvSamplePreBounded T s hs t bound ht
+      let p := gpvSamplePreBoundedIdeal T s hs t bound ht
       let S := gpvBoundedPreimageFinset A bound u
       have hu : castVector w t ᵥ* A = u :=
         gpvCastVector_mpInvertSyndrome_vecMul Abar R (mul_one _) u
       gpvQuantizePMF S p
         (fun e he => (gpvMem_boundedPreimageFinset_iff A bound u e).mpr
-          (And.symm (gpvSamplePreBounded_support T s hs hu bound ht he)))
+          (And.symm (gpvSamplePreBoundedIdeal_support T s hs hu bound ht he)))
         t ((gpvMem_boundedPreimageFinset_iff A bound u t).mpr ⟨ht, hu⟩) N hN
     else
       pure t
 
-/-- **Upgrading `DualRegev.GPVTrapdoor`**: whenever `max 1 (n * w * η_R) ≤ bound`, the concrete
-quantized-Gaussian sampler `gpvMPTrapdoor` satisfies worst-case
-`DualRegev.GPVTrapdoor.SamplesShortPreimages bound`. -/
-theorem gpvMPTrapdoor_samplesShortPreimages (n mbar w η_R bound N : ℕ) (hN : 0 < N)
+/-- Key-generation specification of `gpvMPTrapdoorIdeal`: `(gpvMPTrapdoorIdeal ...).trapGen`
+samples `Abar` uniformly and `R` from `sampleTrapdoorMatrix`, returning
+`(gpvMPToDualRegevMatrix (untaggedMatrix w Abar R), ⟨Abar, R⟩)`. -/
+theorem gpvMPTrapdoorIdeal_trapGen (n mbar w η_R bound N : ℕ) (hN : 0 < N)
+    (s : ℝ) (hs : 0 < s) :
+    (gpvMPTrapdoorIdeal n mbar w η_R bound N hN s hs).trapGen = do
+      let Abar ← LWE.sampleMatrix n mbar w
+      let R ← sampleTrapdoorMatrix mbar n w η_R
+      return (gpvMPToDualRegevMatrix (untaggedMatrix w Abar R), ⟨Abar, R⟩) := by
+  unfold gpvMPTrapdoorIdeal
+  rfl
+
+/-- Support characterization of `(gpvMPTrapdoorIdeal ...).trapGen`: `(A, dat)` is supported iff
+every entry of `dat.R` has magnitude at most `η_R` and
+`A = gpvMPToDualRegevMatrix (untaggedMatrix w dat.Abar dat.R)`. -/
+theorem mem_support_gpvMPTrapdoorIdeal_trapGen_iff (n mbar w η_R bound N : ℕ) (hN : 0 < N)
+    (s : ℝ) (hs : 0 < s)
+    (A : Matrix (Fin (mbar + n * w)) (Fin n) (ZMod (2 ^ w)))
+    (dat : GPVMPTrapdoorData n mbar w) :
+    (A, dat) ∈
+        (ProbComp.eval (gpvMPTrapdoorIdeal n mbar w η_R bound N hN s hs).trapGen).support ↔
+      (∀ j p, (dat.R j p).natAbs ≤ η_R) ∧
+        A = gpvMPToDualRegevMatrix (untaggedMatrix w dat.Abar dat.R) := by
+  rcases dat with ⟨Abar₀, R₀⟩
+  simp only [gpvMPTrapdoorIdeal_trapGen, ProbComp.eval_bind, ProbComp.eval_pure,
+    LWE.eval_sampleMatrix, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff,
+    Cslib.Probability.PMF.mem_support_uniformOfFintype, true_and,
+    mem_support_sampleTrapdoorMatrix_iff, Prod.mk.injEq, GPVMPTrapdoorData.mk.injEq]
+  exact ⟨fun ⟨Abar, R, hR, hA, hAbar, hR_eq⟩ => by
+      subst hAbar hR_eq
+      exact ⟨hR, hA⟩,
+    fun ⟨hR, hA⟩ => ⟨Abar₀, R₀, hR, hA, rfl, rfl⟩⟩
+
+/-- Idealized `DualRegev.GPVTrapdoor.SamplesShortPreimages` support guarantee: whenever
+`max 1 (n * w * η_R) ≤ bound`, the noncomputable finite-table quantized sampler
+`gpvMPTrapdoorIdeal` outputs preimages satisfying `castVector w e ᵥ* A = u` and
+`∀ i, (e i).natAbs ≤ bound`. -/
+theorem gpvMPTrapdoorIdeal_samplesShortPreimages (n mbar w η_R bound N : ℕ) (hN : 0 < N)
     (s : ℝ) (hs : 0 < s) (hbound : max 1 (n * w * η_R) ≤ bound) :
-    (gpvMPTrapdoor n mbar w η_R bound N hN s hs).SamplesShortPreimages bound := by
+    (gpvMPTrapdoorIdeal n mbar w η_R bound N hN s hs).SamplesShortPreimages bound := by
   intro keys hkeys u e he
-  supp_cases hkeys [gpvMPTrapdoor, LWE.eval_sampleMatrix, mem_support_sampleTrapdoorMatrix_iff] with
-    ⟨Abar, R, hR, rfl⟩
+  supp_cases hkeys [gpvMPTrapdoorIdeal, LWE.eval_sampleMatrix, mem_support_sampleTrapdoorMatrix_iff]
+    with ⟨Abar, R, hR, rfl⟩
   have ht : ∀ i, (gpvMPInvertSyndrome (1 : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))) R u i).natAbs ≤
       bound := fun i => (gpvNatAbs_mpInvertSyndrome_le 1 R hR u i).trans hbound
-  dsimp only [gpvMPTrapdoor] at he
+  dsimp only [gpvMPTrapdoorIdeal] at he
   rw [dite_eq_left ht] at he
   have hmem := gpvSupport_quantizePMF_subset _ _ _ _ _ N hN he
   exact And.symm ((gpvMem_boundedPreimageFinset_iff _ bound u e).mp hmem)
 
-/-- Closeness of `gpvMPTrapdoor.samplePre` to the exact coset discrete Gaussian
-`gpvCosetGaussian`, decomposing into quantization error `(2 * bound + 1) ^ m / N`, truncation tail
-error, and `SampleD` smoothing error `1 - ((1 - ε) / (1 + ε)) ^ m`. -/
-theorem gpvMPTrapdoor_samplePre_closeTo_cosetGaussian (n mbar w η_R bound N : ℕ) (hN : 0 < N)
-    (s : ℝ) (hs : 0 < s) (hbound : max 1 (n * w * η_R) ≤ bound)
+/-- Idealized `PMF`-level closeness step: `(gpvMPTrapdoorIdeal ...).samplePre` is within
+quantization error `(2 * bound + 1) ^ m / N`, truncation tail of `gpvSamplePreIdeal`, and `SampleD`
+smoothing error `1 - ((1 - ε) / (1 + ε)) ^ m` of the exact coset discrete Gaussian
+`gpvCosetGaussian` (PPT realization and MP12 Gram–Schmidt norm bound remain tracked in `#6861`,
+`#1213`, and `#640`). -/
+theorem gpvMPTrapdoorIdeal_samplePre_closeTo_cosetGaussian (n mbar w η_R bound N : ℕ)
+    (hN : 0 < N) (s : ℝ) (hs : 0 < s) (hbound : max 1 (n * w * η_R) ≤ bound)
     {A : Matrix (Fin (mbar + n * w)) (Fin n) (ZMod (2 ^ w))}
     {Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w))}
     {R : Matrix (Fin mbar) (Fin n × Fin w) ℤ}
     (hkeys : (A, ⟨Abar, R⟩) ∈
-      (ProbComp.eval (gpvMPTrapdoor n mbar w η_R bound N hN s hs).trapGen).support)
+      (ProbComp.eval (gpvMPTrapdoorIdeal n mbar w η_R bound N hN s hs).trapGen).support)
     (u : Fin n → ZMod (2 ^ w)) (ε : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
     (hη : ∀ i : Fin (mbar + n * w), ZLattice.smoothingParameter ZLattice.intLatticeReal ε ≤
       s / ‖gramSchmidt ℝ (gpvMPFullBasis Abar R (mul_one _)).vecs i‖) :
     let t := gpvMPInvertSyndrome (1 : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))) R u
     let T := gpvMPFullBasis Abar R (mul_one _)
-    CloseTo (ProbComp.eval ((gpvMPTrapdoor n mbar w η_R bound N hN s hs).samplePre ⟨Abar, R⟩ u))
+    CloseTo
+      (ProbComp.eval ((gpvMPTrapdoorIdeal n mbar w η_R bound N hN s hs).samplePre ⟨Abar, R⟩ u))
       (gpvCosetGaussian A s hs t)
       (ENNReal.ofReal (((2 * bound + 1 : ℕ) ^ (mbar + n * w) : ℝ) / (N : ℝ)) +
-        (gpvSamplePre T s hs t).toOuterMeasure {e | ∀ i, (e i).natAbs ≤ bound}ᶜ +
+        (gpvSamplePreIdeal T s hs t).toOuterMeasure {e | ∀ i, (e i).natAbs ≤ bound}ᶜ +
         ENNReal.ofReal (1 - ((1 - ε) / (1 + ε)) ^ (mbar + n * w))) := by
-  supp_cases hkeys [gpvMPTrapdoor, LWE.eval_sampleMatrix, mem_support_sampleTrapdoorMatrix_iff] with
-    ⟨Abar', R', hR, hA, hdat⟩
+  supp_cases hkeys [gpvMPTrapdoorIdeal, LWE.eval_sampleMatrix, mem_support_sampleTrapdoorMatrix_iff]
+    with ⟨Abar', R', hR, hA, hdat⟩
   obtain ⟨hAbar, hR_eq⟩ := GPVMPTrapdoorData.mk.inj hdat
   subst hA
   subst hAbar
@@ -1008,21 +1053,22 @@ theorem gpvMPTrapdoor_samplePre_closeTo_cosetGaussian (n mbar w η_R bound N : �
   have hcard : ((gpvBoundedPreimageFinset
       (gpvMPToDualRegevMatrix (untaggedMatrix w Abar R)) bound u).card : ℝ) ≤
       ((2 * bound + 1 : ℕ) ^ (mbar + n * w) : ℝ) := by
-    exact_mod_cast (Finset.card_filter_le _ _).trans_eq (gpvCard_boundedBoxFinset _ _)
+    exact_mod_cast (Finset.card_filter_le _ _).trans_eq
+      ((card_intBox bound).trans (by simp only [Fintype.card_fin]))
   have hquant : CloseTo
-      (ProbComp.eval ((gpvMPTrapdoor n mbar w η_R bound N hN s hs).samplePre ⟨Abar, R⟩ u))
-      (gpvSamplePreBounded T s hs t bound ht)
+      (ProbComp.eval ((gpvMPTrapdoorIdeal n mbar w η_R bound N hN s hs).samplePre ⟨Abar, R⟩ u))
+      (gpvSamplePreBoundedIdeal T s hs t bound ht)
       (ENNReal.ofReal (((2 * bound + 1 : ℕ) ^ (mbar + n * w) : ℝ) / (N : ℝ))) := by
-    dsimp only [gpvMPTrapdoor]
+    dsimp only [gpvMPTrapdoorIdeal]
     rw [dite_eq_left ht]
     refine (gpvCloseTo_quantizePMF _ _ _ _ _ N hN).symm.mono ?_
     exact ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right hcard (Nat.cast_nonneg N))
-  have hfilt := (gpvSamplePreBounded_closeTo_samplePre T s hs t bound ht).symm
-  have hcos : CloseTo (gpvSamplePre T s hs t)
+  have hfilt := (gpvSamplePreBoundedIdeal_closeTo_samplePreIdeal T s hs t bound ht).symm
+  have hcos : CloseTo (gpvSamplePreIdeal T s hs t)
       (gpvCosetGaussian (gpvMPToDualRegevMatrix (untaggedMatrix w Abar R)) s hs t)
       (ENNReal.ofReal (1 - ((1 - ε) / (1 + ε)) ^ (mbar + n * w))) :=
-    gpvSamplePre_closeTo_cosetGaussian T s hs ε hε0 hε1 hη t
-  game_trans [gpvSamplePreBounded T s hs t bound ht, gpvSamplePre T s hs t]
+    gpvSamplePreIdeal_closeTo_cosetGaussian T s hs ε hε0 hε1 hη t
+  game_trans [gpvSamplePreBoundedIdeal T s hs t bound ht, gpvSamplePreIdeal T s hs t]
     using [hquant, hfilt, hcos]
 
 end BoundedAndTrapdoor

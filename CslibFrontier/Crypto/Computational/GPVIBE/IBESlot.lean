@@ -22,17 +22,17 @@ import CslibFrontier.Tactic.SuppCases
 
 This module proves the exact game equivalences transforming the target-slot guessing game
 `gpvIBEGame4` into the pre-sampled target-slot game `gpvIBEGamePreSlot` for the Dual-Regev IBE
-reduction ([GentryPeikertVaikuntanathan2008], Section 7.2):
+reduction ([GentryPeikertVaikuntanathan2008]):
 
 1. `gpvIBE_game4_eq_game4a`: replaces passive tracking of target-identity extraction with active
    abort (`gpvGame4aHandler2`).
 2. `gpvIBE_game4a_eq_preSlot`: pre-samples the target-slot digest `uSlot` up front and plugs it
    into slot `iStar` via `gpvGame4bHandler1`.
 
-Machine-level PPT realization, concrete `gpvMPTrapdoor` instantiation, and source-checked
+Machine-level PPT realization, concrete `gpvMPTrapdoorIdeal` instantiation, and source-checked
 `CslibFrontierResults/` registration are deferred in #13801 alongside #6861, #1213, and #640.
-(Bibliographic metadata only was checked for Section 7.2; the full source PDF was not inspected
-locally.)
+(Bibliographic metadata only was checked; the full source PDF for the IBE construction was not
+inspected locally.)
 
 ## Main definitions
 

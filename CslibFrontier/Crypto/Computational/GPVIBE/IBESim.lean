@@ -21,23 +21,23 @@ import CslibFrontier.Tactic.SuppCases
 
 This module formalizes an idealized fixed-parameter `PMF` / `OracleComp` adaptive random-oracle
 IND-ID-CPA game `gpvIBEGame` toward the Dual-Regev IBE scheme customarily attributed to
-[GentryPeikertVaikuntanathan2008] (Section 7.2), together with the first game hops reducing
+[GentryPeikertVaikuntanathan2008], together with the first game hops reducing
 `gpvIBEGame` to the target-slot guessing game `gpvIBEGame4`:
 
 1. `gpvIBE_hop03_advantage_le`: replaces `T.samplePre` by `gpvCondPre D A`, `T.trapGen.fst` by
    uniform `A`, and uniform digests by `gpvSyndromeDist D A`.
 2. `gpvIBE_game3_eq_mul_game4`: exact `(q_1 + 1)` target-slot guessing identity.
 
-Scope notes relative to [GentryPeikertVaikuntanathan2008], Section 7.2:
+Scope notes relative to [GentryPeikertVaikuntanathan2008]:
 * Encryption uses Dual-Regev mod `2 ^ w` with centered-binomial errors (`LWE.noiseLaw w η`) rather
   than general modulus `q` and discrete-Gaussian noise.
 * `gpvIBEHandler` memoizes `Extract(id)` per identity in `kCache` (in contrast to stateless
   `gpvIBE.keyGen`), which is necessary in multi-query adaptive ROM security so repeated
   `Extract(id)` queries return identical keys and do not leak independent kernel preimages.
-* Machine-level PPT realization (`IsOraclePPT` / `IsPPT`), concrete `gpvMPTrapdoor` instantiation,
-  and source-checked `CslibFrontierResults/` registration are deferred in #13801 alongside #6861,
-  #1213, and #640. (Bibliographic metadata only was checked for Section 7.2; the full source PDF
-  was not inspected locally.)
+* Machine-level PPT realization (`IsOraclePPT` / `IsPPT`), concrete `gpvMPTrapdoorIdeal`
+  instantiation, and source-checked `CslibFrontierResults/` registration are deferred in #13801
+  alongside #6861, #1213, and #640. (Bibliographic metadata only was checked; the full source PDF
+  for the IBE construction was not inspected locally.)
 
 ## Main definitions
 
@@ -146,7 +146,7 @@ short preimages). -/
               if (st₂.kCache.lookup idStar).isSome then false else b
 
 /-- The idealized fixed-parameter adaptive ROM IND-ID-CPA security game for `gpvIBE T η`
-([GentryPeikertVaikuntanathan2008], Section 7.2), using `T.trapGen`, memoized `T.samplePre`, and
+([GentryPeikertVaikuntanathan2008]), using `T.trapGen`, memoized `T.samplePre`, and
 mod-`2 ^ w` centered-binomial `DualRegev.encrypt η` for query-bounded adversaries. -/
 @[expose] noncomputable def gpvIBEGame {n m w : ℕ} {Trapdoor ID : Type} [DecidableEq ID]
     (T : GPVTrapdoor n m w Trapdoor) (η : ℕ) (adv : GPVIBEAdversary n m w ID) (bit : Bool) :

@@ -14,8 +14,7 @@ public import CslibFrontier.Crypto.Computational.GPVIBE.IBE
 
 Root module re-exporting the idealized fixed-parameter `PMF` / `OracleComp` intermediate steps
 toward the adaptive random-oracle security proof and `IBE` scheme for the
-Gentry–Peikert–Vaikuntanathan Dual-Regev IBE construction ([GentryPeikertVaikuntanathan2008],
-Section 7.2):
+Gentry–Peikert–Vaikuntanathan Dual-Regev IBE construction ([GentryPeikertVaikuntanathan2008]):
 
 * `CslibFrontier.Crypto.Computational.GPVIBE.IBESim`: adaptive ROM game `gpvIBEGame`, preimage
   and syndrome hops `gpvIBE_hop03_advantage_le`, and target-slot guess identity
@@ -29,7 +28,7 @@ Section 7.2):
   (`gpvIBE_correct`), and idealized concrete adaptive ROM IND-ID-CPA step
   (`gpvIBE_ideal_ind_id_cpa_advantage_le`).
 
-PPT word-level `IsOraclePPT` / `IsPPT` realization, concrete `gpvMPTrapdoor` instantiation, and
-primary-source verification / `CslibFrontierResults/` registration remain tracked in #13801
+PPT word-level `IsOraclePPT` / `IsPPT` realization, concrete `gpvMPTrapdoorIdeal` instantiation,
+and primary-source verification / `CslibFrontierResults/` registration remain tracked in #13801
 alongside #6861, #1213, and #640.
 -/

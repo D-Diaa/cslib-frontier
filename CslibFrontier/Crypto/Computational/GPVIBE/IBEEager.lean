@@ -21,7 +21,7 @@ import CslibFrontier.Tactic.UniformRelabel
 
 This module defines the `noncomputable` eager non-target simulator and the explicit
 `noncomputable` `(m + 1)`-sample Decision-LWE distinguisher `gpvIBELWEAdv` for the idealized
-Gentry–Peikert–Vaikuntanathan Dual-Regev IBE step ([GentryPeikertVaikuntanathan2008], Section 7.2),
+Gentry–Peikert–Vaikuntanathan Dual-Regev IBE step ([GentryPeikertVaikuntanathan2008]),
 proving that the bit-guessing advantage of `gpvIBEGamePreSlot` with uniform target digests is at
 most `2 * gpvIBELWEProb η q_1 D adv`.
 
@@ -43,7 +43,7 @@ deferred in #13801 alongside #6861, #1213, and #640.
 ## References
 
 * [C. Gentry, C. Peikert, and V. Vaikuntanathan, *Trapdoors for Hard Lattices and New
-  Cryptographic Constructions*, STOC 2008, Section 7.2][GentryPeikertVaikuntanathan2008].
+  Cryptographic Constructions*][GentryPeikertVaikuntanathan2008].
 -/
 
 public section
@@ -366,7 +366,8 @@ private theorem gpvSimCache_step_joint {α : Type} (D : PMF (Fin m → ℤ))
   refine PMF.bind_congr_on_support _ _ _ fun c' hc' => ?_
   rw [hout c' hc']
   have hj := congrArg (fun p : PMF ((Fin n → ZMod (2 ^ w)) × (Fin m → ℤ)) =>
-    p.map fun pe => (proj pe, ((id, (pe.1, some pe.2)) :: c', ab))) (gpvBind_condPre_eq_joint D A)
+    p.map fun pe => (proj pe, ((id, (pe.1, some pe.2)) :: c', ab)))
+      (PMF.bind_conditionalSnd (gpvJointDist D A))
   simpa [gpvJointDist, PMF.map_bind, PMF.map_comp, Function.comp_def] using hj
 
 private theorem gpvSimCache_step_inl_some_false (D : PMF (Fin m → ℤ))
