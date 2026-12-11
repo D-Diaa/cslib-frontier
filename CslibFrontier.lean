@@ -8179,6 +8179,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Selective
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBTreeProg.Descend
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.DrawingProfiles
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Security
+public import CslibFrontier.Foundations.BooleanAnalysis.PTFIntegerWeight.BoundaryElimination
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.AndreevTruncatedCircuit
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Word.TypingPolyTime
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.FibonacciHeap.Consolidate
