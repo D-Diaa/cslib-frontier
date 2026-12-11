@@ -4923,6 +4923,7 @@ public import CslibFrontier.Tactic.LogSpace.Init
 public import CslibFrontier.MachineLearning.StatisticalQuery.Basic
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.CanonicalReplay
 public import CslibFrontier.Foundations.Data.List.MaskSelect
+public import CslibFrontier.GameTheory.FairDivision.Indivisible.Assignment
 public import CslibFrontier.Crypto.Primitives.PRG.SpectrallyScheduledINW
 public import CslibFrontier.Crypto.Protocols.PerfectSecrecy.ShannonCiphers
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.Characterization
@@ -6772,6 +6773,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.Pr
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.QueryMachine.CallSpace
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.HoffmanSingletonMooreAndFriendship
 public import CslibFrontier.Algorithms.Reachability.MinIsolation.Generator
+public import CslibFrontier.GameTheory.FairDivision.Indivisible.MMSFourAgents
 public import CslibFrontier.Computability.Communication.Distributional
 public import CslibFrontier.Algorithms.ExactTriangle.Defs
 public import CslibFrontier.Foundations.Probability.Multilinear.InvarianceLipschitz
