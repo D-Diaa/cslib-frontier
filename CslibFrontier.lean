@@ -219,6 +219,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Bo
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.TwoMask
 public import CslibFrontier.Logics.Propositional.CNF.ThreeCNF.Exact
 public import CslibFrontier.Computability.Complexity.Classes.Counting.GapSubring
+public import CslibFrontier.Crypto.Primitives.PRG.WeightedRichardson.CayleyTower
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.DegreeLifts
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.Prefix
 public import CslibFrontier.Foundations.Order.BoundedPotential.Product
@@ -6148,6 +6149,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.Po
 public import CslibFrontier.Algorithms.Lean.MaxFlow.CapacitatedBipartite
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.NotBot.Hybrids
 public import CslibFrontier.Algorithms.Lean.EdgeCSP.Blossom.Projection
+public import CslibFrontier.Crypto.Primitives.PRG.WeightedRichardson.Construction
 public import CslibFrontier.Crypto.Primitives.UHF.XorHash.Word
 public import CslibFrontier.DataStructure.AVLTree.PointerMachine.Representation
 public import CslibFrontier.Computability.WordRAM.Word
@@ -10944,6 +10946,7 @@ public import CslibFrontier.Computability.DecisionTree.AffineScore
 public import CslibFrontier.DataStructure.PriorityQueue.WordRAM.FibonacciHeap.BasicOps
 public import CslibFrontier.Probability.MarkovChain.MetricSmoothing
 public import CslibFrontier.Computability.Complexity.Classes.AverageCase.Collapse
+public import CslibFrontier.Crypto.Primitives.PRG.WeightedRichardson.Basic
 public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Truncation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.UnaryMachines
 public import CslibFrontier.Logics.Propositional.Frege.PHPSwitching
@@ -11185,6 +11188,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Machine.Combinators
 public import CslibFrontier.Foundations.Quantum.ErrorCorrection.WeightEnumerator
 public import CslibFrontier.Algorithms.Lean.Huffman.Alphabetic.GarsiaWachs
 public import CslibFrontier.Logics.SecondOrder.Alternation
+public import CslibFrontier.Crypto.Primitives.PRG.WeightedRichardson.ErrorReduction
 public import CslibFrontier.Foundations.Geometry.SegmentSign
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Estimates
 public import CslibFrontier.Foundations.Data.Nat.Choose.PrimePowerDvd
