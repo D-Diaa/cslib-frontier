@@ -365,9 +365,11 @@ private theorem gpvSimCache_step_joint {α : Type} (D : PMF (Fin m → ℤ))
   rw [PMF.bind_comm]
   refine PMF.bind_congr_on_support _ _ _ fun c' hc' => ?_
   rw [hout c' hc']
+  have hcond :
+      (gpvSyndromeDist D A).bind (fun u => (gpvCondPre D A u).map (u, ·)) = gpvJointDist D A :=
+    PMF.bind_conditionalSnd (gpvJointDist D A)
   have hj := congrArg (fun p : PMF ((Fin n → ZMod (2 ^ w)) × (Fin m → ℤ)) =>
-    p.map fun pe => (proj pe, ((id, (pe.1, some pe.2)) :: c', ab)))
-      (PMF.bind_conditionalSnd (gpvJointDist D A))
+    p.map fun pe => (proj pe, ((id, (pe.1, some pe.2)) :: c', ab))) hcond
   simpa [gpvJointDist, PMF.map_bind, PMF.map_comp, Function.comp_def] using hj
 
 private theorem gpvSimCache_step_inl_some_false (D : PMF (Fin m → ℤ))

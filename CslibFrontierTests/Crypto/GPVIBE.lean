@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Crypto.Computational.GPVIBE
 import CslibFrontier.Crypto.Computational.LWE.DualRegev.Security
+import CslibFrontier.Crypto.Computational.LWE.Trapdoor.SamplePre
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Tactic.SuppCases
 
