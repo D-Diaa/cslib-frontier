@@ -10,7 +10,6 @@ module
 import CslibFrontier.Crypto.Computational.LWE.Trapdoor.SamplePre
 import CslibFrontier.Foundations.Probability.Gaussian.CenteredTail
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Tactic.FinCases
 
@@ -124,9 +123,7 @@ private theorem eta_sixteenth_le_two :
 private theorem gpvZeroVecs_norm_le_three (j : Fin (1 + 1 * 2)) :
     ‖(gpvMPFullBasis (0 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2)))
       (0 : Matrix (Fin 1) (Fin 1 × Fin 2) ℤ) (mul_one _)).vecs j‖ ≤ 3 := by
-  have hW : gadgetDecompMatrix 2 (-(1 * (0 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2))))) = 0 := by
-    ext ⟨i, k⟩ c
-    simp [gadgetDecompMatrix, gadgetDecomp, GSW.bitDecomp]
+  let W := gadgetDecompMatrix 2 (-(1 * (0 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2)))))
   have hext : extendedGadgetBasis 2 (0 : Matrix (Fin 1) (Fin 1 × Fin 2) ℤ) =
       Matrix.fromRows 0 (gadgetBasis 2) := by
     rw [extendedGadgetBasis_eq_fromRows, Matrix.zero_mul]
@@ -137,14 +134,14 @@ private theorem gpvZeroVecs_norm_le_three (j : Fin (1 + 1 * 2)) :
       (finSumFinEquiv.symm.trans (Equiv.sumCongr finProdFinEquiv.symm (Equiv.refl _)))
   have hsq : ‖(gpvMPFullBasis (0 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2)))
       (0 : Matrix (Fin 1) (Fin 1 × Fin 2) ℤ) (mul_one _)).vecs j‖ ^ 2 ≤ (9 : ℝ) := by
-    rw [gpvMPFullBasis_vecs, hW, Matrix.zero_mul, add_zero, hext, PiLp.norm_sq_eq_of_L2]
+    rw [gpvMPFullBasis_vecs, Matrix.zero_mul, add_zero, hext, PiLp.norm_sq_eq_of_L2]
     simp only [gpvIntToEuclid, Real.norm_eq_abs, sq_abs]
     change (∑ i : Fin (1 + 1 * 2),
       ((Matrix.fromCols (Matrix.fromRows (0 : Matrix (Fin 1) (Fin 1 × Fin 2) ℤ) (gadgetBasis 2))
-        (Matrix.fromRows (1 : Matrix (Fin 1) (Fin 1) ℤ) 0) (eR i) (eC j) : ℤ) : ℝ) ^ 2) ≤ 9
+        (Matrix.fromRows (1 : Matrix (Fin 1) (Fin 1) ℤ) W) (eR i) (eC j) : ℤ) : ℝ) ^ 2) ≤ 9
     rw [Fintype.sum_equiv eR _ (fun r =>
       ((Matrix.fromCols (Matrix.fromRows (0 : Matrix (Fin 1) (Fin 1 × Fin 2) ℤ) (gadgetBasis 2))
-        (Matrix.fromRows (1 : Matrix (Fin 1) (Fin 1) ℤ) 0) r (eC j) : ℤ) : ℝ) ^ 2)
+        (Matrix.fromRows (1 : Matrix (Fin 1) (Fin 1) ℤ) W) r (eC j) : ℤ) : ℝ) ^ 2)
       (fun _ => rfl), Fintype.sum_sum_type]
     cases hc : eC j with
     | inl p =>
@@ -155,10 +152,19 @@ private theorem gpvZeroVecs_norm_le_three (j : Fin (1 + 1 * 2)) :
         exact_mod_cast sum_sq_gadgetBasis_col_le_five 2 p).trans (by norm_num)
     | inr k =>
       simp only [Matrix.fromCols_apply_inr, Matrix.fromRows_apply_inl,
-        Matrix.fromRows_apply_inr, Matrix.zero_apply, Int.cast_zero, ne_eq, OfNat.ofNat_ne_zero,
-        not_false_eq_true, zero_pow, Finset.sum_const_zero, add_zero, Matrix.one_apply]
+        Matrix.fromRows_apply_inr, Matrix.one_apply]
       rw [Fin.sum_univ_one, Fin.eq_zero k]
-      norm_num
+      have hW_sq : ∑ q : Fin 1 × Fin 2, ((W q 0 : ℤ) : ℝ) ^ 2 ≤ 2 := by
+        have hterm (q : Fin 1 × Fin 2) : ((W q 0 : ℤ) : ℝ) ^ 2 ≤ 1 := by
+          have habs : |(W q 0 : ℝ)| ≤ 1 := by
+            rw [← Int.cast_abs, Int.abs_eq_natAbs]
+            exact_mod_cast natAbs_gadgetDecompMatrix_le_one 2 _ q 0
+          rw [← sq_abs]
+          exact pow_le_one₀ (abs_nonneg _) habs
+        calc ∑ q : Fin 1 × Fin 2, ((W q 0 : ℤ) : ℝ) ^ 2
+            ≤ ∑ _q : Fin 1 × Fin 2, (1 : ℝ) := Finset.sum_le_sum fun q _ => hterm q
+          _ = 2 := by norm_num
+      linarith [show ((if (0 : Fin 1) = 0 then (1 : ℤ) else 0 : ℤ) : ℝ) ^ 2 = 1 by norm_num]
   nlinarith [norm_nonneg ((gpvMPFullBasis (0 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2)))
     (0 : Matrix (Fin 1) (Fin 1 × Fin 2) ℤ) (mul_one _)).vecs j)]
 
@@ -179,8 +185,8 @@ private theorem gpvZero_hη (i : Fin (1 + 1 * 2)) :
         div_le_div_of_nonneg_left (by norm_num) hpos hnorm
 
 private theorem gpvZero_tail_exp_le :
-    let A := gpvMPToDualRegevMatrix (untaggedMatrix 2 (0 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2)))
-      (0 : Matrix (Fin 1) (Fin 1 × Fin 2) ℤ))
+    let A := gpvMPToDualRegevMatrix (taggedMatrix 2 (0 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2)))
+      (0 : Matrix (Fin 1) (Fin 1 × Fin 2) ℤ) 1)
     Real.exp (-Real.pi * (1 / (6 : ℝ) ^ 2 - 1 / (12 : ℝ) ^ 2) * (16 : ℝ) ^ 2) *
       (ZLattice.gaussianMass (gpvKernelLattice A) 12 0 /
         ZLattice.gaussianMass (gpvKernelLattice A) 6 0) ≤ 1 / 1000 := by
@@ -237,7 +243,7 @@ private theorem gpvZero_tail_le :
     dsimp only [t]
     rw [gpvMPInvertSyndrome, invertSyndrome, liftPreimage]
     cases finSumFinEquiv.symm.trans (Equiv.sumCongr (Equiv.refl _) finProdFinEquiv.symm) i <;>
-      simp [gadgetDecomp, GSW.bitDecomp]
+      simp [gadgetDecomp, Homomorphic.GSW.bitDecomp]
   have hzero : gpvIntToEuclid (0 : Fin (1 + 1 * 2) → ℤ) = 0 := by
     ext i
     simp [gpvIntToEuclid]
@@ -247,7 +253,9 @@ private theorem gpvZero_tail_le :
     change ¬ ∀ i, (e i).natAbs ≤ 15 at he
     push Not at he
     obtain ⟨i, hi⟩ := he
-    have h1 : (16 : ℝ) ≤ |(e i : ℝ)| := by exact_mod_cast (by omega : (16 : ℤ) ≤ |e i|)
+    have h1 : (16 : ℝ) ≤ |(e i : ℝ)| := by
+      rw [← Int.cast_abs, Int.abs_eq_natAbs]
+      exact_mod_cast (by omega : 16 ≤ (e i).natAbs)
     have h2 : |(e i : ℝ)| ≤ ‖gpvIntToEuclid e‖ := by
       simpa only [gpvIntToEuclid, Real.norm_eq_abs] using PiLp.norm_apply_le (gpvIntToEuclid e) i
     exact h1.trans h2
