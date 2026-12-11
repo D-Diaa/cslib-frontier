@@ -2907,6 +2907,7 @@ public import CslibFrontier.Computability.Distributed.RingElection.Peterson
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Compactness
 public import CslibFrontier.Algorithms.WordRAM.ThreeSum.Host.Callee
 public import CslibFrontier.Algorithms.Lean.CDCL.VSIDS
+public import CslibFrontier.Computability.Complexity.Classes.O2P.RenWilliams.UniversalGen.Compression
 public import CslibFrontier.Languages.Probabilistic.Iteration.Chain
 public import CslibFrontier.Crypto.Computational.Encryption.CCAToCPA
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.DeterministicTransitiveClosure.Compile
@@ -8813,6 +8814,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGrap
 public import CslibFrontier.Foundations.Quantum.ErrorCorrection.QuantumSingleton
 public import CslibFrontier.Computability.Circuit.Quantum.Reversible.Sampling.Resources
 public import CslibFrontier.Foundations.Data.BitString.Single
+public import CslibFrontier.Computability.Complexity.Classes.O2P.RenWilliams.UniversalGen.PolyTime
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.InitialVectorCorrect
 public import CslibFrontier.Crypto.Protocols.PKE.ExplicitCoin.Correctness
 public import CslibFrontier.Computability.Circuit.Quantum.Oracle.Basic
@@ -11944,6 +11946,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.HennieStearn
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelTick.Stage34
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.MetricOracle
 public import CslibFrontier.Crypto.Computational.BGN
+public import CslibFrontier.Computability.Complexity.Classes.O2P.RenWilliams.UniversalGen.Code
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Alternating.Game
 public import CslibFrontier.Foundations.Combinatorics.ImprovedSunflower
 public import CslibFrontier.Logics.Propositional.CuttingPlanes.SemanticLowerBound
@@ -14208,6 +14211,7 @@ public import CslibFrontier.Crypto.Computational.GGM.Evaluation
 public import CslibFrontier.Computability.BSS.AlgTree
 public import CslibFrontier.Crypto.Protocols.PolynomialCommitment.LigeroProximity
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.SignLabelEvaluation
+public import CslibFrontier.Computability.Complexity.Classes.O2P.RenWilliams.UniversalGen.Completeness
 public import CslibFrontier.Tactic.PositivityLemma
 public import CslibFrontier.Crypto.Computational.LWE.KeyGen
 public import CslibFrontier.Foundations.Algebra.EngelLieCartan.QBinomialUnimodality
