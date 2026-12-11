@@ -628,32 +628,29 @@ theorem replicated_partialDecrypt_sim_dist_le {d q B_e B_sm : ℕ} [NeZero q]
   refine pivot_partialDecrypt_dist_le S C (replicatedCanonicalHonest_mem_sdiff A S hS C hC)
     scale s ct target_pub e hphase he
     (PMF.uniformOfFintype _) (fun _ => PMF.uniformOfFintype _) (replicateView A C) eff _ _ ?_ ?_
-  · have hreal_map : (PMF.uniformOfFintype (ReplicatedKey A Rq)).bind (fun r =>
-        (piFintype fun _ : ↥(S \ C) => polyUniformPMF d B_sm).map fun e_sm =>
-          (fun i : C => replicatedShareOfAdditive A (replicatedAllShares A r s) i.val,
-           fun i : ↥(S \ C) => partialScaled scale ct (replicatedEffectiveShare A S hS i.val
-             (replicatedShareOfAdditive A (replicatedAllShares A r s) i.val)) (e_sm i))) =
-        ((PMF.uniformOfFintype (ReplicatedKey A Rq)).map (fun r => replicatedAllShares A r s)).bind
+  · have hreal_map : replicatedReal A hempty S hS scale B_sm s ct C =
+        ((PMF.uniformOfFintype (ReplicatedKey A (Negacyclic (ZMod q) d))).map
+            (fun r => replicatedAllShares A r s)).bind
           fun shares => (piFintype fun _ : ↥(S \ C) => polyUniformPMF d B_sm).map fun e_sm =>
             (fun i : C => replicatedShareOfAdditive A shares i.val,
              fun i : ↥(S \ C) => partialScaled scale ct
                (replicatedEffectiveShare A S hS i.val (replicatedShareOfAdditive A shares i.val))
                (e_sm i)) := by
-      rw [_root_.PMF.bind_map]; rfl
-    rw [replicatedReal]
-    simp only [replicatedAccessScheme, replicatedShare_eq_ofAdditive]
+      simp only [replicatedReal, replicatedAccessScheme, replicatedShare_eq_ofAdditive,
+        _root_.PMF.bind_map, Function.comp_def]
     rw [hreal_map, replicatedAllShares_uniform_eq A hempty C hC s, _root_.PMF.bind_bind]
     refine congrArg _ (funext fun vis => ?_)
     rw [_root_.PMF.bind_map]
     refine congrArg _ (funext fun hid_rem => ?_)
     dsimp only [Function.comp_apply]
-    congr 1; funext e_sm
+    congr 1
+    funext e_sm
     refine Prod.ext (funext fun ⟨i, hiC⟩ => funext fun ⟨T, hT⟩ => ?_)
       (funext fun ⟨i, hiSC⟩ => congrArg (fun x => partialScaled scale ct x (e_sm ⟨i, hiSC⟩)) ?_)
     · have hT' := (mem_maxUnqualNotMem A i T).mp hT
-      have hTne : T ≠ canonicalHiddenSet A C hC :=
-        fun heq => hT'.2 (heq ▸ subset_canonicalHiddenSet A C hC hiC)
-      simp [replicateView, replicatedShareOfAdditive, replicatedFullShares, replicatedVal, hTne,
+      simp [replicateView, replicatedShareOfAdditive, replicatedFullShares, replicatedVal,
+        (show T ≠ canonicalHiddenSet A C hC from
+          fun heq => hT'.2 (heq ▸ subset_canonicalHiddenSet A C hC hiC)),
         (mem_visibleShares_iff_exists A C T).mpr ⟨hT'.1, i, hiC, hT'.2⟩]
     · simp only [replicatedEffectiveShare, replicatedShareOfAdditive, dite_eq_ite, Subtype.eta]
       rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ (⟨Tstar, hTstar⟩ : maxUnqual A)),
@@ -671,7 +668,8 @@ theorem replicated_partialDecrypt_sim_dist_le {d q B_e B_sm : ℕ} [NeZero q]
       by_cases hih : i = hstar
       · rw [hown, ite_eq_left hih.symm, ite_eq_left hih, replicatedFullShares, dite_eq_left rfl,
           ← heff_sum, hih]
-        dsimp only [eff, hstar]; abel
+        dsimp only [eff, hstar]
+        abel
       · rw [hown, ite_eq_right (Ne.symm hih), ite_eq_right hih, zero_add]
   · rw [replicatedSim, _root_.PMF.bind_map]
     refine congrArg _ (funext fun vis => ?_)
