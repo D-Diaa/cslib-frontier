@@ -5561,6 +5561,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.I
 public import CslibFrontier.Computability.PolyTime.CSP.Edge.Solver.Program
 public import CslibFrontier.Computability.Complexity.Problems.QuantifiedSAT.Parsing
 public import CslibFrontier.Probability.KWiseIndependent.Coupling
+public import CslibFrontier.Computability.Circuit.Boolean.KtTournament.KwProtocol
 public import CslibFrontier.Crypto.Computational.MLDSA.AdaptiveSigningSimulation
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.QMA.AdviceSeparation
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.Certificates
