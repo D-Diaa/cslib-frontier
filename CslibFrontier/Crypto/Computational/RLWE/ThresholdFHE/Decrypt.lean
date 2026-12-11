@@ -272,7 +272,7 @@ theorem sum_replicatedEffectiveShare (A : AccessStructure Party) [DecidablePred 
         ((replicatedAccessScheme A G hempty).share r s i) = s := by
   simp only [replicatedAccessScheme, replicatedShare_eq_ofAdditive,
     replicatedEffectiveShare, replicatedShareOfAdditive, dite_eq_ite, Subtype.eta]
-  rw [sum_replicatedOwner_ite A S hS id (replicatedAllShares A r s),
+  rw [sum_replicatedOwner_ite A S hS (fun x => x) (replicatedAllShares A r s),
     sum_replicatedAllShares A hempty r s]
 
 /-- General monotone access structure threshold BFV decryption correctness: any authorized
