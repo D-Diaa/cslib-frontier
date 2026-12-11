@@ -1475,6 +1475,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Hadamard
 public import CslibFrontier.Languages.Probabilistic.Repeat
 public import CslibFrontier.GameTheory.SocialChoice.SinglePeaked.Tree
 public import CslibFrontier.Foundations.Probability.SpectralPayment
+public import CslibFrontier.Computability.PCP.TwoProverGame.AnchoredCoordinateInformation
 public import CslibFrontier.Crypto.Primitives.SDitH.ExpandSeed
 public import CslibFrontier.Logics.SecondOrder.WordMSO.Schutzenberger
 public import CslibFrontier.Foundations.Data.Nat.Radix.Unique
