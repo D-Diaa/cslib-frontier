@@ -2306,6 +2306,7 @@ public import CslibFrontier.Algorithms.Lean.Submodular.KnapsackGreedy
 public import CslibFrontier.Foundations.Combinatorics.GurvitsMixedDiscriminant
 public import CslibFrontier.Computability.Complexity.Classes.SPP.FewP
 public import CslibFrontier.Crypto.Computational.Encryption.SymmetricCPA
+public import CslibFrontier.Computability.Complexity.CookLevin.Quasilinear.CircuitFact31
 public import CslibFrontier.Computability.PointerMachine.Embedding
 public import CslibFrontier.Computability.WordRAM.PrefixFrame
 public import CslibFrontier.Foundations.Algebra.Polynomial.InterlacingFamilies
@@ -3991,6 +3992,7 @@ public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Unbounded
 public import CslibFrontier.GameTheory.Mechanism.Ironing
 public import CslibFrontier.Probability.SubspaceRankEntropy
 public import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
+public import CslibFrontier.Computability.Complexity.CookLevin.Quasilinear.ClauseBits
 public import CslibFrontier.Probability.Entropy
 public import CslibFrontier.Foundations.Data.BitString.List.Single
 public import CslibFrontier.Crypto.Game.Repeat
@@ -5954,6 +5956,7 @@ public import CslibFrontier.Computability.Complexity.Problems.BoundedSTCON
 public import CslibFrontier.GameTheory.Mechanism.AllPay
 public import CslibFrontier.DataStructure.BPlusTree.OfSortedList
 public import CslibFrontier.Computability.Circuit.Quantum.Oracle.QueryDisturbance
+public import CslibFrontier.Computability.Complexity.Classes.Hierarchy.FineExpUniversalSim
 public import CslibFrontier.Probability.HashFamily.Transport
 public import CslibFrontier.Algorithms.WordRAM.OrthogonalVectors.SplitZetaPartialMatch.QueryExpand
 public import CslibFrontier.Crypto.Computational.PseudorandomGenerator.LFSR
