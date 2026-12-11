@@ -18,7 +18,6 @@ import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Analysis.InnerProductSpace.PiL2
 
 /-!
 # Idealized GPV `SamplePre`, Micciancio–Peikert Kernel Basis, and `DualRegev.GPVTrapdoor`
@@ -475,7 +474,8 @@ theorem gpvMPFullBasis_vecs {n mbar w : ℕ}
           (finSumFinEquiv.symm.trans (Equiv.sumCongr (Equiv.refl _) finProdFinEquiv.symm) i)
           ((finCongr (add_comm mbar (n * w))).trans
             (finSumFinEquiv.symm.trans
-              (Equiv.sumCongr finProdFinEquiv.symm (Equiv.refl _))) j) :=
+              (Equiv.sumCongr finProdFinEquiv.symm (Equiv.refl _))) j) := by
+  unfold gpvMPFullBasis gpvMPBlockBasis gpvMPRightBlock gpvMPIndexEquiv gpvMPColEquiv
   rfl
 
 /-- Deterministic Micciancio–Peikert syndrome inversion transported to `DualRegev` index type
@@ -784,8 +784,8 @@ private def gpvBoundedPreimageFinset {n m w : ℕ} (A : Matrix (Fin m) (Fin n) (
     (e : Fin m → ℤ) :
     e ∈ gpvBoundedPreimageFinset A bound u ↔
       (∀ i, (e i).natAbs ≤ bound) ∧ castVector w e ᵥ* A = u := by
-  simp only [gpvBoundedPreimageFinset, Finset.mem_filter, mem_intBox]
-  exact and_congr_left' (forall_congr' fun _ => by omega)
+  simp only [gpvBoundedPreimageFinset, Finset.mem_filter, mem_intBox, abs_le]
+  exact and_congr_left' (forall_congr' fun _ => ⟨fun _ => by omega, fun _ => by omega⟩)
 
 private def gpvQuantWeight {α : Type} [DecidableEq α] (S : Finset α) (p : PMF α)
     (x₀ : α) (N : ℕ) (x : α) : ℕ :=
@@ -976,7 +976,8 @@ theorem gpvMPTrapdoorIdeal_trapGen (n mbar w η_R bound N : ℕ) (hN : 0 < N)
     (gpvMPTrapdoorIdeal n mbar w η_R bound N hN s hs).trapGen = do
       let Abar ← LWE.sampleMatrix n mbar w
       let R ← sampleTrapdoorMatrix mbar n w η_R
-      return (gpvMPToDualRegevMatrix (untaggedMatrix w Abar R), ⟨Abar, R⟩) :=
+      return (gpvMPToDualRegevMatrix (untaggedMatrix w Abar R), ⟨Abar, R⟩) := by
+  unfold gpvMPTrapdoorIdeal
   rfl
 
 /-- Support characterization of `(gpvMPTrapdoorIdeal ...).trapGen`: `(A, dat)` is supported iff
@@ -990,14 +991,15 @@ theorem mem_support_gpvMPTrapdoorIdeal_trapGen_iff (n mbar w η_R bound N : ℕ)
         (ProbComp.eval (gpvMPTrapdoorIdeal n mbar w η_R bound N hN s hs).trapGen).support ↔
       (∀ j p, (dat.R j p).natAbs ≤ η_R) ∧
         A = gpvMPToDualRegevMatrix (untaggedMatrix w dat.Abar dat.R) := by
-  cases dat
+  rcases dat with ⟨Abar₀, R₀⟩
   simp only [gpvMPTrapdoorIdeal_trapGen, ProbComp.eval_bind, ProbComp.eval_pure,
     LWE.eval_sampleMatrix, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff,
     Cslib.Probability.PMF.mem_support_uniformOfFintype, true_and,
     mem_support_sampleTrapdoorMatrix_iff, Prod.mk.injEq, GPVMPTrapdoorData.mk.injEq]
-  exact ⟨fun ⟨_, _, hR, hA, hAbar, hR_eq⟩ =>
-      ⟨hR_eq ▸ hR, hA.symm.trans (by subst hAbar hR_eq; rfl)⟩,
-    fun ⟨hR, hA⟩ => ⟨_, _, hR, hA.symm, rfl, rfl⟩⟩
+  exact ⟨fun ⟨Abar, R, hR, hA, hAbar, hR_eq⟩ => by
+      subst hAbar hR_eq
+      exact ⟨hR, hA⟩,
+    fun ⟨hR, hA⟩ => ⟨Abar₀, R₀, hR, hA, rfl, rfl⟩⟩
 
 /-- Idealized `DualRegev.GPVTrapdoor.SamplesShortPreimages` support guarantee: whenever
 `max 1 (n * w * η_R) ≤ bound`, the noncomputable finite-table quantized sampler
