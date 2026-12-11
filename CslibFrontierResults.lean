@@ -13,6 +13,7 @@ import CslibFrontierResults.Entries.WeightedLeastSquares
 import CslibFrontierResults.Entries.DecisionTreeRevealment
 import CslibFrontierResults.Entries.RossmanClique
 import CslibFrontierResults.Entries.ExtensiveGames
+import CslibFrontierResults.Entries.Theorem11BoundedDensity
 import CslibFrontierResults.Entries.GurvitsSchrijverMixedDiscriminant
 import CslibFrontierResults.Entries.MarkovBrothersHigher
 import CslibFrontierResults.Entries.ODonnellUncertainty
@@ -63,6 +64,7 @@ import CslibFrontierResults.Entries.PolynomialCalculusSizeDegree
 import CslibFrontierResults.Entries.ProofComplexityGraphIsoAndThreeXOR
 import CslibFrontierResults.Entries.VenkateswaranLogCFL
 import CslibFrontierResults.Entries.HallSubgroupsAndPSL2
+import CslibFrontierResults.Entries.BrentBalance
 import CslibFrontierResults.Entries.SergeevAdditiveMultiplicative
 import CslibFrontierResults.Entries.HopcroftPaulValiant
 import CslibFrontierResults.Entries.MCSPAC0LowerBound
