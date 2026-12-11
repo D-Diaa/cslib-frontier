@@ -77,13 +77,18 @@ theorem sq_l1_sub_uniform_le {α : Type*} [Fintype α] [Nonempty α]
     _ = m * ∑ i : α, v i ^ 2 - 1 := by
         rw [sub_mul, div_mul_cancel₀ _ hm.ne', mul_comm]
 
-/-- A normalized real vector `v : α → ℝ` (`∑ i, v i = 1`, `∑ i ∈ S, v i = 1`) supported on a
-subset `S` of size at most `D` with `1 ≤ D` and `2 * D ≤ |α|` has squared L₂ distance at least
+/-- A normalized real vector `v : α → ℝ` (`∑ i, v i = 1`) concentrating sum `1` on a subset `S`
+(`∑ i ∈ S, v i = 1`) of size at most `D` with `2 * D ≤ |α|` has squared L₂ distance at least
 `(2 * D)⁻¹` from uniform. -/
 theorem inv_two_mul_le_sum_sq_sub_uniform {α : Type*} [Fintype α] [Nonempty α]
     (v : α → ℝ) (S : Finset α) (hsum : ∑ i, v i = 1) (hSsum : ∑ i ∈ S, v i = 1)
-    {D : ℕ} (hDpos : 1 ≤ D) (hSD : S.card ≤ D) (hDM : 2 * D ≤ Fintype.card α) :
+    {D : ℕ} (hSD : S.card ≤ D) (hDM : 2 * D ≤ Fintype.card α) :
     (2 * (D : ℝ))⁻¹ ≤ ∑ i : α, (v i - 1 / (Fintype.card α : ℝ)) ^ 2 := by
+  have hDpos : 1 ≤ D := by
+    by_contra h0
+    have hS0 : S = ∅ := Finset.card_eq_zero.mp (by omega)
+    simp only [hS0, Finset.sum_empty] at hSsum
+    exact zero_ne_one hSsum
   rw [sum_sq_sub_inv_card v hsum]
   have hcs : 1 ≤ (S.card : ℝ) * ∑ i ∈ S, v i ^ 2 := by
     simpa only [hSsum, one_pow] using sq_sum_le_card_mul_sum_sq (s := S) (f := v)

@@ -625,7 +625,7 @@ lemma choose_div_choose_le_exp {M D t : ℕ} (hDM : 2 * D ≤ M) (htM : 2 * t �
 
 /-- Step from `t - 1` to `t` for the hypergeometric ratio `C(M, t) / C(M - D, t)` in the odd
 half-range `2 * (t - 1) < M < 2 * t`, yielding `C(M, t) / C(M - D, t) ≤ exp (9 * D)`. -/
-lemma choose_div_choose_odd_le_exp {M D t : ℕ} (hDM : 2 * D ≤ M) (ht1 : 1 ≤ t)
+lemma choose_div_choose_odd_le_exp {M D t : ℕ} (hDM : 2 * D ≤ M)
     (ht_gt : M < 2 * t) (ht0_lt : 2 * (t - 1) < M) :
     (Nat.choose M t : ℝ) / (Nat.choose (M - D) t : ℝ) ≤ Real.exp (9 * (D : ℝ)) := by
   set d := t - 1
@@ -679,8 +679,8 @@ end BinomialRatio
 
 section DiscreteTailAndSubset
 
-/-- Bernoulli probability `2 * K / |Input|` yielding expected subset size `2 * K` when
-`4 * K ≤ |Input|`. -/
+/-- Bernoulli probability `2 * K / |Input|` yielding expected subset size `2 * K` and
+`p ≤ 1 / 2` when `4 * K ≤ |Input|`. -/
 @[expose] noncomputable def halfMeanCoin (Input : Type*) [Fintype Input] {K : ℕ}
     (hK : 1 ≤ K) (hKN : 4 * K ≤ Fintype.card Input) : unitInterval :=
   ⟨(2 * (K : ℝ)) / Fintype.card Input,
@@ -766,8 +766,6 @@ lemma rademacher_one_sided_tail_ge {α : Type*} [Fintype α] [DecidableEq α]
       fun r : α → Bool => if 2 * ε < Y r then (1 : ℝ) else 0).symm
     simp only [hneg_eq, lt_neg, Fintype.expect_boole] at hcomp
     simpa only [Gpos, Gneg, Fintype.expect_boole] using hcomp.symm
-  have hdisj : Disjoint Gpos Gneg := by
-    rw [Finset.disjoint_filter]; intro r _ h1 h2; linarith
   have hle : (1 / 12 : ℝ) ≤ (Gpos.dens : ℝ) + (Gneg.dens : ℝ) := by
     have h1 := (NNRat.cast_le (K := ℝ)).mpr
       ((Finset.dens_le_dens hsub).trans (Finset.dens_union_le Gpos Gneg))
@@ -776,13 +774,22 @@ lemma rademacher_one_sided_tail_ge {α : Type*} [Fintype α] [DecidableEq α]
     exact h2.trans (h1.trans_eq (NNRat.cast_add _ _))
   linarith
 
-/-- If every subset `A` of size at least `K` (`2 * K ≤ |α|`) satisfies `|∑ x ∈ A, u x| ≤ B * A.card`
-(`0 ≤ B`), then `∑ x : α, |u x| ≤ 3 * B * |α|`. -/
+/-- If every subset `A` of size at least `K` (`2 * K ≤ |α|`) satisfies
+`|∑ x ∈ A, u x| ≤ B * A.card`, then `∑ x : α, |u x| ≤ 3 * B * |α|`. -/
 lemma sum_abs_le_three_mul_of_subset_sum_le {α : Type*} [Fintype α] {u : α → ℝ} {K : ℕ}
-    {B : ℝ} (hB : 0 ≤ B) (hKN : 2 * K ≤ Fintype.card α)
+    {B : ℝ} (hKN : 2 * K ≤ Fintype.card α)
     (hsum : ∀ A : Finset α, K ≤ A.card → |∑ x ∈ A, u x| ≤ B * A.card) :
     ∑ x : α, |u x| ≤ 3 * B * Fintype.card α := by
   classical
+  rcases Nat.eq_zero_or_pos (Fintype.card α) with hcard0 | hpos
+  · have hu : (Finset.univ : Finset α) = ∅ :=
+      Finset.card_eq_zero.mp (by simpa only [Finset.card_univ] using hcard0)
+    simp only [hu, Finset.sum_empty, hcard0, Nat.cast_zero, mul_zero, le_refl]
+  have hall := hsum Finset.univ (by simp only [Finset.card_univ]; omega)
+  simp only [Finset.card_univ] at hall
+  have hB : 0 ≤ B := by
+    have hN1 : (1 : ℝ) ≤ Fintype.card α := by cast_linarith
+    nlinarith [abs_nonneg (∑ x : α, u x)]
   set P := Finset.univ.filter fun x : α => 0 ≤ u x
   set Q := Finset.univ.filter fun x : α => ¬0 ≤ u x
   have hPQ_card : P.card + Q.card = Fintype.card α := by
@@ -803,8 +810,7 @@ lemma sum_abs_le_three_mul_of_subset_sum_le {α : Type*} [Fintype α] {u : α �
     have hsplit := Finset.sum_filter_add_sum_filter_not Finset.univ (fun x : α => 0 ≤ u x) u
     have hneg : ∑ x ∈ Q, u x = -Sneg := by simp only [Sneg, Finset.sum_neg_distrib, neg_neg]
     linarith
-  have hall := hsum Finset.univ (by simp only [Finset.card_univ]; omega)
-  simp only [Finset.card_univ] at hall; rw [hdiff_sum] at hall
+  rw [hdiff_sum] at hall
   have hall_b := abs_le.mp hall
   by_cases hP : K ≤ P.card
   · have hPb := (abs_le.mp (hsum P hP)).2

@@ -441,7 +441,7 @@ private lemma disperser_ratio_lt [Fintype Input] [Nonempty Input] [Fintype Seed]
     N * Nat.choose (M - D) t < Nat.choose M t * K)
 
 /-- Non-asymptotic logarithmic seed lower bound for dispersers (`t`-form) for the
-`0 ≤ ε < ⌊M / 2⌋ / M` guard of [RadhakrishnanTaShma2000, Theorem 1.5(a), p. 4; App. A, pp. 15–16].
+`ε < ⌊M / 2⌋ / M` guard of [RadhakrishnanTaShma2000, Theorem 1.5(a), p. 4; App. A, pp. 15–16].
 Note that `htM : 2 * (⌊ε * M⌋₊ + 1) ≤ M` requires `ε < ⌊M / 2⌋ / M` (strictly stronger than
 `ε < 1 / 2` for odd `M`; `disperser_seed_lower_bound` covers the full `1 / M ≤ ε < 1 / 2`
 branch). -/
@@ -501,7 +501,7 @@ theorem disperser_seed_lower_bound [Fintype Input] [Nonempty Input] [Fintype See
   · obtain ⟨hK_ge2, hratio_lt⟩ := disperser_ratio_lt hdisp (by omega : t ≤ M - D)
     have hNpos : (0 : ℝ) < Fintype.card Input := by cast_linarith [Fintype.card_pos (α := Input)]
     have hKpos : (0 : ℝ) < K := by cast_linarith
-    have hexp9 := choose_div_choose_odd_le_exp hDM (by omega : 1 ≤ t) (not_le.mp htM) ht0_lt
+    have hexp9 := choose_div_choose_odd_le_exp hDM (not_le.mp htM) ht0_lt
     have ht1_nat : 1 ≤ t - 1 :=
       show 1 ≤ ⌊ε * M⌋₊ from Nat.le_floor (by simpa only [Nat.cast_one] using hεM)
     have hM_le_3d : (M : ℝ) ≤ 3 * ((t - 1 : ℕ) : ℝ) := by
@@ -581,7 +581,6 @@ private lemma extractor_one_le_mul_eps_sq [Fintype Input] [Fintype Seed] [Nonemp
     have h2 : (2 * (Fintype.card Seed : ℝ))⁻¹ ≤ ∑ y : Output, (extBias ext x y) ^ 2 := by
       simpa only [extBias, one_div] using inv_two_mul_le_sum_sq_sub_uniform (extProb ext x)
         (Finset.univ.image (ext x)) (sum_extProb ext x) (sum_extProb_image ext x)
-        Fintype.card_pos
         (Finset.card_image_le.trans (by simp only [Finset.card_univ, le_refl])) hDM
     have hsq : (4 * (Fintype.card Seed : ℝ))⁻¹ ≤ L ^ 2 := by
       have hkk' : ∑ y : Output, (extBias ext x y) ^ 2 ≤ 2 * L ^ 2 := hkk
@@ -592,8 +591,8 @@ private lemma extractor_one_le_mul_eps_sq [Fintype Input] [Fintype Seed] [Nonemp
   have habs_rad (r : Output → Bool) :
       ∑ x : Input, |radTest ext x r| ≤ 6 * ε * Fintype.card Input := by
     simpa only [show (3 : ℝ) * (2 * ε) * Fintype.card Input = 6 * ε * Fintype.card Input by ring]
-      using sum_abs_le_three_mul_of_subset_sum_le (u := fun x => radTest ext x r)
-        (by linarith) hKN fun A hA => extractor_radTest_sum_le hext hK hk hA r
+      using sum_abs_le_three_mul_of_subset_sum_le (u := fun x => radTest ext x r) hKN
+        fun A hA => extractor_radTest_sum_le hext hK hk hA r
   have havg : (Fintype.card Input : ℝ) * (Real.sqrt (4 * (Fintype.card Seed : ℝ)))⁻¹ ≤
       6 * ε * Fintype.card Input := by
     calc (Fintype.card Input : ℝ) * (Real.sqrt (4 * (Fintype.card Seed : ℝ)))⁻¹
@@ -991,9 +990,7 @@ private lemma sum_abs_subsetDev_le [Fintype Input] [Fintype Seed] [Nonempty Seed
       have h1 : 2 * (A.card : ℝ) * Fintype.card Seed * dist qA (PMF.uniformOfFintype Output) ≤
           2 * (Fintype.card Seed : ℝ) * A.card := by
         nlinarith [dist_le_one qA (PMF.uniformOfFintype Output)]
-      have h2 : (A.card : ℝ) ≤ K := by exact_mod_cast hlt.le
-      have hDnn : (0 : ℝ) ≤ Fintype.card Seed := Nat.cast_nonneg _
-      nlinarith [hAD.le]
+      cast_nlinarith [hlt.le, hAD.le]
     · rw [ite_eq_right hlt, add_zero]
       have hdist := extractor_uniformFinset_dist_le hext hK hk (Nat.le_of_not_lt hlt) hAne
       nlinarith [hAD.le]
@@ -1165,7 +1162,6 @@ private lemma entropyLoss_good_sum_lower [Fintype Input] [Nonempty Input] [Decid
         |subsetDev ext y f| := by
   intro p G
   have hMpos : (0 : ℝ) < Fintype.card Output := by cast_linarith [Fintype.card_pos (α := Output)]
-  have hKpos : (0 : ℝ) < K := by cast_linarith
   have hp_half : (p : ℝ) ≤ 1 / 2 := by
     dsimp [p, halfMeanCoin]
     rw [div_le_div_iff₀ (by cast_linarith) (by norm_num)]
@@ -1340,8 +1336,9 @@ example (Input Seed : Type*) [Fintype Seed] [Nonempty Seed] :
     rw [show (fun s : Seed => s) = id from rfl, PMF.map_id, PMF.bind_const]
   rw [heq, dist_self]
 
-/-- At `K = 1`, a constant map can still be a `(1, 1 / 2)`-disperser (`M = 2`), so `2 ≤ K`
-in `disperser_ratio_lt` cannot be relaxed to `1 ≤ K`. -/
+/-- At `K = 1`, a constant map can still be a `(1, 1 / 2)`-disperser (`M = 2`), so
+`htD : t ≤ M - D` in `disperser_ratio_lt` cannot be dropped (here `t = 2 > 2 - 1 = 1` lets
+`K = 1` satisfy `IsDisperser`). -/
 example : IsDisperser (fun (_ : Bool) (_ : Unit) => true) 1 (1 / 2) := by
   intro A hA
   obtain ⟨x, hx⟩ := Finset.card_pos.mp (by omega : 0 < A.card)

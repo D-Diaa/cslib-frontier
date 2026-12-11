@@ -21,8 +21,10 @@ import Mathlib.Tactic.NormNum
 
 Concrete sanity and non-vacuity witnesses exercising the shared probability helpers
 (`Cslib.Probability.PMF.kl_change_of_measure_lower`,
-`Cslib.BitString.sum_sq_le_two_mul_expect_abs_sum_mul_signVal_sq`), all public lemmas in
-`Cslib.Probability.RTBounds`, and the disperser/extractor lower bounds in
+`Cslib.BitString.sum_sq_le_two_mul_expect_abs_sum_mul_signVal_sq`,
+`choose_div_choose_odd_le_exp`, `halfMeanCoin`, `bernoulli_card_lt_half_mean_prob`,
+`rademacher_one_sided_tail_ge`, and `sum_abs_le_three_mul_of_subset_sum_le`), and the
+disperser/extractor lower bounds in
 `CslibFrontier.Probability.Extractor.RTBounds` instantiated via `Cslib.BitString.LinearHash`.
 -/
 
@@ -147,7 +149,6 @@ example :
     ∑ x : Fin 2, |(fun _ : Fin 2 => (1 : ℝ)) x| ≤ 3 * (1 : ℝ) * Fintype.card (Fin 2) := by
   have hodd : (Nat.choose 3 2 : ℝ) / (Nat.choose (3 - 1) 2 : ℝ) ≤ Real.exp (9 * (1 : ℕ)) :=
     choose_div_choose_odd_le_exp (M := 3) (D := 1) (t := 2) (by decide) (by decide) (by decide)
-      (by decide)
   have hbern :
       let p := halfMeanCoin (Fin 4) (K := 1) le_rfl (by decide)
       ((1 : ℕ) : ℝ) * ∑ f : Fin 4 → Bool, ((PMF.pi fun _ : Fin 4 => PMF.coin p) f).toReal *
@@ -156,7 +157,7 @@ example :
   have hrad := rademacher_one_sided_tail_ge (fun _ : Fin 1 => (3 : ℝ)) (ε := 1) (by norm_num)
     (by norm_num)
   have hsplit := sum_abs_le_three_mul_of_subset_sum_le (α := Fin 2) (u := fun _ => (1 : ℝ))
-    (K := 1) (B := 1) (by norm_num) (by decide) fun A _ => by
+    (K := 1) (B := 1) (by decide) fun A _ => by
       simp only [Finset.sum_const, nsmul_eq_mul, mul_one, Nat.abs_cast, one_mul, le_refl]
   exact ⟨hodd, hbern, hrad, hsplit⟩
 

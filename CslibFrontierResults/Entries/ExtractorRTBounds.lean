@@ -51,13 +51,16 @@ register_result "radhakrishnan-tashma-extractor-lower-bounds" where
     against RTBounds.lean and confirmed all cited definitions, propositions, theorem bounds, \
     and scope qualifiers at 5be64c9ada3ecb6a319758c372babaa0c9de8f53 \
     (https://github.com/cslib-community/cslib-frontier/pull/13685#issuecomment-7594399806). \
-    R1/R2 refinements added [Nonempty Seed]/[Nonempty Output] (R1), [DecidableEq Output] on \
-    IsDisperser, and replaced htM with ε < 1 / 2 in disperser_seed_lower_bound covering the \
-    full 1 / M ≤ ε < 1 / 2 branch of Theorem 1.5(a)."
+    Independent non-author reviewer schoppmp-rev-13685-r2 performed a delta source check on the \
+    R1/R2 statement refinements ([Nonempty Seed]/[Nonempty Output], [DecidableEq Output] on \
+    IsDisperser, and replacing htM with ε < 1 / 2 in disperser_seed_lower_bound over the full \
+    1 / M ≤ ε < 1 / 2 branch) at 29492a59ef4a86c365be019d15e5e9b97d3e21ae \
+    (https://github.com/cslib-community/cslib-frontier/pull/13685#pullrequestreview-6295510760)."
   scope := "Non-asymptotic finite-type disperser and seeded weak/strong extractor lower bounds \
     over explicit finite types Input (size N), Seed (size D), Output (size M). Uses non-strict \
     thresholds (≤) in IsDisperser and IsExtractor rather than RT's strict (<) thresholds, and \
-    takes arbitrary K : ℕ with 1 ≤ K and k ≤ Real.logb 2 K (i.e., 2 ^ k ≤ K). For dispersers, \
+    takes arbitrary K : ℕ for disperser bounds (deriving 2 ≤ K) and 1 ≤ K with k ≤ Real.logb 2 K \
+    (i.e., 2 ^ k ≤ K) for extractor bounds. For dispersers, \
     disperser_choose_bound matches eq. (2.2) (N * C(M - D, t) ≤ (K - 1) * C(M, t)), while \
     disperser_seed_lower_bound proves D ≥ log (N / K) / (32 * ε) for the full 1 / M ≤ ε < 1 / 2 \
     branch via 1 ≤ ε * M, 2 * D ≤ M, and ε < 1 / 2 (disperser_seed_lower_bound_t retains \
