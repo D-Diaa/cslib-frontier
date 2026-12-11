@@ -2807,6 +2807,7 @@ public import CslibFrontier.Crypto.Computational.MLDSA.MatrixOracle
 public import CslibFrontier.MachineLearning.OnlineLearning.OnlineMirrorDescent
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.FreshSpoke
 public import CslibFrontier.Probability.StatisticalDistance.Polarization
+public import CslibFrontier.Foundations.TermRewriting.Unification
 public import CslibFrontier.DataStructure.Queue.Memory
 public import CslibFrontier.DataStructure.AVLTree.PointerMachine.Structured.Rotation
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Elaborate.PropagateSound
@@ -5460,6 +5461,7 @@ public import CslibFrontier.Computability.PointerMachine.Blocks
 public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Strassen.State
 public import CslibFrontier.Crypto.Primitives.Garbling.LabelWord
 public import CslibFrontier.Logics.Propositional.CSP.RandomizedAssignment
+public import CslibFrontier.Foundations.TermRewriting.Position
 public import CslibFrontier.Foundations.Quantum.KitaevSpectral
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.NisanSpace
 public import CslibFrontier.Algorithms.WordRAM.AhoCorasick.Phase2Trie
@@ -8804,6 +8806,7 @@ public import CslibFrontier.Crypto.Protocols.UC.AdaptiveStorage
 public import CslibFrontier.Foundations.NumberTheory.Padics.AdjoinRootValuation
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.CrossoverLayout
 public import CslibFrontier.Crypto.Computational.TrapdoorFunction
+public import CslibFrontier.Foundations.TermRewriting.CriticalPair
 public import CslibFrontier.Computability.BranchingProgram.ReadOnceExtractorLowerBound
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.Unary
