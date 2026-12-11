@@ -5471,6 +5471,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.SemiUnbounded.NativeRe
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.CFI
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.TopologicalSupport
 public import CslibFrontier.Computability.Complexity.Problems.CSP.IncidenceEnumeration
+public import CslibFrontier.Computability.Complexity.Classes.LogarithmicTimeHierarchy.AlternatingLogTime
 public import CslibFrontier.Computability.CellProbe.Chronogram
 public import CslibFrontier.Languages.Probabilistic.RandomOracle
 public import CslibFrontier.Computability.Circuit.Boolean.CompareSwap
