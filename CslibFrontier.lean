@@ -6351,6 +6351,7 @@ public import CslibFrontier.Crypto.Computational.GenericGroup.Relabel
 public import CslibFrontier.Computability.Complexity.Problems.OneInThreeSAT.Signed
 public import CslibFrontier.Computability.TreeEval.Reader.Tuple
 public import CslibFrontier.Computability.LogSpaceDerandomization.PolynomialAtomRows.Saturation
+public import CslibFrontier.Computability.Circuit.Boolean.ACC0.Threshold
 public import CslibFrontier.Foundations.BooleanAnalysis.LevelWeight
 public import CslibFrontier.Foundations.Data.Code.LinearCodeIOPP.FoldableIOPP
 public import CslibFrontier.Computability.Complexity.Problems.SelfClosingDoor.Basic
@@ -10996,6 +10997,7 @@ public import CslibFrontier.Crypto.Primitives.PRF.ToPRG
 public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.PrivateCoinCollapse.Completeness
 public import CslibFrontier.GameTheory.Mechanism.OptimalAuction
 public import CslibFrontier.Probability.LampChart.Coding
+public import CslibFrontier.Computability.Circuit.Boolean.Unbounded.Decoding
 public import CslibFrontier.Logics.Propositional.CSP.Edge.Selected
 public import CslibFrontier.Computability.LogSpaceDerandomization.PilotTasks
 public import CslibFrontier.Computability.Circuit.Monotone.DualRail
