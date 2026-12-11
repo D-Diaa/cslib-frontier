@@ -7074,6 +7074,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Fr
 public import CslibFrontier.Computability.Complexity.Classes.CatalyticSpace.StepMachine
 public import CslibFrontier.Algorithms.Lean.Query.FreeM.CostHom
 public import CslibFrontier.Algorithms.WordRAM.CountingSort
+public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.SigmaPiSigmaBitPigeonhole
 public import CslibFrontier.Crypto.Primitives.Garbling.CircuitInverters
 public import CslibFrontier.Computability.QueryComplexity.Midrijanis
 public import CslibFrontier.Logics.Propositional.Algebraic.FunctionalPigeonhole.Degree
