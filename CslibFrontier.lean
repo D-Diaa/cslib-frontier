@@ -8879,6 +8879,7 @@ public import CslibFrontier.Crypto.Primitives.UHF.PrefixFreePRF
 public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Slowdown
 public import CslibFrontier.Crypto.Computational.PartiallyBlindSig.Security
 public import CslibFrontier.Algorithms.Lean.TSP.Christofides
+public import CslibFrontier.Crypto.Protocols.ObliviousRoutingPSI
 public import CslibFrontier.GameTheory.SocialChoice.RandomSocialChoice
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Abort.FiatShamir
 public import CslibFrontier.Computability.Circuit.Boolean.Modular.PartialProduct
