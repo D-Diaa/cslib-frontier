@@ -116,14 +116,17 @@ private theorem gpvGame4_to_lwe_le {n m w η q_1 q_2 : ℕ} {ID : Type} [Decidab
     [hf, gpvIBE_preSlot_unif_to_lwe_le η D adv hq, ht]
 
 /-- **Idealized Concrete GPV '08 Dual-Regev IBE Adaptive ROM IND-ID-CPA Step**
-([GentryPeikertVaikuntanathan2008]): fixed-parameter `PMF` / `OracleComp` reduction
-over an abstract `T : GPVTrapdoor` and query-only `QueryBounded` adversary `adv` (`noncomputable`
-`gpvIBELWEAdv` / `gpvIBELWEProb` carry no `IsPPT` or `IsOraclePPT` certificates; PPT word-level
-realization, asymptotic `DecisionLWE` lifting, and concrete `gpvMPTrapdoorIdeal` instantiation
-remain tracked in #13801 alongside #6861, #1213, and #640): reduces `gpvIBEGame T η adv`
-directly to
-`(m + 1)`-sample Decision LWE, losing a `(q_1 + 1)` target-slot guessing factor plus the
-trapdoor, preimage, and joint leftover-hash syndrome statistical distances. -/
+([GentryPeikertVaikuntanathan2008]): NOT the cited PPT / asymptotic adaptive ROM security theorem of
+[GentryPeikertVaikuntanathan2008] (`noncomputable` `gpvIBELWEAdv` and `gpvIBELWEProb` carry no
+`IsPPT` or `IsOraclePPT` certificates; PPT word-level realization, asymptotic `DecisionLWE`
+lifting, concrete `gpvMPTrapdoorIdeal` instantiation, and stateless `gpvIBE.keyGen` vs
+`kCache`-memoized `gpvIBEHandler` reconciliation remain tracked in #13801 alongside #6861,
+#1213, and #640). Note that `gpvIBEGame` serves `Extract` queries through `gpvIBEHandler` (which
+memoizes returned secret keys in `kCache` on repeated queries to the same identity, whereas
+`gpvIBE.keyGen` itself is stateless). This fixed-parameter `PMF` / `OracleComp` step over an
+abstract `T : GPVTrapdoor` and query-bounded adversary `adv` reduces `gpvIBEGame T η adv`
+directly to `(m + 1)`-sample Decision LWE, losing a `(q_1 + 1)` target-slot guessing factor plus
+the trapdoor, preimage, and joint leftover-hash syndrome statistical distances. -/
 theorem gpvIBE_ideal_ind_id_cpa_advantage_le {n m w η q_1 q_2 : ℕ} {Trapdoor ID : Type}
     [DecidableEq ID] (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin m → ℤ))
     (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2)

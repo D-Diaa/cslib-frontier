@@ -291,10 +291,13 @@ private theorem gpvTargetSlot_eq_iff_isTargetKey_mem
     have hget0 : ((hCache.map Prod.fst).reverse[iStar.val]'(by simpa using hval ▸ hidx_lt)) =
         idStar := by
       have h1 := List.getElem_idxOf (xs := (hCache.map Prod.fst).reverse)
-        (h := by rw [hrev_len]; exact hidx_lt)
+        (h := by
+          rw [hrev_len]
+          exact hidx_lt)
       have h2 : (hCache.map Prod.fst).reverse[iStar.val]'(by simpa using hval ▸ hidx_lt) =
           (hCache.map Prod.fst).reverse[(hCache.map Prod.fst).reverse.idxOf idStar]'(by
-            rw [hrev_len]; exact hidx_lt) := by
+            rw [hrev_len]
+            exact hidx_lt) := by
         congr 1
         exact hval.symm
       exact h2.trans h1
@@ -371,8 +374,12 @@ private theorem gpvMemoize_closeTo
     (hh : CloseTo h₁ h₂ ε) (id : ID) (hCache : List (ID × (Fin n → ZMod (2 ^ w)))) :
     CloseTo (memoize (fun _ => h₁) id hCache) (memoize (fun _ => h₂) id hCache) ε := by
   cases hlook : hCache.lookup id with
-  | some _ => simp only [memoize_of_some _ _ _ _ hlook]; exact (CloseTo.refl _).mono bot_le
-  | none => simp only [memoize_of_none _ _ _ hlook]; exact hh.bind_left _
+  | some _ =>
+    simp only [memoize_of_some _ _ _ _ hlook]
+    exact (CloseTo.refl _).mono bot_le
+  | none =>
+    simp only [memoize_of_none _ _ _ hlook]
+    exact hh.bind_left _
 
 private theorem gpvIBEHandler_closeTo_hDist
     (h₁ h₂ : PMF (Fin n → ZMod (2 ^ w)))
@@ -425,6 +432,7 @@ private theorem gpvIBEGameCore_closeTo_hDist
   ring
 
 /-- Game 3: uniform `A`, all digests from `gpvSyndromeDist D A`, all keys from `gpvCondPre D A`. -/
+@[expose]
 noncomputable def gpvIBEGame3 (D : PMF (Fin m → ℤ)) (η : ℕ)
     (adv : GPVIBEAdversary n m w ID) (bit : Bool) : Game :=
   (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>

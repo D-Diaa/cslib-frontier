@@ -131,7 +131,7 @@ private noncomputable abbrev gpvGame4PassiveHandler1
   gpvGame4PassiveHandler hDist kSampler (fun hCache' id => gpvIsTargetKey hCache' iStar id)
 
 /-- Active-abort stage-1 handler for Game 4a. -/
-private noncomputable def gpvGame4aHandler1
+@[expose] noncomputable def gpvGame4aHandler1
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1)) :
     (q : ID ⊕ ID) → StateT (GPVIBEState n m w ID × Bool) PMF (GPVIBEOracleSpec n m w ID q)
@@ -202,6 +202,7 @@ private noncomputable abbrev gpvGame4PassiveHandler2
         hDist.map fun u => (u, (⟨(id, u) :: hCache, kCache⟩, aborted))
 
 /-- Game 4a: active-abort version of Game 4. -/
+@[expose]
 noncomputable def gpvIBEGame4a (D : PMF (Fin m → ℤ)) (η q_1 : ℕ)
     (adv : GPVIBEAdversary n m w ID) (bit : Bool) : Game :=
   (PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
@@ -312,8 +313,9 @@ private theorem gpvPassiveInv1_preserve (hDist : PMF (Fin n → ZMod (2 ^ w)))
     · obtain ⟨x, ht, hk⟩ := hiff.mp hab
       exact ⟨x, htar_m ht, hk⟩
     · by_cases hxeq : x = id
-      · rcases hg with ⟨rfl, _⟩ | ⟨rfl, hnone⟩ <;>
-          [exact hiff.mpr ⟨x, ht, hk⟩; exact absurd (hsub x hk) (by simp [hxeq, hnone])]
+      · rcases hg with ⟨rfl, _⟩ | ⟨rfl, hnone⟩
+        · exact hiff.mpr ⟨x, ht, hk⟩
+        · exact absurd (hsub x hk) (by simp [hxeq, hnone])
       · exact hiff.mpr ⟨x, (htar_ne hxeq) ▸ ht, hk⟩
   · have hk_ne {x} (hne : x ≠ id) : k'.lookup x = kCache.lookup x := by
       rcases hk_only with ⟨rfl, _⟩ | ⟨_, rfl⟩
@@ -367,7 +369,8 @@ private theorem gpvGame4a1_identicalUntilBad (hDist : PMF (Fin n → ZMod (2 ^ w
       · simp only [htar, ↓reduceIte, PMF.pure_apply, Prod.mk.injEq, Bool.false_eq_true,
           and_false]
         cases kC.lookup id <;> simp [PMF.map_apply]
-      · simp [htar]
+      · simp only [htar, Bool.false_eq_true, ↓reduceIte]
+        rfl
 
 private theorem gpvGame4a2_identicalUntilBad (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (idStar : ID) :
@@ -381,7 +384,8 @@ private theorem gpvGame4a2_identicalUntilBad (hDist : PMF (Fin n → ZMod (2 ^ w
     | inl id =>
       dsimp only [gpvGame4aHandler2] at hm
       split_ifs at hm
-      · supp_cases hm [pmf_norm]; rfl
+      · supp_cases hm [pmf_norm]
+        rfl
       · supp_cases hm with ⟨⟨u, h0⟩, -, hk⟩
         cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;> rfl
     | inr id =>
@@ -500,9 +504,19 @@ private theorem gpvStage2_eq_false_of_extracted (hDist : PMF (Fin n → ZMod (2 
       cases q with
       | inl id =>
         supp_cases hst [gpvIBEHandler] with ⟨⟨u, h1⟩, -, hk⟩
-        cases hkl : kC.lookup id <;> rw [hkl] at hk <;> supp_cases hk [pmf_norm] <;>
-          first | exact hs | (rw [List.lookup_cons_eq_ite]; split_ifs <;> simp [hs])
-      | inr id => supp_cases hst [gpvIBEHandler] with ⟨⟨u, h1⟩, -, -, -, -, rfl⟩; exact hs)
+        cases hkl : kC.lookup id with
+        | none =>
+          rw [hkl] at hk
+          supp_cases hk [pmf_norm]
+          rw [List.lookup_cons_eq_ite]
+          split_ifs <;> simp [hs]
+        | some _ =>
+          rw [hkl] at hk
+          supp_cases hk [pmf_norm]
+          exact hs
+      | inr id =>
+        supp_cases hst [gpvIBEHandler] with ⟨⟨u, h1⟩, -, -, -, -, rfl⟩
+        exact hs)
     prog st₀ hk₀ b st₂ hm]
 
 private theorem gpvGame4Passive_hCache_len_le (hDist : PMF (Fin n → ZMod (2 ^ w)))
@@ -567,10 +581,12 @@ private theorem gpvGame4_stage1_post_eq (D : PMF (Fin m → ℤ))
       have hk_none : (kC₁.lookup idStar).isSome = false := by
         rcases (gpvTargetSlot_eq_iff_isTargetKey hinv.1 hlen iStar idStar).mp hslot with
           ⟨_, htar⟩ | ⟨_, hnone⟩
-        · cases hk1 : (kC₁.lookup idStar).isSome <;>
-            [rfl; exact absurd (hinv.2.2.mpr ⟨idStar, htar, hk1⟩) Bool.noConfusion]
-        · cases hk1 : (kC₁.lookup idStar).isSome <;>
-            [rfl; exact absurd (hinv.2.1 idStar hk1) (by simp [hnone])]
+        · cases hk1 : (kC₁.lookup idStar).isSome
+          · rfl
+          · exact absurd (hinv.2.2.mpr ⟨idStar, htar, hk1⟩) Bool.noConfusion
+        · cases hk1 : (kC₁.lookup idStar).isSome
+          · rfl
+          · exact absurd (hinv.2.1 idStar hk1) (by simp [hnone])
       exact PMF.bind_congr_on_support _ _ _ fun ⟨_, h'⟩ _ =>
         PMF.bind_congr_on_support _ _ _ fun ct _ =>
           gpvStage2_eq_abort hD kS idStar ⟨h', kC₁⟩ hk_none (adv.guess st ct)
@@ -656,12 +672,11 @@ private theorem gpvRelatePreSlot_cons_ne (hDist : PMF (Fin n → ZMod (2 ^ w)))
     rw [dite_eq_right hnot', dite_eq_right hlt, PMF.map_comp]
     rfl
 
-private theorem gpvGame4a_nodup_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
+private theorem gpvGame4aHandler1_hCache_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
-    (q : ID ⊕ ID) (st : GPVIBEState n m w ID × Bool) (hnd : (st.1.hCache.map Prod.fst).Nodup)
-    (a : GPVIBEOracleSpec n m w ID q) (st' : GPVIBEState n m w ID × Bool)
+    {q : ID ⊕ ID} {st st' : GPVIBEState n m w ID × Bool} {a : GPVIBEOracleSpec n m w ID q}
     (hm : (a, st') ∈ (gpvGame4aHandler1 hDist kSampler iStar q st).support) :
-    (st'.1.hCache.map Prod.fst).Nodup := by
+    ∃ id u, (u, st'.1.hCache) ∈ (memoize (fun _ => hDist) id st.1.hCache).support := by
   rcases st with ⟨⟨hC, kC⟩, ab⟩
   rcases st' with ⟨⟨h', k'⟩, ab'⟩
   cases q with
@@ -669,25 +684,34 @@ private theorem gpvGame4a_nodup_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
     dsimp only [gpvGame4aHandler1] at hm
     rw [PMF.mem_support_bind_iff] at hm
     rcases hm with ⟨⟨u, h0⟩, hms, hks⟩
-    obtain ⟨-, hnd', -⟩ := gpvMemoize_step hDist id hnd hms
+    refine ⟨id, u, ?_⟩
     split_ifs at hks
     · rw [PMF.mem_support_pure_iff] at hks
       cases hks
-      exact hnd'
+      exact hms
     · cases hkl : kC.lookup id <;> rw [hkl] at hks
       · rw [PMF.mem_support_map_iff] at hks
         rcases hks with ⟨e, -, h1⟩
         cases h1
-        exact hnd'
+        exact hms
       · rw [PMF.mem_support_pure_iff] at hks
         cases hks
-        exact hnd'
+        exact hms
   | inr id =>
     dsimp only [gpvGame4aHandler1] at hm
     rw [PMF.mem_support_map_iff] at hm
     rcases hm with ⟨⟨u, h0⟩, hms, h1⟩
     cases h1
-    exact (gpvMemoize_step hDist id hnd hms).2.1
+    exact ⟨id, u, hms⟩
+
+private theorem gpvGame4a_nodup_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
+    (kSampler : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) (iStar : Fin (q_1 + 1))
+    (q : ID ⊕ ID) (st : GPVIBEState n m w ID × Bool) (hnd : (st.1.hCache.map Prod.fst).Nodup)
+    (a : GPVIBEOracleSpec n m w ID q) (st' : GPVIBEState n m w ID × Bool)
+    (hm : (a, st') ∈ (gpvGame4aHandler1 hDist kSampler iStar q st).support) :
+    (st'.1.hCache.map Prod.fst).Nodup := by
+  obtain ⟨id, u, hms⟩ := gpvGame4aHandler1_hCache_step hDist kSampler iStar hm
+  exact (gpvMemoize_step hDist id hnd hms).2.1
 
 /-- For an active target slot `iStar < hC₁.length`, `gpvIsTargetKey` identifies the slot key and
 `hC₁.lookup` finds its corresponding value. -/
@@ -903,24 +927,9 @@ private theorem gpvGame4a_hCache_len_le (hDist : PMF (Fin n → ZMod (2 ^ w)))
     hC₁.length ≤ q_1 := by
   have hle := ProbOracleComp.IsCostBounded.measure_runWith_le hq
     (gpvGame4aHandler1 hDist kSampler iStar) (fun p => p.1.hCache.length)
-    (fun q ⟨⟨hC, kC⟩, ab⟩ a ⟨⟨h', k'⟩, ab'⟩ hs => by
-      cases q with
-      | inl id =>
-        dsimp only [gpvGame4aHandler1] at hs
-        rw [PMF.mem_support_bind_iff] at hs
-        rcases hs with ⟨⟨u, h0⟩, hms, hks⟩
-        have hlen := RandomOracle.length_le_of_mem_support_memoize _ id hC hms
-        split_ifs at hks
-        · rw [PMF.mem_support_pure_iff] at hks; cases hks; exact hlen
-        · cases hkl : kC.lookup id <;> rw [hkl] at hks
-          · rw [PMF.mem_support_map_iff] at hks; rcases hks with ⟨e, -, h1⟩; cases h1; exact hlen
-          · rw [PMF.mem_support_pure_iff] at hks; cases hks; exact hlen
-      | inr id =>
-        dsimp only [gpvGame4aHandler1] at hs
-        rw [PMF.mem_support_map_iff] at hs
-        rcases hs with ⟨⟨u, h0⟩, hms, h1⟩
-        cases h1
-        exact RandomOracle.length_le_of_mem_support_memoize _ id hC hms) hm
+    (fun q st a st' hs => by
+      obtain ⟨id, u, hms⟩ := gpvGame4aHandler1_hCache_step hDist kSampler iStar hs
+      exact RandomOracle.length_le_of_mem_support_memoize _ id st.1.hCache hms) hm
   simpa using hle
 
 private theorem gpvIBE_game4a_eq_preSlot_live (D : PMF (Fin m → ℤ))
