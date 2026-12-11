@@ -1448,6 +1448,7 @@ public import CslibFrontier.Computability.Complexity.Classes.PCP.Oracle
 public import CslibFrontier.Crypto.Primitives.NonMalleableCode.Existence
 public import CslibFrontier.Foundations.Combinatorics.SymmetricFunctions.BenderKnuthPieriRulesAndKostkaSchurBasis
 public import CslibFrontier.Computability.Circuit.Arithmetic.Encoding
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.PassiveSimulation
 public import CslibFrontier.Foundations.Computability.RecursiveInClockedJoin
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.WorkTranscript.RepeatRound
 public import CslibFrontier.Computability.Circuit.Boolean.Decoding
@@ -1743,6 +1744,7 @@ public import CslibFrontier.Logics.FirstOrder.EhrenfeuchtFraisse.GraphProperties
 public import CslibFrontier.Algorithms.WordRAM.AhoCorasick.Layout
 public import CslibFrontier.Computability.Complexity.Problems.HittingSet
 public import CslibFrontier.Computability.Machines.Turing.SingleTape.PostTuringMachine
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.PassiveInvariant
 public import CslibFrontier.Crypto.Protocols.UC.SFE
 public import CslibFrontier.Crypto.Protocols.SecretSharing.WeakSecretSharing.Concrete
 public import CslibFrontier.Computability.Complexity.FineGrained.Reduction
@@ -3793,6 +3795,7 @@ public import CslibFrontier.Probability.BitString.CoinFlips
 public import CslibFrontier.Computability.Complexity.Problems.QUADEQ
 public import CslibFrontier.Computability.USTCON.Reader.Cert
 public import CslibFrontier.Computability.Complexity.Classes.Alternation.DeterministicTime
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.WireInv
 public import CslibFrontier.Foundations.Combinatorics.Expander.ElementaryMove
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Concrete
 public import CslibFrontier.Computability.Circuit.Fusion.DeMorgan
@@ -4527,6 +4530,7 @@ public import CslibFrontier.Algorithms.Lean.Query.Submodular.Queyranne
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCSignature.ForgerComparison
 public import CslibFrontier.DataStructure.SearchTree.Cost
 public import CslibFrontier.Logics.FirstOrder.Locality.Sharp
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.PassiveDefs
 public import CslibFrontier.Foundations.Data.BitString.List.Binary
 public import CslibFrontier.Algorithms.ThreeSum.Defs
 public import CslibFrontier.Foundations.Probability.ProductDensity
@@ -4666,6 +4670,7 @@ public import CslibFrontier.Algorithms.WordRAM.GomoryHu
 public import CslibFrontier.Computability.Circuit.Boolean.ACC0.Gadgets
 public import CslibFrontier.Foundations.Data.MvPolynomial.CoeffSumBounds
 public import CslibFrontier.Computability.Circuit.Boolean.Braverman.Resilience
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.Concrete
 public import CslibFrontier.DataStructure.FusionTree.XorCorrection
 public import CslibFrontier.Probability.Resilience
 public import CslibFrontier.Computability.Circuit.Quantum.LocalLightCone
