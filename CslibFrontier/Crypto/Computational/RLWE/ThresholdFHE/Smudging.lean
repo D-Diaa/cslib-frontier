@@ -53,9 +53,10 @@ open scoped ENNReal NNReal Cslib.Probability.PMF
 theorem polyUniformPMF_apply (d B : ℕ) (p : Negacyclic ℤ d) :
     polyUniformPMF d B p =
       if ∀ i : Fin d, |p.coeffs i| ≤ (B : ℤ) then (((2 * B + 1 : ℕ) ^ d : ℕ) : ℝ≥0∞)⁻¹ else 0 := by
-  rw [polyUniformPMF, _root_.PMF.map_apply_eq_of_unique _ (a₀ := p.coeffs) rfl
+  rw [polyUniformPMF, PMF.map_apply_eq_of_unique _ (a₀ := p.coeffs) rfl
       (fun _ _ h => congrArg Negacyclic.coeffs h),
     eval_sampleBox_apply, Fintype.card_fin]
+  split_ifs <;> rfl
 
 /-- Pushing `polyUniformPMF d B` to coefficient vectors equals `d` independent draws of the
 1-dimensional uniform `[-B, B]` distribution `(ProbComp.eval (sampleBox Unit B)).map (· ())`. -/
@@ -63,23 +64,23 @@ theorem polyUniformPMF_eq_iid (d B : ℕ) :
     (polyUniformPMF d B).map Negacyclic.coeffs =
       PMF.iid ((ProbComp.eval (sampleBox Unit B)).map (· ())) d := by
   ext v
-  rw [_root_.PMF.map_apply_eq_of_unique _ (a₀ := Negacyclic.ofCoeffs v) rfl
+  rw [PMF.map_apply_eq_of_unique _ (a₀ := Negacyclic.ofCoeffs v) rfl
       (fun _ _ h => congrArg Negacyclic.ofCoeffs h),
     polyUniformPMF_apply, PMF.iid_apply]
   by_cases hv : ∀ i : Fin d, |v i| ≤ (B : ℤ)
   · have h1 : ∀ i : Fin d,
         ((ProbComp.eval (sampleBox Unit B)).map (· ())) (v i) =
           ((2 * B + 1 : ℕ) : ℝ≥0∞)⁻¹ := fun i => by
-      rw [_root_.PMF.map_apply_eq_of_unique _ (a₀ := fun _ => v i) rfl
+      rw [PMF.map_apply_eq_of_unique _ (a₀ := fun _ => v i) rfl
           (fun f _ hf => funext fun _ => hf),
         eval_sampleBox_apply]
       simp [hv i]
-    simp only [hv, ↓reduceIte, h1, Finset.prod_const, Finset.card_univ, Fintype.card_fin,
-      ENNReal.inv_pow, Nat.cast_pow]
+    simp only [hv, forall_true_iff, ↓reduceIte, h1, Finset.prod_const, Finset.card_univ,
+      Fintype.card_fin, ENNReal.inv_pow, Nat.cast_pow]
   · simp only [hv, ↓reduceIte]
     obtain ⟨i, hi⟩ := not_forall.mp hv
     refine (Finset.prod_eq_zero (Finset.mem_univ i) ?_).symm
-    rw [_root_.PMF.map_apply_eq_of_unique _ (a₀ := fun _ => v i) rfl
+    rw [PMF.map_apply_eq_of_unique _ (a₀ := fun _ => v i) rfl
         (fun f _ hf => funext fun _ => hf),
       eval_sampleBox_apply]
     simp [hi]
@@ -89,7 +90,7 @@ theorem mem_support_polyUniformPMF (d B : ℕ) (p : Negacyclic ℤ d) :
     p ∈ (polyUniformPMF d B).support ↔ ∀ i : Fin d, |p.coeffs i| ≤ (B : ℤ) := by
   rw [_root_.PMF.mem_support_iff, polyUniformPMF_apply]
   split_ifs with hp
-  · simp [hp, ENNReal.natCast_ne_top]
+  · exact iff_of_true (ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)) hp
   · simp [hp]
 
 /-- Polynomial smudging (`CloseTo`): for any `e : Negacyclic ℤ d` with `‖e‖_∞ ≤ B_e`,
@@ -99,7 +100,9 @@ theorem polySmudging_closeTo {d B_e B_sm : ℕ} (e : Negacyclic ℤ d)
     (he : ∀ i : Fin d, |e.coeffs i| ≤ (B_e : ℤ)) :
     CloseTo (polyUniformPMF d B_sm) ((polyUniformPMF d B_sm).map (· + e))
       (ENNReal.ofReal (((d : ℝ) * (B_e : ℝ)) / (2 * (B_sm : ℝ) + 1))) := by
-  have h := (smudging_closeTo B_sm e.coeffs fun i => Int.natAbs_le.mpr (he i)).symm.map
+  have h := (smudging_closeTo B_sm e.coeffs (T := B_e) fun i => by
+      have := abs_le.mp (he i)
+      omega).symm.map
     Negacyclic.ofCoeffs
   have hrhs : ((ProbComp.eval (sampleBox (Fin d) B_sm)).map (· + e.coeffs)).map
       Negacyclic.ofCoeffs = (polyUniformPMF d B_sm).map (· + e) := by
@@ -110,9 +113,9 @@ theorem polySmudging_closeTo {d B_e B_sm : ℕ} (e : Negacyclic ℤ d)
   rw [Fintype.card_fin, ENNReal.coe_div (by positivity), ENNReal.ofReal_div_of_pos (by positivity)]
   congr 1
   · rw [ENNReal.coe_natCast, ← Nat.cast_mul, ENNReal.ofReal_natCast]
-  · rw [ENNReal.coe_natCast, ← ENNReal.ofReal_natCast (2 * B_sm + 1)]
-    push_cast
-    rfl
+  · rw [show (2 * (B_sm : ℝ≥0) + 1 : ℝ≥0) = ((2 * B_sm + 1 : ℕ) : ℝ≥0) by push_cast; rfl,
+      show (2 * (B_sm : ℝ) + 1 : ℝ) = ((2 * B_sm + 1 : ℕ) : ℝ) by push_cast; rfl,
+      ENNReal.coe_natCast, ENNReal.ofReal_natCast]
 
 /-- Polynomial smudging with subtraction (`CloseTo`): shifting `polyUniformPMF d B_sm` by `- e`
 has the same statistical distance bound `(d * B_e : ℝ) / (2 * B_sm + 1)`. -/

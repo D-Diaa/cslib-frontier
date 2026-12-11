@@ -106,7 +106,7 @@ theorem combine_scaled_eq {d q : ℕ} {ι : Type*} (S : Finset ι) (scale : ℤ)
 private theorem abs_sum_poly_le {d B : ℕ} {ι : Type*} (S : Finset ι)
     (e_sm : ι → Negacyclic ℤ d) (he : ∀ i ∈ S, ∀ k : Fin d, |(e_sm i).coeffs k| ≤ (B : ℤ))
     (k : Fin d) : |(∑ i ∈ S, e_sm i).coeffs k| ≤ (S.card : ℤ) * (B : ℤ) := by
-  rw [Negacyclic.coeffs_sum]
+  rw [Negacyclic.coeffs_sum, Finset.sum_apply]
   refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
   calc ∑ i ∈ S, |(e_sm i).coeffs k|
       ≤ ∑ _i ∈ S, (B : ℤ) := Finset.sum_le_sum fun i hi => he i hi k

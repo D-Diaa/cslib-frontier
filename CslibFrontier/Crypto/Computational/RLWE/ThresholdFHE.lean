@@ -89,35 +89,41 @@ private example :
     let S2 : Finset (Fin 3) := {0, 1}
     let C1 : Finset (Fin 3) := {2}
     let C1_ov : Finset (Fin 3) := {0}
-    let C2 : Finset (Fin 3) := {0, 1}
-    let hEmpty : ¬ A.authorized ∅ := by simp [A]
-    let hS2 : A.authorized S2 := by simp [A, S2]
-    let hC1 : ¬ A.authorized C1 := by simp [A, C1]
-    let hC1_ov : ¬ A.authorized C1_ov := by simp [A, C1_ov]
-    let hC2 : C2 ≠ Finset.univ := by decide
     bfvDecrypt 2 Finset.univ ct_bfv (fun i => bfvPartial ct_bfv (shares i) (sm i)) = m ∧
     bgvDecrypt 2 Finset.univ ct_bgv (fun i => bgvPartial 2 ct_bgv (shares i) (sm i)) = m ∧
     (∀ r : ReplicatedKey A (Negacyclic (ZMod 2048) 4),
       bfvDecrypt 2 S2 ct_bfv (fun i => bfvPartial ct_bfv
-        (replicatedEffectiveShare A S2 hS2 i ((replicatedAccessScheme A _ hEmpty).share r s i))
+        (replicatedEffectiveShare A S2 (by simp [A, S2]) i
+          ((replicatedAccessScheme A _ (by simp [A])).share r s i))
         (sm i)) = m ∧
       bgvDecrypt 2 S2 ct_bgv (fun i => bgvPartial 2 ct_bgv
-        (replicatedEffectiveShare A S2 hS2 i ((replicatedAccessScheme A _ hEmpty).share r s i))
+        (replicatedEffectiveShare A S2 (by simp [A, S2]) i
+          ((replicatedAccessScheme A _ (by simp [A])).share r s i))
         (sm i)) = m) ∧
     dist (polyUniformPMF 4 64 |>.map (castPoly (q := 2048)))
         ((polyUniformPMF 4 64 |>.map (· + e)).map (castPoly (q := 2048))) ≤ (4 : ℝ) / 129 ∧
-    dist (bfvAdditiveReal 64 s ct_bfv C2) (bfvAdditiveSim 64 ct_bfv m C2 hC2) ≤ (4 : ℝ) / 129 ∧
-    dist (bgvAdditiveReal 2 64 s ct_bgv C2) (bgvAdditiveSim 2 64 ct_bgv m C2 hC2) ≤
+    dist (bfvAdditiveReal 64 s ct_bfv S2) (bfvAdditiveSim 64 ct_bfv m S2 (by decide)) ≤
       (4 : ℝ) / 129 ∧
-    dist (bfvReplicatedReal A hEmpty S2 hS2 64 s ct_bfv C1)
-        (bfvReplicatedSim A S2 hS2 64 ct_bfv m C1 hC1) ≤ (4 : ℝ) / 129 ∧
-    dist (bgvReplicatedReal A hEmpty S2 hS2 2 64 s ct_bgv C1)
-        (bgvReplicatedSim A S2 hS2 2 64 ct_bgv m C1 hC1) ≤ (4 : ℝ) / 129 ∧
-    dist (bfvReplicatedReal A hEmpty S2 hS2 64 s ct_bfv C1_ov)
-        (bfvReplicatedSim A S2 hS2 64 ct_bfv m C1_ov hC1_ov) ≤ (4 : ℝ) / 129 ∧
-    dist (bgvReplicatedReal A hEmpty S2 hS2 2 64 s ct_bgv C1_ov)
-        (bgvReplicatedSim A S2 hS2 2 64 ct_bgv m C1_ov hC1_ov) ≤ (4 : ℝ) / 129 := by
-  extract_lets s sh1 sh2 shares m a e sm A ct_bfv ct_bgv S2 C1 C1_ov C2 hEmpty hS2 hC1 hC1_ov hC2
+    dist (bgvAdditiveReal 2 64 s ct_bgv S2) (bgvAdditiveSim 2 64 ct_bgv m S2 (by decide)) ≤
+      (4 : ℝ) / 129 ∧
+    dist (bfvReplicatedReal A (by simp [A]) S2 (by simp [A, S2]) 64 s ct_bfv C1)
+        (bfvReplicatedSim A S2 (by simp [A, S2]) 64 ct_bfv m C1 (by simp [A, C1])) ≤
+      (4 : ℝ) / 129 ∧
+    dist (bgvReplicatedReal A (by simp [A]) S2 (by simp [A, S2]) 2 64 s ct_bgv C1)
+        (bgvReplicatedSim A S2 (by simp [A, S2]) 2 64 ct_bgv m C1 (by simp [A, C1])) ≤
+      (4 : ℝ) / 129 ∧
+    dist (bfvReplicatedReal A (by simp [A]) S2 (by simp [A, S2]) 64 s ct_bfv C1_ov)
+        (bfvReplicatedSim A S2 (by simp [A, S2]) 64 ct_bfv m C1_ov (by simp [A, C1_ov])) ≤
+      (4 : ℝ) / 129 ∧
+    dist (bgvReplicatedReal A (by simp [A]) S2 (by simp [A, S2]) 2 64 s ct_bgv C1_ov)
+        (bgvReplicatedSim A S2 (by simp [A, S2]) 2 64 ct_bgv m C1_ov (by simp [A, C1_ov])) ≤
+      (4 : ℝ) / 129 := by
+  extract_lets s sh1 sh2 shares m a e sm A ct_bfv ct_bgv S2 C1 C1_ov
+  have hEmpty : ¬ A.authorized ∅ := by simp [A]
+  have hS2 : A.authorized S2 := by simp [A, S2]
+  have hC1 : ¬ A.authorized C1 := by simp [A, C1]
+  have hC1_ov : ¬ A.authorized C1_ov := by simp [A, C1_ov]
+  have hS2_ne : S2 ≠ Finset.univ := by decide
   have hsum : ∑ i : Fin 3, shares i = s := by
     simp only [Fin.sum_univ_three, shares, Matrix.cons_val_zero, Matrix.cons_val_one,
       Matrix.cons_val_two, Matrix.tail_cons, Matrix.head_cons]
@@ -149,9 +155,9 @@ private example :
   · exact ((Cslib.Probability.closeTo_ofReal_iff_dist_le (by positivity)).mp
       ((polySmudging_closeTo e he).map (castPoly (q := 2048)))).trans_eq h4129
   · exact (bfv_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
-      s ct_bfv m e hph_bfv he C2 hC2).trans_eq h4129
+      s ct_bfv m e hph_bfv he S2 hS2_ne).trans_eq h4129
   · exact (bgv_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
-      s ct_bgv m e hph_bgv he C2 hC2).trans_eq h4129
+      s ct_bgv m e hph_bgv he S2 hS2_ne).trans_eq h4129
   · exact (bfv_replicated_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
       A hEmpty S2 hS2 s ct_bfv m e hph_bfv he C1 hC1).trans_eq h4129
   · exact (bgv_replicated_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
@@ -159,6 +165,6 @@ private example :
   · exact (bfv_replicated_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
       A hEmpty S2 hS2 s ct_bfv m e hph_bfv he C1_ov hC1_ov).trans_eq h4129
   · exact (bgv_replicated_partialDecrypt_sim_dist_le (B_e := 1) (B_sm := 64)
-      A hEmpty S2 hS2 s ct_bgv m e hph_bfv he C1_ov hC1_ov).trans_eq h4129
+      A hEmpty S2 hS2 s ct_bgv m e hph_bgv he C1_ov hC1_ov).trans_eq h4129
 
 end NonVacuityWitness
