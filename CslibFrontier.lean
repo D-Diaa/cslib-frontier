@@ -5823,6 +5823,7 @@ public import CslibFrontier.Foundations.Combinatorics.ApproximateMajority
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.Params
 public import CslibFrontier.GameTheory.SocialChoice.GibbardSatterthwaiteReduction
 public import CslibFrontier.Algorithms.WordRAM.TreeDecomposition.IndependentSet.ProcessNodes
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.WireCodec
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.Correctness
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.PatersonZwick.OneStep
 public import CslibFrontier.GameTheory.Mechanism.BudgetedAuction.Impossibility
@@ -5843,6 +5844,7 @@ public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime.Flat
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelTick.EpochTick
 public import CslibFrontier.Foundations.Data.Finset.CountSum
 public import CslibFrontier.Computability.Circuit.Arithmetic.DepthFive.Schedule
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.EpochPIR
 public import CslibFrontier.Logics.Propositional.Frege.BoundedDepthCountTwo
 public import CslibFrontier.DataStructure.HashFamily.WordRAM.Tabulation
 public import CslibFrontier.Foundations.Data.BitString.Sum
@@ -13225,6 +13227,7 @@ public import CslibFrontier.Foundations.Combinatorics.Expander.PairShearTranslat
 public import CslibFrontier.Computability.Circuit.Encoding.Basic
 public import CslibFrontier.Computability.Interactive.Unambiguous
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.SimplifyRoutes
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.ReInsPIRe
 public import CslibFrontier.Computability.Complexity.Classes.CatalyticSpace.SymCircuitValue
 public import CslibFrontier.Computability.Interactive.StrategyEffect
 public import CslibFrontier.Computability.Complexity.Problems.STCON.SubdivisionCall
