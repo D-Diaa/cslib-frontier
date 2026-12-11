@@ -9996,6 +9996,7 @@ public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMTrun
 public import CslibFrontier.Crypto.Computational.MLDSA.PrivateMaskSeedGame
 public import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson.BitPolynomial
 public import CslibFrontier.Crypto.Computational.SIS.ModulusSwitch.Failure
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMFail
 public import CslibFrontier.Computability.WordRAM.RegisterReduce
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime
 public import CslibFrontier.Algorithms.WordRAM.TrimmedYates.Triple
