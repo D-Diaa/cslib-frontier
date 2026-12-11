@@ -58,7 +58,11 @@ structure DyadicBlock where
   step : ℕ
   /-- Aligned block index at scale `step`. -/
   idx : ℕ
-  deriving DecidableEq, Repr
+  deriving Repr
+
+instance : DecidableEq DyadicBlock := fun a b =>
+  decidable_of_iff (a.step = b.step ∧ a.idx = b.idx)
+    ⟨fun h => DyadicBlock.ext h.1 h.2, fun h => h ▸ ⟨rfl, rfl⟩⟩
 
 /-- `x` lies in the aligned dyadic block `B`, i.e. in
 `[B.idx * 2 ^ B.step, (B.idx + 1) * 2 ^ B.step - 1]`. -/
