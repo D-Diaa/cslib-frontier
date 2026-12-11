@@ -2629,6 +2629,7 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.GameCoinTap
 public import CslibFrontier.Computability.Circuit.Boolean.RossmanClique.FirstOrderHierarchy
 public import CslibFrontier.Foundations.Data.Code.Sudan
 public import CslibFrontier.Probability.Fooling.CohenPolyPRG.ExpanderWalk
+public import CslibFrontier.Crypto.Protocols.KEM.MLKEM.FunctionOracle
 public import CslibFrontier.Computability.PCP.TwoProverGame.PauliBraidingEPR
 public import CslibFrontier.Foundations.Geometry.MetricCones.Basic
 public import CslibFrontier.Foundations.Data.List.Fold
@@ -4272,7 +4273,6 @@ public import CslibFrontier.Tactic.FirstOrder.Init
 public import CslibFrontier.Foundations.Combinatorics.WeightBudget
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingPowerSearch
 public import CslibFrontier.Computability.Communication.Lifting.UnsafeWitness
-public import CslibFrontier.Crypto.Protocols.KEM.MLKEM.WordOracle
 public import CslibFrontier.Logics.FirstOrder.Operator.Relabel
 public import CslibFrontier.Computability.Complexity.Classes.Sparse.Kadin
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.MajorityPolarityKhrapchenko
@@ -4647,6 +4647,7 @@ public import CslibFrontier.Algorithms.WordRAM.OrthogonalVectors.SplitZetaPartia
 public import CslibFrontier.GameTheory.Congestion.WeightedPolynomial
 public import CslibFrontier.Crypto.Computational.ZeroKnowledge.AuxClock
 public import CslibFrontier.Logics.Propositional.Algebraic.CNF.PCR
+public import CslibFrontier.Computability.PCP.ReedSolomonFunctionOracle
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PairedSemantics
 public import CslibFrontier.GameTheory.Mechanism.Online.ExpiringItems
 public import CslibFrontier.DataStructure.FenwickTree.WordRAM
@@ -11967,7 +11968,6 @@ public import CslibFrontier.Computability.Circuit.Boolean.Tribes
 public import CslibFrontier.Crypto.Primitives.HQC.Syndrome
 public import CslibFrontier.Probability.Uniform.ZModSMul
 public import CslibFrontier.Computability.Probabilistic.OracleSimulation
-public import CslibFrontier.Computability.PCP.ReedSolomonWordOracle
 public import CslibFrontier.Computability.Circuit.Arithmetic.HittingSet.Defs
 public import CslibFrontier.Crypto.Protocols.PolynomialCommitment.Basic
 public import CslibFrontier.Computability.PolyTime.PessimisticEstimator
