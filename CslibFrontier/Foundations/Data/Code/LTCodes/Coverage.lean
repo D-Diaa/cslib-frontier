@@ -17,6 +17,7 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.Product.Estimator
+import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -26,11 +27,17 @@ import Mathlib.Tactic.Tauto
 /-!
 # LT Codes: Phase-2 Late-Step Coverage Bound
 
-This module converts `robustSolitonPMF` masses back into real `robustSoliton` weights
-(`robustSolitonPMF_toReal`) and establishes the **Phase 2 late-step recovery bound**
+This module establishes the **Phase 2 late-step recovery bound**
 (`abstractRippleFail_late_le_exp` and `abstractRippleFail_late_le`) [Luby2002], proving that the
 abstract dart-throwing ripple process fails after step `K - L_final` with probability at most
 `δ / 4`.
+
+## Main results
+
+* `abstractRippleFail_late_le_exp`: generic exponential late-step failure upper bound
+  `K * exp (-N * ltCoverageProb K w L)`.
+* `abstractRippleFail_late_le`: Robust Soliton Phase-2 failure bound (`≤ δ / 4`) for
+  `L_final = ⌊R / (4 * log (R / δ))⌋₊`.
 
 ## References
 
@@ -45,7 +52,7 @@ namespace Cslib.Code.LTCodes
 open scoped BigOperators ENNReal
 open Cslib.Probability.PMF (uniformOfFinset uniformOfFinset_apply mem_support_uniformOfFinset_iff)
 
-/-! ### Private PMF Helper and `robustSolitonPMF` Evaluation -/
+/-! ### Private PMF Helper -/
 
 /-- Outer-measure bound for a `bind` via a support-wise upper bound on continuation mass. -/
 private theorem toOuterMeasure_bind_toReal_le {α β : Type*} [Fintype α] (p : PMF α)
@@ -57,13 +64,6 @@ private theorem toOuterMeasure_bind_toReal_le {α β : Type*} [Fintype α] (p : 
   by_cases ha : a ∈ p.support
   · exact mul_le_mul_of_nonneg_left (hg a ha) ENNReal.toReal_nonneg
   · rw [(PMF.apply_eq_zero_iff p a).mpr ha, ENNReal.toReal_zero, zero_mul, zero_mul]
-
-/-- Pointwise evaluation of `robustSolitonPMF` as a real number. -/
-theorem robustSolitonPMF_toReal {K : ℕ} {R δ : ℝ} (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R)
-    (d : Finset.Icc 1 K) :
-    (robustSolitonPMF hK hδ hδR d).toReal = robustSoliton K R δ d.val := by
-  rw [robustSolitonPMF, PMF.ofFintype_apply,
-    ENNReal.toReal_ofReal (robustSoliton_nonneg hδ hδR d.val)]
 
 /-! ### Phase 2: Late-Step Coverage Failure Bound -/
 
@@ -152,16 +152,9 @@ private theorem prob_avoid_target_step {K N : ℕ} (τ : Fin N → Fin K) (t : �
   have hind (y : Fin N → Fin K) :
       (if y ∈ {y : Fin N → Fin K | ∀ j : Fin N, (τ j).val = t → y j ≠ i} then (1 : ℝ) else 0) =
         ∏ j : Fin N, if (τ j).val = t → y j ≠ i then (1 : ℝ) else 0 := by
+    rw [Fintype.prod_boole]
     simp only [Set.mem_ofPred_eq]
-    split_ifs with h
-    · symm; exact Finset.prod_eq_one fun j _ => by
-        split_ifs with hj
-        · rfl
-        · exact absurd (h j) hj
-    · push Not at h
-      obtain ⟨j, hj1, hj2⟩ := h
-      symm; exact Finset.prod_eq_zero (Finset.mem_univ j) (by
-        simp only [hj1, true_imp_iff, hj2, ne_eq, not_true_eq_false, ↓reduceIte])
+    by_cases h : ∀ j : Fin N, (τ j).val = t → y j ≠ i <;> simp [h]
   rw [Cslib.Probability.PMF.toOuterMeasure_toReal_eq_sum_ite]
   simp_rw [hind]
   rw [Cslib.Probability.PMF.sum_pi_mul_prod
@@ -447,12 +440,13 @@ private theorem late_exp_le_quarter_delta {K L N : ℕ} {R δ : ℝ}
         mul_le_mul_of_nonneg_right (mul_le_mul hexp34 hLR (by positivity) (by norm_num)) hδ.le
     _ ≤ δ / 4 := by linarith
 
-/-- **Phase 2 Robust Soliton Late-Step Bound (`≤ δ / 4`)**: for `L_final = ⌊R / (4 log (R/δ))⌋₊`,
+/-- **Phase 2 Robust Soliton Late-Step Bound (`≤ δ / 4`)**: for `L_final = ⌊R / (4 log (R/δ))⌋₊`
+under `8 ≤ log (R / δ)`, `4 * log (R / δ) ≤ R`, `R * log (R / δ) ≤ K / 4`, and `N ≥ β * K`,
 the late-step ripple failure probability is at most `δ / 4`. -/
 theorem abstractRippleFail_late_le {K N : ℕ} {R δ : ℝ}
-    (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R) (hR8 : 8 ≤ R)
+    (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R)
     (hlog : 8 ≤ Real.log (R / δ)) (hRK_log : R * Real.log (R / δ) ≤ (K : ℝ) / 4)
-    (hR_lad : 400000 * Real.log (R / δ) * Real.log (4 * (K : ℝ) ^ 2 / δ) ≤ R)
+    (hR_log : 4 * Real.log (R / δ) ≤ R)
     (hN : robustSolitonNorm K R δ * (K : ℝ) ≤ (N : ℝ)) :
     let L_final := ⌊R / (4 * Real.log (R / δ))⌋₊
     ((abstractRipplePMF N hK (robustSolitonPMF hK hδ hδR)).toOuterMeasure
@@ -462,11 +456,8 @@ theorem abstractRippleFail_late_le {K N : ℕ} {R δ : ℝ}
   have hR0 : 0 < R := by linarith
   have hK1 : (1 : ℝ) ≤ (K : ℝ) := by exact_mod_cast hK
   have hRK : R ≤ (K : ℝ) := by nlinarith
-  have hlogK : 8 ≤ Real.log (4 * (K : ℝ) ^ 2 / δ) := hlog.trans (Real.log_le_log (by positivity)
-    (div_le_div_of_nonneg_right (by nlinarith) hδ.le))
-  have hL_ge_big : (800000 : ℝ) ≤ R / (4 * Real.log (R / δ)) := by
-    rw [le_div_iff₀ (by positivity)]; nlinarith
-  have hL1 : 1 ≤ L_final := Nat.le_floor (by linarith)
+  have hL1 : 1 ≤ L_final :=
+    Nat.le_floor (by simpa only [Nat.cast_one] using (one_le_div (by positivity)).mpr hR_log)
   have hL_hi : (L_final : ℝ) ≤ R / (4 * Real.log (R / δ)) := Nat.floor_le (by positivity)
   have hLK : L_final ≤ K := by
     exact_mod_cast ((hL_hi.trans (div_le_self hR0.le (by linarith))).trans hRK)
@@ -490,5 +481,47 @@ theorem abstractRippleFail_late_le {K N : ℕ} {R δ : ℝ}
       L_final = robustSolitonNorm K R δ * (K : ℝ) * ltCoverageProb K (robustSoliton K R δ)
       L_final by ring]
   exact hexp_le.trans (late_exp_le_quarter_delta hK hL1 hδ hR0 hlog hL_hi hN_cov)
+
+-- Non-vacuous parameter witness showing `K = 2 ^ 46`, `R = 2 ^ 34`, `δ = 1 / 4`,
+-- `N = 2 ^ 46 + 2 ^ 40` (~1.56% overhead) satisfy `abstractRippleFail_late_le` with bound
+-- `≤ 1 / 16 < 1`.
+private example :
+    let K : ℕ := 2 ^ 46
+    let R : ℝ := (2 ^ 34 : ℝ)
+    let δ : ℝ := (1 / 4 : ℝ)
+    let N : ℕ := 2 ^ 46 + 2 ^ 40
+    ∃ (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R),
+      ((abstractRipplePMF N hK (robustSolitonPMF hK hδ hδR)).toOuterMeasure
+        {fin | ∃ s : Fin K, K - ⌊R / (4 * Real.log (R / δ))⌋₊ < s.val ∧
+          ¬ (fin.histRipple s).Nonempty}).toReal ≤ (1 / 16 : ℝ) := by
+  intro K R δ N
+  have hlog2_lo : (1 / 2 : ℝ) ≤ Real.log 2 := by linarith [Real.log_two_gt_d9]
+  have hlog2_hi : Real.log 2 ≤ 1 := by linarith [Real.log_two_lt_d9]
+  have hK : 1 ≤ K := by norm_num [K]
+  have hδ : 0 < δ := by norm_num [δ]
+  have hδR : δ < R := by norm_num [δ, R]
+  have hlogRδ : Real.log (R / δ) = 36 * Real.log 2 := by
+    rw [show R / δ = (2 : ℝ) ^ (36 : ℕ) by norm_num [R, δ], Real.log_pow]
+    norm_num
+  have hlogKR : Real.log ((K : ℝ) / R) = 12 * Real.log 2 := by
+    rw [show (K : ℝ) / R = (2 : ℝ) ^ (12 : ℕ) by norm_num [K, R], Real.log_pow]
+    norm_num
+  have hlog : 8 ≤ Real.log (R / δ) := by rw [hlogRδ]; linarith
+  have hRK_log : R * Real.log (R / δ) ≤ (K : ℝ) / 4 := by
+    rw [hlogRδ]; dsimp [K, R]; nlinarith
+  have hR_log : 4 * Real.log (R / δ) ≤ R := by
+    rw [hlogRδ]; dsimp [R]; nlinarith
+  have hN : robustSolitonNorm K R δ * (K : ℝ) ≤ (N : ℝ) := by
+    have hov := robustSoliton_overhead_le hδ hδR (by norm_num [K, R] : R ≤ (K : ℝ))
+    rw [hlogKR, hlogRδ] at hov
+    have hK0 : (0 : ℝ) < (K : ℝ) := by norm_num [K]
+    have hmul := mul_le_mul_of_nonneg_right hov hK0.le
+    have hsimp : (1 + R / (K : ℝ) * (1 + 12 * Real.log 2 + 36 * Real.log 2)) * (K : ℝ) =
+        (K : ℝ) + R * (1 + 48 * Real.log 2) := by field_simp [hK0.ne']; ring
+    rw [hsimp] at hmul
+    dsimp [K, R, N] at hmul ⊢
+    nlinarith
+  exact ⟨hK, hδ, hδR, (abstractRippleFail_late_le hK hδ hδR hlog hRK_log hR_log hN).trans
+    (by norm_num [δ])⟩
 
 end Cslib.Code.LTCodes

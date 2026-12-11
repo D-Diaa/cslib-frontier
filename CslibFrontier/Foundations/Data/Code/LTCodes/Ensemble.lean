@@ -12,8 +12,9 @@ public import CslibFrontier.Probability.PMF.Coin
 public import CslibFrontier.Probability.Product
 
 import CslibFrontier.Foundations.Data.Fin.CardFilter
-import CslibFrontier.Probability.PMF.ToReal
+import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.UniformImage
 import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -24,10 +25,24 @@ import Mathlib.Tactic.Positivity
 
 This module defines the random LT code ensemble (`ltSymbolPMF`, `ltGraphPMF`) [Luby2002],
 establishes exact one-step Bernoulli splitting identities for uniform subsets
-(`uniformPowersetCard_split`, `uniformOfFinset_split_subset`,
-`uniformPowersetCard_one_eq_map_singleton`), and defines the canonical release-step distribution
-(`releaseStep`, `releaseTimePMF`) with exact marginal formulas matching `μ(1)`
-(`releaseTimePMF_zero_toReal`) and `ltReleaseProb` (`releaseTimePMF_succ_toReal`).
+(`uniformPowersetCard_split`, `uniformPowersetCard_one_eq_map_singleton`), and defines the
+canonical release-step distribution (`releaseStep`, `releaseTimePMF`) with exact marginal formulas
+matching `μ(1)` (`releaseTimePMF_zero_toReal`) and `ltReleaseProb` (`releaseTimePMF_succ_toReal`).
+
+## Main definitions
+
+* `ltSymbolPMF`, `ltGraphPMF`: single coded-symbol and `N`-symbol i.i.d. LT code ensemble.
+* `natRatioI`: clamped unit-interval ratio `a / b : unitInterval` for `a ≤ b`.
+* `releaseStep`, `releaseTimePMF`: canonical release-step map and induced marginal distribution.
+
+## Main results
+
+* `one_sub_natRatioI`: exact complement `1 - (a : ℝ) / b = (b - a : ℕ) / b`.
+* `uniformPowersetCard_split`, `uniformPowersetCard_one_eq_map_singleton`: uniform `c`-subset
+  Bernoulli splitting and singleton-map identification for degree-`1` subsets.
+* `releaseStep_eq_iff`: exact element-and-singleton-tail characterization of `releaseStep hK A = t`.
+* `releaseTimePMF_zero_toReal`, `releaseTimePMF_succ_toReal`: exact marginals of `releaseTimePMF`
+  matching `μ(1)` at step `0` and `ltReleaseProb` at steps `1 ≤ t`.
 
 ## References
 
@@ -216,68 +231,22 @@ theorem uniformPowersetCard_split {α : Type*} [DecidableEq α] (U : Finset α) 
       simp [uniformOfFinset_apply, hnm]
     · left; rw [show U.card - c = 0 by omega]; simp
 
-/-- **Uniform Element Subset Splitting Identity**: drawing uniformly from `U` is identical to
-flipping a coin for `U \ S` vs `S` (when both are nonempty) and drawing uniformly from that
-branch. -/
-theorem uniformOfFinset_split_subset {α : Type*} [DecidableEq α] {U S : Finset α}
-    (hSU : S ⊆ U) (hS : S.Nonempty) (hUS : (U \ S).Nonempty) :
-    uniformOfFinset U (hS.mono hSU) =
-      (coin (natRatioI (U.card - S.card) U.card (Nat.sub_le _ _))).bind
-        fun g => if g then uniformOfFinset (U \ S) hUS else uniformOfFinset S hS := by
-  have hUpos : 0 < U.card := (hS.mono hSU).card_pos
-  have hSpos : 0 < S.card := hS.card_pos
-  have hUScard : (U \ S).card = U.card - S.card := Finset.card_sdiff_of_subset hSU
-  have hUSpos : 0 < U.card - S.card := hUScard ▸ hUS.card_pos
-  have hSUc : S.card ≤ U.card := Finset.card_le_card hSU
-  ext y
-  rw [PMF.bind_apply, tsum_bool]
-  simp only [Bool.false_eq_true, ↓reduceIte, coin_apply, uniformOfFinset_apply, hUScard]
-  rw [one_sub_natRatioI (Nat.sub_le _ _) hUpos, Nat.sub_sub_self hSUc,
-    show (natRatioI (U.card - S.card) U.card (Nat.sub_le _ _) : ℝ) =
-      ((U.card - S.card : ℕ) : ℝ) / (U.card : ℝ) from rfl]
-  by_cases hyU : y ∈ U
-  · by_cases hyS : y ∈ S
-    · have hnm : y ∉ U \ S := fun hm => (Finset.mem_sdiff.mp hm).2 hyS
-      simp only [hyU, hyS, hnm, ↓reduceIte, mul_zero, add_zero]
-      rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_natCast,
-        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hSpos),
-        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUpos),
-        ← ENNReal.ofReal_mul (by positivity)]
-      congr 1; field_simp [(Nat.cast_pos.mpr hUpos).ne', (Nat.cast_pos.mpr hSpos).ne']
-    · have hm : y ∈ U \ S := Finset.mem_sdiff.mpr ⟨hyU, hyS⟩
-      simp only [hyU, hyS, hm, ↓reduceIte, mul_zero, zero_add]
-      rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_natCast,
-        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUSpos),
-        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUpos),
-        ← ENNReal.ofReal_mul (by positivity)]
-      congr 1; field_simp [(Nat.cast_pos.mpr hUpos).ne', (Nat.cast_pos.mpr hUSpos).ne']
-  · have hnm1 : y ∉ S := fun hm => hyU (hSU hm)
-    have hnm2 : y ∉ U \ S := fun hm => hyU (Finset.mem_sdiff.mp hm).1
-    simp [hyU, hnm1, hnm2]
-
 /-- Uniform `1`-subset `{y}` of `U` equals `(uniformOfFinset U hU).map singleton`. -/
 theorem uniformPowersetCard_one_eq_map_singleton {α : Type*}
     (U : Finset α) (hU : U.Nonempty) :
     uniformOfFinset (U.powersetCard 1) (Finset.powersetCard_nonempty.mpr hU.card_pos) =
       (uniformOfFinset U hU).map fun y => ({y} : Finset α) := by
   classical
+  rw [Cslib.Probability.PMF.map_uniformOfFinset_of_injOn U hU
+    (fun _ _ _ _ h => Finset.singleton_injective h)]
+  congr 1
   ext S
-  rw [PMF.map_apply, uniformOfFinset_apply, Finset.card_powersetCard, Nat.choose_one_right]
-  by_cases hS : S ∈ U.powersetCard 1
-  · obtain ⟨y, rfl⟩ := Finset.card_eq_one.mp (Finset.mem_powersetCard.mp hS).2
-    have hyU : y ∈ U := (Finset.mem_powersetCard.mp hS).1 (Finset.mem_singleton_self y)
-    simp only [hS, ↓reduceIte]
-    rw [tsum_eq_single y]
-    · simp [uniformOfFinset_apply, hyU]
-    · intro z hz; simp [Finset.singleton_inj, hz.symm]
-  · simp only [hS, ↓reduceIte]
-    symm; refine (tsum_congr fun y => ?_).trans tsum_zero
-    by_cases hSy : S = {y}
-    · subst hSy
-      have hyU : y ∉ U := fun hm => hS (Finset.mem_powersetCard.mpr
-        ⟨Finset.singleton_subset_iff.mpr hm, Finset.card_singleton y⟩)
-      simp [uniformOfFinset_apply, hyU]
-    · simp [hSy]
+  simp only [Finset.mem_powersetCard, Finset.card_eq_one, Finset.mem_image]
+  constructor
+  · rintro ⟨hS, a, ha⟩
+    exact ⟨a, hS (ha ▸ Finset.mem_singleton_self a), ha.symm⟩
+  · rintro ⟨a, ha, rfl⟩
+    exact ⟨Finset.singleton_subset_iff.mpr ha, a, rfl⟩
 
 /-! ### Release Step and Exact Marginal Distribution -/
 
@@ -370,14 +339,15 @@ theorem releaseStep_eq_iff {K : ℕ} (hK : 1 ≤ K) (A : Finset (Fin K)) {t : Fi
   change ((A.erase (A.max' hne)).max' hne').val + 1 = t.val
   rw [hmax']; dsimp; omega
 
-/-- Forward map of the `releaseStep = t` bijection (`2 ≤ d`, `1 ≤ t.val`). -/
+/-- Forward map and partition identity of `releaseStep = t` (`2 ≤ d`, `1 ≤ t.val`). -/
 private theorem releaseStep_decomp_mem {K d : ℕ} (hK : 1 ≤ K) {t : Fin K} (ht : 1 ≤ t.val)
     {A : Finset (Fin K)} (hAd : A.card = d) (hrel : releaseStep hK A = t) :
     have hrc := (releaseStep_eq_iff hK A ht).mp hrel
-    ((A.filter fun s : Fin K => t.val ≤ s.val).min' (Finset.card_pos.mp (by omega)),
-      A.filter fun s : Fin K => s.val < t.val - 1) ∈
-      (Finset.univ.filter fun s : Fin K => t.val ≤ s.val) ×ˢ
-        (Finset.univ.filter fun s : Fin K => s.val < t.val - 1).powersetCard (d - 2) := by
+    let b := (A.filter fun s : Fin K => t.val ≤ s.val).min' (Finset.card_pos.mp (by omega))
+    let H := A.filter fun s : Fin K => s.val < t.val - 1
+    (b, H) ∈ (Finset.univ.filter fun s : Fin K => t.val ≤ s.val) ×ˢ
+        (Finset.univ.filter fun s : Fin K => s.val < t.val - 1).powersetCard (d - 2) ∧
+      insert b (insert (⟨t.val - 1, by omega⟩ : Fin K) H) = A := by
   have hrc := (releaseStep_eq_iff hK A ht).mp hrel
   have hbne : (A.filter fun s : Fin K => t.val ≤ s.val).Nonempty := Finset.card_pos.mp (by omega)
   set b := (A.filter fun s : Fin K => t.val ≤ s.val).min' hbne
@@ -410,9 +380,10 @@ private theorem releaseStep_decomp_mem {K d : ℕ} (hK : 1 ≤ K) {t : Fin K} (h
   have hcf : (A.filter fun s : Fin K => s.val < t.val - 1).card = d - 2 := by
     have hcard_part := congrArg Finset.card hpart
     finset_card [hcard_part, hb_nm, hp_nm, hAd]
-  exact Finset.mem_product.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _, hbt⟩,
+  exact ⟨Finset.mem_product.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _, hbt⟩,
     Finset.mem_powersetCard.mpr ⟨fun s hs =>
-      Finset.mem_filter.mpr ⟨Finset.mem_univ _, (Finset.mem_filter.mp hs).2⟩, hcf⟩⟩
+      Finset.mem_filter.mpr ⟨Finset.mem_univ _, (Finset.mem_filter.mp hs).2⟩, hcf⟩⟩,
+    hpart.symm⟩
 
 /-- Inverse construction for the `releaseStep = t` bijection (`2 ≤ d`, `1 ≤ t.val`). -/
 private theorem releaseStep_recomp_mem {K d : ℕ} (hK : 1 ≤ K) {t : Fin K} (ht : 1 ≤ t.val)
@@ -467,39 +438,6 @@ private theorem releaseStep_recomp_mem {K d : ℕ} (hK : 1 ≤ K) {t : Fin K} (h
     (releaseStep_eq_iff hK A ht).mpr ⟨Finset.mem_insert_of_mem (Finset.mem_insert_self p H),
       by rw [hA_filt, Finset.card_singleton]⟩⟩, hA_filt, hA_head⟩
 
-/-- Injectivity of the `(min tail, head)` decomposition on `d`-subsets with `releaseStep = t`. -/
-private theorem releaseStep_decomp_inj {K : ℕ} (hK : 1 ≤ K) {t : Fin K} (ht : 1 ≤ t.val)
-    {A₁ A₂ : Finset (Fin K)} (hr₁ : releaseStep hK A₁ = t) (hr₂ : releaseStep hK A₂ = t)
-    (heq :
-      ((A₁.filter fun s : Fin K => t.val ≤ s.val).min'
-          (Finset.card_pos.mp (by have := ((releaseStep_eq_iff hK A₁ ht).mp hr₁).2; omega)),
-        A₁.filter fun s : Fin K => s.val < t.val - 1) =
-      ((A₂.filter fun s : Fin K => t.val ≤ s.val).min'
-          (Finset.card_pos.mp (by have := ((releaseStep_eq_iff hK A₂ ht).mp hr₂).2; omega)),
-        A₂.filter fun s : Fin K => s.val < t.val - 1)) : A₁ = A₂ := by
-  have h1 := (releaseStep_eq_iff hK A₁ ht).mp hr₁
-  have h2 := (releaseStep_eq_iff hK A₂ ht).mp hr₂
-  obtain ⟨b₁, hb₁⟩ := Finset.card_eq_one.mp h1.2
-  obtain ⟨b₂, hb₂⟩ := Finset.card_eq_one.mp h2.2
-  have hmin : b₁ = b₂ := by
-    have hm1 : (A₁.filter fun s : Fin K => t.val ≤ s.val).min'
-        (Finset.card_pos.mp (by omega)) ∈ ({b₁} : Finset (Fin K)) := hb₁ ▸ Finset.min'_mem _ _
-    have hm2 : (A₂.filter fun s : Fin K => t.val ≤ s.val).min'
-        (Finset.card_pos.mp (by omega)) ∈ ({b₂} : Finset (Fin K)) := hb₂ ▸ Finset.min'_mem _ _
-    rw [Finset.mem_singleton] at hm1 hm2
-    exact hm1.symm.trans ((congrArg Prod.fst heq).trans hm2)
-  have hfb : A₁.filter (fun s : Fin K => t.val ≤ s.val) =
-      A₂.filter (fun s : Fin K => t.val ≤ s.val) := by rw [hb₁, hb₂, hmin]
-  have hfh : A₁.filter (fun s : Fin K => s.val < t.val - 1) =
-      A₂.filter (fun s : Fin K => s.val < t.val - 1) := congrArg Prod.snd heq
-  ext s; by_cases hs1 : t.val ≤ s.val
-  · have he := Finset.ext_iff.mp hfb s
-    simp only [Finset.mem_filter, hs1, and_true] at he; exact he
-  · by_cases hs2 : s.val = t.val - 1
-    · rw [show s = ⟨t.val - 1, by omega⟩ from Fin.ext hs2]; exact iff_of_true h1.1 h2.1
-    · have he := Finset.ext_iff.mp hfh s
-      simp only [Finset.mem_filter, show s.val < t.val - 1 by omega, and_true] at he; exact he
-
 /-- Exact count of `d`-subsets with `releaseStep = t` (`1 ≤ t.val`). -/
 private theorem card_powersetCard_releaseStep {K d : ℕ} (hK : 1 ≤ K) {t : Fin K} (ht : 1 ≤ t.val) :
     (((Finset.univ : Finset (Fin K)).powersetCard d).filter
@@ -507,28 +445,52 @@ private theorem card_powersetCard_releaseStep {K d : ℕ} (hK : 1 ≤ K) {t : Fi
       if 2 ≤ d then (K - t.val) * (t.val - 1).choose (d - 2) else 0 := by
   by_cases hd : 2 ≤ d
   · simp only [hd, ↓reduceIte]
+    let decomp : Finset (Fin K) → Fin K × Finset (Fin K) := fun A =>
+      let tail := A.filter fun s : Fin K => t.val ≤ s.val
+      (if hne : tail.Nonempty then tail.min' hne else ⟨0, hK⟩,
+        A.filter fun s : Fin K => s.val < t.val - 1)
+    let recomp : Fin K × Finset (Fin K) → Finset (Fin K) := fun ⟨b, H⟩ =>
+      insert b (insert ⟨t.val - 1, by omega⟩ H)
     have hbij : (((Finset.univ : Finset (Fin K)).powersetCard d).filter
         fun A => releaseStep hK A = t).card =
         ((Finset.univ.filter fun s : Fin K => t.val ≤ s.val) ×ˢ
           (Finset.univ.filter fun s : Fin K => s.val < t.val - 1).powersetCard (d - 2)).card := by
-      refine Finset.card_bij (fun A hA => ?_) ?_ ?_ ?_
-      · have hrc := (releaseStep_eq_iff hK A ht).mp (Finset.mem_filter.mp hA).2
-        exact ((A.filter fun s : Fin K => t.val ≤ s.val).min' (Finset.card_pos.mp (by omega)),
-          A.filter fun s : Fin K => s.val < t.val - 1)
-      · intro A hA; have hA' := Finset.mem_filter.mp hA
-        exact releaseStep_decomp_mem hK ht (Finset.mem_powersetCard.mp hA'.1).2 hA'.2
-      · intro A₁ hA₁ A₂ hA₂ heq
-        exact releaseStep_decomp_inj hK ht (Finset.mem_filter.mp hA₁).2
-          (Finset.mem_filter.mp hA₂).2 heq
+      refine Finset.card_nbij' decomp recomp ?_ ?_ ?_ ?_
+      · intro A hA
+        have hA' := Finset.mem_filter.mp hA
+        have hdm := releaseStep_decomp_mem hK ht (Finset.mem_powersetCard.mp hA'.1).2 hA'.2
+        have hne : (A.filter fun s : Fin K => t.val ≤ s.val).Nonempty := by
+          have := ((releaseStep_eq_iff hK A ht).mp hA'.2).2
+          exact Finset.card_pos.mp (by omega)
+        dsimp only [decomp]
+        simp only [hne, ↓reduceDIte]
+        exact hdm.1
+      · intro ⟨b, H⟩ hmem
+        exact (releaseStep_recomp_mem hK ht hd hmem).1
+      · intro A hA
+        have hA' := Finset.mem_filter.mp hA
+        have hdm := releaseStep_decomp_mem hK ht (Finset.mem_powersetCard.mp hA'.1).2 hA'.2
+        have hne : (A.filter fun s : Fin K => t.val ≤ s.val).Nonempty := by
+          have := ((releaseStep_eq_iff hK A ht).mp hA'.2).2
+          exact Finset.card_pos.mp (by omega)
+        dsimp only [decomp, recomp]
+        simp only [hne, ↓reduceDIte]
+        exact hdm.2
       · rintro ⟨b, H⟩ hmem
-        obtain ⟨hAmem, hAf, hAh⟩ := releaseStep_recomp_mem hK ht hd hmem
-        refine ⟨_, hAmem, Prod.ext ?_ hAh⟩
-        have hm := Finset.min'_mem
-          ((insert b (insert ⟨t.val - 1, by omega⟩ H)).filter fun s : Fin K => t.val ≤ s.val)
-          (Finset.card_pos.mp (by rw [hAf, Finset.card_singleton]; omega))
-        exact Finset.mem_singleton.mp (hAf ▸ hm)
-    rw [hbij, Finset.card_product, Finset.card_powersetCard, Fin.card_filter_le_val,
-      Fin.card_filter_val_lt_of_le (by omega)]
+        obtain ⟨_, hAf, hAh⟩ := releaseStep_recomp_mem hK ht hd hmem
+        have hne : ((recomp (b, H)).filter fun s : Fin K => t.val ≤ s.val).Nonempty :=
+          Finset.card_pos.mp (by
+            rw [show recomp (b, H) = insert b (insert ⟨t.val - 1, by omega⟩ H) from rfl,
+              hAf, Finset.card_singleton]
+            omega)
+        have hmin : ((recomp (b, H)).filter fun s : Fin K => t.val ≤ s.val).min' hne = b :=
+          Finset.mem_singleton.mp (hAf ▸ Finset.min'_mem _ hne)
+        dsimp only [decomp]
+        simp only [hne, ↓reduceDIte]
+        rw [hmin]
+        exact Prod.ext rfl hAh
+    rw [hbij, Finset.card_product, Finset.card_powersetCard,
+      Cslib.ForMathlib.Fin.card_filter_le_val, Fin.card_filter_val_lt_of_le (by omega)]
   · simp only [hd, ↓reduceIte, Finset.card_eq_zero, Finset.filter_eq_empty_iff]
     intro A hA hrel
     have hAd := (Finset.mem_powersetCard.mp hA).2
@@ -609,9 +571,7 @@ theorem releaseTimePMF_succ_toReal {K : ℕ} (hK : 1 ≤ K) (μ : PMF (Finset.Ic
         (releaseStep hK) t).toReal =
         ((uniformOfFinset ((Finset.univ : Finset (Fin K)).powersetCard d.val)
           (hne d)).toOuterMeasure {A | releaseStep hK A = t}).toReal := by
-      rw [PMF.toOuterMeasure_apply, PMF.map_apply]
-      congr 1; refine tsum_congr fun A => ?_
-      by_cases hA : releaseStep hK A = t <;> simp [Set.indicator_apply, hA, eq_comm]
+      rw [Cslib.Probability.PMF.map_apply_eq_toOuterMeasure]
     rw [hset, Cslib.Probability.PMF.toOuterMeasure_uniformOfFinset_toReal,
       Finset.card_powersetCard, Finset.card_univ, Fintype.card_fin]
     change ((((Finset.univ : Finset (Fin K)).powersetCard d.val).filter
