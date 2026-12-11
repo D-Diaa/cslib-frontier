@@ -22,7 +22,8 @@ register_result "radhakrishnan-tashma-extractor-lower-bounds" where
   sources := [
     { paper := RadhakrishnanTaShma2000,
       theorem := "Definitions 1.2–1.3, 1.6–1.7, Propositions 1.4, 1.8, Theorem 1.5(a) \
-        (eq. (2.2)), and Theorem 1.9(a)–(b)",
+        (1 / M ≤ ε < 1 / 2 branch; eq. (2.2)), Theorem 1.9(a), and Theorem 1.9(b) \
+        (K ≥ 131072 regime)",
       locator := "Author-hosted SIAM PDF RT.siam00.pdf \
         (SHA-256 14ebb0eb038656e4e7599d48253f6dcf9ce01d87efc6a72ee3632291100179dc, \
         SIAM J. Discrete Math. 13(1), 2–24, 2000): Def. 1.2 p. 3, Def. 1.3 & Prop. 1.4 \
@@ -42,7 +43,12 @@ register_result "radhakrishnan-tashma-extractor-lower-bounds" where
     strongExtractor_entropy_loss_lower_bound,
     strongExtractor_entropy_loss_log_lower_bound
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Independent non-author reviewer pr-rev-s1 checked author-hosted SIAM PDF \
+    RT.siam00.pdf (SHA-256 14ebb0eb038656e4e7599d48253f6dcf9ce01d87efc6a72ee3632291100179dc) \
+    against RTBounds.lean and confirmed all cited definitions, propositions, theorem bounds, \
+    and scope qualifiers at 5be64c9ada3ecb6a319758c372babaa0c9de8f53. \
+    https://github.com/cslib-community/cslib-frontier/pull/13685#issuecomment-7594399806"
   scope := "Non-asymptotic finite-type disperser and seeded weak/strong extractor lower bounds \
     over explicit finite types Input (size N), Seed (size D), Output (size M). Uses non-strict \
     thresholds (≤) in IsDisperser and IsExtractor rather than RT's strict (<) thresholds, and \
@@ -58,5 +64,8 @@ register_result "radhakrishnan-tashma-extractor-lower-bounds" where
     extractor_entropy_loss_lower_bound proves M ≤ 262144 * K * D * ε² and \
     extractor_entropy_loss_log_lower_bound proves log₂ M ≤ k + log₂ D - 2 log₂ (1 / ε) + 19 \
     under 4 * K ≤ N (respectively 8 * 2 ^ k ≤ N), 2 * D ≤ M, ε ≤ 1 / 2, and an added \
-    min-entropy floor 131072 ≤ K (respectively 131072 ≤ 2 ^ k). Strong-extractor bounds \
-    (strongExtractor_*) are proved as corollaries via s ↦ (s, ext x s) assuming 2 ≤ M."
+    min-entropy floor 131072 ≤ K (respectively 131072 ≤ 2 ^ k; proves via Bernoulli \
+    symmetrization, Khintchine–Kahane, and Chebyshev rather than §2.2.3's dual-graph proof). \
+    Strong-extractor bounds (strongExtractor_*) are proved as corollaries via s ↦ (s, ext x s) \
+    assuming 2 ≤ M. Tracking issue #13959 covers lifting 131072 ≤ K and adding the ε > 1 / 2 \
+    and Theorem 1.5(b) regimes."

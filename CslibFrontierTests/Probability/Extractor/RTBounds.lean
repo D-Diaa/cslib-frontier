@@ -48,6 +48,21 @@ namespace CslibFrontierTests.Probability.Extractor.RTBounds
 
 open Cslib.Probability
 
+private lemma logb_two_pow_nat (m : ℕ) : Real.logb 2 ((2 : ℝ) ^ m) = m := by
+  rw [Real.logb_pow, Real.logb_self_eq_one (by norm_num), mul_one]
+
+private lemma linearHash_strongExtractor_twoPow (n m r k : ℕ) (hk : m + 2 * r ≤ k) :
+    IsStrongExtractor
+      (fun (x : Fin n → Bool) (s : Fin m → Fin n → Bool) => Cslib.BitString.LinearHash.hash s x)
+      k (1 / (2 : ℝ) ^ (r + 1)) := by
+  have hlog : Real.logb 2 ((1 / (2 : ℝ) ^ r)⁻¹) = r := by
+    rw [one_div, inv_inv, logb_two_pow_nat]
+  have h := Cslib.BitString.LinearHash.isStrongExtractor n m (δ := 1 / (2 : ℝ) ^ r) (by positivity)
+    (k := k) (by rw [hlog]; exact_mod_cast hk)
+  have heps : (1 / (2 : ℝ) ^ r) / 2 = 1 / (2 : ℝ) ^ (r + 1) := by
+    rw [div_div, ← pow_succ]
+  rwa [heps] at h
+
 /-- Concrete strong extractor witness via linear hashing (`n = 21`, `m = 6`, `K = 2 ^ 18`,
 `ε = 1 / 16`): satisfies every hypothesis of `strongExtractor_seed_lower_bound` and
 `strongExtractor_entropy_loss_lower_bound` with a strictly positive non-trivial seed bound. -/
@@ -67,20 +82,14 @@ theorem concrete_strongExtractor_nonvacuous :
       (Fintype.card Output : ℝ) ≤ 262144 * K * ε ^ 2 := by
   intro Input Seed Output K ε
   let ext : Input → Seed → Output := fun x s => Cslib.BitString.LinearHash.hash s x
-  have hlog8 : Real.logb 2 ((1 / 8 : ℝ)⁻¹) = 3 := by
-    rw [show ((1 / 8 : ℝ)⁻¹) = (2 : ℝ) ^ (3 : ℕ) by norm_num, Real.logb_pow,
-      Real.logb_self_eq_one (by norm_num)]
-    norm_num
   have hext : IsStrongExtractor ext 18 ε := by
-    have h := Cslib.BitString.LinearHash.isStrongExtractor 21 6 (δ := 1 / 8) (by norm_num)
-      (k := 18) (by rw [hlog8]; norm_num)
-    rw [show (1 / 8 : ℝ) / 2 = ε by norm_num [ε]] at h
-    exact h
+    have heps : 1 / (2 : ℝ) ^ (3 + 1) = ε := by norm_num [ε]
+    rw [← heps]
+    exact linearHash_strongExtractor_twoPow 21 6 3 18 (by norm_num)
   have hK1 : 1 ≤ K := by norm_num [K]
   have hK2 : 131072 ≤ K := by norm_num [K]
   have hk : (18 : ℝ) ≤ Real.logb 2 K := by
-    rw [show (K : ℝ) = (2 : ℝ) ^ (18 : ℕ) by norm_num [K], Real.logb_pow,
-      Real.logb_self_eq_one (by norm_num)]
+    rw [show (K : ℝ) = (2 : ℝ) ^ (18 : ℕ) by norm_num [K], logb_two_pow_nat]
     norm_num
   have hcardI : Fintype.card Input = 2 ^ 21 := by simp [Input]
   have hcardO : Fintype.card Output = 2 ^ 6 := by simp [Output]
@@ -114,19 +123,13 @@ theorem concrete_strongExtractor_mid_eps :
       Real.log ((Fintype.card Input : ℝ) / K) / (864 * ε ^ 2) ≤ Fintype.card Seed := by
   intro Input Seed Output K ε
   let ext : Input → Seed → Output := fun x s => Cslib.BitString.LinearHash.hash s x
-  have hlog2 : Real.logb 2 ((1 / 2 : ℝ)⁻¹) = 1 := by
-    rw [show ((1 / 2 : ℝ)⁻¹) = (2 : ℝ) ^ (1 : ℕ) by norm_num, Real.logb_pow,
-      Real.logb_self_eq_one (by norm_num)]
-    norm_num
   have hext : IsStrongExtractor ext 5 ε := by
-    have h := Cslib.BitString.LinearHash.isStrongExtractor 10 1 (δ := 1 / 2) (by norm_num)
-      (k := 5) (by rw [hlog2]; norm_num)
-    rw [show (1 / 2 : ℝ) / 2 = ε by norm_num [ε]] at h
-    exact h
+    have heps : 1 / (2 : ℝ) ^ (1 + 1) = ε := by norm_num [ε]
+    rw [← heps]
+    exact linearHash_strongExtractor_twoPow 10 1 1 5 (by norm_num)
   have hK1 : 1 ≤ K := by norm_num [K]
   have hk : (5 : ℝ) ≤ Real.logb 2 K := by
-    rw [show (K : ℝ) = (2 : ℝ) ^ (5 : ℕ) by norm_num [K], Real.logb_pow,
-      Real.logb_self_eq_one (by norm_num)]
+    rw [show (K : ℝ) = (2 : ℝ) ^ (5 : ℕ) by norm_num [K], logb_two_pow_nat]
     norm_num
   have hcardI : Fintype.card Input = 2 ^ 10 := by simp [Input]
   have hcardO : Fintype.card Output = 2 ^ 1 := by simp [Output]
@@ -157,19 +160,13 @@ theorem concrete_strongExtractor_entropyLoss_sharp :
       262144 * (K : ℝ) * ε ^ 2 < K := by
   intro Input Seed Output K ε
   let ext : Input → Seed → Output := fun x s => Cslib.BitString.LinearHash.hash s x
-  have hlog512 : Real.logb 2 ((1 / 512 : ℝ)⁻¹) = 9 := by
-    rw [show ((1 / 512 : ℝ)⁻¹) = (2 : ℝ) ^ (9 : ℕ) by norm_num, Real.logb_pow,
-      Real.logb_self_eq_one (by norm_num)]
-    norm_num
   have hext : IsStrongExtractor ext 24 ε := by
-    have h := Cslib.BitString.LinearHash.isStrongExtractor 26 1 (δ := 1 / 512) (by norm_num)
-      (k := 24) (by rw [hlog512]; norm_num)
-    rw [show (1 / 512 : ℝ) / 2 = ε by norm_num [ε]] at h
-    exact h
+    have heps : 1 / (2 : ℝ) ^ (9 + 1) = ε := by norm_num [ε]
+    rw [← heps]
+    exact linearHash_strongExtractor_twoPow 26 1 9 24 (by norm_num)
   have hK2 : 131072 ≤ K := by norm_num [K]
   have hk : (24 : ℝ) ≤ Real.logb 2 K := by
-    rw [show (K : ℝ) = (2 : ℝ) ^ (24 : ℕ) by norm_num [K], Real.logb_pow,
-      Real.logb_self_eq_one (by norm_num)]
+    rw [show (K : ℝ) = (2 : ℝ) ^ (24 : ℕ) by norm_num [K], logb_two_pow_nat]
     norm_num
   have hcardI : Fintype.card Input = 2 ^ 26 := by simp [Input]
   have hcardO : Fintype.card Output = 2 := by simp [Output]
@@ -199,15 +196,10 @@ theorem concrete_entropyLoss_log_nonvacuous :
         (23 : ℝ) + Real.logb 2 (Fintype.card Seed) - 2 * Real.logb 2 (1 / ε) + 19 := by
   intro Input Seed Output ε
   let ext : Input → Seed → Output := fun x s => Cslib.BitString.LinearHash.hash s x
-  have hlog512 : Real.logb 2 ((1 / 512 : ℝ)⁻¹) = 9 := by
-    rw [show ((1 / 512 : ℝ)⁻¹) = (2 : ℝ) ^ (9 : ℕ) by norm_num, Real.logb_pow,
-      Real.logb_self_eq_one (by norm_num)]
-    norm_num
   have hext : IsStrongExtractor ext 23 ε := by
-    have h := Cslib.BitString.LinearHash.isStrongExtractor 26 1 (δ := 1 / 512) (by norm_num)
-      (k := 23) (by rw [hlog512]; norm_num)
-    rw [show (1 / 512 : ℝ) / 2 = ε by norm_num [ε]] at h
-    exact h
+    have heps : 1 / (2 : ℝ) ^ (9 + 1) = ε := by norm_num [ε]
+    rw [← heps]
+    exact linearHash_strongExtractor_twoPow 26 1 9 23 (by norm_num)
   have hk_lo : (131072 : ℝ) ≤ (2 : ℝ) ^ (23 : ℝ) := by norm_num
   have hcardI : Fintype.card Input = 2 ^ 26 := by simp [Input]
   have hk_hi : 8 * (2 : ℝ) ^ (23 : ℝ) ≤ Fintype.card Input := by rw [hcardI]; norm_num
