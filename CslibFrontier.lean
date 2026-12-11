@@ -1922,6 +1922,7 @@ public import CslibFrontier.Logics.Propositional.Resolution.GraphIsomorphism
 public import CslibFrontier.Crypto.Computational.Homomorphic.BitEncryption.Size
 public import CslibFrontier.Computability.Circuit.Continuity
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.AdjMatrix
+public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.FastSATSimulation
 public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.Errors
 public import CslibFrontier.Foundations.Combinatorics.PerfectHashFamily.GraphCovering
 public import CslibFrontier.Computability.WordRAM.Signed.Compile
@@ -7316,6 +7317,7 @@ public import CslibFrontier.Algorithms.WordRAM.CountingSort
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.SigmaPiSigmaBitPigeonhole
 public import CslibFrontier.Crypto.Primitives.Garbling.CircuitInverters
 public import CslibFrontier.Computability.QueryComplexity.Midrijanis
+public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.ThrWitnessVerifier
 public import CslibFrontier.Logics.Propositional.Algebraic.FunctionalPigeonhole.Degree
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.LargeBlockPoolMetaProg.Layout
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Space.SavitchWalk
