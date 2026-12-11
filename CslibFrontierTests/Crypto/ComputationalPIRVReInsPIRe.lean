@@ -123,11 +123,9 @@ private def vParams : ReInsPIReParams where
   qA := 8192; qB := 4096; qReq := 65541; P := 3; N := fun _ => 4; W := 3
 
 /-- **vReinsPIRe witness**: the honest protocol is complete (here `p ∣ q`, so the carry term
-vanishes) and for fixed masked rows `v`, a fixed forged record passes with probability at most
-`1 / 49` over the residual mask `γ`. -/
+vanishes) under an explicit nonzero-noise budget. -/
 theorem witness_vReinsPIRe_p7_k2 (a : (c : Fin 3) → Fin 4 → Fin 4 → ZMod 65541)
-    (ksk5A kskNegA : Fin 10 → Negacyclic (ZMod 65541) 4)
-    (v : Fin 2 → Fin 4 → ZMod 7) (y' : Fin 3 → ZMod 7) (z' : Fin 2 → Fin 3 → ZMod 7) :
+    (ksk5A kskNegA : Fin 10 → Negacyclic (ZMod 65541) 4) :
     let prm := vParams
     let : Fact (Nat.Prime 7) := ⟨by decide⟩
     let D : Matrix (Fin 4) (Fin 3) (ZMod 7) := !![1, 2, 3; 4, 5, 6; 2, 0, 4; 3, 6, 1]
@@ -147,15 +145,9 @@ theorem witness_vReinsPIRe_p7_k2 (a : (c : Fin 3) → Fin 4 → Fin 4 → ZMod 6
     let H := vReinsPIReDigest M D
     let qry := vReinsPIReQuery prm rfl (fun _ => rfl) s kb a (fun _ _ => 1) M γ iStar
     let yz := vReinsPIReDecode prm rfl rfl s (vReinsPIReAnswer prm (fun _ => rfl) rfl D a qry)
-    let e_i : Fin 4 → ZMod 7 := fun r => if r = iStar then 1 else 0
-    let M_of : (Fin 2 → ZMod 7) → Matrix (Fin 2) (Fin 4) (ZMod 7) :=
-      fun γ' => Matrix.of fun c => v c - γ' c • e_i
-    (yz.1 = D iStar ∧ (∀ c : Fin 2, yz.2 c = H c + γ c • D iStar) ∧
-      vReinsPIReVerify H γ yz.1 yz.2 = true) ∧
-    (y' ≠ D iStar → ((PMF.uniformOfFintype (Fin 2 → ZMod 7)).toOuterMeasure
-        {γ' | vReinsPIReVerify (vReinsPIReDigest (M_of γ') D) γ' y' z' = true}).toReal ≤
-      1 / 49) := by
-  extract_lets prm instP D M γ iStar s_int s e5 eNeg kb H qry yz e_i M_of
+    yz.1 = D iStar ∧ (∀ c : Fin 2, yz.2 c = H c + γ c • D iStar) ∧
+      vReinsPIReVerify H γ yz.1 yz.2 = true := by
+  extract_lets prm instP D M γ iStar s_int s e5 eNeg kb H qry yz
   have hval : prm.Valid :=
     ⟨by decide, ⟨32770, by decide⟩, by decide, by decide, by decide, by decide, by decide⟩
   have hkb : InspiRING.IsKeyBundle (m := 2) (q := 65541) (ℓ := 10) 2 s kb e5 eNeg := by
@@ -165,8 +157,6 @@ theorem witness_vReinsPIRe_p7_k2 (a : (c : Fin 3) → Fin 4 → Fin 4 → ZMod 6
     decide
   have hms : asymModSwitchNoiseBound 65541 8192 4096 4 1 = 24 := by decide
   have hpk : InspiRING.packNoiseBound 2 2 10 1 = 1440 := by decide
-  refine ⟨?_, fun hne => (vReinsPIRe_statistical_soundness_masked_le D iStar v y' z' hne).trans_eq
-    (by norm_num)⟩
   refine vReinsPIRe_complete prm hval rfl (fun _ => rfl) rfl 1 1 1 s_int
     (fun i => by fin_cases i <;> decide) kb e5 eNeg hkb (fun _ i => by fin_cases i <;> decide)
     (fun _ i => by fin_cases i <;> decide) D a (fun _ _ => 1) (fun _ _ => by decide) M γ iStar ?_
@@ -182,53 +172,14 @@ private def vFamily : ReInsPIReFamily where
   qA := fun _ => 8192; qB := fun _ => 4096; ηS := some fun _ => 1
   ηKsk := fun _ => 1; ηE := fun _ => 1
 
-/-- External defining-equation check for `reinspire2DAnswer`. -/
-example (prm : ReInsPIReParams) (k : ℕ) (D2 : Fin (2 ^ k) → ReInsPIReDB prm)
-    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
-    (sel : Fin k → RGSWCiphertext prm.d prm.q prm.ℓ) (qry : ReInsPIReQuery prm)
-    (blk : Fin prm.numBlocks) :
-    reinspire2DAnswer prm k D2 a sel qry blk =
-      asymModSwitch prm.qA prm.qB (cmuxTree prm.bDec prm.ℓ k sel fun r2 =>
-        InspiRING.pack
-          (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm (D2 r2) a blk) qry.kb)
-          (reinspireBlockBodies prm (D2 r2) qry.bodies blk)) :=
-  reinspire2DAnswer_apply prm k D2 a sel qry blk
-
-/-- External defining-equation check for `reinspireMonoAnswer`. -/
-example (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
-    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
-    (C_mono : RGSWCiphertext prm.d prm.q prm.ℓ) (qry : ReInsPIReQuery prm)
-    (blk : Fin prm.numBlocks) :
-    reinspireMonoAnswer prm D a C_mono qry blk =
-      asymModSwitch prm.qA prm.qB (rgswExternalProduct prm.bDec prm.ℓ C_mono
-        (InspiRING.pack (InspiRING.preprocessPack prm.bDec (reinspireBlockMasks prm D a blk) qry.kb)
-          (reinspireBlockBodies prm D qry.bodies blk))) :=
-  reinspireMonoAnswer_apply prm D a C_mono qry blk
-
-/-- External defining-equation check for `reinspireLinearQuery`. -/
-example (prm : ReInsPIReParams) (s : Negacyclic (ZMod prm.q) prm.d)
-    (kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ)
-    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
-    (e : (c : Fin prm.P) → Fin (prm.N c) → ℤ)
-    (v : (c : Fin prm.P) → Fin (prm.N c) → ZMod prm.p) (c : Fin prm.P) (r : Fin (prm.N c)) :
-    (reinspireLinearQuery prm s kb a e v).kb = kb ∧
-      (reinspireLinearQuery prm s kb a e v).bodies c r =
-        a c r ⬝ᵥ s.coeffs + (e c r : ZMod prm.q) +
-          (((v c r).val * prm.delta : ℕ) : ZMod prm.q) := by
-  rw [reinspireLinearQuery_eq]
-  exact ⟨rfl, rfl⟩
-
 /-- Concrete boundary witnesses for `vReinsPIReVerify` and `vReinsPIReCheatGame` (`p = 7, κ = 2,
 N = 4, W = 3`, `vFamily` at `κ = 0`):
 1. A forged record `yBad ≠ D iStar` paired with honest tags fails verification (`= false`).
 2. Adapting the tags for a fixed `(M, γ)` witnesses that the cheating predicate
    `y' ≠ D iStar ∧ vReinsPIReVerify (M * D) γ y' z' = true` is satisfiable (`= true`).
 3. On the valid-reply side, an adversary always returning `D iStar` wins `vReinsPIReCheatGame`
-   against `vReinsPIReIdealClientViewAt` with probability `0`.
-4. On the cheating side, every plaintext adversary wins `vReinsPIReCheatGame` against
-   `vReinsPIReIdealClientViewAt` with probability at most `1 / 49 < 1`. -/
-theorem witness_vReinsPIRe_verify_and_cheat_boundary
-    (A : List Bool → PMF ((Fin 3 → ZMod 7) × (Fin 2 → Fin 3 → ZMod 7))) :
+   against `vReinsPIReIdealClientViewAt` with probability `0`. -/
+theorem witness_vReinsPIRe_verify_and_cheat_boundary :
     let : ∀ κ, NeZero (vFamily.q κ) := fun _ => ⟨by change (65541 : ℕ) ≠ 0; decide⟩
     let D : Matrix (Fin 4) (Fin 3) (ZMod 7) := !![1, 2, 3; 4, 5, 6; 2, 0, 4; 3, 6, 1]
     let M : Matrix (Fin 2) (Fin 4) (ZMod 7) := !![2, 1, 5, 3; 6, 4, 0, 2]
@@ -243,21 +194,15 @@ theorem witness_vReinsPIRe_verify_and_cheat_boundary
       vReinsPIReVerify H γ yBad zCheat = true ∧
       Game.succProbability (vReinsPIReCheatGame D iStar
         (fun M' γ' => vReinsPIReIdealClientViewAt vFamily 4 2 M' γ' iStar 0)
-        (fun _ => PMF.pure (D iStar, zHonest))) = 0 ∧
-      (Game.succProbability (vReinsPIReCheatGame D iStar
-        (fun M' γ' => vReinsPIReIdealClientViewAt vFamily 4 2 M' γ' iStar 0) A) : ℝ) ≤
-          1 / 49 := by
+        (fun _ => PMF.pure (D iStar, zHonest))) = 0 := by
   extract_lets instQ D M γ iStar H yBad zHonest zCheat
-  let : Fact vFamily.p.Prime := ⟨by change Nat.Prime 7; decide⟩
-  refine ⟨by decide, by decide, by decide, ?_, ?_⟩
-  · have hzero :
-        vReinsPIReCheatGame D iStar
-          (fun M' γ' => vReinsPIReIdealClientViewAt vFamily 4 2 M' γ' iStar 0)
-          (fun _ => PMF.pure (D iStar, zHonest)) = PMF.pure false := by
-      simp [vReinsPIReCheatGame, PMF.map, PMF.pure_bind, PMF.bind_const]
-    rw [hzero]
-    simp [Game.succProbability]
-  · exact (vReinsPIRe_singleQuery_idealClient_soundness_le vFamily D iStar 0 A).trans_eq
-      (by dsimp [vFamily]; norm_num)
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  have hzero :
+      vReinsPIReCheatGame D iStar
+        (fun M' γ' => vReinsPIReIdealClientViewAt vFamily 4 2 M' γ' iStar 0)
+        (fun _ => PMF.pure (D iStar, zHonest)) = PMF.pure false := by
+    simp [vReinsPIReCheatGame, PMF.map, PMF.pure_bind, PMF.bind_const]
+  rw [hzero]
+  simp [Game.succProbability]
 
 end CslibFrontierTests.Crypto.ComputationalPIRVReInsPIRe

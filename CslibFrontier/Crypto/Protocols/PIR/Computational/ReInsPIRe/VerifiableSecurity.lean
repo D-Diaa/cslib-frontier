@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Security
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.ReInsPIRe.Verifiable
 
+import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
@@ -35,20 +36,23 @@ Single-query soundness and ideal query privacy for the linear-MAC verifiable ReI
 
 ## Scope
 
-* **Single-query plaintext-reply soundness only**: `vReinsPIReCheatGame` draws a fresh uniform MAC
-  key `(M, γ)` for a single query and lets `A` output plaintext `(y, z)` directly, omitting
-  `vReinsPIReDecode` and the RLWE secret key `s`. Because `vReinsPIRePlainMsg` depends on `(M, γ)`
-  solely through `v c = M c + γ c • e_{iStar}`, soundness in this model is unconditional and
-  information-theoretic; full ciphertext-level (`vReinsPIReDecode`-mediated) soundness and
-  multi-query MAC-key reuse are not formalized (tracked under #12909).
+* **Single-query plaintext-reply soundness with client-private secret digest**:
+  `vReinsPIReCheatGame` draws a fresh uniform MAC key `(M, γ)` for a single query, withholds the
+  client-private digest `H = M * D` from `A` (secrecy of `H` from the server is load-bearing: if
+  `A` sees `H` and `D iStar ≠ 0`, returning `(0, H)` wins with probability `1`), and lets `A`
+  output plaintext `(y, z)` directly, omitting `vReinsPIReDecode` and the RLWE secret key `s`.
+  Because `vReinsPIRePlainMsg` depends on `(M, γ)` solely through `v c = M c + γ c • e_{iStar}`,
+  soundness in this model is unconditional and information-theoretic; full ciphertext-level
+  (`vReinsPIReDecode`-mediated) soundness and multi-query MAC-key reuse are not formalized (tracked
+  under #12909).
 * **Exact-law views**: `vReinsPIReIdealClientView` samples from `InspiRING.clientViewEnsemble` and
   `PMF.uniformOfFintype`, rather than a fair-coin strict-PPT sampler as in `ReInsPIRe.Security`.
   The privacy statement keeps `κ_mac` and `N` fixed as `κ` grows, leaving
   `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith` as explicit hypotheses.
 * **Unformalized gaps**: PPT query sampling for `vReinsPIRe`, concrete parameter instantiation,
-  digest commitment, preprocessing integrity, and runtime certificates are not formalized (tracked
-  under #12909); no primary-source internal theorem/section locators or `register_result` entries
-  are claimed.
+  non-private/public or server-verifiable digests, preprocessing integrity, and runtime certificates
+  are not formalized (tracked under #12909); no primary-source internal theorem/section locators
+  or `register_result` entries are claimed.
 
 ## Main definitions
 
@@ -104,9 +108,11 @@ the `InspiRING.clientViewEnsemble` (key bundle plus encrypted queries) of `vRein
   (PMF.uniformOfFintype (Matrix (Fin κ_mac) (Fin N) (ZMod F.p) × (Fin κ_mac → ZMod F.p))).bind
     fun mg => vReinsPIReIdealClientViewAt F N κ_mac mg.1 mg.2 iStar κ
 
-/-- Single-query plaintext-reply cheating game: sample a uniform MAC key `(M, γ)`, give the server a
-view drawn from `qDist M γ`, and accept iff its plaintext reply `(y, z)` has `y ≠ D iStar` yet
-passes `vReinsPIReVerify` (`vReinsPIReDecode` and the RLWE secret key `s` are omitted). -/
+/-- Single-query plaintext-reply cheating game: sample a uniform MAC key `(M, γ)` with
+client-private secret digest `H = M * D` withheld from the server, give the server a view drawn
+from `qDist M γ`, and accept iff its plaintext reply `(y, z)` has `y ≠ D iStar` yet passes
+`vReinsPIReVerify` (`vReinsPIReDecode` and the RLWE secret key `s` are omitted; incompatible with
+public `H`). -/
 @[expose] noncomputable def vReinsPIReCheatGame {p κ_mac N W : ℕ} [NeZero p]
     (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N)
     (qDist : Matrix (Fin κ_mac) (Fin N) (ZMod p) → (Fin κ_mac → ZMod p) → PMF (List Bool))
@@ -116,13 +122,14 @@ passes `vReinsPIReVerify` (`vReinsPIReDecode` and the RLWE secret key `s` are om
       decide (yz.1 ≠ D iStar ∧ vReinsPIReVerify (vReinsPIReDigest mg.1 D) mg.2 yz.1 yz.2 = true)
 
 /-- **Single-query masked-query plaintext-reply statistical soundness**: in the single-query
-plaintext-outputting cheating game `vReinsPIReCheatGame`, if the server's view depends on `(M, γ)`
-only through the masked MAC rows `v c := M c + γ c • e_{iStar}` (as `view v`), then every
-computationally unbounded plaintext adversary `A` cheats with probability at most `(1 / p) ^ κ_mac`
+plaintext-outputting cheating game `vReinsPIReCheatGame` (where the digest `H = M * D` is
+client-private and withheld from the server), if the server's view depends on `(M, γ)` only through
+the masked MAC rows `v c := M c + γ c • e_{iStar}` (as `view v`), then every computationally
+unbounded plaintext adversary `A` cheats with probability at most `(1 / p) ^ κ_mac`
 unconditionally.
 
-Full ciphertext-level (`vReinsPIReDecode`-mediated) soundness and multi-query MAC-key reuse are not
-formalized here (tracked under #12909). -/
+Full ciphertext-level (`vReinsPIReDecode`-mediated) soundness, multi-query MAC-key reuse, and
+public/server-computed digests are not formalized here (tracked under #12909). -/
 theorem vReinsPIRe_singleQuery_masked_statistical_soundness_le {p κ_mac N W : ℕ} [Fact p.Prime]
     (D : Matrix (Fin N) (Fin W) (ZMod p)) (iStar : Fin N)
     (view : (Fin κ_mac → Fin N → ZMod p) → PMF (List Bool))
@@ -164,11 +171,15 @@ theorem vReinsPIRe_singleQuery_masked_statistical_soundness_le {p κ_mac N W : �
     pmf_swap
   have hpoint (v : Fin κ_mac → Fin N → ZMod p)
       (yz : (Fin W → ZMod p) × (Fin κ_mac → Fin W → ZMod p)) :
-      chk v yz true ≤ ENNReal.ofReal ((1 / (p : ℝ)) ^ κ_mac) := by
-    refine (ENNReal.le_ofReal_iff_toReal_le (PMF.apply_ne_top _ _) (by positivity)).mpr ?_
+      Game.succProbability (chk v yz) ≤ Real.toNNReal ((1 / (p : ℝ)) ^ κ_mac) := by
+    rw [← NNReal.coe_le_coe, Game.coe_succProbability, Real.coe_toNNReal _ (by positivity)]
     obtain ⟨y', z'⟩ := yz
     by_cases hy : y' = D iStar
-    · simp [chk, hy, PMF.map_apply]
+    · dsimp only [chk]
+      rw [PMF.map_apply]
+      simp only [hy, ne_eq, not_true_eq_false, false_and, decide_false, Bool.true_eq_false,
+        ↓reduceIte, tsum_zero, ENNReal.toReal_zero]
+      positivity
     have hev : chk v (y', z') true =
         (PMF.uniformOfFintype (Fin κ_mac → ZMod p)).toOuterMeasure
           {γ | vReinsPIReVerify (vReinsPIReDigest (M_of v γ) D) γ y' z' = true} := by
@@ -179,25 +190,22 @@ theorem vReinsPIRe_singleQuery_masked_statistical_soundness_le {p κ_mac N W : �
         simp [hy, hv]
     rw [hev]
     exact vReinsPIRe_statistical_soundness_masked_le D iStar v y' z' hy
-  have hbind {α : Type} (μ : PMF α) (g : α → PMF Bool) {c : ℝ≥0∞} (hg : ∀ x, g x true ≤ c) :
-      (μ.bind g) true ≤ c := by
-    rw [PMF.bind_apply]
-    exact (tsum_le_tsum fun x => mul_le_mul_of_nonneg_left (hg x) zero_le).trans_eq
-      (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
-  rw [Game.coe_succProbability, hgame]
-  refine ENNReal.toReal_le_of_le_ofReal (by positivity) ?_
-  refine hbind (PMF.uniformOfFintype (Fin κ_mac → Fin N → ZMod p))
-    (fun v => ((view v).bind A).bind (chk v)) fun v => ?_
-  exact hbind ((view v).bind A) (chk v) fun yz => hpoint v yz
+  rw [hgame]
+  change ((Game.succProbability ((PMF.uniformOfFintype (Fin κ_mac → Fin N → ZMod p)).bind
+    fun v => ((view v).bind A).bind (chk v)) : ℝ≥0) : ℝ) ≤ (1 / (p : ℝ)) ^ κ_mac
+  rw [← Real.coe_toNNReal ((1 / (p : ℝ)) ^ κ_mac) (by positivity)]
+  exact_mod_cast Game.succProbability_bind_le_of_support _ _ fun v _ =>
+    Game.succProbability_bind_le_of_support _ _ fun yz _ => hpoint v yz
 
 /-- **Single-query ideal-view plaintext-reply statistical soundness**: against the exact-law ideal
 client view `vReinsPIReIdealClientViewAt`, every (computationally unbounded) plaintext adversary `A`
-cheats in a single-query `vReinsPIReCheatGame` with probability at most `(1 / p) ^ κ_mac`
-unconditionally (no LWE, circular-security, or PPT assumption needed because `vReinsPIRePlainMsg`
-exposes `(M, γ)` solely through `M + γ • e_{iStar}`).
+cheats in a single-query `vReinsPIReCheatGame` (with client-private digest `H = M * D` withheld
+from the server) with probability at most `(1 / p) ^ κ_mac` unconditionally (no LWE,
+circular-security, or PPT assumption needed because `vReinsPIRePlainMsg` exposes `(M, γ)` solely
+through `M + γ • e_{iStar}`).
 
-Full ciphertext-level (`vReinsPIReDecode`-mediated) soundness and multi-query MAC-key reuse are not
-formalized here (tracked under #12909). -/
+Full ciphertext-level (`vReinsPIReDecode`-mediated) soundness, multi-query MAC-key reuse, and
+public/server-computed digests are not formalized here (tracked under #12909). -/
 theorem vReinsPIRe_singleQuery_idealClient_soundness_le (F : ReInsPIReFamily)
     [∀ κ, NeZero (F.q κ)] [Fact F.p.Prime] {κ_mac N W : ℕ}
     (D : Matrix (Fin N) (Fin W) (ZMod F.p)) (iStar : Fin N) (κ : ℕ)
@@ -256,17 +264,6 @@ private theorem computableInPolyTime_vReinsPIRePlainMsg (F : ReInsPIReFamily)
       (encList encNat) := .const vals
   realize_ppt
 
-/-- Averaging over a fixed finite uniform key preserves negligible advantage. -/
-private theorem negligible_advantage_uniform_bind {α : Type*} [Fintype α] [Nonempty α]
-    (g₁ g₂ : α → ℕ → Game) (h : ∀ a, Negligible fun κ => Game.advantage (g₁ a κ) (g₂ a κ)) :
-    Negligible fun κ => Game.advantage ((PMF.uniformOfFintype α).bind fun a => g₁ a κ)
-      ((PMF.uniformOfFintype α).bind fun a => g₂ a κ) := by
-  refine negligible_of_le (Negligible.sum Finset.univ fun a _ => h a) fun κ => ?_
-  refine Game.advantage_bind_le_nnreal _ _ _ fun a => ?_
-  rw [Finset.sum_apply]
-  exact Finset.single_le_sum (f := fun x => Game.advantage (g₁ x κ) (g₂ x κ))
-    (fun _ _ => bot_le) (Finset.mem_univ a)
-
 /-- Intermediate step toward PPT-sampler vReinsPIRe query privacy under
 `InspiRING.AutomorphCircularSecure` and rank-1 `DecisionModuleLWEWith`: the ideal exact-law
 client views `vReinsPIReIdealClientView` for any two target indices are computationally
@@ -293,7 +290,7 @@ theorem vReinsPIRe_idealClient_private_of_automorphCircularSecure (F : ReInsPIRe
     simp only [distinguishingGame_eq_bind, vReinsPIReIdealClientView]
     exact PMF.bind_bind _ _ _
   simp only [hrew]
-  exact negligible_advantage_uniform_bind _ _ fun mg =>
+  exact Game.negligible_advantage_bind _ _ _ fun mg _ =>
     InspiRING.fixedQueries_indistinguishable_of_automorphCircularSecure F.m
       (fun _ => (1 + κ_mac) * N) F.q F.bDec F.ℓ (fun κ => F.secretLaw κ) (fun κ => F.kskErrorLaw κ)
       (fun κ => F.queryErrorLaw ((1 + κ_mac) * N) κ) (vReinsPIRePlainMsg F N κ_mac mg.1 mg.2 i₀)

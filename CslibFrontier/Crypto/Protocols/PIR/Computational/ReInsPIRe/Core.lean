@@ -33,9 +33,11 @@ and asymmetric `(q_a, q_b)` modulus switching (`ZMod.modulusSwitch`, `AsymRLWECt
    verifies `asymModSwitch q' q'` agrees with rank-1 `moduleLWEModulusSwitch q'`.
 2. **Shared-KSK multi-table `t = 1` protocol & exact correctness** (`reinspireQuery`,
    `reinspireBlockMasks`, `reinspireBlockBodies`, `reinspireAnswer`, `reinspireDecode`,
-   `reinspire_correct`): shares 1 InspiRING 2-KSK bundle across `P` tables `N : Fin P → ℕ` of
-   record width `W`, packs `P * W` slots across `⌈(P * W) / d⌉` response ciphertexts, and
-   recovers every target row `D c (idx c)` via `ZMod.modulusSwitch prm.p` whenever
+   `reinspireBlock_slot_phase`, `reinspireQuery_slot_phase`, `reinspireDecode_postPack_of_phase`,
+   `reinspireDecode_answer_of_slot_phase`, `reinspire_correct`): shares 1 InspiRING 2-KSK bundle
+   across `P` tables `N : Fin P → ℕ` of record width `W`, packs `P * W` slots across
+   `⌈(P * W) / d⌉` response ciphertexts, and recovers every target row `D c (idx c)` via
+   `ZMod.modulusSwitch prm.p` whenever
    `2 * p * (N_max * (p - 1) * B_e + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`.
 3. **Fixed-width wire serialization & exact bit accounting** (`ReInsPIReUploadWire`,
    `encodeReInsPIReUpload`, `decodeReInsPIReUpload`, `decodeReInsPIReUpload_encode`,
@@ -511,30 +513,6 @@ theorem reinspireDecode_apply (prm : ReInsPIReParams) (s : Negacyclic (ZMod prm.
       let j : Fin prm.d := ⟨lin % prm.d, Nat.mod_lt lin (Nat.two_pow_pos prm.m)⟩
       ZMod.modulusSwitch prm.p (((asymModRescale prm.q (ans blk)).phase s).coeffs j) := by rfl
 
-private theorem rowInner_sub_hintMask_dot (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
-    (s : Negacyclic (ZMod prm.q) prm.d) (kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ)
-    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
-    (e : (c : Fin prm.P) → Fin (prm.N c) → ℤ) (idx : (c : Fin prm.P) → Fin (prm.N c))
-    (c : Fin prm.P) (w : Fin prm.W) :
-    reinspireRowInner prm D (reinspireQuery prm s kb a e idx).bodies c w -
-        reinspireHintMask prm D a c w ⬝ᵥ s.coeffs =
-      (((D c (idx c) w).val : ℤ) * (prm.delta : ℕ) +
-        ∑ r : Fin (prm.N c), ((D c r w).val : ℤ) * e c r : ℤ) := by
-  simp only [reinspireRowInner, reinspireQuery]
-  have hmask : reinspireHintMask prm D a c w ⬝ᵥ s.coeffs =
-      ∑ r : Fin (prm.N c), ((D c r w).val : ZMod prm.q) * (a c r ⬝ᵥ s.coeffs) := by
-    simp only [reinspireHintMask, dotProduct, Finset.sum_mul, Finset.mul_sum, mul_assoc]
-    exact Finset.sum_comm
-  rw [hmask, ← Finset.sum_sub_distrib, Finset.sum_congr rfl fun r _ => (by split_ifs <;> ring :
-    ((D c r w).val : ZMod prm.q) * (a c r ⬝ᵥ s.coeffs + (e c r : ZMod prm.q) +
-      if r = idx c then (prm.delta : ZMod prm.q) else 0) -
-      ((D c r w).val : ZMod prm.q) * (a c r ⬝ᵥ s.coeffs) =
-    ((D c r w).val : ZMod prm.q) * (e c r : ZMod prm.q) +
-      if r = idx c then ((D c r w).val : ZMod prm.q) * (prm.delta : ZMod prm.q) else 0),
-    Finset.sum_add_distrib, Finset.sum_ite_eq' Finset.univ (idx c)]
-  simp only [Finset.mem_univ, ↓reduceIte, Int.cast_add, Int.cast_mul, Int.cast_natCast,
-    Int.cast_sum, add_comm]
-
 /-- Row-error bound: the `D`-weighted sum of per-row query errors at `(c, w)` has absolute value at
 most `N_max * (p - 1) * B_e`. -/
 theorem abs_rowError_le (prm : ReInsPIReParams) [NeZero prm.p] (D : ReInsPIReDB prm)
@@ -602,6 +580,91 @@ theorem reinspireBlock_slot_phase (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
   rw [hmask, reinspireRowInner, ← Finset.sum_sub_distrib]
   simp only [mul_sub]
 
+/-- **One-hot packed slot phase**: at the linear slot of `(c, w)`, the packed phase of the
+one-hot ReInsPIRe query is `(D c (idx c) w).val * Δ` plus the `D`-weighted row error. -/
+theorem reinspireQuery_slot_phase (prm : ReInsPIReParams) (D : ReInsPIReDB prm)
+    (s : Negacyclic (ZMod prm.q) prm.d) (kb : InspiRING.KeyBundle prm.d prm.q prm.ℓ)
+    (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
+    (e : (c : Fin prm.P) → Fin (prm.N c) → ℤ) (idx : (c : Fin prm.P) → Fin (prm.N c))
+    (c : Fin prm.P) (w : Fin prm.W) :
+    let lin := c.val * prm.W + w.val
+    let blk : Fin prm.numBlocks := ⟨lin / prm.d, linearSlot_div_d_lt_numBlocks prm c w⟩
+    let j : Fin prm.d := ⟨lin % prm.d, Nat.mod_lt lin (Nat.two_pow_pos prm.m)⟩
+    reinspireBlockBodies prm D (reinspireQuery prm s kb a e idx).bodies blk j -
+        reinspireBlockMasks prm D a blk j ⬝ᵥ s.coeffs =
+      (((D c (idx c) w).val : ℤ) * (prm.delta : ℕ) +
+        ∑ r : Fin (prm.N c), ((D c r w).val : ℤ) * e c r : ℤ) := by
+  dsimp only
+  rw [reinspireBlock_slot_phase]
+  simp only [reinspireQuery_eq, add_assoc, add_sub_cancel_left, mul_add, Finset.sum_add_distrib,
+    mul_ite, mul_zero, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
+  push_cast
+  ring
+
+/-- Generic post-pack slot decoding: any RLWE ciphertext `ct` whose phase at coefficient `j`
+equals `m.val * Δ + E₁ + E₂` with `|E₁| ≤ B₁`, `|E₂| ≤ B₂`, and
+`2 * p * (B₁ + B₂ + B_ms) + 2 * (p - 1) * (q % p) < q` modulus-switches after asymmetric
+`(qA, qB)` switching and rescaling back to `m`. -/
+theorem reinspireDecode_postPack_of_phase (prm : ReInsPIReParams) (hval : prm.Valid)
+    (B_s B₁ B₂ : ℕ) (s_int : Negacyclic ℤ prm.d) (hs : ∀ i : Fin prm.d, |s_int.coeffs i| ≤ B_s)
+    (ct : Ciphertext prm.d prm.q) (j : Fin prm.d) (m : ZMod prm.p) (E₁ E₂ : ℤ)
+    (hE₁ : |E₁| ≤ B₁) (hE₂ : |E₂| ≤ B₂)
+    (hphase : (ct.phase (castPoly (q := prm.q) s_int)).coeffs j =
+      (((m.val : ℤ) * (prm.delta : ℕ) + E₁ : ℤ) : ZMod prm.q) + (E₂ : ZMod prm.q))
+    (hnoise : 2 * prm.p * (B₁ + B₂ + asymModSwitchNoiseBound prm.q prm.qA prm.qB prm.d B_s) +
+      2 * (prm.p - 1) * (prm.q % prm.p) < prm.q) :
+    ZMod.modulusSwitch prm.p (((asymModRescale prm.q (asymModSwitch prm.qA prm.qB ct)).phase
+      (castPoly (q := prm.q) s_int)).coeffs j) = m := by
+  let : NeZero prm.q := hval.neZero_q
+  let : NeZero prm.p := hval.neZero_p
+  obtain ⟨hms_ph, hms_bd⟩ := asymModSwitch_phase_error_le (qA := prm.qA) (qB := prm.qB)
+    (NeZero.pos prm.q) hval.qAPos hval.qBPos s_int hs ct
+  rw [hms_ph]
+  simp only [Negacyclic.coeffs_add, Pi.add_apply, coeffs_mapPoly, Int.coe_castRingHom]
+  rw [hphase]
+  exact modulusSwitch_scaled_add_three_eq m E₁ E₂ _ hE₁ hE₂ (hms_bd j) hnoise
+
+/-- Generic packed-answer decoding: if the packed phase at the linear slot of `(c, w)` is
+`m.val * Δ + E` with `|E| ≤ B_E`, `reinspireDecode` returns `m` under
+`2 * p * (B_E + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`. -/
+theorem reinspireDecode_answer_of_slot_phase (prm : ReInsPIReParams) (hval : prm.Valid)
+    (B_s B_ksk B_E : ℕ) (s_int : Negacyclic ℤ prm.d) (hs : ∀ i : Fin prm.d, |s_int.coeffs i| ≤ B_s)
+    (D : ReInsPIReDB prm) (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
+    (qry : ReInsPIReQuery prm) (e5 eNeg : Fin prm.ℓ → Negacyclic ℤ prm.d)
+    (hkb : InspiRING.IsKeyBundle prm.bDec (castPoly (q := prm.q) s_int) qry.kb e5 eNeg)
+    (he5 : ∀ j i, |(e5 j).coeffs i| ≤ B_ksk) (heNeg : ∀ j i, |(eNeg j).coeffs i| ≤ B_ksk)
+    (c : Fin prm.P) (w : Fin prm.W) (m : ZMod prm.p) (E : ℤ) (hE : |E| ≤ B_E)
+    (hslot :
+      let lin := c.val * prm.W + w.val
+      let blk : Fin prm.numBlocks := ⟨lin / prm.d, linearSlot_div_d_lt_numBlocks prm c w⟩
+      let j : Fin prm.d := ⟨lin % prm.d, Nat.mod_lt lin (Nat.two_pow_pos prm.m)⟩
+      reinspireBlockBodies prm D qry.bodies blk j -
+          reinspireBlockMasks prm D a blk j ⬝ᵥ (castPoly (q := prm.q) s_int).coeffs =
+        (((m.val : ℤ) * (prm.delta : ℕ) + E : ℤ) : ZMod prm.q))
+    (hnoise : 2 * prm.p * (B_E + InspiRING.packNoiseBound prm.m prm.bDec prm.ℓ B_ksk +
+      asymModSwitchNoiseBound prm.q prm.qA prm.qB prm.d B_s) +
+        2 * (prm.p - 1) * (prm.q % prm.p) < prm.q) :
+    reinspireDecode prm (castPoly (q := prm.q) s_int) (reinspireAnswer prm D a qry) c w = m := by
+  let s := castPoly (q := prm.q) s_int
+  rw [reinspireDecode_apply]
+  dsimp only at hslot ⊢
+  set lin := c.val * prm.W + w.val
+  set blk : Fin prm.numBlocks := ⟨lin / prm.d, linearSlot_div_d_lt_numBlocks prm c w⟩
+  set j : Fin prm.d := ⟨lin % prm.d, Nat.mod_lt lin (Nat.two_pow_pos prm.m)⟩
+  set packed := InspiRING.pack (InspiRING.preprocessPack prm.bDec
+    (reinspireBlockMasks prm D a blk) qry.kb) (reinspireBlockBodies prm D qry.bodies blk)
+  have hpack_ph := InspiRING.pack_phase hval.mPos hval.qOdd prm.bDec hval.qDecomp s qry.kb e5
+    eNeg hkb (reinspireBlockMasks prm D a blk) (reinspireBlockBodies prm D qry.bodies blk)
+  have hpack_bd := InspiRING.abs_packNoise_le hval.mPos prm.bDec
+    (reinspireBlockMasks prm D a blk) qry.kb e5 eNeg he5 heNeg
+  rw [reinspireAnswer_apply]
+  refine reinspireDecode_postPack_of_phase prm hval B_s B_E
+    (InspiRING.packNoiseBound prm.m prm.bDec prm.ℓ B_ksk) s_int hs packed j m E _ hE
+    (hpack_bd j) ?_ hnoise
+  rw [hpack_ph]
+  simp only [Negacyclic.coeffs_add, Pi.add_apply, coeffs_mapPoly, Int.coe_castRingHom]
+  rw [hslot]
+
 /-- **Exact multi-table ReInsPIRe (`t = 1`) correctness**: under valid parameters and
 `2 * p * (N_max * (p - 1) * B_e + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`,
 `reinspireDecode` returns the exact row `D c (idx c)` for every color partition `c : Fin P`. -/
@@ -621,36 +684,12 @@ theorem reinspire_correct (prm : ReInsPIReParams) (hval : prm.Valid) (B_s B_ksk 
     let s := castPoly (q := prm.q) s_int
     reinspireDecode prm s (reinspireAnswer prm D a (reinspireQuery prm s kb a e idx)) =
       fun c => D c (idx c) := by
-  let : NeZero prm.q := hval.neZero_q
   let : NeZero prm.p := hval.neZero_p
-  let s := castPoly (q := prm.q) s_int
-  let qry := reinspireQuery prm s kb a e idx
+  intro s
   funext c w
-  dsimp only [reinspireDecode, reinspireAnswer]
-  set lin := c.val * prm.W + w.val
-  set blk : Fin prm.numBlocks := ⟨lin / prm.d, linearSlot_div_d_lt_numBlocks prm c w⟩
-  set j : Fin prm.d := ⟨lin % prm.d, Nat.mod_lt lin (Nat.two_pow_pos prm.m)⟩
-  let packed := InspiRING.pack (InspiRING.preprocessPack prm.bDec
-    (reinspireBlockMasks prm D a blk) kb) (reinspireBlockBodies prm D qry.bodies blk)
-  have hpack_ph := InspiRING.pack_phase hval.mPos hval.qOdd prm.bDec hval.qDecomp s kb e5 eNeg
-    hkb (reinspireBlockMasks prm D a blk) (reinspireBlockBodies prm D qry.bodies blk)
-  have hpack_bd := InspiRING.abs_packNoise_le hval.mPos prm.bDec
-    (reinspireBlockMasks prm D a blk) kb e5 eNeg he5 heNeg
-  obtain ⟨hms_ph, hms_bd⟩ := asymModSwitch_phase_error_le (qA := prm.qA) (qB := prm.qB)
-    (NeZero.pos prm.q) hval.qAPos hval.qBPos s_int hs packed
-  set e_pack := InspiRING.packNoise prm.bDec (reinspireBlockMasks prm D a blk) kb e5 eNeg
-  set e_ms := asymModSwitchPhaseError prm.qA prm.qB s_int packed
-  set e_row : ℤ := ∑ r : Fin (prm.N c), ((D c r w).val : ℤ) * e c r
-  change ZMod.modulusSwitch prm.p
-    (((asymModRescale prm.q (asymModSwitch prm.qA prm.qB packed)).phase s).coeffs j) = _
-  rw [hms_ph, hpack_ph]
-  simp only [Negacyclic.coeffs_add, Pi.add_apply, coeffs_mapPoly, Int.coe_castRingHom,
-    reinspireBlockMasks, reinspireBlockBodies]
-  dsimp only [blk, j, lin]
-  rw [reinspireSlotVal_lin, reinspireSlotVal_lin, rowInner_sub_hintMask_dot prm D s kb a e idx c w]
-  dsimp only at hnoise
-  exact modulusSwitch_scaled_add_three_eq (D c (idx c) w) _ _ _
-    (abs_rowError_le prm D e he c w) (hpack_bd j) (hms_bd j) hnoise
+  exact reinspireDecode_answer_of_slot_phase prm hval B_s B_ksk _ s_int hs D a _ e5 eNeg hkb he5
+    heNeg c w (D c (idx c) w) _ (abs_rowError_le prm D e he c w)
+    (reinspireQuery_slot_phase prm D s kb a e idx c w) hnoise
 
 /-! ## Section 3: Fixed-Width Wire Serialization & Exact Communication Accounting -/
 

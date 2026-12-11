@@ -38,10 +38,12 @@ Correctness is deterministic and worst-case under explicit integer noise budgets
 linear-equation bound over `γ` consumed in `ReInsPIRe.VerifiableSecurity` to establish
 unconditional single-query masked-query / plaintext-reply statistical soundness
 (`vReinsPIRe_singleQuery_masked_statistical_soundness_le` and
-`vReinsPIRe_singleQuery_idealClient_soundness_le`) and ideal client query privacy. The digest `H`
-is an honestly computed value available to the client: full ciphertext-level
-(`vReinsPIReDecode`-mediated) soundness, multi-query MAC-key reuse, PPT query sampling, digest
-commitment, preprocessing integrity, and machine runtime or communication certificates are not
+`vReinsPIRe_singleQuery_idealClient_soundness_le`) and ideal client query privacy. The digest
+`H = M * D` is a client-private secret digest that must remain withheld from the server: whenever
+`D iStar ≠ 0`, a server given `H` trivially forges `(0, H)` (`vReinsPIReVerify H γ 0 H = true`
+for every `(M, γ)`), so this model is incompatible with a public or server-computed digest. Full
+ciphertext-level (`vReinsPIReDecode`-mediated) soundness, multi-query MAC-key reuse, PPT query
+sampling, preprocessing integrity, and machine runtime or communication certificates are not
 formalized (tracked under #12909). The vReinsPIRe composition is assembled here from the cited
 ingredients and is not claimed as a theorem of those papers; no primary-source internal
 theorem/section locators or `register_result` entries are claimed.
@@ -156,51 +158,6 @@ private theorem slot_phase_reinspireLinearQuery (prm : ReInsPIReParams) [NeZero 
   simp only [Int.cast_add, Int.cast_sub, Int.cast_mul, Int.cast_natCast]
   ring
 
-/-- Generic packed-answer decoding: if the packed phase at the linear slot of `(c, w)` is
-`m.val * Δ + E` with `|E| ≤ B_E`, the honest answer decodes to `m`. -/
-private theorem reinspireDecode_answer_of_slot_phase (prm : ReInsPIReParams) (hval : prm.Valid)
-    (B_s B_ksk B_E : ℕ) (s_int : Negacyclic ℤ prm.d) (hs : ∀ i : Fin prm.d, |s_int.coeffs i| ≤ B_s)
-    (D : ReInsPIReDB prm) (a : (c : Fin prm.P) → Fin (prm.N c) → Fin prm.d → ZMod prm.q)
-    (qry : ReInsPIReQuery prm) (e5 eNeg : Fin prm.ℓ → Negacyclic ℤ prm.d)
-    (hkb : InspiRING.IsKeyBundle prm.bDec (castPoly (q := prm.q) s_int) qry.kb e5 eNeg)
-    (he5 : ∀ j i, |(e5 j).coeffs i| ≤ B_ksk) (heNeg : ∀ j i, |(eNeg j).coeffs i| ≤ B_ksk)
-    (c : Fin prm.P) (w : Fin prm.W) (m : ZMod prm.p) (E : ℤ) (hE : |E| ≤ B_E)
-    (hslot :
-      let lin := c.val * prm.W + w.val
-      let blk : Fin prm.numBlocks := ⟨lin / prm.d, linearSlot_div_d_lt_numBlocks prm c w⟩
-      let j : Fin prm.d := ⟨lin % prm.d, Nat.mod_lt lin (Nat.two_pow_pos prm.m)⟩
-      reinspireBlockBodies prm D qry.bodies blk j -
-          reinspireBlockMasks prm D a blk j ⬝ᵥ (castPoly (q := prm.q) s_int).coeffs =
-        (((m.val : ℤ) * (prm.delta : ℕ) + E : ℤ) : ZMod prm.q))
-    (hnoise : 2 * prm.p * (B_E + InspiRING.packNoiseBound prm.m prm.bDec prm.ℓ B_ksk +
-      asymModSwitchNoiseBound prm.q prm.qA prm.qB prm.d B_s) +
-        2 * (prm.p - 1) * (prm.q % prm.p) < prm.q) :
-    reinspireDecode prm (castPoly (q := prm.q) s_int) (reinspireAnswer prm D a qry) c w = m := by
-  let : NeZero prm.q := hval.neZero_q
-  let : NeZero prm.p := hval.neZero_p
-  set s := castPoly (q := prm.q) s_int
-  rw [reinspireDecode_apply]
-  dsimp only at hslot ⊢
-  set lin := c.val * prm.W + w.val
-  set blk : Fin prm.numBlocks := ⟨lin / prm.d, linearSlot_div_d_lt_numBlocks prm c w⟩
-  set j : Fin prm.d := ⟨lin % prm.d, Nat.mod_lt lin (Nat.two_pow_pos prm.m)⟩
-  set packed := InspiRING.pack (InspiRING.preprocessPack prm.bDec
-    (reinspireBlockMasks prm D a blk) qry.kb) (reinspireBlockBodies prm D qry.bodies blk)
-  have hpack_ph := InspiRING.pack_phase hval.mPos hval.qOdd prm.bDec hval.qDecomp s qry.kb e5
-    eNeg hkb (reinspireBlockMasks prm D a blk) (reinspireBlockBodies prm D qry.bodies blk)
-  have hpack_bd := InspiRING.abs_packNoise_le hval.mPos prm.bDec
-    (reinspireBlockMasks prm D a blk) qry.kb e5 eNeg he5 heNeg
-  obtain ⟨hms_ph, hms_bd⟩ := asymModSwitch_phase_error_le (qA := prm.qA) (qB := prm.qB)
-    (NeZero.pos prm.q) hval.qAPos hval.qBPos s_int hs packed
-  rw [reinspireAnswer_apply]
-  change ZMod.modulusSwitch prm.p
-    (((asymModRescale prm.q (asymModSwitch prm.qA prm.qB packed)).phase s).coeffs j) = m
-  rw [hms_ph, hpack_ph]
-  simp only [Negacyclic.coeffs_add, Pi.add_apply, coeffs_mapPoly,
-    Int.coe_castRingHom]
-  rw [hslot]
-  exact modulusSwitch_scaled_add_three_eq m E _ _ hE (hpack_bd j) (hms_bd j) hnoise
-
 /-- **Exact linear-query ReInsPIRe correctness**: for any linear query vectors
 `v : (c : Fin P) → Fin (N c) → ZMod p`, the honest answer decodes to `∑ r, D c r w * v c r`
 under `2 * p * (N_max * (p - 1) * B_e + B_rem + B_pack + B_ms) + 2 * (p - 1) * (q % p) < q`,
@@ -252,12 +209,14 @@ theorem reinspireLinearQuery_correct (prm : ReInsPIReParams) (hval : prm.Valid)
 
 /-! ### The vReinsPIRe Protocol -/
 
-/-- Linear-MAC digest `H := M * D : Matrix (Fin κ) (Fin W) (ZMod p)` (size `κ × W`, independent
-of the database height `N`). -/
+/-- Client-private linear-MAC secret digest `H := M * D : Matrix (Fin κ) (Fin W) (ZMod p)`
+(size `κ × W`, independent of the database height `N`). Soundness requires `H` to remain secret
+from the server (incompatible with a public or server-computed digest). -/
 @[expose] def vReinsPIReDigest {p κ N W : ℕ} (M : Matrix (Fin κ) (Fin N) (ZMod p))
     (D : Matrix (Fin N) (Fin W) (ZMod p)) : Matrix (Fin κ) (Fin W) (ZMod p) := M * D
 
-/-- vReinsPIRe verification predicate: checks `z c = H c + γ c • y` for every `c : Fin κ`. -/
+/-- vReinsPIRe verification predicate: checks `z c = H c + γ c • y` for every `c : Fin κ`, where
+`H` is the client's secret precomputed digest `vReinsPIReDigest M D` (withheld from the server). -/
 @[expose] def vReinsPIReVerify {p κ W : ℕ} (H : Matrix (Fin κ) (Fin W) (ZMod p))
     (γ : Fin κ → ZMod p) (y : Fin W → ZMod p) (z : Fin κ → Fin W → ZMod p) : Bool :=
   decide (∀ c : Fin κ, z c = H c + γ c • y)
