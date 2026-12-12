@@ -95,21 +95,28 @@ private theorem exists_drop_on_Ioc {K : ℕ} (fin : RippleState K) {a b t B C_lo
     if h : u < K then B ≤ (fin.histRipple ⟨u, h⟩).card else False
   have haS : a ∈ S := by
     simp only [S, Finset.mem_filter, Finset.mem_Icc, le_rfl, true_and]
-    exact ⟨hat.le, by simp only [show a < K by omega, ↓reduceDIte]; exact ha_ge⟩
+    exact ⟨hat.le, by
+      simp only [show a < K by omega, ↓reduceDIte]
+      exact ha_ge⟩
   let s := S.max' ⟨a, haS⟩
   have hsS : s ∈ S := Finset.max'_mem S ⟨a, haS⟩
   simp only [S, Finset.mem_filter, Finset.mem_Icc] at hsS
   have hsK : s < K := by omega
   have hs_ge : B ≤ (fin.histRipple ⟨s, hsK⟩).card := by
-    have h := hsS.2; simp only [hsK, ↓reduceDIte] at h; exact h
+    have h := hsS.2
+    simp only [hsK, ↓reduceDIte] at h
+    exact h
   have hst : s < t := by
     rcases lt_or_eq_of_le hsS.1.2 with h | heq
     · exact h
-    · exfalso; have hfin : (⟨s, hsK⟩ : Fin K) = ⟨t, by omega⟩ := Fin.ext heq
-      rw [hfin] at hs_ge; omega
+    · exfalso
+      have hfin : (⟨s, hsK⟩ : Fin K) = ⟨t, by omega⟩ := Fin.ext heq
+      rw [hfin] at hs_ge
+      omega
   refine ⟨⟨s, hsK⟩, hsS.1.1, hst, hs_ge, fun u hsu hut => ?_, ht_le⟩
   change s < u.val at hsu
-  by_contra hnot; push Not at hnot
+  by_contra hnot
+  push Not at hnot
   have huS : u.val ∈ S := by
     simp only [S, Finset.mem_filter, Finset.mem_Icc, u.isLt, ↓reduceDIte]
     exact ⟨⟨by omega, hut⟩, hnot⟩
@@ -225,7 +232,10 @@ private theorem robustSoliton_step0_fail_le {K N : ℕ} {R δ : ℝ}
   have hC₀_ge : R / 40 - 1 ≤ (C₀ : ℝ) := by linarith [Nat.lt_floor_add_one (R / 40)]
   have hC₀K : C₀ < K := by exact_mod_cast (by linarith : (C₀ : ℝ) < (K : ℝ))
   have hM2 : 2 ≤ ⌊(K : ℝ) / R⌋₊ :=
-    Nat.le_floor (by rw [le_div_iff₀ hR0]; norm_num; linarith)
+    Nat.le_floor (by
+      rw [le_div_iff₀ hR0]
+      norm_num
+      linarith)
   have hrel0 : (releaseTimePMF hK (robustSolitonPMF hK hδ hδR) ⟨0, hK⟩).toReal =
       (1 / (K : ℝ) + R / (K : ℝ)) / robustSolitonNorm K R δ := by
     rw [releaseTimePMF_zero_toReal, robustSolitonPMF_toReal]
@@ -412,13 +422,17 @@ private theorem exists_ladder_drop {K L_final : ℕ} (hL160 : 160 ≤ L_final)
         simpa only [hH] using ⟨hs_ge, hs_card, hmid, by simpa using ht_card⟩
       · push Not at hdrop
         have hb_card : L_mid / 80 ≤ (fin.histRipple ⟨b_mid, by omega⟩).card := by
-          have h1 := hdrop ⟨b_mid, by omega⟩ (by dsimp; omega) le_rfl
+          have h1 := hdrop ⟨b_mid, by omega⟩ (by
+            dsimp
+            omega) le_rfl
           have hdiv : L_mid / 80 = L_cur / 160 := by rw [Nat.div_div_eq_div_mul]
           omega
         have ht_bad_gt : b_mid < t_bad := by
           by_contra hle
           push Not at hle
-          have := hdrop ⟨t_bad, by omega⟩ (by dsimp; omega) hle
+          have := hdrop ⟨t_bad, by omega⟩ (by
+            dsimp
+            omega) hle
           omega
         obtain ⟨s, t, hst, ht_g, ht_l, hs_g, hs_c, hmid, ht_c⟩ :=
           ih L_mid (Nat.div_lt_self (by omega) (by norm_num)) (by omega) (by omega) hb_card

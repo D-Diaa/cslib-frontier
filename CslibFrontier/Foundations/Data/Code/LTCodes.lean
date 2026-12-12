@@ -51,16 +51,16 @@ namespace Cslib.Code.LTCodes
 
 open scoped BigOperators ENNReal
 
-/-- **Robust Soliton LT Code Recovery**: drawing `N ≥ β * K` i.i.d. coded symbols from
-`robustSolitonPMF` with uniform neighbor subsets yields a bipartite graph `G` on which `ltPeel`
-fails to recover all `K` input symbols with probability at most `δ`.
+/-- Parameterized finite-regime peeling-failure guarantee toward [Luby2002]: drawing `N ≥ β * K`
+i.i.d. coded symbols from `robustSolitonPMF` with uniform neighbor subsets yields a bipartite graph
+`G` on which `ltPeel` fails to recover all `K` input symbols with probability at most `δ`.
 
-Formalizes the finite-regime peeling-failure guarantee toward [Luby2002] (whose paywalled IEEE PDF
-was not directly inspected, so no internal theorem/page locators or `CslibFrontierResults/`
-registration are claimed): `R, δ : ℝ` are free positive parameters under explicit finite-regime
-bounds (`R = Ω(√(K log(4 K² / δ)))` and `R log (R / δ) ≤ K / 4`), isolating the failure
-probability `≤ δ` separately from encoding/decoding cost and the `robustSoliton_overhead_le` /
-`expectedDegree_robustSoliton_le_log` bounds in `Basic`. -/
+Note that the paywalled IEEE PDF of [Luby2002] was not directly inspected, so no internal
+theorem/page locators or `CslibFrontierResults/` registration are claimed: `R, δ : ℝ` are free
+positive parameters under explicit finite-regime bounds (`R = Ω(√(K log(4 K² / δ)))` and
+`R log (R / δ) ≤ K / 4`), isolating the failure probability `≤ δ` separately from encoding/decoding
+cost and the `robustSoliton_overhead_le` / `expectedDegree_robustSoliton_le_log` bounds in
+`Basic`. -/
 theorem lt_robustSoliton_recovery {K N : ℕ} {R δ : ℝ}
     (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R)
     (hlog : 8 ≤ Real.log (R / δ)) (hRK_log : R * Real.log (R / δ) ≤ (K : ℝ) / 4)
@@ -101,11 +101,10 @@ theorem lt_robustSoliton_recovery {K N : ℕ} {R δ : ℝ}
   dsimp only at hEarly hLate
   linarith
 
-/-- **Robust Soliton LT Code Recovery (Explicit Peeling Decoder Form)**: over any additive
-group `[AddCommGroup F]` and input message `x : Fin K → F`, the random Robust Soliton LT code
-recovers the exact input vector `x` via `ltPeel (ltEncode G x)` with failure probability at most `δ`
-(parameterized finite-regime formalization toward [Luby2002]; see `lt_robustSoliton_recovery` for
-regime hypotheses and scope). -/
+/-- Parameterized finite-regime explicit peeling-decoder recovery toward [Luby2002]: over any
+additive group `[AddCommGroup F]` and input message `x : Fin K → F`, the random Robust Soliton LT
+code recovers the exact input vector `x` via `ltPeel (ltEncode G x)` with failure probability at
+most `δ` (see `lt_robustSoliton_recovery` for regime hypotheses and scope). -/
 theorem lt_robustSoliton_recovery_peel {K N : ℕ} {R δ : ℝ} {F : Type*} [AddCommGroup F]
     (x : Fin K → F)
     (hK : 1 ≤ K) (hδ : 0 < δ) (hδR : δ < R)
@@ -166,9 +165,20 @@ private example :
     rw [hsimp] at hmul
     dsimp [K, R, N] at hmul ⊢
     nlinarith
-  exact ⟨hK, hδ, hδR, lt_robustSoliton_recovery hK hδ hδR (by rw [hlogRδ]; linarith)
-    (by rw [hlogRδ]; dsimp [K, R]; nlinarith)
-    (by rw [hlogKδ]; dsimp [K, R]; nlinarith)
-    (by rw [hlogRδ, hlogKδ]; dsimp [R]; nlinarith) hN⟩
+  exact ⟨hK, hδ, hδR, lt_robustSoliton_recovery hK hδ hδR (by
+    rw [hlogRδ]
+    linarith)
+    (by
+      rw [hlogRδ]
+      dsimp [K, R]
+      nlinarith)
+    (by
+      rw [hlogKδ]
+      dsimp [K, R]
+      nlinarith)
+    (by
+      rw [hlogRδ, hlogKδ]
+      dsimp [R]
+      nlinarith) hN⟩
 
 end Cslib.Code.LTCodes
