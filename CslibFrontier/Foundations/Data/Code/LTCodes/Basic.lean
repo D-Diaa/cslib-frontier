@@ -159,8 +159,12 @@ private theorem sum_inv_mul_pred {K : ℕ} (hK : 1 ≤ K) :
 theorem sum_idealSoliton_eq_one {K : ℕ} (hK : 1 ≤ K) :
     ∑ d ∈ Finset.Icc 1 K, idealSoliton K d = 1 := by
   have hsplit : Finset.Icc 1 K = insert 1 (Finset.Icc 2 K) := by
-    ext x; simp only [Finset.mem_Icc, Finset.mem_insert]; omega
-  have hnm : (1 : ℕ) ∉ Finset.Icc 2 K := by simp only [Finset.mem_Icc]; omega
+    ext x
+    simp only [Finset.mem_Icc, Finset.mem_insert]
+    omega
+  have hnm : (1 : ℕ) ∉ Finset.Icc 2 K := by
+    simp only [Finset.mem_Icc]
+    omega
   rw [hsplit, Finset.sum_insert hnm]
   have h1 : idealSoliton K 1 = (1 : ℝ) / (K : ℝ) := by simp [idealSoliton, hK]
   have hrest : ∑ d ∈ Finset.Icc 2 K, idealSoliton K d =
@@ -199,17 +203,26 @@ theorem expectedDegree_idealSoliton_eq {K : ℕ} (hK : 1 ≤ K) :
     ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * idealSoliton K d =
       (1 : ℝ) / (K : ℝ) + (harmonic (K - 1) : ℝ) := by
   have hsplit : Finset.Icc 1 K = insert 1 (Finset.Icc 2 K) := by
-    ext x; simp only [Finset.mem_Icc, Finset.mem_insert]; omega
-  have hnm : (1 : ℕ) ∉ Finset.Icc 2 K := by simp only [Finset.mem_Icc]; omega
+    ext x
+    simp only [Finset.mem_Icc, Finset.mem_insert]
+    omega
+  have hnm : (1 : ℕ) ∉ Finset.Icc 2 K := by
+    simp only [Finset.mem_Icc]
+    omega
   rw [hsplit, Finset.sum_insert hnm]
   have h1 : ((1 : ℕ) : ℝ) * idealSoliton K 1 = (1 : ℝ) / (K : ℝ) := by
     simp [idealSoliton, hK]
   have hrest : ∑ d ∈ Finset.Icc 2 K, (d : ℝ) * idealSoliton K d = (harmonic (K - 1) : ℝ) := by
     rw [harmonic_eq_sum_Icc, Rat.cast_sum]
     refine Finset.sum_bij (fun d _ => d - 1) ?_ ?_ ?_ ?_
-    · intro d hd; have := Finset.mem_Icc.mp hd; simp only [Finset.mem_Icc]; omega
+    · intro d hd
+      have := Finset.mem_Icc.mp hd
+      simp only [Finset.mem_Icc]
+      omega
     · intro a ha b hb hab
-      have := Finset.mem_Icc.mp ha; have := Finset.mem_Icc.mp hb; omega
+      have := Finset.mem_Icc.mp ha
+      have := Finset.mem_Icc.mp hb
+      omega
     · intro j hj
       have := Finset.mem_Icc.mp hj
       exact ⟨j + 1, Finset.mem_Icc.mpr ⟨by omega, by omega⟩, by omega⟩
@@ -246,13 +259,19 @@ private theorem sum_Icc_sub_choose {M a b s : ℕ} (ha : a ≤ b) (hb : b ≤ M)
   have hbij : ∑ x ∈ Finset.Icc a b, (((M - x).choose s : ℕ) : ℝ) =
       ∑ j ∈ Finset.Icc s (M - a), ((j.choose s : ℕ) : ℝ) := by
     refine Finset.sum_bij (fun x _ => M - x) ?_ ?_ ?_ ?_
-    · intro x hx; have := Finset.mem_Icc.mp hx; simp only [Finset.mem_Icc]; omega
+    · intro x hx
+      have := Finset.mem_Icc.mp hx
+      simp only [Finset.mem_Icc]
+      omega
     · intro x₁ hx₁ x₂ hx₂ heq
-      have := Finset.mem_Icc.mp hx₁; have := Finset.mem_Icc.mp hx₂; omega
+      have := Finset.mem_Icc.mp hx₁
+      have := Finset.mem_Icc.mp hx₂
+      omega
     · intro j hj
       have := Finset.mem_Icc.mp hj
       exact ⟨M - j, Finset.mem_Icc.mpr ⟨by omega, by omega⟩, by omega⟩
-    · intro _ _; rfl
+    · intro _ _
+      rfl
   rw [hbij, ← Nat.cast_sum, Nat.sum_Icc_choose (M - a) s]
 
 /-- Exact Ideal Soliton single-step release identity [Luby2002]:
@@ -300,8 +319,12 @@ theorem ltCoverageProb_eq_sum_release {K L : ℕ} (w : ℕ → ℝ) (hL : 1 ≤ 
     ltCoverageProb K w L =
       w 1 / (K : ℝ) + ∑ m ∈ Finset.Icc L (K - 1), ltReleaseProb K w m / (m : ℝ) := by
   have hsplit : Finset.Icc 1 (K - L + 1) = insert 1 (Finset.Icc 2 (K - L + 1)) := by
-    ext x; simp only [Finset.mem_Icc, Finset.mem_insert]; omega
-  have hnm : (1 : ℕ) ∉ Finset.Icc 2 (K - L + 1) := by simp only [Finset.mem_Icc]; omega
+    ext x
+    simp only [Finset.mem_Icc, Finset.mem_insert]
+    omega
+  have hnm : (1 : ℕ) ∉ Finset.Icc 2 (K - L + 1) := by
+    simp only [Finset.mem_Icc]
+    omega
   rw [ltCoverageProb, hsplit, Finset.sum_insert hnm]
   have h1 : w 1 * (((K - L).choose 0 : ℝ) / (K.choose 1 : ℝ)) = w 1 / (K : ℝ) := by
     simp [div_eq_mul_inv]
@@ -317,7 +340,9 @@ theorem ltCoverageProb_eq_sum_release {K L : ℕ} (w : ℕ → ℝ) (hL : 1 ≤ 
     rw [ltReleaseProb, Finset.sum_div, ← Finset.sum_filter]
     have hfilt : (Finset.Icc 2 (K - L + 1)).filter (fun d => d ≤ K - m + 1) =
         Finset.Icc 2 (K - m + 1) := by
-      ext d; simp only [Finset.mem_filter, Finset.mem_Icc]; omega
+      ext d
+      simp only [Finset.mem_filter, Finset.mem_Icc]
+      omega
     rw [hfilt]
     refine Finset.sum_congr rfl fun d _ => ?_
     field_simp [hm0]
@@ -327,7 +352,9 @@ theorem ltCoverageProb_eq_sum_release {K L : ℕ} (w : ℕ → ℝ) (hL : 1 ≤ 
   rw [← Finset.sum_filter]
   have hfilt : (Finset.Icc L (K - 1)).filter (fun m => d ≤ K - m + 1) =
       Finset.Icc L (K - d + 1) := by
-    ext m; simp only [Finset.mem_filter, Finset.mem_Icc]; omega
+    ext m
+    simp only [Finset.mem_filter, Finset.mem_Icc]
+    omega
   rw [hfilt, ← Finset.mul_sum, ← Finset.sum_div, sum_Icc_choose_release_col hL hd'.1 hd'.2]
 
 /-- Exact Ideal Soliton cumulative coverage sum:
@@ -346,7 +373,9 @@ theorem idealSoliton_cov_sum_eq {K L : ℕ} (hL : 1 ≤ L) (hLK : L ≤ K) :
     rw [idealSoliton_release_prob_eq (by omega) hm'.2]
   have hKsplit : ∑ m ∈ Finset.Icc L K, (1 : ℝ) / (m : ℝ) =
       (1 : ℝ) / (K : ℝ) + ∑ m ∈ Finset.Icc L (K - 1), (1 : ℝ) / (m : ℝ) := by
-    rw [show Finset.Icc L K = Finset.Icc L ((K - 1) + 1) by congr 1; omega,
+    rw [show Finset.Icc L K = Finset.Icc L ((K - 1) + 1) by
+          congr 1
+          omega,
       Finset.sum_Icc_succ_top (by omega : L ≤ (K - 1) + 1), show K - 1 + 1 = K by omega,
       add_comm]
   rw [h1, hsum, hKsplit, mul_add, Finset.mul_sum,
@@ -444,7 +473,8 @@ private theorem sum_tau_body_le {K n : ℕ} {R : ℝ} (hR : 0 < R) (hRK : R ≤ 
     ring
   rw [hrewrite]
   rcases Nat.eq_zero_or_pos n with rfl | hn1
-  · simp only [harmonic_zero, Rat.cast_zero, mul_zero]; positivity
+  · simp only [harmonic_zero, Rat.cast_zero, mul_zero]
+    positivity
   · refine mul_le_mul_of_nonneg_left ?_ (by positivity)
     have hnKR : (n : ℝ) ≤ (K : ℝ) / R :=
       (by exact_mod_cast hn : (n : ℝ) ≤ (⌊(K : ℝ) / R⌋₊ : ℝ)).trans (Nat.floor_le (by positivity))
@@ -472,7 +502,9 @@ theorem robustSoliton_overhead_le {K : ℕ} {R δ : ℝ}
           R * Real.log (R / δ) / (K : ℝ) := by
       have hsub : Finset.Icc 1 M ⊆ Finset.Icc 1 K := Finset.Icc_subset_Icc_right hMK
       rw [← Finset.sum_subset hsub]
-      · rw [show Finset.Icc 1 M = Finset.Icc 1 ((M - 1) + 1) by congr 1; omega,
+      · rw [show Finset.Icc 1 M = Finset.Icc 1 ((M - 1) + 1) by
+              congr 1
+              omega,
           Finset.sum_Icc_succ_top (by omega : 1 ≤ (M - 1) + 1), show M - 1 + 1 = M by omega]
         congr 1
         · refine Finset.sum_congr rfl fun d hd => ?_
@@ -481,7 +513,9 @@ theorem robustSoliton_overhead_le {K : ℕ} {R δ : ℝ}
         · simp [robustSolitonTau, hKne, show ¬ K < M by omega, hM1, M]
       · intro d hd hnot
         have hd' := Finset.mem_Icc.mp hd
-        have hgt : M < d := by simp only [Finset.mem_Icc] at hnot; omega
+        have hgt : M < d := by
+          simp only [Finset.mem_Icc] at hnot
+          omega
         simp [robustSolitonTau, hKne, show ¬ K < d by omega, show ¬ (d < M) by omega,
           show d ≠ M by omega, M]
     rw [hsum_eq, halg]
@@ -546,7 +580,8 @@ private theorem sum_mul_tau_spike_le {K : ℕ} {R δ : ℝ} (hK : 1 ≤ K) (hδ 
     · intro d hd hdM
       have hdK := (Finset.mem_Icc.mp (Finset.mem_filter.mp hd).1).2
       simp [robustSolitonTau, hKne, show ¬ K < d by omega, (Finset.mem_filter.mp hd).2, hdM, M]
-    · intro hnot; exact absurd (Finset.mem_filter.mpr ⟨hM, lt_irrefl M⟩) hnot
+    · intro hnot
+      exact absurd (Finset.mem_filter.mpr ⟨hM, lt_irrefl M⟩) hnot
   · exact (Finset.sum_eq_zero fun d hd => by
       have hd' := Finset.mem_filter.mp hd
       have hdK := (Finset.mem_Icc.mp hd'.1).2
@@ -564,7 +599,9 @@ theorem expectedDegree_robustSoliton_le {K : ℕ} {R δ : ℝ}
         ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSolitonTau K R δ d) /
         robustSolitonNorm K R δ := by
     rw [← Finset.sum_add_distrib, Finset.sum_div]
-    exact Finset.sum_congr rfl fun d _ => by unfold robustSoliton; ring
+    exact Finset.sum_congr rfl fun d _ => by
+      unfold robustSoliton
+      ring
   have hnum0 : 0 ≤ ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * idealSoliton K d +
       ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSolitonTau K R δ d :=
     add_nonneg
