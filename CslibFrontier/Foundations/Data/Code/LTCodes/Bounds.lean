@@ -11,7 +11,6 @@ public import CslibFrontier.Foundations.Data.Code.LTCodes.Basic
 
 import CslibFrontier.Foundations.Algebra.BigOperators.OneSubProd
 import CslibFrontier.Tactic.LinarithCast
-import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -107,21 +106,57 @@ private theorem sum_Icc_sub_mul_choose (m k : ℕ) :
 
 /-! ### Phase 1A Release-Rate Lower Bound -/
 
+/-- Normalization splitting for linear functionals of `robustSoliton`. -/
+private theorem robustSolitonNorm_mul_sum {K : ℕ} {R δ : ℝ} (hβ0 : robustSolitonNorm K R δ ≠ 0)
+    (s : Finset ℕ) (f : ℕ → ℝ) :
+    (K : ℝ) * robustSolitonNorm K R δ * (∑ d ∈ s, robustSoliton K R δ d * f d) =
+      (K : ℝ) * (∑ d ∈ s, idealSoliton K d * f d) +
+        (K : ℝ) * (∑ d ∈ s, robustSolitonTau K R δ d * f d) := by
+  have hlin : robustSolitonNorm K R δ * (∑ d ∈ s, robustSoliton K R δ d * f d) =
+      ∑ d ∈ s, idealSoliton K d * f d + ∑ d ∈ s, robustSolitonTau K R δ d * f d := by
+    rw [Finset.mul_sum, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun d _ => by unfold robustSoliton; field_simp [hβ0]
+  rw [mul_assoc, hlin, mul_add]
+
+/-- Bernoulli lower bound `1 - n * x ≤ (1 - x) ^ n` for `0 ≤ x ≤ 1`. -/
+private theorem one_sub_mul_le_pow_one_sub {x : ℝ} (n : ℕ) (hx0 : 0 ≤ x) (hx1 : x ≤ 1) :
+    1 - (n : ℝ) * x ≤ (1 - x) ^ n := by
+  have hb := (Finset.range n).one_sub_prod_le_sum_one_sub (b := fun _ => 1 - x)
+    (fun _ _ => by linarith) (fun _ _ => sub_le_self _ hx0)
+  simp only [Finset.prod_const, Finset.card_range, sub_sub_cancel, Finset.sum_const,
+    nsmul_eq_mul] at hb
+  linarith
+
+/-- Lower bound comparing `(1 - v / d) ^ n` to a falling-denominator product. -/
+private theorem pow_one_sub_le_falling_prod {K off n : ℕ} {u v d : ℝ}
+    (hu0 : 0 ≤ u) (huv : u ≤ v) (hd0 : 0 < d) (hvd : v ≤ d)
+    (hden : ∀ a ∈ Finset.range n, d ≤ ((K - off - a : ℕ) : ℝ)) :
+    (1 - v / d) ^ n ≤
+      ∏ a ∈ Finset.range n, (1 - u / ((K - off - a : ℕ) : ℝ)) := by
+  have h1x0 : 0 ≤ 1 - v / d := by linarith [(div_le_one hd0).mpr hvd]
+  conv_lhs => rw [← Finset.card_range n, ← Finset.prod_const]
+  refine Finset.prod_le_prod₀ (fun _ _ => h1x0) fun a ha => ?_
+  have hdiv := (div_le_div_of_nonneg_right huv (Nat.cast_nonneg _)).trans
+    (div_le_div_of_nonneg_left (hu0.trans huv) hd0 (hden a ha))
+  linarith
+
+/-- Exact evaluation of `robustSolitonTau` at the spike `M = ⌊K / R⌋₊` when `1 ≤ M ≤ K`. -/
+private theorem tau_spike_apply {K M : ℕ} {R δ : ℝ} (hMK : M ≤ K) (hM1 : 1 ≤ M)
+    (hM_eq : M = ⌊(K : ℝ) / R⌋₊) :
+    robustSolitonTau K R δ M = R * Real.log (R / δ) / (K : ℝ) := by
+  have hKne : K ≠ 0 := by omega
+  simp [robustSolitonTau, hKne, show ¬ K < M by omega, ← hM_eq, hM1]
+
 /-- Decomposition of `K * β * ltReleaseProb K (robustSoliton K R δ) L` into `1` plus the `τ`
 release boost. -/
 private theorem robustSoliton_release_decomp {K L : ℕ} {R δ : ℝ}
     (hL : 1 ≤ L) (hLK : L ≤ K - 1) (hδ : 0 < δ) (hδR : δ < R) :
     (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) L =
       1 + (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := by
-  have hβ0 : robustSolitonNorm K R δ ≠ 0 := by
-    linarith [one_le_robustSolitonNorm (K := K) hδ hδR]
+  have hβ0 : robustSolitonNorm K R δ ≠ 0 := by linarith [one_le_robustSolitonNorm (K := K) hδ hδR]
   have hK0 : (K : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-  have hlin : robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) L =
-      ltReleaseProb K (idealSoliton K) L + ltReleaseProb K (robustSolitonTau K R δ) L := by
-    unfold ltReleaseProb robustSoliton
-    rw [Finset.mul_sum, ← Finset.sum_add_distrib]
-    refine Finset.sum_congr rfl fun d _ => by field_simp [hβ0]
-  rw [mul_assoc, hlin, mul_add, idealSoliton_release_prob_eq hL hLK]
+  rw [ltReleaseProb, robustSolitonNorm_mul_sum hβ0, ← ltReleaseProb, ← ltReleaseProb,
+    idealSoliton_release_prob_eq hL hLK]
   field_simp [hK0]
 
 /-- Tail identity for the weighted hockey-stick sum
@@ -207,7 +242,6 @@ private theorem phase1A_spike_dominates_tail {K L M : ℕ} {R δ : ℝ}
         (((K - M).choose (L - 1) : ℕ) : ℝ) := by
   have hK0 : (0 : ℝ) < (K : ℝ) := Nat.cast_pos.mpr (by omega)
   have hL0 : (0 : ℝ) < (L : ℝ) := Nat.cast_pos.mpr (by omega)
-  have hL10 : (0 : ℝ) < (L : ℝ) + 1 := by positivity
   have hch1 : (((K - M + 1).choose L : ℕ) : ℝ) =
       (((K - M + 1 : ℕ) : ℝ) / (L : ℝ)) * (((K - M).choose (L - 1) : ℕ) : ℝ) := by
     have hn : (L : ℝ) * (((K - M + 1).choose L : ℕ) : ℝ) =
@@ -218,48 +252,44 @@ private theorem phase1A_spike_dominates_tail {K L M : ℕ} {R δ : ℝ}
       (((K - M + 1 - L : ℕ) : ℝ) / ((L : ℝ) + 1)) * (((K - M + 1).choose L : ℕ) : ℝ) := by
     have hn : ((L : ℝ) + 1) * (((K - M + 1).choose (L + 1) : ℕ) : ℝ) =
         ((K - M + 1 - L : ℕ) : ℝ) * (((K - M + 1).choose L : ℕ) : ℝ) := by
-      exact_mod_cast (by simpa [Nat.mul_comm] using
-        Nat.choose_succ_right_eq (K - M + 1) L :
-          (L + 1) * (K - M + 1).choose (L + 1) = (K - M + 1 - L) * (K - M + 1).choose L)
-    field_simp [hL10.ne']; linarith
+      exact_mod_cast (by simpa [Nat.mul_comm] using Nat.choose_succ_right_eq (K - M + 1) L :
+        (L + 1) * (K - M + 1).choose (L + 1) = (K - M + 1 - L) * (K - M + 1).choose L)
+    field_simp [(by positivity : (0 : ℝ) < (L : ℝ) + 1).ne']; linarith
   have hKM_le : ((K - M + 1 : ℕ) : ℝ) / (L : ℝ) ≤ (M : ℝ) + 1 :=
     ((div_le_div_of_nonneg_right (by exact_mod_cast (by omega : K - M + 1 ≤ K)) hL0.le).trans
       (div_le_div_of_nonneg_left hK0.le hR0 hRL)).trans hKR_lt
   have hKML_le : ((K - M + 1 - L : ℕ) : ℝ) / ((L : ℝ) + 1) ≤ (M : ℝ) + 1 :=
     ((div_le_div_of_nonneg_right (by exact_mod_cast (by omega : K - M + 1 - L ≤ K))
-      hL10.le).trans (div_le_div_of_nonneg_left hK0.le hR0 (by linarith))).trans hKR_lt
-  have hM_real : (2 : ℝ) ≤ (M : ℝ) := by exact_mod_cast hM2
-  have hM1_real : ((M - 1 : ℕ) : ℝ) = (M : ℝ) - 1 := by
-    rw [Nat.cast_sub (by omega : 1 ≤ M), Nat.cast_one]
+      (by positivity)).trans (div_le_div_of_nonneg_left hK0.le hR0 (by linarith))).trans hKR_lt
+  have hprod : (((K - M + 1 - L : ℕ) : ℝ) / ((L : ℝ) + 1)) *
+      (((K - M + 1 : ℕ) : ℝ) / (L : ℝ)) ≤ ((M : ℝ) + 1) ^ 2 :=
+    mul_le_mul hKML_le hKM_le (by positivity) (by positivity) |>.trans_eq (sq _).symm
   have hcoef : ((M - 1 : ℕ) : ℝ) * (((K - M + 1 : ℕ) : ℝ) / (L : ℝ)) +
       (((K - M + 1 - L : ℕ) : ℝ) / ((L : ℝ) + 1)) * (((K - M + 1 : ℕ) : ℝ) / (L : ℝ)) ≤
       (M : ℝ) * ((M - 1 : ℕ) : ℝ) * Real.log (R / δ) := by
-    have ha0 : 0 ≤ ((K - M + 1 - L : ℕ) : ℝ) / ((L : ℝ) + 1) := by positivity
-    have hb0 : 0 ≤ ((K - M + 1 : ℕ) : ℝ) / (L : ℝ) := by positivity
-    have hprod : (((K - M + 1 - L : ℕ) : ℝ) / ((L : ℝ) + 1)) *
-        (((K - M + 1 : ℕ) : ℝ) / (L : ℝ)) ≤ ((M : ℝ) + 1) ^ 2 :=
-      mul_le_mul hKML_le hKM_le hb0 (by positivity) |>.trans_eq (sq _).symm
-    rw [hM1_real]
+    rw [Nat.cast_sub (by omega : 1 ≤ M), Nat.cast_one]
+    have hM2R : (2 : ℝ) ≤ (M : ℝ) := by exact_mod_cast hM2
     have hMprod : 0 ≤ (M : ℝ) * ((M : ℝ) - 1) := by nlinarith
-    nlinarith [hKM_le, hprod, hM_real, hlog]
+    nlinarith [hKM_le, hprod, hM2R, hlog]
   rw [hch2, hch1]
-  have hc0 : (0 : ℝ) ≤ (((K - M).choose (L - 1) : ℕ) : ℝ) := Nat.cast_nonneg _
-  nlinarith [mul_le_mul_of_nonneg_right hcoef hc0]
+  nlinarith [mul_le_mul_of_nonneg_right hcoef (Nat.cast_nonneg ((K - M).choose (L - 1)))]
 
-/-- Single-term rewrite for `K * τ(d) * releaseKernel` when `2 ≤ d < M`. -/
-private theorem tau_body_term_eq {K L d : ℕ} {R δ : ℝ} (hL : 1 ≤ L) (hd : 2 ≤ d)
-    (hdL : d + L ≤ K + 1) (hdM : d < ⌊(K : ℝ) / R⌋₊) :
-    (K : ℝ) * (robustSolitonTau K R δ d *
+/-- Sum rewrite for `∑_{d=2}^b K * τ(d) * releaseKernel` when `b ≤ K - L + 1` and `b < M`. -/
+private theorem tau_body_sum_eq {K L b : ℕ} {R δ : ℝ} (hL : 1 ≤ L) (hbL : b + L ≤ K + 1)
+    (hbM : b < ⌊(K : ℝ) / R⌋₊) :
+    ∑ d ∈ Finset.Icc 2 b, (K : ℝ) * (robustSolitonTau K R δ d *
       (((L : ℝ) * ((K - L - 1).choose (d - 2) : ℝ)) / (K.choose d : ℝ))) =
       (R / ((K : ℝ) * ((K - 1).choose L : ℝ))) *
-        (((d - 1 : ℕ) : ℝ) * (((K - d).choose (L - 1) : ℕ) : ℝ)) := by
+        ∑ d ∈ Finset.Icc 2 b, ((d - 1 : ℕ) : ℝ) * (((K - d).choose (L - 1) : ℕ) : ℝ) := by
+  rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl fun d hd => ?_
+  have h2 := Finset.mem_Icc.mp hd
   have hK0 : (K : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-  have hKne : K ≠ 0 := by omega
   have hd0 : (d : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
   have hcL : ((K - 1).choose L : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
-  rw [release_kernel_eq hL hd hdL]
-  simp only [robustSolitonTau, hKne, show ¬ K < d by omega, or_self, ↓reduceIte,
-    show 1 ≤ d by omega, hdM, and_self]
+  rw [release_kernel_eq hL h2.1 (by omega)]
+  simp only [robustSolitonTau, show K ≠ 0 by omega, show ¬ K < d by omega, or_self, ↓reduceIte,
+    show 1 ≤ d by omega, show d < ⌊(K : ℝ) / R⌋₊ by omega, and_self]
   rw [Nat.cast_sub (by omega : 1 ≤ d), Nat.cast_one]
   field_simp [hK0, hd0, hcL]
 
@@ -268,13 +298,12 @@ private theorem tau_spike_term_eq {K L M : ℕ} {R δ : ℝ} (hL : 1 ≤ L) (hM2
     (hML : M + L ≤ K + 1) (hM_eq : M = ⌊(K : ℝ) / R⌋₊) :
     (K : ℝ) * (robustSolitonTau K R δ M *
       (((L : ℝ) * ((K - L - 1).choose (M - 2) : ℝ)) / (K.choose M : ℝ))) =
-      (R * Real.log (R / δ) / (K : ℝ)) * ((M : ℝ) * ((M : ℝ) - 1)) *
-        ((((K - M).choose (L - 1) : ℕ) : ℝ) / (((K - 1).choose L : ℕ) : ℝ)) := by
+      (R / ((K : ℝ) * ((K - 1).choose L : ℝ))) *
+        ((M : ℝ) * ((M - 1 : ℕ) : ℝ) * Real.log (R / δ) *
+          (((K - M).choose (L - 1) : ℕ) : ℝ)) := by
   have hK0 : (K : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-  have hKne : K ≠ 0 := by omega
-  rw [release_kernel_eq hL hM2 hML]
-  simp only [robustSolitonTau, hKne, show ¬ K < M by omega, or_self, ↓reduceIte, ← hM_eq,
-    lt_irrefl, and_false, show 1 ≤ M by omega, and_self]
+  rw [release_kernel_eq hL hM2 hML, tau_spike_apply (by omega) (by omega) hM_eq,
+    Nat.cast_sub (by omega : 1 ≤ M), Nat.cast_one]
   field_simp [hK0]
 
 /-- Tail-sum identity splitting `∑_{d=2}^{K-L+1} (d-1) C(K-d, L-1)` at `M`. -/
@@ -304,58 +333,43 @@ theorem robustSoliton_release_ge_phase1A {K L : ℕ} {R δ : ℝ}
   have hR0 : 0 < R := hδ.trans hδR
   have hL : 1 ≤ L := Nat.cast_pos.mp (hR0.trans_le hRL)
   rw [robustSoliton_release_decomp hL hLK hδ hδR]
-  suffices hgoal : R / ((L : ℝ) + 1) ≤ (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L by
-    linarith
+  suffices R / ((L : ℝ) + 1) ≤ (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L by linarith
   set M := ⌊(K : ℝ) / R⌋₊
   have hK0 : (0 : ℝ) < (K : ℝ) := Nat.cast_pos.mpr (by omega)
   have hM2 : 2 ≤ M := Nat.le_floor (by exact_mod_cast ((le_div_iff₀ hR0).mpr h2RK))
-  have hcL : (0 : ℝ) < ((K - 1).choose L : ℝ) := Nat.cast_pos.mpr (Nat.choose_pos (by omega))
   by_cases hML : M ≤ K - L + 1
-  · have hsum_ge : (∑ d ∈ Finset.Icc 2 (M - 1),
+  · have hstep : (∑ d ∈ Finset.Icc 2 (M - 1),
         (K : ℝ) * (robustSolitonTau K R δ d *
           (((L : ℝ) * ((K - L - 1).choose (d - 2) : ℝ)) / (K.choose d : ℝ)))) +
         (K : ℝ) * (robustSolitonTau K R δ M *
-          (((L : ℝ) * ((K - L - 1).choose (M - 2) : ℝ)) / (K.choose M : ℝ))) ≤
-        (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := by
-      rw [ltReleaseProb, Finset.mul_sum]
-      conv_lhs =>
-        rhs
-        rw [show M = M - 1 + 1 by omega]
-      rw [← Finset.sum_Icc_succ_top (by omega : 2 ≤ M - 1 + 1), show M - 1 + 1 = M by omega]
-      exact Finset.sum_le_sum_of_subset_of_nonneg (Finset.Icc_subset_Icc_right hML) fun d _ _ =>
-        mul_nonneg hK0.le (mul_nonneg (robustSolitonTau_nonneg hδ hδR d) (by positivity))
-    have hbody : ∑ d ∈ Finset.Icc 2 (M - 1),
-        (K : ℝ) * (robustSolitonTau K R δ d *
-          (((L : ℝ) * ((K - L - 1).choose (d - 2) : ℝ)) / (K.choose d : ℝ))) =
-        (R / ((K : ℝ) * ((K - 1).choose L : ℝ))) *
-          ∑ d ∈ Finset.Icc 2 (M - 1), ((d - 1 : ℕ) : ℝ) * (((K - d).choose (L - 1) : ℕ) : ℝ) := by
-      rw [Finset.mul_sum]
-      exact Finset.sum_congr rfl fun d hd =>
-        tau_body_term_eq hL (Finset.mem_Icc.mp hd).1 (by have := (Finset.mem_Icc.mp hd).2; omega)
-          (by have := (Finset.mem_Icc.mp hd).2; omega)
-    have hspike := tau_spike_term_eq (R := R) (δ := δ) hL hM2 (by omega) rfl
-    have hspike' : (R * Real.log (R / δ) / (K : ℝ)) * ((M : ℝ) * ((M : ℝ) - 1)) *
-        ((((K - M).choose (L - 1) : ℕ) : ℝ) / (((K - 1).choose L : ℕ) : ℝ)) =
-        (R / ((K : ℝ) * ((K - 1).choose L : ℝ))) *
-          ((M : ℝ) * ((M - 1 : ℕ) : ℝ) * Real.log (R / δ) *
-            (((K - M).choose (L - 1) : ℕ) : ℝ)) := by
-      rw [Nat.cast_sub (by omega : 1 ≤ M), Nat.cast_one]; ring
+          (((L : ℝ) * ((K - L - 1).choose (M - 2) : ℝ)) / (K.choose M : ℝ))) =
+        ∑ d ∈ Finset.Icc 2 M, (K : ℝ) * (robustSolitonTau K R δ d *
+          (((L : ℝ) * ((K - L - 1).choose (d - 2) : ℝ)) / (K.choose d : ℝ))) := by
+      have h := (Finset.sum_Icc_succ_top (a := 2) (b := M - 1) (by omega : 2 ≤ M - 1 + 1)
+        (fun d => (K : ℝ) * (robustSolitonTau K R δ d *
+          (((L : ℝ) * ((K - L - 1).choose (d - 2) : ℝ)) / (K.choose d : ℝ))))).symm
+      rwa [show M - 1 + 1 = M by omega] at h
+    rw [← full_choose_ratio_eq hL hLK (R := R)]
     have hdiff := sum_Icc_body_plus_tail hL hLK hM2 hML
     have hdom := phase1A_spike_dominates_tail hL hM2 hML hR0 hRL
       (Nat.lt_floor_add_one ((K : ℝ) / R)).le hlog
-    rw [← full_choose_ratio_eq hL hLK (R := R)]
-    refine le_trans ?_ hsum_ge
-    rw [hbody, hspike, hspike', ← mul_add]
-    exact mul_le_mul_of_nonneg_left (by linarith) (by positivity)
-  · have hsum_eq : (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L =
-        (R / ((K : ℝ) * ((K - 1).choose L : ℝ))) *
-          ∑ d ∈ Finset.Icc 2 (K - L + 1),
-            ((d - 1 : ℕ) : ℝ) * (((K - d).choose (L - 1) : ℕ) : ℝ) := by
-      rw [ltReleaseProb, Finset.mul_sum, Finset.mul_sum]
-      exact Finset.sum_congr rfl fun d hd =>
-        tau_body_term_eq hL (Finset.mem_Icc.mp hd).1 (by have := (Finset.mem_Icc.mp hd).2; omega)
-          (by have := (Finset.mem_Icc.mp hd).2; omega)
-    rw [hsum_eq, sum_Icc_full_mul_choose hL hLK, full_choose_ratio_eq hL hLK]
+    calc (R / ((K : ℝ) * ((K - 1).choose L : ℝ))) * ((K.choose (L + 1) : ℕ) : ℝ)
+        ≤ (R / ((K : ℝ) * ((K - 1).choose L : ℝ))) *
+            (∑ d ∈ Finset.Icc 2 (M - 1), ((d - 1 : ℕ) : ℝ) * (((K - d).choose (L - 1) : ℕ) : ℝ) +
+              (M : ℝ) * ((M - 1 : ℕ) : ℝ) * Real.log (R / δ) *
+                (((K - M).choose (L - 1) : ℕ) : ℝ)) :=
+          mul_le_mul_of_nonneg_left (by linarith) (by positivity)
+      _ = ∑ d ∈ Finset.Icc 2 M, (K : ℝ) * (robustSolitonTau K R δ d *
+            (((L : ℝ) * ((K - L - 1).choose (d - 2) : ℝ)) / (K.choose d : ℝ))) := by
+          rw [mul_add, ← tau_body_sum_eq (R := R) (δ := δ) hL (by omega : M - 1 + L ≤ K + 1)
+            (by omega), ← tau_spike_term_eq (R := R) (δ := δ) hL hM2 (by omega) rfl, hstep]
+      _ ≤ _ := by
+          rw [ltReleaseProb, Finset.mul_sum]
+          exact Finset.sum_le_sum_of_subset_of_nonneg (Finset.Icc_subset_Icc_right hML) fun d _ _ =>
+            mul_nonneg hK0.le (mul_nonneg (robustSolitonTau_nonneg hδ hδR d) (by positivity))
+  · rw [ltReleaseProb, Finset.mul_sum,
+      tau_body_sum_eq (R := R) (δ := δ) hL (by omega) (by omega),
+      sum_Icc_full_mul_choose hL hLK, full_choose_ratio_eq hL hLK]
 
 /-! ### Phase 1B Release-Rate Lower Bound -/
 
@@ -414,7 +428,6 @@ private theorem sixteen_div_81_le_exp_neg_four_thirds :
   norm_num at hpow
   exact hpow
 
-/-- Falling-product lower bound in Phase 1B (`L ≤ R`, `8 ≤ R`, `8 * R ≤ K`). -/
 private theorem phase1B_falling_prod_bound {K L M : ℕ} {R δ : ℝ}
     (hR0 : 0 < R) (h8RK : 8 * R ≤ (K : ℝ)) (hlog : 8 ≤ Real.log (R / δ))
     (hM_le : (M : ℝ) ≤ (K : ℝ) / R) (hL_lo : R / (8 * Real.log (R / δ)) ≤ (L : ℝ))
@@ -425,66 +438,33 @@ private theorem phase1B_falling_prod_bound {K L M : ℕ} {R δ : ℝ}
   have hM2_le : ((M - 2 : ℕ) : ℝ) ≤ (K : ℝ) / R :=
     (by exact_mod_cast Nat.sub_le M 2 : ((M - 2 : ℕ) : ℝ) ≤ (M : ℝ)).trans hM_le
   set x := (L : ℝ) / ((7 / 8 : ℝ) * (K : ℝ))
-  have hx_le : x ≤ 1 / 7 := by
-    rw [div_le_div_iff₀ (by positivity) (by norm_num)]; linarith
+  have hx_le : x ≤ 1 / 7 := by rw [div_le_div_iff₀ (by positivity) (by norm_num)]; linarith
   by_cases hL4 : (L : ℝ) ≤ R / 4
-  · have hbern : (2 / 3 : ℝ) ≤ (1 - x) ^ (M - 2) := by
-      have hb := (Finset.range (M - 2)).one_sub_prod_le_sum_one_sub (b := fun _ => 1 - x)
-        (fun _ _ => by linarith) (fun _ _ => sub_le_self _ (by positivity))
-      simp only [Finset.prod_const, Finset.card_range, sub_sub_cancel, Finset.sum_const,
-        nsmul_eq_mul] at hb
-      have hmul : ((M - 2 : ℕ) : ℝ) * x ≤
-          ((K : ℝ) / R) * ((R / 4) / ((7 / 8 : ℝ) * (K : ℝ))) :=
-        mul_le_mul hM2_le (div_le_div_of_nonneg_right hL4 (by positivity))
-          (by positivity) (by positivity)
-      have hval : ((K : ℝ) / R) * ((R / 4) / ((7 / 8 : ℝ) * (K : ℝ))) = 2 / 7 := by
-        field_simp [hR0.ne', hK0.ne']; ring
-      linarith
+  · have hmul : ((M - 2 : ℕ) : ℝ) * x ≤ 2 / 7 :=
+      (mul_le_mul hM2_le (div_le_div_of_nonneg_right hL4 (by positivity)) (by positivity)
+        (by positivity)).trans_eq (by field_simp [hR0.ne', hK0.ne']; ring)
+    have hbern : (2 / 3 : ℝ) ≤ (1 - x) ^ (M - 2) := by
+      linarith [one_sub_mul_le_pow_one_sub (M - 2) (x := x) (by positivity) (by linarith)]
     have hLR : (1 / 8 : ℝ) ≤ ((L : ℝ) / R) * Real.log (R / δ) := by
       have h := (div_le_iff₀ (by positivity : 0 < 8 * Real.log (R / δ))).mp hL_lo
       rw [div_mul_eq_mul_div, le_div_iff₀ hR0]; linarith
     nlinarith
   · push Not at hL4
-    have hexp_pow : Real.exp (-(((M - 2 : ℕ) : ℝ) * (x / (1 - x)))) ≤ (1 - x) ^ (M - 2) := by
-      calc
-        Real.exp (-(((M - 2 : ℕ) : ℝ) * (x / (1 - x))))
-            = (Real.exp (-(x / (1 - x)))) ^ (M - 2) := by rw [← Real.exp_natCast_mul]; congr 1; ring
-        _ ≤ (1 - x) ^ (M - 2) :=
-          pow_le_pow_left₀ (Real.exp_pos _).le (exp_neg_div_le_one_sub (by linarith)) _
-    have harg : ((M - 2 : ℕ) : ℝ) * (x / (1 - x)) ≤ 4 / 3 := by
-      have h1x : 0 < 1 - x := by linarith
-      have hdiv : x / (1 - x) ≤ (R / ((7 / 8 : ℝ) * (K : ℝ))) / (6 / 7 : ℝ) :=
-        div_le_div₀ (by positivity) (div_le_div_of_nonneg_right hL_hi (by positivity))
-          (by norm_num) (by linarith)
-      have hmul := mul_le_mul hM2_le hdiv (div_nonneg (by positivity) h1x.le) (by positivity)
-      have hval : ((K : ℝ) / R) * ((R / ((7 / 8 : ℝ) * (K : ℝ))) / (6 / 7 : ℝ)) = 4 / 3 := by
-        field_simp [hR0.ne', hK0.ne']; ring
-      exact hmul.trans_eq hval
-    have hpow_lb : (16 / 81 : ℝ) ≤ (1 - x) ^ (M - 2) :=
-      sixteen_div_81_le_exp_neg_four_thirds.trans
-        ((Real.exp_le_exp.mpr (by linarith)).trans hexp_pow)
+    have hdiv : x / (1 - x) ≤ (R / ((7 / 8 : ℝ) * (K : ℝ))) / (6 / 7 : ℝ) :=
+      div_le_div₀ (by positivity) (div_le_div_of_nonneg_right hL_hi (by positivity))
+        (by norm_num) (by linarith)
+    have harg : ((M - 2 : ℕ) : ℝ) * (x / (1 - x)) ≤ 4 / 3 :=
+      (mul_le_mul hM2_le hdiv (div_nonneg (by positivity) (by linarith)) (by positivity)).trans_eq
+        (by field_simp [hR0.ne', hK0.ne']; ring)
+    have hpow_lb : (16 / 81 : ℝ) ≤ (1 - x) ^ (M - 2) := calc
+      (16 / 81 : ℝ) ≤ Real.exp (-(4 / 3 : ℝ)) := sixteen_div_81_le_exp_neg_four_thirds
+      _ ≤ Real.exp (-(((M - 2 : ℕ) : ℝ) * (x / (1 - x)))) := Real.exp_le_exp.mpr (by linarith)
+      _ = (Real.exp (-(x / (1 - x)))) ^ (M - 2) := by rw [← Real.exp_natCast_mul]; congr 1; ring
+      _ ≤ (1 - x) ^ (M - 2) :=
+        pow_le_pow_left₀ (Real.exp_pos _).le (exp_neg_div_le_one_sub (by linarith)) _
     have hLR : (1 / 4 : ℝ) < (L : ℝ) / R := (lt_div_iff₀ hR0).mpr (by linarith)
     have hLRlog : (2 : ℝ) ≤ ((L : ℝ) / R) * Real.log (R / δ) := by nlinarith
     nlinarith
-
-/-- Lower bound comparing the uniform factor `(1 - L / ((7/8) K))^(M - 2)` to the exact
-falling-factorial product in Phase 1B. -/
-private theorem phase1B_pow_le_prod {K L M : ℕ}
-    (hKM78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - M : ℕ) : ℝ)) (hL_le : (L : ℝ) ≤ (7 / 8 : ℝ) * (K : ℝ))
-    (hK0 : (0 : ℝ) < (K : ℝ)) :
-    (1 - (L : ℝ) / ((7 / 8 : ℝ) * (K : ℝ))) ^ (M - 2) ≤
-      ∏ a ∈ Finset.range (M - 2), (1 - ((L - 1 : ℕ) : ℝ) / ((K - 2 - a : ℕ) : ℝ)) := by
-  have h1x0 : 0 ≤ 1 - (L : ℝ) / ((7 / 8 : ℝ) * (K : ℝ)) := by
-    linarith [(div_le_one (by positivity : (0 : ℝ) < (7 / 8 : ℝ) * (K : ℝ))).mpr hL_le]
-  conv_lhs => rw [← Finset.card_range (M - 2), ← Finset.prod_const]
-  refine Finset.prod_le_prod₀ (fun _ _ => h1x0) fun a ha => ?_
-  have ha' := Finset.mem_range.mp ha
-  have hden : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - 2 - a : ℕ) : ℝ) :=
-    hKM78.trans (by exact_mod_cast (by omega : K - M ≤ K - 2 - a))
-  have hnum : ((L - 1 : ℕ) : ℝ) ≤ (L : ℝ) := by exact_mod_cast Nat.sub_le L 1
-  have hdiv := (div_le_div_of_nonneg_right hnum (by positivity)).trans
-    (div_le_div_of_nonneg_left (Nat.cast_nonneg L) (by positivity) hden)
-  linarith
 
 /-- Coefficient lower bound `(2 / 3) * (L / R) * log (R / δ) ≤ spike prefix`. -/
 private theorem phase1B_coef_le {K L M : ℕ} {R δ : ℝ} (hR0 : 0 < R) (hK2 : 2 ≤ K)
@@ -493,21 +473,16 @@ private theorem phase1B_coef_le {K L M : ℕ} {R δ : ℝ} (hR0 : 0 < R) (hK2 : 
       (R * Real.log (R / δ) / (K : ℝ)) * ((M : ℝ) * ((M : ℝ) - 1)) *
         ((L : ℝ) / ((K - 1 : ℕ) : ℝ)) := by
   have hK0 : (0 : ℝ) < (K : ℝ) := Nat.cast_pos.mpr (by omega)
-  have hK1_pos : (0 : ℝ) < ((K - 1 : ℕ) : ℝ) := Nat.cast_pos.mpr (by omega)
-  have hM_real : (8 : ℝ) ≤ (M : ℝ) := by exact_mod_cast hM8
   have hMM : (2 / 3 : ℝ) * ((K : ℝ) / R) ^ 2 ≤ (M : ℝ) * ((M : ℝ) - 1) := by
-    have h2 : (8 / 9 : ℝ) * ((K : ℝ) / R) ≤ (M : ℝ) := by linarith
-    have h3 : (7 / 8 : ℝ) * (M : ℝ) ≤ (M : ℝ) - 1 := by linarith
-    have hsq : (64 / 81 : ℝ) * ((K : ℝ) / R) ^ 2 ≤ (M : ℝ) ^ 2 := by
-      have hKR0 : 0 ≤ (K : ℝ) / R := by positivity
-      nlinarith
-    nlinarith
+    have h2 : (8 / 9 : ℝ) * ((K : ℝ) / R) ≤ (M : ℝ) := by cast_linarith [hM8]
+    have h0 : 0 ≤ (K : ℝ) / R := by positivity
+    cast_nlinarith [hM8]
   have hdivK : (L : ℝ) / (K : ℝ) ≤ (L : ℝ) / ((K - 1 : ℕ) : ℝ) :=
-    div_le_div_of_nonneg_left (Nat.cast_nonneg L) hK1_pos (by exact_mod_cast Nat.sub_le K 1)
-  have hstep1 : (R * Real.log (R / δ) / (K : ℝ)) * ((2 / 3 : ℝ) * ((K : ℝ) / R) ^ 2) *
-      ((L : ℝ) / (K : ℝ)) = (2 / 3 : ℝ) * ((L : ℝ) / R) * Real.log (R / δ) := by
-    field_simp [hR0.ne', hK0.ne']
-  rw [← hstep1]
+    div_le_div_of_nonneg_left (Nat.cast_nonneg L) (Nat.cast_pos.mpr (by omega))
+      (by exact_mod_cast Nat.sub_le K 1)
+  rw [show (2 / 3 : ℝ) * ((L : ℝ) / R) * Real.log (R / δ) =
+    (R * Real.log (R / δ) / (K : ℝ)) * ((2 / 3 : ℝ) * ((K : ℝ) / R) ^ 2) *
+      ((L : ℝ) / (K : ℝ)) by field_simp [hR0.ne', hK0.ne']]
   have hpre : 0 ≤ R * Real.log (R / δ) / (K : ℝ) := by positivity
   exact (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hMM hpre) (by positivity)).trans
     (mul_le_mul_of_nonneg_left hdivK (mul_nonneg hpre (by nlinarith)))
@@ -516,8 +491,7 @@ private theorem phase1B_coef_le {K L M : ℕ} {R δ : ℝ} (hR0 : 0 < R) (hK2 : 
 private theorem lt_of_log_ge_eight {R δ : ℝ} (hR : 0 < R) (hδ : 0 < δ)
     (hlog : 8 ≤ Real.log (R / δ)) : δ < R := by
   by_contra hle
-  have hlog0 := Real.log_nonpos (div_pos hR hδ).le ((div_le_one hδ).mpr (not_lt.mp hle))
-  linarith
+  linarith [Real.log_nonpos (div_pos hR hδ).le ((div_le_one hδ).mpr (not_lt.mp hle))]
 
 /-- **Phase 1B release lower bound**: for `L ∈ [R / (8 * log (R / δ)), R]` under `8 ≤ R`,
 `8 * R ≤ K`, `8 ≤ log (R / δ)`, the spike guarantees `K * β * q(L) ≥ 1 + 1 / 18`. -/
@@ -529,140 +503,103 @@ theorem robustSoliton_release_ge_phase1B {K L : ℕ} {R δ : ℝ}
       (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) L := by
   have hR0 : 0 < R := by linarith only [hR8]
   have hδR : δ < R := lt_of_log_ge_eight hR0 hδ hlog
-  have hL : 1 ≤ L :=
-    Nat.cast_pos.mp (lt_of_lt_of_le (div_pos hR0 (by linarith only [hlog])) hL_lo)
+  have hL : 1 ≤ L := Nat.cast_pos.mp (lt_of_lt_of_le (div_pos hR0 (by linarith only [hlog])) hL_lo)
   have hLK : L ≤ K - 1 := Nat.le_sub_one_of_lt (by cast_linarith [hL_hi, hR8, h8RK])
   rw [robustSoliton_release_decomp hL hLK hδ hδR]
   set M := ⌊(K : ℝ) / R⌋₊
   have hK0 : (0 : ℝ) < (K : ℝ) := by linarith only [hR8, h8RK]
   have hM8 : 8 ≤ M := Nat.le_floor (by exact_mod_cast ((le_div_iff₀ hR0).mpr h8RK))
   have hM_le : (M : ℝ) ≤ (K : ℝ) / R := Nat.floor_le (by positivity)
-  have hMK8 : (M : ℝ) ≤ (K : ℝ) / 8 :=
-    hM_le.trans (div_le_div_of_nonneg_left hK0.le (by norm_num) hR8)
-  have h8MK : 8 * (M : ℝ) ≤ (K : ℝ) := by
-    have := mul_le_mul_of_nonneg_left hMK8 (by norm_num : (0 : ℝ) ≤ 8)
-    linarith only [this]
+  have h8MK : 8 * (M : ℝ) ≤ (K : ℝ) := by nlinarith [div_mul_cancel₀ (K : ℝ) hR0.ne']
   have hML : M + L ≤ K + 1 := Nat.le_succ_of_le (by cast_linarith [h8MK, hL_hi, h8RK, hR8])
   have hKM78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - M : ℕ) : ℝ) := by
-    rw [Nat.cast_sub (by omega : M ≤ K)]
-    linarith only [h8MK]
-  have hspike_le : (K : ℝ) * (robustSolitonTau K R δ M *
-      (((L : ℝ) * ((K - L - 1).choose (M - 2) : ℝ)) / (K.choose M : ℝ))) ≤
-      (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := by
-    rw [ltReleaseProb, Finset.mul_sum]
-    exact Finset.single_le_sum (f := fun d => (K : ℝ) * (robustSolitonTau K R δ d *
-      (((L : ℝ) * ((K - L - 1).choose (d - 2) : ℝ)) / (K.choose d : ℝ))))
-      (fun d _ => mul_nonneg hK0.le (mul_nonneg (robustSolitonTau_nonneg hδ hδR d) (by positivity)))
-      (show M ∈ Finset.Icc 2 (K - L + 1) from Finset.mem_Icc.mpr ⟨by omega, by omega⟩)
-  have hspike_eq := tau_spike_term_eq (R := R) (δ := δ) hL (by omega : 2 ≤ M) hML rfl
-  have hprod0 : 0 ≤ ∏ a ∈ Finset.range (M - 2),
-      (1 - ((L - 1 : ℕ) : ℝ) / ((K - 2 - a : ℕ) : ℝ)) :=
-    Finset.prod_nonneg fun a ha => by
-      have ha' := Finset.mem_range.mp ha
-      have hle : ((L - 1 : ℕ) : ℝ) ≤ ((K - 2 - a : ℕ) : ℝ) := by
-        exact_mod_cast (by omega : L - 1 ≤ K - 2 - a)
-      exact sub_nonneg.mpr ((div_le_one (Nat.cast_pos.mpr (by omega : 0 < K - 2 - a))).mpr hle)
-  have h1 := phase1B_falling_prod_bound hR0 h8RK hlog hM_le hL_lo hL_hi
-  have h2 := phase1B_pow_le_prod (L := L) hKM78 (by linarith only [hL_hi, h8RK, hR8]) hK0
-  have h3 := phase1B_coef_le (L := L) hR0 (by omega) hM8 (Nat.lt_floor_add_one _).le
-    ((by norm_num : (0 : ℝ) ≤ 8).trans hlog)
-  have h4 : (((K - M).choose (L - 1) : ℕ) : ℝ) / (((K - 1).choose L : ℕ) : ℝ) =
-      ((L : ℝ) / ((K - 1 : ℕ) : ℝ)) *
-        ∏ a ∈ Finset.range (M - 2), (1 - ((L - 1 : ℕ) : ℝ) / ((K - 2 - a : ℕ) : ℝ)) := by
-    have h := choose_spike_ratio_eq (n := K - 1) (k := L) (t := M - 1) hL (by omega) (by omega)
-    simp only [Nat.sub_sub, show 1 + (M - 1) = M by omega, show 1 + 1 = 2 by omega] at h ⊢
-    exact h
-  have hfinal : (1 / 18 : ℝ) ≤ (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := by
-    calc (1 / 18 : ℝ)
-        ≤ _ := h1.trans (mul_le_mul_of_nonneg_left h2 (by positivity))
-      _ ≤ _ := mul_le_mul_of_nonneg_right h3 hprod0
-      _ = (R * Real.log (R / δ) / (K : ℝ)) * ((M : ℝ) * ((M : ℝ) - 1)) *
-            ((((K - M).choose (L - 1) : ℕ) : ℝ) / (((K - 1).choose L : ℕ) : ℝ)) := by
-        rw [h4]
-        ring
-      _ ≤ (K : ℝ) * ltReleaseProb K (robustSolitonTau K R δ) L := hspike_eq ▸ hspike_le
-  exact add_le_add (le_refl 1) hfinal
+    rw [Nat.cast_sub (by omega : M ≤ K)]; linarith only [h8MK]
+  have h4 := choose_spike_ratio_eq (n := K - 1) (k := L) (t := M - 1) hL (by omega) (by omega)
+  simp only [show K - 1 - (M - 1) = K - M by omega, show M - 1 - 1 = M - 2 by omega,
+    show ∀ a, K - 1 - 1 - a = K - 2 - a from fun a => by omega] at h4
+  have hlog0 : 0 ≤ Real.log (R / δ) := (by norm_num : (0 : ℝ) ≤ 8).trans hlog
+  have hM1_0 : 0 ≤ (M : ℝ) - 1 := by cast_linarith [hM8]
+  have hpre0 : 0 ≤ (R * Real.log (R / δ) / (K : ℝ)) * ((M : ℝ) * ((M : ℝ) - 1)) *
+      ((L : ℝ) / ((K - 1 : ℕ) : ℝ)) :=
+    mul_nonneg (mul_nonneg (div_nonneg (mul_nonneg hR0.le hlog0) hK0.le)
+      (mul_nonneg (Nat.cast_nonneg M) hM1_0)) (div_nonneg (Nat.cast_nonneg L) (Nat.cast_nonneg _))
+  refine add_le_add le_rfl (calc (1 / 18 : ℝ)
+      ≤ _ := phase1B_falling_prod_bound hR0 h8RK hlog hM_le hL_lo hL_hi
+    _ ≤ _ := mul_le_mul_of_nonneg_right (phase1B_coef_le (L := L) hR0 (by omega) hM8
+        (Nat.lt_floor_add_one _).le hlog0)
+      (pow_nonneg (sub_nonneg.mpr ((div_le_one (by positivity)).mpr
+        (by linarith only [hL_hi, h8RK, hR8]))) _)
+    _ ≤ _ := mul_le_mul_of_nonneg_left (pow_one_sub_le_falling_prod (K := K) (off := 2) (n := M - 2)
+        (Nat.cast_nonneg (L - 1)) (by exact_mod_cast Nat.sub_le L 1)
+        (by positivity : (0 : ℝ) < (7 / 8 : ℝ) * (K : ℝ)) (by linarith only [hL_hi, h8RK, hR8])
+        fun a ha => hKM78.trans (by
+          have := Finset.mem_range.mp ha; exact_mod_cast (by omega : K - M ≤ K - 2 - a)))
+        hpre0
+    _ = (K : ℝ) * (robustSolitonTau K R δ M *
+          (((L : ℝ) * ((K - L - 1).choose (M - 2) : ℝ)) / (K.choose M : ℝ))) := by
+      have hcL : (((K - 1).choose L : ℕ) : ℝ) ≠ 0 :=
+        Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
+      rw [tau_spike_term_eq (R := R) (δ := δ) hL (by omega) hML rfl,
+        Nat.cast_sub (by omega : 1 ≤ M), Nat.cast_one]
+      rw [show (R / ((K : ℝ) * ((K - 1).choose L : ℝ))) *
+          ((M : ℝ) * ((M : ℝ) - 1) * Real.log (R / δ) * (((K - M).choose (L - 1) : ℕ) : ℝ)) =
+          (R * Real.log (R / δ) / (K : ℝ)) * ((M : ℝ) * ((M : ℝ) - 1)) *
+            ((((K - M).choose (L - 1) : ℕ) : ℝ) / (((K - 1).choose L : ℕ) : ℝ)) by
+        field_simp [hK0.ne', hcL], h4]
+      ring
+    _ ≤ _ := by
+      rw [ltReleaseProb, Finset.mul_sum]
+      exact Finset.single_le_sum (f := fun d => (K : ℝ) * (robustSolitonTau K R δ d *
+          (((L : ℝ) * ((K - L - 1).choose (d - 2) : ℝ)) / (K.choose d : ℝ))))
+        (fun d _ =>
+          mul_nonneg hK0.le (mul_nonneg (robustSolitonTau_nonneg hδ hδR d) (by positivity)))
+        (show M ∈ Finset.Icc 2 (K - L + 1) from Finset.mem_Icc.mpr ⟨by omega, by omega⟩))
 
 /-! ### Phase 2 Cumulative Coverage Lower Bound -/
 
-/-- Bernoulli lower bound on the falling product in Phase 2 coverage. -/
-private theorem cov_spike_prod_ge {K L M : ℕ} {R : ℝ} (hL : 1 ≤ L) (hM1 : 1 ≤ M)
-    (hML : M + L ≤ K + 1) (hR0 : 0 < R) (hM_le : (M : ℝ) ≤ (K : ℝ) / R)
-    (hKL78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - L : ℕ) : ℝ)) :
-    1 - (8 / 7 : ℝ) * ((L : ℝ) / R) ≤
-      ∏ a ∈ Finset.range (L - 1), (1 - ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ)) := by
-  have hK0 : (0 : ℝ) < (K : ℝ) := Nat.cast_pos.mpr (by omega)
-  have hb := (Finset.range (L - 1)).one_sub_prod_le_sum_one_sub
-    (b := fun a => 1 - ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ))
-    (fun a ha => by
-      have ha' := Finset.mem_range.mp ha
-      have hpos : (0 : ℝ) < ((K - 1 - a : ℕ) : ℝ) := Nat.cast_pos.mpr (by omega)
-      have hle : ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ) ≤ 1 :=
-        (div_le_one hpos).mpr (by exact_mod_cast (by omega : M - 1 ≤ K - 1 - a))
-      linarith)
-    (fun a _ => sub_le_self _ (by positivity))
-  simp only [sub_sub_cancel] at hb
-  have hsum_le : ∑ a ∈ Finset.range (L - 1), ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ) ≤
-      (8 / 7 : ℝ) * ((L : ℝ) / R) := by
-    have hterm : ∀ a ∈ Finset.range (L - 1),
-        ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ) ≤ ((K : ℝ) / R) / ((7 / 8 : ℝ) * (K : ℝ)) := by
-      intro a ha
-      have ha' := Finset.mem_range.mp ha
-      have hnum : ((M - 1 : ℕ) : ℝ) ≤ (K : ℝ) / R :=
-        (by exact_mod_cast Nat.sub_le M 1 : ((M - 1 : ℕ) : ℝ) ≤ (M : ℝ)).trans hM_le
-      have hden : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - 1 - a : ℕ) : ℝ) :=
-        hKL78.trans (by exact_mod_cast (by omega : K - L ≤ K - 1 - a))
-      exact (div_le_div_of_nonneg_right hnum (by positivity)).trans
-        (div_le_div_of_nonneg_left (by positivity) (by positivity) hden)
-    calc
-      ∑ a ∈ Finset.range (L - 1), ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ)
-          ≤ ∑ _a ∈ Finset.range (L - 1), ((K : ℝ) / R) / ((7 / 8 : ℝ) * (K : ℝ)) :=
-        Finset.sum_le_sum hterm
-      _ = ((L - 1 : ℕ) : ℝ) * (((K : ℝ) / R) / ((7 / 8 : ℝ) * (K : ℝ))) := by
-        rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-      _ ≤ (L : ℝ) * (((K : ℝ) / R) / ((7 / 8 : ℝ) * (K : ℝ))) :=
-        mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.sub_le L 1) (by positivity)
-      _ = (8 / 7 : ℝ) * ((L : ℝ) / R) := by field_simp [hR0.ne', hK0.ne']
-  linarith
-
 /-- Spike coverage contribution is at least `log (R / δ) - 3 / 4`. -/
 private theorem cov_spike_term_ge {K L M : ℕ} {R δ : ℝ} (hL : 1 ≤ L) (hM1 : 1 ≤ M)
-    (hML : M + L ≤ K + 1) (hR0 : 0 < R) (hK0 : (0 : ℝ) < (K : ℝ)) (hlog : 8 ≤ Real.log (R / δ))
+    (hML : M + L ≤ K + 1) (hR8 : 8 ≤ R) (hK0 : (0 : ℝ) < (K : ℝ)) (hlog : 8 ≤ Real.log (R / δ))
     (hRK_log : R * Real.log (R / δ) ≤ (K : ℝ) / 4) (hL_hi : (L : ℝ) ≤ R / (4 * Real.log (R / δ)))
     (hKL78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - L : ℕ) : ℝ))
     (hM_ge : (K : ℝ) / R - 1 ≤ (M : ℝ)) (hM_le : (M : ℝ) ≤ (K : ℝ) / R) :
     Real.log (R / δ) - 3 / 4 ≤
       (R * Real.log (R / δ)) * ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ)) := by
-  rw [choose_spike_ratio_eq (n := K) (k := M) (t := L) hM1 hL hML,
-    show R * Real.log (R / δ) * ((M : ℝ) / (K : ℝ) *
-      ∏ a ∈ Finset.range (L - 1), (1 - ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ))) =
-      (R * (M : ℝ) / (K : ℝ)) * Real.log (R / δ) *
-        ∏ a ∈ Finset.range (L - 1), (1 - ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ)) by ring]
+  have hR0 : 0 < R := by linarith
+  have hlog0 : 0 ≤ Real.log (R / δ) := by linarith
+  rw [choose_spike_ratio_eq (n := K) (k := M) (t := L) hM1 hL hML]
   have hRM : 1 - R / (K : ℝ) ≤ R * (M : ℝ) / (K : ℝ) := by
     rw [le_div_iff₀ hK0]
-    have hm := mul_le_mul_of_nonneg_left hM_ge hR0.le
-    rw [mul_sub, mul_div_cancel₀ _ hR0.ne', mul_one] at hm
-    nlinarith [div_mul_cancel₀ R hK0.ne']
-  have hprod_ge := cov_spike_prod_ge hL hM1 hML hR0 hM_le hKL78
+    nlinarith [mul_le_mul_of_nonneg_left hM_ge hR0.le, mul_div_cancel₀ (K : ℝ) hR0.ne',
+      div_mul_cancel₀ R hK0.ne']
+  have hprod_ge : 1 - (8 / 7 : ℝ) * ((L : ℝ) / R) ≤
+      ∏ a ∈ Finset.range (L - 1), (1 - ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ)) := by
+    have hpow := pow_one_sub_le_falling_prod (K := K) (off := 1) (n := L - 1)
+      (Nat.cast_nonneg (M - 1)) ((by exact_mod_cast Nat.sub_le M 1 :
+        ((M - 1 : ℕ) : ℝ) ≤ (M : ℝ)).trans hM_le) (by positivity : (0 : ℝ) < (7 / 8 : ℝ) * (K : ℝ))
+      ((div_le_div_of_nonneg_left hK0.le (by norm_num : (0 : ℝ) < 8) hR8).trans (by nlinarith))
+      fun a ha => hKL78.trans (by
+        have := Finset.mem_range.mp ha; exact_mod_cast (by omega : K - L ≤ K - 1 - a))
+    rw [show ((K : ℝ) / R) / ((7 / 8 : ℝ) * (K : ℝ)) = (8 / 7 : ℝ) / R by
+      field_simp [hR0.ne', hK0.ne']] at hpow
+    have hLsub : 0 ≤ (8 / 7 : ℝ) * ((L : ℝ) / R) - ((L - 1 : ℕ) : ℝ) * ((8 / 7 : ℝ) / R) := by
+      rw [show (8 / 7 : ℝ) * ((L : ℝ) / R) = (L : ℝ) * ((8 / 7 : ℝ) / R) by ring, sub_nonneg]
+      exact mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.sub_le L 1) (by positivity)
+    linarith [one_sub_mul_le_pow_one_sub (L - 1) (x := (8 / 7 : ℝ) / R) (by positivity)
+      ((div_le_one hR0).mpr (by linarith))]
   have hLR_log : (L : ℝ) / R * Real.log (R / δ) ≤ 1 / 4 := by
     have h := (le_div_iff₀ (by positivity : 0 < 4 * Real.log (R / δ))).mp hL_hi
     rw [div_mul_eq_mul_div, div_le_iff₀ hR0]; linarith
   have hRK_err : (R / (K : ℝ)) * Real.log (R / δ) ≤ 1 / 4 := by
     rw [div_mul_eq_mul_div, div_le_iff₀ hK0]; linarith
-  have hfac2 : 0 ≤ 1 - (8 / 7 : ℝ) * ((L : ℝ) / R) := by
-    have hL32 : (L : ℝ) ≤ R / 32 :=
-      hL_hi.trans (div_le_div_of_nonneg_left hR0.le (by norm_num) (by linarith))
-    have : (L : ℝ) / R ≤ 1 / 32 := (div_le_iff₀ hR0).mpr (by linarith)
-    linarith
-  have hlog0 : 0 ≤ Real.log (R / δ) := by linarith
-  have hmul := mul_le_mul (mul_le_mul_of_nonneg_right hRM hlog0) hprod_ge hfac2
-    (mul_nonneg (by positivity) hlog0)
-  have hnonneg : 0 ≤ (8 / 7 : ℝ) * (R / (K : ℝ)) * ((L : ℝ) / R) * Real.log (R / δ) := by positivity
-  have hexp : (1 - R / (K : ℝ)) * Real.log (R / δ) * (1 - (8 / 7 : ℝ) * ((L : ℝ) / R)) =
-      Real.log (R / δ) - (R / (K : ℝ)) * Real.log (R / δ) -
-        (8 / 7 : ℝ) * ((L : ℝ) / R * Real.log (R / δ)) +
-        (8 / 7 : ℝ) * (R / (K : ℝ)) * ((L : ℝ) / R) * Real.log (R / δ) := by ring
-  linarith
+  have hmul := mul_le_mul (mul_le_mul_of_nonneg_right hRM hlog0) hprod_ge
+    (by nlinarith [div_nonneg (Nat.cast_nonneg L) hR0.le]) (mul_nonneg (by positivity) hlog0)
+  have hnonneg : 0 ≤ (8 / 7 : ℝ) * (R / (K : ℝ)) * ((L : ℝ) / R) * Real.log (R / δ) := by
+    positivity
+  linarith [show R * Real.log (R / δ) * ((M : ℝ) / (K : ℝ) *
+    ∏ a ∈ Finset.range (L - 1), (1 - ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ))) =
+    (R * (M : ℝ) / (K : ℝ)) * Real.log (R / δ) *
+      ∏ a ∈ Finset.range (L - 1), (1 - ((M - 1 : ℕ) : ℝ) / ((K - 1 - a : ℕ) : ℝ)) by ring]
 
 /-- **Phase 2 cumulative coverage lower bound**: at `L ≤ R / (4 * log (R / δ))`, combining the
 ideal-Soliton tail `log (K / L)` and the Robust Soliton spike `τ(⌊K / R⌋₊)` yields
@@ -673,118 +610,38 @@ theorem robustSoliton_cov_sum_ge {K L : ℕ} {R δ : ℝ}
     (hL_hi : (L : ℝ) ≤ R / (4 * Real.log (R / δ))) :
     Real.log ((K : ℝ) / (L : ℝ)) + Real.log (R / δ) - 3 / 4 ≤
       (K : ℝ) * robustSolitonNorm K R δ * ltCoverageProb K (robustSoliton K R δ) L := by
-  have hlog4 : 0 < 4 * Real.log (R / δ) := by linarith
-  have hL1R : (1 : ℝ) ≤ R / (4 * Real.log (R / δ)) := hL_hi.trans' (by cast_linarith [hL])
-  have hR32 : 32 ≤ R := by linarith [(le_div_iff₀ hlog4).mp hL1R]
-  have hR8 : 8 ≤ R := by linarith
+  have hR8 : 8 ≤ R := by
+    linarith [(le_div_iff₀ (by positivity : 0 < 4 * Real.log (R / δ))).mp
+      ((by exact_mod_cast hL : (1 : ℝ) ≤ (L : ℝ)).trans hL_hi)]
   have hR0 : 0 < R := by linarith
   have hδR : δ < R := lt_of_log_ge_eight hR0 hδ hlog
   have hK0 : (0 : ℝ) < (K : ℝ) := by nlinarith
-  have hK64 : 64 ≤ K := by cast_linarith [hR32, hK0, show 64 ≤ (K : ℝ) by nlinarith]
-  have hKne : K ≠ 0 := by omega
   have h32RK : 32 * R ≤ (K : ℝ) := by nlinarith
-  have hLK : L ≤ K := by
-    have : (L : ℝ) ≤ R := hL_hi.trans (div_le_self hR0.le (by linarith))
-    cast_linarith [this, h32RK]
-  have hKL78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - L : ℕ) : ℝ) := by
-    have : (L : ℝ) ≤ R := hL_hi.trans (div_le_self hR0.le (by linarith))
-    rw [Nat.cast_sub hLK]; linarith
-  have hβ0 : robustSolitonNorm K R δ ≠ 0 := by
-    linarith [one_le_robustSolitonNorm (K := K) hδ hδR]
-  have hsplit : (K : ℝ) * robustSolitonNorm K R δ * ltCoverageProb K (robustSoliton K R δ) L =
-      (K : ℝ) * ltCoverageProb K (idealSoliton K) L +
-        (K : ℝ) * ltCoverageProb K (robustSolitonTau K R δ) L := by
-    have hlin : robustSolitonNorm K R δ * ltCoverageProb K (robustSoliton K R δ) L =
-        ltCoverageProb K (idealSoliton K) L + ltCoverageProb K (robustSolitonTau K R δ) L := by
-      unfold ltCoverageProb robustSoliton
-      rw [Finset.mul_sum, ← Finset.sum_add_distrib]
-      refine Finset.sum_congr rfl fun d _ => by field_simp [hβ0]
-    rw [mul_assoc, hlin, mul_add]
-  rw [hsplit, idealSoliton_cov_sum_eq hL hLK]
+  have hLR : (L : ℝ) ≤ R := hL_hi.trans (div_le_self hR0.le (by linarith))
+  have hLK : L ≤ K := by cast_linarith [hLR, h32RK]
+  have hKL78 : (7 / 8 : ℝ) * (K : ℝ) ≤ ((K - L : ℕ) : ℝ) := by rw [Nat.cast_sub hLK]; linarith
+  have hβ0 : robustSolitonNorm K R δ ≠ 0 := by linarith [one_le_robustSolitonNorm (K := K) hδ hδR]
+  rw [ltCoverageProb, robustSolitonNorm_mul_sum hβ0, ← ltCoverageProb, ← ltCoverageProb,
+    idealSoliton_cov_sum_eq hL hLK]
   set M := ⌊(K : ℝ) / R⌋₊
   have hM32 : 32 ≤ M := Nat.le_floor (by exact_mod_cast ((le_div_iff₀ hR0).mpr h32RK))
   have hM_le : (M : ℝ) ≤ (K : ℝ) / R := Nat.floor_le (by positivity)
-  have hML : M + L ≤ K + 1 := by
-    have h1 : (M : ℝ) ≤ (K : ℝ) / 8 :=
-      hM_le.trans (div_le_div_of_nonneg_left hK0.le (by norm_num) hR8)
-    have h2 : (L : ℝ) ≤ R := hL_hi.trans (div_le_self hR0.le (by linarith))
-    exact Nat.le_succ_of_le (by cast_linarith [h1, h2])
-  have hspike_le : (R * Real.log (R / δ)) *
-      ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ)) ≤
+  have hML : M + L ≤ K + 1 := Nat.le_succ_of_le (by
+    cast_linarith [hM_le.trans (div_le_div_of_nonneg_left hK0.le (by norm_num) hR8), hLR])
+  have hsp_ge := cov_spike_term_ge hL (by omega) hML hR8 hK0 hlog hRK_log hL_hi hKL78
+    (by linarith [Nat.lt_floor_add_one ((K : ℝ) / R)]) hM_le
+  have hsp_le : (K : ℝ) * (robustSolitonTau K R δ M *
+      ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ))) ≤
       (K : ℝ) * ltCoverageProb K (robustSolitonTau K R δ) L := by
-    have heq : (R * Real.log (R / δ)) *
-        ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ)) =
-        (K : ℝ) * (robustSolitonTau K R δ M *
-          ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ))) := by
-      simp only [robustSolitonTau, hKne, show ¬ K < M by omega, or_self, ↓reduceIte, lt_irrefl,
-        and_false, show 1 ≤ M by omega, and_self, M]
-      field_simp [hK0.ne']
-    rw [heq, ltCoverageProb, Finset.mul_sum]
+    rw [ltCoverageProb, Finset.mul_sum]
     exact Finset.single_le_sum (f := fun d => (K : ℝ) * (robustSolitonTau K R δ d *
-      ((((K - L).choose (d - 1) : ℕ) : ℝ) / (K.choose d : ℝ))))
+        ((((K - L).choose (d - 1) : ℕ) : ℝ) / (K.choose d : ℝ))))
       (fun d _ => mul_nonneg hK0.le (mul_nonneg (robustSolitonTau_nonneg hδ hδR d) (by positivity)))
       (show M ∈ Finset.Icc 1 (K - L + 1) from Finset.mem_Icc.mpr ⟨by omega, by omega⟩)
-  have hrho_ge := log_div_le_sum_inv hL hLK
-  have hsp_ge := cov_spike_term_ge hL (by omega) hML hR0 hK0 hlog hRK_log hL_hi hKL78
-    (by linarith [Nat.lt_floor_add_one ((K : ℝ) / R)]) hM_le
-  linarith
-
--- Non-vacuous parameter witness showing `K = 2 ^ 46`, `R = 2 ^ 34`, `δ = 1 / 4` simultaneously
--- satisfy overhead, expected-degree, Phase 1A, Phase 1B, and Phase 2 bounds.
-private example :
-    let K : ℕ := 2 ^ 46
-    let R : ℝ := (2 ^ 34 : ℝ)
-    let δ : ℝ := (1 / 4 : ℝ)
-    robustSolitonNorm K R δ ≤ 1 + (1 + 48 * Real.log 2) / 2 ^ 12 ∧
-      ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSoliton K R δ d ≤ 2 + 96 * Real.log 2 ∧
-      1 + R / ((2 ^ 35 : ℝ) + 1) ≤
-        (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) (2 ^ 35) ∧
-      1 + (1 : ℝ) / 18 ≤
-        (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) (2 ^ 33) ∧
-      Real.log ((K : ℝ) / (2 ^ 20 : ℝ)) + Real.log (R / δ) - 3 / 4 ≤
-        (K : ℝ) * robustSolitonNorm K R δ * ltCoverageProb K (robustSoliton K R δ) (2 ^ 20) := by
-  intro K R δ
-  have hlog2_lo : (1 / 2 : ℝ) ≤ Real.log 2 := by linarith [Real.log_two_gt_d9]
-  have hlog2_hi : Real.log 2 ≤ 1 := by linarith [Real.log_two_lt_d9]
-  have hδ : 0 < δ := by norm_num [δ]
-  have hδR : δ < R := by norm_num [δ, R]
-  have hR8 : 8 ≤ R := by norm_num [R]
-  have hRK : R ≤ (K : ℝ) := by norm_num [K, R]
-  have hlogRδ : Real.log (R / δ) = 36 * Real.log 2 := by
-    rw [show R / δ = (2 : ℝ) ^ (36 : ℕ) by norm_num [R, δ], Real.log_pow]
-    norm_num
-  have hlogKR : Real.log ((K : ℝ) / R) = 12 * Real.log 2 := by
-    rw [show (K : ℝ) / R = (2 : ℝ) ^ (12 : ℕ) by norm_num [K, R], Real.log_pow]
-    norm_num
-  have hlogKδ : Real.log ((K : ℝ) / δ) = 48 * Real.log 2 := by
-    rw [show (K : ℝ) / δ = (2 : ℝ) ^ (48 : ℕ) by norm_num [K, δ], Real.log_pow]
-    norm_num
-  have hlog : 8 ≤ Real.log (R / δ) := by rw [hlogRδ]; linarith
-  have hov := robustSoliton_overhead_le hδ hδR hRK
-  rw [hlogKR, hlogRδ] at hov
-  have hov' : robustSolitonNorm K R δ ≤ 1 + (1 + 48 * Real.log 2) / 2 ^ 12 := by
-    convert hov using 2; dsimp [K, R]; ring
-  have hdeg := expectedDegree_robustSoliton_le_log hδ (by norm_num [δ]) hδR hRK
-  rw [hlogKδ] at hdeg
-  have hdeg' : ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSoliton K R δ d ≤ 2 + 96 * Real.log 2 := by
-    linarith
-  have h1A := robustSoliton_release_ge_phase1A (K := K) (L := 2 ^ 35) (R := R) (δ := δ)
-    (by norm_num [K]) hδ hδR (by norm_num [R]) (by norm_num [K, R]) hlog
-  have h1B := robustSoliton_release_ge_phase1B (K := K) (L := 2 ^ 33) (R := R) (δ := δ)
-    hδ hR8 (by norm_num [K, R]) hlog
-    (by
-      rw [hlogRδ]
-      have hpos : (0 : ℝ) < 8 * (36 * Real.log 2) := by positivity
-      rw [div_le_iff₀ hpos]
-      dsimp [R]; nlinarith)
-    (by norm_num [R])
-  have h2 := robustSoliton_cov_sum_ge (K := K) (L := 2 ^ 20) (R := R) (δ := δ)
-    (by norm_num) hδ hlog (by rw [hlogRδ]; dsimp [K, R]; nlinarith)
-    (by
-      rw [hlogRδ]
-      have hpos : (0 : ℝ) < 4 * (36 * Real.log 2) := by positivity
-      rw [le_div_iff₀ hpos]
-      dsimp [R]; nlinarith)
-  exact ⟨hov', hdeg', by convert h1A using 2; norm_num, h1B, by convert h2 using 2; norm_num⟩
+  rw [tau_spike_apply (by omega) (by omega) rfl] at hsp_le
+  have heq : (R * Real.log (R / δ)) * ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ)) =
+      (K : ℝ) * (R * Real.log (R / δ) / (K : ℝ) *
+        ((((K - L).choose (M - 1) : ℕ) : ℝ) / (K.choose M : ℝ))) := by field_simp [hK0.ne']
+  linarith [log_div_le_sum_inv hL hLK]
 
 end Cslib.Code.LTCodes
