@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.GPVIBE.IBESlot
 
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.SuppCases
@@ -63,7 +64,7 @@ abbrev GPVIBESimCache (n m w : ℕ) (ID : Type) :=
 
 section EagerSim
 
-variable {n m w η q_1 q_2 : ℕ} {ID : Type} [DecidableEq ID]
+variable {n m w η q_1 : ℕ} {ID : Type} [DecidableEq ID]
 
 private noncomputable def gpvExpandSimCache (D : PMF (Fin m → ℤ))
     (A : _root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
@@ -604,19 +605,20 @@ private theorem gpvGame4a2_inv_preserve (D : PMF (Fin m → ℤ))
   have hfin (id : ID) (u : Fin n → ZMod (2 ^ w))
       (hms : (u, h') ∈ (memoize (fun _ => gpvSyndromeDist D A) id hC).support)
       (hk : k' = kC ∨ ∃ e, k' = (id, e) :: kC) : GPVSimInv2 idStar (⟨h', k'⟩, ab') := by
-    obtain ⟨hg, hnd', -⟩ := gpvMemoize_step (gpvSyndromeDist D A) id hnd hms
-    have hmono : ∀ x, (hC.lookup x).isSome = true → (h'.lookup x).isSome = true := by
-      rcases hg with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> intro x hx
-      · exact hx
-      · rw [List.lookup_cons_eq_ite]
-        split_ifs <;> simp [hx]
+    have hnd' := RandomOracle.nodup_fst_of_mem_support_memoize
+      (fun _ => gpvSyndromeDist D A) id hnd hms
+    obtain ⟨hlk_id, hmono_lk, -⟩ :=
+      RandomOracle.mem_support_memoize_lookup (fun _ => gpvSyndromeDist D A) id hms
+    have hmono : ∀ x, (hC.lookup x).isSome = true → (h'.lookup x).isSome = true := fun x hx => by
+      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hx
+      simp [hmono_lk x v hv]
     refine ⟨⟨hnd', fun x hx => ?_⟩, hmono idStar hstar⟩
     rcases hk with rfl | ⟨_, rfl⟩
     · exact hmono x (hsub x hx)
     · rw [List.lookup_cons_eq_ite] at hx
       split_ifs at hx with hxeq
       · subst hxeq
-        rcases hg with ⟨rfl, hlk⟩ | ⟨rfl, _⟩ <;> simp_all
+        simp [hlk_id]
       · exact hmono x (hsub x hx)
   dsimp only [gpvGame4aHandler2, OracleComp.withBadFlag] at hm
   rw [PMF.mem_support_map_iff] at hm
@@ -835,7 +837,7 @@ private noncomputable def gpvIBESimPreSlotGame (D : PMF (Fin m → ℤ)) (η q_1
           ProbComp.eval (DualRegev.encrypt η ⟨A, uSlot⟩ (if bit then ch.m₁ else ch.m₀))
 
 private theorem gpvIBE_preSlot_unif_eq_simGame (D : PMF (Fin m → ℤ))
-    (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2) (bit : Bool) :
+    (adv : GPVIBEAdversary n m w ID) (hq₁ : ∀ A, (adv.choose A).IsQueryBounded q_1) (bit : Bool) :
     gpvIBEGamePreSlot D η q_1 (fun _ => PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) adv bit =
       gpvIBESimPreSlotGame D η q_1 adv bit := by
   unfold gpvIBEGamePreSlot gpvIBESimPreSlotGame gpvIBESimPhase
@@ -850,7 +852,7 @@ private theorem gpvIBE_preSlot_unif_eq_simGame (D : PMF (Fin m → ℤ))
     (gpvGame4b_inv_preserve D A uSlot iStar) (adv.choose A) (⟨[], []⟩, false)
     ⟨List.nodup_nil, fun _ h => by simp at h⟩ _ _ hm
   have hlen1 : hC₁.length ≤ q_1 := by
-    simpa using ProbOracleComp.IsCostBounded.measure_runWith_le (hq.1 A)
+    simpa using ProbOracleComp.IsCostBounded.measure_runWith_le (hq₁ A)
       (gpvGame4bHandler1 (gpvSyndromeDist D A) (gpvCondPre D A) uSlot iStar)
       (fun s => s.1.hCache.length) (gpvGame4b_len_step D A uSlot iStar) hm
   dsimp only
@@ -953,8 +955,8 @@ private theorem gpvIBE_unifLWE_eq_xor (q_1 : ℕ) (D : PMF (Fin m → ℤ))
 
 /-- Exact `(m + 1)`-sample Decision-LWE reduction bound for `gpvIBEGamePreSlot` with uniform
 target-slot digests (`GamePreSlot Unif`). -/
-theorem gpvIBE_preSlot_unif_to_lwe_le {q_1 q_2 : ℕ} (η : ℕ) (D : PMF (Fin m → ℤ))
-    (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2) :
+theorem gpvIBE_preSlot_unif_to_lwe_le {q_1 : ℕ} (η : ℕ) (D : PMF (Fin m → ℤ))
+    (adv : GPVIBEAdversary n m w ID) (hq₁ : ∀ A, (adv.choose A).IsQueryBounded q_1) :
     Game.advantage
         (gpvIBEGamePreSlot D η q_1 (fun _ => PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
           adv false)
@@ -964,7 +966,7 @@ theorem gpvIBE_preSlot_unif_to_lwe_le {q_1 q_2 : ℕ} (η : ℕ) (D : PMF (Fin m
   have hsim : ∀ bit : Bool,
       gpvIBEGamePreSlot D η q_1 (fun _ => PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))) adv bit =
         gpvIBESimPreSlotGame D η q_1 adv bit :=
-    fun bit => gpvIBE_preSlot_unif_eq_simGame D adv hq bit
+    fun bit => gpvIBE_preSlot_unif_eq_simGame D adv hq₁ bit
   simp only [hsim, gpvIBELWEProb]
   simpa [gpvIBE_realLWE_eq_xor, gpvIBE_unifLWE_eq_xor, Game.advantage_self, add_zero] using
     Game.advantage_le_two_mul_uniform_bool_xor

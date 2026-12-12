@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.GPVSignature.Security
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
+import CslibFrontier.Languages.Probabilistic.RandomOracle
 import CslibFrontier.Languages.Probabilistic.Simulation.CloseTo
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Expect
@@ -225,24 +226,6 @@ section SlotLemmas
 
 variable {n w q_1 : ℕ} {ID : Type} [DecidableEq ID]
 
-/-- Supported `memoize` transition preserves `(Prod.fst).Nodup` and characterizes hit vs. miss. -/
-theorem gpvMemoize_step (hDist : PMF (Fin n → ZMod (2 ^ w)))
-    (id : ID) {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
-    (hnd : (hCache.map Prod.fst).Nodup) {u h'}
-    (hm : (u, h') ∈ (memoize (fun _ => hDist) id hCache).support) :
-    ((h' = hCache ∧ hCache.lookup id = some u) ∨
-      (h' = (id, u) :: hCache ∧ hCache.lookup id = none)) ∧
-    (h'.map Prod.fst).Nodup ∧ h'.length ≤ hCache.length + 1 := by
-  cases hlk : hCache.lookup id with
-  | some u₀ =>
-    supp_cases hm [memoize_of_some _ _ _ _ hlk, pmf_norm] with ⟨rfl, rfl⟩
-    exact ⟨Or.inl ⟨rfl, rfl⟩, hnd, Nat.le_succ _⟩
-  | none =>
-    supp_cases hm [memoize_of_none _ _ _ hlk, pmf_norm] with ⟨u₀, -, rfl, rfl⟩
-    refine ⟨Or.inr ⟨rfl, rfl⟩, List.nodup_cons.mpr ⟨fun hmem => ?_, hnd⟩, le_rfl⟩
-    obtain ⟨p, hp, he⟩ := List.mem_map.mp hmem
-    exact bne_iff_ne.mp (List.lookup_eq_none_iff.mp hlk p hp) he.symm
-
 private theorem gpvReverse_cons_getElem {α : Type} (x : α) (xs : List α) {i : ℕ}
     (h : i < xs.length) :
     ((x :: xs).reverse[i]'(by simp [Nat.lt_succ_of_lt h])) = xs.reverse[i]'(by simpa using h) := by
@@ -377,25 +360,6 @@ section Hops03
 
 variable {n m w η q_1 q_2 : ℕ} {Trapdoor ID : Type} [DecidableEq ID]
 
-private theorem gpvMemoize_mem_support
-    (hDist : PMF (Fin n → ZMod (2 ^ w))) (id : ID)
-    {hCache : List (ID × (Fin n → ZMod (2 ^ w)))}
-    (hst : ∀ p ∈ hCache, p.2 ∈ hDist.support)
-    {u : Fin n → ZMod (2 ^ w)} {h' : List (ID × (Fin n → ZMod (2 ^ w)))}
-    (hm : (u, h') ∈ (memoize (fun _ => hDist) id hCache).support) :
-    u ∈ hDist.support ∧ ∀ p ∈ h', p.2 ∈ hDist.support := by
-  cases hlk : hCache.lookup id with
-  | some u₀ =>
-    supp_cases hm [memoize_of_some _ _ _ _ hlk, pmf_norm] with ⟨rfl, rfl⟩
-    obtain ⟨l₁, l₂, rfl, -⟩ := List.lookup_eq_some_iff.mp hlk
-    exact ⟨hst (id, u) (by simp), hst⟩
-  | none =>
-    supp_cases hm [memoize_of_none _ _ _ hlk, pmf_norm] with ⟨u₀, hu₀, rfl, rfl⟩
-    refine ⟨hu₀, fun p hp => ?_⟩
-    rcases List.mem_cons.mp hp with rfl | hp'
-    · exact hu₀
-    · exact hst p hp'
-
 private theorem gpvIBEHandler_preserve_hCache
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
     (k : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ))
@@ -406,7 +370,8 @@ private theorem gpvIBEHandler_preserve_hCache
     ∀ p ∈ st'.hCache, p.2 ∈ hDist.support := by
   rcases q, st with ⟨id | id, ⟨hCache, kCache⟩⟩
   · supp_cases hmem [gpvIBEHandler] with ⟨⟨u, h'⟩, hm, hk⟩
-    have hnext := (gpvMemoize_mem_support hDist id hst hm).2
+    have hnext := (RandomOracle.memoize_invariant (fun _ => hDist)
+      (fun _ v => v ∈ hDist.support) id hCache hst (fun _ hv => hv) (u, h') hm).2
     cases hlk : kCache.lookup id <;> simp only [hlk] at hk
     · supp_cases hk with ⟨e, -, -, hst'⟩
       subst hst'
@@ -416,7 +381,8 @@ private theorem gpvIBEHandler_preserve_hCache
       exact hnext
   · supp_cases hmem [gpvIBEHandler] with ⟨⟨u, h'⟩, hm, _, hst'⟩
     subst hst'
-    exact (gpvMemoize_mem_support hDist id hst hm).2
+    exact (RandomOracle.memoize_invariant (fun _ => hDist)
+      (fun _ v => v ∈ hDist.support) id hCache hst (fun _ hv => hv) (u, h') hm).2
 
 private theorem gpvIBEHandler_closeTo_kSampler
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
@@ -428,7 +394,8 @@ private theorem gpvIBEHandler_closeTo_kSampler
   rcases q, st with ⟨id | id, hCache, kCache⟩
   · simp only [gpvIBEHandler]
     refine CloseTo.bind_right _ fun ⟨u, h'⟩ hm => ?_
-    have hu := (gpvMemoize_mem_support hDist id hst hm).1
+    have hu := (RandomOracle.memoize_invariant (fun _ => hDist)
+      (fun _ v => v ∈ hDist.support) id hCache hst (fun _ hv => hv) (u, h') hm).1
     cases kCache.lookup id with
     | some e => exact (CloseTo.refl _).mono bot_le
     | none => exact (hk u hu).map _
@@ -520,7 +487,8 @@ private theorem gpvIBEGameCore_closeTo_kSampler
     refine h1.bind fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩⟩ hm1 => ?_
     have hinv1 := gpvRunWith_hCache_invariant hDist k₂ (adv.choose A) (by simp) hm1
     refine CloseTo.bind_right _ fun ⟨uStar, hCache₁'⟩ hm2 => ?_
-    have hinv2 := (gpvMemoize_mem_support hDist idStar hinv1 hm2).2
+    have hinv2 := (RandomOracle.memoize_invariant (fun _ => hDist)
+      (fun _ v => v ∈ hDist.support) idStar hCache₁ hinv1 (fun _ hv => hv) (uStar, hCache₁') hm2).2
     peel_binds
     exact (gpvIBE_runWith_closeTo_kSampler hDist k₁ k₂ hk (hq.2 _ _)
       (st := ⟨hCache₁', kCache₁⟩) hinv2).map _

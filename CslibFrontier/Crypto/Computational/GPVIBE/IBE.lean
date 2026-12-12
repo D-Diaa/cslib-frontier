@@ -89,8 +89,9 @@ theorem gpvIBE_correct {n m w bound η : ℕ} {Trapdoor ID : Type}
 
 /-! ### Main Adaptive ROM IND-ID-CPA Reduction to `(m + 1)`-Sample Decision LWE -/
 
-private theorem gpvGame4_to_lwe_le {n m w η q_1 q_2 : ℕ} {ID : Type} [DecidableEq ID]
-    (D : PMF (Fin m → ℤ)) (adv : GPVIBEAdversary n m w ID) (hq : adv.QueryBounded q_1 q_2)
+private theorem gpvGame4_to_lwe_le {n m w η q_1 : ℕ} {ID : Type} [DecidableEq ID]
+    (D : PMF (Fin m → ℤ)) (adv : GPVIBEAdversary n m w ID)
+    (hq₁ : ∀ A, (adv.choose A).IsQueryBounded q_1)
     {ε_syn : ℝ≥0}
     (hsyn : CloseTo
       ((PMF.uniformOfFintype (_root_.Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun A =>
@@ -102,7 +103,7 @@ private theorem gpvGame4_to_lwe_le {n m w η q_1 q_2 : ℕ} {ID : Type} [Decidab
   let gSlot (b : Bool) := gpvIBEGamePreSlot D η q_1 (gpvSyndromeDist D) adv b
   let gUnif (b : Bool) := gpvIBEGamePreSlot D η q_1 (fun _ => PMF.uniformOfFintype _) adv b
   have h4_eq (b : Bool) : gpvIBEGame4 D η q_1 adv b = gSlot b :=
-    (gpvIBE_game4_eq_game4a D adv hq b).trans (gpvIBE_game4a_eq_preSlot D adv hq b)
+    (gpvIBE_game4_eq_game4a D adv hq₁ b).trans (gpvIBE_game4a_eq_preSlot D adv hq₁ b)
   have hslot_close (b : Bool) : CloseTo (gSlot b) (gUnif b) ε_syn := by
     simpa [gSlot, gUnif, gpvIBEGamePreSlot, one_mul] using
       gpvSyndrome_bind_right_tsum D hsyn 1 fun _ _ hA => by
@@ -113,7 +114,7 @@ private theorem gpvGame4_to_lwe_le {n m w η q_1 q_2 : ℕ} {ID : Type} [Decidab
     Game.closeTo_iff_advantage_le.mp (hslot_close true)
   rw [h4_eq false, h4_eq true]
   game_trans [gUnif false, gUnif true] using
-    [hf, gpvIBE_preSlot_unif_to_lwe_le η D adv hq, ht]
+    [hf, gpvIBE_preSlot_unif_to_lwe_le η D adv hq₁, ht]
 
 /-- Idealized concrete GPV '08 Dual-Regev IBE adaptive ROM IND-ID-CPA step
 ([GentryPeikertVaikuntanathan2008]): NOT the cited PPT / asymptotic adaptive ROM security theorem of
@@ -149,7 +150,7 @@ theorem gpvIBE_ideal_ind_id_cpa_advantage_le {n m w η q_1 q_2 : ℕ} {Trapdoor 
   have h03 := gpvIBE_hop03_advantage_le (η := η) T D adv hq hkey hpre hsyn
   rw [gpvIBE_game3_eq_mul_game4 (q_1 := q_1) D adv] at h03
   have hstep := h03.trans (add_le_add (add_le_add (add_le_add
-    (mul_le_mul_of_nonneg_left (gpvGame4_to_lwe_le D adv hq hsyn) (Nat.cast_nonneg _))
+    (mul_le_mul_of_nonneg_left (gpvGame4_to_lwe_le D adv hq.1 hsyn) (Nat.cast_nonneg _))
     le_rfl) le_rfl) le_rfl)
   refine hstep.trans (le_of_eq ?_)
   ring
