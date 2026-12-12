@@ -11,20 +11,10 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Cor
 
 import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Basic
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
-import CslibFrontier.Computability.Probabilistic.CenteredBinomial
-import CslibFrontier.Computability.Probabilistic.Repeat
-import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -134,7 +124,7 @@ open scoped BigOperators _root_.Matrix NNReal
   reconstruct κ idx cst s aWord :=
     simplePIROnlineReconstruct B cst.2 s (LWE.decodeSecret r (w κ) aWord) idx.1
 
-/-! ### 3. Concrete Wire Communication Bounds -/
+/-! ### 2. Concrete Wire Communication Bounds -/
 
 /-- `simplePIROfflineOnline` sends `0` client-to-server offline setup upload bits. -/
 theorem hasSetupUploadBound_simplePIROfflineOnline (n w η : ℕ → ℕ) (r c B : ℕ) :

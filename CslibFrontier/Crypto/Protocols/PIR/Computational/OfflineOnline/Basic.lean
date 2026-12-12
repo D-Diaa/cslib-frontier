@@ -10,10 +10,6 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Core
 public import CslibFrontier.Languages.Probabilistic.Repeat
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
-import CslibFrontier.Computability.Probabilistic.Repeat
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -78,12 +74,6 @@ open scoped BigOperators ENNReal NNReal
 namespace OfflineOnlineCPIR
 
 variable {ι β : Type}
-
-/-- `List.ofFn` is invariant under `Fin.cast`. -/
-private theorem ofFn_cast_eq {α : Type*} {n₁ n₂ : ℕ} (hn : n₁ = n₂) (qs : Fin n₁ → α) :
-    List.ofFn (fun j : Fin n₂ => qs (Fin.cast hn.symm j)) = List.ofFn qs := by
-  subst hn
-  rfl
 
 private theorem choose_cast_eq {P : OfflineOnlineCPIR ι β} {κ Q n₁ n₂ : ℕ}
     (crs : P.CRS κ) (setupWire hintWire : List Bool) (strat : AdaptiveQueryStrategy P κ Q)
@@ -228,7 +218,7 @@ theorem eval_runStatelessSuffixList_eq_ofFn {P : OfflineOnlineCPIR ι β} {κ Q 
       simp only [List.ofFn_succ_last, Fin.snoc_castSucc, Fin.snoc_last]
     rw [hsnoc, ih (m + 1) (by omega) (Fin.snoc hist qW)]
     refine congrArg (PMF.map · _) (funext fun qs => ?_)
-    exact (ofFn_cast_eq (by omega) qs).symm
+    exact List.ofFn_congr (by omega) qs
 
 /-- Distributional equivalence between `runStatelessSuffixList` and `List.ofFn` cast to `Q`
 after `runStatelessSuffix`. -/
@@ -250,7 +240,7 @@ theorem eval_runStatelessSuffixList_eq_ofFn_cast {P : OfflineOnlineCPIR ι β} {
         (fun qs => List.ofFn fun k : Fin Q => qs (Fin.cast hQeq.symm k)) := by
   rw [eval_runStatelessSuffixList_eq_ofFn hqEq hfs m rem hQeq.le hist]
   refine congrArg (PMF.map · _) (funext fun qs => ?_)
-  exact (ofFn_cast_eq hQeq qs).symm
+  exact List.ofFn_congr hQeq qs
 
 /-- `OracleComp.replicate k p₁` matches `List.ofFn <$> runIdealLoop p₂ k` whenever `p₁` and `p₂`
 have the same law. -/

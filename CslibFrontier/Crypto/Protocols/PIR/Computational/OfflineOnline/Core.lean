@@ -507,7 +507,8 @@ theorem clientInit_db_indep_of_hintBound_zero {P : OfflineOnlineCPIR ι β}
     ((ProbComp.eval (P.multiQueryServerView κ D Q strat₁)).bind fun v => ProbComp.eval (Adv v))
 
 /-- Encodes a serialized offline-online server view
-`(crsWord, setupUploadWire, hintWire, queryWires)`. -/
+`(crsWord, setupUploadWire, hintWire, queryWires)`: framed `crsWord`, framed `setupUploadWire`,
+framed `hintWire`, followed by the length-framed list of query wires. -/
 abbrev encServerViewWords : List Bool × List Bool × List Bool × List (List Bool) ↪ List Bool :=
   encProd encBits (encProd encBits (encProd encBits (encList encBits)))
 

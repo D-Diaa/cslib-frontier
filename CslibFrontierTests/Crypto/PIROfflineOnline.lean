@@ -6,7 +6,6 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -228,7 +227,9 @@ private theorem indexLeakingOfflineOnline_multiQueryAdvantage_eq_one (κ : ℕ) 
       Fin.snoc_last]
     cases i using Fin.cases with
     | zero => simp
-    | succ j => rw [Fin.eq_zero j]; simp
+    | succ j =>
+      rw [Fin.eq_zero j]
+      simp
   rw [OfflineOnlineCPIR.multiQueryAdvantage, hEval 0, hEval 1]
   apply NNReal.coe_injective
   simp [Game.succProbability]
@@ -267,7 +268,9 @@ private theorem not_isMultiQueryCompPrivate_indexLeaking (D : Fin 2 → Bool) :
       Decoder.decode_enc, List.headD_cons]
     cases i using Fin.cases with
     | zero => simp
-    | succ j => rw [Fin.eq_zero j]; simp
+    | succ j =>
+      rw [Fin.eq_zero j]
+      simp
   refine not_negligible_const (one_ne_zero : (1 : ℝ≥0) ≠ 0) ?_
   refine hneg.congr fun κ => ?_
   dsimp only

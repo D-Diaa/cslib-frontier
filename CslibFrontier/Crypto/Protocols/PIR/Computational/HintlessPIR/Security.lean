@@ -11,10 +11,6 @@ public import CslibFrontier.Crypto.Computational.LWE.Module
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.Basic
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
-import CslibFrontier.Computability.Probabilistic.PPT.Capture
-import CslibFrontier.Computability.Probabilistic.Repeat
-import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
@@ -77,9 +73,9 @@ internal theorem/section locators or `register_result` entries are claimed.
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessQueryLaw_eq_hintlessQuery`,
   `hintlessPIR_query_advantage_le`: protocol bridge to `Basic.hintlessQuery` and concrete
   two-hybrid distinguishing advantage bound.
-* `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.closeTo_uniform_sampleModNat_residue`,
-  `closeTo_exact_approxRLWECtVecWith`, `isPPTOn_sampleApproxRLWECtVecWith`: statistical-closeness
-  and uniform strict-PPT certificates for approximate RLWE vector sampling.
+* `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.closeTo_exact_approxRLWECtVecWith`,
+  `isPPTOn_sampleApproxRLWECtVecWith`: statistical-closeness and uniform strict-PPT certificates
+  for approximate RLWE vector sampling.
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessQuery_indistinguishable_hybrid`,
   `hintlessHybrid_indistinguishable_uniform`, `hintlessPIR_query_indistinguishable_uniform`,
   `hintlessPIR_query_private`, `hintlessPIR_query_private_of_decisionModuleLWE`: asymptotic
@@ -473,17 +469,6 @@ private theorem computableInPolyTime_extractShiftedRLWECtVecWord
       encIn (encList (encList encNat)) := by
     polytime
   exact (haList.prod hbListOut).of_enc_eq fun _ => rfl
-
-/-- Rejection-free residue modulo `Q` of `ProbComp.sampleModNat (Q.size + prec) Q` is
-`(1 / 2 ^ prec)`-close to uniform on `ZMod Q`. -/
-theorem closeTo_uniform_sampleModNat_residue (Q prec : ℕ) [NeZero Q] :
-    CloseTo (PMF.uniformOfFintype (ZMod Q))
-      ((ProbComp.eval (ProbComp.sampleModNat (Q.size + prec) Q)).map (Nat.cast : ℕ → ZMod Q))
-      ((1 : ℝ≥0∞) / 2 ^ prec) :=
-  (closeTo_uniform_sampleModNat (Q.size + prec) Q).mono <| by
-    rw [pow_add, mul_comm (2 ^ Q.size), ← ENNReal.mul_div_mul_right 1 (2 ^ prec)
-      (show (2 : ℝ≥0∞) ^ Q.size ≠ 0 by positivity) (by finiteness), one_mul]
-    exact ENNReal.div_le_div_right (by exact_mod_cast (Nat.lt_size_self Q).le) _
 
 /-- Approximate uniform sampler of `n` RLWE ciphertext coefficient pairs `(aList, bList)` over
 `ZMod Q` using `ProbComp.sampleModNat (Q.size + prec) Q`, serialized via `encPair`. -/

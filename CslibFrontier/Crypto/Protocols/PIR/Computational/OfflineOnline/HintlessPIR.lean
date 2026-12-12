@@ -12,23 +12,11 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Cor
 import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Basic
 import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.SimplePIR
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
-import CslibFrontier.Computability.Probabilistic.CenteredBinomial
-import CslibFrontier.Computability.Probabilistic.PPT.Capture
-import CslibFrontier.Computability.Probabilistic.Repeat
-import CslibFrontier.Computability.Probabilistic.Sampling
-import CslibFrontier.Computability.Probabilistic.UniformNat
-import CslibFrontier.Crypto.Game.CloseTo
+import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
@@ -1422,7 +1410,7 @@ private theorem closeTo_hintlessQueryWordLaw_approx {r : ℕ} (n w η m Q η_rlw
       ((((1 + n) * 2 ^ m : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ prec : ℝ≥0) := by
   let coeffLaw : PMF (ZMod Q) :=
     (ProbComp.eval (ProbComp.sampleModNat (Q.size + prec) Q)).map (Nat.cast : ℕ → ZMod Q)
-  have hcoeff := HintlessPIR.closeTo_uniform_sampleModNat_residue Q prec
+  have hcoeff := closeTo_uniform_sampleModNat_residue Q prec
   have hsr : CloseTo
       (PMF.uniformOfFintype (Fin 1 → Fin (2 ^ m) → ZMod Q))
       ((ProbComp.eval (OracleComp.replicateFin (2 ^ m)
