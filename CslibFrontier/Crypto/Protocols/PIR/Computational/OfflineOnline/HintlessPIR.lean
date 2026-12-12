@@ -26,11 +26,8 @@ import CslibFrontier.Computability.Probabilistic.Repeat
 import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.CloseTo.UniformNat
-import CslibFrontier.Crypto.Game.StatisticalIndistinguishability
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
@@ -1410,14 +1407,10 @@ private theorem isPPT_hintlessQueryWordSamp {n w η m Q η_rlwe : ℕ → ℕ} {
           (List ℕ × List (List ℕ) × List (List ℤ)) => y.1.1.1) encY encP from by realize_ppt)
   have hcomp : ComputableInPolyTime (fun y => computeHintlessQueryWord (n y.1.1.1.1)
       (w y.1.1.1.1) (m y.1.1.1.1) (Q y.1.1.1.1) c B y.1.1.1.2.2.2.val y.1.1.1.2.1 y.1.1.2 y.1.2
-      y.2.1 y.2.2.1 y.2.2.2) encY encBits := by
-    unfold computeHintlessQueryWord
-    exact ComputableInPolyTime.bitsAppend
-      (computableInPolyTime_computeSimplePIRQueryWord c B (by realize_ppt) (by realize_ppt)
-        (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt))
-      (computableInPolyTime_computeCenteredRLWECtVecFixed (by realize_ppt) (by realize_ppt)
-        (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-        (by realize_ppt))
+      y.2.1 y.2.2.1 y.2.2.2) encY encBits :=
+    computableInPolyTime_computeHintlessQueryWord c B (by realize_ppt) (by realize_ppt)
+      (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+      (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
   simpa only [hintlessQueryWordSamp, bind_pure_comp] using
     hs.bind_with (he.bind_with (hrlwe.map_with hcomp))
 
