@@ -328,7 +328,9 @@ private theorem gpvTargetSlot_eq_iff_isTargetKey_mem
       simpa only [← List.map_reverse] using
         (show (hCache.map Prod.fst).reverse[iStar.val]'(by simpa using hval ▸ hidx_lt) =
           (hCache.map Prod.fst).reverse[(hCache.map Prod.fst).reverse.idxOf idStar]'(by
-            simpa [hrev_len] using hidx_lt) from by congr 1; exact hval.symm).trans hidx
+            simpa [hrev_len] using hidx_lt) from by
+          congr 1
+          exact hval.symm).trans hidx
     rw [List.getElem_map] at h1
     exact decide_eq_true h1
   · rintro (⟨hlt, htar⟩ | ⟨_, hnone⟩)
@@ -748,11 +750,15 @@ theorem gpvIBE_hop03_advantage_le
       Game.advantage (gpvIBEGame T η adv bit) (gpvIBEGame3 D η adv bit) ≤ δ := by
     have ht : (gpvIBEGame T η adv bit) true ≤ (gpvIBEGame3 D η adv bit) true + (δ : ℝ≥0∞) :=
       (gpvIBE_hop03_apply_le (η := η) T D adv hq hkey hpre hsyn bit true).trans_eq
-        (by push_cast [δ]; ac_rfl)
+        (by
+          push_cast [δ]
+          ac_rfl)
     have hf : (gpvIBEGame T η adv bit) false ≤
         (gpvIBEGame3 D η adv bit) false + (δ : ℝ≥0∞) :=
       (gpvIBE_hop03_apply_le (η := η) T D adv hq hkey hpre hsyn bit false).trans_eq
-        (by push_cast [δ]; ac_rfl)
+        (by
+          push_cast [δ]
+          ac_rfl)
     have hrev : (gpvIBEGame3 D η adv bit) true ≤ (gpvIBEGame T η adv bit) true + (δ : ℝ≥0∞) := by
       have hsum0 := PMF.apply_true_add_apply_false (gpvIBEGame T η adv bit)
       have hsum3 := PMF.apply_true_add_apply_false (gpvIBEGame3 D η adv bit)

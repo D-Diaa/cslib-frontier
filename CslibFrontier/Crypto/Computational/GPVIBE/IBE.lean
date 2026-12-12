@@ -115,7 +115,7 @@ private theorem gpvGame4_to_lwe_le {n m w η q_1 q_2 : ℕ} {ID : Type} [Decidab
   game_trans [gUnif false, gUnif true] using
     [hf, gpvIBE_preSlot_unif_to_lwe_le η D adv hq, ht]
 
-/-- **Idealized Concrete GPV '08 Dual-Regev IBE Adaptive ROM IND-ID-CPA Step**
+/-- Idealized concrete GPV '08 Dual-Regev IBE adaptive ROM IND-ID-CPA step
 ([GentryPeikertVaikuntanathan2008]): NOT the cited PPT / asymptotic adaptive ROM security theorem of
 [GentryPeikertVaikuntanathan2008] (`noncomputable` `gpvIBELWEAdv` and `gpvIBELWEProb` carry no
 `IsPPT` or `IsOraclePPT` certificates; PPT word-level realization, asymptotic `DecisionLWE`
