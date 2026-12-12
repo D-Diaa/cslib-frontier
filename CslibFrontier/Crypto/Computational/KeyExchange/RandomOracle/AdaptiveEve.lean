@@ -193,13 +193,13 @@ theorem PartyRun.truncate_queries_subset {P : ROMKeyAgreement Query Digest Msg K
 /-! ### Logged-Execution Helpers for `Cslib.ProbOracleComp.runLog` -/
 
 /-- `runLog` on `pure` against a deterministic oracle `H` produces an empty query log. -/
-theorem eval_runLog_pure {α : Type} (H : Query → Digest) (a : α) :
+private theorem eval_runLog_pure {α : Type} (H : Query → Digest) (a : α) :
     ProbComp.eval ((pure a : ProbOracleComp (ROSpec Query Digest) α).runLog
       fun q => pure (H q)) = PMF.pure (a, []) := by
   simp [ProbOracleComp.runLog]
 
 /-- `runLog` on a single query against deterministic `H` logs `(q, H q)`. -/
-theorem eval_runLog_query (H : Query → Digest) (q : Query) :
+private theorem eval_runLog_query (H : Query → Digest) (q : Query) :
     ProbComp.eval
         ((ProbOracleComp.query q : ProbOracleComp (ROSpec Query Digest) Digest).runLog
           fun q => pure (H q)) =
@@ -207,7 +207,7 @@ theorem eval_runLog_query (H : Query → Digest) (q : Query) :
   simp [ProbOracleComp.runLog, StateT.run]
 
 /-- `runLog` on a bind mapped to `Prod.fst` forgets the query log cleanly. -/
-theorem eval_runLog_bind_map_fst {α β : Type} (H : Query → Digest)
+private theorem eval_runLog_bind_map_fst {α β : Type} (H : Query → Digest)
     (p : ProbOracleComp (ROSpec Query Digest) α)
     (f : α → ProbOracleComp (ROSpec Query Digest) β) :
     (ProbComp.eval ((p >>= f).runLog fun q => pure (H q))).map Prod.fst =
@@ -253,7 +253,7 @@ theorem eval_runLog_bind_map_fst {α β : Type} (H : Query → Digest)
           else E = E0
 
 /-- Updating a cache at `x` with `some d` inserts `x` into `roCacheDom`. -/
-theorem roCacheDom_update_some [Fintype Query] [DecidableEq Query]
+private theorem roCacheDom_update_some [Fintype Query] [DecidableEq Query]
     (E : ROCache Query Digest) (x : Query) (d : Digest) :
     roCacheDom (Function.update E x (some d)) = insert x (roCacheDom E) := by
   ext z
@@ -263,7 +263,7 @@ theorem roCacheDom_update_some [Fintype Query] [DecidableEq Query]
   · simp [hne]
 
 /-- Updating an `H`-consistent cache with `H x` preserves oracle agreement. -/
-theorem roAgreesCache_update [DecidableEq Query]
+private theorem roAgreesCache_update [DecidableEq Query]
     (H : Query → Digest) (E : ROCache Query Digest) (x : Query) (hE : roAgreesCache H E) :
     roAgreesCache H (Function.update E x (some (H x))) := by
   intro y d hy
@@ -290,7 +290,7 @@ theorem evePhaseLoop_dom_subset [Fintype Query] [DecidableEq Query]
       · simp only [hx, ↓reduceIte]; exact Subset.rfl
 
 /-- `evePhaseValid` preserves every entry already fixed in `E0`. -/
-private theorem evePhaseValid_preserves [DecidableEq Query]
+theorem evePhaseValid_preserves [DecidableEq Query]
     (pick : ROCache Query Digest → Option Query) (fuel : ℕ) (E0 E : ROCache Query Digest)
     (hv : evePhaseValid pick fuel E0 E) :
     ∀ x d, E0 x = some d → E x = some d := by
@@ -312,7 +312,7 @@ private theorem evePhaseValid_preserves [DecidableEq Query]
         intro x d h; rw [hv]; exact h
 
 /-- Exact characterization of `evePhaseLoop` outputs via `evePhaseValid` and oracle agreement. -/
-private theorem evePhaseLoop_eq_iff [DecidableEq Query]
+theorem evePhaseLoop_eq_iff [DecidableEq Query]
     (pick : ROCache Query Digest → Option Query) (H : Query → Digest)
     (fuel : ℕ) (E0 E : ROCache Query Digest) (h0 : roAgreesCache H E0) :
     evePhaseLoop pick H fuel E0 = E ↔ evePhaseValid pick fuel E0 E ∧ roAgreesCache H E := by
@@ -797,7 +797,7 @@ private noncomputable def prefixPot (P : ROMKeyAgreement Query Digest Msg Key)
 
 /-- Single-phase potential submartingale: if every query made by `pick` has conditional probability
 at least `δ` of lying in `Q_A ∪ Q_B`, then `E[|(Q_A ∪ Q_B) ∩ E| - δ * |E|]` never decreases. -/
-theorem evePhaseLoop_potential_submartingale (P : ROMKeyAgreement Query Digest Msg Key)
+private theorem evePhaseLoop_potential_submartingale (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
     [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
     (k : ℕ) (hk : k ≤ P.rounds) (T_k : Fin k → Msg)
