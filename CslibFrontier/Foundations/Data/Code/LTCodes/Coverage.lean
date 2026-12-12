@@ -75,7 +75,9 @@ private theorem rippleRunFrom_complete_of_full_ripple {K N : ℕ} (τ : Fin N �
     {fin : RippleState K} (hfin : fin ∈ (rippleRunFrom τ t m st).support)
     {s : Fin K} (hs : t ≤ s.val) : (fin.histRipple s).Nonempty := by
   induction m generalizing t st with
-  | zero => have := s.isLt; omega
+  | zero =>
+    have := s.isLt
+    omega
   | succ m ih =>
     rw [rippleRunFrom, PMF.mem_support_bind_iff] at hfin
     obtain ⟨st₁, hst₁, hfin₁⟩ := hfin
@@ -92,7 +94,8 @@ private theorem rippleRunFrom_complete_of_full_ripple {K N : ℕ} (τ : Fin N �
       exact (mem_support_uniformOfFinset_iff _ _).mp
         ((Cslib.Probability.PMF.mem_support_pi_iff _ y).mp hy j)
     have hR_eq : st.ripplePre ∪ arr = Finset.univ \ st.processed := by
-      rw [hfull]; exact Finset.union_eq_left.mpr harrU
+      rw [hfull]
+      exact Finset.union_eq_left.mpr harrU
     rcases eq_or_lt_of_le hs with hts | hts
     · rw [rippleRunFrom_preserves_hist τ (t + 1) m _ (s₀ := s) (by omega) hfin₁,
         rippleUpdate_histRipple_eq, show s = ⟨t, by omega⟩ from Fin.ext hts.symm]
@@ -107,8 +110,10 @@ private theorem rippleRunFrom_complete_of_full_ripple {K N : ℕ} (τ : Fin N �
         have hx : (st.ripplePre ∪ arr).min' hRne = (Finset.univ \ st.processed).min' hUne := by
           simp only [hR_eq]
         rw [hx, hR_eq]
-        ext z; simp only [Finset.mem_erase, Finset.mem_sdiff, Finset.mem_univ, Finset.mem_insert,
-          true_and]; tauto
+        ext z
+        simp only [Finset.mem_erase, Finset.mem_sdiff, Finset.mem_univ, Finset.mem_insert,
+          true_and]
+        tauto
       exact ih (t + 1) _ (by omega) hst₁_Pc hst₁_full hfin₁ (by omega)
 
 /-- Coverage monotonicity: once `i ∈ st.processed ∨ i ∈ st.ripplePre`, it stays covered forever. -/
@@ -118,7 +123,8 @@ private theorem rippleRunFrom_covered_mono {K N : ℕ} (τ : Fin N → Fin K) (t
     i ∈ fin.processed ∨ i ∈ fin.ripplePre := by
   induction m generalizing t st with
   | zero =>
-    simp only [rippleRunFrom, PMF.mem_support_pure_iff] at hfin; rwa [hfin]
+    simp only [rippleRunFrom, PMF.mem_support_pure_iff] at hfin
+    rwa [hfin]
   | succ m ih =>
     rw [rippleRunFrom, PMF.mem_support_bind_iff] at hfin
     obtain ⟨st₁, hst₁, hfin₁⟩ := hfin
@@ -140,7 +146,8 @@ private theorem rippleRunFrom_covered_mono {K N : ℕ} (τ : Fin N → Fin K) (t
         rcases hcov with hp | hr
         · exact Or.inl (Finset.mem_insert_of_mem hp)
         · exact absurd ⟨i, Finset.mem_union_left _ hr⟩ hR
-    · rw [PMF.mem_support_pure_iff] at hst₁; rwa [hst₁]
+    · rw [PMF.mem_support_pure_iff] at hst₁
+      rwa [hst₁]
 
 /-- Probability that no symbol releasing at step `t` hits `i ∈ U` under uniform targets on `U`. -/
 private theorem prob_avoid_target_step {K N : ℕ} (τ : Fin N → Fin K) (t : ℕ)
@@ -173,9 +180,12 @@ private theorem prob_avoid_target_step {K N : ℕ} (τ : Fin N → Fin K) (t : �
           ∑ a ∈ Finset.univ.erase i, (uniformOfFinset U hU a).toReal := by
         simp_rw [mul_ite, mul_one, mul_zero]
         rw [← Finset.sum_filter]
-        exact Finset.sum_congr (by ext a; simp [Finset.mem_erase]) fun _ _ => rfl
+        exact Finset.sum_congr (by
+          ext a
+          simp [Finset.mem_erase]) fun _ _ => rfl
       linarith
-    rw [hne, uniformOfFinset_apply]; simp only [hiU, ↓reduceIte, ENNReal.toReal_inv,
+    rw [hne, uniformOfFinset_apply]
+    simp only [hiU, ↓reduceIte, ENNReal.toReal_inv,
       ENNReal.toReal_natCast, one_div]
   · simp only [hjt, false_implies, ↓reduceIte, mul_one, Cslib.Probability.PMF.sum_toReal]
 
@@ -231,8 +241,13 @@ private theorem rippleRunFrom_uncovered_le {K N : ℕ} (τ : Fin N → Fin K) (t
       exact Finset.prod_nonneg fun j _ => by
         split_ifs
         · exact sub_nonneg.mpr ((div_le_one (by
-            exact_mod_cast (by have := (τ j).isLt; omega : 0 < K - (τ j).val))).mpr
-            (by exact_mod_cast (by have := (τ j).isLt; omega : 1 ≤ K - (τ j).val)))
+            exact_mod_cast (by
+              have := (τ j).isLt
+              omega : 0 < K - (τ j).val))).mpr
+            (by
+              exact_mod_cast (by
+                have := (τ j).isLt
+                omega : 1 ≤ K - (τ j).val)))
         · norm_num
     · push Not at hcov
       have hUcard : (Finset.univ \ st.processed).card = K - t := by
@@ -302,7 +317,8 @@ private theorem sum_releaseTimePMF_cov_eq {K L : ℕ} (hK : 1 ≤ K) (hL : 1 ≤
   rw [hsplit, releaseTimePMF_zero_toReal hK μ]
   have hw1 : w 1 = (μ ⟨1, Finset.mem_Icc.mpr ⟨le_rfl, hK⟩⟩).toReal := by
     simp [w, Finset.mem_Icc, hK]
-  rw [hw1]; congr 1
+  rw [hw1]
+  congr 1
   rw [← Finset.sum_filter]
   refine Finset.sum_bij (fun r _ => K - r.val) ?_ ?_ ?_ ?_
   · intro r hr
@@ -310,10 +326,14 @@ private theorem sum_releaseTimePMF_cov_eq {K L : ℕ} (hK : 1 ≤ K) (hL : 1 ≤
     have hpos : 1 ≤ r.val := Nat.pos_of_ne_zero fun h => hr.1 (Fin.ext h)
     exact Finset.mem_Icc.mpr ⟨by omega, by omega⟩
   · intro r₁ _ r₂ _ heq
-    have := r₁.isLt; have := r₂.isLt; exact Fin.ext (by omega)
+    have := r₁.isLt
+    have := r₂.isLt
+    exact Fin.ext (by omega)
   · intro m hm
     have hm' := Finset.mem_Icc.mp hm
-    refine ⟨⟨K - m, by omega⟩, ?_, by dsimp; omega⟩
+    refine ⟨⟨K - m, by omega⟩, ?_, by
+      dsimp
+      omega⟩
     simp only [Finset.mem_filter, Finset.mem_erase, Finset.mem_univ, and_true, ne_eq, Fin.ext_iff]
     omega
   · intro r hr
@@ -332,7 +352,8 @@ private theorem late_fail_per_tau_le {K N L : ℕ} (hL : 1 ≤ L) (hLK : L ≤ K
   have hsplit : rippleRunFrom τ 0 K (rippleInit K) =
       (rippleRunFrom τ 0 m (rippleInit K)).bind (rippleRunFrom τ m (K - m)) := by
     have h := rippleRunFrom_add τ 0 m (K - m) (rippleInit K)
-    rw [Nat.add_sub_cancel' hmK, zero_add] at h; exact h
+    rw [Nat.add_sub_cancel' hmK, zero_add] at h
+    exact h
   rw [hsplit]
   have hstep1 : (((rippleRunFrom τ 0 m (rippleInit K)).bind
         (rippleRunFrom τ m (K - m))).toOuterMeasure
@@ -350,7 +371,8 @@ private theorem late_fail_per_tau_le {K N L : ℕ} (hL : 1 ≤ L) (hLK : L ≤ K
           (by simp [rippleInit]) hst
         have hfull : st.ripplePre = Finset.univ \ st.processed := by
           refine Finset.Subset.antisymm hinv.2 fun i hi => ?_
-          by_contra hnr; exact hnot ⟨i, (Finset.mem_sdiff.mp hi).2, hnr⟩
+          by_contra hnr
+          exact hnot ⟨i, (Finset.mem_sdiff.mp hi).2, hnr⟩
         exact Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
           fun fin hfin ⟨s, hs, hne⟩ =>
             hne (rippleRunFrom_complete_of_full_ripple τ m (K - m) st (Nat.add_sub_cancel' hmK)
@@ -358,7 +380,8 @@ private theorem late_fail_per_tau_le {K N L : ℕ} (hL : 1 ≤ L) (hLK : L ≤ K
   have hunion : {st : RippleState K | ∃ i : Fin K, i ∉ st.processed ∧ i ∉ st.ripplePre} =
       ⋃ i ∈ (Finset.univ : Finset (Fin K)),
         {st : RippleState K | i ∉ st.processed ∧ i ∉ st.ripplePre} := by
-    ext st; simp
+    ext st
+    simp
   refine hstep1.trans ?_
   rw [hunion]
   refine (Cslib.Probability.PMF.toOuterMeasure_toReal_biUnion_finset_le _ _ _).trans ?_
@@ -385,7 +408,8 @@ theorem abstractRippleFail_late_le_exp {K N L : ℕ} (hK : 1 ≤ K) (hL : 1 ≤ 
           ∑ _i : Fin K, ∏ j : Fin N,
             if (τ j).val < m then 1 - (1 : ℝ) / ((K - (τ j).val : ℕ) : ℝ) else 1) =
       (K : ℝ) * (1 - ltCoverageProb K w L) ^ N := by
-    simp_rw [Finset.mul_sum]; rw [Finset.sum_comm]
+    simp_rw [Finset.mul_sum]
+    rw [Finset.sum_comm]
     have hconst : (∑ τ : Fin N → Fin K,
           (Cslib.Probability.PMF.pi (fun _ : Fin N => releaseTimePMF hK μ) τ).toReal *
             ∏ j : Fin N, if (τ j).val < m then 1 - (1 : ℝ) / ((K - (τ j).val : ℕ) : ℝ) else 1) =
@@ -403,7 +427,9 @@ theorem abstractRippleFail_late_le_exp {K N L : ℕ} (hK : 1 ≤ K) (hL : 1 ≤ 
       Finset.sum_nonneg fun r _ => mul_nonneg ENNReal.toReal_nonneg (by
         split_ifs
         · have hpos : (1 : ℝ) ≤ ((K - r.val : ℕ) : ℝ) := by
-            exact_mod_cast (by have := r.isLt; omega : 1 ≤ K - r.val)
+            exact_mod_cast (by
+              have := r.isLt
+              omega : 1 ≤ K - r.val)
           linarith [(div_le_one (by linarith : (0 : ℝ) < ((K - r.val : ℕ) : ℝ))).mpr hpos]
         · norm_num)
     linarith [sum_releaseTimePMF_cov_eq hK hL hLK μ]
@@ -423,9 +449,11 @@ private theorem late_exp_le_quarter_delta {K L N : ℕ} {R δ : ℝ}
   have hL0 : (0 : ℝ) < (L : ℝ) := Nat.cast_pos.mpr hL
   have hexp34 : Real.exp (3 / 4 : ℝ) ≤ 4 := by
     have h1 : (1 / 4 : ℝ) ≤ (Real.exp (3 / 4 : ℝ))⁻¹ := by
-      rw [← Real.exp_neg]; linarith [Real.add_one_le_exp (-(3 / 4 : ℝ))]
+      rw [← Real.exp_neg]
+      linarith [Real.add_one_le_exp (-(3 / 4 : ℝ))]
     have h2 := mul_le_mul_of_nonneg_right h1 (Real.exp_pos (3 / 4 : ℝ)).le
-    rw [inv_mul_cancel₀ (Real.exp_pos _).ne'] at h2; linarith
+    rw [inv_mul_cancel₀ (Real.exp_pos _).ne'] at h2
+    linarith
   have hLR : (L : ℝ) / R ≤ 1 / 32 := by
     rw [div_le_iff₀ hR0]
     exact hL_hi.trans ((div_le_iff₀ (by positivity)).mpr (by nlinarith))
@@ -506,18 +534,26 @@ private example :
   have hlogKR : Real.log ((K : ℝ) / R) = 12 * Real.log 2 := by
     rw [show (K : ℝ) / R = (2 : ℝ) ^ (12 : ℕ) by norm_num [K, R], Real.log_pow]
     norm_num
-  have hlog : 8 ≤ Real.log (R / δ) := by rw [hlogRδ]; linarith
+  have hlog : 8 ≤ Real.log (R / δ) := by
+    rw [hlogRδ]
+    linarith
   have hRK_log : R * Real.log (R / δ) ≤ (K : ℝ) / 4 := by
-    rw [hlogRδ]; dsimp [K, R]; nlinarith
+    rw [hlogRδ]
+    dsimp [K, R]
+    nlinarith
   have hR_log : 4 * Real.log (R / δ) ≤ R := by
-    rw [hlogRδ]; dsimp [R]; nlinarith
+    rw [hlogRδ]
+    dsimp [R]
+    nlinarith
   have hN : robustSolitonNorm K R δ * (K : ℝ) ≤ (N : ℝ) := by
     have hov := robustSoliton_overhead_le hδ hδR (by norm_num [K, R] : R ≤ (K : ℝ))
     rw [hlogKR, hlogRδ] at hov
     have hK0 : (0 : ℝ) < (K : ℝ) := by norm_num [K]
     have hmul := mul_le_mul_of_nonneg_right hov hK0.le
     have hsimp : (1 + R / (K : ℝ) * (1 + 12 * Real.log 2 + 36 * Real.log 2)) * (K : ℝ) =
-        (K : ℝ) + R * (1 + 48 * Real.log 2) := by field_simp [hK0.ne']; ring
+        (K : ℝ) + R * (1 + 48 * Real.log 2) := by
+          field_simp [hK0.ne']
+          ring
     rw [hsimp] at hmul
     dsimp [K, R, N] at hmul ⊢
     nlinarith
