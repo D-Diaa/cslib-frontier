@@ -95,7 +95,9 @@ theorem one_sub_natRatioI {a b : ℕ} (hab : a ≤ b) (hb : 0 < b) :
 private theorem uniform_insert_apply {α : Type*} [DecidableEq α] (U : Finset α) {x : α}
     (hx : x ∈ U) {c : ℕ} (hc1 : 1 ≤ c) (hcU : c ≤ U.card) (S : Finset α) :
     ((uniformOfFinset ((U.erase x).powersetCard (c - 1))
-      (Finset.powersetCard_nonempty.mpr (by rw [Finset.card_erase_of_mem hx]; omega))).map
+      (Finset.powersetCard_nonempty.mpr (by
+        rw [Finset.card_erase_of_mem hx]
+        omega))).map
       (insert x)) S =
       if S ∈ U.powersetCard c ∧ x ∈ S then
         (((U.erase x).powersetCard (c - 1)).card : ℝ≥0∞)⁻¹
@@ -124,8 +126,10 @@ private theorem uniform_insert_apply {α : Type*} [DecidableEq α] (U : Finset �
         have hxT : x ∉ T := fun hm => Finset.notMem_erase x U (hT'.1 hm)
         apply hS
         refine ⟨Finset.mem_powersetCard.mpr ⟨?_, ?_⟩, hST ▸ Finset.mem_insert_self x T⟩
-        · rw [hST]; exact Finset.insert_subset_iff.mpr ⟨hx, hT'.1.trans (Finset.erase_subset x U)⟩
-        · rw [hST, Finset.card_insert_of_notMem hxT, hT'.2]; omega
+        · rw [hST]
+          exact Finset.insert_subset_iff.mpr ⟨hx, hT'.1.trans (Finset.erase_subset x U)⟩
+        · rw [hST, Finset.card_insert_of_notMem hxT, hT'.2]
+          omega
       · simp [uniformOfFinset_apply, hTm]
     · rfl
 
@@ -146,7 +150,8 @@ private theorem ennreal_choose_split_true {u c : ℕ} (hc1 : 1 ≤ c) (hcu : c �
     have hc2' : (u.choose c : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos hcu).ne'
     have hch' : (c : ℝ) * (u.choose c : ℝ) = (u : ℝ) * ((u - 1).choose (c - 1) : ℝ) := by
       exact_mod_cast hch
-    field_simp [hu0, hc1', hc2']; linarith
+    field_simp [hu0, hc1', hc2']
+    linarith
   rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_natCast,
     ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr (Nat.choose_pos (by omega))),
     ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr (Nat.choose_pos hcu)),
@@ -159,14 +164,16 @@ private theorem ennreal_choose_split_false {u c : ℕ} (hcu : c ≤ u - 1) (hu1 
   have hu0 : (u : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
   have hch : (u - 1).choose c * u = u.choose c * (u - c) := by
     obtain ⟨u', rfl⟩ : ∃ u', u = u' + 1 := ⟨u - 1, by omega⟩
-    simp only [Nat.add_sub_cancel]; exact Nat.choose_mul_succ_eq u' c
+    simp only [Nat.add_sub_cancel]
+    exact Nat.choose_mul_succ_eq u' c
   have hchR : ((u - c : ℕ) : ℝ) / (u : ℝ) * (((u - 1).choose c : ℕ) : ℝ)⁻¹ =
       ((u.choose c : ℕ) : ℝ)⁻¹ := by
     have hc1' : ((u - 1).choose c : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos hcu).ne'
     have hc2' : (u.choose c : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
     have hch' : ((u - 1).choose c : ℝ) * (u : ℝ) =
         (u.choose c : ℝ) * ((u - c : ℕ) : ℝ) := by exact_mod_cast hch
-    field_simp [hu0, hc1', hc2']; linarith
+    field_simp [hu0, hc1', hc2']
+    linarith
   rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_natCast,
     ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr (Nat.choose_pos hcu)),
     ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr (Nat.choose_pos (by omega))),
@@ -182,7 +189,8 @@ theorem uniformPowersetCard_split {α : Type*} [DecidableEq α] (U : Finset α) 
         if b then
           (uniformOfFinset ((U.erase x).powersetCard (c - 1))
             (Finset.powersetCard_nonempty.mpr (by
-              rw [Finset.card_erase_of_mem hx]; omega))).map (insert x)
+              rw [Finset.card_erase_of_mem hx]
+              omega))).map (insert x)
         else if h : c ≤ (U.erase x).card then
           uniformOfFinset ((U.erase x).powersetCard c) (Finset.powersetCard_nonempty.mpr h)
         else
@@ -221,7 +229,8 @@ theorem uniformPowersetCard_split {α : Type*} [DecidableEq α] (U : Finset α) 
       exact (ennreal_choose_split_false (by omega) hUpos).symm
   · rw [uniformOfFinset_apply]
     simp only [hS, false_and, ↓reduceIte, mul_zero, add_zero]
-    symm; apply mul_eq_zero.mpr
+    symm
+    apply mul_eq_zero.mpr
     split_ifs with hle
     · right
       have hnm : S ∉ (U.erase x).powersetCard c := fun hm =>
@@ -229,7 +238,9 @@ theorem uniformPowersetCard_split {α : Type*} [DecidableEq α] (U : Finset α) 
           ⟨(Finset.mem_powersetCard.mp hm).1.trans (Finset.erase_subset x U),
            (Finset.mem_powersetCard.mp hm).2⟩)
       simp [uniformOfFinset_apply, hnm]
-    · left; rw [show U.card - c = 0 by omega]; simp
+    · left
+      rw [show U.card - c = 0 by omega]
+      simp
 
 /-- Uniform `1`-subset `{y}` of `U` equals `(uniformOfFinset U hU).map singleton`. -/
 theorem uniformPowersetCard_one_eq_map_singleton {α : Type*}
@@ -257,7 +268,8 @@ theorem uniformPowersetCard_one_eq_map_singleton {α : Type*}
     have hne : A.Nonempty := Finset.card_pos.mp (by omega)
     let b := A.max' hne
     have hne' : (A.erase b).Nonempty := Finset.card_pos.mp (by
-      rw [Finset.card_erase_of_mem (Finset.max'_mem A hne)]; omega)
+      rw [Finset.card_erase_of_mem (Finset.max'_mem A hne)]
+      omega)
     let a := (A.erase b).max' hne'
     have hab : a < b := lt_of_le_of_ne
       (Finset.le_max' A a (Finset.mem_of_mem_erase (Finset.max'_mem _ hne')))
@@ -280,23 +292,34 @@ private theorem releaseStep_eq_mp {K : ℕ} (hK : 1 ≤ K) (A : Finset (Fin K)) 
     have hne : A.Nonempty := Finset.card_pos.mp (by omega)
     set b := A.max' hne
     have hne' : (A.erase b).Nonempty := Finset.card_pos.mp (by
-      rw [Finset.card_erase_of_mem (Finset.max'_mem A hne)]; omega)
+      rw [Finset.card_erase_of_mem (Finset.max'_mem A hne)]
+      omega)
     set a := (A.erase b).max' hne'
     have ha1 : a.val + 1 = t.val := by simpa [a, b] using congrArg Fin.val h
-    have ha_eq : a = ⟨t.val - 1, by have := t.isLt; omega⟩ := Fin.ext (by dsimp; omega)
+    have ha_eq : a = ⟨t.val - 1, by
+        have := t.isLt
+        omega⟩ :=
+      Fin.ext (by
+        dsimp
+        omega)
     have haA : a ∈ A := Finset.mem_of_mem_erase (Finset.max'_mem _ hne')
     have hab : a < b := lt_of_le_of_ne (Finset.le_max' A a haA)
       (Finset.ne_of_mem_erase (Finset.max'_mem _ hne'))
     refine ⟨ha_eq ▸ haA, ?_⟩
     have hfilt : A.filter (fun s : Fin K => t.val ≤ s.val) = {b} := by
-      ext s; simp only [Finset.mem_filter, Finset.mem_singleton]
+      ext s
+      simp only [Finset.mem_filter, Finset.mem_singleton]
       constructor
       · intro ⟨hsA, hst⟩
         by_contra hsb
         have hle : s ≤ a := Finset.le_max' _ s (Finset.mem_erase.mpr ⟨hsb, hsA⟩)
-        exact absurd hle (not_le.mpr (show a < s from by change a.val < s.val; omega))
-      · rintro rfl; exact ⟨Finset.max'_mem A hne, by
-          have hab' : a.val < b.val := hab; omega⟩
+        exact absurd hle (not_le.mpr (show a < s from by
+          change a.val < s.val
+          omega))
+      · rintro rfl
+        exact ⟨Finset.max'_mem A hne, by
+          have hab' : a.val < b.val := hab
+          omega⟩
     rw [hfilt, Finset.card_singleton]
   · simp only [h2, ↓reduceDIte] at h
     have h0 : (0 : ℕ) = t.val := congrArg Fin.val h
@@ -315,9 +338,12 @@ theorem releaseStep_eq_iff {K : ℕ} (hK : 1 ≤ K) (A : Finset (Fin K)) {t : Fi
   have hbA : b ∈ A := (Finset.mem_filter.mp hbF).1
   have hbt : t.val ≤ b.val := (Finset.mem_filter.mp hbF).2
   have hne_ab : (⟨t.val - 1, by omega⟩ : Fin K) ≠ b := fun he => by
-    have := congrArg Fin.val he; dsimp at this; omega
+    have := congrArg Fin.val he
+    dsimp at this
+    omega
   have h2 : 2 ≤ A.card := Finset.one_lt_card.mpr ⟨⟨t.val - 1, by omega⟩, htA, b, hbA, hne_ab⟩
-  unfold releaseStep; simp only [h2, ↓reduceDIte]
+  unfold releaseStep
+  simp only [h2, ↓reduceDIte]
   have hne : A.Nonempty := Finset.card_pos.mp (by omega)
   have hmax : A.max' hne = b := le_antisymm
     (Finset.max'_le A hne b fun s hs => by
@@ -326,18 +352,24 @@ theorem releaseStep_eq_iff {K : ℕ} (hK : 1 ≤ K) (A : Finset (Fin K)) {t : Fi
       · exact le_of_lt (Fin.lt_def.mpr (by omega)))
     (Finset.le_max' A b hbA)
   have hne' : (A.erase (A.max' hne)).Nonempty := Finset.card_pos.mp (by
-    rw [Finset.card_erase_of_mem (Finset.max'_mem A hne)]; omega)
+    rw [Finset.card_erase_of_mem (Finset.max'_mem A hne)]
+    omega)
   have hmax' : (A.erase (A.max' hne)).max' hne' = ⟨t.val - 1, by omega⟩ := by
     refine le_antisymm (Finset.max'_le _ hne' _ fun s hs => ?_)
       (Finset.le_max' _ _ (Finset.mem_erase.mpr ⟨hmax.symm ▸ hne_ab, htA⟩))
     have hlt : s.val < t.val := by
-      by_contra hge; push Not at hge
+      by_contra hge
+      push Not at hge
       exact (hmax ▸ Finset.ne_of_mem_erase hs)
         (Finset.mem_singleton.mp (hb ▸ Finset.mem_filter.mpr ⟨Finset.mem_of_mem_erase hs, hge⟩))
-    exact Fin.le_def.mpr (by dsimp; omega)
+    exact Fin.le_def.mpr (by
+      dsimp
+      omega)
   apply Fin.ext
   change ((A.erase (A.max' hne)).max' hne').val + 1 = t.val
-  rw [hmax']; dsimp; omega
+  rw [hmax']
+  dsimp
+  omega
 
 /-- Forward map and partition identity of `releaseStep = t` (`2 ≤ d`, `1 ≤ t.val`). -/
 private theorem releaseStep_decomp_mem {K d : ℕ} (hK : 1 ≤ K) {t : Fin K} (ht : 1 ≤ t.val)
@@ -358,7 +390,8 @@ private theorem releaseStep_decomp_mem {K d : ℕ} (hK : 1 ≤ K) {t : Fin K} (h
     have hbz : b = z := Finset.mem_singleton.mp (hz ▸ hb_mem)
     rw [hz, hbz]
   have hpart : A = insert b (insert p (A.filter fun s : Fin K => s.val < t.val - 1)) := by
-    ext s; simp only [Finset.mem_insert, Finset.mem_filter]
+    ext s
+    simp only [Finset.mem_insert, Finset.mem_filter]
     constructor
     · intro hsA
       by_cases h1 : t.val ≤ s.val
@@ -375,7 +408,9 @@ private theorem releaseStep_decomp_mem {K d : ℕ} (hK : 1 ≤ K) {t : Fin K} (h
   have hb_nm : b ∉ insert p (A.filter fun s : Fin K => s.val < t.val - 1) := by
     simp only [Finset.mem_insert, Finset.mem_filter, p]
     rintro (hbp | ⟨_, hlt⟩)
-    · have := congrArg Fin.val hbp; dsimp at this; omega
+    · have := congrArg Fin.val hbp
+      dsimp at this
+      omega
     · omega
   have hcf : (A.filter fun s : Fin K => s.val < t.val - 1).card = d - 2 := by
     have hcard_part := congrArg Finset.card hpart
@@ -531,18 +566,22 @@ theorem releaseTimePMF_zero_toReal {K : ℕ} (hK : 1 ≤ K) (μ : PMF (Finset.Ic
   · intro d _ hdne
     have hd2 : 2 ≤ d.val := by
       have := (Finset.mem_Icc.mp d.property).1
-      have : d.val ≠ 1 := fun h => hdne (Subtype.ext h); omega
+      have : d.val ≠ 1 := fun h => hdne (Subtype.ext h)
+      omega
     have h0 : ((uniformOfFinset ((Finset.univ : Finset (Fin K)).powersetCard d.val) (hne d)).map
         (releaseStep hK) ⟨0, hK⟩) = 0 := by
-      rw [PMF.map_apply]; refine (tsum_congr fun A => ?_).trans tsum_zero
+      rw [PMF.map_apply]
+      refine (tsum_congr fun A => ?_).trans tsum_zero
       by_cases hA : A ∈ (Finset.univ : Finset (Fin K)).powersetCard d.val
       · have hc : 2 ≤ A.card := (Finset.mem_powersetCard.mp hA).2.symm ▸ hd2
         have hne0 : (⟨0, hK⟩ : Fin K) ≠ releaseStep hK A := fun heq => by
-          have hv := congrArg Fin.val heq; simp [releaseStep, hc] at hv
+          have hv := congrArg Fin.val heq
+          simp [releaseStep, hc] at hv
         simp [hne0]
       · simp [uniformOfFinset_apply, hA]
     simp [h0]
-  · intro h; exact absurd (Finset.mem_univ _) h
+  · intro h
+    exact absurd (Finset.mem_univ _) h
 
 /-- Exact release probability at step `t` (`1 ≤ t.val`): equals `ltReleaseProb K w (K - t.val)`. -/
 theorem releaseTimePMF_succ_toReal {K : ℕ} (hK : 1 ≤ K) (μ : PMF (Finset.Icc 1 K))
@@ -585,7 +624,8 @@ theorem releaseTimePMF_succ_toReal {K : ℕ} (hK : 1 ≤ K) (μ : PMF (Finset.Ic
   rw [hsum_cast]
   unfold ltReleaseProb
   have hsub : Finset.Icc 2 (K - (K - t.val) + 1) ⊆ Finset.Icc 1 K := fun d hd => by
-    have := Finset.mem_Icc.mp hd; exact Finset.mem_Icc.mpr ⟨by omega, by omega⟩
+    have := Finset.mem_Icc.mp hd
+    exact Finset.mem_Icc.mpr ⟨by omega, by omega⟩
   rw [← Finset.sum_subset hsub]
   · refine Finset.sum_congr rfl fun d hd => ?_
     have hd' := Finset.mem_Icc.mp hd
@@ -594,7 +634,9 @@ theorem releaseTimePMF_succ_toReal {K : ℕ} (hK : 1 ≤ K) (μ : PMF (Finset.Ic
   · intro d hd hnot
     simp only [hd, ↓reduceDIte]
     by_cases hd2 : 2 ≤ d
-    · have hgt : t.val - 1 < d - 2 := by simp only [Finset.mem_Icc] at hnot; omega
+    · have hgt : t.val - 1 < d - 2 := by
+        simp only [Finset.mem_Icc] at hnot
+        omega
       simp [hd2, Nat.choose_eq_zero_of_lt hgt]
     · simp [hd2]
 
