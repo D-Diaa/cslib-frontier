@@ -51,11 +51,15 @@ private example :
     ¬ ltPeelComplete ltWitnessGraphK3Bad ∧
     IsStoppingSet ltWitnessGraphK3Bad Finset.univ ∧
     ¬ IsStoppingSet ltWitnessGraphK3Bad {0, 2} := by
-  have hgood : ltPeelComplete ltWitnessGraphK3Good := by unfold ltPeelComplete; decide
+  have hgood : ltPeelComplete ltWitnessGraphK3Good := by
+    unfold ltPeelComplete
+    decide
   refine ⟨hgood, by decide,
     ltEncode_injective_of_ltPeelComplete (F := ZMod 2) hgood,
     (ltPeelComplete_iff_no_stoppingSet ltWitnessGraphK3Good).mp hgood,
-    by unfold ltPeelComplete; decide, ?_, ?_⟩
+    (by
+      unfold ltPeelComplete
+      decide), ?_, ?_⟩
   · refine ⟨Finset.univ_nonempty, fun j => ?_⟩
     fin_cases j <;> decide
   · intro ⟨_, hno1⟩
@@ -91,11 +95,15 @@ private example :
   have hlogKδ : Real.log ((K : ℝ) / δ) = 48 * Real.log 2 := by
     rw [show (K : ℝ) / δ = (2 : ℝ) ^ (48 : ℕ) by norm_num [K, δ], Real.log_pow]
     norm_num
-  have hlog : 8 ≤ Real.log (R / δ) := by rw [hlogRδ]; linarith
+  have hlog : 8 ≤ Real.log (R / δ) := by
+    rw [hlogRδ]
+    linarith
   have hov := robustSoliton_overhead_le hδ hδR hRK
   rw [hlogKR, hlogRδ] at hov
   have hov' : robustSolitonNorm K R δ ≤ 1 + (1 + 48 * Real.log 2) / 2 ^ 12 := by
-    convert hov using 2; dsimp [K, R]; ring
+    convert hov using 2
+    dsimp [K, R]
+    ring
   have hdeg := expectedDegree_robustSoliton_le_log hδ (by norm_num [δ]) hδR hRK
   rw [hlogKδ] at hdeg
   have hdeg' : ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSoliton K R δ d ≤ 2 + 96 * Real.log 2 := by
@@ -108,15 +116,27 @@ private example :
       rw [hlogRδ]
       have hpos : (0 : ℝ) < 8 * (36 * Real.log 2) := by positivity
       rw [div_le_iff₀ hpos]
-      dsimp [R]; nlinarith)
+      dsimp [R]
+      nlinarith)
     (by norm_num [R])
   have h2 := robustSoliton_cov_sum_ge (K := K) (L := 2 ^ 20) (R := R) (δ := δ)
-    (by norm_num) hδ hlog (by rw [hlogRδ]; dsimp [K, R]; nlinarith)
+    (by norm_num) hδ hlog (by
+      rw [hlogRδ]
+      dsimp [K, R]
+      nlinarith)
     (by
       rw [hlogRδ]
       have hpos : (0 : ℝ) < 4 * (36 * Real.log 2) := by positivity
       rw [le_div_iff₀ hpos]
-      dsimp [R]; nlinarith)
-  exact ⟨hov', hdeg', by convert h1A using 2; norm_num, h1B, by convert h2 using 2; norm_num⟩
+      dsimp [R]
+      nlinarith)
+  exact ⟨hov', hdeg',
+    by
+      convert h1A using 2
+      norm_num,
+    h1B,
+    by
+      convert h2 using 2
+      norm_num⟩
 
 end CslibFrontierTests.Code.LTCodes

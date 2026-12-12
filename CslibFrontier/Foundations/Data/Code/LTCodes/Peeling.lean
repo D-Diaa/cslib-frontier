@@ -148,7 +148,9 @@ private theorem residual_strip_eq {K : ℕ} {F : Type*} [AddCommGroup F]
       else ⟨S \ P, ∑ k ∈ S \ P, x k⟩) =
       ⟨S \ insert i₀ P, ∑ k ∈ S \ insert i₀ P, x k⟩ := by
   have hsdiff : (S \ P).erase i₀ = S \ insert i₀ P := by
-    ext k; simp only [Finset.mem_erase, Finset.mem_sdiff, Finset.mem_insert]; tauto
+    ext k
+    simp only [Finset.mem_erase, Finset.mem_sdiff, Finset.mem_insert]
+    tauto
   by_cases hm : i₀ ∈ S \ P
   · simp only [hm, ↓reduceIte, hsdiff]
     congr 1
@@ -313,7 +315,8 @@ private theorem disjoint_ltPeelGraphAt_of_isStoppingSet {K N : ℕ}
       set i₀ := (ltGraphRipple G (ltPeelGraphAt G r)).min' hne
       obtain ⟨j, hj⟩ := (Finset.mem_filter.mp (Finset.min'_mem _ hne)).2
       have hcap : G j ∩ U = {i₀} := by
-        ext k; simp only [Finset.mem_inter, Finset.mem_singleton]
+        ext k
+        simp only [Finset.mem_inter, Finset.mem_singleton]
         exact ⟨fun ⟨hkG, hkU⟩ => Finset.mem_singleton.mp
           (hj ▸ Finset.mem_sdiff.mpr ⟨hkG, Finset.disjoint_right.mp ih hkU⟩),
           by
@@ -353,7 +356,10 @@ theorem ltPeelComplete_iff_no_stoppingSet {K N : ℕ} (G : Fin N → Finset (Fin
       omega
     refine hnostop U ⟨Finset.card_pos.mp hUcard, fun j hc1 => ?_⟩
     obtain ⟨i, hi⟩ := Finset.card_eq_one.mp hc1
-    have hdiff : G j \ ltPeelGraphAt G s = {i} := by rw [← hi]; ext k; simp [U]
+    have hdiff : G j \ ltPeelGraphAt G s = {i} := by
+      rw [← hi]
+      ext k
+      simp [U]
     have him : i ∈ ltGraphRipple G (ltPeelGraphAt G s) :=
       Finset.mem_filter.mpr ⟨Finset.mem_univ i, j, hdiff⟩
     rw [hemp] at him
