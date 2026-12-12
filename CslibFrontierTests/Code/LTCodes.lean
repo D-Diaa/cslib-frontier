@@ -7,20 +7,25 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Foundations.Data.Code.LTCodes.Bounds
 import CslibFrontier.Foundations.Data.Code.LTCodes.Ensemble
 import CslibFrontier.Foundations.Data.Code.LTCodes.Peeling
+import Mathlib.Analysis.Complex.ExponentialBounds
 
 set_option linter.privateModule false
 
 /-!
-# Tests: LT Codes Executable Peeling and Release Step
+# Tests: LT Codes Executable Peeling, Release Step, and Analytic Regime Witness
 
-Concrete `decide` witnesses verifying:
+Concrete `decide` and numerical witnesses verifying:
 
 1. 3-symbol peeling completeness and encoding injectivity over `ZMod 2`, paired with a stopping-set
    failure witness (`Finset.univ`) and a non-stopping subset boundary check (`{0, 2}`).
 2. `releaseStep` checks by `decide` and exact `releaseTimePMF` marginal evaluations (`1 / 3`) under
    `idealSolitonPMF` at `K = 3`.
+3. A non-vacuous parameter witness checking that `K = 2 ^ 46`, `R = 2 ^ 34`, `δ = 1 / 4`
+   simultaneously satisfy the Robust Soliton overhead, expected-degree, Phase 1A, Phase 1B, and
+   Phase 2 bounds.
 -/
 
 namespace CslibFrontierTests.Code.LTCodes
@@ -60,6 +65,64 @@ private example :
     fin_cases j <;> decide
   · intro ⟨_, hno1⟩
     exact hno1 0 (by decide)
+
+-- Non-vacuous parameter witness showing `K = 2 ^ 46`, `R = 2 ^ 34`, `δ = 1 / 4` simultaneously
+-- satisfy overhead, expected-degree, Phase 1A, Phase 1B, and Phase 2 bounds.
+private example :
+    let K : ℕ := 2 ^ 46
+    let R : ℝ := (2 ^ 34 : ℝ)
+    let δ : ℝ := (1 / 4 : ℝ)
+    robustSolitonNorm K R δ ≤ 1 + (1 + 48 * Real.log 2) / 2 ^ 12 ∧
+      ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSoliton K R δ d ≤ 2 + 96 * Real.log 2 ∧
+      1 + R / ((2 ^ 35 : ℝ) + 1) ≤
+        (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) (2 ^ 35) ∧
+      1 + (1 : ℝ) / 18 ≤
+        (K : ℝ) * robustSolitonNorm K R δ * ltReleaseProb K (robustSoliton K R δ) (2 ^ 33) ∧
+      Real.log ((K : ℝ) / (2 ^ 20 : ℝ)) + Real.log (R / δ) - 3 / 4 ≤
+        (K : ℝ) * robustSolitonNorm K R δ * ltCoverageProb K (robustSoliton K R δ) (2 ^ 20) := by
+  intro K R δ
+  have hlog2_lo : (1 / 2 : ℝ) ≤ Real.log 2 := by linarith [Real.log_two_gt_d9]
+  have hlog2_hi : Real.log 2 ≤ 1 := by linarith [Real.log_two_lt_d9]
+  have hδ : 0 < δ := by norm_num [δ]
+  have hδR : δ < R := by norm_num [δ, R]
+  have hR8 : 8 ≤ R := by norm_num [R]
+  have hRK : R ≤ (K : ℝ) := by norm_num [K, R]
+  have hlogRδ : Real.log (R / δ) = 36 * Real.log 2 := by
+    rw [show R / δ = (2 : ℝ) ^ (36 : ℕ) by norm_num [R, δ], Real.log_pow]
+    norm_num
+  have hlogKR : Real.log ((K : ℝ) / R) = 12 * Real.log 2 := by
+    rw [show (K : ℝ) / R = (2 : ℝ) ^ (12 : ℕ) by norm_num [K, R], Real.log_pow]
+    norm_num
+  have hlogKδ : Real.log ((K : ℝ) / δ) = 48 * Real.log 2 := by
+    rw [show (K : ℝ) / δ = (2 : ℝ) ^ (48 : ℕ) by norm_num [K, δ], Real.log_pow]
+    norm_num
+  have hlog : 8 ≤ Real.log (R / δ) := by rw [hlogRδ]; linarith
+  have hov := robustSoliton_overhead_le hδ hδR hRK
+  rw [hlogKR, hlogRδ] at hov
+  have hov' : robustSolitonNorm K R δ ≤ 1 + (1 + 48 * Real.log 2) / 2 ^ 12 := by
+    convert hov using 2; dsimp [K, R]; ring
+  have hdeg := expectedDegree_robustSoliton_le_log hδ (by norm_num [δ]) hδR hRK
+  rw [hlogKδ] at hdeg
+  have hdeg' : ∑ d ∈ Finset.Icc 1 K, (d : ℝ) * robustSoliton K R δ d ≤ 2 + 96 * Real.log 2 := by
+    linarith
+  have h1A := robustSoliton_release_ge_phase1A (K := K) (L := 2 ^ 35) (R := R) (δ := δ)
+    (by norm_num [K]) hδ hδR (by norm_num [R]) (by norm_num [K, R]) hlog
+  have h1B := robustSoliton_release_ge_phase1B (K := K) (L := 2 ^ 33) (R := R) (δ := δ)
+    hδ hR8 (by norm_num [K, R]) hlog
+    (by
+      rw [hlogRδ]
+      have hpos : (0 : ℝ) < 8 * (36 * Real.log 2) := by positivity
+      rw [div_le_iff₀ hpos]
+      dsimp [R]; nlinarith)
+    (by norm_num [R])
+  have h2 := robustSoliton_cov_sum_ge (K := K) (L := 2 ^ 20) (R := R) (δ := δ)
+    (by norm_num) hδ hlog (by rw [hlogRδ]; dsimp [K, R]; nlinarith)
+    (by
+      rw [hlogRδ]
+      have hpos : (0 : ℝ) < 4 * (36 * Real.log 2) := by positivity
+      rw [le_div_iff₀ hpos]
+      dsimp [R]; nlinarith)
+  exact ⟨hov', hdeg', by convert h1A using 2; norm_num, h1B, by convert h2 using 2; norm_num⟩
 
 -- Concrete `releaseStep` checks by `decide` and exact `releaseTimePMF` marginal evaluations
 -- (`1 / 3`) at steps `0` and `1` under `idealSolitonPMF` at `K = 3`.
