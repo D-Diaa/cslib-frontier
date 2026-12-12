@@ -147,25 +147,14 @@ private theorem residual_strip_eq {K : ℕ} {F : Type*} [AddCommGroup F]
         (⟨(S \ P).erase i₀, (∑ k ∈ S \ P, x k) - x i₀⟩ : LTCodedSymbol K F)
       else ⟨S \ P, ∑ k ∈ S \ P, x k⟩) =
       ⟨S \ insert i₀ P, ∑ k ∈ S \ insert i₀ P, x k⟩ := by
+  have hsdiff : (S \ P).erase i₀ = S \ insert i₀ P := by
+    ext k; simp only [Finset.mem_erase, Finset.mem_sdiff, Finset.mem_insert]; tauto
   by_cases hm : i₀ ∈ S \ P
+  · simp only [hm, ↓reduceIte, hsdiff]
+    congr 1
+    rw [← hsdiff, ← Finset.add_sum_erase _ _ hm, add_sub_cancel_left]
   · simp only [hm, ↓reduceIte]
-    have hsdiff : (S \ P).erase i₀ = S \ insert i₀ P := by
-      ext k; simp only [Finset.mem_erase, Finset.mem_sdiff, Finset.mem_insert]; tauto
-    have hsum : (∑ k ∈ S \ P, x k) - x i₀ = ∑ k ∈ (S \ P).erase i₀, x k := by
-      rw [← Finset.add_sum_erase _ _ hm, add_sub_cancel_left]
-    rw [hsum, hsdiff]
-  · simp only [hm, ↓reduceIte]
-    have hsdiff : S \ P = S \ insert i₀ P := by
-      ext k
-      simp only [Finset.mem_sdiff, Finset.mem_insert]
-      constructor
-      · intro hk
-        refine ⟨hk.1, fun hor => ?_⟩
-        rcases hor with rfl | hk2
-        · exact hm (Finset.mem_sdiff.mpr hk)
-        · exact hk.2 hk2
-      · intro hk; exact ⟨hk.1, fun hk2 => hk.2 (Or.inr hk2)⟩
-    rw [hsdiff]
+    rw [← Finset.erase_eq_of_notMem hm, hsdiff]
 
 /-- Single-step invariant linking `ltPeelStep` to `ltPeelGraphStep`. -/
 private theorem ltPeelStep_invariant {K N : ℕ} {F : Type*} [AddCommGroup F]
@@ -198,18 +187,11 @@ private theorem ltPeelStep_invariant {K N : ℕ} {F : Type*} [AddCommGroup F]
     have hv : (st.residual j₀).value = x i₀ := by
       rw [hres j₀, hj₀_nb, Finset.sum_singleton]
     refine ⟨fun i => ?_, fun m => ?_⟩
-    · change Function.update st.recovered i₀ (some (st.residual j₀).value) i =
-        if i ∈ insert ((ltGraphRipple G P).min' hne) P then some (x i) else none
-      rw [hv, ← hi₀_eq]
+    · rw [show ((ltRipple st).min' _) = i₀ from rfl, hv, ← hi₀_eq]
       by_cases hi : i = i₀
-      · subst hi; simp
+      · simp [hi]
       · simp [hi, hrec i]
-    · change (if i₀ ∈ (st.residual m).neighbors then
-          ⟨(st.residual m).neighbors.erase i₀, (st.residual m).value - (st.residual j₀).value⟩
-        else st.residual m) =
-        ⟨G m \ insert ((ltGraphRipple G P).min' hne) P,
-          ∑ k ∈ G m \ insert ((ltGraphRipple G P).min' hne) P, x k⟩
-      rw [hv, hres m, ← hi₀_eq]
+    · rw [show ((ltRipple st).min' _) = i₀ from rfl, hv, hres m, ← hi₀_eq]
       exact residual_strip_eq (G m) P x i₀
   · have hne' : ¬ (ltRipple st).Nonempty := by rwa [hrip]
     simp only [hne, hne', ↓reduceDIte]
@@ -317,81 +299,65 @@ theorem ltPeel_complete_iff_ripple_nonempty {K N : ℕ} {F : Type*} [AddCommGrou
 @[expose] def IsStoppingSet {K N : ℕ} (G : Fin N → Finset (Fin K)) (U : Finset (Fin K)) : Prop :=
   U.Nonempty ∧ ∀ j : Fin N, (G j ∩ U).card ≠ 1
 
-/-- Forward direction of the stopping-set characterization: peeling completeness excludes
-nonempty stopping sets. -/
-private theorem not_isStoppingSet_of_ltPeelComplete {K N : ℕ} {G : Fin N → Finset (Fin K)}
-    (hcomp : ltPeelComplete G) (U : Finset (Fin K)) : ¬ IsStoppingSet G U := by
-  rintro ⟨hUne, hno1⟩
-  have hex : ∃ r ≤ K, ¬ Disjoint (ltPeelGraphAt G r) U :=
-    ⟨K, le_rfl, fun hd => by
-      rw [hcomp] at hd
-      obtain ⟨u, hu⟩ := hUne
-      exact Finset.disjoint_left.mp hd (Finset.mem_univ u) hu⟩
-  classical
-  let r := Nat.find hex
-  have hr : r ≤ K ∧ ¬ Disjoint (ltPeelGraphAt G r) U := Nat.find_spec hex
-  have hr_pos : 0 < r := by
-    rcases Nat.eq_zero_or_pos r with hr0 | hpos
-    · exact absurd (by simp [hr0, ltPeelGraphAt]) hr.2
-    · exact hpos
-  have hprev : Disjoint (ltPeelGraphAt G (r - 1)) U := by
-    by_contra hnd
-    exact Nat.find_min hex (Nat.sub_lt hr_pos Nat.one_pos) ⟨by omega, hnd⟩
-  have hstep : ltPeelGraphAt G r = ltPeelGraphStep G (ltPeelGraphAt G (r - 1)) := by
-    conv_lhs => rw [show r = (r - 1) + 1 by omega]
-    exact Function.iterate_succ_apply' _ (r - 1) _
-  rw [hstep] at hr
-  unfold ltPeelGraphStep at hr
-  split_ifs at hr with hne
-  · set i₀ := (ltGraphRipple G (ltPeelGraphAt G (r - 1))).min' hne
-    have hi₀U : i₀ ∈ U := by rw [Finset.disjoint_insert_left] at hr; tauto
-    obtain ⟨j, hj⟩ := (Finset.mem_filter.mp (Finset.min'_mem _ hne)).2
-    have hcap : G j ∩ U = {i₀} := by
-      ext k
-      simp only [Finset.mem_inter, Finset.mem_singleton]
-      constructor
-      · intro ⟨hkG, hkU⟩
-        have hkP : k ∉ ltPeelGraphAt G (r - 1) := Finset.disjoint_right.mp hprev hkU
-        exact Finset.mem_singleton.mp (hj ▸ Finset.mem_sdiff.mpr ⟨hkG, hkP⟩)
-      · rintro rfl
-        exact ⟨(Finset.mem_sdiff.mp (hj.symm ▸ Finset.mem_singleton_self i₀)).1, hi₀U⟩
-    exact hno1 j (by rw [hcap, Finset.card_singleton])
-  · exact hr.2 hprev
+/-- Direct stopping-set disjointness invariant along `ltPeelGraphAt G r`. -/
+private theorem disjoint_ltPeelGraphAt_of_isStoppingSet {K N : ℕ}
+    {G : Fin N → Finset (Fin K)} {U : Finset (Fin K)} (hU : IsStoppingSet G U) (r : ℕ) :
+    Disjoint (ltPeelGraphAt G r) U := by
+  induction r with
+  | zero => simp [ltPeelGraphAt]
+  | succ r ih =>
+    rw [ltPeelGraphAt, Function.iterate_succ_apply', ← ltPeelGraphAt, ltPeelGraphStep]
+    by_cases hne : (ltGraphRipple G (ltPeelGraphAt G r)).Nonempty
+    · simp only [hne, ↓reduceDIte, Finset.disjoint_insert_left]
+      refine ⟨fun hi₀U => ?_, ih⟩
+      set i₀ := (ltGraphRipple G (ltPeelGraphAt G r)).min' hne
+      obtain ⟨j, hj⟩ := (Finset.mem_filter.mp (Finset.min'_mem _ hne)).2
+      have hcap : G j ∩ U = {i₀} := by
+        ext k; simp only [Finset.mem_inter, Finset.mem_singleton]
+        exact ⟨fun ⟨hkG, hkU⟩ => Finset.mem_singleton.mp
+          (hj ▸ Finset.mem_sdiff.mpr ⟨hkG, Finset.disjoint_right.mp ih hkU⟩),
+          by
+            rintro rfl
+            exact ⟨(Finset.mem_sdiff.mp (hj.symm ▸ Finset.mem_singleton_self i₀)).1, hi₀U⟩⟩
+      exact hU.2 j (by rw [hcap, Finset.card_singleton])
+    · simp only [hne, ↓reduceDIte]
+      exact ih
 
 /-- **Stopping-Set Characterization of Least-Index Peeling**: peeling-completeness of the
 canonical least-index `ltPeelGraphStep` schedule (`ltPeelComplete G`) holds iff `G` admits no
 nonempty stopping set. -/
 theorem ltPeelComplete_iff_no_stoppingSet {K N : ℕ} (G : Fin N → Finset (Fin K)) :
     ltPeelComplete G ↔ ∀ U : Finset (Fin K), ¬ IsStoppingSet G U := by
-  refine ⟨not_isStoppingSet_of_ltPeelComplete, fun hnostop => ?_⟩
-  rw [ltPeelComplete]
-  by_contra hne_univ
-  have hcard_lt : (ltPeelGraphAt G K).card < K := by
-    have hle := (card_ltPeelGraphAt_le_and_eq_iff G K).1
-    have hneq : (ltPeelGraphAt G K).card ≠ K := fun hc =>
-      hne_univ (Finset.eq_univ_of_card _ (by simpa [Fintype.card_fin] using hc))
-    omega
-  have hnotall : ¬ ∀ s < K, (ltGraphRipple G (ltPeelGraphAt G s)).Nonempty := by
-    intro hall
-    have := (card_ltPeelGraphAt_le_and_eq_iff G K).2.mpr hall
-    omega
-  push Not at hnotall
-  obtain ⟨s, hsK, hemp⟩ := hnotall
-  set U := Finset.univ \ ltPeelGraphAt G s
-  have hUcard : 0 < U.card := by
-    have hle := (card_ltPeelGraphAt_le_and_eq_iff G s).1
-    rw [Finset.card_sdiff_of_subset (Finset.subset_univ _), Finset.card_univ, Fintype.card_fin]
-    omega
-  refine hnostop U ⟨Finset.card_pos.mp hUcard, fun j hc1 => ?_⟩
-  obtain ⟨i, hi⟩ := Finset.card_eq_one.mp hc1
-  have hdiff : G j \ ltPeelGraphAt G s = {i} := by
-    rw [← hi]
-    ext k
-    simp [U]
-  have him : i ∈ ltGraphRipple G (ltPeelGraphAt G s) :=
-    Finset.mem_filter.mpr ⟨Finset.mem_univ i, j, hdiff⟩
-  rw [hemp] at him
-  exact Finset.notMem_empty i him
+  refine ⟨fun hcomp U hU => ?_, fun hnostop => ?_⟩
+  · have hdis := disjoint_ltPeelGraphAt_of_isStoppingSet hU K
+    rw [hcomp] at hdis
+    obtain ⟨u, hu⟩ := hU.1
+    exact Finset.disjoint_left.mp hdis (Finset.mem_univ u) hu
+  · rw [ltPeelComplete]
+    by_contra hne_univ
+    have hcard_lt : (ltPeelGraphAt G K).card < K := by
+      have hle := (card_ltPeelGraphAt_le_and_eq_iff G K).1
+      have hneq : (ltPeelGraphAt G K).card ≠ K := fun hc =>
+        hne_univ (Finset.eq_univ_of_card _ (by simpa [Fintype.card_fin] using hc))
+      omega
+    have hnotall : ¬ ∀ s < K, (ltGraphRipple G (ltPeelGraphAt G s)).Nonempty := by
+      intro hall
+      have := (card_ltPeelGraphAt_le_and_eq_iff G K).2.mpr hall
+      omega
+    push Not at hnotall
+    obtain ⟨s, hsK, hemp⟩ := hnotall
+    set U := Finset.univ \ ltPeelGraphAt G s
+    have hUcard : 0 < U.card := by
+      have hle := (card_ltPeelGraphAt_le_and_eq_iff G s).1
+      rw [Finset.card_sdiff_of_subset (Finset.subset_univ _), Finset.card_univ, Fintype.card_fin]
+      omega
+    refine hnostop U ⟨Finset.card_pos.mp hUcard, fun j hc1 => ?_⟩
+    obtain ⟨i, hi⟩ := Finset.card_eq_one.mp hc1
+    have hdiff : G j \ ltPeelGraphAt G s = {i} := by rw [← hi]; ext k; simp [U]
+    have him : i ∈ ltGraphRipple G (ltPeelGraphAt G s) :=
+      Finset.mem_filter.mpr ⟨Finset.mem_univ i, j, hdiff⟩
+    rw [hemp] at him
+    exact Finset.notMem_empty i him
 
 /-- Peeling-completeness implies injectivity of the LT payload map
 `x ↦ fun j => (ltEncode G x j).value`. -/
