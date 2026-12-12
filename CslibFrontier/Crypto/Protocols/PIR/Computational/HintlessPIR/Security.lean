@@ -68,14 +68,18 @@ internal theorem/section locators or `register_result` entries are claimed.
   `hintlessHybridQueryLaw`, `hintlessUniformQueryLaw`: real, hybrid, and ideal uniform server
   query distributions.
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.encodeRLWECtVec`,
-  `encodeHintlessQueryWord`, `hintlessQueryEnsemble`, `hintlessHybridQueryEnsemble`,
-  `hintlessUniformQueryEnsemble`: canonical encodings and asymptotic query ensembles.
+  `encodeHintlessQueryWord`, `sampleApproxRLWECtVecWith`, `hintlessQueryEnsemble`,
+  `hintlessHybridQueryEnsemble`, `hintlessUniformQueryEnsemble`: canonical encodings, approximate
+  RLWE vector sampler, and asymptotic query ensembles.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessQueryLaw_eq_hintlessQuery`,
   `hintlessPIR_query_advantage_le`: protocol bridge to `Basic.hintlessQuery` and concrete
   two-hybrid distinguishing advantage bound.
+* `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.closeTo_uniform_sampleModNat_residue`,
+  `closeTo_exact_approxRLWECtVecWith`, `isPPTOn_sampleApproxRLWECtVecWith`: statistical-closeness
+  and uniform strict-PPT certificates for approximate RLWE vector sampling.
 * `Cslib.Crypto.Protocols.PIR.Computational.HintlessPIR.hintlessQuery_indistinguishable_hybrid`,
   `hintlessHybrid_indistinguishable_uniform`, `hintlessPIR_query_indistinguishable_uniform`,
   `hintlessPIR_query_private`, `hintlessPIR_query_private_of_decisionModuleLWE`: asymptotic
@@ -152,14 +156,6 @@ theorem moduleLWEPairToRLWECtVecOf_uniform_eq {n d Q : ℕ} [NeZero Q]
     if t.val = 0 then ((Q / 2 ^ w : ℕ) : ZMod Q) * (s_int k : ZMod Q) else 0)
   rw [uniformRLWECtVecLaw]
   relabel_uniform e
-
-private theorem moduleLWEPairToRLWECtVec_uniform_eq {n d w Q : ℕ} [NeZero Q]
-    (s : Fin n → ZMod (2 ^ w)) :
-    (PMF.uniformOfFintype
-        (_root_.Matrix (Fin n) (Fin 1) (Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))).map
-        (moduleLWEPairToRLWECtVec s) =
-      uniformRLWECtVecLaw n d Q :=
-  moduleLWEPairToRLWECtVecOf_uniform_eq w (fun k => ((s k).val : ℤ))
 
 /-- Algebraic identity equating the RLWE component `q.ctS` of `hintlessQuery` (for any integer
 lift `s_int`) with `moduleLWEPairToRLWECtVecOf P.w s_int` on `ModuleLWE.sample`. -/
@@ -293,7 +289,7 @@ theorem hintlessPIR_query_advantage_le {c n d Q : ℕ} [NeZero Q] (w B η : ℕ)
       PMF.bind_map, Function.comp_def]
     conv_rhs => rw [PMF.bind_comm]
     refine congrArg (PMF.bind _) (funext fun keys => ?_)
-    rw [← moduleLWEPairToRLWECtVec_uniform_eq keys.2, PMF.bind_map]
+    rw [← moduleLWEPairToRLWECtVecOf_uniform_eq w (fun k => ((keys.2 k).val : ℤ)), PMF.bind_map]
     rfl
   have hHyb2 :
       (hintlessHybridQueryLaw (d := d) (Q := Q) w B η j).bind (fun v => ProbComp.eval (D v)) =
@@ -391,8 +387,13 @@ private theorem extractShiftedRLWECtVecWord_encodeSample {n d w Q : ℕ} [NeZero
   have hfinIdx (k t : ℕ) (hk : k < n) (ht : t < d) :
       ∃ hidx : k * d + t < n * d,
         (⟨k * d + t, hidx⟩ : Fin (n * d)) = finProdFinEquiv (⟨k, hk⟩, ⟨t, ht⟩) :=
-    ⟨by have : (k + 1) * d ≤ n * d := Nat.mul_le_mul_right d hk; nlinarith,
-      by ext; simp [finProdFinEquiv]; ring⟩
+    ⟨by
+        have hlt : (k + 1) * d ≤ n * d := Nat.mul_le_mul_right d hk
+        nlinarith,
+      by
+        ext
+        simp [finProdFinEquiv]
+        ring⟩
   unfold extractShiftedRLWECtVecWord ModuleLWE.encodeSample encodeRLWECtVec
     ModuleSIS.encodeMatrix SIS.encodeMatrix
   simp only [Decoder.decode_enc]
@@ -405,7 +406,8 @@ private theorem extractShiftedRLWECtVecWord_encodeSample {n d w Q : ℕ} [NeZero
     obtain ⟨hidx, hp⟩ := hfinIdx k t hkn htd
     have h0 : 0 < 1 * d := by omega
     have hc : (⟨0, h0⟩ : Fin (1 * d)) = finProdFinEquiv (0, ⟨0, hpos⟩) := by
-      ext; simp [finProdFinEquiv]
+      ext
+      simp [finProdFinEquiv]
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn,
       List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hidx, dite_eq_left h0,
       Option.getD_some]
@@ -472,58 +474,112 @@ private theorem computableInPolyTime_extractShiftedRLWECtVecWord
     polytime
   exact (haList.prod hbListOut).of_enc_eq fun _ => rfl
 
-private noncomputable def sampleApproxRLWECtVecWord (n d Q prec : ℕ) : ProbComp (List Bool) :=
+/-- Rejection-free residue modulo `Q` of `ProbComp.sampleModNat (Q.size + prec) Q` is
+`(1 / 2 ^ prec)`-close to uniform on `ZMod Q`. -/
+theorem closeTo_uniform_sampleModNat_residue (Q prec : ℕ) [NeZero Q] :
+    CloseTo (PMF.uniformOfFintype (ZMod Q))
+      ((ProbComp.eval (ProbComp.sampleModNat (Q.size + prec) Q)).map (Nat.cast : ℕ → ZMod Q))
+      ((1 : ℝ≥0∞) / 2 ^ prec) :=
+  (closeTo_uniform_sampleModNat (Q.size + prec) Q).mono <| by
+    rw [pow_add, mul_comm (2 ^ Q.size), ← ENNReal.mul_div_mul_right 1 (2 ^ prec)
+      (show (2 : ℝ≥0∞) ^ Q.size ≠ 0 by positivity) (by finiteness), one_mul]
+    exact ENNReal.div_le_div_right (by exact_mod_cast (Nat.lt_size_self Q).le) _
+
+/-- Approximate uniform sampler of `n` RLWE ciphertext coefficient pairs `(aList, bList)` over
+`ZMod Q` using `ProbComp.sampleModNat (Q.size + prec) Q`, serialized via `encPair`. -/
+@[expose] noncomputable def sampleApproxRLWECtVecWith
+    (encPair : List (List ℕ) × List (List ℕ) → List Bool)
+    (n d Q prec : ℕ) : ProbComp (List Bool) :=
   let row := OracleComp.replicate d (ProbComp.sampleModNat (Q.size + prec) Q)
   do
     let aList ← OracleComp.replicate n row
     let bList ← OracleComp.replicate n row
-    return encProd (encList (encList encNat)) (encList (encList encNat)) (aList, bList)
+    return encPair (aList, bList)
 
-private theorem closeTo_exact_approxRLWECtVecWord (n d Q prec : ℕ) [NeZero Q] :
+/-- `sampleApproxRLWECtVecWith` is `(2 * n * d / 2 ^ prec)`-close to `uniformRLWECtVecLaw`
+mapped through `encTyped` whenever `encPair` agrees with `encTyped ∘ rlweCtVecOfCoeffs`. -/
+theorem closeTo_exact_approxRLWECtVecWith (n d Q prec : ℕ) [NeZero Q]
+    (encPair : List (List ℕ) × List (List ℕ) → List Bool)
+    (encTyped : (Fin n → Ciphertext d Q) → List Bool)
+    (henc : ∀ p : (Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q),
+      encPair
+        (List.ofFn fun k => List.ofFn fun t => (p.1 k t).val,
+         List.ofFn fun k => List.ofFn fun t => (p.2 k t).val) =
+        encTyped (rlweCtVecOfCoeffs p)) :
     CloseTo
-      ((uniformRLWECtVecLaw n d Q).map encodeRLWECtVec)
-      (ProbComp.eval (sampleApproxRLWECtVecWord n d Q prec))
+      ((uniformRLWECtVecLaw n d Q).map encTyped)
+      (ProbComp.eval (sampleApproxRLWECtVecWith encPair n d Q prec))
       ((((2 * n * d : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ prec : ℝ≥0) : ℝ≥0∞) := by
   let coeffLaw : PMF (ZMod Q) :=
     (ProbComp.eval (ProbComp.sampleModNat (Q.size + prec) Q)).map (Nat.cast : ℕ → ZMod Q)
-  have hcoeff : CloseTo (PMF.uniformOfFintype (ZMod Q)) coeffLaw ((1 : ℝ≥0∞) / 2 ^ prec) :=
-    (closeTo_uniform_sampleModNat (Q.size + prec) Q).mono <| by
-      rw [pow_add, mul_comm (2 ^ Q.size), ← ENNReal.mul_div_mul_right 1 (2 ^ prec)
-        (show (2 : ℝ≥0∞) ^ Q.size ≠ 0 by positivity) (by finiteness), one_mul]
-      exact ENNReal.div_le_div_right (by exact_mod_cast (Nat.lt_size_self Q).le) _
-  have hmat := (hcoeff.iid d).iid n
+  have hmat := ((closeTo_uniform_sampleModNat_residue Q prec).iid d).iid n
   simp only [PMF.iid_eq_pi, PMF.pi_uniformOfFintype] at hmat
   have hrep := ProbComp.eval_replicateFin_map
     (ProbComp.eval_replicateFin_map (ProbComp.eval_sampleModNat_eq_map_val (Q.size + prec) Q) d) n
   simp only [ProbComp.eval_replicateFin, ProbComp.eval_map] at hrep
   let encArr : (Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q) → List Bool := fun p =>
-    encProd (encList (encList encNat)) (encList (encList encNat))
+    encPair
       (List.ofFn fun k => List.ofFn fun t => (p.1 k t).val,
        List.ofFn fun k => List.ofFn fun t => (p.2 k t).val)
-  rw [show (uniformRLWECtVecLaw n d Q).map encodeRLWECtVec =
-      (PMF.uniformOfFintype ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))).map encArr by
-        rw [uniformRLWECtVecLaw, PMF.map_comp]; rfl,
-    show ProbComp.eval (sampleApproxRLWECtVecWord n d Q prec) =
+  have hUniform : (uniformRLWECtVecLaw n d Q).map encTyped =
+      (PMF.uniformOfFintype ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))).map encArr := by
+    rw [uniformRLWECtVecLaw, PMF.map_comp]
+    exact congrArg (fun f => PMF.map f _) (funext henc).symm
+  have hSample : ProbComp.eval (sampleApproxRLWECtVecWith encPair n d Q prec) =
       ((PMF.pi fun _ : Fin n => PMF.pi fun _ : Fin d => coeffLaw).bind fun a =>
         (PMF.pi fun _ : Fin n => PMF.pi fun _ : Fin d => coeffLaw).map fun b => (a, b)).map
-        encArr by
-        unfold sampleApproxRLWECtVecWord; simp only [pmf_norm, PMF.map, hrep, coeffLaw, encArr],
-    ← PMF.uniformOfFintype_prod]
+        encArr := by
+    unfold sampleApproxRLWECtVecWith
+    simp only [pmf_norm, PMF.map, hrep, coeffLaw, encArr]
+  rw [hUniform, hSample, ← PMF.uniformOfFintype_prod]
   refine ((hmat.bind fun _ _ => hmat.map _).map encArr).mono ?_
   push_cast [ENNReal.coe_div (pow_ne_zero _ two_ne_zero)]
   simp only [div_eq_mul_inv, one_mul]
   ring_nf
   rfl
 
+/-- Uniform strict-PPT realization of `sampleApproxRLWECtVecWith` from a polynomial-time
+coefficient-pair serializer `encPair` and schedules `(n, d, Q, prec)`. -/
+theorem isPPTOn_sampleApproxRLWECtVecWith {α : Type} {input : α ↪ List Bool}
+    {encPair : α → List (List ℕ) × List (List ℕ) → List Bool}
+    {n d Q prec : α → ℕ}
+    (henc : ComputableInPolyTime
+      (fun x : α × List (List ℕ) × List (List ℕ) => encPair x.1 x.2)
+      (encProd input (encProd (encList (encList encNat)) (encList (encList encNat))))
+      encBits)
+    (hn : ComputableInPolyTime n input encUnary)
+    (hd : ComputableInPolyTime d input encUnary)
+    (hQ : ComputableInPolyTime Q input encNat)
+    (hprec : ComputableInPolyTime prec input encUnary) :
+    IsPPTOn input encBits
+      (fun a => sampleApproxRLWECtVecWith (encPair a) (n a) (d a) (Q a) (prec a)) := by
+  have hsample : IsPPTOn input encNat
+      (fun a => ProbComp.sampleModNat ((Q a).size + prec a) (Q a)) :=
+    isPPTOn_sampleModNat (by
+      have _ := ComputableInPolyTime.binary_size.comp hQ
+      realize_ppt) hQ
+  realize_ppt [sampleApproxRLWECtVecWith]
+
+private noncomputable def sampleApproxRLWECtVecWord (n d Q prec : ℕ) : ProbComp (List Bool) :=
+  sampleApproxRLWECtVecWith (encProd (encList (encList encNat)) (encList (encList encNat)))
+    n d Q prec
+
+private theorem closeTo_exact_approxRLWECtVecWord (n d Q prec : ℕ) [NeZero Q] :
+    CloseTo
+      ((uniformRLWECtVecLaw n d Q).map encodeRLWECtVec)
+      (ProbComp.eval (sampleApproxRLWECtVecWord n d Q prec))
+      ((((2 * n * d : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ prec : ℝ≥0) : ℝ≥0∞) :=
+  closeTo_exact_approxRLWECtVecWith n d Q prec
+    (encProd (encList (encList encNat)) (encList (encList encNat))) encodeRLWECtVec
+    fun _ => rfl
+
 private theorem isPPTOn_sampleApproxRLWECtVecWord {n d Q : ℕ → ℕ}
     (hn : ComputableInPolyTime n encUnary encUnary)
     (hd : ComputableInPolyTime d encUnary encUnary)
     (hQ : ComputableInPolyTime Q encUnary encNat) :
-    IsPPTOn encUnary encBits (fun κ => sampleApproxRLWECtVecWord (n κ) (d κ) (Q κ) κ) := by
-  have hsample : IsPPTOn encUnary encNat
-      (fun κ => ProbComp.sampleModNat ((Q κ).size + κ) (Q κ)) :=
-    isPPTOn_sampleModNat (by polytime) hQ
-  realize_ppt [sampleApproxRLWECtVecWord]
+    IsPPTOn encUnary encBits (fun κ => sampleApproxRLWECtVecWord (n κ) (d κ) (Q κ) κ) :=
+  isPPTOn_sampleApproxRLWECtVecWith
+    ((ComputableInPolyTime.snd _ _).encoding_comp) hn hd hQ (by realize_ppt)
 
 /-- **Hop 1 (RLWE secrecy)**: under rank-1 `DecisionModuleLWEWith`, the real HintlessPIR server
 query ensemble `hintlessQueryEnsemble` is `ComputationallyIndistinguishable` from
@@ -576,8 +632,9 @@ theorem hintlessQuery_indistinguishable_hybrid (c n w η B m Q : ℕ → ℕ) [�
     rename_i keys
     have hct := congrArg (PMF.map fun ct => encProd encBits encBits
       (Cslib.Matrix.toBinary (shiftCol0Matrix (B κ) (j κ).val keys.1), encodeRLWECtVec ct))
-      (moduleLWEPairToRLWECtVec_uniform_eq (d := 2 ^ m κ) (w := w κ) (Q := Q κ) keys.2)
-    simpa only [pmf_norm, PMF.map] using hct
+      (moduleLWEPairToRLWECtVecOf_uniform_eq (w κ) (d := 2 ^ m κ) (Q := Q κ)
+        (fun k => ((keys.2 k).val : ℤ)))
+    simpa only [moduleLWEPairToRLWECtVec, pmf_norm, PMF.map] using hct
   rwa [hL, hR] at hbind
 
 /-- **Hop 2 (LWE secrecy)**: under `DecisionLWE`, `hintlessHybridQueryEnsemble` is

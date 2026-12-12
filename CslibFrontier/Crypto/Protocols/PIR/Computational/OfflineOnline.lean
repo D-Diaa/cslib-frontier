@@ -45,9 +45,9 @@ Layer 1 lattice instantiations, tracked under `#12909`:
 ## Scope and modeling boundaries
 
 All definitions and theorems model an honest-but-curious (semi-honest) single server observing the
-database-independent CRS, client offline setup upload `setupUploadWire`, and online query wires.
-Database hints flow strictly through `hintWire : List Bool`, distinct from both the public CRS and
-client setup upload. Correctness and privacy share the exact same execution trace distribution.
-Growing-family asymptotic interfaces and honest-party machine runtime certificates remain tracked
-under `#12909`.
+database-independent CRS, client offline setup upload `setupUploadWire`, offline database hint
+`hintWire`, and online query wires. Database hints flow strictly through `hintWire : List Bool`,
+distinct from both the public CRS and client setup upload. Correctness and privacy share the exact
+same execution trace distribution. Growing-family asymptotic interfaces and honest-party machine
+runtime certificates remain tracked under `#12909`.
 -/

@@ -7,7 +7,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.LWE
-public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Basic
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Core
+
+import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Basic
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
@@ -49,11 +51,8 @@ Instantiates the unified `OfflineOnlineCPIR` interface with true offline-hint Si
 * `Cslib.Crypto.Protocols.PIR.Computational.simplePIRQueryWordLaw`,
   `Cslib.Crypto.Protocols.PIR.Computational.simplePIRSimQueryWord`: stateless per-query wire law
   and uniform wire simulator on a shared CRS `A`.
-* `Cslib.Crypto.Protocols.PIR.Computational.simplePIRStepLWEDist`,
-  `Cslib.Crypto.Protocols.PIR.Computational.extractSimplePIRCRSWord`,
-  `Cslib.Crypto.Protocols.PIR.Computational.extractSimplePIRQueryWord`,
-  `Cslib.Crypto.Protocols.PIR.Computational.computeSimplePIRQueryWord`: word-level LWE hybrid
-  reduction components.
+* `Cslib.Crypto.Protocols.PIR.Computational.simplePIRStepLWEDist`: word/typed LWE hybrid
+  reduction term for `simplePIROfflineOnline`.
 
 ## Main results
 
@@ -103,47 +102,7 @@ namespace Cslib.Crypto.Protocols.PIR.Computational
 open Cslib Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
 open scoped BigOperators _root_.Matrix NNReal
 
-/-! ### 1. Row-Vector Uniform Bit Equivalence -/
-
-private def rowVecBitsEquiv (m w : ℕ) : (Fin m → ZMod (2 ^ w)) ≃ (Fin (m * w) → Bool) where
-  toFun v k := (LWE.serializeSecret v)[k.val]'(by simp)
-  invFun b := LWE.decodeSecret m w (List.ofFn b)
-  left_inv v := by
-    have h : List.ofFn (fun k : Fin (m * w) =>
-        (LWE.serializeSecret v)[k.val]'(by simp)) =
-        LWE.serializeSecret v :=
-      List.ext_getElem (by simp) fun i _ _ => by simp
-    dsimp only
-    rw [h, LWE.decode_serializeSecret]
-  right_inv b := by
-    have hlen : (List.ofFn b).length = 1 * m * w := by simp
-    have hmat : (fun _ : Fin 1 => LWE.decodeSecret m w (List.ofFn b)) =
-        Cslib.Matrix.ofBinary 1 m w (List.ofFn b) := by
-      ext i j
-      rw [Fin.eq_zero i]
-      rfl
-    have h : LWE.serializeSecret (LWE.decodeSecret m w (List.ofFn b)) = List.ofFn b := by
-      rw [LWE.serializeSecret, hmat, Cslib.Matrix.toBinary_ofBinary hlen]
-    funext k
-    simp [h]
-
-theorem map_toBinary_rowVec_uniform (m w : ℕ) :
-    (PMF.uniformOfFintype (Fin m → ZMod (2 ^ w))).map LWE.serializeSecret =
-      BitString.uniformList (m * w) := by
-  have hfun : (LWE.serializeSecret : (Fin m → ZMod (2 ^ w)) → List Bool) =
-      List.ofFn ∘ rowVecBitsEquiv m w := by
-    funext v
-    exact (List.ext_getElem (by simp) fun i _ _ => by simp [rowVecBitsEquiv]).symm
-  rw [hfun, ← PMF.map_comp, PMF.uniformOfFintype_map_equiv (rowVecBitsEquiv m w)]
-  rfl
-
-theorem map_ofRowWord_uniformList (m w : ℕ) :
-    (BitString.uniformList (m * w)).map (LWE.decodeSecret m w) =
-      PMF.uniformOfFintype (Fin m → ZMod (2 ^ w)) := by
-  rw [← map_toBinary_rowVec_uniform m w, PMF.map_comp]
-  simp only [Function.comp_def, LWE.decode_serializeSecret, ← Function.id_def, PMF.map_id]
-
-/-! ### 2. Offline-Hint SimplePIR Protocol Definition -/
+/-! ### 1. Offline-Hint SimplePIR Protocol Definition -/
 
 /-- True offline-hint SimplePIR instantiated as an `OfflineOnlineCPIR` protocol:
 * `CRS`: public `c × n` matrix `A` over `ZMod (2 ^ w)` (`LWE.sampleMatrix`).
@@ -151,7 +110,8 @@ theorem map_ofRowWord_uniformList (m w : ℕ) :
 * `serverPreprocess`: deterministic database-dependent offline hint `H = D * A` (`r * n * w`
   bits).
 * `query` / `answer` / `reconstruct`: online `c * w` upload, `r * w` download, and rounding
-  reconstruction via `LWE.simplePIROnline*`. -/
+  reconstruction via `simplePIROnlineQuery`, `simplePIROnlineAnswer`, and
+  `simplePIROnlineReconstruct`. -/
 @[expose] noncomputable def simplePIROfflineOnline (n w η : ℕ → ℕ) (r c B : ℕ) :
     OfflineOnlineCPIR (Fin r × Fin c) (Fin (2 ^ B)) where
   CRS κ := _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ))
@@ -268,10 +228,10 @@ theorem isCorrect_simplePIROfflineOnline {n w η : ℕ → ℕ} {r c B : ℕ}
 @[expose] noncomputable def simplePIRSimQueryWord (c w : ℕ) : ProbComp (List Bool) :=
   LWE.serializeSecret <$> LWE.sampleVector c w
 
-theorem eval_simplePIRSimQueryWord_eq_sampleList (c w : ℕ) :
+private theorem eval_simplePIRSimQueryWord_eq_sampleList (c w : ℕ) :
     ProbComp.eval (simplePIRSimQueryWord c w) = ProbComp.eval (BitString.sampleList (c * w)) := by
   simp only [simplePIRSimQueryWord, ProbComp.eval_map, LWE.eval_sampleVector,
-    BitString.eval_sampleList, map_toBinary_rowVec_uniform]
+    BitString.eval_sampleList, LWE.map_toBinary_rowVec_uniform]
 
 private theorem simplePIROfflineOnline_stateless (n w η : ℕ → ℕ) (r c B κ : ℕ) :
     ∀ (crs : (simplePIROfflineOnline n w η r c B).CRS κ)
@@ -370,7 +330,7 @@ theorem simplePIROfflineOnline_multiQueryAdvantage_le (n w η : ℕ → ℕ) (r 
 
 /-- Extract the serialized CRS matrix word `Cslib.Matrix.toBinary A` from a serialized LWE
 augmented matrix `[b | A]`. -/
-@[expose] def extractSimplePIRCRSWord (c n w : ℕ) (matWord : List Bool) : List Bool :=
+def extractSimplePIRCRSWord (c n w : ℕ) (matWord : List Bool) : List Bool :=
   (List.range c).flatMap fun row =>
     (List.range n).flatMap fun col =>
       Cslib.BitString.lowBits w (Cslib.Matrix.binaryEntry (n + 1) w matWord row (col + 1))
@@ -421,7 +381,7 @@ private theorem computeSimplePIRHintWord_eq {r c B n w : ℕ} (D : Fin r × Fin 
 
 /-- Extract and add the block-scaled query offset `Δ · e_j` to column `0` of a serialized LWE
 augmented matrix `[b | A]`. -/
-@[expose] def extractSimplePIRQueryWord (c n w B j : ℕ) (matWord : List Bool) : List Bool :=
+def extractSimplePIRQueryWord (c n w B j : ℕ) (matWord : List Bool) : List Bool :=
   (List.range c).flatMap fun row =>
     Cslib.BitString.lowBits w
       (Cslib.Matrix.binaryEntry (n + 1) w matWord row 0 +
@@ -454,7 +414,7 @@ theorem extractSimplePIRQueryWord_eq {c n w B : ℕ}
     simp [hrow, hval]
 
 /-- Row residue modulo `2 ^ w` computed during `computeSimplePIRQueryWord`. -/
-@[expose] def simplePIRRowRes (n w B j : ℕ) (crsWord sWord : List Bool) (eList : List ℤ)
+private def simplePIRRowRes (n w B j : ℕ) (crsWord sWord : List Bool) (eList : List ℤ)
     (row : ℕ) : ℕ :=
   (((((List.range n).map fun col =>
     Cslib.Matrix.binaryEntry n w crsWord row col *
@@ -464,7 +424,7 @@ theorem extractSimplePIRQueryWord_eq {c n w B : ℕ}
 
 /-- Word-level executable computation of `LWE.serializeSecret (simplePIROnlineQuery B A s e j)`
 from `crsWord`, `sWord`, and error list `eList`. -/
-@[expose] def computeSimplePIRQueryWord (n w c B j : ℕ) (crsWord sWord : List Bool)
+def computeSimplePIRQueryWord (n w c B j : ℕ) (crsWord sWord : List Bool)
     (eList : List ℤ) : List Bool :=
   (List.range c).flatMap fun row =>
     Cslib.BitString.lowBits w (simplePIRRowRes n w B j crsWord sWord eList row)
@@ -514,7 +474,7 @@ private theorem eval_simplePIRQueryWordSamp_eq {n w η : ℕ → ℕ} {r c B κ 
       ProbComp.eval (simplePIRQueryWordLaw (n κ) (w κ) (η κ) c B A idx) := by
   simp only [simplePIRQueryWordSamp, simplePIRQueryWordLaw, BitString.eval_sampleList,
     ← OracleComp.map_ofFn_replicateFin, LWE.eval_sampleVector,
-    ← map_ofRowWord_uniformList (n κ) (w κ), pmf_norm, computeSimplePIRQueryWord_eq]
+    ← LWE.map_ofRowWord_uniformList (n κ) (w κ), pmf_norm, computeSimplePIRQueryWord_eq]
 
 /-- `extractSimplePIRCRSWord` is computable in uniform polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_extractSimplePIRCRSWord {α : Type} {input : α ↪ List Bool}
@@ -699,30 +659,12 @@ private theorem isPPT_simplePIRStepWordDistinguisher {n w η : ℕ → ℕ} {r c
     IsPPT encBool (simplePIRStepWordDistinguisher n w η r c B Q D fs t Adv) := by
   let encP := encProd encUnary encBits
   let encX := encProd encP (encList encBits)
-  have hnP := hn.comp (.fst encUnary encBits)
-  have hwP := hw.comp (.fst encUnary encBits)
-  have hcrs := computableInPolyTime_extractSimplePIRCRSWord c hnP hwP (.snd encUnary encBits)
-  have hhint := computableInPolyTime_computeSimplePIRHintWord D hnP hwP hcrs
   have hhist : IsPPTOn encP (encList encBits)
       (fun p => OracleComp.replicate t.val (BitString.sampleList (c * w p.1))) :=
-    (ComputableInPolyTime.sampleList (by realize_ppt)).replicate (.const t.val)
-  have hnX := hnP.comp (.fst encP (encList encBits))
-  have hwX := hwP.comp (.fst encP (encList encBits))
-  have hcrsX := hcrs.comp (.fst encP (encList encBits))
-  have hhintX := hhint.comp (.fst encP (encList encBits))
-  have hft : ComputableInPolyTime
-      (fun x : (ℕ × List Bool) × List (List Bool) =>
-        fs t (x.1.1, extractSimplePIRCRSWord c (n x.1.1) (w x.1.1) x.1.2, [],
-          computeSimplePIRHintWord (n x.1.1) (w x.1.1) D
-            (extractSimplePIRCRSWord c (n x.1.1) (w x.1.1) x.1.2), x.2))
-      encX encIdx := by
-    refine (hfs t).comp ?_
-    unfold OfflineOnlineCPIR.encAdaptiveInput
-    realize_ppt
-  have hidx := ComputableInPolyTime.finite_cases (output := encUnary) (tag := _)
-    (tagEncoding := encIdx) (branch := fun idx _ => idx.2.val) hft fun _ => .const _
-  have hqt := computableInPolyTime_extractSimplePIRQueryWord c B hnX hwX hidx
-    ((ComputableInPolyTime.snd encUnary encBits).comp (.fst encP (encList encBits)))
+    (ComputableInPolyTime.sampleList (by
+      have _ : ComputableInPolyTime (fun p : ℕ × List Bool => w p.1) encP encUnary :=
+        hw.comp (.fst encUnary encBits)
+      realize_ppt)).replicate (.const t.val)
   have htail := OfflineOnlineCPIR.isPPT_runStatelessSuffixList
     (qWordSamp := simplePIRQueryWordSamp n w η r c B)
     (isPPT_simplePIRQueryWordSamp (B := B) encIdx hn hw hη)
@@ -730,27 +672,35 @@ private theorem isPPT_simplePIRStepWordDistinguisher {n w η : ℕ → ℕ} {r c
     fun f hf => by
       obtain ⟨u, rfl⟩ := List.mem_ofFn.mp hf
       exact hfs _
+  let crsF : ℕ × List Bool → List Bool := fun p => extractSimplePIRCRSWord c (n p.1) (w p.1) p.2
+  let hintF : ℕ × List Bool → List Bool :=
+    fun p => computeSimplePIRHintWord (n p.1) (w p.1) D (crsF p)
+  have hcrs := computableInPolyTime_extractSimplePIRCRSWord c
+    (hn.comp (.fst _ _)) (hw.comp (.fst _ _)) (.snd _ _)
+  have hhint := computableInPolyTime_computeSimplePIRHintWord D
+    (hn.comp (.fst _ _)) (hw.comp (.fst _ _)) hcrs
+  have hft : ComputableInPolyTime (fun x : (ℕ × List Bool) × List (List Bool) =>
+      fs t (x.1.1, crsF x.1, [], hintF x.1, x.2)) encX encIdx := by
+    refine (hfs t).comp ?_
+    unfold OfflineOnlineCPIR.encAdaptiveInput
+    realize_ppt
+  have hidx := ComputableInPolyTime.finite_cases (output := encUnary) (tag := _)
+    (tagEncoding := encIdx) (branch := fun idx _ => idx.2.val) hft fun _ => .const _
+  have _ := computableInPolyTime_extractSimplePIRQueryWord c B
+    (hn.comp ((ComputableInPolyTime.fst _ _).comp (.fst _ _)))
+    (hw.comp ((ComputableInPolyTime.fst _ _).comp (.fst _ _))) hidx
+    ((ComputableInPolyTime.snd _ _).comp (.fst _ _))
   have hprep : ComputableInPolyTime
       (fun x : (ℕ × List Bool) × List (List Bool) =>
-        (x.1.1, extractSimplePIRCRSWord c (n x.1.1) (w x.1.1) x.1.2, ([] : List Bool),
-          computeSimplePIRHintWord (n x.1.1) (w x.1.1) D
-            (extractSimplePIRCRSWord c (n x.1.1) (w x.1.1) x.1.2),
+        (x.1.1, crsF x.1, ([] : List Bool), hintF x.1,
           x.2 ++ [extractSimplePIRQueryWord c (n x.1.1) (w x.1.1) B
-            (fs t (x.1.1, extractSimplePIRCRSWord c (n x.1.1) (w x.1.1) x.1.2, [],
-              computeSimplePIRHintWord (n x.1.1) (w x.1.1) D
-                (extractSimplePIRCRSWord c (n x.1.1) (w x.1.1) x.1.2), x.2)).2.val
-            x.1.2]))
+            (fs t (x.1.1, crsF x.1, [], hintF x.1, x.2)).2.val x.1.2]))
       encX OfflineOnlineCPIR.encAdaptiveInput := by
     unfold OfflineOnlineCPIR.encAdaptiveInput
     realize_ppt
-  have hcrsY := hcrsX.comp (.fst encX (encList encBits))
-  have hhintY := hhintX.comp (.fst encX (encList encBits))
   have hadvPrep : ComputableInPolyTime
       (fun y : ((ℕ × List Bool) × List (List Bool)) × List (List Bool) =>
-        (y.1.1.1, OfflineOnlineCPIR.encServerViewWords
-          (extractSimplePIRCRSWord c (n y.1.1.1) (w y.1.1.1) y.1.1.2, [],
-            computeSimplePIRHintWord (n y.1.1.1) (w y.1.1.1) D
-              (extractSimplePIRCRSWord c (n y.1.1.1) (w y.1.1.1) y.1.1.2), y.2)))
+        (y.1.1.1, OfflineOnlineCPIR.encServerViewWords (crsF y.1.1, [], hintF y.1.1, y.2)))
       (encProd encX (encList encBits)) encP := by
     unfold OfflineOnlineCPIR.encServerViewWords
     realize_ppt
@@ -775,18 +725,10 @@ private theorem eval_simplePIRStepWordDistinguisher_eq {n w η : ℕ → ℕ} {r
           (P := simplePIROfflineOnline n w η r c B)
           (fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)) v)) t A b) := by
   have hQeq : t.val + 1 + (Q - (t.val + 1)) = Q := by omega
-  have hrep : ProbComp.eval (OracleComp.replicate t.val (BitString.sampleList (c * w κ))) =
-      (ProbComp.eval (OfflineOnlineCPIR.runIdealLoop (simplePIRSimQueryWord c (w κ)) t.val)).map
-        List.ofFn := by
-    rw [OfflineOnlineCPIR.eval_replicate_eq_ofFn_runIdealLoop]
-    congr 1
-    induction t.val with
-    | zero => simp [OfflineOnlineCPIR.runIdealLoop]
-    | succ k ih =>
-      simp only [OfflineOnlineCPIR.runIdealLoop, pmf_norm, ih,
-        eval_simplePIRSimQueryWord_eq_sampleList]
   simp only [simplePIRStepWordDistinguisher, simplePIRStepLWEDist, extractSimplePIRCRSWord_eq,
-    computeSimplePIRHintWord_eq, pmf_norm, hrep]
+    computeSimplePIRHintWord_eq, pmf_norm,
+    OfflineOnlineCPIR.eval_replicate_eq_ofFn_runIdealLoop_of_eq
+      (eval_simplePIRSimQueryWord_eq_sampleList c (w κ)).symm]
   refine congrArg (ProbComp.eval _).bind (funext fun hist => ?_)
   have hsnoc : List.ofFn hist ++ [extractSimplePIRQueryWord c (n κ) (w κ) B
       (fs t (κ, Cslib.Matrix.toBinary A, [], Cslib.Matrix.toBinary (simplePIRHint D A),
@@ -798,16 +740,39 @@ private theorem eval_simplePIRStepWordDistinguisher_eq {n w η : ℕ → ℕ} {r
       extractSimplePIRQueryWord_eq, List.ofFn_succ_last]
     simp only [Fin.snoc_castSucc, Fin.snoc_last]
   rw [hsnoc,
-    OfflineOnlineCPIR.eval_runStatelessSuffixList_eq_ofFn
+    OfflineOnlineCPIR.eval_runStatelessSuffixList_eq_ofFn_cast
       (P := simplePIROfflineOnline n w η r c B) (crs := A) (crsWord := Cslib.Matrix.toBinary A)
       (hintWire := Cslib.Matrix.toBinary (simplePIRHint D A))
       (fun i => eval_simplePIRQueryWordSamp_eq A i)
       (fun k h => hfs k A [] (Cslib.Matrix.toBinary (simplePIRHint D A)) h)
-      (t.val + 1) (Q - (t.val + 1)) hQeq.le _]
-  simp only [pmf_norm, OfflineOnlineCPIR.encodeMultiQueryServerView, Cslib.Matrix.encBinary]
-  refine congrArg (ProbComp.eval _).bind (funext fun qs => ?_)
-  rw [OfflineOnlineCPIR.ofFn_cast_eq hQeq qs]
+      (t.val + 1) (Q - (t.val + 1)) hQeq _,
+    PMF.bind_map]
   rfl
+
+/-- Direct efficiency witness for `simplePIRStepLWEDist`. -/
+private theorem isPPT_simplePIRStepLWEDist {n w η : ℕ → ℕ} {r c B Q : ℕ}
+    (encIdx : Fin r × Fin c ↪ List Bool) (D : Fin r × Fin c → Fin (2 ^ B))
+    (hn : ComputableInPolyTime n encUnary encUnary)
+    (hw : ComputableInPolyTime w encUnary encUnary)
+    (hη : ComputableInPolyTime η encUnary encUnary)
+    (strat : ∀ κ, AdaptiveQueryStrategy (simplePIROfflineOnline n w η r c B) κ Q)
+    (hstrat : OfflineOnlineCPIR.AdaptiveQueryStrategy.IsPolyTime
+      (fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)) encIdx strat)
+    (t : Fin Q) {Adv : Crypto.Distinguisher} (hAdv : IsPPT encBool Adv) :
+    LWE.Distinguisher.IsPPT (n := n) (m := fun _ => c) (w := w)
+      (fun κ A b => simplePIRStepLWEDist n w η r c B κ Q D (strat κ)
+        (fun v => Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView
+          (P := simplePIROfflineOnline n w η r c B)
+          (fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)) v)) t A b) := by
+  choose fs hfs_pt hfs_eq using hstrat
+  have hW : LWE.Distinguisher.IsPPT (n := n) (m := fun _ => c) (w := w)
+      (fun κ A b => simplePIRStepWordDistinguisher n w η r c B Q D fs t Adv κ
+        (Cslib.Matrix.toBinary (LWE.augmentedMatrix A b))) :=
+    (isPPT_simplePIRStepWordDistinguisher encIdx D hn hw hη hfs_pt t hAdv).on.preprocess
+      (prepare := LWE.Input.words) (ComputableInPolyTime.of_eq fun _ => rfl)
+  exact hW.congr fun x =>
+    eval_simplePIRStepWordDistinguisher_eq (fun k A s hw h => hfs_eq k x.secParam A s hw h)
+      t Adv x.matrix x.target
 
 /-- **Asymptotic uniform strict-PPT multi-query adaptive privacy of `simplePIROfflineOnline`**:
 under `DecisionLWE` with `c` samples and centered-binomial noise `LWE.noiseLaw (w κ) (η κ)`, and
@@ -823,36 +788,13 @@ theorem isMultiQueryCompPrivate_simplePIROfflineOnline {n w η : ℕ → ℕ} {r
     (simplePIROfflineOnline n w η r c B).IsMultiQueryCompPrivate
       (fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)) encIdx D Q := by
   intro strat₀ strat₁ h0 h1 Adv hAdv
-  choose fs₀ hfs₀_pt hfs₀_eq using h0
-  choose fs₁ hfs₁_pt hfs₁_eq using h1
-  let encCRS : ∀ κ, (simplePIROfflineOnline n w η r c B).CRS κ ↪ List Bool :=
-    fun κ => Cslib.Matrix.encBinary c (n κ) (w κ)
-  let stepAdv (fs : (k : Fin Q) →
-      ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
-      (t : Fin Q) (κ : ℕ) : ℝ≥0 :=
-    Game.advantage
-      (distinguishingGame (LWE.realEnsemble n (fun _ => c) w
-        (fun k => LWE.noiseLaw (w k) (η k)) κ)
-        (simplePIRStepWordDistinguisher n w η r c B Q D fs t Adv κ))
-      (distinguishingGame (LWE.uniformEnsemble n (fun _ => c) w κ)
-        (simplePIRStepWordDistinguisher n w η r c B Q D fs t Adv κ))
-  have hterm (strat : ∀ κ, AdaptiveQueryStrategy (simplePIROfflineOnline n w η r c B) κ Q)
-      (fs : (k : Fin Q) →
-        ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
-      (hfs_eq : ∀ k κ A s hw h,
-        fs k (κ, encCRS κ A, s, hw, List.ofFn h) = (strat κ).choose k A s hw h)
-      (κ : ℕ) (t : Fin Q) :
-      LWE.advantage (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
-          (PMF.pi fun _ : Fin c => LWE.noiseLaw (w κ) (η κ))
-          (simplePIRStepLWEDist n w η r c B κ Q D (strat κ)
-            (fun v => Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS v)) t) =
-        stepAdv fs t κ := by
-    dsimp only [stepAdv]
-    rw [LWE.distinguishingGame_realEnsemble, LWE.distinguishingGame_uniformEnsemble]
-    unfold LWE.advantage LWE.realGame LWE.randomGame LWE.Distinguisher.ofWords
-    simp only [LWE.eval_realExperiment, LWE.eval_randomExperiment,
-      eval_simplePIRStepWordDistinguisher_eq (fun k A s hw h => hfs_eq k κ A s hw h) t Adv]
-    rfl
+  let encCRS (κ : ℕ) := Cslib.Matrix.encBinary c (n κ) (w κ)
+  let AdvV (κ : ℕ) (v : ServerView (simplePIROfflineOnline n w η r c B) κ Q) :=
+    Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView (P := simplePIROfflineOnline n w η r c B)
+      encCRS v)
+  let stepD (strat : ∀ κ, AdaptiveQueryStrategy (simplePIROfflineOnline n w η r c B) κ Q)
+      (t : Fin Q) : LWE.Distinguisher n (fun _ => c) w :=
+    fun κ A b => simplePIRStepLWEDist n w η r c B κ Q D (strat κ) (AdvV κ) t A b
   have hbound (κ : ℕ) :
       Game.advantage
           (distinguishingGame
@@ -861,21 +803,30 @@ theorem isMultiQueryCompPrivate_simplePIROfflineOnline {n w η : ℕ → ℕ} {r
           (distinguishingGame
             ((ProbComp.eval ((simplePIROfflineOnline n w η r c B).multiQueryServerView κ D Q
               (strat₁ κ))).map (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS)) (Adv κ)) ≤
-        (∑ t : Fin Q, stepAdv fs₀ t κ) + (∑ t : Fin Q, stepAdv fs₁ t κ) := by
-    simp only [distinguishingGame_eq_bind, PMF.monad_bind_eq_bind, PMF.bind_map,
-      Function.comp_def]
-    refine (simplePIROfflineOnline_multiQueryAdvantage_le n w η r c B κ Q D (strat₀ κ) (strat₁ κ)
-      (fun v => Adv κ (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS v))).trans_eq ?_
-    exact congrArg₂ (· + ·)
-      (Finset.sum_congr rfl fun t _ => hterm strat₀ fs₀ hfs₀_eq κ t)
-      (Finset.sum_congr rfl fun t _ => hterm strat₁ fs₁ hfs₁_eq κ t)
-  have hsum (fs : (k : Fin Q) →
-        ℕ × List Bool × List Bool × List Bool × List (List Bool) → Fin r × Fin c)
-      (hfs_pt : ∀ k, ComputableInPolyTime (fs k) OfflineOnlineCPIR.encAdaptiveInput encIdx) :
-      Negligible (fun κ => ∑ t : Fin Q, stepAdv fs t κ) := by
+        (∑ t : Fin Q, LWE.advantage (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
+          (PMF.pi fun _ : Fin c => LWE.noiseLaw (w κ) (η κ)) (stepD strat₀ t κ)) +
+        (∑ t : Fin Q, LWE.advantage (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
+          (PMF.pi fun _ : Fin c => LWE.noiseLaw (w κ) (η κ)) (stepD strat₁ t κ)) := by
+    have hbind (st : AdaptiveQueryStrategy (simplePIROfflineOnline n w η r c B) κ Q) :
+        distinguishingGame
+            ((ProbComp.eval ((simplePIROfflineOnline n w η r c B).multiQueryServerView
+              κ D Q st)).map (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS)) (Adv κ) =
+          (ProbComp.eval ((simplePIROfflineOnline n w η r c B).multiQueryServerView
+            κ D Q st)).bind fun v => ProbComp.eval (AdvV κ v) := by
+      rw [distinguishingGame_eq_bind]
+      simp only [PMF.monad_bind_eq_bind, PMF.bind_map, Function.comp_def]
+      rfl
+    rw [hbind (strat₀ κ), hbind (strat₁ κ)]
+    exact simplePIROfflineOnline_multiQueryAdvantage_le n w η r c B κ Q D (strat₀ κ) (strat₁ κ)
+      (AdvV κ)
+  have hsum (strat : ∀ κ, AdaptiveQueryStrategy (simplePIROfflineOnline n w η r c B) κ Q)
+      (hstrat : OfflineOnlineCPIR.AdaptiveQueryStrategy.IsPolyTime encCRS encIdx strat) :
+      Negligible (fun κ => ∑ t : Fin Q, LWE.advantage
+        (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
+        (PMF.pi fun _ : Fin c => LWE.noiseLaw (w κ) (η κ)) (stepD strat t κ)) := by
     rw [← Finset.sum_fn]
     exact Negligible.sum Finset.univ fun t _ =>
-      hLWE.encoded _ (isPPT_simplePIRStepWordDistinguisher encIdx D hn hw hη hfs_pt t hAdv)
-  exact negligible_of_le ((hsum fs₀ hfs₀_pt).add (hsum fs₁ hfs₁_pt)) hbound
+      hLWE (stepD strat t) (isPPT_simplePIRStepLWEDist encIdx D hn hw hη strat hstrat t hAdv)
+  exact negligible_of_le ((hsum strat₀ h0).add (hsum strat₁ h1)) hbound
 
 end Cslib.Crypto.Protocols.PIR.Computational

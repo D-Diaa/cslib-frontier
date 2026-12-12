@@ -299,13 +299,13 @@ theorem eval_multiQueryServerView (P : OfflineOnlineCPIR ι β) (κ : ℕ) (D : 
   ∀ κ D (is : Fin Q → ι), ProbComp.eval (P.runQueries κ D Q is) = PMF.pure (fun k => D (is k))
 
 /-- Per-database perfect `Q`-query correctness on a fixed database `D`. -/
-def IsCorrectForOn (P : OfflineOnlineCPIR ι β) (D : ι → β) (Q : ℕ) : Prop :=
+@[expose] def IsCorrectForOn (P : OfflineOnlineCPIR ι β) (D : ι → β) (Q : ℕ) : Prop :=
   ∀ κ (is : Fin Q → ι), ProbComp.eval (P.runQueries κ D Q is) = PMF.pure (fun k => D (is k))
 
 /-- `δ`-statistical `Q`-query correctness (over static sequences `is : Fin Q → ι` in `runTrace`):
 for every `κ`, `D`, and `is`, the output distribution of `runQueries` is within statistical
 distance `δ κ` of `PMF.pure (fun k => D (is k))`. -/
-def IsStatCorrectFor (P : OfflineOnlineCPIR ι β) (Q : ℕ) (δ : ℕ → ℝ≥0) : Prop :=
+@[expose] def IsStatCorrectFor (P : OfflineOnlineCPIR ι β) (Q : ℕ) (δ : ℕ → ℝ≥0) : Prop :=
   ∀ κ D (is : Fin Q → ι),
     CloseTo (ProbComp.eval (P.runQueries κ D Q is)) (PMF.pure (fun k => D (is k))) (δ κ)
 
@@ -547,7 +547,20 @@ library (registered in `assumptions.md`): for fixed `(ι, β)`, fixed database `
 query count `Q` (outside `κ`), any two polynomial-time deterministic adaptive strategy families
 `strat₀, strat₁` (observing `(crs, setupUploadWire, hintWire, priorQueryWires)` without shared
 coins/state with the distinguisher) induce `ComputationallyIndistinguishable` encoded server-view
-ensembles `ServerView P κ Q` against uniform strict-PPT distinguishers. -/
+ensembles `ServerView P κ Q` against uniform strict-PPT distinguishers.
+
+*Relation to standard assumptions.* Unlike `Q`-query static cPIR security for growing databases,
+this definition fixes `(ι, β)`, database `D`, and query count `Q` outside `κ` while letting
+queries be chosen adaptively via deterministic uniform PPT maps `(crs, setupUploadWire, hintWire,
+priorQueryWires) → ι`. For `Q = 1` on stateless protocols (`P.toOfflineOnline`), it implies
+`SingleServerCPIR.IsCompPrivate` (`isCompPrivate_of_toOfflineOnline_isMultiQueryCompPrivate_one`),
+and conversely `SingleServerCPIR.IsCompPrivate` implies it for every constant `Q` when
+`P.serverQuery` is uniform PPT (`toOfflineOnline_isMultiQueryCompPrivate_of_isCompPrivate`).
+*Plausibility.* Unconditionally satisfied by downloading all `|ι|` entries, implied by
+`SingleServerCPIR.IsChosenIndexPrivate`/`IsCompPrivate` via `toOfflineOnline`, satisfied by
+`simplePIROfflineOnline` under `DecisionLWE` and by `hintlessPIROfflineOnline` under
+`DecisionLWE` and rank-1 `DecisionModuleLWE`, and refuted by schemes whose queries or hint pads
+leak the queried index (`not_isMultiQueryCompPrivate_*`). -/
 @[expose] def IsMultiQueryCompPrivate (P : OfflineOnlineCPIR ι β)
     (encCRS : ∀ κ, P.CRS κ ↪ List Bool) (encIdx : ι ↪ List Bool)
     (D : ι → β) (Q : ℕ) : Prop :=
@@ -636,7 +649,7 @@ all `Q` online queries by i.i.d. draws from `sim crs`. -/
 
 /-- If `P.query κ cst i` leaves `cst` unchanged and has query-wire marginal `qLaw i`, then
 `runQueryLoop` factors as `(cst, runStatelessLoop)`. -/
-theorem eval_runQueryLoop_eq_runStatelessLoop {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
+private theorem eval_runQueryLoop_eq_runStatelessLoop {P : OfflineOnlineCPIR ι β} {κ Q : ℕ}
     {crs : P.CRS κ} {setupWire hintWire : List Bool} {cst : P.ClientState κ}
     {strat : AdaptiveQueryStrategy P κ Q} {qLaw : ι → ProbComp (List Bool)}
     (hq : ∀ i, (ProbComp.eval (P.query κ cst i)).map (fun (cst', _, qW) => (cst', qW)) =
@@ -794,7 +807,9 @@ theorem multiQueryAdvantage_ideal_le_sum {P : OfflineOnlineCPIR ι β} {κ Q : �
   rw [← h0, ← hQ]
   refine (Game.advantage_hybrid_le_sum hyb Q).trans_eq ?_
   rw [← Fin.sum_univ_eq_sum_range]
-  exact Finset.sum_congr rfl fun t _ => by rw [← hstep t false, ← hstep t true]; rfl
+  exact Finset.sum_congr rfl fun t _ => by
+    rw [← hstep t false, ← hstep t true]
+    rfl
 
 /-- **Generic stateless `Q`-query adaptive privacy lifting (`stateless_multiQueryAdvantage_le`)**:
 triangle inequality through `idealMultiQueryView sim` bounds `multiQueryAdvantage` by the sum of
