@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Data.Code.LTCodes.Coupling
 
+import CslibFrontier.Foundations.Data.Fin.CardFilter
 import CslibFrontier.Probability.Chernoff
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Event
@@ -99,22 +100,6 @@ private theorem uniformOfFinset_split_subset {α : Type*} [DecidableEq α] {U S 
     have hnm2 : y ∉ U \ S := fun hm => hyU (Finset.mem_sdiff.mp hm).1
     simp [hyU, hnm1, hnm2]
 
-/-- Independent product of point masses equals `PMF.pure`. -/
-private theorem pi_pure_eq_pure {ι α : Type*} [Fintype ι] [Finite α]
-    (f : ι → α) :
-    Cslib.Probability.PMF.pi (fun i => PMF.pure (f i)) = PMF.pure f := by
-  ext h
-  rw [Cslib.Probability.PMF.pi_apply, PMF.pure_apply]
-  by_cases heq : h = f
-  · subst heq
-    simp
-  · simp only [heq, ↓reduceIte]
-    obtain ⟨j, hj⟩ : ∃ j, h j ≠ f j := by
-      by_contra hall
-      push Not at hall
-      exact heq (funext hall)
-    exact Finset.prod_eq_zero (Finset.mem_univ j) (by simp [PMF.pure_apply, hj])
-
 /-- Splitting `{i ∈ S | i.val < k + 1}` at index `⟨k, hk⟩`. -/
 private theorem filter_lt_succ_eq {N : ℕ} (S : Finset (Fin N)) (k : ℕ) (hk : k < N) :
     (S.filter fun i : Fin N => i.val < k + 1) =
@@ -141,22 +126,6 @@ private theorem filter_lt_succ_eq {N : ℕ} (S : Finset (Fin N)) (k : ℕ) (hk :
     rcases Nat.lt_succ_iff_lt_or_eq.mp hlt with h | heq
     · exact h
     · exact absurd ((Fin.ext heq : i = ⟨k, hk⟩) ▸ hiS) hS
-
-/-- Independence of coordinate `j` in `PMF.pi p` for maps ignoring coordinate `j`. -/
-private theorem bind_eval_map_pi_indep {ι α γ : Type*} [Fintype ι] [Finite α]
-    (p : ι → PMF α) (j : ι) (g : α → (ι → α) → γ)
-    (hg : ∀ v y₁ y₂, (∀ i, i ≠ j → y₁ i = y₂ i) → g v y₁ = g v y₂) :
-    (p j).bind (fun v => (Cslib.Probability.PMF.pi p).map (g v)) =
-      (Cslib.Probability.PMF.pi p).map (fun y => g (y j) y) := by
-  classical
-  have hfn (v : α) (rest : ι → α) :
-      g v rest = g ((Function.update rest j v) j) (Function.update rest j v) := by
-    rw [Function.update_self]
-    exact hg v rest _ fun i hi => (Function.update_of_ne hi v rest).symm
-  have hbind := Cslib.Probability.PMF.bind_pi_function_update p j (p j)
-    (fun z => PMF.pure (g (z j) z))
-  rw [Function.update_eq_self] at hbind
-  simpa [PMF.map, Function.comp_def, hfn] using hbind
 
 /-- Existence of an intermediate `B`-element subset `R ⊆ S ⊆ U` (`R.card ≤ B ≤ U.card`). -/
 private theorem exists_subset_between_card_eq {K : ℕ} {U R : Finset (Fin K)} {B : ℕ}
@@ -332,7 +301,7 @@ private theorem coupledArrFoldAux_fst_step {K N : ℕ} (A : Finset (Fin N)) (U :
   set j : Fin N := ⟨k, hk⟩
   by_cases hj : j ∈ A
   · simp only [hj, ↓reduceIte, PMF.bind_map, Function.comp_def]
-    have hind := bind_eval_map_pi_indep (fun _ : Fin N => u) j
+    have hind := Cslib.Probability.PMF.bind_map_pi_eq_map_eval (fun _ : Fin N => u) j
       (fun v y => insert v R ∪ (A.filter fun i : Fin N => i.val < k).image y)
       fun v y₁ y₂ h => by
         congr 1
@@ -395,7 +364,7 @@ private theorem coupledArrFoldAux_snd {K N : ℕ} (A : Finset (Fin N)) (U : Fins
   | zero =>
     simp only [coupledArrFoldAux, PMF.map, PMF.pure_bind, Function.comp_apply, Nat.not_lt_zero,
       ↓reduceIte]
-    exact (pi_pure_eq_pure g).symm
+    exact (Cslib.Probability.PMF.pi_pure g).symm
   | succ k ih =>
     rw [coupledArrFoldAux, PMF.map_bind]
     have hrec : (fun p : Finset (Fin K) × (Fin N → Bool) =>
@@ -624,7 +593,7 @@ private theorem coupledRunFrom_snd {K N : ℕ} (τ : Fin N → Fin K) (B : ℕ) 
       funext j
       simp [show ¬ (s' ≤ (τ j).val ∧ (τ j).val < s') by omega]
     rw [hfn]
-    exact (pi_pure_eq_pure fun _ : Fin N => false).symm
+    exact (Cslib.Probability.PMF.pi_pure fun _ : Fin N => false).symm
   | succ m ih =>
     have hUcard : (Finset.univ \ st.processed).card = K - s' := by
       rw [card_univ_sdiff_eq, hPc]
@@ -821,6 +790,28 @@ private theorem goodHit_chernoff_le {K N : ℕ} (hK : 1 ≤ K) (μ : PMF (Finset
   rw [hset]
   exact Cslib.Probability.PMF.pi_sum_le_one_sub_mul _ score hscore hμ hδc
 
+/-! ### Splitting Ripple Runs -/
+
+/-- Split a run from the initial state after its first `a` steps. -/
+private theorem rippleRunFrom_split {K N : ℕ} (τ : Fin N → Fin K) {a n : ℕ} (han : a ≤ n) :
+    rippleRunFrom τ 0 n (rippleInit K) =
+      (rippleRunFrom τ 0 a (rippleInit K)).bind (rippleRunFrom τ a (n - a)) := by
+  have h := rippleRunFrom_add τ 0 a (n - a) (rippleInit K)
+  rwa [Nat.add_sub_cancel' han, zero_add] at h
+
+/-- A suffix run from step `a` keeps the ripple history before `a`, so an event determined by that
+history is no likelier after the suffix than before it. -/
+private theorem toOuterMeasure_bind_rippleRunFrom_le {K N : ℕ} (τ : Fin N → Fin K) (a n : ℕ)
+    (p : PMF (RippleState K)) {E : Set (RippleState K)}
+    (hE : ∀ st fin : RippleState K,
+      (∀ u : Fin K, u.val < a → fin.histRipple u = st.histRipple u) → fin ∈ E → st ∈ E) :
+    (p.bind (rippleRunFrom τ a n)).toOuterMeasure E ≤ p.toOuterMeasure E :=
+  (Cslib.Probability.PMF.toOuterMeasure_bind_le_mul_ennreal _ _ E E le_rfl
+    (fun _ _ _ => Cslib.Probability.PMF.toOuterMeasure_le_one _ _) fun st _ hst =>
+      Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun fin hfin hfE =>
+        hst (hE st fin (fun _ hu => rippleRunFrom_preserves_hist τ a n st hu hfin) hfE)).trans
+    (mul_one _).le
+
 /-! ### Step-0 Ripple Initialization Bound -/
 
 /-- Per-schedule bound for `step0_fail_le` comparing step-`0` ripple size to good-hit coins. -/
@@ -834,24 +825,15 @@ private theorem step0_per_tau_le {K N B : ℕ} (hK : 1 ≤ K) (hB1 : 1 ≤ B) (h
         else PMF.pure false).toOuterMeasure
         {g | ((Finset.univ.filter fun j : Fin N => g j = true).card : ℝ) ≤
           (1 - (1 / 2 : ℝ)) * (2 * (B : ℝ))}).toReal := by
-  have hsplit : rippleRunFrom τ 0 K (rippleInit K) =
-      (rippleRunFrom τ 0 1 (rippleInit K)).bind (rippleRunFrom τ 1 (K - 1)) := by
-    have h := rippleRunFrom_add τ 0 1 (K - 1) (rippleInit K)
-    rwa [Nat.add_sub_cancel' hK, zero_add] at h
   have h1 : (rippleRunFrom τ 0 K (rippleInit K)).toOuterMeasure
         {fin | (fin.histRipple ⟨0, hK⟩).card < B} ≤
       (rippleRunFrom τ 0 1 (rippleInit K)).toOuterMeasure
         {st | (st.histRipple ⟨0, hK⟩).card < B} := by
-    rw [hsplit]
-    refine (Cslib.Probability.PMF.toOuterMeasure_bind_le_mul_ennreal _ _ _ _ le_rfl
-      (fun _ _ _ => Cslib.Probability.PMF.toOuterMeasure_le_one _ _) fun st _ hnot =>
-        Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-          fun fin hfin (hfin_lt : (fin.histRipple ⟨0, hK⟩).card < B) => hnot ?_).trans
-      (mul_one _).le
+    rw [rippleRunFrom_split τ hK]
+    refine toOuterMeasure_bind_rippleRunFrom_le τ 1 (K - 1) _ fun st fin hhist hfin => ?_
     change (st.histRipple ⟨0, hK⟩).card < B
-    rwa [← rippleRunFrom_preserves_hist τ 1 (K - 1) st (s₀ := ⟨0, hK⟩) (by
-      dsimp
-      omega) hfin]
+    rw [← hhist ⟨0, hK⟩ Nat.one_pos]
+    exact hfin
   have h1r := ENNReal.toReal_mono (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _) h1
   refine h1r.trans ?_
   rw [← coupledRunFrom_fst τ B hB1 0 1 hK (fun u h1 h2 => by omega) (rippleInit K)
@@ -914,23 +896,6 @@ theorem step0_fail_le {K N B : ℕ} (hK : 1 ≤ K) (hBK : B < K)
 
 /-! ### Interval-Drop Chernoff Bound -/
 
-/-- Split `rippleRunFrom τ 0 K` into three stages: `[0, s+1)`, `[s+1, t+1)`, and `[t+1, K)`. -/
-private theorem rippleRunFrom_split_three {K N : ℕ} (τ : Fin N → Fin K) {s t : ℕ}
-    (hst : s < t) (htK : t < K) :
-    rippleRunFrom τ 0 K (rippleInit K) =
-      (rippleRunFrom τ 0 (s + 1) (rippleInit K)).bind fun st_s =>
-        (rippleRunFrom τ (s + 1) (t - s) st_s).bind
-          (rippleRunFrom τ (t + 1) (K - (t + 1))) := by
-  have ha := rippleRunFrom_add τ 0 (s + 1) (K - (s + 1)) (rippleInit K)
-  rw [Nat.add_sub_cancel' (by omega : s + 1 ≤ K), zero_add] at ha
-  rw [ha]
-  congr 1
-  funext st_s
-  have hc := rippleRunFrom_add τ (s + 1) (t - s) (K - (t + 1)) st_s
-  rw [show (t - s) + (K - (t + 1)) = K - (s + 1) by omega,
-    show s + 1 + (t - s) = t + 1 by omega] at hc
-  exact hc
-
 /-- If `st_s` is reachable after `s + 1` steps and `|R_s| ≥ B`, then `st_s.ripplePre.card ≥ B - 1`.
 -/
 private theorem rippleRunFrom_pre_ge_of_hist {K N s B : ℕ} (τ : Fin N → Fin K) (hsK : s < K)
@@ -962,132 +927,51 @@ private theorem rippleRunFrom_pre_ge_of_hist {K N s B : ℕ} (τ : Fin N → Fin
       Finset.card_eq_zero.mpr (Finset.not_nonempty_iff_eq_empty.mp hR)
     omega
 
-/-- Impossible short-interval drop: when `t - s < B - C_lo`, dropping from `≥ B` to `≤ C_lo` has
-outer measure `0`. -/
-private theorem interval_drop_impossible {K N s t B C_lo : ℕ} (hK : 1 ≤ K) (hst : s < t)
-    (htK : t < K) (hB1 : 1 ≤ B) (hBK : B < K - t) (hm_lt : t - s < B - C_lo)
-    (μ : PMF (Finset.Icc 1 K)) :
-    (abstractRipplePMF N hK μ).toOuterMeasure
-      {fin | B ≤ (fin.histRipple ⟨s, by omega⟩).card ∧
-        (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
-        (fin.histRipple ⟨t, htK⟩).card ≤ C_lo} = 0 := by
-  rw [abstractRipplePMF]
-  refine Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun fin hfin
-    (hE : B ≤ (fin.histRipple ⟨s, by omega⟩).card ∧
-      (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
-      (fin.histRipple ⟨t, htK⟩).card ≤ C_lo) => ?_
-  rw [PMF.mem_support_bind_iff] at hfin
-  obtain ⟨τ, _, hfin⟩ := hfin
-  rw [rippleRunFrom_split_three τ hst htK, PMF.mem_support_bind_iff] at hfin
-  obtain ⟨st_s, hst_s, hfin⟩ := hfin
-  rw [PMF.mem_support_bind_iff] at hfin
-  obtain ⟨st_t, hst_t, hfin⟩ := hfin
-  have hinv_s := rippleRunFrom_support_inv τ 0 (s + 1) (rippleInit K) (by omega)
-    Finset.card_empty (by simp [rippleInit]) hst_s
-  have hhs : st_s.histRipple ⟨s, by omega⟩ = fin.histRipple ⟨s, by omega⟩ :=
-    (rippleRunFrom_preserves_hist τ (s + 1) (t - s) st_s (s₀ := ⟨s, by omega⟩) (by
-      dsimp
-      omega)
-      hst_t).symm.trans (rippleRunFrom_preserves_hist τ (t + 1) (K - (t + 1)) st_t
-      (s₀ := ⟨s, by omega⟩) (by
-        dsimp
-        omega) hfin).symm
-  have hht : st_t.histRipple ⟨t, htK⟩ = fin.histRipple ⟨t, htK⟩ :=
-    (rippleRunFrom_preserves_hist τ (t + 1) (K - (t + 1)) st_t (s₀ := ⟨t, htK⟩)
-      (by
-        dsimp
-        omega) hfin).symm
-  have hst_s_pre := rippleRunFrom_pre_ge_of_hist τ (by omega) hst_s (hhs.symm ▸ hE.1)
-  have hBK' : ∀ u, s + 1 ≤ u → u < s + 1 + (t - s) → B < K - u := fun u h1 h2 => by omega
-  rw [← coupledRunFrom_fst τ B hB1 (s + 1) (t - s) (by omega) hBK' st_s (by simpa using hinv_s.1)
-    hinv_s.2, PMF.mem_support_map_iff] at hst_t
-  obtain ⟨res, hres, rfl⟩ := hst_t
-  have hinv_c := coupledRunFrom_support_inv τ B hB1 (s + 1) (t - s) (by omega) (by omega) hBK' st_s
-    (by simpa using hinv_s.1) hinv_s.2 hres (fun u h1 h2 => by
-      rw [← rippleRunFrom_preserves_hist τ (t + 1) (K - (t + 1)) res.1 (s₀ := u) (by omega) hfin]
-      exact hE.2.1 u (by omega) (by omega))
-  rw [show (⟨s + 1 + (t - s) - 1, by omega⟩ : Fin K) = ⟨t, htK⟩ from Fin.ext (by
-    dsimp
-    omega),
-    hht] at hinv_c
-  have := hE.2.2
-  omega
-
-/-- Continuation bound on `[s + 1, K)` conditioned on `st_s` in the support with `|R_s| ≥ B`. -/
+/-- Coupled bound on the middle stage `[s + 1, t + 1)` from a reachable `st_s` with `|R_s| ≥ B`. -/
 private theorem interval_drop_mid_le {K N s t B C_lo : ℕ} (τ : Fin N → Fin K)
     (hst : s < t) (htK : t < K) (hB1 : 1 ≤ B) (hBK : B < K - t) (hCB : C_lo < B)
-    (hm_ge : B - C_lo ≤ t - s) {st_s : RippleState K}
+    {st_s : RippleState K}
     (hst_s : st_s ∈ (rippleRunFrom τ 0 (s + 1) (rippleInit K)).support)
     (hB : B ≤ (st_s.histRipple ⟨s, by omega⟩).card) :
-    (((rippleRunFrom τ (s + 1) (t - s) st_s).bind
-        (rippleRunFrom τ (t + 1) (K - (t + 1)))).toOuterMeasure
+    (rippleRunFrom τ (s + 1) (t - s) st_s).toOuterMeasure
         {fin | B ≤ (fin.histRipple ⟨s, by omega⟩).card ∧
           (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
-          (fin.histRipple ⟨t, htK⟩).card ≤ C_lo}).toReal ≤
-      ((Cslib.Probability.PMF.pi fun j : Fin N =>
+          (fin.histRipple ⟨t, htK⟩).card ≤ C_lo} ≤
+      (Cslib.Probability.PMF.pi fun j : Fin N =>
         if s + 1 ≤ (τ j).val ∧ (τ j).val < s + 1 + (t - s) then
           coin (natRatioI (K - (τ j).val - B) (K - (τ j).val) (Nat.sub_le _ _))
         else PMF.pure false).toOuterMeasure
         {g | ((Finset.univ.filter fun j : Fin N => g j = true).card : ℝ) ≤
-          (1 - ((B - C_lo : ℕ) : ℝ) / ((t - s : ℕ) : ℝ)) * ((t - s : ℕ) : ℝ)}).toReal := by
+          ((t - s : ℕ) : ℝ) - ((B - C_lo : ℕ) : ℝ)} := by
   set m := t - s
   have hBK' : ∀ u, s + 1 ≤ u → u < s + 1 + m → B < K - u := fun u h1 h2 => by omega
   have hinv_s := rippleRunFrom_support_inv τ 0 (s + 1) (rippleInit K) (by omega)
     Finset.card_empty (by simp [rippleInit]) hst_s
   have hst_s_pre := rippleRunFrom_pre_ge_of_hist τ (by omega) hst_s hB
-  have hthresh : (1 - ((B - C_lo : ℕ) : ℝ) / (m : ℝ)) * (m : ℝ) = ((m - (B - C_lo) : ℕ) : ℝ) := by
-    have hm0 : (m : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-    rw [Nat.cast_sub hm_ge]
-    field_simp [hm0]
-  have hmid : ((rippleRunFrom τ (s + 1) m st_s).bind
-        (rippleRunFrom τ (t + 1) (K - (t + 1)))).toOuterMeasure
-        {fin | B ≤ (fin.histRipple ⟨s, by omega⟩).card ∧
-          (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
-          (fin.histRipple ⟨t, htK⟩).card ≤ C_lo} ≤
-      (rippleRunFrom τ (s + 1) m st_s).toOuterMeasure
-        {st_t | (∀ u : Fin K, s < u.val → u.val ≤ t → (st_t.histRipple u).card < B) ∧
-          (st_t.histRipple ⟨t, htK⟩).card ≤ C_lo} := by
-    refine (Cslib.Probability.PMF.toOuterMeasure_bind_le_mul_ennreal _ _
-      {st_t | (∀ u : Fin K, s < u.val → u.val ≤ t → (st_t.histRipple u).card < B) ∧
-        (st_t.histRipple ⟨t, htK⟩).card ≤ C_lo} _ le_rfl
-      (fun _ _ _ => Cslib.Probability.PMF.toOuterMeasure_le_one _ _) fun st_t _ hnot =>
-        Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-          fun fin hfin (hE : B ≤ (fin.histRipple ⟨s, by omega⟩).card ∧
-            (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
-            (fin.histRipple ⟨t, htK⟩).card ≤ C_lo) => hnot ⟨fun u h1 h2 => by
-          rw [← rippleRunFrom_preserves_hist τ (t + 1) (K - (t + 1)) st_t (s₀ := u) (by omega) hfin]
-          exact hE.2.1 u h1 h2, by
-          rw [← rippleRunFrom_preserves_hist τ (t + 1) (K - (t + 1)) st_t (s₀ := ⟨t, htK⟩)
-            (by
-              dsimp
-              omega) hfin]
-          exact hE.2.2⟩).trans (mul_one _).le
-  refine (ENNReal.toReal_mono (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _) hmid).trans ?_
   rw [← coupledRunFrom_fst τ B hB1 (s + 1) m (by omega) hBK' st_s (by simpa using hinv_s.1)
     hinv_s.2, PMF.toOuterMeasure_map_apply,
     ← coupledRunFrom_snd τ B hB1 (s + 1) m (by omega) hBK' st_s (by simpa using hinv_s.1) hinv_s.2,
     PMF.toOuterMeasure_map_apply]
-  refine Cslib.Probability.PMF.toOuterMeasure_toReal_mono_on_support _ fun res hsup hcond => ?_
+  refine PMF.toOuterMeasure_mono _ fun res ⟨hcond, hsup⟩ => ?_
   have hinv_c := coupledRunFrom_support_inv τ B hB1 (s + 1) m (by omega) (by omega) hBK' st_s
-    (by simpa using hinv_s.1) hinv_s.2 hsup fun u h1 h2 => hcond.1 u (by omega) (by omega)
+    (by simpa using hinv_s.1) hinv_s.2 hsup fun u h1 h2 => hcond.2.1 u (by omega) (by omega)
   rw [show (⟨s + 1 + m - 1, by omega⟩ : Fin K) = ⟨t, htK⟩ from Fin.ext (by
     dsimp
     omega)]
     at hinv_c
   have hsub := coupledRunFrom_snd_filter_le τ B hB1 (s + 1) m (by omega) hBK' st_s
     (by simpa using hinv_s.1) hinv_s.2 hsup
+  have hnat : (Finset.univ.filter fun j : Fin N => res.2 j = true).card + (B - C_lo) ≤ m := by
+    have := hcond.2.2
+    omega
   change ((Finset.univ.filter fun j : Fin N => res.2 j = true).card : ℝ) ≤
-    (1 - ((B - C_lo : ℕ) : ℝ) / (m : ℝ)) * (m : ℝ)
-  rw [hthresh]
-  exact_mod_cast (by
-    have := hcond.2
-    omega :
-    (Finset.univ.filter fun j : Fin N => res.2 j = true).card ≤ m - (B - C_lo))
+    (m : ℝ) - ((B - C_lo : ℕ) : ℝ)
+  rw [le_sub_iff_add_le]
+  exact_mod_cast hnat
 
-/-- Per-schedule bound for `interval_drop_prob_le` via `toOuterMeasure_bind_le_mul_ennreal`. -/
+/-- Per-schedule bound for `interval_drop_prob_le`. -/
 private theorem interval_drop_per_tau_le {K N s t B C_lo : ℕ} (τ : Fin N → Fin K)
-    (hst : s < t) (htK : t < K) (hB1 : 1 ≤ B) (hBK : B < K - t) (hCB : C_lo < B)
-    (hm_ge : B - C_lo ≤ t - s) :
+    (hst : s < t) (htK : t < K) (hB1 : 1 ≤ B) (hBK : B < K - t) (hCB : C_lo < B) :
     ((rippleRunFrom τ 0 K (rippleInit K)).toOuterMeasure
       {fin | B ≤ (fin.histRipple ⟨s, by omega⟩).card ∧
         (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
@@ -1097,47 +981,27 @@ private theorem interval_drop_per_tau_le {K N s t B C_lo : ℕ} (τ : Fin N → 
           coin (natRatioI (K - (τ j).val - B) (K - (τ j).val) (Nat.sub_le _ _))
         else PMF.pure false).toOuterMeasure
         {g | ((Finset.univ.filter fun j : Fin N => g j = true).card : ℝ) ≤
-          (1 - ((B - C_lo : ℕ) : ℝ) / ((t - s : ℕ) : ℝ)) * ((t - s : ℕ) : ℝ)}).toReal := by
-  let T := (Cslib.Probability.PMF.pi fun j : Fin N =>
-    if s + 1 ≤ (τ j).val ∧ (τ j).val < s + 1 + (t - s) then
-      coin (natRatioI (K - (τ j).val - B) (K - (τ j).val) (Nat.sub_le _ _))
-    else PMF.pure false).toOuterMeasure
-    {g | ((Finset.univ.filter fun j : Fin N => g j = true).card : ℝ) ≤
-      (1 - ((B - C_lo : ℕ) : ℝ) / ((t - s : ℕ) : ℝ)) * ((t - s : ℕ) : ℝ)}
+          ((t - s : ℕ) : ℝ) - ((B - C_lo : ℕ) : ℝ)}).toReal := by
   refine ENNReal.toReal_mono (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _) ?_
-  rw [rippleRunFrom_split_three τ hst htK]
+  rw [rippleRunFrom_split τ (by omega : t + 1 ≤ K)]
+  refine (toOuterMeasure_bind_rippleRunFrom_le τ (t + 1) _ _ fun st fin hhist hfin => ?_).trans ?_
+  · obtain ⟨hs, hmid, ht⟩ := hfin
+    refine ⟨?_, fun u h1 h2 => ?_, ?_⟩
+    · rwa [← hhist ⟨s, by omega⟩ (Nat.lt_succ_of_lt hst)]
+    · rw [← hhist u (by omega)]
+      exact hmid u h1 h2
+    · rwa [← hhist ⟨t, htK⟩ (Nat.lt_succ_self t)]
+  rw [rippleRunFrom_split τ (by omega : s + 1 ≤ t + 1), Nat.add_sub_add_right]
   refine (Cslib.Probability.PMF.toOuterMeasure_bind_le_mul_ennreal _ _
-    (rippleRunFrom τ 0 (s + 1) (rippleInit K)).support _
-    (Cslib.Probability.PMF.toOuterMeasure_le_one _ _) (fun st_s hst_s _ => ?_)
-    fun _ ha hna => absurd ha hna).trans (one_mul _).le
-  by_cases hB : B ≤ (st_s.histRipple ⟨s, by omega⟩).card
-  · have hr := interval_drop_mid_le τ hst htK hB1 hBK hCB hm_ge hst_s hB
-    have hof := ENNReal.ofReal_le_ofReal hr
-    rwa [ENNReal.ofReal_toReal (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _),
-      ENNReal.ofReal_toReal (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _)] at hof
-  · have h0 : ((rippleRunFrom τ (s + 1) (t - s) st_s).bind
-        (rippleRunFrom τ (t + 1) (K - (t + 1)))).toOuterMeasure
-        {fin | B ≤ (fin.histRipple ⟨s, by omega⟩).card ∧
-          (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
-          (fin.histRipple ⟨t, htK⟩).card ≤ C_lo} = 0 :=
-      Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun fin hfin
-        (hE : B ≤ (fin.histRipple ⟨s, by omega⟩).card ∧
-          (∀ u : Fin K, s < u.val → u.val ≤ t → (fin.histRipple u).card < B) ∧
-          (fin.histRipple ⟨t, htK⟩).card ≤ C_lo) => hB (by
-            rw [PMF.mem_support_bind_iff] at hfin
-            obtain ⟨st_t, hst_t, hfin⟩ := hfin
-            have h1 := rippleRunFrom_preserves_hist τ (s + 1) (t - s) st_s (s₀ := ⟨s, by omega⟩)
-              (by
-                dsimp
-                omega) hst_t
-            have h2 := rippleRunFrom_preserves_hist τ (t + 1) (K - (t + 1)) st_t
-              (s₀ := ⟨s, by omega⟩) (by
-                dsimp
-                omega) hfin
-            rw [← h1, ← h2]
-            exact hE.1)
-    rw [h0]
-    exact bot_le
+    {st : RippleState K | B ≤ (st.histRipple ⟨s, by omega⟩).card} _
+    (Cslib.Probability.PMF.toOuterMeasure_le_one _ _)
+    (fun st_s hst_s hB => interval_drop_mid_le τ hst htK hB1 hBK hCB (st_s := st_s) hst_s hB)
+    fun st_s _ hB => Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+      fun fin hfin hE => hB ?_).trans (one_mul _).le
+  change B ≤ (st_s.histRipple ⟨s, by omega⟩).card
+  rw [← rippleRunFrom_preserves_hist τ (s + 1) (t - s) st_s (s₀ := ⟨s, by omega⟩)
+    (Nat.lt_succ_self s) hfin]
+  exact hE.1
 
 /-- Lower bound on the expected number of good hits over `(s, t]` when every step has rate `≥ 1`. -/
 private theorem interval_goodHit_mean_ge {K N s t B : ℕ} (hK : 1 ≤ K) (hst : s < t) (htK : t < K)
@@ -1146,19 +1010,11 @@ private theorem interval_goodHit_mean_ge {K N s t B : ℕ} (hK : 1 ≤ K) (hst :
       (1 : ℝ) ≤ (N : ℝ) * (releaseTimePMF hK μ u).toReal *
         (((K - u.val - B : ℕ) : ℝ) / ((K - u.val : ℕ) : ℝ))) :
     ((t - s : ℕ) : ℝ) ≤ (N : ℝ) * (goodHitPMF hK μ (s + 1) (t - s) B true).toReal := by
-  set m := t - s
+  set m := t - s with hm
   rw [goodHitPMF_true_toReal, Finset.mul_sum]
   have hcard :
       (Finset.univ.filter fun r : Fin K => s + 1 ≤ r.val ∧ r.val < s + 1 + m).card = m := by
-    have hbij : (Finset.univ.filter fun r : Fin K => s + 1 ≤ r.val ∧ r.val < s + 1 + m).card =
-        (Finset.Ico (s + 1) (s + 1 + m)).card :=
-      Finset.card_bij (fun r _ => r.val) (fun r hr => by
-        simp only [Finset.mem_filter, Finset.mem_Ico] at hr ⊢
-        exact hr.2)
-        (fun _ _ _ _ h => Fin.ext h) (fun a ha => by
-          simp only [Finset.mem_Ico] at ha
-          exact ⟨⟨a, by omega⟩, by simp [show s < a by omega, ha.2], rfl⟩)
-    rw [hbij, Nat.card_Ico]
+    rw [Fin.card_filter_val_Ico (by omega : s + 1 + m ≤ K)]
     omega
   calc (m : ℝ) = ∑ _r ∈ Finset.univ.filter (fun r : Fin K => s + 1 ≤ r.val ∧ r.val < s + 1 + m),
         (1 : ℝ) := by rw [Finset.sum_const, hcard, nsmul_eq_mul, mul_one]
@@ -1192,27 +1048,21 @@ theorem interval_drop_prob_le {K N s t B C_lo : ℕ} (hK : 1 ≤ K) (hst : s < t
         (fin.histRipple ⟨t, htK⟩).card ≤ C_lo}).toReal ≤
       Real.exp (-(((B - C_lo : ℕ) : ℝ) ^ 2 / (2 * ((t - s : ℕ) : ℝ)))) := by
   have hB1 : 1 ≤ B := by omega
-  by_cases hm_lt : t - s < B - C_lo
-  · rw [interval_drop_impossible hK hst htK hB1 hBK hm_lt μ, ENNReal.toReal_zero]
-    exact (Real.exp_pos _).le
-  · push Not at hm_lt
-    set m := t - s
-    set δ_c : ℝ := ((B - C_lo : ℕ) : ℝ) / (m : ℝ)
-    have hδc : 0 ≤ δ_c := by positivity
-    rw [abstractRipplePMF, Cslib.Probability.PMF.toOuterMeasure_bind_toReal]
-    refine (Finset.sum_le_sum fun τ _ =>
-      mul_le_mul_of_nonneg_left (interval_drop_per_tau_le τ hst htK hB1 hBK hCB hm_lt)
-        ENNReal.toReal_nonneg).trans ?_
-    rw [← Cslib.Probability.PMF.toOuterMeasure_bind_toReal,
-      ← Cslib.Probability.PMF.pi_bind (kernel := fun (_ : Fin N) (r : Fin K) =>
-        if s + 1 ≤ r.val ∧ r.val < s + 1 + m then
-          coin (natRatioI (K - r.val - B) (K - r.val) (Nat.sub_le _ _))
-        else PMF.pure false)]
-    have hmean := interval_goodHit_mean_ge hK hst htK μ hrate
-    have hch := goodHit_chernoff_le (N := N) hK μ (s + 1) m B hmean hδc
-    refine hch.trans (Real.exp_le_exp.mpr (le_of_eq ?_))
-    have hm0 : (m : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-    dsimp [δ_c, m]
-    field_simp [hm0]
+  have hm0 : ((t - s : ℕ) : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+  rw [abstractRipplePMF, Cslib.Probability.PMF.toOuterMeasure_bind_toReal]
+  refine (Finset.sum_le_sum fun τ _ =>
+    mul_le_mul_of_nonneg_left (interval_drop_per_tau_le τ hst htK hB1 hBK hCB)
+      ENNReal.toReal_nonneg).trans ?_
+  rw [← Cslib.Probability.PMF.toOuterMeasure_bind_toReal,
+    ← Cslib.Probability.PMF.pi_bind (kernel := fun (_ : Fin N) (r : Fin K) =>
+      if s + 1 ≤ r.val ∧ r.val < s + 1 + (t - s) then
+        coin (natRatioI (K - r.val - B) (K - r.val) (Nat.sub_le _ _))
+      else PMF.pure false)]
+  have hch := goodHit_chernoff_le (N := N) hK μ (s + 1) (t - s) B
+    (interval_goodHit_mean_ge hK hst htK μ hrate)
+    (by positivity : (0 : ℝ) ≤ ((B - C_lo : ℕ) : ℝ) / ((t - s : ℕ) : ℝ))
+  rw [sub_mul, one_mul, div_mul_cancel₀ _ hm0] at hch
+  refine hch.trans (Real.exp_le_exp.mpr (le_of_eq ?_))
+  field_simp
 
 end Cslib.Code.LTCodes

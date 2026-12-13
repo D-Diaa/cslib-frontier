@@ -12,7 +12,6 @@ public import CslibFrontier.Foundations.Data.Code.LTCodes.Peeling
 
 import CslibFrontier.Foundations.Data.Code.LTCodes.Coverage
 import CslibFrontier.Foundations.Data.Code.LTCodes.Recovery
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Union
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FieldSimp
@@ -70,24 +69,6 @@ theorem lt_robustSoliton_recovery {K N : ℕ} {R δ : ℝ}
     ((ltGraphPMF N (robustSolitonPMF hK hδ hδR)).toOuterMeasure
       {G | ¬ ltPeelComplete G}).toReal ≤ δ := by
   rw [ltGraphPMF_peelFail_eq_abstractRippleFail hK]
-  set L_final := ⌊R / (4 * Real.log (R / δ))⌋₊
-  set P := abstractRipplePMF N hK (robustSolitonPMF hK hδ hδR)
-  let Ev : Fin 2 → Set (RippleState K) := fun i =>
-    match i with
-    | ⟨0, _⟩ => {fin | ∃ s : Fin K, s.val ≤ K - L_final ∧ ¬ (fin.histRipple s).Nonempty}
-    | ⟨1, _⟩ => {fin | ∃ s : Fin K, K - L_final < s.val ∧ ¬ (fin.histRipple s).Nonempty}
-  have hsub : {fin : RippleState K | ∃ s : Fin K, ¬ (fin.histRipple s).Nonempty} ⊆
-      ⋃ i ∈ (Finset.univ : Finset (Fin 2)), Ev i := by
-    intro fin ⟨s, hs⟩
-    by_cases hle : s.val ≤ K - L_final
-    · exact Set.mem_biUnion (Finset.mem_univ (0 : Fin 2)) ⟨s, hle, hs⟩
-    · exact Set.mem_biUnion (Finset.mem_univ (1 : Fin 2)) ⟨s, lt_of_not_ge hle, hs⟩
-  have hsplit : (P.toOuterMeasure {fin | ∃ s : Fin K, ¬ (fin.histRipple s).Nonempty}).toReal ≤
-      (P.toOuterMeasure (Ev 0)).toReal + (P.toOuterMeasure (Ev 1)).toReal := by
-    have hle := (ENNReal.toReal_mono (Cslib.Probability.PMF.toOuterMeasure_ne_top P _)
-      (P.toOuterMeasure.mono hsub)).trans
-      (Cslib.Probability.PMF.toOuterMeasure_toReal_biUnion_finset_le P Finset.univ Ev)
-    rwa [Fin.sum_univ_two] at hle
   have hR0 : 0 < R := by linarith
   have hK1 : (1 : ℝ) ≤ (K : ℝ) := by exact_mod_cast hK
   have hlogK : 8 ≤ Real.log (4 * (K : ℝ) ^ 2 / δ) :=
@@ -99,7 +80,10 @@ theorem lt_robustSoliton_recovery {K N : ℕ} {R δ : ℝ}
   have hLate :=
     abstractRippleFail_late_le (N := N) hK hδ hδR hlog hRK_log hR_log hN
   dsimp only at hEarly hLate
-  linarith
+  refine (Cslib.Probability.PMF.toOuterMeasure_toReal_le_add _ fun fin hfin => ?_).trans
+    ((add_le_add hEarly hLate).trans (by linarith))
+  obtain ⟨s, hs⟩ := hfin
+  exact (le_or_gt s.val _).imp (fun h => ⟨s, h, hs⟩) fun h => ⟨s, h, hs⟩
 
 /-- Parameterized finite-regime explicit peeling-decoder recovery toward [Luby2002]: over any
 additive group `[AddCommGroup F]` and input message `x : Fin K → F`, the random Robust Soliton LT

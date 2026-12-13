@@ -11,7 +11,6 @@ public import CslibFrontier.Foundations.Data.Code.LTCodes.Coupling
 
 import CslibFrontier.Foundations.Data.Code.LTCodes.Bounds
 import CslibFrontier.Foundations.Data.Code.LTCodes.Concentration
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Union
 import Mathlib.Tactic.FieldSimp
@@ -24,11 +23,12 @@ import Mathlib.Tactic.Ring
 
 This module combines the Robust Soliton release-rate lower bounds (`Bounds`) with the sequential
 Chernoff coupling (`Concentration`) to prove that the abstract LT peeling ripple stays nonempty
-throughout `[0, K - L_final]` with failure probability at most `3 * δ / 4` [Luby2002]:
+throughout `[0, K - L_final]` with failure probability at most `3 * δ / 4` [Luby2002], as a union of
+three `δ / 4` bounds:
 
-* `robustSoliton_step0_fail_le`: step-`0` ripple initialization (`Pr[|R_0| < ⌊R / 40⌋₊] ≤ δ / 4`).
-* `robustSoliton_phase1A_fail_le`: Phase 1A (`L > R`, `Pr[drop C₀ → C₁] ≤ δ / 4`).
-* `robustSoliton_ladder_fail_le`: Phase 1B dyadic ladder (`L ∈ [L_final, ⌊R⌋₊]`, `≤ δ / 4`).
+* step-`0` ripple initialization: `Pr[|R_0| < ⌊R / 40⌋₊] ≤ δ / 4`;
+* Phase 1A (`L > R`): a drop from `⌊R / 40⌋₊` to `⌊R / 80⌋₊`, union-bounded over step pairs;
+* Phase 1B dyadic ladder (`L ∈ [L_final, ⌊R⌋₊]`): drops between consecutive dyadic rungs.
 
 ## Main results
 
@@ -123,12 +123,6 @@ private theorem exists_drop_on_Ioc {K : ℕ} (fin : RippleState K) {a b t B C_lo
   have hle := Finset.le_max' S u.val huS
   omega
 
-/-- An impossible event has real-valued `toOuterMeasure` equal to `0`. -/
-private theorem toOuterMeasure_toReal_eq_zero_of_false {α : Type*} (p : PMF α) {E : Set α}
-    (hE : ∀ a, a ∉ E) : (p.toOuterMeasure E).toReal = 0 := by
-  rw [Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun a _ => hE a,
-    ENNReal.toReal_zero]
-
 /-- Union bound over `Fin K × Fin K` when each pair event has probability at most `δ / (4 K²)`. -/
 private theorem union_bound_pairs_le_quarter {K : ℕ} {α : Type*} (hK : 1 ≤ K) {δ : ℝ}
     (p : PMF α) (E : Fin K → Fin K → Set α)
@@ -190,8 +184,10 @@ private theorem guarded_drop_pair_le {K N : ℕ} {R δ : ℝ}
         ≤ Real.exp (-Real.log (4 * (K : ℝ) ^ 2 / δ)) := Real.exp_le_exp.mpr (by linarith)
       _ = δ / (4 * (K : ℝ) ^ 2) := by
         rw [Real.exp_neg, Real.exp_log (by positivity), inv_div]
-  · refine (toOuterMeasure_toReal_eq_zero_of_false _ fun _ h =>
-      hc (Set.mem_ofPred_eq.mp h).1).trans_le (by positivity)
+  · rw [Cslib.Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+      (s := {fin | hcond ∧ fin ∈ dropIntervalSet B C_lo s t}) fun _ _ h => hc h.1,
+      ENNReal.toReal_zero]
+    positivity
 
 /-- Lower-bounding `N * ltReleaseProb K (robustSoliton K R δ) L` using `N ≥ β * K`. -/
 private theorem mul_releaseProb_ge {K N L : ℕ} {R δ c : ℝ}
@@ -605,29 +601,19 @@ theorem abstractRippleFail_early_le {K N : ℕ} {R δ : ℝ}
   intro L_final
   obtain ⟨_, _, hRbig, hL_800k, _, hL_le_R, hR1K⟩ :=
     recovery_param_facts hK hδ hδR hlog hRK_log hR_lad
-  set P := abstractRipplePMF N hK (robustSolitonPMF hK hδ hδR)
-  let Ev : Fin 3 → Set (RippleState K) := fun i =>
-    match i with
-    | ⟨0, _⟩ => {fin | (fin.histRipple ⟨0, hK⟩).card < ⌊R / 40⌋₊}
-    | ⟨1, _⟩ => {fin | phase1ADrop R fin}
-    | ⟨2, _⟩ => {fin | ladderDrop R δ fin}
-  have hsub : {fin : RippleState K | ∃ s : Fin K, s.val ≤ K - L_final ∧
-      ¬ (fin.histRipple s).Nonempty} ⊆ ⋃ i ∈ (Finset.univ : Finset (Fin 3)), Ev i := by
-    intro fin hfin
-    rcases early_fail_subset hK hRbig hL_800k hL_le_R hR1K fin hfin with h | h | h
-    · exact Set.mem_biUnion (Finset.mem_univ (0 : Fin 3)) h
-    · exact Set.mem_biUnion (Finset.mem_univ (1 : Fin 3)) h
-    · exact Set.mem_biUnion (Finset.mem_univ (2 : Fin 3)) h
-  have hmono : (P.toOuterMeasure {fin | ∃ s : Fin K, s.val ≤ K - L_final ∧
-        ¬ (fin.histRipple s).Nonempty}).toReal ≤
-      ∑ i : Fin 3, (P.toOuterMeasure (Ev i)).toReal :=
-    (ENNReal.toReal_mono (Cslib.Probability.PMF.toOuterMeasure_ne_top P _)
-      (P.toOuterMeasure.mono hsub)).trans
-      (Cslib.Probability.PMF.toOuterMeasure_toReal_biUnion_finset_le P Finset.univ Ev)
-  rw [Fin.sum_univ_three] at hmono
   have hE0 := robustSoliton_step0_fail_le hK hδ hδR hlog hRK_log hR_lad hN
   have hE1 := robustSoliton_phase1A_fail_le hK hδ hδR hlog hRK_log hR_quad hR_lad hN
   have hE2 := robustSoliton_ladder_fail_le hK hδ hδR hlog hRK_log hR_lad hN
+  have h12 := Cslib.Probability.PMF.toOuterMeasure_toReal_le_add
+    (abstractRipplePMF N hK (robustSolitonPMF hK hδ hδR))
+    (E := {fin | phase1ADrop R fin ∨ ladderDrop R δ fin}) (s := {fin | phase1ADrop R fin})
+    (t := {fin | ladderDrop R δ fin}) fun _ => id
+  have h0 := Cslib.Probability.PMF.toOuterMeasure_toReal_le_add
+    (abstractRipplePMF N hK (robustSolitonPMF hK hδ hδR))
+    (E := {fin | ∃ s : Fin K, s.val ≤ K - L_final ∧ ¬ (fin.histRipple s).Nonempty})
+    (s := {fin | (fin.histRipple ⟨0, hK⟩).card < ⌊R / 40⌋₊})
+    (t := {fin | phase1ADrop R fin ∨ ladderDrop R δ fin})
+    fun fin hfin => early_fail_subset hK hRbig hL_800k hL_le_R hR1K fin hfin
   linarith
 
 end Cslib.Code.LTCodes
