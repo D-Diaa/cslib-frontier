@@ -2169,6 +2169,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.VertexExtremePoints
 public import CslibFrontier.Algorithms.Lean.DPLL
 public import CslibFrontier.Logics.Propositional.CNF.ThreeCNF.PolyTime
 public import CslibFrontier.Computability.Circuit.Quantum.WidthCompaction
+public import CslibFrontier.Languages.Probabilistic.RandomPermutation.TargetHit
 public import CslibFrontier.Computability.Circuit.Boolean.RossmanClique.Approximation
 public import CslibFrontier.Computability.Complexity.Classes.SBP
 public import CslibFrontier.MachineLearning.StatisticalQuery.Distributional.MVStat
