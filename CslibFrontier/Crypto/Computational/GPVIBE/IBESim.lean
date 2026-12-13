@@ -10,9 +10,11 @@ module
 public import CslibFrontier.Crypto.Computational.GPVSignature.Security
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 
+import CslibFrontier.Languages.Probabilistic.Memoize.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Languages.Probabilistic.RandomOracle
 import CslibFrontier.Languages.Probabilistic.Simulation.CloseTo
+import CslibFrontier.Probability.HockeyStick
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
@@ -401,26 +403,14 @@ private theorem gpvIBEHandler_closeTo_kSampler
     | none => exact (hk u hu).map _
   · exact (CloseTo.refl _).mono bot_le
 
-private theorem gpvMemoize_closeTo
-    (h₁ h₂ : PMF (Fin n → ZMod (2 ^ w))) {ε : ℝ≥0∞}
-    (hh : CloseTo h₁ h₂ ε) (id : ID) (hCache : List (ID × (Fin n → ZMod (2 ^ w)))) :
-    CloseTo (memoize (fun _ => h₁) id hCache) (memoize (fun _ => h₂) id hCache) ε := by
-  cases hlook : hCache.lookup id with
-  | some _ =>
-    simp only [memoize_of_some _ _ _ _ hlook]
-    exact (CloseTo.refl _).mono bot_le
-  | none =>
-    simp only [memoize_of_none _ _ _ hlook]
-    exact hh.bind_left _
-
 private theorem gpvIBEHandler_closeTo_hDist
     (h₁ h₂ : PMF (Fin n → ZMod (2 ^ w)))
     (k : (Fin n → ZMod (2 ^ w)) → PMF (Fin m → ℤ)) {ε : ℝ≥0∞}
     (hh : CloseTo h₁ h₂ ε) (q : ID ⊕ ID) (st : GPVIBEState n m w ID) :
     CloseTo (gpvIBEHandler h₁ k q st) (gpvIBEHandler h₂ k q st) ε := by
   rcases q, st with ⟨id | id, ⟨hCache, kCache⟩⟩
-  · exact (gpvMemoize_closeTo h₁ h₂ hh id hCache).bind_left _
-  · exact (gpvMemoize_closeTo h₁ h₂ hh id hCache).map _
+  · exact (closeTo_memoize _ _ id hCache hh).bind_left _
+  · exact (closeTo_memoize _ _ id hCache hh).map _
 
 private theorem gpvIBE_runWith_closeTo_kSampler {α : Type}
     (hDist : PMF (Fin n → ZMod (2 ^ w)))
@@ -508,7 +498,7 @@ private theorem gpvIBEGameCore_closeTo_hDist
       ((q_1 : ℝ≥0∞) * ε + (ε + (q_2 : ℝ≥0∞) * ε)) := by
     dsimp only [gpvIBEGameCore]
     refine h1.bind fun ⟨⟨idStar, m₀, m₁, st⟩, ⟨hCache₁, kCache₁⟩⟩ _ => ?_
-    refine (gpvMemoize_closeTo h₁ h₂ hh idStar hCache₁).bind fun ⟨uStar, hCache₁'⟩ _ => ?_
+    refine (closeTo_memoize _ _ idStar hCache₁ hh).bind fun ⟨uStar, hCache₁'⟩ _ => ?_
     refine CloseTo.bind_right _ fun ct _ => ?_
     exact (ProbOracleComp.closeTo_runWith_of_isQueryBounded
       (gpvIBEHandler_closeTo_hDist h₁ h₂ k hh) (hq.2 st ct) ⟨hCache₁', kCache₁⟩).map _
@@ -572,22 +562,6 @@ theorem gpvSyndrome_bind_right_tsum {n m w : ℕ} {α : Type}
       = c * ∑' A, μ A * err A := by
           simp_rw [← mul_assoc, mul_comm _ c, mul_assoc, ENNReal.tsum_mul_left]
     _ ≤ c * ε_syn := mul_le_mul_of_nonneg_left (gpvSyndrome_err_tsum_le D hsyn) bot_le
-
-private theorem gpvTsum_mul_le_of_closeTo {α : Type} {μ ν : PMF α} {ε : ℝ≥0∞}
-    (h : CloseTo μ ν ε) (f : α → ℝ≥0∞) (hf : ∀ a, f a ≤ 1) :
-    ∑' a, μ a * f a ≤ ∑' a, ν a * f a + ε := by
-  calc ∑' a, μ a * f a
-      ≤ ∑' a, (ν a * f a + (μ a - ν a)) := by
-        refine tsum_le_tsum fun a => ?_
-        calc μ a * f a ≤ (ν a + (μ a - ν a)) * f a := by
-              gcongr
-              exact le_add_tsub
-          _ = ν a * f a + (μ a - ν a) * f a := add_mul _ _ _
-          _ ≤ ν a * f a + (μ a - ν a) := by
-              gcongr
-              exact mul_le_of_le_one_right zero_le (hf a)
-    _ = ∑' a, ν a * f a + ∑' a, (μ a - ν a) := tsum_add
-    _ ≤ ∑' a, ν a * f a + ε := add_le_add le_rfl (closeTo_iff_tsum_tsub_le.1 h)
 
 private theorem gpvIBE_hop03_pointwise_le
     (T : GPVTrapdoor n m w Trapdoor) (D : PMF (Fin m → ℤ))
@@ -674,7 +648,7 @@ private theorem gpvIBE_hop03_apply_le
     _ = (∑' A, (μT.map Prod.fst) A * f A) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
         rw [PMF.tsum_map_mul, μT.tsum_coe, one_mul]
     _ ≤ ((∑' A, unifA A * f A) + ε_keyGen) + ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre :=
-        add_le_add (gpvTsum_mul_le_of_closeTo hkey f fun _ => min_le_left _ _) le_rfl
+        add_le_add (PMF.tsum_mul_le_add_of_closeTo hkey fun _ => min_le_left _ _) le_rfl
     _ ≤ (∑' A, unifA A * (g3 A ev + ((q_1 + q_2 + 1 : ℕ) : ℝ≥0∞) * err A)) + ε_keyGen +
           ((q_1 + q_2 : ℕ) : ℝ≥0∞) * ε_pre := by
         gcongr with A
