@@ -15,6 +15,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
+import CslibFrontier.Probability.PMF.UniformSplit
 import CslibFrontier.Probability.Product.Resample
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.SuppCases
@@ -49,8 +50,8 @@ public section
 namespace Cslib.Code.LTCodes
 
 open scoped BigOperators ENNReal
-open Cslib.Probability.PMF (coin coin_apply coin_apply_toReal uniformOfFinset
-  uniformOfFinset_apply mem_support_uniformOfFinset_iff)
+open Cslib.Probability.PMF (coin coin_apply coin_apply_toReal natRatioI uniformOfFinset
+  uniformOfFinset_apply mem_support_uniformOfFinset_iff uniformOfFinset_split_subset)
 
 /-! ### Helper Lemmas and Deterministic Padding -/
 
@@ -60,45 +61,6 @@ private theorem card_univ_sdiff_eq {K : ℕ} (P : Finset (Fin K)) :
   have hcard : (Finset.univ \ P).card = (Finset.univ : Finset (Fin K)).card - P.card := by
     finset_card [Finset.subset_univ P]
   rwa [Finset.card_univ, Fintype.card_fin] at hcard
-
-/-- Splitting a uniform draw from `U` via a coin for `U \ S` vs `S` (both nonempty). -/
-private theorem uniformOfFinset_split_subset {α : Type*} [DecidableEq α] {U S : Finset α}
-    (hSU : S ⊆ U) (hS : S.Nonempty) (hUS : (U \ S).Nonempty) :
-    uniformOfFinset U (hS.mono hSU) =
-      (coin (natRatioI (U.card - S.card) U.card (Nat.sub_le _ _))).bind
-        fun g => if g then uniformOfFinset (U \ S) hUS else uniformOfFinset S hS := by
-  have hUpos : 0 < U.card := (hS.mono hSU).card_pos
-  have hSpos : 0 < S.card := hS.card_pos
-  have hUScard : (U \ S).card = U.card - S.card := Finset.card_sdiff_of_subset hSU
-  have hUSpos : 0 < U.card - S.card := hUScard ▸ hUS.card_pos
-  have hSUc : S.card ≤ U.card := Finset.card_le_card hSU
-  ext y
-  rw [PMF.bind_apply, tsum_bool]
-  simp only [Bool.false_eq_true, ↓reduceIte, coin_apply, uniformOfFinset_apply, hUScard]
-  rw [one_sub_natRatioI (Nat.sub_le _ _) hUpos, Nat.sub_sub_self hSUc,
-    show (natRatioI (U.card - S.card) U.card (Nat.sub_le _ _) : ℝ) =
-      ((U.card - S.card : ℕ) : ℝ) / (U.card : ℝ) from rfl]
-  by_cases hyU : y ∈ U
-  · by_cases hyS : y ∈ S
-    · have hnm : y ∉ U \ S := fun hm => (Finset.mem_sdiff.mp hm).2 hyS
-      simp only [hyU, hyS, hnm, ↓reduceIte, mul_zero, add_zero]
-      rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_natCast,
-        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hSpos),
-        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUpos),
-        ← ENNReal.ofReal_mul (by positivity)]
-      congr 1
-      field_simp [(Nat.cast_pos.mpr hUpos).ne', (Nat.cast_pos.mpr hSpos).ne']
-    · have hm : y ∈ U \ S := Finset.mem_sdiff.mpr ⟨hyU, hyS⟩
-      simp only [hyU, hyS, hm, ↓reduceIte, mul_zero, zero_add]
-      rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_natCast,
-        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUSpos),
-        ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr hUpos),
-        ← ENNReal.ofReal_mul (by positivity)]
-      congr 1
-      field_simp [(Nat.cast_pos.mpr hUpos).ne', (Nat.cast_pos.mpr hUSpos).ne']
-  · have hnm1 : y ∉ S := fun hm => hyU (hSU hm)
-    have hnm2 : y ∉ U \ S := fun hm => hyU (Finset.mem_sdiff.mp hm).1
-    simp [hyU, hnm1, hnm2]
 
 /-- Splitting `{i ∈ S | i.val < k + 1}` at index `⟨k, hk⟩`. -/
 private theorem filter_lt_succ_eq {N : ℕ} (S : Finset (Fin N)) (k : ℕ) (hk : k < N) :
