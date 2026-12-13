@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.AdaptiveEve
 
 import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BipartiteGraph
-import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Probability.PMF.Expect
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -24,8 +24,6 @@ https://github.com/cslib-community/cslib-frontier/issues/13735.
 
 ## Main definitions
 
-* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.IsSeminormal`: single-query-per-turn
-  predicate `∀ r, P.stepBound r ≤ 1` used in downstream failure accounting.
 * `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.bmPrefixGoodProb`: total probability of
   intersection-free runs outside `dom(E)` on prefix fiber `(E, T_k)`.
 * `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.bmPrefixGoodQueryProb`: total probability
@@ -48,9 +46,8 @@ https://github.com/cslib-community/cslib-frontier/issues/13735.
 
 ## Scope
 
-All theorems here are unregistered intermediate steps toward `#13735`. `IsSeminormal` isolates the
-at-most-one-query-per-turn condition used by later failure-bound layers; an arbitrary-to-seminormal
-protocol reduction is not formalized here.
+All theorems here are unregistered intermediate steps toward `#13735`; no cited key-exchange
+endpoint is claimed.
 
 ## References
 
@@ -72,34 +69,7 @@ open scoped BigOperators ENNReal
 
 variable {Query Digest Msg Key : Type}
 
-/-- A protocol is in seminormal form if at most one oracle query is made in each turn. -/
-@[expose] def IsSeminormal (P : ROMKeyAgreement Query Digest Msg Key) : Prop :=
-  ∀ r : Fin P.rounds, P.stepBound r ≤ 1
-
 /-! ### Prefix Marginalization and Good-Views Graph Weights -/
-
-/-- Single-fiber marginalization of `execPrefix P P.rounds` onto `(T_k, vA, vB)`. -/
-private theorem execPrefix_truncate_fiber (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [Fintype Digest] [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
-    (k : ℕ) (hk : k ≤ P.rounds) (H : Query → Digest) (T_k : Fin k → Msg)
-    (vA : PartyRun P false k hk) (vB : PartyRun P true k hk) :
-    open scoped Classical in
-    (∑ x : (Fin P.rounds → Msg) × PartyRun P false P.rounds le_rfl ×
-        PartyRun P true P.rounds le_rfl,
-      let (T, vA', vB') := x
-      if truncateTranscript hk T = T_k ∧ vA'.truncate hk le_rfl = vA ∧
-          vB'.truncate hk le_rfl = vB then
-        (execPrefix P P.rounds le_rfl H x).toReal else 0) =
-      (execPrefix P k hk H (T_k, vA, vB)).toReal := by
-  classical
-  have heq := congrArg (fun p => (p (T_k, vA, vB)).toReal) (map_truncate_execPrefix P hk le_rfl H)
-  rw [Cslib.Probability.PMF.map_apply_toReal] at heq
-  refine (Finset.sum_congr rfl fun ⟨T, vA', vB'⟩ _ => ?_).trans heq
-  dsimp only
-  simp only [Prod.mk.injEq]
-  congr 1
-  exact propext ⟨fun ⟨h1, h2, h3⟩ => ⟨h1.symm, h2.symm, h3.symm⟩,
-    fun ⟨h1, h2, h3⟩ => ⟨h1.symm, h2.symm, h3.symm⟩⟩
 
 /-- Fixed-oracle marginalization of `execPrefix P P.rounds` onto `(T_k, vA, vB)`. -/
 theorem execPrefix_marginal_sum (P : ROMKeyAgreement Query Digest Msg Key)
@@ -116,42 +86,17 @@ theorem execPrefix_marginal_sum (P : ROMKeyAgreement Query Digest Msg Key)
     ∑ vA : PartyRun P false k hk, ∑ vB : PartyRun P true k hk,
       (execPrefix P k hk H (T_k, vA, vB)).toReal * g vA vB := by
   classical
-  let proj : (Fin P.rounds → Msg) × PartyRun P false P.rounds le_rfl ×
-      PartyRun P true P.rounds le_rfl →
-      PartyRun P false k hk × PartyRun P true k hk :=
-    fun ⟨_, vA, vB⟩ => (vA.truncate hk le_rfl, vB.truncate hk le_rfl)
-  have hgroup : (∑ T, ∑ vA, ∑ vB, if truncateTranscript hk T = T_k then
-        (execPrefix P P.rounds le_rfl H (T, vA, vB)).toReal *
-          g (vA.truncate hk le_rfl) (vB.truncate hk le_rfl) else 0) =
-      ∑ p : PartyRun P false k hk × PartyRun P true k hk,
-        ∑ x ∈ Finset.univ.filter (fun x => proj x = p),
-          let (T, vA', vB') := x
-          if truncateTranscript hk T = T_k then
-            (execPrefix P P.rounds le_rfl H (T, vA', vB')).toReal * g p.1 p.2 else 0 := by
-    have hprod : (∑ T, ∑ vA, ∑ vB, if truncateTranscript hk T = T_k then
-          (execPrefix P P.rounds le_rfl H (T, vA, vB)).toReal *
-            g (vA.truncate hk le_rfl) (vB.truncate hk le_rfl) else 0) =
-        ∑ x : (Fin P.rounds → Msg) × PartyRun P false P.rounds le_rfl ×
-            PartyRun P true P.rounds le_rfl,
-          let (T, vA', vB') := x
-          if truncateTranscript hk T = T_k then
-            (execPrefix P P.rounds le_rfl H (T, vA', vB')).toReal *
-              g (vA'.truncate hk le_rfl) (vB'.truncate hk le_rfl) else 0 := by
-      simp only [Fintype.sum_prod_type]
-    rw [hprod, ← Finset.sum_fiberwise Finset.univ proj]
-    refine Finset.sum_congr rfl fun ⟨vA, vB⟩ _ => Finset.sum_congr rfl fun ⟨T, vA', vB'⟩ hx => ?_
-    obtain ⟨rfl, rfl⟩ : vA'.truncate hk le_rfl = vA ∧ vB'.truncate hk le_rfl = vB := by
-      simpa [proj] using (Finset.mem_filter.mp hx).2
-    rfl
-  rw [hgroup, Fintype.sum_prod_type]
-  refine Finset.sum_congr rfl fun vA _ => Finset.sum_congr rfl fun vB _ => ?_
-  rw [← execPrefix_truncate_fiber P k hk H T_k vA vB, Finset.sum_mul, Finset.sum_filter]
-  refine Finset.sum_congr rfl fun ⟨T, vA', vB'⟩ _ => ?_
-  dsimp only [proj]
-  by_cases hT : truncateTranscript hk T = T_k <;>
-    by_cases hA : vA'.truncate hk le_rfl = vA <;>
-    by_cases hB : vB'.truncate hk le_rfl = vB <;>
-    simp [hT, hA, hB]
+  have hR : (∑ vA : PartyRun P false k hk, ∑ vB : PartyRun P true k hk,
+        (execPrefix P k hk H (T_k, vA, vB)).toReal * g vA vB) =
+      ∑ y : (Fin k → Msg) × PartyRun P false k hk × PartyRun P true k hk,
+        (execPrefix P k hk H y).toReal *
+          (let (T', vA', vB') := y
+           if T' = T_k then g vA' vB' else 0) := by
+    simp only [Fintype.sum_prod_type]
+    rw [Finset.sum_eq_single T_k (fun T' _ hT' => by simp [hT']) (by simp)]
+    simp
+  rw [hR, ← map_truncate_execPrefix P hk le_rfl H, Cslib.Probability.PMF.sum_map_mul]
+  simp only [Fintype.sum_prod_type, mul_ite, mul_zero]
 
 /-- Prefix fiber marginalization: any prefix-level observable `g` on `(E, T_k)` averages against
 `realRunWithCacheProb P k hk E T_k vA vB`. -/
@@ -198,17 +143,10 @@ theorem prefix_fiber_eq_realRun_sum (P : ROMKeyAgreement Query Digest Msg Key)
   refine Finset.sum_congr rfl fun vA _ => ?_
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun vB _ => ?_
-  unfold realRunWithCacheProb
-  rw [Cslib.Probability.PMF.toOuterMeasure_apply_toReal, Fintype.sum_prod_type, Finset.sum_mul]
+  rw [realRunWithCacheProb_eq_sum_H, Finset.sum_mul]
   refine Finset.sum_congr rfl fun H _ => ?_
-  rw [Finset.sum_eq_single (T_k, vA, vB)]
-  · simp only [Set.mem_ofPred_eq, and_true, fullPrefixLaw,
-      Cslib.Probability.PMF.bind_map_prodMk_apply, ENNReal.toReal_mul]
-    split_ifs <;> ring
-  · intro y _ hy
-    simp [hy]
-  · intro h
-    exact absurd (Finset.mem_univ _) h
+  simp only [fullPrefixLaw, Cslib.Probability.PMF.bind_map_prodMk_apply, ENNReal.toReal_mul]
+  split_ifs <;> ring
 
 /-- Total probability of good (intersection-free outside `E`) runs on prefix fiber `(E, T_k)`. -/
 @[expose] noncomputable def bmPrefixGoodProb (P : ROMKeyAgreement Query Digest Msg Key)
