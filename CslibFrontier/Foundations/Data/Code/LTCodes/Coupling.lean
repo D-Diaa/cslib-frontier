@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Data.Code.LTCodes.Peeling
 import CslibFrontier.Foundations.Data.Fin.CardFilter
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
+import CslibFrontier.Probability.PMF.UniformSplit
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.PMFSwap
 import Mathlib.Tactic.Tauto
@@ -35,11 +36,8 @@ on `ltGraphPMF N μ` equals the probability that the abstract ripple becomes emp
 
 ## Main results
 
-* `rippleUpdate_histRipple_eq`, `rippleUpdate_processed_eq`, `rippleUpdate_ripplePre_eq`,
-  `rippleUpdate_union_self`, `rippleUpdate_inv_of_subset`: projection, absorption, and invariant
-  lemmas for `rippleUpdate`.
-* `rippleRunFrom_preserves_hist`, `rippleRunFrom_support_inv`: history-preservation and support
-  invariants along `rippleRunFrom`.
+* `rippleUpdate_inv_of_subset`, `rippleRunFrom_preserves_hist`, `rippleRunFrom_support_inv`:
+  single-step and multi-step history-preservation and support invariants of the ripple process.
 * `ltGraphPMF_peelFail_eq_abstractRippleFail`: exact deferred-decision coupling between
   `ltGraphPMF` peeling failure and `abstractRipplePMF` ripple emptiness.
 
@@ -54,7 +52,9 @@ public section
 namespace Cslib.Code.LTCodes
 
 open scoped BigOperators ENNReal
-open Cslib.Probability.PMF (coin coin_apply uniformOfFinset mem_support_uniformOfFinset_iff)
+open Cslib.Probability.PMF (coin natRatioI one_sub_natRatioI uniformOfFinset
+  mem_support_uniformOfFinset_iff uniformPowersetCard_split
+  uniformPowersetCard_one_eq_map_singleton)
 
 /-! ### Abstract Dart-Throwing Ripple Process -/
 
@@ -122,11 +122,6 @@ theorem rippleUpdate_ripplePre_eq {K : ℕ} (t : ℕ) (st : RippleState K) (arr 
   by_cases hR : (st.ripplePre ∪ arr).Nonempty <;>
     by_cases hU : (Finset.univ \ st.processed).Nonempty <;> simp [hR, hU]
 
-/-- Absorbing `st.ripplePre` into `arr` does not change `rippleUpdate t st arr`. -/
-theorem rippleUpdate_union_self {K : ℕ} (t : ℕ) (st : RippleState K) (arr : Finset (Fin K)) :
-    rippleUpdate t st (st.ripplePre ∪ arr) = rippleUpdate t st arr := by
-  simp only [rippleUpdate, ← Finset.union_assoc, Finset.union_self]
-
 /-- Helper: erasing `x` from `R' ⊆ univ \ P` keeps `R'.erase x ⊆ univ \ insert x P`. -/
 private theorem erase_subset_sdiff_insert {K : ℕ} {P R' : Finset (Fin K)} {x : Fin K}
     (hR' : R' ⊆ Finset.univ \ P) : R'.erase x ⊆ Finset.univ \ insert x P := fun z hz => by
@@ -142,14 +137,15 @@ theorem rippleUpdate_inv_of_subset {K : ℕ} (t : ℕ) (st : RippleState K)
     (rippleUpdate t st arr).processed.card = t + 1 ∧
       (rippleUpdate t st arr).ripplePre ⊆ Finset.univ \ (rippleUpdate t st arr).processed := by
   have hRsub : st.ripplePre ∪ arr ⊆ Finset.univ \ st.processed := Finset.union_subset hRU harrU
+  have hstep {x : Fin K} (hx : x ∈ Finset.univ \ st.processed) :
+      (insert x st.processed).card = t + 1 ∧
+        (st.ripplePre ∪ arr).erase x ⊆ Finset.univ \ insert x st.processed :=
+    ⟨by rw [Finset.card_insert_of_notMem (Finset.mem_sdiff.mp hx).2, hPc],
+      erase_subset_sdiff_insert hRsub⟩
   rw [rippleUpdate_processed_eq, rippleUpdate_ripplePre_eq]
   by_cases hR : (st.ripplePre ∪ arr).Nonempty
-  · simp only [hR, ↓reduceDIte]
-    have hx := Finset.mem_sdiff.mp (hRsub (Finset.min'_mem _ hR))
-    exact ⟨by rw [Finset.card_insert_of_notMem hx.2, hPc], erase_subset_sdiff_insert hRsub⟩
-  · simp only [hR, hUne, ↓reduceDIte]
-    have hx := Finset.mem_sdiff.mp (Finset.min'_mem _ hUne)
-    exact ⟨by rw [Finset.card_insert_of_notMem hx.2, hPc], erase_subset_sdiff_insert hRsub⟩
+  · simpa only [hR, ↓reduceDIte] using hstep (hRsub (Finset.min'_mem _ hR))
+  · simpa only [hR, hUne, ↓reduceDIte] using hstep (Finset.min'_mem _ hUne)
 
 /-- Single random step of the abstract ripple process at step `t` under release schedule `τ`. -/
 @[expose] noncomputable def rippleStepPMF {K N : ℕ} (τ : Fin N → Fin K) (t : ℕ)
@@ -405,23 +401,39 @@ private theorem peelRem_congr_step {K N : ℕ} (m : ℕ) (P R : Finset (Fin K))
 
 /-! ### One-Step Deferred-Decision Factorization -/
 
+/-- Independent uniform `c j`-subsets of `U` at coordinates with `2 ≤ c j ≤ U.card`, and `∅`
+elsewhere. -/
+private noncomputable def subsetProfilePMF {K N : ℕ} (U : Finset (Fin K)) (c : Fin N → ℕ) :
+    PMF (Fin N → Finset (Fin K)) :=
+  Cslib.Probability.PMF.pi fun j =>
+    if h : 2 ≤ c j ∧ c j ≤ U.card then
+      uniformOfFinset (U.powersetCard (c j)) (Finset.powersetCard_nonempty.mpr h.2)
+    else PMF.pure ∅
+
+/-- A sample of `subsetProfilePMF U c` has coordinates inside `U`, of size `c j` when
+`2 ≤ c j ≤ U.card` and empty otherwise. -/
+private theorem mem_support_subsetProfilePMF {K N : ℕ} {U : Finset (Fin K)} {c : Fin N → ℕ}
+    {S : Fin N → Finset (Fin K)} (hS : S ∈ (subsetProfilePMF U c).support) (j : Fin N) :
+    S j ⊆ U ∧ if 2 ≤ c j ∧ c j ≤ U.card then (S j).card = c j else S j = ∅ := by
+  have hSj := (Cslib.Probability.PMF.mem_support_pi_iff _ S).mp hS j
+  split_ifs at hSj ⊢
+  · exact Finset.mem_powersetCard.mp ((mem_support_uniformOfFinset_iff _ _).mp hSj)
+  · rw [PMF.mem_support_pure_iff] at hSj
+    exact ⟨hSj ▸ Finset.empty_subset U, hSj⟩
+
+/-- Degree profile with the degree-`1` coordinates zeroed out. -/
+private def initProfile {K N : ℕ} (d : Fin N → Finset.Icc 1 K) (j : Fin N) : ℕ :=
+  if 2 ≤ (d j).val then (d j).val else 0
+
 /-- Peeling success indicator for remaining `m` steps under real uniform subsets of `univ \ P`. -/
 private noncomputable def realRemPMF {K N : ℕ} (m : ℕ) (P R : Finset (Fin K))
     (c : Fin N → ℕ) : PMF Bool :=
-  (Cslib.Probability.PMF.pi fun j : Fin N =>
-    if h : 2 ≤ c j ∧ c j ≤ (Finset.univ \ P).card then
-      uniformOfFinset ((Finset.univ \ P).powersetCard (c j))
-        (Finset.powersetCard_nonempty.mpr h.2)
-    else PMF.pure ∅).map (peelRem m P R)
+  (subsetProfilePMF (Finset.univ \ P) c).map (peelRem m P R)
 
 /-- Abstract dart-throwing completion from step `t` (`m = K - t` steps left). -/
 private noncomputable def abstractRemPMF {K N : ℕ} (hK : 1 ≤ K) (t m : ℕ) (P R : Finset (Fin K))
     (c : Fin N → ℕ) : PMF Bool :=
-  let Tail : Finset (Fin K) := Finset.univ.filter fun s : Fin K => t ≤ s.val
-  (Cslib.Probability.PMF.pi fun j : Fin N =>
-    if h : 2 ≤ c j ∧ c j ≤ Tail.card then
-      uniformOfFinset (Tail.powersetCard (c j)) (Finset.powersetCard_nonempty.mpr h.2)
-    else PMF.pure ∅).bind fun A =>
+  (subsetProfilePMF (Finset.univ.filter fun s : Fin K => t ≤ s.val) c).bind fun A =>
       match m with
       | 0 => PMF.pure true
       | m' + 1 =>
@@ -475,20 +487,20 @@ private noncomputable def splitKer {α : Type*} [DecidableEq α] (V : Finset α)
     else PMF.pure ∅
   else PMF.pure ∅
 
-/-- One-coordinate Bernoulli splitting identity for `splitKer`. -/
-private theorem coord_eq_stepCoin_bind_splitKer {α : Type*} [DecidableEq α]
-    (U V : Finset α) (v : α) {m : ℕ} (hv : v ∈ U) (hU : U.card = m + 1)
-    (hUV : U.erase v = V) (hV : V.card = m) {N : ℕ} (c : Fin N → ℕ)
-    (hc : ∀ j, c j ≤ m + 1) (j : Fin N) :
-    (if h : 2 ≤ c j ∧ c j ≤ U.card then
-      uniformOfFinset (U.powersetCard (c j)) (Finset.powersetCard_nonempty.mpr h.2)
-    else PMF.pure ∅) = (stepCoin m c hc j).bind (splitKer V v hV (c j) (hc j)) := by
+/-- Bernoulli splitting of every coordinate of `subsetProfilePMF U c` on a pivot `v ∈ U`. -/
+private theorem subsetProfilePMF_eq_bind_splitKer {K N : ℕ} (U V : Finset (Fin K)) (v : Fin K)
+    {m : ℕ} (hv : v ∈ U) (hU : U.card = m + 1) (hUV : U.erase v = V) (hV : V.card = m)
+    (c : Fin N → ℕ) (hc : ∀ j, c j ≤ m + 1) :
+    subsetProfilePMF U c = (Cslib.Probability.PMF.pi (stepCoin m c hc)).bind fun b =>
+      Cslib.Probability.PMF.pi fun j => splitKer V v hV (c j) (hc j) (b j) := by
+  rw [subsetProfilePMF, ← Cslib.Probability.PMF.pi_bind]
+  congr 1
+  funext j
   by_cases h2 : 2 ≤ c j
   · have hle : c j ≤ U.card := hU ▸ hc j
     subst hUV
     simp only [h2, hle, and_self, ↓reduceDIte, stepCoin, ↓reduceIte]
-    have hsp := uniformPowersetCard_split U hv (by omega : 1 ≤ c j) hle
-    convert hsp using 2
+    convert uniformPowersetCard_split U hv (by omega : 1 ≤ c j) hle using 2
     · simp [natRatioI, hU]
     · funext bj
       simp [splitKer, h2]
@@ -571,14 +583,10 @@ private theorem realRem_kerY_eq_map {K N m : ℕ} {U' : Finset (Fin K)} {x : Fin
     (Cslib.Probability.PMF.pi fun j =>
       if c j = 2 ∧ b j = true then PMF.pure (insert x {y j})
       else splitKer U' x hU'card (c j) (hc j) (b j)) =
-      (Cslib.Probability.PMF.pi fun j =>
-        if h : 2 ≤ stepNextC c b j ∧ stepNextC c b j ≤ U'.card then
-          uniformOfFinset (U'.powersetCard (stepNextC c b j))
-            (Finset.powersetCard_nonempty.mpr h.2)
-        else PMF.pure ∅).map (fun S j =>
+      (subsetProfilePMF U' (stepNextC c b)).map (fun S j =>
           if c j = 2 ∧ b j = true then insert x {y j}
           else if 2 ≤ c j ∧ b j = true ∧ c j ≠ 2 then insert x (S j) else S j) := by
-  rw [← Cslib.Probability.PMF.pi_map (f := fun j A =>
+  rw [subsetProfilePMF, ← Cslib.Probability.PMF.pi_map (f := fun j A =>
     if c j = 2 ∧ b j = true then insert x {y j}
     else if 2 ≤ c j ∧ b j = true ∧ c j ≠ 2 then insert x A else A)]
   congr 1
@@ -602,22 +610,15 @@ private theorem realRem_kerY_eq_map {K N m : ℕ} {U' : Finset (Fin K)} {x : Fin
 /-- Support-property helper for `realRemPMF_step`. -/
 private theorem realRem_next_support {K N : ℕ} {U' : Finset (Fin K)} {c : Fin N → ℕ}
     {b : Fin N → Bool} {S : Fin N → Finset (Fin K)}
-    (hS : S ∈ (Cslib.Probability.PMF.pi fun j =>
-      if h : 2 ≤ stepNextC c b j ∧ stepNextC c b j ≤ U'.card then
-        uniformOfFinset (U'.powersetCard (stepNextC c b j))
-          (Finset.powersetCard_nonempty.mpr h.2)
-      else PMF.pure ∅).support) :
+    (hS : S ∈ (subsetProfilePMF U' (stepNextC c b)).support) :
     (∀ j, S j ⊆ U' ∧ (S j = ∅ ∨ 2 ≤ (S j).card)) ∧
       (∀ j, c j = 2 ∧ b j = true → S j = ∅) := by
   refine ⟨fun j => ?_, fun j hrel => ?_⟩
-  · have hSj := (Cslib.Probability.PMF.mem_support_pi_iff _ S).mp hS j
+  · obtain ⟨hsub, hSj⟩ := mem_support_subsetProfilePMF hS j
     split_ifs at hSj with h
-    · rw [mem_support_uniformOfFinset_iff, Finset.mem_powersetCard] at hSj
-      exact ⟨hSj.1, Or.inr (hSj.2 ▸ h.1)⟩
-    · rw [PMF.mem_support_pure_iff] at hSj
-      exact ⟨hSj ▸ Finset.empty_subset U', Or.inl hSj⟩
-  · have hSj := (Cslib.Probability.PMF.mem_support_pi_iff _ S).mp hS j
-    simpa [stepNextC, hrel] using hSj
+    · exact ⟨hsub, Or.inr (hSj ▸ h.1)⟩
+    · exact ⟨hsub, Or.inl hSj⟩
+  · simpa [stepNextC, hrel] using (mem_support_subsetProfilePMF hS j).2
 
 /-- Factoring `splitKer` through a uniform choice `yj ← uniformOfFinset U'` for newly released
 degree-`2` symbols (`c j = 2 ∧ b j = true`). -/
@@ -680,21 +681,17 @@ private theorem realRemPMF_step {K N : ℕ} {t m : ℕ} {P R : Finset (Fin K)} {
   have hU'card : U'.card = m := by
     have her : (U.erase x).card = m := by finset_card [hxU, hUcard]
     rwa [hU'eq] at her
-  rw [realRemPMF]
-  have hsplit := funext (coord_eq_stepCoin_bind_splitKer U U' x hxU hUcard hU'eq hU'card c hc)
-  rw [hsplit, Cslib.Probability.PMF.pi_bind, PMF.map_bind]
+  rw [realRemPMF, subsetProfilePMF_eq_bind_splitKer U U' x hxU hUcard hU'eq hU'card c hc,
+    PMF.map_bind]
   apply Cslib.Probability.PMF.bind_congr_on_support
   intro b hb
   rcases Nat.eq_zero_or_pos m with rfl | hm
   · simp only [lt_irrefl, ↓reduceDIte]
-    trans ((Cslib.Probability.PMF.pi fun j =>
-      splitKer U' x hU'card (c j) (hc j) (b j)).map (Function.const _ true))
-    · apply Cslib.Probability.PMF.map_congr_on_support
-      intro S _
-      dsimp only [Function.const]
-      conv_lhs => unfold peelRem
-      simp only [hR, ↓reduceDIte, peelRem]
-    · exact PMF.map_const _ true
+    refine (Cslib.Probability.PMF.map_congr_on_support _ _ _ fun S _ => ?_).trans
+      (PMF.map_const _ true)
+    dsimp only [Function.const]
+    conv_lhs => unfold peelRem
+    simp only [hR, ↓reduceDIte, peelRem]
   · simp only [hm, ↓reduceDIte]
     have hU'ne : U'.Nonempty := Finset.card_pos.mp (hU'card ▸ hm)
     have hfact' := funext fun j => splitKer_factor_uniform U' x hU'card hU'ne (c j) (hc j) (b j)
@@ -777,21 +774,19 @@ private theorem rippleRunFrom_empty_head_check {K N : ℕ} (τ : Fin N → Fin K
     (rippleRunFrom τ (t + 1) m (rippleUpdate t ⟨P, R, h0⟩ arr)).map (fun fin =>
         decide (∀ s : Fin K, t ≤ s.val → s.val < t + (m + 1) → (fin.histRipple s).Nonempty)) =
       PMF.pure false := by
-  trans (rippleRunFrom τ (t + 1) m (rippleUpdate t ⟨P, R, h0⟩ arr)).map (Function.const _ false)
-  · apply Cslib.Probability.PMF.map_congr_on_support
-    intro fin hfin
-    have hcur := rippleRunFrom_preserves_hist τ (t + 1) m _ (s₀ := ⟨t, htK⟩)
-      (Nat.lt_succ_self t) hfin
-    have hupd : (rippleUpdate t ⟨P, R, h0⟩ arr).histRipple ⟨t, htK⟩ = R ∪ arr := by
-      rw [rippleUpdate_histRipple_eq]
-      simp [htK]
-    dsimp only [Function.const]
-    rw [decide_eq_false_iff_not]
-    intro hall
-    exact hR' (hupd ▸ hcur ▸ hall ⟨t, htK⟩ le_rfl (by
-      dsimp
-      omega))
-  · exact PMF.map_const _ false
+  refine (Cslib.Probability.PMF.map_congr_on_support _ _ _ fun fin hfin => ?_).trans
+    (PMF.map_const _ false)
+  have hcur := rippleRunFrom_preserves_hist τ (t + 1) m _ (s₀ := ⟨t, htK⟩)
+    (Nat.lt_succ_self t) hfin
+  have hupd : (rippleUpdate t ⟨P, R, h0⟩ arr).histRipple ⟨t, htK⟩ = R ∪ arr := by
+    rw [rippleUpdate_histRipple_eq]
+    simp [htK]
+  dsimp only [Function.const]
+  rw [decide_eq_false_iff_not]
+  intro hall
+  exact hR' (hupd ▸ hcur ▸ hall ⟨t, htK⟩ le_rfl (by
+    dsimp
+    omega))
 
 /-- Helper: when `K ≤ t`, no step `s : Fin K` satisfies `t ≤ s.val`, so the future ripple check
 is vacuously `true`. -/
@@ -800,15 +795,13 @@ private theorem rippleRunFrom_map_check_triv {K N : ℕ} (τ : Fin N → Fin K) 
     (rippleRunFrom τ (t + 1) m st).map (fun fin =>
         decide (∀ s : Fin K, t ≤ s.val → s.val < t + (m + 1) → (fin.histRipple s).Nonempty)) =
       PMF.pure true := by
-  trans (rippleRunFrom τ (t + 1) m st).map (Function.const _ true)
-  · apply Cslib.Probability.PMF.map_congr_on_support
-    intro fin _
-    dsimp only [Function.const]
-    rw [decide_eq_true_iff]
-    intro s hs _
-    have := s.isLt
-    omega
-  · exact PMF.map_const _ true
+  refine (Cslib.Probability.PMF.map_congr_on_support _ _ _ fun fin _ => ?_).trans
+    (PMF.map_const _ true)
+  dsimp only [Function.const]
+  rw [decide_eq_true_iff]
+  intro s hs _
+  have := s.isLt
+  omega
 
 /-- `rippleRunFrom` checks `histRipple` only on `[t, t + m)` and depends only on `τ` for values
 `≥ t` whenever `P.card ≤ t`. -/
@@ -893,6 +886,13 @@ private theorem absRem_rel_eq {K N t m' : ℕ} (hK : 1 ≤ K) (htm : t + (m' + 2
       Finset.univ.filter fun j : Fin N => c j = 2 ∧ b j = true := by
   set Tail' : Finset (Fin K) := Finset.univ.filter fun s : Fin K => t + 1 ≤ s.val
   set tFin : Fin K := ⟨t, by omega⟩
+  have hno {T : Finset (Fin K)} (hT : T ⊆ Tail') : (releaseStep hK T).val ≠ t + 1 := fun heq => by
+    have hr := (releaseStep_eq_iff hK T (t := ⟨t + 1, by omega⟩) (by
+      dsimp
+      omega)).mp (Fin.ext heq)
+    have hmem := (Finset.mem_filter.mp (hT hr.1)).2
+    dsimp only at hmem
+    omega
   ext j
   simp only [Finset.mem_filter, Finset.mem_univ, true_and]
   have hAj := (Cslib.Probability.PMF.mem_support_pi_iff _ A).mp hA j
@@ -910,14 +910,7 @@ private theorem absRem_rel_eq {K N t m' : ℕ} (hK : 1 ≤ K) (htm : t + (m' + 2
           change t < s.val
           have := (Finset.mem_filter.mp (hTT' hs)).2
           omega)]
-        intro heq
-        have hr := (releaseStep_eq_iff hK T (t := ⟨t + 1, by omega⟩) (by
-          dsimp
-          omega)).mp
-          (Fin.ext heq)
-        have hmem := (Finset.mem_filter.mp (hTT' hr.1)).2
-        dsimp only at hmem
-        omega
+        exact hno hTT'
     · have hbjf : b j = false := Bool.eq_false_iff.mpr hbj
       have hle : c j ≤ Tail'.card := by
         have := stepNextC_le hb j
@@ -927,14 +920,7 @@ private theorem absRem_rel_eq {K N t m' : ℕ} (hK : 1 ≤ K) (htm : t + (m' + 2
       split_ifs at hAj with hle'
       · rw [mem_support_uniformOfFinset_iff, Finset.mem_powersetCard] at hAj
         simp only [hbjf, Bool.false_eq_true, and_false, iff_false]
-        intro heq
-        have hr := (releaseStep_eq_iff hK (A j) (t := ⟨t + 1, by omega⟩) (by
-          dsimp
-          omega)).mp
-          (Fin.ext heq)
-        have hmem := (Finset.mem_filter.mp (hAj.1 hr.1)).2
-        dsimp only at hmem
-        omega
+        exact hno hAj.1
       · exact absurd hle hle'
   · simp only [splitKer, h2, ↓reduceIte, PMF.mem_support_pure_iff] at hAj
     rw [hAj]
@@ -949,11 +935,7 @@ private theorem absRem_kerR_factor {K N t m' : ℕ} (htm : t + (m' + 2) = K)
     let Tail' : Finset (Fin K) := Finset.univ.filter fun s : Fin K => t + 1 ≤ s.val
     let tFin : Fin K := ⟨t, by omega⟩
     (Cslib.Probability.PMF.pi fun j => splitKer Tail' tFin hT'card (c j) (hc j) (b j)) =
-      (Cslib.Probability.PMF.pi fun j : Fin N =>
-        if h : 2 ≤ stepNextC c b j ∧ stepNextC c b j ≤ Tail'.card then
-          uniformOfFinset (Tail'.powersetCard (stepNextC c b j))
-            (Finset.powersetCard_nonempty.mpr h.2)
-        else PMF.pure ∅).bind fun A' =>
+      (subsetProfilePMF Tail' (stepNextC c b)).bind fun A' =>
           Cslib.Probability.PMF.pi fun j =>
             if c j = 2 ∧ b j = true then
               (uniformOfFinset (Tail'.powersetCard 1)
@@ -963,7 +945,7 @@ private theorem absRem_kerR_factor {K N t m' : ℕ} (htm : t + (m' + 2) = K)
             else PMF.pure (if 2 ≤ c j ∧ b j = true ∧ c j ≠ 2
               then insert tFin (A' j) else A' j) := by
   intro Tail' tFin
-  rw [← Cslib.Probability.PMF.pi_bind (kernel := fun j A'j =>
+  rw [subsetProfilePMF, ← Cslib.Probability.PMF.pi_bind (kernel := fun j A'j =>
     if c j = 2 ∧ b j = true then
       (uniformOfFinset (Tail'.powersetCard 1)
         (Finset.powersetCard_nonempty.mpr (by
@@ -987,75 +969,10 @@ private theorem absRem_kerR_factor {K N t m' : ℕ} (htm : t + (m' + 2) = K)
         simp [splitKer, h2, hbjf, hnc, hnc ▸ hncle]
     · simp [splitKer, h2, hrel, stepNextC]
 
-/-- Nonempty-`R₁` branch of `abstractRemPMF_step`. -/
-private theorem absRem_step_nonempty {K N t m' : ℕ} (hK : 1 ≤ K) (htm : t + (m' + 2) = K)
-    {P' R₁ : Finset (Fin K)} {c : Fin N → ℕ} {hc : ∀ j, c j ≤ m' + 2} {b : Fin N → Bool}
-    (hb : b ∈ (Cslib.Probability.PMF.pi (stepCoin (m' + 1) c hc)).support)
-    (hT'card : (Finset.univ.filter fun s : Fin K => t + 1 ≤ s.val).card = m' + 1)
-    (hP'c : P'.card ≤ t + 1) (hR₁ : R₁.Nonempty) :
-    let Tail' : Finset (Fin K) := Finset.univ.filter fun s : Fin K => t + 1 ≤ s.val
-    (Cslib.Probability.PMF.pi fun j =>
-        splitKer Tail' ⟨t, by omega⟩ hT'card (c j) (hc j) (b j)).bind (fun A =>
-      (rippleRunFrom (fun j => releaseStep hK (A j)) (t + 2) m'
-        ⟨insert (R₁.min' hR₁) P', R₁.erase (R₁.min' hR₁), fun _ => ∅⟩).map
-        (fun fin => decide (∀ s : Fin K, t + 2 ≤ s.val → s.val < t + 2 + m' →
-          (fin.histRipple s).Nonempty))) =
-      abstractRemPMF hK (t + 1) (m' + 1) P' R₁ (stepNextC c b) := by
-  intro Tail'
-  set tFin : Fin K := ⟨t, by omega⟩
-  rw [absRem_kerR_factor htm hb hT'card, PMF.bind_bind, abstractRemPMF]
-  simp only [hR₁, ↓reduceDIte]
-  apply Cslib.Probability.PMF.bind_congr_on_support
-  intro A' hA'
-  trans ((Cslib.Probability.PMF.pi fun j =>
-      if c j = 2 ∧ b j = true then
-        (uniformOfFinset (Tail'.powersetCard 1)
-          (Finset.powersetCard_nonempty.mpr (by
-            rw [hT'card]
-            omega))).map (insert tFin)
-      else PMF.pure (if 2 ≤ c j ∧ b j = true ∧ c j ≠ 2 then insert tFin (A' j) else A' j)).bind
-    fun _ => (rippleRunFrom (fun j => releaseStep hK (A' j)) (t + 2) m'
-      ⟨insert (R₁.min' hR₁) P', R₁.erase (R₁.min' hR₁), fun _ => ∅⟩).map
-      (fun fin => decide (∀ s : Fin K, t + 2 ≤ s.val → s.val < t + 2 + m' →
-        (fin.histRipple s).Nonempty)))
-  · apply Cslib.Probability.PMF.bind_congr_on_support
-    intro A hA
-    refine rippleRunFrom_map_check_indep_hist _ _ (t + 2) m' _ _ _ _
-      ((Finset.card_insert_le _ _).trans (Nat.add_le_add_right hP'c 1)) fun j hj => ?_
-    have hAj := (Cslib.Probability.PMF.mem_support_pi_iff _ A).mp hA j
-    have hA'j := (Cslib.Probability.PMF.mem_support_pi_iff _ A').mp hA' j
-    by_cases hrel : c j = 2 ∧ b j = true
-    · simp only [hrel, and_self, ↓reduceIte, PMF.mem_support_map_iff,
-        mem_support_uniformOfFinset_iff, Finset.mem_powersetCard] at hAj
-      obtain ⟨T, ⟨hTT', hTc⟩, hAT⟩ := hAj
-      have hA'0 : A' j = ∅ := by simpa [stepNextC, hrel] using hA'j
-      have hr1 : releaseStep hK (A j) = ⟨t + 1, by omega⟩ := by
-        rw [← hAT]
-        exact releaseStep_insert_tFin_eq hK (by omega) hTT' hTc
-      have hr2 : releaseStep hK (A' j) = ⟨0, hK⟩ := by
-        rw [hA'0]
-        simp [releaseStep]
-      rw [hr1, hr2] at hj
-      dsimp at hj
-      omega
-    · simp only [hrel, ↓reduceIte, PMF.mem_support_pure_iff] at hAj
-      rw [hAj]
-      split_ifs with hw
-      · have hnc : stepNextC c b j = c j - 1 := by simp [stepNextC, hw.1, hw.2.1, hw.2.2]
-        have hncT : stepNextC c b j ≤ Tail'.card := hT'card ▸ stepNextC_le hb j
-        have hnc2 : 2 ≤ stepNextC c b j := by omega
-        split_ifs at hA'j with hcond
-        · rw [mem_support_uniformOfFinset_iff, Finset.mem_powersetCard] at hA'j
-          exact releaseStep_insert_lt hK (by omega) fun s hs => by
-            change t < s.val
-            have := (Finset.mem_filter.mp (hA'j.1 hs)).2
-            omega
-        · exact absurd ⟨hnc2, hncT⟩ hcond
-      · rfl
-  · exact PMF.bind_const _ _
-
-/-- Helper: matching the post-`y` continuation of `abstractRemPMF_step` for `m = m' + 1`. -/
-private theorem absRem_step_post_y {K N t m' : ℕ} (hK : 1 ≤ K) {P R : Finset (Fin K)}
+/-- Post-arrival continuation of `abstractRemPMF_step` for `m = m' + 1`: after revealing the coin
+vector `b` and the targets `y`, the abstract process continues as `abstractRemPMF` from step
+`t + 1` with the updated ripple. -/
+private theorem absRem_step_post {K N t m' : ℕ} (hK : 1 ≤ K) {P R : Finset (Fin K)}
     {c : Fin N → ℕ} {hc : ∀ j, c j ≤ m' + 2} (htm : t + (m' + 2) = K) (hR : R.Nonempty)
     (hP'c : (insert (R.min' hR) P).card ≤ t + 1)
     {b : Fin N → Bool} (hb : b ∈ (Cslib.Probability.PMF.pi (stepCoin (m' + 1) c hc)).support)
@@ -1075,25 +992,58 @@ private theorem absRem_step_post_y {K N t m' : ℕ} (hK : 1 ≤ K) {P R : Finset
             (fin.histRipple s).Nonempty)) =
       abstractRemPMF hK (t + 1) (m' + 1) P' R₁ (stepNextC c b) := by
   intro x P' R₁
+  set Tail' : Finset (Fin K) := Finset.univ.filter fun s : Fin K => t + 1 ≤ s.val
   by_cases hR₁ : R₁.Nonempty
-  · rw [← absRem_step_nonempty hK htm hb hT'card hP'c hR₁]
-    apply Cslib.Probability.PMF.bind_congr_on_support
-    intro A hA
-    rw [absRem_rel_eq hK htm hb hT'card hA,
-      rippleRunFrom_drop_head_check _ (t + 1) m' P' (R.erase x) _ _ (by omega) hR₁]
-    simp only [rippleUpdate, show t + 1 < K by omega, hR₁, ↓reduceDIte, R₁]
-    exact rippleRunFrom_map_check_indep_hist _ _ (t + 2) m' _ _ _ _
-      ((Finset.card_insert_le _ _).trans (Nat.add_le_add_right hP'c 1)) fun _ _ => rfl
+  swap
   · rw [abstractRemPMF]
     simp only [hR₁, ↓reduceDIte, PMF.bind_const]
-    trans ((Cslib.Probability.PMF.pi fun j =>
-        splitKer (Finset.univ.filter fun s : Fin K => t + 1 ≤ s.val) ⟨t, by omega⟩ hT'card (c j)
-          (hc j) (b j)).bind fun _ => PMF.pure false)
-    · apply Cslib.Probability.PMF.bind_congr_on_support
-      intro A hA
-      rw [absRem_rel_eq hK htm hb hT'card hA]
-      exact rippleRunFrom_empty_head_check _ (t + 1) m' P' (R.erase x) _ _ (by omega) hR₁
-    · exact PMF.bind_const _ _
+    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun A hA => ?_).trans
+      (PMF.bind_const _ _)
+    rw [absRem_rel_eq hK htm hb hT'card hA]
+    exact rippleRunFrom_empty_head_check _ (t + 1) m' P' (R.erase x) _ _ (by omega) hR₁
+  have hfac := absRem_kerR_factor htm hb hT'card
+  rw [hfac, PMF.bind_bind, abstractRemPMF]
+  simp only [hR₁, ↓reduceDIte]
+  apply Cslib.Probability.PMF.bind_congr_on_support
+  intro A' hA'
+  refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun A hA => ?_).trans
+    (PMF.bind_const _ _)
+  have hAfull : A ∈ (Cslib.Probability.PMF.pi fun j =>
+      splitKer Tail' ⟨t, by omega⟩ hT'card (c j) (hc j) (b j)).support := by
+    rw [hfac, PMF.mem_support_bind_iff]
+    exact ⟨A', hA', hA⟩
+  rw [absRem_rel_eq hK htm hb hT'card hAfull,
+    rippleRunFrom_drop_head_check _ (t + 1) m' P' (R.erase x) _ _ (by omega) hR₁]
+  simp only [rippleUpdate, show t + 1 < K by omega, hR₁, ↓reduceDIte, R₁]
+  refine rippleRunFrom_map_check_indep_hist _ _ (t + 2) m' _ _ _ _
+    ((Finset.card_insert_le _ _).trans (Nat.add_le_add_right hP'c 1)) fun j hj => ?_
+  have hAj := (Cslib.Probability.PMF.mem_support_pi_iff _ A).mp hA j
+  obtain ⟨hA'sub, hA'j⟩ := mem_support_subsetProfilePMF hA' j
+  by_cases hrel : c j = 2 ∧ b j = true
+  · simp only [hrel, and_self, ↓reduceIte, PMF.mem_support_map_iff,
+      mem_support_uniformOfFinset_iff, Finset.mem_powersetCard] at hAj
+    obtain ⟨T, ⟨hTT', hTc⟩, hAT⟩ := hAj
+    have hA'0 : A' j = ∅ := by simpa [stepNextC, hrel] using hA'j
+    have hr1 : releaseStep hK (A j) = ⟨t + 1, by omega⟩ := by
+      rw [← hAT]
+      exact releaseStep_insert_tFin_eq hK (by omega) hTT' hTc
+    have hr2 : releaseStep hK (A' j) = ⟨0, hK⟩ := by
+      rw [hA'0]
+      simp [releaseStep]
+    rw [hr1, hr2] at hj
+    dsimp at hj
+    omega
+  · simp only [hrel, ↓reduceIte, PMF.mem_support_pure_iff] at hAj
+    rw [hAj]
+    split_ifs with hw
+    · have hnc : stepNextC c b j = c j - 1 := by simp [stepNextC, hw.1, hw.2.1, hw.2.2]
+      have hncT : stepNextC c b j ≤ Tail'.card := hT'card ▸ stepNextC_le hb j
+      rw [ite_eq_left ⟨by omega, hncT⟩] at hA'j
+      exact releaseStep_insert_lt hK (by omega) fun s hs => by
+        change t < s.val
+        have := (Finset.mem_filter.mp (hA'sub hs)).2
+        omega
+    · rfl
 
 /-- One-step factorization of `abstractRemPMF hK t (m + 1)` via `uniformPowersetCard_split`. -/
 private theorem abstractRemPMF_step {K N : ℕ} (hK : 1 ≤ K) {t m : ℕ} {P R : Finset (Fin K)}
@@ -1128,16 +1078,9 @@ private theorem abstractRemPMF_step {K N : ℕ} (hK : 1 ≤ K) {t m : ℕ} {P R 
   have hT'card : Tail'.card = m := by
     rw [← hT'eq, Finset.card_erase_of_mem htTail, hTcard]
     omega
-  rw [abstractRemPMF]
-  dsimp only
-  have hsplit : (fun j : Fin N =>
-      if h : 2 ≤ c j ∧ c j ≤ (Finset.univ.filter fun s : Fin K => t ≤ s.val).card then
-        uniformOfFinset ((Finset.univ.filter fun s : Fin K => t ≤ s.val).powersetCard (c j))
-          (Finset.powersetCard_nonempty.mpr h.2)
-      else PMF.pure ∅) =
-      fun j : Fin N => (stepCoin m c hc j).bind (splitKer Tail' tFin hT'card (c j) (hc j)) :=
-    funext (coord_eq_stepCoin_bind_splitKer Tail Tail' tFin htTail hTcard hT'eq hT'card c hc)
-  rw [hsplit, Cslib.Probability.PMF.pi_bind, PMF.bind_bind]
+  rw [abstractRemPMF,
+    subsetProfilePMF_eq_bind_splitKer Tail Tail' tFin htTail hTcard hT'eq hT'card c hc,
+    PMF.bind_bind]
   apply Cslib.Probability.PMF.bind_congr_on_support
   intro b hb
   rcases Nat.eq_zero_or_pos m with rfl | hm
@@ -1154,7 +1097,7 @@ private theorem abstractRemPMF_step {K N : ℕ} (hK : 1 ≤ K) {t m : ℕ} {P R 
     rw [PMF.bind_comm]
     apply Cslib.Probability.PMF.bind_congr_on_support
     intro y _
-    exact absRem_step_post_y hK htm hR hP'c hb hT'card y
+    exact absRem_step_post hK htm hR hP'c hb hT'card y
 
 /-- **Core Inductive Coupling Theorem**: for every `t + m = K`, `P.card = t`, `R ⊆ univ \ P`, and
 remaining degree profile `c`, `realRemPMF m P R c = abstractRemPMF hK t m P R c`. -/
@@ -1197,24 +1140,16 @@ private theorem realRemPMF_eq_abstractRemPMF {K N : ℕ} (hK : 1 ≤ K) (m : ℕ
 /-- Support-point equality for `ltGraphPMF_map_complete_eq_realRem`. -/
 private theorem ltGraph_init_support_eq {K N : ℕ} (d : Fin N → Finset.Icc 1 K)
     (y : Fin N → Fin K) {S : Fin N → Finset (Fin K)}
-    (hS : S ∈ (Cslib.Probability.PMF.pi fun j : Fin N =>
-      if h : 2 ≤ (if 2 ≤ (d j).val then (d j).val else 0) ∧
-          (if 2 ≤ (d j).val then (d j).val else 0) ≤
-            (Finset.univ \ (∅ : Finset (Fin K))).card then
-        uniformOfFinset ((Finset.univ \ ∅).powersetCard (if 2 ≤ (d j).val then (d j).val else 0))
-          (Finset.powersetCard_nonempty.mpr h.2)
-      else PMF.pure ∅).support) :
+    (hS : S ∈ (subsetProfilePMF (Finset.univ \ ∅) (initProfile d)).support) :
     decide (ltPeelGraphAt (fun j => if (d j).val = 1 then {y j} else S j) K = Finset.univ) =
       peelRem K ∅ ((Finset.univ.filter fun j : Fin N => (d j).val = 1).image y) S := by
   rw [← peelRem_eq_ltPeelComplete]
   have hS_card (j : Fin N) (hne1 : (d j).val ≠ 1) : 2 ≤ (S j).card := by
     have hd1 := (Finset.mem_Icc.mp (d j).property).1
     have hdK := (Finset.mem_Icc.mp (d j).property).2
-    have hSj := (Cslib.Probability.PMF.mem_support_pi_iff _ S).mp hS j
-    simp only [show 2 ≤ (d j).val by omega, ↓reduceIte,
-      show (d j).val ≤ (Finset.univ \ (∅ : Finset (Fin K))).card by
-        simpa [Fintype.card_fin] using hdK,
-      and_self, ↓reduceDIte, mem_support_uniformOfFinset_iff, Finset.mem_powersetCard] at hSj
+    have hSj := (mem_support_subsetProfilePMF hS j).2
+    simp only [initProfile, show 2 ≤ (d j).val by omega, ↓reduceIte, Finset.sdiff_empty,
+      Finset.card_univ, Fintype.card_fin, hdK, and_self] at hSj
     omega
   have hR0 : ltGraphRipple (fun j => if (d j).val = 1 then {y j} else S j) ∅ =
       (Finset.univ.filter fun j : Fin N => (d j).val = 1).image y := by
@@ -1236,7 +1171,7 @@ private theorem ltGraph_init_support_eq {K N : ℕ} (d : Fin N → Finset.Icc 1 
     funext j
     by_cases h1 : (d j).val = 1
     · have hSj : S j = ∅ := by
-        simpa [h1] using (Cslib.Probability.PMF.mem_support_pi_iff _ S).mp hS j
+        simpa [initProfile, h1] using (mem_support_subsetProfilePMF hS j).2
       simp [h1, hSj]
     · simp [h1, hS_card j h1]
   rw [hR0, htrunc]
@@ -1249,7 +1184,7 @@ private theorem ltGraphPMF_map_complete_eq_realRem {K N : ℕ} (hK : 1 ≤ K)
       (Cslib.Probability.PMF.pi fun _ : Fin N => μ).bind fun d =>
         (Cslib.Probability.PMF.pi fun _ : Fin N => uniformOfFinset Finset.univ hU0).bind fun y =>
           realRemPMF K ∅ ((Finset.univ.filter fun j : Fin N => (d j).val = 1).image y)
-            (fun j => if 2 ≤ (d j).val then (d j).val else 0) := by
+            (initProfile d) := by
   intro hU0
   have hne (d : Finset.Icc 1 K) :
       ((Finset.univ : Finset (Fin K)).powersetCard d.val).Nonempty :=
@@ -1273,23 +1208,18 @@ private theorem ltGraphPMF_map_complete_eq_realRem {K N : ℕ} (hK : 1 ≤ K)
   congr 1
   funext y
   have hmap_ker : (Cslib.Probability.PMF.pi fun j => ker1 j (y j)) =
-      (Cslib.Probability.PMF.pi fun j : Fin N =>
-        if h : 2 ≤ (if 2 ≤ (d j).val then (d j).val else 0) ∧
-            (if 2 ≤ (d j).val then (d j).val else 0) ≤
-              (Finset.univ \ (∅ : Finset (Fin K))).card then
-          uniformOfFinset
-            ((Finset.univ \ ∅).powersetCard (if 2 ≤ (d j).val then (d j).val else 0))
-            (Finset.powersetCard_nonempty.mpr h.2)
-        else PMF.pure ∅).map (fun S j => if (d j).val = 1 then {y j} else S j) := by
-    rw [← Cslib.Probability.PMF.pi_map (f := fun j Sj => if (d j).val = 1 then {y j} else Sj)]
+      (subsetProfilePMF (Finset.univ \ ∅) (initProfile d)).map
+        (fun S j => if (d j).val = 1 then {y j} else S j) := by
+    rw [subsetProfilePMF,
+      ← Cslib.Probability.PMF.pi_map (f := fun j Sj => if (d j).val = 1 then {y j} else Sj)]
     congr 1
     funext j
     have hd1 := (Finset.mem_Icc.mp (d j).property).1
     have hdK := (Finset.mem_Icc.mp (d j).property).2
     by_cases h1 : (d j).val = 1
-    · simp [ker1, h1, PMF.map]
-    · simp only [ker1, h1, show 2 ≤ (d j).val by omega, Finset.sdiff_empty, ↓reduceIte,
-        Finset.card_univ, Fintype.card_fin, hdK, and_self, ↓reduceDIte]
+    · simp [ker1, initProfile, h1, PMF.map]
+    · simp only [ker1, initProfile, h1, show 2 ≤ (d j).val by omega, Finset.sdiff_empty,
+        ↓reduceIte, Finset.card_univ, Fintype.card_fin, hdK, and_self, ↓reduceDIte]
       exact (PMF.map_id _).symm
   rw [hmap_ker, PMF.map_comp, realRemPMF]
   apply Cslib.Probability.PMF.map_congr_on_support
@@ -1299,13 +1229,8 @@ private theorem ltGraphPMF_map_complete_eq_realRem {K N : ℕ} (hK : 1 ≤ K)
 /-- Step-0 release-time alignment when degree-1 symbols are factored out from `A`. -/
 private theorem absInit_rel_props {K' N : ℕ} (hK : 1 ≤ K' + 1) (d : Fin N → Finset.Icc 1 (K' + 1))
     {A' A : Fin N → Finset (Fin (K' + 1))}
-    (hA' : A' ∈ (Cslib.Probability.PMF.pi fun j : Fin N =>
-      if h : 2 ≤ (if 2 ≤ (d j).val then (d j).val else 0) ∧
-          (if 2 ≤ (d j).val then (d j).val else 0) ≤
-            (Finset.univ.filter fun s : Fin (K' + 1) => 0 ≤ s.val).card then
-        uniformOfFinset ((Finset.univ.filter fun s : Fin (K' + 1) => 0 ≤ s.val).powersetCard
-          (if 2 ≤ (d j).val then (d j).val else 0)) (Finset.powersetCard_nonempty.mpr h.2)
-      else PMF.pure ∅).support)
+    (hA' : A' ∈ (subsetProfilePMF (Finset.univ.filter fun s : Fin (K' + 1) => 0 ≤ s.val)
+      (initProfile d)).support)
     (hA : A ∈ (Cslib.Probability.PMF.pi fun j =>
       if (d j).val = 1 then
         uniformOfFinset ((Finset.univ : Finset (Fin (K' + 1))).powersetCard 1)
@@ -1322,24 +1247,23 @@ private theorem absInit_rel_props {K' N : ℕ} (hK : 1 ≤ K' + 1) (d : Fin N �
   · ext j
     simp only [Finset.mem_filter, Finset.mem_univ, true_and]
     have hAj := (Cslib.Probability.PMF.mem_support_pi_iff _ A).mp hA j
-    have hA'j := (Cslib.Probability.PMF.mem_support_pi_iff _ A').mp hA' j
+    have hA'j := (mem_support_subsetProfilePMF hA' j).2
     by_cases h1 : (d j).val = 1
     · simp only [h1, ↓reduceIte, mem_support_uniformOfFinset_iff, Finset.mem_powersetCard] at hAj
       simp [releaseStep, show ¬ (2 ≤ (A j).card) by omega, h1]
     · have hd1 := (Finset.mem_Icc.mp (d j).property).1
       have hdK := (Finset.mem_Icc.mp (d j).property).2
       simp only [h1, ↓reduceIte, PMF.mem_support_pure_iff] at hAj
-      simp only [show 2 ≤ (d j).val by omega, ↓reduceIte, hTail0, Finset.card_univ,
-        Fintype.card_fin, hdK, and_self, ↓reduceDIte, mem_support_uniformOfFinset_iff,
-        Finset.mem_powersetCard] at hA'j
+      simp only [initProfile, show 2 ≤ (d j).val by omega, ↓reduceIte, hTail0, Finset.card_univ,
+        Fintype.card_fin, hdK, and_self] at hA'j
       rw [hAj]
       simp [releaseStep, show 2 ≤ (A' j).card by omega, h1]
   · have hAj := (Cslib.Probability.PMF.mem_support_pi_iff _ A).mp hA j
-    have hA'j := (Cslib.Probability.PMF.mem_support_pi_iff _ A').mp hA' j
+    have hA'j := (mem_support_subsetProfilePMF hA' j).2
     by_cases h1 : (d j).val = 1
     · simp only [h1, ↓reduceIte, mem_support_uniformOfFinset_iff, Finset.mem_powersetCard] at hAj
-      simp only [h1, show ¬ (2 ≤ 1) by omega, ↓reduceIte, show ¬ (2 ≤ 0) by omega, false_and,
-        ↓reduceDIte, PMF.mem_support_pure_iff] at hA'j
+      simp only [initProfile, h1, show ¬ (2 ≤ 1) by omega, ↓reduceIte, show ¬ (2 ≤ 0) by omega,
+        false_and] at hA'j
       simp [releaseStep, show ¬ (2 ≤ (A j).card) by omega, hA'j] at hj
     · simp only [h1, ↓reduceIte, PMF.mem_support_pure_iff] at hAj
       rw [hAj]
@@ -1350,13 +1274,8 @@ private theorem absInit_factor_A {K' N : ℕ} (d : Fin N → Finset.Icc 1 (K' + 
       uniformOfFinset ((Finset.univ : Finset (Fin (K' + 1))).powersetCard (d j).val)
         (Finset.powersetCard_nonempty.mpr (by
           simpa [Finset.card_univ, Fintype.card_fin] using (Finset.mem_Icc.mp (d j).property).2))) =
-      (Cslib.Probability.PMF.pi fun j : Fin N =>
-        if h : 2 ≤ (if 2 ≤ (d j).val then (d j).val else 0) ∧
-            (if 2 ≤ (d j).val then (d j).val else 0) ≤
-              (Finset.univ.filter fun s : Fin (K' + 1) => 0 ≤ s.val).card then
-          uniformOfFinset ((Finset.univ.filter fun s : Fin (K' + 1) => 0 ≤ s.val).powersetCard
-            (if 2 ≤ (d j).val then (d j).val else 0)) (Finset.powersetCard_nonempty.mpr h.2)
-        else PMF.pure ∅).bind fun A' =>
+      (subsetProfilePMF (Finset.univ.filter fun s : Fin (K' + 1) => 0 ≤ s.val)
+        (initProfile d)).bind fun A' =>
           Cslib.Probability.PMF.pi fun j =>
             if (d j).val = 1 then
               uniformOfFinset ((Finset.univ : Finset (Fin (K' + 1))).powersetCard 1)
@@ -1365,7 +1284,7 @@ private theorem absInit_factor_A {K' N : ℕ} (d : Fin N → Finset.Icc 1 (K' + 
   have hTail0 : (Finset.univ.filter fun s : Fin (K' + 1) => 0 ≤ s.val) = Finset.univ := by
     ext s
     simp
-  rw [← Cslib.Probability.PMF.pi_bind (kernel := fun j A'j =>
+  rw [subsetProfilePMF, ← Cslib.Probability.PMF.pi_bind (kernel := fun j A'j =>
     if (d j).val = 1 then
       uniformOfFinset ((Finset.univ : Finset (Fin (K' + 1))).powersetCard 1)
         (Finset.powersetCard_nonempty.mpr (by simp))
@@ -1375,8 +1294,8 @@ private theorem absInit_factor_A {K' N : ℕ} (d : Fin N → Finset.Icc 1 (K' + 
   have hd1 := (Finset.mem_Icc.mp (d j).property).1
   have hdK := (Finset.mem_Icc.mp (d j).property).2
   by_cases h1 : (d j).val = 1
-  · simp [h1, show ¬ (2 ≤ 1) by omega]
-  · simp [h1, show 2 ≤ (d j).val by omega, hdK]
+  · simp [initProfile, h1, show ¬ (2 ≤ 1) by omega]
+  · simp [initProfile, h1, show 2 ≤ (d j).val by omega, hdK]
 
 /-- Factoring the initial degree-1 draws out of `abstractRipplePMF N hK μ` to match
 `abstractRemPMF hK 0 K`. -/
@@ -1387,7 +1306,7 @@ private theorem abstractRipplePMF_map_nonempty_eq_absRem {K N : ℕ} (hK : 1 ≤
       (Cslib.Probability.PMF.pi fun _ : Fin N => μ).bind fun d =>
         (Cslib.Probability.PMF.pi fun _ : Fin N => uniformOfFinset Finset.univ hU0).bind fun y =>
           abstractRemPMF hK 0 K ∅ ((Finset.univ.filter fun j : Fin N => (d j).val = 1).image y)
-            (fun j => if 2 ≤ (d j).val then (d j).val else 0) := by
+            (initProfile d) := by
   intro hU0
   rw [abstractRipplePMF, releaseTimePMF, Cslib.Probability.PMF.pi_map, PMF.bind_map, ltSymbolPMF,
     Cslib.Probability.PMF.pi_bind, PMF.bind_bind, PMF.map_bind]
@@ -1414,37 +1333,27 @@ private theorem abstractRipplePMF_map_nonempty_eq_absRem {K N : ℕ} (hK : 1 ≤
   rw [absInit_factor_A d, PMF.bind_bind, abstractRemPMF]
   apply Cslib.Probability.PMF.bind_congr_on_support
   intro A' hA'
-  trans ((Cslib.Probability.PMF.pi fun j =>
-      if (d j).val = 1 then uniformOfFinset ((Finset.univ : Finset (Fin (K' + 1))).powersetCard 1)
-        (Finset.powersetCard_nonempty.mpr (by simp)) else PMF.pure (A' j)).bind fun _ =>
-      if hR : R₀.Nonempty then
-        (rippleRunFrom (fun j => releaseStep hK (A' j)) 1 K'
-          ⟨insert (R₀.min' hR) ∅, R₀.erase (R₀.min' hR), fun _ => ∅⟩).map
-          (fun fin => decide (∀ s : Fin (K' + 1), 1 ≤ s.val → s.val < 1 + K' →
-            (fin.histRipple s).Nonempty))
-      else PMF.pure false)
-  · apply Cslib.Probability.PMF.bind_congr_on_support
-    intro A hA
-    obtain ⟨hrel0, hrel_ge1⟩ := absInit_rel_props hK d hA' hA
-    rw [hrel0]
-    have hall_eq : ∀ fin : RippleState (K' + 1),
-        decide (∀ s : Fin (K' + 1), (fin.histRipple s).Nonempty) =
-        decide (∀ s : Fin (K' + 1), 0 ≤ s.val → s.val < 0 + (K' + 1) →
-          (fin.histRipple s).Nonempty) :=
-      fun fin => decide_eq_decide.mpr ⟨fun h s _ _ => h s,
-        fun h s => h s (Nat.zero_le _) (by
-          have := s.isLt
-          omega)⟩
-    simp_rw [hall_eq]
-    rw [rippleInit]
-    by_cases hR : R₀.Nonempty
-    · simp only [hR, ↓reduceDIte]
-      rw [rippleRunFrom_drop_head_check _ 0 K' ∅ ∅ R₀ _ hK (by simpa using hR)]
-      simp only [rippleUpdate, Finset.empty_union, hR, ↓reduceDIte, R₀]
-      exact rippleRunFrom_map_check_indep_hist _ _ 1 K' _ _ _ _ (by simp) hrel_ge1
-    · simp only [hR, ↓reduceDIte]
-      exact rippleRunFrom_empty_head_check _ 0 K' ∅ ∅ R₀ _ hK (by simpa using hR)
-  · exact PMF.bind_const _ _
+  refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun A hA => ?_).trans
+    (PMF.bind_const _ _)
+  obtain ⟨hrel0, hrel_ge1⟩ := absInit_rel_props hK d hA' hA
+  rw [hrel0]
+  have hall_eq : ∀ fin : RippleState (K' + 1),
+      decide (∀ s : Fin (K' + 1), (fin.histRipple s).Nonempty) =
+      decide (∀ s : Fin (K' + 1), 0 ≤ s.val → s.val < 0 + (K' + 1) →
+        (fin.histRipple s).Nonempty) :=
+    fun fin => decide_eq_decide.mpr ⟨fun h s _ _ => h s,
+      fun h s => h s (Nat.zero_le _) (by
+        have := s.isLt
+        omega)⟩
+  simp_rw [hall_eq]
+  rw [rippleInit]
+  by_cases hR : R₀.Nonempty
+  · simp only [hR, ↓reduceDIte]
+    rw [rippleRunFrom_drop_head_check _ 0 K' ∅ ∅ R₀ _ hK (by simpa using hR)]
+    simp only [rippleUpdate, Finset.empty_union, hR, ↓reduceDIte, R₀]
+    exact rippleRunFrom_map_check_indep_hist _ _ 1 K' _ _ _ _ (by simp) hrel_ge1
+  · simp only [hR, ↓reduceDIte]
+    exact rippleRunFrom_empty_head_check _ 0 K' ∅ ∅ R₀ _ hK (by simpa using hR)
 
 /-- **Exact Deferred-Decision Coupling Theorem**:
 the peeling failure probability of `ltPeel` on `ltGraphPMF N μ` equals the ripple-emptiness
@@ -1464,6 +1373,7 @@ theorem ltGraphPMF_peelFail_eq_abstractRippleFail {K N : ℕ} (hK : 1 ≤ K)
     funext y
     exact realRemPMF_eq_abstractRemPMF hK K 0 ∅ _ _ (zero_add K) Finset.card_empty
       (by simp) (fun j => by
+        unfold initProfile
         split_ifs
         · exact (Finset.mem_Icc.mp (d j).property).2
         · exact Nat.zero_le K)
