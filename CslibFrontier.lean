@@ -2440,6 +2440,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.ContinuousDr
 public import CslibFrontier.Computability.Complexity.Classes.Constructible.FunctionTime
 public import CslibFrontier.Computability.PCP.Approximation.Hastad.LinearTest
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.LargeBlockPoolMetaProg.Queries
+public import CslibFrontier.Probability.PMF.UniformSplit
 public import CslibFrontier.Computability.Complexity.Classes.S2P.Cai
 public import CslibFrontier.Computability.Distributed.Paxos.Defs
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.SelfImprovementSandwich
