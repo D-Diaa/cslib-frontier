@@ -13,7 +13,6 @@ public import CslibFrontier.Probability.Product
 import CslibFrontier.Foundations.Data.Fin.CardFilter
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
-import CslibFrontier.Tactic.FinsetCard
 
 /-!
 # LT Codes: Random Code Ensemble and Release-Time Law
