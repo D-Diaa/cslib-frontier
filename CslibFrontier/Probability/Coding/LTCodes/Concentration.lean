@@ -89,25 +89,10 @@ private theorem filter_lt_succ_eq {N : ℕ} (S : Finset (Fin N)) (k : ℕ) (hk :
     · exact h
     · exact absurd ((Fin.ext heq : i = ⟨k, hk⟩) ▸ hiS) hS
 
-/-- Existence of an intermediate `B`-element subset `R ⊆ S ⊆ U` (`R.card ≤ B ≤ U.card`). -/
-private theorem exists_subset_between_card_eq {K : ℕ} {U R : Finset (Fin K)} {B : ℕ}
-    (hRU : R ⊆ U) (hRB : R.card ≤ B) (hBU : B ≤ U.card) :
-    ∃ S, R ⊆ S ∧ S ⊆ U ∧ S.card = B := by
-  have hcard : B - R.card ≤ (U \ R).card := by
-    have : (U \ R).card = U.card - R.card := by finset_card [hRU]
-    omega
-  obtain ⟨T, hTU, hTc⟩ := Finset.exists_subset_card_eq hcard
-  have hdisj : Disjoint R T := Finset.disjoint_left.mpr fun x hxR hxT =>
-    (Finset.mem_sdiff.mp (hTU hxT)).2 hxR
-  refine ⟨R ∪ T, Finset.subset_union_left,
-    Finset.union_subset hRU (hTU.trans Finset.sdiff_subset), ?_⟩
-  rw [Finset.card_union_of_disjoint hdisj, hTc]
-  omega
-
 /-- Deterministic superset padding of `R ⊆ U` to cardinality `B` (`R.card ≤ B ≤ U.card`). -/
 private noncomputable def padFinset {K : ℕ} (U R : Finset (Fin K)) (B : ℕ) : Finset (Fin K) :=
   if h : R ⊆ U ∧ R.card ≤ B ∧ B ≤ U.card then
-    (exists_subset_between_card_eq h.1 h.2.1 h.2.2).choose
+    (Finset.exists_subsuperset_card_eq h.1 h.2.1 h.2.2).choose
   else U
 
 /-- Specification of `padFinset`: `R ⊆ padFinset U R B ⊆ U` and `(padFinset U R B).card = B`. -/
@@ -115,7 +100,7 @@ private theorem padFinset_spec {K : ℕ} {U R : Finset (Fin K)} {B : ℕ}
     (hRU : R ⊆ U) (hRB : R.card ≤ B) (hBU : B ≤ U.card) :
     R ⊆ padFinset U R B ∧ padFinset U R B ⊆ U ∧ (padFinset U R B).card = B := by
   simp only [padFinset, hRU, hRB, hBU, and_self, ↓reduceDIte]
-  exact (exists_subset_between_card_eq hRU hRB hBU).choose_spec
+  exact (Finset.exists_subsuperset_card_eq hRU hRB hBU).choose_spec
 
 /-- Nonemptiness of `padFinset U R B` when `1 ≤ B ≤ U.card`. -/
 private theorem padFinset_nonempty {K : ℕ} {U R : Finset (Fin K)} {B : ℕ}
