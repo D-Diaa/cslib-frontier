@@ -53,6 +53,8 @@ of `Cslib.DataStructure.StateTransitionSpec`.
 * `Cslib.WordRAM.AddressSpace.Op.ReadsWidth`, `Cslib.WordRAM.AddressSpace.Instr.ReadsWidth`,
   `Cslib.WordRAM.AddressSpace.Program.ReadsWidth`: syntactic CPU-register-width read predicates
   with decidability instances.
+* `Cslib.WordRAM.AddressSpace.Op.mapPort`: reindex address space ports of a data instruction along a
+  port map backed by pointwise capability inclusion.
 * `Cslib.WordRAM.AddressSpace.Op.weaken`, `Cslib.WordRAM.AddressSpace.Instr.weaken`,
   `Cslib.WordRAM.AddressSpace.Program.weaken`: capability weakening along pointwise `≤` on
   `AddressSpaceSig`.
@@ -174,6 +176,14 @@ variable {ι : Type*} {r : ℕ}
 @[expose] def set (x : Data ι r) (i : Fin r) (v : ℕ) : Data ι r :=
   ⟨Function.update x.regs i v, x.addressSpaces⟩
 
+/-- Updating a register replaces the register file via `Function.update`. -/
+theorem set_regs (x : Data ι r) (i : Fin r) (v : ℕ) :
+    (x.set i v).regs = Function.update x.regs i v := rfl
+
+/-- Updating a register leaves all address spaces unchanged. -/
+theorem set_addressSpaces (x : Data ι r) (i : Fin r) (v : ℕ) :
+    (x.set i v).addressSpaces = x.addressSpaces := rfl
+
 /-- Replace address space `t` with `addressSpace`, leaving all registers and other address spaces
 unchanged. -/
 @[expose] def setAddressSpace [DecidableEq ι] (x : Data ι r) (t : ι)
@@ -199,6 +209,17 @@ width. -/
 theorem bounded_init (w : ℕ) {addressSpaces : AddressSpaceStore ι} (ht : addressSpaces.Bounded) :
     (init (r := r) addressSpaces).Bounded w :=
   ⟨fun _ => fits_zero w, ht⟩
+
+/-- Setting a register to a `w`-fitting word preserves `Data.Bounded w`. -/
+theorem Bounded.set {w : ℕ} {x : Data ι r} (hx : x.Bounded w) {i : Fin r} {v : ℕ}
+    (hv : Fits w v) : (x.set i v).Bounded w :=
+  ⟨fun j => by by_cases hji : j = i <;> simp [Data.set, hji, hv, hx.1 j], hx.2⟩
+
+/-- Replacing port `t` with a bounded address space preserves `Data.Bounded w`. -/
+theorem Bounded.setAddressSpace [DecidableEq ι] {w : ℕ} {x : Data ι r} (hx : x.Bounded w)
+    {t : ι} {bank : AddressSpace} (hb : bank.Bounded) :
+    (x.setAddressSpace t bank).Bounded w :=
+  ⟨hx.1, fun i => by by_cases hit : i = t <;> simp [Data.setAddressSpace, hit, hb, hx.2 i]⟩
 
 end Data
 
@@ -240,24 +261,10 @@ variable {ι : Type*} {σ σ₁ σ₂ : AddressSpaceSig ι} {B B' : Basis} {r : 
   | .addressSpaceLen d t, x => x.put w d (x.addressSpaces t).frontier
   | .addressSpaceWidth d t, x => x.put w d (x.addressSpaces t).width
 
-private theorem bounded_set {w : ℕ} {x : Data ι r} (hx : x.Bounded w) {i : Fin r} {v : ℕ}
-    (hv : Fits w v) : (x.set i v).Bounded w := by
-  refine ⟨fun j => ?_, hx.2⟩
-  rcases eq_or_ne j i with rfl | hji
-  · simpa [Data.set] using hv
-  · simpa [Data.set, Function.update_of_ne hji] using hx.1 j
-
-private theorem bounded_setAddressSpace [DecidableEq ι] {w : ℕ} {x : Data ι r} (hx : x.Bounded w)
-    {t : ι} {bank : AddressSpace} (ht : bank.Bounded) : (x.setAddressSpace t bank).Bounded w := by
-  refine ⟨hx.1, fun i => ?_⟩
-  rcases eq_or_ne i t with rfl | hit
-  · simpa [Data.setAddressSpace] using ht
-  · simpa [Data.setAddressSpace, Function.update_of_ne hit] using hx.2 i
-
 private theorem bounded_put {w : ℕ} {x y : Data ι r} (hx : x.Bounded w) {i : Fin r} {v : ℕ}
     (h : x.put w i v = some y) : y.Bounded w := by
   obtain ⟨hv, rfl⟩ := Data.put_eq_some.mp h
-  exact bounded_set hx hv
+  exact hx.set hv
 
 private theorem eval_addressSpace_step [DecidableEq ι] {w : ℕ} {o : Op σ B r} {x y : Data ι r}
     (h : o.eval w x = some y) (t : ι) :
@@ -293,16 +300,16 @@ theorem Op.eval_bounded [DecidableEq ι] {w : ℕ} {o : Op σ B r} {x y : Data �
   | const | addressSpaceLen | addressSpaceWidth => exact bounded_put hx h
   | copy d s =>
     cases h
-    exact bounded_set hx (hx.1 s)
+    exact hx.set (hx.1 s)
   | alu | load =>
     obtain ⟨_, -, hput⟩ := Option.bind_eq_some_iff.mp h
     exact bounded_put hx hput
   | store t _ a s =>
     obtain ⟨_, hw, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact bounded_setAddressSpace hx ((hx.2 t).write? hw)
+    exact hx.setAddressSpace ((hx.2 t).write? hw)
   | shrink t _ =>
     obtain ⟨_, hp, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact bounded_setAddressSpace hx ((hx.2 t).pop? hp)
+    exact hx.setAddressSpace ((hx.2 t).pop? hp)
 
 /-- `Op.eval` preserves the cell width of every address space. -/
 theorem Op.eval_width_eq [DecidableEq ι] {w : ℕ} {o : Op σ B r} {x y : Data ι r}
@@ -499,20 +506,26 @@ theorem Op.eval_mono_width [DecidableEq ι] {w w' : ℕ} {o : Op σ B r} {x y : 
     exact Data.put_eq_some.mpr ⟨hv.mono hw, rfl⟩
   | copy | store | shrink => exact h
 
-/-- Coerce a data instruction along a pointwise inclusion of address space capabilities. -/
-@[expose] def Op.weaken (hσ : σ₁ ≤ σ₂) : Op σ₁ B r → Op σ₂ B r
+/-- Reindex the address space ports referenced by a data instruction along `f`. -/
+@[expose] def Op.mapPort {ι₁ : Type*} {ι₂ : Type*}
+    {σ₁ : AddressSpaceSig ι₁} {σ₂ : AddressSpaceSig ι₂}
+    (f : ι₁ → ι₂) (hle : ∀ i, σ₁ i ≤ σ₂ (f i)) : Op σ₁ B r → Op σ₂ B r
   | .const d v => .const d v
   | .copy d s => .copy d s
-  | .alu f d args => .alu f d args
-  | .load d t a => .load d t a
+  | .alu fn d args => .alu fn d args
+  | .load d t a => .load d (f t) a
   | .store t ht a s =>
-    let ⟨hwrite, _, _⟩ := hσ t
-    .store t (hwrite ht) a s
+    let ⟨hwrite, _, _⟩ := hle t
+    .store (f t) (hwrite ht) a s
   | .shrink t ht =>
-    let ⟨_, _, hshrink⟩ := hσ t
-    .shrink t (hshrink ht)
-  | .addressSpaceLen d t => .addressSpaceLen d t
-  | .addressSpaceWidth d t => .addressSpaceWidth d t
+    let ⟨_, _, hshrink⟩ := hle t
+    .shrink (f t) (hshrink ht)
+  | .addressSpaceLen d t => .addressSpaceLen d (f t)
+  | .addressSpaceWidth d t => .addressSpaceWidth d (f t)
+
+/-- Coerce a data instruction along a pointwise inclusion of address space capabilities. -/
+@[expose] def Op.weaken (hσ : σ₁ ≤ σ₂) (o : Op σ₁ B r) : Op σ₂ B r :=
+  o.mapPort id hσ
 
 /-- Coerce an instruction along a pointwise inclusion of address space capabilities. -/
 @[expose] def Instr.weaken (hσ : σ₁ ≤ σ₂) : Instr σ₁ B r → Instr σ₂ B r
@@ -873,9 +886,8 @@ theorem stepWith_bounded [DecidableEq ι] {w : ℕ} {fill : ι → ℕ} {p : Pro
       split at h
       · rename_i hfit
         cases h
-        exact bounded_set
-          (bounded_setAddressSpace hx ((hx.2 t).push?
-            (AddressSpace.push?_eq_some.mpr ⟨Nat.mod_lt _ (Nat.two_pow_pos _), rfl⟩)))
+        exact (hx.setAddressSpace ((hx.2 t).push?
+          (AddressSpace.push?_eq_some.mpr ⟨Nat.mod_lt _ (Nat.two_pow_pos _), rfl⟩))).set
           (hfit.of_le (Nat.le_succ _))
       · cases h
     | jump _ | branch _ _ =>
