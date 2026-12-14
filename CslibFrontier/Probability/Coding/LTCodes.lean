@@ -11,7 +11,7 @@ public import CslibFrontier.Foundations.Data.Code.LTCodes.Ensemble
 public import CslibFrontier.Foundations.Data.Code.LTCodes.Peeling
 
 import CslibFrontier.Foundations.Data.Code.LTCodes.Coverage
-import CslibFrontier.Foundations.Data.Code.LTCodes.Recovery
+import CslibFrontier.Probability.Coding.LTCodes.Recovery
 import CslibFrontier.Probability.PMF.Union
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FieldSimp

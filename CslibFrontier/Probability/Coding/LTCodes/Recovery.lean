@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Foundations.Data.Code.LTCodes.Coupling
 
 import CslibFrontier.Foundations.Data.Code.LTCodes.Bounds
-import CslibFrontier.Foundations.Data.Code.LTCodes.Concentration
+import CslibFrontier.Probability.Coding.LTCodes.Concentration
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Union
 import Mathlib.Tactic.FieldSimp
