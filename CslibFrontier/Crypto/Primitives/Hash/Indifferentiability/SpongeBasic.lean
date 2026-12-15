@@ -39,14 +39,14 @@ the standard non-prefix-free `pad10*` rule (`Cslib.BitString.pad10star`).
 
 ## Main definitions
 
-* `Cslib.Crypto.IsSpongePadding`, `Cslib.Crypto.spongeStripZeros`, `Cslib.Crypto.spongeDecodePos`:
+* `Cslib.Crypto.IsSpongePadding`, `Cslib.Crypto.spongeDecodePos`:
   sponge-compliant padding and unique `(message, squeezeIndex)` decoding.
 * `Cslib.Crypto.spongePad10Star`, `Cslib.Crypto.spongeUnpad10Star`: `pad10*` padding and its exact
   computable partial decoder.
 * `Cslib.Crypto.indiffEagerUniformPerm`: eagerly sampled uniform permutation `(P, P⁻¹)`.
 * `Cslib.Crypto.spongeRFConstruction`, `Cslib.Crypto.spongeRPConstruction`,
   `Cslib.Crypto.spongeEval`: oracle and functional multi-block sponge constructions bridged to
-  `Cslib.Crypto.Sponge.hashBlocks` and `Cslib.Crypto.Sponge.hash`.
+  `Cslib.Crypto.Sponge.hash`.
 * `Cslib.Crypto.SpongeIndiffSimState`, `Cslib.Crypto.simSpongeRF`, `Cslib.Crypto.simSpongeRP`:
   explicit capacity-tree simulators.
 
@@ -54,10 +54,7 @@ the standard non-prefix-free `pad10*` rule (`Cslib.BitString.pad10star`).
 
 * `Cslib.Crypto.isSpongePadding_pad10star`, `Cslib.Crypto.spongeUnpad10Star_eq_some_iff`,
   `Cslib.Crypto.spongeDecodePos_eq_some_iff`: padding and exact partial-decoding properties.
-* `Cslib.Crypto.list_ofFn_spongeEval_eq_hashBlocks`,
-  `Cslib.Crypto.list_ofFn_spongeEval_pad10star_eq_hash`: bridges to `Cslib.Crypto.Sponge`.
-* `Cslib.Crypto.spongeLiftRF_no_inverse`, `Cslib.Crypto.costBounded_spongeLiftRF`: RF-to-RP
-  distinguisher lifting preserves inverse-freeness and primitive-call cost.
+* `Cslib.Crypto.list_ofFn_spongeEval_pad10star_eq_hash`: bridge to `Cslib.Crypto.Sponge.hash`.
 * `Cslib.Crypto.simSpongeRF_queryBounded`, `Cslib.Crypto.simSpongeRP_queryBounded`: explicit
   per-call `F`-query budget `1` for both sponge simulators.
 
@@ -89,67 +86,62 @@ structure IsSpongePadding {M R : Type} [Zero R] (pad : M → List R) : Prop wher
   /-- The last block of every padded message is nonzero. -/
   last_ne_zero : ∀ m, (pad m).getLast (ne_nil m) ≠ 0
 
-/-- Strip leading zeros from a list, returning the remainder and count stripped. -/
-@[expose] def spongeDropLeadingZeros {R : Type} [Zero R] [DecidableEq R] : List R → List R × ℕ
-  | [] => ([], 0)
-  | x :: xs =>
-    if x = 0 then
-      let p := spongeDropLeadingZeros xs
-      (p.1, p.2 + 1)
-    else (x :: xs, 0)
-
-/-- Strip trailing zero blocks from `blks`, returning `(core, j)` with
-`core ++ List.replicate j 0 = blks`. -/
-@[expose] def spongeStripZeros {R : Type} [Zero R] [DecidableEq R] (blks : List R) : List R × ℕ :=
-  let p := spongeDropLeadingZeros blks.reverse
-  (p.1.reverse, p.2)
-
-private theorem spongeDropLeadingZeros_reconstruct {R : Type} [Zero R] [DecidableEq R]
-    (l : List R) :
-    List.replicate (spongeDropLeadingZeros l).2 0 ++ (spongeDropLeadingZeros l).1 = l := by
+private theorem spongeDropZeros_reconstruct {R : Type} [Zero R] [DecidableEq R] (l : List R) :
+    List.replicate (l.takeWhile (fun x => decide (x = 0))).length 0 ++
+      l.dropWhile (fun x => decide (x = 0)) = l := by
   induction l with
   | nil => rfl
   | cons x xs ih =>
-    unfold spongeDropLeadingZeros
-    split_ifs with hx
-    · subst hx; simp [List.replicate_succ, ih]
-    · simp
-
-private theorem spongeDropLeadingZeros_replicate {R : Type} [Zero R] [DecidableEq R]
-    (j : ℕ) (r : List R) (hr : ∀ h : r ≠ [], r.head h ≠ 0) :
-    spongeDropLeadingZeros (List.replicate j 0 ++ r) = (r, j) := by
-  induction j with
-  | zero =>
-    cases r with
-    | nil => rfl
-    | cons x xs =>
-      have hx : x ≠ 0 := hr (by simp)
-      simp [spongeDropLeadingZeros, hx]
-  | succ j ih =>
-    simp [List.replicate_succ, spongeDropLeadingZeros, ih]
+    by_cases hx : x = 0
+    · subst hx
+      simp [List.replicate_succ, ih]
+    · simp [hx]
 
 private theorem spongeStripZeros_reconstruct {R : Type} [Zero R] [DecidableEq R] (blks : List R) :
-    (spongeStripZeros blks).1 ++ List.replicate (spongeStripZeros blks).2 0 = blks := by
-  have h := congrArg List.reverse (spongeDropLeadingZeros_reconstruct blks.reverse)
-  simpa [spongeStripZeros, List.reverse_append, List.reverse_replicate] using h
+    (blks.reverse.dropWhile (fun x => decide (x = 0))).reverse ++
+      List.replicate (blks.reverse.takeWhile (fun x => decide (x = 0))).length 0 = blks := by
+  have h := congrArg List.reverse (spongeDropZeros_reconstruct blks.reverse)
+  simpa [List.reverse_append, List.reverse_replicate] using h
 
 private theorem spongeStripZeros_append_replicate {R : Type} [Zero R] [DecidableEq R]
     (core : List R) (hne : core ≠ []) (hlast : core.getLast hne ≠ 0) (j : ℕ) :
-    spongeStripZeros (core ++ List.replicate j 0) = (core, j) := by
-  unfold spongeStripZeros
-  rw [List.reverse_append, List.reverse_replicate]
-  have hhead : ∀ h : core.reverse ≠ [], core.reverse.head h ≠ 0 := by
-    intro h; rw [List.head_reverse]; exact hlast
-  rw [spongeDropLeadingZeros_replicate j core.reverse hhead]
-  simp
+    let blks := core ++ List.replicate j 0
+    (blks.reverse.dropWhile (fun x => decide (x = 0))).reverse = core ∧
+      (blks.reverse.takeWhile (fun x => decide (x = 0))).length = j := by
+  have hrev_ne : core.reverse ≠ [] := by simp [hne]
+  have hhead : decide (core.reverse.head hrev_ne = 0) = false := by
+    rw [List.head_reverse]
+    exact decide_eq_false hlast
+  have hboth :
+      (List.replicate j 0 ++ core.reverse).dropWhile (fun x => decide (x = 0)) = core.reverse ∧
+        (List.replicate j 0 ++ core.reverse).takeWhile (fun x => decide (x = 0)) =
+          List.replicate j 0 := by
+    induction j with
+    | zero =>
+      cases hr : core.reverse with
+      | nil => exact absurd hr hrev_ne
+      | cons y ys =>
+        have hy : decide (y = 0) = false := by simpa [hr] using hhead
+        simp [hy]
+    | succ j ih =>
+      simp only [List.replicate_succ, List.cons_append, List.dropWhile_cons, List.takeWhile_cons,
+        decide_true, ↓reduceIte, ih.1, ih.2, and_self]
+  have hp : (core ++ List.replicate j 0).reverse = List.replicate j 0 ++ core.reverse := by
+    rw [List.reverse_append, List.reverse_replicate]
+  exact ⟨by rw [show (core ++ List.replicate j 0) = core ++ List.replicate j 0 from rfl, hp,
+      hboth.1, List.reverse_reverse],
+    by rw [show (core ++ List.replicate j 0) = core ++ List.replicate j 0 from rfl, hp,
+      hboth.2, List.length_replicate]⟩
 
 /-- Decode a block path `blks` into a `(message, squeezeIndex)` pair when `blks` equals
 `pad m ++ List.replicate j.val 0` for `j : Fin (k + 1)`. -/
 @[expose] def spongeDecodePos {M R : Type} [Zero R] [DecidableEq R]
     (k : ℕ) (padInv : List R → Option M) (blks : List R) : Option (M × Fin (k + 1)) :=
-  let p := spongeStripZeros blks
-  if hj : p.2 < k + 1 then
-    (padInv p.1).map fun m => (m, ⟨p.2, hj⟩)
+  let rev := blks.reverse
+  let core := (rev.dropWhile (fun x => decide (x = 0))).reverse
+  let j := (rev.takeWhile (fun x => decide (x = 0))).length
+  if hj : j < k + 1 then
+    (padInv core).map fun m => (m, ⟨j, hj⟩)
   else none
 
 theorem spongeDecodePos_eq_some_iff {M R : Type} [Zero R] [DecidableEq R]
@@ -159,29 +151,42 @@ theorem spongeDecodePos_eq_some_iff {M R : Type} [Zero R] [DecidableEq R]
     spongeDecodePos k padInv blks = some (m, j) ↔ blks = pad m ++ List.replicate j.val 0 := by
   constructor
   · intro h
-    unfold spongeDecodePos at h; dsimp only at h
+    unfold spongeDecodePos at h
+    dsimp only at h
     split_ifs at h with hj
     · simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
       obtain ⟨m', hm', rfl, hj'⟩ := h
-      have hcore : pad m' = (spongeStripZeros blks).1 := (hpadInv _ _).mp hm'
-      have hjval : j.val = (spongeStripZeros blks).2 := congrArg Fin.val hj'.symm
+      have hcore : pad m' = (blks.reverse.dropWhile (fun x => decide (x = 0))).reverse :=
+        (hpadInv _ _).mp hm'
+      have hjval : j.val = (blks.reverse.takeWhile (fun x => decide (x = 0))).length :=
+        congrArg Fin.val hj'.symm
       rw [hcore, hjval, spongeStripZeros_reconstruct]
   · intro h
     subst h
-    have hs :=
+    obtain ⟨hcore, hjlen⟩ :=
       spongeStripZeros_append_replicate (pad m) (hpad.ne_nil m) (hpad.last_ne_zero m) j.val
-    simp [spongeDecodePos, hs, j.isLt, (hpadInv _ _).mpr rfl]
+    have hjlt : ((pad m ++ List.replicate j.val 0).reverse.takeWhile
+        (fun x => decide (x = 0))).length < k + 1 := by
+      rw [hjlen]
+      exact j.isLt
+    rw [spongeDecodePos]
+    dsimp only
+    split_ifs
+    rw [hcore, (hpadInv _ _).mpr rfl]
+    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, true_and]
+    exact Fin.ext hjlen
 
 theorem spongePad_replicate_inj {M R : Type} [Zero R]
     {pad : M → List R} (hpad : IsSpongePadding pad) {m₁ m₂ : M} {j₁ j₂ : ℕ}
     (h : pad m₁ ++ List.replicate j₁ 0 = pad m₂ ++ List.replicate j₂ 0) :
     m₁ = m₂ ∧ j₁ = j₂ := by
   classical
-  have h1 := spongeStripZeros_append_replicate (pad m₁) (hpad.ne_nil m₁) (hpad.last_ne_zero m₁) j₁
-  have h2 := spongeStripZeros_append_replicate (pad m₂) (hpad.ne_nil m₂) (hpad.last_ne_zero m₂) j₂
-  rw [h] at h1
-  have hpair := h1.symm.trans h2
-  exact ⟨hpad.injective (Prod.mk.inj hpair).1, (Prod.mk.inj hpair).2⟩
+  obtain ⟨hc1, hj1⟩ :=
+    spongeStripZeros_append_replicate (pad m₁) (hpad.ne_nil m₁) (hpad.last_ne_zero m₁) j₁
+  obtain ⟨hc2, hj2⟩ :=
+    spongeStripZeros_append_replicate (pad m₂) (hpad.ne_nil m₂) (hpad.last_ne_zero m₂) j₂
+  rw [h] at hc1 hj1
+  exact ⟨hpad.injective (hc1.symm.trans hc2), hj1.symm.trans hj2⟩
 
 /-! ### `pad10*` is sponge-compliant and computably decodable -/
 
@@ -196,17 +201,20 @@ theorem isSpongePadding_pad10star {r : ℕ} (hr : 0 < r) : IsSpongePadding (spon
   last_ne_zero msg hzero := by
     dsimp only [spongePad10Star] at hzero
     have hidx : msg.length / r < (BitString.pad10star r msg).length / r := by
-      rw [BitString.length_pad10star_div hr]; omega
+      rw [BitString.length_pad10star_div hr]
+      omega
     have hlast_eq : (BitString.toBlocks r (BitString.pad10star r msg)).getLast
         (BitString.toBlocks_pad10star_ne_nil hr msg) =
         (BitString.padBlocks r (BitString.pad10star r msg).length
           (BitString.pad10star r msg))[msg.length / r]'(by simpa using hidx) := by
-      rw [List.getLast_eq_getElem]; congr 1
+      rw [List.getLast_eq_getElem]
+      congr 1
       simp [BitString.length_pad10star_div hr]
     have hbit := congrFun (hlast_eq.symm.trans hzero) ⟨msg.length % r, Nat.mod_lt _ hr⟩
     rw [BitString.padBlocks_getElem_apply r _ _ _ hidx] at hbit
     have hpos : msg.length / r * r + msg.length % r = msg.length := by
-      rw [Nat.mul_comm]; exact Nat.div_add_mod msg.length r
+      rw [Nat.mul_comm]
+      exact Nat.div_add_mod msg.length r
     rw [hpos, BitString.getD_pad10star, List.getD_eq_getElem?_getD] at hbit
     simp at hbit
 
@@ -230,7 +238,8 @@ theorem spongeUnpad10Star_eq_some_iff {r : ℕ} (hr : 0 < r) (blks : List (BitSt
     spongeUnpad10Star r blks = some msg ↔ spongePad10Star r msg = blks := by
   constructor
   · intro h
-    unfold spongeUnpad10Star at h; dsimp only at h
+    unfold spongeUnpad10Star at h
+    dsimp only at h
     cases hdw : (blks.flatMap List.ofFn).reverse.dropWhile (fun b => !b) with
     | nil => simp [hdw] at h
     | cons b revMsg =>
@@ -239,9 +248,13 @@ theorem spongeUnpad10Star_eq_some_iff {r : ℕ} (hr : 0 < r) (blks : List (BitSt
       | true =>
         simp only [hdw] at h
         split_ifs at h with heq
-        · simp only [Option.some.injEq] at h; subst h; exact heq.symm
-  · intro h; subst h
-    unfold spongeUnpad10Star; dsimp only
+        · simp only [Option.some.injEq] at h
+          subst h
+          exact heq.symm
+  · intro h
+    subst h
+    unfold spongeUnpad10Star
+    dsimp only
     have hflat : (spongePad10Star r msg).flatMap List.ofFn = BitString.pad10star r msg :=
       BitString.flatMap_ofFn_toBlocks (BitString.dvd_length_pad10star hr msg)
     rw [hflat, BitString.pad10star, List.reverse_append, List.reverse_cons, List.reverse_replicate,
@@ -250,16 +263,14 @@ theorem spongeUnpad10Star_eq_some_iff {r : ℕ} (hr : 0 < r) (blks : List (BitSt
 
 /-! ### Oracle sponge constructions and bridge to `Cslib.Crypto.Sponge` -/
 
-/-- Oracle-level sponge absorbing phase starting from state `st` over block list `bs`. -/
-@[expose] def spongeAbsorbOracle {R C : Type} [AddGroup R] [Zero C] :
+private def spongeAbsorbOracle {R C : Type} [AddGroup R] [Zero C] :
     R × C → List R → OracleComp (fun _ : R × C => R × C) (R × C)
   | st, [] => pure st
   | st, b :: bs => do
     let st' ← OracleComp.query (st.1 + b, st.2)
     spongeAbsorbOracle st' bs
 
-/-- Oracle-level sponge squeezing phase emitting `k + 1` rate blocks (`k` oracle calls). -/
-@[expose] def spongeSqueezeOracle {R C : Type} :
+private def spongeSqueezeOracle {R C : Type} :
     (k : ℕ) → R × C → OracleComp (fun _ : R × C => R × C) (Fin (k + 1) → R)
   | 0, st => pure fun _ => st.1
   | k + 1, st => do
@@ -267,14 +278,13 @@ theorem spongeUnpad10Star_eq_some_iff {r : ℕ} (hr : 0 < r) (blks : List (BitSt
     let rest ← spongeSqueezeOracle k st'
     pure (Fin.cons st.1 rest)
 
-/-- Functional multi-block sponge squeeze returning `Fin (k + 1) → R`. -/
-@[expose] def spongeSqueezeEval {R C : Type} (f : R × C → R × C) :
+private def spongeSqueezeEval {R C : Type} (f : R × C → R × C) :
     (k : ℕ) → R × C → Fin (k + 1) → R
   | 0, st => fun _ => st.1
   | k + 1, st => Fin.cons st.1 (spongeSqueezeEval f k (f st))
 
 /-- Functional sponge hash emitting `k + 1` rate blocks. -/
-@[expose] def spongeEval {M R C : Type} [AddGroup R] [Zero C]
+def spongeEval {M R C : Type} [AddGroup R] [Zero C]
     (f : R × C → R × C) (pad : M → List R) (k : ℕ) (m : M) : Fin (k + 1) → R :=
   spongeSqueezeEval f k (Cslib.Crypto.Sponge.absorb f (pad m))
 
@@ -320,14 +330,16 @@ theorem spongeEval_eq_absorb_fst {M R C : Type} [AddGroup R] [Zero C]
     spongeEval f pad k m j = (absorb f (pad m ++ List.replicate j.val 0)).1 := by
   rw [spongeEval, spongeSqueezeEval_eq_foldl_zeros, absorb_append]
 
-/-- Bridge between `spongeEval` and `Cslib.Crypto.Sponge.hashBlocks`. -/
-theorem list_ofFn_spongeEval_eq_hashBlocks {M R C : Type} [AddGroup R] [Zero C]
+private theorem list_ofFn_spongeEval_eq_hashBlocks {M R C : Type} [AddGroup R] [Zero C]
     (f : R × C → R × C) (pad : M → List R) (k : ℕ) (m : M) :
     List.ofFn (spongeEval f pad k m) = hashBlocks f Prod.fst (k + 1) (pad m) := by
   have hsq : ∀ (n : ℕ) (st : R × C),
       List.ofFn (spongeSqueezeEval f n st) = squeeze f Prod.fst (n + 1) st := by
-    intro n; induction n with
-    | zero => intro st; simp [spongeSqueezeEval, squeeze]
+    intro n
+    induction n with
+    | zero =>
+      intro st
+      simp [spongeSqueezeEval, squeeze]
     | succ n ih =>
       intro st
       rw [spongeSqueezeEval, squeeze, List.ofFn_succ, Fin.cons_zero]
@@ -343,7 +355,7 @@ theorem list_ofFn_spongeEval_pad10star_eq_hash {r c : ℕ}
 
 /-- Sponge construction over a random transformation `f : R × C → R × C` emitting `k + 1` rate
 blocks. -/
-@[expose] def spongeRFConstruction {M R C : Type} [AddGroup R] [Zero C]
+def spongeRFConstruction {M R C : Type} [AddGroup R] [Zero C]
     (pad : M → List R) (k : ℕ) : IndiffConstruction M (Fin (k + 1) → R) (R × C) (R × C) :=
   fun m => do
     let st ← spongeAbsorbOracle (0, 0) (pad m)
@@ -356,12 +368,12 @@ blocks. -/
 
 /-- Sponge construction over an invertible random permutation `PermQuery (R × C)` emitting `k + 1`
 rate blocks (using only forward permutation queries). -/
-@[expose] def spongeRPConstruction {M R C : Type} [AddGroup R] [Zero C]
+def spongeRPConstruction {M R C : Type} [AddGroup R] [Zero C]
     (pad : M → List R) (k : ℕ) :
     IndiffConstruction M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C) :=
   fun m => liftForward (spongeRFConstruction pad k m)
 
-private theorem interpret_spongeRFConstruction_pure {M R C : Type} [AddGroup R] [Zero C]
+theorem interpret_spongeRFConstruction_pure {M R C : Type} [AddGroup R] [Zero C]
     (f : R × C → R × C) (pad : M → List R) (k : ℕ) (m : M) :
     interpret (fun p => PMF.pure (f p)) (spongeRFConstruction pad k m) =
       PMF.pure (spongeEval f pad k m) := by
@@ -388,69 +400,6 @@ and each direct `P(.forward x)` or `P(.inverse y)` call costs `1`. -/
     M ⊕ PermQuery (R × C) → ℕ
   | .inl m => (pad m).length + k
   | .inr _ => 1
-
-/-- Lift a forward-only Sponge RF distinguisher into a bidirectional Sponge RP distinguisher by
-routing every primitive query `x` through `.forward x`. -/
-@[expose] def spongeLiftRF {M R C : Type} {k : ℕ}
-    (D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)) :
-    ProbOracleComp (IndiffSpec M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C)) Bool :=
-  interpret (fun q : ℕ ⊕ (M ⊕ (R × C)) =>
-    match q with
-    | .inl n => query (spec := probOracleSpec
-        (IndiffSpec M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C))) (.inl n)
-    | .inr (.inl m) => query (spec := probOracleSpec
-        (IndiffSpec M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C))) (.inr (.inl m))
-    | .inr (.inr x) => query (spec := probOracleSpec
-        (IndiffSpec M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C)))
-        (.inr (.inr (.forward x)))) D
-
-theorem spongeLiftRF_no_inverse {M R C : Type} {k : ℕ}
-    (D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)) :
-    QueriesSatisfy
-      (fun q : ℕ ⊕ (M ⊕ PermQuery (R × C)) =>
-        match q with | .inr (.inr (.inverse _)) => False | _ => True)
-      (spongeLiftRF D) := by
-  induction D using OracleComp.induction with
-  | pure a =>
-    rw [spongeLiftRF, interpret_pure]; exact QueriesSatisfy.pure _
-  | query_bind q cont ih =>
-    rw [PFunctor.FreeM.bind_eq_bind, spongeLiftRF, interpret_bind, interpret_query]
-    rcases q with n | (m | x) <;>
-      exact QueriesSatisfy.liftBind_iff.mpr ⟨trivial, fun a => by simpa [spongeLiftRF] using ih a⟩
-
-theorem costBounded_spongeLiftRF {M R C : Type} {pad : M → List R} {k Q : ℕ}
-    {D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)}
-    (hQ : D.CostBounded (spongeRFCost pad k) Q) :
-    IndiffDistinguisher.CostBounded (spongeRPCost pad k) (spongeLiftRF D) Q := by
-  induction hQ with
-  | pure a n =>
-    rw [spongeLiftRF, interpret_pure]; exact IsCostBounded.pure a n
-  | liftBind q cont n _ ih =>
-    rw [spongeLiftRF, interpret_bind, interpret_query]
-    rcases q with r | (m | x)
-    · exact IsCostBounded.liftBind (Sum.inl r) _ n ih
-    · exact IsCostBounded.liftBind (Sum.inr (Sum.inl m)) _ n ih
-    · exact IsCostBounded.liftBind (Sum.inr (Sum.inr (PermQuery.forward x))) _ n ih
-
-theorem indiffRealFixed_spongeLiftRF {M R C : Type} [AddGroup R] [Zero C]
-    (pad : M → List R) (k : ℕ) (f : R × C → R × C) (eval : PermQuery (R × C) → R × C)
-    (heval : ∀ x, eval (.forward x) = f x)
-    (D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)) :
-    indiffRealFixed (spongeRPConstruction pad k) eval (spongeLiftRF D) =
-      indiffRealFixed (spongeRFConstruction pad k) f D := by
-  unfold indiffRealFixed spongeLiftRF
-  rw [interpret_interpret]
-  congr 1; funext q
-  rcases q with n | (m | x)
-  · simp [sumHandler]
-  · simp only [interpret_query]
-    dsimp only [sumHandler]
-    rw [interpret_spongeRPConstruction_pure, interpret_spongeRFConstruction_pure]
-    have hf : (fun x => eval (.forward x)) = f := funext heval
-    rw [hf]
-  · simp only [interpret_query]
-    dsimp only [sumHandler]
-    rw [heval]
 
 /-! ### Explicit capacity-tree sponge simulators (`simSpongeRF` and `simSpongeRP`) -/
 
@@ -612,20 +561,5 @@ theorem simSpongeRP_queryBounded {M R C : Type}
       simp only
       exact simSponge_sampleRC_queryBounded (k := k) (M := M) fun xr xc =>
         ((xr, xc), ⟨((xr, xc), y) :: st.table, st.capTree⟩)
-
-theorem indiffIdealGame_simSpongeRF_eq_simSpongeRP_liftRF {M R C : Type}
-    [DecidableEq M] [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
-    [Zero C] [Fintype C] [Nonempty C] [DecidableEq C]
-    (k : ℕ) (padInv : List R → Option M)
-    (D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)) :
-    indiffIdealGame (indiffLazyUniformRO M (Fin (k + 1) → R)) (simSpongeRF k padInv) D =
-      indiffIdealGame (indiffLazyUniformRO M (Fin (k + 1) → R)) (simSpongeRP k padInv)
-        (spongeLiftRF D) := by
-  unfold indiffIdealGame spongeLiftRF
-  congr 1; funext f₀
-  rw [interpret_interpret]
-  congr 1; congr 1; congr 1
-  funext q
-  rcases q with n | (m | x) <;> (dsimp only; rw [interpret_query]; rfl)
 
 end Cslib.Crypto

@@ -24,8 +24,7 @@ Concrete non-vacuity and boundary witnesses for `Cslib.Crypto` sponge indifferen
   (`r = 4`, `c = 8`, `k = 1`, `Q = 4`), together with concrete `D := concreteSpongeRPDistinguisher`
   and `S := simSpongeRP 1 (spongeUnpad10Star 4)` (`simSpongeRP_queryBounded`).
 * Concrete checks for `spongePad10Star` / `spongeUnpad10Star`, `spongeDecodePos` suffix decoding
-  and out-of-range rejection, non-prefix-freeness of `spongePad10Star`, `spongeLiftRF_no_inverse`,
-  and `list_ofFn_spongeEval_pad10star_eq_hash`.
+  and out-of-range rejection, and non-prefix-freeness of `spongePad10Star`.
 -/
 
 set_option linter.privateModule false
@@ -170,22 +169,5 @@ example :
       (spongeUnpad10Star_eq_some_iff (r := 4) (by decide)) 1 _ [true] ⟨1, by decide⟩).mpr rfl
   · decide
   · decide
-
-/-- `spongeLiftRF` never emits inverse permutation queries, and `spongeEval` agrees with
-`Cslib.Crypto.Sponge.hash` under `pad10star`. -/
-example
-    (D : IndiffDistinguisher (List Bool) (Fin 2 → BitString 4)
-      (BitString 4 × BitString 8) (BitString 4 × BitString 8))
-    (f : BitString 4 × BitString 8 → BitString 4 × BitString 8) (msg : List Bool) :
-    QueriesSatisfy
-        (fun q : ℕ ⊕ (List Bool ⊕ PermQuery (BitString 4 × BitString 8)) =>
-          match q with | .inr (.inr (.inverse _)) => False | _ => True)
-        (spongeLiftRF D) ∧
-      List.ofFn (spongeEval f (spongePad10Star 4) 1 msg) =
-        Cslib.Crypto.Sponge.hash f Prod.fst 2 msg := by
-  refine ⟨?_, list_ofFn_spongeEval_pad10star_eq_hash f 1 msg⟩
-  exact (congrArg (fun p => QueriesSatisfy p (spongeLiftRF D))
-    (funext fun q => by rcases q with _ | (_ | (_ | _)) <;> rfl)).mpr
-    (spongeLiftRF_no_inverse D)
 
 end CslibFrontierTests.Crypto.HashIndifferentiability

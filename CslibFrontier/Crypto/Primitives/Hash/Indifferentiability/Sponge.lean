@@ -8,11 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeBasic
+import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeInv
 import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeSim
 
 import CslibFrontier.Foundations.Data.List.SortedAssoc
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Probability.PMF.WeightedCoupling
 import CslibFrontier.Probability.Product
@@ -22,35 +21,37 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Sponge Construction Indifferentiability
 
-This module proves indifferentiability upper bounds for the sponge construction with any
-non-empty injective padding whose last block is nonzero (`IsSpongePadding`, instantiated with
-`Cslib.BitString.pad10star`, which is *not* prefix-free) after
-[BertoniDaemenPeetersVanAssche2008]:
+This module proves fixed-output-length (`k + 1` rate blocks) indifferentiability upper bounds for
+the sponge construction with any non-empty injective padding whose last block is nonzero
+(`IsSpongePadding`, instantiated with `Cslib.BitString.pad10star`, which is *not* prefix-free)
+after [BertoniDaemenPeetersVanAssche2008] (#5293):
 
 * **Random Transformation (`spongeRF_indifferentiable`)**: distinguishing advantage at most
-  `Q² / |C|` for total primitive-call budget `Q`.
+  `Q² / |C|` for total primitive-call budget `Q` and fixed `k + 1` rate-block output.
 * **Random Permutation (`spongeRP_indifferentiable`)**: distinguishing advantage at most
   `Q² / |C| + Q (Q - 1) / (2 |R| |C|)` (proved via the sharper bound `Q² / |C|`) for bidirectional
-  `(P, P⁻¹)` queries of total budget `Q`.
+  `(P, P⁻¹)` queries of total budget `Q` and fixed `k + 1` rate-block output.
 
 Both theorems share a single weighted consistency proof (`spongeCoupled_weighted`) over the unified
-two-phase coupling from `CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeSim`
-(imported privately so internal coupling invariants are not re-exported).
+two-phase coupling from `CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeSim` and
+`SpongeInv` (imported privately so internal coupling invariants are not re-exported).
 
 ## Scope
 
-* **Information-theoretic / query-bounded model:** `spongeRF_indifferentiable`,
+* **Fixed-output-length model (not VOF/XOF):** `spongeRF_indifferentiable`,
   `spongeRP_indifferentiable`, `spongeRF_pad10star_indifferentiable`, and
-  `spongeRP_pad10star_indifferentiable` hold against arbitrary probabilistic distinguishers of
-  primitive-call cost at most `Q` (`IndiffDistinguisher.CostBounded`), with no computational
-  runtime assumption on `D` or `padInv`.
+  `spongeRP_pad10star_indifferentiable` model fixed `Fin (k + 1) → R` outputs (`k + 1` rate blocks)
+  rather than arbitrary-length variable-output / extendable-output functions (VOF/XOF).
+* **Information-theoretic / query-bounded model:** These bounds hold against arbitrary probabilistic
+  distinguishers of primitive-call cost at most `Q` (`IndiffDistinguisher.CostBounded`), with no
+  computational runtime assumption on `D` or `padInv`.
 * **Simulator efficiency witness:** `simSpongeRF_queryBounded` and `simSpongeRP_queryBounded`
   certify `IndiffSimulator.QueryBounded 1` (at most `1` ideal-functionality `F`-query **per
   `P`-call**, ignoring private uniform draws).
-* **Citation status (unregistered steps):** `[BertoniDaemenPeetersVanAssche2008]` is cited as
-  background from bibliographic metadata in `references.bib` only; the primary PDF was not
-  inspected locally, so no internal section, theorem, or page locators or `CslibFrontierResults/`
-  registrations are claimed here.
+* **Citation status (unregistered steps):** Tracked under `#5293`;
+  `[BertoniDaemenPeetersVanAssche2008]` is cited as background from bibliographic metadata in
+  `references.bib` only, without primary PDF inspection, internal theorem/page locators, or
+  `CslibFrontierResults/` entries.
 
 ## Main results
 
@@ -221,7 +222,8 @@ private theorem spongePending_cons_inv {M R C : Type} [DecidableEq M]
     {x y : R × C} (hfresh : ¬spongeTouchedCap st.table x.2) (b' : Bool) :
     spongePending pad { st with table := (x, y) :: st.table, bad := b' } =
       spongePending pad st := by
-  unfold spongePending; congr 1
+  unfold spongePending
+  congr 1
   exact List.filter_congr fun ⟨⟨m', j'⟩, _⟩ _ => by
     dsimp only; rw [spongeWalk_cons_inv hinv hfresh]
 
@@ -253,8 +255,11 @@ private theorem spongePending_stepH {M R C : Type} [DecidableEq M]
         spongeWalk st.table (0, 0) (pad m ++ List.replicate j.val 0) = none) →
       ((js.foldl step acc).filter P).length =
         (acc.filter P).length + (js.filter fun j => (acc.lookup (m, j)).isNone).length := by
-    intro js; induction js with
-    | nil => intro acc _ _; simp
+    intro js
+    induction js with
+    | nil =>
+      intro acc _ _
+      simp
     | cons j₀ js ih =>
       intro acc hnd hnone
       rcases List.nodup_cons.mp hnd with ⟨hj₀, hnd_js⟩
@@ -286,7 +291,9 @@ private theorem spongePending_stepH {M R C : Type} [DecidableEq M]
   have hcard : ((List.finRange (k + 1)).filter fun j => (st.cacheF.lookup (m, j)).isNone).length =
       (Finset.univ.filter fun j : Fin (k + 1) => (st.cacheF.lookup (m, j)).isNone).card := by
     rw [← List.toFinset_card_of_nodup ((List.nodup_finRange (k + 1)).filter _)]
-    congr 1; ext j; simp
+    congr 1
+    ext j
+    simp
   rw [spongePending, spongeStepH, spongeInsertMissing, ← hcard]
   exact hfold (List.finRange (k + 1)) st.cacheF (List.nodup_finRange (k + 1)) hnone0
 
@@ -1004,8 +1011,9 @@ private theorem one_le_card_pow_mul_extPerms {α : Type} [Fintype α] [Decidable
             ring
   rw [Probability.PMF.toOuterMeasure_uniformOfFintype]
   have heq : (Finset.univ.filter (· ∈ {π : Equiv.Perm α | AgreesWith T π})).card =
-      (extPerms T).card :=
-    congrArg Finset.card (by ext π; simp [mem_extPerms_iff])
+      (extPerms T).card := by
+    refine congrArg Finset.card (Finset.ext fun π => ?_)
+    simp [mem_extPerms_iff]
   rw [heq]
   calc
     (1 : ℝ≥0∞)
@@ -1076,13 +1084,133 @@ private theorem spongeAdvantage_le_of_good_le {M R C : Type} [DecidableEq M]
   rw [← div_eq_mul_inv] at hbad
   exact hdiff.trans hbad
 
+private def spongeLiftRF {M R C : Type} {k : ℕ}
+    (D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)) :
+    ProbOracleComp (IndiffSpec M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C)) Bool :=
+  interpret (fun q : ℕ ⊕ (M ⊕ (R × C)) =>
+    match q with
+    | .inl n => query (spec := probOracleSpec
+        (IndiffSpec M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C))) (.inl n)
+    | .inr (.inl m) => query (spec := probOracleSpec
+        (IndiffSpec M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C))) (.inr (.inl m))
+    | .inr (.inr x) => query (spec := probOracleSpec
+        (IndiffSpec M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C)))
+        (.inr (.inr (.forward x)))) D
+
+private theorem spongeLiftRF_no_inverse {M R C : Type} {k : ℕ}
+    (D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)) :
+    QueriesSatisfy
+      (fun q : ℕ ⊕ (M ⊕ PermQuery (R × C)) =>
+        match q with | .inr (.inr (.inverse _)) => False | _ => True)
+      (spongeLiftRF D) := by
+  induction D using OracleComp.induction with
+  | pure a =>
+    rw [spongeLiftRF, interpret_pure]
+    exact QueriesSatisfy.pure _
+  | query_bind q cont ih =>
+    rw [PFunctor.FreeM.bind_eq_bind, spongeLiftRF, interpret_bind, interpret_query]
+    rcases q with n | (m | x) <;>
+      exact QueriesSatisfy.liftBind_iff.mpr ⟨trivial, fun a => by simpa [spongeLiftRF] using ih a⟩
+
+private theorem costBounded_spongeLiftRF {M R C : Type} {pad : M → List R} {k Q : ℕ}
+    {D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)}
+    (hQ : D.CostBounded (spongeRFCost pad k) Q) :
+    IndiffDistinguisher.CostBounded (spongeRPCost pad k) (spongeLiftRF D) Q := by
+  induction hQ with
+  | pure a n =>
+    rw [spongeLiftRF, interpret_pure]
+    exact IsCostBounded.pure a n
+  | liftBind q cont n _ ih =>
+    rw [spongeLiftRF, interpret_bind, interpret_query]
+    rcases q with r | (m | x)
+    · exact IsCostBounded.liftBind (Sum.inl r) _ n ih
+    · exact IsCostBounded.liftBind (Sum.inr (Sum.inl m)) _ n ih
+    · exact IsCostBounded.liftBind (Sum.inr (Sum.inr (PermQuery.forward x))) _ n ih
+
+private theorem indiffRealFixed_spongeLiftRF {M R C : Type} [AddGroup R] [Zero C]
+    (pad : M → List R) (k : ℕ) (f : R × C → R × C) (eval : PermQuery (R × C) → R × C)
+    (heval : ∀ x, eval (.forward x) = f x)
+    (D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)) :
+    indiffRealFixed (spongeRPConstruction pad k) eval (spongeLiftRF D) =
+      indiffRealFixed (spongeRFConstruction pad k) f D := by
+  unfold indiffRealFixed spongeLiftRF
+  rw [interpret_interpret]
+  congr 1
+  funext q
+  rcases q with n | (m | x)
+  · simp [sumHandler]
+  · simp only [interpret_query]
+    dsimp only [sumHandler]
+    rw [interpret_spongeRPConstruction_pure, interpret_spongeRFConstruction_pure]
+    have hf : (fun x => eval (.forward x)) = f := funext heval
+    rw [hf]
+  · simp only [interpret_query]
+    dsimp only [sumHandler]
+    rw [heval]
+
+private theorem indiffIdealGame_simSpongeRF_eq_simSpongeRP_liftRF {M R C : Type}
+    [DecidableEq M] [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
+    [Zero C] [Fintype C] [Nonempty C] [DecidableEq C]
+    (k : ℕ) (padInv : List R → Option M)
+    (D : IndiffDistinguisher M (Fin (k + 1) → R) (R × C) (R × C)) :
+    indiffIdealGame (indiffLazyUniformRO M (Fin (k + 1) → R)) (simSpongeRF k padInv) D =
+      indiffIdealGame (indiffLazyUniformRO M (Fin (k + 1) → R)) (simSpongeRP k padInv)
+        (spongeLiftRF D) := by
+  unfold indiffIdealGame spongeLiftRF
+  congr 1
+  funext f₀
+  rw [interpret_interpret]
+  congr 1
+  congr 1
+  congr 1
+  funext q
+  rcases q with n | (m | x) <;>
+    exact by
+      dsimp only
+      rw [interpret_query]
+      rfl
+
 open scoped Classical in
-/-- Random-transformation sponge indifferentiability upper bound (unregistered step after
-[BertoniDaemenPeetersVanAssche2008]): the sponge construction over a random transformation
-`f : R × C → R × C` with any non-empty injective last-nonzero padding `pad` (not required to be
-prefix-free) is indifferentiable from a random oracle via `simSpongeRF`, with advantage at most
-`Q² / |C|` for primitive-call budget `Q`. This is an information-theoretic query-bounded result
-with no computational runtime assumption on `D` or `padInv`. -/
+private theorem spongeCoupled_weighted_init {M R C : Type} [DecidableEq M]
+    [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
+    [Zero C] [Fintype C] [Nonempty C] [DecidableEq C]
+    {pad : M → List R} (hpad : IsSpongePadding pad) {k : ℕ}
+    (padInv : List R → Option M) (hpadInv : ∀ blks m, padInv blks = some m ↔ pad m = blks)
+    (eval : PermQuery (R × C) → R × C)
+    (D : IndiffDistinguisher M (Fin (k + 1) → R) (PermQuery (R × C)) (R × C))
+    (heval : (∀ x y, eval (.forward x) = y ↔ x = eval (.inverse y)) ∨
+      QueriesSatisfy
+        (fun q : ℕ ⊕ (M ⊕ PermQuery (R × C)) =>
+          match q with | .inr (.inr (.inverse _)) => False | _ => True) D)
+    (bad agrees : SpongeCoupledState M R C k → Prop)
+    (hbad : ∀ s, ¬bad s → s.bad = false)
+    (hcons : ∀ s, ∀ b' : Bool, (b', s) ∈ (spongeCoupledRun pad k padInv D).support →
+      s.bad = false → agrees s → spongeConsistent pad eval s)
+    (b' : Bool) :
+    (∑' s : SpongeCoupledState M R C k,
+        if ¬bad s ∧ agrees s then
+          (spongeCoupledRun pad k padInv D) (b', s) *
+            (Fintype.card (R × C) : ℝ≥0∞) ^ s.table.length
+        else 0) ≤
+      indiffRealFixed (spongeRPConstruction pad k) eval D b' := by
+  have hc0 : spongeConsistent pad eval (spongeCoupledInit (k := k)) :=
+    ⟨rfl, spongeGoodInv_init pad hpad, fun _ h => by simp [spongeCoupledInit] at h,
+      fun _ h => by simp [spongeCoupledInit] at h⟩
+  have hw := spongeCoupled_weighted hpad hpadInv eval D heval b' spongeCoupledInit hc0
+  have hw0 : spongeWeight pad (spongeCoupledInit (M := M) (R := R) (C := C) (k := k)) = 1 := by
+    simp [spongeWeight, spongeCoupledInit, spongePending]
+  rw [hw0, mul_one] at hw
+  exact spongeCoupledRun_good_sum_le eval D bad agrees hbad
+    (fun s hsupp hgood hagr => hcons s b' hsupp hgood hagr) hw
+
+open scoped Classical in
+/-- Fixed-output-length random-transformation sponge indifferentiability upper bound
+(unregistered step after [BertoniDaemenPeetersVanAssche2008], `#5293`): the fixed-output (`k + 1`
+rate blocks) sponge construction over a random transformation `f : R × C → R × C` with any
+non-empty injective last-nonzero padding `pad` (not required to be prefix-free) is indifferentiable
+from a random oracle `M → (Fin (k + 1) → R)` via `simSpongeRF`, with advantage at most `Q² / |C|`
+for primitive-call budget `Q`. This is an information-theoretic query-bounded result with no
+computational runtime assumption on `D` or `padInv`. -/
 theorem spongeRF_indifferentiable {M R C : Type} [DecidableEq M]
     [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
     [Zero C] [Fintype C] [Nonempty C] [DecidableEq C]
@@ -1116,21 +1244,13 @@ theorem spongeRF_indifferentiable {M R C : Type} [DecidableEq M]
         ENNReal.mul_inv_cancel (pow_ne_zero _ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero))
           (ENNReal.pow_ne_top (ENNReal.natCast_ne_top _))]
     · intro f b'
-      have hc0 : spongeConsistent pad (evalF f) (spongeCoupledInit (k := k)) :=
-        ⟨rfl, spongeGoodInv_init pad hpad, fun _ h => by simp [spongeCoupledInit] at h,
-          fun _ h => by simp [spongeCoupledInit] at h⟩
-      have hw := spongeCoupled_weighted hpad hpadInv (evalF f) (spongeLiftRF D)
-        (Or.inr (spongeLiftRF_no_inverse D)) b' spongeCoupledInit hc0
-      rw [indiffRealFixed_spongeLiftRF pad k f (evalF f) (fun _ => rfl) D] at hw
-      have hw0 : spongeWeight pad (spongeCoupledInit (M := M) (R := R) (C := C) (k := k)) = 1 := by
-        simp [spongeWeight, spongeCoupledInit, spongePending]
-      rw [hw0, mul_one] at hw
-      exact spongeCoupledRun_good_sum_le (evalF f) (spongeLiftRF D) (fun s => s.bad = true)
+      rw [← indiffRealFixed_spongeLiftRF pad k f (evalF f) (fun _ => rfl) D]
+      exact spongeCoupled_weighted_init hpad padInv hpadInv (evalF f) (spongeLiftRF D)
+        (Or.inr (spongeLiftRF_no_inverse D)) (fun s => s.bad = true)
         (fun s => ∀ p ∈ s.table, f p.1 = p.2) (fun _ => Bool.eq_false_iff.mpr)
-        (fun s hsupp hgood hagr =>
+        (fun s _ hsupp hgood hagr =>
           (spongeCoupledRun_good_inv_and_done hpad hpadInv (spongeLiftRF D) hsupp hgood).2
-            (evalF f) hagr)
-        hw
+            (evalF f) hagr) b'
   exact spongeAdvantage_le_of_good_le padInv (spongeLiftRF D) (costBounded_spongeLiftRF hQ)
     (spongeCoupledRun_map_fst pad k padInv (spongeLiftRF D)) hdom
 
@@ -1162,28 +1282,19 @@ private theorem spongeRP_indifferentiable_sharp {M R C : Type} [DecidableEq M]
         (Bool.eq_false_iff.mpr hgood)).1
       exact one_le_card_pow_mul_extPerms s.table hinv.table_nodup_dom hinv.table_nodup_rng
     · intro π b'
-      have hc0 : spongeConsistent pad (evalPerm π) (spongeCoupledInit (k := k)) :=
-        ⟨rfl, spongeGoodInv_init pad hpad, fun _ h => by simp [spongeCoupledInit] at h,
-          fun _ h => by simp [spongeCoupledInit] at h⟩
-      have hbij : ∀ x y, evalPerm π (.forward x) = y ↔ x = evalPerm π (.inverse y) :=
-        fun x y => π.eq_symm_apply.symm
-      have hw := spongeCoupled_weighted hpad hpadInv (evalPerm π) D (Or.inl hbij) b'
-        spongeCoupledInit hc0
-      have hw0 : spongeWeight pad (spongeCoupledInit (M := M) (R := R) (C := C) (k := k)) = 1 := by
-        simp [spongeWeight, spongeCoupledInit, spongePending]
-      rw [hw0, mul_one] at hw
-      exact spongeCoupledRun_good_sum_le (evalPerm π) D (fun s => s.bad = true)
+      exact spongeCoupled_weighted_init hpad padInv hpadInv (evalPerm π) D
+        (Or.inl fun x y => π.eq_symm_apply.symm) (fun s => s.bad = true)
         (RandomPermutation.AgreesWith ·.table π) (fun _ => Bool.eq_false_iff.mpr)
-        (fun s hsupp hgood hagr =>
-          (spongeCoupledRun_good_inv_and_done hpad hpadInv D hsupp hgood).2 (evalPerm π) hagr)
-        hw
+        (fun s _ hsupp hgood hagr =>
+          (spongeCoupledRun_good_inv_and_done hpad hpadInv D hsupp hgood).2 (evalPerm π) hagr) b'
   exact spongeAdvantage_le_of_good_le padInv D hQ (spongeCoupledRun_map_fst pad k padInv D) hdom
 
-/-- Random-permutation sponge indifferentiability upper bound (unregistered step after
-[BertoniDaemenPeetersVanAssche2008]): the sponge construction over an invertible random permutation
-`(P, P⁻¹)` on `R × C` with any non-empty injective last-nonzero padding `pad` is indifferentiable
-from a random oracle via `simSpongeRP`, with advantage at most `Q² / |C| + Q (Q - 1) / (2 |R| |C|)`
-for total query budget `Q`. -/
+/-- Fixed-output-length random-permutation sponge indifferentiability upper bound
+(unregistered step after [BertoniDaemenPeetersVanAssche2008], `#5293`): the fixed-output (`k + 1`
+rate blocks) sponge construction over an invertible random permutation `(P, P⁻¹)` on `R × C` with
+any non-empty injective last-nonzero padding `pad` is indifferentiable from a random oracle
+`M → (Fin (k + 1) → R)` via `simSpongeRP`, with advantage at most
+`Q² / |C| + Q (Q - 1) / (2 |R| |C|)` for total query budget `Q`. -/
 theorem spongeRP_indifferentiable {M R C : Type} [DecidableEq M]
     [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
     [Zero C] [Fintype C] [Nonempty C] [DecidableEq C]
@@ -1202,16 +1313,19 @@ theorem spongeRP_indifferentiable {M R C : Type} [DecidableEq M]
     | zero => simp
     | succ q =>
       have h1 : (0 : ℝ) ≤ (q : ℝ) := Nat.cast_nonneg q
-      have h2 : ((q + 1 : ℕ) : ℝ) - 1 = (q : ℝ) := by push_cast; ring
-      rw [h2]; positivity
+      have h2 : ((q + 1 : ℕ) : ℝ) - 1 = (q : ℝ) := by
+        push_cast
+        ring
+      rw [h2]
+      positivity
   linarith
 
 /-! ### Instantiation with `pad10star` (non-prefix-free standard sponge padding) -/
 
-/-- Random-transformation sponge indifferentiability upper bound instantiated with
-`Cslib.BitString.pad10star` (unregistered step after [BertoniDaemenPeetersVanAssche2008]): the
-standard sponge over a random transformation on `BitString r × BitString c` with `r > 0` has
-indifferentiability advantage at most `Q² / 2^c`. -/
+/-- Fixed-output-length random-transformation sponge indifferentiability upper bound instantiated
+with `Cslib.BitString.pad10star` (unregistered step after [BertoniDaemenPeetersVanAssche2008],
+`#5293`): the fixed-output (`k + 1` rate blocks) sponge over a random transformation on
+`BitString r × BitString c` with `r > 0` has indifferentiability advantage at most `Q² / 2^c`. -/
 theorem spongeRF_pad10star_indifferentiable {r c : ℕ} (hr : 0 < r) (k : ℕ)
     (D : IndiffDistinguisher (List Bool) (Fin (k + 1) → BitString r)
       (BitString r × BitString c) (BitString r × BitString c)) (Q : ℕ)
@@ -1224,10 +1338,10 @@ theorem spongeRF_pad10star_indifferentiable {r c : ℕ} (hr : 0 < r) (k : ℕ)
   spongeRF_indifferentiable (spongePad10Star r) (isSpongePadding_pad10star hr) k
     (spongeUnpad10Star r) (spongeUnpad10Star_eq_some_iff hr) D Q hQ
 
-/-- Random-permutation sponge indifferentiability upper bound instantiated with
-`Cslib.BitString.pad10star` (unregistered step after [BertoniDaemenPeetersVanAssche2008]): the
-standard sponge over an invertible random permutation `(P, P⁻¹)` on `BitString r × BitString c`
-with `r > 0` has indifferentiability advantage at most
+/-- Fixed-output-length random-permutation sponge indifferentiability upper bound instantiated with
+`Cslib.BitString.pad10star` (unregistered step after [BertoniDaemenPeetersVanAssche2008], `#5293`):
+the fixed-output (`k + 1` rate blocks) sponge over an invertible random permutation `(P, P⁻¹)` on
+`BitString r × BitString c` with `r > 0` has indifferentiability advantage at most
 `Q² / 2^c + Q (Q - 1) / (2 · 2^r · 2^c)`. -/
 theorem spongeRP_pad10star_indifferentiable {r c : ℕ} (hr : 0 < r) (k : ℕ)
     (D : IndiffDistinguisher (List Bool) (Fin (k + 1) → BitString r)

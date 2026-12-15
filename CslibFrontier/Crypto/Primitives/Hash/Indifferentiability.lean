@@ -18,11 +18,11 @@ public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.Sponge
 This hub module re-exports the four user-facing parts of the `Cslib.Crypto` indifferentiability
 development:
 
-1. **Framework & Single-Stage Composition**
+1. **Framework**
    (`CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.Basic`):
    `IndiffSpec`, `IndiffOracle`, `IndiffConstruction`, `IndiffSimulator`, `IndiffDistinguisher`,
-   `indiffRealGame`, `indiffIdealGame`, `indiffAdvantage`, `IndiffSingleStageGame`, and
-   `indiff_composition` (after [MaurerRennerHolenstein2004]).
+   `indiffRealGame`, `indiffIdealGame`, and `indiffAdvantage` (after [MaurerRennerHolenstein2004];
+   single-stage composition is tracked separately in `#3673`).
 2. **Plain Merkle–Damgård Length-Extension Separation**
    (`CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PlainMD`):
    `mdIndiffLenExtDistinguisher` and `plainMD_not_indifferentiable` (`1 - qS / |B| - 1 / |H|`

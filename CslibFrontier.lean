@@ -11183,6 +11183,7 @@ public import CslibFrontier.Algorithms.WordRAM.SparseLinearAlgebra.KrylovWiedema
 public import CslibFrontier.Foundations.Data.Int.Radix
 public import CslibFrontier.Logics.FirstOrder.DefinitionalExpansion
 public import CslibFrontier.Crypto.Primitives.PRP.StrongSwitching
+public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeInv
 public import CslibFrontier.Crypto.Protocols.UOV.Attacks
 public import CslibFrontier.Crypto.Computational.WatersSig.Scheme
 public import CslibFrontier.Computability.Distributed.LocalGraph.Basic.Protocol
