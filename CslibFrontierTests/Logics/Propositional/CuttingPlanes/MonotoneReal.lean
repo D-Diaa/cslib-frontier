@@ -33,7 +33,8 @@ section
 # Tests for `CslibFrontier.Logics.Propositional.CuttingPlanes.MonotoneReal`
 
 Concrete witnesses exercising `MonRealDAG`, `binCount`, `evalWire_*`, `eval_mono`,
-`monRealDAG_clique_coloring_exp_lb`, `monRealDAG_clique_coloring_log_lb`, and
+`monRealDAG_clique_coloring_exp_lb`, `monRealDAG_clique_coloring_exp_lb_of_le`,
+`monRealDAG_clique_coloring_log_lb`, and
 `not_exists_polynomiallyBounded_monRealDAG_cliqueColoring` over `ℤ` and `ℝ`.
 -/
 
@@ -89,14 +90,31 @@ example : sampleDAG.eval ![false, true] ≤ sampleDAG.eval ![true, true] :=
 example : rpR 1 = 2 ∧ rpK 1 = 17 :=
   ⟨rfl, rfl⟩
 
-/-- Instantiation of Pudlák's exponential lower bound over `ℝ` at `t = 1`: any `MonRealDAG` over
-`ℝ` separating `17`-cliques from `16`-colorable graphs on `rpN 1` vertices has `≥ 16` binary
+/-- Instantiation of the sunflower exponential lower bound over `ℝ` at `t = 1`: any `MonRealDAG`
+over `ℝ` separating `17`-cliques from `16`-colorable graphs on `rpN 1` vertices has `≥ 16` binary
 gates. -/
 example (D : MonRealDAG (edgeCount (rpN 1)) ℝ) (tau : ℝ)
     (hPos : ∀ x, clique (rpN 1) (rpK 1) x = true → tau ≤ D.eval x)
     (hNeg : ∀ x, (graph x).Colorable (rpK 1 - 1) → ¬ tau ≤ D.eval x) :
     16 ≤ D.binCount :=
   monRealDAG_clique_coloring_exp_lb (t := 1) le_rfl D tau hPos hNeg
+
+/-- Instantiation of the all-`n` sunflower exponential lower bound at a non-schedule vertex count
+`n = rpN 1 + 1`, confirming both `16 ≤ D.binCount` and the explicit `n / log² n` growth bound. -/
+example (D : MonRealDAG (edgeCount (rpN 1 + 1)) ℝ) (tau : ℝ)
+    (hPos : ∀ x, clique (rpN 1 + 1) (rpK (rpT (rpN 1 + 1))) x = true → tau ≤ D.eval x)
+    (hNeg : ∀ x, (graph x).Colorable (rpK (rpT (rpN 1 + 1)) - 1) → ¬ tau ≤ D.eval x) :
+    16 ≤ D.binCount ∧
+      rpN 1 + 1 < 737280 * (Nat.log 2 (rpN 1 + 1) + 2) ^ 2 * rpR (rpT (rpN 1 + 1)) ^ 8 := by
+  have h := monRealDAG_clique_coloring_exp_lb_of_le (n := rpN 1 + 1) (Nat.le_succ _) D tau hPos hNeg
+  have ht1 : 1 ≤ rpT (rpN 1 + 1) :=
+    (rpT_rpN 1).symm.trans_le (rpT_mono (Nat.le_succ (rpN 1)))
+  have h16 : 16 ≤ 2 ^ (2 * rpR (rpT (rpN 1 + 1))) := by
+    have hr : 2 ≤ rpR (rpT (rpN 1 + 1)) := by
+      change 2 ^ 1 ≤ 2 ^ rpT (rpN 1 + 1)
+      exact Nat.pow_le_pow_right (by omega) ht1
+    exact (show 16 = 2 ^ 4 by decide) ▸ Nat.pow_le_pow_right (by omega) (by omega)
+  exact ⟨h16.trans h.1, h.2⟩
 
 /-- Instantiation of the logarithmic-clique lower bound over `ℤ` at `m = 11`. -/
 example (D : MonRealDAG (edgeCount (2 ^ (4 * 11 ^ 2 + 1))) ℤ) (tau : ℤ)
@@ -105,7 +123,7 @@ example (D : MonRealDAG (edgeCount (2 ^ (4 * 11 ^ 2 + 1))) ℤ) (tau : ℤ)
     2 ^ (11 ^ 3) ≤ D.binCount :=
   monRealDAG_clique_coloring_log_lb (m := 11) le_rfl D tau hPos hNeg
 
-/-- Superpolynomial separation holds across all `[LinearOrder V]`. -/
+/-- Superpolynomial separation holds along `rpN t` across all `[LinearOrder V]`. -/
 example : ¬ ∃ f : ℕ → ℕ, PolynomiallyBounded f ∧
     ∀ t ≥ 1, ∃ (V : Type) (_ : LinearOrder V)
       (D : MonRealDAG (edgeCount (rpN t)) V) (tau : V),
@@ -214,9 +232,9 @@ section
 
 Concrete witnesses exercising:
 
-* `IsProof.exists_monRealDAG_int` on an explicit cutting planes refutation over an infinite private
-  variable type `Y = ℕ` using `hyp`, `nonneg`, `add`, `smul`, and rounded `div`, witnessing strict
-  separation between a `ΓA`-extendible input and a `ΓB`-extendible input;
+* `IsProof.exists_monRealDAG_int_of_unitShared` on an explicit cutting planes refutation over an
+  infinite private variable type `Y = ℕ` using `hyp`, `nonneg`, `add`, `smul`, and rounded `div`,
+  witnessing strict separation between a `ΓA`-extendible input and a `ΓB`-extendible input;
 * paired non-vacuity and nontrivial lower bound (`16 ≤ s`) for
   `two_pow_le_of_refutableInSize_cliqueColoring` at `t = 1`;
 * instantiation of `not_exists_polynomiallyBounded_refutableInSize_cliqueColoring` against the
@@ -281,7 +299,7 @@ example :
   have hunit : ∀ E ∈ ΓA, ∀ i₁ i₂ : Fin 1,
       E.coeff (.inl i₁) ≠ 0 → E.coeff (.inl i₂) ≠ 0 → i₁ = i₂ :=
     fun _ _ i₁ i₂ _ _ => Subsingleton.elim i₁ i₂
-  obtain ⟨D, hsz, hA, hB⟩ := hproof.exists_monRealDAG_int
+  obtain ⟨D, hsz, hA, hB⟩ := hproof.exists_monRealDAG_int_of_unitShared
     (hdiv_eq ▸ List.mem_cons_self) hpos hunit
   have hcontra : ∀ {V : Type} (σ : V → Bool), (Ineq.contra : Ineq V).lhs σ = 0 := fun _ => by
     simp [Ineq.lhs_eq_finsuppSum]
@@ -329,6 +347,8 @@ Concrete witnesses exercising:
   refutation over infinite private variable types `Y = ℕ` and `Z = ℕ` (confirming no finiteness
   hypothesis is required), yielding a `MonRealDAG 1 (WithBot ℤ)` with `D.binCount ≤ 3` strictly
   separating `![true]` from `![false]`;
+* `IsSemanticRefutation.exists_monRealDAG_optInt_of_nonneg` on a two-coordinate left axiom,
+  separating exactly the inputs satisfying Boolean OR.
 * paired non-vacuity and nontrivial lower bound (`16 ≤ k`) at `t = 1` for
   `two_pow_le_of_isSemanticRefutation_ineq_cliqueColoring`, constructing an actual semantic
   refutation via `LineProof.toSemanticRefutation`;
@@ -340,6 +360,35 @@ namespace CslibFrontierTests.CuttingPlanesSemanticLowerBound
 
 open Cslib Cslib.BitString.Graph Cslib.Logic.PL Cslib.Logic.PL.CuttingPlanes
 
+private theorem refutePair {m : ℕ} (E₀ F₀ : Ineq (Fin m ⊕ ℕ))
+    (h : ∀ σ : Fin m ⊕ (ℕ ⊕ ℕ) → Bool,
+      E₀.Holds (σ ∘ Sum.map id Sum.inl) → F₀.Holds (σ ∘ Sum.map id Sum.inr) → False) :
+    ∃ I : Fin 3 → Ineq (Fin m ⊕ (ℕ ⊕ ℕ)), IsSemanticRefutation
+      (SemanticDerivation.initSets
+        ((fun E : Ineq (Fin m ⊕ ℕ) => {σ | E.Holds σ}) '' {E₀})
+        ((fun F : Ineq (Fin m ⊕ ℕ) => {σ | F.Holds σ}) '' {F₀}))
+      (fun j => {σ | (I j).Holds σ}) := by
+  let I : Fin 3 → Ineq (Fin m ⊕ (ℕ ⊕ ℕ))
+    | ⟨0, _⟩ => E₀.relabel (Sum.map id Sum.inl)
+    | ⟨1, _⟩ => F₀.relabel (Sum.map id Sum.inr)
+    | ⟨2, _⟩ => Ineq.contra
+  refine ⟨I, ?_⟩
+  refine ⟨fun j => ?_, ⟨2, by decide⟩, Set.eq_empty_iff_forall_notMem.2 Ineq.not_holds_contra⟩
+  match j with
+  | ⟨0, _⟩ =>
+    exact Or.inl (Or.inl ⟨{σ | E₀.Holds σ}, ⟨E₀, rfl, rfl⟩, (setOf_holds_relabel_inl E₀).symm⟩)
+  | ⟨1, _⟩ =>
+    exact Or.inl (Or.inr ⟨{σ | F₀.Holds σ}, ⟨F₀, rfl, rfl⟩, (setOf_holds_relabel_inr F₀).symm⟩)
+  | ⟨2, _⟩ =>
+    refine Or.inr (Or.inr ⟨⟨0, by decide⟩, ⟨1, by decide⟩, by decide +revert, by decide +revert,
+      ?_⟩)
+    rintro σ ⟨h0, h1⟩
+    have h0' : E₀.Holds (σ ∘ Sum.map id Sum.inl) := by
+      simpa [I, setOf_holds_relabel_inl, SemanticDerivation.leftCylinder] using h0
+    have h1' : F₀.Holds (σ ∘ Sum.map id Sum.inr) := by
+      simpa [I, setOf_holds_relabel_inr, SemanticDerivation.rightCylinder] using h1
+    exact (h σ h0' h1').elim
+
 /-- Concrete 3-line semantic Cutting Planes refutation over infinite private types `Y = ℕ` and
 `Z = ℕ` (`2 * x₀ ≥ 1` and `-3 * x₀ ≥ 0` semantically imply `Ineq.contra`), producing a
 `MonRealDAG 1 (WithBot ℤ)` with `D.binCount ≤ 3` strictly separating `![true]` from `![false]`. -/
@@ -349,34 +398,13 @@ example :
         ¬ ((0 : ℤ) : WithBot ℤ) ≤ D.eval ![false] := by
   let E₀ : Ineq (Fin 1 ⊕ ℕ) := ⟨Finsupp.single (.inl 0) 2, 1⟩
   let F₀ : Ineq (Fin 1 ⊕ ℕ) := ⟨Finsupp.single (.inl 0) (-3), 0⟩
-  let I : Fin 3 → Ineq (Fin 1 ⊕ (ℕ ⊕ ℕ))
-    | ⟨0, _⟩ => E₀.relabel (Sum.map id Sum.inl)
-    | ⟨1, _⟩ => F₀.relabel (Sum.map id Sum.inr)
-    | ⟨2, _⟩ => Ineq.contra
-  have hsem : IsSemanticRefutation
-      (SemanticDerivation.initSets
-        ((fun E : Ineq (Fin 1 ⊕ ℕ) => {σ | E.Holds σ}) '' {E₀})
-        ((fun F : Ineq (Fin 1 ⊕ ℕ) => {σ | F.Holds σ}) '' {F₀}))
-      (fun j => {σ | (I j).Holds σ}) := by
-    refine ⟨fun j => ?_, ⟨2, by decide⟩, Set.eq_empty_iff_forall_notMem.2 Ineq.not_holds_contra⟩
-    match j with
-    | ⟨0, _⟩ =>
-      exact Or.inl (Or.inl ⟨{σ | E₀.Holds σ}, ⟨E₀, rfl, rfl⟩, (setOf_holds_relabel_inl E₀).symm⟩)
-    | ⟨1, _⟩ =>
-      exact Or.inl (Or.inr ⟨{σ | F₀.Holds σ}, ⟨F₀, rfl, rfl⟩, (setOf_holds_relabel_inr F₀).symm⟩)
-    | ⟨2, _⟩ =>
-      refine Or.inr (Or.inr ⟨⟨0, by decide⟩, ⟨1, by decide⟩, by decide +revert, by decide +revert,
-        ?_⟩)
-      rintro σ ⟨h0, h1⟩
-      have h0' : E₀.Holds (σ ∘ Sum.map id Sum.inl) := by
-        simpa [I, setOf_holds_relabel_inl, SemanticDerivation.leftCylinder] using h0
-      have h1' : F₀.Holds (σ ∘ Sum.map id Sum.inr) := by
-        simpa [I, setOf_holds_relabel_inr, SemanticDerivation.rightCylinder] using h1
-      dsimp only [E₀, F₀] at h0' h1'
-      rw [Ineq.Holds, Ineq.lhs_mk_single] at h0' h1'
-      dsimp only [Function.comp_apply, Sum.map_inl, id_eq] at h0' h1'
-      cases hb : σ (.inl 0) <;> rw [hb] at h0' h1' <;>
-        simp only [Bool.toInt_false, Bool.toInt_true] at h0' h1' <;> omega
+  obtain ⟨I, hsem⟩ := refutePair E₀ F₀ (by
+    intro σ h0' h1'
+    dsimp only [E₀, F₀] at h0' h1'
+    rw [Ineq.Holds, Ineq.lhs_mk_single] at h0' h1'
+    dsimp only [Function.comp_apply, Sum.map_inl, id_eq] at h0' h1'
+    cases hb : σ (.inl 0) <;> rw [hb] at h0' h1' <;>
+      simp only [Bool.toInt_false, Bool.toInt_true] at h0' h1' <;> omega)
   have hpos : ∀ E ∈ ({E₀} : Set (Ineq (Fin 1 ⊕ ℕ))), ∀ i : Fin 1, 0 ≤ E.coeff (.inl i) := by
     rintro _ rfl i
     fin_cases i
@@ -395,6 +423,40 @@ example :
     dsimp only [F₀]
     rw [Ineq.Holds, Ineq.lhs_mk_single]
     decide
+
+/-- A genuine two-coordinate left axiom gives the OR separator in the same three-gate
+budget. The two private variable types remain infinite. -/
+example :
+    ∃ D : MonRealDAG 2 (WithBot ℤ), D.binCount ≤ 3 ∧
+      ∀ x, ((0 : ℤ) : WithBot ℤ) ≤ D.eval x ↔ x 0 = true ∨ x 1 = true := by
+  let E : Ineq (Fin 2 ⊕ ℕ) :=
+    (⟨Finsupp.single (.inl 0) 1, 1⟩ : Ineq _) + ⟨Finsupp.single (.inl 1) 1, 0⟩
+  let F : Ineq (Fin 2 ⊕ ℕ) :=
+    (⟨Finsupp.single (.inl 0) (-1), 0⟩ : Ineq _) + ⟨Finsupp.single (.inl 1) (-1), 0⟩
+  obtain ⟨I, hsem⟩ := refutePair E F (by
+    intro σ ha hb
+    simp only [E, F, Ineq.Holds, Ineq.bound_add, Ineq.lhs_add, Ineq.lhs_mk_single,
+      Function.comp_apply, Sum.map_inl, id_eq] at ha hb
+    omega)
+  have hpos : ∀ A ∈ ({E} : Set (Ineq (Fin 2 ⊕ ℕ))), ∀ i : Fin 2, 0 ≤ A.coeff (.inl i) := by
+    rintro _ rfl i
+    fin_cases i <;> simp [E]
+  obtain ⟨D, hD, hA, hB⟩ :=
+    IsSemanticRefutation.exists_monRealDAG_optInt_of_nonneg hsem hpos
+  refine ⟨D, by simpa using hD, fun x => ⟨fun hx => ?_, fun hx => ?_⟩⟩
+  · by_contra! hn
+    refine hB x (fun _ => false) ?_ hx
+    rintro _ rfl
+    simp only [F, Ineq.Holds, Ineq.bound_add, Ineq.lhs_add, Ineq.lhs_mk_single,
+      Sum.elim_inl]
+    revert hn
+    cases x 0 <;> cases x 1 <;> decide
+  · apply hA x (fun _ => false)
+    rintro _ rfl
+    simp only [E, Ineq.Holds, Ineq.bound_add, Ineq.lhs_add, Ineq.lhs_mk_single,
+      Sum.elim_inl]
+    revert hx
+    cases x 0 <;> cases x 1 <;> decide
 
 /-- Paired non-vacuity and nontrivial lower bound at `t = 1`: there exists a canonical semantic
 Cutting Planes refutation of `(CNF.clique (rpN 1) (rpK 1)).toIneqs` and
@@ -518,7 +580,7 @@ theorem test_cp2_unit_refutation :
     · simp [I₁, I₂]
     · simp [I₁, I₂]
   have hp1 : CuttingPlanesDiv2.IsProof {I₁, I₂} [I₁] :=
-    CuttingPlanesDiv2.IsProof.nil.hyp (Set.mem_insert _ _)
+    LineProof.nil.hyp (Set.mem_insert _ _)
   have hp2 : CuttingPlanesDiv2.IsProof {I₁, I₂} [I₂, I₁] :=
     hp1.hyp (Set.mem_insert_of_mem _ rfl)
   have hp3 : CuttingPlanesDiv2.IsProof {I₁, I₂} ls := by
