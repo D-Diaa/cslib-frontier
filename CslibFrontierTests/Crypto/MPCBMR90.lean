@@ -8,7 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Protocols.MPC.BMR90
-import Cslib.Computability.Circuit.Boolean.Basic
 
 /-!
 # Tests for `CslibFrontier.Crypto.Protocols.MPC.BMR90`

@@ -17,6 +17,7 @@ public import Mathlib.Data.Fintype.Option
 public import Mathlib.Data.Fintype.Pi
 public import Mathlib.Data.Fintype.Prod
 public import Mathlib.Data.ZMod.Basic
+import CslibFrontier.Computability.Circuit.Program
 import CslibFrontier.Foundations.Data.BitString.ZModTwo
 import CslibFrontier.Tactic.TotalDegree
 
@@ -123,14 +124,9 @@ abbrev BMR90WireBits (nIn s : ℕ) : Type := Wire nIn s → Bool
   bit : ZMod 2
   deriving DecidableEq
 
-private def BMR90Row.equiv (n κ : ℕ) : BMR90Row n κ ≃ BMR90SuperKey n κ × ZMod 2 where
-  toFun r := (r.keys, r.bit)
-  invFun p := ⟨p.fst, p.snd⟩
-  left_inv _ := rfl
-  right_inv _ := rfl
-
 instance (n κ : ℕ) : Fintype (BMR90Row n κ) :=
-  Fintype.ofEquiv _ (BMR90Row.equiv n κ).symm
+  Fintype.ofEquiv (BMR90SuperKey n κ × ZMod 2)
+    ⟨fun p => ⟨p.fst, p.snd⟩, fun r => (r.keys, r.bit), fun _ => rfl, fun _ => rfl⟩
 
 instance (n κ : ℕ) : Zero (BMR90Row n κ) :=
   ⟨⟨0, 0⟩⟩
