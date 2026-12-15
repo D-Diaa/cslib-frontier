@@ -8,11 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Primitives.PRG.SpectrallyScheduledINW.DoublyExpSchedule
-public import CslibFrontier.Foundations.Combinatorics.Expander.Lazy
-public import CslibFrontier.Foundations.Combinatorics.Expander.Power
-public import CslibFrontier.Foundations.Combinatorics.Expander.Reindex
-public import CslibFrontier.Foundations.Combinatorics.Expander.ShearTranslation
 public import Mathlib.Data.Nat.Log
+import CslibFrontier.Foundations.Combinatorics.Expander.Power
+import CslibFrontier.Foundations.Combinatorics.Expander.Reindex
+import CslibFrontier.Foundations.Combinatorics.Expander.ShearTranslation
+import CslibFrontier.Foundations.Data.BitString.ZModPow2
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FieldSimp
@@ -29,7 +29,7 @@ This module instantiates the doubly-exponential spectrally-scheduled INW tower
 (`(shearTranslation (2 ^ m)).lazy`). Because each lazy shear-translation expander has unconditional
 spectral expansion at most `1 - 1 / 8192` and degree `16 = 2 ^ 4`, raising it to the power
 `mixingStepPow L d = 8192 * (L / 2 ^ (d + 1) + 5)` keeps every seed-space cardinality an even power
-of two `2 ^ (2 * m)` (`card_explicitMixingSeed`), satisfies `HasDoublyExpSchedule` for every
+of two `2 ^ (2 * m)`, satisfies `HasDoublyExpSchedule` for every
 `1 ≤ N ≤ 2 ^ L` (`hasDoublyExpSchedule_explicitMixingTower`), and achieves total seed length at
 most `2 * a + 32768 * (L + 5 * R)` (`seedBits_explicitMixingTower_le`), giving an unconditional
 `O(log n)`-seed PRG that `(1 / 6)`-fools arbitrary-width (`w ≤ n`) mixing permutation ROBPs
@@ -47,8 +47,6 @@ most `2 * a + 32768 * (L + 5 * R)` (`seedBits_explicitMixingTower_le`), giving a
 
 ## Main results
 
-* `Cslib.Crypto.PRG.INW.card_explicitMixingSeed`: exact cardinality `2 ^ (2 * halfExp)` of each
-  level's seed space.
 * `Cslib.Crypto.PRG.INW.hasDoublyExpSchedule_explicitMixingTower`: unconditional verification of
   `HasDoublyExpSchedule` for every `1 ≤ N ≤ 2 ^ L`.
 * `Cslib.Crypto.PRG.INW.seedBits_explicitMixingTower_le`: explicit seed-length upper bound
@@ -62,7 +60,9 @@ most `2 * a + 32768 * (L + 5 * R)` (`seedBits_explicitMixingTower_le`), giving a
 * `ShearLazyEdge` has cardinality `16 = 2 ^ 4`, so appending `mixingStepPow L d` edge labels
   multiplies seed cardinality by `2 ^ (4 * mixingStepPow L d)`, preserving the even-exponent
   invariant `card = 2 ^ (2 * m)` needed to reindex `ZMod (2 ^ m) × ZMod (2 ^ m)` onto the previous
-  seed type via `Fintype.equivOfCardEq`.
+  seed type via explicit computable bit-level equivalences (`lazyShearEdgeEquiv`,
+  `BitString.equivZModPow2`, `BitString.blocksEquiv`, and `Fin.appendEquiv`), making
+  `explicitMixingTower` and `instFintypeExplicitMixingSeed` computable.
 * `explicitLogScale n = Nat.log 2 (n + 1) + 1` is an `abbrev` rather than a `let`-binding in
   theorem statements, keeping the main theorems free of inline `let` expressions while remaining
   definitionally transparent for callers.
@@ -74,7 +74,7 @@ most `2 * a + 32768 * (L + 5 * R)` (`seedBits_explicitMixingTower_le`), giving a
 * [M. Koucký, P. Nimbhorkar, P. Pudlák, *Pseudorandom Generators for Group Products*][KNP2011]
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.Crypto.PRG.INW
 
@@ -85,7 +85,7 @@ open scoped BigOperators NNReal
 abbrev ShearLazyEdge : Type := (Fin 4 × Bool) ⊕ (Fin 4 × Bool)
 
 /-- Power exponent `8192 * (L / 2 ^ (d + 1) + 5)` at root-depth `d` for parameter `L`. -/
-def mixingStepPow (L d : ℕ) : ℕ :=
+@[expose] def mixingStepPow (L d : ℕ) : ℕ :=
   8192 * (L / 2 ^ (d + 1) + 5)
 
 /-- Canonical logarithmic scale parameter `⌊log₂(n + 1)⌋ + 1`, satisfying `n < 2 ^ L`. -/
@@ -100,16 +100,16 @@ section ExplicitConstruction
 variable (a L : ℕ)
 
 /-- Half-exponent tracking `Fintype.card (explicitMixingSeed a L d r) = 2 ^ (2 * halfExp)`. -/
-def explicitMixingHalfExp : ℕ → ℕ → ℕ
+@[expose] def explicitMixingHalfExp : ℕ → ℕ → ℕ
   | _, 0 => a
   | d, r + 1 => explicitMixingHalfExp (d + 1) r + 2 * mixingStepPow L d
 
 /-- Recursive seed type of the explicit shear-translation `SS-INW` tower. -/
-def explicitMixingSeed : ℕ → ℕ → Type
+@[expose] def explicitMixingSeed : ℕ → ℕ → Type
   | _, 0 => BitString (2 * a)
   | d, r + 1 => explicitMixingSeed (d + 1) r × (Fin (mixingStepPow L d) → ShearLazyEdge)
 
-noncomputable instance instFintypeExplicitMixingSeed :
+instance instFintypeExplicitMixingSeed :
     (d r : ℕ) → Fintype (explicitMixingSeed a L d r)
   | _, 0 => inferInstanceAs (Fintype (BitString (2 * a)))
   | d, r + 1 =>
@@ -121,42 +121,48 @@ instance instNonemptyExplicitMixingSeed :
   | d, r + 1 =>
       @instNonemptyProd _ _ (instNonemptyExplicitMixingSeed (d + 1) r) inferInstance
 
-theorem card_explicitMixingSeed (d r : ℕ) :
-    Fintype.card (explicitMixingSeed a L d r) = 2 ^ (2 * explicitMixingHalfExp a L d r) := by
-  induction r generalizing d with
-  | zero =>
-    have hcongr : Fintype.card (explicitMixingSeed a L d 0) = Fintype.card (BitString (2 * a)) :=
-      Fintype.card_congr (Equiv.refl _)
-    rw [hcongr, explicitMixingHalfExp]
-    simp [BitString]
-  | succ r ih =>
-    have hcard_prod : Fintype.card (explicitMixingSeed a L d (r + 1)) =
-        Fintype.card (explicitMixingSeed a L (d + 1) r) *
-          Fintype.card (Fin (mixingStepPow L d) → ShearLazyEdge) :=
-      Fintype.card_prod _ _
-    rw [hcard_prod, ih (d + 1), Fintype.card_fun, Fintype.card_fin]
-    have h16 : Fintype.card ShearLazyEdge = 2 ^ 4 := by
-      simp [ShearLazyEdge]
-    rw [h16, ← pow_mul, ← pow_add, explicitMixingHalfExp]
-    exact congrArg (2 ^ ·) (by omega)
+/-- Computable equivalence identifying `explicitMixingSeed a L d r` with
+`BitString (2 * explicitMixingHalfExp a L d r)`. -/
+private def explicitMixingSeedEquiv :
+    (d r : ℕ) → explicitMixingSeed a L d r ≃ BitString (2 * explicitMixingHalfExp a L d r)
+  | _, 0 => Equiv.refl _
+  | d, r + 1 =>
+    ((explicitMixingSeedEquiv (d + 1) r).prodCongr
+      ((Equiv.piCongrRight fun _ => lazyShearEdgeEquiv.symm).trans
+        (blocksEquiv (m := mixingStepPow L d) (k := 4)).symm)).trans <|
+      (Fin.appendEquiv _ _).trans <|
+        Equiv.arrowCongr (finCongr (by simp only [explicitMixingHalfExp]; omega)) (Equiv.refl Bool)
 
-/-- Explicit `INW.Tower` over `BitString (2 * a)` using powered lazy `shearTranslation` graphs
-reindexed onto the binary seed spaces. -/
-noncomputable def explicitMixingTower :
+private theorem card_explicitMixingSeed (d r : ℕ) :
+    Fintype.card (explicitMixingSeed a L d r) = 2 ^ (2 * explicitMixingHalfExp a L d r) := by
+  rw [Fintype.card_congr (explicitMixingSeedEquiv a L d r)]
+  simp [BitString]
+
+/-- Computable equivalence identifying the `ZMod (2 ^ m) × ZMod (2 ^ m)` vertex space of
+`shearTranslation (2 ^ m)` with the previous level's seed space `explicitMixingSeed a L (d + 1) r`.
+-/
+private def explicitMixingEquiv (d r : ℕ) :
+    (ZMod (2 ^ explicitMixingHalfExp a L (d + 1) r) ×
+      ZMod (2 ^ explicitMixingHalfExp a L (d + 1) r)) ≃
+    explicitMixingSeed a L (d + 1) r :=
+  let m := explicitMixingHalfExp a L (d + 1) r
+  (((equivZModPow2 m).symm.prodCongr (equivZModPow2 m).symm).trans <|
+    (Fin.appendEquiv m m).trans <|
+      Equiv.arrowCongr (finCongr (two_mul m).symm) (Equiv.refl Bool)).trans
+    (explicitMixingSeedEquiv a L (d + 1) r).symm
+
+/-- Explicit computable `INW.Tower` over `BitString (2 * a)` using powered lazy
+`shearTranslation` graphs reindexed onto the binary seed spaces. -/
+def explicitMixingTower :
     (d r : ℕ) → Tower (BitString (2 * a)) r (explicitMixingSeed a L d r)
   | _, 0 => Tower.base
   | d, r + 1 =>
     let prev := explicitMixingTower (d + 1) r
     let m := explicitMixingHalfExp a L (d + 1) r
-    have hcard : Fintype.card (ZMod (2 ^ m) × ZMod (2 ^ m)) =
-        Fintype.card (explicitMixingSeed a L (d + 1) r) := by
-      have : NeZero (2 ^ m) := ⟨by positivity⟩
-      rw [Fintype.card_prod, ZMod.card, card_explicitMixingSeed, ← pow_add, two_mul]
-    let e : (ZMod (2 ^ m) × ZMod (2 ^ m)) ≃ explicitMixingSeed a L (d + 1) r :=
-      Fintype.equivOfCardEq hcard
     let G : RotationMap (explicitMixingSeed a L (d + 1) r)
         (Fin (mixingStepPow L d) → ShearLazyEdge) :=
-      (((shearTranslation (2 ^ m)).lazy).pow (mixingStepPow L d)).reindex e
+      (((shearTranslation (2 ^ m)).lazy).pow (mixingStepPow L d)).reindex
+        (explicitMixingEquiv a L d r)
     Tower.step prev G
 
 end ExplicitConstruction
@@ -226,14 +232,10 @@ theorem hasDoublyExpSchedule_explicitMixingTower (a L : ℕ) {N : ℝ} (hN1 : 1 
   | d, r + 1 => by
     refine ⟨hasDoublyExpSchedule_explicitMixingTower a L hN1 hNL (d + 1) r, ?_⟩
     set m := explicitMixingHalfExp a L (d + 1) r
-    have : NeZero (2 ^ m) := ⟨by positivity⟩
     -- Bound the reindexed powered lazy shear-translation expander via
     -- `(1 - 1 / 8192) ^ 8192 ≤ 1 / 2`.
     have hre : ((((shearTranslation (2 ^ m)).lazy).pow (mixingStepPow L d)).reindex
-        (Fintype.equivOfCardEq (by
-          rw [Fintype.card_prod, ZMod.card, card_explicitMixingSeed, ← pow_add, two_mul] :
-          Fintype.card (ZMod (2 ^ m) × ZMod (2 ^ m)) =
-            Fintype.card (explicitMixingSeed a L (d + 1) r)))).spectralExpansion ≤
+        (explicitMixingEquiv a L d r)).spectralExpansion ≤
         (1 - (1 : ℝ) / 8192) ^ (mixingStepPow L d) := by
       rw [spectralExpansion_reindex]
       refine (spectralExpansion_pow_le _ _).trans ?_
@@ -250,12 +252,8 @@ theorem hasDoublyExpSchedule_explicitMixingTower (a L : ℕ) {N : ℝ} (hN1 : 1 
       ring
     -- Compare `(1 / 16) * (1 / 2) ^ (L / 2 ^ (d + 1) + 1)` against
     -- `(1 / 9) * N ^ (-(2 ^ (-(d + 1))))`.
-    calc (explicitMixingTower a L d (r + 1) |> fun _ =>
-          ((((shearTranslation (2 ^ m)).lazy).pow (mixingStepPow L d)).reindex
-            (Fintype.equivOfCardEq (by
-              rw [Fintype.card_prod, ZMod.card, card_explicitMixingSeed, ← pow_add, two_mul] :
-              Fintype.card (ZMod (2 ^ m) × ZMod (2 ^ m)) =
-                Fintype.card (explicitMixingSeed a L (d + 1) r)))).spectralExpansion)
+    calc ((((shearTranslation (2 ^ m)).lazy).pow (mixingStepPow L d)).reindex
+          (explicitMixingEquiv a L d r)).spectralExpansion
         ≤ (1 - (1 : ℝ) / 8192) ^ (mixingStepPow L d) := hre
       _ ≤ ((1 : ℝ) / 2) ^ (L / 2 ^ (d + 1) + 5) := hpow
       _ = ((1 : ℝ) / 16) * ((1 : ℝ) / 2) ^ (L / 2 ^ (d + 1) + 1) := hsplit
@@ -352,12 +350,14 @@ private theorem rpow_dyadic_lt_two_of_le_two_pow {n L R : ℕ} (hn : 1 ≤ n)
     _ = 2 := Real.rpow_one 2
 
 /-- **Unconditional `O(log n)`-seed INW PRG for arbitrary-width mixing permutation ROBPs**:
-for any block-scale constant `c_b`, length scale `n ≥ 1`, `L := explicitLogScale n`, block length
-`b := 2 * c_b * L`, and tree depth `R` satisfying `L ≤ 2 ^ (R + 1)` and `R ≤ L` (e.g.,
-`R = Nat.log 2 (n / b)` whenever `L ≤ n / b`), the explicit tower
-`explicitMixingTower (c_b * L) L 0 R` uses at most `(2 * c_b + 196608) * L = O(log n)` seed bits
-and unconditionally `(1 / 6)`-fools every `b`-block `(1 / 8)`-mixing permutation ROBP
-`P : ReadOnceProgram (2 ^ R * b) (Fin w) Bool` of arbitrary width `w ≤ n`. -/
+for any block-scale constant `c_b` (`c_b ≥ 1` gives nonempty blocks; at `c_b = 0`, `IsBlockMixing`
+at `ρ = 1 / 8` holds only for trivial widths `w ≤ 1`), length scale `n ≥ 1`,
+`L := explicitLogScale n`, block length `b := 2 * c_b * L`, and tree depth `R` satisfying
+`L ≤ 2 ^ (R + 1)` and `R ≤ L` (e.g., `R = Nat.log 2 (n / b)` whenever `L ≤ n / b`), the explicit
+computable tower `explicitMixingTower (c_b * L) L 0 R` uses at most
+`(2 * c_b + 196608) * L = O(log n)` seed bits and unconditionally `(1 / 6)`-fools every `b`-block
+`(1 / 8)`-mixing permutation ROBP `P : ReadOnceProgram (2 ^ R * b) (Fin w) Bool` of arbitrary
+width `w ≤ n`. -/
 theorem explicitMixingTower_logSeed_fools_mixingPermROBP
     {c_b n R : ℕ} (hn : 1 ≤ n)
     (hRL : explicitLogScale n ≤ 2 ^ (R + 1)) (hR_le : R ≤ explicitLogScale n) :
@@ -390,7 +390,8 @@ theorem explicitMixingTower_logSeed_fools_mixingPermROBP
 /-- `Generator.Secure` formulation of `explicitMixingTower_logSeed_fools_mixingPermROBP`:
 the explicit `O(log n)`-seed tower `explicitMixingTower (c_b * L) L 0 R` (with
 `L = explicitLogScale n`) is `(1 / 6)`-secure against all width-`w ≤ n`,
-`(2 * c_b * L)`-block `(1 / 8)`-mixing permutation ROBPs. -/
+`(2 * c_b * L)`-block `(1 / 8)`-mixing permutation ROBPs (`c_b ≥ 1` gives nonempty blocks;
+at `c_b = 0`, `IsBlockMixing` at `ρ = 1 / 8` holds only for trivial widths `w ≤ 1`). -/
 theorem secure_explicitMixingTower {c_b n R w : ℕ} (hn : 1 ≤ n) (hw : w ≤ n)
     (hRL : explicitLogScale n ≤ 2 ^ (R + 1)) :
     (explicitMixingTower (c_b * explicitLogScale n) (explicitLogScale n) 0 R).bitGenerator.Secure
