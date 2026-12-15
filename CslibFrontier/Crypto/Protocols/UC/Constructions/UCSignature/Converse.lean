@@ -21,7 +21,7 @@ import CslibFrontier.Tactic.SuppCases
 This module proves the unforgeability case (III) of the necessity (converse) direction of Canetti's
 characterization of UC signatures ([Canetti2004], August 15, 2004 revision, §2.3, Definition 1 and
 Theorem 2, pp. 12–13), adapted to this library's typed, pull-based, profile-restricted, uniform
-strict polynomial-time UC emulation model (`Computational.EmulatesOn`, tracked in #6043, #5293,
+strict polynomial-time UC emulation model (`Computational.EmulatesOn`, tracked in #11047, #5293,
 and #8377). No implication to or from interactive Turing machine UC security ([Canetti2020]) is
 claimed.
 
@@ -576,7 +576,7 @@ private theorem repliesFitOn_forger_loop {α β State : Type} (S : WordSignature
     (oracle : WordInterface.empty.Channel × List Bool → StateT State PMF (List Bool)) (sO : State)
     (hsigCap : ∀ msg, msg.length ≤ msgCap →
       ∀ sig ∈ (S.sign sk msg).eval.support, sig.length ≤ sigCap)
-    (hcap : sigCap + 3 ≤ cap) {prog : WordOracleComp Unit α}
+    (hcap : sigCap + 3 ≤ cap) {prog : FunctionOracleComp Unit α}
     (hsat : prog.QueriesSatisfy fun req => req.2.length ≤ msgCap)
     (cont : α × List (List Bool) → ProbOracleComp SigExecSpec β)
     (hcont : ∀ out so, RepliesFitOn (corruptRouter ∅ (sigProtocol S κ ∅)) WordInterface.empty
@@ -591,7 +591,7 @@ private theorem repliesFitOn_forger_loop {α β State : Type} (S : WordSignature
         (({ sigOut := so }, (pk, sk), true) : SigRealState) sO := by
   induction prog generalizing log so with
   | pure a =>
-    have heq : PFunctor.FreeM.pure a = (pure a : WordOracleComp Unit α) := rfl
+    have heq : PFunctor.FreeM.pure a = (pure a : FunctionOracleComp Unit α) := rfl
     rw [heq, OracleComp.interpret_pure, StateT.run_pure, pure_bind]
     exact hcont (a, log) so
   | liftBind q c ih =>
