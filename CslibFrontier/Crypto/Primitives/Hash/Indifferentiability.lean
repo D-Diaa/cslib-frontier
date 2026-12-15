@@ -25,12 +25,12 @@ development:
    single-stage composition is tracked separately in `#3673`).
 2. **Plain Merkle–Damgård Length-Extension Separation**
    (`CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PlainMD`):
-   `mdIndiffLenExtDistinguisher` and `plainMD_not_indifferentiable` (`1 - qS / |B| - 1 / |H|`
+   `mdIndiffLenExtDistinguisher` and `le_indiffAdvantage_mdIter` (`1 - qS / |B| - 1 / |H|`
    against every `qS`-query simulator, after [CoronDodisMalinaudPuniya2005]).
 3. **Prefix-Free Merkle–Damgård Indifferentiability**
    (`CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMD`):
-   `simPrefixFreeMD`, `prefixFreeMD_indifferentiable` (`Q² / |H|`), and
-   `prefixFreeMD_stopBitEncode_indifferentiable` (after [CoronDodisMalinaudPuniya2005]).
+   `simPrefixFreeMD`, `indiffAdvantage_prefixFreeMD_le` (`Q² / |H|`), and
+   `indiffAdvantage_prefixFreeMD_stopBitEncode_le` (after [CoronDodisMalinaudPuniya2005]).
 4. **Sponge Indifferentiability**
    (`CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.Sponge`):
    `simSpongeRF`, `simSpongeRP`, `simSpongeRF_queryBounded`, `simSpongeRP_queryBounded`,
@@ -40,12 +40,13 @@ development:
 
 ## Scope
 
-* **Information-theoretic / query-bounded model:** `plainMD_not_indifferentiable`,
-  `prefixFreeMD_indifferentiable`, `spongeRF_indifferentiable`, and `spongeRP_indifferentiable`
-  are information-theoretic query-bounded results (`IndiffDistinguisher.CostBounded` and
-  `IndiffSimulator.QueryBounded`) with no computational runtime restrictions; `QueryBounded 1` for
-  `simPrefixFreeMD`, `simSpongeRF`, and `simSpongeRP` bounds ideal-functionality `F`-queries **per
-  `P`-call**.
+* **Information-theoretic / query-bounded model:** `le_indiffAdvantage_mdIter`,
+  `indiffAdvantage_prefixFreeMD_le`, `indiffAdvantage_prefixFreeMD_stopBitEncode_le`,
+  `spongeRF_indifferentiable`, and `spongeRP_indifferentiable` are unregistered query-bounded steps
+  (`IndiffDistinguisher.CostBounded` and `IndiffSimulator.QueryBounded`) with no computational
+  runtime bounds on `D`, `mdIndiffLenExtDistinguisher`, or the `noncomputable` simulators
+  `simPrefixFreeMD`, `simSpongeRF`, and `simSpongeRP`; `QueryBounded 1` bounds ideal-functionality
+  `F`-queries **per `P`-call**.
 * **Citation status (unregistered hub):** `[MaurerRennerHolenstein2004]`,
   `[CoronDodisMalinaudPuniya2005]`, and `[BertoniDaemenPeetersVanAssche2008]` are cited as
   background from bibliographic metadata only; primary PDFs were not inspected locally, so internal

@@ -345,8 +345,7 @@ private theorem spongeWeighted_uniformRC_single {M R C : Type} [DecidableEq M]
           rw [hwt hcons]
   · unfold Probability.PMF.weightedSupportSum
     rw [tsum_eq_single y0.1]
-    · simp only [PMF.mem_support_uniformOfFintype, true_and, ↓reduceIte,
-        PMF.uniformOfFintype_apply]
+    · simp only [↓reduceIte, PMF.uniformOfFintype_apply]
       rw [mul_left_comm, ENNReal.inv_mul_cancel (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)
           (ENNReal.natCast_ne_top _),
         mul_one]
@@ -704,11 +703,9 @@ private theorem spongeWeighted_H_step {M R C : Type} [DecidableEq M]
               (Fintype.card R : ℝ≥0∞) ^ spongePending pad st) *
               ((Fintype.card R : ℝ≥0∞)⁻¹ ^ u * (Fintype.card R : ℝ≥0∞) ^ u) := by ring
         _ = _ := by rw [hp, mul_one]
-    · exact zero_le
+    · simp
   · intro d hd
-    split_ifs with h
-    · exact absurd h.2.2 hd
-    · rfl
+    simp [hd]
 
 open scoped Classical in
 private theorem spongeWeighted_inv_step {M R C : Type} [DecidableEq M]
@@ -883,8 +880,8 @@ private theorem spongeCoupled_weighted_pure {M R C : Type} [DecidableEq M]
   · rw [PMF.pure_apply_of_ne _ _ hab, zero_mul]
     refine le_of_eq (tsum_eq_zero_iff.mpr fun x => ?_)
     split_ifs with h
-    · exact absurd h.2.1.symm hab
-    · rfl
+    · exact absurd h.1.symm hab
+    · exact mul_zero _
 
 open scoped Classical in
 private theorem spongeCoupled_weighted {M R C : Type} [DecidableEq M]
@@ -1051,13 +1048,14 @@ private theorem spongeCoupledRun_good_sum_le {M R C : Type} [DecidableEq M]
   unfold Probability.PMF.weightedSupportSum
   rw [tsum_prod', tsum_eq_single b']
   · refine tsum_le_tsum fun s => ?_
-    split_ifs with h1 h2
-    · exact le_rfl
-    · by_cases hsupp : (b', s) ∈ (spongeCoupledRun pad k padInv D).support
-      · exact absurd ⟨hsupp, rfl, hcons s hsupp (hbad s h1.1) h1.2⟩ h2
-      · rw [(PMF.apply_eq_zero_iff _ _).mpr hsupp, zero_mul]
-    · exact zero_le
-    · exact le_rfl
+    by_cases hsupp : (b', s) ∈ (spongeCoupledRun pad k padInv D).support
+    · split_ifs with h1 h2
+      · exact le_rfl
+      · exact absurd ⟨rfl, hcons s hsupp (hbad s h1.1) h1.2⟩ h2
+      · exact zero_le
+      · exact zero_le
+    · rw [(PMF.apply_eq_zero_iff _ _).mpr hsupp]
+      simp
   · intro c hc
     exact tsum_eq_zero_iff.mpr fun s => by simp [hc]
 
@@ -1181,10 +1179,9 @@ private theorem spongeCoupled_weighted_init {M R C : Type} [DecidableEq M]
         (fun q : ℕ ⊕ (M ⊕ PermQuery (R × C)) =>
           match q with | .inr (.inr (.inverse _)) => False | _ => True) D)
     (bad agrees : SpongeCoupledState M R C k → Prop)
-    (hbad : ∀ s, ¬bad s → s.bad = false)
-    (hcons : ∀ s, ∀ b' : Bool, (b', s) ∈ (spongeCoupledRun pad k padInv D).support →
-      s.bad = false → agrees s → spongeConsistent pad eval s)
-    (b' : Bool) :
+    (hbad : ∀ s, ¬bad s → s.bad = false) (b' : Bool)
+    (hcons : ∀ s, (b', s) ∈ (spongeCoupledRun pad k padInv D).support →
+      s.bad = false → agrees s → spongeConsistent pad eval s) :
     (∑' s : SpongeCoupledState M R C k,
         if ¬bad s ∧ agrees s then
           (spongeCoupledRun pad k padInv D) (b', s) *
@@ -1198,8 +1195,7 @@ private theorem spongeCoupled_weighted_init {M R C : Type} [DecidableEq M]
   have hw0 : spongeWeight pad (spongeCoupledInit (M := M) (R := R) (C := C) (k := k)) = 1 := by
     simp [spongeWeight, spongeCoupledInit, spongePending]
   rw [hw0, mul_one] at hw
-  exact spongeCoupledRun_good_sum_le eval D bad agrees hbad
-    (fun s hsupp hgood hagr => hcons s b' hsupp hgood hagr) hw
+  exact spongeCoupledRun_good_sum_le eval D bad agrees hbad hcons hw
 
 open scoped Classical in
 /-- Fixed-output-length random-transformation sponge indifferentiability upper bound
@@ -1234,21 +1230,21 @@ theorem spongeRF_indifferentiable {M R C : Type} [DecidableEq M]
       (fun f => indiffRealFixed (spongeRFConstruction pad k) f D)
       (spongeCoupledRun pad k padInv (spongeLiftRF D)) (fun s => s.bad = true)
       (fun f s => ∀ p ∈ s.table, f p.1 = p.2)
-      (fun s => (Fintype.card (R × C) : ℝ≥0∞) ^ s.table.length) ?_ ?_ b
-    · intro b' s hsupp hgood
+      (fun s => (Fintype.card (R × C) : ℝ≥0∞) ^ s.table.length) b ?_ ?_
+    · intro s hsupp hgood
       have hinv := (spongeCoupledRun_good_inv_and_done hpad hpadInv (spongeLiftRF D) hsupp
         (Bool.eq_false_iff.mpr hgood)).1
       rw [Probability.PMF.toOuterMeasure_uniformOfFintype_forall_mem s.table hinv.table_nodup_dom,
         ENNReal.mul_inv_cancel (pow_ne_zero _ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero))
           (ENNReal.pow_ne_top (ENNReal.natCast_ne_top _))]
-    · intro f b'
+    · intro f
       rw [← indiffRealFixed_spongeLiftRF pad k f (evalF f) (fun _ => rfl) D]
       exact spongeCoupled_weighted_init hpad padInv hpadInv (evalF f) (spongeLiftRF D)
         (Or.inr (spongeLiftRF_no_inverse D)) (fun s => s.bad = true)
-        (fun s => ∀ p ∈ s.table, f p.1 = p.2) (fun _ => Bool.eq_false_iff.mpr)
-        (fun s _ hsupp hgood hagr =>
+        (fun s => ∀ p ∈ s.table, f p.1 = p.2) (fun _ => Bool.eq_false_iff.mpr) b
+        fun s hsupp hgood hagr =>
           (spongeCoupledRun_good_inv_and_done hpad hpadInv (spongeLiftRF D) hsupp hgood).2
-            (evalF f) hagr) b'
+            (evalF f) hagr
   exact spongeAdvantage_le_of_good_le padInv (spongeLiftRF D) (costBounded_spongeLiftRF hQ)
     (spongeCoupledRun_map_fst pad k padInv (spongeLiftRF D)) hdom
 
@@ -1274,17 +1270,17 @@ private theorem spongeRP_indifferentiable_sharp {M R C : Type} [DecidableEq M]
       (fun π => indiffRealFixed (spongeRPConstruction pad k) (evalPerm π) D)
       (spongeCoupledRun pad k padInv D) (fun s => s.bad = true)
       (fun π s => RandomPermutation.AgreesWith s.table π)
-      (fun s => (Fintype.card (R × C) : ℝ≥0∞) ^ s.table.length) ?_ ?_ b
-    · intro b' s hsupp hgood
+      (fun s => (Fintype.card (R × C) : ℝ≥0∞) ^ s.table.length) b ?_ ?_
+    · intro s hsupp hgood
       have hinv := (spongeCoupledRun_good_inv_and_done hpad hpadInv D hsupp
         (Bool.eq_false_iff.mpr hgood)).1
       exact one_le_card_pow_mul_extPerms s.table hinv.table_nodup_dom hinv.table_nodup_rng
-    · intro π b'
+    · intro π
       exact spongeCoupled_weighted_init hpad padInv hpadInv (evalPerm π) D
         (Or.inl fun x y => π.eq_symm_apply.symm) (fun s => s.bad = true)
-        (RandomPermutation.AgreesWith ·.table π) (fun _ => Bool.eq_false_iff.mpr)
-        (fun s _ hsupp hgood hagr =>
-          (spongeCoupledRun_good_inv_and_done hpad hpadInv D hsupp hgood).2 (evalPerm π) hagr) b'
+        (RandomPermutation.AgreesWith ·.table π) (fun _ => Bool.eq_false_iff.mpr) b
+        fun s hsupp hgood hagr =>
+          (spongeCoupledRun_good_inv_and_done hpad hpadInv D hsupp hgood).2 (evalPerm π) hagr
   exact spongeAdvantage_le_of_good_le padInv D hQ (spongeCoupledRun_map_fst pad k padInv D) hdom
 
 /-- Fixed-output-length random-permutation sponge indifferentiability upper bound
