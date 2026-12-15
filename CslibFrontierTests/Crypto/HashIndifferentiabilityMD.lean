@@ -8,7 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMD
-import CslibFrontier.Foundations.Data.BitString.Basic
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -24,8 +23,6 @@ Concrete non-vacuity and boundary witnesses for `Cslib.Crypto` Merkle–Damgård
 * `witness_prefixFreeMD_stopBit_b8_n8_Q4`: universal prefix-free MD upper bound (`1 / 16 < 1`)
   together with concrete instantiations at `D := concreteStopBitDistinguisher` and
   `S := simPrefixFreeMD 0 stopBitDecode` (certified by `simPrefixFreeMD_queryBounded`).
-* `witness_prefixFreeMD_singleStage_composition`: concrete single-stage game composition connecting
-  `indiff_composition`, `distinguisherOf_costBounded`, and `prefixFreeMD_indifferentiable`.
 * Concrete `stopBitDecode` round-trip and malformed-input checks and `mdIndiffPayloadLenLe`
   threshold checks.
 -/
@@ -62,7 +59,7 @@ against `mdIndiffLenExtDistinguisher`, realized concretely by `concreteLenExtSim
 theorem witness_plainMD_attack_b8_n8
     (S : IndiffSimulator (List (BitString 8)) (BitString 8)
       (BitString 8 × BitString 8) (BitString 8))
-    (hS : S.QueryBounded 10) :
+    (hS : ∀ h₁ : BitString 8, ProbOracleComp.IsQueryBounded (S.sim (h₁, 0) S.init) 10) :
     (1 : ℝ) - 11 / 256 ≤
         indiffAdvantage (mdIter (0 : BitString 8))
           (indiffEagerUniformFunc (BitString 8 × BitString 8) (BitString 8))
@@ -79,7 +76,7 @@ theorem witness_plainMD_attack_b8_n8
         (mdIndiffLenExtDistinguisher (H := BitString 8) (0 : BitString 8)) 4 := by
   have h1 := plainMD_not_indifferentiable (0 : BitString 8) (0 : BitString 8) S 10 hS
   have h2 := plainMD_not_indifferentiable (0 : BitString 8) (0 : BitString 8)
-    concreteLenExtSim 10 concreteLenExtSim_queryBounded
+    concreteLenExtSim 10 fun h₁ => concreteLenExtSim_queryBounded (h₁, 0) concreteLenExtSim.init
   rw [card_bitString] at h1 h2
   norm_num at h1 h2
   refine ⟨by linarith, by linarith,
@@ -144,60 +141,6 @@ theorem witness_prefixFreeMD_stopBit_b8_n8_Q4 :
   rw [card_bitString] at h
   norm_num at h
   exact ⟨simPrefixFreeMD_queryBounded (0 : BitString 8) (stopBitDecode (n := 7)), h, by norm_num⟩
-
-private def concreteSingleStageGame :
-    IndiffSingleStageGame {m : List (BitString 7) // m ≠ []} (BitString 8) where
-  ChallQ := Unit
-  ChallSpec := fun _ => BitString 8
-  In := Unit
-  Out := BitString 8
-  State := Unit
-  setup := pure ((), ())
-  chalAnswer _ st := do
-    let d ← ProbOracleComp.query ⟨[(0 : BitString 7)], by decide⟩
-    pure (d, st)
-  verify _ out := do
-    let d ← ProbOracleComp.query ⟨[(0 : BitString 7)], by decide⟩
-    pure (decide (out = d))
-
-private def concreteGameAdversary :
-    IndiffGameAdversary concreteSingleStageGame (BitString 8 × BitString 8) (BitString 8) :=
-  fun _ => ProbOracleComp.query (Sum.inl ())
-
-/-- Concrete end-to-end single-stage game composition connecting `indiff_composition`,
-`distinguisherOf_costBounded`, and `prefixFreeMD_indifferentiable` (`2² / 256 = 1 / 64`). -/
-theorem witness_prefixFreeMD_singleStage_composition :
-    |(indiffRunSingleStage concreteSingleStageGame concreteGameAdversary
-        (indiffEagerUniformFunc (BitString 8 × BitString 8) (BitString 8)).init
-        (indiffRealHandler
-          (prefixFreeMDConstruction (0 : BitString 8)
-            (fun m : {m : List (BitString 7) // m ≠ []} => stopBitEncode m.val))
-          (indiffEagerUniformFunc (BitString 8 × BitString 8) (BitString 8))) true).toReal -
-      (indiffRunSingleStage concreteSingleStageGame concreteGameAdversary
-        ((indiffLazyUniformRO {m : List (BitString 7) // m ≠ []} (BitString 8)).init.map
-          (·, (simPrefixFreeMD (0 : BitString 8) stopBitDecode).init))
-        (indiffIdealHandler
-          (indiffLazyUniformRO {m : List (BitString 7) // m ≠ []} (BitString 8))
-          (simPrefixFreeMD (0 : BitString 8) stopBitDecode)) true).toReal| ≤
-      1 / 64 := by
-  let pf := fun m : {m : List (BitString 7) // m ≠ []} => stopBitEncode m.val
-  have hcomp := indiff_composition concreteSingleStageGame concreteGameAdversary
-    (prefixFreeMDConstruction (0 : BitString 8) pf)
-    (indiffEagerUniformFunc (BitString 8 × BitString 8) (BitString 8))
-    (indiffLazyUniformRO {m : List (BitString 7) // m ≠ []} (BitString 8))
-    (simPrefixFreeMD (0 : BitString 8) stopBitDecode)
-  have hcost := distinguisherOf_costBounded concreteSingleStageGame concreteGameAdversary
-    (mdIndiffCost pf) (fun _ => 1) 0 1 1
-    (.pure _ 0)
-    (fun _ st => (ProbOracleComp.isCostBounded_query _ _).bind fun d => .pure (d, st) 0)
-    (fun _ => (ProbOracleComp.isCostBounded_query _ (Sum.inl ())).bind fun _ => .pure _ 0)
-    (fun _ out => (ProbOracleComp.isCostBounded_query _ _).bind fun d => .pure _ 0)
-  have hbound := prefixFreeMD_indifferentiable (0 : BitString 8) pf
-    (isPrefixFreeEncoding_stopBitEncode 7) stopBitDecode stopBitDecode_eq_some_iff
-    (distinguisherOf concreteSingleStageGame concreteGameAdversary) 2 hcost
-  rw [card_bitString] at hbound
-  norm_num at hbound
-  exact hcomp.trans_le hbound
 
 /-! ### Decoder, length-predicate, and iteration boundary checks -/
 

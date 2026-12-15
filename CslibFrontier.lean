@@ -17399,6 +17399,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Sort.Run
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Space
 public import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 public import CslibFrontier.Computability.Languages.GrammarSystems.BoundedMode
+public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMDSim
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.EdgeContractionGenus
 public import CslibFrontier.Foundations.Geometry.CAT0.NestedBarycenter
 public import CslibFrontier.Computability.Machines.Turing.SingleTape.Partrec
@@ -17618,6 +17619,7 @@ public import CslibFrontier.Probability.KWiseIndependent.ReducedLimbs
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Opening.PolyTime
 public import CslibFrontier.Crypto.Computational.WatersIBE.Concrete
 public import CslibFrontier.Crypto.Protocols.OPRF.FIPR.PSI
+public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMDBasic
 public import CslibFrontier.Computability.Circuit.Boolean.ApproximateCount
 public import CslibFrontier.Computability.Distributed.AsyncByzantine.Bracha.Protocol
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.ToLRAT

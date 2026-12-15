@@ -9,14 +9,12 @@ module
 
 public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.Basic
 
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.UntilBad
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.SupportTsum
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.Linarith
@@ -39,12 +37,14 @@ the universal lower bound `1 - qS / |B| - 1 / |H|` against every `qS`-query simu
   without length strengthening or padding; padding/prefix-free encodings are treated separately in
   `CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMD`.
 * **Information-theoretic / query-bounded model:** `plainMD_not_indifferentiable` holds
-  unconditionally for every simulator `S` satisfying `S.QueryBounded qS` (at most `qS` ideal
-  `F`-queries **per `P`-call**, ignoring private coins), with no computational runtime bound on
-  `S`.
+  unconditionally for every simulator `S` making at most `qS` ideal `F`-queries on its initial
+  call `(h₁, m₂)` from `S.init` (`∀ h₁, ProbOracleComp.IsQueryBounded (S.sim (h₁, m₂) S.init) qS`,
+  covering `S.QueryBounded qS` as well as stateful simulators whose per-call queries depend on
+  history size), with no computational runtime bound on `S`.
 * **Citation status (unregistered step):** `[CoronDodisMalinaudPuniya2005]` is cited as background
   from Crossref/OpenAlex bibliographic metadata only; the primary PDF was not inspected locally, so
-  internal theorem, section, and page locators or `CslibFrontierResults/` entries are omitted.
+  internal theorem, section, and page locators or `CslibFrontierResults/` entries are omitted
+  (tracking issue `#5293`).
 
 ## Main definitions
 
@@ -163,9 +163,7 @@ theorem mdIndiffLenExt_real_eq_pure_true {H B : Type}
     simp only [interpret_bind, ProbOracleComp.interpret_sample, indiffQueryH, indiffQueryP,
       ProbOracleComp.interpret_query, interpret_mdIter_pure,
       interpret_pure, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind]
-    have hsam : interpret ProbComp.unifOracle (ProbComp.uniform B) = PMF.uniformOfFintype B := by
-      rw [← OracleComp.evalWith_eq_interpret, ← ProbComp.eval, ProbComp.eval_uniform]
-    rw [hsam]
+    rw [ProbComp.interpret_unifOracle, ProbComp.eval_uniform]
     have hall : (fun m₁ : B => PMF.pure (decide (f (mdEval f iv [m₁], m₂) =
         mdEval f iv [m₁, m₂]))) = fun _ => PMF.pure true := by
       funext m₁
@@ -366,7 +364,10 @@ private theorem lenExt_avg_bad_le {H B α : Type} [Fintype H] [Nonempty H]
           (PMF.uniformOfFintype B).toOuterMeasure
             {m₁ | lenExtTranscriptHit m₁ m₂ x.2.2 = true} := by
     simp only [PMF.map_apply, PMF.toOuterMeasure_apply]
-    conv_lhs => arg 1; ext m₁; rw [← ENNReal.tsum_mul_left]
+    conv_lhs =>
+      arg 1
+      ext m₁
+      rw [← ENNReal.tsum_mul_left]
     rw [tsum_comm]
     refine tsum_congr fun x => ?_
     rw [← ENNReal.tsum_mul_left]
@@ -449,7 +450,8 @@ private theorem lenExt_ideal_eq {H B : Type} [Fintype H] [Nonempty H] [Decidable
 
 private theorem lenExt_ideal_true_le {H B : Type} [Fintype H] [Nonempty H] [DecidableEq H]
     [Fintype B] [Nonempty B] [DecidableEq B] (m₂ : B)
-    (S : IndiffSimulator (List B) H (H × B) H) (qS : ℕ) (hS : S.QueryBounded qS) :
+    (S : IndiffSimulator (List B) H (H × B) H) (qS : ℕ)
+    (hS : ∀ h₁ : H, ProbOracleComp.IsQueryBounded (S.sim (h₁, m₂) S.init) qS) :
     indiffIdealGame (indiffLazyUniformRO (List B) H) S (mdIndiffLenExtDistinguisher m₂) true ≤
       (qS : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹ + (Fintype.card H : ℝ≥0∞)⁻¹ := by
   rw [lenExt_ideal_eq]
@@ -459,16 +461,18 @@ private theorem lenExt_ideal_true_le {H B : Type} [Fintype H] [Nonempty H] [Deci
   refine add_le_add ?_ le_rfl
   rw [PMF.bind_comm]
   exact Probability.PMF.bind_apply_le_on_support _ fun h₁ _ =>
-    lenExt_avg_bad_le m₂ qS _ (hS (h₁, m₂) S.init)
+    lenExt_avg_bad_le m₂ qS _ (hS h₁)
 
 /-- Unconditional length-extension distinguishing lower bound for unpadded block-level
 Merkle–Damgård (step after [CoronDodisMalinaudPuniya2005]; unregistered): against
-`mdIndiffLenExtDistinguisher m₂`, every simulator `S` making at most `qS` ideal queries per
-primitive call has distinguishing advantage at least `1 - qS / |B| - 1 / |H|`. This is an
-information-theoretic query-bounded result with no runtime restriction on `S`. -/
+`mdIndiffLenExtDistinguisher m₂`, every simulator `S` making at most `qS` ideal queries on its
+initial call `(h₁, m₂)` from `S.init` has distinguishing advantage at least
+`1 - qS / |B| - 1 / |H|`. This is an information-theoretic query-bounded result with no runtime
+restriction on `S`. -/
 theorem plainMD_not_indifferentiable {H B : Type} [Fintype H] [Nonempty H] [DecidableEq H]
     [Fintype B] [Nonempty B] [DecidableEq B] (iv : H) (m₂ : B)
-    (S : IndiffSimulator (List B) H (H × B) H) (qS : ℕ) (hS : S.QueryBounded qS) :
+    (S : IndiffSimulator (List B) H (H × B) H) (qS : ℕ)
+    (hS : ∀ h₁ : H, ProbOracleComp.IsQueryBounded (S.sim (h₁, m₂) S.init) qS) :
     1 - (qS : ℝ) / Fintype.card B - 1 / Fintype.card H ≤
       indiffAdvantage (mdIter iv) (indiffEagerUniformFunc (H × B) H)
         (indiffLazyUniformRO (List B) H) S (mdIndiffLenExtDistinguisher m₂) := by
