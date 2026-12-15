@@ -189,6 +189,66 @@ private theorem full_fiber_sum_eq_realRun (P : ROMKeyAgreement Query Digest Msg 
     simp [h, hT, hA, hB]
   · simp [h]
 
+/-- Aborted (`ab = true`) case of the per-fiber recovery inequality. -/
+private theorem barakMahmoody_agree_fiber_true (P : ROMKeyAgreement Query Digest Msg Key)
+    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
+    [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA]
+    [Fintype P.StateB] [DecidableEq Key]
+    (δ : ℝ) (hδ : 0 ≤ δ) (T : Fin P.rounds → Msg) (E : ROCache Query Digest) :
+    open scoped Classical in
+    let μ := fullPrefixLaw P P.rounds le_rfl
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', vA, vB) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * (if P.aliceKey vA.lastState (List.ofFn T') =
+          P.bobKey vB.lastState (List.ofFn T') then 1 else 0) else 0) ≤
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', _, vB) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * alicePosteriorKeyProb P E T'
+          (P.bobKey vB.lastState (List.ofFn T')) else 0) +
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', _, _) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * (if true = true then 1 else 0) else 0) +
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', _, _) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * (if BMFail P δ x ∧ true = false then 1 else 0) else 0) +
+    2 * ((P.totalBudget : ℝ) * δ) * realPrefixCacheProb P P.rounds le_rfl E T := by
+  classical
+  intro μ
+  have h1 : (∑ x, let (H, T', vA, vB) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * (if P.aliceKey vA.lastState (List.ofFn T') =
+          P.bobKey vB.lastState (List.ofFn T') then 1 else 0) else 0) ≤
+      ∑ x, let (H, T', _, _) := x
+        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+          (μ x).toReal * (if true = true then 1 else 0) else 0 :=
+    Finset.sum_le_sum fun ⟨H, T', vA, vB⟩ _ => by
+      dsimp only
+      simp only [↓reduceIte]
+      split_ifs <;> simp [ENNReal.toReal_nonneg]
+  have h2 : 0 ≤ ∑ x, let (H, T', _, vB) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * alicePosteriorKeyProb P E T'
+          (P.bobKey vB.lastState (List.ofFn T')) else 0 :=
+    Finset.sum_nonneg fun ⟨_, T', _, _⟩ _ => by
+      dsimp only
+      split_ifs
+      · exact mul_nonneg ENNReal.toReal_nonneg (alicePosteriorKeyProb_bounds P E T' _).1
+      · exact le_rfl
+  have h4 : (∑ x, let (H, T', _, _) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * (if BMFail P δ x ∧ true = false then 1 else 0) else 0) = 0 := by simp
+  linarith [mul_nonneg (by positivity : (0 : ℝ) ≤ 2 * ((P.totalBudget : ℝ) * δ))
+    ((bmPrefixGoodProb_bounds P P.rounds le_rfl E T).1.trans
+      (bmPrefixGoodProb_bounds P P.rounds le_rfl E T).2)]
+
 /-- Unified per-fiber recovery inequality covering both `ab = false` and `ab = true`. -/
 private theorem barakMahmoody_agree_fiber (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
@@ -249,38 +309,20 @@ private theorem barakMahmoody_agree_fiber (P : ROMKeyAgreement Query Digest Msg 
         if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
           (μ x).toReal * (if P.aliceKey vA.lastState (List.ofFn T') =
             P.bobKey vB.lastState (List.ofFn T') then 1 else 0) else 0) = _ :=
-      (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; split_ifs <;> rfl).trans hA_eq
+      (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by
+        dsimp only
+        split_ifs <;> rfl).trans hA_eq
     have hE_sum : (∑ x, let (H, T', _, vB) := x
         if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
           (μ x).toReal * alicePosteriorKeyProb P E T'
             (P.bobKey vB.lastState (List.ofFn T')) else 0) = _ :=
-      (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; split_ifs <;> rfl).trans hE_eq
+      (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by
+        dsimp only
+        split_ifs <;> rfl).trans hE_eq
     simp only [Bool.false_eq_true, ↓reduceIte, mul_zero, ite_self, Finset.sum_const_zero] at hR_le ⊢
     rw [hA_sum, hE_sum]
     linarith
-  · have h1 : (∑ x, let (H, T', vA, vB) := x
-        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
-          (μ x).toReal * (if P.aliceKey vA.lastState (List.ofFn T') =
-            P.bobKey vB.lastState (List.ofFn T') then 1 else 0) else 0) ≤
-        ∑ x, let (H, T', _, _) := x
-          if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
-            (μ x).toReal * (if true = true then 1 else 0) else 0 :=
-      Finset.sum_le_sum fun ⟨H, T', vA, vB⟩ _ => by
-        dsimp only; simp only [↓reduceIte]; split_ifs <;> simp [ENNReal.toReal_nonneg]
-    have h2 : 0 ≤ ∑ x, let (H, T', _, vB) := x
-        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
-          (μ x).toReal * alicePosteriorKeyProb P E T'
-            (P.bobKey vB.lastState (List.ofFn T')) else 0 :=
-      Finset.sum_nonneg fun ⟨_, T', _, _⟩ _ => by
-        dsimp only; split_ifs
-        · exact mul_nonneg ENNReal.toReal_nonneg (alicePosteriorKeyProb_bounds P E T' _).1
-        · exact le_rfl
-    have h4 : (∑ x, let (H, T', _, _) := x
-        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
-          (μ x).toReal * (if BMFail P δ x ∧ true = false then 1 else 0) else 0) = 0 := by simp
-    linarith [mul_nonneg (by positivity : (0 : ℝ) ≤ 2 * ((P.totalBudget : ℝ) * δ))
-      ((bmPrefixGoodProb_bounds P P.rounds le_rfl E T).1.trans
-        (bmPrefixGoodProb_bounds P P.rounds le_rfl E T).2)]
+  · exact barakMahmoody_agree_fiber_true P δ hδ T E
 
 /-- Partitioned agreement bound summing `barakMahmoody_agree_fiber` over all `(T, E, ab)`. -/
 private theorem barakMahmoody_agree_partition_le (P : ROMKeyAgreement Query Digest Msg Key)
