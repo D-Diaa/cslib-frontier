@@ -5851,6 +5851,7 @@ public import CslibFrontier.Computability.Circuit.Encoding.FamilyLookup
 public import CslibFrontier.Computability.Circuit.Boolean.Threshold.ChenTellBootstrapping
 public import CslibFrontier.Probability.JohnsonLindenstrauss.Modular
 public import CslibFrontier.Computability.Distributed.ByzantineQuorum.PBFT.Liveness
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMFailBound
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.DHKeyExchange.MultiSession
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockDiagonal
 public import CslibFrontier.Foundations.Data.BitString.Weight.ZeroExtend
@@ -12025,6 +12026,7 @@ public import CslibFrontier.Computability.WordRAM.AddressSpace.LiftReadOnly
 public import CslibFrontier.Computability.Languages.ContextSensitive.GrammarToLBA
 public import CslibFrontier.Probability.PMF.Symmetry
 public import CslibFrontier.Probability.Fooling.ModCompositePolyPRG.FourierGrowth.ModLowDegree
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMFailHit
 public import CslibFrontier.DataStructure.DisjointSet.InverseAckermannLowerBound.UnionFindCoupling
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.Gaussian.PairBound.PlanarVolume
 public import CslibFrontier.Foundations.FieldTheory.Finite.Coordinates
@@ -12200,6 +12202,7 @@ public import CslibFrontier.Crypto.Computational.MLDSA.PrivateMaskSeedGame
 public import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson.BitPolynomial
 public import CslibFrontier.Crypto.Computational.SIS.ModulusSwitch.Failure
 public import CslibFrontier.Crypto.Protocols.UC.Quantum.PureState
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMFail
 public import CslibFrontier.Computability.WordRAM.RegisterReduce
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CountPrime
 public import CslibFrontier.Algorithms.WordRAM.TrimmedYates.Triple
