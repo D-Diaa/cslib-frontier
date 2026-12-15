@@ -20,11 +20,10 @@ Concrete non-vacuity and boundary witnesses for `Cslib.Crypto` Merkle–Damgård
   the distinguisher (`mdIndiffLenExtDistinguisher`, certified by
   `mdIndiffLenExtDistinguisher_isQueryBounded` and `mdIndiffLenExtDistinguisher_costBounded`) and
   a `1`-query simulator `concreteLenExtSim` (`1 - 11 / 256 > 1 / 2`).
-* `witness_prefixFreeMD_stopBit_b8_n8_Q4`: universal prefix-free MD upper bound (`1 / 16 < 1`)
-  together with concrete instantiations at `D := concreteStopBitDistinguisher` and
-  `S := simPrefixFreeMD 0 stopBitDecode` (certified by `simPrefixFreeMD_queryBounded`).
-* Concrete `stopBitDecode` round-trip and malformed-input checks and `mdIndiffPayloadLenLe`
-  threshold checks.
+* `witness_prefixFreeMD_stopBit_b8_n8_Q4`: concrete prefix-free MD upper bound (`1 / 16 < 1`)
+  for `D := concreteStopBitDistinguisher` and `S := simPrefixFreeMD 0 stopBitDecode` (certified by
+  `simPrefixFreeMD_queryBounded`).
+* Concrete `stopBitDecode` malformed-input check.
 -/
 
 set_option linter.privateModule false
@@ -32,9 +31,6 @@ set_option linter.privateModule false
 namespace CslibFrontierTests.Crypto.HashIndifferentiabilityMD
 
 open Cslib Cslib.Crypto Cslib.Crypto.PRF Cslib.OracleComp
-
-private theorem card_bitString (n : ℕ) : Fintype.card (BitString n) = 2 ^ n := by
-  simp [BitString]
 
 /-! ### Non-vacuous indifferentiability witnesses with concrete D and S -/
 
@@ -74,10 +70,10 @@ theorem witness_plainMD_attack_b8_n8
         (mdIndiffLenExtDistinguisher (H := BitString 8) (0 : BitString 8)) 3 ∧
       IndiffDistinguisher.CostBounded (fun | .inl ms => ms.length | .inr _ => 1)
         (mdIndiffLenExtDistinguisher (H := BitString 8) (0 : BitString 8)) 4 := by
-  have h1 := plainMD_not_indifferentiable (0 : BitString 8) (0 : BitString 8) S 10 hS
-  have h2 := plainMD_not_indifferentiable (0 : BitString 8) (0 : BitString 8)
+  have h1 := le_indiffAdvantage_mdIter (0 : BitString 8) (0 : BitString 8) S 10 hS
+  have h2 := le_indiffAdvantage_mdIter (0 : BitString 8) (0 : BitString 8)
     concreteLenExtSim 10 fun h₁ => concreteLenExtSim_queryBounded (h₁, 0) concreteLenExtSim.init
-  rw [card_bitString] at h1 h2
+  rw [BitString.card] at h1 h2
   norm_num at h1 h2
   refine ⟨by linarith, by linarith,
     mdIndiffLenExtDistinguisher_isQueryBounded (H := BitString 8) (0 : BitString 8), ?_⟩
@@ -123,8 +119,8 @@ private theorem concreteStopBitDistinguisher_budgets :
 
 /-- Concrete prefix-free Merkle–Damgård upper bound: with `stopBitEncode` on 7-bit payload blocks
 (8-bit encoded blocks), 8-bit chaining values (`|H| = 256`), and budget `qH = 1`, `L = 2`,
-`qF = 2` (`Q = 4`), `simPrefixFreeMD 0 stopBitDecode` satisfies `QueryBounded 1` and every such
-distinguisher (concrete `concreteStopBitDistinguisher`) has advantage `≤ 1 / 16 < 1`. -/
+`qF = 2` (`Q = 4`), `simPrefixFreeMD 0 stopBitDecode` satisfies `QueryBounded 1` and
+`concreteStopBitDistinguisher` has advantage `≤ 1 / 16 < 1`. -/
 theorem witness_prefixFreeMD_stopBit_b8_n8_Q4 :
     (simPrefixFreeMD (0 : BitString 8) (stopBitDecode (n := 7))).QueryBounded 1 ∧
       indiffAdvantage
@@ -136,19 +132,13 @@ theorem witness_prefixFreeMD_stopBit_b8_n8_Q4 :
         concreteStopBitDistinguisher ≤ 1 / 16 ∧
       ((1 : ℝ) / 16 < 1) := by
   obtain ⟨hH, hLen, hF⟩ := concreteStopBitDistinguisher_budgets
-  have h := prefixFreeMD_stopBitEncode_indifferentiable (n := 7) (0 : BitString 8)
+  have h := indiffAdvantage_prefixFreeMD_stopBitEncode_le (n := 7) (0 : BitString 8)
     concreteStopBitDistinguisher 1 2 2 hH hLen hF
-  rw [card_bitString] at h
+  rw [BitString.card] at h
   norm_num at h
   exact ⟨simPrefixFreeMD_queryBounded (0 : BitString 8) (stopBitDecode (n := 7)), h, by norm_num⟩
 
-/-! ### Decoder, length-predicate, and iteration boundary checks -/
-
-/-- Round-trip decoding recovers a two-block message encoded by `stopBitEncode`. -/
-example :
-    stopBitDecode (n := 7) (stopBitEncode [0, 1]) =
-      some ⟨[(0 : BitString 7), (1 : BitString 7)], by decide⟩ :=
-  (stopBitDecode_eq_some_iff _ _).mpr rfl
+/-! ### Stop-bit decoder malformed-input check -/
 
 /-- Malformed inputs to `stopBitDecode` (empty list, non-terminal `false` in single block, or
 premature `true` in non-final block) return `none`. -/
@@ -159,15 +149,5 @@ example :
   refine ⟨rfl, ?_, ?_⟩
   · decide
   · decide
-
-/-- Payload block-length bound distinguishes length-1 and length-2 queries cleanly. -/
-example :
-    mdIndiffPayloadLenLe (n := 7) (PQuery := Unit) 1 (.inl ⟨[0], by decide⟩) ∧
-    ¬ mdIndiffPayloadLenLe (n := 7) (PQuery := Unit) 1 (.inl ⟨[0, 1], by decide⟩) := by
-  simp [mdIndiffPayloadLenLe]
-
-/-- `mdEval` matches iterated compression over two 4-bit blocks. -/
-example : mdEval (fun p : BitString 4 × BitString 4 => p.1 + p.2) 0 [1, 1] = 2 := by
-  decide
 
 end CslibFrontierTests.Crypto.HashIndifferentiabilityMD

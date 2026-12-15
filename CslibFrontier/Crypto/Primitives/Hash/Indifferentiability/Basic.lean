@@ -43,15 +43,14 @@ from an ideal primitive `P` and an ideal functionality with a stateful simulator
 * `Cslib.Crypto.IndiffConstruction`, `Cslib.Crypto.IndiffSimulator`,
   `Cslib.Crypto.IndiffDistinguisher`: constructions, stateful simulators querying `F`, and adaptive
   distinguishers with private randomness.
-* `Cslib.Crypto.indiffRealGame`, `Cslib.Crypto.indiffIdealGame`, `Cslib.Crypto.indiffAdvantage`:
-  real and ideal execution games and the indifferentiability distinguishing advantage.
+* `Cslib.Crypto.indiffRealGame`, `Cslib.Crypto.indiffIdealGame`, `Cslib.Crypto.indiffAdvantage`
+  (and unfolding lemma `Cslib.Crypto.indiffAdvantage_eq`): real and ideal execution games and
+  the indifferentiability distinguishing advantage.
 
 ## Main results
 
 * `Cslib.Crypto.indiffRealGame_eagerOracle`: simplifies `indiffRealGame` against an eager
   ideal oracle to sampling `impl ← μ` and running `indiffRealFixed`.
-* `Cslib.Crypto.indiffAdvantage_eq`: expands `indiffAdvantage` as
-  `|Pr[Real = true] - Pr[Ideal = true]|`.
 
 ## References
 
@@ -177,7 +176,7 @@ cost to private uniform draws. -/
       (fun p => PMF.pure (eval p)))) D
 
 /-- On an eager ideal primitive `indiffEagerOracle μ eval`, `indiffRealGame` samples `impl ← μ`
-and evaluates `D` deterministically against `eval impl`. -/
+and runs `D` (with its private uniform coins) against the deterministic primitive `eval impl`. -/
 theorem indiffRealGame_eagerOracle {Impl HQuery HDigest PQuery PResp : Type}
     (C : IndiffConstruction HQuery HDigest PQuery PResp)
     (μ : PMF Impl) (eval : Impl → PQuery → PResp)

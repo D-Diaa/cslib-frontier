@@ -16,13 +16,14 @@ public import CslibFrontier.Crypto.Primitives.PRF.PrefixFreeEncoding
 This module defines the prefix-free Merkle–Damgård construction (`prefixFreeMDConstruction`), its
 explicit tree-tracking simulator (`MDIndiffSimState`, `simPrefixFreeMD`), the compression-call cost
 model (`mdIndiffCost`, `mdIndiffCountH`, `mdIndiffCountP`, `mdIndiffPayloadLenLe`), and the
-simulator query-efficiency certificate (`simPrefixFreeMD_queryBounded`).
+simulator per-call query bound (`simPrefixFreeMD_queryBounded`).
 
 ## Scope
 
 * **Information-theoretic / query-bounded model:** Distinguishers and simulators are arbitrary
   probabilistic oracle programs with no computational runtime bounds.
-* **Simulator efficiency witness:** `simPrefixFreeMD_queryBounded` certifies
+* **Simulator query bound (no runtime bound):** `simPrefixFreeMD` is `noncomputable` and carries no
+  computational runtime bound; `simPrefixFreeMD_queryBounded` certifies only
   `(simPrefixFreeMD iv pfInv).QueryBounded 1` (at most `1` ideal-functionality `F`-query **per
   `P`-call**, ignoring private uniform draws).
 * **Citation status (unregistered step):** `[CoronDodisMalinaudPuniya2005]` is cited as background
@@ -72,10 +73,10 @@ structure MDIndiffSimState (H B : Type) where
   /-- Path label for each non-leaf node reachable from `iv`. -/
   tree : H → Option (List B)
 
-/-- Explicit tree-tracking simulator for prefix-free Merkle–Damgård:
-on a fresh compression query `(h, b)`, if `h` lies in the tree with prefix `pref` and
-`pfInv (pref ++ [b]) = some m`, query `F(m)`; otherwise sample a fresh uniform digest `y ← U_H`
-and extend `tree` when `h` was in `tree`. -/
+/-- Explicit tree-tracking simulator (`noncomputable`, with no computational runtime bound) for
+prefix-free Merkle–Damgård: on a fresh compression query `(h, b)`, if `h` lies in the tree with
+prefix `pref` and `pfInv (pref ++ [b]) = some m`, query `F(m)`; otherwise sample a fresh uniform
+digest `y ← U_H` and extend `tree` when `h` was in `tree`. -/
 @[expose] noncomputable def simPrefixFreeMD {M H B : Type}
     [Fintype H] [Nonempty H] [DecidableEq H] [DecidableEq B]
     (iv : H) (pfInv : List B → Option M) : IndiffSimulator M H (H × B) H where
@@ -102,8 +103,8 @@ and extend `tree` when `h` was in `tree`. -/
         let y ← ProbOracleComp.sample (ProbComp.uniform H)
         pure (y, ⟨(p, y) :: st.table, st.tree⟩)
 
-/-- `simPrefixFreeMD` makes at most `1` ideal-functionality `F`-query per `P`-call (and `0` on
-table hits or non-leaf queries), ignoring private coin draws. -/
+/-- `simPrefixFreeMD` makes at most `1` ideal-functionality `F`-query per `P`-call, ignoring
+private coin draws (with no computational runtime bound). -/
 theorem simPrefixFreeMD_queryBounded {M H B : Type}
     [Fintype H] [Nonempty H] [DecidableEq H] [DecidableEq B]
     (iv : H) (pfInv : List B → Option M) :
