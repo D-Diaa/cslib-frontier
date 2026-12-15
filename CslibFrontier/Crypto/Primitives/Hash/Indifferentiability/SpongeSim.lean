@@ -10,12 +10,9 @@ module
 public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeBasic
 
 import CslibFrontier.Foundations.Data.List.SortedAssoc
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.UntilBad.Quadratic
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.Uniform
-import CslibFrontier.Probability.Product
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.Ring
@@ -1368,8 +1365,8 @@ private theorem spongeCoupled_bad_le_aux {M R C : Type} [DecidableEq M]
     have hstep : spongeCoupledFrom pad k padInv D1 st =
         (spongePhase1Handler k padInv q st).bind fun y =>
           spongeCoupledFrom pad k padInv (cont y.1) y.2 := by
-      simp [D1, spongeCoupledFrom, PMF.monad_bind_eq_bind, PMF.bind_bind]
-      rfl
+      simp only [D1, spongeCoupledFrom, run_interpret_bind, run_interpret_query,
+        PMF.monad_bind_eq_bind, PMF.bind_bind]
     change (spongeCoupledFrom pad k padInv D1 st).toOuterMeasure {z | z.2.bad = true} ≤ _
     rw [hstep]
     set L : ℕ := (st.hQueries.map fun m => (pad m).length + k).sum

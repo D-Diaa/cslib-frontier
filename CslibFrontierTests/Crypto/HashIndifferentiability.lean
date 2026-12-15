@@ -8,7 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability
-import CslibFrontier.Foundations.Data.BitString.Basic
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 

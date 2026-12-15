@@ -9,12 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeBasic
 import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeInv
-import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeSim
 
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Probability.PMF.WeightedCoupling
-import CslibFrontier.Probability.Product
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.SuppCases
 
