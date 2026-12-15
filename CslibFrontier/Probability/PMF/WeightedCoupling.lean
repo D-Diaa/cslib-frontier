@@ -174,9 +174,11 @@ theorem weightedSupportSum_map {α β : Type*} (p : _root_.PMF α) (f : α → �
                 ← ENNReal.tsum_mul_right]
               refine tsum_congr fun a => ?_
               by_cases ha : a ∈ p.support <;> by_cases hfb : b = f a
-              · subst hfb; simp [ha, hqb]
+              · subst hfb
+                simp [ha, hqb]
               · simp [ha, hfb]
-              · subst hfb; simp [ha, hqb, (_root_.PMF.apply_eq_zero_iff _ _).mpr]
+              · subst hfb
+                simp [ha, hqb, (_root_.PMF.apply_eq_zero_iff _ _).mpr]
               · simp [ha, hfb]
             · rw [ite_eq_right_iff.mpr (fun h => absurd h.1 hsupp)]
               refine (tsum_eq_zero_iff.mpr fun a => ?_).symm
