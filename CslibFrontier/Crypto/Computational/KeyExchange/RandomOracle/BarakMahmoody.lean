@@ -8,30 +8,41 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMFailBound
+public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMTruncated
 
 import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.HeavyQuery
-import CslibFrontier.Probability.PMF.Markov
-import CslibFrontier.Probability.PMF.ToReal
-import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
-# Barak–Mahmoody '09 Arbitrary-Round Quadratic Attack in the ROM
+# Barak–Mahmoody Seminormal Key-Recovery and Query-Bounded Attack in the ROM
 
-This module proves the arbitrary-round random-oracle key-exchange separation attack for every
-seminormal-form key-agreement protocol `P : ROMKeyAgreement Query Digest Msg Key` tracked at
-https://github.com/cslib-community/cslib-frontier/issues/13735:
+This module proves the **seminormal-form intermediate step** toward the Barak–Mahmoody '09
+arbitrary-round random-oracle key-exchange separation tracked at
+https://github.com/cslib-community/cslib-frontier/issues/13735. Every main theorem here assumes
+`P.IsSeminormal` (`∀ r : Fin P.rounds, P.stepBound r ≤ 1`), corresponding to the seminormal-form
+analysis step rather than the general arbitrary-round separation theorem:
 
-* **Key-Recovery Inequalities (`barakMahmoody_success_ge`, `barakMahmoody_success_ge_six`)**:
+* **Seminormal Key-Recovery Inequalities (`barakMahmoody_seminormal_success_ge`,
+  `barakMahmoody_seminormal_success_ge_six`)**:
   `Pr[k_E = k_B] ≥ P.agreementProb - 2 * η / (1 - 2 * η) ^ 2 - 2 * η` where
   `η = P.totalBudget * δ`, and `Pr[k_E = k_B] ≥ P.agreementProb - 6 * P.totalBudget * δ` whenever
   `P.totalBudget * δ ≤ 1 / 8`.
-* **Truncated Query-Bounded Attack (`barakMahmoody_attack`, `barakMahmoody_attack_of_pos`)**:
+* **Seminormal Query-Bounded Attack (`barakMahmoody_seminormal_attack`)**:
   Markov truncation of `bmHeavyQueryEve` at `Q_max = ⌈48 * q ^ 2 / ε ^ 2⌉` produces an explicit
-  strictly `ProbOracleComp.IsQueryBounded Q_max` eavesdropper achieving
-  `Pr[k_E = k_B] ≥ P.agreementProb - ε`.
+  strictly `ProbOracleComp.IsQueryBounded Q_max` eavesdropper `bmTruncatedOracleComp` achieving
+  `Pr[k_E = k_B] ≥ P.agreementProb - ε` for `0 < ε ≤ 1`.
+
+## Remaining Gaps on Issue #13735
+
+This module does not yet establish the general arbitrary-round non-seminormal theorem from
+`[BarakMahmoody2009]`; remaining gaps tracked under issue #13735 are:
+* an arbitrary-to-seminormal protocol compiler (`toSeminormal`) splitting multi-query turns into
+  single-query sub-turns,
+* the general arbitrary-round separation theorem lifted through `toSeminormal`,
+* concrete Merkle Puzzles instantiation (with `stepBound r = N > 1`), and
+* primary-source theorem-locator verification and `CslibFrontierResults/Entries/` registration.
 
 ## References
 
@@ -132,69 +143,25 @@ private theorem bmFail_of_valid_fiber_inter (P : ROMKeyAgreement Query Digest Ms
     [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
     (δ : ℝ) (T : Fin P.rounds → Msg) (E : ROCache Query Digest)
     (hv : bmValid P δ T P.rounds le_rfl E false)
-    (x : (Query → Digest) × (Fin P.rounds → Msg) ×
-      PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl)
-    (h : roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T)
-    (h1 : HasIntersection (x.2.2.1.truncate le_rfl le_rfl).queries
-      (x.2.2.2.truncate le_rfl le_rfl).queries (roCacheDom E)) :
-    BMFail P δ x := by
-  have hTx : x.2.1 = T := funext fun i => congrFun h.2 i
-  have hst : bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl = (E, false) :=
-    (bmPrefixState_eq_iff P δ x.1 x.2.1 P.rounds le_rfl E false).mpr ⟨hTx ▸ hv, h.1⟩
-  refine not_good_imp_bmFailPrefix P δ x P.rounds le_rfl E (fun j hj => ?_) (fun j hj => ?_) h1
+    (H : Query → Digest) (T' : Fin P.rounds → Msg)
+    (vA : PartyRun P false P.rounds le_rfl) (vB : PartyRun P true P.rounds le_rfl)
+    (h : roAgreesCache H E ∧ truncateTranscript le_rfl T' = T)
+    (h1 : HasIntersection (vA.truncate le_rfl le_rfl).queries
+      (vB.truncate le_rfl le_rfl).queries (roCacheDom E)) :
+    BMFail P δ (H, T', vA, vB) := by
+  have hTx : T' = T := funext fun i => congrFun h.2 i
+  have hst : bmPrefixState P δ H T' P.rounds le_rfl = (E, false) :=
+    (bmPrefixState_eq_iff P δ H T' P.rounds le_rfl E false).mpr ⟨hTx ▸ hv, h.1⟩
+  refine not_good_imp_bmFailPrefix P δ (H, T', vA, vB) P.rounds le_rfl E
+    (fun j hj => ?_) (fun j hj => ?_) h1
   · by_contra hne
-    have htr := bmPrefixState_ab_mono P δ x.1 x.2.1 (Nat.le_of_lt hj) le_rfl
+    have htr := bmPrefixState_ab_mono P δ H T' (Nat.le_of_lt hj) le_rfl
       (Bool.eq_true_of_not_eq_false hne)
     rw [hst] at htr
     cases htr
-  · have hsub := bmPrefixState_dom_mono P δ x.1 x.2.1 (Nat.le_of_lt hj) le_rfl
+  · have hsub := bmPrefixState_dom_mono P δ H T' (Nat.le_of_lt hj) le_rfl
     rw [hst] at hsub
     exact hsub
-
-/-- Aborted (`ab = true`) case of the per-fiber recovery inequality. -/
-private theorem barakMahmoody_agree_fiber_true (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
-    [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA]
-    [Fintype P.StateB] [DecidableEq Key]
-    (δ : ℝ) (hδ : 0 ≤ δ) (T : Fin P.rounds → Msg) (E : ROCache Query Digest) :
-    open scoped Classical in
-    let μ := fullPrefixLaw P P.rounds le_rfl
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if P.aliceKey x.2.2.1.lastState (List.ofFn x.2.1) =
-          P.bobKey x.2.2.2.lastState (List.ofFn x.2.1) then 1 else 0) else 0) ≤
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * alicePosteriorKeyProb P E x.2.1
-          (P.bobKey x.2.2.2.lastState (List.ofFn x.2.1)) else 0) +
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if true = true then 1 else 0) else 0) +
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if BMFail P δ x ∧ true = false then 1 else 0) else 0) +
-    2 * ((P.totalBudget : ℝ) * δ) * realPrefixCacheProb P P.rounds le_rfl E T := by
-  classical
-  intro μ
-  have h1 : (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if P.aliceKey x.2.2.1.lastState (List.ofFn x.2.1) =
-          P.bobKey x.2.2.2.lastState (List.ofFn x.2.1) then 1 else 0) else 0) ≤
-      ∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if true = true then 1 else 0) else 0 :=
-    Finset.sum_le_sum fun x _ => by
-      by_cases h : roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T
-      · by_cases hk : P.aliceKey x.2.2.1.lastState (List.ofFn x.2.1) =
-          P.bobKey x.2.2.2.lastState (List.ofFn x.2.1) <;> simp [h, hk, ENNReal.toReal_nonneg]
-      · simp [h]
-  have h2 : 0 ≤ ∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-      (μ x).toReal * alicePosteriorKeyProb P E x.2.1
-        (P.bobKey x.2.2.2.lastState (List.ofFn x.2.1)) else 0 :=
-    Finset.sum_nonneg fun x _ => by
-      split_ifs
-      · exact mul_nonneg ENNReal.toReal_nonneg (alicePosteriorKeyProb_bounds P E x.2.1 _).1
-      · exact le_rfl
-  have h3 : 0 ≤ 2 * ((P.totalBudget : ℝ) * δ) * realPrefixCacheProb P P.rounds le_rfl E T :=
-    mul_nonneg (by positivity) ((bmPrefixGoodProb_bounds P P.rounds le_rfl E T).1.trans
-      (bmPrefixGoodProb_bounds P P.rounds le_rfl E T).2)
-  have h4 : (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-      (μ x).toReal * (if BMFail P δ x ∧ true = false then 1 else 0) else 0) = 0 := by simp
-  linarith
 
 /-- Reindex a full-round `(T, E)` fiber sum of a function of `(T, vA, vB)` onto
 `realRunWithCacheProb`. -/
@@ -205,96 +172,164 @@ private theorem full_fiber_sum_eq_realRun (P : ROMKeyAgreement Query Digest Msg 
     (f : (Fin P.rounds → Msg) →
       PartyRun P false P.rounds le_rfl → PartyRun P true P.rounds le_rfl → ℝ) :
     open scoped Classical in
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (fullPrefixLaw P P.rounds le_rfl x).toReal * f x.2.1 x.2.2.1 x.2.2.2 else 0) =
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', vA, vB) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (fullPrefixLaw P P.rounds le_rfl x).toReal * f T' vA vB else 0) =
       ∑ vA, ∑ vB, realRunWithCacheProb P P.rounds le_rfl E T vA vB * f T vA vB := by
   classical
-  refine (Finset.sum_congr rfl fun x _ => ?_).trans
+  refine (Finset.sum_congr rfl fun ⟨H, T', vA, vB⟩ _ => ?_).trans
     (prefix_fiber_eq_realRun_sum P P.rounds le_rfl T E (fun vA vB => f T vA vB))
-  by_cases h : roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T
-  · have hT : x.2.1 = T := funext fun i => congrFun h.2 i
-    have hA : x.2.2.1.truncate le_rfl le_rfl = x.2.2.1 := by cases x.2.2.1; rfl
-    have hB : x.2.2.2.truncate le_rfl le_rfl = x.2.2.2 := by cases x.2.2.2; rfl
+  dsimp only
+  by_cases h : roAgreesCache H E ∧ truncateTranscript le_rfl T' = T
+  · have hT : T' = T := funext fun i => congrFun h.2 i
+    have hA : vA.truncate le_rfl le_rfl = vA := by cases vA; rfl
+    have hB : vB.truncate le_rfl le_rfl = vB := by cases vB; rfl
     simp [h, hT, hA, hB]
   · simp [h]
 
-/-- Non-aborted (`ab = false`) case of the per-fiber recovery inequality. -/
-private theorem barakMahmoody_agree_fiber_false (P : ROMKeyAgreement Query Digest Msg Key)
+/-- Unified per-fiber recovery inequality covering both `ab = false` and `ab = true`. -/
+private theorem barakMahmoody_agree_fiber (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA]
     [Fintype P.StateB] [DecidableEq Key]
-    (δ : ℝ) (hδ : 0 ≤ δ) (T : Fin P.rounds → Msg) (E : ROCache Query Digest)
-    (hv : bmValid P δ T P.rounds le_rfl E false) :
+    (δ : ℝ) (hδ : 0 ≤ δ) (T : Fin P.rounds → Msg) (E : ROCache Query Digest) (ab : Bool)
+    (hv : ab = false → bmValid P δ T P.rounds le_rfl E false) :
     open scoped Classical in
     let μ := fullPrefixLaw P P.rounds le_rfl
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if P.aliceKey x.2.2.1.lastState (List.ofFn x.2.1) =
-          P.bobKey x.2.2.2.lastState (List.ofFn x.2.1) then 1 else 0) else 0) ≤
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * alicePosteriorKeyProb P E x.2.1
-          (P.bobKey x.2.2.2.lastState (List.ofFn x.2.1)) else 0) +
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if false = true then 1 else 0) else 0) +
-    (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if BMFail P δ x ∧ false = false then 1 else 0) else 0) +
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', vA, vB) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * (if P.aliceKey vA.lastState (List.ofFn T') =
+          P.bobKey vB.lastState (List.ofFn T') then 1 else 0) else 0) ≤
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', _, vB) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * alicePosteriorKeyProb P E T'
+          (P.bobKey vB.lastState (List.ofFn T')) else 0) +
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', _, _) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * (if ab = true then 1 else 0) else 0) +
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T', _, _) := x
+      if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+        (μ x).toReal * (if BMFail P δ x ∧ ab = false then 1 else 0) else 0) +
     2 * ((P.totalBudget : ℝ) * δ) * realPrefixCacheProb P P.rounds le_rfl E T := by
   classical
   intro μ
-  have hA_eq := full_fiber_sum_eq_realRun P T E fun T' vA vB =>
-    if P.aliceKey vA.lastState (List.ofFn T') = P.bobKey vB.lastState (List.ofFn T') then 1 else 0
-  have hE_eq := full_fiber_sum_eq_realRun P T E fun T' _ vB =>
-    alicePosteriorKeyProb P E T' (P.bobKey vB.lastState (List.ofFn T'))
-  have hR_le : (∑ vA, ∑ vB, realRunWithCacheProb P P.rounds le_rfl E T vA vB *
-        if HasIntersection vA.queries vB.queries (roCacheDom E) then 1 else 0) ≤
-      ∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-        (μ x).toReal * (if BMFail P δ x ∧ false = false then 1 else 0) else 0 := by
-    rw [← prefix_fiber_eq_realRun_sum P P.rounds le_rfl T E _]
-    refine Finset.sum_le_sum fun x _ => ?_
-    by_cases h : roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T
-    · by_cases h1 : HasIntersection (x.2.2.1.truncate le_rfl le_rfl).queries
-        (x.2.2.2.truncate le_rfl le_rfl).queries (roCacheDom E)
-      · simp [h, h1, bmFail_of_valid_fiber_inter P δ T E hv x h h1, μ]
-      · by_cases hf : BMFail P δ x <;> simp [h, h1, hf, ENNReal.toReal_nonneg, μ]
-    · simp [h]
-  have hI_le := barakMahmoody_indep_fiber_le P δ hδ T E hv
-  have hrec := eve_fiber_recovery_le P T E
-  rw [show (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-      (μ x).toReal * (if P.aliceKey x.2.2.1.lastState (List.ofFn x.2.1) =
-        P.bobKey x.2.2.2.lastState (List.ofFn x.2.1) then 1 else 0) else 0) = _ from
-      (Finset.sum_congr rfl fun _ _ => by congr 1).trans hA_eq,
-    show (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-      (μ x).toReal * alicePosteriorKeyProb P E x.2.1
-        (P.bobKey x.2.2.2.lastState (List.ofFn x.2.1)) else 0) = _ from
-      (Finset.sum_congr rfl fun _ _ => by congr 1).trans hE_eq]
-  simp only [Bool.false_eq_true, ↓reduceIte, mul_zero, ite_self, Finset.sum_const_zero] at hR_le ⊢
-  linarith
+  cases ab
+  · have hvf := hv rfl
+    have hA_eq := full_fiber_sum_eq_realRun P T E fun T' vA vB =>
+      if P.aliceKey vA.lastState (List.ofFn T') = P.bobKey vB.lastState (List.ofFn T') then 1 else 0
+    have hE_eq := full_fiber_sum_eq_realRun P T E fun T' _ vB =>
+      alicePosteriorKeyProb P E T' (P.bobKey vB.lastState (List.ofFn T'))
+    have hR_le : (∑ vA, ∑ vB, realRunWithCacheProb P P.rounds le_rfl E T vA vB *
+          if HasIntersection vA.queries vB.queries (roCacheDom E) then 1 else 0) ≤
+        ∑ x, let (H, T', _, _) := x
+          if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+            (μ x).toReal * (if BMFail P δ x ∧ false = false then 1 else 0) else 0 := by
+      rw [← prefix_fiber_eq_realRun_sum P P.rounds le_rfl T E _]
+      refine Finset.sum_le_sum fun ⟨H, T', vA, vB⟩ _ => ?_
+      dsimp only
+      by_cases h : roAgreesCache H E ∧ truncateTranscript le_rfl T' = T
+      · by_cases h1 : HasIntersection (vA.truncate le_rfl le_rfl).queries
+          (vB.truncate le_rfl le_rfl).queries (roCacheDom E)
+        · simp [h, h1, bmFail_of_valid_fiber_inter P δ T E hvf H T' vA vB h h1, μ]
+        · by_cases hf : BMFail P δ (H, T', vA, vB) <;> simp [h, h1, hf, ENNReal.toReal_nonneg, μ]
+      · simp [h]
+    have hI_le := barakMahmoody_indep_fiber_le P δ hδ T E hvf
+    have hrec := eve_fiber_recovery_le P T E
+    have hA_sum : (∑ x, let (H, T', vA, vB) := x
+        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+          (μ x).toReal * (if P.aliceKey vA.lastState (List.ofFn T') =
+            P.bobKey vB.lastState (List.ofFn T') then 1 else 0) else 0) = _ :=
+      (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; split_ifs <;> rfl).trans hA_eq
+    have hE_sum : (∑ x, let (H, T', _, vB) := x
+        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+          (μ x).toReal * alicePosteriorKeyProb P E T'
+            (P.bobKey vB.lastState (List.ofFn T')) else 0) = _ :=
+      (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; split_ifs <;> rfl).trans hE_eq
+    simp only [Bool.false_eq_true, ↓reduceIte, mul_zero, ite_self, Finset.sum_const_zero] at hR_le ⊢
+    rw [hA_sum, hE_sum]
+    linarith
+  · have h1 : (∑ x, let (H, T', vA, vB) := x
+        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+          (μ x).toReal * (if P.aliceKey vA.lastState (List.ofFn T') =
+            P.bobKey vB.lastState (List.ofFn T') then 1 else 0) else 0) ≤
+        ∑ x, let (H, T', _, _) := x
+          if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+            (μ x).toReal * (if true = true then 1 else 0) else 0 :=
+      Finset.sum_le_sum fun ⟨H, T', vA, vB⟩ _ => by
+        dsimp only; simp only [↓reduceIte]; split_ifs <;> simp [ENNReal.toReal_nonneg]
+    have h2 : 0 ≤ ∑ x, let (H, T', _, vB) := x
+        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+          (μ x).toReal * alicePosteriorKeyProb P E T'
+            (P.bobKey vB.lastState (List.ofFn T')) else 0 :=
+      Finset.sum_nonneg fun ⟨_, T', _, _⟩ _ => by
+        dsimp only; split_ifs
+        · exact mul_nonneg ENNReal.toReal_nonneg (alicePosteriorKeyProb_bounds P E T' _).1
+        · exact le_rfl
+    have h4 : (∑ x, let (H, T', _, _) := x
+        if roAgreesCache H E ∧ truncateTranscript le_rfl T' = T then
+          (μ x).toReal * (if BMFail P δ x ∧ true = false then 1 else 0) else 0) = 0 := by simp
+    linarith [mul_nonneg (by positivity : (0 : ℝ) ≤ 2 * ((P.totalBudget : ℝ) * δ))
+      ((bmPrefixGoodProb_bounds P P.rounds le_rfl E T).1.trans
+        (bmPrefixGoodProb_bounds P P.rounds le_rfl E T).2)]
 
-/-- Partitioned agreement bound summing `barakMahmoody_agree_fiber_true` and `_false`. -/
+/-- Partitioned agreement bound summing `barakMahmoody_agree_fiber` over all `(T, E, ab)`. -/
 private theorem barakMahmoody_agree_partition_le (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA]
     [Fintype P.StateB] [DecidableEq Key] (δ : ℝ) (hδ : 0 ≤ δ) :
     open scoped Classical in
     let μ := fullPrefixLaw P P.rounds le_rfl
-    (∑ x, (μ x).toReal * (if P.aliceKey x.2.2.1.lastState (List.ofFn x.2.1) =
-        P.bobKey x.2.2.2.lastState (List.ofFn x.2.1) then 1 else 0)) ≤
-      (∑ x, (μ x).toReal * alicePosteriorKeyProb P (bmHeavyQueryEve P δ x.1 x.2.1).1 x.2.1
-        (P.bobKey x.2.2.2.lastState (List.ofFn x.2.1))) +
-      (∑ x, if (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = true then (μ x).toReal else 0) +
-      (∑ x, if BMFail P δ x ∧ (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = false then
-        (μ x).toReal else 0) + 2 * ((P.totalBudget : ℝ) * δ) := by
+    (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (_, T, vA, vB) := x
+      (μ x).toReal * (if P.aliceKey vA.lastState (List.ofFn T) =
+        P.bobKey vB.lastState (List.ofFn T) then 1 else 0)) ≤
+      (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, vB) := x
+        (μ x).toReal * alicePosteriorKeyProb P (bmHeavyQueryEve P δ H T).1 T
+          (P.bobKey vB.lastState (List.ofFn T))) +
+      (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, _) := x
+        if (bmPrefixState P δ H T P.rounds le_rfl).2 = true then (μ x).toReal else 0) +
+      (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, _) := x
+        if BMFail P δ x ∧ (bmPrefixState P δ H T P.rounds le_rfl).2 = false then
+          (μ x).toReal else 0) + 2 * ((P.totalBudget : ℝ) * δ) := by
   classical
   intro μ
-  have hAbEq : (∑ x, if (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = true then
-        (μ x).toReal else 0) =
-      ∑ x, (fullPrefixLaw P P.rounds le_rfl x).toReal *
-        if (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = true then 1 else 0 :=
-    Finset.sum_congr rfl fun _ _ => by split_ifs <;> ring
-  have hFNEq : (∑ x, if BMFail P δ x ∧ (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = false
-        then (μ x).toReal else 0) =
-      ∑ x, (fullPrefixLaw P P.rounds le_rfl x).toReal * if BMFail P δ x ∧
-        (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = false then 1 else 0 :=
-    Finset.sum_congr rfl fun _ _ => by split_ifs <;> ring
+  have hAbEq : (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, _) := x
+        if (bmPrefixState P δ H T P.rounds le_rfl).2 = true then (μ x).toReal else 0) =
+      ∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, _) := x
+        (μ x).toReal * if (bmPrefixState P δ H T P.rounds le_rfl).2 = true then 1 else 0 :=
+    Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; split_ifs <;> ring
+  have hFNEq : (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, _) := x
+        if BMFail P δ x ∧ (bmPrefixState P δ H T P.rounds le_rfl).2 = false then
+          (μ x).toReal else 0) =
+      ∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, _) := x
+        (μ x).toReal * if BMFail P δ x ∧
+          (bmPrefixState P δ H T P.rounds le_rfl).2 = false then 1 else 0 :=
+    Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by dsimp only; split_ifs <;> ring
   have hpA := bmPrefix_fiber_partition P δ P.rounds le_rfl (fun _ T _ _ vA vB =>
     if P.aliceKey vA.lastState (List.ofFn T) = P.bobKey vB.lastState (List.ofFn T) then 1 else 0)
   have hpE := bmPrefix_fiber_partition P δ P.rounds le_rfl (fun _ T E _ _ vB =>
@@ -303,7 +338,7 @@ private theorem barakMahmoody_agree_partition_le (P : ROMKeyAgreement Query Dige
     if ab = true then 1 else 0)
   have hpFN := bmPrefix_fiber_partition P δ P.rounds le_rfl (fun H T _ ab vA vB =>
     if BMFail P δ (H, T, vA, vB) ∧ ab = false then 1 else 0)
-  dsimp only [bmHeavyQueryEve] at hpA hpE hpAb hpFN ⊢
+  dsimp only [bmHeavyQueryEve, μ] at hpA hpE hpAb hpFN ⊢
   rw [hAbEq, hFNEq,
     ← bmValid_prefix_const_prob_sum P δ (2 * ((P.totalBudget : ℝ) * δ)) P.rounds le_rfl,
     hpA, hpE, hpAb, hpFN]
@@ -314,34 +349,22 @@ private theorem barakMahmoody_agree_partition_le (P : ROMKeyAgreement Query Dige
   · simp only [hex, ↓reduceIte]
     rcases hex with ⟨T', hT', hv⟩
     have hTeq : T' = T := funext fun i => congrFun hT' i
-    have hfb :
-        (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-            (μ x).toReal * (if P.aliceKey x.2.2.1.lastState (List.ofFn x.2.1) =
-              P.bobKey x.2.2.2.lastState (List.ofFn x.2.1) then 1 else 0) else 0) ≤
-        (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-            (μ x).toReal * alicePosteriorKeyProb P E x.2.1
-              (P.bobKey x.2.2.2.lastState (List.ofFn x.2.1)) else 0) +
-        (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-            (μ x).toReal * (if ab = true then 1 else 0) else 0) +
-        (∑ x, if roAgreesCache x.1 E ∧ truncateTranscript le_rfl x.2.1 = T then
-            (μ x).toReal * (if BMFail P δ x ∧ ab = false then 1 else 0) else 0) +
-        2 * ((P.totalBudget : ℝ) * δ) * realPrefixCacheProb P P.rounds le_rfl E T := by
-      cases ab
-      · exact barakMahmoody_agree_fiber_false P δ hδ T E (hTeq ▸ hv)
-      · exact barakMahmoody_agree_fiber_true P δ hδ T E
-    exact (le_of_eq (Finset.sum_congr rfl fun _ _ => by congr 1)).trans
+    have hfb := barakMahmoody_agree_fiber P δ hδ T E ab (fun hab => by subst hab; exact hTeq ▸ hv)
+    dsimp only at hfb
+    exact (le_of_eq (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by congr 1)).trans
       (hfb.trans (le_of_eq (congrArg (· + _) (congrArg₂ (· + ·)
-        (congrArg₂ (· + ·) (Finset.sum_congr rfl fun _ _ => by congr 1)
-          (Finset.sum_congr rfl fun _ _ => by congr 1))
-        (Finset.sum_congr rfl fun _ _ => by congr 1)))))
+        (congrArg₂ (· + ·) (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by congr 1)
+          (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by congr 1))
+        (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => by congr 1)))))
   · simp [hex]
 
-/-! ### Main Theorems: Key-Recovery Bound and `O(q^2 / ε^2)`-Query Attack -/
+/-! ### Main Theorems: Seminormal Key-Recovery Bound and `O(q^2 / ε^2)`-Query Attack -/
 
-/-- **Barak–Mahmoody Key-Recovery Inequality** (arbitrary-round seminormal protocols):
-for `η = P.totalBudget * δ` with `2 * η < 1`,
-`Pr[k_E = k_B] ≥ P.agreementProb - 2 * η / (1 - 2 * η) ^ 2 - 2 * η`. -/
-theorem barakMahmoody_success_ge (P : ROMKeyAgreement Query Digest Msg Key)
+/-- **Barak–Mahmoody Key-Recovery Inequality for Seminormal Protocols** (intermediate step toward
+issue #13735; `[BarakMahmoody2009]`): assuming `P.IsSeminormal` and `η = P.totalBudget * δ` with
+`2 * η < 1`, `Pr[k_E = k_B] ≥ P.agreementProb - 2 * η / (1 - 2 * η) ^ 2 - 2 * η`. Does not
+include the general arbitrary-round reduction (`toSeminormal`). -/
+theorem barakMahmoody_seminormal_success_ge (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA]
     [Fintype P.StateB] [DecidableEq Key]
@@ -357,38 +380,56 @@ theorem barakMahmoody_success_ge (P : ROMKeyAgreement Query Digest Msg Key)
     prEve ≥ P.agreementProb - 2 * η / (1 - 2 * η) ^ 2 - 2 * η := by
   classical
   intro μ η prEve
-  have hpr : prEve = ∑ x, (μ x).toReal *
-      alicePosteriorKeyProb P (bmHeavyQueryEve P δ x.1 x.2.1).1 x.2.1
-        (P.bobKey x.2.2.2.lastState (List.ofFn x.2.1)) :=
-    Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => rfl
+  have hpr : prEve = ∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T, _, vB) := x
+      (μ x).toReal * alicePosteriorKeyProb P (bmHeavyQueryEve P δ H T).1 T
+        (P.bobKey vB.lastState (List.ofFn T)) := rfl
   have hagr := agreementProb_eq_fullPrefixLaw_sum P
   have hpartSum := barakMahmoody_agree_partition_le P δ hδ
   have hab := bmHeavyQueryEve_abort_le P δ P.rounds le_rfl
   have hfail := bmHeavyQueryEve_fail_le P hsemi δ hδ hη
   dsimp only [μ] at hagr hpartSum hab hfail hpr ⊢
-  change (1 / 2 : ℝ) * (∑ x, if (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = true then
-      (μ x).toReal else 0) ≤
-    ∑ x, if BMFail P δ x ∧ (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = true then
-      (μ x).toReal else 0 at hab
+  change (1 / 2 : ℝ) * (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T, _, _) := x
+      if (bmPrefixState P δ H T P.rounds le_rfl).2 = true then (μ x).toReal else 0) ≤
+    ∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T, _, _) := x
+      if BMFail P δ x ∧ (bmPrefixState P δ H T P.rounds le_rfl).2 = true then
+        (μ x).toReal else 0 at hab
   change (∑ x, if BMFail P δ x then (μ x).toReal else 0) ≤ η / (1 - 2 * η) ^ 2 at hfail
-  have hsplitFail : (∑ x, if BMFail P δ x ∧
-        (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = true then (μ x).toReal else 0) +
-      (∑ x, if BMFail P δ x ∧
-        (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = false then (μ x).toReal else 0) =
+  have hsplitFail : (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, _) := x
+        if BMFail P δ x ∧ (bmPrefixState P δ H T P.rounds le_rfl).2 = true then
+          (μ x).toReal else 0) +
+      (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+        let (H, T, _, _) := x
+        if BMFail P δ x ∧ (bmPrefixState P δ H T P.rounds le_rfl).2 = false then
+          (μ x).toReal else 0) =
       ∑ x, if BMFail P δ x then (μ x).toReal else 0 := by
     rw [← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun x _ => by
-      cases (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 <;>
-        by_cases h : BMFail P δ x <;> simp [h]
-  have hfn_nn : 0 ≤ ∑ x, if BMFail P δ x ∧
-      (bmPrefixState P δ x.1 x.2.1 P.rounds le_rfl).2 = false then (μ x).toReal else 0 :=
-    Finset.sum_nonneg fun _ _ => by split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
+    exact Finset.sum_congr rfl fun ⟨H, T, vA, vB⟩ _ => by
+      dsimp only
+      cases (bmPrefixState P δ H T P.rounds le_rfl).2 <;>
+        by_cases h : BMFail P δ (H, T, vA, vB) <;> simp [h]
+  have hfn_nn : 0 ≤ ∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
+        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
+      let (H, T, _, _) := x
+      if BMFail P δ x ∧ (bmPrefixState P δ H T P.rounds le_rfl).2 = false then
+        (μ x).toReal else 0 :=
+    Finset.sum_nonneg fun ⟨_, _, _, _⟩ _ => by
+      dsimp only; split_ifs <;> [exact ENNReal.toReal_nonneg; exact le_rfl]
   have hmul2 : 2 * (η / (1 - 2 * η) ^ 2) = 2 * η / (1 - 2 * η) ^ 2 := by ring
   linarith
 
-/-- Clean linear recovery bound: for `P.totalBudget * δ ≤ 1 / 8`,
+/-- Linearized seminormal key-recovery bound (intermediate step toward issue #13735): for
+`P.IsSeminormal` and `P.totalBudget * δ ≤ 1 / 8`,
 `Pr[k_E = k_B] ≥ P.agreementProb - 6 * P.totalBudget * δ`. -/
-theorem barakMahmoody_success_ge_six (P : ROMKeyAgreement Query Digest Msg Key)
+theorem barakMahmoody_seminormal_success_ge_six (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA]
     [Fintype P.StateB] [DecidableEq Key]
@@ -405,7 +446,7 @@ theorem barakMahmoody_success_ge_six (P : ROMKeyAgreement Query Digest Msg Key)
   intro μ prEve
   let η := (P.totalBudget : ℝ) * δ
   have hη0 : 0 ≤ η := mul_nonneg (Nat.cast_nonneg _) hδ
-  have hbase := barakMahmoody_success_ge P hsemi δ hδ (by linarith)
+  have hbase := barakMahmoody_seminormal_success_ge P hsemi δ hδ (by linarith)
   dsimp only at hbase
   have hsq : (1 / 2 : ℝ) ≤ (1 - 2 * η) ^ 2 := by nlinarith
   have hdiv : 2 * η / (1 - 2 * η) ^ 2 ≤ 4 * η := by
@@ -413,48 +454,13 @@ theorem barakMahmoody_success_ge_six (P : ROMKeyAgreement Query Digest Msg Key)
     nlinarith
   linarith
 
-private theorem bmHeavyQueryEve_markov_tail (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
-    [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
-    (δ : ℝ) (hδ : 0 < δ) (Q_max : ℕ) (hQ : 0 < Q_max) :
-    let μ := fullPrefixLaw P P.rounds le_rfl
-    (μ.toOuterMeasure
-      {x : (Query → Digest) × (Fin P.rounds → Msg) ×
-          PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl |
-        let (H, T, _, _) := x
-        Q_max < (roCacheDom (bmHeavyQueryEve P δ H T).1).card}).toReal ≤
-      2 * (P.totalBudget : ℝ) / (δ * (Q_max : ℝ)) := by
-  intro μ
-  have hQR : (0 : ℝ) < Q_max := Nat.cast_pos.mpr hQ
-  have hmarkov : (Q_max : ℝ≥0∞) * μ.toOuterMeasure
-        {x | let (H, T, _, _) := x; Q_max < (roCacheDom (bmHeavyQueryEve P δ H T).1).card} ≤
-      ∑ x, μ x * ((roCacheDom (bmHeavyQueryEve P δ x.1 x.2.1).1).card : ℝ≥0∞) := by
-    calc (Q_max : ℝ≥0∞) * μ.toOuterMeasure
-          {x | let (H, T, _, _) := x; Q_max < (roCacheDom (bmHeavyQueryEve P δ H T).1).card}
-        ≤ (Q_max : ℝ≥0∞) * μ.toOuterMeasure
-            {x | (Q_max : ℝ≥0∞) ≤
-              ((roCacheDom (bmHeavyQueryEve P δ x.1 x.2.1).1).card : ℝ≥0∞)} :=
-          mul_le_mul_of_nonneg_left (μ.toOuterMeasure.mono fun _ hx =>
-            show (Q_max : ℝ≥0∞) ≤ ((roCacheDom _).card : ℝ≥0∞) from
-              Nat.cast_le.mpr (Nat.le_of_lt hx)) zero_le
-      _ ≤ ∑' x, μ x * ((roCacheDom (bmHeavyQueryEve P δ x.1 x.2.1).1).card : ℝ≥0∞) :=
-          Cslib.Probability.PMF.mul_toOuterMeasure_le_tsum μ
-            (fun x => ((roCacheDom (bmHeavyQueryEve P δ x.1 x.2.1).1).card : ℝ≥0∞)) Q_max
-      _ = ∑ x, μ x * ((roCacheDom (bmHeavyQueryEve P δ x.1 x.2.1).1).card : ℝ≥0∞) :=
-          tsum_fintype _
-  have hne : ∑ x, μ x * ((roCacheDom (bmHeavyQueryEve P δ x.1 x.2.1).1).card : ℝ≥0∞) ≠ ⊤ :=
-    ENNReal.sum_ne_top.mpr fun _ _ =>
-      ENNReal.mul_ne_top (PMF.apply_ne_top _ _) (ENNReal.natCast_ne_top _)
-  ennreal_to_real at hmarkov
-  rw [← div_div, le_div_iff₀ hQR, mul_comm]
-  exact hmarkov.trans (bmHeavyQueryEve_expected_queries_le P δ hδ)
-
-/-- **Barak–Mahmoody '09 Key-Exchange Attack (`barakMahmoody_attack`)**:
-for every seminormal ROM key-agreement protocol `P` with total query budget `q = P.totalBudget > 0`
-and every `0 < ε ≤ 1`, setting `δ = ε / (12 * q)` and `Q_max = ⌈48 * q ^ 2 / ε ^ 2⌉` yields an
-explicit strictly `ProbOracleComp.IsQueryBounded Q_max` eavesdropper `bmTruncatedOracleComp`
-achieving `Pr[k_E = k_B] ≥ P.agreementProb - ε`. -/
-theorem barakMahmoody_attack (P : ROMKeyAgreement Query Digest Msg Key)
+/-- **Barak–Mahmoody Seminormal `O(q^2 / ε^2)`-Query Attack** (intermediate step toward
+issue #13735; `[BarakMahmoody2009]`): for any seminormal ROM key-agreement protocol `P` with
+`q = P.totalBudget > 0` and any `0 < ε ≤ 1`, setting `δ = ε / (12 * q)` and
+`Q_max = ⌈48 * q ^ 2 / ε ^ 2⌉` yields an explicit strictly `ProbOracleComp.IsQueryBounded Q_max`
+eavesdropper `bmTruncatedOracleComp` achieving `Pr[k_E = k_B] ≥ P.agreementProb - ε`. Does not
+include the general arbitrary-round reduction (`toSeminormal`). -/
+theorem barakMahmoody_seminormal_attack (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA]
     [Fintype P.StateB] [DecidableEq Key]
@@ -482,7 +488,7 @@ theorem barakMahmoody_attack (P : ROMKeyAgreement Query Digest Msg Key)
   have hη : (P.totalBudget : ℝ) * δ = ε / 12 := by simp only [δ]; field_simp
   have hQ_ge : 48 * (P.totalBudget : ℝ) ^ 2 / ε ^ 2 ≤ (Q_max : ℝ) := Nat.le_ceil _
   have hQ_pos : 0 < Q_max := Nat.cast_pos.mp (lt_of_lt_of_le (by positivity) hQ_ge)
-  have hsucc := barakMahmoody_success_ge_six P hsemi δ hδ.le (by linarith)
+  have hsucc := barakMahmoody_seminormal_success_ge_six P hsemi δ hδ.le (by linarith)
   have hsucc' : P.agreementProb - 6 * (ε / 12) ≤
       ∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
         PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
@@ -492,8 +498,10 @@ theorem barakMahmoody_attack (P : ROMKeyAgreement Query Digest Msg Key)
     dsimp only at hsucc
     rw [← hη]
     exact hsucc.trans_eq (Finset.sum_congr rfl fun ⟨_, _, _, _⟩ _ => rfl)
-  have htail : _ ≤ ε / 2 := (bmHeavyQueryEve_markov_tail P δ hδ Q_max hQ_pos).trans (by
-    rw [div_le_iff₀ (mul_pos hδ (Nat.cast_pos.mpr hQ_pos))]
+  have htail : _ ≤ ε / 2 := (eveCache_markov_tail P
+      (fun H T => (bmHeavyQueryEve P δ H T).1) Q_max hQ_pos _
+      (bmHeavyQueryEve_expected_queries_le P δ hδ)).trans (by
+    rw [div_div, div_le_iff₀ (mul_pos hδ (Nat.cast_pos.mpr hQ_pos))]
     have h1 : 2 * (P.totalBudget : ℝ) / (ε / 2) =
         48 * (P.totalBudget : ℝ) ^ 2 / ε ^ 2 * δ := by
       simp only [δ]; field_simp; ring
@@ -522,80 +530,85 @@ theorem barakMahmoody_attack (P : ROMKeyAgreement Query Digest Msg Key)
   dsimp only [μ] at hdiff hsingle
   linarith
 
-/-- Unconditional form of `barakMahmoody_attack` for any `ε > 0` (clamping `ε' = min ε 1`). -/
-theorem barakMahmoody_attack_of_pos (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
-    [Fintype Msg] [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA]
-    [Fintype P.StateB] [DecidableEq Key]
-    (hsemi : P.IsSeminormal) (hq : 0 < P.totalBudget) (ε : ℝ) (hε : 0 < ε) :
-    open scoped Classical in
-    let ε' := min ε 1
-    let δ := ε' / (12 * (P.totalBudget : ℝ))
-    let Q_max := Nat.ceil (48 * (P.totalBudget : ℝ) ^ 2 / ε' ^ 2)
-    let μ := fullPrefixLaw P P.rounds le_rfl
-    let prTruncEve := ∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
-        PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
-      let (H, T, _, vB) := x
-      (μ x).toReal *
-        ∑ E' : ROCache Query Digest,
-          (((ProbComp.eval ((bmTruncatedOracleComp P δ T Q_max).runLog
-            fun q => pure (H q))).map Prod.fst) E').toReal *
-            alicePosteriorKeyProb P E' T (P.bobKey vB.lastState (List.ofFn T))
-    (∀ T, (bmTruncatedOracleComp P δ T Q_max).IsQueryBounded Q_max) ∧
-      prTruncEve ≥ P.agreementProb - ε := by
-  intro ε' δ Q_max μ prTruncEve
-  have ⟨hb, hrec⟩ := barakMahmoody_attack P hsemi hq ε' (lt_min hε zero_lt_one) (min_le_right ε 1)
-  exact ⟨hb, by linarith [min_le_left ε 1]⟩
-
 /-! ### Non-Vacuity Witness -/
 
-/-- Minimal 1-turn seminormal `ROMKeyAgreement` over `Fin 2 → Bool` for witness verification. -/
-private abbrev bmWitnessROKA : ROMKeyAgreement (Fin 2) Bool Unit Bool where
-  rounds := 1
-  speaker _ := false
-  StateA := Unit
-  StateB := Unit
-  initA := ()
-  initB := ()
-  aliceStep _ _ _ := ProbOracleComp.query 0 >>= fun _ => pure ((), ())
-  bobStep _ _ _ := ProbOracleComp.query 0 >>= fun _ => pure ((), ())
-  aliceKey _ _ := true
-  bobKey _ _ := true
+/-- Non-degenerate 2-turn seminormal `ROMKeyAgreement` over `Fin 4 → Bool`: Alice speaks on turn
+`0` (querying `0`), Bob speaks on turn `1` (querying `1`), and both keys equal `H 0 ^^ H 1`. -/
+private abbrev bmWitnessROKA : ROMKeyAgreement (Fin 4) Bool Bool Bool where
+  rounds := 2
+  speaker r := if r.val = 0 then false else true
+  StateA := Bool
+  StateB := Bool
+  initA := false
+  initB := false
+  aliceStep _ _ _ := ProbOracleComp.query 0 >>= fun d => pure (d, d)
+  bobStep _ _ _ := ProbOracleComp.query 1 >>= fun d => pure (d, d)
+  aliceKey sA tr := xor sA (tr.getD 1 false)
+  bobKey sB tr := xor (tr.getD 0 false) sB
   stepBound _ := 1
   aliceStep_bounded _ _ _ _ := by
     simpa using (ProbOracleComp.IsQueryBounded.query
-      (spec := ROSpec (Fin 2) Bool) 0).bind fun _ => OracleComp.IsCostBounded.pure ((), ()) 0
+      (spec := ROSpec (Fin 4) Bool) 0).bind fun d => OracleComp.IsCostBounded.pure (d, d) 0
   bobStep_bounded _ _ _ _ := by
     simpa using (ProbOracleComp.IsQueryBounded.query
-      (spec := ROSpec (Fin 2) Bool) 0).bind fun _ => OracleComp.IsCostBounded.pure ((), ()) 0
+      (spec := ROSpec (Fin 4) Bool) 1).bind fun d => OracleComp.IsCostBounded.pure (d, d) 0
 
-/-- Concrete non-vacuity witness for `barakMahmoody_attack` (`ε = 1 / 4`, `Q_max = 768`):
-every hypothesis is inhabited and the recovery bound `≥ 3 / 4` strictly beats random guessing. -/
+/-- Concrete non-vacuity witness for `barakMahmoody_seminormal_attack` (`rounds = 2`,
+`q = 2`, `ε = 1 / 4`, `Q_max = 3072`): both parties speak, keys depend non-trivially on oracle
+outputs `H 0` and `H 1`, and recovery `≥ 3 / 4` strictly beats `1 / 2` random guessing. -/
 private example :
     let δ := (1 / 4 : ℝ) / (12 * (bmWitnessROKA.totalBudget : ℝ))
     let Q_max := Nat.ceil (48 * (bmWitnessROKA.totalBudget : ℝ) ^ 2 / (1 / 4 : ℝ) ^ 2)
     let μ := bmWitnessROKA.fullPrefixLaw bmWitnessROKA.rounds le_rfl
-    Q_max = 768 ∧
+    Q_max = 3072 ∧
     (∀ T, (bmWitnessROKA.bmTruncatedOracleComp δ T Q_max).IsQueryBounded Q_max) ∧
-    (∑ x : (Fin 2 → Bool) × (Fin 1 → Unit) ×
-        bmWitnessROKA.PartyRun false 1 le_rfl × bmWitnessROKA.PartyRun true 1 le_rfl,
+    (∑ x : (Fin 4 → Bool) × (Fin 2 → Bool) ×
+        bmWitnessROKA.PartyRun false 2 le_rfl × bmWitnessROKA.PartyRun true 2 le_rfl,
       let (H, T, _, vB) := x
       (μ x).toReal *
-        ∑ E' : ROCache (Fin 2) Bool,
+        ∑ E' : ROCache (Fin 4) Bool,
           (((ProbComp.eval ((bmWitnessROKA.bmTruncatedOracleComp δ T Q_max).runLog
             fun q => pure (H q))).map Prod.fst) E').toReal *
             bmWitnessROKA.alicePosteriorKeyProb E' T
               (bmWitnessROKA.bobKey vB.lastState (List.ofFn T))) ≥ 3 / 4 := by
   intro δ Q_max μ
-  have hbud : bmWitnessROKA.totalBudget = 1 := by decide
-  have hbudR : (bmWitnessROKA.totalBudget : ℝ) = 1 := by exact_mod_cast hbud
-  have hQ : Q_max = 768 := by simp only [Q_max, hbudR]; norm_num
+  have hbud : bmWitnessROKA.totalBudget = 2 := by decide
+  have hbudR : (bmWitnessROKA.totalBudget : ℝ) = 2 := by exact_mod_cast hbud
+  have hQ : Q_max = 3072 := by simp only [Q_max, hbudR]; norm_num
   have hagree : bmWitnessROKA.agreementProb = 1 :=
     (bmWitnessROKA.toKeyExchange_correct_iff).mp fun _ _ hmem => by
-      simp only [toKeyExchange, PMF.mem_support_map_iff] at hmem
-      rcases hmem with ⟨⟨_, _, _⟩, _, rfl⟩
-      rfl
-  have ⟨hb, hrec⟩ := bmWitnessROKA.barakMahmoody_attack (fun _ => le_rfl) (by decide)
+      simp only [toKeyExchange, jointFullLaw, PMF.mem_support_map_iff,
+        PMF.mem_support_bind_iff] at hmem
+      rcases hmem with ⟨⟨T, vA, vB⟩, ⟨H, _, hstep2⟩, rfl⟩
+      rw [execPrefix] at hstep2
+      simp only [PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hstep2
+      rcases hstep2 with ⟨⟨T1, vA1, vB1⟩, hstep1, ⟨⟨m2, sB2⟩, raw2⟩, hrun2, heq2⟩
+      rw [execPrefix] at hstep1
+      simp only [PMF.mem_support_bind_iff, PMF.mem_support_map_iff] at hstep1
+      rcases hstep1 with ⟨⟨T0, vA0, vB0⟩, hstep0, ⟨⟨m1, sA1⟩, raw1⟩, hrun1, heq1⟩
+      rw [execPrefix, PMF.mem_support_pure_iff] at hstep0
+      rcases Prod.mk.inj heq2 with ⟨rfl, heq2'⟩
+      rcases Prod.mk.inj heq2' with ⟨rfl, rfl⟩
+      rcases Prod.mk.inj heq1 with ⟨rfl, heq1'⟩
+      rcases Prod.mk.inj heq1' with ⟨rfl, rfl⟩
+      rcases Prod.mk.inj hstep0 with ⟨rfl, hstep0'⟩
+      rcases Prod.mk.inj hstep0' with ⟨rfl, rfl⟩
+      have hr1 : ((m1, sA1), raw1) ∈
+          (ProbComp.eval ((ProbOracleComp.query (0 : Fin 4) >>= fun d =>
+            pure (d, d)).runLog fun q => pure (H q))).support := hrun1
+      have hr2 : ((m2, sB2), raw2) ∈
+          (ProbComp.eval ((ProbOracleComp.query (1 : Fin 4) >>= fun d =>
+            pure (d, d)).runLog fun q => pure (H q))).support := hrun2
+      rw [eval_runLog_query_bind, eval_runLog_pure, PMF.mem_support_map_iff] at hr1 hr2
+      simp only [PMF.mem_support_pure_iff] at hr1 hr2
+      rcases hr1 with ⟨_, rfl, hrun1⟩
+      rcases Prod.mk.inj hrun1 with ⟨hm1, _⟩
+      rcases Prod.mk.inj hm1 with ⟨rfl, rfl⟩
+      rcases hr2 with ⟨_, rfl, hrun2⟩
+      rcases Prod.mk.inj hrun2 with ⟨hm2, _⟩
+      rcases Prod.mk.inj hm2 with ⟨rfl, rfl⟩
+      simp [bmWitnessROKA, PartyRun.lastState, PartyRun.snoc, Fin.snoc]
+  have ⟨hb, hrec⟩ := bmWitnessROKA.barakMahmoody_seminormal_attack (fun _ => le_rfl) (by decide)
     (1 / 4) (by norm_num) (by norm_num)
   dsimp only [δ, Q_max, μ] at hrec ⊢
   rw [hagree] at hrec

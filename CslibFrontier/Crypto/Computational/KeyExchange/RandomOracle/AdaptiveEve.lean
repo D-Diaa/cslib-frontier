@@ -196,7 +196,7 @@ theorem PartyRun.truncate_queries_subset {P : ROMKeyAgreement Query Digest Msg K
 /-! ### Logged-Execution Helpers for `Cslib.ProbOracleComp.runLog` -/
 
 /-- `runLog` on `pure` against a deterministic oracle `H` produces an empty query log. -/
-private theorem eval_runLog_pure {α : Type} (H : Query → Digest) (a : α) :
+theorem eval_runLog_pure {α : Type} (H : Query → Digest) (a : α) :
     ProbComp.eval ((pure a : ProbOracleComp (ROSpec Query Digest) α).runLog
       fun q => pure (H q)) = PMF.pure (a, []) := by
   simp [ProbOracleComp.runLog]
@@ -210,7 +210,7 @@ private theorem eval_runLog_query (H : Query → Digest) (q : Query) :
   simp [ProbOracleComp.runLog, StateT.run]
 
 /-- `runLog` on a bind mapped to `Prod.fst` forgets the query log cleanly. -/
-private theorem eval_runLog_bind_map_fst {α β : Type} (H : Query → Digest)
+theorem eval_runLog_bind_map_fst {α β : Type} (H : Query → Digest)
     (p : ProbOracleComp (ROSpec Query Digest) α)
     (f : α → ProbOracleComp (ROSpec Query Digest) β) :
     (ProbComp.eval ((p >>= f).runLog fun q => pure (H q))).map Prod.fst =
