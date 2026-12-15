@@ -7,7 +7,7 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import Cslib.Init
+public import CslibFrontier.Init
 public import Mathlib.Probability.ProbabilityMassFunction.Monad
 import CslibFrontier.Probability.PMF.BindFailure
 import Mathlib.Tactic.Ring

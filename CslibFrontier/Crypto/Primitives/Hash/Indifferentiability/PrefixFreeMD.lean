@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFre
 import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMDSim
 
 import CslibFrontier.Foundations.Data.List.SortedAssoc
+import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Probability.PMF.WeightedCoupling
 import CslibFrontier.Tactic.ENNRealToReal
@@ -19,25 +20,27 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Prefix-Free Merkle–Damgård Indifferentiability
 
-This module proves the indifferentiability upper bound `prefixFreeMD_indifferentiable` (`Q² / |H|`
-for compression-call budget `Q` over any decodable prefix-free encoding
-`Cslib.Crypto.PRF.IsPrefixFreeEncoding`, after [CoronDodisMalinaudPuniya2005]), and instantiates
-the bound concretely with `Cslib.Crypto.PRF.stopBitEncode` / `Cslib.Crypto.PRF.stopBitDecode`
-(`prefixFreeMD_stopBitEncode_indifferentiable`).
+This module proves the unregistered query-bounded indifferentiability step
+`indiffAdvantage_prefixFreeMD_le` (`Q² / |H|` for compression-call budget `Q` over any decodable
+prefix-free encoding `Cslib.Crypto.PRF.IsPrefixFreeEncoding`, after [CoronDodisMalinaudPuniya2005]),
+and instantiates it concretely with `Cslib.Crypto.PRF.stopBitEncode` /
+`Cslib.Crypto.PRF.stopBitDecode` (`indiffAdvantage_prefixFreeMD_stopBitEncode_le`).
 
 The construction (`prefixFreeMDConstruction`), tree-tracking simulator (`simPrefixFreeMD`), and
-query-bound certificate (`simPrefixFreeMD_queryBounded`) are defined and re-exported from
+per-call query bound (`simPrefixFreeMD_queryBounded`) are defined and re-exported from
 `CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMDBasic`, while internal
 coupling invariants from `CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMDSim`
 are imported privately so they are not re-exported.
 
 ## Scope
 
-* **Information-theoretic / query-bounded model:** `prefixFreeMD_indifferentiable` and
-  `prefixFreeMD_stopBitEncode_indifferentiable` hold against arbitrary probabilistic distinguishers
-  of compression-call cost at most `Q` (`IndiffDistinguisher.CostBounded`), with no computational
-  runtime assumption on `D` or `pfInv`.
-* **Simulator efficiency witness:** `simPrefixFreeMD_queryBounded` certifies
+* **Information-theoretic / query-bounded model:** `indiffAdvantage_prefixFreeMD_le` and
+  `indiffAdvantage_prefixFreeMD_stopBitEncode_le` are unregistered query-bounded steps (not the full
+  cited endpoint theorems); they hold against arbitrary probabilistic distinguishers of
+  compression-call cost at most `Q` (`IndiffDistinguisher.CostBounded`), with no computational
+  runtime bound on `D` or `pfInv`.
+* **Simulator query bound (no runtime bound):** `simPrefixFreeMD` is `noncomputable` and carries
+  **no computational runtime bound** (`t_S`); `simPrefixFreeMD_queryBounded` certifies only
   `(simPrefixFreeMD iv pfInv).QueryBounded 1` (at most `1` ideal-functionality `F`-query **per
   `P`-call**, ignoring private uniform draws).
 * **Citation status (unregistered step):** `[CoronDodisMalinaudPuniya2005]` is cited as background
@@ -47,9 +50,9 @@ are imported privately so they are not re-exported.
 
 ## Main results
 
-* `Cslib.Crypto.prefixFreeMD_indifferentiable`: prefix-free Merkle–Damgård indifferentiability
-  upper bound `Q² / |H|`.
-* `Cslib.Crypto.prefixFreeMD_stopBitEncode_indifferentiable`: instantiation for `stopBitEncode`
+* `Cslib.Crypto.indiffAdvantage_prefixFreeMD_le`: prefix-free Merkle–Damgård query-bounded
+  indifferentiability upper bound `Q² / |H|`.
+* `Cslib.Crypto.indiffAdvantage_prefixFreeMD_stopBitEncode_le`: instantiation for `stopBitEncode`
   with `Q = qH * L + qF`.
 
 ## References
@@ -261,17 +264,14 @@ private theorem mdPhase2Blocks_weighted {M H B : Type} [DecidableEq M]
         rw [hgrow2.2.1 hb] at hxb
         exact Bool.noConfusion hxb
       have hyeq : y.1 = f (h, b) := (hxcons.2.2.1 _ (hgrow2.2.2.1 _ hgrow1)).symm
-      have hyinv := (mdIndiffPhase2Step_preserves_goodInv hpf hpfInv hcat hc.1 hc.2.1
+      have hyinv := (mdIndiffPhase2Step_preserves_goodInv hpf hpfInv hcat hc.2.1
         hmc hpref hy1 hybad).1
       exact ⟨⟨hybad, hyinv, fun e he => hxcons.2.2.1 e (hgrow2.2.2.1 e he),
         fun e he => hxcons.2.2.2 e (hgrow2.2.2.2.1 e he)⟩, hyeq⟩
     · intro y hy1 ⟨hycons, _⟩
-      have hymc := mdIndiffLookup_isSome_of_sub
-        (mdIndiffPhase1_step_mono iv pfInv (.inr (.inr (h, b))) st y.1 y.2 hy1).2.2
-        hycons.2.1.cacheF_nodup hmc
-      have hywalk := (mdIndiffPhase2Step_preserves_goodInv hpf hpfInv hcat hc.1 hc.2.1
-        hmc hpref hy1 hycons.1).2.1
-      exact ih (by simpa [List.append_assoc] using hcat) y.1 y.2 hycons hymc hywalk
+      obtain ⟨_, hywalk, hycf⟩ := mdIndiffPhase2Step_preserves_goodInv hpf hpfInv hcat hc.2.1
+        hmc hpref hy1 hycons.1
+      exact ih (by simpa [List.append_assoc] using hcat) y.1 y.2 hycons (hycf ▸ hmc) hywalk
         fun x hx2 hxcons => hg x ((PMF.mem_support_bind_iff _ _ _).mpr ⟨y, hy1, hx2⟩) hxcons
     · change weightedSupportSum (mdIndiffPhase1Handler iv pfInv (.inr (.inr (h, b))) st) _ _ ≤ _
       simpa only [one_mul] using mdWeighted_P_step hpf hpfInv f (h, b) st hc 1
@@ -283,7 +283,7 @@ private theorem mdPhase2All_cons_step {M H B : Type} [DecidableEq M]
     {iv : H} {pf : M → List B} (hpf : IsPrefixFreeEncoding pf)
     {pfInv : List B → Option M} (hpfInv : ∀ blks m, pfInv blks = some m ↔ pf m = blks)
     {m : M} {ms : List M} {st : MDIndiffCoupledState M H B}
-    (hs : st.bad = false) (hinv : MDIndiffGoodInv iv pf st)
+    (hinv : MDIndiffGoodInv iv pf st)
     (hmc : ∀ m' ∈ m :: ms, (st.cacheF.lookup m').isSome)
     (hpend : ∀ m', (st.cacheF.lookup m').isSome →
       (mdIndiffWalk st.table iv (pf m')).isNone → m' ∈ m :: ms)
@@ -295,7 +295,7 @@ private theorem mdPhase2All_cons_step {M H B : Type} [DecidableEq M]
         (mdIndiffWalk y.2.table iv (pf m')).isNone → m' ∈ ms := by
   have hgrow := mdIndiffPhase2Blocks_grow iv pfInv iv (pf m) st y hy1
   obtain ⟨_, hym, hycf⟩ := mdIndiffPhase2Blocks_preserves_goodInv hpf hpfInv (pref := [])
-    (suf := pf m) rfl hs hinv (hmc m List.mem_cons_self) rfl hy1 hybad
+    (suf := pf m) rfl hinv (hmc m List.mem_cons_self) rfl hy1 hybad
   refine ⟨fun m' hm' => hycf ▸ hmc m' (List.mem_cons_of_mem _ hm'), fun m' hm' hnone => ?_⟩
   have hne : m' ≠ m := fun heq => by
     subst heq
@@ -348,11 +348,11 @@ private theorem mdPhase2All_weighted {M H B : Type} [DecidableEq M]
         rw [hmon2.1 hb] at hxb
         exact Bool.noConfusion hxb
       have hyinv := (mdIndiffPhase2Blocks_preserves_goodInv hpf hpfInv (pref := []) (suf := pf m)
-        rfl hc.1 hc.2.1 (hmc m List.mem_cons_self) rfl hy1 hybad).1
+        rfl hc.2.1 (hmc m List.mem_cons_self) rfl hy1 hybad).1
       exact ⟨hybad, hyinv, fun e he => hxcons.2.2.1 e (hmon2.2.1 e he),
         fun e he => hxcons.2.2.2 e (hmon2.2.2.1 e he)⟩
     · intro y hy1 hycons
-      obtain ⟨h1, h2⟩ := mdPhase2All_cons_step hpf hpfInv hc.1 hc.2.1 hmc hpend hy1 hycons.1
+      obtain ⟨h1, h2⟩ := mdPhase2All_cons_step hpf hpfInv hc.2.1 hmc hpend hy1 hycons.1
         hycons.2.1
       exact ih y.2 hycons h1 h2
     · exact mdPhase2Blocks_weighted hpf hpfInv f (pref := []) (suf := pf m) rfl iv st hc
@@ -486,8 +486,8 @@ private theorem mdCoupled_weighted {M H B : Type} [DecidableEq M]
     · rw [PMF.pure_apply_of_ne _ _ hab, zero_mul]
       refine le_of_eq (tsum_eq_zero_iff.mpr fun x => ?_)
       split_ifs with h
-      · exact absurd h.2.1.symm hab
-      · rfl
+      · exact absurd h.1.symm hab
+      · exact mul_zero _
   | query_bind q cont ih =>
     have heq : mdIndiffCoupledFrom iv pf pfInv
         (PFunctor.FreeM.bind
@@ -529,8 +529,9 @@ private theorem mdCoupled_weighted {M H B : Type} [DecidableEq M]
         simp [indiffRealFixed, prefixFreeMDConstruction, interpret_bind, interpret_query,
           interpret_mdIter_pure, PMF.monad_bind_eq_bind, PMF.pure_bind]
       · intro y1 y2 hy x2 hx hxcons
-        refine ⟨mdIndiffConsistent_pullback iv pf pfInv f hx hxcons fun _ =>
-          mdIndiffPhase1_preserves_goodInv_H m st hc.2.1 y1 y2 hy, ?_⟩
+        refine ⟨mdIndiffConsistent_pullback iv pf pfInv f hx hxcons fun hybad =>
+          mdIndiffPhase1_preserves_goodInv hpf hpfInv (.inr (.inl m)) st hc.2.1 y1 y2 hy hybad,
+          ?_⟩
         unfold mdIndiffPhase1Handler at hy
         cases hcm : st.cacheF.lookup m with
         | some z =>
@@ -551,18 +552,20 @@ private theorem mdCoupled_weighted {M H B : Type} [DecidableEq M]
           PMF.pure_bind]
       · intro y1 y2 hy x2 hx hxcons
         exact ⟨mdIndiffConsistent_pullback iv pf pfInv f hx hxcons fun hybad =>
-            mdIndiffPhase1_preserves_goodInv hpf hpfInv (.inr (.inr p)) st hc.1 hc.2.1
+            mdIndiffPhase1_preserves_goodInv hpf hpfInv (.inr (.inr p)) st hc.2.1
               y1 y2 hy hybad,
           (hxcons.2.2.1 _ ((mdIndiffCoupled_run_mono _ _ _ _ _ _ _ hx).2.1 _
             (mdIndiffPhase1_P_mem_table iv pfInv p st hy))).symm⟩
 
 open scoped Classical in
-/-- Indifferentiability upper bound for prefix-free Merkle–Damgård (step after
-[CoronDodisMalinaudPuniya2005]; unregistered): iterating any decodable prefix-free encoding `pf` is
-indifferentiable from a random oracle via `simPrefixFreeMD`, with distinguishing advantage at most
-`Q² / |H|` for any distinguisher of compression-call cost at most `Q`. This is an
-information-theoretic query-bounded result with no runtime restriction on `D` or `pfInv`. -/
-theorem prefixFreeMD_indifferentiable {M H B : Type} [DecidableEq M]
+/-- **Unregistered query-bounded step** (not the full cited endpoint theorem; after
+[CoronDodisMalinaudPuniya2005], tracking issue `#5293`): iterating any decodable prefix-free
+encoding `pf` gives advantage at most `Q² / |H|` against `simPrefixFreeMD iv pfInv` for any
+distinguisher `D` of compression-call cost at most `Q`. Here `simPrefixFreeMD` is `noncomputable`
+and carries **no computational runtime bound** (`t_S`), only the per-`P`-call `F`-query bound
+`QueryBounded 1` (`simPrefixFreeMD_queryBounded`), and there is no runtime restriction on `D` or
+`pfInv`. -/
+theorem indiffAdvantage_prefixFreeMD_le {M H B : Type} [DecidableEq M]
     [Fintype H] [Nonempty H] [DecidableEq H] [Fintype B] [DecidableEq B] (iv : H)
     (pf : M → List B) (hpf : IsPrefixFreeEncoding pf)
     (pfInv : List B → Option M) (hpfInv : ∀ blks m, pfInv blks = some m ↔ pf m = blks)
@@ -581,34 +584,35 @@ theorem prefixFreeMD_indifferentiable {M H B : Type} [DecidableEq M]
       (fun f => indiffRealFixed (prefixFreeMDConstruction iv pf) f D)
       (mdIndiffCoupledRun iv pf pfInv D) (fun s => s.bad = true)
       (fun f s => ∀ p ∈ s.table, f p.1 = p.2)
-      (fun s => (Fintype.card H : ℝ≥0∞) ^ s.table.length) ?_ ?_ b
-    · intro b' s hsupp hgood
+      (fun s => (Fintype.card H : ℝ≥0∞) ^ s.table.length) b ?_ ?_
+    · intro s hsupp hgood
       have hinv := (mdIndiffCoupledRun_good_inv_and_done hpf hpfInv D hsupp
         (Bool.eq_false_iff.mpr hgood)).1
       rw [toOuterMeasure_uniformOfFintype_forall_mem s.table hinv.table_nodup,
         ENNReal.mul_inv_cancel (pow_ne_zero _ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero))
           (ENNReal.pow_ne_top (ENNReal.natCast_ne_top _))]
-    · intro f b'
+    · intro f
       have hc0 : mdIndiffConsistent iv pf f (mdIndiffCoupledInit iv) :=
         ⟨rfl, mdIndiffGoodInv_init iv pf hpf, fun _ h => by simp [mdIndiffCoupledInit] at h,
           fun _ h => by simp [mdIndiffCoupledInit] at h⟩
-      have hw := mdCoupled_weighted hpf hpfInv f D b' (mdIndiffCoupledInit iv) hc0
+      have hw := mdCoupled_weighted hpf hpfInv f D b (mdIndiffCoupledInit iv) hc0
       have hp0 : (mdIndiffCoupledInit (M := M) (B := B) iv).table.length +
           mdIndiffPending iv pf (mdIndiffCoupledInit iv) = 0 := by
         simp [mdIndiffCoupledInit, mdIndiffPending]
       rw [hp0, pow_zero, mul_one] at hw
       refine le_trans ?_ hw
       unfold weightedSupportSum
-      rw [tsum_prod', tsum_eq_single b']
+      rw [tsum_prod', tsum_eq_single b]
       · refine tsum_le_tsum fun s => ?_
-        split_ifs with h1 h2
-        · exact le_rfl
-        · by_cases hsupp : (b', s) ∈ (mdIndiffCoupledRun iv pf pfInv D).support
-          · exact absurd ⟨hsupp, rfl, (mdIndiffCoupledRun_good_inv_and_done hpf hpfInv D hsupp
+        by_cases hsupp : (b, s) ∈ (mdIndiffCoupledRun iv pf pfInv D).support
+        · split_ifs with h1 h2
+          · exact le_rfl
+          · exact absurd ⟨rfl, (mdIndiffCoupledRun_good_inv_and_done hpf hpfInv D hsupp
               (Bool.eq_false_iff.mpr h1.1)).2 f h1.2⟩ h2
-          · rw [(PMF.apply_eq_zero_iff _ _).mpr hsupp, zero_mul]
-        · exact zero_le
-        · exact le_rfl
+          · exact zero_le
+          · exact zero_le
+        · rw [(PMF.apply_eq_zero_iff _ _).mpr hsupp]
+          simp
       · intro c hc
         exact tsum_eq_zero_iff.mpr fun s => by simp [hc]
   have hdiff := abs_sub_le_of_good_le _ _ (mdIndiffCoupledRun iv pf pfInv D)
@@ -622,13 +626,14 @@ theorem prefixFreeMD_indifferentiable {M H B : Type} [DecidableEq M]
 
 /-! ### Instantiation with `Cslib.Crypto.PRF.stopBitEncode` -/
 
-/-- Stop-bit-encoded prefix-free Merkle–Damgård indifferentiability upper bound (unregistered
-instantiation of `prefixFreeMD_indifferentiable` with `stopBitEncode`): for any distinguisher making
-at most `qH` hash queries of at most `L` payload blocks each and at most `qF` compression queries
-(`Q = qH * L + qF`), the distinguishing advantage against `simPrefixFreeMD iv stopBitDecode` (which
-satisfies `QueryBounded 1` by `simPrefixFreeMD_queryBounded`) is at most `(qH * L + qF)² / |H|`.
-This is an information-theoretic query-bounded result with no runtime restriction on `D`. -/
-theorem prefixFreeMD_stopBitEncode_indifferentiable {n : ℕ} {H : Type}
+/-- **Unregistered query-bounded step** (instantiation of `indiffAdvantage_prefixFreeMD_le` with
+`stopBitEncode`; after [CoronDodisMalinaudPuniya2005], tracking issue `#5293`): for any
+distinguisher `D` making at most `qH` hash queries of at most `L` payload blocks each and at most
+`qF` compression queries (`Q = qH * L + qF`), the distinguishing advantage against the
+`noncomputable` simulator `simPrefixFreeMD iv stopBitDecode` (which carries **no computational
+runtime bound**, only `QueryBounded 1` by `simPrefixFreeMD_queryBounded`) is at most
+`(qH * L + qF)² / |H|`, with no runtime restriction on `D`. -/
+theorem indiffAdvantage_prefixFreeMD_stopBitEncode_le {n : ℕ} {H : Type}
     [Fintype H] [Nonempty H] [DecidableEq H] (iv : H)
     (D : IndiffDistinguisher {m : List (BitString n) // m ≠ []} H
       (H × BitString (n + 1)) H)
@@ -645,32 +650,16 @@ theorem prefixFreeMD_stopBitEncode_indifferentiable {n : ℕ} {H : Type}
       ((qH * L + qF : ℕ) : ℝ) ^ 2 / Fintype.card H := by
   have hcostH : D.CostBounded
       (fun | .inl (m : {m : List (BitString n) // m ≠ []}) => (stopBitEncode m.val).length
-           | .inr _ => 0) (qH * L) := by
-    clear hF
-    induction hH with
-    | pure a n => exact .pure a (n * L)
-    | liftBind q cont k _ ih =>
-      obtain ⟨hql, hcontl⟩ := QueriesSatisfy.liftBind_iff.mp hLen
-      rcases q with r | (m | p)
-      · exact IsCostBounded.liftBind (Sum.inl r) cont (k * L)
-          fun a => ih a (by simpa using hcontl a)
-      · have hml : (stopBitEncode m.val).length ≤ L := by simpa [mdIndiffPayloadLenLe] using hql
-        have hstep := IsCostBounded.liftBind
-          (cost := Sum.elim (fun _ => 0)
-            (fun | .inl (m : {m : List (BitString n) // m ≠ []}) => (stopBitEncode m.val).length
-                 | .inr _ => 0))
-          (Sum.inr (Sum.inl m)) cont (k * L) fun a => ih a (by simpa using hcontl a)
-        refine hstep.mono ?_
-        simp only [Sum.elim_inr, mdIndiffCountH, Nat.add_mul, Nat.one_mul]
-        omega
-      · exact IsCostBounded.liftBind (Sum.inr (Sum.inr p)) cont (k * L)
-          fun a => ih a (by simpa using hcontl a)
+           | .inr _ => 0) (qH * L) :=
+    hH.mul_of_le_of_queriesSatisfy hLen fun
+      | .inl _, _ | .inr (.inr _), _ => Nat.zero_le _
+      | .inr (.inl m), hlen => by simpa [mdIndiffPayloadLenLe, mdIndiffCountH] using hlen
   have hQ : D.CostBounded
       (mdIndiffCost (fun m : {m : List (BitString n) // m ≠ []} => stopBitEncode m.val))
       (qH * L + qF) := by
     refine (hcostH.add hF).of_le fun q => ?_
     rcases q with r | (m | p) <;> simp [mdIndiffCost, mdIndiffCountP]
-  exact prefixFreeMD_indifferentiable iv _ (isPrefixFreeEncoding_stopBitEncode n)
+  exact indiffAdvantage_prefixFreeMD_le iv _ (isPrefixFreeEncoding_stopBitEncode n)
     stopBitDecode stopBitDecode_eq_some_iff D (qH * L + qF) hQ
 
 end Cslib.Crypto

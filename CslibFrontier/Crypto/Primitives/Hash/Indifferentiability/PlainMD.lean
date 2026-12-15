@@ -15,6 +15,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.SupportTsum
+import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.Linarith
@@ -36,11 +37,15 @@ the universal lower bound `1 - qS / |B| - 1 / |H|` against every `qS`-query simu
 * **Unpadded block-level construction:** `mdIter iv` operates directly on block lists `List B`
   without length strengthening or padding; padding/prefix-free encodings are treated separately in
   `CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMD`.
-* **Information-theoretic / query-bounded model:** `plainMD_not_indifferentiable` holds
-  unconditionally for every simulator `S` making at most `qS` ideal `F`-queries on its initial
-  call `(h₁, m₂)` from `S.init` (`∀ h₁, ProbOracleComp.IsQueryBounded (S.sim (h₁, m₂) S.init) qS`,
-  covering `S.QueryBounded qS` as well as stateful simulators whose per-call queries depend on
-  history size), with no computational runtime bound on `S`.
+* **Information-theoretic / query-bounded model:** `le_indiffAdvantage_mdIter` is an
+  **unregistered query-bounded step** (not the full cited endpoint theorem; informative when
+  `qS < |B|` and trivially satisfied when `qS ≥ |B|` or `|H| = 1`). It holds unconditionally for
+  every simulator `S` making at most `qS` ideal `F`-queries on its initial call `(h₁, m₂)` from
+  `S.init` (`∀ h₁, ProbOracleComp.IsQueryBounded (S.sim (h₁, m₂) S.init) qS`, covering
+  `S.QueryBounded qS` as well as stateful simulators whose per-call queries depend on history size),
+  with no computational runtime bound on `S`. Likewise, `mdIndiffLenExtDistinguisher` is
+  `noncomputable` and carries no machine runtime bound (only query/cost bounds `IsQueryBounded 3`
+  and `CostBounded _ 4`).
 * **Citation status (unregistered step):** `[CoronDodisMalinaudPuniya2005]` is cited as background
   from Crossref/OpenAlex bibliographic metadata only; the primary PDF was not inspected locally, so
   internal theorem, section, and page locators or `CslibFrontierResults/` entries are omitted
@@ -54,10 +59,10 @@ the universal lower bound `1 - qS / |B| - 1 / |H|` against every `qS`-query simu
 ## Main results
 
 * `Cslib.Crypto.mdIndiffLenExtDistinguisher_isQueryBounded`,
-  `Cslib.Crypto.mdIndiffLenExtDistinguisher_costBounded`: exact query and block-cost budgets for
-  `mdIndiffLenExtDistinguisher`.
+  `Cslib.Crypto.mdIndiffLenExtDistinguisher_costBounded`: explicit query and block-cost upper
+  bounds (`IsQueryBounded 3` and `CostBounded _ 4`) for `mdIndiffLenExtDistinguisher`.
 * `Cslib.Crypto.mdIndiffLenExt_real_eq_pure_true`: real-world acceptance probability is `1`.
-* `Cslib.Crypto.plainMD_not_indifferentiable`: length-extension lower bound
+* `Cslib.Crypto.le_indiffAdvantage_mdIter`: length-extension lower bound
   `1 - qS / |B| - 1 / |H|` against any `qS`-query simulator.
 
 ## References
@@ -107,9 +112,10 @@ theorem interpret_mdIter_pure {H B : Type} (f : H × B → H) (iv : H) (bs : Lis
 
 /-! ### Plain Merkle–Damgård Length-Extension Attack -/
 
-/-- Randomized length-extension distinguisher for unpadded Merkle–Damgård: samples `m₁ ← U_B`
-uniformly at random, queries `h₁ ← H([m₁])`, `h₂ ← P(h₁, m₂)`, `h₂' ← H([m₁, m₂])`, and outputs
-`decide (h₂ = h₂')`. Sampling `m₁` uniformly prevents any simulator from hardcoding `m₁`. -/
+/-- Randomized length-extension distinguisher for unpadded Merkle–Damgård (`noncomputable`, with
+no machine runtime bound — only query/cost bounds): samples `m₁ ← U_B` uniformly at random,
+queries `h₁ ← H([m₁])`, `h₂ ← P(h₁, m₂)`, `h₂' ← H([m₁, m₂])`, and outputs `decide (h₂ = h₂')`.
+Sampling `m₁` uniformly prevents any simulator from hardcoding `m₁`. -/
 @[expose] noncomputable def mdIndiffLenExtDistinguisher {H B : Type}
     [Fintype B] [Nonempty B] [DecidableEq H] (m₂ : B) :
     ProbOracleComp (IndiffSpec (List B) H (H × B) H) Bool := do
@@ -310,28 +316,26 @@ private theorem lenExt_hit_prob_le {H B : Type} [Fintype B] [Nonempty B] [Decida
     (htr : (tr.map fun e => Sum.elim (fun _ => 0) (fun _ => 1) e.1).sum ≤ qS) :
     (PMF.uniformOfFintype B).toOuterMeasure {m₁ | lenExtTranscriptHit m₁ m₂ tr = true} ≤
       (qS : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹ := by
-  rw [Probability.PMF.toOuterMeasure_uniformOfFintype]
-  gcongr
   let extract : (q : ℕ ⊕ List B) × probOracleSpec (fun _ : List B => H) q → Option B :=
     fun e => match e.1 with
       | .inl _ => none
       | .inr [x] => some x
       | .inr [x, y] => if y = m₂ then some x else none
       | .inr _ => none
-  have hsub : (Finset.univ.filter fun m₁ : B =>
-      m₁ ∈ {m₁ | lenExtTranscriptHit m₁ m₂ tr = true}) ⊆ (tr.filterMap extract).toFinset := by
+  let targets : List B := tr.filterMap extract
+  have hsub : {m₁ : B | lenExtTranscriptHit m₁ m₂ tr = true} ⊆ {m₁ : B | m₁ ∈ targets} := by
     intro m₁ hm₁
-    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Set.mem_ofPred_eq,
-      lenExtTranscriptHit, List.any_eq_true] at hm₁
+    simp only [Set.mem_ofPred_eq, lenExtTranscriptHit, List.any_eq_true] at hm₁
     obtain ⟨e, he, hhit⟩ := hm₁
-    refine List.mem_toFinset.mpr (List.mem_filterMap.mpr ⟨e, he, ?_⟩)
+    refine List.mem_filterMap.mpr ⟨e, he, ?_⟩
     rcases e with ⟨n | q, r⟩
     · simp at hhit
     · simp only [decide_eq_true_eq] at hhit
       rcases hhit with rfl | rfl <;> simp [extract]
-  have hlen : (tr.filterMap extract).length ≤
+  have hlen : targets.length ≤
       (tr.map fun e => Sum.elim (fun _ => 0) (fun _ => 1) e.1).sum := by
     clear htr hsub
+    dsimp only [targets]
     induction tr with
     | nil => simp
     | cons e rest ih =>
@@ -339,8 +343,16 @@ private theorem lenExt_hit_prob_le {H B : Type} [Fintype B] [Nonempty B] [Decida
       · simp [extract, ih]
       · simp only [List.filterMap_cons, List.map_cons, List.sum_cons, Sum.elim_inr]
         cases extract ⟨.inr q, r⟩ <;> simp <;> omega
-  exact_mod_cast (Finset.card_le_card hsub).trans
-    ((List.toFinset_card_le _).trans (hlen.trans htr))
+  calc
+    (PMF.uniformOfFintype B).toOuterMeasure {m₁ | lenExtTranscriptHit m₁ m₂ tr = true}
+        ≤ (PMF.uniformOfFintype B).toOuterMeasure {m₁ | m₁ ∈ targets} :=
+          MeasureTheory.measure_mono hsub
+    _ ≤ (targets.length : ℝ≥0∞) * ((1 : ℝ≥0∞) / Fintype.card B) :=
+          Probability.PMF.toOuterMeasure_uniformOfFintype_mem_list_le targets
+    _ ≤ (qS : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹ := by
+          rw [one_div]
+          gcongr
+          exact_mod_cast hlen.trans htr
 
 private theorem lenExt_avg_bad_le {H B α : Type} [Fintype H] [Nonempty H]
     [Fintype B] [Nonempty B] [DecidableEq B] (m₂ : B) (qS : ℕ)
@@ -463,13 +475,15 @@ private theorem lenExt_ideal_true_le {H B : Type} [Fintype H] [Nonempty H] [Deci
   exact Probability.PMF.bind_apply_le_on_support _ fun h₁ _ =>
     lenExt_avg_bad_le m₂ qS _ (hS h₁)
 
-/-- Unconditional length-extension distinguishing lower bound for unpadded block-level
-Merkle–Damgård (step after [CoronDodisMalinaudPuniya2005]; unregistered): against
-`mdIndiffLenExtDistinguisher m₂`, every simulator `S` making at most `qS` ideal queries on its
-initial call `(h₁, m₂)` from `S.init` has distinguishing advantage at least
-`1 - qS / |B| - 1 / |H|`. This is an information-theoretic query-bounded result with no runtime
-restriction on `S`. -/
-theorem plainMD_not_indifferentiable {H B : Type} [Fintype H] [Nonempty H] [DecidableEq H]
+/-- **Unregistered query-bounded step** (not the full cited endpoint separation; after
+[CoronDodisMalinaudPuniya2005], tracking issue `#5293`): unconditional length-extension
+distinguishing lower bound for unpadded block-level Merkle–Damgård (`mdIter`). Against
+`mdIndiffLenExtDistinguisher m₂` (which is `noncomputable` and carries no machine runtime bound,
+only query/cost bounds `IsQueryBounded 3` and block-cost `CostBounded _ 4`), every simulator `S`
+making at most `qS` ideal queries on its initial call `(h₁, m₂)` from `S.init` has distinguishing
+advantage at least `1 - qS / |B| - 1 / |H|`. This is an information-theoretic query-bounded step
+with no computational runtime bound on `S` (trivially satisfied when `qS ≥ |B|` or `|H| = 1`). -/
+theorem le_indiffAdvantage_mdIter {H B : Type} [Fintype H] [Nonempty H] [DecidableEq H]
     [Fintype B] [Nonempty B] [DecidableEq B] (iv : H) (m₂ : B)
     (S : IndiffSimulator (List B) H (H × B) H) (qS : ℕ)
     (hS : ∀ h₁ : H, ProbOracleComp.IsQueryBounded (S.sim (h₁, m₂) S.init) qS) :

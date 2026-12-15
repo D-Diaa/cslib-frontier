@@ -20,8 +20,8 @@ import Mathlib.Tactic.Ring
 
 This module defines the two-phase coupled execution (`mdIndiffCoupledRun`) for prefix-free
 Merkle–Damgård indifferentiability, proves that its marginal recovers the ideal game
-`(indiffLazyUniformRO, simPrefixFreeMD)` (`mdIndiffCoupledRun_map_fst`), proves the exact
-`Q² / |H|` bad-event bound (`mdIndiffCoupledRun_bad_le`), and establishes the structural
+`(indiffLazyUniformRO, simPrefixFreeMD)` (`mdIndiffCoupledRun_map_fst`), proves the explicit
+`Q² / |H|` bad-event upper bound (`mdIndiffCoupledRun_bad_le`), and establishes the structural
 tree and cache invariants (`MDIndiffGoodInv`) preserved on good executions
 (`mdIndiffCoupledRun_good_inv_and_done`).
 
@@ -47,9 +47,9 @@ and invariants are not re-exported.
 
 * `Cslib.Crypto.mdIndiffCoupledRun_map_fst`: coupled marginal equals
   `indiffIdealGame (indiffLazyUniformRO M H) (simPrefixFreeMD iv pfInv) D`.
-* `Cslib.Crypto.mdIndiffCoupledRun_bad_le`: exact `Q² / |H|` bad-event probability bound.
+* `Cslib.Crypto.mdIndiffCoupledRun_bad_le`: explicit `Q² / |H|` bad-event upper bound.
 * `Cslib.Crypto.mdIndiffCoupledRun_good_inv_and_done`: good final states satisfy `MDIndiffGoodInv`
-  and complete every cached message in `table`.
+  and `mdIndiffConsistent iv pf f st` for every compression function `f` agreeing with `st.table`.
 
 ## References
 
@@ -464,7 +464,7 @@ private theorem mdIndiffPhase1_P_grow {M H B : Type} [DecidableEq M]
           supp_cases hx with ⟨_, rfl⟩
           simp [mdIndiffStepLeafMiss]
 
-theorem mdIndiffPhase1_step_mono {M H B : Type} [DecidableEq M]
+private theorem mdIndiffPhase1_step_mono {M H B : Type} [DecidableEq M]
     [Fintype H] [Nonempty H] [DecidableEq H] [DecidableEq B]
     (iv : H) (pfInv : List B → Option M) (q : ℕ ⊕ (M ⊕ (H × B)))
     (st : MDIndiffCoupledState M H B) (a : probOracleSpec (IndiffSpec M H (H × B) H) q)
@@ -780,16 +780,6 @@ structure MDIndiffGoodInv {M H B : Type} [DecidableEq M] [DecidableEq H] [Decida
   MDIndiffGoodInv iv pf st ∧
   (∀ p ∈ st.table, f p.1 = p.2) ∧
   (∀ p ∈ st.cacheF, mdEval f iv (pf p.1) = p.2)
-
-theorem mdIndiffLookup_isSome_of_sub {α β : Type} [DecidableEq α]
-    {l₁ l₂ : List (α × β)} (hsub : ∀ e ∈ l₁, e ∈ l₂)
-    (hnd₂ : l₂.Pairwise (fun a b => a.1 ≠ b.1)) {k : α} (hk : (l₁.lookup k).isSome) :
-    (l₂.lookup k).isSome := by
-  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hk
-  have hlu := (List.lookup_eq_some_iff_mem
-    (List.nodup_iff_pairwise_ne.mpr (List.pairwise_map.mpr hnd₂))).mpr
-    (hsub _ (List.mem_of_lookup_eq_some hv))
-  simp [hlu]
 
 theorem mdIndiffGoodInv_init {M H B : Type} [DecidableEq M] [DecidableEq H] [DecidableEq B]
     (iv : H) (pf : M → List B) (hpf : IsPrefixFreeEncoding pf) :
@@ -1271,7 +1261,7 @@ theorem mdIndiffCoupled_run_mono {M H B : Type} [DecidableEq M]
   exact ⟨fun h => hmon2.1 (hmon1.1 h), fun e he => hmon2.2.1 e (hmon1.2.1 e he),
     fun e he => hmon2.2.2.1 e (hmon1.2.2 e he)⟩
 
-theorem mdIndiffPhase1_preserves_goodInv_H {M H B : Type} [DecidableEq M]
+private theorem mdIndiffPhase1_preserves_goodInv_H {M H B : Type} [DecidableEq M]
     [Fintype H] [Nonempty H] [DecidableEq H] [DecidableEq B]
     {iv : H} {pf : M → List B} {pfInv : List B → Option M} (m : M)
     (st : MDIndiffCoupledState M H B) (hinv : MDIndiffGoodInv iv pf st)
@@ -1335,7 +1325,7 @@ theorem mdIndiffPhase1_preserves_goodInv {M H B : Type} [DecidableEq M]
     [Fintype H] [Nonempty H] [DecidableEq H] [DecidableEq B]
     {iv : H} {pf : M → List B} (hpf : IsPrefixFreeEncoding pf)
     {pfInv : List B → Option M} (hpfInv : ∀ blks m, pfInv blks = some m ↔ pf m = blks)
-    (q : ℕ ⊕ (M ⊕ (H × B))) (st : MDIndiffCoupledState M H B) (hs : st.bad = false)
+    (q : ℕ ⊕ (M ⊕ (H × B))) (st : MDIndiffCoupledState M H B)
     (hinv : MDIndiffGoodInv iv pf st) (a : probOracleSpec (IndiffSpec M H (H × B) H) q)
     (st' : MDIndiffCoupledState M H B)
     (hmem : (a, st') ∈ (mdIndiffPhase1Handler iv pfInv q st).support)
@@ -1358,8 +1348,8 @@ theorem mdIndiffPhase1_preserves_goodInv {M H B : Type} [DecidableEq M]
         supp_cases hmem
         have hfr : ¬mdIndiffTouched iv st.table a := by
           rw [← mdIndiffTouchedBool_eq_true_iff]
-          simp only [mdIndiffStepNonLeaf, hs, Bool.false_or] at hs'
-          simp only [hs', Bool.false_eq_true, not_false_eq_true]
+          simp only [mdIndiffStepNonLeaf, Bool.or_eq_false_iff] at hs'
+          simp [hs'.2]
         exact mdIndiffGoodInv_cons_nonleaf hpf hpfInv hinv hl
           (fun _ h => by
             rw [ht] at h
@@ -1373,8 +1363,8 @@ theorem mdIndiffPhase1_preserves_goodInv {M H B : Type} [DecidableEq M]
           supp_cases hmem
           have hfr : ¬mdIndiffTouched iv st.table a := by
             rw [← mdIndiffTouchedBool_eq_true_iff]
-            simp only [mdIndiffStepNonLeaf, hs, Bool.false_or] at hs'
-            simp only [hs', Bool.false_eq_true, not_false_eq_true]
+            simp only [mdIndiffStepNonLeaf, Bool.or_eq_false_iff] at hs'
+            simp [hs'.2]
           exact mdIndiffGoodInv_cons_nonleaf hpf hpfInv hinv hl
             (fun _ h => by
               rw [ht] at h
@@ -1403,7 +1393,7 @@ theorem mdIndiffPhase2Step_preserves_goodInv {M H B : Type} [DecidableEq M]
     {iv : H} {pf : M → List B} (hpf : IsPrefixFreeEncoding pf)
     {pfInv : List B → Option M} (hpfInv : ∀ blks m, pfInv blks = some m ↔ pf m = blks)
     {m : M} {pref suf : List B} {b : B} (hcat : pf m = pref ++ b :: suf)
-    {h : H} {st : MDIndiffCoupledState M H B} (hs : st.bad = false)
+    {h : H} {st : MDIndiffCoupledState M H B}
     (hinv : MDIndiffGoodInv iv pf st) (hmc : (st.cacheF.lookup m).isSome)
     (hpref : mdIndiffWalk st.table iv pref = some h)
     {y : H × MDIndiffCoupledState M H B}
@@ -1420,7 +1410,7 @@ theorem mdIndiffPhase2Step_preserves_goodInv {M H B : Type} [DecidableEq M]
     omega
   have htr_h : st.tree h = some pref := mdIndiffGoodInv_walk_tree hinv hno hpref
   have hyinv : MDIndiffGoodInv iv pf y.2 :=
-    mdIndiffPhase1_preserves_goodInv hpf hpfInv (.inr (.inr (h, b))) st hs hinv y.1 y.2 hy1 hybad
+    mdIndiffPhase1_preserves_goodInv hpf hpfInv (.inr (.inr (h, b))) st hinv y.1 y.2 hy1 hybad
   have hwalk : mdIndiffWalk y.2.table iv (pref ++ [b]) = some y.1 := by
     have hsub := (mdIndiffPhase1_step_mono iv pfInv (.inr (.inr (h, b))) st y.1 y.2 hy1).2.1
     rw [mdIndiffWalk_concat, mdIndiffWalk_mono_of_sub hsub hyinv.table_nodup hpref]
@@ -1458,7 +1448,7 @@ theorem mdIndiffPhase2Blocks_preserves_goodInv {M H B : Type} [DecidableEq M]
     {iv : H} {pf : M → List B} (hpf : IsPrefixFreeEncoding pf)
     {pfInv : List B → Option M} (hpfInv : ∀ blks m, pfInv blks = some m ↔ pf m = blks)
     {m : M} {pref suf : List B} (hcat : pf m = pref ++ suf)
-    {h : H} {st : MDIndiffCoupledState M H B} (hs : st.bad = false)
+    {h : H} {st : MDIndiffCoupledState M H B}
     (hinv : MDIndiffGoodInv iv pf st) (hmc : (st.cacheF.lookup m).isSome)
     (hpref : mdIndiffWalk st.table iv pref = some h)
     {x : H × MDIndiffCoupledState M H B}
@@ -1477,16 +1467,16 @@ theorem mdIndiffPhase2Blocks_preserves_goodInv {M H B : Type} [DecidableEq M]
       rw [hmon.2.1 hb] at hxbad
       exact Bool.noConfusion hxbad
     obtain ⟨hyinv, hywalk, hycf⟩ :=
-      mdIndiffPhase2Step_preserves_goodInv hpf hpfInv hcat hs hinv hmc hpref hy1 hybad
+      mdIndiffPhase2Step_preserves_goodInv hpf hpfInv hcat hinv hmc hpref hy1 hybad
     obtain ⟨hxinv, hxsome, hxcf⟩ := ih (by simpa [List.append_assoc] using hcat)
-      hybad hyinv (hycf ▸ hmc) hywalk hy2
+      hyinv (hycf ▸ hmc) hywalk hy2
     exact ⟨hxinv, hxsome, hxcf.trans hycf⟩
 
 private theorem mdIndiffPhase2All_preserves_goodInv {M H B : Type} [DecidableEq M]
     [Fintype H] [Nonempty H] [DecidableEq H] [DecidableEq B]
     {iv : H} {pf : M → List B} (hpf : IsPrefixFreeEncoding pf)
     {pfInv : List B → Option M} (hpfInv : ∀ blks m, pfInv blks = some m ↔ pf m = blks)
-    (ms : List M) (st : MDIndiffCoupledState M H B) (hs : st.bad = false)
+    (ms : List M) (st : MDIndiffCoupledState M H B)
     (hinv : MDIndiffGoodInv iv pf st) (hmc : ∀ m ∈ ms, (st.cacheF.lookup m).isSome)
     {x : Unit × MDIndiffCoupledState M H B}
     (hx : x ∈ ((mdIndiffPhase2All iv pf pfInv ms).run st).support) (hxbad : x.2.bad = false) :
@@ -1501,12 +1491,10 @@ private theorem mdIndiffPhase2All_preserves_goodInv {M H B : Type} [DecidableEq 
     have hybad : y.2.bad = false := Bool.eq_false_iff.mpr fun hb => by
       rw [hmon.1 hb] at hxbad
       exact Bool.noConfusion hxbad
-    obtain ⟨hyinv, hym, _⟩ := mdIndiffPhase2Blocks_preserves_goodInv hpf hpfInv
-      (pref := []) (suf := pf m) rfl hs hinv (hmc m List.mem_cons_self) rfl hy1 hybad
-    have hc_sub := (mdIndiffPhase2Blocks_grow iv pfInv iv (pf m) st y hy1).2.2.2.1
-    obtain ⟨hxinv, hxms⟩ := ih y.2 hybad hyinv
-      (fun m' hm' => mdIndiffLookup_isSome_of_sub hc_sub hyinv.cacheF_nodup
-        (hmc m' (List.mem_cons_of_mem _ hm'))) hy2
+    obtain ⟨hyinv, hym, hycf⟩ := mdIndiffPhase2Blocks_preserves_goodInv hpf hpfInv
+      (pref := []) (suf := pf m) rfl hinv (hmc m List.mem_cons_self) rfl hy1 hybad
+    obtain ⟨hxinv, hxms⟩ := ih y.2 hyinv
+      (fun m' hm' => hycf ▸ hmc m' (List.mem_cons_of_mem _ hm')) hy2
     refine ⟨hxinv, fun m' hm' => ?_⟩
     rcases List.mem_cons.mp hm' with rfl | hrest
     · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hym
@@ -1534,10 +1522,10 @@ theorem mdIndiffCoupledRun_good_inv_and_done {M H B : Type} [DecidableEq M]
         have hsb : s.bad = false := Bool.eq_false_iff.mpr fun hb => by
           rw [(mdIndiffPhase1_step_mono iv pfInv q s a s' hp).1 hb] at hs'
           exact Bool.noConfusion hs'
-        exact mdIndiffPhase1_preserves_goodInv hpf hpfInv q s hsb (hs hsb) a s' hp hs')
+        exact mdIndiffPhase1_preserves_goodInv hpf hpfInv q s (hs hsb) a s' hp hs')
       D (mdIndiffCoupledInit iv) (fun _ => mdIndiffGoodInv_init iv pf hpf) out st₁ h1) hb1
   obtain ⟨hinv2, hdone⟩ := mdIndiffPhase2All_preserves_goodInv hpf hpfInv st₁.hQueries st₁
-    hb1 hinv1 hinv1.hQueries_in_cache h2 hbad
+    hinv1 hinv1.hQueries_in_cache h2 hbad
   refine ⟨hinv2, fun f hf => ⟨hbad, hinv2, hf, fun p hp => ?_⟩⟩
   have hlu := (List.lookup_eq_some_iff_mem
     (List.nodup_iff_pairwise_ne.mpr (List.pairwise_map.mpr hinv2.cacheF_nodup))).mpr hp
