@@ -7,14 +7,14 @@ module
 
 -- upstream: local-only (tests)
 
-public import CslibFrontier.Crypto.Protocols.MPC.BMR90
-public import Cslib.Computability.Circuit.Boolean.Basic
+import CslibFrontier.Crypto.Protocols.MPC.BMR90
+import Cslib.Computability.Circuit.Boolean.Basic
 
 /-!
 # Tests for `CslibFrontier.Crypto.Protocols.MPC.BMR90`
 -/
 
-@[expose] public section
+set_option linter.privateModule false
 
 namespace CslibFrontierTests.Crypto.MPCBMR90
 
@@ -22,7 +22,7 @@ open Cslib.Circuits
 open Cslib.Crypto.Protocols.MPC
 
 /-- Non-constant toy PRF over `ZMod 2^2` used for executable `bmr90Eval` kernel tests. -/
-def toyPRF {nIn nOut s : ℕ} {τ : Circuit.Topology nIn nOut s} (n : ℕ) :
+private def toyPRF {nIn nOut s : ℕ} {τ : Circuit.Topology nIn nOut s} (n : ℕ) :
     BMR90PRF n 2 τ :=
   fun key inp idx =>
     let gBit : ZMod 2 := if inp.slot.fst.fst.val % 2 = 0 then 1 else 0
@@ -35,7 +35,7 @@ def toyPRF {nIn nOut s : ℕ} {τ : Circuit.Topology nIn nOut s} (n : ℕ) :
     key kIdx + gBit + cBit + aBit + tBit
 
 /-- Non-zero wire seeds varying across parties, wires, and colours. -/
-def toySeeds (n nIn s : ℕ) : BMR90WireSeeds n 2 nIn s :=
+private def toySeeds (n nIn s : ℕ) : BMR90WireSeeds n 2 nIn s :=
   fun p idx =>
     let (i, w, c) := p
     let wBit : ZMod 2 := if w.toNat % 2 = idx.val then 1 else 0
@@ -44,25 +44,25 @@ def toySeeds (n nIn s : ℕ) : BMR90WireSeeds n 2 nIn s :=
     wBit + iBit + cBit + 1
 
 /-- Non-trivial wire mask shares varying across parties and wires. -/
-def toyMasks (n nIn s : ℕ) : BMR90MaskShares n nIn s :=
+private def toyMasks (n nIn s : ℕ) : BMR90MaskShares n nIn s :=
   fun i w => xor (decide (i.val = 0)) (decide (w.toNat % 2 = 1))
 
 /-- Non-zero garbled-table filler rows used in `bmr90SimViewOf` evaluation tests. -/
-def toyFiller {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s) (n : ℕ) :
+private def toyFiller {nIn nOut s : ℕ} (τ : Circuit.Topology nIn nOut s) (n : ℕ) :
     BMR90Table τ n 2 :=
   fun r =>
     { keys := fun j idx => if (r.fst.val + j.val + idx.val) % 2 = 0 then 1 else 0
       bit := if decide (∃ arg, r.snd arg) then 1 else 0 }
 
 /-- Witness circuit computing `(x 0 && x 1) || !(x 2)` over `Boolean.signature`. -/
-def bmr90WitnessCircuit : Circuit Boolean.signature 3 1 :=
+private def bmr90WitnessCircuit : Circuit Boolean.signature 3 1 :=
   ⟨((Program.empty.gate ⟨Boolean.Op.and, ![Wire.input 0, Wire.input 1]⟩).gate
       ⟨Boolean.Op.not, ![Wire.input 2]⟩).gate
       ⟨Boolean.Op.or, ![Wire.gate 0, Wire.gate 1]⟩,
     ![Wire.gate 2]⟩
 
 /-- Evaluation predicate checking `bmr90Eval` on `bmr90WitnessCircuit` at input `x`. -/
-abbrev bmr90WitnessEvalOk (x : Fin 3 → Bool) : Prop :=
+private abbrev bmr90WitnessEvalOk (x : Fin 3 → Bool) : Prop :=
   let table := bmr90GarbleTable bmr90WitnessCircuit (toyPRF 3)
     Boolean.interpretation (toySeeds 3 3 3) (toyMasks 3 3 3)
   let inLabels (i : Fin 3) :=
@@ -113,7 +113,7 @@ example : Fintype.card (BMR90PRFInput bmr90WitnessCircuit.topology 3) = 72 := by
   decide
 
 /-- Same-wire fan-out boundary circuit: binary `.and` gate with `left = right = .input 0`. -/
-def bmr90SameWireCircuit : Circuit Boolean.signature 1 1 :=
+private def bmr90SameWireCircuit : Circuit Boolean.signature 1 1 :=
   ⟨Program.empty.gate ⟨Boolean.Op.and, ![Wire.input 0, Wire.input 0]⟩, ![Wire.gate 0]⟩
 
 example :
@@ -139,7 +139,7 @@ example :
   exact absurd (congrArg (fun p => p.slot.snd.val) h) (by decide)
 
 /-- Zero-gate pass-through circuit boundary (`outputs 0 = .input 0`). -/
-def bmr90PassThroughCircuit : Circuit Boolean.signature 1 1 :=
+private def bmr90PassThroughCircuit : Circuit Boolean.signature 1 1 :=
   Circuit.wiring Boolean.signature id
 
 example :
