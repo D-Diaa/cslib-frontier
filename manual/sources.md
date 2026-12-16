@@ -623,7 +623,7 @@ Yves André.
 "On nef and semistable hermitian lattices, and their behaviour under tensor product."
 *Tohoku Mathematical Journal* (Series 2) 63(4), 629–649, 2011 (bibliography key `Andre2011`). https://doi.org/10.2748/tmj/1325886284 ; preprint arXiv:1008.1553 [math.NT].
 Bibliographic metadata verified via search records on 2026-12-16 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProduct.lean), [TensorProductRankTwo.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProductRankTwo.lean), [BostLowRank.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostLowRank.lean), and [BostTwoThree.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostTwoThree.lean).
+Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProduct.lean), [TensorProductRankTwo.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProductRankTwo.lean), [BostLowRank.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostLowRank.lean), [BostTwoThree.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostTwoThree.lean), [ExteriorSquare.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquare.lean), [ExteriorSquareKlein.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquareKlein.lean), and [ExteriorSquareRankFour.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquareRankFour.lean).
 
 <a id="andreev1989"></a>
 ## andreev1989
@@ -2221,7 +2221,7 @@ Cited by [ApproximateMembership/BloomFilter.lean](../CslibFrontier/DataStructure
 Jean-Benoît Bost.
 "Semi-stability and heights of cycles."
 *Inventiones Mathematicae* 118(2), 223–253, 1994 (bibliography key `Bost1994`). https://doi.org/10.1007/BF01231533 . Bibliographic metadata verified via search records on 2026-12-16 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProduct.lean), [TensorProductRankTwo.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProductRankTwo.lean), [BostLowRank.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostLowRank.lean), and [BostTwoThree.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostTwoThree.lean).
+Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProduct.lean), [TensorProductRankTwo.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProductRankTwo.lean), [BostLowRank.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostLowRank.lean), [BostTwoThree.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostTwoThree.lean), [ExteriorSquare.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquare.lean), [ExteriorSquareKlein.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquareKlein.lean), and [ExteriorSquareRankFour.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquareRankFour.lean).
 
 <a id="bost2001"></a>
 ## bost2001
@@ -2229,7 +2229,7 @@ Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analys
 Jean-Benoît Bost.
 "Algebraic leaves of algebraic foliations over number fields."
 *Publications Mathématiques de l'IHÉS* 93, 161–221, 2001 (bibliography key `Bost2001`). https://doi.org/10.1007/s10240-001-8191-3 . Bibliographic metadata verified via search records on 2026-12-16 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProduct.lean), [TensorProductRankTwo.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProductRankTwo.lean), [BostLowRank.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostLowRank.lean), and [BostTwoThree.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostTwoThree.lean).
+Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProduct.lean), [TensorProductRankTwo.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProductRankTwo.lean), [BostLowRank.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostLowRank.lean), [BostTwoThree.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostTwoThree.lean), [ExteriorSquare.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquare.lean), [ExteriorSquareKlein.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquareKlein.lean), and [ExteriorSquareRankFour.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquareRankFour.lean).
 
 <a id="bouillaguetetal25"></a>
 ## bouillaguetetal25
@@ -4764,7 +4764,7 @@ The numerical coefficient bounds in `Coefficient.lean`, the direct cubic-multigr
 "Minima, pentes et algèbre tensorielle."
 *Israel Journal of Mathematics* 195, 565–591, 2013 (bibliography key `GaudronRemond2013`). https://doi.org/10.1007/s11856-012-0109-x ; preprint arXiv:1109.2812 [math.NT].
 Bibliographic metadata verified via search records on 2026-12-16 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProduct.lean), [TensorProductRankTwo.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProductRankTwo.lean), and [BostLowRank.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostLowRank.lean).
+Cited at topic level in [TensorProduct.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProduct.lean), [TensorProductRankTwo.lean](../CslibFrontier/Foundations/Analysis/Lattice/TensorProductRankTwo.lean), [BostLowRank.lean](../CslibFrontier/Foundations/Analysis/Lattice/BostLowRank.lean), [ExteriorSquare.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquare.lean), [ExteriorSquareKlein.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquareKlein.lean), and [ExteriorSquareRankFour.lean](../CslibFrontier/Foundations/Analysis/Lattice/ExteriorSquareRankFour.lean).
 
 <a id="gavinskykempekerenidisrazdewolf2007"></a>
 ## gavinskykempekerenidisrazdewolf2007
