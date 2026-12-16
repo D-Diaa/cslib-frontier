@@ -39,6 +39,8 @@ cubic matrix-pencil discriminant bounds, and Bost's `(2, 2)` tensor-product semi
 * É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013].
 * E. de Shalit and O. Parzanchevski, *On tensor products of semistable lattices*
   [deShalitParzanchevski2012].
+
+Note: topic-level citations; internal locators not inspected locally.
 -/
 
 public section
@@ -65,22 +67,6 @@ private theorem eq_bot_of_finrank_eq_zero {L : Submodule ℤ E} [DiscreteTopolog
   have hs := congrArg (fun z : L => (z : E)) (b.sum_repr ⟨x, hx⟩).symm
   simp only [Finset.univ_eq_empty, Finset.sum_empty, ZeroMemClass.coe_zero] at hs
   exact hs
-
-omit [FiniteDimensional ℝ E] in
-private theorem tmul_ne_zero' {x : E₁} {y : E₂} (hx : x ≠ 0) (hy : y ≠ 0) :
-    x ⊗ₜ[ℝ] y ≠ 0 := fun h => by
-  have hn := congrArg norm h
-  rw [TensorProduct.norm_tmul, norm_zero, mul_eq_zero, norm_eq_zero, norm_eq_zero] at hn
-  exact hn.elim hx hy
-
-omit [FiniteDimensional ℝ E] in
-/-- Nonzero discrete factors give a nonzero tensor-product lattice. -/
-theorem tensorLattice_ne_bot {A : Submodule ℤ E₁} {B : Submodule ℤ E₂}
-    (hA : A ≠ ⊥) (hB : B ≠ ⊥) : tensorLattice A B ≠ ⊥ := fun h => by
-  obtain ⟨x, hx, hx0⟩ := Submodule.exists_mem_ne_zero_of_ne_bot hA
-  obtain ⟨y, hy, hy0⟩ := Submodule.exists_mem_ne_zero_of_ne_bot hB
-  have hmem : x ⊗ₜ[ℝ] y ∈ (⊥ : Submodule ℤ (E₁ ⊗[ℝ] E₂)) := h ▸ tmul_mem_tensorLattice hx hy
-  exact tmul_ne_zero' hx0 hy0 ((Submodule.mem_bot ℤ).mp hmem)
 
 end Helpers
 
@@ -612,7 +598,6 @@ theorem bost_tensor_of_destabilizing_right (L₁ : Submodule ℤ E₁) [Discrete
   have hTL := tensorLattice_ne_bot hL₁0 hL₂0
   obtain ⟨hsat, hquot⟩ := tensorLattice_lTensor_isSaturated L₁ hK₂
   exact le_minNormalizedDet_of_isSaturated_quotient hTL hsat
-    (mul_nonneg (minNormalizedDet_nonneg L₁) (minNormalizedDet_nonneg L₂))
     (fun _ => hK₂_nd) (fun _ => hquot ▸ hQ₂_nd)
 
 /-- Bost filtration step on the left factor by tensor-product symmetry. -/
@@ -630,16 +615,9 @@ theorem bost_tensor_of_destabilizing_left {K₁ L₁ : Submodule ℤ E₁} [Disc
       [DiscreteTopology A] [DiscreteTopology B],
       minNormalizedDet (tensorLattice A B) = minNormalizedDet (tensorLattice B A) :=
     fun A B _ _ => by
-    by_cases hA : A = ⊥
-    · rw [hA, tensorLattice_bot_left, tensorLattice_bot_right]
-      simp only [minNormalizedDet_bot]
-    · by_cases hB : B = ⊥
-      · rw [hB, tensorLattice_bot_right, tensorLattice_bot_left]
-        simp only [minNormalizedDet_bot]
-      · have : DiscreteTopology (tensorLattice A B) := discreteTopology_tensorLattice A B
-        have hAB := tensorLattice_ne_bot hA hB
-        rw [← minNormalizedDet_map_isometry c (tensorLattice A B) hAB,
-          map_tensorLattice_commIsometry A B]
+    have : DiscreteTopology (tensorLattice A B) := discreteTopology_tensorLattice A B
+    rw [← minNormalizedDet_map_isometry c (tensorLattice A B),
+      map_tensorLattice_commIsometry A B]
   have : DiscreteTopology K₁ := DiscreteTopology.of_subset inferInstance hK₁.1
   have : DiscreteTopology (quotientLattice K₁ L₁) := discreteTopology_quotientLattice hK₁.1
   rw [hcomm L₁ L₂, mul_comm]
@@ -725,7 +703,7 @@ private theorem bost_tensor_two_two_semistable
 `(restrictToSpan L₁) ⊗ (restrictToSpan L₂)`. -/
 theorem minNormalizedDet_tensorLattice_restrictToSpan
     (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
-    [DiscreteTopology L₁] [DiscreteTopology L₂] (hL₁ : L₁ ≠ ⊥) (hL₂ : L₂ ≠ ⊥) :
+    [DiscreteTopology L₁] [DiscreteTopology L₂] :
     minNormalizedDet (tensorLattice (restrictToSpan L₁) (restrictToSpan L₂)) =
       minNormalizedDet (tensorLattice L₁ L₂) := by
   let R₁ := restrictToSpan L₁
@@ -735,9 +713,7 @@ theorem minNormalizedDet_tensorLattice_restrictToSpan
   have : DiscreteTopology (tensorLattice R₁ R₂) := discreteTopology_tensorLattice R₁ R₂
   let ι := TensorProduct.mapInclIsometry (Submodule.span ℝ (L₁ : Set E₁))
     (Submodule.span ℝ (L₂ : Set E₂))
-  have hTR := tensorLattice_ne_bot ((restrictToSpan_ne_bot_iff L₁).mpr hL₁)
-    ((restrictToSpan_ne_bot_iff L₂).mpr hL₂)
-  rw [← minNormalizedDet_map_isometry ι (tensorLattice R₁ R₂) hTR,
+  rw [← minNormalizedDet_map_isometry ι (tensorLattice R₁ R₂),
     map_tensorLattice_restrictToSpan]
 
 /-- **Bost `(2, 2)` tensor-product semistability theorem** ([Bost1994], [Bost2001], [Andre2011]):
@@ -750,13 +726,13 @@ theorem bost_tensor_two_two (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E�
   have hL₁0 : L₁ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₁; omega
   have hL₂0 : L₂ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₂; omega
   by_cases hss₁ : minNormalizedDet L₁ < normalizedDet L₁
-  · exact (bost_tensor_rank_two_unstable L₁ L₂ hL₁ hL₂0 hss₁).ge
+  · exact (minNormalizedDet_tensorLattice_rank_two_of_lt L₁ L₂ hL₁ hL₂0 hss₁).ge
   · by_cases hss₂ : minNormalizedDet L₂ < normalizedDet L₂
     · let c := (TensorProduct.commIsometry ℝ E₁ E₂).toLinearIsometry
       have : DiscreteTopology (tensorLattice L₁ L₂) := discreteTopology_tensorLattice L₁ L₂
-      rw [← minNormalizedDet_map_isometry c (tensorLattice L₁ L₂) (tensorLattice_ne_bot hL₁0 hL₂0),
+      rw [← minNormalizedDet_map_isometry c (tensorLattice L₁ L₂),
         map_tensorLattice_commIsometry, mul_comm]
-      exact (bost_tensor_rank_two_unstable L₂ L₁ hL₂ hL₁0 hss₂).ge
+      exact (minNormalizedDet_tensorLattice_rank_two_of_lt L₂ L₁ hL₂ hL₁0 hss₂).ge
     · have hss₁_eq : minNormalizedDet L₁ = normalizedDet L₁ :=
         le_antisymm (minNormalizedDet_le_normalizedDet le_rfl hL₁0) (le_of_not_gt hss₁)
       have hss₂_eq : minNormalizedDet L₂ = normalizedDet L₂ :=
@@ -765,12 +741,12 @@ theorem bost_tensor_two_two (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E�
       have : IsZLattice ℝ (restrictToSpan L₁) := isZLattice_restrictToSpan L₁
       have : DiscreteTopology (restrictToSpan L₂) := discreteTopology_restrictToSpan L₂
       have : IsZLattice ℝ (restrictToSpan L₂) := isZLattice_restrictToSpan L₂
-      rw [← minNormalizedDet_tensorLattice_restrictToSpan L₁ L₂ hL₁0 hL₂0,
-        ← minNormalizedDet_restrictToSpan L₁ hL₁0, ← minNormalizedDet_restrictToSpan L₂ hL₂0]
+      rw [← minNormalizedDet_tensorLattice_restrictToSpan L₁ L₂,
+        ← minNormalizedDet_restrictToSpan L₁, ← minNormalizedDet_restrictToSpan L₂]
       exact bost_tensor_two_two_semistable (restrictToSpan L₁) (restrictToSpan L₂)
         ((finrank_restrictToSpan L₁).trans hL₁) ((finrank_restrictToSpan L₂).trans hL₂)
-        (by rw [minNormalizedDet_restrictToSpan L₁ hL₁0, normalizedDet_restrictToSpan L₁, hss₁_eq])
-        (by rw [minNormalizedDet_restrictToSpan L₂ hL₂0, normalizedDet_restrictToSpan L₂, hss₂_eq])
+        (by rw [minNormalizedDet_restrictToSpan L₁, normalizedDet_restrictToSpan L₁, hss₁_eq])
+        (by rw [minNormalizedDet_restrictToSpan L₂, normalizedDet_restrictToSpan L₂, hss₂_eq])
 
 /-- Semistable tensor product of two semistable rank-2 discrete lattices:
 `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂) = nd(L₁) · nd(L₂)`. -/
