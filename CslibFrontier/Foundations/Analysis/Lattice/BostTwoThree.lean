@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Analysis.Lattice.TensorProduct
 
 import CslibFrontier.Foundations.Analysis.InnerProductSpace.GramSchmidtOrtho -- shake: keep
 import CslibFrontier.Foundations.Analysis.Lattice.BostLowRank
+import CslibFrontier.Foundations.Analysis.Lattice.SublatticeDet
 import CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo
 import CslibFrontier.Foundations.LinearAlgebra.FinrankMap
 import Mathlib.LinearAlgebra.Dimension.Localization
@@ -66,7 +67,7 @@ private theorem eq_bot_of_finrank_eq_zero {L : Submodule ℤ E} [DiscreteTopolog
     (hL : finrank ℤ L = 0) : L = ⊥ := by
   rw [eq_bot_iff]
   intro x hx
-  let b := (discreteFinBasis L).reindex (finCongr hL)
+  let b := (Module.finBasis ℤ L).reindex (finCongr hL)
   have hs := congrArg (fun z : L => (z : E)) (b.sum_repr ⟨x, hx⟩).symm
   simp only [Finset.univ_eq_empty, Finset.sum_empty, ZeroMemClass.coe_zero] at hs
   exact (Submodule.mem_bot ℤ).mpr hs
@@ -155,7 +156,7 @@ private theorem dual_pair_basis_and_split (L₁ : Submodule ℤ E₁) [DiscreteT
     have : IsZLattice ℝ D₁ := isZLattice_dualSubmodule L₁
     have hd1_rk : finrank ℤ D₁ = 2 := by
       rw [finrank_dualSubmodule_eq L₁, finrank_real_eq_finrank_of_isZLattice L₁, hL₁]
-    let d₁ := (discreteFinBasis D₁).reindex (finCongr hd1_rk)
+    let d₁ := (Module.finBasis ℤ D₁).reindex (finCongr hd1_rk)
     ∃ bStar : Fin 2 → E₁, (∀ i, bStar i ∈ L₁) ∧
       (∀ i j, ⟪bStar i, (d₁ j : E₁)⟫_ℝ = if i = j then 1 else 0) ∧
       (L₁ = Submodule.span ℤ (Set.range bStar)) := by
@@ -1145,7 +1146,7 @@ private theorem bost_two_three_unit_rk3_det_zero
     {p' q' a' b' : ℤ} (hbez : a' * p' + b' * q' = 1)
     (hdet0 :
       let D₁ := LinearMap.BilinForm.dualSubmodule (innerₗ E₁) L₁
-      let d₁ := (discreteFinBasis D₁).reindex (finCongr hd1_rk)
+      let d₁ := (Module.finBasis ℤ D₁).reindex (finCongr hd1_rk)
       (p' • (Matrix.of fun i j =>
           b₂.repr ⟨tensorEval (bU j : E₁ ⊗[ℝ] E₂) (d₁ 0 : E₁),
             tensorEval_mem_of_mem_dual L₁ L₂ (hU (bU j).property) (d₁ 0).property⟩ i) +
@@ -1154,7 +1155,7 @@ private theorem bost_two_three_unit_rk3_det_zero
             tensorEval_mem_of_mem_dual L₁ L₂ (hU (bU j).property) (d₁ 1).property⟩ i)).det =
         0) : 1 ≤ latticeDet U := by
   let D₁ := LinearMap.BilinForm.dualSubmodule (innerₗ E₁) L₁
-  let d₁ := (discreteFinBasis D₁).reindex (finCongr hd1_rk)
+  let d₁ := (Module.finBasis ℤ D₁).reindex (finCongr hd1_rk)
   have hdim₁ : finrank ℝ E₁ = 2 := by rw [finrank_real_eq_finrank_of_isZLattice L₁, hL₁]
   obtain ⟨bStar, hb_mem, hb_pair, hL₁_sp⟩ := dual_pair_basis_and_split L₁ hL₁
   have hsp_pair : L₁ = Submodule.span ℤ (Set.range ![bStar 0, bStar 1]) := hL₁_sp.trans <|
@@ -1215,9 +1216,9 @@ private theorem bost_two_three_unit_rk3
   have : IsZLattice ℝ D₁ := isZLattice_dualSubmodule L₁
   have hdim₁ : finrank ℝ E₁ = 2 := by rw [finrank_real_eq_finrank_of_isZLattice L₁, hL₁]
   have hd1_rk : finrank ℤ D₁ = 2 := by rw [finrank_dualSubmodule_eq L₁, hdim₁]
-  let d₁ := (discreteFinBasis D₁).reindex (finCongr hd1_rk)
-  let b₂ := (discreteFinBasis L₂).reindex (finCongr hL₂)
-  let bU := (discreteFinBasis U).reindex (finCongr hU3)
+  let d₁ := (Module.finBasis ℤ D₁).reindex (finCongr hd1_rk)
+  let b₂ := (Module.finBasis ℤ L₂).reindex (finCongr hL₂)
+  let bU := (Module.finBasis ℤ U).reindex (finCongr hU3)
   let M₀ : Matrix (Fin 3) (Fin 3) ℤ := Matrix.of fun i j =>
     b₂.repr ⟨tensorEval (bU j : E₁ ⊗[ℝ] E₂) (d₁ 0 : E₁),
       tensorEval_mem_of_mem_dual L₁ L₂ (hU (bU j).property) (d₁ 0).property⟩ i
