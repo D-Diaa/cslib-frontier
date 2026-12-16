@@ -30,17 +30,18 @@ of degree `1 ≤ m ≤ t` has vanishing sum `∑ v ∈ X, P(v) = 0`.
 
 ## Main definitions and results
 
-* `SphericalDesign.laplacian`, `SphericalDesign.IsHarmonic`: formal Laplacian
-  `∑ i, ∂²/∂xᵢ²` on `MvPolynomial (Fin d) ℝ`.
-* `SphericalDesign.IsSphericalDesign`: spherical `t`-design predicate on a finite nonempty subset of
-  a positive-radius sphere in `EuclideanSpace ℝ (Fin d)`.
-* `SphericalDesign.sphericalZonalCoeff`: isotropic spherical moment constant
+* `Cslib.ForMathlib.SphericalDesign.laplacian`, `Cslib.ForMathlib.SphericalDesign.IsHarmonic`:
+  formal Laplacian `∑ i, ∂²/∂xᵢ²` on `MvPolynomial (Fin d) ℝ`.
+* `Cslib.ForMathlib.SphericalDesign.IsSphericalDesign`: spherical `t`-design predicate on a finite
+  nonempty subset of a positive-radius sphere in `EuclideanSpace ℝ (Fin d)`.
+* `Cslib.ForMathlib.SphericalDesign.sphericalZonalCoeff`: isotropic spherical moment constant
   `c_{d, m}(r) = r^m (∏_{i < m/2} (2i + 1)) / (∏_{i < m/2} (d + 2i))` for even `m` (`0` for odd).
-* `SphericalDesign.isSphericalDesign_iff_zonalMoments`: **Delsarte–Goethals–Seidel zonal-moment
-  equivalence**, proved in both directions via the explicit harmonic zonal polynomials `Z_m(u, ·)`
-  and the apolar pairing `apolar P Q` satisfying `apolar P (‖x‖² R) = apolar (Δ P) R`.
-* `SphericalDesign.IsSphericalDesign.weightedSum_zonalMoment`: Venkov's all-shell radial-weight
-  composition theorem ([Venkov2001]) for union of spherical `t`-design shells.
+* `Cslib.ForMathlib.SphericalDesign.isSphericalDesign_iff_zonalMoments`: **Delsarte–Goethals–Seidel
+  zonal-moment equivalence**, proved in both directions via the explicit harmonic zonal
+  polynomials `Z_m(u, ·)` and the apolar pairing `apolar P Q` satisfying
+  `apolar P (‖x‖² R) = apolar (Δ P) R`.
+* `Cslib.ForMathlib.SphericalDesign.IsSphericalDesign.weightedSum_zonalMoment`: Venkov's all-shell
+  radial-weight composition theorem ([Venkov2001]) for union of spherical `t`-design shells.
 
 ## References
 
@@ -52,7 +53,7 @@ of degree `1 ≤ m ≤ t` has vanishing sum `∑ v ∈ X, P(v) = 0`.
 
 public section
 
-namespace SphericalDesign
+namespace Cslib.ForMathlib.SphericalDesign
 
 open MvPolynomial
 
@@ -1225,4 +1226,4 @@ theorem IsSphericalDesign.weightedSum_zonalMoment {d t : ℕ} {ι : Type*} (S : 
 
 end MainEquivalence
 
-end SphericalDesign
+end Cslib.ForMathlib.SphericalDesign

@@ -21,12 +21,14 @@ This module provides combinatorics and hypercube-averaging identities on
 `EuclideanSpace ℝ (Fin d)` used to prove spherical `t`-design identities
 ([DelsarteGoethalsSeidel1977], [Venkov2001]) for classical root and extremal lattices:
 
-* **Hypercube Rademacher moments:** alternating sign vanishing (`ZLattice.rademacher_alt_zero`),
-  even-parity sign sums (`ZLattice.sum_evenSign_rademacher_eq`), and exact closed-form polynomials
-  for even moments up to degree `10` (`ZLattice.rademacher_moment_two` through
-  `ZLattice.rademacher_moment_ten`).
-* **`D_d`-type root sums (`ZLattice.dTypeRoots`):** exact cardinality `4 * Nat.choose d 2` and
-  closed-form moment formulas `∑ v ∈ dTypeRoots d c, ⟪u, v⟫ ^ m` for `m = 2, 4, 6, 8, 10`.
+* **Hypercube Rademacher moments:** alternating sign vanishing
+  (`Cslib.ForMathlib.ZLattice.rademacher_alt_zero`), even-parity sign sums
+  (`Cslib.ForMathlib.ZLattice.sum_evenSign_rademacher_eq`), and exact closed-form polynomials
+  for even moments up to degree `10` (`Cslib.ForMathlib.ZLattice.rademacher_moment_two` through
+  `Cslib.ForMathlib.ZLattice.rademacher_moment_ten`).
+* **`D_d`-type root sums (`Cslib.ForMathlib.ZLattice.dTypeRoots`):** exact cardinality
+  `4 * Nat.choose d 2` and closed-form moment formulas `∑ v ∈ dTypeRoots d c, ⟪u, v⟫ ^ m` for
+  `m = 2, 4, 6, 8, 10`.
 * **Group-invariant shell averaging:** reduction of degree-`2, 4, 6` spherical moments on finite
   sets invariant under coordinate permutations `permVec` and sign-flip actions `flipSignVec`.
 
@@ -40,7 +42,7 @@ This module provides combinatorics and hypercube-averaging identities on
 
 public section
 
-namespace ZLattice
+namespace Cslib.ForMathlib.ZLattice
 
 open scoped BigOperators
 
@@ -1456,4 +1458,4 @@ theorem sum_inner_six_of_evenSign_perm {d : ℕ} (hd : 6 < d)
 
 end ShellSymmetry
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice
