@@ -111,6 +111,27 @@ theorem PlacedPatch.Arc.incident_of_vertex_mem_support
   have ends := tile.planar.avoidsVertices i.val i.isLt w hw (support_eq ▸ h)
   rwa [edge] at ends
 
+/-- A supported template vertex gives both the incident label and the oriented endpoint. -/
+theorem PlacedPatch.Arc.contact_at_vertex {tile : PlacedPatch V} {u v w : ℕ}
+    (arc : tile.Arc u v) (hw : w ∈ (patchTemplateGraph tile.instruction).vertices) {q : Point}
+    (pos : (patchTemplateGraph tile.instruction).drawingPosition tile.drawing w = q)
+    (hit : realPoint q ∈ support arc.route) :
+    (w = u ∨ w = v) ∧ (arc.route.head? = some q ∨ arc.route.getLast? = some q) := by
+  have incident := arc.incident_of_vertex_mem_support hw (pos.symm ▸ hit)
+  refine ⟨incident, ?_⟩
+  rcases incident with rfl | rfl
+  · exact Or.inl (arc.start.trans (congrArg some pos))
+  · exact Or.inr (arc.finish.trans (congrArg some pos))
+
+/-- A common disjointness bound for the listed local routes applies to their oriented arcs. -/
+theorem PlacedPatch.Arc.disjoint_of_supporting_routes {tile : PlacedPatch V} {u v : ℕ}
+    (arc : tile.Arc u v) {S : Set (ℝ × ℝ)}
+    (apart : ∀ s ∈ tile.drawing.routes, Disjoint S (support s)) :
+    Disjoint S (support arc.route) := by
+  obtain ⟨s, hs, trace⟩ := arc.supporting_route
+  rw [trace]
+  exact apart s hs
+
 private theorem PlacedPatch.Arc.avoids {tile : PlacedPatch V} {u v w : ℕ}
     (arc : tile.Arc u v) (hw : w ∈ (patchTemplateGraph tile.instruction).vertices)
     (hu : w ≠ u) (hv : w ≠ v) :
@@ -1717,12 +1738,15 @@ theorem relayTurn_draws_arc (F : Formula n) (j : Fin (columns F))
     rw [alternate, Bool.bne_false, targetLabel] at h
     exact h
 
+/-- For a nonempty formula, the lower transfer starts at the last relay's exit label. -/
+abbrev relayToStationsSource (F : Formula n) : ℕ := 24 * F.length + 2 * (relayNames F).length - 1
+
 /-- For a nonempty formula, the lower transfer draws the last relay's basic
 exit arc to the first variable or spare station. -/
 theorem relayToStations_draws_arc (F : Formula n) (nonempty : F ≠ []) :
     let label := 24 * F.length + 2 * (relayNames F).length
-    (label - 1, label) ∈ (directedGraph F).edges ∧
-      (gridVertexPositions F)[label - 1]? = (relayToStations F).head? ∧
+    (relayToStationsSource F, label) ∈ (directedGraph F).edges ∧
+      (gridVertexPositions F)[relayToStationsSource F]? = (relayToStations F).head? ∧
       (gridVertexPositions F)[label]? = (relayToStations F).getLast? := by
   let lane : Fin (grouped F).length := ⟨0, by
     rw [grouped_length]
@@ -1732,8 +1756,8 @@ theorem relayToStations_draws_arc (F : Formula n) (nonempty : F ≠ []) :
   let label := 24 * F.length + 2 * (relayNames F).length
   have last : station.val = (relayNames F).length - 1 := relayId_final_first F nonempty
   have hlen := station.isLt
-  have source : 24 * F.length + 2 * station.val + 1 = label - 1 := by
-    dsimp only [label]
+  have source : 24 * F.length + 2 * station.val + 1 = relayToStationsSource F := by
+    dsimp only [relayToStationsSource]
     omega
   have dest : 24 * F.length + 2 * station.val + 1 + 1 = label := by
     dsimp only [label]
@@ -1907,7 +1931,7 @@ theorem relayExit_draws_arc (F : Formula n) (station : Fin (relayNames F).length
         omega
       have h := relayToStations_draws_arc F nonempty
       dsimp only at h
-      rw [label, Nat.add_sub_cancel] at h
+      simp only [relayToStationsSource, label, Nat.add_sub_cancel] at h
       have valid := relayToStations_valid F
       exact ⟨_, h.1, valid.1, valid.2, h.2.1, h.2.2, .toStations finalLane⟩
 
@@ -2098,21 +2122,25 @@ theorem variableBridge_disjoint_fanTileLinkRoute (F : Formula n) (rank : ℕ)
   exact ⟨⟨variableBridge_disjoint_tile F rank a hx,
     variableBridge_disjoint_fanRail F rank hab same⟩, variableBridge_disjoint_tile F rank b hy⟩
 
+/-- The source label of the closing arc is the final spare station's exit. -/
+abbrev hostReturnSource (F : Formula n) : ℕ :=
+  24 * F.length + 2 * (relayNames F).length + 4 * n + 3
+
 /-- The return route draws the last spare station's arc back to label zero.
 With no clauses, label zero belongs to the first variable or spare station. -/
 theorem hostReturn_draws_arc (F : Formula n) :
-    let label := 24 * F.length + 2 * (relayNames F).length + 4 * n + 3
+    let label := hostReturnSource F
     (label, 0) ∈ (directedGraph F).edges ∧
       (gridVertexPositions F)[label]? = (hostReturn F).head? ∧
       (gridVertexPositions F)[0]? = (hostReturn F).getLast? ∧
       ∀ y, (label, y) ∈ (directedGraph F).edges → y = 0 := by
   let num := Numbering.baseNumbering F.length (relayNames F).length n
-  let label := 24 * F.length + 2 * (relayNames F).length + 4 * n + 3
+  let label := hostReturnSource F
   have size : num.size = label + 1 := Numbering.base_size _ _ _
   let src : Fin num.size := ⟨num.size - 1, by omega⟩
   obtain ⟨enabled, dest, disabled⟩ := Numbering.baseReturn_basic F.length (relayNames F).length n
   have source : src.val = label := by dsimp only [src]; omega
-  have odd : src.val % 2 = 1 := by rw [source]; dsimp only [label]; omega
+  have odd : src.val % 2 = 1 := by rw [source]; dsimp only [label, hostReturnSource]; omega
   have edges (y : ℕ) : (label, y) ∈ (directedGraph F).edges ↔ y = 0 := by
     rw [← source]
     exact mem_directedGraph_odd_base_slot_iff F src odd enabled dest disabled
@@ -2120,7 +2148,7 @@ theorem hostReturn_draws_arc (F : Formula n) :
   · rw [(hostReturn_endpoints F).1]
     have h := gridVertexPositions_rail F ⟨2 * n + 1, by omega⟩ true
     have idx : label = 24 * F.length + 2 * (relayNames F).length + 2 * (2 * n + 1) + 1 := by
-      dsimp only [label]
+      dsimp only [label, hostReturnSource]
       omega
     change (gridVertexPositions F)[label]? = _
     rw [idx]
@@ -2166,8 +2194,8 @@ theorem signedVariableSource_draws_arc (F : Formula n) (v : Fin (n + 1))
         · exact (next (Or.inr rfl)).elim
       have label : 24 * F.length + 2 * (relayNames F).length +
           2 * (2 * v.val + (!positive).toNat) + 1 =
-          24 * F.length + 2 * (relayNames F).length + 4 * n + 3 := by
-        simp only [last, negative, Bool.not_false, Bool.toNat_true]
+          hostReturnSource F := by
+        simp only [hostReturnSource, last, negative, Bool.not_false, Bool.toNat_true]
         omega
       rw [label] at edge ⊢
       obtain ⟨_, start, finish, unique⟩ := hostReturn_draws_arc F
@@ -2962,7 +2990,7 @@ private example :
     rw [columns_eq]
     decide
   have transfer : (65, 66) ∈ (directedGraph connectorFixture).edges := by
-    simpa [relay_count, columns_eq, connectorFixture] using
+    simpa [relayToStationsSource, relay_count, columns_eq, connectorFixture] using
       (relayToStations_draws_arc connectorFixture (by decide)).1
   obtain ⟨route, _, _, first, last, family⟩ :=
     relaySource_draws_arc connectorFixture station true (y := 66) transfer
@@ -2992,7 +3020,7 @@ private example :
   have bridge : (3, 4) ∈ (directedGraph F).edges := by
     simpa [F, relay_count] using (variableBridge_draws_arc F 0 false (Or.inl (by decide))).1
   have ret : (7, 0) ∈ (directedGraph F).edges := by
-    simpa [F, relay_count] using (hostReturn_draws_arc F).1
+    simpa [F, hostReturnSource, relay_count] using (hostReturn_draws_arc F).1
   obtain ⟨r, _, _, start, finish, bridgeRoute⟩ :=
     signedVariableSource_draws_arc F 0 false true (y := 4)
       (by simpa [F, Numbering.branchNumber_signedVariable, relay_count] using bridge)
@@ -3068,7 +3096,7 @@ private example :
       route.head? = (gridVertexPositions F)[3]? ∧ route.getLast? = (gridVertexPositions F)[0]? := by
   intro F
   have edge : (3, 0) ∈ (directedGraph F).edges := by
-    simpa [F, relay_count] using (hostReturn_draws_arc F).1
+    simpa [F, hostReturnSource, relay_count] using (hostReturn_draws_arc F).1
   obtain ⟨route, _, _, start, finish, kind⟩ := gridSource_draws_arc F edge
   exact ⟨route, kind, start, finish⟩
 
