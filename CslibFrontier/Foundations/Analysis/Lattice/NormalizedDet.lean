@@ -227,6 +227,16 @@ theorem latticeDet_eq_prod_norm_gramSchmidt {U : Submodule ℤ E} {ι : Type*} [
   simp only [RCLike.ofReal_real_eq_id, id_eq]
   rw [Finset.prod_pow, Real.sqrt_sq (Finset.prod_nonneg fun _ _ => norm_nonneg _)]
 
+end ZLattice
+
+open ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
+
+section
+
+variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+
 /-- The Gram matrix determinant of any finite vector family is nonnegative. -/
 theorem det_gram_nonneg {ι : Type*} [Fintype ι] [LinearOrder ι]
     [LocallyFiniteOrderBot ι] (f : ι → E) : 0 ≤ (Matrix.gram ℝ f).det := by
@@ -246,6 +256,16 @@ theorem span_real_eq_span_basis {U : Submodule ℤ E} {r : ℕ} (b : Basis (Fin 
           simp only [map_sum, map_smul, Submodule.coe_subtype, ← Int.cast_smul_eq_zsmul ℝ]
   rw [hval]
   exact Submodule.sum_mem _ fun j _ => Submodule.smul_mem _ _ (Submodule.subset_span ⟨j, rfl⟩)
+
+end
+
+end Cslib.ForMathlib.ZLattice
+
+open Cslib.ForMathlib.ZLattice (det_gram_nonneg span_real_eq_span_basis)
+
+namespace ZLattice
+
+variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 
 /-! ### Rank-one sublattices -/
 
@@ -381,6 +401,14 @@ private def equivInSpan (U : Submodule ℤ E) : U ≃ₗ[ℤ] inSpan U where
   left_inv _ := rfl
   right_inv _ := rfl
 
+end ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
+
+section
+
+variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
+
 /-- Canonical `ℤ`-basis of length `finrank ℤ U` for a discrete lattice `U`. -/
 noncomputable def discreteFinBasis (U : Submodule ℤ E) [DiscreteTopology U] :
     Basis (Fin (finrank ℤ U)) ℤ U :=
@@ -404,6 +432,17 @@ theorem finrank_pos_of_ne_bot {U : Submodule ℤ E} [DiscreteTopology U] (hU : U
     ⟨⟨⟨v, Submodule.subset_span hv⟩, 0, by simpa using hv0⟩⟩
   rw [finrank_eq_finrank_span U]
   exact finrank_pos
+
+end
+
+end Cslib.ForMathlib.ZLattice
+
+open Cslib.ForMathlib.ZLattice
+  (discreteFinBasis finrank_eq_finrank_span finrank_pos_of_ne_bot)
+
+namespace ZLattice
+
+variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
 
 private theorem latticeDet_inSpan (U : Submodule ℤ E) [DiscreteTopology U] :
     latticeDet (inSpan U) = latticeDet U := by
@@ -1329,7 +1368,13 @@ private example :
   rw [hmin, hnd, Real.lt_sqrt (by norm_num)]
   norm_num
 
+end ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
+
 section Scaling
+
+variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
 
 open scoped Pointwise
 
@@ -1453,4 +1498,4 @@ theorem minNormalizedDet_smul (L : Submodule ℤ E) [DiscreteTopology L] {c : �
 
 end Scaling
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice

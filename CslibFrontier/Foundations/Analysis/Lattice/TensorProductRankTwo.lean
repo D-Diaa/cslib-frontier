@@ -19,12 +19,25 @@ tensor-product semistability bounds:
 
 1. **Two-dimensional Gauss reduction and general rank-2 sublattice bounds
    (`deShalitParzanchevski2012`):** short-vector saturation, Gauss-reduced `ℤ`-bases, and the
-   arbitrary-rank bound `√2 · nd_min L₁ · nd_min L₂ ≤ nd U` for rank-2 sublattices
-   `U ≤ L₁ ⊗ L₂` (`ZLattice.bost_tensor_rank_two_bound`).
+   arbitrary-rank bound `nd_min L₁ · nd_min L₂ ≤ nd U` for rank-2 sublattices
+   `U ≤ L₁ ⊗ L₂` (`Cslib.ForMathlib.ZLattice.normalizedDet_ge_of_finrank_eq_two`).
 2. **Duality transfer and rank-2 factor bounds (`Bost2001`, `Andre2011`, `GaudronRemond2013`):**
    lower bounds via dual sublattices and the exact rank-2 factor semistability theorem
    `nd_min L₁ · nd_min L₂ ≤ nd_min (L₁ ⊗ L₂)` when `rk L₁ = 2` and `L₁` is unstable
-   (`ZLattice.bost_tensor_rank_two_unstable`).
+   (`Cslib.ForMathlib.ZLattice.bost_tensor_rank_two_unstable`) and general slope bound
+   `Cslib.ForMathlib.ZLattice.bost_tensor_rank_two_bound`.
+
+## Main results
+
+* `Cslib.ForMathlib.ZLattice.exists_reduced_basis_of_finrank_eq_two` and
+  `gauss_two_dim_minimum_sq_le`: two-dimensional Gauss–Lagrange reduction and Hermite–Gauss bound.
+* `Cslib.ForMathlib.ZLattice.normalizedDet_ge_of_finrank_eq_two`: rank-2 sublattice lower bound
+  inside `tensorLattice L₁ L₂`.
+* `Cslib.ForMathlib.ZLattice.normalizedDet_ge_of_duality` and `normalizedDet_ge_of_corank`:
+  duality and corank transfer inequalities.
+* `Cslib.ForMathlib.ZLattice.minNormalizedDet_eq_minimum_of_finrank_eq_two_lt`,
+  `bost_tensor_rank_two_unstable_of_minimum_le`, `bost_tensor_rank_two_unstable`, and
+  `bost_tensor_rank_two_bound`: rank-2 factor tensor-product semistability and slope bounds.
 
 ## References
 
@@ -44,7 +57,9 @@ noncomputable section
 open Module MeasureTheory InnerProductSpace TensorProduct
 open scoped Matrix RealInnerProductSpace TensorProduct Kronecker
 
-namespace ZLattice
+open ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
 
 /-! ### 5. Two-dimensional Gauss reduction and the general rank-2 sublattice bound -/
 
@@ -89,7 +104,7 @@ omit [NormedAddCommGroup E₁] [InnerProductSpace ℝ E₁] [FiniteDimensional �
   [NormedAddCommGroup E₂] [InnerProductSpace ℝ E₂] [FiniteDimensional ℝ E₂] in
 /-- Extending a saturated rank-1 sublattice `ℤ ∙ v₁ ≤ R` by a lifted generator `w₀ - m • v₁`
 from the rank-1 quotient yields a `ℤ`-basis `(v₁, w₀ - m • v₁)` of `R`. -/
-theorem basis_pair_of_quotient_singleton {E' : Type*}
+private theorem basis_pair_of_quotient_singleton {E' : Type*}
     [NormedAddCommGroup E'] [InnerProductSpace ℝ E'] [FiniteDimensional ℝ E']
     (R : Submodule ℤ E')
     {v₁ w₀ : E'} (hv₁_mem : v₁ ∈ R) (hv₁0 : v₁ ≠ 0) (hw₀_mem : w₀ ∈ R)
@@ -410,7 +425,7 @@ theorem exists_lift_of_isSaturated_quotient {K L I : Submodule ℤ E}
 omit [FiniteDimensional ℝ E₁] in
 /-- Projecting along the orthogonal complement of `u₀ ∈ L₂` maps `tensorLattice L₁ L₂` into
 `tensorLattice L₁ (quotientLattice (L₂ ⊓ ℝ ∙ u₀) L₂)`. -/
-theorem lTensor_mem_tensorLattice_quotient
+private theorem lTensor_mem_tensorLattice_quotient
     (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂) {u₀ : E₂} (hu₀_mem : u₀ ∈ L₂)
     {w : E₁ ⊗[ℝ] E₂} (hw : w ∈ tensorLattice L₁ L₂) :
     LinearMap.lTensor E₁ ((ℝ ∙ u₀)ᗮ.starProjection : E₂ →ₗ[ℝ] E₂) w ∈
@@ -555,7 +570,7 @@ private theorem exists_tmul_of_lTensor_starProjection_singleton (u₀ : E₂) (v
 omit [FiniteDimensional ℝ E₁] [FiniteDimensional ℝ E₂] in
 /-- For a pure tensor `w₁ = v₀ ⊗ₜ u₀`, orthogonal projection modulo `span ℝ {w₁}` kills the
 second-factor orthogonal projection `(id ⊗ P_{u₀ᗮ}) w₂`, giving `‖(id ⊗ P_{u₀ᗮ}) w₂‖ ≤ ‖g₁‖`. -/
-theorem norm_lTensor_starProjection_gramSchmidt_le {v₀ : E₁} {u₀ : E₂}
+private theorem norm_lTensor_starProjection_gramSchmidt_le {v₀ : E₁} {u₀ : E₂}
     (w₁ w₂ : E₁ ⊗[ℝ] E₂) (hw₁_eq : w₁ = v₀ ⊗ₜ[ℝ] u₀) :
     ‖LinearMap.lTensor E₁ ((ℝ ∙ u₀)ᗮ.starProjection : E₂ →ₗ[ℝ] E₂) w₂‖ ≤
       ‖w₂ - (ℝ ∙ w₁).starProjection w₂‖ := by
@@ -575,7 +590,7 @@ theorem norm_lTensor_starProjection_gramSchmidt_le {v₀ : E₁} {u₀ : E₂}
 omit [FiniteDimensional ℝ E₁] [FiniteDimensional ℝ E₂] in
 /-- Dichotomy for linearly independent `{v₀ ⊗ₜ u₀, w₂}`: projecting `w₂` orthogonally to `u₀`
 on the right, or projecting `comm w₂` orthogonally to `v₀`, is nonzero. -/
-theorem pure_tensor_projection_ne_zero_or_comm {v₀ : E₁} {u₀ : E₂} (hu₀0 : u₀ ≠ 0)
+private theorem pure_tensor_projection_ne_zero_or_comm {v₀ : E₁} {u₀ : E₂} (hu₀0 : u₀ ≠ 0)
     {w₁ w₂ : E₁ ⊗[ℝ] E₂} (hw₁_eq : w₁ = v₀ ⊗ₜ[ℝ] u₀)
     (hli : LinearIndependent ℝ ![w₁, w₂]) :
     LinearMap.lTensor E₁ ((ℝ ∙ u₀)ᗮ.starProjection : E₂ →ₗ[ℝ] E₂) w₂ ≠ 0 ∨
@@ -934,7 +949,7 @@ private theorem tensorLattice_rTensor_proj_eq
 
 omit [FiniteDimensional ℝ E₁] [FiniteDimensional ℝ E₂] in
 /-- Image of `tensorLattice R₁ R₂` under `P ⊗ id` lies in `tensorLattice Q₁ R₂`. -/
-theorem rTensor_mem_tensorLattice_quotient {R₁ : Submodule ℤ E₁} {R₂ : Submodule ℤ E₂}
+private theorem rTensor_mem_tensorLattice_quotient {R₁ : Submodule ℤ E₁} {R₂ : Submodule ℤ E₂}
     {P : E₁ →ₗ[ℝ] E₁} {Q₁ : Submodule ℤ E₁} (hQ : R₁.map (P.restrictScalars ℤ) ≤ Q₁)
     {w : E₁ ⊗[ℝ] E₂} (hw : w ∈ tensorLattice R₁ R₂) :
     LinearMap.rTensor E₂ P w ∈ tensorLattice Q₁ R₂ := by
@@ -1214,4 +1229,4 @@ theorem bost_tensor_rank_two_bound
 
 end RankTwoFactor
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice
