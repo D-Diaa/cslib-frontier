@@ -13163,6 +13163,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Word.P
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelNormalForm
 public import CslibFrontier.Crypto.Protocols.MPC.OTMultiplication
 public import CslibFrontier.Foundations.Geometry.ArcHomotopy
+public import CslibFrontier.Foundations.Data.Finset.SymmOffDiag
 public import CslibFrontier.Crypto.Computational.OneWay.Concrete
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 public import CslibFrontier.Computability.Complexity.Reduction.TruthTable.Composition
@@ -16837,7 +16838,6 @@ public import CslibFrontier.Foundations.Probability.CoordinateFactorization
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.PairedPorts
 public import CslibFrontier.Crypto.Protocols.Quantum.OneTimePad
 public import CslibFrontier.Foundations.Data.Nat.IntermediateValue
-public import CslibFrontier.Foundations.Analysis.Lattice.RademacherShellAveraging
 public import CslibFrontier.Computability.Circuit.Boolean.WitnessProjection.Isolation
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.Choices
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctGmOps
@@ -17303,6 +17303,7 @@ public import CslibFrontier.Computability.Circuit.Monotone.STConnectivityUpperBo
 public import CslibFrontier.GameTheory.Bimatrix.LemkeHowson
 public import CslibFrontier.Crypto.Protocols.MPC.Composition.HybridPPT.System
 public import CslibFrontier.Crypto.Protocols.BCS.Interactive
+public import CslibFrontier.Foundations.Geometry.Euclidean.RademacherShellAveraging
 public import CslibFrontier.Crypto.Primitives.AuthCodes.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.SimBounds
 public import CslibFrontier.Computability.PCP.Approximation.MaxThreeSAT.Approx
