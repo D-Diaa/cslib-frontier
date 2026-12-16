@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Lattice.TensorProduct
 
+import CslibFrontier.Foundations.Analysis.Lattice.SublatticeDet
 import CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo
 import Mathlib.Analysis.Matrix.Spectrum
 
@@ -63,7 +64,7 @@ private theorem eq_bot_of_finrank_eq_zero {L : Submodule ℤ E} [DiscreteTopolog
     (hL : finrank ℤ L = 0) : L = ⊥ := by
   rw [eq_bot_iff]
   intro x hx
-  let b := (discreteFinBasis L).reindex (finCongr hL)
+  let b := (Module.finBasis ℤ L).reindex (finCongr hL)
   have hs := congrArg (fun z : L => (z : E)) (b.sum_repr ⟨x, hx⟩).symm
   simp only [Finset.univ_eq_empty, Finset.sum_empty, ZeroMemClass.coe_zero] at hs
   exact hs
@@ -128,8 +129,8 @@ variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDim
 /-- Determinant of a rank-1 discrete submodule equals the norm of its generator. -/
 theorem latticeDet_finrank_eq_one_generator {M : Submodule ℤ E} [DiscreteTopology M]
     (hM : finrank ℤ M = 1) :
-    latticeDet M = ‖((discreteFinBasis M).reindex (finCongr hM) 0 : E)‖ := by
-  let bM := (discreteFinBasis M).reindex (finCongr hM)
+    latticeDet M = ‖((Module.finBasis ℤ M).reindex (finCongr hM) 0 : E)‖ := by
+  let bM := (Module.finBasis ℤ M).reindex (finCongr hM)
   have hMeq : M = Submodule.span ℤ {(bM 0 : E)} := by
     refine le_antisymm ?_ (Submodule.span_le.mpr (Set.singleton_subset_iff.mpr (bM 0).property))
     intro x hx
@@ -148,8 +149,8 @@ theorem latticeDet_eq_nat_mul_of_finrank_eq_one {K_U K_L : Submodule ℤ E}
     [DiscreteTopology K_U] [DiscreteTopology K_L]
     (hKL : K_U ≤ K_L) (hU : finrank ℤ K_U = 1) (hL : finrank ℤ K_L = 1) :
     ∃ n : ℕ, 0 < n ∧ latticeDet K_U = (n : ℝ) * latticeDet K_L := by
-  let bU := (discreteFinBasis K_U).reindex (finCongr hU)
-  let bL := (discreteFinBasis K_L).reindex (finCongr hL)
+  let bU := (Module.finBasis ℤ K_U).reindex (finCongr hU)
+  let bL := (Module.finBasis ℤ K_L).reindex (finCongr hL)
   let c : ℤ := bL.repr ⟨(bU 0 : E), hKL (bU 0).property⟩ 0
   have hsum : (bU 0 : E) = c • (bL 0 : E) := by
     have hs := congrArg (fun z : K_L => (z : E))
@@ -192,8 +193,7 @@ private theorem finite_mem_closedBall_ne_zero (L : Submodule ℤ E) [DiscreteTop
 
 private theorem latticeDet_bot_eq_one_gen (L : Submodule ℤ E) [DiscreteTopology L]
     (hL : finrank ℤ L = 0) : latticeDet L = 1 := by
-  rw [eq_bot_of_finrank_eq_zero hL, latticeDet_eq_sqrt_det_gram (discreteFinBasis ⊥)]
-  simp [finrank_bot]
+  rw [eq_bot_of_finrank_eq_zero hL, latticeDet_bot]
 
 /-- Inductive factorization of `latticeDet U` for a rank-`(k + 1)` sublattice `U ≤ L` with
 `latticeDet U ≤ B`, relative to a minimal nonzero vector `v₀ ∈ U`. -/
@@ -443,11 +443,11 @@ theorem tensorLattice_lTensor_proj_eq (L₁ : Submodule ℤ E₁) [DiscreteTopol
     Submodule.starProjection_eq_self_iff.mpr ((Submodule.mem_orthogonal W _).mpr hπ_orth)
   conv_lhs => rw [← hsplit, map_add, hkill, zero_add, hkeep]
 
-/-- Real vector-space basis of `E` lifted from `discreteFinBasis L` for a full-rank discrete
+/-- Real vector-space basis of `E` lifted from `Module.finBasis ℤ L` for a full-rank discrete
 lattice `L`. -/
 private noncomputable def basisOfZLattice {L : Submodule ℤ E} [DiscreteTopology L]
     [IsZLattice ℝ L] : Basis (Fin (finrank ℤ L)) ℝ E :=
-  let b := discreteFinBasis L
+  let b := Module.finBasis ℤ L
   Basis.mk (v := fun i => (b i : E)) (linearIndependent_coe_of_discrete b) (by
     have hsp : Submodule.span ℝ (Set.range fun i => (b i : E)) =
         Submodule.span ℝ (L : Set E) := by
@@ -463,7 +463,7 @@ private noncomputable def basisOfZLattice {L : Submodule ℤ E} [DiscreteTopolog
 omit [FiniteDimensional ℝ E₁] [FiniteDimensional ℝ E₂] in
 private theorem basisOfZLattice_apply {L : Submodule ℤ E} [DiscreteTopology L]
     [IsZLattice ℝ L] (i : Fin (finrank ℤ L)) :
-    basisOfZLattice (L := L) i = (discreteFinBasis L i : E) := by
+    basisOfZLattice (L := L) i = (Module.finBasis ℤ L i : E) := by
   simp [basisOfZLattice]
 
 omit [FiniteDimensional ℝ E₂] in
@@ -480,10 +480,10 @@ private theorem lTensorCoord_tmul {L₁ : Submodule ℤ E₁} [DiscreteTopology 
   simp [lTensorCoord, LinearMap.rTensor_tmul]
 
 omit [FiniteDimensional ℝ E₂] in
-/-- Expansion of any tensor along `discreteFinBasis L₁` via `lTensorCoord`. -/
+/-- Expansion of any tensor along `Module.finBasis ℤ L₁` via `lTensorCoord`. -/
 private theorem tensorLattice_lTensor_decomp (L₁ : Submodule ℤ E₁)
     [DiscreteTopology L₁] [IsZLattice ℝ L₁] (w : E₁ ⊗[ℝ] E₂) :
-    w = ∑ i, (discreteFinBasis L₁ i : E₁) ⊗ₜ[ℝ] lTensorCoord (L₁ := L₁) i w := by
+    w = ∑ i, (Module.finBasis ℤ L₁ i : E₁) ⊗ₜ[ℝ] lTensorCoord (L₁ := L₁) i w := by
   let B₁ := basisOfZLattice (L := L₁)
   refine TensorProduct.inductionOn w (fun x y => ?_) (fun a b ha hb => by
     simp only [map_add, TensorProduct.tmul_add, Finset.sum_add_distrib, ← ha, ← hb])
@@ -496,7 +496,7 @@ omit [FiniteDimensional ℝ E₂] in
 private theorem lTensorCoord_mem_tensorLattice (L₁ : Submodule ℤ E₁) [DiscreteTopology L₁]
     [IsZLattice ℝ L₁] {L₂ : Submodule ℤ E₂} {w : E₁ ⊗[ℝ] E₂} (hw : w ∈ tensorLattice L₁ L₂)
     (i : Fin (finrank ℤ L₁)) : lTensorCoord (L₁ := L₁) i w ∈ L₂ := by
-  let b₁ := discreteFinBasis L₁
+  let b₁ := Module.finBasis ℤ L₁
   let B₁ := basisOfZLattice (L := L₁)
   refine Submodule.span_induction (p := fun u _ => lTensorCoord (L₁ := L₁) i u ∈ L₂)
     (fun _ hxy => by
@@ -545,7 +545,7 @@ theorem tensorLattice_lTensor_isSaturated (L₁ : Submodule ℤ E₁) [DiscreteT
     IsSaturated (tensorLattice L₁ K₂) (tensorLattice L₁ L₂) ∧
       quotientLattice (tensorLattice L₁ K₂) (tensorLattice L₁ L₂) =
         tensorLattice L₁ (quotientLattice K₂ L₂) := by
-  let b₁ := discreteFinBasis L₁
+  let b₁ := Module.finBasis ℤ L₁
   refine ⟨⟨Submodule.span_le.mpr (by
       rintro _ ⟨x, hx, y, hy, rfl⟩; exact tmul_mem_tensorLattice hx (hK₂.1 hy)),
     fun w hw hwW => ?_⟩, ?_⟩

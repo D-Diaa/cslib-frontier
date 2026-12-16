@@ -42,8 +42,9 @@ normalized determinant bounds for arbitrary-rank discrete `ℤ`-sublattices:
 * `Cslib.ForMathlib.ZLattice.latticeDet_eq_mul_of_isSaturated`, `latticeDet_filtration_le`, and
   `le_minNormalizedDet_of_isSaturated_quotient`: saturated filtration determinant and
   `minNormalizedDet` transfer inequalities.
-* `Cslib.ForMathlib.ZLattice.latticeDet_inf_orthogonal_mul_quotient_le_one` and
-  `exists_lift_of_le_quotient`: dual orthogonal-section quotient bound and quotient lifting.
+* `Cslib.ForMathlib.ZLattice.latticeDet_inf_orthogonal_mul_quotient_le_one`,
+  `exists_lift_of_le_quotient`, and `inf_span_singleton_eq_of_minimum`: dual orthogonal-section
+  quotient bound, quotient lifting, and saturated line intersection at `λ₁`.
 * `Cslib.ForMathlib.ZLattice.exists_reduced_basis_of_finrank_eq_two` and
   `gauss_two_dim_minimum_sq_le`: two-dimensional Gauss–Lagrange reduction.
 -/
@@ -75,11 +76,12 @@ theorem finrank_add_quotientLattice {Λ₁ Λ : Submodule ℤ E} [DiscreteTopolo
     finrank_eq_finrank_span Λ]
   exact finrank_span_add_quotientLattice h
 
-private theorem span_int_eq_of_basis {U : Submodule ℤ E} [DiscreteTopology U] :
-    Submodule.span ℤ (Set.range fun j => ((discreteFinBasis U) j : E)) = U := by
-  change Submodule.span ℤ (Set.range (U.subtype ∘ discreteFinBasis U)) = U
-  rw [Set.range_comp, ← Submodule.map_span, (discreteFinBasis U).span_eq, Submodule.map_top,
-    Submodule.range_subtype]
+omit [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] in
+private theorem span_int_eq_of_basis {U : Submodule ℤ E}
+    {r : ℕ} (b : Basis (Fin r) ℤ U) :
+    Submodule.span ℤ (Set.range fun j => (b j : E)) = U := by
+  change Submodule.span ℤ (Set.range (U.subtype ∘ b)) = U
+  rw [Set.range_comp, ← Submodule.map_span, b.span_eq, Submodule.map_top, Submodule.range_subtype]
 
 /-- Determinant multiplicativity along any saturated sublattice `K ≤ M`:
 `det M = det K * det (quotientLattice K M)`. -/
@@ -88,15 +90,15 @@ theorem latticeDet_eq_mul_of_isSaturated {K M : Submodule ℤ E} [DiscreteTopolo
     latticeDet M = latticeDet K * latticeDet (quotientLattice K M) := by
   have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance hsat.1
   have : DiscreteTopology (quotientLattice K M) := discreteTopology_quotientLattice hsat.1
-  let bM := discreteFinBasis M
-  let bK := discreteFinBasis K
-  let bQ := discreteFinBasis (quotientLattice K M)
+  let bM := Module.finBasis ℤ M
+  let bK := Module.finBasis ℤ K
+  let bQ := Module.finBasis ℤ (quotientLattice K M)
   rw [latticeDet_eq_prod_norm_gramSchmidt bM, latticeDet_eq_prod_norm_gramSchmidt bK,
     latticeDet_eq_prod_norm_gramSchmidt bQ]
   exact hsat.prod_norm_gramSchmidt_eq_mul (linearIndependent_coe_of_discrete bM)
-    span_int_eq_of_basis (linearIndependent_coe_of_discrete bK)
-    span_int_eq_of_basis (linearIndependent_coe_of_discrete bQ)
-    span_int_eq_of_basis
+    (span_int_eq_of_basis bM) (linearIndependent_coe_of_discrete bK)
+    (span_int_eq_of_basis bK) (linearIndependent_coe_of_discrete bQ)
+    (span_int_eq_of_basis bQ)
 
 /-- A linear map `P` that is norm-nonincreasing on `span ℝ U` and injective on `U` cannot
 increase the lattice determinant of `U`. -/
@@ -104,10 +106,7 @@ theorem latticeDet_map_le_of_norm_le (U : Submodule ℤ E) [DiscreteTopology U] 
     (hP : ∀ x ∈ Submodule.span ℝ (U : Set E), ‖P x‖ ≤ ‖x‖)
     (hinj : ∀ x ∈ U, P x = 0 → x = 0) :
     latticeDet (U.map (P.restrictScalars ℤ)) ≤ latticeDet U := by
-  obtain ⟨b, hb_li, hb_span⟩ := exists_basis_of_discrete U
-  let bU : Basis (Fin _) ℤ U :=
-    (Basis.span (hb_li.restrict_scalars (fun _ _ h => by simpa using h))).map
-      (LinearEquiv.ofEq _ _ hb_span)
+  let bU := Module.finBasis ℤ U
   have hinj_on : Set.InjOn (P.restrictScalars ℤ) U := fun x hx y hy h =>
     eq_of_sub_eq_zero (hinj _ (U.sub_mem hx hy) (by rw [map_sub, sub_eq_zero]; exact h))
   let eMap : U ≃ₗ[ℤ] U.map (P.restrictScalars ℤ) :=
@@ -131,13 +130,9 @@ private theorem filtration_quotient_eq_map (V₁ : Submodule ℝ E) (M : Submodu
   let W₁ := Submodule.span ℝ (M₁ : Set E)
   have hW₁_le : W₁ ≤ V₁ := Submodule.span_le.mpr fun _ hx => hx.2
   have hP_proj (x : E) :
-      V₁ᗮ.starProjection (W₁ᗮ.starProjection x) = V₁ᗮ.starProjection x := by
-    have hsplit := Submodule.starProjection_add_starProjection_orthogonal (K := W₁) x
-    have hkill : V₁ᗮ.starProjection (W₁.starProjection x) = 0 :=
-      (Submodule.starProjection_apply_eq_zero_iff V₁ᗮ).mpr
-        (V₁.le_orthogonal_orthogonal (hW₁_le (Submodule.starProjection_apply_mem _ _)))
-    have h2 := congrArg V₁ᗮ.starProjection hsplit
-    rwa [map_add, hkill, zero_add] at h2
+      V₁ᗮ.starProjection (W₁ᗮ.starProjection x) = V₁ᗮ.starProjection x :=
+    DFunLike.congr_fun
+      (Submodule.starProjection_comp_starProjection_of_le (Submodule.orthogonal_le hW₁_le)) x
   refine ⟨?_, fun y ⟨x, _, hxy⟩ hy0 => ?_⟩
   · ext z
     simp only [Mq, Q_M, quotientLattice, Submodule.mem_map, LinearMap.coe_restrictScalars,
@@ -155,7 +150,8 @@ private theorem filtration_quotient_eq_map (V₁ : Submodule ℝ E) (M : Submodu
 
 /-- Filtration determinant inequality: for any real subspace `V₁` and any discrete lattice `M`,
 the intersection `M₁ := M ∩ V₁` and orthogonal projection `M_q := π_{V₁ᗮ}(M)` satisfy
-`rk M₁ + rk M_q = rk M` and `det M₁ * det M_q ≤ det M`. -/
+`rk M₁ + rk M_q = rk M` and `det M₁ * det M_q ≤ det M`. When `V₁` is not spanned by `M ∩ V₁`,
+`M_q` need not be discrete (in which case `latticeDet M_q = 0` and the inequality still holds). -/
 theorem latticeDet_filtration_le (V₁ : Submodule ℝ E) (M : Submodule ℤ E) [DiscreteTopology M] :
     let M₁ := M ⊓ V₁.restrictScalars ℤ
     let Mq := M.map ((V₁ᗮ.starProjection : E →ₗ[ℝ] E).restrictScalars ℤ)
@@ -203,7 +199,7 @@ theorem le_minNormalizedDet_of_isSaturated_quotient
         (S ≠ ⊥ → c ≤ minNormalizedDet L) → c ^ finrank ℤ S ≤ latticeDet S := by
       intro S L _ hS hcL
       by_cases h0 : S = ⊥
-      · rw [h0, finrank_bot, pow_zero, latticeDet_bot_eq_one]
+      · rw [h0, finrank_bot, pow_zero, latticeDet_bot]
       · have : DiscreteTopology S := DiscreteTopology.of_subset inferInstance hS
         exact pow_finrank_le_latticeDet h0 hc
           ((hcL h0).trans (minNormalizedDet_le_normalizedDet hS h0))
@@ -264,7 +260,7 @@ theorem exists_lift_of_le_quotient {K L I : Submodule ℤ E}
       latticeDet M = latticeDet K * latticeDet I := by
   have : DiscreteTopology (quotientLattice K L) := discreteTopology_quotientLattice hKL
   have : DiscreteTopology I := DiscreteTopology.of_subset inferInstance hI
-  let bI := discreteFinBasis I
+  let bI := Module.finBasis ℤ I
   let P := ((Submodule.span ℝ (K : Set E))ᗮ.starProjection : E →ₗ[ℝ] E)
   have hl_exists (j : Fin (finrank ℤ I)) : ∃ y ∈ L, P y = (bI j : E) := hI (bI j).property
   choose l hl_mem hl_proj using hl_exists
@@ -318,7 +314,7 @@ variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDim
 
 /-- Intersecting a `ℤ`-submodule `L` with the line spanned by a shortest nonzero vector `v₁`
 recovers `ℤ ∙ v₁`. -/
-private theorem inf_span_singleton_eq_of_minimum {E' : Type*} [NormedAddCommGroup E']
+theorem inf_span_singleton_eq_of_minimum {E' : Type*} [NormedAddCommGroup E']
     [NormedSpace ℝ E'] (L : Submodule ℤ E')
     {v₁ : E'} (hv₁_mem : v₁ ∈ L) (hv₁0 : v₁ ≠ 0) (hv₁_min : ‖v₁‖ = minimum L) :
     L ⊓ (ℝ ∙ v₁).restrictScalars ℤ = Submodule.span ℤ {v₁} := by
@@ -338,49 +334,36 @@ private theorem inf_span_singleton_eq_of_minimum {E' : Type*} [NormedAddCommGrou
       rw [hy_eq, norm_smul, Real.norm_eq_abs, hv₁_min]
       exact mul_le_mul_of_nonneg_right (abs_sub_round r) (minimum_nonneg L)
     linarith [(minimum_le_norm hyL hne).trans hy_norm]
-  have hrm : r = (m : ℝ) := by
-    have : (r - (m : ℝ)) • v₁ = 0 := by
-      simpa only [y, sub_smul, ← Int.cast_smul_eq_zsmul ℝ] using hy0
-    exact sub_eq_zero.mp ((smul_eq_zero.mp this).resolve_right hv₁0)
-  exact Submodule.mem_span_singleton.mpr ⟨m, by rw [hrm, Int.cast_smul_eq_zsmul]⟩
+  exact Submodule.mem_span_singleton.mpr ⟨m, (sub_eq_zero.mp hy0).symm⟩
 
 /-- Extending a saturated rank-1 sublattice `ℤ ∙ v₁ ≤ R` by a lifted generator `w₀ - m • v₁`
 from the rank-1 quotient yields a `ℤ`-basis `(v₁, w₀ - m • v₁)` of `R`. -/
 private theorem basis_pair_of_quotient_singleton (R : Submodule ℤ E)
-    {v₁ w₀ : E} (hv₁_mem : v₁ ∈ R) (hv₁0 : v₁ ≠ 0) (hw₀_mem : w₀ ∈ R)
+    {v₁ w₀ q₀ : E} (hv₁_mem : v₁ ∈ R) (hv₁0 : v₁ ≠ 0) (hw₀_mem : w₀ ∈ R) (hq₀0 : q₀ ≠ 0)
     (hK_eq : R ⊓ (ℝ ∙ v₁).restrictScalars ℤ = Submodule.span ℤ {v₁})
-    (hQ_rk : finrank ℤ (quotientLattice (R ⊓ (ℝ ∙ v₁).restrictScalars ℤ) R) = 1)
-    [DiscreteTopology (quotientLattice (R ⊓ (ℝ ∙ v₁).restrictScalars ℤ) R)]
-    (hw₀_P : (ℝ ∙ v₁)ᗮ.starProjection w₀ =
-      ((discreteFinBasis (quotientLattice (R ⊓ (ℝ ∙ v₁).restrictScalars ℤ) R)).reindex
-        (finCongr hQ_rk) 0 : E))
-    (m : ℤ) :
+    (hQ_eq : quotientLattice (R ⊓ (ℝ ∙ v₁).restrictScalars ℤ) R = Submodule.span ℤ {q₀})
+    (hw₀_P : (ℝ ∙ v₁)ᗮ.starProjection w₀ = q₀) (m : ℤ) :
     ∃ b : Basis (Fin 2) ℤ R, (b 0 : E) = v₁ ∧ (b 1 : E) = w₀ - m • v₁ := by
   let K' := R ⊓ (ℝ ∙ v₁).restrictScalars ℤ
   let Q' := quotientLattice K' R
-  let bQ' : Basis (Fin 1) ℤ Q' := (discreteFinBasis Q').reindex (finCongr hQ_rk)
   have hspanK' : Submodule.span ℝ (K' : Set E) = ℝ ∙ v₁ := by
     dsimp only [K']; rw [hK_eq]; exact Submodule.span_span_of_tower ℤ ℝ {v₁}
   let P : E →ₗ[ℝ] E := (ℝ ∙ v₁)ᗮ.starProjection
   let v₂ : E := w₀ - m • v₁
   have hv₂_mem : v₂ ∈ R := R.sub_mem hw₀_mem (R.smul_mem m hv₁_mem)
-  have hPv₁ : P v₁ = 0 := (Submodule.starProjection_apply_eq_zero_iff (ℝ ∙ v₁)ᗮ).mpr (by
-    rw [Submodule.orthogonal_orthogonal]; exact Submodule.mem_span_singleton_self v₁)
-  have hPv₂ : P v₂ = (bQ' 0 : E) := by
+  have hPv₁ : P v₁ = 0 :=
+    Submodule.starProjection_orthogonal_apply_eq_zero (Submodule.mem_span_singleton_self v₁)
+  have hPv₂ : P v₂ = q₀ := by
     simp only [v₂, map_sub, map_zsmul, hPv₁, smul_zero, sub_zero]
     exact hw₀_P
   let vec' : Fin 2 → R := ![⟨v₁, hv₁_mem⟩, ⟨v₂, hv₂_mem⟩]
-  have hli' : LinearIndependent ℤ vec' := by
-    rw [Fintype.linearIndependent_iff]
-    intro c hc i
+  have hli' : LinearIndependent ℤ vec' := Fintype.linearIndependent_iff.mpr fun c hc i => by
     have h0 : (c 0 • v₁ + c 1 • v₂ : E) = 0 := by
       simpa [vec', Fin.sum_univ_two] using congrArg Subtype.val hc
-    have hP0 : c 1 • (bQ' 0 : E) = 0 := by
-      have := congrArg P h0; simpa [map_add, map_zsmul, hPv₁, hPv₂] using this
-    have hc1 : c 1 = 0 := by
-      by_contra h1
-      rw [← Int.cast_smul_eq_zsmul ℝ, smul_eq_zero, Int.cast_eq_zero] at hP0
-      exact absurd (hP0.resolve_right (fun h => bQ'.ne_zero 0 (Subtype.ext h))) h1
+    have hP0 : (c 1 : ℝ) • q₀ = 0 := by
+      have := congrArg P h0
+      simpa [map_add, map_zsmul, hPv₁, hPv₂, Int.cast_smul_eq_zsmul] using this
+    have hc1 : c 1 = 0 := Int.cast_eq_zero.mp ((smul_eq_zero.mp hP0).resolve_right hq₀0)
     have hc0 : c 0 = 0 := by
       rw [hc1, zero_smul, add_zero, ← Int.cast_smul_eq_zsmul ℝ, smul_eq_zero,
         Int.cast_eq_zero] at h0
@@ -391,10 +374,8 @@ private theorem basis_pair_of_quotient_singleton (R : Submodule ℤ E)
       change P u.val ∈ R.map (((Submodule.span ℝ (K' : Set E))ᗮ.starProjection :
         E →ₗ[ℝ] E).restrictScalars ℤ)
       rw [hspanK']; exact ⟨u.val, u.property, rfl⟩
-    obtain ⟨c₂, hc₂⟩ : ∃ c₂ : ℤ, P u.val = c₂ • (bQ' 0 : E) := by
-      refine ⟨bQ'.repr ⟨P u.val, hPu⟩ 0, ?_⟩
-      have hsum := congrArg Q'.subtype (bQ'.sum_repr ⟨P u.val, hPu⟩).symm
-      simpa only [Fin.sum_univ_one, map_zsmul, Submodule.coe_subtype] using hsum
+    dsimp only [Q', K'] at hPu
+    obtain ⟨c₂, hc₂⟩ := Submodule.mem_span_singleton.mp (hQ_eq ▸ hPu)
     have hdiff_ker : u.val - c₂ • v₂ ∈ ℝ ∙ v₁ := by
       rw [← Submodule.orthogonal_orthogonal (ℝ ∙ v₁),
         ← Submodule.starProjection_apply_eq_zero_iff]
@@ -430,16 +411,16 @@ theorem exists_reduced_basis_of_finrank_eq_two {U : Submodule ℤ E} [DiscreteTo
     have hadd := finrank_add_quotientLattice (Λ₁ := K) (Λ := U) inf_le_left
     change finrank ℤ K + finrank ℤ Q = finrank ℤ U at hadd
     omega
-  let bQ : Basis (Fin 1) ℤ Q := (discreteFinBasis Q).reindex (finCongr hrkQ)
-  obtain ⟨w₀, hw₀_mem, hw₀_P⟩ : ∃ w₀ ∈ U, (ℝ ∙ v₁)ᗮ.starProjection w₀ = (bQ 0 : E) := by
-    have hmem := (bQ 0).property
-    change (bQ 0 : E) ∈ U.map
+  obtain ⟨q₀, hq₀0, hQ_eq⟩ := exists_eq_span_singleton_of_finrank_eq_one hrkQ
+  obtain ⟨w₀, hw₀_mem, hw₀_P⟩ : ∃ w₀ ∈ U, (ℝ ∙ v₁)ᗮ.starProjection w₀ = q₀ := by
+    have hmem : q₀ ∈ Q := hQ_eq ▸ Submodule.mem_span_singleton_self q₀
+    change q₀ ∈ U.map
       (((Submodule.span ℝ (K : Set E))ᗮ.starProjection : E →ₗ[ℝ] E).restrictScalars ℤ) at hmem
     rwa [show Submodule.span ℝ (K : Set E) = ℝ ∙ v₁ from
       hK_eq ▸ Submodule.span_span_of_tower ℤ ℝ {v₁}] at hmem
   let m₀ : ℤ := round (⟪v₁, w₀⟫_ℝ / ‖v₁‖ ^ 2)
   obtain ⟨b, hb0, hb1⟩ :=
-    basis_pair_of_quotient_singleton U hv₁_mem hv₁0 hw₀_mem hK_eq hrkQ hw₀_P m₀
+    basis_pair_of_quotient_singleton U hv₁_mem hv₁0 hw₀_mem hq₀0 hK_eq hQ_eq hw₀_P m₀
   have hv₂0 : w₀ - m₀ • v₁ ≠ 0 := fun h => b.ne_zero 1 (Subtype.ext (by rw [hb1, h]; rfl))
   have hv₂_orth_bd : 2 * |⟪v₁, w₀ - m₀ • v₁⟫_ℝ| ≤ ‖v₁‖ ^ 2 := by
     have hnv : 0 < ‖v₁‖ ^ 2 := sq_pos_of_pos (norm_pos_iff.mpr hv₁0)
