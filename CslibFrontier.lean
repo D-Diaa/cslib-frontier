@@ -200,6 +200,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Quantum.QueryHybrid
 public import CslibFrontier.DataStructure.PriorityQueue.BinaryHeap.Native.Read
 public import CslibFrontier.Computability.Probabilistic.Oracle.Time
 public import CslibFrontier.Foundations.Geometry.Polyhedra.Hirsch.Stability
+public import CslibFrontier.Foundations.Geometry.Euclidean.SphericalDesign
 public import CslibFrontier.Computability.WordRAM.ListArray
 public import CslibFrontier.Foundations.Data.BitString.DeltaMatroid.Operations
 public import CslibFrontier.Computability.Circuit.Arithmetic.Dictionary
@@ -3517,6 +3518,7 @@ public import CslibFrontier.Algorithms.Lean.Sort.Bitonic.ZeroOne
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Recognition.FrozenReference
 public import CslibFrontier.Computability.Probabilistic.BoundedUniform
 public import CslibFrontier.Foundations.Combinatorics.PartitionCount.Basic
+public import CslibFrontier.Foundations.Analysis.Lattice.ClassicalSphericalDesigns
 public import CslibFrontier.Probability.PMF.RealExpect
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.StrongProduct
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.RadixRounds
@@ -16764,6 +16766,7 @@ public import CslibFrontier.Foundations.Probability.CoordinateFactorization
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.PairedPorts
 public import CslibFrontier.Crypto.Protocols.Quantum.OneTimePad
 public import CslibFrontier.Foundations.Data.Nat.IntermediateValue
+public import CslibFrontier.Foundations.Analysis.Lattice.RademacherShellAveraging
 public import CslibFrontier.Computability.Circuit.Boolean.WitnessProjection.Isolation
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.Choices
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctGmOps
