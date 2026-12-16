@@ -872,6 +872,8 @@ private theorem eve_fiber_decomp (P : ROMKeyAgreement Query Digest Msg Key)
     exact Finset.sum_eq_zero fun H _ => by
       simp [show eveCache H T ≠ E from fun h => hv ((heve H T E).mp h).1]
 
+/-- Per-fiber key-recovery inequality on `(T, E)`: Alice-Bob agreement on `(T, E)` is bounded by
+Eve's posterior recovery plus the real and independent intersection probabilities. -/
 theorem eve_fiber_recovery_le (P : ROMKeyAgreement Query Digest Msg Key)
     [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest] [DecidableEq Digest]
     [DecidableEq Msg] [Fintype P.StateA] [DecidableEq P.StateA] [Fintype P.StateB] [DecidableEq Key]
