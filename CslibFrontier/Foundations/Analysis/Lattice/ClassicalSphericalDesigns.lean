@@ -27,22 +27,24 @@ This file establishes the classical spherical `t`-design theorems ([DelsarteGoet
 non-design / non-isotropy boundary witnesses:
 
 * **All-shell `5`-design for `D_4` (`t^* = 6`):** Every nonempty norm shell of `d4Lattice` (`r > 0`)
-  is a spherical `5`-design (`ZLattice.isSphericalDesign_d4Shell`), proved via signed-permutation
-  and Hadamard-reflection (`h4Action`) invariance. Its `24`-root minimal shell `d4Roots` on the
-  sphere of radius `√2` fails to be a `6`-design (`ZLattice.not_isSphericalDesign_d4Roots_six`).
+  is a spherical `5`-design (`Cslib.ForMathlib.ZLattice.isSphericalDesign_d4Shell`), proved via
+  signed-permutation and Hadamard-reflection (`h4Action`) invariance. Its `24`-root minimal shell
+  `d4Roots` on the sphere of radius `√2` fails to be a `6`-design
+  (`Cslib.ForMathlib.ZLattice.not_isSphericalDesign_d4Roots_six`).
 * **All-shell `7`-design for `E_8` (`t^* = 8`):** Every nonempty norm shell of the canonical
-  `ZLattice.e8Lattice` (`r > 0`) is a spherical `7`-design (`ZLattice.isSphericalDesign_e8Shell`),
-  proved via permutation, even-sign Rademacher averaging, and block-Hadamard (`h8Action`)
-  invariance. We also formalize the order-8 automorphism `ZLattice.jE8Action` (`J^4 = -I`)
-  preserving `e8Lattice`, equate the canonical `240`-root minimal shell `ZLattice.e8Roots` with
-  `e8Shell (√2)` (`ZLattice.e8Roots_eq_e8Shell`), and show `e8Roots` breaks at `8`
-  (`ZLattice.not_isSphericalDesign_e8Roots_eight`).
+  `Cslib.ForMathlib.ZLattice.e8Lattice` (`r > 0`) is a spherical `7`-design
+  (`Cslib.ForMathlib.ZLattice.isSphericalDesign_e8Shell`), proved via permutation, even-sign
+  Rademacher averaging, and block-Hadamard (`h8Action`) invariance. We also formalize the order-8
+  automorphism `Cslib.ForMathlib.ZLattice.jE8Action` (`J^4 = -I`) preserving `e8Lattice`, equate
+  the canonical `240`-root minimal shell `Cslib.ForMathlib.ZLattice.e8Roots` with `e8Shell (√2)`
+  (`Cslib.ForMathlib.ZLattice.e8Roots_eq_e8Shell`), and show `e8Roots` breaks at `8`
+  (`Cslib.ForMathlib.ZLattice.not_isSphericalDesign_e8Roots_eight`).
 * **18-dimensional sharp counterexamples (`t^* = 4`, non-isotropy):** Included in the same module
   as compact (`< 210` lines) sharp boundary witnesses showing that neither spherical `3`-design
   strength nor minimal-norm `3`-design regularity carries higher shells: `shell18Min` (`36` vectors
-  of norm `4`) is a `3`-design (`ZLattice.isSphericalDesign_shell18Min`) breaking at `4`, while
-  `shell18Second` (`2^17` vectors supported on the first `17` coordinates) fails even `2`-design
-  isotropy (`ZLattice.not_isSphericalDesign_shell18Second_two`).
+  of norm `4`) is a `3`-design (`Cslib.ForMathlib.ZLattice.isSphericalDesign_shell18Min`) breaking
+  at `4`, while `shell18Second` (`2^17` vectors supported on the first `17` coordinates) fails even
+  `2`-design isotropy (`Cslib.ForMathlib.ZLattice.not_isSphericalDesign_shell18Second_two`).
 
 ## References
 
@@ -54,9 +56,9 @@ non-design / non-isotropy boundary witnesses:
 
 public section
 
-namespace ZLattice
+namespace Cslib.ForMathlib.ZLattice
 
-open SphericalDesign
+open Cslib.ForMathlib.SphericalDesign
 open scoped BigOperators
 
 private theorem norm_sq_eq_sum_sq {d : ℕ} (u : EuclideanSpace ℝ (Fin d)) :
@@ -1439,4 +1441,4 @@ private example :
 
 end Witnesses
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice
