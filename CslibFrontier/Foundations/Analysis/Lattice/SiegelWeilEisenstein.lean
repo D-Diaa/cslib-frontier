@@ -19,6 +19,7 @@ public import Mathlib.NumberTheory.ModularForms.EisensteinSeries.Defs
 public import Mathlib.NumberTheory.ModularForms.QExpansion
 
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.MeasureTheory.Measure.Lebesgue.VolumeOfBalls
 
@@ -56,8 +57,10 @@ thickening, and the concrete `E₈ = D₈⁺` even unimodular root lattice in `�
   `ZLattice.zeta_three_div_four_lt`, `ZLattice.two_mul_zeta_ratio_lt_three`: explicit zeta-ratio
   upper bound and universal monotonicity `ζ(4k - 1) / ζ(4k) ≤ ζ(3) / ζ(4) < 3 / 2`.
 * `ZLattice.shellRadius_add_half_inv_lt`, `ZLattice.pairwise_disjoint_euclideanShell`,
-  `ZLattice.integral_shellRatio_ge`, `ZLattice.eisensteinCoeff_lt_three_mul_volume_shell`:
-  disjoint outward shell thickening and volume comparison `e_{4k}(m) < 3 * vol(shell_m)`.
+  `ZLattice.shellWidth_le`, `ZLattice.integral_shellRatio_ge`,
+  `ZLattice.eisensteinCoeff_lt_three_mul_volume_shell`:
+  disjoint outward shell thickening, uniform shell-width bound `1 / (2 * r_m) ≤ 1 / (2 * √2)`,
+  and volume comparison `e_{4k}(m) < 3 * vol(shell_m)`.
 * `ZLattice.covolume_e8Lattice`, `ZLattice.e8Lattice_inner_int`,
   `ZLattice.e8Lattice_norm_sq_even`, `ZLattice.mem_e8Roots_iff`, `ZLattice.card_e8Roots`,
   `ZLattice.card_e8Roots_eq_eisensteinCoeff`: unimodularity, even integrality, and exact kissing
@@ -211,7 +214,8 @@ theorem eisensteinCoeff_eq_qExpansion_coeff {k : ℕ} (hk : 1 ≤ k) {m : ℕ} (
   ring
 
 /-- The Leech-lattice weight-`12` cusp-adjusted combination `E₁₂ - (65520 / 691) • Δ` has
-vanishing `q¹`-coefficient, corresponding to the absence of norm-`2` roots in `Λ₂₄`. -/
+vanishing `q¹`-coefficient, corresponding to the absence of norm-`√2` roots (vectors of squared
+norm `2`) in `Λ₂₄`. -/
 theorem qExpansion_eisenstein_twelve_sub_discriminant_coeff_one :
     (UpperHalfPlane.qExpansion 1
       ((ModularForm.E (by omega : 3 ≤ 12) : ModularForm 𝒮ℒ 12) -
@@ -414,62 +418,32 @@ private lemma tsum_one_div_pow_eq_one_add {s : ℕ} (hs : 1 < s) :
   rw [h0, hz0, zero_add, h1, hz1]
 
 private lemma riemannZeta_three_re_le : (riemannZeta 3).re ≤ 5 / 4 := by
-  let g : ℕ → ℝ := fun n => if n ≤ 1 then 0 else (1 : ℝ) / (2 * ((n - 1 : ℕ) : ℝ) * n)
-  have hg_tel : ∀ N : ℕ,
-      (∑ n ∈ Finset.range (N + 2), if n ≤ 1 then (0 : ℝ) else g n - g (n + 1)) =
-        (1 : ℝ) / 4 - g (N + 2) := by
-    intro N
-    induction N with
-    | zero => simp [Finset.sum_range_succ, g]; norm_num
-    | succ N ih =>
-      rw [Finset.sum_range_succ, ih]
-      simp only [show ¬(N + 2 ≤ 1) by omega, ↓reduceIte]
-      ring
-  have hterm : ∀ n : ℕ, (1 : ℝ) / (n : ℝ) ^ 3 ≤
-      (if n = 1 then 1 else 0) + (if n ≤ 1 then 0 else g n - g (n + 1)) := by
-    intro n
-    rcases n with _ | _ | n
-    · norm_num
-    · norm_num
-    · simp only [show n + 2 ≠ 1 by omega, ↓reduceIte, zero_add, show ¬(n + 2 ≤ 1) by omega,
-        show ¬(n + 3 ≤ 1) by omega, g]
-      rw [show ((n + 1 + 1 - 1 : ℕ) : ℝ) = n + 1 by
-          exact_mod_cast (by omega : n + 1 + 1 - 1 = n + 1),
-        show ((n + 1 + 1 + 1 - 1 : ℕ) : ℝ) = n + 2 by
-          exact_mod_cast (by omega : n + 1 + 1 + 1 - 1 = n + 2),
-        show ((n + 1 + 1 : ℕ) : ℝ) = n + 2 by push_cast; ring,
-        show ((n + 1 + 1 + 1 : ℕ) : ℝ) = n + 3 by push_cast; ring]
-      have hdiff : 1 / (2 * ((n : ℝ) + 1) * (n + 2)) - 1 / (2 * (n + 2) * (n + 3)) =
-          1 / (((n : ℝ) + 1) * (n + 2) * (n + 3)) := by
-        have hp1 : (0 : ℝ) < n + 1 := by positivity
-        have hp2 : (0 : ℝ) < n + 2 := by positivity
-        have hp3 : (0 : ℝ) < n + 3 := by positivity
-        field_simp
-        ring
-      have hprod : ((n : ℝ) + 1) * (n + 2) * (n + 3) ≤ ((n : ℝ) + 2) ^ 3 := by
-        have hpoly : ((n : ℝ) + 1) * (n + 2) * (n + 3) = ((n : ℝ) + 2) ^ 3 - (n + 2) := by ring
-        linarith [show (0 : ℝ) ≤ n + 2 by positivity]
-      rw [hdiff]
-      exact one_div_le_one_div_of_le (by positivity) hprod
-  have hpart : ∀ N : ℕ, (∑ n ∈ Finset.range (N + 2), (1 : ℝ) / (n : ℝ) ^ 3) ≤ 5 / 4 := by
-    intro N
-    have hsum_le :
-        (∑ n ∈ Finset.range (N + 2), (1 : ℝ) / (n : ℝ) ^ 3) ≤
-          (∑ n ∈ Finset.range (N + 2), if n = 1 then (1 : ℝ) else 0) +
-            ∑ n ∈ Finset.range (N + 2), if n ≤ 1 then (0 : ℝ) else g n - g (n + 1) := by
-      rw [← Finset.sum_add_distrib]
-      exact Finset.sum_le_sum fun n _ => hterm n
-    have h1 : (∑ n ∈ Finset.range (N + 2), if n = 1 then (1 : ℝ) else 0) = 1 := by
-      simp [Finset.mem_range]
-    have hg_nonneg : 0 ≤ g (N + 2) := by dsimp [g]; positivity
-    linarith [hsum_le, h1, hg_tel N]
-  have hsumm : Summable fun n : ℕ => (1 : ℝ) / (n : ℝ) ^ 3 :=
-    Real.summable_one_div_nat_pow.mpr (by decide)
-  rw [riemannZeta_three_re_eq_tsum]
-  exact hsumm.tsum_le_of_sum_le fun s => by
+  let g : ℕ → ℝ := fun n => 1 / (2 * ((n : ℝ) + 1) * (n + 2))
+  have hterm (n : ℕ) : (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3 ≤ g n - g (n + 1) := by
+    have hp1 : (0 : ℝ) < n + 1 := by positivity
+    have hp2 : (0 : ℝ) < n + 2 := by positivity
+    have hp3 : (0 : ℝ) < n + 3 := by positivity
+    have hdiff : g n - g (n + 1) = 1 / (((n : ℝ) + 1) * (n + 2) * (n + 3)) := by
+      dsimp [g]; push_cast; field_simp; ring
+    have hprod : ((n : ℝ) + 1) * (n + 2) * (n + 3) ≤ ((n + 2 : ℕ) : ℝ) ^ 3 := by
+      cast_linarith [show (0 : ℝ) ≤ n + 2 by positivity,
+        show ((n : ℝ) + 1) * (n + 2) * (n + 3) = (n + 2) ^ 3 - (n + 2) by ring]
+    rw [hdiff]
+    exact one_div_le_one_div_of_le (by positivity) hprod
+  have htail : ∑' n : ℕ, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3 ≤ 1 / 4 := by
+    refine ((summable_nat_add_iff 2).mpr
+      (Real.summable_one_div_nat_pow.mpr (by decide))).tsum_le_of_sum_le fun s => ?_
     obtain ⟨N, hN⟩ := Finset.exists_nat_subset_range s
-    have hsub : s ⊆ Finset.range (N + 2) := hN.trans (Finset.range_mono (by omega))
-    exact (Finset.sum_le_sum_of_subset_of_nonneg hsub fun _ _ _ => by positivity).trans (hpart N)
+    calc ∑ n ∈ s, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3
+        ≤ ∑ n ∈ Finset.range N, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3 :=
+          Finset.sum_le_sum_of_subset_of_nonneg hN fun _ _ _ => by positivity
+      _ ≤ ∑ n ∈ Finset.range N, (g n - g (n + 1)) := Finset.sum_le_sum fun n _ => hterm n
+      _ = g 0 - g N := Finset.sum_range_sub' g N
+      _ ≤ 1 / 4 := by
+          have hg : 0 ≤ g N := by dsimp [g]; positivity
+          dsimp [g] at hg ⊢; linarith
+  rw [riemannZeta_three_re_eq_tsum, tsum_one_div_pow_eq_one_add (by decide)]
+  linarith
 
 /-- Strict bound `Re(ζ(3)) / Re(ζ(4)) < 3 / 2`. -/
 theorem zeta_three_div_four_lt :
@@ -487,41 +461,6 @@ theorem zeta_three_div_four_lt :
   rw [div_lt_iff₀ h4_pos]
   linarith
 
-private lemma riemannZeta_four_mul_sub_one_le {k : ℕ} (hk : 2 ≤ k) :
-    (riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re ≤ 65 / 64 := by
-  have hs4k : Summable fun n : ℕ => (1 : ℝ) / (n : ℝ) ^ (4 * k - 1) :=
-    Real.summable_one_div_nat_pow.mpr (by omega)
-  have hs3 : Summable fun n : ℕ => (1 : ℝ) / (n : ℝ) ^ 3 :=
-    Real.summable_one_div_nat_pow.mpr (by decide)
-  have htail_le :
-      (∑' n : ℕ, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ (4 * k - 1)) ≤
-        (1 / 16 : ℝ) * ∑' n : ℕ, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3 := by
-    rw [← tsum_mul_left]
-    refine ((summable_nat_add_iff 2).mpr hs4k).tsum_le_tsum (fun n => ?_)
-      (((summable_nat_add_iff 2).mpr hs3).mul_left _)
-    have h7 : 7 ≤ 4 * k - 1 := by omega
-    have hn2 : (2 : ℝ) ≤ (n + 2 : ℕ) := by exact_mod_cast (by omega : 2 ≤ n + 2)
-    have hpow1 : ((n + 2 : ℕ) : ℝ) ^ 7 ≤ ((n + 2 : ℕ) : ℝ) ^ (4 * k - 1) :=
-      pow_le_pow_right₀ (by linarith) h7
-    have hpow7 : (16 : ℝ) * ((n + 2 : ℕ) : ℝ) ^ 3 ≤ ((n + 2 : ℕ) : ℝ) ^ 7 := by
-      have h16 : (16 : ℝ) ≤ ((n + 2 : ℕ) : ℝ) ^ 4 := by
-        calc (16 : ℝ) = 2 ^ 4 := by norm_num
-          _ ≤ ((n + 2 : ℕ) : ℝ) ^ 4 := by gcongr
-      calc (16 : ℝ) * ((n + 2 : ℕ) : ℝ) ^ 3
-          ≤ ((n + 2 : ℕ) : ℝ) ^ 4 * ((n + 2 : ℕ) : ℝ) ^ 3 := by gcongr
-        _ = ((n + 2 : ℕ) : ℝ) ^ 7 := by ring
-    calc (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ (4 * k - 1)
-        ≤ (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 7 := one_div_le_one_div_of_le (by positivity) hpow1
-      _ ≤ (1 : ℝ) / (16 * ((n + 2 : ℕ) : ℝ) ^ 3) :=
-          one_div_le_one_div_of_le (by positivity) hpow7
-      _ = (1 / 16 : ℝ) * ((1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3) := by ring
-  have htail3 : (∑' n : ℕ, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3) ≤ 1 / 4 := by
-    have hz3 := riemannZeta_three_re_le
-    rw [riemannZeta_three_re_eq_tsum, tsum_one_div_pow_eq_one_add (by decide)] at hz3
-    linarith
-  rw [riemannZeta_nat_re_eq_tsum (by omega), tsum_one_div_pow_eq_one_add (by omega)]
-  linarith [htail_le, htail3]
-
 /-- Universal monotonicity bound `Re(ζ(4k - 1)) / Re(ζ(4k)) ≤ Re(ζ(3)) / Re(ζ(4))`
 for all `k ≥ 1`. -/
 theorem zeta_ratio_le_three_four {k : ℕ} (hk : 1 ≤ k) :
@@ -530,36 +469,52 @@ theorem zeta_ratio_le_three_four {k : ℕ} (hk : 1 ≤ k) :
   rcases eq_or_lt_of_le hk with rfl | hk2
   · norm_num
   have h4k_ge : 1 ≤ (riemannZeta ((4 * k : ℕ) : ℂ)).re := one_le_riemannZeta_nat_re (by omega)
-  have h4km1_le : (riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re ≤ 65 / 64 :=
-    riemannZeta_four_mul_sub_one_le hk2
-  have hz3_lb : (9 : ℝ) / 8 < (riemannZeta 3).re := by
-    have hs3 : Summable fun n : ℕ => (1 : ℝ) / (n : ℝ) ^ 3 :=
-      Real.summable_one_div_nat_pow.mpr (by decide)
-    have h123 : ({1, 2, 3} : Finset ℕ).sum (fun n : ℕ => (1 : ℝ) / (n : ℝ) ^ 3) ≤
-        ∑' n : ℕ, (1 : ℝ) / (n : ℝ) ^ 3 :=
-      hs3.sum_le_tsum {1, 2, 3} (fun _ _ => by positivity)
-    have hsum123 : ({1, 2, 3} : Finset ℕ).sum (fun n : ℕ => (1 : ℝ) / (n : ℝ) ^ 3) =
-        9 / 8 + 1 / 27 := by norm_num
-    rw [riemannZeta_three_re_eq_tsum]
+  have htail_le : (∑' n : ℕ, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ (4 * k - 1)) ≤
+      (1 / 16 : ℝ) * ∑' n : ℕ, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3 := by
+    rw [← tsum_mul_left]
+    refine ((summable_nat_add_iff 2).mpr
+        (Real.summable_one_div_nat_pow.mpr (by omega))).tsum_le_tsum (fun n => ?_)
+      (((summable_nat_add_iff 2).mpr
+        (Real.summable_one_div_nat_pow.mpr (by decide))).mul_left _)
+    have hn2 : (2 : ℝ) ≤ (n + 2 : ℕ) := by exact_mod_cast (by omega : 2 ≤ n + 2)
+    have hpow : (16 : ℝ) * ((n + 2 : ℕ) : ℝ) ^ 3 ≤ ((n + 2 : ℕ) : ℝ) ^ (4 * k - 1) := by
+      calc (16 : ℝ) * ((n + 2 : ℕ) : ℝ) ^ 3
+          = (2 : ℝ) ^ 4 * ((n + 2 : ℕ) : ℝ) ^ 3 := by norm_num
+        _ ≤ (2 : ℝ) ^ (4 * k - 4) * ((n + 2 : ℕ) : ℝ) ^ 3 :=
+            mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) (by omega)) (by positivity)
+        _ ≤ ((n + 2 : ℕ) : ℝ) ^ (4 * k - 4) * ((n + 2 : ℕ) : ℝ) ^ 3 := by gcongr
+        _ = ((n + 2 : ℕ) : ℝ) ^ (4 * k - 1) := by
+            rw [← pow_add, show 4 * k - 4 + 3 = 4 * k - 1 by omega]
+    simpa [div_eq_mul_inv, mul_comm, mul_assoc] using
+      one_div_le_one_div_of_le (by positivity) hpow
+  have htail3 : (∑' n : ℕ, (1 : ℝ) / ((n + 2 : ℕ) : ℝ) ^ 3) ≤ 1 / 4 := by
+    have hz3 := riemannZeta_three_re_le
+    rw [riemannZeta_three_re_eq_tsum, tsum_one_div_pow_eq_one_add (by decide)] at hz3
     linarith
+  have h4km1_le : (riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re ≤ 65 / 64 := by
+    rw [riemannZeta_nat_re_eq_tsum (by omega), tsum_one_div_pow_eq_one_add (by omega)]
+    linarith
+  have hz3_lb : (9 : ℝ) / 8 ≤ (riemannZeta 3).re := by
+    rw [riemannZeta_three_re_eq_tsum]
+    have h12 : ({1, 2} : Finset ℕ).sum (fun n : ℕ => (1 : ℝ) / (n : ℝ) ^ 3) ≤
+        ∑' n : ℕ, (1 : ℝ) / (n : ℝ) ^ 3 :=
+      (Real.summable_one_div_nat_pow.mpr (by decide)).sum_le_tsum {1, 2} fun _ _ => by positivity
+    linarith [show ({1, 2} : Finset ℕ).sum (fun n : ℕ => (1 : ℝ) / (n : ℝ) ^ 3) = 9 / 8 by norm_num]
   have hz4_ub : (riemannZeta 4).re < (63 / 20 : ℝ) ^ 4 / 90 := by
     have h4 : (riemannZeta 4).re = π ^ 4 / 90 := by rw [riemannZeta_four]; norm_cast
-    rw [h4]
     have hpi : π < 63 / 20 := by linarith [Real.pi_lt_d2]
-    have hpow : π ^ 4 < (63 / 20 : ℝ) ^ 4 := by gcongr
-    linarith
+    rw [h4]; gcongr
   have hz4_pos : 0 < (riemannZeta 4).re := by
     rw [show (4 : ℂ) = ((4 : ℕ) : ℂ) by norm_num]
     exact riemannZeta_nat_re_pos (by decide)
-  have hlhs : (riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re / (riemannZeta ((4 * k : ℕ) : ℂ)).re ≤
-      65 / 64 :=
+  have hlhs : (riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re /
+      (riemannZeta ((4 * k : ℕ) : ℂ)).re ≤ 65 / 64 :=
     (div_le_iff₀ (by linarith)).mpr (by linarith)
   have hrhs : (65 : ℝ) / 64 ≤ (riemannZeta 3).re / (riemannZeta 4).re := by
     rw [le_div_iff₀ hz4_pos]
-    have hnum : (65 : ℝ) / 64 * ((63 / 20 : ℝ) ^ 4 / 90) < 9 / 8 := by norm_num
     have hmul : (65 : ℝ) / 64 * (riemannZeta 4).re < (65 : ℝ) / 64 * ((63 / 20 : ℝ) ^ 4 / 90) := by
       gcongr
-    linarith
+    linarith [show (65 : ℝ) / 64 * ((63 / 20 : ℝ) ^ 4 / 90) < 9 / 8 by norm_num]
   exact hlhs.trans hrhs
 
 /-- Strict factor bound `2 * Re(ζ(4k - 1)) / Re(ζ(4k)) < 3` for all `k ≥ 1`. -/
@@ -647,54 +602,6 @@ theorem integral_shellRatio_ge (n : ℕ) {m : ℕ} (hm : 1 ≤ m) :
     exact one_le_pow₀ ((one_le_div hr).mpr hr_mem.1)
   simpa [intervalIntegral.integral_const, smul_eq_mul] using hmono
 
-private theorem volume_real_euclideanShell {k : ℕ} (hk : 1 ≤ k) {r R : ℝ}
-    (hr : 0 < r) (hrR : r ≤ R) :
-    volume.real {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} =
-      sphereSurfaceArea (8 * k) r * ∫ t in r..R, (t / r) ^ (8 * k - 1) := by
-  have hshell_eq :
-      {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} =
-        Metric.ball (0 : EuclideanSpace ℝ (Fin (8 * k))) R \
-          Metric.ball (0 : EuclideanSpace ℝ (Fin (8 * k))) r := by
-    ext x
-    simp [Metric.mem_ball, dist_zero_right, Set.mem_Ico]
-    tauto
-  have hsub : Metric.ball (0 : EuclideanSpace ℝ (Fin (8 * k))) r ⊆
-      Metric.ball (0 : EuclideanSpace ℝ (Fin (8 * k))) R :=
-    Metric.ball_subset_ball hrR
-  have hvol_diff :
-      volume.real {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} =
-        (π ^ (4 * k) / ((4 * k)! : ℝ)) * (R ^ (8 * k) - r ^ (8 * k)) := by
-    rw [hshell_eq, measureReal_sdiff hsub Metric.isOpen_ball.measurableSet
-      measure_ball_lt_top.ne]
-    have hvol (t : ℝ) (ht : 0 ≤ t) :
-        volume.real (Metric.ball (0 : EuclideanSpace ℝ (Fin (8 * k))) t) =
-          (π ^ (4 * k) / ((4 * k)! : ℝ)) * t ^ (8 * k) := by
-      have : Nontrivial (EuclideanSpace ℝ (Fin (8 * k))) :=
-        ⟨⟨0, WithLp.toLp 2 (fun _ => 1), fun h => by
-          have := congrArg (fun v : EuclideanSpace ℝ (Fin (8 * k)) => v.ofLp ⟨0, by omega⟩) h
-          norm_num at this⟩⟩
-      have h := InnerProductSpace.volume_ball_of_dim_even
-        (E := EuclideanSpace ℝ (Fin (8 * k))) (k := 4 * k) (by simp; omega) 0 t
-      rw [Measure.real_def, h, finrank_euclideanSpace_fin]
-      ennreal_to_real
-      ring
-    rw [hvol R (hr.le.trans hrR), hvol r hr.le]
-    ring
-  rw [hvol_diff]
-  have hpow_eq : (fun t : ℝ => (t / r) ^ (8 * k - 1)) =
-      fun t : ℝ => (r ^ (8 * k - 1))⁻¹ * t ^ (8 * k - 1) := by
-    ext t; rw [div_pow, div_eq_inv_mul]
-  rw [hpow_eq, intervalIntegral.integral_const_mul, integral_pow,
-    show (8 * k - 1) + 1 = 8 * k by omega,
-    show ((8 * k - 1 : ℕ) : ℝ) + 1 = 8 * (k : ℝ) by
-      exact_mod_cast (by omega : (8 * k - 1) + 1 = 8 * k),
-    sphereSurfaceArea_eight_mul hk r]
-  rw [factorial_four_mul_real hk]
-  have hk0 : (k : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-  have hfac0 : ((4 * k - 1)! : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero _)
-  field_simp
-  ring
-
 /-- Volume comparison for the outward thickened shell: for all `k ≥ 1` and `m ≥ 1`,
 `e_{4k}(m) < 3 * volume.real {x : ℝ^(8k) | ‖x‖ ∈ [r_m, r_m + 1 / (2 * r_m))}`. -/
 theorem eisensteinCoeff_lt_three_mul_volume_shell {k m : ℕ} (hk : 1 ≤ k) (hm : 1 ≤ m) :
@@ -703,34 +610,57 @@ theorem eisensteinCoeff_lt_three_mul_volume_shell {k m : ℕ} (hk : 1 ≤ k) (hm
         ‖x‖ ∈ Set.Ico (shellRadius m) (shellRadius m + 1 / (2 * shellRadius m))} := by
   let r : ℝ := shellRadius m
   let R : ℝ := shellRadius m + 1 / (2 * shellRadius m)
+  let V : ℝ → ℝ := fun t => volume.real (Metric.ball (0 : EuclideanSpace ℝ (Fin (8 * k))) t)
   have hr : 0 < r := Real.sqrt_pos.mpr (by positivity)
   have hrR : r ≤ R := by dsimp [r, R]; linarith [show 0 ≤ 1 / (2 * r) by positivity]
-  have harea_lb :
-      sphereSurfaceArea (8 * k) r / (2 * r) ≤
-        volume.real {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} := by
-    rw [volume_real_euclideanShell hk hr hrR, div_eq_mul_inv, show (2 * r)⁻¹ = 1 / (2 * r) by ring]
-    have harea_nn : 0 ≤ sphereSurfaceArea (8 * k) r := by
-      rw [sphereSurfaceArea_eight_mul hk]; positivity
-    exact mul_le_mul_of_nonneg_left (integral_shellRatio_ge (8 * k) hm) harea_nn
+  have hshell : {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} =
+      Metric.ball 0 R \ Metric.ball 0 r := by
+    ext x
+    simp only [Set.mem_ofPred_eq, Set.mem_Ico, Set.mem_sdiff, Metric.mem_ball, dist_zero_right]
+    exact ⟨fun h => ⟨h.2, not_lt.mpr h.1⟩, fun h => ⟨not_lt.mp h.2, h.1⟩⟩
+  have hcont : Continuous (sphereSurfaceArea (8 * k)) := by
+    have hfun : sphereSurfaceArea (8 * k) =
+        fun t => 2 * π ^ (4 * k) / ((4 * k - 1)! : ℝ) * t ^ (8 * k - 1) :=
+      funext (sphereSurfaceArea_eight_mul hk)
+    rw [hfun]
+    exact continuous_const.mul (continuous_pow _)
+  have hftc : ∫ t in r..R, sphereSurfaceArea (8 * k) t = V R - V r :=
+    intervalIntegral.integral_eq_sub_of_hasDerivAt
+      (fun t ht => hasDerivAt_volume_ball (by omega)
+        (hr.trans_le (Set.uIcc_of_le hrR ▸ ht).1))
+      (hcont.intervalIntegrable r R)
+  have hsurf (t : ℝ) : sphereSurfaceArea (8 * k) t =
+      sphereSurfaceArea (8 * k) r * (t / r) ^ (8 * k - 1) := by
+    simp only [sphereSurfaceArea_eight_mul hk]
+    rw [mul_assoc, ← mul_pow, mul_div_cancel₀ _ hr.ne']
+  have hvol : volume.real {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} =
+      sphereSurfaceArea (8 * k) r * ∫ t in r..R, (t / r) ^ (8 * k - 1) := by
+    rw [hshell, measureReal_sdiff (Metric.ball_subset_ball hrR) measurableSet_ball
+      measure_ball_lt_top.ne]
+    change V R - V r = _
+    rw [← hftc, intervalIntegral.integral_congr fun t _ => hsurf t,
+      intervalIntegral.integral_const_mul]
+  have harea_pos : 0 < sphereSurfaceArea (8 * k) r := by
+    rw [sphereSurfaceArea_eight_mul hk]; positivity
+  have harea_div_pos : 0 < sphereSurfaceArea (8 * k) r / (2 * r) := by positivity
+  have harea_lb : sphereSurfaceArea (8 * k) r / (2 * r) ≤
+      volume.real {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} := by
+    rw [hvol, div_eq_mul_inv, show (2 * r)⁻¹ = 1 / (2 * r) by ring]
+    exact mul_le_mul_of_nonneg_left (integral_shellRatio_ge (8 * k) hm) harea_pos.le
   have hzeta : (eisensteinCoeff k m : ℝ) ≤
       (2 * ((riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re / (riemannZeta ((4 * k : ℕ) : ℂ)).re)) *
         (sphereSurfaceArea (8 * k) r / (2 * r)) := by
     have h := eisensteinCoeff_le_zeta_ratio_mul_sphereSurfaceArea hk hm
-    have heq : 2 * ((riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re / (riemannZeta ((4 * k : ℕ) : ℂ)).re) *
-          (sphereSurfaceArea (8 * k) r / (2 * r)) =
-        (riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re / (riemannZeta ((4 * k : ℕ) : ℂ)).re *
-          (sphereSurfaceArea (8 * k) r / r) := by
-      ring
-    rwa [heq]
-  have harea_pos : 0 < sphereSurfaceArea (8 * k) r / (2 * r) := by
-    rw [sphereSurfaceArea_eight_mul hk]; positivity
+    rwa [show 2 * ((riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re /
+        (riemannZeta ((4 * k : ℕ) : ℂ)).re) * (sphereSurfaceArea (8 * k) r / (2 * r)) =
+      (riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re / (riemannZeta ((4 * k : ℕ) : ℂ)).re *
+        (sphereSurfaceArea (8 * k) r / r) by ring]
   calc (eisensteinCoeff k m : ℝ)
       ≤ (2 * ((riemannZeta ((4 * k - 1 : ℕ) : ℂ)).re / (riemannZeta ((4 * k : ℕ) : ℂ)).re)) *
           (sphereSurfaceArea (8 * k) r / (2 * r)) := hzeta
     _ < 3 * (sphereSurfaceArea (8 * k) r / (2 * r)) :=
-        mul_lt_mul_of_pos_right (two_mul_zeta_ratio_lt_three hk) harea_pos
-    _ ≤ 3 * volume.real {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} := by
-        gcongr
+        mul_lt_mul_of_pos_right (two_mul_zeta_ratio_lt_three hk) harea_div_pos
+    _ ≤ 3 * volume.real {x : EuclideanSpace ℝ (Fin (8 * k)) | ‖x‖ ∈ Set.Ico r R} := by gcongr
 
 /-! ### 4. Concrete `E₈ = D₈⁺` even unimodular root lattice and kissing number `240` -/
 
@@ -881,22 +811,15 @@ private lemma e8Lattice_eq_span :
       have hsub : z.ofLp 7 = x.ofLp 7 - (a7 : ℝ) * (e8BasisFun 7).ofLp 7 := by
         simp [z, PiLp.sub_apply, PiLp.smul_apply, zsmul_eq_mul]
       rw [← hyz 7, hsub, hx 7, e8BasisFun_seven]
-      dsimp [a7]
-      ring
-    have h7' : (yz 7 : ℝ) = 0 := by linarith
-    exact Int.cast_eq_zero.mp h7'
+      dsimp [a7]; ring
+    exact Int.cast_eq_zero.mp (show (yz 7 : ℝ) = 0 by linarith)
   have hpz_even : ∀ i, Even (yz i) := by
     rcases hpz with h | h
     · exact h
     · exact absurd (hyz7 ▸ Even.zero) (Int.not_even_iff_odd.mpr (h 7))
   let d : Fin 8 → ℤ := fun k => yz k / 2
-  have hd (k : Fin 8) : yz k = 2 * d k := by
-    obtain ⟨r, hr⟩ := hpz_even k
-    dsimp [d]
-    omega
-  have hd7 : d 7 = 0 := by
-    have := hd 7
-    omega
+  have hd (k : Fin 8) : yz k = 2 * d k := by obtain ⟨r, hr⟩ := hpz_even k; dsimp [d]; omega
+  have hd7 : d 7 = 0 := by have := hd 7; omega
   let s : ℤ := d 1 + d 2 + d 3 + d 4 + d 5 + d 6
   let c : Fin 8 → ℤ := fun j =>
     if j = 0 then (d 0 - s) / 2 else if j.val < 7 then d j else a7
@@ -904,21 +827,18 @@ private lemma e8Lattice_eq_span :
     have h4sum : (4 : ℤ) ∣ yz 0 + yz 1 + yz 2 + yz 3 + yz 4 + yz 5 + yz 6 := by
       simpa [Fin.sum_univ_eight, hyz7] using hsz
     rw [hd 0, hd 1, hd 2, hd 3, hd 4, hd 5, hd 6] at h4sum
-    dsimp [c, s]
-    omega
+    dsimp [c, s]; omega
   have hc0_real : ((c 0 : ℤ) : ℝ) * 2 =
       (d 0 : ℝ) - (d 1 + d 2 + d 3 + d 4 + d 5 + d 6) := by
     have hcast : ((2 * c 0 : ℤ) : ℝ) = ((d 0 - s : ℤ) : ℝ) := by exact_mod_cast hc0_int
-    push_cast [s] at hcast
-    linarith
+    push_cast [s] at hcast; linarith
   have hc_mid (j : Fin 8) (hj0 : j ≠ 0) (hj7 : j.val < 7) : ((c j : ℤ) : ℝ) = d j := by
     simp [c, hj0, hj7]
   have hx_z (k : Fin 8) : x.ofLp k = (d k : ℝ) + (a7 : ℝ) / 2 := by
+    have hzk : z.ofLp k = (yz k : ℝ) / 2 := hyz k
     have hz_sub : z.ofLp k = x.ofLp k - (a7 : ℝ) * (e8BasisFun 7).ofLp k := by
       simp [z, PiLp.sub_apply, PiLp.smul_apply, zsmul_eq_mul]
-    have hzk : z.ofLp k = (yz k : ℝ) / 2 := hyz k
-    rw [hz_sub, e8BasisFun_seven, hd k, Int.cast_mul, Int.cast_ofNat] at hzk
-    linarith
+    rw [hz_sub, e8BasisFun_seven, hd k, Int.cast_mul, Int.cast_ofNat] at hzk; linarith
   have hsum : x = ∑ j : Fin 8, c j • e8BasisFun j := by
     ext i
     rw [Fin.sum_univ_eight]
@@ -951,27 +871,27 @@ private lemma e8RealBasis_apply (j : Fin 8) : e8RealBasis j = e8BasisFun j := by
   ext r
   simpa [Basis.toMatrix_apply, e8BasisMat] using congrFun (congrFun e8RealBasis_toMatrix r) j
 
-/-- `e8Lattice` is discrete in `EuclideanSpace ℝ (Fin 8)`. -/
-instance discreteTopology_e8Lattice : DiscreteTopology e8Lattice := by
+private lemma e8Lattice_eq_span_realBasis :
+    e8Lattice = Submodule.span ℤ (Set.range e8RealBasis) := by
   rw [e8Lattice_eq_span, show Set.range e8BasisFun = Set.range e8RealBasis by
     ext x; simp [e8RealBasis_apply]]
+
+/-- `e8Lattice` is discrete in `EuclideanSpace ℝ (Fin 8)`. -/
+instance discreteTopology_e8Lattice : DiscreteTopology e8Lattice := by
+  rw [e8Lattice_eq_span_realBasis]
   infer_instance
 
 /-- `e8Lattice` is a full-rank `ℤ`-lattice in `EuclideanSpace ℝ (Fin 8)`. -/
 instance isZLattice_e8Lattice : IsZLattice ℝ e8Lattice := by
   constructor
-  rw [e8Lattice_eq_span, show Set.range e8BasisFun = Set.range e8RealBasis by
-    ext x; simp [e8RealBasis_apply]]
+  rw [e8Lattice_eq_span_realBasis]
   exact ZSpan.span_top e8RealBasis
 
 /-- `e8Lattice` is unimodular (`covolume e8Lattice volume = 1`). -/
 theorem covolume_e8Lattice : covolume e8Lattice volume = 1 := by
   let e := EuclideanSpace.basisFun (Fin 8) ℝ
-  have hb_eq : e8Lattice = Submodule.span ℤ (Set.range e8RealBasis) := by
-    rw [e8Lattice_eq_span, show Set.range e8BasisFun = Set.range e8RealBasis by
-      ext x; simp [e8RealBasis_apply]]
   let bInt : Basis (Fin 8) ℤ e8Lattice :=
-    (e8RealBasis.restrictScalars ℤ).map (LinearEquiv.ofEq _ _ hb_eq.symm)
+    (e8RealBasis.restrictScalars ℤ).map (LinearEquiv.ofEq _ _ e8Lattice_eq_span_realBasis.symm)
   have hv : volume.real (ZSpan.fundamentalDomain e.toBasis) = 1 := by
     rw [Measure.real_def, measure_congr (ZSpan.fundamentalDomain_ae_parallelepiped e.toBasis _),
       OrthonormalBasis.coe_toBasis, e.volume_parallelepiped, ENNReal.toReal_one]
@@ -980,89 +900,6 @@ theorem covolume_e8Lattice : covolume e8Lattice volume = 1 := by
     simp [bInt, Basis.restrictScalars_apply]
   rw [covolume_eq_det_mul_measureReal e8Lattice volume bInt e.toBasis, hv, mul_one, hcoe,
     Basis.det_apply, e8RealBasis_toMatrix, e8BasisMat_det, abs_one]
-
-private lemma int_dvd_four_dot_of_even {u v : Fin 8 → ℤ}
-    (hu : ∀ i, Even (u i)) (hv : (∀ i, Even (v i)) ∨ (∀ i, Odd (v i)))
-    (hsu : (4 : ℤ) ∣ ∑ i, u i) : (4 : ℤ) ∣ ∑ i : Fin 8, u i * v i := by
-  rcases hv with hv | hv
-  · refine Finset.dvd_sum fun i _ => ?_
-    obtain ⟨a, ha⟩ := hu i
-    obtain ⟨b, hb⟩ := hv i
-    exact ⟨a * b, by rw [ha, hb]; ring⟩
-  · have ht (i : Fin 8) : ∃ a : ℤ, u i = 2 * a ∧ u i / 2 = a := by
-      obtain ⟨a, ha⟩ := hu i
-      exact ⟨a, by omega, by omega⟩
-    have heq : ∑ i, u i * v i =
-        (∑ i, 2 * (u i / 2) * (v i - 1)) + 2 * (∑ i, u i / 2) := by
-      rw [Finset.mul_sum, ← Finset.sum_add_distrib]
-      refine Finset.sum_congr rfl fun i _ => ?_
-      obtain ⟨a, ha, hd⟩ := ht i
-      rw [hd, ha]; ring
-    have h1 : (4 : ℤ) ∣ ∑ i, 2 * (u i / 2) * (v i - 1) := Finset.dvd_sum fun i _ => by
-      obtain ⟨b, hb⟩ := hv i
-      exact ⟨(u i / 2) * b, by rw [hb]; ring⟩
-    have h2 : (2 : ℤ) ∣ ∑ i, u i / 2 := by
-      have hsum_u : ∑ i, u i = 2 * ∑ i, u i / 2 := by
-        rw [Finset.mul_sum]
-        refine Finset.sum_congr rfl fun i _ => ?_
-        obtain ⟨a, ha, hd⟩ := ht i
-        rw [hd, ha]
-      obtain ⟨s, hs⟩ := hsu
-      exact ⟨s, by omega⟩
-    obtain ⟨q, hq⟩ := h2
-    rw [heq]
-    exact dvd_add h1 ⟨q, by rw [hq]; ring⟩
-
-private lemma int_dvd_four_dot_of_odd {u v : Fin 8 → ℤ}
-    (hu : ∀ i, Odd (u i)) (hv : ∀ i, Odd (v i))
-    (hsu : (4 : ℤ) ∣ ∑ i, u i) (hsv : (4 : ℤ) ∣ ∑ i, v i) :
-    (4 : ℤ) ∣ ∑ i : Fin 8, u i * v i := by
-  have heq : ∑ i : Fin 8, u i * v i =
-      (∑ i, (u i - 1) * (v i - 1)) + (∑ i, (u i - 1)) + (∑ i, (v i - 1)) + 8 := by
-    have h8 : (8 : ℤ) = ∑ _i : Fin 8, (1 : ℤ) := by simp
-    rw [h8, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun i _ => by ring
-  have h1 : (4 : ℤ) ∣ ∑ i, (u i - 1) * (v i - 1) := Finset.dvd_sum fun i _ => by
-    obtain ⟨a, ha⟩ := hu i
-    obtain ⟨b, hb⟩ := hv i
-    exact ⟨a * b, by rw [ha, hb]; ring⟩
-  have h2 : (4 : ℤ) ∣ ∑ i, (u i - 1) := by
-    rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin]
-    exact dvd_sub hsu (by decide)
-  have h3 : (4 : ℤ) ∣ ∑ i, (v i - 1) := by
-    rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin]
-    exact dvd_sub hsv (by decide)
-  rw [heq]
-  exact dvd_add (dvd_add (dvd_add h1 h2) h3) (by decide)
-
-/-- `e8Lattice` is integral: every inner product `⟪x, y⟫` for `x, y ∈ e8Lattice` is an integer. -/
-theorem e8Lattice_inner_int {x y : EuclideanSpace ℝ (Fin 8)}
-    (hx : x ∈ e8Lattice) (hy : y ∈ e8Lattice) : ∃ z : ℤ, ⟪x, y⟫ = z := by
-  obtain ⟨u, hxu, hpu, hsu⟩ := hx
-  obtain ⟨v, hyv, hpv, hsv⟩ := hy
-  have hdot : (4 : ℤ) ∣ ∑ i : Fin 8, u i * v i := by
-    rcases hpu with hu | hu
-    · exact int_dvd_four_dot_of_even hu hpv hsu
-    · rcases hpv with hv | hv
-      · simp_rw [mul_comm (u _) (v _)]
-        exact int_dvd_four_dot_of_even hv (Or.inr hu) hsv
-      · exact int_dvd_four_dot_of_odd hu hv hsu hsv
-  obtain ⟨z, hz⟩ := hdot
-  refine ⟨z, ?_⟩
-  rw [PiLp.inner_apply]
-  simp_rw [Real.inner_apply]
-  have hsum : ∑ i : Fin 8, x.ofLp i * y.ofLp i = ((∑ i : Fin 8, u i * v i : ℤ) : ℝ) / 4 := by
-    symm
-    rw [Int.cast_sum, Finset.sum_div]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    have hxi : x.ofLp i = (u i : ℝ) / 2 := hxu i
-    have hyi : y.ofLp i = (v i : ℝ) / 2 := hyv i
-    rw [hxi, hyi]
-    push_cast
-    ring
-  rw [hsum, hz]
-  push_cast
-  ring
 
 private lemma norm_sq_half_coords {x : EuclideanSpace ℝ (Fin 8)} {y : Fin 8 → ℤ}
     (hy : ∀ i, x i = (y i : ℝ) / 2) :
@@ -1118,6 +955,14 @@ theorem e8Lattice_norm_sq_even {x : EuclideanSpace ℝ (Fin 8)} (hx : x ∈ e8La
   rw [norm_sq_half_coords hxu, hz]
   push_cast
   ring
+
+/-- `e8Lattice` is integral: every inner product `⟪x, y⟫` for `x, y ∈ e8Lattice` is an integer. -/
+theorem e8Lattice_inner_int {x y : EuclideanSpace ℝ (Fin 8)}
+    (hx : x ∈ e8Lattice) (hy : y ∈ e8Lattice) : ∃ z : ℤ, ⟪x, y⟫ = z := by
+  obtain ⟨z₁, hz₁⟩ := e8Lattice_norm_sq_even (e8Lattice.add_mem hx hy)
+  obtain ⟨z₂, hz₂⟩ := e8Lattice_norm_sq_even hx
+  obtain ⟨z₃, hz₃⟩ := e8Lattice_norm_sq_even hy
+  exact ⟨z₁ - z₂ - z₃, by cast_linarith [norm_add_sq_real x y]⟩
 
 private noncomputable def intRoot (p : {p : Fin 8 × Fin 8 // p.1 < p.2}) (s : Bool × Bool) :
     EuclideanSpace ℝ (Fin 8) :=
@@ -1306,232 +1151,95 @@ theorem e8Roots_eq_union : e8Roots = e8IntRoots ∪ e8HalfRoots :=
 theorem card_e8Roots : e8Roots.card = 240 := by
   rw [e8Roots, Finset.card_disjUnion, card_e8IntRoots, card_e8HalfRoots]
 
-private lemma e8IntRoots_subset :
-    ∀ x ∈ e8IntRoots, x ∈ e8Lattice ∧ ‖x‖ ^ 2 = 2 := by
-  intro x hx
-  rw [e8IntRoots, Finset.mem_map] at hx
-  rcases hx with ⟨⟨⟨⟨i, j⟩, hij⟩, ⟨s1, s2⟩⟩, -, rfl⟩
-  dsimp only [Function.Embedding.coeFn_mk, Function.uncurry]
-  refine ⟨?_, ?_⟩
-  · let y : Fin 8 → ℤ := fun k =>
-      if k = i then (if s1 then 2 else -2)
-      else if k = j then (if s2 then 2 else -2)
-      else 0
-    refine ⟨y, fun k => ?_, Or.inl fun k => ?_, ?_⟩
-    · simp only [intRoot, WithLp.ofLp_toLp, y]
-      split_ifs <;> norm_num
-    · simp only [y]
-      split_ifs <;> decide
-    · have hsum : ∑ k : Fin 8, y k = (if s1 then 2 else -2) + (if s2 then 2 else -2) := by
-        rw [Finset.sum_eq_add i j hij.ne]
-        · simp [y, hij.ne']
-        · intro k _ hki
-          simp [y, hki.1, hki.2]
-        · simp
-        · simp
-      rw [hsum]
-      cases s1 <;> cases s2 <;> decide
-  · rw [EuclideanSpace.norm_sq_eq, Finset.sum_eq_add i j hij.ne]
-    · cases s1 <;> cases s2 <;> simp [intRoot, hij.ne'] <;> norm_num
-    · intro k _ hki
-      simp [intRoot, hki.1, hki.2]
-    · simp
-    · simp
-
-private lemma sum_sign7_eq_seven_sub_two_mul (t : Fin 7 → Bool) (f : Fin 7 → ℤ)
-    (hf : ∀ j : Fin 7, f j = if t j then 1 else -1) :
-    ∑ j : Fin 7, f j = (7 : ℤ) - 2 * ((Finset.univ.filter fun j : Fin 7 => !t j).card : ℤ) := by
-  have hpart : ∀ j : Fin 7, f j = 1 - 2 * (if !t j then (1 : ℤ) else 0) := by
-    intro j
-    rw [hf j]
-    cases t j <;> decide
-  simp_rw [hpart, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin,
-    ← Finset.mul_sum, Finset.sum_boole]
+private lemma sum_sign8_eq (s : Fin 8 → Bool) :
+    ∑ k : Fin 8, (if s k then (-1 : ℤ) else 1) =
+      8 - 2 * ((Finset.univ.filter fun k => s k).card : ℤ) := by
+  have h (k : Fin 8) : (if s k then (-1 : ℤ) else 1) = 1 - 2 * (if s k then (1 : ℤ) else 0) := by
+    cases s k <;> decide
+  simp_rw [h, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_fin, ← Finset.mul_sum,
+    Finset.sum_boole]
   ring
 
-private lemma e8HalfRoots_subset :
-    ∀ x ∈ e8HalfRoots, x ∈ e8Lattice ∧ ‖x‖ ^ 2 = 2 := by
-  intro x hx
-  rw [e8HalfRoots, Finset.mem_map] at hx
-  rcases hx with ⟨t, -, rfl⟩
-  dsimp only [Function.Embedding.coeFn_mk]
-  refine ⟨?_, ?_⟩
-  · let y : Fin 8 → ℤ := fun i => if halfSign t i then 1 else -1
-    refine ⟨y, fun i => ?_, Or.inr fun i => ?_, ?_⟩
-    · simp only [halfRoot, y]; split_ifs <;> norm_num
-    · simp only [y]; split_ifs <;> decide
-    · let neg7 := (Finset.univ.filter fun j : Fin 7 => !t j).card
-      have hsum7 : ∑ j : Fin 7, y ⟨j.val, by omega⟩ = (7 : ℤ) - 2 * neg7 :=
-        sum_sign7_eq_seven_sub_two_mul t _ fun j => by simp [y, halfSign, j.isLt]
-      have h8 : ∑ i : Fin 8, y i = (∑ j : Fin 7, y ⟨j.val, by omega⟩) + y 7 := by
-        rw [Fin.sum_univ_castSucc]; rfl
-      have hy7 : y 7 = if neg7 % 2 = 0 then 1 else -1 := by simp [y, halfSign, neg7]
-      rw [h8, hsum7, hy7]
-      rcases Nat.mod_two_eq_zero_or_one neg7 with hm | hm
-      · simp only [hm, ↓reduceIte]
-        exact ⟨2 - (neg7 / 2 : ℤ), by omega⟩
-      · simp only [hm, one_ne_zero, ↓reduceIte]
-        exact ⟨1 - (neg7 / 2 : ℤ), by omega⟩
-  · rw [EuclideanSpace.norm_sq_eq]
-    have hterm : ∀ i : Fin 8, (halfRoot t).ofLp i ^ 2 = (1 / 4 : ℝ) := fun i => by
-      dsimp [halfRoot]
-      split_ifs <;> norm_num
-    simp [hterm]
-    norm_num
+private lemma sum_ite_pair8 {α : Type*} [AddCommMonoid α] {i j : Fin 8} (hij : i ≠ j) (a b : α) :
+    (∑ k : Fin 8, if k = i then a else if k = j then b else 0) = a + b := by
+  rw [Finset.sum_eq_add i j hij]
+  · simp [hij.symm]
+  · exact fun _ _ h => by simp [h.1, h.2]
+  all_goals simp
 
-private lemma intRoot_mem_of_pair {x : EuclideanSpace ℝ (Fin 8)} {z : Fin 8 → ℤ} {a b : Fin 8}
-    (hab : a ≠ b) (hza : z a = 1 ∨ z a = -1) (hzb : z b = 1 ∨ z b = -1)
-    (hrest : ∀ k, k ≠ a → k ≠ b → z k = 0) (hx : ∀ k, x.ofLp k = (z k : ℝ)) :
-    x ∈ e8IntRoots := by
-  wlog hlt : a < b generalizing a b
-  · exact this hab.symm hzb hza (fun k h1 h2 => hrest k h2 h1)
-      (lt_of_le_of_ne (not_lt.mp hlt) hab.symm)
-  rw [e8IntRoots, Finset.mem_map]
-  refine ⟨⟨⟨(a, b), hlt⟩, (decide (z a = 1), decide (z b = 1))⟩, Finset.mem_univ _, ?_⟩
-  ext k
-  rw [hx k]
-  simp only [Function.Embedding.coeFn_mk, Function.uncurry, intRoot, WithLp.ofLp_toLp]
-  by_cases h1 : k = a
-  · subst h1
-    simp only [↓reduceIte]
-    rcases hza with h | h
-    · rw [h]; simp only [decide_true, ↓reduceIte, Int.cast_one]
-    · rw [h]; simp only [show decide ((-1 : ℤ) = 1) = false by decide, Bool.false_eq_true,
-        ↓reduceIte, Int.cast_neg, Int.cast_one]
-  · by_cases h2 : k = b
-    · subst h2
-      simp only [h1, ↓reduceIte]
-      rcases hzb with h | h
-      · rw [h]; simp only [decide_true, ↓reduceIte, Int.cast_one]
-      · rw [h]; simp only [show decide ((-1 : ℤ) = 1) = false by decide, Bool.false_eq_true,
-          ↓reduceIte, Int.cast_neg, Int.cast_one]
-    · simp only [h1, h2, ↓reduceIte, hrest k h1 h2, Int.cast_zero]
+private lemma norm_sq_toLp_fin8 (f : Fin 8 → ℝ) :
+    ‖WithLp.toLp 2 f‖ ^ 2 = ∑ k : Fin 8, f k ^ 2 := by
+  rw [EuclideanSpace.norm_sq_eq]
+  exact Finset.sum_congr rfl fun k _ => by rw [Real.norm_eq_abs, sq_abs, WithLp.ofLp_toLp]
 
-private lemma mem_e8IntRoots_of_even {x : EuclideanSpace ℝ (Fin 8)} {y : Fin 8 → ℤ}
-    (hy : ∀ i, x i = (y i : ℝ) / 2) (heven : ∀ i, Even (y i)) (hnorm : ∑ i, y i ^ 2 = 8) :
-    x ∈ e8IntRoots := by
-  let z : Fin 8 → ℤ := fun i => y i / 2
-  have hyz (i : Fin 8) : y i = 2 * z i := by
-    obtain ⟨a, ha⟩ := heven i
-    have : z i = a := by dsimp [z]; omega
-    rw [this, ha]; ring
-  have hzsq : ∑ i : Fin 8, z i ^ 2 = 2 := by
-    have : ∑ i : Fin 8, y i ^ 2 = 4 * ∑ i : Fin 8, z i ^ 2 := by
-      rw [Finset.mul_sum]
-      exact Finset.sum_congr rfl fun i _ => by rw [hyz i]; ring
-    omega
-  have hz_abs (i : Fin 8) : z i = 0 ∨ z i = 1 ∨ z i = -1 := by
-    have hle : z i ^ 2 ≤ 2 :=
-      (Finset.single_le_sum (fun j _ => sq_nonneg (z j)) (Finset.mem_univ i)).trans hzsq.le
-    have hhi : z i < 2 := by nlinarith
-    have hlo : -2 < z i := by nlinarith
-    omega
-  have hex : ∃ i : Fin 8, z i ≠ 0 := by
-    by_contra h0
-    have h0' : ∀ i : Fin 8, z i = 0 := fun i => not_not.mp fun hi => h0 ⟨i, hi⟩
-    simp [h0'] at hzsq
-  obtain ⟨i₀, hi₀⟩ := hex
-  have hi₀_pm : z i₀ = 1 ∨ z i₀ = -1 := (hz_abs i₀).resolve_left hi₀
-  have hother : ∑ j ∈ Finset.univ.erase i₀, z j ^ 2 = 1 := by
-    have hi₀sq : z i₀ ^ 2 = 1 := by rcases hi₀_pm with h | h <;> simp [h]
-    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ i₀)] at hzsq
-    omega
-  have hex2 : ∃ j₀ ∈ Finset.univ.erase i₀, z j₀ ≠ 0 := by
-    by_contra h0
-    have h0' : ∀ j ∈ Finset.univ.erase i₀, z j = 0 := fun j hj =>
-      not_not.mp fun hnz => h0 ⟨j, hj, hnz⟩
-    have : ∑ j ∈ Finset.univ.erase i₀, z j ^ 2 = 0 :=
-      Finset.sum_eq_zero fun j hj => by simp [h0' j hj]
-    omega
-  obtain ⟨j₀, hj₀mem, hj₀⟩ := hex2
-  have hj₀ne : j₀ ≠ i₀ := (Finset.mem_erase.mp hj₀mem).1
-  have hj₀_pm : z j₀ = 1 ∨ z j₀ = -1 := (hz_abs j₀).resolve_left hj₀
-  have hrest : ∀ k : Fin 8, k ≠ i₀ → k ≠ j₀ → z k = 0 := by
-    intro k hki hkj
-    have hrem : ∑ j ∈ (Finset.univ.erase i₀).erase j₀, z j ^ 2 = 0 := by
-      have hj₀sq : z j₀ ^ 2 = 1 := by rcases hj₀_pm with h | h <;> simp [h]
-      rw [← Finset.add_sum_erase _ _ hj₀mem] at hother
-      omega
-    have hkmem : k ∈ (Finset.univ.erase i₀).erase j₀ :=
-      Finset.mem_erase.mpr ⟨hkj, Finset.mem_erase.mpr ⟨hki, Finset.mem_univ k⟩⟩
-    have hksq : z k ^ 2 = 0 := by
-      have hle := Finset.single_le_sum (fun j _ => sq_nonneg (z j)) hkmem
-      have hnn := sq_nonneg (z k)
-      omega
-    exact sq_eq_zero_iff.mp hksq
-  refine intRoot_mem_of_pair hj₀ne.symm hi₀_pm hj₀_pm hrest fun k => ?_
-  have hxk : x.ofLp k = (y k : ℝ) / 2 := hy k
-  rw [hxk, hyz k]
-  push_cast
-  ring
-
-private lemma mem_e8HalfRoots_of_odd {x : EuclideanSpace ℝ (Fin 8)} {y : Fin 8 → ℤ}
-    (hy : ∀ i, x i = (y i : ℝ) / 2) (hodd : ∀ i, Odd (y i))
-    (hsum : (4 : ℤ) ∣ ∑ i, y i) (hnorm : ∑ i, y i ^ 2 = 8) :
-    x ∈ e8HalfRoots := by
-  have hy_one_le (i : Fin 8) : 1 ≤ y i ^ 2 := by
-    obtain ⟨a, ha⟩ := hodd i
-    rcases lt_or_gt_of_ne (by omega : y i ≠ 0) with h | h <;> nlinarith
-  have hy_pm (i : Fin 8) : y i = 1 ∨ y i = -1 := by
-    have hsum_ge : 7 + y i ^ 2 ≤ ∑ j : Fin 8, y j ^ 2 := by
-      have h7 : (7 : ℤ) ≤ ∑ j ∈ Finset.univ.erase i, y j ^ 2 := by
-        have := Finset.sum_le_sum (f := fun _ : Fin 8 => (1 : ℤ))
-          (g := fun j => y j ^ 2) (s := Finset.univ.erase i) fun j _ => hy_one_le j
-        simpa [Finset.card_erase_of_mem (Finset.mem_univ i)] using this
-      rw [← Finset.add_sum_erase _ _ (Finset.mem_univ i)]
-      omega
-    have : y i ^ 2 = 1 := by have := hy_one_le i; omega
-    exact eq_or_eq_neg_of_sq_eq_sq (y i) 1 (by linarith)
-  let t : Fin 7 → Bool := fun j => decide (y ⟨j.val, by omega⟩ = 1)
-  rw [e8HalfRoots, Finset.mem_map]
-  refine ⟨t, Finset.mem_univ _, ?_⟩
-  dsimp only [Function.Embedding.coeFn_mk]
-  let neg7 := (Finset.univ.filter fun j : Fin 7 => !t j).card
-  have hsum7 : ∑ j : Fin 7, y ⟨j.val, by omega⟩ = (7 : ℤ) - 2 * neg7 :=
-    sum_sign7_eq_seven_sub_two_mul t _ fun j => by
-      rcases hy_pm ⟨j.val, by omega⟩ with h | h <;> simp [t, h]
-  have hsum8 : ∑ i : Fin 8, y i = (∑ j : Fin 7, y ⟨j.val, by omega⟩) + y 7 := by
-    rw [Fin.sum_univ_castSucc]; rfl
-  rw [hsum8, hsum7] at hsum
-  have hy7_eq : y 7 = if neg7 % 2 = 0 then 1 else -1 := by
-    rcases hy_pm 7 with h | h <;> rw [h] at hsum ⊢
-    · simp [show neg7 % 2 = 0 by omega]
-    · simp [show neg7 % 2 ≠ 0 by omega]
-  ext i
-  have hxi : x.ofLp i = (y i : ℝ) / 2 := hy i
-  rw [hxi]
-  rcases lt_or_ge i.val 7 with hi7 | hi7
-  · simp only [halfRoot, halfSign, hi7, ↓reduceDIte]
-    rcases hy_pm i with h | h
-    · have ht : t ⟨i.val, hi7⟩ = true := by simp [t, h]
-      simp [ht, h]
-    · have ht : t ⟨i.val, hi7⟩ = false := by simp [t, h]
-      simp [ht, h]
-  · have hi_eq : i = 7 := Fin.ext (by omega)
-    subst hi_eq
-    have h7 : (halfRoot t).ofLp 7 = if neg7 % 2 = 0 then (1 / 2 : ℝ) else -1 / 2 := by
-      simp [halfRoot, halfSign, neg7]
-    rw [h7, hy7_eq]
-    split_ifs <;> norm_num
+private lemma e8Roots_subset {x : EuclideanSpace ℝ (Fin 8)} (hx : x ∈ e8Roots) :
+    x ∈ e8Lattice ∧ ‖x‖ ^ 2 = 2 := by
+  rw [e8Roots_eq_union, Finset.mem_union] at hx
+  rcases hx with hx | hx
+  · obtain ⟨i, j, hij, s₁, s₂, rfl⟩ := mem_e8IntRoots_iff.mp hx
+    refine ⟨mem_e8Lattice_iff.mpr ⟨Or.inl fun k => ⟨if k = i then (if s₁ then 1 else -1)
+        else if k = j then (if s₂ then 1 else -1) else 0,
+        by dsimp; split_ifs <;> simp⟩,
+      ⟨if s₁ = s₂ then (if s₁ then 1 else -1) else 0, by
+        cases s₁ <;> cases s₂ <;> simp [sum_ite_pair8 hij.ne] <;> norm_num⟩⟩, ?_⟩
+    cases s₁ <;> cases s₂ <;>
+      simp [norm_sq_toLp_fin8, apply_ite (· ^ (2 : ℕ)), sum_ite_pair8 hij.ne] <;> norm_num
+  · obtain ⟨s, hpar, rfl⟩ := mem_e8HalfRoots_iff.mp hx
+    refine ⟨⟨fun k => if s k then -1 else 1, fun k => by dsimp; cases s k <;> norm_num,
+      Or.inr fun k => by dsimp; cases s k <;> decide, by rw [sum_sign8_eq]; omega⟩, ?_⟩
+    simp [norm_sq_toLp_fin8, apply_ite (· ^ (2 : ℕ))]; norm_num
 
 /-- Every vector in `e8Roots` lies in `e8Lattice` and has squared norm `2`, and conversely every
 vector of `e8Lattice` with squared norm `2` belongs to `e8Roots`. -/
 theorem mem_e8Roots_iff {x : EuclideanSpace ℝ (Fin 8)} :
     x ∈ e8Roots ↔ x ∈ e8Lattice ∧ ‖x‖ ^ 2 = 2 := by
-  constructor
-  · intro hx
-    rw [e8Roots, Finset.mem_disjUnion] at hx
-    rcases hx with hx | hx
-    · exact e8IntRoots_subset x hx
-    · exact e8HalfRoots_subset x hx
-  · rintro ⟨⟨y, hy, hp, hsum⟩, hnorm⟩
-    have hnorm_y : ∑ i : Fin 8, y i ^ 2 = 8 := by
-      rw [norm_sq_half_coords hy] at hnorm
-      exact_mod_cast (by linarith : ((∑ i : Fin 8, y i ^ 2 : ℤ) : ℝ) = 8)
-    rw [e8Roots, Finset.mem_disjUnion]
-    rcases hp with heven | hodd
-    · exact Or.inl (mem_e8IntRoots_of_even hy heven hnorm_y)
-    · exact Or.inr (mem_e8HalfRoots_of_odd hy hodd hsum hnorm_y)
+  refine ⟨e8Roots_subset, ?_⟩
+  rintro ⟨⟨y, hy, hp, hsum⟩, hnorm⟩
+  have hnorm_y : ∑ i : Fin 8, y i ^ 2 = 8 := by
+    rw [norm_sq_half_coords hy] at hnorm
+    exact_mod_cast (by linarith : ((∑ i : Fin 8, y i ^ 2 : ℤ) : ℝ) = 8)
+  rw [e8Roots_eq_union, Finset.mem_union]
+  rcases hp with heven | hodd
+  · choose z hyz using fun i => even_iff_two_dvd.mp (heven i)
+    have hzsq : ∑ i : Fin 8, z i ^ 2 = 2 := by
+      simp_rw [hyz, mul_pow, ← Finset.mul_sum] at hnorm_y; omega
+    let S := Finset.univ.filter fun i : Fin 8 => z i ≠ 0
+    have hz_pm {i : Fin 8} (hi : z i ≠ 0) : z i = 1 ∨ z i = -1 := by
+      have hle := Finset.single_le_sum (fun j _ => sq_nonneg (z j)) (Finset.mem_univ i)
+      have : z i < 2 ∧ -2 < z i := ⟨by nlinarith [hzsq], by nlinarith [hzsq]⟩; omega
+    have hsumS : (S.card : ℤ) = 2 := by
+      rw [← hzsq, ← Finset.sum_subset (s₁ := S) (Finset.filter_subset _ _)
+        fun i _ hi => by simp_all [S]]
+      simpa using Finset.sum_congr rfl fun i hi => show (1 : ℤ) = z i ^ 2 from
+        by rcases hz_pm (Finset.mem_filter.mp hi).2 with h | h <;> simp [h]
+    obtain ⟨a, b, hab, hSab⟩ := Finset.card_eq_two.mp (by exact_mod_cast hsumS)
+    have hSab' : S = {min a b, max a b} := by cases le_total a b <;> simp [*, Finset.pair_comm]
+    refine Or.inl (mem_e8IntRoots_iff.mpr ⟨min a b, max a b, min_lt_max.mpr hab,
+      decide (z (min a b) = 1), decide (z (max a b) = 1), ?_⟩)
+    ext k
+    rw [hy k, hyz k, WithLp.ofLp_toLp]
+    by_cases hk : k ∈ S
+    · rcases (by simpa [hSab'] using hk : k = min a b ∨ k = max a b) with rfl | rfl <;>
+        rcases hz_pm (Finset.mem_filter.mp hk).2 with h | h <;>
+        simp [h, (min_lt_max.mpr hab).ne']
+    · have hne : k ≠ min a b ∧ k ≠ max a b := by simpa [hSab'] using hk
+      simp [hne.1, hne.2, show z k = 0 by simpa [S] using hk]
+  · have hy_sq := (Finset.sum_eq_sum_iff_of_le (s := Finset.univ) (f := fun _ => (1 : ℤ))
+      (g := fun i => y i ^ 2) fun i _ => Int.add_one_le_iff.mpr
+        (sq_pos_of_ne_zero (fun h => by simpa [h] using hodd i))).mp
+      (by simpa using hnorm_y.symm)
+    let s : Fin 8 → Bool := fun k => decide (y k = -1)
+    have hys (k : Fin 8) : y k = if s k then -1 else 1 := by
+      rcases eq_or_eq_neg_of_sq_eq_sq (y k) 1
+        (by simpa using (hy_sq k (Finset.mem_univ k)).symm) with h | h <;> simp [s, h]
+    have hpar : (Finset.univ.filter fun k => s k).card % 2 = 0 := by
+      have h8 : ∑ k : Fin 8, y k = 8 - 2 * ((Finset.univ.filter fun k => s k).card : ℤ) :=
+        (Finset.sum_congr rfl fun k _ => hys k).trans (sum_sign8_eq s)
+      omega
+    refine Or.inr (mem_e8HalfRoots_iff.mpr ⟨s, hpar, ?_⟩)
+    ext k
+    rw [hy k, hys k, WithLp.ofLp_toLp]
+    cases s k <;> norm_num
 
 /-- The kissing number `240` of `E₈` equals the normalized weight-`4` Eisenstein coefficient
 `e₄(1)`. -/
@@ -1572,52 +1280,22 @@ private example :
 
 private example :
     (WithLp.toLp 2 ![1, 0, 0, 0, 0, 0, 0, 0] : EuclideanSpace ℝ (Fin 8)) ∉ e8Lattice := by
-  rintro ⟨y, hy, -, h4⟩
-  have h0 : y 0 = 2 := by
-    have h := hy 0
-    norm_num at h
-    exact_mod_cast (by linarith : (y 0 : ℝ) = 2)
-  have hrest (i : Fin 8) (hi : i ≠ 0) : y i = 0 := by
-    have h := hy i
-    have hi0 : (WithLp.toLp 2 ![1, 0, 0, 0, 0, 0, 0, 0] : EuclideanSpace ℝ (Fin 8)) i = 0 := by
-      fin_cases i
-      · exact absurd rfl hi
-      all_goals norm_num
-    rw [hi0, eq_comm, div_eq_zero_iff] at h
-    rcases h with h | h
-    · exact Int.cast_eq_zero.mp h
-    · norm_num at h
-  have hsum : ∑ i : Fin 8, y i = 2 := by
-    rw [Fin.sum_univ_eight, h0, hrest 1 (by decide), hrest 2 (by decide), hrest 3 (by decide),
-      hrest 4 (by decide), hrest 5 (by decide), hrest 6 (by decide), hrest 7 (by decide)]
-    norm_num
-  rw [hsum] at h4
-  norm_num at h4
+  intro h
+  obtain ⟨-, s, hs⟩ := mem_e8Lattice_iff.mp h
+  rw [Fin.sum_univ_eight] at hs
+  norm_num at hs
+  have hs' : (1 : ℤ) = 2 * s := by exact_mod_cast hs
+  omega
 
 private example :
     (WithLp.toLp 2 ![-1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2] :
       EuclideanSpace ℝ (Fin 8)) ∉ e8Lattice := by
-  rintro ⟨y, hy, -, h4⟩
-  have hy0 : y 0 = -1 := by
-    have h := hy 0
-    norm_num at h
-    exact_mod_cast (by linarith : (y 0 : ℝ) = -1)
-  have hy_pos (i : Fin 8) (hi : i ≠ 0) : y i = 1 := by
-    have h : (WithLp.toLp 2 ![-1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2] :
-        EuclideanSpace ℝ (Fin 8)).ofLp i = (y i : ℝ) / 2 := hy i
-    have hi1 : (WithLp.toLp 2 ![-1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2, 1 / 2] :
-        EuclideanSpace ℝ (Fin 8)).ofLp i = 1 / 2 := by
-      fin_cases i
-      · exact absurd rfl hi
-      all_goals norm_num
-    rw [hi1] at h
-    exact_mod_cast (by linarith : (y i : ℝ) = 1)
-  have hsum : ∑ i : Fin 8, y i = 6 := by
-    rw [Fin.sum_univ_eight, hy0, hy_pos 1 (by decide), hy_pos 2 (by decide), hy_pos 3 (by decide),
-      hy_pos 4 (by decide), hy_pos 5 (by decide), hy_pos 6 (by decide), hy_pos 7 (by decide)]
-    norm_num
-  rw [hsum] at h4
-  norm_num at h4
+  intro h
+  obtain ⟨-, s, hs⟩ := mem_e8Lattice_iff.mp h
+  rw [Fin.sum_univ_eight] at hs
+  norm_num at hs
+  have hs' : (3 : ℤ) = 2 * s := by exact_mod_cast hs
+  omega
 
 private example :
     let v : EuclideanSpace ℝ (Fin 8) := WithLp.toLp 2 ![2, 0, 0, 0, 0, 0, 0, 0]
