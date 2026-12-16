@@ -51,6 +51,7 @@ proof of [LenstraLenstraLovasz1982], (1.11). None of these statements assumes li
 * `InnerProductSpace.det_gram_eq_prod_norm_gramSchmidt_sq`: `det (gram f) = ∏ ‖f*ᵢ‖²`.
 * `InnerProductSpace.exists_norm_gramSchmidt_le_of_mem_span_int`: nonzero integer combinations
   are at least as long as some `f*ᵢ`.
+* `Cslib.ForMathlib.Matrix.gram_linearCombination`: Gram matrix of linear combinations.
 
 ## References
 
@@ -358,3 +359,27 @@ theorem norm_sq_sub_eq_gramSchmidtProj_add {f : ι → E} {v : E}
 end RealProj
 
 end InnerProductSpace
+
+section GramLinearCombination
+
+open scoped Matrix RealInnerProductSpace
+
+namespace Cslib.ForMathlib.Matrix
+
+/-- Gram matrix of linear combinations:
+`Matrix.gram ℝ (fun j => ∑ i, M i j • u i) = Mᵀ * Matrix.gram ℝ u * M`. -/
+theorem gram_linearCombination {E' : Type*} [NormedAddCommGroup E']
+    [InnerProductSpace ℝ E'] {ι κ : Type*} [Fintype ι]
+    (u : ι → E') (M : Matrix ι κ ℝ) :
+    Matrix.gram ℝ (fun j => ∑ i, M i j • u i) = Mᵀ * Matrix.gram ℝ u * M := by
+  ext j₁ j₂
+  rw [Matrix.gram_apply, sum_inner]
+  simp_rw [inner_sum, real_inner_smul_left, real_inner_smul_right]
+  rw [Matrix.mul_apply]
+  simp_rw [Matrix.mul_apply, Matrix.transpose_apply, Matrix.gram_apply, Finset.sum_mul]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
+
+end Cslib.ForMathlib.Matrix
+
+end GramLinearCombination
