@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Analysis.Lattice.RademacherShellAveraging
+public import CslibFrontier.Foundations.Geometry.Euclidean.RademacherShellAveraging
 public import CslibFrontier.Foundations.Geometry.Euclidean.SphericalDesign
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 
@@ -45,16 +45,18 @@ shell tuple sums, and the extremal spherical `7`-design theorem ([DelsarteGoetha
 ## References
 
 * P. Delsarte, J. M. Goethals, and J. J. Seidel, *Spherical codes and designs*, Geom. Dedicata 6
-  (1977), no. 3, 363–388 (`DelsarteGoethalsSeidel1977`).
+  (1977), no. 3, 363–388 ([DelsarteGoethalsSeidel1977]; bibliographic metadata only, internal
+  locators not inspected locally).
 * B. Venkov, *Réseaux et designs sphériques*, in *Réseaux euclidiens, designs sphériques et
-  formes modulaires*, Monogr. L'Enseign. Math. 37, Geneva, 2001, pp. 10–86 (`Venkov2001`).
+  formes modulaires*, Monogr. L'Enseign. Math. 37, Geneva, 2001, pp. 10–86 ([Venkov2001];
+  bibliographic metadata only, internal locators not inspected locally).
 -/
 
 public section
 
 namespace Cslib.ForMathlib.ZLattice
 
-open Cslib.ForMathlib.SphericalDesign
+open Cslib.BitString Cslib.ForMathlib.SphericalDesign
 open scoped BigOperators
 
 section MultinomialPairing
@@ -1196,13 +1198,13 @@ theorem disjoint_dTypeRoots_blockSignShell {d : ℕ} (ℬ : Finset (Finset (Fin 
   intro v hv₁ hv₂
   rcases mem_dTypeRoots_iff.mp hv₁ with ⟨i, j, hij, b₁, _, rfl⟩
   rcases mem_blockSignShell_iff.mp hv₂ with ⟨B, _, T, _, heq⟩
-  have hi : (dTypeVec i j (rademacherSign b₁ * c) (rademacherSign _ * c)) i =
+  have hi : (dTypeVec i j (signVal b₁ * c) (signVal _ * c)) i =
       (signedBlockVec α B T) i :=
     congr_arg (fun w : EuclideanSpace ℝ (Fin d) => w i) heq.symm
   simp only [dTypeVec, hij.ne, ↓reduceIte, add_zero, signedBlockVec] at hi
-  have h1 : |rademacherSign b₁ * c| = |c| := by
+  have h1 : |signVal b₁ * c| = |c| := by
     cases b₁ <;>
-      simp only [rademacherSign_false, rademacherSign_true, one_mul, neg_one_mul, abs_neg]
+      simp only [signVal_false, signVal_true, one_mul, neg_one_mul, abs_neg]
   have h2 : |(if i ∈ B then (if i ∈ T then -α else α) else 0)| ≤ |α| := by
     split_ifs <;> simp only [abs_neg, abs_zero, abs_nonneg, le_refl]
   linarith [congr_arg abs hi]
@@ -1213,8 +1215,8 @@ theorem dTypeRoots_neg_mem {d : ℕ} {c : ℝ} {v : EuclideanSpace ℝ (Fin d)}
   refine mem_dTypeRoots_iff.mpr ⟨i, j, hij, !b₁, !b₂, ?_⟩
   ext k
   simp only [PiLp.neg_apply, dTypeVec]
-  cases b₁ <;> cases b₂ <;> simp only [Bool.not_false, Bool.not_true, rademacherSign_false,
-    rademacherSign_true] <;> split_ifs <;> ring
+  cases b₁ <;> cases b₂ <;> simp only [Bool.not_false, Bool.not_true, signVal_false,
+    signVal_true] <;> split_ifs <;> ring
 
 /-- Splitting a sum over `blockSignShell ℬ α` into block sums over `evenSubsets B`. -/
 theorem sum_blockSignShell_eq {d : ℕ} (ℬ : Finset (Finset (Fin d))) (α : ℝ) (hα : α ≠ 0)
@@ -1691,9 +1693,9 @@ theorem mem_bw16MinShell_norm {v : EuclideanSpace ℝ (Fin 16)} (hv : v ∈ bw16
   unfold bw16MinShell at hv
   rw [Finset.mem_union, mem_dTypeRoots_iff] at hv
   rcases hv with ⟨i, j, hij, b₁, b₂, rfl⟩ | hv2
-  · rw [norm_dTypeVec hij.ne (by norm_num), ← sq_eq_sq₀ (mul_nonneg (Real.sqrt_nonneg _)
-      (by norm_num)) (Real.sqrt_nonneg _), mul_pow, Real.sq_sqrt (by norm_num),
-      Real.sq_sqrt (by norm_num)]
+  · rw [norm_dTypeVec hij.ne b₁ b₂, abs_of_nonneg (by norm_num),
+      ← sq_eq_sq₀ (mul_nonneg (Real.sqrt_nonneg _) (by norm_num)) (Real.sqrt_nonneg _),
+      mul_pow, Real.sq_sqrt (by norm_num), Real.sq_sqrt (by norm_num)]
     norm_num
   · unfold bw16Type2 at hv2
     rw [mem_blockSignShell_norm zero_le_one (fun _ hB => card_mem_bw16Blocks hB) hv2, mul_one]
@@ -1707,8 +1709,8 @@ theorem bw16MinShell_neg_mem {v : EuclideanSpace ℝ (Fin 16)} (hv : v ∈ bw16M
   · refine Or.inl ⟨i, j, hij, !b₁, !b₂, ?_⟩
     ext k
     simp only [PiLp.neg_apply, dTypeVec]
-    cases b₁ <;> cases b₂ <;> simp only [Bool.not_false, Bool.not_true, rademacherSign_false,
-      rademacherSign_true] <;> split_ifs <;> ring
+    cases b₁ <;> cases b₂ <;> simp only [Bool.not_false, Bool.not_true, signVal_false,
+      signVal_true] <;> split_ifs <;> ring
   · unfold bw16Type2 at hv2 ⊢
     exact Or.inr (blockSignShell_neg_mem (fun _ hB => card_mem_bw16Blocks hB) hv2)
 
@@ -1880,18 +1882,18 @@ section Witnesses
 
 private example :
     (∑ v ∈ bw16MinShell, (v 0 + v 1) ^ 6) = 46080 := by
-  let u : EuclideanSpace ℝ (Fin 16) := dTypeVec (0 : Fin 16) 1 (rademacherSign false * 1)
-    (rademacherSign false * 1)
+  let u : EuclideanSpace ℝ (Fin 16) := dTypeVec (0 : Fin 16) 1 (signVal false * 1)
+    (signVal false * 1)
   have h01 : (0 : Fin 16) ≠ 1 := by decide
   have hmom := (isSphericalDesign_iff_zonalMoments bw16MinShell_nonempty
     (Real.sqrt_pos.mpr (by norm_num)) (fun _ hv => mem_bw16MinShell_norm hv)).1
     isSphericalDesign_bw16MinShell 6 (by norm_num) u
   have hinner : ∀ v : EuclideanSpace ℝ (Fin 16), v 0 + v 1 = inner ℝ u v := fun v => by
     dsimp only [u]
-    rw [real_inner_comm, inner_dTypeVec v h01]
-    simp [rademacherSign]
+    rw [real_inner_comm, inner_dTypeVec v 0 1]
+    simp [signVal]
   have hu6 : ‖u‖ ^ 6 = 8 := by
-    have hu : ‖u‖ = Real.sqrt 2 := (norm_dTypeVec h01 zero_le_one false false).trans (mul_one _)
+    have hu : ‖u‖ = Real.sqrt 2 := (norm_dTypeVec h01 false false).trans (by simp)
     rw [show ‖u‖ ^ 6 = (‖u‖ ^ 2) ^ 3 by ring, hu, Real.sq_sqrt (by norm_num)]
     norm_num
   rw [Finset.sum_congr rfl fun v _ => by rw [hinner v], hmom, bw16MinShell_card, hu6]

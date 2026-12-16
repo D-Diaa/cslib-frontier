@@ -9,8 +9,10 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Lattice.ExtremalSphericalDesigns
+public import CslibFrontier.Foundations.Data.BitString.Sign
 public import CslibFrontier.Foundations.Data.Code.TietavainenPerfectCodesAndGolay.Basic
 public import CslibFrontier.Foundations.Data.Code.TietavainenPerfectCodesAndGolay.BinaryGolay
+public import CslibFrontier.Foundations.Geometry.Euclidean.RademacherShellAveraging
 public import CslibFrontier.Foundations.Geometry.Euclidean.SphericalDesign
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 
@@ -43,16 +45,18 @@ of the Leech lattice `Λ_{24}` (`t^* = 12`).
 ## References
 
 * P. Delsarte, J. M. Goethals, and J. J. Seidel, *Spherical codes and designs*, Geom. Dedicata 6
-  (1977), no. 3, 363–388 (`DelsarteGoethalsSeidel1977`).
+  (1977), no. 3, 363–388 ([DelsarteGoethalsSeidel1977]; bibliographic metadata only, internal
+  locators not inspected locally).
 * B. Venkov, *Réseaux et designs sphériques*, in *Réseaux euclidiens, designs sphériques et
-  formes modulaires*, Monogr. L'Enseign. Math. 37, Geneva, 2001, pp. 10–86 (`Venkov2001`).
+  formes modulaires*, Monogr. L'Enseign. Math. 37, Geneva, 2001, pp. 10–86 ([Venkov2001];
+  bibliographic metadata only, internal locators not inspected locally).
 -/
 
 public section
 
 namespace Cslib.ForMathlib.ZLattice
 
-open Cslib.Code.TietavainenGolay Cslib.ForMathlib.SphericalDesign
+open Cslib.BitString Cslib.Code.TietavainenGolay Cslib.ForMathlib.SphericalDesign
 open scoped BigOperators
 
 section SteinerGolay
@@ -282,14 +286,14 @@ theorem card_golayOctads_superset_eval (T : Finset (Fin 24)) (hT : T.card ≤ 5)
     | (rw [h52, h212] at h; omega)
 
 private theorem rademacherSign_zmod2 (x : ZMod 2) :
-    rademacherSign (decide (x ≠ 0)) = if x = 0 then (1 : ℝ) else (-1 : ℝ) := by
+    signVal (decide (x ≠ 0)) = if x = 0 then (1 : ℝ) else (-1 : ℝ) := by
   rcases zmod2_cases x with rfl | rfl
-  · simp only [ne_eq, not_true_eq_false, decide_false, rademacherSign_false, ↓reduceIte]
+  · simp only [ne_eq, not_true_eq_false, decide_false, signVal_false, ↓reduceIte]
   · have h10 : (1 : ZMod 2) ≠ 0 := by decide
-    rw [decide_eq_true h10, rademacherSign_true, ite_eq_right h10]
+    rw [decide_eq_true h10, signVal_true, ite_eq_right h10]
 
 private theorem prod_rademacherSign_eq_paritySum (S : Finset (Fin 24)) (c : Fin 24 → ZMod 2) :
-    (∏ j ∈ S, rademacherSign (decide (c j ≠ 0))) =
+    (∏ j ∈ S, signVal (decide (c j ≠ 0))) =
       if ∑ j ∈ S, c j = 0 then (1 : ℝ) else (-1 : ℝ) := by
   classical
   induction S using Finset.induction_on with
@@ -303,9 +307,9 @@ private theorem prod_rademacherSign_eq_paritySum (S : Finset (Fin 24)) (c : Fin 
         simp only [hca, hs, add_zero, zero_add, h10, h11, ↓reduceIte] <;> norm_num
 
 private theorem prod_rademacherSign_add (S : Finset (Fin 24)) (c₁ c₂ : Fin 24 → ZMod 2) :
-    (∏ j ∈ S, rademacherSign (decide ((c₁ + c₂) j ≠ 0))) =
-      (∏ j ∈ S, rademacherSign (decide (c₁ j ≠ 0))) *
-        (∏ j ∈ S, rademacherSign (decide (c₂ j ≠ 0))) := by
+    (∏ j ∈ S, signVal (decide ((c₁ + c₂) j ≠ 0))) =
+      (∏ j ∈ S, signVal (decide (c₁ j ≠ 0))) *
+        (∏ j ∈ S, signVal (decide (c₂ j ≠ 0))) := by
   rw [← Finset.prod_mul_distrib]
   refine Finset.prod_congr rfl fun j _ => ?_
   rw [rademacherSign_zmod2, rademacherSign_zmod2, rademacherSign_zmod2]
@@ -346,7 +350,7 @@ theorem golay_indicator_not_mem {S : Finset (Fin 24)} (hS : S.card ≤ 11) (hSne
 
 /-- Binary Golay character sum over `golayCodewords` for any subset `S` with `|S| ≤ 11`. -/
 theorem sum_golay_prod_rademacherSign {S : Finset (Fin 24)} (hS : S.card ≤ 11) :
-    (∑ c ∈ golayCodewords, ∏ j ∈ S, rademacherSign (decide (c j ≠ 0))) =
+    (∑ c ∈ golayCodewords, ∏ j ∈ S, signVal (decide (c j ≠ 0))) =
       if S = ∅ ∨ S ∈ golayOctads then (4096 : ℝ) else 0 := by
   classical
   let w : Fin 24 → ZMod 2 := fun i => if i ∈ S then 1 else 0
@@ -354,7 +358,7 @@ theorem sum_golay_prod_rademacherSign {S : Finset (Fin 24)} (hS : S.card ≤ 11)
     simp only [dotProduct, w, mul_ite, mul_one, mul_zero, Finset.sum_ite_mem, Finset.univ_inter]
   by_cases hSO : S = ∅ ∨ S ∈ golayOctads
   · rw [ite_eq_left hSO]
-    have hconst : ∀ c ∈ golayCodewords, (∏ j ∈ S, rademacherSign (decide (c j ≠ 0))) = 1 :=
+    have hconst : ∀ c ∈ golayCodewords, (∏ j ∈ S, signVal (decide (c j ≠ 0))) = 1 :=
       fun c hc => by
         rw [prod_rademacherSign_eq_paritySum]
         rcases hSO with rfl | hOct
@@ -380,10 +384,10 @@ theorem sum_golay_prod_rademacherSign {S : Finset (Fin 24)} (hS : S.card ≤ 11)
     rcases extBinaryGolay24_properties with ⟨_, hdual, _⟩
     obtain ⟨c₀, hc₀⟩ := not_forall.mp fun h => hw_not ((hdual w).mp h)
     rcases not_imp.mp hc₀ with ⟨hc₀G, hc₀_ne⟩
-    have hc₀_val : (∏ j ∈ S, rademacherSign (decide (c₀ j ≠ 0))) = (-1 : ℝ) := by
+    have hc₀_val : (∏ j ∈ S, signVal (decide (c₀ j ≠ 0))) = (-1 : ℝ) := by
       rw [prod_rademacherSign_eq_paritySum, ← hdot c₀, ite_eq_right hc₀_ne]
-    have hshift : (∑ c ∈ golayCodewords, ∏ j ∈ S, rademacherSign (decide (c j ≠ 0))) =
-        -(∑ c ∈ golayCodewords, ∏ j ∈ S, rademacherSign (decide (c j ≠ 0))) := by
+    have hshift : (∑ c ∈ golayCodewords, ∏ j ∈ S, signVal (decide (c j ≠ 0))) =
+        -(∑ c ∈ golayCodewords, ∏ j ∈ S, signVal (decide (c j ≠ 0))) := by
       conv_lhs =>
         rw [← Finset.sum_bijective (fun c => c₀ + c)
           ⟨fun _ _ h => add_left_cancel h, fun c => ⟨c₀ + c, funext fun i => by
@@ -410,7 +414,7 @@ private def coordMult24 {m : ℕ} (f : Fin m → Fin 24) (i : Fin 24) : ℕ :=
 `i₀`, having entry `± 3` at `i₀` and `± 1` elsewhere. -/
 @[expose] noncomputable def leechType3Vec (c : Fin 24 → ZMod 2) (i₀ : Fin 24) :
     EuclideanSpace ℝ (Fin 24) :=
-  WithLp.toLp 2 fun j => rademacherSign (decide (c j ≠ 0)) * (if j = i₀ then (-3 : ℝ) else 1)
+  WithLp.toLp 2 fun j => signVal (decide (c j ≠ 0)) * (if j = i₀ then (-3 : ℝ) else 1)
 
 /-- Type-II minimal vectors of `Λ_{24}` (`97152` vectors with `± 2` entries on Golay octads). -/
 @[expose, irreducible] noncomputable def leechType2 : Finset (EuclideanSpace ℝ (Fin 24)) :=
@@ -429,8 +433,8 @@ private theorem leechType3Vec_inj {c₁ c₂ : Fin 24 → ZMod 2} {i₁ i₂ : F
     by_contra hne
     have h1 := congr_arg abs (hc i₁)
     simp only [leechType3Vec, ↓reduceIte, hne, abs_mul] at h1
-    have hs : ∀ b : Bool, |rademacherSign b| = 1 := fun b => by
-      cases b <;> simp only [rademacherSign_false, rademacherSign_true, abs_one, abs_neg]
+    have hs : ∀ b : Bool, |signVal b| = 1 := fun b => by
+      cases b <;> simp only [signVal_false, signVal_true, abs_one, abs_neg]
     rw [hs, hs] at h1
     norm_num at h1
   subst hi
@@ -443,11 +447,11 @@ private theorem leechType3Vec_inj {c₁ c₂ : Fin 24 → ZMod 2} {i₁ i₂ : F
   · exact h1.trans h2.symm
   · have h10 : (1 : ZMod 2) ≠ 0 := by decide
     simp only [h1, h2, ne_eq, not_true_eq_false, decide_false, decide_eq_true h10,
-      rademacherSign_false, rademacherSign_true] at hrs
+      signVal_false, signVal_true] at hrs
     norm_num at hrs
   · have h10 : (1 : ZMod 2) ≠ 0 := by decide
     simp only [h1, h2, ne_eq, not_true_eq_false, decide_false, decide_eq_true h10,
-      rademacherSign_false, rademacherSign_true] at hrs
+      signVal_false, signVal_true] at hrs
     norm_num at hrs
   · exact h1.trans h2.symm
 
@@ -470,7 +474,7 @@ theorem leechType3_card : leechType3.card = 98304 := by
 private theorem abs_leechType3Vec_diag (c : Fin 24 → ZMod 2) (i₀ : Fin 24) :
     |(leechType3Vec c i₀) i₀| = 3 := by
   simp only [leechType3Vec, ↓reduceIte, abs_mul]
-  cases decide (c i₀ ≠ 0) <;> simp only [rademacherSign_false, rademacherSign_true] <;> norm_num
+  cases decide (c i₀ ≠ 0) <;> simp only [signVal_false, signVal_true] <;> norm_num
 
 private theorem disjoint_dTypeRoots_abs_three {d : ℕ} (S : Finset (EuclideanSpace ℝ (Fin d)))
     (hS : ∀ v ∈ S, ∃ i₀, |v i₀| = 3) : Disjoint (dTypeRoots d 4) S := by
@@ -481,10 +485,10 @@ private theorem disjoint_dTypeRoots_abs_three {d : ℕ} (S : Finset (EuclideanSp
   simp only [dTypeVec] at h3
   by_cases hi : i₀ = i
   · subst hi; rw [ite_eq_left rfl, ite_eq_right hij.ne, add_zero, abs_mul] at h3
-    cases b₁ <;> simp only [rademacherSign_false, rademacherSign_true] at h3 <;> norm_num at h3
+    cases b₁ <;> simp only [signVal_false, signVal_true] at h3 <;> norm_num at h3
   · by_cases hj : i₀ = j
     · subst hj; rw [ite_eq_right hij.ne.symm, ite_eq_left rfl, zero_add, abs_mul] at h3
-      cases b₂ <;> simp only [rademacherSign_false, rademacherSign_true] at h3 <;> norm_num at h3
+      cases b₂ <;> simp only [signVal_false, signVal_true] at h3 <;> norm_num at h3
     · rw [ite_eq_right hi, ite_eq_right hj, add_zero, abs_zero] at h3; norm_num at h3
 
 private theorem disjoint_dTypeRoots_leechType3 : Disjoint (dTypeRoots 24 4) leechType3 := by
@@ -527,9 +531,9 @@ theorem mem_leechMinShell_norm {v : EuclideanSpace ℝ (Fin 24)} (hv : v ∈ lee
   unfold leechMinShell at hv
   rw [Finset.mem_union, Finset.mem_union, mem_dTypeRoots_iff] at hv
   rcases hv with ⟨i, j, hij, b₁, b₂, rfl⟩ | hv₂ | hv₃
-  · rw [norm_dTypeVec hij.ne (by norm_num), ← sq_eq_sq₀ (mul_nonneg (Real.sqrt_nonneg _)
-      (by norm_num)) (Real.sqrt_nonneg _), mul_pow, Real.sq_sqrt (by norm_num),
-      Real.sq_sqrt (by norm_num)]
+  · rw [norm_dTypeVec hij.ne b₁ b₂, abs_of_nonneg (by norm_num),
+      ← sq_eq_sq₀ (mul_nonneg (Real.sqrt_nonneg _) (by norm_num)) (Real.sqrt_nonneg _),
+      mul_pow, Real.sq_sqrt (by norm_num), Real.sq_sqrt (by norm_num)]
     norm_num
   · unfold leechType2 at hv₂
     rw [mem_blockSignShell_norm (by norm_num) (fun _ hB => card_mem_golayOctads hB) hv₂,
@@ -543,7 +547,7 @@ theorem mem_leechMinShell_norm {v : EuclideanSpace ℝ (Fin 24)} (hv : v ∈ lee
     have hterm : ∀ j : Fin 24, ‖(leechType3Vec c i₀) j‖ ^ 2 = if j = i₀ then 9 else 1 := fun j => by
       simp only [leechType3Vec, Real.norm_eq_abs, sq_abs]
       cases decide (c j ≠ 0) <;>
-        simp only [rademacherSign_false, rademacherSign_true] <;> split_ifs <;> norm_num
+        simp only [signVal_false, signVal_true] <;> split_ifs <;> norm_num
     rw [Finset.sum_congr rfl fun j _ => hterm j,
       ← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ i₀), ite_eq_left rfl,
       Finset.sum_congr rfl fun j hj => ite_eq_right (Finset.mem_erase.mp hj).1,
@@ -559,8 +563,8 @@ theorem leechMinShell_neg_mem {v : EuclideanSpace ℝ (Fin 24)} (hv : v ∈ leec
   rcases hv with ⟨i, j, hij, b₁, b₂, rfl⟩ | hv₂ | hv₃
   · refine Or.inl ⟨i, j, hij, !b₁, !b₂, ?_⟩
     ext k; simp only [PiLp.neg_apply, dTypeVec]
-    cases b₁ <;> cases b₂ <;> simp only [Bool.not_false, Bool.not_true, rademacherSign_false,
-      rademacherSign_true] <;> split_ifs <;> ring
+    cases b₁ <;> cases b₂ <;> simp only [Bool.not_false, Bool.not_true, signVal_false,
+      signVal_true] <;> split_ifs <;> ring
   · unfold leechType2 at hv₂ ⊢
     exact Or.inr (Or.inl (blockSignShell_neg_mem (fun _ hB => card_mem_golayOctads hB) hv₂))
   · unfold leechType3 at hv₃ ⊢
@@ -576,30 +580,30 @@ theorem leechMinShell_neg_mem {v : EuclideanSpace ℝ (Fin 24)} (hv : v ∈ leec
     have h11 : (1 : ZMod 2) + 1 = 0 := by decide
     rcases zmod2_cases (c j) with hj | hj <;>
       simp only [hj, zero_add, ne_eq, not_true_eq_false, decide_false, decide_eq_true h10, h11,
-        rademacherSign_false, rademacherSign_true] <;> ring
+        signVal_false, signVal_true] <;> ring
 
 private theorem prod_rademacherSign_coord_eq {m : ℕ} (c : Fin 24 → ZMod 2) (f : Fin m → Fin 24) :
-    (∏ t : Fin m, rademacherSign (decide (c (f t) ≠ 0))) =
+    (∏ t : Fin m, signVal (decide (c (f t) ≠ 0))) =
       ∏ j ∈ Finset.univ.filter fun i : Fin 24 => Odd (coordMult24 f i),
-        rademacherSign (decide (c j ≠ 0)) := by
+        signVal (decide (c j ≠ 0)) := by
   rw [← Finset.prod_fiberwise_of_maps_to (s := Finset.univ) (t := Finset.univ)
     (fun t _ => Finset.mem_univ (f t))]
   have hfib : ∀ i : Fin 24,
-      (∏ t ∈ Finset.univ.filter (fun t => f t = i), rademacherSign (decide (c (f t) ≠ 0))) =
-        if Odd (coordMult24 f i) then rademacherSign (decide (c i ≠ 0)) else 1 := fun i => by
+      (∏ t ∈ Finset.univ.filter (fun t => f t = i), signVal (decide (c (f t) ≠ 0))) =
+        if Odd (coordMult24 f i) then signVal (decide (c i ≠ 0)) else 1 := fun i => by
     have hcongr : (∏ t ∈ Finset.univ.filter (fun t => f t = i),
-        rademacherSign (decide (c (f t) ≠ 0))) =
-        rademacherSign (decide (c i ≠ 0)) ^ coordMult24 f i := by
+        signVal (decide (c (f t) ≠ 0))) =
+        signVal (decide (c i ≠ 0)) ^ coordMult24 f i := by
       unfold coordMult24
       rw [← Finset.prod_const]
       exact Finset.prod_congr rfl fun t ht => by rw [(Finset.mem_filter.mp ht).right]
     rw [hcongr]
     rcases Nat.even_or_odd (coordMult24 f i) with hev | hod
     · rw [ite_eq_right (Nat.not_odd_iff_even.mpr hev)]
-      cases decide (c i ≠ 0) <;> simp only [rademacherSign_false, rademacherSign_true, one_pow,
+      cases decide (c i ≠ 0) <;> simp only [signVal_false, signVal_true, one_pow,
         hev.neg_one_pow]
     · rw [ite_eq_left hod]
-      cases decide (c i ≠ 0) <;> simp only [rademacherSign_false, rademacherSign_true, one_pow,
+      cases decide (c i ≠ 0) <;> simp only [signVal_false, signVal_true, one_pow,
         hod.neg_one_pow]
   rw [Finset.prod_congr rfl fun i _ => hfib i, Finset.prod_filter]
 
@@ -653,7 +657,7 @@ theorem sum_leechType3_tuple {m : ℕ} (f : Fin m → Fin 24)
   have hterm : ∀ c : Fin 24 → ZMod 2, ∀ i₀ : Fin 24,
       (∏ t : Fin m, (leechType3Vec c i₀) (f t)) =
         (∏ j ∈ Finset.univ.filter fun i => Odd (coordMult24 f i),
-          rademacherSign (decide (c j ≠ 0))) * (-3 : ℝ) ^ coordMult24 f i₀ := fun c i₀ => by
+          signVal (decide (c j ≠ 0))) * (-3 : ℝ) ^ coordMult24 f i₀ := fun c i₀ => by
     simp only [leechType3Vec, Finset.prod_mul_distrib, prod_rademacherSign_coord_eq]
     congr 1
     simp only [Finset.prod_ite, Finset.prod_const, one_pow, mul_one, coordMult24]
@@ -1038,18 +1042,18 @@ section Witnesses
 
 private example :
     (∑ v ∈ leechMinShell, (v 0 + v 1) ^ 10) = 11890851840 := by
-  let u : EuclideanSpace ℝ (Fin 24) := dTypeVec (0 : Fin 24) 1 (rademacherSign false * 1)
-    (rademacherSign false * 1)
+  let u : EuclideanSpace ℝ (Fin 24) := dTypeVec (0 : Fin 24) 1 (signVal false * 1)
+    (signVal false * 1)
   have h01 : (0 : Fin 24) ≠ 1 := by decide
   have hmom := (isSphericalDesign_iff_zonalMoments leechMinShell_nonempty
     (Real.sqrt_pos.mpr (by norm_num)) (fun _ hv => mem_leechMinShell_norm hv)).1
     isSphericalDesign_leechMinShell 10 (by norm_num) u
   have hinner : ∀ v : EuclideanSpace ℝ (Fin 24), v 0 + v 1 = inner ℝ u v := fun v => by
     dsimp only [u]
-    rw [real_inner_comm, inner_dTypeVec v h01]
-    simp [rademacherSign]
+    rw [real_inner_comm, inner_dTypeVec v 0 1]
+    simp [signVal]
   have hu10 : ‖u‖ ^ 10 = 32 := by
-    have hu : ‖u‖ = Real.sqrt 2 := (norm_dTypeVec h01 zero_le_one false false).trans (mul_one _)
+    have hu : ‖u‖ = Real.sqrt 2 := (norm_dTypeVec h01 false false).trans (by simp)
     rw [show ‖u‖ ^ 10 = (‖u‖ ^ 2) ^ 5 by ring, hu, Real.sq_sqrt (by norm_num)]
     norm_num
   rw [Finset.sum_congr rfl fun v _ => by rw [hinner v], hmom, leechMinShell_card, hu10]
