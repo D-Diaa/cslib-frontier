@@ -42,6 +42,8 @@ rank-4 exterior-square slope semistability proof:
 * Y. André, *On nef and semistable Hermitian lattices, and their behaviour under tensor
   product* [Andre2011].
 * É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013].
+
+Note: topic-level citations; internal locators not inspected locally.
 -/
 
 public section

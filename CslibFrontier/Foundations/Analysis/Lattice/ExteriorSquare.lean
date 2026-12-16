@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Analysis.Lattice.NormalizedDet
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 
 import CslibFrontier.Foundations.Algebra.PBWGrassmann.GrassmannPlucker
+import CslibFrontier.Foundations.Analysis.InnerProductSpace.GramSchmidtOrtho -- shake: keep
 import CslibFrontier.Foundations.Analysis.Lattice.TensorProduct
 
 /-!
@@ -58,6 +59,8 @@ slope semistability theorem for `2 ≤ rk L ≤ 4` ([Bost1994], [Bost2001], [And
 * Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor
   product* [Andre2011].
 * É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013].
+
+Note: topic-level citations; internal locators not inspected locally.
 -/
 
 public section
@@ -1195,11 +1198,6 @@ theorem minNormalizedDet_sq_le_wedge2Lattice_three (e : OrthonormalBasis (Fin 3)
   have hdim : finrank ℝ E = 3 := finrank_of_onb e
   have hL : finrank ℤ L = 3 := by
     rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
-  have hW0 : wedge2Lattice e L ≠ ⊥ := fun h => by
-    have hrk := finrank_wedge2Lattice e L
-    have hch : Nat.choose 3 2 = 3 := by decide
-    rw [h, finrank_bot, hch] at hrk
-    omega
   let b := (discreteFinBasis L).reindex (finCongr hL)
   let M := e.toBasis.toMatrix (fun i => (b i : E))
   have hgram : (Matrix.gram ℝ fun i => (b i : E)).det = M.det ^ 2 := by
@@ -1211,7 +1209,7 @@ theorem minNormalizedDet_sq_le_wedge2Lattice_three (e : OrthonormalBasis (Fin 3)
       (e.toBasis.sum_toMatrix_smul_self (fun i => (b i : E)) j).symm
     have hg : Matrix.gram ℝ (fun i => (b i : E)) = Mᵀ * M := by
       simpa only [funext hv, hId, Matrix.mul_one] using
-        gram_linearCombination (fun i => (e i : E)) M
+        Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (e i : E)) M
     rw [hg, Matrix.det_mul, Matrix.det_transpose, sq]
   have hdet_eq : |M.det| = latticeDet L := by
     rw [latticeDet_eq_sqrt_det_gram b, hgram, Real.sqrt_sq_eq_abs]
@@ -1220,7 +1218,7 @@ theorem minNormalizedDet_sq_le_wedge2Lattice_three (e : OrthonormalBasis (Fin 3)
     rw [h, abs_zero] at hdet_eq
     exact (latticeDet_pos L).ne' hdet_eq.symm
   have hmap :=
-    minNormalizedDet_map_isometry (hodgeStar3Equiv e).toLinearIsometry (wedge2Lattice e L) hW0
+    minNormalizedDet_map_isometry (hodgeStar3Equiv e).toLinearIsometry (wedge2Lattice e L)
   have hsmul : ((wedge2Lattice e L).map
       ((hodgeStar3Equiv e).toLinearIsometry.toLinearMap.restrictScalars ℤ)) =
       M.det • LinearMap.BilinForm.dualSubmodule (innerₗ E) L :=

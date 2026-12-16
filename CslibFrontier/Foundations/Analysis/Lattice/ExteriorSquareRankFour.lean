@@ -36,6 +36,8 @@ rank `2 ≤ a ≤ 4`, building on the `4 × 4` Klein-involution and cross-tensor
 * Y. André, *On nef and semistable Hermitian lattices, and their behaviour under tensor
   product* [Andre2011].
 * É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013].
+
+Note: topic-level citations; internal locators not inspected locally.
 -/
 
 public section
@@ -364,7 +366,7 @@ private theorem tensorLattice_two_two_rk2_setup {E₁ E₂ : Type*}
     [NormedAddCommGroup E₂] [InnerProductSpace ℝ E₂] [FiniteDimensional ℝ E₂]
     {S'' : Submodule ℤ E₁} {Q₁' Q' : Submodule ℤ E₂}
     [DiscreteTopology S''] [IsZLattice ℝ S''] [DiscreteTopology Q']
-    (hS_min : 1 ≤ minNormalizedDet S'') (hQ₁'_sat : IsSaturated Q₁' Q')
+    (hQ₁'_sat : IsSaturated Q₁' Q')
     {Q_U : Submodule ℤ (E₁ ⊗[ℝ] E₂)} (hQU_le : Q_U ≤ tensorLattice S'' Q') :
     let V₁ := Submodule.span ℝ (tensorLattice S'' Q₁' : Set (E₁ ⊗[ℝ] E₂))
     let K := Q_U ⊓ V₁.restrictScalars ℤ
@@ -374,19 +376,18 @@ private theorem tensorLattice_two_two_rk2_setup {E₁ E₂ : Type*}
     finrank ℤ K + finrank ℤ Mq = finrank ℤ Q_U ∧
       latticeDet K * latticeDet Mq ≤ latticeDet Q_U ∧
       K ≤ tensorLattice S'' Q₁' ∧
-      Mq ≤ tensorLattice S'' Q₂' ∧
-      S'' ≠ ⊥ := by
+      Mq ≤ tensorLattice S'' Q₂' := by
   intro V₁ K Mq Q₂'
   obtain ⟨hΛ_sat, hΛ_quot⟩ := tensorLattice_lTensor_isSaturated S'' hQ₁'_sat
-  have : DiscreteTopology (tensorLattice S'' Q') := discreteTopology_tensorLattice S'' Q'
-  obtain ⟨hrk_add, hdet_mul⟩ := latticeDet_filtration_le (Λ₁ := tensorLattice S'' Q₁') hQU_le
+  have : DiscreteTopology Q_U :=
+    DiscreteTopology.of_subset (discreteTopology_tensorLattice S'' Q') hQU_le
+  obtain ⟨hrk_add, hdet_mul⟩ := latticeDet_filtration_le V₁ Q_U
   have hK_le : K ≤ tensorLattice S'' Q₁' := fun x hx => hΛ_sat.right x (hQU_le hx.left) hx.right
   have hMq_le : Mq ≤ tensorLattice S'' Q₂' := by
     rw [← hΛ_quot]
     rintro _ ⟨x, hx, rfl⟩
     exact ⟨x, hQU_le hx, rfl⟩
-  have hS_ne : S'' ≠ ⊥ := fun h => by have := hS_min; rw [h, minNormalizedDet_bot] at this; linarith
-  exact ⟨hrk_add, hdet_mul, hK_le, hMq_le, hS_ne⟩
+  exact ⟨hrk_add, hdet_mul, hK_le, hMq_le⟩
 
 /-- Rank-0 kernel filtration bound inside `S'' ⊗ Q'` when `1 ≤ nd_min S''` and
 `det Q₁' ≤ det (quotientLattice Q₁' Q')`. -/
@@ -409,8 +410,8 @@ private theorem tensorLattice_two_two_rk2_ge_of_ker_zero {E₁ E₂ : Type*}
   let Mq := Q_U.map
     ((V₁ᗮ.starProjection : (E₁ ⊗[ℝ] E₂) →L[ℝ] (E₁ ⊗[ℝ] E₂)).toLinearMap.restrictScalars ℤ)
   let Q₂' := quotientLattice Q₁' Q'
-  obtain ⟨hrk_add, hdet_mul, _, hMq_le, hS_ne⟩ :=
-    tensorLattice_two_two_rk2_setup hS_min hQ₁'_sat hQU_le
+  obtain ⟨hrk_add, hdet_mul, _, hMq_le⟩ :=
+    tensorLattice_two_two_rk2_setup hQ₁'_sat hQU_le
   change finrank ℤ K + finrank ℤ Mq = finrank ℤ Q_U at hrk_add
   change latticeDet K * latticeDet Mq ≤ latticeDet Q_U at hdet_mul
   have : DiscreteTopology Q_U :=
@@ -424,7 +425,7 @@ private theorem tensorLattice_two_two_rk2_ge_of_ker_zero {E₁ E₂ : Type*}
   have hK_det : latticeDet K = 1 := by
     let b0 : Basis (Fin 0) ℤ K := Module.finBasisOfFinrankEq ℤ K hK0
     rw [latticeDet_eq_prod_norm_gramSchmidt b0, Fin.prod_univ_zero]
-  have hnd := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₂' hS_ne hQ₂'_rk).symm.le.trans
+  have hnd := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₂' hQ₂'_rk).symm.le.trans
     (minNormalizedDet_le_normalizedDet hMq_le hMq_ne)
   rw [minNormalizedDet_eq_latticeDet_of_finrank_eq_one hQ₂'_rk] at hnd
   have hnd_sq : latticeDet Q₂' ^ 2 ≤ latticeDet Mq := by
@@ -460,8 +461,8 @@ private theorem tensorLattice_two_two_rk2_ge_of_ker_one {E₁ E₂ : Type*}
   let Mq := Q_U.map
     ((V₁ᗮ.starProjection : (E₁ ⊗[ℝ] E₂) →L[ℝ] (E₁ ⊗[ℝ] E₂)).toLinearMap.restrictScalars ℤ)
   let Q₂' := quotientLattice Q₁' Q'
-  obtain ⟨hrk_add, hdet_mul, hK_le, hMq_le, hS_ne⟩ :=
-    tensorLattice_two_two_rk2_setup hS_min hQ₁'_sat hQU_le
+  obtain ⟨hrk_add, hdet_mul, hK_le, hMq_le⟩ :=
+    tensorLattice_two_two_rk2_setup hQ₁'_sat hQU_le
   change finrank ℤ K + finrank ℤ Mq = finrank ℤ Q_U at hrk_add
   change latticeDet K * latticeDet Mq ≤ latticeDet Q_U at hdet_mul
   have : DiscreteTopology Q₁' := DiscreteTopology.of_subset inferInstance hQ₁'_sat.left
@@ -474,9 +475,9 @@ private theorem tensorLattice_two_two_rk2_ge_of_ker_one {E₁ E₂ : Type*}
   have hMq_rk : finrank ℤ Mq = 1 := by omega
   have hK_ne : K ≠ ⊥ := fun h => by rw [h, finrank_bot] at hK1; omega
   have hMq_ne : Mq ≠ ⊥ := fun h => by rw [h, finrank_bot] at hMq_rk; omega
-  have hndK := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₁' hS_ne hQ₁'_rk).symm.le.trans
+  have hndK := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₁' hQ₁'_rk).symm.le.trans
     (minNormalizedDet_le_normalizedDet hK_le hK_ne)
-  have hndMq := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₂' hS_ne hQ₂'_rk).symm.le.trans
+  have hndMq := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₂' hQ₂'_rk).symm.le.trans
     (minNormalizedDet_le_normalizedDet hMq_le hMq_ne)
   rw [minNormalizedDet_eq_latticeDet_of_finrank_eq_one hQ₁'_rk] at hndK
   rw [minNormalizedDet_eq_latticeDet_of_finrank_eq_one hQ₂'_rk] at hndMq
@@ -980,7 +981,7 @@ private theorem wedge4_rk3_unstable_ker_two_det_ge (e : OrthonormalBasis (Fin 4)
     (hK_rk.trans hQU2.symm)
   have hQU_sub : Q_U ≤ tensorLattice S' Q₁' := fun x hx =>
     hΛ_sat.right x (hQU_le hx) (hKQ.symm ▸ hx).right
-  obtain ⟨S₃, hS₃_L', hS_S₃, hS₃_quot, hS₃_rk, _⟩ := exists_lift_of_isSaturated_quotient hsat hQ₁_le
+  obtain ⟨S₃, hS₃_L', hS_S₃, hS₃_quot, hS₃_rk, _⟩ := exists_lift_of_le_quotient hsat.1 hQ₁_le
   have hS_rk : finrank ℤ S = 2 := by
     rw [finrank_eq_finrank_span S, ← hS_sp, Submodule.span_span_of_tower,
       finrank_span_eq_card (linearIndependent_pair_of_four hs_li), Fintype.card_fin]
@@ -1059,8 +1060,7 @@ private theorem wedge4_rk3_unstable_det_ge (e : OrthonormalBasis (Fin 4) ℝ E)
   have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance inf_le_left
   have : Module.Finite ℤ Q_U := Module.Finite.of_basis (discreteFinBasis Q_U)
   have hK_le : finrank ℤ K ≤ 2 := (Submodule.finrank_mono (inf_le_left : K ≤ Q_U)).trans_eq hQU2
-  have hS_ne : S ≠ ⊥ := fun h => by have := hS_min; rw [h, minNormalizedDet_bot] at this; linarith
-  have hS'_min : 1 ≤ minNormalizedDet S' := (minNormalizedDet_restrictToSpan S hS_ne) ▸ hS_min
+  have hS'_min : 1 ≤ minNormalizedDet S' := (minNormalizedDet_restrictToSpan S) ▸ hS_min
   have hQ_eq : latticeDet Q' = latticeDet Q := by
     have h := (latticeDet_map_isometry Q_sub.subtypeₗᵢ Q').symm
     rwa [restrictToSpan_map Q] at h
@@ -1129,7 +1129,7 @@ private theorem latticeDet_wedge2Lattice_four_rk3 (e : OrthonormalBasis (Fin 4) 
       have hQU2 := Nat.succ_injective (hU3 ▸ hQU_rk)
       have hnd := hbost.trans (minNormalizedDet_le_normalizedDet hQU_le
         (fun h => (by decide : 2 ≠ 0) (by rw [← hQU2, h, finrank_bot])))
-      rw [minNormalizedDet_restrictToSpan S hS_ne, minNormalizedDet_restrictToSpan Q hQ_ne, hQ_ss]
+      rw [minNormalizedDet_restrictToSpan S, minNormalizedDet_restrictToSpan Q, hQ_ss]
         at hnd
       have hnd2 := pow_le_pow_left₀ (mul_nonneg zero_le_one (normalizedDet_nonneg Q))
         ((mul_le_mul_of_nonneg_right hS_min (normalizedDet_nonneg Q)).trans hnd) 2
