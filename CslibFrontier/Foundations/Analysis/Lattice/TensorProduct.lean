@@ -19,36 +19,41 @@ This module develops the inner-product geometry of tensor products `L₁ ⊗[ℤ
 `E₁ ⊗[ℝ] E₂` via Mathlib's `TensorProduct.instInnerProductSpace`, together with orthogonal
 filtration determinant inequalities and the rank-1 tensor lower bound:
 
-1. **Lattice structure and covolume:** `ZLattice.tensorLattice L₁ L₂` preserves discreteness,
+1. **Lattice structure and covolume:** `Cslib.ForMathlib.ZLattice.tensorLattice L₁ L₂` preserves
+   discreteness,
    full-rank `ℤ`-lattice structure, rank (`rk (L₁ ⊗ L₂) = rk L₁ * rk L₂`), determinant
    (`det (L₁ ⊗ L₂) = det L₁ ^ rk L₂ * det L₂ ^ rk L₁`), normalized determinant
    (`nd (L₁ ⊗ L₂) = nd L₁ * nd L₂`), and duals `(L₁ ⊗ L₂)* = L₁* ⊗ L₂*`.
 2. **Filtration determinant bounds:** for any norm-nonincreasing linear map `P` that is injective
-   on `span ℝ U`, `det (U.map P) ≤ det U` (`ZLattice.latticeDet_map_le_of_norm_le`); hence a
+   on `span ℝ U`, `det (U.map P) ≤ det U`
+   (`Cslib.ForMathlib.ZLattice.latticeDet_map_le_of_norm_le`); hence a
    saturated sublattice `Λ₁ ≤ Λ` satisfies `det(M ∩ span Λ₁) * det(π_{(span Λ₁)ᗮ}(M)) ≤ det M`
    and transfers `minNormalizedDet` lower bounds from `Λ₁` and `quotientLattice Λ₁ Λ` to `Λ`.
 3. **General rank-1 sublattice bounds (`deShalitParzanchevski2012`):** for arbitrary ranks
    `(n, m)` and arbitrary discrete lattices `L₁, L₂`, every nonzero vector `w ∈ L₁ ⊗ L₂`
    satisfies `√(evalRank w) * nd_min L₁ * nd_min L₂ ≤ ‖w‖`, giving semistability of `(1, m)`
-   and `(n, 1)` tensor products (`ZLattice.minNormalizedDet_tensorLattice_rank_one_left`,
-   `ZLattice.minNormalizedDet_tensorLattice_rank_one_right`). Two-dimensional Gauss reduction,
-   duality transfer, and rank-2 factor bounds continue in
+   and `(n, 1)` tensor products
+   (`Cslib.ForMathlib.ZLattice.minNormalizedDet_tensorLattice_rank_one_left`,
+   `Cslib.ForMathlib.ZLattice.minNormalizedDet_tensorLattice_rank_one_right`). Two-dimensional Gauss
+   reduction, duality transfer, and rank-2 factor bounds continue in
    `CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo`.
 
 ## Main definitions
 
-* `ZLattice.tensorLattice`: the `ℤ`-submodule of `E₁ ⊗[ℝ] E₂` spanned by pure tensors
-  `x ⊗ₜ[ℝ] y` with `x ∈ L₁` and `y ∈ L₂`.
-* `ZLattice.tensorEval`: evaluation map `E₁ ⊗[ℝ] E₂ →ₗ[ℝ] (E₁ →ₗ[ℝ] E₂)` pairing against `innerₗ`.
+* `Cslib.ForMathlib.ZLattice.tensorLattice`: the `ℤ`-submodule of `E₁ ⊗[ℝ] E₂` spanned by pure
+  tensors `x ⊗ₜ[ℝ] y` with `x ∈ L₁` and `y ∈ L₂`.
+* `Cslib.ForMathlib.ZLattice.tensorEval`: evaluation map `E₁ ⊗[ℝ] E₂ →ₗ[ℝ] (E₁ →ₗ[ℝ] E₂)` pairing
+  against `innerₗ`.
+* `Cslib.ForMathlib.ZLattice.evalRank`: matrix rank of `tensorEval w`.
 
 ## Main results
 
-* `ZLattice.discreteTopology_tensorLattice`, `isZLattice_tensorLattice`,
+* `Cslib.ForMathlib.ZLattice.discreteTopology_tensorLattice`, `isZLattice_tensorLattice`,
   `finrank_tensorLattice`, `latticeDet_tensorLattice`, `normalizedDet_tensorLattice`, and
   `dualSubmodule_tensorLattice`.
-* `ZLattice.latticeDet_map_le_of_norm_le`, `latticeDet_filtration_le`, and
+* `Cslib.ForMathlib.ZLattice.latticeDet_map_le_of_norm_le`, `latticeDet_filtration_le`, and
   `le_minNormalizedDet_of_isSaturated_quotient`.
-* `ZLattice.norm_ge_sqrt_mul_minNormalizedDet_of_mem_tensorLattice`,
+* `Cslib.ForMathlib.ZLattice.norm_ge_sqrt_mul_minNormalizedDet_of_mem_tensorLattice`,
   `minNormalizedDet_mul_le_minimum_tensorLattice`,
   `minNormalizedDet_tensorLattice_rank_one_left`, and
   `minNormalizedDet_tensorLattice_rank_one_right`.
@@ -71,7 +76,9 @@ noncomputable section
 open Module MeasureTheory InnerProductSpace TensorProduct
 open scoped Matrix RealInnerProductSpace TensorProduct Kronecker
 
-namespace ZLattice
+open ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
 
 /-! ### 1. Tensor product lattices, bases, and determinants -/
 
@@ -507,7 +514,7 @@ theorem gram_linearCombination {E' : Type*} [NormedAddCommGroup E']
 
 /-- Identification of the projected filtration quotient `M_q` with an injective orthogonal
 projection image of `quotientLattice (M ∩ span ℝ Λ₁) M`. -/
-theorem filtration_quotient_eq_map [FiniteDimensional ℝ E] (Λ₁ M : Submodule ℤ E) :
+private theorem filtration_quotient_eq_map [FiniteDimensional ℝ E] (Λ₁ M : Submodule ℤ E) :
     let V₁ := Submodule.span ℝ (Λ₁ : Set E)
     let M₁ := M ⊓ V₁.restrictScalars ℤ
     let Q_M := quotientLattice M₁ M
@@ -1699,4 +1706,4 @@ theorem minNormalizedDet_tensorLattice_rank_one_right
 
 end RankOneBound
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice
