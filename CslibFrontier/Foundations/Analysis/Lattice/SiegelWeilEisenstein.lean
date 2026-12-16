@@ -33,38 +33,48 @@ thickening, and the concrete `E₈ = D₈⁺` even unimodular root lattice in `�
 
 ## Main definitions
 
-* `ZLattice.eisensteinCoeff`: the rational Fourier coefficient
+* `Cslib.ForMathlib.ZLattice.eisensteinCoeff`: the rational Fourier coefficient
   `e_{4k}(m) = -(8 * k / B_{4k}) * σ_{4k - 1}(m)` of the normalized weight-`4k` Eisenstein series.
-* `ZLattice.sphereSurfaceArea`: the surface area `2 * π^(n/2) / Γ(n/2) * r^(n - 1)` of the
-  `(n - 1)`-sphere of radius `r` in `ℝⁿ`.
-* `ZLattice.shellRadius`: the root-shell radius `r_m = √(2 * m)`.
-* `ZLattice.e8Lattice`: the `E₈ = D₈⁺` even unimodular lattice in `EuclideanSpace ℝ (Fin 8)`.
-* `ZLattice.e8IntRoots`, `ZLattice.e8HalfRoots`, `ZLattice.e8Roots`: explicit `Finset`s of the
-  `112` integer roots, `128` half-integer roots, and `240` total norm-`√2` roots of `e8Lattice`.
+* `Cslib.ForMathlib.ZLattice.sphereSurfaceArea`: the surface area
+  `2 * π^(n/2) / Γ(n/2) * r^(n - 1)` of the `(n - 1)`-sphere of radius `r` in `ℝⁿ`.
+* `Cslib.ForMathlib.ZLattice.shellRadius`: the root-shell radius `r_m = √(2 * m)`.
+* `Cslib.ForMathlib.ZLattice.e8Lattice`: the `E₈ = D₈⁺` even unimodular lattice in
+  `EuclideanSpace ℝ (Fin 8)`.
+* `Cslib.ForMathlib.ZLattice.e8IntRoots`, `Cslib.ForMathlib.ZLattice.e8HalfRoots`,
+  `Cslib.ForMathlib.ZLattice.e8Roots`: explicit `Finset`s of the `112` integer roots, `128`
+  half-integer roots, and `240` total norm-`√2` roots of `e8Lattice`.
 
 ## Main results
 
-* `ZLattice.eisensteinCoeff_eq_div_abs`, `ZLattice.eisensteinCoeff_eq_qExpansion_coeff`:
+* `Cslib.ForMathlib.ZLattice.eisensteinCoeff_eq_div_abs`,
+  `Cslib.ForMathlib.ZLattice.eisensteinCoeff_eq_qExpansion_coeff`:
   positivity and exact match with Mathlib's `ModularForm.E` q-expansion coefficients.
-* `ZLattice.eisensteinCoeff_one_eq`, `ZLattice.eisensteinCoeff_two_eq`,
-  `ZLattice.eisensteinCoeff_three_eq`,
-  `ZLattice.qExpansion_eisenstein_twelve_sub_discriminant_coeff_one`: exact rational values
-  `240 * σ₃(m)`, `480 * σ₇(m)`, `(65520 / 691) * σ₁₁(m)`, and vanishing of the `q¹`-coefficient of
-  `E₁₂ - (65520 / 691) • Δ`.
-* `ZLattice.hasDerivAt_volume_ball`, `ZLattice.sphereSurfaceArea_eight_mul`: identifies
+* `Cslib.ForMathlib.ZLattice.eisensteinCoeff_one_eq`,
+  `Cslib.ForMathlib.ZLattice.eisensteinCoeff_two_eq`,
+  `Cslib.ForMathlib.ZLattice.eisensteinCoeff_three_eq`,
+  `Cslib.ForMathlib.ZLattice.qExpansion_eisenstein_twelve_sub_discriminant_coeff_one`:
+  exact rational values `240 * σ₃(m)`, `480 * σ₇(m)`, `(65520 / 691) * σ₁₁(m)`, and vanishing of
+  the `q¹`-coefficient of `E₁₂ - (65520 / 691) • Δ`.
+* `Cslib.ForMathlib.ZLattice.hasDerivAt_volume_ball`,
+  `Cslib.ForMathlib.ZLattice.sphereSurfaceArea_eight_mul`: identifies
   `2 * π^(4k) / (4k - 1)! * r^(8k - 1)` with the radial derivative of ball volume in `ℝ^(8k)`.
-* `ZLattice.eisensteinCoeff_le_zeta_ratio_mul`, `ZLattice.zeta_ratio_le_three_four`,
-  `ZLattice.zeta_three_div_four_lt`, `ZLattice.two_mul_zeta_ratio_lt_three`: explicit zeta-ratio
-  upper bound and universal monotonicity `ζ(4k - 1) / ζ(4k) ≤ ζ(3) / ζ(4) < 3 / 2`.
-* `ZLattice.shellRadius_add_half_inv_lt`, `ZLattice.pairwise_disjoint_euclideanShell`,
-  `ZLattice.shellWidth_le`, `ZLattice.integral_shellRatio_ge`,
-  `ZLattice.eisensteinCoeff_lt_three_mul_volume_shell`:
+* `Cslib.ForMathlib.ZLattice.eisensteinCoeff_le_zeta_ratio_mul`,
+  `Cslib.ForMathlib.ZLattice.zeta_ratio_le_three_four`,
+  `Cslib.ForMathlib.ZLattice.zeta_three_div_four_lt`,
+  `Cslib.ForMathlib.ZLattice.two_mul_zeta_ratio_lt_three`: explicit zeta-ratio upper bound and
+  universal monotonicity `ζ(4k - 1) / ζ(4k) ≤ ζ(3) / ζ(4) < 3 / 2`.
+* `Cslib.ForMathlib.ZLattice.shellRadius_add_half_inv_lt`,
+  `Cslib.ForMathlib.ZLattice.pairwise_disjoint_euclideanShell`,
+  `Cslib.ForMathlib.ZLattice.shellWidth_le`,
+  `Cslib.ForMathlib.ZLattice.integral_shellRatio_ge`,
+  `Cslib.ForMathlib.ZLattice.eisensteinCoeff_lt_three_mul_volume_shell`:
   disjoint outward shell thickening, uniform shell-width bound `1 / (2 * r_m) ≤ 1 / (2 * √2)`,
   and volume comparison `e_{4k}(m) < 3 * vol(shell_m)`.
-* `ZLattice.covolume_e8Lattice`, `ZLattice.e8Lattice_inner_int`,
-  `ZLattice.e8Lattice_norm_sq_even`, `ZLattice.mem_e8Roots_iff`, `ZLattice.card_e8Roots`,
-  `ZLattice.card_e8Roots_eq_eisensteinCoeff`: unimodularity, even integrality, and exact kissing
-  number `240 = e₄(1)` for `E₈`.
+* `Cslib.ForMathlib.ZLattice.covolume_e8Lattice`, `Cslib.ForMathlib.ZLattice.e8Lattice_inner_int`,
+  `Cslib.ForMathlib.ZLattice.e8Lattice_norm_sq_even`, `Cslib.ForMathlib.ZLattice.mem_e8Roots_iff`,
+  `Cslib.ForMathlib.ZLattice.card_e8Roots`,
+  `Cslib.ForMathlib.ZLattice.card_e8Roots_eq_eisensteinCoeff`: unimodularity, even integrality,
+  and exact kissing number `240 = e₄(1)` for `E₈`.
 
 ## References
 
@@ -76,11 +86,11 @@ thickening, and the concrete `E₈ = D₈⁺` even unimodular root lattice in `�
 
 public section
 
-open MeasureTheory Module ArithmeticFunction
+open MeasureTheory Module ArithmeticFunction ZLattice
 open scoped BigOperators MatrixGroups Nat Real RealInnerProductSpace
 open scoped ArithmeticFunction.sigma
 
-namespace ZLattice
+namespace Cslib.ForMathlib.ZLattice
 
 /-! ### 1. Normalized Eisenstein Fourier coefficients and exact rational values -/
 
@@ -1346,4 +1356,4 @@ private example :
   ⟨by linarith [eisensteinCoeff_lt_three_mul_volume_shell (k := 1) (m := 1) le_rfl le_rfl],
     card_e8Roots_eq_eisensteinCoeff, covolume_e8Lattice⟩
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice
