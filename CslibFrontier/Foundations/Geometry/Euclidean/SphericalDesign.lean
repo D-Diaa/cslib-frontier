@@ -43,10 +43,10 @@ harmonic polynomial `P` of degree `1 ≤ m ≤ t` has vanishing sum `∑ v ∈ X
 
 ## Main results
 
-* `Cslib.ForMathlib.SphericalDesign.IsSphericalDesign.mono`: downward monotonicity in design
-  strength `t`.
-* `Cslib.ForMathlib.SphericalDesign.isSphericalDesign_zero_of_on_sphere`: every nonempty subset on
-  a positive-radius sphere is a `0`-design.
+* `Cslib.ForMathlib.SphericalDesign.IsSphericalDesign.mono` (interface API): downward
+  monotonicity in design strength `t`.
+* `Cslib.ForMathlib.SphericalDesign.isSphericalDesign_zero_of_on_sphere` (interface API): every
+  nonempty subset on a positive-radius sphere is a `0`-design.
 * `Cslib.ForMathlib.SphericalDesign.isSphericalDesign_image_smul_iff`: nonzero scalar rescaling
   invariance of `IsSphericalDesign`.
 * `Cslib.ForMathlib.SphericalDesign.isSphericalDesign_iff_zonalMoments`: bidirectional equivalence
@@ -175,8 +175,7 @@ private theorem eval_linearFormPoly {d : ℕ} (u v : EuclideanSpace ℝ (Fin d))
 
 private theorem eval_sqNormPoly {d : ℕ} (v : EuclideanSpace ℝ (Fin d)) :
     eval v.ofLp (sqNormPoly d) = ‖v‖ ^ 2 := by
-  simp only [sqNormPoly, map_sum, map_pow, eval_X, EuclideanSpace.norm_sq_eq, Real.norm_eq_abs,
-    sq_abs]
+  simp only [sqNormPoly, map_sum, map_pow, eval_X, EuclideanSpace.real_norm_sq_eq]
 
 end ZonalPolys
 
@@ -356,8 +355,7 @@ private theorem laplacian_linearForm_mul_sqNorm {d : ℕ} (u : EuclideanSpace �
       sqNormPoly d ^ b) =
       C ((a : ℝ) * (a - 1) * ‖u‖ ^ 2) * linearFormPoly u ^ (a - 2) * sqNormPoly d ^ b := by
     have hsumC : (∑ i : Fin d, (C (u i ^ 2) : MvPolynomial (Fin d) ℝ)) = C (‖u‖ ^ 2) := by
-      rw [← map_sum, EuclideanSpace.norm_sq_eq]
-      exact congrArg C (Finset.sum_congr rfl fun i _ => by rw [Real.norm_eq_abs, sq_abs])
+      rw [← map_sum, EuclideanSpace.real_norm_sq_eq]
     simp_rw [show ∀ i : Fin d, C ((a * (a - 1 : ℝ)) * u i ^ 2) * linearFormPoly u ^ (a - 2) *
         sqNormPoly d ^ b = C (u i ^ 2) * (C ((a : ℝ) * (a - 1)) * linearFormPoly u ^ (a - 2) *
           sqNormPoly d ^ b) from fun _ => by rw [map_mul]; ring, ← Finset.sum_mul, hsumC]

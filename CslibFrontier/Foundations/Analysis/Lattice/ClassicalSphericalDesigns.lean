@@ -14,7 +14,6 @@ public import CslibFrontier.Init
 public import Mathlib.Algebra.Module.Submodule.Defs
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 
-import CslibFrontier.Foundations.Data.Finset.OffDiag
 import CslibFrontier.Foundations.Data.Finset.SymmOffDiag
 import CslibFrontier.Foundations.Geometry.Euclidean.RademacherShellAveraging
 import Mathlib.Tactic.FinCases
@@ -25,22 +24,22 @@ import Mathlib.Tactic.Ring
 /-!
 # Spherical `t`-designs of the `D_4` and `E_8` root lattices
 
-This module establishes the classical spherical `t`-design theorems ([DelsarteGoethalsSeidel1977],
-[Venkov2001]; specific internal locators not inspected locally) for the `D_4` root lattice and
-the canonical `E_8` root lattice from
+This module proves spherical `t`-design results (cf. [DelsarteGoethalsSeidel1977], [Venkov2001]
+for background) for the `D_4` root lattice and the canonical `E_8` root lattice from
 `CslibFrontier.Foundations.Analysis.Lattice.SiegelWeilEisenstein`:
 
-* **All-shell `5`-design for `D_4` (`t^* = 6`):** Every nonempty norm shell `d4Shell r` (`r > 0`)
-  is a spherical `5`-design (`Cslib.ForMathlib.ZLattice.isSphericalDesign_d4Shell`), proved via
-  signed-permutation and Hadamard-reflection invariance. The `24`-root minimal shell `d4Roots`
-  equals `d4Shell (ZLattice.minimum d4Lattice)` (with `ZLattice.minimum d4Lattice = √2`), is a
-  spherical `5`-design (`Cslib.ForMathlib.ZLattice.isSphericalDesign_d4Roots`), and fails to be a
-  `6`-design (`Cslib.ForMathlib.ZLattice.not_isSphericalDesign_d4Roots_six`).
-* **All-shell `7`-design for `E_8` (`t^* = 8`):** Every nonempty norm shell `e8Shell r` (`r > 0`)
-  of `Cslib.ForMathlib.ZLattice.e8Lattice` is a spherical `7`-design
-  (`Cslib.ForMathlib.ZLattice.isSphericalDesign_e8Shell`), proved via permutation, even-sign
-  averaging, and block-Hadamard invariance. The canonical `240`-root minimal shell
-  `Cslib.ForMathlib.ZLattice.e8Roots` equals `e8Shell (√2)`
+* **All-shell `5`-design for `D_4` (first failing degree `t^* = 6` on minimal shell):** Every
+  nonempty norm shell `d4Shell r` (`r > 0`) is a spherical `5`-design
+  (`Cslib.ForMathlib.ZLattice.isSphericalDesign_d4Shell`), proved via signed-permutation and
+  Hadamard-reflection invariance. The `24`-root minimal shell `d4Roots` equals
+  `d4Shell (ZLattice.minimum d4Lattice)` (with `ZLattice.minimum d4Lattice = √2`), is a spherical
+  `5`-design (`Cslib.ForMathlib.ZLattice.isSphericalDesign_d4Roots`), and fails to be a `6`-design
+  (`Cslib.ForMathlib.ZLattice.not_isSphericalDesign_d4Roots_six`).
+* **All-shell `7`-design for `E_8` (first failing degree `t^* = 8` on minimal shell):** Every
+  nonempty norm shell `e8Shell r` (`r > 0`) of `Cslib.ForMathlib.ZLattice.e8Lattice` is a
+  spherical `7`-design (`Cslib.ForMathlib.ZLattice.isSphericalDesign_e8Shell`), proved via
+  permutation, even-sign averaging, and block-Hadamard invariance. The canonical `240`-root minimal
+  shell `Cslib.ForMathlib.ZLattice.e8Roots` equals `e8Shell (√2)`
   (`Cslib.ForMathlib.ZLattice.e8Roots_eq_e8Shell`), is a spherical `7`-design
   (`Cslib.ForMathlib.ZLattice.isSphericalDesign_e8Roots`), and breaks at `8`
   (`Cslib.ForMathlib.ZLattice.not_isSphericalDesign_e8Roots_eight`).
@@ -63,19 +62,21 @@ the canonical `E_8` root lattice from
   `Cslib.ForMathlib.ZLattice.d4Roots_card`, `Cslib.ForMathlib.ZLattice.d4Roots_eq_d4Shell`,
   `Cslib.ForMathlib.ZLattice.isSphericalDesign_d4Roots`,
   `Cslib.ForMathlib.ZLattice.not_isSphericalDesign_d4Roots_six`: spherical `5`-design property and
-  `t^* = 6` sharpness for `D_4`.
+  first failing degree `t^* = 6` for `D_4`.
 * `Cslib.ForMathlib.ZLattice.isSphericalDesign_e8Shell`,
   `Cslib.ForMathlib.ZLattice.e8Roots_eq_e8Shell`,
   `Cslib.ForMathlib.ZLattice.isSphericalDesign_e8Roots`,
   `Cslib.ForMathlib.ZLattice.not_isSphericalDesign_e8Roots_eight`: spherical `7`-design property
-  and `t^* = 8` sharpness for `E_8`.
+  and first failing degree `t^* = 8` for `E_8`.
 
 ## References
 
 * P. Delsarte, J. M. Goethals, and J. J. Seidel, *Spherical codes and designs*, Geom. Dedicata 6
-  (1977), no. 3, 363–388 ([DelsarteGoethalsSeidel1977]).
+  (1977), no. 3, 363–388 ([DelsarteGoethalsSeidel1977]; bibliographic metadata only, specific
+  internal theorem/page locators not inspected locally).
 * B. Venkov, *Réseaux et designs sphériques*, in *Réseaux euclidiens, designs sphériques et
-  formes modulaires*, Monogr. L'Enseign. Math. 37, Geneva, 2001, pp. 10–86 ([Venkov2001]).
+  formes modulaires*, Monogr. L'Enseign. Math. 37, Geneva, 2001, pp. 10–86 ([Venkov2001];
+  bibliographic metadata only, specific internal theorem/page locators not inspected locally).
 -/
 
 public section
@@ -87,11 +88,6 @@ open scoped BigOperators
 
 section ShellHelpers
 
-private theorem norm_sq_eq_sum_sq {d : ℕ} (u : EuclideanSpace ℝ (Fin d)) :
-    ‖u‖ ^ 2 = ∑ i : Fin d, u i ^ 2 := by
-  rw [EuclideanSpace.norm_sq_eq]
-  exact Finset.sum_congr rfl fun i _ => by rw [Real.norm_eq_abs, sq_abs]
-
 private theorem norm_pow_four_eq_sum_sq {d : ℕ} (u : EuclideanSpace ℝ (Fin d)) :
     ‖u‖ ^ 4 = (∑ i : Fin d, u i ^ 4) +
       2 * ∑ i : Fin d, ∑ j : Fin d, if i < j then u i ^ 2 * u j ^ 2 else 0 := by
@@ -101,7 +97,7 @@ private theorem norm_pow_four_eq_sum_sq {d : ℕ} (u : EuclideanSpace ℝ (Fin d
   have hsq : (∑ i : Fin d, u i ^ 2) ^ 2 = ∑ i : Fin d, ∑ j : Fin d, u i ^ 2 * u j ^ 2 := by
     rw [sq, Finset.sum_mul]
     exact Finset.sum_congr rfl fun i _ => Finset.mul_sum _ _ _
-  rw [show ‖u‖ ^ 4 = (‖u‖ ^ 2) ^ 2 by ring, norm_sq_eq_sum_sq u, hsq]
+  rw [show ‖u‖ ^ 4 = (‖u‖ ^ 2) ^ 2 by ring, EuclideanSpace.real_norm_sq_eq u, hsq]
   linarith [hlt, h4i]
 
 private theorem norm_e0 {d : ℕ} [NeZero d] :
@@ -154,50 +150,41 @@ private theorem shell_zonalMoment_four {d : ℕ} {S : Finset (EuclideanSpace ℝ
   have hi₀₁ : i₀ ≠ i₁ := by simp [i₀, i₁, Fin.ext_iff]
   have htot : (∑ v ∈ S, (∑ i : Fin d, v i ^ 2) ^ 2) = r ^ 4 * S.card := by
     have hv : ∀ v ∈ S, (∑ i : Fin d, v i ^ 2) ^ 2 = r ^ 4 := fun v hv => by
-      rw [← norm_sq_eq_sum_sq, hsph v hv]
+      rw [← EuclideanSpace.real_norm_sq_eq, hsph v hv]
       ring
     rw [Finset.sum_congr rfl hv, Finset.sum_const, nsmul_eq_mul, mul_comm]
-  have hsq : ∀ v : EuclideanSpace ℝ (Fin d),
-      (∑ i : Fin d, v i ^ 2) ^ 2 = (∑ i : Fin d, v i ^ 4) +
-        ∑ i : Fin d, ∑ j : Fin d, if i ≠ j then v i ^ 2 * v j ^ 2 else 0 := fun v => by
-    have hmul := Finset.sum_mul_sum_eq_sum_mul_add_sum_offDiag Finset.univ
-      (fun i => v i ^ 2) (fun j => v j ^ 2)
-    rw [sum_offDiag_eq_sum_ite_ne Finset.univ (fun i j => v i ^ 2 * v j ^ 2)] at hmul
-    simp only [show ∀ i : Fin d, v i ^ 2 * v i ^ 2 = v i ^ 4 from fun _ => by ring] at hmul
-    linarith
-  have hs4 : (∑ v ∈ S, ∑ i : Fin d, v i ^ 4) = d * ∑ v ∈ S, v i₀ ^ 4 := by
+  have htot_eq : (∑ v ∈ S, (∑ i : Fin d, v i ^ 2) ^ 2) =
+      (d : ℝ) * (∑ v ∈ S, v i₀ ^ 4) +
+        (d : ℝ) * ((d : ℝ) - 1) * ∑ v ∈ S, v i₀ ^ 2 * v i₁ ^ 2 := by
+    have hexp : ∀ v : EuclideanSpace ℝ (Fin d),
+        (∑ i : Fin d, v i ^ 2) ^ 2 = ∑ i : Fin d, ∑ j : Fin d, v i ^ 2 * v j ^ 2 := fun v => by
+      rw [sq, Finset.sum_mul]
+      exact Finset.sum_congr rfl fun i _ => Finset.mul_sum _ _ _
+    simp_rw [hexp]
     rw [Finset.sum_comm]
-    simp_rw [fun i => sum_coord_pow_eq hperm 4 i i₀, Finset.sum_const, Finset.card_univ,
-      Fintype.card_fin, nsmul_eq_mul]
-  have hne22 : (∑ v ∈ S, ∑ i : Fin d, ∑ j : Fin d, if i ≠ j then v i ^ 2 * v j ^ 2 else 0) =
-      (d : ℝ) * (d - 1) * ∑ v ∈ S, v i₀ ^ 2 * v i₁ ^ 2 := by
-    rw [Finset.sum_comm]
-    have hcnt (i : Fin d) : (∑ j : Fin d, if j = i then (0 : ℝ) else (1 : ℝ)) = (d : ℝ) - 1 := by
-      simp_rw [show ∀ j : Fin d, (if j = i then (0 : ℝ) else (1 : ℝ)) =
-        1 - if j = i then 1 else 0 from fun j => by split_ifs <;> norm_num]
-      simp [Finset.sum_sub_distrib]
-    have hi : ∀ i : Fin d, (∑ v ∈ S, ∑ j : Fin d, if i ≠ j then v i ^ 2 * v j ^ 2 else 0) =
-        ((d : ℝ) - 1) * ∑ v ∈ S, v i₀ ^ 2 * v i₁ ^ 2 := fun i => by
-      rw [Finset.sum_comm]
-      have hj : ∀ j : Fin d, (∑ v ∈ S, if i ≠ j then v i ^ 2 * v j ^ 2 else 0) =
-          (if j = i then (0 : ℝ) else 1) * ∑ v ∈ S, v i₀ ^ 2 * v i₁ ^ 2 := fun j => by
-        by_cases hij : j = i
-        · simp [hij]
-        · have hne : i ≠ j := Ne.symm hij
-          simp only [hij, hne, ne_eq, not_false_eq_true, ↓reduceIte, one_mul]
-          exact sum_coord_pow_pair_eq hperm 2 2 hne hi₀₁
-      simp_rw [hj, ← Finset.sum_mul, hcnt i]
-    simp_rw [hi, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    simp_rw [Finset.sum_comm (s := S)]
+    have hinner (i j : Fin d) : (∑ v ∈ S, v i ^ 2 * v j ^ 2) =
+        (∑ v ∈ S, v i₀ ^ 2 * v i₁ ^ 2) +
+          if j = i then (∑ v ∈ S, v i₀ ^ 4) - ∑ v ∈ S, v i₀ ^ 2 * v i₁ ^ 2 else 0 := by
+      split_ifs with hij
+      · subst hij
+        simp_rw [show ∀ v : EuclideanSpace ℝ (Fin d), v j ^ 2 * v j ^ 2 = v j ^ 4 from
+          fun _ => by ring]
+        rw [sum_coord_pow_eq hperm 4 j i₀]
+        ring
+      · rw [sum_coord_pow_pair_eq hperm 2 2 (Ne.symm hij) hi₀₁, add_zero]
+    rw [Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => hinner i j]
+    simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      nsmul_eq_mul, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
     ring
-  simp_rw [hsq, Finset.sum_add_distrib] at htot
-  rw [hs4, hne22] at htot
+  rw [htot_eq] at htot
   have hsum : (d : ℝ) * (d + 2) * (∑ v ∈ S, v i₀ ^ 4) = 3 * r ^ 4 * S.card := by
     linarith [show (d : ℝ) * (d + 2) * (∑ v ∈ S, v i₀ ^ 4) =
       3 * ((d : ℝ) * (∑ v ∈ S, v i₀ ^ 4) +
         (d : ℝ) * ((d : ℝ) - 1) * (∑ v ∈ S, v i₀ ^ 2 * v i₁ ^ 2)) by rw [hrel]; ring]
+  have hd0 : (d : ℝ) ≠ 0 := by positivity
+  have hd2 : (d : ℝ) + 2 ≠ 0 := by positivity
   have hS4 : (∑ v ∈ S, v i₀ ^ 4) = 3 * r ^ 4 * S.card / ((d : ℝ) * (d + 2)) := by
-    have : (d : ℝ) ≠ 0 := by positivity
-    have : (d : ℝ) + 2 ≠ 0 := by positivity
     field_simp
     linarith
   have hsc4 : sphericalZonalCoeff d 4 r = 3 * r ^ 4 / ((d : ℝ) * (d + 2)) := by
@@ -207,8 +194,6 @@ private theorem shell_zonalMoment_four {d : ℕ} {S : Finset (EuclideanSpace ℝ
     ring
   rw [h4, show (∑ v ∈ S, v i₀ ^ 2 * v i₁ ^ 2) = (∑ v ∈ S, v i₀ ^ 4) / 3 by linarith,
     hS4, hsc4, norm_pow_four_eq_sum_sq u]
-  have : (d : ℝ) ≠ 0 := by positivity
-  have : (d : ℝ) + 2 ≠ 0 := by positivity
   field_simp
   ring
 
@@ -373,7 +358,7 @@ theorem sqrt_two_le_norm_of_mem_d4Lattice {v : EuclideanSpace ℝ (Fin 4)}
   obtain ⟨m, hm⟩ := h2_sq
   have h2_int : (2 : ℤ) ≤ ∑ i : Fin 4, z i ^ 2 := by omega
   have h2_real : (2 : ℝ) ≤ ‖v‖ ^ 2 := by
-    rw [norm_sq_eq_sum_sq]
+    rw [EuclideanSpace.real_norm_sq_eq]
     have hcast : (2 : ℝ) ≤ ∑ i : Fin 4, (z i : ℝ) ^ 2 := by exact_mod_cast h2_int
     simpa [hz] using hcast
   exact Real.sqrt_le_iff.2 ⟨norm_nonneg v, h2_real⟩
@@ -445,7 +430,8 @@ private theorem h4Action_involutive (v : EuclideanSpace ℝ (Fin 4)) : h4Action 
   PiLp.ext fun k => congrFun (had4_invol fun j => v j) k
 
 private theorem norm_h4Action (v : EuclideanSpace ℝ (Fin 4)) : ‖h4Action v‖ = ‖v‖ := by
-  rw [← sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _), norm_sq_eq_sum_sq, norm_sq_eq_sum_sq]
+  rw [← sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _), EuclideanSpace.real_norm_sq_eq,
+    EuclideanSpace.real_norm_sq_eq]
   simpa only [h4Action] using sum_sq_had4 (fun k => v k)
 
 private theorem h4Action_mem_d4Lattice {v : EuclideanSpace ℝ (Fin 4)} (hv : v ∈ d4Lattice) :
@@ -513,8 +499,8 @@ private theorem d4Shell_h4_relation {r : ℝ} :
   · simp [w]; norm_num
   · simp [w, Fin.sum_univ_four]; norm_num
 
-/-- **Venkov's all-shell `5`-design theorem for `D_4`:** every nonempty sphere shell of `d4Lattice`
-of positive radius is a spherical `5`-design. -/
+/-- Every nonempty sphere shell of `d4Lattice` of positive radius is a spherical `5`-design
+(cf. [DelsarteGoethalsSeidel1977], [Venkov2001]). -/
 theorem isSphericalDesign_d4Shell {r : ℝ} (hr : 0 < r) (hne : (d4Shell r).Nonempty) :
     IsSphericalDesign (d4Shell r) 5 := by
   have hsph : ∀ v ∈ d4Shell r, ‖v‖ = r := fun v hv => (mem_d4Shell_iff.1 hv).2
@@ -587,7 +573,8 @@ theorem isSphericalDesign_d4Roots : IsSphericalDesign d4Roots 5 := by
   rw [← d4Roots_eq_d4Shell, ← Finset.card_pos, d4Roots_card]
   omega
 
-/-- The `24`-root minimal shell of `D_4` fails to be a spherical `6`-design (`t^* = 6`). -/
+/-- The `24`-root minimal shell of `D_4` fails to be a spherical `6`-design
+(first failing degree `t^* = 6`). -/
 theorem not_isSphericalDesign_d4Roots_six : ¬ IsSphericalDesign d4Roots 6 := by
   intro h6
   let u : EuclideanSpace ℝ (Fin 4) := PiLp.single 2 0 (1 : ℝ)
@@ -661,7 +648,8 @@ private theorem h8Action_involutive (v : EuclideanSpace ℝ (Fin 8)) : h8Action 
   fin_cases k <;> simp [h8Action, had4] <;> ring
 
 private theorem norm_h8Action (v : EuclideanSpace ℝ (Fin 8)) : ‖h8Action v‖ = ‖v‖ := by
-  rw [← sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _), norm_sq_eq_sum_sq, norm_sq_eq_sum_sq]
+  rw [← sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _), EuclideanSpace.real_norm_sq_eq,
+    EuclideanSpace.real_norm_sq_eq]
   rw [sum_univ_eight_split, sum_univ_eight_split]
   simp_rw [h8Action_apply_lt, h8Action_apply_ge, sum_sq_had4]
 
@@ -825,7 +813,7 @@ private theorem e8Shell_norm6_sum {r : ℝ} (hsph : ∀ v ∈ e8Shell r, ‖v‖
   have hlhs : (∑ v ∈ e8Shell r, (∑ i : Fin 8, ones i ^ 2 * v i ^ 2) ^ 3) =
       r ^ 6 * (e8Shell r).card := by
     have hv : ∀ v ∈ e8Shell r, (∑ i : Fin 8, ones i ^ 2 * v i ^ 2) ^ 3 = r ^ 6 := fun v hv => by
-      simp only [ones, one_pow, one_mul, ← norm_sq_eq_sum_sq, hsph v hv]; ring
+      simp only [ones, one_pow, one_mul, ← EuclideanSpace.real_norm_sq_eq, hsph v hv]; ring
     rw [Finset.sum_congr rfl hv, Finset.sum_const, nsmul_eq_mul, mul_comm]
   have hones : (∑ i : Fin 8, ones i ^ 2) = 8 ∧ (∑ i : Fin 8, ones i ^ 4) = 8 ∧
       (∑ i : Fin 8, ones i ^ 6) = 8 := by
@@ -838,8 +826,8 @@ private theorem e8Shell_norm6_sum {r : ℝ} (hsph : ∀ v ∈ e8Shell r, ‖v‖
   change r ^ 6 * (e8Shell r).card = _ at hhp3
   linarith
 
-/-- **Venkov's all-shell `7`-design theorem for `E_8`:** every nonempty sphere shell of `e8Lattice`
-of positive radius is a spherical `7`-design. -/
+/-- Every nonempty sphere shell of `e8Lattice` of positive radius is a spherical `7`-design
+(cf. [DelsarteGoethalsSeidel1977], [Venkov2001]). -/
 theorem isSphericalDesign_e8Shell {r : ℝ} (hr : 0 < r) (hne : (e8Shell r).Nonempty) :
     IsSphericalDesign (e8Shell r) 7 := by
   have hsph : ∀ v ∈ e8Shell r, ‖v‖ = r := fun v hv => (mem_e8Shell_iff.1 hv).2
@@ -876,7 +864,7 @@ theorem isSphericalDesign_e8Shell {r : ℝ} (hr : 0 < r) (hne : (e8Shell r).None
           v ⟨2, by omega⟩ ^ 2 from hD,
       show (∑ v ∈ e8Shell r, v ⟨0, by omega⟩ ^ 2 * v ⟨1, by omega⟩ ^ 2 *
         v ⟨2, by omega⟩ ^ 2) = r ^ 6 / 960 * (e8Shell r).card from e8Shell_norm6_sum hsph,
-      ← norm_sq_eq_sum_sq u, hsc]
+      ← EuclideanSpace.real_norm_sq_eq u, hsc]
     ring
   · exact shell_zonalMoment_odd hanti 3 u
 
@@ -931,7 +919,8 @@ private theorem sum_e8HalfRoots_e0_pow_eight :
   rw [Finset.sum_congr rfl hterm, Finset.sum_const, card_e8HalfRoots, nsmul_eq_mul]
   norm_num
 
-/-- The `240`-root minimal shell of `E_8` fails to be a spherical `8`-design (`t^* = 8`). -/
+/-- The `240`-root minimal shell of `E_8` fails to be a spherical `8`-design
+(first failing degree `t^* = 8`). -/
 theorem not_isSphericalDesign_e8Roots_eight : ¬ IsSphericalDesign e8Roots 8 := by
   classical
   intro h8

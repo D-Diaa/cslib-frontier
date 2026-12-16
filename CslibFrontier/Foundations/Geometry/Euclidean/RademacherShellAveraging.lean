@@ -25,10 +25,10 @@ import Mathlib.Tactic.Ring
 
 This module provides combinatorics and hypercube-averaging identities on
 `EuclideanSpace ℝ (Fin d)` used to establish spherical `t`-design identities
-([DelsarteGoethalsSeidel1977], [Venkov2001]; specific internal locators not inspected locally)
+(cf. [DelsarteGoethalsSeidel1977], [Venkov2001] for background)
 for classical root systems and shells:
 
-* **Sign-flip and `D_d`-type root geometry:** sign-flip isometries
+* **Sign-flip and `D_d`-type root geometry:** sign-flip maps
   (`Cslib.ForMathlib.SphericalDesign.flipSignVec`), `D_d`-type vectors
   (`Cslib.ForMathlib.SphericalDesign.dTypeVec`), and the finite root set
   `Cslib.ForMathlib.SphericalDesign.dTypeRoots` of cardinality `4 * Nat.choose d 2` (`c ≠ 0`).
@@ -63,9 +63,11 @@ for classical root systems and shells:
 ## References
 
 * P. Delsarte, J. M. Goethals, and J. J. Seidel, *Spherical codes and designs*, Geom. Dedicata 6
-  (1977), no. 3, 363–388 ([DelsarteGoethalsSeidel1977]).
+  (1977), no. 3, 363–388 ([DelsarteGoethalsSeidel1977]; bibliographic metadata only, specific
+  internal theorem/page locators not inspected locally).
 * B. Venkov, *Réseaux et designs sphériques*, in *Réseaux euclidiens, designs sphériques et
-  formes modulaires*, Monogr. L'Enseign. Math. 37, Geneva, 2001, pp. 10–86 ([Venkov2001]).
+  formes modulaires*, Monogr. L'Enseign. Math. 37, Geneva, 2001, pp. 10–86 ([Venkov2001];
+  bibliographic metadata only, specific internal theorem/page locators not inspected locally).
 -/
 
 public section
@@ -77,9 +79,6 @@ open Cslib.BitString Cslib.ForMathlib.Finset
 
 section RademacherAndRoots
 
-private theorem signVal_sq (b : Bool) : signVal b ^ 2 = 1 := by
-  rw [sq, signVal_mul_self]
-
 private theorem signVal_ne_zero (b : Bool) : signVal b ≠ 0 := by
   cases b <;> norm_num
 
@@ -88,7 +87,7 @@ private theorem signVal_inj : Function.Injective signVal := by
   cases a <;> cases b <;>
     simp only [signVal_false, signVal_true] at h <;> first | rfl | norm_num at h
 
-/-- Sign-flip linear isometry on `EuclideanSpace ℝ (Fin d)` scaling coordinate `i` by
+/-- Sign-flip map on `EuclideanSpace ℝ (Fin d)` scaling coordinate `i` by
 `Cslib.BitString.signVal (σ i)`. -/
 noncomputable def flipSignVec {d : ℕ} (σ : Fin d → Bool)
     (v : EuclideanSpace ℝ (Fin d)) : EuclideanSpace ℝ (Fin d) :=
@@ -100,27 +99,25 @@ noncomputable def flipSignVec {d : ℕ} (σ : Fin d → Bool)
     flipSignVec σ v i = signVal (σ i) * v i := by
   simp [flipSignVec]
 
+/-- Flipping signs twice with the same bit pattern is the identity. -/
 theorem flipSignVec_involutive {d : ℕ} (σ : Fin d → Bool) (v : EuclideanSpace ℝ (Fin d)) :
     flipSignVec σ (flipSignVec σ v) = v := by
   ext i
   simp only [flipSignVec_apply, ← mul_assoc, signVal_mul_self, one_mul]
 
+/-- Sign-flip maps preserve Euclidean norm. -/
 theorem norm_flipSignVec {d : ℕ} (σ : Fin d → Bool) (v : EuclideanSpace ℝ (Fin d)) :
     ‖flipSignVec σ v‖ = ‖v‖ := by
-  rw [← sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _), EuclideanSpace.norm_sq_eq,
-    EuclideanSpace.norm_sq_eq]
+  rw [← sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _), EuclideanSpace.real_norm_sq_eq,
+    EuclideanSpace.real_norm_sq_eq]
   refine Finset.sum_congr rfl fun i _ => ?_
-  simp only [flipSignVec_apply, Real.norm_eq_abs, sq_abs, mul_pow, signVal_sq, one_mul]
+  simp only [flipSignVec_apply, mul_pow]
+  rw [sq (signVal _), signVal_mul_self, one_mul]
 
 private theorem rademacher_alt_zero {n p : ℕ} (hp : p < n) (w : Fin n → ℝ) :
     (∑ σ : Fin n → Bool,
       (∏ k : Fin n, signVal (σ k)) * (∑ k : Fin n, signVal (σ k) * w k) ^ p) = 0 := by
-  have hpow : ∀ σ : Fin n → Bool,
-      (∑ k : Fin n, signVal (σ k) * w k) ^ p =
-        ∑ f : Fin p → Fin n, ∏ r : Fin p, (signVal (σ (f r)) * w (f r)) := fun σ => by
-    rw [Finset.sum_pow' Finset.univ (fun k => signVal (σ k) * w k) p]
-    exact Fintype.sum_equiv (Equiv.refl _) _ _ fun _ => rfl
-  simp_rw [hpow, Finset.mul_sum]
+  simp_rw [Fintype.sum_pow, Finset.mul_sum]
   rw [Finset.sum_comm]
   refine Finset.sum_eq_zero fun f _ => ?_
   have hcard : (Finset.univ.image f).card < (Finset.univ : Finset (Fin n)).card := by
@@ -142,17 +139,10 @@ private theorem rademacher_alt_zero {n p : ℕ} (hp : p < n) (w : Fin n → ℝ)
       (∏ k : Fin n, signVal (Function.update σ k₀ (!σ k₀) k)) *
           (∏ r : Fin p, signVal (Function.update σ k₀ (!σ k₀) (f r)) * w (f r)) =
         -((∏ k : Fin n, signVal (σ k)) * ∏ r : Fin p, signVal (σ (f r)) * w (f r)) := fun σ => by
-    have hhead : signVal (Function.update σ k₀ (!σ k₀) k₀) = -signVal (σ k₀) := by
-      simp only [Function.update_self, signVal_not]
-    have htail : (∏ k ∈ Finset.univ.erase k₀, signVal (Function.update σ k₀ (!σ k₀) k)) =
-        ∏ k ∈ Finset.univ.erase k₀, signVal (σ k) :=
-      Finset.prod_congr rfl fun k hk => by
-        rw [Function.update_of_ne (Finset.ne_of_mem_erase hk)]
     have hprod : (∏ k : Fin n, signVal (Function.update σ k₀ (!σ k₀) k)) =
         -(∏ k : Fin n, signVal (σ k)) := by
-      rw [← Finset.mul_prod_erase Finset.univ _ (Finset.mem_univ k₀),
-        ← Finset.mul_prod_erase Finset.univ (fun k => signVal (σ k)) (Finset.mem_univ k₀),
-        hhead, htail, neg_mul]
+      rw [← signVal_parityOn Finset.univ, Cslib.parityOn_update_not (Finset.mem_univ k₀),
+        signVal_not, signVal_parityOn]
     have hmon : (∏ r : Fin p, signVal (Function.update σ k₀ (!σ k₀) (f r)) * w (f r)) =
         ∏ r : Fin p, signVal (σ (f r)) * w (f r) :=
       Finset.prod_congr rfl fun r _ => by rw [Function.update_of_ne (hnot r)]
@@ -290,6 +280,7 @@ noncomputable def dTypeRoots (d : ℕ) (c : ℝ) : Finset (EuclideanSpace ℝ (F
     fun ⟨⟨i, j⟩, ⟨b₁, b₂⟩⟩ =>
       dTypeVec i j (signVal b₁ * c) (signVal b₂ * c)
 
+/-- Inner product with a `D_d`-type vector `dTypeVec i j s₁ s₂`. -/
 theorem inner_dTypeVec {d : ℕ} (u : EuclideanSpace ℝ (Fin d)) (i j : Fin d) (s₁ s₂ : ℝ) :
     inner ℝ u (dTypeVec i j s₁ s₂) = s₁ * u i + s₂ * u j := by
   simp only [PiLp.inner_apply, RCLike.inner_apply, conj_trivial, dTypeVec]
@@ -302,25 +293,30 @@ theorem inner_dTypeVec {d : ℕ} (u : EuclideanSpace ℝ (Fin d)) (i j : Fin d) 
     · simp only [Finset.mem_univ, not_true_eq_false, IsEmpty.forall_iff]
   rw [hterm i s₁, hterm j s₂]
 
+/-- Norm of a `D_d`-type root vector with distinct coordinates `i ≠ j`. -/
 theorem norm_dTypeVec {d : ℕ} {i j : Fin d} (hij : i ≠ j) {c : ℝ} (b₁ b₂ : Bool) :
     ‖dTypeVec i j (signVal b₁ * c) (signVal b₂ * c)‖ = Real.sqrt 2 * |c| := by
   rw [← sq_eq_sq₀ (norm_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) (abs_nonneg c)),
-    EuclideanSpace.norm_sq_eq, mul_pow, Real.sq_sqrt zero_le_two, sq_abs]
-  simp only [dTypeVec, Real.norm_eq_abs, sq_abs]
+    EuclideanSpace.real_norm_sq_eq, mul_pow, Real.sq_sqrt zero_le_two, sq_abs]
+  simp only [dTypeVec]
   have hterm : ∀ k : Fin d,
       ((if k = i then signVal b₁ * c else 0) +
         (if k = j then signVal b₂ * c else 0)) ^ 2 =
       (if k = i then c ^ 2 else 0) + (if k = j then c ^ 2 else 0) := fun k => by
     by_cases hki : k = i
     · subst hki
-      simp only [↓reduceIte, hij, add_zero, mul_pow, signVal_sq, one_mul]
+      simp only [↓reduceIte, hij, add_zero, mul_pow]
+      rw [sq, signVal_mul_self, one_mul]
     · by_cases hkj : k = j
-      · subst hkj; simp only [hki, ↓reduceIte, zero_add, mul_pow, signVal_sq, one_mul]
+      · subst hkj
+        simp only [hki, ↓reduceIte, zero_add, mul_pow]
+        rw [sq, signVal_mul_self, one_mul]
       · simp only [hki, hkj, ↓reduceIte, add_zero, ne_eq, OfNat.ofNat_ne_zero,
           not_false_eq_true, zero_pow]
   simp only [hterm, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
   ring
 
+/-- Membership characterization for `dTypeRoots d c`. -/
 theorem mem_dTypeRoots_iff {d : ℕ} {c : ℝ} {v : EuclideanSpace ℝ (Fin d)} :
     v ∈ dTypeRoots d c ↔
       ∃ i j : Fin d, i < j ∧ ∃ b₁ b₂ : Bool,
@@ -389,6 +385,7 @@ private theorem dTypeRoots_injOn (d : ℕ) {c : ℝ} (hc : c ≠ 0) :
   subst ha hb
   rfl
 
+/-- Cardinality of `dTypeRoots d c` for `c ≠ 0`. -/
 theorem dTypeRoots_card {d : ℕ} {c : ℝ} (hc : c ≠ 0) :
     (dTypeRoots d c).card = 4 * Nat.choose d 2 := by
   classical
@@ -396,6 +393,7 @@ theorem dTypeRoots_card {d : ℕ} {c : ℝ} (hc : c ≠ 0) :
     Finset.card_product, Fin.card_lt_pairs_eq_choose_two, Finset.card_univ, Fintype.card_bool]
   ring
 
+/-- Expand a sum over `dTypeRoots d c` (`c ≠ 0`) into ordered coordinate pairs `i < j`. -/
 theorem sum_dTypeRoots {d : ℕ} {c : ℝ} (hc : c ≠ 0) (f : EuclideanSpace ℝ (Fin d) → ℝ) :
     (∑ v ∈ dTypeRoots d c, f v) =
       ∑ i : Fin d, ∑ j : Fin d, if i < j then
@@ -410,6 +408,7 @@ theorem sum_dTypeRoots {d : ℕ} {c : ℝ} (hc : c ≠ 0) (f : EuclideanSpace �
   refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
   split_ifs <;> ring
 
+/-- Every integral vector of norm `√2` belongs to `dTypeRoots d 1`. -/
 theorem mem_dTypeRoots_one_of_int_sq_eq_two {d : ℕ} {v : EuclideanSpace ℝ (Fin d)}
     (hz : ∀ k : Fin d, ∃ z : ℤ, v k = z) (hn : ‖v‖ = Real.sqrt 2) :
     v ∈ dTypeRoots d 1 := by
@@ -417,8 +416,8 @@ theorem mem_dTypeRoots_one_of_int_sq_eq_two {d : ℕ} {v : EuclideanSpace ℝ (F
   have hsq : ∑ k : Fin d, z k ^ 2 = 2 := by
     have h2 : (∑ k : Fin d, ((z k : ℝ)) ^ 2) = (2 : ℝ) := by
       have hn2 : ‖v‖ ^ 2 = 2 := by rw [hn, Real.sq_sqrt zero_le_two]
-      rw [← hn2, EuclideanSpace.norm_sq_eq]
-      exact Finset.sum_congr rfl fun k _ => by rw [Real.norm_eq_abs, sq_abs, hz k]
+      rw [← hn2, EuclideanSpace.real_norm_sq_eq]
+      exact Finset.sum_congr rfl fun k _ => by rw [hz k]
     exact_mod_cast h2
   have hzk : ∀ k : Fin d, z k = -1 ∨ z k = 0 ∨ z k = 1 := fun k => by
     have hle : z k ^ 2 ≤ 2 := hsq ▸ Finset.single_le_sum (fun m _ => sq_nonneg (z m))
@@ -465,11 +464,6 @@ end DTypeRoots
 
 section ShellSymmetry
 
-private theorem sum_norm_sq_coords {d : ℕ} (u : EuclideanSpace ℝ (Fin d)) :
-    ∑ i : Fin d, u i ^ 2 = ‖u‖ ^ 2 := by
-  rw [EuclideanSpace.norm_sq_eq]
-  exact Finset.sum_congr rfl fun i _ => by rw [Real.norm_eq_abs, sq_abs]
-
 private theorem sum_eq_of_perm {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
       LinearIsometryEquiv.piLpCongrLeft 2 ℝ ℝ π v ∈ S)
@@ -494,6 +488,7 @@ private theorem sum_flipSignVec_eq {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fi
     (fun v hv => ⟨flipSignVec σ v, hσ v hv, flipSignVec_involutive σ v⟩)
     (fun _ _ => rfl)
 
+/-- Odd-degree inner-product moments vanish on antipodal finite sets. -/
 theorem sum_eq_zero_of_antipodal {d m : ℕ} (hm : Odd m) {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hanti : ∀ v ∈ S, -v ∈ S) (u : EuclideanSpace ℝ (Fin d)) :
     (∑ v ∈ S, inner ℝ u v ^ m) = 0 := by
@@ -504,6 +499,7 @@ theorem sum_eq_zero_of_antipodal {d m : ℕ} (hm : Odd m) {S : Finset (Euclidean
     simp_rw [inner_neg_right, hm.neg_pow, Finset.sum_neg_distrib]
   linarith
 
+/-- Equal coordinate-power sums on coordinate-permutation-invariant sets. -/
 theorem sum_coord_pow_eq {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
       LinearIsometryEquiv.piLpCongrLeft 2 ℝ ℝ π v ∈ S)
@@ -537,6 +533,7 @@ private theorem exists_perm_triple {d : ℕ} {i₁ j₁ k₁ i₂ j₂ k₂ : Fi
       Equiv.swap_apply_of_ne_of_ne h₁.2.2 hk2.symm]
   · simp only [Equiv.Perm.coe_mul, Function.comp_apply, Equiv.swap_apply_right]
 
+/-- Equal distinct-pair monomial sums on coordinate-permutation-invariant sets. -/
 theorem sum_coord_pow_pair_eq {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
       LinearIsometryEquiv.piLpCongrLeft 2 ℝ ℝ π v ∈ S)
@@ -548,7 +545,7 @@ theorem sum_coord_pow_pair_eq {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))
   simp only [LinearIsometryEquiv.piLpCongrLeft_apply, Equiv.piCongrLeft'_apply,
     Equiv.symm_symm, hpi, hpj]
 
-theorem sum_coord_triple_sq_eq {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))}
+private theorem sum_coord_triple_sq_eq {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
       LinearIsometryEquiv.piLpCongrLeft 2 ℝ ℝ π v ∈ S)
     {i₁ j₁ k₁ i₂ j₂ k₂ : Fin d}
@@ -560,6 +557,7 @@ theorem sum_coord_triple_sq_eq {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d)
   simp only [LinearIsometryEquiv.piLpCongrLeft_apply, Equiv.piCongrLeft'_apply,
     Equiv.symm_symm, hpi, hpj, hpk]
 
+/-- Degree-`2` inner-product sum on a permutation- and pair-sign-invariant sphere shell. -/
 theorem sum_inner_sq_of_symm {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))} {r : ℝ}
     (hsph : ∀ v ∈ S, ‖v‖ = r)
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
@@ -604,7 +602,7 @@ theorem sum_inner_sq_of_symm {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))}
     · simp
   have hsum_v : (d : ℝ) * ∑ v ∈ S, v i₀ ^ 2 = r ^ 2 * S.card := by
     have hnorm_v : (∑ v ∈ S, ∑ i : Fin d, v i ^ 2) = r ^ 2 * S.card := by
-      rw [Finset.sum_congr rfl fun v hv => by rw [sum_norm_sq_coords, hsph v hv],
+      rw [Finset.sum_congr rfl fun v hv => by rw [← EuclideanSpace.real_norm_sq_eq, hsph v hv],
         Finset.sum_const, nsmul_eq_mul, mul_comm]
     rw [Finset.sum_comm] at hnorm_v
     simp_rw [fun i => sum_coord_pow_eq hperm 2 i i₀, Finset.sum_const, Finset.card_univ,
@@ -613,7 +611,7 @@ theorem sum_inner_sq_of_symm {d : ℕ} {S : Finset (EuclideanSpace ℝ (Fin d))}
   have hd_ne : (d : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (by omega)
   have hv0 : (∑ v ∈ S, v i₀ ^ 2) = r ^ 2 / d * S.card := by field_simp; linarith
   rw [hexp]
-  simp_rw [hdiag, ← Finset.sum_mul, sum_norm_sq_coords, hv0]
+  simp_rw [hdiag, ← Finset.sum_mul, ← EuclideanSpace.real_norm_sq_eq, hv0]
   ring
 
 private theorem card_evenSign_bool_real (d : ℕ) (hd : 0 < d) :
@@ -741,6 +739,7 @@ private theorem sum_inner_four_of_rad_and_perm {d : ℕ} (hd : 2 ≤ d)
   simp only [show (2 + 2 : ℕ) = 4 from rfl, hdiff]
   ring
 
+/-- Degree-`4` inner-product sum under coordinate permutations and full sign flips. -/
 theorem sum_inner_four_of_fullSign_perm {d : ℕ} (hd : 2 ≤ d)
     {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
@@ -803,6 +802,8 @@ private theorem sum_inner_pow_of_evenSign_rad {d p : ℕ} (hd : p < d)
   have hEne : (E.card : ℝ) ≠ 0 := by rw [hcardE]; positivity
   exact mul_left_cancel₀ hEne havg
 
+/-- Degree-`4` inner-product sum under coordinate permutations and even-parity sign flips
+(`4 < d`). -/
 theorem sum_inner_four_of_evenSign_perm {d : ℕ} (hd : 4 < d)
     {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
@@ -823,6 +824,7 @@ theorem sum_inner_four_of_evenSign_perm {d : ℕ} (hd : 4 < d)
   rw [sum_inner_pow_of_evenSign_rad hd heven hrad w, Finset.sum_sub_distrib,
     ← Finset.mul_sum, ← Finset.mul_sum]
 
+/-- Expand `∑ v ∈ S, (∑ i, u i ^ 2 * v i ^ 2) ^ 3` on a permutation-invariant set `S`. -/
 theorem sum_inner_six_hp3 {d : ℕ} (hd : 3 ≤ d) {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
       LinearIsometryEquiv.piLpCongrLeft 2 ℝ ℝ π v ∈ S)
@@ -894,6 +896,8 @@ theorem sum_inner_six_hp3 {d : ℕ} (hd : 3 ≤ d) {S : Finset (EuclideanSpace �
     sum_ne_pair_prod (by omega) hperm 4 2 u, htriple]
   ring
 
+/-- Degree-`6` inner-product sum under coordinate permutations and even-parity sign flips
+(`6 < d`). -/
 theorem sum_inner_six_of_evenSign_perm {d : ℕ} (hd : 6 < d)
     {S : Finset (EuclideanSpace ℝ (Fin d))}
     (hperm : ∀ π : Equiv.Perm (Fin d), ∀ v ∈ S,
