@@ -9,12 +9,13 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Lattice.NormalizedDet
-public import CslibFrontier.Foundations.Analysis.Lattice.SublatticeDet
+public import CslibFrontier.Foundations.Analysis.Lattice.Sublattice
 public import Mathlib.Analysis.InnerProductSpace.TensorProduct
 
-import CslibFrontier.Foundations.Analysis.InnerProductSpace.GramSchmidtOrtho
+import CslibFrontier.Foundations.Analysis.Lattice.SublatticeDet
 import CslibFrontier.Foundations.LinearAlgebra.FinrankMap
 import Mathlib.Analysis.Matrix.PosDef
+import Mathlib.RingTheory.Flat.Domain
 
 /-!
 # Tensor products of Euclidean lattices and rank-1 sublattice bounds
@@ -30,14 +31,18 @@ sublattice and `(1, m)`/`(n, 1)` bounds:
 2. **Evaluation and rank-1 sublattice bounds:** every nonzero `w ∈ L₁ ⊗ L₂` gives an evaluation
    map `tensorEval w : E₁ →ₗ[ℝ] E₂` of rank `evalRank w`, satisfying
    `√(evalRank w) * nd_min L₁ * nd_min L₂ ≤ ‖w‖`
-   (`Cslib.ForMathlib.ZLattice.norm_ge_sqrt_mul_minNormalizedDet_of_mem_tensorLattice`) and hence
-   `nd_min(L₁ ⊗ L₂) = nd_min L₁ * nd_min L₂` whenever `rk L₁ = 1` or `rk L₂ = 1`
+   (`Cslib.ForMathlib.ZLattice.norm_ge_sqrt_mul_minNormalizedDet_of_mem_tensorLattice`), together
+   with `minNormalizedDet L₁ * minNormalizedDet L₂ ≤ minimum (tensorLattice L₁ L₂)`
+   (`Cslib.ForMathlib.ZLattice.minNormalizedDet_mul_le_minimum_tensorLattice`) and (via scaled
+   isometries) the `(1, m)`/`(n, 1)` equalities `nd_min(L₁ ⊗ L₂) = nd_min L₁ * nd_min L₂` when
+   `rk L₁ = 1` or `rk L₂ = 1`
    (`Cslib.ForMathlib.ZLattice.minNormalizedDet_tensorLattice_rank_one_left`,
-   `Cslib.ForMathlib.ZLattice.minNormalizedDet_tensorLattice_rank_one_right`), after
-   [deShalitParzanchevski2012] (supporting steps toward [Bost1994], [Bost2001], [Andre2011],
-   [GaudronRemond2013], tracked under `#16720`). Two-dimensional Gauss reduction, duality transfer,
-   and rank-2 factor bounds continue in
-   `CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo`.
+   `Cslib.ForMathlib.ZLattice.minNormalizedDet_tensorLattice_rank_one_right`), intermediate steps
+   after [deShalitParzanchevski2012] toward [Bost1994], [Bost2001], [Andre2011], and
+   [GaudronRemond2013] (tracked under `#16720`). Two-dimensional Gauss reduction and duality
+   transfer live in `CslibFrontier.Foundations.Analysis.Lattice.SublatticeDet` and
+   `CslibFrontier.Foundations.Analysis.Lattice.NormalizedDet`, and rank-2 tensor-product factor
+   bounds continue in `CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo`.
 
 ## Main definitions
 
@@ -53,6 +58,7 @@ sublattice and `(1, m)`/`(n, 1)` bounds:
   `finrank_tensorLattice`, `latticeDet_tensorLattice`, `normalizedDet_tensorLattice`, and
   `dualSubmodule_tensorLattice`.
 * `Cslib.ForMathlib.ZLattice.norm_ge_sqrt_mul_minNormalizedDet_of_mem_tensorLattice`,
+  `minNormalizedDet_pow_mul_latticeDet_eval_le`,
   `minNormalizedDet_mul_le_minimum_tensorLattice`,
   `minNormalizedDet_tensorLattice_rank_one_left`, and
   `minNormalizedDet_tensorLattice_rank_one_right`.
@@ -82,39 +88,6 @@ namespace Cslib.ForMathlib.ZLattice
 /-! ### 1. Tensor product lattices, bases, and determinants -/
 
 section TensorBasics
-
-section ModuleLinearIndependent
-
-variable {E₁ E₂ : Type*} [AddCommGroup E₁] [Module ℝ E₁] [AddCommGroup E₂] [Module ℝ E₂]
-
-private theorem linearIndependent_tmul_real {ι₁ ι₂ : Type*}
-    {b₁ : ι₁ → E₁} {b₂ : ι₂ → E₂} (h₁ : LinearIndependent ℝ b₁) (h₂ : LinearIndependent ℝ b₂) :
-    LinearIndependent ℝ (fun p : ι₁ × ι₂ => b₁ p.1 ⊗ₜ[ℝ] b₂ p.2) := by
-  let V₁ := Submodule.span ℝ (Set.range b₁)
-  let V₂ := Submodule.span ℝ (Set.range b₂)
-  obtain ⟨C₁, hC₁⟩ := V₁.exists_isCompl
-  obtain ⟨C₂, hC₂⟩ := V₂.exists_isCompl
-  let incl : V₁ ⊗[ℝ] V₂ →ₗ[ℝ] E₁ ⊗[ℝ] E₂ := TensorProduct.map V₁.subtype V₂.subtype
-  let proj : E₁ ⊗[ℝ] E₂ →ₗ[ℝ] V₁ ⊗[ℝ] V₂ :=
-    TensorProduct.map (V₁.projectionOnto C₁ hC₁) (V₂.projectionOnto C₂ hC₂)
-  have hcomp : proj.comp incl = LinearMap.id := TensorProduct.ext' fun x y => by
-    change (V₁.projectionOnto C₁ hC₁ (x : E₁)) ⊗ₜ[ℝ] (V₂.projectionOnto C₂ hC₂ (y : E₂)) =
-      x ⊗ₜ[ℝ] y
-    rw [Submodule.projectionOnto_apply_left, Submodule.projectionOnto_apply_left]
-  have hinj : Function.Injective incl := Function.LeftInverse.injective (LinearMap.congr_fun hcomp)
-  have hli := ((Basis.span h₁).tensorProduct (Basis.span h₂)).linearIndependent.map' incl
-    (LinearMap.ker_eq_bot.mpr hinj)
-  have hEq : (fun p : ι₁ × ι₂ => incl (((Basis.span h₁).tensorProduct (Basis.span h₂)) p)) =
-      fun p : ι₁ × ι₂ => b₁ p.1 ⊗ₜ[ℝ] b₂ p.2 := by
-    ext p
-    change (TensorProduct.map V₁.subtype V₂.subtype)
-      (((Basis.span h₁).tensorProduct (Basis.span h₂)) p) = b₁ p.1 ⊗ₜ[ℝ] b₂ p.2
-    rw [Basis.tensorProduct_apply, TensorProduct.map_tmul, Submodule.coe_subtype,
-      Submodule.coe_subtype, Basis.span_apply, Basis.span_apply]
-  dsimp only [Function.comp_def] at hli
-  rwa [hEq] at hli
-
-end ModuleLinearIndependent
 
 variable {E₁ E₂ : Type*}
   [NormedAddCommGroup E₁] [InnerProductSpace ℝ E₁]
@@ -221,7 +194,7 @@ theorem discreteTopology_tensorLattice (L₁ : Submodule ℤ E₁) (L₂ : Submo
   obtain ⟨b₁, hb₁_li, hb₁_span⟩ := exists_basis_of_discrete L₁
   obtain ⟨b₂, hb₂_li, hb₂_span⟩ := exists_basis_of_discrete L₂
   have hli : LinearIndependent ℝ (fun p : Fin _ × Fin _ => b₁ p.1 ⊗ₜ[ℝ] b₂ p.2) :=
-    linearIndependent_tmul_real hb₁_li hb₂_li
+    LinearIndependent.tmul_of_isDomain hb₁_li hb₂_li
   let e := (Fintype.equivFin (Fin (finrank ℝ (Submodule.span ℝ (L₁ : Set E₁))) ×
     Fin (finrank ℝ (Submodule.span ℝ (L₂ : Set E₂))))).symm
   have hli' : LinearIndependent ℝ (fun k => b₁ (e k).1 ⊗ₜ[ℝ] b₂ (e k).2) :=
@@ -241,7 +214,8 @@ private noncomputable def basisOfTensorBases (L₁ : Submodule ℤ E₁) (L₂ :
     Basis (Fin k₁ × Fin k₂) ℤ (tensorLattice L₁ L₂) :=
   let hspan := span_range_tmul_eq_tensorLattice hb₁_span hb₂_span
   let hli : LinearIndependent ℤ (fun p : Fin k₁ × Fin k₂ => b₁ p.1 ⊗ₜ[ℝ] b₂ p.2) :=
-    (linearIndependent_tmul_real hb₁_li hb₂_li).restrict_scalars (fun a b h => by simpa using h)
+    (LinearIndependent.tmul_of_isDomain hb₁_li hb₂_li).restrict_scalars
+      (fun a b h => by simpa using h)
   (Basis.span hli).map (LinearEquiv.ofEq _ _ hspan)
 
 omit [FiniteDimensional ℝ E₁] [FiniteDimensional ℝ E₂] in
@@ -374,63 +348,6 @@ variable {E₁ E₂ : Type*}
   [NormedAddCommGroup E₁] [InnerProductSpace ℝ E₁]
   [NormedAddCommGroup E₂] [InnerProductSpace ℝ E₂]
 
-private theorem eq_of_le_of_latticeDet_eq {E : Type*} [NormedAddCommGroup E]
-    [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] {V U : Submodule ℤ E}
-    [DiscreteTopology U] (hVU : V ≤ U) (hrk : finrank ℤ V = finrank ℤ U)
-    (hdet : latticeDet V = latticeDet U) : V = U := by
-  by_cases hU0 : U = ⊥
-  · exact le_antisymm hVU (hU0 ▸ bot_le)
-  have : DiscreteTopology V := DiscreteTopology.of_subset inferInstance hVU
-  let bU := discreteFinBasis U
-  let bV := (discreteFinBasis V).reindex (finCongr hrk)
-  let bV_in_U : Fin (finrank ℤ U) → U := fun j => ⟨(bV j : E), hVU (bV j).property⟩
-  let A := bU.toMatrix bV_in_U
-  let Aℝ := (Int.castRingHom ℝ).mapMatrix A
-  have hbV : (fun i => (bV i : E)) = fun j => ∑ k, Aℝ k j • (bU k : E) := funext fun j => by
-    have h := congrArg U.subtype (bU.sum_toMatrix_smul_self bV_in_U j).symm
-    simpa only [map_sum, map_zsmul, Submodule.coe_subtype, Aℝ, A, bV_in_U,
-      RingHom.mapMatrix_apply, Matrix.map_apply, Int.coe_castRingHom,
-      ← Int.cast_smul_eq_zsmul ℝ] using h
-  have hsq_det : (latticeDet V) ^ 2 = (A.det : ℝ) ^ 2 * (latticeDet U) ^ 2 := by
-    rw [latticeDet_eq_sqrt_det_gram bV, latticeDet_eq_sqrt_det_gram bU,
-      Real.sq_sqrt (Matrix.PosSemidef.det_nonneg (Matrix.posSemidef_gram ℝ _)),
-      Real.sq_sqrt (Matrix.PosSemidef.det_nonneg (Matrix.posSemidef_gram ℝ _)), hbV,
-      Cslib.ForMathlib.Matrix.gram_linearCombination, Matrix.det_mul, Matrix.det_mul,
-      Matrix.det_transpose, ← RingHom.map_det (Int.castRingHom ℝ)]
-    simp only [Int.coe_castRingHom]; ring
-  have hAdet_sq : (A.det : ℝ) ^ 2 = 1 := by
-    rw [hdet] at hsq_det
-    exact sub_eq_zero.mp ((mul_eq_zero.mp (by linear_combination -hsq_det)).resolve_right
-      (pow_ne_zero 2 (latticeDet_pos U).ne'))
-  have hAdet : A.det = 1 ∨ A.det = -1 :=
-    (sq_eq_one_iff.mp hAdet_sq).imp (fun h => by exact_mod_cast h) (fun h => by exact_mod_cast h)
-  refine le_antisymm hVU fun x hx => ?_
-  have hbV_mem : ∀ i, (bU i : E) ∈ V := fun i => by
-    have hcomb : A.det • bU i = ∑ j, A.adjugate j i • bV_in_U j := by
-      calc A.det • bU i = ∑ k, (A.det * (1 : Matrix _ _ ℤ) k i) • bU k := by
-            simp only [Matrix.one_apply, mul_ite, mul_one, mul_zero, ite_smul, zero_smul,
-              Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
-        _ = ∑ k, ((A * A.adjugate) k i) • bU k := by
-            simp only [Matrix.mul_adjugate, Matrix.smul_apply, smul_eq_mul]
-        _ = ∑ j, ∑ k, A.adjugate j i • (A k j • bU k) := by
-            simp only [Matrix.mul_apply]; simp_rw [Finset.sum_smul, smul_smul, mul_comm]
-            exact Finset.sum_comm
-        _ = ∑ j, A.adjugate j i • bV_in_U j := Finset.sum_congr rfl fun j _ => by
-            rw [← Finset.smul_sum, bU.sum_toMatrix_smul_self bV_in_U j]
-    have hmem : (A.det • bU i : U) ∈ V.comap U.subtype := by
-      change ((A.det • bU i : U) : E) ∈ V
-      rw [hcomb, Submodule.coe_sum]
-      exact Submodule.sum_mem _ fun j _ => V.smul_mem _ (bV j).property
-    have hmul_det : A.det * A.det = 1 := by rcases hAdet with h | h <;> simp [h]
-    change (bU i : E) ∈ V
-    have hmem' : (A.det • (A.det • bU i) : U) ∈ V.comap U.subtype :=
-      (V.comap U.subtype).smul_mem A.det hmem
-    rwa [smul_smul, hmul_det, one_smul] at hmem'
-  have hx_sum := congrArg U.subtype (bU.sum_repr ⟨x, hx⟩).symm
-  simp only [map_sum, map_zsmul, Submodule.coe_subtype] at hx_sum
-  rw [hx_sum]
-  exact Submodule.sum_mem _ fun i _ => V.smul_mem _ (hbV_mem i)
-
 /-- Mapping `tensorLattice (restrictToSpan L₁) (restrictToSpan L₂)` by `mapInclIsometry` recovers
 `tensorLattice L₁ L₂`. -/
 theorem map_tensorLattice_restrictToSpan (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂) :
@@ -475,42 +392,49 @@ theorem dualSubmodule_tensorLattice
     LinearMap.BilinForm.dualSubmodule (innerₗ (E₁ ⊗[ℝ] E₂)) (tensorLattice L₁ L₂) =
       tensorLattice (LinearMap.BilinForm.dualSubmodule (innerₗ E₁) L₁)
         (LinearMap.BilinForm.dualSubmodule (innerₗ E₂) L₂) := by
-  set D₁ := LinearMap.BilinForm.dualSubmodule (innerₗ E₁) L₁
-  set D₂ := LinearMap.BilinForm.dualSubmodule (innerₗ E₂) L₂
-  set T := tensorLattice L₁ L₂
-  set TD := tensorLattice D₁ D₂
-  set DT := LinearMap.BilinForm.dualSubmodule (innerₗ (E₁ ⊗[ℝ] E₂)) T
-  have : DiscreteTopology D₁ := discreteTopology_dualSubmodule L₁
-  have : IsZLattice ℝ D₁ := isZLattice_dualSubmodule L₁
-  have : DiscreteTopology D₂ := discreteTopology_dualSubmodule L₂
-  have : IsZLattice ℝ D₂ := isZLattice_dualSubmodule L₂
-  have : DiscreteTopology T := discreteTopology_tensorLattice L₁ L₂
-  have : IsZLattice ℝ T := isZLattice_tensorLattice L₁ L₂
-  have : DiscreteTopology TD := discreteTopology_tensorLattice D₁ D₂
-  have : DiscreteTopology DT := discreteTopology_dualSubmodule T
-  have : IsZLattice ℝ DT := isZLattice_dualSubmodule T
-  have hle : TD ≤ DT := by
-    refine Submodule.span_le.mpr ?_
-    rintro _ ⟨x, hx, y, hy, rfl⟩ w hw
-    refine Submodule.span_induction (fun _ hab => ?_) (by simp)
-      (fun u v _ _ hu hv => by rw [map_add]; exact Submodule.add_mem _ hu hv)
-      (fun c u _ hu => by rw [map_zsmul]; exact Submodule.smul_mem _ c hu) hw
-    obtain ⟨a, ha, b, hb, rfl⟩ := hab
-    change ⟪x ⊗ₜ[ℝ] y, a ⊗ₜ[ℝ] b⟫_ℝ ∈ (1 : Submodule ℤ ℝ)
-    rw [TensorProduct.inner_tmul]
-    obtain ⟨m₁, hm₁⟩ := Submodule.mem_one.mp (hx a ha)
-    obtain ⟨m₂, hm₂⟩ := Submodule.mem_one.mp (hy b hb)
-    exact Submodule.mem_one.mpr ⟨m₁ * m₂, by
-      simpa [zsmul_eq_mul] using congrArg₂ (· * ·) hm₁ hm₂⟩
-  have hrk : finrank ℤ TD = finrank ℤ DT := by
-    rw [finrank_tensorLattice D₁ D₂, ZLattice.rank ℝ D₁, ZLattice.rank ℝ D₂,
-      ZLattice.rank ℝ DT, ← ZLattice.rank ℝ T, finrank_tensorLattice L₁ L₂,
-      ZLattice.rank ℝ L₁, ZLattice.rank ℝ L₂]
-  have hdet : latticeDet TD = latticeDet DT := by
-    rw [latticeDet_tensorLattice D₁ D₂, latticeDet_dualSubmodule L₁, latticeDet_dualSubmodule L₂,
-      ZLattice.rank ℝ D₁, ZLattice.rank ℝ D₂, ← ZLattice.rank ℝ L₁, ← ZLattice.rank ℝ L₂,
-      inv_pow, inv_pow, ← mul_inv, ← latticeDet_tensorLattice L₁ L₂, latticeDet_dualSubmodule T]
-  exact (eq_of_le_of_latticeDet_eq hle hrk hdet).symm
+  classical
+  let b₁Z := Module.finBasis ℤ L₁
+  let b₂Z := Module.finBasis ℤ L₂
+  let b₁ := b₁Z.ofZLatticeBasis ℝ
+  let b₂ := b₂Z.ofZLatticeBasis ℝ
+  let d₁ := LinearMap.BilinForm.dualBasis (innerₗ E₁) ZLattice.innerₗ_nondegenerate b₁
+  let d₂ := LinearMap.BilinForm.dualBasis (innerₗ E₂) ZLattice.innerₗ_nondegenerate b₂
+  have hD₁ : LinearMap.BilinForm.dualSubmodule (innerₗ E₁) L₁ =
+      Submodule.span ℤ (Set.range d₁) :=
+    (congrArg (LinearMap.BilinForm.dualSubmodule (innerₗ E₁))
+      (b₁Z.ofZLatticeBasis_span ℝ).symm).trans
+      (LinearMap.BilinForm.dualSubmodule_span_of_basis (innerₗ E₁)
+        ZLattice.innerₗ_nondegenerate b₁)
+  have hD₂ : LinearMap.BilinForm.dualSubmodule (innerₗ E₂) L₂ =
+      Submodule.span ℤ (Set.range d₂) :=
+    (congrArg (LinearMap.BilinForm.dualSubmodule (innerₗ E₂))
+      (b₂Z.ofZLatticeBasis_span ℝ).symm).trans
+      (LinearMap.BilinForm.dualSubmodule_span_of_basis (innerₗ E₂)
+        ZLattice.innerₗ_nondegenerate b₂)
+  let b := b₁.tensorProduct b₂
+  let v : Fin (finrank ℤ L₁) × Fin (finrank ℤ L₂) → E₁ ⊗[ℝ] E₂ := fun p => d₁ p.1 ⊗ₜ[ℝ] d₂ p.2
+  have hb_range : Set.range b = Set.range fun p : Fin _ × Fin _ => b₁ p.1 ⊗ₜ[ℝ] b₂ p.2 := by
+    ext x; simp [b, Basis.tensorProduct_apply]
+  have hb_span : Submodule.span ℤ (Set.range b) = tensorLattice L₁ L₂ := by
+    rw [hb_range]
+    exact span_range_tmul_eq_tensorLattice
+      (b₁Z.ofZLatticeBasis_span ℝ) (b₂Z.ofZLatticeBasis_span ℝ)
+  have hdual : (LinearMap.BilinForm.dualBasis (innerₗ (E₁ ⊗[ℝ] E₂))
+      ZLattice.innerₗ_nondegenerate b :
+      Fin (finrank ℤ L₁) × Fin (finrank ℤ L₂) → E₁ ⊗[ℝ] E₂) = v := by
+    rw [LinearMap.BilinForm.dualBasis_eq_iff]
+    rintro ⟨p₁, p₂⟩ ⟨q₁, q₂⟩
+    simp only [v, innerₗ_apply_apply, b, Basis.tensorProduct_apply, TensorProduct.inner_tmul]
+    have h1 := LinearMap.BilinForm.apply_dualBasis_left ZLattice.innerₗ_nondegenerate b₁ p₁ q₁
+    have h2 := LinearMap.BilinForm.apply_dualBasis_left ZLattice.innerₗ_nondegenerate b₂ p₂ q₂
+    simp only [innerₗ_apply_apply] at h1 h2
+    dsimp only [d₁, d₂]
+    rw [h1, h2]
+    by_cases hp₁ : q₁ = p₁ <;> by_cases hp₂ : q₂ = p₂ <;>
+      simp [hp₁, hp₂, Prod.ext_iff]
+  rw [← hb_span, LinearMap.BilinForm.dualSubmodule_span_of_basis (innerₗ (E₁ ⊗[ℝ] E₂))
+    ZLattice.innerₗ_nondegenerate b, hdual]
+  exact span_range_tmul_eq_tensorLattice hD₁.symm hD₂.symm
 
 end TensorDualAndIsometry
 
@@ -625,18 +549,15 @@ theorem tensorEval_mem_of_mem_dual (L₁ : Submodule ℤ E₁) (L₂ : Submodule
 private theorem geom_mean_sq_prod_le {k : ℕ} (hk : 0 < k) (a : Fin k → ℝ) :
     (∏ i, a i) ^ 2 ≤ ((∑ i, a i ^ 2) / (k : ℝ)) ^ k := by
   have hk_pos : (0 : ℝ) < k := Nat.cast_pos.mpr hk
-  have hgm := Real.geom_mean_le_arith_mean_weighted (Finset.univ : Finset (Fin k))
-    (fun _ => (k : ℝ)⁻¹) (fun i => a i ^ 2) (fun _ _ => inv_nonneg.mpr hk_pos.le)
-    (by simp [Finset.sum_const, mul_inv_cancel₀ hk_pos.ne']) (fun i _ => sq_nonneg (a i))
-  have hpow := pow_le_pow_left₀ (Finset.prod_nonneg fun _ _ => Real.rpow_nonneg (sq_nonneg _) _)
+  have hgm := Real.geom_mean_le_arith_mean (Finset.univ : Finset (Fin k))
+    (fun _ => 1) (fun i => a i ^ 2) (fun _ _ => zero_le_one)
+    (by simpa using hk_pos) (fun i _ => sq_nonneg (a i))
+  simp only [Real.rpow_one, one_mul, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+    nsmul_eq_mul, mul_one] at hgm
+  have hpow := pow_le_pow_left₀ (Real.rpow_nonneg (Finset.prod_nonneg fun _ _ => sq_nonneg _) _)
     hgm k
-  rw [← Finset.mul_sum, inv_mul_eq_div, ← Finset.prod_pow] at hpow
-  have hLHS : (∏ i, a i) ^ 2 = ∏ x, ((a x ^ 2) ^ (k : ℝ)⁻¹) ^ k := by
-    rw [← Finset.prod_pow]
-    exact Finset.prod_congr rfl fun i _ => by
-      rw [← Real.rpow_natCast _ k, ← Real.rpow_mul (sq_nonneg (a i)),
-        inv_mul_cancel₀ hk_pos.ne', Real.rpow_one]
-  exact hLHS ▸ hpow
+  rwa [← Real.rpow_natCast _ k, ← Real.rpow_mul (Finset.prod_nonneg fun _ _ => sq_nonneg _),
+    inv_mul_cancel₀ hk_pos.ne', Real.rpow_one, Finset.prod_pow] at hpow
 
 /-- Orthogonal kernel/image rank decomposition for `tensorEval w`. -/
 theorem tensorEval_rank_decomposition [FiniteDimensional ℝ E₁] [FiniteDimensional ℝ E₂]
@@ -661,7 +582,6 @@ theorem tensorEval_rank_decomposition [FiniteDimensional ℝ E₁] [FiniteDimens
   have hI_le : I ≤ L₂ := fun _ ⟨z, hz, hzw⟩ => hzw ▸ tensorEval_mem_of_mem_dual L₁ L₂ hw hz
   have : DiscreteTopology I := DiscreteTopology.of_subset inferInstance hI_le
   have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance inf_le_left
-  have : Module.Finite ℤ D₁ := Module.Finite.of_basis (discreteFinBasis D₁)
   have hfin_I := Cslib.ForMathlib.LinearMap.finrank_map_add_finrank_inf_ker
     (T.restrictScalars ℤ) D₁
   have hI_span : Submodule.span ℝ (I : Set E₂) = LinearMap.range T := by
@@ -722,21 +642,17 @@ private theorem latticeDet_eval_image_le [FiniteDimensional ℝ E₁] [FiniteDim
   have : DiscreteTopology I := DiscreteTopology.of_subset inferInstance
     fun _ ⟨z, hz, hzw⟩ => hzw ▸ tensorEval_mem_of_mem_dual L₁ L₂ hw hz
   set S := (LinearMap.ker T)ᗮ
-  have hrkS : finrank ℝ S = evalRank w := by
-    have hK := S.finrank_add_finrank_orthogonal
-    rw [Submodule.orthogonal_orthogonal] at hK
-    exact Nat.add_right_cancel (hK.trans (LinearMap.finrank_range_add_finrank_ker T).symm)
+  have hrkS : finrank ℝ S = evalRank w := by rw [← hQ_span, ← finrank_eq_finrank_span Q, hrkQ]
   let eS : OrthonormalBasis (Fin (evalRank w)) ℝ S :=
     (stdOrthonormalBasis ℝ S).reindex (finCongr hrkS)
-  let bQ := (discreteFinBasis Q).reindex (finCongr hrkQ)
+  let bQ := (Module.finBasis ℤ Q).reindex (finCongr hrkQ)
   let u : Fin (evalRank w) → S := fun j => ⟨bQ j, hQ_span ▸ Submodule.subset_span (bQ j).property⟩
   let M := eS.toBasis.toMatrix u
   have hcol (j : Fin (evalRank w)) : (bQ j : E₁) = ∑ i, M i j • (eS i : E₁) := by
     simpa [u, M] using congrArg S.subtype (eS.toBasis.sum_toMatrix_smul_self u j).symm
   have hdetQ_eq : latticeDet Q = |M.det| := by
-    have hId : Matrix.gram ℝ (fun i => (eS i : E₁)) = 1 := Matrix.ext fun i₁ i₂ =>
-      (Matrix.gram_apply ..).trans <|
-        (orthonormal_iff_ite.mp eS.orthonormal i₁ i₂).trans (Matrix.one_apply ..).symm
+    have hId : Matrix.gram ℝ (fun i => (eS i : E₁)) = 1 := Matrix.gram_eq_one_iff_orthonormal.mpr
+      (by simpa [orthonormal_iff_ite] using orthonormal_iff_ite.mp eS.orthonormal)
     have hgramQ : Matrix.gram ℝ (fun j => (bQ j : E₁)) = Mᵀ * M := by
       simpa [funext hcol, hId] using
         Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (eS i : E₁)) M
@@ -864,7 +780,6 @@ theorem norm_ge_sqrt_mul_minNormalizedDet_of_mem_tensorLattice
   have : DiscreteTopology R₁ := discreteTopology_restrictToSpan L₁
   have : IsZLattice ℝ R₁ := isZLattice_restrictToSpan L₁
   have : DiscreteTopology R₂ := discreteTopology_restrictToSpan L₂
-  have : IsZLattice ℝ R₂ := isZLattice_restrictToSpan L₂
   let ι := TensorProduct.mapInclIsometry V₁ V₂
   obtain ⟨w', hw', rfl⟩ : w ∈ (tensorLattice R₁ R₂).map (ι.toLinearMap.restrictScalars ℤ) := by
     rwa [map_tensorLattice_restrictToSpan L₁ L₂]
@@ -888,9 +803,7 @@ theorem norm_ge_sqrt_mul_minNormalizedDet_of_mem_tensorLattice
       · rintro _ ⟨z, rfl⟩; rw [hcomm z]; exact ⟨_, ⟨V₁.orthogonalProjectionOnto z, rfl⟩, rfl⟩
       · rintro _ ⟨_, ⟨z, rfl⟩, rfl⟩
         exact ⟨(z : E₁), by rw [hcomm, Submodule.orthogonalProjectionOnto_mem_subspace_eq_self]⟩
-    rw [evalRank, evalRank, hrg]
-    exact LinearEquiv.finrank_eq
-      (Submodule.equivMapOfInjective V₂.subtype V₂.injective_subtype _).symm
+    rw [evalRank, evalRank, hrg, Submodule.finrank_map_subtype_eq]
   change √(evalRank (ι w')) * minNormalizedDet L₁ * minNormalizedDet L₂ ≤ ‖ι w'‖
   rw [heval_eq, ← minNormalizedDet_restrictToSpan L₁,
     ← minNormalizedDet_restrictToSpan L₂, ι.norm_map w']
@@ -902,7 +815,6 @@ theorem minNormalizedDet_mul_le_minimum_tensorLattice
     (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
     [DiscreteTopology L₁] [DiscreteTopology L₂] (hL₁ : L₁ ≠ ⊥) (hL₂ : L₂ ≠ ⊥) :
     minNormalizedDet L₁ * minNormalizedDet L₂ ≤ minimum (tensorLattice L₁ L₂) := by
-  have : DiscreteTopology (tensorLattice L₁ L₂) := discreteTopology_tensorLattice L₁ L₂
   refine (le_minimum_iff (tensorLattice_ne_bot hL₁ hL₂)).mpr fun w hw hw0 => ?_
   have hrk : 1 ≤ evalRank w := by
     by_contra! h0
@@ -917,8 +829,9 @@ theorem minNormalizedDet_mul_le_minimum_tensorLattice
     _ ≤ ‖w‖ := norm_ge_sqrt_mul_minNormalizedDet_of_mem_tensorLattice L₁ L₂ hw hw0
 
 open scoped Pointwise in
-/-- `(1, m)` tensor product equality ([deShalitParzanchevski2012]): if `rk L₁ = 1`, then
-`nd_min(L₁ ⊗ L₂) = nd_min L₁ * nd_min L₂`. -/
+/-- Intermediate step (after [deShalitParzanchevski2012], tracked under `#16720`; not the full
+general-rank tensor-product semistability theorem): `(1, m)` tensor-product equality
+`nd_min(L₁ ⊗ L₂) = nd_min L₁ * nd_min L₂` when `rk L₁ = 1`. -/
 theorem minNormalizedDet_tensorLattice_rank_one_left
     [FiniteDimensional ℝ E₁] [FiniteDimensional ℝ E₂]
     (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
@@ -955,8 +868,9 @@ theorem minNormalizedDet_tensorLattice_rank_one_left
   rw [htensor, minNormalizedDet_smul _ hv_pos.ne', abs_of_pos hv_pos,
     minNormalizedDet_map_isometry f L₂, hnorm_v₀]
 
-/-- Symmetric `(n, 1)` tensor product equality ([deShalitParzanchevski2012]): if `rk L₂ = 1`, then
-`nd_min(L₁ ⊗ L₂) = nd_min L₁ * nd_min L₂`. -/
+/-- Intermediate step (after [deShalitParzanchevski2012], tracked under `#16720`; not the full
+general-rank tensor-product semistability theorem): symmetric `(n, 1)` tensor-product equality
+`nd_min(L₁ ⊗ L₂) = nd_min L₁ * nd_min L₂` when `rk L₂ = 1`. -/
 theorem minNormalizedDet_tensorLattice_rank_one_right
     [FiniteDimensional ℝ E₁] [FiniteDimensional ℝ E₂]
     (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
