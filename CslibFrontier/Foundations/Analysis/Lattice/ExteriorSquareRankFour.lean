@@ -23,11 +23,11 @@ rank `2 ≤ a ≤ 4`, building on the `4 × 4` Klein-involution and cross-tensor
 
 ## Main results
 
-* `ZLattice.minNormalizedDet_sq_le_wedge2Lattice_four`: rank-4 exterior-square slope
-  semistability `nd_min(L)^2 ≤ nd_min(∧² L)`.
-* `ZLattice.minNormalizedDet_sq_le_wedge2Lattice` and
-  `ZLattice.minNormalizedDet_wedge2Lattice_of_semistable`: unified slope semistability for
-  `2 ≤ a ≤ 4`.
+* `Cslib.ForMathlib.ZLattice.minNormalizedDet_sq_le_wedge2Lattice_four`: rank-4 exterior-square
+  slope semistability `nd_min(L)^2 ≤ nd_min(∧² L)`.
+* `Cslib.ForMathlib.ZLattice.minNormalizedDet_sq_le_wedge2Lattice` and
+  `Cslib.ForMathlib.ZLattice.minNormalizedDet_wedge2Lattice_of_semistable`: unified slope
+  semistability for `2 ≤ a ≤ 4`.
 
 ## References
 
@@ -43,7 +43,9 @@ public section
 open Module InnerProductSpace TensorProduct
 open scoped BigOperators Matrix Pointwise RealInnerProductSpace TensorProduct
 
-namespace ZLattice
+open ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
 
 /-! ### 1. Auxiliary geometric and cross-tensor filtration lemmas -/
 
@@ -1425,4 +1427,4 @@ theorem minNormalizedDet_wedge2Lattice_of_semistable {a : ℕ} (ha2 : 2 ≤ a) (
 
 end UnifiedLowRank
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice

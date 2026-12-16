@@ -22,14 +22,17 @@ rank-4 exterior-square slope semistability proof:
 
 ## Main results
 
-* `ZLattice.kleinB`, `ZLattice.kleinQ`: the symmetric Klein bilinear pairing and the Plücker
-  quadratic form on `ZLattice.Wedge2Space 4`.
-* `ZLattice.decomposable_of_kleinQ_eq_zero`: every nonzero vector in `∧² N` vanishing under `kleinQ`
-  is an integer multiple of `s 0 ∧ s 1` for a saturated rank-2 sublattice `S ≤ N`.
-* `ZLattice.hadamard_kleinB_gram` and `ZLattice.abs_det_kleinB_basis_le_latticeDet_sq`:
-  Hadamard-type determinant bound for the `kleinB`-Gram matrix of a sublattice `U ≤ ∧² N`.
-* `ZLattice.tensorWedgeIsometry` and `ZLattice.wedgeCross_decomp`: orthogonal projection of `U`
-  away from `s 0 ∧ s 1` identifies `quotientLattice U₁ U` isometrically with a sublattice of
+* `Cslib.ForMathlib.ZLattice.kleinB`, `Cslib.ForMathlib.ZLattice.kleinQ`: the symmetric Klein
+  bilinear pairing and the Plücker quadratic form on `Cslib.ForMathlib.ZLattice.Wedge2Space 4`.
+* `Cslib.ForMathlib.ZLattice.decomposable_of_kleinQ_eq_zero`: every nonzero vector in `∧² N`
+  vanishing under `kleinQ` is an integer multiple of `s 0 ∧ s 1` for a saturated rank-2
+  sublattice `S ≤ N`.
+* `Cslib.ForMathlib.ZLattice.hadamard_kleinB_gram` and
+  `Cslib.ForMathlib.ZLattice.abs_det_kleinB_basis_le_latticeDet_sq`: Hadamard-type determinant
+  bound for the `kleinB`-Gram matrix of a sublattice `U ≤ ∧² N`.
+* `Cslib.ForMathlib.ZLattice.tensorWedgeIsometry` and
+  `Cslib.ForMathlib.ZLattice.wedgeCross_decomp`: orthogonal projection of `U` away from
+  `s 0 ∧ s 1` identifies `quotientLattice U₁ U` isometrically with a sublattice of
   `restrictToSpan S ⊗ restrictToSpan (quotientLattice S N)`.
 
 ## References
@@ -46,7 +49,9 @@ public section
 open Module InnerProductSpace TensorProduct
 open scoped BigOperators Matrix Pointwise RealInnerProductSpace TensorProduct
 
-namespace ZLattice
+open ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
 
 /-! ### 1. Klein involution and `4 × 4` Plücker integrality -/
 
@@ -1550,4 +1555,4 @@ theorem kleinQ_tensorWedge_det [FiniteDimensional ℝ E] (e : OrthonormalBasis (
 
 end HadamardAndTensorCross
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice
