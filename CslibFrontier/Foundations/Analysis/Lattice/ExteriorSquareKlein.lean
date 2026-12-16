@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Analysis.Lattice.TensorProduct
 
 import CslibFrontier.Foundations.Algebra.PBWGrassmann.GrassmannPlucker
 import CslibFrontier.Foundations.Analysis.InnerProductSpace.GramSchmidtOrtho -- shake: keep
+import CslibFrontier.Foundations.Analysis.Lattice.SublatticeDet
 
 /-!
 # Klein involution, Plücker quadric, and cross-tensor projection in rank 4
@@ -640,7 +641,7 @@ theorem decomposable_of_kleinQ_eq_zero [FiniteDimensional ℝ E]
       IsSaturated S N ∧ LinearIndependent ℝ s ∧ Submodule.span ℤ (Set.range s) = N ∧
       Submodule.span ℤ (Set.range ![s 0, s 1]) = S ∧ finrank ℤ S = 2 ∧
       m ≠ 0 ∧ w = m • wedgeVec e (s 0) (s 1) := by
-  let b := (discreteFinBasis N).reindex (finCongr hN)
+  let b := (Module.finBasis ℤ N).reindex (finCongr hN)
   let bW := wedgeBasisInt e b
   let c : UpperPairs 4 → ℤ := bW.repr ⟨w, hwN⟩
   have hw_eq : w = ∑ p, c p • wedgeBasis e (fun i => (b i : E)) p := by
@@ -709,7 +710,7 @@ theorem abs_kleinQ_mem_ge_latticeDet [FiniteDimensional ℝ E] (e : OrthonormalB
     {N : Submodule ℤ E} [DiscreteTopology N] [IsZLattice ℝ N] (hN : finrank ℤ N = 4)
     {w : Wedge2Space 4} (hwN : w ∈ wedge2Lattice e N) (hk : kleinQ w ≠ 0) :
     latticeDet N ≤ |kleinQ w| := by
-  let bN := (discreteFinBasis N).reindex (finCongr hN)
+  let bN := (Module.finBasis ℤ N).reindex (finCongr hN)
   let bW := wedgeBasisInt e bN
   let c : UpperPairs 4 → ℤ := bW.repr ⟨w, hwN⟩
   have hw : w = ∑ p, c p • wedgeBasis e (fun i => (bN i : E)) p := by
@@ -856,13 +857,13 @@ private theorem exists_kleinB_gram_int [FiniteDimensional ℝ E]
     (e : OrthonormalBasis (Fin 4) ℝ E) {N : Submodule ℤ E} [DiscreteTopology N] [IsZLattice ℝ N]
     (hN : finrank ℤ N = 4) {U : Submodule ℤ (Wedge2Space 4)} (hU : U ≤ wedge2Lattice e N)
     {k : ℕ} (bU : Basis (Fin k) ℤ U) :
-    let bN := (discreteFinBasis N).reindex (finCongr hN)
+    let bN := (Module.finBasis ℤ N).reindex (finCongr hN)
     let M := e.toBasis.toMatrix (fun i => (bN i : E))
     ∃ c : Fin k → UpperPairs 4 → ℤ,
       (∀ i, (bU i : Wedge2Space 4) = ∑ p, c i p • wedgeBasis e (fun j => (bN j : E)) p) ∧
       (Matrix.of fun i j => kleinB (bU i : Wedge2Space 4) (bU j : Wedge2Space 4)).det =
         M.det ^ k * ((Matrix.of fun i j => kleinBInt (c i) (c j)).det : ℝ) := by
-  let bN := (discreteFinBasis N).reindex (finCongr hN)
+  let bN := (Module.finBasis ℤ N).reindex (finCongr hN)
   let bW := wedgeBasisInt e bN
   let c : Fin k → UpperPairs 4 → ℤ := fun i =>
     bW.repr ⟨(bU i : Wedge2Space 4), hU (bU i).property⟩
@@ -894,7 +895,7 @@ theorem det_kleinB_basis_ge_of_ne_zero [FiniteDimensional ℝ E]
     (hdet : (Matrix.of fun i j =>
       kleinB (bU i : Wedge2Space 4) (bU j : Wedge2Space 4)).det ≠ 0) :
     latticeDet N ^ k ≤ latticeDet U ^ 2 := by
-  let bN := (discreteFinBasis N).reindex (finCongr hN)
+  let bN := (Module.finBasis ℤ N).reindex (finCongr hN)
   let M := e.toBasis.toMatrix (fun i => (bN i : E))
   let G : Matrix (Fin k) (Fin k) ℝ := Matrix.of fun i j =>
     kleinB (bU i : Wedge2Space 4) (bU j : Wedge2Space 4)
@@ -943,7 +944,7 @@ theorem exists_null_int_of_kleinB_det_eq_zero [FiniteDimensional ℝ E]
     (hdet : (Matrix.of fun i j =>
       kleinB (bU i : Wedge2Space 4) (bU j : Wedge2Space 4)).det = 0) :
     ∃ w₀ ∈ U, w₀ ≠ 0 ∧ kleinQ w₀ = 0 ∧ ∀ u ∈ U, kleinB w₀ u = 0 := by
-  let bN := (discreteFinBasis N).reindex (finCongr hN)
+  let bN := (Module.finBasis ℤ N).reindex (finCongr hN)
   let M := e.toBasis.toMatrix (fun i => (bN i : E))
   obtain ⟨c, hcol, hdet_eq⟩ := exists_kleinB_gram_int e hN hU bU
   let Gint : Matrix (Fin k) (Fin k) ℤ := Matrix.of fun i j => kleinBInt (c i) (c j)
@@ -1256,7 +1257,7 @@ theorem rank_one_sublattice_wedge [FiniteDimensional ℝ E] (e : OrthonormalBasi
     have hpos : 0 < finrank ℤ U₁ := Module.finrank_pos
     omega
   refine ⟨hU₁_sat, hU₁_rk, ?_⟩
-  let bU₁ : Basis (Fin 1) ℤ U₁ := (discreteFinBasis U₁).reindex (finCongr hU₁_rk)
+  let bU₁ : Basis (Fin 1) ℤ U₁ := (Module.finBasis ℤ U₁).reindex (finCongr hU₁_rk)
   have hdet1 : latticeDet U₁ = ‖(bU₁ 0 : Wedge2Space 4)‖ := by
     rw [latticeDet_eq_prod_norm_gramSchmidt bU₁, Fin.prod_univ_one,
       gramSchmidt_def ℝ _ 0, show Finset.Iio (0 : Fin 1) = ∅ from rfl, Finset.sum_empty, sub_zero]

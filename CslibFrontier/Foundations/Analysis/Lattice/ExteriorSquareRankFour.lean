@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Analysis.Lattice.ExteriorSquare
 
 import CslibFrontier.Foundations.Analysis.Lattice.BostLowRank
 import CslibFrontier.Foundations.Analysis.Lattice.ExteriorSquareKlein
+import CslibFrontier.Foundations.Analysis.Lattice.SublatticeDet
 import CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo
 
 /-!
@@ -260,7 +261,8 @@ private theorem latticeDet_wedge2Lattice_rank_three [FiniteDimensional ℝ E]
   have hW₃_det : latticeDet (wedge2Lattice e S₃) = latticeDet S₃ ^ 2 := by
     have hdetR : latticeDet R₃ = latticeDet S₃ := by
       have h := (latticeDet_map_isometry S₃_sub.subtypeₗᵢ R₃).symm
-      rwa [restrictToSpan_map S₃] at h
+      rwa [show S₃_sub.subtypeₗᵢ.toLinearMap = S₃_sub.subtype from rfl,
+        restrictToSpan_map S₃] at h
     rw [← himg, latticeDet_map_isometry T₃, latticeDet_wedge2Lattice e₃ R₃, hdetR]
   rw [← hW₃_det]
   exact latticeDet_le_of_le_of_finrank_eq hU (hUrk.trans hW₃_rk.symm)
@@ -354,7 +356,7 @@ private theorem restrictToSpan_pair_sat [FiniteDimensional ℝ E] {Q₁ Q : Subm
   have hdet₂ : latticeDet (quotientLattice Q₁_in_Q Q') = latticeDet (quotientLattice Q₁ Q) := by
     have hdetQ' : latticeDet Q' = latticeDet Q := by
       have h := latticeDet_map_isometry Q_sub.subtypeₗᵢ Q'
-      rwa [restrictToSpan_map Q, eq_comm] at h
+      rwa [hsub_eq, restrictToSpan_map Q, eq_comm] at h
     have ha := latticeDet_eq_mul_of_isSaturated hQ₁_sat
     have hb := latticeDet_eq_mul_of_isSaturated hsat'
     rw [hdetQ', ha, hdet₁] at hb
@@ -765,7 +767,7 @@ private theorem wedge4_rk1 (e : OrthonormalBasis (Fin 4) ℝ E)
     {D : ℝ} (hA : RankFourAssumptions N D) {U : Submodule ℤ (Wedge2Space 4)}
     [DiscreteTopology U] (hU : U ≤ wedge2Lattice e N) (hU1 : finrank ℤ U = 1) :
     D ≤ latticeDet U := by
-  let bU : Basis (Fin 1) ℤ U := (discreteFinBasis U).reindex (finCongr hU1)
+  let bU : Basis (Fin 1) ℤ U := (Module.finBasis ℤ U).reindex (finCongr hU1)
   let w : Wedge2Space 4 := bU 0
   have hwN : w ∈ wedge2Lattice e N := hU (bU 0).property
   have hw0 : w ≠ 0 := fun h => bU.ne_zero 0 (Subtype.ext h)
@@ -823,7 +825,7 @@ private theorem wedge4_rk2_cross (e : OrthonormalBasis (Fin 4) ℝ E)
     discreteTopology_tensorLattice _ _
   have : DiscreteTopology Q_U := DiscreteTopology.of_subset inferInstance hQU_le
   have hQU1 : finrank ℤ Q_U = 1 := by change finrank ℤ Q_U + 1 = finrank ℤ U at hQU_rk; omega
-  let bQ : Basis (Fin 1) ℤ Q_U := (discreteFinBasis Q_U).reindex (finCongr hQU1)
+  let bQ : Basis (Fin 1) ℤ Q_U := (Module.finBasis ℤ Q_U).reindex (finCongr hQU1)
   let X : S_sub ⊗[ℝ] Q_sub := bQ 0
   have hX_norm : latticeDet Q_U = ‖X‖ := latticeDet_finrank_one bQ
   have hX0 : X ≠ 0 := fun h => bQ.ne_zero 0 (Subtype.ext h)
@@ -863,7 +865,7 @@ private theorem wedge4_rk2 (e : OrthonormalBasis (Fin 4) ℝ E)
     {D : ℝ} (hA : RankFourAssumptions N D) {U : Submodule ℤ (Wedge2Space 4)}
     [DiscreteTopology U] (hU : U ≤ wedge2Lattice e N) (hU2 : finrank ℤ U = 2) :
     D ^ 2 ≤ latticeDet U := by
-  let bU : Basis (Fin 2) ℤ U := (discreteFinBasis U).reindex (finCongr hU2)
+  let bU : Basis (Fin 2) ℤ U := (Module.finBasis ℤ U).reindex (finCongr hU2)
   by_cases hdet :
       (Matrix.of fun i j => kleinB (bU i : Wedge2Space 4) (bU j : Wedge2Space 4)).det ≠ 0
   · have hge := det_kleinB_basis_ge_of_ne_zero e hN hU bU hdet
@@ -1058,12 +1060,13 @@ private theorem wedge4_rk3_unstable_det_ge (e : OrthonormalBasis (Fin 4) ℝ E)
   have : DiscreteTopology (tensorLattice S' Q') := discreteTopology_tensorLattice S' Q'
   have : DiscreteTopology Q_U := DiscreteTopology.of_subset inferInstance hQU_le
   have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance inf_le_left
-  have : Module.Finite ℤ Q_U := Module.Finite.of_basis (discreteFinBasis Q_U)
+  have : Module.Finite ℤ Q_U := Module.Finite.of_basis (Module.finBasis ℤ Q_U)
   have hK_le : finrank ℤ K ≤ 2 := (Submodule.finrank_mono (inf_le_left : K ≤ Q_U)).trans_eq hQU2
   have hS'_min : 1 ≤ minNormalizedDet S' := (minNormalizedDet_restrictToSpan S) ▸ hS_min
   have hQ_eq : latticeDet Q' = latticeDet Q := by
     have h := (latticeDet_map_isometry Q_sub.subtypeₗᵢ Q').symm
-    rwa [restrictToSpan_map Q] at h
+    rwa [show Q_sub.subtypeₗᵢ.toLinearMap = Q_sub.subtype from rfl,
+      restrictToSpan_map Q] at h
   have hQ₁'_rk1 : finrank ℤ Q₁' = 1 := hQ₁'_rk.trans hQ₁_rk
   have hQ₂'_rk1 : finrank ℤ (quotientLattice Q₁' Q') = 1 := by
     have : DiscreteTopology (quotientLattice Q₁ Q) := discreteTopology_quotientLattice hQ₁_le
@@ -1091,7 +1094,7 @@ private theorem latticeDet_wedge2Lattice_four_rk3 (e : OrthonormalBasis (Fin 4) 
     (hmin : minNormalizedDet L' = 1) {U : Submodule ℤ (Wedge2Space 4)}
     [DiscreteTopology U] (hU : U ≤ wedge2Lattice e L') (hU3 : finrank ℤ U = 3) :
     1 ≤ latticeDet U := by
-  let bU : Basis (Fin 3) ℤ U := (discreteFinBasis U).reindex (finCongr hU3)
+  let bU : Basis (Fin 3) ℤ U := (Module.finBasis ℤ U).reindex (finCongr hU3)
   have hL'_ne : L' ≠ ⊥ := fun h => (by decide : (4 : ℕ) ≠ 0) (by rw [← hL', h, finrank_bot])
   have hL'_det : 1 ≤ latticeDet L' := by
     have hnd : 1 ≤ normalizedDet L' := hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne

@@ -498,7 +498,7 @@ theorem discreteTopology_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
   have hdim : finrank ℝ E = a := finrank_of_onb e
   have hrk : finrank ℤ L = a := by
     rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
-  let b := (discreteFinBasis L).reindex (finCongr hrk)
+  let b := (Module.finBasis ℤ L).reindex (finCongr hrk)
   let eqv := Fintype.equivFin (UpperPairs a)
   have hli : LinearIndependent ℝ (fun k => wedgeBasis e (fun i => (b i : E)) (eqv.symm k)) :=
     (wedgeBasis_linearIndependent_real e b).comp eqv.symm eqv.symm.injective
@@ -517,7 +517,7 @@ theorem isZLattice_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
   have hdim : finrank ℝ E = a := finrank_of_onb e
   have hrk : finrank ℤ L = a := by
     rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
-  let b := (discreteFinBasis L).reindex (finCongr hrk)
+  let b := (Module.finBasis ℤ L).reindex (finCongr hrk)
   constructor
   rw [wedge2Lattice_eq_span_wedgeBasis e b, Submodule.span_span_of_tower]
   exact wedgeBasis_span_top_real e b
@@ -711,7 +711,7 @@ theorem latticeDet_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
   have hdim : finrank ℝ E = a := finrank_of_onb e
   have hrk : finrank ℤ L = a := by
     rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
-  let b := (discreteFinBasis L).reindex (finCongr hrk)
+  let b := (Module.finBasis ℤ L).reindex (finCongr hrk)
   let bW := wedgeBasisInt e b
   rw [latticeDet_eq_prod_norm_gramSchmidt bW, latticeDet_eq_prod_norm_gramSchmidt b]
   dsimp only [bW]
@@ -797,7 +797,7 @@ theorem dualSubmodule_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
   have hdim : finrank ℝ E = a := finrank_of_onb e
   have hrk : finrank ℤ L = a := by
     rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
-  let b := (discreteFinBasis L).reindex (finCongr hrk)
+  let b := (Module.finBasis ℤ L).reindex (finCongr hrk)
   obtain ⟨hli, hsp⟩ := realBasis_of_lattice e b
   let B : Basis (Fin a) ℝ E := Basis.mk hli hsp.ge
   let bStar : Basis (Fin a) ℝ E := LinearMap.BilinForm.dualBasis (innerₗ E) innerₗ_nondegenerate B
@@ -1043,7 +1043,7 @@ private theorem hodgeStar3_wedgeBasis_dual (e : OrthonormalBasis (Fin 3) ℝ E)
 private theorem map_hodgeStar3_wedge2Lattice (L : Submodule ℤ E)
     [DiscreteTopology L] [IsZLattice ℝ L] (e : OrthonormalBasis (Fin 3) ℝ E)
     (hL : finrank ℤ L = 3) :
-    let b := (discreteFinBasis L).reindex (finCongr hL)
+    let b := (Module.finBasis ℤ L).reindex (finCongr hL)
     let M := e.toBasis.toMatrix (fun i => (b i : E))
     (wedge2Lattice e L).map ((hodgeStar3Equiv e).toLinearMap.restrictScalars ℤ) =
       M.det • LinearMap.BilinForm.dualSubmodule (innerₗ E) L := by
@@ -1198,7 +1198,7 @@ theorem minNormalizedDet_sq_le_wedge2Lattice_three (e : OrthonormalBasis (Fin 3)
   have hdim : finrank ℝ E = 3 := finrank_of_onb e
   have hL : finrank ℤ L = 3 := by
     rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
-  let b := (discreteFinBasis L).reindex (finCongr hL)
+  let b := (Module.finBasis ℤ L).reindex (finCongr hL)
   let M := e.toBasis.toMatrix (fun i => (b i : E))
   have hgram : (Matrix.gram ℝ fun i => (b i : E)).det = M.det ^ 2 := by
     have hId : Matrix.gram ℝ (fun i => (e i : E)) = 1 := by
