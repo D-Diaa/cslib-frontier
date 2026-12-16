@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.AdaptiveEve
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BipartiteGraph
 
-import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMGoodViews
 import CslibFrontier.Probability.PMF.Event
 import Mathlib.Tactic.Ring
 
@@ -19,12 +18,20 @@ import Mathlib.Tactic.Ring
 
 This module provides unified (`party : Bool`) turn-by-turn query-hitting factorizations for
 `ROMKeyAgreement.execPrefix` and `fullPrefixLaw`, factored out toward the Barak–Mahmoody '09
-failure bound tracked at https://github.com/cslib-community/cslib-frontier/issues/13735:
+failure bound tracked at https://github.com/cslib-community/cslib-frontier/issues/13735.
 
-* `execPrefix_hit_eq`: decomposes the turn-`r` hitting event of `execPrefix P P.rounds`
-  marginalized onto good pairs `(vA, vB)` into `party` step `roFirstQueryProb` weights.
-* `fiber_hit_of_execPrefix_eq`: averages any fixed-oracle hitting identity against `fullPrefixLaw`
-  into sums against `realRunWithCacheProb`.
+## Main definitions
+
+* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.activeTurnQueries`: distinct queries
+  issued by `party` on the final turn of a `(k + 1)`-turn prefix.
+
+## Main results
+
+* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.execPrefix_hit_eq`: decomposes the turn-`r`
+  hitting event of `execPrefix P P.rounds` marginalized onto good pairs `(vA, vB)` into `party`
+  step `roFirstQueryProb` weights.
+* `Cslib.Crypto.KeyExchange.RandomOracle.ROMKeyAgreement.fiber_hit_of_execPrefix_eq`: averages any
+  fixed-oracle hitting identity against `fullPrefixLaw` into sums against `realRunWithCacheProb`.
 
 ## References
 
@@ -80,271 +87,10 @@ private theorem activeTurnQueries_extendRuns {P : ROMKeyAgreement Query Digest M
 
 /-! ### One-Step Hitting Factorization -/
 
-/-- Split a sum over full transcripts extending `T_k` by the next message `m : Msg`. -/
-private theorem sum_fullTranscript_split_msg (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Msg] {k : ℕ} (hk : k + 1 ≤ P.rounds) (T_k : Fin k → Msg)
-    (f : (Fin P.rounds → Msg) → ℝ) :
-    open scoped Classical in
-    (∑ T : Fin P.rounds → Msg,
-      if truncateTranscript (Nat.le_of_succ_le hk) T = T_k then f T else 0) =
-    ∑ m : Msg, ∑ T : Fin P.rounds → Msg,
-      if truncateTranscript hk T = Fin.snoc T_k m then f T else 0 := by
-  classical
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun T _ => ?_
-  by_cases hT : truncateTranscript (Nat.le_of_succ_le hk) T = T_k
-  · have hiff : ∀ m : Msg,
-        truncateTranscript hk T = Fin.snoc T_k m ↔ T ⟨k, hk⟩ = m := fun m =>
-      ⟨fun h => by simpa [truncateTranscript, Fin.snoc_last] using congrFun h (Fin.last k),
-       fun h => funext fun i => Fin.lastCases (by simpa [truncateTranscript] using h)
-         (fun j => by simpa [truncateTranscript, Fin.snoc_castSucc] using congrFun hT j) i⟩
-    simp [hT, hiff, Finset.sum_ite_eq]
-  · simp only [hT, ↓reduceIte]
-    exact (Finset.sum_eq_zero fun m _ => by
-      have hne : truncateTranscript hk T ≠ Fin.snoc T_k m := fun h => hT (funext fun i => by
-        simpa [truncateTranscript, Fin.snoc_castSucc] using congrFun h i.castSucc)
-      simp [hne]).symm
-
-/-- Splitting a sum over length-`(k + 1)` transcripts with fixed `Fin.init = T_k` by last message.
--/
-private theorem sum_transcript_init_eq {k : ℕ} [Fintype Msg]
-    (T_k : Fin k → Msg) (f : (Fin (k + 1) → Msg) → ℝ) :
-    open scoped Classical in
-    (∑ T1 : Fin (k + 1) → Msg, if Fin.init T1 = T_k then f T1 else 0) =
-      ∑ m : Msg, f (Fin.snoc T_k m) := by
-  classical
-  rw [← Fintype.sum_equiv (Fin.snocEquiv fun _ => Msg) _
-      (fun T1 => if Fin.init T1 = T_k then f T1 else 0) fun _ => rfl,
-    Fintype.sum_prod_type]
-  simp only [Fin.snocEquiv_apply, Fin.init_snoc, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
-
-/-- Rewrite a turn-`k + 1` indicator sum over `(m, vA1, vB1)` via `toOuterMeasure`. -/
-private theorem execPrefix_succ_event_toOuterMeasure (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [Fintype Digest] [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
-    (k : ℕ) (hk1 : k + 1 ≤ P.rounds) (H : Query → Digest)
-    (T_k : Fin k → Msg) (vA_k : PartyRun P false k (Nat.le_of_succ_le hk1))
-    (vB_k : PartyRun P true k (Nat.le_of_succ_le hk1))
-    (Q : PartyRun P false (k + 1) hk1 → PartyRun P true (k + 1) hk1 → Prop) :
-    open scoped Classical in
-    (∑ m : Msg, ∑ vA1 : PartyRun P false (k + 1) hk1, ∑ vB1 : PartyRun P true (k + 1) hk1,
-      if vA1.truncate (Nat.le_succ k) hk1 = vA_k ∧
-          vB1.truncate (Nat.le_succ k) hk1 = vB_k ∧ Q vA1 vB1 then
-        (execPrefix P (k + 1) hk1 H (Fin.snoc T_k m, vA1, vB1)).toReal else 0) =
-    ((execPrefix P (k + 1) hk1 H).toOuterMeasure
-      {y | let (T1, vA1, vB1) := y
-        Fin.init T1 = T_k ∧ vA1.truncate (Nat.le_succ k) hk1 = vA_k ∧
-          vB1.truncate (Nat.le_succ k) hk1 = vB_k ∧ Q vA1 vB1}).toReal := by
-  classical
-  have hsum := sum_transcript_init_eq T_k fun T1 => ∑ vA1, ∑ vB1,
-    if vA1.truncate (Nat.le_succ k) hk1 = vA_k ∧
-        vB1.truncate (Nat.le_succ k) hk1 = vB_k ∧ Q vA1 vB1 then
-      (execPrefix P (k + 1) hk1 H (T1, vA1, vB1)).toReal else 0
-  rw [Cslib.Probability.PMF.toOuterMeasure_apply_toReal, Fintype.sum_prod_type]
-  refine (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ =>
-    Finset.sum_congr rfl fun _ _ => by congr 1).trans (hsum.symm.trans
-    (Finset.sum_congr rfl fun T1 _ => ?_))
-  rw [Fintype.sum_prod_type]
-  by_cases hT : Fin.init T1 = T_k <;> simp [hT]
-
-/-- Off-diagonal terms in the `execPrefix` bind vanish when `y ≠ (T_k, vA_k, vB_k)`. -/
-private theorem execPrefix_succ_offdiag_zero (P : ROMKeyAgreement Query Digest Msg Key)
-    {k : ℕ} {hk1 : k + 1 ≤ P.rounds}
-    {T_k : Fin k → Msg} {vA_k : PartyRun P false k (Nat.le_of_succ_le hk1)}
-    {vB_k : PartyRun P true k (Nat.le_of_succ_le hk1)}
-    {Q : PartyRun P false (k + 1) hk1 → PartyRun P true (k + 1) hk1 → Prop}
-    {y : (Fin k → Msg) × PartyRun P false k (Nat.le_of_succ_le hk1) ×
-      PartyRun P true k (Nat.le_of_succ_le hk1)}
-    (hne : y ≠ (T_k, vA_k, vB_k)) {α : Type*} (μ : PMF α)
-    (f : α → (Fin (k + 1) → Msg) × PartyRun P false (k + 1) hk1 × PartyRun P true (k + 1) hk1)
-    (hinit : ∀ p, let (fT, fvA, fvB) := f p; let (yT, yvA, yvB) := y
-      Fin.init fT = yT ∧ fvA.truncate (Nat.le_succ k) hk1 = yvA ∧
-        fvB.truncate (Nat.le_succ k) hk1 = yvB) :
-    (μ.map f).toOuterMeasure
-      {z | let (zT, zvA, zvB) := z
-        Fin.init zT = T_k ∧ zvA.truncate (Nat.le_succ k) hk1 = vA_k ∧
-          zvB.truncate (Nat.le_succ k) hk1 = vB_k ∧ Q zvA zvB} = 0 := by
-  rcases y with ⟨yT, yvA, yvB⟩
-  rw [PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_apply, tsum_eq_zero_iff]
-  intro p
-  rw [Set.indicator_apply_eq_zero]
-  rintro ⟨h1, h2, h3, _⟩
-  obtain ⟨i1, i2, i3⟩ := hinit p
-  exact absurd (Prod.ext (i1.symm.trans h1) (Prod.ext (i2.symm.trans h2) (i3.symm.trans h3)))
-    hne
-
-/-- Unified one-step hitting probability for `party` on turn `r = ⟨k, hk1⟩`. -/
-private theorem execPrefix_succ_hit (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest]
-    [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
-    (party : Bool) (k : ℕ) (hk1 : k + 1 ≤ P.rounds) (hsp : P.speaker ⟨k, hk1⟩ = party)
-    (hb1 : P.stepBound ⟨k, hk1⟩ ≤ 1) (H : Query → Digest)
-    (T_k : Fin k → Msg) (vA_k : PartyRun P false k (Nat.le_of_succ_le hk1))
-    (vB_k : PartyRun P true k (Nat.le_of_succ_le hk1)) (S : Finset Query) :
-    open scoped Classical in
-    (∑ m : Msg, ∑ vA1 : PartyRun P false (k + 1) hk1, ∑ vB1 : PartyRun P true (k + 1) hk1,
-      if vA1.truncate (Nat.le_succ k) hk1 = vA_k ∧
-          vB1.truncate (Nat.le_succ k) hk1 = vB_k ∧
-          (∃ q ∈ activeTurnQueries party vA1 vB1, q ∈ S) then
-        (execPrefix P (k + 1) hk1 H (Fin.snoc T_k m, vA1, vB1)).toReal else 0) =
-    (execPrefix P k (Nat.le_of_succ_le hk1) H (T_k, vA_k, vB_k)).toReal *
-      ∑ q ∈ S, (roFirstQueryProb (P.partyStep party ⟨k, hk1⟩
-        (activeState vA_k vB_k party) (List.ofFn T_k)) q).toReal := by
-  classical
-  have hLHS : (∑ m : Msg, ∑ vA1 : PartyRun P false (k + 1) hk1,
-      ∑ vB1 : PartyRun P true (k + 1) hk1,
-        if vA1.truncate (Nat.le_succ k) hk1 = vA_k ∧
-            vB1.truncate (Nat.le_succ k) hk1 = vB_k ∧
-            (∃ q ∈ activeTurnQueries party vA1 vB1, q ∈ S) then
-          (execPrefix P (k + 1) hk1 H (Fin.snoc T_k m, vA1, vB1)).toReal else 0) =
-      ((execPrefix P (k + 1) hk1 H).toOuterMeasure
-        {y | let (yT, yvA, yvB) := y
-          Fin.init yT = T_k ∧ yvA.truncate (Nat.le_succ k) hk1 = vA_k ∧
-            yvB.truncate (Nat.le_succ k) hk1 = vB_k ∧
-            ∃ q ∈ activeTurnQueries party yvA yvB, q ∈ S}).toReal :=
-    (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ =>
-      Finset.sum_congr rfl fun _ _ => by congr 1).trans
-      (execPrefix_succ_event_toOuterMeasure P k hk1 H T_k vA_k vB_k
-        (fun vA1 vB1 => ∃ q ∈ activeTurnQueries party vA1 vB1, q ∈ S))
-  have hstepB : (P.partyStep party ⟨k, hk1⟩
-      (activeState vA_k vB_k party) (List.ofFn T_k)).IsQueryBounded (P.stepBound ⟨k, hk1⟩) := by
-    cases party with
-    | false => exact P.aliceStep_bounded ⟨k, hk1⟩ _ _ hsp
-    | true => exact P.bobStep_bounded ⟨k, hk1⟩ _ _ hsp
-  subst hsp
-  rw [hLHS, execPrefix, PMF.toOuterMeasure_bind_apply, tsum_fintype,
-    Finset.sum_eq_single (T_k, vA_k, vB_k)]
-  · simp only [PMF.toOuterMeasure_map_apply, ENNReal.toReal_mul]
-    congr 1
-    refine Eq.trans ?_ (eval_runLog_hit_toReal_of_isQueryBounded_le_one H hstepB hb1 S)
-    congr 1
-    rw [PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply]
-    refine tsum_congr fun p => ?_
-    by_cases hmem : p ∈ (ProbComp.eval ((P.partyStep (P.speaker ⟨k, hk1⟩) ⟨k, hk1⟩
-        (activeState vA_k vB_k (P.speaker ⟨k, hk1⟩)) (List.ofFn T_k)).runLog
-        fun q => pure (H q))).support
-    · have hlen : p.2.length ≤ P.partyTurnBound (P.speaker ⟨k, hk1⟩) ⟨k, hk1⟩ := by
-        simpa [partyTurnBound] using hstepB.length_runLog_le _ _ hmem
-      simp [Set.indicator_apply, Fin.init_snoc, extendRuns_truncate, activeTurnQueries_extendRuns,
-        hlen]
-    · simp [Set.indicator_apply, (PMF.apply_eq_zero_iff _ _).mpr hmem]
-  · rintro ⟨yT, yvA, yvB⟩ _ hne
-    rw [execPrefix_succ_offdiag_zero P hne
-      (Q := fun vA1 vB1 =>
-        ∃ q ∈ activeTurnQueries (P.speaker ⟨k, hk1⟩) vA1 vB1, q ∈ S)]
-    · exact mul_zero _
-    · intro p
-      exact ⟨Fin.init_snoc _ _, extendRuns_truncate yvA yvB _ _ _⟩
-  · intro h
-    exact absurd (Finset.mem_univ _) h
-
-/-- Reindex a 5-fold finite sum by moving the inner two indices to the outside. -/
-private theorem sum5_swap_32 {α β γ δ ε : Type*} [Fintype α] [Fintype β] [Fintype γ]
-    [Fintype δ] [Fintype ε] (f : α → β → γ → δ → ε → ℝ) :
-    (∑ m, ∑ a, ∑ b, ∑ c, ∑ d, f m a b c d) = ∑ c, ∑ d, ∑ m, ∑ a, ∑ b, f m a b c d := by
-  have h1 (m a) : (∑ b, ∑ c, ∑ d, f m a b c d) = ∑ c, ∑ d, ∑ b, f m a b c d :=
-    Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm)
-  have h2 (m) : (∑ a, ∑ c, ∑ d, ∑ b, f m a b c d) = ∑ c, ∑ d, ∑ a, ∑ b, f m a b c d :=
-    Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm)
-  simp_rw [h1, h2]
-  exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm)
-
-/-- Expand an indicator on `(vA1, vB1)` by grouping over their `(r.1)`-turn truncations. -/
-private theorem execPrefix_hit_indicator_group (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Fintype P.StateA] [Fintype P.StateB]
-    (r : Fin P.rounds) (E : ROCache Query Digest)
-    (Q : PartyRun P false (r.val + 1) r.isLt → PartyRun P true (r.val + 1) r.isLt → Prop)
-    (w : ℝ) (vA1 : PartyRun P false (r.val + 1) r.isLt)
-    (vB1 : PartyRun P true (r.val + 1) r.isLt) :
-    open scoped Classical in
-    let hk := Nat.le_of_lt r.isLt
-    w * (if ¬ HasIntersection (vA1.truncate (Nat.le_succ r.val) r.isLt).queries
-        (vB1.truncate (Nat.le_succ r.val) r.isLt).queries (roCacheDom E) ∧ Q vA1 vB1
-        then (1 : ℝ) else 0) =
-      ∑ vA : PartyRun P false r.val hk, ∑ vB : PartyRun P true r.val hk,
-        if ¬ HasIntersection vA.queries vB.queries (roCacheDom E) then
-          if vA1.truncate (Nat.le_succ r.val) r.isLt = vA ∧
-              vB1.truncate (Nat.le_succ r.val) r.isLt = vB ∧ Q vA1 vB1 then w else 0
-        else 0 := by
-  classical
-  intro hk
-  rw [show (∑ vA : PartyRun P false r.val hk, ∑ vB : PartyRun P true r.val hk,
-        if ¬ HasIntersection vA.queries vB.queries (roCacheDom E) then
-          if vA1.truncate (Nat.le_succ r.val) r.isLt = vA ∧
-              vB1.truncate (Nat.le_succ r.val) r.isLt = vB ∧ Q vA1 vB1 then w else 0
-        else 0) =
-      ∑ vA, if vA1.truncate (Nat.le_succ r.val) r.isLt = vA then
-        ∑ vB, if vB1.truncate (Nat.le_succ r.val) r.isLt = vB then
-          if ¬ HasIntersection vA.queries vB.queries (roCacheDom E) ∧ Q vA1 vB1 then w else 0
-        else 0 else 0 from Finset.sum_congr rfl fun vA _ => by
-      by_cases hA : vA1.truncate (Nat.le_succ r.val) r.isLt = vA
-      · simp only [hA, true_and, ↓reduceIte]
-        exact Finset.sum_congr rfl fun vB _ => by
-          by_cases hB : vB1.truncate (Nat.le_succ r.val) r.isLt = vB <;>
-            by_cases hG : HasIntersection vA.queries vB.queries (roCacheDom E) <;> simp [hB, hG]
-      · simp [hA]]
-  simp [mul_ite]
-
-/-- Marginalize a turn-`r` full-execution event onto pairs `(vA, vB)` at turn `r.val`. -/
-private theorem execPrefix_hit_marginal_group (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest]
-    [Fintype Msg] [Fintype P.StateA] [Fintype P.StateB]
-    (r : Fin P.rounds) (H : Query → Digest) (T_k : Fin r.val → Msg) (E : ROCache Query Digest)
-    (Q : PartyRun P false (r.val + 1) r.isLt → PartyRun P true (r.val + 1) r.isLt → Prop) :
-    open scoped Classical in
-    let hk := Nat.le_of_lt r.isLt
-    (∑ T : Fin P.rounds → Msg, ∑ vA : PartyRun P false P.rounds le_rfl,
-      ∑ vB : PartyRun P true P.rounds le_rfl,
-        if truncateTranscript hk T = T_k ∧
-            ¬ HasIntersection (vA.truncate hk le_rfl).queries
-              (vB.truncate hk le_rfl).queries (roCacheDom E) ∧
-            Q (vA.truncate r.isLt le_rfl) (vB.truncate r.isLt le_rfl) then
-          (execPrefix P P.rounds le_rfl H (T, vA, vB)).toReal else 0) =
-    ∑ vA : PartyRun P false r.val hk, ∑ vB : PartyRun P true r.val hk,
-      if ¬ HasIntersection vA.queries vB.queries (roCacheDom E) then
-        ∑ m : Msg, ∑ vA1 : PartyRun P false (r.val + 1) r.isLt,
-          ∑ vB1 : PartyRun P true (r.val + 1) r.isLt,
-            if vA1.truncate (Nat.le_succ r.val) r.isLt = vA ∧
-                vB1.truncate (Nat.le_succ r.val) r.isLt = vB ∧ Q vA1 vB1 then
-              (execPrefix P (r.val + 1) r.isLt H (Fin.snoc T_k m, vA1, vB1)).toReal else 0
-      else 0 := by
-  classical
-  intro hk
-  let g : PartyRun P false (r.val + 1) r.isLt → PartyRun P true (r.val + 1) r.isLt → ℝ :=
-    fun vA1 vB1 =>
-      if ¬ HasIntersection (vA1.truncate (Nat.le_succ r.val) r.isLt).queries
-          (vB1.truncate (Nat.le_succ r.val) r.isLt).queries (roCacheDom E) ∧ Q vA1 vB1 then 1
-      else 0
-  have h1 : (∑ T, ∑ vA, ∑ vB, if truncateTranscript hk T = T_k ∧
-        ¬ HasIntersection (vA.truncate hk le_rfl).queries
-          (vB.truncate hk le_rfl).queries (roCacheDom E) ∧
-        Q (vA.truncate r.isLt le_rfl) (vB.truncate r.isLt le_rfl) then
-          (execPrefix P P.rounds le_rfl H (T, vA, vB)).toReal else 0) =
-      ∑ m : Msg, ∑ vA1 : PartyRun P false (r.val + 1) r.isLt,
-        ∑ vB1 : PartyRun P true (r.val + 1) r.isLt,
-          (execPrefix P (r.val + 1) r.isLt H (Fin.snoc T_k m, vA1, vB1)).toReal * g vA1 vB1 := by
-    have hs := sum_fullTranscript_split_msg P r.isLt T_k (fun T => ∑ vA, ∑ vB,
-      (execPrefix P P.rounds le_rfl H (T, vA, vB)).toReal *
-        g (vA.truncate r.isLt le_rfl) (vB.truncate r.isLt le_rfl))
-    refine (Finset.sum_congr rfl fun T _ => ?_).trans
-      (hs.trans (Finset.sum_congr rfl fun m _ => ?_))
-    · by_cases hT : truncateTranscript hk T = T_k
-      · simp only [hT, true_and, ↓reduceIte]
-        refine Finset.sum_congr rfl fun vA _ => Finset.sum_congr rfl fun vB _ => ?_
-        have hAeq : (vA.truncate r.isLt le_rfl).truncate (Nat.le_succ r.val) r.isLt =
-            vA.truncate hk le_rfl := rfl
-        have hBeq : (vB.truncate r.isLt le_rfl).truncate (Nat.le_succ r.val) r.isLt =
-            vB.truncate hk le_rfl := rfl
-        simp only [g, hAeq, hBeq]
-        split_ifs <;> ring
-      · simp [hT]
-    · rw [← execPrefix_marginal_sum P (r.val + 1) r.isLt H (Fin.snoc T_k m) g]
-      exact Finset.sum_congr rfl fun T _ => by
-        by_cases hT : truncateTranscript r.isLt T = Fin.snoc T_k m <;> simp [hT]
-  rw [h1]
-  simp_rw [g, execPrefix_hit_indicator_group P r E Q]
-  rw [sum5_swap_32]
-  refine Finset.sum_congr rfl fun vA _ => Finset.sum_congr rfl fun vB _ => ?_
-  by_cases hG : HasIntersection vA.queries vB.queries (roCacheDom E) <;> simp [hG]
+/-- An event disjoint from `μ.support` has `toReal` probability `0`. -/
+private theorem toOuterMeasure_toReal_eq_zero {α : Type*} (μ : PMF α) (s : Set α)
+    (h : ∀ p ∈ μ.support, p ∉ s) : (μ.toOuterMeasure s).toReal = 0 := by
+  rw [(PMF.toOuterMeasure_apply_eq_zero_iff _ _).mpr (Set.disjoint_left.mpr h), ENNReal.toReal_zero]
 
 /-- Unified fixed-oracle marginalization of a turn-`r` hit onto `(vA_k, vB_k)`. -/
 theorem execPrefix_hit_eq (P : ROMKeyAgreement Query Digest Msg Key)
@@ -372,53 +118,56 @@ theorem execPrefix_hit_eq (P : ROMKeyAgreement Query Digest Msg Key)
             (activeState vA vB party) (List.ofFn T_k)) q).toReal
       else 0 := by
   classical
+  subst hsp
   intro hk S
-  refine (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ =>
-    Finset.sum_congr rfl fun _ _ => by congr 1).trans
-    ((execPrefix_hit_marginal_group P r H T_k E (fun vA1 vB1 =>
-      ∃ q ∈ activeTurnQueries party vA1 vB1,
-        q ∈ S (vA1.truncate (Nat.le_succ r.val) r.isLt)
-          (vB1.truncate (Nat.le_succ r.val) r.isLt))).trans ?_)
-  refine Finset.sum_congr rfl fun vA _ => Finset.sum_congr rfl fun vB _ => ?_
-  by_cases hG : HasIntersection vA.queries vB.queries (roCacheDom E)
-  · simp [hG]
-  · simp only [hG, not_false_eq_true, ↓reduceIte]
-    rw [← execPrefix_succ_hit P party r.val r.isLt hsp hb1 H T_k vA vB (S vA vB)]
-    refine Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun vA1 _ =>
-      Finset.sum_congr rfl fun vB1 _ => ?_
-    by_cases hA : vA1.truncate (Nat.le_succ r.val) r.isLt = vA <;>
-      by_cases hB : vB1.truncate (Nat.le_succ r.val) r.isLt = vB <;>
-      simp [hA, hB]
-
-/-- Express `realRunWithCacheProb` as a sum over oracles `H` agreeing with `E`. -/
-private theorem realRunWithCacheProb_eq_sum_oracle (P : ROMKeyAgreement Query Digest Msg Key)
-    [Fintype Query] [DecidableEq Query] [Fintype Digest] [Nonempty Digest]
-    [Finite Msg] [Finite P.StateA] [Finite P.StateB]
-    (k : ℕ) (hk : k ≤ P.rounds) (E : ROCache Query Digest) (T_k : Fin k → Msg)
-    (vA : PartyRun P false k hk) (vB : PartyRun P true k hk) :
-    open scoped Classical in
-    (∑ H : Query → Digest, if roAgreesCache H E then
-        (PMF.uniformOfFintype (Query → Digest) H).toReal *
-          (execPrefix P k hk H (T_k, vA, vB)).toReal
-      else 0) =
-    realRunWithCacheProb P k hk E T_k vA vB := by
-  classical
-  have := Fintype.ofFinite Msg
-  have := Fintype.ofFinite P.StateA
-  have := Fintype.ofFinite P.StateB
-  unfold realRunWithCacheProb
-  rw [Cslib.Probability.PMF.toOuterMeasure_apply_toReal, Fintype.sum_prod_type]
-  refine Finset.sum_congr rfl fun H _ => ?_
-  simp only [Set.mem_ofPred_eq, fullPrefixLaw, Cslib.Probability.PMF.bind_map_prodMk_apply,
-    ENNReal.toReal_mul]
-  rw [Finset.sum_congr rfl fun y _ => show
-      (if roAgreesCache H E ∧ y = (T_k, vA, vB) then
-        (PMF.uniformOfFintype (Query → Digest) H).toReal * (execPrefix P k hk H y).toReal else 0) =
-      if y = (T_k, vA, vB) then
-        if roAgreesCache H E then
-          (PMF.uniformOfFintype (Query → Digest) H).toReal * (execPrefix P k hk H y).toReal else 0
-      else 0 from by by_cases h : roAgreesCache H E <;> simp [h]]
-  simp [Finset.sum_ite_eq']
+  let A : Set ((Fin (r.val + 1) → Msg) ×
+      PartyRun P false (r.val + 1) r.isLt × PartyRun P true (r.val + 1) r.isLt) :=
+    {y | Fin.init y.1 = T_k ∧
+      ¬ HasIntersection (y.2.1.truncate (Nat.le_succ r.val) r.isLt).queries
+          (y.2.2.truncate (Nat.le_succ r.val) r.isLt).queries (roCacheDom E) ∧
+      ∃ q ∈ activeTurnQueries (P.speaker r) y.2.1 y.2.2,
+        q ∈ S (y.2.1.truncate (Nat.le_succ r.val) r.isLt)
+          (y.2.2.truncate (Nat.le_succ r.val) r.isLt)}
+  trans ((execPrefix P (r.val + 1) r.isLt H).toOuterMeasure A).toReal
+  · rw [← map_truncate_execPrefix P r.isLt le_rfl H, PMF.toOuterMeasure_map_apply,
+      Cslib.Probability.PMF.toOuterMeasure_apply_toReal]
+    simp_rw [Fintype.sum_prod_type]
+    refine Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ =>
+      Finset.sum_congr rfl fun _ _ => ?_
+    simp only [Set.mem_preimage, Set.mem_ofPred_eq, A]
+    congr 1
+  · rw [execPrefix, PMF.toOuterMeasure_bind_apply, tsum_fintype,
+      ENNReal.toReal_sum (fun _ _ => ENNReal.mul_ne_top (PMF.apply_ne_top _ _)
+        (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _))]
+    simp_rw [Fintype.sum_prod_type, ENNReal.toReal_mul, PMF.toOuterMeasure_map_apply]
+    rw [Finset.sum_eq_single T_k _ (fun h => absurd (Finset.mem_univ _) h)]
+    · refine Finset.sum_congr rfl fun vA _ => Finset.sum_congr rfl fun vB _ => ?_
+      by_cases hG : HasIntersection vA.queries vB.queries (roCacheDom E)
+      · simp only [hG, not_true_eq_false, ↓reduceIte]
+        exact mul_eq_zero_of_right _ (toOuterMeasure_toReal_eq_zero _ _ fun _ _ hp =>
+          absurd hG (by simpa [A, extendRuns_truncate] using hp.2.1))
+      · have hstepB : (P.partyStep (P.speaker r) r (activeState vA vB (P.speaker r))
+            (List.ofFn T_k)).IsQueryBounded (P.stepBound r) := by
+          cases hsp' : P.speaker r with
+          | false => exact P.aliceStep_bounded r _ _ hsp'
+          | true => exact P.bobStep_bounded r _ _ hsp'
+        simp only [hG, not_false_eq_true, ↓reduceIte]
+        congr 1
+        rw [← eval_runLog_hit_toReal_of_isQueryBounded_le_one H hstepB hb1 (S vA vB)]
+        congr 1
+        rw [PMF.toOuterMeasure_apply, PMF.toOuterMeasure_apply]
+        refine tsum_congr fun p => ?_
+        by_cases hmem : p ∈ (ProbComp.eval ((P.partyStep (P.speaker r) r
+            (activeState vA vB (P.speaker r)) (List.ofFn T_k)).runLog
+            fun q => pure (H q))).support
+        · have hlen : p.2.length ≤ P.partyTurnBound (P.speaker r) r := by
+            simpa [partyTurnBound] using hstepB.length_runLog_le _ _ hmem
+          simp [Set.indicator_apply, A, Fin.init_snoc, extendRuns_truncate,
+            activeTurnQueries_extendRuns, hlen, hG]
+        · simp [Set.indicator_apply, (PMF.apply_eq_zero_iff _ _).mpr hmem]
+    · exact fun yT _ hne => Finset.sum_eq_zero fun vA _ => Finset.sum_eq_zero fun vB _ =>
+        mul_eq_zero_of_right _ (toOuterMeasure_toReal_eq_zero _ _ fun _ _ hp =>
+          hne (by simpa [A, Fin.init_snoc] using hp.1))
 
 /-- Pull `(PMF.uniformOfFintype (Query → Digest) H).toReal` out of a fixed-oracle sum. -/
 private theorem fullPrefixLaw_fixed_oracle_pull (P : ROMKeyAgreement Query Digest Msg Key)
@@ -462,7 +211,6 @@ theorem fiber_hit_of_execPrefix_eq (P : ROMKeyAgreement Query Digest Msg Key)
     (∑ x : (Query → Digest) × (Fin P.rounds → Msg) ×
         PartyRun P false P.rounds le_rfl × PartyRun P true P.rounds le_rfl,
       let (H, T, vA, vB) := x
-      open Classical in
       if roAgreesCache H E ∧ truncateTranscript hk T = T_k ∧
           ¬ HasIntersection (vA.truncate hk le_rfl).queries
             (vB.truncate hk le_rfl).queries (roCacheDom E) ∧ Q vA vB then
@@ -495,8 +243,11 @@ theorem fiber_hit_of_execPrefix_eq (P : ROMKeyAgreement Query Digest Msg Key)
     Finset.sum_comm.trans (Finset.sum_congr rfl fun vB _ => ?_)
   by_cases hG : HasIntersection vA.queries vB.queries (roCacheDom E)
   · simp [hG]
-  · simp only [hG, not_false_eq_true, ↓reduceIte, ← Finset.sum_mul,
-      realRunWithCacheProb_eq_sum_oracle]
+  · simp only [hG, not_false_eq_true, ↓reduceIte, ← Finset.sum_mul]
+    congr 1
+    rw [realRunWithCacheProb_eq_sum_H]
+    refine Finset.sum_congr rfl fun H _ => ?_
+    rw [fullPrefixLaw, Cslib.Probability.PMF.bind_map_prodMk_apply, ENNReal.toReal_mul]
 
 end ROMKeyAgreement
 
