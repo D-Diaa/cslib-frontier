@@ -10,8 +10,11 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Lattice.TensorProduct
 
+import CslibFrontier.Foundations.Analysis.InnerProductSpace.GramSchmidtOrtho -- shake: keep
 import CslibFrontier.Foundations.Analysis.Lattice.BostLowRank
 import CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo
+import CslibFrontier.Foundations.LinearAlgebra.FinrankMap
+import Mathlib.LinearAlgebra.Dimension.Localization
 
 /-!
 # Bost `(2, 3)` tensor-product semistability theorem
@@ -30,6 +33,15 @@ matrix pencil `(M₀, M₁)` evaluated against a dual basis of `L₁*` gives a b
 normalized real Gram-pencil discriminant is bounded by `1 / 2` (`abs_discCubic_pencil_le_half`);
 when the discriminant vanishes, a primitive integral root `(p', q')` produces a destabilizing dual
 line `ℝ ∙ u₀` and a two-sided filtration argument cancels `‖u₀‖` and `det I_sat` cleanly.
+
+## References
+
+Topic-level citations (primary texts not opened locally; internal locators not inspected locally):
+
+* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994] and *Algebraic leaves of
+  algebraic foliations over number fields* [Bost2001].
+* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor
+  product* [Andre2011].
 -/
 
 public section
@@ -84,7 +96,7 @@ private theorem det_gram_eq_sq_of_orthonormalBasis {ι : Type*} [Fintype ι] [De
       (orthonormal_iff_ite.mp e.orthonormal i j).trans (Matrix.one_apply ..).symm
   have hgram : Matrix.gram ℝ v = Mᵀ * M := by
     simpa only [funext hv, hId, Matrix.mul_one] using
-      gram_linearCombination (fun i => (e i : E)) M
+      Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (e i : E)) M
   rw [hgram, Matrix.det_mul, Matrix.det_transpose, sq]
 
 private theorem norm_evalAt_le_of_orth_pair {u₀ k₁ : E₁} [FiniteDimensional ℝ E₁]
@@ -469,7 +481,11 @@ private theorem kernel_image_rank_of_dual_root
     rw [hsum_ev, hMv]
     simp only [Pi.zero_apply, Int.cast_zero, zero_smul, Finset.sum_const_zero]
   have hK0 : K ≠ ⊥ := fun h => hw0 ((Submodule.mem_bot ℤ).mp (h ▸ ⟨hwU, hev_w⟩))
-  have hrk_sum := finrank_inf_ker_add_finrank_map U ev
+  have : Module.Finite ℤ U := Module.Finite.of_basis bU
+  have hrk_sum := Cslib.ForMathlib.LinearMap.finrank_map_add_finrank_inf_ker
+    (ev.restrictScalars ℤ) U
+  rw [add_comm] at hrk_sum
+  change finrank ℤ K + finrank ℤ I = finrank ℤ U at hrk_sum
   rw [hU3] at hrk_sum
   exact ⟨hI_le, hK_le, isSaturated_inf U (LinearMap.ker ev),
     Nat.pos_of_ne_zero fun h0 => hK0 (eq_bot_of_finrank_eq_zero h0), hrk_sum⟩
@@ -532,12 +548,12 @@ private theorem latticeDet_ge_u0_pow
     {u₀ : E₁} {K₁ : Submodule ℤ E₁} {L₂ : Submodule ℤ E₂} {U : Submodule ℤ (E₁ ⊗[ℝ] E₂)}
     [DiscreteTopology K₁] [DiscreteTopology L₂] [DiscreteTopology U]
     (hK₁_rk : finrank ℤ K₁ = 1) (hdetK₁ : latticeDet K₁ = ‖u₀‖)
-    (hL₂0 : L₂ ≠ ⊥) (hss₂ : minNormalizedDet L₂ = normalizedDet L₂) (hDet₂ : latticeDet L₂ = 1)
+    (hss₂ : minNormalizedDet L₂ = normalizedDet L₂) (hDet₂ : latticeDet L₂ = 1)
     (hU_le : U ≤ tensorLattice K₁ L₂) (hU0 : U ≠ ⊥) :
     ‖u₀‖ ^ finrank ℤ U ≤ latticeDet U := by
   have : DiscreteTopology (tensorLattice K₁ L₂) := discreteTopology_tensorLattice K₁ L₂
   have hminKL : minNormalizedDet (tensorLattice K₁ L₂) = ‖u₀‖ := by
-    rw [minNormalizedDet_tensorLattice_rank_one_left K₁ L₂ hK₁_rk hL₂0,
+    rw [minNormalizedDet_tensorLattice_rank_one_left K₁ L₂ hK₁_rk,
       minNormalizedDet_eq_latticeDet_of_finrank_eq_one hK₁_rk, hdetK₁, hss₂,
       normalizedDet_eq, hDet₂, Real.one_rpow, mul_one]
   have hle : ‖u₀‖ ≤ normalizedDet U :=
@@ -577,7 +593,7 @@ private theorem bost_two_three_root_rk2
     (hu₀_ge : 1 ≤ ‖u₀‖) (h0 : ⟪k₁, u₀⟫_ℝ = 0)
     {K₁ : Submodule ℤ E₁} {L₂ : Submodule ℤ E₂} [DiscreteTopology K₁] [DiscreteTopology L₂]
     (hK₁_rk : finrank ℤ K₁ = 1) (hdetK₁ : latticeDet K₁ = ‖u₀‖)
-    (hL₂0 : L₂ ≠ ⊥) (hss₂ : minNormalizedDet L₂ = normalizedDet L₂) (hDet₂ : latticeDet L₂ = 1)
+    (hss₂ : minNormalizedDet L₂ = normalizedDet L₂) (hDet₂ : latticeDet L₂ = 1)
     {U : Submodule ℤ (E₁ ⊗[ℝ] E₂)} [DiscreteTopology U]
     (hK_le : U ⊓ (LinearMap.ker (evalAt (E₂ := E₂) u₀)).restrictScalars ℤ ≤ tensorLattice K₁ L₂)
     (hK_sat : IsSaturated (U ⊓ (LinearMap.ker (evalAt (E₂ := E₂) u₀)).restrictScalars ℤ) U)
@@ -602,7 +618,7 @@ private theorem bost_two_three_root_rk2
     omega
   have hdetK : ‖u₀‖ ^ 2 ≤ latticeDet K := by
     rw [← show finrank ℤ K = 2 from hK2]
-    exact latticeDet_ge_u0_pow hK₁_rk hdetK₁ hL₂0 hss₂ hDet₂ hK_le hK0
+    exact latticeDet_ge_u0_pow hK₁_rk hdetK₁ hss₂ hDet₂ hK_le hK0
   have hdetI : 1 ≤ latticeDet I := by
     have hnd := minNormalizedDet_le_normalizedDet hI_le hI0
     rwa [hss₂, normalizedDet_eq L₂, hDet₂, Real.one_rpow, normalizedDet_eq I,
@@ -626,7 +642,7 @@ private theorem bost_two_three_root_rk1_left
     (h0 : ⟪k₁, u₀⟫_ℝ = 0)
     {K₁ : Submodule ℤ E₁} {L₂ : Submodule ℤ E₂} [DiscreteTopology K₁] [DiscreteTopology L₂]
     (hK₁_rk : finrank ℤ K₁ = 1) (hdetK₁ : latticeDet K₁ = ‖u₀‖)
-    (hL₂0 : L₂ ≠ ⊥) (hss₂ : minNormalizedDet L₂ = normalizedDet L₂) (hDet₂ : latticeDet L₂ = 1)
+    (hss₂ : minNormalizedDet L₂ = normalizedDet L₂) (hDet₂ : latticeDet L₂ = 1)
     {U : Submodule ℤ (E₁ ⊗[ℝ] E₂)} [DiscreteTopology U]
     (hK_le : U ⊓ (LinearMap.ker (evalAt (E₂ := E₂) u₀)).restrictScalars ℤ ≤ tensorLattice K₁ L₂)
     (hK_sat : IsSaturated (U ⊓ (LinearMap.ker (evalAt (E₂ := E₂) u₀)).restrictScalars ℤ) U)
@@ -648,7 +664,7 @@ private theorem bost_two_three_root_rk1_left
     rw [h, finrank_bot] at hk
     omega
   have hdetK : ‖u₀‖ ≤ latticeDet K := by
-    have hpow := latticeDet_ge_u0_pow hK₁_rk hdetK₁ hL₂0 hss₂ hDet₂ hK_le hK0
+    have hpow := latticeDet_ge_u0_pow hK₁_rk hdetK₁ hss₂ hDet₂ hK_le hK0
     rwa [show finrank ℤ K = 1 from hK1, pow_one] at hpow
   have hI_Isat : I ≤ I_sat := le_inf hI_le fun _ hx => Submodule.subset_span hx
   have hIsat_rk : finrank ℤ I_sat = 2 := by
@@ -807,9 +823,8 @@ private theorem bost_two_three_root_rk1
   let ev := evalAt (E₂ := E₂) u₀
   let I := U.map (ev.restrictScalars ℤ)
   let I_sat := L₂ ⊓ (Submodule.span ℝ (I : Set E₂)).restrictScalars ℤ
-  have hL₂0 : L₂ ≠ ⊥ := fun h => (by decide : (3 : ℕ) ≠ 0) (by rw [← hL₂, h, finrank_bot])
   have hleft : latticeDet I_sat ≤ ‖u₀‖ * latticeDet U :=
-    bost_two_three_root_rk1_left hdim₁ hu₀0 hk₁0 hk_u hK₁_rk hdetK₁ hL₂0 hss₂ hDet₂ hK_le hK_sat
+    bost_two_three_root_rk1_left hdim₁ hu₀0 hk₁0 hk_u hK₁_rk hdetK₁ hss₂ hDet₂ hK_le hK_sat
       hK1 hI_le hI2
   have : DiscreteTopology I := DiscreteTopology.of_subset inferInstance hI_le
   have : DiscreteTopology I_sat := DiscreteTopology.of_subset inferInstance inf_le_left
@@ -836,8 +851,8 @@ private theorem bost_two_three_root_rk1
   have : DiscreteTopology (tensorLattice L₁ L₂) := discreteTopology_tensorLattice L₁ L₂
   have : DiscreteTopology (tensorLattice L₁ I_sat) := discreteTopology_tensorLattice L₁ I_sat
   have : DiscreteTopology (tensorLattice K₁ Q₂) := discreteTopology_tensorLattice K₁ Q₂
-  obtain ⟨hrk_sum, hfilt_det⟩ := latticeDet_filtration_le hU
   let V₁ := Submodule.span ℝ (tensorLattice L₁ I_sat : Set (E₁ ⊗[ℝ] E₂))
+  obtain ⟨hrk_sum, hfilt_det⟩ := latticeDet_filtration_le V₁ U
   let M₁ := U ⊓ V₁.restrictScalars ℤ
   let Mq := U.map ((V₁ᗮ.starProjection : (E₁ ⊗[ℝ] E₂) →ₗ[ℝ] (E₁ ⊗[ℝ] E₂)).restrictScalars ℤ)
   have hM₁_le : M₁ ≤ tensorLattice L₁ I_sat := fun w hw => hT_sat.2 w (hU hw.1) hw.2
@@ -1167,7 +1182,6 @@ private theorem bost_two_three_unit_rk3_det_zero
       D₁.add_mem (D₁.smul_mem p' (d₁ 0).property) (D₁.smul_mem q' (d₁ 1).property)
   obtain ⟨hI_le, hK_le, hK_sat, hK_pos, hrk_sum⟩ := kernel_image_rank_of_dual_root L₁ L₂ hu₀_mem
     he_u hk_u hsplit hK₁_sp hU hU3 bU b₂ rfl (fun i => (d₁ i).property) hdet0
-  have hL₂0 : L₂ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₂; omega
   let K := U ⊓ (LinearMap.ker (evalAt (E₂ := E₂) u₀)).restrictScalars ℤ
   let I := U.map ((evalAt (E₂ := E₂) u₀).restrictScalars ℤ)
   have : DiscreteTopology ↥(L₁ ⊓ (ℝ ∙ u₀)ᗮ.restrictScalars ℤ) :=
@@ -1180,7 +1194,7 @@ private theorem bost_two_three_unit_rk3_det_zero
       (finrank ℤ K = 2 ∧ finrank ℤ I = 1) ∨ (finrank ℤ K = 1 ∧ finrank ℤ I = 2)) with
     ⟨_, hI0⟩ | ⟨hK2, hI1⟩ | ⟨hK1, hI2⟩
   · exact bost_two_three_root_rk3 hK₁_rk hL₂ hDet₂ hu₀_ge hdetK₁ hK_le hU3 hI_le hI0
-  · exact bost_two_three_root_rk2 hdim₁ hu₀0 hk₁0 hu₀_ge hk_u hK₁_rk hdetK₁ hL₂0 hss₂ hDet₂
+  · exact bost_two_three_root_rk2 hdim₁ hu₀0 hk₁0 hu₀_ge hk_u hK₁_rk hdetK₁ hss₂ hDet₂
       hK_le hK_sat hK2 hI_le hI1
   · have hk₁_K₁ : k₁ ∈ L₁ ⊓ (ℝ ∙ u₀)ᗮ.restrictScalars ℤ :=
       hK₁_sp.symm ▸ Submodule.mem_span_singleton_self k₁
@@ -1396,7 +1410,7 @@ private theorem minNormalizedDet_le_quotient_of_attaining
   have hK_pos : 0 < finrank ℤ K := Nat.pos_of_ne_zero fun h => hK0 (eq_bot_of_finrank_eq_zero h)
   refine (le_minNormalizedDet_iff hQ0).mpr fun I hIQ hI0 => ?_
   have : DiscreteTopology I := DiscreteTopology.of_subset inferInstance hIQ
-  obtain ⟨M, hML, _, _, hrkM, hdetM⟩ := exists_lift_of_isSaturated_quotient hK_sat hIQ
+  obtain ⟨M, hML, _, _, hrkM, hdetM⟩ := exists_lift_of_le_quotient hK_sat.1 hIQ
   have : DiscreteTopology M := DiscreteTopology.of_subset inferInstance hML
   have hI_pos : 0 < finrank ℤ I := Nat.pos_of_ne_zero fun h => hI0 (eq_bot_of_finrank_eq_zero h)
   have hM0 : M ≠ ⊥ := fun h => by rw [h, finrank_bot] at hrkM; omega
@@ -1417,7 +1431,7 @@ private theorem bost_tensor_two_three_isZLattice
   have hL₁0 : L₁ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₁; omega
   have hL₂0 : L₂ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₂; omega
   by_cases hss₁ : minNormalizedDet L₁ < normalizedDet L₁
-  · exact (bost_tensor_rank_two_unstable L₁ L₂ hL₁ hL₂0 hss₁).ge
+  · exact (minNormalizedDet_tensorLattice_rank_two_of_lt L₁ L₂ hL₁ hL₂0 hss₁).ge
   · by_cases hss₂ : minNormalizedDet L₂ < normalizedDet L₂
     · obtain ⟨K₂, hK₂_le, hK₂0, hK₂_sat, hK₂_eq⟩ :=
         exists_isSaturated_normalizedDet_eq_minNormalizedDet L₂ hL₂0
@@ -1454,12 +1468,12 @@ private theorem bost_tensor_two_three_isZLattice
         minNormalizedDet_le_quotient_of_attaining hL₂0 hK₂0 hK₂_sat hK₂_eq hQ₂0
       refine bost_tensor_of_destabilizing_right L₁ hK₂_sat ?_ ?_ hK₂0
       · rcases (by omega : finrank ℤ K₂ = 1 ∨ finrank ℤ K₂ = 2) with hK1 | hK2
-        · rw [minNormalizedDet_tensorLattice_rank_one_right L₁ K₂ hL₁0 hK1]
+        · rw [minNormalizedDet_tensorLattice_rank_one_right L₁ K₂ hK1]
           exact mul_le_mul_of_nonneg_left hmin_K₂ (minNormalizedDet_nonneg L₁)
         · exact (mul_le_mul_of_nonneg_left hmin_K₂ (minNormalizedDet_nonneg L₁)).trans
             (bost_tensor_two_two L₁ K₂ hL₁ hK2)
       · rcases (by omega : finrank ℤ Q₂ = 1 ∨ finrank ℤ Q₂ = 2) with hQ1 | hQ2
-        · rw [minNormalizedDet_tensorLattice_rank_one_right L₁ Q₂ hL₁0 hQ1]
+        · rw [minNormalizedDet_tensorLattice_rank_one_right L₁ Q₂ hQ1]
           exact mul_le_mul_of_nonneg_left hmin_Q₂ (minNormalizedDet_nonneg L₁)
         · exact (mul_le_mul_of_nonneg_left hmin_Q₂ (minNormalizedDet_nonneg L₁)).trans
             (bost_tensor_two_two L₁ Q₂ hL₁ hQ2)
@@ -1474,14 +1488,12 @@ theorem bost_tensor_two_three (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ 
     [DiscreteTopology L₁] [DiscreteTopology L₂]
     (hL₁ : finrank ℤ L₁ = 2) (hL₂ : finrank ℤ L₂ = 3) :
     minNormalizedDet L₁ * minNormalizedDet L₂ ≤ minNormalizedDet (tensorLattice L₁ L₂) := by
-  have hL₁0 : L₁ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₁; omega
-  have hL₂0 : L₂ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₂; omega
   have : DiscreteTopology (restrictToSpan L₁) := discreteTopology_restrictToSpan L₁
   have : IsZLattice ℝ (restrictToSpan L₁) := isZLattice_restrictToSpan L₁
   have : DiscreteTopology (restrictToSpan L₂) := discreteTopology_restrictToSpan L₂
   have : IsZLattice ℝ (restrictToSpan L₂) := isZLattice_restrictToSpan L₂
-  rw [← minNormalizedDet_tensorLattice_restrictToSpan L₁ L₂ hL₁0 hL₂0,
-    ← minNormalizedDet_restrictToSpan L₁ hL₁0, ← minNormalizedDet_restrictToSpan L₂ hL₂0]
+  rw [← minNormalizedDet_tensorLattice_restrictToSpan L₁ L₂,
+    ← minNormalizedDet_restrictToSpan L₁, ← minNormalizedDet_restrictToSpan L₂]
   exact bost_tensor_two_three_isZLattice (restrictToSpan L₁) (restrictToSpan L₂)
     ((finrank_restrictToSpan L₁).trans hL₁) ((finrank_restrictToSpan L₂).trans hL₂)
 
