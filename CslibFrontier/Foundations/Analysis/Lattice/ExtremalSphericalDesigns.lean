@@ -29,15 +29,18 @@ shell tuple sums, and the extremal spherical `7`-design theorem ([DelsarteGoetha
 
 ## Main results
 
-* `ZLattice.oddDoubleFact_mul_norm_sq_pow` & `ZLattice.isSphericalDesign_of_even_tuple_factor`:
+* `Cslib.ForMathlib.ZLattice.oddDoubleFact_mul_norm_sq_pow` &
+  `Cslib.ForMathlib.ZLattice.isSphericalDesign_of_even_tuple_factor`:
   exact `(2k-1)!! * ‖u‖^{2k}` multinomial pairing criterion for antipodal spherical
   `(2 * mMax + 1)`-designs.
-* `ZLattice.sum_signedBlockVec_evenSubsets`, `ZLattice.sum_blockSignShell_tuple`, &
-  `ZLattice.sum_dTypeRoots_tuple`: shared coordinate tuple sums over even-parity block sign shells
-  and `D`-type coordinate root shells.
-* `ZLattice.bw16MinShell`: minimal `4320`-vector norm-`√8` shell of `BW_{16}` in `ℝ^16`, proving
-  `ZLattice.bw16MinShell_card`, `ZLattice.isSphericalDesign_bw16MinShell` (`7`-design), and
-  `ZLattice.not_isSphericalDesign_bw16MinShell_eight` (`t^* = 8`).
+* `Cslib.ForMathlib.ZLattice.sum_signedBlockVec_evenSubsets`,
+  `Cslib.ForMathlib.ZLattice.sum_blockSignShell_tuple`, &
+  `Cslib.ForMathlib.ZLattice.sum_dTypeRoots_tuple`: shared coordinate tuple sums over even-parity
+  block sign shells and `D`-type coordinate root shells.
+* `Cslib.ForMathlib.ZLattice.bw16MinShell`: minimal `4320`-vector norm-`√8` shell of `BW_{16}` in
+  `ℝ^16`, proving `Cslib.ForMathlib.ZLattice.bw16MinShell_card`,
+  `Cslib.ForMathlib.ZLattice.isSphericalDesign_bw16MinShell` (`7`-design), and
+  `Cslib.ForMathlib.ZLattice.not_isSphericalDesign_bw16MinShell_eight` (`t^* = 8`).
 
 ## References
 
@@ -49,9 +52,9 @@ shell tuple sums, and the extremal spherical `7`-design theorem ([DelsarteGoetha
 
 public section
 
-namespace ZLattice
+namespace Cslib.ForMathlib.ZLattice
 
-open SphericalDesign
+open Cslib.ForMathlib.SphericalDesign
 open scoped BigOperators
 
 section MultinomialPairing
@@ -1899,4 +1902,4 @@ private example :
 
 end Witnesses
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice

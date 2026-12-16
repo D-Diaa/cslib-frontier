@@ -31,13 +31,14 @@ of the Leech lattice `Λ_{24}` (`t^* = 12`).
 
 ## Main results
 
-* `ZLattice.golayOctads`: `759`-block Steiner system `S(5, 8, 24)`
-  (`ZLattice.isSteinerSystem_golayOctads`), its intersection numbers
-  (`ZLattice.card_golayOctads_superset_eval`), and the self-dual binary character sum
-  (`ZLattice.sum_golay_prod_rademacherSign`).
-* `ZLattice.leechMinShell`: minimal `196560`-vector norm-`√32` shell of `Λ_{24}` in `ℝ^24`,
-  proving `ZLattice.leechMinShell_card`, `ZLattice.isSphericalDesign_leechMinShell` (`11`-design),
-  and `ZLattice.not_isSphericalDesign_leechMinShell_twelve` (`t^* = 12`).
+* `Cslib.ForMathlib.ZLattice.golayOctads`: `759`-block Steiner system `S(5, 8, 24)`
+  (`Cslib.ForMathlib.ZLattice.isSteinerSystem_golayOctads`), its intersection numbers
+  (`Cslib.ForMathlib.ZLattice.card_golayOctads_superset_eval`), and the self-dual binary
+  character sum (`Cslib.ForMathlib.ZLattice.sum_golay_prod_rademacherSign`).
+* `Cslib.ForMathlib.ZLattice.leechMinShell`: minimal `196560`-vector norm-`√32` shell of `Λ_{24}`
+  in `ℝ^24`, proving `Cslib.ForMathlib.ZLattice.leechMinShell_card`,
+  `Cslib.ForMathlib.ZLattice.isSphericalDesign_leechMinShell` (`11`-design), and
+  `Cslib.ForMathlib.ZLattice.not_isSphericalDesign_leechMinShell_twelve` (`t^* = 12`).
 
 ## References
 
@@ -49,9 +50,9 @@ of the Leech lattice `Λ_{24}` (`t^* = 12`).
 
 public section
 
-namespace ZLattice
+namespace Cslib.ForMathlib.ZLattice
 
-open Cslib.Code.TietavainenGolay SphericalDesign
+open Cslib.Code.TietavainenGolay Cslib.ForMathlib.SphericalDesign
 open scoped BigOperators
 
 section SteinerGolay
@@ -1059,4 +1060,4 @@ private example :
 
 end Witnesses
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice
