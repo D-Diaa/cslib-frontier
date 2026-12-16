@@ -19,10 +19,10 @@ import CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo
 This module proves Bost's `(2, 3)` tensor-product semistability inequality ([Bost1994], [Bost2001],
 [Andre2011]) for discrete Euclidean lattices:
 
-* `ZLattice.bost_tensor_two_three`: for arbitrary discrete lattices `L₁` of rank `2` and `L₂` of
-  rank `3`, `nd_min(L₁) · nd_min(L₂) ≤ nd_min(L₁ ⊗ L₂)`.
-* `ZLattice.bost_tensor_two_three_of_semistable`: if both `L₁` and `L₂` are semistable, then
-  `L₁ ⊗ L₂` is semistable, `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂)`.
+* `Cslib.ForMathlib.ZLattice.bost_tensor_two_three`: for arbitrary discrete lattices `L₁` of
+  rank `2` and `L₂` of rank `3`, `nd_min(L₁) · nd_min(L₂) ≤ nd_min(L₁ ⊗ L₂)`.
+* `Cslib.ForMathlib.ZLattice.bost_tensor_two_three_of_semistable`: if both `L₁` and `L₂` are
+  semistable, then `L₁ ⊗ L₂` is semistable, `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂)`.
 
 For unit-determinant semistable `(2, 3)`, ranks `1, 2, 4, 5, 6` reduce directly to the minimum
 bound, the rank-2 bound, duality, and determinant monotonicity. For rank-3 sublattices `U`, the
@@ -39,7 +39,9 @@ noncomputable section
 open Module InnerProductSpace TensorProduct
 open scoped BigOperators Matrix Pointwise RealInnerProductSpace
 
-namespace ZLattice
+open ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
 
 section EvalAndOrthoHelpers
 
@@ -1500,4 +1502,4 @@ theorem bost_tensor_two_three_of_semistable (L₁ : Submodule ℤ E₁) (L₂ : 
 
 end PublicBostTwoThree
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice

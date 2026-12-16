@@ -26,8 +26,8 @@ cubic matrix-pencil discriminant bounds, and Bost's `(2, 2)` tensor-product semi
   factors.
 * **Harder–Narasimhan attainment:** finiteness of sublattice determinants below any cutoff and
   existence of a nonzero saturated sublattice attaining `minNormalizedDet L`.
-* **Bost `(2, 2)` theorem (`ZLattice.bost_tensor_two_two`):** for arbitrary discrete rank-2
-  lattices `L₁, L₂`, `nd_min(L₁) · nd_min(L₂) ≤ nd_min(L₁ ⊗ L₂)`, with equality
+* **Bost `(2, 2)` theorem (`Cslib.ForMathlib.ZLattice.bost_tensor_two_two`):** for arbitrary
+  discrete rank-2 lattices `L₁, L₂`, `nd_min(L₁) · nd_min(L₂) ≤ nd_min(L₁ ⊗ L₂)`, with equality
   `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂)` when both `L₁` and `L₂` are semistable.
 
 ## References
@@ -46,7 +46,9 @@ public section
 open Module InnerProductSpace TensorProduct
 open scoped BigOperators Matrix Pointwise RealInnerProductSpace
 
-namespace ZLattice
+open ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
 
 section Helpers
 
@@ -1412,4 +1414,4 @@ end BinaryCubic
 private example : discCubic (1 : ℤ) 0 (-1) 0 = 4 := by
   decide
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice
