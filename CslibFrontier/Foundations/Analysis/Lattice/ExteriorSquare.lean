@@ -1208,7 +1208,8 @@ theorem minNormalizedDet_sq_le_wedge2Lattice_three (e : OrthonormalBasis (Fin 3)
     have hv (j : Fin 3) : (b j : E) = ∑ i, M i j • e i :=
       (e.toBasis.sum_toMatrix_smul_self (fun i => (b i : E)) j).symm
     have hg : Matrix.gram ℝ (fun i => (b i : E)) = Mᵀ * M := by
-      simpa only [funext hv, hId, Matrix.mul_one] using
+      simpa only [funext hv, hId, Matrix.mul_one,
+        Matrix.conjTranspose_eq_transpose_of_trivial] using
         Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (e i : E)) M
     rw [hg, Matrix.det_mul, Matrix.det_transpose, sq]
   have hdet_eq : |M.det| = latticeDet L := by

@@ -1295,10 +1295,11 @@ private theorem latticeDet_wedge2Lattice_four_corank_le_two (e : OrthonormalBasi
   have : IsZLattice ℝ Γ := isZLattice_wedge2Lattice e L'
   have hΓ_rk : finrank ℤ Γ = 6 := by rw [finrank_wedge2Lattice e L']; decide
   have hΓ_det : latticeDet Γ = D ^ 3 := by rw [latticeDet_wedge2Lattice e L']
-  have hduality := normalizedDet_ge_of_duality Γ hU (by omega : finrank ℤ U < finrank ℤ Γ)
+  have hduality := latticeDet_mul_le_latticeDet_of_duality Γ hU
+    (by omega : finrank ℤ U < finrank ℤ Γ)
     (inv_nonneg.mpr (by linarith : 0 ≤ D)) fun W hW hWrk =>
       dual_corank_wedge_inv_le e hL' hmin hW (by omega) (by omega)
-  rw [normalizedDet_pow_finrank (by omega : 0 < finrank ℤ Γ), hΓ_det, hΓ_rk] at hduality
+  rw [hΓ_det, hΓ_rk] at hduality
   have hleft : 1 ≤ D ^ 3 * D⁻¹ ^ (6 - finrank ℤ U) := by
     rcases (by omega : finrank ℤ U = 4 ∨ finrank ℤ U = 5) with h | h <;> rw [h]
     · have h64 : (6 - 4 : ℕ) = 2 := by decide
