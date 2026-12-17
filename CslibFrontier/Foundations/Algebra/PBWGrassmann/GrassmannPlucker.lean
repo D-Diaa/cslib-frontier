@@ -483,20 +483,26 @@ private theorem shiftToLast_right_inv {r : ℕ} (u : Fin (r + 1)) :
       rw [Fin.succAbove_of_le_castSucc u _ hle]
       exact Fin.succ_pred j hne0
 
-private def shiftToLast {r : ℕ} (u : Fin (r + 1)) : Equiv.Perm (Fin (r + 1)) where
+/-- Permutation of `Fin (r + 1)` sending `i.castSucc` to `u.succAbove i` and `Fin.last r` to `u`. -/
+def shiftToLast {r : ℕ} (u : Fin (r + 1)) : Equiv.Perm (Fin (r + 1)) where
   toFun := shiftToLastFun u
   invFun := shiftToLastInv u
   left_inv := shiftToLast_left_inv u
   right_inv := shiftToLast_right_inv u
 
-private theorem snoc_succAbove_eq_update_comp {n r : ℕ} (f : Fin (r + 1) → Fin n)
-    (u : Fin (r + 1)) (x : Fin n) :
+/-- Express `Fin.snoc (f ∘ u.succAbove) x` as `Function.update f u x ∘ shiftToLast u`. -/
+theorem snoc_succAbove_eq_update_comp {α : Type*} {r : ℕ} (f : Fin (r + 1) → α)
+    (u : Fin (r + 1)) (x : α) :
     Fin.snoc (f ∘ u.succAbove) x = Function.update f u x ∘ shiftToLast u := by
   funext j
   refine Fin.lastCases ?_ ?_ j
-  · simp [shiftToLast, shiftToLastFun, Fin.snoc_last]
+  · rw [Fin.snoc_last]
+    exact (by simp [shiftToLast, shiftToLastFun] :
+      x = Function.update f u x (shiftToLast u (Fin.last r)))
   · intro i
-    simp [Fin.snoc_castSucc, shiftToLast, shiftToLastFun]
+    rw [Fin.snoc_castSucc]
+    exact (by simp [shiftToLast, shiftToLastFun] :
+      f (u.succAbove i) = Function.update f u x (shiftToLast u i.castSucc))
 
 private theorem singleSwap_of_sylvester {R : Type u} [CommRing R] {n k : ℕ}
     {p : PlueckerIdx n k → R} (h : SatisfiesSylvesterPluecker p) :
@@ -908,7 +914,8 @@ abbrev kleinQuadric {R : Type u} [CommRing R] (p : PlueckerIdx 4 2 → R) : R :=
     p (plueckerPair4 0 2 (by decide)) * p (plueckerPair4 1 3 (by decide)) +
     p (plueckerPair4 0 3 (by decide)) * p (plueckerPair4 1 2 (by decide))
 
-private theorem kleinQuadric_eq_altEval {R : Type u} [CommRing R] (p : PlueckerIdx 4 2 → R) :
+/-- Express `kleinQuadric p` in terms of `plueckerAltEval p` on ordered pairs. -/
+theorem kleinQuadric_eq_altEval {R : Type u} [CommRing R] (p : PlueckerIdx 4 2 → R) :
     kleinQuadric p =
       plueckerAltEval p ![0, 1] * plueckerAltEval p ![2, 3] -
         plueckerAltEval p ![0, 2] * plueckerAltEval p ![1, 3] +

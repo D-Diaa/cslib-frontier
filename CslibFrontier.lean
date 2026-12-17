@@ -7257,6 +7257,7 @@ public import CslibFrontier.Crypto.Computational.DesignatedVerifierSig.ForkPass
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Partial
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.WeightedIndex
 public import CslibFrontier.Crypto.Computational.RSATrapdoor
+public import CslibFrontier.Foundations.LinearAlgebra.ExteriorPower.Determinant
 public import CslibFrontier.DataStructure.BTree.WordRAM.Rep
 public import CslibFrontier.Computability.Circuit.Boolean.Localization
 public import CslibFrontier.MachineLearning.PACLearning.AgnosticVCSharp
@@ -11427,6 +11428,7 @@ public import CslibFrontier.Crypto.Computational.Pseudoentropy.Boosting.Potentia
 public import CslibFrontier.Computability.Complexity.Classes.PP.Time
 public import CslibFrontier.Computability.Circuit.Frontier.Linear.DirectedShift
 public import CslibFrontier.Computability.CostedIR.Comp
+public import CslibFrontier.Foundations.LinearAlgebra.ExteriorPower.Contraction
 public import CslibFrontier.Probability.Distinguishing.Witness
 public import CslibFrontier.Crypto.Primitives.ByteString.Uniform
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.VariableBlocks
@@ -16104,6 +16106,7 @@ public import CslibFrontier.GameTheory.Strategic.SinkEquilibrium
 public import CslibFrontier.Computability.Complexity.Problems.Graph.SpanningTrees
 public import CslibFrontier.Crypto.Protocols.UC.PPT.CounterCodec
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.BlockExclusion.LOPDynamicDegree.LowerBounds
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.CompoundCore
 public import CslibFrontier.Computability.Distributed.AsyncByzantine.Bracha.Correctness
 public import CslibFrontier.Foundations.BooleanAnalysis.RobustPolynomials
 public import CslibFrontier.Crypto.Primitives.AuthCodes
