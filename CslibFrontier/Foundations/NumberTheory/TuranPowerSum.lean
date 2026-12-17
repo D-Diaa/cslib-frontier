@@ -15,22 +15,26 @@ public import CslibFrontier.Foundations.NumberTheory.TuranPowerSum.Applications
 /-!
 # Turán's Power-Sum Method
 
-Umbrella module re-exporting Turán's classical First and Second Main Theorems on generalized
-power sums, together with supporting polynomial-norm, Chebyshev minimal-deviation, and
-analytic number theory applications ([Turan1984]; [Montgomery1994], Ch. 5; [SosTuran1955];
-[Uchiyama1958]; [Makai1964]):
+Umbrella module re-exporting foundational steps toward Turán's classical First and Second Main
+Theorems on generalized power sums, together with supporting polynomial-norm, Chebyshev
+minimal-deviation, and analytic number theory bounds ([Turan1984]; [Montgomery1994]; [SosTuran1955];
+[Uchiyama1958]; [Makai1964]); downstream consumers and `CslibFrontierResults/` registration
+(pending primary-source verification) are tracked in #17938:
 
-* `CslibFrontier.Foundations.NumberTheory.TuranPowerSum.PowerSumIdentity`: coefficient `ℓ¹` norm
-  `coeffL1Norm`, homogeneous symmetric polynomials and truncated inverse product `truncInvProd`,
-  Newton–Girard and Cayley–Hamilton power-sum annihilation `prod_X_sub_annihilates_powerSum`,
-  and the sharp constant bound `turan_firstMain_const_le`.
-* `CslibFrontier.Foundations.NumberTheory.TuranPowerSum.FirstMainTheorem`: Turán's First Main
-  Theorem (`firstMainTheorem_comb`, `firstMainTheorem`, `firstMainTheorem_m_zero`, and the
-  generalized lower-radius version `firstMainTheorem_of_min_pos`) with constant `2 * Real.exp 1`.
-* `CslibFrontier.Foundations.NumberTheory.TuranPowerSum.SecondMainTheorem`: Chebyshev minimal
-  deviation on `[a, b]` (`exists_mem_Icc_prod_abs_sub_ge`), Turán's Second Main Theorem with the
-  Uchiyama–Montgomery constant `8 * Real.exp 1` (`secondMainTheorem_of_antitone_pos`,
-  `secondMainTheorem`), and the unordered unweighted variant `secondMainTheorem_one`.
+* `CslibFrontier.Foundations.NumberTheory.TuranPowerSum.PowerSumIdentity`: coefficient `ℓ¹`
+  evaluation bound `norm_sum_eval_le_sum_norm_mul_sup`, homogeneous symmetric polynomial bound
+  `norm_aeval_hsymm_fin_le`, truncated inverse product `truncInvProd` and
+  `prod_one_sub_mul_truncInvProd`, Cayley–Hamilton power-sum annihilation
+  `prod_X_sub_annihilates_powerSum`, and the analytic constant bound `turan_firstMain_const_le`.
+* `CslibFrontier.Foundations.NumberTheory.TuranPowerSum.FirstMainTheorem`: foundational bounds for
+  Turán's First Main Theorem (`firstMainTheorem_comb`, `firstMainTheorem`,
+  `firstMainTheorem_m_zero`, and the generalized lower-radius version `firstMainTheorem_of_min_pos`)
+  with constant `2 * Real.exp 1`.
+* `CslibFrontier.Foundations.NumberTheory.TuranPowerSum.SecondMainTheorem`: Chebyshev
+  minimal-deviation bound on `[a, b]` (`exists_mem_Icc_prod_abs_sub_ge`), foundational bounds for
+  Turán's Second Main Theorem with the Uchiyama–Montgomery constant `8 * Real.exp 1`
+  (`secondMainTheorem_of_antitone_pos`, `secondMainTheorem`), and the unordered unweighted variant
+  `secondMainTheorem_one`.
 * `CslibFrontier.Foundations.NumberTheory.TuranPowerSum.Applications`: cosine-sum lower bounds
   (`cos_sum_sup_ge`), continuous-time exponential polynomial lower bounds on `[a, a + d]`
   (`expPoly_sup_ge_of_firstMain`, `expPoly_sup_ge_of_secondMain`), Dirichlet polynomial lower

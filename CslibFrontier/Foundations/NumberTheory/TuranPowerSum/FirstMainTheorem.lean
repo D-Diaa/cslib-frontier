@@ -8,36 +8,35 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.NumberTheory.TuranPowerSum.PowerSumIdentity
+public import Mathlib.Analysis.Complex.Basic
+public import Mathlib.Analysis.SpecialFunctions.Exp
+public import Mathlib.Data.Nat.Choose.Basic
 
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Algebra.Field.GeomSum
-import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
-import Mathlib.Algebra.Polynomial.BigOperators
-import Mathlib.Algebra.Polynomial.Coeff
-import Mathlib.Algebra.Polynomial.Div
-import Mathlib.Algebra.Polynomial.Eval.Defs
-import Mathlib.Analysis.Normed.Field.Basic
+import CslibFrontier.Foundations.Data.Polynomial.CoeffSumBounds
+import CslibFrontier.Foundations.NumberTheory.TuranPowerSum.PowerSumIdentity
+import CslibFrontier.Tactic.NatDegree
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Turán's First Main Theorem
+# Turán's First Main Power-Sum Bounds
 
-This module proves Turán's First Main Theorem on generalized power sums ([Turan1984];
-[Montgomery1994]; [Makai1964]): if `z : Fin n → ℂ` satisfies `1 ≤ ‖z j‖` for all `j`, then for
-any `m : ℕ` and `b : Fin n → ℂ`,
+Foundational power-sum lower bounds after Turán, Makai, and Montgomery ([Turan1984];
+[Montgomery1994]; [Makai1964]); downstream analytic number theory consumers and
+`CslibFrontierResults/` registration (pending primary-source verification) are tracked in #17938.
 
-* `Cslib.NumberTheory.TuranPowerSum.firstMainTheorem_comb`: the sharp Makai–Turán form
-  `‖∑ j, b j‖ ≤ (∑ k ∈ range n, (m + k).choose k * 2 ^ k) *` times the max of
+## Main results
+
+* `Cslib.NumberTheory.TuranPowerSum.firstMainTheorem_comb`: combinatorial power-sum bound
+  `‖∑ j, b j‖ ≤ (∑ k ∈ range n, (m + k).choose k * 2 ^ k)` times the max of
   `‖∑ j, b j * z j ^ ν‖` over `ν ∈ [m+1, m+n]`.
-* `Cslib.NumberTheory.TuranPowerSum.firstMainTheorem`: the standard analytic bound
+* `Cslib.NumberTheory.TuranPowerSum.firstMainTheorem`: analytic `2 * Real.exp 1` bound
   `(n / (2 * Real.exp 1 * (m + n))) ^ n * ‖∑ j, b j‖ ≤ max_{ν ∈ [m+1, m+n]} ‖∑ j, b j * z j ^ ν‖`.
-* `Cslib.NumberTheory.TuranPowerSum.firstMainTheorem_m_zero`: the sharp `m = 0` specialization
-  with factor `2 ^ n - 1`.
-* `Cslib.NumberTheory.TuranPowerSum.firstMainTheorem_of_min_pos`: scaling version when
-  `0 < r` and `r ≤ ‖z j‖` for all `j`.
+* `Cslib.NumberTheory.TuranPowerSum.firstMainTheorem_m_zero`: `m = 0` specialization with factor
+  `2 ^ n - 1`.
+* `Cslib.NumberTheory.TuranPowerSum.firstMainTheorem_of_min_pos`: scaling version when `0 < r`
+  and `r ≤ ‖z j‖` for all `j`.
 
 ## References
 
@@ -60,40 +59,11 @@ private noncomputable def firstMainWitnessPoly (w : ℕ → ℂ) (n m : ℕ) : �
       (MvPolynomial.hsymm (Fin (k + 1)) ℂ m)) *
       ∏ j ∈ range k, (1 - C (w j) * X)
 
-private lemma coeffL1Norm_one_sub_C_mul_X_le (a : ℂ) :
-    coeffL1Norm (1 - C a * X) ≤ 1 + ‖a‖ := by
-  have hsub : ∀ i ∈ (1 - C a * X : ℂ[X]).support, i < 2 := fun i hi => by
-    have hle := Polynomial.le_natDegree_of_ne_zero (Polynomial.mem_support_iff.mp hi)
-    have hnat : (1 - C a * X : ℂ[X]).natDegree ≤ 1 := by
-      calc (1 - C a * X : ℂ[X]).natDegree
-          ≤ max (1 : ℂ[X]).natDegree (C a * X : ℂ[X]).natDegree :=
-            Polynomial.natDegree_sub_le _ _
-        _ ≤ 1 := by
-            simp only [Polynomial.natDegree_one, max_le_iff, zero_le_one, true_and]
-            exact (Polynomial.natDegree_C_mul_le _ _).trans (by simp)
-    omega
-  rw [coeffL1Norm_eq_sum_range (1 - C a * X) hsub, Finset.sum_range_succ, Finset.sum_range_one]
-  simp only [Polynomial.coeff_sub, Polynomial.coeff_C_mul,
-    Polynomial.coeff_X_zero, mul_zero, sub_zero, norm_one, Polynomial.coeff_one,
-    show (1 : ℕ) ≠ 0 by omega, ↓reduceIte, Polynomial.coeff_X_one, mul_one, zero_sub, norm_neg]
-  linarith
-
 private lemma firstMainWitnessPoly_support {w : ℕ → ℂ} {n m : ℕ} (hn : 1 ≤ n) :
     ∀ ν ∈ (firstMainWitnessPoly w n m).support, ν ∈ Finset.Icc (m + 1) (m + n) := by
-  let Q : ℂ[X] := ∑ k ∈ range n,
-    C (w k * MvPolynomial.aeval (fun i : Fin (k + 1) => w i)
-      (MvPolynomial.hsymm (Fin (k + 1)) ℂ m)) *
-      ∏ j ∈ range k, (1 - C (w j) * X)
-  have hQdeg : Q.natDegree ≤ n - 1 := by
-    refine (Polynomial.natDegree_sum_le _ _).trans (Finset.sup_le fun k hk => ?_)
-    have hklt : k ≤ n - 1 := Nat.le_pred_of_lt (Finset.mem_range.mp hk)
-    refine (Polynomial.natDegree_C_mul_le _ _).trans ((Polynomial.natDegree_prod_le _ _).trans ?_)
-    have hdeg1 : ∀ j ∈ range k, (1 - C (w j) * X).natDegree ≤ 1 := fun j _ => by
-      refine (Polynomial.natDegree_sub_le _ _).trans ?_
-      simp only [Polynomial.natDegree_one, max_le_iff, zero_le_one, true_and]
-      exact (Polynomial.natDegree_C_mul_le _ _).trans (by simp)
-    exact (Finset.sum_le_sum hdeg1).trans (by simpa using hklt)
-  exact support_X_pow_mul_subset_Icc hn Q hQdeg
+  unfold firstMainWitnessPoly
+  refine support_X_pow_mul_subset_Icc hn _ ?_
+  nat_degree
 
 private lemma firstMainWitnessPoly_eval {n m : ℕ} (z : Fin n → ℂ)
     (hz : ∀ j : Fin n, z j ≠ 0) (j : Fin n) :
@@ -108,54 +78,47 @@ private lemma firstMainWitnessPoly_eval {n m : ℕ} (z : Fin n → ℂ)
   change 0 = 1 - (firstMainWitnessPoly w n m).eval (z j) at hid
   exact (sub_eq_zero.mp hid.symm).symm
 
-private lemma coeffL1Norm_firstMainWitnessPoly_le {w : ℕ → ℂ} {n m : ℕ}
+private lemma sum_norm_firstMainWitnessPoly_le {w : ℕ → ℂ} {n m : ℕ}
     (hw : ∀ k < n, ‖w k‖ ≤ 1) :
-    coeffL1Norm (firstMainWitnessPoly w n m) ≤
+    ((firstMainWitnessPoly w n m).sum fun _ a => ‖a‖) ≤
       ∑ k ∈ range n, ((m + k).choose k : ℝ) * (2 : ℝ) ^ k := by
-  have hmul : coeffL1Norm (firstMainWitnessPoly w n m) ≤
-      coeffL1Norm (X ^ (m + 1) : ℂ[X]) *
-        coeffL1Norm
-          (∑ k ∈ range n,
-            C (w k * MvPolynomial.aeval (fun i : Fin (k + 1) => w i)
-              (MvPolynomial.hsymm (Fin (k + 1)) ℂ m)) *
-              ∏ j ∈ range k, (1 - C (w j) * X)) := by
-    unfold firstMainWitnessPoly
-    exact coeffL1Norm_mul_le _ _
-  rw [coeffL1Norm_X_pow, one_mul] at hmul
-  refine hmul.trans ((coeffL1Norm_sum_le _ _).trans (Finset.sum_le_sum fun k hk => ?_))
+  unfold firstMainWitnessPoly
+  refine (Polynomial.sum_mul_le_of_submultiplicative norm_zero norm_add_le norm_mul_le _ _).trans ?_
+  rw [X_pow_eq_monomial, Polynomial.sum_monomial_index _ _ norm_zero, norm_one, one_mul]
+  refine (le_sum_of_subadditive (fun p : ℂ[X] => p.sum fun _ a => ‖a‖)
+    (by simp [Polynomial.sum_zero_index])
+    (Polynomial.sum_add_le_of_subadditive norm_zero norm_add_le) _ _).trans
+    (Finset.sum_le_sum fun k hk => ?_)
+  refine (Polynomial.sum_C_mul_le_of_submultiplicative
+    norm_zero norm_add_le norm_mul_le _ _).trans ?_
   have hkn : k < n := Finset.mem_range.mp hk
-  have hC := coeffL1Norm_C_mul_le
-    (w k * MvPolynomial.aeval (fun i : Fin (k + 1) => w i)
-      (MvPolynomial.hsymm (Fin (k + 1)) ℂ m))
-    (∏ j ∈ range k, (1 - C (w j) * X))
-  refine hC.trans ?_
-  have hnorm_w : ‖w k‖ ≤ 1 := hw k hkn
-  have hnorm_h : ‖MvPolynomial.aeval (fun i : Fin (k + 1) => w i)
+  have hhsymm : ‖w k * MvPolynomial.aeval (fun i : Fin (k + 1) => w i)
       (MvPolynomial.hsymm (Fin (k + 1)) ℂ m)‖ ≤ ((m + k).choose k : ℝ) := by
     have hle := norm_aeval_hsymm_fin_le w (k + 1) m fun i hi => hw i (by omega)
-    have hch : (k + 1 + m - 1).choose m = (m + k).choose k := by
-      have : k + 1 + m - 1 = m + k := by omega
-      rw [this, Nat.choose_symm_add]
-    rwa [hch] at hle
-  have hcoeff_prod : coeffL1Norm (∏ j ∈ range k, (1 - C (w j) * X)) ≤ (2 : ℝ) ^ k := by
-    refine (coeffL1Norm_prod_le (range k) (fun j => 1 - C (w j) * X)).trans ?_
-    calc ∏ j ∈ range k, coeffL1Norm (1 - C (w j) * X)
-        ≤ ∏ _j ∈ range k, (2 : ℝ) := Finset.prod_le_prod₀ (fun _ _ => coeffL1Norm_nonneg _)
-          fun j hj => (coeffL1Norm_one_sub_C_mul_X_le _).trans (by
-            linarith [hw j ((Finset.mem_range.mp hj).trans hkn)])
-      _ = (2 : ℝ) ^ k := by simp
-  have hscalar : ‖w k * MvPolynomial.aeval (fun i : Fin (k + 1) => w i)
-      (MvPolynomial.hsymm (Fin (k + 1)) ℂ m)‖ ≤ ((m + k).choose k : ℝ) := by
-    refine (norm_mul_le _ _).trans ?_
-    calc ‖w k‖ * _ ≤ 1 * ((m + k).choose k : ℝ) :=
-          mul_le_mul hnorm_w hnorm_h (norm_nonneg _) zero_le_one
-      _ = ((m + k).choose k : ℝ) := one_mul _
-  exact mul_le_mul hscalar hcoeff_prod (coeffL1Norm_nonneg _) (by positivity)
+    rw [show k + 1 + m - 1 = m + k by omega, Nat.choose_symm_add] at hle
+    exact (norm_mul_le _ _).trans
+      ((mul_le_mul (hw k hkn) hle (norm_nonneg _) zero_le_one).trans_eq (one_mul _))
+  have hprod : ((∏ j ∈ range k, (1 - C (w j) * X)).sum fun _ a => ‖a‖) ≤ (2 : ℝ) ^ k := by
+    refine (Finset.le_prod_of_submultiplicative_of_nonneg
+      (fun p : ℂ[X] => p.sum fun _ a => ‖a‖)
+      (fun _ => Finset.sum_nonneg fun _ _ => norm_nonneg _)
+      (by rw [← C_1, Polynomial.sum_C_index norm_zero, norm_one])
+      (Polynomial.sum_mul_le_of_submultiplicative norm_zero norm_add_le norm_mul_le) _ _).trans ?_
+    refine (Finset.prod_le_prod₀ (g := fun _ => (2 : ℝ))
+      (fun _ _ => Finset.sum_nonneg fun _ _ => norm_nonneg _) fun j hj => ?_).trans_eq (by simp)
+    exact (Polynomial.sum_sub_le_of_subadditive norm_zero norm_neg norm_add_le
+      1 (C (w j) * X)).trans <| by
+        rw [← C_1, Polynomial.sum_C_index norm_zero, norm_one, mul_comm,
+          Polynomial.sum_X_mul_eq norm_zero, Polynomial.sum_C_index norm_zero]
+        linarith [hw j ((Finset.mem_range.mp hj).trans hkn)]
+  exact mul_le_mul hhsymm hprod (Finset.sum_nonneg fun _ _ => norm_nonneg _) (by positivity)
 
-/-- **Turán's First Main Theorem** (sharp Makai–Turán combinatorial constant):
+/-- Foundational combinatorial step toward Turán's first main power-sum inequality (after
+[Makai1964] and [Turan1984]; not a registered cited-endpoint entry, tracked in #17938):
 if `1 ≤ n` and `1 ≤ ‖z j‖` for all `j : Fin n`, then for every `m : ℕ` and `b : Fin n → ℂ`,
 `‖∑ j, b j‖` is at most `(∑ k ∈ range n, (m + k).choose k * 2 ^ k)` times
-`max_{ν ∈ [m+1, m+n]} ‖∑ j, b j * z j ^ ν‖`. -/
+`max_{ν ∈ [m+1, m+n]} ‖∑ j, b j * z j ^ ν‖`. The literature cites this combinatorial factor as
+sharp; sharpness is not formalized here. -/
 theorem firstMainTheorem_comb {n : ℕ} (hn : 1 ≤ n) (m : ℕ) (b z : Fin n → ℂ)
     (hz : ∀ j : Fin n, 1 ≤ ‖z j‖) :
     ‖∑ j, b j‖ ≤
@@ -171,19 +134,18 @@ theorem firstMainTheorem_comb {n : ℕ} (hn : 1 ≤ n) (m : ℕ) (b z : Fin n �
     simp only [w, hk, ↓reduceDIte, norm_inv]
     exact inv_le_one_of_one_le₀ (hz ⟨k, hk⟩)
   have heval : ∑ j : Fin n, b j =
-      ∑ j : Fin n, b j * (firstMainWitnessPoly w n m).eval (z j) := by
-    refine Finset.sum_congr rfl fun j _ => ?_
-    rw [firstMainWitnessPoly_eval z hzne j, mul_one]
+      ∑ j : Fin n, b j * (firstMainWitnessPoly w n m).eval (z j) :=
+    Finset.sum_congr rfl fun j _ => by rw [firstMainWitnessPoly_eval z hzne j, mul_one]
   rw [heval]
-  refine (norm_sum_eval_le_coeffL1Norm_mul_sup hn m b z _
+  refine (norm_sum_eval_le_sum_norm_mul_sup hn m b z _
     (firstMainWitnessPoly_support hn)).trans ?_
-  refine mul_le_mul_of_nonneg_right (coeffL1Norm_firstMainWitnessPoly_le hw) ?_
+  refine mul_le_mul_of_nonneg_right (sum_norm_firstMainWitnessPoly_le hw) ?_
   exact le_trans (norm_nonneg _) (Finset.le_sup' (fun ν => ‖∑ j, b j * z j ^ ν‖)
     (Finset.mem_Icc.mpr ⟨le_rfl, by omega⟩))
 
-/-- **Turán's First Main Theorem** (standard `2e` form; [Turan1984], Theorem 7.1;
-[Montgomery1994], Ch. 5): if `1 ≤ n` and `1 ≤ ‖z j‖` for all `j : Fin n`, then for every
-`m : ℕ` and `b : Fin n → ℂ`,
+/-- Foundational `2 * Real.exp 1` step for Turán's first main power-sum inequality (after
+[Turan1984] and [Montgomery1994]; not a registered cited-endpoint entry, tracked in #17938):
+if `1 ≤ n` and `1 ≤ ‖z j‖` for all `j : Fin n`, then for every `m : ℕ` and `b : Fin n → ℂ`,
 `(n / (2 * Real.exp 1 * (m + n))) ^ n * ‖∑ j, b j‖ ≤ max_{ν ∈ [m+1, m+n]} ‖∑ j, b j * z j ^ ν‖`. -/
 theorem firstMainTheorem {n : ℕ} (hn : 1 ≤ n) (m : ℕ) (b z : Fin n → ℂ)
     (hz : ∀ j : Fin n, 1 ≤ ‖z j‖) :
@@ -211,8 +173,9 @@ theorem firstMainTheorem {n : ℕ} (hn : 1 ≤ n) (m : ℕ) (b z : Fin n → ℂ
   rw [hinv, inv_mul_le_iff₀ hpos]
   exact hcomb'
 
-/-- Sharp `m = 0` specialization of Turán's First Main Theorem:
-`‖∑ j, b j‖ ≤ (2 ^ n - 1) * max_{ν ∈ [1, n]} ‖∑ j, b j * z j ^ ν‖`. -/
+/-- Specialization of `firstMainTheorem_comb` at `m = 0`:
+`‖∑ j, b j‖ ≤ (2 ^ n - 1) * max_{ν ∈ [1, n]} ‖∑ j, b j * z j ^ ν‖` (sharpness of the constant
+in the literature is not formalized here). -/
 theorem firstMainTheorem_m_zero {n : ℕ} (hn : 1 ≤ n) (b z : Fin n → ℂ)
     (hz : ∀ j : Fin n, 1 ≤ ‖z j‖) :
     ‖∑ j, b j‖ ≤
@@ -227,7 +190,7 @@ theorem firstMainTheorem_m_zero {n : ℕ} (hn : 1 ≤ n) (b z : Fin n → ℂ)
   rw [← hsum2]
   simpa only [zero_add] using hcomb
 
-/-- Scaled version of Turán's First Main Theorem for `0 < r` and `∀ j, r ≤ ‖z j‖`. -/
+/-- Scaled version of `firstMainTheorem` for `0 < r` and `∀ j, r ≤ ‖z j‖`. -/
 theorem firstMainTheorem_of_min_pos {n : ℕ} (hn : 1 ≤ n) (m : ℕ) {r : ℝ} (hr : 0 < r)
     (b z : Fin n → ℂ) (hz : ∀ j : Fin n, r ≤ ‖z j‖) :
     (n / (2 * Real.exp 1 * (m + n : ℝ))) ^ n * ‖∑ j, b j‖ ≤

@@ -7904,8 +7904,8 @@ In [`RootBound.lean`](../CslibFrontier/Foundations/Algebra/Polynomial/RealRoot/R
 E. Makai.
 "On a minimum problem.
 II."
-*Acta Mathematica Academiae Scientiarum Hungaricae* 15(1–2), 63–66, 1964 (bibliography key `Makai1964`). https://doi.org/10.1007/bf01897022 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
+*Acta Mathematica Academiae Scientiarum Hungaricae* 15(1–2), 63–66, 1964 (bibliography key `Makai1964`). https://doi.org/10.1007/BF01897022 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean) and [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean).
 
 <a id="malkhireiter1998"></a>
 ## malkhireiter1998
@@ -11236,7 +11236,7 @@ No chapter or theorem locator is claimed.
 V. T. Sós and P. Turán.
 "On some new theorems in the theory of Diophantine approximations."
 *Acta Mathematica Academiae Scientiarum Hungaricae* 6(3–4), 241–255, 1955 (bibliography key `SosTuran1955`). https://doi.org/10.1007/BF02024389 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean) and [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
 
 <a id="spalek2008"></a>
 ## spalek2008
@@ -11763,7 +11763,7 @@ Cited in [OrderedFieldTverbergAndZonotopeEhrhart.lean](../CslibFrontier/Foundati
 Saburô Uchiyama.
 "Sur un problème posé par M. Paul Turán."
 *Acta Arithmetica* 4(3), 240–246, 1958 (bibliography key `Uchiyama1958`). https://doi.org/10.4064/AA-4-3-240-246 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean) and [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
 
 <a id="uov26"></a>
 ## uov26

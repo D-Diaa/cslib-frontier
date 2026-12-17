@@ -8,44 +8,40 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.NumberTheory.TuranPowerSum.FirstMainTheorem
-public import CslibFrontier.Foundations.NumberTheory.TuranPowerSum.SecondMainTheorem
 public import Mathlib.Analysis.SpecialFunctions.Pow.Complex
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Algebra.Order.Floor.Ring
+import CslibFrontier.Foundations.NumberTheory.TuranPowerSum.FirstMainTheorem
+import CslibFrontier.Foundations.NumberTheory.TuranPowerSum.PowerSumIdentity
+import CslibFrontier.Foundations.NumberTheory.TuranPowerSum.SecondMainTheorem
 import Mathlib.Algebra.Polynomial.BigOperators
-import Mathlib.Algebra.Polynomial.Coeff
-import Mathlib.Algebra.Polynomial.Degree.Lemmas
-import Mathlib.Algebra.Polynomial.Eval.Defs
-import Mathlib.Algebra.Polynomial.Eval.Degree
-import Mathlib.Algebra.Polynomial.Monic
-import Mathlib.Analysis.Complex.Trigonometric
-import Mathlib.Analysis.SpecialFunctions.Complex.Log
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Classical Applications of Turán's Power-Sum Theorems
+# Classical Applications of Turán's Power-Sum Bounds
 
-This module records classical consequences of Turán's First and Second Main Theorems
-([Turan1984]; [Montgomery1994], Ch. 5):
+Foundational analytic and algebraic consequences of `firstMainTheorem`, `secondMainTheorem`, and
+`prod_X_sub_annihilates_powerSum` (after [Turan1984] and [Montgomery1994]); downstream analytic
+number theory consumers and `CslibFrontierResults/` registration (pending primary-source
+verification) are tracked in #17938.
+
+## Main results
 
 * `Cslib.NumberTheory.TuranPowerSum.cos_sum_sup_ge`: lower bound on a block of `2 * n`
   consecutive harmonics for real cosine sums `∑ j, b j * Real.cos (ν * θ j)`.
 * `Cslib.NumberTheory.TuranPowerSum.expPoly_sup_ge_of_firstMain`: continuous-time exponential
-  polynomial lower bound on `[a, a + d]` (`0 ≤ a`, `0 < d`) via Turán's First Main Theorem.
+  polynomial lower bound on `[a, a + d]` (`0 ≤ a`, `0 < d`) via `firstMainTheorem`.
 * `Cslib.NumberTheory.TuranPowerSum.expPoly_sup_ge_of_secondMain`: continuous-time exponential
-  polynomial lower bound on `[a, a + d]` (`0 ≤ a`, `0 < d`) via Turán's Second Main Theorem.
+  polynomial lower bound on `[a, a + d]` (`0 ≤ a`, `0 < d`) via `secondMainTheorem`.
 * `Cslib.NumberTheory.TuranPowerSum.dirichletPoly_sup_ge`: Dirichlet polynomial lower bound on
-  `[X, X ^ B]` (`1 < X`, `1 < B`) via the logarithmic substitution `t = Real.log x`.
+  `[X, X ^ B]` (`1 ≤ X`, `1 ≤ B`) via the logarithmic substitution `t = Real.log x`.
 * `Cslib.NumberTheory.TuranPowerSum.powerSum_eq_zero_forall_of_Icc_eq_zero` and
   `Cslib.NumberTheory.TuranPowerSum.eq_zero_of_powerSum_Icc_eq_zero`: annihilation recurrence
-  and uniqueness for `n` consecutive vanishing generalized power sums over a field.
+  and uniqueness for `n` consecutive vanishing generalized power sums over an integral domain.
 
 ## References
 
@@ -63,17 +59,8 @@ open Finset Polynomial
 
 /-! ### Cosine sums on the unit circle -/
 
-private lemma complex_exp_add_neg_div_two (x : ℝ) :
-    (Complex.exp ((x : ℂ) * Complex.I) + Complex.exp (-(x : ℂ) * Complex.I)) / 2 =
-      (Real.cos x : ℂ) := by
-  have hpos := Complex.exp_mul_I (x : ℂ)
-  have hneg := Complex.exp_mul_I (-(x : ℂ))
-  rw [hpos, hneg, Complex.cos_neg, Complex.sin_neg]
-  rw [show (Real.cos x : ℂ) = Complex.cos x by simp [Complex.ofReal_cos]]
-  ring
-
-/-- Lower bound for cosine sums via Turán's First Main Theorem ([Montgomery1994], Ch. 5;
-[Turan1984]): for `1 ≤ n`, `m : ℕ`, `b θ : Fin n → ℝ`,
+/-- Lower bound for cosine sums via `firstMainTheorem` (after [Montgomery1994] and [Turan1984]):
+for `1 ≤ n`, `m : ℕ`, `b θ : Fin n → ℝ`,
 `(n / (Real.exp 1 * (m + 2 * n))) ^ (2 * n) * |∑ j, b j| ≤`
 `max_{m + 1 ≤ ν ≤ m + 2 * n} |∑ j, b j * Real.cos (ν * θ j)|`. -/
 theorem cos_sum_sup_ge {n : ℕ} (hn : 1 ≤ n) (m : ℕ) (b θ : Fin n → ℝ) :
@@ -109,12 +96,13 @@ theorem cos_sum_sup_ge {n : ℕ} (hn : 1 ≤ n) (m : ℕ) (b θ : Fin n → ℝ)
         ((∑ j : Fin n, b j * Real.cos ((ν : ℝ) * θ j) : ℝ) : ℂ) := by
       rw [Complex.ofReal_sum]
       refine Finset.sum_congr rfl fun j _ => ?_
-      rw [← Complex.exp_natCast_mul, ← Complex.exp_natCast_mul, Complex.ofReal_mul]
-      rw [show (ν : ℕ) * ((θ j : ℂ) * Complex.I) = (((ν : ℝ) * θ j : ℝ) : ℂ) * Complex.I by
-        push_cast; ring]
-      rw [show (ν : ℕ) * (-(θ j : ℂ) * Complex.I) = -(((ν : ℝ) * θ j : ℝ) : ℂ) * Complex.I by
-        push_cast; ring]
-      rw [← complex_exp_add_neg_div_two ((ν : ℝ) * θ j)]
+      rw [← Complex.exp_natCast_mul, ← Complex.exp_natCast_mul, Complex.ofReal_mul,
+        Complex.ofReal_cos,
+        show (ν : ℕ) * ((θ j : ℂ) * Complex.I) = (((ν : ℝ) * θ j : ℝ) : ℂ) * Complex.I by
+          push_cast; ring,
+        show (ν : ℕ) * (-(θ j : ℂ) * Complex.I) = -(((ν : ℝ) * θ j : ℝ) : ℂ) * Complex.I by
+          push_cast; ring,
+        Complex.cos]
       ring
     rw [hcos, Complex.norm_real, Real.norm_eq_abs]
   have hconst : ((n + n : ℕ) : ℝ) / (2 * Real.exp 1 * (m + (n + n : ℕ) : ℝ)) =
@@ -198,7 +186,7 @@ private lemma expPoly_sup_ge_of_powerSum_bound {n : ℕ} (hn : 1 ≤ n) {a d C W
     _ = ‖∑ j : Fin n, b j * Complex.exp (α j * (((ν : ℝ) * h : ℝ) : ℂ))‖ := by rw [hpow]
 
 /-- Continuous-time exponential polynomial lower bound on `[a, a + d]` (`0 ≤ a`, `0 < d`)
-via Turán's First Main Theorem ([Turan1984]; [Montgomery1994], Ch. 5):
+via `firstMainTheorem` (after [Turan1984] and [Montgomery1994]):
 when `∀ j, 0 ≤ (α j).re`, there exists `t ∈ Set.Icc a (a + d)` with
 `(d / (2 * Real.exp 1 * (a + d))) ^ n * ‖∑ j, b j‖ ≤ ‖∑ j, b j * Complex.exp (α j * t)‖`. -/
 theorem expPoly_sup_ge_of_firstMain {n : ℕ} (hn : 1 ≤ n) {a d : ℝ} (ha : 0 ≤ a) (hd : 0 < d)
@@ -215,7 +203,7 @@ theorem expPoly_sup_ge_of_firstMain {n : ℕ} (hn : 1 ≤ n) {a d : ℝ} (ha : 0
     (firstMainTheorem hn (Nat.floor (a / (d / n))) b _ hz)
 
 /-- Continuous-time exponential polynomial lower bound on `[a, a + d]` (`0 ≤ a`, `0 < d`)
-via Turán's Second Main Theorem ([Turan1984]; [Montgomery1994], Ch. 5):
+via `secondMainTheorem` (after [Turan1984] and [Montgomery1994]):
 for `Antitone (fun j => (α j).re)` and `0 ≤ (α ⟨0, hn⟩).re`, there exists `t ∈ Set.Icc a (a + d)`
 with `(d / (8 * Real.exp 1 * (a + d))) ^ n * min_k ‖∑ j ≤ k, b j‖ ≤`
 `‖∑ j, b j * Complex.exp (α j * t)‖`. -/
@@ -239,21 +227,41 @@ theorem expPoly_sup_ge_of_secondMain {n : ℕ} (hn : 1 ≤ n) {a d : ℝ} (ha : 
     (Finset.le_inf' _ _ fun _ _ => norm_nonneg _) ha hd b α
     (secondMainTheorem hn (Nat.floor (a / (d / n))) b _ hz_anti hz0)
 
-/-- Dirichlet polynomial lower bound on `[X, X ^ B]` (`1 < X`, `1 < B`) via Turán's Second Main
-Theorem ([Turan1984]; [Montgomery1994], Ch. 5):
+/-- Dirichlet polynomial lower bound on `[X, X ^ B]` (`1 ≤ X`, `1 ≤ B`) via `secondMainTheorem`
+(after [Turan1984] and [Montgomery1994]):
 for `Antitone (fun j => (s j).re)` and `0 ≤ (s ⟨0, hn⟩).re`, there exists `x ∈ Set.Icc X (X ^ B)`
 such that `((B - 1) / (8 * Real.exp 1 * B)) ^ n * min_k ‖∑ j ≤ k, b j‖ ≤`
 `‖∑ j, b j * (x : ℂ) ^ (s j)‖`. -/
-theorem dirichletPoly_sup_ge {n : ℕ} (hn : 1 ≤ n) {X B : ℝ} (hX : 1 < X) (hB : 1 < B)
+theorem dirichletPoly_sup_ge {n : ℕ} (hn : 1 ≤ n) {X B : ℝ} (hX : 1 ≤ X) (hB : 1 ≤ B)
     (b s : Fin n → ℂ) (hs_anti : Antitone (fun j => (s j).re)) (hs0 : 0 ≤ (s ⟨0, hn⟩).re) :
     ∃ x ∈ Set.Icc X (X ^ B),
       ((B - 1) / (8 * Real.exp 1 * B)) ^ n *
         (Finset.univ : Finset (Fin n)).inf' ⟨⟨0, hn⟩, Finset.mem_univ _⟩
           (fun k : Fin n => ‖∑ j ∈ Finset.Iic k, b j‖) ≤
         ‖∑ j : Fin n, b j * (x : ℂ) ^ (s j)‖ := by
-  have ha : 0 ≤ Real.log X := (Real.log_pos hX).le
-  have hlog_pos : 0 < Real.log X := Real.log_pos hX
-  have hd : 0 < (B - 1) * Real.log X := mul_pos (sub_pos.mpr hB) hlog_pos
+  rcases hB.eq_or_lt with rfl | hB_lt
+  · refine ⟨X, ⟨le_rfl, by simp⟩, ?_⟩
+    simp [zero_pow (by omega : n ≠ 0)]
+  rcases hX.eq_or_lt with rfl | hX_lt
+  · refine ⟨1, ⟨le_rfl, by simp⟩, ?_⟩
+    have hinf : (Finset.univ : Finset (Fin n)).inf' ⟨⟨0, hn⟩, Finset.mem_univ _⟩
+        (fun k : Fin n => ‖∑ j ∈ Finset.Iic k, b j‖) ≤ ‖∑ j : Fin n, b j‖ := by
+      refine (Finset.inf'_le (fun k : Fin n => ‖∑ j ∈ Finset.Iic k, b j‖)
+        (Finset.mem_univ ⟨n - 1, by omega⟩)).trans_eq ?_
+      rw [show Finset.Iic (⟨n - 1, by omega⟩ : Fin n) = Finset.univ by
+        ext j; simp only [Finset.mem_Iic, Finset.mem_univ, iff_true, Fin.le_def]; omega]
+    have hc : ((B - 1) / (8 * Real.exp 1 * B)) ^ n ≤ 1 := by
+      refine pow_le_one₀ (div_nonneg (sub_nonneg.mpr hB) (by positivity)) ?_
+      rw [div_le_one (by positivity)]
+      have hexp : 1 ≤ Real.exp 1 := Real.one_le_exp (by norm_num)
+      nlinarith
+    have hsum1 : ‖∑ j : Fin n, b j * ((1 : ℝ) : ℂ) ^ (s j)‖ = ‖∑ j : Fin n, b j‖ := by
+      simp
+    rw [hsum1]
+    exact (mul_le_of_le_one_left (Finset.le_inf' _ _ fun _ _ => norm_nonneg _) hc).trans hinf
+  have ha : 0 ≤ Real.log X := (Real.log_pos hX_lt).le
+  have hlog_pos : 0 < Real.log X := Real.log_pos hX_lt
+  have hd : 0 < (B - 1) * Real.log X := mul_pos (sub_pos.mpr hB_lt) hlog_pos
   obtain ⟨t, ht_mem, ht_bound⟩ := expPoly_sup_ge_of_secondMain hn ha hd b s hs_anti hs0
   refine ⟨Real.exp t, ⟨?_, ?_⟩, ?_⟩
   · calc X = Real.exp (Real.log X) := (Real.exp_log (by linarith)).symm
@@ -279,11 +287,11 @@ theorem dirichletPoly_sup_ge {n : ℕ} (hn : 1 ≤ n) {X B : ℝ} (hX : 1 < X) (
 
 /-! ### Annihilation recurrence and uniqueness for shifted power sums -/
 
-/-- If `n` consecutive power sums `∑ j, b j * z j ^ ν` (`m + 1 ≤ ν ≤ m + n`) vanish over a field
-and every `z j ≠ 0`, then `∑ j, b j * z j ^ ν = 0` for all `ν : ℕ` (by Cayley–Hamilton
-annihilation via `prod_X_sub_annihilates_powerSum`). -/
-theorem powerSum_eq_zero_forall_of_Icc_eq_zero {K : Type*} [Field K] {n : ℕ} (m : ℕ)
-    (b z : Fin n → K) (hz : ∀ j : Fin n, z j ≠ 0)
+/-- If `n` consecutive power sums `∑ j, b j * z j ^ ν` (`m + 1 ≤ ν ≤ m + n`) vanish over an
+integral domain and every `z j ≠ 0`, then `∑ j, b j * z j ^ ν = 0` for all `ν : ℕ` (by
+Cayley–Hamilton annihilation via `prod_X_sub_annihilates_powerSum`). -/
+theorem powerSum_eq_zero_forall_of_Icc_eq_zero {K : Type*} [CommRing K] [IsDomain K] {n : ℕ}
+    (m : ℕ) (b z : Fin n → K) (hz : ∀ j : Fin n, z j ≠ 0)
     (hvan : ∀ ν ∈ Finset.Icc (m + 1) (m + n), ∑ j : Fin n, b j * z j ^ ν = 0) :
     ∀ ν : ℕ, ∑ j : Fin n, b j * z j ^ ν = 0 := by
   let S : ℕ → K := fun ν => ∑ j : Fin n, b j * z j ^ ν
@@ -338,9 +346,10 @@ theorem powerSum_eq_zero_forall_of_Icc_eq_zero {K : Type*} [Field K] {n : ℕ} (
   · simpa [show m + 1 - (m + 1 - ν) = ν by omega] using hdown (m + 1 - ν) (by omega)
   · simpa [show m + 1 + (ν - (m + 1)) = ν by omega] using hup (ν - (m + 1))
 
-/-- Shifted power-sum uniqueness over any field: if `z : Fin n → K` has distinct nonzero nodes
-and `n` consecutive power sums `∑ j, b j * z j ^ ν` (`m + 1 ≤ ν ≤ m + n`) vanish, then `b = 0`. -/
-theorem eq_zero_of_powerSum_Icc_eq_zero {K : Type*} [Field K] {n : ℕ} (m : ℕ)
+/-- Shifted power-sum uniqueness over an integral domain: if `z : Fin n → K` has distinct
+nonzero nodes and `n` consecutive power sums `∑ j, b j * z j ^ ν` (`m + 1 ≤ ν ≤ m + n`) vanish,
+then `b = 0`. -/
+theorem eq_zero_of_powerSum_Icc_eq_zero {K : Type*} [CommRing K] [IsDomain K] {n : ℕ} (m : ℕ)
     (b z : Fin n → K) (hz : ∀ j : Fin n, z j ≠ 0) (hinj : Function.Injective z)
     (hvan : ∀ ν ∈ Finset.Icc (m + 1) (m + n), ∑ j : Fin n, b j * z j ^ ν = 0) :
     ∀ i : Fin n, b i = 0 := by
