@@ -36,17 +36,23 @@ https://github.com/cslib-community/cslib-frontier/issues/17948 (#17948).
 
 ## Main results
 
-* `Cslib.ForMathlib.ExteriorPower.wedgeLeft_coe`, `wedgeLeft_apply_ιMulti`,
-  `wedgeLeft_self_wedgeLeft`, `wedgeLeft_ιMulti_eq_zero_of_mem_span`,
-  `wedge_ιMulti_oneEquiv_symm`: computation and vanishing rules for left wedge multiplication.
-* `Cslib.ForMathlib.ExteriorPower.contractVec_ιMulti_ιMulti`: cofactor formula for `contractVec` on
-  pure wedges.
+* `Cslib.ForMathlib.ExteriorPower.wedgeLeft_ιMulti_eq_zero_of_mem_span`: any vector in
+  `Submodule.span R (Set.range v)` annihilates `ιMulti R k v` under `wedgeLeft`.
 * `Cslib.ForMathlib.ExteriorPower.dual_contractVec_eq_pairingDual`: adjointness `g (α ⌟ ω) =
   pairingDual (α ∧ g) ω`.
 * `Cslib.ForMathlib.ExteriorPower.pairingDual_ιMulti_wedgeLeft`: cofactor expansion of
   `pairingDual` against `wedgeLeft`.
 * `Cslib.ForMathlib.ExteriorPower.pairingDual_wedge_two_two`: Laplace expansion for `pairingDual`
   on `⋀[R]^2 M ∧ ⋀[R]^2 M`.
+
+## Computation rules
+
+* `Cslib.ForMathlib.ExteriorPower.wedgeLeft_coe`, `wedgeLeft_apply_ιMulti`,
+  `wedgeLeft_self_wedgeLeft`: `@[simp]` computation rules for left wedge multiplication.
+* `Cslib.ForMathlib.ExteriorPower.wedge_ιMulti_oneEquiv_symm`: right-wedge rule appending a vector
+  via `Fin.snoc`.
+* `Cslib.ForMathlib.ExteriorPower.contractVec_ιMulti_ιMulti`: cofactor formula for `contractVec` on
+  pure wedges.
 -/
 
 assert_not_exists Real

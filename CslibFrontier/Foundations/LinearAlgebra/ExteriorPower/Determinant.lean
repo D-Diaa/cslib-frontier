@@ -175,36 +175,22 @@ private theorem compoundMatrix_diagonal_det {n : ℕ} (k : ℕ) (hk : 1 ≤ k) (
   rw [Matrix.compoundMatrix_diagonal, Matrix.det_diagonal, Matrix.det_diagonal]
   have hprod (s : Set.powersetCard (Fin n) k) :
       ∏ j : Fin k, D (Set.powersetCard.ofFinEmbEquiv.symm s j) =
-        ∏ i : Fin n, if i ∈ s.val then D i else 1 := by
-    rw [← Finset.prod_filter, Finset.filter_mem_eq_inter, Finset.univ_inter]
-    symm
-    calc
-      ∏ i ∈ s.val, D i =
-          ∏ i ∈ Finset.univ.image (s.val.orderEmbOfFin (Set.powersetCard.card_eq s)), D i := by
-        rw [Finset.image_orderEmbOfFin_univ]
-      _ = ∏ j : Fin k, D (Set.powersetCard.ofFinEmbEquiv.symm s j) := by
-        rw [Finset.prod_image (fun _ _ _ _ h =>
-          (s.val.orderEmbOfFin (Set.powersetCard.card_eq s)).injective h)]
-        rfl
+        ∏ i : Fin n, if i ∈ s.val then D i else 1 :=
+    (Finset.prod_map _
+      (s.val.orderEmbOfFin (Set.powersetCard.card_eq s)).toEmbedding D).symm.trans <| by
+      rw [Finset.map_orderEmbOfFin_univ, ← Finset.prod_filter, Finset.filter_mem_eq_inter,
+        Finset.univ_inter]
   simp_rw [hprod]
   rw [Finset.prod_comm, ← Finset.prod_pow]
   refine Finset.prod_congr rfl fun i _ => ?_
-  rw [← Finset.prod_filter, Finset.prod_const]
-  have hcard : (Finset.univ.filter fun s : Set.powersetCard (Fin n) k => i ∈ s.val).card =
-      (n - 1).choose (k - 1) := by
-    have hsub : (Finset.univ.filter fun s : Set.powersetCard (Fin n) k => i ∈ s.val).card =
-        ((Finset.univ.powersetCard k).filter ({i} ⊆ ·)).card :=
-      Finset.card_bij (fun s _ => s.val)
-        (fun s hs => Finset.mem_filter.mpr ⟨Finset.mem_powersetCard.mpr
-          ⟨Finset.subset_univ _, s.prop⟩, Finset.singleton_subset_iff.mpr
-          (Finset.mem_filter.mp hs).2⟩)
-        (fun _ _ _ _ h => Subtype.ext h)
-        (fun t ht => ⟨⟨t, (Finset.mem_powersetCard.mp (Finset.mem_filter.mp ht).1).2⟩,
-          Finset.mem_filter.mpr ⟨Finset.mem_univ _,
-            Finset.singleton_subset_iff.mp (Finset.mem_filter.mp ht).2⟩, rfl⟩)
-    rw [hsub, Finset.card_filter_powersetCard_subset {i} Finset.univ k
+  rw [← Finset.prod_filter, Finset.prod_const,
+    Finset.card_bij (t := (Finset.univ.powersetCard k).filter ({i} ⊆ ·)) (fun s _ => s.val)
+      (fun s hs => by simpa [Finset.mem_powersetCard, Finset.singleton_subset_iff] using hs)
+      (fun _ _ _ _ => Subtype.ext)
+      (fun t ht => ⟨⟨t, (Finset.mem_powersetCard.mp (Finset.mem_filter.mp ht).1).2⟩,
+        by simpa [Finset.singleton_subset_iff] using (Finset.mem_filter.mp ht).2⟩),
+    Finset.card_filter_powersetCard_subset {i} Finset.univ k
       (Finset.subset_univ _) (by simpa using hk), Finset.card_singleton, Finset.card_fin]
-  rw [hcard]
 
 private theorem compoundMatrix_transvection_det {n : ℕ} (k : ℕ)
     (t : Matrix.TransvectionStruct (Fin n) R) :
@@ -212,14 +198,14 @@ private theorem compoundMatrix_transvection_det {n : ℕ} (k : ℕ)
   classical
   let M := Matrix.compoundMatrix k t.toMatrix
   let p : Set.powersetCard (Fin n) k → Prop := fun s => t.i ∉ s.val
-  have hsub_not_i (s' s : Set.powersetCard (Fin n) k) (hs' : t.i ∉ s'.val) :
+  have hoff {s' s : Set.powersetCard (Fin n) k} (h : t.i ∉ s'.val ∨ t.j ∉ s.val) :
       M s' s = (1 : Matrix _ _ R) s' s := by
     rw [← Matrix.compoundMatrix_one (R := R) (ι := Fin n) k]
-    dsimp only [M, Matrix.compoundMatrix]
-    congr 1; ext a b
-    have ha : Set.powersetCard.ofFinEmbEquiv.symm s' a ≠ t.i := fun h =>
-      hs' (h ▸ (Set.powersetCard.mem_range_ofFinEmbEquiv_symm_iff_mem s' _).mp ⟨a, rfl⟩)
-    simp [Matrix.TransvectionStruct.toMatrix, Matrix.transvection, ha.symm]
+    refine congrArg Matrix.det (Matrix.ext fun a b => ?_)
+    simp only [Matrix.submatrix_apply, Matrix.TransvectionStruct.toMatrix, Matrix.transvection,
+      Matrix.add_apply, Matrix.single_apply, add_eq_left, ite_eq_right_iff, and_imp]
+    exact fun h1 h2 => (h.elim (· (h1 ▸ Finset.orderEmbOfFin_mem s'.val s'.prop a))
+      (· (h2 ▸ Finset.orderEmbOfFin_mem s.val s.prop b))).elim
   have hsub_not_p (s' s : Set.powersetCard (Fin n) k) (hs : ¬ p s) :
       M s' s = (1 : Matrix _ _ R) s' s := by
     have hi : t.i ∈ s.val := by simpa [p] using hs
@@ -247,21 +233,13 @@ private theorem compoundMatrix_transvection_det {n : ℕ} (k : ℕ)
       rw [← Matrix.compoundMatrix_one (R := R) (ι := Fin n) k]
       dsimp only [M, Matrix.compoundMatrix]
       rw [hmat, Matrix.det_updateCol_add_smul_self _ hrij t.c]
-    · rw [← Matrix.compoundMatrix_one (R := R) (ι := Fin n) k]
-      dsimp only [M, Matrix.compoundMatrix]
-      congr 1; ext a b
-      have hb : Set.powersetCard.ofFinEmbEquiv.symm s b ≠ t.j := fun h =>
-        hj (h ▸ (Set.powersetCard.mem_range_ofFinEmbEquiv_symm_iff_mem s _).mp ⟨b, rfl⟩)
-      simp [Matrix.TransvectionStruct.toMatrix, Matrix.transvection, hb.symm]
-  rw [show (Matrix.compoundMatrix k t.toMatrix).det = M.det from rfl,
-    Matrix.twoBlockTriangular_det' M p fun s' hs' s hs => by
-      rw [hsub_not_p s' s hs, Matrix.one_apply_ne (fun h => hs (by rw [← h]; exact hs'))],
-    show M.toBlock p p = 1 from Matrix.ext fun s' s => by
-      rw [Matrix.toBlock_apply, hsub_not_i s'.val s.val s'.property]
-      simp [Matrix.one_apply, Subtype.ext_iff],
-    show M.toBlock (¬ p ·) (¬ p ·) = 1 from Matrix.ext fun s' s => by
-      rw [Matrix.toBlock_apply, hsub_not_p s'.val s.val s.property]
-      simp [Matrix.one_apply, Subtype.ext_iff],
+    · exact hoff (.inr hj)
+  have hblk (q : Set.powersetCard (Fin n) k → Prop)
+      (hq : ∀ s' s, q s' → q s → M s' s = (1 : Matrix _ _ R) s' s) : M.toBlock q q = 1 :=
+    Matrix.ext fun s' s => by simp [hq _ _ s'.prop s.prop, Matrix.one_apply, Subtype.ext_iff]
+  rw [Matrix.twoBlockTriangular_det' M p fun s' hs' s hs => by
+      rw [hsub_not_p s' s hs, Matrix.one_apply_ne fun (h : s' = s) => hs (h ▸ hs')],
+    hblk p fun _ _ hs' _ => hoff (.inl hs'), hblk (¬ p ·) fun _ _ _ hs => hsub_not_p _ _ hs,
     Matrix.det_one, Matrix.det_one, mul_one]
 
 private theorem compoundMatrix_det_universal {n : ℕ} (k : ℕ) (hk : 1 ≤ k) :
@@ -271,55 +249,47 @@ private theorem compoundMatrix_det_universal {n : ℕ} (k : ℕ) (hk : 1 ≤ k) 
   intro U
   let F := FractionRing (MvPolynomial (Fin n × Fin n) ℤ)
   let φ : MvPolynomial (Fin n × Fin n) ℤ →+* F := algebraMap _ F
-  have hF : (Matrix.compoundMatrix k (U.map φ)).det = (U.map φ).det ^ (n - 1).choose (k - 1) :=
-    Matrix.diagonal_transvection_induction (fun (A : Matrix (Fin n) (Fin n) F) =>
-        (Matrix.compoundMatrix k A).det = A.det ^ (n - 1).choose (k - 1)) (U.map φ)
-      (fun D _ => compoundMatrix_diagonal_det k hk D)
-      (fun t => by rw [compoundMatrix_transvection_det, t.det, one_pow])
-      (fun A B hA hB => by
-        rw [Matrix.compoundMatrix_mul, Matrix.det_mul, Matrix.det_mul, hA, hB, mul_pow])
-  rw [Cslib.ForMathlib.Matrix.compoundMatrix_map,
-    ← RingHom.mapMatrix_apply φ (Matrix.compoundMatrix k U),
+  have hF := Matrix.diagonal_transvection_induction (fun (A : Matrix (Fin n) (Fin n) F) =>
+      (Matrix.compoundMatrix k A).det = A.det ^ (n - 1).choose (k - 1)) (U.map φ)
+    (fun D _ => compoundMatrix_diagonal_det k hk D)
+    (fun t => by rw [compoundMatrix_transvection_det, t.det, one_pow])
+    (fun _ _ hA hB => by simp only [Matrix.compoundMatrix_mul, Matrix.det_mul, hA, hB, mul_pow])
+  rw [Cslib.ForMathlib.Matrix.compoundMatrix_map, ← RingHom.mapMatrix_apply φ,
     ← RingHom.mapMatrix_apply φ U, ← RingHom.map_det, ← RingHom.map_det, ← map_pow] at hF
   exact IsFractionRing.injective (MvPolynomial (Fin n × Fin n) ℤ) F hF
 
-/-- Exterior-power determinant identity: for any finite free `R`-module `M` over an arbitrary
+/-- Unregistered foundational step toward
+https://github.com/cslib-community/cslib-frontier/issues/17948 (#17948), where primary-source
+attribution (Sylvester–Franke) and `CslibFrontierResults/` registration are deferred.
+
+Exterior-power determinant identity: for any finite free `R`-module `M` over an arbitrary
 commutative ring `R`, `f : M →ₗ[R] M`, and `k : ℕ`,
 `LinearMap.det (exteriorPower.map k f)` equals `1` when `k = 0` and
 `f.det ^ (Module.finrank R M - 1).choose (k - 1)` when `k ≥ 1`.
 
 Note at boundary `Module.finrank R M = 0, k = 1`: truncated `ℕ` subtraction gives
 `(0 - 1).choose 0 = 1`, which still matches `f.det ^ 1 = 1 ^ 1 = 1` since `Subsingleton M` forces
-`f.det = 1`.
-
-Unregistered foundational step toward
-https://github.com/cslib-community/cslib-frontier/issues/17948 (#17948), where primary-source
-attribution (Sylvester–Franke) and `CslibFrontierResults/` registration are deferred. -/
+`f.det = 1`. -/
 theorem det_exteriorPower_map {M : Type*} [AddCommGroup M] [Module R M]
     [Module.Finite R M] [Module.Free R M] (k : ℕ) (f : M →ₗ[R] M) :
     LinearMap.det (exteriorPower.map k f) =
       if k = 0 then 1 else f.det ^ (Module.finrank R M - 1).choose (k - 1) := by
   rcases eq_or_ne k 0 with rfl | hk
-  · have hmap : exteriorPower.map 0 f = LinearMap.id := LinearMap.ext fun x =>
-      (exteriorPower.zeroEquiv R M).injective
-        (congrArg (· x) (exteriorPower.zeroEquiv_naturality f))
-    simp only [↓reduceIte, hmap, LinearMap.det_id]
+  · simp only [↓reduceIte, LinearMap.det_id, show exteriorPower.map 0 f = LinearMap.id from
+      LinearMap.ext fun x => (exteriorPower.zeroEquiv R M).injective
+        (congrArg (· x) (exteriorPower.zeroEquiv_naturality f))]
   · simp only [hk, ↓reduceIte]
     nontriviality R
-    let b := Module.finBasis R M; let A := LinearMap.toMatrix b b f
-    rw [← LinearMap.det_toMatrix (b.exteriorPower k),
-      show f = Matrix.toLin b b A from (Matrix.toLin_toMatrix b b f).symm,
-      toMatrix_exteriorPower_map b k A, LinearMap.det_toLin]
-    let φ : MvPolynomial (Fin (Module.finrank R M) × Fin (Module.finrank R M)) ℤ →+* R :=
-      MvPolynomial.eval₂Hom (Int.castRingHom R) (fun ij => A ij.1 ij.2)
-    let U : Matrix (Fin (Module.finrank R M)) (Fin (Module.finrank R M))
-        (MvPolynomial (Fin (Module.finrank R M) × Fin (Module.finrank R M)) ℤ) :=
-      Matrix.of fun i j => MvPolynomial.X (i, j)
-    rw [← show U.map φ = A from by ext i j; simp [U, φ],
-      Cslib.ForMathlib.Matrix.compoundMatrix_map,
-      ← RingHom.mapMatrix_apply φ (Matrix.compoundMatrix k U), ← RingHom.map_det,
-      compoundMatrix_det_universal k (Nat.pos_of_ne_zero hk), map_pow, RingHom.map_det,
-      RingHom.mapMatrix_apply]
+    let b := Module.finBasis R M
+    let A := LinearMap.toMatrix b b f
+    let φ := MvPolynomial.eval₂Hom (Int.castRingHom R) (Function.uncurry A)
+    let U := Matrix.of fun i j : Fin (Module.finrank R M) => MvPolynomial.X (R := ℤ) (i, j)
+    have hU : U.map φ = A := Matrix.ext fun i j => by simp [U, φ, Function.uncurry]
+    rw [← LinearMap.det_toMatrix (b.exteriorPower k), ← Matrix.toLin_toMatrix b b f,
+      toMatrix_exteriorPower_map b k A, LinearMap.det_toLin, ← hU,
+      Cslib.ForMathlib.Matrix.compoundMatrix_map, ← RingHom.mapMatrix_apply φ _,
+      ← RingHom.map_det, compoundMatrix_det_universal k (Nat.pos_of_ne_zero hk), map_pow,
+      RingHom.map_det, RingHom.mapMatrix_apply, hU]
 
 /-- The group homomorphism `SL(M) →* SL(⋀^k M)` induced by the `k`-th exterior power on a finite
 free module `M` over any commutative ring `R`. -/

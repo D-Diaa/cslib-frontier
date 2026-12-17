@@ -108,8 +108,6 @@ end Matrix
 
 namespace Cslib.ForMathlib.Matrix
 
-open Set.powersetCard
-
 /-- Applying a ring homomorphism `φ : R →+* S` entrywise commutes with `Matrix.compoundMatrix k`. -/
 theorem compoundMatrix_map {ι R S : Type*} [LinearOrder ι] [CommRing R] [CommRing S]
     (k : ℕ) (φ : R →+* S) (M : Matrix ι ι R) :

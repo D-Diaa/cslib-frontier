@@ -72,13 +72,14 @@ verification and `CslibFrontierResults/` registration are deferred to #17948.
 
 ## Main results
 
-* `Grassmannian.submodule_equivProjectivization`, `Grassmannian.submodule_smul`,
-  `pluckerCoords_ιMulti`, `pairingDual_coord_eq_plueckerAltEval`,
+* `pluckerCoords_ιMulti`, `pairingDual_coord_eq_plueckerAltEval`,
   `pairingDual_wedgeLeft_contractVec`
 * `pluckerEmbed_eq_mk_basis`, `pluckerEmbed_eq_mk_span`, `submodule_pluckerEmbed`,
+  `mem_submodule_iff_wedgeLeft_eq_zero`, `annihilatorSubmodule_rep_pluckerEmbed`,
   `pluckerEmbed_injective`, `pluckerEmbed_basis_coords`
 * `pluckerEmbed_smul`, `pluckerEmbed_smul_SL`, `pluckerEmbed_smul_matrixSL`
-* `contractVec_wedge_eq_zero_iff_sylvesterPluecker`, `isDecomposable_iff`,
+* `finrank_annihilatorSubmodule_le`, `wedgeLeft_contractVec_eq_zero_of_isDecomposable`,
+  `contractVec_wedge_eq_zero_iff_sylvesterPluecker`,
   `isDecomposable_iff_mem_range_pluckerEmbed`, `isDecomposable_iff_isPlueckerDecomposable`,
   `isDecomposable_iff_finrank_annihilatorSubmodule`, `isDecomposable_iff_contractVec_wedge`,
   `isDecomposable_iff_sylvesterPluecker`
@@ -118,11 +119,12 @@ section Grassmannian
 /-- The Grassmannian `Grassmannian K V k` of `k`-dimensional linear subspaces of a vector space `V`
 over a division ring `K`.
 
-Unlike Mathlib's scheme-theoretic `Module.Grassmannian` (`Mathlib.RingTheory.Grassmannian`), which
-follows Grothendieck's convention of locally free rank-`k` **quotients** of a module over a
-commutative ring `R`, `Grassmannian K V k` directly records finite-dimensional `k`-dimensional
-**subspaces** of `V`. When `dim V = n`, `k`-dimensional subspaces correspond canonically to
-`(n - k)`-dimensional quotients of `V` (and to `k`-dimensional quotients of `V*`). -/
+Unlike Mathlib's `Module.Grassmannian` (`Mathlib.RingTheory.Grassmannian`), which represents
+Grothendieck's convention of locally free rank-`k` **quotients** of a module over a commutative
+ring `R` (as a type and `CommAlgCat R ⥤ Type` functor), `Grassmannian K V k` directly records
+finite-dimensional `k`-dimensional **subspaces** of `V`. When `dim V = n` and `k ≤ n`,
+`k`-dimensional subspaces correspond canonically to `(n - k)`-dimensional quotients of `V` (and,
+when `K` is commutative, to `k`-dimensional quotients of `V*`). -/
 structure Grassmannian (K : Type u) (V : Type v) [DivisionRing K] [AddCommGroup V]
     [Module K V] (k : ℕ) where
   /-- The underlying `K`-linear subspace of `V`. -/
@@ -211,8 +213,8 @@ section PluckerCoords
 
 variable {R : Type u} [CommRing R]
 
-/-- Order-preserving bijection between `PlueckerIdx n k` (strictly monotone `k`-tuples in `Fin n`)
-and `Set.powersetCard (Fin n) k` (`k`-element subsets of `Fin n`). -/
+/-- Bijection between `PlueckerIdx n k` (strictly monotone `k`-tuples in `Fin n`) and
+`Set.powersetCard (Fin n) k` (`k`-element subsets of `Fin n`). -/
 def pluckerIdxEquivPowersetCard (n k : ℕ) :
     PlueckerIdx n k ≃ Set.powersetCard (Fin n) k where
   toFun I := Set.powersetCard.ofFinEmbEquiv (OrderEmbedding.ofStrictMono I.val I.property)
@@ -377,7 +379,7 @@ private theorem ιMulti_subtype_basis_ne_zero {k : ℕ} (W : Grassmannian K V k)
   ιMulti_ne_zero_of_linearIndependent
     (b.linearIndependent.map' W.submodule.subtype W.submodule.ker_subtype)
 
-private noncomputable def spanGrassmannian {k : ℕ} {v : Fin k → V}
+private def spanGrassmannian {k : ℕ} {v : Fin k → V}
     (hli : LinearIndependent K v) : Grassmannian K V k :=
   ⟨Submodule.span K (Set.range v), Module.Finite.span_of_finite K (Set.finite_range v),
     (finrank_span_eq_card hli).trans (Fintype.card_fin k)⟩
@@ -728,37 +730,10 @@ theorem isDecomposable_iff_isPlueckerDecomposable {n k : ℕ} (b : Module.Basis 
       show (fun i j => b.repr (v i) j) = M from funext fun i => funext fun j => by
         simp [v, map_sum, map_smul, Module.Basis.repr_self, Finsupp.single_apply]]
 
-private theorem exists_basis_inl_eq {m : ℕ} {u : Fin m → V} (hli : LinearIndependent K u) :
-    ∃ (ι' : Type v) (_ : LinearOrder ι') (b : Module.Basis (Fin m ⊕ ι') K V),
-      b ∘ Sum.inl = u := by
-  classical
-  have hs_indep : LinearIndepOn K id (Set.range u) := hli.linearIndepOn_id
-  let s := hs_indep.extend (Set.subset_univ (Set.range u))
-  let b_s := Module.Basis.extend hs_indep
-  let ι' := {x : s // (x : V) ∉ Set.range u}
-  let _lin : LinearOrder ι' := IsWellOrder.linearOrder WellOrderingRel
-  let e : Fin m ⊕ ι' ≃ s :=
-    { toFun := Sum.elim
-        (fun i => ⟨u i, hs_indep.subset_extend (Set.subset_univ _) ⟨i, rfl⟩⟩) Subtype.val
-      invFun := fun x =>
-        if hx : (x : V) ∈ Set.range u then Sum.inl (Classical.choose hx)
-        else Sum.inr ⟨x, hx⟩
-      left_inv := by
-        rintro (i | ⟨x, hx⟩)
-        · have hx : u i ∈ Set.range u := ⟨i, rfl⟩
-          dsimp only [Sum.elim_inl]
-          simp only [hx, ↓reduceDIte]
-          exact congrArg Sum.inl (hli.injective (Classical.choose_spec hx))
-        · simp only [Sum.elim_inr, hx, ↓reduceDIte]
-      right_inv := fun x => by
-        by_cases hx : (x : V) ∈ Set.range u
-        · simp only [hx, ↓reduceDIte]; exact Subtype.ext (Classical.choose_spec hx)
-        · simp only [hx, ↓reduceDIte]; rfl }
-  refine ⟨ι', _lin, b_s.reindex e.symm, funext fun i => ?_⟩
-  change (b_s.reindex e.symm) (Sum.inl i) = u i
-  rw [Module.Basis.reindex_apply]
-  change b_s (e (Sum.inl i)) = u i
-  exact Module.Basis.extend_apply_self hs_indep ⟨u i, _⟩
+private theorem sumExtend_inl {m : ℕ} {u : Fin m → V} (hli : LinearIndependent K u)
+    (i : Fin m) : Module.Basis.sumExtend hli (Sum.inl i) = u i := by
+  simp only [Module.Basis.sumExtend, Module.Basis.reindex_apply, Module.Basis.extend_apply_self]
+  rfl
 
 private theorem basis_exteriorPower_repr_eq_zero_of_wedgeLeft {ι : Type*} [LinearOrder ι]
     (b : Module.Basis ι K V) {k : ℕ} (ω : ⋀[K]^k V) (S : Set.powersetCard ι k)
@@ -788,23 +763,13 @@ private theorem basis_exteriorPower_repr_eq_zero_of_wedgeLeft {ι : Type*} [Line
   have hsub : ⇑eT ∘ t₀.succAbove = ⇑(Set.powersetCard.ofFinEmbEquiv.symm S) := by
     have hcard := S.property
     have hmono : StrictMono (eT ∘ t₀.succAbove) := eT.strictMono.comp (Fin.strictMono_succAbove t₀)
-    have hrange : Set.range (eT ∘ t₀.succAbove) = (S.val : Set ι) := by
-      ext x
-      constructor
-      · rintro ⟨a, rfl⟩
-        have hxT : eT (t₀.succAbove a) ∈ T.val :=
-          (Set.powersetCard.mem_range_ofFinEmbEquiv_symm_iff_mem T _).mp ⟨t₀.succAbove a, rfl⟩
-        rcases Finset.mem_insert.mp hxT with hx | hx
-        · exact absurd (eT.injective (hx.trans ht₀.symm)) (t₀.succAbove_ne a)
-        · exact hx
-      · intro hx
-        have hxT : x ∈ T.val := Finset.mem_insert_of_mem hx
-        obtain ⟨b', hb'⟩ := (Set.powersetCard.mem_range_ofFinEmbEquiv_symm_iff_mem T x).mpr hxT
-        have hne : b' ≠ t₀ := fun h => hi ((ht₀.symm.trans (h ▸ hb')) ▸ hx)
-        obtain ⟨a, ha⟩ := Fin.exists_succAbove_eq hne
-        exact ⟨a, by rw [Function.comp_apply, ha, hb']⟩
-    have heq := Finset.orderEmbOfFin_unique hcard (fun a =>
-      Set.ext_iff.mp hrange (eT (t₀.succAbove a)) |>.mp ⟨a, rfl⟩) hmono
+    have hmem (a : Fin k) : eT (t₀.succAbove a) ∈ S.val := by
+      have hxT : eT (t₀.succAbove a) ∈ T.val :=
+        (Set.powersetCard.mem_range_ofFinEmbEquiv_symm_iff_mem T _).mp ⟨t₀.succAbove a, rfl⟩
+      rcases Finset.mem_insert.mp hxT with hx | hx
+      · exact absurd (eT.injective (hx.trans ht₀.symm)) (t₀.succAbove_ne a)
+      · exact hx
+    have heq := Finset.orderEmbOfFin_unique hcard hmem hmono
     funext a
     exact (congrFun heq a).trans
       (congrArg (fun (g : Fin k ↪o ι) => g a) (Set.powersetCard.ofFinEmbEquiv_symm_apply S).symm)
@@ -816,16 +781,18 @@ private theorem eq_zero_of_linearIndependent_mem_annihilator {k m : ℕ} (ω : �
     (hkm : k < m) {u : Fin m → V} (hli : LinearIndependent K u)
     (hu : ∀ j : Fin m, wedgeLeft K V k (u j) ω = 0) : ω = 0 := by
   classical
-  obtain ⟨ι', _lin, b, hb⟩ := exists_basis_inl_eq hli
-  let _sumLin : LinearOrder (Fin m ⊕ ι') := IsWellOrder.linearOrder WellOrderingRel
+  let b := Module.Basis.sumExtend hli
+  let _sumLin : LinearOrder (Fin m ⊕ Module.Basis.sumExtendIndex hli) :=
+    IsWellOrder.linearOrder WellOrderingRel
   refine (b.exteriorPower k).repr.injective (Finsupp.ext fun S => ?_)
-  have hlt : S.val.card < (Finset.univ.image (Sum.inl : Fin m → Fin m ⊕ ι')).card := by
+  have hlt : S.val.card <
+      (Finset.univ.image (Sum.inl : Fin m → Fin m ⊕ Module.Basis.sumExtendIndex hli)).card := by
     rw [S.property, Finset.card_image_of_injective _ Sum.inl_injective, Finset.card_fin]
     exact hkm
   obtain ⟨x, hx_img, hxS⟩ := Finset.exists_mem_notMem_of_card_lt_card hlt
   obtain ⟨j, _, rfl⟩ := Finset.mem_image.mp hx_img
   have hzj : wedgeLeft K V k (b (Sum.inl j)) ω = 0 := by
-    rw [show b (Sum.inl j) = u j from congrFun hb j]; exact hu j
+    rw [show b (Sum.inl j) = u j from sumExtend_inl hli j]; exact hu j
   rw [map_zero]
   exact basis_exteriorPower_repr_eq_zero_of_wedgeLeft b ω S hxS hzj
 
@@ -871,19 +838,22 @@ theorem isDecomposable_iff_finrank_annihilatorSubmodule {k : ℕ} {ω : ⋀[K]^k
     let W := annihilatorSubmodule K V k ω
     have : Module.Finite K W := (finrank_annihilatorSubmodule_le hω).left
     let bW := Module.finBasisOfFinrankEq K W hdim
-    obtain ⟨ι', _lin, b, hbinl⟩ :=
-      exists_basis_inl_eq (bW.linearIndependent.map' W.subtype W.ker_subtype)
-    let _sumLin : LinearOrder (Fin k ⊕ ι') := IsWellOrder.linearOrder WellOrderingRel
-    let S₀ : Set.powersetCard (Fin k ⊕ ι') k := ⟨Finset.univ.image Sum.inl, by
-      change (Finset.univ.image Sum.inl : Finset (Fin k ⊕ ι')).card = k
-      rw [Finset.card_image_of_injective _ Sum.inl_injective, Finset.card_fin]⟩
-    have hrep (S : Set.powersetCard (Fin k ⊕ ι') k) (hne : S ≠ S₀) :
+    let hli := bW.linearIndependent.map' W.subtype W.ker_subtype
+    let b := Module.Basis.sumExtend hli
+    let _sumLin : LinearOrder (Fin k ⊕ Module.Basis.sumExtendIndex hli) :=
+      IsWellOrder.linearOrder WellOrderingRel
+    let S₀ : Set.powersetCard (Fin k ⊕ Module.Basis.sumExtendIndex hli) k :=
+      ⟨Finset.univ.image Sum.inl, by
+        change (Finset.univ.image Sum.inl :
+          Finset (Fin k ⊕ Module.Basis.sumExtendIndex hli)).card = k
+        rw [Finset.card_image_of_injective _ Sum.inl_injective, Finset.card_fin]⟩
+    have hrep (S : Set.powersetCard (Fin k ⊕ Module.Basis.sumExtendIndex hli) k) (hne : S ≠ S₀) :
         (b.exteriorPower k).repr ω S = 0 := by
       obtain ⟨x, hx0, hxS⟩ := (Set.powersetCard.exists_mem_notMem_iff_ne S₀ S).mp hne.symm
       obtain ⟨i₀, _, rfl⟩ := Finset.mem_image.mp hx0
       exact basis_exteriorPower_repr_eq_zero_of_wedgeLeft b ω S hxS
         (by
-          rw [show b (Sum.inl i₀) = (b ∘ Sum.inl) i₀ from rfl, hbinl]
+          rw [sumExtend_inl hli i₀]
           exact (mem_annihilatorSubmodule_iff ω _).mp (bW i₀).property)
     have hω_eq : ω = ((b.exteriorPower k).repr ω S₀) • b.exteriorPower k S₀ := by
       conv_lhs => rw [← (b.exteriorPower k).linearCombination_repr ω,
@@ -920,14 +890,20 @@ theorem isDecomposable_iff_contractVec_wedge {r : ℕ} (ω : ⋀[K]^(r + 1) V) :
     have hnz (i : Fin (r + 1)) : b.coord (eS i) (u i) ≠ 0 := by
       rw [dual_contractVec_eq_pairingDual, wedge_ιMulti_oneEquiv_symm,
         show Fin.snoc (b.coord ∘ eS ∘ i.succAbove) (b.coord (eS i)) =
-            (b.coord ∘ eS) ∘ shiftToLast i from by
-          rw [← Function.comp_assoc b.coord eS i.succAbove,
-            snoc_succAbove_eq_update_comp (b.coord ∘ eS) i (b.coord (eS i)),
-            show b.coord (eS i) = (b.coord ∘ eS) i from rfl, Function.update_eq_self],
+            (b.coord ∘ eS) ∘ Fin.cycleIcc i (Fin.last r) from funext fun x =>
+          Fin.lastCases (by simp [Fin.cycleIcc_of_last i.le_last])
+            (fun k => by
+              rw [Fin.snoc_castSucc]
+              change (b.coord ∘ eS) (i.succAbove k) =
+                (b.coord ∘ eS) (Fin.cycleIcc i (Fin.last r) k.castSucc)
+              rw [← Fin.succAbove_last]
+              exact congrArg (b.coord ∘ eS)
+                (congrFun (Fin.cycleIcc_comp_succAbove i (Fin.last r) i.le_last) k).symm) x,
         (exteriorPower.ιMulti K (r + 1)).map_perm, Units.smul_def, map_zsmul,
         LinearMap.smul_apply, ← exteriorPower.ιMulti_family, ← exteriorPower.ιMultiDual,
         ← exteriorPower.basis_repr_apply, zsmul_eq_mul]
-      rcases Int.units_eq_one_or (Equiv.Perm.sign (shiftToLast i)) with hsig | hsig <;>
+      rcases Int.units_eq_one_or (Equiv.Perm.sign (Fin.cycleIcc i (Fin.last r))) with
+          hsig | hsig <;>
         simp [hsig, hS]
     have hli : LinearIndependent K u := Fintype.linearIndependent_iff.mpr fun c hc j => by
       have hc' := congrArg (b.coord (eS j)) hc
