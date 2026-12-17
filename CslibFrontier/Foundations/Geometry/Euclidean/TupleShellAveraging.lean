@@ -16,7 +16,7 @@ public import Mathlib.Data.Nat.Factorial.DoubleFactorial
 import CslibFrontier.Foundations.BooleanAnalysis.Fourier
 import CslibFrontier.Foundations.Data.Finset.CardAddOne
 import CslibFrontier.Foundations.Data.Finset.FiberParity
--- Direct import for `Fin.sum_univ_succ` and `Fin.prod_univ_zero` (covered transitively by `PiL2`).
+-- Direct import for `finSigmaFinEquiv` and `Fin.prod_univ_zero` (covered transitively by `PiL2`).
 import Mathlib.Algebra.BigOperators.Fin -- shake: keep
 import Mathlib.Data.Nat.Choose.Multinomial
 import Mathlib.Tactic.Linarith
@@ -119,11 +119,8 @@ theorem prod_doubleFactorial_eq_three_of_sum_eq_card_add_one {ι : Type*}
   classical
   obtain ⟨j, hj, hj2, hrest⟩ :=
     Cslib.ForMathlib.Finset.exists_eq_two_of_sum_eq_card_add_one hpos hsum
-  have hsum_ej : ∑ i ∈ S.erase j, a i = (S.erase j).card := by
-    rw [Finset.sum_congr rfl hrest, Finset.sum_const, smul_eq_mul, mul_one]
   have hrest_prod : (∏ i ∈ S.erase j, ((Nat.doubleFactorial (2 * a i - 1) : ℕ) : ℝ)) = 1 :=
-    prod_doubleFactorial_eq_one_of_sum_eq_card a
-      (fun i hi => hpos i (Finset.mem_erase.mp hi).right) hsum_ej
+    Finset.prod_eq_one fun i hi => by rw [hrest i hi]; norm_num [Nat.doubleFactorial]
   rw [← Finset.mul_prod_erase S _ hj, hj2, hrest_prod, mul_one]
   norm_num [Nat.doubleFactorial]
 
@@ -216,30 +213,16 @@ private theorem doubleFactorial_mul_multinomial {d k : ℕ} {a : Fin d → ℕ}
             ∏ i : Fin d, Nat.doubleFactorial (2 * a i - 1)) := by
           rw [hprod_fact]; ring
 
-private theorem exists_tuple_coordMult_eq {d : ℕ} :
-    ∀ (m : ℕ) (b : Fin d → ℕ), ∑ i : Fin d, b i = m →
-      ∃ f : Fin m → Fin d, ∀ i, coordMult f i = b i
-  | 0, b, hb => ⟨Fin.elim0, fun i => by
-      have hi : b i = 0 := Finset.sum_eq_zero_iff.mp hb i (Finset.mem_univ i)
-      simp [coordMult, hi]⟩
-  | m + 1, b, hb => by
-      obtain ⟨i₀, _, hi₀⟩ := Finset.exists_ne_zero_of_sum_ne_zero (by omega : ∑ i : Fin d, b i ≠ 0)
-      let b' : Fin d → ℕ := fun i => if i = i₀ then b i - 1 else b i
-      have hb' : ∑ i : Fin d, b' i = m := by
-        have hsp := (Finset.add_sum_erase Finset.univ b (Finset.mem_univ i₀)).symm
-        have hsp' := (Finset.add_sum_erase Finset.univ b' (Finset.mem_univ i₀)).symm
-        have hrest : ∑ i ∈ Finset.univ.erase i₀, b' i = ∑ i ∈ Finset.univ.erase i₀, b i :=
-          Finset.sum_congr rfl fun i hi => ite_eq_right (Finset.mem_erase.mp hi).1
-        rw [hsp', show b' i₀ = b i₀ - 1 from ite_eq_left rfl, hrest]
-        omega
-      obtain ⟨f', hf'⟩ := exists_tuple_coordMult_eq m b' hb'
-      refine ⟨Fin.cons i₀ f', fun i => ?_⟩
-      have hcnt : coordMult (Fin.cons i₀ f') i = (if i₀ = i then 1 else 0) + coordMult f' i := by
-        simp only [coordMult, Finset.card_filter, Fin.sum_univ_succ, Fin.cons_zero, Fin.cons_succ]
-      rw [hcnt, hf' i]
-      by_cases hii₀ : i = i₀
-      · subst hii₀; simp only [↓reduceIte, b']; omega
-      · simp only [Ne.symm hii₀, hii₀, ↓reduceIte, zero_add, b']
+private theorem exists_tuple_coordMult_eq {d : ℕ}
+    (m : ℕ) (b : Fin d → ℕ) (hb : ∑ i : Fin d, b i = m) :
+    ∃ f : Fin m → Fin d, ∀ i, coordMult f i = b i := by
+  subst hb
+  refine ⟨fun t => ((@finSigmaFinEquiv d b).symm t).1, fun i => ?_⟩
+  rw [coordMult, Finset.card_filter,
+    Equiv.sum_comp (@finSigmaFinEquiv d b).symm
+      (fun x : (i' : Fin d) × Fin (b i') => if x.1 = i then 1 else 0),
+    Fintype.sum_sigma]
+  simp [apply_ite Finset.card]
 
 private theorem sum_inner_even_pow_of_tuple_factor {d : ℕ}
     (X : Finset (EuclideanSpace ℝ (Fin d))) (k : ℕ) (C : ℝ)
@@ -379,9 +362,7 @@ private theorem count_lt_pairs_superset_real {d : ℕ} (S : Finset (Fin d)) (hne
       if i < j ∧ S ⊆ ({i, j} : Finset (Fin d)) then (1 : ℝ) else 0) =
       (((Finset.univ.filter fun p : Fin d × Fin d => p.1 < p.2 ∧ S ⊆ {p.1, p.2}).card : ℕ) :
         ℝ) := by
-    rw [← Fintype.sum_prod_type']
-    simp only [Finset.card_filter, Nat.cast_sum]
-    refine Finset.sum_congr rfl fun p _ => by split_ifs <;> simp
+    rw [← Fintype.sum_prod_type', Finset.sum_boole]
   rw [hsum_card]
   by_cases hS2 : S.card ≤ 2
   · have hbij : (Finset.univ.filter fun p : Fin d × Fin d => p.1 < p.2 ∧ S ⊆ {p.1, p.2}).card =
@@ -391,16 +372,12 @@ private theorem count_lt_pairs_superset_real {d : ℕ} (S : Finset (Fin d)) (hne
           ⟨Finset.subset_univ _, Finset.card_pair (Finset.mem_filter.mp hp).2.1.ne⟩,
           (Finset.mem_filter.mp hp).2.2⟩)
         (fun p hp q hq heq => ?_) (fun A hA => ?_)
-      · have hp' : (p.1 : ℕ) < p.2 := (Finset.mem_filter.mp hp).2.1
-        have hq' : (q.1 : ℕ) < q.2 := (Finset.mem_filter.mp hq).2.1
-        have hmem : ∀ x, x ∈ ({p.1, p.2} : Finset (Fin d)) ↔ x ∈ ({q.1, q.2} : Finset (Fin d)) :=
-          fun x => by rw [heq]
-        have h1 := (hmem p.1).mp (by simp)
-        have h2 := (hmem p.2).mp (by simp)
-        have h3 := (hmem q.1).mpr (by simp)
-        have h4 := (hmem q.2).mpr (by simp)
-        simp only [Finset.mem_insert, Finset.mem_singleton, Fin.ext_iff] at h1 h2 h3 h4
-        exact Prod.ext (Fin.ext (by omega)) (Fin.ext (by omega))
+      · have hp' := (Finset.mem_filter.mp hp).2.1
+        have hq' := (Finset.mem_filter.mp hq).2.1
+        rw [← Finset.coe_inj, Finset.coe_pair, Finset.coe_pair, Set.pair_eq_pair_iff] at heq
+        rcases heq with ⟨h1, h2⟩ | ⟨h1, h2⟩
+        · exact Prod.ext h1 h2
+        · exact absurd (h1 ▸ h2 ▸ hp') (not_lt_of_gt hq')
       · obtain ⟨hApw, hSA⟩ := Finset.mem_filter.mp hA
         obtain ⟨x, y, hxy, rfl⟩ := Finset.card_eq_two.mp (Finset.mem_powersetCard.mp hApw).2
         rcases lt_or_gt_of_ne hxy with hlt | hlt
@@ -411,14 +388,13 @@ private theorem count_lt_pairs_superset_real {d : ℕ} (S : Finset (Fin d)) (hne
       Finset.card_univ, Fintype.card_fin]
     have hpos := Finset.card_pos.mpr hne
     have h1d : 1 ≤ d := hpos.trans_le (by simpa using Finset.card_le_univ S)
-    rcases (by omega : S.card = 1 ∨ S.card = 2) with h | h
-    · simp [h, Nat.cast_sub h1d]
-    · simp [h]
+    rcases (by omega : S.card = 1 ∨ S.card = 2) with h | h <;> simp [h, Nat.cast_sub h1d]
   · have h0 : (Finset.univ.filter fun p : Fin d × Fin d => p.1 < p.2 ∧ S ⊆ {p.1, p.2}) = ∅ :=
       Finset.filter_eq_empty_iff.mpr fun p _ ⟨_, hsub⟩ =>
         hS2 ((Finset.card_le_card hsub).trans Finset.card_le_two)
-    rw [h0, Finset.card_empty, Nat.cast_zero,
-      ite_eq_right (by omega : S.card ≠ 1), ite_eq_right (by omega : S.card ≠ 2)]
+    have h1 : S.card ≠ 1 := by omega
+    have h2 : S.card ≠ 2 := by omega
+    simp [h0, h1, h2]
 
 /-- Negating a root vector in `dTypeRoots d c` stays in `dTypeRoots d c`. -/
 theorem dTypeRoots_neg_mem {d : ℕ} {c : ℝ} {v : EuclideanSpace ℝ (Fin d)}
@@ -499,12 +475,9 @@ theorem sum_dTypeRoots_tuple {d k : ℕ} (hk : 1 ≤ k) (c : ℝ) (f : Fin (2 * 
             dTypePair_sum_of_subset c f hij hsub]
         · obtain ⟨r, hrS, hr_not⟩ := Finset.not_subset.mp hsub
           obtain ⟨t₀, ht₀⟩ := coordMult_pos_iff.mp (Finset.mem_filter.mp hrS).right
+          have hrne : r ≠ i ∧ r ≠ j := not_or.mp (by simpa using hr_not)
           have hzero : ∀ s₁ s₂ : ℝ, (∏ t : Fin (2 * k), (dTypeVec i j s₁ s₂) (f t)) = 0 :=
-            fun s₁ s₂ => Finset.prod_eq_zero (Finset.mem_univ t₀) (by
-              have hri : r ≠ i := fun h => hr_not (h ▸ Finset.mem_insert_self _ _)
-              have hrj : r ≠ j :=
-                fun h => hr_not (h ▸ Finset.mem_insert_of_mem (Finset.mem_singleton_self _))
-              simp [dTypeVec, ht₀, hri, hrj])
+            fun s₁ s₂ => Finset.prod_eq_zero (Finset.mem_univ t₀) (by simp [dTypeVec, ht₀, hrne])
           simp [hij, hsub, hzero]
       · simp [hij]
     simp_rw [hterm, ← Finset.sum_mul, count_lt_pairs_superset_real S hS_ne]
@@ -537,24 +510,21 @@ private theorem signedBlockVec_inj {d : ℕ} {α : ℝ} (hα : α ≠ 0)
   have hB : B₁ = B₂ := Finset.ext fun i => by
     have hi := hcoord i
     simp only [signedBlockVec] at hi
-    by_cases h1 : i ∈ B₁ <;> by_cases h2 : i ∈ B₂
-    · simp [h1, h2]
-    · simp only [h1, h2, ↓reduceIte] at hi
-      exfalso; split_ifs at hi <;> exact hα (by linarith)
-    · simp only [h1, h2, ↓reduceIte] at hi
-      exfalso; split_ifs at hi <;> exact hα (by linarith)
-    · simp [h1, h2]
+    split_ifs at hi
+    all_goals first
+      | exact iff_of_true ‹_› ‹_›
+      | exact iff_of_false ‹_› ‹_›
+      | exact absurd (by linarith : α = 0) hα
   subst hB
   refine ⟨rfl, Finset.ext fun i => ?_⟩
   have hi := hcoord i
-  simp only [signedBlockVec] at hi
   by_cases hiB : i ∈ B₁
-  · simp only [hiB, ↓reduceIte] at hi
-    by_cases h1 : i ∈ T₁ <;> by_cases h2 : i ∈ T₂ <;> simp only [h1, h2, ↓reduceIte] at hi
-    · simp [h1, h2]
-    · exact absurd (by linarith : α = 0) hα
-    · exact absurd (by linarith : α = 0) hα
-    · simp [h1, h2]
+  · simp only [signedBlockVec, hiB, ↓reduceIte] at hi
+    split_ifs at hi
+    all_goals first
+      | exact iff_of_true ‹_› ‹_›
+      | exact iff_of_false ‹_› ‹_›
+      | exact absurd (by linarith : α = 0) hα
   · exact ⟨fun h => absurd (hT₁ h) hiB, fun h => absurd (hT₂ h) hiB⟩
 
 private theorem sum_evenSubsets_prod_sign {d w : ℕ} (hw : 0 < w) {B O : Finset (Fin d)}
@@ -578,7 +548,7 @@ private theorem sum_evenSubsets_prod_sign {d w : ℕ} (hw : 0 < w) {B O : Finset
     · rw [ite_eq_left hev, hev.neg_one_pow]; ring
     · rw [ite_eq_right (Nat.not_even_iff_odd.mpr hod), hod.neg_one_pow]; ring
   have hx0 : (∀ i ∈ B, x i = (0 : Fin d → Bool) i) ↔ O = ∅ := by
-    simp only [x, Pi.zero_apply, show (0 : Bool) = false from rfl,
+    simp only [x, Pi.zero_apply, Bool.zero_eq_false,
       decide_eq_false_iff_not, Finset.eq_empty_iff_forall_notMem]
     exact ⟨fun h i hi => h i (hOB hi) hi, fun h i _ hi => h i hi⟩
   have hx1 : (∀ i ∈ B, x i = true) ↔ O = B := by
@@ -592,10 +562,9 @@ private theorem sum_evenSubsets_prod_sign {d w : ℕ} (hw : 0 < w) {B O : Finset
     ring
   by_cases hO0 : O = ∅ <;> by_cases hOB' : O = B
   · exact absurd (hO0 ▸ hOB'.symm) hBne
-  · rw [ite_eq_left hO0, ite_eq_right hOB', add_zero, hpow, ite_eq_left (Or.inl hO0)]
-  · rw [ite_eq_right hO0, ite_eq_left hOB', zero_add, hpow, ite_eq_left (Or.inr hOB')]
-  · rw [ite_eq_right hO0, ite_eq_right hOB', add_zero, mul_zero,
-      ite_eq_right (not_or.mpr ⟨hO0, hOB'⟩)]
+  · simpa [hO0, hOB', hBne.symm] using hpow
+  · simpa [hO0, hOB', hBne] using hpow
+  · simp [hO0, hOB']
 
 private theorem sum_signedBlockVec_evenSubsets {d w m : ℕ} (hw : 0 < w) (α : ℝ)
     {B : Finset (Fin d)} (hB : B.card = w) (f : Fin m → Fin d) :
@@ -604,7 +573,7 @@ private theorem sum_signedBlockVec_evenSubsets {d w m : ℕ} (hw : 0 < w) (α : 
           ((∀ i, Even (coordMult f i)) ∨ (Finset.univ.filter fun i => Odd (coordMult f i)) = B)
       then (2 : ℝ) ^ (w - 1) * α ^ m else 0 := by
   by_cases hfB : ∀ t, f t ∈ B
-  · let O := Finset.univ.filter fun i : Fin d => Odd (coordMult f i)
+  · set O := Finset.univ.filter fun i : Fin d => Odd (coordMult f i)
     have hsum_prod : (∑ T ∈ evenSubsets B, ∏ t : Fin m, (signedBlockVec α B T) (f t)) =
         α ^ m * ∑ T ∈ evenSubsets B, ∏ i ∈ O, (if i ∈ T then (-1 : ℝ) else 1) := by
       rw [Finset.mul_sum]
@@ -624,8 +593,6 @@ private theorem sum_signedBlockVec_evenSubsets {d w m : ℕ} (hw : 0 < w) (α : 
       simp only [O, Finset.filter_eq_empty_iff, Finset.mem_univ, true_implies,
         Nat.not_odd_iff_even]
     rw [hsum_prod, sum_evenSubsets_prod_sign hw hB hOB]
-    change _ = if (∀ t, f t ∈ B) ∧ ((∀ i, Even (coordMult f i)) ∨ O = B)
-        then (2 : ℝ) ^ (w - 1) * α ^ m else 0
     simp only [eq_true hfB, true_and, ← hO_iff]
     split_ifs <;> ring
   · rw [ite_eq_right fun h : (∀ t, f t ∈ B) ∧ _ => hfB h.left]
@@ -740,7 +707,7 @@ theorem sum_blockSignShell_tuple {d w m : ℕ} (hw : 0 < w) (ℬ : Finset (Finse
         hsub (Finset.mem_filter.mpr ⟨Finset.mem_univ _, coordMult_pos_iff.mpr ⟨t, rfl⟩⟩)⟩
     rw [Finset.sum_congr rfl (g := fun B => if S ⊆ B then (2 : ℝ) ^ (w - 1) * α ^ m else 0)
         (fun B _ => by simp only [hiff B, eq_true hev, true_or, and_true]),
-      Finset.sum_ite, Finset.sum_const, nsmul_eq_mul, Finset.sum_const_zero, add_zero, mul_comm]
+      ← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul, mul_comm]
     rfl
   · rw [ite_eq_right hev]
     set O := Finset.univ.filter fun i : Fin d => Odd (coordMult f i)
@@ -751,10 +718,7 @@ theorem sum_blockSignShell_tuple {d w m : ℕ} (hw : 0 < w) (ℬ : Finset (Finse
           · subst hBO; simp only [eq_false hev, false_or, and_true, ↓reduceIte]
           · rw [ite_eq_right hBO, ite_eq_right fun h => hBO (h.2.resolve_left hev).symm]),
       Finset.sum_ite_eq']
-    change (if O ∈ ℬ then if ∀ t, f t ∈ O then (2 : ℝ) ^ (w - 1) * α ^ m else 0 else 0) =
-      if O ∈ ℬ ∧ ∀ t, f t ∈ O then (2 : ℝ) ^ (w - 1) * α ^ m else 0
-    by_cases hO : O ∈ ℬ <;> by_cases hfO : ∀ t, f t ∈ O <;>
-      simp only [hO, hfO, and_self, and_false, true_and, false_and, ↓reduceIte]
+    exact (ite_and _ _ _ _).symm
 
 /-- Cardinality of `blockSignShell ℬ α` for `α ≠ 0` when every block has positive size `w`. -/
 theorem blockSignShell_card {d w : ℕ} (hw : 0 < w) {ℬ : Finset (Finset (Fin d))} {α : ℝ}

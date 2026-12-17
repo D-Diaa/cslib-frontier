@@ -20,6 +20,8 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
 Finite fiberwise parity helpers for maps `f : κ → ι`:
 
+## Main results
+
 * `Cslib.ForMathlib.Finset.odd_coordMult_card_le`: at most `Fintype.card κ` coordinates in `ι`
   occur with odd multiplicity under `f : κ → ι`.
 * `Cslib.ForMathlib.Finset.prod_sign_comp_eq_prod_filter_odd`: a product `∏ t, g (f t)` of
