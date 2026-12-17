@@ -920,7 +920,7 @@ Michael F. Atiyah and Ian G. Macdonald.
 *Introduction to Commutative Algebra*.
 Addison-Wesley, 1969 (bibliography key `AtiyahMacdonald1969`).
 Bibliographic metadata only (`references.bib`).
-Cited in [HilbertSamuelAndGradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuelAndGradedMultiplicity.lean) for graded Poincaré series, the Hilbert–Serre theorem, Hilbert–Samuel polynomials, regular-element dimension drop, and the Krull–Chevalley–Samuel dimension theorem.
+Cited in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean), [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean), [AssociatedGraded.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/AssociatedGraded.lean), and [KrullDimension.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/KrullDimension.lean) for graded Poincaré series, the Hilbert–Serre theorem, Hilbert–Samuel polynomials, regular-element dimension drop, and the Krull–Chevalley–Samuel dimension theorem.
 
 <a id="atseriasdalmau2008"></a>
 ## atseriasdalmau2008
@@ -4014,7 +4014,7 @@ David Eisenbud.
 *Commutative Algebra with a View Toward Algebraic Geometry*.
 Graduate Texts in Mathematics Vol. 150, Springer, 1995 (bibliography key `Eisenbud1995`).
 Bibliographic metadata only (`references.bib`).
-Cited in [HilbertSamuelAndGradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuelAndGradedMultiplicity.lean) for graded free resolutions, Hilbert polynomials, and graded multiplicity additivity.
+Cited in [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Hilbert polynomials and graded multiplicity additivity.
 
 <a id="eldangross2022"></a>
 ## eldangross2022
@@ -5545,7 +5545,7 @@ Robin Hartshorne.
 *Algebraic Geometry*.
 Graduate Texts in Mathematics Vol. 52, Springer, 1977 (bibliography key `Hartshorne1977`).
 Bibliographic metadata only (`references.bib`).
-Cited in [HilbertSamuelAndGradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuelAndGradedMultiplicity.lean) for projective Hilbert polynomials, degree, and Bézout-type hypersurface multiplicity.
+Cited in [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for projective Hilbert polynomials, degree, and Bézout-type hypersurface multiplicity.
 
 <a id="hastad1986"></a>
 ## hastad1986
@@ -8087,7 +8087,7 @@ Hideyuki Matsumura.
 *Commutative Ring Theory*.
 Cambridge Studies in Advanced Mathematics Vol. 8, Cambridge University Press, 1986 (bibliography key `Matsumura1986`).
 Bibliographic metadata only (`references.bib`).
-Cited in [HilbertSamuelAndGradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuelAndGradedMultiplicity.lean) for Artin–Rees stability, Hilbert–Samuel polynomials, multiplicity, and Krull–Chevalley–Samuel dimension theory.
+Cited in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean), [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean), [AssociatedGraded.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/AssociatedGraded.lean), and [KrullDimension.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/KrullDimension.lean) for Artin–Rees stability, Hilbert–Samuel polynomials, multiplicity, and Krull–Chevalley–Samuel dimension theory.
 
 <a id="mattern1987"></a>
 ## mattern1987
