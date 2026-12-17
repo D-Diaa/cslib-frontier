@@ -15579,6 +15579,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.Andr
 public import CslibFrontier.MachineLearning.PACBayes.Catoni
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.Exec
 public import CslibFrontier.Computability.Kolmogorov.Incompleteness
+public import CslibFrontier.Foundations.Geometry.Euclidean.TupleShellAveraging
 public import CslibFrontier.Computability.Circuit.Quantum.DyadicCode
 public import CslibFrontier.Crypto.Computational.LWE.NormalForm
 public import CslibFrontier.Computability.WordRAM.Realization.QueryPaid
