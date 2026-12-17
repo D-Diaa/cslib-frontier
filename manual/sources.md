@@ -7370,7 +7370,7 @@ Edmund Landau.
 "Über eine trigonometrische Summe."
 *Nachrichten von der Gesellschaft der Wissenschaften zu Göttingen, Mathematisch-Physikalische Klasse*, pp. 21–24, 1928 (bibliography key `Landau1928`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal theorem or page locators are asserted.
-Cited by [OscillatoryIntegral.lean](../CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean) for the discrete first-order exponential sum bound (Kusmin–Landau inequality).
+Cited by [OscillatoryIntegral.lean](../CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean) as background for the discrete first-order exponential sum steps (tracked in `#17959`, where primary-source verification and registration are deferred).
 
 <a id="lang1983"></a>
 ## lang1983
@@ -11969,7 +11969,7 @@ Motivated the original analysis of a cell-tagged VOLE-OPRF fuzzy matching constr
 J. G. van der Corput.
 "Zahlentheoretische Abschätzungen."
 *Mathematische Annalen* 84(1–2), pp. 53–79, 1921 (bibliography key `vanderCorput1921`). https://doi.org/10.1007/BF01458693 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal theorem or page locators are asserted.
-Cited by [OscillatoryIntegral.lean](../CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean) for the classical first- and second-derivative oscillatory integral estimates.
+Cited by [OscillatoryIntegral.lean](../CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean) as background for the first- and second-derivative oscillatory integral steps (tracked in `#17959`, where primary-source verification and registration are deferred).
 
 <a id="vanderzanden2015"></a>
 ## vanderzanden2015

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Diaa Abuelroos. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Diaa Abuelroos
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -13,50 +13,67 @@ public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 public import Mathlib.Data.Int.Interval
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
+import CslibFrontier.Tactic.LinarithCast
+import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.Analysis.Calculus.Darboux
+import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.Analysis.Calculus.Deriv.Pow
-import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.Complex.Norm
-import Mathlib.Analysis.SpecialFunctions.Complex.Circle
+import Mathlib.Analysis.Complex.RealDeriv
+import Mathlib.Analysis.Complex.Trigonometric
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.IntegrationByParts
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.MeanValue
 
 /-!
-# Van der Corput Oscillatory Integral and Kusmin–Landau Bounds
+# Oscillatory Integral and Exponential Sum Bounds (Foundational Steps)
 
-First- and second-derivative van der Corput bounds for oscillatory integrals
-`∫ t in a..b, Complex.exp (Complex.I * φ t)` over compact real intervals `[a, b]`, together with
-real `cos`/`sin` corollaries, `C^1`-amplitude weighted bounds via integration by parts, and the
-first-order discrete Kusmin–Landau exponential sum bound.
+Foundational first- and second-derivative oscillatory integral estimates and discrete first-order
+exponential sum bounds over compact real intervals `[a, b]` and finite integer intervals
+`Finset.Icc M N`, supporting downstream analytic number theory and harmonic analysis consumers
+tracked in [#17959](https://github.com/cslib-community/cslib-frontier/issues/17959) (where
+primary-source verification and `CslibFrontierResults/` registration are deferred; these
+declarations are intermediate steps after [vanderCorput1921], [Landau1928], [Titchmarsh1986], and
+[Stein1993] rather than full registered source endpoints).
 
 ## Main results
 
-* `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_integral_mul_le_of_norm_integral_le`:
-  integration-by-parts amplitude bound for `∫ t in a..b, ψ t * g t` from uniform subinterval
-  bounds on `g`.
-* `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_integral_exp_I_mul_le`: sharp
-  first-derivative van der Corput bound `‖∫ t in a..b, Complex.exp (Complex.I * φ t)‖ ≤ 2 / r`
-  for monotone `φ'` with `0 < r ≤ |φ' t|` on `[a, b]`.
+All 11 public declarations tie directly to the first- and second-derivative oscillatory integral
+suite and the discrete first-order exponential sum suite tracked in
+[#17959](https://github.com/cslib-community/cslib-frontier/issues/17959):
+
+* `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_integral_exp_I_mul_le`: foundational
+  first-derivative oscillatory integral step (after [vanderCorput1921]), proving
+  `‖∫ t in a..b, Complex.exp (Complex.I * φ t)‖ ≤ 2 / r` for monotone (or antitone) `φ'` with
+  `0 < r ≤ |φ' t|` on `[a, b]` (attained e.g. by `φ t = r * t` on `[0, π / r]`, though no lower
+  bound is formalized here).
 * `Cslib.ForMathlib.Analysis.OscillatoryIntegral.abs_integral_cos_le`,
   `Cslib.ForMathlib.Analysis.OscillatoryIntegral.abs_integral_sin_le`,
-  `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_integral_mul_exp_I_mul_le`: real
-  `cos`/`sin` and `C^1`-amplitude corollaries of the first-derivative bound.
+  `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_integral_mul_exp_I_mul_le`: real `cos`/`sin`
+  and weighted `HasDerivWithinAt` + `IntervalIntegrable` amplitude corollaries of the
+  first-derivative bound.
 * `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_integral_exp_I_mul_le_of_second_deriv`:
-  second-derivative van der Corput bound
+  foundational second-derivative oscillatory integral step (after [vanderCorput1921]), proving
   `‖∫ t in a..b, Complex.exp (Complex.I * φ t)‖ ≤ 4 * Real.sqrt 2 / Real.sqrt r` for
   `0 < r ≤ |φ'' t|` on `[a, b]`.
 * `Cslib.ForMathlib.Analysis.OscillatoryIntegral.abs_integral_cos_le_of_second_deriv`,
   `Cslib.ForMathlib.Analysis.OscillatoryIntegral.abs_integral_sin_le_of_second_deriv`,
   `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_integral_mul_exp_I_mul_le_of_second_deriv`:
-  real `cos`/`sin` and `C^1`-amplitude corollaries of the second-derivative bound.
+  real `cos`/`sin` and weighted `HasDerivWithinAt` + `IntervalIntegrable` amplitude corollaries of
+  the second-derivative bound.
 * `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_sum_Icc_exp_two_pi_I_le_cot`,
   `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_sum_Icc_exp_two_pi_I_le`,
   `Cslib.ForMathlib.Analysis.OscillatoryIntegral.norm_sum_Icc_exp_two_pi_I_le_of_hasDerivWithinAt`:
-  discrete Kusmin–Landau exponential sum bounds over `Finset.Icc M N`.
+  foundational discrete first-order exponential sum steps (after [Landau1928]) over
+  `Finset.Icc M N`, in cotangent form `Real.cot (Real.pi * θ / 2)`, reciprocal form
+  `2 / (Real.pi * θ)`, and `HasDerivWithinAt` phase form.
 
 ## References
+
+Background sources (cited as motivation; primary-text locators and verification are deferred to
+[#17959](https://github.com/cslib-community/cslib-frontier/issues/17959)):
 
 * J. G. van der Corput, *Zahlentheoretische Abschätzungen* [vanderCorput1921].
 * E. Landau, *Über eine trigonometrische Summe* [Landau1928].
@@ -74,9 +91,11 @@ open scoped Interval Topology
 
 /-! ### Integration-by-parts amplitude lemma -/
 
-/-- Integration-by-parts bound for a `C^1` amplitude `ψ` against a continuous function `g : ℝ → ℂ`
-whose subinterval integrals `∫ s in a..t, g s` are uniformly bounded in norm by `B` on `[a, b]`. -/
-theorem norm_integral_mul_le_of_norm_integral_le {a b B : ℝ} (hab : a ≤ b)
+/-- Private integration-by-parts amplitude helper for `ψ` satisfying
+`HasDerivWithinAt ψ (ψ' t) (Icc a b) t` with `IntervalIntegrable ψ' volume a b` against a
+continuous function `g : ℝ → ℂ` whose subinterval integrals `∫ s in a..t, g s` are uniformly
+bounded in norm by `B` on `[a, b]`. -/
+private theorem norm_integral_mul_le_of_norm_integral_le {a b B : ℝ} (hab : a ≤ b)
     {g ψ ψ' : ℝ → ℂ} (hg : ContinuousOn g (Icc a b))
     (hbound : ∀ t ∈ Icc a b, ‖∫ s in a..t, g s‖ ≤ B)
     (hψ : ∀ t ∈ Icc a b, HasDerivWithinAt ψ (ψ' t) (Icc a b) t)
@@ -155,26 +174,19 @@ private theorem abs_cos_sin_le_of_norm_exp_le {a b B : ℝ} {φ : ℝ → ℝ}
   rw [hre, him]
   exact ⟨(Complex.abs_re_le_norm _).trans hbound, (Complex.abs_im_le_norm _).trans hbound⟩
 
-private theorem norm_integral_exp_I_mul_neg {a b : ℝ} {φ : ℝ → ℝ}
-    (hcont : ContinuousOn φ (uIcc a b)) :
+private theorem norm_integral_exp_I_mul_neg (a b : ℝ) (φ : ℝ → ℝ) :
     ‖∫ t in a..b, Complex.exp (Complex.I * (-φ t))‖ =
       ‖∫ t in a..b, Complex.exp (Complex.I * φ t)‖ := by
-  have hint : IntervalIntegrable (fun t => Complex.exp (Complex.I * φ t)) volume a b :=
-    (Complex.continuous_exp.comp_continuousOn
-      (continuousOn_const.mul
-        (Complex.continuous_ofReal.comp_continuousOn hcont))).intervalIntegrable
-  have hconj : ∫ t in a..b, Complex.exp (Complex.I * (-φ t)) =
-      star (∫ t in a..b, Complex.exp (Complex.I * φ t)) := by
-    have hcomm := Complex.conjCLE.toContinuousLinearMap.intervalIntegral_comp_comm hint
-    refine Eq.trans ?_ hcomm
-    refine integral_congr fun t _ => ?_
-    have hexp : Complex.exp (Complex.I * (-φ t : ℝ)) =
-        (starRingEnd ℂ) (Complex.exp (Complex.I * (φ t : ℝ))) := by
-      rw [← Complex.exp_conj]
-      congr 1
-      simp
-    simpa [Complex.conjCLE_apply] using hexp
-  rw [hconj, norm_star]
+  have hconj : (fun t : ℝ => Complex.exp (Complex.I * (-φ t))) =
+      fun t => starRingEnd ℂ (Complex.exp (Complex.I * φ t)) := by
+    ext t
+    rw [← Complex.exp_conj]
+    simp
+  rw [hconj]
+  have hint : ∫ t in a..b, starRingEnd ℂ (Complex.exp (Complex.I * φ t)) =
+      starRingEnd ℂ (∫ t in a..b, Complex.exp (Complex.I * φ t)) := by
+    simp only [intervalIntegral, integral_conj, map_sub]
+  rw [hint, Complex.norm_conj]
 
 /-! ### First-derivative van der Corput bounds -/
 
@@ -211,16 +223,17 @@ private theorem norm_integral_deriv_mul_exp_le {a b u v : ℝ} (hab : a ≤ b)
   rw [integral_eq_sub_of_hasDeriv_right hF_cont hF_deriv hg_int]
   calc ‖F v - F u‖ ≤ ‖F v‖ + ‖F u‖ := norm_sub_le _ _
     _ = 1 + 1 := by
-        simp only [F, norm_mul, norm_neg, Complex.norm_I, one_mul, mul_comm Complex.I _,
-          Complex.norm_exp_ofReal_mul_I]
+        simp only [F, norm_mul, norm_neg, Complex.norm_I, one_mul, Complex.norm_exp_I_mul_ofReal]
     _ = 2 := by norm_num
 
-private theorem norm_integral_exp_I_mul_le_of_pos_mono {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
+private theorem norm_integral_exp_I_mul_le_of_pos {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     {φ φ' : ℝ → ℝ} (hφ : ∀ t ∈ Icc a b, HasDerivWithinAt φ (φ' t) (Icc a b) t)
-    (hm : MonotoneOn φ' (Icc a b)) (hbd : ∀ t ∈ Icc a b, r ≤ φ' t) :
+    (hmono : MonotoneOn φ' (Icc a b) ∨ AntitoneOn φ' (Icc a b))
+    (hbd : ∀ t ∈ Icc a b, r ≤ φ' t) :
     ‖∫ t in a..b, Complex.exp (Complex.I * φ t)‖ ≤ 2 / r := by
-  have hφ'_int : IntervalIntegrable φ' volume a b :=
-    (by rwa [uIcc_of_le hab] : MonotoneOn φ' (uIcc a b)).intervalIntegrable
+  have hφ'_int : IntervalIntegrable φ' volume a b := by
+    rw [← uIcc_of_le hab] at hmono
+    exact hmono.elim (fun hm => hm.intervalIntegrable) (fun ha => ha.intervalIntegrable)
   let g : ℝ → ℂ := fun t => (φ' t : ℂ) * Complex.exp (Complex.I * φ t)
   have hg_int : IntervalIntegrable g volume a b := by
     have hsmul := hφ'_int.smul_continuousOn
@@ -233,47 +246,28 @@ private theorem norm_integral_exp_I_mul_le_of_pos_mono {a b r : ℝ} (hab : a �
     simp only [g, Complex.real_smul, ← mul_assoc, Complex.ofReal_inv]
     rw [inv_mul_cancel₀ hne, one_mul]
   rw [hcongr]
-  have hw_anti : AntitoneOn (fun t => (φ' t)⁻¹) (Icc a b) := fun x hx y hy hxy =>
-    inv_anti₀ (hr.trans_le (hbd x hx)) (hm hx hy hxy)
-  obtain ⟨ξ, hξ, hle⟩ := exists_le_const_mul_norm_intervalIntegral_of_nonneg_of_antitoneOn
-    (f := fun t => (φ' t)⁻¹) hab
-    (inv_nonneg.mpr (hr.trans_le (hbd b (right_mem_Icc.mpr hab))).le) hw_anti hg_int
-  refine hle.trans ?_
-  have ha_le : (φ' a)⁻¹ ≤ r⁻¹ := inv_anti₀ hr (hbd a (left_mem_Icc.mpr hab))
-  have h2 := norm_integral_deriv_mul_exp_le hab hφ hφ'_int (left_mem_Icc.mpr hab) hξ hξ.1
+  obtain ⟨c, hc_le, u, hu, v, hv, huv, hle⟩ :
+      ∃ c ≤ r⁻¹, ∃ u ∈ Icc a b, ∃ v ∈ Icc a b, u ≤ v ∧
+        ‖∫ t in a..b, (φ' t)⁻¹ • g t‖ ≤ c * ‖∫ t in u..v, g t‖ := by
+    rcases hmono with hm | ha
+    · obtain ⟨ξ, hξ, hle⟩ := exists_le_const_mul_norm_intervalIntegral_of_nonneg_of_antitoneOn
+        (f := fun t => (φ' t)⁻¹) hab
+        (inv_nonneg.mpr (hr.trans_le (hbd b (right_mem_Icc.mpr hab))).le)
+        (fun x hx y hy hxy => inv_anti₀ (hr.trans_le (hbd x hx)) (hm hx hy hxy)) hg_int
+      exact ⟨(φ' a)⁻¹, inv_anti₀ hr (hbd a (left_mem_Icc.mpr hab)), a,
+        left_mem_Icc.mpr hab, ξ, hξ, hξ.1, hle⟩
+    · obtain ⟨ξ, hξ, hle⟩ := exists_le_const_mul_norm_intervalIntegral_of_nonneg_of_monotoneOn
+        (f := fun t => (φ' t)⁻¹) hab
+        (inv_nonneg.mpr (hr.trans_le (hbd a (left_mem_Icc.mpr hab))).le)
+        (fun x hx y hy hxy => inv_anti₀ (hr.trans_le (hbd y hy)) (ha hx hy hxy)) hg_int
+      exact ⟨(φ' b)⁻¹, inv_anti₀ hr (hbd b (right_mem_Icc.mpr hab)), ξ,
+        hξ, b, right_mem_Icc.mpr hab, hξ.2, hle⟩
+  have h2 := norm_integral_deriv_mul_exp_le hab hφ hφ'_int hu hv huv
   rw [div_eq_inv_mul]
-  exact mul_le_mul ha_le h2 (norm_nonneg _) (inv_nonneg.mpr hr.le)
+  exact hle.trans (mul_le_mul hc_le h2 (norm_nonneg _) (inv_nonneg.mpr hr.le))
 
-private theorem norm_integral_exp_I_mul_le_of_pos {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
-    {φ φ' : ℝ → ℝ} (hφ : ∀ t ∈ Icc a b, HasDerivWithinAt φ (φ' t) (Icc a b) t)
-    (hmono : MonotoneOn φ' (Icc a b) ∨ AntitoneOn φ' (Icc a b))
-    (hbd : ∀ t ∈ Icc a b, r ≤ φ' t) :
-    ‖∫ t in a..b, Complex.exp (Complex.I * φ t)‖ ≤ 2 / r := by
-  rcases hmono with hm | ha
-  · exact norm_integral_exp_I_mul_le_of_pos_mono hab hr hφ hm hbd
-  · have hderiv : ∀ t ∈ Icc (-b) (-a),
-        HasDerivWithinAt (fun x => -φ (-x)) (φ' (-t)) (Icc (-b) (-a)) t := fun t ht => by
-      have hm' : -t ∈ Icc a b := ⟨by linarith [ht.2], by linarith [ht.1]⟩
-      have hd := (hφ (-t) hm').comp t ((hasDerivWithinAt_id t (Icc (-b) (-a))).neg)
-        (fun x hx => ⟨by linarith [hx.2], by linarith [hx.1]⟩)
-      convert hd.neg using 1
-      · funext x; rfl
-      · ring
-    have hcont : ContinuousOn (fun x => φ (-x)) (uIcc (-b) (-a)) := by
-      rw [uIcc_of_le (neg_le_neg hab)]
-      exact fun t ht => ((hφ (-t) ⟨by linarith [ht.2], by linarith [ht.1]⟩).continuousWithinAt.comp
-        continuous_neg.continuousWithinAt fun x hx => ⟨by linarith [hx.2], by linarith [hx.1]⟩)
-    have hcomp_neg : ∫ t in (-b)..(-a), Complex.exp (Complex.I * φ (-t)) =
-        ∫ t in a..b, Complex.exp (Complex.I * φ t) := by
-      simpa using intervalIntegral.integral_comp_neg
-        (fun t => Complex.exp (Complex.I * φ t)) (a := -b) (b := -a)
-    rw [← hcomp_neg, ← norm_integral_exp_I_mul_neg hcont]
-    simpa only [Complex.ofReal_neg] using norm_integral_exp_I_mul_le_of_pos_mono (neg_le_neg hab) hr
-      hderiv (fun x hx y hy hxy => ha ⟨by linarith [hy.2], by linarith [hy.1]⟩
-        ⟨by linarith [hx.2], by linarith [hx.1]⟩ (neg_le_neg hxy))
-      (fun t ht => hbd (-t) ⟨by linarith [ht.2], by linarith [ht.1]⟩)
-
-/-- **First-derivative van der Corput lemma**: if `φ : ℝ → ℝ` has monotone (or antitone)
+/-- Foundational first-derivative oscillatory integral step (after [vanderCorput1921]; tracked
+for downstream consumers and registration in #17959): if `φ : ℝ → ℝ` has monotone (or antitone)
 derivative `φ'` on `[a, b]` with `0 < r ≤ |φ' t|` throughout `[a, b]`, then
 `‖∫ t in a..b, Complex.exp (Complex.I * φ t)‖ ≤ 2 / r`. -/
 theorem norm_integral_exp_I_mul_le {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
@@ -287,10 +281,7 @@ theorem norm_integral_exp_I_mul_le {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     linarith
   rcases hasDerivWithinAt_forall_lt_or_forall_gt_of_forall_ne (convex_Icc a b) hφ hne with
     hneg | hpos
-  · have hcont : ContinuousOn φ (uIcc a b) := by
-      rw [uIcc_of_le hab]
-      exact fun t ht => (hφ t ht).continuousWithinAt
-    rw [← norm_integral_exp_I_mul_neg hcont]
+  · rw [← norm_integral_exp_I_mul_neg a b φ]
     have hle := norm_integral_exp_I_mul_le_of_pos hab hr
       (fun t ht => show HasDerivWithinAt (fun x => -φ x) (-φ' t) (Icc a b) t from
         (hφ t ht).neg)
@@ -303,7 +294,7 @@ theorem norm_integral_exp_I_mul_le {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
   · refine norm_integral_exp_I_mul_le_of_pos hab hr hφ hmono fun t ht => ?_
     simpa only [abs_of_pos (hpos t ht)] using hbd t ht
 
-/-- Real cosine corollary of the first-derivative van der Corput lemma. -/
+/-- Real cosine corollary of `norm_integral_exp_I_mul_le` (tracked in #17959). -/
 theorem abs_integral_cos_le {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     {φ φ' : ℝ → ℝ} (hφ : ∀ t ∈ Icc a b, HasDerivWithinAt φ (φ' t) (Icc a b) t)
     (hmono : MonotoneOn φ' (Icc a b) ∨ AntitoneOn φ' (Icc a b))
@@ -312,7 +303,7 @@ theorem abs_integral_cos_le {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
   (abs_cos_sin_le_of_norm_exp_le (by rw [uIcc_of_le hab]; exact fun t ht =>
     (hφ t ht).continuousWithinAt) (norm_integral_exp_I_mul_le hab hr hφ hmono hbd)).1
 
-/-- Real sine corollary of the first-derivative van der Corput lemma. -/
+/-- Real sine corollary of `norm_integral_exp_I_mul_le` (tracked in #17959). -/
 theorem abs_integral_sin_le {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     {φ φ' : ℝ → ℝ} (hφ : ∀ t ∈ Icc a b, HasDerivWithinAt φ (φ' t) (Icc a b) t)
     (hmono : MonotoneOn φ' (Icc a b) ∨ AntitoneOn φ' (Icc a b))
@@ -321,7 +312,8 @@ theorem abs_integral_sin_le {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
   (abs_cos_sin_le_of_norm_exp_le (by rw [uIcc_of_le hab]; exact fun t ht =>
     (hφ t ht).continuousWithinAt) (norm_integral_exp_I_mul_le hab hr hφ hmono hbd)).2
 
-/-- Weighted `C^1`-amplitude corollary of the first-derivative van der Corput lemma. -/
+/-- Weighted `HasDerivWithinAt` + `IntervalIntegrable` amplitude corollary of
+`norm_integral_exp_I_mul_le` (tracked in #17959). -/
 theorem norm_integral_mul_exp_I_mul_le {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     {φ φ' : ℝ → ℝ} {ψ ψ' : ℝ → ℂ}
     (hφ : ∀ t ∈ Icc a b, HasDerivWithinAt φ (φ' t) (Icc a b) t)
@@ -344,17 +336,13 @@ private theorem sub_le_sub_of_hasDerivWithinAt {a b r : ℝ}
     {φ' φ'' : ℝ → ℝ} (hφ' : ∀ t ∈ Icc a b, HasDerivWithinAt φ' (φ'' t) (Icc a b) t)
     (hpos : ∀ t ∈ Icc a b, r ≤ φ'' t) {x y : ℝ} (hx : x ∈ Icc a b) (hy : y ∈ Icc a b)
     (hxy : x ≤ y) : r * (y - x) ≤ φ' y - φ' x := by
-  rcases hxy.eq_or_lt with rfl | hxy'
-  · simp
-  have hcont : ContinuousOn φ' (Icc x y) := fun t ht =>
-    (hφ' t (Icc_subset_Icc hx.1 hy.2 ht)).continuousWithinAt.mono (Icc_subset_Icc hx.1 hy.2)
-  have hderiv : ∀ t ∈ Ioo x y, HasDerivAt φ' (φ'' t) t := fun t ht =>
-    (hφ' t (Icc_subset_Icc hx.1 hy.2 (Ioo_subset_Icc_self ht))).hasDerivAt
-      (Icc_mem_nhds (hx.1.trans_lt ht.1) (ht.2.trans_le hy.2))
-  obtain ⟨c, hc, hslope⟩ := exists_hasDerivAt_eq_slope φ' φ'' hxy' hcont hderiv
-  have hc_ab : c ∈ Icc a b := Icc_subset_Icc hx.1 hy.2 (Ioo_subset_Icc_self hc)
-  have hrc : r ≤ (φ' y - φ' x) / (y - x) := hslope ▸ hpos c hc_ab
-  exact (le_div_iff₀ (sub_pos.mpr hxy')).mp hrc
+  have hderiv : ∀ t ∈ interior (Icc a b), HasDerivAt φ' (φ'' t) t := fun t ht =>
+    (hφ' t (interior_subset ht)).hasDerivAt (mem_interior_iff_mem_nhds.mp ht)
+  exact (convex_Icc a b).mul_sub_le_image_sub_of_le_deriv
+    (fun t ht => (hφ' t ht).continuousWithinAt)
+    (fun t ht => (hderiv t ht).differentiableAt.differentiableWithinAt)
+    (fun t ht => (hderiv t ht).deriv ▸ hpos t (interior_subset ht))
+    x hx y hy hxy
 
 private theorem norm_integral_exp_I_mul_le_of_second_deriv_nonneg {a b r : ℝ} (hab : a ≤ b)
     (hr : 0 < r) {φ φ' φ'' : ℝ → ℝ}
@@ -367,14 +355,11 @@ private theorem norm_integral_exp_I_mul_le_of_second_deriv_nonneg {a b r : ℝ} 
   have hh_pos : 0 < h := Real.sqrt_pos.mpr (by positivity)
   have hδ_pos : 0 < δ := Real.sqrt_pos.mpr (by positivity)
   have hrh : r * h = δ := by
-    have hr_sq : r = Real.sqrt r ^ 2 := (Real.sq_sqrt hr.le).symm
     dsimp only [h, δ]
-    rw [Real.sqrt_div (by norm_num), Real.sqrt_mul (by norm_num)]
-    calc r * (Real.sqrt 2 / Real.sqrt r) = Real.sqrt r ^ 2 * (Real.sqrt 2 / Real.sqrt r) := by
-          nth_rw 1 [hr_sq]
-      _ = Real.sqrt 2 * Real.sqrt r := by
-          have hs : Real.sqrt r ≠ 0 := (Real.sqrt_pos.mpr hr).ne'
-          field_simp
+    nth_rw 1 [← Real.sqrt_sq hr.le]
+    rw [← Real.sqrt_mul (sq_nonneg r)]
+    congr 1
+    field_simp
   have hsum : h + 2 / δ = 2 * Real.sqrt 2 / Real.sqrt r := by
     dsimp only [h, δ]
     rw [Real.sqrt_div (by norm_num), Real.sqrt_mul (by norm_num)]
@@ -397,7 +382,7 @@ private theorem norm_integral_exp_I_mul_le_of_second_deriv_nonneg {a b r : ℝ} 
   have hnorm_ac : ‖∫ t in a..c, Complex.exp (Complex.I * φ t)‖ ≤ h := by
     have hle : ‖∫ t in a..c, Complex.exp (Complex.I * φ t)‖ ≤ 1 * |c - a| :=
       intervalIntegral.norm_integral_le_of_norm_le_const fun t _ => by
-        rw [mul_comm Complex.I _, Complex.norm_exp_ofReal_mul_I]
+        rw [Complex.norm_exp_I_mul_ofReal]
     rw [one_mul, abs_of_nonneg (sub_nonneg.mpr hac)] at hle
     exact hle.trans (by linarith [min_le_right b (a + h)])
   have hnorm_cb : ‖∫ t in c..b, Complex.exp (Complex.I * φ t)‖ ≤ 2 / δ := by
@@ -411,15 +396,21 @@ private theorem norm_integral_exp_I_mul_le_of_second_deriv_nonneg {a b r : ℝ} 
         (Or.inl (hmono.mono hsub)) fun t ht => ?_
       have hgrowth := sub_le_sub_of_hasDerivWithinAt hφ' hpos (left_mem_Icc.mpr hab) (hsub ht)
         (hac.trans ht.1)
+      have hca : h ≤ t - a := by linarith [ht.1, hc_eq]
       have hδ_le : δ ≤ φ' t := by
-        calc δ = r * h := hrh.symm
-          _ = r * (c - a) := by rw [hc_eq]; ring
-          _ ≤ r * (t - a) := mul_le_mul_of_nonneg_left (by linarith [ht.1]) hr.le
-          _ ≤ φ' t - φ' a := hgrowth
-          _ ≤ φ' t := by linarith
+        nlinarith [mul_le_mul_of_nonneg_left hca hr.le]
       exact hδ_le.trans (le_abs_self _)
   rw [← integral_add_adjacent_intervals hint_ac hint_cb]
   exact (norm_add_le _ _).trans ((add_le_add hnorm_ac hnorm_cb).trans_eq hsum)
+
+private theorem hasDerivWithinAt_comp_neg {u v : ℝ} {f f' : ℝ → ℝ}
+    (hf : ∀ t ∈ Icc u v, HasDerivWithinAt f (f' t) (Icc u v) t) :
+    ∀ t ∈ Icc (-v) (-u),
+      HasDerivWithinAt (fun x => f (-x)) (-f' (-t)) (Icc (-v) (-u)) t := fun t ht => by
+  have hd := hf (-t) ⟨by linarith [ht.2], by linarith [ht.1]⟩
+  have hcomp := hd.comp t (hasDerivWithinAt_id t (Icc (-v) (-u))).neg
+    fun x hx => ⟨by linarith [hx.2], by linarith [hx.1]⟩
+  exact hcomp.congr_deriv (by ring)
 
 private theorem norm_integral_exp_I_mul_le_of_second_deriv_pos {a b r : ℝ} (hab : a ≤ b)
     (hr : 0 < r) {φ φ' φ'' : ℝ → ℝ}
@@ -430,40 +421,21 @@ private theorem norm_integral_exp_I_mul_le_of_second_deriv_pos {a b r : ℝ} (ha
   have hbound_nonpos : ∀ {u v : ℝ}, u ≤ v → Icc u v ⊆ Icc a b → φ' v ≤ 0 →
       ‖∫ t in u..v, Complex.exp (Complex.I * φ t)‖ ≤ 2 * Real.sqrt 2 / Real.sqrt r := by
     intro u v huv hsub hv_np
-    let ψ : ℝ → ℝ := fun t => φ (-t)
-    let ψ' : ℝ → ℝ := fun t => -φ' (-t)
-    let ψ'' : ℝ → ℝ := fun t => φ'' (-t)
-    have hψ_int : ∫ t in (-v)..(-u), Complex.exp (Complex.I * ψ t) =
+    have hψ_int : ∫ t in (-v)..(-u), Complex.exp (Complex.I * φ (-t)) =
         ∫ t in u..v, Complex.exp (Complex.I * φ t) := by
-      simpa [ψ] using intervalIntegral.integral_comp_neg
+      simpa using intervalIntegral.integral_comp_neg
         (fun t => Complex.exp (Complex.I * φ t)) (a := -v) (b := -u)
     rw [← hψ_int]
     refine norm_integral_exp_I_mul_le_of_second_deriv_nonneg (neg_le_neg huv) hr
-      (φ := ψ) (φ' := ψ') (φ'' := ψ'')
-      (fun t ht => ?_) (fun t ht => ?_) (fun t ht => hpos (-t) (hsub ⟨by linarith [ht.2],
-        by linarith [ht.1]⟩)) (by dsimp only [ψ']; rw [neg_neg]; linarith)
-    · have hmem : -t ∈ Icc u v := ⟨by linarith [ht.2], by linarith [ht.1]⟩
-      have hd := (hφ (-t) (hsub hmem)).mono hsub
-      have hneg : HasDerivWithinAt (fun x : ℝ => -x) (-1) (Icc (-v) (-u)) t :=
-        (hasDerivWithinAt_id t _).neg
-      have hcomp := hd.comp t hneg (fun x hx => ⟨by linarith [hx.2], by linarith [hx.1]⟩)
-      convert hcomp using 1
-      · funext x; simp [ψ]
-      · dsimp only [ψ']; ring
-    · have hmem : -t ∈ Icc u v := ⟨by linarith [ht.2], by linarith [ht.1]⟩
-      have hd := (hφ' (-t) (hsub hmem)).mono hsub
-      have hneg : HasDerivWithinAt (fun x : ℝ => -x) (-1) (Icc (-v) (-u)) t :=
-        (hasDerivWithinAt_id t _).neg
-      have hcomp := (hd.comp t hneg (fun x hx => ⟨by linarith [hx.2], by linarith [hx.1]⟩)).neg
-      convert hcomp using 1
-      · funext x; simp [ψ']
-      · dsimp only [ψ'']; ring
+      (hasDerivWithinAt_comp_neg fun t ht => (hφ t (hsub ht)).mono hsub)
+      (fun t ht => ?_)
+      (fun t ht => hpos (-t) (hsub ⟨by linarith [ht.2], by linarith [ht.1]⟩))
+      (by rw [neg_neg]; linarith)
+    have hd := (hasDerivWithinAt_comp_neg fun t ht => (hφ' t (hsub ht)).mono hsub) t ht
+    exact hd.neg.congr_deriv (neg_neg _)
   have h2_le_4 : 2 * Real.sqrt 2 / Real.sqrt r ≤ 4 * Real.sqrt 2 / Real.sqrt r := by
-    have hs : 0 ≤ Real.sqrt 2 / Real.sqrt r := by positivity
-    linarith [show 2 * (Real.sqrt 2 / Real.sqrt r) ≤ 4 * (Real.sqrt 2 / Real.sqrt r) by
-      exact mul_le_mul_of_nonneg_right (by norm_num) hs,
-      show 2 * Real.sqrt 2 / Real.sqrt r = 2 * (Real.sqrt 2 / Real.sqrt r) by ring,
-      show 4 * Real.sqrt 2 / Real.sqrt r = 4 * (Real.sqrt 2 / Real.sqrt r) by ring]
+    gcongr
+    norm_num
   rcases le_or_gt 0 (φ' a) with ha_nn | ha_neg
   · exact (norm_integral_exp_I_mul_le_of_second_deriv_nonneg hab hr hφ hφ' hpos ha_nn).trans
       h2_le_4
@@ -483,8 +455,9 @@ private theorem norm_integral_exp_I_mul_le_of_second_deriv_pos {a b r : ℝ} (ha
   rw [← integral_add_adjacent_intervals hint_ac hint_cb]
   exact (norm_add_le _ _).trans ((add_le_add h1 h2).trans_eq (by ring))
 
-/-- **Second-derivative van der Corput lemma**: if `φ : ℝ → ℝ` is twice differentiable on `[a, b]`
-with `0 < r ≤ |φ'' t|` throughout `[a, b]`, then
+/-- Foundational second-derivative oscillatory integral step (after [vanderCorput1921]; tracked
+for downstream consumers and registration in #17959): if `φ : ℝ → ℝ` has derivative `φ'` and
+second derivative `φ''` on `[a, b]` with `0 < r ≤ |φ'' t|` throughout `[a, b]`, then
 `‖∫ t in a..b, Complex.exp (Complex.I * φ t)‖ ≤ 4 * Real.sqrt 2 / Real.sqrt r`. -/
 theorem norm_integral_exp_I_mul_le_of_second_deriv {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     {φ φ' φ'' : ℝ → ℝ}
@@ -498,10 +471,7 @@ theorem norm_integral_exp_I_mul_le_of_second_deriv {a b r : ℝ} (hab : a ≤ b)
     linarith
   rcases hasDerivWithinAt_forall_lt_or_forall_gt_of_forall_ne (convex_Icc a b) hφ' hne with
     hneg | hpos
-  · have hcont : ContinuousOn φ (uIcc a b) := by
-      rw [uIcc_of_le hab]
-      exact fun t ht => (hφ t ht).continuousWithinAt
-    rw [← norm_integral_exp_I_mul_neg hcont]
+  · rw [← norm_integral_exp_I_mul_neg a b φ]
     have hle := norm_integral_exp_I_mul_le_of_second_deriv_pos hab hr
       (fun t ht => show HasDerivWithinAt (fun x => -φ x) (-φ' t) (Icc a b) t from
         (hφ t ht).neg)
@@ -512,7 +482,7 @@ theorem norm_integral_exp_I_mul_le_of_second_deriv {a b r : ℝ} (hab : a ≤ b)
   · refine norm_integral_exp_I_mul_le_of_second_deriv_pos hab hr hφ hφ' fun t ht => ?_
     simpa only [abs_of_pos (hpos t ht)] using hbd t ht
 
-/-- Real cosine corollary of the second-derivative van der Corput lemma. -/
+/-- Real cosine corollary of `norm_integral_exp_I_mul_le_of_second_deriv` (tracked in #17959). -/
 theorem abs_integral_cos_le_of_second_deriv {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     {φ φ' φ'' : ℝ → ℝ}
     (hφ : ∀ t ∈ Icc a b, HasDerivWithinAt φ (φ' t) (Icc a b) t)
@@ -523,7 +493,7 @@ theorem abs_integral_cos_le_of_second_deriv {a b r : ℝ} (hab : a ≤ b) (hr : 
     (hφ t ht).continuousWithinAt)
     (norm_integral_exp_I_mul_le_of_second_deriv hab hr hφ hφ' hbd)).1
 
-/-- Real sine corollary of the second-derivative van der Corput lemma. -/
+/-- Real sine corollary of `norm_integral_exp_I_mul_le_of_second_deriv` (tracked in #17959). -/
 theorem abs_integral_sin_le_of_second_deriv {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     {φ φ' φ'' : ℝ → ℝ}
     (hφ : ∀ t ∈ Icc a b, HasDerivWithinAt φ (φ' t) (Icc a b) t)
@@ -534,7 +504,8 @@ theorem abs_integral_sin_le_of_second_deriv {a b r : ℝ} (hab : a ≤ b) (hr : 
     (hφ t ht).continuousWithinAt)
     (norm_integral_exp_I_mul_le_of_second_deriv hab hr hφ hφ' hbd)).2
 
-/-- Weighted `C^1`-amplitude corollary of the second-derivative van der Corput lemma. -/
+/-- Weighted `HasDerivWithinAt` + `IntervalIntegrable` amplitude corollary of
+`norm_integral_exp_I_mul_le_of_second_deriv` (tracked in #17959). -/
 theorem norm_integral_mul_exp_I_mul_le_of_second_deriv {a b r : ℝ} (hab : a ≤ b) (hr : 0 < r)
     {φ φ' φ'' : ℝ → ℝ} {ψ ψ' : ℝ → ℂ}
     (hφ : ∀ t ∈ Icc a b, HasDerivWithinAt φ (φ' t) (Icc a b) t)
@@ -574,43 +545,39 @@ private theorem norm_half_add_I_div_two_mul_cot {α : ℝ} (h0 : 0 < α) (hpi : 
     ‖(1 / 2 : ℂ) + (Complex.I / 2) * (Real.cot α : ℂ)‖ = (2 * Real.sin α)⁻¹ ∧
     ‖(1 / 2 : ℂ) - (Complex.I / 2) * (Real.cot α : ℂ)‖ = (2 * Real.sin α)⁻¹ := by
   have hsin_pos : 0 < Real.sin α := Real.sin_pos_of_pos_of_lt_pi h0 hpi
-  have hsq : (1 / 2 : ℝ) ^ 2 + (Real.cot α / 2) ^ 2 = ((2 * Real.sin α)⁻¹) ^ 2 := by
-    rw [Real.cot_eq_cos_div_sin]
-    have hne : Real.sin α ≠ 0 := hsin_pos.ne'
-    have h1 := Real.sin_sq_add_cos_sq α
-    field_simp
-    nlinarith
-  have hnorm : ∀ s : ℝ, s = 1 ∨ s = -1 →
-      ‖((1 / 2 : ℝ) : ℂ) + ((s * (Real.cot α / 2) : ℝ) : ℂ) * Complex.I‖ =
-        (2 * Real.sin α)⁻¹ := fun s hs => by
-    rw [Complex.norm_eq_sqrt_sq_add_sq]
-    simp only [Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.I_re, mul_zero,
-      Complex.ofReal_im, Complex.I_im, mul_one, sub_self, add_zero, Complex.add_im,
-      Complex.mul_im, zero_add]
-    have hs2 : s ^ 2 = 1 := by rcases hs with rfl | rfl <;> norm_num
-    rw [mul_pow, hs2, one_mul, hsq, Real.sqrt_sq (by positivity)]
-  refine ⟨?_, ?_⟩
-  · convert hnorm 1 (Or.inl rfl) using 2
-    push_cast
+  have hmul := exp_two_pi_I_sub_one_mul (Δ := α / Real.pi) (div_pos h0 Real.pi_pos)
+    ((div_lt_one Real.pi_pos).mpr hpi)
+  have hnorm_e : ‖Complex.exp (2 * Real.pi * Complex.I * (α / Real.pi : ℝ)) - 1‖ =
+      2 * Real.sin α := by
+    rw [show (2 : ℂ) * Real.pi * Complex.I * ((α / Real.pi : ℝ) : ℂ) =
+        Complex.I * ((2 * α : ℝ) : ℂ) by
+      push_cast
+      field_simp [Real.pi_ne_zero],
+      Complex.norm_exp_I_mul_ofReal_sub_one,
+      show 2 * α / 2 = α by ring, Real.norm_eq_abs, abs_of_pos (mul_pos two_pos hsin_pos)]
+  have hinv : ‖-(Complex.I / 2) * (Real.cot α : ℂ) - 1 / 2‖ = (2 * Real.sin α)⁻¹ := by
+    have hnorm := congrArg norm hmul
+    rw [mul_div_cancel₀ _ Real.pi_ne_zero] at hnorm
+    rw [norm_mul, hnorm_e, norm_one] at hnorm
+    exact eq_inv_of_mul_eq_one_right hnorm
+  have hplus : ‖(1 / 2 : ℂ) + (Complex.I / 2) * (Real.cot α : ℂ)‖ = (2 * Real.sin α)⁻¹ := by
+    simpa only [neg_neg, neg_add_eq_sub, sub_neg_eq_add, norm_neg,
+      show (1 / 2 : ℂ) + Complex.I / 2 * (Real.cot α : ℂ) =
+        -(-(Complex.I / 2) * (Real.cot α : ℂ) - 1 / 2) by ring] using hinv
+  refine ⟨hplus, ?_⟩
+  have hconj : (1 / 2 : ℂ) - (Complex.I / 2) * (Real.cot α : ℂ) =
+      star ((1 / 2 : ℂ) + (Complex.I / 2) * (Real.cot α : ℂ)) := by
+    simp only [Complex.star_def, map_add, map_div₀, map_one, map_ofNat, map_mul,
+      Complex.conj_I, Complex.conj_ofReal]
     ring
-  · convert hnorm (-1) (Or.inr rfl) using 2
-    push_cast
-    ring
+  rw [hconj, norm_star, hplus]
 
 private theorem cot_strictAntiOn_Ioo : StrictAntiOn Real.cot (Ioo 0 Real.pi) := by
   intro x hx y hy hxy
-  rw [Real.cot_eq_cos_div_sin, Real.cot_eq_cos_div_sin]
-  have hx0 : 0 < Real.sin x := Real.sin_pos_of_pos_of_lt_pi hx.1 hx.2
-  have hy0 : 0 < Real.sin y := Real.sin_pos_of_pos_of_lt_pi hy.1 hy.2
-  have hdiff : 0 < Real.sin (y - x) :=
-    Real.sin_pos_of_pos_of_lt_pi (sub_pos.mpr hxy) (by linarith [hx.1, hy.2])
-  rw [← sub_pos]
-  have hid : Real.cos x / Real.sin x - Real.cos y / Real.sin y =
-      Real.sin (y - x) / (Real.sin x * Real.sin y) := by
-    rw [Real.sin_sub]
-    field_simp
-  rw [hid]
-  positivity
+  rw [← Real.tan_inv_eq_cot, ← Real.tan_inv_eq_cot, ← Real.tan_pi_div_two_sub,
+    ← Real.tan_pi_div_two_sub]
+  exact Real.strictMonoOn_tan ⟨by linarith [hy.2], by linarith [hy.1]⟩
+    ⟨by linarith [hx.2], by linarith [hx.1]⟩ (by linarith)
 
 private theorem half_angle_cot {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) :
     (2 * Real.sin (Real.pi * x))⁻¹ + Real.cot (Real.pi * x) / 2 =
@@ -626,7 +593,7 @@ private theorem half_angle_cot {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) :
   field_simp
   ring
 
-private theorem half_angle_cot_tan_le {θ a b : ℝ} (h0 : 0 < θ) (hθ : θ ≤ 1 / 2)
+private theorem half_angle_cot_tan_le {θ a b : ℝ} (h0 : 0 < θ)
     (ha : θ ≤ a) (hab : a ≤ b) (hb : b ≤ 1 - θ) :
     (2 * Real.sin (Real.pi * b))⁻¹ + (2 * Real.sin (Real.pi * a))⁻¹ +
       (Real.cot (Real.pi * a) - Real.cot (Real.pi * b)) / 2 ≤ Real.cot (Real.pi * θ / 2) := by
@@ -648,15 +615,9 @@ private theorem sum_Ico_sub_eq {E : Type*} [AddCommGroup E] (g : ℤ → E) {M N
     ∑ n ∈ Finset.Ico M N, (g (n + 1) - g n) = g N - g M := by
   rcases hMN.eq_or_lt with rfl | hlt
   · simp
-  · have hshift : ∑ n ∈ Finset.Ico M N, g (n + 1) = ∑ n ∈ Finset.Ico (M + 1) (N + 1), g n :=
-      Finset.sum_Ico_add' g M N 1
-    have hR : insert N (Finset.Ico (M + 1) N) = Finset.Ico (M + 1) (N + 1) := by
-      simpa [Order.succ_eq_add_one] using
-        Finset.insert_Ico_right_eq_Ico_succ (a := M + 1) (b := N) (by omega)
-    have hL : insert M (Finset.Ico (M + 1) N) = Finset.Ico M N := by
-      simpa [Order.succ_eq_add_one] using Finset.insert_Ico_succ_left_eq_Ico hlt
-    rw [Finset.sum_sub_distrib, hshift, ← hR, ← hL,
-      Finset.sum_insert Finset.right_notMem_Ico, Finset.sum_insert (by simp)]
+  · rw [Finset.sum_sub_distrib, Finset.sum_Ico_add' g M N 1,
+      ← Finset.sum_Ico_add_eq_sum_Ico_add_one (by omega : M + 1 ≤ N) g,
+      ← Finset.insert_Ico_add_one_left_eq_Ico hlt, Finset.sum_insert (by simp)]
     abel
 
 private theorem sum_Ico_abel_identity {u v : ℤ → ℂ} {M N : ℤ} (hMN : M < N)
@@ -666,27 +627,19 @@ private theorem sum_Ico_abel_identity {u v : ℤ → ℂ} {M N : ℤ} (hMN : M <
         ∑ n ∈ Finset.Ico M (N - 1), u (n + 1) * (v (n + 1) - v n) := by
   have h1 : ∑ n ∈ Finset.Ico M N, u (n + 1) * v n =
       u N * v (N - 1) + ∑ n ∈ Finset.Ico M (N - 1), u (n + 1) * v n := by
-    have hR : insert (N - 1) (Finset.Ico M (N - 1)) = Finset.Ico M N := by
-      simpa [Order.succ_eq_add_one, sub_add_cancel] using
-        Finset.insert_Ico_right_eq_Ico_succ (a := M) (b := N - 1) (by omega)
-    rw [← hR, Finset.sum_insert Finset.right_notMem_Ico, sub_add_cancel]
+    rw [← Finset.insert_Ico_sub_one_right_eq_Ico hMN,
+      Finset.sum_insert Finset.right_notMem_Ico, sub_add_cancel]
   have h2 : ∑ n ∈ Finset.Ico M N, u n * v n =
       u M * v M + ∑ n ∈ Finset.Ico M (N - 1), u (n + 1) * v (n + 1) := by
-    have hL : insert M (Finset.Ico (M + 1) N) = Finset.Ico M N := by
-      simpa [Order.succ_eq_add_one] using Finset.insert_Ico_succ_left_eq_Ico hMN
-    rw [← hL, Finset.sum_insert (by simp), ← show ∑ n ∈ Finset.Ico M (N - 1),
-        u (n + 1) * v (n + 1) = ∑ n ∈ Finset.Ico (M + 1) N, u n * v n from by
-      simpa [sub_add_cancel] using Finset.sum_Ico_add' (fun n => u n * v n) M (N - 1) 1]
+    have hshift := Finset.sum_Ico_add' (fun n => u n * v n) M (N - 1) 1
+    rw [sub_add_cancel] at hshift
+    rw [← Finset.insert_Ico_add_one_left_eq_Ico hMN, Finset.sum_insert (by simp), ← hshift]
   have h3 : ∑ n ∈ Finset.Ico M N, u (n + 1) * (1 / 2) -
       ∑ n ∈ Finset.Ico M N, u n * (1 / 2) = (u N - u M) / 2 := by
     rw [← Finset.sum_sub_distrib, Finset.sum_congr rfl fun n _ => show
         u (n + 1) * (1 / 2) - u n * (1 / 2) = (u (n + 1) - u n) / 2 by ring,
       ← Finset.sum_div, sum_Ico_sub_eq u hMN.le]
-  rw [← show insert N (Finset.Ico M N) = Finset.Icc M N from by
-      simpa [Order.succ_eq_add_one] using
-        (Finset.insert_Ico_right_eq_Ico_succ hMN.le).trans (Finset.Ico_succ_right_eq_Icc M N),
-    Finset.sum_insert Finset.right_notMem_Ico,
-    ← Finset.sum_congr rfl fun n hn => hstep n hn]
+  rw [← Finset.add_sum_Ico_eq_sum_Icc hMN.le, ← Finset.sum_congr rfl fun n hn => hstep n hn]
   simp only [sub_mul, mul_sub, Finset.sum_sub_distrib, h1, h2]
   linear_combination -h3
 
@@ -723,64 +676,70 @@ private theorem norm_sum_Ico_cot_diff_le {M N : ℤ} (hMN : M < N) {θ : ℝ} (h
     sum_Ico_sub_eq (fun n => Real.cot (Real.pi * Δ n)) (by omega)]
   exact le_of_eq (by ring)
 
-private theorem norm_sum_Icc_exp_two_pi_I_le_cot_of_monotoneOn {M N : ℤ} (hMN : M ≤ N)
+private theorem norm_sum_Icc_exp_two_pi_I_le_cot_of_monotoneOn {M N : ℤ}
     {θ : ℝ} (h0 : 0 < θ) (hθ : θ ≤ 1 / 2) {f : ℤ → ℝ}
     (hmono : MonotoneOn (fun n : ℤ => f (n + 1) - f n) (Ico M N))
     (hdiff : ∀ n ∈ Ico M N, θ ≤ f (n + 1) - f n ∧ f (n + 1) - f n ≤ 1 - θ) :
     ‖∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n)‖ ≤
       Real.cot (Real.pi * θ / 2) := by
   have hu_norm : ∀ x : ℝ, ‖Complex.exp (2 * Real.pi * Complex.I * x)‖ = 1 := fun x => by
-    rw [show (2 : ℂ) * Real.pi * Complex.I * (x : ℂ) = ((2 * Real.pi * x : ℝ) : ℂ) * Complex.I by
-      push_cast; ring, Complex.norm_exp_ofReal_mul_I]
-  rcases hMN.eq_or_lt with rfl | hMN'
-  · simp only [Finset.Icc_self, Finset.sum_singleton]
-    rw [hu_norm, Real.cot_eq_cos_div_sin, one_le_div
-      (Real.sin_pos_of_pos_of_lt_pi (by positivity) (by nlinarith [Real.pi_pos])),
-      ← Real.cos_pi_div_two_sub]
-    exact Real.cos_le_cos_of_nonneg_of_le_pi (by nlinarith [Real.pi_pos])
-      (by nlinarith [Real.pi_pos]) (by nlinarith [Real.pi_pos])
-  let u : ℤ → ℂ := fun n => Complex.exp (2 * Real.pi * Complex.I * f n)
-  let Δ : ℤ → ℝ := fun n => f (n + 1) - f n
-  let v : ℤ → ℂ := fun n => -(Complex.I / 2) * (Real.cot (Real.pi * Δ n) : ℂ)
-  have hstep : ∀ n ∈ Finset.Ico M N, (u (n + 1) - u n) * (v n - 1 / 2) = u n := fun n hn => by
-    have hd := hdiff n (Finset.mem_Ico.mp hn)
-    have hmul := exp_two_pi_I_sub_one_mul (h0.trans_le hd.1) (hd.2.trans_lt (by linarith))
-    rw [show u (n + 1) - u n = u n * (Complex.exp (2 * Real.pi * Complex.I * Δ n) - 1) by
-        simp only [u, Δ, mul_sub, mul_one, ← Complex.exp_add]
-        congr 2
-        push_cast
-        ring,
-      mul_assoc, hmul, mul_one]
-  rw [show ∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n) =
-      ∑ n ∈ Finset.Icc M N, u n from rfl, sum_Ico_abel_identity hMN' hstep]
-  have hM_bd := hdiff M ⟨le_rfl, hMN'⟩
-  have hN1_bd := hdiff (N - 1) ⟨by omega, by omega⟩
-  have hv1 : ‖(1 / 2 : ℂ) + v (N - 1)‖ = (2 * Real.sin (Real.pi * Δ (N - 1)))⁻¹ := by
-    simpa [v, Δ, sub_eq_add_neg] using (norm_half_add_I_div_two_mul_cot
-      (mul_pos Real.pi_pos (h0.trans_le hN1_bd.1)) (by nlinarith [Real.pi_pos, hN1_bd.2])).2
-  have hv2 : ‖(1 / 2 : ℂ) - v M‖ = (2 * Real.sin (Real.pi * Δ M))⁻¹ := by
-    simpa [v, Δ, sub_eq_add_neg] using (norm_half_add_I_div_two_mul_cot
-      (mul_pos Real.pi_pos (h0.trans_le hM_bd.1)) (by nlinarith [Real.pi_pos, hM_bd.2])).1
-  calc ‖u N * (1 / 2 + v (N - 1)) + u M * (1 / 2 - v M) -
-          ∑ n ∈ Finset.Ico M (N - 1), u (n + 1) * (v (n + 1) - v n)‖
-      ≤ ‖u N * (1 / 2 + v (N - 1))‖ + ‖u M * (1 / 2 - v M)‖ +
-          ‖∑ n ∈ Finset.Ico M (N - 1), u (n + 1) * (v (n + 1) - v n)‖ := by
-        refine (norm_sub_le _ _).trans ?_
-        gcongr
-        exact norm_add_le _ _
-    _ ≤ (2 * Real.sin (Real.pi * Δ (N - 1)))⁻¹ + (2 * Real.sin (Real.pi * Δ M))⁻¹ +
-          (Real.cot (Real.pi * Δ M) - Real.cot (Real.pi * Δ (N - 1))) / 2 := by
-        rw [norm_mul, hu_norm, one_mul, norm_mul, hu_norm, one_mul, hv1, hv2]
-        exact add_le_add le_rfl
-          (norm_sum_Ico_cot_diff_le hMN' h0 hmono hdiff (fun n => hu_norm (f n)))
-    _ ≤ Real.cot (Real.pi * θ / 2) :=
-        half_angle_cot_tan_le h0 hθ hM_bd.1 (hmono ⟨le_rfl, hMN'⟩ ⟨by omega, by omega⟩ (by omega))
-          hN1_bd.2
+    rw [show (2 : ℂ) * Real.pi * Complex.I * (x : ℂ) = Complex.I * ((2 * Real.pi * x : ℝ) : ℂ) by
+      push_cast; ring, Complex.norm_exp_I_mul_ofReal]
+  have hcot_ge_one : 1 ≤ Real.cot (Real.pi * θ / 2) := by
+    have hpi := Real.pi_pos
+    have hle := cot_strictAntiOn_Ioo.antitoneOn
+      ⟨by positivity, by nlinarith⟩ ⟨by positivity, by nlinarith⟩
+      (by nlinarith : Real.pi * θ / 2 ≤ Real.pi / 4)
+    rwa [← Real.tan_inv_eq_cot, Real.tan_pi_div_four, inv_one] at hle
+  rcases lt_trichotomy M N with hMN' | rfl | hNM
+  · let u : ℤ → ℂ := fun n => Complex.exp (2 * Real.pi * Complex.I * f n)
+    let Δ : ℤ → ℝ := fun n => f (n + 1) - f n
+    let v : ℤ → ℂ := fun n => -(Complex.I / 2) * (Real.cot (Real.pi * Δ n) : ℂ)
+    have hstep : ∀ n ∈ Finset.Ico M N, (u (n + 1) - u n) * (v n - 1 / 2) = u n := fun n hn => by
+      have hd := hdiff n (Finset.mem_Ico.mp hn)
+      have hmul := exp_two_pi_I_sub_one_mul (h0.trans_le hd.1) (hd.2.trans_lt (by linarith))
+      rw [show u (n + 1) - u n = u n * (Complex.exp (2 * Real.pi * Complex.I * Δ n) - 1) by
+          simp only [u, Δ, mul_sub, mul_one, ← Complex.exp_add]
+          congr 2
+          push_cast
+          ring,
+        mul_assoc, hmul, mul_one]
+    rw [show ∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n) =
+        ∑ n ∈ Finset.Icc M N, u n from rfl, sum_Ico_abel_identity hMN' hstep]
+    have hM_bd := hdiff M ⟨le_rfl, hMN'⟩
+    have hN1_bd := hdiff (N - 1) ⟨by omega, by omega⟩
+    have hv1 : ‖(1 / 2 : ℂ) + v (N - 1)‖ = (2 * Real.sin (Real.pi * Δ (N - 1)))⁻¹ := by
+      simpa [v, Δ, sub_eq_add_neg] using (norm_half_add_I_div_two_mul_cot
+        (mul_pos Real.pi_pos (h0.trans_le hN1_bd.1)) (by nlinarith [Real.pi_pos, hN1_bd.2])).2
+    have hv2 : ‖(1 / 2 : ℂ) - v M‖ = (2 * Real.sin (Real.pi * Δ M))⁻¹ := by
+      simpa [v, Δ, sub_eq_add_neg] using (norm_half_add_I_div_two_mul_cot
+        (mul_pos Real.pi_pos (h0.trans_le hM_bd.1)) (by nlinarith [Real.pi_pos, hM_bd.2])).1
+    calc ‖u N * (1 / 2 + v (N - 1)) + u M * (1 / 2 - v M) -
+            ∑ n ∈ Finset.Ico M (N - 1), u (n + 1) * (v (n + 1) - v n)‖
+        ≤ ‖u N * (1 / 2 + v (N - 1))‖ + ‖u M * (1 / 2 - v M)‖ +
+            ‖∑ n ∈ Finset.Ico M (N - 1), u (n + 1) * (v (n + 1) - v n)‖ := by
+          refine (norm_sub_le _ _).trans ?_
+          gcongr
+          exact norm_add_le _ _
+      _ ≤ (2 * Real.sin (Real.pi * Δ (N - 1)))⁻¹ + (2 * Real.sin (Real.pi * Δ M))⁻¹ +
+            (Real.cot (Real.pi * Δ M) - Real.cot (Real.pi * Δ (N - 1))) / 2 := by
+          rw [norm_mul, hu_norm, one_mul, norm_mul, hu_norm, one_mul, hv1, hv2]
+          exact add_le_add le_rfl
+            (norm_sum_Ico_cot_diff_le hMN' h0 hmono hdiff (fun n => hu_norm (f n)))
+      _ ≤ Real.cot (Real.pi * θ / 2) :=
+          half_angle_cot_tan_le h0 hM_bd.1 (hmono ⟨le_rfl, hMN'⟩ ⟨by omega, by omega⟩ (by omega))
+            hN1_bd.2
+  · simpa [Finset.Icc_self, Finset.sum_singleton, hu_norm] using hcot_ge_one
+  · rw [Finset.Icc_eq_empty (by omega), Finset.sum_empty, norm_zero]
+    linarith
 
-/-- **Kusmin–Landau inequality (cotangent form)**: for a real sequence `f : ℤ → ℝ` whose
-forward differences `f (n + 1) - f n` are monotone (or antitone) on `Ico M N` and lie in
-`[θ, 1 - θ]` (`0 < θ ≤ 1 / 2`), `‖∑ n ∈ Finset.Icc M N, exp (2π i f n)‖ ≤ cot (π θ / 2)`. -/
-theorem norm_sum_Icc_exp_two_pi_I_le_cot {M N : ℤ} (hMN : M ≤ N)
+/-- Foundational discrete exponential sum step in cotangent form (after [Landau1928] and
+[Titchmarsh1986]; tracked for downstream consumers and registration in #17959): for a real
+sequence `f : ℤ → ℝ` whose forward differences `f (n + 1) - f n` are monotone (or antitone) on
+`Ico M N` and lie in `[θ, 1 - θ]` (`0 < θ ≤ 1 / 2`),
+`‖∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n)‖ ≤
+  Real.cot (Real.pi * θ / 2)`. -/
+theorem norm_sum_Icc_exp_two_pi_I_le_cot {M N : ℤ}
     {θ : ℝ} (h0 : 0 < θ) (hθ : θ ≤ 1 / 2) {f : ℤ → ℝ}
     (hmono : MonotoneOn (fun n : ℤ => f (n + 1) - f n) (Ico M N) ∨
       AntitoneOn (fun n : ℤ => f (n + 1) - f n) (Ico M N))
@@ -788,7 +747,7 @@ theorem norm_sum_Icc_exp_two_pi_I_le_cot {M N : ℤ} (hMN : M ≤ N)
     ‖∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n)‖ ≤
       Real.cot (Real.pi * θ / 2) := by
   rcases hmono with hm | ha
-  · exact norm_sum_Icc_exp_two_pi_I_le_cot_of_monotoneOn hMN h0 hθ hm hdiff
+  · exact norm_sum_Icc_exp_two_pi_I_le_cot_of_monotoneOn h0 hθ hm hdiff
   · let g : ℤ → ℝ := fun n => (n : ℝ) - f n
     have hg_diff : ∀ n : ℤ, g (n + 1) - g n = 1 - (f (n + 1) - f n) := fun n => by
       dsimp [g]
@@ -810,30 +769,30 @@ theorem norm_sum_Icc_exp_two_pi_I_le_cot {M N : ℤ} (hMN : M ≤ N)
         rw [hper, Complex.exp_add, Complex.exp_int_mul_two_pi_mul_I, mul_one]
       simpa [g] using hexp
     rw [← norm_star, ← hconj]
-    refine norm_sum_Icc_exp_two_pi_I_le_cot_of_monotoneOn hMN h0 hθ
+    refine norm_sum_Icc_exp_two_pi_I_le_cot_of_monotoneOn h0 hθ
       (fun x hx y hy hxy => by simp only [hg_diff]; exact sub_le_sub_left (ha hx hy hxy) 1)
       fun n hn => by
         simp only [hg_diff]
         have := hdiff n hn
         exact ⟨by linarith, by linarith⟩
 
-/-- **Kusmin–Landau inequality**: `‖∑ n ∈ Finset.Icc M N, exp (2π i f n)‖ ≤ 2 / (π θ)` when
+/-- Foundational discrete exponential sum step (after [Landau1928] and [Titchmarsh1986]; tracked
+for downstream consumers and registration in #17959):
+`‖∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n)‖ ≤ 2 / (Real.pi * θ)` when
 forward differences `f (n + 1) - f n` are monotone (or antitone) on `Ico M N` and lie in
 `[θ, 1 - θ]` (`0 < θ ≤ 1 / 2`). -/
-theorem norm_sum_Icc_exp_two_pi_I_le {M N : ℤ} (hMN : M ≤ N)
+theorem norm_sum_Icc_exp_two_pi_I_le {M N : ℤ}
     {θ : ℝ} (h0 : 0 < θ) (hθ : θ ≤ 1 / 2) {f : ℤ → ℝ}
     (hmono : MonotoneOn (fun n : ℤ => f (n + 1) - f n) (Ico M N) ∨
       AntitoneOn (fun n : ℤ => f (n + 1) - f n) (Ico M N))
     (hdiff : ∀ n ∈ Ico M N, θ ≤ f (n + 1) - f n ∧ f (n + 1) - f n ≤ 1 - θ) :
     ‖∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n)‖ ≤
       2 / (Real.pi * θ) := by
-  refine (norm_sum_Icc_exp_two_pi_I_le_cot hMN h0 hθ hmono hdiff).trans ?_
+  refine (norm_sum_Icc_exp_two_pi_I_le_cot h0 hθ hmono hdiff).trans ?_
   have hpi := Real.pi_pos
   have htan : Real.pi * θ / 2 ≤ Real.tan (Real.pi * θ / 2) :=
     Real.le_tan (by positivity) (by nlinarith)
-  have hcot : Real.cot (Real.pi * θ / 2) = (Real.tan (Real.pi * θ / 2))⁻¹ := by
-    rw [Real.cot_eq_cos_div_sin, Real.tan_eq_sin_div_cos, inv_div]
-  rw [hcot, show 2 / (Real.pi * θ) = (Real.pi * θ / 2)⁻¹ by ring]
+  rw [← Real.tan_inv_eq_cot, show 2 / (Real.pi * θ) = (Real.pi * θ / 2)⁻¹ by ring]
   exact inv_anti₀ (by positivity) htan
 
 private theorem exists_hasDerivAt_eq_diff {M N : ℤ} {f f' : ℝ → ℝ}
@@ -865,29 +824,33 @@ private theorem monotoneOn_diff_of_hasDerivWithinAt {M N : ℤ} {f f' : ℝ → 
   obtain ⟨ξ₁, hξ₁, h1⟩ := exists_hasDerivAt_eq_diff hf hm_mem
   obtain ⟨ξ₂, hξ₂, h2⟩ := exists_hasDerivAt_eq_diff hf hn_mem
   have hξ₁_ab : ξ₁ ∈ Icc (M : ℝ) N :=
-    ⟨(by exact_mod_cast hm_mem.1 : (M : ℝ) ≤ m).trans hξ₁.1.le,
-      hξ₁.2.le.trans (by have := hm_mem.2; exact_mod_cast (by omega : m + 1 ≤ N) :
-        (m : ℝ) + 1 ≤ N)⟩
+    ⟨by cast_linarith [hm_mem.1, hξ₁.1], by cast_linarith [hm_mem.2, hξ₁.2]⟩
   have hξ₂_ab : ξ₂ ∈ Icc (M : ℝ) N :=
-    ⟨(by exact_mod_cast hn_mem.1 : (M : ℝ) ≤ n).trans hξ₂.1.le,
-      hξ₂.2.le.trans (by have := hn_mem.2; exact_mod_cast (by omega : n + 1 ≤ N) :
-        (n : ℝ) + 1 ≤ N)⟩
-  have hmn_real : (m : ℝ) + 1 ≤ n := by exact_mod_cast hlt
-  have hξ12 : ξ₁ ≤ ξ₂ := hξ₁.2.le.trans (hmn_real.trans hξ₂.1.le)
+    ⟨by cast_linarith [hn_mem.1, hξ₂.1], by cast_linarith [hn_mem.2, hξ₂.2]⟩
+  have hξ12 : ξ₁ ≤ ξ₂ := by cast_linarith [hlt, hξ₁.2, hξ₂.1]
   dsimp only
   rw [h1, h2]
   linarith [hmono hξ₁_ab hξ₂_ab hξ12]
 
-/-- **Kusmin–Landau inequality (`C^1` phase)**: if `f : ℝ → ℝ` has monotone (or antitone)
-derivative `f'` on `[M, N]` satisfying `(k : ℝ) + θ ≤ f' t ≤ (k : ℝ) + 1 - θ` (`k : ℤ`,
-`0 < θ ≤ 1 / 2`), then `‖∑ n ∈ Finset.Icc M N, exp (2π i f n)‖ ≤ 2 / (π θ)`. -/
-theorem norm_sum_Icc_exp_two_pi_I_le_of_hasDerivWithinAt {M N : ℤ} (hMN : M ≤ N)
-    (k : ℤ) {θ : ℝ} (h0 : 0 < θ) (hθ : θ ≤ 1 / 2) {f f' : ℝ → ℝ}
+/-- Foundational discrete exponential sum step for a differentiable phase (after [Landau1928]
+and [Titchmarsh1986]; tracked for downstream consumers and registration in #17959): if
+`f : ℝ → ℝ` satisfies `HasDerivWithinAt f (f' t) (Icc (M : ℝ) N) t` with monotone (or antitone)
+`f'` on `[M, N]` satisfying `(k : ℝ) + θ ≤ f' t ≤ (k : ℝ) + 1 - θ` (`k : ℤ`, `0 < θ`), then
+`‖∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n)‖ ≤ 2 / (Real.pi * θ)`.
+(When `M ≤ N`, `θ ≤ 1 / 2` follows from `hbd M`; when `N < M`, the sum is empty.) -/
+theorem norm_sum_Icc_exp_two_pi_I_le_of_hasDerivWithinAt {M N : ℤ}
+    (k : ℤ) {θ : ℝ} (h0 : 0 < θ) {f f' : ℝ → ℝ}
     (hf : ∀ t ∈ Icc (M : ℝ) N, HasDerivWithinAt f (f' t) (Icc (M : ℝ) N) t)
     (hmono : MonotoneOn f' (Icc (M : ℝ) N) ∨ AntitoneOn f' (Icc (M : ℝ) N))
     (hbd : ∀ t ∈ Icc (M : ℝ) N, (k : ℝ) + θ ≤ f' t ∧ f' t ≤ (k : ℝ) + 1 - θ) :
     ‖∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n)‖ ≤
       2 / (Real.pi * θ) := by
+  rcases lt_or_ge N M with hNM | hMN
+  · rw [Finset.Icc_eq_empty (by omega), Finset.sum_empty, norm_zero]
+    positivity
+  have hθ : θ ≤ 1 / 2 := by
+    have hM := hbd M (left_mem_Icc.mpr (by exact_mod_cast hMN))
+    linarith
   let g : ℤ → ℝ := fun n => f n - (k : ℝ) * n
   have hexp : ∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * g n) =
       ∑ n ∈ Finset.Icc M N, Complex.exp (2 * Real.pi * Complex.I * f n) := by
@@ -904,7 +867,7 @@ theorem norm_sum_Icc_exp_two_pi_I_le_of_hasDerivWithinAt {M N : ℤ} (hMN : M �
     push_cast
     ring
   rw [← hexp]
-  refine norm_sum_Icc_exp_two_pi_I_le hMN h0 hθ ?_ fun n hn => ?_
+  refine norm_sum_Icc_exp_two_pi_I_le h0 hθ ?_ fun n hn => ?_
   · rw [hgd]
     rcases hmono with hm | ha
     · exact Or.inl (monotoneOn_diff_of_hasDerivWithinAt hf hm k)
@@ -920,8 +883,7 @@ theorem norm_sum_Icc_exp_two_pi_I_le_of_hasDerivWithinAt {M N : ℤ} (hMN : M �
       linarith
   · obtain ⟨ξ, hξ, hξeq⟩ := exists_hasDerivAt_eq_diff hf hn
     have hξ_ab : ξ ∈ Icc (M : ℝ) N :=
-      ⟨(by exact_mod_cast hn.1 : (M : ℝ) ≤ n).trans hξ.1.le,
-        hξ.2.le.trans (by exact_mod_cast hn.2 : (n : ℝ) + 1 ≤ N)⟩
+      ⟨by cast_linarith [hn.1, hξ.1], by cast_linarith [hn.2, hξ.2]⟩
     have hgd_n : g (n + 1) - g n = f (n + 1 : ℤ) - f n - k := congrFun hgd n
     rw [hgd_n, hξeq]
     have := hbd ξ hξ_ab
@@ -930,32 +892,41 @@ theorem norm_sum_Icc_exp_two_pi_I_le_of_hasDerivWithinAt {M N : ℤ} (hMN : M �
 /-! ### Non-vacuity and concrete witnesses -/
 
 private example :
-    ‖∫ t in (1 : ℝ)..4, (t : ℂ) * Complex.exp (Complex.I * ((t ^ 2 : ℝ) : ℂ))‖ ≤ 7 ∧
-    ‖∫ t in (1 : ℝ)..4, Complex.exp (Complex.I * ((t ^ 2 : ℝ) : ℂ))‖ ≤ 4 := by
-  have hφ : ∀ t ∈ Icc (1 : ℝ) 4, HasDerivWithinAt (fun x : ℝ => x ^ 2) (2 * t) (Icc 1 4) t :=
+    ‖∫ t in (1 : ℝ)..10, (t : ℂ) * Complex.exp (Complex.I * ((t ^ 2 : ℝ) : ℂ))‖ ≤ 19 ∧
+    ‖∫ t in (1 : ℝ)..10, Complex.exp (Complex.I * ((t ^ 2 : ℝ) : ℂ))‖ ≤ 4 ∧
+    ‖∫ t in (-5 : ℝ)..5, Complex.exp (Complex.I * ((t ^ 2 : ℝ) : ℂ))‖ ≤ 4 := by
+  have hφ : ∀ t ∈ Icc (-5 : ℝ) 10,
+      HasDerivWithinAt (fun x : ℝ => x ^ 2) (2 * t) (Icc (-5) 10) t :=
     fun t _ => ((hasDerivAt_pow 2 t).congr_deriv (by ring)).hasDerivWithinAt
-  have hφ' : ∀ t ∈ Icc (1 : ℝ) 4, HasDerivWithinAt (fun x : ℝ => 2 * x) 2 (Icc 1 4) t :=
+  have hφ' : ∀ t ∈ Icc (-5 : ℝ) 10, HasDerivWithinAt (fun x : ℝ => 2 * x) 2 (Icc (-5) 10) t :=
     fun t _ => ((hasDerivAt_id t).const_mul 2 |>.congr_deriv (by ring)).hasDerivWithinAt
-  have hψ : ∀ t ∈ Icc (1 : ℝ) 4, HasDerivWithinAt (fun x : ℝ => (x : ℂ)) 1 (Icc 1 4) t :=
+  have hsub1 : Icc (1 : ℝ) 10 ⊆ Icc (-5) 10 := Icc_subset_Icc (by norm_num) le_rfl
+  have hsub2 : Icc (-5 : ℝ) 5 ⊆ Icc (-5) 10 := Icc_subset_Icc le_rfl (by norm_num)
+  have hψ : ∀ t ∈ Icc (1 : ℝ) 10, HasDerivWithinAt (fun x : ℝ => (x : ℂ)) 1 (Icc 1 10) t :=
     fun t _ => (hasDerivAt_id t).ofReal_comp.hasDerivWithinAt
-  refine ⟨?_, ?_⟩
-  · refine (norm_integral_mul_exp_I_mul_le (r := 2) (by norm_num) (by norm_num) hφ
-      (Or.inl fun x _ y _ hxy => by linarith)
+  have hsqrt2 : 4 * Real.sqrt 2 / Real.sqrt 2 = 4 := by
+    have h2 : Real.sqrt 2 ≠ 0 := (Real.sqrt_pos.mpr (by norm_num)).ne'
+    field_simp
+  refine ⟨?_, ?_, ?_⟩
+  · refine (norm_integral_mul_exp_I_mul_le (r := 2) (by norm_num) (by norm_num)
+      (fun t ht => (hφ t (hsub1 ht)).mono hsub1) (Or.inl fun x _ y _ hxy => by linarith)
       (fun t ht => by rw [abs_of_nonneg (by linarith [ht.1])]; linarith [ht.1])
       hψ intervalIntegrable_const).trans_eq ?_
     simp
     norm_num
-  · refine (norm_integral_exp_I_mul_le_of_second_deriv (r := 2) (by norm_num) (by norm_num) hφ hφ'
-      (fun t _ => by norm_num)).trans_eq ?_
-    have h2 : Real.sqrt 2 ≠ 0 := (Real.sqrt_pos.mpr (by norm_num)).ne'
-    field_simp
+  · exact (norm_integral_exp_I_mul_le_of_second_deriv (r := 2) (by norm_num) (by norm_num)
+      (fun t ht => (hφ t (hsub1 ht)).mono hsub1)
+      (fun t ht => (hφ' t (hsub1 ht)).mono hsub1) (fun t _ => by norm_num)).trans_eq hsqrt2
+  · exact (norm_integral_exp_I_mul_le_of_second_deriv (r := 2) (by norm_num) (by norm_num)
+      (fun t ht => (hφ t (hsub2 ht)).mono hsub2)
+      (fun t ht => (hφ' t (hsub2 ht)).mono hsub2) (fun t _ => by norm_num)).trans_eq hsqrt2
 
 private example :
     ‖∑ n ∈ Finset.Icc (1 : ℤ) 4,
         Complex.exp (2 * Real.pi * Complex.I * (((n : ℝ) ^ 2 / 10 : ℝ) : ℂ))‖ ≤
       2 / (Real.pi * (1 / 5)) := by
-  have := norm_sum_Icc_exp_two_pi_I_le_of_hasDerivWithinAt (M := 1) (N := 4) (by norm_num) 0
-    (θ := 1 / 5) (by norm_num) (by norm_num)
+  have := norm_sum_Icc_exp_two_pi_I_le_of_hasDerivWithinAt (M := 1) (N := 4) 0
+    (θ := 1 / 5) (by norm_num)
     (f := fun x : ℝ => x ^ 2 / 10) (f' := fun x : ℝ => x / 5)
     (fun t _ => (((hasDerivAt_pow 2 t).div_const 10).congr_deriv (by ring)).hasDerivWithinAt)
     (Or.inl fun x _ y _ hxy => by linarith)
