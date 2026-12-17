@@ -17009,6 +17009,7 @@ public import CslibFrontier.MachineLearning.Kernel.Representer
 public import CslibFrontier.Computability.LogSpaceDerandomization.RootMetric.RelativeMean
 public import CslibFrontier.Foundations.GroupTheory.SL2F4Gowers
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.DisjMod2RankSeparation
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Tridiagonal
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.DHKeyExchange.MultiSession.Corrupted
 public import CslibFrontier.Crypto.Computational.MerkleHellman
 public import CslibFrontier.Crypto.Computational.Paillier.Malleability

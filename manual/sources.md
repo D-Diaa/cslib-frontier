@@ -653,8 +653,8 @@ An outside agent source check (reviewer-codex-edemaine, https://github.com/cslib
 George E. Andrews, Richard Askey, and Ranjan Roy.
 *Special Functions.*
 Encyclopedia of Mathematics and its Applications 71, Cambridge University Press, 1999 (bibliography key `AndrewsAskeyRoy1999`, ISBN 978-0-521-62321-6).
-Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited in [Gegenbauer.lean](../CslibFrontier/Foundations/Data/Polynomial/Gegenbauer.lean) for the classical algebraic theory of Gegenbauer (ultraspherical) polynomials (`gegenbauer`, derivative and differential identities, Christoffel–Darboux formulas, and tridiagonal Jacobi matrices).
+For [Gegenbauer.lean](../CslibFrontier/Foundations/Data/Polynomial/Gegenbauer.lean), only bibliographic metadata (`references.bib`) was inspected locally and no internal theorem or page locators are claimed yet (tracked in #17961).
+Cited in [Gegenbauer.lean](../CslibFrontier/Foundations/Data/Polynomial/Gegenbauer.lean) for the classical algebraic theory of Gegenbauer (ultraspherical) polynomials (`gegenbauer`, derivative and differential identities, Christoffel–Darboux formulas, and Jacobi matrices).
 
 <a id="andrewswigderson2024"></a>
 ## andrewswigderson2024
@@ -11445,8 +11445,8 @@ Cited as background in [MurtyLemkeTrap.lean](../CslibFrontier/Algorithms/Lean/LC
 
 Gábor Szegő.
 *Orthogonal Polynomials.* 4th edition, American Mathematical Society Colloquium Publications 23, American Mathematical Society, 1975 (bibliography key `Szego1975`, ISBN 978-0-8218-1023-1).
-Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited in [Gegenbauer.lean](../CslibFrontier/Foundations/Data/Polynomial/Gegenbauer.lean) as a classical reference on orthogonal polynomials and ultraspherical (Gegenbauer) polynomials, Christoffel–Darboux identities, and tridiagonal Jacobi matrices.
+For [Gegenbauer.lean](../CslibFrontier/Foundations/Data/Polynomial/Gegenbauer.lean), only bibliographic metadata (`references.bib`) was inspected locally and no internal theorem or page locators are claimed yet (tracked in #17961).
+Cited in [Gegenbauer.lean](../CslibFrontier/Foundations/Data/Polynomial/Gegenbauer.lean) as background on ultraspherical polynomials, Christoffel–Darboux identities, and Jacobi matrices, and separately in [MarkovKreinHermiteSandwich.lean](../CslibFrontier/Foundations/Probability/Gaussian/MarkovKreinHermiteSandwich.lean) (`§3.3`, `§3.41`).
 
 <a id="szekely1997"></a>
 ## szekely1997

@@ -1,31 +1,27 @@
 /-
-Copyright (c) 2026 Diaa Abuelroos. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Diaa Abuelroos
+Authors: Abdulrahman Diaa
 -/
 
 module
--- upstream: candidate
+-- upstream: candidate (Mathlib)
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Tridiagonal
 public import Mathlib.Algebra.Algebra.Rat
 public import Mathlib.Algebra.Polynomial.Basic
 public import Mathlib.Algebra.Polynomial.Derivative
 public import Mathlib.Algebra.Polynomial.Sequence
-public import Mathlib.Data.Matrix.Basic
-public import Mathlib.LinearAlgebra.Matrix.Charpoly.Basic
-public import Mathlib.LinearAlgebra.Matrix.Symmetric
 public import Mathlib.RingTheory.Polynomial.Chebyshev
 public import Mathlib.RingTheory.Polynomial.Pochhammer
 public import Mathlib.RingTheory.Polynomial.ShiftedLegendre
 
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import CslibFrontier.Tactic.NatDegree
 import Mathlib.Algebra.Polynomial.Degree.Operations
 import Mathlib.Algebra.Polynomial.Eval.Coeff
 import Mathlib.Data.Nat.Choose.Basic
 import Mathlib.Data.Nat.Factorial.Basic
-import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Ring
@@ -38,21 +34,26 @@ arbitrary commutative `ℚ`-algebra `R` (and in particular over any characterist
 with `Real`-free and `Complex`-free proofs (`assert_not_exists Real`, `assert_not_exists Complex`)
 following standard treatments ([AndrewsAskeyRoy1999], [Szego1975]).
 
+Results such as `gegenbauer_ode`, `two_pow_mul_factorial_mul_gegenbauer_half`,
+`gegenbauer_eq_sum`, and `christoffel_darboux*` are formalized here as standard library
+infrastructure without primary-source locator verification or `CslibFrontierResults/` registration.
+Downstream spherical-geometry and orthogonal-polynomial consumers, sibling tridiagonal unification,
+and source-checked result registration are tracked in #17961.
+
 ## Main definitions
 
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.gegenbauer`: the Gegenbauer polynomial
   `C_n^{(λ)} ∈ R[X]` defined by the three-term recurrence `C_0^{(λ)} = 1`, `C_1^{(λ)} = 2 λ X`,
-  and `(m + 2) C_{m + 2}^{(λ)} = 2 (m + λ + 1) X C_{m + 1}^{(λ)} - (m + 2 λ) C_m^{(λ)}`.
+  and `(m + 2) C_{m + 2}^{(λ)} = 2 (m + λ + 1) X C_{m + 1}^{(λ)} - (m + 2 λ) C_m^{(λ)}` (with the
+  generating-function convention `C_{n + 1}^{(0)} = 0` at `λ = 0`).
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.gegenbauerSequence`: `C_n^{(λ)}` bundled as a
   `Polynomial.Sequence R` whenever `(ascPochhammer R n).eval lam ≠ 0` for all `n`.
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.monicGegenbauer`: the monic normalization of
-  `gegenbauer lam n`.
+  `gegenbauer lam n` (returning `0` by division by zero when `(λ)_n = 0`).
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiBeta`: the monic off-diagonal recurrence ratio
   `((m + 1) * (m + 2 * λ)) / (4 * (λ + m) * (λ + m + 1))`.
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiMatrix`: the `n × n` tridiagonal Jacobi matrix
-  for `monicGegenbauer lam`.
-* `Cslib.ForMathlib.Polynomial.Gegenbauer.symJacobiMatrix`: the `n × n` symmetric tridiagonal
-  Jacobi matrix parameterized by off-diagonal entries `s : ℕ → R`.
+  for `monicGegenbauer lam` built from `Cslib.ForMathlib.Matrix.tridiagonal`.
 
 ## Main results
 
@@ -63,7 +64,8 @@ following standard treatments ([AndrewsAskeyRoy1999], [Szego1975]).
   rising-factorial leading coefficient `2 ^ n * (ascPochhammer R n).eval lam / n !`.
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.gegenbauer_eval_one`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.gegenbauer_eval_one_nat_half`: evaluation at `1`
-  (rising-factorial and binomial specializations at integer and half-integer `λ`).
+  (rising-factorial formula at arbitrary `λ` and binomial specialization at positive half-integers
+  `λ = (m + 1) / 2` for `m : ℕ`).
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.gegenbauer_eq_sum`: explicit power-sum expansion.
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.derivative_gegenbauer_succ`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.iterate_derivative_gegenbauer`: derivative parameter-shift
@@ -78,9 +80,11 @@ following standard treatments ([AndrewsAskeyRoy1999], [Szego1975]).
   `Cslib.ForMathlib.Polynomial.Gegenbauer.christoffel_darboux_confluent`: algebraic and confluent
   Christoffel–Darboux identities.
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.charpoly_jacobiMatrix`,
-  `Cslib.ForMathlib.Polynomial.Gegenbauer.charpoly_symJacobiMatrix`,
-  `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiMatrix_mulVec_of_eval_eq_zero`: characteristic
-  polynomial and eigenvector characterization of the tridiagonal Jacobi matrices.
+  `Cslib.ForMathlib.Polynomial.Gegenbauer.charpoly_tridiagonal_eq_monicGegenbauer`,
+  `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiMatrix_mulVec_of_eval_eq_zero`,
+  `Cslib.ForMathlib.Polynomial.Gegenbauer.diagonal_mul_tridiagonal_jacobiMatrix`: characteristic
+  polynomial of `jacobiMatrix` and tridiagonal realizations, eigenvector equation for
+  `jacobiMatrix`, and diagonal similarity with symmetric tridiagonal realizations.
 
 ## References
 
@@ -94,6 +98,7 @@ assert_not_exists Real
 assert_not_exists Complex
 
 open Finset Polynomial
+open Cslib.ForMathlib.Matrix
 
 namespace Cslib.ForMathlib.Polynomial.Gegenbauer
 
@@ -106,34 +111,16 @@ private theorem algebraMap_rat_inv_mul_natCast (n : ℕ) [NeZero n] :
   have hn : (n : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr (NeZero.ne n)
   rw [← map_natCast (algebraMap ℚ R) n, ← map_mul, inv_mul_cancel₀ hn, map_one]
 
-private theorem natCast_succ_mul_inj {n : ℕ} {a b : R[X]}
-    (h : ((n + 1 : ℕ) : R[X]) * a = ((n + 1 : ℕ) : R[X]) * b) : a = b := by
-  have hmul := congrArg (C (algebraMap ℚ R (((n + 1 : ℕ) : ℚ)⁻¹)) * ·) h
-  simpa only [← mul_assoc, ← C_eq_natCast, ← C_mul,
-    algebraMap_rat_inv_mul_natCast (n + 1), C_1, one_mul] using hmul
-
-private theorem natCast_succ_mul_inj_ring {n : ℕ} {a b : R}
-    (h : ((n + 1 : ℕ) : R) * a = ((n + 1 : ℕ) : R) * b) : a = b := by
-  have hmul := congrArg (algebraMap ℚ R (((n + 1 : ℕ) : ℚ)⁻¹) * ·) h
-  simpa only [← mul_assoc, algebraMap_rat_inv_mul_natCast (n + 1), one_mul] using hmul
-
-private theorem two_mul_eq_zero_iff {a : R} : (2 : R) * a = 0 ↔ a = 0 :=
-  ⟨fun h => natCast_succ_mul_inj_ring (n := 1)
-    (by rw [show ((1 + 1 : ℕ) : R) = 2 by norm_num, h, mul_zero]),
-    fun h => by rw [h, mul_zero]⟩
-
-private theorem two_pow_mul_eq_zero_iff (n : ℕ) {a : R} : (2 : R) ^ n * a = 0 ↔ a = 0 := by
-  induction n with
-  | zero => simp only [pow_zero, one_mul]
-  | succ n ih => rw [pow_succ', mul_assoc, two_mul_eq_zero_iff, ih]
-
-omit [Algebra ℚ R] in
-private theorem degree_C_mul_le' (a : R) (p : R[X]) : (C a * p).degree ≤ p.degree :=
-  (degree_mul_le _ _).trans ((add_le_add degree_C_le le_rfl).trans_eq (zero_add _))
+private theorem isUnit_natCast {A : Type*} [CommRing A] [Algebra ℚ A] (n : ℕ) [NeZero n] :
+    IsUnit (n : A) := by
+  simpa only [map_natCast] using
+    (IsUnit.mk0 (n : ℚ) (Nat.cast_ne_zero.mpr (NeZero.ne n))).map (algebraMap ℚ A)
 
 /-- The `n`-th Gegenbauer (ultraspherical) polynomial `C_n^{(λ)} ∈ R[X]` over any commutative
 `ℚ`-algebra `R`, defined by `C_0^{(λ)} = 1`, `C_1^{(λ)} = 2 λ X`, and the three-term recurrence
-`(m + 2) C_{m + 2}^{(λ)} = 2 (m + λ + 1) X C_{m + 1}^{(λ)} - (m + 2 λ) C_m^{(λ)}`. -/
+`(m + 2) C_{m + 2}^{(λ)} = 2 (m + λ + 1) X C_{m + 1}^{(λ)} - (m + 2 λ) C_m^{(λ)}`.
+At `λ = 0`, this uses the generating-function convention `C_0^{(0)} = 1` and `C_{n + 1}^{(0)} = 0`
+(rather than the renormalized limit `(2 / n) T_n`). -/
 noncomputable def gegenbauer (lam : R) : ℕ → R[X]
   | 0 => 1
   | 1 => C (2 * lam) * X
@@ -173,14 +160,15 @@ theorem natCast_add_two_mul_gegenbauer_add_two (lam : R) (m : ℕ) :
 /-- Explicit quadratic polynomial `C_2^{(λ)} = 2 λ (λ + 1) X ^ 2 - λ`. -/
 theorem gegenbauer_two (lam : R) :
     gegenbauer lam 2 = C (2 * lam * (lam + 1)) * X ^ 2 - C lam := by
-  apply natCast_succ_mul_inj (n := 1)
+  apply (isUnit_natCast (A := R[X]) 2).mul_left_cancel
   have h := natCast_add_two_mul_gegenbauer_add_two lam 0
   simp only [zero_add, gegenbauer_one, gegenbauer_zero, Nat.cast_zero, mul_one] at h
+  rw [Nat.cast_ofNat] at h ⊢
   rw [h]
   simp only [C_mul, C_add, C_1, C_ofNat]
   ring
 
-/-- At `λ = 0`, every Gegenbauer polynomial of positive degree vanishes identically. -/
+/-- At `λ = 0`, every Gegenbauer polynomial of positive index `n + 1` vanishes identically. -/
 @[simp]
 theorem gegenbauer_zero_param (n : ℕ) : gegenbauer (0 : R) (n + 1) = 0 := by
   induction n using Nat.twoStepInduction with
@@ -201,12 +189,6 @@ theorem map_gegenbauer {S : Type*} [CommRing S] [Algebra ℚ S] (f : R →+* S) 
       RingHom.map_rat_algebraMap, ih1, ih2, gegenbauer_add_two]
     simp only [map_mul, map_add, map_natCast, map_one, map_ofNat]
 
-/-- Functoriality of `gegenbauer` under `Polynomial.eval₂`. -/
-theorem eval₂_gegenbauer {S : Type*} [CommRing S] [Algebra ℚ S] (f : R →+* S) (x : S)
-    (lam : R) (n : ℕ) :
-    (gegenbauer lam n).eval₂ f x = (gegenbauer (f lam) n).eval x := by
-  rw [eval₂_eq_eval_map, map_gegenbauer]
-
 /-- Parity of Gegenbauer polynomials under `X ↦ -X`. -/
 theorem gegenbauer_comp_neg_X (lam : R) (n : ℕ) :
     (gegenbauer lam n).comp (-X) = (-1 : R[X]) ^ n * gegenbauer lam n := by
@@ -216,10 +198,10 @@ theorem gegenbauer_comp_neg_X (lam : R) (n : ℕ) :
     simp only [gegenbauer_one, mul_comp, C_comp, X_comp, pow_one]
     ring
   | more m ih1 ih2 =>
-    apply natCast_succ_mul_inj (n := m + 1)
+    apply (isUnit_natCast (A := R[X]) (m + 2)).mul_left_cancel
     have h := congrArg (·.comp (-X)) (natCast_add_two_mul_gegenbauer_add_two lam m)
     simp only [mul_comp, natCast_comp, sub_comp, C_comp, X_comp] at h
-    rw [h, ih1, ih2, show (m + 1 + 1 : ℕ) = m + 2 from rfl, mul_left_comm ((m + 2 : ℕ) : R[X]),
+    rw [h, ih1, ih2, mul_left_comm ((m + 2 : ℕ) : R[X]),
       natCast_add_two_mul_gegenbauer_add_two, pow_succ']
     ring
 
@@ -230,53 +212,43 @@ theorem gegenbauer_eval_neg (lam t : R) (n : ℕ) :
   have h := congrArg (Polynomial.eval t) (gegenbauer_comp_neg_X lam n)
   simpa only [eval_comp, eval_neg, eval_X, eval_mul, eval_pow, eval_one] using h
 
-/-- The degree of `gegenbauer lam n` is at most `n`. -/
-theorem degree_gegenbauer_le (lam : R) (n : ℕ) : (gegenbauer lam n).degree ≤ n := by
-  induction n using Nat.twoStepInduction with
-  | zero => rw [gegenbauer_zero]; exact degree_one_le
-  | one =>
-    rw [gegenbauer_one]
-    exact (degree_C_mul_le' _ _).trans (degree_X_le.trans_eq (by simp))
-  | more m ih1 ih2 =>
-    rw [gegenbauer_add_two]
-    refine (degree_C_mul_le' _ _).trans ((degree_sub_le _ _).trans (max_le ?_ ?_))
-    · refine (degree_mul_le _ _).trans ?_
-      have hcx : (C (2 * ((m : R) + lam + 1)) * X).degree ≤ ((1 : ℕ) : WithBot ℕ) :=
-        (degree_C_mul_le' _ _).trans (degree_X_le.trans_eq (by simp))
-      exact (add_le_add hcx ih2).trans_eq (by exact_mod_cast (by omega : 1 + (m + 1) = m + 2))
-    · refine (degree_C_mul_le' _ _).trans (ih1.trans ?_)
-      exact_mod_cast (by omega : m ≤ m + 2)
-
 /-- The natural degree of `gegenbauer lam n` is at most `n`. -/
 theorem natDegree_gegenbauer_le (lam : R) (n : ℕ) : (gegenbauer lam n).natDegree ≤ n := by
-  by_cases h0 : gegenbauer lam n = 0
-  · simp [h0]
-  · exact Nat.cast_le.mp ((degree_eq_natDegree h0).symm.trans_le (degree_gegenbauer_le lam n))
+  induction n using Nat.twoStepInduction with
+  | zero => nat_degree [gegenbauer_zero]
+  | one => nat_degree [gegenbauer_one]
+  | more m ih1 ih2 =>
+    rw [gegenbauer_add_two]
+    nat_degree
 
-/-- Vanishing of coefficients of `gegenbauer lam n` above `n` or of opposite parity. -/
-theorem coeff_gegenbauer_eq_zero_of_odd_sub {lam : R} {n j : ℕ} (h : n < j ∨ Odd (n - j)) :
+/-- The degree of `gegenbauer lam n` is at most `n`. -/
+theorem degree_gegenbauer_le (lam : R) (n : ℕ) : (gegenbauer lam n).degree ≤ n :=
+  Polynomial.degree_le_of_natDegree_le (natDegree_gegenbauer_le lam n)
+
+/-- Vanishing of coefficients of `gegenbauer lam n` of opposite parity (`Odd (n - j)`). -/
+theorem coeff_gegenbauer_eq_zero_of_odd_sub {lam : R} {n j : ℕ} (h : Odd (n - j)) :
     (gegenbauer lam n).coeff j = 0 := by
-  rcases h with hlt | hodd
-  · exact coeff_eq_zero_of_natDegree_lt ((natDegree_gegenbauer_le lam n).trans_lt hlt)
-  · have hjn : j ≤ n := by
-      by_contra! hlt
-      rw [Nat.sub_eq_zero_of_le hlt.le] at hodd
-      exact (by decide : ¬Odd 0) hodd
-    have hcomp := congrArg (fun p : R[X] => p.coeff j) (gegenbauer_comp_neg_X lam n)
-    have hcoeff_neg : ((gegenbauer lam n).comp (-X)).coeff j =
-        (-1 : R) ^ j * (gegenbauer lam n).coeff j := by
-      rw [show (-X : R[X]) = C (-1) * X by simp, comp_C_mul_X_coeff, mul_comm]
-    have hneg_pow : ((-1 : R[X]) ^ n * gegenbauer lam n).coeff j =
-        (-1 : R) ^ n * (gegenbauer lam n).coeff j := by
-      rw [show (-1 : R[X]) ^ n = C ((-1 : R) ^ n) by simp, coeff_C_mul]
-    rw [hcoeff_neg, hneg_pow] at hcomp
-    have hpow_n : (-1 : R) ^ n = -((-1 : R) ^ j) := by
-      rw [← Nat.add_sub_of_le hjn, pow_add, hodd.neg_one_pow]; ring
-    rw [hpow_n] at hcomp
-    have hmul := congrArg ((-1 : R) ^ j * ·) hcomp
-    have hsq : (-1 : R) ^ j * (-1 : R) ^ j = 1 := by rw [← mul_pow]; simp
-    exact two_mul_eq_zero_iff.mp (by
-      linear_combination hmul - (2 * (gegenbauer lam n).coeff j) * hsq)
+  have hjn : j ≤ n := by
+    by_contra! hlt
+    rw [Nat.sub_eq_zero_of_le hlt.le] at h
+    exact (by decide : ¬Odd 0) h
+  have hcomp := congrArg (fun p : R[X] => p.coeff j) (gegenbauer_comp_neg_X lam n)
+  have hcoeff_neg : ((gegenbauer lam n).comp (-X)).coeff j =
+      (-1 : R) ^ j * (gegenbauer lam n).coeff j := by
+    rw [show (-X : R[X]) = C (-1) * X by simp, comp_C_mul_X_coeff, mul_comm]
+  have hneg_pow : ((-1 : R[X]) ^ n * gegenbauer lam n).coeff j =
+      (-1 : R) ^ n * (gegenbauer lam n).coeff j := by
+    rw [show (-1 : R[X]) ^ n = C ((-1 : R) ^ n) by simp, coeff_C_mul]
+  rw [hcoeff_neg, hneg_pow] at hcomp
+  have hpow_n : (-1 : R) ^ n = -((-1 : R) ^ j) := by
+    rw [← Nat.add_sub_of_le hjn, pow_add, h.neg_one_pow]
+    ring
+  rw [hpow_n] at hcomp
+  have hmul := congrArg ((-1 : R) ^ j * ·) hcomp
+  have hsq : (-1 : R) ^ j * (-1 : R) ^ j = 1 := by rw [← mul_pow]; simp
+  exact (isUnit_natCast (A := R) 2).mul_right_eq_zero.mp (by
+    rw [Nat.cast_ofNat]
+    linear_combination hmul - (2 * (gegenbauer lam n).coeff j) * hsq)
 
 /-- Rising-factorial formula for the `n`-th coefficient of `C_n^{(λ)}`:
 `n ! * coeff (C_n^{(λ)}) n = 2 ^ n * (λ)_n`. -/
@@ -291,20 +263,22 @@ theorem factorial_mul_coeff_gegenbauer (lam : R) (n : ℕ) :
     have hrec := congrArg (fun p : R[X] => p.coeff (m + 2))
       (natCast_add_two_mul_gegenbauer_add_two lam m)
     have hcoeff0 : (gegenbauer lam m).coeff (m + 2) = 0 :=
-      coeff_gegenbauer_eq_zero_of_odd_sub (Or.inl (by omega))
+      coeff_eq_zero_of_natDegree_lt ((natDegree_gegenbauer_le lam m).trans_lt (by omega))
     rw [← C_eq_natCast, coeff_C_mul, coeff_sub, coeff_C_mul, mul_assoc (C _), coeff_C_mul,
       coeff_X_mul, hcoeff0, mul_zero, sub_zero] at hrec
     rw [Nat.factorial_succ (m + 1), Nat.cast_mul, mul_comm ((m + 2 : ℕ) : R),
       mul_assoc ((m + 1).factorial : R), hrec, ← mul_assoc, mul_comm ((m + 1).factorial : R),
       mul_assoc (2 * ((m : R) + lam + 1)), ih2, ascPochhammer_succ_eval (m + 1), pow_succ']
-    push_cast; ring
+    push_cast
+    ring
 
 private theorem coeff_gegenbauer_ne_zero {lam : R} {n : ℕ}
     (h : (ascPochhammer R n).eval lam ≠ 0) : (gegenbauer lam n).coeff n ≠ 0 := by
   intro hc
   have hfac := factorial_mul_coeff_gegenbauer lam n
   rw [hc, mul_zero] at hfac
-  exact h ((two_pow_mul_eq_zero_iff n).mp hfac.symm)
+  exact h (((isUnit_natCast (A := R) 2).pow n).mul_right_eq_zero.mp (by
+    simpa only [Nat.cast_ofNat] using hfac.symm))
 
 /-- Exact degree of `gegenbauer lam n` whenever `(λ)_n ≠ 0`. -/
 theorem degree_gegenbauer {lam : R} {n : ℕ} (h : (ascPochhammer R n).eval lam ≠ 0) :
@@ -328,6 +302,17 @@ theorem factorial_mul_leadingCoeff_gegenbauer {lam : R} {n : ℕ}
     (n.factorial : R) * (gegenbauer lam n).leadingCoeff =
       2 ^ n * (ascPochhammer R n).eval lam := by
   rw [leadingCoeff, natDegree_gegenbauer h, factorial_mul_coeff_gegenbauer]
+
+section Ordered
+
+variable [PartialOrder R] [IsStrictOrderedRing R]
+
+/-- For `0 < λ`, `gegenbauer lam n` has exact natural degree `n`. -/
+theorem natDegree_gegenbauer_of_pos {lam : R} (hlam : 0 < lam) (n : ℕ) :
+    (gegenbauer lam n).natDegree = n :=
+  natDegree_gegenbauer (ascPochhammer_pos n lam hlam).ne'
+
+end Ordered
 
 /-- Gegenbauer polynomials bundled as a `Polynomial.Sequence R` whenever `(λ)_n ≠ 0` for all
 `n : ℕ`. -/
@@ -364,12 +349,8 @@ theorem factorial_mul_gegenbauer_eval_one (lam : R) (n : ℕ) :
       rw [← ih1]
       ring
     rw [hterm2, ascPochhammer_succ_eval, ascPochhammer_succ_eval, ascPochhammer_succ_eval]
-    push_cast; ring
-
-/-- Evaluation at `-1` via parity: `C_n^{(λ)}(-1) = (-1)^n C_n^{(λ)}(1)`. -/
-theorem gegenbauer_eval_neg_one (lam : R) (n : ℕ) :
-    (gegenbauer lam n).eval (-1) = (-1) ^ n * (gegenbauer lam n).eval 1 :=
-  gegenbauer_eval_neg lam 1 n
+    push_cast
+    ring
 
 /-- Odd Gegenbauer polynomials vanish at `0`: `C_{2 k + 1}^{(λ)}(0) = 0`. -/
 @[simp]
@@ -378,7 +359,9 @@ theorem gegenbauer_eval_zero_odd (lam : R) (k : ℕ) :
   have h := gegenbauer_eval_neg lam 0 (2 * k + 1)
   rw [neg_zero, pow_add, pow_mul, pow_one] at h
   norm_num at h
-  exact two_mul_eq_zero_iff.mp (by linear_combination h)
+  exact (isUnit_natCast (A := R) 2).mul_right_eq_zero.mp (by
+    rw [Nat.cast_ofNat]
+    linear_combination h)
 
 /-- Evaluation of even Gegenbauer polynomials at `0` in factorial-cleared form:
 `k ! * C_{2 k}^{(λ)}(0) = (-1) ^ k * (λ)_k`. -/
@@ -392,12 +375,12 @@ theorem factorial_mul_gegenbauer_eval_zero_even (lam : R) (k : ℕ) :
     have hrec := congrArg (Polynomial.eval (0 : R))
       (natCast_add_two_mul_gegenbauer_add_two lam (2 * k))
     simp only [eval_mul, eval_natCast, eval_sub, eval_C, eval_X, mul_zero, zero_mul] at hrec
-    have h2 : (2 : R) * (((k + 1 : ℕ) : R) * (gegenbauer lam (2 * (k + 1))).eval 0 +
+    have h2 : ((2 : ℕ) : R) * (((k + 1 : ℕ) : R) * (gegenbauer lam (2 * (k + 1))).eval 0 +
         ((k : R) + lam) * (gegenbauer lam (2 * k)).eval 0) = 0 := by
       rw [show 2 * (k + 1) = 2 * k + 2 by omega]
       push_cast at hrec ⊢
       linear_combination hrec
-    have hk1 := two_mul_eq_zero_iff.mp h2
+    have hk1 := (isUnit_natCast (A := R) 2).mul_right_eq_zero.mp h2
     rw [Nat.factorial_succ, Nat.cast_mul, mul_comm ((k + 1 : ℕ) : R),
       mul_assoc (k.factorial : R), show ((k + 1 : ℕ) : R) *
         (gegenbauer lam (2 * (k + 1))).eval 0 = -(((k : R) + lam) * (gegenbauer lam (2 * k)).eval 0)
@@ -442,7 +425,7 @@ theorem factorial_mul_coeff_gegenbauer_two_mul_add (lam : R) :
       rw [show k + (j + 1) = k + 1 + j by omega] at h2
       rw [← h2, Nat.cast_mul, Nat.cast_mul, Nat.factorial_succ k, Nat.cast_mul]
       ring
-    apply natCast_succ_mul_inj_ring (n := 2 * k + j + 2)
+    apply (isUnit_natCast (A := R) (2 * k + j + 3)).mul_left_cancel
     rw [show 2 * (k + 1) + (j + 1) = 2 * k + j + 1 + 2 by omega,
       show k + 1 + (j + 1) = (k + 1 + j) + 1 by omega, ascPochhammer_succ_eval,
       pow_succ' (-1 : R) k, pow_succ' (2 : R) j]
@@ -472,7 +455,7 @@ private theorem gegenbauer_mixed_pair (lam : R) (n : ℕ) :
     rcases ih with ⟨ihP, ihQ⟩
     have hP_succ : C ((n + 2 : R) + 2 * lam) * gegenbauer lam (n + 2) =
         C (2 * lam) * (gegenbauer (lam + 1) (n + 2) - X * gegenbauer (lam + 1) (n + 1)) := by
-      apply natCast_succ_mul_inj (n := n + 1)
+      apply (isUnit_natCast (A := R[X]) (n + 2)).mul_left_cancel
       have hrec := natCast_add_two_mul_gegenbauer_add_two (lam + 1) n
       push_cast at hrec ihQ ⊢
       simp only [← C_eq_natCast, C_add, C_mul, C_1, C_ofNat] at hrec ihQ ⊢
@@ -483,7 +466,9 @@ private theorem gegenbauer_mixed_pair (lam : R) (n : ℕ) :
       push_cast at hrec hP_succ ihP ihQ ⊢
       simp only [← C_eq_natCast, C_add, C_mul, C_1, C_ofNat] at hrec hP_succ ihP ihQ ⊢
       linear_combination hrec + X * (hP_succ + ihQ) - ihP
-    have hcast : ((n + 1 : ℕ) : R) + 1 + 2 * lam = (n + 2 : R) + 2 * lam := by push_cast; ring
+    have hcast : ((n + 1 : ℕ) : R) + 1 + 2 * lam = (n + 2 : R) + 2 * lam := by
+      push_cast
+      ring
     exact ⟨by rw [hcast]; exact hP_succ, hQ_succ⟩
 
 /-- First mixed parameter-shift identity:
@@ -505,16 +490,12 @@ theorem gegenbauer_mixed_X_sub (lam : R) (n : ℕ) :
 theorem gegenbauer_shift_param (lam : R) (n : ℕ) :
     C ((n + 2 : R) + lam) * gegenbauer lam (n + 2) =
       C lam * (gegenbauer (lam + 1) (n + 2) - gegenbauer (lam + 1) n) := by
-  apply natCast_succ_mul_inj (n := 1)
+  apply (isUnit_natCast (A := R[X]) 2).mul_left_cancel
   have h1 := gegenbauer_mixed_sub_X lam (n + 1)
   have h2 := gegenbauer_mixed_X_sub lam n
   push_cast at h1 h2 ⊢
   simp only [← C_eq_natCast, C_add, C_mul, C_1, C_ofNat] at h1 h2 ⊢
   linear_combination h1 + h2
-
-/-- Derivative of `C_0^{(λ)} = 1`. -/
-theorem derivative_gegenbauer_zero (lam : R) : derivative (gegenbauer lam 0) = 0 := by
-  rw [gegenbauer_zero, derivative_one]
 
 /-- Derivative identity `(C_{n + 1}^{(λ)})' = 2 λ C_n^{(λ + 1)}`. -/
 theorem derivative_gegenbauer_succ (lam : R) (n : ℕ) :
@@ -528,7 +509,7 @@ theorem derivative_gegenbauer_succ (lam : R) (n : ℕ) :
     simp only [C_mul, C_add, C_1, C_ofNat]
     ring
   | more m ih1 ih2 =>
-    apply natCast_succ_mul_inj (n := m + 2)
+    apply (isUnit_natCast (A := R[X]) (m + 3)).mul_left_cancel
     have hrec := congrArg derivative (natCast_add_two_mul_gegenbauer_add_two lam (m + 1))
     simp only [derivative_mul, derivative_natCast, zero_mul, zero_add, derivative_sub,
       derivative_C, derivative_X, mul_one] at hrec
@@ -552,7 +533,9 @@ theorem iterate_derivative_gegenbauer (lam : R) (k n : ℕ) :
   | succ k ih =>
     rw [show n + (k + 1) = (n + k) + 1 by omega, Function.iterate_succ_apply,
       derivative_gegenbauer_succ, iterate_derivative_C_mul, ih (lam + 1), ← mul_assoc, ← C_mul]
-    have hlam : lam + 1 + (k : R) = lam + ((k + 1 : ℕ) : R) := by push_cast; ring
+    have hlam : lam + 1 + (k : R) = lam + ((k + 1 : ℕ) : R) := by
+      push_cast
+      ring
     have hpoch : 2 * lam * (2 ^ k * (ascPochhammer R k).eval (lam + 1)) =
         2 ^ (k + 1) * (ascPochhammer R (k + 1)).eval lam := by
       rw [ascPochhammer_succ_left, eval_mul, eval_X, eval_comp, eval_add, eval_X, eval_one,
@@ -567,8 +550,8 @@ theorem X_mul_derivative_gegenbauer_sub (lam : R) (n : ℕ) :
       ((n + 1 : ℕ) : R[X]) * gegenbauer lam (n + 1) := by
   cases n with
   | zero =>
-    simp only [zero_add, gegenbauer_one, derivative_C_mul_X, derivative_gegenbauer_zero, sub_zero,
-      Nat.cast_one, one_mul]
+    simp only [zero_add, gegenbauer_one, derivative_C_mul_X, gegenbauer_zero, derivative_one,
+      sub_zero, Nat.cast_one, one_mul]
     ring
   | succ m =>
     rw [derivative_gegenbauer_succ, derivative_gegenbauer_succ, mul_left_comm X, ← mul_sub]
@@ -601,7 +584,7 @@ theorem gegenbauer_ode (lam : R) (n : ℕ) :
         C ((n : R) * ((n : R) + 2 * lam)) * gegenbauer lam n = 0 := by
   cases n with
   | zero =>
-    simp only [derivative_gegenbauer_zero, derivative_zero, mul_zero, sub_zero, Nat.cast_zero,
+    simp only [gegenbauer_zero, derivative_one, derivative_zero, mul_zero, sub_zero, Nat.cast_zero,
       zero_mul, C_0, add_zero]
   | succ m =>
     have hd := congrArg derivative (one_sub_X_sq_mul_derivative_gegenbauer lam m)
@@ -619,147 +602,93 @@ theorem gegenbauer_one_eq_chebyshevU (n : ℕ) :
   | zero => simp only [gegenbauer_zero, Nat.cast_zero, Polynomial.Chebyshev.U_zero]
   | one => simp only [gegenbauer_one, mul_one, C_ofNat, Nat.cast_one, Polynomial.Chebyshev.U_one]
   | more m ih1 ih2 =>
-    apply natCast_succ_mul_inj (n := m + 1)
+    apply (isUnit_natCast (A := R[X]) (m + 2)).mul_left_cancel
     rw [natCast_add_two_mul_gegenbauer_add_two, ih1, ih2]
-    push_cast; rw [Polynomial.Chebyshev.U_add_two]
-    simp only [← C_eq_natCast, C_mul, C_add, C_1, C_ofNat]; ring
+    push_cast
+    rw [Polynomial.Chebyshev.U_add_two]
+    simp only [← C_eq_natCast, C_mul, C_add, C_1, C_ofNat]
+    ring
 
-/-- Chebyshev `T_{n + 2}` via `C^{(1)}`: `2 T_{n + 2} = C_{n + 2}^{(1)} - C_n^{(1)}`. -/
-theorem two_mul_chebyshevT_eq_gegenbauer_one_sub (n : ℕ) :
-    2 * Polynomial.Chebyshev.T R (n + 2) = gegenbauer (1 : R) (n + 2) - gegenbauer (1 : R) n := by
-  rw [gegenbauer_one_eq_chebyshevU, gegenbauer_one_eq_chebyshevU]
-  simpa only [Nat.cast_add, Nat.cast_ofNat] using Polynomial.Chebyshev.two_mul_T_eq_U_sub_U R n
-
-/-- Derivative of Chebyshev `T_{n + 1}` expressed via `C_n^{(1)}`. -/
-theorem derivative_chebyshevT_eq_gegenbauer_one (n : ℕ) :
-    derivative (Polynomial.Chebyshev.T R (n + 1)) =
-      ((n + 1 : ℕ) : R[X]) * gegenbauer (1 : R) n := by
-  rw [gegenbauer_one_eq_chebyshevU, Polynomial.Chebyshev.T_derivative_eq_U (R := R) (n + 1)]
-  push_cast; simp only [add_sub_cancel_right]
-
-omit [Algebra ℚ R] in
-private theorem iterate_derivative_X_mul (p : R[X]) (n : ℕ) :
-    derivative^[n] (X * p) = X * derivative^[n] p + (n : R[X]) * derivative^[n - 1] p := by
-  induction n generalizing p with
-  | zero => simp only [Function.iterate_zero_apply, Nat.cast_zero, zero_mul, add_zero]
-  | succ n ih =>
-    rw [Function.iterate_succ_apply', ih, derivative_add, derivative_mul, derivative_X, one_mul,
-      derivative_natCast_mul]
-    cases n with
-    | zero =>
-      simp only [Function.iterate_zero_apply, Function.iterate_succ_apply', Nat.cast_zero,
-        zero_mul, add_zero, Nat.add_sub_cancel]
-      ring
-    | succ m =>
-      have h1 : derivative (derivative^[m + 1] p) = derivative^[m + 2] p :=
-        (Function.iterate_succ_apply' ⇑(derivative (R := R)) (m + 1) p).symm
-      have h2 : derivative (derivative^[m] p) = derivative^[m + 1] p :=
-        (Function.iterate_succ_apply' ⇑(derivative (R := R)) m p).symm
-      rw [Nat.add_sub_cancel, Nat.add_sub_cancel, h1, h2]
-      push_cast; ring
-
-omit [Algebra ℚ R] in
-private theorem iterate_derivative_X_sq_sub_one_mul (p : R[X]) (n : ℕ) :
-    derivative^[n + 1] ((X ^ 2 - 1) * p) =
-      (X ^ 2 - 1) * derivative^[n + 1] p +
-        2 * ((n + 1 : ℕ) : R[X]) * X * derivative^[n] p +
-        ((n * (n + 1) : ℕ) : R[X]) * derivative^[n - 1] p := by
-  rw [show (X ^ 2 - 1 : R[X]) * p = X * (X * p) - p by ring, iterate_derivative_sub,
-    iterate_derivative_X_mul _ (n + 1), iterate_derivative_X_mul p (n + 1), Nat.add_sub_cancel,
-    iterate_derivative_X_mul p n]
-  push_cast; ring
-
-omit [Algebra ℚ R] in
-private theorem rodrigues_legendre_step (n : ℕ) :
-    let u : ℕ → R[X] := fun k => (X ^ 2 - 1) ^ k
-    derivative^[n + 1] (u (n + 1)) =
-      ((2 * (n + 1) : ℕ) : R[X]) * X * derivative^[n] (u n) +
-        2 * (X ^ 2 - 1) * derivative (derivative^[n] (u n)) := by
-  intro u
-  have hu : derivative (u (n + 1)) = ((2 * (n + 1) : ℕ) : R[X]) * X * u n := by
-    rw [show u (n + 1) = (X ^ 2 - 1 : R[X]) ^ (n + 1) from rfl, derivative_pow, derivative_sub,
-      derivative_X_pow, derivative_one, sub_zero, Nat.add_sub_cancel, show 2 - 1 = 1 from rfl,
-      pow_one]
-    dsimp only [u]; push_cast
-    simp only [C_add, C_1, C_ofNat, C_eq_natCast]; ring
-  have h1 : derivative^[n + 1] (u (n + 1)) = ((2 * (n + 1) : ℕ) : R[X]) *
-      (X * derivative^[n] (u n) + (n : R[X]) * derivative^[n - 1] (u n)) := by
-    rw [Function.iterate_succ_apply, hu, mul_assoc, ← C_eq_natCast, iterate_derivative_C_mul,
-      iterate_derivative_X_mul, C_eq_natCast]
-  have h2 : derivative^[n + 1] (u (n + 1)) =
-      (X ^ 2 - 1) * derivative^[n + 1] (u n) +
-        2 * ((n + 1 : ℕ) : R[X]) * X * derivative^[n] (u n) +
-        ((n * (n + 1) : ℕ) : R[X]) * derivative^[n - 1] (u n) := by
-    rw [show u (n + 1) = (X ^ 2 - 1) * u n by simp only [u, pow_succ]; ring]
-    exact iterate_derivative_X_sq_sub_one_mul (u n) n
-  have hrel : (X ^ 2 - 1) * derivative^[n + 1] (u n) =
-      ((n * (n + 1) : ℕ) : R[X]) * derivative^[n - 1] (u n) := by
-    push_cast at h1 h2 ⊢
-    linear_combination h1 - h2
-  have hderiv : derivative (derivative^[n] (u n)) = derivative^[n + 1] (u n) :=
-    (Function.iterate_succ_apply' ⇑(derivative (R := R)) n (u n)).symm
-  rw [hderiv, mul_assoc 2, hrel]
-  push_cast at h1 ⊢
-  linear_combination h1
+private theorem two_pow_mul_factorial_mul_ascPochhammer_half (m : ℕ) :
+    (2 : R) ^ (2 * m) * (m.factorial : R) *
+        (ascPochhammer R m).eval (algebraMap ℚ R (1 / 2 : ℚ)) =
+      ((2 * m).factorial : R) := by
+  have hhalf : (2 : R) * algebraMap ℚ R (1 / 2 : ℚ) = 1 := by
+    rw [one_div, mul_comm]
+    exact algebraMap_rat_inv_mul_natCast 2
+  induction m with
+  | zero => simp only [mul_zero, pow_zero, Nat.factorial_zero, Nat.cast_one, mul_one,
+      ascPochhammer_zero, eval_one]
+  | succ m ih =>
+    rw [ascPochhammer_succ_eval, show 2 * (m + 1) = 2 * m + 2 by omega, pow_add,
+      Nat.factorial_succ m, Nat.factorial_succ (2 * m + 1), Nat.factorial_succ (2 * m)]
+    push_cast
+    linear_combination (2 * (m : R) + 2) * (2 * (m : R) + 1) * ih +
+      (2 * (m : R) + 2) * (2 : R) ^ (2 * m) * (m.factorial : R) *
+        (ascPochhammer R m).eval (algebraMap ℚ R (1 / 2 : ℚ)) * hhalf
 
 /-- Rodrigues' formula at `λ = 1 / 2`:
 `2 ^ n * n ! * C_n^{(1 / 2)} = (d / dX)^n ((X ^ 2 - 1) ^ n)`. -/
 theorem two_pow_mul_factorial_mul_gegenbauer_half (n : ℕ) :
     ((2 ^ n * n.factorial : ℕ) : R[X]) * gegenbauer (algebraMap ℚ R (1 / 2 : ℚ)) n =
       derivative^[n] ((X ^ 2 - 1 : R[X]) ^ n) := by
-  let S : ℕ → R[X] := fun k => derivative^[k] ((X ^ 2 - 1 : R[X]) ^ k)
-  have hhalf : (2 : R) * algebraMap ℚ R (1 / 2 : ℚ) = 1 := by
-    simpa only [map_mul, map_ofNat, map_one] using
-      congrArg (algebraMap ℚ R) (by norm_num : (2 : ℚ) * (1 / 2) = 1)
-  have hSrec (m : ℕ) : S (m + 2) =
-      2 * (2 * (m : R[X]) + 3) * X * S (m + 1) - 4 * ((m + 1 : ℕ) : R[X]) ^ 2 * S m := by
-    have h1 : S (m + 1) = ((2 * (m + 1) : ℕ) : R[X]) * X * S m +
-        2 * (X ^ 2 - 1) * derivative (S m) := rodrigues_legendre_step (R := R) m
-    have h2 : S (m + 2) = ((2 * (m + 2) : ℕ) : R[X]) * X * S (m + 1) +
-        2 * (X ^ 2 - 1) * derivative (S (m + 1)) := rodrigues_legendre_step (R := R) (m + 1)
-    have hu : derivative ((X ^ 2 - 1 : R[X]) ^ (m + 1)) =
-        ((2 * (m + 1) : ℕ) : R[X]) * X * (X ^ 2 - 1 : R[X]) ^ m := by
-      rw [derivative_pow, derivative_sub, derivative_X_pow, derivative_one, sub_zero,
-        Nat.add_sub_cancel, show 2 - 1 = 1 from rfl, pow_one]
-      push_cast
-      simp only [C_add, C_1, C_ofNat, C_eq_natCast]
-      ring
-    have h3 : derivative (S (m + 1)) = ((2 * (m + 1) : ℕ) : R[X]) *
-        (X * derivative (S m) + ((m + 1 : ℕ) : R[X]) * S m) := by
-      rw [(Function.iterate_succ_apply' ⇑(derivative (R := R)) (m + 1) _).symm,
-        Function.iterate_succ_apply, hu, mul_assoc, ← C_eq_natCast, iterate_derivative_C_mul,
-        iterate_derivative_X_mul, Nat.add_sub_cancel, C_eq_natCast,
-        (Function.iterate_succ_apply' ⇑(derivative (R := R)) m _).symm]
-    have h4 : (X ^ 2 - 1) * derivative (S (m + 1)) =
-        ((m + 1 : ℕ) : R[X]) * X * S (m + 1) - 2 * ((m + 1 : ℕ) : R[X]) ^ 2 * S m := by
-      rw [h3]
-      push_cast at h1 ⊢
-      linear_combination -(((m : R[X]) + 1) * X) * h1
-    push_cast at h2 h4 ⊢
-    linear_combination h2 + 2 * h4
-  induction n using Nat.twoStepInduction with
-  | zero => simp only [pow_zero, Nat.factorial_zero, mul_one, Nat.cast_one,
-      gegenbauer_zero, Function.iterate_zero_apply]
-  | one =>
-    simp only [pow_one, Nat.factorial_one, mul_one, Nat.cast_ofNat, gegenbauer_one, hhalf, C_1,
-      one_mul, Function.iterate_one, derivative_sub, derivative_X_pow, derivative_one, sub_zero,
-      C_ofNat, Nat.reduceSub]
-  | more m ih1 ih2 =>
-    change _ = S m at ih1
-    change _ = S (m + 1) at ih2
-    have hrec := natCast_add_two_mul_gegenbauer_add_two (algebraMap ℚ R (1 / 2 : ℚ)) m
-    rw [show 2 * ((m : R) + algebraMap ℚ R (1 / 2 : ℚ) + 1) = 2 * (m : R) + 3 by
-      linear_combination hhalf, hhalf] at hrec
-    have hlhs : ((2 ^ (m + 2) * (m + 2).factorial : ℕ) : R[X]) *
-        gegenbauer (algebraMap ℚ R (1 / 2 : ℚ)) (m + 2) =
-        ((2 ^ (m + 1) * (m + 1).factorial : ℕ) : R[X]) * 2 *
-          (((m + 2 : ℕ) : R[X]) * gegenbauer (algebraMap ℚ R (1 / 2 : ℚ)) (m + 2)) := by
-      rw [Nat.factorial_succ, pow_succ]
-      push_cast
-      ring
-    change _ = S (m + 2); rw [hSrec m, ← ih1, ← ih2, hlhs, hrec]
-    push_cast [Nat.factorial_succ, pow_succ] at hrec ⊢
-    simp only [C_add, C_mul, C_1, C_ofNat, C_eq_natCast] at hrec ⊢; ring
+  have hpow : (X ^ 2 - 1 : R[X]) ^ n =
+      ∑ i ∈ range (n + 1), C ((-1 : R) ^ (n - i) * (n.choose i : R)) * X ^ (2 * i) := by
+    rw [sub_eq_add_neg, add_pow]
+    refine sum_congr rfl fun i _ => ?_
+    rw [← pow_mul, ← C_1, ← C_neg, ← C_pow, ← C_eq_natCast]
+    simp only [C_mul]
+    ring
+  rw [hpow, iterate_derivative_sum]
+  ext j
+  rw [← C_eq_natCast, coeff_C_mul, finsetSum_coeff]
+  have hterm (i : ℕ) :
+      (derivative^[n] (C ((-1 : R) ^ (n - i) * (n.choose i : R)) * X ^ (2 * i))).coeff j =
+        if j + n = 2 * i then
+          (-1 : R) ^ (n - i) * (n.choose i : R) * ((2 * i).descFactorial n : R)
+        else 0 := by
+    rw [iterate_derivative_C_mul, iterate_derivative_X_pow_eq_C_mul, ← mul_assoc, ← C_mul,
+      coeff_C_mul_X_pow]
+    by_cases hjn : n ≤ 2 * i
+    · simp only [show (j = 2 * i - n) ↔ (j + n = 2 * i) by omega]
+    · rw [Nat.descFactorial_eq_zero_iff_lt.mpr (show 2 * i < n by omega), Nat.cast_zero,
+        mul_zero, ite_self, ite_self]
+  simp_rw [hterm]
+  by_cases hcond : j ≤ n ∧ Even (n - j)
+  · obtain ⟨k, hk⟩ := hcond.2
+    have hn : n = 2 * k + j := by omega
+    rw [sum_eq_single_of_mem (k + j) (mem_range.mpr (by omega))]
+    · rw [ite_eq_left (by omega), show n - (k + j) = k by omega]
+      have : NeZero (k.factorial * j.factorial * (k + j).factorial) :=
+        ⟨(Nat.mul_pos (Nat.mul_pos (Nat.factorial_pos k) (Nat.factorial_pos j))
+          (Nat.factorial_pos (k + j))).ne'⟩
+      apply (isUnit_natCast (A := R)
+        (k.factorial * j.factorial * (k + j).factorial)).mul_left_cancel
+      have hcoeff := factorial_mul_coeff_gegenbauer_two_mul_add (algebraMap ℚ R (1 / 2 : ℚ)) k j
+      have hhalf := two_pow_mul_factorial_mul_ascPochhammer_half (R := R) (k + j)
+      have hc := congrArg (Nat.cast (R := R)) (by
+        simpa only [show n - (k + j) = k by omega] using
+          Nat.choose_mul_factorial_mul_factorial (show k + j ≤ n by omega))
+      have hd := congrArg (Nat.cast (R := R)) (by
+        simpa only [show 2 * (k + j) - n = j by omega] using
+          Nat.factorial_mul_descFactorial (show n ≤ 2 * (k + j) by omega))
+      rw [← hn] at hcoeff
+      conv_lhs at hhalf => rw [show 2 * (k + j) = n + j by omega, pow_add]
+      push_cast at hcoeff hhalf hc hd ⊢
+      linear_combination (2 : R) ^ n * (n.factorial : R) * ((k + j).factorial : R) * hcoeff +
+        (-1 : R) ^ k * (n.factorial : R) * hhalf -
+        (-1 : R) ^ k * ((2 * (k + j)).factorial : R) * hc -
+        (-1 : R) ^ k * (n.choose (k + j) : R) * ((k + j).factorial : R) * (k.factorial : R) * hd
+    · exact fun _ _ hi => ite_eq_right (by omega)
+  · have hzero : (gegenbauer (algebraMap ℚ R (1 / 2 : ℚ)) n).coeff j = 0 := by
+      by_cases hlt : n < j
+      · exact coeff_eq_zero_of_natDegree_lt ((natDegree_gegenbauer_le _ n).trans_lt hlt)
+      · exact coeff_gegenbauer_eq_zero_of_odd_sub
+          (Nat.not_even_iff_odd.mp fun he => hcond ⟨Nat.le_of_not_lt hlt, he⟩)
+    rw [hzero, mul_zero]
+    refine (sum_eq_zero fun i hi => ite_eq_right fun hji => ?_).symm
+    have := mem_range.mp hi
+    exact hcond ⟨by omega, ⟨i - j, by omega⟩⟩
 
 /-- Change of variables from `gegenbauer (1 / 2)` to `Polynomial.shiftedLegendre`. -/
 theorem gegenbauer_half_comp_one_sub_two_mul_X (n : ℕ) :
@@ -788,7 +717,8 @@ theorem gegenbauer_half_comp_one_sub_two_mul_X (n : ℕ) :
     have hpoly : ((X ^ 2 - 1 : R[X]) ^ n).comp (1 - 2 * X) =
         (-4 : R[X]) ^ n * (X ^ n * (1 - X) ^ n) := by
       rw [pow_comp, sub_comp, pow_comp, X_comp, one_comp, ← mul_pow, ← mul_pow]
-      congr 1; ring
+      congr 1
+      ring
     have hshifted := congrArg (Polynomial.map (algebraMap ℤ R))
       (Polynomial.factorial_mul_shiftedLegendre_eq n)
     rw [Polynomial.map_mul, Polynomial.map_natCast, ← iterate_derivative_map] at hshifted
@@ -800,16 +730,19 @@ theorem gegenbauer_half_comp_one_sub_two_mul_X (n : ℕ) :
       hcomp_deriv, hpoly, hfour, iterate_derivative_C_mul, ← hshifted, ← hfour] at h1
     have hcancel := congrArg ((-1 : R[X]) ^ n * ·) h1
     have h4split : (4 : R[X]) ^ n = (2 : R[X]) ^ n * (2 : R[X]) ^ n := by
-      rw [← mul_pow]; norm_num
+      rw [← mul_pow]
+      norm_num
     rw [mul_left_comm ((-1 : R[X]) ^ n), ← mul_assoc ((-1 : R[X]) ^ n),
       show (-1 : R[X]) ^ n * (-2 : R[X]) ^ n = (2 : R[X]) ^ n by rw [← mul_pow]; ring_nf,
       ← mul_assoc ((-1 : R[X]) ^ n),
       show (-1 : R[X]) ^ n * (-4 : R[X]) ^ n = (4 : R[X]) ^ n by rw [← mul_pow]; ring_nf]
       at hcancel
-    push_cast at hcancel ⊢; rw [h4split] at hcancel ⊢; linear_combination hcancel
-  obtain ⟨m, hm⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.mul_pos (pow_pos (by decide : 0 < 4) n)
-    (Nat.factorial_pos n)).ne'
-  exact natCast_succ_mul_inj (n := m) (by rw [show (m + 1 : ℕ) = m.succ from rfl, ← hm]; exact hmul)
+    push_cast at hcancel ⊢
+    rw [h4split] at hcancel ⊢
+    linear_combination hcancel
+  have : NeZero (4 ^ n * n.factorial) :=
+    ⟨(Nat.mul_pos (pow_pos (by decide : 0 < 4) n) (Nat.factorial_pos n)).ne'⟩
+  exact (isUnit_natCast (A := R[X]) (4 ^ n * n.factorial)).mul_left_cancel hmul
 
 /-- Connection with `Polynomial.shiftedLegendre` via `2 * X - 1`. -/
 theorem gegenbauer_half_comp_two_mul_X_sub_one (n : ℕ) :
@@ -830,8 +763,8 @@ theorem shiftedLegendre_map_comp_half_one_sub_X (n : ℕ) :
         (C (algebraMap ℚ R (1 / 2 : ℚ)) * (1 - X)) =
       gegenbauer (algebraMap ℚ R (1 / 2 : ℚ)) n := by
   have hhalf : (2 : R[X]) * C (algebraMap ℚ R (1 / 2 : ℚ)) = 1 := by
-    have hq := congrArg (fun q : ℚ => C (algebraMap ℚ R q)) (by norm_num : (2 : ℚ) * (1 / 2) = 1)
-    simpa only [map_mul, map_ofNat, map_one, C_mul, C_ofNat, C_1] using hq
+    rw [← C_ofNat, ← C_mul, one_div, mul_comm]
+    simpa only [Nat.cast_ofNat, C_1] using congrArg C (algebraMap_rat_inv_mul_natCast (R := R) 2)
   rw [← gegenbauer_half_comp_one_sub_two_mul_X, comp_assoc, sub_comp, one_comp, mul_comp,
     ofNat_comp, show ((2 : ℕ) : R[X]) = 2 from Nat.cast_ofNat, X_comp, ← mul_assoc, hhalf,
     one_mul, sub_sub_cancel, comp_X]
@@ -841,16 +774,6 @@ end CommRingAlgebra
 section FieldCharZero
 
 variable {R : Type*} [Field R] [CharZero R]
-
-/-- Field-division form of the Gegenbauer three-term recurrence. -/
-theorem gegenbauer_add_two_eq_div (lam : R) (m : ℕ) :
-    gegenbauer lam (m + 2) =
-      C (((m : R) + 2)⁻¹) *
-        (C (2 * ((m : R) + lam + 1)) * X * gegenbauer lam (m + 1) -
-          C ((m : R) + 2 * lam) * gegenbauer lam m) := by
-  rw [gegenbauer_add_two]
-  congr 2
-  simp only [map_inv₀, map_add, map_natCast, map_ofNat]
 
 /-- Coefficient of `X ^ n` in `C_n^{(λ)}` over a characteristic-zero field:
 `coeff (C_n^{(λ)}) n = 2 ^ n * (λ)_n / n !`. -/
@@ -913,30 +836,22 @@ theorem gegenbauer_eq_sum (lam : R) (n : ℕ) :
         (Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero _))) ((mul_comm _ _).trans hfac)
     · intro k hk _; have := mem_range.mp hk; exact ite_eq_right (by omega)
     · intro hnot; exact (hnot (mem_range.mpr (by omega))).elim
-  · have hodd : n < r ∨ Odd (n - r) := by_cases (fun hlt : n < r => Or.inl hlt)
+  · have hcond' : n < r ∨ Odd (n - r) := by_cases (fun hlt : n < r => Or.inl hlt)
       fun hlt => Or.inr (Nat.not_even_iff_odd.mp fun he => hcond ⟨Nat.le_of_not_lt hlt, he⟩)
-    rw [coeff_gegenbauer_eq_zero_of_odd_sub hodd]
-    refine (sum_eq_zero fun k hk => ite_eq_right fun hr => ?_).symm
-    have hk_lt := mem_range.mp hk; exact hcond ⟨by omega, ⟨k, by omega⟩⟩
-
-section Ordered
-
-variable [LinearOrder R] [IsStrictOrderedRing R]
-
-/-- For `0 < λ`, `gegenbauer lam n` has exact degree `n`. -/
-theorem natDegree_gegenbauer_of_pos {lam : R} (hlam : 0 < lam) (n : ℕ) :
-    (gegenbauer lam n).natDegree = n :=
-  natDegree_gegenbauer (ascPochhammer_pos n lam hlam).ne'
-
-/-- For `0 < λ`, `gegenbauer lam n` has leading coefficient `2 ^ n * (λ)_n / n !`. -/
-theorem leadingCoeff_gegenbauer_of_pos {lam : R} (hlam : 0 < lam) (n : ℕ) :
-    (gegenbauer lam n).leadingCoeff = 2 ^ n * (ascPochhammer R n).eval lam / (n.factorial : R) :=
-  leadingCoeff_gegenbauer (ascPochhammer_pos n lam hlam).ne'
-
-end Ordered
+    rcases hcond' with hlt | hodd
+    · rw [coeff_eq_zero_of_natDegree_lt ((natDegree_gegenbauer_le lam n).trans_lt hlt)]
+      refine (sum_eq_zero fun k hk => ite_eq_right fun hr => ?_).symm
+      have hk_lt := mem_range.mp hk
+      exact hcond ⟨by omega, ⟨k, by omega⟩⟩
+    · rw [coeff_gegenbauer_eq_zero_of_odd_sub hodd]
+      refine (sum_eq_zero fun k hk => ite_eq_right fun hr => ?_).symm
+      have hk_lt := mem_range.mp hk
+      exact hcond ⟨by omega, ⟨k, by omega⟩⟩
 
 /-- Monic normalization of the `n`-th Gegenbauer polynomial:
-`monicGegenbauer lam n = (n ! / (2 ^ n * (λ)_n)) * C_n^{(λ)}`. -/
+`monicGegenbauer lam n = (n ! / (2 ^ n * (λ)_n)) * C_n^{(λ)}`.
+When `(λ)_n = 0` (e.g. `λ = 0` with `n ≥ 1`, or `λ = -k` with `n > k`), this returns `0` by
+Lean's division-by-zero convention. -/
 noncomputable def monicGegenbauer (lam : R) (n : ℕ) : R[X] :=
   C ((n.factorial : R) / (2 ^ n * (ascPochhammer R n).eval lam)) * gegenbauer lam n
 
@@ -961,8 +876,10 @@ theorem monicGegenbauer_one {lam : R} (hlam : lam ≠ 0) : monicGegenbauer lam 1
   rw [mul_assoc (1 / (2 * lam)), one_div_mul_cancel (mul_ne_zero two_ne_zero hlam), C_1, one_mul]
 
 /-- The monic off-diagonal recurrence coefficient
-`jacobiBeta lam m = (m + 1) * (m + 2 λ) / (4 * (λ + m) * (λ + m + 1))`. -/
-noncomputable def jacobiBeta (lam : R) (m : ℕ) : R :=
+`jacobiBeta lam m = (m + 1) * (m + 2 λ) / (4 * (λ + m) * (λ + m + 1))`.
+Defined without `[CharZero R]`; returns `0` by division by zero when `λ + m = 0`,
+`λ + m + 1 = 0`, or `char R = 2` (where `4 = 0`). -/
+def jacobiBeta (lam : R) (m : ℕ) : R :=
   ((m + 1 : R) * ((m : R) + 2 * lam)) / (4 * (lam + m) * (lam + m + 1))
 
 omit [CharZero R] in
@@ -973,12 +890,10 @@ theorem jacobiBeta_def (lam : R) (m : ℕ) :
 
 omit [CharZero R] in
 private theorem ascPochhammer_ne_zero_of_le {a : R} {k t : ℕ} (hk : k ≤ t)
-    (ht : (ascPochhammer R t).eval a ≠ 0) : (ascPochhammer R k).eval a ≠ 0 := by
-  induction t, hk using Nat.le_induction with
-  | base => exact ht
-  | succ _ _ ih =>
-    rw [ascPochhammer_succ_eval] at ht
-    exact ih (left_ne_zero_of_mul ht)
+    (ht : (ascPochhammer R t).eval a ≠ 0) : (ascPochhammer R k).eval a ≠ 0 := fun h =>
+  ht ((ascPochhammer_eval_eq_zero_iff t a).mpr (by
+    obtain ⟨i, hi, he⟩ := (ascPochhammer_eval_eq_zero_iff k a).mp h
+    exact ⟨i, hi.trans_le hk, he⟩))
 
 /-- Three-term recurrence for monic Gegenbauer polynomials when `(λ)_{m + 2} ≠ 0`:
 `\tilde C_{m + 2}^{(λ)} = X \tilde C_{m + 1}^{(λ)} - jacobiBeta lam m * \tilde C_m^{(λ)}`. -/
@@ -1073,13 +988,12 @@ theorem christoffel_darboux_poly {lam : R} {t : ℕ}
     have hrec_X := natCast_add_two_mul_gegenbauer_add_two lam k
     have hrec_y := congrArg (Polynomial.eval y) (natCast_add_two_mul_gegenbauer_add_two lam k)
     simp only [eval_mul, eval_natCast, eval_sub, eval_C, eval_X] at hrec_y
-    have hy_poly : C (2 * ((k : R) + lam + 1) * y) * C ((gegenbauer lam (k + 1)).eval y) =
-        C (((k + 2 : ℕ) : R) * (gegenbauer lam (k + 2)).eval y) +
-          C (((k : R) + 2 * lam) * (gegenbauer lam k).eval y) := by
-      rw [← C_mul, ← C_add]
-      congr 1
+    have hy_poly := congrArg C (show 2 * ((k : R) + lam + 1) * y *
+          (gegenbauer lam (k + 1)).eval y =
+        ((k + 2 : ℕ) : R) * (gegenbauer lam (k + 2)).eval y +
+          ((k : R) + 2 * lam) * (gegenbauer lam k).eval y by
       push_cast at hrec_y ⊢
-      linear_combination -hrec_y
+      linear_combination -hrec_y)
     have hstep : C (2 * ((k + 1 : R) + lam)) * (X - C y) *
         (C ((gegenbauer lam (k + 1)).eval y) * gegenbauer lam (k + 1)) =
         ((k + 2 : ℕ) : R[X]) * (C ((gegenbauer lam (k + 1)).eval y) * gegenbauer lam (k + 2) -
@@ -1091,27 +1005,26 @@ theorem christoffel_darboux_poly {lam : R} {t : ℕ}
       linear_combination (C ((gegenbauer lam (k + 1)).eval y)) * (-hrec_X) -
         (gegenbauer lam (k + 1)) * hy_poly
     let c := ((k + 1).factorial : R) / (ascPochhammer R (k + 1)).eval (2 * lam)
-    have hc1 : C c * ((k + 2 : ℕ) : R[X]) =
-        C (((k + 2).factorial : R) / (ascPochhammer R (k + 1)).eval (2 * lam)) := by
-      rw [← C_eq_natCast, ← C_mul]
-      congr 1
+    have hc1 := congrArg C (show c * ((k + 2 : ℕ) : R) =
+        ((k + 2).factorial : R) / (ascPochhammer R (k + 1)).eval (2 * lam) by
       dsimp only [c]
       rw [Nat.factorial_succ (k + 1)]
       push_cast
-      ring
-    have hc2 : C c * ((k : R[X]) + 2 * C lam) =
-        C (((k + 1).factorial : R) / (ascPochhammer R k).eval (2 * lam)) := by
-      rw [← C_eq_natCast, ← C_ofNat, ← C_mul, ← C_add, ← C_mul]
-      congr 1
+      ring)
+    have hc2 := congrArg C (show c * ((k : R) + 2 * lam) =
+        ((k + 1).factorial : R) / (ascPochhammer R k).eval (2 * lam) by
       dsimp only [c]
       rw [ascPochhammer_succ_eval, add_comm (2 * lam) (k : R)]
-      field_simp
+      field_simp)
     have hsc := congrArg (C c * ·) hstep
+    simp only [map_mul, map_add, map_natCast, map_ofNat] at hc1 hc2
     rw [mul_sub (C c), ← mul_assoc (C c) ((k + 2 : ℕ) : R[X]), hc1,
       ← mul_assoc (C c) ((k : R[X]) + 2 * C lam), hc2] at hsc
     rw [show ((k + 1).factorial : R) * (((k + 1 : ℕ) : R) + lam) /
         (ascPochhammer R (k + 1)).eval (2 * lam) = c * ((k : R) + 1 + lam) by
-      dsimp only [c]; push_cast; ring]
+      dsimp only [c]
+      push_cast
+      ring]
     simp only [C_mul, C_add, C_ofNat, C_1] at hsc ⊢
     linear_combination hsc
 
@@ -1158,126 +1071,37 @@ theorem christoffel_darboux_confluent {lam : R} {t : ℕ}
       sum_congr rfl fun _ _ => by ring
     _ = _ := by rw [hd]; ring
 
-private def tridiagMatrix {S : Type*} [Zero S] (a c : ℕ → S) (n : ℕ) :
-    Matrix (Fin n) (Fin n) S :=
-  fun i j => if i.val + 1 = j.val then a i.val else if j.val + 1 = i.val then c j.val else 0
-
-private theorem tridiagMatrix_charmatrix_submatrix {S : Type*} [CommRing S] (a c : ℕ → S)
-    {n k : ℕ} (f : Fin k → Fin n) (hf : ∀ i : Fin k, (f i).val = i.val) :
-    (tridiagMatrix a c n).charmatrix.submatrix f f = (tridiagMatrix a c k).charmatrix := by
-  ext i j
-  simp only [Matrix.submatrix_apply]
-  by_cases h : i = j
-  · subst h
-    rw [Matrix.charmatrix_apply_eq, Matrix.charmatrix_apply_eq]
-    simp [tridiagMatrix, hf]
-  · have hne : f i ≠ f j := fun e => h (Fin.ext (by rw [← hf i, ← hf j, e]))
-    rw [Matrix.charmatrix_apply_ne _ _ _ hne, Matrix.charmatrix_apply_ne _ _ _ h]
-    simp [tridiagMatrix, hf]
-
-private theorem tridiagMatrix_charmatrix_apply_zero {S : Type*} [CommRing S] (a c : ℕ → S)
-    {n : ℕ} {i j : Fin n} (h0 : i ≠ j) (h1 : i.val + 1 ≠ j.val) (h2 : j.val + 1 ≠ i.val) :
-    (tridiagMatrix a c n).charmatrix i j = 0 := by
-  rw [Matrix.charmatrix_apply_ne _ _ _ h0]
-  simp [tridiagMatrix, h1, h2]
-
-private theorem charpoly_tridiagMatrix_add_two {S : Type*} [CommRing S] (a c : ℕ → S) (m : ℕ) :
-    (tridiagMatrix a c (m + 2)).charpoly =
-      X * (tridiagMatrix a c (m + 1)).charpoly -
-        C (a m * c m) * (tridiagMatrix a c m).charpoly := by
-  let A := (tridiagMatrix a c (m + 2)).charmatrix
-  let j₀ : Fin (m + 2) := (Fin.last m).castSucc
-  let j₁ : Fin (m + 2) := Fin.last (m + 1)
-  change A.det = _
-  rw [Matrix.det_succ_row A j₁, Finset.sum_eq_add j₁ j₀ (Fin.ne_of_lt (by simp [j₀, j₁])).symm]
-  · have hcp1 : (A.submatrix j₁.succAbove j₁.succAbove).det =
-        (tridiagMatrix a c (m + 1)).charpoly :=
-      congrArg Matrix.det (tridiagMatrix_charmatrix_submatrix a c _ fun _ => by simp [j₁])
-    let B := A.submatrix j₁.succAbove j₀.succAbove
-    have hcol : j₀.succAbove (Fin.last m) = j₁ := by simp [j₀, j₁, Fin.succAbove]
-    have hBdet : B.det = (-C (a m)) * (tridiagMatrix a c m).charpoly := by
-      rw [Matrix.det_succ_column B (Fin.last m), Finset.sum_eq_single (Fin.last m)]
-      · have hv : B (Fin.last m) (Fin.last m) = -C (a m) := by
-          dsimp only [B, A]; rw [Matrix.submatrix_apply, Fin.succAbove_last, hcol,
-            Matrix.charmatrix_apply_ne _ _ _ (Fin.ne_of_lt (by simp [j₁]))]
-          simp [tridiagMatrix, j₁]
-        have hm : B.submatrix (Fin.last m).succAbove (Fin.last m).succAbove =
-            (tridiagMatrix a c m).charmatrix := by
-          change A.submatrix _ (j₀.succAbove ∘ (Fin.last m).succAbove) = _
-          rw [show j₀.succAbove ∘ (Fin.last m).succAbove = j₁.succAbove ∘ (Fin.last m).succAbove by
-            ext i; simp [j₀, j₁, Fin.succAbove, Fin.lt_def]]
-          exact tridiagMatrix_charmatrix_submatrix a c _ fun _ => by simp [j₁]
-        rw [show (-1 : S[X]) ^ ((Fin.last m : ℕ) + (Fin.last m : ℕ)) = 1 by
-          simp [← two_mul, pow_mul], one_mul, hv, hm]; rfl
-      · intro i _ hi
-        have : i.val ≠ m := fun e => hi (Fin.ext e)
-        dsimp only [B, A]
-        rw [Matrix.submatrix_apply, Fin.succAbove_last, hcol,
-          tridiagMatrix_charmatrix_apply_zero _ _ (Fin.ne_of_lt (by simp [j₁]))
-            (by simp [j₁]; omega) (by simp [j₁]; omega), mul_zero, zero_mul]
-      · exact fun h => (h (Finset.mem_univ _)).elim
-    have hdiag : A j₁ j₁ = X := by simp [A, Matrix.charmatrix_apply_eq, tridiagMatrix]
-    have hA0 : A j₁ j₀ = -C (c m) := by
-      dsimp only [A]; rw [Matrix.charmatrix_apply_ne _ _ _ (Fin.ne_of_gt (by simp [j₁, j₀]))]
-      simp [tridiagMatrix, j₁, j₀, show m + 1 + 1 ≠ m by omega]
-    rw [show (-1 : S[X]) ^ ((j₁ : ℕ) + (j₁ : ℕ)) = 1 by simp [← two_mul, pow_mul], one_mul,
-      hdiag, hcp1, show (-1 : S[X]) ^ ((j₁ : ℕ) + (j₀ : ℕ)) = -1 by
-        simp [j₁, j₀, show m + 1 + m = 2 * m + 1 by omega, pow_add, pow_mul],
-      hA0, show (A.submatrix j₁.succAbove j₀.succAbove).det = B.det from rfl, hBdet, C_mul]
-    ring
-  · intro j _ ⟨h1, h0⟩
-    have : j.val ≠ m + 1 ∧ j.val ≠ m := ⟨fun e => h1 (Fin.ext e), fun e => h0 (Fin.ext e)⟩
-    dsimp only [A]
-    rw [tridiagMatrix_charmatrix_apply_zero _ _
-      (Fin.ne_of_gt ((Fin.lt_def).mpr (by simp only [j₁, Fin.val_last]; omega)))
-      (by simp only [j₁, Fin.val_last]; omega) (by simp only [j₁, Fin.val_last]; omega),
-      mul_zero, zero_mul]
-  all_goals exact fun h => (h (Finset.mem_univ _)).elim
-
-/-- Leading `n × n` tridiagonal Jacobi matrix of `monicGegenbauer lam`. -/
-noncomputable def jacobiMatrix (lam : R) (n : ℕ) : Matrix (Fin n) (Fin n) R :=
-  tridiagMatrix (fun _ => 1) (jacobiBeta lam) n
+/-- Leading `n × n` tridiagonal Jacobi matrix of `monicGegenbauer lam`
+(with `0` diagonal, `1` superdiagonal, and `jacobiBeta lam` subdiagonal). -/
+def jacobiMatrix (lam : R) (n : ℕ) : Matrix (Fin n) (Fin n) R :=
+  tridiagonal (fun _ => 1) 0 (jacobiBeta lam) n
 
 omit [CharZero R] in
 /-- Entrywise specification of `jacobiMatrix`. -/
 theorem jacobiMatrix_apply (lam : R) (n : ℕ) (i j : Fin n) :
     jacobiMatrix lam n i j =
-      if i.val + 1 = j.val then 1
+      if i.val = j.val then 0
+      else if i.val + 1 = j.val then 1
       else if j.val + 1 = i.val then jacobiBeta lam j.val
-      else 0 := by conv_lhs => unfold jacobiMatrix tridiagMatrix
+      else 0 := by
+  conv_lhs => unfold jacobiMatrix
+  exact tridiagonal_apply _ _ _ _ _ _
 
-/-- Leading `n × n` symmetric tridiagonal matrix with off-diagonal entries `s : ℕ → R`. -/
-def symJacobiMatrix {S : Type*} [Zero S] (s : ℕ → S) (n : ℕ) : Matrix (Fin n) (Fin n) S :=
-  tridiagMatrix s s n
-
-/-- Entrywise specification of `symJacobiMatrix`. -/
-theorem symJacobiMatrix_apply {S : Type*} [Zero S] (s : ℕ → S) (n : ℕ) (i j : Fin n) :
-    symJacobiMatrix s n i j =
-      if i.val + 1 = j.val then s i.val
-      else if j.val + 1 = i.val then s j.val
-      else 0 := by conv_lhs => unfold symJacobiMatrix tridiagMatrix
-
-/-- `symJacobiMatrix s n` is symmetric for any `s : ℕ → S`. -/
-theorem symJacobiMatrix_isSymm {S : Type*} [Zero S] (s : ℕ → S) (n : ℕ) :
-    (symJacobiMatrix s n).IsSymm := by
-  ext i j
-  rw [Matrix.transpose_apply, symJacobiMatrix_apply, symJacobiMatrix_apply]
-  by_cases h1 : i.val + 1 = j.val <;> by_cases h2 : j.val + 1 = i.val <;>
-    simp only [h1, h2, ↓reduceIte]
-  omega
-
-private theorem charpoly_tridiagMatrix_eq_monicGegenbauer {lam : R} {a c : ℕ → R} {n : ℕ}
+/-- Characteristic polynomial of any zero-diagonal tridiagonal realization `tridiagonal a 0 c n`
+satisfying `a m * c m = jacobiBeta lam m` for `m + 1 < n`. -/
+theorem charpoly_tridiagonal_eq_monicGegenbauer {lam : R} {a c : ℕ → R} {n : ℕ}
     (h : (ascPochhammer R n).eval lam ≠ 0)
     (hac : ∀ m : ℕ, m + 1 < n → a m * c m = jacobiBeta lam m) :
-    (tridiagMatrix a c n).charpoly = monicGegenbauer lam n := by
+    (tridiagonal a 0 c n).charpoly = monicGegenbauer lam n := by
   induction n using Nat.twoStepInduction with
-  | zero => rw [monicGegenbauer_zero]; exact Matrix.charpoly_isEmpty
+  | zero =>
+    rw [monicGegenbauer_zero]
+    exact Matrix.charpoly_isEmpty
   | one =>
-    have h0 : tridiagMatrix a c 1 = 0 := by
-      ext i j; fin_cases i; fin_cases j; simp [tridiagMatrix]
-    rw [monicGegenbauer_one (by simpa using h), h0, Matrix.charpoly_zero, Fintype.card_fin, pow_one]
+    rw [charpoly_tridiagonal_one, Pi.zero_apply, C_0, sub_zero,
+      monicGegenbauer_one (by simpa using h)]
   | more m ih1 ih2 =>
-    rw [charpoly_tridiagMatrix_add_two, hac m (by omega),
+    rw [charpoly_tridiagonal_add_two, Pi.zero_apply, C_0, sub_zero, hac m (by omega),
       ih1 (ascPochhammer_ne_zero_of_le (by omega) h) (fun k hk => hac k (by omega)),
       ih2 (ascPochhammer_ne_zero_of_le (Nat.le_succ _) h) (fun k hk => hac k (by omega)),
       monicGegenbauer_add_two h]
@@ -1285,25 +1109,7 @@ private theorem charpoly_tridiagMatrix_eq_monicGegenbauer {lam : R} {a c : ℕ �
 /-- Characteristic polynomial of `jacobiMatrix lam n` when `(λ)_n ≠ 0`. -/
 theorem charpoly_jacobiMatrix {lam : R} {n : ℕ} (h : (ascPochhammer R n).eval lam ≠ 0) :
     (jacobiMatrix lam n).charpoly = monicGegenbauer lam n :=
-  charpoly_tridiagMatrix_eq_monicGegenbauer h fun _ _ => one_mul _
-
-/-- Characteristic polynomial of `symJacobiMatrix s n` when `(λ)_n ≠ 0` and
-`s m ^ 2 = jacobiBeta lam m`. -/
-theorem charpoly_symJacobiMatrix {lam : R} {s : ℕ → R} {n : ℕ}
-    (h : (ascPochhammer R n).eval lam ≠ 0)
-    (hs : ∀ m : ℕ, m + 1 < n → s m ^ 2 = jacobiBeta lam m) :
-    (symJacobiMatrix s n).charpoly = monicGegenbauer lam n :=
-  charpoly_tridiagMatrix_eq_monicGegenbauer h fun m hm => by rw [← sq]; exact hs m hm
-
-private theorem sum_fin_ite_val {S : Type*} [AddCommMonoid S] (n k : ℕ) (f : ℕ → S) :
-    (∑ j : Fin n, if j.val = k then f j.val else 0) = if k < n then f k else 0 := by
-  by_cases h : k < n
-  · rw [ite_eq_left h, sum_eq_single ⟨k, h⟩]
-    · simp
-    · exact fun j _ hj => ite_eq_right fun e => hj (Fin.ext e)
-    · exact fun hnot => (hnot (Finset.mem_univ _)).elim
-  · rw [ite_eq_right h]
-    exact sum_eq_zero fun j _ => ite_eq_right fun e => h (by have := j.isLt; omega)
+  charpoly_tridiagonal_eq_monicGegenbauer h fun _ _ => one_mul _
 
 /-- Action of `jacobiMatrix lam n` on `(monicGegenbauer lam i).eval x`. -/
 theorem jacobiMatrix_mulVec_monicGegenbauer {lam : R} {n : ℕ}
@@ -1311,48 +1117,28 @@ theorem jacobiMatrix_mulVec_monicGegenbauer {lam : R} {n : ℕ}
     (jacobiMatrix lam n).mulVec (fun j => (monicGegenbauer lam j.val).eval x) i =
       x * (monicGegenbauer lam i.val).eval x -
         (if i.val + 1 = n then (monicGegenbauer lam n).eval x else 0) := by
-  rw [Matrix.mulVec, dotProduct]
-  have hcol (j : Fin n) :
-      jacobiMatrix lam n i j * (monicGegenbauer lam j.val).eval x =
-        (if j.val = i.val + 1 then (monicGegenbauer lam j.val).eval x else 0) +
-          (if j.val + 1 = i.val then
-            jacobiBeta lam j.val * (monicGegenbauer lam j.val).eval x else 0) := by
-    rw [jacobiMatrix_apply]
-    by_cases h1 : i.val + 1 = j.val
-    · rw [ite_eq_left h1, ite_eq_left h1.symm, ite_eq_right (by omega : j.val + 1 ≠ i.val),
-        one_mul, add_zero]
-    · by_cases h2 : j.val + 1 = i.val
-      · rw [ite_eq_right h1, ite_eq_left h2, ite_eq_right (Ne.symm h1), ite_eq_left h2, zero_add]
-      · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right (Ne.symm h1), ite_eq_right h2,
-          zero_mul, add_zero]
-  have hsub :
-      ∑ j : Fin n, (if j.val + 1 = i.val then
-          jacobiBeta lam j.val * (monicGegenbauer lam j.val).eval x else 0) =
-        if 0 < i.val then
-          jacobiBeta lam (i.val - 1) * (monicGegenbauer lam (i.val - 1)).eval x else 0 := by
-    by_cases hpos : 0 < i.val
-    · simp_rw [show ∀ j : Fin n, (j.val + 1 = i.val) ↔ (j.val = i.val - 1) by intro; omega]
-      rw [sum_fin_ite_val (f := fun k => jacobiBeta lam k * (monicGegenbauer lam k).eval x),
-        ite_eq_left hpos, ite_eq_left (by omega : i.val - 1 < n)]
-    · rw [ite_eq_right hpos]; exact sum_eq_zero fun j _ => ite_eq_right (by omega)
-  simp_rw [hcol, sum_add_distrib, sum_fin_ite_val (f := fun k => (monicGegenbauer lam k).eval x),
-    hsub]
+  change (tridiagonal (fun _ => 1) 0 (jacobiBeta lam) n).mulVec
+      (fun j => (monicGegenbauer lam j.val).eval x) i = _
+  rw [tridiagonal_mulVec (u := fun k => (monicGegenbauer lam k).eval x),
+    Pi.zero_apply, zero_mul, zero_add]
   cases hi : i.val with
   | zero =>
     have hlam : lam ≠ 0 := by simpa using ascPochhammer_ne_zero_of_le (show 1 ≤ n by omega) h
     rw [ite_eq_right (lt_irrefl 0), add_zero, monicGegenbauer_zero, eval_one, mul_one]
     by_cases h1n : 1 < n
     · rw [ite_eq_left h1n, ite_eq_right (by omega : ¬(0 + 1 = n)), monicGegenbauer_one hlam,
-        eval_X, sub_zero]
+        eval_X, one_mul, sub_zero]
     · have hn1 : n = 1 := by omega
-      subst hn1; rw [monicGegenbauer_one hlam, eval_X]; simp
+      subst hn1
+      rw [ite_eq_right (lt_irrefl 1), monicGegenbauer_one hlam, eval_X]
+      simp
   | succ m =>
     have hrec := congrArg (Polynomial.eval x)
       (monicGegenbauer_add_two (ascPochhammer_ne_zero_of_le (by omega : m + 2 ≤ n) h))
     simp only [eval_sub, eval_mul, eval_X, eval_C] at hrec
     rw [ite_eq_left (Nat.succ_pos m), Nat.add_sub_cancel]
     by_cases hlt : m + 1 + 1 < n
-    · rw [ite_eq_left hlt, ite_eq_right (by omega : ¬(m + 1 + 1 = n)), sub_zero]
+    · rw [ite_eq_left hlt, ite_eq_right (by omega : ¬(m + 1 + 1 = n)), one_mul, sub_zero]
       linear_combination hrec
     · have hmn : m + 1 + 1 = n := by omega
       rw [ite_eq_right hlt, ite_eq_left hmn, show n = m + 2 by omega, zero_add]
@@ -1368,29 +1154,46 @@ theorem jacobiMatrix_mulVec_of_eval_eq_zero {lam x : R} {n : ℕ}
   simp [monicGegenbauer_def, hx]
 
 omit [CharZero R] in
-/-- Diagonal intertwining `D * symJacobiMatrix s n = jacobiMatrix lam n * D` when
+/-- Diagonal intertwining `D * tridiagonal s 0 s n = jacobiMatrix lam n * D` when
 `s m ^ 2 = jacobiBeta lam m`, with `D = diagonal (fun i => ∏ j ∈ range i.val, s j)`. -/
-theorem diagonal_mul_symJacobiMatrix {lam : R} {s : ℕ → R} {n : ℕ}
+theorem diagonal_mul_tridiagonal_jacobiMatrix {lam : R} {s : ℕ → R} {n : ℕ}
     (hs : ∀ m : ℕ, m + 1 < n → s m ^ 2 = jacobiBeta lam m) :
-    Matrix.diagonal (fun i : Fin n => ∏ j ∈ range i.val, s j) * symJacobiMatrix s n =
+    Matrix.diagonal (fun i : Fin n => ∏ j ∈ range i.val, s j) * tridiagonal s 0 s n =
       jacobiMatrix lam n * Matrix.diagonal (fun i : Fin n => ∏ j ∈ range i.val, s j) := by
-  ext i j
-  rw [Matrix.diagonal_mul, Matrix.mul_diagonal, symJacobiMatrix_apply, jacobiMatrix_apply]
-  by_cases h1 : i.val + 1 = j.val
-  · rw [ite_eq_left h1, ite_eq_left h1, ← h1, prod_range_succ, one_mul]
-  · by_cases h2 : j.val + 1 = i.val
-    · rw [ite_eq_right h1, ite_eq_left h2, ite_eq_right h1, ite_eq_left h2, ← h2, prod_range_succ,
-        mul_assoc, ← sq, hs j.val (by omega), mul_comm]
-    · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h1, ite_eq_right h2, mul_zero, zero_mul]
+  have h1 := diagonal_mul_tridiagonal (fun _ : ℕ => (1 : R)) 0 s s n
+  simp only [mul_one] at h1
+  rw [h1]
+  refine congrArg (· * Matrix.diagonal (fun i : Fin n => ∏ j ∈ range i.val, s j)) ?_
+  refine tridiagonal_congr (fun _ _ => rfl) (fun _ _ => rfl) fun m hm => ?_
+  rw [← sq]
+  exact hs m hm
 
 end FieldCharZero
 
-private example : gegenbauer (3 : ℚ) 2 = C 24 * X ^ 2 - C 3 := by rw [gegenbauer_two]; norm_num
+section OrderedField
 
-private example :
-    (1 - X ^ 2) * derivative (derivative (gegenbauer (5 : ℚ) 3)) -
-      C (2 * (5 : ℚ) + 1) * X * derivative (gegenbauer (5 : ℚ) 3) +
-      C ((3 : ℚ) * (3 + 2 * 5)) * gegenbauer (5 : ℚ) 3 = 0 := by
-  simpa only [Nat.cast_ofNat] using gegenbauer_ode (5 : ℚ) 3
+variable {R : Type*} [Field R] [PartialOrder R] [IsStrictOrderedRing R]
+
+/-- For `0 < λ`, `gegenbauer lam n` has leading coefficient `2 ^ n * (λ)_n / n !`. -/
+theorem leadingCoeff_gegenbauer_of_pos {lam : R} (hlam : 0 < lam) (n : ℕ) :
+    (gegenbauer lam n).leadingCoeff = 2 ^ n * (ascPochhammer R n).eval lam / (n.factorial : R) :=
+  leadingCoeff_gegenbauer (ascPochhammer_pos n lam hlam).ne'
+
+end OrderedField
+
+-- Boundary checks: explicit `λ = 3` quadratic and degenerate `λ = -1` / `λ = 0` witnesses.
+private example : gegenbauer (3 : ℚ) 2 = C 24 * X ^ 2 - C 3 := by
+  rw [gegenbauer_two]
+  norm_num
+
+private example : gegenbauer (-1 : ℚ) 2 = 1 ∧ (ascPochhammer ℚ 2).eval (-1 : ℚ) = 0 := by
+  constructor
+  · rw [gegenbauer_two]
+    norm_num
+  · rw [ascPochhammer_succ_eval, ascPochhammer_one]
+    norm_num
+
+private example : monicGegenbauer (0 : ℚ) 2 = 0 ∧ jacobiBeta (0 : ℚ) 0 = 0 := by
+  simp [monicGegenbauer_def, jacobiBeta_def]
 
 end Cslib.ForMathlib.Polynomial.Gegenbauer
