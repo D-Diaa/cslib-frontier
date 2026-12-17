@@ -5478,6 +5478,15 @@ Robin Hanson.
 *The Journal of Prediction Markets* 1(1), 3–15, 2007 (bibliography key `Hanson2007`). https://doi.org/10.5750/jpm.v1i1.417 . Bibliographic metadata checked via DOI/catalogue records and cross-referenced in [pennocksami07](#pennocksami07), §26.4.1; the journal full text was not directly inspected, so internal theorem and page locators are marked `unverified` in the results registry.
 Cited at paper level in [LMSR.lean](../CslibFrontier/GameTheory/PredictionMarket/LMSR.lean) for Hanson's logarithmic market scoring rule cost-function formulation (`lmsrCost`, `lmsrPrice`) and `b * log |Ω|` worst-case loss bound.
 
+<a id="hardywright2008"></a>
+## hardywright2008
+
+Godfrey Harold Hardy and Edward Maitland Wright.
+*An Introduction to the Theory of Numbers*, 6th edition, Oxford University Press, Oxford, 2008 (bibliography key `HardyWright2008`).
+Bibliographic metadata only (`references.bib`).
+The full text was not inspected locally in this pass, so no internal theorem, section, or page locators are claimed.
+Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) as a standard textbook exposition of Mertens' first, second, and third prime-number theorems.
+
 <a id="harpeledindykmotwani12"></a>
 ## harpeledindykmotwani12
 
@@ -8288,6 +8297,17 @@ DOI: [10.1145/359460.359473](https://doi.org/10.1145/359460.359473).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally and no numbered result is claimed.
 Cited by [MerklePuzzles.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/MerklePuzzles.lean) and [Concrete.lean](../CslibFrontier/Crypto/Computational/KeyExchange/RandomOracle/Concrete.lean) (unregistered milestones toward `#13735`: random-oracle-model tag/key birthday-collision formulation — distinct from Merkle 1978's original symmetric-cipher puzzle construction — as an explicit `ROMKeyAgreement` protocol with honest agreement bound `≥ 1 / 2` for `N ≤ q ^ 2`, `≤ t / N` transcript-aware ROR security in `Game.IndistinguishableWithin`, dyadic asymptotic recovery, rate sharpness, and `q^2`-query break refutations; citation metadata only).
 
+<a id="mertens1874"></a>
+## mertens1874
+
+Franz Mertens.
+"Ein Beitrag zur analytischen Zahlentheorie."
+*Journal für die reine und angewandte Mathematik* 78, 46–62, 1874 (bibliography key `Mertens1874`).
+DOI: [10.1515/crll.1874.78.46](https://doi.org/10.1515/crll.1874.78.46).
+Bibliographic metadata only (`references.bib`).
+The 1874 journal text was not inspected locally in this pass, so no internal equation, section, or page locators are claimed.
+Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) for Mertens' first, second, and third theorems (`mertens_first`, `mertens_second`, `mertens_third_log`, `mertens_third_bounds`, `tendsto_log_mul_prod_primesLE_one_sub_inv`).
+
 <a id="metcalfburton2011"></a>
 ## metcalfburton2011
 
@@ -8528,6 +8548,16 @@ H. L. Montgomery and R. C. Vaughan.
 DOI: [10.1112/jlms/s2-8.1.73](https://doi.org/10.1112/jlms/s2-8.1.73).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
 Cited in [HilbertInequality.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/HilbertInequality.lean), [Additive.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Additive.lean), [Multiplicative.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Multiplicative.lean), and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for Hilbert's inequality, the periodic Hilbert inequality, the `N + δ⁻¹` additive large sieve, and the Dirichlet polynomial uniform-spacing mean-value bound.
+
+<a id="montgomeryvaughan2007"></a>
+## montgomeryvaughan2007
+
+Hugh L. Montgomery and Robert C. Vaughan.
+*Multiplicative Number Theory I: Classical Theory*.
+Cambridge Studies in Advanced Mathematics, Vol. 97, Cambridge University Press, Cambridge, 2007 (bibliography key `MontgomeryVaughan2007`).
+Bibliographic metadata only (`references.bib`).
+The full text was not inspected locally in this pass, so no internal chapter, theorem, or page locators are claimed.
+Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) for the analytic `ζ(s)` and Abel-summation treatment of Mertens' estimates and the Meissel–Mertens constant.
 
 <a id="moore05"></a>
 ## moore05
