@@ -36,15 +36,16 @@ that `bw16MinShell` is a spherical `7`-design and fails to form a spherical `8`-
 ## Main definitions
 
 * `Cslib.ForMathlib.ZLattice.bw16MinShell`: explicit `4320`-vector norm-`√8` configuration in
-  `ℝ^16` corresponding to the minimal vectors of `√2 · BW_{16}`.
+  `ℝ^16` corresponding to the minimal vectors of `√2 · BW_{16}` (interface lemmas:
+  `Cslib.ForMathlib.ZLattice.mem_bw16MinShell_iff`,
+  `Cslib.ForMathlib.ZLattice.bw16MinShell_nonempty`).
 
 ## Main results
 
-* `Cslib.ForMathlib.ZLattice.mem_bw16MinShell_iff`, `Cslib.ForMathlib.ZLattice.bw16MinShell_card`,
-  `Cslib.ForMathlib.ZLattice.bw16MinShell_nonempty`,
+* `Cslib.ForMathlib.ZLattice.bw16MinShell_card`,
   `Cslib.ForMathlib.ZLattice.mem_bw16MinShell_norm`,
-  `Cslib.ForMathlib.ZLattice.bw16MinShell_neg_mem`: membership, cardinality `4320`, norm `√8`, and
-  antipodality of `bw16MinShell`.
+  `Cslib.ForMathlib.ZLattice.bw16MinShell_neg_mem`: cardinality `4320`, norm `√8`, and antipodality
+  of `bw16MinShell`.
 * `Cslib.ForMathlib.ZLattice.isSphericalDesign_bw16MinShell`: `bw16MinShell` is a spherical
   `7`-design (intermediate finite-configuration step toward `BW_{16}`).
 * `Cslib.ForMathlib.ZLattice.not_isSphericalDesign_bw16MinShell_eight`: `bw16MinShell` fails to
@@ -388,8 +389,8 @@ private theorem sum_bw16MinShell_tuple {k : ℕ} (hk1 : 1 ≤ k) (hk3 : k ≤ 3)
 
 /-- Intermediate finite-configuration step (a step toward the spherical `7`-design property of
 `BW_{16}`, after [Venkov2001] and [DelsarteGoethalsSeidel1977]; `IsZLattice`, `ZLattice.minimum`,
-all-shell results, and registration are tracked in #17876): the explicit `4320`-vector norm-`√8`
-configuration `bw16MinShell` in `ℝ^16` is a spherical `7`-design. -/
+all-shell results, and registration are tracked in #17876, and not the cited result): the explicit
+`4320`-vector norm-`√8` configuration `bw16MinShell` in `ℝ^16` is a spherical `7`-design. -/
 theorem isSphericalDesign_bw16MinShell : IsSphericalDesign bw16MinShell 7 :=
   isSphericalDesign_of_even_tuple_factor bw16MinShell bw16MinShell_nonempty (Real.sqrt 8)
     (Real.sqrt_pos.mpr (by norm_num)) (fun _ hv => mem_bw16MinShell_norm hv)

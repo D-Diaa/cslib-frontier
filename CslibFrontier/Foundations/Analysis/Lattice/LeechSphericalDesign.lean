@@ -14,6 +14,8 @@ public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.Data.ZMod.Basic
 
 import CslibFrontier.Foundations.Data.BitString.ZModTwo
+import CslibFrontier.Foundations.Data.Code.CosetWeight
+import CslibFrontier.Foundations.Data.Finset.CardAddOne
 import CslibFrontier.Foundations.Data.ZMod.Two
 import CslibFrontier.Foundations.Geometry.Euclidean.TupleShellAveraging
 import Mathlib.Tactic.IntervalCases
@@ -36,16 +38,16 @@ extremality/tightness, and not the full cited lattice endpoint — tracked in #1
 ## Main definitions
 
 * `Cslib.ForMathlib.ZLattice.leechMinShell`: explicit `196560`-vector norm-`√32` configuration in
-  `ℝ^24` corresponding to the minimal vectors of `√8 · Λ_{24}`.
+  `ℝ^24` corresponding to the minimal vectors of `√8 · Λ_{24}` (interface lemmas:
+  `Cslib.ForMathlib.ZLattice.mem_leechMinShell_iff`,
+  `Cslib.ForMathlib.ZLattice.leechMinShell_nonempty`).
 
 ## Main results
 
-* `Cslib.ForMathlib.ZLattice.mem_leechMinShell_iff`,
-  `Cslib.ForMathlib.ZLattice.leechMinShell_card`,
-  `Cslib.ForMathlib.ZLattice.leechMinShell_nonempty`,
+* `Cslib.ForMathlib.ZLattice.leechMinShell_card`,
   `Cslib.ForMathlib.ZLattice.mem_leechMinShell_norm`,
-  `Cslib.ForMathlib.ZLattice.leechMinShell_neg_mem`: membership, cardinality `196560`, norm `√32`,
-  and antipodality of `leechMinShell`.
+  `Cslib.ForMathlib.ZLattice.leechMinShell_neg_mem`: cardinality `196560`, norm `√32`, and
+  antipodality of `leechMinShell`.
 * `Cslib.ForMathlib.ZLattice.isSphericalDesign_leechMinShell`: `leechMinShell` is a spherical
   `11`-design (intermediate finite-configuration step toward `Λ_{24}`).
 * `Cslib.ForMathlib.ZLattice.not_isSphericalDesign_leechMinShell_twelve`: `leechMinShell` fails to
@@ -246,19 +248,14 @@ private theorem sum_golay_prod_signVal {S : Finset (Fin 24)} (hS : S.card ≤ 11
       rw [prod_signVal_bitEquiv_eq, ← hdot c₀, ite_eq_right hc₀_ne]
     have hshift : (∑ c ∈ golayCodewords, ∏ j ∈ S, signVal (bitEquiv (c j))) =
         -(∑ c ∈ golayCodewords, ∏ j ∈ S, signVal (bitEquiv (c j))) := by
-      conv_lhs =>
-        rw [← Finset.sum_bijective (fun c => c₀ + c)
-          ⟨fun _ _ h => add_left_cancel h, fun c => ⟨c₀ + c, funext fun i => by
-            simp only [Pi.add_apply]; rw [← add_assoc, CharTwo.add_self_eq_zero, zero_add]⟩⟩
-          (fun c => ⟨fun hc => mem_golayCodewords.mpr
-              (extBinaryGolay24.add_mem hc₀G (mem_golayCodewords.mp hc)),
-            fun hc => by
-              have hc' := extBinaryGolay24.add_mem hc₀G (mem_golayCodewords.mp hc)
-              have hcc : c₀ + (c₀ + c) = c := funext fun i => by
-                simp only [Pi.add_apply]; rw [← add_assoc, CharTwo.add_self_eq_zero, zero_add]
-              exact mem_golayCodewords.mpr (hcc ▸ hc')⟩)
-          fun _ _ => rfl]
-      simp_rw [Pi.add_apply, signVal_bitEquiv_add, Finset.prod_mul_distrib, hc₀_val, neg_one_mul,
+      have hadd := Cslib.Code.sum_filter_mem_add extBinaryGolay24.toAddSubgroup
+        (fun c => ∏ j ∈ S, signVal (bitEquiv (c j))) hc₀G
+      have hgolay : golayCodewords = Finset.univ.filter (· ∈ extBinaryGolay24.toAddSubgroup) := by
+        ext c
+        simp [golayCodewords]
+      rw [hgolay]
+      conv_lhs => rw [← hadd]
+      simp_rw [Pi.add_apply, signVal_bitEquiv_add, Finset.prod_mul_distrib, hc₀_val, mul_neg_one,
         Finset.sum_neg_distrib]
     linarith
 
@@ -491,15 +488,17 @@ private theorem sum_neg_three_pow_odd_octad {k : ℕ} (hk5 : k ≤ 5) {f : Fin (
       4096 * ∑ i₀ : Fin 24, (-3 : ℝ) ^ (Finset.univ.filter fun t => f t = i₀).card) = 0 := by
   set O := Finset.univ.filter fun i : Fin 24 => Odd (Finset.univ.filter fun t => f t = i).card
   let cnt : Fin 24 → ℕ := fun i => (Finset.univ.filter fun t => f t = i).card
-  let b : Fin 24 → ℕ := fun i => (cnt i - if i ∈ O then 1 else 0) / 2
+  let b : Fin 24 → ℕ := fun i => cnt i / 2
   have hO8 : O.card = 8 := card_mem_golayOctads hO
   have hcnt_rel : ∀ i : Fin 24, cnt i = 2 * b i + (if i ∈ O then 1 else 0) := fun i => by
     by_cases hiO : i ∈ O
-    · obtain ⟨r, hr⟩ := (Finset.mem_filter.mp hiO).right
-      simp only [b, cnt, hiO, ↓reduceIte] at hr ⊢; omega
-    · obtain ⟨r, hr⟩ := Nat.not_odd_iff_even.mp (by simpa only [O, cnt, Finset.mem_filter,
-        Finset.mem_univ, true_and] using hiO)
-      simp only [b, cnt, hiO, ↓reduceIte, Nat.sub_zero] at hr ⊢; omega
+    · have : cnt i % 2 = 1 := Nat.odd_iff.mp (Finset.mem_filter.mp hiO).2
+      simp only [ite_eq_left hiO, b]
+      omega
+    · have : cnt i % 2 ≠ 1 := fun h =>
+        hiO (Finset.mem_filter.mpr ⟨Finset.mem_univ _, Nat.odd_iff.mpr h⟩)
+      simp only [ite_eq_right hiO, b]
+      omega
   have hsum_b : ∑ i : Fin 24, b i = k - 4 ∧ 4 ≤ k := by
     have hsum_all : ∑ i : Fin 24, cnt i = 2 * k := by
       simpa only [cnt, Finset.card_univ, Fintype.card_fin] using (Finset.card_eq_sum_card_fiberwise
@@ -514,37 +513,34 @@ private theorem sum_neg_three_pow_odd_octad {k : ℕ} (hk5 : k ≤ 5) {f : Fin (
     (Finset.single_le_sum (fun _ _ => Nat.zero_le _) (Finset.mem_univ i)).trans (by omega)
   have hsum_lin : (∑ i : Fin 24, (-3 : ℝ) ^ cnt i) =
       (-8 : ℝ) + ∑ i : Fin 24, (if i ∈ O then (-24 : ℝ) else 8) * (b i : ℝ) := by
-    have hterm : ∀ i : Fin 24, (-3 : ℝ) ^ cnt i =
-        (if i ∈ O then (-3 : ℝ) else 1) + (if i ∈ O then (-24 : ℝ) else 8) * (b i : ℝ) :=
-      fun i => by
-        have := hb_le1 i; rw [hcnt_rel i]
-        by_cases hiO : i ∈ O <;> interval_cases b i <;> simp [hiO] <;> norm_num
-    rw [Finset.sum_congr rfl fun i _ => hterm i, Finset.sum_add_distrib, show
-        (∑ i : Fin 24, if i ∈ O then (-3 : ℝ) else 1) = -8 by
-          rw [Finset.sum_ite, Finset.sum_const, Finset.sum_const, Finset.filter_not,
-            Finset.filter_mem_eq_inter, Finset.univ_inter,
-            Finset.card_sdiff_of_subset (Finset.subset_univ _), Finset.card_univ, Fintype.card_fin,
-            hO8, nsmul_eq_mul, nsmul_eq_mul]
-          norm_num]
+    have hterm : ∀ i : Fin 24, (-3 : ℝ) ^ cnt i = (if i ∈ O then (-3 : ℝ) else 1) +
+        (if i ∈ O then (-24 : ℝ) else 8) * (b i : ℝ) := fun i => by
+      have hb1 := hb_le1 i
+      rw [hcnt_rel i]
+      by_cases hiO : i ∈ O <;> interval_cases b i <;> simp [hiO] <;> norm_num
+    have hconst : (∑ i : Fin 24, if i ∈ O then (-3 : ℝ) else 1) = -8 := by
+      simp [Finset.sum_ite, Finset.filter_not,
+        Finset.card_sdiff_of_subset (Finset.subset_univ _), hO8]
+      norm_num
+    rw [Finset.sum_congr rfl fun i _ => hterm i, Finset.sum_add_distrib, hconst]
   by_cases hsub : ∀ t, f t ∈ O
   · have hb_notO : ∀ i ∉ O, b i = 0 := fun i hiO => by
-      have h0 : cnt i = 0 := Finset.card_eq_zero.mpr
-        (Finset.filter_eq_empty_iff.mpr fun t _ (h : f t = i) => hiO (h ▸ hsub t))
-      have hc := hcnt_rel i; rw [h0, ite_eq_right hiO] at hc; omega
+      simp [b, cnt, Finset.filter_eq_empty_iff.mpr fun t _ (h : f t = i) => hiO (h ▸ hsub t)]
     rw [ite_eq_left hsub, hsum_lin,
       Finset.sum_congr rfl (g := fun i => (-24 : ℝ) * (b i : ℝ)) (fun i _ => by
         by_cases hiO : i ∈ O <;> [simp [hiO]; simp [hiO, hb_notO i hiO]]),
       ← Finset.mul_sum, ← Nat.cast_sum, hb_sum]
-    rcases (by omega : k = 4 ∨ k = 5) with hk4_eq | hk5_eq <;> [rw [hk4_eq]; rw [hk5_eq]] <;>
-      norm_num
+    rcases (by omega : k = 4 ∨ k = 5) with rfl | rfl <;> norm_num
   · obtain ⟨t₀, ht₀⟩ := not_forall.mp hsub
-    have hpos : 0 < cnt (f t₀) :=
-      Finset.card_pos.mpr ⟨t₀, Finset.mem_filter.mpr ⟨Finset.mem_univ _, rfl⟩⟩
     have hbf : b (f t₀) = 1 := by
-      have := hb_le1 (f t₀); have hc0 := hcnt_rel (f t₀); simp [ht₀] at hc0; omega
-    have hbj : ∀ i, i ≠ f t₀ → b i = 0 := fun i hi => Finset.sum_eq_zero_iff.mp
-      (by rw [← Finset.add_sum_erase Finset.univ b (Finset.mem_univ (f t₀)), hbf] at hb_sum; omega)
-      i (Finset.mem_erase.mpr ⟨hi, Finset.mem_univ _⟩)
+      have hpos : 0 < cnt (f t₀) :=
+        Finset.card_pos.mpr ⟨t₀, Finset.mem_filter.mpr ⟨Finset.mem_univ _, rfl⟩⟩
+      have hb1 := hb_le1 (f t₀)
+      have hc0 : cnt (f t₀) = 2 * b (f t₀) := by simpa [ht₀] using hcnt_rel (f t₀)
+      omega
+    have hbj : ∀ i, i ≠ f t₀ → b i = 0 := fun i hi => by
+      rw [← Finset.add_sum_erase Finset.univ b (Finset.mem_univ (f t₀)), hbf] at hb_sum
+      exact Finset.sum_eq_zero_iff.mp (by omega) i (Finset.mem_erase.mpr ⟨hi, Finset.mem_univ _⟩)
     rw [ite_eq_right hsub, zero_add, hsum_lin, Finset.sum_eq_single (f t₀)
         (fun i _ hi => by simp [hbj i hi]) fun h => absurd (Finset.mem_univ _) h]
     simp [ht₀, hbf]
@@ -579,7 +575,8 @@ private theorem sum_neg_three_pow_even {k : ℕ} {f : Fin (2 * k) → Fin 24}
 private theorem sum_nine_pow_of_sum_eq_card_add_one {S : Finset (Fin 24)} (a : Fin 24 → ℕ)
     (hpos : ∀ i ∈ S, 1 ≤ a i) (hsum : ∑ i ∈ S, a i = S.card + 1) :
     (∑ i ∈ S, (9 : ℝ) ^ a i) = 81 + 9 * ((S.card : ℝ) - 1) := by
-  obtain ⟨j, hj, hj2, hrest⟩ := exists_eq_two_of_sum_eq_card_add_one hpos hsum
+  obtain ⟨j, hj, hj2, hrest⟩ :=
+    Cslib.ForMathlib.Finset.exists_eq_two_of_sum_eq_card_add_one hpos hsum
   rw [← Finset.add_sum_erase S (fun i => (9 : ℝ) ^ a i) hj, hj2,
     Finset.sum_congr rfl fun i hi => by rw [hrest i hi, pow_one], Finset.sum_const,
     Finset.card_erase_of_mem hj, nsmul_eq_mul, Nat.cast_sub (Finset.card_pos.mpr ⟨j, hj⟩),
@@ -701,8 +698,8 @@ private theorem sum_leechMinShell_tuple {k : ℕ} (hk1 : 1 ≤ k) (hk5 : k ≤ 5
 
 /-- Intermediate finite-configuration step (a step toward the spherical `11`-design property of
 `Λ_{24}`, after [Venkov2001] and [DelsarteGoethalsSeidel1977]; `IsZLattice`, `ZLattice.minimum`,
-all-shell results, and registration are tracked in #17876): the explicit `196560`-vector
-norm-`√32` configuration `leechMinShell` in `ℝ^24` is a spherical `11`-design. -/
+all-shell results, and registration are tracked in #17876, and not the cited result): the explicit
+`196560`-vector norm-`√32` configuration `leechMinShell` in `ℝ^24` is a spherical `11`-design. -/
 theorem isSphericalDesign_leechMinShell : IsSphericalDesign leechMinShell 11 :=
   isSphericalDesign_of_even_tuple_factor leechMinShell leechMinShell_nonempty (Real.sqrt 32)
     (Real.sqrt_pos.mpr (by norm_num)) (fun _ hv => mem_leechMinShell_norm hv)
