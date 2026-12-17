@@ -286,6 +286,8 @@ theorem dyadicBlock_pairwiseDisjoint (U M : ℕ) :
   · have hpow : 2 ^ (j₂ + 1) ≤ 2 ^ j₁ := Nat.pow_le_pow_right (by decide) hgt
     omega
 
+/-- The dyadic blocks `dyadicBlock U M j` for `j ∈ Icc (Nat.log 2 (U + 1)) (Nat.log 2 M)`
+partition `Ioc U M`. -/
 theorem biUnion_dyadicBlock_eq_Ioc (U M : ℕ) :
     (Icc (Nat.log 2 (U + 1)) (Nat.log 2 M)).biUnion (dyadicBlock U M) = Ioc U M := by
   ext m
@@ -310,6 +312,8 @@ theorem dyadicBlock_right_le_double (U M j : ℕ) :
   have h2 : min M (2 * P - 1) ≤ 2 * P := by omega
   exact h2.trans (Nat.mul_le_mul_left 2 h1)
 
+/-- Splits a sum over `Ioc U M` into dyadic block sums over
+`j ∈ Icc (Nat.log 2 (U + 1)) (Nat.log 2 M)`. -/
 theorem sum_Ioc_eq_sum_dyadic {M' : Type*} [AddCommMonoid M'] (U M : ℕ) (F : ℕ → M') :
     ∑ m ∈ Ioc U M, F m =
       ∑ j ∈ Icc (Nat.log 2 (U + 1)) (Nat.log 2 M), ∑ m ∈ dyadicBlock U M j, F m := by

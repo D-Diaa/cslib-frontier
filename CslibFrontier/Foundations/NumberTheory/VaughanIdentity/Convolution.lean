@@ -189,6 +189,7 @@ theorem vaughanTypeIICoeff_apply_of_ne_one {R : Type*} [Ring R] (V : ℕ) {k : �
     Finset.sum_filter]
   simp [truncLe_apply]
 
+/-- Pointwise upper bound `|vaughanVonMangoldtTypeICoeff U V n| ≤ Real.log n`. -/
 theorem abs_vaughanVonMangoldtTypeICoeff_le_log (U V n : ℕ) :
     |vaughanVonMangoldtTypeICoeff U V n| ≤ Real.log n := by
   rw [vaughanVonMangoldtTypeICoeff_apply, abs_neg, ArithmeticFunction.mul_apply]
@@ -212,6 +213,7 @@ theorem abs_vaughanVonMangoldtTypeICoeff_le_log (U V n : ℕ) :
     _ = ∑ d ∈ n.divisors, Λ d := Nat.sum_divisorsAntidiagonal (fun d _ => Λ d)
     _ = Real.log n := vonMangoldt_sum
 
+/-- Pointwise upper bound `|vaughanMoebiusTypeICoeff (R := ℝ) U V n| ≤ n.divisors.card`. -/
 theorem abs_vaughanMoebiusTypeICoeff_le_card_divisors (U V n : ℕ) :
     |vaughanMoebiusTypeICoeff (R := ℝ) U V n| ≤ (n.divisors.card : ℝ) := by
   rw [vaughanMoebiusTypeICoeff_apply, abs_neg, ArithmeticFunction.mul_apply]
@@ -234,6 +236,7 @@ theorem abs_vaughanMoebiusTypeICoeff_le_card_divisors (U V n : ℕ) :
         rw [Nat.sum_divisorsAntidiagonal (fun _ _ => (1 : ℝ)), Finset.sum_const, nsmul_eq_mul,
           mul_one]
 
+/-- Pointwise upper bound `|vaughanTypeIICoeff (R := ℝ) V k| ≤ k.divisors.card`. -/
 theorem abs_vaughanTypeIICoeff_le_card_divisors (V k : ℕ) :
     |vaughanTypeIICoeff (R := ℝ) V k| ≤ (k.divisors.card : ℝ) := by
   rw [vaughanTypeIICoeff_apply, coe_zeta_mul_apply]

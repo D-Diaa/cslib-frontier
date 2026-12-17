@@ -13,7 +13,6 @@ public import Mathlib.Analysis.Normed.Group.AddCircle
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.NumberTheory.ArithmeticFunction.VonMangoldt
 
-import CslibFrontier.Foundations.Algebra.BigOperators.Intervals
 import CslibFrontier.Foundations.NumberTheory.Harmonic
 import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.Bilinear
 import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.DivisorMoments
@@ -297,14 +296,9 @@ private theorem sum_range_symm_L1 (q : ℕ) (k0 : ℕ) (hk0 : 1 ≤ k0) (c : ℝ
         (c / ((min r (q - r) : ℕ) : ℝ)) ≤
       2 * c * (Real.log q + 1) := by
   have hharm : ∑ k ∈ Icc 1 (q / 2), (k : ℝ)⁻¹ ≤ Real.log q + 1 := by
-    have hcast : ∑ k ∈ Icc 1 (q / 2), (k : ℝ)⁻¹ = (harmonic (q / 2) : ℝ) := by
-      rw [cast_harmonic, ← Finset.Ico_succ_right_eq_Icc, Order.succ_eq_add_one,
-        show Ico 1 (q / 2 + 1) = Ico (0 + 1) (q / 2 + 1) by simp,
-        ← Finset.sum_Ico_add' (fun k : ℕ => (k : ℝ)⁻¹) 0 (q / 2) 1, Finset.range_eq_Ico]
-      simp
-    rw [hcast]
-    exact (Rat.cast_le.mpr (harmonic_mono (Nat.div_le_self q 2))).trans
-      ((harmonic_le_one_add_log q).trans_eq (add_comm 1 _))
+    simpa only [harmonic_eq_sum_Icc, Rat.cast_sum, Rat.cast_inv, Rat.cast_natCast] using
+      (Rat.cast_le (K := ℝ).mpr (harmonic_mono (Nat.div_le_self q 2))).trans
+        ((harmonic_le_one_add_log q).trans_eq (add_comm 1 _))
   calc ∑ r ∈ (range q).filter (fun r => k0 ≤ min r (q - r)), (c / ((min r (q - r) : ℕ) : ℝ))
       ≤ 2 * ∑ k ∈ Icc k0 (q / 2), (c / k) :=
         sum_range_symm_le_double q k0 (fun k => c / k) (fun _ => by positivity)
@@ -316,65 +310,6 @@ private theorem sum_range_symm_L1 (q : ℕ) (k0 : ℕ) (hk0 : 1 ≤ k0) (c : ℝ
           (fun k hk => Finset.mem_Icc.mpr ⟨hk0.trans (Finset.mem_Icc.mp hk).1,
             (Finset.mem_Icc.mp hk).2⟩) (fun _ _ _ => by positivity)) (by positivity)
     _ ≤ 2 * c * (Real.log q + 1) := mul_le_mul_of_nonneg_left hharm (by positivity)
-
-private theorem sum_Icc_min_sq_le (M : ℕ) {c H : ℝ} (hc : 0 ≤ c) (hH_pos : 0 < H) :
-    ∑ k ∈ Icc 2 M, (min H (c / k)) ^ 2 ≤ 3 * c * H := by
-  let K0 := Nat.floor (c / H)
-  have hpart1 : ∑ k ∈ (Icc 2 M).filter (fun k => k ≤ K0), (min H (c / k)) ^ 2 ≤ c * H := by
-    have hsub : (Icc 2 M).filter (fun k => k ≤ K0) ⊆ Icc 1 K0 := fun k hk => by
-      rw [Finset.mem_filter, Finset.mem_Icc] at hk
-      exact Finset.mem_Icc.mpr ⟨by omega, hk.2⟩
-    have hcard : (((Icc 2 M).filter (fun k => k ≤ K0)).card : ℝ) ≤ K0 := by
-      exact_mod_cast (Finset.card_le_card hsub).trans (by simp)
-    calc ∑ k ∈ (Icc 2 M).filter (fun k => k ≤ K0), (min H (c / k)) ^ 2
-        ≤ ∑ _k ∈ (Icc 2 M).filter (fun k => k ≤ K0), H ^ 2 := Finset.sum_le_sum fun _ _ =>
-          pow_le_pow_left₀ (le_min hH_pos.le (by positivity)) (min_le_left _ _) 2
-      _ ≤ (K0 : ℝ) * H ^ 2 := by rw [Finset.sum_const, nsmul_eq_mul]; gcongr
-      _ ≤ (c / H) * H ^ 2 := by gcongr; exact Nat.floor_le (div_nonneg hc hH_pos.le)
-      _ = c * H := by field_simp [hH_pos.ne']
-  have hpart2 : ∑ k ∈ (Icc 2 M).filter (fun k => ¬k ≤ K0), (min H (c / k)) ^ 2 ≤ 2 * c * H := by
-    have hsub2 : (Icc 2 M).filter (fun k => ¬k ≤ K0) ⊆ Ico (max 2 (K0 + 1)) (M + 1) :=
-      fun k hk => by
-        rw [Finset.mem_filter, Finset.mem_Icc] at hk
-        exact Finset.mem_Ico.mpr ⟨max_le hk.1.1 (by omega), Nat.lt_succ_of_le hk.1.2⟩
-    have htail := Finset.sum_Ico_inv_sq_le (b := M + 1) (le_max_left 2 (K0 + 1))
-    have hinv : c / (((max 2 (K0 + 1) : ℕ) : ℝ) - 1) ≤ 2 * H := by
-      by_cases hK0 : K0 = 0
-      · rw [show max 2 (K0 + 1) = 2 by omega]
-        linarith [(div_lt_one hH_pos).mp (Nat.floor_eq_zero.mp hK0)]
-      · have h1 : c / H < 2 * (K0 : ℝ) := lt_of_lt_of_le (Nat.lt_floor_add_one _)
-          (by exact_mod_cast (by omega : K0 + 1 ≤ 2 * K0))
-        rw [show max 2 (K0 + 1) = K0 + 1 by omega, Nat.cast_add, Nat.cast_one,
-          add_sub_cancel_right, div_le_iff₀ (by positivity)]
-        nlinarith [(div_lt_iff₀ hH_pos).mp h1]
-    calc ∑ k ∈ (Icc 2 M).filter (fun k => ¬k ≤ K0), (min H (c / k)) ^ 2
-        ≤ ∑ k ∈ Ico (max 2 (K0 + 1)) (M + 1), c ^ 2 * (1 / (k : ℝ) ^ 2) :=
-          (Finset.sum_le_sum fun k _ => (pow_le_pow_left₀
-            (le_min hH_pos.le (div_nonneg hc (Nat.cast_nonneg _))) (min_le_right _ _) 2).trans_eq
-            (by rw [div_pow, mul_one_div])).trans
-            (Finset.sum_le_sum_of_subset_of_nonneg hsub2 fun _ _ _ => by positivity)
-      _ ≤ c ^ 2 * (1 / (((max 2 (K0 + 1) : ℕ) : ℝ) - 1)) := by
-          rw [← Finset.mul_sum]
-          exact mul_le_mul_of_nonneg_left htail (sq_nonneg c)
-      _ = c * (c / (((max 2 (K0 + 1) : ℕ) : ℝ) - 1)) := by ring
-      _ ≤ 2 * c * H := by nlinarith
-  rw [← Finset.sum_filter_add_sum_filter_not (Icc 2 M) (fun k => k ≤ K0)]
-  linarith
-
-private theorem sum_range_symm_L2 (q : ℕ) (c H : ℝ) (hc : 0 ≤ c) (hH : 0 ≤ H) :
-    ∑ r ∈ (range q).filter (fun r => 2 ≤ min r (q - r)),
-        (min H (c / ((min r (q - r) : ℕ) : ℝ))) ^ 2 ≤
-      6 * c * H := by
-  rcases eq_or_lt_of_le hH with rfl | hH_pos
-  · exact le_of_eq ((Finset.sum_eq_zero fun r _ => by
-      rw [min_eq_left (div_nonneg hc (Nat.cast_nonneg _)), sq, mul_zero]).trans (by ring))
-  · calc ∑ r ∈ (range q).filter (fun r => 2 ≤ min r (q - r)),
-            (min H (c / ((min r (q - r) : ℕ) : ℝ))) ^ 2
-        ≤ 2 * ∑ k ∈ Icc 2 (q / 2), (min H (c / k)) ^ 2 :=
-          sum_range_symm_le_double q 2 (fun k => (min H (c / k)) ^ 2) (fun _ => sq_nonneg _)
-      _ ≤ 2 * (3 * c * H) :=
-          mul_le_mul_of_nonneg_left (sum_Icc_min_sq_le (q / 2) hc hH_pos) zero_le_two
-      _ = 6 * c * H := by ring
 
 private theorem minInvDist_le_of_shiftRes_approx (H : ℝ) (b₀ a : ℤ) {q : ℕ} (hq : 1 ≤ q) (m : ℕ)
     {α k : ℝ} (hk_pos : 0 < k)
@@ -439,60 +374,35 @@ private theorem card_filter_min_lt_two_le (q : ℕ) :
     omega
   exact (Finset.card_le_card hsub).trans (Finset.card_le_three)
 
-private theorem sum_Ioc_block_minInvDist_map_le {H : ℝ} (hH : 0 ≤ H) (m₀ : ℕ)
-    {q : ℕ} (hq : 1 ≤ q) {a : ℤ} (hcop : Int.gcd a q = 1)
-    {α : ℝ} (hα : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2)
-    (φ : ℝ → ℝ) (hφH : 0 ≤ φ H) (hφ_mono : ∀ ⦃x y : ℝ⦄, 0 ≤ x → x ≤ y → φ x ≤ φ y) :
-    ∑ m ∈ Ioc m₀ (m₀ + q), φ (minInvDist H (α * m)) ≤
-      3 * φ H +
-        ∑ r ∈ (range q).filter (fun r => 2 ≤ min r (q - r)),
-          φ (min H ((2 * q : ℝ) / ((min r (q - r) : ℕ) : ℝ))) := by
-  let b₀ : ℤ := round ((α * m₀) * q) - a * m₀
-  let f : ℕ → ℝ := fun r =>
-    if min r (q - r) < 2 then φ H else φ (min H ((2 * q : ℝ) / ((min r (q - r) : ℕ) : ℝ)))
-  calc ∑ m ∈ Ioc m₀ (m₀ + q), φ (minInvDist H (α * m))
-      ≤ ∑ m ∈ Ioc m₀ (m₀ + q), f (shiftRes b₀ a q m) := Finset.sum_le_sum fun m hm => by
-        have hbd := minInvDist_block_pointwise H m₀ hq hα rfl hm
-        dsimp only [f]
-        split_ifs at hbd ⊢ <;> exact hφ_mono (minInvDist_nonneg hH _) hbd
-    _ = ∑ r ∈ range q, f r := sum_Ioc_block_biject_range hq hcop b₀ m₀ f
-    _ = ∑ r ∈ (range q).filter (fun r => min r (q - r) < 2), f r +
-          ∑ r ∈ (range q).filter (fun r => ¬min r (q - r) < 2), f r :=
-        (Finset.sum_filter_add_sum_filter_not (range q) _ f).symm
-    _ ≤ 3 * φ H + ∑ r ∈ (range q).filter (fun r => 2 ≤ min r (q - r)),
-          φ (min H ((2 * q : ℝ) / ((min r (q - r) : ℕ) : ℝ))) := by
-        refine add_le_add ?_ (le_of_eq ?_)
-        · rw [Finset.sum_congr rfl fun r hr => ite_eq_left_iff.mpr fun h =>
-              (h (Finset.mem_filter.mp hr).2).elim, Finset.sum_const, nsmul_eq_mul]
-          exact mul_le_mul_of_nonneg_right (by exact_mod_cast card_filter_min_lt_two_le q) hφH
-        · refine Finset.sum_congr (Finset.ext fun r => by
-            simp only [Finset.mem_filter, Finset.mem_range]; omega) fun r hr => ?_
-          exact ite_eq_right_iff.mpr fun h => by have := (Finset.mem_filter.mp hr).2; omega
-
 private theorem sum_Ioc_block_minInvDist_le {H : ℝ} (hH : 0 ≤ H) (m₀ : ℕ)
     {q : ℕ} (hq : 1 ≤ q) {a : ℤ} (hcop : Int.gcd a q = 1)
     {α : ℝ} (hα : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2) :
     ∑ m ∈ Ioc m₀ (m₀ + q), minInvDist H (α * m) ≤
       3 * H + 4 * q * (Real.log q + 1) := by
-  refine (sum_Ioc_block_minInvDist_map_le hH m₀ hq hcop hα (fun x => x) hH
-    fun _ _ _ h => h).trans ?_
-  have htail : ∑ r ∈ (range q).filter (fun r => 2 ≤ min r (q - r)),
-        min H ((2 * q : ℝ) / ((min r (q - r) : ℕ) : ℝ)) ≤ 4 * q * (Real.log q + 1) :=
-    ((Finset.sum_le_sum fun _ _ => min_le_right _ _).trans
+  let b₀ : ℤ := round ((α * m₀) * q) - a * m₀
+  let f : ℕ → ℝ := fun r =>
+    if min r (q - r) < 2 then H else (2 * q : ℝ) / ((min r (q - r) : ℕ) : ℝ)
+  have hpt : ∀ m ∈ Ioc m₀ (m₀ + q), minInvDist H (α * m) ≤ f (shiftRes b₀ a q m) := fun m hm =>
+    (minInvDist_block_pointwise H m₀ hq hα rfl hm).trans (by
+      dsimp only [f]; split_ifs <;> [exact le_rfl; exact min_le_right _ _])
+  have h1 : ∑ r ∈ (range q).filter (fun r => min r (q - r) < 2), f r ≤ 3 * H := by
+    rw [Finset.sum_congr rfl fun r hr => ite_eq_left_iff.mpr fun h =>
+        (h (Finset.mem_filter.mp hr).2).elim, Finset.sum_const, nsmul_eq_mul]
+    exact mul_le_mul_of_nonneg_right (by exact_mod_cast card_filter_min_lt_two_le q) hH
+  have h2 : ∑ r ∈ (range q).filter (fun r => ¬min r (q - r) < 2), f r ≤
+      4 * q * (Real.log q + 1) := by
+    rw [Finset.sum_congr rfl fun r hr => ite_eq_right_iff.mpr fun h =>
+        ((Finset.mem_filter.mp hr).2 h).elim]
+    refine ((Finset.sum_congr (Finset.ext fun r => by
+        simp only [Finset.mem_filter, Finset.mem_range]; omega) fun _ _ => rfl).trans_le
       (sum_range_symm_L1 q 2 (by norm_num) (2 * q) (by positivity))).trans_eq (by ring)
-  linarith
-
-private theorem sum_Ioc_block_minInvDist_sq_le {H : ℝ} (hH : 0 ≤ H) (m₀ : ℕ)
-    {q : ℕ} (hq : 1 ≤ q) {a : ℤ} (hcop : Int.gcd a q = 1)
-    {α : ℝ} (hα : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2) :
-    ∑ m ∈ Ioc m₀ (m₀ + q), (minInvDist H (α * m)) ^ 2 ≤
-      3 * H ^ 2 + 12 * H * q := by
-  refine (sum_Ioc_block_minInvDist_map_le hH m₀ hq hcop hα (· ^ 2) (sq_nonneg _)
-    fun _ _ hx hxy => pow_le_pow_left₀ hx hxy 2).trans ?_
-  have htail : ∑ r ∈ (range q).filter (fun r => 2 ≤ min r (q - r)),
-        (min H ((2 * q : ℝ) / ((min r (q - r) : ℕ) : ℝ))) ^ 2 ≤ 12 * H * q :=
-    (sum_range_symm_L2 q (2 * q) H (by positivity) hH).trans_eq (by ring)
-  linarith
+  calc ∑ m ∈ Ioc m₀ (m₀ + q), minInvDist H (α * m)
+      ≤ ∑ m ∈ Ioc m₀ (m₀ + q), f (shiftRes b₀ a q m) := Finset.sum_le_sum hpt
+    _ = ∑ r ∈ range q, f r := sum_Ioc_block_biject_range hq hcop b₀ m₀ f
+    _ = ∑ r ∈ (range q).filter (fun r => min r (q - r) < 2), f r +
+          ∑ r ∈ (range q).filter (fun r => ¬min r (q - r) < 2), f r :=
+        (Finset.sum_filter_add_sum_filter_not (range q) _ f).symm
+    _ ≤ 3 * H + 4 * q * (Real.log q + 1) := add_le_add h1 h2
 
 private theorem shiftRes_zero_injOn_and_sub {q : ℕ} (hq : 1 ≤ q) {a : ℤ}
     (hcop : Int.gcd a q = 1) :
@@ -563,40 +473,6 @@ private theorem sum_Ioc_half_minInvDist_le (H : ℝ)
           (q : ℝ) / ((min r (q - r) : ℕ) : ℝ) :=
         Finset.sum_le_sum_of_subset_of_nonneg hsub (fun _ _ _ => by positivity)
     _ ≤ 2 * q * (Real.log q + 1) := sum_range_symm_L1 q 1 le_rfl q (Nat.cast_nonneg q)
-
-private theorem sum_Ioc_half_minInvDist_sq_le {H : ℝ} (hH : 0 ≤ H)
-    {q : ℕ} (hq : 1 ≤ q) {a : ℤ} (hcop : Int.gcd a q = 1)
-    {α : ℝ} (hα : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2) :
-    ∑ m ∈ Ioc 0 (q / 2), (minInvDist H (α * m)) ^ 2 ≤ 8 * H * q := by
-  obtain ⟨hinj, hsub, _⟩ := shiftRes_zero_injOn_and_sub hq hcop
-  have hpart1 : ∑ r ∈ (range q).filter (fun r => min r (q - r) = 1),
-      (min H ((q : ℝ) / ((min r (q - r) : ℕ) : ℝ))) ^ 2 ≤ 2 * H * q := by
-    rw [Finset.sum_congr rfl fun r hr => show (min H ((q : ℝ) /
-      ((min r (q - r) : ℕ) : ℝ))) ^ 2 = (min H (q : ℝ)) ^ 2 by
-        rw [(Finset.mem_filter.mp hr).2, Nat.cast_one, div_one],
-      Finset.sum_const, nsmul_eq_mul]
-    have hmul : (min H (q : ℝ)) ^ 2 ≤ H * q :=
-      (sq (min H (q : ℝ))).symm ▸ mul_le_mul (min_le_left _ _) (min_le_right _ _)
-        (le_min hH (Nat.cast_nonneg _)) hH
-    exact (mul_le_mul (by exact_mod_cast fiber_symm_card_le q 1) hmul
-      (sq_nonneg _) zero_le_two).trans_eq (by ring)
-  have hle : ∑ m ∈ Ioc 0 (q / 2), (minInvDist H (α * m)) ^ 2 ≤
-      ∑ r ∈ (range q).filter (fun r => min r (q - r) = 1),
-        (min H ((q : ℝ) / ((min r (q - r) : ℕ) : ℝ))) ^ 2 +
-      ∑ r ∈ (range q).filter (fun r => 2 ≤ min r (q - r)),
-        (min H ((q : ℝ) / ((min r (q - r) : ℕ) : ℝ))) ^ 2 := by
-    refine (((Finset.sum_le_sum fun m hm => pow_le_pow_left₀ (minInvDist_nonneg hH _)
-      (half_block_pointwise H hq hcop hα hm) 2).trans_eq (Finset.sum_image (f := fun r : ℕ =>
-        (min H ((q : ℝ) / ((min r (q - r) : ℕ) : ℝ))) ^ 2) hinj).symm).trans
-      (Finset.sum_le_sum_of_subset_of_nonneg hsub fun _ _ _ => sq_nonneg _)).trans_eq ?_
-    rw [← Finset.sum_filter_add_sum_filter_not ((range q).filter (fun r => 1 ≤ min r (q - r)))
-      (fun r => min r (q - r) = 1), Finset.filter_filter, Finset.filter_filter]
-    exact congrArg₂ (· + ·)
-      (Finset.sum_congr (Finset.ext fun r => by
-        simp only [Finset.mem_filter, Finset.mem_range]; omega) fun _ _ => rfl)
-      (Finset.sum_congr (Finset.ext fun r => by
-        simp only [Finset.mem_filter, Finset.mem_range]; omega) fun _ _ => rfl)
-  linarith [sum_range_symm_L2 q q H (Nat.cast_nonneg q) hH]
 
 private theorem sum_Ioc_le_sum_blocks {f : ℕ → ℝ} (hf : ∀ m, 0 ≤ f m) (L R q : ℕ) (hq : 1 ≤ q) :
     ∑ m ∈ Ioc L R, f m ≤
@@ -736,84 +612,6 @@ theorem sum_Ioc_minInvDist_div_le (M : ℕ) {X : ℝ} (hX : 0 ≤ X)
   nlinarith [hpart1, hpart2, hpart3, hlog_Mq, hlog_q_le, hlog_M_le,
     div_nonneg hX (Nat.cast_nonneg q), (Nat.cast_nonneg M : (0 : ℝ) ≤ M),
     (Nat.cast_nonneg q : (0 : ℝ) ≤ q)]
-
-private theorem sum_Ioc_minInvDist_const_sq_le (L R : ℕ) {H : ℝ} (hH : 0 ≤ H)
-    {q : ℕ} (hq : 1 ≤ q) {a : ℤ} (hcop : Int.gcd a q = 1)
-    {α : ℝ} (hα : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2) :
-    ∑ m ∈ Ioc L R, (minInvDist H (α * m)) ^ 2 ≤
-      (((R - L) / q + 1 : ℕ) : ℝ) * (3 * H ^ 2 + 12 * H * q) := by
-  calc ∑ m ∈ Ioc L R, (minInvDist H (α * m)) ^ 2
-      ≤ ∑ b ∈ range ((R - L) / q + 1),
-          ∑ m ∈ Ioc (L + b * q) (L + b * q + q), (minInvDist H (α * m)) ^ 2 :=
-        sum_Ioc_le_sum_blocks (fun _ => sq_nonneg _) L R q hq
-    _ ≤ ∑ _b ∈ range ((R - L) / q + 1), (3 * H ^ 2 + 12 * H * q) :=
-        Finset.sum_le_sum fun b _ => sum_Ioc_block_minInvDist_sq_le hH (L + b * q) hq hcop hα
-    _ = (((R - L) / q + 1 : ℕ) : ℝ) * (3 * H ^ 2 + 12 * H * q) := by
-        rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-
-private theorem sum_Ioc_dyadic_minInvDist_div_sq_le (M j : ℕ) {X : ℝ} (hX : 0 ≤ X)
-    {q : ℕ} (hq : 1 ≤ q) {a : ℤ} (hcop : Int.gcd a q = 1)
-    {α : ℝ} (hα : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2) :
-    (2 ^ j : ℝ) * ∑ m ∈ dyadicBlock 0 M j, (minInvDist (X / m) (α * m)) ^ 2 ≤
-      8 * X * q + 12 * X ^ 2 / q + 48 * (2 ^ j : ℝ) * X := by
-  set P := 2 ^ j
-  let S := dyadicBlock 0 M j
-  have hP_posR : (0 : ℝ) < P := Nat.cast_pos.mpr Nat.one_le_two_pow
-  have hq_posR : (0 : ℝ) < q := Nat.cast_pos.mpr hq
-  have hS_le : ∀ m ∈ S, 0 < m ∧ P ≤ m ∧ m < 2 * P := fun m hm =>
-    ⟨(Finset.mem_Ioc.mp (mem_dyadicBlock_iff.mp hm).1).1, (mem_dyadicBlock_iff.mp hm).2.1,
-      by simpa [pow_succ, mul_comm] using (mem_dyadicBlock_iff.mp hm).2.2⟩
-  have hXP : ∀ m ∈ S, X / m ≤ X / P := fun m hm =>
-    div_le_div_of_nonneg_left hX hP_posR (by exact_mod_cast (hS_le m hm).2.1)
-  have hmono : ∀ (T T₀ : Finset ℕ) (H' : ℝ), T ⊆ T₀ → (∀ m ∈ T, X / m ≤ H') →
-      ∑ m ∈ T, (minInvDist (X / m) (α * m)) ^ 2 ≤ ∑ m ∈ T₀, (minInvDist H' (α * m)) ^ 2 :=
-    fun _ _ _ hs hl => (Finset.sum_le_sum fun m hm => pow_le_pow_left₀ (minInvDist_nonneg
-      (by positivity) _) (minInvDist_mono_left (hl m hm) _) 2).trans
-      (Finset.sum_le_sum_of_subset_of_nonneg hs fun _ _ _ => sq_nonneg _)
-  have hA : (P : ℝ) * ∑ m ∈ S.filter (fun m => m ≤ q / 2), (minInvDist (X / m) (α * m)) ^ 2 ≤
-      8 * X * q :=
-    (mul_le_mul_of_nonneg_left ((hmono (S.filter (fun m => m ≤ q / 2)) (Ioc 0 (q / 2)) (X / P)
-      (fun m hm => Finset.mem_Ioc.mpr ⟨(hS_le m (Finset.mem_filter.mp hm).1).1,
-        (Finset.mem_filter.mp hm).2⟩) fun m hm => hXP m (Finset.mem_filter.mp hm).1).trans
-      (sum_Ioc_half_minInvDist_sq_le (by positivity) hq hcop hα)) hP_posR.le).trans_eq
-      (by field_simp [hP_posR.ne'])
-  have hB : (P : ℝ) * ∑ m ∈ S.filter (fun m => ¬m ≤ q / 2), (minInvDist (X / m) (α * m)) ^ 2 ≤
-      12 * X ^ 2 / q + 48 * (P : ℝ) * X := by
-    by_cases h2Pq : 2 * P ≤ q
-    · have hstep : ∑ m ∈ S.filter (fun m => ¬m ≤ q / 2), (minInvDist (X / m) (α * m)) ^ 2 ≤
-          12 * X ^ 2 / (q : ℝ) ^ 2 + 24 * X :=
-        (hmono (S.filter (fun m => ¬m ≤ q / 2)) (Ioc 0 (0 + q)) (2 * X / q) (fun m hm =>
-          Finset.mem_Ioc.mpr ⟨(hS_le m (Finset.mem_filter.mp hm).1).1,
-            (hS_le m (Finset.mem_filter.mp hm).1).2.2.le.trans (by omega : 2 * P ≤ 0 + q)⟩)
-          fun m hm => by
-            have hm2 := (Finset.mem_filter.mp hm).2
-            rw [div_le_div_iff₀ (Nat.cast_pos.mpr (by omega)) hq_posR]
-            cast_nlinarith [show q ≤ 2 * m by omega]).trans
-          ((sum_Ioc_block_minInvDist_sq_le (H := 2 * X / q) (by positivity) 0 hq hcop hα).trans_eq
-            (by field_simp [hq_posR.ne']; ring))
-      have h1 : (P : ℝ) * (12 * X ^ 2 / (q : ℝ) ^ 2) ≤ 12 * X ^ 2 / q :=
-        (mul_le_mul_of_nonneg_right (by exact_mod_cast (by omega : P ≤ q) : (P : ℝ) ≤ q)
-          (by positivity)).trans_eq <| by
-            rw [sq (q : ℝ)]
-            field_simp [hq_posR.ne']
-      linarith [mul_le_mul_of_nonneg_left hstep hP_posR.le, mul_nonneg hP_posR.le hX]
-    · have hstep : ∑ m ∈ S.filter (fun m => ¬m ≤ q / 2), (minInvDist (X / m) (α * m)) ^ 2 ≤
-          ((P / q + 1 : ℕ) : ℝ) * (3 * (X / P) ^ 2 + 12 * (X / P) * q) :=
-        (hmono (S.filter (fun m => ¬m ≤ q / 2)) (Ioc (P - 1) (2 * P - 1)) (X / P)
-          (fun m hm => Finset.mem_Ioc.mpr
-            ⟨Nat.sub_one_lt_of_le Nat.one_le_two_pow (hS_le m (Finset.mem_filter.mp hm).1).2.1,
-              Nat.le_sub_one_of_lt (hS_le m (Finset.mem_filter.mp hm).1).2.2⟩)
-          fun m hm => hXP m (Finset.mem_filter.mp hm).1).trans
-          ((sum_Ioc_minInvDist_const_sq_le (P - 1) (2 * P - 1) (by positivity)
-            hq hcop hα).trans_eq (by rw [show 2 * P - 1 - (P - 1) = P by omega]))
-      have hK_le : ((P / q + 1 : ℕ) : ℝ) ≤ 4 * P / q := (le_div_iff₀ hq_posR).mpr <| by
-        have := Nat.div_mul_le_self P q
-        exact_mod_cast (show (P / q + 1) * q ≤ 4 * P by nlinarith [not_le.mp h2Pq])
-      exact (mul_le_mul_of_nonneg_left (hstep.trans (mul_le_mul_of_nonneg_right hK_le
-        (by positivity))) hP_posR.le).trans_eq (by field_simp [hP_posR.ne', hq_posR.ne']; ring)
-  rw [show (2 ^ j : ℝ) = (P : ℝ) by norm_cast,
-    ← Finset.sum_filter_add_sum_filter_not S (fun m => m ≤ q / 2), mul_add]
-  linarith [hA, hB]
 
 /-! ### Vaughan–Vinogradov exponential sum bounds -/
 
@@ -1059,7 +857,7 @@ private theorem norm_sum_dyadic_vaughan_typeII_fourierChar_le (N U V q : ℕ)
     ((mul_le_mul_of_nonneg_right hcard (by positivity)).trans_eq (by ring))
 
 private theorem sum_Ioc_divisor_card_minInvDist_div_le (M N q : ℕ) (hMN : M ≤ N) (hq : 1 ≤ q)
-    {a : ℤ} (hcop : Int.gcd a q = 1) {α : ℝ}
+    (hqN : q ≤ N) {a : ℤ} (hcop : Int.gcd a q = 1) {α : ℝ}
     (hα : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2) :
     ∑ m ∈ Ioc 0 M, (m.divisors.card : ℝ) * minInvDist ((N : ℝ) / m) (α * m) ≤
       24 * ((N : ℝ) / Real.sqrt q + Real.sqrt (N * M) + Real.sqrt (N * q)) *
@@ -1070,18 +868,20 @@ private theorem sum_Ioc_divisor_card_minInvDist_div_le (M N q : ℕ) (hMN : M �
   rcases eq_or_ne M 0 with rfl | hM0
   · rw [Finset.Ioc_self, Finset.sum_empty]; positivity
   · have hE_tri := rpow_le_E_sq_triple N q (Nat.cast_nonneg M) (rfl : E = _)
-    have hE_sq : 8 * (N : ℝ) * q + 12 * (N : ℝ) ^ 2 / q + 48 * (M : ℝ) * N ≤ 68 * E ^ 2 := by
-      linarith [hE_tri.2.1, hE_tri.2.2, mul_comm (M : ℝ) N ▸ hE_tri.1,
-        show 12 * (N : ℝ) ^ 2 / q = 12 * ((N : ℝ) ^ 2 / q) by ring]
+    have hlogM := log_cast_add_one_le (max_le hMN hqN)
+    rw [Nat.cast_max] at hlogM
+    have hsum_div : (N : ℝ) * ∑ m ∈ Ioc 0 M, minInvDist ((N : ℝ) / m) (α * m) ≤
+        30 * E ^ 2 * L :=
+      ((mul_le_mul_of_nonneg_left (sum_Ioc_minInvDist_div_le M (Nat.cast_nonneg N) hq hcop hα)
+        (Nat.cast_nonneg N)).trans_eq (by ring : _ = 10 * ((N : ℝ) ^ 2 / q + (N : ℝ) * M +
+          (N : ℝ) * q) * (Real.log (max (M : ℝ) q) + 1))).trans (mul_le_mul
+        (by linarith [hE_tri.1, hE_tri.2.1, hE_tri.2.2]) hlogM.2 hlogM.1 (by positivity))
     have hblock : ∀ j ∈ Icc (Nat.log 2 1) (Nat.log 2 M),
         ∑ m ∈ dyadicBlock 0 M j, (m.divisors.card : ℝ) * minInvDist ((N : ℝ) / m) (α * m) ≤
           12 * E * L ^ 2 := by
-      intro j hj
+      intro j _
       set P := 2 ^ j
       have hP_posR : (0 : ℝ) < P := Nat.cast_pos.mpr Nat.one_le_two_pow
-      have hP_le_M : (P : ℝ) ≤ M := by
-        exact_mod_cast (Nat.pow_le_pow_right (by norm_num) (Finset.mem_Icc.mp hj).2).trans
-          (Nat.pow_log_le_self 2 hM0)
       set K := min M (2 * P - 1)
       have hlogK := log_cast_add_one_le (k := K) ((min_le_left _ _).trans hMN)
       have hd_sq : ∑ m ∈ dyadicBlock 0 M j, (m.divisors.card : ℝ) ^ 2 ≤ 2 * P * L ^ 3 :=
@@ -1091,28 +891,27 @@ private theorem sum_Ioc_divisor_card_minInvDist_div_le (M N q : ℕ) (hMN : M �
           ((sum_Ioc_divisor_card_sq_le K).trans (mul_le_mul
             (by exact_mod_cast (min_le_right M (2 * P - 1)).trans (by omega) : (K : ℝ) ≤ 2 * P)
             (pow_le_pow_left₀ hlogK.1 hlogK.2 3) (pow_nonneg hlogK.1 3) (by positivity)))
-      have hmin_sq := sum_Ioc_dyadic_minInvDist_div_sq_le M j (Nat.cast_nonneg N) hq hcop hα
-      rw [show (2 ^ j : ℝ) = (P : ℝ) by norm_cast] at hmin_sq
       have hmin_sq2 : (P : ℝ) * ∑ m ∈ dyadicBlock 0 M j,
-          (minInvDist ((N : ℝ) / m) (α * m)) ^ 2 ≤ 68 * E ^ 2 := hmin_sq.trans <| by
-        have : 48 * (P : ℝ) * N ≤ 48 * (M : ℝ) * N := by gcongr
-        linarith [hE_sq]
-      have hcs := Finset.sum_mul_sq_le_sq_mul_sq (dyadicBlock 0 M j)
-        (fun m => (m.divisors.card : ℝ)) (fun m => minInvDist ((N : ℝ) / m) (α * m))
-      have hL34 : L ^ 3 ≤ L ^ 4 := pow_le_pow_right₀ hL1 (by norm_num : 3 ≤ 4)
+          (minInvDist ((N : ℝ) / m) (α * m)) ^ 2 ≤ 30 * E ^ 2 * L :=
+        ((mul_le_mul_of_nonneg_left ((Finset.sum_le_sum fun m hm => by
+            rw [sq]
+            exact mul_le_mul_of_nonneg_right ((minInvDist_le _ _).trans
+              (div_le_div_of_nonneg_left (Nat.cast_nonneg N) hP_posR
+                (by exact_mod_cast (mem_dyadicBlock_iff.mp hm).2.1)))
+              (minInvDist_nonneg (by positivity) _)).trans
+            (Finset.sum_le_sum_of_subset_of_nonneg (fun _ hm => (mem_dyadicBlock_iff.mp hm).1)
+              fun m _ _ => mul_nonneg (div_nonneg (Nat.cast_nonneg N) hP_posR.le)
+                (minInvDist_nonneg (div_nonneg (Nat.cast_nonneg N) (Nat.cast_nonneg m))
+                  (α * m))))
+          hP_posR.le).trans_eq (by
+            rw [← Finset.mul_sum, ← mul_assoc, mul_div_cancel₀ _ hP_posR.ne'])).trans hsum_div
       refine le_of_pow_le_pow_left₀ (by norm_num : (2 : ℕ) ≠ 0) (by positivity)
-        ((mul_le_mul_iff_right₀ hP_posR).mp ?_)
-      calc (P : ℝ) * (∑ m ∈ dyadicBlock 0 M j, (m.divisors.card : ℝ) *
-              minInvDist ((N : ℝ) / m) (α * m)) ^ 2
-          ≤ (∑ m ∈ dyadicBlock 0 M j, (m.divisors.card : ℝ) ^ 2) *
-              ((P : ℝ) * ∑ m ∈ dyadicBlock 0 M j, (minInvDist ((N : ℝ) / m) (α * m)) ^ 2) :=
-            (mul_le_mul_of_nonneg_left hcs hP_posR.le).trans_eq (by ring)
-        _ ≤ (2 * P * L ^ 3) * (68 * E ^ 2) := mul_le_mul hd_sq hmin_sq2 (by positivity)
-            (by positivity)
-        _ ≤ (P : ℝ) * (12 * E * L ^ 2) ^ 2 := by
-            have : 0 ≤ (P : ℝ) * L ^ 3 * E ^ 2 := by positivity
-            nlinarith [mul_le_mul_of_nonneg_left hL34
-              (by positivity : 0 ≤ 2 * (P : ℝ) * 68 * E ^ 2)]
+        ((mul_le_mul_iff_right₀ hP_posR).mp (((mul_le_mul_of_nonneg_left
+          (Finset.sum_mul_sq_le_sq_mul_sq _ _ _) hP_posR.le).trans_eq (by ring)).trans
+          ((mul_le_mul hd_sq hmin_sq2 (by positivity) (by positivity)).trans
+            (((mul_le_mul_of_nonneg_right (by norm_num : (60 : ℝ) ≤ 144)
+              (by positivity : 0 ≤ (P : ℝ) * E ^ 2 * L ^ 4)).trans_eq (by ring)).trans_eq'
+              (by ring)))))
     have hcard : ((Icc (Nat.log 2 1) (Nat.log 2 M)).card : ℝ) ≤ 2 * L :=
       card_Icc_le_two_log (Nat.log_mono_right hMN)
     rw [sum_Ioc_eq_sum_dyadic 0 M]
@@ -1190,9 +989,9 @@ theorem norm_sum_vonMangoldt_fourierChar_le {N q : ℕ} (hN : 1 ≤ N) (hq : 1 �
     htI_le U (Nat.le_mul_self U), htII, (by positivity : 0 ≤ E * L ^ 4)]
 
 /-- Foundational step toward `#17963`: minor-arc exponential sum bound for the Möbius function
-obtained via Vaughan's decomposition with `U = V = ⌊N ^ (1 / 3)⌋` and Cauchy–Schwarz on `d(m)`
-(after [Davenport2000]; [IwaniecKowalski2004]; explicit finite-cutoff constant `50`, not a verbatim
-constant from the cited texts). -/
+with `N ^ (5 / 6)` exponent obtained via Vaughan's decomposition at `U = V = ⌊N ^ (1 / 3)⌋` and
+Cauchy–Schwarz on `d(m)` (after [Davenport2000]; [IwaniecKowalski2004]; explicit finite-cutoff
+constant `50`, not a verbatim constant from the cited texts). -/
 theorem norm_sum_moebius_fourierChar_le {N q : ℕ} (hN : 1 ≤ N) (hq : 1 ≤ q)
     {a : ℤ} (hcop : Int.gcd a q = 1) {α : ℝ} (hα : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2) :
     ‖∑ n ∈ Ioc 0 N, (μ n : ℂ) * (Real.fourierChar (α * n) : ℂ)‖ ≤
@@ -1225,8 +1024,8 @@ theorem norm_sum_moebius_fourierChar_le {N q : ℕ} (hN : 1 ≤ N) (hq : 1 ≤ q
       (Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_left ((Nat.cast_le.mpr (min_le_right _ _)).trans
         hU_sq) (Nat.cast_nonneg _))).trans_eq hsqrt23
     refine ((norm_sum_le _ _).trans (Finset.sum_le_sum fun m _ => ?_)).trans
-      ((sum_Ioc_divisor_card_minInvDist_div_le (min N (U * U)) N q (min_le_left _ _) hq hcop
-        hα).trans (by dsimp only [E]; gcongr))
+      ((sum_Ioc_divisor_card_minInvDist_div_le (min N (U * U)) N q (min_le_left _ _) hq hq_le_N
+        hcop hα).trans (by dsimp only [E]; gcongr))
     rw [norm_mul, Complex.norm_real, Real.norm_eq_abs]
     refine mul_le_mul (abs_vaughanMoebiusTypeICoeff_le_card_divisors U U m) ?_ (norm_nonneg _)
       (by positivity)

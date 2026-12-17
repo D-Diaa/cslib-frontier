@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.Convolution
 
-import CslibFrontier.Foundations.NumberTheory.Harmonic
 import Mathlib.NumberTheory.Chebyshev
 import Mathlib.NumberTheory.Harmonic.Bounds
 import Mathlib.Tactic.FieldSimp
@@ -248,14 +247,9 @@ theorem divisors_card_mul_le {a b : ℕ} (ha : a ≠ 0) (hb : b ≠ 0) :
 
 private theorem sum_Ioc_inv_le_log_add_one (N : ℕ) :
     ∑ a ∈ Ioc 0 N, (a : ℝ)⁻¹ ≤ Real.log N + 1 := by
-  have hcast : ∑ a ∈ Ioc 0 N, (a : ℝ)⁻¹ = (harmonic N : ℝ) := by
-    rw [cast_harmonic, ← Finset.Icc_succ_left_eq_Ioc, ← Finset.Ico_succ_right_eq_Icc,
-      Order.succ_eq_add_one, Order.succ_eq_add_one, zero_add,
-      show Ico 1 (N + 1) = Ico (0 + 1) (N + 1) by simp,
-      ← Finset.sum_Ico_add' (fun k : ℕ => (k : ℝ)⁻¹) 0 N 1, Finset.range_eq_Ico]
-    simp
-  rw [hcast]
-  linarith [harmonic_le_one_add_log N]
+  rw [← Finset.Icc_succ_left_eq_Ioc, Order.succ_eq_add_one, zero_add]
+  simpa only [harmonic_eq_sum_Icc, Rat.cast_sum, Rat.cast_inv, Rat.cast_natCast] using
+    (harmonic_le_one_add_log N).trans_eq (add_comm 1 _)
 
 /-- Elementary upper bound `∑ n ∈ Ioc 0 N, d(n) ≤ N * (log N + 1)`. -/
 theorem sum_Ioc_divisor_card_le (N : ℕ) :
