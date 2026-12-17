@@ -508,7 +508,8 @@ private theorem lTensorCoord_mem_tensorLattice (L₁ : Submodule ℤ E₁) [Disc
         conv_lhs => rw [hsum]
         simp only [map_sum, map_smul, B₁.coord_apply]
         have heq : ∀ j, B₁.repr (b₁ j : E₁) i = if j = i then 1 else 0 := fun j => by
-          rw [← basisOfZLattice_apply j, B₁.repr_self, Finsupp.single_apply, eq_comm]
+          rw [← basisOfZLattice_apply j, B₁.repr_self, Finsupp.single_apply]
+          by_cases h : i = j <;> simp [h, Ne.symm]
         simp [heq]
       rw [lTensorCoord_tmul, hxi, Int.cast_smul_eq_zsmul]; exact L₂.smul_mem _ hy)
     (by rw [map_zero]; exact L₂.zero_mem)
